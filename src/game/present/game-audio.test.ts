@@ -180,7 +180,7 @@ describe("given the UI bus", () => {
 });
 
 describe("given the audio on, its context recording the tones it is asked for", () => {
-  it("when a hard hit and then a tap land at the listener, then each starts one tone falling from 65 to 28 Hz into the hit bus, the tap's the fainter", () => {
+  it("when a hard hit, a second like it in the same instant and later a tap land at the listener, then the pair starts one tone and the tap another, each falling from 65 to 28 Hz into the hit bus, the tap's the fainter", () => {
     const { audio, now } = unlocked();
     const tones: { from: number; to: number }[] = [];
     const levels: { level: number; into: unknown }[] = [];
@@ -204,9 +204,10 @@ describe("given the audio on, its context recording the tones it is asked for", 
       },
     });
     audio.hit(hit(20));
+    audio.hit(hit(20));
     now.t = 2;
     audio.hit(hit(2));
-    expect(tones.length, "a tone a hit").toBe(2);
+    expect(tones.length, "one tone for the pair, one for the tap").toBe(2);
     for (const tone of tones) {
       expect(tone.from, "starts at (Hz)").toBe(65);
       expect(tone.to, "falls to (Hz)").toBe(28);

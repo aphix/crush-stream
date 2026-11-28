@@ -46,9 +46,10 @@ export const SEND = { hits: 0.3, ambient: 0.06, ui: 0.12 } as const;
 /**
  * A crash's low thump, under HitSound's material layers (which carry almost nothing under 120 Hz): a sine falling `startHz` to `endHz` over `baseS` plus `perImpulseS` a
  * unit of heard impulse (at most `maxExtraS` more), at `baseGain` plus `gainPerImpulse` a unit, capped at `maxGain`. The pitch and length of the crash sound this game
- * had before HitSound, at 0.4 of its level: every admitted contact thumps now, not one hit a crash (at the old level the hit bus peaked 17 dB over the engine's peaks).
+ * had before HitSound, at 0.4 of its level: every admitted contact may thump now, not one hit a crash (at the old level the hit bus peaked 17 dB over the engine's peaks).
+ * Within `againS` of a thump only a louder hit starts another.
  */
-export const THUMP = { startHz: 65, endHz: 28, baseS: 0.35, perImpulseS: 0.01, maxExtraS: 0.4, baseGain: 0.09, gainPerImpulse: 0.005, maxGain: 0.3 } as const;
+export const THUMP = { startHz: 65, endHz: 28, baseS: 0.35, perImpulseS: 0.01, maxExtraS: 0.4, baseGain: 0.09, gainPerImpulse: 0.005, maxGain: 0.3, againS: 0.12 } as const;
 
 /** The one shared reverb: a stereo impulse `seconds` long, bright at the start and `dampHz` at its end, `wet` of the dry level; `earlyMs` taps of `earlyGain` give a room its first reflections. */
 export const REVERB = { seconds: 0.9, wet: 0.5, brightHz: 6000, dampHz: 1500, seed: 0x2f6e2b1, earlyMs: [7, 13, 23, 31, 41, 53], earlyGain: 0.35 } as const;

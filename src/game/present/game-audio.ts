@@ -296,6 +296,10 @@ export class GameAudio {
     this.motor?.releaseVoices();
   }
 
+  /** When the last crash thump started (context s) and its level. */
+  private thumpAt = -Infinity;
+  private thumpLevel = 0;
+
   /** A hit: one heard from past `HEARD_MAX_M` is dropped; the rest take a hit voice if the budget has one and duck the music and ambience, both by the impulse as heard from here (`audibleImpulse`). */
   hit(e: HitEvent): void {
     const context = this.context;
@@ -309,15 +313,22 @@ export class GameAudio {
     this.thump(context, heard, now);
   }
 
-  /** The low thump of a hit heard at `heard` (closing m/s after distance), into the hit bus (`THUMP`); a tap under the duck's `minImpulse` gets a share of its base level, not all of it. */
+  /**
+   * The low thump of a hit heard at `heard` (closing m/s after distance), into the hit bus (`THUMP`); a tap under the duck's `minImpulse` gets a share of its base level, not all of it.
+   * One thump a crash: a hit within `THUMP.againS` of the last thump starts another only if it is the louder, so a pile-up's hits do not stack into the limiter.
+   */
   private thump(context: AudioContext, heard: number, now: number): void {
     if (!this.hitBus) return;
+    const gain = Math.min(THUMP.maxGain, THUMP.baseGain * Math.min(1, heard / DUCK.minImpulse) + heard * THUMP.gainPerImpulse);
+    if (now - this.thumpAt < THUMP.againS && gain <= this.thumpLevel) return;
+    this.thumpAt = now;
+    this.thumpLevel = gain;
     const seconds = THUMP.baseS + Math.min(THUMP.maxExtraS, heard * THUMP.perImpulseS);
     const tone = context.createOscillator();
     const level = context.createGain();
     tone.frequency.setValueAtTime(THUMP.startHz, now);
     tone.frequency.exponentialRampToValueAtTime(THUMP.endHz, now + seconds);
-    level.gain.setValueAtTime(Math.min(THUMP.maxGain, THUMP.baseGain * Math.min(1, heard / DUCK.minImpulse) + heard * THUMP.gainPerImpulse), now);
+    level.gain.setValueAtTime(gain, now);
     level.gain.exponentialRampToValueAtTime(0.001, now + seconds);
     tone.connect(level).connect(this.hitBus);
     tone.start(now);
