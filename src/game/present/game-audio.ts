@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { AmbientBed } from "./ambient-bed.ts";
-import { audibleImpulse, BUS, ceilingCurve, CrashDuck, DUCK, duckGain, engineBusGain, engineDuck, GLUE_TRIM, HitMix, MASTER_GLUE, MASTER_LIMITER, musicGain, REVERB, reverbImpulse, SEND, SHOT, slowmoCutoff, VOICES, VoiceBudget } from "./audio-mix.ts";
+import { audibleImpulse, BUS, ceilingCurve, CrashDuck, DUCK, duckGain, engineBusGain, engineDuck, GLUE_TRIM, HitMix, MASTER_GLUE, MASTER_LIMITER, musicGain, REVERB, reverbImpulse, SEND, SHOT, slowmoCutoff, THUMP, VOICES, VoiceBudget } from "./audio-mix.ts";
 import { type HitEvent, HitSound, type SoundMat } from "./hit-sound.ts";
 import { bandpass, lowpass, MotorSound } from "./motor-sound.ts";
 import { MusicPlayer } from "./music.ts";
@@ -306,6 +306,22 @@ export class GameAudio {
     if (heard <= 0 || !this.hitMix.admit(now, heard)) return;
     this.sendDuck(now, DUCK.attackTauS);
     this.hits.hit(e, at[12]!, at[13]!, at[14]!);
+    this.thump(context, heard, now);
+  }
+
+  /** The low thump of a hit heard at `heard` (closing m/s after distance), into the hit bus (`THUMP`); a tap under the duck's `minImpulse` gets a share of its base level, not all of it. */
+  private thump(context: AudioContext, heard: number, now: number): void {
+    if (!this.hitBus) return;
+    const seconds = THUMP.baseS + Math.min(THUMP.maxExtraS, heard * THUMP.perImpulseS);
+    const tone = context.createOscillator();
+    const level = context.createGain();
+    tone.frequency.setValueAtTime(THUMP.startHz, now);
+    tone.frequency.exponentialRampToValueAtTime(THUMP.endHz, now + seconds);
+    level.gain.setValueAtTime(Math.min(THUMP.maxGain, THUMP.baseGain * Math.min(1, heard / DUCK.minImpulse) + heard * THUMP.gainPerImpulse), now);
+    level.gain.exponentialRampToValueAtTime(0.001, now + seconds);
+    tone.connect(level).connect(this.hitBus);
+    tone.start(now);
+    tone.stop(now + seconds);
   }
 
   /** A contact `id` is sliding this frame at `speed` m/s under `force`; call it every frame it slides, a contact that stops being called fades out. */

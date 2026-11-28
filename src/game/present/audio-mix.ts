@@ -33,11 +33,22 @@ export const CEILING = 10 ** (-1 / 20);
 const CEILING_KNEE = 0.8;
 
 /**
- * The buses that have no slider sit at fixed trims under the master chain: `hits` (HitSound, at the level the old single crash sound had), `ambient` (AmbientBed) and `ui`
- * (UiSound). Each also feeds the one shared reverb at its `SEND`; engines and music are dry.
+ * The buses that have no slider sit at fixed trims under the master chain, set against the player's engine at full throttle (measured in the fleet, the engine bus at
+ * -34.5 dB RMS): `ambient` (AmbientBed) about 17 dB under it, so it sets the place without competing (at 0.5 it was as loud as the engine and buried it), `ui`
+ * (UiSound) peaking near the engine's peaks (at 0.7 its peaks stood 15 dB over them), `hits` (HitSound) at the level the old single crash sound had. Each also
+ * feeds the one shared reverb at its `SEND`; engines and music are dry.
  */
-export const BUS = { hits: 0.42, ambient: 0.5, ui: 0.7 } as const;
+export const BUS = { hits: 0.42, ambient: 0.09, ui: 0.18 } as const;
+
+/** Each bus's send into the one shared reverb. */
 export const SEND = { hits: 0.3, ambient: 0.06, ui: 0.12 } as const;
+
+/**
+ * A crash's low thump, under HitSound's material layers (which carry almost nothing under 120 Hz): a sine falling `startHz` to `endHz` over `baseS` plus `perImpulseS` a
+ * unit of heard impulse (at most `maxExtraS` more), at `baseGain` plus `gainPerImpulse` a unit, capped at `maxGain`. The pitch and length of the crash sound this game
+ * had before HitSound, at 0.4 of its level: every admitted contact thumps now, not one hit a crash (at the old level the hit bus peaked 17 dB over the engine's peaks).
+ */
+export const THUMP = { startHz: 65, endHz: 28, baseS: 0.35, perImpulseS: 0.01, maxExtraS: 0.4, baseGain: 0.09, gainPerImpulse: 0.005, maxGain: 0.3 } as const;
 
 /** The one shared reverb: a stereo impulse `seconds` long, bright at the start and `dampHz` at its end, `wet` of the dry level; `earlyMs` taps of `earlyGain` give a room its first reflections. */
 export const REVERB = { seconds: 0.9, wet: 0.5, brightHz: 6000, dampHz: 1500, seed: 0x2f6e2b1, earlyMs: [7, 13, 23, 31, 41, 53], earlyGain: 0.35 } as const;

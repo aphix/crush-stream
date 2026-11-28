@@ -1,5 +1,5 @@
 
-// Voice layers on top of the wasm generator's three channels: firing-locked body thump, load-driven shaping of exhaust and intake,
+// Voice layers on top of the wasm generator's three channels: the body thump every firing strikes, load-driven shaping of exhaust and intake,
 // induction whine, off-load pops and the gear-shift thump. Plain classes; process() allocates nothing (configure() builds a fixed-shape tuning per retune).
 
 // The context's rate, read once: a global lookup per sample is slow in a worklet.
@@ -11,8 +11,8 @@ const TWO_PI = Math.PI * 2;
 const SHAPER_REF = 2;
 // Body thump strength at no load, as a share of full load.
 const IDLE_KICK = 0.45;
-// A strike's pitch falls back to the body frequency over this long (s).
-const PITCH_DROP_S = 0.03;
+// The thump's offset follower (s): about 8 Hz, well under any body frequency.
+const OFFSET_TAU_S = 0.02;
 // An envelope under this is silence: it is zeroed (no subnormals) and its oscillator is not run.
 const SILENT = 1e-6;
 const POP_TAU_S = 0.014;
@@ -72,7 +72,6 @@ class Tuning {
       this.idleRpm = d.idleRpm;
       this.redlineRpm = d.redlineRpm;
       this.bodyHz = d.bodyHz;
-      this.bodyDrop = d.bodyDrop;
       this.bodyTauS = d.bodyTauS;
       this.bodyGain = d.bodyGain;
       this.blockDrive = d.blockDrive;
@@ -133,50 +132,54 @@ class Resonator {
    }
 }
 
-// One decaying sine, struck at every firing: the block's thump, locked to the firing frequency, its pitch dropping at each strike.
+// The block's thump: every firing strikes a resonance at the body frequency, which rings on between strikes. Uneven cylinders (`lope`) put the
+// engine's half orders into the strikes, so the lump is there at idle and a low rumble stays under a screaming engine (a strike that restarted
+// its sine left nothing under the firing frequency).
 class FiringBody {
    constructor () {
       this.phase = 0;
-      this.osc = 0;
       this.lastStrike = 0;
       this.struck = 0;
-      this.env = 0;
-      this.pitch = 0;
+      this.kick = 0;
+      this.offset = 0;
+      this.y1 = 0;
+      this.y2 = 0;
       this.cylinderGain = new Float64Array (16).fill (1);
    }
 
    configure (c) {
       this.c = c;
-      this.decay = decayPerSample (c.bodyTauS);
-      this.pitchDecay = decayPerSample (PITCH_DROP_S);
+      let radius = decayPerSample (c.bodyTauS);
+      let w = TWO_PI*c.bodyHz/SR;
+      // y[n] = a1 y[n-1] - a2 y[n-2] + strikeGain x[n-1]: a unit strike rings as radius^n sin(w n), from zero (no click).
+      this.a1 = 2*radius*m_cos (w);
+      this.a2 = radius*radius;
+      this.strikeGain = radius*m_sin (w);
+      // A steady train of strikes leaves an offset under the ring: a slow follower takes it out.
+      this.offsetRate = 1 - decayPerSample (OFFSET_TAU_S);
       for (let k = 0; k < 16; k++) this.cylinderGain[k] = 1 - c.lope*0.5*(1 + m_sin (k*2.399));
-   }
-
-   strike (load) {
-      this.struck = (this.struck + 1) % m_max (1, m_min (16, this.c.cylinders));
-      this.lastStrike = this.cylinderGain[this.struck];
-      this.env = this.lastStrike*this.c.bodyGain*(IDLE_KICK + (1 - IDLE_KICK)*load);
-      this.pitch = 1;
-      this.osc = 0;
    }
 
    tick (firingHz, load) {
       let c = this.c;
       this.lastStrike = 0;
       this.phase += firingHz/SR;
+      let kick = 0;
       if (this.phase >= 1) {
          this.phase -= m_floor (this.phase);
-         this.strike (load);
+         this.struck = (this.struck + 1) % m_max (1, m_min (16, c.cylinders));
+         this.lastStrike = this.cylinderGain[this.struck];
+         kick = this.lastStrike*c.bodyGain*(IDLE_KICK + (1 - IDLE_KICK)*load);
       }
-      this.env *= this.decay;
-      if (this.env < SILENT) {
-         this.env = 0;
-         return 0;
-      }
-      this.pitch *= this.pitchDecay;
-      this.osc += c.bodyHz*(1 + c.bodyDrop*this.pitch)/SR;
-      if (this.osc >= 1) this.osc -= 1;
-      return this.env*m_sin (TWO_PI*this.osc);
+      let y = this.a1*this.y1 - this.a2*this.y2 + this.strikeGain*this.kick;
+      this.kick = kick;
+      // Rung out: zeroed, so a parked engine leaves no subnormals.
+      if (y*y + this.y1*this.y1 < SILENT*SILENT) y = 0;
+      this.y2 = this.y1;
+      this.y1 = y;
+      this.offset += this.offsetRate*(y - this.offset);
+      if (this.offset < SILENT && this.offset > -SILENT) this.offset = 0;
+      return y - this.offset;
    }
 }
 
@@ -434,8 +437,8 @@ class VoiceLayers {
          breath = this.breathK*this.suck;
       }
       intake[i] = squash (intake[i], this.ik1, this.ik2) + breath + this.induction.tick (rpm, this.revs, this.load, grit);
-      let thump = this.body.tick (rpm/60*c.cylinders/2, this.load) + this.shift.tick (white);
-      block[i] = squash (block[i] + thump, this.bk1, this.bk2);
+      // The thump is added after the block's shaper: through it, the thump's own low tone was clipped into a buzz of harmonics.
+      block[i] = squash (block[i] + this.shift.tick (white), this.bk1, this.bk2) + this.body.tick (rpm/60*c.cylinders/2, this.load);
       outlet[i] = squash (outlet[i], this.ok1, this.ok2) + this.bark.tick (this.body.lastStrike, this.load, grit) + this.offLoad.tick (this.overrun, this.liftDetector.window, grit, this.noise.next ());
    }
 }

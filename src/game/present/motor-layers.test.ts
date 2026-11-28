@@ -245,3 +245,25 @@ describe("given the loudest moment of the loudest class", () => {
     }
   });
 });
+
+describe("given the body thump, a low resonance every firing strikes, and a redline held on the pedal", () => {
+  const redline = (): BlockPlan => ({ rev: 1, load: 1 });
+  /** The voice with its saturators linear and its noise layers off (the whine stays: it is a tone the class is meant to have). */
+  const PLAIN: Partial<DspTone> = { barkGain: 0, suckGain: 0, popGain: 0, blockDriveLoad: 0, exhaustDriveLoad: 0, intakeDriveLoad: 0 };
+
+  for (const cls of ["muscle", "truck"] as const) {
+    it(`when the ${cls} (a lumpy engine) is heard with and without its thump, then the thump adds at least 3 dB under 80 Hz: the half orders ring under a firing frequency far above it`, async () => {
+      const [low] = bandEnergy(await renderVoice(cls, "healthy", 600, redline));
+      const [bare] = bandEnergy(await renderVoice(cls, "healthy", 600, redline, { bodyGain: 0 }));
+      expect(low! - bare!, `${cls} 20-80 Hz, with the thump over without (dB)`).toBeGreaterThan(3);
+    });
+  }
+
+  for (const cls of VEHICLE_CLASS_IDS) {
+    it(`when the ${cls} is heard with its layers and with them plain, then the layers add under 3 dB between 1 and 4 kHz: no buzz over the engine`, async () => {
+      const upper = bandEnergy(await renderVoice(cls, "healthy", 600, redline))[3]!;
+      const plain = bandEnergy(await renderVoice(cls, "healthy", 600, redline, PLAIN))[3]!;
+      expect(upper - plain, `${cls} 1-4 kHz, layers over plain (dB)`).toBeLessThan(3);
+    });
+  }
+});

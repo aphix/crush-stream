@@ -9,9 +9,8 @@ export interface DspTone {
   cylinders: number;
   idleRpm: number;
   redlineRpm: number;
-  /** The thump struck at every firing: its pitch (Hz), the share it starts above it, its decay (s), level, and how unevenly the cylinders fire (0..1). */
+  /** The block's thump, a resonance every firing strikes: its pitch (Hz), how long it rings (s), its level, and how unevenly the cylinders strike it (0..1: the lump at idle and the low rumble under high revs). */
   bodyHz: number;
-  bodyDrop: number;
   bodyTauS: number;
   bodyGain: number;
   lope: number;
@@ -24,7 +23,7 @@ export interface DspTone {
   intakeGainLoad: number;
   intakeDrive: number;
   intakeDriveLoad: number;
-  /** The block channel (generator vibration, body thump and shift thump) through the same shaping: the thump's harmonics are the engine's growl. */
+  /** The block channel (generator vibration and the shift thump) through the same shaping; the body thump is added after it, clean. */
   blockDrive: number;
   blockDriveLoad: number;
   /** The intake's breath noise at full load. */
@@ -54,25 +53,27 @@ export interface DspTone {
 
 type ClassDsp = Omit<DspTone, "cylinders" | "idleRpm" | "redlineRpm">;
 
-/** A plain engine: a modest body thump, a little saturation under load, a faint pop, no induction. */
+/**
+ * A plain engine. The low end is the thump's (40-60 Hz and under, where the generator alone is thin once the revs rise); the shapers stay near linear and the
+ * noise layers low, since driven hard they filled 500 Hz-2 kHz with a buzz 10 dB over the bare generator (measured per band against the generator alone).
+ */
 const BASE: ClassDsp = {
-  bodyHz: 75,
-  bodyDrop: 0.45,
-  bodyTauS: 0.05,
-  bodyGain: 4.5,
+  bodyHz: 52,
+  bodyTauS: 0.022,
+  bodyGain: 3.6,
   blockDrive: 1,
-  blockDriveLoad: 1.2,
+  blockDriveLoad: 0.3,
   lope: 0.15,
   exhaustGain: 1,
   exhaustGainLoad: 0.3,
   exhaustDrive: 1,
-  exhaustDriveLoad: 1.4,
+  exhaustDriveLoad: 0.4,
   intakeGain: 1,
   intakeGainLoad: 0.2,
   intakeDrive: 1,
-  intakeDriveLoad: 0.5,
-  suckGain: 0.5,
-  barkGain: 1.2,
+  intakeDriveLoad: 0.2,
+  suckGain: 0.15,
+  barkGain: 0.42,
   barkHz: 650,
   whineHz: 0,
   whineSpan: 0,
@@ -91,28 +92,21 @@ const BASE: ClassDsp = {
   clickGain: 0.7,
 };
 
-/** Each class's character on top of `BASE`: the sporty ones pop and whine, the heavy ones are deeper, slower and lumpier. */
+/** Each class's character on top of `BASE`: the sporty ones pop and whine a little, the heavy ones are deeper, slower and lumpier. */
 const CLASS_DSP: Readonly<Record<VehicleClassId, Partial<ClassDsp>>> = {
   sedan: {},
-  police: { barkGain: 1.4, barkHz: 600, bodyHz: 70, bodyTauS: 0.055, bodyGain: 5, lope: 0.25, blockDriveLoad: 1.4, exhaustDriveLoad: 1.8, burbleRate: 2, popGain: 0.5, liftPops: 2, shiftHz: 70, shiftTauS: 0.09, shiftGain: 5.5, clickGain: 0.8 },
+  police: { barkGain: 0.5, barkHz: 600, bodyHz: 49, bodyTauS: 0.025, bodyGain: 4, lope: 0.25, burbleRate: 2, popGain: 0.5, liftPops: 2, shiftHz: 70, shiftTauS: 0.09, shiftGain: 5.5, clickGain: 0.8 },
   muscle: {
-    bodyHz: 58,
-    barkGain: 2.2,
+    bodyHz: 41,
+    barkGain: 0.77,
     barkHz: 450,
-    bodyDrop: 0.55,
-    bodyTauS: 0.07,
-    bodyGain: 6,
-    blockDrive: 1.2,
-    blockDriveLoad: 2,
+    bodyTauS: 0.03,
+    bodyGain: 4.8,
     lope: 0.55,
     exhaustGainLoad: 0.5,
-    exhaustDrive: 1.4,
-    exhaustDriveLoad: 2.6,
-    intakeDrive: 1.2,
-    intakeDriveLoad: 1,
-    suckGain: 0.9,
+    suckGain: 0.3,
     whineCrank: 5.5,
-    whineGain: 0.35,
+    whineGain: 0.12,
     boostRiseS: 0.25,
     boostFallS: 0.2,
     burbleRate: 9,
@@ -125,19 +119,16 @@ const CLASS_DSP: Readonly<Record<VehicleClassId, Partial<ClassDsp>>> = {
     clickGain: 1,
   },
   truck: {
-    bodyHz: 46,
-    barkGain: 1.8,
+    bodyHz: 32,
+    barkGain: 0.63,
     barkHz: 320,
-    bodyDrop: 0.4,
-    bodyTauS: 0.09,
-    bodyGain: 6.5,
-    blockDriveLoad: 1.6,
+    bodyTauS: 0.035,
+    bodyGain: 5.2,
     lope: 0.35,
-    exhaustDriveLoad: 1.4,
-    suckGain: 0.7,
+    suckGain: 0.25,
     whineHz: 700,
     whineSpan: 900,
-    whineGain: 0.12,
+    whineGain: 0.04,
     boostRiseS: 0.6,
     boostFallS: 0.5,
     burbleRate: 0,
@@ -147,21 +138,17 @@ const CLASS_DSP: Readonly<Record<VehicleClassId, Partial<ClassDsp>>> = {
     clickGain: 1.1,
   },
   monster: {
-    bodyHz: 38,
-    barkGain: 1.4,
+    bodyHz: 27,
+    barkGain: 0.5,
     barkHz: 260,
-    bodyDrop: 0.5,
-    bodyTauS: 0.11,
-    bodyGain: 7,
-    blockDrive: 2.2,
-    blockDriveLoad: 1,
+    bodyTauS: 0.04,
+    bodyGain: 5.6,
     lope: 0.6,
-    exhaustGainLoad: 0.1,
-    exhaustDrive: 2.5,
-    exhaustDriveLoad: 1,
-    suckGain: 3,
+    exhaustGainLoad: 0.5,
+    intakeGainLoad: 0.8,
+    suckGain: 1,
     whineCrank: 4,
-    whineGain: 0.5,
+    whineGain: 0.18,
     boostRiseS: 0.4,
     boostFallS: 0.3,
     burbleRate: 3.5,
@@ -174,18 +161,15 @@ const CLASS_DSP: Readonly<Record<VehicleClassId, Partial<ClassDsp>>> = {
     clickGain: 0.9,
   },
   hatch: {
-    bodyHz: 95,
-    barkGain: 1,
+    bodyHz: 66,
+    barkGain: 0.35,
     barkHz: 1000,
-    bodyDrop: 0.4,
-    bodyTauS: 0.035,
-    bodyGain: 3.5,
-    blockDriveLoad: 1.4,
+    bodyTauS: 0.018,
+    bodyGain: 2.8,
     lope: 0.1,
-    exhaustDriveLoad: 1.6,
     whineHz: 1200,
     whineSpan: 2600,
-    whineGain: 0.22,
+    whineGain: 0.08,
     boostRiseS: 0.45,
     boostFallS: 0.3,
     blowoffGain: 0.55,
@@ -198,7 +182,7 @@ const CLASS_DSP: Readonly<Record<VehicleClassId, Partial<ClassDsp>>> = {
     shiftGain: 3.5,
     clickGain: 0.8,
   },
-  suv: { bodyHz: 60, bodyTauS: 0.06, bodyGain: 5, exhaustDriveLoad: 1, burbleRate: 0, shiftHz: 58, shiftTauS: 0.1, shiftGain: 6, clickGain: 0.6 },
+  suv: { bodyHz: 42, bodyTauS: 0.027, bodyGain: 4, burbleRate: 0, shiftHz: 58, shiftTauS: 0.1, shiftGain: 6, clickGain: 0.6 },
 };
 
 /** A damaged engine's induction is hurt (a split turbo whines less) and it backfires more; a stalled one is silent anyway. */
