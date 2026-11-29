@@ -12,9 +12,9 @@
 
 const BLOCK: usize = 128;
 /// Longest waveguide (samples) a pipe may be tuned to; the cylinder's own waveguide and the muffler's elements are shorter.
-const CAP: usize = 512;
+const CAP: usize = 1024;
 const CYL_CAP: usize = 16;
-const MUFFLER_CAP: usize = 64;
+const MUFFLER_CAP: usize = 128;
 const MAX_CYL: usize = 8;
 const MAX_MUFFLER: usize = 6;
 const TAU: f32 = core::f32::consts::TAU;
@@ -63,6 +63,8 @@ const C_BODY_TAU: usize = 46;
 const C_BODY_GAIN: usize = 47;
 const C_INTAKE_NOISE_HZ: usize = 48;
 const C_HIGHPASS_HZ: usize = 49;
+const C_BODY_LOPE: usize = 50;
+const C_BODY_ROLL: usize = 51;
 
 // parts indexes (0..8 are the cylinders' strengths)
 const P_MISFIRE: usize = 8;
@@ -95,6 +97,9 @@ const OFFSET_TAU_S: f32 = 0.02;
 /// Parts follow their targets with this share of the gap each block (about 30 ms).
 const PARTS_SMOOTH: f32 = 0.1;
 /// The valve and piston shapes: one sine period in `SIN_N` steps, a quarter more so a cosine reads from the same table.
+/// The share of a cylinder's body strike that varies once and twice a cycle with its place in the firing order: first and second order lines of the crank, which sit at 20-100 Hz at every speed.
+const FIRST_ORDER: f32 = 0.6;
+const SECOND_ORDER: f32 = 0.4;
 /// Cylinder k's imbalance follows sin(k x this): a golden-angle step, so neighbours in the firing order differ.
 const IMBALANCE_STEP: f32 = 2.399;
 const SIN_N: usize = 1024;
@@ -154,12 +159,14 @@ struct Cylinder {
     /// Where the cylinder's cycle stands when the crank is at 0: `1 - firing time`.
     phase: f32,
     bank: usize,
-    last_x: f32,
+    last_base: f32,
     /// 1 while this cycle's ignition happens, 0 for a misfire (drawn when the cycle begins).
     fires: f32,
     strength: f32,
     /// How much this cycle burned (0 a miss, 1 a full burn at full load): the ignition's push, and the piston's push into the exhaust at the end of the cycle.
     burn: f32,
+    /// How much weaker than the strongest this cylinder strikes the block, at every load: the first and half orders of the crank, which keep the low end of a revving engine.
+    body_imbalance: f32,
     /// How far short of the strongest this cylinder's firing falls at idle (a fixed imbalance), and how far this cycle's falls short (combustion varies cycle to cycle); the pair never takes a firing below nothing.
     imbalance: f32,
     cycle_dip: f32,
@@ -174,6 +181,8 @@ struct Consts {
     ignition_floor: f32,
     intake_floor: f32,
     cycle_variation: f32,
+    /// Over this rpm the block's strikes weaken (1 / (1 + (rpm / roll)^2)): the low end of a screaming engine is less than a labouring one's. 0 turns it off.
+    body_roll_inv_sq: f32,
     crank_jitter: f32,
     cylinders: usize,
     banks: usize,
@@ -361,7 +370,7 @@ pub extern "C" fn engine_create(sample_rate: f32, seed: u32) -> *mut Engine {
     }
     let mut cyls = Vec::with_capacity(MAX_CYL);
     for _ in 0..MAX_CYL {
-        cyls.push(Cylinder { cyl: Wg::new(CYL_CAP), intake: Wg::new(CAP), exhaust: Wg::new(CAP), extractor: Wg::new(CAP), phase: 0.0, bank: 0, last_x: 0.0, fires: 1.0, strength: 1.0, burn: 1.0, imbalance: 0.0, cycle_dip: 0.0 });
+        cyls.push(Cylinder { cyl: Wg::new(CYL_CAP), intake: Wg::new(CAP), exhaust: Wg::new(CAP), extractor: Wg::new(CAP), phase: 0.0, bank: 0, last_base: 0.0, fires: 1.0, strength: 1.0, burn: 1.0, body_imbalance: 0.0, imbalance: 0.0, cycle_dip: 0.0 });
     }
     let mut mufflers = Vec::with_capacity(MAX_MUFFLER);
     for _ in 0..MAX_MUFFLER {
@@ -380,7 +389,7 @@ pub extern "C" fn engine_create(sample_rate: f32, seed: u32) -> *mut Engine {
         muffler_count: 1,
         muffler_out: [0.0; 2],
         outlet: Wg::new(MUFFLER_CAP),
-        c: Consts { intake_open: 0.0, intake_closed: 0.0, exhaust_open: 0.0, exhaust_closed: 0.0, ignition: 0.016, ignition_floor: 1.0, intake_floor: 1.0, cycle_variation: 0.0, crank_jitter: 0.0, cylinders: 1, banks: 1, sum_scale: 1.0 },
+        c: Consts { intake_open: 0.0, intake_closed: 0.0, exhaust_open: 0.0, exhaust_closed: 0.0, ignition: 0.016, ignition_floor: 1.0, intake_floor: 1.0, cycle_variation: 0.0, body_roll_inv_sq: 0.0, crank_jitter: 0.0, cylinders: 1, banks: 1, sum_scale: 1.0 },
         intake_lp: Lowpass::new(11000.0, sample_rate),
         crank_lp: Lowpass::new(CRANK_HZ, sample_rate),
         block_lp: Lowpass::new(125.0, sample_rate),
@@ -438,9 +447,10 @@ pub unsafe extern "C" fn engine_tune(engine: *mut Engine) {
     let (lope, cycle_variation) = (cfg[C_LOPE], cfg[C_CYCLE_VARIATION]);
     let cfg_intake_noise_hz = cfg[C_INTAKE_NOISE_HZ].max(1.0);
     let highpass_hz = cfg[C_HIGHPASS_HZ];
+    let body_lope = cfg[C_BODY_LOPE];
     let body = Block::tuned(cfg[C_BODY_HZ].max(1.0), cfg[C_BODY_TAU], cfg[C_BODY_GAIN], e.sample_rate);
 
-    e.c = Consts { intake_open, intake_closed, exhaust_open, exhaust_closed, ignition: ignition.max(1e-4), ignition_floor, intake_floor, cycle_variation, crank_jitter: jitter, cylinders, banks, sum_scale: if cylinders <= 4 { 1.0 } else { 4.0 / cylinders as f32 } };
+    e.c = Consts { intake_open, intake_closed, exhaust_open, exhaust_closed, ignition: ignition.max(1e-4), ignition_floor, intake_floor, cycle_variation, body_roll_inv_sq: if cfg[C_BODY_ROLL] > 0.0 { 1.0 / (cfg[C_BODY_ROLL] * cfg[C_BODY_ROLL]) } else { 0.0 }, crank_jitter: jitter, cylinders, banks, sum_scale: if cylinders <= 4 { 1.0 } else { 4.0 / cylinders as f32 } };
     for k in 0..MAX_CYL {
         let c = &mut e.cyls[k];
         c.cyl.set(10.0, CYLINDER_REFLECTION, CYLINDER_REFLECTION);
@@ -451,11 +461,13 @@ pub unsafe extern "C" fn engine_tune(engine: *mut Engine) {
         c.phase = 1.0 - t;
         c.phase -= c.phase.floor();
         c.bank = bank[k];
-        c.last_x = 0.0;
+        c.last_base = 0.0;
         c.fires = 1.0;
         c.strength = 1.0;
         c.imbalance = lope * 0.5 * (1.0 + (k as f32 * IMBALANCE_STEP).sin());
         c.cycle_dip = 0.0;
+        let angle = TAU * k as f32 / cylinders as f32;
+        c.body_imbalance = body_lope * 0.5 * (1.0 + FIRST_ORDER * (angle + 0.7).cos() + SECOND_ORDER * (2.0 * angle + 1.9).cos());
         c.burn = 1.0;
     }
     e.pipes[0].set(pipe, pipe_reflection, pipe_reflection);
@@ -524,10 +536,14 @@ pub unsafe extern "C" fn engine_render(engine: *mut Engine, n: u32) {
         let pipe_left = [e.pipes[0].out_l, e.pipes[1].out_l];
         let rev = e.rev;
         for k in 0..cylinders {
-            let mut x = rev + e.cyls[k].phase + k as f32 * crank;
+            // The cycle is counted on the steady crank position: the jittered one wanders across the wrap and would count a cycle several times.
+            let mut base = rev + e.cyls[k].phase;
+            base -= base.floor();
+            let new_cycle = base < e.cyls[k].last_base;
+            e.cyls[k].last_base = base;
+            let mut x = base + k as f32 * crank;
             x -= x.floor();
-            let last = e.cyls[k].last_x;
-            if (x - last).abs() > 0.5 {
+            if new_cycle {
                 let draw = e.random();
                 let dip = e.random() * e.c.cycle_variation;
                 e.cyls[k].fires = if draw >= misfire { 1.0 } else { 0.0 };
@@ -535,17 +551,17 @@ pub unsafe extern "C" fn engine_render(engine: *mut Engine, n: u32) {
             }
             let balance = (1.0 - uneven * (e.cyls[k].imbalance + e.cyls[k].cycle_dip)).max(0.0);
             let c = &mut e.cyls[k];
-            if (x - c.last_x).abs() > 0.5 {
+            if new_cycle {
                 c.burn = fire_drive * strength[k] * c.fires * balance;
-                strikes += strength[k] * c.fires * balance;
+                strikes += strength[k] * c.fires * balance * (1.0 - c.body_imbalance);
             }
-            c.last_x = x;
             c.update(&e.sin, &e.c, noise_in, pipe_left[c.bank], x);
             sound += c.cyl.out_l;
             intake_sound += c.intake.out_l;
             bank_in[c.bank] += c.extractor.out_r;
         }
-        e.body.pending += e.body.gain * scale * (IDLE_KICK + (1.0 - IDLE_KICK) * load) * strikes;
+        let roll = 1.0 / (1.0 + rpm * rpm * e.c.body_roll_inv_sq);
+        e.body.pending += roll * e.body.gain * scale * (IDLE_KICK + (1.0 - IDLE_KICK) * load) * strikes;
         e.rev += rpm * per_sample;
         if e.rev > 1.0 {
             e.rev -= 1.0;

@@ -311,7 +311,8 @@ class VoiceLayers {
       let white = this.noise.next ();
       let grit = this.noise.next ();
       intake[i] = limit (intake[i] + this.induction.tick (rpm, this.revs, this.load, grit));
-      block[i] = limit (block[i] + this.shift.tick (white));
+      // The gearbox thump is added after the limiter: through it, a thump as big as the block tilt needs would be clipped.
+      block[i] = limit (block[i]) + this.shift.tick (white);
       outlet[i] = limit (outlet[i] + this.offLoad.tick (this.overrun, this.liftDetector.window, grit, this.noise.next ()));
    }
 }

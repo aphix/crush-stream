@@ -51,13 +51,13 @@ const BASE: ClassDsp = {
 
 /** Each class's character on top of `BASE`: the sporty ones pop and whine a little, the heavy ones are deeper and slower. */
 const CLASS_DSP: Readonly<Record<VehicleClassId, Partial<ClassDsp>>> = {
-  sedan: {},
-  police: { burbleRate: 2, popGain: 0.5, liftPops: 2, shiftHz: 70, shiftTauS: 0.09, shiftGain: 5.5, clickGain: 0.8 },
-  muscle: { whineCrank: 5.5, whineGain: 0.12, boostRiseS: 0.25, boostFallS: 0.2, burbleRate: 9, popGain: 0.9, popHz: 700, liftPops: 3, shiftHz: 62, shiftTauS: 0.09, shiftGain: 7, clickGain: 1 },
-  truck: { whineHz: 700, whineSpan: 900, whineGain: 0.04, boostRiseS: 0.6, boostFallS: 0.5, burbleRate: 0, shiftHz: 50, shiftTauS: 0.14, shiftGain: 9, clickGain: 1.1 },
-  monster: { whineCrank: 4, whineGain: 0.18, boostRiseS: 0.4, boostFallS: 0.3, burbleRate: 3.5, popGain: 1.2, popHz: 350, liftPops: 2, shiftHz: 42, shiftTauS: 0.16, shiftGain: 10, clickGain: 0.9 },
-  hatch: { whineHz: 1200, whineSpan: 2600, whineGain: 0.08, boostRiseS: 0.45, boostFallS: 0.3, blowoffGain: 0.55, burbleRate: 6, popGain: 0.5, popHz: 1300, liftPops: 3, shiftHz: 100, shiftTauS: 0.06, shiftGain: 3.5, clickGain: 0.8 },
-  suv: { burbleRate: 0, shiftHz: 58, shiftTauS: 0.1, shiftGain: 6, clickGain: 0.6 },
+  sedan: { shiftGain: 16.5, clickGain: 2.3 },
+  police: { burbleRate: 2, popGain: 0.5, liftPops: 2, shiftHz: 70, shiftTauS: 0.09, shiftGain: 13.2, clickGain: 1.9 },
+  muscle: { whineCrank: 5.5, whineGain: 0.12, boostRiseS: 0.25, boostFallS: 0.2, burbleRate: 9, popGain: 0.9, popHz: 700, liftPops: 3, shiftHz: 62, shiftTauS: 0.09, shiftGain: 9.1, clickGain: 1.3 },
+  truck: { whineHz: 700, whineSpan: 900, whineGain: 0.04, boostRiseS: 0.6, boostFallS: 0.5, burbleRate: 0, shiftHz: 50, shiftTauS: 0.14, shiftGain: 15.3, clickGain: 1.9 },
+  monster: { whineCrank: 4, whineGain: 0.18, boostRiseS: 0.4, boostFallS: 0.3, burbleRate: 3.5, popGain: 1.2, popHz: 350, liftPops: 2, shiftHz: 42, shiftTauS: 0.16, shiftGain: 3, clickGain: 0.9 },
+  hatch: { whineHz: 1200, whineSpan: 2600, whineGain: 0.08, boostRiseS: 0.45, boostFallS: 0.3, blowoffGain: 0.55, burbleRate: 6, popGain: 0.5, popHz: 1300, liftPops: 3, shiftHz: 100, shiftTauS: 0.06, shiftGain: 8.8, clickGain: 2.0 },
+  suv: { burbleRate: 0, shiftHz: 58, shiftTauS: 0.1, shiftGain: 10.2, clickGain: 1.0 },
 };
 
 /** The class's layers; the kernel tuning's revs come from the caller. */

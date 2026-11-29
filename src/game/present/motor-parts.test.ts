@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { type EngineDamage, PART, partsOf } from "./motor-parts.ts";
 
-/** A car whose engine is as healthy as `health`, its front crushed `front` and its rear `rear` (0..1), its bonnet and trunk lid on or off. */
+/** A car whose engine is as healthy as `health`, its front crushed `front` and its rear `rear` (metres), its bonnet and trunk lid on or off. */
 function car(health: number, front = 0, rear = 0, hoodOff = false, lidOff = false): EngineDamage {
   const crush = { bonnet: front, bumperFront: front, boot: rear, bumperRear: rear };
   return { deform: { drivetrainHealth: health, partCompression: (name) => crush[name] }, hoodOff: () => hoodOff, lidOff: () => lidOff };
@@ -66,7 +66,7 @@ describe("given a crash that crushes the front or the rear", () => {
   });
 
   it("when the front is only dented, then nothing leaks", () => {
-    const parts = partsAt(8, car(1, 0.2, 0.2));
+    const parts = partsAt(8, car(1, 0.05, 0.05));
     expect(parts[PART.intakeLeak]).toBe(0);
     expect(parts[PART.exhaustLeak]).toBe(0);
     expect(parts[PART.muffler]).toBe(1);

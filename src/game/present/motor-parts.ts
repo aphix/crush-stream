@@ -20,20 +20,20 @@ const WEAKEN_SPAN = 0.15;
 /** Under this health (the stage "damaged" starts here) the engine misfires; the chance a firing at no health. */
 const ROUGH_BELOW = 0.6;
 const MISFIRE_AT_NONE = 0.3;
-/** A part's crush (`partCompression`, 0..1) reads as damage from `CRUSH_START` and as total at `CRUSH_FULL`. */
-const CRUSH_START = 0.3;
-const CRUSH_FULL = 0.85;
+/** A part's crush (`partCompression`, metres, as the hinge code reads it) counts as damage from `CRUSH_START` and as total at `CRUSH_FULL`: a hood starts to fold at 0.1 m. */
+const CRUSH_START = 0.1;
+const CRUSH_FULL = 0.5;
 /** A crushed front at its worst leaks this much intake (and an open engine bay with no bonnet this much): the hood is the intake's baffle. */
 const FRONT_INTAKE_LEAK = 0.8;
 const BONNET_OFF_LEAK = 0.6;
-/** A crushed rear at its worst leaves the muffler this much of its silencing and leaks this much exhaust before it; a torn-off trunk lid counts as this much crush. */
+/** A crushed rear at its worst leaves the muffler this much of its silencing and leaks this much exhaust before it; a torn-off trunk lid counts as this much crush (m). */
 const REAR_MUFFLER_LOSS = 0.85;
 const REAR_EXHAUST_LEAK = 0.7;
-const LID_OFF_CRUSH = 0.5;
+const LID_OFF_CRUSH = 0.3;
 
 const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
 
-/** How far `crush` is from `CRUSH_START` to `CRUSH_FULL`, 0..1. */
+/** How far `crush` (m) is from `CRUSH_START` to `CRUSH_FULL`, 0..1. */
 function crushShare(crush: number): number {
   return clamp01((crush - CRUSH_START) / (CRUSH_FULL - CRUSH_START));
 }
@@ -56,7 +56,7 @@ function dyingOrder(k: number, n: number): number {
 
 /** Cylinder `k` of `n` at drivetrain `health`: whole above its weakening, gone below its death. */
 function cylinderStrength(k: number, n: number, health: number): number {
-  const death = FIRST_DEATH_HEALTH - ((FIRST_DEATH_HEALTH - LAST_DEATH_HEALTH) * dyingOrder(k, n)) / n;
+  const death = FIRST_DEATH_HEALTH - ((FIRST_DEATH_HEALTH - LAST_DEATH_HEALTH) * dyingOrder(k, n)) / (n - 1);
   return clamp01((health - death) / WEAKEN_SPAN);
 }
 

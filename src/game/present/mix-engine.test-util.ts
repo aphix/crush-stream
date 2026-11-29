@@ -6,8 +6,8 @@ import { SAMPLE_RATE } from "./mix-render.test-util.ts";
 /** The shipped motor worklet run block by block in node, for the mix render's engine stems (`motor-level.test-util` loads it). */
 const BLOCK = 128;
 
-/** `seconds` of one healthy voice of class `cls`, its dial rev (0..1) following `revAt(t)` under the load `loadAt(t)` (0..1, full by default), as the worklet sums and tilts it. */
-export async function renderEngine(cls: VehicleClassId, seconds: number, revAt: (t: number) => number, loadAt: (t: number) => number = () => 1): Promise<Float32Array> {
+/** `seconds` of one healthy voice of class `cls`, its dial rev (0..1) following `revAt(t)` under the load `loadAt(t)` (0..1, none by default: the engines as the mix has always heard them), as the worklet sums and tilts it. */
+export async function renderEngine(cls: VehicleClassId, seconds: number, revAt: (t: number) => number, loadAt: (t: number) => number = () => 0): Promise<Float32Array> {
   const { Processor, scope, ready } = harness;
   const tone = { ...toneMessage(cls, SAMPLE_RATE), seed: NOISE_SEED };
   const processor = new Processor({ processorOptions: tone });

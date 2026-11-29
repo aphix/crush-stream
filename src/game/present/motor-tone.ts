@@ -10,10 +10,10 @@ const SLOWMO_PITCH_FLOOR = 0.25;
 /**
  * The three kernel channels summed (class tilt applied) swing up to +-9 (the noise in them varies run to run) and sit at an RMS
  * of 0.7-2.1; full scale is 1, and the demo's own master slider is 10%. This scales the sum so the loudest moment of any class,
- * stage or rev stays under -6 dBFS (10 x 0.05) and a redline peaks near -12 dBFS (`motor-level.test.ts` measures both through the
+ * stage or rev stays under -6 dBFS and a redline peaks near -12 dBFS (`motor-level.test.ts` measures both through the
  * real worklet). The sum is never clipped.
  */
-export const MOTOR_OUTPUT_GAIN = 0.05;
+export const MOTOR_OUTPUT_GAIN = 0.1;
 /** Seconds a dead or stalled engine takes to wind down to rpm 0. */
 export const DIE_DOWN_S = 0.8;
 
@@ -66,6 +66,8 @@ export const KERNEL_CFG = {
   bodyGain: 47,
   intakeNoiseHz: 48,
   highpassHz: 49,
+  bodyLope: 50,
+  bodyRollRpm: 51,
   length: 64,
 } as const;
 /** The kernel's most muffler elements and cylinders. */
@@ -125,6 +127,10 @@ interface ClassTone {
   bodyHz: number;
   bodyTauS: number;
   bodyGain: number;
+  /** How much weaker than the strongest each cylinder strikes the block at every load (0..1): the half and first orders of the crank, which keep the low end of a revving engine. */
+  bodyLope: number;
+  /** The rpm over which the block's strikes weaken (0: they do not). */
+  bodyRollRpm: number;
   /** Intake, engine block and outlet channel levels (before `MOTOR_OUTPUT_GAIN`). */
   gains: readonly [number, number, number];
 }
@@ -159,6 +165,8 @@ interface ClassFactors {
   bodyHz: number;
   bodyTauS: number;
   bodyGain: number;
+  bodyLope: number;
+  bodyRollRpm: number;
   /** The class's overall level: each class's redline at full load is as loud as the class was before the engine model. */
   level: number;
   gains: readonly [number, number, number];
@@ -166,13 +174,13 @@ interface ClassFactors {
 
 /** The class table: sedan and hatch inline fours (the hatch lighter and buzzier), police and muscle cross-plane V8s (the police one muffled), the SUV a smooth V6, the truck a slow V8 on long pipes, the monster a V8 with the longest. */
 const CLASS_FACTORS: Readonly<Record<VehicleClassId, ClassFactors>> = {
-  sedan: { layout: INLINE_FOUR, idleRpm: 850, intake: 0.9, exhaust: 0.9, extractor: 0.9, ignition: 0.9, straightPipe: 0.85, mufflers: 0.9, action: 0.9, outlet: 0.8, lope: 0.2, cycleVariation: 0.15, bodyHz: 52, bodyTauS: 0.022, bodyGain: 3.6, level: 1.21, gains: [1.1, 0.8, 0.9] },
-  police: { layout: CROSS_PLANE_V8, idleRpm: 800, intake: 0.95, exhaust: 1, extractor: 1.05, ignition: 0.95, straightPipe: 1.05, mufflers: 1, action: 1, outlet: 1, lope: 1.5, cycleVariation: 1.2, bodyHz: 49, bodyTauS: 0.025, bodyGain: 4, level: 1.3, gains: [0.75, 1, 1] },
-  muscle: { layout: CROSS_PLANE_V8, idleRpm: 700, intake: 1.05, exhaust: 1.1, extractor: 1.1, ignition: 1.1, straightPipe: 1.2, mufflers: 1.1, action: 1.1, outlet: 1.2, lope: 1.2, cycleVariation: 1.0, bodyHz: 41, bodyTauS: 0.03, bodyGain: 4.8, level: 0.9, gains: [0.9, 1.1, 1.1] },
-  truck: { layout: CROSS_PLANE_V8, idleRpm: 650, intake: 1.2, exhaust: 1.25, extractor: 1.2, ignition: 1.25, straightPipe: 1.5, mufflers: 1.3, action: 0.85, outlet: 1.6, lope: 1.35, cycleVariation: 1.1, bodyHz: 32, bodyTauS: 0.035, bodyGain: 5.2, level: 0.95, gains: [0.8, 1.2, 1] },
-  monster: { layout: CROSS_PLANE_V8, idleRpm: 600, intake: 1.3, exhaust: 1.4, extractor: 1.3, ignition: 1.4, straightPipe: 1.8, mufflers: 1.5, action: 1.2, outlet: 2, lope: 1.6, cycleVariation: 1.3, bodyHz: 27, bodyTauS: 0.04, bodyGain: 5.6, level: 0.71, gains: [0.8, 1.3, 1.1] },
-  hatch: { layout: INLINE_FOUR, idleRpm: 900, intake: 0.85, exhaust: 0.85, extractor: 0.85, ignition: 0.85, straightPipe: 0.75, mufflers: 0.9, action: 0.9, outlet: 0.7, lope: 0.2, cycleVariation: 0.15, bodyHz: 52, bodyTauS: 0.02, bodyGain: 5.5, level: 1.31, gains: [0.8, 0.75, 0.85] },
-  suv: { layout: V6, idleRpm: 700, intake: 1.05, exhaust: 1.05, extractor: 1, ignition: 1.05, straightPipe: 1.1, mufflers: 1.15, action: 0.95, outlet: 1.1, lope: 0.3, cycleVariation: 0.2, bodyHz: 42, bodyTauS: 0.027, bodyGain: 4, level: 0.85, gains: [0.95, 1.05, 1] },
+  sedan: { layout: INLINE_FOUR, idleRpm: 850, intake: 0.9, exhaust: 0.9, extractor: 0.9, ignition: 0.9, straightPipe: 0.85, mufflers: 0.9, action: 0.9, outlet: 0.8, lope: 0.2, cycleVariation: 0.15, bodyHz: 52, bodyTauS: 0.022, bodyGain: 176.0, bodyLope: 0.9, bodyRollRpm: 4500, level: 0.652, gains: [2.156, 0.2, 1.26] },
+  police: { layout: CROSS_PLANE_V8, idleRpm: 800, intake: 0.95, exhaust: 1, extractor: 1.05, ignition: 0.95, straightPipe: 1.05, mufflers: 1, action: 1, outlet: 1, lope: 0.35, cycleVariation: 0.25, bodyHz: 49, bodyTauS: 0.025, bodyGain: 48.0, bodyLope: 0.9, bodyRollRpm: 0, level: 1.075, gains: [0.525, 0.25, 1.0] },
+  muscle: { layout: CROSS_PLANE_V8, idleRpm: 700, intake: 1.05, exhaust: 1.1, extractor: 1.1, ignition: 1.1, straightPipe: 1.2, mufflers: 1.1, action: 1.1, outlet: 1.2, lope: 0.35, cycleVariation: 0.25, bodyHz: 41, bodyTauS: 0.03, bodyGain: 28.0, bodyLope: 0.9, bodyRollRpm: 0, level: 0.675, gains: [0.9, 0.55, 1.54] },
+  truck: { layout: CROSS_PLANE_V8, idleRpm: 650, intake: 1.2, exhaust: 1.25, extractor: 1.2, ignition: 1.25, straightPipe: 1.5, mufflers: 1.3, action: 0.85, outlet: 1.6, lope: 0.35, cycleVariation: 0.25, bodyHz: 32, bodyTauS: 0.035, bodyGain: 60.0, bodyLope: 0.9, bodyRollRpm: 0, level: 1.045, gains: [0.4, 0.3, 1.0] },
+  monster: { layout: CROSS_PLANE_V8, idleRpm: 600, intake: 1.3, exhaust: 1.4, extractor: 1.3, ignition: 1.4, straightPipe: 1.8, mufflers: 1.5, action: 1.2, outlet: 2, lope: 0.35, cycleVariation: 0.25, bodyHz: 27, bodyTauS: 0.04, bodyGain: 8.0, bodyLope: 0.9, bodyRollRpm: 4500, level: 1.322, gains: [0.28, 0.65, 0.77] },
+  hatch: { layout: INLINE_FOUR, idleRpm: 900, intake: 0.85, exhaust: 0.85, extractor: 0.85, ignition: 0.85, straightPipe: 0.75, mufflers: 0.9, action: 0.9, outlet: 0.7, lope: 0.2, cycleVariation: 0.15, bodyHz: 52, bodyTauS: 0.02, bodyGain: 32.0, bodyLope: 0.9, bodyRollRpm: 3000, level: 1.045, gains: [1.12, 0.188, 0.833] },
+  suv: { layout: V6, idleRpm: 700, intake: 1.05, exhaust: 1.05, extractor: 1, ignition: 1.05, straightPipe: 1.1, mufflers: 1.15, action: 0.95, outlet: 1.1, lope: 0.3, cycleVariation: 0.2, bodyHz: 42, bodyTauS: 0.027, bodyGain: 192.0, bodyLope: 0.9, bodyRollRpm: 0, level: 0.68, gains: [0.237, 0.375, 2.0] },
 };
 
 /** A class's kernel parameters: the baseline times its factors. */
@@ -196,6 +204,8 @@ function tone(cls: VehicleClassId): ClassTone {
     bodyHz: f.bodyHz,
     bodyTauS: f.bodyTauS,
     bodyGain: f.bodyGain,
+    bodyLope: f.bodyLope,
+    bodyRollRpm: f.bodyRollRpm,
     gains: [b.channelGain * f.level * f.gains[0], b.channelGain * f.level * f.gains[1], b.channelGain * f.level * f.gains[2]],
   };
 }
@@ -294,6 +304,8 @@ function kernelCfg(t: ClassTone, sampleRate: number): number[] {
   cfg[KERNEL_CFG.bodyHz] = t.bodyHz;
   cfg[KERNEL_CFG.bodyTau] = t.bodyTauS;
   cfg[KERNEL_CFG.bodyGain] = t.bodyGain;
+  cfg[KERNEL_CFG.bodyLope] = t.bodyLope;
+  cfg[KERNEL_CFG.bodyRollRpm] = t.bodyRollRpm;
   cfg[KERNEL_CFG.intakeNoiseHz] = INTAKE_NOISE_HZ;
   cfg[KERNEL_CFG.highpassHz] = HIGHPASS_HZ;
   for (let k = 0; k < Math.min(MAX_CYLINDERS, layout.fire.length); k++) {

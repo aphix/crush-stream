@@ -175,19 +175,19 @@ describe("given the classes ordered light to deep", () => {
   }
 });
 
-describe("given the kernel tuning of each class at 48 kHz", () => {
-  for (const cls of VEHICLE_CLASS_IDS) {
-    const cfg = cfgOf(cls, SAMPLE_RATE);
-    it(`when ${cls} is built, then the cylinders are 1-8 and the pipes fit the kernel's delay lines`, () => {
+describe("given the kernel tuning of each class at 48 kHz and 96 kHz", () => {
+  for (const [cls, rate] of VEHICLE_CLASS_IDS.flatMap((cls) => [SAMPLE_RATE, 96000].map((rate) => [cls, rate] as const))) {
+    const cfg = cfgOf(cls, rate);
+    it(`when ${cls} is built, then at ${rate} Hz the cylinders are 1-8 and the pipes fit the kernel's delay lines (nothing is clamped)`, () => {
       expect(cfg.length).toBe(KERNEL_CFG.length);
       expect(cfg[KERNEL_CFG.cylinders]! >= 1 && cfg[KERNEL_CFG.cylinders]! <= 8 && Number.isInteger(cfg[KERNEL_CFG.cylinders])).toBeTruthy();
-      for (const key of ["intake", "exhaust", "extractor", "pipe", "pipeSecondBank"] as const) expect(Number.isInteger(cfg[KERNEL_CFG[key]]) && cfg[KERNEL_CFG[key]]! >= 1 && cfg[KERNEL_CFG[key]]! <= 512, key).toBeTruthy();
-      expect(cfg[KERNEL_CFG.outlet]! >= 1 && cfg[KERNEL_CFG.outlet]! <= 64).toBeTruthy();
+      for (const key of ["intake", "exhaust", "extractor", "pipe", "pipeSecondBank"] as const) expect(Number.isInteger(cfg[KERNEL_CFG[key]]) && cfg[KERNEL_CFG[key]]! >= 1 && cfg[KERNEL_CFG[key]]! <= 1024, key).toBeTruthy();
+      expect(cfg[KERNEL_CFG.outlet]! >= 1 && cfg[KERNEL_CFG.outlet]! <= 128).toBeTruthy();
       const elements = cfg[KERNEL_CFG.mufflerCount]!;
       expect(elements >= 1 && elements <= 6).toBeTruthy();
-      for (let m = 0; m < elements; m++) expect(cfg[KERNEL_CFG.mufflerLengths + m]! >= 1 && cfg[KERNEL_CFG.mufflerLengths + m]! <= 64).toBeTruthy();
+      for (let m = 0; m < elements; m++) expect(cfg[KERNEL_CFG.mufflerLengths + m]! >= 1 && cfg[KERNEL_CFG.mufflerLengths + m]! <= 128).toBeTruthy();
     });
-    it(`when ${cls} is built, then the ignition is 0.01-0.5, the action 0-0.2 and the reflection factors 0-1`, () => {
+    it(`when ${cls} is built, then at ${rate} Hz the ignition is 0.01-0.5, the action 0-0.2 and the reflection factors 0-1`, () => {
       expect(cfg[KERNEL_CFG.ignition]! >= 0.01 && cfg[KERNEL_CFG.ignition]! <= 0.5).toBeTruthy();
       expect(cfg[KERNEL_CFG.action]! >= 0 && cfg[KERNEL_CFG.action]! <= 0.2).toBeTruthy();
       for (const key of ["intakeOpen", "intakeClosed", "exhaustOpen", "exhaustClosed", "pipeReflection", "outletReflection"] as const) expect(cfg[KERNEL_CFG[key]]! >= 0 && cfg[KERNEL_CFG[key]]! <= 1).toBeTruthy();
