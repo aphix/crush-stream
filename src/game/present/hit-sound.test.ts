@@ -477,12 +477,12 @@ describe("given the scrape loops", () => {
     expect(scrapeKind("fibreglass", "gravel")).toBe(scrapeKind("steel", "gravel"));
   });
 
-  it("when the crunch loop is rendered, then it has grains and not only a rumble: at least 8% of its energy at 1.5-5 kHz (the old loop's: 3%) and at most 90% under 1 kHz", () => {
+  it("when the crunch loop is rendered, then it has grains and not only a rumble: at least 10% of its energy at 1.5-5 kHz (the old loop's: 3%) and at most 90% under 1 kHz", () => {
     for (const [a, b] of [["steel", "gravel"], ["steel", "dirt"], ["steel", "sand"]] as const) {
       for (let variation = 0; variation < SCRAPE_VARIATIONS; variation++) {
         const x = new Float32Array(scrapeSamples(rate));
         renderScrapeLoop(scrapeKind(a, b), variation, rate, x);
-        expect(bandShare(x, rate, 1500, 5000), `${a} on ${b}, variation ${variation}: share at 1.5-5 kHz`).toBeGreaterThanOrEqual(0.08);
+        expect(bandShare(x, rate, 1500, 5000), `${a} on ${b}, variation ${variation}: share at 1.5-5 kHz`).toBeGreaterThanOrEqual(0.1);
         expect(bandShare(x, rate, 0, 1000), `${a} on ${b}, variation ${variation}: share under 1 kHz`).toBeLessThanOrEqual(0.9);
       }
     }
