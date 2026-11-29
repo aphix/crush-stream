@@ -1,3 +1,4 @@
+import { PLAN_PHASE_STEP } from "../ai/constants.ts";
 import { TOP_SHARE } from "./ambient-dsp.ts";
 
 export type SoundMat = "steel" | "fibreglass" | "glass" | "plastic" | "rubber" | "concrete" | "asphalt" | "gravel" | "sand" | "dirt" | "mud" | "grass" | "wood" | "hay" | "foliage" | "stone" | "water";
@@ -16,6 +17,9 @@ const SIZE_SECONDS = [0.12, 0.32, 0.8] as const;
 /** Closing speeds (m/s) where a tick becomes a hit and a hit a crash. */
 export const TICK_MAX = 2.5;
 export const HIT_MAX = 9;
+/** A pane that cracks or shatters on its own sounds as a glass-on-glass hit at these closing speeds (m/s): a hit-sized one, the crack, and a crash-sized one, the shatter. */
+export const PANE_CRACK_IMPULSE = 8;
+export const PANE_SHATTER_IMPULSE = 16;
 /** Below this closing speed (m/s) nothing is heard. */
 export const MIN_IMPULSE = 0.35;
 const FULL_IMPULSE = 25;
@@ -117,7 +121,7 @@ const rustle = (level: number, lo: number, hi: number, tau: number, rough: numbe
 const SPEC: Record<SoundMat, Spec> = {
   steel: { hard: 1, body: 120, damp: 0.6, crack: [600, 3000], ring: 0.6, modes: [[135, 0.7, 0.04], [215, 0.6, 0.035], [330, 0.55, 0.03], [520, 0.5, 0.025], [800, 0.4, 0.02]], debris: null },
   fibreglass: { hard: 0.62, body: 100, damp: 0.75, crack: [450, 1500], ring: 0, modes: [], debris: null },
-  glass: { hard: 0.95, body: 240, damp: 0.6, crack: [4000, 10500], ring: 0.95, modes: [[1850, 1, 0.07], [2750, 0.8, 0.06], [4100, 0.6, 0.05], [5900, 0.4, 0.04], [8300, 0.25, 0.03]], debris: { kind: "tinkle", level: 0.45, lo: 3000, hi: 10000, tau: 0.4, rate: 120, ping: [0.012, 0.05], rough: 0 } },
+  glass: { hard: 0.95, body: 240, damp: 0.6, crack: [1500, 4500], ring: 0, modes: [], debris: null },
   plastic: { hard: 0.6, body: 180, damp: 0.7, crack: [1800, 6000], ring: 0.55, modes: [[720, 1, 0.05], [1480, 0.6, 0.035], [2400, 0.4, 0.02]], debris: null },
   rubber: { hard: 0.22, body: 85, damp: 0.9, crack: [400, 1800], ring: 0.08, modes: [[420, 1, 0.04]], debris: null },
   concrete: { hard: 0.7, body: 95, damp: 0.75, crack: [1200, 4500], ring: 0.35, modes: [[520, 1, 0.05], [1100, 0.7, 0.03], [2000, 0.5, 0.02]], debris: grit(0.3, 800, 4000, 0.25, 90, [0.0008, 0.0025]) },
@@ -157,13 +161,58 @@ const PARTS_SPAN = [0, 0.2, 0.65] as const;
 const RATTLE_TAU = [0.04, 0.12, 0.25] as const;
 const RATTLE_LEVEL = [0.3, 0.9, 1.3] as const;
 /** Glass on anything but a car's steel thuds this much of a body's thud: its sound is the shatter. A car's steel hitting a window thuds in full. */
-const GLASS_THUD = 0.6;
+const GLASS_THUD = 1.5;
 /** A car body's crunch is this much of itself where glass is in the pair: the shatter leads. */
 const GLASS_CRUNCH = 0.25;
 /** A car's steel hitting a window thuds this much harder than steel on steel: the glass's shatter would bury it. */
 const WINDOW_THUD = 1.3;
-/** The level of a glass shatter's noise (3-10 kHz) by size; a tick of glass shatters a little too. */
-const GLASS_SHATTER = [0.8, 1.3, 2] as const;
+/** The pane's own sound holds this much of the energy of the rest of a glass pair's buffer (the thud, the partner's sound), by role, so every partner and variation keeps one balance. */
+const CRACK_ENERGY = 3;
+const SHATTER_ENERGY = 2.2;
+/** A car hitting a window thuds first (`WINDOW_THUD`): its pane sounds this much of a pane's own. */
+const WINDOW_PANE = 0.32;
+/** The thud a pane's shatter keeps of a hit's: the pane's crack or the hit that broke it already thudded. */
+const SHATTER_THUD = 0.5;
+/** A glass pair peaks at this share of what its hardness would: a pane is quieter than steel on steel (-5 dB). */
+const GLASS_PEAK = 0.55;
+/**
+ * A pane's two sounds, one buffer each (`paneRole`), after the patent US 5,117,220 (a damped vibration near 200 Hz, then the shatter at lower energy) and real panes (a 187 Hz line under a bright break):
+ * the crack is the hum (`HUM_HZ`, falling over `HUM_TAU`) with a crackle of tiny ticks (`CRACK_TICKS` over `CRACK_SPAN` s); the shatter opens with that hum and a sparser crackle (`LEAD` s, `LEAD_TICKS`), then shards (`SHARD_PIECES` over `SHARD_SPAN` s, mostly
+ * 2-4 kHz: the real top is 8 kHz and over, the game's is lower) and the tinkle of the pieces falling, thinning over `TINKLE_TAU` s. A ring's pitch stays in its band, so the level of each band is its own constant.
+ */
+const TICK_BAND = [2150, 3800] as const;
+const LOW_BAND = [2300, 3700] as const;
+const HIGH_BAND = [4400, 6400] as const;
+const AIR_BAND = [8700, 10200] as const;
+const HUM_HZ = 190;
+const HUM_TAU = [0.03, 0.07, 0.1] as const;
+const HUM_AMP = 0.02;
+const TICK_TAU = 0.0015;
+const TICK_AMP = 0.5;
+const CRACK_SPAN = [0.02, 0.05, 0.08] as const;
+const CRACK_TICKS = [6, 18, 36] as const;
+const CRACK_HIGH = 0.3;
+const LEAD = [0, 0.07, 0.1] as const;
+const LEAD_TICKS = [0, 8, 12] as const;
+const LEAD_AMP = 0.3;
+const SHARD_SPAN = [0.015, 0.03, 0.05] as const;
+const SHARD_PIECES = [30, 90, 160] as const;
+const SHARD_TAU = 0.003;
+const SHARD_LOW = 1;
+const SHARD_HIGH = 0.3;
+const SHARD_AIR = 0.12;
+const AIR_PIECES = [4, 12, 20] as const;
+const TINKLE_TAU = [0.03, 0.08, 0.2] as const;
+const TINKLE_PIECES = [6, 24, 48] as const;
+const TINKLE_PING_TAU = 0.008;
+const TINKLE_LOW = 0.5;
+const TINKLE_HIGH = 0.15;
+/** What makes a glass pair's three variations differ: when the crackle runs (x its span), how many ticks and pieces, and where they ring (x their pitch), and how much of the top (4 kHz and over) they hold (x its level). */
+const GLASS_VARIATION = [
+  { time: 1.3, count: 1.25, pitch: 0.95, top: 0.8 },
+  { time: 1, count: 1, pitch: 1, top: 1 },
+  { time: 0.7, count: 0.75, pitch: 1.05, top: 1.25 },
+] as const;
 /** The low knock noise under the thud's note, as a share of its level. */
 const KNOCK_SHARE = 0.35;
 /** The material's own sound starts this long (s) after the thud, by size. */
@@ -310,6 +359,56 @@ function ringLayer(out: Float32Array, rate: number, spec: Spec, partnerHard: num
   }
 }
 
+
+/**
+ * `count` short rings (`tau` s) over `span` s from `t0`, their times and pitches spread evenly with a little jitter (so every variation holds the same balance of energy, whatever its count),
+ * pitches log-spaced in `band` Hz (x `pitch`; stepped by the golden ratio's fractional part, which covers [0, 1) evenly whatever the count), the whole level `amp` (so a band's energy is `amp` squared however many rings share it); `fall` > 0 thins them out in time, the density falling to a third in `fall` s.
+ */
+function pings(out: Float32Array, rate: number, rng: Rng, t0: number, span: number, count: number, band: readonly [number, number], pitch: number, tau: number, amp: number, fall: number): void {
+  if (count < 1 || amp <= 0) return;
+  const gain = amp / Math.sqrt(count);
+  const shrink = fall > 0 ? 1 - Math.exp(-span / fall) : 0;
+  const start = rng.next();
+  for (let k = 0; k < count; k++) {
+    const u = (k + 0.3 + 0.4 * rng.next()) / count;
+    const t = fall > 0 ? -fall * Math.log(1 - u * shrink) : span * u;
+    const hz = pitch * band[0] * Math.pow(band[1] / band[0], (start + k * PLAN_PHASE_STEP) % 1);
+    ringAt(out, rate, Math.floor((t0 + t) * rate), hz, gain * (0.85 + 0.15 * rng.next()), tau);
+  }
+}
+
+/** What a pane did, as a sound: it cracked (a hit on it, or its own crack) or it shattered (the break and the tinkle of the pieces). */
+type PaneRole = "crack" | "shatter";
+
+/** The role of glass `a` on `b` at `size`: a pane's own events are glass on glass, a crack at `PANE_CRACK_IMPULSE` (a hit) and a shatter at `PANE_SHATTER_IMPULSE` (a crash), a loose piece landing a smaller shatter; anything else hitting glass makes it crack. */
+function paneRole(a: SoundMat, b: SoundMat, size: HitSize): PaneRole {
+  if (a !== "glass" || b !== "glass") return "crack";
+  return size === 1 ? "crack" : "shatter";
+}
+
+/** A pane's sound from `t0` on, by `role`, each variation with its own timing, counts and pitch, and each pane's hum its own pitch (the seeded `rng`). Adds to `out`. */
+function glassBreak(out: Float32Array, rate: number, size: HitSize, variation: number, rng: Rng, t0: number, role: PaneRole): void {
+  const v = GLASS_VARIATION[variation % GLASS_VARIATION.length]!;
+  ringAt(out, rate, Math.floor(t0 * rate), HUM_HZ * (0.9 + 0.2 * rng.next()), HUM_AMP, HUM_TAU[size]);
+  if (role === "crack") {
+    const span = CRACK_SPAN[size] * v.time;
+    const ticks = Math.round(CRACK_TICKS[size] * v.count);
+    pings(out, rate, rng, t0, span, ticks, TICK_BAND, v.pitch, TICK_TAU, TICK_AMP, 0);
+    pings(out, rate, rng, t0, span, ticks, HIGH_BAND, v.pitch, TICK_TAU, CRACK_HIGH * v.top, 0);
+    return;
+  }
+  const lead = LEAD[size] * v.time;
+  pings(out, rate, rng, t0, lead, Math.round(LEAD_TICKS[size] * v.count), TICK_BAND, v.pitch, TICK_TAU, LEAD_AMP, 0);
+  const at = t0 + lead;
+  const pieces = Math.round(SHARD_PIECES[size] * v.count);
+  pings(out, rate, rng, at, SHARD_SPAN[size], pieces, LOW_BAND, v.pitch, SHARD_TAU, SHARD_LOW, 0);
+  pings(out, rate, rng, at, SHARD_SPAN[size], pieces, HIGH_BAND, v.pitch, SHARD_TAU, SHARD_HIGH * v.top, 0);
+  pings(out, rate, rng, at, SHARD_SPAN[size], Math.round(AIR_PIECES[size] * v.count), AIR_BAND, v.pitch, SHARD_TAU, SHARD_AIR * v.top, 0);
+  const fall = Math.round(TINKLE_PIECES[size] * v.count);
+  pings(out, rate, rng, at + SHARD_SPAN[size], 4 * TINKLE_TAU[size], fall, LOW_BAND, v.pitch, TINKLE_PING_TAU, TINKLE_LOW, TINKLE_TAU[size]);
+  pings(out, rate, rng, at + SHARD_SPAN[size], 4 * TINKLE_TAU[size], fall, HIGH_BAND, v.pitch, TINKLE_PING_TAU, TINKLE_HIGH * v.top, TINKLE_TAU[size]);
+}
+
 /** A soft pair's peak is this floor and a hard one's is the floor plus the span: hay on hay is not as loud as steel on steel. */
 const PAIR_LEVEL_FLOOR = 0.35;
 const PAIR_LEVEL_SPAN = 0.65;
@@ -353,7 +452,7 @@ export function renderHit(a: SoundMat, b: SoundMat, size: HitSize, variation: nu
   const sub = Math.min(THUD_MAX_HZ, Math.max(THUD_MIN_HZ, THUD_HZ[size] * Math.sqrt(Math.sqrt(first.body * second.body) / 100) * spread));
   const thudTau = THUD_TAU[size] * (1.3 - 0.5 * damp);
   // A panel's lighter thud is for panel on panel and ground; a window's shatter would bury it, so a window meets a full one.
-  const thud = THUD_AMP * THUD_LEVEL[size] * (hasGlass ? 1 : mean((body) => body.thud[size]!)) * (glass ? GLASS_THUD : 1) * (car && hasGlass ? WINDOW_THUD : 1);
+  const thud = THUD_AMP * THUD_LEVEL[size] * (hasGlass ? 1 : mean((body) => body.thud[size]!)) * (glass ? GLASS_THUD : 1) * (car && hasGlass ? WINDOW_THUD : 1) * (hasGlass && paneRole(a, b, size) === "shatter" ? SHATTER_THUD : 1);
   const deep = thud * (hasGlass ? 1 : SUB_GAIN[size]);
   thump(out, rate, 0, sub * 1.5, sub, 0.02, thudTau, deep);
   // The strike itself: the same note, quick to fall, so the loudest of the low end is the first of the sound.
@@ -363,7 +462,7 @@ export function renderHit(a: SoundMat, b: SoundMat, size: HitSize, variation: nu
   noiseBand(out, rate, 0, 3 * thudTau, 50, 260, deep * KNOCK_SHARE, thudTau, rng, 0);
   noiseBand(out, rate, lag, 4 * RATTLE_TAU[size], 260, 520, thud * RATTLE_LEVEL[size] * mean((body) => body.rattle[size]!), RATTLE_TAU[size], rng, 0);
   const sharper = first.hard >= second.hard ? first : second;
-  if (hard > 0.05) noiseBand(out, rate, lag, 0.03, sharper.crack[0], sharper.crack[1] * (0.5 + 0.5 * hard), CRACK_AMP * Math.pow(hard, 1.3) * CRACK_LEVEL[size], CRACK_TAU[size], rng, 0);
+  if (hard > 0.05 && !hasGlass) noiseBand(out, rate, lag, 0.03, sharper.crack[0], sharper.crack[1] * (0.5 + 0.5 * hard), CRACK_AMP * Math.pow(hard, 1.3) * CRACK_LEVEL[size], CRACK_TAU[size], rng, 0);
   const crunch = CRUNCH_AMP * (hasGlass ? GLASS_CRUNCH : 1);
   if (size > 0) noiseBand(out, rate, lag, 0.15, 250, 3200, crunch * (0.3 + 0.7 * hard) * (size === 2 ? 1 : 0.4), 0.07, rng, 0);
   if (car) {
@@ -371,13 +470,29 @@ export function renderHit(a: SoundMat, b: SoundMat, size: HitSize, variation: nu
       crumple(out, rate, rng, body.crumple[size]!, crunch * hard * (bodies.length > 1 ? 0.7 : 1), body.band[0], body.band[1], lag, body.span[size]!);
       if (size > 0) crumple(out, rate, rng, PARTS_BURSTS[size], crunch * hard * 0.25, body.parts[0], body.parts[1], lag + 0.05, PARTS_SPAN[size]);
     }
-  } else if (size > 0 && hard > 0.4) crumple(out, rate, rng, size === 2 ? 5 : 2, crunch * hard, 600, 4000, lag, 0.15);
-  ringLayer(out, rate, first, second.hard, size, rng, lag);
-  ringLayer(out, rate, second, first.hard, size, rng, lag);
-  if (first.debris !== null) debrisLayer(out, rate, first.debris, size, rng, lag);
-  if (second.debris !== null) debrisLayer(out, rate, second.debris, size, rng, lag);
-  if (hasGlass) noiseBand(out, rate, lag, 0.12, 3000, 10000, GLASS_SHATTER[size], 0.04, rng, 0.4);
-  finish(out, rate, PAIR_LEVEL_FLOOR + PAIR_LEVEL_SPAN * hard, car && size === 2 ? mean((part) => part.squash) : 0);
+  } else if (size > 0 && hard > 0.4 && !hasGlass) crumple(out, rate, rng, size === 2 ? 5 : 2, crunch * hard, 600, 4000, lag, 0.15);
+  // A pane's own sound is the pane's (`glassBreak`): the partner's ring and grit would only move the balance of its top.
+  if (!hasGlass) {
+    ringLayer(out, rate, first, second.hard, size, rng, lag);
+    ringLayer(out, rate, second, first.hard, size, rng, lag);
+    if (first.debris !== null) debrisLayer(out, rate, first.debris, size, rng, lag);
+    if (second.debris !== null) debrisLayer(out, rate, second.debris, size, rng, lag);
+  }
+  if (hasGlass) {
+    // The pane's own sound is set against the rest of the buffer's energy, so every partner and variation holds the same balance.
+    const role = paneRole(a, b, size);
+    const pane = new Float32Array(out.length);
+    glassBreak(pane, rate, size, variation, rng, lag, role);
+    let rest = 0;
+    let broken = 0;
+    for (let i = 0; i < out.length; i++) {
+      rest += out[i]! * out[i]!;
+      broken += pane[i]! * pane[i]!;
+    }
+    const gain = broken > 0 ? Math.sqrt(((role === "crack" ? CRACK_ENERGY : SHATTER_ENERGY) * (car ? WINDOW_PANE : 1) * rest) / broken) : 0;
+    for (let i = 0; i < out.length; i++) out[i]! += pane[i]! * gain;
+  }
+  finish(out, rate, (PAIR_LEVEL_FLOOR + PAIR_LEVEL_SPAN * hard) * (hasGlass ? GLASS_PEAK : 1), car && size === 2 ? mean((part) => part.squash) : 0);
 }
 
 type ScrapeKind = number;

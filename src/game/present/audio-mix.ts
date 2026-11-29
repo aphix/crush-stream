@@ -35,15 +35,15 @@ const CEILING_KNEE = 0.8;
 
 /**
  * The full gains of the buses under a slider; a bus's gain is its slider x its full gain (`busGain`). At `TRIM_SLIDER` (0.35) `hits`, `ambient` and `ui` give the trims they had
- * before they had sliders. `glass` is `hits`'s, trimmed by its default (`GLASS_DEFAULT`); `tyres` is the engine bus's, so the tyre voices' own gains (`TYRE`, `ROAD`, `SCRUB`, `GRIND`) set their level
- * (Tyres and Engines at one slider value). A bus with a reverb send (`SEND`) feeds it off the bus, so its slider at 0 silences the send too.
+ * before they had sliders. `glass` is `hits`'s, so glass sits where its own synthesis puts it (`hit-synth.ts`: a break peaks under a steel hit of the same impulse); `tyres` is the engine bus's, so the
+ * tyre voices' own gains (`TYRE`, `ROAD`, `SCRUB`) set their level (Tyres and Engines at one slider value). A bus with a reverb send (`SEND`) feeds it off the bus, so its slider at 0 silences the send too.
  */
 export const TRIM_SLIDER = 0.35;
 export const BUS_FULL = { hits: 0.42 / TRIM_SLIDER, glass: 0.42 / TRIM_SLIDER, tyres: 1, ambient: 0.09 / TRIM_SLIDER, ui: 0.18 / TRIM_SLIDER } as const;
 
-/** The Tyres default equals the Engines default, at which a full slide's squeal sits about 6 dB under the player's engine at full throttle (`TYRE.squealGain`); the Glass default puts a window break's peak under a car-on-car crash's of the same impulse. Both measured in a served build. */
+/** The Tyres default equals the Engines default, at which a full slide's squeal sits about 6 dB under the player's engine at full throttle (`TYRE.squealGain`); the Glass default equals the Crashes default, the glass's level being its synthesis's. */
 export const TYRE_DEFAULT = 0.35;
-export const GLASS_DEFAULT = 0.28;
+export const GLASS_DEFAULT = TRIM_SLIDER;
 
 /** The seven sound sliders, each 0..1 (music up to `MUSIC_MAX_GAIN`): one bus a kind of sound. */
 export type Volumes = { music: number; engines: number; tyres: number; crashes: number; glass: number; world: number; interface: number };
