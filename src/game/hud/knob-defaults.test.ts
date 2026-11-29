@@ -14,7 +14,7 @@ describe("given the calibrated crash knob defaults (squash, buckle and realism)"
   });
 
   it("when each default is compared with its slider range, then it sits inside the range", () => {
-    for (const k of ["squash", "buckle", "realism", "musicVolume", "engineVolume", "crashVolume", "worldVolume", "uiVolume"] as const) {
+    for (const k of ["squash", "buckle", "realism", "musicVolume", "engineVolume", "tyreVolume", "crashVolume", "glassVolume", "worldVolume", "uiVolume"] as const) {
       const r = KNOB_RANGES[k];
       expect(r.min, `${k} range ${r.min}–${r.max}`).toBeLessThan(r.max);
       expect(INITIAL_HUD[k] >= r.min && INITIAL_HUD[k] <= r.max, `${k} ${INITIAL_HUD[k]} outside ${r.min}–${r.max}`).toBeTruthy();

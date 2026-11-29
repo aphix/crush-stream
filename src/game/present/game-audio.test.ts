@@ -24,12 +24,12 @@ function bus() {
   return { sent, gain: { setTargetAtTime: (value: number) => void ((sent.last = value), sent.count++) } };
 }
 
-const SCENE: AmbientScene = { place: "track", hour: 13, speed: 0, indoors: false };
+const SCENE: AmbientScene = { place: "track", hour: 13, indoors: false };
 const FRAME = 1 / FRAME_HZ;
 /** The ambient bus at the World slider's 0.35: the trim it had before it had a slider. */
 const AMBIENT = busGain(TRIM_SLIDER, BUS_FULL.ambient);
 /** Every slider at the default, each of these moved alone in the rows below. */
-const SLIDERS: Volumes = { music: 0.4, engines: 0.5, crashes: 0.35, world: 0.35, interface: 0.25 };
+const SLIDERS: Volumes = { music: 0.4, engines: 0.5, tyres: 0.3, crashes: 0.35, glass: 0.2, world: 0.35, interface: 0.25 };
 
 /** The audio as `unlock` leaves it, audio on, its voices swapped for stubs that count what they are asked. */
 function unlocked(desktop = true) {
@@ -38,9 +38,10 @@ function unlocked(desktop = true) {
   const audio = new GameAudio(camera, desktop);
   const player = new PlayerStub();
   const now = { t: 0 };
-  const buses = { music: bus(), engine: bus(), ambient: bus(), hits: bus(), ui: bus() };
+  const buses = { music: bus(), engine: bus(), tyres: bus(), ambient: bus(), hits: bus(), glass: bus(), ui: bus() };
   const heard: { e: HitEvent; at: number[] }[] = [];
   const ui: UiName[] = [];
+  const frames = { hitRates: [] as number[], ambientRates: [] as number[], windSpeeds: [] as number[], cabins: [] as boolean[] };
   const motor = { update: () => false, playerLevel: 0, releaseVoices() {}, dispose() {} };
   Object.assign(audio, {
     context: { get currentTime() { return now.t; } },
@@ -50,18 +51,18 @@ function unlocked(desktop = true) {
     slowmoFilter: { frequency: { setTargetAtTime() {} } },
     music: player,
     motor,
-    hits: { hit: (e: HitEvent, lx: number, ly: number, lz: number) => void heard.push({ e: { ...e }, at: [lx, ly, lz] }), scrape() {}, frame() {}, dispose() {} },
-    ambient: { set() {}, frame() {}, dispose() {} },
+    hits: { hit: (e: HitEvent, lx: number, ly: number, lz: number) => void heard.push({ e: { ...e }, at: [lx, ly, lz] }), scrape() {}, frame: (_dt: number, _x: number, _y: number, _z: number, rate: number) => void frames.hitRates.push(rate), dispose() {} },
+    ambient: { set: (_place: string, _hour: number, speed: number, _indoors: boolean, cabin: boolean) => void (frames.windSpeeds.push(speed), frames.cabins.push(cabin)), frame: (_dt: number, rate: number) => void frames.ambientRates.push(rate), dispose() {} },
     ui: { play: (name: UiName) => void ui.push(name), dispose() {} },
     on: true,
   });
-  return { audio, player, now, buses, heard, ui, camera };
+  return { audio, player, now, buses, heard, ui, camera, frames };
 }
 
 /** `unlocked()` with the hit and ui buses wired too (a hit then also starts its thump, which this stub context cannot make). */
 function unlockedWithAllBuses() {
   const made = unlocked();
-  Object.assign(made.audio, { hitBus: made.buses.hits, uiBus: made.buses.ui });
+  Object.assign(made.audio, { hitBus: made.buses.hits, glassBus: made.buses.glass, tyreBus: made.buses.tyres, uiBus: made.buses.ui });
   return made;
 }
 
@@ -85,11 +86,11 @@ describe("given the audio on, with a music player", () => {
 });
 
 describe("given the volume sliders", () => {
-  const BUSES = ["music", "engine", "hits", "ui", "ambient"] as const;
+  const BUSES = ["music", "engine", "tyres", "hits", "glass", "ui", "ambient"] as const;
   const snapshot = (buses: ReturnType<typeof unlocked>["buses"]): number[] => BUSES.map((name) => buses[name].sent.last);
-  const gains = (v: Volumes) => [musicGain(v.music, 1, 1), engineBusGain(v.engines), busGain(v.crashes, BUS_FULL.hits), busGain(v.interface, BUS_FULL.ui), busGain(v.world, BUS_FULL.ambient)];
+  const gains = (v: Volumes) => [musicGain(v.music, 1, 1), engineBusGain(v.engines), busGain(v.tyres, BUS_FULL.tyres), busGain(v.crashes, BUS_FULL.hits), busGain(v.glass, BUS_FULL.glass), busGain(v.interface, BUS_FULL.ui), busGain(v.world, BUS_FULL.ambient)];
 
-  it("when all five are set, then each bus follows its own slider", () => {
+  it("when all seven are set, then each bus follows its own slider", () => {
     const { audio, buses } = unlockedWithAllBuses();
     audio.setVolumes(SLIDERS);
     expect(firstMismatch(snapshot(buses), gains(SLIDERS))).toBeUndefined();
@@ -98,12 +99,14 @@ describe("given the volume sliders", () => {
   const moves = [
     { slider: "music", to: 0.2, bus: 0 },
     { slider: "engines", to: 1, bus: 1 },
-    { slider: "crashes", to: 0.9, bus: 2 },
-    { slider: "interface", to: 0.7, bus: 3 },
-    { slider: "world", to: 0.05, bus: 4 },
+    { slider: "tyres", to: 0.8, bus: 2 },
+    { slider: "crashes", to: 0.9, bus: 3 },
+    { slider: "glass", to: 0.6, bus: 4 },
+    { slider: "interface", to: 0.7, bus: 5 },
+    { slider: "world", to: 0.05, bus: 6 },
   ] as const;
   for (const m of moves) {
-    it(`when only the ${m.slider} slider moves, then only its bus changes and the other four keep their gains`, () => {
+    it(`when only the ${m.slider} slider moves, then only its bus changes and the other six keep their gains`, () => {
       const { audio, buses } = unlockedWithAllBuses();
       audio.setVolumes(SLIDERS);
       const before = snapshot(buses);
@@ -136,6 +139,54 @@ describe("given the volume sliders", () => {
     audio.setVolumes({ ...SLIDERS, crashes: 0 });
     audio.hit(hit(40));
     expect(buses.music.sent.last, "music ducked").toBeCloseTo(musicGain(SLIDERS.music, 1, duckGain(1, DUCK.musicDb)), 9);
+  });
+});
+
+describe("given the camera moves through the air", () => {
+  /** Runs `seconds` of frames with the camera `speed` m/s along x. */
+  function run(speed: number, seconds: number, firstPerson = false) {
+    const made = unlocked();
+    for (let f = 0; f < Math.round(seconds * FRAME_HZ); f++) {
+      made.camera.position.x += speed * FRAME;
+      made.camera.updateMatrixWorld(true);
+      made.audio.frame(FRAME, [], null, 1, true, SCENE, firstPerson);
+    }
+    return made.frames;
+  }
+
+  it("when the camera stands still for a second, then the wind hears no speed whatever the cars do", () => {
+    const heard = run(0, 1).windSpeeds;
+    expect(Math.max(...heard), "greatest speed the bed was told (m/s)").toBe(0);
+  });
+
+  it("when the camera moves at 30 m/s for two seconds, then the bed is told about 30 m/s", () => {
+    const heard = run(30, 2).windSpeeds;
+    expect(heard[heard.length - 1]!, "speed at the end (m/s)").toBeGreaterThan(28);
+    expect(heard[heard.length - 1]!, "speed at the end (m/s)").toBeLessThan(31);
+  });
+
+  it("when the camera is cut 5 km away in one frame, then that jump is not a speed", () => {
+    const made = unlocked();
+    made.audio.frame(FRAME, [], null, 1, true, SCENE);
+    made.camera.position.x = 5000;
+    made.camera.updateMatrixWorld(true);
+    made.audio.frame(FRAME, [], null, 1, true, SCENE);
+    expect(Math.max(...made.frames.windSpeeds)).toBe(0);
+  });
+
+  it("when the view is the car's cabin, then the bed is told so; from outside it is not", () => {
+    expect(run(10, 0.2, true).cabins.every((cabin) => cabin)).toBe(true);
+    expect(run(10, 0.2, false).cabins.some((cabin) => cabin)).toBe(false);
+  });
+});
+
+describe("given the game runs in slow time", () => {
+  it("when the time rate is 0.5, then the hit voices and the ambient bed are told 0.5, and at normal speed 1", () => {
+    const { audio, frames } = unlocked();
+    audio.frame(FRAME, [], null, 1, true, SCENE);
+    audio.frame(FRAME, [], null, 0.5, true, SCENE);
+    expect(firstMismatch(frames.hitRates, [1, 0.5])).toBeUndefined();
+    expect(firstMismatch(frames.ambientRates, [1, 0.5])).toBeUndefined();
   });
 });
 

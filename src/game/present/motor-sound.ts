@@ -11,8 +11,8 @@ import { VoicePool } from "./motor-voices.ts";
 const WORKLET_URL = `${import.meta.env?.BASE_URL ?? "/"}audio/motor-worklet.js`;
 const PROCESSOR_NAME = "engine-sound-processor";
 const FALLBACK_WAVE = "sawtooth";
-const PANNING_MODEL = "equalpower";
-const DISTANCE_MODEL = "inverse";
+export const PANNING_MODEL = "equalpower";
+export const DISTANCE_MODEL = "inverse";
 const FILTER_TYPE = "lowpass";
 /** The engine voices' parameters update at this rate (positions every frame): a 1/30 s tick keeps `setTargetAtTime` events few. */
 const AUDIO_TICK_S = 1 / 30;

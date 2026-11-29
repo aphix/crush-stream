@@ -1,9 +1,10 @@
 import { nextDraw } from "./ambient-dsp.ts";
 import type { RenderJob } from "./ambient-jobs.ts";
-import { bedLevels, emitterRate, LEVEL_COUNT, placeEmitters, placeLayers, SCHEDULE_SEED, SHOT_GAIN, SHOT_GAP_S, SHOT_PAN, type AmbientPlace } from "./ambient-levels.ts";
+import { bedLevels, emitterRate, LEVEL, LEVEL_COUNT, placeEmitters, placeLayers, SCHEDULE_SEED, SHOT_GAIN, SHOT_GAP_S, SHOT_PAN, WIND_CALM_HZ, type AmbientPlace } from "./ambient-levels.ts";
 import { LAYER, LAYER_RATE, LAYERS } from "./ambient-loops.ts";
 import { EMITTERS, SHOT_RATE, SHOT_VARIANTS } from "./ambient-shots.ts";
 import { renderOffThread, type RenderHandle } from "./audio-render-remote.ts";
+import { slowRate } from "./audio-mix.ts";
 
 /** Seconds a level takes to close 63 % of the way to its target: the hour and the place change slowly, speed follows within a second. */
 const LEVEL_TAU_S = 0.8;
@@ -17,6 +18,12 @@ const EAR_PAN = 0.85;
 const MAX_STEP_S = 0.25;
 /** A cheer fades with this time constant (s). */
 const CHEER_TAU_S = 2.5;
+/** The loops' playback rate moves to a new slow-time rate with this time constant (s), and only once it has changed this much. */
+const RATE_TAU_S = 0.08;
+const RATE_STEP = 0.01;
+/** The wind's cutoff flutters by up to this share of itself at a full rush, drawn from this seed (a car simulator's turbulence: +-50 Hz on 650). */
+const WIND_FLUTTER = 0.08;
+const WIND_SEED = 0x9e3779b1;
 
 /**
  * The continuous background of a place: seamless noise loops (one pair of ears per layer, unequal lengths so the pair does not repeat within minutes), a sparse seeded schedule
@@ -41,6 +48,8 @@ export class AmbientBed {
   private readonly sent = new Float32Array(LEVEL_COUNT).fill(-1);
   private readonly sinceShot = new Float32Array(EMITTERS.length).fill(Infinity);
   private readonly rng = Uint32Array.of(SCHEDULE_SEED);
+  /** The wind's turbulence: its own stream, so the one-shots' seeded schedule does not move with it. */
+  private readonly turbulence = Uint32Array.of(WIND_SEED);
   private place: AmbientPlace = "city";
   private loaded: AmbientPlace | null = null;
   private loading: RenderHandle | null = null;
@@ -48,6 +57,12 @@ export class AmbientBed {
   private hour = 12;
   private speed = 0;
   private indoors = false;
+  private cabin = false;
+  /** The wind's cutoff is being shaken each frame (so the levels' send leaves it alone). */
+  private shaking = false;
+  /** The slow-time rate the sources play at (`slowRate`), and the one last sent to them. */
+  private rate = 1;
+  private sentRate = 1;
   private cheerLevel = 0;
   private primed = false;
 
@@ -80,12 +95,13 @@ export class AmbientBed {
     return this.waiting;
   }
 
-  /** Where the listener is: the place and the hour (0-24) pick the mix, `speed` (m/s) opens the wind, `indoors` (a room or a tunnel) muffles it all. */
-  set(place: AmbientPlace, hour: number, speed: number, indoors: boolean): void {
+  /** Where the listener is: the place and the hour (0-24) pick the mix, `speed` (m/s, the listener's own through the air) opens the wind, `indoors` (a room or a tunnel) muffles it all, `cabin` (inside a car) dulls the wind. */
+  set(place: AmbientPlace, hour: number, speed: number, indoors: boolean, cabin = false): void {
     this.place = place;
     this.hour = hour;
     this.speed = speed;
     this.indoors = indoors;
+    this.cabin = cabin;
   }
 
   /** A crowd roars: `amount` (0..1) is added to the cheer, which swells the crowd layers and fades over a few seconds. */
@@ -93,11 +109,12 @@ export class AmbientBed {
     this.cheerLevel = Math.min(1, this.cheerLevel + amount);
   }
 
-  /** Once a frame: levels glide to the mix, layers start and stop, the schedule may fire a one-shot. Nothing is rendered here. */
-  frame(dt: number): void {
+  /** Once a frame: levels glide to the mix, layers start and stop, the schedule may fire a one-shot; `rate` (the presented-time rate) slows and pitches every loop and one-shot to a floor. Nothing is rendered here. */
+  frame(dt: number, rate = 1): void {
     if (this.place !== this.loaded) this.loadPlace();
     const step = Math.min(dt, MAX_STEP_S);
-    bedLevels(this.place, this.hour, this.speed, this.indoors, this.cheerLevel, this.target);
+    this.rate = slowRate(rate);
+    bedLevels(this.place, this.hour, this.speed, this.indoors, this.cheerLevel, this.target, this.cabin);
     const glide = this.primed ? 1 - Math.exp(-step / LEVEL_TAU_S) : 1;
     this.primed = true;
     for (let i = 0; i < LEVEL_COUNT; i++) this.level[i] = this.level[i]! + (this.target[i]! - this.level[i]!) * glide;
@@ -108,7 +125,9 @@ export class AmbientBed {
         if (!playing && this.ears[l * 2] !== null && this.ears[l * 2 + 1] !== null) this.startLayer(l);
       } else if (playing && this.level[l]! < START_LEVEL / 2) this.stopLayer(l);
     }
+    this.flutterWind();
     this.sendLevels();
+    this.sendRate();
     for (let k = 0; k < EMITTERS.length; k++) {
       this.sinceShot[k] = this.sinceShot[k]! + step;
       if (this.sinceShot[k]! < SHOT_GAP_S[k]!) continue;
@@ -129,10 +148,28 @@ export class AmbientBed {
 
   private sendLevels(): void {
     for (let i = 0; i < LEVEL_COUNT; i++) {
-      if (Math.abs(this.level[i]! - this.sent[i]!) < SEND_STEP) continue;
+      if ((i === LEVEL.windHz && this.shaking) || Math.abs(this.level[i]! - this.sent[i]!) < SEND_STEP) continue;
       this.sent[i] = this.level[i]!;
       this.params[i]!.value = this.level[i]!;
     }
+  }
+
+  /** The playing loops follow the slow-time rate (their one-shots take it as they start). */
+  private sendRate(): void {
+    if (Math.abs(this.rate - this.sentRate) < RATE_STEP) return;
+    this.sentRate = this.rate;
+    const now = this.ctx.currentTime;
+    for (let s = 0; s < this.sources.length; s++) this.sources[s]?.playbackRate.setTargetAtTime(this.rate, now, RATE_TAU_S);
+  }
+
+  /** The wind's low-pass, shaken a little each frame by the turbulence once it is open (none in a calm, up to `WIND_FLUTTER` of the cutoff at a rush); a calm one is sent as any level is. */
+  private flutterWind(): void {
+    const hz = this.level[LEVEL.windHz]!;
+    const shake = WIND_FLUTTER * (1 - WIND_CALM_HZ / hz);
+    this.shaking = shake >= SEND_STEP;
+    if (!this.shaking) return;
+    this.windFilter.frequency.value = hz * (1 + shake * (nextDraw(this.turbulence) * 2 - 1));
+    this.sent[LEVEL.windHz] = -1;
   }
 
   /** Enters `place`: what this place does not use is dropped (its playing layers fade out and stop in `frame`), and the rest is asked of the worker. */
@@ -181,6 +218,7 @@ export class AmbientBed {
       source.connect(pan).connect(this.layers[l]!);
       source.onended = () => pan.disconnect();
       source.start();
+      source.playbackRate.value = this.rate;
       this.sources[l * 2 + ear] = source;
     }
   }
@@ -203,6 +241,7 @@ export class AmbientBed {
     source.buffer = buffer;
     const pan = this.ctx.createStereoPanner();
     pan.pan.value = panned;
+    source.playbackRate.value = this.rate;
     const gain = this.ctx.createGain();
     gain.gain.value = level;
     source.connect(pan).connect(gain).connect(this.bedFilter);

@@ -2,7 +2,7 @@ import { hypot2 } from "../kernel/physics-core.js";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { SURFACE_IDS, SURFACES } from "../world/catalog.ts";
 import { C_SURF, HIT_SIZE } from "../world/surfaces.ts";
-import { SCRUB, scrubLevel, squealHz, squealLevel, thudGain, TYRE } from "./audio-mix.ts";
+import { SCRUB, scrubLevel, slowRate, squealHz, squealLevel, thudGain, TYRE } from "./audio-mix.ts";
 import { LandingWatch } from "./landing.ts";
 import { bandpass, lowpass } from "./motor-sound.ts";
 
@@ -34,6 +34,12 @@ export class TyreSound {
   private readonly watch = new LandingWatch();
   private car: DeformableCar | null = null;
   private tickS = 0;
+  /** The slow-time rate (`slowRate`) every pitch here is scaled by, and the sources it is set on. */
+  private rate = 1;
+  private readonly pitched: AudioBufferSourceNode[] = [];
+  private readonly wobble: OscillatorNode;
+  private readonly grain: AudioBufferSourceNode;
+  private readonly grainRate: number;
 
   constructor(context: AudioContext, bus: AudioNode) {
     this.context = context;
@@ -50,9 +56,11 @@ export class TyreSound {
     this.squeal.gain.value = 0;
     source.connect(this.band).connect(this.squeal).connect(bus);
     source.start();
+    this.pitched.push(source);
 
     const lfo = context.createOscillator();
     lfo.frequency.value = TYRE.wobbleHz;
+    this.wobble = lfo;
     const depth = context.createGain();
     depth.gain.value = TYRE.wobbleCents;
     lfo.connect(depth).connect(this.band.detune);
@@ -68,6 +76,7 @@ export class TyreSound {
     this.scrub.gain.value = 0;
     rough.connect(this.scrubBand).connect(flutter).connect(this.scrub).connect(bus);
     rough.start(0, BUFFER_S / 2);
+    this.pitched.push(rough);
     const slow = context.createBufferSource();
     slow.buffer = this.noise;
     slow.loop = true;
@@ -76,10 +85,13 @@ export class TyreSound {
     flutterDepth.gain.value = SCRUB.grain;
     slow.connect(flutterDepth).connect(flutter.gain);
     slow.start();
+    this.grain = slow;
+    this.grainRate = (2 * SCRUB.grainHz) / context.sampleRate;
   }
 
-  /** One frame: a landing thuds at once; the squeal and the scrub retune every `TICK_S`. `car` is the focus car (null: none, both fade out). */
-  frame(dt: number, car: DeformableCar | null): void {
+  /** One frame: a landing thuds at once; the squeal and the scrub retune every `TICK_S`. `car` is the focus car (null: none, both fade out). `rate` is the presented-time rate: in slow time the voices play slower and lower. */
+  frame(dt: number, car: DeformableCar | null, rate = 1): void {
+    this.rate = slowRate(rate);
     if (car !== this.car) {
       this.car = car;
       this.watch.reset();
@@ -124,9 +136,12 @@ export class TyreSound {
       if (down > sealed) scrubHz = hz / (down - sealed);
     }
     this.squeal.gain.setTargetAtTime(level * TYRE.squealGain, now, TYRE.fadeTau);
-    if (car) this.band.frequency.setTargetAtTime(squealHz(car.drive.slide, car.drive.lock, car.drive.spin), now, HZ_TAU_S);
+    if (car) this.band.frequency.setTargetAtTime(squealHz(car.drive.slide, car.drive.lock, car.drive.spin) * this.rate, now, HZ_TAU_S);
     this.scrub.gain.setTargetAtTime(scrub * SCRUB.gain, now, TYRE.fadeTau);
-    this.scrubBand.frequency.setTargetAtTime(scrubHz, now, HZ_TAU_S);
+    this.scrubBand.frequency.setTargetAtTime(scrubHz * this.rate, now, HZ_TAU_S);
+    for (let at = 0; at < this.pitched.length; at++) this.pitched[at]!.playbackRate.setTargetAtTime(this.rate, now, HZ_TAU_S);
+    this.grain.playbackRate.setTargetAtTime(this.grainRate * this.rate, now, HZ_TAU_S);
+    this.wobble.frequency.setTargetAtTime(TYRE.wobbleHz * this.rate, now, HZ_TAU_S);
   }
 
   /** A low sine sweeping down under a short dark noise burst (a few nodes per landing; landings are rare). */
@@ -135,22 +150,25 @@ export class TyreSound {
     const t = context.currentTime;
     const body = context.createOscillator();
     const bodyGain = context.createGain();
-    body.frequency.setValueAtTime(TYRE.thudStartHz, t);
-    body.frequency.exponentialRampToValueAtTime(TYRE.thudEndHz, t + TYRE.thudS);
+    const bodyS = TYRE.thudS / this.rate;
+    body.frequency.setValueAtTime(TYRE.thudStartHz * this.rate, t);
+    body.frequency.exponentialRampToValueAtTime(TYRE.thudEndHz * this.rate, t + bodyS);
     bodyGain.gain.setValueAtTime(gain, t);
-    bodyGain.gain.exponentialRampToValueAtTime(0.001, t + TYRE.thudS);
+    bodyGain.gain.exponentialRampToValueAtTime(0.001, t + bodyS);
     body.connect(bodyGain).connect(this.bus);
     body.start(t);
-    body.stop(t + TYRE.thudS);
+    body.stop(t + bodyS);
 
     const burst = context.createBufferSource();
     burst.buffer = this.noise;
-    const dark = lowpass(context, TYRE.noiseHz);
+    const dark = lowpass(context, TYRE.noiseHz * this.rate);
     const burstGain = context.createGain();
+    const burstS = TYRE.noiseS / this.rate;
     burstGain.gain.setValueAtTime(gain * TYRE.noiseShare, t);
-    burstGain.gain.exponentialRampToValueAtTime(0.001, t + TYRE.noiseS);
+    burstGain.gain.exponentialRampToValueAtTime(0.001, t + burstS);
     burst.connect(dark).connect(burstGain).connect(this.bus);
+    burst.playbackRate.value = this.rate;
     burst.start(t, Math.random() * (BUFFER_S - TYRE.noiseS));
-    burst.stop(t + TYRE.noiseS);
+    burst.stop(t + burstS);
   }
 }

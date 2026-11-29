@@ -33,16 +33,19 @@ export const CEILING = 10 ** (-1 / 20);
 const CEILING_KNEE = 0.8;
 
 /**
- * The full gains of the buses that sit under a slider (Crashes, World, Interface); a bus's gain is its slider x its full gain (`busGain`), as the engine bus's is. Each is
- * chosen so a slider at `TRIM_SLIDER` (0.35) gives the trim the bus had before it had a slider, set against the player's engine at full throttle (the engine bus at -34.5 dB
- * RMS): `ambient` (AmbientBed) 0.09, about 17 dB under it, so it sets the place without competing; `ui` (UiSound) 0.18, near the engine's peaks; `hits` (HitSound) 0.42, the
- * level the old single crash sound had. Each also feeds the one shared reverb at its `SEND`, off the bus, so its slider at 0 silences the send too; engines and music are dry.
+ * The full gains of the buses under a slider; a bus's gain is its slider x its full gain (`busGain`). At `TRIM_SLIDER` (0.35) `hits`, `ambient` and `ui` give the trims they had
+ * before they had sliders. `glass` is `hits`'s, trimmed by its default (`GLASS_DEFAULT`); `tyres` is 4x the engine bus's, since a full slide's squeal rings 18 dB under the engine
+ * at an equal gain and is set 6 dB under it (`TYRE_DEFAULT`). A bus with a reverb send (`SEND`) feeds it off the bus, so its slider at 0 silences the send too.
  */
 export const TRIM_SLIDER = 0.35;
-export const BUS_FULL = { hits: 0.42 / TRIM_SLIDER, ambient: 0.09 / TRIM_SLIDER, ui: 0.18 / TRIM_SLIDER } as const;
+export const BUS_FULL = { hits: 0.42 / TRIM_SLIDER, glass: 0.42 / TRIM_SLIDER, tyres: 4, ambient: 0.09 / TRIM_SLIDER, ui: 0.18 / TRIM_SLIDER } as const;
 
-/** The five sound sliders, each 0..1 (music up to `MUSIC_MAX_GAIN`): one bus a kind of sound. */
-export type Volumes = { music: number; engines: number; crashes: number; world: number; interface: number };
+/** The Tyres default puts a full slide's squeal 6 dB under the player's engine at full throttle (Engines at its default); the Glass default puts a window break's peak under a car-on-car crash's of the same impulse. Both measured in a served build. */
+export const TYRE_DEFAULT = 0.35;
+export const GLASS_DEFAULT = 0.28;
+
+/** The seven sound sliders, each 0..1 (music up to `MUSIC_MAX_GAIN`): one bus a kind of sound. */
+export type Volumes = { music: number; engines: number; tyres: number; crashes: number; glass: number; world: number; interface: number };
 
 /** A bus's gain: its slider (0..1, clamped) times its full gain. */
 export function busGain(volume: number, full: number): number {
@@ -50,7 +53,15 @@ export function busGain(volume: number, full: number): number {
 }
 
 /** Each bus's send into the one shared reverb. */
-export const SEND = { hits: 0.3, ambient: 0.06, ui: 0.12 } as const;
+export const SEND = { hits: 0.3, glass: 0.3, ambient: 0.06, ui: 0.12 } as const;
+
+/** The slowest presented time (share of normal) that still slows and pitches a sound: below it nothing stops. */
+const SLOW_RATE_FLOOR = 0.25;
+
+/** The playback-rate factor of a sound heard in slow time: the presented-time `rate` clamped to `SLOW_RATE_FLOOR`..1. */
+export function slowRate(rate: number): number {
+  return Math.min(1, Math.max(SLOW_RATE_FLOOR, rate));
+}
 
 /** The one shared reverb: a stereo impulse `seconds` long, bright at the start and `dampHz` at its end, `wet` of the dry level; `earlyMs` taps of `earlyGain` give a room its first reflections. */
 export const REVERB = { seconds: 0.9, wet: 0.5, brightHz: 6000, dampHz: 1500, seed: 0x2f6e2b1, earlyMs: [7, 13, 23, 31, 41, 53], earlyGain: 0.35 } as const;

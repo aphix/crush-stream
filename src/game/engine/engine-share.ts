@@ -71,7 +71,9 @@ export abstract class EngineShare extends EngineReel {
       slomo: this.autoSlomo,
       mvol: this.musicVolume,
       evol: this.engineVolume,
+      tvol: this.tyreVolume,
       cvol: this.crashVolume,
+      gvol: this.glassVolume,
       wvol: this.worldVolume,
       uvol: this.uiVolume,
       ts: this.clock.userTimeScale,
@@ -188,7 +190,9 @@ export abstract class EngineShare extends EngineReel {
       if (differs("slomo")) this.toggleSlomo();
       if (differs("mvol")) this.setMusicVolume(t.mvol);
       if (differs("evol")) this.setEngineVolume(t.evol);
+      if (differs("tvol")) this.setTyreVolume(t.tvol);
       if (differs("cvol")) this.setCrashVolume(t.cvol);
+      if (differs("gvol")) this.setGlassVolume(t.gvol);
       if (differs("wvol")) this.setWorldVolume(t.wvol);
       if (differs("uvol")) this.setUiVolume(t.uvol);
       if (differs("deform")) this.toggleDeformMode();

@@ -16,7 +16,7 @@ import type { SpecView } from "../present/engine-camera.ts";
 import type { CarPart, PersonPick } from "../match/look-data.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import { DEFAULT_BUCKLE, DEFAULT_SQUASH } from "../deform/constants.ts";
-import { MUSIC_MAX_GAIN } from "../present/audio-mix.ts";
+import { GLASS_DEFAULT, MUSIC_MAX_GAIN, TYRE_DEFAULT } from "../present/audio-mix.ts";
 import { PISTON_SHOT } from "../scenes/constants.ts";
 import type { MinigameHudState } from "../scenes/minigame-session.ts";
 import { reconcile } from "./hud-reconcile.ts";
@@ -133,10 +133,12 @@ export type CrashHudState = {
   autoRotate: boolean;
   autoSlomo: boolean;
   audioOn: boolean;
-  /** The five sound sliders, one bus each (`present/audio-mix.ts` caps the music at `MUSIC_MAX_GAIN`; the others are 0..1): music, engines, crashes, world (the ambient bed), interface. */
+  /** The seven sound sliders, one bus each (`present/audio-mix.ts` caps the music at `MUSIC_MAX_GAIN`; the others are 0..1): music, engines, tyres (the focus car's squeal, scrub, rolling and landing), crashes, glass (every hit or scrape with glass on either side), world (the ambient bed), interface. */
   musicVolume: number;
   engineVolume: number;
+  tyreVolume: number;
   crashVolume: number;
+  glassVolume: number;
   worldVolume: number;
   uiVolume: number;
   /** The soundtrack: songs started so far (a change shows the now-playing toast) and the current one's "Artist – Title". Display only, not settings. */
@@ -297,7 +299,9 @@ export const KNOB_RANGES = {
   timeScale: { min: 0.02, max: 2 },
   musicVolume: { min: 0, max: MUSIC_MAX_GAIN },
   engineVolume: { min: 0, max: 1 },
+  tyreVolume: { min: 0, max: 1 },
   crashVolume: { min: 0, max: 1 },
+  glassVolume: { min: 0, max: 1 },
   worldVolume: { min: 0, max: 1 },
   uiVolume: { min: 0, max: 1 },
 } as const;
@@ -331,7 +335,9 @@ export const INITIAL_HUD: CrashHudState = {
   audioOn: false,
   musicVolume: 0.15,
   engineVolume: 0.35,
+  tyreVolume: TYRE_DEFAULT,
   crashVolume: 0.35,
+  glassVolume: GLASS_DEFAULT,
   worldVolume: 0.35,
   uiVolume: 0.25,
   trackSerial: 0,
