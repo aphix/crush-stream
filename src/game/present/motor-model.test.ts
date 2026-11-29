@@ -29,8 +29,8 @@ function model(cls: VehicleClassId, rev: number, load: number, state: Float32Arr
   return renderVoice(cls, blocks, () => ({ rev, load }), MODEL_ONLY, undefined, state);
 }
 
-/** The old voice's (before round 1) share of its energy over 2 kHz at its redline on full load, per class, rendered the same way: the top end that was "obnoxious when pegged". */
-const OLD_TOP_END_SHARE: Readonly<Record<VehicleClassId, number>> = { sedan: 0.0413, police: 0.0289, muscle: 0.0231, truck: 0.0116, monster: 0.035, hatch: 0.113, suv: 0.0458 };
+/** The reference old voice's share of its energy over 2 kHz at its redline on full load (its worklet rendered through this harness: mean of three 65536-sample windows): the top end that was obnoxious when pegged. */
+const OLD_TOP_END_SHARE: Readonly<Record<VehicleClassId, number>> = { sedan: 0.0687, police: 0.0307, muscle: 0.0239, truck: 0.0145, monster: 0.0284, hatch: 0.1373, suv: 0.0524 };
 /** The share of energy over 2 kHz the redline is allowed, as a fraction of the old voice's: 3 dB under, for every class. */
 const TOP_END_SHARE_OF_OLD = 0.5;
 

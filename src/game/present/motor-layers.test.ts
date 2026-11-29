@@ -2,11 +2,11 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { REV_IDLE, VEHICLE_CLASS_IDS, type VehicleClassId } from "../vehicle/vehicle-classes.ts";
-import { distanceCutoff, dspTone, type DspTone, PERSPECTIVE_NAMES, PERSPECTIVES, perspectiveFor, perspectiveGains, SHIFT_CUT_S, SHIFT_GAP_S, shiftKind, shiftStrength } from "./motor-layers.ts";
+import { distanceCutoff, dspTone, type DspTone, PERSPECTIVE_NAMES, PERSPECTIVES, perspectiveFor, perspectiveGains, SHIFT_CUT_S, SHIFT_GAP_S, SHIFT_RPM_TAU_S, shiftKind, shiftStrength } from "./motor-layers.ts";
 import { type BlockPlan, bandEnergy, peakRms, renderVoice } from "./motor-render.test-util.ts";
 import { BLOCK, SAMPLE_RATE } from "./motor-level.test-util.ts";
 import { engineLawGain } from "./engine-law.ts";
-import { motorRpm } from "./motor-tone.ts";
+import { firingHz, motorRpm } from "./motor-tone.ts";
 
 const rms = (x: Float32Array, from: number, to: number): number => peakRms(x.subarray(from, to)).rms;
 const db = (x: number): number => 20 * Math.log10(x + 1e-12);
@@ -134,6 +134,21 @@ describe("given the gear shift", () => {
     }
     expect(lengths[0]!, "truck rings longer").toBeGreaterThan(lengths[1]!);
   });
+
+  for (const cls of VEHICLE_CLASS_IDS) {
+    it(`when the ${cls} shifts up and its revs fall from 0.8 to 0.55 of the dial, then the block's firing line falls with them: its strongest line sits on the firing frequency of the revs before and of the revs after`, async () => {
+      const [from, to, at] = [0.8, 0.55, 300];
+      const rev = (block: number): number => (block < at ? from : to + (from - to) * Math.exp(-((block - at) * BLOCK) / SAMPLE_RATE / SHIFT_RPM_TAU_S));
+      const raw = [0, 1, 2].map(() => new Float32Array(700 * BLOCK));
+      await renderVoice(cls, 700, (block) => ({ rev: rev(block), load: block < at ? 1 : 0.15, shift: block >= at && block < at + 10 ? 1 : 0 }), {}, raw);
+      const line = (x: Float32Array, hz: number): number => strongestLine(x, 0.85 * hz, 1.15 * hz);
+      const [hzBefore, hzAfter] = [firingHz(cls, motorRpm(cls, from, 1)), firingHz(cls, motorRpm(cls, to, 1))];
+      expect(Math.abs(line(raw[1]!.subarray(0, at * BLOCK), hzBefore) / hzBefore - 1), `${cls} before the shift (${hzBefore.toFixed(0)} Hz)`).toBeLessThan(0.03);
+      const settled = line(raw[1]!, hzAfter);
+      expect(Math.abs(settled / hzAfter - 1), `${cls} after the shift (${hzAfter.toFixed(0)} Hz)`).toBeLessThan(0.03);
+      expect(hzAfter / hzBefore, "the drop in pitch is the drop in rpm").toBeCloseTo(motorRpm(cls, to, 1) / motorRpm(cls, from, 1), 6);
+    });
+  }
 });
 
 describe("given a lift off the pedal at high revs", () => {

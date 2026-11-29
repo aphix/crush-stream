@@ -214,6 +214,15 @@ describe("given the block's strikes of each class", () => {
   }
 });
 
+describe("given the outlet of each class", () => {
+  for (const cls of VEHICLE_CLASS_IDS) {
+    it(`when ${cls} is tuned, then its tailpipe loses its top end at about 2 kHz: the top end is held down by that low-pass, not by a narrower one that would take the exhaust's mids`, () => {
+      expect(cfgOf(cls)[KERNEL_CFG.outletLowpassHz]).toBeGreaterThanOrEqual(1800);
+      expect(cfgOf(cls)[KERNEL_CFG.outletLowpassHz]).toBeLessThanOrEqual(2200);
+    });
+  }
+});
+
 describe("given the engine sound's credit", () => {
   it("when the credit is compared with the vendored licence, then the licence carries its copyright notice and the MIT name", () => {
     const licence = readFileSync(new URL("../../../kernels/motor/LICENSE", import.meta.url), "utf8");

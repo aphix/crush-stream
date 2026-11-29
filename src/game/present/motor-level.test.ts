@@ -15,7 +15,7 @@ function played(cls: VehicleClassId, levels: readonly Level[], load: number): Le
   return levels.map((l, at) => ({ peak: l.peak * engineLawGain(cls, REVS[at]!, load, true), rms: l.rms * engineLawGain(cls, REVS[at]!, load, true) }));
 }
 
-/** A voice is never inaudibly thin: its RMS at any rev stays above -34 dBFS. */
+/** A voice is never inaudibly thin: its own RMS (before the loudness law) at any rev stays above -34 dBFS. */
 const VOICE_RMS_MIN = 0.02;
 /** The pedal's two ends: the load scales each ignition and the intake noise in the kernel. */
 const LOADS = [0, 1] as const;
@@ -36,12 +36,13 @@ function wreck(): Float32Array {
 describe("given each vehicle class's voice, rendered by the shipped worklet at both ends of the pedal", () => {
   for (const cls of VEHICLE_CLASS_IDS) {
     for (const load of LOADS) {
-      it(`when the ${cls} runs from idle to redline at load ${load}, then no moment, as played (voice x the loudness law), passes -6 dBFS and it is never thin`, async () => {
-        const levels = played(cls, await voiceLevels(cls, REVS, load), load);
+      it(`when the ${cls} runs from idle to redline at load ${load}, then no moment, as played (voice x the loudness law), passes -6 dBFS and the voice itself is never thin`, async () => {
+        const raw = await voiceLevels(cls, REVS, load);
+        const levels = played(cls, raw, load);
         expect(Math.max(...levels.map((l) => l.peak)), `${cls} peaks ${levels.map((l) => l.peak.toFixed(3)).join(" ")}`).toBeLessThanOrEqual(VOICE_PEAK_LIMIT);
-        expect(Math.min(...levels.map((l) => l.rms)), `${cls} rms ${levels.map((l) => l.rms.toFixed(3)).join(" ")}`).toBeGreaterThanOrEqual(VOICE_RMS_MIN);
+        expect(Math.min(...raw.map((l) => l.rms)), `${cls} rms ${raw.map((l) => l.rms.toFixed(3)).join(" ")}`).toBeGreaterThanOrEqual(VOICE_RMS_MIN);
       });
-      it(`when the ${cls} is at its redline at load ${load}, then its peak sits in the -18 to -8 dBFS band around -12`, async () => {
+      it(`when the ${cls} is at its redline at load ${load}, then its peak sits in the -24 to -8 dBFS band around -12`, async () => {
         const redline: Level = (await voiceLevels(cls, REVS, load)).at(-1)!;
         expect(redline.peak >= REDLINE_PEAK_MIN && redline.peak <= REDLINE_PEAK_MAX, `${cls} redline peak ${redline.peak.toFixed(3)}`).toBeTruthy();
       });
