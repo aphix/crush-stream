@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
+import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
-import { BUS, DUCK, duckGain, engineBusGain, musicGain, VOICES } from "./audio-mix.ts";
+import { BUS_FULL, busGain, DUCK, duckGain, engineBusGain, musicGain, TRIM_SLIDER, VOICES, type Volumes } from "./audio-mix.ts";
 import { GameAudio, type AmbientScene, type UiName } from "./game-audio.ts";
 import type { HitEvent } from "./hit-sound.ts";
 
@@ -25,6 +26,10 @@ function bus() {
 
 const SCENE: AmbientScene = { place: "track", hour: 13, speed: 0, indoors: false };
 const FRAME = 1 / FRAME_HZ;
+/** The ambient bus at the World slider's 0.35: the trim it had before it had a slider. */
+const AMBIENT = busGain(TRIM_SLIDER, BUS_FULL.ambient);
+/** Every slider at the default, each of these moved alone in the rows below. */
+const SLIDERS: Volumes = { music: 0.4, engines: 0.5, crashes: 0.35, world: 0.35, interface: 0.25 };
 
 /** The audio as `unlock` leaves it, audio on, its voices swapped for stubs that count what they are asked. */
 function unlocked(desktop = true) {
@@ -33,7 +38,7 @@ function unlocked(desktop = true) {
   const audio = new GameAudio(camera, desktop);
   const player = new PlayerStub();
   const now = { t: 0 };
-  const buses = { music: bus(), engine: bus(), ambient: bus() };
+  const buses = { music: bus(), engine: bus(), ambient: bus(), hits: bus(), ui: bus() };
   const heard: { e: HitEvent; at: number[] }[] = [];
   const ui: UiName[] = [];
   const motor = { update: () => false, playerLevel: 0, releaseVoices() {}, dispose() {} };
@@ -53,6 +58,13 @@ function unlocked(desktop = true) {
   return { audio, player, now, buses, heard, ui, camera };
 }
 
+/** `unlocked()` with the hit and ui buses wired too (a hit then also starts its thump, which this stub context cannot make). */
+function unlockedWithAllBuses() {
+  const made = unlocked();
+  Object.assign(made.audio, { hitBus: made.buses.hits, uiBus: made.buses.ui });
+  return made;
+}
+
 /** A hit of `impulse` at the listener (the camera stands at the origin), or `away` m along x. */
 const hit = (impulse: number, away = 0): HitEvent => ({ impulse, x: away, y: 0, z: 0, a: "steel", b: "steel" });
 
@@ -65,7 +77,7 @@ describe("given the audio on, with a music player", () => {
     it(c.it, () => {
       const { audio, player } = unlocked();
       Object.assign(audio, { musicLevel: c.from });
-      audio.setVolumes(c.to, 0.25);
+      audio.setVolumes({ ...SLIDERS, music: c.to });
       expect(player.plays, "plays").toBe(c.expectedPlays);
       expect(player.pauses, "pauses").toBe(c.expectedPauses);
     });
@@ -73,28 +85,70 @@ describe("given the audio on, with a music player", () => {
 });
 
 describe("given the volume sliders", () => {
-  it("when they move, then the music and engine buses follow their own slider and the ambient bus does not move", () => {
+  const BUSES = ["music", "engine", "hits", "ui", "ambient"] as const;
+  const snapshot = (buses: ReturnType<typeof unlocked>["buses"]): number[] => BUSES.map((name) => buses[name].sent.last);
+  const gains = (v: Volumes) => [musicGain(v.music, 1, 1), engineBusGain(v.engines), busGain(v.crashes, BUS_FULL.hits), busGain(v.interface, BUS_FULL.ui), busGain(v.world, BUS_FULL.ambient)];
+
+  it("when all five are set, then each bus follows its own slider", () => {
+    const { audio, buses } = unlockedWithAllBuses();
+    audio.setVolumes(SLIDERS);
+    expect(firstMismatch(snapshot(buses), gains(SLIDERS))).toBeUndefined();
+  });
+
+  const moves = [
+    { slider: "music", to: 0.2, bus: 0 },
+    { slider: "engines", to: 1, bus: 1 },
+    { slider: "crashes", to: 0.9, bus: 2 },
+    { slider: "interface", to: 0.7, bus: 3 },
+    { slider: "world", to: 0.05, bus: 4 },
+  ] as const;
+  for (const m of moves) {
+    it(`when only the ${m.slider} slider moves, then only its bus changes and the other four keep their gains`, () => {
+      const { audio, buses } = unlockedWithAllBuses();
+      audio.setVolumes(SLIDERS);
+      const before = snapshot(buses);
+      const next = { ...SLIDERS, [m.slider]: m.to };
+      audio.setVolumes(next);
+      const after = snapshot(buses);
+      expect(after[m.bus], `the ${m.slider} bus`).toBeCloseTo(gains(next)[m.bus]!, 9);
+      expect(after[m.bus], `the ${m.slider} bus moved`).not.toBeCloseTo(before[m.bus]!, 3);
+      for (let k = 0; k < BUSES.length; k++) if (k !== m.bus) expect(after[k], `the ${BUSES[k]} bus`).toBe(before[k]);
+    });
+  }
+
+  it("when crashes, world and interface sit at 0.35, then their buses are the trims they had before they had sliders: hits 0.42, ambient 0.09, ui 0.18", () => {
+    expect(busGain(TRIM_SLIDER, BUS_FULL.hits)).toBeCloseTo(0.42, 12);
+    expect(busGain(TRIM_SLIDER, BUS_FULL.ambient)).toBeCloseTo(0.09, 12);
+    expect(busGain(TRIM_SLIDER, BUS_FULL.ui)).toBeCloseTo(0.18, 12);
+  });
+
+  it("when a slider is 0, then its bus is silent, and a wild one is clamped to 0..1", () => {
+    expect(busGain(0, BUS_FULL.hits)).toBe(0);
+    expect(busGain(-3, BUS_FULL.ui)).toBe(0);
+    expect(busGain(9, BUS_FULL.ambient)).toBe(BUS_FULL.ambient);
+    const { audio, buses } = unlockedWithAllBuses();
+    audio.setVolumes({ ...SLIDERS, crashes: 0, world: 0, interface: 0 });
+    expect([buses.hits.sent.last, buses.ui.sent.last, buses.ambient.sent.last]).toEqual([0, 0, 0]);
+  });
+
+  it("when Crashes is 0 and a 40 m/s hit lands, then the music is still pulled down (the hit bus itself is silent, above): the duck is about the crash, not its loudness", () => {
     const { audio, buses } = unlocked();
-    audio.setVolumes(0.4, 0.5);
-    expect(buses.music.sent.last).toBe(musicGain(0.4, 1, 1));
-    expect(buses.engine.sent.last).toBe(engineBusGain(0.5));
-    expect(buses.ambient.sent.count, "ambient untouched").toBe(0);
-    audio.setVolumes(0.2, 1);
-    expect(buses.music.sent.last, "music halves").toBe(musicGain(0.2, 1, 1));
-    expect(buses.engine.sent.last, "engines up").toBe(engineBusGain(1));
+    audio.setVolumes({ ...SLIDERS, crashes: 0 });
+    audio.hit(hit(40));
+    expect(buses.music.sent.last, "music ducked").toBeCloseTo(musicGain(SLIDERS.music, 1, duckGain(1, DUCK.musicDb)), 9);
   });
 });
 
 describe("given a big hit, then a quiet stretch", () => {
   it("when a 40 m/s hit lands, then the music is pulled 6 dB and the ambience 4.5 dB at once, and both are back to full within 4 s", () => {
     const { audio, buses } = unlocked();
-    audio.setVolumes(0.4, 0.5);
+    audio.setVolumes(SLIDERS);
     audio.hit(hit(40));
     expect(buses.music.sent.last, "music ducked").toBeCloseTo(musicGain(0.4, 1, duckGain(1, DUCK.musicDb)), 9);
-    expect(buses.ambient.sent.last, "ambience ducked").toBeCloseTo(BUS.ambient * duckGain(1, DUCK.ambientDb), 9);
+    expect(buses.ambient.sent.last, "ambience ducked").toBeCloseTo(AMBIENT * duckGain(1, DUCK.ambientDb), 9);
     for (let f = 0; f < 240; f++) audio.frame(FRAME, [], null, 1, true, SCENE);
     expect(buses.music.sent.last, "music back").toBeCloseTo(musicGain(0.4, 1, 1), 9);
-    expect(buses.ambient.sent.last, "ambience back").toBeCloseTo(BUS.ambient, 9);
+    expect(buses.ambient.sent.last, "ambience back").toBeCloseTo(AMBIENT, 9);
   });
 
   it("when a 10 m/s hit lands, then the duck is shallower than a 40 m/s one's", () => {
@@ -109,7 +163,7 @@ describe("given a big hit, then a quiet stretch", () => {
     const { audio, buses, heard } = unlocked();
     audio.hit(hit(2));
     expect(heard.length).toBe(1);
-    expect(buses.ambient.sent.last).toBe(BUS.ambient);
+    expect(buses.ambient.sent.last).toBe(AMBIENT);
   });
 
   it("when a 40 m/s hit lands 500 m away, then it is dropped: not played, no duck", () => {
@@ -131,9 +185,9 @@ describe("given a big hit, then a quiet stretch", () => {
   it("when the game pauses with no engine voice ticking, then the ambient bed dims at once, and comes back when it runs again", () => {
     const { audio, buses } = unlocked();
     audio.frame(FRAME, [], null, 1, false, SCENE);
-    expect(buses.ambient.sent.last).toBeCloseTo(BUS.ambient * 0.35, 9);
+    expect(buses.ambient.sent.last).toBeCloseTo(AMBIENT * 0.35, 9);
     audio.frame(FRAME, [], null, 1, true, SCENE);
-    expect(buses.ambient.sent.last).toBeCloseTo(BUS.ambient, 9);
+    expect(buses.ambient.sent.last).toBeCloseTo(AMBIENT, 9);
   });
 });
 

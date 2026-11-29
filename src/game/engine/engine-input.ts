@@ -421,14 +421,37 @@ export abstract class EngineInput extends EngineRigs {
 
   setMusicVolume(value: number): void {
     this.musicVolume = THREE.MathUtils.clamp(value, KNOB_RANGES.musicVolume.min, KNOB_RANGES.musicVolume.max);
-    this.audio.setVolumes(this.musicVolume, this.engineVolume);
+    this.pushVolumes();
     this.emitHud();
   }
 
   setEngineVolume(value: number): void {
     this.engineVolume = THREE.MathUtils.clamp(value, KNOB_RANGES.engineVolume.min, KNOB_RANGES.engineVolume.max);
-    this.audio.setVolumes(this.musicVolume, this.engineVolume);
+    this.pushVolumes();
     this.emitHud();
+  }
+
+  setCrashVolume(value: number): void {
+    this.crashVolume = THREE.MathUtils.clamp(value, KNOB_RANGES.crashVolume.min, KNOB_RANGES.crashVolume.max);
+    this.pushVolumes();
+    this.emitHud();
+  }
+
+  setWorldVolume(value: number): void {
+    this.worldVolume = THREE.MathUtils.clamp(value, KNOB_RANGES.worldVolume.min, KNOB_RANGES.worldVolume.max);
+    this.pushVolumes();
+    this.emitHud();
+  }
+
+  setUiVolume(value: number): void {
+    this.uiVolume = THREE.MathUtils.clamp(value, KNOB_RANGES.uiVolume.min, KNOB_RANGES.uiVolume.max);
+    this.pushVolumes();
+    this.emitHud();
+  }
+
+  /** The five sliders to the audio buses. */
+  protected pushVolumes(): void {
+    this.audio.setVolumes({ music: this.musicVolume, engines: this.engineVolume, crashes: this.crashVolume, world: this.worldVolume, interface: this.uiVolume });
   }
 
   /** This browser's saved radio station (`CrashLab`, at boot and on every change; stored text, anything unknown is the default station). */
@@ -646,6 +669,15 @@ export abstract class EngineInput extends EngineRigs {
         break;
       case "engines":
         this.setEngineVolume(D.engineVolume);
+        break;
+      case "crashes":
+        this.setCrashVolume(D.crashVolume);
+        break;
+      case "world":
+        this.setWorldVolume(D.worldVolume);
+        break;
+      case "interface":
+        this.setUiVolume(D.uiVolume);
         break;
       case "deform":
         if (this.deformMode !== D.deformMode) this.toggleDeformMode();

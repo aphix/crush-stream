@@ -59,7 +59,7 @@ for (let bar = 0; bar < SECONDS / 2.5; bar++) for (const hz of [[220, 277, 330],
 // NCS masters run near -8 dBFS RMS: the stand-in pad is brought there.
 const padRms = Math.sqrt(music.reduce((sum, v) => sum + v * v, 0) / N);
 for (let i = 0; i < N; i++) music[i] *= 0.4 / padRms;
-const levels = { musicVolume: 0.15, engineVolume: 0.25, playerEngineLevel: 0.8, hitVoices: VOICES.hitsDesktop };
+const levels = { musicVolume: 0.15, engineVolume: 0.35, crashVolume: 0.35, worldVolume: 0.35, uiVolume: 0.25, playerEngineLevel: 0.8, hitVoices: VOICES.hitsDesktop };
 const render = mixDown({ engines, hits: hitStem, ambient, ui, music }, hits, levels);
 
 writeWav(`${OUT}/figure8-mix.wav`, [render.left, render.right]);

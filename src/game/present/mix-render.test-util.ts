@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { FRAME_HZ } from "../kernel/constants.ts";
-import { BUS, ceilingCurve, DUCK, duckGain, engineBusGain, engineDuck, GLUE_TRIM, HitMix, MASTER_GLUE, MASTER_LIMITER, musicGain, REVERB, reverbImpulse, SEND } from "./audio-mix.ts";
+import { BUS_FULL, busGain, ceilingCurve, DUCK, duckGain, engineBusGain, engineDuck, GLUE_TRIM, HitMix, MASTER_GLUE, MASTER_LIMITER, musicGain, REVERB, reverbImpulse, SEND } from "./audio-mix.ts";
 
 /** Offline model of the game's mix (no browser): the buses' gains and ducks from `audio-mix`, the shared reverb, and the master chain as the browser's compressor behaves, approximated. */
 export const SAMPLE_RATE = 44100;
@@ -50,7 +50,7 @@ function follow(count: number, target: (i: number) => number, tau: number, tauDo
   return out;
 }
 
-export type MixLevels = { musicVolume: number; engineVolume: number; playerEngineLevel: number; hitVoices: number };
+export type MixLevels = { musicVolume: number; engineVolume: number; crashVolume: number; worldVolume: number; uiVolume: number; playerEngineLevel: number; hitVoices: number };
 
 /** Each bus after its gain: the sliders, the engine duck of the music, and the crash duck of the music and ambience. */
 export function busGains(stems: Stems, duck: Float64Array, levels: MixLevels): Record<BusName, Float32Array> {
@@ -62,8 +62,8 @@ export function busGains(stems: Stems, duck: Float64Array, levels: MixLevels): R
     return out;
   };
   const music = follow(n, (i) => musicGain(levels.musicVolume, engineDuck(levels.playerEngineLevel), duckGain(duckAt(i), DUCK.musicDb)), DUCK.attackTauS, FOLLOW_TAU_S);
-  const ambient = follow(n, (i) => BUS.ambient * duckGain(duckAt(i), DUCK.ambientDb), DUCK.attackTauS, FOLLOW_TAU_S);
-  return { engines: scaled(stems.engines, engineBusGain(levels.engineVolume)), hits: scaled(stems.hits, BUS.hits), ambient: scaled(stems.ambient, ambient), ui: scaled(stems.ui, BUS.ui), music: scaled(stems.music, music) };
+  const ambient = follow(n, (i) => busGain(levels.worldVolume, BUS_FULL.ambient) * duckGain(duckAt(i), DUCK.ambientDb), DUCK.attackTauS, FOLLOW_TAU_S);
+  return { engines: scaled(stems.engines, engineBusGain(levels.engineVolume)), hits: scaled(stems.hits, busGain(levels.crashVolume, BUS_FULL.hits)), ambient: scaled(stems.ambient, ambient), ui: scaled(stems.ui, busGain(levels.uiVolume, BUS_FULL.ui)), music: scaled(stems.music, music) };
 }
 
 /** In-place radix-2 FFT of `re`, `im` (length a power of two); `inverse` also divides by the length. */

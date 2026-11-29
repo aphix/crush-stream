@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { AmbientBed } from "./ambient-bed.ts";
-import { audibleImpulse, BUS, ceilingCurve, CrashDuck, DUCK, duckGain, engineBusGain, engineDuck, GLUE_TRIM, HitMix, MASTER_GLUE, MASTER_LIMITER, musicGain, REVERB, reverbImpulse, SEND, SHOT, slowmoCutoff, THUMP, VOICES, VoiceBudget } from "./audio-mix.ts";
+import { audibleImpulse, BUS_FULL, busGain, ceilingCurve, CrashDuck, DUCK, duckGain, engineBusGain, engineDuck, GLUE_TRIM, HitMix, MASTER_GLUE, MASTER_LIMITER, musicGain, REVERB, reverbImpulse, SEND, SHOT, slowmoCutoff, THUMP, TRIM_SLIDER, VOICES, VoiceBudget, type Volumes } from "./audio-mix.ts";
 import { type HitEvent, HitSound, type SoundMat } from "./hit-sound.ts";
 import { bandpass, lowpass, MotorSound } from "./motor-sound.ts";
 import { MusicPlayer } from "./music.ts";
@@ -95,6 +95,9 @@ export class GameAudio {
   /** Slider levels; the engine pushes the real ones with `setVolumes` right after construction. */
   private musicLevel = 0;
   private engineLevel = 0;
+  private crashLevel = TRIM_SLIDER;
+  private worldLevel = TRIM_SLIDER;
+  private uiLevel = TRIM_SLIDER;
   /** The music's duck under the player's engine, from the last voice tick. */
   private enginesDuck = 1;
   /** Crashes duck the music and the ambient bed; `sentDuck` is the level their gains were last set for. */
@@ -189,11 +192,11 @@ export class GameAudio {
       return bus;
     };
     const hitBus = sent(context.createGain(), SEND.hits);
-    hitBus.gain.value = BUS.hits;
+    hitBus.gain.value = busGain(this.crashLevel, BUS_FULL.hits);
     const ambientBus = sent(context.createGain(), SEND.ambient);
-    ambientBus.gain.value = BUS.ambient;
+    ambientBus.gain.value = busGain(this.worldLevel, BUS_FULL.ambient);
     const uiBus = sent(context.createGain(), SEND.ui);
-    uiBus.gain.value = BUS.ui;
+    uiBus.gain.value = busGain(this.uiLevel, BUS_FULL.ui);
     const musicBus = context.createGain();
     musicBus.gain.value = this.musicTarget();
     musicBus.connect(master);
@@ -240,16 +243,22 @@ export class GameAudio {
     this.music?.setStation(station);
   }
 
-  /** The slider levels: the music bus (capped by `musicGain`) and the engine bus. The engine pushes them at construction and on every change. */
-  setVolumes(music: number, engine: number): void {
-    this.musicLevel = music;
-    this.engineLevel = engine;
+  /** The five slider levels, each its own bus (music capped by `musicGain`; the others slider x full gain). The engine pushes them at construction and on every change. */
+  setVolumes(levels: Volumes): void {
+    this.musicLevel = levels.music;
+    this.engineLevel = levels.engines;
+    this.crashLevel = levels.crashes;
+    this.worldLevel = levels.world;
+    this.uiLevel = levels.interface;
     const context = this.context;
     if (!context || !this.musicBus || !this.engineBus) return;
     this.musicBus.gain.setTargetAtTime(this.musicTarget(), context.currentTime, MASTER_TAU_S);
-    this.engineBus.gain.setTargetAtTime(this.live ? engineBusGain(engine) : 0, context.currentTime, MASTER_TAU_S);
+    this.engineBus.gain.setTargetAtTime(this.live ? engineBusGain(levels.engines) : 0, context.currentTime, MASTER_TAU_S);
+    this.ambientBus?.gain.setTargetAtTime(this.ambientTarget(), context.currentTime, MASTER_TAU_S);
+    this.hitBus?.gain.setTargetAtTime(busGain(levels.crashes, BUS_FULL.hits), context.currentTime, MASTER_TAU_S);
+    this.uiBus?.gain.setTargetAtTime(busGain(levels.interface, BUS_FULL.ui), context.currentTime, MASTER_TAU_S);
     // Music at 0 is off, not silent: the element stops streaming and decoding, and the playlist holds its place instead of moving on unheard.
-    if (music <= 0) this.music?.pause();
+    if (levels.music <= 0) this.music?.pause();
     else if (this.on && document.visibilityState !== "hidden") this.music?.play();
   }
 
@@ -258,11 +267,16 @@ export class GameAudio {
     return musicGain(this.musicLevel, this.enginesDuck, duckGain(this.duck.level, DUCK.musicDb));
   }
 
+  /** The ambient bus gain: the World slider under the crash duck, dimmed while paused. */
+  private ambientTarget(): number {
+    return busGain(this.worldLevel, BUS_FULL.ambient) * duckGain(this.duck.level, DUCK.ambientDb) * (this.live ? 1 : PAUSED_AMBIENT);
+  }
+
   /** Sets the duck-driven buses (music, ambient) for the duck's level now; `tauS` is how fast they follow. */
   private sendDuck(now: number, tauS: number): void {
     this.sentDuck = this.duck.level;
     this.musicBus?.gain.setTargetAtTime(this.musicTarget(), now, tauS);
-    this.ambientBus?.gain.setTargetAtTime(BUS.ambient * duckGain(this.duck.level, DUCK.ambientDb) * (this.live ? 1 : PAUSED_AMBIENT), now, tauS);
+    this.ambientBus?.gain.setTargetAtTime(this.ambientTarget(), now, tauS);
   }
 
   /**
