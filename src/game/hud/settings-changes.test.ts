@@ -43,11 +43,11 @@ describe("given the settings menu, where each setting is a group of HUD fields w
 
   it("when audio is switched on and the seven volumes are moved, then all eight read as changed Audio settings, none as Playback ones, and each resets on its own", () => {
     const sound: CrashHudState = { ...INITIAL_HUD, audioOn: true, musicVolume: 0.4, engineVolume: 0.6, tyreVolume: 0.9, crashVolume: 0.1, glassVolume: 0.9, worldVolume: 0.9, uiVolume: 0.7 };
-    const all = ["audio", "music", "engines", "tyres", "crashes", "glass", "world", "interface"];
+    const all = ["audio", "music", "engines", "tyreSound", "crashes", "glass", "world", "interface"];
     expect(firstMismatch(changedSettings(sound, "audio"), all)).toBeUndefined();
     expect(changedSettings(sound, "playback")).toHaveLength(0);
     expect(firstMismatch(changedSettings(reset(sound, "audio"), "audio"), all.slice(1))).toBeUndefined();
-    for (const id of ["music", "engines", "tyres", "crashes", "glass", "world", "interface"] as const) {
+    for (const id of ["music", "engines", "tyreSound", "crashes", "glass", "world", "interface"] as const) {
       expect(firstMismatch(changedSettings(reset(sound, id), "audio"), all.filter((name) => name !== id)), `${id} reset alone`).toBeUndefined();
     }
   });

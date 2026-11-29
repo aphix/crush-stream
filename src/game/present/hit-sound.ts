@@ -1,5 +1,6 @@
 import { hypot3 } from "../kernel/physics-core.js";
 import { slowRate } from "./audio-mix.ts";
+import { DISTANCE_MODEL, PANNING_MODEL } from "./motor-sound.ts";
 import { MAT, MATERIALS } from "../kernel/material-ids.ts";
 import { clamp01 } from "../kernel/scalar.ts";
 import {
@@ -288,8 +289,8 @@ export class HitSound {
     // A biquad is a lowpass until told otherwise.
     const filter = this.ctx.createBiquadFilter();
     const panner = this.ctx.createPanner();
-    panner.panningModel = "equalpower";
-    panner.distanceModel = "inverse";
+    panner.panningModel = PANNING_MODEL;
+    panner.distanceModel = DISTANCE_MODEL;
     panner.rolloffFactor = 0;
     gain.connect(filter).connect(panner).connect(out);
     filters.push(filter);

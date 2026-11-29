@@ -43,7 +43,7 @@ const BASE_SETTINGS = {
   audio: { section: "audio", label: "Audio", defaults: { audioOn: D.audioOn } },
   music: { section: "audio", label: "Music volume", defaults: { musicVolume: D.musicVolume } },
   engines: { section: "audio", label: "Engine volume", defaults: { engineVolume: D.engineVolume } },
-  tyres: { section: "audio", label: "Tyre volume", defaults: { tyreVolume: D.tyreVolume } },
+  tyreSound: { section: "audio", label: "Tyre volume", defaults: { tyreVolume: D.tyreVolume } },
   crashes: { section: "audio", label: "Crash volume", defaults: { crashVolume: D.crashVolume } },
   glass: { section: "audio", label: "Glass volume", defaults: { glassVolume: D.glassVolume } },
   world: { section: "audio", label: "World volume", defaults: { worldVolume: D.worldVolume } },

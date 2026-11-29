@@ -682,7 +682,7 @@ export abstract class EngineInput extends EngineRigs {
       case "engines":
         this.setEngineVolume(D.engineVolume);
         break;
-      case "tyres":
+      case "tyreSound":
         this.setTyreVolume(D.tyreVolume);
         break;
       case "crashes":
