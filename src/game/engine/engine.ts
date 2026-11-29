@@ -461,7 +461,7 @@ export class CrashEngine extends EngineGarage {
     // `?draw=`, `?scale=`, `?shadow=` pin those knobs for the session (bench A/B); the HUD's pick still wins.
     const query = new URLSearchParams(window.location.search);
     this.quality.pinFromPage(knobValue(DRAW_DISTANCES, query.get(QUALITY_QUERY.draw)), knobValue(RENDER_SCALES, query.get(QUALITY_QUERY.scale)), knobValue(SHADOW_QUALITIES, query.get(QUALITY_QUERY.shadow)));
-    this.audio = new GameAudio(this.camera, desktop);
+    this.audio = new GameAudio(this.camera, desktop, this.cine.marks.wheels);
     this.pushVolumes();
     this.audioFeed = new AudioFeed(
       {
@@ -1516,7 +1516,7 @@ export class CrashEngine extends EngineGarage {
       const simRate = stepping ? this.clock.timeScale * this.cine.timeWarp : 0;
       this.audioFeed.frame(wallDt, simRate, heard, eye[12]!, eye[13]!, eye[14]!);
       this.uiCues.frame(this.cuePhase(), this.cueTime(), this.cueWrecked(), this.onFoot.armed() ? this.onFoot.arms.weapon : null);
-      this.audio.frame(wallDt, this.highlights.playing ? this.highlights.cars() : this.live(), heard, this.clock.timeScale * this.cine.timeWarp, this.playing && !held, this.ambientScene(), this.cabinEye && !this.highlights.playing);
+      this.audio.frame(wallDt, this.highlights.playing ? this.highlights.cars() : this.live(), heard, this.clock.timeScale * this.cine.timeWarp, this.playing && !held, this.ambientScene(), this.cabinEye && !this.highlights.playing, !this.highlights.playing);
     } else this.audioFeed.clear();
     lapPart(PART.audio);
     if (this.stage.night) this.stage.syncPools(this.poles);

@@ -3,6 +3,7 @@ import { hypot3 } from "../kernel/physics-core.js";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { AmbientBed } from "./ambient-bed.ts";
 import { approach, audibleImpulse, BUS_FULL, busGain, ceilingCurve, CrashDuck, DUCK, duckGain, engineBusGain, engineDuck, GLASS_DEFAULT, GLUE_TRIM, HitMix, MASTER_GLUE, MASTER_LIMITER, musicGain, REVERB, reverbImpulse, SEND, SHOT, slowmoCutoff, TRIM_SLIDER, TYRE_DEFAULT, VOICES, VoiceBudget, type Volumes } from "./audio-mix.ts";
+import type { SkidMarks } from "./engine-marks.ts";
 import { type HitEvent, HitSound, type SoundMat } from "./hit-sound.ts";
 import { bandpass, lowpass, MotorSound } from "./motor-sound.ts";
 import { MusicPlayer } from "./music.ts";
@@ -25,8 +26,10 @@ const PAUSED_AMBIENT = 0.35;
 const DUCK_STEP = 0.01;
 /** The camera's speed through the air follows its measured speed with this time constant (s): a frame's jitter is not a gust. */
 const CAMERA_SPEED_TAU_S = 0.15;
-/** A camera that moved faster than this (m/s) in one frame was cut or reset, not driven: it is no wind. */
+/** A camera that moved faster than this (m/s), or farther than `CAMERA_JUMP_M` in one frame, was cut or reset, not driven: it is no wind. */
 const CAMERA_JUMP_MS = 250;
+/** The fastest car covers about this far (m) in a 30 fps frame; a farther step in one frame is a cut at any frame rate. */
+const CAMERA_JUMP_M = 3;
 /** A UI sound books its voice this long (s). */
 const UI_LIFE_S = 0.5;
 /** `?voices=N` (0-8) overrides the engine voice count: the bench knob; 0 is no engine audio. */
@@ -98,6 +101,8 @@ export class GameAudio {
   private ui: Pick<UiSound, "play" | "dispose"> | null = null;
   private motor: Pick<MotorSound, "update" | "playerLevel" | "releaseVoices" | "dispose"> | null = null;
   private tyres: TyreSound | null = null;
+  /** The wheel state the skid marks read each frame (`SkidMarks.wheels`): what the tyre voices follow. */
+  private readonly wheels: SkidMarks["wheels"];
   private music: MusicPlayer | null = null;
   /** The gunshots' decaying noise burst, filled once per context. */
   private noise: AudioBuffer | null = null;
@@ -132,8 +137,9 @@ export class GameAudio {
     }
   };
 
-  constructor(camera: THREE.PerspectiveCamera, desktop: boolean) {
+  constructor(camera: THREE.PerspectiveCamera, desktop: boolean, wheels: SkidMarks["wheels"]) {
     this.camera = camera;
+    this.wheels = wheels;
     this.desktop = desktop;
     this.hitMix = new HitMix(desktop ? VOICES.hitsDesktop : VOICES.hitsPhone);
     this.duck = this.hitMix.duck;
@@ -234,7 +240,7 @@ export class GameAudio {
     this.musicBus = musicBus;
     const motor = new MotorSound(voiceSlots(this.desktop));
     this.motor = motor;
-    this.tyres = new TyreSound(context, tyreBus);
+    this.tyres = new TyreSound(context, tyreBus, listener, this.wheels.slip.length >> 2);
     this.hits = new HitSound(context, hitBus, this.desktop, glassBus);
     this.ambient = new AmbientBed(context, ambientBus);
     this.ui = new UiSound(context, uiBus);
@@ -309,17 +315,17 @@ export class GameAudio {
    * The per-frame seam (the engine calls it with audio on): moves the engine voices, the hit voices and the ambient bed, and on each voice tick sets the engine and tyre
    * buses (silent while `live` is false), the slow-mo lowpass from `rate`, and the music's duck under the player's engine; the crash duck follows its own level.
    * `rate` (the presented-time rate) also slows and pitches the hits, scrapes, tyres and ambient bed, to a floor; the music and the interface stay at normal speed.
-   * `cars` are the ones drawn (the reel's, while it plays); `priority` is the car that always has a voice, and the one whose tyres squeal and land.
+   * `cars` are the ones drawn (the reel's, while it plays); `priority` is the car that always has a voice, and the one whose tyres squeal and land; `wheelsRead`: `cars` are the cars the skid marks read (their wheel state is car x 4 + wheel), so every car's tyres sound; false for a replay's cars, whose tyres are then silent but for landings.
    * The wind follows the camera's own speed through the air, whichever camera it is; `firstPerson` (inside the car) hears it more quietly and duller.
    */
-  frame(dt: number, cars: readonly DeformableCar[], priority: DeformableCar | null, rate: number, live: boolean, scene: AmbientScene, firstPerson = false): void {
+  frame(dt: number, cars: readonly DeformableCar[], priority: DeformableCar | null, rate: number, live: boolean, scene: AmbientScene, firstPerson = false, wheelsRead = false): void {
     const context = this.context;
     const motor = this.motor;
     if (!context || !motor || !this.engineBus || !this.slowmoFilter || !this.musicBus) return;
     const pauseChanged = live !== this.live;
     this.live = live;
     this.duck.step(dt);
-    this.tyres?.frame(dt, priority, rate);
+    this.tyres?.frame(dt, cars, priority, firstPerson, this.camera, this.wheels, wheelsRead, rate);
     const at = this.camera.matrixWorld.elements;
     this.stepCameraSpeed(dt, at[12]!, at[13]!, at[14]!);
     this.hits?.frame(dt, at[12]!, at[13]!, at[14]!, rate);
@@ -337,12 +343,13 @@ export class GameAudio {
 
   /** The camera's speed through the air from its movement since the last frame, followed over `CAMERA_SPEED_TAU_S`; a jump past `CAMERA_JUMP_MS` (a cut, a reset) is not a speed. Allocates nothing. */
   private stepCameraSpeed(dt: number, x: number, y: number, z: number): void {
-    const speed = this.cameraSeen && dt > 0 ? hypot3(x - this.cameraX, y - this.cameraY, z - this.cameraZ) / dt : 0;
+    const moved = this.cameraSeen ? hypot3(x - this.cameraX, y - this.cameraY, z - this.cameraZ) : 0;
+    const speed = dt > 0 ? moved / dt : 0;
     this.cameraX = x;
     this.cameraY = y;
     this.cameraZ = z;
     this.cameraSeen = true;
-    if (speed > CAMERA_JUMP_MS) return;
+    if (speed > CAMERA_JUMP_MS || moved > CAMERA_JUMP_M) return;
     this.cameraSpeed = approach(this.cameraSpeed, speed, dt, CAMERA_SPEED_TAU_S);
   }
 

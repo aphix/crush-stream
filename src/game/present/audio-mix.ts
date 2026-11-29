@@ -1,4 +1,5 @@
 import { distanceGain } from "./hit-synth.ts";
+import { MARK_SLIP } from "./engine-marks.ts";
 
 /** The loudest the music slider goes, whatever the share link says (the bus sits a further `MUSIC_TRIM` under it). Engines must stay audible above it. */
 export const MUSIC_MAX_GAIN = 0.6;
@@ -34,13 +35,13 @@ const CEILING_KNEE = 0.8;
 
 /**
  * The full gains of the buses under a slider; a bus's gain is its slider x its full gain (`busGain`). At `TRIM_SLIDER` (0.35) `hits`, `ambient` and `ui` give the trims they had
- * before they had sliders. `glass` is `hits`'s, trimmed by its default (`GLASS_DEFAULT`); `tyres` is 4x the engine bus's, since a full slide's squeal rings 18 dB under the engine
- * at an equal gain and is set 6 dB under it (`TYRE_DEFAULT`). A bus with a reverb send (`SEND`) feeds it off the bus, so its slider at 0 silences the send too.
+ * before they had sliders. `glass` is `hits`'s, trimmed by its default (`GLASS_DEFAULT`); `tyres` is the engine bus's, so the tyre voices' own gains (`TYRE`, `ROAD`, `SCRUB`, `GRIND`) set their level
+ * (Tyres and Engines at one slider value). A bus with a reverb send (`SEND`) feeds it off the bus, so its slider at 0 silences the send too.
  */
 export const TRIM_SLIDER = 0.35;
-export const BUS_FULL = { hits: 0.42 / TRIM_SLIDER, glass: 0.42 / TRIM_SLIDER, tyres: 4, ambient: 0.09 / TRIM_SLIDER, ui: 0.18 / TRIM_SLIDER } as const;
+export const BUS_FULL = { hits: 0.42 / TRIM_SLIDER, glass: 0.42 / TRIM_SLIDER, tyres: 1, ambient: 0.09 / TRIM_SLIDER, ui: 0.18 / TRIM_SLIDER } as const;
 
-/** The Tyres default puts a full slide's squeal 6 dB under the player's engine at full throttle (Engines at its default); the Glass default puts a window break's peak under a car-on-car crash's of the same impulse. Both measured in a served build. */
+/** The Tyres default equals the Engines default, at which a full slide's squeal sits about 6 dB under the player's engine at full throttle (`TYRE.squealGain`); the Glass default puts a window break's peak under a car-on-car crash's of the same impulse. Both measured in a served build. */
 export const TYRE_DEFAULT = 0.35;
 export const GLASS_DEFAULT = 0.28;
 
@@ -90,28 +91,35 @@ export function audibleImpulse(impulse: number, dx: number, dy: number, dz: numb
 export const SHOT = { s: 0.09, gain: 0.45, q: 0.8, attackS: 0.012, noiseS: 0.55, hz: { pistol: 1800, shotgun: 700, rifle: 2600 } } as const;
 
 /**
- * The focus car's tyres (masterclass 22:48, 31:18, 32:30), both through the engine bus so the Engines slider, the pause fade and the slow-mo
- * lowpass carry them. Squeal: a looped noise through a narrow bandpass (`bandQ`: a squeal is nearly a tone) centred by the kind of slip (`squealHz`), wobbled `wobbleCents` at `wobbleHz`,
- * at up to `squealGain`; `fadeTau` s is the gain's time constant (95% in 3x: ~75 ms). It starts at `slideFrom` of `drive.slide` (full at
- * `slideTo`), `speedFrom`..`speedTo` m/s gates a slide by speed, and a locked brake or wheelspin squeal at `lockShare` / `spinShare` of their 0..1.
- * Thud: a sine `thudStartHz` -> `thudEndHz` over `thudS` plus a lowpassed noise burst (`noiseHz`, `noiseS`, `noiseShare` of the sine), at
- * `thudPerMs` per m/s of the fall, at most `thudMax`.
+ * A tyre rolling on a sealed road (the road roar, through the same voices as the squeal): noise through a wide band (`q`) centred at `hzLow`, rising to `hzHigh` over `hzSpan` m/s from
+ * `hzFrom` m/s (real tyre-road noise rises to about 1 kHz and falls above it, Sandberg CPX), at `gain` x `(speed / refSpeed) ^ exponent` (the CPX series: +15 dB
+ * from 30 to 80 km/h, +7 dB more to 130, about 35 dB per decade of speed) up to `maxShare` of the reference, silent under `fromSpeed` m/s.
+ */
+export const ROAD = { gain: 0.073, refSpeed: 22, exponent: 1.75, maxShare: 3, fromSpeed: 1, q: 0.5, hzLow: 800, hzHigh: 1100, hzFrom: 8, hzSpan: 28 } as const;
+
+/**
+ * The focus car's tyres (masterclass 22:48, 31:18, 32:30), driven by what the skid marks, tyre smoke and spatter read (`SkidMarks.wheels`: per wheel slip, speed, the
+ * surface under it, a bare hub's scrape), so a mark you see is a squeal you hear. They run through the engine bus, so the Engines slider, the pause fade and the slow-mo
+ * lowpass carry them. Squeal: a looped noise through a narrow bandpass (`bandQ`: a squeal is nearly a tone) centred by the kind of slip (`squealHz`), wobbled `wobbleCents` at
+ * `wobbleHz`, at up to `squealGain`, which sets it about 6 dB under the player's engine at full throttle (bandpassed noise carries little RMS); each sealed-surface wheel
+ * adds its mark's ink (`markInk`: from the mark's own slip threshold), and `wheelsForFull` wheels at full ink are the full squeal; `fadeTau` s is the gain's time constant
+ * (95% in 3x: ~75 ms). The pitch blends `hzSlide` and `hzSpin` by the drive's slide, lock and spin shares (`slideFrom`..`slideTo` of `drive.slide`, `lockShare` / `spinShare`).
+ * Thud: a sine `thudStartHz` -> `thudEndHz` over `thudS` plus a lowpassed noise burst (`noiseHz`, `noiseS`, `noiseShare` of the sine), at `thudPerMs` per m/s of the fall, at most `thudMax`.
  */
 export const TYRE = {
   // Real squeals (freesound 271337, 101347, 131385, CC0, measured): a burnout (wheelspin, near a standstill) rings at 1.3-1.38 kHz; two slides at speed at
-  // about 0.8 kHz. So the pitch follows the kind of slip, not the ground speed (the NADS simulator's squeal has no pitch shift with speed either); all are
+  // about 0.8 kHz. So the pitch follows the kind of slip, not the ground speed (the NADS simulator's squeal has no pitch shift with speed); all are
   // nearly tones, so the band is narrow.
-  squealGain: 0.085,
+  squealGain: 0.93,
   hzSlide: 820,
   hzSpin: 1330,
   bandQ: 6,
   wobbleHz: 6,
   wobbleCents: 70,
   fadeTau: 0.025,
+  wheelsForFull: 2,
   slideFrom: 0.3,
   slideTo: 0.9,
-  speedFrom: 2,
-  speedTo: 8,
   lockShare: 0.8,
   spinShare: 0.8,
   thudStartHz: 60,
@@ -126,65 +134,73 @@ export const TYRE = {
 
 /**
  * A tyre on loose ground does not squeal: it scrubs, a rough wide band of noise (`q`) centred per surface (`hz`) at that surface's `level`, at most `gain`, its level
- * fluttering `grain` of itself at about `grainHz` (grains, not a hiss). It follows the same slip as the squeal but from `slideFrom` (earlier), and a wheel merely
- * rolling crunches at that ground's `roll` share of its level by `rollSpeed` m/s (loud on gravel, faint on grass: real tyres on gravel are heard rolling,
- * freesound 251661 and 883056). On sealed ground the same voice at `sealedHz` is the tyre nearing its
- * limit: it rises from `slideFrom` to `sealedShare` at the squeal's own threshold, so the driver hears the grip going before the squeal says it has gone.
+ * fluttering `grain` of itself at about `grainHz` (grains, not a hiss). A wheel's scrub follows its mark's ink (`markInk`), and a wheel merely rolling there crunches at that
+ * ground's `roll` share of its level by `rollSpeed` m/s (real tyres on gravel are heard rolling, freesound 251661 and 883056); the shares are set so rolling gravel sits about 12 dB
+ * under the player's engine at full throttle, dirt 14, grass 17, sand 16, mud 19.
  */
 export const SCRUB = {
-  gain: 0.04,
+  gain: 0.32,
   q: 0.8,
   grain: 0.6,
   grainHz: 30,
-  slideFrom: 0.12,
-  sealedHz: 500,
-  sealedShare: 0.5,
   // Real tyres on gravel (freesound 101347, 251661, 883056, CC0): a stop is broadband 0.5-4 kHz with its centroid at 1.3 kHz; rolling and pulling away sit
   // lower, 250 Hz-2 kHz (a slow tractor centred near 0.6 kHz, an electric car pulling away near 1 kHz).
   hz: { dirt: 700, gravel: 1000, grass: 900, sand: 1000, mud: 450 } as Readonly<Record<string, number>>,
   level: { dirt: 0.8, gravel: 1, grass: 0.6, sand: 0.7, mud: 0.6 } as Readonly<Record<string, number>>,
-  roll: { dirt: 0.12, gravel: 0.35, grass: 0.06, sand: 0.15, mud: 0.1 } as Readonly<Record<string, number>>,
+  roll: { dirt: 0.6, gravel: 0.6, grass: 0.6, sand: 0.5, mud: 0.7 } as Readonly<Record<string, number>>,
   rollSpeed: 15,
 } as const;
+
+/**
+ * A bare hub or rim on the ground (`SkidMarks.wheels.scrape`, the groove it cuts and the sparks it throws): metal on road, a noise band at `hz` (`q`) at up to `gain`, a hub at
+ * `speedFull` m/s or more at full level, two hubs for the full grind (`hubsForFull`); about 9 dB under the player's engine at full throttle.
+ */
+export const GRIND = { gain: 0.28, hz: 1800, q: 1.5, speedFull: 6, hubsForFull: 2 } as const;
 
 function clamp01(x: number): number {
   return Math.min(1, Math.max(0, x));
 }
 
-/**
- * The squeal's level (0..1) from the car's drive state: `slide` (drift or sideways slip, 0..1) past `slideFrom`, only at speed; `lock` (brakes
- * locked) and `spin` (wheelspin) as they come. The loudest of the three, times `sealed` (the share of its standing wheels on a sealed surface: rubber
- * does not squeal on grass or gravel); none with every wheel off the ground.
- */
-export function squealLevel(slide: number, lock: number, spin: number, speed: number, grounded: boolean, sealed = 1): number {
-  if (!grounded) return 0;
-  const s = clamp01((slide - TYRE.slideFrom) / (TYRE.slideTo - TYRE.slideFrom)) * clamp01((speed - TYRE.speedFrom) / (TYRE.speedTo - TYRE.speedFrom));
-  return clamp01(Math.max(s, TYRE.lockShare * lock, TYRE.spinShare * spin)) * sealed;
+/** A wheel's skid-mark ink (0..1) from its slip (0..1): none up to the mark's own threshold (`MARK_SLIP`, from which `SkidMarks` stamps), then in step with the mark's darkness. */
+export function markInk(slip: number): number {
+  return clamp01((slip - MARK_SLIP) / (1 - MARK_SLIP));
 }
 
-/**
- * The scrub's level (0..1, `SCRUB`): on the loose share of the standing wheels (1 - `sealed`) the slip from `SCRUB.slideFrom`, a locked brake or wheelspin, or
- * at least that ground's rolling share (`looseRoll`, reached at `SCRUB.rollSpeed`), times that ground's `looseLevel`; on the sealed share the warning under the
- * squeal's threshold. None with every wheel off the ground.
- */
-export function scrubLevel(slide: number, lock: number, spin: number, speed: number, grounded: boolean, sealed: number, looseLevel: number, looseRoll = 0): number {
-  if (!grounded) return 0;
-  const gate = clamp01((speed - TYRE.speedFrom) / (TYRE.speedTo - TYRE.speedFrom));
-  const slip = Math.max(clamp01((slide - SCRUB.slideFrom) / (TYRE.slideTo - SCRUB.slideFrom)) * gate, TYRE.lockShare * lock, TYRE.spinShare * spin);
-  const loose = looseLevel * Math.max(slip, looseRoll * clamp01(speed / SCRUB.rollSpeed));
-  const warning = SCRUB.sealedShare * clamp01((slide - SCRUB.slideFrom) / (TYRE.slideFrom - SCRUB.slideFrom)) * gate;
-  return clamp01((1 - sealed) * loose + sealed * warning);
+/** The squeal's level (0..1): the sum of the sealed-surface wheels' ink (`markInk`), `TYRE.wheelsForFull` wheels at full ink being the full squeal. */
+export function squealLevel(inkSum: number): number {
+  return clamp01(inkSum / TYRE.wheelsForFull);
+}
+
+/** One loose-surface wheel's scrub (0..1): its ground's `looseLevel` times the greater of its mark's ink and its ground's rolling share (`looseRoll`, reached at `SCRUB.rollSpeed` m/s). */
+export function scrubWheel(slip: number, speed: number, looseLevel: number, looseRoll: number): number {
+  return looseLevel * Math.max(markInk(slip), looseRoll * clamp01(speed / SCRUB.rollSpeed));
+}
+
+/** The grind's level (0..1): the sum over the bare hubs scraping of how fast each moves (`GRIND.speedFull`), `GRIND.hubsForFull` hubs at full speed being the full grind. */
+export function grindLevel(speedSum: number): number {
+  return clamp01(speedSum / (GRIND.speedFull * GRIND.hubsForFull));
 }
 
 /**
  * The squeal's bandpass centre (Hz) by what makes the tyre squeal: `hzSlide` for a slide or a locked brake, `hzSpin` for wheelspin, blended by their shares of
- * the squeal (as `squealLevel` weighs them); `hzSlide` with no slip at all.
+ * the squeal; `hzSlide` with no slip at all.
  */
 export function squealHz(slide: number, lock: number, spin: number): number {
   const spinning = TYRE.spinShare * clamp01(spin);
   const sliding = Math.max(clamp01((slide - TYRE.slideFrom) / (TYRE.slideTo - TYRE.slideFrom)), TYRE.lockShare * clamp01(lock));
   const all = spinning + sliding;
   return all > 0 ? TYRE.hzSlide + ((TYRE.hzSpin - TYRE.hzSlide) * spinning) / all : TYRE.hzSlide;
+}
+
+/** The road roar's level (0..1 at `ROAD.refSpeed`, up to `ROAD.maxShare`): the sealed share of the standing wheels rolling at `speed` m/s; none off the ground or under `ROAD.fromSpeed`. */
+export function roadLevel(speed: number, grounded: boolean, sealed: number): number {
+  if (!grounded || speed < ROAD.fromSpeed) return 0;
+  return sealed * Math.min(ROAD.maxShare, (speed / ROAD.refSpeed) ** ROAD.exponent);
+}
+
+/** The road roar's band centre (Hz) at `speed` m/s. */
+export function roadHz(speed: number): number {
+  return ROAD.hzLow + (ROAD.hzHigh - ROAD.hzLow) * clamp01((speed - ROAD.hzFrom) / ROAD.hzSpan);
 }
 
 /** The landing thud's peak gain for a landing at `fall` m/s of vertical speed. */

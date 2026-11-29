@@ -21,6 +21,8 @@ const CHEER_TAU_S = 2.5;
 /** The loops' playback rate moves to a new slow-time rate with this time constant (s), and only once it has changed this much. */
 const RATE_TAU_S = 0.08;
 const RATE_STEP = 0.01;
+/** One-shots that can sound at once and still follow a rate change (a siren runs 7 s; shots are seconds apart). */
+const SHOTS_LIVE = 8;
 /** The wind's cutoff flutters by up to this share of itself at a full rush, drawn from this seed (a car simulator's turbulence: +-50 Hz on 650). */
 const WIND_FLUTTER = 0.08;
 const WIND_SEED = 0x9e3779b1;
@@ -63,6 +65,9 @@ export class AmbientBed {
   /** The slow-time rate the sources play at (`slowRate`), and the one last sent to them. */
   private rate = 1;
   private sentRate = 1;
+  /** The one-shots still sounding (a ring of `SHOTS_LIVE`), so a rate change reaches them too. */
+  private readonly shots: (AudioBufferSourceNode | null)[] = new Array<AudioBufferSourceNode | null>(SHOTS_LIVE).fill(null);
+  private nextShot = 0;
   private cheerLevel = 0;
   private primed = false;
 
@@ -154,12 +159,13 @@ export class AmbientBed {
     }
   }
 
-  /** The playing loops follow the slow-time rate (their one-shots take it as they start). */
+  /** The playing loops and one-shots follow the slow-time rate. */
   private sendRate(): void {
-    if (Math.abs(this.rate - this.sentRate) < RATE_STEP) return;
+    if (Math.abs(this.rate - this.sentRate) < RATE_STEP && !(this.rate === 1 && this.sentRate !== 1)) return;
     this.sentRate = this.rate;
     const now = this.ctx.currentTime;
     for (let s = 0; s < this.sources.length; s++) this.sources[s]?.playbackRate.setTargetAtTime(this.rate, now, RATE_TAU_S);
+    for (let s = 0; s < SHOTS_LIVE; s++) this.shots[s]?.playbackRate.setTargetAtTime(this.rate, now, RATE_TAU_S);
   }
 
   /** The wind's low-pass, shaken a little each frame by the turbulence once it is open (none in a calm, up to `WIND_FLUTTER` of the cutoff at a rush); a calm one is sent as any level is. */
@@ -245,7 +251,13 @@ export class AmbientBed {
     const gain = this.ctx.createGain();
     gain.gain.value = level;
     source.connect(pan).connect(gain).connect(this.bedFilter);
-    source.onended = () => gain.disconnect();
+    const slot = this.nextShot;
+    this.nextShot = (slot + 1) % SHOTS_LIVE;
+    this.shots[slot] = source;
+    source.onended = () => {
+      gain.disconnect();
+      if (this.shots[slot] === source) this.shots[slot] = null;
+    };
     source.start();
   }
 }

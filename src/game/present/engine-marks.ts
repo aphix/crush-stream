@@ -107,6 +107,8 @@ const SLIDE_FULL = 4.5;
 /** Handling's `drive.slide` counts any sideways creep; marks start at a real slide and are full at a drift. */
 const DRIVE_SLIDE_START = 0.25;
 const DRIVE_SLIDE_FULL = 0.8;
+/** A wheel whose slip is over this stamps a skid mark; the tyre voices (`markInk`) squeal from the same slip. */
+export const MARK_SLIP = 0.04;
 /** Subtract one 8-bit step from the whole map this often (s): a full-black mark is gone in ~2.5 min. */
 const FADE_EVERY = 0.6;
 /** Fades that take a full-ink texel to 0 (one 8-bit step each): a map with no stamps for this many is empty, and its fade is skipped. */
@@ -352,9 +354,9 @@ export class SkidMarks {
         const ch = scrape ? 1 : (CHANNEL[SURFACE_IDS[_hit[C_SURF]!]!] ?? 0);
         w.channel[s] = ch;
         w.surface[s] = grounded && !popped ? _hit[C_SURF]! : 255;
-        if (slip > 0.04 && this.rt) this.queue(s, w.px[s]!, w.pz[s]!, x, z, scrape ? GROOVE_W : TYRE_W, ch, Math.min(1, slip * 0.9));
+        if (slip > MARK_SLIP && this.on) this.queue(s, w.px[s]!, w.pz[s]!, x, z, scrape ? GROOVE_W : TYRE_W, ch, Math.min(1, slip * 0.9));
         else this.joinedWidth[s] = 0;
-        if (slip > 0.04) any = true;
+        if (slip > MARK_SLIP) any = true;
         w.px[s] = x;
         w.pz[s] = z;
         w.vx[s] = vx;

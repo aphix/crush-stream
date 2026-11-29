@@ -688,7 +688,11 @@ export class Cinematics {
    * contacts are not running here (a netplay client mirrors the host's cars), so the followed car's velocity jump also shakes its view.
    */
   update(wallDt: number, simDt: number, cars: readonly DeformableCar[], followed: DeformableCar | null, driving: boolean, fxDensity: number, velocityHits: boolean, zoomCar: DeformableCar | null): void {
-    if (this.tierNow === "off") return;
+    if (this.tierNow === "off") {
+      // No stamps or smoke here, but the tyre voices read the wheel state the pass fills.
+      this.marks.update(cars, simDt);
+      return;
+    }
     this.hitStop = Math.max(0, this.hitStop - wallDt);
     if (simDt > MIN_SIM_DT) this.detectHits(cars, followed, driving, wallDt, velocityHits);
     this.warp = easeWarp(this.warp, this.hitStop > 0, wallDt);

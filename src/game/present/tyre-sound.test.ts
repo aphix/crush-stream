@@ -1,10 +1,17 @@
+import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { SURFACE_IDS } from "../world/catalog.ts";
-import { C_SURF, HIT_SIZE } from "../world/surfaces.ts";
-import { SCRUB, TYRE } from "./audio-mix.ts";
+import { GRIND, ROAD, SCRUB, TYRE } from "./audio-mix.ts";
+import type { SkidMarks } from "./engine-marks.ts";
+import { DISTANCE_MODEL, REF_DISTANCE, ROLLOFF_FACTOR, VOICE_MAX_DISTANCE } from "./motor-sound.ts";
 import { TyreSound } from "./tyre-sound.ts";
+
+type Wheels = SkidMarks["wheels"];
+type Surface = (typeof SURFACE_IDS)[number] | null;
+/** One wheel as the skid marks read it: the surface under it (null: in the air), its slip, its speed (m/s, along x) and whether a bare hub scrapes. */
+type Wheel = { surface: Surface; slip: number; speed?: number; scrape?: boolean };
 
 /** An AudioParam that keeps the last level it was aimed at. */
 function param(value = 0) {
@@ -16,10 +23,11 @@ function param(value = 0) {
     },
     setValueAtTime() {},
     exponentialRampToValueAtTime() {},
+    linearRampToValueAtTime() {},
   };
 }
 
-const node = () => ({ connect: (next: unknown) => next, start() {}, stop() {} });
+const node = () => ({ connect: (next: unknown) => next, disconnect() {}, start() {}, stop() {} });
 
 /** As much of an AudioContext as the tyre voices build on. */
 function fakeContext(): AudioContext {
@@ -31,83 +39,315 @@ function fakeContext(): AudioContext {
     createGain: () => ({ ...node(), gain: param(1) }),
     createBiquadFilter: () => ({ ...node(), type: "", frequency: param(), Q: param(), detune: param() }),
     createOscillator: () => ({ ...node(), frequency: param() }),
+    createPanner: () => ({ ...node(), positionX: param(), positionY: param(), positionZ: param(), orientationX: param(), orientationY: param(), orientationZ: param() }),
   };
   return context as unknown as AudioContext;
 }
 
-/** A car in a full slide at 30 m/s, each wheel standing on the surface named for it (null: that wheel is in the air). */
-function sliding(surfaces: readonly ((typeof SURFACE_IDS)[number] | null)[]): DeformableCar {
-  const wheelHit = new Float64Array(4 * HIT_SIZE);
-  let wheelsDown = 0;
-  for (let wheel = 0; wheel < 4; wheel++) {
-    const surface = surfaces[wheel]!;
-    if (surface === null) continue;
-    wheelsDown |= 1 << wheel;
-    wheelHit[wheel * HIT_SIZE + C_SURF] = SURFACE_IDS.indexOf(surface);
+/** The listener the engine voices' panner hangs on, as far as `THREE.PositionalAudio` reads it. */
+function fakeListener(context: AudioContext): THREE.AudioListener {
+  return { context, timeDelta: 0, getInput: () => node() } as unknown as THREE.AudioListener;
+}
+
+/** The wheel state of cars (index = car), four wheels each; a car with fewer wheels listed has the rest in the air. */
+function wheelsOf(cars: readonly (readonly Wheel[])[]): Wheels {
+  const slots = cars.length * 4;
+  const wheels: Wheels = {
+    slip: new Float32Array(slots),
+    scrape: new Uint8Array(slots),
+    channel: new Uint8Array(slots),
+    surface: new Uint8Array(slots).fill(255),
+    px: new Float32Array(slots),
+    pz: new Float32Array(slots),
+    vx: new Float32Array(slots),
+    vz: new Float32Array(slots),
+  };
+  for (let c = 0; c < cars.length; c++) {
+    for (let k = 0; k < cars[c]!.length; k++) {
+      const wheel = cars[c]![k]!;
+      const s = c * 4 + k;
+      if (wheel.surface !== null) wheels.surface[s] = SURFACE_IDS.indexOf(wheel.surface);
+      wheels.slip[s] = wheel.slip;
+      wheels.vx[s] = wheel.speed ?? 0;
+      wheels.scrape[s] = wheel.scrape ? 1 : 0;
+    }
   }
-  return { drive: { slide: 1, lock: 0, spin: 0 }, velocity: { x: 30, y: 0, z: 0 }, airborne: false, wheelsDown, wheelHit } as unknown as DeformableCar;
+  return wheels;
 }
 
-/** The squeal's and the scrub's gains and the scrub's band (Hz), as the voices were last aimed after a tick with `car`. */
-function heard(car: DeformableCar): { squeal: number; scrub: number; scrubHz: number } {
-  const tyres = new TyreSound(fakeContext(), node() as unknown as AudioNode);
-  tyres.frame(1, car);
-  const aimed = (name: "squeal" | "scrub"): number => (tyres[name].gain as unknown as { target: number }).target;
-  return { squeal: aimed("squeal"), scrub: aimed("scrub"), scrubHz: (tyres["scrubBand"].frequency as unknown as { target: number }).target };
+/** Four wheels, each as given. */
+const four = (wheel: Wheel): Wheel[] => [wheel, wheel, wheel, wheel];
+
+/** A car at (x, 1, 20) facing +x and moving along it at `speed` m/s, with the drive state the pitch reads. */
+function carAt(x: number, speed = 0, drive = { slide: 0, lock: 0, spin: 0 }): DeformableCar {
+  const car = { drive, velocity: { x: speed, y: 0, z: 0 }, airborne: false, wheelsDown: 15, fwdFlat: { x: 1, z: 0 }, group: { position: new THREE.Vector3(x, 1, 20) } };
+  return car as unknown as DeformableCar;
 }
 
-describe("given the focus car in a full slide at speed", () => {
-  it("when all four wheels are on asphalt, then it squeals at full level", () => {
-    expect(heard(sliding(["asphalt", "asphalt", "asphalt", "asphalt"])).squeal).toBeCloseTo(TYRE.squealGain, 9);
+const LISTENER_AT = new THREE.Object3D();
+
+/** The tyre voices after one second with `cars` (the first is the focus car) and their wheels, read from `camera` (`firstPerson`: the focus car seen from its cabin). */
+function heardBy(cars: readonly DeformableCar[], wheels: Wheels, firstPerson = false, camera: THREE.Object3D = LISTENER_AT, read = true): TyreSound {
+  const context = fakeContext();
+  const tyres = new TyreSound(context, node() as unknown as AudioNode, fakeListener(context), cars.length);
+  // The first tick hands the voices their cars and the second finds the slip persisting (a slip of one tick is not a slide).
+  tyres.frame(1, cars, cars[0] ?? null, firstPerson, camera as unknown as THREE.Camera, wheels, read);
+  tyres.frame(1, cars, cars[0] ?? null, firstPerson, camera as unknown as THREE.Camera, wheels, read);
+  return tyres;
+}
+
+/** The level an `AudioParam` of the fake context was last aimed at. */
+const aimedAt = (aimed: AudioParam): number => (aimed as unknown as { target: number }).target;
+
+/** The levels voice `v` was last aimed at (gain targets), its scrub band (Hz) and the car it holds. */
+function voice(tyres: TyreSound, v: number) {
+  const aimed = tyres["voices"][v]!;
+  return { car: aimed.car, squeal: aimedAt(aimed.squeal.gain), scrub: aimedAt(aimed.scrub.gain), scrubHz: aimedAt(aimed.scrubBand.frequency), road: aimedAt(aimed.road.gain), grind: aimedAt(aimed.grind.gain) };
+}
+
+/** A lone focus car with `wheels`, and its voice 0. */
+const focusHears = (wheels: readonly Wheel[], speed = 0) => voice(heardBy([carAt(0, speed)], wheelsOf([wheels.map((w) => ({ speed, ...w }))])), 0);
+
+const ASPHALT = four({ surface: "asphalt", slip: 0 });
+
+describe("given the focus car's wheels as the skid marks read them", () => {
+  it("when all four wheels slip fully on asphalt, then it squeals at full level", () => {
+    expect(focusHears(four({ surface: "asphalt", slip: 1 }), 20).squeal).toBeCloseTo(TYRE.squealGain, 9);
   });
 
-  it("when all four wheels are on grass, then nothing squeals and the scrub sounds in the grass's band", () => {
-    const on = heard(sliding(["grass", "grass", "grass", "grass"]));
+  it("when all four wheels slip fully on grass, then nothing squeals and the scrub sounds in the grass's band", () => {
+    const on = focusHears(four({ surface: "grass", slip: 1 }), 20);
     expect(on.squeal, "squeal").toBe(0);
     expect(on.scrub, "scrub").toBeCloseTo(SCRUB.gain * SCRUB.level.grass!, 9);
     expect(on.scrubHz, "the scrub's band (Hz)").toBe(SCRUB.hz.grass);
   });
 
-  it("when the left wheels are on asphalt and the right on gravel, then it squeals at half level over a scrub in the gravel's band", () => {
-    const on = heard(sliding(["asphalt", "gravel", "asphalt", "gravel"]));
-    expect(on.squeal, "squeal").toBeCloseTo(TYRE.squealGain / 2, 9);
-    expect(on.scrub, "scrub").toBeGreaterThan(0);
+  it("when two wheels slip on asphalt and two on gravel, then it squeals at full level (two wheels' ink) over half a scrub in the gravel's band", () => {
+    const on = focusHears([{ surface: "asphalt", slip: 1 }, { surface: "gravel", slip: 1 }, { surface: "asphalt", slip: 1 }, { surface: "gravel", slip: 1 }], 20);
+    expect(on.squeal, "squeal").toBeCloseTo(TYRE.squealGain, 9);
+    expect(on.scrub, "scrub").toBeCloseTo((SCRUB.gain * SCRUB.level.gravel!) / 2, 9);
     expect(on.scrubHz, "the scrub's band (Hz)").toBe(SCRUB.hz.gravel);
   });
 
-  it("when only one wheel is down and it is on dirt, then the wheels in the air are not read as a road: nothing squeals", () => {
-    expect(heard(sliding([null, null, "dirt", null])).squeal).toBe(0);
+  it("when only one wheel is on the ground and it is on dirt, then nothing squeals: the wheels in the air are not tyres on a road", () => {
+    expect(focusHears([{ surface: null, slip: 1 }, { surface: null, slip: 1 }, { surface: "dirt", slip: 1 }, { surface: null, slip: 1 }], 20).squeal).toBe(0);
+  });
+
+  it("when every wheel is in the air, then nothing sounds", () => {
+    const air = focusHears(four({ surface: null, slip: 1 }), 20);
+    expect([air.squeal, air.scrub, air.road, air.grind]).toEqual([0, 0, 0, 0]);
+  });
+
+  it("when two bare hubs scrape at the grind's full speed, then the grind is at its full gain; a hub at a crawl is nearly silent", () => {
+    const hubs = (speed: number) => focusHears([{ surface: null, slip: 0.9, scrape: true }, { surface: null, slip: 0.9, scrape: true }, { surface: null, slip: 0 }, { surface: null, slip: 0 }], speed).grind;
+    expect(hubs(GRIND.speedFull)).toBeCloseTo(GRIND.gain, 9);
+    expect(hubs(0.3)).toBeLessThan(0.1 * GRIND.gain);
   });
 });
 
-/** What the voices were last aimed at after a tick at the presented-time `rate`: the loops' playback rates, the squeal's and the scrub's bands (Hz), and the wobble's rate (Hz). */
-function heardAtRate(rate: number) {
-  const tyres = new TyreSound(fakeContext(), node() as unknown as AudioNode);
-  tyres.frame(1, sliding(["asphalt", "asphalt", "asphalt", "asphalt"]), rate);
-  const aimed = (param: AudioParam): number => Number(Reflect.get(param, "target"));
+describe("given the marks the wheels of a real driver's car lay on asphalt", () => {
+  const FULL = TYRE.squealGain;
+  it("when he handbrake-turns at 20 m/s (the rears slip 1, the fronts 0.4), then the tyres squeal at full level", () => {
+    const wheels = [{ surface: "asphalt", slip: 0.4 }, { surface: "asphalt", slip: 0.4 }, { surface: "asphalt", slip: 1 }, { surface: "asphalt", slip: 1 }] as const;
+    expect(focusHears(wheels, 20).squeal).toBeCloseTo(FULL, 9);
+  });
+
+  it("when a hard corner takes the tyres past their grip (slip 0.6 all round), then they squeal over half level", () => {
+    expect(focusHears(four({ surface: "asphalt", slip: 0.6 }), 20).squeal).toBeGreaterThan(FULL / 2);
+  });
+
+  it("when a launch spins the driven rear wheels (slip 0.7) at 3 m/s, then they squeal over a third of full level", () => {
+    const wheels = [{ surface: "asphalt", slip: 0 }, { surface: "asphalt", slip: 0 }, { surface: "asphalt", slip: 0.7 }, { surface: "asphalt", slip: 0.7 }] as const;
+    expect(focusHears(wheels, 3).squeal).toBeGreaterThan(FULL / 3);
+  });
+
+  it("when the brake locks the wheels (slip 0.45, the arcade end's ABS ceiling) at 20 m/s, then they squeal over a third of full level", () => {
+    expect(focusHears(four({ surface: "asphalt", slip: 0.45 }), 20).squeal).toBeGreaterThan(FULL / 3);
+  });
+
+  it("when he cruises straight (no slip) or takes a gentle corner (slip under the marks' threshold), then there is no squeal", () => {
+    expect(focusHears(ASPHALT, 22).squeal, "straight").toBe(0);
+    expect(focusHears(four({ surface: "asphalt", slip: 0.03 }), 22).squeal, "gentle corner").toBe(0);
+  });
+});
+
+describe("given the focus car rolling on asphalt without slipping", () => {
+  const roar = (speed: number, surfaces: readonly Surface[] = ["asphalt", "asphalt", "asphalt", "asphalt"]) => focusHears(surfaces.map((surface) => ({ surface, slip: 0 })), speed).road;
+
+  it("when it goes from 8 to 22 to 36 m/s, then the road roar rises about 15 dB and then 7 dB more (Sandberg CPX: +15 dB from 30 to 80 km/h, +7 dB to 130)", () => {
+    const db = (speed: number): number => 20 * Math.log10(roar(speed));
+    expect(db(22) - db(8), "30 to 80 km/h").toBeGreaterThan(13);
+    expect(db(22) - db(8), "30 to 80 km/h").toBeLessThan(17);
+    expect(db(36) - db(22), "80 to 130 km/h").toBeGreaterThan(5.5);
+    expect(db(36) - db(22), "80 to 130 km/h").toBeLessThan(8.5);
+  });
+
+  it("when it stands, then there is no roar", () => {
+    expect(roar(0.5)).toBe(0);
+  });
+
+  it("when it rolls at 22 m/s on grass or gravel, then the road does not roar there: its wheels crunch instead", () => {
+    expect(roar(22, ["grass", "grass", "grass", "grass"]), "grass").toBe(0);
+    expect(roar(22, ["gravel", "gravel", "gravel", "gravel"]), "gravel").toBe(0);
+    expect(focusHears(four({ surface: "gravel", slip: 0 }), 22).scrub, "gravel crunch").toBeGreaterThan(0);
+  });
+
+  it("when two wheels are on asphalt and two on dirt, then the roar is half of the all-asphalt roar", () => {
+    expect(roar(22, ["asphalt", "dirt", "asphalt", "dirt"]) / roar(22)).toBeCloseTo(0.5, 9);
+  });
+
+  it("when the marks' wheel speeds read double the car's (a frame that ran several slices), then the roar follows the car's speed", () => {
+    const doubled = voice(heardBy([carAt(0, 22)], wheelsOf([four({ surface: "asphalt", slip: 0, speed: 44 })])), 0);
+    expect(doubled.road).toBeCloseTo(ROAD.gain, 9);
+  });
+
+  it("when it rolls at 22 m/s, then the roar is the reference gain and never past three times it, whatever the speed", () => {
+    expect(roar(22)).toBeCloseTo(ROAD.gain, 9);
+    expect(roar(200)).toBeCloseTo(ROAD.gain * ROAD.maxShare, 9);
+  });
+});
+
+describe("given the tyre voices placed in the world", () => {
+  it("when the focus car is seen from outside, then its voice sits at its rear axle, below its origin", () => {
+    const at = heardBy([carAt(10)], wheelsOf([ASPHALT]))["voices"][0]!.positional.position;
+    expect(at.x, "1.3 m behind the origin").toBeCloseTo(10 - 1.3, 9);
+    expect(at.y, "0.3 m below it").toBeCloseTo(1 - 0.3, 9);
+    expect(at.z, "level with it").toBe(20);
+  });
+
+  it("when the focus car is seen from its cabin, then its voice sits on the listener", () => {
+    const camera = new THREE.Object3D();
+    camera.position.set(3, 4, 5);
+    camera.updateMatrixWorld(true);
+    const at = heardBy([carAt(10)], wheelsOf([ASPHALT]), true, camera)["voices"][0]!.positional.position;
+    expect([at.x, at.y, at.z]).toEqual([3, 4, 5]);
+  });
+
+  it("when the voices are built, then they use the engine voices' distance model, so a tyre is attenuated once", () => {
+    const panner = heardBy([carAt(10)], wheelsOf([ASPHALT]))["voices"][0]!.positional;
+    expect(panner.getDistanceModel()).toBe(DISTANCE_MODEL);
+    expect(panner.getRefDistance(), "reference distance").toBe(REF_DISTANCE);
+    expect(panner.getRolloffFactor(), "rolloff").toBe(ROLLOFF_FACTOR);
+    expect(panner.getMaxDistance(), "max distance").toBe(VOICE_MAX_DISTANCE);
+  });
+});
+
+describe("given a car that is not the focus car", () => {
+  const SHOVED: Wheel[] = [{ surface: "asphalt", slip: 0 }, { surface: "asphalt", slip: 0 }, { surface: "asphalt", slip: 1, speed: 0.3 }, { surface: "asphalt", slip: 1, speed: 0.3 }];
+  const CRUISING = four({ surface: "asphalt", slip: 0, speed: 15 });
+  const squeals = (tyres: TyreSound): number[] => [0, 1, 2].map((v) => voice(tyres, v).squeal);
+
+  it("when it stands and is shoved sideways (its rear wheels lay marks at 0.3 m/s), then a voice squeals at it; rolling straight, nothing squeals", () => {
+    const shoved = heardBy([carAt(0), carAt(8)], wheelsOf([ASPHALT, SHOVED]));
+    expect(voice(shoved, 1).car, "a voice holds the shoved car").toBe(1);
+    expect(voice(shoved, 1).squeal, "it squeals").toBeGreaterThan(0);
+    const rolling = heardBy([carAt(0), carAt(8, 15)], wheelsOf([ASPHALT, CRUISING]));
+    expect(Math.max(...squeals(rolling)), "rolling straight").toBe(0);
+  });
+
+  it("when five cars lay marks at once, then three voices sound: the focus car's and the two nearest others'", () => {
+    const cars = [carAt(0), carAt(60), carAt(8), carAt(30), carAt(15), carAt(45)];
+    const tyres = heardBy(cars, wheelsOf(cars.map(() => SHOVED)));
+    expect(voice(tyres, 0).car, "the focus car").toBe(0);
+    expect([voice(tyres, 1).car, voice(tyres, 2).car].sort()).toEqual([2, 4]);
+    expect(squeals(tyres).every((level) => level > 0)).toBe(true);
+  });
+
+  it("when a car beyond the engines' range lays marks, then it gets no voice", () => {
+    const tyres = heardBy([carAt(0), carAt(VOICE_MAX_DISTANCE + 20)], wheelsOf([ASPHALT, SHOVED]));
+    expect(voice(tyres, 1).car).toBe(-1);
+  });
+
+  it("when a voice's car stops marking and another's starts, then the voice fades out first and takes the new car only after its handover", () => {
+    const cars = [carAt(0), carAt(8), carAt(10)];
+    const context = fakeContext();
+    const tyres = new TyreSound(context, node() as unknown as AudioNode, fakeListener(context), cars.length);
+    const camera = LISTENER_AT as unknown as THREE.Camera;
+    const run = (wheels: Wheels, seconds: number): void => {
+      for (let t = 0; t < seconds; t += 1 / 30) tyres.frame(1 / 30, cars, cars[0]!, false, camera, wheels, true);
+    };
+    run(wheelsOf([ASPHALT, SHOVED, ASPHALT]), 0.2);
+    expect(voice(tyres, 1).car, "first car").toBe(1);
+    run(wheelsOf([ASPHALT, ASPHALT, SHOVED]), 1 / 30);
+    expect(voice(tyres, 1).car, "still the first car while it fades").toBe(1);
+    expect(voice(tyres, 1).squeal, "faded out").toBe(0);
+    run(wheelsOf([ASPHALT, ASPHALT, SHOVED]), 0.3);
+    const holders = [1, 2].filter((v) => voice(tyres, v).car === 2);
+    expect(holders.length, "then a voice holds the new car").toBe(1);
+    expect(voice(tyres, holders[0]!).squeal, "and squeals at it").toBeGreaterThan(0);
+  });
+
+  it("when a quiet car holds a voice and a car twice as loud lays marks while the other voices are held, then the loud car takes it after the handover", () => {
+    const cars = [carAt(0), carAt(8), carAt(9), carAt(10)];
+    const context = fakeContext();
+    const tyres = new TyreSound(context, node() as unknown as AudioNode, fakeListener(context), cars.length);
+    const faint: Wheel[] = [{ surface: "asphalt", slip: 0 }, { surface: "asphalt", slip: 0 }, { surface: "asphalt", slip: 0.2 }, { surface: "asphalt", slip: 0.2 }];
+    const run = (wheels: Wheels, seconds: number): void => {
+      for (let t = 0; t < seconds; t += 1 / 30) tyres.frame(1 / 30, cars, cars[0]!, false, LISTENER_AT as unknown as THREE.Camera, wheels, true);
+    };
+    run(wheelsOf([ASPHALT, faint, faint, ASPHALT]), 0.5);
+    expect([voice(tyres, 1).car, voice(tyres, 2).car].sort(), "the faint cars hold both voices").toEqual([1, 2]);
+    run(wheelsOf([ASPHALT, faint, faint, SHOVED]), 0.5);
+    expect([1, 2].filter((v) => voice(tyres, v).car === 3).length, "exactly one voice holds the loud car: two never fade to it in the same handover").toBe(1);
+  });
+
+  it("when the wheel state is not these cars' (a replay's cars), then nothing sounds", () => {
+    const tyres = heardBy([carAt(0), carAt(8)], wheelsOf([SHOVED, SHOVED]), false, LISTENER_AT, false);
+    expect(squeals(tyres)).toEqual([0, 0, 0]);
+  });
+});
+
+describe("given a wheel slip that lasts a single tick", () => {
+  it("when the slip is there for one tick only (position jitter between unequal frames), then nothing squeals; held for two ticks it does", () => {
+    const cars = [carAt(0, 20)];
+    const context = fakeContext();
+    const tyres = new TyreSound(context, node() as unknown as AudioNode, fakeListener(context), 1);
+    const slide = wheelsOf([four({ surface: "asphalt", slip: 1, speed: 20 })]);
+    const grip = wheelsOf([four({ surface: "asphalt", slip: 0, speed: 20 })]);
+    const tick = (wheels: Wheels): number => {
+      tyres.frame(1, cars, cars[0]!, false, LISTENER_AT as unknown as THREE.Camera, wheels, true);
+      return voice(tyres, 0).squeal;
+    };
+    expect(tick(grip), "gripping").toBe(0);
+    expect(tick(slide), "the first tick of a slide").toBe(0);
+    expect(tick(grip), "gone again: a spike").toBe(0);
+    tick(slide);
+    expect(tick(slide), "the second tick of a slide").toBeCloseTo(TYRE.squealGain, 9);
+  });
+});
+
+/** Voice 0 after one tick at each presented-time rate in turn (a sliding focus car, two wheels on asphalt and two on gravel): each noise loop's playback rate over its own, and its squeal, scrub and wobble pitches (Hz). */
+function heardAtRates(...rates: number[]) {
+  const cars = [carAt(0, 20)];
+  const context = fakeContext();
+  const tyres = new TyreSound(context, node() as unknown as AudioNode, fakeListener(context), 1);
+  const sliding = (surface: Surface): Wheel => ({ surface, slip: 1, speed: 20 });
+  const wheels = wheelsOf([[sliding("asphalt"), sliding("asphalt"), sliding("gravel"), sliding("gravel")]]);
+  for (const rate of rates) tyres.frame(1, cars, cars[0]!, false, LISTENER_AT as unknown as THREE.Camera, wheels, true, rate);
+  const v = tyres["voices"][0]!;
   return {
-    loopRates: tyres["pitched"].map((source) => aimed(source.playbackRate)),
-    squealHz: aimed(tyres["band"].frequency),
-    scrubHz: aimed(tyres["scrubBand"].frequency),
-    wobbleHz: aimed(tyres["wobble"].frequency),
+    loopRates: v["loops"].map((source) => aimedAt(source.playbackRate) / source.playbackRate.value),
+    squealHz: aimedAt(v.band.frequency),
+    scrubHz: aimedAt(v.scrubBand.frequency),
+    wobbleHz: aimedAt(v["wobble"]!.frequency),
   };
 }
 
 describe("given the game runs in slow time", () => {
-  it("when the time rate is 0.5, then the tyre loops play at half speed and the squeal, the scrub and the wobble sit at half their pitch", () => {
-    const normal = heardAtRate(1);
-    const slow = heardAtRate(0.5);
-    expect(firstMismatch(slow.loopRates, [0.5, 0.5]), "loop rates").toBeUndefined();
+  it("when the time rate is 0.5, then every tyre loop plays at half its speed and the squeal, the scrub and the wobble sit at half their pitch", () => {
+    const normal = heardAtRates(1, 1);
+    const slow = heardAtRates(1, 0.5);
+    expect(firstMismatch(slow.loopRates, [0.5, 0.5, 0.5, 0.5, 0.5]), "loop rates over their own").toBeUndefined();
     expect(slow.squealHz, "squeal band (Hz)").toBeCloseTo(normal.squealHz * 0.5, 6);
     expect(slow.scrubHz, "scrub band (Hz)").toBeCloseTo(normal.scrubHz * 0.5, 6);
     expect(slow.wobbleHz, "wobble (Hz)").toBeCloseTo(TYRE.wobbleHz * 0.5, 6);
   });
 
-  it("when the game is nearly stopped, then the tyre voices stop at a quarter of their pitch and no lower", () => {
-    expect(firstMismatch(heardAtRate(0.02).loopRates, [0.25, 0.25])).toBeUndefined();
+  it("when the game is nearly stopped, then the tyre loops stop at a quarter of their speed and no lower", () => {
+    expect(firstMismatch(heardAtRates(0.02).loopRates, [0.25, 0.25, 0.25, 0.25, 0.25])).toBeUndefined();
   });
 
-  it("when the game runs at normal speed, then every tyre pitch is its own", () => {
-    expect(firstMismatch(heardAtRate(1).loopRates, [1, 1])).toBeUndefined();
+  it("when slow time ends, then every tyre loop is back at its own speed", () => {
+    expect(firstMismatch(heardAtRates(0.5, 1).loopRates, [1, 1, 1, 1, 1])).toBeUndefined();
   });
 });

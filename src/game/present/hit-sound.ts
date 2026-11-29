@@ -452,7 +452,8 @@ export class HitSound {
     this.listenerZ = lz;
     if (this.built < this.total) this.buildSome();
     const now = this.ctx.currentTime;
-    if (Math.abs(slowRate(rate) - this.rate) >= RATE_STEP) this.followRate(slowRate(rate), now);
+    const r = slowRate(rate);
+    if (Math.abs(r - this.rate) >= RATE_STEP || (r === 1 && this.rate !== 1)) this.followRate(r, now);
     for (let voice = 0; voice < MAX_VOICES; voice++) if (this.voiceEnd[voice]! <= now) this.release(voice);
     for (let slot = 0; slot < MAX_SCRAPES; slot++) {
       const taken = this.scrapeId[slot]!;
@@ -558,7 +559,9 @@ export class HitSound {
       const source = this.voiceSource[voice];
       if (source === null || this.voiceEnd[voice]! <= now) continue;
       source.playbackRate.setTargetAtTime(this.voiceBase[voice]! * rate, now, RATE_TAU_S);
-      this.voiceEnd[voice] = now + (this.voiceEnd[voice]! - now) * (this.rate / rate);
+      // Only what is left of the voice after it starts stretches: a scheduled voice's wait before it starts is wall time.
+      const from = Math.max(now, this.voiceStart[voice]!);
+      this.voiceEnd[voice] = from + (this.voiceEnd[voice]! - from) * (this.rate / rate);
     }
     this.rate = rate;
   }
