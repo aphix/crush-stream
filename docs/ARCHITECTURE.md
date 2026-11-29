@@ -252,7 +252,7 @@ Engine loudness (`engine-law.ts`): a voice's level follows how a real car's audi
 Design: load is the dominant control). `engineLawDb(rpmFrac, load)` is the target in dB under a redline at full load (which keeps the
 voice's -12 dBFS peak at `MOTOR_OUTPUT_GAIN`): 3.3 dB per doubling of rpm, plus the M5's load curve (flat under 0.15, 8 of 22 dB at half
 load, the rest at 1) scaled to an 8 dB coast-to-wide-open span, so idle coast sits 18 dB under redline wide open (real cars span ~30 dB; at the default slider that left idle inaudible). The kernel's own
-level wanders +-4 dB with rpm and follows the engine load (it scales each ignition and the intake noise), so `NATURAL_DB` holds each class's measured RMS at no load, half load and full load on a 33-point rev grid (`naturalDb` interpolates by load)
+level wanders +-4 dB with rpm and follows the engine load (it scales each ignition and the intake noise), so `NATURAL_DB` holds each class's measured RMS at the loads 0, 0.25, 0.5, 0.75 and 1 on a 33-point rev grid (`naturalDb` interpolates by load)
 (`motor-level.test-util.ts` renders it) and `engineLawGain` is law minus natural: the combined output follows the law, and a redline at
 full load gets gain 1. `MotorSound.driveVoice` aims each voice's fade gain at `MOTOR_OUTPUT_GAIN x engineLawGain` every tick, with the load
 eased by `easeLoad` (0.1 s attack, 0.3 s release time constants); a re-tune dip (a class change under a live voice) is a share of that level and holds the per-tick level off while it lasts.
@@ -262,7 +262,7 @@ exhaust and extractor waveguides, a pipe, a muffler of parallel waveguides, an o
 ignition and the intake noise (a step in dB from a floor at no load to 1 at full); every cylinder has its firing time in the 720-degree cycle and its
 bank, each bank its own collector into the muffler (inline four even; V6 even on two banks; the cross-plane V8 fires L R R L R L L R, so a bank's
 pulses are uneven: the burble); at idle the cylinders fire unevenly (a fixed imbalance and a variation each cycle, fading with load: the glug); the
-block is a resonance every firing strikes (its pitch and ring per class), so a dead cylinder strikes nothing. Parts break while it runs, as numbers
+block is a resonance every firing strikes (its pitch and ring per class; its strikes weaken over a roll-off rpm, so a screaming engine keeps its firing harmonics, not its rumble; no healthy cylinder strikes under 0.6 of the strongest, or the engine would lope at the cycle rate like a dead one), so a dead cylinder strikes nothing. Each channel has a low-pass per class (intake noise, block, outlet) and all three a 20 Hz fourth-order high-pass. Parts break while it runs, as numbers
 posted to a voice (`PART` in `present/motor-parts.ts`): each cylinder's strength (0 is a real miss in the firing), a misfire chance, the muffler's
 silencing (0 is no muffler: the pre-muffler pipe goes straight to the outlet), an exhaust leak, an intake leak (more intake noise and a hiss) and the
 block's rattle. `partsOf` maps what the crash left of the car to them, reading it and writing nothing: the drivetrain's health weakens and then drops

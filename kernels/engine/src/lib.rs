@@ -65,6 +65,7 @@ const C_INTAKE_NOISE_HZ: usize = 48;
 const C_HIGHPASS_HZ: usize = 49;
 const C_BODY_LOPE: usize = 50;
 const C_BODY_ROLL: usize = 51;
+const C_OUTLET_LP_HZ: usize = 52;
 
 // parts indexes (0..8 are the cylinders' strengths)
 const P_MISFIRE: usize = 8;
@@ -97,11 +98,6 @@ const OFFSET_TAU_S: f32 = 0.02;
 /// Parts follow their targets with this share of the gap each block (about 30 ms).
 const PARTS_SMOOTH: f32 = 0.1;
 /// The valve and piston shapes: one sine period in `SIN_N` steps, a quarter more so a cosine reads from the same table.
-/// The share of a cylinder's body strike that varies once and twice a cycle with its place in the firing order: first and second order lines of the crank, which sit at 20-100 Hz at every speed.
-const FIRST_ORDER: f32 = 0.6;
-const SECOND_ORDER: f32 = 0.4;
-/// Cylinder k's imbalance follows sin(k x this): a golden-angle step, so neighbours in the firing order differ.
-const IMBALANCE_STEP: f32 = 2.399;
 const SIN_N: usize = 1024;
 const SIN_LEN: usize = SIN_N + SIN_N / 4 + 2;
 
@@ -181,8 +177,8 @@ struct Consts {
     ignition_floor: f32,
     intake_floor: f32,
     cycle_variation: f32,
-    /// Over this rpm the block's strikes weaken (1 / (1 + (rpm / roll)^2)): the low end of a screaming engine is less than a labouring one's. 0 turns it off.
-    body_roll_inv_sq: f32,
+    /// Over this rpm the block's strikes weaken (1 / (1 + (rpm / roll)^4)): the low end of a screaming engine is less than a labouring one's. 0 turns it off.
+    body_roll_inv_4: f32,
     crank_jitter: f32,
     cylinders: usize,
     banks: usize,
@@ -336,6 +332,8 @@ pub struct Engine {
     crank_lp: Lowpass,
     block_lp: Lowpass,
     hiss_lp: Lowpass,
+    /// The outlet's own low-pass: a tailpipe's top end is what a muffled engine loses first.
+    outlet_lp: Lowpass,
     body: Block,
     /// One high-pass a channel: intake, block, outlet.
     highpass: [[Highpass; 2]; 3],
@@ -389,11 +387,12 @@ pub extern "C" fn engine_create(sample_rate: f32, seed: u32) -> *mut Engine {
         muffler_count: 1,
         muffler_out: [0.0; 2],
         outlet: Wg::new(MUFFLER_CAP),
-        c: Consts { intake_open: 0.0, intake_closed: 0.0, exhaust_open: 0.0, exhaust_closed: 0.0, ignition: 0.016, ignition_floor: 1.0, intake_floor: 1.0, cycle_variation: 0.0, body_roll_inv_sq: 0.0, crank_jitter: 0.0, cylinders: 1, banks: 1, sum_scale: 1.0 },
+        c: Consts { intake_open: 0.0, intake_closed: 0.0, exhaust_open: 0.0, exhaust_closed: 0.0, ignition: 0.016, ignition_floor: 1.0, intake_floor: 1.0, cycle_variation: 0.0, body_roll_inv_4: 0.0, crank_jitter: 0.0, cylinders: 1, banks: 1, sum_scale: 1.0 },
         intake_lp: Lowpass::new(11000.0, sample_rate),
         crank_lp: Lowpass::new(CRANK_HZ, sample_rate),
         block_lp: Lowpass::new(125.0, sample_rate),
         hiss_lp: Lowpass::new(HISS_HZ, sample_rate),
+        outlet_lp: Lowpass::new(20000.0, sample_rate),
         body: Block::tuned(40.0, 0.03, 0.0, sample_rate),
         highpass: [[Highpass::new(20.0, sample_rate), Highpass::new(20.0, sample_rate)], [Highpass::new(20.0, sample_rate), Highpass::new(20.0, sample_rate)], [Highpass::new(20.0, sample_rate), Highpass::new(20.0, sample_rate)]],
         live: [0.0; PARTS_LEN],
@@ -448,9 +447,12 @@ pub unsafe extern "C" fn engine_tune(engine: *mut Engine) {
     let cfg_intake_noise_hz = cfg[C_INTAKE_NOISE_HZ].max(1.0);
     let highpass_hz = cfg[C_HIGHPASS_HZ];
     let body_lope = cfg[C_BODY_LOPE];
+    // The imbalances follow one harmonic of the cylinder index: the third on an eight (so the block and the pipes carry lines at three and five times the cycle, the burble, and none at the cycle rate or its second harmonic, which would be a dead cylinder's), the second on the others.
+    let pattern_order = if cylinders == 8 { 3.0 } else { 2.0 };
+    let outlet_lp_hz = cfg[C_OUTLET_LP_HZ];
     let body = Block::tuned(cfg[C_BODY_HZ].max(1.0), cfg[C_BODY_TAU], cfg[C_BODY_GAIN], e.sample_rate);
 
-    e.c = Consts { intake_open, intake_closed, exhaust_open, exhaust_closed, ignition: ignition.max(1e-4), ignition_floor, intake_floor, cycle_variation, body_roll_inv_sq: if cfg[C_BODY_ROLL] > 0.0 { 1.0 / (cfg[C_BODY_ROLL] * cfg[C_BODY_ROLL]) } else { 0.0 }, crank_jitter: jitter, cylinders, banks, sum_scale: if cylinders <= 4 { 1.0 } else { 4.0 / cylinders as f32 } };
+    e.c = Consts { intake_open, intake_closed, exhaust_open, exhaust_closed, ignition: ignition.max(1e-4), ignition_floor, intake_floor, cycle_variation, body_roll_inv_4: if cfg[C_BODY_ROLL] > 0.0 { 1.0 / (cfg[C_BODY_ROLL] * cfg[C_BODY_ROLL] * cfg[C_BODY_ROLL] * cfg[C_BODY_ROLL]) } else { 0.0 }, crank_jitter: jitter, cylinders, banks, sum_scale: if cylinders <= 4 { 1.0 } else { 4.0 / cylinders as f32 } };
     for k in 0..MAX_CYL {
         let c = &mut e.cyls[k];
         c.cyl.set(10.0, CYLINDER_REFLECTION, CYLINDER_REFLECTION);
@@ -464,10 +466,10 @@ pub unsafe extern "C" fn engine_tune(engine: *mut Engine) {
         c.last_base = 0.0;
         c.fires = 1.0;
         c.strength = 1.0;
-        c.imbalance = lope * 0.5 * (1.0 + (k as f32 * IMBALANCE_STEP).sin());
-        c.cycle_dip = 0.0;
         let angle = TAU * k as f32 / cylinders as f32;
-        c.body_imbalance = body_lope * 0.5 * (1.0 + FIRST_ORDER * (angle + 0.7).cos() + SECOND_ORDER * (2.0 * angle + 1.9).cos());
+        c.imbalance = lope * 0.5 * (1.0 + (pattern_order * angle + 0.3).cos());
+        c.cycle_dip = 0.0;
+        c.body_imbalance = body_lope * 0.5 * (1.0 + (pattern_order * angle + 1.1).cos());
         c.burn = 1.0;
     }
     e.pipes[0].set(pipe, pipe_reflection, pipe_reflection);
@@ -484,6 +486,7 @@ pub unsafe extern "C" fn engine_tune(engine: *mut Engine) {
     e.crank_lp = Lowpass::new(CRANK_HZ, e.sample_rate);
     e.block_lp = Lowpass::new(block_hz.max(1.0), e.sample_rate);
     e.body = body;
+    e.outlet_lp = Lowpass::new(if outlet_lp_hz > 0.0 { outlet_lp_hz } else { 20000.0 }, e.sample_rate);
     for stage in e.highpass.iter_mut() {
         *stage = [Highpass::new(highpass_hz, e.sample_rate), Highpass::new(highpass_hz, e.sample_rate)];
     }
@@ -560,7 +563,8 @@ pub unsafe extern "C" fn engine_render(engine: *mut Engine, n: u32) {
             intake_sound += c.intake.out_l;
             bank_in[c.bank] += c.extractor.out_r;
         }
-        let roll = 1.0 / (1.0 + rpm * rpm * e.c.body_roll_inv_sq);
+        let rpm_2 = rpm * rpm;
+        let roll = 1.0 / (1.0 + rpm_2 * rpm_2 * e.c.body_roll_inv_4);
         e.body.pending += roll * e.body.gain * scale * (IDLE_KICK + (1.0 - IDLE_KICK) * load) * strikes;
         e.rev += rpm * per_sample;
         if e.rev > 1.0 {
@@ -577,7 +581,10 @@ pub unsafe extern "C" fn engine_render(engine: *mut Engine, n: u32) {
             pipe_sum += e.pipes[b].out_r;
         }
         e.outlet.add(e.muffler_out[1] * muffler + pipe_sum * direct, 0.0);
-        e.shared[IO_OUTLET + i] = e.highpass_run(2, e.outlet.out_r);
+        e.shared[IO_OUTLET + i] = {
+            let tail = e.outlet_lp.run(e.outlet.out_r);
+            e.highpass_run(2, tail)
+        };
         e.shared[IO_BLOCK + i] = {
             let cylinders_sound = sound * e.c.sum_scale;
             let filtered = e.block_lp.run(cylinders_sound);

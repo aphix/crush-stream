@@ -10,8 +10,17 @@ import { firingHz, motorRpm } from "./motor-tone.ts";
 const MODEL_ONLY: Partial<DspTone> = { whineGain: 0, blowoffGain: 0, burbleRate: 0, popGain: 0, shiftGain: 0, clickGain: 0 };
 const BLOCKS = 1200;
 /** The idle glug's depth at the engine's firing rate (`firingDepth`): a real V8 at idle (a Chevrolet Caprice recording) reads 0.17-0.27 by the same measure, and every cylinder of a healthy engine fires. */
-const IDLE_FIRING_DEPTH = 0.13;
+const IDLE_FIRING_DEPTH = 0.17;
 const IDLE_BLOCKS = 3000;
+const SHIPPED_BAND_SHARES = {
+  sedan: [0.0261, 0.7451],
+  police: [0.0241, 0.7991],
+  muscle: [0.0375, 0.6274],
+  truck: [0.0314, 0.2593],
+  monster: [0.0272, 0.2176],
+  hatch: [0.0371, 0.5465],
+  suv: [0.0863, 0.6312],
+} as const;
 const FFT_SIZE = 65536;
 const ENVELOPE_BLOCK = 110;
 
@@ -22,8 +31,8 @@ function model(cls: VehicleClassId, rev: number, load: number, state: Float32Arr
 
 /** The old voice's (before round 1) share of its energy over 2 kHz at its redline on full load, per class, rendered the same way: the top end that was "obnoxious when pegged". */
 const OLD_TOP_END_SHARE: Readonly<Record<VehicleClassId, number>> = { sedan: 0.0413, police: 0.0289, muscle: 0.0231, truck: 0.0116, monster: 0.035, hatch: 0.113, suv: 0.0458 };
-/** The share of energy over 2 kHz the redline is allowed, as a fraction of the old voice's: 0.5 (3 dB under) where it holds; the sedan, hatch, police and muscle give some of it back for the energy over 150 Hz a small speaker plays (see the 150 Hz rows). */
-const TOP_END_SHARE_OF_OLD: Readonly<Record<VehicleClassId, number>> = { sedan: 1.4, police: 0.65, muscle: 0.6, truck: 0.5, monster: 0.5, hatch: 1.1, suv: 0.5 };
+/** The share of energy over 2 kHz the redline is allowed, as a fraction of the old voice's: 3 dB under, for every class. */
+const TOP_END_SHARE_OF_OLD = 0.5;
 
 function parts(set: (p: Float32Array) => void = () => {}): Float32Array {
   const p = new Float32Array(PART.length);
@@ -113,6 +122,11 @@ function prominence(line: (from: number, to: number) => number, hz: number): num
     count++;
   }
   return db(line(0.98 * hz, 1.02 * hz) / (around / count));
+}
+
+/** The idle's pulse at the cycle rate: the greater of its depths at rpm/120 and rpm/60 (a pattern that repeats every 720 degrees of the crank). */
+function cycleDepth(x: Float32Array, rpm: number): number {
+  return Math.max(firingDepth(x, rpm / 120), firingDepth(x, rpm / 60));
 }
 
 /** The idle's pulse at the firing rate `hz`: the envelope of `x` (absolute value averaged over 110 samples), its modulation index there (twice the line over the mean). */
@@ -216,8 +230,8 @@ describe("given the muscle's idle", () => {
     return 10 * Math.log10(odd / firing);
   }
 
-  it("when the cross-plane V8 idles off the pedal, then the half orders of its uneven bank pulses stand within 11 dB of its firing line, and the inline four's stand 12 dB under", async () => {
-    expect(await halfOrders("muscle", 0), "muscle (dB under the firing line)").toBeGreaterThan(-11);
+  it("when the cross-plane V8 idles off the pedal, then the half orders of its uneven bank pulses stand within 8 dB of its firing line, and the inline four's stand 12 dB under", async () => {
+    expect(await halfOrders("muscle", 0), "muscle (dB under the firing line)").toBeGreaterThan(-8);
     expect(await halfOrders("sedan", 0), "sedan (dB under the firing line)").toBeLessThan(-12);
   });
 });
@@ -241,12 +255,19 @@ describe("given the heavy classes at idle, the glug", () => {
     });
   }
 
-  for (const cls of ["muscle", "truck"] as const) {
-    it(`when each cylinder of the healthy ${cls} is killed in turn at idle, then each one's firing was heard: the outlet falls at least 0.2 dB`, async () => {
-      const whole = peakRms((await channels(cls, REV_IDLE, 0, parts(), 800))[2]!).rms;
+  for (const cls of ["muscle", "truck", "police", "monster"] as const) {
+    it(`when the healthy ${cls} idles, then its summed voice pulses at the cycle rate (rpm/120 and rpm/60) less than half as deep as at its firing rate: no healthy cylinder lopes`, async () => {
+      const rpm = motorRpm(cls, REV_IDLE, 1);
+      const x = await renderVoice(cls, IDLE_BLOCKS, () => ({ rev: REV_IDLE, load: 0 }));
+      expect(cycleDepth(x, rpm), `${cls} cycle-rate depth`).toBeLessThan(firingDepth(x, firingHz(cls, rpm)) / 2);
+    });
+
+    it(`when each cylinder of the ${cls} is killed in turn at idle, then the summed voice's cycle-rate depth is at least twice the healthy engine's: the dead cylinder is heard`, async () => {
+      const rpm = motorRpm(cls, REV_IDLE, 1);
+      const healthy = cycleDepth(await renderVoice(cls, IDLE_BLOCKS, () => ({ rev: REV_IDLE, load: 0 }), {}, undefined, parts()), rpm);
       for (let k = 0; k < 8; k++) {
-        const missing = peakRms((await channels(cls, REV_IDLE, 0, parts((p) => (p[PART.cylinders + k] = 0)), 800))[2]!).rms;
-        expect(db(missing / whole), `${cls} without cylinder ${k} (dB)`).toBeLessThan(-0.2);
+        const dead = cycleDepth(await renderVoice(cls, IDLE_BLOCKS, () => ({ rev: REV_IDLE, load: 0 }), {}, undefined, parts((p) => (p[PART.cylinders + k] = 0))), rpm);
+        expect(dead / healthy, `${cls} without cylinder ${k}: cycle-rate depth over the healthy engine's`).toBeGreaterThanOrEqual(2);
       }
     });
   }
@@ -254,44 +275,28 @@ describe("given the heavy classes at idle, the glug", () => {
 
 describe("given each class at its redline on full load, the top end that was obnoxious when pegged", () => {
   for (const cls of VEHICLE_CLASS_IDS) {
-    it(`when the ${cls} is at its redline, then its share of energy over 2 kHz is within the class's allowance of the old voice's (${TOP_END_SHARE_OF_OLD[cls]} of it)`, async () => {
+    it(`when the ${cls} is at its redline, then its share of energy over 2 kHz is at least 3 dB under the old voice's`, async () => {
       const x = await renderVoice(cls, BLOCKS, () => ({ rev: 1, load: 1 }));
-      expect(energyShare(x, 2000, 8000), `${cls} share over 2 kHz`).toBeLessThanOrEqual(OLD_TOP_END_SHARE[cls] * TOP_END_SHARE_OF_OLD[cls]);
+      expect(energyShare(x, 2000, 8000), `${cls} share over 2 kHz`).toBeLessThanOrEqual(OLD_TOP_END_SHARE[cls] * TOP_END_SHARE_OF_OLD);
     });
   }
 });
 
 /**
- * The share of each class's audible energy (20 Hz up) over 150 Hz, at idle off the pedal and at its redline on full load, of the voice that shipped before the engine
- * model (rendered the same way, normalised to the loudness law, so a share is the level-matched energy over 150 Hz: what a laptop or phone speaker plays).
+ * The share of each class's audible energy (20 Hz up) between 150 Hz and 1.5 kHz, at idle off the pedal and at its redline on full load, of the voice that shipped before the engine model
+ * (rendered through the same worklet path, last 65536 samples, Hann window, averaged over three windows): what a laptop or phone speaker plays of an engine (it plays nothing under about 150 Hz, and the top end is not what makes an engine).
  */
-const SHIPPED_ABOVE_150: Readonly<Record<VehicleClassId, readonly [idle: number, redline: number]>> = {
-  sedan: [0.0397, 0.3958],
-  police: [0.0299, 0.2511],
-  muscle: [0.0374, 0.1604],
-  truck: [0.0299, 0.1473],
-  monster: [0.0245, 0.2523],
-  hatch: [0.0494, 0.5663],
-  suv: [0.0775, 0.4666],
-};
-/** How far (dB) under the shipped voice's share a class's model is allowed to fall: 0 where it holds, and where it falls short the amount it does, 0.5 dB of render-to-render noise included. */
-const ABOVE_150_SHORTFALL_DB: Readonly<Record<VehicleClassId, readonly [idle: number, redline: number]>> = {
-  sedan: [0, 4],
-  police: [0, 1.5],
-  muscle: [1.3, 1.4],
-  truck: [1.1, 0],
-  monster: [0, 0],
-  hatch: [0, 2.7],
-  suv: [1.7, 0],
-};
+const SHIPPED_150_TO_1500: Readonly<Record<VehicleClassId, readonly [idle: number, redline: number]>> = SHIPPED_BAND_SHARES;
+/** How far (dB) under the shipped voice's share a class's model may fall in that band: render-to-render noise only. */
+const SMALL_SPEAKER_TOLERANCE_DB = 0.5;
 
-describe("given a small speaker that plays only what is over 150 Hz", () => {
+describe("given a small speaker that plays only 150 Hz to 1.5 kHz", () => {
   for (const cls of VEHICLE_CLASS_IDS) {
-    it(`when the ${cls} idles and revs to its redline, then its energy over 150 Hz, level-matched, is not more than ${ABOVE_150_SHORTFALL_DB[cls].join(" and ")} dB under the shipped voice's`, async () => {
+    it(`when the ${cls} idles and revs to its redline, then its energy between 150 Hz and 1.5 kHz, level-matched, is within ${SMALL_SPEAKER_TOLERANCE_DB} dB of the shipped voice's or above it`, async () => {
       for (const [at, plan] of [{ rev: REV_IDLE, load: 0 }, { rev: 1, load: 1 }].entries()) {
         const x = await renderVoice(cls, BLOCKS, () => ({ rev: plan.rev, load: plan.load }));
-        const dbUnder = 10 * Math.log10(energyShare(x, 150, SAMPLE_RATE / 2) / SHIPPED_ABOVE_150[cls][at]!);
-        expect(dbUnder, `${cls} ${at === 0 ? "idle" : "redline"}: share over 150 Hz against the shipped voice's (dB)`).toBeGreaterThanOrEqual(-ABOVE_150_SHORTFALL_DB[cls][at]!);
+        const dbUnder = 10 * Math.log10(energyShare(x, 150, 1500) / SHIPPED_150_TO_1500[cls][at]!);
+        expect(dbUnder, `${cls} ${at === 0 ? "idle" : "redline"}: share of 150 Hz-1.5 kHz against the shipped voice's (dB)`).toBeGreaterThanOrEqual(-SMALL_SPEAKER_TOLERANCE_DB);
       }
     });
   }

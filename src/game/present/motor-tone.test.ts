@@ -71,9 +71,9 @@ const cfgOf = (cls: VehicleClassId, sampleRate = 44100): number[] => toneMessage
 describe("given the channel levels ahead of the output gain (the demo's 100% each, tilted per class)", () => {
   const out = new Float64Array(3);
   for (const cls of VEHICLE_CLASS_IDS) {
-    it(`when ${cls} is tuned, then every channel is audible and no louder than 1.5 (the output gain scales the sum)`, () => {
+    it(`when ${cls} is tuned, then every channel is audible and no louder than 6 (the class's level anchors its redline on the shipped voice, and the output gain scales the sum)`, () => {
       channelGains(out, cls);
-      for (const level of out) expect(level > 0 && level <= 1.5).toBeTruthy();
+      for (const level of out) expect(level > 0 && level <= 6).toBeTruthy();
     });
   }
   it("when the output gain is set, then it is at most the demo's own 10% default (the summed channels swing to +-7: nothing clips them)", () => {
@@ -204,6 +204,14 @@ describe("given the kernel tuning of each class at 48 kHz and 96 kHz", () => {
     expect(all.length).toBe(VEHICLE_CLASS_IDS.length);
     for (const [c, cls] of VEHICLE_CLASS_IDS.entries()) expect(all[c]!.cfg.join()).toBe(cfgOf(cls, SAMPLE_RATE).join());
   });
+});
+
+describe("given the block's strikes of each class", () => {
+  for (const cls of VEHICLE_CLASS_IDS) {
+    it(`when ${cls} is tuned, then no healthy cylinder strikes the block under 0.6 of the strongest (a lope at the cycle rate is a dead cylinder's signature)`, () => {
+      expect(cfgOf(cls)[KERNEL_CFG.bodyLope]).toBeLessThanOrEqual(0.4);
+    });
+  }
 });
 
 describe("given the engine sound's credit", () => {

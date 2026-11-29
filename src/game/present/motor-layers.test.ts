@@ -1,10 +1,11 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
-import { REV_IDLE, type VehicleClassId } from "../vehicle/vehicle-classes.ts";
+import { REV_IDLE, VEHICLE_CLASS_IDS, type VehicleClassId } from "../vehicle/vehicle-classes.ts";
 import { distanceCutoff, dspTone, type DspTone, PERSPECTIVE_NAMES, PERSPECTIVES, perspectiveFor, perspectiveGains, SHIFT_CUT_S, SHIFT_GAP_S, shiftKind, shiftStrength } from "./motor-layers.ts";
 import { type BlockPlan, bandEnergy, peakRms, renderVoice } from "./motor-render.test-util.ts";
 import { BLOCK, SAMPLE_RATE } from "./motor-level.test-util.ts";
+import { engineLawGain } from "./engine-law.ts";
 import { motorRpm } from "./motor-tone.ts";
 
 const rms = (x: Float32Array, from: number, to: number): number => peakRms(x.subarray(from, to)).rms;
@@ -183,11 +184,13 @@ describe("given the induction whine", () => {
   });
 });
 
-describe("given the loudest moment of the loudest class", () => {
-  it("when the monster is at its redline, wide open, with a shift thump struck, then the voice peaks under -6 dBFS", async () => {
-    for (const rev of [REV_IDLE, 0.6, 1]) {
-      const x = await renderVoice("monster", 400, (block) => ({ rev, load: 1, shift: block >= 150 && block < 160 ? 1 : 0 }));
-      expect(peakRms(x).peak, `monster at dial ${rev} (linear)`).toBeLessThanOrEqual(0.5);
-    }
-  });
+describe("given a gear shift at the loudest moments of every class", () => {
+  for (const cls of VEHICLE_CLASS_IDS) {
+    it(`when the ${cls} is wide open, with a shift thump struck at idle revs, at 0.6 and at its redline, then the voice, as played (times the loudness law), peaks under -6 dBFS (the thump bypasses the limiter)`, async () => {
+      for (const rev of [REV_IDLE, 0.6, 1]) {
+        const x = await renderVoice(cls, 400, (block) => ({ rev, load: 1, shift: block >= 150 && block < 160 ? 1 : 0 }));
+        expect(peakRms(x).peak * engineLawGain(cls, rev, 1, true), `${cls} at dial ${rev}, as played (linear)`).toBeLessThanOrEqual(0.5);
+      }
+    });
+  }
 });
