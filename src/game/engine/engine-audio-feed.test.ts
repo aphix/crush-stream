@@ -303,7 +303,8 @@ describe("given a contact on one part of a car", () => {
         cars[0]!.lift = lift;
         feed.wall(cars[0]!, 12, 5, 99, 6, "concrete");
         frame();
-        expect([sink.hits[0]!.a, sink.hits[0]!.b], `part ${part}, lift ${lift} m`).toEqual([mat, "concrete"]);
+        expect(sink.hits[0]!.a, `part ${part}, lift ${lift} m`).toBe(mat);
+        expect(sink.hits[0]!.b).toBe("concrete");
       }
     }
   });
