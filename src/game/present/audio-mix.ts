@@ -80,19 +80,19 @@ export const SHOT = { s: 0.09, gain: 0.45, q: 0.8, attackS: 0.012, noiseS: 0.55,
 
 /**
  * The focus car's tyres (masterclass 22:48, 31:18, 32:30), both through the engine bus so the Engines slider, the pause fade and the slow-mo
- * lowpass carry them. Squeal: a looped noise through a narrow bandpass (`bandQ`: a squeal is nearly a tone) centred `hzLow`..`hzHigh` by ground speed, wobbled `wobbleCents` at `wobbleHz`,
+ * lowpass carry them. Squeal: a looped noise through a narrow bandpass (`bandQ`: a squeal is nearly a tone) centred by the kind of slip (`squealHz`), wobbled `wobbleCents` at `wobbleHz`,
  * at up to `squealGain`; `fadeTau` s is the gain's time constant (95% in 3x: ~75 ms). It starts at `slideFrom` of `drive.slide` (full at
  * `slideTo`), `speedFrom`..`speedTo` m/s gates a slide by speed, and a locked brake or wheelspin squeal at `lockShare` / `spinShare` of their 0..1.
  * Thud: a sine `thudStartHz` -> `thudEndHz` over `thudS` plus a lowpassed noise burst (`noiseHz`, `noiseS`, `noiseShare` of the sine), at
  * `thudPerMs` per m/s of the fall, at most `thudMax`.
  */
 export const TYRE = {
-  // Real squeals (freesound 271337, 101347, 131385, CC0, measured): a burnout on asphalt rings at 1.3-1.38 kHz with 65 % of its energy at 1-2 kHz; two
-  // slides (one before a crash) at about 0.8 kHz, 77-87 % at 0.5-1 kHz. All nearly tones, so the band is narrow and stays under 1.5 kHz.
+  // Real squeals (freesound 271337, 101347, 131385, CC0, measured): a burnout (wheelspin, near a standstill) rings at 1.3-1.38 kHz; two slides at speed at
+  // about 0.8 kHz. So the pitch follows the kind of slip, not the ground speed (the NADS simulator's squeal has no pitch shift with speed either); all are
+  // nearly tones, so the band is narrow.
   squealGain: 0.085,
-  hzLow: 750,
-  hzHigh: 1400,
-  hzFullSpeed: 40,
+  hzSlide: 820,
+  hzSpin: 1330,
   bandQ: 6,
   wobbleHz: 6,
   wobbleCents: 70,
@@ -160,9 +160,15 @@ export function scrubLevel(slide: number, lock: number, spin: number, speed: num
   return clamp01((1 - sealed) * loose + sealed * warning);
 }
 
-/** The squeal's bandpass centre (Hz): `hzLow` at a standstill to `hzHigh` at `hzFullSpeed` m/s of ground speed. */
-export function squealHz(speed: number): number {
-  return TYRE.hzLow + (TYRE.hzHigh - TYRE.hzLow) * clamp01(speed / TYRE.hzFullSpeed);
+/**
+ * The squeal's bandpass centre (Hz) by what makes the tyre squeal: `hzSlide` for a slide or a locked brake, `hzSpin` for wheelspin, blended by their shares of
+ * the squeal (as `squealLevel` weighs them); `hzSlide` with no slip at all.
+ */
+export function squealHz(slide: number, lock: number, spin: number): number {
+  const spinning = TYRE.spinShare * clamp01(spin);
+  const sliding = Math.max(clamp01((slide - TYRE.slideFrom) / (TYRE.slideTo - TYRE.slideFrom)), TYRE.lockShare * clamp01(lock));
+  const all = spinning + sliding;
+  return all > 0 ? TYRE.hzSlide + ((TYRE.hzSpin - TYRE.hzSlide) * spinning) / all : TYRE.hzSlide;
 }
 
 /** The landing thud's peak gain for a landing at `fall` m/s of vertical speed. */

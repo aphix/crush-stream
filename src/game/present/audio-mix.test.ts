@@ -263,11 +263,14 @@ describe("given a car on loose ground", () => {
 });
 
 describe("given the tyre squeal pitch and fade", () => {
-  it("when the car is stopped and at speed, then the band runs from its low to its high centre and stays where real squeals ring (0.7-1.5 kHz: a burnout at 1.3 kHz, slides at 0.8 kHz)", () => {
-    expect(squealHz(0)).toBe(TYRE.hzLow);
-    expect(squealHz(TYRE.hzFullSpeed)).toBe(TYRE.hzHigh);
-    expect(squealHz(1000)).toBe(TYRE.hzHigh);
-    expect(TYRE.hzLow >= 700 && TYRE.hzHigh <= 1500 && TYRE.hzLow < TYRE.hzHigh).toBeTruthy();
+  it("when the tyre slides, locks or spins, then the squeal rings where real ones do: a slide or a locked brake at the slides' 0.8 kHz, a burnout at its 1.3 kHz, a mix between them, whatever the ground speed", () => {
+    expect(squealHz(1, 0, 0), "a full slide").toBe(TYRE.hzSlide);
+    expect(squealHz(0, 1, 0), "locked brakes").toBe(TYRE.hzSlide);
+    expect(squealHz(0, 0, 1), "a burnout").toBe(TYRE.hzSpin);
+    expect(squealHz(0, 0, 0), "no slip").toBe(TYRE.hzSlide);
+    const mixed = squealHz(1, 0, 1);
+    expect(mixed > TYRE.hzSlide && mixed < TYRE.hzSpin, `slide and spin together: ${mixed} Hz`).toBeTruthy();
+    expect(TYRE.hzSlide >= 700 && TYRE.hzSlide <= 950 && TYRE.hzSpin >= 1200 && TYRE.hzSpin <= 1450, "the recordings' bands").toBeTruthy();
   });
   it("when the gain follows its time constant, then 95% is there within 60-100 ms", () => {
     const t95 = -TYRE.fadeTau * Math.log(0.05);

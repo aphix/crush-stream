@@ -44,7 +44,7 @@ export class TyreSound {
     const source = context.createBufferSource();
     source.buffer = this.noise;
     source.loop = true;
-    this.band = bandpass(context, TYRE.hzLow, TYRE.bandQ);
+    this.band = bandpass(context, TYRE.hzSlide, TYRE.bandQ);
     this.squeal = context.createGain();
     this.squeal.gain.value = 0;
     source.connect(this.band).connect(this.squeal).connect(bus);
@@ -120,7 +120,7 @@ export class TyreSound {
       if (down > sealed) scrubHz = hz / (down - sealed);
     }
     this.squeal.gain.setTargetAtTime(level * TYRE.squealGain, now, TYRE.fadeTau);
-    this.band.frequency.setTargetAtTime(squealHz(speed), now, HZ_TAU_S);
+    if (car) this.band.frequency.setTargetAtTime(squealHz(car.drive.slide, car.drive.lock, car.drive.spin), now, HZ_TAU_S);
     this.scrub.gain.setTargetAtTime(scrub * SCRUB.gain, now, TYRE.fadeTau);
     this.scrubBand.frequency.setTargetAtTime(scrubHz, now, HZ_TAU_S);
   }
