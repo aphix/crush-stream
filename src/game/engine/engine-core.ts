@@ -42,7 +42,7 @@ import type { PlayerQuality } from "../present/player-quality.ts";
 import { DebrisSystem, SparkSystem, GlassDotSystem, TireSmokeSystem } from "../present/engine-fx.ts";
 import type { Fountains } from "./engine-fountains.ts";
 import type { GameAudio, UiName } from "../present/game-audio.ts";
-import { STEEL, type AudioFeed } from "./engine-audio-feed.ts";
+import { FIBREGLASS, type AudioFeed } from "./engine-audio-feed.ts";
 import { FX_REACH, Witness } from "../present/witness.ts";
 import type { RagdollSystem } from "../present/engine-ragdoll.ts";
 import type { OnFootDirector } from "./engine-onfoot.ts";
@@ -824,7 +824,7 @@ export abstract class EngineCore {
     }
     this.fxPoofed = true;
     // The rig scenes' hits come as this one cinematic; every other scene's reach the feed contact by contact.
-    if (this.audioOn && rigScene) this.audioFeed.wall(src, impulse, contact.x, contact.y, contact.z, source.wall ? "concrete" : STEEL);
+    if (this.audioOn && rigScene) this.audioFeed.wall(src, impulse, contact.x, contact.y, contact.z, source.wall ? "concrete" : FIBREGLASS);
     this.emitHud();
   }
 

@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { surfaceSoundMat, type HitEvent, type SoundMat } from "../present/hit-sound.ts";
+import { MAT, MATERIALS, type MaterialId } from "../kernel/material-ids.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import type { GlassName } from "../vehicle/car-core.ts";
 import { FLIPPED_UP_Y } from "../vehicle/constants.ts";
@@ -7,21 +8,26 @@ import { activeGround } from "../world/ground.ts";
 import { audibleImpulse, VOICES } from "../present/audio-mix.ts";
 import { LandingWatch } from "../present/landing.ts";
 
-/** A car's own material in every hit it takes part in. */
+/** What a car's steel parts sound like: its chrome bumpers (a muscle car's, a pickup's), its wheels and rims, its frame and underside. */
 export const STEEL: SoundMat = "steel";
+/** What the rest of its body sounds like: panels and painted or black plastic bumpers are mostly fibreglass and plastic, not sheet metal. */
+export const FIBREGLASS: SoundMat = "fibreglass";
 /** What the feed plays into: `GameAudio`. A `HitEvent` is only read during the call, so the feed reuses one. */
 export interface HitSink {
   hit(e: HitEvent): void;
   scrape(id: number, speed: number, force: number, x: number, y: number, z: number, a: SoundMat, b: SoundMat): void;
 }
 
-/** What the feed reads of a car (a `DeformableCar` has all of it). */
+/** What the feed reads of a car (a `DeformableCar` has all of it). `restPointOf` and `surfaceAt` are the sim's own answer to "what is the car made of at this world point": a bumper's material while it is on, a tyre's on a wheel still on, else the body's paint. */
 export type FeedCar = {
   velocity: THREE.Vector3;
   stored: boolean;
   airborne: boolean;
   wheelsDown: number;
   group: { position: THREE.Vector3; visible: boolean; matrixWorld: THREE.Matrix4 };
+  style: { dims: { rideHeight: number } };
+  restPointOf(world: THREE.Vector3, out: THREE.Vector3): THREE.Vector3;
+  surfaceAt(rest: THREE.Vector3): MaterialId;
   glassPanes: readonly { name: GlassName }[];
   glassBits(): number;
   glassWorld(name: GlassName, out: THREE.Vector3): THREE.Vector3;
@@ -58,6 +64,28 @@ const KIND_WALL = 1;
 const KIND_GROUND = 2;
 
 const _pane = new THREE.Vector3();
+const _world = new THREE.Vector3();
+const _rest = new THREE.Vector3();
+
+/** A contact reads this far (m) toward the car's middle line before it asks what is there: it lies on a surface, and a bumper's box ends at it. */
+const INWARD_M = 0.12;
+/** A wall's contact is given at the car's origin height; it is lifted this far (m) to where a bumper and a door stand. */
+const WALL_CONTACT_UP_M = 0.5;
+/** The catalog roles of the metal a car's own parts can be: a chrome bumper. */
+const METAL_ROLES: ReadonlySet<string> = new Set(["metal", "cast-metal", "sheet-metal", "chrome"]);
+
+/**
+ * What the part of `car` at world (x, y, z) sounds like: steel for a chrome bumper, a wheel (the sim reads a tyre where a wheel is on; its rim is not told apart, so the wheel is steel) and
+ * anything under the floor pan (frame, exhaust, skid); fibreglass for every other part: the panels, doors, hood, roof and the painted or black plastic bumpers (a bumper torn off is a panel).
+ */
+function bodyMat(car: FeedCar, x: number, y: number, z: number): SoundMat {
+  const rest = car.restPointOf(_world.set(x, y, z), _rest);
+  if (rest.y < car.style.dims.rideHeight) return STEEL;
+  rest.x -= Math.sign(rest.x) * INWARD_M;
+  rest.z -= Math.sign(rest.z) * INWARD_M;
+  const id = car.surfaceAt(rest);
+  return id === MAT.TYRE || METAL_ROLES.has(MATERIALS[id]![2]) ? STEEL : FIBREGLASS;
+}
 
 /**
  * Turns what the sim reports (car pairs, walls and props, the ground, panes breaking) into `HitEvent`s and `scrape` calls: hits queue as the steps report them and the loudest few play each
@@ -122,12 +150,12 @@ export class AudioFeed {
     const sx = rx - along * hit.normal.x;
     const sy = ry - along * hit.normal.y;
     const sz = rz - along * hit.normal.z;
-    this.touch(KIND_PAIR, a, b, hit.impulse, Math.sqrt(sx * sx + sy * sy + sz * sz), hit.contact.x, hit.contact.y, hit.contact.z, STEEL, STEEL);
+    this.touch(KIND_PAIR, a, b, hit.impulse, Math.sqrt(sx * sx + sy * sy + sz * sz), hit.contact.x, hit.contact.y, hit.contact.z, bodyMat(a, hit.contact.x, hit.contact.y, hit.contact.z), bodyMat(b, hit.contact.x, hit.contact.y, hit.contact.z));
   }
 
-  /** A wall or prop of material `mat` met `car` (steel), closing at `closing` m/s at (x, y, z). */
+  /** A wall or prop of material `mat` met `car` (the part of it at (x, z), at a bumper's height), closing at `closing` m/s at (x, y, z). */
   wall(car: FeedCar, closing: number, x: number, y: number, z: number, mat: SoundMat): void {
-    this.touch(KIND_WALL, car, null, closing, Math.sqrt(car.velocity.x * car.velocity.x + car.velocity.z * car.velocity.z), x, y, z, STEEL, mat);
+    this.touch(KIND_WALL, car, null, closing, Math.sqrt(car.velocity.x * car.velocity.x + car.velocity.z * car.velocity.z), x, y, z, bodyMat(car, x, car.group.position.y + WALL_CONTACT_UP_M, z), mat);
   }
 
   /** Forgets everything queued and tracked: audio is off, or the scene changed. */
@@ -247,8 +275,8 @@ export class AudioFeed {
       const fall = this.landing[i]!.step(car, dt);
       const speed = Math.sqrt(car.velocity.x * car.velocity.x + car.velocity.z * car.velocity.z);
       if (fall > 0 && car !== focus) this.touch(KIND_GROUND, car, null, fall, speed, x, y, z, "rubber", surfaceSoundMat(activeGround().surfaceAt(x, z, y)));
-      else if (dv >= GROUND_HIT_DV && (car.wheelsDown & 15) !== 15) this.touch(KIND_GROUND, car, null, dv, speed, x, y, z, STEEL, surfaceSoundMat(activeGround().surfaceAt(x, z, y)));
-      else if (car.group.matrixWorld.elements[5]! < FLIPPED_UP_Y && !car.airborne && speed >= SCRAPE_MIN_SPEED) this.touch(KIND_GROUND, car, null, 0, speed, x, y, z, STEEL, surfaceSoundMat(activeGround().surfaceAt(x, z, y)));
+      else if (dv >= GROUND_HIT_DV && (car.wheelsDown & 15) !== 15) this.touch(KIND_GROUND, car, null, dv, speed, x, y, z, car.group.matrixWorld.elements[5]! < FLIPPED_UP_Y ? FIBREGLASS : STEEL, surfaceSoundMat(activeGround().surfaceAt(x, z, y)));
+      else if (car.group.matrixWorld.elements[5]! < FLIPPED_UP_Y && !car.airborne && speed >= SCRAPE_MIN_SPEED) this.touch(KIND_GROUND, car, null, 0, speed, x, y, z, FIBREGLASS, surfaceSoundMat(activeGround().surfaceAt(x, z, y)));
     }
   }
 
@@ -294,7 +322,7 @@ export class AudioFeed {
       e.b = this.qMatB[top]!;
       const a = this.indexOf(this.qCarA[top]!);
       const b = this.indexOf(this.qCarB[top]!);
-      if (e.a === STEEL && ((a >= 0 && this.brokeNow[a] === 1) || (b >= 0 && this.brokeNow[b] === 1))) e.a = "glass";
+      if ((e.a === STEEL || e.a === FIBREGLASS) && ((a >= 0 && this.brokeNow[a] === 1) || (b >= 0 && this.brokeNow[b] === 1))) e.a = "glass";
       this.sink.hit(e);
       const last = this.queued - 1;
       this.qImpulse[top] = this.qImpulse[last]!;

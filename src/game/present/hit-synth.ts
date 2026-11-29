@@ -1,8 +1,8 @@
 import { TOP_SHARE } from "./ambient-dsp.ts";
 
-export type SoundMat = "steel" | "glass" | "plastic" | "rubber" | "concrete" | "asphalt" | "gravel" | "sand" | "dirt" | "mud" | "grass" | "wood" | "hay" | "foliage" | "stone" | "water";
+export type SoundMat = "steel" | "fibreglass" | "glass" | "plastic" | "rubber" | "concrete" | "asphalt" | "gravel" | "sand" | "dirt" | "mud" | "grass" | "wood" | "hay" | "foliage" | "stone" | "water";
 
-export const SOUND_MATS: readonly SoundMat[] = ["steel", "glass", "plastic", "rubber", "concrete", "asphalt", "gravel", "sand", "dirt", "mud", "grass", "wood", "hay", "foliage", "stone", "water"];
+export const SOUND_MATS: readonly SoundMat[] = ["steel", "fibreglass", "glass", "plastic", "rubber", "concrete", "asphalt", "gravel", "sand", "dirt", "mud", "grass", "wood", "hay", "foliage", "stone", "water"];
 
 export const MAT_INDEX: Record<SoundMat, number> = Object.fromEntries(SOUND_MATS.map((mat, at) => [mat, at])) as Record<SoundMat, number>;
 
@@ -12,7 +12,7 @@ export const HIT_VARIATIONS = 3;
 export type HitSize = 0 | 1 | 2;
 export const HIT_SIZE_LIST: readonly HitSize[] = [0, 1, 2];
 
-const SIZE_SECONDS = [0.12, 0.32, 0.85] as const;
+const SIZE_SECONDS = [0.12, 0.32, 0.8] as const;
 /** Closing speeds (m/s) where a tick becomes a hit and a hit a crash. */
 export const TICK_MAX = 2.5;
 export const HIT_MAX = 9;
@@ -116,6 +116,7 @@ const rustle = (level: number, lo: number, hi: number, tau: number, rough: numbe
 /** Engineering guesses, tuned against measured centroids and decays of the renders, not published constants. */
 const SPEC: Record<SoundMat, Spec> = {
   steel: { hard: 1, body: 120, damp: 0.6, crack: [600, 3000], ring: 0.6, modes: [[135, 0.7, 0.04], [215, 0.6, 0.035], [330, 0.55, 0.03], [520, 0.5, 0.025], [800, 0.4, 0.02]], debris: null },
+  fibreglass: { hard: 0.62, body: 100, damp: 0.75, crack: [450, 1500], ring: 0, modes: [], debris: null },
   glass: { hard: 0.95, body: 240, damp: 0.6, crack: [4000, 10500], ring: 0.95, modes: [[1850, 1, 0.07], [2750, 0.8, 0.06], [4100, 0.6, 0.05], [5900, 0.4, 0.04], [8300, 0.25, 0.03]], debris: { kind: "tinkle", level: 0.45, lo: 3000, hi: 10000, tau: 0.4, rate: 120, ping: [0.012, 0.05], rough: 0 } },
   plastic: { hard: 0.6, body: 180, damp: 0.7, crack: [1800, 6000], ring: 0.55, modes: [[720, 1, 0.05], [1480, 0.6, 0.035], [2400, 0.4, 0.02]], debris: null },
   rubber: { hard: 0.22, body: 85, damp: 0.9, crack: [400, 1800], ring: 0.08, modes: [[420, 1, 0.04]], debris: null },
@@ -135,8 +136,12 @@ const SPEC: Record<SoundMat, Spec> = {
 
 /** The thud every hit opens with: the sub note (Hz, kept to `THUD_MIN_HZ`-`THUD_MAX_HZ`), how long it rings (s) and its level, by size: longer and lower the bigger the hit. */
 const THUD_HZ = [105, 80, 58] as const;
-const THUD_TAU = [0.03, 0.06, 0.13] as const;
+const THUD_TAU = [0.03, 0.06, 0.22] as const;
 const THUD_LEVEL = [0.4, 0.35, 0.3] as const;
+/** How much louder the sub note is than the level the boom, rattle and the rest are set against, by size: a crash is deep. */
+const SUB_GAIN = [1, 1, 1.5] as const;
+/** The strike's share of the sub note's level: it falls quickly, so the loudest of the low end is the first of the sound. */
+const STRIKE_SHARE = 1.2;
 const THUD_MIN_HZ = 50;
 const THUD_MAX_HZ = 120;
 /** Over the sub note a panel's boom, where a real crash holds most of its weight: its note (Hz, kept to `BOOM_MIN_HZ`-`BOOM_MAX_HZ`), its ring (s) and its level against the thud's. */
@@ -145,10 +150,9 @@ const BOOM_TAU = [0.025, 0.05, 0.09] as const;
 const BOOM_LEVEL = [0.9, 1.9, 2.4] as const;
 const BOOM_MIN_HZ = 120;
 const BOOM_MAX_HZ = 350;
-/** A car body's loose parts landing after a hit: this many short noise bursts over this long (s), in this band (Hz), by size. */
+/** A car body's loose parts landing after a hit: this many short noise bursts over this long (s), by size (their band is the body's `parts`). */
 const PARTS_BURSTS = [0, 8, 18] as const;
-const PARTS_SPAN = [0, 0.25, 0.65] as const;
-const PARTS_BAND = [500, 4000] as const;
+const PARTS_SPAN = [0, 0.2, 0.65] as const;
 /** The body's long rattle under the boom, 120-500 Hz: its decay (s) and its level against the thud's, by size. */
 const RATTLE_TAU = [0.04, 0.12, 0.25] as const;
 const RATTLE_LEVEL = [0.3, 0.9, 1.3] as const;
@@ -164,10 +168,22 @@ const GLASS_SHATTER = [0.8, 1.3, 2] as const;
 const KNOCK_SHARE = 0.35;
 /** The material's own sound starts this long (s) after the thud, by size. */
 const MATERIAL_LAG = [0.004, 0.007, 0.011] as const;
-/** A car body's crunch: how many noise bursts (by size), over how long (s), in which band (Hz). */
-const STEEL_CRUMPLE = [2, 5, 9] as const;
-const STEEL_CRUMPLE_SPAN = [0.03, 0.08, 0.15] as const;
-const STEEL_CRUMPLE_BAND = [450, 3000] as const;
+/** What a car's body is made of, as it crunches: the noise bursts of its crumple (how many by size, over how long (s), in which band (Hz)) and how much of the thud, boom and rattle each size keeps. Steel is the sheet metal of a bumper, a wheel or a frame; fibreglass the panels of most bodies: a dull crack and a clatter of loose bits, a lighter low end, no ring. */
+interface Body {
+  crumple: readonly [number, number, number];
+  span: readonly [number, number, number];
+  band: readonly [number, number];
+  parts: readonly [number, number];
+  thud: readonly [number, number, number];
+  boom: number;
+  rattle: number;
+  /** How hard a crash of this body is squashed (`finish`): a lower knee rounds off more of its loudest peaks. */
+  squash: number;
+}
+const BODY: Partial<Record<SoundMat, Body>> = {
+  steel: { crumple: [2, 5, 9], span: [0.03, 0.08, 0.15], band: [450, 3000], parts: [500, 4000], thud: [1, 1, 1], boom: 1, rattle: 1, squash: 1 },
+  fibreglass: { crumple: [6, 9, 26], span: [0.04, 0.1, 0.3], band: [300, 1400], parts: [300, 1500], thud: [0.4, 0.55, 1], boom: 0.9, rattle: 0.6, squash: 0.64 },
+};
 const CRACK_LEVEL = [1, 0.7, 0.5] as const;
 const CRACK_TAU = [0.0025, 0.004, 0.006] as const;
 const RING_LEVEL = [0.7, 1, 1] as const;
@@ -298,9 +314,18 @@ function ringLayer(out: Float32Array, rate: number, spec: Spec, partnerHard: num
 const PAIR_LEVEL_FLOOR = 0.35;
 const PAIR_LEVEL_SPAN = 0.65;
 
-function finish(out: Float32Array, rate: number, level: number): void {
+/** Levels `out` to peak `level` and fades its end; `squash` (a share of the peak, 0 for none) first rounds off the loudest peaks: a car's crash is squashed so that its strongest few milliseconds (the sub note, the boom and the first bursts landing together) do not set a peak the rest of it cannot reach. */
+function finish(out: Float32Array, rate: number, level: number, squash: number): void {
   let peak = 0;
   for (let i = 0; i < out.length; i++) peak = Math.max(peak, Math.abs(out[i]!));
+  if (squash > 0 && peak > 0) {
+    const knee = squash * peak;
+    peak = 0;
+    for (let i = 0; i < out.length; i++) {
+      out[i] = knee * Math.tanh(out[i]! / knee);
+      peak = Math.max(peak, Math.abs(out[i]!));
+    }
+  }
   const fade = Math.max(Math.floor(0.012 * rate), Math.floor(out.length * 0.1));
   const gain = peak > 0 ? level / peak : 0;
   for (let i = 0; i < out.length; i++) {
@@ -313,39 +338,46 @@ function finish(out: Float32Array, rate: number, level: number): void {
 export function renderHit(a: SoundMat, b: SoundMat, size: HitSize, variation: number, rate: number, out: Float32Array): void {
   const first = SPEC[a];
   const second = SPEC[b];
-  const rng = new Rng(hash32(hash32(MAT_INDEX[a] * 16 + MAT_INDEX[b], size * 8 + variation), 0x5eed1));
+  const rng = new Rng(hash32(hash32(MAT_INDEX[a] * SOUND_MATS.length + MAT_INDEX[b], size * 8 + variation), 0x5eed1));
   out.fill(0);
   const hard = Math.sqrt(first.hard * second.hard);
   const damp = Math.max(first.damp, second.damp);
-  const steel = a === "steel" || b === "steel";
+  // A car's body is steel (a bumper, a wheel, the frame) or fibreglass (its panels); a pair of the same kind crunches once, a mixed pair both ways at less.
+  const bodies = [BODY[a], b === a ? undefined : BODY[b]].filter((body): body is Body => body !== undefined);
+  const car = bodies.length > 0;
+  const mean = (pick: (body: Body) => number): number => (car ? bodies.reduce((sum, body) => sum + pick(body), 0) / bodies.length : 1);
   const hasGlass = a === "glass" || b === "glass";
-  const glass = hasGlass && !steel;
+  const glass = hasGlass && !car;
   const lag = MATERIAL_LAG[size];
   const spread = 0.85 + 0.3 * rng.next();
-  const body = Math.min(THUD_MAX_HZ, Math.max(THUD_MIN_HZ, THUD_HZ[size] * Math.sqrt(Math.sqrt(first.body * second.body) / 100) * spread));
+  const sub = Math.min(THUD_MAX_HZ, Math.max(THUD_MIN_HZ, THUD_HZ[size] * Math.sqrt(Math.sqrt(first.body * second.body) / 100) * spread));
   const thudTau = THUD_TAU[size] * (1.3 - 0.5 * damp);
-  const thud = THUD_AMP * THUD_LEVEL[size] * (glass ? GLASS_THUD : 1) * (steel && hasGlass ? WINDOW_THUD : 1);
-  thump(out, rate, 0, body * 1.5, body, 0.02, thudTau, thud);
+  // A panel's lighter thud is for panel on panel and ground; a window's shatter would bury it, so a window meets a full one.
+  const thud = THUD_AMP * THUD_LEVEL[size] * (hasGlass ? 1 : mean((body) => body.thud[size]!)) * (glass ? GLASS_THUD : 1) * (car && hasGlass ? WINDOW_THUD : 1);
+  const deep = thud * (hasGlass ? 1 : SUB_GAIN[size]);
+  thump(out, rate, 0, sub * 1.5, sub, 0.02, thudTau, deep);
   // The strike itself: the same note, quick to fall, so the loudest of the low end is the first of the sound.
-  thump(out, rate, 0, body * 1.8, body * 1.1, 0.012, thudTau * 0.3, thud * 1.2);
+  thump(out, rate, 0, sub * 1.8, sub * 1.1, 0.012, thudTau * 0.3, deep * STRIKE_SHARE);
   const boom = Math.min(BOOM_MAX_HZ, Math.max(BOOM_MIN_HZ, BOOM_HZ[size] * Math.sqrt(Math.sqrt(first.body * second.body) / 100) * spread));
-  thump(out, rate, 0, boom * 1.1, boom, 0.015, BOOM_TAU[size] * (1.3 - 0.5 * damp), thud * BOOM_LEVEL[size]);
-  noiseBand(out, rate, 0, 3 * thudTau, 50, 260, thud * KNOCK_SHARE, thudTau, rng, 0);
-  noiseBand(out, rate, lag, 4 * RATTLE_TAU[size], 260, 520, thud * RATTLE_LEVEL[size], RATTLE_TAU[size], rng, 0);
+  thump(out, rate, 0, boom * 1.1, boom, 0.015, BOOM_TAU[size] * (1.3 - 0.5 * damp), thud * BOOM_LEVEL[size] * mean((body) => body.boom));
+  noiseBand(out, rate, 0, 3 * thudTau, 50, 260, deep * KNOCK_SHARE, thudTau, rng, 0);
+  noiseBand(out, rate, lag, 4 * RATTLE_TAU[size], 260, 520, thud * RATTLE_LEVEL[size] * mean((body) => body.rattle), RATTLE_TAU[size], rng, 0);
   const sharper = first.hard >= second.hard ? first : second;
   if (hard > 0.05) noiseBand(out, rate, lag, 0.03, sharper.crack[0], sharper.crack[1] * (0.5 + 0.5 * hard), CRACK_AMP * Math.pow(hard, 1.3) * CRACK_LEVEL[size], CRACK_TAU[size], rng, 0);
   const crunch = CRUNCH_AMP * (hasGlass ? GLASS_CRUNCH : 1);
   if (size > 0) noiseBand(out, rate, lag, 0.15, 250, 3200, crunch * (0.3 + 0.7 * hard) * (size === 2 ? 1 : 0.4), 0.07, rng, 0);
-  if (steel) {
-    crumple(out, rate, rng, STEEL_CRUMPLE[size], crunch * hard, STEEL_CRUMPLE_BAND[0], STEEL_CRUMPLE_BAND[1], lag, STEEL_CRUMPLE_SPAN[size]);
-    if (size > 0) crumple(out, rate, rng, PARTS_BURSTS[size], crunch * hard * 0.25, PARTS_BAND[0], PARTS_BAND[1], lag + 0.05, PARTS_SPAN[size]);
+  if (car) {
+    for (const body of bodies) {
+      crumple(out, rate, rng, body.crumple[size]!, crunch * hard * (bodies.length > 1 ? 0.7 : 1), body.band[0], body.band[1], lag, body.span[size]!);
+      if (size > 0) crumple(out, rate, rng, PARTS_BURSTS[size], crunch * hard * 0.25, body.parts[0], body.parts[1], lag + 0.05, PARTS_SPAN[size]);
+    }
   } else if (size > 0 && hard > 0.4) crumple(out, rate, rng, size === 2 ? 5 : 2, crunch * hard, 600, 4000, lag, 0.15);
   ringLayer(out, rate, first, second.hard, size, rng, lag);
   ringLayer(out, rate, second, first.hard, size, rng, lag);
   if (first.debris !== null) debrisLayer(out, rate, first.debris, size, rng, lag);
   if (second.debris !== null) debrisLayer(out, rate, second.debris, size, rng, lag);
   if (hasGlass) noiseBand(out, rate, lag, 0.12, 3000, 10000, GLASS_SHATTER[size], 0.04, rng, 0.4);
-  finish(out, rate, PAIR_LEVEL_FLOOR + PAIR_LEVEL_SPAN * hard);
+  finish(out, rate, PAIR_LEVEL_FLOOR + PAIR_LEVEL_SPAN * hard, car && size === 2 ? mean((part) => part.squash) : 0);
 }
 
 type ScrapeKind = number;
@@ -364,7 +396,7 @@ const LOOSE: Partial<Record<SoundMat, true>> = { gravel: true, sand: true, dirt:
 const VEGETATION: Partial<Record<SoundMat, true>> = { hay: true, foliage: true, grass: true, water: true };
 
 /** The sides of a car's panels: two of them sliding on each other scratch. */
-const PANEL: Partial<Record<SoundMat, true>> = { steel: true, plastic: true };
+const PANEL: Partial<Record<SoundMat, true>> = { steel: true, fibreglass: true, plastic: true };
 
 /** Which loop two sliding materials grind with. */
 export function scrapeKind(a: SoundMat, b: SoundMat): ScrapeKind {
@@ -391,14 +423,14 @@ interface ScrapeSpec {
 const NO_STICK = { count: 0, lo: 0, hi: 0, tau: 0, level: 0 } as const;
 
 const SCRAPE: Record<number, ScrapeSpec> = {
-  [KIND_GRIND]: { bed: [250, 2000, 0.25], flutter: 0.8, rumble: 0.45, stick: NO_STICK, grit: { rate: 120, lo: 500, hi: 1800, level: 0.3 }, cutoff: 4500, gain: 0.55 },
-  [KIND_CRUNCH]: { bed: [150, 1000, 0.2], flutter: 0.6, rumble: 0.5, stick: NO_STICK, grit: { rate: 160, lo: 400, hi: 1500, level: 0.5 }, cutoff: 3500, gain: 0.42 },
+  [KIND_GRIND]: { bed: [300, 2900, 0.25], flutter: 0.8, rumble: 0.45, stick: NO_STICK, grit: { rate: 120, lo: 700, hi: 2400, level: 0.3 }, cutoff: 4500, gain: 0.55 },
+  [KIND_CRUNCH]: { bed: [150, 1000, 0.2], flutter: 0.6, rumble: 0.5, stick: NO_STICK, grit: { rate: 160, lo: 1500, hi: 5000, level: 0.6 }, cutoff: 6000, gain: 0.42 },
   [KIND_RUMBLE]: { bed: [300, 1600, 0.1], flutter: 0.5, rumble: 0.5, stick: NO_STICK, grit: { rate: 260, lo: 800, hi: 3500, level: 0.25 }, cutoff: 2500, gain: 0.55 },
   [KIND_SKID]: { bed: [1500, 5500, 0.14], flutter: 0.5, rumble: 0.08, stick: { count: 14, lo: 700, hi: 1500, tau: 0.03, level: 0.25 }, grit: { rate: 0, lo: 0, hi: 0, level: 0 }, cutoff: 6000, gain: 0.35 },
   [KIND_GLASS]: { bed: [3000, 9500, 0.12], flutter: 0.5, rumble: 0, stick: { count: 30, lo: 3500, hi: 8000, tau: 0.008, level: 0.35 }, grit: { rate: 160, lo: 4000, hi: 9500, level: 0.3 }, cutoff: 11000, gain: 0.3 },
   [KIND_RUSTLE]: { bed: [600, 4500, 0.2], flutter: 0.5, rumble: 0, stick: NO_STICK, grit: { rate: 140, lo: 1500, hi: 4500, level: 0.15 }, cutoff: 4500, gain: 0.35 },
   [KIND_CREAK]: { bed: [500, 3000, 0.1], flutter: 0.5, rumble: 0.05, stick: { count: 10, lo: 300, hi: 1200, tau: 0.03, level: 0.4 }, grit: { rate: 40, lo: 1500, hi: 4000, level: 0.1 }, cutoff: 4000, gain: 0.35 },
-  [KIND_SCRATCH]: { bed: [800, 2500, 0.25], flutter: 0.9, rumble: 0.12, stick: NO_STICK, grit: { rate: 90, lo: 1200, hi: 3000, level: 0.2 }, cutoff: 5000, gain: 0.75 },
+  [KIND_SCRATCH]: { bed: [900, 3000, 0.25], flutter: 0.9, rumble: 0.12, stick: NO_STICK, grit: { rate: 90, lo: 1500, hi: 3500, level: 0.2 }, cutoff: 5000, gain: 0.75 },
 };
 
 export function scrapeCutoff(kind: ScrapeKind): number {
@@ -449,12 +481,15 @@ export function renderScrapeLoop(kind: ScrapeKind, variation: number, rate: numb
   for (let i = 0; i < n; i++) out[i]! *= gain;
 }
 
-/** The sides a recorded hit always has: a car's steel or glass, a tyre's rubber. Every pair with one of them has its own bank; other pairs borrow. */
-const BODY_SIDES: Partial<Record<SoundMat, true>> = { steel: true, rubber: true, glass: true };
+/** The sides a recorded hit always has: a car's steel or fibreglass or glass, a tyre's rubber. Every pair with one of them has its own bank; other pairs borrow. */
+const BODY_SIDES: Partial<Record<SoundMat, true>> = { steel: true, fibreglass: true, rubber: true, glass: true };
+/** Fibreglass has a row of its own only against a partner at least this hard (or another car side): a panel on hay, sand or water borrows a tyre's thump, to keep the bank's memory. */
+const PANEL_OWN_HARD = 0.3;
 
-/** The bank pair that sounds for `a` on `b`: itself when a car's side is in it, else a rubber thump with the harder of the two. */
+/** The bank pair that sounds for `a` on `b`: itself when a car's side is in it (a panel's only against a hard enough partner, `PANEL_OWN_HARD`), else a rubber thump with the harder of the two. */
 export function bankKey(a: SoundMat, b: SoundMat): readonly [SoundMat, SoundMat] {
-  if (BODY_SIDES[a] === true || BODY_SIDES[b] === true) return MAT_INDEX[a] <= MAT_INDEX[b] ? [a, b] : [b, a];
+  const ownRow = (side: SoundMat, other: SoundMat): boolean => BODY_SIDES[side] === true && (side !== "fibreglass" || BODY_SIDES[other] === true || SPEC[other].hard >= PANEL_OWN_HARD);
+  if (ownRow(a, b) || ownRow(b, a)) return MAT_INDEX[a] <= MAT_INDEX[b] ? [a, b] : [b, a];
   return bankKey("rubber", SPEC[a].hard >= SPEC[b].hard ? a : b);
 }
 

@@ -124,8 +124,8 @@ describe("given a car body's hit on steel, concrete and asphalt, rendered at eve
     }
   });
 
-  it("when a car's steel, glass or tyre hits anything at any size, then the loudest 20 ms under 250 Hz (the thud) begins before the loudest 20 ms over 1 kHz (the material) is over", () => {
-    for (const car of ["steel", "glass", "rubber"] as const) {
+  it("when a car's steel, fibreglass, glass or tyre hits anything at any size, then the loudest 20 ms under 250 Hz (the thud) begins before the loudest 20 ms over 1 kHz (the material) is over", () => {
+    for (const car of ["steel", "fibreglass", "glass", "rubber"] as const) {
       for (const other of SOUND_MATS) {
         for (const size of SIZES) {
           for (const variation of variations) {
@@ -139,19 +139,23 @@ describe("given a car body's hit on steel, concrete and asphalt, rendered at eve
     }
   });
 
-  it("when steel hits any material, then no one third-octave band over 1 kHz holds more than 35% of the energy over 1 kHz: a car body crunches and does not ring", () => {
-    for (const other of SOUND_MATS) {
-      for (const size of SIZES) {
-        for (const variation of variations) {
-          expect(thirdOctavePeakShare(renderOf("steel", other, size, variation), BANK_RATE, 1000), `steel on ${other}, size ${size}, variation ${variation}`).toBeLessThanOrEqual(0.35);
+  it("when steel or fibreglass hits any material, then no one third-octave band over 1 kHz holds more than 35% of the energy over 1 kHz: a car body crunches and does not ring", () => {
+    for (const car of ["steel", "fibreglass"] as const) {
+      for (const other of SOUND_MATS) {
+        for (const size of SIZES) {
+          for (const variation of variations) {
+            expect(thirdOctavePeakShare(renderOf(car, other, size, variation), BANK_RATE, 1000), `${car} on ${other}, size ${size}, variation ${variation}`).toBeLessThanOrEqual(0.35);
+          }
         }
       }
     }
   });
 
-  it("when a car's steel hits a window at any size, then at least 25% of the sound is under 500 Hz: the car thuds before the glass shatters", () => {
-    for (const size of SIZES) {
-      for (const variation of variations) expect(bandShare(renderOf("steel", "glass", size, variation), BANK_RATE, 0, 500), `size ${size}, variation ${variation}`).toBeGreaterThanOrEqual(0.25);
+  it("when a car's steel or fibreglass hits a window at any size, then at least 25% of the sound is under 500 Hz: the car thuds before the glass shatters", () => {
+    for (const car of ["steel", "fibreglass"] as const) {
+      for (const size of SIZES) {
+        for (const variation of variations) expect(bandShare(renderOf(car, "glass", size, variation), BANK_RATE, 0, 500), `${car}, size ${size}, variation ${variation}`).toBeGreaterThanOrEqual(0.25);
+      }
     }
   });
 
@@ -166,12 +170,67 @@ describe("given a car body's hit on steel, concrete and asphalt, rendered at eve
   });
 });
 
+describe("given a car's fibreglass panel hit, rendered at every size and variation", () => {
+  const variations = Array.from({ length: HIT_VARIATIONS }, (_, variation) => variation);
+  /** The share (0-1) of the buffers' energy in `lo`-`hi` Hz of `a` on `b`, least and greatest over the variations. */
+  const shareRange = (a: SoundMat, b: SoundMat, size: HitSize, lo: number, hi: number): { least: number; most: number } => {
+    const shares = variations.map((variation) => bandShare(renderOf(a, b, size, variation), BANK_RATE, lo, hi));
+    return { least: Math.min(...shares), most: Math.max(...shares) };
+  };
+
+  it("when a tick or a hit of a panel on asphalt or concrete is rendered beside the same hit of steel, then the panel has more of its energy over 1 kHz and less under 250 Hz in every variation: lighter and brighter than a steel crash", () => {
+    for (const other of ["asphalt", "concrete"] as const) {
+      for (const size of [0, 1] as const) {
+        for (const variation of variations) {
+          const panel = renderOf("fibreglass", other, size, variation);
+          const steel = renderOf("steel", other, size, variation);
+          const label = `on ${other}, size ${size}, variation ${variation}`;
+          expect(bandShare(panel, BANK_RATE, 1000, Infinity), `over 1 kHz ${label}`).toBeGreaterThan(bandShare(steel, BANK_RATE, 1000, Infinity));
+          expect(bandShare(panel, BANK_RATE, 0, 250), `under 250 Hz ${label}`).toBeLessThan(bandShare(steel, BANK_RATE, 0, 250));
+        }
+      }
+    }
+  });
+
+  it("when a tick or a hit of a panel is rendered on asphalt, concrete or another panel, then most of it is mid: at least 40% of a tick and 30% of a hit at 500 Hz-2 kHz (a real fibreglass scooter's two hits on asphalt: 51-62%; a car's panel is larger and sits lower, with its thud in the same buffer), and at most 30% of a tick and 25% of a hit over 2 kHz", () => {
+    for (const other of ["asphalt", "concrete", "fibreglass"] as const) {
+      for (const size of [0, 1] as const) {
+        const mid = shareRange("fibreglass", other, size, 500, 2000);
+        const top = shareRange("fibreglass", other, size, 2000, Infinity);
+        expect(mid.least, `fibreglass on ${other}, size ${size}: share at 500 Hz-2 kHz`).toBeGreaterThanOrEqual(size === 0 ? 0.4 : 0.3);
+        expect(top.most, `fibreglass on ${other}, size ${size}: share over 2 kHz`).toBeLessThanOrEqual(size === 0 ? 0.3 : 0.25);
+      }
+    }
+  });
+
+  it("when a crash of steel or of panels is rendered, then it is deep and weighty: at least 25% of its energy at 20-120 Hz and at least 25% at 120-500 Hz, in every variation (a real crash's low thud: 43% at 20-60 Hz; its weight at 120-500 Hz: 44%)", () => {
+    for (const [a, b] of [["steel", "steel"], ["fibreglass", "fibreglass"], ["steel", "fibreglass"], ["fibreglass", "asphalt"], ["steel", "concrete"]] as const) {
+      const deep = shareRange(a, b, 2, 20, 120);
+      const weight = shareRange(a, b, 2, 120, 500);
+      expect(deep.least, `${a} on ${b}: share at 20-120 Hz`).toBeGreaterThanOrEqual(0.25);
+      expect(weight.least, `${a} on ${b}: share at 120-500 Hz`).toBeGreaterThanOrEqual(0.25);
+    }
+  });
+
+  it("when a crash is heard at 4 m, then it is within 1 dB of -25.8 dB rms (the old crash's level) and 8 dB or more over the hit: its thud and boom do not set a peak the rest of it cannot reach", () => {
+    for (const car of ["steel", "fibreglass"] as const) {
+      const db = (x: Float32Array): number => 20 * Math.log10(rmsOf(x));
+      const crash = db(heard(20, car, car));
+      expect(crash, `${car} crash: rms (dB)`).toBeGreaterThan(-26.8);
+      expect(crash, `${car} crash: rms (dB)`).toBeLessThan(-24.8);
+      expect(crash - db(heard(6, car, car)), `${car}: crash over hit (dB)`).toBeGreaterThan(8);
+    }
+  });
+});
+
 describe("given a pair no bank holds", () => {
   it("when wood meets concrete, then it borrows a rubber bank with the harder side, and pairs with a car's side keep their own", () => {
     expect(bankKey("wood", "concrete")).toEqual(["rubber", "concrete"]);
     expect(bankKey("rubber", "hay")).toEqual(["rubber", "hay"]);
     expect(bankKey("concrete", "steel")).toEqual(["steel", "concrete"]);
     expect(bankKey("plastic", "rubber")).toEqual(["plastic", "rubber"]);
+    expect(bankKey("concrete", "fibreglass")).toEqual(["fibreglass", "concrete"]);
+    expect(bankKey("hay", "fibreglass"), "a panel on soft ground borrows a tyre's row").toEqual(["fibreglass", "rubber"]);
   });
 });
 
@@ -221,7 +280,7 @@ describe("given a pile-up of twenty cars", () => {
   /** `cars` cars each landing `hits` hits at once, at their own spots, `impulse` m/s each. */
   function pileUp(sound: HitSound, cars: number, hits: number, impulse: number): void {
     for (let car = 0; car < cars; car++) {
-      for (let hit = 0; hit < hits; hit++) sound.hit(event(impulse + hit * 0.3, hit % 2 === 0 ? "steel" : "glass", "steel", 3 + car * 1.7, 2 + hit * 1.3), 0, 0, 0);
+      for (let hit = 0; hit < hits; hit++) sound.hit(event(impulse + hit * 0.3, hit % 2 === 0 ? "fibreglass" : "glass", "fibreglass", 3 + car * 1.7, 2 + hit * 1.3), 0, 0, 0);
     }
   }
 
@@ -230,8 +289,8 @@ describe("given a pile-up of twenty cars", () => {
     pileUp(sound, 20, 10, 6);
     expect(ctx.sounding(), "sources sounding").toBeLessThanOrEqual(24);
     expect(sound.activeVoices(), "voices held").toBeLessThanOrEqual(24);
-    sound.hit(event(30, "steel", "steel", 2, 1), 0, 0, 0);
-    expect(ctx.sources.some((source) => source.buffer!.duration > 0.8), "the big crash took a voice from the quiet ones").toBe(true);
+    sound.hit(event(30, "fibreglass", "fibreglass", 2, 1), 0, 0, 0);
+    expect(ctx.sources.some((source) => source.buffer!.duration > 0.5), "the big crash took a voice from the quiet ones").toBe(true);
     expect(ctx.sounding(), "still capped").toBeLessThanOrEqual(24);
   });
 
@@ -406,6 +465,24 @@ describe("given the scrape loops", () => {
     for (const [p, q] of [["scratch", "grind"], ["grind", "crunch"], ["scratch", "crunch"]] as const) {
       for (const hz of centroids[p]!) {
         for (const other of centroids[q]!) expect(Math.max(hz, other) / Math.min(hz, other), `${p} (${hz.toFixed(0)} Hz) against ${q} (${other.toFixed(0)} Hz)`).toBeGreaterThanOrEqual(third);
+      }
+    }
+  });
+
+  it("when a car's panels slide, then panel on panel scratches, panel on paving grinds and panel on loose ground crunches, as steel does", () => {
+    expect(scrapeKind("fibreglass", "fibreglass")).toBe(scrapeKind("steel", "steel"));
+    expect(scrapeKind("fibreglass", "steel")).toBe(scrapeKind("steel", "steel"));
+    expect(scrapeKind("fibreglass", "concrete")).toBe(scrapeKind("steel", "concrete"));
+    expect(scrapeKind("fibreglass", "gravel")).toBe(scrapeKind("steel", "gravel"));
+  });
+
+  it("when the crunch loop is rendered, then it has grains and not only a rumble: at least 10% of its energy at 1.5-5 kHz (the old loop's: 3%) and at most 90% under 1 kHz", () => {
+    for (const [a, b] of [["steel", "gravel"], ["steel", "dirt"], ["steel", "sand"]] as const) {
+      for (let variation = 0; variation < SCRAPE_VARIATIONS; variation++) {
+        const x = new Float32Array(scrapeSamples(rate));
+        renderScrapeLoop(scrapeKind(a, b), variation, rate, x);
+        expect(bandShare(x, rate, 1500, 5000), `${a} on ${b}, variation ${variation}: share at 1.5-5 kHz`).toBeGreaterThanOrEqual(0.1);
+        expect(bandShare(x, rate, 0, 1000), `${a} on ${b}, variation ${variation}: share under 1 kHz`).toBeLessThanOrEqual(0.9);
       }
     }
   });

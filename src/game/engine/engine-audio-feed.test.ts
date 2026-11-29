@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { FRAME_HZ } from "../kernel/constants.ts";
+import { MAT, type MaterialId } from "../kernel/material-ids.ts";
 import { VOICES } from "../present/audio-mix.ts";
 import type { HitEvent, SoundMat } from "../present/hit-sound.ts";
 import { AudioFeed, type FeedCar, type HitSink, type PairContact } from "./engine-audio-feed.ts";
@@ -21,14 +22,19 @@ function recorder(): HitSink & { hits: HitEvent[]; scrapes: Scrape[] } {
   };
 }
 
-/** A car the feed reads: `bits` are its panes' states. */
-function makeCar(): FeedCar & { bits: number } {
+/** A car the feed reads: `bits` are its panes' states, `part` what the sim finds at a contact on it (a panel's paint unless a test says a bumper, a tyre or the floor pan), and `riseM` how far over the ground that contact is. */
+function makeCar(): FeedCar & { bits: number; part: MaterialId; riseM: number } {
   const car = {
     velocity: new THREE.Vector3(),
     stored: false,
     airborne: false,
     wheelsDown: 15,
     group: { position: new THREE.Vector3(), visible: true, matrixWorld: new THREE.Matrix4() },
+    style: { dims: { rideHeight: 0.18 } },
+    part: MAT.CAR_PAINT as MaterialId,
+    riseM: 0.6,
+    restPointOf: (_world: THREE.Vector3, out: THREE.Vector3) => out.set(0.8, car.riseM, 1.5),
+    surfaceAt: () => car.part,
     glassPanes: [{ name: "windshield" as const }, { name: "rear" as const }],
     bits: 0,
     glassBits: () => car.bits,
@@ -51,12 +57,12 @@ function setup() {
 }
 
 describe("given two cars that meet", () => {
-  it("when they hit hard, then one hit is heard at the contact with both steel and the impulse the sim gave", () => {
+  it("when they hit hard on their panels, then one hit is heard at the contact with both fibreglass and the impulse the sim gave", () => {
     const { sink, cars, feed, frame } = setup();
     feed.pair(cars[0]!, cars[1]!, pairHit(14));
     frame();
     expect(sink.hits.length).toBe(1);
-    expect([sink.hits[0]!.a, sink.hits[0]!.b], "materials").toEqual(["steel", "steel"]);
+    expect([sink.hits[0]!.a, sink.hits[0]!.b], "materials").toEqual(["fibreglass", "fibreglass"]);
     expect([sink.hits[0]!.impulse, sink.hits[0]!.x, sink.hits[0]!.y, sink.hits[0]!.z], "impulse and place").toEqual([14, 1, 0.5, 2]);
   });
 
@@ -68,13 +74,13 @@ describe("given two cars that meet", () => {
     expect(sink.hits.length).toBe(1);
   });
 
-  it("when a pane of one of them breaks in the same frame, then the hit sounds as glass against steel", () => {
+  it("when a pane of one of them breaks in the same frame, then the hit sounds as glass against fibreglass", () => {
     const { sink, cars, feed, frame } = setup();
     feed.pair(cars[0]!, cars[1]!, pairHit(20));
     cars[1]!.bits = 2;
     frame();
     const hit = sink.hits.find((h) => h.impulse === 20)!;
-    expect([hit.a, hit.b]).toEqual(["glass", "steel"]);
+    expect([hit.a, hit.b]).toEqual(["glass", "fibreglass"]);
   });
 });
 
@@ -194,11 +200,11 @@ describe("given the queue before the frame plays it", () => {
 });
 
 describe("given a car that meets a wall or prop", () => {
-  it("when a hay bale is hit, then the pair is steel and the material the course gave", () => {
+  it("when a hay bale is hit on a panel, then the pair is fibreglass and the material the course gave", () => {
     const { sink, cars, feed, frame } = setup();
     feed.wall(cars[0]!, 9, 5, 0.4, 6, "hay");
     frame();
-    expect([sink.hits[0]!.a, sink.hits[0]!.b]).toEqual(["steel", "hay"]);
+    expect([sink.hits[0]!.a, sink.hits[0]!.b]).toEqual(["fibreglass", "hay"]);
     expect([sink.hits[0]!.x, sink.hits[0]!.z]).toEqual([5, 6]);
   });
 });
@@ -260,14 +266,56 @@ describe("given a car that lands", () => {
   });
 });
 
+describe("given a contact on one part of a car", () => {
+  const struck = (part: MaterialId, riseM = 0.6): SoundMat[] => {
+    const { sink, cars, feed, frame } = setup();
+    cars[0]!.part = part;
+    cars[0]!.riseM = riseM;
+    feed.pair(cars[0]!, cars[1]!, pairHit(14));
+    frame();
+    return [sink.hits[0]!.a, sink.hits[0]!.b];
+  };
+
+  it("when it is a body panel, a door or a painted, black or satin plastic bumper, then it sounds as fibreglass", () => {
+    for (const part of [MAT.CAR_PAINT, MAT.BUMPER_PAINTED, MAT.BUMPER_BLACK, MAT.BUMPER_SATIN]) expect(struck(part)[0], `material ${part}`).toBe("fibreglass");
+  });
+
+  it("when it is a chrome bumper (a muscle car's or a pickup's), then it sounds as steel, and the other car's panel as fibreglass", () => {
+    expect(struck(MAT.BUMPER_CHROME)).toEqual(["steel", "fibreglass"]);
+  });
+
+  it("when it is a wheel, or anything under the floor pan, then it sounds as steel", () => {
+    expect(struck(MAT.TYRE)[0], "a wheel").toBe("steel");
+    expect(struck(MAT.CAR_PAINT, 0.1)[0], "the underbody").toBe("steel");
+    expect(struck(MAT.CAR_PAINT, 0.2)[0], "just over the floor pan").toBe("fibreglass");
+  });
+
+  it("when a car meets a wall head on, then its bumper's material sounds, and the wall's contact height the sim gives is not read", () => {
+    const { sink, cars, feed, frame } = setup();
+    cars[0]!.part = MAT.BUMPER_CHROME;
+    cars[0]!.riseM = 0.6;
+    feed.wall(cars[0]!, 12, 5, 0, 6, "concrete");
+    frame();
+    expect([sink.hits[0]!.a, sink.hits[0]!.b]).toEqual(["steel", "concrete"]);
+  });
+
+  it("when a car slides on a wall with its panel, then the scrape is fibreglass on the wall: the two panels of two cars scratch, the wall grinds", () => {
+    const { sink, cars, feed, frame } = setup();
+    cars[0]!.velocity.set(0, 0, 4);
+    feed.wall(cars[0]!, 3, 0, 0, 0, "concrete");
+    frame();
+    expect([sink.scrapes[0]!.a, sink.scrapes[0]!.b]).toEqual(["fibreglass", "concrete"]);
+  });
+});
+
 describe("given a car that lies on its roof", () => {
-  it("when it slides at 6 m/s, then its body scrapes the ground every frame, steel on the surface, and stops when it stops", () => {
+  it("when it slides at 6 m/s, then its body scrapes the ground every frame, fibreglass (its roof) on the surface, and stops when it stops", () => {
     const { sink, cars, frame } = setup();
     cars[0]!.group.matrixWorld.elements[5] = -1;
     cars[0]!.velocity.set(6, 0, 0);
     for (let f = 0; f < 5; f++) frame();
     expect(sink.scrapes.length, "scrapes in five frames").toBe(5);
-    expect(sink.scrapes[0]!.a).toBe("steel");
+    expect(sink.scrapes[0]!.a).toBe("fibreglass");
     expect(sink.scrapes[0]!.speed).toBe(6);
     cars[0]!.velocity.set(0, 0, 0);
     for (let f = 0; f < 4; f++) frame();

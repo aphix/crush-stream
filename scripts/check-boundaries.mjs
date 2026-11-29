@@ -90,7 +90,7 @@ const HOT = {
   "src/game/engine/world-step.ts": ["stepWorld"],
   "src/game/engine/engine-race.ts": ["drive", "step", "credit", "collide", "courseHit"],
   "src/game/engine/engine-race-field.ts": ["drain", "shootProp", "propMet", "nearestProp", "heardMaterial", "colliderGap", "inTunnel"],
-  "src/game/engine/engine-audio-feed.ts": ["pair", "wall", "frame", "slot", "touch", "enqueue", "scanCars", "scanPanes", "indexOf", "play", "scrapeSliding"],
+  "src/game/engine/engine-audio-feed.ts": ["pair", "wall", "frame", "slot", "touch", "enqueue", "scanCars", "scanPanes", "indexOf", "play", "scrapeSliding", "bodyMat"],
   "src/game/engine/engine-audio-cues.ts": ["frame", "coursePlace", "hourOfDay", "derbyBoxMat"],
   "src/game/scenes/lawn-guard.ts": ["step", "alert", "moveGuards", "faceToward", "runOver", "intruder", "inSights", "fire", "shooter"],
   "src/game/scenes/figure-strike.ts": ["runsDown", "inCarFrame"],
