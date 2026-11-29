@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { AmbientBed } from "./ambient-bed.ts";
 import { audibleImpulse, BUS_FULL, busGain, ceilingCurve, CrashDuck, DUCK, duckGain, engineBusGain, engineDuck, GLUE_TRIM, HitMix, MASTER_GLUE, MASTER_LIMITER, musicGain, REVERB, reverbImpulse, SEND, SHOT, slowmoCutoff, TRIM_SLIDER, VOICES, VoiceBudget, type Volumes } from "./audio-mix.ts";
+import type { SkidMarks } from "./engine-marks.ts";
 import { type HitEvent, HitSound, type SoundMat } from "./hit-sound.ts";
 import { bandpass, lowpass, MotorSound } from "./motor-sound.ts";
 import { MusicPlayer } from "./music.ts";
@@ -85,6 +86,8 @@ export class GameAudio {
   private ui: Pick<UiSound, "play" | "dispose"> | null = null;
   private motor: Pick<MotorSound, "update" | "playerLevel" | "releaseVoices" | "dispose"> | null = null;
   private tyres: TyreSound | null = null;
+  /** The wheel state the skid marks read each frame (`SkidMarks.wheels`): what the tyre voices follow. */
+  private readonly wheels: SkidMarks["wheels"];
   private music: MusicPlayer | null = null;
   /** The gunshots' decaying noise burst, filled once per context. */
   private noise: AudioBuffer | null = null;
@@ -117,8 +120,9 @@ export class GameAudio {
     }
   };
 
-  constructor(camera: THREE.PerspectiveCamera, desktop: boolean) {
+  constructor(camera: THREE.PerspectiveCamera, desktop: boolean, wheels: SkidMarks["wheels"]) {
     this.camera = camera;
+    this.wheels = wheels;
     this.desktop = desktop;
     this.hitMix = new HitMix(desktop ? VOICES.hitsDesktop : VOICES.hitsPhone);
     this.duck = this.hitMix.duck;
@@ -212,7 +216,7 @@ export class GameAudio {
     this.musicBus = musicBus;
     const motor = new MotorSound(voiceSlots(this.desktop));
     this.motor = motor;
-    this.tyres = new TyreSound(context, engineBus);
+    this.tyres = new TyreSound(context, engineBus, listener, this.wheels.slip.length >> 2);
     this.hits = new HitSound(context, hitBus, this.desktop);
     this.ambient = new AmbientBed(context, ambientBus);
     this.ui = new UiSound(context, uiBus);
@@ -282,16 +286,16 @@ export class GameAudio {
   /**
    * The per-frame seam (the engine calls it with audio on): moves the engine voices, the hit voices and the ambient bed, and on each voice tick sets the engine
    * bus (silent while `live` is false), the slow-mo lowpass from `rate`, and the music's duck under the player's engine; the crash duck follows its own level.
-   * `cars` are the ones drawn (the reel's, while it plays); `priority` is the car that always has a voice, and the one whose tyres squeal and land.
+   * `cars` are the ones drawn (the reel's, while it plays); `priority` is the car that always has a voice, and the one whose tyres squeal and land; `wheelsRead`: `cars` are the cars the skid marks read (their wheel state is car x 4 + wheel), so every car's tyres sound; false for a replay's cars.
    */
-  frame(dt: number, cars: readonly DeformableCar[], priority: DeformableCar | null, rate: number, live: boolean, scene: AmbientScene, firstPerson = false): void {
+  frame(dt: number, cars: readonly DeformableCar[], priority: DeformableCar | null, rate: number, live: boolean, scene: AmbientScene, firstPerson = false, wheelsRead = false): void {
     const context = this.context;
     const motor = this.motor;
     if (!context || !motor || !this.engineBus || !this.slowmoFilter || !this.musicBus) return;
     const pauseChanged = live !== this.live;
     this.live = live;
     this.duck.step(dt);
-    this.tyres?.frame(dt, priority);
+    this.tyres?.frame(dt, cars, priority, firstPerson, this.camera, this.wheels, wheelsRead);
     const at = this.camera.matrixWorld.elements;
     this.hits?.frame(dt, at[12]!, at[13]!, at[14]!);
     this.ambient?.set(scene.place, scene.hour, scene.speed, scene.indoors);

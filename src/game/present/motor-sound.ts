@@ -11,18 +11,18 @@ import { VoicePool } from "./motor-voices.ts";
 const WORKLET_URL = `${import.meta.env?.BASE_URL ?? "/"}audio/motor-worklet.js`;
 const PROCESSOR_NAME = "engine-sound-processor";
 const FALLBACK_WAVE = "sawtooth";
-const PANNING_MODEL = "equalpower";
-const DISTANCE_MODEL = "inverse";
+export const PANNING_MODEL = "equalpower";
+export const DISTANCE_MODEL = "inverse";
 const FILTER_TYPE = "lowpass";
 /** The engine voices' parameters update at this rate (positions every frame): a 1/30 s tick keeps `setTargetAtTime` events few. */
 const AUDIO_TICK_S = 1 / 30;
 /** A car farther than this (m) from the camera is never given a voice, unless it is the priority car. */
-const VOICE_MAX_DISTANCE = 70;
+export const VOICE_MAX_DISTANCE = 70;
 /** A car that already holds a voice keeps it out to this (m): a car dithering around 70 m would otherwise swap its slot every few frames. */
 const VOICE_KEEP_DISTANCE = 77;
 /** Panner: full level inside 6 m (the chase camera sits about that far behind the player's car), `inverse` rolloff 2 beyond (a car 12 m out is -9.5 dB, 20 m -15 dB), silent past `VOICE_MAX_DISTANCE`. HRTF costs too much on phones. */
-const REF_DISTANCE = 6;
-const ROLLOFF_FACTOR = 2;
+export const REF_DISTANCE = 6;
+export const ROLLOFF_FACTOR = 2;
 /** A slot that changes car fades its voice out this long (s) before the new car's tuning is posted. */
 const SWAP_FADE_S = 0.12;
 /** Time constant (s) of every voice parameter ramp. */
