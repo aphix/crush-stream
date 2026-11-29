@@ -141,7 +141,7 @@ run it through `scripts/with-app-env.mjs`. `npm run build` then `npm run preview
 | `npm run bench`, `npm run sweep` | JS kernel timings; the squash × buckle crash sweep ([`docs/CRUSH_CALIBRATION.md`](docs/CRUSH_CALIBRATION.md)) |
 | `node scripts/bench-browser.mjs` | real-browser frame bench ([`docs/PERF_BENCH.md`](docs/PERF_BENCH.md)) |
 | `node scripts/headless-frame.mjs` | a derby frame drawn by the real engine in node, no browser: a PNG plus its draw counts and link failures, for shots and before/after diffs; not a frame-time bench ([`docs/TOOLCHAIN.md`](docs/TOOLCHAIN.md)) |
-| `npm run build:kernel`, `npm run build:motor`, `npm run bake:env` | rebuild the WASM skin kernel, the engine-sound worklet and the baked environment map |
+| `npm run build:kernel`, `npm run build:engine`, `npm run build:motor`, `npm run bake:env` | rebuild the WASM skin kernel, the WASM engine-sound kernel (`build:motor` then embeds it in the worklet) and the baked environment map |
 
 [`AGENTS.md`](AGENTS.md) has the contributor rules these checks serve.
 
@@ -173,7 +173,7 @@ The papers behind the solver, each with an analysis note and the cross-paper fin
 
 - Music: four NoCopyrightSounds releases (Aspyer, Luke Alexander, Syntact, MANSHN), credited in the game's Credits dialog (`?`
   in the key list) from `public/music/manifest.json`. The mp3s are not in this repository.
-- Engine sound: the [engine-sound-generator](https://github.com/Antonio-R1/EngineSoundGenerator) worklet, MIT
+- Engine sound: a Rust port of the [engine-sound-generator](https://github.com/Antonio-R1/EngineSoundGenerator) model (its worklet before), MIT
   ([`kernels/motor/LICENSE`](kernels/motor/LICENSE)).
 - Ultra textures and sky: [Poly Haven](https://polyhaven.com/license), CC0; the four sets are named in `src/game/present/ultra/ultra.ts`.
 - Worn-concrete detail map on High and Ultra: "Concrete Floor Worn 02" by Dimitrios Savva, [Poly Haven](https://polyhaven.com/a/concrete_floor_worn_02), CC0; packed by `scripts/pack-concrete-detail.mjs` into `public/materials/concrete-detail.webp`.

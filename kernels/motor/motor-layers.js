@@ -1,26 +1,18 @@
 
-// Voice layers on top of the wasm generator's three channels: the body thump every firing strikes, load-driven shaping of exhaust and intake,
-// induction whine, off-load pops and the gear-shift thump. Plain classes; process() allocates nothing (configure() builds a fixed-shape tuning per retune).
+// Voice layers on top of the kernel's three channels: induction whine, off-load pops, the gear-shift thump and a peak limiter.
+// What the kernel models itself (load, the firing, the block's thump, the parts that break) is not here. Plain classes; process() allocates nothing.
 
 // The context's rate, read once: a global lookup per sample is slow in a worklet.
 const SR = sampleRate;
 // Lexical bindings, not global lookups: the per-sample code calls these millions of times a second.
 const m_sin = Math.sin, m_sqrt = Math.sqrt, m_cos = Math.cos, m_exp = Math.exp, m_floor = Math.floor, m_max = Math.max, m_min = Math.min;
 const TWO_PI = Math.PI * 2;
-// The generator's channels swing about this far; the shapers treat it as full scale.
-const SHAPER_REF = 2;
-// Body thump strength at no load, as a share of full load.
-const IDLE_KICK = 0.45;
-// The thump's offset follower (s): about 8 Hz, well under any body frequency.
-const OFFSET_TAU_S = 0.02;
+// The kernel's channels swing about this far; the limiter treats it as full scale.
+const LIMIT_REF = 2;
 // An envelope under this is silence: it is zeroed (no subnormals) and its oscillator is not run.
 const SILENT = 1e-6;
 const POP_TAU_S = 0.014;
 const POP_RESONANCE = 0.92;
-// The exhaust crack's decay, the sharpness of its resonance, and the level that makes a unit of `barkGain` as loud as a unit of thump.
-const BARK_TAU_S = 0.007;
-const BARK_RESONANCE = 0.9;
-const BARK_MAKEUP = 0.7;
 // A lift needs the load to have been above ARM and then fall under FIRE.
 const LIFT_ARM = 0.7;
 const LIFT_FIRE = 0.45;
@@ -32,7 +24,6 @@ const BLOWOFF_FLUTTER_HZ = 17;
 const CLICK_TAU_S = 0.008;
 const SHIFT_DROP = 0.6;
 const SHIFT_BELOW_S = 0.02;
-const SUCK_SMOOTH = 0.12;
 
 const softClip = (x) => {
    if (x > 3) return 1;
@@ -68,26 +59,8 @@ class Noise {
 // The class tuning as a plain object of fixed shape: a message's own object has dozens of properties and reads slowly.
 class Tuning {
    constructor (d) {
-      this.cylinders = d.cylinders;
       this.idleRpm = d.idleRpm;
       this.redlineRpm = d.redlineRpm;
-      this.bodyHz = d.bodyHz;
-      this.bodyTauS = d.bodyTauS;
-      this.bodyGain = d.bodyGain;
-      this.blockDrive = d.blockDrive;
-      this.blockDriveLoad = d.blockDriveLoad;
-      this.lope = d.lope;
-      this.exhaustGain = d.exhaustGain;
-      this.exhaustGainLoad = d.exhaustGainLoad;
-      this.exhaustDrive = d.exhaustDrive;
-      this.exhaustDriveLoad = d.exhaustDriveLoad;
-      this.intakeGain = d.intakeGain;
-      this.intakeGainLoad = d.intakeGainLoad;
-      this.intakeDrive = d.intakeDrive;
-      this.intakeDriveLoad = d.intakeDriveLoad;
-      this.suckGain = d.suckGain;
-      this.barkGain = d.barkGain;
-      this.barkHz = d.barkHz;
       this.whineHz = d.whineHz;
       this.whineSpan = d.whineSpan;
       this.whineCrank = d.whineCrank;
@@ -106,9 +79,9 @@ class Tuning {
    }
 }
 
-// out = REF*softClip(k1*x)/sqrt(drive) with k1 = drive*gain/REF and k2 = REF/sqrt(drive): the load's gain and drive, worked out once a block.
-const squash = (x, k1, k2) => {
-   return k2*softClip (k1*x);
+// A peak limiter: linear for the kernel's usual swing, a soft knee toward `LIMIT_REF` above it.
+const limit = (x) => {
+   return LIMIT_REF*softClip (x/LIMIT_REF);
 };
 
 // A two-pole resonance: noise in, a ringing band out.
@@ -129,82 +102,6 @@ class Resonator {
       this.y2 = this.y1;
       this.y1 = y;
       return y;
-   }
-}
-
-// The block's thump: every firing strikes a resonance at the body frequency, which rings on between strikes. Uneven cylinders (`lope`) put the
-// engine's half orders into the strikes, so the lump is there at idle and a low rumble stays under a screaming engine (a strike that restarted
-// its sine left nothing under the firing frequency).
-class FiringBody {
-   constructor () {
-      this.phase = 0;
-      this.lastStrike = 0;
-      this.struck = 0;
-      this.kick = 0;
-      this.offset = 0;
-      this.y1 = 0;
-      this.y2 = 0;
-      this.cylinderGain = new Float64Array (16).fill (1);
-   }
-
-   configure (c) {
-      this.c = c;
-      let radius = decayPerSample (c.bodyTauS);
-      let w = TWO_PI*c.bodyHz/SR;
-      // y[n] = a1 y[n-1] - a2 y[n-2] + strikeGain x[n-1]: a unit strike rings as radius^n sin(w n), from zero (no click).
-      this.a1 = 2*radius*m_cos (w);
-      this.a2 = radius*radius;
-      this.strikeGain = radius*m_sin (w);
-      // A steady train of strikes leaves an offset under the ring: a slow follower takes it out.
-      this.offsetRate = 1 - decayPerSample (OFFSET_TAU_S);
-      for (let k = 0; k < 16; k++) this.cylinderGain[k] = 1 - c.lope*0.5*(1 + m_sin (k*2.399));
-   }
-
-   tick (firingHz, load) {
-      let c = this.c;
-      this.lastStrike = 0;
-      this.phase += firingHz/SR;
-      let kick = 0;
-      if (this.phase >= 1) {
-         this.phase -= m_floor (this.phase);
-         this.struck = (this.struck + 1) % m_max (1, m_min (16, c.cylinders));
-         this.lastStrike = this.cylinderGain[this.struck];
-         kick = this.lastStrike*c.bodyGain*(IDLE_KICK + (1 - IDLE_KICK)*load);
-      }
-      let y = this.a1*this.y1 - this.a2*this.y2 + this.strikeGain*this.kick;
-      this.kick = kick;
-      // Rung out: zeroed, so a parked engine leaves no subnormals.
-      if (y*y + this.y1*this.y1 < SILENT*SILENT) y = 0;
-      this.y2 = this.y1;
-      this.y1 = y;
-      this.offset += this.offsetRate*(y - this.offset);
-      if (this.offset < SILENT && this.offset > -SILENT) this.offset = 0;
-      return y - this.offset;
-   }
-}
-
-// The exhaust's crack at every firing: a short burst of noise through a resonance, harder on the pedal, locked to the firing like the thump.
-class ExhaustBark {
-   constructor () {
-      this.env = 0;
-      this.ring = new Resonator ();
-   }
-
-   configure (c) {
-      this.c = c;
-      this.decay = decayPerSample (BARK_TAU_S);
-      this.ring.configure (c.barkHz, BARK_RESONANCE);
-   }
-
-   // `strike` is the firing's strength (0 between firings).
-   tick (strike, load, noise) {
-      if (strike > 0) this.env = this.c.barkGain*strike*load*m_sqrt (load);
-      this.env *= this.decay;
-      if (this.env < SILENT) {
-         this.env = 0;
-         return 0;
-      }
-      return this.env*BARK_MAKEUP*this.ring.run (noise);
    }
 }
 
@@ -375,42 +272,25 @@ class VoiceLayers {
    constructor () {
       this.c = null;
       this.noise = new Noise (0x9e3779b9);
-      this.body = new FiringBody ();
       this.induction = new Induction ();
       this.offLoad = new OffLoad ();
-      this.bark = new ExhaustBark ();
       this.shift = new ShiftThump ();
       this.liftDetector = new LiftDetector ();
-      this.suck = 0;
-      this.ik1 = this.ik2 = this.ok1 = this.ok2 = this.bk1 = this.bk2 = 0;
-      this.breathK = this.overrun = this.load = this.revs = 0;
+      this.overrun = this.load = this.revs = 0;
    }
 
    configure (d) {
       let c = new Tuning (d);
       this.c = c;
-      this.body.configure (c);
       this.induction.configure (c);
       this.offLoad.configure (c);
-      this.bark.configure (c);
       this.shift.configure (c);
    }
 
-   // The pedal's load shapes the saturators and the breath: worked out once a block, as the load moves slowly against 128 samples.
+   // The pedal's load and the revs moves slowly against 128 samples: worked out once a block.
    prepare (load, revs) {
-      let c = this.c;
       this.load = load;
       this.revs = revs;
-      let drive = c.intakeDrive + c.intakeDriveLoad*load;
-      this.ik1 = drive*(c.intakeGain + c.intakeGainLoad*load)/SHAPER_REF;
-      this.ik2 = SHAPER_REF/m_sqrt (drive);
-      drive = c.exhaustDrive + c.exhaustDriveLoad*load;
-      this.ok1 = drive*(c.exhaustGain + c.exhaustGainLoad*load)/SHAPER_REF;
-      this.ok2 = SHAPER_REF/m_sqrt (drive);
-      drive = c.blockDrive + c.blockDriveLoad*load;
-      this.bk1 = drive/SHAPER_REF;
-      this.bk2 = SHAPER_REF/m_sqrt (drive);
-      this.breathK = c.suckGain*load*m_sqrt (load)*(0.3 + 0.7*revs);
       this.overrun = clamp01 ((OVERRUN_LOAD - load)/OVERRUN_LOAD)*clamp01 ((revs - OVERRUN_REVS)/OVERRUN_REVS);
    }
 
@@ -428,17 +308,10 @@ class VoiceLayers {
    }
 
    sample (intake, block, outlet, i, rpm) {
-      let c = this.c;
       let white = this.noise.next ();
       let grit = this.noise.next ();
-      let breath = 0;
-      if (this.breathK !== 0) {
-         this.suck += SUCK_SMOOTH*(white - this.suck);
-         breath = this.breathK*this.suck;
-      }
-      intake[i] = squash (intake[i], this.ik1, this.ik2) + breath + this.induction.tick (rpm, this.revs, this.load, grit);
-      // The thump is added after the block's shaper: through it, the thump's own low tone was clipped into a buzz of harmonics.
-      block[i] = squash (block[i] + this.shift.tick (white), this.bk1, this.bk2) + this.body.tick (rpm/60*c.cylinders/2, this.load);
-      outlet[i] = squash (outlet[i], this.ok1, this.ok2) + this.bark.tick (this.body.lastStrike, this.load, grit) + this.offLoad.tick (this.overrun, this.liftDetector.window, grit, this.noise.next ());
+      intake[i] = limit (intake[i] + this.induction.tick (rpm, this.revs, this.load, grit));
+      block[i] = limit (block[i] + this.shift.tick (white));
+      outlet[i] = limit (outlet[i] + this.offLoad.tick (this.overrun, this.liftDetector.window, grit, this.noise.next ()));
    }
 }

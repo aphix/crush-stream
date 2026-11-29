@@ -59,7 +59,7 @@ describe("given an engine's loudness over its whole rev and pedal range", () => 
 describe("given each vehicle class's engine voice at every rev and pedal position, with the engine's loudness law applied", () => {
   for (const cls of VEHICLE_CLASS_IDS) {
     it(`when the ${cls} runs through revs and loads, then its level follows the law and stays inside the caps`, async () => {
-      const byLoad = await Promise.all(LOADS.map((load) => voiceLevels(cls, "healthy", REVS, load)));
+      const byLoad = await Promise.all(LOADS.map((load) => voiceLevels(cls, REVS, load)));
       const redline = byLoad.at(-1)!.at(-1)!;
       expect(redline.peak >= REDLINE_PEAK_MIN && redline.peak <= REDLINE_PEAK_MAX, `${cls} redline peak ${redline.peak.toFixed(3)}`).toBeTruthy();
       for (let i = 0; i < REVS.length; i++) {

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
-import { REV_IDLE, VEHICLE_CLASS_IDS, type VehicleClassId } from "../vehicle/vehicle-classes.ts";
+import { REV_IDLE, type VehicleClassId } from "../vehicle/vehicle-classes.ts";
 import { distanceCutoff, dspTone, type DspTone, PERSPECTIVE_NAMES, PERSPECTIVES, perspectiveFor, perspectiveGains, SHIFT_CUT_S, SHIFT_GAP_S, shiftKind, shiftStrength } from "./motor-layers.ts";
 import { type BlockPlan, bandEnergy, peakRms, renderVoice } from "./motor-render.test-util.ts";
 import { BLOCK, SAMPLE_RATE } from "./motor-level.test-util.ts";
@@ -12,7 +12,7 @@ const db = (x: number): number => 20 * Math.log10(x + 1e-12);
 
 /** The two renders `a` and `b` of one voice (same wasm noise, same layer noise), subtracted: what the tuning that differs between them adds. */
 async function added(cls: VehicleClassId, blocks: number, plan: (block: number) => BlockPlan, tune: Partial<DspTone>, without: Partial<DspTone>): Promise<Float32Array> {
-  const [a, b] = [await renderVoice(cls, "healthy", blocks, plan, tune), await renderVoice(cls, "healthy", blocks, plan, without)];
+  const [a, b] = [await renderVoice(cls, blocks, plan, tune), await renderVoice(cls, blocks, plan, without)];
   return a.map((v, i) => v - b[i]!);
 }
 
@@ -41,15 +41,15 @@ describe("given the voice layers' tuning and the worklet that reads it", () => {
   it("when the worklet's reads are compared with the tuning's fields, then each field is read by name and each name read is a field", () => {
     const source = readFileSync(new URL("../../../kernels/motor/motor-layers.js", import.meta.url), "utf8");
     const read = new Set([...source.matchAll(/\b[cd]\.([a-zA-Z]+)/g)].map((m) => m[1]!));
-    expect([...read].sort().join()).toBe(Object.keys(dspTone("sedan", "healthy", 4, 850, 6000)).sort().join());
+    expect([...read].sort().join()).toBe(Object.keys(dspTone("sedan", 850, 6000)).sort().join());
   });
 
-  it("when the classes are compared, then the heavy ones thump lower and longer than the light ones, and only the sporty ones pop", () => {
-    const body = (cls: VehicleClassId): DspTone => dspTone(cls, "healthy", 4, 800, 6000);
-    expect(body("monster").bodyHz, "monster under truck").toBeLessThan(body("truck").bodyHz);
-    expect(body("truck").bodyHz, "truck under sedan").toBeLessThan(body("sedan").bodyHz);
-    expect(body("sedan").bodyHz, "sedan under hatch").toBeLessThan(body("hatch").bodyHz);
-    expect(body("monster").bodyTauS, "monster rings longer than hatch").toBeGreaterThan(body("hatch").bodyTauS);
+  it("when the classes are compared, then the heavy ones shift lower and longer than the light ones, and only the sporty ones pop", () => {
+    const body = (cls: VehicleClassId): DspTone => dspTone(cls, 800, 6000);
+    expect(body("monster").shiftHz, "monster under truck").toBeLessThan(body("truck").shiftHz);
+    expect(body("truck").shiftHz, "truck under sedan").toBeLessThan(body("sedan").shiftHz);
+    expect(body("sedan").shiftHz, "sedan under hatch").toBeLessThan(body("hatch").shiftHz);
+    expect(body("monster").shiftTauS, "monster rings longer than hatch").toBeGreaterThan(body("hatch").shiftTauS);
     expect(body("muscle").burbleRate, "muscle pops").toBeGreaterThan(5);
     expect(body("hatch").burbleRate, "hatch pops").toBeGreaterThan(5);
     expect(body("truck").burbleRate, "truck does not").toBe(0);
@@ -57,13 +57,6 @@ describe("given the voice layers' tuning and the worklet that reads it", () => {
     expect(body("hatch").blowoffGain, "hatch blows off").toBeGreaterThan(0);
     expect(body("sedan").whineGain, "sedan has no induction").toBe(0);
     expect(body("muscle").whineCrank, "muscle's whine follows the crank").toBeGreaterThan(0);
-  });
-
-  it("when an engine is damaged, then its whine weakens and it backfires more", () => {
-    const healthy = dspTone("hatch", "healthy", 4, 800, 6000);
-    const limping = dspTone("hatch", "limping", 4, 800, 6000);
-    expect(limping.whineGain).toBeLessThan(healthy.whineGain);
-    expect(limping.burbleRate).toBeGreaterThan(healthy.burbleRate);
   });
 });
 
@@ -118,7 +111,7 @@ describe("given the gear shift", () => {
 
   it("when the trigger rises at block 150 of a steady engine, then nothing is added before it and a thump low in the band follows", async () => {
     const plan = (): BlockPlan => ({ rev: 0.6, load: 1 });
-    const [steady, shifted] = [await renderVoice("sedan", "healthy", 400, plan), await renderVoice("sedan", "healthy", 400, (b) => ({ ...plan(), shift: b >= 150 && b < 160 ? 1 : 0 }))];
+    const [steady, shifted] = [await renderVoice("sedan", 400, plan), await renderVoice("sedan", 400, (b) => ({ ...plan(), shift: b >= 150 && b < 160 ? 1 : 0 }))];
     const thump = shifted.map((v, i) => v - steady[i]!);
     expect(peakRms(thump.subarray(0, 150 * BLOCK)).peak, "before the trigger").toBe(0);
     const after = thump.subarray(150 * BLOCK, 150 * BLOCK + 8192);
@@ -132,7 +125,7 @@ describe("given the gear shift", () => {
     const still = (): BlockPlan => ({ rev: 0.6, load: 1 });
     const lengths: number[] = [];
     for (const cls of ["truck", "hatch"] as const) {
-      const [on, off] = [await renderVoice(cls, "healthy", 400, shifting), await renderVoice(cls, "healthy", 400, still)];
+      const [on, off] = [await renderVoice(cls, 400, shifting), await renderVoice(cls, 400, still)];
       const thump = on.map((v, i) => v - off[i]!).subarray(150 * BLOCK);
       let ring = 0;
       for (let i = 0; i < thump.length; i += 64) if (Math.abs(thump[i]!) > 0.002) ring = i;
@@ -140,53 +133,6 @@ describe("given the gear shift", () => {
     }
     expect(lengths[0]!, "truck rings longer").toBeGreaterThan(lengths[1]!);
   });
-});
-
-describe("given the firing-locked body thump", () => {
-  for (const rev of [0.4, 0.8]) {
-    it(`when only the thump is heard at dial ${rev}, then the signal repeats at the firing period`, async () => {
-      const cls = "sedan";
-      const base = { lope: 0, blockDrive: 1, blockDriveLoad: 0 };
-      const x = await added(cls, 500, () => ({ rev, load: 1 }), { ...base, bodyGain: 1 }, { ...base, bodyGain: 0 });
-      const cylinders = 4;
-      const period = (SAMPLE_RATE * 120) / (motorRpm(cls, rev, 1) * cylinders);
-      const tail = x.subarray(x.length - 16384);
-      const correlation = (lag: number): number => {
-        let ab = 0;
-        let aa = 0;
-        for (let i = 0; i + lag < tail.length; i++) {
-          ab += tail[i]! * tail[i + lag]!;
-          aa += tail[i]! * tail[i]!;
-        }
-        return ab / aa;
-      };
-      expect(correlation(Math.round(period)), "at the firing period").toBeGreaterThan(0.9);
-      expect(correlation(Math.round(period * 0.7)), "off the period").toBeLessThan(0.7);
-    });
-  }
-});
-
-describe("given the exhaust's crack at every firing", () => {
-  it("when the sedan runs at dial 0.6, then the crack is silent off the pedal, rings in the mids on it, and grows with the pedal", async () => {
-    const crack = (load: number) => added("sedan", 500, () => ({ rev: 0.6, load }), {}, { barkGain: 0 });
-    expect(peakRms(await crack(0)).peak, "off the pedal").toBe(0);
-    const [half, full] = [await crack(0.5), await crack(1)];
-    const [sub, , mid, , air] = bandEnergy(full);
-    expect(mid, "mids over sub").toBeGreaterThan(sub! + 6);
-    expect(mid, "mids over air").toBeGreaterThan(air! + 6);
-    expect(db(rms(full, 0, full.length)) - db(rms(half, 0, half.length)), "wide open over half pedal (dB)").toBeGreaterThan(3);
-  });
-});
-
-describe("given the load", () => {
-  for (const cls of VEHICLE_CLASS_IDS) {
-    it(`when the ${cls} is held at mid revs on and off the pedal, then the pedal adds at least 1.5 dB between 250 Hz and 4 kHz: the saturation and the breath`, async () => {
-      const [off, on] = [await renderVoice(cls, "healthy", 600, () => ({ rev: 0.5, load: 0 })), await renderVoice(cls, "healthy", 600, () => ({ rev: 0.5, load: 1 }))];
-      const [, , midOff, upperOff] = bandEnergy(off);
-      const [, , midOn, upperOn] = bandEnergy(on);
-      expect(Math.max(midOn - midOff, upperOn - upperOff), `${cls} 250 Hz-4 kHz (${(midOn - midOff).toFixed(1)}, ${(upperOn - upperOff).toFixed(1)} dB)`).toBeGreaterThan(1.5);
-    });
-  }
 });
 
 describe("given a lift off the pedal at high revs", () => {
@@ -202,7 +148,7 @@ describe("given a lift off the pedal at high revs", () => {
   for (const cls of ["sedan", "truck", "suv"] as const) {
     it(`when the ${cls} lifts, then it has no more than the faintest crackle`, async () => {
       const x = await added(cls, 700, lift(0.75, 150), {}, { burbleRate: 0, popGain: 0 });
-      const tuning = dspTone(cls, "healthy", 4, 800, 6000);
+      const tuning = dspTone(cls, 800, 6000);
       if (tuning.burbleRate === 0) expect(peakRms(x).peak).toBe(0);
       else expect(db(rms(x, 200 * BLOCK, 700 * BLOCK))).toBeLessThan(-45);
     });
@@ -221,7 +167,7 @@ describe("given a lift off the pedal at high revs", () => {
 describe("given the induction whine", () => {
   it("when the muscle car's supercharger runs at 0.8 dial, then its whine sits at the crank's frequency times the supercharger's ratio", async () => {
     const x = await added("muscle", 600, () => ({ rev: 0.8, load: 1 }), {}, { whineGain: 0 });
-    const tuning = dspTone("muscle", "healthy", 4, 800, 6000);
+    const tuning = dspTone("muscle", 800, 6000);
     const expected = (tuning.whineCrank * motorRpm("muscle", 0.8, 1)) / 60;
     expect(Math.abs(strongestLine(x, 300, 4000) / expected - 1), `strongest line against ${expected.toFixed(0)} Hz`).toBeLessThan(0.03);
   });
@@ -240,30 +186,8 @@ describe("given the induction whine", () => {
 describe("given the loudest moment of the loudest class", () => {
   it("when the monster is at its redline, wide open, with a shift thump struck, then the voice peaks under -6 dBFS", async () => {
     for (const rev of [REV_IDLE, 0.6, 1]) {
-      const x = await renderVoice("monster", "healthy", 400, (block) => ({ rev, load: 1, shift: block >= 150 && block < 160 ? 1 : 0 }));
+      const x = await renderVoice("monster", 400, (block) => ({ rev, load: 1, shift: block >= 150 && block < 160 ? 1 : 0 }));
       expect(peakRms(x).peak, `monster at dial ${rev} (linear)`).toBeLessThanOrEqual(0.5);
     }
   });
-});
-
-describe("given the body thump, a low resonance every firing strikes, and a redline held on the pedal", () => {
-  const redline = (): BlockPlan => ({ rev: 1, load: 1 });
-  /** The voice with its saturators linear and its noise layers off (the whine stays: it is a tone the class is meant to have). */
-  const PLAIN: Partial<DspTone> = { barkGain: 0, suckGain: 0, popGain: 0, blockDriveLoad: 0, exhaustDriveLoad: 0, intakeDriveLoad: 0 };
-
-  for (const cls of ["muscle", "truck"] as const) {
-    it(`when the ${cls} (a lumpy engine) is heard with and without its thump, then the thump adds at least 3 dB under 80 Hz: the half orders ring under a firing frequency far above it`, async () => {
-      const [low] = bandEnergy(await renderVoice(cls, "healthy", 600, redline));
-      const [bare] = bandEnergy(await renderVoice(cls, "healthy", 600, redline, { bodyGain: 0 }));
-      expect(low! - bare!, `${cls} 20-80 Hz, with the thump over without (dB)`).toBeGreaterThan(3);
-    });
-  }
-
-  for (const cls of VEHICLE_CLASS_IDS) {
-    it(`when the ${cls} is heard with its layers and with them plain, then the layers add under 3 dB between 1 and 4 kHz: no buzz over the engine`, async () => {
-      const upper = bandEnergy(await renderVoice(cls, "healthy", 600, redline))[3]!;
-      const plain = bandEnergy(await renderVoice(cls, "healthy", 600, redline, PLAIN))[3]!;
-      expect(upper - plain, `${cls} 1-4 kHz, layers over plain (dB)`).toBeLessThan(3);
-    });
-  }
 });

@@ -1,7 +1,7 @@
-import { channelGains, MOTOR_OUTPUT_GAIN, motorRpm, toneMessage, toneOptions } from "./motor-tone.ts";
-import { harness, SAMPLE_RATE, BLOCK, SETTLE_BLOCKS } from "./motor-level.test-util.ts";
+import { channelGains, MOTOR_OUTPUT_GAIN, motorRpm, toneMessage } from "./motor-tone.ts";
+import { harness, SAMPLE_RATE, BLOCK, SETTLE_BLOCKS, NOISE_SEED } from "./motor-level.test-util.ts";
 import type { DspTone } from "./motor-layers.ts";
-import type { DamageStage, VehicleClassId } from "../vehicle/vehicle-classes.ts";
+import type { VehicleClassId } from "../vehicle/vehicle-classes.ts";
 
 /** What a voice is told for one block: the dial's revs, the engine load, and a shift trigger (0 none, 0..1 the strength). */
 export interface BlockPlan {
@@ -10,17 +10,18 @@ export interface BlockPlan {
   shift?: number;
 }
 
-/** The voice's raw mono output (the class-tilted sum x `MOTOR_OUTPUT_GAIN`) for `blocks` blocks of `plan(block)`, after the generator's settle time; `tune` overrides the class's layer tuning, `raw` (three arrays) takes the channels before the tilt. */
-export async function renderVoice(cls: VehicleClassId, stage: DamageStage, blocks: number, plan: (block: number) => BlockPlan, tune: Partial<DspTone> = {}, raw?: Float32Array[]): Promise<Float32Array> {
+/** The voice's raw mono output (the class-tilted sum x `MOTOR_OUTPUT_GAIN`) for `blocks` blocks of `plan(block)`, after the kernel's settle time; `tune` overrides the class's layer tuning, `raw` (three arrays) takes the channels before the tilt, `parts` is the engine's parts state (`PART`) the voice runs with. */
+export async function renderVoice(cls: VehicleClassId, blocks: number, plan: (block: number) => BlockPlan, tune: Partial<DspTone> = {}, raw?: Float32Array[], parts?: Float32Array): Promise<Float32Array> {
   const { Processor, scope, ready } = harness;
-  const processor = new Processor({ processorOptions: toneOptions(cls, SAMPLE_RATE) });
+  const processor = new Processor({ processorOptions: { ...toneMessage(cls, SAMPLE_RATE), seed: NOISE_SEED } });
   const out = [new Float32Array(BLOCK), new Float32Array(BLOCK), new Float32Array(BLOCK)];
   const idle = { rpm: new Float32Array(BLOCK), throttle: new Float32Array(BLOCK), shift: new Float32Array(1) };
   await ready;
   processor.process([], out.map((channel) => [channel]), idle);
-  const message = toneMessage(cls, stage, SAMPLE_RATE);
+  const message = { ...toneMessage(cls, SAMPLE_RATE), seed: NOISE_SEED };
   Object.assign(message.dsp, tune);
   processor.port.onmessage?.({ data: message });
+  if (parts) processor.port.onmessage?.({ data: { parts } });
   const tilt = new Float64Array(3);
   channelGains(tilt, cls);
   const mix = new Float32Array(blocks * BLOCK);

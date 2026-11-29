@@ -1,18 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { REV_IDLE, VEHICLE_CLASS_IDS, type VehicleClassId } from "../vehicle/vehicle-classes.ts";
-import { accelLoad, channelGains, damageTone, MOTOR_OUTPUT_GAIN, MOTOR_SOUND_CREDIT, motorLoad, motorRev, motorRpm, TONE_COUNT, toneMessage, toneMessages, toneOptions } from "./motor-tone.ts";
+import { accelLoad, channelGains, cylinderCount, firingHz, KERNEL_CFG, MOTOR_OUTPUT_GAIN, MOTOR_SOUND_CREDIT, motorLoad, motorRev, motorRpm, toneMessage, toneMessages } from "./motor-tone.ts";
 
 const EPS = 1e-9;
 const SAMPLE_RATE = 48000;
 const SEDAN: VehicleClassId = "sedan";
-
-/** The keys the vendored processor reads off a port message (`kernels/motor/motor-processor.js`, `applyMessage`). */
-function processorMessageKeys(): string[] {
-  const source = readFileSync(new URL("../../../kernels/motor/motor-processor.js", import.meta.url), "utf8");
-  const applied = source.slice(source.indexOf("applyMessage (parameters)"), source.indexOf("static get parameterDescriptors"));
-  return [...applied.matchAll(/parameters\["([a-z_]+)"\]/g)].map((m) => m[1]!).sort();
-}
 
 describe("given each vehicle class's engine", () => {
   for (const cls of VEHICLE_CLASS_IDS) {
@@ -73,6 +66,8 @@ describe("given the engine load", () => {
   }
 });
 
+const cfgOf = (cls: VehicleClassId, sampleRate = 44100): number[] => toneMessage(cls, sampleRate).cfg;
+
 describe("given the channel levels ahead of the output gain (the demo's 100% each, tilted per class)", () => {
   const out = new Float64Array(3);
   for (const cls of VEHICLE_CLASS_IDS) {
@@ -81,56 +76,91 @@ describe("given the channel levels ahead of the output gain (the demo's 100% eac
       for (const level of out) expect(level > 0 && level <= 1.5).toBeTruthy();
     });
   }
-  it("when the sedan is tuned, then it is lighter than the demo: the block and the outlet sit under the demo's 100%", () => {
-    channelGains(out, SEDAN);
-    expect(out[1]! < 1 && out[2]! < 1 && out[0]! > 1).toBeTruthy();
-  });
-  it("when the monster is tuned, then its outlet is louder than the sedan's", () => {
-    channelGains(out, SEDAN);
-    const sedan = out[2]!;
-    channelGains(out, "monster");
-    expect(out[2]!).toBeGreaterThan(sedan);
-  });
   it("when the output gain is set, then it is at most the demo's own 10% default (the summed channels swing to +-7: nothing clips them)", () => {
     expect(MOTOR_OUTPUT_GAIN > 0 && MOTOR_OUTPUT_GAIN <= 0.1).toBeTruthy();
   });
 });
 
+describe("given the engines of the classes", () => {
+  const layouts = [
+    { cls: "sedan", cylinders: 4, banks: 1 },
+    { cls: "hatch", cylinders: 4, banks: 1 },
+    { cls: "police", cylinders: 8, banks: 2 },
+    { cls: "muscle", cylinders: 8, banks: 2 },
+    { cls: "truck", cylinders: 8, banks: 2 },
+    { cls: "monster", cylinders: 8, banks: 2 },
+    { cls: "suv", cylinders: 6, banks: 2 },
+  ] as const;
+  for (const c of layouts) {
+    it(`when ${c.cls} is tuned, then it is a ${c.cylinders}-cylinder engine on ${c.banks} collector${c.banks > 1 ? "s" : ""}`, () => {
+      const cfg = cfgOf(c.cls);
+      expect(cylinderCount(c.cls)).toBe(c.cylinders);
+      expect(cfg[KERNEL_CFG.cylinders]).toBe(c.cylinders);
+      expect(cfg[KERNEL_CFG.banks]).toBe(c.banks);
+    });
+    it(`when ${c.cls} runs at 3000 rpm, then it fires ${c.cylinders} x rpm / 120 times a second`, () => {
+      expect(firingHz(c.cls, 3000)).toBe((c.cylinders * 3000) / 120);
+    });
+  }
+  it("when a V8 and an inline four run at the same rpm, then the V8 fires twice as often", () => {
+    expect(firingHz("muscle", 4000) / firingHz("sedan", 4000)).toBe(2);
+  });
+  for (const cls of VEHICLE_CLASS_IDS) {
+    it(`when ${cls} is tuned, then its cylinders fire in a different slot of the cycle each, and every cylinder sits on a bank that exists`, () => {
+      const cfg = cfgOf(cls);
+      const n = cfg[KERNEL_CFG.cylinders]!;
+      const times = Array.from({ length: n }, (_, k) => cfg[KERNEL_CFG.fire + k]!);
+      expect(new Set(times).size, "distinct firing times").toBe(n);
+      for (const t of times) expect(t >= 0 && t < 1, `firing time ${t}`).toBeTruthy();
+      for (let k = 0; k < n; k++) expect(cfg[KERNEL_CFG.bank + k]!, `bank of cylinder ${k}`).toBeLessThan(cfg[KERNEL_CFG.banks]!);
+    });
+  }
+  it("when the cross-plane V8 is tuned, then its banks fire L R R L R L L R: a bank fires twice running, so its pulses are uneven", () => {
+    const cfg = cfgOf("muscle");
+    const banks = Array.from({ length: 8 }, (_, k) => cfg[KERNEL_CFG.bank + k]!);
+    expect(banks.join("")).toBe("01101001");
+  });
+  it("when the inline four is tuned, then its pulses are evenly spaced", () => {
+    const cfg = cfgOf("sedan");
+    const times = Array.from({ length: 4 }, (_, k) => cfg[KERNEL_CFG.fire + k]!);
+    for (let i = 0; i < 4; i++) expect((times[(i + 1) % 4]! - times[i]! + 1) % 1, `gap after cylinder ${i}`).toBeCloseTo(0.25, 6);
+  });
+});
+
 describe("given the class tweaks", () => {
-  const sedan = toneOptions(SEDAN, 44100);
+  const sedan = cfgOf(SEDAN);
   for (const cls of VEHICLE_CLASS_IDS) {
     if (cls === SEDAN) continue;
     it(`when ${cls} is compared with the sedan, then at least two of cylinders, idle, redline and straight pipe differ`, () => {
-      const options = toneOptions(cls, 44100);
+      const cfg = cfgOf(cls);
       const differs = [
-        options.cylinders !== sedan.cylinders,
+        cfg[KERNEL_CFG.cylinders] !== sedan[KERNEL_CFG.cylinders],
         motorRpm(cls, REV_IDLE, 1) !== motorRpm(SEDAN, REV_IDLE, 1),
         motorRpm(cls, 1, 1) !== motorRpm(SEDAN, 1, 1),
-        options.straightPipeWaveguideLength !== sedan.straightPipeWaveguideLength,
+        cfg[KERNEL_CFG.pipe] !== sedan[KERNEL_CFG.pipe],
       ];
       expect(differs.filter(Boolean).length).toBeGreaterThanOrEqual(2);
     });
   }
 });
 
-describe("given the class table against the demo's defaults (4 cylinders, waveguides 100, straight pipe 128, outlet 5, ignition 0.016, action 0.1)", () => {
+describe("given the class table against the demo's defaults (waveguides 100, straight pipe 128, outlet 5, ignition 0.016, action 0.1)", () => {
   const testCases = [
-    { cls: "sedan", cylinders: 4, intake: 90, exhaust: 90, straightPipe: 109, outlet: 4, ignition: 0.0144, action: 0.09 },
-    { cls: "police", cylinders: 4, intake: 95, exhaust: 100, straightPipe: 134, outlet: 5, ignition: 0.0152, action: 0.1 },
-    { cls: "muscle", cylinders: 4, intake: 105, exhaust: 110, straightPipe: 154, outlet: 6, ignition: 0.0176, action: 0.11 },
-    { cls: "truck", cylinders: 4, intake: 120, exhaust: 125, straightPipe: 192, outlet: 8, ignition: 0.02, action: 0.085 },
-    { cls: "monster", cylinders: 6, intake: 130, exhaust: 140, straightPipe: 230, outlet: 10, ignition: 0.0224, action: 0.12 },
+    { cls: "sedan", intake: 90, exhaust: 90, straightPipe: 109, outlet: 4, ignition: 0.0144, action: 0.09 },
+    { cls: "police", intake: 95, exhaust: 100, straightPipe: 134, outlet: 5, ignition: 0.0152, action: 0.1 },
+    { cls: "muscle", intake: 105, exhaust: 110, straightPipe: 154, outlet: 6, ignition: 0.0176, action: 0.11 },
+    { cls: "truck", intake: 120, exhaust: 125, straightPipe: 192, outlet: 8, ignition: 0.02, action: 0.085 },
+    { cls: "monster", intake: 130, exhaust: 140, straightPipe: 230, outlet: 10, ignition: 0.0224, action: 0.12 },
   ] as const;
   for (const c of testCases) {
-    const o = toneOptions(c.cls, 44100);
     it(`when ${c.cls} is built at 44.1 kHz, then each part is the demo's value times its class factor`, () => {
-      expect(o.cylinders).toBe(c.cylinders);
-      expect(o.intakeWaveguideLength).toBe(c.intake);
-      expect(o.exhaustWaveguideLength).toBe(c.exhaust);
-      expect(o.straightPipeWaveguideLength).toBe(c.straightPipe);
-      expect(o.outletWaveguideLength).toBe(c.outlet);
-      expect(Math.abs(o.ignitionTime - c.ignition)).toBeLessThan(EPS);
-      expect(Math.abs(o.action - c.action)).toBeLessThan(EPS);
+      const cfg = cfgOf(c.cls);
+      expect(cfg[KERNEL_CFG.intake]).toBe(c.intake);
+      expect(cfg[KERNEL_CFG.exhaust]).toBe(c.exhaust);
+      expect(cfg[KERNEL_CFG.pipe]).toBe(c.straightPipe);
+      expect(cfg[KERNEL_CFG.outlet]).toBe(c.outlet);
+      expect(Math.abs(cfg[KERNEL_CFG.ignition]! - c.ignition)).toBeLessThan(EPS);
+      expect(Math.abs(cfg[KERNEL_CFG.action]! - c.action)).toBeLessThan(EPS);
     });
   }
 });
@@ -138,104 +168,41 @@ describe("given the class table against the demo's defaults (4 cylinders, wavegu
 describe("given the classes ordered light to deep", () => {
   const order = ["sedan", "police", "muscle", "truck", "monster"] as const;
   for (let i = 1; i < order.length; i++) {
-    const lighter = toneOptions(order[i - 1]!, 44100);
-    const deeper = toneOptions(order[i]!, 44100);
     it(`when ${order[i]} is compared with ${order[i - 1]}, then its exhaust, straight pipe and ignition are no shorter`, () => {
-      expect(deeper.exhaustWaveguideLength).toBeGreaterThanOrEqual(lighter.exhaustWaveguideLength);
-      expect(deeper.straightPipeWaveguideLength).toBeGreaterThanOrEqual(lighter.straightPipeWaveguideLength);
-      expect(deeper.ignitionTime).toBeGreaterThanOrEqual(lighter.ignitionTime);
+      const [lighter, deeper] = [cfgOf(order[i - 1]!), cfgOf(order[i]!)];
+      for (const key of ["exhaust", "pipe", "ignition"] as const) expect(deeper[KERNEL_CFG[key]]!).toBeGreaterThanOrEqual(lighter[KERNEL_CFG[key]]!);
     });
   }
 });
 
-describe("given the generator options of each class at 48 kHz", () => {
+describe("given the kernel tuning of each class at 48 kHz", () => {
   for (const cls of VEHICLE_CLASS_IDS) {
-    const o = toneOptions(cls, SAMPLE_RATE);
-    const lengths = [o.intakeWaveguideLength, o.exhaustWaveguideLength, o.extractorWaveguideLength, o.outletWaveguideLength, ...o.mufflerElementsLength];
-    it(`when ${cls} is built, then the cylinders are 1-8 and the waveguide lengths are whole samples in 1-200`, () => {
-      expect(o.cylinders >= 1 && o.cylinders <= 8 && Number.isInteger(o.cylinders)).toBeTruthy();
-      for (const length of lengths) expect(Number.isInteger(length) && length >= 1 && length <= 200).toBeTruthy();
+    const cfg = cfgOf(cls, SAMPLE_RATE);
+    it(`when ${cls} is built, then the cylinders are 1-8 and the pipes fit the kernel's delay lines`, () => {
+      expect(cfg.length).toBe(KERNEL_CFG.length);
+      expect(cfg[KERNEL_CFG.cylinders]! >= 1 && cfg[KERNEL_CFG.cylinders]! <= 8 && Number.isInteger(cfg[KERNEL_CFG.cylinders])).toBeTruthy();
+      for (const key of ["intake", "exhaust", "extractor", "pipe", "pipeSecondBank"] as const) expect(Number.isInteger(cfg[KERNEL_CFG[key]]) && cfg[KERNEL_CFG[key]]! >= 1 && cfg[KERNEL_CFG[key]]! <= 512, key).toBeTruthy();
+      expect(cfg[KERNEL_CFG.outlet]! >= 1 && cfg[KERNEL_CFG.outlet]! <= 64).toBeTruthy();
+      const elements = cfg[KERNEL_CFG.mufflerCount]!;
+      expect(elements >= 1 && elements <= 6).toBeTruthy();
+      for (let m = 0; m < elements; m++) expect(cfg[KERNEL_CFG.mufflerLengths + m]! >= 1 && cfg[KERNEL_CFG.mufflerLengths + m]! <= 64).toBeTruthy();
     });
-    it(`when ${cls} is built, then the straight pipe is 1-500, the ignition 0.01-0.5 and the action 0-0.2`, () => {
-      expect(Number.isInteger(o.straightPipeWaveguideLength) && o.straightPipeWaveguideLength >= 1 && o.straightPipeWaveguideLength <= 500).toBeTruthy();
-      expect(o.ignitionTime >= 0.01 && o.ignitionTime <= 0.5).toBeTruthy();
-      expect(o.action >= 0 && o.action <= 0.2).toBeTruthy();
-    });
-    it(`when ${cls} is built, then the reflection factors are in 0-1`, () => {
-      const factors = [o.intakeOpenReflectionFactor, o.intakeClosedReflectionFactor, o.exhaustOpenReflectionFactor, o.exhaustClosedReflectionFactor, o.straightPipeReflectionFactor, o.outletReflectionFactor];
-      for (const f of factors) expect(f >= 0 && f <= 1).toBeTruthy();
+    it(`when ${cls} is built, then the ignition is 0.01-0.5, the action 0-0.2 and the reflection factors 0-1`, () => {
+      expect(cfg[KERNEL_CFG.ignition]! >= 0.01 && cfg[KERNEL_CFG.ignition]! <= 0.5).toBeTruthy();
+      expect(cfg[KERNEL_CFG.action]! >= 0 && cfg[KERNEL_CFG.action]! <= 0.2).toBeTruthy();
+      for (const key of ["intakeOpen", "intakeClosed", "exhaustOpen", "exhaustClosed", "pipeReflection", "outletReflection"] as const) expect(cfg[KERNEL_CFG[key]]! >= 0 && cfg[KERNEL_CFG[key]]! <= 1).toBeTruthy();
     });
   }
   it("when the sedan is built at 48 kHz, then its 90-sample waveguide (0.9 x the demo's 100) scales by 48000/44100 and rounds", () => {
-    expect(toneOptions(SEDAN, 48000).intakeWaveguideLength).toBe(Math.round((90 * 48000) / 44100));
+    expect(cfgOf(SEDAN, 48000)[KERNEL_CFG.intake]).toBe(Math.round((90 * 48000) / 44100));
   });
   it("when a length would round to zero, then it stays at least one sample", () => {
-    expect(toneOptions(SEDAN, 1000).outletWaveguideLength).toBe(1);
+    expect(cfgOf(SEDAN, 1000)[KERNEL_CFG.outlet]).toBe(1);
   });
-});
-
-describe("given the damage stages", () => {
-  it("when the stages worsen, then the misfires rise from none", () => {
-    expect(damageTone("healthy").misfirePerS).toBe(0);
-    expect(damageTone("damaged").misfirePerS).toBeGreaterThan(damageTone("healthy").misfirePerS);
-    expect(damageTone("limping").misfirePerS).toBeGreaterThan(damageTone("damaged").misfirePerS);
-  });
-  it("when the stages worsen, then the muffling lowpass closes", () => {
-    expect(damageTone("limping").cutoffHz).toBeLessThan(damageTone("damaged").cutoffHz);
-    expect(damageTone("damaged").cutoffHz).toBeLessThan(damageTone("healthy").cutoffHz);
-  });
-  const ignitionFactors = [
-    { stage: "limping", factor: 1.6 },
-    { stage: "damaged", factor: 1.25 },
-  ] as const;
-  for (const cls of VEHICLE_CLASS_IDS) {
-    for (const c of ignitionFactors) {
-      it(`when ${cls} is ${c.stage}, then its ignition time is ${c.factor} x the healthy one`, () => {
-        const stageIgnition = toneMessage(cls, c.stage, SAMPLE_RATE).ignition_time;
-        const healthy = toneMessage(cls, "healthy", SAMPLE_RATE).ignition_time;
-        expect(Math.abs(stageIgnition - c.factor * healthy)).toBeLessThan(EPS);
-      });
-    }
-    it(`when ${cls} limps, then its ignition time stays inside the generator's range`, () => {
-      const ignition = toneMessage(cls, "limping", SAMPLE_RATE).ignition_time;
-      expect(ignition >= 0.01 && ignition <= 0.5).toBeTruthy();
-    });
-    it(`when ${cls} wears, then its muffler action is 0.8 x (damaged) and 0.6 x (limping) the healthy one`, () => {
-      const healthy = toneMessage(cls, "healthy", SAMPLE_RATE).action;
-      expect(Math.abs(toneMessage(cls, "damaged", SAMPLE_RATE).action - 0.8 * healthy)).toBeLessThan(EPS);
-      expect(Math.abs(toneMessage(cls, "limping", SAMPLE_RATE).action - 0.6 * healthy)).toBeLessThan(EPS);
-    });
-  }
-  it("when a tone message is built, then it carries exactly the settings the engine-sound worklet reads", () => {
-    expect(Object.keys(toneMessage(SEDAN, "healthy", SAMPLE_RATE)).sort().join()).toBe(processorMessageKeys().join());
-  });
-  it("when a tone message is built, then its cylinder count and waveguide and muffler lengths match the class tuning", () => {
-    const o = toneOptions("muscle", SAMPLE_RATE);
-    const m = toneMessage("muscle", "healthy", SAMPLE_RATE);
-    expect(m.cylinder_count).toBe(o.cylinders);
-    expect(m.exhaust_waveguide_length).toBe(o.exhaustWaveguideLength);
-    expect(m.muffler_elements_length.join()).toBe(o.mufflerElementsLength.join());
-  });
-  const tuning = [
-    { stage: "healthy", toneIndex: 0 },
-    { stage: "dented", toneIndex: 0 },
-    { stage: "damaged", toneIndex: 1 },
-    { stage: "limping", toneIndex: 2 },
-    { stage: "dead", toneIndex: 2 },
-  ] as const;
-  for (const c of tuning) {
-    it(`when a car is ${c.stage}, then it plays tuning ${c.toneIndex} (a dented engine is not re-tuned)`, () => {
-      expect(damageTone(c.stage).toneIndex).toBe(c.toneIndex);
-    });
-  }
-  it("when every tuning message is prebuilt, then each class has one per tuning in class order and each matches its stage", () => {
+  it("when every tuning message is prebuilt, then there is one per class in class order", () => {
     const all = toneMessages(SAMPLE_RATE);
-    expect(all.length).toBe(VEHICLE_CLASS_IDS.length * TONE_COUNT);
-    for (const [c, cls] of VEHICLE_CLASS_IDS.entries()) {
-      expect(all[c * TONE_COUNT]!.ignition_time).toBe(toneMessage(cls, "healthy", SAMPLE_RATE).ignition_time);
-      expect(all[c * TONE_COUNT + damageTone("damaged").toneIndex]!.ignition_time).toBe(toneMessage(cls, "damaged", SAMPLE_RATE).ignition_time);
-      expect(all[c * TONE_COUNT + damageTone("limping").toneIndex]!.ignition_time).toBe(toneMessage(cls, "limping", SAMPLE_RATE).ignition_time);
-    }
+    expect(all.length).toBe(VEHICLE_CLASS_IDS.length);
+    for (const [c, cls] of VEHICLE_CLASS_IDS.entries()) expect(all[c]!.cfg.join()).toBe(cfgOf(cls, SAMPLE_RATE).join());
   });
 });
 
@@ -246,4 +213,3 @@ describe("given the engine sound's credit", () => {
     expect(licence.includes("MIT")).toBeTruthy();
   });
 });
-
