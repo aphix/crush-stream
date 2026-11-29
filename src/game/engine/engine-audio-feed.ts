@@ -6,6 +6,7 @@ import type { GlassName } from "../vehicle/car-core.ts";
 import { FLIPPED_UP_Y } from "../vehicle/constants.ts";
 import { activeGround } from "../world/ground.ts";
 import { audibleImpulse, VOICES } from "../present/audio-mix.ts";
+import { PANE_CRACK_IMPULSE, PANE_SHATTER_IMPULSE } from "../present/hit-synth.ts";
 import { LandingWatch } from "../present/landing.ts";
 
 /** What a car's steel parts sound like: its chrome bumpers (a muscle car's, a pickup's), its wheels and rims, its frame and underside. */
@@ -55,9 +56,6 @@ const SCRAPE_PRESS_IMPULSE = 20;
 /** A body that gains this much upward speed (m/s) in one frame without its four wheels down slammed the ground; a move of more than `TELEPORT_M` m in a frame was a placement. */
 const GROUND_HIT_DV = 3;
 const TELEPORT_M = 2;
-/** A pane that cracks or shatters on its own, as a hit (m/s). */
-const PANE_CRACK_IMPULSE = 8;
-const PANE_SHATTER_IMPULSE = 16;
 
 const KIND_PAIR = 0;
 const KIND_WALL = 1;
