@@ -69,17 +69,18 @@ const _rest = new THREE.Vector3();
 
 /** A contact reads this far (m) toward the car's middle line before it asks what is there: it lies on a surface, and a bumper's box ends at it. */
 const INWARD_M = 0.12;
-/** A wall's contact is given at the car's origin height; it is lifted this far (m) to where a bumper and a door stand. */
+/** A wall's contact is given at the car's origin height: the part is read at this height (m) over the ground in the car's own rest frame (where a bumper and a door stand), whatever the class lift or the car's tilt. */
 const WALL_CONTACT_UP_M = 0.5;
 /** The catalog roles of the metal a car's own parts can be: a chrome bumper. */
 const METAL_ROLES: ReadonlySet<string> = new Set(["metal", "cast-metal", "sheet-metal", "chrome"]);
 
 /**
- * What the part of `car` at world (x, y, z) sounds like: steel for a chrome bumper, a wheel (the sim reads a tyre where a wheel is on; its rim is not told apart, so the wheel is steel) and
+ * What the part of `car` at world (x, y, z) sounds like (`restY`: the height in its rest frame to read it at, NaN to read it where the point is): steel for a chrome bumper, a wheel (the sim reads a tyre where a wheel is on; its rim is not told apart, so the wheel is steel) and
  * anything under the floor pan (frame, exhaust, skid); fibreglass for every other part: the panels, doors, hood, roof and the painted or black plastic bumpers (a bumper torn off is a panel).
  */
-function bodyMat(car: FeedCar, x: number, y: number, z: number): SoundMat {
+function bodyMat(car: FeedCar, x: number, y: number, z: number, restY: number): SoundMat {
   const rest = car.restPointOf(_world.set(x, y, z), _rest);
+  if (!Number.isNaN(restY)) rest.y = restY;
   if (rest.y < car.style.dims.rideHeight) return STEEL;
   rest.x -= Math.sign(rest.x) * INWARD_M;
   rest.z -= Math.sign(rest.z) * INWARD_M;
@@ -150,12 +151,12 @@ export class AudioFeed {
     const sx = rx - along * hit.normal.x;
     const sy = ry - along * hit.normal.y;
     const sz = rz - along * hit.normal.z;
-    this.touch(KIND_PAIR, a, b, hit.impulse, Math.sqrt(sx * sx + sy * sy + sz * sz), hit.contact.x, hit.contact.y, hit.contact.z, bodyMat(a, hit.contact.x, hit.contact.y, hit.contact.z), bodyMat(b, hit.contact.x, hit.contact.y, hit.contact.z));
+    this.touch(KIND_PAIR, a, b, hit.impulse, Math.sqrt(sx * sx + sy * sy + sz * sz), hit.contact.x, hit.contact.y, hit.contact.z, bodyMat(a, hit.contact.x, hit.contact.y, hit.contact.z, NaN), bodyMat(b, hit.contact.x, hit.contact.y, hit.contact.z, NaN));
   }
 
   /** A wall or prop of material `mat` met `car` (the part of it at (x, z), at a bumper's height), closing at `closing` m/s at (x, y, z). */
   wall(car: FeedCar, closing: number, x: number, y: number, z: number, mat: SoundMat): void {
-    this.touch(KIND_WALL, car, null, closing, Math.sqrt(car.velocity.x * car.velocity.x + car.velocity.z * car.velocity.z), x, y, z, bodyMat(car, x, car.group.position.y + WALL_CONTACT_UP_M, z), mat);
+    this.touch(KIND_WALL, car, null, closing, Math.sqrt(car.velocity.x * car.velocity.x + car.velocity.z * car.velocity.z), x, y, z, bodyMat(car, x, car.group.position.y, z, WALL_CONTACT_UP_M), mat);
   }
 
   /** Forgets everything queued and tracked: audio is off, or the scene changed. */

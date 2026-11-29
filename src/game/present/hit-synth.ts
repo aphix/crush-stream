@@ -175,14 +175,14 @@ interface Body {
   band: readonly [number, number];
   parts: readonly [number, number];
   thud: readonly [number, number, number];
-  boom: number;
-  rattle: number;
+  boom: readonly [number, number, number];
+  rattle: readonly [number, number, number];
   /** How hard a crash of this body is squashed (`finish`): a lower knee rounds off more of its loudest peaks. */
   squash: number;
 }
 const BODY: Partial<Record<SoundMat, Body>> = {
-  steel: { crumple: [2, 5, 9], span: [0.03, 0.08, 0.15], band: [450, 3000], parts: [500, 4000], thud: [1, 1, 1], boom: 1, rattle: 1, squash: 1 },
-  fibreglass: { crumple: [6, 9, 26], span: [0.04, 0.1, 0.3], band: [300, 1400], parts: [300, 1500], thud: [0.4, 0.55, 1], boom: 0.9, rattle: 0.6, squash: 0.64 },
+  steel: { crumple: [2, 5, 9], span: [0.03, 0.08, 0.15], band: [450, 3000], parts: [500, 4000], thud: [1, 1, 1], boom: [1, 1, 1], rattle: [1, 1, 1], squash: 1 },
+  fibreglass: { crumple: [6, 9, 26], span: [0.04, 0.1, 0.3], band: [300, 1400], parts: [300, 1500], thud: [0.4, 0.4, 1], boom: [0.8, 0.8, 0.9], rattle: [0.5, 0.5, 0.6], squash: 0.64 },
 };
 const CRACK_LEVEL = [1, 0.7, 0.5] as const;
 const CRACK_TAU = [0.0025, 0.004, 0.006] as const;
@@ -359,9 +359,9 @@ export function renderHit(a: SoundMat, b: SoundMat, size: HitSize, variation: nu
   // The strike itself: the same note, quick to fall, so the loudest of the low end is the first of the sound.
   thump(out, rate, 0, sub * 1.8, sub * 1.1, 0.012, thudTau * 0.3, deep * STRIKE_SHARE);
   const boom = Math.min(BOOM_MAX_HZ, Math.max(BOOM_MIN_HZ, BOOM_HZ[size] * Math.sqrt(Math.sqrt(first.body * second.body) / 100) * spread));
-  thump(out, rate, 0, boom * 1.1, boom, 0.015, BOOM_TAU[size] * (1.3 - 0.5 * damp), thud * BOOM_LEVEL[size] * mean((body) => body.boom));
+  thump(out, rate, 0, boom * 1.1, boom, 0.015, BOOM_TAU[size] * (1.3 - 0.5 * damp), thud * BOOM_LEVEL[size] * mean((body) => body.boom[size]!));
   noiseBand(out, rate, 0, 3 * thudTau, 50, 260, deep * KNOCK_SHARE, thudTau, rng, 0);
-  noiseBand(out, rate, lag, 4 * RATTLE_TAU[size], 260, 520, thud * RATTLE_LEVEL[size] * mean((body) => body.rattle), RATTLE_TAU[size], rng, 0);
+  noiseBand(out, rate, lag, 4 * RATTLE_TAU[size], 260, 520, thud * RATTLE_LEVEL[size] * mean((body) => body.rattle[size]!), RATTLE_TAU[size], rng, 0);
   const sharper = first.hard >= second.hard ? first : second;
   if (hard > 0.05) noiseBand(out, rate, lag, 0.03, sharper.crack[0], sharper.crack[1] * (0.5 + 0.5 * hard), CRACK_AMP * Math.pow(hard, 1.3) * CRACK_LEVEL[size], CRACK_TAU[size], rng, 0);
   const crunch = CRUNCH_AMP * (hasGlass ? GLASS_CRUNCH : 1);
@@ -414,7 +414,8 @@ interface ScrapeSpec {
   flutter: number;
   rumble: number;
   stick: { count: number; lo: number; hi: number; tau: number; level: number };
-  grit: { rate: number; lo: number; hi: number; level: number };
+  /** Grains a second, their band (Hz) and level; `burst`: each is a very short unpitched noise burst (a grain of gravel) instead of a ringing sine. */
+  grit: { rate: number; lo: number; hi: number; level: number; burst?: boolean };
   /** Cutoff (Hz) at full speed, and the gain at full speed and force. */
   cutoff: number;
   gain: number;
@@ -423,8 +424,8 @@ interface ScrapeSpec {
 const NO_STICK = { count: 0, lo: 0, hi: 0, tau: 0, level: 0 } as const;
 
 const SCRAPE: Record<number, ScrapeSpec> = {
-  [KIND_GRIND]: { bed: [300, 2900, 0.25], flutter: 0.8, rumble: 0.45, stick: NO_STICK, grit: { rate: 120, lo: 700, hi: 2400, level: 0.3 }, cutoff: 4500, gain: 0.55 },
-  [KIND_CRUNCH]: { bed: [150, 1000, 0.2], flutter: 0.6, rumble: 0.5, stick: NO_STICK, grit: { rate: 160, lo: 1500, hi: 5000, level: 0.6 }, cutoff: 6000, gain: 0.42 },
+  [KIND_GRIND]: { bed: [250, 1700, 0.25], flutter: 0.8, rumble: 0.45, stick: NO_STICK, grit: { rate: 120, lo: 500, hi: 1500, level: 0.3 }, cutoff: 4500, gain: 0.55 },
+  [KIND_CRUNCH]: { bed: [150, 1000, 0.2], flutter: 0.6, rumble: 0.5, stick: NO_STICK, grit: { rate: 300, lo: 1000, hi: 3500, level: 0.6, burst: true }, cutoff: 6000, gain: 0.42 },
   [KIND_RUMBLE]: { bed: [300, 1600, 0.1], flutter: 0.5, rumble: 0.5, stick: NO_STICK, grit: { rate: 260, lo: 800, hi: 3500, level: 0.25 }, cutoff: 2500, gain: 0.55 },
   [KIND_SKID]: { bed: [1500, 5500, 0.14], flutter: 0.5, rumble: 0.08, stick: { count: 14, lo: 700, hi: 1500, tau: 0.03, level: 0.25 }, grit: { rate: 0, lo: 0, hi: 0, level: 0 }, cutoff: 6000, gain: 0.35 },
   [KIND_GLASS]: { bed: [3000, 9500, 0.12], flutter: 0.5, rumble: 0, stick: { count: 30, lo: 3500, hi: 8000, tau: 0.008, level: 0.35 }, grit: { rate: 160, lo: 4000, hi: 9500, level: 0.3 }, cutoff: 11000, gain: 0.3 },
@@ -458,6 +459,20 @@ function loopRing(out: Float32Array, rate: number, at: number, hz: number, amp: 
   }
 }
 
+/** A grain of gravel: an unpitched noise burst this long (s), dying with this time constant (s). */
+const GRAIN_S = 0.004;
+const GRAIN_TAU = 0.001;
+
+/** A grain at sample `at`, wrapped past the loop's end back to its start like a ring. */
+function loopGrain(out: Float32Array, rate: number, at: number, lo: number, hi: number, amp: number, rng: Rng, scratch: Float32Array): void {
+  noiseBand(scratch, rate, at / rate, GRAIN_S, lo, hi, amp, GRAIN_TAU, rng, 0);
+  const end = Math.min(scratch.length, at + Math.ceil(GRAIN_S * rate));
+  for (let i = at; i < end; i++) {
+    out[i < out.length ? i : i - out.length]! += scratch[i]!;
+    scratch[i] = 0;
+  }
+}
+
 /** Renders one seamless second of a sliding sound into `out` (`scrapeSamples` long), peak 1: a noise bed, a low rumble, stick-slip bursts and grit. */
 export function renderScrapeLoop(kind: ScrapeKind, variation: number, rate: number, out: Float32Array): void {
   const spec = SCRAPE[kind]!;
@@ -474,7 +489,12 @@ export function renderScrapeLoop(kind: ScrapeKind, variation: number, rate: numb
     loopRing(out, rate, at, rng.log(stick.lo, stick.hi), stick.level * (0.4 + 0.6 * rng.next()), stick.tau * (0.6 + 0.8 * rng.next()), tail);
   }
   const grains = Math.round(pits.rate * SCRAPE_SECONDS);
-  for (let k = 0; k < grains; k++) loopRing(out, rate, Math.floor(rng.next() * n), rng.log(pits.lo, pits.hi), pits.level * (0.3 + 0.7 * rng.next() * rng.next()), rng.log(0.0008, 0.003), tail);
+  for (let k = 0; k < grains; k++) {
+    const at = Math.floor(rng.next() * n);
+    const amp = pits.level * (0.3 + 0.7 * rng.next() * rng.next());
+    if (pits.burst === true) loopGrain(out, rate, at, pits.lo, pits.hi, amp, rng, tail);
+    else loopRing(out, rate, at, rng.log(pits.lo, pits.hi), amp, rng.log(0.0008, 0.003), tail);
+  }
   let peak = 0;
   for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(out[i]!));
   const gain = peak > 0 ? 1 / peak : 0;
@@ -483,13 +503,16 @@ export function renderScrapeLoop(kind: ScrapeKind, variation: number, rate: numb
 
 /** The sides a recorded hit always has: a car's steel or fibreglass or glass, a tyre's rubber. Every pair with one of them has its own bank; other pairs borrow. */
 const BODY_SIDES: Partial<Record<SoundMat, true>> = { steel: true, fibreglass: true, rubber: true, glass: true };
-/** Fibreglass has a row of its own only against a partner at least this hard (or another car side): a panel on hay, sand or water borrows a tyre's thump, to keep the bank's memory. */
+/** Fibreglass has a row of its own only against a partner at least this hard (or another car side): a panel on hay, sand or water borrows the steel row of that surface, to keep the bank's memory. */
 const PANEL_OWN_HARD = 0.3;
 
-/** The bank pair that sounds for `a` on `b`: itself when a car's side is in it (a panel's only against a hard enough partner, `PANEL_OWN_HARD`), else a rubber thump with the harder of the two. */
+/** The bank pair that sounds for `a` on `b`: itself when a car's side is in it (a panel's only against a hard enough partner, `PANEL_OWN_HARD`; on softer ground it takes the steel row), else a rubber thump with the harder of the two. */
 export function bankKey(a: SoundMat, b: SoundMat): readonly [SoundMat, SoundMat] {
   const ownRow = (side: SoundMat, other: SoundMat): boolean => BODY_SIDES[side] === true && (side !== "fibreglass" || BODY_SIDES[other] === true || SPEC[other].hard >= PANEL_OWN_HARD);
   if (ownRow(a, b) || ownRow(b, a)) return MAT_INDEX[a] <= MAT_INDEX[b] ? [a, b] : [b, a];
+  // A panel on soft ground crumples and clatters as steel does there, only softer: it takes the steel row of that surface.
+  if (a === "fibreglass") return bankKey("steel", b);
+  if (b === "fibreglass") return bankKey("steel", a);
   return bankKey("rubber", SPEC[a].hard >= SPEC[b].hard ? a : b);
 }
 

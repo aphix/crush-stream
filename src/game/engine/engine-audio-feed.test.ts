@@ -3,6 +3,11 @@ import { describe, expect, it } from "vitest";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { MAT, type MaterialId } from "../kernel/material-ids.ts";
 import { VOICES } from "../present/audio-mix.ts";
+import { DeformableCar } from "../vehicle/car.ts";
+import { cageLift } from "../vehicle/car-cage-rig.ts";
+import { CAR_STYLES } from "../vehicle/car-variants.ts";
+import { paint } from "../vehicle/test-support.ts";
+import { assignClass, STYLE_CLASS } from "../vehicle/vehicle-classes.ts";
 import type { HitEvent, SoundMat } from "../present/hit-sound.ts";
 import { AudioFeed, type FeedCar, type HitSink, type PairContact } from "./engine-audio-feed.ts";
 
@@ -22,8 +27,8 @@ function recorder(): HitSink & { hits: HitEvent[]; scrapes: Scrape[] } {
   };
 }
 
-/** A car the feed reads: `bits` are its panes' states, `part` what the sim finds at a contact on it (a panel's paint unless a test says a bumper, a tyre or the floor pan), and `riseM` how far over the ground that contact is. */
-function makeCar(): FeedCar & { bits: number; part: MaterialId; riseM: number } {
+/** A car the feed reads: `bits` are its panes' states, `part` what the sim finds at a contact on it (a panel's paint unless a test says a bumper, a tyre or the floor pan), and `lift` the class lift its rest frame takes off (`restPointOf`; a monster's is 0.87 m). */
+function makeCar(): FeedCar & { bits: number; part: MaterialId; lift: number } {
   const car = {
     velocity: new THREE.Vector3(),
     stored: false,
@@ -32,8 +37,8 @@ function makeCar(): FeedCar & { bits: number; part: MaterialId; riseM: number } 
     group: { position: new THREE.Vector3(), visible: true, matrixWorld: new THREE.Matrix4() },
     style: { dims: { rideHeight: 0.18 } },
     part: MAT.CAR_PAINT as MaterialId,
-    riseM: 0.6,
-    restPointOf: (_world: THREE.Vector3, out: THREE.Vector3) => out.set(0.8, car.riseM, 1.5),
+    lift: 0,
+    restPointOf: (world: THREE.Vector3, out: THREE.Vector3) => out.set(world.x - car.group.position.x, world.y - car.group.position.y - car.lift, world.z - car.group.position.z),
     surfaceAt: () => car.part,
     glassPanes: [{ name: "windshield" as const }, { name: "rear" as const }],
     bits: 0,
@@ -43,8 +48,8 @@ function makeCar(): FeedCar & { bits: number; part: MaterialId; riseM: number } 
   return car;
 }
 
-function pairHit(impulse: number): PairContact {
-  return { impulse, contact: { x: 1, y: 0.5, z: 2 }, normal: { x: 1, y: 0, z: 0 } };
+function pairHit(impulse: number, y = 0.5): PairContact {
+  return { impulse, contact: { x: 1, y, z: 2 }, normal: { x: 1, y: 0, z: 0 } };
 }
 
 function setup() {
@@ -267,11 +272,11 @@ describe("given a car that lands", () => {
 });
 
 describe("given a contact on one part of a car", () => {
+  /** A pair contact `riseM` m over the ground that lands on `part` of the first car. */
   const struck = (part: MaterialId, riseM = 0.6): SoundMat[] => {
     const { sink, cars, feed, frame } = setup();
     cars[0]!.part = part;
-    cars[0]!.riseM = riseM;
-    feed.pair(cars[0]!, cars[1]!, pairHit(14));
+    feed.pair(cars[0]!, cars[1]!, pairHit(14, riseM));
     frame();
     return [sink.hits[0]!.a, sink.hits[0]!.b];
   };
@@ -290,13 +295,17 @@ describe("given a contact on one part of a car", () => {
     expect(struck(MAT.CAR_PAINT, 0.2)[0], "just over the floor pan").toBe("fibreglass");
   });
 
-  it("when a car meets a wall head on, then its bumper's material sounds, and the wall's contact height the sim gives is not read", () => {
-    const { sink, cars, feed, frame } = setup();
-    cars[0]!.part = MAT.BUMPER_CHROME;
-    cars[0]!.riseM = 0.6;
-    feed.wall(cars[0]!, 12, 5, 0, 6, "concrete");
-    frame();
-    expect([sink.hits[0]!.a, sink.hits[0]!.b]).toEqual(["steel", "concrete"]);
+  it("when a car meets a wall, then the part is read at bumper height in its rest frame: a chrome bumper is steel and a panel fibreglass, whatever the contact's height or the car's class lift", () => {
+    for (const lift of [0, 0.87]) {
+      for (const [part, mat] of [[MAT.BUMPER_CHROME, "steel"], [MAT.CAR_PAINT, "fibreglass"]] as const) {
+        const { sink, cars, feed, frame } = setup();
+        cars[0]!.part = part;
+        cars[0]!.lift = lift;
+        feed.wall(cars[0]!, 12, 5, 99, 6, "concrete");
+        frame();
+        expect([sink.hits[0]!.a, sink.hits[0]!.b], `part ${part}, lift ${lift} m`).toEqual([mat, "concrete"]);
+      }
+    }
   });
 
   it("when a car slides on a wall with its panel, then the scrape is fibreglass on the wall: the two panels of two cars scratch, the wall grinds", () => {
@@ -305,6 +314,35 @@ describe("given a contact on one part of a car", () => {
     feed.wall(cars[0]!, 3, 0, 0, 0, "concrete");
     frame();
     expect([sink.scrapes[0]!.a, sink.scrapes[0]!.b]).toEqual(["fibreglass", "concrete"]);
+  });
+});
+
+describe("given a real muscle car", () => {
+  /** A muscle car (chrome bumpers) standing at the origin, and the class lift its rest frame takes off. */
+  const muscle = (): { car: DeformableCar; lift: number } => {
+    const car = new DeformableCar(paint(), new THREE.Scene(), null, "coupe");
+    assignClass(car, STYLE_CLASS.coupe);
+    car.group.updateMatrixWorld(true);
+    return { car, lift: cageLift(car) };
+  };
+
+  it("when a pair contact lands on its front bumper and on its door, then the bumper reads steel and the door fibreglass; a wall at its nose reads steel too", () => {
+    const { car, lift } = muscle();
+    const nose = car["bumperBoxes"][0]!;
+    const noseWorld = new THREE.Vector3(0, (nose.min.y + nose.max.y) / 2 + lift, nose.max.z - 0.01);
+    const doorWorld = new THREE.Vector3(CAR_STYLES.coupe.dims.width / 2 - 0.05, 0.55 + lift, 0);
+    const hit = (at: THREE.Vector3): SoundMat => {
+      const { sink, feed, frame } = setup();
+      feed.pair(car, makeCar(), { impulse: 14, contact: at, normal: { x: 0, y: 0, z: 1 } });
+      frame();
+      return sink.hits[0]!.a;
+    };
+    expect(hit(noseWorld), "the bumper").toBe("steel");
+    expect(hit(doorWorld), "the door").toBe("fibreglass");
+    const { sink, feed, frame } = setup();
+    feed.wall(car, 12, noseWorld.x, 0, noseWorld.z, "concrete");
+    frame();
+    expect(sink.hits[0]!.a, "the nose at a wall").toBe("steel");
   });
 });
 

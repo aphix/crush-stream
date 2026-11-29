@@ -38,7 +38,7 @@ import { DebrisSystem, SparkSystem, GlassDotSystem, TireSmokeSystem } from "../p
 import { Fountains } from "./engine-fountains.ts";
 import { GameAudio, type AmbientScene } from "../present/game-audio.ts";
 import { propSoundMat } from "../present/hit-sound.ts";
-import { AudioFeed, STEEL } from "./engine-audio-feed.ts";
+import { AudioFeed, FIBREGLASS } from "./engine-audio-feed.ts";
 import { coursePlace, DEFAULT_PLACE, hourOfDay, UiCues } from "./engine-audio-cues.ts";
 import { ShotFx } from "../present/shot-fx.ts";
 import { gunModel } from "../present/weapon-models.ts";
@@ -910,7 +910,7 @@ export class CrashEngine extends EngineGarage {
       impact: (contact, normal, closing) => this.beginCinematic(contact, normal, closing, false),
       hit: (contact, normal, impulse) => {
         this.hitFx(contact, normal, impulse);
-        if (this.audioOn) this.audioFeed.wall(this.nearestCar(contact), impulse, contact.x, contact.y, contact.z, STEEL);
+        if (this.audioOn) this.audioFeed.wall(this.nearestCar(contact), impulse, contact.x, contact.y, contact.z, FIBREGLASS);
       },
       fudge: (at, normal, strength) => this.fudgeContact(at, normal, strength),
       eject: (e, ride) => {
