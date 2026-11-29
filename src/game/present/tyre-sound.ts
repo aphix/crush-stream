@@ -12,10 +12,11 @@ const TICK_S = 1 / 30;
 const HZ_TAU_S = 0.05;
 /** The shared noise buffer's length (s). */
 const BUFFER_S = 2;
-/** Per surface index (`SURFACE_IDS`, what `wheelHit` carries): 1 where rubber squeals (a sealed surface), and the scrub's band (Hz) and level on loose ground. */
+/** Per surface index (`SURFACE_IDS`, what `wheelHit` carries): 1 where rubber squeals (a sealed surface), and the scrub's band (Hz), level and rolling share on loose ground. */
 const SEALED = SURFACE_IDS.map((id) => (SURFACES[id].paved ? 1 : 0));
 const LOOSE_HZ = SURFACE_IDS.map((id) => SCRUB.hz[id] ?? SCRUB.sealedHz);
 const LOOSE_LEVEL = SURFACE_IDS.map((id) => SCRUB.level[id] ?? 0);
+const LOOSE_ROLL = SURFACE_IDS.map((id) => SCRUB.roll[id] ?? 0);
 
 /**
  * The focus car's tyre voices on `bus` (`TYRE`, `SCRUB` in `audio-mix.ts`): a squeal that follows its slide state on sealed ground, a rough scrub on loose ground
@@ -103,6 +104,7 @@ export class TyreSound {
       let sealed = 0;
       let hz = 0;
       let loose = 0;
+      let roll = 0;
       for (let wheel = 0; wheel < 4; wheel++) {
         if ((car.wheelsDown & (1 << wheel)) === 0) continue;
         const surface = car.wheelHit[wheel * HIT_SIZE + C_SURF]!;
@@ -111,12 +113,14 @@ export class TyreSound {
         else {
           hz += LOOSE_HZ[surface]!;
           loose += LOOSE_LEVEL[surface]!;
+          roll += LOOSE_ROLL[surface]!;
         }
       }
       const grounded = !car.airborne && down !== 0;
       const share = down > 0 ? sealed / down : 1;
       level = squealLevel(d.slide, d.lock, d.spin, speed, grounded, share);
-      scrub = scrubLevel(d.slide, d.lock, d.spin, speed, grounded, share, down > sealed ? loose / (down - sealed) : 0);
+      const onLoose = down - sealed;
+      scrub = scrubLevel(d.slide, d.lock, d.spin, speed, grounded, share, onLoose > 0 ? loose / onLoose : 0, onLoose > 0 ? roll / onLoose : 0);
       if (down > sealed) scrubHz = hz / (down - sealed);
     }
     this.squeal.gain.setTargetAtTime(level * TYRE.squealGain, now, TYRE.fadeTau);

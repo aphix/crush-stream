@@ -115,8 +115,9 @@ export const TYRE = {
 
 /**
  * A tyre on loose ground does not squeal: it scrubs, a rough wide band of noise (`q`) centred per surface (`hz`) at that surface's `level`, at most `gain`, its level
- * fluttering `grain` of itself at about `grainHz` (grains, not a hiss). It follows the same slip as the squeal but from `slideFrom` (earlier); a wheel merely
- * rolling makes none (a constant bed of noise under the engine is what the mix must not have). On sealed ground the same voice at `sealedHz` is the tyre nearing its
+ * fluttering `grain` of itself at about `grainHz` (grains, not a hiss). It follows the same slip as the squeal but from `slideFrom` (earlier), and a wheel merely
+ * rolling crunches at that ground's `roll` share of its level by `rollSpeed` m/s (loud on gravel, faint on grass: real tyres on gravel are heard rolling,
+ * freesound 251661 and 883056). On sealed ground the same voice at `sealedHz` is the tyre nearing its
  * limit: it rises from `slideFrom` to `sealedShare` at the squeal's own threshold, so the driver hears the grip going before the squeal says it has gone.
  */
 export const SCRUB = {
@@ -127,9 +128,12 @@ export const SCRUB = {
   slideFrom: 0.12,
   sealedHz: 500,
   sealedShare: 0.5,
-  // A real stop on gravel, leaves and dirt (freesound 101347, CC0): broadband 0.5-4 kHz, centroid 1.3 kHz.
-  hz: { dirt: 800, gravel: 1300, grass: 900, sand: 1000, mud: 450 } as Readonly<Record<string, number>>,
+  // Real tyres on gravel (freesound 101347, 251661, 883056, CC0): a stop is broadband 0.5-4 kHz with its centroid at 1.3 kHz; rolling and pulling away sit
+  // lower, 250 Hz-2 kHz (a slow tractor centred near 0.6 kHz, an electric car pulling away near 1 kHz).
+  hz: { dirt: 700, gravel: 1000, grass: 900, sand: 1000, mud: 450 } as Readonly<Record<string, number>>,
   level: { dirt: 0.8, gravel: 1, grass: 0.6, sand: 0.7, mud: 0.6 } as Readonly<Record<string, number>>,
+  roll: { dirt: 0.12, gravel: 0.35, grass: 0.06, sand: 0.15, mud: 0.1 } as Readonly<Record<string, number>>,
+  rollSpeed: 15,
 } as const;
 
 function clamp01(x: number): number {
@@ -148,14 +152,15 @@ export function squealLevel(slide: number, lock: number, spin: number, speed: nu
 }
 
 /**
- * The scrub's level (0..1, `SCRUB`): on the loose share of the standing wheels (1 - `sealed`) the slip from `SCRUB.slideFrom`, a locked brake or wheelspin, times
- * that ground's `looseLevel`; on the sealed share the warning under the squeal's threshold. None with every wheel off the ground, none without slip.
+ * The scrub's level (0..1, `SCRUB`): on the loose share of the standing wheels (1 - `sealed`) the slip from `SCRUB.slideFrom`, a locked brake or wheelspin, or
+ * at least that ground's rolling share (`looseRoll`, reached at `SCRUB.rollSpeed`), times that ground's `looseLevel`; on the sealed share the warning under the
+ * squeal's threshold. None with every wheel off the ground.
  */
-export function scrubLevel(slide: number, lock: number, spin: number, speed: number, grounded: boolean, sealed: number, looseLevel: number): number {
+export function scrubLevel(slide: number, lock: number, spin: number, speed: number, grounded: boolean, sealed: number, looseLevel: number, looseRoll = 0): number {
   if (!grounded) return 0;
   const gate = clamp01((speed - TYRE.speedFrom) / (TYRE.speedTo - TYRE.speedFrom));
   const slip = Math.max(clamp01((slide - SCRUB.slideFrom) / (TYRE.slideTo - SCRUB.slideFrom)) * gate, TYRE.lockShare * lock, TYRE.spinShare * spin);
-  const loose = looseLevel * slip;
+  const loose = looseLevel * Math.max(slip, looseRoll * clamp01(speed / SCRUB.rollSpeed));
   const warning = SCRUB.sealedShare * clamp01((slide - SCRUB.slideFrom) / (TYRE.slideFrom - SCRUB.slideFrom)) * gate;
   return clamp01((1 - sealed) * loose + sealed * warning);
 }

@@ -251,9 +251,15 @@ describe("given a tyre on sealed ground nearing its limit", () => {
 });
 
 describe("given a car on loose ground", () => {
-  it("when it rolls straight at speed with no slip, then nothing scrubs: no bed of noise under the engine", () => {
-    expect(scrubLevel(0, 0, 0, 30, true, 0, 1), "rolling on gravel").toBe(0);
-    expect(scrubLevel(1, 0, 0, 30, false, 0, 1), "a slide in the air").toBe(0);
+  it("when it rolls straight with no slip, then it crunches at that ground's rolling share by the rolling speed (gravel far over grass), not at all on a road, a standstill or in the air", () => {
+    const gravel = scrubLevel(0, 0, 0, SCRUB.rollSpeed, true, 0, SCRUB.level.gravel!, SCRUB.roll.gravel!);
+    const grass = scrubLevel(0, 0, 0, SCRUB.rollSpeed, true, 0, SCRUB.level.grass!, SCRUB.roll.grass!);
+    expect(gravel, "rolling on gravel").toBeCloseTo(SCRUB.level.gravel! * SCRUB.roll.gravel!, 9);
+    expect(gravel, "gravel over grass").toBeGreaterThan(4 * grass);
+    expect(gravel, "under a slide on it").toBeLessThan(scrubLevel(1, 0, 0, SCRUB.rollSpeed, true, 0, SCRUB.level.gravel!, SCRUB.roll.gravel!));
+    expect(scrubLevel(0, 0, 0, 0, true, 0, 1, 1), "standing").toBe(0);
+    expect(scrubLevel(0, 0, 0, 30, true, 1, 0, 0), "rolling on a road").toBe(0);
+    expect(scrubLevel(1, 0, 0, 30, false, 0, 1, 1), "a slide in the air").toBe(0);
   });
 
   it("when a wheel spins or locks there, then the scrub follows it as the squeal does on a road", () => {
