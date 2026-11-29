@@ -8,6 +8,7 @@ import { type HitEvent, HitSound, type SoundMat } from "./hit-sound.ts";
 import { bandpass, lowpass, MotorSound } from "./motor-sound.ts";
 import { MusicPlayer } from "./music.ts";
 import { DEFAULT_STATION, musicBase, type StationId } from "./music-manifest.ts";
+import { StepSound } from "./step-sound.ts";
 import { TyreSound } from "./tyre-sound.ts";
 import { UiSound } from "./ui-sound.ts";
 
@@ -69,7 +70,7 @@ type GainBus = { gain: Pick<AudioParam, "setTargetAtTime"> };
  * The one audio façade: a single AudioContext, the three listener on the camera, and the buses
  *
  *   engines -> engineBus -> slowmoFilter -> master        tyres -> tyreBus -> slowmoFilter        music -> musicBus -> master
- *   HitSound -> hitBus (glass pairs: glassBus) -> master          AmbientBed -> ambientBus -> master          UiSound -> uiBus -> master
+ *   HitSound -> hitBus (glass pairs: glassBus) -> master          AmbientBed, StepSound -> ambientBus -> master          UiSound -> uiBus -> master
  *   hitBus, glassBus, ambientBus, uiBus -> their sends -> one convolver (the shared reverb) -> wet -> master
  *   master -> glue -> trim -> limiter -> ceiling (-1 dBFS) -> destination
  *
@@ -98,6 +99,7 @@ export class GameAudio {
   private musicBus: GainBus | null = null;
   private hits: Pick<HitSound, "hit" | "scrape" | "frame" | "dispose"> | null = null;
   private ambient: Pick<AmbientBed, "set" | "frame" | "dispose"> | null = null;
+  private steps: StepSound | null = null;
   private ui: Pick<UiSound, "play" | "dispose"> | null = null;
   private motor: Pick<MotorSound, "update" | "playerLevel" | "releaseVoices" | "dispose"> | null = null;
   private tyres: TyreSound | null = null;
@@ -243,6 +245,7 @@ export class GameAudio {
     this.tyres = new TyreSound(context, tyreBus, listener, this.wheels.slip.length >> 2);
     this.hits = new HitSound(context, hitBus, this.desktop, glassBus);
     this.ambient = new AmbientBed(context, ambientBus);
+    this.steps = new StepSound(context, ambientBus, this.camera.matrixWorld.elements, this.desktop);
     this.ui = new UiSound(context, uiBus);
     motor.load(context, listener).catch((reason: Error) => console.warn("motor sound: unavailable", reason));
     this.music = new MusicPlayer(context, musicBus, musicBase(import.meta.env), this.station);
@@ -329,6 +332,7 @@ export class GameAudio {
     const at = this.camera.matrixWorld.elements;
     this.stepCameraSpeed(dt, at[12]!, at[13]!, at[14]!);
     this.hits?.frame(dt, at[12]!, at[13]!, at[14]!, rate);
+    if (this.steps) this.steps.rate = rate;
     this.ambient?.set(scene.place, scene.hour, this.cameraSpeed, scene.indoors, firstPerson);
     this.ambient?.frame(dt, rate);
     const now = context.currentTime;
@@ -398,6 +402,11 @@ export class GameAudio {
     noise.stop(t + SHOT.s);
   }
 
+  /** A foot touched down on step bank `bank` (an index of `STEP_BANKS`) at root speed `speed` m/s, at (x, y, z): a footstep on the World bus. */
+  footstep(bank: number, speed: number, x: number, y: number, z: number): void {
+    this.steps?.step(bank, speed, x, y, z);
+  }
+
   private noiseBuffer(context: AudioContext): AudioBuffer {
     if (!this.noise) {
       this.noise = context.createBuffer(1, Math.round(context.sampleRate * SHOT.noiseS), context.sampleRate);
@@ -413,6 +422,7 @@ export class GameAudio {
     this.motor?.dispose();
     this.hits?.dispose();
     this.ambient?.dispose();
+    this.steps?.dispose();
     this.ui?.dispose();
     this.music?.dispose();
     void this.context?.close();
@@ -432,6 +442,7 @@ export class GameAudio {
     this.hits = null;
     this.ambient = null;
     this.ui = null;
+    this.steps = null;
     this.music = null;
     this.on = false;
     this.duck.level = 0;

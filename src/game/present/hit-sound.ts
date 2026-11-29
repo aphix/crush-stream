@@ -36,17 +36,17 @@ interface SoundParam {
   setValueAtTime(value: number, time: number): unknown;
   setTargetAtTime(value: number, time: number, tau: number): unknown;
 }
-interface SoundNode {
+export interface SoundNode {
   connect(to: SoundNode): SoundNode;
   disconnect(): void;
 }
-interface SoundGain extends SoundNode {
+export interface SoundGain extends SoundNode {
   gain: SoundParam;
 }
-interface SoundFilter extends SoundNode {
+export interface SoundFilter extends SoundNode {
   frequency: SoundParam;
 }
-interface SoundPanner extends SoundNode {
+export interface SoundPanner extends SoundNode {
   positionX: SoundParam;
   positionY: SoundParam;
   positionZ: SoundParam;
@@ -54,19 +54,19 @@ interface SoundPanner extends SoundNode {
   distanceModel: string;
   rolloffFactor: number;
 }
-interface SoundBuffer {
+export interface SoundBuffer {
   length: number;
   duration: number;
   getChannelData(channel: number): Float32Array;
 }
-interface SoundSource extends SoundNode {
+export interface SoundSource extends SoundNode {
   buffer: SoundBuffer | null;
   loop: boolean;
   playbackRate: SoundParam;
   start(when?: number, offset?: number): void;
   stop(when?: number): void;
 }
-interface SoundContext {
+export interface SoundContext {
   currentTime: number;
   createBuffer(channels: number, length: number, sampleRate: number): SoundBuffer;
   createGain(): SoundGain;

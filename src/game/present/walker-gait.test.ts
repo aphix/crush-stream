@@ -92,6 +92,36 @@ describe("given a gait over flat ground", () => {
     expect(gait["cadence"], "cycles a second").toBeCloseTo(0.84, 3);
   });
 
+  it("when he stands for 3 s, then no foot touches down; when he walks for 4 s, then each touchdown ends a foot's swing, the feet take turns, and the touchdowns are about two a cycle", () => {
+    const loco = new Locomotion();
+    const gait = new Gait();
+    loco.reset(0);
+    gait.seed(0, STANDING_TORSO, 0, 0, flat);
+    for (let f = 0; f < 3 * FRAME_HZ; f++) {
+      loco.update(FRAME, 0, 0);
+      gait.update(FRAME, loco, flat);
+    }
+    expect(Array.from(gait.touchdowns), "standing").toEqual([0, 0]);
+    const order: number[] = [];
+    const counted = [0, 0];
+    const down = [1, 1];
+    let swingsEnded = 0;
+    for (let f = 0; f < 4 * FRAME_HZ; f++) {
+      loco.update(FRAME, 0, WALK_SPEED);
+      gait.update(FRAME, loco, flat);
+      for (let foot = 0; foot < 2; foot++) {
+        if (gait.planted[foot] === 1 && down[foot] === 0) swingsEnded++;
+        if (gait.touchdowns[foot] !== counted[foot]) order.push(foot);
+        counted[foot] = gait.touchdowns[foot]!;
+        down[foot] = gait.planted[foot]!;
+      }
+    }
+    expect(order.length, "touchdowns").toBe(swingsEnded);
+    expect(order.length, "two feet at about a cycle a second for 4 s").toBeGreaterThanOrEqual(7);
+    expect(order.length, "two feet at about a cycle a second for 4 s").toBeLessThanOrEqual(12);
+    for (let at = 1; at < order.length; at++) expect(order[at], `touchdown ${at} is not the foot that landed before it`).not.toBe(order[at - 1]);
+  });
+
   const flightCases: readonly { it: string; command: number; expectedMinFlight: number; expectedMaxFlight: number; expectedMinBoth: number; expectedMaxBoth: number }[] = [
     { it: "when he walks, then one foot is always down and both for a fifth of the time", command: WALK_SPEED, expectedMinFlight: 0, expectedMaxFlight: 0, expectedMinBoth: 0.15, expectedMaxBoth: 0.4 },
     { it: "when he runs, then there is a flight phase (5-25 % of the time) and never both feet down", command: RUN_SPEED, expectedMinFlight: 0.05, expectedMaxFlight: 0.3, expectedMinBoth: 0, expectedMaxBoth: 0.05 },

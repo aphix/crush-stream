@@ -40,6 +40,7 @@ import { Fountains } from "./engine-fountains.ts";
 import { GameAudio, type AmbientScene } from "../present/game-audio.ts";
 import { propSoundMat } from "../present/hit-sound.ts";
 import { AudioFeed, FIBREGLASS } from "./engine-audio-feed.ts";
+import { FootstepFeed } from "./engine-audio-steps.ts";
 import { coursePlace, DEFAULT_PLACE, hourOfDay, UiCues } from "./engine-audio-cues.ts";
 import { ShotFx } from "../present/shot-fx.ts";
 import { gunModel } from "../present/weapon-models.ts";
@@ -85,6 +86,7 @@ import { AnimalArt } from "../present/animal-art.ts";
 import { FacadeBays } from "../present/facade-bays.ts";
 import { InteriorSet } from "../present/interiors/interior-art.ts";
 import { DETAIL_SLOTS, NEAR_SLOTS } from "../present/civilian-art-constants.ts";
+import { SLOTS } from "../present/ragdoll-config.ts";
 import { OpenWorldSigns } from "../present/openworld-signs.ts";
 import { POPULATION_TIER } from "../ai/civilians/civilian-crowd-constants.ts";
 import { PUNCH_LIFT, PUNCH_SPEED } from "../ai/civilians/civilian-constants.ts";
@@ -1519,10 +1521,14 @@ export class CrashEngine extends EngineGarage {
       const eye = this.camera.matrixWorld.elements;
       const simRate = stepping ? this.clock.timeScale * this.cine.timeWarp : 0;
       this.audioFeed.frame(wallDt, simRate, heard, eye[12]!, eye[13]!, eye[14]!);
+      this.footsteps.frame(this.ragdolls.walkers, this.audio, eye);
       this.uiCues.frame(this.cuePhase(), this.cueTime(), this.cueWrecked(), this.onFoot.armed() ? this.onFoot.arms.weapon : null);
       const heardCars = this.highlights.playing ? this.highlights.cars() : this.live();
       this.audio.frame(wallDt, heardCars, heard, this.clock.timeScale * this.cine.timeWarp, this.playing && !held, this.ambientScene(), this.cabinEye && !this.highlights.playing, this.cine.marks.describes(heardCars));
-    } else this.audioFeed.clear();
+    } else {
+      this.audioFeed.clear();
+      this.footsteps.clear();
+    }
     lapPart(PART.audio);
     if (this.stage.night) this.stage.syncPools(this.poles);
     lapPart(PART.scenery);
@@ -1643,6 +1649,8 @@ export class CrashEngine extends EngineGarage {
   };
 
   private readonly ambientNow: AmbientScene = { place: DEFAULT_PLACE, hour: 13, indoors: false };
+  /** Footsteps from the walkers' gaits: read each frame with audio on. */
+  private readonly footsteps = new FootstepFeed(SLOTS);
   private uiCues!: UiCues;
 
   /** What the ambient bed is told each frame: where the player is, the hour, and whether he is under a roof (the wind comes from the camera's own motion, `GameAudio.frame`). */
