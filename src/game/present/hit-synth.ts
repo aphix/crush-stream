@@ -115,8 +115,8 @@ const rustle = (level: number, lo: number, hi: number, tau: number, rough: numbe
 
 /** Engineering guesses, tuned against measured centroids and decays of the renders, not published constants. */
 const SPEC: Record<SoundMat, Spec> = {
-  steel: { hard: 1, body: 120, damp: 0.3, crack: [2500, 9500], ring: 1, modes: [[410, 0.55, 0.22], [690, 0.45, 0.18], [1210, 0.6, 0.14], [1830, 0.75, 0.1], [2890, 0.8, 0.08], [4400, 0.7, 0.05], [6700, 0.5, 0.03]], debris: { kind: "ping", level: 0.3, lo: 1500, hi: 7000, tau: 0.35, rate: 35, ping: [0.02, 0.08], rough: 0 } },
-  glass: { hard: 0.95, body: 240, damp: 0.6, crack: [4000, 10500], ring: 0.95, modes: [[1850, 1, 0.1], [2750, 0.8, 0.08], [4100, 0.6, 0.06], [5900, 0.4, 0.045], [8300, 0.25, 0.03]], debris: { kind: "tinkle", level: 0.45, lo: 3000, hi: 10000, tau: 0.4, rate: 120, ping: [0.012, 0.05], rough: 0 } },
+  steel: { hard: 1, body: 120, damp: 0.6, crack: [250, 2200], ring: 0.6, modes: [[135, 0.7, 0.04], [215, 0.6, 0.035], [330, 0.55, 0.03], [520, 0.5, 0.025], [800, 0.4, 0.02]], debris: null },
+  glass: { hard: 0.95, body: 240, damp: 0.6, crack: [4000, 10500], ring: 0.95, modes: [[1850, 1, 0.07], [2750, 0.8, 0.06], [4100, 0.6, 0.05], [5900, 0.4, 0.04], [8300, 0.25, 0.03]], debris: { kind: "tinkle", level: 0.45, lo: 3000, hi: 10000, tau: 0.4, rate: 120, ping: [0.012, 0.05], rough: 0 } },
   plastic: { hard: 0.6, body: 180, damp: 0.7, crack: [1800, 6000], ring: 0.55, modes: [[720, 1, 0.05], [1480, 0.6, 0.035], [2400, 0.4, 0.02]], debris: null },
   rubber: { hard: 0.22, body: 85, damp: 0.9, crack: [400, 1800], ring: 0.08, modes: [[420, 1, 0.04]], debris: null },
   concrete: { hard: 0.7, body: 95, damp: 0.75, crack: [1200, 4500], ring: 0.35, modes: [[520, 1, 0.05], [1100, 0.7, 0.03], [2000, 0.5, 0.02]], debris: grit(0.3, 800, 4000, 0.25, 90, [0.0008, 0.0025]) },
@@ -133,9 +133,26 @@ const SPEC: Record<SoundMat, Spec> = {
   water: { hard: 0.02, body: 90, damp: 0.95, crack: [400, 2000], ring: 0, modes: [], debris: { kind: "splash", level: 0.5, lo: 500, hi: 3800, tau: 0.3, rate: 60, ping: [0.02, 0.04], rough: 0.5 } },
 };
 
-const SIZE_ENERGY = [0.35, 0.8, 1] as const;
-const THUMP_PITCH = [1.5, 1.25, 1] as const;
-const THUMP_TAU = [0.5, 1, 1.7] as const;
+/** The thud every hit opens with: the body's note (Hz, kept to `THUD_MIN_HZ`-`THUD_MAX_HZ`), how long it rings (s) and its level, by size: longer and lower the bigger the hit. */
+const THUD_HZ = [105, 80, 58] as const;
+const THUD_TAU = [0.03, 0.06, 0.13] as const;
+const THUD_LEVEL = [0.45, 0.5, 0.45] as const;
+const THUD_MIN_HZ = 50;
+const THUD_MAX_HZ = 120;
+/** A pane of glass thuds this much of a body's thud: its sound is the shatter. */
+const GLASS_THUD = 0.6;
+/** A car body's crunch is this much of itself where glass is in the pair: the shatter leads. */
+const GLASS_CRUNCH = 0.35;
+/** The level of a glass shatter's noise (3-10 kHz) by size; a tick of glass shatters a little too. */
+const GLASS_SHATTER = [0.35, 0.5, 0.55] as const;
+/** The low knock noise under the thud's note, as a share of its level. */
+const KNOCK_SHARE = 0.35;
+/** The material's own sound starts this long (s) after the thud, by size. */
+const MATERIAL_LAG = [0.004, 0.007, 0.011] as const;
+/** A car body's crunch: how many noise bursts (by size), over how long (s), in which band (Hz). */
+const STEEL_CRUMPLE = [2, 5, 9] as const;
+const STEEL_CRUMPLE_SPAN = [0.03, 0.08, 0.15] as const;
+const STEEL_CRUMPLE_BAND = [250, 2000] as const;
 const CRACK_LEVEL = [1, 0.7, 0.5] as const;
 const CRACK_TAU = [0.0025, 0.004, 0.006] as const;
 const RING_LEVEL = [0.7, 1, 1] as const;
@@ -144,7 +161,7 @@ const RING_PITCH = [1.08, 1, 0.9] as const;
 const DEBRIS_LEVEL = [0.25, 0.7, 1] as const;
 const DEBRIS_RATE = [0.3, 0.8, 1.2] as const;
 const RING_AMP = 0.16;
-const THUMP_AMP = 0.5;
+const THUD_AMP = 0.5;
 const CRACK_AMP = 0.6;
 const CRUNCH_AMP = 0.3;
 const MAX_GRAINS = 400;
@@ -221,17 +238,17 @@ function chirp(out: Float32Array, rate: number, t0: number, from: number, to: nu
   }
 }
 
-function crumple(out: Float32Array, rate: number, rng: Rng, count: number, amp: number): void {
-  for (let k = 0; k < count; k++) noiseBand(out, rate, 0.01 + rng.next() * 0.15, 0.04, 600, 4000, amp * (0.4 + 0.6 * rng.next()), 0.012, rng, 0);
+function crumple(out: Float32Array, rate: number, rng: Rng, count: number, amp: number, lo: number, hi: number, t0: number, span: number): void {
+  for (let k = 0; k < count; k++) noiseBand(out, rate, t0 + rng.next() * span, 0.04, lo, hi, amp * (0.4 + 0.6 * rng.next()), 0.012, rng, 0);
 }
 
-function grains(out: Float32Array, rate: number, debris: Debris, size: HitSize, rng: Rng): void {
-  const seconds = Math.min(out.length / rate, debris.tau * 4);
+function grains(out: Float32Array, rate: number, debris: Debris, size: HitSize, rng: Rng, t0: number): void {
+  const seconds = Math.min(out.length / rate, t0 + debris.tau * 4);
   const perSecond = debris.rate * DEBRIS_RATE[size];
   const amp = debris.level * DEBRIS_LEVEL[size] * RING_AMP * 2;
-  let t = 0;
+  let t = t0;
   for (let count = 0; count < MAX_GRAINS; count++) {
-    const lambda = perSecond * Math.exp(-t / debris.tau);
+    const lambda = perSecond * Math.exp(-(t - t0) / debris.tau);
     if (lambda < 1) return;
     t += -Math.log(1 - rng.next()) / lambda;
     if (t >= seconds) return;
@@ -242,22 +259,23 @@ function grains(out: Float32Array, rate: number, debris: Debris, size: HitSize, 
   }
 }
 
-function debrisLayer(out: Float32Array, rate: number, debris: Debris, size: HitSize, rng: Rng): void {
+function debrisLayer(out: Float32Array, rate: number, debris: Debris, size: HitSize, rng: Rng, t0: number): void {
   const level = debris.level * DEBRIS_LEVEL[size];
   if (debris.kind === "rustle" || debris.kind === "splash") {
-    noiseBand(out, rate, 0.004, debris.tau * 4, debris.lo, debris.hi, level * 0.45, debris.tau, rng, debris.rough);
-    if (debris.kind === "splash") grains(out, rate, { ...debris, kind: "bubble", lo: 300, hi: 1200 }, size, rng);
+    noiseBand(out, rate, t0 + 0.004, debris.tau * 4, debris.lo, debris.hi, level * 0.45, debris.tau, rng, debris.rough);
+    if (debris.kind === "splash") grains(out, rate, { ...debris, kind: "bubble", lo: 300, hi: 1200 }, size, rng, t0);
     return;
   }
-  grains(out, rate, debris, size, rng);
+  grains(out, rate, debris, size, rng, t0);
 }
 
-function ringLayer(out: Float32Array, rate: number, spec: Spec, partnerHard: number, size: HitSize, rng: Rng): void {
+function ringLayer(out: Float32Array, rate: number, spec: Spec, partnerHard: number, size: HitSize, rng: Rng, t0: number): void {
   const level = RING_AMP * spec.ring * (0.3 + 0.7 * partnerHard) * RING_LEVEL[size];
   const stretch = (0.55 + 0.45 * partnerHard) * RING_TAU[size];
+  const at = Math.floor(t0 * rate);
   for (let k = 0; k < spec.modes.length; k++) {
     const [hz, amp, tau] = spec.modes[k]!;
-    ringAt(out, rate, 0, hz * RING_PITCH[size] * (1 + (rng.next() - 0.5) * 0.05), level * amp, tau * stretch);
+    ringAt(out, rate, at, hz * RING_PITCH[size] * (1 + (rng.next() - 0.5) * 0.05), level * amp, tau * stretch);
   }
 }
 
@@ -276,7 +294,7 @@ function finish(out: Float32Array, rate: number, level: number): void {
   }
 }
 
-/** Renders one hit of `a` on `b` into `out` (zeroed, `hitSamples(size, rate)` long), its peak set by how hard the pair is: crack, body thump, ring, then debris; glass adds a shatter. */
+/** Renders one hit of `a` on `b` into `out` (zeroed, `hitSamples(size, rate)` long), its peak set by how hard the pair is: a low thud first, then the material's sound (a car body's crunch, a glass shatter, a ground's grit), at every size. */
 export function renderHit(a: SoundMat, b: SoundMat, size: HitSize, variation: number, rate: number, out: Float32Array): void {
   const first = SPEC[a];
   const second = SPEC[b];
@@ -284,36 +302,47 @@ export function renderHit(a: SoundMat, b: SoundMat, size: HitSize, variation: nu
   out.fill(0);
   const hard = Math.sqrt(first.hard * second.hard);
   const damp = Math.max(first.damp, second.damp);
-  const body = Math.sqrt(first.body * second.body) * THUMP_PITCH[size] * (0.92 + 0.16 * rng.next());
-  const thumpTau = (0.09 - 0.068 * damp) * THUMP_TAU[size];
-  thump(out, rate, 0, body * 1.7, body, 0.025, thumpTau, THUMP_AMP * (0.5 + 0.5 * (1 - hard)) * SIZE_ENERGY[size] * 2);
-  if (size === 2) thump(out, rate, 0.012, body * 1.05, body * 0.7, 0.05, 0.15 * (1 - 0.5 * damp), THUMP_AMP);
+  const steel = a === "steel" || b === "steel";
+  const glass = a === "glass" || b === "glass";
+  const lag = MATERIAL_LAG[size];
+  const body = Math.min(THUD_MAX_HZ, Math.max(THUD_MIN_HZ, THUD_HZ[size] * Math.sqrt(Math.sqrt(first.body * second.body) / 100))) * (0.85 + 0.3 * rng.next());
+  const thudTau = THUD_TAU[size] * (1.3 - 0.5 * damp);
+  const thud = THUD_AMP * THUD_LEVEL[size] * (glass ? GLASS_THUD : 1);
+  thump(out, rate, 0, body * 1.5, body, 0.02, thudTau, thud);
+  // The strike itself: the same note, quick to fall, so the loudest of the low end is the first of the sound.
+  thump(out, rate, 0, body * 1.8, body * 1.1, 0.012, thudTau * 0.3, thud * 0.8);
+  noiseBand(out, rate, 0, 3 * thudTau, 50, 260, thud * KNOCK_SHARE, thudTau, rng, 0);
   const sharper = first.hard >= second.hard ? first : second;
-  if (hard > 0.05) noiseBand(out, rate, 0, 0.03, sharper.crack[0], sharper.crack[1] * (0.5 + 0.5 * hard), CRACK_AMP * Math.pow(hard, 1.3) * CRACK_LEVEL[size], CRACK_TAU[size], rng, 0);
-  if (size > 0) {
-    noiseBand(out, rate, 0, 0.15, 250, 2000, CRUNCH_AMP * (0.3 + 0.7 * hard) * (size === 2 ? 1 : 0.4), 0.07, rng, 0);
-    if (hard > 0.4) crumple(out, rate, rng, size === 2 ? 5 : 2, CRUNCH_AMP * hard);
-  }
-  ringLayer(out, rate, first, second.hard, size, rng);
-  ringLayer(out, rate, second, first.hard, size, rng);
-  if (first.debris !== null) debrisLayer(out, rate, first.debris, size, rng);
-  if (second.debris !== null) debrisLayer(out, rate, second.debris, size, rng);
-  if ((a === "glass" || b === "glass") && size > 0) noiseBand(out, rate, 0.002, 0.12, 3000, 10000, 0.5 * (size === 2 ? 1 : 0.6), 0.04, rng, 0.4);
+  if (hard > 0.05) noiseBand(out, rate, lag, 0.03, sharper.crack[0], sharper.crack[1] * (0.5 + 0.5 * hard), CRACK_AMP * Math.pow(hard, 1.3) * CRACK_LEVEL[size], CRACK_TAU[size], rng, 0);
+  const crunch = CRUNCH_AMP * (glass ? GLASS_CRUNCH : 1);
+  if (size > 0) noiseBand(out, rate, lag, 0.15, 250, 2000, crunch * (0.3 + 0.7 * hard) * (size === 2 ? 1 : 0.4), 0.07, rng, 0);
+  if (steel) crumple(out, rate, rng, STEEL_CRUMPLE[size], crunch * hard, STEEL_CRUMPLE_BAND[0], STEEL_CRUMPLE_BAND[1], lag, STEEL_CRUMPLE_SPAN[size]);
+  else if (size > 0 && hard > 0.4) crumple(out, rate, rng, size === 2 ? 5 : 2, crunch * hard, 600, 4000, lag, 0.15);
+  ringLayer(out, rate, first, second.hard, size, rng, lag);
+  ringLayer(out, rate, second, first.hard, size, rng, lag);
+  if (first.debris !== null) debrisLayer(out, rate, first.debris, size, rng, lag);
+  if (second.debris !== null) debrisLayer(out, rate, second.debris, size, rng, lag);
+  if (glass) noiseBand(out, rate, lag, 0.12, 3000, 10000, GLASS_SHATTER[size], 0.04, rng, 0.4);
   finish(out, rate, PAIR_LEVEL_FLOOR + PAIR_LEVEL_SPAN * hard);
 }
 
 type ScrapeKind = number;
-export const SCRAPE_KINDS = 7;
-const KIND_SLIP = 0;
-const KIND_GRIND = 1;
+export const SCRAPE_KINDS = 8;
+/** Steel on paving: a grind. Steel on loose ground: a crunch. Steel on steel: a scratch. */
+const KIND_GRIND = 0;
+const KIND_CRUNCH = 1;
 const KIND_RUMBLE = 2;
 const KIND_SKID = 3;
 const KIND_GLASS = 4;
 const KIND_RUSTLE = 5;
 const KIND_CREAK = 6;
+const KIND_SCRATCH = 7;
 
 const LOOSE: Partial<Record<SoundMat, true>> = { gravel: true, sand: true, dirt: true, mud: true };
 const VEGETATION: Partial<Record<SoundMat, true>> = { hay: true, foliage: true, grass: true, water: true };
+
+/** The sides of a car's panels: two of them sliding on each other scratch. */
+const PANEL: Partial<Record<SoundMat, true>> = { steel: true, plastic: true };
 
 /** Which loop two sliding materials grind with. */
 export function scrapeKind(a: SoundMat, b: SoundMat): ScrapeKind {
@@ -321,11 +350,14 @@ export function scrapeKind(a: SoundMat, b: SoundMat): ScrapeKind {
   if (VEGETATION[a] === true || VEGETATION[b] === true) return KIND_RUSTLE;
   if (a === "wood" || b === "wood") return KIND_CREAK;
   if (a === "rubber" || b === "rubber") return LOOSE[a] === true || LOOSE[b] === true ? KIND_RUMBLE : KIND_SKID;
-  return LOOSE[a] === true || LOOSE[b] === true ? KIND_GRIND : KIND_SLIP;
+  if (PANEL[a] === true && PANEL[b] === true) return KIND_SCRATCH;
+  return LOOSE[a] === true || LOOSE[b] === true ? KIND_CRUNCH : KIND_GRIND;
 }
 
 interface ScrapeSpec {
   bed: readonly [lo: number, hi: number, level: number];
+  /** Share of the bed's level that flutters (0 steady, 1 breaks up fully). */
+  flutter: number;
   rumble: number;
   stick: { count: number; lo: number; hi: number; tau: number; level: number };
   grit: { rate: number; lo: number; hi: number; level: number };
@@ -334,14 +366,17 @@ interface ScrapeSpec {
   gain: number;
 }
 
+const NO_STICK = { count: 0, lo: 0, hi: 0, tau: 0, level: 0 } as const;
+
 const SCRAPE: Record<number, ScrapeSpec> = {
-  [KIND_SLIP]: { bed: [900, 5500, 0.05], rumble: 0, stick: { count: 26, lo: 1200, hi: 3200, tau: 0.015, level: 1 }, grit: { rate: 0, lo: 0, hi: 0, level: 0 }, cutoff: 9000, gain: 0.5 },
-  [KIND_GRIND]: { bed: [600, 4500, 0.16], rumble: 0.1, stick: { count: 0, lo: 0, hi: 0, tau: 0, level: 0 }, grit: { rate: 320, lo: 1200, hi: 5000, level: 0.4 }, cutoff: 6000, gain: 0.5 },
-  [KIND_RUMBLE]: { bed: [300, 1600, 0.1], rumble: 0.5, stick: { count: 0, lo: 0, hi: 0, tau: 0, level: 0 }, grit: { rate: 260, lo: 800, hi: 3500, level: 0.25 }, cutoff: 2500, gain: 0.55 },
-  [KIND_SKID]: { bed: [1500, 5500, 0.14], rumble: 0.08, stick: { count: 14, lo: 700, hi: 1500, tau: 0.03, level: 0.25 }, grit: { rate: 0, lo: 0, hi: 0, level: 0 }, cutoff: 6000, gain: 0.35 },
-  [KIND_GLASS]: { bed: [3000, 9500, 0.12], rumble: 0, stick: { count: 30, lo: 3500, hi: 8000, tau: 0.008, level: 0.35 }, grit: { rate: 160, lo: 4000, hi: 9500, level: 0.3 }, cutoff: 11000, gain: 0.3 },
-  [KIND_RUSTLE]: { bed: [600, 4500, 0.2], rumble: 0, stick: { count: 0, lo: 0, hi: 0, tau: 0, level: 0 }, grit: { rate: 140, lo: 1500, hi: 4500, level: 0.15 }, cutoff: 4500, gain: 0.35 },
-  [KIND_CREAK]: { bed: [500, 3000, 0.1], rumble: 0.05, stick: { count: 10, lo: 300, hi: 1200, tau: 0.03, level: 0.4 }, grit: { rate: 40, lo: 1500, hi: 4000, level: 0.1 }, cutoff: 4000, gain: 0.35 },
+  [KIND_GRIND]: { bed: [250, 2000, 0.25], flutter: 0.8, rumble: 0.45, stick: NO_STICK, grit: { rate: 120, lo: 500, hi: 1800, level: 0.3 }, cutoff: 4500, gain: 0.55 },
+  [KIND_CRUNCH]: { bed: [150, 1000, 0.2], flutter: 0.6, rumble: 0.5, stick: NO_STICK, grit: { rate: 160, lo: 400, hi: 1500, level: 0.5 }, cutoff: 3500, gain: 0.42 },
+  [KIND_RUMBLE]: { bed: [300, 1600, 0.1], flutter: 0.5, rumble: 0.5, stick: NO_STICK, grit: { rate: 260, lo: 800, hi: 3500, level: 0.25 }, cutoff: 2500, gain: 0.55 },
+  [KIND_SKID]: { bed: [1500, 5500, 0.14], flutter: 0.5, rumble: 0.08, stick: { count: 14, lo: 700, hi: 1500, tau: 0.03, level: 0.25 }, grit: { rate: 0, lo: 0, hi: 0, level: 0 }, cutoff: 6000, gain: 0.35 },
+  [KIND_GLASS]: { bed: [3000, 9500, 0.12], flutter: 0.5, rumble: 0, stick: { count: 30, lo: 3500, hi: 8000, tau: 0.008, level: 0.35 }, grit: { rate: 160, lo: 4000, hi: 9500, level: 0.3 }, cutoff: 11000, gain: 0.3 },
+  [KIND_RUSTLE]: { bed: [600, 4500, 0.2], flutter: 0.5, rumble: 0, stick: NO_STICK, grit: { rate: 140, lo: 1500, hi: 4500, level: 0.15 }, cutoff: 4500, gain: 0.35 },
+  [KIND_CREAK]: { bed: [500, 3000, 0.1], flutter: 0.5, rumble: 0.05, stick: { count: 10, lo: 300, hi: 1200, tau: 0.03, level: 0.4 }, grit: { rate: 40, lo: 1500, hi: 4000, level: 0.1 }, cutoff: 4000, gain: 0.35 },
+  [KIND_SCRATCH]: { bed: [800, 2500, 0.25], flutter: 0.9, rumble: 0.12, stick: NO_STICK, grit: { rate: 90, lo: 1200, hi: 3000, level: 0.2 }, cutoff: 5000, gain: 0.75 },
 };
 
 export function scrapeCutoff(kind: ScrapeKind): number {
@@ -375,7 +410,7 @@ export function renderScrapeLoop(kind: ScrapeKind, variation: number, rate: numb
   const rng = new Rng(hash32(0x5c4a9e + kind, variation + 1));
   const n = out.length;
   const pass = new Float32Array(n * 2);
-  noiseBand(pass, rate, 0, 2 * SCRAPE_SECONDS, spec.bed[0], spec.bed[1], spec.bed[2], 1e9, rng, 0.5);
+  noiseBand(pass, rate, 0, 2 * SCRAPE_SECONDS, spec.bed[0], spec.bed[1], spec.bed[2], 1e9, rng, spec.flutter);
   if (spec.rumble > 0) noiseBand(pass, rate, 0, 2 * SCRAPE_SECONDS, 50, 320, spec.rumble, 1e9, rng, 0.8);
   for (let i = 0; i < n; i++) out[i] = pass[n + i]!;
   const tail = new Float32Array(n * 2);
