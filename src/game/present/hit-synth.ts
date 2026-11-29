@@ -1,4 +1,3 @@
-import { PLAN_PHASE_STEP } from "../ai/constants.ts";
 import { TOP_SHARE } from "./ambient-dsp.ts";
 
 export type SoundMat = "steel" | "fibreglass" | "glass" | "plastic" | "rubber" | "concrete" | "asphalt" | "gravel" | "sand" | "dirt" | "mud" | "grass" | "wood" | "hay" | "foliage" | "stone" | "water";
@@ -121,7 +120,7 @@ const rustle = (level: number, lo: number, hi: number, tau: number, rough: numbe
 const SPEC: Record<SoundMat, Spec> = {
   steel: { hard: 1, body: 120, damp: 0.6, crack: [600, 3000], ring: 0.6, modes: [[135, 0.7, 0.04], [215, 0.6, 0.035], [330, 0.55, 0.03], [520, 0.5, 0.025], [800, 0.4, 0.02]], debris: null },
   fibreglass: { hard: 0.62, body: 100, damp: 0.75, crack: [450, 1500], ring: 0, modes: [], debris: null },
-  glass: { hard: 0.95, body: 240, damp: 0.6, crack: [1500, 4500], ring: 0, modes: [], debris: null },
+  glass: { hard: 0.95, body: 240, damp: 0.6, crack: [4000, 10500], ring: 0, modes: [], debris: null },
   plastic: { hard: 0.6, body: 180, damp: 0.7, crack: [1800, 6000], ring: 0.55, modes: [[720, 1, 0.05], [1480, 0.6, 0.035], [2400, 0.4, 0.02]], debris: null },
   rubber: { hard: 0.22, body: 85, damp: 0.9, crack: [400, 1800], ring: 0.08, modes: [[420, 1, 0.04]], debris: null },
   concrete: { hard: 0.7, body: 95, damp: 0.75, crack: [1200, 4500], ring: 0.35, modes: [[520, 1, 0.05], [1100, 0.7, 0.03], [2000, 0.5, 0.02]], debris: grit(0.3, 800, 4000, 0.25, 90, [0.0008, 0.0025]) },
@@ -183,15 +182,19 @@ const GLASS_PEAK = 0.55;
 const TICK_BAND = [2150, 3800] as const;
 const LOW_BAND = [2300, 3700] as const;
 const HIGH_BAND = [4400, 6400] as const;
-const AIR_BAND = [8700, 10200] as const;
+const AIR_BAND = [8300, 9400] as const;
 const HUM_HZ = 190;
 const HUM_TAU = [0.03, 0.07, 0.1] as const;
-const HUM_AMP = 0.02;
+const HUM_AMP = [0.05, 0.02, 0.02] as const;
+/** The break of a pane (glass on glass at crash size) is the one pane sound with a long, clear hum: it has the headroom in the top that a car's window crack lacks. */
+const HUM_CRASH_AMP = 0.1;
+const HUM_CRASH_TAU = 0.15;
 const TICK_TAU = 0.0015;
 const TICK_AMP = 0.5;
 const CRACK_SPAN = [0.02, 0.05, 0.08] as const;
 const CRACK_TICKS = [6, 18, 36] as const;
 const CRACK_HIGH = 0.3;
+/** The shatter's lead-in and pieces (`LEAD`...`TINKLE_PIECES`) are never read at size 1: glass on glass there is the crack. */
 const LEAD = [0, 0.07, 0.1] as const;
 const LEAD_TICKS = [0, 8, 12] as const;
 const LEAD_AMP = 0.3;
@@ -359,6 +362,8 @@ function ringLayer(out: Float32Array, rate: number, spec: Spec, partnerHard: num
   }
 }
 
+/** The golden ratio's fractional part: stepping by it covers [0, 1) evenly whatever the count. */
+const GOLDEN_STEP = 0.6180339887498949;
 
 /**
  * `count` short rings (`tau` s) over `span` s from `t0`, their times and pitches spread evenly with a little jitter (so every variation holds the same balance of energy, whatever its count),
@@ -372,7 +377,7 @@ function pings(out: Float32Array, rate: number, rng: Rng, t0: number, span: numb
   for (let k = 0; k < count; k++) {
     const u = (k + 0.3 + 0.4 * rng.next()) / count;
     const t = fall > 0 ? -fall * Math.log(1 - u * shrink) : span * u;
-    const hz = pitch * band[0] * Math.pow(band[1] / band[0], (start + k * PLAN_PHASE_STEP) % 1);
+    const hz = pitch * band[0] * Math.pow(band[1] / band[0], (start + k * GOLDEN_STEP) % 1);
     ringAt(out, rate, Math.floor((t0 + t) * rate), hz, gain * (0.85 + 0.15 * rng.next()), tau);
   }
 }
@@ -386,10 +391,11 @@ function paneRole(a: SoundMat, b: SoundMat, size: HitSize): PaneRole {
   return size === 1 ? "crack" : "shatter";
 }
 
-/** A pane's sound from `t0` on, by `role`, each variation with its own timing, counts and pitch, and each pane's hum its own pitch (the seeded `rng`). Adds to `out`. */
+/** A pane's sound from `t0` on, by `role`, each variation with its own timing, counts and pitch, and each variation's hum its own pitch (the seeded `rng`). Adds to `out`. */
 function glassBreak(out: Float32Array, rate: number, size: HitSize, variation: number, rng: Rng, t0: number, role: PaneRole): void {
   const v = GLASS_VARIATION[variation % GLASS_VARIATION.length]!;
-  ringAt(out, rate, Math.floor(t0 * rate), HUM_HZ * (0.9 + 0.2 * rng.next()), HUM_AMP, HUM_TAU[size]);
+  const crash = role === "shatter" && size === 2;
+  ringAt(out, rate, Math.floor(t0 * rate), HUM_HZ * (0.9 + 0.2 * rng.next()), crash ? HUM_CRASH_AMP : HUM_AMP[size], crash ? HUM_CRASH_TAU : HUM_TAU[size]);
   if (role === "crack") {
     const span = CRACK_SPAN[size] * v.time;
     const ticks = Math.round(CRACK_TICKS[size] * v.count);

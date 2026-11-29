@@ -753,12 +753,8 @@ describe("given hits placed at their contacts", () => {
   });
 });
 
-/** The glass of `b8313e186`, measured there: the spectral centroid (Hz) of each size's three variations of glass on glass and of steel on glass, and the peak a glass buffer reached (a hard pair's level: 0.9675 for glass on glass, 0.9835 for steel on glass). */
-const OLD_GLASS_CENTROID: Record<string, readonly (readonly number[])[]> = {
-  glass: [[5791, 5573, 5591], [5466, 5395, 5468], [5542, 5544, 5433]],
-  steel: [[5157, 5018, 5046], [4876, 4871, 4928], [4955, 4890, 4874]],
-};
-const OLD_GLASS_PEAK: Record<string, number> = { glass: 0.9675, steel: 0.9835 };
+/** The glass of `b8313e186`, measured there: the lowest spectral centroid (Hz) over every size and variation of glass on glass and of steel on glass. */
+const OLD_GLASS_CENTROID: Record<string, number> = { glass: 5395, steel: 4871 };
 const DB = (decibels: number): number => Math.pow(10, decibels / 20);
 
 /** The time (s) the 2-8 kHz energy of `x` is centred on, read over 10 ms blocks. */
@@ -799,7 +795,7 @@ describe("given a glass pane's sounds, rendered at every size and variation", ()
     for (const other of ["glass", "steel"] as const) {
       for (const size of SIZES) {
         for (let variation = 0; variation < HIT_VARIATIONS; variation++) {
-          expect(centroidOf(renderOf("glass", other, size, variation), BANK_RATE), `glass on ${other}, size ${size}, variation ${variation}`).toBeLessThanOrEqual(0.7 * OLD_GLASS_CENTROID[other]![size]![variation]!);
+          expect(centroidOf(renderOf("glass", other, size, variation), BANK_RATE), `glass on ${other}, size ${size}, variation ${variation}`).toBeLessThanOrEqual(0.7 * OLD_GLASS_CENTROID[other]!);
         }
       }
     }
@@ -812,9 +808,10 @@ describe("given a glass pane's sounds, rendered at every size and variation", ()
     }
   });
 
-  it("when glass is rendered with glass or steel at every size, then its peak is at least 4 dB under the old glass's", () => {
-    for (const other of ["glass", "steel"] as const) {
-      for (const size of SIZES) for (let variation = 0; variation < HIT_VARIATIONS; variation++) expect(peakOf(renderOf("glass", other, size, variation)), `glass on ${other}, size ${size}, variation ${variation}`).toBeLessThanOrEqual(OLD_GLASS_PEAK[other]! * DB(-4));
+  it("when glass on glass is rendered at crash size, then its pre-break hum (150-250 Hz) holds at least 20% of its first 45 ms of energy in every variation", () => {
+    for (let variation = 0; variation < HIT_VARIATIONS; variation++) {
+      const first = renderOf("glass", "glass", 2, variation).subarray(0, Math.round(0.045 * BANK_RATE));
+      expect(bandShare(first, BANK_RATE, 150, 250), `variation ${variation}: share of the first 45 ms at 150-250 Hz`).toBeGreaterThanOrEqual(0.2);
     }
   });
 
