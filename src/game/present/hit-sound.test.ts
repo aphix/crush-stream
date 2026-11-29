@@ -85,6 +85,15 @@ describe("given every pair of materials rendered at every size", () => {
     }
   });
 
+  it("when concrete, dirt and hay hit themselves, then their spectral centroids fall in that order at every size", () => {
+    for (const size of SIZES) {
+      const centroid = (mat: SoundMat): number => centroidOf(renderOf(mat, mat, size), BANK_RATE);
+      const [concrete, dirt, hay] = [centroid("concrete"), centroid("dirt"), centroid("hay")];
+      expect(concrete, `size ${size}: concrete over dirt`).toBeGreaterThan(dirt);
+      expect(dirt, `size ${size}: dirt over hay`).toBeGreaterThan(hay);
+    }
+  });
+
   it("when glass is hit, then it is the brightest of the four and mud the darkest of the soft ones", () => {
     const centroid = (mat: SoundMat): number => centroidOf(renderOf(mat, mat, 1), BANK_RATE);
     expect(centroid("glass")).toBeGreaterThan(centroid("steel"));
@@ -103,7 +112,7 @@ describe("given a car body's hit on steel, concrete and asphalt, rendered at eve
   const variations = Array.from({ length: HIT_VARIATIONS }, (_, variation) => variation);
 
   it("when a tick, a hit and a crash are rendered, then each holds a thud's low end and not the top of keys: a tick at least 30% of its energy under 500 Hz and at most 30% over 2 kHz, a hit and a crash at least 45% and at most 25%", () => {
-    for (const other of ["steel", "concrete", "asphalt"] as const) {
+    for (const other of ["steel", "concrete", "asphalt", "stone"] as const) {
       for (const size of SIZES) {
         for (const variation of variations) {
           const x = renderOf("steel", other, size, variation);
@@ -119,7 +128,7 @@ describe("given a car body's hit on steel, concrete and asphalt, rendered at eve
     for (const car of ["steel", "glass", "rubber"] as const) {
       for (const other of SOUND_MATS) {
         for (const size of SIZES) {
-          for (const variation of [0, 1]) {
+          for (const variation of variations) {
             const x = renderOf(car, other, size, variation);
             const thud = loudestWindow(x, BANK_RATE, 20, 250, 0.02);
             const material = loudestWindow(x, BANK_RATE, 1000, BANK_RATE / 2, 0.02);
@@ -137,6 +146,12 @@ describe("given a car body's hit on steel, concrete and asphalt, rendered at eve
           expect(thirdOctavePeakShare(renderOf("steel", other, size, variation), BANK_RATE, 1000), `steel on ${other}, size ${size}, variation ${variation}`).toBeLessThanOrEqual(0.35);
         }
       }
+    }
+  });
+
+  it("when a car's steel hits a window at any size, then at least 25% of the sound is under 500 Hz: the car thuds before the glass shatters", () => {
+    for (const size of SIZES) {
+      for (const variation of variations) expect(bandShare(renderOf("steel", "glass", size, variation), BANK_RATE, 0, 500), `size ${size}, variation ${variation}`).toBeGreaterThanOrEqual(0.25);
     }
   });
 

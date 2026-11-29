@@ -123,13 +123,13 @@ const SPEC: Record<SoundMat, Spec> = {
   asphalt: { hard: 0.55, body: 80, damp: 0.8, crack: [800, 4200], ring: 0.12, modes: [[520, 1, 0.04], [1100, 0.6, 0.025]], debris: grit(0.35, 1000, 4500, 0.3, 90, [0.0008, 0.003]) },
   gravel: { hard: 0.4, body: 100, damp: 0.85, crack: [1200, 5000], ring: 0, modes: [], debris: grit(0.6, 1200, 5500, 0.4, 220, [0.0006, 0.002]) },
   sand: { hard: 0.15, body: 70, damp: 0.92, crack: [500, 2200], ring: 0, modes: [], debris: rustle(0.35, 400, 2200, 0.22, 0.4) },
-  dirt: { hard: 0.35, body: 65, damp: 0.92, crack: [400, 2200], ring: 0, modes: [], debris: grit(0.45, 600, 3600, 0.22, 80, [0.001, 0.004]) },
+  dirt: { hard: 0.35, body: 65, damp: 0.92, crack: [400, 2200], ring: 0, modes: [], debris: grit(0.55, 600, 4200, 0.22, 80, [0.001, 0.004]) },
   mud: { hard: 0.1, body: 55, damp: 0.96, crack: [200, 900], ring: 0, modes: [], debris: { kind: "bubble", level: 0.5, lo: 150, hi: 600, tau: 0.25, rate: 40, ping: [0.02, 0.05], rough: 0 } },
   grass: { hard: 0.1, body: 60, damp: 0.95, crack: [400, 1800], ring: 0, modes: [], debris: rustle(0.3, 500, 2600, 0.15, 0.7) },
   wood: { hard: 0.6, body: 150, damp: 0.6, crack: [700, 3200], ring: 0.85, modes: [[280, 1, 0.09], [640, 0.75, 0.06], [1150, 0.5, 0.04], [1900, 0.3, 0.03]], debris: grit(0.15, 2000, 5000, 0.15, 30, [0.002, 0.008]) },
   hay: { hard: 0.06, body: 50, damp: 0.97, crack: [200, 900], ring: 0, modes: [], debris: rustle(0.3, 200, 1200, 0.25, 0.9) },
   foliage: { hard: 0.05, body: 45, damp: 0.97, crack: [500, 2500], ring: 0, modes: [], debris: rustle(0.35, 600, 3200, 0.3, 0.6) },
-  stone: { hard: 0.92, body: 110, damp: 0.65, crack: [2000, 8500], ring: 0.7, modes: [[900, 1, 0.12], [2100, 0.7, 0.08], [3700, 0.5, 0.05]], debris: grit(0.25, 2000, 7000, 0.2, 50, [0.001, 0.004]) },
+  stone: { hard: 0.92, body: 110, damp: 0.65, crack: [2000, 8500], ring: 0.35, modes: [[520, 1, 0.05], [1100, 0.6, 0.03]], debris: grit(0.25, 2000, 7000, 0.2, 50, [0.001, 0.004]) },
   water: { hard: 0.02, body: 90, damp: 0.95, crack: [400, 2000], ring: 0, modes: [], debris: { kind: "splash", level: 0.5, lo: 500, hi: 3800, tau: 0.3, rate: 60, ping: [0.02, 0.04], rough: 0.5 } },
 };
 
@@ -139,12 +139,14 @@ const THUD_TAU = [0.03, 0.06, 0.13] as const;
 const THUD_LEVEL = [0.45, 0.5, 0.45] as const;
 const THUD_MIN_HZ = 50;
 const THUD_MAX_HZ = 120;
-/** A pane of glass thuds this much of a body's thud: its sound is the shatter. */
+/** Glass on anything but a car's steel thuds this much of a body's thud: its sound is the shatter. A car's steel hitting a window thuds in full. */
 const GLASS_THUD = 0.6;
 /** A car body's crunch is this much of itself where glass is in the pair: the shatter leads. */
-const GLASS_CRUNCH = 0.35;
+const GLASS_CRUNCH = 0.25;
+/** A car's steel hitting a window thuds this much harder than steel on steel: the glass's shatter would bury it. */
+const WINDOW_THUD = 1.3;
 /** The level of a glass shatter's noise (3-10 kHz) by size; a tick of glass shatters a little too. */
-const GLASS_SHATTER = [0.35, 0.5, 0.55] as const;
+const GLASS_SHATTER = [0.8, 1.1, 1.3] as const;
 /** The low knock noise under the thud's note, as a share of its level. */
 const KNOCK_SHARE = 0.35;
 /** The material's own sound starts this long (s) after the thud, by size. */
@@ -303,18 +305,20 @@ export function renderHit(a: SoundMat, b: SoundMat, size: HitSize, variation: nu
   const hard = Math.sqrt(first.hard * second.hard);
   const damp = Math.max(first.damp, second.damp);
   const steel = a === "steel" || b === "steel";
-  const glass = a === "glass" || b === "glass";
+  const hasGlass = a === "glass" || b === "glass";
+  const glass = hasGlass && !steel;
   const lag = MATERIAL_LAG[size];
-  const body = Math.min(THUD_MAX_HZ, Math.max(THUD_MIN_HZ, THUD_HZ[size] * Math.sqrt(Math.sqrt(first.body * second.body) / 100))) * (0.85 + 0.3 * rng.next());
+  const spread = 0.85 + 0.3 * rng.next();
+  const body = Math.min(THUD_MAX_HZ, Math.max(THUD_MIN_HZ, THUD_HZ[size] * Math.sqrt(Math.sqrt(first.body * second.body) / 100) * spread));
   const thudTau = THUD_TAU[size] * (1.3 - 0.5 * damp);
-  const thud = THUD_AMP * THUD_LEVEL[size] * (glass ? GLASS_THUD : 1);
+  const thud = THUD_AMP * THUD_LEVEL[size] * (glass ? GLASS_THUD : 1) * (steel && hasGlass ? WINDOW_THUD : 1);
   thump(out, rate, 0, body * 1.5, body, 0.02, thudTau, thud);
   // The strike itself: the same note, quick to fall, so the loudest of the low end is the first of the sound.
   thump(out, rate, 0, body * 1.8, body * 1.1, 0.012, thudTau * 0.3, thud * 0.8);
   noiseBand(out, rate, 0, 3 * thudTau, 50, 260, thud * KNOCK_SHARE, thudTau, rng, 0);
   const sharper = first.hard >= second.hard ? first : second;
   if (hard > 0.05) noiseBand(out, rate, lag, 0.03, sharper.crack[0], sharper.crack[1] * (0.5 + 0.5 * hard), CRACK_AMP * Math.pow(hard, 1.3) * CRACK_LEVEL[size], CRACK_TAU[size], rng, 0);
-  const crunch = CRUNCH_AMP * (glass ? GLASS_CRUNCH : 1);
+  const crunch = CRUNCH_AMP * (hasGlass ? GLASS_CRUNCH : 1);
   if (size > 0) noiseBand(out, rate, lag, 0.15, 250, 2000, crunch * (0.3 + 0.7 * hard) * (size === 2 ? 1 : 0.4), 0.07, rng, 0);
   if (steel) crumple(out, rate, rng, STEEL_CRUMPLE[size], crunch * hard, STEEL_CRUMPLE_BAND[0], STEEL_CRUMPLE_BAND[1], lag, STEEL_CRUMPLE_SPAN[size]);
   else if (size > 0 && hard > 0.4) crumple(out, rate, rng, size === 2 ? 5 : 2, crunch * hard, 600, 4000, lag, 0.15);
@@ -322,7 +326,7 @@ export function renderHit(a: SoundMat, b: SoundMat, size: HitSize, variation: nu
   ringLayer(out, rate, second, first.hard, size, rng, lag);
   if (first.debris !== null) debrisLayer(out, rate, first.debris, size, rng, lag);
   if (second.debris !== null) debrisLayer(out, rate, second.debris, size, rng, lag);
-  if (glass) noiseBand(out, rate, lag, 0.12, 3000, 10000, GLASS_SHATTER[size], 0.04, rng, 0.4);
+  if (hasGlass) noiseBand(out, rate, lag, 0.12, 3000, 10000, GLASS_SHATTER[size], 0.04, rng, 0.4);
   finish(out, rate, PAIR_LEVEL_FLOOR + PAIR_LEVEL_SPAN * hard);
 }
 
