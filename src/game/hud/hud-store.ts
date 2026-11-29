@@ -133,9 +133,12 @@ export type CrashHudState = {
   autoRotate: boolean;
   autoSlomo: boolean;
   audioOn: boolean;
-  /** Music bus level (`present/audio-mix.ts` caps it at `MUSIC_MAX_GAIN`) and engine bus level, both 0..1 sliders. */
+  /** The five sound sliders, one bus each (`present/audio-mix.ts` caps the music at `MUSIC_MAX_GAIN`; the others are 0..1): music, engines, crashes, world (the ambient bed), interface. */
   musicVolume: number;
   engineVolume: number;
+  crashVolume: number;
+  worldVolume: number;
+  uiVolume: number;
   /** The soundtrack: songs started so far (a change shows the now-playing toast) and the current one's "Artist – Title". Display only, not settings. */
   trackSerial: number;
   nowPlaying: string;
@@ -294,6 +297,9 @@ export const KNOB_RANGES = {
   timeScale: { min: 0.02, max: 2 },
   musicVolume: { min: 0, max: MUSIC_MAX_GAIN },
   engineVolume: { min: 0, max: 1 },
+  crashVolume: { min: 0, max: 1 },
+  worldVolume: { min: 0, max: 1 },
+  uiVolume: { min: 0, max: 1 },
 } as const;
 
 export const INITIAL_HUD: CrashHudState = {
@@ -324,7 +330,10 @@ export const INITIAL_HUD: CrashHudState = {
   autoSlomo: true,
   audioOn: false,
   musicVolume: 0.15,
-  engineVolume: 0.25,
+  engineVolume: 0.35,
+  crashVolume: 0.35,
+  worldVolume: 0.35,
+  uiVolume: 0.25,
   trackSerial: 0,
   nowPlaying: "",
   fxTier: "minimal",

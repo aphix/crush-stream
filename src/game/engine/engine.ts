@@ -462,7 +462,7 @@ export class CrashEngine extends EngineGarage {
     const query = new URLSearchParams(window.location.search);
     this.quality.pinFromPage(knobValue(DRAW_DISTANCES, query.get(QUALITY_QUERY.draw)), knobValue(RENDER_SCALES, query.get(QUALITY_QUERY.scale)), knobValue(SHADOW_QUALITIES, query.get(QUALITY_QUERY.shadow)));
     this.audio = new GameAudio(this.camera, desktop);
-    this.audio.setVolumes(this.musicVolume, this.engineVolume);
+    this.pushVolumes();
     this.audioFeed = new AudioFeed(
       {
         hit: (e) => this.audio.hit(e),

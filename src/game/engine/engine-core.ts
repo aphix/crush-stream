@@ -363,6 +363,9 @@ export abstract class EngineCore {
   protected fxDensity = INITIAL_HUD.fxDensity;
   protected musicVolume = INITIAL_HUD.musicVolume;
   protected engineVolume = INITIAL_HUD.engineVolume;
+  protected crashVolume = INITIAL_HUD.crashVolume;
+  protected worldVolume = INITIAL_HUD.worldVolume;
+  protected uiVolume = INITIAL_HUD.uiVolume;
   /** The HUD's cel look (`CrashHudState.celLook`): null = Auto. */
   protected celLook = INITIAL_HUD.celLook;
   /** The HUD's procedural sky, halftone, hatching and rim light (`CrashHudState`): null = the picture strip / off. */

@@ -33,12 +33,21 @@ export const CEILING = 10 ** (-1 / 20);
 const CEILING_KNEE = 0.8;
 
 /**
- * The buses that have no slider sit at fixed trims under the master chain, set against the player's engine at full throttle (measured in the fleet, the engine bus at
- * -34.5 dB RMS): `ambient` (AmbientBed) about 17 dB under it, so it sets the place without competing (at 0.5 it was as loud as the engine and buried it), `ui`
- * (UiSound) peaking near the engine's peaks (at 0.7 its peaks stood 15 dB over them), `hits` (HitSound) at the level the old single crash sound had. Each also
- * feeds the one shared reverb at its `SEND`; engines and music are dry.
+ * The full gains of the buses that sit under a slider (Crashes, World, Interface); a bus's gain is its slider x its full gain (`busGain`), as the engine bus's is. Each is
+ * chosen so a slider at `TRIM_SLIDER` (0.35) gives the trim the bus had before it had a slider, set against the player's engine at full throttle (the engine bus at -34.5 dB
+ * RMS): `ambient` (AmbientBed) 0.09, about 17 dB under it, so it sets the place without competing; `ui` (UiSound) 0.18, near the engine's peaks; `hits` (HitSound) 0.42, the
+ * level the old single crash sound had. Each also feeds the one shared reverb at its `SEND`, off the bus, so its slider at 0 silences the send too; engines and music are dry.
  */
-export const BUS = { hits: 0.42, ambient: 0.09, ui: 0.18 } as const;
+export const TRIM_SLIDER = 0.35;
+export const BUS_FULL = { hits: 0.42 / TRIM_SLIDER, ambient: 0.09 / TRIM_SLIDER, ui: 0.18 / TRIM_SLIDER } as const;
+
+/** The five sound sliders, each 0..1 (music up to `MUSIC_MAX_GAIN`): one bus a kind of sound. */
+export type Volumes = { music: number; engines: number; crashes: number; world: number; interface: number };
+
+/** A bus's gain: its slider (0..1, clamped) times its full gain. */
+export function busGain(volume: number, full: number): number {
+  return Math.min(1, Math.max(0, volume)) * full;
+}
 
 /** Each bus's send into the one shared reverb. */
 export const SEND = { hits: 0.3, ambient: 0.06, ui: 0.12 } as const;

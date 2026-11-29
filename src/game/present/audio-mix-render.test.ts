@@ -3,7 +3,7 @@ import { CEILING, VOICES } from "./audio-mix.ts";
 import { admitHits, level, mixDown, mixAt, noise, SAMPLE_RATE, standInHit, type MixLevels, type Stems, type TimedHit } from "./mix-render.test-util.ts";
 
 const SECONDS = 7;
-const LEVELS: MixLevels = { musicVolume: 0.6, engineVolume: 1, playerEngineLevel: 1, hitVoices: VOICES.hitsDesktop };
+const LEVELS: MixLevels = { musicVolume: 0.6, engineVolume: 1, crashVolume: 0.35, worldVolume: 0.35, uiVolume: 0.25, playerEngineLevel: 1, hitVoices: VOICES.hitsDesktop };
 
 /** Loud, steady stems on every bus but the hits: the worst case the hits land on. */
 function stems(): Stems {
