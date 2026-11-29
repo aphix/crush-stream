@@ -113,15 +113,15 @@ export const TYRE = {
 
 /**
  * A tyre on loose ground does not squeal: it scrubs, a rough wide band of noise (`q`) centred per surface (`hz`) at that surface's `level`, at most `gain`, its level
- * fluttering `flutter` of itself at about `flutterHz` (grains, not a hiss). It follows the same slip as the squeal but from `slideFrom` (earlier); a wheel merely
+ * fluttering `grain` of itself at about `grainHz` (grains, not a hiss). It follows the same slip as the squeal but from `slideFrom` (earlier); a wheel merely
  * rolling makes none (a constant bed of noise under the engine is what the mix must not have). On sealed ground the same voice at `sealedHz` is the tyre nearing its
  * limit: it rises from `slideFrom` to `sealedShare` at the squeal's own threshold, so the driver hears the grip going before the squeal says it has gone.
  */
 export const SCRUB = {
   gain: 0.04,
   q: 0.8,
-  flutter: 0.6,
-  flutterHz: 30,
+  grain: 0.6,
+  grainHz: 30,
   slideFrom: 0.12,
   sealedHz: 500,
   sealedShare: 0.5,

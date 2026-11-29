@@ -70,9 +70,9 @@ export class TyreSound {
     const slow = context.createBufferSource();
     slow.buffer = this.noise;
     slow.loop = true;
-    slow.playbackRate.value = (2 * SCRUB.flutterHz) / context.sampleRate;
+    slow.playbackRate.value = (2 * SCRUB.grainHz) / context.sampleRate;
     const flutterDepth = context.createGain();
-    flutterDepth.gain.value = SCRUB.flutter;
+    flutterDepth.gain.value = SCRUB.grain;
     slow.connect(flutterDepth).connect(flutter.gain);
     slow.start();
   }
