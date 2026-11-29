@@ -300,6 +300,29 @@ describe("given an AmbientBed on a recording context", () => {
     expect(fake.shotsStarted(), "a one-shot fired").toBeGreaterThan(shotsBefore);
     expect(shot.playbackRate.value, "the one-shot's rate").toBe(0.5);
   });
+
+  it("when a one-shot that started at normal speed is sounding and the time rate falls to 0.5, then it is aimed at 0.5, and back at 1 once slow time ends", async () => {
+    const { fake, bed } = await loadedBed("track", 12);
+    const shotsBefore = fake.shotsStarted();
+    for (let f = 0; f < FRAME_HZ * 600 && fake.shotsStarted() === shotsBefore; f++) bed.frame(1 / FRAME_HZ);
+    expect(fake.shotsStarted(), "a one-shot fired").toBeGreaterThan(shotsBefore);
+    const shot = fake.nodes.filter((node) => node.buffer !== null && !node.loop && node.started > 0).pop()!;
+    expect(shot.playbackRate.value, "started at normal speed").toBe(1);
+    bed.frame(1 / FRAME_HZ, 0.5);
+    expect(shot.playbackRate.value, "in slow time").toBe(0.5);
+    bed.frame(1 / FRAME_HZ, 1);
+    expect(shot.playbackRate.value, "after slow time").toBe(1);
+  });
+
+  it("when the time rate comes back to 1 from 0.995 (under the send step), then the loops are aimed at exactly 1", async () => {
+    const { fake, bed } = await loadedBed("track", 12);
+    const loops = (): number[] => fake.nodes.filter((node) => node.loop && node.started > 0 && node.stopped === 0).map((node) => node.playbackRate.value);
+    bed.frame(1 / FRAME_HZ, 0.5);
+    bed.frame(1 / FRAME_HZ, 0.995);
+    expect(firstMismatch(loops(), loops().map(() => 0.995)), "loops at 0.995").toBeUndefined();
+    bed.frame(1 / FRAME_HZ, 1);
+    expect(firstMismatch(loops(), loops().map(() => 1)), "loops at exactly 1").toBeUndefined();
+  });
 });
 
 describe("given what each place holds in memory", () => {

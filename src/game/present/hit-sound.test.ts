@@ -685,6 +685,35 @@ describe("given the game runs in slow time", () => {
     };
     expect(slide(0.5)).toBeCloseTo(slide(1) * 0.5, 6);
   });
+
+  it("when a voice that starts 0.3 s from now has the time rate go from 0.25 to 1, then its wait is unchanged and only its length after the start shrinks to a quarter", () => {
+    const { ctx, sound } = recorded();
+    sound.frame(0, 0, 0, 0, 0.25);
+    sound.hit(event(20, "steel", "steel", 100), 0, 0, 0);
+    expect(ctx.sources.length, "the hit sounded").toBeGreaterThan(0);
+    const starts = Array.from(sound["voiceStart"]);
+    const ends = Array.from(sound["voiceEnd"]);
+    sound.frame(0, 0, 0, 0, 1);
+    let checked = 0;
+    for (let voice = 0; voice < starts.length; voice++) {
+      if (sound["voiceSource"][voice] === null || starts[voice]! <= 0) continue;
+      checked++;
+      expect(sound["voiceStart"][voice], `voice ${voice}'s start`).toBe(starts[voice]);
+      expect(sound["voiceEnd"][voice]! - starts[voice]!, `voice ${voice}'s length after its start (s)`).toBeCloseTo((ends[voice]! - starts[voice]!) * 0.25, 9);
+    }
+    expect(checked, "voices read").toBeGreaterThan(0);
+  });
+
+  it("when the time rate comes back to 1 from 0.995 (under the follow step), then a sounding voice is aimed at exactly its own base rate", () => {
+    const { ctx, sound } = recorded();
+    sound.hit(event(6, "steel", "steel"), 0, 0, 0);
+    const base = ctx.sources[0]!.playbackRate.value;
+    sound.frame(0, 0, 0, 0, 0.5);
+    sound.frame(0, 0, 0, 0, 0.995);
+    expect(ctx.sources[0]!.playbackRate.value, "at 0.995").toBeCloseTo(base * 0.995, 9);
+    sound.frame(0, 0, 0, 0, 1);
+    expect(ctx.sources[0]!.playbackRate.value, "at exactly its base rate").toBe(base);
+  });
 });
 
 describe("given hits and scrapes with glass in them", () => {

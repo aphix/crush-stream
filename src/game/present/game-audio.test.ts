@@ -174,6 +174,23 @@ describe("given the camera moves through the air", () => {
     expect(Math.max(...made.frames.windSpeeds)).toBe(0);
   });
 
+  it("when the camera moves steadily at 10 m/s at 30 fps and then steps 4 m in one frame, then the step is a cut: its speed (120 m/s, under the speed bound) is not taken, the steady 10 m/s stays", () => {
+    const dt = 1 / 30;
+    const made = unlocked();
+    for (let f = 0; f < 30; f++) {
+      made.camera.position.x += 10 * dt;
+      made.camera.updateMatrixWorld(true);
+      made.audio.frame(dt, [], null, 1, true, SCENE);
+    }
+    const steady = made.audio["cameraSpeed"];
+    expect(steady, "steady speed (m/s)").toBeGreaterThan(9.5);
+    expect(steady, "steady speed (m/s)").toBeLessThan(10.5);
+    made.camera.position.x += 4;
+    made.camera.updateMatrixWorld(true);
+    made.audio.frame(dt, [], null, 1, true, SCENE);
+    expect(made.audio["cameraSpeed"], "after the 4 m step (m/s)").toBe(steady);
+  });
+
   it("when the view is the car's cabin, then the bed is told so; from outside it is not", () => {
     expect(run(10, 0.2, true).cabins.every((cabin) => cabin)).toBe(true);
     expect(run(10, 0.2, false).cabins.some((cabin) => cabin)).toBe(false);
