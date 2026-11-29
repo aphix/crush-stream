@@ -3,7 +3,7 @@ import { SURFACE_IDS } from "../world/catalog.ts";
 import { activeGround } from "../world/ground.ts";
 
 /** What the feed reads of a walker (a `Walker` has all of it): whether he stands up, his gait's touchdown counts and heel points (x, y, z a foot), his root speed, and whether a foot is on a room's floor. */
-export interface SteppingWalker {
+interface SteppingWalker {
   readonly active: boolean;
   readonly gait: { readonly touchdowns: Uint32Array; readonly plant: Float64Array };
   readonly loco: { readonly speed: number };
