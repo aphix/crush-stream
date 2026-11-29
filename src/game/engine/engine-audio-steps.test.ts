@@ -3,6 +3,11 @@ import { STEP_BANKS, STEP_HEARD_M } from "../present/step-synth.ts";
 import { SURFACE_IDS } from "../world/catalog.ts";
 import { activeGround } from "../world/ground.ts";
 import { FootstepFeed, type StepSink } from "./engine-audio-steps.ts";
+import { allocatedBytes, untilQuiet } from "../kernel/alloc-sample.test-util.ts";
+
+/** Frames driven for an allocation reading, and what one frame may allocate (B): a boxed double or so. */
+const CALLS = 2000;
+const FRAME_BOUND_B = 16;
 
 type Heard = { bank: number; speed: number; x: number; y: number; z: number };
 
@@ -26,7 +31,15 @@ function feedOf(walkers: FakeWalker[]): { frame: (eyeX?: number) => void; heard:
   const feed = new FootstepFeed(4);
   const heard: Heard[] = [];
   const sink: StepSink = { footstep: (bank, speed, x, y, z) => void heard.push({ bank, speed, x, y, z }) };
-  return { feed, heard, frame: (eyeX = 0) => feed.frame(walkers, sink, eyeX, 0) };
+  const eye = new Float64Array(16);
+  return {
+    feed,
+    heard,
+    frame: (eyeX = 0) => {
+      eye[12] = eyeX;
+      feed.frame(walkers, sink, eye);
+    },
+  };
 }
 
 afterEach(() => vi.restoreAllMocks());
@@ -105,5 +118,24 @@ describe("given the surface under a landing foot", () => {
     walker.land(0);
     frame();
     expect(STEP_BANKS[heard[0]!.bank]).toBe("carpet");
+  });
+});
+
+describe("given the feed over a walking crowd", () => {
+  it("when a frame is read with feet touching down, then it allocates within the frame bound", () => {
+    const walkers = [new FakeWalker(), new FakeWalker()];
+    const { frame } = feedOf(walkers);
+    let next = 0;
+    const bytes = untilQuiet(() => {
+      const from = next;
+      next += CALLS;
+      return allocatedBytes(() => {
+        for (let call = from; call < next; call++) {
+          if (call % 8 === 0) walkers[call % 2]!.land(call % 3 === 0 ? 0 : 1);
+          frame();
+        }
+      }, { fn: "frame", file: "engine-audio-steps.ts" }) / CALLS;
+    }, FRAME_BOUND_B);
+    expect(bytes, "bytes a frame").toBeLessThanOrEqual(FRAME_BOUND_B);
   });
 });

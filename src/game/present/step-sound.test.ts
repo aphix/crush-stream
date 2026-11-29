@@ -11,14 +11,16 @@ import { RUN_SPEED, SPRINT_SPEED, WALK_SPEED } from "./walker-locomotion.ts";
 const VOICES = 8;
 /** Steps a level or a pitch is averaged over, so the seeded spread in a step's level does not decide a row. */
 const SAMPLES = 16;
-/** Steps driven for an allocation reading, and what one step and one frame may allocate (B): a boxed double each (16 B), a few at most. */
+/** Steps driven for an allocation reading, and what one step may allocate (B): a boxed double each (16 B), a few at most. */
 const CALLS = 2000;
 const STEP_BOUND_B = 64;
-const FRAME_BOUND_B = 32;
+
+/** The listener's matrix elements, at the origin: x, y, z are read at 12, 13, 14. */
+const LISTENER = new Float64Array(16);
 
 function recorded(): { ctx: FakeContext; sound: StepSound } {
   const ctx = new FakeContext(true);
-  return { ctx, sound: new StepSound(ctx, new FakeNode(true)) };
+  return { ctx, sound: new StepSound(ctx, new FakeNode(true), LISTENER) };
 }
 
 const lastSource = (ctx: FakeContext): FakeSource => ctx.sources[ctx.sources.length - 1]!;
@@ -34,7 +36,6 @@ function meanLevel(speed: number, distance: number): number {
   let total = 0;
   for (let step = 0; step < SAMPLES; step++) {
     ctx.currentTime = step;
-    sound.frame(0, 0, 0, 1);
     sound.step(3, speed, distance, 0, step * 0.37);
     total += levelOf(ctx);
   }
@@ -54,15 +55,6 @@ describe("given a foot that touches down on each bank", () => {
       });
       expect(own.includes(true), `${STEP_BANKS[bank]}: played one of its own variations`).toBe(true);
     }
-  });
-
-  it("when time passes and no foot touches down, then nothing is played", () => {
-    const { ctx, sound } = recorded();
-    for (let frame = 0; frame < 200; frame++) {
-      ctx.currentTime = frame / 60;
-      sound.frame(0, 0, 0, 1);
-    }
-    expect(ctx.sources).toHaveLength(0);
   });
 });
 
@@ -88,23 +80,18 @@ describe("given feet at different speeds and distances", () => {
 });
 
 describe("given slow time", () => {
-  it("when the presented-time rate is a half, then a step plays at half the rate it plays at in real time, and a step still sounding follows a rate that falls", () => {
+  it("when the presented-time rate is a half, then a step plays at half the rate it plays at in real time", () => {
     const real = recorded();
     real.sound.step(1, WALK_SPEED, 2, 0, 0);
     const slow = recorded();
-    slow.sound.frame(0, 0, 0, 0.5);
+    slow.sound.rate = 0.5;
     slow.sound.step(1, WALK_SPEED, 2, 0, 0);
     expect(lastSource(slow.ctx).playbackRate.value / lastSource(real.ctx).playbackRate.value).toBeCloseTo(0.5, 9);
-    const sounding = lastSource(real.ctx);
-    const before = sounding.playbackRate.value;
-    real.sound.frame(0, 0, 0, 0.5);
-    const targets = sounding.playbackRate.events.filter((event) => event.kind === "target");
-    expect(targets[targets.length - 1]!.value / before).toBeCloseTo(0.5, 9);
   });
 
   it("when the rate is under the floor, then steps play at a quarter of real time", () => {
     const { ctx, sound } = recorded();
-    sound.frame(0, 0, 0, 0.01);
+    sound.rate = 0.01;
     sound.step(1, WALK_SPEED, 2, 0, 0);
     const real = recorded();
     real.sound.step(1, WALK_SPEED, 2, 0, 0);
@@ -121,9 +108,20 @@ describe("given the voices of a sound", () => {
     expect(ctx.sources, "a source a step heard").toHaveLength(VOICES + 1);
   });
 
+  it("when a louder step takes a voice, then the voice's old source is disconnected once its fade-out has ended, and not before", () => {
+    const { ctx, sound } = recorded();
+    for (let voice = 0; voice < VOICES; voice++) sound.step(0, 0, 20, 0, voice * 0.5);
+    sound.step(0, SPRINT_SPEED, 1, 0, 0);
+    const connected = (): number => ctx.sources.filter((source) => source.to !== null).length;
+    expect(connected(), "during the fade-out").toBe(VOICES + 1);
+    ctx.currentTime = 0.02;
+    sound.step(0, SPRINT_SPEED, 1, 0, 0);
+    expect(connected(), "the first stolen source is gone, the second still fading").toBe(VOICES + 1);
+  });
+
   it("when a hundred steps are heard, then no gain, filter, panner or buffer is made after load: the voices are pooled", () => {
     const ctx = new FakeContext(false);
-    const sound = new StepSound(ctx, new FakeNode(false));
+    const sound = new StepSound(ctx, new FakeNode(false), LISTENER);
     const made = { gain: 0, filter: 0, panner: 0, buffer: 0 };
     const gain = ctx.createGain.bind(ctx);
     const filter = ctx.createBiquadFilter.bind(ctx);
@@ -135,7 +133,6 @@ describe("given the voices of a sound", () => {
     ctx.createBuffer = (channels, length, rate) => (made.buffer++, buffer(channels, length, rate));
     for (let step = 0; step < 100; step++) {
       ctx.currentTime = step * 0.2;
-      sound.frame(0, 0, 0, 1);
       sound.step(step % STEP_BANKS.length, RUN_SPEED, 2 + (step % 5), 0, step * 0.1);
     }
     expect(made).toEqual({ gain: 0, filter: 0, panner: 0, buffer: 0 });
@@ -143,30 +140,20 @@ describe("given the voices of a sound", () => {
 });
 
 describe("given the step path after load", () => {
-  /** Bytes a call of `within` allocates over a driven run, once V8 has compiled it. */
-  function perCall(run: (sound: StepSound, ctx: FakeContext, call: number) => void, fn: string, bound: number): number {
+  it("when a step is heard, then it allocates a few unboxed numbers", () => {
     const ctx = new FakeContext(false);
-    const sound = new StepSound(ctx, new FakeNode(false));
+    const sound = new StepSound(ctx, new FakeNode(false), LISTENER);
     let next = 0;
-    return untilQuiet(() => {
+    const bytes = untilQuiet(() => {
       const from = next;
       next += CALLS;
       return allocatedBytes(() => {
-        for (let call = from; call < next; call++) run(sound, ctx, call);
-      }, { fn, file: "step-sound.ts" }) / CALLS;
-    }, bound);
-  }
-
-  it("when a step is heard, then it allocates a few unboxed numbers, and a frame allocates none", () => {
-    const step = perCall((sound, ctx, call) => {
-      ctx.currentTime = call * 0.1;
-      sound.step(call % STEP_BANKS.length, WALK_SPEED + (call % 7) * 0.5, 2 + (call % 9), 0.1, (call % 11) * 0.3);
-    }, "step", STEP_BOUND_B);
-    expect(step, "bytes a step").toBeLessThanOrEqual(STEP_BOUND_B);
-    const frame = perCall((sound, ctx, call) => {
-      ctx.currentTime = call * 0.016;
-      sound.frame(call % 5, 1.6, call % 3, 1);
-    }, "frame", FRAME_BOUND_B);
-    expect(frame, "bytes a frame").toBeLessThanOrEqual(FRAME_BOUND_B);
+        for (let call = from; call < next; call++) {
+          ctx.currentTime = call * 0.1;
+          sound.step(call % STEP_BANKS.length, WALK_SPEED + (call % 7) * 0.5, 2 + (call % 9), 0.1, (call % 11) * 0.3);
+        }
+      }, { fn: "step", file: "step-sound.ts" }) / CALLS;
+    }, STEP_BOUND_B);
+    expect(bytes, "bytes a step").toBeLessThanOrEqual(STEP_BOUND_B);
   });
 });

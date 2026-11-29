@@ -33,8 +33,8 @@ export class FootstepFeed {
     this.seen = new Int32Array(slots * 2).fill(-1);
   }
 
-  /** Once a frame with audio on: `audio` hears each foot that touched down since the last, from the eye at (`eyeX`, `eyeZ`). */
-  frame(walkers: readonly SteppingWalker[], audio: StepSink, eyeX: number, eyeZ: number): void {
+  /** Once a frame with audio on: `audio` hears each foot that touched down since the last, from the eye (a camera's `matrixWorld.elements`: x at 12, z at 14). */
+  frame(walkers: readonly SteppingWalker[], audio: StepSink, eye: ArrayLike<number>): void {
     for (let slot = 0, walking = Math.min(walkers.length, this.seen.length >> 1); slot < walking; slot++) {
       const walker = walkers[slot]!;
       for (let foot = 0; foot < 2; foot++) {
@@ -46,7 +46,7 @@ export class FootstepFeed {
         const count = walker.gait.touchdowns[foot]!;
         const before = this.seen[at]!;
         this.seen[at] = count;
-        if (before >= 0 && before !== count) this.touched(walker, foot, audio, eyeX, eyeZ);
+        if (before >= 0 && before !== count) this.touched(walker, foot, audio, eye);
       }
     }
   }
@@ -56,12 +56,12 @@ export class FootstepFeed {
     this.seen.fill(-1);
   }
 
-  private touched(walker: SteppingWalker, foot: number, audio: StepSink, eyeX: number, eyeZ: number): void {
+  private touched(walker: SteppingWalker, foot: number, audio: StepSink, eye: ArrayLike<number>): void {
     const plant = walker.gait.plant;
     const x = plant[foot * 3]!;
     const y = plant[foot * 3 + 1]!;
     const z = plant[foot * 3 + 2]!;
-    if (Math.abs(x - eyeX) > STEP_HEARD_M || Math.abs(z - eyeZ) > STEP_HEARD_M) return;
+    if (Math.abs(x - eye[12]!) > STEP_HEARD_M || Math.abs(z - eye[14]!) > STEP_HEARD_M) return;
     const bank = walker.floor.indoors(x, y, z) ? ROOM_BANK : GROUND_BANK[activeGround().surfaceIndex(x, z, y + SURFACE_LIFT)]!;
     audio.footstep(bank, walker.loco.speed, x, y, z);
   }

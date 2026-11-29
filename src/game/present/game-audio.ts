@@ -245,7 +245,7 @@ export class GameAudio {
     this.tyres = new TyreSound(context, tyreBus, listener, this.wheels.slip.length >> 2);
     this.hits = new HitSound(context, hitBus, this.desktop, glassBus);
     this.ambient = new AmbientBed(context, ambientBus);
-    this.steps = new StepSound(context, ambientBus, this.desktop);
+    this.steps = new StepSound(context, ambientBus, this.camera.matrixWorld.elements, this.desktop);
     this.ui = new UiSound(context, uiBus);
     motor.load(context, listener).catch((reason: Error) => console.warn("motor sound: unavailable", reason));
     this.music = new MusicPlayer(context, musicBus, musicBase(import.meta.env), this.station);
@@ -332,7 +332,7 @@ export class GameAudio {
     const at = this.camera.matrixWorld.elements;
     this.stepCameraSpeed(dt, at[12]!, at[13]!, at[14]!);
     this.hits?.frame(dt, at[12]!, at[13]!, at[14]!, rate);
-    this.steps?.frame(at[12]!, at[13]!, at[14]!, rate);
+    if (this.steps) this.steps.rate = rate;
     this.ambient?.set(scene.place, scene.hour, this.cameraSpeed, scene.indoors, firstPerson);
     this.ambient?.frame(dt, rate);
     const now = context.currentTime;

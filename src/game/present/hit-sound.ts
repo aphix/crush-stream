@@ -144,8 +144,8 @@ const ARG_Y = 8;
 const ARG_Z = 9;
 const ARG_GLASS = 10;
 /** The playing voices follow a change of the slow-time rate with this time constant (s), once it has moved this much. */
-export const RATE_TAU_S = 0.05;
-export const RATE_STEP = 0.01;
+const RATE_TAU_S = 0.05;
+const RATE_STEP = 0.01;
 const MAX_VOICES = 24;
 const MAX_SCRAPES = 6;
 /** A scrape slot's `scrapeId` when it is unused, and when its loop is fading out. */
