@@ -13,7 +13,7 @@ describe("given the real engine's fleet sandbox, two cars head-on and a third dr
     setGround(null);
   });
 
-  it("when it runs, then entering the fleet again is clean, the car-car crash is heard steel on steel, the slab steel on concrete, and the audio-on world is the audio-off one to the bit", () => {
+  it("when it runs, then entering the fleet again is clean, the car-car crash is heard as two car bodies (fibreglass panels, steel where the car is metal), the slab as a car body on concrete, and the audio-on world is the audio-off one to the bit", () => {
     // The first run after boot carries the boot scene's state; every entry after a `reset` is the same numbers.
     runCrash(engine, false);
     const first = runCrash(engine, false);
@@ -22,8 +22,12 @@ describe("given the real engine's fleet sandbox, two cars head-on and a third dr
     expect(first.hits.length, "no audio off, no hit heard").toBe(0);
     const on = runCrash(engine, true);
     const pairs = on.hits.map((h) => `${h.a}/${h.b}`);
-    expect(pairs, "a car-car hit, steel on steel").toContain("steel/steel");
-    expect(pairs, "the slab, steel on concrete").toContain("steel/concrete");
+    const body = (m: string): boolean => m === "fibreglass" || m === "steel";
+    expect(pairs, "a car-car head-on: panel on panel").toContain("fibreglass/fibreglass");
+    expect(
+      on.hits.some((h) => (body(h.a) && h.b === "concrete") || (h.a === "concrete" && body(h.b))),
+      `the slab, a car body on concrete: ${pairs.join(" ")}`,
+    ).toBe(true);
     for (const h of on.hits) expect(h.impulse, "every hit is a real one").toBeGreaterThan(1.5);
     expect(on.digest, "world digest with audio on").toBe(first.digest);
   }, 240_000);
