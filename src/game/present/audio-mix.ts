@@ -121,9 +121,9 @@ export const TYRE = {
 
 /**
  * A tyre on loose ground does not squeal: it scrubs, a rough wide band of noise (`q`) centred per surface (`hz`) at that surface's `level`, at most `gain`, its level
- * fluttering `flutter` of itself at about `flutterHz` (grains, not a hiss). It follows the same slip as the squeal but from `slideFrom` (earlier), and a wheel
- * merely rolling there gives `rollShare` of it at `rollSpeed` m/s. On sealed ground the same voice at `sealedHz` is the tyre nearing its limit: it rises from
- * `slideFrom` to `sealedShare` at the squeal's own threshold, so the driver hears the grip going before the squeal says it has gone.
+ * fluttering `flutter` of itself at about `flutterHz` (grains, not a hiss). It follows the same slip as the squeal but from `slideFrom` (earlier); a wheel merely
+ * rolling makes none (a constant bed of noise under the engine is what the mix must not have). On sealed ground the same voice at `sealedHz` is the tyre nearing its
+ * limit: it rises from `slideFrom` to `sealedShare` at the squeal's own threshold, so the driver hears the grip going before the squeal says it has gone.
  */
 export const SCRUB = {
   gain: 0.04,
@@ -133,8 +133,6 @@ export const SCRUB = {
   slideFrom: 0.12,
   sealedHz: 500,
   sealedShare: 0.5,
-  rollShare: 0.35,
-  rollSpeed: 25,
   hz: { dirt: 420, gravel: 1100, grass: 650, sand: 900, mud: 260 } as Readonly<Record<string, number>>,
   level: { dirt: 0.8, gravel: 1, grass: 0.6, sand: 0.7, mud: 0.6 } as Readonly<Record<string, number>>,
 } as const;
@@ -155,14 +153,14 @@ export function squealLevel(slide: number, lock: number, spin: number, speed: nu
 }
 
 /**
- * The scrub's level (0..1, `SCRUB`): on the loose share of the standing wheels (1 - `sealed`) the slip from `SCRUB.slideFrom`, a locked brake or wheelspin, or
- * at least the rolling share, times that ground's `looseLevel`; on the sealed share the warning under the squeal's threshold. None with every wheel off the ground.
+ * The scrub's level (0..1, `SCRUB`): on the loose share of the standing wheels (1 - `sealed`) the slip from `SCRUB.slideFrom`, a locked brake or wheelspin, times
+ * that ground's `looseLevel`; on the sealed share the warning under the squeal's threshold. None with every wheel off the ground, none without slip.
  */
 export function scrubLevel(slide: number, lock: number, spin: number, speed: number, grounded: boolean, sealed: number, looseLevel: number): number {
   if (!grounded) return 0;
   const gate = clamp01((speed - TYRE.speedFrom) / (TYRE.speedTo - TYRE.speedFrom));
   const slip = Math.max(clamp01((slide - SCRUB.slideFrom) / (TYRE.slideTo - SCRUB.slideFrom)) * gate, TYRE.lockShare * lock, TYRE.spinShare * spin);
-  const loose = looseLevel * Math.max(slip, SCRUB.rollShare * clamp01(speed / SCRUB.rollSpeed));
+  const loose = looseLevel * slip;
   const warning = SCRUB.sealedShare * clamp01((slide - SCRUB.slideFrom) / (TYRE.slideFrom - SCRUB.slideFrom)) * gate;
   return clamp01((1 - sealed) * loose + sealed * warning);
 }

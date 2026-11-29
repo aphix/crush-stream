@@ -250,12 +250,10 @@ describe("given a tyre on sealed ground nearing its limit", () => {
   });
 });
 
-describe("given a car rolling straight on loose ground", () => {
-  it("when it rolls at speed with no slip, then the scrub is the rolling share of that ground's level, none at a standstill, none in the air, and none on a road", () => {
-    expect(scrubLevel(0, 0, 0, SCRUB.rollSpeed, true, 0, 1), "at the rolling speed").toBeCloseTo(SCRUB.rollShare, 9);
-    expect(scrubLevel(0, 0, 0, 0, true, 0, 1), "standing").toBe(0);
-    expect(scrubLevel(0, 0, 0, SCRUB.rollSpeed, false, 0, 1), "in the air").toBe(0);
-    expect(scrubLevel(0, 0, 0, SCRUB.rollSpeed, true, 1, 0), "on a road").toBe(0);
+describe("given a car on loose ground", () => {
+  it("when it rolls straight at speed with no slip, then nothing scrubs: no bed of noise under the engine", () => {
+    expect(scrubLevel(0, 0, 0, 30, true, 0, 1), "rolling on gravel").toBe(0);
+    expect(scrubLevel(1, 0, 0, 30, false, 0, 1), "a slide in the air").toBe(0);
   });
 
   it("when a wheel spins or locks there, then the scrub follows it as the squeal does on a road", () => {
