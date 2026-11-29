@@ -64,7 +64,8 @@ describe("given the HUD's state at the end of a bench", () => {
     expect(kept.night, "night").toBe(true);
   });
 
-  test("when the real card's HUD is cut, then what is left are the four settings it differed in", () => {
-    expect(firstMismatch(Object.keys(NEW.hud).sort(), ["cageCount", "carCount", "fxTier", "seat"])).toBeUndefined();
+  // The card was recorded with the Engines slider at 0.25, its default then; the default is now 0.35, so the card differs from today's defaults in engineVolume too.
+  test("when the real card's HUD is cut, then what is left are the five settings it differs in from today's defaults", () => {
+    expect(firstMismatch(Object.keys(NEW.hud).sort(), ["cageCount", "carCount", "engineVolume", "fxTier", "seat"])).toBeUndefined();
   });
 });
