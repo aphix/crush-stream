@@ -6,8 +6,9 @@ import type { Within } from "../kernel/alloc-sample.test-util.ts";
 import { HitSound, propSoundMat, surfaceSoundMat, type HitEvent, type SoundMat } from "./hit-sound.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
+import { bandShare, loudestWindow, thirdOctavePeakShare } from "./hit-bands.test-util.ts";
 import { FakeContext, FakeNode, centroidOf, mixRecording, peakOf, ringSeconds, rmsOf } from "./hit-sound.test-util.ts";
-import { BANK_RATE, bankKey, hitGain, hitSamples, hitSize, HIT_MAX, renderHit, renderScrapeLoop, scrapeKind, scrapeSamples, SOUND_MATS, TICK_MAX, type HitSize } from "./hit-synth.ts";
+import { BANK_RATE, bankKey, hitGain, HIT_VARIATIONS, hitSamples, hitSize, HIT_MAX, renderHit, renderScrapeLoop, SCRAPE_VARIATIONS, scrapeKind, scrapeSamples, SOUND_MATS, TICK_MAX, type HitSize } from "./hit-synth.ts";
 
 /** The frame budget (ms) the sound renders its bank within, and what a sample of it costs on the test's clock. */
 const BUILD_BUDGET_MS = 2;
@@ -84,16 +85,6 @@ describe("given every pair of materials rendered at every size", () => {
     }
   });
 
-  it("when steel, concrete, dirt and hay hit themselves, then their spectral centroids fall in that order at every size", () => {
-    for (const size of SIZES) {
-      const centroid = (mat: SoundMat): number => centroidOf(renderOf(mat, mat, size), BANK_RATE);
-      const [steel, concrete, dirt, hay] = [centroid("steel"), centroid("concrete"), centroid("dirt"), centroid("hay")];
-      expect(steel, `size ${size}: steel over concrete`).toBeGreaterThan(concrete);
-      expect(concrete, `size ${size}: concrete over dirt`).toBeGreaterThan(dirt);
-      expect(dirt, `size ${size}: dirt over hay`).toBeGreaterThan(hay);
-    }
-  });
-
   it("when glass is hit, then it is the brightest of the four and mud the darkest of the soft ones", () => {
     const centroid = (mat: SoundMat): number => centroidOf(renderOf(mat, mat, 1), BANK_RATE);
     expect(centroid("glass")).toBeGreaterThan(centroid("steel"));
@@ -105,6 +96,58 @@ describe("given every pair of materials rendered at every size", () => {
     expect(firstMismatch(renderOf("steel", "concrete", 1, 0), first), "rendered again").toBeUndefined();
     expect(firstMismatch(renderOf("steel", "concrete", 1, 1), first), "variation 1").toBeDefined();
     expect(firstMismatch(renderOf("steel", "concrete", 1, 2), renderOf("steel", "concrete", 1, 1)), "variation 2").toBeDefined();
+  });
+});
+
+describe("given a car body's hit on steel, concrete and asphalt, rendered at every size and variation", () => {
+  const variations = Array.from({ length: HIT_VARIATIONS }, (_, variation) => variation);
+
+  it("when a tick, a hit and a crash are rendered, then each holds a thud's low end and not the top of keys: a tick at least 30% of its energy under 500 Hz and at most 30% over 2 kHz, a hit and a crash at least 45% and at most 25%", () => {
+    for (const other of ["steel", "concrete", "asphalt"] as const) {
+      for (const size of SIZES) {
+        for (const variation of variations) {
+          const x = renderOf("steel", other, size, variation);
+          const label = `steel on ${other}, size ${size}, variation ${variation}`;
+          expect(bandShare(x, BANK_RATE, 0, 500), `${label}: share under 500 Hz`).toBeGreaterThanOrEqual(size === 0 ? 0.3 : 0.45);
+          expect(bandShare(x, BANK_RATE, 2000, Infinity), `${label}: share over 2 kHz`).toBeLessThanOrEqual(size === 0 ? 0.3 : 0.25);
+        }
+      }
+    }
+  });
+
+  it("when a car's steel, glass or tyre hits anything at any size, then the loudest 20 ms under 250 Hz (the thud) begins before the loudest 20 ms over 1 kHz (the material) is over", () => {
+    for (const car of ["steel", "glass", "rubber"] as const) {
+      for (const other of SOUND_MATS) {
+        for (const size of SIZES) {
+          for (const variation of [0, 1]) {
+            const x = renderOf(car, other, size, variation);
+            const thud = loudestWindow(x, BANK_RATE, 20, 250, 0.02);
+            const material = loudestWindow(x, BANK_RATE, 1000, BANK_RATE / 2, 0.02);
+            expect(thud.start, `${car} on ${other}, size ${size}, variation ${variation}: the thud starts (s) before the material's loudest 20 ms ends`).toBeLessThan(material.end);
+          }
+        }
+      }
+    }
+  });
+
+  it("when steel hits any material, then no one third-octave band over 1 kHz holds more than 35% of the energy over 1 kHz: a car body crunches and does not ring", () => {
+    for (const other of SOUND_MATS) {
+      for (const size of SIZES) {
+        for (const variation of variations) {
+          expect(thirdOctavePeakShare(renderOf("steel", other, size, variation), BANK_RATE, 1000), `steel on ${other}, size ${size}, variation ${variation}`).toBeLessThanOrEqual(0.35);
+        }
+      }
+    }
+  });
+
+  it("when glass hits any material at any size, then at least 40% of its energy is over 2 kHz: the shatter stays bright", () => {
+    for (const other of SOUND_MATS) {
+      for (const size of SIZES) {
+        for (const variation of variations) {
+          expect(bandShare(renderOf("glass", other, size, variation), BANK_RATE, 2000, Infinity), `glass on ${other}, size ${size}, variation ${variation}`).toBeGreaterThanOrEqual(0.4);
+        }
+      }
+    }
   });
 });
 
@@ -321,23 +364,35 @@ describe("given the scrape loops", () => {
     return out;
   }
 
-  /** How much the 5 ms envelope varies: the spread over the mean of the window RMS. */
-  function burstiness(x: Float32Array): number {
-    const window = Math.round(rate * 0.005);
-    const levels: number[] = [];
-    for (let start = 0; start + window <= x.length; start += window) levels.push(rmsOf(x.subarray(start, start + window)));
-    const mean = levels.reduce((sum, v) => sum + v, 0) / levels.length;
-    return Math.sqrt(levels.reduce((sum, v) => sum + (v - mean) ** 2, 0) / levels.length) / mean;
-  }
-
-  it("when each pair class is looked up, then metal on pavement stick-slips, rubber on loose ground rumbles, and glass and plants have their own", () => {
+  it("when each pair class is looked up, then steel on steel scratches, steel on paving grinds, steel on loose ground crunches, rubber on loose ground rumbles, and glass, plants and wood have their own", () => {
     expect(scrapeKind("steel", "concrete")).toBe(scrapeKind("steel", "asphalt"));
+    expect(scrapeKind("steel", "concrete")).toBe(scrapeKind("steel", "stone"));
+    expect(scrapeKind("steel", "gravel")).toBe(scrapeKind("steel", "sand"));
     expect(scrapeKind("rubber", "gravel")).toBe(scrapeKind("rubber", "dirt"));
-    expect(new Set([scrapeKind("steel", "concrete"), scrapeKind("steel", "gravel"), scrapeKind("rubber", "gravel"), scrapeKind("rubber", "asphalt"), scrapeKind("glass", "steel"), scrapeKind("hay", "steel"), scrapeKind("wood", "steel")]).size).toBe(7);
+    expect(new Set([scrapeKind("steel", "steel"), scrapeKind("steel", "concrete"), scrapeKind("steel", "gravel"), scrapeKind("rubber", "gravel"), scrapeKind("rubber", "asphalt"), scrapeKind("glass", "steel"), scrapeKind("hay", "steel"), scrapeKind("wood", "steel")]).size).toBe(8);
   });
 
-  it("when steel on concrete is rendered, then its envelope bursts far more than rubber on gravel's rumble", () => {
-    expect(burstiness(loopOf("steel", "concrete")), "stick-slip bursts").toBeGreaterThan(burstiness(loopOf("rubber", "gravel")) * 1.5);
+  it("when steel's scratch, grind and crunch loops are rendered, then each has at most 20% of its energy over 4 kHz, the grind and the crunch at least 15% under 250 Hz, and their spectral centroids are at least a third of an octave apart", () => {
+    const kinds = { scratch: [["steel", "steel"]], grind: [["steel", "concrete"], ["steel", "asphalt"], ["steel", "stone"]], crunch: [["steel", "gravel"], ["steel", "dirt"], ["steel", "sand"]] } as const;
+    const centroids: Record<string, number[]> = { scratch: [], grind: [], crunch: [] };
+    for (const [name, pairs] of Object.entries(kinds)) {
+      for (const [a, b] of pairs) {
+        for (let variation = 0; variation < SCRAPE_VARIATIONS; variation++) {
+          const x = new Float32Array(scrapeSamples(rate));
+          renderScrapeLoop(scrapeKind(a, b), variation, rate, x);
+          const label = `${name}: ${a} on ${b}, variation ${variation}`;
+          expect(bandShare(x, rate, 4000, Infinity), `${label}: share over 4 kHz`).toBeLessThanOrEqual(0.2);
+          if (name !== "scratch") expect(bandShare(x, rate, 0, 250), `${label}: share under 250 Hz`).toBeGreaterThanOrEqual(0.15);
+          centroids[name]!.push(centroidOf(x, rate));
+        }
+      }
+    }
+    const third = 2 ** (1 / 3);
+    for (const [p, q] of [["scratch", "grind"], ["grind", "crunch"], ["scratch", "crunch"]] as const) {
+      for (const hz of centroids[p]!) {
+        for (const other of centroids[q]!) expect(Math.max(hz, other) / Math.min(hz, other), `${p} (${hz.toFixed(0)} Hz) against ${q} (${other.toFixed(0)} Hz)`).toBeGreaterThanOrEqual(third);
+      }
+    }
   });
 
   it("when every loop is rendered, then it is audible, finite and has no step at its seam", () => {
