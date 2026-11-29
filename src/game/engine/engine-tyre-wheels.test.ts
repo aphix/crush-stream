@@ -41,10 +41,22 @@ describe("given a car shoved sideways in the open", () => {
     expect(read.slip, "the slip its wheels read").toBeGreaterThan(MARK_SLIP);
   });
 
-  it("when the effects tier is off, then the tyre voices still read the same slip: the marks' wheel state is not a graphics setting", () => {
+  it("when the effects tier is off and audio is on, then the tyre voices still read the same slip: the marks' wheel state is not a graphics setting", () => {
     engine.setFxTier("off");
-    const read = shoved();
-    expect(read.grounded, "a wheel stands on a surface").toBe(true);
-    expect(read.slip, "the slip its wheels read").toBeGreaterThan(MARK_SLIP);
+    engine.audioOn = true;
+    try {
+      const read = shoved();
+      expect(read.grounded, "a wheel stands on a surface").toBe(true);
+      expect(read.slip, "the slip its wheels read").toBeGreaterThan(MARK_SLIP);
+    } finally {
+      engine.audioOn = false;
+    }
+  });
+
+  it("when the effects tier is off and audio is off, then no wheel is read: that tier costs nothing for the tyre voices nobody hears", () => {
+    engine.setFxTier("off");
+    engine.audioOn = false;
+    shoved();
+    expect(engine["cine"].marks.describes(engine["live"]()), "the wheel state describes the cars").toBe(false);
   });
 });

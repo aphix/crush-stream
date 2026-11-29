@@ -686,12 +686,14 @@ export class Cinematics {
    * After the physics and FX steps: hits from each car's velocity jump, tyre marks / smoke / scrape sparks
    * from wheel slip, the boost zoom of `zoomCar` (the car the shot watches; null: none, or the setting off), and the decay of every punch value. `velocityHits`: the world's own
    * contacts are not running here (a netplay client mirrors the host's cars), so the followed car's velocity jump also shakes its view.
-   * `wheelCars`: the cars whose wheels the marks, smoke and tyre voices read (default `cars`; a reel's own while it plays, so what squeals is what is drawn).
+   * `wheelCars`: the cars whose wheels the marks, smoke and tyre voices read (default `cars`; a reel's own while it plays, so what squeals is what is drawn). `listening`: audio is on; at
+   * tier "off" the wheel pass runs only for the tyre voices, so with audio off that tier costs nothing here.
    */
-  update(wallDt: number, simDt: number, cars: readonly DeformableCar[], followed: DeformableCar | null, driving: boolean, fxDensity: number, velocityHits: boolean, zoomCar: DeformableCar | null, wheelCars: readonly DeformableCar[] = cars): void {
+  update(wallDt: number, simDt: number, cars: readonly DeformableCar[], followed: DeformableCar | null, driving: boolean, fxDensity: number, velocityHits: boolean, zoomCar: DeformableCar | null, wheelCars: readonly DeformableCar[] = cars, listening = true): void {
     if (this.tierNow === "off") {
-      // No stamps or smoke here, but the tyre voices read the wheel state the pass fills.
-      this.marks.update(wheelCars, simDt);
+      // No stamps or smoke here, but the tyre voices read the wheel state the pass fills; with nobody listening, nothing is read (and stale history is dropped).
+      if (listening) this.marks.update(wheelCars, simDt);
+      else this.marks.forget();
       return;
     }
     this.hitStop = Math.max(0, this.hitStop - wallDt);
