@@ -1637,14 +1637,13 @@ export class CrashEngine extends EngineGarage {
     if (this.audioOn) this.audioFeed.wall(this.cars[car]!, hit.impulse, hit.contact.x, hit.contact.y, hit.contact.z, "concrete");
   };
 
-  private readonly ambientNow: AmbientScene = { place: DEFAULT_PLACE, hour: 13, speed: 0, indoors: false };
+  private readonly ambientNow: AmbientScene = { place: DEFAULT_PLACE, hour: 13, indoors: false };
   private uiCues!: UiCues;
 
-  /** What the ambient bed is told each frame: where the player is, the hour, how fast the followed car goes, and whether he is under a roof. */
+  /** What the ambient bed is told each frame: where the player is, the hour, and whether he is under a roof (the wind comes from the camera's own motion, `GameAudio.frame`). */
   private ambientScene(): AmbientScene {
     const s = this.ambientNow;
     const followed = this.followedCar();
-    s.speed = followed ? followed.velocity.length() : 0;
     s.indoors = false;
     if (this.showOpenWorld) {
       s.place = "openworld";

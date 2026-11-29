@@ -643,3 +643,112 @@ describe("given the bank is still being built", () => {
     expect(ctx.sources[0]!.buffer!.duration, "a hit-size buffer (0.32 s)").toBeLessThan(0.4);
   });
 });
+
+/** The node a recorded source's sound ends on: source -> gain -> lowpass -> panner -> bus. */
+function panned(source: { sentTo: FakeNode | null }): FakeNode {
+  return source.sentTo!.sentTo!.sentTo!;
+}
+
+describe("given the game runs in slow time", () => {
+  /** The playback rate the first hit's voice has, after a frame at the presented-time `rate` and a 6 m/s steel hit. */
+  function hitRateAt(rate: number): number {
+    const { ctx, sound } = recorded();
+    sound.frame(0, 0, 0, 0, rate);
+    sound.hit(event(6, "steel", "steel"), 0, 0, 0);
+    return ctx.sources[0]!.playbackRate.value;
+  }
+
+  it("when the time rate is 0.5, then a hit plays at half the rate it has at normal speed, its own detune kept", () => {
+    const normal = hitRateAt(1);
+    expect(normal, "the hit's own detune").not.toBe(1);
+    expect(hitRateAt(0.5)).toBeCloseTo(normal * 0.5, 9);
+  });
+
+  it("when the game is nearly stopped, then a hit plays at a quarter of its normal rate and no lower", () => {
+    expect(hitRateAt(0.01)).toBeCloseTo(hitRateAt(1) * 0.25, 9);
+  });
+
+  it("when a voice is sounding and the time rate falls to 0.5, then it slows to half its rate", () => {
+    const { ctx, sound } = recorded();
+    sound.hit(event(6, "steel", "steel"), 0, 0, 0);
+    const before = ctx.sources[0]!.playbackRate.value;
+    sound.frame(0, 0, 0, 0, 0.5);
+    expect(ctx.sources[0]!.playbackRate.at(1)).toBeCloseTo(before * 0.5, 6);
+  });
+
+  it("when a scrape slides at 0.5, then its loop runs at half the rate it has at normal speed", () => {
+    const slide = (rate: number): number => {
+      const { ctx, sound } = recorded();
+      sound.frame(0, 0, 0, 0, rate);
+      sound.scrape(1, 10, 0.8, 4, 0, 0, "steel", "asphalt");
+      return ctx.sources[0]!.playbackRate.at(1);
+    };
+    expect(slide(0.5)).toBeCloseTo(slide(1) * 0.5, 6);
+  });
+});
+
+describe("given hits and scrapes with glass in them", () => {
+  /** A recorded sound with a main bus and a glass bus. */
+  function twoBuses(): { ctx: FakeContext; sound: HitSound; main: FakeNode; glass: FakeNode } {
+    const ctx = new FakeContext(true);
+    const main = new FakeNode(true);
+    const glass = new FakeNode(true);
+    const sound = new HitSound(ctx, main, true, glass);
+    while (!sound.bankReady) sound.frame(0, 0, 0, 0);
+    return { ctx, sound, main, glass };
+  }
+
+  it("when a steel hit and a glass hit land, then the steel one reaches the crash bus and the glass one the glass bus", () => {
+    const { ctx, sound, main, glass } = twoBuses();
+    sound.hit(event(6, "steel", "asphalt"), 0, 0, 0);
+    sound.hit(event(6, "glass", "steel", 4, 1), 0, 0, 0);
+    expect(ctx.sources, "both sounded").toHaveLength(2);
+    expect(panned(ctx.sources[0]!).sentTo, "the steel hit's bus").toBe(main);
+    expect(panned(ctx.sources[1]!).sentTo, "the glass hit's bus").toBe(glass);
+  });
+
+  it("when a voice that played glass is taken by a steel hit, then it goes back to the crash bus", () => {
+    const { ctx, sound, main, glass } = twoBuses();
+    for (let at = 0; at < 30; at++) sound.hit(event(6, "glass", "steel", 4, at), 0, 0, 0);
+    ctx.currentTime = 5;
+    sound.frame(0, 0, 0, 0);
+    sound.hit(event(6, "steel", "asphalt"), 0, 0, 0);
+    const last = ctx.sources[ctx.sources.length - 1]!;
+    expect(panned(last).sentTo, "the steel hit's bus").toBe(main);
+    expect(ctx.sources.some((source) => panned(source).sentTo === glass), "glass hits did reach the glass bus").toBe(true);
+  });
+
+  it("when a window scrapes on steel, then its loop goes to the glass bus; steel on asphalt goes to the crash bus", () => {
+    const { ctx, sound, main, glass } = twoBuses();
+    sound.scrape(1, 10, 0.8, 4, 0, 0, "glass", "steel");
+    sound.scrape(2, 10, 0.8, 4, 0, 1, "steel", "asphalt");
+    expect(ctx.sources, "two loops").toHaveLength(2);
+    expect(panned(ctx.sources[0]!).sentTo, "the glass scrape's bus").toBe(glass);
+    expect(panned(ctx.sources[1]!).sentTo, "the steel scrape's bus").toBe(main);
+  });
+});
+
+describe("given hits placed at their contacts", () => {
+  it("when a hit lands 4 m to the listener's left, then its panner stands there, and it only places the sound: equal-power pan, no rolloff", () => {
+    const { ctx, sound } = recorded();
+    sound.hit(event(6, "steel", "steel", -4, 0), 0, 0, 0);
+    const panner = panned(ctx.sources[0]!);
+    expect(firstMismatch([panner.positionX.value, panner.positionY.value, panner.positionZ.value], [-4, 0, 0])).toBeUndefined();
+    expect(panner.panningModel).toBe("equalpower");
+    expect(panner.rolloffFactor, "the hit's own distance gain is not applied twice").toBe(0);
+  });
+
+  it("when a hundred hits and scrapes land round the listener, then no panner is made after the pool is: a slot's panner is reused", () => {
+    const ctx = new FakeContext(true);
+    const made = vi.spyOn(ctx, "createPanner");
+    const sound = new HitSound(ctx, new FakeNode(true));
+    while (!sound.bankReady) sound.frame(0, 0, 0, 0);
+    const pool = made.mock.calls.length;
+    for (let at = 0; at < 100; at++) {
+      sound.hit(event(6, "steel", "asphalt", 8 * Math.cos(at), 8 * Math.sin(at)), 0, 0, 0);
+      sound.scrape(at % 5, 10, 0.8, 8 * Math.cos(at), 0, 8 * Math.sin(at), "steel", "asphalt");
+    }
+    expect(pool, "a panner a voice and a scrape slot").toBe(30);
+    expect(made.mock.calls.length, "panners after the hits").toBe(pool);
+  });
+});

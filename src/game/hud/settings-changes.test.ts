@@ -41,16 +41,15 @@ describe("given the settings menu, where each setting is a group of HUD fields w
     expect(changedSettings(reset(off, "rumble"))).toHaveLength(0);
   });
 
-  it("when audio is switched on and the five volumes are moved, then all six read as changed Audio settings, none as Playback ones, and each resets on its own", () => {
-    const sound: CrashHudState = { ...INITIAL_HUD, audioOn: true, musicVolume: 0.4, engineVolume: 0.6, crashVolume: 0.1, worldVolume: 0.9, uiVolume: 0.7 };
-    expect(firstMismatch(changedSettings(sound, "audio"), ["audio", "music", "engines", "crashes", "world", "interface"])).toBeUndefined();
+  it("when audio is switched on and the seven volumes are moved, then all eight read as changed Audio settings, none as Playback ones, and each resets on its own", () => {
+    const sound: CrashHudState = { ...INITIAL_HUD, audioOn: true, musicVolume: 0.4, engineVolume: 0.6, tyreVolume: 0.9, crashVolume: 0.1, glassVolume: 0.9, worldVolume: 0.9, uiVolume: 0.7 };
+    const all = ["audio", "music", "engines", "tyres", "crashes", "glass", "world", "interface"];
+    expect(firstMismatch(changedSettings(sound, "audio"), all)).toBeUndefined();
     expect(changedSettings(sound, "playback")).toHaveLength(0);
-    expect(firstMismatch(changedSettings(reset(sound, "audio"), "audio"), ["music", "engines", "crashes", "world", "interface"])).toBeUndefined();
-    expect(firstMismatch(changedSettings(reset(sound, "music"), "audio"), ["audio", "engines", "crashes", "world", "interface"])).toBeUndefined();
-    expect(firstMismatch(changedSettings(reset(sound, "crashes"), "audio"), ["audio", "music", "engines", "world", "interface"])).toBeUndefined();
-    expect(firstMismatch(changedSettings(reset(sound, "world"), "audio"), ["audio", "music", "engines", "crashes", "interface"])).toBeUndefined();
-    expect(firstMismatch(changedSettings(reset(sound, "interface"), "audio"), ["audio", "music", "engines", "crashes", "world"])).toBeUndefined();
-    expect(firstMismatch(changedSettings(reset(sound, "engines"), "audio"), ["audio", "music", "crashes", "world", "interface"])).toBeUndefined();
+    expect(firstMismatch(changedSettings(reset(sound, "audio"), "audio"), all.slice(1))).toBeUndefined();
+    for (const id of ["music", "engines", "tyres", "crashes", "glass", "world", "interface"] as const) {
+      expect(firstMismatch(changedSettings(reset(sound, id), "audio"), all.filter((name) => name !== id)), `${id} reset alone`).toBeUndefined();
+    }
   });
 
   it("when the fields each setting resets are listed, then every setting resets on its own and no two settings share a field", () => {
@@ -98,7 +97,9 @@ describe("given the settings menu, where each setting is a group of HUD fields w
       fxDensity: 0.3,
       musicVolume: 0.2,
       engineVolume: 0.8,
+      tyreVolume: 0.8,
       crashVolume: 0.9,
+      glassVolume: 0.9,
       worldVolume: 0.9,
       uiVolume: 0.9,
       deformMode: "lattice",

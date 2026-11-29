@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { SURFACE_IDS } from "../world/catalog.ts";
 import { C_SURF, HIT_SIZE } from "../world/surfaces.ts";
@@ -76,5 +77,37 @@ describe("given the focus car in a full slide at speed", () => {
 
   it("when only one wheel is down and it is on dirt, then the wheels in the air are not read as a road: nothing squeals", () => {
     expect(heard(sliding([null, null, "dirt", null])).squeal).toBe(0);
+  });
+});
+
+/** What the voices were last aimed at after a tick at the presented-time `rate`: the loops' playback rates, the squeal's and the scrub's bands (Hz), and the wobble's rate (Hz). */
+function heardAtRate(rate: number) {
+  const tyres = new TyreSound(fakeContext(), node() as unknown as AudioNode);
+  tyres.frame(1, sliding(["asphalt", "asphalt", "asphalt", "asphalt"]), rate);
+  const aimed = (param: AudioParam): number => Number(Reflect.get(param, "target"));
+  return {
+    loopRates: tyres["pitched"].map((source) => aimed(source.playbackRate)),
+    squealHz: aimed(tyres["band"].frequency),
+    scrubHz: aimed(tyres["scrubBand"].frequency),
+    wobbleHz: aimed(tyres["wobble"].frequency),
+  };
+}
+
+describe("given the game runs in slow time", () => {
+  it("when the time rate is 0.5, then the tyre loops play at half speed and the squeal, the scrub and the wobble sit at half their pitch", () => {
+    const normal = heardAtRate(1);
+    const slow = heardAtRate(0.5);
+    expect(firstMismatch(slow.loopRates, [0.5, 0.5]), "loop rates").toBeUndefined();
+    expect(slow.squealHz, "squeal band (Hz)").toBeCloseTo(normal.squealHz * 0.5, 6);
+    expect(slow.scrubHz, "scrub band (Hz)").toBeCloseTo(normal.scrubHz * 0.5, 6);
+    expect(slow.wobbleHz, "wobble (Hz)").toBeCloseTo(TYRE.wobbleHz * 0.5, 6);
+  });
+
+  it("when the game is nearly stopped, then the tyre voices stop at a quarter of their pitch and no lower", () => {
+    expect(firstMismatch(heardAtRate(0.02).loopRates, [0.25, 0.25])).toBeUndefined();
+  });
+
+  it("when the game runs at normal speed, then every tyre pitch is its own", () => {
+    expect(firstMismatch(heardAtRate(1).loopRates, [1, 1])).toBeUndefined();
   });
 });

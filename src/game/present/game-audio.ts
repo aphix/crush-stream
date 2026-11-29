@@ -1,7 +1,8 @@
 import * as THREE from "three";
+import { hypot3 } from "../kernel/physics-core.js";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { AmbientBed } from "./ambient-bed.ts";
-import { audibleImpulse, BUS_FULL, busGain, ceilingCurve, CrashDuck, DUCK, duckGain, engineBusGain, engineDuck, GLUE_TRIM, HitMix, MASTER_GLUE, MASTER_LIMITER, musicGain, REVERB, reverbImpulse, SEND, SHOT, slowmoCutoff, TRIM_SLIDER, VOICES, VoiceBudget, type Volumes } from "./audio-mix.ts";
+import { approach, audibleImpulse, BUS_FULL, busGain, ceilingCurve, CrashDuck, DUCK, duckGain, engineBusGain, engineDuck, GLASS_DEFAULT, GLUE_TRIM, HitMix, MASTER_GLUE, MASTER_LIMITER, musicGain, REVERB, reverbImpulse, SEND, SHOT, slowmoCutoff, TRIM_SLIDER, TYRE_DEFAULT, VOICES, VoiceBudget, type Volumes } from "./audio-mix.ts";
 import { type HitEvent, HitSound, type SoundMat } from "./hit-sound.ts";
 import { bandpass, lowpass, MotorSound } from "./motor-sound.ts";
 import { MusicPlayer } from "./music.ts";
@@ -22,6 +23,10 @@ const DUCK_TAU_S = 0.1;
 const PAUSED_AMBIENT = 0.35;
 /** The duck's gains are re-sent only after the level moved this far: a duck is a few events a second, not one a frame. */
 const DUCK_STEP = 0.01;
+/** The camera's speed through the air follows its measured speed with this time constant (s): a frame's jitter is not a gust. */
+const CAMERA_SPEED_TAU_S = 0.15;
+/** A camera that moved faster than this (m/s) in one frame was cut or reset, not driven: it is no wind. */
+const CAMERA_JUMP_MS = 250;
 /** A UI sound books its voice this long (s). */
 const UI_LIFE_S = 0.5;
 /** `?voices=N` (0-8) overrides the engine voice count: the bench knob; 0 is no engine audio. */
@@ -34,7 +39,7 @@ const PHONE_VOICES = 3;
 type WebkitWindow = Window & { webkitAudioContext?: typeof AudioContext };
 
 /** Where the player is, for the ambient bed: the engine fills one of these each frame. */
-export type AmbientScene = { place: Parameters<AmbientBed["set"]>[0]; hour: number; speed: number; indoors: boolean };
+export type AmbientScene = { place: Parameters<AmbientBed["set"]>[0]; hour: number; indoors: boolean };
 /** A UI sound's name. */
 export type UiName = Parameters<UiSound["play"]>[0];
 
@@ -60,9 +65,9 @@ type GainBus = { gain: Pick<AudioParam, "setTargetAtTime"> };
 /**
  * The one audio façade: a single AudioContext, the three listener on the camera, and the buses
  *
- *   engines (voices, tyres) -> engineBus -> slowmoFilter -> master            music -> musicBus -> master
- *   HitSound -> hitBus -> master          AmbientBed -> ambientBus -> master          UiSound -> uiBus -> master
- *   hitBus, ambientBus, uiBus -> their sends -> one convolver (the shared reverb) -> wet -> master
+ *   engines -> engineBus -> slowmoFilter -> master        tyres -> tyreBus -> slowmoFilter        music -> musicBus -> master
+ *   HitSound -> hitBus (glass pairs: glassBus) -> master          AmbientBed -> ambientBus -> master          UiSound -> uiBus -> master
+ *   hitBus, glassBus, ambientBus, uiBus -> their sends -> one convolver (the shared reverb) -> wet -> master
  *   master -> glue -> trim -> limiter -> ceiling (-1 dBFS) -> destination
  *
  * A crash ducks the music and the ambient bed (`CrashDuck`); each of the hit and UI buses admits a bounded number of voices (`VoiceBudget`).
@@ -75,9 +80,17 @@ export class GameAudio {
   private listener: THREE.AudioListener | null = null;
   private master: GainNode | null = null;
   private engineBus: GainBus | null = null;
+  private tyreBus: GainBus | null = null;
+  private glassBus: GainBus | null = null;
   private slowmoFilter: { frequency: Pick<AudioParam, "setTargetAtTime"> } | null = null;
   private hitBus: GainNode | null = null;
   private ambientBus: GainBus | null = null;
+  /** The camera's last place and its speed through the air (m/s, smoothed): the wind's, whatever camera it is (chase, free, replay, cabin). */
+  private cameraX = 0;
+  private cameraY = 0;
+  private cameraZ = 0;
+  private cameraSpeed = 0;
+  private cameraSeen = false;
   private uiBus: GainNode | null = null;
   private musicBus: GainBus | null = null;
   private hits: Pick<HitSound, "hit" | "scrape" | "frame" | "dispose"> | null = null;
@@ -95,7 +108,9 @@ export class GameAudio {
   /** Slider levels; the engine pushes the real ones with `setVolumes` right after construction. */
   private musicLevel = 0;
   private engineLevel = 0;
+  private tyreLevel = TYRE_DEFAULT;
   private crashLevel = TRIM_SLIDER;
+  private glassLevel = GLASS_DEFAULT;
   private worldLevel = TRIM_SLIDER;
   private uiLevel = TRIM_SLIDER;
   /** The music's duck under the player's engine, from the last voice tick. */
@@ -171,6 +186,9 @@ export class GameAudio {
     const engineBus = context.createGain();
     engineBus.gain.value = this.live ? engineBusGain(this.engineLevel) : 0;
     engineBus.connect(slowmoFilter);
+    const tyreBus = context.createGain();
+    tyreBus.gain.value = this.live ? busGain(this.tyreLevel, BUS_FULL.tyres) : 0;
+    tyreBus.connect(slowmoFilter);
     listener.gain.disconnect();
     listener.gain.connect(engineBus);
     const reverbIn = context.createGain();
@@ -193,6 +211,8 @@ export class GameAudio {
     };
     const hitBus = sent(context.createGain(), SEND.hits);
     hitBus.gain.value = busGain(this.crashLevel, BUS_FULL.hits);
+    const glassBus = sent(context.createGain(), SEND.glass);
+    glassBus.gain.value = busGain(this.glassLevel, BUS_FULL.glass);
     const ambientBus = sent(context.createGain(), SEND.ambient);
     ambientBus.gain.value = busGain(this.worldLevel, BUS_FULL.ambient);
     const uiBus = sent(context.createGain(), SEND.ui);
@@ -205,6 +225,8 @@ export class GameAudio {
     this.listener = listener;
     this.master = master;
     this.engineBus = engineBus;
+    this.tyreBus = tyreBus;
+    this.glassBus = glassBus;
     this.slowmoFilter = slowmoFilter;
     this.hitBus = hitBus;
     this.ambientBus = ambientBus;
@@ -212,8 +234,8 @@ export class GameAudio {
     this.musicBus = musicBus;
     const motor = new MotorSound(voiceSlots(this.desktop));
     this.motor = motor;
-    this.tyres = new TyreSound(context, engineBus);
-    this.hits = new HitSound(context, hitBus, this.desktop);
+    this.tyres = new TyreSound(context, tyreBus);
+    this.hits = new HitSound(context, hitBus, this.desktop, glassBus);
     this.ambient = new AmbientBed(context, ambientBus);
     this.ui = new UiSound(context, uiBus);
     motor.load(context, listener).catch((reason: Error) => console.warn("motor sound: unavailable", reason));
@@ -243,19 +265,23 @@ export class GameAudio {
     this.music?.setStation(station);
   }
 
-  /** The five slider levels, each its own bus (music capped by `musicGain`; the others slider x full gain). The engine pushes them at construction and on every change. */
+  /** The seven slider levels, each its own bus (music capped by `musicGain`; the others slider x full gain). The engine pushes them at construction and on every change. */
   setVolumes(levels: Volumes): void {
     this.musicLevel = levels.music;
     this.engineLevel = levels.engines;
+    this.tyreLevel = levels.tyres;
     this.crashLevel = levels.crashes;
+    this.glassLevel = levels.glass;
     this.worldLevel = levels.world;
     this.uiLevel = levels.interface;
     const context = this.context;
     if (!context || !this.musicBus || !this.engineBus) return;
     this.musicBus.gain.setTargetAtTime(this.musicTarget(), context.currentTime, MASTER_TAU_S);
     this.engineBus.gain.setTargetAtTime(this.live ? engineBusGain(levels.engines) : 0, context.currentTime, MASTER_TAU_S);
+    this.tyreBus?.gain.setTargetAtTime(this.live ? busGain(levels.tyres, BUS_FULL.tyres) : 0, context.currentTime, MASTER_TAU_S);
     this.ambientBus?.gain.setTargetAtTime(this.ambientTarget(), context.currentTime, MASTER_TAU_S);
     this.hitBus?.gain.setTargetAtTime(busGain(levels.crashes, BUS_FULL.hits), context.currentTime, MASTER_TAU_S);
+    this.glassBus?.gain.setTargetAtTime(busGain(levels.glass, BUS_FULL.glass), context.currentTime, MASTER_TAU_S);
     this.uiBus?.gain.setTargetAtTime(busGain(levels.interface, BUS_FULL.ui), context.currentTime, MASTER_TAU_S);
     // Music at 0 is off, not silent: the element stops streaming and decoding, and the playlist holds its place instead of moving on unheard.
     if (levels.music <= 0) this.music?.pause();
@@ -280,9 +306,11 @@ export class GameAudio {
   }
 
   /**
-   * The per-frame seam (the engine calls it with audio on): moves the engine voices, the hit voices and the ambient bed, and on each voice tick sets the engine
-   * bus (silent while `live` is false), the slow-mo lowpass from `rate`, and the music's duck under the player's engine; the crash duck follows its own level.
+   * The per-frame seam (the engine calls it with audio on): moves the engine voices, the hit voices and the ambient bed, and on each voice tick sets the engine and tyre
+   * buses (silent while `live` is false), the slow-mo lowpass from `rate`, and the music's duck under the player's engine; the crash duck follows its own level.
+   * `rate` (the presented-time rate) also slows and pitches the hits, scrapes, tyres and ambient bed, to a floor; the music and the interface stay at normal speed.
    * `cars` are the ones drawn (the reel's, while it plays); `priority` is the car that always has a voice, and the one whose tyres squeal and land.
+   * The wind follows the camera's own speed through the air, whichever camera it is; `firstPerson` (inside the car) hears it more quietly and duller.
    */
   frame(dt: number, cars: readonly DeformableCar[], priority: DeformableCar | null, rate: number, live: boolean, scene: AmbientScene, firstPerson = false): void {
     const context = this.context;
@@ -291,18 +319,31 @@ export class GameAudio {
     const pauseChanged = live !== this.live;
     this.live = live;
     this.duck.step(dt);
-    this.tyres?.frame(dt, priority);
+    this.tyres?.frame(dt, priority, rate);
     const at = this.camera.matrixWorld.elements;
-    this.hits?.frame(dt, at[12]!, at[13]!, at[14]!);
-    this.ambient?.set(scene.place, scene.hour, scene.speed, scene.indoors);
-    this.ambient?.frame(dt);
+    this.stepCameraSpeed(dt, at[12]!, at[13]!, at[14]!);
+    this.hits?.frame(dt, at[12]!, at[13]!, at[14]!, rate);
+    this.ambient?.set(scene.place, scene.hour, this.cameraSpeed, scene.indoors, firstPerson);
+    this.ambient?.frame(dt, rate);
     const now = context.currentTime;
     if (motor.update(dt, cars, this.camera, priority, rate, this.engineLevel === 0, firstPerson)) {
       this.engineBus.gain.setTargetAtTime(live ? engineBusGain(this.engineLevel) : 0, now, BUS_TAU_S);
+      this.tyreBus?.gain.setTargetAtTime(live ? busGain(this.tyreLevel, BUS_FULL.tyres) : 0, now, BUS_TAU_S);
       this.slowmoFilter.frequency.setTargetAtTime(slowmoCutoff(rate), now, BUS_TAU_S);
       this.enginesDuck = engineDuck(motor.playerLevel);
       this.sendDuck(now, DUCK_TAU_S);
     } else if (pauseChanged || Math.abs(this.duck.level - this.sentDuck) > DUCK_STEP || (this.duck.level === 0 && this.sentDuck !== 0)) this.sendDuck(now, DUCK_TAU_S);
+  }
+
+  /** The camera's speed through the air from its movement since the last frame, followed over `CAMERA_SPEED_TAU_S`; a jump past `CAMERA_JUMP_MS` (a cut, a reset) is not a speed. Allocates nothing. */
+  private stepCameraSpeed(dt: number, x: number, y: number, z: number): void {
+    const speed = this.cameraSeen && dt > 0 ? hypot3(x - this.cameraX, y - this.cameraY, z - this.cameraZ) / dt : 0;
+    this.cameraX = x;
+    this.cameraY = y;
+    this.cameraZ = z;
+    this.cameraSeen = true;
+    if (speed > CAMERA_JUMP_MS) return;
+    this.cameraSpeed = approach(this.cameraSpeed, speed, dt, CAMERA_SPEED_TAU_S);
   }
 
   /** A scene reset: every engine voice fades out and frees its slot. */
@@ -361,6 +402,7 @@ export class GameAudio {
   dispose(): void {
     document.removeEventListener("visibilitychange", this.onVisibility);
     if (this.listener) this.camera.remove(this.listener);
+    this.cameraSeen = false;
     this.motor?.dispose();
     this.hits?.dispose();
     this.ambient?.dispose();
@@ -371,6 +413,8 @@ export class GameAudio {
     this.listener = null;
     this.master = null;
     this.engineBus = null;
+    this.tyreBus = null;
+    this.glassBus = null;
     this.slowmoFilter = null;
     this.hitBus = null;
     this.ambientBus = null;

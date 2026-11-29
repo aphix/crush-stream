@@ -431,8 +431,20 @@ export abstract class EngineInput extends EngineRigs {
     this.emitHud();
   }
 
+  setTyreVolume(value: number): void {
+    this.tyreVolume = THREE.MathUtils.clamp(value, KNOB_RANGES.tyreVolume.min, KNOB_RANGES.tyreVolume.max);
+    this.pushVolumes();
+    this.emitHud();
+  }
+
   setCrashVolume(value: number): void {
     this.crashVolume = THREE.MathUtils.clamp(value, KNOB_RANGES.crashVolume.min, KNOB_RANGES.crashVolume.max);
+    this.pushVolumes();
+    this.emitHud();
+  }
+
+  setGlassVolume(value: number): void {
+    this.glassVolume = THREE.MathUtils.clamp(value, KNOB_RANGES.glassVolume.min, KNOB_RANGES.glassVolume.max);
     this.pushVolumes();
     this.emitHud();
   }
@@ -449,9 +461,9 @@ export abstract class EngineInput extends EngineRigs {
     this.emitHud();
   }
 
-  /** The five sliders to the audio buses. */
+  /** The seven sliders to the audio buses. */
   protected pushVolumes(): void {
-    this.audio.setVolumes({ music: this.musicVolume, engines: this.engineVolume, crashes: this.crashVolume, world: this.worldVolume, interface: this.uiVolume });
+    this.audio.setVolumes({ music: this.musicVolume, engines: this.engineVolume, tyres: this.tyreVolume, crashes: this.crashVolume, glass: this.glassVolume, world: this.worldVolume, interface: this.uiVolume });
   }
 
   /** This browser's saved radio station (`CrashLab`, at boot and on every change; stored text, anything unknown is the default station). */
@@ -670,8 +682,14 @@ export abstract class EngineInput extends EngineRigs {
       case "engines":
         this.setEngineVolume(D.engineVolume);
         break;
+      case "tyres":
+        this.setTyreVolume(D.tyreVolume);
+        break;
       case "crashes":
         this.setCrashVolume(D.crashVolume);
+        break;
+      case "glass":
+        this.setGlassVolume(D.glassVolume);
         break;
       case "world":
         this.setWorldVolume(D.worldVolume);

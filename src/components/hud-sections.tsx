@@ -354,7 +354,9 @@ function AudioSection({ state, engine }: HudProps) {
       </div>
       <RangeRow label="Music" name="Music volume" value={audio.music} min={KNOB_RANGES.musicVolume.min} max={KNOB_RANGES.musicVolume.max} step={0.01} digits={2} changed={ch("music")} onValue={audio.onMusic} />
       <RangeRow label="Engines" name="Engine volume" value={audio.engines} min={KNOB_RANGES.engineVolume.min} max={KNOB_RANGES.engineVolume.max} step={0.01} digits={2} changed={ch("engines")} onValue={audio.onEngines} />
+      <RangeRow label="Tyres" name="Tyre volume" value={audio.tyres} min={KNOB_RANGES.tyreVolume.min} max={KNOB_RANGES.tyreVolume.max} step={0.01} digits={2} changed={ch("tyres")} onValue={audio.onTyres} />
       <RangeRow label="Crashes" name="Crash volume" value={audio.crashes} min={KNOB_RANGES.crashVolume.min} max={KNOB_RANGES.crashVolume.max} step={0.01} digits={2} changed={ch("crashes")} onValue={audio.onCrashes} />
+      <RangeRow label="Glass" name="Glass volume" value={audio.glass} min={KNOB_RANGES.glassVolume.min} max={KNOB_RANGES.glassVolume.max} step={0.01} digits={2} changed={ch("glass")} onValue={audio.onGlass} />
       <RangeRow label="World" name="World volume" value={audio.world} min={KNOB_RANGES.worldVolume.min} max={KNOB_RANGES.worldVolume.max} step={0.01} digits={2} changed={ch("world")} onValue={audio.onWorld} />
       <RangeRow label="Interface" name="Interface volume" value={audio.interface} min={KNOB_RANGES.uiVolume.min} max={KNOB_RANGES.uiVolume.max} step={0.01} digits={2} changed={ch("interface")} onValue={audio.onInterface} />
       <StationRow />
