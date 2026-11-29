@@ -1,6 +1,6 @@
 import { nextDraw } from "./ambient-dsp.ts";
 import type { RenderJob } from "./ambient-jobs.ts";
-import { bedLevels, emitterRate, LEVEL, LEVEL_COUNT, placeEmitters, placeLayers, SCHEDULE_SEED, SHOT_GAIN, SHOT_GAP_S, SHOT_PAN, WIND_CALM_HZ, type AmbientPlace } from "./ambient-levels.ts";
+import { bedLevels, emitterRate, LEVEL_COUNT, placeEmitters, placeLayers, SCHEDULE_SEED, SHOT_GAIN, SHOT_GAP_S, SHOT_PAN, type AmbientPlace } from "./ambient-levels.ts";
 import { LAYER, LAYER_RATE, LAYERS } from "./ambient-loops.ts";
 import { EMITTERS, SHOT_RATE, SHOT_VARIANTS } from "./ambient-shots.ts";
 import { renderOffThread, type RenderHandle } from "./audio-render-remote.ts";
@@ -23,9 +23,6 @@ const RATE_TAU_S = 0.08;
 const RATE_STEP = 0.01;
 /** One-shots that can sound at once and still follow a rate change (a siren runs 7 s; shots are seconds apart). */
 const SHOTS_LIVE = 8;
-/** The wind's cutoff flutters by up to this share of itself at a full rush, drawn from this seed (a car simulator's turbulence: +-50 Hz on 650). */
-const WIND_FLUTTER = 0.08;
-const WIND_SEED = 0x9e3779b1;
 
 /**
  * The continuous background of a place: seamless noise loops (one pair of ears per layer, unequal lengths so the pair does not repeat within minutes), a sparse seeded schedule
@@ -50,8 +47,6 @@ export class AmbientBed {
   private readonly sent = new Float32Array(LEVEL_COUNT).fill(-1);
   private readonly sinceShot = new Float32Array(EMITTERS.length).fill(Infinity);
   private readonly rng = Uint32Array.of(SCHEDULE_SEED);
-  /** The wind's turbulence: its own stream, so the one-shots' seeded schedule does not move with it. */
-  private readonly turbulence = Uint32Array.of(WIND_SEED);
   private place: AmbientPlace = "city";
   private loaded: AmbientPlace | null = null;
   private loading: RenderHandle | null = null;
@@ -60,8 +55,6 @@ export class AmbientBed {
   private speed = 0;
   private indoors = false;
   private cabin = false;
-  /** The wind's cutoff is being shaken each frame (so the levels' send leaves it alone). */
-  private shaking = false;
   /** The slow-time rate the sources play at (`slowRate`), and the one last sent to them. */
   private rate = 1;
   private sentRate = 1;
@@ -130,7 +123,6 @@ export class AmbientBed {
         if (!playing && this.ears[l * 2] !== null && this.ears[l * 2 + 1] !== null) this.startLayer(l);
       } else if (playing && this.level[l]! < START_LEVEL / 2) this.stopLayer(l);
     }
-    this.flutterWind();
     this.sendLevels();
     this.sendRate();
     for (let k = 0; k < EMITTERS.length; k++) {
@@ -153,7 +145,7 @@ export class AmbientBed {
 
   private sendLevels(): void {
     for (let i = 0; i < LEVEL_COUNT; i++) {
-      if ((i === LEVEL.windHz && this.shaking) || Math.abs(this.level[i]! - this.sent[i]!) < SEND_STEP) continue;
+      if (Math.abs(this.level[i]! - this.sent[i]!) < SEND_STEP) continue;
       this.sent[i] = this.level[i]!;
       this.params[i]!.value = this.level[i]!;
     }
@@ -166,16 +158,6 @@ export class AmbientBed {
     const now = this.ctx.currentTime;
     for (let s = 0; s < this.sources.length; s++) this.sources[s]?.playbackRate.setTargetAtTime(this.rate, now, RATE_TAU_S);
     for (let s = 0; s < SHOTS_LIVE; s++) this.shots[s]?.playbackRate.setTargetAtTime(this.rate, now, RATE_TAU_S);
-  }
-
-  /** The wind's low-pass, shaken a little each frame by the turbulence once it is open (none in a calm, up to `WIND_FLUTTER` of the cutoff at a rush); a calm one is sent as any level is. */
-  private flutterWind(): void {
-    const hz = this.level[LEVEL.windHz]!;
-    const shake = WIND_FLUTTER * (1 - WIND_CALM_HZ / hz);
-    this.shaking = shake >= SEND_STEP;
-    if (!this.shaking) return;
-    this.windFilter.frequency.value = hz * (1 + shake * (nextDraw(this.turbulence) * 2 - 1));
-    this.sent[LEVEL.windHz] = -1;
   }
 
   /** Enters `place`: what this place does not use is dropped (its playing layers fade out and stop in `frame`), and the rest is asked of the worker. */

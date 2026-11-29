@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { SURFACE_IDS } from "../world/catalog.ts";
-import { GRIND, ROAD, SCRUB, TYRE } from "./audio-mix.ts";
+import { ROAD, SCRUB, TYRE } from "./audio-mix.ts";
 import type { SkidMarks } from "./engine-marks.ts";
 import { DISTANCE_MODEL, REF_DISTANCE, ROLLOFF_FACTOR, VOICE_MAX_DISTANCE } from "./motor-sound.ts";
 import { TyreSound } from "./tyre-sound.ts";
@@ -102,7 +102,7 @@ const aimedAt = (aimed: AudioParam): number => (aimed as unknown as { target: nu
 /** The levels voice `v` was last aimed at (gain targets), its scrub band (Hz) and the car it holds. */
 function voice(tyres: TyreSound, v: number) {
   const aimed = tyres["voices"][v]!;
-  return { car: aimed.car, squeal: aimedAt(aimed.squeal.gain), scrub: aimedAt(aimed.scrub.gain), scrubHz: aimedAt(aimed.scrubBand.frequency), road: aimedAt(aimed.road.gain), grind: aimedAt(aimed.grind.gain) };
+  return { car: aimed.car, squeal: aimedAt(aimed.squeal.gain), scrub: aimedAt(aimed.scrub.gain), scrubHz: aimedAt(aimed.scrubBand.frequency), road: aimedAt(aimed.road.gain) };
 }
 
 /** A lone focus car with `wheels`, and its voice 0. */
@@ -135,13 +135,7 @@ describe("given the focus car's wheels as the skid marks read them", () => {
 
   it("when every wheel is in the air, then nothing sounds", () => {
     const air = focusHears(four({ surface: null, slip: 1 }), 20);
-    expect([air.squeal, air.scrub, air.road, air.grind]).toEqual([0, 0, 0, 0]);
-  });
-
-  it("when two bare hubs scrape at the grind's full speed, then the grind is at its full gain; a hub at a crawl is nearly silent", () => {
-    const hubs = (speed: number) => focusHears([{ surface: null, slip: 0.9, scrape: true }, { surface: null, slip: 0.9, scrape: true }, { surface: null, slip: 0 }, { surface: null, slip: 0 }], speed).grind;
-    expect(hubs(GRIND.speedFull)).toBeCloseTo(GRIND.gain, 9);
-    expect(hubs(0.3)).toBeLessThan(0.1 * GRIND.gain);
+    expect([air.squeal, air.scrub, air.road]).toEqual([0, 0, 0]);
   });
 });
 
@@ -337,17 +331,17 @@ describe("given the game runs in slow time", () => {
   it("when the time rate is 0.5, then every tyre loop plays at half its speed and the squeal, the scrub and the wobble sit at half their pitch", () => {
     const normal = heardAtRates(1, 1);
     const slow = heardAtRates(1, 0.5);
-    expect(firstMismatch(slow.loopRates, [0.5, 0.5, 0.5, 0.5, 0.5]), "loop rates over their own").toBeUndefined();
+    expect(firstMismatch(slow.loopRates, [0.5, 0.5, 0.5, 0.5]), "loop rates over their own").toBeUndefined();
     expect(slow.squealHz, "squeal band (Hz)").toBeCloseTo(normal.squealHz * 0.5, 6);
     expect(slow.scrubHz, "scrub band (Hz)").toBeCloseTo(normal.scrubHz * 0.5, 6);
     expect(slow.wobbleHz, "wobble (Hz)").toBeCloseTo(TYRE.wobbleHz * 0.5, 6);
   });
 
   it("when the game is nearly stopped, then the tyre loops stop at a quarter of their speed and no lower", () => {
-    expect(firstMismatch(heardAtRates(0.02).loopRates, [0.25, 0.25, 0.25, 0.25, 0.25])).toBeUndefined();
+    expect(firstMismatch(heardAtRates(0.02).loopRates, [0.25, 0.25, 0.25, 0.25])).toBeUndefined();
   });
 
   it("when slow time ends, then every tyre loop is back at its own speed", () => {
-    expect(firstMismatch(heardAtRates(0.5, 1).loopRates, [1, 1, 1, 1, 1])).toBeUndefined();
+    expect(firstMismatch(heardAtRates(0.5, 1).loopRates, [1, 1, 1, 1])).toBeUndefined();
   });
 });

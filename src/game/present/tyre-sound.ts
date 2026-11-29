@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { hypot2 } from "../kernel/physics-core.js";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { SURFACE_IDS, SURFACES } from "../world/catalog.ts";
-import { GRIND, grindLevel, markInk, ROAD, roadHz, roadLevel, SCRUB, scrubWheel, slowRate, squealHz, squealLevel, thudGain, TYRE } from "./audio-mix.ts";
+import { markInk, ROAD, roadHz, roadLevel, SCRUB, scrubWheel, slowRate, squealHz, squealLevel, thudGain, TYRE } from "./audio-mix.ts";
 import type { SkidMarks } from "./engine-marks.ts";
 import { distanceGain } from "./hit-synth.ts";
 import { LandingWatch } from "./landing.ts";
@@ -25,7 +25,7 @@ const HANDOVER_S = 0.1;
 const SCORE_MIN = 0.02;
 /** A car that is not held takes a voice from the car that holds it when it scores this many times as much. */
 const STEAL_RATIO = 2;
-/** How much a scrub, a road roar and a grind count against a squeal when cars compete for a voice. */
+/** How much a scrub and a road roar count against a squeal when cars compete for a voice. */
 const SCRUB_WEIGHT = 0.5;
 const ROAD_WEIGHT = 0.3;
 /** Per surface index (`SURFACE_IDS`, what `SkidMarks.wheels.surface` carries): 1 where rubber squeals (a sealed surface), and the scrub's band (Hz), level and rolling share on loose ground. */
@@ -35,9 +35,9 @@ const LOOSE_LEVEL = SURFACE_IDS.map((id) => SCRUB.level[id] ?? 0);
 const LOOSE_ROLL = SURFACE_IDS.map((id) => SCRUB.roll[id] ?? 0);
 
 /** One car's tyre levels (0..1 each) as its four wheels read them, and the band centres they ask for. */
-type CarLevels = { squeal: Float64Array; scrub: Float64Array; scrubHz: Float64Array; road: Float64Array; roadSpeed: Float64Array; grind: Float64Array; score: Float64Array };
+type CarLevels = { squeal: Float64Array; scrub: Float64Array; scrubHz: Float64Array; road: Float64Array; roadSpeed: Float64Array; score: Float64Array };
 
-/** One tyre voice: a squeal, a scrub, a road roar and a grind on one positional source, so each car's tyres sit at that car. */
+/** One tyre voice: a squeal, a scrub and a road roar on one positional source, so each car's tyres sit at that car. */
 class TyreVoice {
   car = -1;
   /** The car this voice fades out to take (-1: none), so no other voice takes it in the same handover. */
@@ -51,7 +51,6 @@ class TyreVoice {
   readonly scrubBand: BiquadFilterNode;
   readonly road: GainNode;
   readonly roadBand: BiquadFilterNode;
-  readonly grind: GainNode;
   /** The noise loops, their own rates, and the squeal's wobble: in slow time each is scaled by the rate (`set`). */
   private readonly loops: AudioBufferSourceNode[] = [];
   private readonly loopRates: number[] = [];
@@ -75,7 +74,6 @@ class TyreVoice {
     [this.squeal, this.band] = this.squealChain(context, loop(0));
     [this.scrub, this.scrubBand] = this.scrubChain(context, loop(1), loop(1, (2 * SCRUB.grainHz) / context.sampleRate));
     [this.road, this.roadBand] = this.noiseChain(context, loop(2), ROAD.hzLow, ROAD.q);
-    this.grind = this.noiseChain(context, loop(3), GRIND.hz, GRIND.q)[0];
   }
 
   private noiseSource(context: AudioContext, noise: AudioBuffer, offsetS: number, rate: number): AudioBufferSourceNode {
@@ -124,14 +122,13 @@ class TyreVoice {
   }
 
   /** Aims the voice's levels (0..1 each) and band centres at `now`, every pitch scaled by the slow-time `rate` (`slowRate`). */
-  set(now: number, squeal: number, squealHzNow: number, scrub: number, scrubHz: number, road: number, roadHzNow: number, grind: number, rate: number): void {
+  set(now: number, squeal: number, squealHzNow: number, scrub: number, scrubHz: number, road: number, roadHzNow: number, rate: number): void {
     this.squeal.gain.setTargetAtTime(squeal * TYRE.squealGain, now, TYRE.fadeTau);
     this.band.frequency.setTargetAtTime(squealHzNow * rate, now, HZ_TAU_S);
     this.scrub.gain.setTargetAtTime(scrub * SCRUB.gain, now, TYRE.fadeTau);
     if (scrubHz > 0) this.scrubBand.frequency.setTargetAtTime(scrubHz * rate, now, HZ_TAU_S);
     this.road.gain.setTargetAtTime(road * ROAD.gain, now, TYRE.fadeTau);
     this.roadBand.frequency.setTargetAtTime(roadHzNow * rate, now, HZ_TAU_S);
-    this.grind.gain.setTargetAtTime(grind * GRIND.gain, now, TYRE.fadeTau);
     if (rate === this.rate) return;
     this.rate = rate;
     for (let at = 0; at < this.loops.length; at++) this.loops[at]!.playbackRate.setTargetAtTime(this.loopRates[at]! * rate, now, HZ_TAU_S);
@@ -140,9 +137,9 @@ class TyreVoice {
 }
 
 /**
- * The tyre voices (`TYRE`, `SCRUB`, `ROAD`, `GRIND` in `audio-mix.ts`), driven by what the skid marks, smoke and spatter read for every car (`SkidMarks.wheels`, car x 4 + wheel): a squeal
+ * The tyre voices (`TYRE`, `SCRUB`, `ROAD` in `audio-mix.ts`), driven by what the skid marks, smoke and spatter read for every car (`SkidMarks.wheels`, car x 4 + wheel): a squeal
  * where a sealed-surface wheel lays a mark (the player's handbrake turn, or a stopped car shoved sideways: its rear wheels slip), a rough scrub where a loose-surface wheel throws
- * spatter (slipping or just rolling), a road roar from wheels rolling on sealed ground, a grind where a bare hub scrapes, and a thud on each of the focus car's landings
+ * spatter (slipping or just rolling), a road roar from wheels rolling on sealed ground, and a thud on each of the focus car's landings
  * (`LandingWatch`, the camera's own landing). `VOICES` voices: the focus car's always, the others to the loudest cars after distance, a voice fading out `HANDOVER_S` before it
  * takes another car. Each is one positional source on `listener` (the engine voices' panner and distance model, so no second attenuation): around the listener in a first-person
  * view, else at its car's rear axle at the road. Audio only reads the cars.
@@ -173,7 +170,6 @@ export class TyreSound {
       scrubHz: new Float64Array(maxCars),
       road: new Float64Array(maxCars),
       roadSpeed: new Float64Array(maxCars),
-      grind: new Float64Array(maxCars),
       score: new Float64Array(maxCars),
     };
   }
@@ -217,12 +213,10 @@ export class TyreSound {
     let scrubHz = 0;
     let down = 0;
     let sealed = 0;
-    let scraped = 0;
     // A rolling wheel's speed is its car's: the marks' wheel speeds are position differences over the sim step, which a frame that ran no or several slices distorts.
     const speed = hypot2(car.velocity.x, car.velocity.z);
     for (let wheel = 0; wheel < 4; wheel++) {
       const s = c * 4 + wheel;
-      if (wheels.scrape[s] === 1) scraped += hypot2(wheels.vx[s]!, wheels.vz[s]!);
       // A slip over a single tick is the wheel position's jitter between frames that ran unequal slices, not a slide.
       const slip = Math.min(wheels.slip[s]!, this.lastSlip[s]!);
       this.lastSlip[s] = wheels.slip[s]!;
@@ -243,10 +237,9 @@ export class TyreSound {
     l.scrubHz[c] = scrub > 0 ? scrubHz / scrub : 0;
     l.road[c] = roadLevel(speed, down > 0, down > 0 ? sealed / down : 0);
     l.roadSpeed[c] = speed;
-    l.grind[c] = grindLevel(scraped);
     const p = car.group.position;
     const away = Math.sqrt((p.x - ex) * (p.x - ex) + (p.y - ey) * (p.y - ey) + (p.z - ez) * (p.z - ez));
-    const loudness = l.squeal[c]! + SCRUB_WEIGHT * l.scrub[c]! + ROAD_WEIGHT * l.road[c]! + l.grind[c]!;
+    const loudness = l.squeal[c]! + SCRUB_WEIGHT * l.scrub[c]! + ROAD_WEIGHT * l.road[c]!;
     l.score[c] = focus ? 1 : away > VOICE_MAX_DISTANCE ? 0 : loudness * distanceGain(away);
   }
 
@@ -294,11 +287,11 @@ export class TyreSound {
     const c = voice.car;
     const l = this.levels;
     if (c < 0 || c >= n || voice.handoverS < HANDOVER_S) {
-      voice.set(now, 0, TYRE.hzSlide, 0, 0, 0, ROAD.hzLow, 0, this.rate);
+      voice.set(now, 0, TYRE.hzSlide, 0, 0, 0, ROAD.hzLow, this.rate);
       return;
     }
     const d = cars[c]!.drive;
-    voice.set(now, l.squeal[c]!, squealHz(d.slide, d.lock, d.spin), l.scrub[c]!, l.scrubHz[c]!, l.road[c]!, roadHz(l.roadSpeed[c]!), l.grind[c]!, this.rate);
+    voice.set(now, l.squeal[c]!, squealHz(d.slide, d.lock, d.spin), l.scrub[c]!, l.scrubHz[c]!, l.road[c]!, roadHz(l.roadSpeed[c]!), this.rate);
   }
 
   /** The voice's place: on the listener when its car is the one seen from its cabin, else at the car's rear axle at the road. */

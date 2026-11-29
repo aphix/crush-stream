@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
-import { approach, audibleImpulse, CEILING, ceilingCurve, CrashDuck, DUCK, duckDepth, duckGain, engineBusGain, engineDuck, MASTER_LIMITER, musicGain, GRIND, grindLevel, markInk, REVERB, reverbImpulse, SCRUB, scrubWheel, slowmoCutoff, squealHz, squealLevel, thudGain, TYRE, VOICES, VoiceBudget } from "./audio-mix.ts";
+import { approach, audibleImpulse, CEILING, ceilingCurve, CrashDuck, DUCK, duckDepth, duckGain, engineBusGain, engineDuck, MASTER_LIMITER, musicGain, markInk, REVERB, reverbImpulse, SCRUB, scrubWheel, slowmoCutoff, squealHz, squealLevel, thudGain, TYRE, VOICES, VoiceBudget } from "./audio-mix.ts";
 import { MARK_SLIP } from "./engine-marks.ts";
 
 const EPS = 1e-9;
@@ -238,14 +238,6 @@ describe("given a wheel on loose ground", () => {
   it("when its wheel slips, then the scrub follows the mark's ink at that ground's level, over the rolling crunch", () => {
     expect(scrubWheel(1, 0, SCRUB.level.dirt!, SCRUB.roll.dirt!), "a burnout on dirt").toBeCloseTo(SCRUB.level.dirt!, 9);
     expect(scrubWheel(0.5, 30, 1, 0.1), "half-slip at speed").toBeCloseTo(markInk(0.5), 9);
-  });
-});
-
-describe("given bare hubs scraping the ground", () => {
-  it("when two hubs scrape at the grind's full speed, then the grind is full; one is half; a hub at a crawl is nearly silent", () => {
-    expect(grindLevel(2 * GRIND.speedFull)).toBe(1);
-    expect(grindLevel(GRIND.speedFull)).toBeCloseTo(0.5, 9);
-    expect(grindLevel(0.3)).toBeLessThan(0.05);
   });
 });
 

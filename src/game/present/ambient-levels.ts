@@ -25,7 +25,7 @@ const CHEER_SWELL_RMS = 0.025;
 /** Wind: the speed (m/s) of a full rush, the RMS a full rush adds, and the low-pass (Hz) at a stand and at a rush; a level falls this many dB per m/s below a rush (a car's wind noise: about 4 dB per 20 km/h). */
 const RUSH_SPEED = 49;
 const RUSH_RMS = 0.07;
-export const WIND_CALM_HZ = 1200;
+const WIND_CALM_HZ = 1200;
 const WIND_RUSH_HZ = 7000;
 const WIND_DB_PER_MS = 0.72;
 /** Inside a car the wind is this share of the level and its low-pass opens only this far (Hz): the body shuts out the top. */

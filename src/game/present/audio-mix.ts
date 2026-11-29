@@ -151,12 +151,6 @@ export const SCRUB = {
   rollSpeed: 15,
 } as const;
 
-/**
- * A bare hub or rim on the ground (`SkidMarks.wheels.scrape`, the groove it cuts and the sparks it throws): metal on road, a noise band at `hz` (`q`) at up to `gain`, a hub at
- * `speedFull` m/s or more at full level, two hubs for the full grind (`hubsForFull`); about 9 dB under the player's engine at full throttle.
- */
-export const GRIND = { gain: 0.28, hz: 1800, q: 1.5, speedFull: 6, hubsForFull: 2 } as const;
-
 function clamp01(x: number): number {
   return Math.min(1, Math.max(0, x));
 }
@@ -174,11 +168,6 @@ export function squealLevel(inkSum: number): number {
 /** One loose-surface wheel's scrub (0..1): its ground's `looseLevel` times the greater of its mark's ink and its ground's rolling share (`looseRoll`, reached at `SCRUB.rollSpeed` m/s). */
 export function scrubWheel(slip: number, speed: number, looseLevel: number, looseRoll: number): number {
   return looseLevel * Math.max(markInk(slip), looseRoll * clamp01(speed / SCRUB.rollSpeed));
-}
-
-/** The grind's level (0..1): the sum over the bare hubs scraping of how fast each moves (`GRIND.speedFull`), `GRIND.hubsForFull` hubs at full speed being the full grind. */
-export function grindLevel(speedSum: number): number {
-  return clamp01(speedSum / (GRIND.speedFull * GRIND.hubsForFull));
 }
 
 /**
