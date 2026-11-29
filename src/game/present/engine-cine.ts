@@ -686,18 +686,19 @@ export class Cinematics {
    * After the physics and FX steps: hits from each car's velocity jump, tyre marks / smoke / scrape sparks
    * from wheel slip, the boost zoom of `zoomCar` (the car the shot watches; null: none, or the setting off), and the decay of every punch value. `velocityHits`: the world's own
    * contacts are not running here (a netplay client mirrors the host's cars), so the followed car's velocity jump also shakes its view.
+   * `wheelCars`: the cars whose wheels the marks, smoke and tyre voices read (default `cars`; a reel's own while it plays, so what squeals is what is drawn).
    */
-  update(wallDt: number, simDt: number, cars: readonly DeformableCar[], followed: DeformableCar | null, driving: boolean, fxDensity: number, velocityHits: boolean, zoomCar: DeformableCar | null): void {
+  update(wallDt: number, simDt: number, cars: readonly DeformableCar[], followed: DeformableCar | null, driving: boolean, fxDensity: number, velocityHits: boolean, zoomCar: DeformableCar | null, wheelCars: readonly DeformableCar[] = cars): void {
     if (this.tierNow === "off") {
       // No stamps or smoke here, but the tyre voices read the wheel state the pass fills.
-      this.marks.update(cars, simDt);
+      this.marks.update(wheelCars, simDt);
       return;
     }
     this.hitStop = Math.max(0, this.hitStop - wallDt);
     if (simDt > MIN_SIM_DT) this.detectHits(cars, followed, driving, wallDt, velocityHits);
     this.warp = easeWarp(this.warp, this.hitStop > 0, wallDt);
-    this.marks.update(cars, simDt);
-    if (this.marks.slipping) this.emitSlipFx(cars.length, wallDt, fxDensity);
+    this.marks.update(wheelCars, simDt);
+    if (this.marks.slipping) this.emitSlipFx(wheelCars.length, wallDt, fxDensity);
     this.tyreSmoke.update(Math.max(simDt, wallDt * 0.6), this.view.camera);
 
     this.flash = Math.max(0, this.flash - wallDt * 4);

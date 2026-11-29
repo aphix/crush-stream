@@ -315,7 +315,7 @@ export class GameAudio {
    * The per-frame seam (the engine calls it with audio on): moves the engine voices, the hit voices and the ambient bed, and on each voice tick sets the engine and tyre
    * buses (silent while `live` is false), the slow-mo lowpass from `rate`, and the music's duck under the player's engine; the crash duck follows its own level.
    * `rate` (the presented-time rate) also slows and pitches the hits, scrapes, tyres and ambient bed, to a floor; the music and the interface stay at normal speed.
-   * `cars` are the ones drawn (the reel's, while it plays); `priority` is the car that always has a voice, and the one whose tyres squeal and land; `wheelsRead`: `cars` are the cars the skid marks read (their wheel state is car x 4 + wheel), so every car's tyres sound; false for a replay's cars, whose tyres are then silent but for landings.
+   * `cars` are the ones drawn (the reel's, while it plays); `priority` is the car that always has a voice, and the one whose tyres squeal and land; `wheelsRead`: `cars` are the cars the skid marks' wheel pass read this frame (`SkidMarks.describes`; their wheel state is car x 4 + wheel), so every car's tyres sound, a reel's as a live race's; false when it holds no current state (a reel standing still), whose tyres are then silent but for landings.
    * The wind follows the camera's own speed through the air, whichever camera it is; `firstPerson` (inside the car) hears it more quietly and duller.
    */
   frame(dt: number, cars: readonly DeformableCar[], priority: DeformableCar | null, rate: number, live: boolean, scene: AmbientScene, firstPerson = false, wheelsRead = false): void {

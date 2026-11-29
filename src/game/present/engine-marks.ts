@@ -164,6 +164,8 @@ export class SkidMarks {
   private readonly cap: number;
   private readonly maxCars: number;
   private readonly hasPrev: Uint8Array;
+  /** The cars `wheels` describes (slot = car index x 4 + wheel): the array the last wheel pass read, null when it holds nothing current. */
+  private of: readonly DeformableCar[] | null = null;
   /** Per wheel slot: the end edge of its last stamp (left x, z, right x, z), where the next one starts while `joinedWidth` matches. */
   private readonly edge: Float32Array;
   /** Per wheel slot: the width of the stamp it queued last frame, 0 when it queued none (its strip starts afresh). */
@@ -270,6 +272,21 @@ export class SkidMarks {
     this.needsClear = true;
     this.quads = 0;
     this.framesQueued = 0;
+    this.wipeWheels();
+  }
+
+  /** Whether `wheels` is the wheel state of `cars` this frame: the tyre voices read it only then. */
+  describes(cars: readonly DeformableCar[]): boolean {
+    return this.of === cars;
+  }
+
+  /** The wheel state is of no cars now (a reel stands still: no slip to read), so the tyre voices fall silent instead of holding the last frame's. */
+  forget(): void {
+    if (this.of !== null) this.wipeWheels();
+  }
+
+  private wipeWheels(): void {
+    this.of = null;
     this.hasPrev.fill(0);
     this.joinedWidth.fill(0);
     this.spinHold.fill(0);
@@ -280,14 +297,19 @@ export class SkidMarks {
   }
 
   /**
-   * Read every live car's wheels (state only) and queue this frame's stamps. Per wheel still on its hub:
+   * Read every wheel of `cars` (state only) and queue this frame's stamps: live play's cars, a reel's while it plays. Per wheel still on its hub:
    * Handling's `car.drive` slip (launch `spin` on the rear, brake `lock` on all four, `slide` for drifts and
    * handbrake turns) plus the rear wheels' own sideways speed (wrecks sliding with no driver). A wheel off
    * its hub marks nothing; the bare hub scraping low leaves a groove. Slide thresholds scale with grip.
+   * Other `cars` than last time forget the wheel history: another car's last place is no slip.
    */
   update(cars: readonly DeformableCar[], simDt: number): void {
     const w = this.wheels;
     if (simDt <= MIN_SIM_DT) return;
+    if (cars !== this.of) {
+      this.wipeWheels();
+      this.of = cars;
+    }
     const n = Math.min(cars.length, this.maxCars);
     let any = false;
     for (let c = 0; c < n; c++) {

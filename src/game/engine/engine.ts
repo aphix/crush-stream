@@ -22,6 +22,7 @@ import { GROUND_LEVEL, LAB_PRESET } from "../scenes/constants.ts";
 import { groundMaterial, levelOrder } from "../scenes/ground-stack.ts";
 import { carClass, damageStage, STYLE_CLASS } from "../vehicle/vehicle-classes.ts";
 import { makeJerseyBarrier, makePoolTexture } from "../present/engine-world.ts";
+import { MIN_SIM_DT } from "../present/constants.ts";
 import { Cinematics } from "../present/engine-cine.ts";
 import { CAR_HIT, WALL_HIT } from "../present/hit-foot.ts";
 import { setReliefDevice } from "../present/surface-relief.ts";
@@ -1454,7 +1455,10 @@ export class CrashEngine extends EngineGarage {
       if (this.trace.due(wallDt, this.captureTrace)) this.trace.sample(this.traceSetup(), cars, this.traceClock());
       this.stepDerby(simDt);
       this.seat.step(simDt);
-      this.cine.update(wallDt, simDt, cars, this.followedCar(), this.seat.mode === "drive", this.fxDensity, this.net.client, this.boostZoom ? this.watchedCar() : null);
+      // The wheel pass reads the cars the audio hears: the reel's own while it plays (its wheel slots follow the clip's order), and nothing while it stands still.
+      const wheelCars = reelDt === null ? cars : this.highlights.cars();
+      if (reelDt !== null && reelDt <= MIN_SIM_DT) this.cine.marks.forget();
+      this.cine.update(wallDt, simDt, cars, this.followedCar(), this.seat.mode === "drive", this.fxDensity, this.net.client, this.boostZoom ? this.watchedCar() : null, wheelCars);
       lapPart(PART.fx);
       // Live play only: a reel's cars keep the spatter they had (replays don't record it).
       if (reelDt === null) this.paintScratches.spatter(cars, this.cine.marks.wheels, simDt);
@@ -1516,7 +1520,8 @@ export class CrashEngine extends EngineGarage {
       const simRate = stepping ? this.clock.timeScale * this.cine.timeWarp : 0;
       this.audioFeed.frame(wallDt, simRate, heard, eye[12]!, eye[13]!, eye[14]!);
       this.uiCues.frame(this.cuePhase(), this.cueTime(), this.cueWrecked(), this.onFoot.armed() ? this.onFoot.arms.weapon : null);
-      this.audio.frame(wallDt, this.highlights.playing ? this.highlights.cars() : this.live(), heard, this.clock.timeScale * this.cine.timeWarp, this.playing && !held, this.ambientScene(), this.cabinEye && !this.highlights.playing, !this.highlights.playing);
+      const heardCars = this.highlights.playing ? this.highlights.cars() : this.live();
+      this.audio.frame(wallDt, heardCars, heard, this.clock.timeScale * this.cine.timeWarp, this.playing && !held, this.ambientScene(), this.cabinEye && !this.highlights.playing, this.cine.marks.describes(heardCars));
     } else this.audioFeed.clear();
     lapPart(PART.audio);
     if (this.stage.night) this.stage.syncPools(this.poles);
