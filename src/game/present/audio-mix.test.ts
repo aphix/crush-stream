@@ -263,11 +263,11 @@ describe("given a car on loose ground", () => {
 });
 
 describe("given the tyre squeal pitch and fade", () => {
-  it("when the car is stopped and at speed, then the band sits at 1 kHz and 2.5 kHz and never leaves them", () => {
+  it("when the car is stopped and at speed, then the band runs from its low to its high centre and stays where real squeals ring (0.7-1.5 kHz: a burnout at 1.3 kHz, slides at 0.8 kHz)", () => {
     expect(squealHz(0)).toBe(TYRE.hzLow);
     expect(squealHz(TYRE.hzFullSpeed)).toBe(TYRE.hzHigh);
     expect(squealHz(1000)).toBe(TYRE.hzHigh);
-    expect(TYRE.hzLow >= 1000 && TYRE.hzHigh <= 2500).toBeTruthy();
+    expect(TYRE.hzLow >= 700 && TYRE.hzHigh <= 1500 && TYRE.hzLow < TYRE.hzHigh).toBeTruthy();
   });
   it("when the gain follows its time constant, then 95% is there within 60-100 ms", () => {
     const t95 = -TYRE.fadeTau * Math.log(0.05);

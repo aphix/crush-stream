@@ -80,18 +80,20 @@ export const SHOT = { s: 0.09, gain: 0.45, q: 0.8, attackS: 0.012, noiseS: 0.55,
 
 /**
  * The focus car's tyres (masterclass 22:48, 31:18, 32:30), both through the engine bus so the Engines slider, the pause fade and the slow-mo
- * lowpass carry them. Squeal: a looped noise through a bandpass (`bandQ`) centred `hzLow`..`hzHigh` by ground speed, wobbled `wobbleCents` at `wobbleHz`,
+ * lowpass carry them. Squeal: a looped noise through a narrow bandpass (`bandQ`: a squeal is nearly a tone) centred `hzLow`..`hzHigh` by ground speed, wobbled `wobbleCents` at `wobbleHz`,
  * at up to `squealGain`; `fadeTau` s is the gain's time constant (95% in 3x: ~75 ms). It starts at `slideFrom` of `drive.slide` (full at
  * `slideTo`), `speedFrom`..`speedTo` m/s gates a slide by speed, and a locked brake or wheelspin squeal at `lockShare` / `spinShare` of their 0..1.
  * Thud: a sine `thudStartHz` -> `thudEndHz` over `thudS` plus a lowpassed noise burst (`noiseHz`, `noiseS`, `noiseShare` of the sine), at
  * `thudPerMs` per m/s of the fall, at most `thudMax`.
  */
 export const TYRE = {
-  squealGain: 0.06,
-  hzLow: 1000,
-  hzHigh: 2500,
+  // Real squeals (freesound 271337, 101347, 131385, CC0, measured): a burnout on asphalt rings at 1.3-1.38 kHz with 65 % of its energy at 1-2 kHz; two
+  // slides (one before a crash) at about 0.8 kHz, 77-87 % at 0.5-1 kHz. All nearly tones, so the band is narrow and stays under 1.5 kHz.
+  squealGain: 0.085,
+  hzLow: 750,
+  hzHigh: 1400,
   hzFullSpeed: 40,
-  bandQ: 3,
+  bandQ: 6,
   wobbleHz: 6,
   wobbleCents: 70,
   fadeTau: 0.025,
@@ -125,7 +127,8 @@ export const SCRUB = {
   slideFrom: 0.12,
   sealedHz: 500,
   sealedShare: 0.5,
-  hz: { dirt: 420, gravel: 1100, grass: 650, sand: 900, mud: 260 } as Readonly<Record<string, number>>,
+  // A real stop on gravel, leaves and dirt (freesound 101347, CC0): broadband 0.5-4 kHz, centroid 1.3 kHz.
+  hz: { dirt: 800, gravel: 1300, grass: 900, sand: 1000, mud: 450 } as Readonly<Record<string, number>>,
   level: { dirt: 0.8, gravel: 1, grass: 0.6, sand: 0.7, mud: 0.6 } as Readonly<Record<string, number>>,
 } as const;
 
