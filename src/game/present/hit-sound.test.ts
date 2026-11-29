@@ -8,7 +8,7 @@ import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { bandShare, loudestWindow, thirdOctavePeakShare } from "./hit-bands.test-util.ts";
 import { FakeContext, FakeNode, centroidOf, mixRecording, peakOf, ringSeconds, rmsOf } from "./hit-sound.test-util.ts";
-import { BANK_RATE, bankKey, hitGain, HIT_VARIATIONS, hitSamples, hitSize, HIT_MAX, renderHit, renderScrapeLoop, SCRAPE_VARIATIONS, scrapeKind, scrapeSamples, SOUND_MATS, TICK_MAX, type HitSize } from "./hit-synth.ts";
+import { BANK_RATE, bankKey, hitGain, HIT_VARIATIONS, hitSamples, hitSize, HIT_MAX, PANE_CRACK_IMPULSE, PANE_SHATTER_IMPULSE, renderHit, renderScrapeLoop, SCRAPE_VARIATIONS, scrapeKind, scrapeSamples, SOUND_MATS, TICK_MAX, type HitSize } from "./hit-synth.ts";
 
 /** The frame budget (ms) the sound renders its bank within, and what a sample of it costs on the test's clock. */
 const BUILD_BUDGET_MS = 2;
@@ -641,5 +641,95 @@ describe("given the bank is still being built", () => {
     }
     expect(sound.bankReady, "heard before the bank was done").toBe(false);
     expect(ctx.sources[0]!.buffer!.duration, "a hit-size buffer (0.32 s)").toBeLessThan(0.4);
+  });
+});
+
+/** The glass of `b8313e186`, measured there: the spectral centroid (Hz) of each size's three variations of glass on glass and of steel on glass, and the peak a glass buffer reached (a hard pair's level: 0.9675 for glass on glass, 0.9835 for steel on glass). */
+const OLD_GLASS_CENTROID: Record<string, readonly (readonly number[])[]> = {
+  glass: [[5791, 5573, 5591], [5466, 5395, 5468], [5542, 5544, 5433]],
+  steel: [[5157, 5018, 5046], [4876, 4871, 4928], [4955, 4890, 4874]],
+};
+const OLD_GLASS_PEAK: Record<string, number> = { glass: 0.9675, steel: 0.9835 };
+const DB = (decibels: number): number => Math.pow(10, decibels / 20);
+
+/** The time (s) the 2-8 kHz energy of `x` is centred on, read over 10 ms blocks. */
+function energyCentre(x: Float32Array): number {
+  const block = Math.round(0.01 * BANK_RATE);
+  let weighted = 0;
+  let total = 0;
+  for (let at = 0; at + block <= x.length; at += block) {
+    const part = x.subarray(at, at + block);
+    const energy = bandShare(part, BANK_RATE, 2000, 8000) * part.reduce((sum, v) => sum + v * v, 0);
+    weighted += (at / BANK_RATE + 0.005) * energy;
+    total += energy;
+  }
+  return weighted / total;
+}
+
+describe("given a glass pane's sounds, rendered at every size and variation", () => {
+  it("when the pane's own crack and break impulses are sized, then the crack is a hit-sized sound and the break a crash-sized one", () => {
+    expect(hitSize(PANE_CRACK_IMPULSE), "the crack").toBe(1);
+    expect(hitSize(PANE_SHATTER_IMPULSE), "the break").toBe(2);
+  });
+
+  it("when glass on glass is rendered at crash size, then a crackle of its top (2-8 kHz) ticks before the shatter: at least 1% of the band's energy before 45 ms, and the loudest 10 ms of the band after", () => {
+    for (let variation = 0; variation < HIT_VARIATIONS; variation++) {
+      const x = renderOf("glass", "glass", 2, variation);
+      const crackle = x.subarray(Math.round(0.012 * BANK_RATE), Math.round(0.045 * BANK_RATE));
+      const inBand = (part: Float32Array): number => bandShare(part, BANK_RATE, 2000, 8000) * part.reduce((sum, v) => sum + v * v, 0);
+      expect(inBand(crackle) / inBand(x), `variation ${variation}: the crackle's share of the band's energy`).toBeGreaterThanOrEqual(0.01);
+      expect(loudestWindow(x, BANK_RATE, 2000, 8000, 0.01).start, `variation ${variation}: where the shatter peaks (s)`).toBeGreaterThanOrEqual(0.045);
+    }
+  });
+
+  it("when glass on glass is rendered at hit size, then it is the crack alone: its band's loudest 10 ms is within the first 40 ms", () => {
+    for (let variation = 0; variation < HIT_VARIATIONS; variation++) expect(loudestWindow(renderOf("glass", "glass", 1, variation), BANK_RATE, 2000, 8000, 0.01).start, `variation ${variation}`).toBeLessThan(0.04);
+  });
+
+  it("when glass on glass and steel on glass are rendered at every size, then each centroid is at least 30% under the old glass's", () => {
+    for (const other of ["glass", "steel"] as const) {
+      for (const size of SIZES) {
+        for (let variation = 0; variation < HIT_VARIATIONS; variation++) {
+          expect(centroidOf(renderOf("glass", other, size, variation), BANK_RATE), `glass on ${other}, size ${size}, variation ${variation}`).toBeLessThanOrEqual(0.7 * OLD_GLASS_CENTROID[other]![size]![variation]!);
+        }
+      }
+    }
+  });
+
+  it("when glass on glass is rendered, then it is still brighter than steel on steel at hit size, and at least 40% of its energy is over 2 kHz", () => {
+    for (let variation = 0; variation < HIT_VARIATIONS; variation++) {
+      expect(centroidOf(renderOf("glass", "glass", 1, variation), BANK_RATE), `variation ${variation}`).toBeGreaterThan(centroidOf(renderOf("steel", "steel", 1, variation), BANK_RATE));
+      expect(bandShare(renderOf("glass", "glass", 1, variation), BANK_RATE, 2000, Infinity), `variation ${variation}`).toBeGreaterThanOrEqual(0.4);
+    }
+  });
+
+  it("when glass is rendered with glass or steel at every size, then its peak is at least 4 dB under the old glass's", () => {
+    for (const other of ["glass", "steel"] as const) {
+      for (const size of SIZES) for (let variation = 0; variation < HIT_VARIATIONS; variation++) expect(peakOf(renderOf("glass", other, size, variation)), `glass on ${other}, size ${size}, variation ${variation}`).toBeLessThanOrEqual(OLD_GLASS_PEAK[other]! * DB(-4));
+    }
+  });
+
+  it("when a pane breaks and a car's steel hits steel, both at the break's 16 m/s, then the glass peaks under the steel", () => {
+    expect(peakOf(heard(PANE_SHATTER_IMPULSE, "glass", "glass")), "glass on glass").toBeLessThan(peakOf(heard(PANE_SHATTER_IMPULSE, "steel", "steel")) * DB(-4));
+    expect(peakOf(heard(PANE_SHATTER_IMPULSE, "steel", "glass")), "steel on glass").toBeLessThan(peakOf(heard(PANE_SHATTER_IMPULSE, "steel", "steel")));
+  });
+
+  it("when the bank's three variations of glass on glass are rendered at hit and crash size, then each pair differs in spectrum (centroids at least 3% apart) and in envelope (the band's energy, 2-8 kHz, centred at least 4 ms apart)", () => {
+    for (const size of [1, 2] as const) {
+      const panes = Array.from({ length: HIT_VARIATIONS }, (_, variation) => renderOf("glass", "glass", size, variation));
+      for (let a = 0; a < panes.length; a++) {
+        for (let b = a + 1; b < panes.length; b++) {
+          const [ca, cb] = [centroidOf(panes[a]!, BANK_RATE), centroidOf(panes[b]!, BANK_RATE)];
+          expect(Math.abs(ca - cb) / Math.min(ca, cb), `size ${size}, variations ${a} and ${b}: centroid difference`).toBeGreaterThanOrEqual(0.03);
+          expect(Math.abs(energyCentre(panes[a]!) - energyCentre(panes[b]!)), `size ${size}, variations ${a} and ${b}: envelope (s)`).toBeGreaterThanOrEqual(0.004);
+        }
+      }
+    }
+  });
+
+  it("when twelve panes break at twelve places, then the sounds heard are not all one: at least four distinct centroids a 2% step apart", () => {
+    const centroids = new Set<number>();
+    for (let at = 0; at < 12; at++) centroids.add(Math.round(Math.log(centroidOf(heard(PANE_SHATTER_IMPULSE + at * 0.3, "glass", "glass", 3 + at * 1.7), BANK_RATE)) / Math.log(1.02)));
+    expect(centroids.size).toBeGreaterThanOrEqual(4);
   });
 });
