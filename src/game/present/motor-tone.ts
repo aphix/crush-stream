@@ -69,6 +69,9 @@ export const KERNEL_CFG = {
   bodyLope: 50,
   bodyRollRpm: 51,
   outletLowpassHz: 52,
+  bodyLow: 53,
+  bankDelay: 54,
+  bodyLowMix: 55,
   length: 64,
 } as const;
 /** The kernel's most muffler elements and cylinders. */
@@ -81,6 +84,8 @@ interface Layout {
   bank: readonly number[];
   /** The second bank's collector pipe, as a share of the first's length (two collectors are never quite the same). */
   secondPipe: number;
+  /** How long (ms) after the first bank's outlet the second's is heard: the two tailpipes' path difference, which keeps a cross-plane V8's uneven bank pulses from cancelling where the banks meet. */
+  bankDelayMs: number;
 }
 
 const evenFiring = (cylinders: number): number[] => Array.from({ length: cylinders }, (_, k) => k / cylinders);
@@ -90,9 +95,9 @@ const INLINE_FOUR = "inline4";
 const V6 = "v6";
 const CROSS_PLANE_V8 = "crossPlaneV8";
 const LAYOUTS = {
-  [INLINE_FOUR]: { fire: evenFiring(4), bank: [0, 0, 0, 0], secondPipe: 1 },
-  [V6]: { fire: evenFiring(6), bank: [0, 1, 0, 1, 0, 1], secondPipe: 1.05 },
-  [CROSS_PLANE_V8]: { fire: evenFiring(8), bank: [0, 1, 1, 0, 1, 0, 0, 1], secondPipe: 1.06 },
+  [INLINE_FOUR]: { fire: evenFiring(4), bank: [0, 0, 0, 0], secondPipe: 1, bankDelayMs: 0 },
+  [V6]: { fire: evenFiring(6), bank: [0, 1, 0, 1, 0, 1], secondPipe: 1.05, bankDelayMs: 0 },
+  [CROSS_PLANE_V8]: { fire: evenFiring(8), bank: [0, 1, 1, 0, 1, 0, 0, 1], secondPipe: 1.06, bankDelayMs: 1.09 },
 } as const satisfies Record<string, Layout>;
 type LayoutId = keyof typeof LAYOUTS;
 
@@ -126,6 +131,10 @@ interface ClassTone {
   bodyGain: number;
   /** How much weaker than the strongest a cylinder's strike on the block may be, at every load (0..0.4: no healthy cylinder is under 0.6 of the strongest, or the engine would lope at its cycle rate like a dead one). The pattern repeats every 720 degrees (rpm/120, rpm/60 Hz). */
   bodyLope: number;
+  /** How much weaker again at full load (scaled by the load): the crank's half and first orders (rpm/120, rpm/60 Hz), the low end of a revving engine. */
+  bodyLow: number;
+  /** The share of that low pattern that is once a cycle (crank order 0.5); the rest is twice a cycle (order 1). */
+  bodyLowMix: number;
   /** The rpm over which the block's strikes weaken (0: they do not). */
   bodyRollRpm: number;
   /** The intake noise's low-pass, the outlet's low-pass and the block channel's low-pass (Hz). */
@@ -167,6 +176,8 @@ interface ClassFactors {
   bodyTauS: number;
   bodyGain: number;
   bodyLope: number;
+  bodyLow: number;
+  bodyLowMix: number;
   bodyRollRpm: number;
   intakeNoiseHz: number;
   outletLowpassHz: number;
@@ -178,13 +189,13 @@ interface ClassFactors {
 
 /** The class table: sedan and hatch inline fours (the hatch lighter and buzzier), police and muscle cross-plane V8s (the police one muffled), the SUV a smooth V6, the truck a slow V8 on long pipes, the monster a V8 with the longest. */
 const CLASS_FACTORS: Readonly<Record<VehicleClassId, ClassFactors>> = {
-  sedan: { layout: INLINE_FOUR, idleRpm: 850, intake: 0.9, exhaust: 0.9, extractor: 0.9, ignition: 0.9, straightPipe: 0.85, mufflers: 0.9, action: 0.9, outlet: 0.8, lope: 0.253, cycleVariation: 0.15, bodyHz: 59.03, bodyTauS: 0.0699, bodyGain: 60.96, bodyLope: 0.4, bodyRollRpm: 6000, intakeNoiseHz: 3272, outletLowpassHz: 2000, blockHz: 78.13, level: 0.316, gains: [0.2722, 0.5962, 1] },
-  police: { layout: CROSS_PLANE_V8, idleRpm: 800, intake: 0.95, exhaust: 1, extractor: 1.05, ignition: 0.95, straightPipe: 1.05, mufflers: 1, action: 1, outlet: 1, lope: 0.221, cycleVariation: 0.297, bodyHz: 28.41, bodyTauS: 0.0384, bodyGain: 552, bodyLope: 0.262, bodyRollRpm: 0, intakeNoiseHz: 861.1, outletLowpassHz: 2000, blockHz: 250, level: 2.44, gains: [0.01364, 0.1928, 1] },
-  muscle: { layout: CROSS_PLANE_V8, idleRpm: 700, intake: 1.05, exhaust: 1.1, extractor: 1.1, ignition: 1.1, straightPipe: 1.2, mufflers: 1.1, action: 1.1, outlet: 1.2, lope: 0.326, cycleVariation: 0.137, bodyHz: 24, bodyTauS: 0.0873, bodyGain: 161.9, bodyLope: 0.134, bodyRollRpm: 0, intakeNoiseHz: 3801, outletLowpassHz: 2000, blockHz: 60, level: 2.493, gains: [0.1265, 0.1815, 1] },
-  truck: { layout: CROSS_PLANE_V8, idleRpm: 650, intake: 1.2, exhaust: 1.25, extractor: 1.2, ignition: 1.25, straightPipe: 1.5, mufflers: 1.3, action: 0.85, outlet: 1.6, lope: 0.35, cycleVariation: 0.362, bodyHz: 33, bodyTauS: 0.12, bodyGain: 171.4, bodyLope: 0.4, bodyRollRpm: 2222, intakeNoiseHz: 1444, outletLowpassHz: 2000, blockHz: 108.1, level: 2.67, gains: [0.1415, 0.1491, 1] },
-  monster: { layout: CROSS_PLANE_V8, idleRpm: 600, intake: 1.3, exhaust: 1.4, extractor: 1.3, ignition: 1.4, straightPipe: 1.8, mufflers: 1.5, action: 1.2, outlet: 2, lope: 0.152, cycleVariation: 0.299, bodyHz: 24.37, bodyTauS: 0.0584, bodyGain: 28.67, bodyLope: 0.226, bodyRollRpm: 8000, intakeNoiseHz: 3108, outletLowpassHz: 2000, blockHz: 60, level: 2.026, gains: [0.1951, 0.2384, 1] },
-  hatch: { layout: INLINE_FOUR, idleRpm: 900, intake: 0.85, exhaust: 0.85, extractor: 0.85, ignition: 0.85, straightPipe: 0.75, mufflers: 0.9, action: 0.9, outlet: 0.7, lope: 0.2, cycleVariation: 0.15, bodyHz: 24, bodyTauS: 0.0391, bodyGain: 42.23, bodyLope: 0.4, bodyRollRpm: 5000, intakeNoiseHz: 3571, outletLowpassHz: 2000, blockHz: 250, level: 0.6817, gains: [0.2652, 0.1053, 1] },
-  suv: { layout: V6, idleRpm: 700, intake: 1.05, exhaust: 1.05, extractor: 1, ignition: 1.05, straightPipe: 1.1, mufflers: 1.15, action: 0.95, outlet: 1.1, lope: 0.31, cycleVariation: 0.216, bodyHz: 39.05, bodyTauS: 0.116, bodyGain: 334.2, bodyLope: 0.344, bodyRollRpm: 8000, intakeNoiseHz: 4406, outletLowpassHz: 2000, blockHz: 60, level: 0.9198, gains: [0.2256, 0.1204, 1] },
+  sedan: { layout: INLINE_FOUR, idleRpm: 850, intake: 0.9, exhaust: 0.9, extractor: 0.9, ignition: 0.9, straightPipe: 0.85, mufflers: 0.9, action: 0.9, outlet: 0.8, lope: 0.253, cycleVariation: 0.15, bodyHz: 59.03, bodyTauS: 0.0699, bodyGain: 60.96, bodyLope: 0.4, bodyLow: 0, bodyLowMix: 0.5, bodyRollRpm: 6000, intakeNoiseHz: 3272, outletLowpassHz: 2000, blockHz: 78.13, level: 0.316, gains: [0.2722, 0.5962, 1] },
+  police: { layout: CROSS_PLANE_V8, idleRpm: 800, intake: 0.95, exhaust: 1, extractor: 1.05, ignition: 0.95, straightPipe: 1.05, mufflers: 1, action: 1, outlet: 1, lope: 0.4285, cycleVariation: 0.1127, bodyHz: 36.53, bodyTauS: 0.04381, bodyGain: 8.067, bodyLope: 0, bodyLow: 0.4889, bodyLowMix: 0.5, bodyRollRpm: 0, intakeNoiseHz: 861.1, outletLowpassHz: 2000, blockHz: 250, level: 2.44, gains: [0.0057018, 0.21858, 0.45719] },
+  muscle: { layout: CROSS_PLANE_V8, idleRpm: 700, intake: 1.05, exhaust: 1.1, extractor: 1.1, ignition: 1.1, straightPipe: 1.2, mufflers: 1.1, action: 1.1, outlet: 1.2, lope: 0.4225, cycleVariation: 0.3154, bodyHz: 21.27, bodyTauS: 0.04373, bodyGain: 14.71, bodyLope: 0, bodyLow: 1.059, bodyLowMix: 0.1731, bodyRollRpm: 0, intakeNoiseHz: 3801, outletLowpassHz: 2000, blockHz: 60, level: 2.7, gains: [0.14531, 0.39196, 0.38389] },
+  truck: { layout: CROSS_PLANE_V8, idleRpm: 650, intake: 1.2, exhaust: 1.25, extractor: 1.2, ignition: 1.25, straightPipe: 1.5, mufflers: 1.3, action: 0.85, outlet: 1.6, lope: 0.05, cycleVariation: 0.1979, bodyHz: 31.34, bodyTauS: 0.1539, bodyGain: 5.592, bodyLope: 0.002269, bodyLow: 0.8468, bodyLowMix: 0.4204, bodyRollRpm: 0, intakeNoiseHz: 1444, outletLowpassHz: 2000, blockHz: 108.1, level: 2.67, gains: [0.12242, 0.26234, 0.38396] },
+  monster: { layout: CROSS_PLANE_V8, idleRpm: 600, intake: 1.3, exhaust: 1.4, extractor: 1.3, ignition: 1.4, straightPipe: 1.8, mufflers: 1.5, action: 1.2, outlet: 2, lope: 0.05868, cycleVariation: 0.2054, bodyHz: 27.34, bodyTauS: 0.1562, bodyGain: 3.056, bodyLope: 0.08774, bodyLow: 0.5863, bodyLowMix: 0.3733, bodyRollRpm: 8000, intakeNoiseHz: 3108, outletLowpassHz: 2000, blockHz: 60, level: 2.15, gains: [0.18156, 0.66734, 0.49995] },
+  hatch: { layout: INLINE_FOUR, idleRpm: 900, intake: 0.85, exhaust: 0.85, extractor: 0.85, ignition: 0.85, straightPipe: 0.75, mufflers: 0.9, action: 0.9, outlet: 0.7, lope: 0.2, cycleVariation: 0.15, bodyHz: 24, bodyTauS: 0.0391, bodyGain: 42.23, bodyLope: 0.4, bodyLow: 0, bodyLowMix: 0.5, bodyRollRpm: 5000, intakeNoiseHz: 3571, outletLowpassHz: 2000, blockHz: 250, level: 0.6817, gains: [0.2652, 0.1053, 1] },
+  suv: { layout: V6, idleRpm: 700, intake: 1.05, exhaust: 1.05, extractor: 1, ignition: 1.05, straightPipe: 1.1, mufflers: 1.15, action: 0.95, outlet: 1.1, lope: 0.31, cycleVariation: 0.216, bodyHz: 39.05, bodyTauS: 0.116, bodyGain: 334.2, bodyLope: 0.344, bodyLow: 0, bodyLowMix: 0.5, bodyRollRpm: 8000, intakeNoiseHz: 4406, outletLowpassHz: 2000, blockHz: 60, level: 0.95, gains: [0.2256, 0.1204, 1] },
 };
 
 /** A class's kernel parameters: the baseline times its factors. */
@@ -209,6 +220,8 @@ function tone(cls: VehicleClassId): ClassTone {
     bodyTauS: f.bodyTauS,
     bodyGain: f.bodyGain,
     bodyLope: f.bodyLope,
+    bodyLow: f.bodyLow,
+    bodyLowMix: f.bodyLowMix,
     bodyRollRpm: f.bodyRollRpm,
     intakeNoiseHz: f.intakeNoiseHz,
     outletLowpassHz: f.outletLowpassHz,
@@ -312,6 +325,9 @@ function kernelCfg(t: ClassTone, sampleRate: number): number[] {
   cfg[KERNEL_CFG.bodyTau] = t.bodyTauS;
   cfg[KERNEL_CFG.bodyGain] = t.bodyGain;
   cfg[KERNEL_CFG.bodyLope] = t.bodyLope;
+  cfg[KERNEL_CFG.bodyLow] = t.bodyLow;
+  cfg[KERNEL_CFG.bodyLowMix] = t.bodyLowMix;
+  cfg[KERNEL_CFG.bankDelay] = Math.round((layout.bankDelayMs * sampleRate) / 1000);
   cfg[KERNEL_CFG.bodyRollRpm] = t.bodyRollRpm;
   cfg[KERNEL_CFG.outletLowpassHz] = t.outletLowpassHz;
   cfg[KERNEL_CFG.intakeNoiseHz] = t.intakeNoiseHz;

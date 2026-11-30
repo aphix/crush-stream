@@ -2,7 +2,7 @@
 // Baldan, Lachambre, Delle Monache and Boussard, "Physically informed car engine sound synthesis for virtual and augmented
 // environments" (2015). Per cylinder a cylinder waveguide excited by piston motion and an ignition pulse, intake and exhaust
 // valves that modulate the reflections, an intake waveguide fed with low-passed noise, an exhaust and an extractor waveguide; then
-// one collector pipe a bank, a muffler of parallel waveguides and an outlet. Three outputs: intake, engine block, outlet.
+// one collector pipe, muffler of parallel waveguides and outlet a bank (the second bank's outlet is heard a few samples after the first's), so a cross-plane V8's uneven bank pulses reach the sound. Three outputs: intake, engine block, outlet.
 //
 // What the port adds to the upstream model: load scales each ignition and the intake noise; every cylinder has its own firing time
 // in the 720-degree cycle and its bank (so a cross-plane V8 has its uneven pulses); and parts that break while it runs (a
@@ -66,6 +66,9 @@ const C_HIGHPASS_HZ: usize = 49;
 const C_BODY_LOPE: usize = 50;
 const C_BODY_ROLL: usize = 51;
 const C_OUTLET_LP_HZ: usize = 52;
+const C_BODY_LOW: usize = 53;
+const C_BANK_DELAY: usize = 54;
+const C_BODY_LOW_MIX: usize = 55;
 
 // parts indexes (0..8 are the cylinders' strengths)
 const P_MISFIRE: usize = 8;
@@ -95,6 +98,8 @@ const RATTLE_GAIN: f32 = 1.0;
 /// The block's thump at no load, as a share of its full-load strength; the offset a steady train of strikes leaves under the ring is followed out at this time constant (s).
 const IDLE_KICK: f32 = 0.45;
 const OFFSET_TAU_S: f32 = 0.02;
+/// The ring the second bank's outlet is delayed in (samples, a power of two): longer than any tuned path difference.
+const DELAY_CAP: usize = 1024;
 /// Parts follow their targets with this share of the gap each block (about 30 ms).
 const PARTS_SMOOTH: f32 = 0.1;
 /// The valve and piston shapes: one sine period in `SIN_N` steps, a quarter more so a cosine reads from the same table.
@@ -161,8 +166,10 @@ struct Cylinder {
     strength: f32,
     /// How much this cycle burned (0 a miss, 1 a full burn at full load): the ignition's push, and the piston's push into the exhaust at the end of the cycle.
     burn: f32,
-    /// How much weaker than the strongest this cylinder strikes the block, at every load: the first and half orders of the crank, which keep the low end of a revving engine.
+    /// How much weaker than the strongest this cylinder strikes the block, at every load: the first-order pattern on an eight (second on the others) that leaves the cycle's own lines to a dead cylinder.
     body_imbalance: f32,
+    /// How much weaker again at full load (scaled by the load): the first and half orders of the crank, which keep the low end of a revving engine.
+    body_low: f32,
     /// How far short of the strongest this cylinder's firing falls at idle (a fixed imbalance), and how far this cycle's falls short (combustion varies cycle to cycle); the pair never takes a firing below nothing.
     imbalance: f32,
     cycle_dip: f32,
@@ -322,18 +329,22 @@ pub struct Engine {
     sin: Vec<f32>,
     cyls: Vec<Cylinder>,
     pipes: [Wg; 2],
+    /// A muffler of parallel waveguides a bank (`MAX_MUFFLER` slots a bank), and each bank's outputs toward its pipe and toward its outlet, as of the last sample.
     mufflers: Vec<Wg>,
     muffler_count: usize,
-    /// The muffler's summed outputs toward the pipes and toward the outlet, as of the last sample.
-    muffler_out: [f32; 2],
-    outlet: Wg,
+    muffler_out: [[f32; 2]; 2],
+    outlets: [Wg; 2],
     c: Consts,
     intake_lp: Lowpass,
     crank_lp: Lowpass,
     block_lp: Lowpass,
     hiss_lp: Lowpass,
-    /// The outlet's own low-pass: a tailpipe's top end is what a muffled engine loses first.
-    outlet_lp: Lowpass,
+    /// Each bank's outlet low-pass: a tailpipe's top end is what a muffled engine loses first.
+    outlet_lp: [Lowpass; 2],
+    /// The second bank's outlet is heard this many samples after the first's (the two tailpipes are never the same length), kept in a ring.
+    delay: Vec<f32>,
+    delay_at: usize,
+    delay_len: usize,
     body: Block,
     /// One high-pass a channel: intake, block, outlet.
     highpass: [[Highpass; 2]; 3],
@@ -368,10 +379,10 @@ pub extern "C" fn engine_create(sample_rate: f32, seed: u32) -> *mut Engine {
     }
     let mut cyls = Vec::with_capacity(MAX_CYL);
     for _ in 0..MAX_CYL {
-        cyls.push(Cylinder { cyl: Wg::new(CYL_CAP), intake: Wg::new(CAP), exhaust: Wg::new(CAP), extractor: Wg::new(CAP), phase: 0.0, bank: 0, last_base: 0.0, fires: 1.0, strength: 1.0, burn: 1.0, body_imbalance: 0.0, imbalance: 0.0, cycle_dip: 0.0 });
+        cyls.push(Cylinder { cyl: Wg::new(CYL_CAP), intake: Wg::new(CAP), exhaust: Wg::new(CAP), extractor: Wg::new(CAP), phase: 0.0, bank: 0, last_base: 0.0, fires: 1.0, strength: 1.0, burn: 1.0, body_imbalance: 0.0, body_low: 0.0, imbalance: 0.0, cycle_dip: 0.0 });
     }
     let mut mufflers = Vec::with_capacity(MAX_MUFFLER);
-    for _ in 0..MAX_MUFFLER {
+    for _ in 0..2 * MAX_MUFFLER {
         mufflers.push(Wg::new(MUFFLER_CAP));
     }
     let engine = Engine {
@@ -385,14 +396,17 @@ pub extern "C" fn engine_create(sample_rate: f32, seed: u32) -> *mut Engine {
         pipes: [Wg::new(CAP), Wg::new(CAP)],
         mufflers,
         muffler_count: 1,
-        muffler_out: [0.0; 2],
-        outlet: Wg::new(MUFFLER_CAP),
+        muffler_out: [[0.0; 2]; 2],
+        outlets: [Wg::new(MUFFLER_CAP), Wg::new(MUFFLER_CAP)],
         c: Consts { intake_open: 0.0, intake_closed: 0.0, exhaust_open: 0.0, exhaust_closed: 0.0, ignition: 0.016, ignition_floor: 1.0, intake_floor: 1.0, cycle_variation: 0.0, body_roll_inv_4: 0.0, crank_jitter: 0.0, cylinders: 1, banks: 1, sum_scale: 1.0 },
         intake_lp: Lowpass::new(11000.0, sample_rate),
         crank_lp: Lowpass::new(CRANK_HZ, sample_rate),
         block_lp: Lowpass::new(125.0, sample_rate),
         hiss_lp: Lowpass::new(HISS_HZ, sample_rate),
-        outlet_lp: Lowpass::new(20000.0, sample_rate),
+        outlet_lp: [Lowpass::new(20000.0, sample_rate), Lowpass::new(20000.0, sample_rate)],
+        delay: vec![0.0; DELAY_CAP],
+        delay_at: 0,
+        delay_len: 0,
         body: Block::tuned(40.0, 0.03, 0.0, sample_rate),
         highpass: [[Highpass::new(20.0, sample_rate), Highpass::new(20.0, sample_rate)], [Highpass::new(20.0, sample_rate), Highpass::new(20.0, sample_rate)], [Highpass::new(20.0, sample_rate), Highpass::new(20.0, sample_rate)]],
         live: [0.0; PARTS_LEN],
@@ -447,7 +461,13 @@ pub unsafe extern "C" fn engine_tune(engine: *mut Engine) {
     let cfg_intake_noise_hz = cfg[C_INTAKE_NOISE_HZ].max(1.0);
     let highpass_hz = cfg[C_HIGHPASS_HZ];
     let body_lope = cfg[C_BODY_LOPE];
+    let body_low = cfg[C_BODY_LOW];
+    // The low pattern's first term (once a cycle: crank order 0.5) takes this share, its second (twice a cycle: order 1) the rest; each sits at 20-100 Hz at every speed.
+    let first_order = cfg[C_BODY_LOW_MIX].clamp(0.0, 1.0);
+    let bank_delay = (cfg[C_BANK_DELAY].max(0.0) as usize).min(DELAY_CAP - 1);
     // The imbalances follow one harmonic of the cylinder index: the third on an eight (so the block and the pipes carry lines at three and five times the cycle, the burble, and none at the cycle rate or its second harmonic, which would be a dead cylinder's), the second on the others.
+    // The block's strikes follow the first harmonic on an eight: lines at one and seven times the cycle (a half order under the firing line, where the body rings) and none at three, which a dead cylinder's missing strike must stand out of.
+    let body_order = if cylinders == 8 { 1.0 } else { 2.0 };
     let pattern_order = if cylinders == 8 { 3.0 } else { 2.0 };
     let outlet_lp_hz = cfg[C_OUTLET_LP_HZ];
     let body = Block::tuned(cfg[C_BODY_HZ].max(1.0), cfg[C_BODY_TAU], cfg[C_BODY_GAIN], e.sample_rate);
@@ -469,24 +489,32 @@ pub unsafe extern "C" fn engine_tune(engine: *mut Engine) {
         let angle = TAU * k as f32 / cylinders as f32;
         c.imbalance = lope * 0.5 * (1.0 + (pattern_order * angle + 0.3).cos());
         c.cycle_dip = 0.0;
-        c.body_imbalance = body_lope * 0.5 * (1.0 + (pattern_order * angle + 1.1).cos());
+        c.body_imbalance = body_lope * 0.5 * (1.0 + (body_order * angle + 1.1).cos());
+        c.body_low = body_low * 0.5 * (1.0 + first_order * (angle + 0.7).cos() + (1.0 - first_order) * (2.0 * angle + 1.9).cos());
         c.burn = 1.0;
     }
     e.pipes[0].set(pipe, pipe_reflection, pipe_reflection);
     e.pipes[1].set(if banks > 1 { pipe_2 } else { pipe }, pipe_reflection, pipe_reflection);
     e.muffler_count = muffler_count;
-    e.muffler_out = [0.0; 2];
-    for m in 0..MAX_MUFFLER {
-        e.mufflers[m].set(muffler_lengths[m], 0.0, action);
+    e.muffler_out = [[0.0; 2]; 2];
+    for m in 0..2 * MAX_MUFFLER {
+        e.mufflers[m].set(muffler_lengths[m % MAX_MUFFLER], 0.0, action);
     }
-    e.outlet.set(outlet, outlet_reflection, outlet_reflection);
+    for o in 0..2 {
+        e.outlets[o].set(outlet, outlet_reflection, outlet_reflection);
+    }
+    e.delay.fill(0.0);
+    e.delay_at = 0;
+    e.delay_len = bank_delay;
     e.rng = e.seed;
     e.rev = 0.0;
     e.intake_lp = Lowpass::new(cfg_intake_noise_hz, e.sample_rate);
     e.crank_lp = Lowpass::new(CRANK_HZ, e.sample_rate);
     e.block_lp = Lowpass::new(block_hz.max(1.0), e.sample_rate);
     e.body = body;
-    e.outlet_lp = Lowpass::new(if outlet_lp_hz > 0.0 { outlet_lp_hz } else { 20000.0 }, e.sample_rate);
+    for lp in e.outlet_lp.iter_mut() {
+        *lp = Lowpass::new(if outlet_lp_hz > 0.0 { outlet_lp_hz } else { 20000.0 }, e.sample_rate);
+    }
     for stage in e.highpass.iter_mut() {
         *stage = [Highpass::new(highpass_hz, e.sample_rate), Highpass::new(highpass_hz, e.sample_rate)];
     }
@@ -556,7 +584,7 @@ pub unsafe extern "C" fn engine_render(engine: *mut Engine, n: u32) {
             let c = &mut e.cyls[k];
             if new_cycle {
                 c.burn = fire_drive * strength[k] * c.fires * balance;
-                strikes += strength[k] * c.fires * balance * (1.0 - c.body_imbalance);
+                strikes += strength[k] * c.fires * balance * (1.0 - c.body_imbalance - load * c.body_low).max(0.0);
             }
             c.update(&e.sin, &e.c, noise_in, pipe_left[c.bank], x);
             sound += c.cyl.out_l;
@@ -575,33 +603,41 @@ pub unsafe extern "C" fn engine_render(engine: *mut Engine, n: u32) {
             hiss = (white - e.hiss_lp.run(white)) * intake_leak * HISS_GAIN * (0.3 + 0.7 * load);
         }
         e.shared[IO_INTAKE + i] = e.highpass_run(0, intake_sound * scale + hiss);
-        let mut pipe_sum = 0.0;
+        let mut tail = 0.0;
         for b in 0..banks {
-            e.pipes[b].add(bank_in[b] * scale, e.muffler_out[0] * muffler);
-            pipe_sum += e.pipes[b].out_r;
+            e.pipes[b].add(bank_in[b] * scale, e.muffler_out[b][0] * muffler);
+            let pipe_out = e.pipes[b].out_r;
+            e.outlets[b].add(e.muffler_out[b][1] * muffler + pipe_out * direct, 0.0);
+            let heard = e.outlet_lp[b].run(e.outlets[b].out_r);
+            if b == 0 {
+                tail += heard;
+            } else {
+                let at = e.delay_at;
+                e.delay[at] = heard;
+                tail += e.delay[(at + DELAY_CAP - e.delay_len) & (DELAY_CAP - 1)];
+                e.delay_at = (at + 1) & (DELAY_CAP - 1);
+            }
         }
-        e.outlet.add(e.muffler_out[1] * muffler + pipe_sum * direct, 0.0);
-        e.shared[IO_OUTLET + i] = {
-            let tail = e.outlet_lp.run(e.outlet.out_r);
-            e.highpass_run(2, tail)
-        };
+        e.shared[IO_OUTLET + i] = e.highpass_run(2, tail);
         e.shared[IO_BLOCK + i] = {
             let cylinders_sound = sound * e.c.sum_scale;
             let filtered = e.block_lp.run(cylinders_sound);
             let block_sound = filtered + rattle * (cylinders_sound - filtered) + e.body.run();
             e.highpass_run(1, block_sound)
         };
-        // The muffler: the pipe's output shared among its parallel elements, each also given what comes back from the outlet.
+        // Each bank's muffler: its pipe's output shared among the parallel elements, each also given what comes back from its outlet.
         let share = 1.0 / e.muffler_count as f32;
-        let (input, back) = (pipe_sum * share, e.outlet.out_l * share);
-        let (mut left, mut right) = (0.0, 0.0);
-        for m in 0..e.muffler_count {
-            let element = &mut e.mufflers[m];
-            left += element.out_l;
-            right += element.out_r;
-            element.add(input, back);
+        for b in 0..banks {
+            let (input, back) = (e.pipes[b].out_r * share, e.outlets[b].out_l * share);
+            let (mut left, mut right) = (0.0, 0.0);
+            for m in 0..e.muffler_count {
+                let element = &mut e.mufflers[b * MAX_MUFFLER + m];
+                left += element.out_l;
+                right += element.out_r;
+                element.add(input, back);
+            }
+            e.muffler_out[b] = [left, right];
         }
-        e.muffler_out = [left, right];
     }
 }
 

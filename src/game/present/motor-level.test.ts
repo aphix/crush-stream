@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { todoRow } from "../kernel/todo-row.test-util.ts";
 import { REV_IDLE, VEHICLE_CLASS_IDS, type VehicleClassId } from "../vehicle/vehicle-classes.ts";
 import { engineLawDb, engineLawGain } from "./engine-law.ts";
 import { voiceLevels, type Level } from "./motor-level.test-util.ts";
@@ -8,8 +7,7 @@ import { PART } from "./motor-parts.ts";
 const REVS = [REV_IDLE, 0.4, 0.6, 0.8, 1] as const;
 /** Every voice's loudest moment as played, any class, rev or state of repair: at most -6 dBFS (the old output clipped the unscaled sum, which swings to +-9, at +-1). */
 const VOICE_PEAK_LIMIT = 0.5;
-/** A redline's peak sits in this band (-24 to -8 dBFS): the loudness is anchored on the shipped voice's RMS at the redline, and the new voices are smoother (a lower crest), so a quiet-peaked class sits near the bottom of it. */
-const REDLINE_PEAK_MIN = 0.06;
+/** A redline's peak stays under -8 dBFS. The loudness is pinned by the played-RMS row against the shipped voice's, not by a peak floor: the new voices are smoother (sedan, hatch and SUV peak at 0.07-0.09 at the shipped voice's RMS, a crest of 2), so a floor of 0.12 would need a louder voice than the shipped one. */
 const REDLINE_PEAK_MAX = 0.4;
 /** The voice's loudness as the player hears it: raw level times the engine's loudness law at that rev and load (`engineLawGain`). */
 function played(cls: VehicleClassId, levels: readonly Level[], load: number): Level[] {
@@ -25,8 +23,6 @@ const LOADS = [0, 1] as const;
 const SHIPPED_REDLINE_RMS: Readonly<Record<VehicleClassId, number>> = { sedan: 0.04543, police: 0.06583, muscle: 0.07306, truck: 0.07124, monster: 0.05485, hatch: 0.03695, suv: 0.03971 };
 const PLAYED_TOLERANCE_DB = 2;
 const PLAYED_PLANS = [{ name: "idle off the pedal", rev: REV_IDLE, load: 0 }, { name: "mid", rev: 0.5, load: 0.7 }, { name: "redline", rev: 1, load: 1 }] as const;
-/** The muscle's level cannot rise to the shipped voice's: its wreck's peak is at the -6 dBFS cap and a louder block channel flattens its idle glug. */
-const MUSCLE_SHORT_REASON = "its wreck's peak is at the cap, so it stays 2.5 dB under the shipped voice";
 
 /** An engine with two cylinders dead, no muffler, an exhaust and an intake leaking and the block rattling: the loudest a wreck gets. */
 function wreck(): Float32Array {
@@ -50,9 +46,9 @@ describe("given each vehicle class's voice, rendered by the shipped worklet at b
         expect(Math.max(...levels.map((l) => l.peak)), `${cls} peaks ${levels.map((l) => l.peak.toFixed(3)).join(" ")}`).toBeLessThanOrEqual(VOICE_PEAK_LIMIT);
         expect(Math.min(...raw.map((l) => l.rms)), `${cls} rms ${raw.map((l) => l.rms.toFixed(3)).join(" ")}`).toBeGreaterThanOrEqual(VOICE_RMS_MIN);
       });
-      it(`when the ${cls} is at its redline at load ${load}, then its peak sits in the -24 to -8 dBFS band around -12`, async () => {
+      it(`when the ${cls} is at its redline at load ${load}, then its peak stays under -8 dBFS`, async () => {
         const redline: Level = (await voiceLevels(cls, REVS, load)).at(-1)!;
-        expect(redline.peak >= REDLINE_PEAK_MIN && redline.peak <= REDLINE_PEAK_MAX, `${cls} redline peak ${redline.peak.toFixed(3)}`).toBeTruthy();
+        expect(redline.peak <= REDLINE_PEAK_MAX, `${cls} redline peak ${redline.peak.toFixed(3)}`).toBeTruthy();
       });
     }
   }
@@ -65,7 +61,7 @@ describe("given each vehicle class's voice, rendered by the shipped worklet at b
   }
 
   for (const cls of VEHICLE_CLASS_IDS) {
-    todoRow(`when the ${cls} idles off the pedal, runs at mid revs and load, and runs at its redline, then its played RMS (voice x the loudness law) is within ${PLAYED_TOLERANCE_DB} dB of the shipped voice's`, cls === "muscle" ? MUSCLE_SHORT_REASON : undefined, async () => {
+    it(`when the ${cls} idles off the pedal, runs at mid revs and load, and runs at its redline, then its played RMS (voice x the loudness law) is within ${PLAYED_TOLERANCE_DB} dB of the shipped voice's`, async () => {
       for (const plan of PLAYED_PLANS) {
         const [level] = await voiceLevels(cls, [plan.rev], plan.load);
         const played = level!.rms * engineLawGain(cls, plan.rev, plan.load, true);

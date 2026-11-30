@@ -10,8 +10,8 @@ export interface BlockPlan {
   shift?: number;
 }
 
-/** The voice's raw mono output (the class-tilted sum x `MOTOR_OUTPUT_GAIN`) for `blocks` blocks of `plan(block)`, after the kernel's settle time; `tune` overrides the class's layer tuning, `raw` (three arrays) takes the channels before the tilt, `parts` is the engine's parts state (`PART`) the voice runs with. */
-export async function renderVoice(cls: VehicleClassId, blocks: number, plan: (block: number) => BlockPlan, tune: Partial<DspTone> = {}, raw?: Float32Array[], parts?: Float32Array): Promise<Float32Array> {
+/** The voice's raw mono output (the class-tilted sum x `MOTOR_OUTPUT_GAIN`) for `blocks` blocks of `plan(block)`, after the kernel's settle time; `tune` overrides the class's layer tuning, `raw` (three arrays) takes the channels before the tilt, `parts` is the engine's parts state (`PART`) the voice runs with, `retune` edits the kernel's parameter array (`KERNEL_CFG`) before the voice is tuned. */
+export async function renderVoice(cls: VehicleClassId, blocks: number, plan: (block: number) => BlockPlan, tune: Partial<DspTone> = {}, raw?: Float32Array[], parts?: Float32Array, retune?: (cfg: number[]) => void): Promise<Float32Array> {
   const { Processor, scope, ready } = harness;
   const processor = new Processor({ processorOptions: { ...toneMessage(cls, SAMPLE_RATE), seed: NOISE_SEED } });
   const out = [new Float32Array(BLOCK), new Float32Array(BLOCK), new Float32Array(BLOCK)];
@@ -20,6 +20,7 @@ export async function renderVoice(cls: VehicleClassId, blocks: number, plan: (bl
   processor.process([], out.map((channel) => [channel]), idle);
   const message = { ...toneMessage(cls, SAMPLE_RATE), seed: NOISE_SEED };
   Object.assign(message.dsp, tune);
+  retune?.(message.cfg);
   processor.port.onmessage?.({ data: message });
   if (parts) processor.port.onmessage?.({ data: { parts } });
   const tilt = new Float64Array(3);

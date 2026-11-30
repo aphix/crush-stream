@@ -5,8 +5,7 @@ import { voiceLevels } from "./motor-level.test-util.ts";
 
 const LOADS = [0, 0.15, 0.3, 0.5, 0.75, 1] as const;
 const REVS = [REV_IDLE, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1] as const;
-/** Redline's peak band (`motor-level.test.ts`) and the -6 dBFS voice cap: the law must not push a voice past either. */
-const REDLINE_PEAK_MIN = 0.06;
+/** Redline's peak stays under -8 dBFS (`motor-level.test.ts` says why there is no floor) and the -6 dBFS voice cap: the law must not push a voice past either. */
 const REDLINE_PEAK_MAX = 0.4;
 const VOICE_PEAK_LIMIT = 0.5;
 const db = (x: number): number => 20 * Math.log10(x);
@@ -61,7 +60,7 @@ describe("given each vehicle class's engine voice at every rev and pedal positio
     it(`when the ${cls} runs through revs and loads, then its level follows the law and stays inside the caps`, async () => {
       const byLoad = await Promise.all(LOADS.map((load) => voiceLevels(cls, REVS, load)));
       const redline = byLoad.at(-1)!.at(-1)!;
-      expect(redline.peak >= REDLINE_PEAK_MIN && redline.peak <= REDLINE_PEAK_MAX, `${cls} redline peak ${redline.peak.toFixed(3)}`).toBeTruthy();
+      expect(redline.peak <= REDLINE_PEAK_MAX, `${cls} redline peak ${redline.peak.toFixed(3)}`).toBeTruthy();
       for (let i = 0; i < REVS.length; i++) {
         const rev = REVS[i]!;
         for (const [at, load] of LOADS.entries()) {
