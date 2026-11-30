@@ -93,7 +93,7 @@ const HOT = {
   "src/game/engine/engine-race-field.ts": ["drain", "shootProp", "propMet", "nearestProp", "heardMaterial", "colliderGap", "inTunnel"],
   "src/game/engine/engine-audio-feed.ts": ["pair", "wall", "frame", "slot", "touch", "enqueue", "scanCars", "scanPanes", "indexOf", "play", "scrapeSliding", "bodyMat"],
   "src/game/engine/engine-audio-steps.ts": ["frame", "touched"],
-  "src/game/engine/engine-audio-effects.ts": ["frame", "next", "placed", "hearSparks", "hearBodies", "hearScratches", "hearCrush", "hearParts", "dragPart", "hearSwing", "hearFlap", "emit", "loose", "hearWheels", "hearHubs"],
+  "src/game/engine/engine-audio-effects.ts": ["frame", "next", "placed", "hearSparks", "hearBodies", "hearScratches", "hearCrush", "hearParts", "dragPart", "hearSwing", "hearFlap", "emit", "loose", "hearWheels", "hearWheel", "hearHubs"],
   "src/game/present/ragdoll-step.ts": ["noteBodyHit", "logBodyHit"],
   "src/game/present/engine-fx.ts": ["poof", "hear"],
   "src/game/engine/engine-audio-cues.ts": ["frame", "coursePlace", "hourOfDay", "derbyBoxMat"],

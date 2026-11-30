@@ -101,8 +101,8 @@ const _hit: HitEvent = { impulse: 0, x: 0, y: 0, z: 0, a: "fibreglass", b: "asph
 /** The effect and scrape being handed to the sink: reused, so no double is boxed to cross each call. */
 const _fx: EffectEvent = { kind: 0, strength: 0, x: 0, y: 0, z: 0, seed: 0 };
 const _scrape: ScrapeEvent = { id: 0, speed: 0, force: 0, x: 0, y: 0, z: 0, a: "steel", b: "steel" };
-/** The sim seconds the springs are read over this frame (`hearWheels`): a typed slot, so no double is boxed to cross the call. */
-const _wheelDt = new Float64Array(1);
+/** Slot 0: the sim seconds the springs are read over this frame (`hearWheels`); slot 1: the share of the ride a spring follows in them. Typed slots, so no double is boxed to cross the call. */
+const _wheelDt = new Float64Array(2);
 
 /** The kind of thud a surface gives a body: paving's, loose ground's or grass's. */
 function thudOn(surface: SoundMat): number {
@@ -177,6 +177,7 @@ export class AudioEffects {
     const simDt = dt * Math.max(0, rate);
     if (simDt <= 0) return;
     _wheelDt[0] = this.moved[0]! >= 0 ? this.moved[0]! : simDt;
+    _wheelDt[1] = 1 - Math.exp(-_wheelDt[0]! / RIDE_TAU_S);
     for (let i = 0; i < cars.length && i < MAX_CARS; i++) {
       const car = cars[i]!;
       if (car.stored || !car.group.visible) {
@@ -414,38 +415,38 @@ export class AudioEffects {
 
   /** Each wheel of car `i`: a popped one lands and slides as a body; its spring's compression rate beyond the ride (`RIDE_TAU_S`) squeaks or rattles, and onto the bump stop it knocks. */
   private hearWheels(i: number, car: EffectCar): void {
-    const dt = _wheelDt[0]!;
-    const speed = Math.sqrt(car.velocity.x * car.velocity.x + car.velocity.z * car.velocity.z);
-    const room = car.suspension.room;
+    for (let w = 0; w < 4; w++) this.hearWheel(i, w, car);
+  }
+
+  /** Wheel `w` of car `i`, in a function of its own: the wheel loop's doubles live in one call's locals, none across the calls it makes (a loose wheel, an effect). */
+  private hearWheel(i: number, w: number, car: EffectCar): void {
     const wheels = car.wheelList;
-    const follow = 1 - Math.exp(-dt / RIDE_TAU_S);
-    for (let w = 0; w < 4; w++) {
-      const looseWheel = w < wheels.length ? wheels[w]! : null;
-      if (looseWheel !== null && looseWheel.loose) this.loose(i * LOOSE_BODIES + PART_SLOTS + w, looseWheel, "rubber");
-      else this.looseFall[i * LOOSE_BODIES + PART_SLOTS + w] = 0;
-      const now = -car.suspension.offset[w]!;
-      const rate = (now - this.compression[i * 4 + w]!) / dt;
-      this.compression[i * 4 + w] = now;
-      const ride = this.ride[i * 4 + w]!;
-      const bump = rate - ride;
-      this.ride[i * 4 + w] = ride + (rate - ride) * follow;
-      const stop = room > 0 && now >= room * STOP_SHARE && rate >= KNOCK_RATE;
-      if (!stop && bump < SQUEAK_RATE) continue;
-      const m = car.wheels[w]?.matrixWorld.elements;
-      if (m === undefined) continue;
-      if (stop && this.t - this.knockAt[i]! >= KNOCK_GAP_S) {
-        this.knockAt[i] = this.t;
-        _fx.strength = Math.min(1, Math.max(0, rate / 2));
-        this.emit(EFFECT.knock, m);
-      } else if (bump >= RATTLE_RATE && speed >= RATTLE_MIN_SPEED && this.t - this.rattleAt[i]! >= RATTLE_GAP_S) {
-        this.rattleAt[i] = this.t;
-        _fx.strength = Math.min(1, Math.max(0, bump / (2 * RATTLE_RATE)));
-        this.emit(EFFECT.rattle, m);
-      } else if (bump >= SQUEAK_RATE && bump < RATTLE_RATE && this.t - this.squeakAt[i * 4 + w]! >= SQUEAK_GAP_S) {
-        this.squeakAt[i * 4 + w] = this.t;
-        _fx.strength = Math.min(1, Math.max(0, bump / RATTLE_RATE));
-        this.emit(EFFECT.squeak, m);
-      }
+    const looseWheel = w < wheels.length ? wheels[w]! : null;
+    if (looseWheel !== null && looseWheel.loose) this.loose(i * LOOSE_BODIES + PART_SLOTS + w, looseWheel, "rubber");
+    else this.looseFall[i * LOOSE_BODIES + PART_SLOTS + w] = 0;
+    const now = -car.suspension.offset[w]!;
+    const rate = (now - this.compression[i * 4 + w]!) / _wheelDt[0]!;
+    this.compression[i * 4 + w] = now;
+    const ride = this.ride[i * 4 + w]!;
+    const bump = rate - ride;
+    this.ride[i * 4 + w] = ride + (rate - ride) * _wheelDt[1]!;
+    const room = car.suspension.room;
+    const stop = room > 0 && now >= room * STOP_SHARE && rate >= KNOCK_RATE;
+    if (!stop && bump < SQUEAK_RATE) return;
+    const m = car.wheels[w]?.matrixWorld.elements;
+    if (m === undefined) return;
+    if (stop && this.t - this.knockAt[i]! >= KNOCK_GAP_S) {
+      this.knockAt[i] = this.t;
+      _fx.strength = Math.min(1, Math.max(0, rate / 2));
+      this.emit(EFFECT.knock, m);
+    } else if (bump >= RATTLE_RATE && car.velocity.x * car.velocity.x + car.velocity.z * car.velocity.z >= RATTLE_MIN_SPEED * RATTLE_MIN_SPEED && this.t - this.rattleAt[i]! >= RATTLE_GAP_S) {
+      this.rattleAt[i] = this.t;
+      _fx.strength = Math.min(1, Math.max(0, bump / (2 * RATTLE_RATE)));
+      this.emit(EFFECT.rattle, m);
+    } else if (bump >= SQUEAK_RATE && bump < RATTLE_RATE && this.t - this.squeakAt[i * 4 + w]! >= SQUEAK_GAP_S) {
+      this.squeakAt[i * 4 + w] = this.t;
+      _fx.strength = Math.min(1, Math.max(0, bump / RATTLE_RATE));
+      this.emit(EFFECT.squeak, m);
     }
   }
 
