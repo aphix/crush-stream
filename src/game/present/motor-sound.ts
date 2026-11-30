@@ -336,7 +336,8 @@ export class MotorSound {
     const accel = approach(this.accel[slot]!, accelLoad(along, this.prevAlong[slot]!, tick), tick, ACCEL_TAU_S);
     this.accel[slot] = accel;
     this.prevAlong[slot] = along;
-    const load = motorLoad(car.drive.throttle, car.drive.boostK, accel);
+    // On the grid the sim holds the pedals at the brakes: the voice loads with the pedal the driver holds (`gridRev`).
+    const load = motorLoad(car.drive.throttle || car.gridRev, car.drive.boostK, accel);
     this.trackGear(slot, voice, car, load, fresh, tick, now);
     const pedal = this.shiftCutS[slot]! > 0 ? load * SHIFT_CUT_SHARE : load;
     const rev = motorRev(carRpm(car), load);

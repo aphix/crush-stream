@@ -314,21 +314,34 @@ export function carGear(car: { style: { id: CarStyleId }; velocity: { x: number;
 const REV_FLOOR = 0.3;
 /** Revs at a stopped or reversing car. */
 export const REV_IDLE = 0.18;
+/** Revs (0-1 of the dial) a full pedal makes on the grid, held on the brakes: short of the redline, as a launch-control limiter holds it. */
+const GRID_REV_TOP = 0.85;
+
+/** Seconds the held pedal takes to bring the grid revs most of the way up, and most of the way down once it is let go (an engine winds up quicker than it falls). */
+const GRID_REV_RISE_S = 0.12;
+const GRID_REV_FALL_S = 0.35;
+
+/** The grid revs (`DeformableCar.gridRev`, 0–1) after `dt` s with the pedal at `pedal` (0–1). */
+export function stepGridRev(rev: number, pedal: number, dt: number): number {
+  return rev + (pedal - rev) * (1 - Math.exp(-dt / (pedal > rev ? GRID_REV_RISE_S : GRID_REV_FALL_S)));
+}
 
 /**
  * The gauge's revs 0-1: they climb with the driven wheels' speed through its gear bucket (`gearAt`): `REV_FLOOR` at the bucket's foot,
  * 1 (the redline) at its top, and back down at the next gear's foot. Wheelspin revs the dial with the wheels, not the body (Uncharted 4
  * 13:28: next frame's rpm from the fastest-spinning wheel). Pure function of the car's state and class, so it matches the gear shown beside it.
  */
-export function carRpm(car: { style: { id: CarStyleId }; velocity: { x: number; z: number }; fwdFlat: { x: number; z: number }; drive: { spinSpeed: number } }): number {
+export function carRpm(car: { style: { id: CarStyleId }; velocity: { x: number; z: number }; fwdFlat: { x: number; z: number }; drive: { spinSpeed: number }; gridRev?: number }): number {
   const ws = wheelSpeed(car);
-  if (ws < 0) return REV_IDLE;
+  // The held pedal on the grid (`DeformableCar.gridRev`): the revs the engine makes against its brakes, never under what the wheels' speed gives.
+  const held = REV_IDLE + (GRID_REV_TOP - REV_IDLE) * (car.gridRev ?? 0);
+  if (ws < 0) return held;
   const k = CLASSES[carClass(car)];
   const g = gearAt(k, ws);
   const lo = gearLo(k, g);
   const hi = gearHi(k, g);
   const share = Math.min(1, (ws - lo) / (hi - lo));
-  return g === 0 ? REV_IDLE + (1 - REV_IDLE) * share : REV_FLOOR + (1 - REV_FLOOR) * share;
+  return Math.max(held, g === 0 ? REV_IDLE + (1 - REV_IDLE) * share : REV_FLOOR + (1 - REV_FLOOR) * share);
 }
 
 /** The class whose durability arms a car's kill limits: a police cruiser in the player's slot (car 0) keeps the sedan's, so only AI police units are tougher. */

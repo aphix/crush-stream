@@ -20,7 +20,7 @@ import { lap, PHASE, startLaps } from "./sim-phases.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { GROUND_LEVEL, LAB_PRESET } from "../scenes/constants.ts";
 import { groundMaterial, levelOrder } from "../scenes/ground-stack.ts";
-import { carClass, damageStage, STYLE_CLASS } from "../vehicle/vehicle-classes.ts";
+import { carClass, damageStage, STYLE_CLASS, stepGridRev } from "../vehicle/vehicle-classes.ts";
 import { makeJerseyBarrier, makePoolTexture } from "../present/engine-world.ts";
 import { MIN_SIM_DT } from "../present/constants.ts";
 import { Cinematics } from "../present/engine-cine.ts";
@@ -1361,6 +1361,7 @@ export class CrashEngine extends EngineGarage {
         if (!this.net.client) this.maybePreSlowmo(wallDt);
         easeTimeScale(this.clock, wallDt);
         simDt = wallDt * this.clock.timeScale * this.cine.timeWarp;
+        if (this.net.client) this.easeOwnGridRev(simDt);
         if (!this.net.client) {
           let fineNeeded = false;
           for (let i = 0; i < cars.length; i++) if (cars[i]!.deform.massActive && cars[i]!.deform.crushing) fineNeeded = true;
@@ -1620,6 +1621,16 @@ export class CrashEngine extends EngineGarage {
     const halfHeightPx = (this.renderer.domElement.height / this.renderer.getPixelRatio()) * 0.5;
     const px = (LOD_RADIUS / (d * detTan(THREE.MathUtils.degToRad(this.camera.fov * 0.5)))) * halfHeightPx;
     return px >= LOD_SMALL_PX ? 1 : px >= LOD_TINY_PX ? 2 : 4;
+  }
+
+  /** A guest's own car revs from its local pedal before green (no wire: the host's easing would come back a round trip and an interpolation window late); other cars it draws stay at idle. */
+  private easeOwnGridRev(dt: number): void {
+    const own = this.net.ownCar;
+    const car = this.live()[own];
+    if (!car) return;
+    const p = this.race.phase;
+    const held = (p === "grid" || p === "countdown") && car.driverOut === null && this.seat.mode === "drive" && this.seat.carIndex === own;
+    car.gridRev = stepGridRev(car.gridRev, held ? this.seat.intent.gas : 0, dt);
   }
 
   private maybePreSlowmo(wallDt: number): void {
