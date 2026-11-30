@@ -1,8 +1,9 @@
 // Offline render of the whole mix: a scripted 20 s figure-8 race with crashes, through the buses, ducks, shared reverb and master chain (no browser).
-// Engines are the shipped motor worklet; hits, scrapes, ambience, UI and music are stand-ins until HitSound, AmbientBed and UiSound land.
+// Engines are the shipped motor worklet; the 20 s race's hits, ambience, UI and music are stand-ins, and its tyre and glass buses are silent. The two tables after it read the real voices: each bus at the default sliders, and the worst case.
 // node --disable-warning=ExperimentalWarning --import ./scripts/test-setup.mjs scripts/render-audio-mix.mjs <out dir>
 import { mkdirSync } from "node:fs";
 import { VOICES } from "../src/game/present/audio-mix.ts";
+import { busReadings, peakDb, shortTermLufs, worstCase } from "../src/game/present/bus-levels.test-util.ts";
 import { renderEngine } from "../src/game/present/mix-engine.test-util.ts";
 import { admitHits, BUS_NAMES, bandpass, level, mixAt, mixDown, noise, SAMPLE_RATE, standInHit, writeWav } from "../src/game/present/mix-render.test-util.ts";
 
@@ -59,20 +60,22 @@ for (let bar = 0; bar < SECONDS / 2.5; bar++) for (const hz of [[220, 277, 330],
 // NCS masters run near -8 dBFS RMS: the stand-in pad is brought there.
 const padRms = Math.sqrt(music.reduce((sum, v) => sum + v * v, 0) / N);
 for (let i = 0; i < N; i++) music[i] *= 0.4 / padRms;
-const levels = { musicVolume: 0.15, engineVolume: 0.35, crashVolume: 0.35, worldVolume: 0.35, uiVolume: 0.25, playerEngineLevel: 0.8, hitVoices: VOICES.hitsDesktop };
-const render = mixDown({ engines, hits: hitStem, ambient, ui, music }, hits, levels);
+const levels = { musicVolume: 0.15, engineVolume: 0.35, tyreVolume: 0.35, crashVolume: 0.35, glassVolume: 0.35, worldVolume: 0.35, uiVolume: 0.25, playerEngineLevel: 0.8, hitVoices: VOICES.hitsDesktop };
+const silent = new Float32Array(N);
+const STEMMED = BUS_NAMES.filter((name) => name !== "tyres" && name !== "glass");
+const render = mixDown({ engines, tyres: silent, hits: hitStem, glass: silent, ambient, ui, music }, hits, levels);
 
 writeWav(`${OUT}/figure8-mix.wav`, [render.left, render.right]);
 const from = Math.round(11.5 * SAMPLE_RATE);
 const to = Math.round(14.5 * SAMPLE_RATE);
 writeWav(`${OUT}/figure8-crash-window.wav`, [render.left.slice(from, to), render.right.slice(from, to)]);
-for (const name of BUS_NAMES) writeWav(`${OUT}/bus-${name}.wav`, [render.buses[name]]);
+for (const name of STEMMED) writeWav(`${OUT}/bus-${name}.wav`, [render.buses[name]]);
 
 const db = (x) => `${x.toFixed(1)}`;
 const crash = [Math.round(11.9 * SAMPLE_RATE), Math.round(13 * SAMPLE_RATE)];
 console.log(`hits asked ${hits.length}, admitted by the hit bus ${admitted.length} (voices ${VOICES.hitsDesktop})`);
-console.log("bus (sliders: music 0.15, engines 0.25) | whole 20 s: peak / rms dBFS | crash window 11.9-13.0 s: peak / rms");
-for (const name of BUS_NAMES) {
+console.log("bus (sliders: music 0.15, engines 0.35) | whole 20 s: peak / rms dBFS | crash window 11.9-13.0 s: peak / rms");
+for (const name of STEMMED) {
   const all = level(render.buses[name]);
   const win = level(render.buses[name], ...crash);
   console.log(`${name.padEnd(8)} | ${db(all.peakDb).padStart(6)} / ${db(all.rmsDb).padStart(6)} | ${db(win.peakDb).padStart(6)} / ${db(win.rmsDb).padStart(6)}`);
@@ -81,4 +84,9 @@ const master = level(render.left);
 const masterCrash = level(render.left, ...crash);
 console.log(`master L | ${db(master.peakDb).padStart(6)} / ${db(master.rmsDb).padStart(6)} | ${db(masterCrash.peakDb).padStart(6)} / ${db(masterCrash.rmsDb).padStart(6)}`);
 console.log(`peak ahead of the -1 dBFS ceiling ${db(20 * Math.log10(render.preCeilingPeak))} dBFS; deepest crash duck ${Math.max(...duck).toFixed(2)}`);
+console.log("\nbus reference sounds at the default sliders, before the master chain: loudest 400 ms RMS / peak dBFS");
+for (const r of await busReadings()) console.log(`${r.bus.padEnd(8)} | ${r.momentaryDb.toFixed(1).padStart(6)} / ${r.peakDb.toFixed(1).padStart(6)} | ${r.sound}`);
+const worst = await worstCase();
+writeWav(`${OUT}/worst-case-mix.wav`, [worst.render.left, worst.render.right]);
+console.log(`worst case, every slider at 1: master peak ${Math.max(peakDb(worst.render.left), peakDb(worst.render.right)).toFixed(2)} dBFS, ahead of the ceiling ${(20 * Math.log10(worst.render.preCeilingPeak)).toFixed(2)} dBFS, short-term loudness ${shortTermLufs(worst.render.left, worst.render.right).toFixed(1)} LUFS`);
 console.log(`wrote ${OUT}`);

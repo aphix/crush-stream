@@ -21,27 +21,41 @@ export function engineBusGain(volume: number): number {
 }
 
 /**
- * Master chain: a gentle glue compressor (2:1, wide soft knee, slow enough to keep transients), a peak limiter, then a ceiling that
- * no sample passes. A browser compressor adds its own make-up gain (about +3.6 dB for `MASTER_GLUE`), which `GLUE_TRIM` takes back
- * so the glue changes dynamics, not loudness.
+ * Master chain: an EQ, then a gentle glue compressor (2:1, wide soft knee), a peak limiter, then a ceiling no sample passes. A browser
+ * compressor adds make-up gain (about +3.6 dB for `MASTER_GLUE`), which `GLUE_TRIM` takes back so the glue changes dynamics, not loudness.
  */
 export const MASTER_GLUE = { threshold: -12, knee: 12, ratio: 2, attack: 0.02, release: 0.3 } as const;
 export const GLUE_TRIM = 0.66;
 export const MASTER_LIMITER = { threshold: -3, knee: 0, ratio: 20, attack: 0.002, release: 0.1 } as const;
+
+/** The biquad type of a bell: the master EQ's low-mid dip and the cabin boom. */
+export const BELL_FILTER = "peaking";
+/** A highpass filter's Q is in dB in Web Audio: a Butterworth (1/sqrt 2) corner, no resonance. */
+const BUTTERWORTH_Q_DB = 20 * Math.log10(Math.SQRT1_2);
+/**
+ * The master EQ, ahead of the glue so the compressor reacts to the corrected signal and the limiter sees the final balance: a 28 Hz highpass (rumble only costs headroom),
+ * -1 dB of low-mid mud at 300 Hz, +0.8 dB of air from 10 kHz: only moves a source could be found for. `q` is in the filter's own unit (dB for the highpass, linear
+ * for the bell; a shelf has none in Web Audio, so its entry is unused).
+ */
+export const MASTER_EQ = [
+  { type: "highpass", frequency: 28, gain: 0, q: BUTTERWORTH_Q_DB },
+  { type: BELL_FILTER, frequency: 300, gain: -1, q: 0.9 },
+  { type: "highshelf", frequency: 10000, gain: 0.8, q: 1 },
+] as const;
 /** The output ceiling: -1 dBFS. */
 export const CEILING = 10 ** (-1 / 20);
 /** The ceiling curve is linear up to this share of the ceiling, then bends smoothly (tanh) onto it: no hard clip edge. */
 const CEILING_KNEE = 0.8;
 
 /**
- * The full gains of the buses under a slider; a bus's gain is its slider x its full gain (`busGain`). At `TRIM_SLIDER` (0.35) `hits`, `ambient` and `ui` give the trims they had
- * before they had sliders. `glass` is `hits`'s, so glass sits where its own synthesis puts it (`hit-synth.ts`: a break peaks under a steel hit of the same impulse); `tyres` is the engine bus's, so the
- * tyre voices' own gains (`TYRE`, `ROAD`, `SCRUB`) set their level (Tyres and Engines at one slider value). A bus with a reverb send (`SEND`) feeds it off the bus, so its slider at 0 silences the send too.
+ * The full gains of the buses under a slider; a bus's gain is its slider x its full gain (`busGain`). Set so the buses' reference sounds sit in one range at the
+ * default sliders (`bus-levels.test.ts`): `glass` and `tyres` are over the crash and engine buses, `ambient` and `ui` are raised from their old trims. `tyres` shares the
+ * engine bus's slow-mo lowpass. A bus with a reverb send (`SEND`) feeds it off the bus, so its slider at 0 silences the send too.
  */
 export const TRIM_SLIDER = 0.35;
-export const BUS_FULL = { hits: 0.42 / TRIM_SLIDER, glass: 0.42 / TRIM_SLIDER, tyres: 1, ambient: 0.09 / TRIM_SLIDER, ui: 0.18 / TRIM_SLIDER } as const;
+export const BUS_FULL = { hits: 0.42 / TRIM_SLIDER, glass: 0.665 / TRIM_SLIDER, tyres: 1.6, ambient: 0.33 / TRIM_SLIDER, ui: 0.18 / 0.25 } as const;
 
-/** The Tyres default equals the Engines default, at which a full slide's squeal sits about 6 dB under the player's engine at full throttle (`TYRE.squealGain`); the Glass default equals the Crashes default, the glass's level being its synthesis's. */
+/** The Tyres default equals the Engines default, and the Glass default equals the Crashes default: each bus's `BUS_FULL` sets its level against its twin's. */
 export const TYRE_DEFAULT = 0.35;
 export const GLASS_DEFAULT = TRIM_SLIDER;
 

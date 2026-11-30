@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { carClass, carGear, carRpm, damageStage, VEHICLE_CLASS_IDS, type VehicleClassId } from "../vehicle/vehicle-classes.ts";
-import { approach } from "./audio-mix.ts";
+import { approach, BELL_FILTER } from "./audio-mix.ts";
 import { easeLoad, engineLawGain } from "./engine-law.ts";
 import { accelLoad, channelGains, damageTone, DIE_DOWN_S, MOTOR_OUTPUT_GAIN, motorLoad, motorRev, motorRpm, TONE_COUNT, toneMessages, toneOptions, type ToneMessage, type ToneOptions } from "./motor-tone.ts";
 import { CABIN_BOOM_HZ, distanceCutoff, PERSPECTIVE_NAMES, PERSPECTIVES, perspectiveFor, perspectiveGains, SHIFT_CUT_S, SHIFT_CUT_SHARE, SHIFT_GAP_S, SHIFT_PULSE_S, SHIFT_RPM_TAU_S, SHIFT_THUMP_AT, shiftKind, shiftStrength } from "./motor-layers.ts";
@@ -179,7 +179,7 @@ export class MotorSound {
     gain.gain.value = 0;
     const filter = lowpass(context, damageTone("healthy").cutoffHz);
     const boom = context.createBiquadFilter();
-    boom.type = "peaking";
+    boom.type = BELL_FILTER;
     boom.frequency.value = CABIN_BOOM_HZ;
     boom.Q.value = CABIN_BOOM_Q;
     let port: MessagePort | null = null;

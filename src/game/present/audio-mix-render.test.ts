@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { CEILING, VOICES } from "./audio-mix.ts";
-import { admitHits, level, mixDown, mixAt, noise, SAMPLE_RATE, standInHit, type MixLevels, type Stems, type TimedHit } from "./mix-render.test-util.ts";
+import { peakDb, shortTermLufs, worstCase } from "./bus-levels.test-util.ts";
+import { admitHits, masterEq, level, mixDown, mixAt, noise, SAMPLE_RATE, standInHit, type MixLevels, type Stems, type TimedHit } from "./mix-render.test-util.ts";
 
 const SECONDS = 7;
-const LEVELS: MixLevels = { musicVolume: 0.6, engineVolume: 1, crashVolume: 0.35, worldVolume: 0.35, uiVolume: 0.25, playerEngineLevel: 1, hitVoices: VOICES.hitsDesktop };
+const LEVELS: MixLevels = { musicVolume: 0.6, engineVolume: 1, tyreVolume: 0.35, crashVolume: 0.35, glassVolume: 0.35, worldVolume: 0.35, uiVolume: 0.25, playerEngineLevel: 1, hitVoices: VOICES.hitsDesktop };
 
 /** Loud, steady stems on every bus but the hits: the worst case the hits land on. */
 function stems(): Stems {
@@ -12,7 +13,9 @@ function stems(): Stems {
   const make = (fill: (i: number) => number): Float32Array => Float32Array.from({ length: n }, (_, i) => fill(i));
   return {
     engines: make((i) => 0.25 * (Math.sin((2 * Math.PI * 90 * i) / SAMPLE_RATE) + 0.5 * Math.sin((2 * Math.PI * 180 * i) / SAMPLE_RATE))),
+    tyres: new Float32Array(n),
     hits: new Float32Array(n),
+    glass: new Float32Array(n),
     ambient: make(() => 0.4 * rand()),
     ui: new Float32Array(n),
     music: make((i) => 0.7 * Math.sin((2 * Math.PI * 220 * i) / SAMPLE_RATE) * 0.7 + 0.3 * rand()),
@@ -84,5 +87,33 @@ describe("given the engine slider at full and at half", () => {
     const range = slice([1, 3]);
     expect(level(half.buses.music, ...range).rmsDb - level(full.buses.music, ...range).rmsDb).toBeCloseTo(-6.02, 1);
     expect(level(half.buses.engines, ...range).rmsDb).toBeCloseTo(level(full.buses.engines, ...range).rmsDb, 3);
+  });
+});
+
+describe("given the worst case: a pile-up, panes shattering, full engines, a slide, a loud bed and music, every slider at 1", () => {
+  it("when it is mixed down, then no output sample passes the -1 dBFS ceiling, the limiter held the peak ahead of the ceiling under full scale, and the short-term loudness is a plausible one", async () => {
+    const { render } = await worstCase();
+    expect(Math.max(peakDb(render.left), peakDb(render.right)), "master peak (dBFS)").toBeLessThanOrEqual(-1);
+    expect(render.preCeilingPeak, "peak ahead of the ceiling").toBeLessThan(1);
+    const lufs = shortTermLufs(render.left, render.right);
+    expect(lufs, "short-term loudness (LUFS)").toBeGreaterThan(-20);
+    expect(lufs, "short-term loudness (LUFS)").toBeLessThan(-6);
+  });
+});
+
+describe("given the master EQ", () => {
+  it("when sines are passed through it, then 10 Hz is cut by 15 dB or more, 300 Hz by about 1 dB, 1 kHz not at all and 15 kHz is lifted by about 0.8 dB", () => {
+    const gainDb = (hz: number): number => {
+      const n = SAMPLE_RATE;
+      const tone = Float32Array.from({ length: n }, (_, i) => Math.sin((2 * Math.PI * hz * i) / SAMPLE_RATE));
+      const out = masterEq(tone);
+      let squares = 0;
+      for (let i = n / 2; i < n; i++) squares += out[i]! * out[i]!;
+      return 20 * Math.log10(Math.sqrt(squares / (n / 2)) * Math.SQRT2);
+    };
+    expect(gainDb(10), "10 Hz").toBeLessThan(-15);
+    expect(gainDb(300), "300 Hz").toBeCloseTo(-1, 0);
+    expect(gainDb(1000), "1 kHz").toBeCloseTo(0, 0);
+    expect(gainDb(15000), "15 kHz").toBeCloseTo(0.8, 0);
   });
 });
