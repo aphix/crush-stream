@@ -243,8 +243,8 @@ export class HitSound {
   private listenerY = 0;
   private listenerZ = 0;
 
-  /** Builds the voice pools and plans the bank; the buffers are rendered off the main thread. `render` is how (the audio worker; a test passes its own). `desktop` false keeps a phone's bank smaller. Voices of a pair with glass in it go to `glassOut` (default `out`). */
-  constructor(ctx: SoundContext, out: SoundNode, desktop = true, glassOut: SoundNode = out, render: typeof renderOffThread = renderOffThread) {
+  /** Builds the voice pools and plans the bank; the buffers are rendered off the main thread (`renderOffThread`). `desktop` false keeps a phone's bank smaller. Voices of a pair with glass in it go to `glassOut` (default `out`). */
+  constructor(ctx: SoundContext, out: SoundNode, desktop = true, glassOut: SoundNode = out) {
     this.ctx = ctx;
     this.out = out;
     this.glassOut = glassOut;
@@ -262,7 +262,7 @@ export class HitSound {
       this.scrapeSoundGain.push(gain);
       this.scrapeSource.push(null);
     }
-    this.loading = this.requestBank(render);
+    this.loading = this.requestBank();
   }
 
   /** Bytes of rendered buffers held so far. */
@@ -311,8 +311,8 @@ export class HitSound {
     for (let step = 0; step < SCRAPE_STEPS; step++) this.scrapeBank.push(null);
   }
 
-  /** Asks `render` for every buffer of the plan, in this order: the scrape loops, then every row's tick and hit buffers, then every row's crash buffers. */
-  private requestBank(render: typeof renderOffThread): RenderHandle {
+  /** Asks the audio worker for every buffer of the plan, in this order: the scrape loops, then every row's tick and hit buffers, then every row's crash buffers. */
+  private requestBank(): RenderHandle {
     const jobs: RenderJob[] = [];
     /** Per job, where its buffer goes: a scrape step, or `SCRAPE_STEPS` plus a bank index. */
     const target = new Map<RenderJob, number>();
@@ -333,7 +333,7 @@ export class HitSound {
       }
       jobs.push(job);
     }
-    return render(jobs, (job, data) => {
+    return renderOffThread(jobs, (job, data) => {
       this.built++;
       if (data === null) return;
       const buffer = this.ctx.createBuffer(1, data.length, BANK_RATE);

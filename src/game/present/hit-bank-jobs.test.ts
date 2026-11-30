@@ -32,10 +32,14 @@ describe("given hit bank jobs", () => {
     const got: (Float32Array | null)[] = [];
     renderOffThread(jobs, (_job, data) => got.push(data));
     await until(() => got.length === jobs.length);
-    expect(got.length, "results").toBe(2);
-    const direct = new Float32Array(hitSamples(1, BANK_RATE));
-    renderHit("glass", "glass", 1, 2, BANK_RATE, direct);
-    expect(firstMismatch(got[0]!, direct), "the first job").toBeUndefined();
+    const glass = new Float32Array(hitSamples(1, BANK_RATE));
+    renderHit("glass", "glass", 1, 2, BANK_RATE, glass);
+    expect(firstMismatch(got[0]!, glass), "the first job").toBeUndefined();
+    const steel = new Float32Array(hitSamples(0, BANK_RATE));
+    renderHit("steel", "steel", 0, 0, BANK_RATE, steel);
+    expect(firstMismatch(got[1]!, steel), "the second job").toBeUndefined();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(got.length, "no job arrives twice").toBe(2);
   });
 });
 
