@@ -325,7 +325,7 @@ describe("given the delay a voice's distance asks of it", () => {
     const air = airVoice();
     const gain = new RecordedParam();
     const gainNode = () => ({ gain: new RecordedParam() });
-    sound["voices"] = [standIn<MotorSound["voices"][number]>({ ...air.node, gain: { gain }, rpm: new RecordedParam(), intake: gainNode(), block: gainNode(), outlet: gainNode(), boom: gainNode(), filter: { frequency: new RecordedParam() } })];
+    sound["voices"] = [standIn<MotorSound["voices"][number]>({ ...air.node, gain: { gain }, rpm: new RecordedParam(), intake: gainNode(), block: gainNode(), outlet: gainNode(), boom: gainNode(), filter: { frequency: new RecordedParam() }, filter2: { frequency: new RecordedParam() } })];
     // The engine's parts are not what this row reads, and the stand-in car has none.
     sound["driveParts"] = () => {};
     for (let k = 0; k < 4; k++) sound["driveVoice"](0, sedan, false, false, (k < 3 ? first : second) ** 2, TICK_S, 1, false, k * TICK_S);
@@ -442,16 +442,17 @@ function biquad(x: Float32Array, type: "lowpass" | "highpass", hz: number, qDb: 
 }
 
 /** `source` heard from `distance` m, through the corners `driveView` and `driveAir` post for it. */
-function heardThrough(source: Float32Array, distance: number): { heard: Float32Array; high: number; q: number; low: number } {
+function heardThrough(source: Float32Array, distance: number): { heard: Float32Array; high: number; q: number; low: number; low2: number } {
   const sound = new MotorSound(1);
-  const view = { intake: { gain: new RecordedParam() }, block: { gain: new RecordedParam() }, outlet: { gain: new RecordedParam() }, boom: { gain: new RecordedParam() }, filter: { frequency: new RecordedParam() } };
+  const view = { intake: { gain: new RecordedParam() }, block: { gain: new RecordedParam() }, outlet: { gain: new RecordedParam() }, boom: { gain: new RecordedParam() }, filter: { frequency: new RecordedParam() }, filter2: { frequency: new RecordedParam() } };
   const air = airVoice();
   sound["driveView"](0, standIn<ViewVoice>(view), "sedan", false, false, distance * distance, 1);
   sound["driveAir"](0, air.node, true, distance * distance, TICK_S, 1);
   const low = view.filter.frequency.calls[0]!.value;
+  const low2 = view.filter2.frequency.calls[0]!.value;
   const high = air.high.frequency.calls[0]!.value;
   const q = air.high.Q.calls[0]!.value;
-  return { heard: biquad(biquad(source, "highpass", high, q), "lowpass", low, LOWPASS_Q_DB), high, q, low };
+  return { heard: biquad(biquad(biquad(source, "highpass", high, q), "lowpass", low, LOWPASS_Q_DB), "lowpass", low2, LOWPASS_Q_DB), high, q, low, low2 };
 }
 
 /** Percent of a distant car's energy at 120-250, 250-500, 500-1000 Hz and over 1 kHz: `car-mountain-distant.wav` (7, 56, 35 and none over 1 kHz), read with `low-bands.mjs`. */
@@ -472,8 +473,8 @@ describe("given an engine voice at the edge of hearing, 70 m from the listener",
   it("when it is rendered through the filters its distance sets, then its energy sits in the bands of a distant recording, each within 15 points", async () => {
     const sources = await rendered();
     for (const [at, [cls, rev]] of SOURCES.entries()) {
-      const { heard, high, q, low } = heardThrough(sources[at]!, 70);
-      expect(firstMismatch([high, q, low], [distanceHighpass(70), distanceHighpassQ(70), distanceCutoff(70)]), "the corners posted (Hz, dB, Hz)").toBeUndefined();
+      const { heard, high, q, low, low2 } = heardThrough(sources[at]!, 70);
+      expect(firstMismatch([high, q, low, low2], [distanceHighpass(70), distanceHighpassQ(70), distanceCutoff(70), distanceCutoff(70)]), "the corners posted (Hz, dB, Hz, Hz)").toBeUndefined();
       const { seen } = distantness(heard);
       for (let band = 0; band < seen.length; band++) expect(Math.abs(seen[band]! - DISTANT_REFERENCE[band]!), `${cls} ${rev}: band ${band} is ${seen[band]!.toFixed(1)}% (reference ${DISTANT_REFERENCE[band]}%)`).toBeLessThanOrEqual(BAND_TOLERANCE_PERCENT);
       const raw = shares(sources[at]!);
@@ -481,9 +482,9 @@ describe("given an engine voice at the edge of hearing, 70 m from the listener",
     }
   });
 
-  it("when the car is nearer, then each step closer sits nearer the voice as it was recorded: the sum of its four bands' distances from a distant recording's is greater at 30 m than at 50 m, and at 50 m than at 60 m (70 m is held by the band row above: the sedan's corner overshoots the recording's mids there, which this sum would count as farther)", async () => {
+  it("when the car is nearer, then each step closer sits nearer the voice as it was recorded: the sum of its four bands' distances from a distant recording's is greater at 30 m than at 50 m, at 50 m than at 60 m, and at 60 m than at 70 m", async () => {
     const sources = await rendered();
-    const STEPS = [30, 50, 60];
+    const STEPS = [30, 50, 60, 70];
     for (const [at, [cls, rev]] of SOURCES.entries()) {
       const off = STEPS.map((distance) => distantness(heardThrough(sources[at]!, distance).heard).off);
       for (let step = 1; step < off.length; step++) expect(off[step]!, `${cls} ${rev}: summed distance of the four bands from a distant recording (points), at ${STEPS[step]} m after ${STEPS[step - 1]} m`).toBeLessThan(off[step - 1]!);

@@ -84,11 +84,13 @@ describe("given the perspectives", () => {
     expect(firstMismatch(out, [PERSPECTIVES.cabin.intake, 2 * PERSPECTIVES.cabin.block, 3 * PERSPECTIVES.cabin.outlet])).toBeUndefined();
   });
 
-  it("when a car is farther, then the highs it carries fall: open inside 8 m, closing with each doubling, never under the floor", () => {
+  it("when a car is farther, then the highs it carries fall: open inside 8 m, closing with each doubling, faster past 50 m, to 660 Hz at 70 m and no lower", () => {
     expect(distanceCutoff(3)).toBe(20000);
     expect(distanceCutoff(16)).toBeLessThan(distanceCutoff(8));
-    expect(distanceCutoff(60)).toBeLessThan(distanceCutoff(16));
-    expect(distanceCutoff(1e6)).toBeGreaterThan(1000);
+    expect(distanceCutoff(50)).toBeCloseTo(20000 * 0.4 ** Math.log2(50 / 8), 6);
+    expect(distanceCutoff(60)).toBeLessThan(distanceCutoff(50));
+    expect(distanceCutoff(70)).toBeCloseTo(660, 6);
+    expect(distanceCutoff(1e6)).toBe(distanceCutoff(70));
   });
 
   it("when a car is farther, then it loses its lows too: the highpass stays at 10 Hz inside 8 m, climbs with each doubling to 425 Hz at 70 m, the farthest a car is heard, and goes no higher", () => {
@@ -101,12 +103,12 @@ describe("given the perspectives", () => {
     expect(distanceHighpass(70), "the lows go before the highs close in on them").toBeLessThan(distanceCutoff(70));
   });
 
-  it("when a car is farther, then the highpass's resonance stays flat (Butterworth) inside 8 m, is under 0 dB at 50 m so no bump stands up in the low harmonics, and reaches 6 dB at 70 m", () => {
+  it("when a car is farther, then the highpass's resonance stays flat (Butterworth) inside 8 m, is under 0 dB at 50 m so no bump stands up in the low harmonics, and reaches 3 dB at 70 m", () => {
     expect(distanceHighpassQ(3)).toBe(HIGHPASS_Q_NEAR_DB);
     expect(distanceHighpassQ(8)).toBe(HIGHPASS_Q_NEAR_DB);
     expect(distanceHighpassQ(50), "dB at 50 m").toBeLessThan(0);
     expect(distanceHighpassQ(60), "dB at 60 m").toBeLessThan(distanceHighpassQ(70));
-    expect(distanceHighpassQ(70)).toBeCloseTo(6, 6);
+    expect(distanceHighpassQ(70)).toBeCloseTo(3, 6);
     expect(distanceHighpassQ(1e6)).toBe(distanceHighpassQ(70));
   });
 

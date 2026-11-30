@@ -66,7 +66,7 @@ class RecordedParam {
 
 /** The one voice of a one-slot sound, its params recording; the node fields the two methods under test never touch are left out. */
 function recordingVoice() {
-  return { shift: new RecordedParam(), intake: { gain: new RecordedParam() }, block: { gain: new RecordedParam() }, outlet: { gain: new RecordedParam() }, boom: { gain: new RecordedParam() }, filter: { frequency: new RecordedParam() } };
+  return { shift: new RecordedParam(), intake: { gain: new RecordedParam() }, block: { gain: new RecordedParam() }, outlet: { gain: new RecordedParam() }, boom: { gain: new RecordedParam() }, filter: { frequency: new RecordedParam() }, filter2: { frequency: new RecordedParam() } };
 }
 
 /** The two private drivers that follow the car's gear and the camera's view, which the rows call as `driveVoice` does. */
@@ -147,6 +147,7 @@ describe("given a voice heard from the followed car's seat", () => {
     expect(seen.boom[1], "chase boom (dB)").toBe(PERSPECTIVES.chase.boomDb);
     expect(seen.filter[0], "cabin lowpass (Hz)").toBe(PERSPECTIVES.cabin.openHz);
     expect(seen.filter[1], "chase lowpass (Hz)").toBe(PERSPECTIVES.chase.openHz);
+    expect(voice.filter2.frequency.calls.map((c) => c.value), "the followed car keeps one lowpass: the second stage stays open (Hz)").toEqual([20000, 20000]);
   });
 
   it("when the same view is asked for again, then the gains and the boom are not touched and only the lowpass follows", () => {
@@ -168,6 +169,7 @@ describe("given a voice heard from the followed car's seat", () => {
     expect(read(voice).boom, "one boom event").toHaveLength(1);
     expect(read(voice).boom[0], "no boom").toBe(PERSPECTIVES.other.boomDb);
     expect(read(voice).filter[0]).toBe(distanceCutoff(60));
+    expect(voice.filter2.frequency.calls[0]!.value, "the second stage is at the same corner").toBe(distanceCutoff(60));
   });
 });
 
@@ -207,7 +209,7 @@ class RecordingContext {
 }
 
 describe("given the engine voice as it is built", () => {
-  it("when its nodes are followed from its outlet, then the sound passes the gain, the lowpass, the highpass, the cabin boom and the delay on the way to the panner", async () => {
+  it("when its nodes are followed from its outlet, then the sound passes the gain, two lowpasses in series, the highpass, the cabin boom and the delay on the way to the panner", async () => {
     const recording = new RecordingContext();
     const sound = new MotorSound(1);
     const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -224,7 +226,7 @@ describe("given the engine voice as it is built", () => {
       chain.push(recording.label(at));
       at = recording.next(at);
     }
-    expect(chain, "after the outlet").toEqual(["gain", "biquad:lowpass", "biquad:highpass", "biquad:peaking", "delay"]);
+    expect(chain, "after the outlet").toEqual(["gain", "biquad:lowpass", "biquad:lowpass", "biquad:highpass", "biquad:peaking", "delay"]);
     expect(at, "then the voice's own panner").toBe(voice.positional.panner);
   });
 });

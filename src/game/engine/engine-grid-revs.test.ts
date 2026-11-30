@@ -28,7 +28,7 @@ function revListener() {
   const quiet = { setValueAtTime() {}, setTargetAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {} };
   const rpm = { setValueAtTime() {}, setTargetAtTime: (value: number) => void rpms.push(value) };
   const throttle = { setValueAtTime() {}, setTargetAtTime: (value: number) => void pedals.push(value) };
-  const voice = { rpm, gain: { gain: quiet }, throttle, shift: quiet, intake: { gain: quiet }, block: { gain: quiet }, outlet: { gain: quiet }, boom: { gain: quiet }, filter: { frequency: quiet }, high: { frequency: quiet, Q: quiet }, delay: { delayTime: quiet }, parts: new Float32Array(PART.length), partsMessage: { parts: new Float32Array(PART.length) } };
+  const voice = { rpm, gain: { gain: quiet }, throttle, shift: quiet, intake: { gain: quiet }, block: { gain: quiet }, outlet: { gain: quiet }, boom: { gain: quiet }, filter: { frequency: quiet }, filter2: { frequency: quiet }, high: { frequency: quiet, Q: quiet }, delay: { delayTime: quiet }, parts: new Float32Array(PART.length), partsMessage: { parts: new Float32Array(PART.length) } };
   sound["voices"] = [voice] as never;
   sound["hzPerRpm"].fill(1);
   const hear = (car: Parameters<MotorSound["update"]>[1][number]): number => {

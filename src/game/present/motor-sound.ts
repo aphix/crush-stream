@@ -61,6 +61,8 @@ interface Voice {
   outlet: GainNode;
   gain: GainNode;
   filter: BiquadFilterNode;
+  /** A second lowpass in series with `filter`, at the same corner for a car heard from afar: air takes the highs at 24 dB/oct, not 12. */
+  filter2: BiquadFilterNode;
   /** The distance highpass: far cars lose their lows. */
   high: BiquadFilterNode;
   /** The cabin's boom: a peaking filter, flat outside the followed car. */
@@ -194,6 +196,7 @@ export class MotorSound {
     const gain = context.createGain();
     gain.gain.value = 0;
     const filter = lowpass(context, FILTER_OPEN_HZ);
+    const filter2 = lowpass(context, FILTER_OPEN_HZ);
     const high = context.createBiquadFilter();
     high.type = HIGHPASS;
     high.frequency.value = HIGHPASS_NEAR_HZ;
@@ -236,7 +239,8 @@ export class MotorSound {
     block.connect(gain);
     outlet.connect(gain);
     gain.connect(filter);
-    filter.connect(high);
+    filter.connect(filter2);
+    filter2.connect(high);
     high.connect(boom);
     boom.connect(delay);
     const positional = new THREE.PositionalAudio(listener);
@@ -249,7 +253,7 @@ export class MotorSound {
     const parts = new Float32Array(PART.length);
     parts.fill(1, PART.cylinders, PART.misfire);
     parts[PART.muffler] = 1;
-    const voice: Voice = { port, rpm, throttle, shift, intake, block, outlet, gain, filter, high, boom, delay, positional, parts, partsMessage: { parts } };
+    const voice: Voice = { port, rpm, throttle, shift, intake, block, outlet, gain, filter, filter2, high, boom, delay, positional, parts, partsMessage: { parts } };
     const dead = node;
     if (dead) {
       // A processor that threw (an abort, a full heap) fires this on every render quantum: cut it off and stop posting to it.
@@ -473,6 +477,8 @@ export class MotorSound {
     }
     const air = name === "other" ? distanceCutoff(Math.sqrt(distSq)) : mix.openHz;
     voice.filter.frequency.setTargetAtTime(air, now, PARAM_TAU_S);
+    // Only a car heard from afar gets the second stage: the followed car's cabin and chase lowpass stay as they were.
+    voice.filter2.frequency.setTargetAtTime(name === "other" ? air : FILTER_OPEN_HZ, now, PARAM_TAU_S);
   }
 
   /** Dips the voice gain to `RETUNE_DIP_SHARE` of `level` for `RETUNE_DIP_S`, then lets it back; the per-tick level waits out the dip (`dipS`). */

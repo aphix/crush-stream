@@ -96,15 +96,18 @@ export function perspectiveFor(isPriority: boolean, firstPerson: boolean): numbe
   return firstPerson ? 2 : 1;
 }
 
-/** The lowpass ceiling falls to this share at each doubling of distance past `AIR_REF_M`, never under `AIR_FLOOR_HZ`: at 70 m, the farthest a car is heard, a car in the recordings has no energy over 1 kHz. */
+/** The lowpass ceiling falls to this share at each doubling of distance from `AIR_REF_M` to `AIR_FAR_M`, then faster to `AIR_FAR_END_HZ` at `AIR_FAR_END_M`, the farthest a car is heard (two lowpass stages in series, 24 dB/oct): there a car in the recordings has no energy over 1 kHz. */
 const AIR_FALLOFF_PER_DOUBLING = 0.4;
 const AIR_REF_M = 8;
-const AIR_FLOOR_HZ = 1100;
+const AIR_FAR_M = 50;
+const AIR_FAR_END_M = 70;
+const AIR_FAR_END_HZ = 660;
 
 /** The lowpass ceiling (Hz) for a car `distance` m from the listener. */
 export function distanceCutoff(distance: number): number {
-  const doublings = Math.log2(Math.max(distance, AIR_REF_M) / AIR_REF_M);
-  return Math.max(AIR_FLOOR_HZ, 20000 * AIR_FALLOFF_PER_DOUBLING ** doublings);
+  const reach = Math.max(distance, AIR_REF_M);
+  const near = 20000 * AIR_FALLOFF_PER_DOUBLING ** Math.log2(Math.min(reach, AIR_FAR_M) / AIR_REF_M);
+  return reach <= AIR_FAR_M ? near : near * (AIR_FAR_END_HZ / near) ** Math.min(1, (reach - AIR_FAR_M) / (AIR_FAR_END_M - AIR_FAR_M));
 }
 
 /** A far car also loses its lows: the highpass climbs from `HIGHPASS_NEAR_HZ` at `AIR_REF_M` to `HIGHPASS_FAR_HZ` at `HIGHPASS_FAR_M`, the farthest a car is heard (a distant recording keeps 56% of its energy in 250-500 Hz), and stays there. */
@@ -113,7 +116,7 @@ const HIGHPASS_FAR_HZ = 425;
 const HIGHPASS_FAR_M = 70;
 /** The highpass's resonance (dB): flat (Butterworth) up close, rising to `HIGHPASS_Q_FAR_DB` at the far point, where it stands the 250-500 Hz band up over the 120-250 Hz one a 12 dB/oct slope alone leaves. It rises with the eighth power of the distance's reach, so the peak does not sweep through the low harmonics of a car at mid distance. */
 export const HIGHPASS_Q_NEAR_DB = -3.01;
-const HIGHPASS_Q_FAR_DB = 6;
+const HIGHPASS_Q_FAR_DB = 3;
 const HIGHPASS_Q_POWER = 8;
 
 /** How far along its climb the highpass is at `distance` m: 0 up to `AIR_REF_M`, 1 from `HIGHPASS_FAR_M` on. */
