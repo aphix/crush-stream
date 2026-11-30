@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { todoRow } from "../kernel/todo-row.test-util.ts";
 import { REV_IDLE, VEHICLE_CLASS_IDS, type VehicleClassId } from "../vehicle/vehicle-classes.ts";
 import { BLOCK, SAMPLE_RATE } from "./motor-level.test-util.ts";
 import { PART } from "./motor-parts.ts";
 import { bandEnergy, peakRms, renderVoice } from "./motor-render.test-util.ts";
 import type { DspTone } from "./motor-layers.ts";
-import { firingHz, motorRpm } from "./motor-tone.ts";
+import { firingHz, KERNEL_CFG, motorRpm, toneMessage } from "./motor-tone.ts";
 
 /** Every layer off: what the kernel's model makes by itself. */
 const MODEL_ONLY: Partial<DspTone> = { whineGain: 0, blowoffGain: 0, burbleRate: 0, popGain: 0, shiftGain: 0, clickGain: 0 };
@@ -12,6 +13,7 @@ const BLOCKS = 1200;
 /** The idle glug's depth at the engine's firing rate (`firingDepth`): a real V8 at idle (a Chevrolet Caprice recording) reads 0.17-0.27 by the same measure, and every cylinder of a healthy engine fires. */
 const IDLE_FIRING_DEPTH = 0.17;
 const IDLE_BLOCKS = 3000;
+/** Each class's share of audible energy (20 Hz up) in 150 Hz-1.5 kHz, [idle off the pedal, redline on full load], of the shipped voice (same worklet path, last 65536 samples, Hann, mean of three windows). */
 const SHIPPED_BAND_SHARES = {
   sedan: [0.0261, 0.7451],
   police: [0.0241, 0.7991],
@@ -29,9 +31,9 @@ function model(cls: VehicleClassId, rev: number, load: number, state: Float32Arr
   return renderVoice(cls, blocks, () => ({ rev, load }), MODEL_ONLY, undefined, state);
 }
 
-/** The reference old voice's share of its energy over 2 kHz at its redline on full load (its worklet rendered through this harness: mean of three 65536-sample windows): the top end that was obnoxious when pegged. */
-const OLD_TOP_END_SHARE: Readonly<Record<VehicleClassId, number>> = { sedan: 0.0687, police: 0.0307, muscle: 0.0239, truck: 0.0145, monster: 0.0284, hatch: 0.1373, suv: 0.0524 };
-/** The share of energy over 2 kHz the redline is allowed, as a fraction of the old voice's: 3 dB under, for every class. */
+/** The shipped voice's share of energy over 2 kHz at its redline on full load (same measure as above): the top end that was obnoxious when pegged. */
+const OLD_TOP_END_SHARE: Readonly<Record<VehicleClassId, number>> = { sedan: 0.0532, police: 0.0239, muscle: 0.0147, truck: 0.0109, monster: 0.0352, hatch: 0.1205, suv: 0.0472 };
+/** The share of energy over 2 kHz the redline is allowed, as a fraction of the shipped voice's: 3 dB under, for every class. */
 const TOP_END_SHARE_OF_OLD = 0.5;
 
 function parts(set: (p: Float32Array) => void = () => {}): Float32Array {
@@ -275,18 +277,13 @@ describe("given the heavy classes at idle, the glug", () => {
 
 describe("given each class at its redline on full load, the top end that was obnoxious when pegged", () => {
   for (const cls of VEHICLE_CLASS_IDS) {
-    it(`when the ${cls} is at its redline, then its share of energy over 2 kHz is at least 3 dB under the old voice's`, async () => {
+    it(`when the ${cls} is at its redline, then its share of energy over 2 kHz is at least 3 dB under the shipped voice's`, async () => {
       const x = await renderVoice(cls, BLOCKS, () => ({ rev: 1, load: 1 }));
       expect(energyShare(x, 2000, 8000), `${cls} share over 2 kHz`).toBeLessThanOrEqual(OLD_TOP_END_SHARE[cls] * TOP_END_SHARE_OF_OLD);
     });
   }
 });
 
-/**
- * The share of each class's audible energy (20 Hz up) between 150 Hz and 1.5 kHz, at idle off the pedal and at its redline on full load, of the voice that shipped before the engine model
- * (rendered through the same worklet path, last 65536 samples, Hann window, averaged over three windows): what a laptop or phone speaker plays of an engine (it plays nothing under about 150 Hz, and the top end is not what makes an engine).
- */
-const SHIPPED_150_TO_1500: Readonly<Record<VehicleClassId, readonly [idle: number, redline: number]>> = SHIPPED_BAND_SHARES;
 /** How far (dB) under the shipped voice's share a class's model may fall in that band: render-to-render noise only. */
 const SMALL_SPEAKER_TOLERANCE_DB = 0.5;
 
@@ -295,9 +292,68 @@ describe("given a small speaker that plays only 150 Hz to 1.5 kHz", () => {
     it(`when the ${cls} idles and revs to its redline, then its energy between 150 Hz and 1.5 kHz, level-matched, is within ${SMALL_SPEAKER_TOLERANCE_DB} dB of the shipped voice's or above it`, async () => {
       for (const [at, plan] of [{ rev: REV_IDLE, load: 0 }, { rev: 1, load: 1 }].entries()) {
         const x = await renderVoice(cls, BLOCKS, () => ({ rev: plan.rev, load: plan.load }));
-        const dbUnder = 10 * Math.log10(energyShare(x, 150, 1500) / SHIPPED_150_TO_1500[cls][at]!);
+        const dbUnder = 10 * Math.log10(energyShare(x, 150, 1500) / SHIPPED_BAND_SHARES[cls][at]!);
         expect(dbUnder, `${cls} ${at === 0 ? "idle" : "redline"}: share of 150 Hz-1.5 kHz against the shipped voice's (dB)`).toBeGreaterThanOrEqual(-SMALL_SPEAKER_TOLERANCE_DB);
       }
     });
   }
+});
+
+/** The heavy classes' share of audible energy in 28-65 Hz, [idle off the pedal, dial 0.5 at load 0.7, redline on full load], of the shipped voice (measured as `SHIPPED_BAND_SHARES`). */
+const SHIPPED_LOW_SHARES = {
+  police: [0.6196, 0.0972, 0.1372],
+  muscle: [0.7977, 0.3292, 0.3141],
+  truck: [0.4729, 0.4867, 0.2151],
+  monster: [0.9041, 0.4023, 0.0391],
+} as const;
+const LOW_END_TOLERANCE_DB = 3;
+const LOW_END_PLANS = [{ name: "idles off the pedal", rev: REV_IDLE, load: 0 }, { name: "runs at mid revs and load", rev: 0.5, load: 0.7 }, { name: "runs at its redline", rev: 1, load: 1 }] as const;
+/** The shipped voice's band came from a fixed thump; the model has only its cycle-rate lines (rpm/120 Hz and its odd multiples, from the uneven bank pulses) there, and no filler layer stands in. */
+const REDLINE_LOW_REASON = "at the redline only the cycle-rate line (rpm/120 Hz) is in 28-65 Hz";
+const MID_LOW_REASON = "at mid revs the cycle-rate lines carry a smaller share of 28-65 Hz than the shipped voice's thump";
+const LOW_END_OPEN: Readonly<Record<string, Partial<Record<(typeof LOW_END_PLANS)[number]["name"], string>>>> = {
+  police: { "runs at its redline": REDLINE_LOW_REASON },
+  muscle: { "runs at mid revs and load": MID_LOW_REASON, "runs at its redline": REDLINE_LOW_REASON },
+  truck: { "runs at mid revs and load": MID_LOW_REASON, "runs at its redline": REDLINE_LOW_REASON },
+  monster: { "runs at mid revs and load": MID_LOW_REASON, "runs at its redline": REDLINE_LOW_REASON },
+};
+
+describe("given the heavy classes, whose beef is their low end", () => {
+  for (const cls of ["police", "muscle", "truck", "monster"] as const) {
+    for (const [at, plan] of LOW_END_PLANS.entries()) {
+      todoRow(`when the ${cls} ${plan.name}, then its energy between 28 and 65 Hz, level-matched, is within ${LOW_END_TOLERANCE_DB} dB of the shipped voice's or above it`, LOW_END_OPEN[cls]?.[plan.name], async () => {
+        const x = await renderVoice(cls, BLOCKS, () => plan);
+        const dbUnder = 10 * Math.log10(energyShare(x, 28, 65) / SHIPPED_LOW_SHARES[cls][at]!);
+        expect(dbUnder, `${cls} ${plan.name}: share of 28-65 Hz against the shipped voice's (dB)`).toBeGreaterThanOrEqual(-LOW_END_TOLERANCE_DB);
+      });
+    }
+  }
+});
+
+describe("given the cross-plane V8 classes' firing orders", () => {
+  /** Each bank's gaps between firings (crank degrees, in firing order, wrapping the 720-degree cycle) from the kernel's tuning of `cls`. */
+  function bankGaps(cls: VehicleClassId): number[][] {
+    const { cfg } = toneMessage(cls, SAMPLE_RATE);
+    const cylinders = cfg[KERNEL_CFG.cylinders]!;
+    const gaps: number[][] = [[], []];
+    for (const bank of [0, 1]) {
+      const at = Array.from({ length: cylinders }, (_, k) => k).filter((k) => cfg[KERNEL_CFG.bank + k] === bank).map((k) => cfg[KERNEL_CFG.fire + k]! * 720);
+      for (let k = 0; k < at.length; k++) gaps[bank]!.push(((at[(k + 1) % at.length]! - at[k]! + 720) % 720) || 720);
+    }
+    return gaps;
+  }
+
+  for (const cls of ["police", "muscle", "truck", "monster"] as const) {
+    it(`when the ${cls}'s cylinders are read in firing order, then the banks fire L R R L R L L R at 90 degrees a step and each bank's gaps are 270, 180, 90 and 180 degrees`, () => {
+      const { cfg } = toneMessage(cls, SAMPLE_RATE);
+      const banks = Array.from({ length: 8 }, (_, k) => cfg[KERNEL_CFG.bank + k]).join("");
+      expect(banks, "bank of each firing, in order").toBe("01101001");
+      for (const gaps of bankGaps(cls)) expect(gaps.slice().sort((a, b) => a - b), "one bank's gaps, sorted").toEqual([90, 180, 180, 270]);
+      expect(bankGaps(cls)[0]!.join(), "the first bank's gaps, in order from its first firing").toBe("270,180,90,180");
+    });
+  }
+
+  it("when the inline four is read the same way, then its one bank fires every 180 degrees", () => {
+    expect(bankGaps("sedan")[0]!.join()).toBe("180,180,180,180");
+  });
 });

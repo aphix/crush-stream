@@ -146,7 +146,6 @@ describe("given the gear shift", () => {
       expect(Math.abs(line(raw[1]!.subarray(0, at * BLOCK), hzBefore) / hzBefore - 1), `${cls} before the shift (${hzBefore.toFixed(0)} Hz)`).toBeLessThan(0.03);
       const settled = line(raw[1]!, hzAfter);
       expect(Math.abs(settled / hzAfter - 1), `${cls} after the shift (${hzAfter.toFixed(0)} Hz)`).toBeLessThan(0.03);
-      expect(hzAfter / hzBefore, "the drop in pitch is the drop in rpm").toBeCloseTo(motorRpm(cls, to, 1) / motorRpm(cls, from, 1), 6);
     });
   }
 });

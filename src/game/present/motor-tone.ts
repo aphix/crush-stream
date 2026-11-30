@@ -85,7 +85,7 @@ interface Layout {
 
 const evenFiring = (cylinders: number): number[] => Array.from({ length: cylinders }, (_, k) => k / cylinders);
 
-/** Inline four: even pulses on one collector. V6: even pulses, banks alternating. Cross-plane V8: even crank angles, but the banks fire in L R R L R L L R, so each bank's pulses are uneven (the V8 burble). */
+/** Inline four: even pulses on one collector. V6: even pulses, banks alternating. Cross-plane V8: even 90-degree crank steps, but order 1-8-4-3-6-5-7-2 (odd cylinders on one bank) fires the banks L R R L R L L R, so each bank's gaps are 270, 180, 90, 180 degrees (columbuscorvette.com/wp/?page_id=6794). */
 const INLINE_FOUR = "inline4";
 const V6 = "v6";
 const CROSS_PLANE_V8 = "crossPlaneV8";
@@ -180,7 +180,7 @@ interface ClassFactors {
 const CLASS_FACTORS: Readonly<Record<VehicleClassId, ClassFactors>> = {
   sedan: { layout: INLINE_FOUR, idleRpm: 850, intake: 0.9, exhaust: 0.9, extractor: 0.9, ignition: 0.9, straightPipe: 0.85, mufflers: 0.9, action: 0.9, outlet: 0.8, lope: 0.253, cycleVariation: 0.15, bodyHz: 59.03, bodyTauS: 0.0699, bodyGain: 60.96, bodyLope: 0.4, bodyRollRpm: 6000, intakeNoiseHz: 3272, outletLowpassHz: 2000, blockHz: 78.13, level: 0.316, gains: [0.2722, 0.5962, 1] },
   police: { layout: CROSS_PLANE_V8, idleRpm: 800, intake: 0.95, exhaust: 1, extractor: 1.05, ignition: 0.95, straightPipe: 1.05, mufflers: 1, action: 1, outlet: 1, lope: 0.221, cycleVariation: 0.297, bodyHz: 28.41, bodyTauS: 0.0384, bodyGain: 552, bodyLope: 0.262, bodyRollRpm: 0, intakeNoiseHz: 861.1, outletLowpassHz: 2000, blockHz: 250, level: 2.44, gains: [0.01364, 0.1928, 1] },
-  muscle: { layout: CROSS_PLANE_V8, idleRpm: 700, intake: 1.05, exhaust: 1.1, extractor: 1.1, ignition: 1.1, straightPipe: 1.2, mufflers: 1.1, action: 1.1, outlet: 1.2, lope: 0.326, cycleVariation: 0.137, bodyHz: 24, bodyTauS: 0.0873, bodyGain: 161.9, bodyLope: 0.134, bodyRollRpm: 0, intakeNoiseHz: 3801, outletLowpassHz: 2000, blockHz: 60, level: 2.493, gains: [0.1757, 0.1815, 1] },
+  muscle: { layout: CROSS_PLANE_V8, idleRpm: 700, intake: 1.05, exhaust: 1.1, extractor: 1.1, ignition: 1.1, straightPipe: 1.2, mufflers: 1.1, action: 1.1, outlet: 1.2, lope: 0.326, cycleVariation: 0.137, bodyHz: 24, bodyTauS: 0.0873, bodyGain: 161.9, bodyLope: 0.134, bodyRollRpm: 0, intakeNoiseHz: 3801, outletLowpassHz: 2000, blockHz: 60, level: 2.493, gains: [0.1265, 0.1815, 1] },
   truck: { layout: CROSS_PLANE_V8, idleRpm: 650, intake: 1.2, exhaust: 1.25, extractor: 1.2, ignition: 1.25, straightPipe: 1.5, mufflers: 1.3, action: 0.85, outlet: 1.6, lope: 0.35, cycleVariation: 0.362, bodyHz: 33, bodyTauS: 0.12, bodyGain: 171.4, bodyLope: 0.4, bodyRollRpm: 2222, intakeNoiseHz: 1444, outletLowpassHz: 2000, blockHz: 108.1, level: 2.67, gains: [0.1415, 0.1491, 1] },
   monster: { layout: CROSS_PLANE_V8, idleRpm: 600, intake: 1.3, exhaust: 1.4, extractor: 1.3, ignition: 1.4, straightPipe: 1.8, mufflers: 1.5, action: 1.2, outlet: 2, lope: 0.152, cycleVariation: 0.299, bodyHz: 24.37, bodyTauS: 0.0584, bodyGain: 28.67, bodyLope: 0.226, bodyRollRpm: 8000, intakeNoiseHz: 3108, outletLowpassHz: 2000, blockHz: 60, level: 2.026, gains: [0.1951, 0.2384, 1] },
   hatch: { layout: INLINE_FOUR, idleRpm: 900, intake: 0.85, exhaust: 0.85, extractor: 0.85, ignition: 0.85, straightPipe: 0.75, mufflers: 0.9, action: 0.9, outlet: 0.7, lope: 0.2, cycleVariation: 0.15, bodyHz: 24, bodyTauS: 0.0391, bodyGain: 42.23, bodyLope: 0.4, bodyRollRpm: 5000, intakeNoiseHz: 3571, outletLowpassHz: 2000, blockHz: 250, level: 0.6817, gains: [0.2652, 0.1053, 1] },

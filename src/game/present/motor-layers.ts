@@ -56,8 +56,8 @@ const CLASS_DSP: Readonly<Record<VehicleClassId, Partial<ClassDsp>>> = {
   muscle: { whineCrank: 5.5, whineGain: 0.133, boostRiseS: 0.25, boostFallS: 0.2, burbleRate: 9, popGain: 0.3, popHz: 700, liftPops: 3, shiftHz: 62, shiftTauS: 0.09, shiftGain: 5.97, clickGain: 0.854 },
   truck: { whineHz: 700, whineSpan: 900, whineGain: 0.0443, boostRiseS: 0.6, boostFallS: 0.5, burbleRate: 0, shiftHz: 50, shiftTauS: 0.14, shiftGain: 9, clickGain: 1.12 },
   monster: { whineCrank: 4, whineGain: 0.169, boostRiseS: 0.4, boostFallS: 0.3, burbleRate: 3.5, popGain: 0.603, popHz: 350, liftPops: 2, shiftHz: 42, shiftTauS: 0.16, shiftGain: 5.34, clickGain: 1.6 },
-  hatch: { whineHz: 1200, whineSpan: 2600, whineGain: 0.518, boostRiseS: 0.45, boostFallS: 0.3, blowoffGain: 3.56, burbleRate: 6, popGain: 0.638, popHz: 1300, liftPops: 3, shiftHz: 100, shiftTauS: 0.06, shiftGain: 24.1, clickGain: 5.48 },
-  suv: { burbleRate: 0, shiftHz: 58, shiftTauS: 0.1, shiftGain: 23.5, clickGain: 2.3 },
+  hatch: { whineHz: 1200, whineSpan: 2600, whineGain: 0.08, boostRiseS: 0.45, boostFallS: 0.3, blowoffGain: 0.55, burbleRate: 6, popGain: 0.638, popHz: 1300, liftPops: 3, shiftHz: 100, shiftTauS: 0.06, shiftGain: 8.8, clickGain: 2.0 },
+  suv: { burbleRate: 0, shiftHz: 58, shiftTauS: 0.1, shiftGain: 10.2, clickGain: 2.3 },
 };
 
 /** The class's layers; the kernel tuning's revs come from the caller. */
