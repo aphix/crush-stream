@@ -1,4 +1,4 @@
-import { BANK_RATE, chirp, finish, hash32, noiseBand, Rng, ringAt, thump } from "./hit-synth.ts";
+import { BANK_RATE, finish, hash32, noiseBand, Rng, ringAt, thump } from "./hit-synth.ts";
 
 /** The one-shots the game's effects ask for: sparks, scratch strokes, dents and crush, part snaps, bodies on a surface, suspension and hinges. */
 export const EFFECT = { spark: 0, scratch: 1, bend: 2, snap: 3, thudHard: 4, thudLoose: 5, thudSoft: 6, squeak: 7, rattle: 8, knock: 9, creak: 10, dink: 11 } as const;
@@ -34,9 +34,34 @@ const spark: Render = (out, rng, rate) => {
   ringAt(out, rate, Math.floor(SPARK_ECHO_S * rate), rng.log(5500, 7000), 0.35, 0.008);
 };
 
+/** Slip period wander (share of the period each way): a real stick-slip is irregular, a regular one reads as a buzz. */
+const SLIP_WANDER = 0.18;
+/** Decay (s) of the resonance each slip excites: a few ms, so the slips stay separate pulses. */
+const SLIP_RING_TAU = 0.0025;
+/** Share of each slip's strength given to the sawtooth the stick phase builds (the body under the resonances). */
+const SLIP_SAW = 0.3;
+
+/**
+ * Friction that sticks and slips from `t0` for `dur` s: a pulse train at about `hz` (wandering and gliding up and down), each slip ringing the structure's `resonances` (Hz, strongest first) and ending a sawtooth ramp.
+ * Its energy sits on many harmonics of the slip rate, as a creaking spring or bushing does, not on one swept tone.
+ */
+function stickSlip(out: Float32Array, rate: number, rng: Rng, t0: number, dur: number, hz: number, resonances: readonly number[], amp: number): void {
+  const end = Math.min(out.length, Math.floor((t0 + dur) * rate));
+  let at = Math.floor(t0 * rate);
+  while (at < end) {
+    const u = (at / rate - t0) / dur;
+    const swell = Math.sin(Math.PI * u);
+    const period = Math.max(2, Math.round(rate / (hz * (1 + 0.2 * swell) * (1 + SLIP_WANDER * (2 * rng.next() - 1)))));
+    const strength = amp * swell * (0.6 + 0.4 * rng.next());
+    for (let r = 0; r < resonances.length; r++) ringAt(out, rate, at, resonances[r]! * (1 + 0.03 * (rng.next() - 0.5)), strength / (1 + r), SLIP_RING_TAU);
+    for (let i = 0; i < period && at + i < end; i++) out[at + i] += strength * SLIP_SAW * (i / period - 0.5);
+    at += period;
+  }
+}
+
 const scratch: Render = (out, rng, rate) => {
   noiseBand(out, rate, 0, 0.15, 1200, 3800, 1, 0.07, rng, 0.6);
-  chirp(out, rate, 0, rng.log(1500, 1900), rng.log(2500, 3000), 0.12, 0.3);
+  stickSlip(out, rate, rng, 0, 0.12, rng.log(350, 600), [rng.log(2400, 3000), rng.log(1500, 1900)], 0.35);
 };
 
 const bend: Render = (out, rng, rate) => {
@@ -66,8 +91,7 @@ function thud(body: readonly [number, number], noise: number, ring: number, clic
 }
 
 const squeak: Render = (out, rng, rate) => {
-  chirp(out, rate, 0, rng.log(1600, 1900), rng.log(2300, 2700), 0.2, 1);
-  chirp(out, rate, 0.03, rng.log(3300, 3600), rng.log(2800, 3100), 0.18, 0.35);
+  stickSlip(out, rate, rng, 0, 0.2, rng.log(180, 280), [rng.log(2100, 2500), rng.log(3300, 3800), rng.log(1100, 1400)], 1);
   noiseBand(out, rate, 0, 0.22, 2000, 5000, 0.08, 0.12, rng, 0.5);
 };
 

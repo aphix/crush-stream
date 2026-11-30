@@ -55,6 +55,30 @@ describe("given the effects' one-shots", () => {
     for (const kind of [EFFECT.spark, EFFECT.squeak, EFFECT.dink]) expect(centroidOf(rendered(kind), effectRate(kind)), `kind ${kind}`).toBeGreaterThan(2000);
     for (const kind of [EFFECT.knock, EFFECT.thudHard]) expect(centroidOf(rendered(kind), effectRate(kind)), `kind ${kind}`).toBeLessThan(2000);
   });
+
+  // mutation: sed -i 's/ringAt(out, rate, at, resonances\[r\]!/ringAt(out, rate, at, resonances[0]!/' src/game/present/effect-synth.ts
+  it("when the squeak is read in 30 ms windows, then no window puts over 60% of its energy in one 100 Hz band and each has at least 3 such bands holding 5% or more: a spread of harmonics, not a swept tone", () => {
+    const x = rendered(EFFECT.squeak);
+    const rate = effectRate(EFFECT.squeak);
+    const size = Math.round(0.03 * rate);
+    const whole = rmsOf(x);
+    let read = 0;
+    for (let at = 0; at + size <= x.length; at += size >> 1) {
+      const window = x.subarray(at, at + size);
+      if (rmsOf(window) < 0.1 * whole) continue;
+      read++;
+      let strongest = 0;
+      let bands = 0;
+      for (let lo = 150; lo < 6000; lo += 50) {
+        const share = bandShare(window, rate, lo, lo + 100);
+        strongest = Math.max(strongest, share);
+        if ((lo - 150) % 100 === 0 && share >= 0.05) bands++;
+      }
+      expect(strongest, `window at ${(at / rate).toFixed(3)} s: strongest 100 Hz band`).toBeLessThanOrEqual(0.6);
+      expect(bands, `window at ${(at / rate).toFixed(3)} s: bands of 5% or more`).toBeGreaterThanOrEqual(3);
+    }
+    expect(read, "windows read").toBeGreaterThan(5);
+  });
 });
 
 const _effect: EffectEvent = { kind: 0, strength: 0, x: 0, y: 0, z: 0, seed: 0 };

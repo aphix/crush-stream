@@ -360,12 +360,12 @@ describe("given the springs", () => {
     run.frame();
   }
 
-  it("when a spring compresses at 0.6 m/s at speed, then the chassis rattles, scaled by the rate; at 0.3 m/s it rattles at a smaller strength", () => {
+  it("when a spring compresses at 2.4 m/s at speed, then the chassis rattles, scaled by the rate; at 1.8 m/s it rattles at a smaller strength", () => {
     const hard = setup();
-    compress(hard, 0, 0.01, 12);
+    compress(hard, 0, 0.04, 12);
     expectKinds(hard.sink.played, EFFECT.rattle);
     const soft = setup();
-    compress(soft, 0, 0.005, 12);
+    compress(soft, 0, 0.03, 12);
     expect(soft.sink.played[0]!.strength).toBeLessThan(hard.sink.played[0]!.strength);
   });
 
@@ -379,14 +379,15 @@ describe("given the springs", () => {
     expectAt(run.sink.played[0]!, 1, 0.3, 1.5, 6);
   });
 
-  it("when it compresses slowly, at 0.12 m/s, then it squeaks, and not again within 0.4 s; at 0.03 m/s it is silent", () => {
+  it("when it compresses at 1.0 m/s (a kerb), then it squeaks, and not again within 0.4 s; at 0.3 m/s, as a cornering car's ride moves it, it is silent", () => {
     const run = setup();
-    compress(run, 2, 0.002, 12);
+    compress(run, 2, 0.017, 12);
     expectKinds(run.sink.played, EFFECT.squeak);
-    compress(run, 2, 0.002, 12);
+    expect(run.sink.played[0]!.strength).toBeCloseTo(0.017 / FRAME / 1.6, 6);
+    compress(run, 2, 0.017, 12);
     expect(run.sink.played, "within 0.4 s").toHaveLength(1);
     const quiet = setup();
-    compress(quiet, 2, 0.0005, 12);
+    compress(quiet, 2, 0.005, 12);
     expect(quiet.sink.played).toHaveLength(0);
   });
 
@@ -397,8 +398,33 @@ describe("given the springs", () => {
     compress(run, 0, -0.01, 12);
     expect(run.sink.played, "rebound").toHaveLength(0);
     const crawl = setup();
-    compress(crawl, 0, 0.01, 1);
+    compress(crawl, 0, 0.04, 1);
     expect(crawl.sink.played, "crawling").toHaveLength(0);
+  });
+
+  // mutation: sed -i 's/const bump = rate - ride;/const bump = rate;/' src/game/engine/engine-audio-effects.ts
+  it("when a spring rolls through a banked lap's compression (0.2 m peak to peak a second, with a 2 mm ripple a frame) at race speed for 4 s, then nothing squeaks, rattles or knocks", () => {
+    const run = setup();
+    run.cars[0]!.suspension.room = 0.5;
+    run.cars[0]!.velocity.set(35, 0, 0);
+    for (let f = 0; f < 4 * FRAME_HZ; f++) {
+      run.cars[0]!.suspension.offset[0] = -(0.1 * (1 - Math.cos((2 * Math.PI * f) / FRAME_HZ)) + (f % 2 === 0 ? 0.002 : -0.002));
+      run.frame();
+    }
+    expect(run.sink.played).toHaveLength(0);
+  });
+
+  // mutation: sed -i 's/const bump = rate - ride;/const bump = 0;/' src/game/engine/engine-audio-effects.ts
+  it("when a wheel hangs 5 cm in the air and lands, then the chassis rattles at full strength once, at the wheel", () => {
+    const run = setup();
+    run.cars[0]!.velocity.set(20, 0, 0);
+    for (const offset of [0.05, 0.05, -0.03, -0.035]) {
+      run.cars[0]!.suspension.offset[0] = offset;
+      run.frame();
+    }
+    expectKinds(run.sink.played, EFFECT.rattle);
+    expect(run.sink.played[0]!.strength).toBe(1);
+    expectAt(run.sink.played[0]!, 1, 0.3, 1.5, 6);
   });
 });
 
