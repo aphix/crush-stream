@@ -30,6 +30,8 @@ export const MASTER_LIMITER = { threshold: -3, knee: 0, ratio: 20, attack: 0.002
 
 /** A highpass filter's Q is in dB in Web Audio: a Butterworth (1/sqrt 2) corner, no resonance. */
 const BUTTERWORTH_Q_DB = 20 * Math.log10(Math.SQRT1_2);
+/** Two biquads in series make one 4th-order Butterworth when their Qs are these (in dB, as Web Audio reads them). */
+export const BUTTERWORTH_4TH_Q_DB = [0.5412, 1.3066].map((q) => 20 * Math.log10(q)) as readonly number[];
 /** The Web Audio filter type of every highpass in the mix (the master EQ's rumble cut, the engine voices' distance highpass). */
 export const HIGHPASS = "highpass";
 /**
@@ -42,6 +44,23 @@ export const MASTER_EQ = [
   { type: "peaking", frequency: 300, gain: -1, q: 0.9 },
   { type: "highshelf", frequency: 10000, gain: 0.8, q: 1 },
 ] as const;
+
+/**
+ * The bass harmonic branch, tapped after the EQ's rumble cut and summed ahead of the glue: 4th-order lowpass, drive, soft curve, 4th-order highpass, wet. Small speakers lose the
+ * sub-bass but keep its harmonics (the 3rd of 35 Hz is 105 Hz). `drive` x `curveK` bends the curve at the engine bus's real level (about -30 dBFS), and the steep filters keep the
+ * branch out of 70-125 Hz. `wet` is the curve's full-scale output.
+ */
+export const BASS_BRANCH = { lowHz: 55, highHz: 105, drive: 16, wet: 10 ** (-42 / 20), curveK: 4 } as const;
+/** The Web Audio filter type of every lowpass in the mix (the bass branch's band limit, the engine voices' mufflers); its counterpart is `HIGHPASS`. */
+export const LOWPASS = "lowpass";
+
+/** The branch's WaveShaper curve over inputs -1..1 (`n` points): tanh(`curveK` x) scaled to reach 1 at full scale. */
+export function bassCurve(n: number): Float32Array<ArrayBuffer> {
+  const out = new Float32Array(new ArrayBuffer(n * 4));
+  const top = Math.tanh(BASS_BRANCH.curveK);
+  for (let i = 0; i < n; i++) out[i] = Math.tanh(BASS_BRANCH.curveK * ((2 * i) / (n - 1) - 1)) / top;
+  return out;
+}
 /** The output ceiling: -1 dBFS. */
 export const CEILING = 10 ** (-1 / 20);
 /** The ceiling curve is linear up to this share of the ceiling, then bends smoothly (tanh) onto it: no hard clip edge. */

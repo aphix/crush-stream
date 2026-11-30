@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { hypot3 } from "../kernel/physics-core.js";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { AmbientBed } from "./ambient-bed.ts";
-import { approach, audibleImpulse, BUS_FULL, busGain, ceilingCurve, CrashDuck, DUCK, duckGain, engineBusGain, engineDuck, GLASS_DEFAULT, GLUE_TRIM, HitMix, MASTER_EQ, MASTER_GLUE, MASTER_LIMITER, musicGain, REVERB, reverbImpulse, SEND, SHOT, slowmoCutoff, TRIM_SLIDER, TYRE_DEFAULT, VOICES, VoiceBudget, type Volumes } from "./audio-mix.ts";
+import { approach, audibleImpulse, BASS_BRANCH, bassCurve, BUS_FULL, busGain, BUTTERWORTH_4TH_Q_DB, ceilingCurve, CrashDuck, DUCK, duckGain, engineBusGain, engineDuck, GLASS_DEFAULT, GLUE_TRIM, HIGHPASS, HitMix, LOWPASS, MASTER_EQ, MASTER_GLUE, MASTER_LIMITER, musicGain, REVERB, reverbImpulse, SEND, SHOT, slowmoCutoff, TRIM_SLIDER, TYRE_DEFAULT, VOICES, VoiceBudget, type Volumes } from "./audio-mix.ts";
 import type { SkidMarks } from "./engine-marks.ts";
 import { type EffectEvent, type HitEvent, HitSound, type ScrapeEvent } from "./hit-sound.ts";
 import { bandpass, lowpass, MotorSound } from "./motor-sound.ts";
@@ -73,6 +73,7 @@ type GainBus = { gain: Pick<AudioParam, "setTargetAtTime"> };
  *   HitSound -> hitBus (glass pairs: glassBus) -> master          AmbientBed, StepSound -> ambientBus -> master          UiSound -> uiBus -> master
  *   hitBus, glassBus, ambientBus, uiBus -> their sends -> one convolver (the shared reverb) -> wet -> master
  *   master -> EQ (`MASTER_EQ`) -> glue -> trim -> limiter -> ceiling (-1 dBFS) -> destination
+ *   the EQ's rumble cut -> bass branch (lowpass, drive, soft curve, highpass, wet) -> glue
  *
  * A crash ducks the music and the ambient bed (`CrashDuck`); each of the hit and UI buses admits a bounded number of voices (`VoiceBudget`).
  * Nothing is built until `unlock()` runs inside a user gesture. Audio is presentation: it reads the game, never writes it.
@@ -453,7 +454,34 @@ function dynamics(context: AudioContext, p: { threshold: number; knee: number; r
   return node;
 }
 
-/** The master chain into the destination: EQ, glue compressor, trim, limiter, ceiling. Returns its input, a unity gain the buses feed. */
+/** The bass branch from `from` (the EQ's rumble cut) into `into` (the glue): the dry path is untouched, the wet harmonics are summed with it. */
+function bassBranch(context: AudioContext, from: AudioNode, into: AudioNode): void {
+  // A 4th-order Butterworth is two biquads in series.
+  const steep = (type: BiquadFilterType, hz: number): BiquadFilterNode[] =>
+    BUTTERWORTH_4TH_Q_DB.map((q) => {
+      const filter = context.createBiquadFilter();
+      filter.type = type;
+      filter.frequency.value = hz;
+      filter.Q.value = q;
+      return filter;
+    });
+  const lowpass = steep(LOWPASS, BASS_BRANCH.lowHz);
+  const highpass = steep(HIGHPASS, BASS_BRANCH.highHz);
+  const drive = context.createGain();
+  drive.gain.value = BASS_BRANCH.drive;
+  const shaper = context.createWaveShaper();
+  shaper.curve = bassCurve(4097);
+  // The input is lowpassed far under Nyquist: oversampling would only add latency the dry path does not have.
+  shaper.oversample = "none";
+  const wet = context.createGain();
+  wet.gain.value = BASS_BRANCH.wet;
+  [from, ...lowpass, drive, shaper, ...highpass, wet, into].reduce((a, b) => {
+    a.connect(b);
+    return b;
+  });
+}
+
+/** The master chain into the destination: EQ, glue compressor, trim, limiter, ceiling, with the bass branch beside the EQ. Returns its input, a unity gain the buses feed. */
 export function masterChain(context: AudioContext): GainNode {
   const ceiling = context.createWaveShaper();
   ceiling.curve = ceilingCurve(4097);
@@ -477,6 +505,7 @@ export function masterChain(context: AudioContext): GainNode {
     filter.connect(next);
     next = filter;
   }
+  bassBranch(context, next, glue);
   const master = context.createGain();
   master.connect(next);
   return master;

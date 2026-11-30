@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CEILING, VOICES } from "./audio-mix.ts";
 import { peakDb, shortTermLufs, worstCase } from "./bus-levels.test-util.ts";
-import { admitHits, masterEq, level, mixDown, mixAt, noise, SAMPLE_RATE, standInHit, type MixLevels, type Stems, type TimedHit } from "./mix-render.test-util.ts";
+import { admitHits, masterEq, level, mixDown, mixAt, noise, SAMPLE_RATE, standInHit, truePeakDb, type MixLevels, type Stems, type TimedHit } from "./mix-render.test-util.ts";
 
 const SECONDS = 7;
 const LEVELS: MixLevels = { musicVolume: 0.6, engineVolume: 1, tyreVolume: 0.35, crashVolume: 0.35, glassVolume: 0.35, worldVolume: 0.35, uiVolume: 0.25, playerEngineLevel: 1, hitVoices: VOICES.hitsDesktop };
@@ -91,10 +91,13 @@ describe("given the engine slider at full and at half", () => {
 });
 
 describe("given the worst case: a pile-up, panes shattering, full engines, a slide, a loud bed and music, every slider at 1", () => {
-  it("when it is mixed down, then no output sample passes the -1 dBFS ceiling, the limiter alone holds the peak ahead of the ceiling at -1 dBFS or under, and the short-term loudness is a plausible one", async () => {
-    const { render } = await worstCase();
+  it("when it is mixed down, then no output sample passes the -1 dBFS ceiling, no 4x-oversampled true peak passes -1 dBTP, the limiter alone holds the peak ahead of the ceiling at -1 dBFS or under, the bass branch costs under 0.05 dB of that peak, and the short-term loudness is a plausible one", async () => {
+    const { render, levels, hits, stems } = await worstCase();
     expect(Math.max(peakDb(render.left), peakDb(render.right)), "master peak (dBFS)").toBeLessThanOrEqual(-1);
+    expect(Math.max(truePeakDb(render.left), truePeakDb(render.right)), "true peak (dBTP)").toBeLessThanOrEqual(-1);
     expect(20 * Math.log10(render.preCeilingPeak), "peak ahead of the ceiling (dBFS)").toBeLessThanOrEqual(-1);
+    const without = mixDown(stems, hits, levels, false);
+    expect(20 * Math.log10(render.preCeilingPeak / without.preCeilingPeak), "peak the branch adds ahead of the ceiling (dB)").toBeLessThan(0.05);
     const lufs = shortTermLufs(render.left, render.right);
     expect(lufs, "short-term loudness (LUFS)").toBeGreaterThan(-20);
     expect(lufs, "short-term loudness (LUFS)").toBeLessThan(-6);
