@@ -3,16 +3,76 @@ import { allocatedBytes, untilQuiet } from "../kernel/alloc-sample.test-util.ts"
 import { MATERIALS, MAT } from "../kernel/material-ids.ts";
 import { SURFACE_IDS } from "../world/catalog.ts";
 import type { Within } from "../kernel/alloc-sample.test-util.ts";
+import type { RenderJob } from "./ambient-jobs.ts";
+import type * as Synth from "./hit-synth.ts";
 import { HitSound, propSoundMat, surfaceSoundMat, type HitEvent, type SoundMat } from "./hit-sound.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { bandShare, loudestWindow, thirdOctavePeakShare } from "./hit-bands.test-util.ts";
 import { FakeContext, FakeNode, centroidOf, mixRecording, peakOf, ringSeconds, rmsOf } from "./hit-sound.test-util.ts";
 import { BANK_RATE, bankKey, hitGain, HIT_VARIATIONS, hitSamples, hitSize, HIT_MAX, PANE_CRACK_IMPULSE, PANE_SHATTER_IMPULSE, renderHit, renderScrapeLoop, SCRAPE_VARIATIONS, scrapeKind, scrapeSamples, SOUND_MATS, TICK_MAX, type HitSize } from "./hit-synth.ts";
+/** What the stand-in for the audio worker did: `held` queues each bank job until `deliver` sends it; `mainCalls` counts the synthesis calls made outside it. */
+const bank = vi.hoisted(() => ({
+  held: false,
+  inWorker: false,
+  mainCalls: 0,
+  queue: [] as (() => void)[],
+  deliver(count: number): void {
+    for (let sent = 0; sent < count && this.queue.length > 0; sent++) this.queue.shift()!();
+  },
+}));
 
-/** The frame budget (ms) the sound renders its bank within, and what a sample of it costs on the test's clock. */
-const BUILD_BUDGET_MS = 2;
-const MS_PER_SAMPLE = 0.0001;
+vi.mock("./hit-synth.ts", async (original) => {
+  const real = await original<typeof Synth>();
+  return {
+    ...real,
+    renderHit: (...args: Parameters<typeof real.renderHit>) => {
+      if (!bank.inWorker) bank.mainCalls++;
+      real.renderHit(...args);
+    },
+    renderScrapeLoop: (...args: Parameters<typeof real.renderScrapeLoop>) => {
+      if (!bank.inWorker) bank.mainCalls++;
+      real.renderScrapeLoop(...args);
+    },
+  };
+});
+
+// The worker is replaced by its own `runJob` run here, once per distinct job in the file, handed over at once or held for `bank.deliver`.
+vi.mock("./audio-render-remote.ts", async () => {
+  const { runJob } = await import("./ambient-jobs.ts");
+  const rendered = new Map<string, Float32Array>();
+  const samplesOf = (job: RenderJob): Float32Array => {
+    const key = JSON.stringify(job);
+    let data = rendered.get(key);
+    if (data === undefined) {
+      bank.inWorker = true;
+      try {
+        data = runJob(job);
+      } finally {
+        bank.inWorker = false;
+      }
+      rendered.set(key, data);
+    }
+    return data;
+  };
+  return {
+    renderOffThread: (jobs: RenderJob[], onResult: (job: RenderJob, data: Float32Array | null) => void) => {
+      let live = true;
+      for (const job of jobs) {
+        const deliver = (): void => {
+          if (live) onResult(job, samplesOf(job));
+        };
+        if (bank.held) bank.queue.push(deliver);
+        else deliver();
+      }
+      return {
+        cancel: () => {
+          live = false;
+        },
+      };
+    },
+  };
+});
 /** Calls a read drives, and the bytes a call may allocate: a hit passes a few non-integer numbers to the audio API, each a boxed double (16 B) the API's own calls need. */
 const CALLS = 4000;
 const HIT_BOUND_B = 128;
@@ -499,54 +559,50 @@ describe("given the scrape loops", () => {
   });
 });
 
-describe("given the sound's frame-built bank", () => {
-  it("when the sound is made, then its constructor renders nothing, each frame renders within the budget, and once crash buffers begin each frame renders one alone", () => {
+describe("given the sound's worker-rendered bank", () => {
+  it("when the sound is made, then the constructor and the frames render nothing, the bank fills from buffers rendered elsewhere, and hit-synth is never called on this thread", () => {
+    bank.held = true;
+    bank.mainCalls = 0;
     const sound = new HitSound(new FakeContext(true), new FakeNode(true));
-    expect(sound.bankBytes, "bytes before any frame").toBe(0);
-    // A clock that moves only with the work done: a sample rendered costs a fixed time, whatever the box is doing.
-    const clock = vi.spyOn(performance, "now").mockImplementation(() => (sound.bankBytes / 4) * MS_PER_SAMPLE);
-    const overshootSamples = BUILD_BUDGET_MS / MS_PER_SAMPLE + Math.max(hitSamples(1, BANK_RATE), scrapeSamples(BANK_RATE));
-    const crashBytes = hitSamples(2, BANK_RATE) * 4;
-    let frames = 0;
-    let crashFrames = 0;
-    try {
-      while (!sound.bankReady) {
-        const before = sound.bankBytes;
-        sound.frame(0, 0, 0, 0);
-        const delta = sound.bankBytes - before;
-        frames++;
-        if (crashFrames === 0 && delta !== crashBytes) {
-          expect(delta / 4, `samples rendered in frame ${frames}`).toBeLessThanOrEqual(overshootSamples);
-          continue;
-        }
-        crashFrames++;
-        expect(delta, `crash frame ${frames} renders one crash buffer and nothing else`).toBe(crashBytes);
-      }
-    } finally {
-      clock.mockRestore();
-    }
-    expect(frames, "frames to finish").toBeGreaterThan(20);
-    expect(crashFrames, "frames of one crash buffer each").toBeGreaterThan(40);
+    bank.held = false;
+    expect(sound.bankBytes, "bytes before anything arrives").toBe(0);
+    for (let frame = 0; frame < 10; frame++) sound.frame(0, 0, 0, 0);
+    expect(sound.bankBytes, "frames render nothing").toBe(0);
+    expect(sound.bankReady, "not ready").toBe(false);
+    bank.deliver(Infinity);
+    sound.hit(event(6, "steel", "steel"), 0, 0, 0);
+    expect(sound.bankReady, "every buffer arrived").toBe(true);
     expect(sound.bankBytes / 1e6, "MB of buffers").toBeLessThan(20);
+    expect(bank.mainCalls, "renderHit and renderScrapeLoop calls made on this thread").toBe(0);
   });
 
   it("when a phone's sound is made, then its bank is smaller than a desktop's", () => {
-    const bytesOf = (desktop: boolean): number => {
-      const sound = new HitSound(new FakeContext(true), new FakeNode(true), desktop);
-      while (!sound.bankReady) sound.frame(0, 0, 0, 0);
-      return sound.bankBytes;
-    };
+    const bytesOf = (desktop: boolean): number => new HitSound(new FakeContext(true), new FakeNode(true), desktop).bankBytes;
     expect(bytesOf(false)).toBeLessThan(bytesOf(true) * 0.8);
   });
 
-  it("when a hit lands before the bank is rendered, then nothing plays, and the same hit plays once it is", () => {
+  it("when a hit lands before the bank has arrived, then nothing plays, and the same hit plays once it has", () => {
+    bank.held = true;
     const ctx = new FakeContext(true);
     const sound = new HitSound(ctx, new FakeNode(true));
+    bank.held = false;
     sound.hit(event(6, "steel", "steel"), 0, 0, 0);
     expect(ctx.sources, "before the bank").toHaveLength(0);
-    while (!sound.bankReady) sound.frame(0, 0, 0, 0);
+    bank.deliver(Infinity);
     sound.hit(event(6, "steel", "steel"), 0, 0, 0);
     expect(ctx.sources, "after the bank").toHaveLength(1);
+  });
+
+  it("when the sound is disposed with the bank on its way, then nothing arrives after", () => {
+    bank.held = true;
+    const sound = new HitSound(new FakeContext(true), new FakeNode(true));
+    bank.held = false;
+    bank.deliver(3);
+    const before = sound.bankBytes;
+    sound.dispose();
+    bank.deliver(Infinity);
+    expect(before, "control: some arrived").toBeGreaterThan(0);
+    expect(sound.bankBytes, "none after dispose").toBe(before);
   });
 });
 
@@ -630,11 +686,14 @@ describe("given scrape calls with changing arguments", () => {
 });
 
 describe("given the bank is still being built", () => {
-  it("when a 20 m/s hit lands after the ticks and hits are rendered but before the crashes are, then it sounds as a hit-size buffer", () => {
+  it("when a 20 m/s hit lands after the ticks and hits have arrived but before the crashes have, then it sounds as a hit-size buffer", () => {
+    bank.held = true;
     const ctx = new FakeContext(true);
     const sound = new HitSound(ctx, new FakeNode(true));
+    bank.held = false;
     let spoken = false;
     while (!sound.bankReady && !spoken) {
+      bank.deliver(1);
       sound.frame(0, 0, 0, 0);
       sound.hit(event(20, "steel", "steel"), 0, 0, 0);
       spoken = ctx.sources.length > 0;
