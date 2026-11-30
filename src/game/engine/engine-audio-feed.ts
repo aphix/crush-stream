@@ -32,6 +32,8 @@ export type FeedCar = {
   glassPanes: readonly { name: GlassName }[];
   glassBits(): number;
   glassWorld(name: GlassName, out: THREE.Vector3): THREE.Vector3;
+  /** The paint's stroke episodes: the body is sliding while one is open (the same state that draws its scratches). */
+  scratches: { sliding(): boolean };
 };
 
 /** A car pair's hit as `World.pairHit` reports it. */
@@ -275,7 +277,7 @@ export class AudioFeed {
       const speed = Math.sqrt(car.velocity.x * car.velocity.x + car.velocity.z * car.velocity.z);
       if (fall > 0 && car !== focus) this.touch(KIND_GROUND, car, null, fall, speed, x, y, z, "rubber", surfaceSoundMat(activeGround().surfaceAt(x, z, y)));
       else if (dv >= GROUND_HIT_DV && (car.wheelsDown & 15) !== 15) this.touch(KIND_GROUND, car, null, dv, speed, x, y, z, car.group.matrixWorld.elements[5]! < FLIPPED_UP_Y ? FIBREGLASS : STEEL, surfaceSoundMat(activeGround().surfaceAt(x, z, y)));
-      else if (car.group.matrixWorld.elements[5]! < FLIPPED_UP_Y && !car.airborne && speed >= SCRAPE_MIN_SPEED) this.touch(KIND_GROUND, car, null, 0, speed, x, y, z, FIBREGLASS, surfaceSoundMat(activeGround().surfaceAt(x, z, y)));
+      else if (car.scratches.sliding() && (car.wheelsDown & 15) !== 15 && !car.airborne && speed >= SCRAPE_MIN_SPEED) this.touch(KIND_GROUND, car, null, 0, speed, x, y, z, car.group.matrixWorld.elements[5]! < FLIPPED_UP_Y ? FIBREGLASS : STEEL, surfaceSoundMat(activeGround().surfaceAt(x, z, y)));
     }
   }
 

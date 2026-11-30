@@ -1,0 +1,114 @@
+import { describe, expect, it } from "vitest";
+import { allocatedBytes, untilQuiet } from "../kernel/alloc-sample.test-util.ts";
+import { FRAME_HZ } from "../kernel/constants.ts";
+import { distanceGain, hitGain, TICK_MAX } from "./hit-synth.ts";
+import { EFFECT, EFFECT_KINDS, EFFECT_PEAK, effectRate, effectSamples, renderEffect } from "./effect-synth.ts";
+import { HitSound } from "./hit-sound.ts";
+import { bandShare } from "./hit-bands.test-util.ts";
+import { FakeContext, FakeNode, centroidOf, peakOf, rmsOf } from "./hit-sound.test-util.ts";
+
+function rendered(kind: number): Float32Array {
+  const out = new Float32Array(effectSamples(kind));
+  renderEffect(kind, out);
+  return out;
+}
+
+/** A recording context with a sound on it, its listener at the origin. */
+function recorded(): { ctx: FakeContext; sound: HitSound } {
+  const ctx = new FakeContext(true);
+  const sound = new HitSound(ctx, new FakeNode(true));
+  while (!sound.bankReady) sound.frame(0, 0, 0, 0);
+  return { ctx, sound };
+}
+
+describe("given the effects' one-shots", () => {
+  it("when every kind is rendered, then each is audible, finite and peaks at one", () => {
+    for (let kind = 0; kind < EFFECT_KINDS; kind++) {
+      const x = rendered(kind);
+      expect(x.every(Number.isFinite), `kind ${kind}: finite`).toBe(true);
+      expect(peakOf(x), `kind ${kind}: peak`).toBeCloseTo(1, 5);
+      expect(rmsOf(x), `kind ${kind}: rms`).toBeGreaterThan(0.05);
+    }
+  });
+
+  it("when a body's thud is rendered on paving, loose ground and grass, then each holds 85 to 99% of its energy at 60-500 Hz and under 2.5% below 40 Hz, and it is duller the softer the surface", () => {
+    const centroids: number[] = [];
+    for (const kind of [EFFECT.thudHard, EFFECT.thudLoose, EFFECT.thudSoft]) {
+      const x = rendered(kind);
+      expect(bandShare(x, effectRate(kind), 60, 500), `kind ${kind}: share at 60-500 Hz`).toBeGreaterThanOrEqual(0.85);
+      expect(bandShare(x, effectRate(kind), 60, 500), `kind ${kind}: share at 60-500 Hz`).toBeLessThanOrEqual(0.99);
+      expect(bandShare(x, effectRate(kind), 0, 40), `kind ${kind}: share under 40 Hz`).toBeLessThanOrEqual(0.025);
+      centroids.push(centroidOf(x, effectRate(kind)));
+    }
+    expect(centroids[0]!, "paving over loose ground").toBeGreaterThan(centroids[1]!);
+    expect(centroids[1]!, "loose ground over grass").toBeGreaterThan(centroids[2]!);
+  });
+
+  it("when the suspension's and the hinges' sounds are set against an impact, then none peaks above the lightest hit's (a tick at the tick's top speed)", () => {
+    for (const kind of [EFFECT.squeak, EFFECT.rattle, EFFECT.creak, EFFECT.dink]) expect(EFFECT_PEAK[kind]!, `kind ${kind}`).toBeLessThanOrEqual(hitGain(TICK_MAX));
+  });
+
+  it("when the sparks, the dink and the squeak are rendered, then they sit over 2 kHz in centroid, and the knock and the thud under it", () => {
+    for (const kind of [EFFECT.spark, EFFECT.squeak, EFFECT.dink]) expect(centroidOf(rendered(kind), effectRate(kind)), `kind ${kind}`).toBeGreaterThan(2000);
+    for (const kind of [EFFECT.knock, EFFECT.thudHard]) expect(centroidOf(rendered(kind), effectRate(kind)), `kind ${kind}`).toBeLessThan(2000);
+  });
+});
+
+describe("given an effect asked of the hit sound", () => {
+  const gainOf = (ctx: FakeContext): number => ctx.sources[0]!.sentTo!.gain.at(1);
+
+  it("when it is asked at a strength, then one voice plays at the kind's peak times the strength and the distance's share, and half the strength is half the level", () => {
+    const { ctx, sound } = recorded();
+    sound.effect(EFFECT.dink, 1, 6, 0, 0, 3);
+    expect(ctx.sources, "one voice").toHaveLength(1);
+    expect(gainOf(ctx), "its level").toBeCloseTo(EFFECT_PEAK[EFFECT.dink]! * distanceGain(6), 6);
+    const half = recorded();
+    half.sound.effect(EFFECT.dink, 0.5, 6, 0, 0, 3);
+    expect(gainOf(half.ctx), "at half strength").toBeCloseTo(gainOf(ctx) / 2, 6);
+  });
+
+  it("when it is asked with no strength, or from past the hearing range, then nothing plays", () => {
+    const { ctx, sound } = recorded();
+    sound.effect(EFFECT.snap, 0, 4, 0, 0, 1);
+    sound.effect(EFFECT.snap, 1, 500, 0, 0, 1);
+    expect(ctx.sources).toHaveLength(0);
+  });
+
+  it("when it is asked near and far, then the far one is quieter, and the voice is placed where the effect was", () => {
+    const { ctx, sound } = recorded();
+    sound.effect(EFFECT.knock, 1, 5, 2, -3, 1);
+    sound.effect(EFFECT.knock, 1, 80, 0, 0, 1);
+    const [near, far] = ctx.sources;
+    expect(near!.sentTo!.gain.at(1), "near over far").toBeGreaterThan(far!.sentTo!.gain.at(1) * 3);
+    const panner = near!.sentTo!.sentTo!.sentTo!;
+    expect([panner.positionX.value, panner.positionY.value, panner.positionZ.value], "its place").toEqual([5, 2, -3]);
+  });
+
+  it("when the presented time runs at half speed, then the effect plays at half its pitch, near a tenth of its detune", () => {
+    const { ctx, sound } = recorded();
+    sound.frame(1 / FRAME_HZ, 0, 0, 0, 0.5);
+    sound.effect(EFFECT.creak, 1, 5, 0, 0, 1);
+    expect(ctx.sources[0]!.playbackRate.value).toBeGreaterThan(0.45);
+    expect(ctx.sources[0]!.playbackRate.value).toBeLessThan(0.55);
+  });
+
+  it("when effects are asked on, then a call allocates only the boxed numbers it passes to the audio API", () => {
+    const ctx = new FakeContext(false);
+    const sound = new HitSound(ctx, new FakeNode(false));
+    while (!sound.bankReady) sound.frame(0, 0, 0, 0);
+    const run = (call: number): void => {
+      ctx.currentTime = call * 0.05;
+      sound.effect(call % EFFECT_KINDS, 0.3 + 0.1 * (call % 7), 3 + (call % 13), 0, (call % 5) * 2, call);
+      sound.frame(0.05, 0, 0, 0);
+    };
+    let next = 0;
+    const bytes = untilQuiet(() => {
+      const from = next;
+      next += 4000;
+      return allocatedBytes(() => {
+        for (let call = from; call < next; call++) run(call);
+      }, { fn: "effect", file: "hit-sound.ts" }) / 4000;
+    }, 128);
+    expect(bytes, "bytes an effect call").toBeLessThanOrEqual(128);
+  });
+});

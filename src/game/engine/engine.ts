@@ -40,6 +40,7 @@ import { Fountains } from "./engine-fountains.ts";
 import { GameAudio, type AmbientScene } from "../present/game-audio.ts";
 import { propSoundMat } from "../present/hit-sound.ts";
 import { AudioFeed, FIBREGLASS } from "./engine-audio-feed.ts";
+import { AudioEffects } from "./engine-audio-effects.ts";
 import { FootstepFeed } from "./engine-audio-steps.ts";
 import { coursePlace, DEFAULT_PLACE, hourOfDay, UiCues } from "./engine-audio-cues.ts";
 import { ShotFx } from "../present/shot-fx.ts";
@@ -279,6 +280,8 @@ export class CrashEngine extends EngineGarage {
   private readonly shotFx = (contact: THREE.Vector3, normal: THREE.Vector3): void => {
     if (this.witness.sees(contact, FX_REACH.sparks)) this.sparkShower(contact, normal, SHOT_SPARK_IMPULSE);
   };
+  /** The sounds of the effects the game makes (sparks, strokes, crush, parts, springs, bodies): read once a frame with audio on. */
+  private audioEffects!: AudioEffects;
   /** The player's muzzle flash and tracers (the guards have their own in `People`). */
   private readonly playerShots = new ShotFx(1);
   /** What the player holds out in his right hand while a gun or the hook's launcher is the weapon in hand: one mesh that wears that weapon's model (`HandGuns.model`), coloured per vertex. */
@@ -473,6 +476,11 @@ export class CrashEngine extends EngineGarage {
       },
       () => this.live(),
     );
+    this.audioEffects = new AudioEffects({
+      effect: (kind, strength, x, y, z, seed) => this.audio.effect(kind, strength, x, y, z, seed),
+      hit: (e) => this.audio.hit(e),
+      scrape: (id, speed, force, x, y, z, a, b) => this.audio.scrape(id, speed, force, x, y, z, a, b),
+    });
     this.uiCues = new UiCues((name) => this.uiSound(name));
     this.trace = new TraceRecorder({
       barrier: this.barrier,
@@ -1524,9 +1532,11 @@ export class CrashEngine extends EngineGarage {
       this.footsteps.frame(this.ragdolls.walkers, this.audio, eye);
       this.uiCues.frame(this.cuePhase(), this.cueTime(), this.cueWrecked(), this.onFoot.armed() ? this.onFoot.arms.weapon : null);
       const heardCars = this.highlights.playing ? this.highlights.cars() : this.live();
+      this.audioEffects.frame(wallDt, simRate, heardCars, this.cine.marks.wheels, this.sparks, this.ragdolls);
       this.audio.frame(wallDt, heardCars, heard, this.clock.timeScale * this.cine.timeWarp, this.playing && !held, this.ambientScene(), this.cabinEye && !this.highlights.playing, this.cine.marks.describes(heardCars));
     } else {
       this.audioFeed.clear();
+      this.audioEffects.clear(this.sparks, this.ragdolls);
       this.footsteps.clear();
     }
     lapPart(PART.audio);

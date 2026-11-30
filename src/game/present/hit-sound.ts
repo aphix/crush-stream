@@ -27,6 +27,9 @@ import {
   SOUND_MATS,
   type SoundMat,
 } from "./hit-synth.ts";
+import { EFFECT_KINDS, EFFECT_PEAK, effectRate, effectSamples, renderEffect } from "./effect-synth.ts";
+
+const EFFECT_STEPS = EFFECT_KINDS;
 
 export type { SoundMat } from "./hit-synth.ts";
 
@@ -227,6 +230,9 @@ export class HitSound {
   private readonly scrapeLevel = new Float64Array(MAX_SCRAPES);
   private readonly scrapeRate = new Float64Array(MAX_SCRAPES);
   private readonly scrapeCut = new Float64Array(MAX_SCRAPES);
+  private readonly effectBank: (SoundBuffer | null)[] = [];
+  /** The step where the hit rows' buffers begin: after the scrape loops and the effects' one-shots. */
+  private readonly hitStart: number;
   private readonly scrapeSoundGain: SoundGain[] = [];
   private readonly scrapeFilter: SoundFilter[] = [];
   private readonly scrapePanner: SoundPanner[] = [];
@@ -255,7 +261,8 @@ export class HitSound {
     this.variations = desktop ? HIT_VARIATIONS : PHONE_VARIATIONS;
     this.rowStride = HIT_SIZE_LIST.length * this.variations;
     this.planBank();
-    this.total = SCRAPE_STEPS + this.rowKeys.length * this.rowStride;
+    this.hitStart = SCRAPE_STEPS + EFFECT_STEPS;
+    this.total = this.hitStart + this.rowKeys.length * this.rowStride;
     for (let voice = 0; voice < MAX_VOICES; voice++) {
       this.voiceGain.push(this.chain(out, this.voiceFilter, this.voicePanner));
       this.voiceSource.push(null);
@@ -317,14 +324,15 @@ export class HitSound {
       }
     }
     for (let step = 0; step < SCRAPE_STEPS; step++) this.scrapeBank.push(null);
+    for (let step = 0; step < EFFECT_STEPS; step++) this.effectBank.push(null);
   }
 
   /** Whether the next buffer to render is a crash's, the dearest kind. */
   private nextIsCrash(): boolean {
-    return this.built - SCRAPE_STEPS >= this.rowKeys.length * (this.rowStride - this.variations);
+    return this.built - this.hitStart >= this.rowKeys.length * (this.rowStride - this.variations);
   }
 
-  /** Renders the next buffer of the plan: the scrape loops, then every row's tick and hit buffers, then every row's crash buffers. */
+  /** Renders the next buffer of the plan: the scrape loops, the effects' one-shots, then every row's tick and hit buffers, then every row's crash buffers. */
   private buildNext(): void {
     const step = this.built++;
     if (step < SCRAPE_STEPS) {
@@ -334,7 +342,11 @@ export class HitSound {
       this.bytes += buffer.length * 4;
       return;
     }
-    const at = step - SCRAPE_STEPS;
+    if (step < this.hitStart) {
+      this.buildEffect(step - SCRAPE_STEPS);
+      return;
+    }
+    const at = step - this.hitStart;
     const small = this.rowStride - this.variations;
     const smallSteps = this.rowKeys.length * small;
     const row = at < smallSteps ? Math.floor(at / small) : Math.floor((at - smallSteps) / this.variations);
@@ -347,12 +359,41 @@ export class HitSound {
     this.bytes += buffer.length * 4;
   }
 
+  private buildEffect(kind: number): void {
+    const buffer = this.ctx.createBuffer(1, effectSamples(kind), effectRate(kind));
+    renderEffect(kind, buffer.getChannelData(0));
+    this.effectBank[kind] = buffer;
+    this.bytes += buffer.length * 4;
+  }
+
   /** Renders buffers until the budget is spent; a crash buffer is rendered alone in its frame. */
   private buildSome(): void {
     const started = performance.now();
     do this.buildNext();
     while (this.built < this.total && performance.now() - started < BUILD_BUDGET_MS && !this.nextIsCrash());
     this.renderMs += performance.now() - started;
+  }
+
+  /** One of the game's effect sounds (`EFFECT`) at `strength` 0-1, placed at (x, y, z): its peak is its kind's (`EFFECT_PEAK`) times the strength and the distance's share, so the quiet kinds stay under any hit and never displace one; `seed` picks the variation. */
+  effect(kind: number, strength: number, x: number, y: number, z: number, seed: number): void {
+    const distance = hypot3(x - this.listenerX, y - this.listenerY, z - this.listenerZ);
+    if (distance > HEARD_M) return;
+    const peak = EFFECT_PEAK[kind]! * clamp01(strength) * distanceGain(distance);
+    if (peak < AUDIBLE) return;
+    const buffer = this.effectBank[kind];
+    if (!buffer) return;
+    const args = this.args;
+    args[ARG_NOW] = this.ctx.currentTime;
+    args[ARG_DISTANCE] = distance;
+    args[ARG_X] = x;
+    args[ARG_Y] = y;
+    args[ARG_Z] = z;
+    args[ARG_GLASS] = 0;
+    args[ARG_PRIORITY] = peak;
+    args[ARG_GAIN] = peak;
+    args[ARG_RATE] = 1 + (((hash32(seed, kind) >>> 8) & 255) / 255 - 0.5) * 0.1;
+    args[ARG_START] = args[ARG_NOW] + Math.min(distance / SPEED_OF_SOUND, MAX_DELAY_S);
+    this.play(buffer);
   }
 
   /** A contact at `e` heard from (lx, ly, lz). */

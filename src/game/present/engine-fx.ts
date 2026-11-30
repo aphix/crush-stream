@@ -354,6 +354,8 @@ class DotPoints {
 
 /** Spark streak length: this many seconds of travel behind each spark. */
 const STREAK_S = 0.045;
+/** Showers a frame the audio can hear: more in one frame are one loud one. */
+export const POOF_LOG = 8;
 
 export class SparkSystem extends DotPoints {
   private readonly streakPos: Float32Array;
@@ -362,6 +364,9 @@ export class SparkSystem extends DotPoints {
   private readonly streakColAttr: THREE.BufferAttribute;
   private readonly streakGeo = new THREE.BufferGeometry();
   private readonly streaks: THREE.LineSegments;
+  /** Each shower since the audio last took them (`poofs` of them: x, y, z, count): the emit point's own record, so a spark that is drawn is a spark that is heard. */
+  readonly poofLog = new Float32Array(POOF_LOG * 4);
+  poofs = 0;
 
   constructor(scene: THREE.Scene, n = 480) {
     super(scene, n, {
@@ -437,6 +442,13 @@ export class SparkSystem extends DotPoints {
   }
 
   poof(origin: THREE.Vector3, normal: THREE.Vector3, count: number): void {
+    if (this.poofs < POOF_LOG) {
+      const o = this.poofs++ * 4;
+      this.poofLog[o] = origin.x;
+      this.poofLog[o + 1] = origin.y;
+      this.poofLog[o + 2] = origin.z;
+      this.poofLog[o + 3] = count;
+    }
     const n = Math.min(this.n, Math.max(0, Math.floor(count)));
     for (let i = 0; i < n; i++) {
       const k = this.claim();

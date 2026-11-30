@@ -97,7 +97,7 @@ export class GameAudio {
   private cameraSeen = false;
   private uiBus: GainNode | null = null;
   private musicBus: GainBus | null = null;
-  private hits: Pick<HitSound, "hit" | "scrape" | "frame" | "dispose"> | null = null;
+  private hits: Pick<HitSound, "hit" | "scrape" | "effect" | "frame" | "dispose"> | null = null;
   private ambient: Pick<AmbientBed, "set" | "frame" | "dispose"> | null = null;
   private steps: StepSound | null = null;
   private ui: Pick<UiSound, "play" | "dispose"> | null = null;
@@ -377,6 +377,11 @@ export class GameAudio {
   /** A contact `id` is sliding this frame at `speed` m/s under `force`; call it every frame it slides, a contact that stops being called fades out. */
   scrape(id: number, speed: number, force: number, x: number, y: number, z: number, a: SoundMat, b: SoundMat): void {
     this.hits?.scrape(id, speed, force, x, y, z, a, b);
+  }
+
+  /** One of the game's effect sounds (`EFFECT`, `HitSound.effect`), on the Crashes bus: no duck, and a voice only where one is free or this outranks it. */
+  effect(kind: number, strength: number, x: number, y: number, z: number, seed: number): void {
+    this.hits?.effect(kind, strength, x, y, z, seed);
   }
 
   /** A menu, HUD or event cue; the UI bus admits `VOICES.ui` at once. */

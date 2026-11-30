@@ -447,7 +447,7 @@ describe("given the scrape loops", () => {
     expect(new Set([scrapeKind("steel", "steel"), scrapeKind("steel", "concrete"), scrapeKind("steel", "gravel"), scrapeKind("rubber", "gravel"), scrapeKind("rubber", "asphalt"), scrapeKind("glass", "steel"), scrapeKind("hay", "steel"), scrapeKind("wood", "steel")]).size).toBe(8);
   });
 
-  it("when steel's scratch, grind and crunch loops are rendered, then each has at most 20% of its energy over 4 kHz, the grind and the crunch at least 15% under 250 Hz, and their spectral centroids are at least a third of an octave apart", () => {
+  it("when steel's scratch, grind and crunch loops are rendered, then each has at most 20% of its energy over 4 kHz, the grind and the crunch at most 6% under 120 Hz (no sub-bass static), and their spectral centroids are at least a third of an octave apart", () => {
     const kinds = { scratch: [["steel", "steel"]], grind: [["steel", "concrete"], ["steel", "asphalt"], ["steel", "stone"]], crunch: [["steel", "gravel"], ["steel", "dirt"], ["steel", "sand"]] } as const;
     const centroids: Record<string, number[]> = { scratch: [], grind: [], crunch: [] };
     for (const [name, pairs] of Object.entries(kinds)) {
@@ -457,7 +457,7 @@ describe("given the scrape loops", () => {
           renderScrapeLoop(scrapeKind(a, b), variation, rate, x);
           const label = `${name}: ${a} on ${b}, variation ${variation}`;
           expect(bandShare(x, rate, 4000, Infinity), `${label}: share over 4 kHz`).toBeLessThanOrEqual(0.2);
-          if (name !== "scratch") expect(bandShare(x, rate, 0, 250), `${label}: share under 250 Hz`).toBeGreaterThanOrEqual(0.15);
+          if (name !== "scratch") expect(bandShare(x, rate, 0, 120), `${label}: share under 120 Hz`).toBeLessThanOrEqual(0.06);
           centroids[name]!.push(centroidOf(x, rate));
         }
       }
@@ -495,6 +495,71 @@ describe("given the scrape loops", () => {
       expect(rmsOf(x), `${a}/${b}: rms`).toBeGreaterThan(0.02);
       const seam = Math.abs(x[x.length - 1]! - x[0]!);
       expect(seam, `${a}/${b}: step at the seam against the loop's rms`).toBeLessThan(rmsOf(x) * 6);
+    }
+  });
+});
+
+describe("given a scrape by surface pair", () => {
+  const rate = BANK_RATE;
+
+  /** The shares of a pair's loop under 320 Hz, at 320-1000, 1000-3000 and over 3 kHz, per variation. */
+  function shares(a: SoundMat, b: SoundMat, variation: number): readonly [number, number, number, number] {
+    const x = new Float32Array(scrapeSamples(rate));
+    renderScrapeLoop(scrapeKind(a, b), variation, rate, x);
+    return [bandShare(x, rate, 0, 320), bandShare(x, rate, 320, 1000), bandShare(x, rate, 1000, 3000), bandShare(x, rate, 3000, Infinity)];
+  }
+
+  it("when metal scrapes asphalt, metal, gravel, dirt and grass, then each pair has its own spectrum: asphalt's grind holds a third at 320-1000 Hz, metal on metal over a fifth over 3 kHz, loose ground's crunch 15% under 320 Hz and 5% over 3 kHz, and grass's rustle over 40% over 3 kHz and under 15% under 1 kHz", () => {
+    for (let variation = 0; variation < SCRAPE_VARIATIONS; variation++) {
+      const [asphalt, steel, gravel, dirt, grass] = [shares("steel", "asphalt", variation), shares("steel", "steel", variation), shares("steel", "gravel", variation), shares("steel", "dirt", variation), shares("steel", "grass", variation)];
+      expect(asphalt[1], `asphalt ${variation}: share at 320-1000 Hz`).toBeGreaterThanOrEqual(0.33);
+      expect(steel[3], `steel ${variation}: share over 3 kHz`).toBeGreaterThanOrEqual(0.2);
+      expect(steel[1], `steel ${variation}: share at 320-1000 Hz`).toBeLessThanOrEqual(0.25);
+      for (const loose of [gravel, dirt]) {
+        expect(loose[0], `loose ground ${variation}: share under 320 Hz`).toBeGreaterThanOrEqual(0.15);
+        expect(loose[3], `loose ground ${variation}: share over 3 kHz`).toBeGreaterThanOrEqual(0.05);
+      }
+      expect(grass[3], `grass ${variation}: share over 3 kHz`).toBeGreaterThanOrEqual(0.4);
+      expect(grass[0] + grass[1], `grass ${variation}: share under 1 kHz`).toBeLessThanOrEqual(0.15);
+    }
+  });
+
+  it("when every pair of those surfaces is compared, then no two share a loop kind but metal on gravel and on dirt, and their centroids are at least a quarter octave apart", () => {
+    const pairs = [["steel", "asphalt"], ["steel", "steel"], ["steel", "gravel"], ["steel", "grass"]] as const;
+    expect(new Set(pairs.map(([a, b]) => scrapeKind(a, b))).size).toBe(4);
+    expect(scrapeKind("steel", "dirt")).toBe(scrapeKind("steel", "gravel"));
+    const quarter = 2 ** 0.25;
+    const centroids = pairs.map(([a, b]) => {
+      const x = new Float32Array(scrapeSamples(rate));
+      renderScrapeLoop(scrapeKind(a, b), 0, rate, x);
+      return centroidOf(x, rate);
+    });
+    for (let i = 0; i < centroids.length; i++) {
+      for (let j = i + 1; j < centroids.length; j++) expect(Math.max(centroids[i]!, centroids[j]!) / Math.min(centroids[i]!, centroids[j]!), `${pairs[i]!.join("/")} against ${pairs[j]!.join("/")}`).toBeGreaterThanOrEqual(quarter);
+    }
+  });
+});
+
+describe("given a car dragged along the ground", () => {
+  /** A panel (fibreglass) or steel dragged on `b` at `speed` for a second and a half, called each frame, heard through the sound's gain and lowpass; the last second. */
+  function dragged(a: SoundMat, b: SoundMat, speed: number): Float32Array {
+    const { ctx, sound } = recorded();
+    for (let frame = 0; frame < 90; frame++) {
+      ctx.currentTime = frame / FRAME_HZ;
+      sound.scrape(1, speed, 0.6, 5, 0, 0, a, b);
+      sound.frame(1 / FRAME_HZ, 0, 0, 0);
+    }
+    return mixRecording(ctx, 1, BANK_RATE, 0.5);
+  }
+
+  it("when a panel is dragged over asphalt and steel over dirt at 4, 9 and 15 m/s, then at most 4% of the sound is under 60 Hz, 10% under 120 Hz and 50% under 320 Hz: no sub-bass static the length of the drag", () => {
+    for (const [a, b] of [["fibreglass", "asphalt"], ["steel", "dirt"]] as const) {
+      for (const speed of [4, 9, 15]) {
+        const x = dragged(a, b, speed);
+        expect(bandShare(x, BANK_RATE, 0, 60), `${a} on ${b} at ${speed} m/s: share under 60 Hz`).toBeLessThanOrEqual(0.04);
+        expect(bandShare(x, BANK_RATE, 0, 120), `${a} on ${b} at ${speed} m/s: share under 120 Hz`).toBeLessThanOrEqual(0.1);
+        expect(bandShare(x, BANK_RATE, 0, 320), `${a} on ${b} at ${speed} m/s: share under 320 Hz`).toBeLessThanOrEqual(0.5);
+      }
     }
   });
 });

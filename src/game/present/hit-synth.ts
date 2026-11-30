@@ -65,7 +65,7 @@ export function hash32(a: number, b: number): number {
 }
 
 /** xorshift32: the same sequence in every browser and in node. */
-class Rng {
+export class Rng {
   private state: number;
   constructor(seed: number) {
     this.state = seed >>> 0 || 1;
@@ -256,7 +256,7 @@ function onePole(hz: number, rate: number): number {
 }
 
 /** Damped sine bursts at `hz` from sample `at`: r^n sin(wn) by recurrence, the same decay everywhere. */
-function ringAt(out: Float32Array, rate: number, at: number, hz: number, amp: number, tau: number): void {
+export function ringAt(out: Float32Array, rate: number, at: number, hz: number, amp: number, tau: number): void {
   if (hz >= rate * TOP_SHARE || at >= out.length) return;
   const decay = Math.exp(-1 / (tau * rate));
   const w = (2 * Math.PI * hz) / rate;
@@ -274,7 +274,8 @@ function ringAt(out: Float32Array, rate: number, at: number, hz: number, amp: nu
   }
 }
 
-function noiseBand(out: Float32Array, rate: number, t0: number, dur: number, lo: number, hi: number, amp: number, tau: number, rng: Rng, rough: number): void {
+/** Band-limited noise of `dur` s from `t0` into `out`, decaying with `tau`, its level fluttering by `rough` (0 steady). */
+export function noiseBand(out: Float32Array, rate: number, t0: number, dur: number, lo: number, hi: number, amp: number, tau: number, rng: Rng, rough: number): void {
   const at = Math.floor(t0 * rate);
   const n = Math.min(out.length - at, Math.floor(dur * rate));
   const high = onePole(hi, rate);
@@ -298,7 +299,8 @@ function noiseBand(out: Float32Array, rate: number, t0: number, dur: number, lo:
   }
 }
 
-function thump(out: Float32Array, rate: number, t0: number, from: number, to: number, glide: number, tau: number, amp: number): void {
+/** A sine falling from `from` to `to` Hz (glide time constant `glide`) and dying with `tau`, from `t0`. */
+export function thump(out: Float32Array, rate: number, t0: number, from: number, to: number, glide: number, tau: number, amp: number): void {
   const at = Math.floor(t0 * rate);
   const n = Math.min(out.length - at, Math.ceil(tau * rate * 7));
   let phase = 0;
@@ -310,7 +312,8 @@ function thump(out: Float32Array, rate: number, t0: number, from: number, to: nu
   }
 }
 
-function chirp(out: Float32Array, rate: number, t0: number, from: number, to: number, dur: number, amp: number): void {
+/** A sine sweeping `from` to `to` Hz over `dur` s from `t0` under a smooth envelope. */
+export function chirp(out: Float32Array, rate: number, t0: number, from: number, to: number, dur: number, amp: number): void {
   const at = Math.floor(t0 * rate);
   const n = Math.min(out.length - at, Math.floor(dur * rate));
   let phase = 0;
@@ -420,7 +423,7 @@ const PAIR_LEVEL_FLOOR = 0.35;
 const PAIR_LEVEL_SPAN = 0.65;
 
 /** Levels `out` to peak `level` and fades its end; `squash` (a share of the peak, 0 for none) first rounds off the loudest peaks: a car's crash is squashed so that its strongest few milliseconds (the sub note, the boom and the first bursts landing together) do not set a peak the rest of it cannot reach. */
-function finish(out: Float32Array, rate: number, level: number, squash: number): void {
+export function finish(out: Float32Array, rate: number, level: number, squash: number): void {
   let peak = 0;
   for (let i = 0; i < out.length; i++) peak = Math.max(peak, Math.abs(out[i]!));
   if (squash > 0 && peak > 0) {
@@ -544,6 +547,9 @@ interface ScrapeSpec {
 
 const NO_STICK = { count: 0, lo: 0, hi: 0, tau: 0, level: 0 } as const;
 
+/** The band (Hz) of a sliding sound's low body: nothing under it, where a loop's noise ran as a sub-bass "static" the length of a drag. */
+const RUMBLE_BAND = [220, 480] as const;
+
 const SCRAPE: Record<number, ScrapeSpec> = {
   [KIND_GRIND]: { bed: [250, 1700, 0.25], flutter: 0.8, rumble: 0.45, stick: NO_STICK, grit: { rate: 120, lo: 500, hi: 1500, level: 0.3 }, cutoff: 4500, gain: 0.55 },
   [KIND_CRUNCH]: { bed: [150, 1000, 0.2], flutter: 0.6, rumble: 0.5, stick: NO_STICK, grit: { rate: 300, lo: 1000, hi: 3500, level: 0.6, burst: true }, cutoff: 6000, gain: 0.42 },
@@ -601,7 +607,7 @@ export function renderScrapeLoop(kind: ScrapeKind, variation: number, rate: numb
   const n = out.length;
   const pass = new Float32Array(n * 2);
   noiseBand(pass, rate, 0, 2 * SCRAPE_SECONDS, spec.bed[0], spec.bed[1], spec.bed[2], 1e9, rng, spec.flutter);
-  if (spec.rumble > 0) noiseBand(pass, rate, 0, 2 * SCRAPE_SECONDS, 50, 320, spec.rumble, 1e9, rng, 0.8);
+  if (spec.rumble > 0) noiseBand(pass, rate, 0, 2 * SCRAPE_SECONDS, RUMBLE_BAND[0], RUMBLE_BAND[1], spec.rumble, 1e9, rng, 0.8);
   for (let i = 0; i < n; i++) out[i] = pass[n + i]!;
   const tail = new Float32Array(n * 2);
   const { stick, grit: pits } = spec;

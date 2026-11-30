@@ -61,15 +61,28 @@ const BARRIER_REACH = hypot2(BARRIER_HALF.x, BARRIER_HALF.z);
  * browser; a production build has one copy).
  */
 export const HIT_DV = 4;
+/** Body hits a frame the audio can take. */
+export const BODY_HIT_LOG = 8;
 /** His torso centre this near (m) the ground: he has touched down (lying, it rests at 0.1–0.3 m; thrown, it is over 0.5 m). */
 export const GROUND_REACH = 0.45;
 
 /** The stepping layer: one frame's physics and draw (`stepWorld`), its sleep test, which cars need a proxy, and the skin and settling that run after each step. */
 export abstract class RagdollStepper extends RagdollPool {
+  /** The hits the skin gave since the audio last took them (`bodyHits` of them: x, y, z, speed change each): the skin's give is the hit's own record. */
+  readonly bodyHitLog = new Float32Array(BODY_HIT_LOG * 4);
+  bodyHits = 0;
   /** A thrown dummy (live, not the player's walker) is out. */
   private thrownOut(): boolean {
     for (const d of this.dolls) if (d.live && !d.driven) return true;
     return false;
+  }
+
+  /** The part `body` just hit something, changing speed by `change` m/s: kept for the audio (`bodyHitLog`) until it takes it; a frame's worth past `BODY_HIT_LOG` is dropped. */
+  private noteBodyHit(body: Doll["bodies"][number], change: number): void {
+    if (this.bodyHits >= BODY_HIT_LOG) return;
+    const o = this.bodyHits++ * 4;
+    readTranslation(body, this.bodyHitLog, o);
+    this.bodyHitLog[o + 3] = change;
   }
 
   /** Before the walkers are controlled each frame: bodies that meet are judged (`RagdollThrower.meetWalkers`). */
@@ -299,10 +312,12 @@ export abstract class RagdollStepper extends RagdollPool {
       readLinvel(d.bodies[k]!, _lin, 0);
       const i = o + 4 * k;
       const fresh = this.vel[i + 3] === 3;
-      const jump = !fresh && hypot3(_lin[0]! - this.vel[i]!, _lin[1]! - this.vel[i + 1]!, _lin[2]! - this.vel[i + 2]!) > HIT_DV;
+      const change = fresh ? 0 : hypot3(_lin[0]! - this.vel[i]!, _lin[1]! - this.vel[i + 1]!, _lin[2]! - this.vel[i + 2]!);
+      const jump = change > HIT_DV;
       if (jump && this.vel[i + 3] === 0) {
         give(d.bodies, k);
         gave = true;
+        this.noteBodyHit(d.bodies[k]!, change);
       }
       this.vel[i] = _lin[0]!;
       this.vel[i + 1] = _lin[1]!;
