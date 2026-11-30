@@ -316,14 +316,14 @@ export class MotorSound {
   private fadeOut(slot: number, now: number): void {
     this.voices[slot]!.gain.gain.setTargetAtTime(0, now, SWAP_FADE_S / 4);
     this.gainOn[slot] = 0;
-    this.fadeLeftS[slot] = SWAP_FADE_S;
+    this.fadeLeftS[slot] = SWAP_FADE_S + MAX_DOPPLER_DELAY_S;
   }
 
   /** The fade-out is over: the voice is silent and free; it takes whichever car the pool holds in the slot next. It keeps its tuning, so a car of the same class and damage tone posts nothing. */
   private retire(slot: number, now: number): void {
     this.voiced[slot] = -1;
     this.fresh[slot] = 1;
-    // Its delay line still holds the old car's sound: the next car's delay starts from 0, reading the silent tail the fade left.
+    // The fade and the hold after it (as long as the longest delay) left its delay line only silence: the next car's delay jumps to its distance and reads that.
     this.delays[slot]!.restart();
     this.voices[slot]!.rpm.setValueAtTime(0, now);
     this.rpmCut[slot] = 1;

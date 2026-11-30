@@ -280,25 +280,26 @@ export function dopplerDelay(distance: number): number {
 /** The fastest a delay moves (s per s): a car closing at 30 m/s moves it 0.09, so only a jump of distance (a camera cut, a car newly followed) reaches this and is spread over time instead of heard as a pitch swing or a backwards read. */
 const DELAY_SLEW = 0.3;
 
-/** One voice's delay line, driven a tick at a time: the line's `delayTime` follows the distance's delay at no more than `DELAY_SLEW`, and a line that takes a new source starts from 0 (`restart`), when it is silent, so it never replays the old source from its buffer. Remembers what it last wrote so a ramp is anchored where it began and a delay that did not move writes nothing. */
+/** One voice's delay line, driven a tick at a time: the line's `delayTime` follows the distance's delay at no more than `DELAY_SLEW`, and a line that takes a new source (`restart`) jumps straight to its target delay: its owner holds the line's input silent for `MAX_DOPPLER_DELAY_S` first, so the jump reads only silence and the new car arrives `delay` late, as sound does. Remembers what it last wrote so a ramp is anchored where it began and a delay that did not move writes nothing. */
 export class DopplerDelay {
   private last = 0;
   /** The audio time the last write ends at; negative: the line starts over. */
   private end = -1;
 
-  /** The next source is another one: the line starts over from 0 at its next `step`. */
+  /** The next source is another one: the line jumps to its delay at its next `step`. */
   restart(): void {
     this.end = -1;
   }
 
   /** Moves `param` toward the delay of `distance` m over the tick from `now`. */
   step(param: AudioParam, distance: number, tick: number, now: number): void {
-    if (this.end < 0) {
-      param.setValueAtTime(0, now);
-      this.last = 0;
-      this.end = now;
-    }
     const want = dopplerDelay(distance);
+    if (this.end < 0) {
+      param.setValueAtTime(want, now);
+      this.last = want;
+      this.end = now;
+      return;
+    }
     const reach = DELAY_SLEW * tick;
     const to = want > this.last + reach ? this.last + reach : want < this.last - reach ? this.last - reach : want;
     if (to === this.last) return;

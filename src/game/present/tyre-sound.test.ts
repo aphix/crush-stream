@@ -268,20 +268,17 @@ describe("given a car that is not the focus car", () => {
     expect(squeals(tyres).every((level) => level > 0)).toBe(true);
   });
 
-  it("when another car's tyres are heard, then their voice starts its delay at 0 and ramps to the car's distance over 343 m/s, and the focus voice does the same for its distance from the camera", () => {
+  it("when another car's tyres are heard, then their voice sets its delay to the car's distance over 343 m/s when it takes the car and never ramps it from 0, and the focus voice does the same for its distance from the camera", () => {
     const cars = [carAt(0), carAt(8)];
     const wheels = wheelsOf([ASPHALT, SHOVED]);
     const tyres = heardBy(cars, wheels);
-    // A voice is placed at its car a frame after it takes it: the third frame ramps the second voice.
-    tyres.frame(1, cars, cars[0]!, false, LISTENER_AT as unknown as THREE.Camera, wheels, true);
     for (const v of [0, 1]) {
       const at = tyres["voices"][v]!.positional.position;
       const distance = Math.hypot(at.x, at.y, at.z);
       const aimed = delayed(tyres["voices"][v]!.delay.delayTime);
       expect(aimed.sets, `voice ${v}: one start, when it took the car`).toHaveLength(1);
-      expect(aimed.sets[0]![0], `voice ${v}: the start (s)`).toBe(0);
-      expect(aimed.ramps, `voice ${v}: one ramp, the tick after`).toHaveLength(1);
-      expect(aimed.ramps[0]![0], `voice ${v}: the ramp (s)`).toBeCloseTo(distance / SPEED_OF_SOUND, 9);
+      expect(aimed.sets[0]![0], `voice ${v}: the start (s)`).toBeCloseTo(distance / SPEED_OF_SOUND, 9);
+      expect(aimed.ramps, `voice ${v}: no ramp`).toHaveLength(0);
     }
   });
 
@@ -315,13 +312,15 @@ describe("given a car that is not the focus car", () => {
     run(wheelsOf([ASPHALT, ASPHALT, SHOVED]), 1 / 30);
     expect(voice(tyres, 1).car, "still the first car while it fades").toBe(1);
     expect(voice(tyres, 1).squeal, "faded out").toBe(0);
-    run(wheelsOf([ASPHALT, ASPHALT, SHOVED]), 0.3);
+    run(wheelsOf([ASPHALT, ASPHALT, SHOVED]), 0.2);
+    expect(voice(tyres, 1).car, "still silent and holding the first car while its line empties").toBe(1);
+    run(wheelsOf([ASPHALT, ASPHALT, SHOVED]), 0.4);
     const holders = [1, 2].filter((v) => voice(tyres, v).car === 2);
     expect(holders.length, "then a voice holds the new car").toBe(1);
     expect(voice(tyres, holders[0]!).squeal, "and squeals at it").toBeGreaterThan(0);
   });
 
-  it("when a voice's car stops marking and another's starts, then its delay stays where it was through the fade and starts over from 0 once the new car is taken", () => {
+  it("when a voice's car stops marking and another's starts, then its delay stays where it was through the fade and the hold, and jumps to the new car's distance once it is taken", () => {
     const cars = [carAt(0), carAt(8), carAt(10)];
     const context = fakeContext();
     const tyres = new TyreSound(context, node() as unknown as AudioNode, fakeListener(context), cars.length);
@@ -334,9 +333,12 @@ describe("given a car that is not the focus car", () => {
     const before = [aimed.sets.length, aimed.ramps.length];
     run(wheelsOf([ASPHALT, ASPHALT, SHOVED]), 0.07);
     expect(firstMismatch([aimed.sets.length, aimed.ramps.length], before), "the delay writes through the fade").toBeUndefined();
-    run(wheelsOf([ASPHALT, ASPHALT, SHOVED]), 0.3);
+    run(wheelsOf([ASPHALT, ASPHALT, SHOVED]), 0.2);
+    expect(firstMismatch([aimed.sets.length, aimed.ramps.length], before), "the delay writes through the hold").toBeUndefined();
+    run(wheelsOf([ASPHALT, ASPHALT, SHOVED]), 0.4);
     expect(aimed.sets.length, "one start once the new car is taken").toBe(before[0]! + 1);
-    expect(aimed.sets.at(-1)![0], "from 0").toBe(0);
+    const at = tyres["voices"][1]!.positional.position;
+    expect(aimed.sets.at(-1)![0], "at the new car's distance").toBeCloseTo(Math.hypot(at.x, at.y, at.z) / SPEED_OF_SOUND, 9);
   });
 
   it("when a quiet car holds a voice and a car twice as loud lays marks while the other voices are held, then the loud car takes it after the handover", () => {

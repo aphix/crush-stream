@@ -20,8 +20,8 @@ const DROP_M = 0.3;
 const BUFFER_S = 2;
 /** Tyre voices: the focus car's, always, and the loudest others' (a car shoved sideways lays marks and squeals as the player's does). */
 const VOICES = 3;
-/** A voice that is to take another car fades its own out this long (s) first. */
-const HANDOVER_S = 0.1;
+/** A voice that is to take another car fades its own out (0.1 s), then holds its line's input silent for the longest delay, this long (s) in all, first: the new car's delay jumps to its distance and reads only silence. */
+const HANDOVER_S = 0.1 + MAX_DOPPLER_DELAY_S;
 /** A car whose tyres score under this (level times the distance's gain) is not given a voice. */
 const SCORE_MIN = 0.02;
 /** A car that is not held takes a voice from the car that holds it when it scores this many times as much. */
@@ -129,7 +129,7 @@ class TyreVoice {
     return [gain, band];
   }
 
-  /** The Doppler delay for car `car` at `distance` m (`DopplerDelay`): its slope is the distance's change, so a car passing by is heard shifted up and then down. A new car starts the line from 0. */
+  /** The Doppler delay for car `car` at `distance` m (`DopplerDelay`): its slope is the distance's change, so a car passing by is heard shifted up and then down. A new car jumps the line to its delay. */
   delayTo(car: number, distance: number, tick: number, now: number): void {
     if (car !== this.delayCar) {
       this.delayCar = car;
@@ -224,7 +224,12 @@ export class TyreSound {
     for (let c = 0; c < n; c++) this.measure(c, cars[c]!, wheels, cars[c] === priority, eye[12]!, eye[13]!, eye[14]!);
     this.assign(n, priority === null ? -1 : cars.indexOf(priority), tick);
     const now = this.context.currentTime;
-    for (let v = 0; v < VOICES; v++) this.aim(this.voices[v]!, cars, n, tick, now, eye);
+    for (let v = 0; v < VOICES; v++) {
+      const voice = this.voices[v]!;
+      // A voice that just took a car is placed at it before it is aimed: its delay jumps to the distance it reads from its place.
+      if (voice.car >= 0 && voice.car < cars.length) this.place(voice, cars[voice.car]!, firstPerson && cars[voice.car] === priority, camera);
+      this.aim(voice, cars, n, tick, now, eye);
+    }
   }
 
   /** Car `c`'s levels from its four wheel slots, and the score it competes for a voice with: its tyres' loudness times the distance's gain, 0 beyond the engines' range (the focus car is exempt). */
