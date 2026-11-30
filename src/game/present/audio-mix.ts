@@ -22,7 +22,7 @@ export function engineBusGain(volume: number): number {
 
 /**
  * Master chain: an EQ, then a gentle glue compressor (2:1, wide soft knee), a peak limiter, then a ceiling no sample passes. A browser
- * compressor adds make-up gain (about +3.6 dB for `MASTER_GLUE`), which `GLUE_TRIM` takes back so the glue changes dynamics, not loudness.
+ * compressor adds make-up gain (about +3.6 dB for `MASTER_GLUE`), of which `GLUE_TRIM` takes back 4.7 dB: the master is net 1.1 dB quieter.
  */
 export const MASTER_GLUE = { threshold: -12, knee: 12, ratio: 2, attack: 0.02, release: 0.3 } as const;
 /** The trim sits 1.1 dB under the make-up gain's 3.6 (0.66) and the limiter threshold 0.6 dB under -3: the worst case's first transient gets through the limiter's attack, so only less level into it holds the peak under the ceiling. */
