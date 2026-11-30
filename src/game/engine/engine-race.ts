@@ -407,6 +407,8 @@ export class RaceDirector extends RaceHudLayer {
       snap.campaign = this.campaign.snapshot();
       snap.standings = this.menu === "standings";
     }
+    const grid = s.phase === "grid" || s.phase === "countdown";
+    for (const c of snap.cars) c.rev = grid && this.entrants[c.id] ? Math.round(Math.min(1, this.gridPedal(c.id)) * 10) / 10 : 0;
     return snap;
   }
 
@@ -436,6 +438,13 @@ export class RaceDirector extends RaceHudLayer {
   /** Per car id, its `progress` in the host's last message and the m/s it grew at since the one before (0 for a car not racing): `advanceClock` runs the distance bar on at that rate. */
   private readonly heardProgress: number[] = [];
   private readonly progressRate: number[] = [];
+  /** Per car id, the grid pedal (0-1) its driver held in the host's last message. */
+  private readonly heardRev: number[] = [];
+
+  /** Netplay client: the grid pedal (0-1) car `id`'s driver held in the host's last message; 0 for a car it said nothing of, or a race that is not the host's. */
+  heardPedal(id: number): number {
+    return this.mirrored ? (this.heardRev[id] ?? 0) : 0;
+  }
 
   /**
    * Netplay client: the host streams only what changes by event (`raceKey`), so what changes every tick runs on here (`dt` s) until the
@@ -490,6 +499,7 @@ export class RaceDirector extends RaceHudLayer {
       const rate = fresh || was === undefined || c.status !== "racing" || dtHeard <= 0 ? 0 : (c.progress - was) / dtHeard;
       this.progressRate[c.id] = Math.min(MAX_PROGRESS_RATE, Math.max(0, rate));
       this.heardProgress[c.id] = c.progress;
+      this.heardRev[c.id] = typeof c.rev === "number" ? Math.min(1, Math.max(0, c.rev)) : 0;
     }
     this.credit(this.session);
     this.pack = snap.pack;

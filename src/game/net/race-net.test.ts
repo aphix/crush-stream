@@ -4,7 +4,7 @@ import { FRAME, frame, makeWorld, type World } from "../world/race-world.test-ut
 import type { RaceHudRow } from "../match/types.ts";
 import { SURVIVAL } from "../match/survival.ts";
 import { shortenBustHold } from "../world/survival-run.test-util.ts";
-import { raceKey, readRace, writeRace } from "./codec.ts";
+import { raceKey, readRace, writeRace, type RaceNetState } from "./codec.ts";
 import { must } from "../kernel/must.test-util.ts";
 
 afterEach(() => setGround(null));
@@ -81,6 +81,38 @@ describe("given a host race on the oval with three AI cars, the host player Ann,
     const snap = host.race.snapshot()!;
     expect(snap.cars.find((c) => c.id === 2)!.status, "the peer's respawn request reached the rules").toBe("respawning");
     expect(snap.cars.find((c) => c.id === 0)!.status, "the paused host's own request is ignored").toBe("racing");
+    host.race.exit();
+  });
+
+  // mutation: sed -i 's/Math.round(Math.min(1, this.gridPedal(c.id)) \* 10) \/ 10/0/' src/game/engine/engine-race.ts
+  it("when the peer holds its pedal on the grid, then the host's race rows carry it for that car alone, a client hears it, and it reads 0 once the pedal is let go or the race is on", () => {
+    const host = hostRace(new Map([[2, "Zed"]]));
+    const client = clientOf(host, 1);
+    const message = (): RaceNetState | null => readRace(writeRace({ lobby: null, trackId: "oval", look: 0, gate: null, next: null, snap: host.race.snapshot() }));
+    const pedal = (throttle: number): void => host.race.setRemoteInput(2, { throttle, steer: 0, brake: 0, ebrake: false, boost: false });
+    const keyOf = (): string => {
+      const wire = message();
+      must(wire, "the message decodes");
+      return raceKey(wire);
+    };
+    const heard = (): number[] => {
+      const wire = message();
+      must(wire?.snap, "the message decodes");
+      client.race.applySnapshot(wire.snap, 1);
+      return [0, 1, 2, 3].map((id) => client.race.heardPedal(id));
+    };
+    expect(host.race.phase, "the grid").toBe("grid");
+    expect(heard(), "nobody holds a pedal").toEqual([0, 0, 0, 0]);
+    const idle = keyOf();
+    pedal(1);
+    expect(heard(), "Zed holds the pedal").toEqual([0, 0, 1, 0]);
+    expect(keyOf(), "a held pedal changes what the host sends").not.toBe(idle);
+    pedal(0);
+    expect(heard(), "the pedal is let go").toEqual([0, 0, 0, 0]);
+    pedal(1);
+    const state = { acc: 0 };
+    for (let k = 0; k < 60 * 6 && host.race.phase !== "racing"; k++) frame(host, state);
+    expect(heard(), "racing: no grid revs").toEqual([0, 0, 0, 0]);
     host.race.exit();
   });
 });

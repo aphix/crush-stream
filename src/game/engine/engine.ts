@@ -1361,7 +1361,7 @@ export class CrashEngine extends EngineGarage {
         if (!this.net.client) this.maybePreSlowmo(wallDt);
         easeTimeScale(this.clock, wallDt);
         simDt = wallDt * this.clock.timeScale * this.cine.timeWarp;
-        if (this.net.client) this.easeOwnGridRev(simDt);
+        if (this.net.client) this.easeGridRevs(simDt);
         if (!this.net.client) {
           let fineNeeded = false;
           for (let i = 0; i < cars.length; i++) if (cars[i]!.deform.massActive && cars[i]!.deform.crushing) fineNeeded = true;
@@ -1623,14 +1623,18 @@ export class CrashEngine extends EngineGarage {
     return px >= LOD_SMALL_PX ? 1 : px >= LOD_TINY_PX ? 2 : 4;
   }
 
-  /** A guest's own car revs from its local pedal before green (no wire: the host's easing would come back a round trip and an interpolation window late); other cars it draws stay at idle. */
-  private easeOwnGridRev(dt: number): void {
+  /** A guest's grid revs: its own car from its local pedal, the others from the host's race rows (`heardPedal`); idle off the grid. */
+  private easeGridRevs(dt: number): void {
     const own = this.net.ownCar;
-    const car = this.live()[own];
-    if (!car) return;
+    const cars = this.live();
     const p = this.race.phase;
-    const held = (p === "grid" || p === "countdown") && car.driverOut === null && this.seat.mode === "drive" && this.seat.carIndex === own;
-    car.gridRev = stepGridRev(car.gridRev, held ? this.seat.intent.gas : 0, dt);
+    const grid = p === "grid" || p === "countdown";
+    for (let i = 0; i < cars.length; i++) {
+      const car = cars[i]!;
+      let pedal = 0;
+      if (grid && car.driverOut === null) pedal = i !== own ? this.race.heardPedal(i) : this.seat.mode === "drive" && this.seat.carIndex === own ? this.seat.intent.gas : 0;
+      car.gridRev = stepGridRev(car.gridRev, pedal, dt);
+    }
   }
 
   private maybePreSlowmo(wallDt: number): void {
