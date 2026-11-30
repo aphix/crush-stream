@@ -206,8 +206,8 @@ describe("given a two-car network snapshot with every field filled in", () => {
       for (let k = 0; k < 3; k++) expect(b.parts.wheels[i * 7 + k]).toBe(Math.fround(a.parts.wheels[i * 7 + k]!));
       for (let k = 3; k < 7; k++) expect(Math.abs(b.parts.wheels[i * 7 + k]! - a.parts.wheels[i * 7 + k]!)).toBeLessThanOrEqual(Q.quat);
     }
-    // 17-byte header, 31-byte poses (body, meter, spin, grid revs, pose), a 688-byte wreck (its impact block is 12 numbers of 2 bytes, its load crush 10, its paint's stroke count 1) with 20 more per loose wheel (2): a loose part's pose is not sent.
-    expect(w.off).toBe(17 + 31 + (688 + 20 * 2) + 31);
+    // 17-byte header, 30-byte poses (body, meter, spin, pose), a 688-byte wreck (its impact block is 12 numbers of 2 bytes, its load crush 10, its paint's stroke count 1) with 20 more per loose wheel (2): a loose part's pose is not sent.
+    expect(w.off).toBe(17 + 30 + (688 + 20 * 2) + 30);
   });
 });
 
@@ -234,29 +234,6 @@ describe("given a host car whose driven wheels spin ahead of the body", () => {
       readSnapshot(new Reader().reset(w.done()), got, layout);
       drawSnapshots([got], [1], [], [client], 5, 1 / FRAME_HZ, { setVaporized: () => {}, clearScene: () => {} }, -1);
       expect(Math.abs(client.drive.spinSpeed - testCase.expected), `spin ${testCase.spin} drew as ${client.drive.spinSpeed}`).toBeLessThanOrEqual(0.125 + 1e-9);
-    }
-  });
-});
-
-describe("given a host car whose driver holds the pedal on the grid", () => {
-  // mutation: sed -i 's/^  f.rev = car.gridRev;/  f.rev = 0;/' src/game/net/car-pose.ts
-  it("when its pose crosses the wire and a client car draws it, then the client's grid revs are the host's within a wire step, and a pedal past full reads as full", () => {
-    const host = makeCar();
-    const layout = carLayout(host);
-    const s = makeSnapshot();
-    ensureFrames(s, 1, layout);
-    s.count = 1;
-    s.time = 5;
-    const client = makeCar();
-    for (const [held, expected] of [[0.37, 0.37], [0, 0], [1.4, 1]] as const) {
-      host.gridRev = held;
-      readCarPose(host, s.cars[0]!);
-      const w = new Writer();
-      writeSnapshot(w, s, layout);
-      const got = makeSnapshot();
-      readSnapshot(new Reader().reset(w.done()), got, layout);
-      drawSnapshots([got], [1], [], [client], 5, 1 / FRAME_HZ, { setVaporized: () => {}, clearScene: () => {} }, -1);
-      expect(Math.abs(client.gridRev - expected), `pedal ${held} drew as ${client.gridRev}`).toBeLessThanOrEqual(0.5 / 255 + 1e-9);
     }
   });
 });

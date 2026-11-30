@@ -157,4 +157,24 @@ describe("given the real engine in a race on the oval, the player's car held on 
     expect(spun, "the most the driven wheels ran ahead of the body (m/s)").toBe(0);
     expect(car.velocity.length(), "the car's speed a quarter second after green (m/s)").toBeGreaterThan(3);
   });
+
+  // mutation: sed -i '/^        if (this.net.client) this.easeOwnGridRev(simDt);/d' src/game/engine/engine.ts
+  it("when this machine is a guest and its gas is held for half a second of the countdown, then its own car's dial reads at least 0.7 from the local pedal with no snapshot carrying it, and a rival's car stays at idle", () => {
+    intoCountdown(0.2);
+    const net = rig.engine["net"];
+    const rival = rig.cars()[1]!;
+    own().gridRev = 0;
+    Object.defineProperty(net, "role", { value: "client", configurable: true, writable: true });
+    net["car"] = race().self;
+    try {
+      rig.engine["keys"].add("KeyW");
+      rig.run(REV_S);
+      rig.engine["keys"].delete("KeyW");
+      expect(race().phase, "still counting down").toBe("countdown");
+      expect(needle(), "the dial under the held pedal").toBeGreaterThanOrEqual(REVVED_AT_LEAST);
+      expect(rival.gridRev, "a car it draws of another").toBe(0);
+    } finally {
+      Object.defineProperty(net, "role", { value: "off", configurable: true, writable: true });
+    }
+  });
 });

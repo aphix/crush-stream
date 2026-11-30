@@ -70,7 +70,6 @@ export function drawSnapshots(
     );
     car.angular.set(0, fa.wy + (fb.wy - fa.wy) * u, 0);
     car.drive.spinSpeed = fa.spin + (fb.spin - fa.spin) * u;
-    car.gridRev = fa.rev + (fb.rev - fa.rev) * u;
     car.speed = car.velocity.length();
     car.crashed = fa.crashed;
     car.refreshBasis();
