@@ -81,12 +81,12 @@ function musicStem(seconds: number): Float32Array {
 /** An equal-power `PannerNode` sends cos(pi/4) to each channel for a source straight ahead: the engines', tyres', hits' and glass's buses all sit behind one. */
 const PANNER_CENTRE = Math.SQRT1_2;
 
-/** A bus's reference sound: what it is, and its level (peak, and the loudest 400 ms RMS, dBFS) at its default slider, before the master chain. */
-export type BusReading = { bus: string; sound: string; peakDb: number; momentaryDb: number };
+/** A bus's reference sound: what it is, its level (peak, and the loudest 400 ms RMS, dBFS) at its default slider before the master chain, and the sound itself (`samples` at `rate`, scaled by `gain` to that level). */
+export type BusReading = { bus: string; sound: string; peakDb: number; momentaryDb: number; samples: Float32Array; rate: number; gain: number };
 
 /** Each bus's reference sound at `volumes`: the player's sedan at full load, a 20 m/s steel crash, a pane shattering, a full slide with road roar, the open world's bed, the median UI cue, and the stand-in music. */
 export async function busReadings(volumes: Volumes = DEFAULT_VOLUMES): Promise<BusReading[]> {
-  const read = (bus: string, sound: string, x: Float32Array, rate: number, gain: number): BusReading => ({ bus, sound, peakDb: peakDb(x, gain), momentaryDb: momentaryDb(x, rate) + dbOf(gain) });
+  const read = (bus: string, sound: string, x: Float32Array, rate: number, gain: number): BusReading => ({ bus, sound, peakDb: peakDb(x, gain), momentaryDb: momentaryDb(x, rate) + dbOf(gain), samples: x, rate, gain });
   const engine = await renderEngine("sedan", "healthy", 4, (t) => 0.25 + (0.7 * t) / 4);
   const cues = UI_NAMES.map((name) => read("ui", name, renderUi(name), UI_RATE, busGain(volumes.interface, BUS_FULL.ui))).sort((a, b) => a.momentaryDb - b.momentaryDb);
   const median = cues[Math.floor(cues.length / 2)]!;
@@ -105,8 +105,8 @@ export async function busReadings(volumes: Volumes = DEFAULT_VOLUMES): Promise<B
 /** Seconds of the worst-case scene. */
 const WORST_SECONDS = 6;
 
-/** The worst case, every slider up: a pile-up of sixteen 45 m/s hits and six panes shattering over full engines, a full slide, a loud bed, a cue and the music. */
-export async function worstCase(): Promise<{ render: Render; levels: MixLevels; hits: TimedHit[] }> {
+/** The worst case, every slider up: a pile-up of sixteen 45 m/s hits and six panes shattering over full engines, a full slide, a loud bed, a cue and the music. `stems` lets a row mix it again another way. */
+export async function worstCase(): Promise<{ render: Render; levels: MixLevels; hits: TimedHit[]; stems: Stems }> {
   const redline = (): number => 0.95;
   const [player, rivalA, rivalB] = await Promise.all([renderEngine("sedan", "healthy", WORST_SECONDS, redline), renderEngine("muscle", "healthy", WORST_SECONDS, redline), renderEngine("truck", "healthy", WORST_SECONDS, redline)]);
   const n = player.length;
@@ -126,7 +126,7 @@ export async function worstCase(): Promise<{ render: Render; levels: MixLevels; 
   const shatter = await realHit(PANE_SHATTER_IMPULSE, "glass", "glass");
   for (let k = 0; k < 6; k++) mixAt(stems.glass, 2.02 + k * 0.08, shatter);
   mixAt(stems.ui, 2.2, renderUi("wrecked"));
-  return { render: mixDown(stems, hits, levels), levels, hits };
+  return { render: mixDown(stems, hits, levels), levels, hits, stems };
 }
 
 /** BS.1770 K-weighting as two RBJ biquads at the published shelf and highpass corner values: the highpass runs after the shelf. */

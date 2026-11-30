@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
-import { BUS_FULL, busGain, DUCK, duckGain, engineBusGain, musicGain, TRIM_SLIDER, VOICES, type Volumes } from "./audio-mix.ts";
+import { BASS_BRANCH, BUS_FULL, busGain, DUCK, duckGain, engineBusGain, musicGain, TRIM_SLIDER, VOICES, type Volumes } from "./audio-mix.ts";
 import { GameAudio, masterChain, type AmbientScene, type UiName } from "./game-audio.ts";
 import type { HitEvent } from "./hit-sound.ts";
 
@@ -303,10 +303,13 @@ describe("given the UI bus", () => {
   });
 });
 
-/** A node of a recording audio context: what it is, the settings given it, and where it was connected. */
+/** A node of a recording audio context: what it is, the settings given it, and where it was connected (`to` the first, `outs` all). */
 class ChainNode {
   to: ChainNode | null = null;
+  readonly outs: ChainNode[] = [];
   type = "";
+  curve: Float32Array | null = null;
+  oversample = "none";
   readonly frequency = { value: 0 };
   readonly gain = { value: 1 };
   readonly Q = { value: 1 };
@@ -320,27 +323,51 @@ class ChainNode {
     this.kind = kind;
   }
   connect(next: ChainNode): ChainNode {
-    this.to = next;
+    this.to ??= next;
+    this.outs.push(next);
     return next;
   }
 }
 
+/** The master chain built on a recording context: its input. */
+function recordedMaster(): ChainNode {
+  const context = {
+    destination: new ChainNode("destination"),
+    createGain: () => new ChainNode("gain"),
+    createBiquadFilter: () => new ChainNode("biquad"),
+    createDynamicsCompressor: () => new ChainNode("compressor"),
+    createWaveShaper: () => new ChainNode("shaper"),
+  } as unknown as AudioContext;
+  return masterChain(context) as unknown as ChainNode;
+}
+
+const describeNode = (node: ChainNode): string => {
+  if (node.kind === "biquad") return `${node.type} ${node.frequency.value} Hz ${node.gain.value} dB Q ${node.Q.value.toFixed(2)}`;
+  if (node.kind === "compressor") return `compressor ${node.threshold.value} dB ${node.ratio.value}:1`;
+  return node.kind;
+};
+
 describe("given the master chain on a recording context", () => {
   it("when its input is followed to the destination, then the EQ comes first and ahead of the glue compressor: highpass, low-mid dip, air shelf, then glue, trim, limiter, ceiling", () => {
-    const destination = new ChainNode("destination");
-    const context = {
-      destination,
-      createGain: () => new ChainNode("gain"),
-      createBiquadFilter: () => new ChainNode("biquad"),
-      createDynamicsCompressor: () => new ChainNode("compressor"),
-      createWaveShaper: () => new ChainNode("shaper"),
-    } as unknown as AudioContext;
     const path: string[] = [];
-    for (let node: ChainNode | null = masterChain(context) as unknown as ChainNode; node !== null; node = node.to) {
-      if (node.kind === "biquad") path.push(`${node.type} ${node.frequency.value} Hz ${node.gain.value} dB Q ${node.Q.value.toFixed(2)}`);
-      else if (node.kind === "compressor") path.push(`compressor ${node.threshold.value} dB ${node.ratio.value}:1`);
-      else path.push(node.kind);
-    }
+    for (let node: ChainNode | null = recordedMaster(); node !== null; node = node.to) path.push(describeNode(node));
     expect(path).toEqual(["gain", "highpass 28 Hz 0 dB Q -3.01", "peaking 300 Hz -1 dB Q 0.90", "highshelf 10000 Hz 0.8 dB Q 1.00", "compressor -12 dB 2:1", "gain", "compressor -3 dB 20:1", "shaper", "destination"]);
+  });
+
+  it("when the EQ's rumble cut is followed on its second output, then it runs lowpass 100 Hz, drive, a 4x soft curve, highpass 105 Hz, a wet gain 27 dB down, and ends in the glue the dry path ends in", () => {
+    const cut = recordedMaster().to!;
+    expect(cut.outs.length, "the rumble cut feeds the dry EQ and the branch").toBe(2);
+    const branch: ChainNode[] = [];
+    let node: ChainNode = cut.outs[1]!;
+    for (; node.kind !== "compressor"; node = node.to!) branch.push(node);
+    const band = (n: ChainNode): string => (n.kind === "biquad" ? `${n.type} ${n.frequency.value} Hz Q ${n.Q.value.toFixed(2)}` : n.kind);
+    expect(branch.map(band)).toEqual(["lowpass 100 Hz Q -3.01", "gain", "shaper", "highpass 105 Hz Q -3.01", "gain"]);
+    expect(branch[1]!.gain.value, "drive").toBe(BASS_BRANCH.drive);
+    expect(branch[2]!.oversample, "oversample").toBe("4x");
+    expect(branch[2]!.curve?.length, "curve points").toBe(4097);
+    expect(20 * Math.log10(branch[4]!.gain.value), "wet gain (dB)").toBeCloseTo(-27, 6);
+    let dry: ChainNode = cut.outs[0]!;
+    while (dry.kind !== "compressor") dry = dry.to!;
+    expect(node, "the branch ends in the glue").toBe(dry);
   });
 });

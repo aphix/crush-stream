@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { carClass, carGear, carRpm, damageStage, VEHICLE_CLASS_IDS, type VehicleClassId } from "../vehicle/vehicle-classes.ts";
-import { approach, HIGHPASS } from "./audio-mix.ts";
+import { approach, HIGHPASS, LOWPASS } from "./audio-mix.ts";
 import { easeLoad, engineLawGain } from "./engine-law.ts";
 import { accelLoad, channelGains, damageTone, DIE_DOWN_S, MOTOR_OUTPUT_GAIN, motorLoad, motorRev, motorRpm, TONE_COUNT, toneMessages, toneOptions, type ToneMessage, type ToneOptions } from "./motor-tone.ts";
 import { CABIN_BOOM_HZ, distanceCutoff, distanceHighpass, distanceHighpassQ, DopplerDelay, dopplerDelay, HIGHPASS_NEAR_HZ, HIGHPASS_Q_NEAR_DB, MAX_DOPPLER_DELAY_S, PERSPECTIVE_NAMES, PERSPECTIVES, perspectiveFor, perspectiveGains, SHIFT_CUT_S, SHIFT_CUT_SHARE, SHIFT_GAP_S, SHIFT_PULSE_S, SHIFT_RPM_TAU_S, SHIFT_THUMP_AT, shiftKind, shiftStrength } from "./motor-layers.ts";
@@ -13,7 +13,6 @@ const PROCESSOR_NAME = "engine-sound-processor";
 const FALLBACK_WAVE = "sawtooth";
 export const PANNING_MODEL = "equalpower";
 export const DISTANCE_MODEL = "inverse";
-const FILTER_TYPE = "lowpass";
 /** The engine voices' parameters update at this rate (positions every frame): a 1/30 s tick keeps `setTargetAtTime` events few. */
 const AUDIO_TICK_S = 1 / 30;
 /** A car farther than this (m) from the camera is never given a voice, unless it is the priority car. */
@@ -69,7 +68,7 @@ interface Voice {
 /** A lowpass filter at `hz`: the slow-mo bus filter and each voice's damage muffler. */
 export function lowpass(context: AudioContext, hz: number): BiquadFilterNode {
   const filter = context.createBiquadFilter();
-  filter.type = FILTER_TYPE;
+  filter.type = LOWPASS;
   filter.frequency.value = hz;
   return filter;
 }

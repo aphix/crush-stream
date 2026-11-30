@@ -42,6 +42,23 @@ export const MASTER_EQ = [
   { type: "peaking", frequency: 300, gain: -1, q: 0.9 },
   { type: "highshelf", frequency: 10000, gain: 0.8, q: 1 },
 ] as const;
+
+/**
+ * The bass harmonic branch, tapped after the EQ's rumble cut and summed ahead of the glue: lowpass, drive, soft curve, highpass, wet. Small speakers lose the sub-bass but keep its harmonics.
+ * The curve is symmetric (odd harmonics, no offset to remove; the 3rd of 35 Hz is 105 Hz) and `drive` x `curveK` saturates it early, so the harmonics stay near 3 % of a bass tone at any
+ * level and the branch's linear leak into 28-65 Hz stays under 0.5 dB. `wet` is -27 dB of the curve's full-scale output: its fundamental sits about 14 dB under a -12 dBFS dry tone.
+ */
+export const BASS_BRANCH = { lowHz: 100, highHz: 105, drive: 2, wet: 10 ** (-27 / 20), curveK: 4, q: BUTTERWORTH_Q_DB } as const;
+/** The Web Audio filter type of every lowpass in the mix (the bass branch's band limit, the engine voices' mufflers); its counterpart is `HIGHPASS`. */
+export const LOWPASS = "lowpass";
+
+/** The branch's WaveShaper curve over inputs -1..1 (`n` points): tanh(`curveK` x) scaled to reach 1 at full scale. */
+export function bassCurve(n: number): Float32Array<ArrayBuffer> {
+  const out = new Float32Array(new ArrayBuffer(n * 4));
+  const top = Math.tanh(BASS_BRANCH.curveK);
+  for (let i = 0; i < n; i++) out[i] = Math.tanh(BASS_BRANCH.curveK * ((2 * i) / (n - 1) - 1)) / top;
+  return out;
+}
 /** The output ceiling: -1 dBFS. */
 export const CEILING = 10 ** (-1 / 20);
 /** The ceiling curve is linear up to this share of the ceiling, then bends smoothly (tanh) onto it: no hard clip edge. */

@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { FRAME_HZ } from "../kernel/constants.ts";
-import { BUS_FULL, busGain, ceilingCurve, DUCK, duckGain, engineBusGain, engineDuck, GLUE_TRIM, HitMix, MASTER_EQ, MASTER_GLUE, MASTER_LIMITER, musicGain, REVERB, reverbImpulse, SEND } from "./audio-mix.ts";
+import { BASS_BRANCH, bassCurve, BUS_FULL, busGain, ceilingCurve, DUCK, duckGain, engineBusGain, engineDuck, GLUE_TRIM, HIGHPASS, HitMix, LOWPASS, MASTER_EQ, MASTER_GLUE, MASTER_LIMITER, musicGain, REVERB, reverbImpulse, SEND } from "./audio-mix.ts";
 
 /** Offline model of the game's mix (no browser): the buses' gains and ducks from `audio-mix`, the shared reverb, and the master chain as the browser's compressor behaves, approximated. */
 export const SAMPLE_RATE = 44100;
@@ -135,9 +135,11 @@ export function convolve(signal: Float32Array, impulse: Float32Array): Float32Ar
   return Float32Array.from(ar.subarray(0, signal.length));
 }
 
-/** `x` through one master-EQ band as Web Audio's biquad computes it (the spec's coefficients, direct form I). */
-function biquad(x: Float32Array, band: (typeof MASTER_EQ)[number]): Float32Array {
-  const w0 = (2 * Math.PI * band.frequency) / SAMPLE_RATE;
+export type Band = { type: string; frequency: number; gain: number; q: number };
+
+/** `x` through one filter band (a master-EQ band or the bass branch's lowpass) as Web Audio's biquad computes it (the spec's coefficients, direct form I), at `rate`. */
+export function biquad(x: Float32Array, band: Band, rate = SAMPLE_RATE): Float32Array {
+  const w0 = (2 * Math.PI * band.frequency) / rate;
   const cos = Math.cos(w0);
   const sin = Math.sin(w0);
   const a = 10 ** (band.gain / 40);
@@ -147,7 +149,10 @@ function biquad(x: Float32Array, band: (typeof MASTER_EQ)[number]): Float32Array
   let a0: number;
   let a1: number;
   let a2: number;
-  if (band.type === "highpass") {
+  if (band.type === LOWPASS) {
+    const alpha = sin / (2 * 10 ** (band.q / 20));
+    [b0, b1, b2, a0, a1, a2] = [(1 - cos) / 2, 1 - cos, (1 - cos) / 2, 1 + alpha, -2 * cos, 1 - alpha];
+  } else if (band.type === HIGHPASS) {
     const alpha = sin / (2 * 10 ** (band.q / 20));
     [b0, b1, b2, a0, a1, a2] = [(1 + cos) / 2, -(1 + cos), (1 + cos) / 2, 1 + alpha, -2 * cos, 1 - alpha];
   } else if (band.type === "peaking") {
@@ -187,6 +192,31 @@ export function masterEq(x: Float32Array): Float32Array {
   let out = x;
   for (const band of MASTER_EQ) out = biquad(out, band);
   return out;
+}
+
+/** A WaveShaper curve read at input `x` (clamped to -1..1), linearly between its points. */
+function curveAt(curve: Float32Array, x: number): number {
+  const p = ((Math.max(-1, Math.min(1, x)) + 1) / 2) * (curve.length - 1);
+  const i = Math.min(curve.length - 2, Math.floor(p));
+  return curve[i]! + (curve[i + 1]! - curve[i]!) * (p - i);
+}
+
+/** The bass branch's wet path for `x`, the signal after the EQ's rumble cut. Its content is under about 2 kHz, so the shaper's 4x oversampling changes nothing and the curve is read at the sample rate. */
+function bassBranch(x: Float32Array): Float32Array {
+  const curve = bassCurve(4097);
+  const low = biquad(x, { type: LOWPASS, frequency: BASS_BRANCH.lowHz, gain: 0, q: BASS_BRANCH.q });
+  const shaped = low.map((v) => curveAt(curve, v * BASS_BRANCH.drive));
+  return biquad(shaped, { type: HIGHPASS, frequency: BASS_BRANCH.highHz, gain: 0, q: BASS_BRANCH.q }).map((v) => v * BASS_BRANCH.wet);
+}
+
+/** What the glue hears of `x`: the master EQ with the bass branch summed in after its rumble cut (`branch` false: the EQ alone). */
+export function masterIn(x: Float32Array, branch = true): Float32Array {
+  const cut = biquad(x, MASTER_EQ[0]);
+  let out = cut;
+  for (const band of MASTER_EQ.slice(1)) out = biquad(out, band);
+  if (!branch) return out;
+  const wet = bassBranch(cut);
+  return out.map((v, i) => v + wet[i]!);
 }
 
 type Compressor = { threshold: number; knee: number; ratio: number; attack: number; release: number };
@@ -237,7 +267,7 @@ function compress(channels: Float32Array[], p: Compressor): Float32Array[] {
 export type Render = { left: Float32Array; right: Float32Array; buses: Record<BusName, Float32Array>; wet: Float32Array[]; preCeilingPeak: number; duck: Float64Array };
 
 /** The whole mix of `stems` and the hits' ducks: buses, the shared reverb, glue, trim, limiter, ceiling. */
-export function mixDown(stems: Stems, hits: readonly TimedHit[], levels: MixLevels): Render {
+export function mixDown(stems: Stems, hits: readonly TimedHit[], levels: MixLevels, branch = true): Render {
   const n = stems.hits.length;
   const { duck } = admitHits(hits, n / SAMPLE_RATE, levels.hitVoices);
   const buses = busGains(stems, duck, levels);
@@ -250,16 +280,12 @@ export function mixDown(stems: Stems, hits: readonly TimedHit[], levels: MixLeve
   const channels = wet.map((w) => {
     const out = new Float32Array(n);
     for (let i = 0; i < n; i++) out[i] = dry[i]! + w[i]! * REVERB.wet;
-    return masterEq(out);
+    return masterIn(out, branch);
   });
   const glued = compress(channels, MASTER_GLUE).map((c) => c.map((v) => v * GLUE_TRIM));
   const limited = compress(glued, MASTER_LIMITER);
   const curve = ceilingCurve(4097);
-  const shape = (x: number): number => {
-    const p = ((Math.max(-1, Math.min(1, x)) + 1) / 2) * (curve.length - 1);
-    const i = Math.min(curve.length - 2, Math.floor(p));
-    return curve[i]! + (curve[i + 1]! - curve[i]!) * (p - i);
-  };
+  const shape = (x: number): number => curveAt(curve, x);
   let preCeilingPeak = 0;
   for (const c of limited) for (let i = 0; i < n; i++) preCeilingPeak = Math.max(preCeilingPeak, Math.abs(c[i]!));
   const [left, right] = limited.map((c) => c.map(shape));
@@ -275,6 +301,36 @@ export function level(x: Float32Array, from = 0, to = x.length): { peakDb: numbe
     sum += x[i]! * x[i]!;
   }
   return { peakDb: dbOf(peak), rmsDb: dbOf(Math.sqrt(sum / Math.max(1, to - from))) };
+}
+
+/**
+ * The true peak (dBFS) of `x`: the larger of the sample peak and the peak of the three in-between samples a 4x oversampler makes (windowed sinc, 8 taps a side),
+ * which is what a converter's reconstruction filter can swing past the samples.
+ */
+export function truePeakDb(x: Float32Array): number {
+  const side = 8;
+  const phases = [1, 2, 3].map((p) =>
+    Float64Array.from({ length: 2 * side }, (_, j) => {
+      const t = j - (side - 1) - p / 4;
+      return (Math.sin(Math.PI * t) / (Math.PI * t)) * 0.5 * (1 + Math.cos((Math.PI * t) / side));
+    }),
+  );
+  let peak = 0;
+  for (let i = 0; i < x.length; i++) {
+    peak = Math.max(peak, Math.abs(x[i]!));
+    for (const taps of phases) {
+      let sum = 0;
+      for (let j = 0; j < taps.length; j++) sum += taps[j]! * (x[i + j - (side - 1)] ?? 0);
+      peak = Math.max(peak, Math.abs(sum));
+    }
+  }
+  return dbOf(peak);
+}
+
+/** `x` through a small speaker's bass roll-off: a Butterworth highpass at `hz`, 2nd order (12 dB an octave) or 4th (24 dB an octave, two sections). */
+export function speakerHighpass(x: Float32Array, hz: number, order: 2 | 4): Float32Array {
+  const qs = order === 2 ? [Math.SQRT1_2] : [0.5412, 1.3066];
+  return qs.reduce((out, q) => biquad(out, { type: HIGHPASS, frequency: hz, gain: 0, q: 20 * Math.log10(q) }), x);
 }
 
 /** 16-bit PCM WAV of `channels` at `SAMPLE_RATE`, to `path`. */
@@ -312,9 +368,9 @@ export function noise(seed: number): () => number {
   };
 }
 
-/** `x` through a band-pass biquad at `hz`, `q` (the Web Audio band-pass: constant 0 dB peak gain). */
-export function bandpass(x: Float32Array, hz: number, q: number): Float32Array {
-  const w = (2 * Math.PI * hz) / SAMPLE_RATE;
+/** `x` through a band-pass biquad at `hz`, `q` (the Web Audio band-pass: constant 0 dB peak gain), at `rate`. */
+export function bandpass(x: Float32Array, hz: number, q: number, rate = SAMPLE_RATE): Float32Array {
+  const w = (2 * Math.PI * hz) / rate;
   const alpha = Math.sin(w) / (2 * q);
   const a0 = 1 + alpha;
   const b0 = alpha / a0;

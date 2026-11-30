@@ -52,13 +52,14 @@ function rumble(rate: number, seconds: number, rng: Rng): Float32Array {
   return swelled(loop, seconds, rate, rng, 0.35, [1, 9]);
 }
 
-/** Mains hum and a fan: tones on whole cycles of the loop, so they close without a fade. */
+/** Mains hum and a fan: tones on whole cycles of the loop, so they close without a fade. The tones' phases do not depend on the ear: a mono sum of two ears' hum at random phase can cancel it. */
 function hum(rate: number, seconds: number, rng: Rng): Float32Array {
   const length = Math.round(seconds * rate);
   const out = seamlessLoop((n) => shaped(n, rng, 0.3, Biquad.band(320, 2, rate)), rate, seconds);
+  const tonePhase = rngOf(LAYER.hum * 977 + 29);
   for (const [hz, amp] of [[60, 1], [120, 0.8], [180, 0.3], [240, 0.18]] as const) {
     const cycles = Math.round(hz * seconds);
-    const phase = rng() * 2 * Math.PI;
+    const phase = tonePhase() * 2 * Math.PI;
     for (let i = 0; i < length; i++) out[i] = out[i]! + amp * 0.25 * Math.sin((2 * Math.PI * cycles * i) / length + phase);
   }
   return swelled(out, seconds, rate, rng, 0.06, [1, 4]);
