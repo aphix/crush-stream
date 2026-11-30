@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { BUS_FULL, busGain, DUCK, duckGain, engineBusGain, musicGain, TRIM_SLIDER, VOICES, type Volumes } from "./audio-mix.ts";
-import { GameAudio, type AmbientScene, type UiName } from "./game-audio.ts";
+import { GameAudio, masterChain, type AmbientScene, type UiName } from "./game-audio.ts";
 import type { HitEvent } from "./hit-sound.ts";
 
 /** A player standing in for `MusicPlayer`: counts what the audio asks of it. */
@@ -119,10 +119,12 @@ describe("given the volume sliders", () => {
     });
   }
 
-  it("when crashes, world and interface sit at 0.35, then their buses are the trims they had before they had sliders: hits 0.42, ambient 0.09, ui 0.18", () => {
-    expect(busGain(TRIM_SLIDER, BUS_FULL.hits)).toBeCloseTo(0.42, 12);
-    expect(busGain(TRIM_SLIDER, BUS_FULL.ambient)).toBeCloseTo(0.09, 12);
-    expect(busGain(TRIM_SLIDER, BUS_FULL.ui)).toBeCloseTo(0.18, 12);
+  it("when the sliders sit at their defaults, then the buses are hits 0.48, glass 0.78, tyres 0.595, ambient 0.33 and ui 0.18", () => {
+    expect(busGain(TRIM_SLIDER, BUS_FULL.hits)).toBeCloseTo(0.48, 12);
+    expect(busGain(TRIM_SLIDER, BUS_FULL.glass)).toBeCloseTo(0.78, 12);
+    expect(busGain(0.35, BUS_FULL.tyres)).toBeCloseTo(0.595, 12);
+    expect(busGain(TRIM_SLIDER, BUS_FULL.ambient)).toBeCloseTo(0.33, 12);
+    expect(busGain(0.25, BUS_FULL.ui)).toBeCloseTo(0.18, 12);
   });
 
   it("when a slider is 0, then its bus is silent, and a wild one is clamped to 0..1", () => {
@@ -298,5 +300,47 @@ describe("given the UI bus", () => {
     now.t = 1;
     audio.playUi("back");
     expect(ui).toEqual(["select", "confirm", "back"]);
+  });
+});
+
+/** A node of a recording audio context: what it is, the settings given it, and where it was connected. */
+class ChainNode {
+  to: ChainNode | null = null;
+  type = "";
+  readonly frequency = { value: 0 };
+  readonly gain = { value: 1 };
+  readonly Q = { value: 1 };
+  readonly threshold = { value: 0 };
+  readonly ratio = { value: 0 };
+  readonly knee = { value: 0 };
+  readonly attack = { value: 0 };
+  readonly release = { value: 0 };
+  readonly kind: string;
+  constructor(kind: string) {
+    this.kind = kind;
+  }
+  connect(next: ChainNode): ChainNode {
+    this.to = next;
+    return next;
+  }
+}
+
+describe("given the master chain on a recording context", () => {
+  it("when its input is followed to the destination, then the EQ comes first and ahead of the glue compressor: highpass, low-mid dip, air shelf, then glue, trim, limiter, ceiling", () => {
+    const destination = new ChainNode("destination");
+    const context = {
+      destination,
+      createGain: () => new ChainNode("gain"),
+      createBiquadFilter: () => new ChainNode("biquad"),
+      createDynamicsCompressor: () => new ChainNode("compressor"),
+      createWaveShaper: () => new ChainNode("shaper"),
+    } as unknown as AudioContext;
+    const path: string[] = [];
+    for (let node: ChainNode | null = masterChain(context) as unknown as ChainNode; node !== null; node = node.to) {
+      if (node.kind === "biquad") path.push(`${node.type} ${node.frequency.value} Hz ${node.gain.value} dB Q ${node.Q.value.toFixed(2)}`);
+      else if (node.kind === "compressor") path.push(`compressor ${node.threshold.value} dB ${node.ratio.value}:1`);
+      else path.push(node.kind);
+    }
+    expect(path).toEqual(["gain", "highpass 28 Hz 0 dB Q -3.01", "peaking 300 Hz -1 dB Q 0.90", "highshelf 10000 Hz 0.8 dB Q 1.00", "compressor -12 dB 2:1", "gain", "compressor -3 dB 20:1", "shaper", "destination"]);
   });
 });

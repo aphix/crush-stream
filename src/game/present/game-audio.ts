@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { hypot3 } from "../kernel/physics-core.js";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { AmbientBed } from "./ambient-bed.ts";
-import { approach, audibleImpulse, BUS_FULL, busGain, ceilingCurve, CrashDuck, DUCK, duckGain, engineBusGain, engineDuck, GLASS_DEFAULT, GLUE_TRIM, HitMix, MASTER_GLUE, MASTER_LIMITER, musicGain, REVERB, reverbImpulse, SEND, SHOT, slowmoCutoff, TRIM_SLIDER, TYRE_DEFAULT, VOICES, VoiceBudget, type Volumes } from "./audio-mix.ts";
+import { approach, audibleImpulse, BUS_FULL, busGain, ceilingCurve, CrashDuck, DUCK, duckGain, engineBusGain, engineDuck, GLASS_DEFAULT, GLUE_TRIM, HitMix, MASTER_EQ, MASTER_GLUE, MASTER_LIMITER, musicGain, REVERB, reverbImpulse, SEND, SHOT, slowmoCutoff, TRIM_SLIDER, TYRE_DEFAULT, VOICES, VoiceBudget, type Volumes } from "./audio-mix.ts";
 import type { SkidMarks } from "./engine-marks.ts";
 import { type HitEvent, HitSound, type SoundMat } from "./hit-sound.ts";
 import { bandpass, lowpass, MotorSound } from "./motor-sound.ts";
@@ -72,7 +72,7 @@ type GainBus = { gain: Pick<AudioParam, "setTargetAtTime"> };
  *   engines -> engineBus -> slowmoFilter -> master        tyres -> tyreBus -> slowmoFilter        music -> musicBus -> master
  *   HitSound -> hitBus (glass pairs: glassBus) -> master          AmbientBed, StepSound -> ambientBus -> master          UiSound -> uiBus -> master
  *   hitBus, glassBus, ambientBus, uiBus -> their sends -> one convolver (the shared reverb) -> wet -> master
- *   master -> glue -> trim -> limiter -> ceiling (-1 dBFS) -> destination
+ *   master -> EQ (`MASTER_EQ`) -> glue -> trim -> limiter -> ceiling (-1 dBFS) -> destination
  *
  * A crash ducks the music and the ambient bed (`CrashDuck`); each of the hit and UI buses admits a bounded number of voices (`VoiceBudget`).
  * Nothing is built until `unlock()` runs inside a user gesture. Audio is presentation: it reads the game, never writes it.
@@ -174,20 +174,8 @@ export class GameAudio {
     const listener = new THREE.AudioListener();
     this.camera.add(listener);
 
-    const ceiling = context.createWaveShaper();
-    ceiling.curve = ceilingCurve(4097);
-    ceiling.oversample = "4x";
-    ceiling.connect(context.destination);
-    const limiter = dynamics(context, MASTER_LIMITER);
-    limiter.connect(ceiling);
-    const trim = context.createGain();
-    trim.gain.value = GLUE_TRIM;
-    trim.connect(limiter);
-    const glue = dynamics(context, MASTER_GLUE);
-    glue.connect(trim);
-    const master = context.createGain();
+    const master = masterChain(context);
     master.gain.value = this.on ? 1 : 0;
-    master.connect(glue);
 
     const slowmoFilter = lowpass(context, slowmoCutoff(1));
     slowmoFilter.connect(master);
@@ -458,4 +446,33 @@ function dynamics(context: AudioContext, p: { threshold: number; knee: number; r
   node.attack.value = p.attack;
   node.release.value = p.release;
   return node;
+}
+
+/** The master chain into the destination: EQ, glue compressor, trim, limiter, ceiling. Returns its input, a unity gain the buses feed. */
+export function masterChain(context: AudioContext): GainNode {
+  const ceiling = context.createWaveShaper();
+  ceiling.curve = ceilingCurve(4097);
+  ceiling.oversample = "4x";
+  ceiling.connect(context.destination);
+  const limiter = dynamics(context, MASTER_LIMITER);
+  limiter.connect(ceiling);
+  const trim = context.createGain();
+  trim.gain.value = GLUE_TRIM;
+  trim.connect(limiter);
+  const glue = dynamics(context, MASTER_GLUE);
+  glue.connect(trim);
+  let next: AudioNode = glue;
+  for (let at = MASTER_EQ.length - 1; at >= 0; at--) {
+    const band = MASTER_EQ[at]!;
+    const filter = context.createBiquadFilter();
+    filter.type = band.type;
+    filter.frequency.value = band.frequency;
+    filter.gain.value = band.gain;
+    filter.Q.value = band.q;
+    filter.connect(next);
+    next = filter;
+  }
+  const master = context.createGain();
+  master.connect(next);
+  return master;
 }

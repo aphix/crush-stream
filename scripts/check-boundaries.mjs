@@ -575,6 +575,8 @@ const PLATFORM_WORDS = new Set([
   "gamepadconnected", "gamepaddisconnected", "webglcontextrestored", "http:", "https:", "module",
   // canvas / three.js
   "position", "uv", "uv1", "color", "normal", "index", "2d", "canvas", "YXZ", "WEBGL_debug_renderer_info", "EXT_disjoint_timer_query_webgl2", "div", "textarea", "button", "dispose",
+  // Web Audio biquad filter types
+  "peaking",
   // HTTP / encodings
   "GET", "POST", "PUT", "DELETE", "content-type", "application/json", "accept", "cookie", "set-cookie", "host", "cache-control",
   "no-store", "x-forwarded-host", "Authorization", "origin", "localhost", "utf8", "utf-8", "sha256", "base64", "base64url", "hex",
