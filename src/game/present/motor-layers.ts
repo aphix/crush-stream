@@ -277,10 +277,10 @@ export function dopplerDelay(distance: number): number {
   return Math.min(MAX_DOPPLER_DELAY_S, distance / SPEED_OF_SOUND);
 }
 
-/** The fastest a delay moves (s per s): a car closing at 30 m/s moves it 0.09, so only a jump of distance (a camera cut, a car newly followed) reaches this and is spread over time instead of heard as a pitch swing or a backwards read. */
+/** The fastest a delay moves (s per s) as real motion: a car closing at 30 m/s moves it 0.09. A step of more than this per tick is a cut (a respawn, a camera cut, a car newly followed): no car makes it, and gliding through it would bend the pitch by a third for half a second. */
 const DELAY_SLEW = 0.3;
 
-/** One voice's delay line, driven a tick at a time: the line's `delayTime` follows the distance's delay at no more than `DELAY_SLEW`, and a line that takes a new source (`restart`) jumps straight to its target delay: its owner holds the line's input silent for `MAX_DOPPLER_DELAY_S` first, so the jump reads only silence and the new car arrives `delay` late, as sound does. Remembers what it last wrote so a ramp is anchored where it began and a delay that did not move writes nothing. */
+/** One voice's delay line, driven a tick at a time: the line's `delayTime` ramps to the distance's delay over each tick, and a cut (a step over `DELAY_SLEW` a second) sets it at once, which `step` reports so the owner can dip its gain over the click. A line that takes a new source (`restart`) also sets straight to its target delay: its owner holds the line's input silent for the new car's delay first, so the jump reads only silence and the new car arrives `delay` late, as sound does. Remembers what it last wrote so a ramp is anchored where it began and a delay that did not move writes nothing. */
 export class DopplerDelay {
   private last = 0;
   /** The audio time the last write ends at; negative: the line starts over. */
@@ -291,23 +291,29 @@ export class DopplerDelay {
     this.end = -1;
   }
 
-  /** Moves `param` toward the delay of `distance` m over the tick from `now`. */
-  step(param: AudioParam, distance: number, tick: number, now: number): void {
+  /** Moves `param` toward the delay of `distance` m over the tick from `now`; true when it was a cut and the delay was set at once (the voice is playing: it clicks unless dipped). */
+  step(param: AudioParam, distance: number, tick: number, now: number): boolean {
     const want = dopplerDelay(distance);
     if (this.end < 0) {
       param.setValueAtTime(want, now);
       this.last = want;
       this.end = now;
-      return;
+      return false;
     }
-    const reach = DELAY_SLEW * tick;
-    const to = want > this.last + reach ? this.last + reach : want < this.last - reach ? this.last - reach : want;
-    if (to === this.last) return;
-    // A ramp interpolates from the event before it: after a late tick that event is in the past, so the value is pinned at `now` first.
-    if (now > this.end) param.setValueAtTime(this.last, now);
-    param.linearRampToValueAtTime(to, now + tick);
-    this.last = to;
-    this.end = now + tick;
+    if (want === this.last) return false;
+    const cut = Math.abs(want - this.last) > DELAY_SLEW * tick;
+    if (cut) {
+      // A write at or before the ramp still pending would make it ramp back from here.
+      if (this.end > now) param.cancelScheduledValues(now);
+      param.setValueAtTime(want, now);
+    } else {
+      // A ramp interpolates from the event before it: after a late tick that event is in the past, so the value is pinned at `now` first.
+      if (now > this.end) param.setValueAtTime(this.last, now);
+      param.linearRampToValueAtTime(want, now + tick);
+    }
+    this.last = want;
+    this.end = cut ? now : now + tick;
+    return cut;
   }
 }
 

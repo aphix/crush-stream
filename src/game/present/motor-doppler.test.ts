@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import { allocatedBytes, untilQuiet } from "../kernel/alloc-sample.test-util.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { once } from "../kernel/scalar.ts";
-import { distanceCutoff, distanceHighpass, distanceHighpassQ, HIGHPASS_NEAR_HZ, HIGHPASS_Q_NEAR_DB, SPEED_OF_SOUND } from "./motor-layers.ts";
+import { distanceCutoff, distanceHighpass, distanceHighpassQ, dopplerDelay, HIGHPASS_NEAR_HZ, HIGHPASS_Q_NEAR_DB, MAX_DOPPLER_DELAY_S, SPEED_OF_SOUND } from "./motor-layers.ts";
 import { MotorSound } from "./motor-sound.ts";
 import { SAMPLE_RATE, BLOCK } from "./motor-level.test-util.ts";
 import { fft, renderVoice } from "./motor-render.test-util.ts";
+import type * as THREE from "three";
+import type { DeformableCar } from "../vehicle/car.ts";
 import type { VehicleClassId } from "../vehicle/vehicle-classes.ts";
 
 const TICK_S = 1 / 30;
@@ -18,6 +20,8 @@ const LOWPASS_Q_DB = 1;
 /** An AudioParam that records what it is told: kind, value and time of every call. */
 class RecordedParam {
   readonly calls: { kind: "set" | "target" | "ramp"; value: number; at: number; tau?: number }[] = [];
+  /** The times `cancelScheduledValues` was asked to drop what was pending from. */
+  readonly cancels: number[] = [];
   setValueAtTime(value: number, at: number): void {
     this.calls.push({ kind: "set", value, at });
   }
@@ -26,6 +30,9 @@ class RecordedParam {
   }
   linearRampToValueAtTime(value: number, at: number): void {
     this.calls.push({ kind: "ramp", value, at });
+  }
+  cancelScheduledValues(from: number): void {
+    this.cancels.push(from);
   }
 }
 
@@ -89,7 +96,7 @@ function pitchOf(x: Float32Array, from: number, to: number): number {
 }
 
 /** The pitch is read from the first second on: the delay line starts at the distance's delay, but its first `delay` seconds are silence. */
-const CLIMBED_S = 1;
+const SETTLED_S = 1;
 
 describe("given a voice whose car drives straight at the listener from 60 m, through it and away", () => {
   const SOURCE_HZ = 400;
@@ -107,7 +114,7 @@ describe("given a voice whose car drives straight at the listener from 60 m, thr
     for (const speed of [10, 30]) {
       const heard = pass(speed);
       const passS = START_M / speed;
-      const approaching = pitchOf(heard, CLIMBED_S, passS - 0.3) / SOURCE_HZ / (SPEED_OF_SOUND / (SPEED_OF_SOUND - speed));
+      const approaching = pitchOf(heard, SETTLED_S, passS - 0.3) / SOURCE_HZ / (SPEED_OF_SOUND / (SPEED_OF_SOUND - speed));
       const receding = pitchOf(heard, passS + 0.3, 2 * passS - 0.6) / SOURCE_HZ / (SPEED_OF_SOUND / (SPEED_OF_SOUND + speed));
       expect(approaching, `${speed} m/s approaching, measured over the physical ratio`).toBeGreaterThan(0.98);
       expect(approaching, `${speed} m/s approaching`).toBeLessThan(1.02);
@@ -116,7 +123,7 @@ describe("given a voice whose car drives straight at the listener from 60 m, thr
     }
   });
 
-  it("when a car stands still, then its pitch is the source's once its delay has climbed to its distance", () => {
+  it("when a car stands still, then its pitch is the source's from the first second on", () => {
     const sound = new MotorSound(1);
     const air = airVoice();
     drive(sound, air, 0, 90, 40);
@@ -149,23 +156,52 @@ describe("given the delay a voice's distance asks of it", () => {
     expect(slopeRange(calls, 0, 31 * TICK_S), "the delay's slope (read rate 1 - slope)").toEqual({ min: 0, max: 0 });
   });
 
-  it("when a car 40 m away becomes the followed car, then its delay falls to its camera distance at no more than the slew, so it is read at 1.3 times at most", () => {
+  it("when a car closes at 100 m/s (3.33 m a tick) from 80 m, then its delay ramps with it tick by tick, never faster than the slew, and no tick is a cut; at 3.6 m a tick it is a cut", () => {
     const sound = new MotorSound(1);
     const air = airVoice();
-    drive(sound, air, 0, 60, 40);
-    drive(sound, air, 60, 40, 5, false);
     const calls = air.delay.delayTime.calls;
-    expect(slopeRange(calls, 60 * TICK_S, 100 * TICK_S).min, "the steepest fall").toBeGreaterThanOrEqual(-SLEW - 1e-6);
-    expect(delayAt(calls, 100 * TICK_S), "the camera distance it settled at").toBeCloseTo(5 / SPEED_OF_SOUND, 9);
+    const step = 100 * TICK_S;
+    let cuts = 0;
+    for (let k = 0; k < 20; k++) if (sound["driveAir"](0, air.node, true, (80 - step * k) ** 2, TICK_S, k * TICK_S)) cuts++;
+    expect(cuts, "ticks reported as a cut").toBe(0);
+    expect(calls[0], "the start").toEqual({ kind: "set", value: 80 / SPEED_OF_SOUND, at: 0 });
+    expect(calls.filter((c) => c.kind === "ramp").length, "a ramp each tick after the first").toBe(19);
+    const { min, max } = slopeRange(calls, 0, 20 * TICK_S);
+    expect(min, "the steepest fall").toBeGreaterThanOrEqual(-SLEW - 1e-6);
+    expect(max, "the steepest climb").toBeLessThanOrEqual(SLEW + 1e-6);
+    expect(sound["driveAir"](0, air.node, true, (80 - step * 19 - 3.6) ** 2, TICK_S, 20 * TICK_S), "3.6 m in a tick is a cut").toBe(true);
   });
 
-  it("when the followed car stops being followed 40 m away, then its delay climbs at no more than the slew, so the line is never read backwards", () => {
+  it("when a car 40 m away becomes the followed car, then its delay is set to its camera distance at once, with no ramp, and the voice is told it was a cut", () => {
     const sound = new MotorSound(1);
     const air = airVoice();
+    const calls = air.delay.delayTime.calls;
+    drive(sound, air, 0, 60, 40);
+    const cut = sound["driveAir"](0, air.node, false, 5 * 5, TICK_S, 60 * TICK_S);
+    expect(cut, "reported as a cut").toBe(true);
+    expect(calls.at(-1), "the last write").toEqual({ kind: "set", value: 5 / SPEED_OF_SOUND, at: 60 * TICK_S });
+    expect(calls.filter((c) => c.kind === "ramp"), "no ramp, so no glide").toHaveLength(0);
+    expect(delayAt(calls, 60 * TICK_S), "the delay at the cut").toBeCloseTo(5 / SPEED_OF_SOUND, 9);
+  });
+
+  it("when the followed car stops being followed 40 m away, then its delay is set to that distance at once, with no ramp: the line is never read backwards", () => {
+    const sound = new MotorSound(1);
+    const air = airVoice();
+    const calls = air.delay.delayTime.calls;
     drive(sound, air, 0, 60, 5, false);
-    drive(sound, air, 60, 40, 40);
-    const { max } = slopeRange(air.delay.delayTime.calls, 60 * TICK_S, 100 * TICK_S);
-    expect(max, "the steepest climb").toBeLessThanOrEqual(SLEW + 1e-6);
+    expect(sound["driveAir"](0, air.node, true, 40 * 40, TICK_S, 60 * TICK_S), "a cut").toBe(true);
+    expect(delayAt(calls, 60 * TICK_S), "the delay at the cut").toBeCloseTo(40 / SPEED_OF_SOUND, 9);
+    expect(calls.filter((c) => c.kind === "ramp"), "no ramp").toHaveLength(0);
+  });
+
+  it("when a cut comes while a ramp is still pending, then what was pending is dropped from the cut on, so it cannot ramp the delay back", () => {
+    const sound = new MotorSound(1);
+    const air = airVoice();
+    drive(sound, air, 0, 2, 10);
+    sound["driveAir"](0, air.node, true, 12 * 12, TICK_S, 2 * TICK_S);
+    expect(air.delay.delayTime.cancels, "nothing pending to drop at a plain ramp").toHaveLength(0);
+    sound["driveAir"](0, air.node, true, 50 * 50, TICK_S, 2.5 * TICK_S);
+    expect(air.delay.delayTime.cancels, "the pending ramp is dropped at the cut").toEqual([2.5 * TICK_S]);
   });
 
   it("when a slot takes a new car after another's fade, then its delay jumps to the new distance at once and does not slide", () => {
@@ -192,7 +228,7 @@ describe("given the delay a voice's distance asks of it", () => {
     sound["voices"] = [standIn<MotorSound["voices"][number]>({ gain: { gain }, rpm: new RecordedParam() })];
     drive(sound, air, 0, 30, 50);
     const fadeAt = 30 * TICK_S;
-    sound["fadeOut"](0, fadeAt);
+    sound["fadeOut"](0, fadeAt, 60 / SPEED_OF_SOUND, TICK_S);
     const at = fadeAt + (afterS ?? sound["fadeLeftS"][0]!);
     sound["retire"](0, at);
     for (let k = 0; k < 30; k++) sound["driveAir"](0, air.node, true, 60 * 60, TICK_S, at + k * TICK_S);
@@ -222,7 +258,7 @@ describe("given the delay a voice's distance asks of it", () => {
     const calls = air.delay.delayTime.calls;
     const before = delayAt(calls, 30 * TICK_S);
     const now = 30 * TICK_S + 0.2;
-    sound["driveAir"](0, air.node, true, 40 * 40, TICK_S, now);
+    sound["driveAir"](0, air.node, true, 49 * 49, TICK_S, now);
     const pin = calls.at(-2)!;
     expect(pin.kind, "the pin is a set").toBe("set");
     expect(pin.value, "of the old delay").toBe(before);
@@ -230,10 +266,78 @@ describe("given the delay a voice's distance asks of it", () => {
     expect(calls.at(-1)!.kind, "then the ramp").toBe("ramp");
     expect(delayAt(calls, now), "the delay at the late tick").toBe(before);
   });
+
+  /** The fade of a swapped slot: pins `SWAP_FADE_S` in motor-sound. */
+  const SWAP_FADE_S = 0.12;
+  const STILL_CAMERA = standIn<THREE.Camera>({ matrixWorld: { elements: new Array<number>(16).fill(0) } });
+  const standing = (x: number) => standIn<DeformableCar>({ group: { position: { x, y: 0, z: 0, copy() {} }, visible: true }, vaporized: false, deform: { drivetrainAlive: true } });
+
+  /** A one-slot sound whose slot holds a car 50 m off when the followed car, `meters` away, takes it: the seconds from that tick to the slot driving the new car, the hold it was given (s) and the tick it was given in. */
+  function followedTakesTheSlot(meters: number): { heardAfter: number; held: number; tick: number } {
+    const sound = new MotorSound(1);
+    sound["ready"] = true;
+    sound["context"] = standIn<AudioContext>({ currentTime: 0 });
+    sound["voices"] = [standIn<MotorSound["voices"][number]>({ gain: { gain: new RecordedParam() }, rpm: new RecordedParam(), positional: { position: { copy() {} }, updateMatrixWorld() {} } })];
+    const far = standing(50);
+    const followed = standing(meters);
+    // The far car takes the slot (a frame shorter than a tick only seats cars), and its voice is on it.
+    sound.update(TICK_S / 10, [far, followed], STILL_CAMERA, null, 1, false);
+    sound["voiced"][0] = 0;
+    let heardAfter = -1;
+    let elapsed = 0;
+    sound["driveVoice"] = () => {
+      if (heardAfter < 0) heardAfter = elapsed;
+    };
+    sound.update(TICK_S, [far, followed], STILL_CAMERA, followed, 1, false);
+    const tick = sound["tickDt"];
+    const held = sound["fadeLeftS"][0]! + tick;
+    for (let k = 0; k < 30 && heardAfter < 0; k++) {
+      elapsed += TICK_S;
+      sound.update(TICK_S, [far, followed], STILL_CAMERA, followed, 1, false);
+    }
+    return { heardAfter, held, tick };
+  }
+
+  it("when the followed car 4 m off takes the slot of a car 50 m off, then the slot is held for the fade, its own delay and a tick, not the longest delay, and it is heard within that", () => {
+    const { heardAfter, held, tick } = followedTakesTheSlot(4);
+    expect(held, "the hold (s)").toBeCloseTo(SWAP_FADE_S + dopplerDelay(4) + tick, 9);
+    expect(held, "shorter than the longest delay's").toBeLessThan(SWAP_FADE_S + MAX_DOPPLER_DELAY_S);
+    expect(heardAfter, "the new car is heard after the fade").toBeGreaterThan(SWAP_FADE_S);
+    expect(heardAfter, "the new car is heard within the fade, its delay and two ticks (s)").toBeLessThanOrEqual(SWAP_FADE_S + dopplerDelay(4) + 2 * TICK_S);
+  });
+
+  it("when a slot is swapped to a car 70 m off, then it is held for the fade, that car's own delay and a tick", () => {
+    const { held, tick } = followedTakesTheSlot(70);
+    expect(held, "the hold (s)").toBeCloseTo(SWAP_FADE_S + dopplerDelay(70) + tick, 9);
+  });
+
+  /** A sedan at a standstill as `driveVoice` reads it. */
+  const sedan = standIn<DeformableCar>({ style: { id: "sedan" }, velocity: { x: 0, z: 0 }, fwdFlat: { x: 0, z: 1 }, crashed: false, drive: { spinSpeed: 0, throttle: 0, boostK: 0 }, deform: { drivetrainAlive: true, drivetrainHealth: 1, wheelsOn: 4, impactInward: { x: 0 } } });
+
+  /** The gain writes of a voice driven three ticks at `first` m then at `second` m from the camera (other car). */
+  function gainWritesAcross(first: number, second: number): RecordedParam["calls"] {
+    const sound = new MotorSound(1);
+    const air = airVoice();
+    const gain = new RecordedParam();
+    const gainNode = () => ({ gain: new RecordedParam() });
+    sound["voices"] = [standIn<MotorSound["voices"][number]>({ ...air.node, gain: { gain }, rpm: new RecordedParam(), intake: gainNode(), block: gainNode(), outlet: gainNode(), boom: gainNode(), filter: { frequency: new RecordedParam() } })];
+    for (let k = 0; k < 4; k++) sound["driveVoice"](0, sedan, false, false, (k < 3 ? first : second) ** 2, TICK_S, 1, false, k * TICK_S);
+    return gain.calls;
+  }
+
+  it("when a playing voice's delay is cut by a 40 m jump in one tick, then its gain dips to a tenth at that tick; a steady voice's does not", () => {
+    const jumped = gainWritesAcross(10, 50);
+    const dip = jumped.filter((c) => c.kind === "set");
+    expect(dip, "one dip, at the cut's tick").toHaveLength(1);
+    expect(dip[0]!.at, "at the tick of the jump").toBe(3 * TICK_S);
+    const level = jumped.find((c) => c.kind === "target")!.value;
+    expect(dip[0]!.value / level, "to a tenth of the level").toBeCloseTo(0.1, 6);
+    expect(gainWritesAcross(10, 10).filter((c) => c.kind === "set"), "no dip while steady").toHaveLength(0);
+  });
 });
 
 describe("given the air of voices that need no new write", () => {
-  it("when a car stands still, then its highpass, resonance and delay are written only until the delay has climbed", () => {
+  it("when a car stands still, then its highpass, resonance and delay are written once, on its first tick, and never again", () => {
     const sound = new MotorSound(1);
     const air = airVoice();
     drive(sound, air, 0, 20, 40);
@@ -265,7 +369,7 @@ describe("given the air of voices that need no new write", () => {
   });
 
   it("when a voice is driven for 5000 ticks, then it allocates no more than the one boxed number a tick that the audio API takes as an argument", () => {
-    const quiet = { value: 0, setTargetAtTime() {}, setValueAtTime() {}, linearRampToValueAtTime() {} };
+    const quiet = { value: 0, setTargetAtTime() {}, setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {} };
     const sound = new MotorSound(1);
     const voice = standIn<Voice>({ high: { frequency: quiet, Q: quiet }, delay: { delayTime: quiet } });
     const run = (): void => {

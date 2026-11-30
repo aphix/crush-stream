@@ -5,7 +5,7 @@ import { carClass, carGear, carRpm, damageStage, VEHICLE_CLASS_IDS, type Vehicle
 import { approach } from "./audio-mix.ts";
 import { easeLoad, engineLawGain } from "./engine-law.ts";
 import { accelLoad, channelGains, damageTone, DIE_DOWN_S, MOTOR_OUTPUT_GAIN, motorLoad, motorRev, motorRpm, TONE_COUNT, toneMessages, toneOptions, type ToneMessage, type ToneOptions } from "./motor-tone.ts";
-import { CABIN_BOOM_HZ, distanceCutoff, distanceHighpass, distanceHighpassQ, DopplerDelay, HIGHPASS_NEAR_HZ, HIGHPASS_Q_NEAR_DB, MAX_DOPPLER_DELAY_S, PERSPECTIVE_NAMES, PERSPECTIVES, perspectiveFor, perspectiveGains, SHIFT_CUT_S, SHIFT_CUT_SHARE, SHIFT_GAP_S, SHIFT_PULSE_S, SHIFT_RPM_TAU_S, SHIFT_THUMP_AT, shiftKind, shiftStrength } from "./motor-layers.ts";
+import { CABIN_BOOM_HZ, distanceCutoff, distanceHighpass, distanceHighpassQ, DopplerDelay, dopplerDelay, HIGHPASS_NEAR_HZ, HIGHPASS_Q_NEAR_DB, MAX_DOPPLER_DELAY_S, PERSPECTIVE_NAMES, PERSPECTIVES, perspectiveFor, perspectiveGains, SHIFT_CUT_S, SHIFT_CUT_SHARE, SHIFT_GAP_S, SHIFT_PULSE_S, SHIFT_RPM_TAU_S, SHIFT_THUMP_AT, shiftKind, shiftStrength } from "./motor-layers.ts";
 import { VoicePool } from "./motor-voices.ts";
 
 const WORKLET_URL = `${import.meta.env?.BASE_URL ?? "/"}audio/motor-worklet.js`;
@@ -27,10 +27,10 @@ export const ROLLOFF_FACTOR = 2;
 const SWAP_FADE_S = 0.12;
 /** Time constant (s) of every voice parameter ramp. */
 const PARAM_TAU_S = 0.05;
-/** A misfire dips the voice gain to this share of its current level, for `MISFIRE_DIP_S`, then lets it back with `MISFIRE_RECOVER_TAU_S`. */
-const MISFIRE_DIP_SHARE = 0.1;
-const MISFIRE_DIP_S = 0.04;
-const MISFIRE_RECOVER_TAU_S = 0.02;
+/** A misfire dips the voice gain to this share of its current level, for `MISFIRE_DIP_S`, then lets it back with `MISFIRE_RECOVER_TAU_S`; a cut of the Doppler delay dips a voice the same way, on both the engine and the tyre voices. */
+export const MISFIRE_DIP_SHARE = 0.1;
+export const MISFIRE_DIP_S = 0.04;
+export const MISFIRE_RECOVER_TAU_S = 0.02;
 /** The fallback sawtooth's gain: a unit saw has an RMS of 0.58, the generator's three channels sum to about 1.1, so the fallback is as loud as the real engine. */
 const FALLBACK_LEVEL = 2;
 /** A dead or stalled voice's gain and rpm ramp with this time constant: DIE_DOWN_S / 5 leaves 0.7% (-43 dB) when the rpm is cut to 0. */
@@ -296,7 +296,9 @@ export class MotorSound {
     for (let s = 0; s < this.slots; s++) {
       if (this.pool.swapped[s]) {
         this.pool.swapped[s] = 0;
-        if (this.voiced[s]! >= 0) this.fadeOut(s, now);
+        const incoming = this.pool.car[s]!;
+        // The new car's jump must read silence for its own delay, no longer: a followed car sits a few metres off.
+        if (this.voiced[s]! >= 0) this.fadeOut(s, now, incoming >= 0 && incoming < n ? dopplerDelay(Math.sqrt(this.distSq[incoming]!)) : MAX_DOPPLER_DELAY_S, tick);
       }
       if (this.fadeLeftS[s]! > 0) {
         this.fadeLeftS[s]! -= tick;
@@ -312,11 +314,11 @@ export class MotorSound {
     return true;
   }
 
-  /** Aims the slot's fade gain at 0 and starts its fade-out clock. */
-  private fadeOut(slot: number, now: number): void {
+  /** Aims the slot's fade gain at 0 and starts its fade-out clock: the fade, then `delayS` (the incoming car's own delay, `MAX_DOPPLER_DELAY_S` when there is none) of silence in the delay line so the new car's jump reads only silence, and a tick of margin. */
+  private fadeOut(slot: number, now: number, delayS: number, tick: number): void {
     this.voices[slot]!.gain.gain.setTargetAtTime(0, now, SWAP_FADE_S / 4);
     this.gainOn[slot] = 0;
-    this.fadeLeftS[slot] = SWAP_FADE_S + MAX_DOPPLER_DELAY_S;
+    this.fadeLeftS[slot] = SWAP_FADE_S + delayS + tick;
   }
 
   /** The fade-out is over: the voice is silent and free; it takes whichever car the pool holds in the slot next. It keeps its tuning, so a car of the same class and damage tone posts nothing. */
@@ -373,7 +375,8 @@ export class MotorSound {
       voice.port?.postMessage(this.messages[classIndex * TONE_COUNT + damage.toneIndex]);
     }
     this.driveView(slot, voice, cls, isPriority, firstPerson, distSq, damage.cutoffHz, now);
-    this.driveAir(slot, voice, !isPriority, distSq, tick, now);
+    // A cut (a camera cut, a respawn, a car newly followed) set the delay at once: the gain dips over the jump, as a re-tune's does.
+    if (this.driveAir(slot, voice, !isPriority, distSq, tick, now) && this.gainOn[slot]) this.dip(voice, level, slot, now);
     if (!this.gainOn[slot]) {
       voice.gain.gain.setTargetAtTime(level, now, PARAM_TAU_S);
       this.gainOn[slot] = 1;
@@ -422,9 +425,9 @@ export class MotorSound {
     voice.shift?.setValueAtTime(0, strike + SHIFT_PULSE_S);
   }
 
-  /** The air between car and ear: the highpass follows the distance, and so does the delay (distance over the speed of sound, slew-limited), whose slope is the Doppler shift. The followed car keeps its lows (it rides the camera) and is delayed by its real distance from it. */
-  private driveAir(slot: number, voice: Voice, other: boolean, distSq: number, tick: number, now: number): void {
-    if (distSq === Infinity) return;
+  /** The air between car and ear: the highpass follows the distance, and so does the delay (distance over the speed of sound, a cut set at once), whose slope is the Doppler shift. The followed car keeps its lows (it rides the camera) and is delayed by its real distance from it. True when the delay was cut (set at once). */
+  private driveAir(slot: number, voice: Voice, other: boolean, distSq: number, tick: number, now: number): boolean {
+    if (distSq === Infinity) return false;
     const distance = Math.sqrt(distSq);
     const heard = other ? distance : 0;
     const hz = distanceHighpass(heard);
@@ -437,7 +440,7 @@ export class MotorSound {
       this.highQ[slot] = q;
       voice.high.Q.setTargetAtTime(q, now, PARAM_TAU_S);
     }
-    this.delays[slot]!.step(voice.delay.delayTime, distance, tick, now);
+    return this.delays[slot]!.step(voice.delay.delayTime, distance, tick, now);
   }
 
   /** The ear the voice is heard from: the followed car from inside or behind, any other car at its distance. Gains and the cabin boom move on a change; the lowpass follows every tick. */
