@@ -28,7 +28,7 @@ function recorder(): HitSink & { hits: HitEvent[]; scrapes: Scrape[] } {
 }
 
 /** A car the feed reads: `bits` are its panes' states, `part` what the sim finds at a contact on it (a panel's paint unless a test says a bumper, a tyre or the floor pan), and `lift` the class lift its rest frame takes off (`restPointOf`; a monster's is 0.87 m). */
-function makeCar(): FeedCar & { bits: number; part: MaterialId; lift: number; sliding: boolean } {
+function makeCar(): FeedCar & { bits: number; part: MaterialId; lift: number } {
   const car = {
     velocity: new THREE.Vector3(),
     stored: false,
@@ -42,8 +42,7 @@ function makeCar(): FeedCar & { bits: number; part: MaterialId; lift: number; sl
     surfaceAt: () => car.part,
     glassPanes: [{ name: "windshield" as const }, { name: "rear" as const }],
     bits: 0,
-    sliding: false,
-    scratches: { sliding: () => car.sliding },
+    bodySlides: 0,
     glassBits: () => car.bits,
     glassWorld: (_name: string, out: THREE.Vector3) => out.set(3, 1, 4),
   };
@@ -350,11 +349,10 @@ describe("given a real muscle car", () => {
 });
 
 describe("given a car that lies on its roof", () => {
-  it("when it slides at 6 m/s with a stroke episode open, then its body scrapes the ground every frame, fibreglass (its roof) on the surface, and stops when it stops", () => {
+  it("when it slides at 6 m/s with no slide counted (a guest's car runs no sim), then its body scrapes the ground every frame, fibreglass (its roof) on the surface, and stops when it stops", () => {
     const { sink, cars, frame } = setup();
     cars[0]!.group.matrixWorld.elements[5] = -1;
     cars[0]!.wheelsDown = 0;
-    cars[0]!.sliding = true;
     cars[0]!.velocity.set(6, 0, 0);
     for (let f = 0; f < 5; f++) frame();
     expect(sink.scrapes.length, "scrapes in five frames").toBe(5);
@@ -367,22 +365,28 @@ describe("given a car that lies on its roof", () => {
     expect(sink.scrapes.length, "none four frames after it stopped").toBe(before);
   });
 
-  it("when it lies on its roof and slides but no stroke episode is open, then nothing scrapes: the slide is heard from the paint's own state, not guessed from the pose", () => {
+  it("when it is upright on two wheels and moves at 6 m/s but the sim counted no slide on the world, then nothing scrapes: a paint episode against another car or a wall is no ground scrape", () => {
     const { sink, cars, frame } = setup();
-    cars[0]!.group.matrixWorld.elements[5] = -1;
-    cars[0]!.wheelsDown = 0;
+    cars[0]!.wheelsDown = 3;
     cars[0]!.velocity.set(6, 0, 0);
     for (let f = 0; f < 5; f++) frame();
     expect(sink.scrapes.length).toBe(0);
   });
 
-  it("when it drags its underside upright on two wheels with an episode open, then its steel scrapes the ground", () => {
+  it("when it drags its underside upright on two wheels and the sim counts a slide each frame, then its steel scrapes the ground, and stops when the count stops", () => {
     const { sink, cars, frame } = setup();
     cars[0]!.wheelsDown = 3;
-    cars[0]!.sliding = true;
     cars[0]!.velocity.set(6, 0, 0);
-    frame();
+    for (let f = 0; f < 3; f++) {
+      cars[0]!.bodySlides++;
+      frame();
+    }
+    expect(sink.scrapes.length, "scrapes while counted").toBeGreaterThanOrEqual(3);
     expect(sink.scrapes[0]!.a).toBe("steel");
+    for (let f = 0; f < 4; f++) frame();
+    const before = sink.scrapes.length;
+    for (let f = 0; f < 5; f++) frame();
+    expect(sink.scrapes.length, "none four frames after the count stopped").toBe(before);
   });
 });
 

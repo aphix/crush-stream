@@ -102,10 +102,10 @@ export abstract class EngineRigs extends EngineScenes {
         this.compactFxAt = this.elapsedWall + 0.2;
         _bp.set(0, 0.34, this.compactor.face);
         _bn.set(0, 0, -1);
-        this.sparks.poof(_bp, _bn, Math.max(10, (18 * this.fxDensity) | 0));
+        this.sparks.poof(_bp, _bn, Math.max(10, (18 * this.fxDensity) | 0), 18);
         _bp.z = -this.compactor.face;
         _bn.set(0, 0, 1);
-        this.sparks.poof(_bp, _bn, Math.max(10, (18 * this.fxDensity) | 0));
+        this.sparks.poof(_bp, _bn, Math.max(10, (18 * this.fxDensity) | 0), 18);
         if (this.clock.phase === "approach") {
           this.beginCinematic(_bp, _bn, COMPACTOR.speed * 8);
           if (this.autoSlomo) this.clock.targetScale = this.clock.reduceMotion ? 0.28 : 0.42;
@@ -187,7 +187,7 @@ export abstract class EngineRigs extends EngineScenes {
     if (rig.takeHit()) {
       _bn.copy(rig.hitNormal).negate();
       if (this.clock.phase === "approach") this.beginCinematic(rig.hitPoint, _bn, rig.hitClosing);
-      else this.sparks.poof(rig.hitPoint, _bn, Math.max(10, (24 * this.fxDensity) | 0));
+      else this.sparks.poof(rig.hitPoint, _bn, Math.max(10, (24 * this.fxDensity) | 0), 24);
     }
     if (this.elapsedWall < this.pistonFxAt) return;
     for (const h of rig.heads) {
@@ -196,7 +196,7 @@ export abstract class EngineRigs extends EngineScenes {
       const s = h.face(rig.honey) + h.pad;
       _bp.set(h.ax + h.nx * s, PISTON.faceY, h.az + h.nz * s);
       _bn.set(-h.nx, 0.35, -h.nz).normalize();
-      this.sparks.poof(_bp, _bn, Math.max(6, (12 * this.fxDensity) | 0));
+      this.sparks.poof(_bp, _bn, Math.max(6, (12 * this.fxDensity) | 0), 12);
       break;
     }
   }
@@ -212,7 +212,7 @@ export abstract class EngineRigs extends EngineScenes {
       rig.centre(_bp);
       _bp.z += rig.lane.dir * RAM.length * 0.5;
       _bn.set(0, 0.35, -rig.lane.dir).normalize();
-      this.sparks.poof(_bp, _bn, Math.max(6, (14 * this.fxDensity) | 0));
+      this.sparks.poof(_bp, _bn, Math.max(6, (14 * this.fxDensity) | 0), 14);
     }
     if (was !== "idle" && rig.phase === "idle") {
       this.doorShot = rig.result();

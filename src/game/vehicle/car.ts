@@ -162,6 +162,8 @@ export class DeformableCar extends CarParts {
   readonly wheelHit = STANDING.slice();
   /** The wheels within their springs' reach of a surface, bit i: wheel i (`frame.wheels` order). Drive and traction follow them. */
   wheelsDown = 15;
+  /** Slices in which the body slid on the world (ground, ramp, a prism's top), counted: the audio hears a slide when it grew. Not state, and a guest's cars never run it. */
+  bodySlides = 0;
   /** The slice (s) `stepFree` moved this body in the slice under way; 0 once that slice's masses have stepped (`afterContacts`). */
   private flewDt = 0;
   /** The yaw inverse inertia per unit mass (`wreckInvI`) the last wreck step had; 0 off the masses. */

@@ -168,12 +168,6 @@ export class PaintScrapes {
     return this.count === 0 ? 0 : this.list[(this.count - 1) * STROKE_BYTES + SEVERITY]! / 255;
   }
 
-  /** Whether the car's body slid on something in the last slice: some face has a slide episode open (an episode closes in the first slice that does not scrape). */
-  sliding(): boolean {
-    for (let face = 0; face < FACES; face++) if (this.track[face * TRACK_EACH + OPEN] !== 0) return true;
-    return false;
-  }
-
   /** No strokes and no episodes: a repaired car. */
   clear(): void {
     this.list.fill(0);

@@ -61,15 +61,17 @@ const BARRIER_REACH = hypot2(BARRIER_HALF.x, BARRIER_HALF.z);
  * browser; a production build has one copy).
  */
 export const HIT_DV = 4;
-/** Body hits a frame the audio can take. */
+/** Dolls whose body hits a frame the audio can take (one each, the hardest), and the floats of a hit: x, y, z, speed change, doll slot. */
 export const BODY_HIT_LOG = 8;
+export const BODY_HIT_FLOATS = 5;
+const NO_BODY_HITS = new Float32Array(0);
 /** His torso centre this near (m) the ground: he has touched down (lying, it rests at 0.1–0.3 m; thrown, it is over 0.5 m). */
 export const GROUND_REACH = 0.45;
 
 /** The stepping layer: one frame's physics and draw (`stepWorld`), its sleep test, which cars need a proxy, and the skin and settling that run after each step. */
 export abstract class RagdollStepper extends RagdollPool {
-  /** The hits the skin gave since the audio last took them (`bodyHits` of them: x, y, z, speed change each): the skin's give is the hit's own record. */
-  readonly bodyHitLog = new Float32Array(BODY_HIT_LOG * 4);
+  /** The hits the skin gave since the audio last took them (`bodyHits` of them, `BODY_HIT_FLOATS` each): the skin's give is the hit's own record. */
+  readonly bodyHitLog = new Float32Array(BODY_HIT_LOG * BODY_HIT_FLOATS);
   bodyHits = 0;
   /** A thrown dummy (live, not the player's walker) is out. */
   private thrownOut(): boolean {
@@ -77,12 +79,33 @@ export abstract class RagdollStepper extends RagdollPool {
     return false;
   }
 
-  /** The part `body` just hit something, changing speed by `change` m/s: kept for the audio (`bodyHitLog`) until it takes it; a frame's worth past `BODY_HIT_LOG` is dropped. */
-  private noteBodyHit(body: Doll["bodies"][number], change: number): void {
-    if (this.bodyHits >= BODY_HIT_LOG) return;
-    const o = this.bodyHits++ * 4;
-    readTranslation(body, this.bodyHitLog, o);
-    this.bodyHitLog[o + 3] = change;
+  /** A hit of doll `slot` at (x, y, z) changing speed by `change` m/s, kept for the audio until it takes it: a doll keeps its hardest hit, and dolls past `BODY_HIT_LOG` are dropped. */
+  logBodyHit(x: number, y: number, z: number, change: number, slot: number): void {
+    const log = this.bodyHitLog;
+    let o = 0;
+    while (o < this.bodyHits * BODY_HIT_FLOATS && log[o + 4] !== slot) o += BODY_HIT_FLOATS;
+    if (o === this.bodyHits * BODY_HIT_FLOATS) {
+      if (this.bodyHits >= BODY_HIT_LOG) return;
+      this.bodyHits++;
+    } else if (log[o + 3]! >= change) return;
+    log[o] = x;
+    log[o + 1] = y;
+    log[o + 2] = z;
+    log[o + 3] = change;
+    log[o + 4] = slot;
+  }
+
+  private noteBodyHit(body: Doll["bodies"][number], change: number, slot: number): void {
+    readTranslation(body, _pos, 0);
+    this.logBodyHit(_pos[0]!, _pos[1]!, _pos[2]!, change, slot);
+  }
+
+  /** The body hits logged since the last call, as `BODY_HIT_FLOATS` floats each, and the log emptied: the world's worker sends them to the main thread's audio. */
+  takeBodyHits(): Float32Array {
+    if (this.bodyHits === 0) return NO_BODY_HITS;
+    const taken = this.bodyHitLog.slice(0, this.bodyHits * BODY_HIT_FLOATS);
+    this.bodyHits = 0;
+    return taken;
   }
 
   /** Before the walkers are controlled each frame: bodies that meet are judged (`RagdollThrower.meetWalkers`). */
@@ -317,7 +340,7 @@ export abstract class RagdollStepper extends RagdollPool {
       if (jump && this.vel[i + 3] === 0) {
         give(d.bodies, k);
         gave = true;
-        this.noteBodyHit(d.bodies[k]!, change);
+        this.noteBodyHit(d.bodies[k]!, change, s);
       }
       this.vel[i] = _lin[0]!;
       this.vel[i + 1] = _lin[1]!;

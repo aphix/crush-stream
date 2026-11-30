@@ -1,7 +1,8 @@
 import type * as THREE from "three";
 import { EFFECT } from "../present/effect-synth.ts";
 import { POOF_LOG } from "../present/engine-fx.ts";
-import { BODY_HIT_LOG } from "../present/ragdoll-step.ts";
+import { BODY_HIT_FLOATS, BODY_HIT_LOG } from "../present/ragdoll-step.ts";
+import { SLOTS } from "../present/ragdoll-config.ts";
 import { surfaceSoundMat, type HitEvent, type SoundMat } from "../present/hit-sound.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { flapAmp } from "../vehicle/car-wear.ts";
@@ -48,6 +49,8 @@ const CRUSH_FULL_M = 0.1;
 const BEND_GAP_S = 0.15;
 /** A part or wheel loose in the world sounds when it lands at this speed (m/s) or more, and scrapes while it slides at it. */
 const LOOSE_MIN_MPS = 1.5;
+/** A loose part or wheel lands at most this often (s): a panel skittering over bumps is one sound, not one a hop. */
+const LOOSE_GAP_S = 0.15;
 /** A part sliding or a hung panel dragging presses this hard (0-1). */
 const SLIDE_FORCE = 0.35;
 const DRAG_FORCE = 0.4;
@@ -61,6 +64,8 @@ const FLAP_MIN_RAD = 0.05;
 const FLAP_FULL_RAD = 0.3;
 /** The energy (J) the stop takes at which a swing's dink is full. */
 const DINK_FULL_J = 20;
+/** A swing's stop dinks at most this often (s): a door ground along a wall past its stop is not a hammer. */
+const DINK_GAP_S = 0.12;
 /** A spring compressing at this rate (m/s) or more over a speed of `RATTLE_MIN_SPEED` m/s rattles the chassis, at the bump stop at `KNOCK_RATE` it knocks, and between `SQUEAK_RATE` and the rattle's it squeaks; each at most this often (s). */
 const SQUEAK_RATE = 0.06;
 const RATTLE_RATE = 0.25;
@@ -77,6 +82,8 @@ const SPARK_GAP_S = 0.05;
 /** A body that changed speed by this much (m/s) beyond the skin's own `HIT_DV` is at full strength. */
 const BODY_HIT_FULL_MPS = 10;
 const BODY_HIT_FLOOR = 0.3;
+/** A dummy thuds at most this often (s). */
+const BODY_GAP_S = 0.1;
 /** A move of more than this (m) in a frame is a placement, not a flight. */
 const TELEPORT_M = 2;
 /** Scrape ids of the effects' own contacts, clear of the contact feed's (which count up from 1). */
@@ -102,7 +109,7 @@ function surfaceAt(x: number, y: number, z: number): SoundMat {
 
 /**
  * Sounds for the effects the game already makes, read where they are made and before any effects-tier gate (the audio pass runs with audio on at every tier): the spark log of
- * `SparkSystem.poof`, the skin's give of a body that hit (`RagdollStepper.hits`), each car's new paint strokes and growing crush, parts that tore off or fly and slide, hung panels that drag, a hub that
+ * `SparkSystem` (the contact's own count, whatever the particle density or the camera sees), the skin's give of a body that hit (`RagdollStepper.hits`), each car's new paint strokes and growing crush, parts that tore off or fly and slide, hung panels that drag, a hub that
  * scrapes (`SkidMarks.wheels`), the hinges' swing and stop, and the springs' compression. Plays through `HitSound`'s voices, panners and slow-mo (the Crashes bus).
  */
 export class AudioEffects {
@@ -116,10 +123,14 @@ export class AudioEffects {
   private readonly crush = new Float64Array(MAX_CARS);
   private readonly bendAt = new Float64Array(MAX_CARS).fill(-Infinity);
   private readonly wasDetached = new Uint8Array(MAX_CARS * PART_SLOTS);
+  private readonly dinkAt = new Float64Array(MAX_CARS * PART_SLOTS).fill(-Infinity);
+  private readonly bodyAt = new Float64Array(SLOTS).fill(-Infinity);
+  private readonly looseAt = new Float64Array(MAX_CARS * LOOSE_BODIES).fill(-Infinity);
   private readonly creakAt = new Float64Array(MAX_CARS * PART_SLOTS).fill(-Infinity);
   private readonly swingLoad = new Float64Array(MAX_CARS * PART_SLOTS);
   private readonly wasAir = new Uint8Array(MAX_CARS * LOOSE_BODIES);
-  private readonly looseSpeed = new Float64Array(MAX_CARS * LOOSE_BODIES);
+  /** Per loose body, the speed (m/s) it was falling at last frame: a landing is heard at it. */
+  private readonly looseFall = new Float64Array(MAX_CARS * LOOSE_BODIES);
   private readonly compression = new Float64Array(MAX_CARS * 4);
   private readonly squeakAt = new Float64Array(MAX_CARS * 4).fill(-Infinity);
   private readonly rattleAt = new Float64Array(MAX_CARS).fill(-Infinity);
@@ -158,8 +169,7 @@ export class AudioEffects {
       this.hearScratches(i, car);
       this.hearCrush(i, car);
       this.hearParts(i, car);
-      this.hearLoose(i, car);
-      this.hearSprings(i, car, simDt);
+      this.hearWheels(i, car, simDt);
     }
     this.hearHubs(cars, wheels);
   }
@@ -197,12 +207,12 @@ export class AudioEffects {
       this.wasDetached[i * PART_SLOTS + p] = part?.detached ? 1 : 0;
       this.swingLoad[i * PART_SLOTS + p] = part?.swing?.load ?? 0;
       this.wasAir[i * LOOSE_BODIES + p] = 1;
-      this.looseSpeed[i * LOOSE_BODIES + p] = 0;
+      this.looseFall[i * LOOSE_BODIES + p] = 0;
     }
     for (let w = 0; w < 4; w++) {
       this.compression[i * 4 + w] = -car.suspension.offset[w]!;
       this.wasAir[i * LOOSE_BODIES + PART_SLOTS + w] = 1;
-      this.looseSpeed[i * LOOSE_BODIES + PART_SLOTS + w] = 0;
+      this.looseFall[i * LOOSE_BODIES + PART_SLOTS + w] = 0;
     }
   }
 
@@ -218,14 +228,18 @@ export class AudioEffects {
     this.sink.effect(EFFECT.spark, clamp01(count / SPARKS_FULL), sparks.poofLog[o]!, sparks.poofLog[o + 1]!, sparks.poofLog[o + 2]!, this.next());
   }
 
-  /** Each body that hit a surface since the last frame: a thud by the surface under it, by how hard it hit. */
+  /** Each doll that hit a surface since the last frame (the log holds its hardest hit): a thud by the surface under it, by how hard it hit, at most every `BODY_GAP_S` a doll. */
   private hearBodies(bodies: { bodyHitLog: Float32Array; bodyHits: number }): void {
     const log = bodies.bodyHitLog;
     for (let k = 0; k < bodies.bodyHits && k < BODY_HIT_LOG; k++) {
-      const x = log[k * 4]!;
-      const y = log[k * 4 + 1]!;
-      const z = log[k * 4 + 2]!;
-      const strength = clamp01(BODY_HIT_FLOOR + (1 - BODY_HIT_FLOOR) * (log[k * 4 + 3]! / BODY_HIT_FULL_MPS));
+      const o = k * BODY_HIT_FLOATS;
+      const slot = log[o + 4]! | 0;
+      if (slot < 0 || slot >= SLOTS || this.t - this.bodyAt[slot]! < BODY_GAP_S) continue;
+      this.bodyAt[slot] = this.t;
+      const x = log[o]!;
+      const y = log[o + 1]!;
+      const z = log[o + 2]!;
+      const strength = clamp01(BODY_HIT_FLOOR + (1 - BODY_HIT_FLOOR) * (log[o + 3]! / BODY_HIT_FULL_MPS));
       this.sink.effect(thudOn(surfaceAt(x, y, z)), strength, x, y, z, this.next());
     }
     bodies.bodyHits = 0;
@@ -254,19 +268,23 @@ export class AudioEffects {
     this.sink.effect(EFFECT.bend, clamp01(grew / CRUSH_FULL_M), at.x, at.y, at.z, this.next());
   }
 
-  /** Car `i`'s parts: one that tore off snaps; a hung panel drags; a swing creaks as it turns and dinks when the stop takes its blow; a panel flapping in the wind creaks. */
+  /** Car `i`'s parts: one that tore off snaps, then lands and slides as a body; a hung panel drags; a swing creaks as it turns and dinks when the stop takes its blow; a panel flapping in the wind creaks. */
   private hearParts(i: number, car: EffectCar): void {
     const parts = car.partList;
     for (let p = 0; p < PART_SLOTS && p < parts.length; p++) {
       const part = parts[p]!;
       const slot = i * PART_SLOTS + p;
-      const e = part.object.matrixWorld.elements;
+      const body = i * LOOSE_BODIES + p;
       if (part.detached) {
-        if (this.wasDetached[slot] === 0) this.emit(EFFECT.snap, part.mirror ? 0.5 : 1, e);
+        if (this.wasDetached[slot] === 0) this.emit(EFFECT.snap, part.mirror ? 0.5 : 1, part.object.matrixWorld.elements);
         this.wasDetached[slot] = 1;
+        this.loose(body, part, part.mirror ? "plastic" : "fibreglass");
         continue;
       }
       this.wasDetached[slot] = 0;
+      this.looseFall[body] = 0;
+      if (!part.held && part.swing === null && !part.folding) continue;
+      const e = part.object.matrixWorld.elements;
       if (part.held) this.dragPart(slot, car, e);
       if (part.swing !== null) this.hearSwing(slot, part, e);
       else if (part.folding) this.hearFlap(slot, car, part, e);
@@ -282,7 +300,10 @@ export class AudioEffects {
     const h = part.swing!;
     const energy = h.load - this.swingLoad[slot]!;
     this.swingLoad[slot] = h.load;
-    if (energy > 0) this.emit(EFFECT.dink, clamp01(energy / DINK_FULL_J), e);
+    if (energy > 0 && this.t - this.dinkAt[slot]! >= DINK_GAP_S) {
+      this.dinkAt[slot] = this.t;
+      this.emit(EFFECT.dink, clamp01(energy / DINK_FULL_J), e);
+    }
     const rate = Math.abs(h.omega);
     if (h.latched || rate < CREAK_MIN_RATE || this.t - this.creakAt[slot]! < CREAK_GAP_S) return;
     this.creakAt[slot] = this.t;
@@ -301,28 +322,15 @@ export class AudioEffects {
     this.sink.effect(kind, strength, e[12]!, e[13]!, e[14]!, this.next());
   }
 
-  /** Car `i`'s loose parts and popped wheels: each that lands hits the surface under it at the speed it came down; each that slides on it scrapes. */
-  private hearLoose(i: number, car: EffectCar): void {
-    const parts = car.partList;
-    for (let p = 0; p < PART_SLOTS && p < parts.length; p++) {
-      const part = parts[p]!;
-      if (part.detached) this.loose(i * LOOSE_BODIES + p, part, part.mirror ? "plastic" : "fibreglass");
-      else this.looseSpeed[i * LOOSE_BODIES + p] = 0;
-    }
-    const wheels = car.wheelList;
-    for (let w = 0; w < 4 && w < wheels.length; w++) {
-      if (wheels[w]!.loose) this.loose(i * LOOSE_BODIES + PART_SLOTS + w, wheels[w]!, "rubber");
-      else this.looseSpeed[i * LOOSE_BODIES + PART_SLOTS + w] = 0;
-    }
-  }
-
+  /** A torn part or popped wheel in the world: each landing hits the surface under it at the speed it came down (at most every `LOOSE_GAP_S`); each slide on it scrapes. */
   private loose(body: number, thing: EffectBody, mat: SoundMat): void {
     const e = thing.object.matrixWorld.elements;
     const v = thing.velocity;
     const flat = Math.sqrt(v.x * v.x + v.z * v.z);
     const air = thing.shape.airborne;
-    if (this.wasAir[body] === 1 && !air && this.looseSpeed[body]! >= LOOSE_MIN_MPS) {
-      _hit.impulse = this.looseSpeed[body]!;
+    if (this.wasAir[body] === 1 && !air && this.looseFall[body]! >= LOOSE_MIN_MPS && this.t - this.looseAt[body]! >= LOOSE_GAP_S) {
+      this.looseAt[body] = this.t;
+      _hit.impulse = this.looseFall[body]!;
       _hit.x = e[12]!;
       _hit.y = e[13]!;
       _hit.z = e[14]!;
@@ -331,20 +339,25 @@ export class AudioEffects {
       this.sink.hit(_hit);
     }
     this.wasAir[body] = air ? 1 : 0;
-    this.looseSpeed[body] = Math.sqrt(flat * flat + v.y * v.y);
+    this.looseFall[body] = Math.max(0, -v.y);
     if (!air && !thing.shape.asleep && flat >= LOOSE_MIN_MPS) this.sink.scrape(ID_SLIDE + body, flat, SLIDE_FORCE, e[12]!, e[13]!, e[14]!, mat, surfaceAt(e[12]!, e[13]!, e[14]!));
   }
 
-  /** Each wheel's spring of car `i`: its compression rate squeaks, rattles or, on the bump stop, knocks. */
-  private hearSprings(i: number, car: EffectCar, dt: number): void {
+  /** Each wheel of car `i`: a popped one lands and slides as a body; its spring's compression rate squeaks, rattles or, on the bump stop, knocks. */
+  private hearWheels(i: number, car: EffectCar, dt: number): void {
     const speed = Math.sqrt(car.velocity.x * car.velocity.x + car.velocity.z * car.velocity.z);
     const room = car.suspension.room;
+    const wheels = car.wheelList;
     for (let w = 0; w < 4; w++) {
+      const looseWheel = w < wheels.length ? wheels[w]! : null;
+      if (looseWheel !== null && looseWheel.loose) this.loose(i * LOOSE_BODIES + PART_SLOTS + w, looseWheel, "rubber");
+      else this.looseFall[i * LOOSE_BODIES + PART_SLOTS + w] = 0;
       const now = -car.suspension.offset[w]!;
       const rate = (now - this.compression[i * 4 + w]!) / dt;
       this.compression[i * 4 + w] = now;
+      if (rate < SQUEAK_RATE) continue;
       const m = car.wheels[w]?.matrixWorld.elements;
-      if (m === undefined || rate < SQUEAK_RATE) continue;
+      if (m === undefined) continue;
       if (room > 0 && now >= room * STOP_SHARE && rate >= KNOCK_RATE && this.t - this.knockAt[i]! >= KNOCK_GAP_S) {
         this.knockAt[i] = this.t;
         this.emit(EFFECT.knock, clamp01(rate / 2), m);
@@ -358,16 +371,25 @@ export class AudioEffects {
     }
   }
 
-  /** Each bare hub scraping the ground (the flag that throws its sparks): steel on the surface under it, every frame it scrapes. */
+  /** Each car's bare hubs scraping the ground (the flag that throws its sparks): one steel-on-surface scrape a car, at its fastest scraping hub, every frame it scrapes. */
   private hearHubs(cars: readonly EffectCar[], wheels: HubWheels): void {
-    const slots = Math.min(cars.length * 4, wheels.scrape.length);
-    for (let s = 0; s < slots; s++) {
-      if (wheels.scrape[s] === 0) continue;
-      const y = cars[s >> 2]!.group.position.y;
-      const id = wheels.surface[s]!;
-      const surface = id < SURFACE_IDS.length ? surfaceSoundMat(SURFACE_IDS[id]!) : surfaceAt(wheels.px[s]!, y, wheels.pz[s]!);
-      const speed = Math.sqrt(wheels.vx[s]! * wheels.vx[s]! + wheels.vz[s]! * wheels.vz[s]!);
-      this.sink.scrape(ID_HUB + s, speed, HUB_FORCE, wheels.px[s]!, y, wheels.pz[s]!, "steel", surface);
+    const n = Math.min(cars.length, wheels.scrape.length >> 2);
+    for (let c = 0; c < n; c++) {
+      let hub = -1;
+      let fastest = -1;
+      for (let s = c * 4; s < c * 4 + 4; s++) {
+        if (wheels.scrape[s] === 0) continue;
+        const speed2 = wheels.vx[s]! * wheels.vx[s]! + wheels.vz[s]! * wheels.vz[s]!;
+        if (speed2 > fastest) {
+          fastest = speed2;
+          hub = s;
+        }
+      }
+      if (hub < 0) continue;
+      const y = cars[c]!.group.position.y;
+      const id = wheels.surface[hub]!;
+      const surface = id < SURFACE_IDS.length ? surfaceSoundMat(SURFACE_IDS[id]!) : surfaceAt(wheels.px[hub]!, y, wheels.pz[hub]!);
+      this.sink.scrape(ID_HUB + c, Math.sqrt(fastest), HUB_FORCE, wheels.px[hub]!, y, wheels.pz[hub]!, "steel", surface);
     }
   }
 }

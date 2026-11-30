@@ -1,17 +1,15 @@
-import * as THREE from "three";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { allocatedBytes, untilQuiet } from "../kernel/alloc-sample.test-util.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { EFFECT } from "../present/effect-synth.ts";
 import { POOF_LOG } from "../present/engine-fx.ts";
 import type { HitEvent, SoundMat } from "../present/hit-sound.ts";
-import { BODY_HIT_LOG } from "../present/ragdoll-step.ts";
+import { BODY_HIT_FLOATS, BODY_HIT_LOG } from "../present/ragdoll-step.ts";
 import { flapAmp } from "../vehicle/car-wear.ts";
-import { PART_SLOTS } from "../vehicle/part-state.ts";
 import { SURFACE_IDS } from "../world/catalog.ts";
 import { activeGround } from "../world/ground.ts";
-import { AudioEffects, type EffectCar, type EffectPart, type EffectSink, type EffectWheel } from "./engine-audio-effects.ts";
+import { AudioEffects, type EffectPart, type EffectSink } from "./engine-audio-effects.ts";
+import { makeCar, makePart, makeWheels, type TestCar } from "./engine-audio-effects.test-util.ts";
 
 const FRAME = 1 / FRAME_HZ;
 
@@ -32,51 +30,13 @@ function recorder(): EffectSink & { played: Played[]; hits: HitEvent[]; scrapes:
   };
 }
 
-function makePart(): EffectPart {
-  return { detached: false, folding: false, held: false, hingeT: 0, mirror: false, swing: null, velocity: new THREE.Vector3(), shape: { airborne: true, asleep: false }, object: { matrixWorld: new THREE.Matrix4().setPosition(3, 1, 4) } };
-}
-
-function makeWheel(): EffectWheel {
-  return { loose: false, velocity: new THREE.Vector3(), shape: { airborne: true, asleep: false }, object: { matrixWorld: new THREE.Matrix4().setPosition(2, 0.3, 5) } };
-}
-
-/** A car the feed reads with the fields a test sets: `severity` is its newest stroke's. */
-interface TestCar extends EffectCar {
-  severity: number;
-  partList: EffectPart[];
-  wheelList: EffectWheel[];
-  suspension: { offset: Float64Array; room: number };
-}
-
-/** A car at rest and whole: its springs at 6 cm of bump room. */
-function makeCar(): TestCar {
-  const car: TestCar = {
-    velocity: new THREE.Vector3(),
-    stored: false,
-    group: { position: new THREE.Vector3(), visible: true },
-    severity: 0,
-    scratches: { count: 0, version: 0, newestSeverity: () => car.severity },
-    deform: { crushAmount: 0 },
-    partList: Array.from({ length: PART_SLOTS }, makePart),
-    wheelList: Array.from({ length: 4 }, makeWheel),
-    suspension: { offset: new Float64Array(4), room: 0.06 },
-    wheels: Array.from({ length: 4 }, () => ({ matrixWorld: new THREE.Matrix4().setPosition(1, 0.3, 1.5) })),
-    flapSpeed: 0,
-  };
-  return car;
-}
-
-function makeWheels() {
-  return { scrape: new Uint8Array(8), surface: new Uint8Array(8).fill(255), px: new Float32Array(8), pz: new Float32Array(8), vx: new Float32Array(8), vz: new Float32Array(8) };
-}
-
 function setup() {
   const sink = recorder();
   const effects = new AudioEffects(sink);
   const cars = [makeCar(), makeCar()];
   const wheels = makeWheels();
   const sparks = { poofLog: new Float32Array(POOF_LOG * 4), poofs: 0 };
-  const bodies = { bodyHitLog: new Float32Array(BODY_HIT_LOG * 4), bodyHits: 0 };
+  const bodies = { bodyHitLog: new Float32Array(BODY_HIT_LOG * BODY_HIT_FLOATS), bodyHits: 0 };
   const frame = (rate = 1, dt = FRAME): void => effects.frame(dt, rate, cars, wheels, sparks, bodies);
   frame();
   return { sink, effects, cars, wheels, sparks, bodies, frame };
@@ -129,7 +89,7 @@ describe("given the sparks' log", () => {
 describe("given bodies that hit a surface", () => {
   it("when a body changed speed by 14 m/s on paving, then a hard thud sounds at full strength where it hit, and the log is emptied", () => {
     const { sink, bodies, frame } = setup();
-    bodies.bodyHitLog.set([5, 0.2, 6, 14]);
+    bodies.bodyHitLog.set([5, 0.2, 6, 14, 0]);
     bodies.bodyHits = 1;
     frame();
     expectKinds(sink.played, EFFECT.thudHard);
@@ -142,7 +102,7 @@ describe("given bodies that hit a surface", () => {
     const { sink, bodies, frame } = setup();
     frame();
     expect(sink.played, "none hit").toHaveLength(0);
-    bodies.bodyHitLog.set([0, 0, 0, 4.5, 0, 0, 0, 12]);
+    bodies.bodyHitLog.set([0, 0, 0, 4.5, 0, 0, 0, 0, 12, 1]);
     bodies.bodyHits = 2;
     frame();
     expect(sink.played[1]!.strength).toBeGreaterThan(sink.played[0]!.strength * 1.5);
@@ -151,13 +111,32 @@ describe("given bodies that hit a surface", () => {
   it("when the body hits loose ground and then grass, then the thud is loose ground's and then grass's", () => {
     const { sink, bodies, frame } = setup();
     const surface = vi.spyOn(activeGround(), "surfaceAt");
-    for (const id of ["gravel", "grass"] as const) {
+    for (const [slot, id] of (["gravel", "grass"] as const).entries()) {
       surface.mockReturnValue(id);
-      bodies.bodyHitLog.set([0, 0, 0, 8]);
+      bodies.bodyHitLog.set([0, 0, 0, 8, slot]);
       bodies.bodyHits = 1;
       frame();
     }
     expectKinds(sink.played, EFFECT.thudLoose, EFFECT.thudSoft);
+  });
+
+  it("when one doll's hit comes on each of three frames, then it thuds once inside 0.1 s and again after; two dolls hitting in one frame both thud", () => {
+    const { sink, bodies, frame } = setup();
+    for (let f = 0; f < 3; f++) {
+      bodies.bodyHitLog.set([0, 0, 0, 10, 4]);
+      bodies.bodyHits = 1;
+      frame();
+    }
+    expect(sink.played, "three frames, 0.05 s").toHaveLength(1);
+    for (let f = 0; f < 6; f++) frame();
+    bodies.bodyHitLog.set([0, 0, 0, 10, 4]);
+    bodies.bodyHits = 1;
+    frame();
+    expect(sink.played, "after the gap").toHaveLength(2);
+    bodies.bodyHitLog.set([0, 0, 0, 10, 5, 3, 0, 3, 10, 6]);
+    bodies.bodyHits = 2;
+    frame();
+    expect(sink.played, "two other dolls").toHaveLength(4);
   });
 });
 
@@ -239,8 +218,31 @@ describe("given parts that tear off, fly and drag", () => {
     slow.shape.airborne = false;
     frame();
     expect(sink.hits).toHaveLength(1);
-    expect(sink.hits[0]!.impulse).toBeCloseTo(Math.hypot(2, 5.6), 5);
+    expect(sink.hits[0]!.impulse, "the fall speed, not the slide's").toBeCloseTo(5.6, 5);
     expect([sink.hits[0]!.a, sink.hits[0]!.b]).toEqual(["fibreglass", "asphalt"]);
+  });
+
+  it("when a torn panel sliding at 10 m/s hops and lands on each of two frames, then it hits once at the fall speed; landing with no fall is silent", () => {
+    const { sink, cars, frame } = setup();
+    const part = cars[0]!.partList[2]!;
+    part.detached = true;
+    part.velocity.set(10, -4, 0);
+    frame();
+    part.shape.airborne = false;
+    frame();
+    part.shape.airborne = true;
+    frame();
+    part.shape.airborne = false;
+    frame();
+    expect(sink.hits, "two landings 0.03 s apart").toHaveLength(1);
+    part.velocity.set(10, 0, 0);
+    for (let f = 0; f < 12; f++) {
+      part.shape.airborne = true;
+      frame();
+      part.shape.airborne = false;
+      frame();
+    }
+    expect(sink.hits, "a slide's hops fall nowhere").toHaveLength(1);
   });
 
   it("when a torn panel slides at 4 m/s, then it scrapes every frame; asleep or in the air, it does not", () => {
@@ -319,6 +321,19 @@ describe("given hinges that swing and a panel that flaps", () => {
     expectKinds(sink.played, EFFECT.dink);
     expect(sink.played[0]!.strength).toBeCloseTo(0.5, 6);
     expectAt(sink.played[0]!, 3, 1, 4, 6);
+  });
+
+  it("when the stop takes more load on every frame, as a door pushed along a wall does, then it dinks at most every 0.12 s", () => {
+    const { sink, cars, frame } = setup();
+    const door = swinging(0);
+    cars[0]!.partList[0] = door;
+    frame();
+    for (let f = 1; f <= 12; f++) {
+      door.swing!.load = f * 10;
+      frame();
+    }
+    expect(sink.played.filter((p) => p.kind === EFFECT.dink).length, "12 frames is 0.2 s").toBeLessThanOrEqual(2);
+    expect(sink.played.filter((p) => p.kind === EFFECT.dink).length, "it dinks").toBeGreaterThan(0);
   });
 
   it("when a hung panel flaps in a 30 m/s wind, then it creaks in step with the flap; in still air it does not", () => {
@@ -403,44 +418,41 @@ describe("given a bare hub scraping the ground", () => {
     expect(sink.scrapes[0]).toMatchObject({ speed: 5, a: "steel", b: "gravel", x: 8, z: -3 });
     expect(sink.scrapes[0]!.id, "one id a slot").toBe(sink.scrapes[1]!.id);
   });
+
+  it("when two hubs of one car scrape at 3 and 5 m/s, then one scrape sounds a car, at the faster hub, under one id; the other car's hub has its own id", () => {
+    const { sink, wheels, frame } = setup();
+    wheels.scrape[0] = 1;
+    wheels.vx[0] = 3;
+    wheels.px[0] = 1;
+    wheels.scrape[1] = 1;
+    wheels.vx[1] = 5;
+    wheels.px[1] = 2;
+    wheels.scrape[5] = 1;
+    wheels.vx[5] = 2;
+    frame();
+    expect(sink.scrapes, "one a car").toHaveLength(2);
+    expect(sink.scrapes[0]).toMatchObject({ speed: 5, x: 2 });
+    expect(sink.scrapes[0]!.id, "a car's own id").not.toBe(sink.scrapes[1]!.id);
+  });
 });
 
-describe("given the feed running every frame", () => {
-  it("when states change and every effect fires, then a frame allocates nothing", () => {
-    const sink: EffectSink = { effect: () => {}, hit: () => {}, scrape: () => {} };
-    const effects = new AudioEffects(sink);
-    const cars = [makeCar()];
-    const wheels = makeWheels();
-    wheels.scrape[1] = 1;
-    wheels.vx[1] = 4;
-    const sparks = { poofLog: new Float32Array(POOF_LOG * 4), poofs: 0 };
-    const bodies = { bodyHitLog: new Float32Array(BODY_HIT_LOG * 4), bodyHits: 0 };
-    const car = cars[0]!;
-    car.partList[0]!.swing = { omega: 2, latched: false, load: 0 };
-    car.partList[1]!.held = true;
-    car.velocity.set(10, 0, 0);
-    const run = (call: number): void => {
-      sparks.poofLog.set([1, 1, 1, 20]);
-      sparks.poofs = 1;
-      bodies.bodyHitLog.set([1, 0, 1, 9]);
-      bodies.bodyHits = 1;
-      car.deform.crushAmount = (call % 40) * 0.01;
-      car.scratches.version = call;
-      car.scratches.count = 1 + (call % 5);
-      car.suspension.offset[call % 4] = (call % 2 === 0 ? -1 : 1) * 0.04;
-      car.partList[0]!.swing!.load = call;
-      car.partList[2]!.detached = call % 50 < 25;
-      car.partList[2]!.shape.airborne = call % 2 === 0;
-      effects.frame(FRAME, 1, cars, wheels, sparks, bodies);
-    };
-    let next = 0;
-    const bytes = untilQuiet(() => {
-      const from = next;
-      next += 4000;
-      return allocatedBytes(() => {
-        for (let call = from; call < next; call++) run(call);
-      }, { fn: "frame", file: "engine-audio-effects.ts" }) / 4000;
-    }, 16);
-    expect(bytes, "bytes a frame").toBeLessThanOrEqual(16);
+describe("given a car whose parts are whole and shut", () => {
+  it("when it is heard frame after frame, then no part's matrix is read; once a door swings, it is", () => {
+    const { cars, frame } = setup();
+    let reads = 0;
+    for (const part of cars[0]!.partList) {
+      const object = part.object;
+      Object.defineProperty(part, "object", {
+        get: () => {
+          reads++;
+          return object;
+        },
+      });
+    }
+    for (let f = 0; f < 5; f++) frame();
+    expect(reads, "reads while whole").toBe(0);
+    cars[0]!.partList[0]!.swing = { omega: 2, latched: false, load: 0 };
+    frame();
+    expect(reads, "reads once a door swings").toBeGreaterThan(0);
   });
 });

@@ -405,6 +405,7 @@ function scrapeWorld(car: DeformableCar, n: number): void {
     if (_vp.addScaledVector(N[c]!, -_vp.dot(N[c]!)).lengthSq() >= SCRATCH_MIN_SLIP * SCRATCH_MIN_SLIP) best = c;
   }
   if (best < 0) return;
+  car.bodySlides++;
   // The face stands still: what the body slides along it, against the body.
   pointVel(best, v, w, _scrapeSlide);
   _scrapeSlide.addScaledVector(N[best]!, -_scrapeSlide.dot(N[best]!)).negate();

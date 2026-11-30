@@ -790,7 +790,7 @@ export abstract class EngineCore {
    * eased in (the sandbox's `fudgePredicted`, the reel's `fudge`). `strength` (0..1, `fudgeStrength`) scales the burst.
    */
   protected fudgeContact(at: THREE.Vector3, normal: THREE.Vector3, strength: number): void {
-    this.sparks.poof(at, normal, 10 * this.fxDensity * strength);
+    this.sparks.poof(at, normal, 10 * this.fxDensity * strength, 0);
     this.debris.burst(at, normal, 4 * this.fxDensity * strength);
   }
   /** While the pre-impact slow-mo eases in, every `FUDGE_GAP` wall s: the fudge on the predicted contact point, once its cars' drawn bodies are near it (`fudgeStrength`). */
@@ -816,7 +816,7 @@ export abstract class EngineCore {
     _fxAt.copy(contact);
     if (source.wall) _fxAt.y += WALL_FX_UP;
     this.debris.burst(_fxAt, normal, Math.min(90, 28 + impulse * 0.9) * this.fxDensity);
-    this.sparks.poof(_fxAt, normal, Math.min(90, 36 + impulse * 1.1) * this.fxDensity);
+    this.sparks.poof(_fxAt, normal, Math.min(90, 36 + impulse * 1.1) * this.fxDensity, Math.min(90, 36 + impulse * 1.1));
     const src =
       this.nearestCar(contact);
     this.smoke.plume(_fxAt, src.velocity, Math.max(8, (14 * this.fxDensity) | 0));

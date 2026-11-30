@@ -776,7 +776,7 @@ export abstract class EngineScenes extends EngineMinigames {
     knock: () => {},
     fx: (at, n, closing) => {
       this.debris.burst(at, n, Math.min(48, 10 + closing) * this.fxDensity);
-      this.sparks.poof(at, n, Math.min(28, 6 + closing * 0.5) * this.fxDensity);
+      this.sparks.poof(at, n, Math.min(28, 6 + closing * 0.5) * this.fxDensity, Math.min(28, 6 + closing * 0.5));
     },
     wall: (index, i, closing, x, z) => {
       this.noteHit(i, closing);
@@ -827,7 +827,7 @@ export abstract class EngineScenes extends EngineMinigames {
     knock: (index, _car, vx, _vy, vz) => foldPole(this.poles[index - RIG_POLE_FIRST]!, vx, vz),
     fx: (at, n, closing) => {
       this.debris.burst(at, n, Math.min(48, 10 + closing) * this.fxDensity);
-      this.sparks.poof(at, n, Math.min(28, 6 + closing * 0.5) * this.fxDensity);
+      this.sparks.poof(at, n, Math.min(28, 6 + closing * 0.5) * this.fxDensity, Math.min(28, 6 + closing * 0.5));
     },
     wall: (index, carIndex, closing, x, z, nx, nz) => {
       this.offerWall(carIndex, closing, x, z, nx, nz, index >= RIG_BALL_FIRST ? "plastic" : index >= RIG_POLE_FIRST ? STEEL : "concrete");

@@ -39,7 +39,7 @@ const POOLS: readonly { name: PoolName }[] = [{ name: "spark" }, { name: "glass 
 function makePool(name: PoolName, scene: THREE.Scene): { sys: Dots; shower: () => void } {
   if (name === "spark") {
     const sys = new SparkSystem(scene);
-    return { sys, shower: () => sys.poof(ORIGIN, UP, 48) };
+    return { sys, shower: () => sys.poof(ORIGIN, UP, 48, 48) };
   }
   const sys = new GlassDotSystem(scene);
   return { sys, shower: () => sys.burst(ORIGIN, STILL, 40) };

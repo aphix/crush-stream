@@ -364,7 +364,7 @@ export class SparkSystem extends DotPoints {
   private readonly streakColAttr: THREE.BufferAttribute;
   private readonly streakGeo = new THREE.BufferGeometry();
   private readonly streaks: THREE.LineSegments;
-  /** Each shower since the audio last took them (`poofs` of them: x, y, z, count): the emit point's own record, so a spark that is drawn is a spark that is heard. */
+  /** Each shower the audio hears since it last took them (`poofs` of them: x, y, z, count): the contact's own record, before the particle density and before the camera's sight, so the zing is heard whether or not it is drawn. */
   readonly poofLog = new Float32Array(POOF_LOG * 4);
   poofs = 0;
 
@@ -441,14 +441,19 @@ export class SparkSystem extends DotPoints {
     (this.streaks.material as THREE.Material).dispose();
   }
 
-  poof(origin: THREE.Vector3, normal: THREE.Vector3, count: number): void {
-    if (this.poofs < POOF_LOG) {
-      const o = this.poofs++ * 4;
-      this.poofLog[o] = origin.x;
-      this.poofLog[o + 1] = origin.y;
-      this.poofLog[o + 2] = origin.z;
-      this.poofLog[o + 3] = count;
-    }
+  /** A shower of `count` sparks at `origin` is heard (logged for the audio) with nothing drawn: a real contact the camera does not see. */
+  hear(origin: THREE.Vector3, count: number): void {
+    if (count <= 0 || this.poofs >= POOF_LOG) return;
+    const o = this.poofs++ * 4;
+    this.poofLog[o] = origin.x;
+    this.poofLog[o + 1] = origin.y;
+    this.poofLog[o + 2] = origin.z;
+    this.poofLog[o + 3] = count;
+  }
+
+  /** A shower of `count` sparks that is drawn; `heard` is its size for the audio, the count before the particle density (0: not a real contact, nothing to hear). */
+  poof(origin: THREE.Vector3, normal: THREE.Vector3, count: number, heard: number): void {
+    this.hear(origin, heard);
     const n = Math.min(this.n, Math.max(0, Math.floor(count)));
     for (let i = 0; i < n; i++) {
       const k = this.claim();

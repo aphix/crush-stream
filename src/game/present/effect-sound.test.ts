@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { allocatedBytes, untilQuiet } from "../kernel/alloc-sample.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { distanceGain, hitGain, TICK_MAX } from "./hit-synth.ts";
@@ -6,6 +6,9 @@ import { EFFECT, EFFECT_KINDS, EFFECT_PEAK, effectRate, effectSamples, renderEff
 import { HitSound } from "./hit-sound.ts";
 import { bandShare } from "./hit-bands.test-util.ts";
 import { FakeContext, FakeNode, centroidOf, peakOf, rmsOf } from "./hit-sound.test-util.ts";
+
+// The bank is rendered on this thread, at once, so a sound is ready as it is made.
+vi.mock("./audio-render-remote.ts", async () => (await import("./audio-render-remote.test-util.ts")).syncRemote());
 
 function rendered(kind: number): Float32Array {
   const out = new Float32Array(effectSamples(kind));
@@ -44,8 +47,8 @@ describe("given the effects' one-shots", () => {
     expect(centroids[1]!, "loose ground over grass").toBeGreaterThan(centroids[2]!);
   });
 
-  it("when the suspension's and the hinges' sounds are set against an impact, then none peaks above the lightest hit's (a tick at the tick's top speed)", () => {
-    for (const kind of [EFFECT.squeak, EFFECT.rattle, EFFECT.creak, EFFECT.dink]) expect(EFFECT_PEAK[kind]!, `kind ${kind}`).toBeLessThanOrEqual(hitGain(TICK_MAX));
+  it("when the suspension's and the hinges' sounds and the knock are set against an impact, then none peaks above the lightest hit's (a tick at the tick's top speed)", () => {
+    for (const kind of [EFFECT.squeak, EFFECT.rattle, EFFECT.knock, EFFECT.creak, EFFECT.dink]) expect(EFFECT_PEAK[kind]!, `kind ${kind}`).toBeLessThanOrEqual(hitGain(TICK_MAX));
   });
 
   it("when the sparks, the dink and the squeak are rendered, then they sit over 2 kHz in centroid, and the knock and the thud under it", () => {

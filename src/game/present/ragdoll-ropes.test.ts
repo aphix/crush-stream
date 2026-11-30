@@ -275,7 +275,7 @@ describe("given the dummies' world in a worker", () => {
     floats[ROPE_FLOATS + ROPE_LENGTH] = 12;
     const answer: ResultMessage = {
       type: "result", seq: 1, epoch: 0, dolls: new Float32Array(0), alpha: 0, lastSlot: 0, purses: new Float32Array(0), props: new Float32Array(0), propsReset: false, spawned: [], hits: [],
-      wanted: new Uint8Array(32), active: true, stepMs: new Float64Array(0), colliders: 0, bodies: 0, ropes: floats, ropeCommand: 3,
+      wanted: new Uint8Array(32), active: true, stepMs: new Float64Array(0), colliders: 0, bodies: 0, ropes: floats, ropeCommand: 3, thuds: new Float32Array(0),
     };
     worker.say(answer);
     sys.update(FRAME, [], true, false, null);

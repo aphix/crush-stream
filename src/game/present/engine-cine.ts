@@ -821,7 +821,7 @@ export class Cinematics {
       this.sparkAcc[s]! -= count;
       _side.set(w.vx[s]!, 0, w.vz[s]!).normalize();
       _v.y = 0.05;
-      this.fx.sparks.poof(_v, _side, count);
+      this.fx.sparks.poof(_v, _side, count, 0);
     }
   }
 }

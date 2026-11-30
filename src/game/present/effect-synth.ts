@@ -10,8 +10,8 @@ const SECONDS = [0.08, 0.15, 0.35, 0.2, 0.25, 0.25, 0.25, 0.22, 0.25, 0.2, 0.35,
 /** The kinds with nothing above 5 kHz are rendered at half the bank's rate: the bank holds a fixed memory, and half the rate is half the bytes. */
 const DULL = [false, false, true, false, true, true, true, false, true, true, true, false] as const;
 
-/** Peak (0-1) of each kind at full strength: a hit at 25 m/s peaks at 0.9, so suspension and hinge sounds sit well under any impact. */
-export const EFFECT_PEAK = [0.35, 0.3, 0.45, 0.6, 0.5, 0.5, 0.45, 0.12, 0.14, 0.3, 0.1, 0.16] as const;
+/** Peak (0-1) of each kind at full strength: a hit at 25 m/s peaks at 0.9, so suspension and hinge sounds, and the bump stop's knock, sit under the lightest hit's. */
+export const EFFECT_PEAK = [0.35, 0.3, 0.45, 0.6, 0.5, 0.5, 0.45, 0.12, 0.14, 0.22, 0.1, 0.16] as const;
 
 /** Sample rate of a kind's buffer. */
 export function effectRate(kind: number): number {

@@ -25,7 +25,6 @@ describe("given hit bank jobs", () => {
     expect(firstMismatch(scrape, loop), "scrape").toBeUndefined();
   });
 
-  // mutation: sed -i 's/renderEffect(job.effect, out);/renderEffect((job.effect + 1) % 9, out);/' src/game/present/ambient-jobs.ts
   it("when an effect job is run for each kind, then its samples equal the direct render, and a sound whose bank arrived plays an effect from it", async () => {
     for (let kind = 0; kind < EFFECT_KINDS; kind++) {
       const direct = new Float32Array(effectSamples(kind));
