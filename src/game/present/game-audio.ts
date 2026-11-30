@@ -4,7 +4,7 @@ import type { DeformableCar } from "../vehicle/car.ts";
 import { AmbientBed } from "./ambient-bed.ts";
 import { approach, audibleImpulse, BUS_FULL, busGain, ceilingCurve, CrashDuck, DUCK, duckGain, engineBusGain, engineDuck, GLASS_DEFAULT, GLUE_TRIM, HitMix, MASTER_EQ, MASTER_GLUE, MASTER_LIMITER, musicGain, REVERB, reverbImpulse, SEND, SHOT, slowmoCutoff, TRIM_SLIDER, TYRE_DEFAULT, VOICES, VoiceBudget, type Volumes } from "./audio-mix.ts";
 import type { SkidMarks } from "./engine-marks.ts";
-import { type HitEvent, HitSound, type SoundMat } from "./hit-sound.ts";
+import { type EffectEvent, type HitEvent, HitSound, type ScrapeEvent } from "./hit-sound.ts";
 import { bandpass, lowpass, MotorSound } from "./motor-sound.ts";
 import { MusicPlayer } from "./music.ts";
 import { DEFAULT_STATION, musicBase, type StationId } from "./music-manifest.ts";
@@ -97,7 +97,7 @@ export class GameAudio {
   private cameraSeen = false;
   private uiBus: GainNode | null = null;
   private musicBus: GainBus | null = null;
-  private hits: Pick<HitSound, "hit" | "scrape" | "frame" | "dispose"> | null = null;
+  private hits: Pick<HitSound, "hit" | "scrape" | "effect" | "frame" | "dispose"> | null = null;
   private ambient: Pick<AmbientBed, "set" | "frame" | "dispose"> | null = null;
   private steps: StepSound | null = null;
   private ui: Pick<UiSound, "play" | "dispose"> | null = null;
@@ -363,8 +363,13 @@ export class GameAudio {
   }
 
   /** A contact `id` is sliding this frame at `speed` m/s under `force`; call it every frame it slides, a contact that stops being called fades out. */
-  scrape(id: number, speed: number, force: number, x: number, y: number, z: number, a: SoundMat, b: SoundMat): void {
-    this.hits?.scrape(id, speed, force, x, y, z, a, b);
+  scrape(e: ScrapeEvent): void {
+    this.hits?.scrape(e);
+  }
+
+  /** One of the game's effect sounds (`EFFECT`, `HitSound.effect`), on the Crashes bus: no duck, and a voice only where one is free or this outranks it. */
+  effect(e: EffectEvent): void {
+    this.hits?.effect(e);
   }
 
   /** A menu, HUD or event cue; the UI bus admits `VOICES.ui` at once. */

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { surfaceSoundMat, type HitEvent, type SoundMat } from "../present/hit-sound.ts";
+import { surfaceSoundMat, type HitEvent, type ScrapeEvent, type SoundMat } from "../present/hit-sound.ts";
 import { MAT, MATERIALS, type MaterialId } from "../kernel/material-ids.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import type { GlassName } from "../vehicle/car-core.ts";
@@ -13,10 +13,10 @@ import { LandingWatch } from "../present/landing.ts";
 export const STEEL: SoundMat = "steel";
 /** What the rest of its body sounds like: panels and painted or black plastic bumpers are mostly fibreglass and plastic, not sheet metal. */
 export const FIBREGLASS: SoundMat = "fibreglass";
-/** What the feed plays into: `GameAudio`. A `HitEvent` is only read during the call, so the feed reuses one. */
+/** What the feed plays into: `GameAudio`. A `HitEvent` or `ScrapeEvent` is only read during the call, so the feed reuses one of each. */
 export interface HitSink {
   hit(e: HitEvent): void;
-  scrape(id: number, speed: number, force: number, x: number, y: number, z: number, a: SoundMat, b: SoundMat): void;
+  scrape(e: ScrapeEvent): void;
 }
 
 /** What the feed reads of a car (a `DeformableCar` has all of it). `restPointOf` and `surfaceAt` are the sim's own answer to "what is the car made of at this world point": a bumper's material while it is on, a tyre's on a wheel still on, else the body's paint. */
@@ -32,6 +32,8 @@ export type FeedCar = {
   glassPanes: readonly { name: GlassName }[];
   glassBits(): number;
   glassWorld(name: GlassName, out: THREE.Vector3): THREE.Vector3;
+  /** Slices in which the body slid on the world (`Car.bodySlides`): a frame that saw it grow heard a slide. A guest's cars never run it. */
+  bodySlides: number;
 };
 
 /** A car pair's hit as `World.pairHit` reports it. */
@@ -64,6 +66,7 @@ const KIND_GROUND = 2;
 const _pane = new THREE.Vector3();
 const _world = new THREE.Vector3();
 const _rest = new THREE.Vector3();
+const _scrape: ScrapeEvent = { id: 0, speed: 0, force: 0, x: 0, y: 0, z: 0, a: "steel", b: "steel" };
 
 /** A contact reads this far (m) toward the car's middle line before it asks what is there: it lies on a surface, and a bumper's box ends at it. */
 const INWARD_M = 0.12;
@@ -131,6 +134,7 @@ export class AudioFeed {
   private readonly prevGlass = new Int32Array(MAX_CARS).fill(-1);
   private readonly brokeNow = new Uint8Array(MAX_CARS);
   private readonly prevVy = new Float64Array(MAX_CARS);
+  private readonly prevSlides = new Float64Array(MAX_CARS);
   private readonly prevAt = new Float64Array(MAX_CARS * 3);
   private readonly primed = new Uint8Array(MAX_CARS);
   private readonly landing: LandingWatch[] = Array.from({ length: MAX_CARS }, () => new LandingWatch());
@@ -263,6 +267,8 @@ export class AudioFeed {
       const dz = z - this.prevAt[i * 3 + 2]!;
       const dv = car.velocity.y - this.prevVy[i]!;
       this.prevVy[i] = car.velocity.y;
+      const slid = car.bodySlides !== this.prevSlides[i]!;
+      this.prevSlides[i] = car.bodySlides;
       this.prevAt[i * 3] = x;
       this.prevAt[i * 3 + 1] = y;
       this.prevAt[i * 3 + 2] = z;
@@ -275,7 +281,7 @@ export class AudioFeed {
       const speed = Math.sqrt(car.velocity.x * car.velocity.x + car.velocity.z * car.velocity.z);
       if (fall > 0 && car !== focus) this.touch(KIND_GROUND, car, null, fall, speed, x, y, z, "rubber", surfaceSoundMat(activeGround().surfaceAt(x, z, y)));
       else if (dv >= GROUND_HIT_DV && (car.wheelsDown & 15) !== 15) this.touch(KIND_GROUND, car, null, dv, speed, x, y, z, car.group.matrixWorld.elements[5]! < FLIPPED_UP_Y ? FIBREGLASS : STEEL, surfaceSoundMat(activeGround().surfaceAt(x, z, y)));
-      else if (car.group.matrixWorld.elements[5]! < FLIPPED_UP_Y && !car.airborne && speed >= SCRAPE_MIN_SPEED) this.touch(KIND_GROUND, car, null, 0, speed, x, y, z, FIBREGLASS, surfaceSoundMat(activeGround().surfaceAt(x, z, y)));
+      else if ((slid || car.group.matrixWorld.elements[5]! < FLIPPED_UP_Y) && (car.wheelsDown & 15) !== 15 && !car.airborne && speed >= SCRAPE_MIN_SPEED) this.touch(KIND_GROUND, car, null, 0, speed, x, y, z, car.group.matrixWorld.elements[5]! < FLIPPED_UP_Y ? FIBREGLASS : STEEL, surfaceSoundMat(activeGround().surfaceAt(x, z, y)));
     }
   }
 
@@ -356,7 +362,15 @@ export class AudioFeed {
       }
       if (best < 0) return;
       this.chosen[best] = 1;
-      this.sink.scrape(this.cId[best]!, this.cSpeed[best]!, this.cForce[best]!, this.cAt[best * 3]!, this.cAt[best * 3 + 1]!, this.cAt[best * 3 + 2]!, this.cMatA[best]!, this.cMatB[best]!);
+      _scrape.id = this.cId[best]!;
+      _scrape.speed = this.cSpeed[best]!;
+      _scrape.force = this.cForce[best]!;
+      _scrape.x = this.cAt[best * 3]!;
+      _scrape.y = this.cAt[best * 3 + 1]!;
+      _scrape.z = this.cAt[best * 3 + 2]!;
+      _scrape.a = this.cMatA[best]!;
+      _scrape.b = this.cMatB[best]!;
+      this.sink.scrape(_scrape);
     }
   }
 }

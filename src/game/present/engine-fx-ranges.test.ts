@@ -67,7 +67,7 @@ const DRIVES: Record<DriveName, (scene: THREE.Scene) => (frame: number) => void>
     return (f) => {
       // A tier change turns the streaks on and off (`Cinematics.setTier`).
       if (f % 45 === 0) sys.streaked = (f / 45) % 2 === 0;
-      if (f % 3 === 0) sys.poof(ORIGIN, UP, 7 + (f % 50));
+      if (f % 3 === 0) sys.poof(ORIGIN, UP, 7 + (f % 50), 7 + (f % 50));
       sys.update(STEP);
     };
   },

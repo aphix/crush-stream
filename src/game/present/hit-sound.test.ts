@@ -5,7 +5,7 @@ import { SURFACE_IDS } from "../world/catalog.ts";
 import type { Within } from "../kernel/alloc-sample.test-util.ts";
 import type { RenderJob } from "./ambient-jobs.ts";
 import type * as Synth from "./hit-synth.ts";
-import { HitSound, propSoundMat, surfaceSoundMat, type HitEvent, type SoundMat } from "./hit-sound.ts";
+import { HitSound, propSoundMat, surfaceSoundMat, type HitEvent, type ScrapeEvent, type SoundMat } from "./hit-sound.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { bandShare, loudestWindow, thirdOctavePeakShare } from "./hit-bands.test-util.ts";
@@ -84,6 +84,21 @@ const SIZES: readonly HitSize[] = [0, 1, 2];
 /** A hit of `a` on `b` at `impulse` m/s, `x` m from a listener at the origin. */
 function event(impulse: number, a: SoundMat, b: SoundMat, x = 4, z = 0): HitEvent {
   return { impulse, x, y: 0, z, a, b };
+}
+
+const _scrape: ScrapeEvent = { id: 0, speed: 0, force: 0, x: 0, y: 0, z: 0, a: "steel", b: "steel" };
+
+/** Asks `sound` for a scrape through the one reused event, as the game does. */
+function scrapeOn(sound: HitSound, id: number, speed: number, force: number, x: number, y: number, z: number, a: SoundMat, b: SoundMat): void {
+  _scrape.id = id;
+  _scrape.speed = speed;
+  _scrape.force = force;
+  _scrape.x = x;
+  _scrape.y = y;
+  _scrape.z = z;
+  _scrape.a = a;
+  _scrape.b = b;
+  sound.scrape(_scrape);
 }
 
 /** A recording context with a sound on it, its listener at the origin. */
@@ -428,7 +443,7 @@ describe("given a car sliding on the ground", () => {
     const { ctx, sound } = recorded();
     for (let frame = 0; frame < seconds * 60; frame++) {
       ctx.currentTime = frame / 60;
-      sound.scrape(7, speed, force, 5, 0, 0, a, b);
+      scrapeOn(sound, 7, speed, force, 5, 0, 0, a, b);
       sound.frame(1 / FRAME_HZ, 0, 0, 0);
     }
     return mixRecording(ctx, seconds, BANK_RATE).subarray(Math.round(0.7 * BANK_RATE));
@@ -447,7 +462,7 @@ describe("given a car sliding on the ground", () => {
 
   it("when the contact stops being called, then its loop fades and is stopped within a third of a second", () => {
     const { ctx, sound } = recorded();
-    sound.scrape(3, 10, 1, 5, 0, 0, "steel", "concrete");
+    scrapeOn(sound, 3, 10, 1, 5, 0, 0, "steel", "concrete");
     const loop = ctx.sources[0]!;
     const gain = loop.sentTo!.gain;
     for (let frame = 0; frame < 30; frame++) {
@@ -461,8 +476,8 @@ describe("given a car sliding on the ground", () => {
   it("when two contacts slide, then each has its own loop and a repeated id keeps its loop", () => {
     const { ctx, sound } = recorded();
     for (let frame = 0; frame < 3; frame++) {
-      sound.scrape(1, 8, 0.7, 5, 0, 0, "steel", "concrete");
-      sound.scrape(2, 8, 0.7, 6, 0, 0, "rubber", "gravel");
+      scrapeOn(sound, 1, 8, 0.7, 5, 0, 0, "steel", "concrete");
+      scrapeOn(sound, 2, 8, 0.7, 6, 0, 0, "rubber", "gravel");
       sound.frame(1 / FRAME_HZ, 0, 0, 0);
     }
     expect(ctx.sources, "two loops").toHaveLength(2);
@@ -474,8 +489,8 @@ describe("given a car sliding on the ground", () => {
     while (!sound.bankReady) sound.frame(0, 0, 0, 0);
     const run = (call: number): void => {
       ctx.currentTime = call / 60;
-      sound.scrape(1, 4 + (call % 9), 0.3 + 0.1 * (call % 5), 5, 0, 0, "rubber", "gravel");
-      sound.scrape(2, 6 + (call % 5), 0.5, 6, 0, 0, "steel", "asphalt");
+      scrapeOn(sound, 1, 4 + (call % 9), 0.3 + 0.1 * (call % 5), 5, 0, 0, "rubber", "gravel");
+      scrapeOn(sound, 2, 6 + (call % 5), 0.5, 6, 0, 0, "steel", "asphalt");
       sound.frame(1 / FRAME_HZ, 0, 0, 0);
     };
     let next = 0;
@@ -507,7 +522,7 @@ describe("given the scrape loops", () => {
     expect(new Set([scrapeKind("steel", "steel"), scrapeKind("steel", "concrete"), scrapeKind("steel", "gravel"), scrapeKind("rubber", "gravel"), scrapeKind("rubber", "asphalt"), scrapeKind("glass", "steel"), scrapeKind("hay", "steel"), scrapeKind("wood", "steel")]).size).toBe(8);
   });
 
-  it("when steel's scratch, grind and crunch loops are rendered, then each has at most 20% of its energy over 4 kHz, the grind and the crunch at least 15% under 250 Hz, and their spectral centroids are at least a third of an octave apart", () => {
+  it("when steel's scratch, grind and crunch loops are rendered, then each has at most 20% of its energy over 4 kHz, the grind and the crunch at most 6% under 120 Hz (no sub-bass static), and their spectral centroids are at least a third of an octave apart", () => {
     const kinds = { scratch: [["steel", "steel"]], grind: [["steel", "concrete"], ["steel", "asphalt"], ["steel", "stone"]], crunch: [["steel", "gravel"], ["steel", "dirt"], ["steel", "sand"]] } as const;
     const centroids: Record<string, number[]> = { scratch: [], grind: [], crunch: [] };
     for (const [name, pairs] of Object.entries(kinds)) {
@@ -517,7 +532,7 @@ describe("given the scrape loops", () => {
           renderScrapeLoop(scrapeKind(a, b), variation, rate, x);
           const label = `${name}: ${a} on ${b}, variation ${variation}`;
           expect(bandShare(x, rate, 4000, Infinity), `${label}: share over 4 kHz`).toBeLessThanOrEqual(0.2);
-          if (name !== "scratch") expect(bandShare(x, rate, 0, 250), `${label}: share under 250 Hz`).toBeGreaterThanOrEqual(0.15);
+          if (name !== "scratch") expect(bandShare(x, rate, 0, 120), `${label}: share under 120 Hz`).toBeLessThanOrEqual(0.06);
           centroids[name]!.push(centroidOf(x, rate));
         }
       }
@@ -555,6 +570,71 @@ describe("given the scrape loops", () => {
       expect(rmsOf(x), `${a}/${b}: rms`).toBeGreaterThan(0.02);
       const seam = Math.abs(x[x.length - 1]! - x[0]!);
       expect(seam, `${a}/${b}: step at the seam against the loop's rms`).toBeLessThan(rmsOf(x) * 6);
+    }
+  });
+});
+
+describe("given a scrape by surface pair", () => {
+  const rate = BANK_RATE;
+
+  /** The shares of a pair's loop under 320 Hz, at 320-1000, 1000-3000 and over 3 kHz, per variation. */
+  function shares(a: SoundMat, b: SoundMat, variation: number): readonly [number, number, number, number] {
+    const x = new Float32Array(scrapeSamples(rate));
+    renderScrapeLoop(scrapeKind(a, b), variation, rate, x);
+    return [bandShare(x, rate, 0, 320), bandShare(x, rate, 320, 1000), bandShare(x, rate, 1000, 3000), bandShare(x, rate, 3000, Infinity)];
+  }
+
+  it("when metal scrapes asphalt, metal, gravel, dirt and grass, then each pair has its own spectrum: asphalt's grind holds a third at 320-1000 Hz, metal on metal over a fifth over 3 kHz, loose ground's crunch 15% under 320 Hz and 5% over 3 kHz, and grass's rustle over 40% over 3 kHz and under 15% under 1 kHz", () => {
+    for (let variation = 0; variation < SCRAPE_VARIATIONS; variation++) {
+      const [asphalt, steel, gravel, dirt, grass] = [shares("steel", "asphalt", variation), shares("steel", "steel", variation), shares("steel", "gravel", variation), shares("steel", "dirt", variation), shares("steel", "grass", variation)];
+      expect(asphalt[1], `asphalt ${variation}: share at 320-1000 Hz`).toBeGreaterThanOrEqual(0.33);
+      expect(steel[3], `steel ${variation}: share over 3 kHz`).toBeGreaterThanOrEqual(0.2);
+      expect(steel[1], `steel ${variation}: share at 320-1000 Hz`).toBeLessThanOrEqual(0.25);
+      for (const loose of [gravel, dirt]) {
+        expect(loose[0], `loose ground ${variation}: share under 320 Hz`).toBeGreaterThanOrEqual(0.15);
+        expect(loose[3], `loose ground ${variation}: share over 3 kHz`).toBeGreaterThanOrEqual(0.05);
+      }
+      expect(grass[3], `grass ${variation}: share over 3 kHz`).toBeGreaterThanOrEqual(0.4);
+      expect(grass[0] + grass[1], `grass ${variation}: share under 1 kHz`).toBeLessThanOrEqual(0.15);
+    }
+  });
+
+  it("when every pair of those surfaces is compared, then no two share a loop kind but metal on gravel and on dirt, and their centroids are at least a quarter octave apart", () => {
+    const pairs = [["steel", "asphalt"], ["steel", "steel"], ["steel", "gravel"], ["steel", "grass"]] as const;
+    expect(new Set(pairs.map(([a, b]) => scrapeKind(a, b))).size).toBe(4);
+    expect(scrapeKind("steel", "dirt")).toBe(scrapeKind("steel", "gravel"));
+    const quarter = 2 ** 0.25;
+    const centroids = pairs.map(([a, b]) => {
+      const x = new Float32Array(scrapeSamples(rate));
+      renderScrapeLoop(scrapeKind(a, b), 0, rate, x);
+      return centroidOf(x, rate);
+    });
+    for (let i = 0; i < centroids.length; i++) {
+      for (let j = i + 1; j < centroids.length; j++) expect(Math.max(centroids[i]!, centroids[j]!) / Math.min(centroids[i]!, centroids[j]!), `${pairs[i]!.join("/")} against ${pairs[j]!.join("/")}`).toBeGreaterThanOrEqual(quarter);
+    }
+  });
+});
+
+describe("given a car dragged along the ground", () => {
+  /** A panel (fibreglass) or steel dragged on `b` at `speed` for a second and a half, called each frame, heard through the sound's gain and lowpass; the last second. */
+  function dragged(a: SoundMat, b: SoundMat, speed: number): Float32Array {
+    const { ctx, sound } = recorded();
+    for (let frame = 0; frame < 90; frame++) {
+      ctx.currentTime = frame / FRAME_HZ;
+      scrapeOn(sound, 1, speed, 0.6, 5, 0, 0, a, b);
+      sound.frame(1 / FRAME_HZ, 0, 0, 0);
+    }
+    return mixRecording(ctx, 1, BANK_RATE, 0.5);
+  }
+
+  it("when a panel is dragged over asphalt and steel over dirt at 4, 9 and 15 m/s, then at most 4% of the sound is under 60 Hz, 10% under 120 Hz and 50% under 320 Hz: no sub-bass static the length of the drag", () => {
+    for (const [a, b] of [["fibreglass", "asphalt"], ["steel", "dirt"]] as const) {
+      for (const speed of [4, 9, 15]) {
+        const x = dragged(a, b, speed);
+        expect(bandShare(x, BANK_RATE, 0, 60), `${a} on ${b} at ${speed} m/s: share under 60 Hz`).toBeLessThanOrEqual(0.04);
+        expect(bandShare(x, BANK_RATE, 0, 120), `${a} on ${b} at ${speed} m/s: share under 120 Hz`).toBeLessThanOrEqual(0.1);
+        expect(bandShare(x, BANK_RATE, 0, 320), `${a} on ${b} at ${speed} m/s: share under 320 Hz`).toBeLessThanOrEqual(0.5);
+      }
     }
   });
 });
@@ -641,7 +721,7 @@ describe("given scrape calls with changing arguments", () => {
   function scraping(sound: HitSound, ctx: FakeContext, a: SoundMat, b: SoundMat, from: number, frames: number): void {
     for (let frame = from; frame < from + frames; frame++) {
       ctx.currentTime = frame / FRAME_HZ;
-      sound.scrape(1, 8, 0.8, 5, 0, 0, a, b);
+      scrapeOn(sound, 1, 8, 0.8, 5, 0, 0, a, b);
       sound.frame(1 / FRAME_HZ, 0, 0, 0);
     }
   }
@@ -667,7 +747,7 @@ describe("given scrape calls with changing arguments", () => {
 
   it("when the id is negative, then nothing plays", () => {
     const { ctx, sound } = recorded();
-    sound.scrape(-1, 8, 0.8, 5, 0, 0, "steel", "concrete");
+    scrapeOn(sound, -1, 8, 0.8, 5, 0, 0, "steel", "concrete");
     expect(ctx.sources).toHaveLength(0);
   });
 
@@ -677,7 +757,7 @@ describe("given scrape calls with changing arguments", () => {
       for (let frame = 0; frame < 90; frame++) {
         ctx.currentTime = frame / FRAME_HZ;
         sound.frame(1 / FRAME_HZ, listenerX, 0, 0);
-        sound.scrape(2, 12, 1, 5, 0, 0, "steel", "concrete");
+        scrapeOn(sound, 2, 12, 1, 5, 0, 0, "steel", "concrete");
       }
       return rmsOf(mixRecording(ctx, 1.5, BANK_RATE).subarray(Math.round(0.7 * BANK_RATE)));
     };
@@ -739,7 +819,7 @@ describe("given the game runs in slow time", () => {
     const slide = (rate: number): number => {
       const { ctx, sound } = recorded();
       sound.frame(0, 0, 0, 0, rate);
-      sound.scrape(1, 10, 0.8, 4, 0, 0, "steel", "asphalt");
+      scrapeOn(sound, 1, 10, 0.8, 4, 0, 0, "steel", "asphalt");
       return ctx.sources[0]!.playbackRate.at(1);
     };
     expect(slide(0.5)).toBeCloseTo(slide(1) * 0.5, 6);
@@ -808,8 +888,8 @@ describe("given hits and scrapes with glass in them", () => {
 
   it("when a window scrapes on steel, then its loop goes to the glass bus; steel on asphalt goes to the crash bus", () => {
     const { ctx, sound, main, glass } = twoBuses();
-    sound.scrape(1, 10, 0.8, 4, 0, 0, "glass", "steel");
-    sound.scrape(2, 10, 0.8, 4, 0, 1, "steel", "asphalt");
+    scrapeOn(sound, 1, 10, 0.8, 4, 0, 0, "glass", "steel");
+    scrapeOn(sound, 2, 10, 0.8, 4, 0, 1, "steel", "asphalt");
     expect(ctx.sources, "two loops").toHaveLength(2);
     expect(panned(ctx.sources[0]!).sentTo, "the glass scrape's bus").toBe(glass);
     expect(panned(ctx.sources[1]!).sentTo, "the steel scrape's bus").toBe(main);
@@ -834,7 +914,7 @@ describe("given hits placed at their contacts", () => {
     const pool = made.mock.calls.length;
     for (let at = 0; at < 100; at++) {
       sound.hit(event(6, "steel", "asphalt", 8 * Math.cos(at), 8 * Math.sin(at)), 0, 0, 0);
-      sound.scrape(at % 5, 10, 0.8, 8 * Math.cos(at), 0, 8 * Math.sin(at), "steel", "asphalt");
+      scrapeOn(sound, at % 5, 10, 0.8, 8 * Math.cos(at), 0, 8 * Math.sin(at), "steel", "asphalt");
     }
     expect(pool, "a panner a voice and a scrape slot").toBe(30);
     expect(made.mock.calls.length, "panners after the hits").toBe(pool);

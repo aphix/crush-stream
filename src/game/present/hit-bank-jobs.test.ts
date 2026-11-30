@@ -5,6 +5,7 @@ import { renderOffThread } from "./audio-render-remote.ts";
 import { FakeContext, FakeNode } from "./hit-sound.test-util.ts";
 import { HitSound } from "./hit-sound.ts";
 import { BANK_RATE, hitSamples, renderHit, renderScrapeLoop, scrapeSamples } from "./hit-synth.ts";
+import { EFFECT, EFFECT_KINDS, effectSamples, renderEffect } from "./effect-synth.ts";
 
 /** Resolves once `done` says so, polling on timers (a node has no worker, so `renderOffThread` runs its jobs a timer task each). */
 async function until(done: () => boolean): Promise<void> {
@@ -22,6 +23,19 @@ describe("given hit bank jobs", () => {
     const loop = new Float32Array(scrapeSamples(BANK_RATE));
     renderScrapeLoop(1, 0, BANK_RATE, loop);
     expect(firstMismatch(scrape, loop), "scrape").toBeUndefined();
+  });
+
+  it("when an effect job is run for each kind, then its samples equal the direct render, and a sound whose bank arrived plays an effect from it", async () => {
+    for (let kind = 0; kind < EFFECT_KINDS; kind++) {
+      const direct = new Float32Array(effectSamples(kind));
+      renderEffect(kind, direct);
+      expect(firstMismatch(runJob({ kind: "effect", effect: kind }), direct), `kind ${kind}`).toBeUndefined();
+    }
+    const ctx = new FakeContext(true);
+    const sound = new HitSound(ctx, new FakeNode(true), false);
+    await until(() => sound.bankReady);
+    sound.effect({ kind: EFFECT.thudHard, strength: 1, x: 4, y: 0, z: 0, seed: 1 });
+    expect(ctx.sources, "one voice").toHaveLength(1);
   });
 
   it("when a batch goes through renderOffThread, then each job's samples arrive once and equal the direct render", async () => {

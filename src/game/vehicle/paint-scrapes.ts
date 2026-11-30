@@ -163,6 +163,11 @@ export class PaintScrapes {
     }
   }
 
+  /** The newest stroke's severity, 0 to 1 (0 with no stroke). */
+  newestSeverity(): number {
+    return this.count === 0 ? 0 : this.list[(this.count - 1) * STROKE_BYTES + SEVERITY]! / 255;
+  }
+
   /** No strokes and no episodes: a repaired car. */
   clear(): void {
     this.list.fill(0);

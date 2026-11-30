@@ -480,6 +480,16 @@ export abstract class CarCore {
   airThrottle = -0;
   /** Every pane (`addGlass`); a car the distance detail has cut draws the shown ones through `CoverBatch`. */
   readonly glassPanes: GlassPane[] = [];
+  /** The detachable parts, read-only (audio hears their hinges, snaps and slides). */
+  get partList(): readonly DetachPart[] {
+    return this.parts;
+  }
+
+  /** The four wheels' loose state, read-only (audio hears a popped wheel bounce and roll). */
+  get wheelList(): readonly LooseWheel[] {
+    return this.looseWheels;
+  }
+
   protected parts: DetachPart[] = [];
   /** [left, right] door and mirror parts, also listed in `parts`. */
   protected doorParts: DetachPart[] = [];

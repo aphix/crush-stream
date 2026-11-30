@@ -160,6 +160,8 @@ export class Suspension {
   private posedLift = NaN;
   /** The last `step` posed nothing and moved no offset: the ride is at its fixed point (a car may sleep). */
   still = false;
+  /** How far (m) a corner could compress on the last ride (`archStop`): an offset this far below zero is the bump stop. */
+  room = 0;
   private readonly frame: CarFrame;
 
   constructor(frame: CarFrame) {
@@ -212,6 +214,7 @@ export class Suspension {
     const w = 2 * Math.PI * s.hz;
     const stop = s.travel / 2;
     const room = archStop(cls);
+    this.room = room;
     const e = group.matrixWorld.elements;
     this.load.step(e, dt, air, cls, w * w, slide, spinSpeed);
     let moved = !this.riding;

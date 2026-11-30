@@ -26,6 +26,9 @@ import {
   SOUND_MATS,
   type SoundMat,
 } from "./hit-synth.ts";
+import { EFFECT_KINDS, EFFECT_PEAK, effectRate } from "./effect-synth.ts";
+
+const EFFECT_STEPS = EFFECT_KINDS;
 
 export type { SoundMat } from "./hit-synth.ts";
 
@@ -77,6 +80,28 @@ export interface SoundContext {
 /** One contact: its closing speed (m/s), where it happened, and what met what. */
 export interface HitEvent {
   impulse: number;
+  x: number;
+  y: number;
+  z: number;
+  a: SoundMat;
+  b: SoundMat;
+}
+
+/** One effect sound: its kind (`EFFECT`), strength 0-1, where it sounds, and the draw that picks its variation. */
+export interface EffectEvent {
+  kind: number;
+  strength: number;
+  x: number;
+  y: number;
+  z: number;
+  seed: number;
+}
+
+/** One sliding contact: its id, speed (m/s), press 0-1, where it is, and what slides on what. */
+export interface ScrapeEvent {
+  id: number;
+  speed: number;
+  force: number;
   x: number;
   y: number;
   z: number;
@@ -223,6 +248,9 @@ export class HitSound {
   private readonly scrapeLevel = new Float64Array(MAX_SCRAPES);
   private readonly scrapeRate = new Float64Array(MAX_SCRAPES);
   private readonly scrapeCut = new Float64Array(MAX_SCRAPES);
+  private readonly effectBank: (SoundBuffer | null)[] = [];
+  /** The step where the hit rows' buffers begin: after the scrape loops and the effects' one-shots. */
+  private readonly hitStart: number;
   private readonly scrapeSoundGain: SoundGain[] = [];
   private readonly scrapeFilter: SoundFilter[] = [];
   private readonly scrapePanner: SoundPanner[] = [];
@@ -251,7 +279,8 @@ export class HitSound {
     this.variations = desktop ? HIT_VARIATIONS : PHONE_VARIATIONS;
     this.rowStride = HIT_SIZE_LIST.length * this.variations;
     this.planBank();
-    this.total = SCRAPE_STEPS + this.rowKeys.length * this.rowStride;
+    this.hitStart = SCRAPE_STEPS + EFFECT_STEPS;
+    this.total = this.hitStart + this.rowKeys.length * this.rowStride;
     for (let voice = 0; voice < MAX_VOICES; voice++) {
       this.voiceGain.push(this.chain(out, this.voiceFilter, this.voicePanner));
       this.voiceSource.push(null);
@@ -309,12 +338,13 @@ export class HitSound {
       }
     }
     for (let step = 0; step < SCRAPE_STEPS; step++) this.scrapeBank.push(null);
+    for (let step = 0; step < EFFECT_STEPS; step++) this.effectBank.push(null);
   }
 
-  /** Asks the audio worker for every buffer of the plan, in this order: the scrape loops, then every row's tick and hit buffers, then every row's crash buffers. */
+  /** Asks the audio worker for every buffer of the plan, in this order: the scrape loops, the effects' one-shots, then every row's tick and hit buffers, then every row's crash buffers. */
   private requestBank(): RenderHandle {
     const jobs: RenderJob[] = [];
-    /** Per job, where its buffer goes: a scrape step, or `SCRAPE_STEPS` plus a bank index. */
+    /** Per job, where its buffer goes: a scrape step, `SCRAPE_STEPS` plus an effect, or `hitStart` plus a bank index. */
     const target = new Map<RenderJob, number>();
     const small = this.rowStride - this.variations;
     const smallSteps = this.rowKeys.length * small;
@@ -323,26 +353,54 @@ export class HitSound {
       if (step < SCRAPE_STEPS) {
         job = { kind: "scrape", scrape: Math.floor(step / SCRAPE_VARIATIONS), variation: step % SCRAPE_VARIATIONS };
         target.set(job, step);
+      } else if (step < this.hitStart) {
+        job = { kind: "effect", effect: step - SCRAPE_STEPS };
+        target.set(job, step);
       } else {
-        const at = step - SCRAPE_STEPS;
+        const at = step - this.hitStart;
         const row = at < smallSteps ? Math.floor(at / small) : Math.floor((at - smallSteps) / this.variations);
         const within = at < smallSteps ? at % small : small + ((at - smallSteps) % this.variations);
         const [a, b] = this.rowKeys[row]!;
         job = { kind: "hit", a, b, size: HIT_SIZE_LIST[Math.floor(within / this.variations)]!, variation: within % this.variations };
-        target.set(job, SCRAPE_STEPS + row * this.rowStride + within);
+        target.set(job, this.hitStart + row * this.rowStride + within);
       }
       jobs.push(job);
     }
     return renderOffThread(jobs, (job, data) => {
       this.built++;
       if (data === null) return;
-      const buffer = this.ctx.createBuffer(1, data.length, BANK_RATE);
-      buffer.getChannelData(0).set(data);
       const slot = target.get(job)!;
+      const effect = slot >= SCRAPE_STEPS && slot < this.hitStart;
+      const buffer = this.ctx.createBuffer(1, data.length, effect ? effectRate(slot - SCRAPE_STEPS) : BANK_RATE);
+      buffer.getChannelData(0).set(data);
       if (slot < SCRAPE_STEPS) this.scrapeBank[slot] = buffer;
-      else this.bank[slot - SCRAPE_STEPS] = buffer;
+      else if (effect) this.effectBank[slot - SCRAPE_STEPS] = buffer;
+      else this.bank[slot - this.hitStart] = buffer;
       this.bytes += data.length * 4;
     });
+  }
+
+  /** One of the game's effect sounds (`EFFECT`) at `e.strength` 0-1, placed at (e.x, e.y, e.z): its peak is its kind's (`EFFECT_PEAK`) times the strength and the distance's share, so the quiet kinds stay under any hit and never displace one; `e.seed` picks the variation. Read from the event, so no double crosses the call. */
+  effect(e: EffectEvent): void {
+    const { kind, strength, x, y, z, seed } = e;
+    const distance = hypot3(x - this.listenerX, y - this.listenerY, z - this.listenerZ);
+    if (distance > HEARD_M) return;
+    const peak = EFFECT_PEAK[kind]! * clamp01(strength) * distanceGain(distance);
+    if (peak < AUDIBLE) return;
+    const buffer = this.effectBank[kind];
+    if (!buffer) return;
+    const args = this.args;
+    args[ARG_NOW] = this.ctx.currentTime;
+    args[ARG_DISTANCE] = distance;
+    args[ARG_X] = x;
+    args[ARG_Y] = y;
+    args[ARG_Z] = z;
+    args[ARG_GLASS] = 0;
+    args[ARG_PRIORITY] = peak;
+    args[ARG_GAIN] = peak;
+    args[ARG_RATE] = 1 + (((hash32(seed, kind) >>> 8) & 255) / 255 - 0.5) * 0.1;
+    args[ARG_START] = args[ARG_NOW] + Math.min(distance / SPEED_OF_SOUND, MAX_DELAY_S);
+    this.play(buffer);
   }
 
   /** A contact at `e` heard from (lx, ly, lz). */
@@ -388,7 +446,8 @@ export class HitSound {
   }
 
   /** A sliding contact `id`, called every frame it slides; `force` is 0 (no press) to 1 (hard). */
-  scrape(id: number, speed: number, force: number, x: number, y: number, z: number, a: SoundMat, b: SoundMat): void {
+  scrape(e: ScrapeEvent): void {
+    const { id, speed, force, x, y, z, a, b } = e;
     if (id < 0) return;
     const distance = hypot3(x - this.listenerX, y - this.listenerY, z - this.listenerZ);
     const pair = MAT_INDEX[a] * SOUND_MATS.length + MAT_INDEX[b];

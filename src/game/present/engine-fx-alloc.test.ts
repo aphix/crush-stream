@@ -49,7 +49,7 @@ function makePools(): Pools {
 function frame(p: Pools, f: number): void {
   if (f % 90 === 0) p.debris.burst(ORIGIN, UP, 40);
   p.debris.update(STEP);
-  if (f % 60 === 0) p.sparks.poof(ORIGIN, UP, 48);
+  if (f % 60 === 0) p.sparks.poof(ORIGIN, UP, 48, 48);
   p.sparks.update(STEP);
   if (f % 100 === 0) p.glass.burst(ORIGIN, STILL, 40);
   p.glass.update(STEP);

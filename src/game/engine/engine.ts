@@ -40,6 +40,7 @@ import { Fountains } from "./engine-fountains.ts";
 import { GameAudio, type AmbientScene } from "../present/game-audio.ts";
 import { propSoundMat } from "../present/hit-sound.ts";
 import { AudioFeed, FIBREGLASS } from "./engine-audio-feed.ts";
+import { AudioEffects } from "./engine-audio-effects.ts";
 import { FootstepFeed } from "./engine-audio-steps.ts";
 import { coursePlace, DEFAULT_PLACE, hourOfDay, UiCues } from "./engine-audio-cues.ts";
 import { ShotFx } from "../present/shot-fx.ts";
@@ -266,19 +267,29 @@ export class CrashEngine extends EngineGarage {
     this.blend.end(cars);
   };
   private readonly hitFx = (contact: THREE.Vector3, normal: THREE.Vector3, impulse: number): void => {
-    if (this.elapsedWall - this.sparkAt < 0.12 || !this.witness.sees(contact, FX_REACH.debris)) return;
+    if (this.elapsedWall - this.sparkAt < 0.12) return;
+    const heard = Math.min(56, 12 + impulse * 1.2);
+    // Only a shower drawn takes the throttle: an unseen one far off must not thin out the sparks on screen.
+    if (!this.witness.sees(contact, FX_REACH.debris)) {
+      this.sparks.hear(contact, heard);
+      return;
+    }
     this.sparkAt = this.elapsedWall;
-    this.sparks.poof(contact, normal, Math.min(56, 12 + impulse * 1.2) * this.fxDensity);
+    this.sparks.poof(contact, normal, heard * this.fxDensity, heard);
     if (impulse > 6) this.debris.burst(contact, normal, Math.min(40, impulse * 1.5) * this.fxDensity);
   };
-  /** The spark shower of a contact closing at `impulse`: two cars grinding (`fixedStep`), and a guard's shot landing on a car (`shotFx`). */
-  private sparkShower(contact: THREE.Vector3, normal: THREE.Vector3, impulse: number): void {
-    this.sparks.poof(contact, normal, Math.min(56, 18 + impulse * 0.8) * this.fxDensity);
+  /** The spark shower of a contact closing at `impulse`: two cars grinding (`fixedStep`), and a guard's shot landing on a car (`shotFx`); `seen`: drawn too, else only heard. */
+  private sparkShower(contact: THREE.Vector3, normal: THREE.Vector3, impulse: number, seen: boolean): void {
+    const heard = Math.min(56, 18 + impulse * 0.8);
+    if (seen) this.sparks.poof(contact, normal, heard * this.fxDensity, heard);
+    else this.sparks.hear(contact, heard);
   }
-  /** A guard's shot landed on a car at `contact`: one shower a hit, on no throttle of its own (a car scraping at that moment must not swallow it), where the camera sees it. */
+  /** A guard's shot landed on a car at `contact`: one shower a hit, on no throttle of its own (a car scraping at that moment must not swallow it), drawn where the camera sees it and heard wherever it lands. */
   private readonly shotFx = (contact: THREE.Vector3, normal: THREE.Vector3): void => {
-    if (this.witness.sees(contact, FX_REACH.sparks)) this.sparkShower(contact, normal, SHOT_SPARK_IMPULSE);
+    this.sparkShower(contact, normal, SHOT_SPARK_IMPULSE, this.witness.sees(contact, FX_REACH.sparks));
   };
+  /** The sounds of the effects the game makes (sparks, strokes, crush, parts, springs, bodies): read once a frame with audio on. */
+  private audioEffects!: AudioEffects;
   /** The player's muzzle flash and tracers (the guards have their own in `People`). */
   private readonly playerShots = new ShotFx(1);
   /** What the player holds out in his right hand while a gun or the hook's launcher is the weapon in hand: one mesh that wears that weapon's model (`HandGuns.model`), coloured per vertex. */
@@ -469,10 +480,15 @@ export class CrashEngine extends EngineGarage {
     this.audioFeed = new AudioFeed(
       {
         hit: (e) => this.audio.hit(e),
-        scrape: (id, speed, force, x, y, z, a, b) => this.audio.scrape(id, speed, force, x, y, z, a, b),
+        scrape: (e) => this.audio.scrape(e),
       },
       () => this.live(),
     );
+    this.audioEffects = new AudioEffects({
+      effect: (e) => this.audio.effect(e),
+      hit: (e) => this.audio.hit(e),
+      scrape: (e) => this.audio.scrape(e),
+    });
     this.uiCues = new UiCues((name) => this.uiSound(name));
     this.trace = new TraceRecorder({
       barrier: this.barrier,
@@ -1527,9 +1543,11 @@ export class CrashEngine extends EngineGarage {
       this.footsteps.frame(this.ragdolls.walkers, this.audio, eye);
       this.uiCues.frame(this.cuePhase(), this.cueTime(), this.cueWrecked(), this.onFoot.armed() ? this.onFoot.arms.weapon : null);
       const heardCars = this.highlights.playing ? this.highlights.cars() : this.live();
+      this.audioEffects.frame(wallDt, simRate, heardCars, this.cine.marks.wheels, this.sparks, this.ragdolls);
       this.audio.frame(wallDt, heardCars, heard, this.clock.timeScale * this.cine.timeWarp, this.playing && !held, this.ambientScene(), this.cabinEye && !this.highlights.playing, this.cine.marks.describes(heardCars));
     } else {
       this.audioFeed.clear();
+      this.audioEffects.clear(this.sparks, this.ragdolls);
       this.footsteps.clear();
     }
     lapPart(PART.audio);
@@ -1842,9 +1860,10 @@ export class CrashEngine extends EngineGarage {
       this.beginCinematic(shot.contactAt, shot.normal, shot.speedBefore);
     } else if (!this.derbyMode && !this.race.active && !this.showStack && !this.showLab && !struck(this.clock) && contact && normal && impulse > 0.4) {
       this.beginCinematic(contact, normal, impulse, undefined, w.strongest.wall ? WALL_HIT : CAR_HIT);
-    } else if ((this.derbyMode || this.race.active) && contact && normal && impulse > SPARK_MIN_IMPULSE && this.elapsedWall - this.sparkAt > 0.16 && this.witness.sees(contact, FX_REACH.sparks)) {
-      this.sparkAt = this.elapsedWall;
-      this.sparkShower(contact, normal, impulse);
+    } else if ((this.derbyMode || this.race.active) && contact && normal && impulse > SPARK_MIN_IMPULSE && this.elapsedWall - this.sparkAt > 0.16) {
+      const sees = this.witness.sees(contact, FX_REACH.sparks);
+      if (sees) this.sparkAt = this.elapsedWall;
+      this.sparkShower(contact, normal, impulse, sees);
     }
     this.openWorld.step(dt);
     lap(w.phases, PHASE.rules);
@@ -1874,7 +1893,7 @@ export class CrashEngine extends EngineGarage {
     const src = this.nearestCar(contact);
     this.armEngineSmoke(src, 2.8);
     if (!this.fxPoofed) {
-      this.sparks.poof(contact, normal!, Math.max(24, (48 * this.fxDensity) | 0));
+      this.sparks.poof(contact, normal!, Math.max(24, (48 * this.fxDensity) | 0), 48);
       this.smoke.plume(contact, src.velocity, Math.max(10, (16 * this.fxDensity) | 0));
       this.fxPoofed = true;
     }
