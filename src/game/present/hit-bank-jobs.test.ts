@@ -4,7 +4,8 @@ import { runJob } from "./ambient-jobs.ts";
 import { renderOffThread } from "./audio-render-remote.ts";
 import { FakeContext, FakeNode } from "./hit-sound.test-util.ts";
 import { HitSound } from "./hit-sound.ts";
-import { BANK_RATE, hitSamples, renderHit, renderScrapeLoop, scrapeSamples } from "./hit-synth.ts";
+import { BANK_RATE, hitSamples, renderHit } from "./hit-synth.ts";
+import { renderScrapeLoop, scrapeSamples } from "./scrape-synth.ts";
 import { EFFECT, EFFECT_KINDS, effectSamples, renderEffect } from "./effect-synth.ts";
 
 /** Resolves once `done` says so, polling on timers (a node has no worker, so `renderOffThread` runs its jobs a timer task each). */

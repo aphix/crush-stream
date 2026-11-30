@@ -1,6 +1,7 @@
 import { type Layer, renderLoop } from "./ambient-loops.ts";
 import { type Emitter, renderShot } from "./ambient-shots.ts";
-import { BANK_RATE, hitSamples, renderHit, renderScrapeLoop, scrapeSamples, type HitSize, type SoundMat } from "./hit-synth.ts";
+import { BANK_RATE, hitSamples, renderHit, type HitSize, type SoundMat } from "./hit-synth.ts";
+import { renderScrapeLoop, scrapeSamples } from "./scrape-synth.ts";
 import { effectSamples, renderEffect } from "./effect-synth.ts";
 import { renderUi, type UiName } from "./ui-render.ts";
 
