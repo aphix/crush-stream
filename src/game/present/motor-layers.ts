@@ -110,6 +110,13 @@ export function distanceCutoff(distance: number): number {
   return reach <= AIR_FAR_M ? near : near * (AIR_FAR_END_HZ / near) ** Math.min(1, (reach - AIR_FAR_M) / (AIR_FAR_END_M - AIR_FAR_M));
 }
 
+/** The second lowpass stage's corner (Hz) for a car `distance` m away: open (20 kHz) to `AIR_FAR_M`, then closing geometrically onto `distanceCutoff` by `AIR_FAR_END_M`, so only a car at the edge of hearing loses its highs at 24 dB/oct and a car 20-50 m off keeps the one stage it had. */
+export function farCutoff(distance: number): number {
+  const reach = Math.max(distance, AIR_REF_M);
+  if (reach <= AIR_FAR_M) return 20000;
+  return 20000 * (distanceCutoff(reach) / 20000) ** Math.min(1, (reach - AIR_FAR_M) / (AIR_FAR_END_M - AIR_FAR_M));
+}
+
 /** A far car also loses its lows: the highpass climbs from `HIGHPASS_NEAR_HZ` at `AIR_REF_M` to `HIGHPASS_FAR_HZ` at `HIGHPASS_FAR_M`, the farthest a car is heard (a distant recording keeps 56% of its energy in 250-500 Hz), and stays there. */
 export const HIGHPASS_NEAR_HZ = 10;
 const HIGHPASS_FAR_HZ = 425;

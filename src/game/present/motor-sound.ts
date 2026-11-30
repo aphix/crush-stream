@@ -6,7 +6,7 @@ import { approach, HIGHPASS, LOWPASS } from "./audio-mix.ts";
 import { easeLoad, engineLawGain } from "./engine-law.ts";
 import { accelLoad, channelGains, cylinderCount, DIE_DOWN_S, firingHz, MOTOR_OUTPUT_GAIN, motorLoad, motorRev, motorRpm, toneMessages, type ToneMessage } from "./motor-tone.ts";
 import { PART, partsOf } from "./motor-parts.ts";
-import { CABIN_BOOM_HZ, distanceCutoff, distanceHighpass, distanceHighpassQ, DopplerDelay, dopplerDelay, HIGHPASS_NEAR_HZ, HIGHPASS_Q_NEAR_DB, MAX_DOPPLER_DELAY_S, PERSPECTIVE_NAMES, PERSPECTIVES, perspectiveFor, perspectiveGains, SHIFT_CUT_S, SHIFT_CUT_SHARE, SHIFT_GAP_S, SHIFT_PULSE_S, SHIFT_RPM_TAU_S, SHIFT_THUMP_AT, shiftKind, shiftStrength } from "./motor-layers.ts";
+import { CABIN_BOOM_HZ, distanceCutoff, distanceHighpass, distanceHighpassQ, DopplerDelay, dopplerDelay, farCutoff, HIGHPASS_NEAR_HZ, HIGHPASS_Q_NEAR_DB, MAX_DOPPLER_DELAY_S, PERSPECTIVE_NAMES, PERSPECTIVES, perspectiveFor, perspectiveGains, SHIFT_CUT_S, SHIFT_CUT_SHARE, SHIFT_GAP_S, SHIFT_PULSE_S, SHIFT_RPM_TAU_S, SHIFT_THUMP_AT, shiftKind, shiftStrength } from "./motor-layers.ts";
 import { VoicePool } from "./motor-voices.ts";
 
 const WORKLET_URL = `${import.meta.env?.BASE_URL ?? "/"}audio/motor-worklet.js`;
@@ -61,7 +61,7 @@ interface Voice {
   outlet: GainNode;
   gain: GainNode;
   filter: BiquadFilterNode;
-  /** A second lowpass in series with `filter`, at the same corner for a car heard from afar: air takes the highs at 24 dB/oct, not 12. */
+  /** A second lowpass in series with `filter`, for a car at the edge of hearing (`farCutoff`: open to 50 m, onto `filter`'s corner by 70 m): air takes the highs at 24 dB/oct there. */
   filter2: BiquadFilterNode;
   /** The distance highpass: far cars lose their lows. */
   high: BiquadFilterNode;
@@ -133,6 +133,8 @@ export class MotorSound {
   private readonly delays: DopplerDelay[];
   private readonly highHz: Float64Array;
   private readonly highQ: Float64Array;
+  /** The second lowpass corner last posted per slot (Hz; NaN: none yet), so a voice whose corner did not move writes nothing. */
+  private readonly lowHz2: Float64Array;
   /** True for the generator worklet (its output follows `naturalDb`), false for the flat oscillator fallback. */
   private worklet = true;
   private voices: Voice[] = [];
@@ -165,6 +167,7 @@ export class MotorSound {
     this.delays = Array.from({ length: slots }, () => new DopplerDelay());
     this.highHz = new Float64Array(slots).fill(Number.NaN);
     this.highQ = new Float64Array(slots).fill(Number.NaN);
+    this.lowHz2 = new Float64Array(slots).fill(Number.NaN);
     this.shiftCutS = new Float64Array(slots);
   }
 
@@ -477,8 +480,12 @@ export class MotorSound {
     }
     const air = name === "other" ? distanceCutoff(Math.sqrt(distSq)) : mix.openHz;
     voice.filter.frequency.setTargetAtTime(air, now, PARAM_TAU_S);
-    // Only a car heard from afar gets the second stage: the followed car's cabin and chase lowpass stay as they were.
-    voice.filter2.frequency.setTargetAtTime(name === "other" ? air : FILTER_OPEN_HZ, now, PARAM_TAU_S);
+    // Only a car at the edge of hearing gets the second stage: the followed car and cars inside 50 m keep one lowpass. Posted only when it moves.
+    const air2 = name === "other" ? farCutoff(Math.sqrt(distSq)) : FILTER_OPEN_HZ;
+    if (air2 !== this.lowHz2[slot]) {
+      this.lowHz2[slot] = air2;
+      voice.filter2.frequency.setTargetAtTime(air2, now, PARAM_TAU_S);
+    }
   }
 
   /** Dips the voice gain to `RETUNE_DIP_SHARE` of `level` for `RETUNE_DIP_S`, then lets it back; the per-tick level waits out the dip (`dipS`). */

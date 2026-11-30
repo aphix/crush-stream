@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type * as THREE from "three";
+import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { CLASSES } from "../vehicle/vehicle-classes.ts";
-import { distanceCutoff, PERSPECTIVES, perspectiveGains, SHIFT_CUT_S, SHIFT_PULSE_S, SHIFT_THUMP_AT, shiftStrength } from "./motor-layers.ts";
+import { distanceCutoff, farCutoff, PERSPECTIVES, perspectiveGains, SHIFT_CUT_S, SHIFT_PULSE_S, SHIFT_THUMP_AT, shiftStrength } from "./motor-layers.ts";
 import { MotorSound } from "./motor-sound.ts";
 import { channelGains } from "./motor-tone.ts";
 
@@ -147,7 +148,7 @@ describe("given a voice heard from the followed car's seat", () => {
     expect(seen.boom[1], "chase boom (dB)").toBe(PERSPECTIVES.chase.boomDb);
     expect(seen.filter[0], "cabin lowpass (Hz)").toBe(PERSPECTIVES.cabin.openHz);
     expect(seen.filter[1], "chase lowpass (Hz)").toBe(PERSPECTIVES.chase.openHz);
-    expect(voice.filter2.frequency.calls.map((c) => c.value), "the followed car keeps one lowpass: the second stage stays open (Hz)").toEqual([20000, 20000]);
+    expect(voice.filter2.frequency.calls.map((c) => c.value), "the followed car keeps one lowpass: the second stage stays open, posted once (Hz)").toEqual([20000]);
   });
 
   it("when the same view is asked for again, then the gains and the boom are not touched and only the lowpass follows", () => {
@@ -162,14 +163,17 @@ describe("given a voice heard from the followed car's seat", () => {
     expect(voice.filter.frequency.calls).toHaveLength(2);
   });
 
-  it("when a car that is not the followed one is heard, then it is the plain mix with its lowpass closing by distance, even if the camera is first-person", () => {
+  it("when a car that is not the followed one is heard, then it is the plain mix with its lowpass closing by distance, even if the camera is first-person; the second stage closes past 50 m, is open at 40 m, and a car that stays put writes it once", () => {
     const voice = recordingVoice();
     const drivers = new MotorSound(1) as unknown as VoiceDrivers;
     drivers.driveView(0, voice, "sedan", false, true, 60 * 60, 1);
+    drivers.driveView(0, voice, "sedan", false, true, 60 * 60, 2);
     expect(read(voice).boom, "one boom event").toHaveLength(1);
     expect(read(voice).boom[0], "no boom").toBe(PERSPECTIVES.other.boomDb);
     expect(read(voice).filter[0]).toBe(distanceCutoff(60));
-    expect(voice.filter2.frequency.calls[0]!.value, "the second stage is at the same corner").toBe(distanceCutoff(60));
+    expect(farCutoff(60), "closing past 50 m").toBeLessThan(20000);
+    drivers.driveView(0, voice, "sedan", false, true, 40 * 40, 3);
+    expect(firstMismatch(voice.filter2.frequency.calls.map((c) => c.value), [farCutoff(60), 20000]), "the second stage at 60 m once, then open at 40 m (Hz)").toBeUndefined();
   });
 });
 

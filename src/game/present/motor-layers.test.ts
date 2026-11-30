@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { REV_IDLE, VEHICLE_CLASS_IDS, type VehicleClassId } from "../vehicle/vehicle-classes.ts";
-import { distanceCutoff, distanceHighpass, distanceHighpassQ, dopplerDelay, dspTone, type DspTone, HIGHPASS_Q_NEAR_DB, MAX_DOPPLER_DELAY_S, PERSPECTIVE_NAMES, PERSPECTIVES, perspectiveFor, perspectiveGains, SHIFT_CUT_S, SHIFT_GAP_S, SHIFT_RPM_TAU_S, shiftKind, shiftStrength } from "./motor-layers.ts";
+import { distanceCutoff, distanceHighpass, distanceHighpassQ, dopplerDelay, dspTone, type DspTone, farCutoff, HIGHPASS_Q_NEAR_DB, MAX_DOPPLER_DELAY_S, PERSPECTIVE_NAMES, PERSPECTIVES, perspectiveFor, perspectiveGains, SHIFT_CUT_S, SHIFT_GAP_S, SHIFT_RPM_TAU_S, shiftKind, shiftStrength } from "./motor-layers.ts";
 import { type BlockPlan, bandEnergy, peakRms, renderVoice } from "./motor-render.test-util.ts";
 import { BLOCK, SAMPLE_RATE } from "./motor-level.test-util.ts";
 import { engineLawGain } from "./engine-law.ts";
@@ -91,6 +91,14 @@ describe("given the perspectives", () => {
     expect(distanceCutoff(60)).toBeLessThan(distanceCutoff(50));
     expect(distanceCutoff(70)).toBeCloseTo(660, 6);
     expect(distanceCutoff(1e6)).toBe(distanceCutoff(70));
+  });
+
+  it("when a car is farther, then the second lowpass stage stays open to 50 m and closes onto the first stage's corner by 70 m: only a car at the edge of hearing loses its highs at 24 dB/oct", () => {
+    for (const distance of [3, 20, 40, 50]) expect(farCutoff(distance), `${distance} m`).toBe(20000);
+    expect(farCutoff(60)).toBeLessThan(20000);
+    expect(farCutoff(60)).toBeGreaterThan(distanceCutoff(60));
+    expect(farCutoff(70)).toBeCloseTo(distanceCutoff(70), 6);
+    expect(farCutoff(1e6)).toBeCloseTo(distanceCutoff(70), 6);
   });
 
   it("when a car is farther, then it loses its lows too: the highpass stays at 10 Hz inside 8 m, climbs with each doubling to 425 Hz at 70 m, the farthest a car is heard, and goes no higher", () => {
