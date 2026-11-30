@@ -34,7 +34,17 @@ function param(value = 0) {
   };
 }
 
-const node = () => ({ connect: (next: unknown) => next, disconnect() {}, start() {}, stop() {} });
+/** Every connection made between the fake context's nodes, from and to. */
+const edges: [unknown, unknown][] = [];
+const node = () => ({
+  connect(this: unknown, next: unknown) {
+    edges.push([this, next]);
+    return next;
+  },
+  disconnect() {},
+  start() {},
+  stop() {},
+});
 
 /** As much of an AudioContext as the tyre voices build on. */
 function fakeContext(): AudioContext {
@@ -258,16 +268,33 @@ describe("given a car that is not the focus car", () => {
     expect(squeals(tyres).every((level) => level > 0)).toBe(true);
   });
 
-  it("when another car's tyres are heard, then their voice jumps to the car's distance over 343 m/s and ramps to it each tick after, and the focus voice stays at 0", () => {
+  it("when another car's tyres are heard, then their voice starts its delay at 0 and ramps to the car's distance over 343 m/s, and the focus voice does the same for its distance from the camera", () => {
+    const cars = [carAt(0), carAt(8)];
+    const wheels = wheelsOf([ASPHALT, SHOVED]);
+    const tyres = heardBy(cars, wheels);
+    // A voice is placed at its car a frame after it takes it: the third frame ramps the second voice.
+    tyres.frame(1, cars, cars[0]!, false, LISTENER_AT as unknown as THREE.Camera, wheels, true);
+    for (const v of [0, 1]) {
+      const at = tyres["voices"][v]!.positional.position;
+      const distance = Math.hypot(at.x, at.y, at.z);
+      const aimed = delayed(tyres["voices"][v]!.delay.delayTime);
+      expect(aimed.sets, `voice ${v}: one start, when it took the car`).toHaveLength(1);
+      expect(aimed.sets[0]![0], `voice ${v}: the start (s)`).toBe(0);
+      expect(aimed.ramps, `voice ${v}: one ramp, the tick after`).toHaveLength(1);
+      expect(aimed.ramps[0]![0], `voice ${v}: the ramp (s)`).toBeCloseTo(distance / SPEED_OF_SOUND, 9);
+    }
+  });
+
+  it("when a voice's wiring is followed, then its mix feeds its delay, only the delay feeds its panner, and the mix does not bypass it", () => {
     const tyres = heardBy([carAt(0), carAt(8)], wheelsOf([ASPHALT, SHOVED]));
-    const at = tyres["voices"][1]!.positional.position;
-    const distance = Math.hypot(at.x, at.y, at.z);
-    const other = delayed(tyres["voices"][1]!.delay.delayTime);
-    expect(other.sets, "one jump, when it took the car").toHaveLength(1);
-    expect(other.sets[0]![0], "the jump (s)").toBeCloseTo(distance / SPEED_OF_SOUND, 9);
-    expect(other.ramps, "one ramp, the tick after").toHaveLength(1);
-    expect(other.ramps[0]![0], "the ramp (s)").toBeCloseTo(distance / SPEED_OF_SOUND, 9);
-    expect(delayed(tyres["voices"][0]!.delay.delayTime).ramps[0]![0], "the focus voice (s)").toBe(0);
+    for (const v of [0, 1]) {
+      const { mix, delay, positional } = tyres["voices"][v]!;
+      const wired = (from: unknown, to: unknown): boolean => edges.some(([a, b]) => a === from && b === to);
+      expect(wired(mix, delay), `voice ${v}: the mix feeds the delay`).toBe(true);
+      expect(wired(delay, positional.panner), `voice ${v}: the delay feeds the panner`).toBe(true);
+      expect(wired(mix, positional.panner), `voice ${v}: the mix feeds the panner`).toBe(false);
+      expect(edges.filter(([, to]) => to === positional.panner).length, `voice ${v}: the panner's feeds`).toBe(1);
+    }
   });
 
   it("when a car beyond the engines' range lays marks, then it gets no voice", () => {
@@ -292,6 +319,24 @@ describe("given a car that is not the focus car", () => {
     const holders = [1, 2].filter((v) => voice(tyres, v).car === 2);
     expect(holders.length, "then a voice holds the new car").toBe(1);
     expect(voice(tyres, holders[0]!).squeal, "and squeals at it").toBeGreaterThan(0);
+  });
+
+  it("when a voice's car stops marking and another's starts, then its delay stays where it was through the fade and starts over from 0 once the new car is taken", () => {
+    const cars = [carAt(0), carAt(8), carAt(10)];
+    const context = fakeContext();
+    const tyres = new TyreSound(context, node() as unknown as AudioNode, fakeListener(context), cars.length);
+    const camera = LISTENER_AT as unknown as THREE.Camera;
+    const run = (wheels: Wheels, seconds: number): void => {
+      for (let t = 0; t < seconds; t += 1 / 30) tyres.frame(1 / 30, cars, cars[0]!, false, camera, wheels, true);
+    };
+    run(wheelsOf([ASPHALT, SHOVED, ASPHALT]), 0.2);
+    const aimed = delayed(tyres["voices"][1]!.delay.delayTime);
+    const before = [aimed.sets.length, aimed.ramps.length];
+    run(wheelsOf([ASPHALT, ASPHALT, SHOVED]), 0.07);
+    expect(firstMismatch([aimed.sets.length, aimed.ramps.length], before), "the delay writes through the fade").toBeUndefined();
+    run(wheelsOf([ASPHALT, ASPHALT, SHOVED]), 0.3);
+    expect(aimed.sets.length, "one start once the new car is taken").toBe(before[0]! + 1);
+    expect(aimed.sets.at(-1)![0], "from 0").toBe(0);
   });
 
   it("when a quiet car holds a voice and a car twice as loud lays marks while the other voices are held, then the loud car takes it after the handover", () => {

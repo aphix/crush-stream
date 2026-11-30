@@ -5,7 +5,7 @@ import { carClass, carGear, carRpm, damageStage, VEHICLE_CLASS_IDS, type Vehicle
 import { approach } from "./audio-mix.ts";
 import { easeLoad, engineLawGain } from "./engine-law.ts";
 import { accelLoad, channelGains, damageTone, DIE_DOWN_S, MOTOR_OUTPUT_GAIN, motorLoad, motorRev, motorRpm, TONE_COUNT, toneMessages, toneOptions, type ToneMessage, type ToneOptions } from "./motor-tone.ts";
-import { CABIN_BOOM_HZ, distanceCutoff, distanceHighpass, dopplerDelay, HIGHPASS_NEAR_HZ, HIGHPASS_Q_DB, MAX_DOPPLER_DELAY_S, PERSPECTIVE_NAMES, PERSPECTIVES, perspectiveFor, perspectiveGains, SHIFT_CUT_S, SHIFT_CUT_SHARE, SHIFT_GAP_S, SHIFT_PULSE_S, SHIFT_RPM_TAU_S, SHIFT_THUMP_AT, shiftKind, shiftStrength } from "./motor-layers.ts";
+import { CABIN_BOOM_HZ, distanceCutoff, distanceHighpass, distanceHighpassQ, DopplerDelay, HIGHPASS_NEAR_HZ, HIGHPASS_Q_NEAR_DB, MAX_DOPPLER_DELAY_S, PERSPECTIVE_NAMES, PERSPECTIVES, perspectiveFor, perspectiveGains, SHIFT_CUT_S, SHIFT_CUT_SHARE, SHIFT_GAP_S, SHIFT_PULSE_S, SHIFT_RPM_TAU_S, SHIFT_THUMP_AT, shiftKind, shiftStrength } from "./motor-layers.ts";
 import { VoicePool } from "./motor-voices.ts";
 
 const WORKLET_URL = `${import.meta.env?.BASE_URL ?? "/"}audio/motor-worklet.js`;
@@ -120,6 +120,10 @@ export class MotorSound {
   private readonly gearPrev: Int8Array;
   private readonly sinceShiftS: Float64Array;
   private readonly shiftCutS: Float64Array;
+  /** Per slot: its delay line's driver, and the highpass corner and resonance last aimed (NaN: none), so one that did not move is not written again. */
+  private readonly delays: DopplerDelay[];
+  private readonly highHz: Float64Array;
+  private readonly highQ: Float64Array;
   /** True for the generator worklet (its output follows `naturalDb`), false for the flat oscillator fallback. */
   private worklet = true;
   private voices: Voice[] = [];
@@ -150,6 +154,9 @@ export class MotorSound {
     this.viewIndex = new Int8Array(slots).fill(-1);
     this.gearPrev = new Int8Array(slots);
     this.sinceShiftS = new Float64Array(slots).fill(SHIFT_GAP_S);
+    this.delays = Array.from({ length: slots }, () => new DopplerDelay());
+    this.highHz = new Float64Array(slots).fill(Number.NaN);
+    this.highQ = new Float64Array(slots).fill(Number.NaN);
     this.shiftCutS = new Float64Array(slots);
   }
 
@@ -185,7 +192,7 @@ export class MotorSound {
     const high = context.createBiquadFilter();
     high.type = "highpass";
     high.frequency.value = HIGHPASS_NEAR_HZ;
-    high.Q.value = HIGHPASS_Q_DB;
+    high.Q.value = HIGHPASS_Q_NEAR_DB;
     const delay = context.createDelay(MAX_DOPPLER_DELAY_S);
     const boom = context.createBiquadFilter();
     boom.type = "peaking";
@@ -316,6 +323,8 @@ export class MotorSound {
   private retire(slot: number, now: number): void {
     this.voiced[slot] = -1;
     this.fresh[slot] = 1;
+    // Its delay line still holds the old car's sound: the next car's delay starts from 0, reading the silent tail the fade left.
+    this.delays[slot]!.restart();
     this.voices[slot]!.rpm.setValueAtTime(0, now);
     this.rpmCut[slot] = 1;
   }
@@ -364,7 +373,7 @@ export class MotorSound {
       voice.port?.postMessage(this.messages[classIndex * TONE_COUNT + damage.toneIndex]);
     }
     this.driveView(slot, voice, cls, isPriority, firstPerson, distSq, damage.cutoffHz, now);
-    this.driveAir(voice, !isPriority, distSq, fresh, tick, now);
+    this.driveAir(slot, voice, !isPriority, distSq, tick, now);
     if (!this.gainOn[slot]) {
       voice.gain.gain.setTargetAtTime(level, now, PARAM_TAU_S);
       this.gainOn[slot] = 1;
@@ -413,15 +422,22 @@ export class MotorSound {
     voice.shift?.setValueAtTime(0, strike + SHIFT_PULSE_S);
   }
 
-  /** The air between car and ear: the highpass follows the distance, and so does the delay (distance over the speed of sound), whose slope is the Doppler shift. The followed car rides the camera and is not delayed. */
-  private driveAir(voice: Voice, other: boolean, distSq: number, fresh: boolean, tick: number, now: number): void {
+  /** The air between car and ear: the highpass follows the distance, and so does the delay (distance over the speed of sound, slew-limited), whose slope is the Doppler shift. The followed car keeps its lows (it rides the camera) and is delayed by its real distance from it. */
+  private driveAir(slot: number, voice: Voice, other: boolean, distSq: number, tick: number, now: number): void {
     if (distSq === Infinity) return;
-    const distance = other ? Math.sqrt(distSq) : 0;
-    voice.high.frequency.setTargetAtTime(distanceHighpass(distance), now, PARAM_TAU_S);
-    const delay = dopplerDelay(distance);
-    // A fresh voice is silent: it jumps to its delay. A playing one ramps over the tick, so the delay's slope is the distance's.
-    if (fresh) voice.delay.delayTime.setValueAtTime(delay, now);
-    else voice.delay.delayTime.linearRampToValueAtTime(delay, now + tick);
+    const distance = Math.sqrt(distSq);
+    const heard = other ? distance : 0;
+    const hz = distanceHighpass(heard);
+    if (hz !== this.highHz[slot]) {
+      this.highHz[slot] = hz;
+      voice.high.frequency.setTargetAtTime(hz, now, PARAM_TAU_S);
+    }
+    const q = distanceHighpassQ(heard);
+    if (q !== this.highQ[slot]) {
+      this.highQ[slot] = q;
+      voice.high.Q.setTargetAtTime(q, now, PARAM_TAU_S);
+    }
+    this.delays[slot]!.step(voice.delay.delayTime, distance, tick, now);
   }
 
   /** The ear the voice is heard from: the followed car from inside or behind, any other car at its distance. Gains and the cabin boom move on a change; the lowpass follows every tick. */

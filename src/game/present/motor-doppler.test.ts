@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { allocatedBytes, untilQuiet } from "../kernel/alloc-sample.test-util.ts";
-import { distanceCutoff, distanceHighpass, HIGHPASS_NEAR_HZ, HIGHPASS_Q_DB, SPEED_OF_SOUND } from "./motor-layers.ts";
+import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
+import { once } from "../kernel/scalar.ts";
+import { distanceCutoff, distanceHighpass, distanceHighpassQ, HIGHPASS_NEAR_HZ, HIGHPASS_Q_NEAR_DB, SPEED_OF_SOUND } from "./motor-layers.ts";
 import { MotorSound } from "./motor-sound.ts";
 import { SAMPLE_RATE, BLOCK } from "./motor-level.test-util.ts";
 import { fft, renderVoice } from "./motor-render.test-util.ts";
@@ -27,13 +29,35 @@ class RecordedParam {
   }
 }
 
-/** The two nodes `driveAir` writes, recording, and the private driver itself. */
-const airVoice = () => ({ high: { frequency: new RecordedParam() }, delay: { delayTime: new RecordedParam() } });
-interface AirDrivers {
-  driveAir(voice: unknown, other: boolean, distSq: number, fresh: boolean, tick: number, now: number): void;
-  driveView(slot: number, voice: unknown, cls: "sedan", isPriority: boolean, firstPerson: boolean, distSq: number, cutoffHz: number, now: number): void;
+type Voice = Parameters<MotorSound["driveAir"]>[1];
+type ViewVoice = Parameters<MotorSound["driveView"]>[1];
+
+/** A recording stand-in for a voice's nodes: only the params the drivers write exist. */
+function standIn<T>(nodes: object): T {
+  return nodes as T;
 }
-const drivers = new MotorSound(1) as unknown as AirDrivers;
+
+/** The recording params `driveAir` writes, and the stand-in voice that holds them. */
+interface Air {
+  high: { frequency: RecordedParam; Q: RecordedParam };
+  delay: { delayTime: RecordedParam };
+  node: Voice;
+}
+
+/** A voice whose highpass and delay record what `driveAir` tells them. */
+function airVoice(): Air {
+  const high = { frequency: new RecordedParam(), Q: new RecordedParam() };
+  const delay = { delayTime: new RecordedParam() };
+  return { high, delay, node: standIn<Voice>({ high, delay }) };
+}
+
+/** The delay line's slew: the fastest its delay moves (s per s). Pins `DELAY_SLEW` in motor-layers. */
+const SLEW = 0.3;
+
+/** `ticks` ticks from tick `from` of `sound` driving slot 0's `air` for a car `meters` m away (`other` false: the followed car). */
+function drive(sound: MotorSound, air: Air, from: number, ticks: number, meters: number, other = true): void {
+  for (let k = from; k < from + ticks; k++) sound["driveAir"](0, air.node, other, meters * meters, TICK_S, k * TICK_S);
+}
 
 /** The delay (s) a recorded `delayTime` has at time `t`: held at a set, linear along a ramp from the event before it. */
 function delayAt(calls: RecordedParam["calls"], t: number): number {
@@ -64,22 +88,26 @@ function pitchOf(x: Float32Array, from: number, to: number): number {
   return ((crossings.length - 1) * SAMPLE_RATE) / (crossings[crossings.length - 1]! - crossings[0]!);
 }
 
+/** A voice's delay climbs from 0 at `SLEW`: 60 m takes 0.58 s, and the pitch is read after it. */
+const CLIMBED_S = 1;
+
 describe("given a voice whose car drives straight at the listener from 60 m, through it and away", () => {
   const SOURCE_HZ = 400;
   const START_M = 60;
   /** The sine as the delay line the voice drives renders it, the car closing at `speed` m/s, passing the listener at `START_M / speed` s and receding as far. */
   function pass(speed: number): Float32Array {
-    const voice = airVoice();
+    const sound = new MotorSound(1);
+    const air = airVoice();
     const seconds = (2 * START_M) / speed;
-    for (let k = 0; k * TICK_S < seconds; k++) drivers.driveAir(voice, true, (START_M - speed * k * TICK_S) ** 2, k === 0, TICK_S, k * TICK_S);
-    return throughDelay(SOURCE_HZ, seconds - 0.5, voice.delay.delayTime.calls);
+    for (let k = 0; k * TICK_S < seconds; k++) sound["driveAir"](0, air.node, true, (START_M - speed * k * TICK_S) ** 2, TICK_S, k * TICK_S);
+    return throughDelay(SOURCE_HZ, seconds - 0.5, air.delay.delayTime.calls);
   }
 
   it("when its delay line is rendered at 10 and 30 m/s, then the pitch is 343 / (343 - v) of the source's approaching and 343 / (343 + v) receding, within 2%", () => {
     for (const speed of [10, 30]) {
       const heard = pass(speed);
       const passS = START_M / speed;
-      const approaching = pitchOf(heard, 0.3, passS - 0.3) / SOURCE_HZ / (SPEED_OF_SOUND / (SPEED_OF_SOUND - speed));
+      const approaching = pitchOf(heard, CLIMBED_S, passS - 0.3) / SOURCE_HZ / (SPEED_OF_SOUND / (SPEED_OF_SOUND - speed));
       const receding = pitchOf(heard, passS + 0.3, 2 * passS - 0.6) / SOURCE_HZ / (SPEED_OF_SOUND / (SPEED_OF_SOUND + speed));
       expect(approaching, `${speed} m/s approaching, measured over the physical ratio`).toBeGreaterThan(0.98);
       expect(approaching, `${speed} m/s approaching`).toBeLessThan(1.02);
@@ -88,45 +116,127 @@ describe("given a voice whose car drives straight at the listener from 60 m, thr
     }
   });
 
-  it("when a car stands still, then its pitch is the source's", () => {
-    const voice = airVoice();
-    for (let k = 0; k < 90; k++) drivers.driveAir(voice, true, 40 * 40, k === 0, TICK_S, k * TICK_S);
-    expect(pitchOf(throughDelay(SOURCE_HZ, 2.5, voice.delay.delayTime.calls), 0.5, 2.4) / SOURCE_HZ).toBeCloseTo(1, 3);
+  it("when a car stands still, then its pitch is the source's once its delay has climbed to its distance", () => {
+    const sound = new MotorSound(1);
+    const air = airVoice();
+    drive(sound, air, 0, 90, 40);
+    expect(pitchOf(throughDelay(SOURCE_HZ, 2.5, air.delay.delayTime.calls), 0.5, 2.4) / SOURCE_HZ).toBeCloseTo(1, 3);
   });
 });
 
-describe("given the air between a car and the listener", () => {
-  it("when a voice is first driven, then its delay jumps to the distance over 343 m/s and the next ticks ramp it to each new one over the tick", () => {
-    const voice = airVoice();
-    drivers.driveAir(voice, true, 50 * 50, true, TICK_S, 1);
-    drivers.driveAir(voice, true, 48 * 48, false, TICK_S, 1 + TICK_S);
-    const calls = voice.delay.delayTime.calls;
-    expect(calls.map((c) => c.kind), "a jump and then a ramp").toEqual(["set", "ramp"]);
-    expect(calls[0]!.value).toBeCloseTo(50 / SPEED_OF_SOUND, 9);
-    expect(calls[1]!.value).toBeCloseTo(48 / SPEED_OF_SOUND, 9);
-    expect(calls[1]!.at, "the ramp ends a tick on").toBeCloseTo(1 + 2 * TICK_S, 9);
+/** The least and greatest slope (s of delay per s) of a recorded `delayTime` from `from` to `to`, sampled each millisecond: a read rate is one minus it. */
+function slopeRange(calls: RecordedParam["calls"], from: number, to: number): { min: number; max: number } {
+  let min = Infinity;
+  let max = -Infinity;
+  for (let t = from; t < to; t += 0.001) {
+    const slope = (delayAt(calls, t + 0.001) - delayAt(calls, t)) / 0.001;
+    min = Math.min(min, slope);
+    max = Math.max(max, slope);
+  }
+  return { min, max };
+}
+
+describe("given the delay a voice's distance asks of it", () => {
+  it("when a voice is first driven, then its delay starts from 0 and climbs toward the distance over 343 m/s by at most the slew a tick, never jumping", () => {
+    const sound = new MotorSound(1);
+    const air = airVoice();
+    const calls = air.delay.delayTime.calls;
+    drive(sound, air, 0, 1, 50);
+    expect(calls.map((c) => c.kind), "a start at 0 and a ramp").toEqual(["set", "ramp"]);
+    expect(calls[0]!.value, "the start").toBe(0);
+    expect(calls[1]!.value, "the first ramp's end").toBeCloseTo(SLEW * TICK_S, 9);
+    drive(sound, air, 1, 30, 50);
+    expect(delayAt(calls, 31 * TICK_S), "the delay it climbed to").toBeCloseTo(50 / SPEED_OF_SOUND, 9);
+    expect(slopeRange(calls, 0, 31 * TICK_S).max, "the climb's slope").toBeLessThanOrEqual(SLEW + 1e-6);
   });
 
-  it("when the voice is the followed car's, then it is not delayed and its highpass stays open", () => {
-    const voice = airVoice();
-    drivers.driveAir(voice, false, 6 * 6, true, TICK_S, 1);
-    drivers.driveAir(voice, false, 9 * 9, false, TICK_S, 2);
-    expect(voice.delay.delayTime.calls.map((c) => c.value).every((s) => s === 0)).toBe(true);
-    expect(voice.high.frequency.calls.map((c) => c.value).every((hz) => hz === HIGHPASS_NEAR_HZ)).toBe(true);
+  it("when a car 40 m away becomes the followed car, then its delay falls to its camera distance at no more than the slew, so it is read at 1.3 times at most", () => {
+    const sound = new MotorSound(1);
+    const air = airVoice();
+    drive(sound, air, 0, 60, 40);
+    drive(sound, air, 60, 40, 5, false);
+    const calls = air.delay.delayTime.calls;
+    expect(slopeRange(calls, 60 * TICK_S, 100 * TICK_S).min, "the steepest fall").toBeGreaterThanOrEqual(-SLEW - 1e-6);
+    expect(delayAt(calls, 100 * TICK_S), "the camera distance it settled at").toBeCloseTo(5 / SPEED_OF_SOUND, 9);
+  });
+
+  it("when the followed car stops being followed 40 m away, then its delay climbs at no more than the slew, so the line is never read backwards", () => {
+    const sound = new MotorSound(1);
+    const air = airVoice();
+    drive(sound, air, 0, 60, 5, false);
+    drive(sound, air, 60, 40, 40);
+    const { max } = slopeRange(air.delay.delayTime.calls, 60 * TICK_S, 100 * TICK_S);
+    expect(max, "the steepest climb").toBeLessThanOrEqual(SLEW + 1e-6);
+  });
+
+  it("when a slot takes a new car after another's fade, then its delay starts over from 0 at once and climbs, and does not jump to the new distance", () => {
+    const sound = new MotorSound(1);
+    const air = airVoice();
+    sound["voices"] = [standIn<MotorSound["voices"][number]>({ rpm: new RecordedParam() })];
+    drive(sound, air, 0, 30, 50);
+    const calls = air.delay.delayTime.calls;
+    expect(delayAt(calls, 30 * TICK_S), "control: the old car's delay").toBeCloseTo(50 / SPEED_OF_SOUND, 9);
+    sound["retire"](0, 30 * TICK_S);
+    drive(sound, air, 30, 1, 60);
+    expect(delayAt(calls, 30 * TICK_S), "the new car's delay at the swap").toBe(0);
+    expect(delayAt(calls, 31 * TICK_S), "a tick on").toBeCloseTo(SLEW * TICK_S, 9);
+  });
+
+  it("when a tick comes 0.2 s late, then the ramp is pinned at the delay it had, so the value does not jump", () => {
+    const sound = new MotorSound(1);
+    const air = airVoice();
+    drive(sound, air, 0, 30, 50);
+    const calls = air.delay.delayTime.calls;
+    const before = delayAt(calls, 30 * TICK_S);
+    const now = 30 * TICK_S + 0.2;
+    sound["driveAir"](0, air.node, true, 40 * 40, TICK_S, now);
+    const pin = calls.at(-2)!;
+    expect(pin.kind, "the pin is a set").toBe("set");
+    expect(pin.value, "of the old delay").toBe(before);
+    expect(pin.at, "at the late tick").toBe(now);
+    expect(calls.at(-1)!.kind, "then the ramp").toBe("ramp");
+    expect(delayAt(calls, now), "the delay at the late tick").toBe(before);
+  });
+});
+
+describe("given the air of voices that need no new write", () => {
+  it("when a car stands still, then its highpass, resonance and delay are written only until the delay has climbed", () => {
+    const sound = new MotorSound(1);
+    const air = airVoice();
+    drive(sound, air, 0, 20, 40);
+    const written = [air.delay.delayTime.calls.length, air.high.frequency.calls.length, air.high.Q.calls.length];
+    drive(sound, air, 20, 80, 40);
+    const after = [air.delay.delayTime.calls.length, air.high.frequency.calls.length, air.high.Q.calls.length];
+    expect(firstMismatch(after, written), "writes after 100 ticks, against after 20").toBeUndefined();
+    expect(written.slice(1), "the highpass and its resonance were written once").toEqual([1, 1]);
+  });
+
+  it("when the voice is the followed car's, then its delay is its real distance from the camera, and its highpass stays open and flat", () => {
+    const sound = new MotorSound(1);
+    const air = airVoice();
+    drive(sound, air, 0, 30, 9, false);
+    expect(delayAt(air.delay.delayTime.calls, 30 * TICK_S)).toBeCloseTo(9 / SPEED_OF_SOUND, 9);
+    expect(air.high.frequency.calls.length, "one corner written").toBe(1);
+    expect(air.high.frequency.calls[0]!.value, "the corner").toBe(HIGHPASS_NEAR_HZ);
+    expect(air.high.Q.calls.length, "one resonance written").toBe(1);
+    expect(air.high.Q.calls[0]!.value, "the resonance (dB)").toBe(HIGHPASS_Q_NEAR_DB);
   });
 
   it("when a voice's distance is not finite (its car is gone from the scene), then the delay and the highpass are left where they were", () => {
-    const voice = airVoice();
-    drivers.driveAir(voice, true, Infinity, false, TICK_S, 1);
-    expect(voice.delay.delayTime.calls).toHaveLength(0);
-    expect(voice.high.frequency.calls).toHaveLength(0);
+    const sound = new MotorSound(1);
+    const air = airVoice();
+    sound["driveAir"](0, air.node, true, Infinity, TICK_S, 1);
+    expect(air.delay.delayTime.calls).toHaveLength(0);
+    expect(air.high.frequency.calls).toHaveLength(0);
+    expect(air.high.Q.calls).toHaveLength(0);
   });
 
   it("when a voice is driven for 5000 ticks, then it allocates no more than the one boxed number a tick that the audio API takes as an argument", () => {
     const quiet = { value: 0, setTargetAtTime() {}, setValueAtTime() {}, linearRampToValueAtTime() {} };
-    const voice = { high: { frequency: quiet }, delay: { delayTime: quiet } };
+    const sound = new MotorSound(1);
+    const voice = standIn<Voice>({ high: { frequency: quiet, Q: quiet }, delay: { delayTime: quiet } });
     const run = (): void => {
-      for (let k = 0; k < TICKS; k++) drivers.driveAir(voice, true, (10 + (k % 60)) ** 2, k % 1000 === 0, TICK_S, k * TICK_S);
+      for (let k = 0; k < TICKS; k++) sound["driveAir"](0, voice, true, (10 + (k % 60)) ** 2, TICK_S, k * TICK_S);
     };
     const bound = TICKS * BOXED_NUMBER_B * 1.5;
     const read = untilQuiet(() => allocatedBytes(run, { fn: "driveAir", file: "motor-sound.ts" }), bound);
@@ -141,8 +251,8 @@ describe("given the air between a car and the listener", () => {
 });
 
 const EDGES = [0, 120, 250, 500, 1000, 2000, SAMPLE_RATE / 2] as const;
-/** Percent of the energy of `x` (its last 2^16 samples, Hann-windowed) in each band of `EDGES`. */
-function shares(x: Float32Array): number[] {
+/** The energy of `x` (its last 2^16 samples, Hann-windowed) in each band of `EDGES`. */
+function energies(x: Float32Array): number[] {
   const n = 1 << 16;
   const re = Float64Array.from({ length: n }, (_, i) => x[x.length - n + i]! * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (n - 1))));
   const im = new Float64Array(n);
@@ -152,8 +262,14 @@ function shares(x: Float32Array): number[] {
     const hz = (k * SAMPLE_RATE) / n;
     bands[EDGES.findIndex((edge, at) => hz >= edge && hz < EDGES[at + 1]!)]! += re[k]! * re[k]! + im[k]! * im[k]!;
   }
+  return Array.from(bands);
+}
+
+/** Percent of the energy of `x` in each band of `EDGES`. */
+function shares(x: Float32Array): number[] {
+  const bands = energies(x);
   const total = bands.reduce((sum, v) => sum + v, 0);
-  return Array.from(bands, (v) => (100 * v) / total);
+  return bands.map((v) => (100 * v) / total);
 }
 
 /** `x` through a Web Audio biquad of `type` (lowpass or highpass) at `hz` with resonance `qDb`, as the spec defines it. */
@@ -181,38 +297,69 @@ function biquad(x: Float32Array, type: "lowpass" | "highpass", hz: number, qDb: 
   return out;
 }
 
-/** The engine voice of `cls` at (rev, load) heard from `distance` m, through the corners `driveView` and `driveAir` post for it. */
-async function heardFrom(distance: number, cls: VehicleClassId, rev: number, load: number): Promise<{ raw: number[]; heard: number[]; high: number; low: number }> {
-  const source = await renderVoice(cls, "healthy", Math.round((2 * SAMPLE_RATE) / BLOCK), () => ({ rev, load }));
+/** `source` heard from `distance` m, through the corners `driveView` and `driveAir` post for it. */
+function heardThrough(source: Float32Array, distance: number): { heard: Float32Array; high: number; q: number; low: number } {
+  const sound = new MotorSound(1);
   const view = { intake: { gain: new RecordedParam() }, block: { gain: new RecordedParam() }, outlet: { gain: new RecordedParam() }, boom: { gain: new RecordedParam() }, filter: { frequency: new RecordedParam() } };
   const air = airVoice();
-  drivers.driveView(0, view, "sedan", false, false, distance * distance, 20000, 1);
-  drivers.driveAir(air, true, distance * distance, true, TICK_S, 1);
+  sound["driveView"](0, standIn<ViewVoice>(view), "sedan", false, false, distance * distance, 20000, 1);
+  sound["driveAir"](0, air.node, true, distance * distance, TICK_S, 1);
   const low = view.filter.frequency.calls[0]!.value;
   const high = air.high.frequency.calls[0]!.value;
-  return { raw: shares(source), heard: shares(biquad(biquad(source, "highpass", high, HIGHPASS_Q_DB), "lowpass", low, LOWPASS_Q_DB)), high, low };
+  const q = air.high.Q.calls[0]!.value;
+  return { heard: biquad(biquad(source, "highpass", high, q), "lowpass", low, LOWPASS_Q_DB), high, q, low };
 }
 
 /** Percent of a distant car's energy at 120-250, 250-500, 500-1000 Hz and over 1 kHz: `car-mountain-distant.wav` (7, 56, 35 and none over 1 kHz), read with `low-bands.mjs`. */
 const DISTANT_REFERENCE = [7, 56, 35, 0] as const;
 const BAND_TOLERANCE_PERCENT = 15;
 const SOURCES: readonly (readonly [VehicleClassId, number, number])[] = [["sedan", 0.3, 0.3], ["sedan", 0.6, 0.6], ["muscle", 0.5, 0.5], ["truck", 0.5, 0.5]];
+/** The four engine voices, rendered once. */
+const rendered = once(() => Promise.all(SOURCES.map(([cls, rev, load]) => renderVoice(cls, "healthy", Math.round((2 * SAMPLE_RATE) / BLOCK), () => ({ rev, load })))));
 
-describe("given an engine voice 100 m from the listener", () => {
+/** The shares at 120-250, 250-500, 500-1000 Hz and over 1 kHz of `x`, and how far (points, summed) they are from `DISTANT_REFERENCE`. */
+function distantness(x: Float32Array): { seen: number[]; off: number } {
+  const h = shares(x);
+  const seen = [h[1]!, h[2]!, h[3]!, h[4]! + h[5]!];
+  return { seen, off: seen.reduce((sum, s, band) => sum + Math.abs(s - DISTANT_REFERENCE[band]!), 0) };
+}
+
+describe("given an engine voice at the edge of hearing, 70 m from the listener", () => {
   it("when it is rendered through the filters its distance sets, then its energy sits in the bands of a distant recording, each within 15 points", async () => {
-    for (const [cls, rev, load] of SOURCES) {
-      const { raw, heard, high, low } = await heardFrom(100, cls, rev, load);
-      expect(high, "the highpass corner (Hz)").toBe(distanceHighpass(100));
-      expect(low, "the lowpass corner (Hz)").toBe(distanceCutoff(100));
-      const seen = [heard[1]!, heard[2]!, heard[3]!, heard[4]! + heard[5]!];
+    const sources = await rendered();
+    for (const [at, [cls, rev]] of SOURCES.entries()) {
+      const { heard, high, q, low } = heardThrough(sources[at]!, 70);
+      expect(firstMismatch([high, q, low], [distanceHighpass(70), distanceHighpassQ(70), distanceCutoff(70)]), "the corners posted (Hz, dB, Hz)").toBeUndefined();
+      const { seen } = distantness(heard);
       for (let band = 0; band < seen.length; band++) expect(Math.abs(seen[band]! - DISTANT_REFERENCE[band]!), `${cls} ${rev}: band ${band} is ${seen[band]!.toFixed(1)}% (reference ${DISTANT_REFERENCE[band]}%)`).toBeLessThanOrEqual(BAND_TOLERANCE_PERCENT);
+      const raw = shares(sources[at]!);
       expect(raw[2]! + raw[3]!, `${cls} ${rev}: unfiltered, the 250-1000 Hz share (%)`).toBeLessThan(30);
     }
   });
 
+  it("when the car is nearer, then each step closer sits nearer the voice as it was recorded: its energy is farther from a distant recording's at 30 m than at 50, 60 and 70 m", async () => {
+    const sources = await rendered();
+    for (const [at, [cls, rev]] of SOURCES.entries()) {
+      const off = [30, 50, 60, 70].map((distance) => distantness(heardThrough(sources[at]!, distance).heard).off);
+      for (let step = 1; step < off.length; step++) expect(off[step]!, `${cls} ${rev}: distance from a distant recording (points), at ${[30, 50, 60, 70][step]} m after ${[30, 50, 60, 70][step - 1]} m`).toBeLessThan(off[step - 1]!);
+    }
+  });
+
+  it("when the car is anywhere from 20 to 70 m, then the filters never raise the 120-250 Hz band: the highpass's resonance stands no bump up in it", async () => {
+    const sources = await rendered();
+    for (const [at, [cls, rev]] of SOURCES.entries()) {
+      for (const distance of [20, 30, 40, 50, 60, 70]) {
+        const gain = energies(heardThrough(sources[at]!, distance).heard)[1]! / energies(sources[at]!)[1]!;
+        expect(gain, `${cls} ${rev} at ${distance} m: the 120-250 Hz band's energy over the unfiltered`).toBeLessThanOrEqual(1.01);
+      }
+    }
+  });
+
   it("when the car is inside 8 m, then the filters leave its energy where it was (guard)", async () => {
-    for (const [cls, rev, load] of SOURCES) {
-      const { raw, heard } = await heardFrom(5, cls, rev, load);
+    const sources = await rendered();
+    for (const [at, [cls, rev]] of SOURCES.entries()) {
+      const raw = shares(sources[at]!);
+      const heard = shares(heardThrough(sources[at]!, 5).heard);
       for (let band = 0; band < raw.length; band++) expect(Math.abs(heard[band]! - raw[band]!), `${cls} ${rev}: band ${band}`).toBeLessThan(2);
     }
   });

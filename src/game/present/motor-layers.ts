@@ -232,8 +232,8 @@ export function perspectiveFor(isPriority: boolean, firstPerson: boolean): numbe
   return firstPerson ? 2 : 1;
 }
 
-/** The lowpass ceiling falls to this share at each doubling of distance past `AIR_REF_M`, never under `AIR_FLOOR_HZ`: a far car in the recordings has no energy over 1 kHz. */
-const AIR_FALLOFF_PER_DOUBLING = 0.43;
+/** The lowpass ceiling falls to this share at each doubling of distance past `AIR_REF_M`, never under `AIR_FLOOR_HZ`: at 70 m, the farthest a car is heard, a car in the recordings has no energy over 1 kHz. */
+const AIR_FALLOFF_PER_DOUBLING = 0.4;
 const AIR_REF_M = 8;
 const AIR_FLOOR_HZ = 1100;
 
@@ -243,27 +243,71 @@ export function distanceCutoff(distance: number): number {
   return Math.max(AIR_FLOOR_HZ, 20000 * AIR_FALLOFF_PER_DOUBLING ** doublings);
 }
 
-/** A far car also loses its lows: the highpass climbs from `HIGHPASS_NEAR_HZ` at `AIR_REF_M` to `HIGHPASS_FAR_HZ` at `HIGHPASS_FAR_M` (a distant recording keeps 56% of its energy in 250-500 Hz), and stays there. */
+/** A far car also loses its lows: the highpass climbs from `HIGHPASS_NEAR_HZ` at `AIR_REF_M` to `HIGHPASS_FAR_HZ` at `HIGHPASS_FAR_M`, the farthest a car is heard (a distant recording keeps 56% of its energy in 250-500 Hz), and stays there. */
 export const HIGHPASS_NEAR_HZ = 10;
 const HIGHPASS_FAR_HZ = 450;
-const HIGHPASS_FAR_M = 100;
-/** The highpass's resonance (dB): it stands the 250-500 Hz band up over the 120-250 Hz one a 12 dB/oct slope alone leaves. */
-export const HIGHPASS_Q_DB = 6;
+const HIGHPASS_FAR_M = 70;
+/** The highpass's resonance (dB): flat (Butterworth) up close, rising to `HIGHPASS_Q_FAR_DB` at the far point, where it stands the 250-500 Hz band up over the 120-250 Hz one a 12 dB/oct slope alone leaves. It rises with the eighth power of the distance's reach, so the peak does not sweep through the low harmonics of a car at mid distance. */
+export const HIGHPASS_Q_NEAR_DB = -3.01;
+const HIGHPASS_Q_FAR_DB = 6;
+const HIGHPASS_Q_POWER = 8;
+
+/** How far along its climb the highpass is at `distance` m: 0 up to `AIR_REF_M`, 1 from `HIGHPASS_FAR_M` on. */
+function highpassReach(distance: number): number {
+  return Math.min(1, Math.log2(Math.max(distance, AIR_REF_M) / AIR_REF_M) / Math.log2(HIGHPASS_FAR_M / AIR_REF_M));
+}
 
 /** The highpass corner (Hz) for a car `distance` m from the listener. */
 export function distanceHighpass(distance: number): number {
-  const reach = Math.log2(Math.max(distance, AIR_REF_M) / AIR_REF_M) / Math.log2(HIGHPASS_FAR_M / AIR_REF_M);
-  return HIGHPASS_NEAR_HZ * (HIGHPASS_FAR_HZ / HIGHPASS_NEAR_HZ) ** Math.min(1, reach);
+  return HIGHPASS_NEAR_HZ * (HIGHPASS_FAR_HZ / HIGHPASS_NEAR_HZ) ** highpassReach(distance);
+}
+
+/** The highpass's resonance (dB) for a car `distance` m from the listener. */
+export function distanceHighpassQ(distance: number): number {
+  return HIGHPASS_Q_NEAR_DB + (HIGHPASS_Q_FAR_DB - HIGHPASS_Q_NEAR_DB) * highpassReach(distance) ** HIGHPASS_Q_POWER;
 }
 
 /** Speed of sound (m/s): a voice is delayed by its distance over this. */
 export const SPEED_OF_SOUND = 343;
-/** The longest a voice is delayed (s): the delay node's capacity, the distance of 343 m. */
-export const MAX_DOPPLER_DELAY_S = 1;
+/** The longest a voice is delayed (s): the delay node's capacity, 0.25 s is 85 m, past the farthest voice that is heard (`VOICE_KEEP_DISTANCE`, 77 m). */
+export const MAX_DOPPLER_DELAY_S = 0.25;
 
 /** The delay (s) of a voice `distance` m from the listener; the delay's slope as the distance changes is the Doppler shift. */
 export function dopplerDelay(distance: number): number {
   return Math.min(MAX_DOPPLER_DELAY_S, distance / SPEED_OF_SOUND);
+}
+
+/** The fastest a delay moves (s per s): a car closing at 30 m/s moves it 0.09, so only a jump of distance (a camera cut, a car newly followed) reaches this and is spread over time instead of heard as a pitch swing or a backwards read. */
+const DELAY_SLEW = 0.3;
+
+/** One voice's delay line, driven a tick at a time: the line's `delayTime` follows the distance's delay at no more than `DELAY_SLEW`, and a line that takes a new source starts from 0 (`restart`), when it is silent, so it never replays the old source from its buffer. Remembers what it last wrote so a ramp is anchored where it began and a delay that did not move writes nothing. */
+export class DopplerDelay {
+  private last = 0;
+  /** The audio time the last write ends at; negative: the line starts over. */
+  private end = -1;
+
+  /** The next source is another one: the line starts over from 0 at its next `step`. */
+  restart(): void {
+    this.end = -1;
+  }
+
+  /** Moves `param` toward the delay of `distance` m over the tick from `now`. */
+  step(param: AudioParam, distance: number, tick: number, now: number): void {
+    if (this.end < 0) {
+      param.setValueAtTime(0, now);
+      this.last = 0;
+      this.end = now;
+    }
+    const want = dopplerDelay(distance);
+    const reach = DELAY_SLEW * tick;
+    const to = want > this.last + reach ? this.last + reach : want < this.last - reach ? this.last - reach : want;
+    if (to === this.last) return;
+    // A ramp interpolates from the event before it: after a late tick that event is in the past, so the value is pinned at `now` first.
+    if (now > this.end) param.setValueAtTime(this.last, now);
+    param.linearRampToValueAtTime(to, now + tick);
+    this.last = to;
+    this.end = now + tick;
+  }
 }
 
 /** `out` as the class's channel gains times the perspective's multipliers. */
