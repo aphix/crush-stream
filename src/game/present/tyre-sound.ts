@@ -57,6 +57,8 @@ class TyreVoice {
   readonly band: BiquadFilterNode;
   readonly scrub: GainNode;
   readonly scrubBand: BiquadFilterNode;
+  /** Rounds the grain noise's corners before it flutters the scrub's level. */
+  readonly grainSmooth: BiquadFilterNode;
   readonly road: GainNode;
   readonly roadBand: BiquadFilterNode;
   /** The noise loops, their own rates, and the squeal's wobble: in slow time each is scaled by the rate (`set`). */
@@ -82,7 +84,7 @@ class TyreVoice {
     // Each source reads the shared noise from its own place in the loop (and each voice from its own), so they are not one hiss.
     const loop = (part: number, rate = 1): AudioBufferSourceNode => this.noiseSource(context, noise, (((index * 4 + part) * BUFFER_S) / (VOICES * 4)) % BUFFER_S, rate);
     [this.squeal, this.band] = this.squealChain(context, loop(0));
-    [this.scrub, this.scrubBand] = this.scrubChain(context, loop(1), loop(1, (2 * SCRUB.grainHz) / context.sampleRate));
+    [this.scrub, this.scrubBand, this.grainSmooth] = this.scrubChain(context, loop(1), loop(1, (2 * SCRUB.grainHz) / context.sampleRate));
     [this.road, this.roadBand] = this.noiseChain(context, loop(2), ROAD.hzLow, ROAD.q);
   }
 
@@ -119,16 +121,17 @@ class TyreVoice {
     return [gain, band];
   }
 
-  /** The scrub: a wide band whose level is fluttered by `slow`, the same noise played very slowly (grains, not a hiss). */
-  private scrubChain(context: AudioContext, source: AudioBufferSourceNode, slow: AudioBufferSourceNode): [GainNode, BiquadFilterNode] {
+  /** The scrub: a wide band whose level is fluttered by `slow`, the same noise played very slowly and lowpassed (grains, not a hiss, and never a gap: its level stays within `1 +- SCRUB.grain` of itself). */
+  private scrubChain(context: AudioContext, source: AudioBufferSourceNode, slow: AudioBufferSourceNode): [GainNode, BiquadFilterNode, BiquadFilterNode] {
     const [gain, band] = this.noiseChain(context, source, SCRUB.hz.gravel!, SCRUB.q);
     const flutter = context.createGain();
     band.disconnect();
     band.connect(flutter).connect(gain);
     const flutterDepth = context.createGain();
     flutterDepth.gain.value = SCRUB.grain;
-    slow.connect(flutterDepth).connect(flutter.gain);
-    return [gain, band];
+    const smooth = lowpass(context, SCRUB.grainSmoothHz);
+    slow.connect(smooth).connect(flutterDepth).connect(flutter.gain);
+    return [gain, band, smooth];
   }
 
   /** The Doppler delay for car `car` at `distance` m (`DopplerDelay`): its slope is the distance's change, so a car passing by is heard shifted up and then down. A new car jumps the line to its delay; a cut (a camera cut, a respawn) sets it at once under a dip of the mix's gain. */

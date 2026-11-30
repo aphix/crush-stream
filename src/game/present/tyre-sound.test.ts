@@ -298,6 +298,23 @@ describe("given a car that is not the focus car", () => {
     }
   });
 
+  it("when a voice's scrub flutter is followed, then the slow noise reaches the flutter through a lowpass at the grain rate and a depth that keeps the level over 0.6 of itself", () => {
+    const tyres = heardBy([carAt(0)], wheelsOf([ASPHALT]));
+    for (let v = 0; v < 3; v++) {
+      const { grainSmooth } = tyres["voices"][v]!;
+      const feeds = edges.filter(([, to]) => to === grainSmooth);
+      expect(feeds.length, `voice ${v}: one source feeds the smoothing`).toBe(1);
+      const out = edges.filter(([from]) => from === grainSmooth);
+      expect(out.length, `voice ${v}: the smoothing feeds the depth`).toBe(1);
+      const depth: unknown = out[0]![1];
+      const gain: unknown = depth && typeof depth === "object" && "gain" in depth ? depth.gain : null;
+      const value: unknown = gain && typeof gain === "object" && "value" in gain ? gain.value : null;
+      expect(value, `voice ${v}: the depth`).toBe(SCRUB.grain);
+      expect(1 - SCRUB.grain, `voice ${v}: the flutter's lowest gain`).toBeGreaterThanOrEqual(0.6);
+      expect(grainSmooth.frequency.value, `voice ${v}: the smoothing corner`).toBe(SCRUB.grainSmoothHz);
+    }
+  });
+
   it("when a car beyond the engines' range lays marks, then it gets no voice", () => {
     const tyres = heardBy([carAt(0), carAt(VOICE_MAX_DISTANCE + 20)], wheelsOf([ASPHALT, SHOVED]));
     expect(voice(tyres, 1).car).toBe(-1);
