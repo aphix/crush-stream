@@ -32,11 +32,11 @@ describe("given the sound settings the race menus and the settings panel's Audio
     expect(levels.interface, "interface").toBe(0.5);
   });
 
-  it("when the HUD is untouched, then the levels are the defaults: audio off, music 0.6, engines 0.48, tyres 0.54, crashes 0.38, glass 0.27, world 0.22, interface 0.27", () => {
+  it("when the HUD is untouched, then the levels are the defaults: audio off, music 0.55, engines 0.48, tyres 0.54, crashes 0.38, glass 0.27, world 0.22, interface 0.27", () => {
     const { engine } = recordingEngine();
     const levels = audioLevels(INITIAL_HUD, engine);
     expect(levels.on, "on").toBe(false);
-    expect(levels.music, "music").toBe(0.6);
+    expect(levels.music, "music").toBe(0.55);
     expect(levels.engines, "engines").toBe(0.48);
     expect(levels.tyres, "tyres").toBe(0.54);
     expect(levels.crashes, "crashes").toBe(0.38);
