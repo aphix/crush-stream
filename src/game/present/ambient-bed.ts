@@ -188,7 +188,7 @@ export class AmbientBed {
   /** A rendered sound arrives (null: its render failed and the sound stays missing): it becomes an audio buffer and the samples are let go. */
   private receive(job: RenderJob, data: Float32Array | null): void {
     this.waiting--;
-    if (data === null || job.kind === "ui") return;
+    if (data === null || (job.kind !== "loop" && job.kind !== "shot")) return;
     const buffer = this.ctx.createBuffer(1, data.length, job.kind === "loop" ? LAYER_RATE[job.layer] : SHOT_RATE);
     buffer.getChannelData(0).set(data);
     if (job.kind === "loop") this.ears[LAYER[job.layer] * 2 + job.ear] = buffer;

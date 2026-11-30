@@ -304,11 +304,18 @@ export function thump(out: Float32Array, rate: number, t0: number, from: number,
   const at = Math.floor(t0 * rate);
   const n = Math.min(out.length - at, Math.ceil(tau * rate * 7));
   let phase = 0;
+  // exp(-t/glide) and exp(-t/tau) by recurrence: one multiply a sample each, not two exp calls.
+  const glideStep = Math.exp(-1 / (glide * rate));
+  const tauStep = Math.exp(-1 / (tau * rate));
+  const twoPiOverRate = (2 * Math.PI) / rate;
+  let glideEnv = 1;
+  let tauEnv = 1;
   for (let i = 0; i < n; i++) {
-    const t = i / rate;
-    phase += (2 * Math.PI * (to + (from - to) * Math.exp(-t / glide))) / rate;
+    phase += twoPiOverRate * (to + (from - to) * glideEnv);
     const attack = i < 12 ? i / 12 : 1;
-    out[at + i]! += Math.sin(phase) * amp * attack * Math.exp(-t / tau);
+    out[at + i]! += Math.sin(phase) * amp * attack * tauEnv;
+    glideEnv *= glideStep;
+    tauEnv *= tauStep;
   }
 }
 

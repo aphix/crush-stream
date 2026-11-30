@@ -1,4 +1,6 @@
 import { hypot3 } from "../kernel/physics-core.js";
+import type { RenderJob } from "./ambient-jobs.ts";
+import { renderOffThread, type RenderHandle } from "./audio-render-remote.ts";
 import { slowRate } from "./audio-mix.ts";
 import { DISTANCE_MODEL, PANNING_MODEL } from "./motor-sound.ts";
 import { MAT, MATERIALS } from "../kernel/material-ids.ts";
@@ -12,22 +14,18 @@ import {
   HIT_SIZE_LIST,
   HIT_VARIATIONS,
   hitGain,
-  hitSamples,
   hitSize,
   MAT_INDEX,
   MIN_IMPULSE,
-  renderHit,
-  renderScrapeLoop,
   SCRAPE_KINDS,
   SCRAPE_VARIATIONS,
   scrapeCutoff,
   scrapeGain,
   scrapeKind,
-  scrapeSamples,
   SOUND_MATS,
   type SoundMat,
 } from "./hit-synth.ts";
-import { EFFECT_KINDS, EFFECT_PEAK, effectRate, effectSamples, renderEffect } from "./effect-synth.ts";
+import { EFFECT_KINDS, EFFECT_PEAK, effectRate } from "./effect-synth.ts";
 
 const EFFECT_STEPS = EFFECT_KINDS;
 
@@ -160,8 +158,6 @@ const KIND_FADE_TAU_S = 0.003;
 const KIND_FADE_STOP_S = 0.015;
 /** Variations of each bank buffer on a phone: a third less memory and render time. */
 const PHONE_VARIATIONS = 2;
-/** `frame` renders bank buffers until this much time (ms) has gone, at least one a frame. */
-const BUILD_BUDGET_MS = 2;
 /** Below this peak (after distance) a hit is not worth a voice. */
 const AUDIBLE = 0.004;
 const HEARD_M = 400;
@@ -192,8 +188,8 @@ const SQUARES = SOUND_MATS.length * SOUND_MATS.length;
 const SCRAPE_STEPS = SCRAPE_KINDS * SCRAPE_VARIATIONS;
 
 /**
- * Impact and scrape sound by material pair, size and place. The bank of mono buffers is rendered a little each `frame` after construction (hits whose
- * buffer is not ready yet are skipped); a hit picks one by pair, size and a seeded hash and plays it detuned, delayed by distance and filtered by it.
+ * Impact and scrape sound by material pair, size and place. The bank of mono buffers is rendered in a worker after construction (`renderOffThread`: the main thread only
+ * wraps each finished buffer in an audio buffer; hits whose buffer has not arrived are skipped); a hit picks one by pair, size and a seeded hash and plays it detuned, delayed by distance and filtered by it.
  * Voices are a fixed pool ranked by peak times the share of the sound left; a scrape is a looping buffer per contact whose level and brightness follow speed and force (0-1).
  */
 export class HitSound {
@@ -209,7 +205,7 @@ export class HitSound {
   private readonly total: number;
   private built = 0;
   private bytes = 0;
-  private renderMs = 0;
+  private readonly loading: RenderHandle;
   private readonly voiceGain: SoundGain[] = [];
   private readonly voiceFilter: SoundFilter[] = [];
   /** Per voice: the panner that places it at its contact, the base playback rate (its own detune, before slow time), and whether it is routed to the glass bus. */
@@ -253,7 +249,7 @@ export class HitSound {
   private listenerY = 0;
   private listenerZ = 0;
 
-  /** Builds the voice pools and plans the bank; the buffers are rendered by `frame`. `desktop` false keeps a phone's bank smaller. Voices of a pair with glass in it go to `glassOut` (default `out`). */
+  /** Builds the voice pools and plans the bank; the buffers are rendered off the main thread (`renderOffThread`). `desktop` false keeps a phone's bank smaller. Voices of a pair with glass in it go to `glassOut` (default `out`). */
   constructor(ctx: SoundContext, out: SoundNode, desktop = true, glassOut: SoundNode = out) {
     this.ctx = ctx;
     this.out = out;
@@ -273,16 +269,12 @@ export class HitSound {
       this.scrapeSoundGain.push(gain);
       this.scrapeSource.push(null);
     }
+    this.loading = this.requestBank();
   }
 
   /** Bytes of rendered buffers held so far. */
   get bankBytes(): number {
     return this.bytes;
-  }
-
-  /** Milliseconds `frame` has spent rendering the bank so far. */
-  get bankMs(): number {
-    return this.renderMs;
   }
 
   /** Whether every buffer of the bank is rendered. */
@@ -327,51 +319,43 @@ export class HitSound {
     for (let step = 0; step < EFFECT_STEPS; step++) this.effectBank.push(null);
   }
 
-  /** Whether the next buffer to render is a crash's, the dearest kind. */
-  private nextIsCrash(): boolean {
-    return this.built - this.hitStart >= this.rowKeys.length * (this.rowStride - this.variations);
-  }
-
-  /** Renders the next buffer of the plan: the scrape loops, the effects' one-shots, then every row's tick and hit buffers, then every row's crash buffers. */
-  private buildNext(): void {
-    const step = this.built++;
-    if (step < SCRAPE_STEPS) {
-      const buffer = this.ctx.createBuffer(1, scrapeSamples(BANK_RATE), BANK_RATE);
-      renderScrapeLoop(Math.floor(step / SCRAPE_VARIATIONS), step % SCRAPE_VARIATIONS, BANK_RATE, buffer.getChannelData(0));
-      this.scrapeBank[step] = buffer;
-      this.bytes += buffer.length * 4;
-      return;
-    }
-    if (step < this.hitStart) {
-      this.buildEffect(step - SCRAPE_STEPS);
-      return;
-    }
-    const at = step - this.hitStart;
+  /** Asks the audio worker for every buffer of the plan, in this order: the scrape loops, the effects' one-shots, then every row's tick and hit buffers, then every row's crash buffers. */
+  private requestBank(): RenderHandle {
+    const jobs: RenderJob[] = [];
+    /** Per job, where its buffer goes: a scrape step, `SCRAPE_STEPS` plus an effect, or `hitStart` plus a bank index. */
+    const target = new Map<RenderJob, number>();
     const small = this.rowStride - this.variations;
     const smallSteps = this.rowKeys.length * small;
-    const row = at < smallSteps ? Math.floor(at / small) : Math.floor((at - smallSteps) / this.variations);
-    const within = at < smallSteps ? at % small : small + ((at - smallSteps) % this.variations);
-    const size = HIT_SIZE_LIST[Math.floor(within / this.variations)]!;
-    const [first, second] = this.rowKeys[row]!;
-    const buffer = this.ctx.createBuffer(1, hitSamples(size, BANK_RATE), BANK_RATE);
-    renderHit(first, second, size, within % this.variations, BANK_RATE, buffer.getChannelData(0));
-    this.bank[row * this.rowStride + within] = buffer;
-    this.bytes += buffer.length * 4;
-  }
-
-  private buildEffect(kind: number): void {
-    const buffer = this.ctx.createBuffer(1, effectSamples(kind), effectRate(kind));
-    renderEffect(kind, buffer.getChannelData(0));
-    this.effectBank[kind] = buffer;
-    this.bytes += buffer.length * 4;
-  }
-
-  /** Renders buffers until the budget is spent; a crash buffer is rendered alone in its frame. */
-  private buildSome(): void {
-    const started = performance.now();
-    do this.buildNext();
-    while (this.built < this.total && performance.now() - started < BUILD_BUDGET_MS && !this.nextIsCrash());
-    this.renderMs += performance.now() - started;
+    for (let step = 0; step < this.total; step++) {
+      let job: RenderJob;
+      if (step < SCRAPE_STEPS) {
+        job = { kind: "scrape", scrape: Math.floor(step / SCRAPE_VARIATIONS), variation: step % SCRAPE_VARIATIONS };
+        target.set(job, step);
+      } else if (step < this.hitStart) {
+        job = { kind: "effect", effect: step - SCRAPE_STEPS };
+        target.set(job, step);
+      } else {
+        const at = step - this.hitStart;
+        const row = at < smallSteps ? Math.floor(at / small) : Math.floor((at - smallSteps) / this.variations);
+        const within = at < smallSteps ? at % small : small + ((at - smallSteps) % this.variations);
+        const [a, b] = this.rowKeys[row]!;
+        job = { kind: "hit", a, b, size: HIT_SIZE_LIST[Math.floor(within / this.variations)]!, variation: within % this.variations };
+        target.set(job, this.hitStart + row * this.rowStride + within);
+      }
+      jobs.push(job);
+    }
+    return renderOffThread(jobs, (job, data) => {
+      this.built++;
+      if (data === null) return;
+      const slot = target.get(job)!;
+      const effect = slot >= SCRAPE_STEPS && slot < this.hitStart;
+      const buffer = this.ctx.createBuffer(1, data.length, effect ? effectRate(slot - SCRAPE_STEPS) : BANK_RATE);
+      buffer.getChannelData(0).set(data);
+      if (slot < SCRAPE_STEPS) this.scrapeBank[slot] = buffer;
+      else if (effect) this.effectBank[slot - SCRAPE_STEPS] = buffer;
+      else this.bank[slot - this.hitStart] = buffer;
+      this.bytes += data.length * 4;
+    });
   }
 
   /** One of the game's effect sounds (`EFFECT`) at `strength` 0-1, placed at (x, y, z): its peak is its kind's (`EFFECT_PEAK`) times the strength and the distance's share, so the quiet kinds stay under any hit and never displace one; `seed` picks the variation. */
@@ -486,12 +470,11 @@ export class HitSound {
     }
   }
 
-  /** Once a game frame, with the listener's place and the presented-time `rate`: renders a little of the bank until it is done, fades scrapes whose contact stopped sliding and frees their slot, releases spent hit voices; in slow time every voice plays slower and lower. */
+  /** Once a game frame, with the listener's place and the presented-time `rate`: fades scrapes whose contact stopped sliding and frees their slot, releases spent hit voices; in slow time every voice plays slower and lower. */
   frame(dt: number, lx: number, ly: number, lz: number, rate = 1): void {
     this.listenerX = lx;
     this.listenerY = ly;
     this.listenerZ = lz;
-    if (this.built < this.total) this.buildSome();
     const now = this.ctx.currentTime;
     const r = slowRate(rate);
     if (Math.abs(r - this.rate) >= RATE_STEP || (r === 1 && this.rate !== 1)) this.followRate(r, now);
@@ -517,6 +500,7 @@ export class HitSound {
   }
 
   dispose(): void {
+    this.loading.cancel();
     for (let voice = 0; voice < MAX_VOICES; voice++) {
       this.voiceSource[voice]?.stop(this.ctx.currentTime);
       this.release(voice);

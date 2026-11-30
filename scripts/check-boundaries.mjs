@@ -138,7 +138,7 @@ const HOT = {
   "src/game/present/motor-voices.ts": ["assign"],
   "src/game/present/motor-tone.ts": ["motorRev", "accelLoad", "motorLoad", "motorRpm", "channelGains"],
   "src/game/present/game-audio.ts": ["frame", "hit", "scrape", "playUi", "sendDuck", "musicTarget", "ambientTarget", "stepCameraSpeed", "footstep"],
-  "src/game/present/hit-sound.ts": ["hit", "scrape", "effect", "frame", "claim", "play", "deflam", "release", "startScrape", "stopScrape", "fadeScrape", "nextIsCrash", "route", "followRate"],
+  "src/game/present/hit-sound.ts": ["hit", "scrape", "effect", "frame", "claim", "play", "deflam", "release", "startScrape", "stopScrape", "fadeScrape", "route", "followRate"],
   "src/game/present/step-sound.ts": ["step", "claim", "release", "dropOld"],
   "src/game/present/step-synth.ts": ["stepGain", "stepDistanceGain"],
   "src/game/present/hit-synth.ts": ["hitSize", "hitGain", "distanceGain", "distanceCutoff", "hash32", "scrapeCutoff", "scrapeGain"],
