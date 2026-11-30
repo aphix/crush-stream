@@ -461,11 +461,13 @@ const SOURCES: readonly (readonly [VehicleClassId, number, number])[] = [["sedan
 /** The four engine voices, rendered once. */
 const rendered = once(() => Promise.all(SOURCES.map(([cls, rev, load]) => renderVoice(cls, Math.round((2 * SAMPLE_RATE) / BLOCK), () => ({ rev, load })))));
 
-/** The shares at 120-250, 250-500, 500-1000 Hz and over 1 kHz of `x`, and how far (points, summed) they are from `DISTANT_REFERENCE`. */
-function distantness(x: Float32Array): { seen: number[]; off: number } {
+/** The shares at 120-250, 250-500, 500-1000 Hz and over 1 kHz of `x`, and how much of what distance takes out of a voice (points) is still in it: lows under 250 Hz past the recording's 9, mids at 250-1000 Hz short of its 91, and anything over 1 kHz. */
+function distantness(x: Float32Array): { seen: number[]; left: number } {
   const h = shares(x);
   const seen = [h[1]!, h[2]!, h[3]!, h[4]! + h[5]!];
-  return { seen, off: seen.reduce((sum, s, band) => sum + Math.abs(s - DISTANT_REFERENCE[band]!), 0) };
+  const lows = h[0]! + h[1]!;
+  const mids = h[2]! + h[3]!;
+  return { seen, left: Math.max(0, lows - 9) + Math.max(0, 91 - mids) + h[4]! + h[5]! };
 }
 
 describe("given an engine voice at the edge of hearing, 70 m from the listener", () => {
@@ -481,11 +483,11 @@ describe("given an engine voice at the edge of hearing, 70 m from the listener",
     }
   });
 
-  it("when the car is nearer, then each step closer sits nearer the voice as it was recorded: its energy is farther from a distant recording's at 30 m than at 50, 60 and 70 m", async () => {
+  it("when the car is nearer, then each step closer leaves more of what distance takes out of the voice: lows and highs the recording lacks, mids it has: more at 30 m than at 50, 60 and 70 m (a voice with almost no mids is no nearer for overshooting the recording's shares: the row above holds those)", async () => {
     const sources = await rendered();
     for (const [at, [cls, rev]] of SOURCES.entries()) {
-      const off = [30, 50, 60, 70].map((distance) => distantness(heardThrough(sources[at]!, distance).heard).off);
-      for (let step = 1; step < off.length; step++) expect(off[step]!, `${cls} ${rev}: distance from a distant recording (points), at ${[30, 50, 60, 70][step]} m after ${[30, 50, 60, 70][step - 1]} m`).toBeLessThan(off[step - 1]!);
+      const left = [30, 50, 60, 70].map((distance) => distantness(heardThrough(sources[at]!, distance).heard).left);
+      for (let step = 1; step < left.length; step++) expect(left[step]!, `${cls} ${rev}: what distance has not yet taken out (points), at ${[30, 50, 60, 70][step]} m after ${[30, 50, 60, 70][step - 1]} m`).toBeLessThan(left[step - 1]!);
     }
   });
 

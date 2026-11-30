@@ -87,7 +87,7 @@ export type BusReading = { bus: string; sound: string; peakDb: number; momentary
 /** Each bus's reference sound at `volumes`: the player's sedan at full load, a 20 m/s steel crash, a pane shattering, a full slide with road roar, the open world's bed, the median UI cue, and the stand-in music. */
 export async function busReadings(volumes: Volumes = DEFAULT_VOLUMES): Promise<BusReading[]> {
   const read = (bus: string, sound: string, x: Float32Array, rate: number, gain: number): BusReading => ({ bus, sound, peakDb: peakDb(x, gain), momentaryDb: momentaryDb(x, rate) + dbOf(gain), samples: x, rate, gain });
-  const engine = await renderEngine("sedan", 4, (t) => 0.25 + (0.7 * t) / 4);
+  const engine = await renderEngine("sedan", 4, (t) => 0.25 + (0.7 * t) / 4, "chase");
   const cues = UI_NAMES.map((name) => read("ui", name, renderUi(name), UI_RATE, busGain(volumes.interface, BUS_FULL.ui))).sort((a, b) => a.momentaryDb - b.momentaryDb);
   const median = cues[Math.floor(cues.length / 2)]!;
   const music = musicStem(4);
@@ -108,7 +108,7 @@ const WORST_SECONDS = 6;
 /** The worst case, every slider up: a pile-up of sixteen 45 m/s hits and six panes shattering over full engines, a full slide, a loud bed, a cue and the music. `stems` lets a row mix it again another way. */
 export async function worstCase(): Promise<{ render: Render; levels: MixLevels; hits: TimedHit[]; stems: Stems }> {
   const redline = (): number => 0.95;
-  const [player, rivalA, rivalB] = await Promise.all([renderEngine("sedan", WORST_SECONDS, redline), renderEngine("muscle", WORST_SECONDS, redline), renderEngine("truck", WORST_SECONDS, redline)]);
+  const [player, rivalA, rivalB] = await Promise.all([renderEngine("sedan", WORST_SECONDS, redline, "chase"), renderEngine("muscle", WORST_SECONDS, redline), renderEngine("truck", WORST_SECONDS, redline)]);
   const n = player.length;
   const levels: MixLevels = { musicVolume: MUSIC_MAX_GAIN, engineVolume: 1, tyreVolume: 1, crashVolume: 1, glassVolume: 1, worldVolume: 1, uiVolume: 1, playerEngineLevel: 1, hitVoices: VOICES.hitsDesktop };
   const hits: TimedHit[] = Array.from({ length: 16 }, (_, k) => ({ t: 2 + k * 0.02, impulse: 45 }));

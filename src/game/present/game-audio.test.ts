@@ -351,7 +351,7 @@ describe("given the master chain on a recording context", () => {
   it("when its input is followed to the destination, then the EQ comes first and ahead of the glue compressor: highpass, low-mid dip, air shelf, then glue, trim, limiter, ceiling", () => {
     const path: string[] = [];
     for (let node: ChainNode | null = recordedMaster(); node !== null; node = node.to) path.push(describeNode(node));
-    expect(path).toEqual(["gain", "highpass 28 Hz 0 dB Q -3.01", "peaking 300 Hz -1 dB Q 0.90", "highshelf 10000 Hz 0.8 dB Q 1.00", "compressor -12 dB 2:1", "gain", "compressor -3 dB 20:1", "shaper", "destination"]);
+    expect(path).toEqual(["gain", "highpass 28 Hz 0 dB Q -3.01", "peaking 300 Hz -1 dB Q 0.90", "highshelf 10000 Hz 0.8 dB Q 1.00", "compressor -12 dB 2:1", "gain", "compressor -3.6 dB 20:1", "shaper", "destination"]);
   });
 
   it("when the EQ's rumble cut is followed on its second output, then it runs a 4th-order lowpass, drive, a soft curve with no oversampling, a 4th-order highpass at 105 Hz, a wet gain 42 dB down, and ends in the glue the dry path ends in", () => {
