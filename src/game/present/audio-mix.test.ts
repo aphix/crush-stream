@@ -241,6 +241,14 @@ describe("given a wheel on loose ground", () => {
   });
 });
 
+describe("given the scrub's grain flutter", () => {
+  it("when its deepest dip is read, then the scrub never falls under 0.6 of its own level (the dip was 0.4, 8 dB down, a gap in a steady drive), and the grain noise is smoothed at the grain rate", () => {
+    expect(1 - SCRUB.grain, "the flutter's lowest gain").toBeGreaterThanOrEqual(0.6);
+    expect(SCRUB.grain, "a grain is still heard").toBeGreaterThan(0.1);
+    expect(SCRUB.grainSmoothHz, "the smoothing corner follows the grain rate").toBe(SCRUB.grainHz);
+  });
+});
+
 describe("given the tyre squeal pitch and fade", () => {
   it("when the tyre slides, locks or spins, then the squeal rings where real ones do: a slide or a locked brake at the slides' 0.8 kHz, a burnout at its 1.3 kHz, a mix between them, whatever the ground speed", () => {
     expect(squealHz(1, 0, 0), "a full slide").toBe(TYRE.hzSlide);

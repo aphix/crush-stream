@@ -148,15 +148,16 @@ export const TYRE = {
 
 /**
  * A tyre on loose ground does not squeal: it scrubs, a rough wide band of noise (`q`) centred per surface (`hz`) at that surface's `level`, at most `gain`, its level
- * fluttering `grain` of itself at about `grainHz` (grains, not a hiss). A wheel's scrub follows its mark's ink (`markInk`), and a wheel merely rolling there crunches at that
+ * fluttering `grain` of itself (so it never falls under `1 - grain` of itself: no gaps) at about `grainHz`, the flutter's noise lowpassed at `grainSmoothHz` (grains, not a hiss). A wheel's scrub follows its mark's ink (`markInk`), and a wheel merely rolling there crunches at that
  * ground's `roll` share of its level by `rollSpeed` m/s (real tyres on gravel are heard rolling, freesound 251661 and 883056); the shares are set so rolling gravel sits about 12 dB
  * under the player's engine at full throttle, dirt 14, grass 17, sand 16, mud 19.
  */
 export const SCRUB = {
   gain: 0.32,
   q: 0.8,
-  grain: 0.6,
+  grain: 0.3,
   grainHz: 30,
+  grainSmoothHz: 30,
   // Real tyres on gravel (freesound 101347, 251661, 883056, CC0): a stop is broadband 0.5-4 kHz with its centroid at 1.3 kHz; rolling and pulling away sit
   // lower, 250 Hz-2 kHz (a slow tractor centred near 0.6 kHz, an electric car pulling away near 1 kHz).
   hz: { dirt: 700, gravel: 1000, grass: 900, sand: 1000, mud: 450 } as Readonly<Record<string, number>>,
