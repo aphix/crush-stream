@@ -5,6 +5,7 @@ import type { DeformableCar } from "../vehicle/car.ts";
 import { SURFACE_IDS } from "../world/catalog.ts";
 import { ROAD, SCRUB, TYRE } from "./audio-mix.ts";
 import type { SkidMarks } from "./engine-marks.ts";
+import { SPEED_OF_SOUND } from "./motor-layers.ts";
 import { DISTANCE_MODEL, REF_DISTANCE, ROLLOFF_FACTOR, VOICE_MAX_DISTANCE } from "./motor-sound.ts";
 import { TyreSound } from "./tyre-sound.ts";
 
@@ -13,7 +14,7 @@ type Surface = (typeof SURFACE_IDS)[number] | null;
 /** One wheel as the skid marks read it: the surface under it (null: in the air), its slip, its speed (m/s, along x) and whether a bare hub scrapes. */
 type Wheel = { surface: Surface; slip: number; speed?: number; scrape?: boolean };
 
-/** An AudioParam that keeps the last level it was aimed at. */
+/** An AudioParam that keeps the last level it was aimed at, and the sets and ramps it was given. */
 function param(value = 0) {
   return {
     value,
@@ -21,9 +22,15 @@ function param(value = 0) {
     setTargetAtTime(to: number) {
       this.target = to;
     },
-    setValueAtTime() {},
+    sets: [] as number[][],
+    ramps: [] as number[][],
+    setValueAtTime(to: number, at: number) {
+      this.sets.push([to, at]);
+    },
     exponentialRampToValueAtTime() {},
-    linearRampToValueAtTime() {},
+    linearRampToValueAtTime(to: number, at: number) {
+      this.ramps.push([to, at]);
+    },
   };
 }
 
@@ -37,6 +44,7 @@ function fakeContext(): AudioContext {
     createBuffer: (_channels: number, length: number) => ({ getChannelData: () => new Float32Array(length) }),
     createBufferSource: () => ({ ...node(), buffer: null, loop: false, playbackRate: param(1) }),
     createGain: () => ({ ...node(), gain: param(1) }),
+    createDelay: () => ({ ...node(), delayTime: param() }),
     createBiquadFilter: () => ({ ...node(), type: "", frequency: param(), Q: param(), detune: param() }),
     createOscillator: () => ({ ...node(), frequency: param() }),
     createPanner: () => ({ ...node(), positionX: param(), positionY: param(), positionZ: param(), orientationX: param(), orientationY: param(), orientationZ: param() }),
@@ -98,6 +106,9 @@ function heardBy(cars: readonly DeformableCar[], wheels: Wheels, firstPerson = f
 
 /** The level an `AudioParam` of the fake context was last aimed at. */
 const aimedAt = (aimed: AudioParam): number => (aimed as unknown as { target: number }).target;
+
+/** The sets (jumps) and ramps a delay `AudioParam` of the fake context was given, each as [value, time]. */
+const delayed = (aimed: AudioParam): { sets: number[][]; ramps: number[][] } => aimed as unknown as { sets: number[][]; ramps: number[][] };
 
 /** The levels voice `v` was last aimed at (gain targets), its scrub band (Hz) and the car it holds. */
 function voice(tyres: TyreSound, v: number) {
@@ -245,6 +256,18 @@ describe("given a car that is not the focus car", () => {
     expect(voice(tyres, 0).car, "the focus car").toBe(0);
     expect([voice(tyres, 1).car, voice(tyres, 2).car].sort()).toEqual([2, 4]);
     expect(squeals(tyres).every((level) => level > 0)).toBe(true);
+  });
+
+  it("when another car's tyres are heard, then their voice jumps to the car's distance over 343 m/s and ramps to it each tick after, and the focus voice stays at 0", () => {
+    const tyres = heardBy([carAt(0), carAt(8)], wheelsOf([ASPHALT, SHOVED]));
+    const at = tyres["voices"][1]!.positional.position;
+    const distance = Math.hypot(at.x, at.y, at.z);
+    const other = delayed(tyres["voices"][1]!.delay.delayTime);
+    expect(other.sets, "one jump, when it took the car").toHaveLength(1);
+    expect(other.sets[0]![0], "the jump (s)").toBeCloseTo(distance / SPEED_OF_SOUND, 9);
+    expect(other.ramps, "one ramp, the tick after").toHaveLength(1);
+    expect(other.ramps[0]![0], "the ramp (s)").toBeCloseTo(distance / SPEED_OF_SOUND, 9);
+    expect(delayed(tyres["voices"][0]!.delay.delayTime).ramps[0]![0], "the focus voice (s)").toBe(0);
   });
 
   it("when a car beyond the engines' range lays marks, then it gets no voice", () => {

@@ -232,15 +232,38 @@ export function perspectiveFor(isPriority: boolean, firstPerson: boolean): numbe
   return firstPerson ? 2 : 1;
 }
 
-/** Air takes the highs off a far car: the lowpass opens to this share of 20 kHz at each doubling of distance past `AIR_REF_M`, never under `AIR_FLOOR_HZ`. */
-const AIR_FALLOFF_PER_DOUBLING = 0.62;
+/** The lowpass ceiling falls to this share at each doubling of distance past `AIR_REF_M`, never under `AIR_FLOOR_HZ`: a far car in the recordings has no energy over 1 kHz. */
+const AIR_FALLOFF_PER_DOUBLING = 0.43;
 const AIR_REF_M = 8;
-const AIR_FLOOR_HZ = 1600;
+const AIR_FLOOR_HZ = 1100;
 
 /** The lowpass ceiling (Hz) for a car `distance` m from the listener. */
 export function distanceCutoff(distance: number): number {
   const doublings = Math.log2(Math.max(distance, AIR_REF_M) / AIR_REF_M);
   return Math.max(AIR_FLOOR_HZ, 20000 * AIR_FALLOFF_PER_DOUBLING ** doublings);
+}
+
+/** A far car also loses its lows: the highpass climbs from `HIGHPASS_NEAR_HZ` at `AIR_REF_M` to `HIGHPASS_FAR_HZ` at `HIGHPASS_FAR_M` (a distant recording keeps 56% of its energy in 250-500 Hz), and stays there. */
+export const HIGHPASS_NEAR_HZ = 10;
+const HIGHPASS_FAR_HZ = 450;
+const HIGHPASS_FAR_M = 100;
+/** The highpass's resonance (dB): it stands the 250-500 Hz band up over the 120-250 Hz one a 12 dB/oct slope alone leaves. */
+export const HIGHPASS_Q_DB = 6;
+
+/** The highpass corner (Hz) for a car `distance` m from the listener. */
+export function distanceHighpass(distance: number): number {
+  const reach = Math.log2(Math.max(distance, AIR_REF_M) / AIR_REF_M) / Math.log2(HIGHPASS_FAR_M / AIR_REF_M);
+  return HIGHPASS_NEAR_HZ * (HIGHPASS_FAR_HZ / HIGHPASS_NEAR_HZ) ** Math.min(1, reach);
+}
+
+/** Speed of sound (m/s): a voice is delayed by its distance over this. */
+export const SPEED_OF_SOUND = 343;
+/** The longest a voice is delayed (s): the delay node's capacity, the distance of 343 m. */
+export const MAX_DOPPLER_DELAY_S = 1;
+
+/** The delay (s) of a voice `distance` m from the listener; the delay's slope as the distance changes is the Doppler shift. */
+export function dopplerDelay(distance: number): number {
+  return Math.min(MAX_DOPPLER_DELAY_S, distance / SPEED_OF_SOUND);
 }
 
 /** `out` as the class's channel gains times the perspective's multipliers. */

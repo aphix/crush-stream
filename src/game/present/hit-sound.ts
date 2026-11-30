@@ -1,5 +1,6 @@
 import { hypot3 } from "../kernel/physics-core.js";
 import { slowRate } from "./audio-mix.ts";
+import { SPEED_OF_SOUND } from "./motor-layers.ts";
 import { DISTANCE_MODEL, PANNING_MODEL } from "./motor-sound.ts";
 import { MAT, MATERIALS } from "../kernel/material-ids.ts";
 import { clamp01 } from "../kernel/scalar.ts";
@@ -162,7 +163,6 @@ const BUILD_BUDGET_MS = 2;
 /** Below this peak (after distance) a hit is not worth a voice. */
 const AUDIBLE = 0.004;
 const HEARD_M = 400;
-const SPEED_OF_SOUND = 343;
 const MAX_DELAY_S = 0.6;
 const MAX_JITTER_S = 0.008;
 const DETUNE = [0.1, 0.07, 0.05] as const;

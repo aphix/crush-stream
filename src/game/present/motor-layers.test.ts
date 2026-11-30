@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { REV_IDLE, VEHICLE_CLASS_IDS, type VehicleClassId } from "../vehicle/vehicle-classes.ts";
-import { distanceCutoff, dspTone, type DspTone, PERSPECTIVE_NAMES, PERSPECTIVES, perspectiveFor, perspectiveGains, SHIFT_CUT_S, SHIFT_GAP_S, shiftKind, shiftStrength } from "./motor-layers.ts";
+import { distanceCutoff, distanceHighpass, dopplerDelay, dspTone, type DspTone, PERSPECTIVE_NAMES, PERSPECTIVES, perspectiveFor, perspectiveGains, SHIFT_CUT_S, SHIFT_GAP_S, shiftKind, shiftStrength } from "./motor-layers.ts";
 import { type BlockPlan, bandEnergy, peakRms, renderVoice } from "./motor-render.test-util.ts";
 import { BLOCK, SAMPLE_RATE } from "./motor-level.test-util.ts";
 import { motorRpm } from "./motor-tone.ts";
@@ -95,6 +95,22 @@ describe("given the perspectives", () => {
     expect(distanceCutoff(16)).toBeLessThan(distanceCutoff(8));
     expect(distanceCutoff(60)).toBeLessThan(distanceCutoff(16));
     expect(distanceCutoff(1e6)).toBeGreaterThan(1000);
+  });
+
+  it("when a car is farther, then it loses its lows too: the highpass stays at 10 Hz inside 8 m, climbs with each doubling to 450 Hz at 100 m and goes no higher", () => {
+    expect(distanceHighpass(3)).toBe(10);
+    expect(distanceHighpass(8)).toBe(10);
+    expect(distanceHighpass(16)).toBeGreaterThan(distanceHighpass(8));
+    expect(distanceHighpass(60)).toBeGreaterThan(distanceHighpass(16));
+    expect(distanceHighpass(100)).toBeCloseTo(450, 6);
+    expect(distanceHighpass(1e6)).toBe(distanceHighpass(100));
+    expect(distanceHighpass(100), "the lows go before the highs close in on them").toBeLessThan(distanceCutoff(100));
+  });
+
+  it("when a voice is heard from 34.3 m, then it is delayed 0.1 s, and never past the delay line's second", () => {
+    expect(dopplerDelay(0)).toBe(0);
+    expect(dopplerDelay(34.3)).toBeCloseTo(0.1, 9);
+    expect(dopplerDelay(1e6)).toBe(1);
   });
 });
 
