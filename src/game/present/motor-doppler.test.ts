@@ -164,7 +164,9 @@ describe("given the delay a voice's distance asks of it", () => {
     let cuts = 0;
     for (let k = 0; k < 15; k++) if (sound["driveAir"](0, air.node, true, (80 - step * k) ** 2, TICK_S, k * TICK_S)) cuts++;
     expect(cuts, "ticks reported as a cut").toBe(0);
-    expect(calls[0], "the start").toEqual({ kind: "set", value: 80 / SPEED_OF_SOUND, at: 0 });
+    expect(calls[0]?.kind, "the start is set, not ramped").toBe("set");
+    expect(calls[0]?.value, "the start: 80 m's delay").toBeCloseTo(80 / SPEED_OF_SOUND, 9);
+    expect(calls[0]?.at, "at the first tick").toBe(0);
     expect(calls.filter((c) => c.kind === "ramp").length, "a ramp each tick after the first").toBe(14);
     const { min, max } = slopeRange(calls, 0, 15 * TICK_S);
     expect(min, "the delay falls at the car's own rate").toBeCloseTo(-120 / SPEED_OF_SOUND, 6);
@@ -179,7 +181,9 @@ describe("given the delay a voice's distance asks of it", () => {
     drive(sound, air, 0, 60, 40);
     const cut = sound["driveAir"](0, air.node, false, 5 * 5, TICK_S, 60 * TICK_S);
     expect(cut, "reported as a cut").toBe(true);
-    expect(calls.at(-1), "the last write").toEqual({ kind: "set", value: 5 / SPEED_OF_SOUND, at: 60 * TICK_S });
+    expect(calls.at(-1)?.kind, "the last write is a set").toBe("set");
+    expect(calls.at(-1)?.value, "its value: 5 m's delay").toBeCloseTo(5 / SPEED_OF_SOUND, 9);
+    expect(calls.at(-1)?.at, "at the cut").toBe(60 * TICK_S);
     expect(calls.filter((c) => c.kind === "ramp"), "no ramp, so no glide").toHaveLength(0);
     expect(delayAt(calls, 60 * TICK_S), "the delay at the cut").toBeCloseTo(5 / SPEED_OF_SOUND, 9);
   });
@@ -201,7 +205,8 @@ describe("given the delay a voice's distance asks of it", () => {
     sound["driveAir"](0, air.node, true, 12 * 12, TICK_S, 2 * TICK_S);
     expect(air.delay.delayTime.cancels, "nothing pending to drop at a plain ramp").toHaveLength(0);
     sound["driveAir"](0, air.node, true, 50 * 50, TICK_S, 2.5 * TICK_S);
-    expect(air.delay.delayTime.cancels, "the pending ramp is dropped at the cut").toEqual([2.5 * TICK_S]);
+    expect(air.delay.delayTime.cancels.length, "one drop").toBe(1);
+    expect(air.delay.delayTime.cancels[0], "the pending ramp is dropped at the cut").toBe(2.5 * TICK_S);
   });
 
   it("when a slot takes a new car after another's fade, then its delay jumps to the new distance at once and does not slide", () => {

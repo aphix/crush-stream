@@ -30,13 +30,15 @@ export const MASTER_LIMITER = { threshold: -3, knee: 0, ratio: 20, attack: 0.002
 
 /** A highpass filter's Q is in dB in Web Audio: a Butterworth (1/sqrt 2) corner, no resonance. */
 const BUTTERWORTH_Q_DB = 20 * Math.log10(Math.SQRT1_2);
+/** The Web Audio filter type of every highpass in the mix (the master EQ's rumble cut, the engine voices' distance highpass). */
+export const HIGHPASS = "highpass";
 /**
  * The master EQ, ahead of the glue so the compressor reacts to the corrected signal and the limiter sees the final balance: a 28 Hz highpass (rumble only costs headroom),
  * -1 dB of low-mid mud at 300 Hz, +0.8 dB of air from 10 kHz: only moves a source could be found for. `q` is in the filter's own unit (dB for the highpass, linear
  * for the bell; a shelf has none in Web Audio, so its entry is unused).
  */
 export const MASTER_EQ = [
-  { type: "highpass", frequency: 28, gain: 0, q: BUTTERWORTH_Q_DB },
+  { type: HIGHPASS, frequency: 28, gain: 0, q: BUTTERWORTH_Q_DB },
   { type: "peaking", frequency: 300, gain: -1, q: 0.9 },
   { type: "highshelf", frequency: 10000, gain: 0.8, q: 1 },
 ] as const;
