@@ -322,12 +322,14 @@ describe("given the heavy classes, whose beef is their low end", () => {
         expect(dbUnder, `${cls} ${plan.name}: share of 28-65 Hz against the shipped voice's (dB)`).toBeGreaterThanOrEqual(-LOW_END_TOLERANCE_DB);
       });
     }
-    it(`when the ${cls} runs at mid revs and load, then its low-to-mid balance (share in 28-65 Hz over share in 150 Hz-1.5 kHz) is within ${LOW_END_TOLERANCE_DB} dB of the shipped voice's or above it: beefy means low`, async () => {
-      const x = await renderVoice(cls, BLOCKS, () => LOW_END_PLANS[1]);
-      const shipped = SHIPPED_LOW_SHARES[cls][1] / SHIPPED_BAND_SHARES[cls][1]!;
-      const dbUnder = 10 * Math.log10(energyShare(x, 28, 65) / energyShare(x, 150, 1500) / shipped);
-      expect(dbUnder, `${cls} mid revs: low-to-mid balance against the shipped voice's (dB)`).toBeGreaterThanOrEqual(-LOW_END_TOLERANCE_DB);
-    });
+    for (const [at, plan] of LOW_END_PLANS.entries()) {
+      it(`when the ${cls} ${plan.name}, then its low-to-mid balance (share in 28-65 Hz over share in 150 Hz-1.5 kHz) is within ${LOW_END_TOLERANCE_DB} dB of the shipped voice's or above it: beefy means low`, async () => {
+        const x = await renderVoice(cls, BLOCKS, () => plan);
+        const shipped = SHIPPED_LOW_SHARES[cls][at]! / SHIPPED_BAND_SHARES[cls][at]!;
+        const dbUnder = 10 * Math.log10(energyShare(x, 28, 65) / energyShare(x, 150, 1500) / shipped);
+        expect(dbUnder, `${cls} ${plan.name}: low-to-mid balance against the shipped voice's (dB)`).toBeGreaterThanOrEqual(-LOW_END_TOLERANCE_DB);
+      });
+    }
   }
 });
 

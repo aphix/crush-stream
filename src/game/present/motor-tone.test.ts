@@ -225,6 +225,10 @@ describe("given the block's strikes of each class", () => {
       const strikes = strikeFactors(cfgOf(cls), 0);
       expect(Math.min(...strikes) / Math.max(...strikes), `${cls} weakest strike over the strongest at idle`).toBeGreaterThanOrEqual(0.6);
     });
+    it(`when ${cls} is tuned, then at full load every healthy cylinder still strikes the block: the weakest over the strongest is above 0 (a cylinder at 0 would not be missed when it dies)`, () => {
+      const strikes = strikeFactors(cfgOf(cls), 1);
+      expect(Math.min(...strikes) / Math.max(...strikes), `${cls} weakest strike over the strongest at load 1`).toBeGreaterThan(0);
+    });
   }
 });
 
