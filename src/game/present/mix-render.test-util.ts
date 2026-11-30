@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { FRAME_HZ } from "../kernel/constants.ts";
-import { BASS_BRANCH, bassCurve, BUS_FULL, busGain, ceilingCurve, DUCK, duckGain, engineBusGain, engineDuck, GLUE_TRIM, HIGHPASS, HitMix, LOWPASS, MASTER_EQ, MASTER_GLUE, MASTER_LIMITER, musicGain, REVERB, reverbImpulse, SEND } from "./audio-mix.ts";
+import { BASS_BRANCH, bassCurve, BUS_FULL, busGain, BUTTERWORTH_4TH_Q_DB, ceilingCurve, DUCK, duckGain, engineBusGain, engineDuck, GLUE_TRIM, HIGHPASS, HitMix, LOWPASS, MASTER_EQ, MASTER_GLUE, MASTER_LIMITER, musicGain, REVERB, reverbImpulse, SEND } from "./audio-mix.ts";
 
 /** Offline model of the game's mix (no browser): the buses' gains and ducks from `audio-mix`, the shared reverb, and the master chain as the browser's compressor behaves, approximated. */
 export const SAMPLE_RATE = 44100;
@@ -201,12 +201,17 @@ function curveAt(curve: Float32Array, x: number): number {
   return curve[i]! + (curve[i + 1]! - curve[i]!) * (p - i);
 }
 
-/** The bass branch's wet path for `x`, the signal after the EQ's rumble cut. Its content is under about 2 kHz, so the shaper's 4x oversampling changes nothing and the curve is read at the sample rate. */
+/** `x` through a 4th-order Butterworth `type` filter at `hz`: the branch's pair of biquads. */
+function steep(x: Float32Array, type: string, hz: number): Float32Array {
+  return BUTTERWORTH_4TH_Q_DB.reduce((out, q) => biquad(out, { type, frequency: hz, gain: 0, q }), x);
+}
+
+/** The bass branch's wet path for `x`, the signal after the EQ's rumble cut. The shaper does not oversample, so the curve is read at the sample rate with no delay. */
 function bassBranch(x: Float32Array): Float32Array {
   const curve = bassCurve(4097);
-  const low = biquad(x, { type: LOWPASS, frequency: BASS_BRANCH.lowHz, gain: 0, q: BASS_BRANCH.q });
+  const low = steep(x, LOWPASS, BASS_BRANCH.lowHz);
   const shaped = low.map((v) => curveAt(curve, v * BASS_BRANCH.drive));
-  return biquad(shaped, { type: HIGHPASS, frequency: BASS_BRANCH.highHz, gain: 0, q: BASS_BRANCH.q }).map((v) => v * BASS_BRANCH.wet);
+  return steep(shaped, HIGHPASS, BASS_BRANCH.highHz).map((v) => v * BASS_BRANCH.wet);
 }
 
 /** What the glue hears of `x`: the master EQ with the bass branch summed in after its rumble cut (`branch` false: the EQ alone). */

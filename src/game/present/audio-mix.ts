@@ -30,6 +30,8 @@ export const MASTER_LIMITER = { threshold: -3, knee: 0, ratio: 20, attack: 0.002
 
 /** A highpass filter's Q is in dB in Web Audio: a Butterworth (1/sqrt 2) corner, no resonance. */
 const BUTTERWORTH_Q_DB = 20 * Math.log10(Math.SQRT1_2);
+/** Two biquads in series make one 4th-order Butterworth when their Qs are these (in dB, as Web Audio reads them). */
+export const BUTTERWORTH_4TH_Q_DB = [0.5412, 1.3066].map((q) => 20 * Math.log10(q)) as readonly number[];
 /** The Web Audio filter type of every highpass in the mix (the master EQ's rumble cut, the engine voices' distance highpass). */
 export const HIGHPASS = "highpass";
 /**
@@ -44,11 +46,11 @@ export const MASTER_EQ = [
 ] as const;
 
 /**
- * The bass harmonic branch, tapped after the EQ's rumble cut and summed ahead of the glue: lowpass, drive, soft curve, highpass, wet. Small speakers lose the sub-bass but keep its harmonics.
- * The curve is symmetric (odd harmonics, no offset to remove; the 3rd of 35 Hz is 105 Hz) and `drive` x `curveK` saturates it early, so the harmonics stay near 3 % of a bass tone at any
- * level and the branch's linear leak into 28-65 Hz stays under 0.5 dB. `wet` is -27 dB of the curve's full-scale output: its fundamental sits about 14 dB under a -12 dBFS dry tone.
+ * The bass harmonic branch, tapped after the EQ's rumble cut and summed ahead of the glue: 4th-order lowpass, drive, soft curve, 4th-order highpass, wet. Small speakers lose the
+ * sub-bass but keep its harmonics (the 3rd of 35 Hz is 105 Hz). `drive` x `curveK` bends the curve at the engine bus's real level (about -30 dBFS), and the steep filters keep the
+ * branch out of 70-125 Hz. `wet` is the curve's full-scale output.
  */
-export const BASS_BRANCH = { lowHz: 100, highHz: 105, drive: 2, wet: 10 ** (-27 / 20), curveK: 4, q: BUTTERWORTH_Q_DB } as const;
+export const BASS_BRANCH = { lowHz: 55, highHz: 105, drive: 16, wet: 10 ** (-42 / 20), curveK: 4 } as const;
 /** The Web Audio filter type of every lowpass in the mix (the bass branch's band limit, the engine voices' mufflers); its counterpart is `HIGHPASS`. */
 export const LOWPASS = "lowpass";
 

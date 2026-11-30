@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
-import { BASS_BRANCH, BUS_FULL, busGain, DUCK, duckGain, engineBusGain, musicGain, TRIM_SLIDER, VOICES, type Volumes } from "./audio-mix.ts";
+import { BASS_BRANCH, BUS_FULL, busGain, BUTTERWORTH_4TH_Q_DB, DUCK, duckGain, engineBusGain, musicGain, TRIM_SLIDER, VOICES, type Volumes } from "./audio-mix.ts";
 import { GameAudio, masterChain, type AmbientScene, type UiName } from "./game-audio.ts";
 import type { HitEvent } from "./hit-sound.ts";
 
@@ -354,18 +354,19 @@ describe("given the master chain on a recording context", () => {
     expect(path).toEqual(["gain", "highpass 28 Hz 0 dB Q -3.01", "peaking 300 Hz -1 dB Q 0.90", "highshelf 10000 Hz 0.8 dB Q 1.00", "compressor -12 dB 2:1", "gain", "compressor -3 dB 20:1", "shaper", "destination"]);
   });
 
-  it("when the EQ's rumble cut is followed on its second output, then it runs lowpass 100 Hz, drive, a 4x soft curve, highpass 105 Hz, a wet gain 27 dB down, and ends in the glue the dry path ends in", () => {
+  it("when the EQ's rumble cut is followed on its second output, then it runs a 4th-order lowpass, drive, a soft curve with no oversampling, a 4th-order highpass at 105 Hz, a wet gain 42 dB down, and ends in the glue the dry path ends in", () => {
     const cut = recordedMaster().to!;
     expect(cut.outs.length, "the rumble cut feeds the dry EQ and the branch").toBe(2);
     const branch: ChainNode[] = [];
     let node: ChainNode = cut.outs[1]!;
     for (; node.kind !== "compressor"; node = node.to!) branch.push(node);
     const band = (n: ChainNode): string => (n.kind === "biquad" ? `${n.type} ${n.frequency.value} Hz Q ${n.Q.value.toFixed(2)}` : n.kind);
-    expect(branch.map(band)).toEqual(["lowpass 100 Hz Q -3.01", "gain", "shaper", "highpass 105 Hz Q -3.01", "gain"]);
-    expect(branch[1]!.gain.value, "drive").toBe(BASS_BRANCH.drive);
-    expect(branch[2]!.oversample, "oversample").toBe("4x");
-    expect(branch[2]!.curve?.length, "curve points").toBe(4097);
-    expect(20 * Math.log10(branch[4]!.gain.value), "wet gain (dB)").toBeCloseTo(-27, 6);
+    const section = (type: string, hz: number): string[] => BUTTERWORTH_4TH_Q_DB.map((q) => `${type} ${hz} Hz Q ${q.toFixed(2)}`);
+    expect(firstMismatch(branch.map(band), [...section("lowpass", 55), "gain", "shaper", ...section("highpass", 105), "gain"])).toBeUndefined();
+    expect(branch[2]!.gain.value, "drive").toBe(BASS_BRANCH.drive);
+    expect(branch[3]!.oversample, "oversample").toBe("none");
+    expect(branch[3]!.curve?.length, "curve points").toBe(4097);
+    expect(20 * Math.log10(branch[6]!.gain.value), "wet gain (dB)").toBeCloseTo(-42, 6);
     let dry: ChainNode = cut.outs[0]!;
     while (dry.kind !== "compressor") dry = dry.to!;
     expect(node, "the branch ends in the glue").toBe(dry);
