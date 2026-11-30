@@ -101,6 +101,8 @@ const _hit: HitEvent = { impulse: 0, x: 0, y: 0, z: 0, a: "fibreglass", b: "asph
 /** The effect and scrape being handed to the sink: reused, so no double is boxed to cross each call. */
 const _fx: EffectEvent = { kind: 0, strength: 0, x: 0, y: 0, z: 0, seed: 0 };
 const _scrape: ScrapeEvent = { id: 0, speed: 0, force: 0, x: 0, y: 0, z: 0, a: "steel", b: "steel" };
+/** The sim seconds the springs are read over this frame (`hearWheels`): a typed slot, so no double is boxed to cross the call. */
+const _wheelDt = new Float64Array(1);
 
 /** The kind of thud a surface gives a body: paving's, loose ground's or grass's. */
 function thudOn(surface: SoundMat): number {
@@ -159,6 +161,12 @@ export class AudioEffects {
   }
 
   /**
+   * Slot 0: the sim seconds the springs moved this frame (the pacer's slices: 0 on a 240 Hz frame that ran none), set by the engine before `frame`, so a spring's rate is not read as 0 and then 3x;
+   * -1: the frame's `dt * rate` (a reel, a client's mirror). A typed slot, not a parameter or a number field: a double crossing the call, or a field changing kind, would be boxed every frame.
+   */
+  readonly moved = Float64Array.of(-1);
+
+  /**
    * Once a frame, `dt` wall s at presented-time `rate` (0: the sim stands still): the sparks and body hits since the last frame, and per car what its effects did. `wheels`: `SkidMarks.wheels` of the cars
    * (four slots a car, in `cars`' order); `sparks` and `bodies` are the logs `SparkSystem` and `RagdollStepper` fill, emptied here.
    */
@@ -168,6 +176,7 @@ export class AudioEffects {
     this.hearBodies(bodies);
     const simDt = dt * Math.max(0, rate);
     if (simDt <= 0) return;
+    _wheelDt[0] = this.moved[0]! >= 0 ? this.moved[0]! : simDt;
     for (let i = 0; i < cars.length && i < MAX_CARS; i++) {
       const car = cars[i]!;
       if (car.stored || !car.group.visible) {
@@ -178,7 +187,7 @@ export class AudioEffects {
       this.hearScratches(i, car);
       this.hearCrush(i, car);
       this.hearParts(i, car);
-      this.hearWheels(i, car, simDt);
+      if (_wheelDt[0]! > 0) this.hearWheels(i, car);
     }
     this.hearHubs(cars, wheels);
   }
@@ -404,7 +413,8 @@ export class AudioEffects {
   }
 
   /** Each wheel of car `i`: a popped one lands and slides as a body; its spring's compression rate beyond the ride (`RIDE_TAU_S`) squeaks or rattles, and onto the bump stop it knocks. */
-  private hearWheels(i: number, car: EffectCar, dt: number): void {
+  private hearWheels(i: number, car: EffectCar): void {
+    const dt = _wheelDt[0]!;
     const speed = Math.sqrt(car.velocity.x * car.velocity.x + car.velocity.z * car.velocity.z);
     const room = car.suspension.room;
     const wheels = car.wheelList;

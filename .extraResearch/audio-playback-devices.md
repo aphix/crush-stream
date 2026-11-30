@@ -69,8 +69,8 @@ On a small speaker the direct path can also be high-passed, so it no longer spen
 Today's master: EQ (28 Hz high-pass, -1 dB at 300 Hz, +0.8 dB shelf at 10 kHz), then glue compression (-12 dB threshold, 2:1, 20 ms, 300 ms), then the limiter (-3 dB, 20:1, 2 ms, 100 ms), then a soft -1 dBFS ceiling. It already matches the dynamics and air practice above. To make it translate:
 
 1. **A bass harmonic branch on the master, ahead of the glue compressor, aimed at laptops and earbuds that do not seal** (their bass is gone below ~130-200 Hz, which low harmonics reach). Phones are out of its reach: a phone's ~300-500 Hz floor would need the 6th-10th harmonics of 28-65 Hz content, which turn buzzy [B1], so on a phone the engine stays heard through its own firing harmonics in 150 Hz-5 kHz.
-   - a low-pass at ~100 Hz feeds the drive, then a soft waveshaper (`4x`), then a high-pass at ~130 Hz, so what passes is the 2nd-5th harmonics of 30-65 Hz content (2 x 65 = 130, 5 x 30 = 150); the lowest content (28-40 Hz) is carried only by its 4th and 5th;
-   - a slight asymmetry for the 2nd, the DC removed by that high-pass;
+   - a low-pass at ~100 Hz feeds the drive, then a soft symmetric waveshaper (`4x`), then a high-pass at ~105 Hz; a symmetric curve makes only odd harmonics, so what passes is the 3rd and 5th of 28-65 Hz content (3 x 35 = 105, 5 x 28 = 140); content under ~35 Hz is carried by its 5th alone;
+   - symmetric, so no DC offset to remove;
    - blended about 15 dB under dry (18% of its amplitude), with the dry path untouched.
 
    It is measured, not judged by ear: the branch adds at most a few percent THD to a 50 Hz engine tone at the master. On a laptop-speaker model (high-pass at 150 Hz), the harmonics of 30-65 Hz content come up by a stated gain over no branch. On a full-range model, the sub-bass level is unchanged within 0.5 dB, and the worst-case pre-ceiling peak still holds -1 dBFS (its margin is 0.03 dB today).
