@@ -106,11 +106,15 @@ carries the peer's own meter (a sixth byte), so every browser shows any viewed c
 72: a shot's and a hook fire's `MSG.act` names what the guest's aim met (26 bytes: kind, index and the hit's offset from that thing), and the host re-aims at where it is now; a get-out act's `arg` names the door he climbs out by, which the host swings or refuses; a player's record in `MSG.bodies` and `MSG.foot` carries the weapon in his hand, his shot count and his shot's far end (7 bytes more), and the point of a held first hook end (6 more while he holds one); the open world's eight start places are two abreast back down the first street. A peer on 71 would read every frame of people and every on-foot message as malformed, send acts the host refuses for their length, and start its car where another's stands.
 73: the society every peer computes changed, with no byte of the wire moved. A wreck makes everyone inside the place, or bound for it, decide at once, and its customers and staff go home; a named resident whose walk home would miss her next appointment waits at the shut door instead of inside; anyone on a stay in the street but a stoop sitter (waiting, loitering, a row, a fight, looking on, a call) holds no seat, standing spot or clerk's spot inside, and such a stay is no longer cut short when the room is full; the open-world map's aisles gain nodes to each clerk's spot behind the counter; and a stay's walks in and out take its time before the buying. A peer on 72 would compute a different city, with different walk lengths and drawn places, from the same log.
 74: a street tree's collider is its trunk's post alone, no longer the conifer's crown steps (`streetTrunk`), so a car falling through the leaves meets nothing; a peer on 73 would predict a car caught on a crown the host's car passed through.
+75: a car's snapshot record carries its grid revs byte after the wheelspin (the pedal its driver holds before the green, which the dial and the engine voice rev to), so a peer on 74 would read the pose one byte early.
 */
-export const NET_VERSION = 74;
+export const NET_VERSION = 75;
 
 /** m/s per wire step of a car's wheelspin: 255 steps reach 63.75 m/s, past every class's unboosted top (muscle 59.7 m/s); a spin beyond reads as the max, where the dial is on the redline anyway. */
 const SPIN_STEP = 0.25;
+
+/** Wire steps from an idle to a full grid pedal. */
+const REV_FULL = 255;
 
 /** Most cars a snapshot or derby board may carry (the engine's `MAX_CARS`). */
 export const MAX_NET_CARS = 32;
@@ -184,6 +188,8 @@ export interface CarFrame {
   meter: number;
   /** m/s the driven wheels' tread runs ahead of the body (`drive.spinSpeed`); the gauge's gear and revs and the drawn wheelspin read it on a client. */
   spin: number;
+  /** Its driver's pedal (0-1) held on the grid, eased (`DeformableCar.gridRev`): the dial's and the engine voice's revs before the green; 0 once racing. */
+  rev: number;
   /** A face carries a load crush (`StreamedDeformation.loadCrushed`) or the paint carries scratch strokes: such a car is not `crashed` but its wreck section rides, and a client that holds a dent or scratches clears them when this reads false. */
   marked: boolean;
   /** The wreck section (deform + parts) rides with this frame. */
@@ -234,6 +240,7 @@ export function makeCarFrame(L: NetLayout): CarFrame {
     cls: 0,
     meter: -1,
     spin: 0,
+    rev: 0,
     marked: false,
     wreck: false,
     deform: {
@@ -401,7 +408,7 @@ export class Reader {
 /** Most bytes `writeSnapshot` writes for `n` cars: each with a wreck section, every part (a flag byte and 3 hinge values of 2 bytes: 7) and wheel (20) loose, and a full stroke list. */
 export function snapshotMaxBytes(n: number, L: NetLayout): number {
   const wreck = L.masses * 12 + L.clusters * 18 + L.sensors * 2 + IMPACT * 2 + 13 + FACES * 4 + L.parts * 7 + 4 + L.wheels * 20 + 1 + SCRAPE_MAX * STROKE_BYTES;
-  return 17 + n * (30 + wreck);
+  return 17 + n * (31 + wreck);
 }
 
 /** A car's doubles staged for `f32s`/`q16s` (see `Writer.q16s`). */
@@ -496,6 +503,7 @@ export function writeSnapshot(w: Writer, s: Snapshot, L: NetLayout): void {
     w.u8((f.style & 15) | ((f.cls & 15) << 4));
     w.u8(f.meter < 0 ? METER_NONE : Math.round(Math.min(1, f.meter) * METER_FULL));
     w.u8(Math.min(255, Math.round(f.spin / SPIN_STEP)));
+    w.u8(Math.round(Math.min(1, Math.max(0, f.rev)) * REV_FULL));
     const p = STAGE;
     p[0] = f.x;
     p[1] = f.y;
@@ -546,6 +554,7 @@ export function readSnapshot(r: Reader, s: Snapshot, L: NetLayout): void {
     const meter = r.u8();
     f.meter = meter === METER_NONE ? -1 : meter / METER_FULL;
     f.spin = r.u8() * SPIN_STEP;
+    f.rev = r.u8() / REV_FULL;
     f.x = r.fin32();
     f.y = r.fin32();
     f.z = r.fin32();

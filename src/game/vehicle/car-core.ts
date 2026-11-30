@@ -432,6 +432,8 @@ export abstract class CarCore {
   kills = 0;
   /** Last slice's drive (applyDrive writes it). `spin`: the driven wheels' longitudinal slip ratio 0–1; `lock` / `slide`: 0–1 wheel slip for tyre FX (brake lock-up, sideways slide); `spinSpeed`: m/s the driven wheels' tread runs ahead of the body, 0 gripping (state: a spin builds and fades over the driveline's rotating mass, so it rides in the flight block and on the wire; the gear and revs are read off `along + spinSpeed`); `drift`: the drift assist's state; `hold`: sideways grip (m/s) left this step, spent by a face the car is pressed on (`wallBounce`); `ebrakeK`: the handbrake grip actually applied, 0–1, ramped in and out over `DRIVE.ebrakeIn` / `ebrakeOut`; `boostK`: the boost thrust applied, 0 or 1. A car put on a spot gets it back as built (`stopDrive`). */
   readonly drive = { ...DRIVE_AT_REST };
+  /** The pedal (0–1) a driver holds on the grid, eased: the dial's and the engine voice's revs while the sim holds the car on its brakes (`carRpm`). Presentation only: not sim state, in no digest or clip; the race writes it each step (the host's inputs), a client reads it off the wire. */
+  gridRev = 0;
   /** A wreck at rest: `integrateWreck` skips its rigid step until something moves it (`wake`). */
   asleep = false;
   /** Seconds the wreck has rested (`integrateWreck`); it sleeps at `WRECK_REST_S`. */
@@ -1187,9 +1189,10 @@ export abstract class CarCore {
     else if (body.x !== 0 || body.y !== 0 || body.z !== 0) body.set(0, 0, 0);
   }
 
-  /** The drive back as built: a car put on a spot carries no wheel, pedals, wheelspin, drift, grip or ramps over from where it was. */
+  /** The drive back as built: a car put on a spot carries no wheel, pedals, wheelspin, drift, grip, ramps or grid revs over from where it was. */
   protected stopDrive(): void {
     Object.assign(this.drive, DRIVE_AT_REST);
+    this.gridRev = 0;
   }
 
   /**
