@@ -199,7 +199,7 @@ export interface ResultMessage {
   ropes: Float32Array;
   ropeCommand: number;
   /** The body hits the world's skin gave since its last result (`BODY_HIT_FLOATS` each: x, y, z, speed change, doll slot), for the main thread's audio. */
-  thuds: Float32Array;
+  thuds: Float32Array | null;
 }
 
 export type FromWorker = { type: "ready" } | { type: "failed"; message: string } | ResultMessage;

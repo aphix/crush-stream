@@ -3,20 +3,19 @@ import { EFFECT } from "../present/effect-synth.ts";
 import { POOF_LOG } from "../present/engine-fx.ts";
 import { BODY_HIT_FLOATS, BODY_HIT_LOG } from "../present/ragdoll-step.ts";
 import { SLOTS } from "../present/ragdoll-config.ts";
-import { surfaceSoundMat, type HitEvent, type SoundMat } from "../present/hit-sound.ts";
+import { surfaceSoundMat, type EffectEvent, type HitEvent, type ScrapeEvent, type SoundMat } from "../present/hit-sound.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { flapAmp } from "../vehicle/car-wear.ts";
 import { LOOSE_BODIES, PART_SLOTS } from "../vehicle/part-state.ts";
 import type { SkidMarks } from "../present/engine-marks.ts";
 import { SURFACE_IDS } from "../world/catalog.ts";
 import { activeGround } from "../world/ground.ts";
-import { clamp01 } from "../kernel/scalar.ts";
 
-/** What the effects feed plays into: `GameAudio`. A `HitEvent` is only read during the call, so the feed reuses one. */
+/** What the effects feed plays into: `GameAudio`. A `HitEvent`, `EffectEvent` or `ScrapeEvent` is only read during the call, so the feed reuses one of each. */
 export interface EffectSink {
-  effect(kind: number, strength: number, x: number, y: number, z: number, seed: number): void;
+  effect(e: EffectEvent): void;
   hit(e: HitEvent): void;
-  scrape(id: number, speed: number, force: number, x: number, y: number, z: number, a: SoundMat, b: SoundMat): void;
+  scrape(e: ScrapeEvent): void;
 }
 
 /** A flying or sliding body of a car: a torn part or a popped wheel. */
@@ -95,6 +94,9 @@ const ID_SLIDE = 3 << 20;
 type HubWheels = Pick<SkidMarks["wheels"], "scrape" | "surface" | "px" | "pz" | "vx" | "vz">;
 
 const _hit: HitEvent = { impulse: 0, x: 0, y: 0, z: 0, a: "fibreglass", b: "asphalt" };
+/** The effect and scrape being handed to the sink: reused, so no double is boxed to cross each call. */
+const _fx: EffectEvent = { kind: 0, strength: 0, x: 0, y: 0, z: 0, seed: 0 };
+const _scrape: ScrapeEvent = { id: 0, speed: 0, force: 0, x: 0, y: 0, z: 0, a: "steel", b: "steel" };
 
 /** The kind of thud a surface gives a body: paving's, loose ground's or grass's. */
 function thudOn(surface: SoundMat): number {
@@ -103,8 +105,9 @@ function thudOn(surface: SoundMat): number {
   return EFFECT.thudSoft;
 }
 
-function surfaceAt(x: number, y: number, z: number): SoundMat {
-  return surfaceSoundMat(activeGround().surfaceAt(x, z, y));
+/** The surface under the point (x, y, z) of `p`: read from the object, so no double crosses a call but the ground's own. */
+function surfaceUnder(p: { x: number; y: number; z: number }): SoundMat {
+  return surfaceSoundMat(activeGround().surfaceAt(p.x, p.z, p.y));
 }
 
 /**
@@ -225,7 +228,13 @@ export class AudioEffects {
     sparks.poofs = 0;
     if (count <= 0 || this.t - this.sparkAt < SPARK_GAP_S) return;
     this.sparkAt = this.t;
-    this.sink.effect(EFFECT.spark, clamp01(count / SPARKS_FULL), sparks.poofLog[o]!, sparks.poofLog[o + 1]!, sparks.poofLog[o + 2]!, this.next());
+    _fx.kind = EFFECT.spark;
+    _fx.strength = Math.min(1, Math.max(0, count / SPARKS_FULL));
+    _fx.x = sparks.poofLog[o]!;
+    _fx.y = sparks.poofLog[o + 1]!;
+    _fx.z = sparks.poofLog[o + 2]!;
+    _fx.seed = this.next();
+    this.sink.effect(_fx);
   }
 
   /** Each doll that hit a surface since the last frame (the log holds its hardest hit): a thud by the surface under it, by how hard it hit, at most every `BODY_GAP_S` a doll. */
@@ -236,11 +245,13 @@ export class AudioEffects {
       const slot = log[o + 4]! | 0;
       if (slot < 0 || slot >= SLOTS || this.t - this.bodyAt[slot]! < BODY_GAP_S) continue;
       this.bodyAt[slot] = this.t;
-      const x = log[o]!;
-      const y = log[o + 1]!;
-      const z = log[o + 2]!;
-      const strength = clamp01(BODY_HIT_FLOOR + (1 - BODY_HIT_FLOOR) * (log[o + 3]! / BODY_HIT_FULL_MPS));
-      this.sink.effect(thudOn(surfaceAt(x, y, z)), strength, x, y, z, this.next());
+      _fx.x = log[o]!;
+      _fx.y = log[o + 1]!;
+      _fx.z = log[o + 2]!;
+      _fx.kind = thudOn(surfaceUnder(_fx));
+      _fx.strength = Math.min(1, Math.max(0, BODY_HIT_FLOOR + (1 - BODY_HIT_FLOOR) * (log[o + 3]! / BODY_HIT_FULL_MPS)));
+      _fx.seed = this.next();
+      this.sink.effect(_fx);
     }
     bodies.bodyHits = 0;
   }
@@ -254,7 +265,13 @@ export class AudioEffects {
     if (!changed || this.t - this.scratchAt[i]! < SCRATCH_GAP_S) return;
     this.scratchAt[i] = this.t;
     const at = car.group.position;
-    this.sink.effect(EFFECT.scratch, s.newestSeverity(), at.x, at.y, at.z, this.next());
+    _fx.kind = EFFECT.scratch;
+    _fx.strength = s.newestSeverity();
+    _fx.x = at.x;
+    _fx.y = at.y;
+    _fx.z = at.z;
+    _fx.seed = this.next();
+    this.sink.effect(_fx);
   }
 
   /** Car `i`'s crush deepened since the last frame: a bend, by how much. */
@@ -265,7 +282,13 @@ export class AudioEffects {
     if (!(grew >= CRUSH_MIN_M) || this.t - this.bendAt[i]! < BEND_GAP_S) return;
     this.bendAt[i] = this.t;
     const at = car.group.position;
-    this.sink.effect(EFFECT.bend, clamp01(grew / CRUSH_FULL_M), at.x, at.y, at.z, this.next());
+    _fx.kind = EFFECT.bend;
+    _fx.strength = Math.min(1, Math.max(0, grew / CRUSH_FULL_M));
+    _fx.x = at.x;
+    _fx.y = at.y;
+    _fx.z = at.z;
+    _fx.seed = this.next();
+    this.sink.effect(_fx);
   }
 
   /** Car `i`'s parts: one that tore off snaps, then lands and slides as a body; a hung panel drags; a swing creaks as it turns and dinks when the stop takes its blow; a panel flapping in the wind creaks. */
@@ -276,7 +299,10 @@ export class AudioEffects {
       const slot = i * PART_SLOTS + p;
       const body = i * LOOSE_BODIES + p;
       if (part.detached) {
-        if (this.wasDetached[slot] === 0) this.emit(EFFECT.snap, part.mirror ? 0.5 : 1, part.object.matrixWorld.elements);
+        if (this.wasDetached[slot] === 0) {
+          _fx.strength = part.mirror ? 0.5 : 1;
+          this.emit(EFFECT.snap, part.object.matrixWorld.elements);
+        }
         this.wasDetached[slot] = 1;
         this.loose(body, part, part.mirror ? "plastic" : "fibreglass");
         continue;
@@ -293,7 +319,16 @@ export class AudioEffects {
 
   private dragPart(slot: number, car: EffectCar, e: ArrayLike<number>): void {
     const speed = Math.sqrt(car.velocity.x * car.velocity.x + car.velocity.z * car.velocity.z);
-    if (speed >= LOOSE_MIN_MPS) this.sink.scrape(ID_DRAG + slot, speed, DRAG_FORCE, e[12]!, e[13]!, e[14]!, "fibreglass", surfaceAt(e[12]!, e[13]!, e[14]!));
+    if (speed < LOOSE_MIN_MPS) return;
+    _scrape.id = ID_DRAG + slot;
+    _scrape.speed = speed;
+    _scrape.force = DRAG_FORCE;
+    _scrape.x = e[12]!;
+    _scrape.y = e[13]!;
+    _scrape.z = e[14]!;
+    _scrape.a = "fibreglass";
+    _scrape.b = surfaceUnder(_scrape);
+    this.sink.scrape(_scrape);
   }
 
   private hearSwing(slot: number, part: EffectPart, e: ArrayLike<number>): void {
@@ -302,24 +337,32 @@ export class AudioEffects {
     this.swingLoad[slot] = h.load;
     if (energy > 0 && this.t - this.dinkAt[slot]! >= DINK_GAP_S) {
       this.dinkAt[slot] = this.t;
-      this.emit(EFFECT.dink, clamp01(energy / DINK_FULL_J), e);
+      _fx.strength = Math.min(1, Math.max(0, energy / DINK_FULL_J));
+      this.emit(EFFECT.dink, e);
     }
     const rate = Math.abs(h.omega);
     if (h.latched || rate < CREAK_MIN_RATE || this.t - this.creakAt[slot]! < CREAK_GAP_S) return;
     this.creakAt[slot] = this.t;
-    this.emit(EFFECT.creak, clamp01(rate / CREAK_FULL_RATE), e);
+    _fx.strength = Math.min(1, Math.max(0, rate / CREAK_FULL_RATE));
+    this.emit(EFFECT.creak, e);
   }
 
   private hearFlap(slot: number, car: EffectCar, part: EffectPart, e: ArrayLike<number>): void {
     const amplitude = flapAmp(car.flapSpeed, part.hingeT);
     if (amplitude < FLAP_MIN_RAD || this.t - this.creakAt[slot]! < CREAK_GAP_S) return;
     this.creakAt[slot] = this.t;
-    this.emit(EFFECT.creak, clamp01(amplitude / FLAP_FULL_RAD), e);
+    _fx.strength = Math.min(1, Math.max(0, amplitude / FLAP_FULL_RAD));
+    this.emit(EFFECT.creak, e);
   }
 
-  /** Plays effect `kind` at the translation of the world matrix elements `e` (12 to 14). */
-  private emit(kind: number, strength: number, e: ArrayLike<number>): void {
-    this.sink.effect(kind, strength, e[12]!, e[13]!, e[14]!, this.next());
+  /** Plays effect `kind` at the translation of the world matrix elements `e` (12 to 14), at the strength already in `_fx`. */
+  private emit(kind: number, e: ArrayLike<number>): void {
+    _fx.kind = kind;
+    _fx.x = e[12]!;
+    _fx.y = e[13]!;
+    _fx.z = e[14]!;
+    _fx.seed = this.next();
+    this.sink.effect(_fx);
   }
 
   /** A torn part or popped wheel in the world: each landing hits the surface under it at the speed it came down (at most every `LOOSE_GAP_S`); each slide on it scrapes. */
@@ -335,12 +378,22 @@ export class AudioEffects {
       _hit.y = e[13]!;
       _hit.z = e[14]!;
       _hit.a = mat;
-      _hit.b = surfaceAt(e[12]!, e[13]!, e[14]!);
+      _hit.b = surfaceUnder(_hit);
       this.sink.hit(_hit);
     }
     this.wasAir[body] = air ? 1 : 0;
     this.looseFall[body] = Math.max(0, -v.y);
-    if (!air && !thing.shape.asleep && flat >= LOOSE_MIN_MPS) this.sink.scrape(ID_SLIDE + body, flat, SLIDE_FORCE, e[12]!, e[13]!, e[14]!, mat, surfaceAt(e[12]!, e[13]!, e[14]!));
+    if (!air && !thing.shape.asleep && flat >= LOOSE_MIN_MPS) {
+      _scrape.id = ID_SLIDE + body;
+      _scrape.speed = flat;
+      _scrape.force = SLIDE_FORCE;
+      _scrape.x = e[12]!;
+      _scrape.y = e[13]!;
+      _scrape.z = e[14]!;
+      _scrape.a = mat;
+      _scrape.b = surfaceUnder(_scrape);
+      this.sink.scrape(_scrape);
+    }
   }
 
   /** Each wheel of car `i`: a popped one lands and slides as a body; its spring's compression rate squeaks, rattles or, on the bump stop, knocks. */
@@ -360,13 +413,16 @@ export class AudioEffects {
       if (m === undefined) continue;
       if (room > 0 && now >= room * STOP_SHARE && rate >= KNOCK_RATE && this.t - this.knockAt[i]! >= KNOCK_GAP_S) {
         this.knockAt[i] = this.t;
-        this.emit(EFFECT.knock, clamp01(rate / 2), m);
+        _fx.strength = Math.min(1, Math.max(0, rate / 2));
+        this.emit(EFFECT.knock, m);
       } else if (rate >= RATTLE_RATE && speed >= RATTLE_MIN_SPEED && this.t - this.rattleAt[i]! >= RATTLE_GAP_S) {
         this.rattleAt[i] = this.t;
-        this.emit(EFFECT.rattle, clamp01(rate / 1.2), m);
+        _fx.strength = Math.min(1, Math.max(0, rate / 1.2));
+        this.emit(EFFECT.rattle, m);
       } else if (rate < RATTLE_RATE && this.t - this.squeakAt[i * 4 + w]! >= SQUEAK_GAP_S) {
         this.squeakAt[i * 4 + w] = this.t;
-        this.emit(EFFECT.squeak, clamp01(rate / RATTLE_RATE), m);
+        _fx.strength = Math.min(1, Math.max(0, rate / RATTLE_RATE));
+        this.emit(EFFECT.squeak, m);
       }
     }
   }
@@ -386,10 +442,16 @@ export class AudioEffects {
         }
       }
       if (hub < 0) continue;
-      const y = cars[c]!.group.position.y;
+      _scrape.id = ID_HUB + c;
+      _scrape.speed = Math.sqrt(fastest);
+      _scrape.force = HUB_FORCE;
+      _scrape.x = wheels.px[hub]!;
+      _scrape.y = cars[c]!.group.position.y;
+      _scrape.z = wheels.pz[hub]!;
+      _scrape.a = "steel";
       const id = wheels.surface[hub]!;
-      const surface = id < SURFACE_IDS.length ? surfaceSoundMat(SURFACE_IDS[id]!) : surfaceAt(wheels.px[hub]!, y, wheels.pz[hub]!);
-      this.sink.scrape(ID_HUB + c, Math.sqrt(fastest), HUB_FORCE, wheels.px[hub]!, y, wheels.pz[hub]!, "steel", surface);
+      _scrape.b = id < SURFACE_IDS.length ? surfaceSoundMat(SURFACE_IDS[id]!) : surfaceUnder(_scrape);
+      this.sink.scrape(_scrape);
     }
   }
 }

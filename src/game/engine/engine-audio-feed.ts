@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { surfaceSoundMat, type HitEvent, type SoundMat } from "../present/hit-sound.ts";
+import { surfaceSoundMat, type HitEvent, type ScrapeEvent, type SoundMat } from "../present/hit-sound.ts";
 import { MAT, MATERIALS, type MaterialId } from "../kernel/material-ids.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import type { GlassName } from "../vehicle/car-core.ts";
@@ -13,10 +13,10 @@ import { LandingWatch } from "../present/landing.ts";
 export const STEEL: SoundMat = "steel";
 /** What the rest of its body sounds like: panels and painted or black plastic bumpers are mostly fibreglass and plastic, not sheet metal. */
 export const FIBREGLASS: SoundMat = "fibreglass";
-/** What the feed plays into: `GameAudio`. A `HitEvent` is only read during the call, so the feed reuses one. */
+/** What the feed plays into: `GameAudio`. A `HitEvent` or `ScrapeEvent` is only read during the call, so the feed reuses one of each. */
 export interface HitSink {
   hit(e: HitEvent): void;
-  scrape(id: number, speed: number, force: number, x: number, y: number, z: number, a: SoundMat, b: SoundMat): void;
+  scrape(e: ScrapeEvent): void;
 }
 
 /** What the feed reads of a car (a `DeformableCar` has all of it). `restPointOf` and `surfaceAt` are the sim's own answer to "what is the car made of at this world point": a bumper's material while it is on, a tyre's on a wheel still on, else the body's paint. */
@@ -66,6 +66,7 @@ const KIND_GROUND = 2;
 const _pane = new THREE.Vector3();
 const _world = new THREE.Vector3();
 const _rest = new THREE.Vector3();
+const _scrape: ScrapeEvent = { id: 0, speed: 0, force: 0, x: 0, y: 0, z: 0, a: "steel", b: "steel" };
 
 /** A contact reads this far (m) toward the car's middle line before it asks what is there: it lies on a surface, and a bumper's box ends at it. */
 const INWARD_M = 0.12;
@@ -361,7 +362,15 @@ export class AudioFeed {
       }
       if (best < 0) return;
       this.chosen[best] = 1;
-      this.sink.scrape(this.cId[best]!, this.cSpeed[best]!, this.cForce[best]!, this.cAt[best * 3]!, this.cAt[best * 3 + 1]!, this.cAt[best * 3 + 2]!, this.cMatA[best]!, this.cMatB[best]!);
+      _scrape.id = this.cId[best]!;
+      _scrape.speed = this.cSpeed[best]!;
+      _scrape.force = this.cForce[best]!;
+      _scrape.x = this.cAt[best * 3]!;
+      _scrape.y = this.cAt[best * 3 + 1]!;
+      _scrape.z = this.cAt[best * 3 + 2]!;
+      _scrape.a = this.cMatA[best]!;
+      _scrape.b = this.cMatB[best]!;
+      this.sink.scrape(_scrape);
     }
   }
 }

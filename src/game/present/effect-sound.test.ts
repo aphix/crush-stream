@@ -3,7 +3,7 @@ import { allocatedBytes, untilQuiet } from "../kernel/alloc-sample.test-util.ts"
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { distanceGain, hitGain, TICK_MAX } from "./hit-synth.ts";
 import { EFFECT, EFFECT_KINDS, EFFECT_PEAK, effectRate, effectSamples, renderEffect } from "./effect-synth.ts";
-import { HitSound } from "./hit-sound.ts";
+import { type EffectEvent, HitSound } from "./hit-sound.ts";
 import { bandShare } from "./hit-bands.test-util.ts";
 import { FakeContext, FakeNode, centroidOf, peakOf, rmsOf } from "./hit-sound.test-util.ts";
 
@@ -57,30 +57,43 @@ describe("given the effects' one-shots", () => {
   });
 });
 
+const _effect: EffectEvent = { kind: 0, strength: 0, x: 0, y: 0, z: 0, seed: 0 };
+
+/** Asks `sound` for an effect through the one reused event, as the game does. */
+function effectOn(sound: HitSound, kind: number, strength: number, x: number, y: number, z: number, seed: number): void {
+  _effect.kind = kind;
+  _effect.strength = strength;
+  _effect.x = x;
+  _effect.y = y;
+  _effect.z = z;
+  _effect.seed = seed;
+  sound.effect(_effect);
+}
+
 describe("given an effect asked of the hit sound", () => {
   const gainOf = (ctx: FakeContext): number => ctx.sources[0]!.sentTo!.gain.at(1);
 
   it("when it is asked at a strength, then one voice plays at the kind's peak times the strength and the distance's share, and half the strength is half the level", () => {
     const { ctx, sound } = recorded();
-    sound.effect(EFFECT.dink, 1, 6, 0, 0, 3);
+    effectOn(sound, EFFECT.dink, 1, 6, 0, 0, 3);
     expect(ctx.sources, "one voice").toHaveLength(1);
     expect(gainOf(ctx), "its level").toBeCloseTo(EFFECT_PEAK[EFFECT.dink]! * distanceGain(6), 6);
     const half = recorded();
-    half.sound.effect(EFFECT.dink, 0.5, 6, 0, 0, 3);
+    effectOn(half.sound, EFFECT.dink, 0.5, 6, 0, 0, 3);
     expect(gainOf(half.ctx), "at half strength").toBeCloseTo(gainOf(ctx) / 2, 6);
   });
 
   it("when it is asked with no strength, or from past the hearing range, then nothing plays", () => {
     const { ctx, sound } = recorded();
-    sound.effect(EFFECT.snap, 0, 4, 0, 0, 1);
-    sound.effect(EFFECT.snap, 1, 500, 0, 0, 1);
+    effectOn(sound, EFFECT.snap, 0, 4, 0, 0, 1);
+    effectOn(sound, EFFECT.snap, 1, 500, 0, 0, 1);
     expect(ctx.sources).toHaveLength(0);
   });
 
   it("when it is asked near and far, then the far one is quieter, and the voice is placed where the effect was", () => {
     const { ctx, sound } = recorded();
-    sound.effect(EFFECT.knock, 1, 5, 2, -3, 1);
-    sound.effect(EFFECT.knock, 1, 80, 0, 0, 1);
+    effectOn(sound, EFFECT.knock, 1, 5, 2, -3, 1);
+    effectOn(sound, EFFECT.knock, 1, 80, 0, 0, 1);
     const [near, far] = ctx.sources;
     expect(near!.sentTo!.gain.at(1), "near over far").toBeGreaterThan(far!.sentTo!.gain.at(1) * 3);
     const panner = near!.sentTo!.sentTo!.sentTo!;
@@ -90,7 +103,7 @@ describe("given an effect asked of the hit sound", () => {
   it("when the presented time runs at half speed, then the effect plays at half its pitch, near a tenth of its detune", () => {
     const { ctx, sound } = recorded();
     sound.frame(1 / FRAME_HZ, 0, 0, 0, 0.5);
-    sound.effect(EFFECT.creak, 1, 5, 0, 0, 1);
+    effectOn(sound, EFFECT.creak, 1, 5, 0, 0, 1);
     expect(ctx.sources[0]!.playbackRate.value).toBeGreaterThan(0.45);
     expect(ctx.sources[0]!.playbackRate.value).toBeLessThan(0.55);
   });
@@ -101,7 +114,7 @@ describe("given an effect asked of the hit sound", () => {
     while (!sound.bankReady) sound.frame(0, 0, 0, 0);
     const run = (call: number): void => {
       ctx.currentTime = call * 0.05;
-      sound.effect(call % EFFECT_KINDS, 0.3 + 0.1 * (call % 7), 3 + (call % 13), 0, (call % 5) * 2, call);
+      effectOn(sound, call % EFFECT_KINDS, 0.3 + 0.1 * (call % 7), 3 + (call % 13), 0, (call % 5) * 2, call);
       sound.frame(0.05, 0, 0, 0);
     };
     let next = 0;

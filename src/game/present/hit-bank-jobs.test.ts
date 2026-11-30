@@ -34,7 +34,7 @@ describe("given hit bank jobs", () => {
     const ctx = new FakeContext(true);
     const sound = new HitSound(ctx, new FakeNode(true), false);
     await until(() => sound.bankReady);
-    sound.effect(EFFECT.thudHard, 1, 4, 0, 0, 1);
+    sound.effect({ kind: EFFECT.thudHard, strength: 1, x: 4, y: 0, z: 0, seed: 1 });
     expect(ctx.sources, "one voice").toHaveLength(1);
   });
 

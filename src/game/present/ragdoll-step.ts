@@ -64,7 +64,6 @@ export const HIT_DV = 4;
 /** Dolls whose body hits a frame the audio can take (one each, the hardest), and the floats of a hit: x, y, z, speed change, doll slot. */
 export const BODY_HIT_LOG = 8;
 export const BODY_HIT_FLOATS = 5;
-const NO_BODY_HITS = new Float32Array(0);
 /** His torso centre this near (m) the ground: he has touched down (lying, it rests at 0.1–0.3 m; thrown, it is over 0.5 m). */
 export const GROUND_REACH = 0.45;
 
@@ -100,9 +99,9 @@ export abstract class RagdollStepper extends RagdollPool {
     this.logBodyHit(_pos[0]!, _pos[1]!, _pos[2]!, change, slot);
   }
 
-  /** The body hits logged since the last call, as `BODY_HIT_FLOATS` floats each, and the log emptied: the world's worker sends them to the main thread's audio. */
-  takeBodyHits(): Float32Array {
-    if (this.bodyHits === 0) return NO_BODY_HITS;
+  /** The body hits logged since the last call, as `BODY_HIT_FLOATS` floats each, and the log emptied: the world's worker sends them to the main thread's audio. Null when there are none: a null crosses to the main thread with no allocation, an empty array does not. */
+  takeBodyHits(): Float32Array | null {
+    if (this.bodyHits === 0) return null;
     const taken = this.bodyHitLog.slice(0, this.bodyHits * BODY_HIT_FLOATS);
     this.bodyHits = 0;
     return taken;

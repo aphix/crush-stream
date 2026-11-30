@@ -19,7 +19,7 @@ function entries(): number[][] {
   return Array.from({ length: sys.bodyHits }, (_, k) => Array.from(sys.bodyHitLog.subarray(k * BODY_HIT_FLOATS, (k + 1) * BODY_HIT_FLOATS)));
 }
 
-function answerWith(thuds: Float32Array): ResultMessage {
+function answerWith(thuds: Float32Array | null): ResultMessage {
   return { type: "result", seq: 0, epoch: 0, dolls: new Float32Array(0), alpha: 0, lastSlot: 0, purses: new Float32Array(0), props: new Float32Array(0), propsReset: false, spawned: [], hits: [], wanted: new Uint8Array(32), active: false, stepMs: new Float64Array(0), colliders: 0, bodies: 0, ropes: new Float32Array(0), ropeCommand: 0, thuds };
 }
 
@@ -43,10 +43,10 @@ describe("given the log of body hits", () => {
     sys = await flatSystem();
     sys.logBodyHit(1, 2, 3, 6, 4);
     sys.logBodyHit(5, 6, 7, 8, 9);
-    const taken = sys.takeBodyHits();
+    const taken = sys.takeBodyHits()!;
     expect(firstMismatch(Array.from(taken), [1, 2, 3, 6, 4, 5, 6, 7, 8, 9]), "the two hits").toBeUndefined();
     expect(sys.bodyHits, "emptied").toBe(0);
-    expect(sys.takeBodyHits(), "none left").toHaveLength(0);
+    expect(sys.takeBodyHits(), "none left: null, so the answer clones no array").toBeNull();
   });
 });
 
@@ -58,9 +58,9 @@ describe("given a ragdoll world in the worker", () => {
     expect(firstMismatch(entries().flat(), [9, 0, 9, 12, 2, 5, 0, 5, 8, 3]), "the log after two answers").toBeUndefined();
   });
 
-  it("when an answer carries no hits, then the main thread's log stays as it was", async () => {
+  it("when an answer carries no hits (null), then the main thread's log stays as it was", async () => {
     sys = await flatSystem();
-    sys["adopt"](answerWith(new Float32Array(0)));
+    sys["adopt"](answerWith(null));
     expect(sys.bodyHits).toBe(0);
   });
 });

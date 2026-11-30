@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { allocatedBytes, untilQuiet } from "../kernel/alloc-sample.test-util.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { EFFECT } from "../present/effect-synth.ts";
@@ -24,9 +25,9 @@ function recorder(): EffectSink & { played: Played[]; hits: HitEvent[]; scrapes:
     played,
     hits,
     scrapes,
-    effect: (kind, strength, x, y, z) => void played.push({ kind, strength, x, y, z }),
+    effect: (e) => void played.push({ kind: e.kind, strength: e.strength, x: e.x, y: e.y, z: e.z }),
     hit: (e) => void hits.push({ ...e }),
-    scrape: (id, speed, force, x, y, z, a, b) => void scrapes.push({ id, speed, force, x, y, z, a, b }),
+    scrape: (e) => void scrapes.push({ id: e.id, speed: e.speed, force: e.force, x: e.x, y: e.y, z: e.z, a: e.a, b: e.b }),
   };
 }
 
@@ -454,5 +455,51 @@ describe("given a car whose parts are whole and shut", () => {
     cars[0]!.partList[0]!.swing = { omega: 2, latched: false, load: 0 };
     frame();
     expect(reads, "reads once a door swings").toBeGreaterThan(0);
+  });
+});
+
+describe("given the feed running every frame", () => {
+  it("when states change and every effect fires (fractional places, speeds and strengths), then a frame allocates nothing", () => {
+    const effects = new AudioEffects({ effect: () => {}, hit: () => {}, scrape: () => {} });
+    const cars = [makeCar()];
+    const wheels = makeWheels();
+    wheels.scrape[1] = 1;
+    wheels.vx[1] = 4.37;
+    wheels.vz[1] = 1.21;
+    wheels.px[1] = 2.31;
+    wheels.pz[1] = -3.07;
+    const sparks = { poofLog: new Float32Array(POOF_LOG * 4), poofs: 0 };
+    const bodies = { bodyHitLog: new Float32Array(BODY_HIT_LOG * BODY_HIT_FLOATS), bodyHits: 0 };
+    const car = cars[0]!;
+    car.group.position.set(1.3, 0.2, 4.1);
+    for (const part of car.partList) part.object.matrixWorld.setPosition(3.7, 1.3, 4.2);
+    car.partList[0]!.swing = { omega: 2.3, latched: false, load: 0 };
+    car.partList[1]!.held = true;
+    car.partList[2]!.velocity.set(3.3, -2.6, 1.1);
+    car.velocity.set(10.3, 0, 0.7);
+    const run = (call: number): void => {
+      sparks.poofLog.set([1.3, 1.1, 1.7, 20.5]);
+      sparks.poofs = 1;
+      bodies.bodyHitLog.set([1.9, 0.4, 1.1, 9.3, 0]);
+      bodies.bodyHits = 1;
+      car.deform.crushAmount = (call % 40) * 0.01;
+      car.scratches.version = call;
+      car.scratches.count = 1 + (call % 5);
+      car.severity = 0.3 + (call % 7) * 0.1;
+      car.suspension.offset[call % 4] = (call % 2 === 0 ? -1 : 1) * 0.04;
+      car.partList[0]!.swing!.load = call * 1.7;
+      car.partList[2]!.detached = call % 50 < 25;
+      car.partList[2]!.shape.airborne = call % 2 === 0;
+      effects.frame(FRAME, 1, cars, wheels, sparks, bodies);
+    };
+    let next = 0;
+    const bytes = untilQuiet(() => {
+      const from = next;
+      next += 4000;
+      return allocatedBytes(() => {
+        for (let call = from; call < next; call++) run(call);
+      }, { fn: "frame", file: "engine-audio-effects.ts" }) / 4000;
+    }, 16);
+    expect(bytes, "bytes a frame").toBeLessThanOrEqual(16);
   });
 });

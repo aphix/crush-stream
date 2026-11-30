@@ -23,7 +23,7 @@ function recorder(): HitSink & { hits: HitEvent[]; scrapes: Scrape[] } {
     hits,
     scrapes,
     hit: (e) => void hits.push({ ...e }),
-    scrape: (id, speed, force, _x, _y, _z, a, b) => void scrapes.push({ id, speed, force, a, b }),
+    scrape: (e) => void scrapes.push({ id: e.id, speed: e.speed, force: e.force, a: e.a, b: e.b }),
   };
 }
 

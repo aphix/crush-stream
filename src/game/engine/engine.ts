@@ -268,12 +268,13 @@ export class CrashEngine extends EngineGarage {
   };
   private readonly hitFx = (contact: THREE.Vector3, normal: THREE.Vector3, impulse: number): void => {
     if (this.elapsedWall - this.sparkAt < 0.12) return;
-    this.sparkAt = this.elapsedWall;
     const heard = Math.min(56, 12 + impulse * 1.2);
+    // Only a shower drawn takes the throttle: an unseen one far off must not thin out the sparks on screen.
     if (!this.witness.sees(contact, FX_REACH.debris)) {
       this.sparks.hear(contact, heard);
       return;
     }
+    this.sparkAt = this.elapsedWall;
     this.sparks.poof(contact, normal, heard * this.fxDensity, heard);
     if (impulse > 6) this.debris.burst(contact, normal, Math.min(40, impulse * 1.5) * this.fxDensity);
   };
@@ -479,14 +480,14 @@ export class CrashEngine extends EngineGarage {
     this.audioFeed = new AudioFeed(
       {
         hit: (e) => this.audio.hit(e),
-        scrape: (id, speed, force, x, y, z, a, b) => this.audio.scrape(id, speed, force, x, y, z, a, b),
+        scrape: (e) => this.audio.scrape(e),
       },
       () => this.live(),
     );
     this.audioEffects = new AudioEffects({
-      effect: (kind, strength, x, y, z, seed) => this.audio.effect(kind, strength, x, y, z, seed),
+      effect: (e) => this.audio.effect(e),
       hit: (e) => this.audio.hit(e),
-      scrape: (id, speed, force, x, y, z, a, b) => this.audio.scrape(id, speed, force, x, y, z, a, b),
+      scrape: (e) => this.audio.scrape(e),
     });
     this.uiCues = new UiCues((name) => this.uiSound(name));
     this.trace = new TraceRecorder({
@@ -1843,8 +1844,9 @@ export class CrashEngine extends EngineGarage {
     } else if (!this.derbyMode && !this.race.active && !this.showStack && !this.showLab && !struck(this.clock) && contact && normal && impulse > 0.4) {
       this.beginCinematic(contact, normal, impulse, undefined, w.strongest.wall ? WALL_HIT : CAR_HIT);
     } else if ((this.derbyMode || this.race.active) && contact && normal && impulse > SPARK_MIN_IMPULSE && this.elapsedWall - this.sparkAt > 0.16) {
-      this.sparkAt = this.elapsedWall;
-      this.sparkShower(contact, normal, impulse, this.witness.sees(contact, FX_REACH.sparks));
+      const sees = this.witness.sees(contact, FX_REACH.sparks);
+      if (sees) this.sparkAt = this.elapsedWall;
+      this.sparkShower(contact, normal, impulse, sees);
     }
     this.openWorld.step(dt);
     lap(w.phases, PHASE.rules);

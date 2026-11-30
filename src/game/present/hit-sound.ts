@@ -86,6 +86,28 @@ export interface HitEvent {
   b: SoundMat;
 }
 
+/** One effect sound: its kind (`EFFECT`), strength 0-1, where it sounds, and the draw that picks its variation. */
+export interface EffectEvent {
+  kind: number;
+  strength: number;
+  x: number;
+  y: number;
+  z: number;
+  seed: number;
+}
+
+/** One sliding contact: its id, speed (m/s), press 0-1, where it is, and what slides on what. */
+export interface ScrapeEvent {
+  id: number;
+  speed: number;
+  force: number;
+  x: number;
+  y: number;
+  z: number;
+  a: SoundMat;
+  b: SoundMat;
+}
+
 /** What each material role of the catalog sounds like. */
 const ROLE_MAT: Record<string, SoundMat> = {
   none: "plastic",
@@ -358,8 +380,9 @@ export class HitSound {
     });
   }
 
-  /** One of the game's effect sounds (`EFFECT`) at `strength` 0-1, placed at (x, y, z): its peak is its kind's (`EFFECT_PEAK`) times the strength and the distance's share, so the quiet kinds stay under any hit and never displace one; `seed` picks the variation. */
-  effect(kind: number, strength: number, x: number, y: number, z: number, seed: number): void {
+  /** One of the game's effect sounds (`EFFECT`) at `e.strength` 0-1, placed at (e.x, e.y, e.z): its peak is its kind's (`EFFECT_PEAK`) times the strength and the distance's share, so the quiet kinds stay under any hit and never displace one; `e.seed` picks the variation. Read from the event, so no double crosses the call. */
+  effect(e: EffectEvent): void {
+    const { kind, strength, x, y, z, seed } = e;
     const distance = hypot3(x - this.listenerX, y - this.listenerY, z - this.listenerZ);
     if (distance > HEARD_M) return;
     const peak = EFFECT_PEAK[kind]! * clamp01(strength) * distanceGain(distance);
@@ -423,7 +446,8 @@ export class HitSound {
   }
 
   /** A sliding contact `id`, called every frame it slides; `force` is 0 (no press) to 1 (hard). */
-  scrape(id: number, speed: number, force: number, x: number, y: number, z: number, a: SoundMat, b: SoundMat): void {
+  scrape(e: ScrapeEvent): void {
+    const { id, speed, force, x, y, z, a, b } = e;
     if (id < 0) return;
     const distance = hypot3(x - this.listenerX, y - this.listenerY, z - this.listenerZ);
     const pair = MAT_INDEX[a] * SOUND_MATS.length + MAT_INDEX[b];

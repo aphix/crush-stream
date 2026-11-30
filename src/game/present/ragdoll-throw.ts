@@ -661,7 +661,7 @@ export abstract class RagdollThrower extends RagdollStepper {
     if (r.propsReset) this.tumble?.reset();
     this.ropeReport.command = r.ropeCommand;
     this.ropeReport.floats.set(r.ropes);
-    for (let k = 0; k < r.thuds.length; k += BODY_HIT_FLOATS) this.logBodyHit(r.thuds[k]!, r.thuds[k + 1]!, r.thuds[k + 2]!, r.thuds[k + 3]!, r.thuds[k + 4]!);
+    if (r.thuds !== null) for (let k = 0; k < r.thuds.length; k += BODY_HIT_FLOATS) this.logBodyHit(r.thuds[k]!, r.thuds[k + 1]!, r.thuds[k + 2]!, r.thuds[k + 3]!, r.thuds[k + 4]!);
     for (let k = 0; k < r.props.length; k += PROP_FLOATS) this.tumble?.place(r.props[k]!, _p.fromArray(r.props, k + 1), _q.fromArray(r.props, k + 4));
     for (const ms of r.stepMs) this.stepMs[this.steps++ % STEP_LOG] = ms;
     this.remoteSize.colliders = r.colliders;
