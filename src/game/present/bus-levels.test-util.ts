@@ -78,6 +78,9 @@ function musicStem(seconds: number): Float32Array {
   return out.map((v) => v * scale);
 }
 
+/** An equal-power `PannerNode` sends cos(pi/4) to each channel for a source straight ahead: the engines', tyres', hits' and glass's buses all sit behind one. */
+const PANNER_CENTRE = Math.SQRT1_2;
+
 /** A bus's reference sound: what it is, and its level (peak, and the loudest 400 ms RMS, dBFS) at its default slider, before the master chain. */
 export type BusReading = { bus: string; sound: string; peakDb: number; momentaryDb: number };
 
@@ -89,10 +92,10 @@ export async function busReadings(volumes: Volumes = DEFAULT_VOLUMES): Promise<B
   const median = cues[Math.floor(cues.length / 2)]!;
   const music = musicStem(4);
   return [
-    read("engines", "sedan at full load, 0.25 to 0.95 revs", engine, SAMPLE_RATE, engineBusGain(volumes.engines)),
-    read("tyres", "a full slide and road roar at 22 m/s", realTyres(3), SAMPLE_RATE, busGain(volumes.tyres, BUS_FULL.tyres)),
-    read("hits", "steel on steel at 20 m/s", realHit(20, "steel", "steel"), SAMPLE_RATE, busGain(volumes.crashes, BUS_FULL.hits)),
-    read("glass", "a pane shattering", realHit(PANE_SHATTER_IMPULSE, "glass", "glass"), SAMPLE_RATE, busGain(volumes.glass, BUS_FULL.glass)),
+    read("engines", "sedan at full load, 0.25 to 0.95 revs", engine, SAMPLE_RATE, engineBusGain(volumes.engines) * PANNER_CENTRE),
+    read("tyres", "a full slide and road roar at 22 m/s", realTyres(3), SAMPLE_RATE, busGain(volumes.tyres, BUS_FULL.tyres) * PANNER_CENTRE),
+    read("hits", "steel on steel at 20 m/s", realHit(20, "steel", "steel"), SAMPLE_RATE, busGain(volumes.crashes, BUS_FULL.hits) * PANNER_CENTRE),
+    read("glass", "a pane shattering", realHit(PANE_SHATTER_IMPULSE, "glass", "glass"), SAMPLE_RATE, busGain(volumes.glass, BUS_FULL.glass) * PANNER_CENTRE),
     read("ambient", "the open world's bed at noon", renderBed("openworld", 12, 0, false, 6).l, SAMPLE_RATE, busGain(volumes.world, BUS_FULL.ambient)),
     { ...median, sound: `the median UI cue (${median.sound})` },
     read("music", `music at ${MUSIC_RMS_DB} dBFS RMS`, music, SAMPLE_RATE, musicGain(volumes.music, 1, 1)),

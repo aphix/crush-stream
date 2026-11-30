@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { FRAME_HZ } from "../kernel/constants.ts";
-import { BUS_FULL, busGain, ceilingCurve, DUCK, duckGain, engineBusGain, engineDuck, GLUE_TRIM, HitMix, BELL_FILTER, MASTER_EQ, MASTER_GLUE, MASTER_LIMITER, musicGain, REVERB, reverbImpulse, SEND } from "./audio-mix.ts";
+import { BUS_FULL, busGain, ceilingCurve, DUCK, duckGain, engineBusGain, engineDuck, GLUE_TRIM, HitMix, MASTER_EQ, MASTER_GLUE, MASTER_LIMITER, musicGain, REVERB, reverbImpulse, SEND } from "./audio-mix.ts";
 
 /** Offline model of the game's mix (no browser): the buses' gains and ducks from `audio-mix`, the shared reverb, and the master chain as the browser's compressor behaves, approximated. */
 export const SAMPLE_RATE = 44100;
@@ -150,7 +150,7 @@ function biquad(x: Float32Array, band: (typeof MASTER_EQ)[number]): Float32Array
   if (band.type === "highpass") {
     const alpha = sin / (2 * 10 ** (band.q / 20));
     [b0, b1, b2, a0, a1, a2] = [(1 + cos) / 2, -(1 + cos), (1 + cos) / 2, 1 + alpha, -2 * cos, 1 - alpha];
-  } else if (band.type === BELL_FILTER) {
+  } else if (band.type === "peaking") {
     const alpha = sin / (2 * band.q);
     [b0, b1, b2, a0, a1, a2] = [1 + alpha * a, -2 * cos, 1 - alpha * a, 1 + alpha / a, -2 * cos, 1 - alpha / a];
   } else {

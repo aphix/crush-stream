@@ -119,10 +119,10 @@ describe("given the volume sliders", () => {
     });
   }
 
-  it("when the sliders sit at their defaults, then the buses are hits 0.42, glass 0.665, tyres 0.56, ambient 0.33 and ui 0.18", () => {
-    expect(busGain(TRIM_SLIDER, BUS_FULL.hits)).toBeCloseTo(0.42, 12);
-    expect(busGain(TRIM_SLIDER, BUS_FULL.glass)).toBeCloseTo(0.665, 12);
-    expect(busGain(0.35, BUS_FULL.tyres)).toBeCloseTo(0.56, 12);
+  it("when the sliders sit at their defaults, then the buses are hits 0.48, glass 0.78, tyres 0.595, ambient 0.33 and ui 0.18", () => {
+    expect(busGain(TRIM_SLIDER, BUS_FULL.hits)).toBeCloseTo(0.48, 12);
+    expect(busGain(TRIM_SLIDER, BUS_FULL.glass)).toBeCloseTo(0.78, 12);
+    expect(busGain(0.35, BUS_FULL.tyres)).toBeCloseTo(0.595, 12);
     expect(busGain(TRIM_SLIDER, BUS_FULL.ambient)).toBeCloseTo(0.33, 12);
     expect(busGain(0.25, BUS_FULL.ui)).toBeCloseTo(0.18, 12);
   });

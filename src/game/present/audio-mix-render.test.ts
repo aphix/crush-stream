@@ -91,10 +91,10 @@ describe("given the engine slider at full and at half", () => {
 });
 
 describe("given the worst case: a pile-up, panes shattering, full engines, a slide, a loud bed and music, every slider at 1", () => {
-  it("when it is mixed down, then no output sample passes the -1 dBFS ceiling, the limiter held the peak ahead of the ceiling under full scale, and the short-term loudness is a plausible one", async () => {
+  it("when it is mixed down, then no output sample passes the -1 dBFS ceiling, the limiter alone holds the peak ahead of the ceiling at -1 dBFS or under, and the short-term loudness is a plausible one", async () => {
     const { render } = await worstCase();
     expect(Math.max(peakDb(render.left), peakDb(render.right)), "master peak (dBFS)").toBeLessThanOrEqual(-1);
-    expect(render.preCeilingPeak, "peak ahead of the ceiling").toBeLessThan(1);
+    expect(20 * Math.log10(render.preCeilingPeak), "peak ahead of the ceiling (dBFS)").toBeLessThanOrEqual(-1);
     const lufs = shortTermLufs(render.left, render.right);
     expect(lufs, "short-term loudness (LUFS)").toBeGreaterThan(-20);
     expect(lufs, "short-term loudness (LUFS)").toBeLessThan(-6);

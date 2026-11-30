@@ -28,8 +28,6 @@ export const MASTER_GLUE = { threshold: -12, knee: 12, ratio: 2, attack: 0.02, r
 export const GLUE_TRIM = 0.66;
 export const MASTER_LIMITER = { threshold: -3, knee: 0, ratio: 20, attack: 0.002, release: 0.1 } as const;
 
-/** The biquad type of a bell: the master EQ's low-mid dip and the cabin boom. */
-export const BELL_FILTER = "peaking";
 /** A highpass filter's Q is in dB in Web Audio: a Butterworth (1/sqrt 2) corner, no resonance. */
 const BUTTERWORTH_Q_DB = 20 * Math.log10(Math.SQRT1_2);
 /**
@@ -39,7 +37,7 @@ const BUTTERWORTH_Q_DB = 20 * Math.log10(Math.SQRT1_2);
  */
 export const MASTER_EQ = [
   { type: "highpass", frequency: 28, gain: 0, q: BUTTERWORTH_Q_DB },
-  { type: BELL_FILTER, frequency: 300, gain: -1, q: 0.9 },
+  { type: "peaking", frequency: 300, gain: -1, q: 0.9 },
   { type: "highshelf", frequency: 10000, gain: 0.8, q: 1 },
 ] as const;
 /** The output ceiling: -1 dBFS. */
@@ -53,7 +51,7 @@ const CEILING_KNEE = 0.8;
  * engine bus's slow-mo lowpass. A bus with a reverb send (`SEND`) feeds it off the bus, so its slider at 0 silences the send too.
  */
 export const TRIM_SLIDER = 0.35;
-export const BUS_FULL = { hits: 0.42 / TRIM_SLIDER, glass: 0.665 / TRIM_SLIDER, tyres: 1.6, ambient: 0.33 / TRIM_SLIDER, ui: 0.18 / 0.25 } as const;
+export const BUS_FULL = { hits: 0.48 / TRIM_SLIDER, glass: 0.78 / TRIM_SLIDER, tyres: 1.7, ambient: 0.33 / TRIM_SLIDER, ui: 0.18 / 0.25 } as const;
 
 /** The Tyres default equals the Engines default, and the Glass default equals the Crashes default: each bus's `BUS_FULL` sets its level against its twin's. */
 export const TYRE_DEFAULT = 0.35;
