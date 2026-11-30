@@ -10,10 +10,10 @@ const SLOWMO_FLOOR_HZ = 700;
 const SLOWMO_SPAN_HZ = 19300;
 
 /**
- * The engine bus gain at a full slider: unity. A redline voice peaks near -12 dBFS at unity (`MOTOR_OUTPUT_GAIN`), so a full slider
- * is the loudest a lone engine gets before the master chain; the 0.25 default is x0.25 (-12 dB).
+ * The engine bus gain at a full slider. The engine law plays a voice at most -12 dBFS peak (`MOTOR_OUTPUT_GAIN`) and an idling or cruising one 3-18 dB under it, so the
+ * default slider needs this lift for the player's engine to read at the other buses' level (-29.6 dBFS before the master chain).
  */
-const ENGINE_FULL_GAIN = 1;
+const ENGINE_FULL_GAIN = 2.5;
 
 /** The engine bus gain: the slider (0..1), linear to `ENGINE_FULL_GAIN`. */
 export function engineBusGain(volume: number): number {
@@ -22,11 +22,12 @@ export function engineBusGain(volume: number): number {
 
 /**
  * Master chain: an EQ, then a gentle glue compressor (2:1, wide soft knee), a peak limiter, then a ceiling no sample passes. A browser
- * compressor adds make-up gain (about +3.6 dB for `MASTER_GLUE`), which `GLUE_TRIM` takes back so the glue changes dynamics, not loudness.
+ * compressor adds make-up gain (about +3.6 dB for `MASTER_GLUE`), of which `GLUE_TRIM` takes back 4.7 dB: the master is net 1.1 dB quieter.
  */
 export const MASTER_GLUE = { threshold: -12, knee: 12, ratio: 2, attack: 0.02, release: 0.3 } as const;
-export const GLUE_TRIM = 0.66;
-export const MASTER_LIMITER = { threshold: -3, knee: 0, ratio: 20, attack: 0.002, release: 0.1 } as const;
+/** The trim sits 1.1 dB under the make-up gain's 3.6 (0.66) and the limiter threshold 0.6 dB under -3: the worst case's first transient gets through the limiter's attack, so only less level into it holds the peak under the ceiling. */
+export const GLUE_TRIM = 0.58;
+export const MASTER_LIMITER = { threshold: -3.6, knee: 0, ratio: 20, attack: 0.002, release: 0.1 } as const;
 
 /** A highpass filter's Q is in dB in Web Audio: a Butterworth (1/sqrt 2) corner, no resonance. */
 const BUTTERWORTH_Q_DB = 20 * Math.log10(Math.SQRT1_2);

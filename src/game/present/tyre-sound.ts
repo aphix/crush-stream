@@ -7,7 +7,7 @@ import type { SkidMarks } from "./engine-marks.ts";
 import { distanceGain } from "./hit-synth.ts";
 import { LandingWatch } from "./landing.ts";
 import { DopplerDelay, dopplerDelay, MAX_DOPPLER_DELAY_S } from "./motor-layers.ts";
-import { bandpass, DISTANCE_MODEL, lowpass, MISFIRE_DIP_S, MISFIRE_DIP_SHARE, MISFIRE_RECOVER_TAU_S, PANNING_MODEL, REF_DISTANCE, ROLLOFF_FACTOR, VOICE_MAX_DISTANCE } from "./motor-sound.ts";
+import { bandpass, DISTANCE_MODEL, lowpass, PANNING_MODEL, REF_DISTANCE, RETUNE_DIP_S, RETUNE_DIP_SHARE, RETUNE_RECOVER_TAU_S, ROLLOFF_FACTOR, VOICE_MAX_DISTANCE } from "./motor-sound.ts";
 import { SteadyPositionalAudio } from "./steady-audio.ts";
 
 /** The voices follow the cars at this rate (s), like the engine voices'. */
@@ -142,8 +142,8 @@ class TyreVoice {
       this.line.restart();
     }
     if (!this.line.step(this.delay.delayTime, distance, tick, now)) return;
-    this.mix.gain.setValueAtTime(MISFIRE_DIP_SHARE, now);
-    this.mix.gain.setTargetAtTime(1, now + MISFIRE_DIP_S, MISFIRE_RECOVER_TAU_S);
+    this.mix.gain.setValueAtTime(RETUNE_DIP_SHARE, now);
+    this.mix.gain.setTargetAtTime(1, now + RETUNE_DIP_S, RETUNE_RECOVER_TAU_S);
   }
 
   /** The voice holds no car and is silent: its next car starts its delay over. */

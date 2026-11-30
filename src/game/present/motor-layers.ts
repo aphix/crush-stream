@@ -1,36 +1,13 @@
-import type { DamageStage, VehicleClassId } from "../vehicle/vehicle-classes.ts";
+import type { VehicleClassId } from "../vehicle/vehicle-classes.ts";
 
 /**
- * One class's voice layers on top of the generator (the worklet's `motor-layers.js` reads these by name): the block's firing-locked thump,
- * the load-driven shaping of exhaust and intake, induction whine, off-load pops and the gear-shift thump.
+ * One class's voice layers on top of the kernel (the worklet's `motor-layers.js` reads these by name): induction whine, off-load pops and the
+ * gear-shift thump. What the kernel models itself (load, firing, the block's thump, broken parts) is not a layer.
  */
 export interface DspTone {
-  /** Filled from the class's tuning: cylinders, idle and redline rpm. */
-  cylinders: number;
+  /** Filled from the class's tuning: idle and redline rpm. */
   idleRpm: number;
   redlineRpm: number;
-  /** The block's thump, a resonance every firing strikes: its pitch (Hz), how long it rings (s), its level, and how unevenly the cylinders strike it (0..1: the lump at idle and the low rumble under high revs). */
-  bodyHz: number;
-  bodyTauS: number;
-  bodyGain: number;
-  lope: number;
-  /** Exhaust and intake: gain and saturation drive at no load, and what a full pedal adds to each. */
-  exhaustGain: number;
-  exhaustGainLoad: number;
-  exhaustDrive: number;
-  exhaustDriveLoad: number;
-  intakeGain: number;
-  intakeGainLoad: number;
-  intakeDrive: number;
-  intakeDriveLoad: number;
-  /** The block channel (generator vibration and the shift thump) through the same shaping; the body thump is added after it, clean. */
-  blockDrive: number;
-  blockDriveLoad: number;
-  /** The intake's breath noise at full load. */
-  suckGain: number;
-  /** The exhaust's crack at every firing, harder on the pedal: its level and the pitch of its ring (Hz). */
-  barkGain: number;
-  barkHz: number;
   /** Induction: whine pitch (Hz) at no boost, what full boost adds, the multiple of the crank's frequency it adds, its level, boost lag (s) rising and falling, the blow-off hiss level. */
   whineHz: number;
   whineSpan: number;
@@ -51,30 +28,10 @@ export interface DspTone {
   clickGain: number;
 }
 
-type ClassDsp = Omit<DspTone, "cylinders" | "idleRpm" | "redlineRpm">;
+type ClassDsp = Omit<DspTone, "idleRpm" | "redlineRpm">;
 
-/**
- * A plain engine. The low end is the thump's (40-60 Hz and under, where the generator alone is thin once the revs rise); the shapers stay near linear and the
- * noise layers low, since driven hard they filled 500 Hz-2 kHz with a buzz 10 dB over the bare generator (measured per band against the generator alone).
- */
+/** A plain engine: no induction, the sedan's pops, a mild shift. */
 const BASE: ClassDsp = {
-  bodyHz: 52,
-  bodyTauS: 0.022,
-  bodyGain: 3.6,
-  blockDrive: 1,
-  blockDriveLoad: 0.3,
-  lope: 0.15,
-  exhaustGain: 1,
-  exhaustGainLoad: 0.3,
-  exhaustDrive: 1,
-  exhaustDriveLoad: 0.4,
-  intakeGain: 1,
-  intakeGainLoad: 0.2,
-  intakeDrive: 1,
-  intakeDriveLoad: 0.2,
-  suckGain: 0.15,
-  barkGain: 0.42,
-  barkHz: 650,
   whineHz: 0,
   whineSpan: 0,
   whineCrank: 0,
@@ -92,113 +49,20 @@ const BASE: ClassDsp = {
   clickGain: 0.7,
 };
 
-/** Each class's character on top of `BASE`: the sporty ones pop and whine a little, the heavy ones are deeper, slower and lumpier. */
+/** Each class's character on top of `BASE`: the sporty ones pop and whine a little, the heavy ones are deeper and slower. */
 const CLASS_DSP: Readonly<Record<VehicleClassId, Partial<ClassDsp>>> = {
-  sedan: {},
-  police: { barkGain: 0.5, barkHz: 600, bodyHz: 49, bodyTauS: 0.025, bodyGain: 4, lope: 0.25, burbleRate: 2, popGain: 0.5, liftPops: 2, shiftHz: 70, shiftTauS: 0.09, shiftGain: 5.5, clickGain: 0.8 },
-  muscle: {
-    bodyHz: 41,
-    barkGain: 0.77,
-    barkHz: 450,
-    bodyTauS: 0.03,
-    bodyGain: 4.8,
-    lope: 0.55,
-    exhaustGainLoad: 0.5,
-    suckGain: 0.3,
-    whineCrank: 5.5,
-    whineGain: 0.12,
-    boostRiseS: 0.25,
-    boostFallS: 0.2,
-    burbleRate: 9,
-    popGain: 0.9,
-    popHz: 700,
-    liftPops: 3,
-    shiftHz: 62,
-    shiftTauS: 0.09,
-    shiftGain: 7,
-    clickGain: 1,
-  },
-  truck: {
-    bodyHz: 32,
-    barkGain: 0.63,
-    barkHz: 320,
-    bodyTauS: 0.035,
-    bodyGain: 5.2,
-    lope: 0.35,
-    suckGain: 0.25,
-    whineHz: 700,
-    whineSpan: 900,
-    whineGain: 0.04,
-    boostRiseS: 0.6,
-    boostFallS: 0.5,
-    burbleRate: 0,
-    shiftHz: 50,
-    shiftTauS: 0.14,
-    shiftGain: 9,
-    clickGain: 1.1,
-  },
-  monster: {
-    bodyHz: 27,
-    barkGain: 0.5,
-    barkHz: 260,
-    bodyTauS: 0.04,
-    bodyGain: 5.6,
-    lope: 0.6,
-    exhaustGainLoad: 0.5,
-    intakeGainLoad: 0.8,
-    suckGain: 1,
-    whineCrank: 4,
-    whineGain: 0.18,
-    boostRiseS: 0.4,
-    boostFallS: 0.3,
-    burbleRate: 3.5,
-    popGain: 1.2,
-    popHz: 350,
-    liftPops: 2,
-    shiftHz: 42,
-    shiftTauS: 0.16,
-    shiftGain: 10,
-    clickGain: 0.9,
-  },
-  hatch: {
-    bodyHz: 66,
-    barkGain: 0.35,
-    barkHz: 1000,
-    bodyTauS: 0.018,
-    bodyGain: 2.8,
-    lope: 0.1,
-    whineHz: 1200,
-    whineSpan: 2600,
-    whineGain: 0.08,
-    boostRiseS: 0.45,
-    boostFallS: 0.3,
-    blowoffGain: 0.55,
-    burbleRate: 6,
-    popGain: 0.5,
-    popHz: 1300,
-    liftPops: 3,
-    shiftHz: 100,
-    shiftTauS: 0.06,
-    shiftGain: 3.5,
-    clickGain: 0.8,
-  },
-  suv: { bodyHz: 42, bodyTauS: 0.027, bodyGain: 4, burbleRate: 0, shiftHz: 58, shiftTauS: 0.1, shiftGain: 6, clickGain: 0.6 },
+  sedan: { shiftGain: 11.4, clickGain: 1.59, popGain: 0.91 },
+  police: { burbleRate: 2, popGain: 0.519, liftPops: 2, shiftHz: 70, shiftTauS: 0.09, shiftGain: 6.514, clickGain: 0.9417 },
+  muscle: { whineCrank: 5.5, whineGain: 0.1067, boostRiseS: 0.25, boostFallS: 0.2, burbleRate: 9, popGain: 0.596, popHz: 700, liftPops: 3, shiftHz: 62, shiftTauS: 0.09, shiftGain: 2.386, clickGain: 0.3412 },
+  truck: { whineHz: 700, whineSpan: 900, whineGain: 0.0512, boostRiseS: 0.6, boostFallS: 0.5, burbleRate: 0, shiftHz: 50, shiftTauS: 0.14, shiftGain: 3.286, clickGain: 0.4089, popGain: 0.7795 },
+  monster: { whineCrank: 4, whineGain: 0.1919, boostRiseS: 0.4, boostFallS: 0.3, burbleRate: 3.5, popGain: 1.184, popHz: 350, liftPops: 2, shiftHz: 42, shiftTauS: 0.16, shiftGain: 1.487, clickGain: 0.4455 },
+  hatch: { whineHz: 1200, whineSpan: 2600, whineGain: 0.08, boostRiseS: 0.45, boostFallS: 0.3, blowoffGain: 0.55, burbleRate: 6, popGain: 0.638, popHz: 1300, liftPops: 3, shiftHz: 100, shiftTauS: 0.06, shiftGain: 8.8, clickGain: 2.0 },
+  suv: { burbleRate: 0, shiftHz: 58, shiftTauS: 0.1, shiftGain: 10.2, clickGain: 2.3 },
 };
 
-/** A damaged engine's induction is hurt (a split turbo whines less) and it backfires more; a stalled one is silent anyway. */
-const STAGE_SHARES: Readonly<Record<DamageStage, { whine: number; pops: number }>> = {
-  healthy: { whine: 1, pops: 1 },
-  dented: { whine: 1, pops: 1 },
-  damaged: { whine: 0.5, pops: 1.5 },
-  limping: { whine: 0.2, pops: 2 },
-  dead: { whine: 0, pops: 0 },
-};
-
-/** The class's layers at a damage stage; the generator tuning's cylinders and revs come from the caller. */
-export function dspTone(cls: VehicleClassId, stage: DamageStage, cylinders: number, idleRpm: number, redlineRpm: number): DspTone {
-  const share = STAGE_SHARES[stage];
-  const c = { ...BASE, ...CLASS_DSP[cls] };
-  return { cylinders, idleRpm, redlineRpm, ...c, whineGain: c.whineGain * share.whine, blowoffGain: c.blowoffGain * share.whine, burbleRate: c.burbleRate * share.pops };
+/** The class's layers; the kernel tuning's revs come from the caller. */
+export function dspTone(cls: VehicleClassId, idleRpm: number, redlineRpm: number): DspTone {
+  return { idleRpm, redlineRpm, ...BASE, ...CLASS_DSP[cls] };
 }
 
 /** Which ear the voice is heard from: another car at a distance, the followed car from behind, or from inside its cabin. */
@@ -232,24 +96,34 @@ export function perspectiveFor(isPriority: boolean, firstPerson: boolean): numbe
   return firstPerson ? 2 : 1;
 }
 
-/** The lowpass ceiling falls to this share at each doubling of distance past `AIR_REF_M`, never under `AIR_FLOOR_HZ`: at 70 m, the farthest a car is heard, a car in the recordings has no energy over 1 kHz. */
+/** The lowpass ceiling falls to this share at each doubling of distance from `AIR_REF_M` to `AIR_FAR_M`, then faster to `AIR_FAR_END_HZ` at `AIR_FAR_END_M`, the farthest a car is heard (two lowpass stages in series, 24 dB/oct): there a car in the recordings has no energy over 1 kHz. */
 const AIR_FALLOFF_PER_DOUBLING = 0.4;
 const AIR_REF_M = 8;
-const AIR_FLOOR_HZ = 1100;
+const AIR_FAR_M = 50;
+const AIR_FAR_END_M = 70;
+const AIR_FAR_END_HZ = 660;
 
 /** The lowpass ceiling (Hz) for a car `distance` m from the listener. */
 export function distanceCutoff(distance: number): number {
-  const doublings = Math.log2(Math.max(distance, AIR_REF_M) / AIR_REF_M);
-  return Math.max(AIR_FLOOR_HZ, 20000 * AIR_FALLOFF_PER_DOUBLING ** doublings);
+  const reach = Math.max(distance, AIR_REF_M);
+  const near = 20000 * AIR_FALLOFF_PER_DOUBLING ** Math.log2(Math.min(reach, AIR_FAR_M) / AIR_REF_M);
+  return reach <= AIR_FAR_M ? near : near * (AIR_FAR_END_HZ / near) ** Math.min(1, (reach - AIR_FAR_M) / (AIR_FAR_END_M - AIR_FAR_M));
+}
+
+/** The second lowpass stage's corner (Hz) for a car `distance` m away: open (20 kHz) to `AIR_FAR_M`, then closing geometrically onto `distanceCutoff` by `AIR_FAR_END_M`, so only a car at the edge of hearing loses its highs at 24 dB/oct and a car 20-50 m off keeps the one stage it had. */
+export function farCutoff(distance: number): number {
+  const reach = Math.max(distance, AIR_REF_M);
+  if (reach <= AIR_FAR_M) return 20000;
+  return 20000 * (distanceCutoff(reach) / 20000) ** Math.min(1, (reach - AIR_FAR_M) / (AIR_FAR_END_M - AIR_FAR_M));
 }
 
 /** A far car also loses its lows: the highpass climbs from `HIGHPASS_NEAR_HZ` at `AIR_REF_M` to `HIGHPASS_FAR_HZ` at `HIGHPASS_FAR_M`, the farthest a car is heard (a distant recording keeps 56% of its energy in 250-500 Hz), and stays there. */
 export const HIGHPASS_NEAR_HZ = 10;
-const HIGHPASS_FAR_HZ = 450;
+const HIGHPASS_FAR_HZ = 425;
 const HIGHPASS_FAR_M = 70;
 /** The highpass's resonance (dB): flat (Butterworth) up close, rising to `HIGHPASS_Q_FAR_DB` at the far point, where it stands the 250-500 Hz band up over the 120-250 Hz one a 12 dB/oct slope alone leaves. It rises with the eighth power of the distance's reach, so the peak does not sweep through the low harmonics of a car at mid distance. */
 export const HIGHPASS_Q_NEAR_DB = -3.01;
-const HIGHPASS_Q_FAR_DB = 6;
+const HIGHPASS_Q_FAR_DB = 3;
 const HIGHPASS_Q_POWER = 8;
 
 /** How far along its climb the highpass is at `distance` m: 0 up to `AIR_REF_M`, 1 from `HIGHPASS_FAR_M` on. */

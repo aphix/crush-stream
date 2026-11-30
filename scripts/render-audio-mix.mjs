@@ -19,11 +19,11 @@ const ramp = (t, points) => {
 };
 
 // Engines: the player's sedan and two rivals, the rivals further off.
-const player = await renderEngine("sedan", "healthy", SECONDS, (t) =>
-  ramp(t, [[0, 0.25], [3, 0.25], [3.4, 0.55], [6.5, 0.9], [7, 0.4], [7.6, 0.85], [11.9, 0.95], [12.2, 0.3], [16, 0.3], [16.5, 0.6], [19, 0.9]]),
+const player = await renderEngine("sedan", SECONDS, (t) =>
+  ramp(t, [[0, 0.25], [3, 0.25], [3.4, 0.55], [6.5, 0.9], [7, 0.4], [7.6, 0.85], [11.9, 0.95], [12.2, 0.3], [16, 0.3], [16.5, 0.6], [19, 0.9]]), "chase",
 );
-const rivalA = await renderEngine("muscle", "healthy", SECONDS, (t) => ramp(t, [[0, 0.25], [3, 0.25], [3.6, 0.6], [9, 0.9], [12.1, 0.2], [20, 0.2]]));
-const rivalB = await renderEngine("truck", "healthy", SECONDS, (t) => ramp(t, [[0, 0.25], [3, 0.25], [4, 0.7], [11, 0.85], [12.3, 0.3], [20, 0.5]]));
+const rivalA = await renderEngine("muscle", SECONDS, (t) => ramp(t, [[0, 0.25], [3, 0.25], [3.6, 0.6], [9, 0.9], [12.1, 0.2], [20, 0.2]]));
+const rivalB = await renderEngine("truck", SECONDS, (t) => ramp(t, [[0, 0.25], [3, 0.25], [4, 0.7], [11, 0.85], [12.3, 0.3], [20, 0.5]]));
 const engines = new Float32Array(N);
 for (let i = 0; i < N; i++) engines[i] = (player[i] ?? 0) + 0.45 * (rivalA[i] ?? 0) + 0.35 * (rivalB[i] ?? 0);
 

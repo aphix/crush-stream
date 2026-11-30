@@ -35,6 +35,7 @@
     "sweep": "node --no-warnings scripts/crush-sweep.mjs",
     "bake:env": "node scripts/bake-env.mjs",
     "build:kernel": "node scripts/build-skin-kernel.mjs",
+    "build:engine": "node scripts/build-engine-kernel.mjs",
     "build:motor": "node scripts/build-motor-worklet.mjs",
     "lint": "oxlint"
   },

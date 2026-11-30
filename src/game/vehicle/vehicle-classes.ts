@@ -432,7 +432,7 @@ export function assists(realism: number, out: Assists): Assists {
 
 // --- damage → drivability ---------------------------------------------------
 
-export type DamageStage = "healthy" | "dented" | "damaged" | "limping" | "dead";
+type DamageStage = "healthy" | "dented" | "damaged" | "limping" | "dead";
 
 /** Top speed never drops below this share of the class's until the drivetrain dies. */
 export const LIMP_FLOOR = 0.6;

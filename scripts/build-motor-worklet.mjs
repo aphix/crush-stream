@@ -1,31 +1,31 @@
 #!/usr/bin/env node
 /**
  * Build `public/audio/motor-worklet.js`, the engine-sound worklet the game loads, and the repo commits.
+ * npm run build:motor
  *
- *   npm run build:motor
- *
- * Upstream's prebuilt module (`kernels/motor/engine_sound_generator_worklet_webassembly.js`, MIT, wasm inlined) ends with
- * its stock AudioWorkletProcessor. Everything from that processor's copyright header on is replaced by
- * `kernels/motor/motor-layers.js` (our voice layers) followed by `kernels/motor/motor-processor.js` (no per-block allocation, lazy init,
- * silent fast path). The emscripten part is untouched.
+ * One file: the committed engine kernel (`kernels/engine/engine-kernel.wasm`, base64), the voice layers
+ * (`kernels/motor/motor-layers.js`), then the processor (`kernels/motor/motor-processor.js`). Rebuild the kernel first
+ * (`npm run build:engine`) when its Rust changed.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const PREBUILT = join(ROOT, "kernels/motor/engine_sound_generator_worklet_webassembly.js");
-const LAYERS = join(ROOT, "kernels/motor/motor-layers.js");
-const PROCESSOR = join(ROOT, "kernels/motor/motor-processor.js");
-const OUT = join(ROOT, "public/audio/motor-worklet.js");
-const UPSTREAM_POST_JS =
-  "/*\n * Copyright (c) 2021-2022 Antonio-R1\n * License: https://github.com/Antonio-R1/engine-sound-generator/blob/main/LICENSE | MIT\n */\n\nvar SoundGeneratorWasm = Module;";
 
-const prebuilt = readFileSync(PREBUILT, "utf8");
-const offset = prebuilt.indexOf(UPSTREAM_POST_JS);
-if (offset < 0 || prebuilt.indexOf(UPSTREAM_POST_JS, offset + 1) >= 0) {
-  console.error(`build-motor-worklet: expected exactly one upstream processor header in ${PREBUILT}`);
-  process.exit(1);
+/** The worklet's text for the three sources (the test builds it the same way). */
+export function workletSource(kernel, layers, processor) {
+  return `const ENGINE_KERNEL_B64 = "${kernel.toString("base64")}";\n${layers.replace(/^\n/, "")}${processor.replace(/^\n/, "")}`;
 }
-writeFileSync(OUT, prebuilt.slice(0, offset) + readFileSync(LAYERS, "utf8").replace(/^\n/, "") + readFileSync(PROCESSOR, "utf8").replace(/^\n/, ""));
-console.log(`wrote ${OUT}`);
+
+/** Builds the worklet from the files in the repo. */
+export function buildWorklet() {
+  const read = (path) => readFileSync(join(ROOT, path));
+  return workletSource(read("kernels/engine/engine-kernel.wasm"), read("kernels/motor/motor-layers.js").toString("utf8"), read("kernels/motor/motor-processor.js").toString("utf8"));
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const out = join(ROOT, "public/audio/motor-worklet.js");
+  writeFileSync(out, buildWorklet());
+  console.log(`wrote ${out}`);
+}

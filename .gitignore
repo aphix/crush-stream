@@ -26,3 +26,6 @@ public/music/*.mp3
 
 # The people's source models (README "Credits"): licensed for use in the game, not for passing on; only their bake is committed.
 assets-src/
+
+# Engine kernel build output (the committed engine-kernel.wasm is what the worklet embeds).
+kernels/engine/target

@@ -21,12 +21,12 @@ describe("given the music bus gain (the slider, capped at 0.6, x0.5 trim, under 
   }
 });
 
-describe("given the engine bus gain (the slider, linear to unity: the 0.25 default is x0.25)", () => {
+describe("given the engine bus gain (the slider, linear to its full gain of 2.5: a quarter slider is x0.625)", () => {
   const testCases = [
-    { name: "the default slider", volume: 0.25, expected: 0.25 },
-    { name: "a full slider", volume: 1, expected: 1 },
+    { name: "a quarter slider", volume: 0.25, expected: 0.625 },
+    { name: "a full slider", volume: 1, expected: 2.5 },
     { name: "a muted slider", volume: 0, expected: 0 },
-    { name: "a wild slider is capped", volume: 5, expected: 1 },
+    { name: "a wild slider is capped", volume: 5, expected: 2.5 },
     { name: "a negative slider is floored", volume: -1, expected: 0 },
   ];
   for (const c of testCases) {
