@@ -1,12 +1,13 @@
 import * as THREE from "three";
-import { hypot2 } from "../kernel/physics-core.js";
+import { hypot2, hypot3 } from "../kernel/physics-core.js";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { SURFACE_IDS, SURFACES } from "../world/catalog.ts";
 import { markInk, ROAD, roadHz, roadLevel, SCRUB, scrubWheel, slowRate, squealHz, squealLevel, thudGain, TYRE } from "./audio-mix.ts";
 import type { SkidMarks } from "./engine-marks.ts";
 import { distanceGain } from "./hit-synth.ts";
 import { LandingWatch } from "./landing.ts";
-import { bandpass, DISTANCE_MODEL, lowpass, PANNING_MODEL, REF_DISTANCE, ROLLOFF_FACTOR, VOICE_MAX_DISTANCE } from "./motor-sound.ts";
+import { DopplerDelay, dopplerDelay, MAX_DOPPLER_DELAY_S } from "./motor-layers.ts";
+import { bandpass, DISTANCE_MODEL, lowpass, MISFIRE_DIP_S, MISFIRE_DIP_SHARE, MISFIRE_RECOVER_TAU_S, PANNING_MODEL, REF_DISTANCE, ROLLOFF_FACTOR, VOICE_MAX_DISTANCE } from "./motor-sound.ts";
 
 /** The voices follow the cars at this rate (s), like the engine voices'. */
 const TICK_S = 1 / 30;
@@ -19,8 +20,10 @@ const DROP_M = 0.3;
 const BUFFER_S = 2;
 /** Tyre voices: the focus car's, always, and the loudest others' (a car shoved sideways lays marks and squeals as the player's does). */
 const VOICES = 3;
-/** A voice that is to take another car fades its own out this long (s) first. */
-const HANDOVER_S = 0.1;
+/** A voice that is to take another car fades its own out for this long (s), then holds its line's input silent for the new car's own delay (no car: the longest), so the new car's delay jumps to its distance and reads only silence. */
+const HANDOVER_FADE_S = 0.1;
+/** The longest a handover holds a voice (s); a voice that is handing over has counted `handoverS` down from it. */
+const HANDOVER_S = HANDOVER_FADE_S + MAX_DOPPLER_DELAY_S;
 /** A car whose tyres score under this (level times the distance's gain) is not given a voice. */
 const SCORE_MIN = 0.02;
 /** A car that is not held takes a voice from the car that holds it when it scores this many times as much. */
@@ -35,7 +38,7 @@ const LOOSE_LEVEL = SURFACE_IDS.map((id) => SCRUB.level[id] ?? 0);
 const LOOSE_ROLL = SURFACE_IDS.map((id) => SCRUB.roll[id] ?? 0);
 
 /** One car's tyre levels (0..1 each) as its four wheels read them, and the band centres they ask for. */
-type CarLevels = { squeal: Float64Array; scrub: Float64Array; scrubHz: Float64Array; road: Float64Array; roadSpeed: Float64Array; score: Float64Array };
+type CarLevels = { squeal: Float64Array; scrub: Float64Array; scrubHz: Float64Array; road: Float64Array; roadSpeed: Float64Array; score: Float64Array; away: Float64Array };
 
 /** One tyre voice: a squeal, a scrub and a road roar on one positional source, so each car's tyres sit at that car. */
 class TyreVoice {
@@ -44,6 +47,11 @@ class TyreVoice {
   next = -1;
   handoverS = 0;
   readonly mix: GainNode;
+  /** Delays the mix by the car's distance over the speed of sound (`delayTo`), into the panner. */
+  readonly delay: DelayNode;
+  private readonly line = new DopplerDelay();
+  /** The car the delay was last aimed for (-1: none): a new car starts the line over. */
+  private delayCar = -1;
   readonly positional: THREE.PositionalAudio;
   readonly squeal: GainNode;
   readonly band: BiquadFilterNode;
@@ -59,13 +67,15 @@ class TyreVoice {
 
   constructor(context: AudioContext, bus: AudioNode, listener: THREE.AudioListener, noise: AudioBuffer, index: number) {
     this.mix = context.createGain();
+    this.delay = context.createDelay(MAX_DOPPLER_DELAY_S);
+    this.mix.connect(this.delay);
     this.positional = new THREE.PositionalAudio(listener);
     this.positional.setDistanceModel(DISTANCE_MODEL);
     this.positional.setRefDistance(REF_DISTANCE);
     this.positional.setRolloffFactor(ROLLOFF_FACTOR);
     this.positional.setMaxDistance(VOICE_MAX_DISTANCE);
     this.positional.panner.panningModel = PANNING_MODEL;
-    this.positional.setNodeSource(this.mix);
+    this.positional.setNodeSource(this.delay);
     // The panner's output goes to `bus`, not the listener's own gain: the bus carries the slider.
     this.positional.gain.disconnect();
     this.positional.gain.connect(bus);
@@ -121,6 +131,22 @@ class TyreVoice {
     return [gain, band];
   }
 
+  /** The Doppler delay for car `car` at `distance` m (`DopplerDelay`): its slope is the distance's change, so a car passing by is heard shifted up and then down. A new car jumps the line to its delay; a cut (a camera cut, a respawn) sets it at once under a dip of the mix's gain. */
+  delayTo(car: number, distance: number, tick: number, now: number): void {
+    if (car !== this.delayCar) {
+      this.delayCar = car;
+      this.line.restart();
+    }
+    if (!this.line.step(this.delay.delayTime, distance, tick, now)) return;
+    this.mix.gain.setValueAtTime(MISFIRE_DIP_SHARE, now);
+    this.mix.gain.setTargetAtTime(1, now + MISFIRE_DIP_S, MISFIRE_RECOVER_TAU_S);
+  }
+
+  /** The voice holds no car and is silent: its next car starts its delay over. */
+  forgetCar(): void {
+    this.delayCar = -1;
+  }
+
   /** Aims the voice's levels (0..1 each) and band centres at `now`, every pitch scaled by the slow-time `rate` (`slowRate`). */
   set(now: number, squeal: number, squealHzNow: number, scrub: number, scrubHz: number, road: number, roadHzNow: number, rate: number): void {
     this.squeal.gain.setTargetAtTime(squeal * TYRE.squealGain, now, TYRE.fadeTau);
@@ -168,6 +194,7 @@ export class TyreSound {
       road: new Float64Array(maxCars),
       roadSpeed: new Float64Array(maxCars),
       score: new Float64Array(maxCars),
+      away: new Float64Array(maxCars),
     };
   }
 
@@ -199,7 +226,12 @@ export class TyreSound {
     for (let c = 0; c < n; c++) this.measure(c, cars[c]!, wheels, cars[c] === priority, eye[12]!, eye[13]!, eye[14]!);
     this.assign(n, priority === null ? -1 : cars.indexOf(priority), tick);
     const now = this.context.currentTime;
-    for (let v = 0; v < VOICES; v++) this.aim(this.voices[v]!, cars, n, now);
+    for (let v = 0; v < VOICES; v++) {
+      const voice = this.voices[v]!;
+      // A voice that just took a car is placed at it before it is aimed: its delay jumps to the distance it reads from its place.
+      if (voice.car >= 0 && voice.car < cars.length) this.place(voice, cars[voice.car]!, firstPerson && cars[voice.car] === priority, camera);
+      this.aim(voice, cars, n, tick, now, eye);
+    }
   }
 
   /** Car `c`'s levels from its four wheel slots, and the score it competes for a voice with: its tyres' loudness times the distance's gain, 0 beyond the engines' range (the focus car is exempt). */
@@ -234,11 +266,12 @@ export class TyreSound {
     l.roadSpeed[c] = speed;
     const p = car.group.position;
     const away = Math.sqrt((p.x - ex) * (p.x - ex) + (p.y - ey) * (p.y - ey) + (p.z - ez) * (p.z - ez));
+    l.away[c] = away;
     const loudness = l.squeal[c]! + SCRUB_WEIGHT * l.scrub[c]! + ROAD_WEIGHT * l.road[c]!;
     l.score[c] = focus ? 1 : away > VOICE_MAX_DISTANCE ? 0 : loudness * distanceGain(away);
   }
 
-  /** Hands voice 0 to the focus car (`focus`, its index among the cars; -1: none) and the others to the highest scoring other cars, each only after its voice has faded out `HANDOVER_S`. */
+  /** Hands voice 0 to the focus car (`focus`, its index among the cars; -1: none) and the others to the highest scoring other cars, each only after its voice has faded out `HANDOVER_FADE_S` and held silent for the new car's own delay. */
   private assign(n: number, focus: number, tick: number): void {
     const l = this.levels;
     for (let v = 0; v < VOICES; v++) {
@@ -263,7 +296,8 @@ export class TyreSound {
       } else {
         voice.next = want;
         voice.handoverS -= tick;
-        if (voice.handoverS <= 0) {
+        // The line need only stay silent for the new car's own delay (a followed car sits metres off), not the longest one: the fade, that delay, and up to a tick.
+        if (HANDOVER_S - voice.handoverS >= HANDOVER_FADE_S + (want >= 0 ? dopplerDelay(l.away[want]!) : MAX_DOPPLER_DELAY_S)) {
           voice.car = want;
           voice.next = -1;
         }
@@ -277,16 +311,20 @@ export class TyreSound {
     return false;
   }
 
-  /** Aims `voice` at the levels of the car it holds; a voice with no car, or one about to hand over, fades out. */
-  private aim(voice: TyreVoice, cars: readonly DeformableCar[], n: number, now: number): void {
+  /** Aims `voice` at the levels of the car it holds; a voice with no car, or one about to hand over, fades out. The focus voice rides the camera and is delayed by its real distance from it. */
+  private aim(voice: TyreVoice, cars: readonly DeformableCar[], n: number, tick: number, now: number, eye: ArrayLike<number>): void {
     const c = voice.car;
     const l = this.levels;
     if (c < 0 || c >= n || voice.handoverS < HANDOVER_S) {
       voice.set(now, 0, TYRE.hzSlide, 0, 0, 0, ROAD.hzLow, this.rate);
+      // Fading out to hand over, the delay stays where it is (moving it would cut the sound still heard); it moves once the new car is taken.
+      if (c < 0 || c >= n) voice.forgetCar();
       return;
     }
     const d = cars[c]!.drive;
     voice.set(now, l.squeal[c]!, squealHz(d.slide, d.lock, d.spin), l.scrub[c]!, l.scrubHz[c]!, l.road[c]!, roadHz(l.roadSpeed[c]!), this.rate);
+    const at = voice.positional.position;
+    voice.delayTo(c, hypot3(at.x - eye[12]!, at.y - eye[13]!, at.z - eye[14]!), tick, now);
   }
 
   /** The voice's place: on the listener when its car is the one seen from its cabin, else at the car's rear axle at the road. */
