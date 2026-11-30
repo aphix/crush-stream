@@ -78,8 +78,8 @@ export const BUS_FULL = { hits: 0.48 / TRIM_SLIDER, glass: 0.78 / TRIM_SLIDER, t
 /** The seven sound sliders, each 0..1: one bus a kind of sound. */
 export type Volumes = { music: number; engines: number; tyres: number; crashes: number; glass: number; world: number; interface: number };
 
-/** The sliders as a new game has them: the owner's balance from the earlier build (crashes 0.35, glass 0.25, world 0.20, interface 0.25) raised 0.8 dB for the quieter master; engines and tyres sit 3 dB over it; music is where the Calm station's quiet passages are heard (`bus-levels.test.ts`). */
-export const DEFAULT_VOLUMES: Volumes = { music: 0.6, engines: 0.48, tyres: 0.54, crashes: 0.38, glass: 0.27, world: 0.22, interface: 0.27 };
+/** The sliders as a new game has them: the owner's balance from the earlier build (crashes 0.35, glass 0.25, world 0.20, interface 0.25) raised 0.8 dB for the quieter master; engines and tyres sit 3 dB over it; music splits the difference between the Calm station's quiet passages level with the crashes and its median level with the engine, under the engine's duck (`bus-levels.test.ts`). */
+export const DEFAULT_VOLUMES: Volumes = { music: 0.55, engines: 0.48, tyres: 0.54, crashes: 0.38, glass: 0.27, world: 0.22, interface: 0.27 };
 
 /** A bus's gain: its slider (0..1, clamped) times its full gain. */
 export function busGain(volume: number, full: number): number {

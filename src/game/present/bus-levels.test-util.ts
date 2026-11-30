@@ -1,4 +1,4 @@
-import { ROAD, roadHz, roadLevel, TYRE, VOICES, BUS_FULL, busGain, DEFAULT_VOLUMES, engineBusGain, musicGain, type Volumes } from "./audio-mix.ts";
+import { ROAD, roadHz, roadLevel, TYRE, VOICES, BUS_FULL, busGain, DEFAULT_VOLUMES, engineBusGain, engineDuck, musicGain, type Volumes } from "./audio-mix.ts";
 import { renderBed } from "./ambient-render.test-util.ts";
 import { HitSound } from "./hit-sound.ts";
 import { FakeContext, FakeNode, mixRecording } from "./hit-sound.test-util.ts";
@@ -74,10 +74,13 @@ const PANNER_CENTRE = Math.SQRT1_2;
 /** A bus's reference sound: what it is, its level (peak, and the loudest 400 ms RMS, dBFS) at its default slider before the master chain, and the sound itself (`samples` at `rate`, scaled by `gain` to that level). */
 export type BusReading = { bus: string; sound: string; peakDb: number; momentaryDb: number; samples: Float32Array; rate: number; gain: number };
 
-/** Each bus's reference sound at `volumes`: the player's sedan at full load, a 20 m/s steel crash, a pane shattering, a full slide with road roar, the open world's bed, the median UI cue, and the stand-in music. */
+/** The player's engine level (load x revs) at the engine reading's loudest moment: full load at the ramp's top revs (0.25 + 0.7). */
+const ENGINE_READ_LEVEL = 0.95;
+
+/** Each bus's reference sound at `volumes`: the player's sedan at full load, a 20 m/s steel crash, a pane shattering, a full slide with road roar, the open world's bed, the median UI cue, and the stand-in music under the duck the player's engine puts on it at that moment (`engineDuck`), as the game plays them together. */
 export async function busReadings(volumes: Volumes = DEFAULT_VOLUMES): Promise<BusReading[]> {
   const read = (bus: string, sound: string, x: Float32Array, rate: number, gain: number): BusReading => ({ bus, sound, peakDb: peakDb(x, gain), momentaryDb: momentaryDb(x, rate) + dbOf(gain), samples: x, rate, gain });
-  const engine = await renderEngine("sedan", 4, (t) => 0.25 + (0.7 * t) / 4, "chase");
+  const engine = await renderEngine("sedan", 4, (t) => 0.25 + ((ENGINE_READ_LEVEL - 0.25) * t) / 4, "chase");
   const cues = UI_NAMES.map((name) => read("ui", name, renderUi(name), UI_RATE, busGain(volumes.interface, BUS_FULL.ui))).sort((a, b) => a.momentaryDb - b.momentaryDb);
   const median = cues[Math.floor(cues.length / 2)]!;
   const music = musicStem(4, MUSIC_RMS_DB);
@@ -88,7 +91,7 @@ export async function busReadings(volumes: Volumes = DEFAULT_VOLUMES): Promise<B
     read("glass", "a pane shattering", await realHit(PANE_SHATTER_IMPULSE, "glass", "glass"), SAMPLE_RATE, busGain(volumes.glass, BUS_FULL.glass) * PANNER_CENTRE),
     read("ambient", "the open world's bed at noon", renderBed("openworld", 12, 0, false, 6).l, SAMPLE_RATE, busGain(volumes.world, BUS_FULL.ambient)),
     { ...median, sound: `the median UI cue (${median.sound})` },
-    read("music", `music at ${MUSIC_RMS_DB} dBFS RMS`, music, SAMPLE_RATE, musicGain(volumes.music, 1, 1)),
+    read("music", `music at ${MUSIC_RMS_DB} dBFS RMS under the engine's duck`, music, SAMPLE_RATE, musicGain(volumes.music, engineDuck(ENGINE_READ_LEVEL), 1)),
   ];
 }
 
