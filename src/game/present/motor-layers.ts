@@ -277,10 +277,10 @@ export function dopplerDelay(distance: number): number {
   return Math.min(MAX_DOPPLER_DELAY_S, distance / SPEED_OF_SOUND);
 }
 
-/** The fastest a delay moves (s per s) as real motion: a car closing at 30 m/s moves it 0.09. A step of more than this per tick is a cut (a respawn, a camera cut, a car newly followed): no car makes it, and gliding through it would bend the pitch by a third for half a second. */
-const DELAY_SLEW = 0.3;
+/** A delay step faster than this (s per s, a 300 m/s closing speed) in one tick is a cut (a respawn, a camera cut, a car newly followed): no car makes it, while two cars at 55 m/s head-on past a moving camera stay well under it and ramp at their real rate. */
+const CUT_RATE = 300 / SPEED_OF_SOUND;
 
-/** One voice's delay line, driven a tick at a time: the line's `delayTime` ramps to the distance's delay over each tick, and a cut (a step over `DELAY_SLEW` a second) sets it at once, which `step` reports so the owner can dip its gain over the click. A line that takes a new source (`restart`) also sets straight to its target delay: its owner holds the line's input silent for the new car's delay first, so the jump reads only silence and the new car arrives `delay` late, as sound does. Remembers what it last wrote so a ramp is anchored where it began and a delay that did not move writes nothing. */
+/** One voice's delay line, driven a tick at a time: the line's `delayTime` ramps to the distance's delay over each tick, and a cut (a step over `CUT_RATE` a second) sets it at once, which `step` reports so the owner can dip its gain over the click. A line that takes a new source (`restart`) also sets straight to its target delay: its owner holds the line's input silent for the new car's delay first, so the jump reads only silence and the new car arrives `delay` late, as sound does. Remembers what it last wrote so a ramp is anchored where it began and a delay that did not move writes nothing. */
 export class DopplerDelay {
   private last = 0;
   /** The audio time the last write ends at; negative: the line starts over. */
@@ -301,7 +301,7 @@ export class DopplerDelay {
       return false;
     }
     if (want === this.last) return false;
-    const cut = Math.abs(want - this.last) > DELAY_SLEW * tick;
+    const cut = Math.abs(want - this.last) > CUT_RATE * tick;
     if (cut) {
       // A write at or before the ramp still pending would make it ramp back from here.
       if (this.end > now) param.cancelScheduledValues(now);

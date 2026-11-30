@@ -58,8 +58,8 @@ function airVoice(): Air {
   return { high, delay, node: standIn<Voice>({ high, delay }) };
 }
 
-/** The delay line's slew: the fastest its delay moves (s per s). Pins `DELAY_SLEW` in motor-layers. */
-const SLEW = 0.3;
+/** The fastest a delay moves (s per s) before a step is a cut: a 300 m/s closing speed. Pins `CUT_RATE` in motor-layers. */
+const CUT_RATE = 300 / SPEED_OF_SOUND;
 
 /** `ticks` ticks from tick `from` of `sound` driving slot 0's `air` for a car `meters` m away (`other` false: the followed car). */
 function drive(sound: MotorSound, air: Air, from: number, ticks: number, meters: number, other = true): void {
@@ -156,20 +156,20 @@ describe("given the delay a voice's distance asks of it", () => {
     expect(slopeRange(calls, 0, 31 * TICK_S), "the delay's slope (read rate 1 - slope)").toEqual({ min: 0, max: 0 });
   });
 
-  it("when a car closes at 100 m/s (3.33 m a tick) from 80 m, then its delay ramps with it tick by tick, never faster than the slew, and no tick is a cut; at 3.6 m a tick it is a cut", () => {
+  it("when a car closes at 120 m/s (4 m a tick) from 80 m, then its delay ramps with it tick by tick at its real rate and no tick is a cut or dips; at 11 m a tick (330 m/s) it is a cut", () => {
     const sound = new MotorSound(1);
     const air = airVoice();
     const calls = air.delay.delayTime.calls;
-    const step = 100 * TICK_S;
+    const step = 120 * TICK_S;
     let cuts = 0;
-    for (let k = 0; k < 20; k++) if (sound["driveAir"](0, air.node, true, (80 - step * k) ** 2, TICK_S, k * TICK_S)) cuts++;
+    for (let k = 0; k < 15; k++) if (sound["driveAir"](0, air.node, true, (80 - step * k) ** 2, TICK_S, k * TICK_S)) cuts++;
     expect(cuts, "ticks reported as a cut").toBe(0);
     expect(calls[0], "the start").toEqual({ kind: "set", value: 80 / SPEED_OF_SOUND, at: 0 });
-    expect(calls.filter((c) => c.kind === "ramp").length, "a ramp each tick after the first").toBe(19);
-    const { min, max } = slopeRange(calls, 0, 20 * TICK_S);
-    expect(min, "the steepest fall").toBeGreaterThanOrEqual(-SLEW - 1e-6);
-    expect(max, "the steepest climb").toBeLessThanOrEqual(SLEW + 1e-6);
-    expect(sound["driveAir"](0, air.node, true, (80 - step * 19 - 3.6) ** 2, TICK_S, 20 * TICK_S), "3.6 m in a tick is a cut").toBe(true);
+    expect(calls.filter((c) => c.kind === "ramp").length, "a ramp each tick after the first").toBe(14);
+    const { min, max } = slopeRange(calls, 0, 15 * TICK_S);
+    expect(min, "the delay falls at the car's own rate").toBeCloseTo(-120 / SPEED_OF_SOUND, 6);
+    expect(max, "the steepest climb").toBeLessThanOrEqual(CUT_RATE + 1e-6);
+    expect(sound["driveAir"](0, air.node, true, (80 - step * 14 - 11) ** 2, TICK_S, 15 * TICK_S), "11 m in a tick is a cut").toBe(true);
   });
 
   it("when a car 40 m away becomes the followed car, then its delay is set to its camera distance at once, with no ramp, and the voice is told it was a cut", () => {
