@@ -160,6 +160,8 @@ export type CarRecord = {
   stopped: number;
   /** Race time the police busted this car (`BUST`; it is then DNF, or out in a no-reset race), null when not. */
   bustedAt: number | null;
+  /** The pedal (0-1, tenths) its driver holds on the grid or in the countdown: set only on the race message's rows (`RaceDirector.snapshot`), so a guest can rev the car's dial and voice (`gridRev`). Not session state: in no digest, clip or saved highlight. Absent: idle. */
+  rev?: number;
 };
 
 export type RaceEvent =

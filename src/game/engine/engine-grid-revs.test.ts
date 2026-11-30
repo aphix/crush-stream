@@ -158,7 +158,7 @@ describe("given the real engine in a race on the oval, the player's car held on 
     expect(car.velocity.length(), "the car's speed a quarter second after green (m/s)").toBeGreaterThan(3);
   });
 
-  // mutation: sed -i '/^        if (this.net.client) this.easeOwnGridRev(simDt);/d' src/game/engine/engine.ts
+  // mutation: sed -i '/^        if (this.net.client) this.easeGridRevs(simDt);/d' src/game/engine/engine.ts
   it("when this machine is a guest and its gas is held for half a second of the countdown, then its own car's dial reads at least 0.7 from the local pedal with no snapshot carrying it, and a rival's car stays at idle", () => {
     intoCountdown(0.2);
     const net = rig.engine["net"];
@@ -175,6 +175,36 @@ describe("given the real engine in a race on the oval, the player's car held on 
       expect(rival.gridRev, "a car it draws of another").toBe(0);
     } finally {
       Object.defineProperty(net, "role", { value: "off", configurable: true, writable: true });
+    }
+  });
+
+  // mutation: sed -i 's/pedal = i !== own ? this.race.heardPedal(i) : /pedal = i !== own ? 0 : /' src/game/engine/engine.ts
+  it("when this machine is a guest and the host's race rows say a rival holds its pedal, then the rival's dial and voice rev past 0.7 within half a second, and drop back after the pedal is let go", () => {
+    intoCountdown(0.2);
+    const net = rig.engine["net"];
+    const rival = rig.cars()[1]!;
+    const heard = revListener();
+    rival.gridRev = 0;
+    const idleVoice = heard(rival);
+    const hostRow = (pedal: number) => {
+      const snap = race().snapshot()!;
+      for (const row of snap.cars) row.rev = row.id === 1 ? pedal : 0;
+      race().applySnapshot(snap, race().self);
+    };
+    Object.defineProperty(net, "role", { value: "client", configurable: true, writable: true });
+    net["car"] = race().self;
+    try {
+      hostRow(1);
+      rig.run(REV_S);
+      expect(race().phase, "still counting down").toBe("countdown");
+      expect(rival.gridRev, "the rival's revs under its held pedal").toBeGreaterThanOrEqual(REVVED_AT_LEAST);
+      expect(heard(rival), "its engine voice's rpm under it").toBeGreaterThan(idleVoice * 3);
+      hostRow(0);
+      rig.run(1);
+      expect(rival.gridRev, "the rival's revs a second after its pedal is let go").toBeLessThanOrEqual(FALLEN_AT_MOST);
+    } finally {
+      Object.defineProperty(net, "role", { value: "off", configurable: true, writable: true });
+      race().mirrored = false;
     }
   });
 });
