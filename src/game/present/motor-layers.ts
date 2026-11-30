@@ -52,10 +52,10 @@ const BASE: ClassDsp = {
 /** Each class's character on top of `BASE`: the sporty ones pop and whine a little, the heavy ones are deeper and slower. */
 const CLASS_DSP: Readonly<Record<VehicleClassId, Partial<ClassDsp>>> = {
   sedan: { shiftGain: 11.4, clickGain: 1.59, popGain: 0.91 },
-  police: { burbleRate: 2, popGain: 0.4811, liftPops: 2, shiftHz: 70, shiftTauS: 0.09, shiftGain: 6.65, clickGain: 0.9614 },
-  muscle: { whineCrank: 5.5, whineGain: 0.1158, boostRiseS: 0.25, boostFallS: 0.2, burbleRate: 9, popGain: 0.7815, popHz: 700, liftPops: 3, shiftHz: 62, shiftTauS: 0.09, shiftGain: 2.765, clickGain: 0.3955 },
-  truck: { whineHz: 700, whineSpan: 900, whineGain: 0.0512, boostRiseS: 0.6, boostFallS: 0.5, burbleRate: 0, shiftHz: 50, shiftTauS: 0.14, shiftGain: 5.115, clickGain: 0.6365, popGain: 0.9117 },
-  monster: { whineCrank: 4, whineGain: 0.1816, boostRiseS: 0.4, boostFallS: 0.3, burbleRate: 3.5, popGain: 1.206, popHz: 350, liftPops: 2, shiftHz: 42, shiftTauS: 0.16, shiftGain: 1.907, clickGain: 0.5715 },
+  police: { burbleRate: 2, popGain: 0.519, liftPops: 2, shiftHz: 70, shiftTauS: 0.09, shiftGain: 6.514, clickGain: 0.9417 },
+  muscle: { whineCrank: 5.5, whineGain: 0.1067, boostRiseS: 0.25, boostFallS: 0.2, burbleRate: 9, popGain: 0.596, popHz: 700, liftPops: 3, shiftHz: 62, shiftTauS: 0.09, shiftGain: 2.386, clickGain: 0.3412 },
+  truck: { whineHz: 700, whineSpan: 900, whineGain: 0.0512, boostRiseS: 0.6, boostFallS: 0.5, burbleRate: 0, shiftHz: 50, shiftTauS: 0.14, shiftGain: 3.286, clickGain: 0.4089, popGain: 0.7795 },
+  monster: { whineCrank: 4, whineGain: 0.1919, boostRiseS: 0.4, boostFallS: 0.3, burbleRate: 3.5, popGain: 1.184, popHz: 350, liftPops: 2, shiftHz: 42, shiftTauS: 0.16, shiftGain: 1.487, clickGain: 0.4455 },
   hatch: { whineHz: 1200, whineSpan: 2600, whineGain: 0.08, boostRiseS: 0.45, boostFallS: 0.3, blowoffGain: 0.55, burbleRate: 6, popGain: 0.638, popHz: 1300, liftPops: 3, shiftHz: 100, shiftTauS: 0.06, shiftGain: 8.8, clickGain: 2.0 },
   suv: { burbleRate: 0, shiftHz: 58, shiftTauS: 0.1, shiftGain: 10.2, clickGain: 2.3 },
 };

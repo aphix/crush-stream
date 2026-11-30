@@ -206,10 +206,24 @@ describe("given the kernel tuning of each class at 48 kHz and 96 kHz", () => {
   });
 });
 
+/** The block's strike of each cylinder at `load`, as the kernel makes it (`kernels/engine/src/lib.rs`: 1 - body_imbalance - load x body_low, never under 0): the cylinders' own pattern, a lope at the cycle rate, and the load's low pattern. */
+function strikeFactors(cfg: number[], load: number): number[] {
+  const cylinders = cfg[KERNEL_CFG.cylinders]!;
+  const order = cylinders === 8 ? 1 : 2;
+  const first = Math.min(1, Math.max(0, cfg[KERNEL_CFG.bodyLowMix]!));
+  return Array.from({ length: cylinders }, (_, k) => {
+    const angle = (2 * Math.PI * k) / cylinders;
+    const lope = cfg[KERNEL_CFG.bodyLope]! * 0.5 * (1 + Math.cos(order * angle + 1.1));
+    const low = cfg[KERNEL_CFG.bodyLow]! * 0.5 * (1 + first * Math.cos(angle + 0.7) + (1 - first) * Math.cos(2 * angle + 1.9));
+    return Math.max(0, 1 - lope - load * low);
+  });
+}
+
 describe("given the block's strikes of each class", () => {
   for (const cls of VEHICLE_CLASS_IDS) {
-    it(`when ${cls} is tuned, then no healthy cylinder strikes the block under 0.6 of the strongest (a lope at the cycle rate is a dead cylinder's signature)`, () => {
-      expect(cfgOf(cls)[KERNEL_CFG.bodyLope]).toBeLessThanOrEqual(0.4);
+    it(`when ${cls} is tuned, then at idle (no load) no healthy cylinder strikes the block under 0.6 of the strongest (a lope at the cycle rate is a dead cylinder's signature)`, () => {
+      const strikes = strikeFactors(cfgOf(cls), 0);
+      expect(Math.min(...strikes) / Math.max(...strikes), `${cls} weakest strike over the strongest at idle`).toBeGreaterThanOrEqual(0.6);
     });
   }
 });

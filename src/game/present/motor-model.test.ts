@@ -231,7 +231,7 @@ describe("given the muscle's idle", () => {
     return 10 * Math.log10(odd / firing);
   }
 
-  it("when the cross-plane V8 idles off the pedal, then the half orders of its uneven bank pulses stand within 8 dB of its firing line, and the inline four's stand 12 dB under", async () => {
+  it("when the cross-plane V8 idles off the pedal, then its idle lope's half orders (the block channel's, from the cylinders' uneven idle strikes) stand within 8 dB of its firing line, and the inline four's stand 12 dB under", async () => {
     expect(await halfOrders("muscle", 0), "muscle (dB under the firing line)").toBeGreaterThan(-8);
     expect(await halfOrders("sedan", 0), "sedan (dB under the firing line)").toBeLessThan(-12);
   });
@@ -285,18 +285,19 @@ describe("given each class at its redline on full load, the top end that was obn
 
 /** How far (dB) under the shipped voice's share a class's model may fall in that band: render-to-render noise only. */
 const SMALL_SPEAKER_TOLERANCE_DB = 0.5;
-/** How far (dB) over the shipped voice's share it may stand at mid revs: a midrange that fills in is not beef (it also dilutes the low end). */
+/** A fence, not a derived bound: how far (dB) over the shipped voice's share a light class's 150 Hz-1.5 kHz may stand at mid revs (the fit sits well under it). The heavy classes are judged by their low-to-mid balance instead. */
 const MID_BAND_OVER_DB = 8;
+const HEAVY_CLASSES = ["police", "muscle", "truck", "monster"] as const;
 const BAND_PLANS = [{ name: "idle", rev: REV_IDLE, load: 0 }, { name: "mid revs", rev: 0.5, load: 0.7 }, { name: "redline", rev: 1, load: 1 }] as const;
 
 describe("given a small speaker that plays only 150 Hz to 1.5 kHz", () => {
   for (const cls of VEHICLE_CLASS_IDS) {
-    it(`when the ${cls} idles, runs at mid revs and load and revs to its redline, then its energy between 150 Hz and 1.5 kHz, level-matched, is within ${SMALL_SPEAKER_TOLERANCE_DB} dB of the shipped voice's or above it, and at mid revs no more than ${MID_BAND_OVER_DB} dB over it`, async () => {
+    it(`when the ${cls} idles, runs at mid revs and load and revs to its redline, then its energy between 150 Hz and 1.5 kHz, level-matched, is within ${SMALL_SPEAKER_TOLERANCE_DB} dB of the shipped voice's or above it${(HEAVY_CLASSES as readonly VehicleClassId[]).includes(cls) ? "" : `, and at mid revs no more than ${MID_BAND_OVER_DB} dB over it`}`, async () => {
       for (const [at, plan] of BAND_PLANS.entries()) {
         const x = await renderVoice(cls, BLOCKS, () => ({ rev: plan.rev, load: plan.load }));
         const dbUnder = 10 * Math.log10(energyShare(x, 150, 1500) / SHIPPED_BAND_SHARES[cls][at]!);
         expect(dbUnder, `${cls} ${plan.name}: share of 150 Hz-1.5 kHz against the shipped voice's (dB)`).toBeGreaterThanOrEqual(-SMALL_SPEAKER_TOLERANCE_DB);
-        if (at === 1) expect(dbUnder, `${cls} ${plan.name}: share of 150 Hz-1.5 kHz over the shipped voice's (dB)`).toBeLessThanOrEqual(MID_BAND_OVER_DB);
+        if (at === 1 && !(HEAVY_CLASSES as readonly VehicleClassId[]).includes(cls)) expect(dbUnder, `${cls} ${plan.name}: share of 150 Hz-1.5 kHz over the shipped voice's (dB)`).toBeLessThanOrEqual(MID_BAND_OVER_DB);
       }
     });
   }
@@ -313,7 +314,7 @@ const LOW_END_TOLERANCE_DB = 3;
 const LOW_END_PLANS = [{ name: "idles off the pedal", rev: REV_IDLE, load: 0 }, { name: "runs at mid revs and load", rev: 0.5, load: 0.7 }, { name: "runs at its redline", rev: 1, load: 1 }] as const;
 
 describe("given the heavy classes, whose beef is their low end", () => {
-  for (const cls of ["police", "muscle", "truck", "monster"] as const) {
+  for (const cls of HEAVY_CLASSES) {
     for (const [at, plan] of LOW_END_PLANS.entries()) {
       it(`when the ${cls} ${plan.name}, then its energy between 28 and 65 Hz, level-matched, is within ${LOW_END_TOLERANCE_DB} dB of the shipped voice's or above it`, async () => {
         const x = await renderVoice(cls, BLOCKS, () => plan);
@@ -321,6 +322,12 @@ describe("given the heavy classes, whose beef is their low end", () => {
         expect(dbUnder, `${cls} ${plan.name}: share of 28-65 Hz against the shipped voice's (dB)`).toBeGreaterThanOrEqual(-LOW_END_TOLERANCE_DB);
       });
     }
+    it(`when the ${cls} runs at mid revs and load, then its low-to-mid balance (share in 28-65 Hz over share in 150 Hz-1.5 kHz) is within ${LOW_END_TOLERANCE_DB} dB of the shipped voice's or above it: beefy means low`, async () => {
+      const x = await renderVoice(cls, BLOCKS, () => LOW_END_PLANS[1]);
+      const shipped = SHIPPED_LOW_SHARES[cls][1] / SHIPPED_BAND_SHARES[cls][1]!;
+      const dbUnder = 10 * Math.log10(energyShare(x, 28, 65) / energyShare(x, 150, 1500) / shipped);
+      expect(dbUnder, `${cls} mid revs: low-to-mid balance against the shipped voice's (dB)`).toBeGreaterThanOrEqual(-LOW_END_TOLERANCE_DB);
+    });
   }
 });
 
