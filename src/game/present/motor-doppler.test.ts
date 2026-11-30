@@ -312,7 +312,7 @@ describe("given the delay a voice's distance asks of it", () => {
   });
 
   /** A sedan at a standstill as `driveVoice` reads it. */
-  const sedan = standIn<DeformableCar>({ style: { id: "sedan" }, velocity: { x: 0, z: 0 }, fwdFlat: { x: 0, z: 1 }, crashed: false, drive: { spinSpeed: 0, throttle: 0, boostK: 0 }, deform: { drivetrainAlive: true, drivetrainHealth: 1, wheelsOn: 4, impactInward: { x: 0 } } });
+  const sedan = standIn<DeformableCar>({ style: { id: "sedan" }, velocity: { x: 0, z: 0 }, fwdFlat: { x: 0, z: 1 }, crashed: false, gridRev: 0, drive: { spinSpeed: 0, throttle: 0, boostK: 0 }, deform: { drivetrainAlive: true, drivetrainHealth: 1, wheelsOn: 4, impactInward: { x: 0 } } });
 
   /** The gain writes of a voice driven three ticks at `first` m then at `second` m from the camera (other car). */
   function gainWritesAcross(first: number, second: number): RecordedParam["calls"] {

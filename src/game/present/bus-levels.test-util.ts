@@ -46,11 +46,11 @@ export function peakDb(x: Float32Array, gain = 1): number {
   return dbOf(peak * gain);
 }
 
-/** One hit of `a` on `b` at `impulse` m/s, 4 m from the listener, as the real `HitSound` voices it, resampled to `SAMPLE_RATE`: before any bus. */
-export function realHit(impulse: number, a: "steel" | "fibreglass" | "glass", b: "steel" | "fibreglass" | "glass"): Float32Array {
+/** One hit of `a` on `b` at `impulse` m/s, 4 m from the listener, as the real `HitSound` voices it, resampled to `SAMPLE_RATE`: before any bus. The bank renders off the frames (a node has no worker: a timer task a job), so this waits for it. */
+export async function realHit(impulse: number, a: "steel" | "fibreglass" | "glass", b: "steel" | "fibreglass" | "glass"): Promise<Float32Array> {
   const ctx = new FakeContext(true);
   const sound = new HitSound(ctx, new FakeNode(true));
-  while (!sound.bankReady) sound.frame(0, 0, 0, 0);
+  while (!sound.bankReady) await new Promise((resolve) => setTimeout(resolve, 1));
   sound.hit({ impulse, x: 4, y: 0, z: 0, a, b }, 0, 0, 0);
   return mixRecording(ctx, 1.2, SAMPLE_RATE);
 }
@@ -94,8 +94,8 @@ export async function busReadings(volumes: Volumes = DEFAULT_VOLUMES): Promise<B
   return [
     read("engines", "sedan at full load, 0.25 to 0.95 revs", engine, SAMPLE_RATE, engineBusGain(volumes.engines) * PANNER_CENTRE),
     read("tyres", "a full slide and road roar at 22 m/s", realTyres(3), SAMPLE_RATE, busGain(volumes.tyres, BUS_FULL.tyres) * PANNER_CENTRE),
-    read("hits", "steel on steel at 20 m/s", realHit(20, "steel", "steel"), SAMPLE_RATE, busGain(volumes.crashes, BUS_FULL.hits) * PANNER_CENTRE),
-    read("glass", "a pane shattering", realHit(PANE_SHATTER_IMPULSE, "glass", "glass"), SAMPLE_RATE, busGain(volumes.glass, BUS_FULL.glass) * PANNER_CENTRE),
+    read("hits", "steel on steel at 20 m/s", await realHit(20, "steel", "steel"), SAMPLE_RATE, busGain(volumes.crashes, BUS_FULL.hits) * PANNER_CENTRE),
+    read("glass", "a pane shattering", await realHit(PANE_SHATTER_IMPULSE, "glass", "glass"), SAMPLE_RATE, busGain(volumes.glass, BUS_FULL.glass) * PANNER_CENTRE),
     read("ambient", "the open world's bed at noon", renderBed("openworld", 12, 0, false, 6).l, SAMPLE_RATE, busGain(volumes.world, BUS_FULL.ambient)),
     { ...median, sound: `the median UI cue (${median.sound})` },
     read("music", `music at ${MUSIC_RMS_DB} dBFS RMS`, music, SAMPLE_RATE, musicGain(volumes.music, 1, 1)),
@@ -121,9 +121,9 @@ export async function worstCase(): Promise<{ render: Render; levels: MixLevels; 
     ui: new Float32Array(n),
     music: musicStem(WORST_SECONDS),
   };
-  const crash = realHit(45, "steel", "steel");
+  const crash = await realHit(45, "steel", "steel");
   for (const hit of admitHits(hits, WORST_SECONDS, levels.hitVoices).admitted) mixAt(stems.hits, hit.t, crash);
-  const shatter = realHit(PANE_SHATTER_IMPULSE, "glass", "glass");
+  const shatter = await realHit(PANE_SHATTER_IMPULSE, "glass", "glass");
   for (let k = 0; k < 6; k++) mixAt(stems.glass, 2.02 + k * 0.08, shatter);
   mixAt(stems.ui, 2.2, renderUi("wrecked"));
   return { render: mixDown(stems, hits, levels), levels, hits };
