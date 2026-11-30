@@ -65,11 +65,15 @@ const FLAP_FULL_RAD = 0.3;
 const DINK_FULL_J = 20;
 /** A swing's stop dinks at most this often (s): a door ground along a wall past its stop is not a hammer. */
 const DINK_GAP_S = 0.12;
-/** A spring compressing at this rate (m/s) or more over a speed of `RATTLE_MIN_SPEED` m/s rattles the chassis, at the bump stop at `KNOCK_RATE` it knocks, and between `SQUEAK_RATE` and the rattle's it squeaks; each at most this often (s). */
-const SQUEAK_RATE = 0.06;
-const RATTLE_RATE = 0.25;
+/**
+ * A spring compressing this fast (m/s) beyond its own ride over the last `RIDE_TAU_S` is a bump (a landing, a kerb strike): it squeaks from `SQUEAK_RATE`, and from `RATTLE_RATE` over `RATTLE_MIN_SPEED` m/s rattles the chassis. Cornering and banking move a spring at 0.2-0.5 m/s for a second: that is the ride, not a bump.
+ * Onto the bump stop at `KNOCK_RATE` (the spring's own rate: the stop is the event) it knocks. Each at most this often (s).
+ */
+const SQUEAK_RATE = 0.8;
+const RATTLE_RATE = 1.6;
 const KNOCK_RATE = 0.4;
 const RATTLE_MIN_SPEED = 3;
+const RIDE_TAU_S = 0.12;
 const SQUEAK_GAP_S = 0.4;
 const RATTLE_GAP_S = 0.2;
 const KNOCK_GAP_S = 0.12;
@@ -135,6 +139,8 @@ export class AudioEffects {
   /** Per loose body, the speed (m/s) it was falling at last frame: a landing is heard at it. */
   private readonly looseFall = new Float64Array(MAX_CARS * LOOSE_BODIES);
   private readonly compression = new Float64Array(MAX_CARS * 4);
+  /** Per wheel, the compression rate (m/s) its ride has settled to: the slow roll and pitch of cornering, which a bump is measured against. */
+  private readonly ride = new Float64Array(MAX_CARS * 4);
   private readonly squeakAt = new Float64Array(MAX_CARS * 4).fill(-Infinity);
   private readonly rattleAt = new Float64Array(MAX_CARS).fill(-Infinity);
   private readonly knockAt = new Float64Array(MAX_CARS).fill(-Infinity);
@@ -214,6 +220,7 @@ export class AudioEffects {
     }
     for (let w = 0; w < 4; w++) {
       this.compression[i * 4 + w] = -car.suspension.offset[w]!;
+      this.ride[i * 4 + w] = 0;
       this.wasAir[i * LOOSE_BODIES + PART_SLOTS + w] = 1;
       this.looseFall[i * LOOSE_BODIES + PART_SLOTS + w] = 0;
     }
@@ -396,11 +403,12 @@ export class AudioEffects {
     }
   }
 
-  /** Each wheel of car `i`: a popped one lands and slides as a body; its spring's compression rate squeaks, rattles or, on the bump stop, knocks. */
+  /** Each wheel of car `i`: a popped one lands and slides as a body; its spring's compression rate beyond the ride (`RIDE_TAU_S`) squeaks or rattles, and onto the bump stop it knocks. */
   private hearWheels(i: number, car: EffectCar, dt: number): void {
     const speed = Math.sqrt(car.velocity.x * car.velocity.x + car.velocity.z * car.velocity.z);
     const room = car.suspension.room;
     const wheels = car.wheelList;
+    const follow = 1 - Math.exp(-dt / RIDE_TAU_S);
     for (let w = 0; w < 4; w++) {
       const looseWheel = w < wheels.length ? wheels[w]! : null;
       if (looseWheel !== null && looseWheel.loose) this.loose(i * LOOSE_BODIES + PART_SLOTS + w, looseWheel, "rubber");
@@ -408,20 +416,24 @@ export class AudioEffects {
       const now = -car.suspension.offset[w]!;
       const rate = (now - this.compression[i * 4 + w]!) / dt;
       this.compression[i * 4 + w] = now;
-      if (rate < SQUEAK_RATE) continue;
+      const ride = this.ride[i * 4 + w]!;
+      const bump = rate - ride;
+      this.ride[i * 4 + w] = ride + (rate - ride) * follow;
+      const stop = room > 0 && now >= room * STOP_SHARE && rate >= KNOCK_RATE;
+      if (!stop && bump < SQUEAK_RATE) continue;
       const m = car.wheels[w]?.matrixWorld.elements;
       if (m === undefined) continue;
-      if (room > 0 && now >= room * STOP_SHARE && rate >= KNOCK_RATE && this.t - this.knockAt[i]! >= KNOCK_GAP_S) {
+      if (stop && this.t - this.knockAt[i]! >= KNOCK_GAP_S) {
         this.knockAt[i] = this.t;
         _fx.strength = Math.min(1, Math.max(0, rate / 2));
         this.emit(EFFECT.knock, m);
-      } else if (rate >= RATTLE_RATE && speed >= RATTLE_MIN_SPEED && this.t - this.rattleAt[i]! >= RATTLE_GAP_S) {
+      } else if (bump >= RATTLE_RATE && speed >= RATTLE_MIN_SPEED && this.t - this.rattleAt[i]! >= RATTLE_GAP_S) {
         this.rattleAt[i] = this.t;
-        _fx.strength = Math.min(1, Math.max(0, rate / 1.2));
+        _fx.strength = Math.min(1, Math.max(0, bump / (2 * RATTLE_RATE)));
         this.emit(EFFECT.rattle, m);
-      } else if (rate < RATTLE_RATE && this.t - this.squeakAt[i * 4 + w]! >= SQUEAK_GAP_S) {
+      } else if (bump >= SQUEAK_RATE && bump < RATTLE_RATE && this.t - this.squeakAt[i * 4 + w]! >= SQUEAK_GAP_S) {
         this.squeakAt[i * 4 + w] = this.t;
-        _fx.strength = Math.min(1, Math.max(0, rate / RATTLE_RATE));
+        _fx.strength = Math.min(1, Math.max(0, bump / RATTLE_RATE));
         this.emit(EFFECT.squeak, m);
       }
     }
