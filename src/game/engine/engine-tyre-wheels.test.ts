@@ -53,6 +53,26 @@ describe("given a car shoved sideways in the open", () => {
     }
   });
 
+  it("when the effects tier changes in the middle of a slide, then the wheels keep their slip, and the first frame after it still reads the slide: a tier change wipes the marks, not what the tyre voices hear", () => {
+    engine.setFxTier("high");
+    engine.audioOn = true;
+    try {
+      shoved();
+      const marks = engine["cine"].marks;
+      expect(marks.wheels.slip[2], "control: the rear wheel was sliding").toBeGreaterThan(MARK_SLIP);
+      const slid = marks.wheels.slip[2]!;
+      engine.setFxTier("low");
+      expect(marks.wheels.slip[2], "its slip after the tier change").toBe(slid);
+      expect(marks.describes(engine["live"]()), "the wheel state still describes the cars").toBe(true);
+      const car = engine["live"]()[0]!;
+      car.velocity.set(-car.fwdFlat.z * SHOVE, car.velocity.y, car.fwdFlat.x * SHOVE);
+      engine.advance(FRAME, { frameDt: FRAME });
+      expect(marks.wheels.slip[2], "its slip a frame later").toBeGreaterThan(MARK_SLIP);
+    } finally {
+      engine.audioOn = false;
+    }
+  });
+
   it("when the effects tier is off and audio is off, then no wheel is read: that tier costs nothing for the tyre voices nobody hears", () => {
     engine.setFxTier("off");
     engine.audioOn = false;

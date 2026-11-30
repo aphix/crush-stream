@@ -146,6 +146,7 @@ const HOT = {
   "src/game/present/hit-synth.ts": ["hitSize", "hitGain", "distanceGain", "distanceCutoff", "hash32"],
   "src/game/present/scrape-synth.ts": ["scrapeCutoff", "scrapeGain"],
   "src/game/present/audio-mix.ts": ["duckDepth", "duckGain", "hit", "step", "take", "admit", "audibleImpulse", "busGain", "squealLevel", "scrubWheel", "markInk", "roadLevel", "roadHz", "squealHz", "thudGain", "slowRate"],
+  "src/game/present/steady-audio.ts": ["updateMatrixWorld", "jump"],
   "src/game/present/tyre-sound.ts": ["frame", "measure", "assign", "holds", "aim", "place", "set", "delayTo", "forgetCar"],
   "src/game/present/paint-scratch.ts": ["frame", "draw", "touch", "sameStroke", "radiusOf", "growRect", "stamp"],
   "src/game/ai/civilians/civilian-leg.ts": ["legPose", "legPositionAt", "waitedWalk", "evadeAlarm", "cornerMiter"],

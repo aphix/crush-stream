@@ -249,6 +249,21 @@ describe("given the tyre voices placed in the world", () => {
     expect(panner.getRolloffFactor(), "rolloff").toBe(ROLLOFF_FACTOR);
     expect(panner.getMaxDistance(), "max distance").toBe(VOICE_MAX_DISTANCE);
   });
+
+  it("when a voice is placed on a frame whose context clock is stale and whose listener timeDelta is 16 ms, then its position is written as jumps at the clock, never a ramp that ends later", () => {
+    const context = fakeContext();
+    Object.assign(context, { currentTime: 2.5 });
+    const listener = { context, timeDelta: 0.016, getInput: () => node() } as unknown as THREE.AudioListener;
+    const tyres = new TyreSound(context, node() as unknown as AudioNode, listener, 1);
+    const cars = [carAt(10)];
+    const camera = LISTENER_AT as unknown as THREE.Camera;
+    tyres.frame(1, cars, cars[0]!, false, camera, wheelsOf([ASPHALT]), true);
+    tyres.frame(1, cars, cars[0]!, false, camera, wheelsOf([ASPHALT]), true);
+    const { positionX, positionY, positionZ } = tyres["voices"][0]!.positional.panner;
+    for (const param of [positionX, positionY, positionZ]) expect(delayed(param).ramps, "ramps").toHaveLength(0);
+    expect(firstMismatch([delayed(positionX).sets.at(-1)![0]!, delayed(positionX).sets.at(-1)![1]!], [10 - 1.3, 2.5]), "x: the rear axle, at the clock").toBeUndefined();
+    expect(firstMismatch([delayed(positionZ).sets.at(-1)![0]!, delayed(positionZ).sets.at(-1)![1]!], [20, 2.5]), "z: level with the car, at the clock").toBeUndefined();
+  });
 });
 
 describe("given a car that is not the focus car", () => {

@@ -244,7 +244,7 @@ export class SkidMarks {
     this.scene.add(this.stamp, this.fade);
   }
 
-  /** Map edge in texels (0 = no map: the off tier), capped on a phone. The target is created once and resized in place; the map is wiped. */
+  /** Map edge in texels (0 = no map: the off tier), capped on a phone. The target is created once and resized in place; the map is wiped, the wheel state kept (the tyre voices read it: a tier change moves no car). */
   setResolution(tierSize: number): void {
     const size = this.phone ? Math.min(tierSize, PHONE_MAP_SIZE) : tierSize;
     this.on = size > 0;
@@ -264,15 +264,21 @@ export class SkidMarks {
       this.rt.setSize(size, size);
     }
     markMapUniforms.uMarkMap.value = this.on ? this.rt!.texture : blank;
-    this.clear();
+    this.wipeMap();
   }
 
   /** Wipe every mark (scene reset) and forget wheel history so nothing stamps across the teleport. */
   clear(): void {
+    this.wipeMap();
+    this.wipeWheels();
+  }
+
+  /** Every mark is wiped, waiting stamps dropped, and no stamp joins the one before it. */
+  private wipeMap(): void {
     this.needsClear = true;
     this.quads = 0;
     this.framesQueued = 0;
-    this.wipeWheels();
+    this.joinedWidth.fill(0);
   }
 
   /** Whether `wheels` is the wheel state of `cars` this frame: the tyre voices read it only then. */

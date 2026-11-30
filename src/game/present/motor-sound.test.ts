@@ -5,6 +5,7 @@ import { CLASSES } from "../vehicle/vehicle-classes.ts";
 import { distanceCutoff, PERSPECTIVES, perspectiveGains, SHIFT_CUT_S, SHIFT_PULSE_S, SHIFT_THUMP_AT, shiftStrength } from "./motor-layers.ts";
 import { MotorSound } from "./motor-sound.ts";
 import { channelGains } from "./motor-tone.ts";
+import { SteadyPositionalAudio } from "./steady-audio.ts";
 
 /** A camera at the origin; `update` reads only its world matrix. */
 const CAMERA = { matrixWorld: { elements: new Array<number>(16).fill(0) } } as unknown as THREE.Camera;
@@ -227,5 +228,6 @@ describe("given the engine voice as it is built", () => {
     }
     expect(chain, "after the outlet").toEqual(["gain", "biquad:lowpass", "biquad:highpass", "biquad:peaking", "delay"]);
     expect(at, "then the voice's own panner").toBe(voice.positional.panner);
+    expect(voice.positional, "its place is written as jumps at the clock, not as three's ramps").toBeInstanceOf(SteadyPositionalAudio);
   });
 });

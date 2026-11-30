@@ -9,6 +9,7 @@ import { bandpass, lowpass, MotorSound } from "./motor-sound.ts";
 import { MusicPlayer } from "./music.ts";
 import { DEFAULT_STATION, musicBase, type StationId } from "./music-manifest.ts";
 import { StepSound } from "./step-sound.ts";
+import { SteadyAudioListener } from "./steady-audio.ts";
 import { TyreSound } from "./tyre-sound.ts";
 import { UiSound } from "./ui-sound.ts";
 
@@ -172,7 +173,7 @@ export class GameAudio {
     if (!Ctor) return;
     const context = new Ctor({ latencyHint: LATENCY_HINT });
     THREE.AudioContext.setContext(context);
-    const listener = new THREE.AudioListener();
+    const listener = new SteadyAudioListener();
     this.camera.add(listener);
 
     const master = masterChain(context);

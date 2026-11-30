@@ -8,6 +8,7 @@ import { distanceGain } from "./hit-synth.ts";
 import { LandingWatch } from "./landing.ts";
 import { DopplerDelay, dopplerDelay, MAX_DOPPLER_DELAY_S } from "./motor-layers.ts";
 import { bandpass, DISTANCE_MODEL, lowpass, MISFIRE_DIP_S, MISFIRE_DIP_SHARE, MISFIRE_RECOVER_TAU_S, PANNING_MODEL, REF_DISTANCE, ROLLOFF_FACTOR, VOICE_MAX_DISTANCE } from "./motor-sound.ts";
+import { SteadyPositionalAudio } from "./steady-audio.ts";
 
 /** The voices follow the cars at this rate (s), like the engine voices'. */
 const TICK_S = 1 / 30;
@@ -71,7 +72,7 @@ class TyreVoice {
     this.mix = context.createGain();
     this.delay = context.createDelay(MAX_DOPPLER_DELAY_S);
     this.mix.connect(this.delay);
-    this.positional = new THREE.PositionalAudio(listener);
+    this.positional = new SteadyPositionalAudio(listener);
     this.positional.setDistanceModel(DISTANCE_MODEL);
     this.positional.setRefDistance(REF_DISTANCE);
     this.positional.setRolloffFactor(ROLLOFF_FACTOR);

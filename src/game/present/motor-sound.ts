@@ -7,6 +7,7 @@ import { easeLoad, engineLawGain } from "./engine-law.ts";
 import { accelLoad, channelGains, damageTone, DIE_DOWN_S, MOTOR_OUTPUT_GAIN, motorLoad, motorRev, motorRpm, TONE_COUNT, toneMessages, toneOptions, type ToneMessage, type ToneOptions } from "./motor-tone.ts";
 import { CABIN_BOOM_HZ, distanceCutoff, distanceHighpass, distanceHighpassQ, DopplerDelay, dopplerDelay, HIGHPASS_NEAR_HZ, HIGHPASS_Q_NEAR_DB, MAX_DOPPLER_DELAY_S, PERSPECTIVE_NAMES, PERSPECTIVES, perspectiveFor, perspectiveGains, SHIFT_CUT_S, SHIFT_CUT_SHARE, SHIFT_GAP_S, SHIFT_PULSE_S, SHIFT_RPM_TAU_S, SHIFT_THUMP_AT, shiftKind, shiftStrength } from "./motor-layers.ts";
 import { VoicePool } from "./motor-voices.ts";
+import { SteadyPositionalAudio } from "./steady-audio.ts";
 
 const WORKLET_URL = `${import.meta.env?.BASE_URL ?? "/"}audio/motor-worklet.js`;
 const PROCESSOR_NAME = "engine-sound-processor";
@@ -233,7 +234,7 @@ export class MotorSound {
     filter.connect(high);
     high.connect(boom);
     boom.connect(delay);
-    const positional = new THREE.PositionalAudio(listener);
+    const positional = new SteadyPositionalAudio(listener);
     positional.setDistanceModel(DISTANCE_MODEL);
     positional.setRefDistance(REF_DISTANCE);
     positional.setRolloffFactor(ROLLOFF_FACTOR);
