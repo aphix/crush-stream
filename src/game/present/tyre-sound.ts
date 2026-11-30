@@ -149,8 +149,6 @@ export class TyreSound {
   private readonly noise: AudioBuffer;
   private readonly voices: TyreVoice[] = [];
   private readonly levels: CarLevels;
-  /** Each wheel slot's slip at the previous tick: a slip counts only when the tick before had it too. */
-  private readonly lastSlip: Float32Array;
   private readonly watch = new LandingWatch();
   private car: DeformableCar | null = null;
   private tickS = 0;
@@ -163,7 +161,6 @@ export class TyreSound {
     const data = this.noise.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
     for (let v = 0; v < VOICES; v++) this.voices.push(new TyreVoice(context, bus, listener, this.noise, v));
-    this.lastSlip = new Float32Array(maxCars * 4);
     this.levels = {
       squeal: new Float64Array(maxCars),
       scrub: new Float64Array(maxCars),
@@ -213,13 +210,11 @@ export class TyreSound {
     let scrubHz = 0;
     let down = 0;
     let sealed = 0;
-    // A rolling wheel's speed is its car's: the marks' wheel speeds are position differences over the sim step, which a frame that ran no or several slices distorts.
+    // A rolling wheel's speed is its car's: the marks' wheel speeds are position differences, which a client's mirrored cars and a reel (no whole slices) distort.
     const speed = hypot2(car.velocity.x, car.velocity.z);
     for (let wheel = 0; wheel < 4; wheel++) {
       const s = c * 4 + wheel;
-      // A slip over a single tick is the wheel position's jitter between frames that ran unequal slices, not a slide.
-      const slip = Math.min(wheels.slip[s]!, this.lastSlip[s]!);
-      this.lastSlip[s] = wheels.slip[s]!;
+      const slip = wheels.slip[s]!;
       const surface = wheels.surface[s]!;
       if (surface === 255) continue;
       down++;

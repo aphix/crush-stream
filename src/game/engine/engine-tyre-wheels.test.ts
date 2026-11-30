@@ -60,3 +60,32 @@ describe("given a car shoved sideways in the open", () => {
     expect(engine["cine"].marks.describes(engine["live"]()), "the wheel state describes the cars").toBe(false);
   });
 });
+
+/** Frame lengths (s) of 0.12 to 1.1 display frames: they run none to four slices each, the time owed on one frame stepped on the next. */
+const UNEVEN = [1, 0.3, 0.65, 0.12, 0.85, 0.12, 0.5, 1.1].map((share) => share * FRAME);
+/** Sideways creep (m/s) under a rear wheel's mark threshold (`SLIDE_START` 2.3 at grip 1): a straight cruise's, not a slide. */
+const CREEP = 1.2;
+
+/** Car 0 cruising at 20 m/s along its heading with `CREEP` sideways, frames of `UNEVEN` lengths for 2 s; the greatest slip its four wheels read on any frame. */
+function cruised(): number {
+  const car = engine["live"]()[0]!;
+  engine.pace.pin = false;
+  let slip = 0;
+  for (let f = 0; f < 2 * FRAME_HZ; f++) {
+    const dt = UNEVEN[f % UNEVEN.length]!;
+    car.velocity.set(car.fwdFlat.x * 20 - car.fwdFlat.z * CREEP, car.velocity.y, car.fwdFlat.z * 20 + car.fwdFlat.x * CREEP);
+    engine.advance(dt, { frameDt: dt });
+    const wheels = engine["cine"].marks.wheels;
+    for (let k = 0; k < 4; k++) slip = Math.max(slip, wheels.slip[k]!);
+  }
+  engine.pace.pin = null;
+  return slip;
+}
+
+describe("given a car cruising with a small sideways creep and frames that run unequal slice counts", () => {
+  // mutation: sed -i 's/reelDt === null \&\& !this.net.client ? this.pace.stepped : simDt/simDt/' src/game/engine/engine.ts
+  it("when the effects tier is high, then no wheel reads slip over the skid marks' threshold: marks, smoke and squeal all read the same slip", () => {
+    engine.setFxTier("high");
+    expect(cruised(), "the greatest slip of its four wheels").toBeLessThanOrEqual(MARK_SLIP);
+  });
+});

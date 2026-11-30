@@ -463,6 +463,23 @@ describe("given the pacer's fine-slice need (a crush window open on some car)", 
   });
 });
 
+describe("given frames shorter and longer than the coarse slice", () => {
+  // mutation: sed -i 's/^    this.stepped = steps \* h;/    this.stepped = simDt;/' src/game/engine/sim-pace.ts
+  it("when each frame runs its steps, then `stepped` is the sum of the slices it ran: zero for a frame inside the last step's overrun, more than the frame's time for one that overran", () => {
+    const pace = new SimPacer();
+    pace.pin = true;
+    let frames = 0;
+    let none = 0;
+    for (const dt of [0.25, 0.25, 0.25, 1, 1].map((share) => share / FRAME_HZ)) {
+      let sum = 0;
+      pace.run(dt, 1, FAST, false, Infinity, (h) => (sum += h));
+      expect(pace.stepped, `frame ${frames++}: the sum of its slices`).toBe(sum);
+      if (sum === 0) none++;
+    }
+    expect(none, "frames that ran no slice").toBeGreaterThan(0);
+  });
+});
+
 describe("given the engine's pacer in a browser whose clock reads only in coarse ticks (privacy-hardened Firefox, Tor), so a step cannot be timed", () => {
   const coarse = Math.fround(1 / QUIET_HZ);
   const coarseClockCases = [
