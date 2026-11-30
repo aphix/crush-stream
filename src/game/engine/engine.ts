@@ -1460,7 +1460,9 @@ export class CrashEngine extends EngineGarage {
       // The wheel pass reads the cars the audio hears: the reel's own while it plays (its wheel slots follow the clip's order), and nothing while it stands still.
       const wheelCars = reelDt === null ? cars : this.highlights.cars();
       if (reelDt !== null && reelDt <= MIN_SIM_DT) this.cine.marks.forget();
-      this.cine.update(wallDt, simDt, cars, this.followedCar(), this.seat.mode === "drive", this.fxDensity, this.net.client, this.boostZoom ? this.watchedCar() : null, wheelCars, this.audioOn);
+      // The cars' positions moved over the slices the pacer stepped, not the frame's `simDt`: a reel and a client's mirror move over `simDt`.
+      const wheelDt = reelDt === null && !this.net.client ? this.pace.stepped : simDt;
+      this.cine.update(wallDt, simDt, cars, this.followedCar(), this.seat.mode === "drive", this.fxDensity, this.net.client, this.boostZoom ? this.watchedCar() : null, wheelCars, this.audioOn, wheelDt);
       lapPart(PART.fx);
       // Live play only: a reel's cars keep the spatter they had (replays don't record it).
       if (reelDt === null) this.paintScratches.spatter(cars, this.cine.marks.wheels, simDt);

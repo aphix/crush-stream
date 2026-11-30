@@ -63,6 +63,8 @@ export class SimPacer {
   cut = 0;
   /** Steps the last frame ran. */
   steps = 0;
+  /** Sim seconds those steps covered: what the cars' positions moved over, which the frame's own `simDt` is not (steps are whole slices). */
+  stepped = 0;
   /** Steps taken so far, and how many of them at the coarse floor. */
   total = 0;
   coarseSteps = 0;
@@ -99,6 +101,7 @@ export class SimPacer {
     this.lastStep = FINE_SLICE;
     this.alpha = 1;
     this.steps = 0;
+    this.stepped = 0;
     this.coarse = false;
     this.fine = FINE_SLICE;
     this.cost = 0;
@@ -142,6 +145,7 @@ export class SimPacer {
       if (steps >= 2 && this.owed > EPS && t1 > deadline && !this.blind) break;
     }
     this.steps = steps;
+    this.stepped = steps * h;
     this.total += steps;
     if (!fine) this.coarseSteps += steps;
     if (this.owed > EPS) {

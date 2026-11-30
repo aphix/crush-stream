@@ -90,7 +90,7 @@ const LISTENER_AT = new THREE.Object3D();
 function heardBy(cars: readonly DeformableCar[], wheels: Wheels, firstPerson = false, camera: THREE.Object3D = LISTENER_AT, read = true): TyreSound {
   const context = fakeContext();
   const tyres = new TyreSound(context, node() as unknown as AudioNode, fakeListener(context), cars.length);
-  // The first tick hands the voices their cars and the second finds the slip persisting (a slip of one tick is not a slide).
+  // The first tick hands the voices their cars and the second reads them.
   tyres.frame(1, cars, cars[0] ?? null, firstPerson, camera as unknown as THREE.Camera, wheels, read);
   tyres.frame(1, cars, cars[0] ?? null, firstPerson, camera as unknown as THREE.Camera, wheels, read);
   return tyres;
@@ -288,25 +288,6 @@ describe("given a car that is not the focus car", () => {
   it("when the wheel state is not these cars' (a replay's cars), then nothing sounds", () => {
     const tyres = heardBy([carAt(0), carAt(8)], wheelsOf([SHOVED, SHOVED]), false, LISTENER_AT, false);
     expect(squeals(tyres)).toEqual([0, 0, 0]);
-  });
-});
-
-describe("given a wheel slip that lasts a single tick", () => {
-  it("when the slip is there for one tick only (position jitter between unequal frames), then nothing squeals; held for two ticks it does", () => {
-    const cars = [carAt(0, 20)];
-    const context = fakeContext();
-    const tyres = new TyreSound(context, node() as unknown as AudioNode, fakeListener(context), 1);
-    const slide = wheelsOf([four({ surface: "asphalt", slip: 1, speed: 20 })]);
-    const grip = wheelsOf([four({ surface: "asphalt", slip: 0, speed: 20 })]);
-    const tick = (wheels: Wheels): number => {
-      tyres.frame(1, cars, cars[0]!, false, LISTENER_AT as unknown as THREE.Camera, wheels, true);
-      return voice(tyres, 0).squeal;
-    };
-    expect(tick(grip), "gripping").toBe(0);
-    expect(tick(slide), "the first tick of a slide").toBe(0);
-    expect(tick(grip), "gone again: a spike").toBe(0);
-    tick(slide);
-    expect(tick(slide), "the second tick of a slide").toBeCloseTo(TYRE.squealGain, 9);
   });
 });
 
