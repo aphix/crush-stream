@@ -349,7 +349,7 @@ Measured by a node probe on the fixture neighbourhood (45 places, 8 cars parked 
 | 150 | 13.0 | 12.5 | 15.0 | 0.24 | 0.002 / 0.013 / 0.40 | 0.01 up, 0.26 down |
 | 300 | 26.6 | 23.9 | 27.3 | 0.37 | 0.004 / 0.020 / 0.43 | 0.01 up, 0.50 down |
 
-The crowd's step allocates nothing between ticks (`civilian-crowd-alloc.test.ts`; its HOT rows are in `scripts/check-boundaries.mjs`).
+The crowd's step allocates nothing between ticks (`civilian-crowd-alloc.quiet.test.ts`, in the `quiet` project because one of its rows times the step against a yardstick; its HOT rows are in `scripts/check-boundaries.mjs`).
 A tick, twice a second, allocates what the brain's answer carries.
 
 Gaze (`CrowdGaze.update`, a node probe of residents walking within 120 m of a spot with 8 cars driving among them, one with its siren, the player on foot and a crash pulse every 5 s), warm, per frame on the main thread:
