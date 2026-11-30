@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
-import { BASS_BRANCH, BUS_FULL, busGain, BUTTERWORTH_4TH_Q_DB, DUCK, duckGain, engineBusGain, musicGain, TRIM_SLIDER, VOICES, type Volumes } from "./audio-mix.ts";
+import { BASS_BRANCH, BUS_FULL, busGain, BUTTERWORTH_4TH_Q_DB, DEFAULT_VOLUMES, DUCK, duckGain, engineBusGain, musicGain, TRIM_SLIDER, VOICES, type Volumes } from "./audio-mix.ts";
 import { GameAudio, masterChain, type AmbientScene, type UiName } from "./game-audio.ts";
 import type { HitEvent } from "./hit-sound.ts";
 
@@ -26,8 +26,8 @@ function bus() {
 
 const SCENE: AmbientScene = { place: "track", hour: 13, indoors: false };
 const FRAME = 1 / FRAME_HZ;
-/** The ambient bus at the World slider's 0.35: the trim it had before it had a slider. */
-const AMBIENT = busGain(TRIM_SLIDER, BUS_FULL.ambient);
+/** The ambient bus at the World slider's default. */
+const AMBIENT = busGain(DEFAULT_VOLUMES.world, BUS_FULL.ambient);
 /** Every slider at the default, each of these moved alone in the rows below. */
 const SLIDERS: Volumes = { music: 0.4, engines: 0.5, tyres: 0.3, crashes: 0.35, glass: 0.2, world: 0.35, interface: 0.25 };
 
@@ -119,7 +119,7 @@ describe("given the volume sliders", () => {
     });
   }
 
-  it("when the sliders sit at their defaults, then the buses are hits 0.48, glass 0.78, tyres 0.595, ambient 0.33 and ui 0.18", () => {
+  it("when the sliders sit at the reference values the full gains are set against (0.35, tyres 0.35, ui 0.25), then the buses are hits 0.48, glass 0.78, tyres 0.595, ambient 0.33 and ui 0.18", () => {
     expect(busGain(TRIM_SLIDER, BUS_FULL.hits)).toBeCloseTo(0.48, 12);
     expect(busGain(TRIM_SLIDER, BUS_FULL.glass)).toBeCloseTo(0.78, 12);
     expect(busGain(0.35, BUS_FULL.tyres)).toBeCloseTo(0.595, 12);
@@ -215,10 +215,10 @@ describe("given a big hit, then a quiet stretch", () => {
     audio.setVolumes(SLIDERS);
     audio.hit(hit(40));
     expect(buses.music.sent.last, "music ducked").toBeCloseTo(musicGain(0.4, 1, duckGain(1, DUCK.musicDb)), 9);
-    expect(buses.ambient.sent.last, "ambience ducked").toBeCloseTo(AMBIENT * duckGain(1, DUCK.ambientDb), 9);
+    expect(buses.ambient.sent.last, "ambience ducked").toBeCloseTo(busGain(SLIDERS.world, BUS_FULL.ambient) * duckGain(1, DUCK.ambientDb), 9);
     for (let f = 0; f < 240; f++) audio.frame(FRAME, [], null, 1, true, SCENE);
     expect(buses.music.sent.last, "music back").toBeCloseTo(musicGain(0.4, 1, 1), 9);
-    expect(buses.ambient.sent.last, "ambience back").toBeCloseTo(AMBIENT, 9);
+    expect(buses.ambient.sent.last, "ambience back").toBeCloseTo(busGain(SLIDERS.world, BUS_FULL.ambient), 9);
   });
 
   it("when a 10 m/s hit lands, then the duck is shallower than a 40 m/s one's", () => {

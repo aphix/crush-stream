@@ -16,7 +16,7 @@ import type { SpecView } from "../present/engine-camera.ts";
 import type { CarPart, PersonPick } from "../match/look-data.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import { DEFAULT_BUCKLE, DEFAULT_SQUASH } from "../deform/constants.ts";
-import { GLASS_DEFAULT, MUSIC_MAX_GAIN, TYRE_DEFAULT } from "../present/audio-mix.ts";
+import { DEFAULT_VOLUMES } from "../present/audio-mix.ts";
 import { PISTON_SHOT } from "../scenes/constants.ts";
 import type { MinigameHudState } from "../scenes/minigame-session.ts";
 import { reconcile } from "./hud-reconcile.ts";
@@ -133,7 +133,7 @@ export type CrashHudState = {
   autoRotate: boolean;
   autoSlomo: boolean;
   audioOn: boolean;
-  /** The seven sound sliders, one bus each (`present/audio-mix.ts` caps the music at `MUSIC_MAX_GAIN`; the others are 0..1): music, engines, tyres (the focus car's squeal, scrub, rolling and landing), crashes, glass (every hit or scrape with glass on either side), world (the ambient bed), interface. */
+  /** The seven sound sliders, one bus each, each 0..1: music, engines, tyres (the focus car's squeal, scrub, rolling and landing), crashes, glass (every hit or scrape with glass on either side), world (the ambient bed), interface. */
   musicVolume: number;
   engineVolume: number;
   tyreVolume: number;
@@ -297,7 +297,7 @@ export const KNOB_RANGES = {
   contour: { min: 0, max: 2 },
   candy: { min: 0, max: 2 },
   timeScale: { min: 0.02, max: 2 },
-  musicVolume: { min: 0, max: MUSIC_MAX_GAIN },
+  musicVolume: { min: 0, max: 1 },
   engineVolume: { min: 0, max: 1 },
   tyreVolume: { min: 0, max: 1 },
   crashVolume: { min: 0, max: 1 },
@@ -333,13 +333,13 @@ export const INITIAL_HUD: CrashHudState = {
   autoRotate: true,
   autoSlomo: true,
   audioOn: false,
-  musicVolume: 0.15,
-  engineVolume: 0.35,
-  tyreVolume: TYRE_DEFAULT,
-  crashVolume: 0.35,
-  glassVolume: GLASS_DEFAULT,
-  worldVolume: 0.35,
-  uiVolume: 0.25,
+  musicVolume: DEFAULT_VOLUMES.music,
+  engineVolume: DEFAULT_VOLUMES.engines,
+  tyreVolume: DEFAULT_VOLUMES.tyres,
+  crashVolume: DEFAULT_VOLUMES.crashes,
+  glassVolume: DEFAULT_VOLUMES.glass,
+  worldVolume: DEFAULT_VOLUMES.world,
+  uiVolume: DEFAULT_VOLUMES.interface,
   trackSerial: 0,
   nowPlaying: "",
   fxTier: "minimal",
