@@ -2,36 +2,35 @@ import * as THREE from "three";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { carClass, carGear, carRpm, VEHICLE_CLASS_IDS, type VehicleClassId } from "../vehicle/vehicle-classes.ts";
-import { approach } from "./audio-mix.ts";
+import { approach, HIGHPASS, LOWPASS } from "./audio-mix.ts";
 import { easeLoad, engineLawGain } from "./engine-law.ts";
 import { accelLoad, channelGains, cylinderCount, DIE_DOWN_S, firingHz, MOTOR_OUTPUT_GAIN, motorLoad, motorRev, motorRpm, toneMessages, type ToneMessage } from "./motor-tone.ts";
 import { PART, partsOf } from "./motor-parts.ts";
-import { CABIN_BOOM_HZ, distanceCutoff, PERSPECTIVE_NAMES, PERSPECTIVES, perspectiveFor, perspectiveGains, SHIFT_CUT_S, SHIFT_CUT_SHARE, SHIFT_GAP_S, SHIFT_PULSE_S, SHIFT_RPM_TAU_S, SHIFT_THUMP_AT, shiftKind, shiftStrength } from "./motor-layers.ts";
+import { CABIN_BOOM_HZ, distanceCutoff, distanceHighpass, distanceHighpassQ, DopplerDelay, dopplerDelay, HIGHPASS_NEAR_HZ, HIGHPASS_Q_NEAR_DB, MAX_DOPPLER_DELAY_S, PERSPECTIVE_NAMES, PERSPECTIVES, perspectiveFor, perspectiveGains, SHIFT_CUT_S, SHIFT_CUT_SHARE, SHIFT_GAP_S, SHIFT_PULSE_S, SHIFT_RPM_TAU_S, SHIFT_THUMP_AT, shiftKind, shiftStrength } from "./motor-layers.ts";
 import { VoicePool } from "./motor-voices.ts";
 
 const WORKLET_URL = `${import.meta.env?.BASE_URL ?? "/"}audio/motor-worklet.js`;
 const PROCESSOR_NAME = "engine-sound-processor";
 const FALLBACK_WAVE = "sawtooth";
-const PANNING_MODEL = "equalpower";
-const DISTANCE_MODEL = "inverse";
-const FILTER_TYPE = "lowpass";
+export const PANNING_MODEL = "equalpower";
+export const DISTANCE_MODEL = "inverse";
 /** The engine voices' parameters update at this rate (positions every frame): a 1/30 s tick keeps `setTargetAtTime` events few. */
 const AUDIO_TICK_S = 1 / 30;
 /** A car farther than this (m) from the camera is never given a voice, unless it is the priority car. */
-const VOICE_MAX_DISTANCE = 70;
+export const VOICE_MAX_DISTANCE = 70;
 /** A car that already holds a voice keeps it out to this (m): a car dithering around 70 m would otherwise swap its slot every few frames. */
 const VOICE_KEEP_DISTANCE = 77;
 /** Panner: full level inside 6 m (the chase camera sits about that far behind the player's car), `inverse` rolloff 2 beyond (a car 12 m out is -9.5 dB, 20 m -15 dB), silent past `VOICE_MAX_DISTANCE`. HRTF costs too much on phones. */
-const REF_DISTANCE = 6;
-const ROLLOFF_FACTOR = 2;
+export const REF_DISTANCE = 6;
+export const ROLLOFF_FACTOR = 2;
 /** A slot that changes car fades its voice out this long (s) before the new car's tuning is posted. */
 const SWAP_FADE_S = 0.12;
 /** Time constant (s) of every voice parameter ramp. */
 const PARAM_TAU_S = 0.05;
-/** A voice re-tuned to another class dips its gain to this share of its current level for `RETUNE_DIP_S`, then lets it back with `RETUNE_RECOVER_TAU_S`: the swap would click. */
-const RETUNE_DIP_SHARE = 0.1;
-const RETUNE_DIP_S = 0.04;
-const RETUNE_RECOVER_TAU_S = 0.02;
+/** A voice re-tuned to another class dips its gain to this share of its current level for `RETUNE_DIP_S`, then lets it back with `RETUNE_RECOVER_TAU_S`: the swap would click. A cut of the Doppler delay dips a voice the same way, on both the engine and the tyre voices. */
+export const RETUNE_DIP_SHARE = 0.1;
+export const RETUNE_DIP_S = 0.04;
+export const RETUNE_RECOVER_TAU_S = 0.02;
 /** A part's state is posted to its voice when any of its numbers moved this far. */
 const PARTS_RESEND = 1 / 32;
 /** The lowpass at the end of a voice opens to this (Hz): nothing for a car heard from outside at no distance. */
@@ -48,7 +47,7 @@ const VIEW_TAU_S = 0.06;
 /** The cabin boom's quality factor. */
 const CABIN_BOOM_Q = 1.1;
 
-/** One engine voice: the generator (or its oscillator fallback) through three channel gains, a fade gain and a damage lowpass into a panner. */
+/** One engine voice: the generator (or its oscillator fallback) through three channel gains, a fade gain, a distance lowpass and highpass, the cabin boom and the Doppler delay into a panner. */
 interface Voice {
   /** The worklet's port, null for the oscillator fallback. */
   port: MessagePort | null;
@@ -62,8 +61,12 @@ interface Voice {
   outlet: GainNode;
   gain: GainNode;
   filter: BiquadFilterNode;
+  /** The distance highpass: far cars lose their lows. */
+  high: BiquadFilterNode;
   /** The cabin's boom: a peaking filter, flat outside the followed car. */
   boom: BiquadFilterNode;
+  /** The Doppler delay: the car's distance over the speed of sound, eased every tick. */
+  delay: DelayNode;
   positional: THREE.PositionalAudio;
   /** The engine parts last posted to the worklet (`PART`), and the message that carries them (its `parts` is this array). */
   parts: Float32Array;
@@ -73,7 +76,7 @@ interface Voice {
 /** A lowpass filter at `hz`: the slow-mo bus filter and each voice's distance filter. */
 export function lowpass(context: AudioContext, hz: number): BiquadFilterNode {
   const filter = context.createBiquadFilter();
-  filter.type = FILTER_TYPE;
+  filter.type = LOWPASS;
   filter.frequency.value = hz;
   return filter;
 }
@@ -89,7 +92,7 @@ export function bandpass(context: AudioContext, hz: number, q: number): BiquadFi
 
 /**
  * The engine voices: a pool of `slots` voices that follow the priority car and its nearest neighbours (`VoicePool`). Each
- * runs the vendored engine-sound-generator worklet, tuned per vehicle class and damage stage, and is panned in 3D from the
+ * runs the vendored engine-sound-generator worklet, tuned per vehicle class (its parts posted as the crash left them), and is panned in 3D from the
  * camera's listener. Where there is no AudioWorklet (an insecure page) or it fails to load, each voice is a sawtooth
  * oscillator at the engine's firing frequency instead. Audio only reads the cars.
  */
@@ -124,6 +127,10 @@ export class MotorSound {
   private readonly gearPrev: Int8Array;
   private readonly sinceShiftS: Float64Array;
   private readonly shiftCutS: Float64Array;
+  /** Per slot: its delay line's driver, and the highpass corner and resonance last aimed (NaN: none), so one that did not move is not written again. */
+  private readonly delays: DopplerDelay[];
+  private readonly highHz: Float64Array;
+  private readonly highQ: Float64Array;
   /** True for the generator worklet (its output follows `naturalDb`), false for the flat oscillator fallback. */
   private worklet = true;
   private voices: Voice[] = [];
@@ -153,6 +160,9 @@ export class MotorSound {
     this.viewIndex = new Int8Array(slots).fill(-1);
     this.gearPrev = new Int8Array(slots);
     this.sinceShiftS = new Float64Array(slots).fill(SHIFT_GAP_S);
+    this.delays = Array.from({ length: slots }, () => new DopplerDelay());
+    this.highHz = new Float64Array(slots).fill(Number.NaN);
+    this.highQ = new Float64Array(slots).fill(Number.NaN);
     this.shiftCutS = new Float64Array(slots);
   }
 
@@ -184,6 +194,11 @@ export class MotorSound {
     const gain = context.createGain();
     gain.gain.value = 0;
     const filter = lowpass(context, FILTER_OPEN_HZ);
+    const high = context.createBiquadFilter();
+    high.type = HIGHPASS;
+    high.frequency.value = HIGHPASS_NEAR_HZ;
+    high.Q.value = HIGHPASS_Q_NEAR_DB;
+    const delay = context.createDelay(MAX_DOPPLER_DELAY_S);
     const boom = context.createBiquadFilter();
     boom.type = "peaking";
     boom.frequency.value = CABIN_BOOM_HZ;
@@ -221,18 +236,20 @@ export class MotorSound {
     block.connect(gain);
     outlet.connect(gain);
     gain.connect(filter);
-    filter.connect(boom);
+    filter.connect(high);
+    high.connect(boom);
+    boom.connect(delay);
     const positional = new THREE.PositionalAudio(listener);
     positional.setDistanceModel(DISTANCE_MODEL);
     positional.setRefDistance(REF_DISTANCE);
     positional.setRolloffFactor(ROLLOFF_FACTOR);
     positional.setMaxDistance(VOICE_MAX_DISTANCE);
     positional.panner.panningModel = PANNING_MODEL;
-    positional.setNodeSource(boom);
+    positional.setNodeSource(delay);
     const parts = new Float32Array(PART.length);
     parts.fill(1, PART.cylinders, PART.misfire);
     parts[PART.muffler] = 1;
-    const voice: Voice = { port, rpm, throttle, shift, intake, block, outlet, gain, filter, boom, positional, parts, partsMessage: { parts } };
+    const voice: Voice = { port, rpm, throttle, shift, intake, block, outlet, gain, filter, high, boom, delay, positional, parts, partsMessage: { parts } };
     const dead = node;
     if (dead) {
       // A processor that threw (an abort, a full heap) fires this on every render quantum: cut it off and stop posting to it.
@@ -287,7 +304,9 @@ export class MotorSound {
     for (let s = 0; s < this.slots; s++) {
       if (this.pool.swapped[s]) {
         this.pool.swapped[s] = 0;
-        if (this.voiced[s]! >= 0) this.fadeOut(s, now);
+        const incoming = this.pool.car[s]!;
+        // The new car's jump must read silence for its own delay, no longer: a followed car sits a few metres off.
+        if (this.voiced[s]! >= 0) this.fadeOut(s, now, incoming >= 0 && incoming < n ? dopplerDelay(Math.sqrt(this.distSq[incoming]!)) : MAX_DOPPLER_DELAY_S, tick);
       }
       if (this.fadeLeftS[s]! > 0) {
         this.fadeLeftS[s]! -= tick;
@@ -303,17 +322,19 @@ export class MotorSound {
     return true;
   }
 
-  /** Aims the slot's fade gain at 0 and starts its fade-out clock. */
-  private fadeOut(slot: number, now: number): void {
+  /** Aims the slot's fade gain at 0 and starts its fade-out clock: the fade, then `delayS` (the incoming car's own delay, `MAX_DOPPLER_DELAY_S` when there is none) of silence in the delay line so the new car's jump reads only silence, and a tick of margin. */
+  private fadeOut(slot: number, now: number, delayS: number, tick: number): void {
     this.voices[slot]!.gain.gain.setTargetAtTime(0, now, SWAP_FADE_S / 4);
     this.gainOn[slot] = 0;
-    this.fadeLeftS[slot] = SWAP_FADE_S;
+    this.fadeLeftS[slot] = SWAP_FADE_S + delayS + tick;
   }
 
   /** The fade-out is over: the voice is silent and free; it takes whichever car the pool holds in the slot next. It keeps its tuning, so a car of the same class and damage tone posts nothing. */
   private retire(slot: number, now: number): void {
     this.voiced[slot] = -1;
     this.fresh[slot] = 1;
+    // The fade and the hold after it (as long as the longest delay) left its delay line only silence: the next car's delay jumps to its distance and reads that.
+    this.delays[slot]!.restart();
     this.voices[slot]!.rpm.setValueAtTime(0, now);
     this.rpmCut[slot] = 1;
   }
@@ -343,7 +364,8 @@ export class MotorSound {
     const accel = approach(this.accel[slot]!, accelLoad(along, this.prevAlong[slot]!, tick), tick, ACCEL_TAU_S);
     this.accel[slot] = accel;
     this.prevAlong[slot] = along;
-    const load = motorLoad(car.drive.throttle, car.drive.boostK, accel);
+    // On the grid the sim holds the pedals at the brakes: the voice loads with the pedal the driver holds (`gridRev`).
+    const load = motorLoad(car.drive.throttle || car.gridRev, car.drive.boostK, accel);
     this.trackGear(slot, voice, car, load, fresh, tick, now);
     const pedal = this.shiftCutS[slot]! > 0 ? load * SHIFT_CUT_SHARE : load;
     const rev = motorRev(carRpm(car), load);
@@ -360,6 +382,8 @@ export class MotorSound {
     }
     this.driveParts(voice, car, cylinderCount(cls));
     this.driveView(slot, voice, cls, isPriority, firstPerson, distSq, now);
+    // A cut (a camera cut, a respawn, a car newly followed) set the delay at once: the gain dips over the jump, as a re-tune's does.
+    if (this.driveAir(slot, voice, !isPriority, distSq, tick, now) && this.gainOn[slot]) this.dip(voice, level, slot, now);
     if (!this.gainOn[slot]) {
       voice.gain.gain.setTargetAtTime(level, now, PARAM_TAU_S);
       this.gainOn[slot] = 1;
@@ -413,6 +437,24 @@ export class MotorSound {
     const strike = now + (up ? SHIFT_CUT_S * SHIFT_THUMP_AT : 0);
     voice.shift?.setValueAtTime(shiftStrength(load, up), strike);
     voice.shift?.setValueAtTime(0, strike + SHIFT_PULSE_S);
+  }
+
+  /** The air between car and ear: the highpass follows the distance, and so does the delay (distance over the speed of sound, a cut set at once), whose slope is the Doppler shift. The followed car keeps its lows (it rides the camera) and is delayed by its real distance from it. True when the delay was cut (set at once). */
+  private driveAir(slot: number, voice: Voice, other: boolean, distSq: number, tick: number, now: number): boolean {
+    if (distSq === Infinity) return false;
+    const distance = Math.sqrt(distSq);
+    const heard = other ? distance : 0;
+    const hz = distanceHighpass(heard);
+    if (hz !== this.highHz[slot]) {
+      this.highHz[slot] = hz;
+      voice.high.frequency.setTargetAtTime(hz, now, PARAM_TAU_S);
+    }
+    const q = distanceHighpassQ(heard);
+    if (q !== this.highQ[slot]) {
+      this.highQ[slot] = q;
+      voice.high.Q.setTargetAtTime(q, now, PARAM_TAU_S);
+    }
+    return this.delays[slot]!.step(voice.delay.delayTime, distance, tick, now);
   }
 
   /** The ear the voice is heard from: the followed car from inside or behind, any other car at its distance. Gains and the cabin boom move on a change; the lowpass follows every tick. */

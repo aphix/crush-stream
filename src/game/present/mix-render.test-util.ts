@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { FRAME_HZ } from "../kernel/constants.ts";
-import { BUS, ceilingCurve, DUCK, duckGain, engineBusGain, engineDuck, GLUE_TRIM, HitMix, MASTER_GLUE, MASTER_LIMITER, musicGain, REVERB, reverbImpulse, SEND } from "./audio-mix.ts";
+import { BASS_BRANCH, bassCurve, BUS_FULL, busGain, BUTTERWORTH_4TH_Q_DB, ceilingCurve, DUCK, duckGain, engineBusGain, engineDuck, GLUE_TRIM, HIGHPASS, HitMix, LOWPASS, MASTER_EQ, MASTER_GLUE, MASTER_LIMITER, musicGain, REVERB, reverbImpulse, SEND } from "./audio-mix.ts";
 
 /** Offline model of the game's mix (no browser): the buses' gains and ducks from `audio-mix`, the shared reverb, and the master chain as the browser's compressor behaves, approximated. */
 export const SAMPLE_RATE = 44100;
@@ -11,9 +11,9 @@ const FOLLOW_TAU_S = 0.1;
 /** The browser compressor's look-ahead (s). */
 const PREDELAY_S = 0.006;
 
-export type Stems = { engines: Float32Array; hits: Float32Array; ambient: Float32Array; ui: Float32Array; music: Float32Array };
+export type Stems = { engines: Float32Array; tyres: Float32Array; hits: Float32Array; glass: Float32Array; ambient: Float32Array; ui: Float32Array; music: Float32Array };
 export type BusName = keyof Stems;
-export const BUS_NAMES: readonly BusName[] = ["engines", "hits", "ambient", "ui", "music"];
+export const BUS_NAMES: readonly BusName[] = ["engines", "tyres", "hits", "glass", "ambient", "ui", "music"];
 
 /** A hit as the feed reports it: when (s) and how hard (closing m/s). */
 export type TimedHit = { t: number; impulse: number };
@@ -50,7 +50,7 @@ function follow(count: number, target: (i: number) => number, tau: number, tauDo
   return out;
 }
 
-export type MixLevels = { musicVolume: number; engineVolume: number; playerEngineLevel: number; hitVoices: number };
+export type MixLevels = { musicVolume: number; engineVolume: number; tyreVolume: number; crashVolume: number; glassVolume: number; worldVolume: number; uiVolume: number; playerEngineLevel: number; hitVoices: number };
 
 /** Each bus after its gain: the sliders, the engine duck of the music, and the crash duck of the music and ambience. */
 export function busGains(stems: Stems, duck: Float64Array, levels: MixLevels): Record<BusName, Float32Array> {
@@ -62,8 +62,16 @@ export function busGains(stems: Stems, duck: Float64Array, levels: MixLevels): R
     return out;
   };
   const music = follow(n, (i) => musicGain(levels.musicVolume, engineDuck(levels.playerEngineLevel), duckGain(duckAt(i), DUCK.musicDb)), DUCK.attackTauS, FOLLOW_TAU_S);
-  const ambient = follow(n, (i) => BUS.ambient * duckGain(duckAt(i), DUCK.ambientDb), DUCK.attackTauS, FOLLOW_TAU_S);
-  return { engines: scaled(stems.engines, engineBusGain(levels.engineVolume)), hits: scaled(stems.hits, BUS.hits), ambient: scaled(stems.ambient, ambient), ui: scaled(stems.ui, BUS.ui), music: scaled(stems.music, music) };
+  const ambient = follow(n, (i) => busGain(levels.worldVolume, BUS_FULL.ambient) * duckGain(duckAt(i), DUCK.ambientDb), DUCK.attackTauS, FOLLOW_TAU_S);
+  return {
+    engines: scaled(stems.engines, engineBusGain(levels.engineVolume)),
+    tyres: scaled(stems.tyres, busGain(levels.tyreVolume, BUS_FULL.tyres)),
+    hits: scaled(stems.hits, busGain(levels.crashVolume, BUS_FULL.hits)),
+    glass: scaled(stems.glass, busGain(levels.glassVolume, BUS_FULL.glass)),
+    ambient: scaled(stems.ambient, ambient),
+    ui: scaled(stems.ui, busGain(levels.uiVolume, BUS_FULL.ui)),
+    music: scaled(stems.music, music),
+  };
 }
 
 /** In-place radix-2 FFT of `re`, `im` (length a power of two); `inverse` also divides by the length. */
@@ -127,6 +135,95 @@ export function convolve(signal: Float32Array, impulse: Float32Array): Float32Ar
   return Float32Array.from(ar.subarray(0, signal.length));
 }
 
+export type Band = { type: string; frequency: number; gain: number; q: number };
+
+/** `x` through one filter band (a master-EQ band or the bass branch's lowpass) as Web Audio's biquad computes it (the spec's coefficients, direct form I), at `rate`. */
+export function biquad(x: Float32Array, band: Band, rate = SAMPLE_RATE): Float32Array {
+  const w0 = (2 * Math.PI * band.frequency) / rate;
+  const cos = Math.cos(w0);
+  const sin = Math.sin(w0);
+  const a = 10 ** (band.gain / 40);
+  let b0: number;
+  let b1: number;
+  let b2: number;
+  let a0: number;
+  let a1: number;
+  let a2: number;
+  if (band.type === LOWPASS) {
+    const alpha = sin / (2 * 10 ** (band.q / 20));
+    [b0, b1, b2, a0, a1, a2] = [(1 - cos) / 2, 1 - cos, (1 - cos) / 2, 1 + alpha, -2 * cos, 1 - alpha];
+  } else if (band.type === HIGHPASS) {
+    const alpha = sin / (2 * 10 ** (band.q / 20));
+    [b0, b1, b2, a0, a1, a2] = [(1 + cos) / 2, -(1 + cos), (1 + cos) / 2, 1 + alpha, -2 * cos, 1 - alpha];
+  } else if (band.type === "peaking") {
+    const alpha = sin / (2 * band.q);
+    [b0, b1, b2, a0, a1, a2] = [1 + alpha * a, -2 * cos, 1 - alpha * a, 1 + alpha / a, -2 * cos, 1 - alpha / a];
+  } else {
+    // A high shelf (the only shelf in the EQ) at Web Audio's fixed slope of 1: alpha = sin / 2 * sqrt(2); `s` signs the cosine terms.
+    const k = 2 * Math.sqrt(a) * ((sin / 2) * Math.SQRT2);
+    const s = -1;
+    [b0, b1, b2, a0, a1, a2] = [
+      a * (a + 1 - s * (a - 1) * cos + k),
+      s * 2 * a * (a - 1 - s * (a + 1) * cos),
+      a * (a + 1 - s * (a - 1) * cos - k),
+      a + 1 + s * (a - 1) * cos + k,
+      -s * 2 * (a - 1 + s * (a + 1) * cos),
+      a + 1 + s * (a - 1) * cos - k,
+    ];
+  }
+  const out = new Float32Array(x.length);
+  let x1 = 0;
+  let x2 = 0;
+  let y1 = 0;
+  let y2 = 0;
+  for (let i = 0; i < x.length; i++) {
+    const y = (b0 * x[i]! + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2) / a0;
+    x2 = x1;
+    x1 = x[i]!;
+    y2 = y1;
+    y1 = y;
+    out[i] = y;
+  }
+  return out;
+}
+
+/** `x` through the master EQ, band by band in `MASTER_EQ`'s order. */
+export function masterEq(x: Float32Array): Float32Array {
+  let out = x;
+  for (const band of MASTER_EQ) out = biquad(out, band);
+  return out;
+}
+
+/** A WaveShaper curve read at input `x` (clamped to -1..1), linearly between its points. */
+function curveAt(curve: Float32Array, x: number): number {
+  const p = ((Math.max(-1, Math.min(1, x)) + 1) / 2) * (curve.length - 1);
+  const i = Math.min(curve.length - 2, Math.floor(p));
+  return curve[i]! + (curve[i + 1]! - curve[i]!) * (p - i);
+}
+
+/** `x` through a 4th-order Butterworth `type` filter at `hz`: the branch's pair of biquads. */
+function steep(x: Float32Array, type: string, hz: number): Float32Array {
+  return BUTTERWORTH_4TH_Q_DB.reduce((out, q) => biquad(out, { type, frequency: hz, gain: 0, q }), x);
+}
+
+/** The bass branch's wet path for `x`, the signal after the EQ's rumble cut. The shaper does not oversample, so the curve is read at the sample rate with no delay. */
+function bassBranch(x: Float32Array): Float32Array {
+  const curve = bassCurve(4097);
+  const low = steep(x, LOWPASS, BASS_BRANCH.lowHz);
+  const shaped = low.map((v) => curveAt(curve, v * BASS_BRANCH.drive));
+  return steep(shaped, HIGHPASS, BASS_BRANCH.highHz).map((v) => v * BASS_BRANCH.wet);
+}
+
+/** What the glue hears of `x`: the master EQ with the bass branch summed in after its rumble cut (`branch` false: the EQ alone). */
+export function masterIn(x: Float32Array, branch = true): Float32Array {
+  const cut = biquad(x, MASTER_EQ[0]);
+  let out = cut;
+  for (const band of MASTER_EQ.slice(1)) out = biquad(out, band);
+  if (!branch) return out;
+  const wet = bassBranch(cut);
+  return out.map((v, i) => v + wet[i]!);
+}
+
 type Compressor = { threshold: number; knee: number; ratio: number; attack: number; release: number };
 
 const dbOf = (x: number): number => 20 * Math.log10(Math.max(x, 1e-9));
@@ -175,29 +272,25 @@ function compress(channels: Float32Array[], p: Compressor): Float32Array[] {
 export type Render = { left: Float32Array; right: Float32Array; buses: Record<BusName, Float32Array>; wet: Float32Array[]; preCeilingPeak: number; duck: Float64Array };
 
 /** The whole mix of `stems` and the hits' ducks: buses, the shared reverb, glue, trim, limiter, ceiling. */
-export function mixDown(stems: Stems, hits: readonly TimedHit[], levels: MixLevels): Render {
+export function mixDown(stems: Stems, hits: readonly TimedHit[], levels: MixLevels, branch = true): Render {
   const n = stems.hits.length;
   const { duck } = admitHits(hits, n / SAMPLE_RATE, levels.hitVoices);
   const buses = busGains(stems, duck, levels);
   const dry = new Float32Array(n);
   for (const name of BUS_NAMES) for (let i = 0; i < n; i++) dry[i] = dry[i]! + buses[name][i]!;
   const sendOf = new Float32Array(n);
-  for (let i = 0; i < n; i++) sendOf[i] = buses.hits[i]! * SEND.hits + buses.ambient[i]! * SEND.ambient + buses.ui[i]! * SEND.ui;
+  for (let i = 0; i < n; i++) sendOf[i] = buses.hits[i]! * SEND.hits + buses.glass[i]! * SEND.glass + buses.ambient[i]! * SEND.ambient + buses.ui[i]! * SEND.ui;
   const [irL, irR] = reverbImpulse(SAMPLE_RATE, REVERB.seconds, REVERB.seed);
   const wet = [convolve(sendOf, irL), convolve(sendOf, irR)];
   const channels = wet.map((w) => {
     const out = new Float32Array(n);
     for (let i = 0; i < n; i++) out[i] = dry[i]! + w[i]! * REVERB.wet;
-    return out;
+    return masterIn(out, branch);
   });
   const glued = compress(channels, MASTER_GLUE).map((c) => c.map((v) => v * GLUE_TRIM));
   const limited = compress(glued, MASTER_LIMITER);
   const curve = ceilingCurve(4097);
-  const shape = (x: number): number => {
-    const p = ((Math.max(-1, Math.min(1, x)) + 1) / 2) * (curve.length - 1);
-    const i = Math.min(curve.length - 2, Math.floor(p));
-    return curve[i]! + (curve[i + 1]! - curve[i]!) * (p - i);
-  };
+  const shape = (x: number): number => curveAt(curve, x);
   let preCeilingPeak = 0;
   for (const c of limited) for (let i = 0; i < n; i++) preCeilingPeak = Math.max(preCeilingPeak, Math.abs(c[i]!));
   const [left, right] = limited.map((c) => c.map(shape));
@@ -213,6 +306,36 @@ export function level(x: Float32Array, from = 0, to = x.length): { peakDb: numbe
     sum += x[i]! * x[i]!;
   }
   return { peakDb: dbOf(peak), rmsDb: dbOf(Math.sqrt(sum / Math.max(1, to - from))) };
+}
+
+/**
+ * The true peak (dBFS) of `x`: the larger of the sample peak and the peak of the three in-between samples a 4x oversampler makes (windowed sinc, 8 taps a side),
+ * which is what a converter's reconstruction filter can swing past the samples.
+ */
+export function truePeakDb(x: Float32Array): number {
+  const side = 8;
+  const phases = [1, 2, 3].map((p) =>
+    Float64Array.from({ length: 2 * side }, (_, j) => {
+      const t = j - (side - 1) - p / 4;
+      return (Math.sin(Math.PI * t) / (Math.PI * t)) * 0.5 * (1 + Math.cos((Math.PI * t) / side));
+    }),
+  );
+  let peak = 0;
+  for (let i = 0; i < x.length; i++) {
+    peak = Math.max(peak, Math.abs(x[i]!));
+    for (const taps of phases) {
+      let sum = 0;
+      for (let j = 0; j < taps.length; j++) sum += taps[j]! * (x[i + j - (side - 1)] ?? 0);
+      peak = Math.max(peak, Math.abs(sum));
+    }
+  }
+  return dbOf(peak);
+}
+
+/** `x` through a small speaker's bass roll-off: a Butterworth highpass at `hz`, 2nd order (12 dB an octave) or 4th (24 dB an octave, two sections). */
+export function speakerHighpass(x: Float32Array, hz: number, order: 2 | 4): Float32Array {
+  const qs = order === 2 ? [Math.SQRT1_2] : [0.5412, 1.3066];
+  return qs.reduce((out, q) => biquad(out, { type: HIGHPASS, frequency: hz, gain: 0, q: 20 * Math.log10(q) }), x);
 }
 
 /** 16-bit PCM WAV of `channels` at `SAMPLE_RATE`, to `path`. */
@@ -250,9 +373,9 @@ export function noise(seed: number): () => number {
   };
 }
 
-/** `x` through a band-pass biquad at `hz`, `q` (the Web Audio band-pass: constant 0 dB peak gain). */
-export function bandpass(x: Float32Array, hz: number, q: number): Float32Array {
-  const w = (2 * Math.PI * hz) / SAMPLE_RATE;
+/** `x` through a band-pass biquad at `hz`, `q` (the Web Audio band-pass: constant 0 dB peak gain), at `rate`. */
+export function bandpass(x: Float32Array, hz: number, q: number, rate = SAMPLE_RATE): Float32Array {
+  const w = (2 * Math.PI * hz) / rate;
   const alpha = Math.sin(w) / (2 * q);
   const a0 = 1 + alpha;
   const b0 = alpha / a0;

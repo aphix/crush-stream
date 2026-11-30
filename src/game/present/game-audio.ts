@@ -1,11 +1,14 @@
 import * as THREE from "three";
+import { hypot3 } from "../kernel/physics-core.js";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { AmbientBed } from "./ambient-bed.ts";
-import { audibleImpulse, BUS, ceilingCurve, CrashDuck, DUCK, duckGain, engineBusGain, engineDuck, GLUE_TRIM, HitMix, MASTER_GLUE, MASTER_LIMITER, musicGain, REVERB, reverbImpulse, SEND, SHOT, slowmoCutoff, THUMP, VOICES, VoiceBudget } from "./audio-mix.ts";
-import { type HitEvent, HitSound, type SoundMat } from "./hit-sound.ts";
+import { approach, audibleImpulse, BASS_BRANCH, bassCurve, BUS_FULL, busGain, BUTTERWORTH_4TH_Q_DB, ceilingCurve, CrashDuck, DUCK, duckGain, engineBusGain, engineDuck, GLASS_DEFAULT, GLUE_TRIM, HIGHPASS, HitMix, LOWPASS, MASTER_EQ, MASTER_GLUE, MASTER_LIMITER, musicGain, REVERB, reverbImpulse, SEND, SHOT, slowmoCutoff, TRIM_SLIDER, TYRE_DEFAULT, VOICES, VoiceBudget, type Volumes } from "./audio-mix.ts";
+import type { SkidMarks } from "./engine-marks.ts";
+import { type EffectEvent, type HitEvent, HitSound, type ScrapeEvent } from "./hit-sound.ts";
 import { bandpass, lowpass, MotorSound } from "./motor-sound.ts";
 import { MusicPlayer } from "./music.ts";
 import { DEFAULT_STATION, musicBase, type StationId } from "./music-manifest.ts";
+import { StepSound } from "./step-sound.ts";
 import { TyreSound } from "./tyre-sound.ts";
 import { UiSound } from "./ui-sound.ts";
 
@@ -22,6 +25,12 @@ const DUCK_TAU_S = 0.1;
 const PAUSED_AMBIENT = 0.35;
 /** The duck's gains are re-sent only after the level moved this far: a duck is a few events a second, not one a frame. */
 const DUCK_STEP = 0.01;
+/** The camera's speed through the air follows its measured speed with this time constant (s): a frame's jitter is not a gust. */
+const CAMERA_SPEED_TAU_S = 0.15;
+/** A camera that moved faster than this (m/s), or farther than `CAMERA_JUMP_M` in one frame, was cut or reset, not driven: it is no wind. */
+const CAMERA_JUMP_MS = 250;
+/** The fastest car covers about this far (m) in a 30 fps frame; a farther step in one frame is a cut at any frame rate. */
+const CAMERA_JUMP_M = 3;
 /** A UI sound books its voice this long (s). */
 const UI_LIFE_S = 0.5;
 /** `?voices=N` (0-8) overrides the engine voice count: the bench knob; 0 is no engine audio. */
@@ -34,7 +43,7 @@ const PHONE_VOICES = 3;
 type WebkitWindow = Window & { webkitAudioContext?: typeof AudioContext };
 
 /** Where the player is, for the ambient bed: the engine fills one of these each frame. */
-export type AmbientScene = { place: Parameters<AmbientBed["set"]>[0]; hour: number; speed: number; indoors: boolean };
+export type AmbientScene = { place: Parameters<AmbientBed["set"]>[0]; hour: number; indoors: boolean };
 /** A UI sound's name. */
 export type UiName = Parameters<UiSound["play"]>[0];
 
@@ -60,10 +69,11 @@ type GainBus = { gain: Pick<AudioParam, "setTargetAtTime"> };
 /**
  * The one audio façade: a single AudioContext, the three listener on the camera, and the buses
  *
- *   engines (voices, tyres) -> engineBus -> slowmoFilter -> master            music -> musicBus -> master
- *   HitSound -> hitBus -> master          AmbientBed -> ambientBus -> master          UiSound -> uiBus -> master
- *   hitBus, ambientBus, uiBus -> their sends -> one convolver (the shared reverb) -> wet -> master
- *   master -> glue -> trim -> limiter -> ceiling (-1 dBFS) -> destination
+ *   engines -> engineBus -> slowmoFilter -> master        tyres -> tyreBus -> slowmoFilter        music -> musicBus -> master
+ *   HitSound -> hitBus (glass pairs: glassBus) -> master          AmbientBed, StepSound -> ambientBus -> master          UiSound -> uiBus -> master
+ *   hitBus, glassBus, ambientBus, uiBus -> their sends -> one convolver (the shared reverb) -> wet -> master
+ *   master -> EQ (`MASTER_EQ`) -> glue -> trim -> limiter -> ceiling (-1 dBFS) -> destination
+ *   the EQ's rumble cut -> bass branch (lowpass, drive, soft curve, highpass, wet) -> glue
  *
  * A crash ducks the music and the ambient bed (`CrashDuck`); each of the hit and UI buses admits a bounded number of voices (`VoiceBudget`).
  * Nothing is built until `unlock()` runs inside a user gesture. Audio is presentation: it reads the game, never writes it.
@@ -75,16 +85,27 @@ export class GameAudio {
   private listener: THREE.AudioListener | null = null;
   private master: GainNode | null = null;
   private engineBus: GainBus | null = null;
+  private tyreBus: GainBus | null = null;
+  private glassBus: GainBus | null = null;
   private slowmoFilter: { frequency: Pick<AudioParam, "setTargetAtTime"> } | null = null;
   private hitBus: GainNode | null = null;
   private ambientBus: GainBus | null = null;
+  /** The camera's last place and its speed through the air (m/s, smoothed): the wind's, whatever camera it is (chase, free, replay, cabin). */
+  private cameraX = 0;
+  private cameraY = 0;
+  private cameraZ = 0;
+  private cameraSpeed = 0;
+  private cameraSeen = false;
   private uiBus: GainNode | null = null;
   private musicBus: GainBus | null = null;
-  private hits: Pick<HitSound, "hit" | "scrape" | "frame" | "dispose"> | null = null;
+  private hits: Pick<HitSound, "hit" | "scrape" | "effect" | "frame" | "dispose"> | null = null;
   private ambient: Pick<AmbientBed, "set" | "frame" | "dispose"> | null = null;
+  private steps: StepSound | null = null;
   private ui: Pick<UiSound, "play" | "dispose"> | null = null;
   private motor: Pick<MotorSound, "update" | "playerLevel" | "releaseVoices" | "dispose"> | null = null;
   private tyres: TyreSound | null = null;
+  /** The wheel state the skid marks read each frame (`SkidMarks.wheels`): what the tyre voices follow. */
+  private readonly wheels: SkidMarks["wheels"];
   private music: MusicPlayer | null = null;
   /** The gunshots' decaying noise burst, filled once per context. */
   private noise: AudioBuffer | null = null;
@@ -95,6 +116,11 @@ export class GameAudio {
   /** Slider levels; the engine pushes the real ones with `setVolumes` right after construction. */
   private musicLevel = 0;
   private engineLevel = 0;
+  private tyreLevel = TYRE_DEFAULT;
+  private crashLevel = TRIM_SLIDER;
+  private glassLevel = GLASS_DEFAULT;
+  private worldLevel = TRIM_SLIDER;
+  private uiLevel = TRIM_SLIDER;
   /** The music's duck under the player's engine, from the last voice tick. */
   private enginesDuck = 1;
   /** Crashes duck the music and the ambient bed; `sentDuck` is the level their gains were last set for. */
@@ -114,8 +140,9 @@ export class GameAudio {
     }
   };
 
-  constructor(camera: THREE.PerspectiveCamera, desktop: boolean) {
+  constructor(camera: THREE.PerspectiveCamera, desktop: boolean, wheels: SkidMarks["wheels"]) {
     this.camera = camera;
+    this.wheels = wheels;
     this.desktop = desktop;
     this.hitMix = new HitMix(desktop ? VOICES.hitsDesktop : VOICES.hitsPhone);
     this.duck = this.hitMix.duck;
@@ -148,26 +175,17 @@ export class GameAudio {
     const listener = new THREE.AudioListener();
     this.camera.add(listener);
 
-    const ceiling = context.createWaveShaper();
-    ceiling.curve = ceilingCurve(4097);
-    ceiling.oversample = "4x";
-    ceiling.connect(context.destination);
-    const limiter = dynamics(context, MASTER_LIMITER);
-    limiter.connect(ceiling);
-    const trim = context.createGain();
-    trim.gain.value = GLUE_TRIM;
-    trim.connect(limiter);
-    const glue = dynamics(context, MASTER_GLUE);
-    glue.connect(trim);
-    const master = context.createGain();
+    const master = masterChain(context);
     master.gain.value = this.on ? 1 : 0;
-    master.connect(glue);
 
     const slowmoFilter = lowpass(context, slowmoCutoff(1));
     slowmoFilter.connect(master);
     const engineBus = context.createGain();
     engineBus.gain.value = this.live ? engineBusGain(this.engineLevel) : 0;
     engineBus.connect(slowmoFilter);
+    const tyreBus = context.createGain();
+    tyreBus.gain.value = this.live ? busGain(this.tyreLevel, BUS_FULL.tyres) : 0;
+    tyreBus.connect(slowmoFilter);
     listener.gain.disconnect();
     listener.gain.connect(engineBus);
     const reverbIn = context.createGain();
@@ -189,11 +207,13 @@ export class GameAudio {
       return bus;
     };
     const hitBus = sent(context.createGain(), SEND.hits);
-    hitBus.gain.value = BUS.hits;
+    hitBus.gain.value = busGain(this.crashLevel, BUS_FULL.hits);
+    const glassBus = sent(context.createGain(), SEND.glass);
+    glassBus.gain.value = busGain(this.glassLevel, BUS_FULL.glass);
     const ambientBus = sent(context.createGain(), SEND.ambient);
-    ambientBus.gain.value = BUS.ambient;
+    ambientBus.gain.value = busGain(this.worldLevel, BUS_FULL.ambient);
     const uiBus = sent(context.createGain(), SEND.ui);
-    uiBus.gain.value = BUS.ui;
+    uiBus.gain.value = busGain(this.uiLevel, BUS_FULL.ui);
     const musicBus = context.createGain();
     musicBus.gain.value = this.musicTarget();
     musicBus.connect(master);
@@ -202,6 +222,8 @@ export class GameAudio {
     this.listener = listener;
     this.master = master;
     this.engineBus = engineBus;
+    this.tyreBus = tyreBus;
+    this.glassBus = glassBus;
     this.slowmoFilter = slowmoFilter;
     this.hitBus = hitBus;
     this.ambientBus = ambientBus;
@@ -209,9 +231,10 @@ export class GameAudio {
     this.musicBus = musicBus;
     const motor = new MotorSound(voiceSlots(this.desktop));
     this.motor = motor;
-    this.tyres = new TyreSound(context, engineBus);
-    this.hits = new HitSound(context, hitBus, this.desktop);
+    this.tyres = new TyreSound(context, tyreBus, listener, this.wheels.slip.length >> 2);
+    this.hits = new HitSound(context, hitBus, this.desktop, glassBus);
     this.ambient = new AmbientBed(context, ambientBus);
+    this.steps = new StepSound(context, ambientBus, this.camera.matrixWorld.elements, this.desktop);
     this.ui = new UiSound(context, uiBus);
     motor.load(context, listener).catch((reason: Error) => console.warn("motor sound: unavailable", reason));
     this.music = new MusicPlayer(context, musicBus, musicBase(import.meta.env), this.station);
@@ -240,16 +263,26 @@ export class GameAudio {
     this.music?.setStation(station);
   }
 
-  /** The slider levels: the music bus (capped by `musicGain`) and the engine bus. The engine pushes them at construction and on every change. */
-  setVolumes(music: number, engine: number): void {
-    this.musicLevel = music;
-    this.engineLevel = engine;
+  /** The seven slider levels, each its own bus (music capped by `musicGain`; the others slider x full gain). The engine pushes them at construction and on every change. */
+  setVolumes(levels: Volumes): void {
+    this.musicLevel = levels.music;
+    this.engineLevel = levels.engines;
+    this.tyreLevel = levels.tyres;
+    this.crashLevel = levels.crashes;
+    this.glassLevel = levels.glass;
+    this.worldLevel = levels.world;
+    this.uiLevel = levels.interface;
     const context = this.context;
     if (!context || !this.musicBus || !this.engineBus) return;
     this.musicBus.gain.setTargetAtTime(this.musicTarget(), context.currentTime, MASTER_TAU_S);
-    this.engineBus.gain.setTargetAtTime(this.live ? engineBusGain(engine) : 0, context.currentTime, MASTER_TAU_S);
+    this.engineBus.gain.setTargetAtTime(this.live ? engineBusGain(levels.engines) : 0, context.currentTime, MASTER_TAU_S);
+    this.tyreBus?.gain.setTargetAtTime(this.live ? busGain(levels.tyres, BUS_FULL.tyres) : 0, context.currentTime, MASTER_TAU_S);
+    this.ambientBus?.gain.setTargetAtTime(this.ambientTarget(), context.currentTime, MASTER_TAU_S);
+    this.hitBus?.gain.setTargetAtTime(busGain(levels.crashes, BUS_FULL.hits), context.currentTime, MASTER_TAU_S);
+    this.glassBus?.gain.setTargetAtTime(busGain(levels.glass, BUS_FULL.glass), context.currentTime, MASTER_TAU_S);
+    this.uiBus?.gain.setTargetAtTime(busGain(levels.interface, BUS_FULL.ui), context.currentTime, MASTER_TAU_S);
     // Music at 0 is off, not silent: the element stops streaming and decoding, and the playlist holds its place instead of moving on unheard.
-    if (music <= 0) this.music?.pause();
+    if (levels.music <= 0) this.music?.pause();
     else if (this.on && document.visibilityState !== "hidden") this.music?.play();
   }
 
@@ -258,47 +291,65 @@ export class GameAudio {
     return musicGain(this.musicLevel, this.enginesDuck, duckGain(this.duck.level, DUCK.musicDb));
   }
 
+  /** The ambient bus gain: the World slider under the crash duck, dimmed while paused. */
+  private ambientTarget(): number {
+    return busGain(this.worldLevel, BUS_FULL.ambient) * duckGain(this.duck.level, DUCK.ambientDb) * (this.live ? 1 : PAUSED_AMBIENT);
+  }
+
   /** Sets the duck-driven buses (music, ambient) for the duck's level now; `tauS` is how fast they follow. */
   private sendDuck(now: number, tauS: number): void {
     this.sentDuck = this.duck.level;
     this.musicBus?.gain.setTargetAtTime(this.musicTarget(), now, tauS);
-    this.ambientBus?.gain.setTargetAtTime(BUS.ambient * duckGain(this.duck.level, DUCK.ambientDb) * (this.live ? 1 : PAUSED_AMBIENT), now, tauS);
+    this.ambientBus?.gain.setTargetAtTime(this.ambientTarget(), now, tauS);
   }
 
   /**
-   * The per-frame seam (the engine calls it with audio on): moves the engine voices, the hit voices and the ambient bed, and on each voice tick sets the engine
-   * bus (silent while `live` is false), the slow-mo lowpass from `rate`, and the music's duck under the player's engine; the crash duck follows its own level.
-   * `cars` are the ones drawn (the reel's, while it plays); `priority` is the car that always has a voice, and the one whose tyres squeal and land.
+   * The per-frame seam (the engine calls it with audio on): moves the engine voices, the hit voices and the ambient bed, and on each voice tick sets the engine and tyre
+   * buses (silent while `live` is false), the slow-mo lowpass from `rate`, and the music's duck under the player's engine; the crash duck follows its own level.
+   * `rate` (the presented-time rate) also slows and pitches the hits, scrapes, tyres and ambient bed, to a floor; the music and the interface stay at normal speed.
+   * `cars` are the ones drawn (the reel's, while it plays); `priority` is the car that always has a voice, and the one whose tyres squeal and land; `wheelsRead`: `cars` are the cars the skid marks' wheel pass read this frame (`SkidMarks.describes`; their wheel state is car x 4 + wheel), so every car's tyres sound, a reel's as a live race's; false when it holds no current state (a reel standing still), whose tyres are then silent but for landings.
+   * The wind follows the camera's own speed through the air, whichever camera it is; `firstPerson` (inside the car) hears it more quietly and duller.
    */
-  frame(dt: number, cars: readonly DeformableCar[], priority: DeformableCar | null, rate: number, live: boolean, scene: AmbientScene, firstPerson = false): void {
+  frame(dt: number, cars: readonly DeformableCar[], priority: DeformableCar | null, rate: number, live: boolean, scene: AmbientScene, firstPerson = false, wheelsRead = false): void {
     const context = this.context;
     const motor = this.motor;
     if (!context || !motor || !this.engineBus || !this.slowmoFilter || !this.musicBus) return;
     const pauseChanged = live !== this.live;
     this.live = live;
     this.duck.step(dt);
-    this.tyres?.frame(dt, priority);
+    this.tyres?.frame(dt, cars, priority, firstPerson, this.camera, this.wheels, wheelsRead, rate);
     const at = this.camera.matrixWorld.elements;
-    this.hits?.frame(dt, at[12]!, at[13]!, at[14]!);
-    this.ambient?.set(scene.place, scene.hour, scene.speed, scene.indoors);
-    this.ambient?.frame(dt);
+    this.stepCameraSpeed(dt, at[12]!, at[13]!, at[14]!);
+    this.hits?.frame(dt, at[12]!, at[13]!, at[14]!, rate);
+    if (this.steps) this.steps.rate = rate;
+    this.ambient?.set(scene.place, scene.hour, this.cameraSpeed, scene.indoors, firstPerson);
+    this.ambient?.frame(dt, rate);
     const now = context.currentTime;
     if (motor.update(dt, cars, this.camera, priority, rate, this.engineLevel === 0, firstPerson)) {
       this.engineBus.gain.setTargetAtTime(live ? engineBusGain(this.engineLevel) : 0, now, BUS_TAU_S);
+      this.tyreBus?.gain.setTargetAtTime(live ? busGain(this.tyreLevel, BUS_FULL.tyres) : 0, now, BUS_TAU_S);
       this.slowmoFilter.frequency.setTargetAtTime(slowmoCutoff(rate), now, BUS_TAU_S);
       this.enginesDuck = engineDuck(motor.playerLevel);
       this.sendDuck(now, DUCK_TAU_S);
     } else if (pauseChanged || Math.abs(this.duck.level - this.sentDuck) > DUCK_STEP || (this.duck.level === 0 && this.sentDuck !== 0)) this.sendDuck(now, DUCK_TAU_S);
   }
 
+  /** The camera's speed through the air from its movement since the last frame, followed over `CAMERA_SPEED_TAU_S`; a jump past `CAMERA_JUMP_MS` (a cut, a reset) is not a speed. Allocates nothing. */
+  private stepCameraSpeed(dt: number, x: number, y: number, z: number): void {
+    const moved = this.cameraSeen ? hypot3(x - this.cameraX, y - this.cameraY, z - this.cameraZ) : 0;
+    const speed = dt > 0 ? moved / dt : 0;
+    this.cameraX = x;
+    this.cameraY = y;
+    this.cameraZ = z;
+    this.cameraSeen = true;
+    if (speed > CAMERA_JUMP_MS || moved > CAMERA_JUMP_M) return;
+    this.cameraSpeed = approach(this.cameraSpeed, speed, dt, CAMERA_SPEED_TAU_S);
+  }
+
   /** A scene reset: every engine voice fades out and frees its slot. */
   releaseVoices(): void {
     this.motor?.releaseVoices();
   }
-
-  /** When the last crash thump started (context s) and its level. */
-  private thumpAt = -Infinity;
-  private thumpLevel = 0;
 
   /** A hit: one heard from past `HEARD_MAX_M` is dropped; the rest take a hit voice if the budget has one and duck the music and ambience, both by the impulse as heard from here (`audibleImpulse`). */
   hit(e: HitEvent): void {
@@ -310,34 +361,16 @@ export class GameAudio {
     if (heard <= 0 || !this.hitMix.admit(now, heard)) return;
     this.sendDuck(now, DUCK.attackTauS);
     this.hits.hit(e, at[12]!, at[13]!, at[14]!);
-    this.thump(context, heard, now);
-  }
-
-  /**
-   * The low thump of a hit heard at `heard` (closing m/s after distance), into the hit bus (`THUMP`); a tap under the duck's `minImpulse` gets a share of its base level, not all of it.
-   * One thump a crash: a hit within `THUMP.againS` of the last thump starts another only if it is the louder, so a pile-up's hits do not stack into the limiter.
-   */
-  private thump(context: AudioContext, heard: number, now: number): void {
-    if (!this.hitBus) return;
-    const gain = Math.min(THUMP.maxGain, THUMP.baseGain * Math.min(1, heard / DUCK.minImpulse) + heard * THUMP.gainPerImpulse);
-    if (now - this.thumpAt < THUMP.againS && gain <= this.thumpLevel) return;
-    this.thumpAt = now;
-    this.thumpLevel = gain;
-    const seconds = THUMP.baseS + Math.min(THUMP.maxExtraS, heard * THUMP.perImpulseS);
-    const tone = context.createOscillator();
-    const level = context.createGain();
-    tone.frequency.setValueAtTime(THUMP.startHz, now);
-    tone.frequency.exponentialRampToValueAtTime(THUMP.endHz, now + seconds);
-    level.gain.setValueAtTime(gain, now);
-    level.gain.exponentialRampToValueAtTime(0.001, now + seconds);
-    tone.connect(level).connect(this.hitBus);
-    tone.start(now);
-    tone.stop(now + seconds);
   }
 
   /** A contact `id` is sliding this frame at `speed` m/s under `force`; call it every frame it slides, a contact that stops being called fades out. */
-  scrape(id: number, speed: number, force: number, x: number, y: number, z: number, a: SoundMat, b: SoundMat): void {
-    this.hits?.scrape(id, speed, force, x, y, z, a, b);
+  scrape(e: ScrapeEvent): void {
+    this.hits?.scrape(e);
+  }
+
+  /** One of the game's effect sounds (`EFFECT`, `HitSound.effect`), on the Crashes bus: no duck, and a voice only where one is free or this outranks it. */
+  effect(e: EffectEvent): void {
+    this.hits?.effect(e);
   }
 
   /** A menu, HUD or event cue; the UI bus admits `VOICES.ui` at once. */
@@ -363,6 +396,11 @@ export class GameAudio {
     noise.stop(t + SHOT.s);
   }
 
+  /** A foot touched down on step bank `bank` (an index of `STEP_BANKS`) at root speed `speed` m/s, at (x, y, z): a footstep on the World bus. */
+  footstep(bank: number, speed: number, x: number, y: number, z: number): void {
+    this.steps?.step(bank, speed, x, y, z);
+  }
+
   private noiseBuffer(context: AudioContext): AudioBuffer {
     if (!this.noise) {
       this.noise = context.createBuffer(1, Math.round(context.sampleRate * SHOT.noiseS), context.sampleRate);
@@ -374,9 +412,11 @@ export class GameAudio {
   dispose(): void {
     document.removeEventListener("visibilitychange", this.onVisibility);
     if (this.listener) this.camera.remove(this.listener);
+    this.cameraSeen = false;
     this.motor?.dispose();
     this.hits?.dispose();
     this.ambient?.dispose();
+    this.steps?.dispose();
     this.ui?.dispose();
     this.music?.dispose();
     void this.context?.close();
@@ -384,6 +424,8 @@ export class GameAudio {
     this.listener = null;
     this.master = null;
     this.engineBus = null;
+    this.tyreBus = null;
+    this.glassBus = null;
     this.slowmoFilter = null;
     this.hitBus = null;
     this.ambientBus = null;
@@ -394,6 +436,7 @@ export class GameAudio {
     this.hits = null;
     this.ambient = null;
     this.ui = null;
+    this.steps = null;
     this.music = null;
     this.on = false;
     this.duck.level = 0;
@@ -409,4 +452,61 @@ function dynamics(context: AudioContext, p: { threshold: number; knee: number; r
   node.attack.value = p.attack;
   node.release.value = p.release;
   return node;
+}
+
+/** The bass branch from `from` (the EQ's rumble cut) into `into` (the glue): the dry path is untouched, the wet harmonics are summed with it. */
+function bassBranch(context: AudioContext, from: AudioNode, into: AudioNode): void {
+  // A 4th-order Butterworth is two biquads in series.
+  const steep = (type: BiquadFilterType, hz: number): BiquadFilterNode[] =>
+    BUTTERWORTH_4TH_Q_DB.map((q) => {
+      const filter = context.createBiquadFilter();
+      filter.type = type;
+      filter.frequency.value = hz;
+      filter.Q.value = q;
+      return filter;
+    });
+  const lowpass = steep(LOWPASS, BASS_BRANCH.lowHz);
+  const highpass = steep(HIGHPASS, BASS_BRANCH.highHz);
+  const drive = context.createGain();
+  drive.gain.value = BASS_BRANCH.drive;
+  const shaper = context.createWaveShaper();
+  shaper.curve = bassCurve(4097);
+  // The input is lowpassed far under Nyquist: oversampling would only add latency the dry path does not have.
+  shaper.oversample = "none";
+  const wet = context.createGain();
+  wet.gain.value = BASS_BRANCH.wet;
+  [from, ...lowpass, drive, shaper, ...highpass, wet, into].reduce((a, b) => {
+    a.connect(b);
+    return b;
+  });
+}
+
+/** The master chain into the destination: EQ, glue compressor, trim, limiter, ceiling, with the bass branch beside the EQ. Returns its input, a unity gain the buses feed. */
+export function masterChain(context: AudioContext): GainNode {
+  const ceiling = context.createWaveShaper();
+  ceiling.curve = ceilingCurve(4097);
+  ceiling.oversample = "4x";
+  ceiling.connect(context.destination);
+  const limiter = dynamics(context, MASTER_LIMITER);
+  limiter.connect(ceiling);
+  const trim = context.createGain();
+  trim.gain.value = GLUE_TRIM;
+  trim.connect(limiter);
+  const glue = dynamics(context, MASTER_GLUE);
+  glue.connect(trim);
+  let next: AudioNode = glue;
+  for (let at = MASTER_EQ.length - 1; at >= 0; at--) {
+    const band = MASTER_EQ[at]!;
+    const filter = context.createBiquadFilter();
+    filter.type = band.type;
+    filter.frequency.value = band.frequency;
+    filter.gain.value = band.gain;
+    filter.Q.value = band.q;
+    filter.connect(next);
+    next = filter;
+  }
+  bassBranch(context, next, glue);
+  const master = context.createGain();
+  master.connect(next);
+  return master;
 }

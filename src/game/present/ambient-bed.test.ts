@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { FRAME_HZ } from "../kernel/constants.ts";
+import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { AmbientBed } from "./ambient-bed.ts";
 import { renderOffThread } from "./audio-render-remote.ts";
 import { fakeAudio } from "./ambient-fake-context.test-util.ts";
-import { bedLevels, LEVEL, LEVEL_COUNT, type AmbientPlace } from "./ambient-levels.ts";
+import { bedLevels, LEVEL, LEVEL_COUNT, placeLayers, type AmbientPlace } from "./ambient-levels.ts";
 import { Biquad, filtered, rngOf, seamlessLoop, whiteNoise } from "./ambient-dsp.ts";
-import { LAYER, LAYERS } from "./ambient-loops.ts";
+import { LAYER, LAYERS, LOOP_RMS } from "./ambient-loops.ts";
 import { EMITTERS, SHOT_RATE } from "./ambient-shots.ts";
 import { layerLoop, measure, peakOf, RENDER_RATE, renderBed, rms, shotOf, writeRender } from "./ambient-render.test-util.ts";
 
@@ -13,9 +14,9 @@ const PLACES: readonly AmbientPlace[] = ["city", "track", "dirt", "arena", "open
 const HOURS = [0, 6, 12, 18, 21] as const;
 const LANE = "AudioAmbient";
 
-function levelsAt(place: AmbientPlace, hour: number, speed = 0, indoors = false, cheer = 0): Float32Array {
+function levelsAt(place: AmbientPlace, hour: number, speed = 0, indoors = false, cheer = 0, cabin = false): Float32Array {
   const out = new Float32Array(LEVEL_COUNT);
-  bedLevels(place, hour, speed, indoors, cheer, out);
+  bedLevels(place, hour, speed, indoors, cheer, out, cabin);
   return out;
 }
 
@@ -132,6 +133,41 @@ describe("given speed, indoors and a cheer", () => {
   });
 });
 
+describe("given the places without a crowd or water", () => {
+  const CROWD_LAYERS = [LAYER.murmur, LAYER.roar, LAYER.cheer];
+
+  it("when the race track, the oval's place, is entered, then no crowd or water-like layer is loaded, and none is open at any hour", () => {
+    for (const layer of CROWD_LAYERS) expect(placeLayers("track"), `layer ${LAYERS[layer]} loaded on a track`).not.toContain(layer);
+    for (const hour of HOURS) for (const layer of CROWD_LAYERS) expect(levelsAt("track", hour)[layer], `${LAYERS[layer]} at ${hour}h`).toBe(0);
+  });
+
+  it("when the arena is entered, then its crowd is still there", () => {
+    expect(placeLayers("arena")).toContain(LAYER.murmur);
+  });
+
+  it("when the wind is read at 0, 15, 30 and 60 m/s of the listener's own speed, then its level and its low-pass rise at every step, and a standing listener has only the place's own", () => {
+    const stops = [0, 15, 30, 60].map((speed) => levelsAt("track", 12, speed));
+    for (let at = 1; at < stops.length; at++) {
+      expect(stops[at]![LAYER.wind]!, `wind level at step ${at}`).toBeGreaterThan(stops[at - 1]![LAYER.wind]!);
+      expect(stops[at]![LEVEL.windHz]!, `wind low-pass at step ${at}`).toBeGreaterThan(stops[at - 1]![LEVEL.windHz]!);
+    }
+    expect(stops[0]![LAYER.wind], "standing: the weather's wind alone").toBeCloseTo(0.012 / LOOP_RMS, 6);
+  });
+
+  it("when the wind level is read 20 km/h apart, then it rises about 4 dB a step: a car's wind noise", () => {
+    const db = (speed: number): number => 20 * Math.log10(levelsAt("openworld", 12, speed)[LAYER.wind]! - levelsAt("openworld", 12, 0)[LAYER.wind]!);
+    expect(db(40) - db(40 - 20 / 3.6), "dB per 20 km/h").toBeCloseTo(4, 0);
+  });
+
+  it("when the listener is in the car's cabin, then the wind at speed is quieter and duller than outside, and a standing one is the same", () => {
+    const outside = levelsAt("track", 12, 40);
+    const inside = levelsAt("track", 12, 40, false, 0, true);
+    expect(inside[LAYER.wind]!, "wind level").toBeLessThan(outside[LAYER.wind]!);
+    expect(inside[LEVEL.windHz]!, "wind low-pass").toBeLessThan(outside[LEVEL.windHz]!);
+    expect(levelsAt("track", 12, 0, false, 0, true)[LAYER.wind], "standing").toBe(levelsAt("track", 12, 0)[LAYER.wind]);
+  });
+});
+
 /** Runs frames of `bed` until `done()` holds, letting its renders arrive between them (a frame never waits for one). */
 async function framesUntil(bed: AmbientBed, done: () => boolean): Promise<void> {
   for (let f = 0; f < 4000 && !done(); f++) {
@@ -226,6 +262,66 @@ describe("given an AmbientBed on a recording context", () => {
     }
     for (let f = 0; f < 30; f++) bed.frame(1 / FRAME_HZ);
     expect(writes).not.toHaveBeenCalled();
+  });
+
+  it("when the camera speeds up in a loaded bed, then the wind's low-pass shakes about its cutoff by under 8 % each frame; at a stand it does not move", async () => {
+    const { fake, bed } = await loadedBed("track", 12);
+    const windFilter = fake.nodes[2]!;
+    const read = (speed: number): { low: number; high: number } => {
+      bed.set("track", 12, speed, false);
+      for (let f = 0; f < 600; f++) bed.frame(1 / FRAME_HZ);
+      let low = Infinity;
+      let high = 0;
+      for (let f = 0; f < 120; f++) {
+        bed.frame(1 / FRAME_HZ);
+        low = Math.min(low, windFilter.frequency.value);
+        high = Math.max(high, windFilter.frequency.value);
+      }
+      return { low, high };
+    };
+    const calm = read(0);
+    expect(calm.high, "a standing listener's wind low-pass").toBe(calm.low);
+    const rush = read(50);
+    expect(rush.high, "the wind low-pass shakes at a rush").toBeGreaterThan(rush.low);
+    expect(rush.high / rush.low, "by under 8 % either way").toBeLessThan(1.18);
+  });
+
+  it("when the time rate is 0.5, then every loop and the next one-shots play at half speed; at 1 they play at their own, and at a stop no lower than a quarter", async () => {
+    const { fake, bed } = await loadedBed("track", 12);
+    const loops = (): number[] => fake.nodes.filter((node) => node.loop && node.started > 0 && node.stopped === 0).map((node) => node.playbackRate.value);
+    expect(loops().every((rate) => rate === 1), "normal speed").toBe(true);
+    for (let f = 0; f < 10; f++) bed.frame(1 / FRAME_HZ, 0.5);
+    expect(firstMismatch(loops(), loops().map(() => 0.5)), "loops at half speed").toBeUndefined();
+    for (let f = 0; f < 10; f++) bed.frame(1 / FRAME_HZ, 0);
+    expect(firstMismatch(loops(), loops().map(() => 0.25)), "loops at the floor").toBeUndefined();
+    const shotsBefore = fake.shotsStarted();
+    for (let f = 0; f < FRAME_HZ * 600 && fake.shotsStarted() === shotsBefore; f++) bed.frame(1 / FRAME_HZ, 0.5);
+    const shot = fake.nodes.filter((node) => node.buffer !== null && !node.loop && node.started > 0).pop()!;
+    expect(fake.shotsStarted(), "a one-shot fired").toBeGreaterThan(shotsBefore);
+    expect(shot.playbackRate.value, "the one-shot's rate").toBe(0.5);
+  });
+
+  it("when a one-shot that started at normal speed is sounding and the time rate falls to 0.5, then it is aimed at 0.5, and back at 1 once slow time ends", async () => {
+    const { fake, bed } = await loadedBed("track", 12);
+    const shotsBefore = fake.shotsStarted();
+    for (let f = 0; f < FRAME_HZ * 600 && fake.shotsStarted() === shotsBefore; f++) bed.frame(1 / FRAME_HZ);
+    expect(fake.shotsStarted(), "a one-shot fired").toBeGreaterThan(shotsBefore);
+    const shot = fake.nodes.filter((node) => node.buffer !== null && !node.loop && node.started > 0).pop()!;
+    expect(shot.playbackRate.value, "started at normal speed").toBe(1);
+    bed.frame(1 / FRAME_HZ, 0.5);
+    expect(shot.playbackRate.value, "in slow time").toBe(0.5);
+    bed.frame(1 / FRAME_HZ, 1);
+    expect(shot.playbackRate.value, "after slow time").toBe(1);
+  });
+
+  it("when the time rate comes back to 1 from 0.995 (under the send step), then the loops are aimed at exactly 1", async () => {
+    const { fake, bed } = await loadedBed("track", 12);
+    const loops = (): number[] => fake.nodes.filter((node) => node.loop && node.started > 0 && node.stopped === 0).map((node) => node.playbackRate.value);
+    bed.frame(1 / FRAME_HZ, 0.5);
+    bed.frame(1 / FRAME_HZ, 0.995);
+    expect(firstMismatch(loops(), loops().map(() => 0.995)), "loops at 0.995").toBeUndefined();
+    bed.frame(1 / FRAME_HZ, 1);
+    expect(firstMismatch(loops(), loops().map(() => 1)), "loops at exactly 1").toBeUndefined();
   });
 });
 

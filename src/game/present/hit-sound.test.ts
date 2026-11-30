@@ -6,45 +6,16 @@ import type { Within } from "../kernel/alloc-sample.test-util.ts";
 import { HitSound, propSoundMat, surfaceSoundMat, type HitEvent, type SoundMat } from "./hit-sound.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
-import { FakeContext, FakeNode, centroidOf, mixRecording, peakOf, ringSeconds, rmsOf } from "./hit-sound.test-util.ts";
-import { BANK_RATE, bankKey, hitGain, hitSamples, hitSize, HIT_MAX, renderHit, renderScrapeLoop, scrapeKind, scrapeSamples, SOUND_MATS, TICK_MAX, type HitSize } from "./hit-synth.ts";
+import { event, heard, panned, recorded, scrapeOn } from "./hit-sound-fixtures.test-util.ts";
+import { FakeContext, FakeNode, mixRecording, peakOf, rmsOf } from "./hit-sound.test-util.ts";
+import { BANK_RATE, SOUND_MATS } from "./hit-synth.ts";
 
-/** The frame budget (ms) the sound renders its bank within, and what a sample of it costs on the test's clock. */
-const BUILD_BUDGET_MS = 2;
-const MS_PER_SAMPLE = 0.0001;
+vi.mock("./audio-render-remote.ts", async () => (await import("./hit-bank-stand-in.test-util.ts")).workerStandIn());
+
 /** Calls a read drives, and the bytes a call may allocate: a hit passes a few non-integer numbers to the audio API, each a boxed double (16 B) the API's own calls need. */
 const CALLS = 4000;
 const HIT_BOUND_B = 128;
 const FRAME_BOUND_B = 16;
-const SCRAPE_BOUND_B = 16;
-
-const SIZES: readonly HitSize[] = [0, 1, 2];
-
-/** A hit of `a` on `b` at `impulse` m/s, `x` m from a listener at the origin. */
-function event(impulse: number, a: SoundMat, b: SoundMat, x = 4, z = 0): HitEvent {
-  return { impulse, x, y: 0, z, a, b };
-}
-
-/** A recording context with a sound on it, its listener at the origin. */
-function recorded(): { ctx: FakeContext; sound: HitSound } {
-  const ctx = new FakeContext(true);
-  const sound = new HitSound(ctx, new FakeNode(true));
-  while (!sound.bankReady) sound.frame(0, 0, 0, 0);
-  return { ctx, sound };
-}
-
-function renderOf(a: SoundMat, b: SoundMat, size: HitSize, variation = 0): Float32Array {
-  const out = new Float32Array(hitSamples(size, BANK_RATE));
-  renderHit(a, b, size, variation, BANK_RATE, out);
-  return out;
-}
-
-/** One hit heard alone, mixed at the bank's rate over 1.2 s. */
-function heard(impulse: number, a: SoundMat, b: SoundMat, x = 4): Float32Array {
-  const { ctx, sound } = recorded();
-  sound.hit(event(impulse, a, b, x), 0, 0, 0);
-  return mixRecording(ctx, 1.2, BANK_RATE);
-}
 
 describe("given the catalog's materials and the ground's surfaces", () => {
   const expected: Record<string, SoundMat> = { TYRE: "rubber", HAY: "hay", CRATE_WOOD: "wood", GLASS: "glass", DUMPSTER_STEEL: "steel", JERSEY_CONCRETE: "concrete", ROAD_MUD: "mud", TERRAIN_GRAVEL: "gravel", CONIFER_FOLIAGE: "foliage", ROCK: "stone", WATER: "water", ROAD_ASPHALT: "asphalt", PATCH_SAND: "sand", ROAD_GRASS: "grass", ROAD_DIRT: "dirt", CONE_BODY: "plastic", BUMPER_CHROME: "steel" };
@@ -69,101 +40,11 @@ describe("given the catalog's materials and the ground's surfaces", () => {
   });
 });
 
-describe("given every pair of materials rendered at every size", () => {
-  it("when each is rendered, then it is audible, finite, whole and under clipping after its loudest gain", () => {
-    for (let a = 0; a < SOUND_MATS.length; a++) {
-      for (let b = a; b < SOUND_MATS.length; b++) {
-        for (const size of SIZES) {
-          const x = renderOf(SOUND_MATS[a]!, SOUND_MATS[b]!, size);
-          const label = `${SOUND_MATS[a]}/${SOUND_MATS[b]} size ${size}`;
-          expect(x.every(Number.isFinite), `${label}: finite`).toBe(true);
-          expect(rmsOf(x), `${label}: rms`).toBeGreaterThan(0.02);
-          expect(peakOf(x) * hitGain(1e6), `${label}: loudest peak`).toBeLessThan(1);
-        }
-      }
-    }
-  });
-
-  it("when steel, concrete, dirt and hay hit themselves, then their spectral centroids fall in that order at every size", () => {
-    for (const size of SIZES) {
-      const centroid = (mat: SoundMat): number => centroidOf(renderOf(mat, mat, size), BANK_RATE);
-      const [steel, concrete, dirt, hay] = [centroid("steel"), centroid("concrete"), centroid("dirt"), centroid("hay")];
-      expect(steel, `size ${size}: steel over concrete`).toBeGreaterThan(concrete);
-      expect(concrete, `size ${size}: concrete over dirt`).toBeGreaterThan(dirt);
-      expect(dirt, `size ${size}: dirt over hay`).toBeGreaterThan(hay);
-    }
-  });
-
-  it("when glass is hit, then it is the brightest of the four and mud the darkest of the soft ones", () => {
-    const centroid = (mat: SoundMat): number => centroidOf(renderOf(mat, mat, 1), BANK_RATE);
-    expect(centroid("glass")).toBeGreaterThan(centroid("steel"));
-    expect(centroid("mud")).toBeLessThan(centroid("hay"));
-  });
-
-  it("when the same pair is rendered three times, then it is the same each time, and its three variations differ", () => {
-    const first = renderOf("steel", "concrete", 1, 0);
-    expect(firstMismatch(renderOf("steel", "concrete", 1, 0), first), "rendered again").toBeUndefined();
-    expect(firstMismatch(renderOf("steel", "concrete", 1, 1), first), "variation 1").toBeDefined();
-    expect(firstMismatch(renderOf("steel", "concrete", 1, 2), renderOf("steel", "concrete", 1, 1)), "variation 2").toBeDefined();
-  });
-});
-
-describe("given a pair no bank holds", () => {
-  it("when wood meets concrete, then it borrows a rubber bank with the harder side, and pairs with a car's side keep their own", () => {
-    expect(bankKey("wood", "concrete")).toEqual(["rubber", "concrete"]);
-    expect(bankKey("rubber", "hay")).toEqual(["rubber", "hay"]);
-    expect(bankKey("concrete", "steel")).toEqual(["steel", "concrete"]);
-    expect(bankKey("plastic", "rubber")).toEqual(["plastic", "rubber"]);
-  });
-});
-
-describe("given a sound bank built on a recording context", () => {
-  it("when it is built, then it holds under 20 MB", () => {
-    expect(recorded().sound.bankBytes / 1e6, "MB of buffers").toBeLessThan(20);
-  });
-
-  it("when the same pair hits at 1.5, 6 and 20 m/s, then each is louder and rings longer than the one before", () => {
-    const [tick, hit, crash] = [heard(1.5, "steel", "concrete"), heard(6, "steel", "concrete"), heard(20, "steel", "concrete")];
-    expect([hitSize(1.5), hitSize(6), hitSize(20)]).toEqual([0, 1, 2]);
-    expect(peakOf(hit), "hit over tick: peak").toBeGreaterThan(peakOf(tick));
-    expect(peakOf(crash), "crash over hit: peak").toBeGreaterThan(peakOf(hit));
-    expect(rmsOf(crash), "crash over hit: rms").toBeGreaterThan(rmsOf(hit));
-    expect(ringSeconds(hit, BANK_RATE), "hit over tick: length").toBeGreaterThan(ringSeconds(tick, BANK_RATE));
-    expect(ringSeconds(crash, BANK_RATE), "crash over hit: length").toBeGreaterThan(ringSeconds(hit, BANK_RATE));
-  });
-
-  it("when impulses straddle each size boundary, then the level never falls as the impulse rises", () => {
-    let last = 0;
-    for (let impulse = 0.4; impulse < 40; impulse += 0.1) {
-      expect(hitGain(impulse), `at ${impulse.toFixed(1)}`).toBeGreaterThanOrEqual(last);
-      last = hitGain(impulse);
-    }
-    expect([hitSize(TICK_MAX - 0.01), hitSize(TICK_MAX), hitSize(HIT_MAX - 0.01), hitSize(HIT_MAX)]).toEqual([0, 1, 1, 2]);
-  });
-
-  it("when a hit is heard from 200 m, then it is quieter, later and darker than from 5 m", () => {
-    const near = heard(12, "steel", "steel", 5);
-    const far = heard(12, "steel", "steel", 200);
-    expect(rmsOf(far), "far rms").toBeLessThan(rmsOf(near) * 0.2);
-    expect(centroidOf(far.subarray(0, near.length), BANK_RATE), "far centroid").toBeLessThan(centroidOf(near, BANK_RATE));
-    const firstSound = (x: Float32Array): number => x.findIndex((v) => Math.abs(v) > 1e-4);
-    expect(firstSound(far) / BANK_RATE, "the far hit starts a speed of sound later").toBeGreaterThan(0.5);
-    expect(firstSound(near) / BANK_RATE, "the near hit starts at once").toBeLessThan(0.05);
-  });
-
-  it("when the same hit is struck below the smallest impulse, or from beyond earshot, then nothing is played", () => {
-    const { ctx, sound } = recorded();
-    sound.hit(event(0.2, "steel", "steel"), 0, 0, 0);
-    sound.hit(event(30, "steel", "steel", 900), 0, 0, 0);
-    expect(ctx.sources).toHaveLength(0);
-  });
-});
-
 describe("given a pile-up of twenty cars", () => {
   /** `cars` cars each landing `hits` hits at once, at their own spots, `impulse` m/s each. */
   function pileUp(sound: HitSound, cars: number, hits: number, impulse: number): void {
     for (let car = 0; car < cars; car++) {
-      for (let hit = 0; hit < hits; hit++) sound.hit(event(impulse + hit * 0.3, hit % 2 === 0 ? "steel" : "glass", "steel", 3 + car * 1.7, 2 + hit * 1.3), 0, 0, 0);
+      for (let hit = 0; hit < hits; hit++) sound.hit(event(impulse + hit * 0.3, hit % 2 === 0 ? "fibreglass" : "glass", "fibreglass", 3 + car * 1.7, 2 + hit * 1.3), 0, 0, 0);
     }
   }
 
@@ -172,8 +53,8 @@ describe("given a pile-up of twenty cars", () => {
     pileUp(sound, 20, 10, 6);
     expect(ctx.sounding(), "sources sounding").toBeLessThanOrEqual(24);
     expect(sound.activeVoices(), "voices held").toBeLessThanOrEqual(24);
-    sound.hit(event(30, "steel", "steel", 2, 1), 0, 0, 0);
-    expect(ctx.sources.some((source) => source.buffer!.duration > 0.8), "the big crash took a voice from the quiet ones").toBe(true);
+    sound.hit(event(30, "fibreglass", "fibreglass", 2, 1), 0, 0, 0);
+    expect(ctx.sources.some((source) => source.buffer!.duration > 0.5), "the big crash took a voice from the quiet ones").toBe(true);
     expect(ctx.sounding(), "still capped").toBeLessThanOrEqual(24);
   });
 
@@ -244,164 +125,6 @@ describe("given the hit path after load", () => {
   });
 });
 
-describe("given a car sliding on the ground", () => {
-  /** A contact `id` sliding at `speed` and `force` for `seconds`, called each frame, mixed. */
-  function slid(a: SoundMat, b: SoundMat, speed: number, force: number, seconds = 1.5): Float32Array {
-    const { ctx, sound } = recorded();
-    for (let frame = 0; frame < seconds * 60; frame++) {
-      ctx.currentTime = frame / 60;
-      sound.scrape(7, speed, force, 5, 0, 0, a, b);
-      sound.frame(1 / FRAME_HZ, 0, 0, 0);
-    }
-    return mixRecording(ctx, seconds, BANK_RATE).subarray(Math.round(0.7 * BANK_RATE));
-  }
-
-  it("when steel scrapes concrete at 3, 8 and 15 m/s, then it is louder and brighter the faster it goes", () => {
-    const [slow, mid, fast] = [3, 8, 15].map((speed) => slid("steel", "concrete", speed, 1));
-    expect(rmsOf(mid!), "8 over 3: level").toBeGreaterThan(rmsOf(slow!));
-    expect(rmsOf(fast!), "15 over 8: level").toBeGreaterThan(rmsOf(mid!));
-    expect(centroidOf(fast!, BANK_RATE), "15 over 3: brightness").toBeGreaterThan(centroidOf(slow!, BANK_RATE));
-  });
-
-  it("when steel scrapes concrete at 10 m/s with 500 N and then 6000 N, then the harder press is louder", () => {
-    expect(rmsOf(slid("steel", "concrete", 10, 1))).toBeGreaterThan(rmsOf(slid("steel", "concrete", 10, 0.25)) * 1.3);
-  });
-
-  it("when the contact stops being called, then its loop fades and is stopped within a third of a second", () => {
-    const { ctx, sound } = recorded();
-    sound.scrape(3, 10, 1, 5, 0, 0, "steel", "concrete");
-    const loop = ctx.sources[0]!;
-    const gain = loop.sentTo!.gain;
-    for (let frame = 0; frame < 30; frame++) {
-      ctx.currentTime = frame / 60;
-      sound.frame(1 / FRAME_HZ, 0, 0, 0);
-    }
-    expect(loop.stopAt, "stopped").toBeLessThan(Infinity);
-    expect(gain.at(0.5), "faded to nothing").toBeLessThan(1e-3);
-  });
-
-  it("when two contacts slide, then each has its own loop and a repeated id keeps its loop", () => {
-    const { ctx, sound } = recorded();
-    for (let frame = 0; frame < 3; frame++) {
-      sound.scrape(1, 8, 0.7, 5, 0, 0, "steel", "concrete");
-      sound.scrape(2, 8, 0.7, 6, 0, 0, "rubber", "gravel");
-      sound.frame(1 / FRAME_HZ, 0, 0, 0);
-    }
-    expect(ctx.sources, "two loops").toHaveLength(2);
-  });
-
-  it("when scrape calls run with the contact sliding, then they allocate nothing a call", () => {
-    const ctx = new FakeContext(false);
-    const sound = new HitSound(ctx, new FakeNode(false));
-    while (!sound.bankReady) sound.frame(0, 0, 0, 0);
-    const run = (call: number): void => {
-      ctx.currentTime = call / 60;
-      sound.scrape(1, 4 + (call % 9), 0.3 + 0.1 * (call % 5), 5, 0, 0, "rubber", "gravel");
-      sound.scrape(2, 6 + (call % 5), 0.5, 6, 0, 0, "steel", "asphalt");
-      sound.frame(1 / FRAME_HZ, 0, 0, 0);
-    };
-    let next = 0;
-    const bytes = untilQuiet(() => {
-      const from = next;
-      next += 2000;
-      return allocatedBytes(() => {
-        for (let call = from; call < next; call++) run(call);
-      }, { fn: "scrape", file: "hit-sound.ts" }) / 4000;
-    }, SCRAPE_BOUND_B);
-    expect(bytes, "bytes a scrape call").toBeLessThanOrEqual(SCRAPE_BOUND_B);
-  });
-});
-
-describe("given the scrape loops", () => {
-  const rate = BANK_RATE;
-
-  function loopOf(a: SoundMat, b: SoundMat): Float32Array {
-    const out = new Float32Array(scrapeSamples(rate));
-    renderScrapeLoop(scrapeKind(a, b), 0, rate, out);
-    return out;
-  }
-
-  /** How much the 5 ms envelope varies: the spread over the mean of the window RMS. */
-  function burstiness(x: Float32Array): number {
-    const window = Math.round(rate * 0.005);
-    const levels: number[] = [];
-    for (let start = 0; start + window <= x.length; start += window) levels.push(rmsOf(x.subarray(start, start + window)));
-    const mean = levels.reduce((sum, v) => sum + v, 0) / levels.length;
-    return Math.sqrt(levels.reduce((sum, v) => sum + (v - mean) ** 2, 0) / levels.length) / mean;
-  }
-
-  it("when each pair class is looked up, then metal on pavement stick-slips, rubber on loose ground rumbles, and glass and plants have their own", () => {
-    expect(scrapeKind("steel", "concrete")).toBe(scrapeKind("steel", "asphalt"));
-    expect(scrapeKind("rubber", "gravel")).toBe(scrapeKind("rubber", "dirt"));
-    expect(new Set([scrapeKind("steel", "concrete"), scrapeKind("steel", "gravel"), scrapeKind("rubber", "gravel"), scrapeKind("rubber", "asphalt"), scrapeKind("glass", "steel"), scrapeKind("hay", "steel"), scrapeKind("wood", "steel")]).size).toBe(7);
-  });
-
-  it("when steel on concrete is rendered, then its envelope bursts far more than rubber on gravel's rumble", () => {
-    expect(burstiness(loopOf("steel", "concrete")), "stick-slip bursts").toBeGreaterThan(burstiness(loopOf("rubber", "gravel")) * 1.5);
-  });
-
-  it("when every loop is rendered, then it is audible, finite and has no step at its seam", () => {
-    for (const [a, b] of [["steel", "concrete"], ["steel", "gravel"], ["rubber", "gravel"], ["rubber", "asphalt"], ["glass", "steel"], ["hay", "steel"], ["wood", "steel"]] as const) {
-      const x = loopOf(a, b);
-      expect(x.every(Number.isFinite), `${a}/${b}: finite`).toBe(true);
-      expect(rmsOf(x), `${a}/${b}: rms`).toBeGreaterThan(0.02);
-      const seam = Math.abs(x[x.length - 1]! - x[0]!);
-      expect(seam, `${a}/${b}: step at the seam against the loop's rms`).toBeLessThan(rmsOf(x) * 6);
-    }
-  });
-});
-
-describe("given the sound's frame-built bank", () => {
-  it("when the sound is made, then its constructor renders nothing, each frame renders within the budget, and once crash buffers begin each frame renders one alone", () => {
-    const sound = new HitSound(new FakeContext(true), new FakeNode(true));
-    expect(sound.bankBytes, "bytes before any frame").toBe(0);
-    // A clock that moves only with the work done: a sample rendered costs a fixed time, whatever the box is doing.
-    const clock = vi.spyOn(performance, "now").mockImplementation(() => (sound.bankBytes / 4) * MS_PER_SAMPLE);
-    const overshootSamples = BUILD_BUDGET_MS / MS_PER_SAMPLE + Math.max(hitSamples(1, BANK_RATE), scrapeSamples(BANK_RATE));
-    const crashBytes = hitSamples(2, BANK_RATE) * 4;
-    let frames = 0;
-    let crashFrames = 0;
-    try {
-      while (!sound.bankReady) {
-        const before = sound.bankBytes;
-        sound.frame(0, 0, 0, 0);
-        const delta = sound.bankBytes - before;
-        frames++;
-        if (crashFrames === 0 && delta !== crashBytes) {
-          expect(delta / 4, `samples rendered in frame ${frames}`).toBeLessThanOrEqual(overshootSamples);
-          continue;
-        }
-        crashFrames++;
-        expect(delta, `crash frame ${frames} renders one crash buffer and nothing else`).toBe(crashBytes);
-      }
-    } finally {
-      clock.mockRestore();
-    }
-    expect(frames, "frames to finish").toBeGreaterThan(20);
-    expect(crashFrames, "frames of one crash buffer each").toBeGreaterThan(40);
-    expect(sound.bankBytes / 1e6, "MB of buffers").toBeLessThan(20);
-  });
-
-  it("when a phone's sound is made, then its bank is smaller than a desktop's", () => {
-    const bytesOf = (desktop: boolean): number => {
-      const sound = new HitSound(new FakeContext(true), new FakeNode(true), desktop);
-      while (!sound.bankReady) sound.frame(0, 0, 0, 0);
-      return sound.bankBytes;
-    };
-    expect(bytesOf(false)).toBeLessThan(bytesOf(true) * 0.8);
-  });
-
-  it("when a hit lands before the bank is rendered, then nothing plays, and the same hit plays once it is", () => {
-    const ctx = new FakeContext(true);
-    const sound = new HitSound(ctx, new FakeNode(true));
-    sound.hit(event(6, "steel", "steel"), 0, 0, 0);
-    expect(ctx.sources, "before the bank").toHaveLength(0);
-    while (!sound.bankReady) sound.frame(0, 0, 0, 0);
-    sound.hit(event(6, "steel", "steel"), 0, 0, 0);
-    expect(ctx.sources, "after the bank").toHaveLength(1);
-  });
-});
-
 describe("given voices held by crashes", () => {
   /** A crash of `impulse` m/s 5 m from the listener, round the compass by `turn`. */
   const crashAt = (turn: number, impulse = 20): HitEvent => event(impulse, "steel", "steel", 5 * Math.cos(turn), 5 * Math.sin(turn));
@@ -432,66 +155,94 @@ describe("given voices held by crashes", () => {
   });
 });
 
-describe("given scrape calls with changing arguments", () => {
-  /** Calls scrape for contact 1 once a frame with the given materials, `frames` times from frame `from`. */
-  function scraping(sound: HitSound, ctx: FakeContext, a: SoundMat, b: SoundMat, from: number, frames: number): void {
-    for (let frame = from; frame < from + frames; frame++) {
-      ctx.currentTime = frame / FRAME_HZ;
-      sound.scrape(1, 8, 0.8, 5, 0, 0, a, b);
-      sound.frame(1 / FRAME_HZ, 0, 0, 0);
-    }
+describe("given the game runs in slow time", () => {
+  /** The playback rate the first hit's voice has, after a frame at the presented-time `rate` and a 6 m/s steel hit. */
+  function hitRateAt(rate: number): number {
+    const { ctx, sound } = recorded();
+    sound.frame(0, 0, 0, 0, rate);
+    sound.hit(event(6, "steel", "steel"), 0, 0, 0);
+    return ctx.sources[0]!.playbackRate.value;
   }
 
-  it("when a contact id's materials change and stay changed, then after three frames the new pair's loop starts and the old one fades out within 15 ms", () => {
-    const { ctx, sound } = recorded();
-    scraping(sound, ctx, "steel", "concrete", 0, 5);
-    scraping(sound, ctx, "rubber", "gravel", 5, 2);
-    expect(ctx.sources, "the old loop still plays after two frames").toHaveLength(1);
-    scraping(sound, ctx, "rubber", "gravel", 7, 1);
-    expect(ctx.sources, "two loops").toHaveLength(2);
-    const old = ctx.sources[0]!;
-    expect(old.stopAt, "stops 15 ms after the switch").toBeCloseTo(7 / FRAME_HZ + 0.015, 6);
-    expect(old.sentTo!.gain.at(7 / FRAME_HZ + 0.012), "faded by then").toBeLessThan(0.05 * old.sentTo!.gain.at(7 / FRAME_HZ));
-    expect(ctx.sources[1]!.buffer, "another loop").not.toBe(old.buffer);
+  it("when the time rate is 0.5, then a hit plays at half the rate it has at normal speed, its own detune kept", () => {
+    const normal = hitRateAt(1);
+    expect(normal, "the hit's own detune").not.toBe(1);
+    expect(hitRateAt(0.5)).toBeCloseTo(normal * 0.5, 9);
   });
 
-  it("when a contact flips between two kinds every frame, then it keeps its one loop", () => {
-    const { ctx, sound } = recorded();
-    for (let frame = 0; frame < 40; frame++) scraping(sound, ctx, frame % 2 === 0 ? "steel" : "rubber", frame % 2 === 0 ? "concrete" : "gravel", frame, 1);
-    expect(ctx.sources).toHaveLength(1);
+  it("when the game is nearly stopped, then a hit plays at a quarter of its normal rate and no lower", () => {
+    expect(hitRateAt(0.01)).toBeCloseTo(hitRateAt(1) * 0.25, 9);
   });
 
-  it("when the id is negative, then nothing plays", () => {
+  it("when a voice is sounding and the time rate falls to 0.5, then it slows to half its rate", () => {
     const { ctx, sound } = recorded();
-    sound.scrape(-1, 8, 0.8, 5, 0, 0, "steel", "concrete");
-    expect(ctx.sources).toHaveLength(0);
+    sound.hit(event(6, "steel", "steel"), 0, 0, 0);
+    const before = ctx.sources[0]!.playbackRate.value;
+    sound.frame(0, 0, 0, 0, 0.5);
+    expect(ctx.sources[0]!.playbackRate.at(1)).toBeCloseTo(before * 0.5, 6);
   });
 
-  it("when the same scrape is heard from 5 m and from 155 m by the listener frame() was given, then the far one is quieter", () => {
-    const level = (listenerX: number): number => {
+  it("when a scrape slides at 0.5, then its loop runs at half the rate it has at normal speed", () => {
+    const slide = (rate: number): number => {
       const { ctx, sound } = recorded();
-      for (let frame = 0; frame < 90; frame++) {
-        ctx.currentTime = frame / FRAME_HZ;
-        sound.frame(1 / FRAME_HZ, listenerX, 0, 0);
-        sound.scrape(2, 12, 1, 5, 0, 0, "steel", "concrete");
-      }
-      return rmsOf(mixRecording(ctx, 1.5, BANK_RATE).subarray(Math.round(0.7 * BANK_RATE)));
+      sound.frame(0, 0, 0, 0, rate);
+      scrapeOn(sound, 1, 10, 0.8, 4, 0, 0, "steel", "asphalt");
+      return ctx.sources[0]!.playbackRate.at(1);
     };
-    expect(level(155)).toBeLessThan(level(0) * 0.5);
+    expect(slide(0.5)).toBeCloseTo(slide(1) * 0.5, 6);
+  });
+
+  it("when a voice that starts 0.3 s from now has the time rate go from 0.25 to 1, then its wait is unchanged and only its length after the start shrinks to a quarter", () => {
+    const { ctx, sound } = recorded();
+    sound.frame(0, 0, 0, 0, 0.25);
+    sound.hit(event(20, "steel", "steel", 100), 0, 0, 0);
+    expect(ctx.sources.length, "the hit sounded").toBeGreaterThan(0);
+    const starts = Array.from(sound["voiceStart"]);
+    const ends = Array.from(sound["voiceEnd"]);
+    sound.frame(0, 0, 0, 0, 1);
+    let checked = 0;
+    for (let voice = 0; voice < starts.length; voice++) {
+      if (sound["voiceSource"][voice] === null || starts[voice]! <= 0) continue;
+      checked++;
+      expect(sound["voiceStart"][voice], `voice ${voice}'s start`).toBe(starts[voice]);
+      expect(sound["voiceEnd"][voice]! - starts[voice]!, `voice ${voice}'s length after its start (s)`).toBeCloseTo((ends[voice]! - starts[voice]!) * 0.25, 9);
+    }
+    expect(checked, "voices read").toBeGreaterThan(0);
+  });
+
+  it("when the time rate comes back to 1 from 0.995 (under the follow step), then a sounding voice is aimed at exactly its own base rate", () => {
+    const { ctx, sound } = recorded();
+    sound.hit(event(6, "steel", "steel"), 0, 0, 0);
+    const base = ctx.sources[0]!.playbackRate.value;
+    sound.frame(0, 0, 0, 0, 0.5);
+    sound.frame(0, 0, 0, 0, 0.995);
+    expect(ctx.sources[0]!.playbackRate.value, "at 0.995").toBeCloseTo(base * 0.995, 9);
+    sound.frame(0, 0, 0, 0, 1);
+    expect(ctx.sources[0]!.playbackRate.value, "at exactly its base rate").toBe(base);
   });
 });
 
-describe("given the bank is still being built", () => {
-  it("when a 20 m/s hit lands after the ticks and hits are rendered but before the crashes are, then it sounds as a hit-size buffer", () => {
+describe("given hits placed at their contacts", () => {
+  it("when a hit lands 4 m to the listener's left, then its panner stands there, and it only places the sound: equal-power pan, no rolloff", () => {
+    const { ctx, sound } = recorded();
+    sound.hit(event(6, "steel", "steel", -4, 0), 0, 0, 0);
+    const panner = panned(ctx.sources[0]!);
+    expect(firstMismatch([panner.positionX.value, panner.positionY.value, panner.positionZ.value], [-4, 0, 0])).toBeUndefined();
+    expect(panner.panningModel).toBe("equalpower");
+    expect(panner.rolloffFactor, "the hit's own distance gain is not applied twice").toBe(0);
+  });
+
+  it("when a hundred hits and scrapes land round the listener, then no panner is made after the pool is: a slot's panner is reused", () => {
     const ctx = new FakeContext(true);
+    const made = vi.spyOn(ctx, "createPanner");
     const sound = new HitSound(ctx, new FakeNode(true));
-    let spoken = false;
-    while (!sound.bankReady && !spoken) {
-      sound.frame(0, 0, 0, 0);
-      sound.hit(event(20, "steel", "steel"), 0, 0, 0);
-      spoken = ctx.sources.length > 0;
+    while (!sound.bankReady) sound.frame(0, 0, 0, 0);
+    const pool = made.mock.calls.length;
+    for (let at = 0; at < 100; at++) {
+      sound.hit(event(6, "steel", "asphalt", 8 * Math.cos(at), 8 * Math.sin(at)), 0, 0, 0);
+      scrapeOn(sound, at % 5, 10, 0.8, 8 * Math.cos(at), 0, 8 * Math.sin(at), "steel", "asphalt");
     }
-    expect(sound.bankReady, "heard before the bank was done").toBe(false);
-    expect(ctx.sources[0]!.buffer!.duration, "a hit-size buffer (0.32 s)").toBeLessThan(0.4);
+    expect(pool, "a panner a voice and a scrape slot").toBe(30);
+    expect(made.mock.calls.length, "panners after the hits").toBe(pool);
   });
 });

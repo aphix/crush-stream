@@ -4,7 +4,7 @@ import type { ContactHit, PredictedHit } from "../scenes/engine-props.ts";
 import { setGround } from "../world/ground.ts";
 import { bodyGap, FUDGE_FULL, FUDGE_NONE, type PhaseClock } from "../match/phase.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
-import type * as THREE from "three";
+import * as THREE from "three";
 import type { CrashEngine } from "./engine.ts";
 import { bootEngine, stubBrowser } from "./engine-headless.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
@@ -60,9 +60,9 @@ function watch(engine: CrashEngine, e: Reach, gaps: (x: number, z: number) => [n
   const debris = engine["debris"];
   const poof = sparks.poof.bind(sparks);
   const burst = debris.burst.bind(debris);
-  vi.spyOn(sparks, "poof").mockImplementation((at: THREE.Vector3, n: THREE.Vector3, count: number) => {
+  vi.spyOn(sparks, "poof").mockImplementation((at: THREE.Vector3, n: THREE.Vector3, count: number, heard: number) => {
     if (!touched()) seen.early.push(gaps(at.x, at.z)[1]);
-    poof(at, n, count);
+    poof(at, n, count, heard);
   });
   vi.spyOn(debris, "burst").mockImplementation((at: THREE.Vector3, n: THREE.Vector3, count: number) => {
     if (!touched()) seen.early.push(gaps(at.x, at.z)[1]);
@@ -119,5 +119,30 @@ describe("given the real engine's fleet sandbox with auto slow-mo on, a car park
     expect(touched, "the pair never touched").toBeTruthy();
     expect(seen.lopsided, `no moment with the parked car on the predicted point and the other ${FUDGE_NONE} m or more off: the case is not staged`).toBeTruthy();
     assertGated(seen);
+  });
+});
+
+describe("given the real engine's contact sparks, shared by one throttle", () => {
+  const box = booted();
+
+  it("when a contact no camera sees is followed within 0.12 s by one it sees, then the seen one's sparks are still drawn and logged: the unseen shower took no throttle", () => {
+    const { engine } = box();
+    const sparks = engine["sparks"];
+    const at = new THREE.Vector3(1, 0, 2);
+    const up = new THREE.Vector3(0, 1, 0);
+    const poof = vi.spyOn(sparks, "poof");
+    const hear = vi.spyOn(sparks, "hear");
+    vi.spyOn(engine["witness"], "sees").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    try {
+      engine["sparkAt"] = -Infinity;
+      sparks.poofs = 0;
+      engine["hitFx"](at, up, 20);
+      engine["hitFx"](at, up, 20);
+      expect(hear, "the unseen one was heard").toHaveBeenCalledTimes(2);
+      expect(poof, "the seen one was drawn").toHaveBeenCalledTimes(1);
+      expect(sparks.poofs, "both logged for the audio").toBe(2);
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 });

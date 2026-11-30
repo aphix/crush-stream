@@ -4,6 +4,7 @@ import { bedLevels, emitterRate, LEVEL_COUNT, placeEmitters, placeLayers, SCHEDU
 import { LAYER, LAYER_RATE, LAYERS } from "./ambient-loops.ts";
 import { EMITTERS, SHOT_RATE, SHOT_VARIANTS } from "./ambient-shots.ts";
 import { renderOffThread, type RenderHandle } from "./audio-render-remote.ts";
+import { slowRate } from "./audio-mix.ts";
 
 /** Seconds a level takes to close 63 % of the way to its target: the hour and the place change slowly, speed follows within a second. */
 const LEVEL_TAU_S = 0.8;
@@ -17,6 +18,11 @@ const EAR_PAN = 0.85;
 const MAX_STEP_S = 0.25;
 /** A cheer fades with this time constant (s). */
 const CHEER_TAU_S = 2.5;
+/** The loops' playback rate moves to a new slow-time rate with this time constant (s), and only once it has changed this much. */
+const RATE_TAU_S = 0.08;
+const RATE_STEP = 0.01;
+/** One-shots that can sound at once and still follow a rate change (a siren runs 7 s; shots are seconds apart). */
+const SHOTS_LIVE = 8;
 
 /**
  * The continuous background of a place: seamless noise loops (one pair of ears per layer, unequal lengths so the pair does not repeat within minutes), a sparse seeded schedule
@@ -48,6 +54,13 @@ export class AmbientBed {
   private hour = 12;
   private speed = 0;
   private indoors = false;
+  private cabin = false;
+  /** The slow-time rate the sources play at (`slowRate`), and the one last sent to them. */
+  private rate = 1;
+  private sentRate = 1;
+  /** The one-shots still sounding (a ring of `SHOTS_LIVE`), so a rate change reaches them too. */
+  private readonly shots: (AudioBufferSourceNode | null)[] = new Array<AudioBufferSourceNode | null>(SHOTS_LIVE).fill(null);
+  private nextShot = 0;
   private cheerLevel = 0;
   private primed = false;
 
@@ -80,12 +93,13 @@ export class AmbientBed {
     return this.waiting;
   }
 
-  /** Where the listener is: the place and the hour (0-24) pick the mix, `speed` (m/s) opens the wind, `indoors` (a room or a tunnel) muffles it all. */
-  set(place: AmbientPlace, hour: number, speed: number, indoors: boolean): void {
+  /** Where the listener is: the place and the hour (0-24) pick the mix, `speed` (m/s, the listener's own through the air) opens the wind, `indoors` (a room or a tunnel) muffles it all, `cabin` (inside a car) dulls the wind. */
+  set(place: AmbientPlace, hour: number, speed: number, indoors: boolean, cabin = false): void {
     this.place = place;
     this.hour = hour;
     this.speed = speed;
     this.indoors = indoors;
+    this.cabin = cabin;
   }
 
   /** A crowd roars: `amount` (0..1) is added to the cheer, which swells the crowd layers and fades over a few seconds. */
@@ -93,11 +107,12 @@ export class AmbientBed {
     this.cheerLevel = Math.min(1, this.cheerLevel + amount);
   }
 
-  /** Once a frame: levels glide to the mix, layers start and stop, the schedule may fire a one-shot. Nothing is rendered here. */
-  frame(dt: number): void {
+  /** Once a frame: levels glide to the mix, layers start and stop, the schedule may fire a one-shot; `rate` (the presented-time rate) slows and pitches every loop and one-shot to a floor. Nothing is rendered here. */
+  frame(dt: number, rate = 1): void {
     if (this.place !== this.loaded) this.loadPlace();
     const step = Math.min(dt, MAX_STEP_S);
-    bedLevels(this.place, this.hour, this.speed, this.indoors, this.cheerLevel, this.target);
+    this.rate = slowRate(rate);
+    bedLevels(this.place, this.hour, this.speed, this.indoors, this.cheerLevel, this.target, this.cabin);
     const glide = this.primed ? 1 - Math.exp(-step / LEVEL_TAU_S) : 1;
     this.primed = true;
     for (let i = 0; i < LEVEL_COUNT; i++) this.level[i] = this.level[i]! + (this.target[i]! - this.level[i]!) * glide;
@@ -109,6 +124,7 @@ export class AmbientBed {
       } else if (playing && this.level[l]! < START_LEVEL / 2) this.stopLayer(l);
     }
     this.sendLevels();
+    this.sendRate();
     for (let k = 0; k < EMITTERS.length; k++) {
       this.sinceShot[k] = this.sinceShot[k]! + step;
       if (this.sinceShot[k]! < SHOT_GAP_S[k]!) continue;
@@ -133,6 +149,15 @@ export class AmbientBed {
       this.sent[i] = this.level[i]!;
       this.params[i]!.value = this.level[i]!;
     }
+  }
+
+  /** The playing loops and one-shots follow the slow-time rate. */
+  private sendRate(): void {
+    if (Math.abs(this.rate - this.sentRate) < RATE_STEP && !(this.rate === 1 && this.sentRate !== 1)) return;
+    this.sentRate = this.rate;
+    const now = this.ctx.currentTime;
+    for (let s = 0; s < this.sources.length; s++) this.sources[s]?.playbackRate.setTargetAtTime(this.rate, now, RATE_TAU_S);
+    for (let s = 0; s < SHOTS_LIVE; s++) this.shots[s]?.playbackRate.setTargetAtTime(this.rate, now, RATE_TAU_S);
   }
 
   /** Enters `place`: what this place does not use is dropped (its playing layers fade out and stop in `frame`), and the rest is asked of the worker. */
@@ -163,7 +188,7 @@ export class AmbientBed {
   /** A rendered sound arrives (null: its render failed and the sound stays missing): it becomes an audio buffer and the samples are let go. */
   private receive(job: RenderJob, data: Float32Array | null): void {
     this.waiting--;
-    if (data === null || job.kind === "ui") return;
+    if (data === null || (job.kind !== "loop" && job.kind !== "shot")) return;
     const buffer = this.ctx.createBuffer(1, data.length, job.kind === "loop" ? LAYER_RATE[job.layer] : SHOT_RATE);
     buffer.getChannelData(0).set(data);
     if (job.kind === "loop") this.ears[LAYER[job.layer] * 2 + job.ear] = buffer;
@@ -181,6 +206,7 @@ export class AmbientBed {
       source.connect(pan).connect(this.layers[l]!);
       source.onended = () => pan.disconnect();
       source.start();
+      source.playbackRate.value = this.rate;
       this.sources[l * 2 + ear] = source;
     }
   }
@@ -203,10 +229,17 @@ export class AmbientBed {
     source.buffer = buffer;
     const pan = this.ctx.createStereoPanner();
     pan.pan.value = panned;
+    source.playbackRate.value = this.rate;
     const gain = this.ctx.createGain();
     gain.gain.value = level;
     source.connect(pan).connect(gain).connect(this.bedFilter);
-    source.onended = () => gain.disconnect();
+    const slot = this.nextShot;
+    this.nextShot = (slot + 1) % SHOTS_LIVE;
+    this.shots[slot] = source;
+    source.onended = () => {
+      gain.disconnect();
+      if (this.shots[slot] === source) this.shots[slot] = null;
+    };
     source.start();
   }
 }

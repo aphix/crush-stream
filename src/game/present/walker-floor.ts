@@ -40,6 +40,9 @@ const _ask = new Float64Array(PQ_SIZE);
 /** Where a box cuts the line across his shoulders (m across, from -`SHOULDER_HALF` to `SHOULDER_HALF`): `cutsShoulders` writes it. */
 const _cut = new Float64Array(2);
 
+/** A foot whose sole is this near (m) a streamed box's top stands on that box. */
+const INDOOR_FOOT_M = 0.1;
+
 /** The armed solids' floor (the course's props: a low planter, a landing) under (x, z) for a reader asking from `y`; `NO_FLOOR` where none is within reach. */
 function solidsHeight(x: number, z: number, y: number): number {
   const solids = armedSolids();
@@ -136,6 +139,16 @@ export class WalkFloor {
     }
     if (this.parts !== null) best = Math.max(best, this.parts.topUnder(x, z, ask));
     return best;
+  }
+
+  /** Whether a foot at (`x`, `y`, `z`) stands on a floor a building streamed in (a box top within a hand of `y`), not on the ground or a course's own solid: a room's floor. */
+  indoors(x: number, y: number, z: number): boolean {
+    const boxes = this.boxes;
+    for (let i = 0; i < boxes.length; i++) {
+      const box = boxes[i]!;
+      if (x >= box.x0 && x <= box.x1 && z >= box.z0 && z <= box.z1 && Math.abs(y - box.y1) < INDOOR_FOOT_M) return true;
+    }
+    return false;
   }
 
   /** Whether a wall (a box over `WALL_RISE` above his level, not overhead) stands between (`fromX`, `fromZ`) and (`x`, `z`): a foot set there is across it, a banister's far side, where the floor is not his. */

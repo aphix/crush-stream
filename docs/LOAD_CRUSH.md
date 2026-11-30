@@ -68,7 +68,7 @@ The stack only has to stand while that ordering is read: the top cars of every n
 
 ### Repeatability of the stack
 
-The defaults' 4-stack of one car type, each drop started 0, 0.5 or 1 mm higher (`stack-column.test.ts`), must read the same roof crush within a bar per type. Worst roof spread (mm) over those three starts and over five (adding 0.25 and 0.75 mm), the bar, and how far the top three cars slid from where they were set down (cm, over the five starts):
+The defaults' 4-stack of one car type, each drop started 0, 0.5 or 1 mm higher (`stack-column-*.test.ts`, one file a group of types, the groups in `stack-column.test-util.ts`), must read the same roof crush within a bar per type. Worst roof spread (mm) over those three starts and over five (adding 0.25 and 0.75 mm), the bar, and how far the top three cars slid from where they were set down (cm, over the five starts):
 
 | type | 3 starts | 5 starts | bar | slide |
 |---|---|---|---|---|

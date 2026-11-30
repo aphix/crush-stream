@@ -41,13 +41,15 @@ describe("given the settings menu, where each setting is a group of HUD fields w
     expect(changedSettings(reset(off, "rumble"))).toHaveLength(0);
   });
 
-  it("when audio is switched on and the music and engine volumes are moved, then all three read as changed Audio settings, none as Playback ones, and each resets on its own", () => {
-    const sound: CrashHudState = { ...INITIAL_HUD, audioOn: true, musicVolume: 0.4, engineVolume: 0.6 };
-    expect(firstMismatch(changedSettings(sound, "audio"), ["audio", "music", "engines"])).toBeUndefined();
+  it("when audio is switched on and the seven volumes are moved, then all eight read as changed Audio settings, none as Playback ones, and each resets on its own", () => {
+    const sound: CrashHudState = { ...INITIAL_HUD, audioOn: true, musicVolume: 0.4, engineVolume: 0.6, tyreVolume: 0.9, crashVolume: 0.1, glassVolume: 0.9, worldVolume: 0.9, uiVolume: 0.7 };
+    const all = ["audio", "music", "engines", "tyreSound", "crashes", "glass", "world", "interface"];
+    expect(firstMismatch(changedSettings(sound, "audio"), all)).toBeUndefined();
     expect(changedSettings(sound, "playback")).toHaveLength(0);
-    expect(firstMismatch(changedSettings(reset(sound, "audio"), "audio"), ["music", "engines"])).toBeUndefined();
-    expect(firstMismatch(changedSettings(reset(sound, "music"), "audio"), ["audio", "engines"])).toBeUndefined();
-    expect(firstMismatch(changedSettings(reset(sound, "engines"), "audio"), ["audio", "music"])).toBeUndefined();
+    expect(firstMismatch(changedSettings(reset(sound, "audio"), "audio"), all.slice(1))).toBeUndefined();
+    for (const id of ["music", "engines", "tyreSound", "crashes", "glass", "world", "interface"] as const) {
+      expect(firstMismatch(changedSettings(reset(sound, id), "audio"), all.filter((name) => name !== id)), `${id} reset alone`).toBeUndefined();
+    }
   });
 
   it("when the fields each setting resets are listed, then every setting resets on its own and no two settings share a field", () => {
@@ -95,6 +97,11 @@ describe("given the settings menu, where each setting is a group of HUD fields w
       fxDensity: 0.3,
       musicVolume: 0.2,
       engineVolume: 0.8,
+      tyreVolume: 0.8,
+      crashVolume: 0.9,
+      glassVolume: 0.9,
+      worldVolume: 0.9,
+      uiVolume: 0.9,
       deformMode: "lattice",
       showRig: true,
       showParticles: true,

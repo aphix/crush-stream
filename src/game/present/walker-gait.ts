@@ -170,6 +170,8 @@ export class Gait {
   private still = true;
   /** 1 while foot `f` (left, right) is set down, 0 in its swing. */
   readonly planted = new Uint8Array(2).fill(1);
+  /** Times foot `f` has touched down: a footstep is due when it moves. */
+  readonly touchdowns = new Uint32Array(2);
   private readonly liftAt = new Float64Array(2).fill(LIFT_AT_STANDING);
   private readonly cycle = new Float64Array(2);
   private readonly weight = new Float64Array(2).fill(1);
@@ -406,6 +408,7 @@ export class Gait {
   /** The swing foot touches down heel first at `strike` pitch: the ankle where the swing put it, the heel's point on the ground behind it. */
   private land(f: number, speed: number, ground: GroundAt): void {
     this.planted[f] = 1;
+    this.touchdowns[f]!++;
     this.liftAt[f] = atSpeed(speed, STANCE);
     this.pitch[f] = this.still ? 0 : rollAt(speed).strike;
     this.plantOnHeel(f, ground);

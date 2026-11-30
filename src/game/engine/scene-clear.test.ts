@@ -125,7 +125,7 @@ const ROWS: Record<keyof Transients, Row> = {
     left: (r) => r.poles.filter((p) => !p.intact || p.kicked.size > 0 || p.group.rotation.x !== 0).length,
   },
   debris: { label: "crash debris", seed: (r) => r.debris.burst(V, UP, 40), left: (r) => alive(r.debris["life"]) },
-  sparks: { label: "sparks", seed: (r) => r.sparks.poof(V, UP, 40), left: (r) => alive(r.sparks["life"]) },
+  sparks: { label: "sparks", seed: (r) => r.sparks.poof(V, UP, 40, 40), left: (r) => alive(r.sparks["life"]) },
   // A jet waiting to start and one in full spray: both the table's slots and the sparks in the air.
   fountains: {
     label: "fountain jets and their sparks",

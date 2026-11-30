@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { REV_IDLE, VEHICLE_CLASS_IDS, type VehicleClassId } from "../vehicle/vehicle-classes.ts";
-import { distanceCutoff, dspTone, type DspTone, PERSPECTIVE_NAMES, PERSPECTIVES, perspectiveFor, perspectiveGains, SHIFT_CUT_S, SHIFT_GAP_S, SHIFT_RPM_TAU_S, shiftKind, shiftStrength } from "./motor-layers.ts";
+import { distanceCutoff, distanceHighpass, distanceHighpassQ, dopplerDelay, dspTone, type DspTone, HIGHPASS_Q_NEAR_DB, MAX_DOPPLER_DELAY_S, PERSPECTIVE_NAMES, PERSPECTIVES, perspectiveFor, perspectiveGains, SHIFT_CUT_S, SHIFT_GAP_S, SHIFT_RPM_TAU_S, shiftKind, shiftStrength } from "./motor-layers.ts";
 import { type BlockPlan, bandEnergy, peakRms, renderVoice } from "./motor-render.test-util.ts";
 import { BLOCK, SAMPLE_RATE } from "./motor-level.test-util.ts";
 import { engineLawGain } from "./engine-law.ts";
@@ -89,6 +89,33 @@ describe("given the perspectives", () => {
     expect(distanceCutoff(16)).toBeLessThan(distanceCutoff(8));
     expect(distanceCutoff(60)).toBeLessThan(distanceCutoff(16));
     expect(distanceCutoff(1e6)).toBeGreaterThan(1000);
+  });
+
+  it("when a car is farther, then it loses its lows too: the highpass stays at 10 Hz inside 8 m, climbs with each doubling to 425 Hz at 70 m, the farthest a car is heard, and goes no higher", () => {
+    expect(distanceHighpass(3)).toBe(10);
+    expect(distanceHighpass(8)).toBe(10);
+    expect(distanceHighpass(16)).toBeGreaterThan(distanceHighpass(8));
+    expect(distanceHighpass(60)).toBeGreaterThan(distanceHighpass(16));
+    expect(distanceHighpass(70)).toBeCloseTo(425, 6);
+    expect(distanceHighpass(1e6)).toBe(distanceHighpass(70));
+    expect(distanceHighpass(70), "the lows go before the highs close in on them").toBeLessThan(distanceCutoff(70));
+  });
+
+  it("when a car is farther, then the highpass's resonance stays flat (Butterworth) inside 8 m, is under 0 dB at 50 m so no bump stands up in the low harmonics, and reaches 6 dB at 70 m", () => {
+    expect(distanceHighpassQ(3)).toBe(HIGHPASS_Q_NEAR_DB);
+    expect(distanceHighpassQ(8)).toBe(HIGHPASS_Q_NEAR_DB);
+    expect(distanceHighpassQ(50), "dB at 50 m").toBeLessThan(0);
+    expect(distanceHighpassQ(60), "dB at 60 m").toBeLessThan(distanceHighpassQ(70));
+    expect(distanceHighpassQ(70)).toBeCloseTo(6, 6);
+    expect(distanceHighpassQ(1e6)).toBe(distanceHighpassQ(70));
+  });
+
+  it("when a voice is heard from 34.3 m, then it is delayed 0.1 s, and never past the delay line's 0.25 s, which holds the farthest voice heard (77 m)", () => {
+    expect(dopplerDelay(0)).toBe(0);
+    expect(dopplerDelay(34.3)).toBeCloseTo(0.1, 9);
+    expect(dopplerDelay(77), "the farthest voice kept").toBeLessThan(MAX_DOPPLER_DELAY_S);
+    expect(dopplerDelay(1e6)).toBe(MAX_DOPPLER_DELAY_S);
+    expect(MAX_DOPPLER_DELAY_S).toBe(0.25);
   });
 });
 

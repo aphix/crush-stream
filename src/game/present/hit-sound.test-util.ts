@@ -52,9 +52,18 @@ export class FakeNode {
   frequency: FakeParam;
   gain: FakeParam;
   type: BiquadFilterType = "lowpass";
+  positionX: FakeParam;
+  positionY: FakeParam;
+  positionZ: FakeParam;
+  panningModel = "";
+  distanceModel = "";
+  rolloffFactor = 1;
   constructor(log: boolean) {
     this.frequency = new FakeParam(log);
     this.gain = new FakeParam(log);
+    this.positionX = new FakeParam(log);
+    this.positionY = new FakeParam(log);
+    this.positionZ = new FakeParam(log);
   }
   connect(node: FakeNode): FakeNode {
     this.to = node;
@@ -130,6 +139,9 @@ export class FakeContext {
     return new FakeNode(this.record);
   }
   createBiquadFilter(): FakeNode {
+    return new FakeNode(this.record);
+  }
+  createPanner(): FakeNode {
     return new FakeNode(this.record);
   }
   createBufferSource(): FakeSource {

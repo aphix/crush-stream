@@ -13,7 +13,7 @@ export const LEVEL_COUNT = 10;
 const MIX: Record<AmbientPlace, Partial<Record<Layer, readonly [number, number]>>> = {
   city: { rumble: [0.04, 0.04], hum: [0.01, 0.013], wind: [0.006, 0.008], insects: [0, 0.002] },
   openworld: { rumble: [0.034, 0.034], hum: [0.009, 0.009], wind: [0.006, 0.008], insects: [0.002, 0.014] },
-  track: { rumble: [0.01, 0.01], murmur: [0.03, 0.03], wind: [0.012, 0.012], insects: [0.002, 0.01] },
+  track: { rumble: [0.01, 0.01], wind: [0.012, 0.012], insects: [0.002, 0.01] },
   dirt: { wind: [0.02, 0.014], insects: [0.008, 0.022] },
   arena: { rumble: [0.006, 0.006], hum: [0.006, 0.006], wind: [0.003, 0.003], murmur: [0.015, 0.015], roar: [0.05, 0.05] },
 };
@@ -22,11 +22,15 @@ const TRAFFIC: readonly AmbientPlace[] = ["city", "openworld"];
 /** What a crowd's cheer adds: its own layer, and a swell of the roar. */
 const CHEER_RMS = 0.08;
 const CHEER_SWELL_RMS = 0.025;
-/** Wind: the speed (m/s) that is a full rush, the RMS a full rush adds, and the low-pass (Hz) at a stand and at a rush. */
-const RUSH_SPEED = 60;
+/** Wind: the speed (m/s) of a full rush, the RMS a full rush adds, and the low-pass (Hz) at a stand and at a rush; a level falls this many dB per m/s below a rush (a car's wind noise: about 4 dB per 20 km/h). */
+const RUSH_SPEED = 49;
 const RUSH_RMS = 0.07;
 const WIND_CALM_HZ = 1200;
 const WIND_RUSH_HZ = 7000;
+const WIND_DB_PER_MS = 0.72;
+/** Inside a car the wind is this share of the level and its low-pass opens only this far (Hz): the body shuts out the top. */
+const CABIN_WIND_SHARE = 0.55;
+const CABIN_RUSH_HZ = 3500;
 /** Indoors or in a tunnel: the low-pass (Hz) and the gain left. */
 const INDOORS_HZ = 650;
 const INDOORS_GAIN = 0.55;
@@ -92,8 +96,8 @@ function activity(hour: number): number {
   return 0.28 + 0.47 * daylight(hour) + 0.25 * rush;
 }
 
-/** The bed's targets into `out` (see `LEVEL`): the hour crossfades each layer's day and night mix, speed opens the wind, `indoors` closes everything. No allocation. */
-export function bedLevels(place: AmbientPlace, hour: number, speed: number, indoors: boolean, cheer: number, out: Float32Array): void {
+/** The bed's targets into `out` (see `LEVEL`): the hour crossfades each layer's day and night mix, `speed` (the listener's own speed through the air, m/s) opens the wind, `cabin` is a listener inside a car, `indoors` closes everything. No allocation. */
+export function bedLevels(place: AmbientPlace, hour: number, speed: number, indoors: boolean, cheer: number, out: Float32Array, cabin = false): void {
   const p = PLACES.indexOf(place);
   const day = daylight(hour);
   const traffic = TRAFFIC.includes(place) ? activity(hour) : 1;
@@ -103,10 +107,11 @@ export function bedLevels(place: AmbientPlace, hour: number, speed: number, indo
     out[l] = (mixOf[at + 1]! + (mixOf[at]! - mixOf[at + 1]!) * day) / LOOP_RMS;
   }
   out[LAYER.rumble] = out[LAYER.rumble]! * traffic;
-  out[LAYER.wind] = out[LAYER.wind]! + (RUSH_RMS * rush ** 1.4) / LOOP_RMS;
+  const windRms = speed <= 0 ? 0 : RUSH_RMS * 10 ** (-WIND_DB_PER_MS * (RUSH_SPEED - Math.min(speed, RUSH_SPEED)) / 20) * (cabin ? CABIN_WIND_SHARE : 1);
+  out[LAYER.wind] = out[LAYER.wind]! + windRms / LOOP_RMS;
   out[LAYER.roar] = out[LAYER.roar]! + (CHEER_SWELL_RMS * cheer) / LOOP_RMS;
   out[LAYER.cheer] = (CHEER_RMS * cheer) / LOOP_RMS;
-  out[LEVEL.windHz] = WIND_CALM_HZ + (WIND_RUSH_HZ - WIND_CALM_HZ) * rush ** 0.8;
+  out[LEVEL.windHz] = WIND_CALM_HZ + ((cabin ? CABIN_RUSH_HZ : WIND_RUSH_HZ) - WIND_CALM_HZ) * rush ** 0.8;
   out[LEVEL.bedHz] = indoors ? INDOORS_HZ : OUTDOORS_HZ;
   out[LEVEL.bedGain] = indoors ? INDOORS_GAIN : 1;
 }

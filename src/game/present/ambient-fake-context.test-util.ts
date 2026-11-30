@@ -3,6 +3,13 @@ export class FakeNode {
   gain = { value: 1 };
   frequency = { value: 350 };
   pan = { value: 0 };
+  /** A source's rate: the last value written or aimed at. */
+  playbackRate = {
+    value: 1,
+    setTargetAtTime(value: number): void {
+      this.value = value;
+    },
+  };
   type = "";
   loop = false;
   buffer: { length: number; sampleRate: number } | null = null;

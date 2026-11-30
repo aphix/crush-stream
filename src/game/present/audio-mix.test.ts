@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
-import { approach, audibleImpulse, CEILING, ceilingCurve, CrashDuck, DUCK, duckDepth, duckGain, engineBusGain, engineDuck, MASTER_LIMITER, musicGain, REVERB, reverbImpulse, slowmoCutoff, squealHz, squealLevel, thudGain, TYRE, VOICES, VoiceBudget } from "./audio-mix.ts";
+import { approach, audibleImpulse, CEILING, ceilingCurve, CrashDuck, DUCK, duckDepth, duckGain, engineBusGain, engineDuck, MASTER_LIMITER, musicGain, markInk, REVERB, reverbImpulse, SCRUB, scrubWheel, slowmoCutoff, squealHz, squealLevel, thudGain, TYRE, VOICES, VoiceBudget } from "./audio-mix.ts";
+import { MARK_SLIP } from "./engine-marks.ts";
 
 const EPS = 1e-9;
 
@@ -197,42 +198,66 @@ describe("given a first-order lag", () => {
 });
 
 
-describe("given the tyre squeal level (slide, lock, spin, ground speed, wheels down)", () => {
-  const testCases = [
-    { name: "a straight cruise", slide: 0, lock: 0, spin: 0, speed: 30, grounded: true, expected: 0 },
-    { name: "a slide under the threshold", slide: TYRE.slideFrom, lock: 0, spin: 0, speed: 30, grounded: true, expected: 0 },
-    { name: "a full slide at speed", slide: 1, lock: 0, spin: 0, speed: 30, grounded: true, expected: 1 },
-    { name: "a full slide in the air", slide: 1, lock: 0, spin: 0, speed: 30, grounded: false, expected: 0 },
-    { name: "a full slide at a crawl", slide: 1, lock: 0, spin: 0, speed: 1, grounded: true, expected: 0 },
-    { name: "a full lock-up braking", slide: 0, lock: 1, spin: 0, speed: 30, grounded: true, expected: TYRE.lockShare },
-    { name: "a burnout from rest", slide: 0, lock: 0, spin: 1, speed: 0, grounded: true, expected: TYRE.spinShare },
-    { name: "a lock-up in the air", slide: 0, lock: 1, spin: 1, speed: 30, grounded: false, expected: 0 },
-  ];
-  for (const c of testCases) {
-    it(`when the car is in ${c.name}, then the squeal is ${c.expected}`, () => {
-      expect(Math.abs(squealLevel(c.slide, c.lock, c.spin, c.speed, c.grounded) - c.expected)).toBeLessThan(EPS);
-    });
-  }
-  it("when the slide deepens past the threshold, then the squeal rises and never falls", () => {
+describe("given a wheel's skid-mark slip", () => {
+  it("when the slip is at or under the mark's own threshold, then it has no ink, and it has full ink at slip 1", () => {
+    expect(markInk(0)).toBe(0);
+    expect(markInk(MARK_SLIP)).toBe(0);
+    expect(markInk(1)).toBe(1);
+  });
+
+  it("when the slip deepens past the threshold, then the ink rises and never falls", () => {
     let last = 0;
     for (let s = 0; s <= 1.0001; s += 0.05) {
-      const level = squealLevel(s, 0, 0, 30, true);
-      expect(level, `falls at slide ${s}`).toBeGreaterThanOrEqual(last);
-      last = level;
+      const ink = markInk(s);
+      expect(ink, `falls at slip ${s}`).toBeGreaterThanOrEqual(last);
+      last = ink;
     }
-    expect(squealLevel(0.6, 0, 0, 30, true) > 0 && squealLevel(0.6, 0, 0, 30, true) < 1).toBeTruthy();
+    expect(markInk(0.5) > 0 && markInk(0.5) < 1).toBe(true);
   });
-  it("when the speed rises through the gate, then the same slide gets louder", () => {
-    expect(squealLevel(1, 0, 0, 5, true) > 0 && squealLevel(1, 0, 0, 5, true) < squealLevel(1, 0, 0, 8, true)).toBeTruthy();
+});
+
+describe("given the squeal level from the sealed-surface wheels' ink", () => {
+  it("when two wheels lay full ink, then the squeal is full; one wheel at full ink is half; four wheels are no louder than two", () => {
+    expect(squealLevel(0)).toBe(0);
+    expect(squealLevel(1)).toBeCloseTo(1 / TYRE.wheelsForFull, 9);
+    expect(squealLevel(TYRE.wheelsForFull)).toBe(1);
+    expect(squealLevel(4)).toBe(1);
+  });
+});
+
+describe("given a wheel on loose ground", () => {
+  it("when it rolls straight with no slip, then it crunches at that ground's rolling share by the rolling speed (gravel over grass), not at a standstill", () => {
+    const gravel = scrubWheel(0, SCRUB.rollSpeed, SCRUB.level.gravel!, SCRUB.roll.gravel!);
+    const grass = scrubWheel(0, SCRUB.rollSpeed, SCRUB.level.grass!, SCRUB.roll.grass!);
+    expect(gravel, "rolling on gravel").toBeCloseTo(SCRUB.level.gravel! * SCRUB.roll.gravel!, 9);
+    expect(gravel, "gravel over grass").toBeGreaterThan(1.5 * grass);
+    expect(gravel, "under a slide on it").toBeLessThan(scrubWheel(1, SCRUB.rollSpeed, SCRUB.level.gravel!, SCRUB.roll.gravel!));
+    expect(scrubWheel(0, 0, 1, 1), "standing").toBe(0);
+  });
+
+  it("when its wheel slips, then the scrub follows the mark's ink at that ground's level, over the rolling crunch", () => {
+    expect(scrubWheel(1, 0, SCRUB.level.dirt!, SCRUB.roll.dirt!), "a burnout on dirt").toBeCloseTo(SCRUB.level.dirt!, 9);
+    expect(scrubWheel(0.5, 30, 1, 0.1), "half-slip at speed").toBeCloseTo(markInk(0.5), 9);
+  });
+});
+
+describe("given the scrub's grain flutter", () => {
+  it("when its deepest dip is read, then the scrub never falls under 0.6 of its own level (the dip was 0.4, 8 dB down, a gap in a steady drive), and the grain noise is smoothed at the grain rate", () => {
+    expect(1 - SCRUB.grain, "the flutter's lowest gain").toBeGreaterThanOrEqual(0.6);
+    expect(SCRUB.grain, "a grain is still heard").toBeGreaterThan(0.1);
+    expect(SCRUB.grainSmoothHz, "the smoothing corner follows the grain rate").toBe(SCRUB.grainHz);
   });
 });
 
 describe("given the tyre squeal pitch and fade", () => {
-  it("when the car is stopped and at speed, then the band sits at 1 kHz and 2.5 kHz and never leaves them", () => {
-    expect(squealHz(0)).toBe(TYRE.hzLow);
-    expect(squealHz(TYRE.hzFullSpeed)).toBe(TYRE.hzHigh);
-    expect(squealHz(1000)).toBe(TYRE.hzHigh);
-    expect(TYRE.hzLow >= 1000 && TYRE.hzHigh <= 2500).toBeTruthy();
+  it("when the tyre slides, locks or spins, then the squeal rings where real ones do: a slide or a locked brake at the slides' 0.8 kHz, a burnout at its 1.3 kHz, a mix between them, whatever the ground speed", () => {
+    expect(squealHz(1, 0, 0), "a full slide").toBe(TYRE.hzSlide);
+    expect(squealHz(0, 1, 0), "locked brakes").toBe(TYRE.hzSlide);
+    expect(squealHz(0, 0, 1), "a burnout").toBe(TYRE.hzSpin);
+    expect(squealHz(0, 0, 0), "no slip").toBe(TYRE.hzSlide);
+    const mixed = squealHz(1, 0, 1);
+    expect(mixed > TYRE.hzSlide && mixed < TYRE.hzSpin, `slide and spin together: ${mixed} Hz`).toBeTruthy();
+    expect(TYRE.hzSlide >= 700 && TYRE.hzSlide <= 950 && TYRE.hzSpin >= 1200 && TYRE.hzSpin <= 1450, "the recordings' bands").toBeTruthy();
   });
   it("when the gain follows its time constant, then 95% is there within 60-100 ms", () => {
     const t95 = -TYRE.fadeTau * Math.log(0.05);

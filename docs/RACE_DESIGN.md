@@ -44,7 +44,12 @@ host (`buildArt`), so tests and a server run it with no renderer.
 ```
 `time` is the race clock: −4.5 on the grid, −3 when the lights start, 0 at green. `startLights(time)`: red on [−3, −1),
 yellow on [−1, 0), green from 0 for 1.5 s, otherwise off. Cars are held on the brakes until green. Traffic drives from the
-start.
+start. Before green the gas still revs the engine: each human's held pedal (this browser's seat intent, a peer's input the host
+was sent) eases `DeformableCar.gridRev` up (0.12 s) and down (0.35 s) in `RaceDirector.drive`, which only the dial (`carRpm`,
+up to `GRID_REV_TOP`) and the engine voice (`motorLoad`) read; it is no sim state (no digest, clip or `REPLAY_VERSION`) and
+decays to 0 once racing. The host puts each car's held pedal (tenths) in its `MSG.race` rows (`CarRecord.rev`, set in `RaceDirector.snapshot`, 5 Hz while it changes); a guest eases its own car's from its local pedal and every other car's from that row (`CrashEngine.easeGridRevs`). The rows are not in clips, `NET_VERSION` or the digests. The launch itself is the sim's
+(`applyDrive`): on dry asphalt the driven wheels never spin off the line, since the traction cap there is the class's launch pull
+(`tractionLimit`), so there is no burnout squeal at green; a loose surface still spins and squeals as the slip ratio reads it.
 
 ## Per-car record (`CarRecord`)
 

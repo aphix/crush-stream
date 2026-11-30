@@ -74,6 +74,7 @@ function answer(world: RagdollSystem, seq: number): void {
     bodies: stats.bodies,
     ropes: world.ropeReport.floats.slice(),
     ropeCommand: world.ropeReport.command,
+    thuds: world.takeBodyHits(),
   };
   spawned.length = 0;
   recorder.restored = false;

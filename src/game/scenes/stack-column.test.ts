@@ -1,75 +1,13 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { todoRow } from "../kernel/todo-row.test-util.ts";
-import * as THREE from "three";
-import { DeformableCar } from "../vehicle/car.ts";
-import { paint } from "../vehicle/test-support.ts";
-import { DRIVER_CARS, type DriverCar } from "../match/types.ts";
+import { DRIVER_CARS } from "../match/types.ts";
 import { makeWorld, tickWorld } from "../contact/crash-scenarios.test-util.ts";
-import { fleetClass, fleetStyle, slotType, type CarType } from "./fleet.ts";
-import { armKill, assignClass, carClass, HANDLING, killClass, type VehicleClassId } from "../vehicle/vehicle-classes.ts";
-import type { CarStyleId } from "../vehicle/car-variants.ts";
-import { dropGap, placeDrop, StackRig, stackLoads, type StackConfig } from "./stack-rig.ts";
-import { runStack } from "./stack-run.test-util.ts";
+import { carClass } from "../vehicle/vehicle-classes.ts";
+import { placeDrop, stackLoads, type StackConfig } from "./stack-rig.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
+import { column, DEFAULTS, DEFAULTS_S, FRAME_S, makeColumn, skipSkinning, spread, STACK_TYPE_GROUPS } from "./stack-column.test-util.ts";
 
-/** One frame of the world step (s): a car's body moves this far at its speed between two `each` calls. */
-const FRAME_S = 1 / FRAME_HZ;
-
-/** The rows read poses, masses and roof sink, never a drawn skin: no car is skinned each frame (`updateSkin` writes meshes only). */
-const skin = DeformableCar.prototype.updateSkin;
-beforeAll(() => {
-  DeformableCar.prototype.updateSkin = () => {};
-});
-afterAll(() => {
-  DeformableCar.prototype.updateSkin = skin;
-});
-
-/** Which cars the column is made of: one sedan body, the fleet's slot order (police base) with or without its monster truck. */
-type Bodies = "sedans" | "fleet" | "fleet without the monster" | { selected: CarType };
-
-/** The Stack scene's cars (`buildCar` + `dressCar`), the base car on the pad and the rest parked off it until the rig drops them, and its rig at `config`. */
-function makeColumn(config: StackConfig, bodies: Bodies): { cars: DeformableCar[]; rig: StackRig } {
-  HANDLING.realism = 0.25;
-  const scene = new THREE.Scene();
-  const cars = Array.from({ length: config.cars }, (_, i) => {
-    const picked = typeof bodies === "object" ? slotType(i, bodies.selected, true) : undefined;
-    const sedan = bodies === "sedans" || (bodies === "fleet without the monster" && i > 0 && fleetClass(i) === "monster");
-    const cls: VehicleClassId = picked ? picked.cls : sedan ? "sedan" : i === 0 ? "police" : fleetClass(i);
-    const style: CarStyleId | undefined = picked ? picked.style : bodies === "sedans" ? undefined : sedan ? "sedan" : i === 0 ? "police" : fleetStyle(i);
-    const car = new DeformableCar(paint(), scene, undefined, style);
-    assignClass(car, cls);
-    car.deform.squash = 0.32;
-    car.deform.buckle = 0.45;
-    car.deform.setMode("shape");
-    armKill(car.deform, killClass(car), HANDLING.realism, "default");
-    car.spawnFacing(i === 0 ? 0 : 48 + i * 4, i === 0 ? 0 : 48, 0, 0);
-    car.parked = true;
-    car.deform.bindKinematic(car.group, car.velocity, car.angular);
-    return car;
-  });
-  const rig = new StackRig();
-  rig.config = { ...config };
-  return { cars, rig };
-}
-
-/** The column, headless: `makeColumn`'s cars dropped one at a time through `StackRig` and `placeDrop` in the engine's own world step, `seconds` of sim time; `each` after every frame, with how many cars have dropped so far. */
-function column(config: StackConfig, bodies: Bodies, seconds: number, each?: (cars: DeformableCar[], dropped: number) => void): { cars: DeformableCar[]; rig: StackRig } {
-  const { cars, rig } = makeColumn(config, bodies);
-  runStack(cars, rig, makeWorld(cars, false, false), seconds, { each: () => each?.(cars, rig.dropped) });
-  return { cars, rig };
-}
-
-/** Farthest a car stands from the base car's axis (m, plan; a car not yet dropped waits far off and is skipped) and the most any leans off vertical (deg). */
-function spread(cars: readonly DeformableCar[]): { off: number; lean: number } {
-  let off = 0;
-  let lean = 0;
-  for (const c of cars) {
-    if (c.group.position.x > 40) continue;
-    off = Math.max(off, Math.hypot(c.group.position.x, c.group.position.z));
-    lean = Math.max(lean, (Math.acos(Math.min(1, c.group.matrixWorld.elements[5]!)) * 180) / Math.PI);
-  }
-  return { off, lean };
-}
+skipSkinning();
 
 /** How far (m, plan) a car may stand from the base car's axis and still be on the column. */
 const ON_AXIS_M = 0.1;
@@ -77,11 +15,6 @@ const ON_AXIS_M = 0.1;
 /** The owner's drops (10-04 trace): 11 cars, 0.15 m, one a second; 8 s after the last. */
 const OWNER: StackConfig = { cars: 11, drop: 0.15, gap: 1 };
 const OWNER_S = 1 + (OWNER.cars - 1) * OWNER.gap + 8;
-/** The scene's defaults (`STACK_DEFAULTS`), 4 s after the last drop. */
-const DEFAULTS: StackConfig = { cars: 4, drop: 0.02, gap: 8 };
-const DEFAULTS_S = 1 + 3 * 8 + 4;
-/** How far (m) a drop may start off its height: well under the 25 mm a wagon's front tyres started inside the roof when set by its keel. */
-const DROP_SLACK = 1e-3;
 
 describe("given the owner's drops (11 cars, 0.15 m, one a second), run for 8 s after the last", () => {
   // The sedan column held on main (bar: no car leaves it by 0.1 m). The fleet column's worst car leaves by 0.10 m, at the bar (11 cars,
@@ -169,155 +102,6 @@ describe("given the stack scene's defaults (4 cars, 0.02 m, one every 8 s), run 
   );
 });
 
-/** How far (m) each drop's start is raised for the repeat rows: the owner's three starts, 0, 0.5 and 1 mm higher. */
-const REPEAT_LIFTS = [0, 0.0005, 0.001] as const;
-
-/**
- * The most (mm) a roof's crush may differ across `REPEAT_LIFTS`, per `DRIVER_CARS` id, with the worst roof spread over five starts (those
- * three and 0.25, 0.75 mm) it was set from: one rule for all seven, 1.5 x the five-start spread, rounded up (re-measured on b2d0a6d43, one probe: the five-start numbers below). The bottom roof's crush is the plastic history of the drop, so a millimetre of start moves
- * it by a slice of landing and coast. Truck and monster read far above the rest: their column keeps creeping down at 2-17 cm/s after the
- * landing (truck for 0.2 s, monster for 1 s) with a roof yielding, then halts within one frame, and where it halts decides the bottom
- * roof (truck 135-150 mm, monster 176-196): open defects, their bars pin today's spread and a todoRow below holds each to 7 mm. SUV's bar (24 mm since the hood fold, which took its five-start spread from 9.8 to 15.9 mm) covers a landing scatter (third roof
- * 58.8 vs 66.2 mm); its top three cars slide under 7 cm from their set-down spot in the first 0.4 s now (a row below; 7.7 cm when each drop was set by its
- * keel). Re-stage a bar only with its five-start number re-measured.
- */
-const REPEAT_BARS: Record<string, { barMm: number; fiveStartMm: number }> = {
-  sedan: { barMm: 12, fiveStartMm: 8.0 },
-  muscle: { barMm: 15, fiveStartMm: 9.6 },
-  truck: { barMm: 23, fiveStartMm: 15.3 },
-  monster: { barMm: 31, fiveStartMm: 20.4 },
-  police: { barMm: 9, fiveStartMm: 5.9 },
-  hatch: { barMm: 10, fiveStartMm: 6.6 },
-  // SUV re-staged for the hood fold (f7bff5bcf, land-u17): five starts 15.92 mm there against 9.76 on a1d649626 (one probe, same job), re-measured on f7bff5bcf; bar 1.5 x 15.92 = 23.9, up to 24.
-  suv: { barMm: 24, fiveStartMm: 15.9 },
-};
-
-/** Each roof's crush (mm, bottom first) of a `type` column at the defaults, each drop started `lift` m higher. */
-function liftedColumn(type: DriverCar, lift: number): number[] {
-  const { cars, rig } = column({ ...DEFAULTS, drop: DEFAULTS.drop + lift }, { selected: type }, DEFAULTS_S);
-  return stackLoads(cars, rig.dropped).crushMm;
-}
-
-/** The worst roof's spread (mm) across `runs`' crushes. */
-function worstSpread(runs: readonly number[][]): number {
-  return Math.max(...runs[0]!.map((_, k) => Math.max(...runs.map((r) => r[k]!)) - Math.min(...runs.map((r) => r[k]!))));
-}
-
-/** The repeat bar (mm) the truck and monster rows hold them to: the one the classes that stand still keep. */
-const REPEAT_TODO_MM = 7;
-/** Seconds after its set-down a car is watched for a slide, and how far (m, plan) its top three cars may slide in it. */
-const SLIDE_S = 0.4;
-const SLIDE_MAX_M = 0.07;
-
-describe("given the stack scene's defaults (4 cars, 0.02 m, one every 8 s), each drop started 0, 0.5 or 1 mm higher", () => {
-  for (const type of DRIVER_CARS) {
-    const bar = REPEAT_BARS[type.id];
-    it(`when the ${type.label} column settles, then each roof's crush is the same within its bar (${bar?.barMm} mm)`, () => {
-      expect(bar, `${type.id} has no repeat bar`).toBeDefined();
-      const runs = REPEAT_LIFTS.map((lift) => liftedColumn(type, lift));
-      const said = runs.map((r) => r.map((m) => m.toFixed(1)).join("/")).join(" | ");
-      expect(Math.min(...runs.map((r) => r[0]!)), `the bottom roof was crushed (${said})`).toBeGreaterThan(100);
-      const worst = worstSpread(runs);
-      expect(worst, `${said} (the bar was set from ${bar!.fiveStartMm} mm over five starts)`).toBeLessThan(bar!.barMm);
-    });
-  }
-
-  for (const id of ["truck", "monster"]) {
-    const type = DRIVER_CARS.find((c) => c.id === id)!;
-    todoRow(
-      `when the ${type.label} column settles, then each roof's crush is the same within ${REPEAT_TODO_MM} mm, the bar the other classes hold`,
-      `after the plan: find why the ${type.label} column creeps down after the landing (truck 6-10 cm/s for 0.2 s, monster 2-17 cm/s from 0.7 s, a roof yielding on most frames) and then halts within one frame; where it halts decides the bottom roof (truck 135-150 mm, monster 176-196 mm), so its repeat bar is ${REPEAT_BARS[id]!.barMm} mm (docs/LOAD_CRUSH.md)`,
-      () => {
-        const runs = REPEAT_LIFTS.map((lift) => liftedColumn(type, lift));
-        expect(worstSpread(runs), runs.map((r) => r.map((m) => m.toFixed(1)).join("/")).join(" | ")).toBeLessThan(REPEAT_TODO_MM);
-      },
-    );
-  }
-
-  it(`when the SUV column's top three cars are each set down, then each slides under ${SLIDE_MAX_M * 100} cm from its spot in the next ${SLIDE_S} s`, () => {
-    const suv = DRIVER_CARS.find((c) => c.id === "suv")!;
-    const setDown: THREE.Vector3[] = [];
-    const left: number[] = [];
-    let slide = 0;
-    column(DEFAULTS, { selected: suv }, DEFAULTS_S, (cars, dropped) => {
-      for (let i = 1; i < dropped; i++) {
-        if (setDown[i] === undefined) {
-          setDown[i] = cars[i]!.group.position.clone();
-          left[i] = Math.round(SLIDE_S * FRAME_HZ);
-        } else if (left[i]! > 0) {
-          left[i]!--;
-          slide = Math.max(slide, Math.hypot(cars[i]!.group.position.x - setDown[i]!.x, cars[i]!.group.position.z - setDown[i]!.z));
-        }
-      }
-    });
-    expect(slide, `a car slid ${(slide * 100).toFixed(1)} cm`).toBeLessThan(SLIDE_MAX_M);
-  });
-});
-
-/** A falling car has met a roof once a frame adds under this share of the free fall's speed (the roof's strength, or the keel on it, takes the rest). */
-const FREE_FALL_SHARE = 0.9;
-/** A car falling `DEFAULTS.drop` has gone this far (m) in its last frame before it lands: it may be found that much short of the drop (a car started in the roof is found at 3 mm). */
-const LAST_FRAME_TRAVEL_M = Math.sqrt(2 * 9.81 * DEFAULTS.drop) * FRAME_S;
-/** Its speed gain shows the landing one frame later: it may be found two such frames past the drop. */
-const LANDING_TRAVEL_M = 2 * LAST_FRAME_TRAVEL_M;
-/** The types whose drops land hard enough to read: the others land on springs that give most of a free fall's speed away over 3-13 cm (measured: sedan's second and third drops 64-84 mm, muscle 48-85 mm, monster 133 mm). */
-const HARD_LANDERS = ["suv", "truck"];
-
-/** Each of `ids`' types dropped and stepped at the scene's defaults: the types whose fall, from placement to the first frame a car gains under 90 % of a free fall's speed, is outside the drop less a frame's travel to plus two, with their three falls (mm). */
-function steppedFallsOff(ids: readonly string[]): string[] {
-  const off: string[] = [];
-  for (const type of DRIVER_CARS.filter((c) => ids.includes(c.id))) {
-    const { cars, rig } = makeColumn(DEFAULTS, { selected: type });
-    const placedY: number[] = [];
-    const lastVy: number[] = [];
-    const touchY: number[] = [];
-    runStack(cars, rig, makeWorld(cars, false, false), 1 + (DEFAULTS.cars - 1) * DEFAULTS.gap + 1, {
-      placed: () => (placedY[rig.dropped - 1] = cars[rig.dropped - 1]!.group.position.y),
-      each: () => {
-        for (let k = 1; k < rig.dropped; k++) {
-          if (touchY[k] !== undefined || placedY[k] === undefined) continue;
-          const vy = cars[k]!.velocity.y;
-          if (lastVy[k] !== undefined && lastVy[k]! - vy < FREE_FALL_SHARE * 9.81 * FRAME_S) touchY[k] = cars[k]!.group.position.y;
-          lastVy[k] = vy;
-        }
-      },
-    });
-    const falls = [1, 2, 3].map((k) => (placedY[k] ?? NaN) - (touchY[k] ?? NaN));
-    if (falls.some((f) => !(f >= DEFAULTS.drop - LAST_FRAME_TRAVEL_M && f <= DEFAULTS.drop + LANDING_TRAVEL_M))) off.push(`${type.label} ${falls.map((f) => (f * 1000).toFixed(1)).join("/")}`);
-  }
-  return off;
-}
-
-describe("given the stack scene's defaults (4 cars, 0.02 m, one every 8 s), each car read as it is placed", () => {
-  it("when each car type the player can pick is dropped, then every car starts the drop's 0.02 m clear of the roofs under it, keel and tyres alike, and no more", () => {
-    const off: string[] = [];
-    for (const type of DRIVER_CARS) {
-      const { cars, rig } = makeColumn(DEFAULTS, { selected: type });
-      const gaps: number[] = [];
-      runStack(cars, rig, makeWorld(cars, false, false), 1 + (DEFAULTS.cars - 1) * DEFAULTS.gap + FRAME_S, { placed: () => gaps.push(dropGap(cars, rig.dropped - 1)) });
-      expect(gaps.length, `${type.label}: drops placed`).toBe(DEFAULTS.cars - 1);
-      if (gaps.some((g) => Math.abs(g - DEFAULTS.drop) > DROP_SLACK)) off.push(`${type.label} ${gaps.map((g) => (g * 1000).toFixed(1)).join("/")}`);
-    }
-    expect(off.length, `drops starting off ${DEFAULTS.drop * 1000} mm over the roofs under them (mm): ${off.join(" | ")}`).toBe(0);
-  });
-
-  it("when the SUV and the truck are dropped and stepped, then each falls 0.02 m, from a frame's travel less to two more, from its placement to the first frame it gains under 90 % of a free fall's speed", () => {
-    const off = steppedFallsOff(HARD_LANDERS);
-    expect(off.length, `falls outside ${DEFAULTS.drop * 1000} mm less ${(LAST_FRAME_TRAVEL_M * 1000).toFixed(1)} mm to plus ${(LANDING_TRAVEL_M * 1000).toFixed(1)} mm (mm, drops 1-3): ${off.join(" | ")}`).toBe(0);
-  });
-
-  // The hatchback lands as hard, and its third drop is slowed 6.7 mm late. Measured: in bounds with the belly's mid rows resting on a roof's ridge
-  // (8c29fc177), out of them with only the pan's lines doing so (that commit was taken out for the Police column); `vehicle/belly-ridge.test.ts` has the todo.
-  todoRow(
-    "when the hatchback is dropped and stepped, then it falls 0.02 m, from a frame's travel less to two more, from its placement to the first frame it gains under 90 % of a free fall's speed",
-    "its drops fall 33.1, 33.1 and 47.6 mm against 40.9 at most; in bounds only with the belly's mid rows resting on the roof's ridge (8c29fc177, taken out: belly-ridge.test.ts)",
-    () => {
-      const off = steppedFallsOff(["hatch"]);
-      expect(off.length, `falls outside ${DEFAULTS.drop * 1000} mm less ${(LAST_FRAME_TRAVEL_M * 1000).toFixed(1)} mm to plus ${(LANDING_TRAVEL_M * 1000).toFixed(1)} mm (mm, drops 1-3): ${off.join(" | ")}`).toBe(0);
-    },
-  );
-});
-
 describe("given the owner's drops (11 cars, 0.15 m, one a second) of the mixed fleet", () => {
   // The owner's drops of the mixed fleet: after pair pushes a tilted wreck's frame moved 0.35 m in one re-measure and the next
   // timed read wrote −55 m/s into car.velocity.y (c9 −25 m/s against its masses' −4 on this run), which applyImpulse and
@@ -366,4 +150,13 @@ describe("given the player picked a car type in the settings", () => {
       }
     });
   }
+});
+
+describe("given the defaults columns split across stack-column-*.test.ts files", () => {
+  it("when the files' type groups are read, then every car type the player can pick is in exactly one", () => {
+    const grouped: string[] = Object.values(STACK_TYPE_GROUPS).flat();
+    expect(DRIVER_CARS.filter((c) => !grouped.includes(c.id)).map((c) => c.id), "types in no file").toHaveLength(0);
+    expect(grouped.length, "a type in two files").toBe(new Set(grouped).size);
+    expect(grouped.filter((id) => !DRIVER_CARS.some((c) => c.id === id)), "ids that are no type").toHaveLength(0);
+  });
 });

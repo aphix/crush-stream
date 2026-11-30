@@ -686,14 +686,21 @@ export class Cinematics {
    * After the physics and FX steps: hits from each car's velocity jump, tyre marks / smoke / scrape sparks
    * from wheel slip, the boost zoom of `zoomCar` (the car the shot watches; null: none, or the setting off), and the decay of every punch value. `velocityHits`: the world's own
    * contacts are not running here (a netplay client mirrors the host's cars), so the followed car's velocity jump also shakes its view.
+   * `wheelCars`: the cars whose wheels the marks, smoke and tyre voices read (default `cars`; a reel's own while it plays, so what squeals is what is drawn). `wheelDt`: the sim time the cars' positions moved over since the last frame (the pacer's whole slices, 0 when none ran; default `simDt`): the wheel pass divides by it. `listening`: audio is on; at
+   * tier "off" the wheel pass runs only for the tyre voices, so with audio off that tier costs nothing here.
    */
-  update(wallDt: number, simDt: number, cars: readonly DeformableCar[], followed: DeformableCar | null, driving: boolean, fxDensity: number, velocityHits: boolean, zoomCar: DeformableCar | null): void {
-    if (this.tierNow === "off") return;
+  update(wallDt: number, simDt: number, cars: readonly DeformableCar[], followed: DeformableCar | null, driving: boolean, fxDensity: number, velocityHits: boolean, zoomCar: DeformableCar | null, wheelCars: readonly DeformableCar[] = cars, listening = true, wheelDt = simDt): void {
+    if (this.tierNow === "off") {
+      // No stamps or smoke here, but the tyre voices read the wheel state the pass fills; with nobody listening, nothing is read (and stale history is dropped).
+      if (listening) this.marks.update(wheelCars, wheelDt);
+      else this.marks.forget();
+      return;
+    }
     this.hitStop = Math.max(0, this.hitStop - wallDt);
     if (simDt > MIN_SIM_DT) this.detectHits(cars, followed, driving, wallDt, velocityHits);
     this.warp = easeWarp(this.warp, this.hitStop > 0, wallDt);
-    this.marks.update(cars, simDt);
-    if (this.marks.slipping) this.emitSlipFx(cars.length, wallDt, fxDensity);
+    this.marks.update(wheelCars, wheelDt);
+    if (this.marks.slipping) this.emitSlipFx(wheelCars.length, wallDt, fxDensity);
     this.tyreSmoke.update(Math.max(simDt, wallDt * 0.6), this.view.camera);
 
     this.flash = Math.max(0, this.flash - wallDt * 4);
@@ -814,7 +821,7 @@ export class Cinematics {
       this.sparkAcc[s]! -= count;
       _side.set(w.vx[s]!, 0, w.vz[s]!).normalize();
       _v.y = 0.05;
-      this.fx.sparks.poof(_v, _side, count);
+      this.fx.sparks.poof(_v, _side, count, 0);
     }
   }
 }

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type * as THREE from "three";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { CLASSES } from "../vehicle/vehicle-classes.ts";
@@ -168,5 +168,63 @@ describe("given a voice heard from the followed car's seat", () => {
     expect(read(voice).boom, "one boom event").toHaveLength(1);
     expect(read(voice).boom[0], "no boom").toBe(PERSPECTIVES.other.boomDb);
     expect(read(voice).filter[0]).toBe(distanceCutoff(60));
+  });
+});
+
+/** A recording context: its nodes note what they connect to and what they are, and a listener to hang the panner on. As much as `MotorSound.load` and `THREE.PositionalAudio` build on. */
+class RecordingContext {
+  readonly sampleRate = 48000;
+  readonly currentTime = 0;
+  private readonly outputs = new Map<object, unknown[]>();
+  private readonly kinds = new Map<object, string>();
+
+  private param = () => ({ value: 0, setTargetAtTime() {}, setValueAtTime() {}, linearRampToValueAtTime() {} });
+
+  private wire(kind: string, extra: object = {}): object {
+    const made: { connect: (next: unknown) => unknown } = { connect: (next) => (this.outputs.get(made)!.push(next), next), ...extra };
+    this.outputs.set(made, []);
+    this.kinds.set(made, kind);
+    return made;
+  }
+
+  createGain = () => this.wire("gain", { gain: this.param() });
+  createDelay = () => this.wire("delay", { delayTime: this.param() });
+  createBiquadFilter = () => this.wire("biquad", { frequency: this.param(), Q: this.param(), gain: this.param() });
+  createOscillator = () => this.wire("oscillator", { frequency: this.param(), start() {} });
+  createPanner = () => this.wire("panner", { positionX: this.param(), positionY: this.param(), positionZ: this.param() });
+  readonly listener = { context: this, timeDelta: 0, getInput: () => this.wire("listener") };
+
+  /** The node `from` was first connected to. */
+  next(from: unknown): unknown {
+    return typeof from === "object" && from !== null ? this.outputs.get(from)?.[0] : undefined;
+  }
+
+  /** What `node` is: its kind, and for a filter its type. */
+  label(node: unknown): string {
+    if (typeof node !== "object" || node === null) return "none";
+    return "type" in node ? `${this.kinds.get(node)}:${String(node.type)}` : (this.kinds.get(node) ?? "other");
+  }
+}
+
+describe("given the engine voice as it is built", () => {
+  it("when its nodes are followed from its outlet, then the sound passes the gain, the lowpass, the highpass, the cabin boom and the delay on the way to the panner", async () => {
+    const recording = new RecordingContext();
+    const sound = new MotorSound(1);
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      // The context and listener are the recording's stand-ins for a browser's (`MotorSound.load` reads only what they carry).
+      await sound.load(recording as never, recording.listener as never);
+    } finally {
+      warned.mockRestore();
+    }
+    const voice = sound["voices"][0]!;
+    const chain: string[] = [];
+    let at = recording.next(voice.outlet);
+    for (let hops = 0; hops < 12 && recording.label(at) !== "panner"; hops++) {
+      chain.push(recording.label(at));
+      at = recording.next(at);
+    }
+    expect(chain, "after the outlet").toEqual(["gain", "biquad:lowpass", "biquad:highpass", "biquad:peaking", "delay"]);
+    expect(at, "then the voice's own panner").toBe(voice.positional.panner);
   });
 });

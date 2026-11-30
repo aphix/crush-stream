@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { applyDrive, COAST, type DriveInput } from "../vehicle/car-drive.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
+import { stepGridRev } from "../vehicle/vehicle-classes.ts";
 import type { ContactHit } from "../scenes/engine-props.ts";
 import { propContact } from "../contact/prop-contact.ts";
 import { snapshotAiCar } from "../match/derby.ts";
@@ -406,6 +407,8 @@ export class RaceDirector extends RaceHudLayer {
       snap.campaign = this.campaign.snapshot();
       snap.standings = this.menu === "standings";
     }
+    const grid = s.phase === "grid" || s.phase === "countdown";
+    for (const c of snap.cars) c.rev = grid && this.entrants[c.id] ? Math.round(Math.min(1, this.gridPedal(c.id)) * 10) / 10 : 0;
     return snap;
   }
 
@@ -435,6 +438,13 @@ export class RaceDirector extends RaceHudLayer {
   /** Per car id, its `progress` in the host's last message and the m/s it grew at since the one before (0 for a car not racing): `advanceClock` runs the distance bar on at that rate. */
   private readonly heardProgress: number[] = [];
   private readonly progressRate: number[] = [];
+  /** Per car id, the grid pedal (0-1) its driver held in the host's last message. */
+  private readonly heardRev: number[] = [];
+
+  /** Netplay client: the grid pedal (0-1) car `id`'s driver held in the host's last message; 0 for a car it said nothing of, or a race that is not the host's. */
+  heardPedal(id: number): number {
+    return this.mirrored ? (this.heardRev[id] ?? 0) : 0;
+  }
 
   /**
    * Netplay client: the host streams only what changes by event (`raceKey`), so what changes every tick runs on here (`dt` s) until the
@@ -489,6 +499,7 @@ export class RaceDirector extends RaceHudLayer {
       const rate = fresh || was === undefined || c.status !== "racing" || dtHeard <= 0 ? 0 : (c.progress - was) / dtHeard;
       this.progressRate[c.id] = Math.min(MAX_PROGRESS_RATE, Math.max(0, rate));
       this.heardProgress[c.id] = c.progress;
+      this.heardRev[c.id] = typeof c.rev === "number" ? Math.min(1, Math.max(0, c.rev)) : 0;
     }
     this.credit(this.session);
     this.pack = snap.pack;
@@ -670,11 +681,18 @@ export class RaceDirector extends RaceHudLayer {
         ai = true;
       }
       if (!ai) this.hands.follow(i, input);
+      car.gridRev = stepGridRev(car.gridRev, car.driverOut === null && (s.phase === "grid" || s.phase === "countdown") ? this.gridPedal(i) : 0, dt);
       const top = rec.draft > 0 ? DRAFT.top : 1;
       if (ai) applyAiDrive(car, input, dt, top);
       else applyDrive(car, input, dt, top);
       if (top !== 1) this.recorder.drafting(i);
     }
+  }
+
+  /** The pedal (0–1) a human holds on car `i` before the green, which the sim answers with the brakes: this browser's driver's gas, or a peer's throttle the host was sent. Only the revs read it (`DeformableCar.gridRev`). */
+  private gridPedal(i: number): number {
+    if (this.entrants[i]!.kind === "remote") return Math.max(0, this.remote[i]!.throttle);
+    return this.seatDrives(i) && !this.host.afoot(i) ? this.host.seat.intent.gas : 0;
   }
 
   /** End of a physics slice of `h` s, per car: walls and props. */

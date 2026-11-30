@@ -198,6 +198,8 @@ export interface ResultMessage {
   /** `MAX_TETHERS` rope records (`ROPE_FLOATS` each) and the last rope command the world had heard when it wrote them. */
   ropes: Float32Array;
   ropeCommand: number;
+  /** The body hits the world's skin gave since its last result (`BODY_HIT_FLOATS` each: x, y, z, speed change, doll slot), for the main thread's audio. */
+  thuds: Float32Array | null;
 }
 
 export type FromWorker = { type: "ready" } | { type: "failed"; message: string } | ResultMessage;

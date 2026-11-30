@@ -98,7 +98,9 @@ traction while they spin, the excess accelerates the driveline's rotating mass (
 wheel speed) and the tyres slow it back to the road on a lift, never in one step. The gauge's gear and revs read the wheels, not the body
 (`carGear`, `carRpm`: an upshift comes early on grass, the needle climbs with the spin), the drawn wheels turn at the tread's speed, the
 stripes and the squeal read the slip ratio (`drive.spin`), and a spinning axle loses its sideways grip (a front-driven car understeers
-under power, a rear-driven one oversteers). Spin rides in the flight block and on the netplay wire (one byte, `NET_VERSION` 25).
+under power, a rear-driven one oversteers). Spin rides in the flight block and on the netplay wire (one byte, `NET_VERSION` 25). The
+wheels do not spin on a launch from rest on dry asphalt (the cap is the launch pull, above): a burnout there would move every race's
+digest, so the grid's revving before green is presentation only (`DeformableCar.gridRev`, RACE_DESIGN's race clock).
 
 Launch targets (`vehicle-classes.test.ts` `LAUNCH`, full throttle at 1/80 s and 1/240 s steps): 0–100 km/h at each end of the slider.
 The realistic end is the sourced 0–60 mph read as 0–100 km/h; the arcade end is about × 0.4 of it, the real order kept (muscle and

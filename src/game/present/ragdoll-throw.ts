@@ -22,7 +22,7 @@ import { flightsOf, NO_STAIRS, StairField } from "../world/stairs.ts";
 import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { DOLL_CAR, DOLL_FLOATS, DOLL_HEADER, DOLL_LIVE, DOLL_RIDES, DOLL_SETTLED, DOLL_STILL, DOLL_VELOCITY, PROP_FLOATS, packBoxes, type ResultMessage, type RopeEnd, type RopeMessage } from "./ragdoll-wire.ts";
 import { LIFE, STEP_LOG, type Throw, WALKER_SLOT } from "./ragdoll-pool.ts";
-import { RagdollStepper } from "./ragdoll-step.ts";
+import { BODY_HIT_FLOATS, RagdollStepper } from "./ragdoll-step.ts";
 import { PATCH_HALF, STATICS_HALF, terrainColliders } from "./ragdoll-ground.ts";
 
 /** A dummy out as the capture trace has it: pool slot, his walker's state (null: thrown limp, no motors), sim s out, torso (m) and its velocity (m/s). */
@@ -661,6 +661,7 @@ export abstract class RagdollThrower extends RagdollStepper {
     if (r.propsReset) this.tumble?.reset();
     this.ropeReport.command = r.ropeCommand;
     this.ropeReport.floats.set(r.ropes);
+    if (r.thuds !== null) for (let k = 0; k < r.thuds.length; k += BODY_HIT_FLOATS) this.logBodyHit(r.thuds[k]!, r.thuds[k + 1]!, r.thuds[k + 2]!, r.thuds[k + 3]!, r.thuds[k + 4]!);
     for (let k = 0; k < r.props.length; k += PROP_FLOATS) this.tumble?.place(r.props[k]!, _p.fromArray(r.props, k + 1), _q.fromArray(r.props, k + 4));
     for (const ms of r.stepMs) this.stepMs[this.steps++ % STEP_LOG] = ms;
     this.remoteSize.colliders = r.colliders;

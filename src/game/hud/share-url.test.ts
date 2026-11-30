@@ -173,7 +173,7 @@ describe("given a link with out-of-range numbers", () => {
   });
 });
 
-describe("given the music and engine volumes in a share link (mvol, evol)", () => {
+describe("given the volume sliders in a share link (mvol, evol, tvol, cvol, gvol, wvol, uvol)", () => {
   it("when mvol is above the music cap, then it decodes to the cap of 0.6", () => {
     expect(decodeShare("mvol=0.9").mvol).toBe(0.6);
   });
@@ -184,8 +184,17 @@ describe("given the music and engine volumes in a share link (mvol, evol)", () =
     expect(decodeShare(`#${encodeShare(s)}`).evol).toBe(0.8);
   });
 
-  it("when both volumes are at their defaults, then neither is written, even when set explicitly", () => {
-    expect(encodeShare({ ...DEFAULTS, mvol: INITIAL_HUD.musicVolume, evol: INITIAL_HUD.engineVolume })).toBe("");
+  it("when all seven volumes are at their defaults, then none is written, even when set explicitly", () => {
+    expect(encodeShare({ ...DEFAULTS, mvol: INITIAL_HUD.musicVolume, evol: INITIAL_HUD.engineVolume, tvol: INITIAL_HUD.tyreVolume, cvol: INITIAL_HUD.crashVolume, gvol: INITIAL_HUD.glassVolume, wvol: INITIAL_HUD.worldVolume, uvol: INITIAL_HUD.uiVolume })).toBe("");
+  });
+
+  it("when the tyre, crash, glass, world and interface volumes are written and read back, then each round-trips alone, and a link without them reads their defaults", () => {
+    const s: ShareState = { ...DEFAULTS, tvol: 0.45, cvol: 0.7, gvol: 0.15, wvol: 0.1, uvol: 0 };
+    expect(encodeShare(s)).toBe("tvol=0.45&cvol=0.7&gvol=0.15&wvol=0.1&uvol=0");
+    const back = decodeShare(`#${encodeShare(s)}`);
+    expect(firstMismatch([back.tvol, back.cvol, back.gvol, back.wvol, back.uvol, back.mvol, back.evol], [0.45, 0.7, 0.15, 0.1, 0, DEFAULTS.mvol, DEFAULTS.evol]), "volumes read back").toBeUndefined();
+    const old = decodeShare("mvol=0.2&evol=0.8");
+    expect(firstMismatch([old.mvol, old.evol, old.tvol, old.cvol, old.gvol, old.wvol, old.uvol], [0.2, 0.8, INITIAL_HUD.tyreVolume, INITIAL_HUD.crashVolume, INITIAL_HUD.glassVolume, INITIAL_HUD.worldVolume, INITIAL_HUD.uiVolume]), "a link from before the new sliders keeps music and engines and defaults the rest").toBeUndefined();
   });
 });
 
