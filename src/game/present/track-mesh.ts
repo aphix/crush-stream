@@ -5,6 +5,11 @@ import { SURFACE_IDS, SURFACES } from "../world/catalog.ts";
 import { MATERIAL_ATTRIBUTE } from "../vehicle/material-class.ts";
 import { MAT, type MaterialId } from "../kernel/material-ids.ts";
 import { blankSegment, segmentAt, type TrackPath } from "../world/track.ts";
+import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
+
+/** The WebGPU halves of the terrain mottle and the natural strips' macro tint (`present/ground-nodes.ts`). */
+export const MOTTLE_NODE_PATCH = new NodePatch("terrain-mottle");
+export const MACRO_NODE_PATCH = new NodePatch("terrain-macro");
 
 /** Track art building blocks: sizes, colours, the `Mesher` vertex list, path sampling and the `RoadIndex` every piece shares. */
 
@@ -214,9 +219,12 @@ export function hash01(i: number, salt: number): number {
 }
 
 const MOTTLE_SALT = 3;
+/** The lattice hashes' salts: the GLSL mottle's and macro tint's, and the node graphs read the same. */
+export const MOTTLE_HASH_SALT = Math.imul(MOTTLE_SALT + 1, 0x9e3779b9) >>> 0;
+export const MACRO_HASH_SALT = Math.imul(MOTTLE_SALT + 2, 0x9e3779b9) >>> 0;
 /** The terrain mottle's darkest colour factor and its span: a patch of terrain is drawn at `MOTTLE_LO` to `MOTTLE_LO + MOTTLE_SPAN` of its surface colour. */
-const MOTTLE_LO = 0.9;
-const MOTTLE_SPAN = 0.2;
+export const MOTTLE_LO = 0.9;
+export const MOTTLE_SPAN = 0.2;
 /**
  * A road strip of the same surface as the terrain round it (dirt on dirt) is the same colour and texture as the ground, so 720 m of Razor Shelf's
  * dirt cut read as open desert: it is drawn a half span under the darkest mottle. Natural strips take the ground's wide-scale tint too (`applyMacro`), so
@@ -227,7 +235,7 @@ export const ROAD_ON_TERRAIN_SHADE = MOTTLE_LO - MOTTLE_SPAN / 2;
 /** `hash01`'s integer hash on the block lattice, and the colour factor (`MOTTLE_LO` to `MOTTLE_LO + MOTTLE_SPAN`) it makes: noise on `BLOCK`-metre lattice points, bilinear between. */
 const MOTTLE_GLSL = /* glsl */ `
 float mottleHash(int a, int b) {
-  uint x = uint(a * 7919 + b) ^ ${Math.imul(MOTTLE_SALT + 1, 0x9e3779b9) >>> 0}u;
+  uint x = uint(a * 7919 + b) ^ ${MOTTLE_HASH_SALT}u;
   x *= 0x85ebca6bu;
   x ^= x >> 13u;
   x *= 0xc2b2ae35u;
@@ -246,19 +254,19 @@ float mottle(vec2 xz) {
 }`;
 
 /** Wide-scale ground tint: two octaves of smooth value noise over world xz, so a plain is cells of lighter and darker, warmer and cooler ground instead of one 12 m tile repeating. */
-const MACRO_CELL = 160;
-const MACRO_CELL_FINE = 70;
+export const MACRO_CELL = 160;
+export const MACRO_CELL_FINE = 70;
 /** Brightness swing about 1 (±22 % at the extremes), and the warm/cool shift of red and blue (±9 % / ∓11 %). */
-const MACRO_BRIGHT = 0.22;
-const MACRO_HUE = 0.09;
+export const MACRO_BRIGHT = 0.22;
+export const MACRO_HUE = 0.09;
 /** A pit floor at `PIT_DEPTH` m under the base ground (y 0) is drawn `PIT_DARK` darker, easing in with depth so a trench reads from above. */
-const PIT_DARK = 0.35;
-const PIT_DEPTH = 12;
+export const PIT_DARK = 0.35;
+export const PIT_DEPTH = 12;
 
 /** One hash makes both fields (x: brightness, y: warmth), 16 bits each. */
 const MACRO_GLSL = /* glsl */ `
 vec2 macroHash(int a, int b) {
-  uint x = uint(a * 7919 + b) ^ ${Math.imul(MOTTLE_SALT + 2, 0x9e3779b9) >>> 0}u;
+  uint x = uint(a * 7919 + b) ^ ${MACRO_HASH_SALT}u;
   x *= 0x85ebca6bu;
   x ^= x >> 13u;
   x *= 0xc2b2ae35u;
@@ -285,7 +293,7 @@ float pitShade(float y) {
   return 1.0 - ${PIT_DARK.toFixed(4)} * smoothstep(0.0, ${PIT_DEPTH.toFixed(1)}, -y);
 }`;
 
-const PAVED_MATERIALS = SURFACE_IDS.filter((id) => SURFACES[id].paved).map((id) => SURFACES[id].ribbon);
+export const PAVED_MATERIALS = SURFACE_IDS.filter((id) => SURFACES[id].paved).map((id) => SURFACES[id].ribbon);
 
 /**
  * Low-frequency colour mottling of a terrain material, drawn per pixel from the mesh's own xz (a lattice vertex per 8 m was
@@ -293,38 +301,38 @@ const PAVED_MATERIALS = SURFACE_IDS.filter((id) => SURFACES[id].paved).map((id) 
  * `macroTint`; every terrain darkens in a pit.
  */
 export function applyMottle(material: THREE.MeshStandardMaterial): void {
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey;
   const natural = !PAVED_MATERIALS.includes(material.userData.materialClass as MaterialId);
   const tint = natural ? "macroTint(vMottlePos.xz)" : "vec3(1.0)";
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
-    shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vMottlePos;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvMottlePos = transformed;");
-    shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", `#include <common>\nvarying vec3 vMottlePos;${MOTTLE_GLSL}${MACRO_GLSL}`)
-      .replace("#include <color_fragment>", `#include <color_fragment>\ndiffuseColor.rgb *= mottle(vMottlePos.xz) * pitShade(vMottlePos.y) * ${tint};`);
-  };
-  material.customProgramCacheKey = () => `${prevKey.call(material)}|mottle${natural ? "-macro" : ""}`;
+  patchMaterial(material, {
+    glsl: (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying vec3 vMottlePos;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvMottlePos = transformed;");
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", `#include <common>\nvarying vec3 vMottlePos;${MOTTLE_GLSL}${MACRO_GLSL}`)
+        .replace("#include <color_fragment>", `#include <color_fragment>\ndiffuseColor.rgb *= mottle(vMottlePos.xz) * pitShade(vMottlePos.y) * ${tint};`);
+    },
+    key: (previous) => `${previous()}|mottle${natural ? "-macro" : ""}`,
+    node: MOTTLE_NODE_PATCH,
+  });
   material.needsUpdate = true;
 }
 
 /** A natural-surface road or run-off strip takes the ground's wide-scale `macroTint` (no mottle, no pit shade), so it darkens and warms with the terrain beside it; paved strips keep one colour. */
 export function applyMacro(material: THREE.MeshStandardMaterial): void {
   if (PAVED_MATERIALS.includes(material.userData.materialClass as MaterialId)) return;
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey;
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
-    shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vMacroPos;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvMacroPos = transformed;");
-    shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", `#include <common>\nvarying vec3 vMacroPos;${MACRO_GLSL}`)
-      .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= macroTint(vMacroPos.xz);");
-  };
-  material.customProgramCacheKey = () => `${prevKey.call(material)}|macro`;
+  patchMaterial(material, {
+    glsl: (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying vec3 vMacroPos;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvMacroPos = transformed;");
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", `#include <common>\nvarying vec3 vMacroPos;${MACRO_GLSL}`)
+        .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= macroTint(vMacroPos.xz);");
+    },
+    key: (previous) => `${previous()}|macro`,
+    node: MACRO_NODE_PATCH,
+  });
   material.needsUpdate = true;
 }
 

@@ -2,6 +2,12 @@ import * as THREE from "three";
 import type { FxTier } from "./engine-post.ts";
 import { MAT } from "../kernel/material-ids.ts";
 import { MATERIAL_ATTRIBUTE } from "../vehicle/material-class.ts";
+import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
+
+/** The WebGPU halves of the nature material, the leaf material and the leaf shadow depth (`present/nature-nodes.ts`). */
+export const NATURE_NODE_PATCH = new NodePatch("nature-look");
+export const LEAF_NODE_PATCH = new NodePatch("leaf-look");
+export const LEAF_DEPTH_NODE_PATCH = new NodePatch("leaf-depth");
 
 /**
  * The one material of rocks, trees, palms and bushes: the flat-shaded vertex-colour look of `plain` plus a shader chunk that keeps a few reused meshes from reading as copies. Per pixel, from the world
@@ -9,28 +15,28 @@ import { MATERIAL_ATTRIBUTE } from "../vehicle/material-class.ts";
  */
 
 /** Fine grain cell (m) and patch cell (m) of the tint noise, and its swing (about 1) in brightness and in warm/cool. */
-const GRAIN_CELL = 1.6;
-const PATCH_CELL = 38;
-const GRAIN_BRIGHT = 0.18;
-const PATCH_HUE = 0.16;
+export const GRAIN_CELL = 1.6;
+export const PATCH_CELL = 38;
+export const GRAIN_BRIGHT = 0.18;
+export const PATCH_HUE = 0.16;
 /** Dust (pale, sun-bleached) and moss (green) on a face turned up by `COVER_FROM` to `COVER_TO` of the normal's y, the most of the colour it takes on stone and on leaves, and the noise's share in the edge. */
-const DUST = [0.66, 0.58, 0.44] as const;
-const MOSS = [0.3, 0.42, 0.18] as const;
-const COVER_FROM = 0.55;
-const COVER_TO = 0.9;
-const COVER_STONE = 0.6;
-const COVER_LEAF = 0.18;
-const COVER_BREAKUP = 0.5;
+export const DUST = [0.66, 0.58, 0.44] as const;
+export const MOSS = [0.3, 0.42, 0.18] as const;
+export const COVER_FROM = 0.55;
+export const COVER_TO = 0.9;
+export const COVER_STONE = 0.6;
+export const COVER_LEAF = 0.18;
+export const COVER_BREAKUP = 0.5;
 /** Object-space height (m) over which the foot darkens: from `AO_FROM` (a rock's buried base) to `AO_TO`, down to this share of the colour. */
-const AO_FROM = -0.25;
-const AO_TO = 1.4;
-const AO_FLOOR = 0.6;
+export const AO_FROM = -0.25;
+export const AO_TO = 1.4;
+export const AO_FLOOR = 0.6;
 
 /** 1 where the tier draws the detail (the tint noise and the cover), 0 for the plain look: Low and under skip the noise and cover and add only the foot's shade. */
-const LOOK = { value: 1 };
+export const NATURE_LOOK = { value: 1 };
 
 export function setNatureTier(tier: FxTier): void {
-  LOOK.value = tier === "high" || tier === "ultra" ? 1 : 0;
+  NATURE_LOOK.value = tier === "high" || tier === "ultra" ? 1 : 0;
 }
 
 const vec3 = (rgb: readonly number[]): string => `vec3(${rgb.map((n) => n.toFixed(3)).join(", ")})`;
@@ -79,25 +85,28 @@ float natureNoise(vec2 p) {
 export class NatureMaterial extends THREE.MeshStandardMaterial {
   constructor() {
     super({ vertexColors: true, flatShading: true, roughness: 0.85, metalness: 0.05 });
-    this.onBeforeCompile = (shader) => {
-      shader.uniforms.uNatureLook = LOOK;
-      shader.vertexShader = shader.vertexShader
-        .replace("#include <common>", "#include <common>\nvarying vec3 vNatureWorld;\nvarying float vNatureHeight;")
-        .replace("#include <begin_vertex>", `#include <begin_vertex>${NATURE_VERTEX}`);
-      shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", `#include <common>\nvarying vec3 vNatureWorld;\nvarying float vNatureHeight;\nuniform float uNatureLook;${NATURE_NOISE}`)
-        .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>${NATURE_FRAGMENT}`);
-    };
-    this.customProgramCacheKey = () => "nature-look";
+    patchMaterial(this, {
+      glsl: (shader) => {
+        shader.uniforms.uNatureLook = NATURE_LOOK;
+        shader.vertexShader = shader.vertexShader
+          .replace("#include <common>", "#include <common>\nvarying vec3 vNatureWorld;\nvarying float vNatureHeight;")
+          .replace("#include <begin_vertex>", `#include <begin_vertex>${NATURE_VERTEX}`);
+        shader.fragmentShader = shader.fragmentShader
+          .replace("#include <common>", `#include <common>\nvarying vec3 vNatureWorld;\nvarying float vNatureHeight;\nuniform float uNatureLook;${NATURE_NOISE}`)
+          .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>${NATURE_FRAGMENT}`);
+      },
+      key: () => "nature-look",
+      node: NATURE_NODE_PATCH,
+    });
   }
 }
 
 /** Leaves (a vertex class of `MAT.CONIFER_FOLIAGE`) clump in cells this size (m), darkest to brightest by these shares. */
-const LEAF_CELL = 0.42;
-const LEAF_DARK = 0.7;
-const LEAF_BRIGHT = 1.15;
+export const LEAF_CELL = 0.42;
+export const LEAF_DARK = 0.7;
+export const LEAF_BRIGHT = 1.15;
 /** A leaf card's atlas cuts it at this alpha. */
-const LEAF_ALPHA_TEST = 0.45;
+export const LEAF_ALPHA_TEST = 0.45;
 
 /** The leaf clump pattern at a world point (0-1): value noise over two planes. Needs `natureNoise`. */
 const LEAF_FUNCTIONS = /* glsl */ `
@@ -129,16 +138,17 @@ export class LeafMaterial extends NatureMaterial {
     this.map = map;
     this.alphaTest = LEAF_ALPHA_TEST;
     this.alphaToCoverage = true;
-    const nature = this.onBeforeCompile;
-    this.onBeforeCompile = (shader, renderer) => {
-      nature.call(this, shader, renderer);
-      shader.fragmentShader = shader.fragmentShader
-        .replace("void main() {", `${LEAF_FUNCTIONS}\nvoid main() {`)
-        .replace("#include <map_fragment>", LEAF_MAP)
-        .replace("#include <normal_fragment_begin>", LEAF_NORMAL)
-        .replace("#include <lights_physical_fragment>", `${LEAF_FRAGMENT}\n#include <lights_physical_fragment>`);
-    };
-    this.customProgramCacheKey = () => "leaf-look";
+    patchMaterial(this, {
+      glsl: (shader) => {
+        shader.fragmentShader = shader.fragmentShader
+          .replace("void main() {", `${LEAF_FUNCTIONS}\nvoid main() {`)
+          .replace("#include <map_fragment>", LEAF_MAP)
+          .replace("#include <normal_fragment_begin>", LEAF_NORMAL)
+          .replace("#include <lights_physical_fragment>", `${LEAF_FRAGMENT}\n#include <lights_physical_fragment>`);
+      },
+      key: () => "leaf-look",
+      node: LEAF_NODE_PATCH,
+    });
   }
 }
 
@@ -146,15 +156,18 @@ export class LeafMaterial extends NatureMaterial {
 const LEAF_DEPTH = new THREE.MeshDepthMaterial();
 LEAF_DEPTH.side = THREE.DoubleSide;
 LEAF_DEPTH.alphaTest = LEAF_ALPHA_TEST;
-LEAF_DEPTH.onBeforeCompile = (shader) => {
-  shader.vertexShader = shader.vertexShader
-    .replace("#include <common>", `#include <common>\nattribute float ${MATERIAL_ATTRIBUTE};\nflat varying float vLeafClass;`)
-    .replace("#include <begin_vertex>", `#include <begin_vertex>\nvLeafClass = ${MATERIAL_ATTRIBUTE};`);
-  shader.fragmentShader = shader.fragmentShader
-    .replace("#include <common>", "#include <common>\nflat varying float vLeafClass;")
-    .replace("#include <map_fragment>", `#ifdef USE_MAP\nif (int(vLeafClass + 0.5) == ${MAT.CONIFER_FOLIAGE}) diffuseColor *= texture2D(map, vMapUv);\n#endif`);
-};
-LEAF_DEPTH.customProgramCacheKey = () => "leaf-depth";
+patchMaterial(LEAF_DEPTH, {
+  glsl: (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", `#include <common>\nattribute float ${MATERIAL_ATTRIBUTE};\nflat varying float vLeafClass;`)
+      .replace("#include <begin_vertex>", `#include <begin_vertex>\nvLeafClass = ${MATERIAL_ATTRIBUTE};`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nflat varying float vLeafClass;")
+      .replace("#include <map_fragment>", `#ifdef USE_MAP\nif (int(vLeafClass + 0.5) == ${MAT.CONIFER_FOLIAGE}) diffuseColor *= texture2D(map, vMapUv);\n#endif`);
+  },
+  key: () => "leaf-depth",
+  node: LEAF_DEPTH_NODE_PATCH,
+});
 
 /** `material`'s sun shadow depth material when it draws leaf crowns (a `LeafMaterial` or a copy of one), else null. */
 export function leafDepth(material: THREE.Material): THREE.MeshDepthMaterial | null {

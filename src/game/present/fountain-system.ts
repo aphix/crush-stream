@@ -1,6 +1,10 @@
 import * as THREE from "three";
 import { GRAVITY } from "../kernel/constants.ts";
 import { makeDotTexture, uploadRange } from "./engine-fx.ts";
+import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
+
+/** The WebGPU half of the sparks' flight (`present/fountain-nodes.ts`). */
+export const FOUNTAIN_NODE_PATCH = new NodePatch("fountain-sparks");
 
 /** Jets a `FountainSystem` runs at once: a race's finish line at its fullest (2 sides x 4 rows) with room to spare for a podium's. */
 export const JET_SLOTS = 16;
@@ -77,6 +81,8 @@ export class FountainSystem {
   /** The fountain second the last spark lands. */
   private liveUntil = 0;
   private readonly points: THREE.Points;
+  /** The sparks' material: its `userData.fxTime` mirrors `clock` for the node graph, which reads it per material. */
+  private readonly sparkMaterial: THREE.PointsMaterial;
   private readonly geo = new THREE.BufferGeometry();
 
   constructor(scene: THREE.Scene, n = FOUNTAIN_DOTS) {
@@ -105,14 +111,20 @@ export class FountainSystem {
       blending: THREE.AdditiveBlending,
       sizeAttenuation: true,
     });
-    mat.onBeforeCompile = (shader) => {
-      shader.uniforms.uFxTime = this.clock;
-      shader.vertexShader = shader.vertexShader
-        .replace("#include <common>", "#include <common>\nattribute vec3 aVel;\nattribute vec2 aSpan;\nuniform float uFxTime;")
-        .replace("#include <color_vertex>", `#include <color_vertex>\nfloat fxAge = uFxTime - aSpan.x;\nvColor.rgb *= clamp((aSpan.y - fxAge) / ${glsl(JET_FADE_S)}, 0.0, 1.0);`)
-        .replace("#include <begin_vertex>", `#include <begin_vertex>\ntransformed += aVel * fxAge;\ntransformed.y -= ${glsl(GRAVITY / 2)} * fxAge * fxAge;`)
-        .replace("#include <project_vertex>", "#include <project_vertex>\nif (fxAge < 0.0 || fxAge >= aSpan.y) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);");
-    };
+    patchMaterial(mat, {
+      glsl: (shader) => {
+        shader.uniforms.uFxTime = this.clock;
+        shader.vertexShader = shader.vertexShader
+          .replace("#include <common>", "#include <common>\nattribute vec3 aVel;\nattribute vec2 aSpan;\nuniform float uFxTime;")
+          .replace("#include <color_vertex>", `#include <color_vertex>\nfloat fxAge = uFxTime - aSpan.x;\nvColor.rgb *= clamp((aSpan.y - fxAge) / ${glsl(JET_FADE_S)}, 0.0, 1.0);`)
+          .replace("#include <begin_vertex>", `#include <begin_vertex>\ntransformed += aVel * fxAge;\ntransformed.y -= ${glsl(GRAVITY / 2)} * fxAge * fxAge;`)
+          .replace("#include <project_vertex>", "#include <project_vertex>\nif (fxAge < 0.0 || fxAge >= aSpan.y) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);");
+      },
+      key: () => "fountain-sparks",
+      node: FOUNTAIN_NODE_PATCH,
+    });
+    mat.userData.fxTime = 0;
+    this.sparkMaterial = mat;
     this.points = new THREE.Points(this.geo, mat);
     this.points.frustumCulled = false;
     this.points.visible = false;
@@ -180,6 +192,7 @@ export class FountainSystem {
     this.points.visible = this.clock.value < this.liveUntil;
     this.clock.value += dt;
     if (this.clock.value > REBASE_S) this.rebase();
+    this.sparkMaterial.userData.fxTime = this.clock.value;
   }
 
   reset(): void {

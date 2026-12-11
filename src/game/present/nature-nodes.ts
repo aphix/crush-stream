@@ -1,0 +1,131 @@
+import * as THREE from "three";
+import { abs, attribute, bool, diffuseColor, faceDirection, Fn, float, floor, fract, If, int, ivec2, max, min, mix, normalWorld, positionGeometry, positionWorld, pow, select, smoothstep, texture, varying, vec3, vec4 } from "three/tsl";
+import type { Node, NodeMaterial } from "three/webgpu";
+import { MAT } from "../kernel/material-ids.ts";
+import { MATERIAL_ATTRIBUTE } from "../vehicle/material-class.ts";
+import { materialProperty } from "../vehicle/node-parts.ts";
+import { followNumber, latticeBits } from "./lattice-nodes.ts";
+import {
+  AO_FLOOR,
+  AO_FROM,
+  AO_TO,
+  COVER_BREAKUP,
+  COVER_FROM,
+  COVER_LEAF,
+  COVER_STONE,
+  COVER_TO,
+  DUST,
+  GRAIN_BRIGHT,
+  GRAIN_CELL,
+  LEAF_ALPHA_TEST,
+  LEAF_BRIGHT,
+  LEAF_CELL,
+  LEAF_DARK,
+  LEAF_DEPTH_NODE_PATCH,
+  LEAF_NODE_PATCH,
+  MOSS,
+  NATURE_LOOK,
+  NATURE_NODE_PATCH,
+  PATCH_CELL,
+  PATCH_HUE,
+} from "./nature-look.ts";
+
+/** The hash's salt and multipliers, those of the GLSL `natureHash`. */
+const HASH_SALT = 2654435769;
+const HASH_FIRST = 2246822507;
+const HASH_SECOND = 3266489917;
+const HASH_RANGE = 4294967296;
+/** A vertex's class id is stored as a float: half a unit added before the cast rounds it to the integer it stands for. */
+const CLASS_ROUNDING = 0.5;
+/** The GLSL's chroma band (a leaf's green against a stone's grey) over which dust gives way to moss, and the noise's two offsets in the leaf clumps. */
+const CHROMA_FROM = 0.04;
+const CHROMA_TO = 0.16;
+const LEAF_SKEW = 0.71;
+const LEAF_SECOND_SCALE = 1.9;
+const LEAF_SECOND_OFFSET = 3.1;
+
+const look = followNumber(NATURE_LOOK);
+
+/** Value noise on the integer lattice, `natureNoise` of the GLSL. */
+function natureNoise(p: Node<"vec2">): Node<"float"> {
+  const local = fract(p);
+  const f = local.mul(local).mul(float(3).sub(local.mul(2)));
+  const cell = ivec2(floor(p));
+  const corner = (dx: number, dy: number) => float(latticeBits(cell.x.add(dx), cell.y.add(dy), HASH_SALT, HASH_FIRST, HASH_SECOND)).div(HASH_RANGE);
+  return mix(mix(corner(0, 0), corner(1, 0), f.x), mix(corner(0, 1), corner(1, 1), f.x), f.y);
+}
+
+/** The vertex's class id (0 where the geometry has none, as an unbound attribute reads in WebGL), the same for every fragment of a triangle. */
+const vertexClass = Fn((builder) => (builder.geometry.hasAttribute(MATERIAL_ATTRIBUTE) ? varying(attribute(MATERIAL_ATTRIBUTE, "float")).setInterpolation("flat") : float(0)))();
+const isLeafFragment = int(vertexClass.add(CLASS_ROUNDING)).equal(MAT.CONIFER_FOLIAGE);
+
+/** The nature look's colour: tint noise, dust and moss on upward faces, then the foot's shade; the first two only where the tier draws them. */
+function shadeNature(): void {
+  const world = positionWorld;
+  const up = normalWorld.normalize();
+  If(look.greaterThan(0.5), () => {
+    const axes = pow(abs(up), vec3(4));
+    const weights = axes.div(axes.x.add(axes.y).add(axes.z));
+    const grain = weights.x.mul(natureNoise(world.zy.div(GRAIN_CELL))).add(weights.y.mul(natureNoise(world.xz.div(GRAIN_CELL)))).add(weights.z.mul(natureNoise(world.xy.div(GRAIN_CELL)))).toVar();
+    const patch = natureNoise(world.xz.div(PATCH_CELL)).toVar();
+    const swing = patch.sub(0.5).mul(PATCH_HUE);
+    diffuseColor.rgb.mulAssign(float(1).add(grain.sub(0.5).mul(GRAIN_BRIGHT)).mul(vec3(float(1).add(swing), 1, float(1).sub(swing))));
+    const chroma = max(max(diffuseColor.r, diffuseColor.g), diffuseColor.b).sub(min(min(diffuseColor.r, diffuseColor.g), diffuseColor.b));
+    const cover = smoothstep(COVER_FROM, COVER_TO, up.y.add(grain.sub(0.5).mul(COVER_BREAKUP))).mul(mix(float(COVER_STONE), float(COVER_LEAF), smoothstep(CHROMA_FROM, CHROMA_TO, chroma)));
+    const covering = mix(vec3(...DUST), vec3(...MOSS), smoothstep(0.4, 0.6, patch)).mul(float(0.7).add(grain.mul(0.6)));
+    diffuseColor.rgb.assign(mix(diffuseColor.rgb, covering, cover));
+  });
+  diffuseColor.rgb.mulAssign(mix(float(AO_FLOOR), float(1), smoothstep(AO_FROM, AO_TO, positionGeometry.y)));
+}
+
+function natureNodes(node: NodeMaterial): void {
+  const stockDiffuse = node.setupDiffuseColor.bind(node);
+  node.setupDiffuseColor = (builder) => {
+    stockDiffuse(builder);
+    shadeNature();
+  };
+}
+
+/** The leaf clump pattern at a world point (0 to 1), `leafClumpAt` of the GLSL. */
+function leafClump(world: Node<"vec3">): Node<"float"> {
+  const p = world.div(LEAF_CELL);
+  return natureNoise(p.xz.add(p.y.mul(LEAF_SKEW))).mul(0.5).add(natureNoise(p.zy.mul(LEAF_SECOND_SCALE).add(LEAF_SECOND_OFFSET)).mul(0.5));
+}
+
+function isVec3(node: Node): node is Node<"vec3"> {
+  return node.nodeType === "vec3";
+}
+
+/** Leaves: the atlas colours leaf-class fragments only (bark and soil keep the material's own colour), their bent normal is the same on both faces, and they clump in light and dark. */
+function leafNodes(node: NodeMaterial, source: THREE.Material): void {
+  if (source instanceof THREE.MeshStandardMaterial && source.map !== null) {
+    const atlas = texture(source.map);
+    const leafShare = select(isLeafFragment, float(1), float(0));
+    node.colorNode = vec4(mix(vec3(1), atlas.rgb, leafShare).mul(materialProperty("color", "color")), mix(float(1), atlas.a, leafShare));
+  }
+  const stockDiffuse = node.setupDiffuseColor.bind(node);
+  node.setupDiffuseColor = (builder) => {
+    stockDiffuse(builder);
+    If(isLeafFragment, () => {
+      diffuseColor.rgb.mulAssign(mix(float(LEAF_DARK), float(LEAF_BRIGHT), leafClump(positionWorld)));
+    });
+  };
+  const stockNormal = node.setupNormal.bind(node);
+  node.setupNormal = () => {
+    const normal = stockNormal();
+    return isVec3(normal) ? select(isLeafFragment, normal.mul(faceDirection), normal) : normal;
+  };
+}
+
+/** The leaf shadow depth's cut: leaf-class fragments are dropped below the atlas's alpha test. */
+function leafDepthNodes(node: NodeMaterial, source: THREE.Material): void {
+  if (!(source instanceof THREE.MeshDepthMaterial) || source.map === null) return;
+  node.maskNode = select(isLeafFragment, texture(source.map).a.greaterThan(LEAF_ALPHA_TEST), bool(true));
+}
+
+/** Gives the nature, leaf and leaf-depth patches their node graphs; called when the WebGPU path boots. */
+export function provideNatureNodes(): void {
+  NATURE_NODE_PATCH.provide(natureNodes);
+  LEAF_NODE_PATCH.provide(leafNodes);
+  LEAF_DEPTH_NODE_PATCH.provide(leafDepthNodes);
+}

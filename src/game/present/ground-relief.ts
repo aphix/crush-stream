@@ -1,6 +1,10 @@
 import type * as THREE from "three";
+import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
 import type { SurfaceId } from "../world/catalog.ts";
 import { reliefMaterial, type ReliefSpec } from "./surface-relief.ts";
+
+/** The WebGPU half of the sidewalk slab's paving (`present/ground-nodes.ts`). */
+export const PAVING_NODE_PATCH = new NodePatch("paving");
 
 /**
  * The normal maps of the ground surfaces (`public/surfaces/<name>-normal.webp`, packed by `scripts/pack-ground.mjs`): one tileable map per surface, drawn
@@ -10,7 +14,7 @@ import { reliefMaterial, type ReliefSpec } from "./surface-relief.ts";
 const SLAB = "slab";
 type GroundName = SurfaceId | typeof SLAB;
 
-const GROUND_METRES = {
+export const GROUND_METRES = {
   asphalt: 2,
   concrete: 4,
   cobble: 1.2,
@@ -66,11 +70,11 @@ export function pavingVertex(vertexShader: string): string {
 }
 
 /** Red brick in running bond, laid on the ground: a brick's length and height, the joint's width (all m), and the colours of a brick, of its joint and the mean the bond blurs to where its joints are under a pixel. */
-const BRICK = { length: 0.215, height: 0.065, joint: 0.01, colour: [0.52, 0.17, 0.1], mortar: [0.5, 0.48, 0.44], mean: [0.46, 0.2, 0.14] } as const;
+export const BRICK = { length: 0.215, height: 0.065, joint: 0.01, colour: [0.52, 0.17, 0.1], mortar: [0.5, 0.48, 0.44], mean: [0.46, 0.2, 0.14] } as const;
 /** How far a brick's colour wanders from its own (share), brick to brick. */
-const BRICK_WANDER = 0.25;
+export const BRICK_WANDER = 0.25;
 /** The bond fades to its mean as a pixel spans this share of a brick or more (a joint's width in a pixel and the joints alias). */
-const BOND_FADE = [0.25, 0.6] as const;
+export const BOND_FADE = [0.25, 0.6] as const;
 const vec3Of = (rgb: readonly number[]): string => `vec3( ${rgb.map((channel) => channel.toFixed(3)).join(", ")} )`;
 
 /** With `PAVING_BRICK` defined: a slab's top is laid in brick, its colour replacing the slab's (the instance's and the concrete's alike). */
@@ -96,9 +100,10 @@ function pavingFragment(fragmentShader: string): string {
   return fragmentShader.replace("#include <common>", `#include <common>${PAVING_VARYINGS}`).replace("#include <color_fragment>", `#include <color_fragment>${PAVING_BRICK_FRAGMENT}`);
 }
 
-/** The slabs' material lays brick instead of the concrete (one course's choice): its programs are keyed apart. */
+/** The slabs' material lays brick instead of the concrete (one course's choice): its programs are keyed apart. The node graph reads `userData.pavingBrick`, as the GLSL reads the define. */
 export function layBrick(material: THREE.MeshStandardMaterial): void {
   material.defines = { ...material.defines, PAVING_BRICK: "" };
+  material.userData.pavingBrick = 1;
   material.needsUpdate = true;
 }
 
@@ -107,13 +112,14 @@ export function layBrick(material: THREE.MeshStandardMaterial): void {
  * streets' strips at a corner), and in each slab's own frame the overlap showed two pavings fighting in one plane; on the ground's they draw the same texel.
  */
 export function dressPaving(material: THREE.MeshStandardMaterial): void {
-  const hook = material.onBeforeCompile;
-  const key = material.customProgramCacheKey;
-  material.onBeforeCompile = (shader, renderer) => {
-    hook.call(material, shader, renderer);
-    shader.vertexShader = pavingVertex(shader.vertexShader);
-    shader.fragmentShader = pavingFragment(shader.fragmentShader);
-  };
-  material.customProgramCacheKey = () => `${key.call(material)}|paving`;
+  material.userData.pavingBrick ??= 0;
+  patchMaterial(material, {
+    glsl: (shader) => {
+      shader.vertexShader = pavingVertex(shader.vertexShader);
+      shader.fragmentShader = pavingFragment(shader.fragmentShader);
+    },
+    key: (previous) => `${previous()}|paving`,
+    node: PAVING_NODE_PATCH,
+  });
   reliefMaterial(material, specOf(SLAB, GROUND_METRES[SLAB]));
 }
