@@ -188,7 +188,7 @@ What a resident thinks, as the look panel's last line (`Thinks "…"`) and, for 
   sent are narrowed to the arguments that fit the moment. The answer replaces the fallback only when `readCall` reads a whole call
   naming a thought tool with exactly its one closed argument (zod) and `fitsSituation` agrees (a worry only about her most pressing
   need), and only while her thought is still the one the ask was made over (a group's crash thought since outranks it); anything else
-  is counted by `VERDICT` and the fallback stands. A call over 15 s ends the worker and backs off 60 s (humm-tauri measured 0.3-6 s a
+  is counted by `VERDICT` and the fallback stands. A call over 15 s ends the worker and backs off 60 s (another integration measured 0.3-6 s a
   call on desktop and up to about 49 s on a loaded phone: `.extraResearch/crowd-senses-and-gaze.md`). A failed load or a browser
   without module workers turns Needle off for the session, said once in the console. needle-rs finds its `.wasm` by
   `new URL(…, import.meta.url)`, so Vite does not pre-bundle it (`optimizeDeps.exclude`).

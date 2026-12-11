@@ -154,4 +154,4 @@ Pacer: node race rows run with no pacer (fixed 1/240 s floor slices); live phone
 - `fleet-bench/fleet5-wasm.mjs` (Phase 1 on): preloads the ragdoll unless `RAG=0` and counts tick errors (0 at cost-p1: the pane-first `glassTouch` query no longer traps); `PIN=auto` leaves the slice to the pacer (pin null, adaptive off); settle fields in engine sim seconds (`lastHitSim`: a wreck's quietTime fell; `lastFastSim`: a wreck ≥ 0.5 m/s). cost-p1 RAG=1: mean 26.6 ms, digest 1987993139, against RAG=0's 1869913629: the dummies feed the sim (the fleet clock's slow-mo also covers 1.14 sim-s against 0.28), a lead for `hitGlass`/`smashGlass`.
 - `city-prof/inject*.mjs`: call-counter injection into scratch copies.
 - Profiles: `owner-traces/chrome/cpuprof-map.cjs` (self/inclusive per function), `callers.cjs` (caller chains).
-- All timing/counting on this box goes through `flock ~/crash-wt/ab.lock`.
+- All timing/counting ran one process at a time under one lock (`flock ab.lock`).

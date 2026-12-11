@@ -7,7 +7,8 @@ import { busReadings, peakDb, shortTermLufs, worstCase } from "../src/game/prese
 import { renderEngine } from "../src/game/present/mix-engine.test-util.ts";
 import { admitHits, BUS_NAMES, bandpass, level, mixAt, mixDown, noise, SAMPLE_RATE, standInHit, writeWav } from "../src/game/present/mix-render.test-util.ts";
 
-const OUT = process.argv[2] ?? "/home/aphix/crash-wt/audio-renders/AudioMix";
+const OUT = process.argv[2];
+if (OUT === undefined) throw new Error("usage: render-audio-mix.mjs <out dir>");
 const SECONDS = 20;
 const N = SECONDS * SAMPLE_RATE;
 mkdirSync(OUT, { recursive: true });
