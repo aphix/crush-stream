@@ -24,3 +24,26 @@ for (const difficulty of AI_DIFFICULTIES.slice(1)) {
     }
   });
 }
+
+/**
+ * Two long fields at aggression 0: the figure-8 (its crossing, 11 racers, 7 laps) and the oval (a single loop, 8 laps), where a contact that grows late in a race shows. `limit`: race seconds allowed; 0 is the harness's own (half the top speed all the way round), which 11 cars queueing through the figure-8's crossing do not average.
+ * At the figure-8's crossing the two arms' cars meet half a lap apart along the road: the later one yields (`RaceBrain.rivalCrossCap`).
+ */
+const LONG_FIELDS = [
+  { course: "figure-8", racers: 11, laps: 7, limit: 200 },
+  { course: "oval", racers: 8, laps: 8, limit: 0 },
+] as const;
+
+for (const difficulty of AI_DIFFICULTIES.slice(1)) {
+  describe(`given every rival at aggression 0 on the figure-8 (11 racers, 7 laps) and the oval (8 laps), at ${difficulty} AI, racing as the brains decide (the kinematic race)`, () => {
+    for (const { course, racers, laps, limit } of LONG_FIELDS) {
+      it(`when ${racers} race ${laps} laps of the ${course} course, then no racer drives into another car`, (t) => {
+        const track = COURSES.find((c) => c.id === course)!;
+        const r = limit === 0 ? kinematicContacts(track, racers, 0, laps, difficulty) : kinematicContacts(track, racers, 0, laps, difficulty, limit);
+        t.annotate(`${course}: ${r.touches.length} contacts, ${r.hits.length} racer-initiated, finished ${r.finished}/${racers}`);
+        expect(r.finished, "every car finished: the field raced").toBe(racers);
+        expect(r.hits).toHaveLength(0);
+      });
+    }
+  });
+}

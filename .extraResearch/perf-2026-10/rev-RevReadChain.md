@@ -1,6 +1,6 @@
 # RevReadChain: wreck rigid-step read chain + cage strain (HEAD ecbc560e = bis/cost-x7)
 
-The box was loaded the whole time (another session's e2e run). Every run below went through `flock ~/crash-wt/ab.lock`, with load noted next to it. Absolute ms are not comparable between runs. Use the in-process interleaved function deltas and the counts.
+The box was loaded the whole time (another session's e2e run). Every run below went through one lock (`flock ab.lock`), with load noted next to it. Absolute ms are not comparable between runs. Use the in-process interleaved function deltas and the counts.
 
 ## 1. Measured share
 
@@ -145,7 +145,7 @@ a1c32 (load 2.1–2.3): measure 3.0 M calls in 20 s, glass 524809, wreck-steps 1
 Folding `centredTop` (:1323) into the allClear loop (:1471), since both are rotated point passes, would round the box bounds differently. That changes a gate and needs its own disagreement proof, for at most 3.2 ms/sim-s (0.6 %). Not measured.
 
 ## 5. Recommended first lane: "ReadChainMemo" (one sitting, two commits)
-Tree: `git -C …/crash-deformer-test worktree add ~/crash-wt/bis/lane-ReadChainMemo HEAD`, plus the node_modules symlink.
+Tree: `git worktree add <lane tree> HEAD`, with its own install.
 
 **Commit 1, strain row cache (cut 1):**
 - Edit `deform-rig.ts` (field, plus the bump in `rebuildRunStructures`), `streamed-deform.ts` (bumps in `solveCages` and in `simState` when writing) and `engine-record.ts` (readStrain slot cache). Text as in `rrc-strain-patch.mjs`, without the probe branch.

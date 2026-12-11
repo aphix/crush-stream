@@ -154,6 +154,10 @@ describe("given the places without a crowd or water", () => {
     expect(stops[0]![LAYER.wind], "standing: the weather's wind alone").toBeCloseTo(0.012 / LOOP_RMS, 6);
   });
 
+  it("when a dirt course's still-air wind is read at noon and at midnight, then it is no louder than the open world's: with no traffic under it, a louder one is the whole bed", () => {
+    for (const hour of [12, 0]) expect(levelsAt("dirt", hour)[LAYER.wind]!, `dirt wind at ${hour}h`).toBeLessThanOrEqual(levelsAt("openworld", hour)[LAYER.wind]!);
+  });
+
   it("when the wind level is read 20 km/h apart, then it rises about 4 dB a step: a car's wind noise", () => {
     const db = (speed: number): number => 20 * Math.log10(levelsAt("openworld", 12, speed)[LAYER.wind]! - levelsAt("openworld", 12, 0)[LAYER.wind]!);
     expect(db(40) - db(40 - 20 / 3.6), "dB per 20 km/h").toBeCloseTo(4, 0);

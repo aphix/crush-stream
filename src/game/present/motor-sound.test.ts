@@ -1,12 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import type * as THREE from "three";
+import * as THREE from "three";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { CLASSES } from "../vehicle/vehicle-classes.ts";
 import { distanceCutoff, farCutoff, PERSPECTIVES, perspectiveGains, SHIFT_CUT_S, SHIFT_PULSE_S, SHIFT_THUMP_AT, shiftStrength } from "./motor-layers.ts";
-import { MotorSound } from "./motor-sound.ts";
+import { MotorSound, REF_DISTANCE, ROLLOFF_FACTOR } from "./motor-sound.ts";
 import { channelGains } from "./motor-tone.ts";
-import { SteadyPositionalAudio } from "./steady-audio.ts";
 
 /** A camera at the origin; `update` reads only its world matrix. */
 const CAMERA = { matrixWorld: { elements: new Array<number>(16).fill(0) } } as unknown as THREE.Camera;
@@ -52,6 +51,27 @@ describe("given a car with a voice that drifts across the 70 m cutoff", () => {
     car.group.position.x = 69;
     sound.update(FRAME_S, [car], CAMERA, null, 1, false);
     expect(held()).toBe(0);
+  });
+});
+
+describe("given a voiced car 20 m to the camera's right", () => {
+  it("when the frame is updated, then its voice is panned hard right and given the inverse model's distance gain, both written at the clock", () => {
+    const { sound } = seatedSound();
+    const pan = new RecordedParam();
+    const gain = new RecordedParam();
+    Object.assign(sound, { context: { currentTime: 7 }, voices: [{ pan: { pan }, distance: { gain } }] });
+    sound["voiced"][0] = 0;
+    const camera = new THREE.PerspectiveCamera();
+    camera.updateMatrixWorld(true);
+    sound.update(FRAME_S, [carAt(20)], camera, null, 1, false);
+    expect(pan.calls, "one pan write").toHaveLength(1);
+    expect(pan.calls[0]!.kind, "a jump").toBe("set");
+    expect(pan.calls[0]!.value, "hard right").toBeCloseTo(1, 9);
+    expect(pan.calls[0]!.at, "at the clock").toBe(7);
+    expect(gain.calls, "one gain write").toHaveLength(1);
+    expect(gain.calls[0]!.kind, "a jump").toBe("set");
+    expect(gain.calls[0]!.value, "the inverse model at 20 m").toBeCloseTo(REF_DISTANCE / (REF_DISTANCE + ROLLOFF_FACTOR * (20 - REF_DISTANCE)), 9);
+    expect(gain.calls[0]!.at, "at the clock").toBe(7);
   });
 });
 
@@ -178,7 +198,7 @@ describe("given a voice heard from the followed car's seat", () => {
   });
 });
 
-/** A recording context: its nodes note what they connect to and what they are, and a listener to hang the panner on. As much as `MotorSound.load` and `THREE.PositionalAudio` build on. */
+/** A recording context: its nodes note what they connect to and what they are, and a listener to hang the voices on. As much as `MotorSound.load` builds on. */
 class RecordingContext {
   readonly sampleRate = 48000;
   readonly currentTime = 0;
@@ -198,7 +218,7 @@ class RecordingContext {
   createDelay = () => this.wire("delay", { delayTime: this.param() });
   createBiquadFilter = () => this.wire("biquad", { frequency: this.param(), Q: this.param(), gain: this.param() });
   createOscillator = () => this.wire("oscillator", { frequency: this.param(), start() {} });
-  createPanner = () => this.wire("panner", { positionX: this.param(), positionY: this.param(), positionZ: this.param() });
+  createStereoPanner = () => this.wire("stereoPanner", { pan: this.param() });
   readonly listener = { context: this, timeDelta: 0, getInput: () => this.wire("listener") };
 
   /** The node `from` was first connected to. */
@@ -214,7 +234,7 @@ class RecordingContext {
 }
 
 describe("given the engine voice as it is built", () => {
-  it("when its nodes are followed from its outlet, then the sound passes the gain, two lowpasses in series, the highpass, the cabin boom and the delay on the way to the panner", async () => {
+  it("when its nodes are followed from its outlet, then the sound passes the gain, two lowpasses in series, the highpass, the cabin boom and the delay on the way to the pan, and on through the distance gain to the listener", async () => {
     const recording = new RecordingContext();
     const sound = new MotorSound(1);
     const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -227,12 +247,13 @@ describe("given the engine voice as it is built", () => {
     const voice = sound["voices"][0]!;
     const chain: string[] = [];
     let at = recording.next(voice.outlet);
-    for (let hops = 0; hops < 12 && recording.label(at) !== "panner"; hops++) {
+    for (let hops = 0; hops < 12 && recording.label(at) !== "stereoPanner"; hops++) {
       chain.push(recording.label(at));
       at = recording.next(at);
     }
     expect(chain, "after the outlet").toEqual(["gain", "biquad:lowpass", "biquad:lowpass", "biquad:highpass", "biquad:peaking", "delay"]);
-    expect(at, "then the voice's own panner").toBe(voice.positional.panner);
-    expect(voice.positional, "its place is written as jumps at the clock, not as three's ramps").toBeInstanceOf(SteadyPositionalAudio);
+    expect(at, "then the voice's own pan").toBe(voice.pan);
+    expect(recording.next(voice.pan), "which feeds its distance gain").toBe(voice.distance);
+    expect(recording.label(recording.next(voice.distance)), "which feeds the listener").toBe("listener");
   });
 });

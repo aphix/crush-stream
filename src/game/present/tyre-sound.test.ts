@@ -6,7 +6,8 @@ import { SURFACE_IDS } from "../world/catalog.ts";
 import { ROAD, SCRUB, TYRE } from "./audio-mix.ts";
 import type { SkidMarks } from "./engine-marks.ts";
 import { SPEED_OF_SOUND } from "./motor-layers.ts";
-import { DISTANCE_MODEL, REF_DISTANCE, ROLLOFF_FACTOR, VOICE_MAX_DISTANCE } from "./motor-sound.ts";
+import { REF_DISTANCE, ROLLOFF_FACTOR, VOICE_MAX_DISTANCE } from "./motor-sound.ts";
+import { Ear } from "./spatial-pan.ts";
 import { TyreSound } from "./tyre-sound.ts";
 
 type Wheels = SkidMarks["wheels"];
@@ -17,11 +18,20 @@ type Wheel = { surface: Surface; slip: number; speed?: number; scrape?: boolean 
 /** An AudioParam that keeps the last level it was aimed at, and the sets and ramps it was given. */
 function param(value = 0) {
   return {
-    value,
-    target: value,
-    setTargetAtTime(to: number) {
+    level: value,
+    get value(): number {
+      return this.level;
+    },
+    set value(to: number) {
+      this.level = to;
       this.target = to;
     },
+    target: value,
+    setTargetAtTime(to: number, at = 0, tau = 0) {
+      this.target = to;
+      this.targets.push([to, at, tau]);
+    },
+    targets: [] as number[][],
     sets: [] as number[][],
     ramps: [] as number[][],
     setValueAtTime(to: number, at: number) {
@@ -45,7 +55,10 @@ const node = () => ({
     edges.push([this, next]);
     return next;
   },
-  disconnect() {},
+  disconnect(this: unknown, next: unknown) {
+    const at = edges.findIndex(([from, to]) => from === this && to === next);
+    if (at >= 0) edges.splice(at, 1);
+  },
   start() {},
   stop() {},
 });
@@ -61,14 +74,9 @@ function fakeContext(): AudioContext {
     createDelay: () => ({ ...node(), delayTime: param() }),
     createBiquadFilter: () => ({ ...node(), type: "", frequency: param(), Q: param(), detune: param() }),
     createOscillator: () => ({ ...node(), frequency: param() }),
-    createPanner: () => ({ ...node(), positionX: param(), positionY: param(), positionZ: param(), orientationX: param(), orientationY: param(), orientationZ: param() }),
+    createStereoPanner: () => ({ ...node(), pan: param() }),
   };
   return context as unknown as AudioContext;
-}
-
-/** The listener the engine voices' panner hangs on, as far as `THREE.PositionalAudio` reads it. */
-function fakeListener(context: AudioContext): THREE.AudioListener {
-  return { context, timeDelta: 0, getInput: () => node() } as unknown as THREE.AudioListener;
 }
 
 /** The wheel state of cars (index = car), four wheels each; a car with fewer wheels listed has the rest in the air. */
@@ -111,7 +119,7 @@ const LISTENER_AT = new THREE.Object3D();
 /** The tyre voices after one second with `cars` (the first is the focus car) and their wheels, read from `camera` (`firstPerson`: the focus car seen from its cabin). */
 function heardBy(cars: readonly DeformableCar[], wheels: Wheels, firstPerson = false, camera: THREE.Object3D = LISTENER_AT, read = true): TyreSound {
   const context = fakeContext();
-  const tyres = new TyreSound(context, node() as unknown as AudioNode, fakeListener(context), cars.length);
+  const tyres = new TyreSound(context, node() as unknown as AudioNode, cars.length);
   // The first tick hands the voices their cars and the second reads them.
   tyres.frame(1, cars, cars[0] ?? null, firstPerson, camera as unknown as THREE.Camera, wheels, read);
   tyres.frame(1, cars, cars[0] ?? null, firstPerson, camera as unknown as THREE.Camera, wheels, read);
@@ -123,6 +131,9 @@ const aimedAt = (aimed: AudioParam): number => (aimed as unknown as { target: nu
 
 /** The sets (jumps) and ramps a delay `AudioParam` of the fake context was given, each as [value, time]. */
 const delayed = (aimed: AudioParam): { sets: number[][]; ramps: number[][] } => aimed as unknown as { sets: number[][]; ramps: number[][] };
+
+/** The targets an `AudioParam` of the fake context was aimed at, each as [value, time, time constant]. */
+const targeted = (aimed: AudioParam): number[][] => (aimed as unknown as { targets: number[][] }).targets;
 
 /** The levels voice `v` was last aimed at (gain targets), its scrub band (Hz) and the car it holds. */
 function voice(tyres: TyreSound, v: number) {
@@ -228,7 +239,7 @@ describe("given the focus car rolling on asphalt without slipping", () => {
 
 describe("given the tyre voices placed in the world", () => {
   it("when the focus car is seen from outside, then its voice sits at its rear axle, below its origin", () => {
-    const at = heardBy([carAt(10)], wheelsOf([ASPHALT]))["voices"][0]!.positional.position;
+    const at = heardBy([carAt(10)], wheelsOf([ASPHALT]))["voices"][0]!.position;
     expect(at.x, "1.3 m behind the origin").toBeCloseTo(10 - 1.3, 9);
     expect(at.y, "0.3 m below it").toBeCloseTo(1 - 0.3, 9);
     expect(at.z, "level with it").toBe(20);
@@ -238,31 +249,34 @@ describe("given the tyre voices placed in the world", () => {
     const camera = new THREE.Object3D();
     camera.position.set(3, 4, 5);
     camera.updateMatrixWorld(true);
-    const at = heardBy([carAt(10)], wheelsOf([ASPHALT]), true, camera)["voices"][0]!.positional.position;
+    const at = heardBy([carAt(10)], wheelsOf([ASPHALT]), true, camera)["voices"][0]!.position;
     expect([at.x, at.y, at.z]).toEqual([3, 4, 5]);
   });
 
-  it("when the voices are built, then they use the engine voices' distance model, so a tyre is attenuated once", () => {
-    const panner = heardBy([carAt(10)], wheelsOf([ASPHALT]))["voices"][0]!.positional;
-    expect(panner.getDistanceModel()).toBe(DISTANCE_MODEL);
-    expect(panner.getRefDistance(), "reference distance").toBe(REF_DISTANCE);
-    expect(panner.getRolloffFactor(), "rolloff").toBe(ROLLOFF_FACTOR);
-    expect(panner.getMaxDistance(), "max distance").toBe(VOICE_MAX_DISTANCE);
+  it("when the voices are built, then they pan and attenuate as the engine voices do (the equal-power pan and inverse distance gain of the engines' reference distance and rolloff), so a tyre is attenuated once", () => {
+    const tyres = heardBy([carAt(10)], wheelsOf([ASPHALT]));
+    const voice0 = tyres["voices"][0]!;
+    const ear = new Ear();
+    ear.set(LISTENER_AT.matrixWorld.elements);
+    ear.hear(voice0.position.x, voice0.position.y, voice0.position.z, REF_DISTANCE, ROLLOFF_FACTOR);
+    expect(ear.gain, "control: the tyres are past the reference distance").toBeLessThan(1);
+    expect(delayed(voice0["distance"].gain).sets.at(-1)![0], "distance gain").toBe(ear.gain);
+    expect(delayed(voice0["pan"].pan).sets.at(-1)![0], "pan").toBe(ear.pan);
   });
 
-  it("when a voice is placed on a frame whose context clock is stale and whose listener timeDelta is 16 ms, then its position is written as jumps at the clock, never a ramp that ends later", () => {
+  it("when a voice is placed on a frame whose context clock is stale, then its pan and distance gain are written as jumps at the clock, never a ramp that ends later", () => {
     const context = fakeContext();
     Object.assign(context, { currentTime: 2.5 });
-    const listener = { context, timeDelta: 0.016, getInput: () => node() } as unknown as THREE.AudioListener;
-    const tyres = new TyreSound(context, node() as unknown as AudioNode, listener, 1);
+    const tyres = new TyreSound(context, node() as unknown as AudioNode, 1);
     const cars = [carAt(10)];
     const camera = LISTENER_AT as unknown as THREE.Camera;
     tyres.frame(1, cars, cars[0]!, false, camera, wheelsOf([ASPHALT]), true);
     tyres.frame(1, cars, cars[0]!, false, camera, wheelsOf([ASPHALT]), true);
-    const { positionX, positionY, positionZ } = tyres["voices"][0]!.positional.panner;
-    for (const param of [positionX, positionY, positionZ]) expect(delayed(param).ramps, "ramps").toHaveLength(0);
-    expect(firstMismatch([delayed(positionX).sets.at(-1)![0]!, delayed(positionX).sets.at(-1)![1]!], [10 - 1.3, 2.5]), "x: the rear axle, at the clock").toBeUndefined();
-    expect(firstMismatch([delayed(positionZ).sets.at(-1)![0]!, delayed(positionZ).sets.at(-1)![1]!], [20, 2.5]), "z: level with the car, at the clock").toBeUndefined();
+    const voice0 = tyres["voices"][0]!;
+    for (const written of [delayed(voice0["pan"].pan), delayed(voice0["distance"].gain)]) {
+      expect(written.ramps, "ramps").toHaveLength(0);
+      expect(written.sets.at(-1)![1], "at the clock").toBe(2.5);
+    }
   });
 });
 
@@ -289,10 +303,10 @@ describe("given a car that is not the focus car", () => {
 
   it("when another car's tyres are heard, then their voice sets its delay to the car's distance over 343 m/s when it takes the car and never ramps it from 0, and the focus voice does the same for its distance from the camera", () => {
     const cars = [carAt(0), carAt(8)];
-    const wheels = wheelsOf([ASPHALT, SHOVED]);
+    const wheels = wheelsOf([SHOVED, SHOVED]);
     const tyres = heardBy(cars, wheels);
     for (const v of [0, 1]) {
-      const at = tyres["voices"][v]!.positional.position;
+      const at = tyres["voices"][v]!.position;
       const distance = Math.hypot(at.x, at.y, at.z);
       const aimed = delayed(tyres["voices"][v]!.delay.delayTime);
       expect(aimed.sets, `voice ${v}: one start, when it took the car`).toHaveLength(1);
@@ -301,16 +315,106 @@ describe("given a car that is not the focus car", () => {
     }
   });
 
-  it("when a voice's wiring is followed, then its mix feeds its delay, only the delay feeds its panner, and the mix does not bypass it", () => {
-    const tyres = heardBy([carAt(0), carAt(8)], wheelsOf([ASPHALT, SHOVED]));
+  it("when a voice's wiring is followed, then its mix feeds its delay, only the delay feeds its pan, the pan feeds its distance gain, and the mix does not bypass the delay", () => {
+    const tyres = heardBy([carAt(0), carAt(8)], wheelsOf([SHOVED, SHOVED]));
     for (const v of [0, 1]) {
-      const { mix, delay, positional } = tyres["voices"][v]!;
+      const { mix, delay, pan, distance } = tyres["voices"][v]!;
       const wired = (from: unknown, to: unknown): boolean => edges.some(([a, b]) => a === from && b === to);
       expect(wired(mix, delay), `voice ${v}: the mix feeds the delay`).toBe(true);
-      expect(wired(delay, positional.panner), `voice ${v}: the delay feeds the panner`).toBe(true);
-      expect(wired(mix, positional.panner), `voice ${v}: the mix feeds the panner`).toBe(false);
-      expect(edges.filter(([, to]) => to === positional.panner).length, `voice ${v}: the panner's feeds`).toBe(1);
+      expect(wired(delay, pan), `voice ${v}: the delay feeds the pan`).toBe(true);
+      expect(wired(pan, distance), `voice ${v}: the pan feeds the distance gain`).toBe(true);
+      expect(wired(mix, pan), `voice ${v}: the mix feeds the pan`).toBe(false);
+      expect(edges.filter(([, to]) => to === pan).length, `voice ${v}: the pan's feeds`).toBe(1);
     }
+  });
+
+  describe("given a voice that is asked for nothing", () => {
+    const cars = [carAt(0)];
+    /** A tyre sound with one focus car, run in 1/30 s frames over `wheels`. */
+    function silentRun() {
+      const tyres = new TyreSound(fakeContext(), node() as unknown as AudioNode, cars.length);
+      const camera = LISTENER_AT as unknown as THREE.Camera;
+      const first = tyres["voices"][0]!;
+      const run = (wheels: Wheels, seconds: number): void => {
+        for (let t = 0; t < seconds; t += 1 / 30) tyres.frame(1 / 30, cars, cars[0]!, false, camera, wheels, true);
+      };
+      const joined = (): boolean => edges.some(([from, to]) => from === first.mix && to === first.delay);
+      return { tyres, first, run, joined };
+    }
+
+    it("when it has been silent longer than its levels take to fade and its delay to drain, then its mix leaves the graph and nothing is written to it, and when a car squeals it is back and aimed", () => {
+      const { first, run, joined } = silentRun();
+      run(wheelsOf([ASPHALT]), 0.3);
+      expect(joined(), "silent a moment: still in the graph, its levels fading").toBe(true);
+      run(wheelsOf([ASPHALT]), 0.5);
+      expect(joined(), "silent for the fade and the drain: out of the graph").toBe(false);
+      Object.assign(first.squeal.gain, { target: -1 });
+      run(wheelsOf([ASPHALT]), 0.5);
+      expect(aimedAt(first.squeal.gain), "nothing is written to a voice out of the graph").toBe(-1);
+      run(wheelsOf([four({ surface: "asphalt", slip: 1, speed: 0.3 })]), 0.2);
+      expect(joined(), "a squeal brings it back").toBe(true);
+      expect(aimedAt(first.squeal.gain), "and it is aimed").toBeGreaterThan(0);
+    });
+
+    it("when a landing thuds while it is out of the graph, then it is back for the thud and its tail, and leaves again after", () => {
+      const { tyres, run, joined } = silentRun();
+      run(wheelsOf([ASPHALT]), 1);
+      expect(joined(), "control: out of the graph").toBe(false);
+      tyres["thud"](0.5, LISTENER_AT.matrixWorld.elements);
+      expect(joined(), "the thud's own voice is in the graph").toBe(true);
+      run(wheelsOf([ASPHALT]), TYRE.thudS);
+      expect(joined(), "through the thud").toBe(true);
+      run(wheelsOf([ASPHALT]), 1.5);
+      expect(joined(), "out again after it").toBe(false);
+    });
+
+    it("when a landing thuds while it is out of the graph and the camera has moved since, then its delay is written once, at the thud, to the camera's distance now, and no later tick writes it again", () => {
+      const context = fakeContext();
+      const tyres = new TyreSound(context, node() as unknown as AudioNode, cars.length);
+      const camera = new THREE.PerspectiveCamera();
+      camera.updateMatrixWorld(true);
+      const run = (seconds: number): void => {
+        for (let t = 0; t < seconds; t += 1 / 30) tyres.frame(1 / 30, cars, cars[0]!, false, camera, wheelsOf([ASPHALT]), true);
+      };
+      run(1);
+      const first = tyres["voices"][0]!;
+      expect(edges.some(([from, to]) => from === first.mix && to === first.delay), "control: out of the graph").toBe(false);
+      const aimed = delayed(first.delay.delayTime);
+      const before = aimed.sets.length;
+      Object.assign(context, { currentTime: 3 });
+      camera.position.set(40, 1, 20);
+      camera.updateMatrixWorld(true);
+      tyres["thud"](0.5, camera.matrixWorld.elements);
+      expect(aimed.sets.length, "one write at the thud").toBe(before + 1);
+      const at = first.position;
+      expect(aimed.sets.at(-1)![1], "at the thud's own start").toBe(3);
+      expect(aimed.sets.at(-1)![0], "the camera's distance now").toBeCloseTo(Math.hypot(at.x - 40, at.y - 1, at.z - 20) / SPEED_OF_SOUND, 9);
+      Object.assign(context, { currentTime: 3.2 });
+      run(0.3);
+      expect(aimed.sets.length, "none after it").toBe(before + 1);
+      expect(aimed.ramps, "no ramp under the thud").toHaveLength(0);
+    });
+
+    it("when it rejoins at its first sound after slow time began while it was out of the graph, then its band centres, loop rates and wobble jump to the slow-time values at that time, and its pan and distance gain are written then too", () => {
+      const context = fakeContext();
+      const tyres = new TyreSound(context, node() as unknown as AudioNode, cars.length);
+      const camera = new THREE.PerspectiveCamera();
+      camera.updateMatrixWorld(true);
+      const frame = (wheels: Wheels, rate: number): void => tyres.frame(1 / 30, cars, cars[0]!, false, camera, wheels, true, rate);
+      for (let t = 0; t < 1; t += 1 / 30) frame(wheelsOf([ASPHALT]), 1);
+      const first = tyres["voices"][0]!;
+      expect(edges.some(([from, to]) => from === first.mix && to === first.delay), "control: out of the graph").toBe(false);
+      for (let t = 0; t < 0.5; t += 1 / 30) frame(wheelsOf([ASPHALT]), 0.25);
+      Object.assign(context, { currentTime: 4 });
+      frame(wheelsOf([four({ surface: "asphalt", slip: 1, speed: 0.3 })]), 0.25);
+      expect(edges.some(([from, to]) => from === first.mix && to === first.delay), "the squeal brought it back").toBe(true);
+      const slow = heardAtRates(0.25);
+      expect(firstMismatch(targeted(first.band.frequency).at(-1)!, [slow.squealHz, 4, 0]), "squeal band: slow-time pitch, a jump, at the rejoin").toBeUndefined();
+      expect(firstMismatch(targeted(first["loops"][0]!.playbackRate).at(-1)!, [0.25, 4, 0]), "a noise loop: a quarter of its speed, a jump, at the rejoin").toBeUndefined();
+      expect(firstMismatch(targeted(first["wobble"]!.frequency).at(-1)!, [TYRE.wobbleHz * 0.25, 4, 0]), "wobble: slow-time rate, a jump, at the rejoin").toBeUndefined();
+      expect(delayed(first.pan.pan).sets.at(-1)![1], "pan written at the rejoin").toBe(4);
+      expect(delayed(first.distance.gain).sets.at(-1)![1], "distance gain written at the rejoin").toBe(4);
+    });
   });
 
   it("when a voice's scrub flutter is followed, then the slow noise reaches the flutter through a lowpass at the grain rate and a depth that keeps the level over 0.6 of itself", () => {
@@ -338,7 +442,7 @@ describe("given a car that is not the focus car", () => {
   it("when a voice's car stops marking and another's starts, then the voice fades out first and takes the new car only after its handover: the fade and the new car's own delay", () => {
     const cars = [carAt(0), carAt(8), carAt(10)];
     const context = fakeContext();
-    const tyres = new TyreSound(context, node() as unknown as AudioNode, fakeListener(context), cars.length);
+    const tyres = new TyreSound(context, node() as unknown as AudioNode, cars.length);
     const camera = LISTENER_AT as unknown as THREE.Camera;
     const run = (wheels: Wheels, seconds: number): void => {
       for (let t = 0; t < seconds; t += 1 / 30) tyres.frame(1 / 30, cars, cars[0]!, false, camera, wheels, true);
@@ -359,7 +463,7 @@ describe("given a car that is not the focus car", () => {
   it("when a voice's car stops marking and another's starts, then its delay stays where it was through the fade and the hold, and jumps to the new car's distance once it is taken", () => {
     const cars = [carAt(0), carAt(8), carAt(10)];
     const context = fakeContext();
-    const tyres = new TyreSound(context, node() as unknown as AudioNode, fakeListener(context), cars.length);
+    const tyres = new TyreSound(context, node() as unknown as AudioNode, cars.length);
     const camera = LISTENER_AT as unknown as THREE.Camera;
     const run = (wheels: Wheels, seconds: number): void => {
       for (let t = 0; t < seconds; t += 1 / 30) tyres.frame(1 / 30, cars, cars[0]!, false, camera, wheels, true);
@@ -373,7 +477,7 @@ describe("given a car that is not the focus car", () => {
     expect(firstMismatch([aimed.sets.length, aimed.ramps.length], before), "the delay writes through the hold").toBeUndefined();
     run(wheelsOf([ASPHALT, ASPHALT, SHOVED]), 0.4);
     expect(aimed.sets.length, "one start once the new car is taken").toBe(before[0]! + 1);
-    const at = tyres["voices"][1]!.positional.position;
+    const at = tyres["voices"][1]!.position;
     expect(aimed.sets.at(-1)![0], "at the new car's distance").toBeCloseTo(Math.hypot(at.x, at.y, at.z) / SPEED_OF_SOUND, 9);
   });
 
@@ -381,7 +485,7 @@ describe("given a car that is not the focus car", () => {
   function silenceOnFocusChange(from: number, to: number): { silentS: number; delayS: number } {
     const cars = [carAt(0), carAt(8), carAt(10)];
     const context = fakeContext();
-    const tyres = new TyreSound(context, node() as unknown as AudioNode, fakeListener(context), cars.length);
+    const tyres = new TyreSound(context, node() as unknown as AudioNode, cars.length);
     const camera = LISTENER_AT as unknown as THREE.Camera;
     const wheels = wheelsOf([SHOVED, SHOVED, SHOVED]);
     for (let k = 0; k < 12; k++) tyres.frame(1 / 30, cars, cars[from]!, false, camera, wheels, true);
@@ -407,7 +511,7 @@ describe("given a car that is not the focus car", () => {
   it("when the focus car's distance jumps 40 m in one tick, then its delay is set at once with no ramp and the mix dips to a tenth at that tick; steady, nothing dips", () => {
     const cars = [carAt(0)];
     const context = fakeContext();
-    const tyres = new TyreSound(context, node() as unknown as AudioNode, fakeListener(context), cars.length);
+    const tyres = new TyreSound(context, node() as unknown as AudioNode, cars.length);
     const wheels = wheelsOf([SHOVED]);
     const frame = (): void => tyres.frame(1 / 30, cars, cars[0]!, false, LISTENER_AT as unknown as THREE.Camera, wheels, true);
     for (let k = 0; k < 9; k++) frame();
@@ -415,7 +519,7 @@ describe("given a car that is not the focus car", () => {
     expect(delayed(first.mix.gain).sets, "steady: no dip").toHaveLength(0);
     cars[0]!.group.position.x += 40;
     frame();
-    const at = first.positional.position;
+    const at = first.position;
     const aimed = delayed(first.delay.delayTime);
     expect(aimed.ramps, "no ramp: a glide would bend the pitch by a third").toHaveLength(0);
     expect(aimed.sets.at(-1)![0], "the delay at its new distance").toBeCloseTo(Math.hypot(at.x, at.y, at.z) / SPEED_OF_SOUND, 9);
@@ -425,7 +529,7 @@ describe("given a car that is not the focus car", () => {
   it("when a quiet car holds a voice and a car twice as loud lays marks while the other voices are held, then the loud car takes it after the handover", () => {
     const cars = [carAt(0), carAt(8), carAt(9), carAt(10)];
     const context = fakeContext();
-    const tyres = new TyreSound(context, node() as unknown as AudioNode, fakeListener(context), cars.length);
+    const tyres = new TyreSound(context, node() as unknown as AudioNode, cars.length);
     const faint: Wheel[] = [{ surface: "asphalt", slip: 0 }, { surface: "asphalt", slip: 0 }, { surface: "asphalt", slip: 0.2 }, { surface: "asphalt", slip: 0.2 }];
     const run = (wheels: Wheels, seconds: number): void => {
       for (let t = 0; t < seconds; t += 1 / 30) tyres.frame(1 / 30, cars, cars[0]!, false, LISTENER_AT as unknown as THREE.Camera, wheels, true);
@@ -446,7 +550,7 @@ describe("given a car that is not the focus car", () => {
 function heardAtRates(...rates: number[]) {
   const cars = [carAt(0, 20)];
   const context = fakeContext();
-  const tyres = new TyreSound(context, node() as unknown as AudioNode, fakeListener(context), 1);
+  const tyres = new TyreSound(context, node() as unknown as AudioNode, 1);
   const sliding = (surface: Surface): Wheel => ({ surface, slip: 1, speed: 20 });
   const wheels = wheelsOf([[sliding("asphalt"), sliding("asphalt"), sliding("gravel"), sliding("gravel")]]);
   for (const rate of rates) tyres.frame(1, cars, cars[0]!, false, LISTENER_AT as unknown as THREE.Camera, wheels, true, rate);

@@ -1,7 +1,7 @@
-# RevRagdoll: ragdoll proxies + Rapier (HEAD ecbc560e = `~/crash-wt/bis/cost-x7`)
+# RevRagdoll: ragdoll proxies + Rapier (HEAD ecbc560e = the cost-x7 scratch tree)
 
 Reviewed files: `engine-ragdoll.ts`, `ragdoll-proxy.ts`, `car-cage.ts`. All three are byte-identical in cost-w4 and cost-x7 (`cmp`), so the Chrome profile lines are HEAD lines.
-Scratch: `~/crash-wt/scratch-RevRagdoll/` (holds `fleet5r.mjs`, `fleet5c.mjs`, `patch-cnt.cjs`, `patch-b.cjs`, `nprof.cjs`, the throwaway tree `cnt/` and the profiles).
+Scratch: `scratch-RevRagdoll/`, outside the repo (holds `fleet5r.mjs`, `fleet5c.mjs`, `patch-cnt.cjs`, `patch-b.cjs`, `nprof.cjs`, the throwaway tree `cnt/` and the profiles).
 Load is noted on every row. Counts do not depend on load. Absolute ms taken at load 3–6 are only good as ratios inside one run.
 
 ## 0. Instrument blindness: stock fleet5 never runs the ragdoll system
@@ -49,7 +49,7 @@ Commands: `node cpuprof-map.cjs fleet32-live.cpuprofile 400 <lo> <hi>` and `node
 - City (`city-live.cpuprofile`): update 268.6 ms of 15.7 s busy = 1.7 %, so the race rows barely touch it.
 
 ### Node, fleet5r (RAG=1, SWAP workaround, throwaway tree with counters), load 3.4–4.5
-Commands: `cd scratch-RevRagdoll && flock ~/crash-wt/ab.lock env SWAP=1 RAG=1 ROOT=$PWD/cnt CARS=32 FRAMES=600 SEED=4242 PROF=$PWD/cnt-swap.cpuprofile node --experimental-strip-types fleet5c.mjs`, then `node nprof.cjs cnt-swap.cpuprofile '^(update|fitProxy|shape|fit|…)@'`.
+Commands: `cd scratch-RevRagdoll && flock ab.lock env SWAP=1 RAG=1 ROOT=$PWD/cnt CARS=32 FRAMES=600 SEED=4242 PROF=$PWD/cnt-swap.cpuprofile node --experimental-strip-types fleet5c.mjs`, then `node nprof.cjs cnt-swap.cpuprofile '^(update|fitProxy|shape|fit|…)@'`.
 
 - update: 2510 ms of 18583 ms tickInner = 13.5 %.
   - fitProxy→shape: 1940 ms (77 % of update).
@@ -155,7 +155,7 @@ Expected gain:
    - In the sample loop, accumulate count, y, y² and `inside` (the :252 rule) into absolute line slots.
 4. In `cut`, delete the sample pass and `this.line`; read `mom` at `(axis*LINES + first + m)*MOMENTS` with `first` = i0[k] or j0[k]. In `take`, also `mom.copyWithin(k*L, n*L, n*L+L)`.
 5. Delete the now-unused `line` field.
-- The working reference is `~/crash-wt/scratch-RevRagdoll/patch-b.cjs` (the `ProxyFitterB` text).
+- The working reference is `scratch-RevRagdoll/patch-b.cjs` (the `ProxyFitterB` text).
 
 **Acceptance.**
 - (a) `node --experimental-strip-types --test src/game/present/ragdoll-proxy-fit.test.ts` plus the `engine-ragdoll*.test.ts` files are green. tsc is clean on the lane tree.

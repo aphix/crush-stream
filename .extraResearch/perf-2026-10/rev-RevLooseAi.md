@@ -1,6 +1,6 @@
 # RevLooseAi: loose parts + AI driving (city16 bench), HEAD = cost-x7 (ecbc560e)
 
-Scratch: `~/crash-wt/scratch-RevLooseAi/` (profiles, counter patches `rla-patch{,2..6}.mjs`, experiment patcher `rla-exp.mjs`, `bytree.cjs`, `sub.cjs`). Throwaway trees `bis/cnt-rla` and `bis/exp-rla-e{1..5}` are deleted. To rebuild: `cp -a bis/cost-x7 bis/exp-rla-eN && node rla-exp.mjs bis/exp-rla-eN eN`, and for the counters run rla-patch.mjs then rla-patch2..6.mjs in order on a copy.
+Scratch: `scratch-RevLooseAi/`, outside the repo (profiles, counter patches `rla-patch{,2..6}.mjs`, experiment patcher `rla-exp.mjs`, `bytree.cjs`, `sub.cjs`). Throwaway trees `bis/cnt-rla` and `bis/exp-rla-e{1..5}` are deleted. To rebuild: `cp -a bis/cost-x7 bis/exp-rla-eN && node rla-exp.mjs bis/exp-rla-eN eN`, and for the counters run rla-patch.mjs then rla-patch2..6.mjs in order on a copy.
 Load is noted on every row. Absolute ms are taken under load 2.0–2.2 and are only good **as shares within one profile**; the cut gains below come from one 6-arm interleaved process (all arms took the same load).
 
 ## 1. Measured share

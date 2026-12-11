@@ -232,6 +232,33 @@ describe("given a reel's crash camera in an open field holding the crane, and tw
     expect(wide > LENS.crane && wide <= 70, `two points 3.2 m apart: ${wide.toFixed(1)} deg`).toBeTruthy();
     expect(lens(2, 12), "never past the cap, however far apart").toBeLessThanOrEqual(70);
   });
+
+  /** The cam over a hit at the origin whose window holds two drivers thrown from `from` s, `gap` m apart along z and 2 m beyond the hit; `hit`: until when (wall s) the hit is still one of its beats. Run to `until` s. */
+  const held = (hit: number, gap: number, from: number, until: number): CrashCam => {
+    const cam = new CrashCam(false);
+    cam.begin(new THREE.Vector3(0, 0.5, 0), new THREE.Vector3(1, 0, 0), open, SLOMO_HOLD);
+    const later = laterHits(2);
+    later.n = 2;
+    for (let k = 0; k < 2; k++) {
+      later.from[k] = from;
+      later.until[k] = from + 2;
+      later.at[k]!.set(0, 1, 2 + k * gap);
+      later.thrown[k] = 1;
+    }
+    const hold = { target: new THREE.Vector3(0, 0.55, 0), sight: () => open, hit, later };
+    while (cam.camT < until) cam.direct(camera, 0.05, true, hold);
+    return cam;
+  };
+
+  it("when two drivers are thrown 3.2 m apart beyond a hit that is still one of the moment's beats, then the aim settles on their middle, not on a mean pulled toward the hit", () => {
+    const cam = held(10, 3.2, 1.4, 2.6);
+    expect(cam["aim"].z, "the aim's z (m): the drivers' middle is 3.6").toBeCloseTo(3.6, 1);
+  });
+
+  it("when two drivers are thrown 12 m apart, then the lens is open to its cap 0.75 s before they land, the lead the reel gives it", () => {
+    held(0, 12, 2.0, 2.75);
+    expect(camera.fov, "the lens (deg) 0.75 s into the beat").toBeGreaterThanOrEqual(69.9);
+  });
 });
 
 describe("given a reel's crash camera holding a cut with a later crash 2.0 s into its window", () => {

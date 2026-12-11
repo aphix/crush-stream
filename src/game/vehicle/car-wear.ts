@@ -32,6 +32,12 @@ export function flapAmp(speed: number, hingeT: number): number {
   return FLAP_MAX * airflow(speed) * Math.min(1, hingeT / FLAP_FULL_T);
 }
 
+/** Whether `flapAmp` of the car's speed and the part's hinge reaches `amplitude`: object arguments, a boolean result and no call but `Math.min`, so a caller whose frame does not inline it boxes no double. The product is `flapAmp`'s, factor for factor. */
+export function flapReaches(car: { flapSpeed: number }, part: { hingeT: number }, amplitude: number): boolean {
+  const v = Math.min(1, car.flapSpeed / FLAP_V);
+  return FLAP_MAX * (v * v) * Math.min(1, part.hingeT / FLAP_FULL_T) >= amplitude;
+}
+
 /** The flap clock's rate (rad/s) at `speed`. */
 export function flapRate(speed: number): number {
   return 2 * Math.PI * (FLAP_HZ0 + FLAP_HZ1 * speed);

@@ -1,8 +1,8 @@
 # RevLoadCage: cage build at page load (car-cage.ts `buildStyle` / `decimate` / `cost`)
 
-HEAD = `~/crash-wt/bis/cost-x7`. `car-cage.ts` and `car-cage-rig.ts` are byte-identical in cost-w4, cost-x7 and main (`diff -q`), so the trace's line numbers are HEAD's.
-Scratch: `~/crash-wt/scratch-RevLoadCage/` (`tree` = copy of cost-x7, `mtree` = prototype, `ctree`/`mctree`/`mchk` = counter copies). Probe: `cage-probe.ts` (in each tree) builds one `DeformableCar` per style, then `CarCage.shared({}, () => src)` (a fresh key always builds) and prints build ms plus a sha1 over `source, tris, triGroup, pristine.pos/top/bottom/covered/planBox`.
-Load was 2.8–6.8 the whole run (another session's e2e). Absolute ms are unreliable; read ratios. Every run below the first two went through `flock ~/crash-wt/ab.lock`. The first timing run (load 2.78) and the counter runs did not; counts are deterministic.
+HEAD = the cost-x7 scratch tree. `car-cage.ts` and `car-cage-rig.ts` are byte-identical in cost-w4, cost-x7 and main (`diff -q`), so the trace's line numbers are HEAD's.
+Scratch: `scratch-RevLoadCage/`, outside the repo (`tree` = copy of cost-x7, `mtree` = prototype, `ctree`/`mctree`/`mchk` = counter copies). Probe: `cage-probe.ts` (in each tree) builds one `DeformableCar` per style, then `CarCage.shared({}, () => src)` (a fresh key always builds) and prints build ms plus a sha1 over `source, tris, triGroup, pristine.pos/top/bottom/covered/planBox`.
+Load was 2.8–6.8 the whole run (another session's e2e). Absolute ms are unreliable; read ratios. Every run below the first two went through one lock (`flock ab.lock`). The first timing run (load 2.78) and the counter runs did not; counts are deterministic.
 
 ## 1. Share
 
@@ -101,7 +101,7 @@ Per the trace report §6, this is `warmCrashPath` (world-step.ts:292, 223 ms: 4 
 
 ## 4. Recommended first lane: cut 1
 
-**Brief.** In `src/game/vehicle/car-cage.ts` `decimate`, replace the collapse loop (:428-457) with the memoised per-vertex best scan in `~/crash-wt/scratch-RevLoadCage/memo.diff`:
+**Brief.** In `src/game/vehicle/car-cage.ts` `decimate`, replace the collapse loop (:428-457) with the memoised per-vertex best scan in `scratch-RevLoadCage/memo.diff`:
 - `bestCost`, `bestOnto`, `stale`, plus the `scan`, `touch` and `touched` closures. `touched(from, to)` runs after each `collapse`.
 - Keep `scan`'s body textually identical to the old inner loop.
 - Add a one-line comment saying why only `from`, `to`, `to`'s neighbours and their mirror twins are rescanned.

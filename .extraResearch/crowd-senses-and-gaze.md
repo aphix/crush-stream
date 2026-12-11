@@ -91,7 +91,7 @@ Concept paper "Sentient World Simulation (SWS): A Continuously Running Model of 
   weights MIT, about 23 MB of linear memory, `retrieve_tools`, schema-constrained `generate`). `confidence_for` scores a
   completion (Needle 3: a correct call 0.93, a wrong one 0.26; a bare query 0.80, meaningless); `run_json` returns `[]`
   to abstain. Single-threaded; linear memory never shrinks. The package is MIT.
-- humm-tauri's integration (its own records, read in that repo): one typed action registry is the only capability
+- Another application's integration (its own records): one typed action registry is the only capability
   surface, serialised id-sorted to one tools JSON, bound to the engine once and rebound only when the JSON changes;
   every returned call is re-validated against the registry; calls under 0.85 confidence are never auto-run. Needle 2
   base 22/30 top-1 on a 25-tool set; 0.3-6 s a call on desktop, up to about 49 s on a loaded phone.
@@ -106,7 +106,7 @@ Concept paper "Sentient World Simulation (SWS): A Continuously Running Model of 
   head-mover trait (Andrist); Hitman-style pulses (radius and facing angle) for crashes, knocks, shots and sirens, with a
   staggered, neuroticism-scaled latency and some who never react.
 - The spine: one declarative registry of what a resident does and reacts to (the SWS "workflow of states, transitions
-  and messages", humm-tauri's registry), from which the brain's parallel arrays are derived and the model's tools JSON
+  and messages", a registry as in that integration), from which the brain's parallel arrays are derived and the model's tools JSON
   exported.
 - Minds: Needle in a Worker as an asynchronous advisor over a small closed tool set, used only for player-facing moments
   (the person the player looks at) and event groups; a deterministic picker answers whenever the model is off, loading,

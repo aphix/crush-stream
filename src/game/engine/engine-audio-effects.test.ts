@@ -111,7 +111,7 @@ describe("given bodies that hit a surface", () => {
 
   it("when the body hits loose ground and then grass, then the thud is loose ground's and then grass's", () => {
     const { sink, bodies, frame } = setup();
-    const surface = vi.spyOn(activeGround(), "surfaceAt");
+    const surface = vi.spyOn(activeGround(), "surfaceAtPoint");
     for (const [slot, id] of (["gravel", "grass"] as const).entries()) {
       surface.mockReturnValue(id);
       bodies.bodyHitLog.set([0, 0, 0, 8, slot]);

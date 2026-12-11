@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { todoRow } from "../kernel/todo-row.test-util.ts";
 import { HIGHPASS, LOWPASS, REVERB, reverbImpulse, VOICES } from "./audio-mix.ts";
 import { LAYERS, LAYER_RATE } from "./ambient-loops.ts";
 import { layerLoop } from "./ambient-render.test-util.ts";
@@ -151,14 +150,10 @@ describe("given each bus's reference sound at the default sliders through a 400 
     }
   });
 
-  todoRow(
-    "when the engine's in-band level is read against the other buses', then it is within 6 dB of their median: a small speaker keeps the engine audible",
-    "after the plan: the sedan engine's loudest 400 ms through the band-pass is -47.9 dBFS against -36.8 for the median of the other six buses, 11.2 dB under (bound 6 dB); the bass branch acts under about 500 Hz and does not reach it, so the engine's own harmonics above 400 Hz need lifting at the voice",
-    async () => {
-      const buses = await throughSmallSpeaker();
-      const others = buses.filter((reading) => reading.bus !== "engines").map((reading) => reading.heard).sort((a, b) => a - b);
-      const median = (others[(others.length - 1) >> 1]! + others[others.length >> 1]!) / 2;
-      expect(median - buses.find((reading) => reading.bus === "engines")!.heard, "engine under the median of the other buses (dB)").toBeLessThanOrEqual(ENGINE_BAND_GAP);
-    },
-  );
+  it("when the engine's in-band level is read against the other buses', then it is within 6 dB of their median: a small speaker keeps the engine audible", async () => {
+    const buses = await throughSmallSpeaker();
+    const others = buses.filter((reading) => reading.bus !== "engines").map((reading) => reading.heard).sort((a, b) => a - b);
+    const median = (others[(others.length - 1) >> 1]! + others[others.length >> 1]!) / 2;
+    expect(median - buses.find((reading) => reading.bus === "engines")!.heard, "engine under the median of the other buses (dB)").toBeLessThanOrEqual(ENGINE_BAND_GAP);
+  });
 });

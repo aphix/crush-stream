@@ -51,7 +51,7 @@ const STATS_FPS_PANEL = 0;
 export abstract class EngineInput extends EngineRigs {
   protected abstract tickInner(now: number): void;
   /** The last FX pick is Ultra (a pick of another tier, or Auto, while it loads cancels the switch). */
-  private ultraWanted = false;
+  protected ultraWanted = false;
   /** Counts the picks of Ultra: a warm-up and its switch belong to the pick that started them, not to an earlier one still stepping. */
   private ultraPicks = 0;
   private ultraLoad: Promise<boolean> | null = null;
@@ -218,6 +218,8 @@ export abstract class EngineInput extends EngineRigs {
     this.emitHud();
     await this.loadUltra();
     const ultra = this.cine.ultra;
+    // A load that failed leaves the tier (CINEMATIC.md): the pick is dropped, so nothing keeps reading it as Ultra (the open world's population).
+    if (current() && ultra === null) this.ultraWanted = false;
     if (current() && ultra !== null) await this.warmUltra(ultra, current);
     if (this.ultraPicks === pick) this.fxLoading = false;
     if (current() && ultra !== null && this.cine.ultra === ultra && this.cine.tier !== "ultra") {

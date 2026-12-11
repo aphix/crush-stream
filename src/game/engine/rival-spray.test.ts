@@ -177,6 +177,12 @@ describe("given the real engine headless", () => {
     engine.raceCommand({ type: "campaign" });
     const look = race().look;
     const firstGrid = [...race()["grid"]];
+    // Racers now keep their line rather than pass for a few centimetres, so the round's order is changed on purpose: the leader is held at a stand through the countdown and the first seconds of racing.
+    const leader = cars()[firstGrid[0]!]!;
+    for (let tenth = 0; tenth < 80; tenth++) {
+      leader.velocity.set(0, 0, 0);
+      runSeconds(engine, 0.1);
+    }
     for (let second = 0; second < MAX_RACING_SECONDS && race().hud().standings.every((row, place) => row.id === firstGrid[place]); second++) runSeconds(engine, 1);
     expect(race().hud().standings.map((row) => row.id).join(","), "the field's order changed on the road").not.toBe(firstGrid.join(","));
     const roundOne = wornBy(AI_SLOTS);

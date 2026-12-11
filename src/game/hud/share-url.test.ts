@@ -174,8 +174,9 @@ describe("given a link with out-of-range numbers", () => {
 });
 
 describe("given the volume sliders in a share link (mvol, evol, tvol, cvol, gvol, wvol, uvol)", () => {
-  it("when mvol is above the music cap, then it decodes to the cap of 0.6", () => {
-    expect(decodeShare("mvol=0.9").mvol).toBe(0.6);
+  it("when mvol is read, then 0.9 stays 0.9 and a value above 1 decodes to 1: music's slider goes to 1 like the others", () => {
+    expect(decodeShare("mvol=0.9").mvol).toBe(0.9);
+    expect(decodeShare("mvol=1.5").mvol).toBe(1);
   });
 
   it("when evol is written and read back, then it round-trips", () => {

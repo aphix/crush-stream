@@ -13,7 +13,7 @@
 
 # Firefox profile, Fleet 32-car crash scene (build 7cf2c6f9) — frame-cost report
 
-Source: `Firefox_2026-10-12_14.03_profile.json.gz` (processed v36, Windows 10, i9-13900HX 24c/32t, features `js,stackwalk,samplingallthreads,markersallthreads,unregisteredthreads,processcpu`, requested interval 1 ms). Scripts + tables: `~/crash-wt/owner-traces/firefox/fleet-1012/` (`lib.cjs` loader+sourcemap resolver, `gen*.cjs` tables, `frames.cjs`, `persec.cjs`, `tree.cjs`).
+Source: `Firefox_2026-10-12_14.03_profile.json.gz` (processed v36, Windows 10, i9-13900HX 24c/32t, features `js,stackwalk,samplingallthreads,markersallthreads,unregisteredthreads,processcpu`, requested interval 1 ms). Scripts and tables, kept outside the repo: `lib.cjs` loader+sourcemap resolver, `gen*.cjs` tables, `frames.cjs`, `persec.cjs`, `tree.cjs`.
 All times below are wall ms weighted by each sample's own gap to the next sample (the sampler delivered one sample per 2.07 ms on average, p50 2.0, p99 4.6, max 8.1 ms, not 1 ms: the heavy profile config itself slows the page [INFERENCE: absolute ms are inflated by the sampler, shares and ratios are what to trust]). Time zero = earliest first sample of any thread (GPU GeckoMain), as in the Profiler UI.
 
 ## 0. Method caveat that changes how to read the call tree (measured)

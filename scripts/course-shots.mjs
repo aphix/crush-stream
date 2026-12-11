@@ -9,7 +9,7 @@
  *
  *   node --disable-warning=ExperimentalWarning scripts/course-shots.mjs [--out screenshots/course-shots] [--courses oval,city] [--size 1024x1024]
  *
- * On the shared box run it whole under the heavy-run wrappers (`flock -x ab.lock slot-run capped`, DISPLAY=:0 on WSLg).
+ * On a shared machine run it whole as one capped job (and DISPLAY=:0 on WSLg).
  */
 import { spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";

@@ -21,6 +21,12 @@ describe("given the calibrated crash knob defaults (squash, buckle and realism)"
     }
   });
 
+  it("when the seven volume sliders' ranges are read, then each runs from 0 to 1: the music's too", () => {
+    for (const k of ["musicVolume", "engineVolume", "tyreVolume", "crashVolume", "glassVolume", "worldVolume", "uiVolume"] as const) {
+      expect([KNOB_RANGES[k].min, KNOB_RANGES[k].max], k).toEqual([0, 1]);
+    }
+  });
+
   it("when each camera slider's default is compared with its range, then it sits inside the range, and every slider has its own row", () => {
     for (const k of KNOBS) {
       expect(k.min, `${k.id} range ${k.min}–${k.max}`).toBeLessThan(k.max);

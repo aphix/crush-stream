@@ -6,13 +6,14 @@ import { MARK_SLIP } from "./engine-marks.ts";
 
 const EPS = 1e-9;
 
-describe("given the music bus gain (the slider, capped at 0.6, x0.5 trim, under the engine duck and the crash duck)", () => {
+describe("given the music bus gain (the slider, 0..1, x0.8 trim, under the engine duck and the crash duck)", () => {
   const testCases = [
-    { name: "the default slider (0.15), no ducking", volume: 0.15, engineDuck: 1, crash: 1, expected: 0.075 },
-    { name: "a full slider is capped", volume: 1, engineDuck: 1, crash: 1, expected: 0.3 },
-    { name: "a wild slider is capped", volume: 5, engineDuck: 1, crash: 1, expected: 0.3 },
-    { name: "the cap under full engine duck (x0.65)", volume: 0.6, engineDuck: engineDuck(1), crash: 1, expected: 0.195 },
-    { name: "the cap under a crash duck (x0.4)", volume: 0.6, engineDuck: 1, crash: 0.4, expected: 0.12 },
+    { name: "the default slider (0.6), no ducking", volume: 0.6, engineDuck: 1, crash: 1, expected: 0.48 },
+    { name: "a full slider", volume: 1, engineDuck: 1, crash: 1, expected: 0.8 },
+    { name: "a wild slider is capped", volume: 5, engineDuck: 1, crash: 1, expected: 0.8 },
+    { name: "a negative slider is floored", volume: -1, engineDuck: 1, crash: 1, expected: 0 },
+    { name: "full under full engine duck (x0.65)", volume: 1, engineDuck: engineDuck(1), crash: 1, expected: 0.52 },
+    { name: "full under a crash duck (x0.4)", volume: 1, engineDuck: 1, crash: 0.4, expected: 0.32 },
   ];
   for (const c of testCases) {
     it(`when the music is ${c.name}, then the bus gain is ${c.expected}`, () => {

@@ -188,7 +188,7 @@ What a resident thinks, as the look panel's last line (`Thinks "…"`) and, for 
   sent are narrowed to the arguments that fit the moment. The answer replaces the fallback only when `readCall` reads a whole call
   naming a thought tool with exactly its one closed argument (zod) and `fitsSituation` agrees (a worry only about her most pressing
   need), and only while her thought is still the one the ask was made over (a group's crash thought since outranks it); anything else
-  is counted by `VERDICT` and the fallback stands. A call over 15 s ends the worker and backs off 60 s (humm-tauri measured 0.3-6 s a
+  is counted by `VERDICT` and the fallback stands. A call over 15 s ends the worker and backs off 60 s (another integration measured 0.3-6 s a
   call on desktop and up to about 49 s on a loaded phone: `.extraResearch/crowd-senses-and-gaze.md`). A failed load or a browser
   without module workers turns Needle off for the session, said once in the console. needle-rs finds its `.wasm` by
   `new URL(…, import.meta.url)`, so Vite does not pre-bundle it (`optimizeDeps.exclude`).
@@ -349,7 +349,7 @@ Measured by a node probe on the fixture neighbourhood (45 places, 8 cars parked 
 | 150 | 13.0 | 12.5 | 15.0 | 0.24 | 0.002 / 0.013 / 0.40 | 0.01 up, 0.26 down |
 | 300 | 26.6 | 23.9 | 27.3 | 0.37 | 0.004 / 0.020 / 0.43 | 0.01 up, 0.50 down |
 
-The crowd's step allocates nothing between ticks (`civilian-crowd-alloc.test.ts`; its HOT rows are in `scripts/check-boundaries.mjs`).
+The crowd's step allocates nothing between ticks (`civilian-crowd-alloc.quiet.test.ts`, in the `quiet` project because one of its rows times the step against a yardstick; its HOT rows are in `scripts/check-boundaries.mjs`).
 A tick, twice a second, allocates what the brain's answer carries.
 
 Gaze (`CrowdGaze.update`, a node probe of residents walking within 120 m of a spot with 8 cars driving among them, one with its siren, the player on foot and a crash pulse every 5 s), warm, per frame on the main thread:
@@ -587,7 +587,7 @@ The light's direction is the part a look pays for (the shadow camera's axes, `fa
 | Programme (businesses, hours, sectors) and lots | `world/openworld/openworld-{programme,lots}.ts` |
 
 The director is made with the engine; the crowd is made on the first frame the open world's course is up and a map is known
-(`CrashEngine.startOpenWorld(map)`), rebuilt when the key changes (a new seed, a host's other tier) and dropped, with its drawing, its
+(`CrashEngine.startOpenWorld(map)`), rebuilt when the key changes (a new seed, a client's host's other tier; a host's own FX tier picked mid-run keeps the tier the crowd was made at, so Ultra never resets the city) and dropped, with its drawing, its
 wall hook and its worker, as the course is left.
 
 ## Law: cops and criminals (`ai/openworld-crime`)

@@ -54,12 +54,15 @@ export default defineConfig({
           ...defaults,
           name: "app",
           include: ["src/game/**/*.test.ts", "src/lib/multiplayer/**/*.test.ts", "src/lib/submissions/**/*.test.ts", "src/lib/deploy/**/*.test.ts"],
+          exclude: ["**/node_modules/**", "src/**/*.quiet.test.ts"],
           setupFiles: appSetup,
           /** Each file boots one engine, and the boot's crash warm-up (`crashWarmWanted`) would add its ~0.8 s to every one of them. */
           env: { CRASH_WARM: "off" },
         },
       },
       { test: { ...defaults, name: "scripts", include: ["scripts/**/*.test.mjs"] } },
+      /** Rows that time code against a yardstick (`*.quiet.test.ts`): a cost ratio is only a measurement on a quiet core, so this project is a later group (`groupOrder`) that starts when every other file is done, one file at a time. */
+      { test: { ...defaults, name: "quiet", include: ["src/**/*.quiet.test.ts"], setupFiles: appSetup, env: { CRASH_WARM: "off" }, maxWorkers: 1, sequence: { groupOrder: 1 } } },
       { test: { ...defaults, name: "ai-long-run", include: ["src/game/**/*.ai-long-run.ts"], setupFiles: appSetup, env: { CRASH_WARM: "off" } } },
     ],
   },
