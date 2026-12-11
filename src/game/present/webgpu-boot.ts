@@ -11,6 +11,7 @@ import { observeGameUpdates } from "./observer-seam.ts";
 import { provideNodePatches } from "./node-patches.ts";
 import { composeFrame } from "./post-nodes.ts";
 import { nodeFormOf } from "./shader-port.ts";
+import { splitSlotNodes } from "./slot-nodes.ts";
 import { budgetedVelocity, budgetVelocityAttributes, REACTIVE_OUTPUT, sceneOutputs } from "./velocity-nodes.ts";
 
 /** What the WebGL renderer is given (`makeRenderer`): the clear colour, ACES at the game's exposure, PCF shadows. */
@@ -94,8 +95,10 @@ type MaterialLibrary = { fromMaterial(material: THREE.Material): THREE.Material 
 /**
  * Makes every node material three builds from a game material wear that material's node patches (`patchMaterial`), says once of each GLSL
  * hook with no node form that it does nothing, gives a `ShaderMaterial` that has a port (`portShader`) its node material, and one that has none a material that draws nothing, in place of three's error on every build.
+ * It also splits each texture slot's shared node by whether three reads its texture with a sampler (`splitSlotNodes`).
  */
 export function installNodePatches(library: MaterialLibrary): void {
+  splitSlotNodes();
   const stock = library.fromMaterial.bind(library);
   library.fromMaterial = (material) => {
     const ported = nodeFormOf(material);
