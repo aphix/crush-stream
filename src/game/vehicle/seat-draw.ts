@@ -3,13 +3,13 @@ import { PAINTED_ATTRIBUTE } from "./car-materials.ts";
 import { NodePatch, patchMaterial } from "./material-seam.ts";
 
 /** Texels per seat in a `SeatDraw`'s seat texture: its world matrix's four columns, its colour, its glow. */
-const SEAT_TEXELS = 6;
+export const SEAT_TEXELS = 6;
 /** The seat texture's width (texels): three uploads an update range one texture row at a time, so a race's seats fit one or two rows. */
-const SEAT_TEXTURE_WIDTH = 1024;
+export const SEAT_TEXTURE_WIDTH = 1024;
 /** How much bigger than asked a grown geometry is, so a race's first few rebuilds don't each grow it again. */
 const SEAT_GROW = 1.5;
 /** Per vertex, the row of the seat it belongs to. */
-const SEAT_ATTRIBUTE = "seat";
+export const SEAT_ATTRIBUTE = "seat";
 
 /** How a seat's colour paints its variant: `lamp` multiplies the diffuse and its glow the emissive, `tint` paints the `painted` share of its
  *  vertices, `none` leaves the material's own look (a flat pass). */
@@ -241,7 +241,7 @@ function upload(attr: THREE.BufferAttribute, from: number, to: number): void {
 }
 
 /** The seat texture and look a seat draw's material wears, and the material it copies: what the WebGPU graph (`vehicle/seat-nodes.ts`) reads per material. */
-export type SeatState = { readonly base: THREE.Material; readonly texture: THREE.DataTexture; readonly look: SeatLook };
+type SeatState = { readonly base: THREE.Material; readonly texture: THREE.DataTexture; readonly look: SeatLook };
 
 const seatStates = new WeakMap<THREE.Material, SeatState>();
 

@@ -1,10 +1,11 @@
 import * as THREE from "three";
-import { abs, attribute, cameraViewMatrix, clamp, cross, dFdx, dFdy, diffuseColor, dot, Fn, faceDirection, float, floor, fract, int, inverseSqrt, length, materialMetalness, materialNormal, materialRoughness, max, min, mix, normalGeometry, normalize, normalViewGeometry, positionGeometry, positionView, select, sign, smoothstep, sqrt, subBuild, texture, uniform, uniformArray, varying, vec2, vec3, vec4 } from "three/tsl";
+import { abs, attribute, cameraViewMatrix, clamp, cross, dFdx, dFdy, diffuseColor, dot, Fn, faceDirection, float, floor, fract, int, inverseSqrt, length, materialMetalness, materialRoughness, max, min, mix, normalGeometry, normalize, normalViewGeometry, positionGeometry, positionView, select, sign, smoothstep, sqrt, texture, uniform, uniformArray, varying, vec2, vec3, vec4 } from "three/tsl";
 import { MeshStandardNodeMaterial, type Node, type NodeMaterial } from "three/webgpu";
 import { once } from "../kernel/scalar.ts";
 import { MATERIALS, type MaterialFamily } from "../kernel/material-ids.ts";
 import { MATERIAL_ATTRIBUTE, MATERIAL_DETAIL, MATERIAL_DETAIL_READY, MATERIAL_GRAIN, MATERIAL_STRENGTH, MATERIAL_TUNE, MATERIAL_WET, SURFACE_CONSTANTS, SURFACE_NODE_PATCH, hasDetail, surfaceTable } from "./material-class.ts";
 import { instanceScale, materialProperty } from "./node-parts.ts";
+import { isLightingBuilder, normalBeforeLayers } from "./car-look-stack.ts";
 
 const UP = new THREE.Vector4(0, 1, 0, 0);
 /** The lattice hash's constants, those of the GLSL `materialHash`: the scale and offset of the point, and the spread that makes its products cover [0, 1). */
@@ -172,15 +173,9 @@ function surfaceGraph(tag: Tag) {
 
 type SurfaceGraph = ReturnType<typeof surfaceGraph>;
 
-function isVec3(node: Node): node is Node<"vec3"> {
-  return node.nodeType === "vec3";
-}
-
 /** The view-space normal before the grain: what three's own normal setup gives (`normal` at `normal_fragment_maps` of the GLSL). */
 function normalBeforeGrain(): Node<"vec3"> {
-  const before = subBuild(materialNormal, "NORMAL", "vec3");
-  if (!isVec3(before)) throw new Error("the normal before the grain is not a vec3 node");
-  return before;
+  return normalBeforeLayers();
 }
 
 /** How wet this fragment is: the Wet toggle, this material's share, the family's wetness, and how far the surface faces the sky. */
@@ -208,13 +203,6 @@ function surfaceNormal(graph: SurfaceGraph, tag: Tag): Node<"vec3"> {
   const tangentNormal = vec3(tilt, sqrt(max(float(1).sub(dot(tilt, tilt)), MIN_TANGENT_Z)));
   const grained = normalize(frameNormal(q0, q1, graph.detailDx, graph.detailDy, bumped, tangentNormal));
   return select(k.grain.greaterThan(0), grained, before);
-}
-
-/** What a lighting model's `start` is handed: the builder, whose context holds the reflected light being summed. */
-type LightingBuilder = { context: { reflectedLight: { directSpecular: Node<"vec3">; indirectSpecular: Node<"vec3"> } } };
-
-function isLightingBuilder(builder: unknown): builder is LightingBuilder {
-  return typeof builder === "object" && builder !== null && "context" in builder && typeof builder.context === "object" && builder.context !== null && "reflectedLight" in builder.context;
 }
 
 /** Scales the specular the lights give by the family's shares, after the lights and the environment are in (`lights_fragment_end` of the GLSL). */

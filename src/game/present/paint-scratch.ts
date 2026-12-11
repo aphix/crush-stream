@@ -352,7 +352,7 @@ const TRIM_SCUFF: ReadonlyMap<MaterialId, { scuff: readonly number[]; lift: numb
 
 /** What a patched material's scratches read of it, per material: the finish's scuff of a trim (the colours its abraded lines and flakes turn). */
 type ScuffUniforms = { scratchScuff: THREE.IUniform<THREE.Vector3>; scratchLift: THREE.IUniform<number>; scratchDeep: THREE.IUniform<THREE.Vector3>; scratchRough: THREE.IUniform<number> };
-export type ScratchState = { readonly wearMap: THREE.IUniform<THREE.Texture>; readonly scuff: ScuffUniforms | null };
+type ScratchState = { readonly wearMap: THREE.IUniform<THREE.Texture>; readonly scuff: ScuffUniforms | null };
 
 const scratchStates = new WeakMap<THREE.Material, ScratchState>();
 

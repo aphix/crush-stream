@@ -64,7 +64,7 @@ material.clearcoatRoughness = min( sqrt( sqrt( pow2( specAaAlpha ) + min( ${SPEC
 #endif`;
 
 /** The WebGPU half of `capHighlights`: the highlight shoulder, the specular anti-aliasing and the environment share of a car material (`vehicle/car-nodes.ts`). */
-export const CAP_NODE_PATCH = new NodePatch("car-highlight-cap");
+export const CAP_NODE_PATCH = new NodePatch("capHighlights");
 
 function capHighlights<T extends THREE.MeshStandardMaterial>(m: T): T {
   return patchMaterial(m, {
@@ -81,15 +81,15 @@ function capHighlights<T extends THREE.MeshStandardMaterial>(m: T): T {
   });
 }
 
+/** The WebGPU half of `withPrimer`: the primer's bare steel, the gloss and cabin blacks, the candy paint and its film (`vehicle/car-nodes.ts`). */
+export const PRIMER_NODE_PATCH = new NodePatch("withPrimer");
+
 /**
  * Per-vertex primer on the paint: a `primer` attribute (0 on any mesh without one) turns the paint to bare riveted steel
  * (`bare-metal.ts`), the vertex blend sharpened to a thin edge (a thin torn arch spans only a row or two of the coarse body loft; a
  * linear blend smears it to a faint gradient). A torn panel's or bumper's under-panel is the body's own triangles turned this way, so
  * it costs no draw. Multiplies in the paint tones (`PAINT_COLOR_TONE`) and wraps `capHighlights`' compile hook.
  */
-/** The WebGPU half of `withPrimer`: the primer's bare steel, the gloss and cabin blacks, the candy paint and its film (`vehicle/car-nodes.ts`). */
-export const PRIMER_NODE_PATCH = new NodePatch("car-paint-primer");
-
 function withPrimer<T extends THREE.MeshStandardMaterial>(m: T): T {
   m.userData.materialIds = PRIMER_MATERIAL;
   return patchMaterial(m, {
@@ -131,6 +131,14 @@ const LOADED_FOOT = `if (tyre > 0.0 && tyreLoad.z > 0.0) {
   transformed.x += sign(transformed.x) * tyreLoad.w * 4.0 * tyre * (1.0 - tyre) * (1.0 - smoothstep(0.0, 3.0 * ap, a));
 }`;
 
+/** The wheel geometry's per-vertex attributes: the tyre's share of the radius, the spoke smear's weight, and (per instance, `wheel-batch.ts`) the loaded foot. */
+export const TYRE_ATTRIBUTE = "tyre";
+export const SMEAR_ATTRIBUTE = "smear";
+export const TYRE_LOAD_ATTRIBUTE = "tyreLoad";
+
+/** The WebGPU half of `makeWheelMaterial`: the loaded tyre foot and the spoke smear (`vehicle/car-nodes.ts`). */
+export const WHEEL_NODE_PATCH = new NodePatch("makeWheelMaterial");
+
 /**
  * The parts material for the wheel batch: the `blur` of each instance (0 sharp .. 1 smeared, `spokeSmear`) fades the
  * vertices with `smear` weight toward one flat, half-metal tone, so a rim turning too fast to read as spokes reads as a
@@ -138,9 +146,6 @@ const LOADED_FOOT = `if (tyre > 0.0 && tyreLoad.z > 0.0) {
  * (`tyre` weight) is pushed out onto a flat foot round the hub-frame down `tyreLoad.xy`, `tyreLoad.z` the flatten over the
  * crown radius, and the sidewall bulges `tyreLoad.w` across near the foot. Wraps `capHighlights`' compile hook.
  */
-/** The WebGPU half of `makeWheelMaterial`: the loaded tyre foot and the spoke smear (`vehicle/car-nodes.ts`). */
-export const WHEEL_NODE_PATCH = new NodePatch("car-wheel-smear");
-
 export function makeWheelMaterial(): THREE.MeshStandardMaterial {
   return patchMaterial(makePartsMaterial(), {
     glsl: (shader) => {
@@ -253,10 +258,10 @@ const GLOSS_BLACK = {
 /** The material id of each `FITTING_TONE`: `withFittings` tags the trim material with it. */
 const FITTING_MATERIAL = [[FITTING_TONE.black, MAT.FITTING_BLACK], [FITTING_TONE.chrome, MAT.EXHAUST_TIP]] as const;
 
-/** Fittings drawn in the trim's one mesh: a `FITTING_ATTRIBUTE` vertex (0 on a mesh without one) of a `FITTING_TONE` takes that tone's colour and finish. Wraps `capHighlights`' compile hook. */
 /** The WebGPU half of `withFittings`: a fitting vertex's chrome or black tone and finish (`vehicle/car-nodes.ts`). */
-export const FITTINGS_NODE_PATCH = new NodePatch("car-trim-fittings");
+export const FITTINGS_NODE_PATCH = new NodePatch("withFittings");
 
+/** Fittings drawn in the trim's one mesh: a `FITTING_ATTRIBUTE` vertex (0 on a mesh without one) of a `FITTING_TONE` takes that tone's colour and finish. Wraps `capHighlights`' compile hook. */
 function withFittings<T extends THREE.MeshStandardMaterial>(m: T): T {
   const fitted = `vFitting > ${FITTED_OVER}`;
   const chrome = `vFitting > ${FITTING_TONE.chrome - 0.5}`;
@@ -422,10 +427,10 @@ export const MATTE_GLASS_ROUGHNESS = 0.4;
 /** The material id of a glass pane (`base`) and of each `GLASS_ATTRIBUTE` tone: `withGlassTone` tags the pane material with it. */
 const GLASS_MATERIAL = { base: MAT.GLASS_CLEAR, frit: MAT.GLASS_FRIT, privacy: MAT.GLASS_PRIVACY, matte: MAT.GLASS_MATTE } as const;
 
-/** Per-vertex glass tone (`GLASS_ATTRIBUTE`): x 1 black frit, y 1 privacy (darker by `PRIVACY_SHADE`, opacity floored before the crack map multiplies alpha, as `material.opacity` was), y `MATTE_PRIVACY` matte privacy (rougher too); 0 on a mesh without one. */
 /** The WebGPU half of `withGlassTone`: a glass vertex's frit, privacy and matte tones (`vehicle/car-nodes.ts`). */
-export const GLASS_NODE_PATCH = new NodePatch("car-glass-tone");
+export const GLASS_NODE_PATCH = new NodePatch("withGlassTone");
 
+/** Per-vertex glass tone (`GLASS_ATTRIBUTE`): x 1 black frit, y 1 privacy (darker by `PRIVACY_SHADE`, opacity floored before the crack map multiplies alpha, as `material.opacity` was), y `MATTE_PRIVACY` matte privacy (rougher too); 0 on a mesh without one. */
 function withGlassTone<T extends THREE.MeshStandardMaterial>(m: T): T {
   m.userData.materialIds = GLASS_MATERIAL;
   return patchMaterial(m, {
@@ -882,8 +887,8 @@ function smeared(g: THREE.BufferGeometry, weight: number, tyre: readonly [number
   const p = g.getAttribute("position");
   const w = new Float32Array(p.count);
   if (tyre) for (let i = 0; i < p.count; i++) w[i] = THREE.MathUtils.clamp((Math.sqrt(p.getY(i) ** 2 + p.getZ(i) ** 2) - tyre[0]) / (tyre[1] - tyre[0]), 0, 1);
-  g.setAttribute("smear", new THREE.BufferAttribute(new Float32Array(p.count).fill(weight), 1));
-  g.setAttribute("tyre", new THREE.BufferAttribute(w, 1));
+  g.setAttribute(SMEAR_ATTRIBUTE, new THREE.BufferAttribute(new Float32Array(p.count).fill(weight), 1));
+  g.setAttribute(TYRE_ATTRIBUTE, new THREE.BufferAttribute(w, 1));
   return g;
 }
 

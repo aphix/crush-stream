@@ -1,5 +1,4 @@
-import * as THREE from "three";
-import { abs, attribute, cross, dFdx, dFdy, diffuseColor, dot, faceDirection, Fn, float, materialEmissive, materialMetalness, materialNormal, materialOpacity, materialRoughness, normalLocal, normalize, positionLocal, positionView, sign, subBuild, varying, vec2, vec3, vec4 } from "three/tsl";
+import { abs, attribute, cross, dFdx, dFdy, diffuseColor, dot, faceDirection, Fn, float, materialEmissive, materialMetalness, materialNormal, materialOpacity, materialRoughness, normalLocal, normalize, positionLocal, positionView, sign, subBuild, uniform, varying, vec2, vec3, vec4 } from "three/tsl";
 import { MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, type Node, type NodeMaterial } from "three/webgpu";
 
 /**
@@ -12,7 +11,7 @@ import { MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, type Node, type Nod
 type Value<T extends string> = Node<T>;
 export type Rgb = Value<"vec3">;
 export type Scalar = Value<"float">;
-export type Mapper<T> = (value: T) => T;
+type Mapper<T> = (value: T) => T;
 
 type Layer<T> = { readonly rank: number; readonly apply: T };
 
@@ -34,7 +33,7 @@ export function isLightingBuilder(builder: unknown): builder is LightingBuilder 
 }
 
 /** The clear coat terms a physical lighting model keeps (`clearcoatSpecularDirect` and `...Indirect`), read off it when it has them. */
-export type CoatTerms = { direct: Node<"vec3">; indirect: Node<"vec3"> };
+type CoatTerms = { direct: Node<"vec3">; indirect: Node<"vec3"> };
 
 function coatTermsOf(model: object): CoatTerms | null {
   const direct: unknown = "clearcoatSpecularDirect" in model ? model.clearcoatSpecularDirect : null;
@@ -44,10 +43,10 @@ function coatTermsOf(model: object): CoatTerms | null {
 }
 
 /** What a patch contributes after the lights and the environment are summed (`lights_fragment_end`): the reflected light and the clear coat's terms. */
-export type LightsEnd = (builder: LightingBuilder, coat: CoatTerms | null) => void;
+type LightsEnd = (builder: LightingBuilder, coat: CoatTerms | null) => void;
 
 /** The values patches share through the stack: each is built at most once, the first time a layer asks. */
-export type Shared = {
+type Shared = {
   /** The detail map's bend of the normals (`detailBend`, `detailCoatBend`) and its variance over a pixel, and its cavity. Set by the detail patch. */
   detail: (() => { bend: Rgb; coatBend: Rgb; variance: Scalar; cavity: Scalar }) | null;
   /** The scratches' and dents' terms a paint's primer weighs, and a trim shows. Set by the scratch patch. */
@@ -60,6 +59,9 @@ export class CarLook {
   readonly shared: Shared = { detail: null, wear: null, primer: null };
   /** Whether the node material is a physical one drawing a clear coat. */
   coated = false;
+  /** The roughness and metalness the layers settle on, before three adds its geometric roughness: what the environment share reads. */
+  roughnessFactor: Scalar = materialRoughness;
+  metalnessFactor: Scalar = materialMetalness;
   private patches = 0;
   private readonly memos = new Map<string, unknown>();
   readonly positions: Layer<Mapper<Rgb>>[] = [];
@@ -98,8 +100,10 @@ export class CarLook {
     if (this.opacities.length > 0) node.opacityNode = fold(this.opacities, materialOpacity);
     if (this.normals.length > 0) node.normalNode = fold(this.normals, normalBeforeLayers());
     if (!(node instanceof MeshStandardNodeMaterial)) return;
-    if (this.roughnesses.length > 0) node.roughnessNode = fold(this.roughnesses, materialRoughness);
-    if (this.metalnesses.length > 0) node.metalnessNode = fold(this.metalnesses, materialMetalness);
+    this.roughnessFactor = fold(this.roughnesses, materialRoughness);
+    this.metalnessFactor = fold(this.metalnesses, materialMetalness);
+    if (this.roughnesses.length > 0) node.roughnessNode = this.roughnessFactor;
+    if (this.metalnesses.length > 0) node.metalnessNode = this.metalnessFactor;
     if (this.emissives.length > 0) node.emissiveNode = fold(this.emissives, materialEmissive);
     if (node instanceof MeshPhysicalNodeMaterial && this.coatNormals.length > 0) node.clearcoatNormalNode = fold(this.coatNormals, normalBeforeLayers());
   }
@@ -187,7 +191,7 @@ export function carLookOf(node: NodeMaterial): CarLook {
   return look;
 }
 
-/** The mesh's attribute `name` as a flat or interpolated varying, or `fallback` where the geometry has none (an unbound attribute reads 0 in WebGL). */
+/** The mesh's attribute `name` as an interpolated varying, or 0 where the geometry has none (an unbound attribute reads 0 in WebGL). */
 export function geometryFloat(name: string): Scalar {
   return Fn((builder) => (builder.geometry.hasAttribute(name) ? varying(attribute(name, "float")) : float(0)))();
 }
@@ -200,6 +204,24 @@ export function geometryVec3(name: string): Rgb {
   return Fn((builder) => (builder.geometry.hasAttribute(name) ? varying(attribute(name, "vec3")) : vec3(0)))();
 }
 
+/** The mesh's attribute `name` as the vertex stage reads it (a value to compute with before interpolating), or 0 where the geometry has none. */
+export function vertexFloat(name: string): Scalar {
+  return Fn((builder) => (builder.geometry.hasAttribute(name) ? attribute(name, "float") : float(0)))();
+}
+
+export function vertexVec4(name: string): Value<"vec4"> {
+  return Fn((builder) => (builder.geometry.hasAttribute(name) ? attribute(name, "vec4") : vec4(0)))();
+}
+
+/** A uniform that reads `source.value` every frame: the engine's shared knobs (`MATERIAL_STRENGTH`, ...) move without a rebuild. */
+export function followed(source: { value: number }): Scalar {
+  const follower = uniform(source.value);
+  follower.onFrameUpdate(() => {
+    follower.value = source.value;
+  });
+  return follower;
+}
+
 /** Mikkelsen's screen-space bump on the view-space `surface`: `slope` is the height's steps over one pixel right and down (three's `perturbNormalArb`, un-normalised surface steps). */
 export function perturbedNormal(surface: Rgb, slope: Value<"vec2">): Rgb {
   const stepX = dFdx(positionView);
@@ -209,9 +231,4 @@ export function perturbedNormal(surface: Rgb, slope: Value<"vec2">): Rgb {
   const determinant = dot(stepX, crossY).mul(faceDirection);
   const gradient = sign(determinant).mul(slope.x.mul(crossY).add(slope.y.mul(crossX)));
   return normalize(abs(determinant).mul(surface).sub(gradient));
-}
-
-/** A material's `userData` holds JSON-clonable numbers only, so what a graph reads per material is kept here, by the material (a clone is added by its maker). */
-export function stateOf<T>(registry: WeakMap<THREE.Material, T>, material: THREE.Material | null): T | undefined {
-  return material === null ? undefined : registry.get(material);
 }

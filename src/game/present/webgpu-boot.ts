@@ -6,6 +6,7 @@ import { GPU_POWER_PREFERENCE, notYetOnWebGpu, UPSCALE_OFF } from "../kernel/ren
 import { provideSurfaceNodes } from "../vehicle/material-class-nodes.ts";
 import { applyNodePatches, hasUnportedHook } from "../vehicle/material-seam.ts";
 import { provideCardboardNodes } from "./cardboard-nodes.ts";
+import { provideCarLookNodes } from "./car-look-nodes.ts";
 import { GpuFrame, type FramePipeline, type GpuDevice, type WebGpuBoot } from "./gpu-frame.ts";
 
 /** What the WebGL renderer is given (`makeRenderer`): the clear colour, ACES at the game's exposure, PCF shadows. */
@@ -74,6 +75,7 @@ export async function bootWebGpu(canvas: HTMLCanvasElement, gpu: GpuDevice): Pro
   renderer.shadowMap.type = THREE.PCFShadowMap;
   provideSurfaceNodes();
   provideCardboardNodes();
+  provideCarLookNodes();
   installNodePatches(renderer.library);
   return { renderer, frame: new GpuFrame((scene, camera, ratio) => makeFramePipeline(renderer, scene, camera, ratio)), adapterName: gpu.name };
 }
