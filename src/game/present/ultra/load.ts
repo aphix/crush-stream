@@ -1,10 +1,11 @@
 import type * as THREE from "three";
 import type { WorldStage } from "../engine-world.ts";
+import type { GameRenderer } from "../game-renderer.ts";
 import type { Ultra } from "./ultra.ts";
 
 /** What Ultra reads from the engine. */
 export type UltraHost = {
-  renderer: THREE.WebGLRenderer;
+  renderer: GameRenderer;
   scene: THREE.Scene;
   stage: Pick<WorldStage, "sun" | "envGain" | "envIntensity" | "setUltraShadow">;
   /** Compile what the scene draws (the engine's `queueWarm`): Ultra asks for it after it changes lighting or materials. */

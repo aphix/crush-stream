@@ -5,6 +5,7 @@ import { provideFacadeNodes } from "./facade-nodes.ts";
 import { provideFigureNodes } from "./figure-nodes.ts";
 import { provideGroundNodes } from "./ground-nodes.ts";
 import { provideSkyNodes } from "./sky-nodes.ts";
+import { provideUltraNodes } from "./ultra/ultra-nodes.ts";
 
 /** Gives every ported material patch its node graph: the WebGPU boot and every node row call this one list, so none is left out of either. */
 export function provideNodePatches(): void {
@@ -15,4 +16,5 @@ export function provideNodePatches(): void {
   provideCarLookNodes();
   provideFacadeNodes();
   provideFigureNodes();
+  provideUltraNodes();
 }

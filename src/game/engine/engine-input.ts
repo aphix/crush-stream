@@ -2,7 +2,6 @@ import * as THREE from "three";
 import { recoverInPlace } from "../vehicle/car-drive.ts";
 import Stats from "three/addons/libs/stats.module.js";
 import { timeTierWork } from "../kernel/tier-work.ts";
-import { notYetOnWebGpu } from "../kernel/renderer-kind.ts";
 import { glRendererOf } from "../present/game-renderer.ts";
 import { PISTON_DEFAULTS, PISTON_IDS } from "../scenes/piston-rig.ts";
 import { RAM_DEFAULTS } from "../scenes/door-rig.ts";
@@ -194,12 +193,7 @@ export abstract class EngineInput extends EngineRigs {
   /** True once the Ultra look is loaded (the bench awaits it before its Ultra arm). Fetches it on the first call; false, logged, when that fails. */
   loadUltra(): Promise<boolean> {
     if (this.cine.ultra !== null) return Promise.resolve(true);
-    const glRenderer = glRendererOf(this.renderer);
-    if (glRenderer === null) {
-      notYetOnWebGpu("the Ultra look");
-      return Promise.resolve(false);
-    }
-    this.ultraLoad ??= fetchUltra({ renderer: glRenderer, scene: this.scene, stage: this.stage, phone: this.cine.marks.phone, queueWarm: () => this.queueWarm(), alive: () => !this.disposed })
+    this.ultraLoad ??= fetchUltra({ renderer: this.renderer, scene: this.scene, stage: this.stage, phone: this.cine.marks.phone, queueWarm: () => this.queueWarm(), alive: () => !this.disposed })
       .then((handle) => {
         if (handle === null) return false;
         if (this.disposed) {
