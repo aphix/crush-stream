@@ -750,12 +750,26 @@ describe("given a racer boxed in behind a rival at 0 with traffic cars 3 m and 8
     brain["nearAhead"].set([10, 10, 10]);
     brain["nearLat"].set([0, 3, 8]);
     brain["cand"][0] = 5.2;
-    return brain["biggestGap"](1, 0, 1, 10, 9, 5.2, false, 0, Infinity);
+    return brain["biggestGap"](1, 0, 1, 10, 9, 5.2, false, 0, Infinity, 0);
   };
 
   // mutation: sed -i 's/^const GAP_TIE = 0.5;/const GAP_TIE = 0;/' src/game/ai/race-ai.ts
   it("when the biggest gap is only 0.3 m clearer than the wanted line, then the wanted line is kept: gaps within half a metre are equally big, and the wanted line is held by fewer cars", () => {
     expect(picked(), "the line chosen (m, + left of the rival's lane at 0)").toBeCloseTo(5.2, 6);
+  });
+});
+
+describe("given a racer boxed in behind a rival at 0 that cuts across the road leftward at 5 m/s, traffic 7 m to its right and 5 m to its left, and either lane change too slow to finish before it reaches the rival", () => {
+  it("when the biggest gap is past the rival on the left, the side it drives into, then that gap is skipped and the racer takes the right edge behind it", () => {
+    const brain = new RaceBrain(oval, 2);
+    brain["nearCount"] = 3;
+    brain["nearId"].set([1, 2, 3]);
+    brain["nearAhead"].set([10, 10, 10]);
+    brain["nearLat"].set([0, -7, 5]);
+    brain["cand"][0] = -9;
+    brain["cand"][1] = 9;
+    expect(brain["biggestGap"](2, 0, 1, 10, 9, 0, false, 0, 0.5, 5), "the line chosen (m, + left)").toBe(-9);
+    expect(brain["biggestGap"](2, 0, 1, 10, 9, 0, false, 0, Infinity, 0), "control: with no rival to cross, the bigger left gap").toBe(9);
   });
 });
 

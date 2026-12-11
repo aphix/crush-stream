@@ -1358,7 +1358,7 @@ export class RaceBrain {
       this.nosedFree = bestHeld === 0;
       // Every line held: gas toward the biggest gap, through the traffic that holds it; a rival stays the guard's business.
       if (!Number.isNaN(best) && bestHeld > 0) {
-        best = this.biggestGap(n, oLat, blocker, blockerAhead, room, want, blockerAlong < CRAWL, lat, rivalBlocks ? reach : Infinity);
+        best = this.biggestGap(n, oLat, blocker, blockerAhead, room, want, blockerAlong < CRAWL, lat, rivalBlocks || crossesInto !== 0 ? reach : Infinity, crossesInto);
         this.laneHeld(best, blocker, blockerAhead, true);
       }
       if (Number.isNaN(best)) this.followBoxedIn(i, blockerAlong, blockerAhead);
@@ -1375,9 +1375,10 @@ export class RaceBrain {
    * Of the lane candidates (`cand`, `n` of them) and the midpoint between every two cars in the blocker's window, the line farthest
    * from every car (the biggest gap), none within a lane of the blocker at `oLat`; gaps within `GAP_TIE` of the biggest tie, to the one fewest cars hold, then the one nearest `want`, on the side
    * with more road beside a stopped or oncoming blocker (`aside`); a line the car at `lat` cannot reach across the blocker's lane within
-   * `reach` seconds is skipped, as the caller skips it (`reach` Infinity: no rival to cross in front of). One candidate always qualifies: the caller's pick did.
+   * `reach` seconds is skipped, as the caller skips it (`reach` Infinity: no rival to cross in front of; `into` not 0: a rival cutting across at that
+   * speed, + to the left, whose side it drives into is the only one skipped). One candidate always qualifies: the caller's pick did.
    */
-  private biggestGap(n: number, oLat: number, blocker: number, blockerAhead: number, room: number, want: number, aside: boolean, lat: number, reach: number): number {
+  private biggestGap(n: number, oLat: number, blocker: number, blockerAhead: number, room: number, want: number, aside: boolean, lat: number, reach: number, into: number): number {
     let best = Number.NaN;
     let maxClear = -1;
     let bestCost = Infinity;
@@ -1392,7 +1393,7 @@ export class RaceBrain {
           let clear = Math.abs(c - oLat);
           if (clear < LINE_W + 0.4) continue;
           const side = c > oLat ? 1 : -1;
-          if ((side * (oLat + side * (LINE_W + 0.4) - lat)) / LANE_RATE > reach) continue;
+          if ((into === 0 || side * into > 0) && (side * (oLat + side * (LINE_W + 0.4) - lat)) / LANE_RATE > reach) continue;
           for (let m = 0; m < this.nearCount; m++) {
             if (this.nearId[m] === blocker || this.nearAhead[m]! >= blockerAhead + HELD_BEYOND) continue;
             clear = Math.min(clear, Math.abs(c - this.nearLat[m]!));
