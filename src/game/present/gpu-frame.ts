@@ -39,8 +39,11 @@ type PipelineMaker = (scene: THREE.Scene, camera: THREE.Camera, upscaled: boolea
 /** The adapter's name (what `deviceClass` reads in place of a GL renderer string) and the device already requested from it, so the renderer never takes a canvas context of its own to fall back on. */
 export type GpuDevice = { name: string; device: object };
 
-/** A booted WebGPU renderer, its frame and the adapter's name (what `deviceClass` reads in place of a GL renderer string). */
-export type WebGpuBoot = { renderer: WebGPURenderer; frame: GpuFrame; adapterName: string };
+/** What the browser said of a lost device: its message and its reason (null when it gave none). */
+export type DeviceLoss = { message: string; reason: string | null };
+
+/** A booted WebGPU renderer, its frame, the adapter's name (what `deviceClass` reads in place of a GL renderer string) and how to hear that its device was lost. */
+export type WebGpuBoot = { renderer: WebGPURenderer; frame: GpuFrame; adapterName: string; onLost(listener: (loss: DeviceLoss) => void): void };
 
 /** A pipeline and what it was built for. */
 type Built = { pipeline: FramePipeline; upscaled: boolean; kind: PostKind; scene: THREE.Scene; camera: THREE.Camera };

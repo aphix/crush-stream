@@ -5,7 +5,7 @@ import { upscale, type UpscalerNode } from "@pmndrs/upscaler";
 import { GPU_POWER_PREFERENCE, notYetOnWebGpu } from "../kernel/renderer-kind.ts";
 import { materialProperty } from "../vehicle/node-parts.ts";
 import { applyNodePatches, hasUnportedHook } from "../vehicle/material-seam.ts";
-import { GpuFrame, type FramePipeline, type GpuDevice, type PostDrive, type PostKind, type WebGpuBoot } from "./gpu-frame.ts";
+import { GpuFrame, type DeviceLoss, type FramePipeline, type GpuDevice, type PostDrive, type PostKind, type WebGpuBoot } from "./gpu-frame.ts";
 import { measureGpuCost } from "./gpu-cost.ts";
 import { provideNodePatches } from "./node-patches.ts";
 import { composeFrame } from "./post-nodes.ts";
@@ -103,6 +103,20 @@ export function installNodePatches(library: MaterialLibrary): void {
 }
 
 /**
+ * three's default for a lost device only logs and marks the renderer lost, leaving the page frozen. This warns of it as the game's own message (the reason and message the browser gave), marks the renderer lost
+ * as three does (it then draws nothing), and tells whoever asked through the returned function, which the page answers by building the renderer again.
+ */
+export function watchDeviceLoss(renderer: WebGPURenderer): (listener: (loss: DeviceLoss) => void) => void {
+  const listeners: ((loss: DeviceLoss) => void)[] = [];
+  renderer.onDeviceLost = (info) => {
+    console.warn(`WebGPU device lost (${info.reason ?? "no reason given"}): ${info.message}`);
+    Reflect.set(renderer, "_isDeviceLost", true);
+    for (const listener of listeners) listener({ message: info.message, reason: info.reason ?? null });
+  };
+  return (listener) => void listeners.push(listener);
+}
+
+/**
  * Makes three's WebGPU renderer on the game's canvas, on the device `openWebGpu` requested, and waits for it to be ready. The device is passed so
  * three never falls back to a WebGL2 backend on this canvas (it would take the canvas's context); that it did not is asserted.
  */
@@ -122,5 +136,5 @@ export async function bootWebGpu(canvas: HTMLCanvasElement, gpu: GpuDevice): Pro
   const frame = new GpuFrame((scene, camera, upscaled, fraction, kind, drive) => makeFramePipeline(renderer, scene, camera, upscaled, fraction, kind, drive));
   // `await window.__crushGpuCost(240)` reads the per-pass GPU and CPU table at the page's current Scale.
   Reflect.set(window, "__crushGpuCost", (frames = 120) => measureGpuCost(renderer, frame, frames));
-  return { renderer, frame, adapterName: gpu.name };
+  return { renderer, frame, adapterName: gpu.name, onLost: watchDeviceLoss(renderer) };
 }
