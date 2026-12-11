@@ -1,0 +1,16 @@
+import { provideSurfaceNodes } from "../vehicle/material-class-nodes.ts";
+import { provideCardboardNodes } from "./cardboard-nodes.ts";
+import { provideCarLookNodes } from "./car-look-nodes.ts";
+import { provideFacadeNodes } from "./facade-nodes.ts";
+import { provideGroundNodes } from "./ground-nodes.ts";
+import { provideSkyNodes } from "./sky-nodes.ts";
+
+/** Gives every ported material patch its node graph: the WebGPU boot and every node row call this one list, so none is left out of either. */
+export function provideNodePatches(): void {
+  provideSurfaceNodes();
+  provideCardboardNodes();
+  provideSkyNodes();
+  provideGroundNodes();
+  provideCarLookNodes();
+  provideFacadeNodes();
+}

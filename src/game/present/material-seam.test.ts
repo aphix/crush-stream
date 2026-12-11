@@ -5,19 +5,15 @@ import { stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { MAT } from "../kernel/material-ids.ts";
 import { must } from "../kernel/must.test-util.ts";
 import { compileHooks } from "../vehicle/car-detail-map.test-util.ts";
-import { provideSurfaceNodes } from "../vehicle/material-class-nodes.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
 import { applyNodePatches, NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
 import { CardboardBoxes } from "./cardboard-art.ts";
-import { provideCardboardNodes } from "./cardboard-nodes.ts";
+import { provideNodePatches } from "./node-patches.ts";
 import { installNodePatches } from "./webgpu-boot.ts";
 
 stubBrowser();
 
-beforeAll(() => {
-  provideSurfaceNodes();
-  provideCardboardNodes();
-});
+beforeAll(provideNodePatches);
 
 /** The cardboard box pile's one material: kraft map, tiled per metre, then tagged as cardboard. */
 function cardboardMaterial(): THREE.MeshStandardMaterial {

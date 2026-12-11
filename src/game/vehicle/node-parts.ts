@@ -9,10 +9,16 @@ function isMat4Node(node: Node): node is Node<"mat4"> {
   return node.nodeType === "mat4";
 }
 
-/** The metres an instanced mesh's instance spans along each axis: the lengths of its matrix's columns. The mesh being built must be instanced. */
-export function instanceScale(): Node<"vec3"> {
+/** The instanced mesh's instance matrix as the object being drawn holds it. The mesh being built must be instanced. */
+export function instanceMatrix(): Node<"mat4"> {
   const matrix = referenceAttribute("instanceMatrix", "mat4");
   if (!isMat4Node(matrix)) throw new Error("the instance matrix reference is not a mat4 node");
+  return matrix;
+}
+
+/** The metres an instanced mesh's instance spans along each axis: the lengths of its matrix's columns. The mesh being built must be instanced. */
+export function instanceScale(): Node<"vec3"> {
+  const matrix = instanceMatrix();
   const [x, y, z] = COLUMN_AXES.map((axis) => length(matrix.mul(vec4(axis)).xyz));
   return vec3(x, y, z);
 }

@@ -11,6 +11,7 @@ import { airconWindowsOf, shuttersOf, visibleWindowsOf } from "./facade-fittings
 import { windowBoxPlacements, type SillWindow } from "./facade-window-boxes.ts";
 import { FACADE_HOMES, FACADE_HOMES_FRAME, FACADE_HOMES_VERTEX, facadeHomesSeedGlsl, facadeShareGlsl } from "./facade-homes.ts";
 import { GLASS_ALPHA_BELOW, makeKitTextures, type KitTextures } from "./facade-kit-atlas.ts";
+import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
 import { FACADE_CUT_GLSL, FACADE_GLOW, FACADE_OPEN_AT, FACADE_OPEN_UNIFORM, facadeOpenLoop, roofLiftAt } from "./facades.ts";
 
 /**
@@ -48,6 +49,8 @@ const RAIL_ALPHA_TEST = 0.3;
 /** A lit window's brightness over the facades' own (1.3), and the share of houses that light theirs at full night (`LIT_SHARE` in facades.ts). */
 const KIT_GLOW_INTENSITY = 1.3;
 const WINDOW_LIT_SHARE = 0.6;
+/** The kit material's WebGPU half (`present/facade-nodes.ts`), and the numbers its graph shares with this file's GLSL. */
+export const KIT_NODE_PATCH = new NodePatch("kit-windows");
 
 const INSTANCE_TINT = "vColor.rgb *= instanceColor.rgb;";
 const SHARED_TINT = `vColor.rgb *= mix(vec3(1.0), instanceColor.rgb, ${TINT_ATTRIBUTE});`;
@@ -61,6 +64,7 @@ export function tintedColorVertex(): string {
 
 /** How far behind a house's drawn front face its centre lies (m): the position the open-facade list names, found from a kit instance (the front face's point, turned to face out of it). */
 export const KIT_HOUSE_BACK = drawnHalf(LAYOUT.houseDepth);
+export const KIT_LOOK = { litShare: WINDOW_LIT_SHARE, seedHash: [0.0791, 0.1137], houseBack: KIT_HOUSE_BACK } as const;
 
 /** A house's seed from where it stands, then its windows light once the shared glow passes it (and only a share of houses light them). */
 const KIT_SEED = "fract(dot(instanceMatrix[3].xz, vec2(0.0791, 0.1137)))";
@@ -89,25 +93,27 @@ function makeKitMaterial(textures: KitTextures): THREE.MeshStandardMaterial {
     roughness: KIT_ROUGHNESS,
     metalness: KIT_METALNESS,
   });
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.facadeGlow = FACADE_GLOW;
-    shader.uniforms.facadeOpenAt = FACADE_OPEN_AT;
-    shader.uniforms.facadeHomes = FACADE_HOMES;
-    shader.uniforms.facadeHomesFrame = FACADE_HOMES_FRAME;
-    shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", `#include <common>\nattribute float ${TINT_ATTRIBUTE};\nvarying float vKitSeed;\nflat varying float vKitOpen;\n${FACADE_OPEN_UNIFORM}${FACADE_HOMES_VERTEX}`)
-      .replace("#include <color_vertex>", tintedColorVertex())
-      .replace("#include <begin_vertex>", `#include <begin_vertex>\n${KIT_HOUSE_VERTEX}`);
-    shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", `#include <common>\nuniform float facadeGlow;\nvarying float vKitSeed;\nflat varying float vKitOpen;\nflat varying float vFacadeHome;${FACADE_CUT_GLSL}`)
-      .replace("#include <map_fragment>", `#include <map_fragment>\nif (vKitOpen > 0.0 && diffuseColor.a < ${GLASS_ALPHA_BELOW} && facadeCuts(vKitOpen)) discard;`)
-      .replace(
-        "#include <emissivemap_fragment>",
-        `#include <emissivemap_fragment>\nfloat kitShare = ${facadeShareGlsl(WINDOW_LIT_SHARE.toFixed(2))};\ntotalEmissiveRadiance *= smoothstep(vKitSeed * 0.7, vKitSeed * 0.7 + 0.2, facadeGlow) * step(fract(vKitSeed * 7.3), kitShare) * step(0.0001, kitShare);`,
-      );
-  };
-  material.customProgramCacheKey = () => "facade-kit";
-  return material;
+  return patchMaterial(material, {
+    glsl: (shader) => {
+      shader.uniforms.facadeGlow = FACADE_GLOW;
+      shader.uniforms.facadeOpenAt = FACADE_OPEN_AT;
+      shader.uniforms.facadeHomes = FACADE_HOMES;
+      shader.uniforms.facadeHomesFrame = FACADE_HOMES_FRAME;
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", `#include <common>\nattribute float ${TINT_ATTRIBUTE};\nvarying float vKitSeed;\nflat varying float vKitOpen;\n${FACADE_OPEN_UNIFORM}${FACADE_HOMES_VERTEX}`)
+        .replace("#include <color_vertex>", tintedColorVertex())
+        .replace("#include <begin_vertex>", `#include <begin_vertex>\n${KIT_HOUSE_VERTEX}`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", `#include <common>\nuniform float facadeGlow;\nvarying float vKitSeed;\nflat varying float vKitOpen;\nflat varying float vFacadeHome;${FACADE_CUT_GLSL}`)
+        .replace("#include <map_fragment>", `#include <map_fragment>\nif (vKitOpen > 0.0 && diffuseColor.a < ${GLASS_ALPHA_BELOW} && facadeCuts(vKitOpen)) discard;`)
+        .replace(
+          "#include <emissivemap_fragment>",
+          `#include <emissivemap_fragment>\nfloat kitShare = ${facadeShareGlsl(WINDOW_LIT_SHARE.toFixed(2))};\ntotalEmissiveRadiance *= smoothstep(vKitSeed * 0.7, vKitSeed * 0.7 + 0.2, facadeGlow) * step(fract(vKitSeed * 7.3), kitShare) * step(0.0001, kitShare);`,
+        );
+    },
+    key: () => "facade-kit",
+    node: KIT_NODE_PATCH,
+  });
 }
 
 function makeRailMaterial(textures: KitTextures): THREE.MeshStandardMaterial {
