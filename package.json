@@ -42,6 +42,7 @@
   "dependencies": {
     "@dimforge/rapier3d-simd": "0.19.3",
     "@electric-sql/pglite": "^0.5.4",
+    "@pmndrs/upscaler": "^0.6.0",
     "@radix-ui/react-popover": "^1.1.15",
     "@tailwindcss/vite": "^4.3.0",
     "@tanstack/react-router": "^1.170.0",
@@ -54,7 +55,7 @@
     "react-dom": "^19.2.0",
     "tailwind-merge": "^3.5.0",
     "tailwindcss": "^4.3.0",
-    "three": "^0.186.0",
+    "three": "^0.187.0",
     "zod": "^4.4.0"
   },
   "devDependencies": {
@@ -63,7 +64,7 @@
     "@types/node": "^22.16.5",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
-    "@types/three": "^0.186.0",
+    "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^5.2.0",
     "lightningcss": "^1.28.0",
     "nitro": "3.0.260610-beta",

@@ -17,6 +17,9 @@ importers:
       '@electric-sql/pglite':
         specifier: ^0.5.4
         version: 0.5.8
+      '@pmndrs/upscaler':
+        specifier: ^0.6.0
+        version: 0.6.0(three@0.187.0)
       '@radix-ui/react-popover':
         specifier: ^1.1.15
         version: 1.1.23(@types/react-dom@19.2.7(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
@@ -54,8 +57,8 @@ importers:
         specifier: ^4.3.0
         version: 4.3.3
       three:
-        specifier: ^0.186.0
-        version: 0.186.0
+        specifier: ^0.187.0
+        version: 0.187.0
       zod:
         specifier: ^4.4.0
         version: 4.5.4
@@ -76,8 +79,8 @@ importers:
         specifier: ^19.2.0
         version: 19.2.7(@types/react@19.2.18)
       '@types/three':
-        specifier: ^0.186.0
-        version: 0.186.0
+        specifier: ^0.187.0
+        version: 0.187.0
       '@vitejs/plugin-react':
         specifier: ^5.2.0
         version: 5.2.0(vite@8.2.2(@types/node@22.20.1)(jiti@2.7.0)(terser@5.51.2))
@@ -467,6 +470,28 @@ packages:
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [win32]
+
+  '@pmndrs/downsampler@0.1.1':
+    resolution: {integrity: sha512-WIeAeJn4CAfDpZaXo0yXyrrqF8tehcpnzVJUPX//S+V1r5+7FcqxZp+4PQsU3Rphoxg0/3z4x2aBY2T44us1sg==}
+    peerDependencies:
+      three: '>=0.170.0'
+    peerDependenciesMeta:
+      three:
+        optional: true
+
+  '@pmndrs/upscaler@0.6.0':
+    resolution: {integrity: sha512-L8yyjU1vc3vB283OThPb1NO2DS4o1Ul7k7YcI6uPFtuPtXmlad/S+NUgUBFc3oRaAnIId0y9Go7BD/iz305H6g==}
+    peerDependencies:
+      '@babylonjs/core': '>=9.31.0 <10'
+      pixi.js: '>=8.22.0 <9'
+      three: '>=0.184.0'
+    peerDependenciesMeta:
+      '@babylonjs/core':
+        optional: true
+      pixi.js:
+        optional: true
+      three:
+        optional: true
 
   '@radix-ui/primitive@1.1.7':
     resolution: {integrity: sha512-rqWnm76nYT8HoNNqEjpgJ7Pw/DrBj5iBTrmEPo6HTX5+VJyBNOqTdv4g89G63HuR5g0AaENoAcH7Is5fF2kZ8Q==}
@@ -1228,8 +1253,8 @@ packages:
   '@types/stats.js@0.17.4':
     resolution: {integrity: sha512-jIBvWWShCvlBqBNIZt0KAshWpvSjhkwkEu4ZUcASoAvhmrgAUI2t1dXrjSL4xXVLB4FznPrIsX3nKXFl/Dt4vA==}
 
-  '@types/three@0.186.0':
-    resolution: {integrity: sha512-mxYSBpDC+D0pLfSP6sW4WZTcT+nrtmZcimMqnVmy36Hte3XpeYSrvgg4TRdaM1GemGog1AWzI5qL2VoIfMXbJQ==}
+  '@types/three@0.187.0':
+    resolution: {integrity: sha512-v+vKNarUtk4n2QRZ4+CN5ygMM0ARUjXjIQl0R/unMUfmStFeVqGbgqarbrpoGTXRZoulSH16ePrVJVxPJEbMUA==}
 
   '@types/webxr@0.5.24':
     resolution: {integrity: sha512-h8fgEd/DpoS9CBrjEQXR+dIDraopAEfu4wYVNY2tEPwk60stPWhvZMf4Foo5FakuQ7HFZoa8WceaWFervK2Ovg==}
@@ -1919,8 +1944,8 @@ packages:
     engines: {node: '>=10'}
     hasBin: true
 
-  three@0.186.0:
-    resolution: {integrity: sha512-cr/fIM2ddMSVbYVgkfD4jLJv7Fh/8ZTjvo+7gQeSVGUZHxpx9FDwoL5iC7hUz/LiRA8wMbqfnb90xKfm1/HHkQ==}
+  three@0.187.0:
+    resolution: {integrity: sha512-Qiu7R+Cmh8CstZsY1uJOSWnVlfo7ZtNLV7mF8Jltk3LB3AtDu9cRZlcnRKkAk8Y4z6KKw35z7Y7Urd7jWY8etA==}
 
   through2@0.6.5:
     resolution: {integrity: sha512-RkK/CCESdTKQZHdmKICijdKKsCRVHs5KsLZ6pACAmF/1GPUQhonHSXWNERctxEp7RmvjdNbZTL5z9V7nSCXKcg==}
@@ -2510,6 +2535,16 @@ snapshots:
 
   '@oxlint/binding-win32-x64-msvc@1.86.0':
     optional: true
+
+  '@pmndrs/downsampler@0.1.1(three@0.187.0)':
+    optionalDependencies:
+      three: 0.187.0
+
+  '@pmndrs/upscaler@0.6.0(three@0.187.0)':
+    dependencies:
+      '@pmndrs/downsampler': 0.1.1(three@0.187.0)
+    optionalDependencies:
+      three: 0.187.0
 
   '@radix-ui/primitive@1.1.7': {}
 
@@ -3166,7 +3201,7 @@ snapshots:
 
   '@types/stats.js@0.17.4': {}
 
-  '@types/three@0.186.0':
+  '@types/three@0.187.0':
     dependencies:
       '@dimforge/rapier3d-compat': 0.12.0
       '@tweenjs/tween.js': 23.1.3
@@ -3747,7 +3782,7 @@ snapshots:
       source-map-support: 0.5.21
     optional: true
 
-  three@0.186.0: {}
+  three@0.187.0: {}
 
   through2@0.6.5:
     dependencies:

@@ -33,7 +33,7 @@ describe("given the studio environment's RGBE file", () => {
     const want = uprightPixels(await readFile(new URL(STUDIO_ENV_URL.slice(1), PUBLIC)));
     const prefiltered: string[] = [];
     const fromEquirectangular = THREE.PMREMGenerator.prototype.fromEquirectangular;
-    THREE.PMREMGenerator.prototype.fromEquirectangular = function (this: THREE.PMREMGenerator, equirect: THREE.Texture, target?: THREE.WebGLRenderTarget | null) {
+    THREE.PMREMGenerator.prototype.fromEquirectangular = function (this: THREE.PMREMGenerator, equirect: THREE.Texture, target?: THREE.WebGLCubeRenderTarget | null) {
       const pixels = equirect instanceof THREE.DataTexture ? equirect.image.data : null;
       prefiltered.push(pixels instanceof Uint16Array && !equirect.flipY ? sha1(pixels) : "not upright half floats");
       return fromEquirectangular.call(this, equirect, target);
