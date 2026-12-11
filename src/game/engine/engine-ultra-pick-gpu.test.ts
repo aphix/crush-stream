@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import type { WebGPURenderer } from "three/webgpu";
 import "../kernel/rapier-node.test-util.ts";
@@ -11,13 +11,13 @@ import { shaderRenderer } from "../present/wgsl-build.test-util.ts";
 import { CrashEngine } from "./engine.ts";
 import { element, stubBrowser } from "./engine-headless.test-util.ts";
 
-/** What the scene wore when the renderer was asked to compile it. */
+/** What the scene wore when the frame was asked to compile it. */
 type Compiled = { sky: boolean; photographs: boolean };
 
 stubBrowser();
 
-/** A WebGPU renderer that draws and compiles nothing, and says what the scene wore at each compile. */
-function silentRenderer(compiled: Compiled[], seen: () => Compiled): WebGPURenderer {
+/** A WebGPU renderer that draws and compiles nothing. */
+function silentRenderer(): WebGPURenderer {
   const silent = {
     setSize() {},
     setPixelRatio() {},
@@ -25,7 +25,6 @@ function silentRenderer(compiled: Compiled[], seen: () => Compiled): WebGPURende
     getPixelRatio: () => 1,
     render() {},
     resolveTimestampsAsync: () => Promise.resolve(),
-    compileAsync: async () => void compiled.push(seen()),
   };
   return Object.assign(shaderRenderer(element()), silent);
 }
@@ -44,18 +43,20 @@ describe("given a page drawing with WebGPU, and Ultra's images stood in for by t
   let engine: CrashEngine;
 
   beforeAll(async () => {
-    standInImages(sky);
     const worn = (): Compiled => ({ sky: engine["scene"].environment === sky, photographs: asphalt.userData[ULTRA_REPEAT] !== undefined });
-    const frame = new GpuFrame(() => ({ render() {}, setFraction() {}, dispose() {} }));
-    engine = new CrashEngine(element(), new HudStore(), element(), { renderer: silentRenderer(compiled, worn), frame, adapterName: "stub", onLost() {} });
+    const pipeline = { render() {}, setFraction() {}, setPost() {}, reset() {}, dispose() {}, compile: async () => void compiled.push(worn()) };
+    const frame = new GpuFrame(() => pipeline);
+    engine = new CrashEngine(element(), new HudStore(), element(), { renderer: silentRenderer(), frame, adapterName: "stub", timed: false, onLost() {} });
     await engine.ready;
     engine["scene"].add(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), asphalt));
     compiled.length = 0;
   });
 
+  // The config restores spies before each row, so the stand-in is made for each, not once.
+  beforeEach(() => standInImages(sky));
+
   afterAll(() => vi.restoreAllMocks());
 
-  // mutation: sed -i 's/^    this.ultraLoad ??= fetchUltra(/    if (this.webgpu !== null) return Promise.resolve(false);\n    this.ultraLoad ??= fetchUltra(/' src/game/engine/engine-input.ts
   it("when Ultra is picked, then it loads, its look is compiled for the renderer, and the tier switches to Ultra", async () => {
     await engine.setFxTier("ultra");
     expect(engine["cine"].tier, "tier").toBe("ultra");
@@ -63,7 +64,6 @@ describe("given a page drawing with WebGPU, and Ultra's images stood in for by t
     expect(engine["scene"].environment, "environment").toBe(sky);
   });
 
-  // mutation: sed -i 's/^    scene.environment = this.envUnder;/    scene.environment = this.env;/' src/game/present/ultra/ultra.ts
   it("when another tier is picked, then Ultra is taken off: the surface has its own map and the sky is no longer the environment", async () => {
     await engine.setFxTier("high");
     expect(engine["cine"].tier, "tier").toBe("high");

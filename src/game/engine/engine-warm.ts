@@ -5,7 +5,7 @@ import { crashWarmWanted, warmCrashPath } from "./crash-warm.ts";
 import { loadSkinKernel, skinKernel } from "../deform/skin-kernel.ts";
 import { EngineCore } from "./engine-core.ts";
 import type { Ultra } from "../present/ultra/ultra.ts";
-import type { WebGPURenderer } from "three/webgpu";
+import type { GpuFrame } from "../present/gpu-frame.ts";
 
 /** Ms between polls of a parallel link, three's `compileAsync` interval. */
 const LINK_POLL_MS = 10;
@@ -294,14 +294,14 @@ export abstract class EngineWarm extends EngineCore {
    * race, so a mesh added or a program key changed there (a car's first scratch) after its step went by is linked by a second pass over
    * the scene (`ULTRA_PASSES`); a pass that links nothing draws no frame, so the switch follows it. What changes after the last pass
    * the first Ultra frame links. Stops once `wanted` reads false, or once a context restore disposes `ultra` (the restore's pick loads another).
-   * On WebGPU it is one `compileAsync` over the worn scene (`warmUltraGpu`).
+   * On WebGPU it is the frame's compile of both kept pipelines over the worn scene (`warmUltraGpu`).
    */
   protected async warmUltra(ultra: Ultra, wanted: () => boolean): Promise<void> {
     this.warmsInFlight++;
     const going = (): boolean => wanted() && this.cine.ultra === ultra && !this.disposed;
     try {
       if (this.webgpu === null) await this.warmUltraSteps(ultra, going);
-      else await this.warmUltraGpu(this.webgpu.renderer, ultra, going);
+      else await this.warmUltraGpu(this.webgpu.frame, ultra, going);
     } catch (err) {
       console.error("Crush Stream Ultra warm-up failed", err);
     } finally {
@@ -313,13 +313,13 @@ export abstract class EngineWarm extends EngineCore {
    * three builds a material's node graph from the live material across the awaits of its async compile, so the look cannot be taken off between the compile's steps as the GL warm-up does:
    * Ultra is worn from here to the pick's switch (the frames meanwhile draw its look, on the tier's own post chain), and taken off again only if the pick is dropped.
    */
-  private async warmUltraGpu(renderer: WebGPURenderer, ultra: Ultra, going: () => boolean): Promise<void> {
+  private async warmUltraGpu(frame: GpuFrame, ultra: Ultra, going: () => boolean): Promise<void> {
     const finished = finishedMaterials(this.scene);
     this.scene.unparkAll();
     ultra.wear(true);
     applyCarFinish(this.scene, finishForTier("ultra"));
     try {
-      await renderer.compileAsync(this.scene, this.camera);
+      await frame.compile(this.scene, this.camera);
     } finally {
       if (!going()) {
         applyCarFinish(this.scene, finished);

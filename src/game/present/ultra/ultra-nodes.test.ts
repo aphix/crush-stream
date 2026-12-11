@@ -48,25 +48,21 @@ function tiledReads(wgsl: string): number {
 }
 
 describe("given a surface Ultra dresses, on the WebGPU path", () => {
-  // mutation: sed -i '/^  if (!isDressed(source)) return;/d' src/game/present/ultra/ultra-nodes.ts
   it("when it is built undressed, then no texture read is tiled, and dressed, then all three (colour, normals, occlusion and roughness share one) are", () => {
     expect(tiledReads(fragmentOf(surface(false, 1.5))), "undressed").toBe(0);
     expect(tiledReads(fragmentOf(surface(true, 1.5))), "dressed").toBe(3);
   });
 
-  // mutation: sed -i 's/"vec2").mul(repeat);/"vec2");/' src/game/present/ultra/ultra-nodes.ts
   it("when a sidewalk slab is dressed, then the tiling multiplies the ground point its own graph maps the photographs by", () => {
     const wgsl = fragmentOf(surface(true, 1.5, true));
     expect(tiledReads(wgsl), "tiled reads").toBe(3);
     expect(wgsl, "over the slab's ground uv").toMatch(/nodeVarying\d+\.xy \* vec2<f32>\( object\.nodeUniform\d+ \)/);
   });
 
-  // mutation: sed -i 's/materialProperty(`userData.[^`]*`, "float")/Number(source.userData[ULTRA_REPEAT])/' src/game/present/ultra/ultra-nodes.ts
   it("when two dressed surfaces tile differently, then they build one shader, each reading its own tiling", () => {
     expect(fragmentOf(surface(true, 3))).toBe(fragmentOf(surface(true, 1.5)));
   });
 
-  // mutation: sed -i 's/(isDressed(material) ? `${previous()}|ultra-surface` : previous())/previous()/' src/game/present/ultra/ultra-patch.ts
   it("when its program key is read dressed and undressed, then only the dressed one carries the Ultra mark, so the two never share a shader", () => {
     const material = surface(true, 1.5);
     expect(material.customProgramCacheKey(), "dressed").toContain("|ultra-surface");
@@ -91,7 +87,6 @@ describe("given Ultra on a WebGPU renderer and an asphalt surface 4 m to a UV un
   scene.add(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material));
   afterEach(() => ultra.wear(false));
 
-  // mutation: sed -i '/^    if (this.gpu) return { diff: set.diff, nor: set.nor, arm: set.arm, repeat };/d' src/game/present/ultra/ultra.ts
   it("when Ultra is worn, then the surface reads the set's own photographs (one GPU texture each, no clone) and the sky is the environment", () => {
     ultra.wear(true);
     expect(material.map, "colour").toBe(sets.asphalt.diff);
@@ -101,7 +96,6 @@ describe("given Ultra on a WebGPU renderer and an asphalt surface 4 m to a UV un
     expect(scene.environment, "environment").toBe(sky);
   });
 
-  // mutation: sed -i '/^      m.userData\[ULTRA_REPEAT\] = t.repeat;/d' src/game/present/ultra/ultra.ts
   it("when it is worn, then the surface tiles its graph 4 m over the photograph's 2.08 m and has the Ultra program key", () => {
     ultra.wear(true);
     expect(material.userData[ULTRA_REPEAT], "tiles to a UV unit").toBeCloseTo(4 / 2.08, 6);
