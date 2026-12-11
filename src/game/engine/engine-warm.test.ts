@@ -193,7 +193,6 @@ describe("given the engine warming its programs before the loop starts", () => {
     expect(knobs(), "the knobs after the restore").toBe(knobsBefore);
   });
 
-  // mutation: sed -i '/^    await this.warmsIdle();/d' src/game/engine/engine-warm.ts
   it("when something is to be done after the warms and one is queued, then it waits for that warm to end, and with none in flight it follows at once", async () => {
     await engine.warmsIdle();
     const ran: string[] = [];
