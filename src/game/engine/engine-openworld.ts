@@ -544,7 +544,7 @@ export class OpenWorldDirector {
     const client = this.ports.isClient();
     if (client && !this.hasHeard) return;
     const key = client ? this.heardKey : this.hostKey();
-    if (this.crowd === null || this.crowdKey !== key) this.start(this.map, key, client);
+    if (this.crowd === null || this.crowdKey !== key || this.crowdHosted === client) this.start(this.map, key, client);
     const crowd = this.crowd!;
     if (client) {
       this.feedWalkers(crowd);

@@ -40,6 +40,7 @@ import { FACADE_HOMES, FACADE_HOMES_FRAME, HOME_SHARE_BY_AWAKE, homeCell, texelO
 import { shareOfTexel } from "../present/facade-homes.test-util.ts";
 import { PLACE_KIND } from "../world/openworld/walk-graph.ts";
 import { FakeBodyHost } from "./openworld-bodies.test-util.ts";
+import { FakeField } from "../ai/openworld-traffic/traffic-world.test-util.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { WEAPONS } from "./engine-onfoot-arms.ts";
 import { COP_DOWN_SECONDS, FOOT_COP_COUNT } from "../ai/openworld-crime/crime-constants.ts";
@@ -93,8 +94,8 @@ class Harness {
   listener: WallListener | null = null;
   readonly director: OpenWorldDirector;
 
-  /** `bodies`: the dummies' world the civilians near the eye have bodies in; none: the crowd's art draws them all. */
-  constructor(bodies: FakeBodyHost | null = null, police = false) {
+  /** `bodies`: the dummies' world the civilians near the eye have bodies in; none: the crowd's art draws them all. `traffic`: the cars and lights on a fake field, as a host or solo player has them. */
+  constructor(bodies: FakeBodyHost | null = null, police = false, traffic = false) {
     this.director = new OpenWorldDirector({
     ...idleOpenWorldPorts(),
     inOpenWorld: () => this.open,
@@ -133,6 +134,7 @@ class Harness {
       return true;
     },
     ...(bodies === null ? {} : { bodies }),
+    ...(traffic ? { traffic: { ...new FakeField().ports, setFreeDrivers: () => {}, makeLights: () => ({ update: () => {}, dispose: () => {} }) } } : {}),
     ...(police ? { law: { solids: () => null, playerBusted: () => {}, sirens: () => {}, lineOfSight: () => true, footArrest: IDLE_FOOT_ARREST } } : {}),
     strikeWalker: (dirX, dirZ) => void this.strikes.push({ dirX, dirZ }),
     staggerWalker: (dirX, dirZ) => void this.staggers.push({ dirX, dirZ }),
@@ -159,8 +161,8 @@ class Harness {
   }
 }
 
-function hostWithMap(bodies: FakeBodyHost | null = null, police = false): Harness {
-  const harness = new Harness(bodies, police);
+function hostWithMap(bodies: FakeBodyHost | null = null, police = false, traffic = false): Harness {
+  const harness = new Harness(bodies, police, traffic);
   harness.director.startOpenWorld(map);
   return harness;
 }
@@ -909,6 +911,35 @@ describe("given a client that has heard nothing yet, and then the host's crowd m
     harness.frame();
     expect(harness.artsMade, "drawings made").toBe(2 * ARTS_PER_CROWD);
     expect(harness.director.link()?.seed, "key").toBe(SEED + 1);
+  });
+
+  /** A client of `deviceTier` that followed a host's crowd of the desktop tier in this seed (`followed`), then left the room and drew a frame as a solo player. */
+  function leftTheRoom(deviceTier: number): { harness: Harness; followed: CivilianCrowd } {
+    const harness = hostWithMap(null, false, true);
+    harness.tier = deviceTier;
+    harness.client = true;
+    harness.director.hear(POPULATION_TIER.desktop * CROWD_TIER_SCALE + SEED, HOST_TIME, 0, new Float64Array(0));
+    harness.frame();
+    const followed = harness.crowd();
+    expect(harness.director["traffic"], "control: a client has no traffic of its own").toBeNull();
+    harness.client = false;
+    harness.frame();
+    return { harness, followed };
+  }
+
+  it("when the client leaves the room with the host's own seed and tier, then it makes its own crowd with traffic in the same key, in place of the host's traffic-less one", () => {
+    const { harness, followed } = leftTheRoom(POPULATION_TIER.desktop);
+    expect(harness.crowd(), "a crowd of its own").not.toBe(followed);
+    expect(harness.director["traffic"], "its traffic").not.toBeNull();
+    expect(harness.director.link()?.seed, "the same key").toBe(POPULATION_TIER.desktop * CROWD_TIER_SCALE + SEED);
+  });
+
+  it("when the client's device is a phone and it leaves the room after following a desktop host's crowd in the same seed, then its solo crowd is the phone's population with traffic, not the host's", () => {
+    const { harness, followed } = leftTheRoom(POPULATION_TIER.phone);
+    expect(followed.poses.count, "control: it followed the host's tier").toBeGreaterThanOrEqual(POPULATION[POPULATION_TIER.desktop]);
+    expect(harness.director.link()?.seed, "its own tier above the seed").toBe(POPULATION_TIER.phone * CROWD_TIER_SCALE + SEED);
+    expect(harness.crowd().poses.count, "the phone's population").toBeLessThan(POPULATION[POPULATION_TIER.desktop]);
+    expect(harness.director["traffic"], "its traffic").not.toBeNull();
   });
 
   it("when the host's log tells of a knock and a car is by, then the client throws the civilian and the sim's own step does nothing", () => {
