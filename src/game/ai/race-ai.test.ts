@@ -758,8 +758,8 @@ describe("given two racers at 30 m/s on opposite arms of the figure-8, each some
     expect(new RaceBrain(oval, 2)["crossS"], "oval's arms").toHaveLength(0);
   });
 
-  it("when both would reach the crossing together (50 m short), then the higher id slows to arrive after the other has cleared it and the lower id does not", () => {
-    const [first, second] = follows(50, 50);
+  it("when the higher id reaches it 0.17 s after the lower (55 m short against 50), then the higher id slows to arrive after the other has cleared it and the lower id does not", () => {
+    const [first, second] = follows(50, 55);
     expect(Number.isNaN(first), `racer 0 follow ${first}`).toBe(true);
     expect(second, "racer 1 follow (m/s)").toBeLessThan(25);
   });
