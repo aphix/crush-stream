@@ -7,20 +7,20 @@ import type { NodeMaterial } from "three/webgpu";
  */
 export class NodePatch {
   readonly name: string;
-  private build: ((material: NodeMaterial) => void) | null = null;
+  private build: ((node: NodeMaterial, source: THREE.Material) => void) | null = null;
   private missingReported = false;
 
   constructor(name: string) {
     this.name = name;
   }
 
-  provide(build: (material: NodeMaterial) => void): void {
+  provide(build: (node: NodeMaterial, source: THREE.Material) => void): void {
     this.build = build;
   }
 
-  applyTo(material: NodeMaterial): void {
+  applyTo(node: NodeMaterial, source: THREE.Material): void {
     if (this.build !== null) {
-      this.build(material);
+      this.build(node, source);
       return;
     }
     if (this.missingReported) return;
@@ -68,7 +68,7 @@ export function installNodePatches(library: NodeLibrary): void {
   library.fromMaterial = (material) => {
     const built = stock(material);
     if (built === null || built === material) return built;
-    for (const patch of nodePatches.get(material) ?? []) patch.applyTo(built);
+    for (const patch of nodePatches.get(material) ?? []) patch.applyTo(built, material);
     return built;
   };
 }

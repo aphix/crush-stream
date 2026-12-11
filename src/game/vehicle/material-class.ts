@@ -30,7 +30,7 @@ const SOFT_GROUND_RELIEF = 0.3;
  * Starting values tuned from headless shots; a rough dielectric under a bright studio env reads grey and wet at env 1.
  */
 type Tune = { specular: number; direct: number; relief: number; slope: number; freq: number; detail: Detail; wet: number; dark: number };
-const MATERIAL_TUNE: Record<number, Tune> = {
+export const MATERIAL_TUNE: Record<number, Tune> = {
   [MAT.GENERIC]: { specular: 1, direct: 1, relief: 1, slope: 0, freq: 1, detail: NO_DETAIL, wet: 0, dark: 0 },
   [MAT.PAINTED_METAL]: { specular: 0.8, direct: 1, relief: 1, slope: 0, freq: 1, detail: NO_DETAIL, wet: 0, dark: 0 },
   [MAT.PLASTIC]: { specular: 0.55, direct: 1, relief: 1, slope: 0, freq: 1, detail: NO_DETAIL, wet: 0, dark: 0 },
@@ -99,10 +99,23 @@ const GRAIN_FADE_TO = 0.5;
 /** The share of a class's detail darkening a surface with its own normal map (Ultra's photographs) takes: they are already as dark as they should be, and the full tint took Ultra's road 11 px under main's. */
 const PHOTOGRAPH_TINT_SHARE = 0.15;
 
-const MATERIAL_IDS = MATERIALS.slice(0, 14).map((_, id) => id as MaterialFamily);
-const table = (pick: (id: MaterialFamily) => number): string => MATERIAL_IDS.map((id) => glslFloat(pick(id))).join(", ");
-const glslTable = (name: string, pick: (id: MaterialFamily) => number): string => `const float ${name}[${MATERIAL_IDS.length}] = float[${MATERIAL_IDS.length}](${table(pick)});`;
-const hasDetail = (id: MaterialFamily): number => (MATERIAL_TUNE[id].detail.normal + MATERIAL_TUNE[id].detail.luma + MATERIAL_TUNE[id].detail.rough > 0 ? 1 : 0);
+/** One number per shading family, picked by `pick`: the rows both the GLSL tables and the node-graph tables are made from. */
+export const surfaceTable = (pick: (id: MaterialFamily) => number): number[] => MATERIALS.slice(0, 14).map((_, id) => pick(id as MaterialFamily));
+const table = (pick: (id: MaterialFamily) => number): string => surfaceTable(pick).map(glslFloat).join(", ");
+const glslTable = (name: string, pick: (id: MaterialFamily) => number): string => `const float ${name}[${surfaceTable(pick).length}] = float[${surfaceTable(pick).length}](${table(pick)});`;
+export const hasDetail = (id: MaterialFamily): number => (MATERIAL_TUNE[id].detail.normal + MATERIAL_TUNE[id].detail.luma + MATERIAL_TUNE[id].detail.rough > 0 ? 1 : 0);
+
+/** The tuning numbers the node-graph form of the surface patch reads (`material-class-nodes.ts`): the ones the GLSL is built from. */
+export const SURFACE_CONSTANTS = {
+  wetRoughness: WET_ROUGHNESS,
+  wetUpFrom: WET_UP_FROM,
+  wetUpTo: WET_UP_TO,
+  glossFrom: GLOSS_FROM,
+  glossTo: GLOSS_TO,
+  grainFadeFrom: GRAIN_FADE_FROM,
+  grainFadeTo: GRAIN_FADE_TO,
+  photographTintShare: PHOTOGRAPH_TINT_SHARE,
+} as const;
 
 const MATERIAL_VERTEX_PARS = /* glsl */ `
 attribute float ${MATERIAL_ATTRIBUTE};
