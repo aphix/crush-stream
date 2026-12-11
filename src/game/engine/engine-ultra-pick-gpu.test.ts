@@ -46,7 +46,7 @@ describe("given a page drawing with WebGPU, and Ultra's images stood in for by t
     const worn = (): Compiled => ({ sky: engine["scene"].environment === sky, photographs: asphalt.userData[ULTRA_REPEAT] !== undefined });
     const pipeline = { render() {}, setFraction() {}, setPost() {}, reset() {}, dispose() {}, compile: async () => void compiled.push(worn()) };
     const frame = new GpuFrame(() => pipeline);
-    engine = new CrashEngine(element(), new HudStore(), element(), { renderer: silentRenderer(), frame, adapterName: "stub", timed: false, onLost() {} });
+    engine = new CrashEngine(element(), new HudStore(), element(), { renderer: silentRenderer(), frame, adapterName: "stub", timed: false, onLost() {}, prefilter: (equirect) => equirect });
     await engine.ready;
     engine["scene"].add(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), asphalt));
     compiled.length = 0;
