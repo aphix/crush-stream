@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
-import { MeshBasicNodeMaterial, NodeMaterial } from "three/webgpu";
+import { MeshBasicNodeMaterial, Node, NodeFrame, NodeMaterial, type NodeBuilder } from "three/webgpu";
 import { element, stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { must } from "../kernel/must.test-util.ts";
 import { compileHooks } from "../vehicle/car-detail-map.test-util.ts";
@@ -9,7 +9,7 @@ import { FAR_DEPTH, SkyDome } from "./sky-dome.ts";
 import { provideNodePatches } from "./node-patches.ts";
 import { nodeFormOf } from "./shader-port.ts";
 import { installNodePatches } from "./webgpu-boot.ts";
-import { buildShader, shaderRenderer, textureReads, uniformBuffers, upscalerRenderer, vertexAttributes } from "./wgsl-build.test-util.ts";
+import { buildAsDrawn, buildShader, shaderRenderer, textureReads, uniformBuffers, upscalerRenderer, vertexAttributes } from "./wgsl-build.test-util.ts";
 
 stubBrowser();
 provideNodePatches();
@@ -31,6 +31,59 @@ function domeNodes(): { dome: SkyDome; material: NodeMaterial } {
   const material = nodeFormOf(materialOf(dome.mesh));
   must(material instanceof NodeMaterial, "the dome has a node form");
   return { dome, material };
+}
+
+/** What `builder` holds under `key`, as an array (the builder's types leave its bindings and update list out). */
+function listOf(builder: NodeBuilder, key: "getBindings" | "updateNodes"): readonly unknown[] {
+  const held: unknown = Reflect.get(builder, key);
+  const list: unknown = typeof held === "function" ? Reflect.apply(held, builder, []) : held;
+  must(Array.isArray(list), `the builder lists ${key}`);
+  return list;
+}
+
+/** The object-group uniform buffer of a built draw, as three would upload it after updating its nodes once. */
+function objectBuffer(builder: NodeBuilder): Float32Array {
+  for (const group of listOf(builder, "getBindings")) {
+    const bindings: unknown = typeof group === "object" && group !== null ? Reflect.get(group, "bindings") : null;
+    for (const binding of Array.isArray(bindings) ? bindings : []) {
+      const node: unknown = Reflect.get(binding, "groupNode");
+      if (typeof node !== "object" || node === null || Reflect.get(node, "name") !== "object") continue;
+      Reflect.apply(Reflect.get(binding, "update"), binding, []);
+      const buffer: unknown = Reflect.get(binding, "buffer");
+      if (buffer instanceof Float32Array) return buffer.slice();
+    }
+  }
+  throw new Error("the draw binds no object uniform buffer");
+}
+
+/** Whether `buffer` holds `values` as consecutive floats. */
+function holds(buffer: Float32Array, values: readonly number[]): boolean {
+  for (let at = 0; at + values.length <= buffer.length; at++) if (values.every((value, k) => buffer[at + k] === Math.fround(value))) return true;
+  return false;
+}
+
+/** The procedural dome drawn through `renderer` as the game does: the builder holds the GLSL material, the library answers its node form. */
+function drawnDome(): { dome: SkyDome; builder: NodeBuilder; read: () => Float32Array } {
+  const renderer = shaderRenderer(element());
+  installNodePatches(renderer.library);
+  const dome = new SkyDome();
+  dome.setDetail("procedural");
+  dome.setProcedural(0.29);
+  const builder = buildAsDrawn(renderer, dome.mesh, materialOf(dome.mesh));
+  const frame = new NodeFrame();
+  frame.renderer = renderer;
+  frame.object = dome.mesh;
+  frame.camera = new THREE.PerspectiveCamera();
+  frame.scene = new THREE.Scene();
+  frame.material = materialOf(dome.mesh);
+  return {
+    dome,
+    builder,
+    read: () => {
+      for (const node of listOf(builder, "updateNodes")) if (node instanceof Node) frame.updateNode(node);
+      return objectBuffer(builder);
+    },
+  };
 }
 
 describe("given the sky dome on the WebGPU path", () => {
@@ -95,6 +148,39 @@ describe("given the sky dome on the WebGPU path", () => {
     expect(answered, "the node form").toBe(nodeFormOf(materialOf(dome.mesh)));
     expect(warn.mock.calls.filter(([text]) => String(text).includes("ShaderMaterial")), "warnings").toHaveLength(0);
     warn.mockRestore();
+  });
+});
+
+describe("given the sky dome as three draws it on the WebGPU path, hour after hour", () => {
+  // mutation: sed -i '/^  material.setupObserver = /d' src/game/present/sky-nodes.ts
+  it("when its draw is built from the GLSL material three hands the builder, then its observer treats every draw as changed, so the uniform nodes update every frame", () => {
+    const { builder } = drawnDome();
+    expect(Reflect.get(Reflect.get(builder, "observer"), "hasNode")).toBe(true);
+  });
+
+  // mutation: sed -i 's/    zenith: colour("zenith"),/    zenith: colour("horizonColor"),/' src/game/present/sky-nodes.ts
+  it("when the hour moves from day to dusk with the sun, then the buffer uploaded holds the dome's live zenith, sun direction and star share, and no longer the day's", () => {
+    const { dome, read } = drawnDome();
+    const material = materialOf(dome.mesh);
+    must(material instanceof THREE.ShaderMaterial, "the dome's source is a shader material");
+    const zenith = (): number[] => {
+      const colour = material.uniforms.zenith!.value as THREE.Color;
+      return [colour.r, colour.g, colour.b];
+    };
+    dome.setCycle(0, 0);
+    dome.setSun(new THREE.Vector3(0.6, 0.8, 0));
+    const dayZenith = zenith();
+    const day = read();
+    expect(holds(day, dayZenith), "the day's zenith").toBe(true);
+    expect(holds(day, [0.6, 0.8, 0]), "the sun's direction at noon").toBe(true);
+    dome.setCycle(1, 0.75);
+    dome.setSun(new THREE.Vector3(0.8, 0.6, 0));
+    const duskZenith = zenith();
+    const dusk = read();
+    expect(holds(dusk, duskZenith), "dusk's zenith").toBe(true);
+    expect(holds(dusk, dayZenith), "no longer the day's zenith").toBe(false);
+    expect(holds(dusk, [0.8, 0.6, 0]), "the sun's direction at dusk").toBe(true);
+    expect(holds(dusk, [0.75]), "the stars' share at dusk").toBe(true);
   });
 });
 

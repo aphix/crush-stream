@@ -47,8 +47,8 @@ export type GpuDevice = { name: string; device: object };
 /** What the browser said of a lost device: its message and its reason (null when it gave none). */
 export type DeviceLoss = { message: string; reason: string | null };
 
-/** A booted WebGPU renderer, its frame, the adapter's name (what `deviceClass` reads in place of a GL renderer string), whether its render passes are timed (the device has `timestamp-query`) and how to hear that its device was lost. */
-export type WebGpuBoot = { renderer: WebGPURenderer; frame: GpuFrame; adapterName: string; timed: boolean; onLost(listener: (loss: DeviceLoss) => void): void };
+/** A booted WebGPU renderer, its frame, the adapter's name (what `deviceClass` reads in place of a GL renderer string), whether its render passes are timed (the device has `timestamp-query`), how to hear that its device was lost, and its PMREM prefilter for the outdoor environments. */
+export type WebGpuBoot = { renderer: WebGPURenderer; frame: GpuFrame; adapterName: string; timed: boolean; onLost(listener: (loss: DeviceLoss) => void): void; prefilter(equirect: THREE.Texture): THREE.Texture };
 
 /** A pipeline and the post chain it last ran. */
 type Kept = { pipeline: FramePipeline; kind: PostKind };

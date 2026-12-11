@@ -75,13 +75,28 @@ function buildPixels(look: TimeOfDay, sun: THREE.Vector3): Uint16Array {
   return out;
 }
 
+/** A prefiltered radiance texture of an equirect: the PMREM of the renderer in use (WebGL's here, `webglPrefilter`; WebGPU's from `WebGpuBoot.prefilter`, so its code stays out of a WebGL page). */
+type Prefilter = (equirect: THREE.Texture) => THREE.Texture;
+
+/** The WebGL renderer's PMREM prefilter. */
+export function webglPrefilter(renderer: THREE.WebGLRenderer): Prefilter {
+  return (equirect) => {
+    const generator = new THREE.PMREMGenerator(renderer);
+    try {
+      return generator.fromEquirectangular(equirect).texture;
+    } finally {
+      generator.dispose();
+    }
+  };
+}
+
 /** The daylight environments, one PMREM per look, built on first use and freed with the engine. */
 export class DaylightEnv {
-  private readonly renderer: THREE.WebGLRenderer;
+  private readonly prefilter: Prefilter;
   private readonly built = new Map<TimeOfDay, THREE.Texture>();
 
-  constructor(renderer: THREE.WebGLRenderer) {
-    this.renderer = renderer;
+  constructor(prefilter: Prefilter) {
+    this.prefilter = prefilter;
   }
 
   /** The prefiltered environment of `look`, the sun glow toward `sun`; the first ask builds it (a few ms), later ones answer the same texture. */
@@ -93,10 +108,8 @@ export class DaylightEnv {
     equirect.minFilter = equirect.magFilter = THREE.LinearFilter;
     equirect.mapping = THREE.EquirectangularReflectionMapping;
     equirect.needsUpdate = true;
-    const generator = new THREE.PMREMGenerator(this.renderer);
-    const env = generator.fromEquirectangular(equirect).texture;
+    const env = this.prefilter(equirect);
     equirect.dispose();
-    generator.dispose();
     this.built.set(look, env);
     return env;
   }

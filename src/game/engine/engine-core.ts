@@ -31,7 +31,7 @@ import { DRIVER_CARS, TIMES_OF_DAY, type DriverCar } from "../match/types.ts";
 import { WorldStage, makeLamp } from "../present/engine-world.ts";
 import { Cinematics } from "../present/engine-cine.ts";
 import { CAR_HIT, type HitSource } from "../present/hit-foot.ts";
-import { DaylightEnv } from "../present/daylight-env.ts";
+import { DaylightEnv, webglPrefilter } from "../present/daylight-env.ts";
 import { loadHdrEnv, STUDIO_ENV_URL } from "../present/look-env.ts";
 import { CarDetail } from "../present/car-detail.ts";
 import { CarCover } from "../present/car-cover.ts";
@@ -997,13 +997,14 @@ export abstract class EngineCore {
   /** Once a frame (a compare of two small integers): the environment follows the scene and the time of day, outdoors the sky over the ground, in a studio scene the studio's, under Ultra its own. */
   protected chooseEnvironment(): void {
     const glRenderer = glRendererOf(this.renderer);
-    if (!this.envMap || glRenderer === null) return;
+    if (!this.envMap || (glRenderer === null && this.webgpu === null)) return;
     const look = this.stage.envLook;
     const choice = this.cine.tier === "ultra" ? -1 : this.studioScene() ? 0 : 1 + TIMES_OF_DAY.indexOf(look);
     if (choice === this.envChoice) return;
     this.envChoice = choice;
     if (choice === -1) return;
-    this.daylight ??= new DaylightEnv(glRenderer);
+    const gpu = this.webgpu;
+    this.daylight ??= new DaylightEnv(gpu !== null ? (equirect) => gpu.prefilter(equirect) : webglPrefilter(glRenderer!));
     this.scene.environment = choice === 0 ? this.envMap : this.daylight.get(look, this.stage.sunOffset);
     this.scene.environmentIntensity = this.stage.envIntensity;
   }

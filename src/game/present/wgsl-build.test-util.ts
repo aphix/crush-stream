@@ -79,6 +79,16 @@ export function buildShader(renderer: WebGPURenderer, object: THREE.Object3D, ma
   return { vertex: textOf(builder, "vertexShader"), fragment: textOf(builder, "fragmentShader"), buffers: object instanceof THREE.Mesh ? vertexBuffers(builder, object) : 0 };
 }
 
+/** The builder the renderer makes for `object` drawn in `drawn` (the game's own material: three hands the builder that, not the node form `renderer.library` answers), built for a bare scene and camera. */
+export function buildAsDrawn(renderer: WebGPURenderer, object: THREE.Object3D, drawn: THREE.Material): NodeBuilder {
+  const builder = createBuilder(renderer, object);
+  Reflect.set(builder, "scene", new THREE.Scene());
+  Reflect.set(builder, "material", drawn);
+  Reflect.set(builder, "camera", new THREE.PerspectiveCamera());
+  Reflect.apply(Reflect.get(builder, "build"), builder, []);
+  return builder;
+}
+
 /** The nodes `material` on `object` has three run after each draw of it (the copy of an instanced mesh's matrices to last frame's buffer is one), as the renderer would build them. */
 export function afterDrawNodes(renderer: WebGPURenderer, object: THREE.Object3D, material: NodeMaterial): unknown[] {
   const builder = createBuilder(renderer, object);

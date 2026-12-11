@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { bool, pass, vec4 } from "three/tsl";
-import { NodeMaterial, PointsNodeMaterial, RenderPipeline, WebGPUBackend, WebGPURenderer, type Node } from "three/webgpu";
+import { NodeMaterial, PMREMGenerator, PointsNodeMaterial, RenderPipeline, WebGPUBackend, WebGPURenderer, type Node } from "three/webgpu";
 import { upscale, type UpscalerNode } from "@pmndrs/upscaler";
 import { GPU_POWER_PREFERENCE, notYetOnWebGpu } from "../kernel/renderer-kind.ts";
 import { materialProperty } from "../vehicle/node-parts.ts";
@@ -148,5 +148,13 @@ export async function bootWebGpu(canvas: HTMLCanvasElement, gpu: GpuDevice): Pro
   // three drops its timestamp queries when the device lacks `timestamp-query`, and every resolve then answers nothing.
   const timed = Reflect.get(renderer.backend, "trackTimestamp") === true;
   if (!timed) console.warn(`WebGPU: ${gpu.name} has no timestamp-query, so a frame's GPU time is not measured and Auto Scale judges the GPU from the frame interval`);
-  return { renderer, frame, adapterName: gpu.name, timed, onLost: watchDeviceLoss(renderer) };
+  const prefilter = (equirect: THREE.Texture): THREE.Texture => {
+    const generator = new PMREMGenerator(renderer);
+    try {
+      return generator.fromEquirectangular(equirect).texture;
+    } finally {
+      generator.dispose();
+    }
+  };
+  return { renderer, frame, adapterName: gpu.name, timed, onLost: watchDeviceLoss(renderer), prefilter };
 }
