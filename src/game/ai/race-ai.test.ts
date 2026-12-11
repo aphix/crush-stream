@@ -724,32 +724,40 @@ describe("given a racer at 30 m/s on a straight of the oval, 40 m behind a rival
   });
 });
 
-describe("given a racer at 30 m/s on a straight of the oval, 0.5 m right of a rival's lane that it reaches in 0.9 s, with a traffic car holding every line on the right", () => {
-  /** The lateral (m, + left) racer 0 plans: the rival (id 1) 15 m ahead at 20 m/s on the centre line, a traffic car (id 2) 16 m ahead at 4.5 m right of it. */
+describe("given a racer at 30 m/s on a straight of the oval, 0.5 m right of a rival's lane that it reaches in 0.9 s, with two traffic cars holding every line on the right", () => {
+  /** The lateral (m, + left) racer 0 plans: the rival (id 1) 15 m ahead at 20 m/s on the centre line, traffic cars (ids 2, 3) 16 m ahead at 3.5 m and 7 m right of it. */
   const chosen = (): number => {
     const brain = new RaceBrain(oval, 2);
     brain.setAggression(0, 0);
     const me = onRoad(oval, 0, flatS, -0.5, 30);
-    const cars = [me, onRoad(oval, 1, ahead(15), 0, 20), onRoad(oval, 2, ahead(16), -4.5, 20)];
+    const cars = [me, onRoad(oval, 1, ahead(15), 0, 20), onRoad(oval, 2, ahead(16), -3.5, 20), onRoad(oval, 3, ahead(16), -7, 20)];
     brain.think(me, cars, RACING, DT);
     return brain["line"](me, brain["traits"][0]!, cars);
   };
 
-  it("when the left edge of the rival's lane takes 1.03 s to cross to ((2.8 + 0.5) / 3.2 m/s) against the 0.9 s it takes to reach it ((15 - 6) / (30 - 20)), then every left line is dropped, and the biggest gap among the held right lines is taken, not the road's left edge past the rival", () => {
+  it("when the left edge of the rival's lane takes 1.03 s to cross to ((2.8 + 0.5) / 3.2 m/s) against the 0.9 s it takes to reach it ((15 - 6) / (30 - 20)), then every left line is dropped, and with every right line held the biggest gap among the right lines is taken (the midpoint of the two traffic cars, 5.25 m right), not the road's left edge past the rival", () => {
     expect(chosen(), "the line chosen (m, + left of the rival's lane at 0)").toBeLessThan(0);
   });
 });
 
 const figure8 = new Track(TRACKS.find((j) => parseTrack(j).id === "figure-8")!);
 
-describe("given two racers at 30 m/s on opposite arms of the figure-8, each some metres short of the crossing", () => {
-  /** After one think each, whether racer 0 (`shortA` m short of its arm's crossing) and racer 1 (`shortB` m short of the other arm's) hold back, as the speed (m/s) each plans to follow (NaN: it goes on). */
-  const follows = (shortA: number, shortB: number): [number, number] => {
+describe("given two racers on opposite arms of the figure-8 (at 30 m/s unless said), each some metres short of the crossing", () => {
+  /**
+   * After 40 steps of one think each, whether racer 0 (`shortA` m short of its arm's crossing) and racer 1 (`shortB` m short of the other arm's) hold back, as the speed (m/s) each plans to follow (NaN: it goes on).
+   * Both cars do `speed` m/s; `target`, when given, is the road plan's target (m/s) each last planned.
+   */
+  const follows = (shortA: number, shortB: number, speed = 30, target?: number): [number, number] => {
     const brain = new RaceBrain(figure8, 2);
     const arms = brain["crossS"];
-    const cars = [onRoad(figure8, 0, arms[0]! - shortA, 0, 30), onRoad(figure8, 1, arms[1]! - shortB, 0, 30)];
+    const cars = [onRoad(figure8, 0, arms[0]! - shortA, 0, speed), onRoad(figure8, 1, arms[1]! - shortB, 0, speed)];
     // The two cars plan at staggered steps (`PLAN_PHASE_STEP`): the field stands still for a plan period so both have planned.
-    for (let step = 0; step < 40; step++) for (const car of cars) brain.think(car, cars, RACING, DT);
+    for (let step = 0; step < 40; step++) {
+      for (const car of cars) {
+        if (target !== undefined) brain["planTarget"][car.id] = target;
+        brain.think(car, cars, RACING, DT);
+      }
+    }
     return [brain["planFollow"][0]!, brain["planFollow"][1]!];
   };
 
@@ -770,7 +778,26 @@ describe("given two racers at 30 m/s on opposite arms of the figure-8, each some
     expect(Number.isNaN(high), `racer 1 follow ${high}`).toBe(true);
   });
 
-  it("when the later one reaches it 1.5 s after the other (75 m short against 30), then it is already slower to arrive than the other's clearing needs, and neither slows", () => {
+  // mutation: sed -i 's/        const mine = t \/ own;/        const mine = t \/ go;/' src/game/ai/race-ai.ts
+  it("when both do 20 m/s with a road plan target of 40 and the higher id is 2 m farther from the crossing (40 m short against 42), then it alone slows: each judges the order by arc over current speed, so one of them yields", () => {
+    const [first, second] = follows(40, 42, 20, 40);
+    expect(Number.isNaN(first), `racer 0 follow ${first}`).toBe(true);
+    expect(second, "racer 1 follow (m/s)").toBeLessThan(20);
+  });
+
+  // mutation: sed -i 's/ || this.ticks - this.mainTick\[o.id\]! >= this.racers//' src/game/ai/race-ai.ts
+  it("when racer 1 has been projected once and then not thought for over 40 steps of racer 0 (the player took its seat), then racer 0, 59 m short against its 50, is no longer held back by it; with both thinking, it is", () => {
+    const brain = new RaceBrain(figure8, 2);
+    const arms = brain["crossS"];
+    const cars = [onRoad(figure8, 0, arms[0]! - 59, 0, 30), onRoad(figure8, 1, arms[1]! - 50, 0, 30)];
+    brain.think(cars[1]!, cars, RACING, DT);
+    for (let step = 0; step < 40; step++) brain.think(cars[0]!, cars, RACING, DT);
+    expect(Number.isNaN(brain["planFollow"][0]!), `racer 0 follow ${brain["planFollow"][0]}`).toBe(true);
+    for (let step = 0; step < 40; step++) for (const car of cars) brain.think(car, cars, RACING, DT);
+    expect(brain["planFollow"][0]!, "racer 0 follow with racer 1 thinking (m/s)").toBeLessThan(25);
+  });
+
+  it("when the later one reaches it 1.5 s after the other (75 m short against 30), then it is already slower to arrive than the other's clearing needs, and neither slows (guard)", () => {
     const [low, high] = follows(75, 30);
     expect(Number.isNaN(low), `racer 0 follow ${low}`).toBe(true);
     expect(Number.isNaN(high), `racer 1 follow ${high}`).toBe(true);
