@@ -1,9 +1,10 @@
 import * as THREE from "three";
-import { bool, mrt, output, pass } from "three/tsl";
-import { NodeMaterial, RenderPipeline, WebGPUBackend, WebGPURenderer, type Node } from "three/webgpu";
+import { bool, mrt, output, pass, vec4 } from "three/tsl";
+import { NodeMaterial, PointsNodeMaterial, RenderPipeline, WebGPUBackend, WebGPURenderer, type Node } from "three/webgpu";
 import { upscale } from "@pmndrs/upscaler";
 import { GPU_POWER_PREFERENCE, notYetOnWebGpu, UPSCALE_OFF } from "../kernel/renderer-kind.ts";
 import { provideSurfaceNodes } from "../vehicle/material-class-nodes.ts";
+import { materialProperty } from "../vehicle/node-parts.ts";
 import { applyNodePatches, hasUnportedHook } from "../vehicle/material-seam.ts";
 import { provideCardboardNodes } from "./cardboard-nodes.ts";
 import { provideCarLookNodes } from "./car-look-nodes.ts";
@@ -75,6 +76,8 @@ export function installNodePatches(library: MaterialLibrary): void {
     const built = stock(material);
     if (built === null) return discardingNodeMaterial(material);
     if (built !== material && built instanceof NodeMaterial) {
+      // A point is one pixel on WebGPU: its sprite map has no uv to read there, and three reads the map off the source material.
+      if (built instanceof PointsNodeMaterial) built.colorNode = vec4(materialProperty("color", "color"), 1);
       applyNodePatches(material, built);
       if (hasUnportedHook(material)) notYetOnWebGpu(`the GLSL hook of "${material.name || material.type}"`);
     }

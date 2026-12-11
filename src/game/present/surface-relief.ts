@@ -33,9 +33,12 @@ const state = { on: false };
 const device = { desktop: true };
 const slots = new Map<string, Slot>();
 const flatArray = once((): THREE.DataArrayTexture => flatLayers([128, 128, 255, 255], THREE.NoColorSpace));
+/** Filtered like the tile maps it stands in for: WebGPU gives a nearest-filtered texture no sampler, and a shader built for one map must still read the other. */
 const flat = once((): THREE.DataTexture => {
   const tex = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1);
   tex.colorSpace = THREE.NoColorSpace;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
   tex.needsUpdate = true;
   return tex;
 });

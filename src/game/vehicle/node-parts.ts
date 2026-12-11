@@ -17,6 +17,11 @@ export function instanceScale(): Node<"vec3"> {
   return vec3(x, y, z);
 }
 
+/** Whether a graph built for `material` calls `instanceScale`: every tagged material does (the tag graph, the cardboard tiling). */
+export function readsInstanceScale(material: THREE.Material | THREE.Material[]): boolean {
+  return [material].flat().some((one) => typeof one.userData.materialClass === "number");
+}
+
 function isReferenceOf<T extends "float" | "mat3" | "color">(node: MaterialReferenceNode, type: T): node is MaterialReferenceNode & Node<T> {
   return node.uniformType === type;
 }
