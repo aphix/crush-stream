@@ -1,9 +1,11 @@
 import * as THREE from "three";
 import { loadHdrEnv } from "../look-env.ts";
 import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
+import type { GameRenderer } from "../game-renderer.ts";
 import { gainOf } from "../prefabs.ts";
 import { surfaceOf, type SurfaceRole, type SurfaceTag } from "./surface-tag.ts";
 import { DIFF_GAIN, envYaw, LOOK, SURFACE_METRES } from "./ultra-look.ts";
+import { patchUltraSurface, ULTRA_REPEAT, ULTRA_SAVED } from "./ultra-patch.ts";
 import type { UltraHost } from "./load.ts";
 
 /**
@@ -30,8 +32,8 @@ const TRANSCODER_DIR = `${BASE}basis/`;
 
 /** One role's photographs, on the GPU only (`uploadOnce`), and `1 / mean linear colour` of its diffuse (`DIFF_GAIN`, the gain `prefabs.ts` keeps for the procedural ones). */
 type PbrSet = { diff: THREE.CompressedTexture; nor: THREE.CompressedTexture; arm: THREE.CompressedTexture; gain: THREE.Color };
-/** A set tiled for one place: the same images, a repeat that makes a tile cover its real size where one UV unit spans `uvMetres`. */
-type Tiling = { diff: THREE.Texture; nor: THREE.Texture; arm: THREE.Texture };
+/** A set tiled for one place: the same images, a repeat that makes a tile cover its real size where one UV unit spans `uvMetres`. WebGPU shares the set's own images, which the surface's graph repeats by `repeat`. */
+type Tiling = { diff: THREE.Texture; nor: THREE.Texture; arm: THREE.Texture; repeat: number };
 /** A surface material as the procedural look left it; kept on the material (`userData`), so a disposed course takes it along. */
 type Saved = {
   map: THREE.Texture | null;
@@ -43,7 +45,6 @@ type Saved = {
   normalScale: number;
   aoMapIntensity: number;
 };
-const SAVED = "ultraSaved";
 
 async function loadPhoto(loader: KTX2Loader, dir: string, role: SurfaceRole, kind: "diff" | "nor" | "arm", anisotropy: number): Promise<THREE.CompressedTexture> {
   // The file's own colour space: sRGB for the colour, linear for the normals and ARM.
@@ -53,17 +54,24 @@ async function loadPhoto(loader: KTX2Loader, dir: string, role: SurfaceRole, kin
   return tex;
 }
 
-async function loadSet(renderer: THREE.WebGLRenderer, loader: KTX2Loader, dir: string, role: SurfaceRole, anisotropy: number): Promise<PbrSet> {
+async function loadSet(renderer: GameRenderer, loader: KTX2Loader, dir: string, role: SurfaceRole, anisotropy: number): Promise<PbrSet> {
   const [diff, nor, arm] = await Promise.all([loadPhoto(loader, dir, role, "diff", anisotropy), loadPhoto(loader, dir, role, "nor", anisotropy), loadPhoto(loader, dir, role, "arm", anisotropy)]);
   for (const tex of [diff, nor, arm]) uploadOnce(renderer, tex);
   return { diff, nor, arm, gain: new THREE.Color(...DIFF_GAIN[role]) };
+}
+
+/** The sky as the renderer's own prefilter makes it. WebGPU's is dynamic: its code (three/webgpu) stays out of a WebGL page's chunks. */
+async function loadSky(renderer: GameRenderer, alive: () => boolean): Promise<THREE.Texture | null> {
+  if (renderer instanceof THREE.WebGLRenderer) return loadHdrEnv(renderer, SKY_URL, alive);
+  const { loadHdrEnvGpu } = await import("../look-env-gpu.ts");
+  return loadHdrEnvGpu(renderer, alive, undefined, SKY_URL);
 }
 
 /**
  * Upload `tex` and drop its transcoded mips, so the GPU holds the only copy. A tiling's clone bumps the shared source's version:
  * `dataReady` false keeps that from uploading again.
  */
-function uploadOnce(renderer: THREE.WebGLRenderer, tex: THREE.CompressedTexture): void {
+function uploadOnce(renderer: GameRenderer, tex: THREE.CompressedTexture): void {
   renderer.initTexture(tex);
   tex.mipmaps = [];
   tex.source.dataReady = false;
@@ -88,17 +96,21 @@ export class Ultra {
   private readonly sets: Record<SurfaceRole, PbrSet>;
   /** What the engine had before `enable`; null while off. */
   private before: { exposure: number; radius: number } | null = null;
+  /** WebGPU draws it: one GPU copy of each photograph is shared by every surface (three keeps a GPU texture per texture object), and a surface's graph tiles it. */
+  private readonly gpu: boolean;
 
   private constructor(host: UltraHost, env: THREE.Texture, sets: Record<SurfaceRole, PbrSet>) {
     this.host = host;
     this.env = env;
     this.sets = sets;
+    this.gpu = !(host.renderer instanceof THREE.WebGLRenderer);
   }
 
   /** Fetch the sky and the nine images. Throws when one is missing; the caller (`loadUltra`) logs it. */
   static async create(host: UltraHost): Promise<Ultra> {
-    const anisotropy = Math.min(MAX_ANISOTROPY, host.renderer.capabilities.getMaxAnisotropy());
-    const envLoad = loadHdrEnv(host.renderer, SKY_URL, host.alive);
+    const { renderer } = host;
+    const anisotropy = Math.min(MAX_ANISOTROPY, renderer instanceof THREE.WebGLRenderer ? renderer.capabilities.getMaxAnisotropy() : renderer.getMaxAnisotropy());
+    const envLoad = loadSky(renderer, host.alive);
     const loader = new KTX2Loader().setTranscoderPath(TRANSCODER_DIR).detectSupport(host.renderer);
     let loaded: PbrSet[];
     try {
@@ -196,12 +208,16 @@ export class Ultra {
   }
 
   private dressMaterial(m: THREE.Material): void {
-    if (!(m instanceof THREE.MeshStandardMaterial) || m.userData[SAVED] !== undefined || m.map === null) return;
+    if (!(m instanceof THREE.MeshStandardMaterial) || m.userData[ULTRA_SAVED] !== undefined || m.map === null) return;
     const tag = surfaceOf(m.map);
     if (tag === null) return;
     const saved: Saved = { map: m.map, color: m.color.clone(), roughness: m.roughness, normalMap: m.normalMap, aoMap: m.aoMap, roughnessMap: m.roughnessMap, normalScale: m.normalScale.x, aoMapIntensity: m.aoMapIntensity };
-    m.userData[SAVED] = saved;
+    m.userData[ULTRA_SAVED] = saved;
     const t = this.tiling(tag);
+    if (this.gpu) {
+      m.userData[ULTRA_REPEAT] = t.repeat;
+      patchUltraSurface(m);
+    }
     // albedo = colour x map: the photograph keeps the average colour the procedural map gave (its vertex tints read the same).
     const was = this.meanGain(m.map);
     const gain = this.sets[tag.role].gain;
@@ -217,7 +233,7 @@ export class Ultra {
   }
 
   private undress(m: THREE.Material): void {
-    const saved = m.userData[SAVED] as Saved | undefined;
+    const saved = m.userData[ULTRA_SAVED] as Saved | undefined;
     if (saved === undefined || !(m instanceof THREE.MeshStandardMaterial)) return;
     m.map = saved.map;
     m.color.copy(saved.color);
@@ -227,7 +243,7 @@ export class Ultra {
     m.roughnessMap = saved.roughnessMap;
     m.normalScale.set(saved.normalScale, saved.normalScale);
     m.aoMapIntensity = saved.aoMapIntensity;
-    delete m.userData[SAVED];
+    delete m.userData[ULTRA_SAVED];
     m.needsUpdate = true;
   }
 
@@ -243,17 +259,18 @@ export class Ultra {
 
   private tiling(tag: SurfaceTag): Tiling {
     const key = `${tag.role}@${tag.uvMetres}`;
+    const set = this.sets[tag.role];
+    const repeat = tag.uvMetres / SURFACE_METRES[tag.role];
+    if (this.gpu) return { diff: set.diff, nor: set.nor, arm: set.arm, repeat };
     let t = this.tilings.get(key);
     if (t === undefined) {
-      const set = this.sets[tag.role];
-      const repeat = tag.uvMetres / SURFACE_METRES[tag.role];
       // A clone shares the images (one GPU copy); only its repeat differs.
       const tile = (src: THREE.Texture): THREE.Texture => {
         const c = src.clone();
         c.repeat.set(repeat, repeat);
         return c;
       };
-      t = { diff: tile(set.diff), nor: tile(set.nor), arm: tile(set.arm) };
+      t = { diff: tile(set.diff), nor: tile(set.nor), arm: tile(set.arm), repeat };
       this.tilings.set(key, t);
     }
     return t;
