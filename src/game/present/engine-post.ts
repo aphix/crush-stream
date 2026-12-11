@@ -411,24 +411,14 @@ export class PostFX {
     this.tierNow = tier;
   }
 
-  /** On the WebGPU frame: whether the scene is drawn at `fraction` of the canvas per side and upscaled to it; the WebGL path has no upscaler and ignores it. Only switching upscaling rebuilds the frame's pipeline. */
+  /** On the WebGPU frame: whether the scene is drawn at `fraction` of the canvas per side and upscaled to it; the WebGL path has no upscaler and ignores it. A switch only picks the pipeline that draws. */
   setRender(upscaled: boolean, fraction: number): void {
     this.frame?.setRender(upscaled, fraction);
   }
 
-  /** On the WebGPU frame: a scale asked for has not yet reached the screen (its pipeline is being prepared); always false on WebGL. */
-  switching(): boolean {
-    return this.frame?.switching ?? false;
-  }
-
-  /** On the WebGPU frame: how many times a prepared pipeline has taken over; 0 on WebGL. */
-  swaps(): number {
-    return this.frame?.swaps ?? 0;
-  }
-
-  /** On the WebGPU frame: keep the upscaled pipeline prepared in the background from now on (the first frame has drawn). */
-  warmUpscaler(): void {
-    this.frame?.warmAhead();
+  /** On the WebGPU frame: puts the renderer's target and outputs back to the canvas's before anything else draws this frame (see `GpuFrame.clean`). */
+  clean(): void {
+    this.frame?.clean();
   }
 
   /** Follow the renderer's drawing-buffer size (canvas size × pixel ratio). */

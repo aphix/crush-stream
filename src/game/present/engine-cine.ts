@@ -31,9 +31,9 @@ import { NO_FLOOR } from "../world/ground.ts";
 import { SLOMO_HOLD } from "../match/phase.ts";
 import { MIN_SIM_DT } from "./constants.ts";
 
-/** The frame's GPU timer: the renderer's own timestamps under WebGPU, the timer-query extension under WebGL (null where the browser has none). */
+/** The frame's GPU timer: the renderer's own timestamps under WebGPU (null where the device has no `timestamp-query`), the timer-query extension under WebGL (null where the browser has none). */
 function frameTimerFor(renderer: GameRenderer, webgpu: WebGpuBoot | null): GpuTimer | WebGpuTimer | null {
-  if (webgpu !== null) return new WebGpuTimer(webgpu.renderer);
+  if (webgpu !== null) return webgpu.timed ? new WebGpuTimer(webgpu.renderer) : null;
   const glRenderer = glRendererOf(renderer);
   return glRenderer === null ? null : GpuTimer.create(glRenderer.getContext() as WebGL2RenderingContext);
 }
@@ -748,6 +748,7 @@ export class Cinematics {
    * then draw the frame through the post chain (timed on the GPU where the browser has a timer).
    */
   render(scene: THREE.Scene, camera: THREE.Camera, wallDt: number, markFocus: THREE.Vector3): void {
+    this.post.clean();
     this.gpu?.begin();
     this.marks.flush(this.renderer, wallDt, markFocus.x, markFocus.z);
     lapPart(PART.marks);

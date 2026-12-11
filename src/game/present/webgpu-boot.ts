@@ -17,8 +17,9 @@ const CLEAR_COLOR = 0x12141a;
 const TONE_MAPPING_EXPOSURE = 1.45;
 
 /**
- * The frame with the post chain `kind`: the scene pass alone, or when `upscaled` the scene drawn at `fraction` of the canvas per side and reconstructed to it by the upscaler (the velocity it
- * writes is `budgetedVelocity`). The post chain, when there is one, takes bloom and the boost's taps from the render-resolution scene and everything else from the upscaled colour.
+ * One frame pipeline: the scene pass alone or, when `upscaled`, the scene drawn at `fraction` of the canvas per side and reconstructed to the canvas by the upscaler (the velocity it writes is
+ * `budgetedVelocity`), then the post chain `kind` (`setPost`). The post chain takes bloom and the boost's taps from the render-resolution scene and everything else from the upscaled colour.
+ * The scene pass, and so every material's pipeline compiled for it, outlives a change of post chain.
  */
 function makeFramePipeline(renderer: WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, upscaled: boolean, fraction: number, kind: PostKind, drive: PostDrive): FramePipeline {
   const pipeline = new RenderPipeline(renderer);
@@ -36,28 +37,35 @@ function makeFramePipeline(renderer: WebGPURenderer, scene: THREE.Scene, camera:
     upscaler = reconstructed;
     colour = reconstructed;
   }
-  if (kind === "none") pipeline.outputNode = colour;
-  else {
-    const post = composeFrame({ colour, scene: sceneColour, kind, drive }, renderer.toneMapping, renderer.outputColorSpace);
-    pipeline.outputColorTransform = false;
-    pipeline.outputNode = post.output;
-    disposers.push(post.dispose);
-  }
+  let disposePost: (() => void) | null = null;
+  const setPost = (next: PostKind): void => {
+    disposePost?.();
+    disposePost = null;
+    if (next === "none") {
+      pipeline.outputColorTransform = true;
+      pipeline.outputNode = colour;
+    } else {
+      const post = composeFrame({ colour, scene: sceneColour, kind: next, drive }, renderer.toneMapping, renderer.outputColorSpace);
+      pipeline.outputColorTransform = false;
+      pipeline.outputNode = post.output;
+      disposePost = post.dispose;
+    }
+    pipeline.needsUpdate = true;
+  };
+  setPost(kind);
+  const reset = (): void => {
+    renderer.setRenderTarget(null);
+    renderer.setMRT(null);
+  };
   return {
-    // A compile still going on when this draws leaves the renderer on its own pass's MRT after each of its steps (three's `_finishPreCompile`).
+    // A compile that yielded left its pass's target and MRT on the renderer (three's `_finishPreCompile`); the pipeline's quad draws to the canvas with one output.
     render: () => {
-      renderer.setMRT(null);
+      reset();
       pipeline.render();
     },
-    prepare: async () => {
-      const target = renderer.getRenderTarget();
-      const outputs = renderer.getMRT();
-      const compiled = scenePass.compileAsync(renderer);
-      // The pass's compile keeps its target and MRT on the renderer until it ends: the live pipeline draws in between, so they go back now (the compile holds its own).
-      renderer.setRenderTarget(target);
-      renderer.setMRT(outputs);
-      await compiled;
-    },
+    reset,
+    compile: () => scenePass.compileAsync(renderer),
+    setPost,
     upscaler: () => upscaler?.upscaler ?? null,
     // The pass resizes its targets on its next draw and the upscaler reconfigures to the new input size: no rebuild.
     setFraction: (next) => {
@@ -65,6 +73,7 @@ function makeFramePipeline(renderer: WebGPURenderer, scene: THREE.Scene, camera:
     },
     dispose: () => {
       pipeline.dispose();
+      disposePost?.();
       for (const dispose of disposers) dispose();
     },
   };
@@ -136,5 +145,8 @@ export async function bootWebGpu(canvas: HTMLCanvasElement, gpu: GpuDevice): Pro
   const frame = new GpuFrame((scene, camera, upscaled, fraction, kind, drive) => makeFramePipeline(renderer, scene, camera, upscaled, fraction, kind, drive));
   // `await window.__crushGpuCost(240)` reads the per-pass GPU and CPU table at the page's current Scale.
   Reflect.set(window, "__crushGpuCost", (frames = 120) => measureGpuCost(renderer, frame, frames));
-  return { renderer, frame, adapterName: gpu.name, onLost: watchDeviceLoss(renderer) };
+  // three drops its timestamp queries when the device lacks `timestamp-query`, and every resolve then answers nothing.
+  const timed = Reflect.get(renderer.backend, "trackTimestamp") === true;
+  if (!timed) console.warn(`WebGPU: ${gpu.name} has no timestamp-query, so a frame's GPU time is not measured and Auto Scale judges the GPU from the frame interval`);
+  return { renderer, frame, adapterName: gpu.name, timed, onLost: watchDeviceLoss(renderer) };
 }

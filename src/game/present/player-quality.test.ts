@@ -13,8 +13,6 @@ interface Page {
   camera: THREE.PerspectiveCamera;
   scene: THREE.Scene;
   sent: { maps: number[]; reaches: number[]; postSizes: number; renders: string[] };
-  /** What the WebGPU frame says of the scale asked for: not yet on the screen (`switching`), and how many have reached it (`swaps`). */
-  screen: { switching: boolean; swaps: number };
 }
 
 /** A page on `deviceRatio` drawn by WebGPU (`upscales`) or WebGL: a real camera (far 180 m), scene and exponential fog (0.008) as the sandbox has them; the renderer, stage, car detail and post chain only record. */
@@ -24,7 +22,6 @@ function boot(deviceRatio: number, upscales = false): Page {
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(0, 0.008);
   const sent = { maps: [] as number[], reaches: [] as number[], postSizes: 0, renders: [] as string[] };
-  const screen = { switching: false, swaps: 0 };
   const host: Host = {
     renderer: {
       getPixelRatio: () => ratio,
@@ -36,10 +33,10 @@ function boot(deviceRatio: number, upscales = false): Page {
     scene,
     stage: { setShadowLevel: (level) => void sent.maps.push(level.map) },
     detail: { setReach: (reach) => void sent.reaches.push(reach) },
-    post: { setSize: () => void sent.postSizes++, setRender: (upscaled, fraction) => void sent.renders.push(`${upscaled ? "up" : "native"} ${Math.round(fraction * 1000) / 1000} canvas ${ratio}`), switching: () => screen.switching, swaps: () => screen.swaps },
+    post: { setSize: () => void sent.postSizes++, setRender: (upscaled, fraction) => void sent.renders.push(`${upscaled ? "up" : "native"} ${Math.round(fraction * 1000) / 1000} canvas ${ratio}`) },
     upscales,
   };
-  return { quality: new PlayerQuality(host, deviceRatio), camera, scene, sent, screen };
+  return { quality: new PlayerQuality(host, deviceRatio), camera, scene, sent };
 }
 
 /** The far plane (m) and the fog's density the view is drawn with. */
@@ -173,32 +170,6 @@ function runAuto(quality: PlayerQuality, seconds: number, gpuMs: (scale: number)
   return changes;
 }
 
-/** The frames a new pipeline takes to compile, during which the scale asked for is not yet the one drawn. */
-const COMPILE_FRAMES = 200;
-
-/** As `runAuto` (the GPU timer on, 4 ms of work) with each scale Auto asks for reaching the screen `COMPILE_FRAMES` frames late, as the WebGPU frame reports it; the scale on the screen at the end. */
-function runAutoSwapping({ quality, screen }: Page, seconds: number): number {
-  let drawn = quality.pixelRatio;
-  let asked = drawn;
-  let waiting = 0;
-  for (let t = 0; t < seconds * 1000; ) {
-    const gpu = gpuAt(drawn);
-    const wall = Math.max(1000 / 60, gpu, 4);
-    t += wall;
-    if (waiting > 0 && --waiting === 0) {
-      drawn = asked;
-      screen.switching = false;
-      screen.swaps++;
-    }
-    if (quality.govern(wall, 4, 4, gpu, true)) {
-      asked = quality.pixelRatio;
-      screen.switching = true;
-      waiting = COMPILE_FRAMES;
-    }
-  }
-  return drawn;
-}
-
 describe("given Auto in a match on a screen of pixel ratio 2.6 whose GPU takes 63 ms a frame at the top scale", () => {
   it("when Auto has scanned and settled on WebGPU, then the canvas never leaves 1.5 and the scene is drawn small and upscaled at a scale that holds 60 fps", () => {
     const { quality, sent } = boot(2.6, true);
@@ -217,13 +188,6 @@ describe("given Auto in a match on a screen of pixel ratio 2.6 whose GPU takes 6
     expect(sent.renders.every((made) => made.startsWith("native 1")), "never upscaled").toBe(true);
     expect(sent.renders.at(-1), "the canvas is the scale").toBe(`native 1 canvas ${quality.pixelRatio}`);
     expect(gpuAt(quality.pixelRatio), "frame cost at the settled scale (ms)").toBeLessThanOrEqual(1000 / 60 + 1);
-  });
-
-  it("when each scale it asks for reaches the screen 200 frames late, then the frames drawn meanwhile are not counted as the new scale's, and it settles at a scale that holds 60 fps", () => {
-    const page = boot(2.6, true);
-    const drawn = runAutoSwapping(page, 120);
-    expect(drawn, "the scale on the screen").toBeLessThan(1.5);
-    expect(gpuAt(drawn), "frame cost at the scale on the screen (ms)").toBeLessThanOrEqual(1000 / 60 + 1);
   });
 
   it("when the main thread is the limit instead (22 ms of work, a GPU of 3 ms or no timer), then Auto never lowers the scale", () => {

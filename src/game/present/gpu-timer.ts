@@ -106,7 +106,8 @@ export class WebGpuTimer {
   private async resolveLatest(): Promise<void> {
     try {
       const ms = await this.renderer.resolveTimestampsAsync("render");
-      if (ms !== undefined) this.latestMs = ms;
+      // three's pool answers its initial 0 when no pass has been timed yet: that is no reading.
+      if (ms !== undefined && ms > 0) this.latestMs = ms;
     } catch (err) {
       console.error("WebGPU frame timing failed", err);
     } finally {
