@@ -220,6 +220,13 @@ describe("given a loop whose state is in the address of its bench page", () => {
     expect(parseRun(searchOf(secondHref))?.auto, "the next step reads it back").toBe(true);
   });
 
+  it("when the page asks for WebGPU (gpu=webgpu), then every next step's address asks for it too", () => {
+    const first = new URL(stepHref(base, RUN));
+    first.searchParams.set("gpu", "webgpu");
+    const next = new URL(stepHref(first.toString(), advance(parseRun(first.search)!)!));
+    expect(next.searchParams.get("gpu"), "the next step's renderer").toBe("webgpu");
+  });
+
   const hrefCases = [
     { it: "the address has a share fragment and a leftover v", from: `${base}?v=old#seed=7`, run: { ...RUN, step: 4 }, expected: `${base}?bench=city&course=dam-spine&loop=k3x9q2&cycle=1&step=4&maps=strip,city,dam-spine,national-mall&keep=0&auto=0&loopultra=0&cycleultra=0&extended=1&loopepi=1` },
     {

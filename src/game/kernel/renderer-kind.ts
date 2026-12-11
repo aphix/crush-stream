@@ -3,7 +3,8 @@ type RendererKind = "webgl" | "webgpu";
 /** The power preference both renderers ask the browser's GPU for. */
 export const GPU_POWER_PREFERENCE = "high-performance";
 
-const GPU_PARAM = "gpu";
+/** The address's renderer choice (`?gpu=webgpu`); a bench loop carries it to every step. */
+export const GPU_PARAM = "gpu";
 const WEBGPU_VALUE = "webgpu";
 
 /** `webgpu` only when the page asks for it (`?gpu=webgpu`) and an adapter answered; everything else draws as the game always has. */
