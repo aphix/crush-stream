@@ -170,6 +170,7 @@ export function guardContact(self: AiCar, cars: readonly AiCar[], count: number,
   let flick = 0;
   for (let k = 0; k < cars.length; k++) {
     const o = cars[k]!;
+    if (GUARD_DEBUG.on && (self.id === GUARD_DEBUG.a || self.id === GUARD_DEBUG.b) && (o.id === GUARD_DEBUG.a || o.id === GUARD_DEBUG.b) && o.id !== self.id) console.log(`   S self ${self.id} o ${o.id} spared ${spare[o.id]} dist ${hypot2(o.x - self.x, o.z - self.z).toFixed(1)} gapOK ${hypot2(o.x - self.x, o.z - self.z) - (speed + hypot2(o.vx, o.vz)) * last < LON}`);
     if (o.id === self.id || spare[o.id] === 1) continue;
     // Past `count` are the police: a moving live one is the racer's to be rammed by; a dead or stopped one, like a dead car, is a wreck to steer round at speed, never a reason to brake (`soft`). So is a stopped or crawling racer (under `CRAWL`): it is driven round on the gas, never queued behind (owner: route round anything that holds you back and slam the gas).
     const ospeed = hypot2(o.vx, o.vz);
