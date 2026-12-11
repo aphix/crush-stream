@@ -11,7 +11,7 @@ import { BRAKE_SHARE, RaceBrain, copyDrive } from "./race-ai.ts";
 import { race, raced, summarize } from "./race-ai.test-util.ts";
 import { AI_DIFFICULTIES, AI_EVERY_SLICE, BRAKE_THROTTLE, BUST, GUARD_BRAKE_IDX, GUARD_LEAD_IDX, OFF_GAS_S, REVERSE_THROTTLE, SLIP_RECOVER, SLIP_WINDOW } from "./constants.ts";
 import { fieldAggression, mood } from "./ai-aggression.ts";
-import { Track } from "../world/track.ts";
+import { sampleAt, Track } from "../world/track.ts";
 import { parseTrack } from "../world/track-schema.ts";
 import { TRACKS } from "../world/tracks/index.ts";
 import { assertSameNumbers, DT } from "../vehicle/test-support.ts";
@@ -62,12 +62,13 @@ function hardMarks(track: Track): string[] {
  * and when the class tyres and pace met the wreck pass's stop speed and the guard's `ARM_CLOSING` brake (each pinned alone before; measured on their union): oval's car 0 (e0fc741b, c8d226fc) and stunt's car 0 (443c4b75, e94652a0) stand at the class pin, every other mark is new (oval car 1 at 300: 64cce7b1 class, cf384a57 traffic -> f6a0a853; rally car 0 at 300: 296d8819 class, 92fba2df traffic -> 48cf9133; stunt car 1 at 300: 9fafcd5b class, c7a0d647 traffic -> e9f6318d).
  * and when the racers were kept on the gas (a braking racer keeps `BRAKE_THROTTLE` of it, and one off it at a crawl for `OFF_GAS_S` backs out; a stopped racer is passed at speed, a boxed-in one pushes through, one a faster car or a cop closes on evades, one about to be busted drives on, one facing away from its line reverses toward it): every mark changes again, re-pinned from the run,
  * and when any car holding a racer under its clear-road speed became one to route round on a free line of its own (the nearest free lateral clear of every car ahead, no fixed lane slots), every lane holding a stopped car within the look-ahead counted as held and a blockade went for its biggest gap on the gas, and a car the guard drives round got a handbrake flick away from it instead of a brake: every mark changes again, re-pinned from the run,
- * and when a boxed-in racer (every line held) went for the biggest gap, the line farthest from every car, instead of the line fewest cars hold: oval's and rally's cars 2 to 7, and stunt's car 1 at 600 and cars 2 to 7, change (cars 0 and 1 start clear of the pack), re-pinned from the run.
+ * and when a boxed-in racer (every line held) went for the biggest gap, the line farthest from every car, instead of the line fewest cars hold: oval's and rally's cars 2 to 7, and stunt's car 1 at 600 and cars 2 to 7, change (cars 0 and 1 start clear of the pack), re-pinned from the run,
+ * and when a racer gave up a shortcut mouth with a racer on its tail, dropped a pass line it could not finish crossing a rival's lane on, and kept the side of a rival it was on: oval's and stunt's cars 0 and 1 at 600 and cars 2 to 7, and rally's cars 2 to 7, change (the rest stand), re-pinned from the run.
  */
 const HARD_MARKS: Record<string, string[]> = {
-  oval: ["d64e123c", "4b18316a", "9b12057", "90409f22", "a3e2d496", "af3d49bb", "9c0d47fb", "a024c86a", "6bad73ab", "e67b4e77", "819e73e4", "e2b877d5", "f01b60e6", "65724d90", "c3e4c5bf", "e0367637"],
-  rally: ["b02a1400", "2d6ffce4", "57cc8b08", "20f2c81c", "4d98fdf3", "5523e40d", "bc3bced0", "b969a9e6", "55d6be60", "1bda4200", "c5023bb0", "9a4811fb", "f8f04cd9", "b4d5ef44", "4c049e9a", "ae4cc8b4"],
-  stunt: ["8f7d22f1", "5e28301d", "8d6a481b", "19d9e185", "cd5f4822", "9b3fd66c", "706d589f", "a4c69b41", "d853aed4", "cf805f30", "b09569e6", "db604ea4", "13eff00b", "12597bf2", "758e7d3f", "5b0034dd"],
+  oval: ["d64e123c", "c691b5c9", "9b12057", "c0d18bed", "2800a8aa", "a0efbda4", "3849e912", "b71f6656", "c31fa879", "2ef72315", "c799edd4", "ab0dbe46", "8ef9ca94", "4737e093", "35ef8da1", "53cc5b04"],
+  rally: ["b02a1400", "2d6ffce4", "57cc8b08", "20f2c81c", "e244ffb8", "29b437b5", "3336b9f", "4aba48b5", "54bc3389", "6ea4f90e", "dc08f6dc", "3f7c054b", "7613ebb7", "fa6cd8e3", "58f9e7fd", "e9c7fd05"],
+  stunt: ["8f7d22f1", "6117276b", "8d6a481b", "c2303490", "ba2d8a1d", "e0486edc", "7db42e0f", "f7ea8aa1", "e988fb17", "36ff6892", "eac03215", "768da367", "649f7e86", "ebbde798", "4e05e7c3", "7310ef66"],
 };
 
 describe("given 8 clean AI cars (aggression 0) on the grid of the oval", () => {
@@ -409,12 +410,12 @@ describe("given a hard sedan brain flat out at the oval's sharpest bend (33 m/s 
 });
 
 describe("given a racer on the oval's back straight with a car 12 m ahead at 2.3 m left of the centre line and a faster car 10 m behind, whose yield nudge pushes the planned lane to the narrow (left) side", () => {
-  /** The lateral target (m, + = left) `line` picks for racer 0 doing 15 m/s with the blocker doing `blockerSpeed` m/s along the road (negative: oncoming). */
-  const chosen = (blockerSpeed: number): { want: number; room: number } => {
+  /** The lateral target (m, + = left) `line` picks for racer 0 doing 15 m/s with the blocker `gap` m ahead doing `blockerSpeed` m/s along the road (negative: oncoming). */
+  const chosen = (blockerSpeed: number, gap = 12): { want: number; room: number } => {
     const brain = new RaceBrain(oval, 3);
     brain["traits"][0] = { ...brain["traits"][0]!, side: 1 };
     const me = onRoad(oval, 0, s0, 0, 15);
-    const cars = [me, onRoad(oval, 1, s0 + 12, 2.3, blockerSpeed), onRoad(oval, 2, s0 - 10, 0, 25)];
+    const cars = [me, onRoad(oval, 1, s0 + gap, 2.3, blockerSpeed), onRoad(oval, 2, s0 - 10, 0, 25)];
     brain.think(me, cars, { next: 1, lap: 0 }, DT);
     return { want: brain["line"](me, brain["traits"][0]!, cars), room: pt.half - 1.4 };
   };
@@ -424,8 +425,8 @@ describe("given a racer on the oval's back straight with a car 12 m ahead at 2.3
       expect(Math.abs(want - 2.3) >= 3.3 - 1e-9 && Math.abs(want) <= room + 1e-9, `blocker doing ${speed} m/s: chose ${want.toFixed(2)} m, room ${room.toFixed(1)} m`).toBeTruthy();
     }
   });
-  it("when the blocker moves with it at 8 m/s, then the pass is unchanged: the side nearest the planned lane (left, with the nudge)", () => {
-    const { want, room } = chosen(8);
+  it("when the blocker 20 m ahead (room to swing across its lane before reaching it) moves with it at 8 m/s, then the pass is unchanged: the side nearest the planned lane (left, with the nudge)", () => {
+    const { want, room } = chosen(8, 20);
     expect(want > 5 && want <= room, `chose ${want.toFixed(2)} m, the left pass is about 5.4 m (room ${room.toFixed(1)} m)`).toBeTruthy();
   });
 });
@@ -683,12 +684,22 @@ describe("given a racer at 30 m/s on rally's loop short of a shortcut mouth whos
   });
 });
 
-describe("given a racer at 30 m/s on the oval's back straight, 25 m behind a rival in its own lane", () => {
+/** The first main-loop arc length (m) of `track` from which the road is straight for 120 m: where a pass has the room a row stages. */
+const flatS = ((): number => {
+  for (let s = 0; s < oval.length; s += 5) {
+    let straight = true;
+    for (let d = 0; d <= 120; d += 10) straight &&= Math.abs(oval.path.curv[sampleAt(oval.path, (s + d) % oval.length)]!) < 5e-4;
+    if (straight) return s;
+  }
+  throw new Error("the oval has no straight of 120 m");
+})();
+
+describe("given a racer at 30 m/s on a straight of the oval, 25 m behind a rival in its own lane", () => {
   /** Racer 0's follow speed after one think with the rival doing `speed` m/s (NaN: it is not following, it goes round). */
   const follow = (speed: number): number => {
     const brain = new RaceBrain(oval, 2);
-    const me = onRoad(oval, 0, s0, 0, 30);
-    brain.think(me, [me, onRoad(oval, 1, s0 + 25, 0, speed)], RACING, DT);
+    const me = onRoad(oval, 0, flatS, 0, 30);
+    brain.think(me, [me, onRoad(oval, 1, flatS + 25, 0, speed)], RACING, DT);
     return brain["planFollow"][0]!;
   };
 
@@ -698,13 +709,13 @@ describe("given a racer at 30 m/s on the oval's back straight, 25 m behind a riv
   });
 });
 
-describe("given a racer at 30 m/s on the oval's back straight, 40 m behind a rival doing 15 m/s in the middle of the road, whose own line is left of the rival", () => {
+describe("given a racer at 30 m/s on a straight of the oval, 40 m behind a rival doing 15 m/s in the middle of the road, whose own line is left of the rival", () => {
   /** The lateral (m, + left) racer 0 plans at `offset` m from the rival's lane, with both sides free. */
   const chosen = (offset: number): number => {
     const brain = new RaceBrain(oval, 2);
     brain["traits"][0] = { ...brain["traits"][0]!, side: 1 };
-    const me = onRoad(oval, 0, s0, offset, 30);
-    const cars = [me, onRoad(oval, 1, s0 + 40, 0, 15)];
+    const me = onRoad(oval, 0, flatS, offset, 30);
+    const cars = [me, onRoad(oval, 1, flatS + 40, 0, 15)];
     brain.think(me, cars, RACING, DT);
     return brain["line"](me, brain["traits"][0]!, cars);
   };
