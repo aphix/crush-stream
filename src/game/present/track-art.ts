@@ -87,6 +87,8 @@ export class TrackArt {
   private readonly backdropSpec: Backdrop | null;
   /** The running secret flash's stop (`reveal`), null when none runs. */
   private cancelFlash: (() => void) | null = null;
+  /** `release` has run: the art no longer holds the stage's look. */
+  private released = false;
   /** A guarded course's guards and VIP (`TrackJson.guards`), none on a course without. */
   readonly grounds: GroundsArt | null;
   /** The street names printed on the course's street signs' blades, none on a course without. */
@@ -311,9 +313,16 @@ export class TrackArt {
     if (this.debug) this.debug.group.visible = on;
   }
 
-  dispose(): void {
+  /** The art lets go of the stage: its flash stops and the stage takes the default day's look back. A disposal that waits (WebGPU, out a compile) releases when the art leaves, so it cannot recolour a stage the next course has lit since. */
+  release(): void {
+    if (this.released) return;
+    this.released = true;
     this.cancelFlash?.();
     this.stage.look(null);
+  }
+
+  dispose(): void {
+    this.release();
     this.grounds?.dispose();
     this.debug?.dispose();
     this.streetNames?.dispose();
