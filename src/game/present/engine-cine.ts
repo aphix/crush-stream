@@ -301,6 +301,8 @@ const _aim = new THREE.Vector3();
 const _taken = { n: 0, pts: [] as THREE.Vector3[] };
 /** The widest lens (deg) a held crash cam opens to when a moment's points (two drivers thrown together) are further apart than its own lens frames. */
 const WIDEN_MAX = 70;
+/** The lens opens (1/s) faster than the aim turns (`HOLD_AIM`): a beat 0.75 s ahead (`HIT_LEAD`) finds it fully open, where the aim's own rate left it 5 % short. */
+const WIDEN_RATE = 8;
 
 /**
  * What a held crash cam looks at `t` wall s in: the middle of what is happening now (the first hit until it has landed, each later
@@ -311,17 +313,19 @@ function holdAim(hold: CrashHold, at: THREE.Vector3, t: number, car: THREE.Vecto
   const l = hold.later;
   _taken.n = 0;
   _aim.set(0, 0, 0);
-  if (t < hold.hit) {
-    _aim.add(at);
-    _taken.pts[_taken.n++] = at;
-  }
+  const first = t < hold.hit;
+  if (first) _taken.pts[_taken.n++] = at;
+  let later = 0;
   for (let k = 0; k < l.n; k++) {
     if (t < l.from[k]! || t >= l.until[k]!) continue;
     _aim.add(l.at[k]!);
     _aim.y -= l.sink[k]! / 2;
     _taken.pts[_taken.n++] = l.at[k]!;
+    later++;
   }
-  return _taken.n ? _aim.divideScalar(_taken.n) : car;
+  // The hit before them stays in the frame (a point of the lens) but not in the aim's middle: it sat to one side of two drivers thrown from it and pulled the pair to the frame's other edge.
+  if (later > 0) return _aim.divideScalar(later);
+  return first ? _aim.copy(at) : car;
 }
 
 /**
@@ -514,11 +518,11 @@ export class CrashCam {
     if (cut < 0 || this.camReach[cut] === 0) return false;
     let fov = crashEye(camera.position, eyeT, this.camAt, this.camN, this.reduceMotion ? 0 : 1, this.camReach[cut]!);
     if (hold) {
-      // The lens opens (never past `WIDEN_MAX`) to keep every beat of the moment in the frame of the narrowest screen, eased like the aim.
+      // The lens opens (never past `WIDEN_MAX`) to keep every beat of the moment in the frame of the narrowest screen, eased at `WIDEN_RATE`.
       camera.lookAt(aim);
       let need = fov;
       for (let k = 0; k < _taken.n; k++) need = fovFor(camera.position, aim, _taken.pts[k]!, need);
-      this.widen += (Math.min(need, WIDEN_MAX) - fov - this.widen) * (this.widenSet ? 1 - Math.exp(-wallDt * HOLD_AIM) : 1);
+      this.widen += (Math.min(need, WIDEN_MAX) - fov - this.widen) * (this.widenSet ? 1 - Math.exp(-wallDt * WIDEN_RATE) : 1);
       this.widenSet = true;
       fov += Math.max(0, this.widen);
     }
