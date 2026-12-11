@@ -72,6 +72,11 @@ export function applyNodePatches(source: THREE.Material, node: NodeMaterial): vo
   for (let at = 0; at < patches.length; at++) patches[at]!.applyTo(node, source);
 }
 
+/** Whether any patch site gave `material` a node graph: those graphs read the instance scale and matrix (`node-parts.ts`) of an instanced mesh. */
+export function hasNodePatches(material: THREE.Material): boolean {
+  return nodePatches.has(material);
+}
+
 /** Whether `material` carries a GLSL compile hook no patch site installed: one the WebGPU path has no node form of, so it does nothing there. */
 export function hasUnportedHook(material: THREE.Material): boolean {
   return rawBeforePatch.has(material) || (material.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile && material.onBeforeCompile !== installedHooks.get(material));

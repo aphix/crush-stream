@@ -13,8 +13,22 @@ export function shaderRenderer(canvas: HTMLCanvasElement): WebGPURenderer {
   return renderer;
 }
 
-/** The WGSL of one material on one object, as the renderer would build it for the scene and camera. */
-export type BuiltShader = { vertex: string; fragment: string };
+/** The WGSL of one material on one object, as the renderer would build it for the scene and camera, and how many GPU vertex buffers that draw binds. */
+export type BuiltShader = { vertex: string; fragment: string; buffers: number };
+
+/** The vertex buffers `object` is drawn from under the build: each attribute the graph reads (the geometry's or a node's own: an instance matrix), once per buffer. */
+function vertexBuffers(builder: NodeBuilder, object: THREE.Mesh): number {
+  const read: unknown = Reflect.apply(Reflect.get(builder, "getAttributesArray"), builder, []);
+  if (!Array.isArray(read)) throw new Error("the node builder lists no attributes");
+  const buffers = new Set<unknown>();
+  for (const entry of read) {
+    const node: unknown = Reflect.get(entry, "node");
+    const own = typeof node === "object" && node !== null && Reflect.get(node, "attribute") ? Reflect.apply(Reflect.get(node, "getObjectAttribute"), node, [object]) : object.geometry.getAttribute(String(Reflect.get(entry, "name")));
+    if (own === undefined || own === null) continue;
+    buffers.add(own instanceof THREE.InterleavedBufferAttribute ? own.data : own);
+  }
+  return buffers.size;
+}
 
 /** The node builder the backend makes for `object` (three types the backend's factory loosely, so it is asked by name and checked). */
 function createBuilder(renderer: WebGPURenderer, object: THREE.Object3D): NodeBuilder {
@@ -42,7 +56,7 @@ export function buildShader(renderer: WebGPURenderer, object: THREE.Object3D, ma
   const context: unknown = builder.context;
   if (typeof context === "object" && context !== null) Reflect.set(context, "material", material);
   Reflect.apply(Reflect.get(builder, "build"), builder, []);
-  return { vertex: textOf(builder, "vertexShader"), fragment: textOf(builder, "fragmentShader") };
+  return { vertex: textOf(builder, "vertexShader"), fragment: textOf(builder, "fragmentShader"), buffers: object instanceof THREE.Mesh ? vertexBuffers(builder, object) : 0 };
 }
 
 /** The `@location` inputs of the vertex stage's entry point: the vertex attributes it reads. */

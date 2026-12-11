@@ -3,10 +3,11 @@ import * as THREE from "three";
 import { attribute, float, mrt, output, vec4 } from "three/tsl";
 import { MeshBasicNodeMaterial, RenderTarget, type Node, type WebGPURenderer } from "three/webgpu";
 import { element, stubBrowser } from "../engine/engine-headless.test-util.ts";
+import { MAT } from "../kernel/material-ids.ts";
+import { tagMaterial } from "../vehicle/material-class.ts";
+import { instanceScale } from "../vehicle/node-parts.ts";
 import { budgetedVelocity, budgetVelocityAttributes, dropsPreviousFrame } from "./velocity-nodes.ts";
 import { buildShader, shaderRenderer, uniformBuffers, vertexAttributes } from "./wgsl-build.test-util.ts";
-
-stubBrowser();
 
 /** WebGPU's default `maxVertexAttributes`. */
 const VERTEX_ATTRIBUTE_LIMIT = 16;
@@ -23,11 +24,12 @@ function instanced(attributes: number, instances: number, colour: boolean): THRE
   return mesh;
 }
 
-/** A node material that reads every one of `attributes` of the geometry `instanced` makes, as the game's tagged materials read theirs. */
-function readingAll(attributes: number): MeshBasicNodeMaterial {
+/** A node material that reads every one of `attributes` of the geometry `instanced` makes, as the game's tagged materials read theirs, and the instance's scale `scaleReads` times. */
+function readingAll(attributes: number, scaleReads = 0): MeshBasicNodeMaterial {
   const material = new MeshBasicNodeMaterial();
   let sum: Node<"float"> = float(0);
   for (let at = 1; at < attributes; at++) sum = sum.add(attribute(`extra${at}`, "float"));
+  for (let read = 0; read < scaleReads; read++) sum = sum.add(instanceScale().x);
   material.colorNode = vec4(sum, sum, sum, 1);
   return material;
 }
@@ -41,8 +43,8 @@ function velocityRenderer(budgeted: boolean): WebGPURenderer {
   return renderer;
 }
 
-function attributesOf(mesh: THREE.InstancedMesh, attributes: number, budgeted: boolean): number {
-  return vertexAttributes(buildShader(velocityRenderer(budgeted), mesh, readingAll(attributes)));
+function attributesOf(mesh: THREE.InstancedMesh, attributes: number, budgeted: boolean, scaleReads = 0): number {
+  return vertexAttributes(buildShader(velocityRenderer(budgeted), mesh, readingAll(attributes, scaleReads)));
 }
 
 describe("given an instanced mesh whose own attributes and the velocity pass's previous-frame matrices pass the 16 vertex attributes WebGPU allows", () => {
@@ -82,5 +84,26 @@ describe("given instanced meshes the budget has no reason to touch", () => {
   // mutation: sed -i 's/  if (!(object instanceof THREE.InstancedMesh)) return false;/  if (object.type === "") return false;/' src/game/present/velocity-nodes.ts
   it("when a plain mesh is asked, then it is not dropped", () => {
     expect(dropsPreviousFrame(new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial()))).toBe(false);
+  });
+});
+
+describe("given a patched instanced mesh, whose graph reads the instance's scale", () => {
+  const patched = (attributes: number): THREE.InstancedMesh => {
+    const mesh = instanced(attributes, MANY, true);
+    mesh.material = tagMaterial(new THREE.MeshStandardMaterial(), MAT.CONCRETE);
+    return mesh;
+  };
+
+  // mutation: sed -i 's/  return \[material\].flat().some(hasNodePatches);/  return false;/' src/game/vehicle/node-parts.ts
+  it("when it has five geometry attributes and a colour, then the velocity pass reads more than 16 inputs without the budget and at most 16 with it: the scale's four count", () => {
+    const mesh = patched(5);
+    expect(attributesOf(mesh, 5, false, 1), "without the budget").toBeGreaterThan(VERTEX_ATTRIBUTE_LIMIT);
+    expect(attributesOf(mesh, 5, true, 1), "with the budget").toBeLessThanOrEqual(VERTEX_ATTRIBUTE_LIMIT);
+  });
+
+  // mutation: sed -i 's/^export const instanceMatrix = once((): Node<"mat4"> => {/export const instanceMatrix = ((): Node<"mat4"> => {/' src/game/vehicle/node-parts.ts
+  it("when its graph reads the scale three times, then it reads as many inputs as when it reads it once: the instance matrix is one node", () => {
+    const mesh = instanced(3, MANY, false);
+    expect(attributesOf(mesh, 3, false, 3)).toBe(attributesOf(mesh, 3, false, 1));
   });
 });
