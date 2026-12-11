@@ -1192,7 +1192,8 @@ export class RaceBrain {
     let blockerAhead = Infinity;
     let blockerSide = 0;
     let blockerAlong = 0;
-    let blockerCrossing = false;
+    /** The blocker's speed across our way (m/s, + to our left) when it cuts across at speed; 0 when it does not. */
+    let blockerAcross = 0;
     let blockerFight = 0;
     let prey = -1;
     let preyAhead = Infinity;
@@ -1255,7 +1256,7 @@ export class RaceBrain {
         blockerAhead = ahead;
         blockerSide = predicted;
         blockerAlong = oAlong;
-        blockerCrossing = Math.abs(oAlong) < CRAWL && hypot2(o.vx, o.vz) >= CRAWL;
+        blockerAcross = Math.abs(oAlong) < CRAWL && hypot2(o.vx, o.vz) >= CRAWL ? o.vx * fz - o.vz * fx : 0;
       }
       // A faster racer or a live cop behind in our lane, closing so its zone reaches us within the guard's `HORIZON`: it is the one to evade.
       const catchUp = oAlong - along;
@@ -1327,8 +1328,9 @@ export class RaceBrain {
         this.cand[n++] = this.nearLat[k]! - FLANK_GAP;
         this.cand[n++] = this.nearLat[k]! + FLANK_GAP;
       }
-      // A rival is not crossed in front of: the line on a side is dropped when the lane change to that side's edge of its lane cannot finish before the car reaches it. Not a rival cutting across our way (it is out of the lane before we arrive): a careful driver still moves its line round it.
-      const rivalBlocks = blocker < this.racers && !blockerCrossing;
+      // A rival is not crossed in front of: the line on a side is dropped when the lane change to that side's edge of its lane cannot finish before the car reaches it. A rival cutting across our way leaves its side free (it is out of that lane before we arrive), so only the side it drives into is dropped.
+      const rivalBlocks = blocker < this.racers && blockerAcross === 0;
+      const crossesInto = blocker < this.racers ? blockerAcross : 0;
       const closeIn = driveAlong - blockerAlong;
       const reach = closeIn > CLOSING_MIN ? Math.max(0, blockerAhead - NOSE_GAP) / closeIn : Infinity;
       // Fewest holders first (none: free), then nearest the wanted line. A lane the blocker itself holds is no side at all.
@@ -1341,7 +1343,7 @@ export class RaceBrain {
         const side = c > oLat ? 1 : -1;
         // Seconds the lane change to this side's edge of the rival's lane takes; a side that cannot finish before the car reaches the rival is dropped.
         const swing = (side * (oLat + side * (LINE_W + 0.4) - lat)) / LANE_RATE;
-        if (rivalBlocks && swing > reach) continue;
+        if ((rivalBlocks || side * crossesInto > 0) && swing > reach) continue;
         const held = this.laneHeld(c, blocker, blockerAhead);
         // Met head-on, or on a car stopped or crawling (it closes at our whole speed, or most of it): round it on the side with more road beside it. The planned lane is no guide here: it carries the yield nudge for a faster car behind.
         // The side a car is on is kept (`SIDE_SWITCH_COST`) only where crossing takes over `SWITCH_TIGHT` of the time to reach the rival: with room to spare, the planned side wins.

@@ -190,6 +190,20 @@ describe("given a last-place racer doing 25 m/s on a straight, of 2 racers at th
   });
 });
 
+describe("given a hard racer doing 20 m/s on a straight with a rival 15 m ahead and 3.5 m to its right, crossing the road leftward at 5 m/s", () => {
+  it("when it plans its line, then it goes round the crosser behind it, on the right, not across the side the crosser is driving into", () => {
+    const p = road.pointAt(STRAIGHT_S + 15, { x: 0, y: 0, z: 0, tx: 0, tz: 1, half: 0 });
+    const yaw = Math.atan2(p.tz, -p.tx);
+    const crosser: AiCar = { ...blankAiCar(1), x: p.x - 3.5 * p.tz, z: p.z + 3.5 * p.tx, yaw, vx: Math.sin(yaw) * 5, vz: Math.cos(yaw) * 5, alive: true };
+    const brain = new RaceBrain(road, RACERS);
+    brain.setAggression(0, 0.2);
+    brain.setDifficulty(0, "hard");
+    const me = car(0, 0, 0, 20);
+    brain.think(me, [me, crosser], { ...RACE, place: RACERS }, DT);
+    expect(want(brain), "the planned line (m, + left)").toBeLessThan(0);
+  });
+});
+
 describe("given a racer doing 25 m/s 25 m short of the city course's first corner, a blind 90° bend", () => {
   const lineInto = (json: typeof city, traffic = true): number => {
     const track = new Track(json);
