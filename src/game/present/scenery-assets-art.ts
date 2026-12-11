@@ -140,9 +140,12 @@ function flatGeometry(): THREE.BufferGeometry {
 const mapsKey = (family: AssetFamily, full: boolean): string => `${family}${full ? "" : "-half"}`;
 const mapUrl = (family: AssetFamily, name: string): string => `${SCENERY_URL}${family}-${name}.webp`;
 
+/** Filtered like the atlases that replace it: WebGPU binds no sampler for a nearest-filtered texture, and the shader built around the stand-in must still read the atlas. */
 const standIn = once((): THREE.DataTexture => {
   const texture = new THREE.DataTexture(new Uint8Array(STAND_IN), 1, 1);
   texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = THREE.LinearFilter;
+  texture.magFilter = THREE.LinearFilter;
   texture.needsUpdate = true;
   return texture;
 });

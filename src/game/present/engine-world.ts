@@ -4,6 +4,7 @@ import { applyMarkMap } from "./engine-marks.ts";
 import { groundMaterial, groundMesh } from "../scenes/ground-stack.ts";
 import { tagSurface } from "./ultra/surface-tag.ts";
 import { MATERIAL_WET, tagMaterial } from "../vehicle/material-class.ts";
+import { WHEEL_SHADOW_LAYER } from "../vehicle/wheel-batch.ts";
 import { MAT } from "../kernel/material-ids.ts";
 import { ACORN_LAMP } from "../world/street-kit.ts";
 import { LAMP_POOL } from "./constants.ts";
@@ -412,6 +413,7 @@ export class WorldStage {
     dir.position.copy(DEFAULT_SUN_OFFSET);
     dir.castShadow = true;
     dir.shadow.camera.near = 2;
+    dir.shadow.camera.layers.enable(WHEEL_SHADOW_LAYER);
     this.sun = dir;
     this.fitShadow();
     scene.add(dir);

@@ -29,7 +29,10 @@ const CHANNEL: Partial<Record<SurfaceId, number>> = { dirt: 1, gravel: 1, sand: 
 /** Sandbox mark rect: the 48 m ground disc. */
 const SANDBOX = { minX: -48, minZ: -48, maxX: 48, maxZ: 48 } as const;
 
+/** Filtered like the mark map's target that replaces it in every ground graph: WebGPU binds no sampler for a nearest-filtered texture. */
 const blank = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+blank.minFilter = THREE.LinearFilter;
+blank.magFilter = THREE.LinearFilter;
 blank.needsUpdate = true;
 
 /** Shared by every material `applyMarkMap` patches; `uMarkRect` = the window (minX, minZ, 1/sizeX, 1/sizeZ). */
@@ -172,7 +175,8 @@ export class SkidMarks {
   private on = false;
   /** Offscreen stamp + fade draw, exposed so the boot warm-up can link their programs. */
   readonly scene = new THREE.Scene();
-  readonly camera = new THREE.Camera();
+  /** An orthographic camera, not a bare `Camera`: WebGPU's renderer calls `updateProjectionMatrix` on it. Every mark shader writes clip positions itself, so the camera's own matrices are not read. */
+  readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly geo = new THREE.InstancedBufferGeometry();
   private readonly pos: Float32Array;
   /** The scene of the one draw the WebGPU path wipes with, made when the first wipe asks (`makeWipeScene`). */

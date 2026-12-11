@@ -113,13 +113,14 @@ function noise(x: Node<"vec3">): Node<"float"> {
   return mix(mix(along(0, 0), along(1, 0), f.y), mix(along(0, 1), along(1, 1), f.y), f.z);
 }
 
-/** Mikkelsen's screen-space bump, `materialPerturbedNormal` of the GLSL: `slope` is the height's steps over one pixel right and down. */
-function perturbedNormal(surface: Node<"vec3">, slope: Node<"vec2">): Node<"vec3"> {
+/** Mikkelsen's screen-space bump, `materialPerturbedNormal` of the GLSL: `slope` is the height's steps over one pixel right and down. A front-side-only surface is never seen from behind, so it leaves out the fragment's facing (a built-in input beside the 16 interstage variables). */
+function perturbedNormal(surface: Node<"vec3">, slope: Node<"vec2">, frontOnly: boolean): Node<"vec3"> {
   const stepX = dFdx(positionView);
   const stepY = dFdy(positionView);
   const crossY = cross(stepY, surface);
   const crossX = cross(surface, stepX);
-  const determinant = dot(stepX, crossY).mul(faceDirection);
+  const unfaced = dot(stepX, crossY);
+  const determinant = frontOnly ? unfaced : unfaced.mul(faceDirection);
   const gradient = sign(determinant).mul(slope.x.mul(crossY).add(slope.y.mul(crossX)));
   return normalize(abs(determinant).mul(surface).sub(gradient));
 }
@@ -136,12 +137,12 @@ function frameNormal(q0: Node<"vec3">, q1: Node<"vec3">, st0: Node<"vec2">, st1:
 }
 
 /** How the source material is tagged, read off it: what three's cache key keeps apart (a normal map, the sides). Its family and wetness are read per material at draw time. */
-type Tag = { hasNormalMap: boolean; doubleSided: boolean };
+type Tag = { hasNormalMap: boolean; doubleSided: boolean; frontOnly: boolean };
 
 function tagOf(source: THREE.Material): Tag | null {
   const id: unknown = source.userData.materialClass;
   if (typeof id !== "number" || !(source instanceof THREE.MeshStandardMaterial)) return null;
-  return { hasNormalMap: source.normalMap !== null, doubleSided: source.side === THREE.DoubleSide };
+  return { hasNormalMap: source.normalMap !== null, doubleSided: source.side === THREE.DoubleSide, frontOnly: source.side === THREE.FrontSide };
 }
 
 /** The nodes every output of one tagged material reads: its family, the detail map's texel, the colour tint and the dry roughness. */
@@ -156,7 +157,8 @@ function surfaceGraph(tag: Tag) {
     const at = COLUMNS.indexOf(column);
     return k.tables.element(family.mul(SLOTS_PER_FAMILY).add(Math.floor(at / LANES.length)))[LANES[at % LANES.length]!];
   };
-  const point = positionGeometry.mul(objectScale);
+  // One varying, not the position and the instance matrix's four columns: the interstage limit is 16 locations.
+  const point = varying(positionGeometry.mul(objectScale));
   const objectAxis = abs(normalGeometry);
   const plane = select(objectAxis.x.greaterThan(max(objectAxis.y, objectAxis.z)), point.zy, select(objectAxis.y.greaterThan(objectAxis.z), point.xz, point.xy));
   const detailUv = plane.div(pick("tile"));
@@ -198,7 +200,7 @@ function surfaceNormal(graph: SurfaceGraph, tag: Tag): Node<"vec3"> {
   const q1 = dFdy(positionView);
   const fade = float(1).sub(smoothstep(SURFACE_CONSTANTS.grainFadeFrom, SURFACE_CONSTANTS.grainFadeTo, length(q0).mul(freq)));
   const height = noise(graph.point.mul(freq)).mul(pick("slope")).mul(k.strength).div(freq).mul(fade);
-  const bumped = perturbedNormal(before, vec2(dFdx(height), dFdy(height)));
+  const bumped = perturbedNormal(before, vec2(dFdx(height), dFdy(height)), tag.frontOnly);
   const tilt = graph.detail.rg.mul(2).sub(1).mul(pick("normal")).mul(k.strength);
   const tangentNormal = vec3(tilt, sqrt(max(float(1).sub(dot(tilt, tilt)), MIN_TANGENT_Z)));
   const grained = normalize(frameNormal(q0, q1, graph.detailDx, graph.detailDy, bumped, tangentNormal));

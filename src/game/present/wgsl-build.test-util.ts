@@ -1,5 +1,8 @@
 import * as THREE from "three";
-import { NodeBuilder, WebGPURenderer, type NodeMaterial } from "three/webgpu";
+import { color, densityFogFactor, fog, mrt, output, rangeFogFactor } from "three/tsl";
+import { NodeBuilder, RenderTarget, WebGPURenderer, type NodeMaterial } from "three/webgpu";
+import { element } from "../engine/engine-headless.test-util.ts";
+import { budgetedVelocity, budgetVelocityAttributes } from "./velocity-nodes.ts";
 
 /** A device that has no features and the default limits: enough for the node builder to write WGSL. */
 const STUB_DEVICE = { features: new Set<string>(), limits: { maxUniformBufferBindingSize: 65536, maxVertexAttributes: 16, maxVertexBuffers: 8 } };
@@ -46,13 +49,30 @@ function textOf(builder: NodeBuilder, key: string): string {
   return text;
 }
 
-/** Builds `material` for `object` seen by `camera` in `scene` (the renderer's current MRT, if any, applies) and returns both stages' WGSL. */
+/** The scene's lights and fog as the renderer hands them to a node builder (`NodeManager._createNodeBuilder`): without them a built shader leaves out the lighting's and the fog's varyings. */
+function litBy(renderer: WebGPURenderer, builder: NodeBuilder, scene: THREE.Scene): void {
+  const lights: THREE.Light[] = [];
+  scene.traverse((object) => {
+    if (object instanceof THREE.Light) lights.push(object);
+  });
+  if (lights.length > 0) {
+    const node = renderer.lighting.getNode(scene);
+    node.setLights(lights);
+    Reflect.set(builder, "lightsNode", node);
+  }
+  const { fog: sceneFog } = scene;
+  if (sceneFog instanceof THREE.FogExp2) Reflect.set(builder, "fogNode", fog(color(sceneFog.color), densityFogFactor(sceneFog.density)));
+  else if (sceneFog instanceof THREE.Fog) Reflect.set(builder, "fogNode", fog(color(sceneFog.color), rangeFogFactor(sceneFog.near, sceneFog.far)));
+}
+
+/** Builds `material` for `object` seen by `camera` in `scene` (the renderer's current MRT, if any, applies, and so do the scene's lights and fog) and returns both stages' WGSL. */
 export function buildShader(renderer: WebGPURenderer, object: THREE.Object3D, material: NodeMaterial, scene: THREE.Scene = new THREE.Scene(), camera: THREE.Camera = new THREE.PerspectiveCamera()): BuiltShader {
   const builder = createBuilder(renderer, object);
   renderer.debug.onNodeBuilderCreated?.(builder, object);
   Reflect.set(builder, "scene", scene);
   Reflect.set(builder, "material", material);
   Reflect.set(builder, "camera", camera);
+  litBy(renderer, builder, scene);
   const context: unknown = builder.context;
   if (typeof context === "object" && context !== null) Reflect.set(context, "material", material);
   Reflect.apply(Reflect.get(builder, "build"), builder, []);
@@ -68,4 +88,39 @@ export function vertexAttributes(shader: BuiltShader): number {
 /** The uniform buffers one stage binds. */
 export function uniformBuffers(wgsl: string): number {
   return wgsl.match(/var<uniform>/g)?.length ?? 0;
+}
+
+/** The interstage locations a built shader uses: the vertex stage's outputs and the fragment stage's inputs, its front-facing built-in counted as one (WebGPU allows 16 of each). */
+export function interstage(shader: BuiltShader): { outputs: number; inputs: number } {
+  const outputs = /struct VaryingsStruct \{(.*?)\};/s.exec(shader.vertex)?.[1] ?? "";
+  const inputs = /fn main\((.*?)\)\s*->/s.exec(shader.fragment)?.[1] ?? "";
+  return { outputs: outputs.match(/@location\(/g)?.length ?? 0, inputs: (inputs.match(/@location\(/g)?.length ?? 0) + (inputs.includes("front_facing") ? 1 : 0) };
+}
+
+/** The texture reads of one stage: the samplers it declares, and the texels it loads one by one (how a texture with no sampler is read: WebGPU gives a nearest-filtered texture none). */
+export function textureReads(wgsl: string): { samplers: number; loads: number } {
+  return { samplers: wgsl.match(/var \w+_sampler : sampler/g)?.length ?? 0, loads: wgsl.match(/textureLoad\(/g)?.length ?? 0 };
+}
+
+/** The renderer of the upscaler's scene pass, drawing a colour and a velocity target, with the velocity budget the game installs unless `budgeted` is false. */
+export function upscalerRenderer(budgeted = true): WebGPURenderer {
+  const renderer = shaderRenderer(element());
+  const target = new RenderTarget(4, 4, { count: 2 });
+  target.textures[0]!.name = "output";
+  target.textures[1]!.name = "velocity";
+  Reflect.set(renderer, "_renderTarget", target);
+  renderer.setMRT(mrt({ output, velocity: budgetedVelocity() }));
+  if (budgeted) budgetVelocityAttributes(renderer);
+  return renderer;
+}
+
+/** A scene lit as the game's is, for shaders whose shadow and fog varyings count against the interstage limit: a shadow-casting sun and exponential fog, with `renderer`'s shadows on. */
+export function litScene(renderer: WebGPURenderer): THREE.Scene {
+  renderer.shadowMap.enabled = true;
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x12141a, 0.008);
+  const sun = new THREE.DirectionalLight(0xffffff, 1);
+  sun.castShadow = true;
+  scene.add(sun);
+  return scene;
 }

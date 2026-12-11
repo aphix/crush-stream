@@ -1,8 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { uniform } from "three/tsl";
-import { MeshBasicNodeMaterial, MeshStandardNodeMaterial, NodeFrame } from "three/webgpu";
-import { stubBrowser } from "../engine/engine-headless.test-util.ts";
+import { MeshBasicNodeMaterial, MeshStandardNodeMaterial, NodeFrame, NodeMaterial } from "three/webgpu";
+import { element, stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { must } from "../kernel/must.test-util.ts";
 import { PREFAB } from "../world/constants.ts";
 import { ASSET_FAMILIES } from "../world/scenery-assets/index.ts";
@@ -13,8 +13,10 @@ import { provideNodePatches } from "./node-patches.ts";
 import { FACADE_LAYERS, facadeDepth, makeFacadeMaterials, type FacadeStyle } from "./facades.ts";
 import { INTERIOR_GLOW_NODE_PATCH, INTERIOR_SOLID_NODE_PATCH } from "./interiors/interior-art.ts";
 import { plainMaterials } from "./prefab-materials.test-util.ts";
-import { assetParts, makeAssetMaterials } from "./scenery-assets-art.ts";
+import { ASSET_FIT, ASSET_RECT, assetParts, makeAssetMaterials } from "./scenery-assets-art.ts";
 import { ATLAS } from "./scenery-atlas/index.ts";
+import { installNodePatches } from "./webgpu-boot.ts";
+import { buildShader, shaderRenderer, textureReads } from "./wgsl-build.test-util.ts";
 
 stubBrowser();
 
@@ -44,6 +46,15 @@ describe("given each building style's material on the WebGPU path", () => {
       expect(node.normalMap, `${style}: stock normal map dropped`).toBeNull();
       expect(node.normalNode, `${style}: layered normal`).not.toBeNull();
       expect(wraps(node, "setupDiffuseColor"), `${style}: colour`).toBe(true);
+    }
+  });
+
+  // mutation: sed -i '/^  tex.m[a-z]*Filter = /s/Linear/Nearest/' src/game/present/facades.ts
+  it("when its source material is made, then the maps it wears for three's shader paths are filtered, not nearest: WebGPU binds no sampler for a nearest one", () => {
+    const material = makeFacadeMaterials()[styles[0]!];
+    for (const map of [material.map, material.emissiveMap]) {
+      must(map, "a map");
+      expect(map.minFilter === THREE.NearestFilter && map.magFilter === THREE.NearestFilter, "nearest on both").toBe(false);
     }
   });
 
@@ -135,5 +146,21 @@ describe("given the scenery assets' materials on the WebGPU path", () => {
     const node = patched(material);
     expect(wraps(node, "setupDiffuseColor"), "colour by layer").toBe(true);
     expect(node.normalNode, "normal by layer").not.toBeNull();
+  });
+
+  // mutation: sed -i '/^  texture.m[a-z]*Filter = /s/Linear/Nearest/' src/game/present/scenery-assets-art.ts
+  it("when a family's sprite is built before its atlas has loaded, then its colour and relief are read through samplers, as the atlas will be: no texel is read one by one, since a stand-in with no sampler would leave the shader built around it without the atlas's", () => {
+    const renderer = shaderRenderer(element());
+    installNodePatches(renderer.library);
+    const part = assetParts(PREFAB.assetCross, ASSET_FAMILIES[0], REAL)[0];
+    must(part, "the cross has a part");
+    const geometry = part.geometry.clone();
+    geometry.setAttribute(ASSET_RECT, new THREE.InstancedBufferAttribute(new Float32Array(4), 4));
+    geometry.setAttribute(ASSET_FIT, new THREE.InstancedBufferAttribute(new Float32Array(2), 2));
+    const node = renderer.library.fromMaterial(part.material);
+    must(node instanceof NodeMaterial, "a node material");
+    const reads = textureReads(buildShader(renderer, new THREE.InstancedMesh(geometry, part.material, 1), node).fragment);
+    expect(reads.loads, "texels read one by one").toBe(0);
+    expect(reads.samplers, "samplers").toBeGreaterThanOrEqual(2);
   });
 });

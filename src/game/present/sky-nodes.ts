@@ -149,6 +149,8 @@ function strip(u: SkyUniforms, map: TextureNode, d: Node<"vec3">, el: Node<"floa
 function skyDomeMaterial(source: THREE.ShaderMaterial): NodeMaterial {
   const u = uniformsOf(source);
   const placeholder = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+  placeholder.minFilter = THREE.LinearFilter;
+  placeholder.magFilter = THREE.LinearFilter;
   placeholder.needsUpdate = true;
   const map = texture(placeholder);
   map.onRenderUpdate(() => {

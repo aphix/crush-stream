@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
-import { mrt, output } from "three/tsl";
-import { MeshBasicNodeMaterial, NodeMaterial, RenderTarget, type WebGPURenderer } from "three/webgpu";
+import { MeshBasicNodeMaterial, NodeMaterial } from "three/webgpu";
 import { element, stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { must } from "../kernel/must.test-util.ts";
 import { compileHooks } from "../vehicle/car-detail-map.test-util.ts";
@@ -10,8 +9,7 @@ import { FAR_DEPTH, SkyDome } from "./sky-dome.ts";
 import { provideNodePatches } from "./node-patches.ts";
 import { nodeFormOf } from "./shader-port.ts";
 import { installNodePatches } from "./webgpu-boot.ts";
-import { budgetedVelocity } from "./velocity-nodes.ts";
-import { buildShader, shaderRenderer, uniformBuffers, vertexAttributes } from "./wgsl-build.test-util.ts";
+import { buildShader, shaderRenderer, textureReads, uniformBuffers, upscalerRenderer, vertexAttributes } from "./wgsl-build.test-util.ts";
 
 stubBrowser();
 provideNodePatches();
@@ -33,17 +31,6 @@ function domeNodes(): { dome: SkyDome; material: NodeMaterial } {
   const material = nodeFormOf(materialOf(dome.mesh));
   must(material instanceof NodeMaterial, "the dome has a node form");
   return { dome, material };
-}
-
-/** The renderer of the upscaler's scene pass: a colour and a velocity target, named as the pass names them. */
-function scenePassRenderer(): WebGPURenderer {
-  const renderer = shaderRenderer(element());
-  const target = new RenderTarget(4, 4, { count: 2 });
-  target.textures[0]!.name = "output";
-  target.textures[1]!.name = "velocity";
-  Reflect.set(renderer, "_renderTarget", target);
-  renderer.setMRT(mrt({ output, velocity: budgetedVelocity() }));
-  return renderer;
 }
 
 describe("given the sky dome on the WebGPU path", () => {
@@ -78,16 +65,24 @@ describe("given the sky dome on the WebGPU path", () => {
     expect(buildShader(shaderRenderer(element()), dome.mesh, material).fragment).toContain(BEARING);
   });
 
+  // mutation: sed -i '/^  placeholder.m[a-z]*Filter = /s/Linear/Nearest/' src/game/present/sky-nodes.ts
+  it("when its fragment stage is built before a sky picture is held, then the picture is read through a sampler, as the picture will be: a stand-in with none would shift the shader's bindings under it", () => {
+    const { dome, material } = domeNodes();
+    const reads = textureReads(buildShader(shaderRenderer(element()), dome.mesh, material).fragment);
+    expect(reads.loads, "texels read one by one").toBe(0);
+    expect(reads.samplers, "samplers").toBeGreaterThanOrEqual(1);
+  });
+
   // mutation: sed -i 's/  material.colorNode = fragment();/  material.fragmentNode = fragment();/' src/game/present/sky-nodes.ts
   it("when its fragment stage is built into the scene pass's colour and velocity targets, then it writes both: a pipeline with two targets and one output is invalid", () => {
     const { dome, material } = domeNodes();
-    expect(buildShader(scenePassRenderer(), dome.mesh, material).fragment).toMatch(/@location\( 1 \) m1 : vec4<f32>/);
+    expect(buildShader(upscalerRenderer(false), dome.mesh, material).fragment).toMatch(/@location\( 1 \) m1 : vec4<f32>/);
   });
 
   // mutation: sed -i 's/    if (builder.object.name === SKY_DOME_NAME) return this.turnOnly();//' src/game/present/velocity-nodes.ts
   it("when its velocity is built, then it reads no previous position: only the camera's turn moves a point at infinity", () => {
     const { dome, material } = domeNodes();
-    expect(buildShader(scenePassRenderer(), dome.mesh, material).fragment).not.toContain("positionPrevious");
+    expect(buildShader(upscalerRenderer(false), dome.mesh, material).fragment).not.toContain("positionPrevious");
   });
 
   // mutation: sed -i '/^    const ported = nodeFormOf(material);/,/^    if (ported !== null) return ported;/d' src/game/present/webgpu-boot.ts
