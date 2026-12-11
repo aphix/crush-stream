@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { canvasTexture } from "./lab-art.ts";
 import { BOX_POSE_FLOATS, type BoxPlacement } from "./ragdoll-boxes.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
+import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
 import { MAT } from "../kernel/material-ids.ts";
 
 const CARDBOARD_TEXTURE_PX = 256;
@@ -17,7 +18,9 @@ const FIBRE_STRIDE = { x: 53, y: 97 } as const;
 const CORRUGATION_PITCH_PX = 8;
 const TAPE = { left: 114, width: 28 } as const;
 /** The texture covers this many metres of cardboard each way before it repeats. */
-const CARDBOARD_TILE_METRES = 1;
+export const CARDBOARD_TILE_METRES = 1;
+/** The WebGPU half of `tileTexturePerMetre` (`present/cardboard-nodes.ts`). */
+export const CARDBOARD_TILE_NODE_PATCH = new NodePatch("cardboard-tiled");
 
 /** Kraft board: fibre streaks and corrugation lines, a strip of tape down the middle, a few printed marks. */
 function paintCardboard(context: CanvasRenderingContext2D): void {
@@ -48,19 +51,22 @@ function paintCardboard(context: CanvasRenderingContext2D): void {
  * `CARDBOARD_TILE_METRES`, centred on the face (the tape runs down the middle of every face at any size).
  */
 function tileTexturePerMetre(material: THREE.MeshStandardMaterial): void {
-  material.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader.replace(
-      "#include <uv_vertex>",
-      /* glsl */ `#include <uv_vertex>
+  patchMaterial(material, {
+    glsl: (shader) => {
+      shader.vertexShader = shader.vertexShader.replace(
+        "#include <uv_vertex>",
+        /* glsl */ `#include <uv_vertex>
 #ifdef USE_INSTANCING
   vec3 boxMetres = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
   vec3 faceAxis = abs(normal);
   vec2 faceMetres = faceAxis.x > 0.5 ? boxMetres.zy : (faceAxis.y > 0.5 ? boxMetres.xz : boxMetres.xy);
   vMapUv = (vMapUv - 0.5) * faceMetres / ${CARDBOARD_TILE_METRES.toFixed(4)} + 0.5;
 #endif`,
-    );
-  };
-  material.customProgramCacheKey = () => `cardboard-tiled-${CARDBOARD_TILE_METRES}`;
+      );
+    },
+    key: () => `cardboard-tiled-${CARDBOARD_TILE_METRES}`,
+    node: CARDBOARD_TILE_NODE_PATCH,
+  });
   material.needsUpdate = true;
 }
 

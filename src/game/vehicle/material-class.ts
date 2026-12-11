@@ -1,6 +1,10 @@
 import * as THREE from "three";
 import { glslFloat, perturbedNormalGlsl } from "./car-finish.ts";
 import { MAT, MATERIALS, type MaterialFamily, type MaterialId } from "../kernel/material-ids.ts";
+import { NodePatch, patchMaterial } from "./material-seam.ts";
+
+/** The WebGPU half of `tagMaterial` (`vehicle/material-class-nodes.ts`). */
+export const SURFACE_NODE_PATCH = new NodePatch("material-class");
 
 /**
  * The material classes the drawn world is tagged with. A class sets how much of the environment's reflection a surface keeps
@@ -231,33 +235,32 @@ if (materialClass != int(materialId + 0.5)) normal = normalize(mix(nonPerturbedN
  * Tag every lit world material, or the untagged ones link a program of their own.
  */
 export function tagMaterial<T extends THREE.MeshStandardMaterial>(material: T, id: MaterialId, wetShare = 1): T {
-  const previousHook = material.onBeforeCompile;
-  const previousKey = material.customProgramCacheKey;
   const materialId = { value: MATERIALS[id][1] as number };
   const materialWetShare = { value: wetShare };
   material.userData.materialClass = id;
   material.userData.wetShare = wetShare;
-  material.onBeforeCompile = (shader, renderer) => {
-    previousHook.call(material, shader, renderer);
-    shader.uniforms.materialId = materialId;
-    shader.uniforms.materialWetShare = materialWetShare;
-    shader.uniforms.materialGrain = MATERIAL_GRAIN;
-    shader.uniforms.materialDetailReady = MATERIAL_DETAIL_READY;
-    shader.uniforms.materialStrength = MATERIAL_STRENGTH;
-    shader.uniforms.materialDetailMap = MATERIAL_DETAIL;
-    shader.uniforms.materialWet = MATERIAL_WET;
-    shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", `#include <common>${MATERIAL_VERTEX_PARS}`)
-      .replace("#include <begin_vertex>", `#include <begin_vertex>\nvMaterialAttribute = ${MATERIAL_ATTRIBUTE};${MATERIAL_VERTEX_POINT}`);
-    shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", `#include <common>${MATERIAL_FRAGMENT_PARS}`)
-      .replace("#include <color_fragment>", `#include <color_fragment>${MATERIAL_COLOR_FRAGMENT}`)
-      .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>${MATERIAL_ROUGHNESS_FRAGMENT}`)
-      .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>${MATERIAL_NORMAL_FRAGMENT}`)
-      .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\nreflectedLight.directSpecular *= materialSpecular(MATERIAL_DIRECT[materialClass]);\nreflectedLight.indirectSpecular *= materialSpecular(worldEnvShare(MATERIAL_ENV[materialClass], roughnessFactor, materialWetK));");
-  };
-  material.customProgramCacheKey = () => `${previousKey.call(material)}|surf`;
-  return material;
+  return patchMaterial(material, {
+    glsl: (shader) => {
+      shader.uniforms.materialId = materialId;
+      shader.uniforms.materialWetShare = materialWetShare;
+      shader.uniforms.materialGrain = MATERIAL_GRAIN;
+      shader.uniforms.materialDetailReady = MATERIAL_DETAIL_READY;
+      shader.uniforms.materialStrength = MATERIAL_STRENGTH;
+      shader.uniforms.materialDetailMap = MATERIAL_DETAIL;
+      shader.uniforms.materialWet = MATERIAL_WET;
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", `#include <common>${MATERIAL_VERTEX_PARS}`)
+        .replace("#include <begin_vertex>", `#include <begin_vertex>\nvMaterialAttribute = ${MATERIAL_ATTRIBUTE};${MATERIAL_VERTEX_POINT}`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", `#include <common>${MATERIAL_FRAGMENT_PARS}`)
+        .replace("#include <color_fragment>", `#include <color_fragment>${MATERIAL_COLOR_FRAGMENT}`)
+        .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>${MATERIAL_ROUGHNESS_FRAGMENT}`)
+        .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>${MATERIAL_NORMAL_FRAGMENT}`)
+        .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\nreflectedLight.directSpecular *= materialSpecular(MATERIAL_DIRECT[materialClass]);\nreflectedLight.indirectSpecular *= materialSpecular(worldEnvShare(MATERIAL_ENV[materialClass], roughnessFactor, materialWetK));");
+    },
+    key: (previous) => `${previous()}|surf`,
+    node: SURFACE_NODE_PATCH,
+  });
 }
 
 function isMaterialClass(value: unknown): value is MaterialId {
