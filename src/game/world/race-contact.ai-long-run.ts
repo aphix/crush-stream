@@ -24,3 +24,23 @@ for (const difficulty of AI_DIFFICULTIES.slice(1)) {
     }
   });
 }
+
+/** Two long fields at aggression 0: the figure-8 (its crossing, 11 racers, 7 laps) and the oval (a single loop, 8 laps), where a contact that grows late in a race shows. */
+const LONG_FIELDS = [
+  { course: "figure-8", racers: 11, laps: 7 },
+  { course: "oval", racers: 8, laps: 8 },
+] as const;
+
+for (const difficulty of AI_DIFFICULTIES.slice(1)) {
+  describe(`given every rival at aggression 0 on the figure-8 (11 racers, 7 laps) and the oval (8 laps), at ${difficulty} AI, racing as the brains decide (the kinematic race)`, () => {
+    for (const { course, racers, laps } of LONG_FIELDS) {
+      it(`when ${racers} race ${laps} laps of the ${course} course, then no racer drives into another car`, (t) => {
+        const track = COURSES.find((c) => c.id === course)!;
+        const r = kinematicContacts(track, racers, 0, laps, difficulty);
+        t.annotate(`${course}: ${r.touches.length} contacts, ${r.hits.length} racer-initiated, finished ${r.finished}/${racers}`);
+        expect(r.finished, "every car finished: the field raced").toBe(racers);
+        expect(r.hits).toHaveLength(0);
+      });
+    }
+  });
+}

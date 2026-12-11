@@ -653,3 +653,64 @@ describe("given a racer stopped on the oval's back straight with its nose turned
     expect(forwardAt >= 0 && !recovered, `forward at step ${forwardAt}, backed out ${recovered}`).toBeTruthy();
   });
 });
+
+const rally = new Track(TRACKS.find((j) => parseTrack(j).id === "rally")!);
+
+describe("given a racer at 30 m/s on rally's loop short of a shortcut mouth whose coin for it is heads", () => {
+  /** The route racer 0 plans after one think `short` m before the mouth, with a rival at the same 30 m/s `behind` m back in its lane (none: -1); -1 is the loop. */
+  const entry = (short: number, behind: number): number => {
+    const brain = new RaceBrain(rally, 2);
+    let lap = 0;
+    while (!brain["takes"](0, lap, 0)) lap++;
+    const wrap = (s: number): number => (s + rally.length) % rally.length;
+    const s = wrap(brain["mouthS"][0]! - short);
+    const me = onRoad(rally, 0, s, 0, 30);
+    const cars = behind < 0 ? [me] : [me, onRoad(rally, 1, wrap(s - behind), 0, 30)];
+    brain.think(me, cars, { next: (rally.shortcuts[0]!.from + 1) % rally.gates.length, lap }, DT);
+    return brain["entry"];
+  };
+
+  it("when it is 80 m short of the mouth (the car brakes for it from here) or 30 m short (the coin is tossed), then with no rival it takes the shortcut", () => {
+    expect(entry(80, -1), "80 m short").toBe(0);
+    expect(entry(30, -1), "30 m short").toBe(0);
+  });
+
+  it("when a rival 15 m behind it would be cut across by its braking turn-in, then it keeps the loop at 80 m and at 30 m short; with the rival 60 m behind (over a second of its speed) it takes the shortcut", () => {
+    expect(entry(80, 15), "80 m short, rival 15 m back").toBe(-1);
+    expect(entry(30, 15), "30 m short, rival 15 m back").toBe(-1);
+    expect(entry(80, 60), "80 m short, rival 60 m back").toBe(0);
+    expect(entry(30, 60), "30 m short, rival 60 m back").toBe(0);
+  });
+});
+
+describe("given a racer at 30 m/s on the oval's back straight, 25 m behind a rival in its own lane", () => {
+  /** Racer 0's follow speed after one think with the rival doing `speed` m/s (NaN: it is not following, it goes round). */
+  const follow = (speed: number): number => {
+    const brain = new RaceBrain(oval, 2);
+    const me = onRoad(oval, 0, s0, 0, 30);
+    brain.think(me, [me, onRoad(oval, 1, s0 + 25, 0, speed)], RACING, DT);
+    return brain["planFollow"][0]!;
+  };
+
+  it("when the rival does 5 m/s, so the car reaches it in 0.76 s and a lane change clear of its lane takes 0.88 s, then it follows the rival instead of swinging across its tail; at 15 m/s (1.27 s to reach it) it goes round", () => {
+    expect(Number.isNaN(follow(5)), `follow speed ${follow(5)}`).toBe(false);
+    expect(Number.isNaN(follow(15)), `follow speed ${follow(15)}`).toBe(true);
+  });
+});
+
+describe("given a racer at 30 m/s on the oval's back straight, 40 m behind a rival doing 15 m/s in the middle of the road, whose own line is left of the rival", () => {
+  /** The lateral (m, + left) racer 0 plans at `offset` m from the rival's lane, with both sides free. */
+  const chosen = (offset: number): number => {
+    const brain = new RaceBrain(oval, 2);
+    brain["traits"][0] = { ...brain["traits"][0]!, side: 1 };
+    const me = onRoad(oval, 0, s0, offset, 30);
+    const cars = [me, onRoad(oval, 1, s0 + 40, 0, 15)];
+    brain.think(me, cars, RACING, DT);
+    return brain["line"](me, brain["traits"][0]!, cars);
+  };
+
+  it("when it is 2 m right of the rival's lane, then it passes on the right and does not swap to the left of the rival, though its own line is there; from 2 m left it passes on the left", () => {
+    expect(chosen(-2), "from the right").toBeLessThan(-2);
+    expect(chosen(2), "from the left").toBeGreaterThan(2);
+  });
+});
