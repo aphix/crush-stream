@@ -1278,7 +1278,7 @@ export class RaceBrain {
         // Every line held: the biggest gap (owner: "gas it towards the biggest gap, preferably in the right direction"), pushing through the
         // traffic that holds it (spared from the guard); a rival is still the guard's business.
         if (bestHeld > 0) {
-          best = this.biggestGap(n, oLat, blocker, blockerAhead, room, want, blockerAlong < CRAWL);
+          best = this.biggestGap(n, oLat, blocker, blockerAhead, room, want, blockerAlong < CRAWL, lat, rivalBlocks ? reach : Infinity);
           this.laneHeld(best, blocker, blockerAhead, true);
         }
         want = best;
@@ -1292,9 +1292,10 @@ export class RaceBrain {
   /**
    * Of the lane candidates (`cand`, `n` of them) and the midpoint between every two cars in the blocker's window, the line farthest
    * from every car (the biggest gap), none within a lane of the blocker at `oLat`; ties to the one nearest `want`, on the side
-   * with more road beside a stopped or oncoming blocker (`aside`). One candidate always qualifies: the caller's pick did.
+   * with more road beside a stopped or oncoming blocker (`aside`); a line the car at `lat` cannot reach across the blocker's lane within
+   * `reach` seconds is skipped, as the caller skips it (`reach` Infinity: no rival to cross in front of). One candidate always qualifies: the caller's pick did.
    */
-  private biggestGap(n: number, oLat: number, blocker: number, blockerAhead: number, room: number, want: number, aside: boolean): number {
+  private biggestGap(n: number, oLat: number, blocker: number, blockerAhead: number, room: number, want: number, aside: boolean, lat: number, reach: number): number {
     let best = Number.NaN;
     let bestClear = -1;
     let bestCost = Infinity;
@@ -1306,6 +1307,8 @@ export class RaceBrain {
         const c = clamp(k < 0 ? this.cand[n + k]! : (this.nearLat[k]! + this.nearLat[j]!) / 2, -room, room);
         let clear = Math.abs(c - oLat);
         if (clear < LINE_W + 0.4) continue;
+        const side = c > oLat ? 1 : -1;
+        if ((side * (oLat + side * (LINE_W + 0.4) - lat)) / LANE_RATE > reach) continue;
         for (let m = 0; m < this.nearCount; m++) {
           if (this.nearId[m] === blocker || this.nearAhead[m]! >= blockerAhead + HELD_BEYOND) continue;
           clear = Math.min(clear, Math.abs(c - this.nearLat[m]!));

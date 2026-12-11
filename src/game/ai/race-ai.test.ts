@@ -63,7 +63,7 @@ function hardMarks(track: Track): string[] {
  * and when the racers were kept on the gas (a braking racer keeps `BRAKE_THROTTLE` of it, and one off it at a crawl for `OFF_GAS_S` backs out; a stopped racer is passed at speed, a boxed-in one pushes through, one a faster car or a cop closes on evades, one about to be busted drives on, one facing away from its line reverses toward it): every mark changes again, re-pinned from the run,
  * and when any car holding a racer under its clear-road speed became one to route round on a free line of its own (the nearest free lateral clear of every car ahead, no fixed lane slots), every lane holding a stopped car within the look-ahead counted as held and a blockade went for its biggest gap on the gas, and a car the guard drives round got a handbrake flick away from it instead of a brake: every mark changes again, re-pinned from the run,
  * and when a boxed-in racer (every line held) went for the biggest gap, the line farthest from every car, instead of the line fewest cars hold: oval's and rally's cars 2 to 7, and stunt's car 1 at 600 and cars 2 to 7, change (cars 0 and 1 start clear of the pack), re-pinned from the run,
- * and when a racer gave up a shortcut mouth with a racer on its tail, dropped a pass line it could not finish crossing a rival's lane on, and kept the side of a rival it was on: oval's and stunt's cars 0 and 1 at 600 and cars 2 to 7, and rally's cars 2 to 7, change (the rest stand), re-pinned from the run.
+ * and when a racer gave up a shortcut mouth with a racer on its tail, dropped a pass line it could not finish crossing a rival's lane on, and kept the side of a rival it was on: oval's car 0, 1 and 2 at 600 and cars 3 to 7, rally's cars 2 to 7 and stunt's car 1 at 600 and cars 2 to 7 change (oval's cars 0 to 2 at 300, rally's cars 0 and 1 and stunt's car 0 and car 1 at 300 stand), re-pinned from the run; then when a boxed-in racer's biggest gap was held to the same crossing check, so it no longer swings across the rival's lane it just dropped, re-pinned again.
  */
 const HARD_MARKS: Record<string, string[]> = {
   oval: ["d64e123c", "c691b5c9", "9b12057", "624e5be9", "a3e2d496", "59e6e53e", "c16b65e0", "eb54c92", "bb9d043", "b23d3a09", "442e671d", "b2c1a64", "f36579bd", "fc6dac06", "c9b31e0", "c60058bb"],
@@ -721,5 +721,21 @@ describe("given a racer at 30 m/s on a straight of the oval, 40 m behind a rival
   it("when it is 2 m right of the rival's lane, then it passes on the right and does not swap to the left of the rival, though its own line is there; from 2 m left it passes on the left", () => {
     expect(chosen(-2), "from the right").toBeLessThan(-2);
     expect(chosen(2), "from the left").toBeGreaterThan(2);
+  });
+});
+
+describe("given a racer at 30 m/s on a straight of the oval, 0.5 m right of a rival's lane that it reaches in 0.9 s, with a traffic car holding every line on the right", () => {
+  /** The lateral (m, + left) racer 0 plans: the rival (id 1) 15 m ahead at 20 m/s on the centre line, a traffic car (id 2) 16 m ahead at 4.5 m right of it. */
+  const chosen = (): number => {
+    const brain = new RaceBrain(oval, 2);
+    brain.setAggression(0, 0);
+    const me = onRoad(oval, 0, flatS, -0.5, 30);
+    const cars = [me, onRoad(oval, 1, ahead(15), 0, 20), onRoad(oval, 2, ahead(16), -4.5, 20)];
+    brain.think(me, cars, RACING, DT);
+    return brain["line"](me, brain["traits"][0]!, cars);
+  };
+
+  it("when the left edge of the rival's lane takes 1.03 s to cross to ((2.8 + 0.5) / 3.2 m/s) against the 0.9 s it takes to reach it ((15 - 6) / (30 - 20)), then every left line is dropped, and the biggest gap among the held right lines is taken, not the road's left edge past the rival", () => {
+    expect(chosen(), "the line chosen (m, + left of the rival's lane at 0)").toBeLessThan(0);
   });
 });
