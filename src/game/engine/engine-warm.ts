@@ -275,6 +275,12 @@ export abstract class EngineWarm extends EngineCore {
     return new Promise((resolve) => this.idleWaiters.push(resolve));
   }
 
+  /** Runs `done` once no warm is queued or running: a compile in flight holds the objects it was handed, and three reads them again after each await. */
+  protected async afterWarm(done: () => void): Promise<void> {
+    await this.warmsIdle();
+    done();
+  }
+
   private warmEnded(): void {
     if (--this.warmsInFlight > 0) return;
     for (const resolve of this.idleWaiters.splice(0)) resolve();

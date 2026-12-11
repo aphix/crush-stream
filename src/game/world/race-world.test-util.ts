@@ -159,6 +159,7 @@ export function makeWorld(survivalCourse?: unknown): World {
     heard: () => {},
     knockProp: (index, car, vx, vy, vz) => w.onKnock?.(index, car, vx, vy, vz),
     buildArt: () => null,
+    retireArt: (art) => art.dispose(),
     drawsFar: () => false,
     markBounds: () => {},
     bleeds: () => false,

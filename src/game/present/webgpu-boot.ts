@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { bool, mrt, output, pass, vec4 } from "three/tsl";
+import { bool, pass, vec4 } from "three/tsl";
 import { NodeMaterial, PointsNodeMaterial, RenderPipeline, WebGPUBackend, WebGPURenderer, type Node } from "three/webgpu";
 import { upscale } from "@pmndrs/upscaler";
 import { GPU_POWER_PREFERENCE, notYetOnWebGpu } from "../kernel/renderer-kind.ts";
@@ -9,7 +9,7 @@ import { GpuFrame, type FramePipeline, type GpuDevice, type PostDrive, type Post
 import { provideNodePatches } from "./node-patches.ts";
 import { composeFrame } from "./post-nodes.ts";
 import { nodeFormOf } from "./shader-port.ts";
-import { budgetedVelocity, budgetVelocityAttributes } from "./velocity-nodes.ts";
+import { budgetedVelocity, budgetVelocityAttributes, REACTIVE_OUTPUT, sceneOutputs } from "./velocity-nodes.ts";
 
 /** What the WebGL renderer is given (`makeRenderer`): the clear colour, ACES at the game's exposure, PCF shadows. */
 const CLEAR_COLOR = 0x12141a;
@@ -27,9 +27,9 @@ function makeFramePipeline(renderer: WebGPURenderer, scene: THREE.Scene, camera:
   let colour: Node<"vec4"> = scenePass;
   if (upscaled) {
     const velocity = budgetedVelocity();
-    scenePass.setMRT(mrt({ output, velocity }));
+    scenePass.setMRT(sceneOutputs(velocity));
     scenePass.setResolutionScale(fraction);
-    const reconstructed = upscale(sceneColour, scenePass.getTextureNode("depth"), scenePass.getTextureNode("velocity"), camera, { velocityNode: velocity });
+    const reconstructed = upscale(sceneColour, scenePass.getTextureNode("depth"), scenePass.getTextureNode("velocity"), camera, { velocityNode: velocity, reactive: scenePass.getTextureNode(REACTIVE_OUTPUT) });
     disposers.push(() => reconstructed.dispose());
     colour = reconstructed;
   }

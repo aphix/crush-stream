@@ -192,4 +192,17 @@ describe("given the engine warming its programs before the loop starts", () => {
     expect(knobsBefore, "the knobs were put in force").toBe("270 2 2048");
     expect(knobs(), "the knobs after the restore").toBe(knobsBefore);
   });
+
+  it("when something is to be done after the warms and one is queued, then it waits for that warm to end, and with none in flight it follows at once", async () => {
+    await engine.warmsIdle();
+    const ran: string[] = [];
+    engine["queueWarm"]();
+    const waited = engine["afterWarm"](() => ran.push("waited"));
+    expect(ran, "while the warm is in flight").toEqual([]);
+    await engine.warmsIdle();
+    await waited;
+    expect(ran, "after it").toEqual(["waited"]);
+    await engine["afterWarm"](() => ran.push("idle"));
+    expect(ran, "with none in flight").toEqual(["waited", "idle"]);
+  });
 });

@@ -6,7 +6,7 @@ import { stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { MAT } from "../kernel/material-ids.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
 import { instanceScale } from "../vehicle/node-parts.ts";
-import { dropsPreviousFrame } from "./velocity-nodes.ts";
+import { budgetedVelocity, dropsPreviousFrame, sceneOutputs } from "./velocity-nodes.ts";
 import { buildShader, uniformBuffers, upscalerRenderer, vertexAttributes } from "./wgsl-build.test-util.ts";
 
 stubBrowser();
@@ -47,7 +47,6 @@ describe("given an instanced mesh whose own attributes and the velocity pass's p
     expect(attributesOf(instanced(attributes, MANY, true), attributes, false)).toBeGreaterThan(VERTEX_ATTRIBUTE_LIMIT);
   });
 
-  // mutation: sed -i '/Reflect.set(builder, "needsPreviousData", () => false);/d' src/game/present/velocity-nodes.ts
   it("when it is built with the budget, then it reads at most 16 attributes, and four fewer than without it: last frame's matrices are left out", () => {
     const mesh = instanced(attributes, MANY, true);
     const without = attributesOf(mesh, attributes, false);
@@ -58,14 +57,12 @@ describe("given an instanced mesh whose own attributes and the velocity pass's p
 });
 
 describe("given instanced meshes the budget has no reason to touch", () => {
-  // mutation: sed -i 's/  return own + 2 \* MATRIX_LOCATIONS > MAX_VERTEX_ATTRIBUTES;/  return own > 0;/' src/game/present/velocity-nodes.ts
   it("when a mesh with seven attributes and an instance colour is built with the budget, then it reads as many attributes as without it: it still carries last frame's matrices", () => {
     const mesh = instanced(7, MANY, true);
     expect(dropsPreviousFrame(mesh), "dropped").toBe(false);
     expect(attributesOf(mesh, 7, true), "attributes").toBe(attributesOf(mesh, 7, false));
   });
 
-  // mutation: sed -i 's/  if (object.instanceMatrix.count \* MATRIX_BYTES <= UNIFORM_BINDING_BYTES) return false;//' src/game/present/velocity-nodes.ts
   it("when a mesh of nine attributes has few enough instances for one uniform buffer, then it is not dropped: its matrices are no attributes, so it has room", () => {
     const mesh = instanced(9, 100, true);
     expect(dropsPreviousFrame(mesh), "dropped").toBe(false);
@@ -74,7 +71,6 @@ describe("given instanced meshes the budget has no reason to touch", () => {
     expect(uniformBuffers(shader.vertex), "uniform buffers of the vertex stage").toBeLessThanOrEqual(12);
   });
 
-  // mutation: sed -i 's/  if (!(object instanceof THREE.InstancedMesh)) return false;/  if (object.type === "") return false;/' src/game/present/velocity-nodes.ts
   it("when a plain mesh is asked, then it is not dropped", () => {
     expect(dropsPreviousFrame(new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial()))).toBe(false);
   });
@@ -87,16 +83,45 @@ describe("given a patched instanced mesh, whose graph reads the instance's scale
     return mesh;
   };
 
-  // mutation: sed -i 's/  return \[material\].flat().some(hasNodePatches);/  return false;/' src/game/vehicle/node-parts.ts
   it("when it has five geometry attributes and a colour, then the velocity pass reads more than 16 inputs without the budget and at most 16 with it: the scale's four count", () => {
     const mesh = patched(5);
     expect(attributesOf(mesh, 5, false, 1), "without the budget").toBeGreaterThan(VERTEX_ATTRIBUTE_LIMIT);
     expect(attributesOf(mesh, 5, true, 1), "with the budget").toBeLessThanOrEqual(VERTEX_ATTRIBUTE_LIMIT);
   });
 
-  // mutation: sed -i 's/^export const instanceMatrix = once((): Node<"mat4"> => {/export const instanceMatrix = ((): Node<"mat4"> => {/' src/game/vehicle/node-parts.ts
   it("when its graph reads the scale three times, then it reads as many inputs as when it reads it once: the instance matrix is one node", () => {
     const mesh = instanced(3, MANY, false);
     expect(attributesOf(mesh, 3, false, 3)).toBe(attributesOf(mesh, 3, false, 1));
+  });
+});
+
+describe("given materials drawn into the upscaler's scene pass", () => {
+  /** The fragment stage of a node material with `traits` over a plain triangle. */
+  const fragmentOf = (traits: Partial<MeshBasicNodeMaterial>): string => {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(9), 3));
+    return buildShader(upscalerRenderer(), new THREE.Mesh(geometry, new THREE.MeshBasicMaterial()), Object.assign(new MeshBasicNodeMaterial(), traits)).fragment;
+  };
+  const velocityLine = /let (nodeConst\d+) = vec4<f32>\( \( \( nodeConst\d+\.xy \/ vec2<f32>\( nodeConst\d+\.w \) \) - \( nodeConst\d+\.xy \/ vec2<f32>\( nodeConst\d+\.w \) \) \), 0\.0, (.+?) \);/;
+
+  it("when a surface seen through is built, then its velocity is weighted by its alpha and it flags its pixels in the reactive mask by the same alpha; an opaque one writes full velocity and clears the flag", () => {
+    const seen = fragmentOf({ transparent: true, opacity: 0.3 });
+    expect(velocityLine.exec(seen)?.[2], "alpha weights the velocity").toBe("Output.w");
+    expect(seen, "alpha flags the reactive mask").toMatch(/let nodeConst\d+ = vec4<f32>\( 1\.0, 0\.0, 0\.0, Output\.w \);/);
+    const opaque = fragmentOf({});
+    expect(velocityLine.exec(opaque)?.[2], "an opaque surface's weight").toBe("1.0");
+    expect(opaque, "an opaque surface clears the flag").toContain("output.m2 = vec4<f32>( 0.0, 0.0, 0.0, 1.0 );");
+  });
+
+  it("when an additive surface is built, then it writes no velocity, since it would add its motion to the surface behind it", () => {
+    expect(fragmentOf({ transparent: true, blending: THREE.AdditiveBlending })).toContain("output.m1 = vec4<f32>( 0.0, 0.0, 0.0, 0.0 );");
+  });
+
+  it("when the pass's outputs are made, then the velocity and the reactive mask are blended as each material blends and cleared to nothing, so a surface seen through weighs into what is behind it", () => {
+    const outputs = sceneOutputs(budgetedVelocity());
+    for (const name of ["velocity", "reactive"]) {
+      expect(outputs.getBlendMode(name).blending, `${name} blending`).toBe(THREE.MaterialBlending);
+      expect(outputs.getClearColor(name)?.a, `${name} clear alpha`).toBe(0);
+    }
   });
 });

@@ -4,6 +4,7 @@ import { MeshStandardNodeMaterial, type Node, type NodeBuilder, type NodeMateria
 import { followDraw, layered, mapNormal } from "./draw-nodes.ts";
 import { ASSET_FIT, ASSET_LAYER, ASSET_RECT, ASSET_REPEAT, SPRITE_NODE_PATCH, TILE_FEATHER, TILE_NODE_PATCH, TILE_SOURCES } from "./scenery-assets-art.ts";
 import { instanceMatrix, materialProperty } from "../vehicle/node-parts.ts";
+import { carryToPrevious } from "./velocity-nodes.ts";
 
 const FLAT = THREE.InterpolationSamplingType.FLAT;
 
@@ -27,11 +28,13 @@ function spriteNodes(node: NodeMaterial, source: THREE.Material): void {
   const atlas = followDraw(texture(source.map, cellUv), mapOf);
   node.colorNode = vec4(atlas.rgb.mul(materialProperty("color", "color")), atlas.a);
   // The GLSL widens before the instance matrix: after it, the widening is carried along the matrix's own x and z axes.
-  node.positionNode = Fn((builder) =>
-    positionLocal
-      .add(instanceAxis(builder, vec4(1, 0, 0, 0)).mul(fit.x.sub(1).mul(positionGeometry.x)))
-      .add(instanceAxis(builder, vec4(0, 0, 1, 0)).mul(fit.y.sub(1).mul(positionGeometry.z))),
-  )();
+  node.positionNode = Fn((builder) => {
+    const widening = instanceAxis(builder, vec4(1, 0, 0, 0))
+      .mul(fit.x.sub(1).mul(positionGeometry.x))
+      .add(instanceAxis(builder, vec4(0, 0, 1, 0)).mul(fit.y.sub(1).mul(positionGeometry.z)));
+    carryToPrevious(builder, widening);
+    return positionLocal.add(widening);
+  })();
   if (source.normalMap === null) return;
   node.normalMap = null;
   const quad = normalize(cross(dFdx(positionView), dFdy(positionView)));

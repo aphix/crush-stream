@@ -101,6 +101,8 @@ interface RaceHost {
   knockProp(index: number, car: number, vx: number, vy: number, vz: number): void;
   /** The course's art (null headless: rules, AI, contacts and physics run without it), and the dummies' world dressed under the same bench scenery `arm`. */
   buildArt(track: Track, placed: readonly Placed[], drawn: readonly Placed[], arm: SceneryArm): TrackArt | null;
+  /** The course's art has left the scene: dispose it (WebGPU: once no compile in flight still holds its batches; headless: nothing built it). */
+  retireArt(art: TrackArt): void;
   /** Whether the art built for course `trackId` will draw the far scenery clumps (a desktop at the full scenery share): the load lays them only then. */
   drawsFar(trackId: string): boolean;
   /** Re-target the tyre-mark map to the course's bounds (headless: nothing to draw). */
@@ -761,7 +763,7 @@ export abstract class RaceField {
     this.host.setTimeOfDay(null);
     if (this.art) {
       this.host.scene.remove(this.art.group);
-      this.art.dispose();
+      this.host.retireArt(this.art);
     }
     this.art = null;
     this.track = null;

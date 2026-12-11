@@ -919,6 +919,10 @@ export class CrashEngine extends EngineGarage {
         this.ragdolls.setCourse(track, placed, art.props, arm);
         return art;
       },
+      retireArt: (art) => {
+        if (this.webgpu === null) art.dispose();
+        else void this.afterWarm(() => art.dispose());
+      },
       drawsFar: (trackId) => this.drawsFar(trackId),
       markBounds: (minX, minZ, maxX, maxZ) => this.cine.marks.setBounds(minX, minZ, maxX, maxZ),
       // tickInner's wreck-slide rule (`bleedAfterSlide` once the crash clock is past the hit).
