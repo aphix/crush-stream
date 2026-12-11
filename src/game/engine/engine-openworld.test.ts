@@ -66,7 +66,7 @@ class Harness {
   seed = SEED;
   /** This machine is in a shared room (a host's or a client's). */
   room = false;
-  tier = POPULATION_TIER.phone;
+  tier: number = POPULATION_TIER.phone;
   now = 100;
   cars: DeformableCar[] = [];
   /** Where the player on foot stands and how fast he moves, null while he is in a car. */
@@ -187,6 +187,30 @@ describe("given the open world's course up and a map given", () => {
     expect(harness.updates[0]!.wallDt, "the frame's seconds").toBe(FRAME);
     expect(harness.director.link()?.seed, "the link's key").toBe(POPULATION_TIER.phone * CROWD_TIER_SCALE + SEED);
     expect(harness.listener, "wall hits heard").not.toBeNull();
+  });
+
+  it("when the device's population tier changes after the crowd is made (an FX tier picked mid-run), then the same crowd, drawings and link stay and its clock runs on; a new seed then makes a crowd of the new tier", () => {
+    const harness = hostWithMap();
+    harness.tier = POPULATION_TIER.desktop;
+    harness.frame();
+    const crowd = harness.crowd();
+    for (let frame = 0; frame < 30; frame++) harness.frame();
+    const seconds = crowd.crowdSeconds;
+    expect(seconds, "control: the crowd's clock has run").toBeGreaterThan(0);
+    for (const tier of [POPULATION_TIER.ultra, POPULATION_TIER.desktop]) {
+      harness.tier = tier;
+      harness.frame();
+      expect(harness.crowd(), `the same crowd after a switch to tier ${tier}`).toBe(crowd);
+      expect(harness.artsMade, "no drawing was remade").toBe(ARTS_PER_CROWD);
+      expect(harness.artsDisposed, "no drawing was dropped").toBe(0);
+      expect(crowd.crowdSeconds, "its clock was not restarted").toBeGreaterThan(seconds);
+      expect(harness.director.link()?.seed, "the link's key").toBe(POPULATION_TIER.desktop * CROWD_TIER_SCALE + SEED);
+    }
+    harness.tier = POPULATION_TIER.ultra;
+    harness.seed = SEED + 1;
+    harness.frame();
+    expect(harness.crowd(), "a new seed is a new crowd").not.toBe(crowd);
+    expect(harness.director.link()?.seed, "of the device's tier now").toBe(POPULATION_TIER.ultra * CROWD_TIER_SCALE + SEED + 1);
   });
 
   it("when the Minds are on Auto and Auto says no for 30 frames (FX booting low), then yes, then no again, then the Minds go on at the first yes and stay on", () => {

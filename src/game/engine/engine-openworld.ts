@@ -1102,8 +1102,11 @@ export class OpenWorldDirector {
     this.facades = null;
   }
 
+  /** The tier is this device's when the crowd starts and stays the crowd's while its seed does: an FX tier picked mid-run must not rebuild the city (its clock back to 0, its people and cops reset). */
   private hostKey(): number {
-    return (this.ports.tier() * CROWD_TIER_SCALE + (this.ports.seed() & CROWD_SEED_MASK)) >>> 0;
+    const seed = this.ports.seed() & CROWD_SEED_MASK;
+    const tier = this.crowd !== null && (this.crowdKey & CROWD_SEED_MASK) === seed ? Math.floor(this.crowdKey / CROWD_TIER_SCALE) : this.ports.tier();
+    return (tier * CROWD_TIER_SCALE + seed) >>> 0;
   }
 
   /** The signage is made on the first frame and shows names while the Track debug button is on. */
