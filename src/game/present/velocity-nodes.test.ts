@@ -6,7 +6,7 @@ import { stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { MAT } from "../kernel/material-ids.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
 import { instanceScale } from "../vehicle/node-parts.ts";
-import { dropsPreviousFrame } from "./velocity-nodes.ts";
+import { budgetedVelocity, dropsPreviousFrame, sceneOutputs } from "./velocity-nodes.ts";
 import { buildShader, uniformBuffers, upscalerRenderer, vertexAttributes } from "./wgsl-build.test-util.ts";
 
 stubBrowser();
@@ -98,5 +98,39 @@ describe("given a patched instanced mesh, whose graph reads the instance's scale
   it("when its graph reads the scale three times, then it reads as many inputs as when it reads it once: the instance matrix is one node", () => {
     const mesh = instanced(3, MANY, false);
     expect(attributesOf(mesh, 3, false, 3)).toBe(attributesOf(mesh, 3, false, 1));
+  });
+});
+
+describe("given materials drawn into the upscaler's scene pass", () => {
+  /** The fragment stage of a node material with `traits` over a plain triangle. */
+  const fragmentOf = (traits: Partial<MeshBasicNodeMaterial>): string => {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(9), 3));
+    return buildShader(upscalerRenderer(), new THREE.Mesh(geometry, new THREE.MeshBasicMaterial()), Object.assign(new MeshBasicNodeMaterial(), traits)).fragment;
+  };
+  const velocityLine = /let (nodeConst\d+) = vec4<f32>\( \( \( nodeConst\d+\.xy \/ vec2<f32>\( nodeConst\d+\.w \) \) - \( nodeConst\d+\.xy \/ vec2<f32>\( nodeConst\d+\.w \) \) \), 0\.0, (.+?) \);/;
+
+  // mutation: sed -i 's/vec4(velocity, 0, output.a)/vec4(velocity, 0, 1)/' src/game/present/velocity-nodes.ts
+  it("when a surface seen through is built, then its velocity is weighted by its alpha and it flags its pixels in the reactive mask by the same alpha; an opaque one writes full velocity and clears the flag", () => {
+    const seen = fragmentOf({ transparent: true, opacity: 0.3 });
+    expect(velocityLine.exec(seen)?.[2], "alpha weights the velocity").toBe("Output.w");
+    expect(seen, "alpha flags the reactive mask").toMatch(/let nodeConst\d+ = vec4<f32>\( 1\.0, 0\.0, 0\.0, Output\.w \);/);
+    const opaque = fragmentOf({});
+    expect(velocityLine.exec(opaque)?.[2], "an opaque surface's weight").toBe("1.0");
+    expect(opaque, "an opaque surface clears the flag").toContain("output.m2 = vec4<f32>( 0.0, 0.0, 0.0, 1.0 );");
+  });
+
+  // mutation: sed -i 's/? vec4(0) : vec4(velocity, 0, output.a);/? vec4(velocity, 0, output.a) : vec4(velocity, 0, output.a);/' src/game/present/velocity-nodes.ts
+  it("when an additive surface is built, then it writes no velocity, since it would add its motion to the surface behind it", () => {
+    expect(fragmentOf({ transparent: true, blending: THREE.AdditiveBlending })).toContain("output.m1 = vec4<f32>( 0.0, 0.0, 0.0, 0.0 );");
+  });
+
+  // mutation: sed -i 's/    outputs.setBlendMode(name, new BlendMode(THREE.MaterialBlending));/    outputs.setBlendMode(name, new BlendMode(THREE.NoBlending));/' src/game/present/velocity-nodes.ts
+  it("when the pass's outputs are made, then the velocity and the reactive mask are blended as each material blends and cleared to nothing, so a surface seen through weighs into what is behind it", () => {
+    const outputs = sceneOutputs(budgetedVelocity());
+    for (const name of ["velocity", "reactive"]) {
+      expect(outputs.getBlendMode(name).blending, `${name} blending`).toBe(THREE.MaterialBlending);
+      expect(outputs.getClearColor(name)?.a, `${name} clear alpha`).toBe(0);
+    }
   });
 });

@@ -1,8 +1,8 @@
 import * as THREE from "three";
-import { color, densityFogFactor, fog, mrt, output, rangeFogFactor } from "three/tsl";
+import { color, densityFogFactor, fog, rangeFogFactor } from "three/tsl";
 import { NodeBuilder, RenderTarget, WebGPURenderer, type NodeMaterial } from "three/webgpu";
 import { element } from "../engine/engine-headless.test-util.ts";
-import { budgetedVelocity, budgetVelocityAttributes } from "./velocity-nodes.ts";
+import { budgetedVelocity, budgetVelocityAttributes, sceneOutputs } from "./velocity-nodes.ts";
 
 /** A device that has no features and the default limits: enough for the node builder to write WGSL. */
 const STUB_DEVICE = { features: new Set<string>(), limits: { maxUniformBufferBindingSize: 65536, maxVertexAttributes: 16, maxVertexBuffers: 8 } };
@@ -102,14 +102,15 @@ export function textureReads(wgsl: string): { samplers: number; loads: number } 
   return { samplers: wgsl.match(/var \w+_sampler : sampler/g)?.length ?? 0, loads: wgsl.match(/textureLoad\(/g)?.length ?? 0 };
 }
 
-/** The renderer of the upscaler's scene pass, drawing a colour and a velocity target, with the velocity budget the game installs unless `budgeted` is false. */
+/** The renderer of the upscaler's scene pass, drawing a colour, a velocity and a reactive target, with the velocity budget the game installs unless `budgeted` is false. */
 export function upscalerRenderer(budgeted = true): WebGPURenderer {
   const renderer = shaderRenderer(element());
-  const target = new RenderTarget(4, 4, { count: 2 });
+  const target = new RenderTarget(4, 4, { count: 3 });
   target.textures[0]!.name = "output";
   target.textures[1]!.name = "velocity";
+  target.textures[2]!.name = "reactive";
   Reflect.set(renderer, "_renderTarget", target);
-  renderer.setMRT(mrt({ output, velocity: budgetedVelocity() }));
+  renderer.setMRT(sceneOutputs(budgetedVelocity()));
   if (budgeted) budgetVelocityAttributes(renderer);
   return renderer;
 }

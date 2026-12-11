@@ -1,9 +1,15 @@
 import * as THREE from "three";
-import { cameraViewMatrix, modelViewMatrix, positionLocal, positionPrevious, vec4 } from "three/tsl";
-import { VelocityNode, type Node, type NodeBuilder, type WebGPURenderer } from "three/webgpu";
+import { cameraViewMatrix, Fn, modelViewMatrix, mrt, output, positionLocal, positionPrevious, vec4 } from "three/tsl";
+import { BlendMode, VelocityNode, type Node, type NodeBuilder, type WebGPURenderer } from "three/webgpu";
+import type MRTNode from "three/src/nodes/core/MRTNode.js";
+import { asNode } from "../vehicle/car-look-stack.ts";
 import { readsInstanceScale } from "../vehicle/node-parts.ts";
 import { SKY_DOME_NAME } from "./sky-dome.ts";
 
+/** The scene pass output the upscaler reads as its reactive mask. */
+export const REACTIVE_OUTPUT = "reactive";
+/** The node builder's question of whether the pass wants last frame's data (three's typings leave it out). */
+const NEEDS_PREVIOUS = "needsPreviousData";
 /** WebGPU's default `maxVertexAttributes` and `maxVertexBuffers`. */
 const MAX_VERTEX_ATTRIBUTES = 16;
 const MAX_VERTEX_BUFFERS = 8;
@@ -57,11 +63,40 @@ export function budgetedVelocity(): VelocityNode {
   return new BudgetedVelocityNode();
 }
 
+/**
+ * `shift`, a displacement the graph adds to the position (a parapet's lift, a sprite's widening), added to last frame's position too: it never moves, so the velocity pass must not read it as the distance it displaced.
+ * three's `positionPrevious` carries the instance and skin motion but not a material's own `positionNode`.
+ */
+export function carryToPrevious(builder: NodeBuilder, shift: Node<"vec3">): void {
+  if (Reflect.apply(Reflect.get(builder, NEEDS_PREVIOUS), builder, []) === true) positionPrevious.addAssign(shift);
+}
+
+/** What a material writes to the velocity target: its motion; a surface seen through weights it by its alpha (so it blends into the motion behind it), and an additive one writes none. */
+const motionOf = (velocity: Node<"vec2">): Node<"vec4"> =>
+  Fn((builder) => {
+    const { material } = builder;
+    if (material === null || !material.transparent) return vec4(velocity, 0, 1);
+    return material.blending === THREE.AdditiveBlending ? vec4(0) : vec4(velocity, 0, output.a);
+  })();
+
+/** What a material writes to the reactive mask: a surface seen through flags its pixels by its alpha, which the upscaler reads as "favour this frame over history"; an opaque one clears them. */
+const reactiveFlag = (): Node<"vec4"> => Fn((builder) => (builder.material?.transparent === true ? vec4(1, 0, 0, output.a) : vec4(0, 0, 0, 1)))();
+
+/** The scene pass's outputs for the upscaler: the colour, the velocity and the reactive mask, the last two blended by the material's own blending and cleared to nothing. */
+export function sceneOutputs(velocity: VelocityNode): MRTNode {
+  const outputs = mrt({ output, velocity: motionOf(asNode(velocity, "vec2")), [REACTIVE_OUTPUT]: reactiveFlag() });
+  for (const name of ["velocity", REACTIVE_OUTPUT]) {
+    outputs.setBlendMode(name, new BlendMode(THREE.MaterialBlending));
+    outputs.setClearColor(name, 0x000000, 0);
+  }
+  return outputs;
+}
+
 /** Makes every node builder of `renderer` leave last frame's data out of a mesh that `dropsPreviousFrame`: its velocity then needs no attributes of its own. Keeps any hook already set. */
 export function budgetVelocityAttributes(renderer: WebGPURenderer): void {
   const before = renderer.debug.onNodeBuilderCreated;
   renderer.debug.onNodeBuilderCreated = (builder, renderObject) => {
     before?.(builder, renderObject);
-    if (dropsPreviousFrame(builder.object)) Reflect.set(builder, "needsPreviousData", () => false);
+    if (dropsPreviousFrame(builder.object)) Reflect.set(builder, NEEDS_PREVIOUS, () => false);
   };
 }

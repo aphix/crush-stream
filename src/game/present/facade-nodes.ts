@@ -58,6 +58,7 @@ import { FACADE_HOMES, FACADE_HOMES_FRAME, HOME_CELL_METRES, texelOfShare } from
 import { GLASS_ALPHA_BELOW } from "./facade-kit-atlas.ts";
 import { FACADE_DARK_AT, FACADE_DARK_MAX, FACADE_DEPTH_NODE_PATCH, FACADE_LOOK, FACADE_NODE_PATCH, FACADE_OPEN_AT, FACADE_OPEN_MAX, FACADE_OPEN_SLOT_FLOATS, FACADE_SOURCES, LAYER, type FacadeSource } from "./facades.ts";
 import { provideInteriorNodes } from "./interiors/interior-nodes.ts";
+import { carryToPrevious } from "./velocity-nodes.ts";
 import { provideSceneryAssetNodes } from "./scenery-asset-nodes.ts";
 
 const FLAT = THREE.InterpolationSamplingType.FLAT;
@@ -119,8 +120,11 @@ const roofLift = Fn((builder) => {
   return instanceMatrix().mul(vec4(0, 1, 0, 0)).xyz.mul(metres.mul(step(PARAPET_FROM_Y, positionGeometry.y)));
 })();
 
-/** The parapet lift on the mesh's own position (the colour pass and the sun's shadow share it, as the GLSL's two programs do). */
-const liftedPosition = positionLocal.add(roofLift);
+/** The parapet lift on the mesh's own position (the colour pass and the sun's shadow share it, as the GLSL's two programs do); last frame's position is lifted alike, so a roof is no motion. */
+const liftedPosition = Fn((builder) => {
+  carryToPrevious(builder, roofLift);
+  return positionLocal.add(roofLift);
+})();
 
 /** What a face reads of its building, in two varyings (the interstage limit is 16 locations): `flat` is the face's layer and relief share, how open the building is and whether it is a shut shop; `smooth` is the roof seed and the home texel. */
 type FaceRows = { flat: Node<"vec4">; smooth: Node<"vec2"> };

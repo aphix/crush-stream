@@ -1,22 +1,25 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { uniform } from "three/tsl";
-import { MeshBasicNodeMaterial, MeshStandardNodeMaterial, NodeFrame, NodeMaterial } from "three/webgpu";
+import { MeshBasicNodeMaterial, MeshStandardNodeMaterial, NodeFrame, NodeMaterial, type WebGPURenderer } from "three/webgpu";
 import { element, stubBrowser } from "../engine/engine-headless.test-util.ts";
+import { MAT } from "../kernel/material-ids.ts";
 import { must } from "../kernel/must.test-util.ts";
 import { PREFAB } from "../world/constants.ts";
 import { ASSET_FAMILIES } from "../world/scenery-assets/index.ts";
 import { applyNodePatches } from "../vehicle/material-seam.ts";
 import { followDraw } from "./draw-nodes.ts";
 import { KIT_NODE_PATCH } from "./facade-bays.ts";
+import { buildingPieces } from "./facade-mesh.ts";
 import { provideNodePatches } from "./node-patches.ts";
 import { FACADE_LAYERS, facadeDepth, makeFacadeMaterials, type FacadeStyle } from "./facades.ts";
 import { INTERIOR_GLOW_NODE_PATCH, INTERIOR_SOLID_NODE_PATCH } from "./interiors/interior-art.ts";
 import { plainMaterials } from "./prefab-materials.test-util.ts";
+import { painted } from "./prefab-pieces.ts";
 import { ASSET_FIT, ASSET_RECT, assetParts, makeAssetMaterials } from "./scenery-assets-art.ts";
 import { ATLAS } from "./scenery-atlas/index.ts";
 import { installNodePatches } from "./webgpu-boot.ts";
-import { buildShader, shaderRenderer, textureReads } from "./wgsl-build.test-util.ts";
+import { buildShader, shaderRenderer, textureReads, upscalerRenderer } from "./wgsl-build.test-util.ts";
 
 stubBrowser();
 
@@ -76,6 +79,21 @@ describe("given each building style's material on the WebGPU path", () => {
     const node = new MeshStandardNodeMaterial();
     applyNodePatches(depth, node);
     expect(node.positionNode).not.toBeNull();
+  });
+
+  // mutation: sed -i '/^  carryToPrevious(builder, roofLift);/d' src/game/present/facade-nodes.ts
+  it("when a building is built for the upscaler's scene pass, then last frame's position is lifted by the same parapet lift as the current one, and a plain pass keeps no last frame", () => {
+    const vertexOf = (renderer: WebGPURenderer): string => {
+      installNodePatches(renderer.library);
+      const mesh = new THREE.InstancedMesh(painted(buildingPieces(styles[0]!, MAT.BUILDING_WALL, false, 3, false)), makeFacadeMaterials()[styles[0]!], 2);
+      const node = renderer.library.fromMaterial(mesh.material as THREE.Material);
+      must(node instanceof NodeMaterial, "a node material");
+      return buildShader(renderer, mesh, node).vertex;
+    };
+    const lifted = /varyings\.positionPrevious = \( varyings\.positionPrevious \+ (nodeConst\d+) \);/.exec(vertexOf(upscalerRenderer()));
+    must(lifted, "last frame's position is lifted");
+    expect(vertexOf(upscalerRenderer()), "by the lift the current position takes").toContain(`varyings.positionLocal = ( varyings.positionLocal + ${lifted[1]} );`);
+    expect(vertexOf(shaderRenderer(element())), "a plain pass").not.toContain("positionPrevious");
   });
 });
 
@@ -162,5 +180,22 @@ describe("given the scenery assets' materials on the WebGPU path", () => {
     const reads = textureReads(buildShader(renderer, new THREE.InstancedMesh(geometry, part.material, 1), node).fragment);
     expect(reads.loads, "texels read one by one").toBe(0);
     expect(reads.samplers, "samplers").toBeGreaterThanOrEqual(2);
+  });
+
+  // mutation: sed -i '/^    carryToPrevious(builder, widening);/d' src/game/present/scenery-asset-nodes.ts
+  it("when a family's sprite is built for the upscaler's scene pass, then last frame's position is widened as the current one is, and a plain pass keeps no last frame", () => {
+    const vertexOf = (renderer: WebGPURenderer): string => {
+      installNodePatches(renderer.library);
+      const part = assetParts(PREFAB.assetCross, ASSET_FAMILIES[0], REAL)[0];
+      must(part, "the cross has a part");
+      const geometry = part.geometry.clone();
+      geometry.setAttribute(ASSET_RECT, new THREE.InstancedBufferAttribute(new Float32Array(4), 4));
+      geometry.setAttribute(ASSET_FIT, new THREE.InstancedBufferAttribute(new Float32Array(2), 2));
+      const node = renderer.library.fromMaterial(part.material);
+      must(node instanceof NodeMaterial, "a node material");
+      return buildShader(renderer, new THREE.InstancedMesh(geometry, part.material, 1), node).vertex;
+    };
+    expect(vertexOf(upscalerRenderer()), "the upscaler's scene pass").toMatch(/varyings\.positionPrevious = \( varyings\.positionPrevious \+ nodeConst\d+ \);/);
+    expect(vertexOf(shaderRenderer(element())), "a plain pass").not.toContain("positionPrevious");
   });
 });
