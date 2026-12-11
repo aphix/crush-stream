@@ -1,4 +1,3 @@
-import type * as THREE from "three";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FINE_HZ } from "../kernel/constants.ts";
 import { TYRE } from "../present/audio-mix.ts";
@@ -48,10 +47,9 @@ function tyreVoices(carCount: number) {
     createDelay: () => ({ ...node(), delayTime: param(log, "delay") }),
     createBiquadFilter: () => ({ ...node(), type: "", frequency: param(log, "freq"), Q: param(log, "q"), detune: param(log, "detune") }),
     createOscillator: () => ({ ...node(), frequency: param(log, "osc") }),
-    createPanner: () => ({ ...node(), positionX: param(log, "px"), positionY: param(log, "py"), positionZ: param(log, "pz"), orientationX: param(log, "ox"), orientationY: param(log, "oy"), orientationZ: param(log, "oz") }),
+    createStereoPanner: () => ({ ...node(), pan: param(log, "pan") }),
   };
-  const listener = { context, timeDelta: 0, getInput: () => node() };
-  const tyres = new TyreSound(context as unknown as AudioContext, node() as unknown as AudioNode, listener as unknown as THREE.AudioListener, carCount);
+  const tyres = new TyreSound(context as unknown as AudioContext, node() as unknown as AudioNode, carCount);
   return { log, context, tyres };
 }
 

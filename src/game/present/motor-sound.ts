@@ -8,7 +8,7 @@ import { accelLoad, channelGains, cylinderCount, DIE_DOWN_S, firingHz, MOTOR_OUT
 import { PART, partsOf } from "./motor-parts.ts";
 import { CABIN_BOOM_HZ, distanceCutoff, distanceHighpass, distanceHighpassQ, DopplerDelay, dopplerDelay, farCutoff, HIGHPASS_NEAR_HZ, HIGHPASS_Q_NEAR_DB, MAX_DOPPLER_DELAY_S, PERSPECTIVE_NAMES, PERSPECTIVES, perspectiveFor, perspectiveGains, SHIFT_CUT_S, SHIFT_CUT_SHARE, SHIFT_GAP_S, SHIFT_PULSE_S, SHIFT_RPM_TAU_S, SHIFT_THUMP_AT, shiftKind, shiftStrength } from "./motor-layers.ts";
 import { VoicePool } from "./motor-voices.ts";
-import { SteadyPositionalAudio } from "./steady-audio.ts";
+import { Ear } from "./spatial-pan.ts";
 
 const WORKLET_URL = `${import.meta.env?.BASE_URL ?? "/"}audio/motor-worklet.js`;
 const PROCESSOR_NAME = "engine-sound-processor";
@@ -48,7 +48,7 @@ const VIEW_TAU_S = 0.06;
 /** The cabin boom's quality factor. */
 const CABIN_BOOM_Q = 1.1;
 
-/** One engine voice: the generator (or its oscillator fallback) through three channel gains, a fade gain, a distance lowpass and highpass, the cabin boom and the Doppler delay into a panner. */
+/** One engine voice: the generator (or its oscillator fallback) through three channel gains, a fade gain, a distance lowpass and highpass, the cabin boom and the Doppler delay into a stereo pan and a distance gain. */
 interface Voice {
   /** The worklet's port, null for the oscillator fallback. */
   port: MessagePort | null;
@@ -70,7 +70,9 @@ interface Voice {
   boom: BiquadFilterNode;
   /** The Doppler delay: the car's distance over the speed of sound, eased every tick. */
   delay: DelayNode;
-  positional: THREE.PositionalAudio;
+  /** The pan and the distance gain written from the car's place (`Ear`). */
+  pan: StereoPannerNode;
+  distance: GainNode;
   /** The engine parts last posted to the worklet (`PART`), and the message that carries them (its `parts` is this array). */
   parts: Float32Array;
   partsMessage: { parts: Float32Array };
@@ -106,6 +108,8 @@ export class MotorSound {
   tickDt = 0;
   private readonly slots: number;
   private readonly pool: VoicePool;
+  /** The listener's place and facing, taken from the camera each frame: the voices' pan and distance gain are worked out from it. */
+  private readonly ear = new Ear();
   private readonly distSq = new Float64Array(MAX_CARS);
   private readonly gains = new Float64Array(3);
   private readonly viewGains = new Float64Array(3);
@@ -247,17 +251,13 @@ export class MotorSound {
     filter2.connect(high);
     high.connect(boom);
     boom.connect(delay);
-    const positional = new SteadyPositionalAudio(listener);
-    positional.setDistanceModel(DISTANCE_MODEL);
-    positional.setRefDistance(REF_DISTANCE);
-    positional.setRolloffFactor(ROLLOFF_FACTOR);
-    positional.setMaxDistance(VOICE_MAX_DISTANCE);
-    positional.panner.panningModel = PANNING_MODEL;
-    positional.setNodeSource(delay);
+    const pan = context.createStereoPanner();
+    const distance = context.createGain();
+    delay.connect(pan).connect(distance).connect(listener.getInput());
     const parts = new Float32Array(PART.length);
     parts.fill(1, PART.cylinders, PART.misfire);
     parts[PART.muffler] = 1;
-    const voice: Voice = { port, rpm, throttle, shift, intake, block, outlet, gain, filter, filter2, high, boom, delay, positional, parts, partsMessage: { parts } };
+    const voice: Voice = { port, rpm, throttle, shift, intake, block, outlet, gain, filter, filter2, high, boom, delay, pan, distance, parts, partsMessage: { parts } };
     const dead = node;
     if (dead) {
       // A processor that threw (an abort, a full heap) fires this on every render quantum: cut it off and stop posting to it.
@@ -279,6 +279,7 @@ export class MotorSound {
     const context = this.context;
     if (!this.ready || !context) return false;
     const e = camera.matrixWorld.elements;
+    this.ear.set(e);
     const lx = e[12]!;
     const ly = e[13]!;
     const lz = e[14]!;
@@ -295,12 +296,15 @@ export class MotorSound {
       this.distSq[i] = hearable ? d : Infinity;
     }
     this.pool.assign(this.distSq, n, priorityIndex, dt);
+    const nowAt = context.currentTime;
     for (let s = 0; s < this.slots; s++) {
       const v = this.voiced[s]!;
       if (v < 0 || v >= n) continue;
-      const positional = this.voices[s]!.positional;
-      positional.position.copy(cars[v]!.group.position);
-      positional.updateMatrixWorld(true);
+      const voice = this.voices[s]!;
+      const at = cars[v]!.group.position;
+      this.ear.hear(at.x, at.y, at.z, REF_DISTANCE, ROLLOFF_FACTOR);
+      voice.pan.pan.setValueAtTime(this.ear.pan, nowAt);
+      voice.distance.gain.setValueAtTime(this.ear.gain, nowAt);
     }
     this.tickS += dt;
     if (this.tickS < AUDIO_TICK_S) return false;

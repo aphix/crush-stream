@@ -232,7 +232,7 @@ export class GameAudio {
     this.musicBus = musicBus;
     const motor = new MotorSound(voiceSlots(this.desktop));
     this.motor = motor;
-    this.tyres = new TyreSound(context, tyreBus, listener, this.wheels.slip.length >> 2);
+    this.tyres = new TyreSound(context, tyreBus, this.wheels.slip.length >> 2);
     this.hits = new HitSound(context, hitBus, this.desktop, glassBus);
     this.ambient = new AmbientBed(context, ambientBus);
     this.steps = new StepSound(context, ambientBus, this.camera.matrixWorld.elements, this.desktop);

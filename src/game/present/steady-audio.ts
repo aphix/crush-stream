@@ -11,23 +11,6 @@ function jump(param: AudioParam, value: number, now: number): void {
   param.setValueAtTime(value, now);
 }
 
-/** A positional voice whose place is written as jumps. Its panner is omnidirectional, so no orientation is written. A browser whose panner has no position params (Safari before 14.1) takes `setPosition`, as three does. */
-export class SteadyPositionalAudio extends THREE.PositionalAudio {
-  override updateMatrixWorld(force?: boolean): void {
-    THREE.Object3D.prototype.updateMatrixWorld.call(this, force);
-    this.matrixWorld.decompose(_position, _quaternion, _scale);
-    const panner = this.panner;
-    if (!panner.positionX) {
-      panner.setPosition(_position.x, _position.y, _position.z);
-      return;
-    }
-    const now = this.context.currentTime;
-    jump(panner.positionX, _position.x, now);
-    jump(panner.positionY, _position.y, now);
-    jump(panner.positionZ, _position.z, now);
-  }
-}
-
 /** The listener, its place and facing written as jumps. A browser whose listener has no params (Firefox) takes `setPosition` and `setOrientation`, as three does. */
 export class SteadyAudioListener extends THREE.AudioListener {
   override updateMatrixWorld(force?: boolean): void {

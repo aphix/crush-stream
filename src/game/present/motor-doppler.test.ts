@@ -283,7 +283,7 @@ describe("given the delay a voice's distance asks of it", () => {
     const sound = new MotorSound(1);
     sound["ready"] = true;
     sound["context"] = standIn<AudioContext>({ currentTime: 0 });
-    sound["voices"] = [standIn<MotorSound["voices"][number]>({ gain: { gain: new RecordedParam() }, rpm: new RecordedParam(), positional: { position: { copy() {} }, updateMatrixWorld() {} } })];
+    sound["voices"] = [standIn<MotorSound["voices"][number]>({ gain: { gain: new RecordedParam() }, rpm: new RecordedParam(), pan: { pan: new RecordedParam() }, distance: { gain: new RecordedParam() } })];
     const far = standing(50);
     const followed = standing(meters);
     // The far car takes the slot (a frame shorter than a tick only seats cars), and its voice is on it.
