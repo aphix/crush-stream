@@ -12,6 +12,7 @@ import { VIP_LOOK } from "../present/dummy-dress.ts";
 import { addCars, sightLine, withCars, type Sight } from "../present/spectate-cam.ts";
 import { coverLens, FLIGHT_S, ReelDirector, type ReelHost } from "./engine-highlights.ts";
 import { PoseBlend } from "../present/pose-blend.ts";
+import { hypot2 } from "../kernel/physics-core.js";
 
 /**
  * The results reel's cameras headless, as the engine runs them minus the renderer (`ReelDirector.aim`: the thrown driver's
@@ -158,6 +159,10 @@ function momentsOf(clip: HighlightClip): Moment[] {
 const FLIGHT_MIN = 0.3;
 /** Clip seconds the replay runs past its last moment before it may stop: a car the last hit throws is off the ground by then. */
 const REPLAY_TAIL = 1;
+/** A car airborne within this long (clip s) of being put on a spot was put in the air: a car driven off a crest after being put on the road short of it takes longer. */
+const PLACED_GRACE = 0.1;
+/** A watched car this far (m) from where it was a frame ago was put on a spot by a respawn the clip records, not driven: no car covers 20 m in a frame. */
+const PLACED_M = 20;
 
 /** One screen the replay is judged on: its own lens camera (posed from the replay's), its moments and, per watched car, its take-off view waiting out `FLIGHT_MIN`. */
 type ScreenRig = { screen: Screen; camera: THREE.PerspectiveCamera; out: MomentView[]; takeoff: (MomentView | null)[] };
@@ -224,6 +229,9 @@ export async function reelViews(w: World, clips: readonly HighlightClip[], scene
     const watch = [clip.focus, clip.firstA, clip.firstB];
     const flightAt = [-1, -1, -1];
     const pending = [false, false, false];
+    const lastX = [NaN, NaN, NaN];
+    const lastZ = [NaN, NaN, NaN];
+    const placedAt = [-Infinity, -Infinity, -Infinity];
     for (const rig of rigs) rig.takeoff.fill(null);
     let last: { cam: string; axis: string; p: THREE.Vector3 } | null = null;
     for (let k = -1; k * FRAME < wall; k++) {
@@ -267,6 +275,17 @@ export async function reelViews(w: World, clips: readonly HighlightClip[], scene
       for (let j = 0; j < watch.length; j++) {
         const car = sim.cars[watch[j]!];
         if (!car || watch.indexOf(watch[j]!) < j) continue;
+        // A car put on a spot (a respawn the record holds) did not leave the ground there: put in the air it is airborne within `PLACED_GRACE` of it, and that is no take-off, as one placed in the air at the clip's start is none (`sim.time > 0.05` below).
+        const placed = hypot2(car.group.position.x - lastX[j]!, car.group.position.z - lastZ[j]!) > PLACED_M;
+        lastX[j] = car.group.position.x;
+        lastZ[j] = car.group.position.z;
+        if (placed) {
+          placedAt[j] = sim.time;
+          flightAt[j] = car.airborne ? sim.time : -1;
+          pending[j] = false;
+          for (const rig of rigs) rig.takeoff[j] = null;
+          continue;
+        }
         if (!car.airborne) {
           flightAt[j] = -1;
           pending[j] = false;
@@ -275,7 +294,7 @@ export async function reelViews(w: World, clips: readonly HighlightClip[], scene
         }
         if (flightAt[j]! < 0) {
           flightAt[j] = sim.time;
-          pending[j] = sim.time > 0.05;
+          pending[j] = sim.time > 0.05 && sim.time - placedAt[j]! > PLACED_GRACE;
           const p = car.group.position.clone().setY(car.group.position.y + 0.55);
           for (const rig of rigs) rig.takeoff[j] = pending[j] ? view(rig, "takeoff", sim.time, p, watch[j]!) : null;
         }
