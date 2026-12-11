@@ -748,8 +748,8 @@ describe("given two racers at 30 m/s on opposite arms of the figure-8, each some
     const brain = new RaceBrain(figure8, 2);
     const arms = brain["crossS"];
     const cars = [onRoad(figure8, 0, arms[0]! - shortA, 0, 30), onRoad(figure8, 1, arms[1]! - shortB, 0, 30)];
-    brain.think(cars[0]!, cars, RACING, DT);
-    brain.think(cars[1]!, cars, RACING, DT);
+    // The two cars plan at staggered steps (`PLAN_PHASE_STEP`): the field stands still for a plan period so both have planned.
+    for (let step = 0; step < 40; step++) for (const car of cars) brain.think(car, cars, RACING, DT);
     return [brain["planFollow"][0]!, brain["planFollow"][1]!];
   };
 

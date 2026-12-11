@@ -15,8 +15,7 @@ const follows = (a: number, b: number): [number, number] => {
   const brain = new RaceBrain(figure8, 2);
   const arms = Reflect.get(brain, "crossS") as Float64Array;
   const cars = [onRoad(figure8, 0, arms[0]! - a, 0, 30), onRoad(figure8, 1, arms[1]! - b, 0, 30)];
-  brain.think(cars[0]!, cars, { next: 1, lap: 0 }, DT);
-  brain.think(cars[1]!, cars, { next: 1, lap: 0 }, DT);
+  for (let step = 0; step < 40; step++) for (const car of cars) brain.think(car, cars, { next: 1, lap: 0 }, DT);
   const pf = Reflect.get(brain, "planFollow") as Float64Array;
   return [pf[0]!, pf[1]!];
 };
