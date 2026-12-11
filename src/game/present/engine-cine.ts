@@ -558,6 +558,8 @@ export class Cinematics {
   /** The Ultra look, once loaded (`CrashEngine.loadUltra`); the tier "ultra" needs it. */
   ultra: Ultra | null = null;
   private readonly renderer: GameRenderer;
+  /** `renderer` as the WebGL renderer, resolved once; null under WebGPU. */
+  private readonly glRenderer: THREE.WebGLRenderer | null;
   private readonly scene: THREE.Scene;
   private readonly view: ChaseCamera;
   private readonly fx: FxRefs;
@@ -585,6 +587,7 @@ export class Cinematics {
 
   constructor(renderer: GameRenderer, scene: THREE.Scene, view: ChaseCamera, fx: FxRefs, maxCars: number, reduceMotion: boolean, queueWarm: () => void, webgpu: WebGpuBoot | null = null) {
     this.renderer = renderer;
+    this.glRenderer = glRendererOf(renderer);
     this.scene = scene;
     this.queueWarm = queueWarm;
     this.gpu = frameTimerFor(renderer, webgpu);
@@ -747,8 +750,7 @@ export class Cinematics {
    */
   render(scene: THREE.Scene, camera: THREE.Camera, wallDt: number, markFocus: THREE.Vector3): void {
     this.gpu?.begin();
-    const glRenderer = glRendererOf(this.renderer);
-    if (glRenderer !== null) this.marks.flush(glRenderer, wallDt, markFocus.x, markFocus.z);
+    if (this.glRenderer !== null) this.marks.flush(this.glRenderer, wallDt, markFocus.x, markFocus.z);
     else notYetOnWebGpu("the skid-mark map");
     lapPart(PART.marks);
     this.post.render(scene, camera, wallDt);

@@ -4,7 +4,7 @@ import { MeshStandardNodeMaterial, type Node, type NodeMaterial } from "three/we
 import { once } from "../kernel/scalar.ts";
 import { MATERIALS, type MaterialFamily } from "../kernel/material-ids.ts";
 import { MATERIAL_ATTRIBUTE, MATERIAL_DETAIL, MATERIAL_DETAIL_READY, MATERIAL_GRAIN, MATERIAL_STRENGTH, MATERIAL_TUNE, MATERIAL_WET, SURFACE_CONSTANTS, SURFACE_NODE_PATCH, hasDetail, surfaceTable } from "./material-class.ts";
-import { instanceScale } from "./node-parts.ts";
+import { instanceScale, materialProperty } from "./node-parts.ts";
 
 const UP = new THREE.Vector4(0, 1, 0, 0);
 /** The lattice hash's constants, those of the GLSL `materialHash`: the scale and offset of the point, and the spread that makes its products cover [0, 1). */
@@ -27,10 +27,47 @@ function followNumber(source: { value: number }) {
   return follower;
 }
 
-/** One number per shading family as a uniform array, the node form of the GLSL's `MATERIAL_*` tables. */
-const familyTable = (pick: (family: MaterialFamily) => number) => uniformArray<"float">(surfaceTable(pick), "float");
+/** One number per shading family for each column: the node form of the GLSL's `MATERIAL_*` tables. */
+const TABLES = {
+  env: (id) => MATERIAL_TUNE[id].specular,
+  direct: (id) => MATERIAL_TUNE[id].direct,
+  relief: (id) => MATERIAL_TUNE[id].relief,
+  slope: (id) => MATERIAL_TUNE[id].slope,
+  freq: (id) => MATERIAL_TUNE[id].freq,
+  detailOn: (id) => hasDetail(id),
+  tile: (id) => MATERIAL_TUNE[id].detail.tile,
+  normal: (id) => MATERIAL_TUNE[id].detail.normal,
+  luma: (id) => MATERIAL_TUNE[id].detail.luma,
+  rough: (id) => MATERIAL_TUNE[id].detail.rough,
+  tint: (id) => MATERIAL_TUNE[id].detail.tint,
+  smooth: (id) => MATERIAL_TUNE[id].detail.smooth,
+  wetOf: (id) => MATERIAL_TUNE[id].wet,
+  dark: (id) => MATERIAL_TUNE[id].dark,
+} as const satisfies Record<string, (family: MaterialFamily) => number>;
 
-/** The knobs every tagged material shares and the per-family tables, made once the first tagged node material builds. */
+type Column = keyof typeof TABLES;
+const COLUMNS = Object.keys(TABLES) as Column[];
+const LANES = ["x", "y", "z", "w"] as const;
+/** A vec4 holds four columns, so a family's row is this many vec4s. */
+const SLOTS_PER_FAMILY = Math.ceil(COLUMNS.length / LANES.length);
+const FAMILY_COUNT = surfaceTable(() => 0).length;
+/** The id-to-family numbers are packed four to a vec4, after the family rows. */
+const ID_SLOT_START = FAMILY_COUNT * SLOTS_PER_FAMILY;
+
+/** Every family table and the id-to-family table as the rows of ONE uniform buffer: a binding each would pass WebGPU's 12 uniform buffers a stage. */
+function packedRows(): THREE.Vector4[] {
+  const rows: THREE.Vector4[] = [];
+  for (let family = 0; family < FAMILY_COUNT; family++) {
+    const values = COLUMNS.map((column) => TABLES[column](family as MaterialFamily));
+    for (let slot = 0; slot < SLOTS_PER_FAMILY; slot++) rows.push(new THREE.Vector4(values[slot * 4] ?? 0, values[slot * 4 + 1] ?? 0, values[slot * 4 + 2] ?? 0, values[slot * 4 + 3] ?? 0));
+  }
+  for (let first = 0; first < MATERIALS.length; first += LANES.length) {
+    rows.push(new THREE.Vector4(MATERIALS[first]![1], MATERIALS[first + 1]?.[1] ?? 0, MATERIALS[first + 2]?.[1] ?? 0, MATERIALS[first + 3]?.[1] ?? 0));
+  }
+  return rows;
+}
+
+/** The knobs every tagged material shares and the packed family tables, made once the first tagged node material builds. */
 const shared = once(() => {
   const detailMap = texture(MATERIAL_DETAIL.value);
   detailMap.onFrameUpdate(() => {
@@ -42,28 +79,16 @@ const shared = once(() => {
     detailReady: followNumber(MATERIAL_DETAIL_READY),
     strength: followNumber(MATERIAL_STRENGTH),
     detailMap,
-    familyOfId: uniformArray<"float">(
-      MATERIALS.map((row) => row[1]),
-      "float",
-    ),
-    env: familyTable((id) => MATERIAL_TUNE[id].specular),
-    direct: familyTable((id) => MATERIAL_TUNE[id].direct),
-    relief: familyTable((id) => MATERIAL_TUNE[id].relief),
-    slope: familyTable((id) => MATERIAL_TUNE[id].slope),
-    freq: familyTable((id) => MATERIAL_TUNE[id].freq),
-    detailOn: familyTable((id) => hasDetail(id)),
-    tile: familyTable((id) => MATERIAL_TUNE[id].detail.tile),
-    normal: familyTable((id) => MATERIAL_TUNE[id].detail.normal),
-    luma: familyTable((id) => MATERIAL_TUNE[id].detail.luma),
-    rough: familyTable((id) => MATERIAL_TUNE[id].detail.rough),
-    tint: familyTable((id) => MATERIAL_TUNE[id].detail.tint),
-    smooth: familyTable((id) => MATERIAL_TUNE[id].detail.smooth),
-    wetOf: familyTable((id) => MATERIAL_TUNE[id].wet),
-    dark: familyTable((id) => MATERIAL_TUNE[id].dark),
+    tables: uniformArray<"vec4">(packedRows(), "vec4"),
   };
 });
 
-type FamilyTable = ReturnType<typeof familyTable>;
+/** The family of registry id `id`, read from the packed buffer. */
+function familyOfId(id: Node<"int">): Node<"float"> {
+  const row = shared().tables.element(id.shiftRight(2).add(ID_SLOT_START));
+  const lane = id.bitAnd(3);
+  return select(lane.equal(0), row.x, select(lane.equal(1), row.y, select(lane.equal(2), row.z, row.w)));
+}
 
 /** The vertex's registry id as a float that does not change across a triangle (0 where the geometry has none, as an unbound attribute reads in WebGL). */
 const vertexClass = Fn((builder) => (builder.geometry.hasAttribute(MATERIAL_ATTRIBUTE) ? varying(attribute(MATERIAL_ATTRIBUTE, "float")).setInterpolation("flat") : float(0)))();
@@ -109,34 +134,40 @@ function frameNormal(q0: Node<"vec3">, q1: Node<"vec3">, st0: Node<"vec2">, st1:
   return tangent.mul(scale).mul(tangentNormal.x).add(bitangent.mul(scale).mul(tangentNormal.y)).add(surface.mul(tangentNormal.z));
 }
 
-/** The material's own surface family and how it is tagged, read off the source material. */
-type Tag = { family: number; wetShare: number; hasNormalMap: boolean; doubleSided: boolean };
+/** How the source material is tagged, read off it: what three's cache key keeps apart (a normal map, the sides). Its family and wetness are read per material at draw time. */
+type Tag = { hasNormalMap: boolean; doubleSided: boolean };
 
 function tagOf(source: THREE.Material): Tag | null {
   const id: unknown = source.userData.materialClass;
   if (typeof id !== "number" || !(source instanceof THREE.MeshStandardMaterial)) return null;
-  return { family: MATERIALS[id]![1], wetShare: Number(source.userData.wetShare ?? 1), hasNormalMap: source.normalMap !== null, doubleSided: source.side === THREE.DoubleSide };
+  return { hasNormalMap: source.normalMap !== null, doubleSided: source.side === THREE.DoubleSide };
 }
 
 /** The nodes every output of one tagged material reads: its family, the detail map's texel, the colour tint and the dry roughness. */
 function surfaceGraph(tag: Tag) {
   const k = shared();
   const vertexId = int(vertexClass.add(VERTEX_ID_ROUNDING));
-  const family = select(vertexId.greaterThan(0), int(k.familyOfId.element(vertexId)), int(tag.family));
-  const pick = (table: FamilyTable): Node<"float"> => table.element(family);
+  // Read through the material being drawn: three shares one compiled shader between materials whose cache keys match, so nothing per material is baked in.
+  const ownFamily = int(familyOfId(int(materialProperty("userData.materialClass", "float"))));
+  const family = select(vertexId.greaterThan(0), int(familyOfId(vertexId)), ownFamily);
+  const wetShare = materialProperty("userData.wetShare", "float");
+  const pick = (column: Column): Node<"float"> => {
+    const at = COLUMNS.indexOf(column);
+    return k.tables.element(family.mul(SLOTS_PER_FAMILY).add(Math.floor(at / LANES.length)))[LANES[at % LANES.length]!];
+  };
   const point = positionGeometry.mul(objectScale);
   const objectAxis = abs(normalGeometry);
   const plane = select(objectAxis.x.greaterThan(max(objectAxis.y, objectAxis.z)), point.zy, select(objectAxis.y.greaterThan(objectAxis.z), point.xz, point.xy));
-  const detailUv = plane.div(pick(k.tile));
+  const detailUv = plane.div(pick("tile"));
   const detailDx = dFdx(detailUv);
   const detailDy = dFdy(detailUv);
-  const detailOn = k.detailReady.mul(pick(k.detailOn));
+  const detailOn = k.detailReady.mul(pick("detailOn"));
   const detail = select(detailOn.greaterThan(0), k.detailMap.sample(detailUv).grad(detailDx, detailDy).rgb, vec3(0.5));
   const blend = detailOn.mul(min(k.strength, 1));
   const tintBlend = tag.hasNormalMap ? blend.mul(SURFACE_CONSTANTS.photographTintShare) : blend;
-  const tint = mix(float(1), detail.b.mul(2), min(pick(k.luma).mul(k.strength), 1).mul(detailOn)).mul(mix(float(1), pick(k.tint), tintBlend));
-  const dryRoughness = (base: Node<"float">) => clamp(base.mul(mix(float(1), pick(k.smooth), blend)).add(float(0.5).sub(detail.b).mul(2).mul(pick(k.rough)).mul(detailOn).mul(k.strength)), MIN_ROUGHNESS, 1);
-  return { k, family, pick, point, detail, detailDx, detailDy, tint, dryRoughness };
+  const tint = mix(float(1), detail.b.mul(2), min(pick("luma").mul(k.strength), 1).mul(detailOn)).mul(mix(float(1), pick("tint"), tintBlend));
+  const dryRoughness = (base: Node<"float">) => clamp(base.mul(mix(float(1), pick("smooth"), blend)).add(float(0.5).sub(detail.b).mul(2).mul(pick("rough")).mul(detailOn).mul(k.strength)), MIN_ROUGHNESS, 1);
+  return { k, family, ownFamily, wetShare, pick, point, detail, detailDx, detailDy, tint, dryRoughness };
 }
 
 type SurfaceGraph = ReturnType<typeof surfaceGraph>;
@@ -153,10 +184,10 @@ function normalBeforeGrain(): Node<"vec3"> {
 }
 
 /** How wet this fragment is: the Wet toggle, this material's share, the family's wetness, and how far the surface faces the sky. */
-function wetness(graph: SurfaceGraph, tag: Tag): Node<"float"> {
+function wetness(graph: SurfaceGraph): Node<"float"> {
   const skyInView = normalize(cameraViewMatrix.mul(vec4(UP)).xyz);
   const faceUp = smoothstep(SURFACE_CONSTANTS.wetUpFrom, SURFACE_CONSTANTS.wetUpTo, dot(normalize(normalBeforeGrain()), skyInView));
-  return graph.k.wet.mul(tag.wetShare).mul(graph.pick(graph.k.wetOf)).mul(faceUp);
+  return graph.k.wet.mul(graph.wetShare).mul(graph.pick("wetOf")).mul(faceUp);
 }
 
 /** The grain's perturbed normal plus the detail map's tilt (no normal map of its own), or, with one, the family's share of its relief. */
@@ -165,15 +196,15 @@ function surfaceNormal(graph: SurfaceGraph, tag: Tag): Node<"vec3"> {
   const before = normalBeforeGrain();
   if (tag.hasNormalMap) {
     const flat = tag.doubleSided ? normalViewGeometry.mul(faceDirection) : normalViewGeometry;
-    return select(graph.family.equal(int(tag.family)), before, normalize(mix(flat, before, pick(k.relief))));
+    return select(graph.family.equal(graph.ownFamily), before, normalize(mix(flat, before, pick("relief"))));
   }
-  const freq = pick(k.freq);
+  const freq = pick("freq");
   const q0 = dFdx(positionView);
   const q1 = dFdy(positionView);
   const fade = float(1).sub(smoothstep(SURFACE_CONSTANTS.grainFadeFrom, SURFACE_CONSTANTS.grainFadeTo, length(q0).mul(freq)));
-  const height = noise(graph.point.mul(freq)).mul(pick(k.slope)).mul(k.strength).div(freq).mul(fade);
+  const height = noise(graph.point.mul(freq)).mul(pick("slope")).mul(k.strength).div(freq).mul(fade);
   const bumped = perturbedNormal(before, vec2(dFdx(height), dFdy(height)));
-  const tilt = graph.detail.rg.mul(2).sub(1).mul(pick(k.normal)).mul(k.strength);
+  const tilt = graph.detail.rg.mul(2).sub(1).mul(pick("normal")).mul(k.strength);
   const tangentNormal = vec3(tilt, sqrt(max(float(1).sub(dot(tilt, tilt)), MIN_TANGENT_Z)));
   const grained = normalize(frameNormal(q0, q1, graph.detailDx, graph.detailDy, bumped, tangentNormal));
   return select(k.grain.greaterThan(0), grained, before);
@@ -192,9 +223,9 @@ function scaleSpecular(builder: unknown, graph: SurfaceGraph, roughness: Node<"f
   const { k, pick } = graph;
   const share = (kept: Node<"float">) => max(float(1).add(kept.sub(1).mul(k.strength)), 0);
   const glossy = float(1).sub(smoothstep(SURFACE_CONSTANTS.glossFrom, SURFACE_CONSTANTS.glossTo, roughness));
-  const envShare = mix(mix(pick(k.env), float(1), glossy), float(1), wet);
+  const envShare = mix(mix(pick("env"), float(1), glossy), float(1), wet);
   const { reflectedLight } = builder.context;
-  reflectedLight.directSpecular.mulAssign(share(pick(k.direct)));
+  reflectedLight.directSpecular.mulAssign(share(pick("direct")));
   reflectedLight.indirectSpecular.mulAssign(share(envShare));
 }
 
@@ -206,10 +237,10 @@ function tagMaterialNodes(node: NodeMaterial, source: THREE.Material): void {
   const tag = tagOf(source);
   if (tag === null || !(node instanceof MeshStandardNodeMaterial)) return;
   const graph = surfaceGraph(tag);
-  const wet = wetness(graph, tag);
+  const wet = wetness(graph);
   const dryRoughness = graph.dryRoughness(materialRoughness);
   const roughness = mix(dryRoughness, min(dryRoughness, SURFACE_CONSTANTS.wetRoughness), wet);
-  const colorFactor = graph.tint.mul(float(1).sub(graph.pick(graph.k.dark).mul(wet)));
+  const colorFactor = graph.tint.mul(float(1).sub(graph.pick("dark").mul(wet)));
   const stockDiffuse = node.setupDiffuseColor.bind(node);
   node.setupDiffuseColor = (builder) => {
     stockDiffuse(builder);

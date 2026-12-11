@@ -257,11 +257,12 @@ export abstract class EngineCore {
   protected renderer!: GameRenderer;
   /** Set when the frame is drawn by WebGPU (`?gpu=webgpu`): the renderer is then three's WebGPU one and nothing may touch a GL context. */
   protected webgpu: WebGpuBoot | null = null;
+  /** `renderer` as the WebGL renderer, resolved once when the engine picks its renderer; null under WebGPU. */
+  protected glOrNull: THREE.WebGLRenderer | null = null;
   /** The WebGL renderer, for what only it can do; those paths are never reached under WebGPU. */
   protected get glRenderer(): THREE.WebGLRenderer {
-    const renderer = glRendererOf(this.renderer);
-    if (renderer === null) throw new Error("a WebGL-only path ran under WebGPU");
-    return renderer;
+    if (this.glOrNull === null) throw new Error("a WebGL-only path ran under WebGPU");
+    return this.glOrNull;
   }
   protected scene = new ParkingScene();
   protected camera!: THREE.PerspectiveCamera;

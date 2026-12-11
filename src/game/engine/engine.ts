@@ -339,6 +339,7 @@ export class CrashEngine extends EngineGarage {
 
     const watchUploads = (gl: WebGL2RenderingContext): void => checkUploads(gl, () => ({ scene: this.scene, tier: this.cine.tier }));
     this.renderer = webgpu !== null ? webgpu.renderer : makeRenderer(canvas, uploadCheckAsked(window.location.search) ? watchUploads : undefined);
+    this.glOrNull = glRendererOf(this.renderer);
     const gpuName = webgpu !== null ? webgpu.adapterName : gpuRenderer(this.glRenderer.getContext());
     const kind = deviceClass(gpuName, window.matchMedia("(pointer: fine)").matches, (navigator as Navigator & { userAgentData?: { mobile: boolean } }).userAgentData?.mobile === true);
     this.deviceClass = kind;
@@ -374,10 +375,10 @@ export class CrashEngine extends EngineGarage {
     const driverLook = (car: number) => this.ragdolls.carDriverLook(car);
     const uniform = (car: number, cop: boolean) => this.ragdolls.uniformOn(car, cop);
     // After the renderer's scene matrix update, before culling/upload: every render path draws current wheels, lamps, parts and seated drivers.
-    this.scene.onBeforeRender = (renderer) => {
+    this.scene.onBeforeRender = () => {
       lapPart(PART.matrices);
       const drawn = this.drawnCars();
-      this.wheels.sync(drawn, glRendererOf(renderer));
+      this.wheels.sync(drawn, this.glOrNull);
       this.lampBatch.night = this.stage.night;
       this.lampBatch.sync(drawn);
       this.partBatch.sync(drawn);
@@ -1544,7 +1545,7 @@ export class CrashEngine extends EngineGarage {
     this.flushVisibleSkins();
     lapPart(PART.skin);
     this.paintScratches.frame(this.drawnCars(), wallDt);
-    this.paintScratches.flush(this.renderer);
+    this.paintScratches.flush(this.glOrNull);
     lapPart(PART.paint);
     this.detail.update(this.cars, this.camera, this.followedCar(), this.highlights.playing ? this.highlights.focus() : null);
     this.lampLights.night = this.stage.night;

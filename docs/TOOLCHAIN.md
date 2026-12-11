@@ -150,8 +150,8 @@ last frame whole: the script holds `renderer.info.autoReset` off and resets it b
 The port to three's `WebGPURenderer` (for `@pmndrs/upscaler`) is staged on `play/WebGpu`; the WebGL path stays the default and is untouched.
 
 - **Turn it on:** `/?gpu=webgpu#scene=openworld&seed=1`; `&up=2` renders at 1/2 the pixels per side and reconstructs to the display (`up` 1 to 5, 1 or absent: no upscale).
-  `pickRendererKind(search, hasAdapter)` (`kernel/renderer-kind.ts`) decides once at boot; `CrashEngine.open` (`engine.ts`) boots the renderer (`present/webgpu-boot.ts`: `await renderer.init()`)
-  before the engine is built. No adapter, no `?gpu`, or three choosing its WebGL2 backend: a console warning and the WebGL path.
+  `pickRendererKind(search, hasAdapter)` (`kernel/renderer-kind.ts`) decides once at boot; `CrashEngine.open` (`engine.ts`) requests the adapter and its device (`openWebGpu`, `engine-renderer.ts`), then boots the renderer on that device
+  (`present/webgpu-boot.ts`: `await renderer.init()`) before the engine is built. No adapter or device, or no `?gpu`: a console warning and the WebGL path. The device is passed to three so its own WebGL2 fallback never takes the canvas's context.
 - **Frame:** `PostFX.render` hands the scene to `GpuFrame` (`present/gpu-frame.ts`): a `RenderPipeline` of the plain scene pass, or `upscaleScene(scene, camera, { ratio })` above 1.
   `PostFX.setUpscale(ratio)` rebuilds it only when the ratio changes.
 - **The material seam** (`vehicle/material-seam.ts`): a patch site says "under WebGL this GLSL hook; under WebGPU this node graph" in one call,
@@ -159,6 +159,13 @@ The port to three's `WebGPURenderer` (for `@pmndrs/upscaler`) is staged on `play
   `node` is a `NodePatch` declared at module level next to the GLSL (`new NodePatch("name")`); its TSL builder is provided by a `provide...Nodes()` call that only the WebGPU boot makes
   (`vehicle/material-class-nodes.ts`, `present/cardboard-nodes.ts`), so TSL stays out of the WebGL bundle. WebGPU applies the builders, in patch order, to the node material three derives
   from the stock one. A site with no builder provided warns once and draws stock. Ported: `tagMaterial` (`material-class.ts`) and `tileTexturePerMetre` (`cardboard-art.ts`).
+- **One shader, many materials:** three compiles one shader for every material whose cache key matches (`customProgramCacheKey` plus the stock properties; `userData` and colours are not in it), so a node graph reads what differs
+  between materials through `materialProperty(...)` (`vehicle/node-parts.ts`, a `materialReference` three updates per render object): a tag's class and wet share, a cardboard material's map and colour. Never `source.x` baked in as a constant.
+- **Uniform buffers:** WebGPU allows 12 a shader stage by default and each `uniformArray` is a binding of its own, so the tag graph's 14 family tables and the id-to-family table are the rows of one `uniformArray<"vec4">` (`tables`). The tag graph's fragment stage
+  binds 1 buffer of its own (was 9 uniform arrays; with `object` and `render` that is 3 buffers where it was 11).
 - **Not yet equal to WebGL:** the GLSL post chain (bloom, composite, grading, vignette, grain, fog composite); every other `onBeforeCompile` site (stock look); `ShaderMaterial`s (draw nothing, one warning each);
   the studio environment map; the skid-mark map (`engine-marks.ts`); the Ultra look; the `?bench=` pages; the wheel batch's shadow hook.
-  Each inert piece warns once. Frame timing and program warm-up are ported (`resolveTimestampsAsync`, `compileAsync`).
+  Each inert piece warns once (`installNodePatches` says it of every raw GLSL hook). Frame timing and program warm-up are ported (`resolveTimestampsAsync`, `compileAsync`).
+- **Known divergences inside the ported sites:** the tag graph reads the raw vertex normal (`normalGeometry`) where the GLSL reads the normal after skinning and morphing, so a skinned or morphed tagged mesh shades its grain from the bind-pose normal
+  (the world has none); it samples the detail map for every fragment and picks with a `select`, where the GLSL fetches only when the family has detail (same result, one more fetch on a family without).
+- **three 0.186 to 0.187:** three's own minimum roughness moved from 0.0525 to 0.045, which moves the highest specular highlights of the WebGL path slightly (a `headless-frame` diff against the 0.186 tree measures it).

@@ -6,6 +6,7 @@ import { spokeSmear } from "./wheel-blur.ts";
 import { PLATFORM_TYRE } from "../kernel/rig-spec.ts";
 import { detCos, detSin } from "../kernel/physics-core.js";
 import { GRAVITY } from "../kernel/constants.ts";
+import { notYetOnWebGpu } from "../kernel/renderer-kind.ts";
 import { CLASSES, carClass } from "./vehicle-classes.ts";
 
 /** What the batch needs of a renderer: its shadow pass, which it wraps to show the shadow prisms to that pass alone. */
@@ -184,7 +185,8 @@ export class WheelBatch {
    * A wheel on its hub and down (`wheelsDown`) carries its class's rest load as a flattened foot at its hub-frame bottom.
    */
   sync(cars: readonly DeformableCar[], renderer: ShadowPass | null): void {
-    if (renderer !== null && this.attached !== renderer) this.attach(renderer);
+    if (renderer === null) notYetOnWebGpu("the wheel shadow hook");
+    else if (this.attached !== renderer) this.attach(renderer);
     for (const lane of this.near) lane.begin();
     this.far.begin();
     let shadows = 0;

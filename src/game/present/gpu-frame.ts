@@ -7,6 +7,8 @@ export type FramePipeline = { render(): void; dispose(): void };
 
 /** Builds the pipeline for `scene` seen by `camera` at upscale `ratio` (1: no upscale). */
 type PipelineMaker = (scene: THREE.Scene, camera: THREE.Camera, ratio: number) => FramePipeline;
+/** The adapter's name (what `deviceClass` reads in place of a GL renderer string) and the device already requested from it, so the renderer never takes a canvas context of its own to fall back on. */
+export type GpuDevice = { name: string; device: object };
 
 /** A booted WebGPU renderer, its frame and the adapter's name (what `deviceClass` reads in place of a GL renderer string). */
 export type WebGpuBoot = { renderer: WebGPURenderer; frame: GpuFrame; adapterName: string };

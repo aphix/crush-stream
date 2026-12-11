@@ -4,9 +4,9 @@ import { NodeMaterial, RenderPipeline, WebGPUBackend, WebGPURenderer } from "thr
 import { upscaleScene } from "@pmndrs/upscaler";
 import { GPU_POWER_PREFERENCE, notYetOnWebGpu, UPSCALE_OFF } from "../kernel/renderer-kind.ts";
 import { provideSurfaceNodes } from "../vehicle/material-class-nodes.ts";
-import { applyNodePatches } from "../vehicle/material-seam.ts";
+import { applyNodePatches, hasUnportedHook } from "../vehicle/material-seam.ts";
 import { provideCardboardNodes } from "./cardboard-nodes.ts";
-import { GpuFrame, type FramePipeline, type WebGpuBoot } from "./gpu-frame.ts";
+import { GpuFrame, type FramePipeline, type GpuDevice, type WebGpuBoot } from "./gpu-frame.ts";
 
 /** What the WebGL renderer is given (`makeRenderer`): the clear colour, ACES at the game's exposure, PCF shadows. */
 const CLEAR_COLOR = 0x12141a;
@@ -38,33 +38,34 @@ function discardingNodeMaterial(source: THREE.Material): NodeMaterial {
   return material;
 }
 
+/** The part of three's node library the seam wraps: the node material built from a game material, null where it has no node form. */
+type MaterialLibrary = { fromMaterial(material: THREE.Material): THREE.Material | null };
+
 /**
- * Makes every node material the renderer builds from a game material wear that material's node patches (`patchMaterial`), and gives a material
- * with no node form (`ShaderMaterial`) one that draws nothing, in place of three's error on every build.
+ * Makes every node material three builds from a game material wear that material's node patches (`patchMaterial`), says once of each GLSL
+ * hook with no node form that it does nothing, and gives a material with no node form (`ShaderMaterial`) one that draws nothing, in place of three's error on every build.
  */
-function installNodePatches(renderer: WebGPURenderer): void {
-  const library = renderer.library;
+export function installNodePatches(library: MaterialLibrary): void {
   const stock = library.fromMaterial.bind(library);
   library.fromMaterial = (material) => {
     const built = stock(material);
     if (built === null) return discardingNodeMaterial(material);
-    if (built !== material) applyNodePatches(material, built);
+    if (built !== material && built instanceof NodeMaterial) {
+      applyNodePatches(material, built);
+      if (hasUnportedHook(material)) notYetOnWebGpu(`the GLSL hook of "${material.name || material.type}"`);
+    }
     return built;
   };
 }
 
 /**
- * Makes three's WebGPU renderer on the game's canvas and waits for its device. Null, with a warning, when three chose its WebGL2 backend instead
- * (the upscaler needs the WebGPU one): the caller then draws as the game always has.
+ * Makes three's WebGPU renderer on the game's canvas, on the device `openWebGpu` requested, and waits for it to be ready. The device is passed so
+ * three never falls back to a WebGL2 backend on this canvas (it would take the canvas's context); that it did not is asserted.
  */
-export async function bootWebGpu(canvas: HTMLCanvasElement, adapterName: string): Promise<WebGpuBoot | null> {
-  const renderer = new WebGPURenderer({ canvas, antialias: false, alpha: false, powerPreference: GPU_POWER_PREFERENCE, trackTimestamp: true });
+export async function bootWebGpu(canvas: HTMLCanvasElement, gpu: GpuDevice): Promise<WebGpuBoot> {
+  const renderer = new WebGPURenderer({ canvas, antialias: false, alpha: false, powerPreference: GPU_POWER_PREFERENCE, trackTimestamp: true, device: gpu.device });
   await renderer.init();
-  if (!(renderer.backend instanceof WebGPUBackend)) {
-    console.warn("WebGPU path: three chose its WebGL2 backend; drawing with the WebGL renderer instead");
-    renderer.dispose();
-    return null;
-  }
+  if (!(renderer.backend instanceof WebGPUBackend)) throw new Error("three chose a backend other than WebGPU's on a WebGPU device");
   renderer.setClearColor(CLEAR_COLOR, 1);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -73,6 +74,6 @@ export async function bootWebGpu(canvas: HTMLCanvasElement, adapterName: string)
   renderer.shadowMap.type = THREE.PCFShadowMap;
   provideSurfaceNodes();
   provideCardboardNodes();
-  installNodePatches(renderer);
-  return { renderer, frame: new GpuFrame((scene, camera, ratio) => makeFramePipeline(renderer, scene, camera, ratio)), adapterName };
+  installNodePatches(renderer.library);
+  return { renderer, frame: new GpuFrame((scene, camera, ratio) => makeFramePipeline(renderer, scene, camera, ratio)), adapterName: gpu.name };
 }

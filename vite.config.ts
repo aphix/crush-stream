@@ -63,6 +63,11 @@ function gitHeadWatchPlugin(): Plugin {
   };
 }
 
+/** The three builds only a `?gpu=webgpu` page loads (`present/webgpu-boot.ts`, by a dynamic import). */
+const THREE_WEBGPU_BUILD = /[\\/]node_modules[\\/]three[\\/]build[\\/]three\.(?:webgpu|tsl)(?:\.nodes)?\.js$/;
+const THREE_MODULE = /[\\/]node_modules[\\/]three[\\/]/;
+const isWebGlVendorThree = (id: string): boolean => THREE_MODULE.test(id) && !THREE_WEBGPU_BUILD.test(id);
+
 // Build-time deploy knobs (docs/DEPLOY.md): APP_BASE serves the app under a
 // sub-path ("/crush/"; TanStack Start derives the router basepath from it), and
 // NITRO_PRESET picks the server target ("node-server" for self-hosting).
@@ -164,10 +169,10 @@ export default defineConfig(({ command, isPreview }) => ({
   optimizeDeps: { exclude: ["@dimforge/rapier3d-simd", "needle-rs"] },
   worker: { format: "es" },
   build: {
-    // three.js gets its own vendor chunk (596 kB): it changes only on a three upgrade, so it stays cached across
-    // game deploys. Measured: engine 760 → 404 kB, routes 430 → 188 kB; total client JS unchanged (1.59 MB).
+    // three.js gets its own vendor chunk: it changes only on a three upgrade, so it stays cached across game deploys.
+    // The WebGPU builds are left out of it (`isWebGlVendorThree`): a group takes its modules whether they are imported statically or not.
     rolldownOptions: {
-      output: { codeSplitting: { groups: [{ name: "three", test: /[\\/]node_modules[\\/]three[\\/]/ }] } },
+      output: { codeSplitting: { groups: [{ name: "three", test: isWebGlVendorThree }] } },
     },
     // Sized for the three chunk alone; every other client chunk is under the 500 kB default.
     chunkSizeWarningLimit: 700,

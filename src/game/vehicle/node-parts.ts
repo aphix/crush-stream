@@ -1,6 +1,6 @@
 import * as THREE from "three";
-import { length, referenceAttribute, vec3, vec4 } from "three/tsl";
-import type { Node } from "three/webgpu";
+import { length, materialReference, referenceAttribute, vec3, vec4 } from "three/tsl";
+import type { MaterialReferenceNode, Node } from "three/webgpu";
 
 const COLUMN_AXES = [new THREE.Vector4(1, 0, 0, 0), new THREE.Vector4(0, 1, 0, 0), new THREE.Vector4(0, 0, 1, 0)] as const;
 
@@ -15,4 +15,15 @@ export function instanceScale(): Node<"vec3"> {
   if (!isMat4Node(matrix)) throw new Error("the instance matrix reference is not a mat4 node");
   const [x, y, z] = COLUMN_AXES.map((axis) => length(matrix.mul(vec4(axis)).xyz));
   return vec3(x, y, z);
+}
+
+function isReferenceOf<T extends "float" | "mat3" | "color">(node: MaterialReferenceNode, type: T): node is MaterialReferenceNode & Node<T> {
+  return node.uniformType === type;
+}
+
+/** The property `property` (a dotted path) of the material being drawn, as a uniform three updates for each render object: what one shader that several materials share reads per material. */
+export function materialProperty<T extends "float" | "mat3" | "color">(property: string, type: T): Node<T> {
+  const node = materialReference(property, type);
+  if (!isReferenceOf(node, type)) throw new Error(`the material reference ${property} is not a ${type}`);
+  return node;
 }

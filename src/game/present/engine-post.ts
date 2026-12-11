@@ -4,6 +4,7 @@ import { BLUE_NOISE } from "./blue-noise.ts";
 import { BOOST_ZOOM_CAP, BOOST_ZOOM_FULL_RADIUS } from "./boost-zoom.ts";
 import { GlErrors } from "./gl-errors.ts";
 import { glRendererOf, type GameRenderer } from "./game-renderer.ts";
+import { notYetOnWebGpu } from "../kernel/renderer-kind.ts";
 import type { GpuFrame } from "./gpu-frame.ts";
 
 /**
@@ -292,11 +293,12 @@ export class PostFX {
   /** The WebGPU frame, set when the page draws with WebGPU: the render is then scene, upscale, canvas, and none of the GLSL chain below runs. */
   private readonly frame: GpuFrame | null;
 
-  /** The WebGL renderer the GLSL chain draws with; never asked for under WebGPU. */
+  /** The WebGL renderer the GLSL chain draws with, resolved once; null under WebGPU, where it is never asked for. */
+  private readonly glRenderer: THREE.WebGLRenderer | null;
+
   private get gl(): THREE.WebGLRenderer {
-    const renderer = glRendererOf(this.renderer);
-    if (renderer === null) throw new Error("the GLSL post chain ran under WebGPU");
-    return renderer;
+    if (this.glRenderer === null) throw new Error("the GLSL post chain ran under WebGPU");
+    return this.glRenderer;
   }
   /** The device's pixel ratio (`window.devicePixelRatio`, not the Render scale): low draws with MSAA only at 1 (`sceneSamples`). */
   private readonly deviceRatio: number;
@@ -317,6 +319,7 @@ export class PostFX {
 
   constructor(renderer: GameRenderer, deviceRatio: number, frame: GpuFrame | null = null) {
     this.renderer = renderer;
+    this.glRenderer = glRendererOf(renderer);
     this.frame = frame;
     this.deviceRatio = deviceRatio;
     const blit = (frag: string, extra: Record<string, THREE.IUniform>, defines: Record<string, string> = {}) =>
@@ -469,6 +472,7 @@ export class PostFX {
   /** `dt`: the frame's wall seconds, for the strengths' ease after a tier switch. */
   render(scene: THREE.Scene, camera: THREE.Camera, dt: number): void {
     if (this.frame !== null) {
+      if (this.tierNow !== "off" && this.tierNow !== "minimal") notYetOnWebGpu("the GLSL post chain (grade, bloom, vignette)");
       this.frame.draw(scene, camera);
       lapPart(PART.main);
       return;

@@ -10,7 +10,6 @@ import { COUNT, countPart } from "../kernel/frame-parts.ts";
 import { SPATTER_ROUGHNESS } from "../vehicle/bare-metal.ts";
 import { SURFACE_IDS, SURFACES } from "../world/catalog.ts";
 import type { SkidMarks } from "./engine-marks.ts";
-import { glRendererOf, type GameRenderer } from "./game-renderer.ts";
 import { declareSprayFace, sprayFaceUniforms } from "./spray.ts";
 
 /** The FX tier's share of the paint wear, shared by every car's paint: 0 at `off`, 1 the flat wear (scratches, dent darkening and dulling) at `minimal` and `low`, 2 with the dents' relief where the finish draws (`high`, `ultra`). */
@@ -478,9 +477,8 @@ class WearMask {
     countPart(COUNT.wearUploadBytes, SIDE * SIDE * TEXEL);
   }
 
-  /** Every run of adjacent changed rows goes up in one `texSubImage2D` over the columns the run spans. */
-  flush(renderer: GameRenderer): void {
-    const glRenderer = glRendererOf(renderer);
+  /** Every run of adjacent changed rows goes up in one `texSubImage2D` over the columns the run spans. `glRenderer`: null under WebGPU, where the whole mask is sent instead. */
+  flush(glRenderer: THREE.WebGLRenderer | null): void {
     if (glRenderer === null) {
       this.sendWholeToWebGpu();
       return;
@@ -863,8 +861,8 @@ export class PaintScratches {
   }
 
   /** Before a draw: every mask's changed rows to the GPU (`WearMask.flush`). */
-  flush(renderer: GameRenderer): void {
-    for (let i = 0; i < this.made.length; i++) this.made[i]!.flush(renderer);
+  flush(glRenderer: THREE.WebGLRenderer | null): void {
+    for (let i = 0; i < this.made.length; i++) this.made[i]!.flush(glRenderer);
   }
 
   dispose(): void {

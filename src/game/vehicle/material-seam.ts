@@ -1,4 +1,4 @@
-import type * as THREE from "three";
+import * as THREE from "three";
 import type { NodeMaterial } from "three/webgpu";
 
 /**
@@ -40,18 +40,24 @@ type MaterialPatch = {
 };
 
 const nodePatches = new WeakMap<THREE.Material, NodePatch[]>();
+/** The compile hook `patchMaterial` last installed on each material, and the materials whose hook chain begins with one that is no patch's. */
+const installedHooks = new WeakMap<THREE.Material, CompileHook>();
+const rawBeforePatch = new WeakSet<THREE.Material>();
 
 /**
  * Patches `material` for both renderers at once: under WebGL its `onBeforeCompile` chains `patch.glsl` after the earlier hook and its program key
  * becomes `patch.key`; under WebGPU `installNodePatches` runs `patch.node` on the node material three builds from it, in the order patched.
  */
 export function patchMaterial<T extends THREE.Material>(material: T, patch: MaterialPatch): T {
+  if (hasUnportedHook(material)) rawBeforePatch.add(material);
   const previousHook = material.onBeforeCompile;
   const previousKey = material.customProgramCacheKey;
-  material.onBeforeCompile = (shader, renderer) => {
+  const hook: CompileHook = (shader, renderer) => {
     previousHook.call(material, shader, renderer);
     patch.glsl.call(material, shader, renderer);
   };
+  material.onBeforeCompile = hook;
+  installedHooks.set(material, hook);
   material.customProgramCacheKey = () => patch.key(() => previousKey.call(material));
   const patches = nodePatches.get(material);
   if (patches === undefined) nodePatches.set(material, [patch.node]);
@@ -64,4 +70,9 @@ export function applyNodePatches(source: THREE.Material, node: NodeMaterial): vo
   const patches = nodePatches.get(source);
   if (patches === undefined) return;
   for (let at = 0; at < patches.length; at++) patches[at]!.applyTo(node, source);
+}
+
+/** Whether `material` carries a GLSL compile hook no patch site installed: one the WebGPU path has no node form of, so it does nothing there. */
+export function hasUnportedHook(material: THREE.Material): boolean {
+  return rawBeforePatch.has(material) || (material.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile && material.onBeforeCompile !== installedHooks.get(material));
 }

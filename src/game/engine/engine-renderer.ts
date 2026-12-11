@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { sortByDrawClass } from "../present/draw-order.ts";
 import { GPU_POWER_PREFERENCE, pickRendererKind } from "../kernel/renderer-kind.ts";
 import type { bootWebGpu } from "../present/webgpu-boot.ts";
-import type { WebGpuBoot } from "../present/gpu-frame.ts";
+import type { GpuDevice, WebGpuBoot } from "../present/gpu-frame.ts";
 
 /**
  * Lit shaders skip a point or spot light's BRDF where the light adds nothing: past its range, outside its cone,
@@ -38,40 +38,43 @@ export function makeRenderer(canvas: HTMLCanvasElement, onContext?: (gl: WebGL2R
   return renderer;
 }
 
-/** The part of `navigator.gpu` the page asks: an adapter, whose `info` names it. */
-type GpuAdapterInfo = { description?: string; vendor?: string; architecture?: string };
-type GpuApi = { requestAdapter(): Promise<{ info?: GpuAdapterInfo } | null> };
+/** The part of `navigator.gpu` the page asks: an adapter, whose `info` names it and which gives the device. */
+type GpuAdapter = { info?: { description?: string; vendor?: string; architecture?: string }; features: Iterable<string>; requestDevice(descriptor: object): Promise<object> };
+type GpuApi = { requestAdapter(options: object): Promise<GpuAdapter | null> };
 
 function isGpuApi(value: unknown): value is GpuApi {
   return typeof value === "object" && value !== null && "requestAdapter" in value && typeof value.requestAdapter === "function";
 }
 
-/** What the adapter calls itself, standing in for the GL renderer string `deviceClass` reads; null where the browser has no WebGPU adapter. */
-async function adapterName(): Promise<string | null> {
-  if (!("gpu" in navigator) || !isGpuApi(navigator.gpu)) return null;
+/** The adapter's name and a device with every feature it has, as three would ask for one; null where the browser has no WebGPU adapter or device. */
+async function requestGpuDevice(): Promise<GpuDevice | null> {
+  const gpu: unknown = Reflect.get(navigator, "gpu");
+  if (!isGpuApi(gpu)) return null;
   try {
-    const adapter = await navigator.gpu.requestAdapter();
+    const adapter = await gpu.requestAdapter({ powerPreference: GPU_POWER_PREFERENCE });
     if (adapter === null) return null;
     const { description, vendor, architecture } = adapter.info ?? {};
-    return description || `${vendor ?? ""} ${architecture ?? ""}`.trim() || "WebGPU adapter";
+    const name = description || `${vendor ?? ""} ${architecture ?? ""}`.trim() || "WebGPU adapter";
+    return { name, device: await adapter.requestDevice({ requiredFeatures: [...adapter.features] }) };
   } catch (err) {
-    console.warn("WebGPU path: the adapter request failed", err);
+    console.warn("WebGPU path: the adapter or device request failed", err);
     return null;
   }
 }
 
 /**
- * The WebGPU renderer, booted, when the page asked for it (`?gpu=webgpu`) and the browser gave an adapter and three took its WebGPU backend;
- * null otherwise, and the page draws with `makeRenderer` as it always has. The WebGPU code loads only for a page that asked.
+ * The WebGPU renderer, booted, when the page asked for it (`?gpu=webgpu`) and the browser gave an adapter and a device; null otherwise, and the
+ * page draws with `makeRenderer` as it always has. The device is requested here, before three sees the canvas: three's own fallback to a WebGL2
+ * backend would take the canvas's context with other settings than `makeRenderer`'s. The WebGPU code loads only for a page that asked.
  */
 export async function openWebGpu(canvas: HTMLCanvasElement, search: string): Promise<WebGpuBoot | null> {
   if (pickRendererKind(search, true) !== "webgpu") return null;
-  const name = await adapterName();
-  if (pickRendererKind(search, name !== null) !== "webgpu" || name === null) {
-    console.warn("WebGPU path: no adapter, drawing with WebGL");
+  const gpu = await requestGpuDevice();
+  if (gpu === null) {
+    console.warn("WebGPU path: no adapter or device, drawing with WebGL");
     return null;
   }
-  // The WebGPU path loads on demand: a static import would put three/webgpu, the node materials and the upscaler in every page's chunks.
+  // A static import would put three/webgpu, the node materials and the upscaler in every page's chunks.
   const lazy: { bootWebGpu: typeof bootWebGpu } = await import("../present/webgpu-boot.ts");
-  return lazy.bootWebGpu(canvas, name);
+  return lazy.bootWebGpu(canvas, gpu);
 }
