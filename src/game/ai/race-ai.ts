@@ -156,8 +156,8 @@ const SIDE_SWITCH_COST = 3;
 const SWITCH_TIGHT = 0.5;
 /** Metres between the points a look-ahead for a crest reads. */
 const CREST_STEP = 3;
-/** Gaps within this much clear (m) of the biggest count as equally big: the nearest to the wanted line wins, so a car does not swing across the road for a few centimetres of room; a third of a metre clearer is a gap worth the swing (owner: "gas it towards the biggest gap"). */
-const GAP_TIE = 0.33;
+/** Gaps within this much clear (m) of the biggest count as equally big: the one fewest cars hold, then the nearest to the wanted line, wins, so a car does not swing across the road for a few centimetres of room. */
+const GAP_TIE = 0.5;
 /** Lateral room (m) a crossing's other arm gives past the road's edge lanes: a wreck's clearance and a hand's breadth beyond the strand's edge. */
 const CROSS_ROOM = 4.8;
 /** A driver fights only above this speed (m/s), against a rival doing at least 0.6 of it. */
@@ -1371,7 +1371,7 @@ export class RaceBrain {
 
   /**
    * Of the lane candidates (`cand`, `n` of them) and the midpoint between every two cars in the blocker's window, the line farthest
-   * from every car (the biggest gap), none within a lane of the blocker at `oLat`; gaps within `GAP_TIE` of the biggest tie, to the one nearest `want`, on the side
+   * from every car (the biggest gap), none within a lane of the blocker at `oLat`; gaps within `GAP_TIE` of the biggest tie, to the one fewest cars hold, then the one nearest `want`, on the side
    * with more road beside a stopped or oncoming blocker (`aside`); a line the car at `lat` cannot reach across the blocker's lane within
    * `reach` seconds is skipped, as the caller skips it (`reach` Infinity: no rival to cross in front of). One candidate always qualifies: the caller's pick did.
    */
@@ -1379,6 +1379,7 @@ export class RaceBrain {
     let best = Number.NaN;
     let maxClear = -1;
     let bestCost = Infinity;
+    let bestHeld = Infinity;
     for (let pass = 0; pass < 2; pass++) {
       for (let k = -n; k < this.nearCount; k++) {
         if (k >= 0 && (this.nearId[k] === blocker || this.nearAhead[k]! >= blockerAhead + HELD_BEYOND)) continue;
@@ -1398,10 +1399,12 @@ export class RaceBrain {
             maxClear = Math.max(maxClear, clear);
             continue;
           }
+          const held = this.laneHeld(c, blocker, blockerAhead);
           const cost = Math.abs(c - want) + (aside && c > oLat !== oLat <= 0 ? 100 : 0);
-          if (clear >= maxClear - GAP_TIE && cost < bestCost) {
+          if (clear >= maxClear - GAP_TIE && (held < bestHeld || (held === bestHeld && cost < bestCost))) {
             best = c;
             bestCost = cost;
+            bestHeld = held;
           }
         }
       }
