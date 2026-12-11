@@ -425,7 +425,11 @@ describe("given a racer on the oval's back straight with a car 12 m ahead at 2.3
       expect(Math.abs(want - 2.3) >= 3.3 - 1e-9 && Math.abs(want) <= room + 1e-9, `blocker doing ${speed} m/s: chose ${want.toFixed(2)} m, room ${room.toFixed(1)} m`).toBeTruthy();
     }
   });
-  it("when the blocker moves with it at 8 m/s only 12 m ahead, then the swing to the left across its lane (5.1 m in the 0.86 s before it reaches it) is not made and the racer passes on the right, the side it is on", () => {
+  it("when the blocker moves with it at 14 m/s 12 m ahead (6 s to reach it; the swing to the left across its lane takes 1.6 s), then the crossing fits and the planned side wins: the left pass, about 5.8 m", () => {
+    const { want, room } = chosen(14);
+    expect(want > 5 && want <= room, `chose ${want.toFixed(2)} m, the left pass is about 5.8 m (room ${room.toFixed(1)} m)`).toBeTruthy();
+  });
+  it("when the blocker moves with it at 8 m/s only 12 m ahead, where the crossing does not fit, then the swing to the left across its lane (5.1 m in the 0.86 s before it reaches it) is not made and the racer passes on the right, the side it is on", () => {
     const { want, room } = chosen(8);
     expect(want < 0 && want >= -room, `chose ${want.toFixed(2)} m, the right pass is about -1.2 m (room ${room.toFixed(1)} m)`).toBeTruthy();
   });

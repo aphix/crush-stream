@@ -148,6 +148,8 @@ const PASS_CREEP = 2;
 const CLOSING_MIN = 0.5;
 /** Cost (m of lane) of a pass line on the other side of a rival from the lane the car is in: a side once taken is kept, not swapped as the rival's lane moves. */
 const SIDE_SWITCH_COST = 3;
+/** The share of the time to reach a rival that a lane change across its lane may take before the side the car is on is kept (`SIDE_SWITCH_COST`). */
+const SWITCH_TIGHT = 0.5;
 /** Lateral room (m) a crossing's other arm gives past the road's edge lanes: a wreck's clearance and a hand's breadth beyond the strand's edge. */
 const CROSS_ROOM = 4.8;
 /** A driver fights only above this speed (m/s), against a rival doing at least 0.6 of it. */
@@ -1256,10 +1258,14 @@ export class RaceBrain {
         const c = clamp(this.cand[k]!, -room, room);
         if (Math.abs(c - oLat) < LINE_W + 0.4) continue;
         const side = c > oLat ? 1 : -1;
-        if (rivalBlocks && (side * (oLat + side * (LINE_W + 0.4) - lat)) / LANE_RATE > reach) continue;
+        // Seconds the lane change to this side's edge of the rival's lane takes; a side that cannot finish before the car reaches the rival is dropped.
+        const swing = (side * (oLat + side * (LINE_W + 0.4) - lat)) / LANE_RATE;
+        if (rivalBlocks && swing > reach) continue;
         const held = this.laneHeld(c, blocker, blockerAhead);
         // Met head-on, or on a car stopped or crawling (it closes at our whole speed, or most of it): round it on the side with more road beside it. The planned lane is no guide here: it carries the yield nudge for a faster car behind.
-        const cost = Math.abs(c - want) + (blockerAlong < CRAWL && c > oLat !== oLat <= 0 ? 100 : 0) + (rivalBlocks && (c - oLat) * (this.lane[i]! - oLat) < 0 ? SIDE_SWITCH_COST : 0);
+        // The side a car is on is kept (`SIDE_SWITCH_COST`) only where crossing takes over `SWITCH_TIGHT` of the time to reach the rival: with room to spare, the planned side wins.
+        const keepSide = rivalBlocks && swing > reach * SWITCH_TIGHT && (c - oLat) * (this.lane[i]! - oLat) < 0;
+        const cost = Math.abs(c - want) + (blockerAlong < CRAWL && c > oLat !== oLat <= 0 ? 100 : 0) + (keepSide ? SIDE_SWITCH_COST : 0);
         if (held < bestHeld || (held === bestHeld && cost < bestCost)) {
           best = c;
           bestHeld = held;
