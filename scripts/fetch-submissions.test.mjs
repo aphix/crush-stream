@@ -95,6 +95,17 @@ describe("given flagged replays as the game sends them now and before the GL err
   });
 });
 
+describe("given bench cards drawn by WebGL and by WebGPU", () => {
+  const card = (id, renderer, settings) => ({ id, kind: "bench", receivedAt: "2026-12-11T10:00:00Z", sha: "9cabf53", size: 9000, submission: { kind: "bench", settings, payload: { result: { course: "strip", renderer } } } });
+
+  it("when they are fetched, then a WebGPU card's line ends with webgpu (read off the card, else the flat setting) and a WebGL card's or an older card's line does not", async () => {
+    const rows = [card("AAAA-1111", "webgpu", {}), card("BBBB-2222", "webgl", { renderer: "webgl" }), card("CCCC-3333", undefined, { renderer: "webgpu" }), card("DDDD-4444", undefined, {})];
+    const lines = [];
+    await fetchSubmissions({ base: "https://game.test/crush/", token: TOKEN, out: await tempDir(), fetchImpl: server(rows).fetchImpl, pause: noPause, log: (l) => lines.push(l) });
+    expect(firstMismatch(lines.map((l) => l.endsWith(" webgpu")), [false, true, false, true]), "which lines end with webgpu, in the order saved").toBeUndefined();
+  });
+});
+
 const PHASED = {
   id: "CCCC-3333",
   kind: "bench",

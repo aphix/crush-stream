@@ -3,9 +3,11 @@ import { epicenterOn } from "../deform/epicenter.ts";
 import { COUNT, countPart, endParts, frameParts, startParts } from "../kernel/frame-parts.ts";
 import { skinKernel } from "../deform/skin-kernel.ts";
 import { SKY_DRAWN, type SkyDrawn, type SkyMode } from "../present/sky-dome.ts";
+import type { GameRenderer } from "../present/game-renderer.ts";
 import { INITIAL_HUD } from "../hud/hud-store.ts";
 import type { LabPresetId } from "../scenes/lab.ts";
 import { BENCH, emptyAcc, wrecks, type Acc, type BenchParts, type Tap } from "./bench-measure.ts";
+import { frameCalls, programCount } from "./bench-renderer.ts";
 import type { SkyPin } from "./engine-bench-report.ts";
 import { CAUSE, FRAME, HitchLog } from "./bench-hitch.ts";
 import { SettleWatch, type SettleResult, type SwitchHitch } from "./bench-settle.ts";
@@ -142,7 +144,7 @@ function readCauses(beat: Beat, t: Tap): number {
   const messages = parts.ragdoll.traffic.messages;
   if (messages - seen.ragdollMessages >= RAGDOLL_BURST) causes |= CAUSE.ragdoll;
   seen.ragdollMessages = messages;
-  const programs = info.programs?.length ?? 0;
+  const programs = programCount(parts.renderer);
   if (programs !== seen.programs) causes |= CAUSE.shader;
   countPart(COUNT.programsAdded, Math.max(0, programs - seen.programs));
   seen.programs = programs;
@@ -162,7 +164,7 @@ function readFrameCounts(beat: Beat): void {
   counts[COUNT.skinKernelCalls] = kernel?.calls ?? 0;
   counts[COUNT.skinVerts] = kernel?.verts ?? 0;
   const shadowCalls = counts[COUNT.callsShadow]!;
-  countPart(COUNT.callsMain, beat.parts.renderer.info.render.calls - (shadowCalls - beat.seen.shadowCalls));
+  countPart(COUNT.callsMain, frameCalls(beat.parts.renderer) - (shadowCalls - beat.seen.shadowCalls));
   beat.seen.shadowCalls = shadowCalls;
 }
 
@@ -174,7 +176,7 @@ export function enterPhase(beat: Beat, page: PageWatch, phase: number): void {
 }
 
 /** One rAF: the Lab's throw when one is due, then the engine handed its measured wall time through `advance` (the loop's own `tickInner`), timed together. Writes the frame to `beat.frame` and the hitch log. */
-export async function frame(engine: FrameEngine, renderer: THREE.WebGLRenderer, t: Tap, beat: Beat): Promise<void> {
+export async function frame(engine: FrameEngine, renderer: GameRenderer, t: Tap, beat: Beat): Promise<void> {
   const now = await nextFrame();
   const intervalMs = now - beat.prev;
   const dt = Math.min(FRAME_DT_CAP_S, intervalMs / 1000);
@@ -215,7 +217,7 @@ interface Arm {
  * Frames (unscored) until the setting just switched has settled (`SettleWatch`), or its cap: the caller has set `beat.switching` and made the switch. Returns how the frames
  * after the switch went; `beat.switching` is cleared.
  */
-export async function settleFrames(engine: FrameEngine, renderer: THREE.WebGLRenderer, t: Tap, beat: Beat, settle: SettleWatch): Promise<SettleResult> {
+export async function settleFrames(engine: FrameEngine, renderer: GameRenderer, t: Tap, beat: Beat, settle: SettleWatch): Promise<SettleResult> {
   settle.reset();
   t.timing = false;
   do await frame(engine, renderer, t, beat);
@@ -287,7 +289,7 @@ export async function alternate(
         acc.cpu += f[FRAME_CPU]!;
         acc.draw += f[FRAME_DRAW]!;
         acc.steps += engine.pace.steps;
-        acc.calls += renderer.info.render.calls;
+        acc.calls += frameCalls(renderer);
         acc.tris += renderer.info.render.triangles;
       }
       for (let b = 0; b < BIN_CAP; b++) {

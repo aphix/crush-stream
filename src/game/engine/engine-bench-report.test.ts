@@ -200,7 +200,7 @@ describe("given the bench result of a phone running the city course (the results
     expect(lines.some((l) => l.startsWith("fx tier: high 97 %, minimal 3 % (auto)") && l.includes("radial blur, grain 0.03"))).toBeTruthy();
     expect(lines.some((l) => l.includes("PCF 2048x2048, 223 casters") && l.includes("pixel ratio 1.5 of device 2.625, canvas 1373x618, no MSAA"))).toBeTruthy();
     expect(lines.some((l) => l === "depth: 24 bits (drawing buffer), subpixel 8 bits, fragment highp 23 bits, range 2^127..2^127, camera near 0.1 far 180, log depth off, coplanar layer shows at 0.063 px of slope or 62 steps")).toBeTruthy();
-    const noDepth = describeBench({ ...RESULT, settings: { ...RESULT.settings, depth: { ...RESULT.settings.depth, bits: 16, contextDepth: false, fragmentHighFloat: null, logarithmicDepthBuffer: true } } });
+    const noDepth = describeBench({ ...RESULT, settings: { ...RESULT.settings, depth: { ...RESULT.settings.depth!, bits: 16, contextDepth: false, fragmentHighFloat: null, logarithmicDepthBuffer: true } } });
     expect(noDepth.some((l) => l === "depth: 16 bits (drawing buffer, none requested), subpixel 8 bits, fragment highp not supported, camera near 0.1 far 180, log depth on, coplanar layer shows at 0.063 px of slope or 62 steps")).toBeTruthy();
     expect(lines.some((l) => l.startsWith("A/B pacer pinned: 1/240 s 41.0 fps") && l.endsWith(", 12.5 fine-slice cuts/sim-s")) && lines.some((l) => l.includes(`${COARSE_LABEL} 58.0 fps`) && l.endsWith(", 0.0 fine-slice cuts/sim-s"))).toBeTruthy();
     expect(lines.some((l) => l.includes("minimal 60.0 fps") && l.includes("gpu 1.1")) && lines.some((l) => l.includes("high 48.0 fps") && l.includes("gpu n/a"))).toBeTruthy();
@@ -215,6 +215,14 @@ describe("given the bench result of a phone running the city course (the results
     const waiting = describeBench({ ...RESULT, frameMs: S(6.1), gpuMs: { mean: 2.9, p50: 1.5, p95: 5.96, p99: 6.2, max: 10.6 } });
     expect(waiting.some((l) => /^GPU {7}p50 1\.5 {2}p95 6\.0 {2}p99 6\.2 {2}max 10\.6 ms {3}p95 is one frame long: a wait on the display, p50 is the work$/.test(l))).toBeTruthy();
     expect(lines.length, `${lines.length} lines: the card scrolls on a 412 px tall phone screen at 11 px type`).toBeLessThanOrEqual(30);
+  });
+
+  test("when the run was drawn by WebGPU, then the header names it and the depth line says the probe is not read; a WebGL card and one from before the field carry no such mark", () => {
+    const gpu = describeBench({ ...RESULT, renderer: "webgpu", settings: { ...RESULT.settings, depth: null } });
+    expect(gpu[0]!).toMatch(/\(Chrome 150\) \[WebGPU\] {2}build 36b137f$/);
+    expect(gpu.filter((l) => l.startsWith("depth: ")), "one depth line").toEqual(["depth: not read under WebGPU (the depth probe is WebGL-only)"]);
+    expect(describeBench({ ...RESULT, renderer: "webgl" })[0]!.includes("WebGPU"), "a WebGL card").toBe(false);
+    expect(describeBench(RESULT)[0]!.includes("WebGPU"), "a card with no renderer field").toBe(false);
   });
 });
 

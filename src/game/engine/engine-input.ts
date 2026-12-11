@@ -82,7 +82,7 @@ export abstract class EngineInput extends EngineRigs {
 
   /** The protected parts the `?bench=` pages time (`engine-bench.ts`). */
   benchParts(): BenchParts {
-    return { renderer: this.glRenderer, cine: this.cine, scene: this.scene, camera: this.camera, sun: this.sun, race: this.race, seat: this.seat, live: () => this.live(), detail: this.detail, governor: this.detailGov, quality: this.quality, world: this.world, ragdoll: this.ragdolls, sky: this.stage.sky };
+    return { renderer: this.renderer, adapterName: this.webgpu?.adapterName ?? null, cine: this.cine, scene: this.scene, camera: this.camera, sun: this.sun, race: this.race, seat: this.seat, live: () => this.live(), detail: this.detail, governor: this.detailGov, quality: this.quality, world: this.world, ragdoll: this.ragdolls, sky: this.stage.sky };
   }
 
   /** The touch HUD's stick and buttons; merged into the pad on every poll, so every pad path takes them. */
@@ -774,6 +774,7 @@ export abstract class EngineInput extends EngineRigs {
         fxTier: s.fxTier,
         fxAuto: this.autoFx.auto,
         glErrors: this.cine.post.glErrors.count, glError: this.cine.post.glErrors.last,
+        renderer: this.webgpu !== null ? "webgpu" : "webgl",
         loop: s.loop,
         autoSlomo: s.autoSlomo,
         userTimeScale: s.userTimeScale,

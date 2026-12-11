@@ -1,4 +1,5 @@
 import { describeDepthProbe, type DepthProbe } from "../present/depth-probe.ts";
+import type { RendererKind } from "./bench-renderer.ts";
 import { FX_TIER_ULTRA } from "../present/constants.ts";
 import type { SkyDetail, SkyMode } from "../present/sky-dome.ts";
 import { labLine, stripLines, type StripResult } from "./engine-bench-plan.ts";
@@ -104,7 +105,8 @@ export interface BenchSettings {
   quality?: { draw: string; scale: string; shadow: string; pinned: string };
   /** The scenery arm the run loaded its course under (`?scenery=`: `on`, `draw0`, `off`); absent on an older card, which had the service on. */
   scenery?: SceneryArm;
-  depth: { bits: number; subpixelBits: number; contextDepth: boolean; fragmentHighFloat: { precision: number; rangeMin: number; rangeMax: number } | null; near: number; far: number; logarithmicDepthBuffer: boolean; probe: DepthProbe };
+  /** The depth buffer's facts; null under WebGPU, where the probe (a GL read-back of the drawing buffer) does not apply. */
+  depth: { bits: number; subpixelBits: number; contextDepth: boolean; fragmentHighFloat: { precision: number; rangeMin: number; rangeMax: number } | null; near: number; far: number; logarithmicDepthBuffer: boolean; probe: DepthProbe } | null;
 }
 
 /** The course's dressing as the step loaded it (`placeCourse` under the scenery arm) and the renderer's counts at the run's end. `drawn` is the service's drawn-only list before the effects tier thins it. */
@@ -269,6 +271,8 @@ export interface BenchResult {
   course: string;
   /** The commit the page was built from ("dev": built without git). */
   build: string;
+  /** The renderer that drew the run; absent on a card from before WebGPU, which is WebGL. Under WebGPU `calls` are three's draw calls (the shadow pass is not split out) and the depth probe is not read. */
+  renderer?: RendererKind;
   /** Cars in play (racers, traffic, police), and what the police did: stakeouts parked, pursuits begun, the largest pack. */
   cars: number;
   cops: { stakeouts: number; pursuits: number; maxPack: number } | null;
@@ -569,7 +573,7 @@ export function describeBench(r: BenchResult): string[] {
   const { abPace, abFx, abDetail } = r;
   const tiers = Object.entries(r.tierPct).sort((a, b) => b[1] - a[1]).map(([t, p]) => `${t} ${Math.round(p)} %`).join(", ");
   return [
-    `CRUSH BENCH  ${r.course}  ${r.cars} cars  epicenter ${s.epicenter ? "ON" : "off"}  ${r.run.extended ? EXTENDED_QUERY : "quick"}${r.run.staged ? ", staged crash" : ""}  ${f1(r.wallS)} s  ${r.frames} frames  (${d.browser})  build ${r.build}`,
+    `CRUSH BENCH  ${r.course}  ${r.cars} cars  epicenter ${s.epicenter ? "ON" : "off"}  ${r.run.extended ? EXTENDED_QUERY : "quick"}${r.run.staged ? ", staged crash" : ""}  ${f1(r.wallS)} s  ${r.frames} frames  (${d.browser})${r.renderer === "webgpu" ? " [WebGPU]" : ""}  build ${r.build}`,
     ...(r.run.options ? [`run options: Loop ${r.run.options.loop ? "on" : "off"}, Epicenter ${r.run.options.epi ? "on" : "off"}, Ultra ${r.run.options.ultra ? "on" : "off"}`] : []),
     ...(r.strip ? stripLines(r.strip) : []),
     ...(r.labThrown !== null ? [labLine(r.labThrown)] : []),
@@ -593,7 +597,9 @@ export function describeBench(r: BenchResult): string[] {
     `detail: only the body drawn beyond ${Object.entries(r.detailPct).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} for ${Math.round(v)} %`).join(", ")} of the window`,
     `shadows ${s.shadows.enabled ? `${s.shadows.type} ${s.shadows.map}, ${s.shadows.casters} casters` : "off"}   pixel ratio ${s.pixelRatio} of device ${s.deviceRatio}, canvas ${s.canvas}, ${s.antialias ? "MSAA" : "no MSAA"}   fx density ${f1(s.fxDensity)}, cel ${s.celLook === null ? "auto" : f1(s.celLook)}, dots ${strengthOf(s.halftone)}, hatch ${strengthOf(s.hatching)}, rim ${strengthOf(s.rimLight)}   night ${s.night ? "on" : "off"}, wet ${s.wet ? "on" : "off"}, realism ${f1(s.realism)}, squash ${f1(s.squash)}, buckle ${f1(s.buckle)}, deform ${s.deformMode}, sky ${s.skyPin ?? s.sky} pinned by the bench (your setting ${s.skyPlayer}, put back after; ${s.skyDetail} on every tier), drawn ${windowSky(r.pageSeconds)}`,
     ...(s.quality ? [`quality: draw ${s.quality.draw}, scale ${s.quality.scale}, shadows ${s.quality.shadow}${s.quality.pinned ? ` (the URL pinned ${s.quality.pinned})` : ""}`] : []),
-    `depth: ${s.depth.bits} bits (drawing buffer${s.depth.contextDepth ? "" : ", none requested"}), subpixel ${s.depth.subpixelBits} bits, fragment highp ${s.depth.fragmentHighFloat ? `${s.depth.fragmentHighFloat.precision} bits, range 2^${s.depth.fragmentHighFloat.rangeMin}..2^${s.depth.fragmentHighFloat.rangeMax}` : "not supported"}, camera near ${s.depth.near} far ${s.depth.far}, log depth ${s.depth.logarithmicDepthBuffer ? "on" : "off"}, ${describeDepthProbe(s.depth.probe)}`,
+    s.depth === null
+      ? "depth: not read under WebGPU (the depth probe is WebGL-only)"
+      : `depth: ${s.depth.bits} bits (drawing buffer${s.depth.contextDepth ? "" : ", none requested"}), subpixel ${s.depth.subpixelBits} bits, fragment highp ${s.depth.fragmentHighFloat ? `${s.depth.fragmentHighFloat.precision} bits, range 2^${s.depth.fragmentHighFloat.rangeMin}..2^${s.depth.fragmentHighFloat.rangeMax}` : "not supported"}, camera near ${s.depth.near} far ${s.depth.far}, log depth ${s.depth.logarithmicDepthBuffer ? "on" : "off"}, ${describeDepthProbe(s.depth.probe)}`,
     ...(abPace && abFx && abDetail
       ? [
       `A/B pacer pinned: ${arm(FINE_LABEL, abPace.fine)}, ${f1(abPace.fine.fineCutsPerSimS)} fine-slice cuts/sim-s`,

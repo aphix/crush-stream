@@ -5,6 +5,7 @@ import { NAME } from "./bench-frames.ts";
 import { skinKernel } from "../deform/skin-kernel.ts";
 import { DETAIL_LEVELS, type CarDetail } from "../present/car-detail.ts";
 import { gpuRenderer } from "../present/auto-fx.ts";
+import type { GameRenderer } from "../present/game-renderer.ts";
 import type { DetailGovernor } from "../present/detail-governor.ts";
 import type { Cinematics } from "../present/engine-cine.ts";
 import type { PlayerQuality } from "../present/player-quality.ts";
@@ -22,6 +23,7 @@ import type { RaceDirector } from "./engine-race.ts";
 import type { SimPacer } from "./sim-pace.ts";
 import { SETTING_KEY } from "./constants.ts";
 import type { World } from "./world-step.ts";
+import { webglOf } from "./bench-renderer.ts";
 import { armedSolids } from "../world/surfaces.ts";
 import type { lastDressing } from "../world/placements.ts";
 import { addedDrawGroups } from "../world/scenery.ts";
@@ -54,8 +56,10 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 
 /** The engine's protected parts the bench times, handed over by `EngineInput.benchParts`. */
 export interface BenchParts {
-  renderer: THREE.WebGLRenderer;
-  cine: Pick<Cinematics, "render" | "tier" | "marks">;
+  renderer: GameRenderer;
+  /** The WebGPU adapter's name; null under WebGL, whose device name is read from its context. */
+  adapterName: string | null;
+  cine: Pick<Cinematics, "render" | "tier" | "marks" | "gpuMs">;
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   sun: THREE.DirectionalLight;
@@ -119,19 +123,21 @@ export interface Tap {
 /** Instance patches for the run only: the sim's time (`SimPacer.run`) and the draw's (`Cinematics.render`, with a GPU timer query). */
 export function tap(pace: Pick<SimPacer, "run" | "lost">, parts: BenchParts): Tap {
   const { renderer, cine } = parts;
-  const gl = renderer.getContext() as WebGL2RenderingContext;
-  const timer = gl.getExtension("EXT_disjoint_timer_query_webgl2");
+  const webgl = webglOf(renderer);
+  const gl = (webgl?.getContext() ?? null) as WebGL2RenderingContext | null;
+  const timer = gl?.getExtension("EXT_disjoint_timer_query_webgl2") ?? null;
   const elapsedTarget = timer ? timer.TIME_ELAPSED_EXT : 0;
   // The queries are made once and used round in a ring: `oldest` is the first still in flight, `inFlight` how many are.
-  const pool = timer ? Array.from({ length: QUERY_POOL }, () => gl.createQuery()) : [];
+  const pool = gl !== null && timer ? Array.from({ length: QUERY_POOL }, () => gl.createQuery()) : [];
   const poolBlock = new Int32Array(QUERY_POOL);
   let oldest = 0;
   let inFlight = 0;
   const log: GpuLog = { n: 0, block: new Int32Array(GPU_LOG_CAP), ms: new Float64Array(GPU_LOG_CAP) };
   const run = pace.run;
   const render = cine.render;
-  const shadowMap = renderer.shadowMap;
-  const shadowRender = shadowMap.render;
+  const gpuMs = cine.gpuMs;
+  const shadowMap = webgl?.shadowMap ?? null;
+  const shadowRender = shadowMap?.render ?? null;
   const t: Tap = {
     simMs: 0,
     drawMs: 0,
@@ -140,7 +146,7 @@ export function tap(pace: Pick<SimPacer, "run" | "lost">, parts: BenchParts): Ta
     block: WINDOW_BLOCK,
     blocks: 0,
     collect() {
-      if (timer === null || inFlight === 0 || !gl.getQueryParameter(pool[oldest]!, gl.QUERY_RESULT_AVAILABLE)) return;
+      if (gl === null || timer === null || inFlight === 0 || !gl.getQueryParameter(pool[oldest]!, gl.QUERY_RESULT_AVAILABLE)) return;
       const disjoint = gl.getParameter(timer.GPU_DISJOINT_EXT) as boolean;
       do {
         if (!disjoint && log.n < GPU_LOG_CAP) {
@@ -157,10 +163,11 @@ export function tap(pace: Pick<SimPacer, "run" | "lost">, parts: BenchParts): Ta
         await sleep(100);
         t.collect();
       }
-      for (let i = 0; i < pool.length; i++) gl.deleteQuery(pool[i]!);
+      for (let i = 0; i < pool.length; i++) gl?.deleteQuery(pool[i]!);
       pace.run = run;
       cine.render = render;
-      shadowMap.render = shadowRender;
+      cine.gpuMs = gpuMs;
+      if (shadowMap !== null && shadowRender !== null) shadowMap.render = shadowRender;
       renderer.info.autoReset = true;
       return log;
     },
@@ -174,7 +181,7 @@ export function tap(pace: Pick<SimPacer, "run" | "lost">, parts: BenchParts): Ta
   };
   cine.render = (scene, camera, wallDt, markFocus): void => {
     const t0 = performance.now();
-    const timed = timer !== null && t.timing && inFlight < QUERY_POOL;
+    const timed = gl !== null && timer !== null && t.timing && inFlight < QUERY_POOL;
     const slot = (oldest + inFlight) % QUERY_POOL;
     if (timed) gl.beginQuery(elapsedTarget, pool[slot]!);
     render.call(cine, scene, camera, wallDt, markFocus);
@@ -185,18 +192,31 @@ export function tap(pace: Pick<SimPacer, "run" | "lost">, parts: BenchParts): Ta
     }
     t.drawMs += performance.now() - t0;
   };
-  // three calls `shadowMap.render` from every `renderer.render`: the post passes' blits and the mark map's scene go straight through, so only the main scene's pass is split from `main`. Wrapping this instance method (put back in `finish`) is the only way to tell the pass apart.
-  shadowMap.render = (lights, scene, camera): void => {
-    if (!frameParts.on || scene !== parts.scene) {
+  // WebGPU's timer is the cine's own (three brackets each pass; `gpuMs` is the frame's total once it resolves, a frame or so late): each reading is filed under the block running now.
+  if (webgl === null) {
+    cine.gpuMs = (): number => {
+      const ms = gpuMs.call(cine);
+      if (ms >= 0 && t.timing && log.n < GPU_LOG_CAP) {
+        log.block[log.n] = t.block;
+        log.ms[log.n++] = ms;
+      }
+      return ms;
+    };
+  }
+  // three calls `shadowMap.render` from every WebGL `renderer.render`: the post passes' blits and the mark map's scene go straight through, so only the main scene's pass is split from `main`. Wrapping this instance method (put back in `finish`) is the only way to tell the pass apart. WebGPU's shadow pass has no such hook, so its calls stay in `callsMain`.
+  if (webgl !== null && shadowMap !== null && shadowRender !== null) {
+    shadowMap.render = (lights, scene, camera): void => {
+      if (!frameParts.on || scene !== parts.scene) {
+        shadowRender.call(shadowMap, lights, scene, camera);
+        return;
+      }
+      lapPart(PART.main);
+      const calls0 = webgl.info.render.calls;
       shadowRender.call(shadowMap, lights, scene, camera);
-      return;
-    }
-    lapPart(PART.main);
-    const calls0 = renderer.info.render.calls;
-    shadowRender.call(shadowMap, lights, scene, camera);
-    lapPart(PART.shadow);
-    countPart(COUNT.callsShadow, renderer.info.render.calls - calls0);
-  };
+      lapPart(PART.shadow);
+      countPart(COUNT.callsShadow, webgl.info.render.calls - calls0);
+    };
+  }
   renderer.info.autoReset = false;
   return t;
 }
@@ -498,6 +518,7 @@ export function skyModeOf(hud: Record<string, unknown>): SkyMode {
 /** What was switched on, read off the renderer, the sun and the HUD's own state. */
 export function settingsOf(parts: BenchParts, hud: Record<string, unknown>, top: string): Omit<BenchSettings, "skyPlayer" | "skyPin"> {
   const { renderer, scene, sun, camera } = parts;
+  const webgl = webglOf(renderer);
   const size = renderer.domElement;
   let casters = 0;
   scene.traverseVisible((o) => {
@@ -520,7 +541,7 @@ export function settingsOf(parts: BenchParts, hud: Record<string, unknown>, top:
     pixelRatio: renderer.getPixelRatio(),
     deviceRatio: Math.round(devicePixelRatio * 1000) / 1000,
     canvas: `${size.width}x${size.height}`,
-    antialias: renderer.getContext().getContextAttributes()?.antialias === true || sceneSamples(parts.cine.tier, devicePixelRatio, parts.cine.marks.phone) > 0,
+    antialias: webgl?.getContext().getContextAttributes()?.antialias === true || sceneSamples(parts.cine.tier, devicePixelRatio, parts.cine.marks.phone) > 0,
     toneMapping: renderer.toneMapping,
     night: hud[SETTING_KEY.night] === true,
     wet: hud[SETTING_KEY.wet] === true,
@@ -531,12 +552,12 @@ export function settingsOf(parts: BenchParts, hud: Record<string, unknown>, top:
     buckle: Number(hud["buckle"]),
     deformMode: String(hud["deformMode"]),
     epicenter: epicenterOn(),
-    depth: depthOf(renderer, camera),
+    depth: webgl === null ? null : depthOf(webgl, camera),
   };
 }
 
 /** The course's dressing: its own load (`placeCourse`, taken when the step entered its scene) and what the renderer holds now (geometries, textures: read at the run's end). Null: the Lab loads no course. */
-export function dressingOf(renderer: THREE.WebGLRenderer, load: Readonly<typeof lastDressing> | null): BenchDressing | null {
+export function dressingOf(renderer: GameRenderer, load: Readonly<typeof lastDressing> | null): BenchDressing | null {
   if (load === null) return null;
   const authored = load.placed.slice(0, load.authored);
   const solid = load.placed.slice(load.authored);
@@ -628,8 +649,8 @@ export function pageStateOf(parts: BenchParts, stepOfPage: number, keep: boolean
 /** The device, as this page sees it; `batteryStart` is what `readBattery` said when the run began. */
 export async function deviceOf(parts: BenchParts, timerStepMs: number, batteryStart: Battery | null): Promise<BenchResult["device"]> {
   const { renderer } = parts;
-  const gl = renderer.getContext();
-  const gpu = gpuRenderer(gl) ?? "unknown GPU";
+  const webgl = webglOf(renderer);
+  const gpu = parts.adapterName ?? (webgl === null ? null : gpuRenderer(webgl.getContext())) ?? "unknown GPU";
   const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
   const brave = await (navigator as Navigator & { brave?: { isBrave(): Promise<boolean> } }).brave?.isBrave().catch(() => false);
   const batteryEnd = await readBattery();
