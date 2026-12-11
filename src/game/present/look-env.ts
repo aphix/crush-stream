@@ -6,20 +6,28 @@ export const STUDIO_ENV_URL = `${import.meta.env?.BASE_URL ?? "/"}env-studio.hdr
 /** An RGBE file's pixels as `hdr-worker.ts` answers them: RGBA half floats, rows top first. */
 export type HdrPixels = { data: Uint16Array; width: number; height: number };
 
-/**
- * One Radiance RGBE equirect (linear radiance, so highlights above 1 survive) downloaded, decoded to half float in a worker
- * (`hdr-worker.ts`) and prefiltered to a PMREM texture for `scene.environment`. The caller owns the result and disposes it. Null
- * when the download or the decode fails, or `stillWanted()` says so after them (the renderer was disposed meanwhile).
- */
-export async function loadHdrEnv(renderer: THREE.WebGLRenderer, url: string = STUDIO_ENV_URL, stillWanted: () => boolean = () => true): Promise<THREE.Texture | null> {
+/** The studio environment's pixels (download, then decode in a worker), or null when either fails or `stillWanted()` says no after them (the renderer was disposed meanwhile). */
+export async function loadHdrPixels(url: string = STUDIO_ENV_URL, stillWanted: () => boolean = () => true): Promise<HdrPixels | null> {
   const file = await download(url);
   const pixels = file === null ? null : await decodeInWorker(file);
-  if (pixels === null || !stillWanted()) return null;
+  return pixels === null || !stillWanted() ? null : pixels;
+}
+
+/** The equirect (linear radiance, so highlights above 1 survive) a PMREM generator prefilters. */
+export function equirectOf(pixels: HdrPixels): THREE.DataTexture {
   const equirect = new THREE.DataTexture(pixels.data, pixels.width, pixels.height, THREE.RGBAFormat, THREE.HalfFloatType);
   equirect.colorSpace = THREE.LinearSRGBColorSpace;
   equirect.minFilter = equirect.magFilter = THREE.LinearFilter;
   equirect.mapping = THREE.EquirectangularReflectionMapping;
   equirect.needsUpdate = true;
+  return equirect;
+}
+
+/** The file prefiltered to a PMREM texture for `scene.environment` by WebGL's generator. The caller owns the result and disposes it. Null as `loadHdrPixels`. */
+export async function loadHdrEnv(renderer: THREE.WebGLRenderer, url: string = STUDIO_ENV_URL, stillWanted: () => boolean = () => true): Promise<THREE.Texture | null> {
+  const pixels = await loadHdrPixels(url, stillWanted);
+  if (pixels === null) return null;
+  const equirect = equirectOf(pixels);
   const gen = new THREE.PMREMGenerator(renderer);
   const env = gen.fromEquirectangular(equirect).texture;
   equirect.dispose();
