@@ -154,6 +154,10 @@ const CLOSING_MIN = 0.5;
 const SIDE_SWITCH_COST = 3;
 /** The share of the time to reach a rival that a lane change across its lane may take before the side the car is on is kept (`SIDE_SWITCH_COST`). */
 const SWITCH_TIGHT = 0.5;
+/** Metres between the points a look-ahead for a crest reads. */
+const CREST_STEP = 3;
+/** Gaps within this much clear (m) of the biggest count as equally big: the nearest to the wanted line wins, so a car does not swing across the road for a few centimetres of room. */
+const GAP_TIE = 0.5;
 /** Lateral room (m) a crossing's other arm gives past the road's edge lanes: a wreck's clearance and a hand's breadth beyond the strand's edge. */
 const CROSS_ROOM = 4.8;
 /** A driver fights only above this speed (m/s), against a rival doing at least 0.6 of it. */
@@ -1136,6 +1140,12 @@ export class RaceBrain {
     return n;
   }
 
+  /** Whether a crest the car would fly at `speed` m/s lies within `look` m ahead of arc `s`. */
+  private flownCrest(s: number, speed: number, look: number): boolean {
+    for (let d = 0; d <= look; d += CREST_STEP) if (crestSpeed(this.path, s + d) < speed) return true;
+    return false;
+  }
+
   /** Both sides of a car are held: follow it (its speed, a car's length behind), and wait for a gap. */
   private followBoxedIn(i: number, blockerAlong: number, blockerAhead: number): void {
     const decel = this.cls[i]!.brake * BRAKE_SHARE;
@@ -1295,6 +1305,11 @@ export class RaceBrain {
     }
     if (blocker >= 0 && blockerAlong < 0) this.swerve = Math.max(this.swerve, 2);
     if (this.pass.blocks(want, this.lane[i]!)) return this.passRound(i, want, room, passLook, s);
+    // Past a crest it would fly, a car can neither steer nor brake: it follows the car ahead's speed up to it instead of passing.
+    if (blocker >= 0 && blockerAlong >= CRAWL && this.flownCrest(s, driveAlong, passLook)) {
+      this.followBoxedIn(i, blockerAlong, blockerAhead);
+      return clamp(want, -room, room);
+    }
     if (blocker >= 0) {
       this.passing = true;
       const oLat = lat + blockerSide;
@@ -1337,14 +1352,13 @@ export class RaceBrain {
         }
       }
       this.nosedFree = bestHeld === 0;
+      // Every line held: gas toward the biggest gap, through the traffic that holds it; a rival stays the guard's business.
+      if (!Number.isNaN(best) && bestHeld > 0) {
+        best = this.biggestGap(n, oLat, blocker, blockerAhead, room, want, blockerAlong < CRAWL, lat, rivalBlocks ? reach : Infinity);
+        this.laneHeld(best, blocker, blockerAhead, true);
+      }
       if (Number.isNaN(best)) this.followBoxedIn(i, blockerAlong, blockerAhead);
       else {
-        // Every line held: the biggest gap (owner: "gas it towards the biggest gap, preferably in the right direction"), pushing through the
-        // traffic that holds it (spared from the guard); a rival is still the guard's business.
-        if (bestHeld > 0) {
-          best = this.biggestGap(n, oLat, blocker, blockerAhead, room, want, blockerAlong < CRAWL, lat, rivalBlocks ? reach : Infinity);
-          this.laneHeld(best, blocker, blockerAhead, true);
-        }
         want = best;
         this.swerve = Math.max(this.swerve, WRECK_SWERVE);
         this.evading = true;
@@ -1355,33 +1369,38 @@ export class RaceBrain {
 
   /**
    * Of the lane candidates (`cand`, `n` of them) and the midpoint between every two cars in the blocker's window, the line farthest
-   * from every car (the biggest gap), none within a lane of the blocker at `oLat`; ties to the one nearest `want`, on the side
+   * from every car (the biggest gap), none within a lane of the blocker at `oLat`; gaps within `GAP_TIE` of the biggest tie, to the one nearest `want`, on the side
    * with more road beside a stopped or oncoming blocker (`aside`); a line the car at `lat` cannot reach across the blocker's lane within
    * `reach` seconds is skipped, as the caller skips it (`reach` Infinity: no rival to cross in front of). One candidate always qualifies: the caller's pick did.
    */
   private biggestGap(n: number, oLat: number, blocker: number, blockerAhead: number, room: number, want: number, aside: boolean, lat: number, reach: number): number {
     let best = Number.NaN;
-    let bestClear = -1;
+    let maxClear = -1;
     let bestCost = Infinity;
-    for (let k = -n; k < this.nearCount; k++) {
-      if (k >= 0 && (this.nearId[k] === blocker || this.nearAhead[k]! >= blockerAhead + HELD_BEYOND)) continue;
-      for (let j = k + 1; j <= this.nearCount; j++) {
-        if (k < 0 && j > k + 1) break;
-        if (k >= 0 && (j === this.nearCount || this.nearId[j] === blocker || this.nearAhead[j]! >= blockerAhead + HELD_BEYOND)) continue;
-        const c = clamp(k < 0 ? this.cand[n + k]! : (this.nearLat[k]! + this.nearLat[j]!) / 2, -room, room);
-        let clear = Math.abs(c - oLat);
-        if (clear < LINE_W + 0.4) continue;
-        const side = c > oLat ? 1 : -1;
-        if ((side * (oLat + side * (LINE_W + 0.4) - lat)) / LANE_RATE > reach) continue;
-        for (let m = 0; m < this.nearCount; m++) {
-          if (this.nearId[m] === blocker || this.nearAhead[m]! >= blockerAhead + HELD_BEYOND) continue;
-          clear = Math.min(clear, Math.abs(c - this.nearLat[m]!));
-        }
-        const cost = Math.abs(c - want) + (aside && c > oLat !== oLat <= 0 ? 100 : 0);
-        if (clear > bestClear + 1e-6 || (clear > bestClear - 1e-6 && cost < bestCost)) {
-          best = c;
-          bestClear = clear;
-          bestCost = cost;
+    for (let pass = 0; pass < 2; pass++) {
+      for (let k = -n; k < this.nearCount; k++) {
+        if (k >= 0 && (this.nearId[k] === blocker || this.nearAhead[k]! >= blockerAhead + HELD_BEYOND)) continue;
+        for (let j = k + 1; j <= this.nearCount; j++) {
+          if (k < 0 && j > k + 1) break;
+          if (k >= 0 && (j === this.nearCount || this.nearId[j] === blocker || this.nearAhead[j]! >= blockerAhead + HELD_BEYOND)) continue;
+          const c = clamp(k < 0 ? this.cand[n + k]! : (this.nearLat[k]! + this.nearLat[j]!) / 2, -room, room);
+          let clear = Math.abs(c - oLat);
+          if (clear < LINE_W + 0.4) continue;
+          const side = c > oLat ? 1 : -1;
+          if ((side * (oLat + side * (LINE_W + 0.4) - lat)) / LANE_RATE > reach) continue;
+          for (let m = 0; m < this.nearCount; m++) {
+            if (this.nearId[m] === blocker || this.nearAhead[m]! >= blockerAhead + HELD_BEYOND) continue;
+            clear = Math.min(clear, Math.abs(c - this.nearLat[m]!));
+          }
+          if (pass === 0) {
+            maxClear = Math.max(maxClear, clear);
+            continue;
+          }
+          const cost = Math.abs(c - want) + (aside && c > oLat !== oLat <= 0 ? 100 : 0);
+          if (clear >= maxClear - GAP_TIE && cost < bestCost) {
+            best = c;
+            bestCost = cost;
+          }
         }
       }
     }
