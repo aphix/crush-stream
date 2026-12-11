@@ -4,6 +4,7 @@ import { RaceBrain } from "../src/game/ai/race-ai.ts";
 import { contests } from "../src/game/ai/contact-guard.ts";
 import { GUARD_CONTEST_IDX, GUARD_NEED_IDX, GUARD_PUSH_IDX, GUARD_RISK_IDX } from "../src/game/ai/constants.ts";
 import { classifyContact, type Sample } from "../src/game/world/race-contact.test-util.ts";
+if (process.env.BASE === "1") Reflect.set(RaceBrain.prototype, "rivalCrossCap", () => undefined);
 import { blankProjection, projectPath } from "../src/game/world/track.ts";
 import { FRAME_HZ } from "../src/game/kernel/constants.ts";
 
