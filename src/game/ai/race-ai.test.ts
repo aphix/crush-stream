@@ -11,7 +11,7 @@ import { BRAKE_SHARE, RaceBrain, copyDrive } from "./race-ai.ts";
 import { race, raced, summarize } from "./race-ai.test-util.ts";
 import { AI_DIFFICULTIES, AI_EVERY_SLICE, BRAKE_THROTTLE, BUST, GUARD_BRAKE_IDX, GUARD_LEAD_IDX, OFF_GAS_S, REVERSE_THROTTLE, SLIP_RECOVER, SLIP_WINDOW } from "./constants.ts";
 import { fieldAggression, mood } from "./ai-aggression.ts";
-import { sampleAt, Track } from "../world/track.ts";
+import { Track } from "../world/track.ts";
 import { parseTrack } from "../world/track-schema.ts";
 import { TRACKS } from "../world/tracks/index.ts";
 import { assertSameNumbers, DT } from "../vehicle/test-support.ts";
@@ -425,9 +425,9 @@ describe("given a racer on the oval's back straight with a car 12 m ahead at 2.3
       expect(Math.abs(want - 2.3) >= 3.3 - 1e-9 && Math.abs(want) <= room + 1e-9, `blocker doing ${speed} m/s: chose ${want.toFixed(2)} m, room ${room.toFixed(1)} m`).toBeTruthy();
     }
   });
-  it("when the blocker 20 m ahead (room to swing across its lane before reaching it) moves with it at 8 m/s, then the pass is unchanged: the side nearest the planned lane (left, with the nudge)", () => {
-    const { want, room } = chosen(8, 20);
-    expect(want > 5 && want <= room, `chose ${want.toFixed(2)} m, the left pass is about 5.4 m (room ${room.toFixed(1)} m)`).toBeTruthy();
+  it("when the blocker moves with it at 8 m/s only 12 m ahead, then the swing to the left across its lane (5.1 m in the 0.86 s before it reaches it) is not made and the racer passes on the right, the side it is on", () => {
+    const { want, room } = chosen(8);
+    expect(want < 0 && want >= -room, `chose ${want.toFixed(2)} m, the right pass is about -1.2 m (room ${room.toFixed(1)} m)`).toBeTruthy();
   });
 });
 
@@ -684,22 +684,16 @@ describe("given a racer at 30 m/s on rally's loop short of a shortcut mouth whos
   });
 });
 
-/** The first main-loop arc length (m) of `track` from which the road is straight for 120 m: where a pass has the room a row stages. */
-const flatS = ((): number => {
-  for (let s = 0; s < oval.length; s += 5) {
-    let straight = true;
-    for (let d = 0; d <= 120; d += 10) straight &&= Math.abs(oval.path.curv[sampleAt(oval.path, (s + d) % oval.length)]!) < 5e-4;
-    if (straight) return s;
-  }
-  throw new Error("the oval has no straight of 120 m");
-})();
+/** Where the oval's straight on x = -55 is (m of arc): it runs from (-55, -42), 42 m before the start line, to (-55, 42), 84 m on which the road is straight; 35 m short of the line is inside it, with 40 m ahead of that inside it too. */
+const flatS = oval.length - 35;
+const ahead = (s: number): number => (flatS + s) % oval.length;
 
 describe("given a racer at 30 m/s on a straight of the oval, 25 m behind a rival in its own lane", () => {
   /** Racer 0's follow speed after one think with the rival doing `speed` m/s (NaN: it is not following, it goes round). */
   const follow = (speed: number): number => {
     const brain = new RaceBrain(oval, 2);
     const me = onRoad(oval, 0, flatS, 0, 30);
-    brain.think(me, [me, onRoad(oval, 1, flatS + 25, 0, speed)], RACING, DT);
+    brain.think(me, [me, onRoad(oval, 1, ahead(25), 0, speed)], RACING, DT);
     return brain["planFollow"][0]!;
   };
 
@@ -715,7 +709,7 @@ describe("given a racer at 30 m/s on a straight of the oval, 40 m behind a rival
     const brain = new RaceBrain(oval, 2);
     brain["traits"][0] = { ...brain["traits"][0]!, side: 1 };
     const me = onRoad(oval, 0, flatS, offset, 30);
-    const cars = [me, onRoad(oval, 1, flatS + 40, 0, 15)];
+    const cars = [me, onRoad(oval, 1, ahead(40), 0, 15)];
     brain.think(me, cars, RACING, DT);
     return brain["line"](me, brain["traits"][0]!, cars);
   };
