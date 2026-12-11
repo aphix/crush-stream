@@ -411,9 +411,9 @@ export class PostFX {
     this.tierNow = tier;
   }
 
-  /** The upscale ratio of the WebGPU frame (1 off, up to 5); the WebGL path has no upscaler and ignores it. A changed ratio rebuilds the frame's pipeline at the next draw, never one that is unchanged. */
-  setUpscale(ratio: number): void {
-    this.frame?.setUpscale(ratio);
+  /** On the WebGPU frame: whether the scene is drawn at `fraction` of the canvas per side and upscaled to it; the WebGL path has no upscaler and ignores it. Only switching upscaling rebuilds the frame's pipeline. */
+  setRender(upscaled: boolean, fraction: number): void {
+    this.frame?.setRender(upscaled, fraction);
   }
 
   /** Follow the renderer's drawing-buffer size (canvas size × pixel ratio). */

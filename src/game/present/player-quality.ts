@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { CarDetail } from "./car-detail.ts";
-import { DetailGovernor } from "./detail-governor.ts";
+import { ScaleGovernor } from "./scale-governor.ts";
 import type { WorldStage } from "./engine-world.ts";
 
 /** The player's Draw distance: how far the view reaches against the scene's own far plane and fog. Auto is the scene as authored. */
@@ -9,11 +9,15 @@ export type DrawDistance = (typeof DRAW_DISTANCES)[number];
 /** The far plane, the fog's reach (its density divided) and the car detail's cut distances, times this. */
 const DRAW_REACH: Record<DrawDistance, number> = { auto: 1, far: 1.5, max: 2 };
 
-/** The player's Render scale: drawing-buffer pixels per CSS pixel, or Auto. */
-export const RENDER_SCALES = ["auto", "0.75", "1", "1.5", "2"] as const;
+/** The player's Scale: rendered pixels per CSS pixel per side, or Auto. */
+export const RENDER_SCALES = ["auto", "0.25", "0.33", "0.5", "0.75", "1", "1.5", "2"] as const;
 export type RenderScale = (typeof RENDER_SCALES)[number];
-/** Auto's rungs, top first: fill cost goes with the ratio squared, so 1.5 → 1 shades 0.44 of the pixels. */
-const AUTO_SCALE_RUNGS = [1.5, 1.25, 1] as const;
+/** Scale 1: native, no upscaler. Under it WebGPU draws the scene small and upscales it to a canvas of this ratio. */
+const NATIVE_SCALE = 1;
+/** Auto's scale runs from the screen's own ratio (at most this) down to the floor, each rung this many times the one below it per side (about 17 % of the pixels). */
+const AUTO_TOP = 1.5;
+const AUTO_FLOOR = 0.25;
+const AUTO_STEP = 1.08;
 
 /** The player's Shadows: the sun's map and the box it covers round the followed car. */
 export const SHADOW_QUALITIES = ["auto", "high", "max"] as const;
@@ -51,10 +55,13 @@ export function knobValue<T extends string>(values: readonly T[], text: string |
   return values.find((v) => v === text) ?? null;
 }
 
-/** Auto's ratios on a device of pixel ratio `deviceRatio`: its own (no higher than the top rung), then each lower rung. */
-function autoScaleRungs(deviceRatio: number): number[] {
-  const top = Math.min(deviceRatio, AUTO_SCALE_RUNGS[0]);
-  return [top, ...AUTO_SCALE_RUNGS.filter((r) => r < top)];
+/** Auto's scales on a device of pixel ratio `deviceRatio`, top first: its own (no higher than `AUTO_TOP`), then each rung down to `AUTO_FLOOR`. */
+export function autoScaleRungs(deviceRatio: number): number[] {
+  const rungs: number[] = [];
+  const top = Math.max(AUTO_FLOOR, Math.min(deviceRatio, AUTO_TOP));
+  for (let rung = top; rung > AUTO_FLOOR; rung /= AUTO_STEP) rungs.push(Math.round(rung * 100) / 100);
+  rungs.push(AUTO_FLOOR);
+  return rungs;
 }
 
 /** The scene's view distance: its own far plane and fog density as authored (the sandbox's, a course's), drawn at the player's reach. */
@@ -99,8 +106,10 @@ interface QualityHost {
   scene: THREE.Scene;
   stage: Pick<WorldStage, "setShadowLevel">;
   detail: Pick<CarDetail, "setReach">;
-  /** The post chain's targets follow the drawing buffer. */
-  post: { setSize(): void };
+  /** The post chain's targets follow the drawing buffer; on WebGPU `setRender` says how much of it the scene is drawn at and upscaled from. */
+  post: { setSize(): void; setRender(upscaled: boolean, fraction: number): void };
+  /** The frame is drawn by WebGPU: a Scale under 1 (and Auto) goes through the upscaler; on WebGL it is the drawing buffer's own ratio. */
+  upscales: boolean;
 }
 
 /**
@@ -112,9 +121,10 @@ export class PlayerQuality {
   scale: RenderScale = "auto";
   shadow: ShadowQuality = "auto";
   readonly view: ViewDistance;
-  /** Auto's render-scale rung (an index into `autoRungs`), walked by how GPU-bound a match is. */
-  scaleGov: DetailGovernor;
+  /** Auto's scale rung (an index into `autoRungs`): found by `ScaleGovernor`'s scan, held, and lowered by a sustained fall in the frame rate. */
+  scaleGov: ScaleGovernor;
   private readonly autoRungs: number[];
+  private current = NATIVE_SCALE;
   /** Knobs the page's URL set: a saved preference never overrides them, the player's pick does. */
   private readonly pinned = new Set<QualityKnob>();
   private readonly host: QualityHost;
@@ -127,9 +137,9 @@ export class PlayerQuality {
     this.applyScale();
   }
 
-  /** The pixel ratio the renderer draws at now. */
+  /** The Scale in force: rendered pixels per CSS pixel per side (on WebGPU under 1, of the upscaler's input). */
   get pixelRatio(): number {
-    return this.host.renderer.getPixelRatio();
+    return this.current;
   }
 
   /** The knobs the page's URL pinned, in menu order ("draw scale"; "" for none). */
@@ -193,17 +203,16 @@ export class PlayerQuality {
     this.applyScale();
   }
 
-  /** One frame while the FX tier is automatic (`DetailGovernor.frame`'s inputs): true when Auto moved the pixel ratio. */
+  /** One frame while the FX tier is automatic (`ScaleGovernor.frame`'s inputs): true when Auto moved the scale. */
   govern(ms: number, workMs: number, renderMs: number, gpuMs: number, matching: boolean): boolean {
     if (this.scale !== "auto") return false;
-    // The sim's lost time is not the render scale's to fix: the pacer's share is left out.
-    if (this.scaleGov.frame(ms, 0, workMs, renderMs, gpuMs, matching) === null) return false;
+    if (this.scaleGov.frame(ms, workMs, renderMs, gpuMs, matching) === null) return false;
     this.applyScale();
     return true;
   }
 
-  private newScaleGov(): DetailGovernor {
-    return new DetailGovernor(0, this.autoRungs.length - 1, "gpu");
+  private newScaleGov(): ScaleGovernor {
+    return new ScaleGovernor(this.autoRungs.length - 1, AUTO_STEP ** 2);
   }
 
   private putDraw(value: DrawDistance): void {
@@ -222,11 +231,22 @@ export class PlayerQuality {
     this.host.stage.setShadowLevel(SHADOW_LEVELS[value]);
   }
 
+  /**
+   * On WebGL the Scale is the drawing buffer's pixel ratio. On WebGPU a Scale under 1 (Auto: under its top) draws the scene at the Scale and the upscaler rebuilds it to a canvas kept at
+   * one ratio (1, or Auto's top): shrinking the canvas too would reduce the picture twice. Otherwise it draws natively at its own canvas ratio.
+   */
   private applyScale(): void {
-    const ratio = this.scale === "auto" ? this.autoRungs[this.scaleGov.level]! : Number(this.scale);
+    const auto = this.scale === "auto";
+    const top = this.autoRungs[0]!;
+    const scale = auto ? this.autoRungs[this.scaleGov.level]! : Number(this.scale);
+    this.current = scale;
+    const upscaled = this.host.upscales && scale < (auto ? top : NATIVE_SCALE);
+    const canvas = this.host.upscales && auto ? top : upscaled ? NATIVE_SCALE : scale;
     const renderer = this.host.renderer;
-    if (renderer.getPixelRatio() === ratio) return;
-    renderer.setPixelRatio(ratio);
-    this.host.post.setSize();
+    if (renderer.getPixelRatio() !== canvas) {
+      renderer.setPixelRatio(canvas);
+      this.host.post.setSize();
+    }
+    this.host.post.setRender(upscaled, scale / canvas);
   }
 }

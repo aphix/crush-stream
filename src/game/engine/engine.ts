@@ -2,7 +2,6 @@
 import "../kernel/three-trig.ts";
 import { takeTierWork } from "../kernel/tier-work.ts";
 import { COUNT, countPart, lapPart, PART } from "../kernel/frame-parts.ts";
-import { upscaleRatioOf } from "../kernel/renderer-kind.ts";
 import * as THREE from "three";
 import { DeformableCar } from "../vehicle/car.ts";
 import { hidingSight, sightLine, type Occluder } from "../present/spectate-cam.ts";
@@ -472,7 +471,6 @@ export class CrashEngine extends EngineGarage {
     this.scene.add(this.tether.art.group);
     this.scene.add(this.remoteCables.art.group);
     this.cine = new Cinematics(this.renderer, this.scene, this.view, { sparks: this.sparks, fountains: this.fountains.jets, glass: this.glassDots, witness: this.witness }, MAX_CARS, this.clock.reduceMotion, () => this.queueWarm(), webgpu);
-    this.cine.post.setUpscale(upscaleRatioOf(window.location.search));
     // `?fx=off|minimal|low|high|ultra` picks the tier for the session (bench A/B); the auto tier otherwise. Ultra loads after boot (below).
     const fxParam = FX_TIERS.find((t) => t === new URLSearchParams(window.location.search).get(SETTING_KEY.fx));
     this.cine.marks.phone = !desktop;
@@ -488,7 +486,7 @@ export class CrashEngine extends EngineGarage {
     // A phone starts on the nearer rung (a ~20 px car loses nothing the eye can use); the governor walks either way from the first match.
     this.detailGov = new DetailGovernor(desktop ? 0 : PHONE_LEVEL);
     this.detail.setLevel(this.detailGov.level);
-    this.quality = new PlayerQuality({ renderer: this.renderer, camera: this.camera, scene: this.scene, stage: this.stage, detail: this.detail, post: this.cine.post }, window.devicePixelRatio || 1);
+    this.quality = new PlayerQuality({ renderer: this.renderer, camera: this.camera, scene: this.scene, stage: this.stage, detail: this.detail, post: this.cine.post, upscales: webgpu !== null }, window.devicePixelRatio || 1);
     // `?draw=`, `?scale=`, `?shadow=` pin those knobs for the session (bench A/B); the HUD's pick still wins.
     const query = new URLSearchParams(window.location.search);
     this.quality.pinFromPage(knobValue(DRAW_DISTANCES, query.get(QUALITY_QUERY.draw)), knobValue(RENDER_SCALES, query.get(QUALITY_QUERY.scale)), knobValue(SHADOW_QUALITIES, query.get(QUALITY_QUERY.shadow)));

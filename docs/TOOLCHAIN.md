@@ -149,11 +149,11 @@ last frame whole: the script holds `renderer.info.autoReset` off and resets it b
 
 The port to three's `WebGPURenderer` (for `@pmndrs/upscaler`) is staged on `play/WebGpu`; the WebGL path stays the default and is untouched.
 
-- **Turn it on:** `/?gpu=webgpu#scene=openworld&seed=1`; `&up=2` renders at 1/2 the pixels per side and reconstructs to the display (`up` 1 to 5, 1 or absent: no upscale).
+- **Turn it on:** `/?gpu=webgpu#scene=openworld&seed=1`. The Scale setting (HUD Playback → Scale, or `?scale=`) drives the upscaler: under 1× the scene is drawn at that Scale and reconstructed to the display; 1× and up draw natively. There is no `?up=`.
   `pickRendererKind(search, hasAdapter)` (`kernel/renderer-kind.ts`) decides once at boot; `CrashEngine.open` (`engine.ts`) requests the adapter and its device (`openWebGpu`, `engine-renderer.ts`), then boots the renderer on that device
   (`present/webgpu-boot.ts`: `await renderer.init()`) before the engine is built. No adapter or device, or no `?gpu`: a console warning and the WebGL path. The device is passed to three so its own WebGL2 fallback never takes the canvas's context.
-- **Frame:** `PostFX.render` hands the scene to `GpuFrame` (`present/gpu-frame.ts`): a `RenderPipeline` of the plain scene pass, or `upscaleScene(scene, camera, { ratio })` above 1.
-  `PostFX.setUpscale(ratio)` rebuilds it only when the ratio changes.
+- **Frame:** `PostFX.render` hands the scene to `GpuFrame` (`present/gpu-frame.ts`): a `RenderPipeline` of the plain scene pass, or the scene pass at a share of the canvas feeding `upscale(...)`. `PostFX.setRender(upscaled, fraction)` resizes the live scene pass (`setFraction`) and rebuilds the pipeline only when upscaling is switched on or off.
+  A change of fraction makes three resize the pass's render target (`PassNode.setSize` → `RenderTarget.setSize` → `dispose`, so it reallocates) and the upscaler reconfigure to the new input size (new textures, history reset), so Auto changes it at most every few seconds.
 - **The material seam** (`vehicle/material-seam.ts`): a patch site says "under WebGL this GLSL hook; under WebGPU this node graph" in one call,
   `patchMaterial(material, { glsl, key, node })`. `glsl` is the old `onBeforeCompile` body and `key` the old `customProgramCacheKey` suffix; both are chained exactly as the hand-written hooks did.
   `node` is a `NodePatch` declared at module level next to the GLSL (`new NodePatch("name")`); its TSL builder is provided by a `provide...Nodes()` call that only the WebGPU boot makes
