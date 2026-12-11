@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as rendererKind from "./renderer-kind.ts";
-import { pickRendererKind } from "./renderer-kind.ts";
+import { drawsWithWebGpuAfter, pickRendererKind } from "./renderer-kind.ts";
 
 const kindCases = [
   { it: "when the page asks for webgpu and an adapter answers, then the frame is drawn by WebGPU", search: "?gpu=webgpu", hasAdapter: true, expected: "webgpu" },
@@ -22,5 +22,11 @@ describe("given the page's address with the old upscale value", () => {
   it("when it asks ?up=2 on WebGPU, then the renderer kind is unchanged and the module has no upscale reading left", () => {
     expect(pickRendererKind("?gpu=webgpu&up=2", true)).toBe("webgpu");
     expect(Object.keys(rendererKind).filter((name) => /up(scale)?/i.test(name) && name !== "pickRendererKind").length).toBe(0);
+  });
+});
+
+describe("given a page whose WebGPU device has been lost", () => {
+  it("when it was lost the first time, then the page builds WebGPU again on a new device; when it is lost again, then it draws with WebGL", () => {
+    expect([0, 1, 2, 3].map((losses) => drawsWithWebGpuAfter(losses))).toEqual([true, true, false, false]);
   });
 });

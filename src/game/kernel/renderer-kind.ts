@@ -11,6 +11,14 @@ export function pickRendererKind(search: string, hasAdapter: boolean): RendererK
   return hasAdapter && new URLSearchParams(search).get(GPU_PARAM) === WEBGPU_VALUE ? "webgpu" : "webgl";
 }
 
+/** Device losses a page answers by building the WebGPU renderer again on a new device; the next one draws with WebGL instead. */
+const DEVICE_LOSSES_REBUILT = 1;
+
+/** Whether the page, after `losses` lost devices, draws with WebGPU (a new device each time) rather than WebGL. */
+export function drawsWithWebGpuAfter(losses: number): boolean {
+  return losses <= DEVICE_LOSSES_REBUILT;
+}
+
 const reportedGaps = new Set<string>();
 
 /** Under WebGPU a piece with no WebGPU form yet says so once (the first time it is asked to act) and then does nothing. */

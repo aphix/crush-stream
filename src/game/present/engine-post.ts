@@ -416,6 +416,21 @@ export class PostFX {
     this.frame?.setRender(upscaled, fraction);
   }
 
+  /** On the WebGPU frame: a scale asked for has not yet reached the screen (its pipeline is being prepared); always false on WebGL. */
+  switching(): boolean {
+    return this.frame?.switching ?? false;
+  }
+
+  /** On the WebGPU frame: how many times a prepared pipeline has taken over; 0 on WebGL. */
+  swaps(): number {
+    return this.frame?.swaps ?? 0;
+  }
+
+  /** On the WebGPU frame: keep the upscaled pipeline prepared in the background from now on (the first frame has drawn). */
+  warmUpscaler(): void {
+    this.frame?.warmAhead();
+  }
+
   /** Follow the renderer's drawing-buffer size (canvas size × pixel ratio). */
   setSize(): void {
     this.renderer.getDrawingBufferSize(_size);

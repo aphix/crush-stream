@@ -302,7 +302,7 @@ export abstract class EngineInput extends EngineRigs {
   /** The pacer's `lost` at the last frame: what a frame gave up is the difference. */
   private lostSeen = 0;
 
-  /** Per frame after boot: the auto FX tier and, while it is automatic, a running match's distance-detail rung and Auto render scale's rung, from how full the frame is; `lostSimS` is the pacer's running total of sim time given up (s). */
+  /** Per frame after boot: the auto FX tier and, while it is automatic, a running match's distance-detail rung; Auto render scale's rung whatever the FX tier (a hand-picked tier is exactly when the GPU may need it), from how full the frame is; `lostSimS` is the pacer's running total of sim time given up (s). */
   protected fxFrame(wallDt: number, lostSimS: number): void {
     this.chooseEnvironment();
     this.stage.setSkyTier(this.cine.tier);
@@ -312,17 +312,17 @@ export abstract class EngineInput extends EngineRigs {
     this.lostSeen = lostSimS;
     const gpuMs = this.cine.gpuMs();
     timeTierWork(this.autoFx.auto);
+    const matching = this.showOpenWorld || (matchTime !== null && matchTime >= 0);
     if (this.autoFx.auto) {
-      const matching = this.showOpenWorld || (matchTime !== null && matchTime >= 0);
       const level = this.detailGov.frame(wallDt * 1000, lost * 1000, this.workMs, this.renderMs, gpuMs, matching);
       if (level !== null) {
         console.info(`Crush Stream detail auto: ${DETAIL_LEVELS[level]!.far} m`);
         this.detail.setLevel(level);
       }
-      if (this.quality.govern(wallDt * 1000, this.workMs, this.renderMs, gpuMs, matching)) {
-        console.info(`Crush Stream render scale auto: ${this.quality.pixelRatio}`);
-        this.emitHud();
-      }
+    }
+    if (this.quality.govern(wallDt * 1000, this.workMs, this.renderMs, gpuMs, matching)) {
+      console.info(`Crush Stream render scale auto: ${this.quality.pixelRatio}`);
+      this.emitHud();
     }
     // The FX tier alone switches the tier-gated present work on (`tierWorkMs`), so it alone is judged with it as render; the detail and scale governors read the draw.
     const tier = this.autoFx.frame(wallDt * 1000, this.workMs, this.renderMs + this.tierWorkMs, gpuMs, matchTime, this.tierWorkMs);

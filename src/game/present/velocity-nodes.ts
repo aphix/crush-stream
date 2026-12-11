@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { cameraViewMatrix, Fn, modelViewMatrix, mrt, output, positionLocal, positionPrevious, vec4 } from "three/tsl";
-import { BlendMode, VelocityNode, type Node, type NodeBuilder, type WebGPURenderer } from "three/webgpu";
+import { BlendMode, VelocityNode, type Node, type NodeBuilder, type NodeFrame, type WebGPURenderer } from "three/webgpu";
 import type MRTNode from "three/src/nodes/core/MRTNode.js";
 import { asNode } from "../vehicle/car-look-stack.ts";
 import { readsInstanceScale } from "../vehicle/node-parts.ts";
@@ -99,11 +99,43 @@ export function sceneOutputs(velocity: VelocityNode): MRTNode {
   return outputs;
 }
 
-/** Makes every node builder of `renderer` leave last frame's data out of a mesh that `dropsPreviousFrame`: its velocity then needs no attributes of its own. Keeps any hook already set. */
+/** What three's after-draw event nodes hold that is ours to guard: the node's kind and its callback. */
+type AfterDrawEvent = { eventType: string; callback: (frame: NodeFrame) => void };
+
+/** The instance-matrix version each instanced mesh last had copied to its previous-frame buffer. */
+const copiedAt = new WeakMap<THREE.Object3D, number>();
+
+/** three copies an instanced mesh's matrices to the buffer of last frame's after every draw; at a version already copied the copy is the same numbers again, so it is left out. */
+function copyEachVersionOnce(node: unknown): void {
+  if (typeof node !== "object" || node === null || Reflect.get(node, "eventType") !== "afterObject") return;
+  const event = node as AfterDrawEvent;
+  const copy = event.callback;
+  event.callback = (frame) => {
+    const mesh = frame.object;
+    if (mesh instanceof THREE.InstancedMesh) {
+      const version = mesh.instanceMatrix.version;
+      if (copiedAt.get(mesh) === version) return;
+      copiedAt.set(mesh, version);
+    }
+    copy(frame);
+  };
+}
+
+/**
+ * Makes every node builder of `renderer` leave last frame's data out of a mesh that `dropsPreviousFrame`: its velocity then needs no attributes of its own; and keeps an instanced mesh's
+ * previous-frame matrices from being copied again while they have not changed (`copyEachVersionOnce`). Keeps any hook already set.
+ */
 export function budgetVelocityAttributes(renderer: WebGPURenderer): void {
   const before = renderer.debug.onNodeBuilderCreated;
   renderer.debug.onNodeBuilderCreated = (builder, renderObject) => {
     before?.(builder, renderObject);
     if (dropsPreviousFrame(builder.object)) Reflect.set(builder, NEEDS_PREVIOUS, () => false);
+    const afterDraw: unknown = Reflect.get(builder, "updateAfterNodes");
+    if (!Array.isArray(afterDraw)) return;
+    const push = afterDraw.push.bind(afterDraw);
+    afterDraw.push = (...nodes: unknown[]) => {
+      for (const node of nodes) copyEachVersionOnce(node);
+      return push(...nodes);
+    };
   };
 }

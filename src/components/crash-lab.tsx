@@ -7,6 +7,7 @@ import { useStation } from "@/components/use-station";
 import { useDeepLinkJoin } from "@/components/use-deep-link-join";
 import type { CrashEngine } from "@/game/engine/engine";
 import { runBenchPage } from "@/components/bench-run";
+import { drawsWithWebGpuAfter } from "@/game/kernel/renderer-kind";
 import { EngineContext } from "@/components/engine-context";
 import { NowPlaying } from "@/components/now-playing";
 import { SubmissionToast } from "@/components/submission-toast";
@@ -29,6 +30,8 @@ export function CrashLab() {
   const [hudStore] = useState(() => new HudStore());
   const [bootError, setBootError] = useState<string | null>(null);
   const [booted, setBooted] = useState(false);
+  /** Lost WebGPU devices so far: each one builds the engine again on a new canvas (`drawsWithWebGpuAfter`). */
+  const [losses, setLosses] = useState(0);
   const driver = useDriver();
   const quality = useQualityPrefs();
   const station = useStation();
@@ -42,6 +45,8 @@ export function CrashLab() {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    setBooted(false);
+    setBootError(null);
     let cancelled = false;
     let engine: CrashEngine | null = null;
     // If `ready` never comes, let the page (and the error UI) show.
@@ -54,13 +59,16 @@ export function CrashLab() {
         const veilNow = veilRef.current;
         if (cancelled || !canvasNow || !veilNow) return;
         // `?gpu=webgpu`: the WebGPU renderer is made and awaited before the engine is, so its first frame is already WebGPU's; without it the engine is made as ever.
-        const opened = await CrashEngine.open(canvasNow, hudStore, veilNow);
+        const opened = await CrashEngine.open(canvasNow, hudStore, veilNow, !drawsWithWebGpuAfter(losses));
         if (cancelled) {
           opened.dispose();
           return;
         }
         engine = opened;
         engineRef.current = engine;
+        engine.onDeviceLost(() => {
+          if (!cancelled) setLosses((count) => count + 1);
+        });
         engine.start();
         setBooted(true);
         void engine.ready.finally(dismissBootLoader);
@@ -72,6 +80,11 @@ export function CrashLab() {
       } catch (err) {
         const message = err instanceof Error ? err.stack ?? err.message : String(err);
         console.error("Crush Stream failed to start", err);
+        // The WebGPU rebuild after a lost device failed: the next try draws with WebGL.
+        if (!cancelled && losses > 0 && drawsWithWebGpuAfter(losses)) {
+          setLosses(losses + 1);
+          return;
+        }
         dismissBootLoader();
         if (!cancelled) setBootError(message);
       }
@@ -84,7 +97,7 @@ export function CrashLab() {
       engine?.dispose();
       engineRef.current = null;
     };
-  }, [hudStore]);
+  }, [hudStore, losses]);
 
   // The player's stored name and car reach the engine at boot and on every change (race setup, netplay hello).
   useEffect(() => {
@@ -119,7 +132,7 @@ export function CrashLab() {
   return (
     <EngineContext.Provider value={engineRef}>
       <main className="relative h-dvh w-full overflow-hidden bg-bg text-fg">
-        <canvas ref={canvasRef} className="block h-full w-full touch-none" aria-label="Crash simulation canvas" />
+        <canvas key={losses} ref={canvasRef} className="block h-full w-full touch-none" aria-label="Crash simulation canvas" />
         {bootError ? (
           <p className="absolute inset-x-4 top-1/2 z-50 -translate-y-1/2 rounded-lg bg-black/80 px-4 py-3 text-center text-sm text-red-200">{bootError}</p>
         ) : null}

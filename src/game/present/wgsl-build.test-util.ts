@@ -79,6 +79,21 @@ export function buildShader(renderer: WebGPURenderer, object: THREE.Object3D, ma
   return { vertex: textOf(builder, "vertexShader"), fragment: textOf(builder, "fragmentShader"), buffers: object instanceof THREE.Mesh ? vertexBuffers(builder, object) : 0 };
 }
 
+/** The nodes `material` on `object` has three run after each draw of it (the copy of an instanced mesh's matrices to last frame's buffer is one), as the renderer would build them. */
+export function afterDrawNodes(renderer: WebGPURenderer, object: THREE.Object3D, material: NodeMaterial): unknown[] {
+  const builder = createBuilder(renderer, object);
+  renderer.debug.onNodeBuilderCreated?.(builder, object);
+  Reflect.set(builder, "scene", new THREE.Scene());
+  Reflect.set(builder, "material", material);
+  Reflect.set(builder, "camera", new THREE.PerspectiveCamera());
+  const context: unknown = builder.context;
+  if (typeof context === "object" && context !== null) Reflect.set(context, "material", material);
+  Reflect.apply(Reflect.get(builder, "build"), builder, []);
+  const nodes: unknown = Reflect.get(builder, "updateAfterNodes");
+  if (!Array.isArray(nodes)) throw new Error("the node builder lists no after-draw nodes");
+  return nodes;
+}
+
 /** The `@location` inputs of the vertex stage's entry point: the vertex attributes it reads. */
 export function vertexAttributes(shader: BuiltShader): number {
   const inputs = /fn main\((.*?)\)\s*->/s.exec(shader.vertex)?.[1] ?? "";

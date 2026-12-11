@@ -35,7 +35,7 @@ import { DetailGovernor } from "../present/detail-governor.ts";
 import { DRAW_DISTANCES, knobValue, PlayerQuality, RENDER_SCALES, SHADOW_QUALITIES } from "../present/player-quality.ts";
 import { makeRenderer, openWebGpu } from "./engine-renderer.ts";
 import { glRendererOf } from "../present/game-renderer.ts";
-import type { WebGpuBoot } from "../present/gpu-frame.ts";
+import type { DeviceLoss, WebGpuBoot } from "../present/gpu-frame.ts";
 import { checkUploads, uploadCheckAsked } from "./upload-check.ts";
 import { DebrisSystem, SparkSystem, GlassDotSystem, TireSmokeSystem } from "../present/engine-fx.ts";
 import { Fountains } from "./engine-fountains.ts";
@@ -315,14 +315,19 @@ export class CrashEngine extends EngineGarage {
   /** What this device is (`deviceClass`), decided once from the GL context, the pointer and the user agent. */
   protected readonly deviceClass: DeviceClass;
 
-  /** The engine on the renderer the page asks for: WebGPU's when the address says `?gpu=webgpu` and the browser can (`openWebGpu`), else the WebGL renderer as the game always had. */
-  static async open(canvas: HTMLCanvasElement, hudStore: HudStore, veil: HTMLElement): Promise<CrashEngine> {
-    return new CrashEngine(canvas, hudStore, veil, await openWebGpu(canvas, window.location.search));
+  /** The engine on the renderer the page asks for: WebGPU's when the address says `?gpu=webgpu` and the browser can (`openWebGpu`), else the WebGL renderer as the game always had; `webgl` draws with WebGL whatever the address says (after a device loss). */
+  static async open(canvas: HTMLCanvasElement, hudStore: HudStore, veil: HTMLElement, webgl = false): Promise<CrashEngine> {
+    return new CrashEngine(canvas, hudStore, veil, webgl ? null : await openWebGpu(canvas, window.location.search));
   }
 
   /** Whether the frame is drawn by WebGPU (`?gpu=webgpu`), where the GL-only tools (the bench pages) do not run. */
   get drawsWithWebGpu(): boolean {
     return this.webgpu !== null;
+  }
+
+  /** `listener` is told when the WebGPU device is lost; the page then builds the engine again on a new canvas (a WebGL context comes back by itself: `onContextRestored`). */
+  onDeviceLost(listener: (loss: DeviceLoss) => void): void {
+    this.webgpu?.onLost(listener);
   }
 
   /** `webgpu`: the booted WebGPU renderer (`openWebGpu`), when the page asked for it and got it; null draws with WebGL as the game always has. */
@@ -1580,6 +1585,7 @@ export class CrashEngine extends EngineGarage {
       lapPart(PART.scenery);
       this.cine.render(this.scene, this.camera, wallDt, this.markFocus());
       this.frameDrawn();
+      if (this.framesDrawn === 1) this.cine.post.warmUpscaler();
     }
     this.renderMs = performance.now() - drawAt;
     this.tierWorkMs = takeTierWork();
