@@ -1,6 +1,6 @@
 # Fleet crowd slide, dump `.bench/spin/fleet-slide-1012.json` (live c9dc4f9 = main c9dc4f90)
 
-Scratch: `~/crash-wt/zip-1012/` (tree = c9dc4f90 export + instrumentation; harness `fleet8.mjs`, `attr.mjs`; outputs `rep1.json`, `attr1.json`, `tab.txt`). Repo untouched.
+Scratch: a tree outside the repo (c9dc4f90 export + instrumentation; harness `fleet8.mjs`, `attr.mjs`; outputs `rep1.json`, `attr1.json`, `tab.txt`). Repo untouched.
 
 ## Verdict (one paragraph)
 Not a kinematic injector. Positions in the dump follow velocity exactly (per-car dist/∫v = 1.000 [0.94, 1.06] from sim 2.6; crowd common-mode drift ≤ 0.008 m/s after sim 1.0). The slide is **momentum the crowd never loses: no wreck in Fleet gets any ground friction after the pile spreads.** A crashed car with a live drivetrain is "driven" in the rigid step (`driven = rolling && !parked && driving`), and a driven body skips ground friction entirely (`if (driven && OWN[c] < 0) continue;`), expecting `applyDrive` to supply the coast/brake law. In the live engine nothing calls `applyDrive` on a Fleet wreck (0 calls measured), so the 27 of 32 wrecks that landed on their wheels with a live drivetrain coast at constant speed forever. Introduced by commit `10550ba0` (Stage 4 item 6, 2026-10-12 07:04).
@@ -23,7 +23,7 @@ Window = sim s. Drift = mean Δpos/T of wrecked cars; v̄ = mean of trapezoid �
 - Implied vs own speed per sample (`analyze.mjs` col "worst"): after sim 4.5 the worst (|Δpos|/Δt − ‖v̄‖) over all cars is ≤ 0.1 m/s except sample pairs where one car stops/falls (≤ 1.8 m/s at sim 9.12, car 30 stopping, 4 Hz aliasing).
 
 ## 2. Replay (c9dc4f90, seed 8571248, 32 cars, squash 0.32, buckle 0.45, realism 0.25, speed 10–32, fx minimal, fleet loop; headless real engine)
-Command: `env ROOT=~/crash-wt/zip-1012/tree FRAMES=1040 OUT=rep1.json ATTR=attr1.json CAP=8G ~/crash-wt/capped node --experimental-strip-types --no-warnings fleet8.mjs`. Deterministic (digest 1191834512 identical with/without instrumentation and with PIN=coarse).
+Command: `env ROOT=<tree> FRAMES=1040 OUT=rep1.json ATTR=attr1.json node --experimental-strip-types --no-warnings fleet8.mjs` under an 8 GB cap. Deterministic (digest 1191834512 identical with/without instrumentation and with PIN=coarse).
 - Spawn identical (worst |Δ| 0.49 m = one 1/60 s frame of travel). Crowd mean v and centroid identical to the dump to sim 0.39 (pos RMS ≤ 0.3 m). It diverges from the pile on (chaotic): RMS 0.6 m @0.47, 1.2 @0.67, 4.0 @1.83, 10 @4.5, 26 @9.9. Wreck counts agree early (10 @0.39, 25 @0.67).
 - Does the slide reproduce? Partly. Mechanism reproduces, magnitude does not: replay has 14 gliders / 18 decelerators / 0 rest at sim 4.5→9.9, dump 27 / 1 / 2 (+2 fell). Crowd v̄x: replay −2.64 (2.6–4) → −1.64 (4–7) → −1.16 (7–10), dump −3.02 → −2.95 → −2.71. Replay KE 167→115→69, dump 249→237→214. Replay gliders have the same signature as the dump (‖v‖ constant for 5 sim-s to 2 decimals, e.g. car 8 4.2 m/s, car 14 3.5, car 22 3.5 from sim 4.5 to 9.9) and drift in the same −x direction. Common-mode in replay is also ~0 (0.024–0.028 m/s, retarding).
 - Why the pile loses more in the replay is **unexplained [HYPOTHESIS: chaotic divergence of the first 0.5 s sim; live browser frame dt is not 1/60]**; not needed for the attribution.

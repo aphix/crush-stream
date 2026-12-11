@@ -1,10 +1,9 @@
 /**
  * Packs scenery families (`<raw>/<family>/manifest.json` and its pictures) into `public/scenery/<family>-*.webp` and the family's two JSON data files:
- * `node scripts/sprite-pack.mjs <family>... [--raw <folder>]` (the folder defaults to `$SPRITE_RAW_DIR`, else `~/crash-wt/assets`). `pack` itself is pure; the pixel work is in `sprite-pack-pixels.mjs`.
+ * `node scripts/sprite-pack.mjs <family>... [--raw <folder>]` (the folder defaults to `$SPRITE_RAW_DIR`). `pack` itself is pure; the pixel work is in `sprite-pack-pixels.mjs`.
  * Packing needs ffmpeg on the PATH (libwebp keeps the colour under alpha 0); the committed webps need no ffmpeg at runtime.
  */
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -27,8 +26,6 @@ import {
 } from "./sprite-pack-pixels.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-/** Where the generation lanes leave their pictures and manifests, outside the repo (`SPRITE_RAW_DIR`, else `~/crash-wt/assets`). */
-const DEFAULT_RAW_DIR = process.env.SPRITE_RAW_DIR ?? join(homedir(), "crash-wt/assets");
 const OUTPUT_DIR = join(ROOT, "public/scenery");
 
 /** Texels of clamp-replicated border round every cell's content, so bilinear and the first mips never read a neighbour's. */
@@ -383,9 +380,11 @@ async function packFamily(family, rawDir) {
 }
 
 async function main(argv) {
-  const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { raw: { type: "string", default: DEFAULT_RAW_DIR } } });
-  if (positionals.length === 0) throw new Error("usage: sprite-pack.mjs <family>... [--raw <folder holding <family>/manifest.json>]");
-  for (const family of positionals) await packFamily(family, resolve(values.raw));
+  const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { raw: { type: "string" } } });
+  // The folder where the generation lanes leave their pictures and manifests, outside the repo.
+  const raw = values.raw ?? process.env.SPRITE_RAW_DIR;
+  if (positionals.length === 0 || raw === undefined) throw new Error("usage: sprite-pack.mjs <family>... [--raw <folder holding <family>/manifest.json>, else $SPRITE_RAW_DIR]");
+  for (const family of positionals) await packFamily(family, resolve(raw));
 }
 
 if (isMainModule(import.meta.url)) await main(process.argv.slice(2));

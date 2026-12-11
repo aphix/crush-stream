@@ -1,8 +1,8 @@
-# RevRender: three.js render CPU (city bench + fleet), HEAD ecbc560e = `~/crash-wt/bis/cost-x7`
+# RevRender: three.js render CPU (city bench + fleet), HEAD ecbc560e = the cost-x7 scratch tree
 
 Render files are byte-identical between cost-w4 (the live-profile build) and cost-x7 (`diff -rq` shows only engine-scenes, engine-camera, car-air, car-surfaces, surfaces differ), so the profile's src lines are HEAD lines. three 0.186.0.
-Scratch (throwaway): `~/crash-wt/scratch-RevRender/` holds `census.mjs` (real CrashEngine, real `WebGLRenderer.render` on a Proxy GL, city bench race = `benchPlan("?bench=city")`, seed 4242, tier high, 1280×720), `frames-count.cjs`, `nprof.cjs`, `patch-three.cjs`, `tree-p/` (cost-x7 src + patched three copy).
-Every node run went through `flock ~/crash-wt/ab.lock`; load is noted beside each number. Absolute node ms are unreliable under load, so I report A/B ratios from interleaved ABBA 60-frame chunks in one process.
+Scratch (throwaway): `scratch-RevRender/`, outside the repo, holds `census.mjs` (real CrashEngine, real `WebGLRenderer.render` on a Proxy GL, city bench race = `benchPlan("?bench=city")`, seed 4242, tier high, 1280×720), `frames-count.cjs`, `nprof.cjs`, `patch-three.cjs`, `tree-p/` (cost-x7 src + patched three copy).
+Every node run went through one lock (`flock ab.lock`); load is noted beside each number. Absolute node ms are unreliable under load, so I report A/B ratios from interleaved ABBA 60-frame chunks in one process.
 
 ## 1. Measured share
 
@@ -73,7 +73,7 @@ Command: `flock … env ROOT=…/cost-x7 WARM=1500 N=120 TIER=high node --experi
 Ruled out from the profile: shadow-sampler uniforms per draw (`setValueT1Array` 23.9 ms / 20 s = 0.01 ms/frame); `findLightProbeGrid` is not in the top list.
 
 ## 4. Recommended first lane: LooseBatch
-- **Tree:** `git -C ~/github/crash-deformer-test worktree add ~/crash-wt/bis/lane-loosebatch HEAD`, then symlink node_modules into it.
+- **Tree:** `git worktree add <lane tree> HEAD`, with its own install.
 - **Build:**
   1. New `src/game/vehicle/loose-batch.ts`: `class LooseBatch extends THREE.BatchedMesh` on the shared `partsMaterial`. `sortObjects=false`, `perObjectFrustumCulled=true`, `frustumCulled=false`.
   2. API: `add(mesh)` (`addGeometry` + `addInstance`; `mesh.layers.disable(0)`), `remove(mesh)` (`deleteInstance`/`deleteGeometry`; `layers.enable(0)`), `sync()` (`setMatrixAt(id, mesh.matrixWorld)` for every registered mesh; `setVisibleAt` from the mesh's ancestors' `visible`; `setGeometryAt` when the position attribute's `version` moved).
@@ -85,7 +85,7 @@ Ruled out from the profile: shadow-sampler uniforms per draw (`setValueT1Array` 
   - The ragdoll, recorder and replay paths read `p.object`, which is untouched.
 - **Out of scope:** paint and trim loose shells (per-car materials) and loose wheels.
 - **Acceptance** (all through `flock`, load noted):
-  1. Draws: `env ROOT=<tree> WARM=2700 N=60 TIER=high MODE=draws node --experimental-strip-types ~/crash-wt/scratch-RevRender/census.mjs` on cost-x7 and the lane. Main draws/frame ↓ ≥ 30, and the `world:Mesh/Mesh` and `world:Group/Mesh` rows collapse.
+  1. Draws: `env ROOT=<tree> WARM=2700 N=60 TIER=high MODE=draws node --experimental-strip-types scratch-RevRender/census.mjs` on cost-x7 and the lane. Main draws/frame ↓ ≥ 30, and the `world:Mesh/Mesh` and `world:Group/Mesh` rows collapse.
   2. Speed: `MODE=time WARM=2700 N=600`, alternating cost-x7, lane, cost-x7, lane (×2). `renderMs` lane/x7 ≤ 0.93 in every neighbour pair.
   3. Sim exactness: `MODE=gl GLHASH=1 WARM=600 N=120` shows `poseDigest` equal on both trees. The GL digest is expected to differ. Plus `row1.sh cost-x7 lane-loosebatch 3 CARS=16 POLICE=1 AGG=1 SECS=40 WARM=20 TRACK=city` printing `same true`, and fleet5 digest 795525135.
   4. Unit tests: `node --test` on car-parts and loose-step tests, plus any test touching `freeObjects`.

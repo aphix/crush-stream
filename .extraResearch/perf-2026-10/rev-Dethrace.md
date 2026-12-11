@@ -1,6 +1,6 @@
 # Dethrace (Carmageddon 1997) review: cost-rationing tricks vs crash-deformer pain points
 
-Source: `~/github/dethrace/src/DETHRACE/common/*.c` (paths below are relative to `common/` unless they start otherwise). Our code: `~/crash-wt/bis/cost-x7/src/game`. Anything marked [GUESS] I inferred and did not verify in code.
+Source: dethrace's `src/DETHRACE/common/*.c` (paths below are relative to `common/` unless they start otherwise). Our code: `src/game` of the cost-x7 scratch tree. Anything marked [GUESS] I inferred and did not verify in code.
 
 ## 0. The budget they had and how they spent it
 

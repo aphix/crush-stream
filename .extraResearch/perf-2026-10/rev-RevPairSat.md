@@ -60,7 +60,7 @@ City command: `flock …/ab.lock env ROOTS=c=/tmp/rps-cnt CARS=16 POLICE=1 AGG=1
 - **Allocation per pair:** none. satCars, deepestIn and resolveCarPair use module scratch (pair-contact.ts:17-30, 259-264, 335, 375; sat.ts:17, 85-87). GC is 69 ms per run (0.2 %).
 
 ## 3. Waste and ranked cuts (all three prototyped, all exact)
-Prototype tree: `~/crash-wt/bis/rps-proto` (cp of cost-x7 + `rps-proto.mjs`; 100 changed lines in 3 files; `tsc --noEmit` clean).
+Prototype tree: `bis/rps-proto`, a scratch tree outside the repo (cp of cost-x7 + `rps-proto.mjs`; 100 changed lines in 3 files; `tsc --noEmit` clean).
 Profile: same command with ROOT=rps-proto, PROF=/tmp/rps-proto.cpuprofile, load 2.27. stepWorld is 21.2 s in both profiles.
 
 **C1. Memoise `bandAround` per fit** (sat.ts:142).
@@ -102,7 +102,7 @@ Profile: same command with ROOT=rps-proto, PROF=/tmp/rps-proto.cpuprofile, load 
 ## 4. Recommended first lane: land C1+C2+C3 as prototyped
 Brief:
 1. Make your worktree as in the contract.
-2. Apply the changes in `~/crash-wt/bis/rps-proto` (`diff -ru cost-x7/src rps-proto/src`; or `node /tmp/rps-proto.mjs <tree>`, a copy of `rps-proto.mjs`) to:
+2. Apply the changes in `bis/rps-proto` (`diff -ru cost-x7/src rps-proto/src`; or `node rps-proto.mjs <tree>`) to:
    - cage-outline.ts: `CageOutline` gets `xLo/xHi/zLo/zHi`, `bands/bandStamp/epoch/cage` and `band()`.
    - sat.ts `deepestIn`: corner broadphase before `planField()`; `outlineOf(b).band(...)`; drop the now-unused `bandAround` import.
    - car-cage.ts: `seedColumns` + `transformRows` replace `transformGrid` and the init loop in `planFieldOf`.
