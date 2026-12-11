@@ -9,7 +9,7 @@ import { FAR_DEPTH, SkyDome } from "./sky-dome.ts";
 import { provideNodePatches } from "./node-patches.ts";
 import { nodeFormOf } from "./shader-port.ts";
 import { installNodePatches } from "./webgpu-boot.ts";
-import { buildAsDrawn, buildShader, shaderRenderer, textureReads, uniformBuffers, upscalerRenderer, vertexAttributes } from "./wgsl-build.test-util.ts";
+import { buildAsDrawn, buildShader, refreshOnLaterFrame, shaderRenderer, textureReads, uniformBuffers, upscalerRenderer, vertexAttributes } from "./wgsl-build.test-util.ts";
 
 stubBrowser();
 provideNodePatches();
@@ -144,9 +144,9 @@ describe("given the sky dome on the WebGPU path", () => {
 });
 
 describe("given the sky dome as three draws it on the WebGPU path, hour after hour", () => {
-  it("when its draw is built from the GLSL material three hands the builder, then its observer treats every draw as changed, so the uniform nodes update every frame", () => {
+  it("when its draw is built from the GLSL material three hands the builder, then it is refreshed on every later frame, so the uniform nodes update", () => {
     const { builder } = drawnDome();
-    expect(Reflect.get(Reflect.get(builder, "observer"), "hasNode")).toBe(true);
+    expect(refreshOnLaterFrame(builder)).toBe(THREE.RenderObjectRefreshType.FULL);
   });
 
   it("when the hour moves from day to dusk with the sun, then the buffer uploaded holds the dome's live zenith, sun direction and star share, and no longer the day's", () => {

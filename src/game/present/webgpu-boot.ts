@@ -7,6 +7,7 @@ import { materialProperty } from "../vehicle/node-parts.ts";
 import { applyNodePatches, hasUnportedHook } from "../vehicle/material-seam.ts";
 import { GpuFrame, type DeviceLoss, type FramePipeline, type GpuDevice, type PostDrive, type PostKind, type WebGpuBoot } from "./gpu-frame.ts";
 import { measureGpuCost } from "./gpu-cost.ts";
+import { observeGameUpdates } from "./observer-seam.ts";
 import { provideNodePatches } from "./node-patches.ts";
 import { composeFrame } from "./post-nodes.ts";
 import { nodeFormOf } from "./shader-port.ts";
@@ -98,13 +99,17 @@ export function installNodePatches(library: MaterialLibrary): void {
   const stock = library.fromMaterial.bind(library);
   library.fromMaterial = (material) => {
     const ported = nodeFormOf(material);
-    if (ported !== null) return ported;
+    if (ported !== null) {
+      observeGameUpdates(ported);
+      return ported;
+    }
     const built = stock(material);
     if (built === null) return discardingNodeMaterial(material);
     if (built !== material && built instanceof NodeMaterial) {
       // A point is one pixel on WebGPU: its sprite map has no uv to read there, and three reads the map off the source material.
       if (built instanceof PointsNodeMaterial) built.colorNode = vec4(materialProperty("color", "color"), 1);
       applyNodePatches(material, built);
+      observeGameUpdates(built);
       if (hasUnportedHook(material)) notYetOnWebGpu(`the GLSL hook of "${material.name || material.type}"`);
     }
     return built;

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { acos, asin, atan, abs, cameraProjectionMatrix, cameraViewMatrix, clamp, dFdx, dFdy, dot, float, floor, Fn, fract, fwidth, If, ivec2, length, max, mix, normalize, positionGeometry, pow, reference, select, sin, smoothstep, sqrt, step, texture, uint, uvec2, vec2, vec3, vec4, vertexStage } from "three/tsl";
-import { NodeMaterial, NodeMaterialObserver, type Node, type TextureNode } from "three/webgpu";
+import { NodeMaterial, type Node, type TextureNode } from "three/webgpu";
 import { BACKDROP_NODE_PATCH, FAR_DEPTH as BACKDROP_FAR_DEPTH } from "./sky-backdrop.ts";
 import { FAR_DEPTH, MID_ELEVATION, SKY_DOME_NAME, SKY_DOME_PORT } from "./sky-dome.ts";
 import { CLOUD_DRIFT, CLOUD_SCALE, STAR_CELLS, SUN_DISC, SUN_GLOW, SUN_RADIUS } from "./sky-procedural.ts";
@@ -182,8 +182,6 @@ function skyDomeMaterial(source: THREE.ShaderMaterial): NodeMaterial {
   material.depthWrite = false;
   material.side = source.side;
   material.fog = false;
-  // three builds the observer from the GLSL source, which holds no node, so without this a draw is never refreshed and the uniforms above freeze at their first values.
-  material.setupObserver = (builder) => Object.assign(new NodeMaterialObserver(builder), { hasNode: true });
   return material;
 }
 

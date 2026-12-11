@@ -150,3 +150,20 @@ export function litScene(renderer: WebGPURenderer): THREE.Scene {
   scene.add(sun);
   return scene;
 }
+
+/** A render object holding only what the observer reads of one: the nodes `builder` built for its draw. */
+function drawnBy(builder: NodeBuilder): object {
+  return { getNodeBuilderState: () => ({ updateNodes: Reflect.get(builder, "updateNodes") }) };
+}
+
+/** How the renderer would refresh the draw `builder` built on a later frame: the observer's answer (`RenderObjectRefreshType`: 2 is a full refresh). */
+export function refreshOnLaterFrame(builder: NodeBuilder): number {
+  const observer: unknown = Reflect.get(builder, "observer");
+  return Reflect.apply(Reflect.get(Object(observer), "needsRefresh"), observer, [drawnBy(builder), null]);
+}
+
+/** Whether the observer of the draw `builder` built refreshes it every frame for the game's own node updates. */
+export function refreshesEveryFrame(builder: NodeBuilder): boolean {
+  const observer: unknown = Reflect.get(builder, "observer");
+  return Reflect.apply(Reflect.get(Object(observer), "unwatched"), observer, [drawnBy(builder)]);
+}
