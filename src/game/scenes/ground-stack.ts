@@ -1,6 +1,10 @@
 import * as THREE from "three";
+import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
 import { SURFACE } from "../world/constants.ts";
 import { GROUND_LEVEL } from "./constants.ts";
+
+/** The WebGPU half of the opaque ground layers' lift toward the camera (`present/ground-nodes.ts`). */
+export const GROUND_LIFT_NODE_PATCH = new NodePatch("ground-lift");
 
 /**
  * The one layering rule for everything drawn flat on the ground. A layer sits on a LEVEL of a fixed stack, and the level is
@@ -78,13 +82,13 @@ export function groundMaterial<M extends THREE.Material>(material: M, level: Gro
   material.polygonOffsetFactor = -GROUND_LIFT_PX;
   if (material.transparent || material.userData.ground === true) return material;
   material.userData.ground = true;
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey;
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
-    shader.vertexShader = shader.vertexShader.replace("#include <project_vertex>", `#include <project_vertex>\n${LIFT_GLSL}`);
-  };
-  material.customProgramCacheKey = () => `${prevKey.call(material)}|ground`;
+  patchMaterial(material, {
+    glsl: (shader) => {
+      shader.vertexShader = shader.vertexShader.replace("#include <project_vertex>", `#include <project_vertex>\n${LIFT_GLSL}`);
+    },
+    key: (previous) => `${previous()}|ground`,
+    node: GROUND_LIFT_NODE_PATCH,
+  });
   return material;
 }
 

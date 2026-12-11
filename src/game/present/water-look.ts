@@ -1,31 +1,37 @@
 import * as THREE from "three";
 import type { FxTier } from "./engine-post.ts";
+import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
+
+/** The WebGPU half of the pools' cartoon water (`present/ground-nodes.ts`). */
+export const WATER_NODE_PATCH = new NodePatch("water-pool");
 
 /** ShaderFrog "Cartoon Water" on the pools' material (docs/PRESENTATION.md): scrolling caustic colour plus cartoon glints, in world xz with value noise (no textures). */
 
 /** Metres one of the export's uv units spans: 12x denser than the first cut's 7 m, so caustic cells come to ~0.1 m and glints to ~3-8 cm. */
-const TILE_M = 0.58;
+export const TILE_M = 0.58;
 /** The first cut's tile (m): the scrolls below are the export's rates times TILE_M's shrink from it, so the water moves at the same m/s as before. */
 const FIRST_TILE_M = 7;
-const SPEED = FIRST_TILE_M / TILE_M;
+export const SPEED = FIRST_TILE_M / TILE_M;
 /** The export's constants: the blue mixed into the base and its share; the glint band cut out of the noise product, its brightness and the base scroll. */
 const WATER_COLOR = "vec3(0.0, 0.40, 1.0)";
-const WATER_AMT = 0.469;
-const SPEC_MAX = 0.303;
-const SPEC_POP = 0.782;
-const SPEC_BRIGHT = 2.0;
+/** `WATER_COLOR` as numbers, for the node graph. */
+export const WATER_BLUE = [0, 0.4, 1] as const;
+export const WATER_AMT = 0.469;
+export const SPEC_MAX = 0.303;
+export const SPEC_POP = 0.782;
+export const SPEC_BRIGHT = 2.0;
 /** How far the cartoon base replaces the vertex colour (1 = the export's colour whole): below 1 the sky's gloss still shows through. */
-const BASE_SHARE = 0.55;
+export const BASE_SHARE = 0.55;
 /** Noise cells per pixel at which the pattern starts to fade out (to flat colour, no glints) and is gone: finer than ~2 px a cell it would shimmer. */
-const FADE_FROM = 0.3;
-const FADE_TO = 0.6;
+export const FADE_FROM = 0.3;
+export const FADE_TO = 0.6;
 
 /** Value-noise contrast about 0.5: the export's Perlin jpg is low-contrast, so its product only rarely clears the glint band's top. */
-const NOISE_CONTRAST = 0.6;
+export const NOISE_CONTRAST = 0.6;
 
 /** Shared by every water program: the clock (s) and 1 where the tier draws the cartoon look, 0 for the plain gloss. */
 const TIME = { value: 0 };
-const LOOK = { value: 0 };
+export const LOOK = { value: 0 };
 
 /** Minimal and off keep the plain water: no noise taps at all. */
 export function setWaterTier(tier: FxTier): void {
@@ -67,25 +73,28 @@ if (uWaterLook > 0.5) {
 
 /** Patches the pools' lit material: one program, lights and reflections kept; the glints are emissive so the sun does not dim them. */
 export function applyWaterLook(material: THREE.MeshStandardMaterial): void {
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.uWaterTime = TIME;
-    shader.uniforms.uWaterLook = LOOK;
-    shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec2 vWaterXZ;")
-      .replace(
-        "#include <begin_vertex>",
-        /* glsl */ `#include <begin_vertex>
+  patchMaterial(material, {
+    glsl: (shader) => {
+      shader.uniforms.uWaterTime = TIME;
+      shader.uniforms.uWaterLook = LOOK;
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying vec2 vWaterXZ;")
+        .replace(
+          "#include <begin_vertex>",
+          /* glsl */ `#include <begin_vertex>
 #ifdef USE_INSTANCING
   vWaterXZ = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xz;
 #else
   vWaterXZ = (modelMatrix * vec4(transformed, 1.0)).xz;
 #endif`,
-      );
-    shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", `#include <common>\nvarying vec2 vWaterXZ;\nuniform float uWaterTime;\nuniform float uWaterLook;${NOISE}`)
-      .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>${CARTOON}`);
-  };
-  material.customProgramCacheKey = () => "water-look";
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", `#include <common>\nvarying vec2 vWaterXZ;\nuniform float uWaterTime;\nuniform float uWaterLook;${NOISE}`)
+        .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>${CARTOON}`);
+    },
+    key: () => "water-look",
+    node: WATER_NODE_PATCH,
+  });
   material.onBeforeRender = () => {
     TIME.value = performance.now() * 0.001;
   };

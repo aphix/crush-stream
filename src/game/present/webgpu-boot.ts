@@ -6,6 +6,7 @@ import { GPU_POWER_PREFERENCE, notYetOnWebGpu, UPSCALE_OFF } from "../kernel/ren
 import { provideSurfaceNodes } from "../vehicle/material-class-nodes.ts";
 import { applyNodePatches, hasUnportedHook } from "../vehicle/material-seam.ts";
 import { provideCardboardNodes } from "./cardboard-nodes.ts";
+import { provideGroundNodes } from "./ground-nodes.ts";
 import { GpuFrame, type FramePipeline, type GpuDevice, type PostDrive, type PostKind, type WebGpuBoot } from "./gpu-frame.ts";
 import { composeFrame } from "./post-nodes.ts";
 import { nodeFormOf } from "./shader-port.ts";
@@ -97,6 +98,7 @@ export async function bootWebGpu(canvas: HTMLCanvasElement, gpu: GpuDevice): Pro
   provideSurfaceNodes();
   provideCardboardNodes();
   provideSkyNodes();
+  provideGroundNodes();
   installNodePatches(renderer.library);
   budgetVelocityAttributes(renderer);
   return { renderer, frame: new GpuFrame((scene, camera, ratio, kind, drive) => makeFramePipeline(renderer, scene, camera, ratio, kind, drive)), adapterName: gpu.name };
