@@ -80,6 +80,26 @@ describe("given instanced meshes the budget has no reason to touch", () => {
   });
 });
 
+describe("given a prop mesh whose placements a knock may or may not move", () => {
+  const prop = (knockOf: number[]): THREE.InstancedMesh => {
+    const mesh = instanced(3, MANY, true);
+    mesh.userData.knockOf = Int32Array.from(knockOf);
+    return mesh;
+  };
+
+  it("when none of its placements is knockable, then it is drawn with the camera's motion alone and reads four fewer attributes than with last frame's matrices", () => {
+    const mesh = prop([-1, -1, -1]);
+    expect(dropsPreviousFrame(mesh), "dropped").toBe(true);
+    expect(attributesOf(mesh, 3, false) - attributesOf(mesh, 3, true), "the previous matrices' columns").toBe(4);
+  });
+
+  it("when one of its placements is knockable, then it keeps last frame's matrices: it reads as many attributes with the budget as without", () => {
+    const mesh = prop([-1, 7, -1]);
+    expect(dropsPreviousFrame(mesh), "dropped").toBe(false);
+    expect(attributesOf(mesh, 3, true), "attributes").toBe(attributesOf(mesh, 3, false));
+  });
+});
+
 describe("given a patched instanced mesh, whose graph reads the instance's scale", () => {
   const patched = (attributes: number): THREE.InstancedMesh => {
     const mesh = instanced(attributes, MANY, true);

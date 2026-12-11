@@ -1,11 +1,12 @@
 import * as THREE from "three";
+import type { Upscaler } from "@pmndrs/upscaler";
 import type { WebGPURenderer } from "three/webgpu";
 
 /** The smallest share of the canvas (per side) the scene is drawn at: Scale's 0.25 floor on Auto's largest canvas (1.5) is 0.17. */
 const MIN_FRACTION = 0.1;
 
 /** What one drawn frame is on the WebGPU path: a pipeline that renders the scene (through the upscaler or not, then the post chain) to the canvas. `setFraction` resizes the scene pass of an upscaling pipeline in place. */
-export type FramePipeline = { render(): void; setFraction(fraction: number): void; dispose(): void };
+export type FramePipeline = { render(): void; setFraction(fraction: number): void; dispose(): void; upscaler?(): Upscaler | null };
 
 /** The post chain a frame runs: none (off, minimal), the low tier's, or the high tier's (also ultra's). */
 export type PostKind = "none" | "low" | "high";
@@ -69,6 +70,11 @@ export class GpuFrame {
 
   draw(scene: THREE.Scene, camera: THREE.Camera): void {
     this.pipelineFor(scene, camera).render();
+  }
+
+  /** The live pipeline's upscaler: null when drawing native or before the first draw. */
+  upscaler(): Upscaler | null {
+    return this.pipeline?.upscaler?.() ?? null;
   }
 
   dispose(): void {

@@ -13,12 +13,19 @@ const MATRIX_LOCATIONS = 4;
 const MATRIX_BYTES = 64;
 const UNIFORM_BINDING_BYTES = 65536;
 
+/** A prop mesh (`PropTumble`) none of whose instances a knock can move: its matrices stay as built, so last frame's are this frame's and need neither a copy nor a buffer. */
+function neverTumbles(object: THREE.InstancedMesh): boolean {
+  const knockOf: unknown = object.userData.knockOf;
+  return knockOf instanceof Int32Array && !knockOf.some((index) => index >= 0);
+}
+
 /**
- * Whether `object` is an instanced mesh that cannot carry last frame's instance matrices as vertex attributes beside its own (the velocity pass would
- * pass the 16 locations a vertex stage may read). Such a mesh is drawn with the camera's motion alone, which is exact for instances that stand still.
+ * Whether `object` is an instanced mesh drawn with the camera's motion alone: one that never tumbles, or one that cannot carry last frame's instance matrices as vertex attributes beside its own
+ * (the velocity pass would pass the 16 locations a vertex stage may read). Camera motion alone is exact for instances that stand still.
  */
 export function dropsPreviousFrame(object: THREE.Object3D): boolean {
   if (!(object instanceof THREE.InstancedMesh)) return false;
+  if (neverTumbles(object)) return true;
   const own = Object.keys(object.geometry.attributes).length + (object.instanceColor === null ? 0 : 1);
   // Three shares instance data between meshes (the matrices are then always attributes) while the buffers of the mesh, its matrices and its colour fit eight.
   const matricesAreAttributes = own + 2 <= MAX_VERTEX_BUFFERS || object.instanceMatrix.count * MATRIX_BYTES > UNIFORM_BINDING_BYTES;

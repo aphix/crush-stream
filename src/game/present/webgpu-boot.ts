@@ -1,11 +1,12 @@
 import * as THREE from "three";
 import { bool, mrt, output, pass, vec4 } from "three/tsl";
 import { NodeMaterial, PointsNodeMaterial, RenderPipeline, WebGPUBackend, WebGPURenderer, type Node } from "three/webgpu";
-import { upscale } from "@pmndrs/upscaler";
+import { upscale, type UpscalerNode } from "@pmndrs/upscaler";
 import { GPU_POWER_PREFERENCE, notYetOnWebGpu } from "../kernel/renderer-kind.ts";
 import { materialProperty } from "../vehicle/node-parts.ts";
 import { applyNodePatches, hasUnportedHook } from "../vehicle/material-seam.ts";
 import { GpuFrame, type FramePipeline, type GpuDevice, type PostDrive, type PostKind, type WebGpuBoot } from "./gpu-frame.ts";
+import { measureGpuCost } from "./gpu-cost.ts";
 import { provideNodePatches } from "./node-patches.ts";
 import { composeFrame } from "./post-nodes.ts";
 import { nodeFormOf } from "./shader-port.ts";
@@ -25,12 +26,14 @@ function makeFramePipeline(renderer: WebGPURenderer, scene: THREE.Scene, camera:
   const sceneColour = scenePass.getTextureNode("output");
   const disposers: (() => void)[] = [() => scenePass.dispose()];
   let colour: Node<"vec4"> = scenePass;
+  let upscaler: UpscalerNode | null = null;
   if (upscaled) {
     const velocity = budgetedVelocity();
     scenePass.setMRT(mrt({ output, velocity }));
     scenePass.setResolutionScale(fraction);
     const reconstructed = upscale(sceneColour, scenePass.getTextureNode("depth"), scenePass.getTextureNode("velocity"), camera, { velocityNode: velocity });
     disposers.push(() => reconstructed.dispose());
+    upscaler = reconstructed;
     colour = reconstructed;
   }
   if (kind === "none") pipeline.outputNode = colour;
@@ -42,6 +45,7 @@ function makeFramePipeline(renderer: WebGPURenderer, scene: THREE.Scene, camera:
   }
   return {
     render: () => pipeline.render(),
+    upscaler: () => upscaler?.upscaler ?? null,
     // The pass resizes its targets on its next draw and the upscaler reconfigures to the new input size: no rebuild.
     setFraction: (next) => {
       if (upscaled) scenePass.setResolutionScale(next);
@@ -102,5 +106,8 @@ export async function bootWebGpu(canvas: HTMLCanvasElement, gpu: GpuDevice): Pro
   provideNodePatches();
   installNodePatches(renderer.library);
   budgetVelocityAttributes(renderer);
-  return { renderer, frame: new GpuFrame((scene, camera, upscaled, fraction, kind, drive) => makeFramePipeline(renderer, scene, camera, upscaled, fraction, kind, drive)), adapterName: gpu.name };
+  const frame = new GpuFrame((scene, camera, upscaled, fraction, kind, drive) => makeFramePipeline(renderer, scene, camera, upscaled, fraction, kind, drive));
+  // `await window.__crushGpuCost(240)` reads the per-pass GPU and CPU table at the page's current Scale.
+  Reflect.set(window, "__crushGpuCost", (frames = 120) => measureGpuCost(renderer, frame, frames));
+  return { renderer, frame, adapterName: gpu.name };
 }
