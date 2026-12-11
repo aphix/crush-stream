@@ -7,7 +7,7 @@ import { TIME_OF_DAY, type TimeOfDay } from "../match/types.ts";
 import { TRACK_ID } from "../world/constants.ts";
 import { setGround } from "../world/ground.ts";
 import { CrashEngine } from "./engine.ts";
-import { element, stubBrowser } from "./engine-headless.test-util.ts";
+import { element, glRendererOfEngine, stubBrowser } from "./engine-headless.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 
 const FRAME = 1 / FRAME_HZ;
@@ -81,7 +81,7 @@ describe("given the real engine in a race, lit for a time of day", () => {
     Object.assign(engine["renderer"], {
       render(drawScene: THREE.Scene, camera: THREE.Camera) {
         drawn++;
-        drawScene.traverseVisible((o) => o.onBeforeRender(engine["renderer"], drawScene, camera, new THREE.BufferGeometry(), new THREE.Material(), new THREE.Group()));
+        drawScene.traverseVisible((o) => o.onBeforeRender(glRendererOfEngine(engine), drawScene, camera, new THREE.BufferGeometry(), new THREE.Material(), new THREE.Group()));
       },
       compile() {},
       compileAsync: () => Promise.resolve(),

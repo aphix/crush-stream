@@ -10,7 +10,7 @@ import { TRACK_ID } from "../world/constants.ts";
 import { setGround } from "../world/ground.ts";
 import { CrashEngine } from "./engine.ts";
 import { CRASH_GAP, CRASH_SPEED } from "./engine-bench-replay.ts";
-import { element, stubBrowser } from "./engine-headless.test-util.ts";
+import { element, glRendererOfEngine, stubBrowser } from "./engine-headless.test-util.ts";
 
 const FRAME = 1 / FRAME_HZ;
 const RULES = { trackId: TRACK_ID.city, laps: 1, aiCount: 3, police: false, aggression: 0.5, aiDifficulty: AI_EVERY_SLICE, spectate: false, noReset: false };
@@ -80,7 +80,7 @@ class LostWheelWatch {
     const { engine, drawn, wheels, m } = this;
     const scene = engine["scene"];
     scene.updateMatrixWorld();
-    scene.onBeforeRender(engine["renderer"], scene, engine["camera"], NO_GEOMETRY, NO_MATERIAL, NO_GROUP);
+    scene.onBeforeRender(glRendererOfEngine(engine), scene, engine["camera"], NO_GEOMETRY, NO_MATERIAL, NO_GROUP);
     drawn.length = 0;
     for (const mesh of engine["wheels"].meshes.slice(0, -1)) {
       for (let i = 0; i < mesh.count; i++) drawn.push(new THREE.Vector3().setFromMatrixPosition(mesh.getMatrixAt(i, m)));

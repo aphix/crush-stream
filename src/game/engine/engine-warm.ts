@@ -122,7 +122,12 @@ export abstract class EngineWarm extends EngineCore {
    * or far meshes) and upload every texture. Both car finish states are warmed whatever the tier (`eachFinish`).
    */
   private async warmScene(): Promise<void> {
-    const before = new Set(this.renderer.info.programs ?? []);
+    if (this.webgpu !== null) {
+      this.scene.unparkAll();
+      await this.webgpu.renderer.compileAsync(this.scene, this.camera);
+      return;
+    }
+    const before = new Set(this.glRenderer.info.programs ?? []);
     this.scene.unparkAll();
     const post = this.cine.post;
     const jobs: Promise<unknown>[] = [];
@@ -144,8 +149,9 @@ export abstract class EngineWarm extends EngineCore {
    * frame drawing another look sets back to that look's, so it would resolve before a worn look's programs are in.
    */
   private async linkedSince(before: ReadonlySet<unknown>): Promise<void> {
-    const gl = this.renderer.getContext();
-    while (!this.disposed && !gl.isContextLost() && (this.renderer.info.programs ?? []).some((p) => !before.has(p) && !isLinked(p))) await sleep(LINK_POLL_MS);
+    const renderer = this.glRenderer;
+    const gl = renderer.getContext();
+    while (!this.disposed && !gl.isContextLost() && (renderer.info.programs ?? []).some((p) => !before.has(p) && !isLinked(p))) await sleep(LINK_POLL_MS);
   }
 
   /** Every material in the scene holding a program that `before` did not (three keeps a material's programs by key). */
@@ -153,7 +159,7 @@ export abstract class EngineWarm extends EngineCore {
     const gained = new Set<THREE.Material>();
     this.scene.traverse((o) => {
       for (const m of [(o as THREE.Mesh).material ?? []].flat()) {
-        const built = this.renderer.properties.get(m);
+        const built = this.glRenderer.properties.get(m);
         if (typeof built !== "object" || built === null || !("programs" in built) || !(built.programs instanceof Map)) continue;
         for (const program of built.programs.values()) if (!before.has(program)) gained.add(m);
       }
@@ -163,7 +169,7 @@ export abstract class EngineWarm extends EngineCore {
 
   /** The zero-scissor draws of `warmScene`: both finish states into the canvas and the HDR target, the post passes and the mark map. */
   private drawWarm(only: ReadonlySet<THREE.Material> | null): void {
-    const r = this.renderer;
+    const r = this.glRenderer;
     const hdr = this.cine.post.sceneRT;
     this.staged(only, () => {
       this.eachFinish(
@@ -299,7 +305,7 @@ export abstract class EngineWarm extends EngineCore {
         if ((o as THREE.Mesh).material !== undefined) drawn.push(o);
       });
       for (let next = 0; next < drawn.length && going(); ) {
-        const before = new Set(this.renderer.info.programs ?? []);
+        const before = new Set(this.glRenderer.info.programs ?? []);
         next = this.wearingUltra(ultra, () => this.compileInto(hdr, drawn, next, before.size + ULTRA_STEP_PROGRAMS));
         const gained = this.materialsWithNewPrograms(before);
         if (gained.size === 0) continue;
@@ -320,7 +326,7 @@ export abstract class EngineWarm extends EngineCore {
 
   /** Compile `objects` from `from` on for `target` until the renderer holds `programs` programs; the index it stopped at. */
   private compileInto(target: THREE.WebGLRenderTarget, objects: readonly THREE.Object3D[], from: number, programs: number): number {
-    const r = this.renderer;
+    const r = this.glRenderer;
     const prev = r.getRenderTarget();
     r.setRenderTarget(target);
     let i = from;

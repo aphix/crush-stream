@@ -1,8 +1,8 @@
-import * as THREE from "three";
+import type * as THREE from "three";
 import type { NodeMaterial } from "three/webgpu";
 
 /**
- * A patch site's WebGPU half: the node-graph builder for its material, provided once when the WebGPU path boots (`present/webgpu-patches.ts`)
+ * A patch site's WebGPU half: the node-graph builder for its material, provided once when the WebGPU path boots (`present/webgpu-boot.ts`)
  * so the TSL code stays out of the WebGL bundle. A site declares one at module level next to its GLSL.
  */
 export class NodePatch {
@@ -59,16 +59,9 @@ export function patchMaterial<T extends THREE.Material>(material: T, patch: Mate
   return material;
 }
 
-/** What `installNodePatches` needs of a WebGPU renderer's node library. */
-type NodeLibrary = { fromMaterial: (material: THREE.Material) => NodeMaterial | null };
-
-/** Makes every node material the library builds from a patched material wear that material's node patches. Called once, as the WebGPU renderer is made. */
-export function installNodePatches(library: NodeLibrary): void {
-  const stock = library.fromMaterial.bind(library);
-  library.fromMaterial = (material) => {
-    const built = stock(material);
-    if (built === null || built === material) return built;
-    for (const patch of nodePatches.get(material) ?? []) patch.applyTo(built, material);
-    return built;
-  };
+/** Runs `source`'s node patches, in the order it was patched, on `node`, the node material the WebGPU renderer built from it. A material nobody patched gets none. */
+export function applyNodePatches(source: THREE.Material, node: NodeMaterial): void {
+  const patches = nodePatches.get(source);
+  if (patches === undefined) return;
+  for (let at = 0; at < patches.length; at++) patches[at]!.applyTo(node, source);
 }

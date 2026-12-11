@@ -7,7 +7,7 @@ import { FRAME_HZ } from "../kernel/constants.ts";
 import { TRACK_ID } from "../world/constants.ts";
 import { setGround } from "../world/ground.ts";
 import { CrashEngine } from "./engine.ts";
-import { element, stubBrowser } from "./engine-headless.test-util.ts";
+import { element, glRendererOfEngine, stubBrowser } from "./engine-headless.test-util.ts";
 
 const FRAME = 1 / FRAME_HZ;
 /** The race's rules: one lap, three rivals, no police. */
@@ -55,10 +55,10 @@ function materialsUnder(root: THREE.Object3D): THREE.Material[] {
 
 describe("given a race ended on an engine that finished its boot warm-up", () => {
   let engine: CrashEngine;
-  const programs = (): readonly unknown[] => engine["renderer"].info.programs ?? [];
+  const programs = (): readonly unknown[] => glRendererOfEngine(engine).info.programs ?? [];
   /** Whether three holds a program for `material` (its renderer state keeps them by key). */
   const hasProgram = (material: THREE.Material): boolean => {
-    const built: unknown = engine["renderer"].properties.get(material);
+    const built: unknown = glRendererOfEngine(engine).properties.get(material);
     return typeof built === "object" && built !== null && "programs" in built && built.programs instanceof Map && built.programs.size > 0;
   };
 

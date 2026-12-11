@@ -2,6 +2,8 @@ import type * as THREE from "three";
 import { HudStore } from "../hud/hud-store.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { CrashEngine } from "./engine.ts";
+import { must } from "../kernel/must.test-util.ts";
+import { glRendererOf } from "../present/game-renderer.ts";
 
 /**
  * What the real `CrashEngine` needs to run headless in node: its canvas, WebGL context, 2d contexts, `window` and `document` are
@@ -99,6 +101,13 @@ export async function bootEngine({ hud = new HudStore(), canvas = element(), fad
     Object.assign(engine.pace, { now: () => (tick += 0.001) });
   }
   return engine;
+}
+
+/** The engine's WebGL renderer: the tests that read programs and GL state run the WebGL path. */
+export function glRendererOfEngine(engine: CrashEngine): THREE.WebGLRenderer {
+  const renderer = glRendererOf(engine["renderer"]);
+  must(renderer, "the engine draws with the WebGL renderer");
+  return renderer;
 }
 
 const FRAME = 1 / FRAME_HZ;

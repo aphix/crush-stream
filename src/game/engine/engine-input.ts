@@ -2,6 +2,8 @@ import * as THREE from "three";
 import { recoverInPlace } from "../vehicle/car-drive.ts";
 import Stats from "three/addons/libs/stats.module.js";
 import { timeTierWork } from "../kernel/tier-work.ts";
+import { notYetOnWebGpu } from "../kernel/renderer-kind.ts";
+import { glRendererOf } from "../present/game-renderer.ts";
 import { PISTON_DEFAULTS, PISTON_IDS } from "../scenes/piston-rig.ts";
 import { RAM_DEFAULTS } from "../scenes/door-rig.ts";
 import { INITIAL_HUD, KNOB_RANGES } from "../hud/hud-store.ts";
@@ -81,7 +83,7 @@ export abstract class EngineInput extends EngineRigs {
 
   /** The protected parts the `?bench=` pages time (`engine-bench.ts`). */
   benchParts(): BenchParts {
-    return { renderer: this.renderer, cine: this.cine, scene: this.scene, camera: this.camera, sun: this.sun, race: this.race, seat: this.seat, live: () => this.live(), detail: this.detail, governor: this.detailGov, quality: this.quality, world: this.world, ragdoll: this.ragdolls, sky: this.stage.sky };
+    return { renderer: this.glRenderer, cine: this.cine, scene: this.scene, camera: this.camera, sun: this.sun, race: this.race, seat: this.seat, live: () => this.live(), detail: this.detail, governor: this.detailGov, quality: this.quality, world: this.world, ragdoll: this.ragdolls, sky: this.stage.sky };
   }
 
   /** The touch HUD's stick and buttons; merged into the pad on every poll, so every pad path takes them. */
@@ -192,7 +194,12 @@ export abstract class EngineInput extends EngineRigs {
   /** True once the Ultra look is loaded (the bench awaits it before its Ultra arm). Fetches it on the first call; false, logged, when that fails. */
   loadUltra(): Promise<boolean> {
     if (this.cine.ultra !== null) return Promise.resolve(true);
-    this.ultraLoad ??= fetchUltra({ renderer: this.renderer, scene: this.scene, stage: this.stage, phone: this.cine.marks.phone, queueWarm: () => this.queueWarm(), alive: () => !this.disposed })
+    const glRenderer = glRendererOf(this.renderer);
+    if (glRenderer === null) {
+      notYetOnWebGpu("the Ultra look");
+      return Promise.resolve(false);
+    }
+    this.ultraLoad ??= fetchUltra({ renderer: glRenderer, scene: this.scene, stage: this.stage, phone: this.cine.marks.phone, queueWarm: () => this.queueWarm(), alive: () => !this.disposed })
       .then((handle) => {
         if (handle === null) return false;
         if (this.disposed) {
@@ -761,7 +768,8 @@ export abstract class EngineInput extends EngineRigs {
   /** The scene and the flat settings every submission carries (the trace's own knobs: what a result depends on). */
   submitContext(): SubmitContext {
     const s = this.traceSetup();
-    this.cine.post.glErrors.read(this.renderer.getContext());
+    const glRenderer = glRendererOf(this.renderer);
+    if (glRenderer !== null) this.cine.post.glErrors.read(glRenderer.getContext());
     return {
       scene: s.scene,
       settings: {

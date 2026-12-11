@@ -10,6 +10,7 @@ import { COUNT, countPart } from "../kernel/frame-parts.ts";
 import { SPATTER_ROUGHNESS } from "../vehicle/bare-metal.ts";
 import { SURFACE_IDS, SURFACES } from "../world/catalog.ts";
 import type { SkidMarks } from "./engine-marks.ts";
+import { glRendererOf, type GameRenderer } from "./game-renderer.ts";
 import { declareSprayFace, sprayFaceUniforms } from "./spray.ts";
 
 /** The FX tier's share of the paint wear, shared by every car's paint: 0 at `off`, 1 the flat wear (scratches, dent darkening and dulling) at `minimal` and `low`, 2 with the dents' relief where the finish draws (`high`, `ultra`). */
@@ -460,6 +461,15 @@ class WearMask {
     }
   }
 
+  /** Under WebGPU there are no partial texture uploads: whatever changed goes up whole at the next draw, and the mask counts it as sent. */
+  private sendWholeToWebGpu(): void {
+    if (this.dirty === 0 && !this.whole) return;
+    this.texture.needsUpdate = true;
+    countPart(COUNT.wearUploads, 1);
+    countPart(COUNT.wearUploadBytes, SIDE * SIDE * TEXEL);
+    this.sentWhole();
+  }
+
   /** The whole mask uploads at the next draw. */
   touchAll(): void {
     this.whole = true;
@@ -469,15 +479,20 @@ class WearMask {
   }
 
   /** Every run of adjacent changed rows goes up in one `texSubImage2D` over the columns the run spans. */
-  flush(renderer: THREE.WebGLRenderer): void {
+  flush(renderer: GameRenderer): void {
+    const glRenderer = glRendererOf(renderer);
+    if (glRenderer === null) {
+      this.sendWholeToWebGpu();
+      return;
+    }
     if (this.dirty === 0 || this.whole) return;
-    const gl = renderer.getContext() as WebGL2RenderingContext;
-    const handle = (renderer.properties.get(this.texture) as TextureProperties).__webglTexture;
+    const gl = glRenderer.getContext() as WebGL2RenderingContext;
+    const handle = (glRenderer.properties.get(this.texture) as TextureProperties).__webglTexture;
     if (handle === undefined) {
       this.touchAll();
       return;
     }
-    const { state } = renderer;
+    const { state } = glRenderer;
     state.bindTexture(gl.TEXTURE_2D, handle);
     state.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     state.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
@@ -848,7 +863,7 @@ export class PaintScratches {
   }
 
   /** Before a draw: every mask's changed rows to the GPU (`WearMask.flush`). */
-  flush(renderer: THREE.WebGLRenderer): void {
+  flush(renderer: GameRenderer): void {
     for (let i = 0; i < this.made.length; i++) this.made[i]!.flush(renderer);
   }
 

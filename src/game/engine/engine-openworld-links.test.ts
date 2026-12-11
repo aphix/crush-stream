@@ -5,7 +5,7 @@ import { HudStore } from "../hud/hud-store.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { setGround } from "../world/ground.ts";
 import { CrashEngine } from "./engine.ts";
-import { element, runSeconds, stubBrowser } from "./engine-headless.test-util.ts";
+import { element, glRendererOfEngine, runSeconds, stubBrowser } from "./engine-headless.test-util.ts";
 
 const FRAME = 1 / FRAME_HZ;
 /** Frames drawn while the eye turns once round. */
@@ -28,7 +28,7 @@ async function bootLinking(): Promise<CrashEngine> {
 
 describe("given the open world warmed on a renderer that links what it draws", () => {
   let engine: CrashEngine;
-  const programs = (): number => (engine["renderer"].info.programs ?? []).length;
+  const programs = (): number => (glRendererOfEngine(engine).info.programs ?? []).length;
 
   beforeAll(async () => {
     stubBrowser();

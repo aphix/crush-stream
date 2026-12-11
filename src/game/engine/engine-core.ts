@@ -1,6 +1,9 @@
 import * as THREE from "three";
 import { KonamiCode } from "./konami.ts";
 import { generalizeFields } from "../kernel/scalar.ts";
+import { notYetOnWebGpu } from "../kernel/renderer-kind.ts";
+import { glRendererOf, type GameRenderer } from "../present/game-renderer.ts";
+import type { WebGpuBoot } from "../present/gpu-frame.ts";
 import { DeformableCar } from "../vehicle/car.ts";
 import type { CarPaint } from "../vehicle/car-core.ts";
 import { applyCarFinish, finishForTier } from "../vehicle/car-finish.ts";
@@ -251,7 +254,15 @@ export abstract class EngineCore {
   protected canvas!: HTMLCanvasElement;
   /** A black full-screen div above the HUD (CrashLab's); its opacity is the transition's `black`. */
   protected veil!: HTMLElement;
-  protected renderer!: THREE.WebGLRenderer;
+  protected renderer!: GameRenderer;
+  /** Set when the frame is drawn by WebGPU (`?gpu=webgpu`): the renderer is then three's WebGPU one and nothing may touch a GL context. */
+  protected webgpu: WebGpuBoot | null = null;
+  /** The WebGL renderer, for what only it can do; those paths are never reached under WebGPU. */
+  protected get glRenderer(): THREE.WebGLRenderer {
+    const renderer = glRendererOf(this.renderer);
+    if (renderer === null) throw new Error("a WebGL-only path ran under WebGPU");
+    return renderer;
+  }
   protected scene = new ParkingScene();
   protected camera!: THREE.PerspectiveCamera;
   protected cars: DeformableCar[] = [];
@@ -966,7 +977,12 @@ export abstract class EngineCore {
 
   /** The studio environment (public/env-studio.hdr, RGBE) prefiltered to PMREM at boot. Settles once attached or failed. */
   protected async attachStudioEnv(): Promise<void> {
-    const env = await loadHdrEnv(this.renderer, STUDIO_ENV_URL, () => !this.disposed);
+    const glRenderer = glRendererOf(this.renderer);
+    if (glRenderer === null) {
+      notYetOnWebGpu("the studio environment map");
+      return;
+    }
+    const env = await loadHdrEnv(glRenderer, STUDIO_ENV_URL, () => !this.disposed);
     if (!env) return;
     this.scene.environment = env;
     this.scene.environmentIntensity = this.stage.envIntensity;
@@ -982,13 +998,14 @@ export abstract class EngineCore {
 
   /** Once a frame (a compare of two small integers): the environment follows the scene and the time of day, outdoors the sky over the ground, in a studio scene the studio's, under Ultra its own. */
   protected chooseEnvironment(): void {
-    if (!this.envMap) return;
+    const glRenderer = glRendererOf(this.renderer);
+    if (!this.envMap || glRenderer === null) return;
     const look = this.stage.envLook;
     const choice = this.cine.tier === "ultra" ? -1 : this.studioScene() ? 0 : 1 + TIMES_OF_DAY.indexOf(look);
     if (choice === this.envChoice) return;
     this.envChoice = choice;
     if (choice === -1) return;
-    this.daylight ??= new DaylightEnv(this.renderer);
+    this.daylight ??= new DaylightEnv(glRenderer);
     this.scene.environment = choice === 0 ? this.envMap : this.daylight.get(look, this.stage.sunOffset);
     this.scene.environmentIntensity = this.stage.envIntensity;
   }

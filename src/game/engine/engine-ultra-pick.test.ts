@@ -7,7 +7,7 @@ import { HudStore } from "../hud/hud-store.ts";
 import { tagSurface } from "../present/ultra/surface-tag.ts";
 import { setGround } from "../world/ground.ts";
 import { CrashEngine } from "./engine.ts";
-import { element, stubBrowser } from "./engine-headless.test-util.ts";
+import { element, glRendererOfEngine, stubBrowser } from "./engine-headless.test-util.ts";
 import { PageWorker } from "./page-worker.test-util.ts";
 import { cloneOfFinished, scraped } from "../present/paint-scratch.test-util.ts";
 import { servePublic } from "./page-files.test-util.ts";
@@ -85,7 +85,7 @@ describe("given a page with Ultra loaded (a second pick, or the bench's Ultra ar
   const drawn = { unlinked: new Set<string>(), made: 0, programs: new Set<unknown>() };
   /** Frames drawn, and the frame count when the warm-up last drew the scene (its zero-scissor draws, outside a frame). */
   const tally = { frames: 0, warmDrawAt: -1 };
-  const programCount = (): number => (engine["renderer"].info.programs ?? []).length;
+  const programCount = (): number => (glRendererOfEngine(engine).info.programs ?? []).length;
   /** The pick, started with its programs held linking; one loop turn drains the microtasks it runs on its own, so it is parked on its first link poll after it. */
   const pickHeld = async (): Promise<{ picking: Promise<void> }> => {
     hold(true);
@@ -130,7 +130,7 @@ describe("given a page with Ultra loaded (a second pick, or the bench's Ultra ar
     const linking = linkingCanvas();
     hold = linking.hold;
     engine = new CrashEngine(linking.canvas, new HudStore(), element());
-    const compile = engine["renderer"].compile.bind(engine["renderer"]);
+    const compile = glRendererOfEngine(engine).compile.bind(glRendererOfEngine(engine));
     // A frame's draw links what it draws: the main scene's programs as three picks them for this frame's state.
     const render = (scene: THREE.Scene, camera: THREE.Camera): void => {
       if (scene !== engine["scene"]) return;
@@ -140,7 +140,7 @@ describe("given a page with Ultra loaded (a second pick, or the bench's Ultra ar
       }
       const before = programCount();
       for (const m of compile(scene, camera)) {
-        const built = engine["renderer"].properties.get(m);
+        const built = glRendererOfEngine(engine).properties.get(m);
         if (!drawsLinked(built)) drawn.unlinked.add(m.name || m.type);
         if (typeof built === "object" && built !== null && "currentProgram" in built) drawn.programs.add(built.currentProgram);
       }
@@ -205,7 +205,7 @@ describe("given a page with Ultra loaded (a second pick, or the bench's Ultra ar
     await engine.warmsIdle();
     for (let i = 0; i < FRESH_SURFACES; i++) engine["scene"].add(surface(`ultra-pick-step-${i}`));
     drawFrames(1);
-    const before = new Set(engine["renderer"].info.programs ?? []);
+    const before = new Set(glRendererOfEngine(engine).info.programs ?? []);
     const madeBetweenFrames: number[] = [];
     engine["loopDraws"] = true;
     try {
@@ -215,7 +215,7 @@ describe("given a page with Ultra loaded (a second pick, or the bench's Ultra ar
     }
     const framesBeforeSwitch = tally.frames - tally.warmDrawAt;
     const first = drawFrames(1);
-    const made = (engine["renderer"].info.programs ?? []).filter((p) => !before.has(p));
+    const made = (glRendererOfEngine(engine).info.programs ?? []).filter((p) => !before.has(p));
     expect(made.length, `programs the pick made: ${made.length}, more than two steps link`).toBeGreaterThan(2 * STEP_PROGRAMS);
     expect(Math.max(...madeBetweenFrames), `programs made between two frames: ${madeBetweenFrames.join()}`).toBeLessThanOrEqual(STEP_PROGRAMS);
     expect(framesBeforeSwitch, `frames between the warm-up's last draws and the switch: ${framesBeforeSwitch}`).toBeGreaterThanOrEqual(STEP_FRAMES);

@@ -7,11 +7,15 @@ import { MATERIAL_ATTRIBUTE, MATERIAL_DETAIL, MATERIAL_DETAIL_READY, MATERIAL_GR
 import { instanceScale } from "./node-parts.ts";
 
 const UP = new THREE.Vector4(0, 1, 0, 0);
+/** The lattice hash's constants, those of the GLSL `materialHash`: the scale and offset of the point, and the spread that makes its products cover [0, 1). */
 const NOISE_HASH_SCALE = 0.3183099;
 const NOISE_HASH_OFFSET = 0.1;
 const NOISE_HASH_SPREAD = 17;
+/** The tangent normal's z never falls under this (squared), so the frame's normalisation stays finite where the tilt is steep. */
 const MIN_TANGENT_Z = 0.05;
+/** The least roughness a surface keeps (the GLSL's `clamp` floor): a perfect mirror's highlight is a fireflies source. */
 const MIN_ROUGHNESS = 0.04;
+/** A vertex's class id is stored as a float: half a unit added before the cast rounds it to the integer it stands for. */
 const VERTEX_ID_ROUNDING = 0.5;
 
 /** A uniform that reads `source.value` every frame: the engine's shared knobs (`MATERIAL_WET`, ...) move without a rebuild. */

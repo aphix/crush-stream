@@ -4,7 +4,7 @@ import "../kernel/rapier-node.test-util.ts";
 import { HudStore } from "../hud/hud-store.ts";
 import { setGround } from "../world/ground.ts";
 import { CrashEngine } from "./engine.ts";
-import { element, runSeconds, stubBrowser } from "./engine-headless.test-util.ts";
+import { element, glRendererOfEngine, runSeconds, stubBrowser } from "./engine-headless.test-util.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { cloneOfFinished, scraped } from "../present/paint-scratch.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
@@ -56,7 +56,7 @@ describe("given the engine warming its programs before the loop starts", () => {
     const main = scene === engine["scene"];
     if (main) drawnPasses.add(pass());
     // The real renderer runs this at the start of every render: the batches' own syncs hide what no car shows.
-    if (main) (scene.onBeforeRender as (renderer: THREE.WebGLRenderer) => void)(engine["renderer"]);
+    if (main) (scene.onBeforeRender as (renderer: THREE.WebGLRenderer) => void)(glRendererOfEngine(engine));
     scene.traverse((object) => {
       if (!isDrawn(object)) return;
       if (object.parent?.name === "ragdoll-debug") drawnDebugViews.add(object.type);
@@ -107,7 +107,7 @@ describe("given the engine warming its programs before the loop starts", () => {
     await engine.warmsIdle();
     const purses = engine["ragdolls"]["purses"];
     must(purses, "the purse pool was never built");
-    const keys = (engine["renderer"].info.programs ?? []).map((p) => String(p.cacheKey)).filter((k) => k.endsWith(PURSE_KEY));
+    const keys = (glRendererOfEngine(engine).info.programs ?? []).map((p) => String(p.cacheKey)).filter((k) => k.endsWith(PURSE_KEY));
     expect(keys.length, "purse programs").toBe(OUTPUTS);
     expect(drawnMaterials.has([purses.mesh.material].flat()[0]!), "the purse pool was not drawn").toBe(true);
     expect(drawnPools.has(purses.mesh), "the purse pool was drawn with no instance: three issues no draw").toBe(true);
@@ -150,7 +150,7 @@ describe("given the engine warming its programs before the loop starts", () => {
 
   it("when every car is scratched at High and the tier steps down to Minimal and back up, then the scratch and each step's first frame link nothing, and no finish program is linked for the canvas", async () => {
     const framed = (): number => {
-      const r = engine["renderer"];
+      const r = glRendererOfEngine(engine);
       const before = (r.info.programs ?? []).length;
       r.setRenderTarget(POST_TIERS.includes(engine["cine"].tier) ? engine["cine"].post.sceneRT : null);
       r.compile(engine["scene"], engine["camera"]);
@@ -170,7 +170,7 @@ describe("given the engine warming its programs before the loop starts", () => {
       await engine.warmsIdle();
       expect(framed(), `programs the first ${tier} frame links`).toBe(0);
     }
-    const canvasFinish = (engine["renderer"].info.programs ?? []).map((p) => String(p.cacheKey)).filter((key) => key.includes(FINISH_KEY_MARK) && !key.includes(",srgb-linear,"));
+    const canvasFinish = (glRendererOfEngine(engine).info.programs ?? []).map((p) => String(p.cacheKey)).filter((key) => key.includes(FINISH_KEY_MARK) && !key.includes(",srgb-linear,"));
     expect(canvasFinish, "finish programs for the canvas").toEqual([]);
   });
 

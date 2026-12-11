@@ -3,6 +3,8 @@ import { lapPart, PART } from "../kernel/frame-parts.ts";
 import { BLUE_NOISE } from "./blue-noise.ts";
 import { BOOST_ZOOM_CAP, BOOST_ZOOM_FULL_RADIUS } from "./boost-zoom.ts";
 import { GlErrors } from "./gl-errors.ts";
+import { glRendererOf, type GameRenderer } from "./game-renderer.ts";
+import type { GpuFrame } from "./gpu-frame.ts";
 
 /**
  * Cinematic FX quality, cheapest first. `off` and `minimal` render straight to the canvas (no post chain);
@@ -286,7 +288,16 @@ export class PostFX {
   private fade = 0;
   /** The grain amplitude now: eases to the tier's (`TIER`) after a switch. */
   private grain = DITHER;
-  private readonly renderer: THREE.WebGLRenderer;
+  private readonly renderer: GameRenderer;
+  /** The WebGPU frame, set when the page draws with WebGPU: the render is then scene, upscale, canvas, and none of the GLSL chain below runs. */
+  private readonly frame: GpuFrame | null;
+
+  /** The WebGL renderer the GLSL chain draws with; never asked for under WebGPU. */
+  private get gl(): THREE.WebGLRenderer {
+    const renderer = glRendererOf(this.renderer);
+    if (renderer === null) throw new Error("the GLSL post chain ran under WebGPU");
+    return renderer;
+  }
   /** The device's pixel ratio (`window.devicePixelRatio`, not the Render scale): low draws with MSAA only at 1 (`sceneSamples`). */
   private readonly deviceRatio: number;
   /** A phone draws the scene with no MSAA at any tier; set by the engine before the first tier. */
@@ -304,8 +315,9 @@ export class PostFX {
   private width = 1;
   private height = 1;
 
-  constructor(renderer: THREE.WebGLRenderer, deviceRatio: number) {
+  constructor(renderer: GameRenderer, deviceRatio: number, frame: GpuFrame | null = null) {
     this.renderer = renderer;
+    this.frame = frame;
     this.deviceRatio = deviceRatio;
     const blit = (frag: string, extra: Record<string, THREE.IUniform>, defines: Record<string, string> = {}) =>
       new THREE.ShaderMaterial({
@@ -384,6 +396,11 @@ export class PostFX {
     this.tierNow = tier;
   }
 
+  /** The upscale ratio of the WebGPU frame (1 off, up to 5); the WebGL path has no upscaler and ignores it. A changed ratio rebuilds the frame's pipeline at the next draw, never one that is unchanged. */
+  setUpscale(ratio: number): void {
+    this.frame?.setUpscale(ratio);
+  }
+
   /** Follow the renderer's drawing-buffer size (canvas size × pixel ratio). */
   setSize(): void {
     this.renderer.getDrawingBufferSize(_size);
@@ -405,7 +422,7 @@ export class PostFX {
    * composite. `offscreen` scenes draw into other render targets (the mark map), which share the HDR programs.
    */
   warm(scene: THREE.Scene, camera: THREE.Camera, offscreen: readonly (readonly [THREE.Object3D, THREE.Camera])[]): Promise<unknown> {
-    const r = this.renderer;
+    const r = this.gl;
     const prev = r.getRenderTarget();
     const jobs: Promise<unknown>[] = [];
     r.setRenderTarget(this.sceneRT);
@@ -421,7 +438,7 @@ export class PostFX {
 
   /** Link `scene` for this HDR target alone: for what draws only at the post tiers (the car finish), whose canvas twin never draws. */
   warmHdr(scene: THREE.Scene, camera: THREE.Camera): Promise<unknown> {
-    const r = this.renderer;
+    const r = this.gl;
     const prev = r.getRenderTarget();
     r.setRenderTarget(this.sceneRT);
     const job = r.compileAsync(scene, camera);
@@ -451,7 +468,12 @@ export class PostFX {
 
   /** `dt`: the frame's wall seconds, for the strengths' ease after a tier switch. */
   render(scene: THREE.Scene, camera: THREE.Camera, dt: number): void {
-    const r = this.renderer;
+    if (this.frame !== null) {
+      this.frame.draw(scene, camera);
+      lapPart(PART.main);
+      return;
+    }
+    const r = this.gl;
     if (this.tierNow === "off" || this.tierNow === "minimal") {
       r.render(scene, camera);
       lapPart(PART.main);
@@ -524,12 +546,12 @@ export class PostFX {
 
   private compilePass(material: THREE.ShaderMaterial): Promise<unknown> {
     this.quad.material = material;
-    return this.renderer.compileAsync(this.quad, QUAD_CAMERA);
+    return this.gl.compileAsync(this.quad, QUAD_CAMERA);
   }
 
   private blit(material: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget | null): void {
     this.quad.material = material;
-    this.renderer.setRenderTarget(target);
-    this.renderer.render(this.quad, QUAD_CAMERA);
+    this.gl.setRenderTarget(target);
+    this.gl.render(this.quad, QUAD_CAMERA);
   }
 }

@@ -183,8 +183,8 @@ export class WheelBatch {
    * Pack the shown wheels of `cars` (world matrices must be current); a car the detail has cut gets the far wheel. `renderer` is the one drawing: its shadow pass is hooked once.
    * A wheel on its hub and down (`wheelsDown`) carries its class's rest load as a flattened foot at its hub-frame bottom.
    */
-  sync(cars: readonly DeformableCar[], renderer: ShadowPass): void {
-    if (this.attached !== renderer) this.attach(renderer);
+  sync(cars: readonly DeformableCar[], renderer: ShadowPass | null): void {
+    if (renderer !== null && this.attached !== renderer) this.attach(renderer);
     for (const lane of this.near) lane.begin();
     this.far.begin();
     let shadows = 0;

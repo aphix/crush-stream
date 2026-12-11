@@ -11,7 +11,7 @@ import { PODIUM_BLOCKS } from "../match/podium.ts";
 import { sparkAt, sparkLives } from "../present/fountain-sparks.test-util.ts";
 import type { RaceResultRow } from "../match/types.ts";
 import type { CrashEngine } from "./engine.ts";
-import { bootEngine, stubBrowser } from "./engine-headless.test-util.ts";
+import { bootEngine, glRendererOfEngine, stubBrowser } from "./engine-headless.test-util.ts";
 
 const FRAME = 1 / FRAME_HZ;
 /** The race's rules: one lap, three rivals, no police (the field of four is the podium's three and one more). */
@@ -214,7 +214,7 @@ describe("given the real engine and a race ended with every car dented", () => {
     expect(lost.some((n) => n > 0), "the control: a podium car lost a wheel").toBeTruthy();
     // The renderer's pre-draw hook, run by hand: the stubbed renderer draws nothing.
     const scene = engine["scene"];
-    scene.onBeforeRender(engine["renderer"], scene, engine["camera"], new THREE.BufferGeometry(), new THREE.MeshBasicMaterial(), new THREE.Group());
+    scene.onBeforeRender(glRendererOfEngine(engine), scene, engine["camera"], new THREE.BufferGeometry(), new THREE.MeshBasicMaterial(), new THREE.Group());
     const drawn = engine["wheels"].meshes.slice(0, -1).reduce((n, mesh) => n + mesh.count, 0);
     expect(drawn, "wheels drawn: four a car less the ones it lost").toBe(lost.reduce((total, n) => total + 4 - n, 0));
     expect(drawn, "the control: some wheels are drawn").toBeGreaterThan(0);

@@ -68,3 +68,49 @@ export class GpuTimer {
     for (const q of this.queries) this.gl.deleteQuery(q);
   }
 }
+
+/** What `WebGpuTimer` needs of the WebGPU renderer (made with `trackTimestamp`): the milliseconds its render passes took since the last resolve. */
+type TimestampSource = { resolveTimestampsAsync(type?: "render"): Promise<number | undefined> };
+
+/**
+ * GPU time of the frame's draws under WebGPU: three brackets each render pass with timestamp queries when the renderer was made with
+ * `trackTimestamp`, and `end` asks for the result of the frame so far, one resolve in flight at a time. Same `begin` / `end` / `take` as `GpuTimer`.
+ */
+export class WebGpuTimer {
+  private readonly renderer: TimestampSource;
+  private latestMs = -1;
+  private resolving = false;
+
+  constructor(renderer: TimestampSource) {
+    this.renderer = renderer;
+  }
+
+  /** Nothing to open: the renderer brackets its own passes. */
+  begin(): void {}
+
+  end(): void {
+    if (this.resolving) return;
+    this.resolving = true;
+    void this.resolveLatest();
+  }
+
+  /** ms of the newest finished frame since the last call; -1 when none finished. */
+  take(): number {
+    const ms = this.latestMs;
+    this.latestMs = -1;
+    return ms;
+  }
+
+  dispose(): void {}
+
+  private async resolveLatest(): Promise<void> {
+    try {
+      const ms = await this.renderer.resolveTimestampsAsync("render");
+      if (ms !== undefined) this.latestMs = ms;
+    } catch (err) {
+      console.error("WebGPU frame timing failed", err);
+    } finally {
+      this.resolving = false;
+    }
+  }
+}

@@ -17,7 +17,10 @@ import { setNatureTier } from "./nature-look.ts";
 import { SkidMarks } from "./engine-marks.ts";
 import { PostFX, type FxTier } from "./engine-post.ts";
 import { boostZoomStrength, easeBoostZoomSpeed, stepBoostZoom } from "./boost-zoom.ts";
-import { GpuTimer } from "./gpu-timer.ts";
+import { GpuTimer, WebGpuTimer } from "./gpu-timer.ts";
+import { glRendererOf, type GameRenderer } from "./game-renderer.ts";
+import type { WebGpuBoot } from "./gpu-frame.ts";
+import { notYetOnWebGpu } from "../kernel/renderer-kind.ts";
 import { SKIN_SSS } from "./dummy-shader.ts";
 import { fovFor, inFrame } from "./highlight-cam.ts";
 import { camUsable, sightLine, type Sight } from "./spectate-cam.ts";
@@ -28,6 +31,13 @@ import { FX_REACH, type Witness } from "./witness.ts";
 import { NO_FLOOR } from "../world/ground.ts";
 import { SLOMO_HOLD } from "../match/phase.ts";
 import { MIN_SIM_DT } from "./constants.ts";
+
+/** The frame's GPU timer: the renderer's own timestamps under WebGPU, the timer-query extension under WebGL (null where the browser has none). */
+function frameTimerFor(renderer: GameRenderer, webgpu: WebGpuBoot | null): GpuTimer | WebGpuTimer | null {
+  if (webgpu !== null) return new WebGpuTimer(webgpu.renderer);
+  const glRenderer = glRendererOf(renderer);
+  return glRenderer === null ? null : GpuTimer.create(glRenderer.getContext() as WebGL2RenderingContext);
+}
 
 /** Mark-map edge (texels) per tier: 2048 over the 96 m sandbox is 4.7 cm a texel. */
 const MARK_RES: Record<FxTier, number> = { off: 0, minimal: 1024, low: 1024, high: 2048, ultra: 2048 };
@@ -547,7 +557,7 @@ export class Cinematics {
   private tierNow: FxTier = "off";
   /** The Ultra look, once loaded (`CrashEngine.loadUltra`); the tier "ultra" needs it. */
   ultra: Ultra | null = null;
-  private readonly renderer: THREE.WebGLRenderer;
+  private readonly renderer: GameRenderer;
   private readonly scene: THREE.Scene;
   private readonly view: ChaseCamera;
   private readonly fx: FxRefs;
@@ -569,20 +579,20 @@ export class Cinematics {
   private zoomSpeed = 0;
   /** The crash cam (the camera half of the crash): `impact` starts it, `direct` runs it. */
   readonly crash: CrashCam;
-  private gpu: GpuTimer | null;
+  private gpu: GpuTimer | WebGpuTimer | null;
   /** The engine's draw warm-up (`EngineWarm.queueWarm`): links and draws what the scene draws next, outside a frame. */
   private readonly queueWarm: () => void;
 
-  constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, view: ChaseCamera, fx: FxRefs, maxCars: number, reduceMotion: boolean, queueWarm: () => void) {
+  constructor(renderer: GameRenderer, scene: THREE.Scene, view: ChaseCamera, fx: FxRefs, maxCars: number, reduceMotion: boolean, queueWarm: () => void, webgpu: WebGpuBoot | null = null) {
     this.renderer = renderer;
     this.scene = scene;
     this.queueWarm = queueWarm;
-    this.gpu = GpuTimer.create(renderer.getContext() as WebGL2RenderingContext);
+    this.gpu = frameTimerFor(renderer, webgpu);
     this.view = view;
     this.fx = fx;
     this.reduceMotion = reduceMotion;
     this.crash = new CrashCam(reduceMotion);
-    this.post = new PostFX(renderer, window.devicePixelRatio || 1);
+    this.post = new PostFX(renderer, window.devicePixelRatio || 1, webgpu?.frame ?? null);
     this.marks = new SkidMarks(maxCars);
     this.tyreSmoke = new TireSmokeSystem(scene, 360, true);
     this.pvx = new Float32Array(maxCars);
@@ -737,7 +747,9 @@ export class Cinematics {
    */
   render(scene: THREE.Scene, camera: THREE.Camera, wallDt: number, markFocus: THREE.Vector3): void {
     this.gpu?.begin();
-    this.marks.flush(this.renderer, wallDt, markFocus.x, markFocus.z);
+    const glRenderer = glRendererOf(this.renderer);
+    if (glRenderer !== null) this.marks.flush(glRenderer, wallDt, markFocus.x, markFocus.z);
+    else notYetOnWebGpu("the skid-mark map");
     lapPart(PART.marks);
     this.post.render(scene, camera, wallDt);
     this.gpu?.end();
@@ -750,7 +762,7 @@ export class Cinematics {
 
   /** The context came back (`webglcontextrestored`): the timer's queries died with the old one. */
   contextRestored(): void {
-    this.gpu = GpuTimer.create(this.renderer.getContext() as WebGL2RenderingContext);
+    this.gpu = frameTimerFor(this.renderer, null);
   }
 
   dispose(): void {

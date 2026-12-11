@@ -14,7 +14,7 @@ import { setGround } from "../world/ground.ts";
 import { assertSameNumbers } from "../vehicle/test-support.ts";
 import { PlayerLooks, type SprayTarget } from "./player-looks.ts";
 import type { CrashEngine } from "./engine.ts";
-import { runSeconds, bootEngine, element, stubBrowser } from "./engine-headless.test-util.ts";
+import { runSeconds, bootEngine, element, glRendererOfEngine, stubBrowser } from "./engine-headless.test-util.ts";
 
 const FRAME = 1 / FRAME_HZ;
 /** The scenes the garage is entered from: the fleet's car driven (its chase cam on), a mini game's followed, a race's field of eight. */
@@ -228,7 +228,7 @@ describe("given the real engine in the garage", () => {
     /** The seated drivers drawn after the render pass's sync (the stand-in renderer never fires it). */
     const seated = (): number => {
       scene.updateMatrixWorld(true);
-      scene.onBeforeRender(engine["renderer"], scene, engine["camera"], new THREE.BufferGeometry(), new THREE.MeshBasicMaterial(), new THREE.Group());
+      scene.onBeforeRender(glRendererOfEngine(engine), scene, engine["camera"], new THREE.BufferGeometry(), new THREE.MeshBasicMaterial(), new THREE.Group());
       return engine["seated"].mesh.count;
     };
     engine["setScene"]("fleet");

@@ -2,6 +2,7 @@
 import "../kernel/three-trig.ts";
 import { takeTierWork } from "../kernel/tier-work.ts";
 import { COUNT, countPart, lapPart, PART } from "../kernel/frame-parts.ts";
+import { upscaleRatioOf } from "../kernel/renderer-kind.ts";
 import * as THREE from "three";
 import { DeformableCar } from "../vehicle/car.ts";
 import { hidingSight, sightLine, type Occluder } from "../present/spectate-cam.ts";
@@ -33,7 +34,9 @@ import { AutoFx, deviceClass, gpuRenderer, type DeviceClass } from "../present/a
 import { PHONE_LEVEL } from "../present/car-detail.ts";
 import { DetailGovernor } from "../present/detail-governor.ts";
 import { DRAW_DISTANCES, knobValue, PlayerQuality, RENDER_SCALES, SHADOW_QUALITIES } from "../present/player-quality.ts";
-import { makeRenderer } from "./engine-renderer.ts";
+import { makeRenderer, openWebGpu } from "./engine-renderer.ts";
+import { glRendererOf } from "../present/game-renderer.ts";
+import type { WebGpuBoot } from "../present/gpu-frame.ts";
 import { checkUploads, uploadCheckAsked } from "./upload-check.ts";
 import { DebrisSystem, SparkSystem, GlassDotSystem, TireSmokeSystem } from "../present/engine-fx.ts";
 import { Fountains } from "./engine-fountains.ts";
@@ -313,19 +316,31 @@ export class CrashEngine extends EngineGarage {
   /** What this device is (`deviceClass`), decided once from the GL context, the pointer and the user agent. */
   protected readonly deviceClass: DeviceClass;
 
-  constructor(canvas: HTMLCanvasElement, hudStore: HudStore, veil: HTMLElement) {
+  /** The engine on the renderer the page asks for: WebGPU's when the address says `?gpu=webgpu` and the browser can (`openWebGpu`), else the WebGL renderer as the game always had. */
+  static async open(canvas: HTMLCanvasElement, hudStore: HudStore, veil: HTMLElement): Promise<CrashEngine> {
+    return new CrashEngine(canvas, hudStore, veil, await openWebGpu(canvas, window.location.search));
+  }
+
+  /** Whether the frame is drawn by WebGPU (`?gpu=webgpu`), where the GL-only tools (the bench pages) do not run. */
+  get drawsWithWebGpu(): boolean {
+    return this.webgpu !== null;
+  }
+
+  /** `webgpu`: the booted WebGPU renderer (`openWebGpu`), when the page asked for it and got it; null draws with WebGL as the game always has. */
+  constructor(canvas: HTMLCanvasElement, hudStore: HudStore, veil: HTMLElement, webgpu: WebGpuBoot | null = null) {
     super();
     this.canvas = canvas;
     this.veil = veil;
     this.hudStore = hudStore;
+    this.webgpu = webgpu;
     this.clock.reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     this.lab.load(LAB_PRESET.cards);
     this.lab.fx = this.hitFx;
 
     const watchUploads = (gl: WebGL2RenderingContext): void => checkUploads(gl, () => ({ scene: this.scene, tier: this.cine.tier }));
-    this.renderer = makeRenderer(canvas, uploadCheckAsked(window.location.search) ? watchUploads : undefined);
-    const gl = this.renderer.getContext();
-    const kind = deviceClass(gpuRenderer(gl), window.matchMedia("(pointer: fine)").matches, (navigator as Navigator & { userAgentData?: { mobile: boolean } }).userAgentData?.mobile === true);
+    this.renderer = webgpu !== null ? webgpu.renderer : makeRenderer(canvas, uploadCheckAsked(window.location.search) ? watchUploads : undefined);
+    const gpuName = webgpu !== null ? webgpu.adapterName : gpuRenderer(this.glRenderer.getContext());
+    const kind = deviceClass(gpuName, window.matchMedia("(pointer: fine)").matches, (navigator as Navigator & { userAgentData?: { mobile: boolean } }).userAgentData?.mobile === true);
     this.deviceClass = kind;
     const desktop = kind === "desktop";
 
@@ -362,7 +377,7 @@ export class CrashEngine extends EngineGarage {
     this.scene.onBeforeRender = (renderer) => {
       lapPart(PART.matrices);
       const drawn = this.drawnCars();
-      this.wheels.sync(drawn, renderer);
+      this.wheels.sync(drawn, glRendererOf(renderer));
       this.lampBatch.night = this.stage.night;
       this.lampBatch.sync(drawn);
       this.partBatch.sync(drawn);
@@ -455,7 +470,8 @@ export class CrashEngine extends EngineGarage {
     });
     this.scene.add(this.tether.art.group);
     this.scene.add(this.remoteCables.art.group);
-    this.cine = new Cinematics(this.renderer, this.scene, this.view, { sparks: this.sparks, fountains: this.fountains.jets, glass: this.glassDots, witness: this.witness }, MAX_CARS, this.clock.reduceMotion, () => this.queueWarm());
+    this.cine = new Cinematics(this.renderer, this.scene, this.view, { sparks: this.sparks, fountains: this.fountains.jets, glass: this.glassDots, witness: this.witness }, MAX_CARS, this.clock.reduceMotion, () => this.queueWarm(), webgpu);
+    this.cine.post.setUpscale(upscaleRatioOf(window.location.search));
     // `?fx=off|minimal|low|high|ultra` picks the tier for the session (bench A/B); the auto tier otherwise. Ultra loads after boot (below).
     const fxParam = FX_TIERS.find((t) => t === new URLSearchParams(window.location.search).get(SETTING_KEY.fx));
     this.cine.marks.phone = !desktop;
@@ -1058,10 +1074,11 @@ export class CrashEngine extends EngineGarage {
     this.scene.clear();
     const g = window as unknown as { __crush?: CrashEngine };
     if (g.__crush === this) delete g.__crush;
-    const gl = this.renderer.getContext();
+    const gl = glRendererOf(this.renderer)?.getContext();
     this.renderer.domElement.removeEventListener("webglcontextrestored", this.onContextRestored);
+    this.webgpu?.frame.dispose();
     this.renderer.dispose();
-    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    gl?.getExtension("WEBGL_lose_context")?.loseContext();
   }
 
 

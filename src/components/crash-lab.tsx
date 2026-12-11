@@ -47,30 +47,36 @@ export function CrashLab() {
     // If `ready` never comes, let the page (and the error UI) show.
     const bootTimeout = window.setTimeout(dismissBootLoader, 20_000);
 
-    void import("@/game/engine/engine")
-      .then(({ CrashEngine }) => {
-        if (cancelled || !canvasRef.current || !veilRef.current) return;
-        try {
-          engine = new CrashEngine(canvasRef.current, hudStore, veilRef.current);
-          engineRef.current = engine;
-          engine.start();
-          setBooted(true);
-          engine.ready.finally(dismissBootLoader);
-          // `?bench=city` / `?bench=strip&…`: the phone-timing pages (engine-bench.ts), fetched only when asked for.
-          if (isBenchPage(window.location.search)) void runBenchPage(engine, hudStore.get);
-        } catch (err) {
-          const message = err instanceof Error ? err.stack ?? err.message : String(err);
-          console.error("Crush Stream failed to start", err);
-          dismissBootLoader();
-          if (!cancelled) setBootError(message);
+    const boot = async (): Promise<void> => {
+      try {
+        const { CrashEngine } = await import("@/game/engine/engine");
+        const canvasNow = canvasRef.current;
+        const veilNow = veilRef.current;
+        if (cancelled || !canvasNow || !veilNow) return;
+        // `?gpu=webgpu`: the WebGPU renderer is made and awaited before the engine is, so its first frame is already WebGPU's; without it the engine is made as ever.
+        const opened = await CrashEngine.open(canvasNow, hudStore, veilNow);
+        if (cancelled) {
+          opened.dispose();
+          return;
         }
-      })
-      .catch((err: unknown) => {
+        engine = opened;
+        engineRef.current = engine;
+        engine.start();
+        setBooted(true);
+        void engine.ready.finally(dismissBootLoader);
+        // `?bench=city` / `?bench=strip&…`: the phone-timing pages (engine-bench.ts), fetched only when asked for. They read GL state, so under WebGPU they do not run.
+        if (isBenchPage(window.location.search)) {
+          if (!engine.drawsWithWebGpu) void runBenchPage(engine, hudStore.get);
+          else console.warn("WebGPU path: the bench pages read GL state and are not ported; this page runs no bench");
+        }
+      } catch (err) {
         const message = err instanceof Error ? err.stack ?? err.message : String(err);
         console.error("Crush Stream failed to start", err);
         dismissBootLoader();
         if (!cancelled) setBootError(message);
-      });
+      }
+    };
+    void boot();
 
     return () => {
       cancelled = true;

@@ -1,5 +1,8 @@
 import * as THREE from "three";
 import { sortByDrawClass } from "../present/draw-order.ts";
+import { GPU_POWER_PREFERENCE, pickRendererKind } from "../kernel/renderer-kind.ts";
+import type { bootWebGpu } from "../present/webgpu-boot.ts";
+import type { WebGpuBoot } from "../present/gpu-frame.ts";
 
 /**
  * Lit shaders skip a point or spot light's BRDF where the light adds nothing: past its range, outside its cone,
@@ -21,7 +24,7 @@ if (!lightsChunk.includes(SKIP_DARK)) THREE.ShaderChunk.lights_fragment_begin = 
  */
 export function makeRenderer(canvas: HTMLCanvasElement, onContext?: (gl: WebGL2RenderingContext) => void): THREE.WebGLRenderer {
   // three r186 makes its own context with `alpha: true` whatever its `alpha` option says, compositing a transparent canvas.
-  const context = canvas.getContext("webgl2", { alpha: false, antialias: (window.devicePixelRatio || 1) <= 1, powerPreference: "high-performance" });
+  const context = canvas.getContext("webgl2", { alpha: false, antialias: (window.devicePixelRatio || 1) <= 1, powerPreference: GPU_POWER_PREFERENCE });
   if (!context) throw new Error("WebGL2 is not available");
   onContext?.(context);
   const renderer = new THREE.WebGLRenderer({ canvas, context });
@@ -33,4 +36,42 @@ export function makeRenderer(canvas: HTMLCanvasElement, onContext?: (gl: WebGL2R
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.setOpaqueSort(sortByDrawClass);
   return renderer;
+}
+
+/** The part of `navigator.gpu` the page asks: an adapter, whose `info` names it. */
+type GpuAdapterInfo = { description?: string; vendor?: string; architecture?: string };
+type GpuApi = { requestAdapter(): Promise<{ info?: GpuAdapterInfo } | null> };
+
+function isGpuApi(value: unknown): value is GpuApi {
+  return typeof value === "object" && value !== null && "requestAdapter" in value && typeof value.requestAdapter === "function";
+}
+
+/** What the adapter calls itself, standing in for the GL renderer string `deviceClass` reads; null where the browser has no WebGPU adapter. */
+async function adapterName(): Promise<string | null> {
+  if (!("gpu" in navigator) || !isGpuApi(navigator.gpu)) return null;
+  try {
+    const adapter = await navigator.gpu.requestAdapter();
+    if (adapter === null) return null;
+    const { description, vendor, architecture } = adapter.info ?? {};
+    return description || `${vendor ?? ""} ${architecture ?? ""}`.trim() || "WebGPU adapter";
+  } catch (err) {
+    console.warn("WebGPU path: the adapter request failed", err);
+    return null;
+  }
+}
+
+/**
+ * The WebGPU renderer, booted, when the page asked for it (`?gpu=webgpu`) and the browser gave an adapter and three took its WebGPU backend;
+ * null otherwise, and the page draws with `makeRenderer` as it always has. The WebGPU code loads only for a page that asked.
+ */
+export async function openWebGpu(canvas: HTMLCanvasElement, search: string): Promise<WebGpuBoot | null> {
+  if (pickRendererKind(search, true) !== "webgpu") return null;
+  const name = await adapterName();
+  if (pickRendererKind(search, name !== null) !== "webgpu" || name === null) {
+    console.warn("WebGPU path: no adapter, drawing with WebGL");
+    return null;
+  }
+  // The WebGPU path loads on demand: a static import would put three/webgpu, the node materials and the upscaler in every page's chunks.
+  const lazy: { bootWebGpu: typeof bootWebGpu } = await import("../present/webgpu-boot.ts");
+  return lazy.bootWebGpu(canvas, name);
 }
