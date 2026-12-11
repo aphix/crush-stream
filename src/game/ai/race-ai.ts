@@ -281,8 +281,11 @@ export class RaceBrain {
   private readonly seg = new Int32Array(MAX_CARS);
   /** Per car: the main-loop sample a respawn put it on (−1 none): the first projection starts there, so a spot beside a crossing keeps its own strand. */
   private readonly spotSeg = new Int32Array(MAX_CARS).fill(-1);
-  /** Per car: its arc length (m) on the main loop as of its last think. */
+  /** Per car: its arc length (m) on the main loop as of its last think, and `ticks` as of that think (never: -Infinity). */
   private readonly mainS = new Float64Array(MAX_CARS);
+  private readonly mainTick = new Float64Array(MAX_CARS).fill(-Infinity);
+  /** Projections made so far, over all cars: a car not projected within the last `racers` of them has not been driven by this brain this step or the last. */
+  private ticks = 0;
   /** The loop's crossings with itself (`crossingsOf`). */
   private readonly crossS: Float64Array;
   private readonly route = new Int16Array(MAX_CARS);
@@ -618,6 +621,7 @@ export class RaceBrain {
     this.spotSeg[i] = -1;
     this.seg[i] = main.k;
     this.mainS[i] = main.s;
+    this.mainTick[i] = ++this.ticks;
     if (fresh) this.lane[i] = clamp(main.lateral, -half[main.k]!, half[main.k]!);
     this.args[ARG_MAIN_S_IDX] = main.s;
   }
@@ -673,7 +677,7 @@ export class RaceBrain {
     this.nudge = false;
     this.evading = false;
     const wanted = this.line(self, this.traits[i]!, others);
-    if (this.routeNow < 0 && this.crossS.length > 0) this.rivalCrossCap(i, others, (this.along + Math.max(this.along, this.planTarget[i]!)) / 2);
+    if (this.routeNow < 0 && this.crossS.length > 0) this.rivalCrossCap(i, others, (this.along + Math.max(this.along, this.planTarget[i]!)) / 2, hypot2(self.vx, self.vz));
     if (this.crossCap < Infinity) this.follow = Math.min(Number.isNaN(this.follow) ? Infinity : this.follow, this.crossCap + 0.5);
     this.planWant[i] = this.routeNow < 0 ? wanted : 0;
     this.planRate[i] = this.nudge && !this.passing ? SHOVE_LAT : LANE_RATE * (1 + this.swerve);
@@ -1097,8 +1101,8 @@ export class RaceBrain {
     return (t - CROSS_CLEAR) / itLeaves;
   }
 
-  /** Lowers this call's `crossCap` for a crossing of the loop with itself that a rival racer on the other arm reaches first: the later one yields, the higher id on a tie. Rivals on a shortcut or not yet thinking are not weighed. */
-  private rivalCrossCap(i: number, others: readonly AiCar[], go: number): void {
+  /** Lowers this call's `crossCap` for a crossing of the loop with itself that a rival racer on the other arm reaches first: the later one yields, the higher id on a tie. Both sides order the pair by arc over current speed (`own`, the rival's), so exactly one yields. Rivals on a shortcut or not projected by this brain lately are not weighed. */
+  private rivalCrossCap(i: number, others: readonly AiCar[], go: number, own: number): void {
     const length = this.track.path.length;
     const s = this.mainS[i]!;
     for (let c = 0; c < this.crossS.length; c++) {
@@ -1107,11 +1111,11 @@ export class RaceBrain {
       for (let n = 0; n < others.length; n++) {
         const o = others[n]!;
         const speed = hypot2(o.vx, o.vz);
-        if (o.id === i || o.id >= this.racers || !o.alive || speed < CRAWL || this.seg[o.id]! < 0 || this.route[o.id]! >= 0) continue;
+        if (o.id === i || o.id >= this.racers || !o.alive || speed < CRAWL || this.seg[o.id]! < 0 || this.route[o.id]! >= 0 || this.ticks - this.mainTick[o.id]! >= this.racers) continue;
         let u = (((this.crossS[c ^ 1]! - this.mainS[o.id]!) % length) + length) % length;
         if (u > length / 2) u -= length;
         if (u < -CROSS_CLEAR || u > speed * CROSS_LOOK_S + CROSS_CLEAR) continue;
-        const mine = t / go;
+        const mine = t / own;
         const its = Math.max(u, 0) / speed;
         if (mine < its || (mine === its && i < o.id)) continue;
         const cap = this.crossCapFor(i, t, u, go, speed);
