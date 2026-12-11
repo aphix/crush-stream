@@ -239,6 +239,8 @@ export abstract class EngineCore {
   protected skipDay(_direction: 1 | -1): boolean {
     return false;
   }
+  /** A reset puts the open world's city back to its seed's start (clock, people, cars); nothing elsewhere. */
+  protected restartCity(): void {}
   /** The crowd's end of the crowd message (`NetGame.crowdLink`); null until the open world's crowd exists. */
   protected crowdLink(): CrowdLink | null {
     return null;

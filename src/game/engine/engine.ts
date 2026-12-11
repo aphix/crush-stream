@@ -839,6 +839,10 @@ export class CrashEngine extends EngineGarage {
     return this.showOpenWorld && this.openWorld.skipDay(direction);
   }
 
+  protected override restartCity(): void {
+    if (this.showOpenWorld) this.openWorld.restart();
+  }
+
   protected override cycleAutoSubject(dir: 1 | -1): boolean {
     return this.showOpenWorld && this.openWorld.cycleAuto(dir);
   }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
+import { hash01 } from "../../kernel/scalar.ts";
 import { LAYOUT } from "../../world/openworld/openworld-constants.ts";
 import { openWorldGeometry } from "../../world/openworld/openworld-layout.ts";
 import { buildRoadNetwork, junctionIndex } from "../../world/openworld/openworld-roads.ts";
@@ -8,7 +9,7 @@ import { fleetStyle } from "../../scenes/fleet.ts";
 import { KERB_CANDIDATES } from "../../world/openworld/openworld-parking.ts";
 import { AMBULANCE } from "./ambulance.ts";
 import { PERSON_GAP } from "./traffic-constants.ts";
-import { AMBULANCE_COLOUR, AMBULANCE_DEPOT_METRES, AMBULANCE_LOAD_SECONDS, AMBULANCE_QUEUE, EVERYDAY_BODIES, KERB_JITTER_SIDE, KERB_KEEP, KERB_REACH } from "./traffic-constants.ts";
+import { AMBULANCE_COLOUR, AMBULANCE_DEPOT_METRES, AMBULANCE_LOAD_SECONDS, AMBULANCE_QUEUE, EVERYDAY_BODIES, KERB_JITTER_SIDE, KERB_KEEP, KERB_REACH, TRAFFIC_SEED } from "./traffic-constants.ts";
 import { LIGHT, lightState, SIGNAL_PHASE } from "./traffic-lights.ts";
 import { kerbSpotsNear, residentSpotAt } from "../../world/openworld/openworld-parking.ts";
 import { residentBody, residentColour, type ResidentCarPose } from "./traffic-look.ts";
@@ -1077,11 +1078,19 @@ describe("given a pool the engine built as the fleet's mix, a coupe and a monste
     }
   });
 
-  it("when a car already wears an everyday body, then it is kept, not rebuilt", () => {
+  // mutation: sed -i 's/^      ports.setBody(id, EVERYDAY_BODIES/      if (!EVERYDAY_BODIES.includes(ports.cars()[id]!.style.id)) ports.setBody(id, EVERYDAY_BODIES/' src/game/ai/openworld-traffic/openworld-traffic.ts
+  it("when traffic starts, then every car wears its slot's seeded pick whatever body it wore, and only a car wearing another body is rebuilt", () => {
     const field = quietField();
     makeTraffic(field, fleet);
-    expect(field.rebuilt.length, "cars rebuilt").toBeGreaterThan(0);
-    for (const id of field.rebuilt) expect(EVERYDAY_BODIES, `car ${id}'s fleet body`).not.toContain(fleetStyle(id));
+    const pick = (id: number): string => EVERYDAY_BODIES[Math.floor(hash01(id, TRAFFIC_SEED) * EVERYDAY_BODIES.length)]!;
+    let kept = 0;
+    for (let id = 1; id < field.cars.length; id++) {
+      if (patrolIds.includes(id)) continue;
+      expect(field.cars[id]!.style.id, `car ${id}'s body`).toBe(pick(id));
+      expect(field.rebuilt.includes(id), `car ${id} (fleet body ${fleetStyle(id)}) rebuilt`).toBe(fleetStyle(id) !== pick(id));
+      if (fleetStyle(id) === pick(id)) kept++;
+    }
+    expect(kept, "control: some car already wore its pick").toBeGreaterThan(0);
   });
 
   it("when the patrol cruisers are marked, then traffic leaves their bodies alone", () => {

@@ -381,6 +381,13 @@ export class OpenWorldDirector {
     this.map = map;
   }
 
+  /** Reset: the city is made again from its seed (clock, people and cars as on a fresh page), whatever the run did before. Solo only: a room's guests hold the host's clock, which a restart would send back. */
+  restart(): void {
+    if (this.map === null || this.crowd === null || this.ports.inRoom()) return;
+    this.dayMinute = -1;
+    this.start(this.map, this.hostKey(), false);
+  }
+
   /** The crowd's end of the crowd message while the open world is up, else null. */
   link(): CrowdLink | null {
     return this.map !== null && this.ports.inOpenWorld() ? this : null;

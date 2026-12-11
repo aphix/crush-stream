@@ -443,12 +443,11 @@ export class OpenWorldTraffic {
     this.watchSignals(seconds);
   }
 
-  /** Every pool car but the patrol cruisers (the last `patrol` of the movers) wears an everyday body: one it already wears is kept, a coupe or monster slot's is rebuilt as a seeded pick of `EVERYDAY_BODIES`. `ports` is passed in: the constructor calls this before `context` exists. */
+  /** Every pool car but the patrol cruisers (the last `patrol` of the movers) wears its slot's everyday body, a seeded pick of `EVERYDAY_BODIES` by slot number whatever it wore before (an earlier run's swaps included), so a seed always starts the same fleet; a car already wearing it is not rebuilt. `ports` is passed in: the constructor calls this before `context` exists. */
   private wearEverydayBodies(ports: TrafficPorts): void {
     for (let id = this.first; id < this.first + this.total; id++) {
       if (id >= this.patrolFrom && id < this.patrolEnd) continue;
-      const style = ports.cars()[id]!.style.id;
-      if (!EVERYDAY_BODIES.includes(style)) ports.setBody(id, EVERYDAY_BODIES[Math.floor(hash01(id, TRAFFIC_SEED) * EVERYDAY_BODIES.length)]!);
+      ports.setBody(id, EVERYDAY_BODIES[Math.floor(hash01(id, TRAFFIC_SEED) * EVERYDAY_BODIES.length)]!);
     }
   }
 

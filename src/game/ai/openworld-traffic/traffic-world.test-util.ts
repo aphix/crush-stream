@@ -144,6 +144,7 @@ export class FakeField {
       }
     },
     setBody: (id, style) => {
+      if (this.cars[id]!.style.id === style) return;
       this.cars[id]!.style = { id: style };
       this.rebuilt.push(id);
     },
