@@ -14,6 +14,8 @@ import { runBench } from "./engine-bench.ts";
 import { element, stubBrowser } from "./engine-headless.test-util.ts";
 
 stubBrowser();
+// `summarize` reads the build's commit as it runs (vite's `define` in a build).
+Object.assign(globalThis, { __BUILD_SHA__: "test" });
 
 const ADAPTER = "Stub Adapter";
 /** What the stand-in timestamp query answers for every frame (ms). */
