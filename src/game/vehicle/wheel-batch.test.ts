@@ -1,6 +1,11 @@
 import { describe, expect, test } from "vitest";
 import * as THREE from "three";
+import { NodeMaterial } from "three/webgpu";
+import { element, stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { DETAIL_LEVELS } from "../present/car-detail.ts";
+import { provideNodePatches } from "../present/node-patches.ts";
+import { installNodePatches } from "../present/webgpu-boot.ts";
+import { buildShader, shaderRenderer } from "../present/wgsl-build.test-util.ts";
 import { makeWheelGeometry, RUBBER, treadNormalMap, WHEEL_DESIGNS, type WheelDesign } from "./car-materials.ts";
 import { DeformableCar } from "./car.ts";
 import { assertSameNumbers, paint, stageBatch } from "./test-support.ts";
@@ -9,6 +14,8 @@ import { CAR_STYLE_IDS, CAR_STYLES, type CarStyleId } from "./car-variants.ts";
 import { PLATFORM_TYRE } from "../kernel/rig-spec.ts";
 import { detCos, detSin } from "../kernel/physics-core.js";
 import { must } from "../kernel/must.test-util.ts";
+
+stubBrowser();
 
 /** The instance matrix is float32: a wheel's position of a few hundred metres is stored within 1e-4 m. */
 const FLOAT32_SLACK = 1e-4;
@@ -308,5 +315,24 @@ describe("given a car standing on its wheels, its tyres loaded with its class's 
     car.wheelsDown = 0b1101;
     sync();
     expect([0, 1, 2, 3].map((k) => (squashAt(mesh, k)[2] > 0 ? "loaded" : "round")).join()).toBe("loaded,round,loaded,loaded");
+  });
+});
+
+/** WebGPU's default `maxVertexBuffers`. */
+const VERTEX_BUFFER_LIMIT = 8;
+
+describe("given the wheel draws built as node materials for WebGPU", () => {
+  // mutation: sed -i '/^    interleaveAttributes(geo);/d' src/game/vehicle/wheel-batch.ts
+  test("when each full and far wheel draw is built, then it binds at most eight vertex buffers: the geometry's nine attributes and the instance data are interleaved", () => {
+    provideNodePatches();
+    const renderer = shaderRenderer(element());
+    installNodePatches(renderer.library);
+    const { batch } = stage();
+    for (const mesh of batch.meshes.slice(0, -1)) {
+      must(!Array.isArray(mesh.material), "one material");
+      const node = renderer.library.fromMaterial(mesh.material);
+      must(node instanceof NodeMaterial, "a node material");
+      expect(buildShader(renderer, mesh, node).buffers, `vertex buffers of a wheel draw of ${mesh.geometry.getAttribute("position").count} vertices`).toBeLessThanOrEqual(VERTEX_BUFFER_LIMIT);
+    }
   });
 });

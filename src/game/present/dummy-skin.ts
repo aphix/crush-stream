@@ -11,6 +11,7 @@ import { wearFor } from "./dummy-wear.ts";
 import { bustWeights } from "./dummy-jiggle.ts";
 import { once } from "../kernel/scalar.ts";
 import { decimate } from "../vehicle/cage-mesh.ts";
+import { interleaveAttributes } from "../vehicle/vertex-buffers.ts";
 import { detAtan2 } from "../kernel/physics-core.js";
 
 /**
@@ -120,6 +121,8 @@ function buildDummy(): { geometry: THREE.BufferGeometry; coarseWear: number[] } 
   geometry.setAttribute(KINDS_ATTRIBUTE, new THREE.Float32BufferAttribute(interleave(kinds, 2, bust, 2), 4));
   geometry.setIndex(index);
   geometry.computeVertexNormals();
+  // Nine attributes are nine WebGPU vertex buffers, one over its eight: the three nothing reads by array share one.
+  interleaveAttributes(geometry, [NORMAL_WOMAN_ATTRIBUTE, NORMAL_PORTLY_ATTRIBUTE, PRINT_ATTRIBUTE]);
   return { geometry, coarseWear: wear.coarse.map((vertex) => vertex + BODY_VERTICES) };
 }
 

@@ -25,6 +25,8 @@ beforeAll(provideNodePatches);
 /** WebGPU's default `maxVertexAttributes`, and its uniform buffers a stage. */
 const VERTEX_ATTRIBUTE_LIMIT = 16;
 const UNIFORM_BUFFER_LIMIT = 12;
+/** WebGPU's default `maxVertexBuffers`. */
+const VERTEX_BUFFER_LIMIT = 8;
 
 /** The standard node material three builds from `source`, patched as the WebGPU path patches it. */
 function patched(source: THREE.Material): MeshStandardNodeMaterial {
@@ -77,10 +79,10 @@ describe("given the dummies' materials on the WebGPU path", () => {
   });
 
   // mutation: sed -i 's/^  if (lit) DOLL_SHADOW.applyTo(material, dolls);/  void dolls;/' src/game/present/dummy-shader.ts
-  it("when the shadow pass draws it, then the material carries the skinned position it reads (three ignores the depth material), reading five vertex attributes and the pose texture", () => {
+  it("when the shadow pass draws it, then the material carries the skinned position it reads (three ignores the depth material), reading eight vertex attributes (the position, the normal, the two shapes and their normals, the bones and the role) and the pose texture", () => {
     const mesh = new DummyMesh(2);
     const shader = buildShader(shaderRenderer(element()), mesh, shadowMaterial(mesh.material));
-    expect(vertexAttributes(shader), "attributes").toBe(5);
+    expect(vertexAttributes(shader), "attributes").toBe(8);
     expect(shader.vertex, "pose fetch").toContain("textureLoad");
   });
 
@@ -97,6 +99,7 @@ describe("given the dummies' materials on the WebGPU path", () => {
     const mesh = new DummyMesh(2);
     const shader = buildShader(shaderRenderer(element()), mesh, patched(mesh.material));
     expect(vertexAttributes(shader), "attributes").toBe(9);
+    expect(shader.buffers, "vertex buffers: three of the nine attributes share one").toBeLessThanOrEqual(VERTEX_BUFFER_LIMIT);
     expect(vertexAttributes(shader), "within WebGPU's limit").toBeLessThanOrEqual(VERTEX_ATTRIBUTE_LIMIT);
     expect(shader.vertex, "pose fetch").toContain("textureLoad");
     expect(uniformBuffers(shader.vertex), "vertex uniform buffers").toBeLessThanOrEqual(UNIFORM_BUFFER_LIMIT);
@@ -123,16 +126,16 @@ describe("given the dummies' materials on the WebGPU path", () => {
 
 describe("given the far civilians, the cats and dogs and the purses on the WebGPU path", () => {
   // mutation: sed -i '/^  CIVILIAN_FIGURE_NODE_PATCH.provide(civilianNodes);/d' src/game/present/figure-nodes.ts
-  it("when a far figure's node material is built, then its limbs swing and its head turns before the instance matrix, its colours pick by role, and it reads seven vertex attributes", () => {
+  it("when a far figure's node material is built, then its limbs swing and its head turns before the instance matrix, its colours pick by role, and it reads eleven vertex attributes (the six of its geometry and the instance matrix and colour)", () => {
     const { mesh } = civilianFigures(64);
     const node = patched(mesh.material);
     const layers = layersOf(node);
     expect([layers.positions, layers.normalLocals, layers.colours]).toEqual([1, 1, 1]);
-    expect(vertexAttributes(buildShader(shaderRenderer(element()), mesh, node)), "attributes").toBe(7);
+    expect(vertexAttributes(buildShader(shaderRenderer(element()), mesh, node)), "attributes").toBe(11);
   });
 
   // mutation: sed -i '/^  ANIMAL_NODE_PATCH.provide(animalNodes);/d' src/game/present/figure-nodes.ts
-  it("when a cat's and a dog's node materials are built, then each poses its legs and body, they share one program key, and each reads its own shape; six vertex attributes", () => {
+  it("when a cat's and a dog's node materials are built, then each poses its legs and body, they share one program key, and each reads its own shape; ten vertex attributes (the six of its geometry and the instance matrix)", () => {
     const cats = animalFigures(SPECIES.cat, 16);
     const dogs = animalFigures(SPECIES.dog, 16);
     const node = patched(cats.mesh.material);
@@ -140,17 +143,17 @@ describe("given the far civilians, the cats and dogs and the purses on the WebGP
     expect([layers.positions, layers.normalLocals, layers.colours]).toEqual([1, 1, 1]);
     expect(cats.mesh.material.customProgramCacheKey(), "one program for both").toBe(dogs.mesh.material.customProgramCacheKey());
     expect(animalShapeOf(cats.mesh.material)!.z, "the cat's leg").not.toBe(animalShapeOf(dogs.mesh.material)!.z);
-    expect(vertexAttributes(buildShader(shaderRenderer(element()), cats.mesh, node)), "attributes").toBe(6);
+    expect(vertexAttributes(buildShader(shaderRenderer(element()), cats.mesh, node)), "attributes").toBe(10);
   });
 
   // mutation: sed -i '/^  PURSE_SHADOW.provide(purseShadowPosition);/d' src/game/present/figure-nodes.ts
-  it("when a purse's node material is built, then a piece of another shape collapses before the instance matrix, the shadow pass carries the same collapse, and it reads five vertex attributes", async () => {
+  it("when a purse's node material is built, then a piece of another shape collapses before the instance matrix, the shadow pass carries the same collapse, and it reads thirteen vertex attributes (nine in the shadow pass): its geometry's four and the instance matrix, colour and scale", async () => {
     const purses = present((await loadedRagdolls())["purses"], "the purses");
     const node = patched(purses.mesh.material);
     expect(layersOf(node).positions, "collapse").toBe(1);
     const shader = buildShader(shaderRenderer(element()), purses.mesh, shadowMaterial(purses.mesh.material));
-    expect(vertexAttributes(shader), "shadow attributes").toBe(3);
-    expect(vertexAttributes(buildShader(shaderRenderer(element()), purses.mesh, node)), "attributes").toBe(5);
+    expect(vertexAttributes(shader), "shadow attributes").toBe(9);
+    expect(vertexAttributes(buildShader(shaderRenderer(element()), purses.mesh, node)), "attributes").toBe(13);
   });
 });
 

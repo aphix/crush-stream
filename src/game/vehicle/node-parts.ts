@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { length, materialReference, referenceAttribute, vec3, vec4 } from "three/tsl";
 import type { MaterialReferenceNode, Node } from "three/webgpu";
+import { once } from "../kernel/scalar.ts";
+import { hasNodePatches } from "./material-seam.ts";
 
 const COLUMN_AXES = [new THREE.Vector4(1, 0, 0, 0), new THREE.Vector4(0, 1, 0, 0), new THREE.Vector4(0, 0, 1, 0)] as const;
 
@@ -9,18 +11,23 @@ function isMat4Node(node: Node): node is Node<"mat4"> {
   return node.nodeType === "mat4";
 }
 
-/** The instanced mesh's instance matrix as the object being drawn holds it. The mesh being built must be instanced. */
-export function instanceMatrix(): Node<"mat4"> {
+/** The instanced mesh's instance matrix as the object being drawn holds it, one node for every graph: each reference node of it takes four more vertex input locations. The mesh being built must be instanced. */
+export const instanceMatrix = once((): Node<"mat4"> => {
   const matrix = referenceAttribute("instanceMatrix", "mat4");
   if (!isMat4Node(matrix)) throw new Error("the instance matrix reference is not a mat4 node");
   return matrix;
-}
+});
 
 /** The metres an instanced mesh's instance spans along each axis: the lengths of its matrix's columns. The mesh being built must be instanced. */
 export function instanceScale(): Node<"vec3"> {
   const matrix = instanceMatrix();
   const [x, y, z] = COLUMN_AXES.map((axis) => length(matrix.mul(vec4(axis)).xyz));
   return vec3(x, y, z);
+}
+
+/** Whether a graph built for `material` may call `instanceScale`: the graph of any patched material does (the tag graph, the cardboard tiling, the facades). */
+export function readsInstanceScale(material: THREE.Material | THREE.Material[]): boolean {
+  return [material].flat().some(hasNodePatches);
 }
 
 function isReferenceOf<T extends "float" | "mat3" | "color">(node: MaterialReferenceNode, type: T): node is MaterialReferenceNode & Node<T> {

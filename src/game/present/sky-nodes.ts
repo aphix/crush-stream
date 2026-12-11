@@ -174,7 +174,9 @@ function skyDomeMaterial(source: THREE.ShaderMaterial): NodeMaterial {
   const material = new NodeMaterial();
   material.name = SKY_DOME_NAME;
   material.vertexNode = atInfinity(FAR_DEPTH);
-  material.fragmentNode = fragment();
+  // The colour, not the whole fragment: only the colour path writes the scene pass's velocity target.
+  material.colorNode = fragment();
+  material.toneMapped = false;
   material.depthWrite = false;
   material.side = source.side;
   material.fog = false;

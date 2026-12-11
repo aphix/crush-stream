@@ -8,6 +8,7 @@ import { detCos, detSin } from "../kernel/physics-core.js";
 import { GRAVITY } from "../kernel/constants.ts";
 import { notYetOnWebGpu } from "../kernel/renderer-kind.ts";
 import { CLASSES, carClass } from "./vehicle-classes.ts";
+import { interleaveAttributes } from "./vertex-buffers.ts";
 
 /** What the batch needs of a renderer: its shadow pass, which it wraps to show the shadow prisms to that pass alone. */
 type ShadowPass = { readonly shadowMap: { render: THREE.WebGLShadowMap["render"] } };
@@ -34,13 +35,17 @@ const TYRE_RATE = 250e3;
 /** The loaded sidewall's bulge across (m) per metre of flatten. */
 const BULGE_PER_FLATTEN = 0.75;
 
+/** Floats of one instance in the instance buffer: the spoke blur, then the squash. */
+const INSTANCE_FLOATS = 5;
+
 /** One instanced draw of one wheel geometry: the wheels at one distance rung. */
 class WheelLane {
   readonly mesh: THREE.InstancedMesh;
-  /** Per instance: how smeared its spokes are drawn (`spokeSmear` of the turn since the last drawn frame). */
-  private readonly blur: THREE.InstancedBufferAttribute;
+  /** Per instance, in one buffer (one vertex slot): how smeared its spokes are drawn (`spokeSmear` of the turn since the last drawn frame). */
+  private readonly blur: THREE.InterleavedBufferAttribute;
   /** Per instance: the hub-frame down (y, z), flatten over crown radius, and sidewall bulge in the mesh's own units (`makeWheelMaterial`). */
-  private readonly squash: THREE.InstancedBufferAttribute;
+  private readonly squash: THREE.InterleavedBufferAttribute;
+  private readonly instanceData: THREE.InstancedInterleavedBuffer;
   private readonly capacity: number;
   private n = 0;
 
@@ -50,11 +55,12 @@ class WheelLane {
     const mat = makeWheelMaterial();
     mat.normalMap = treadNormalMap();
     this.capacity = capacity;
-    this.blur = new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1);
-    this.blur.setUsage(THREE.DynamicDrawUsage);
+    interleaveAttributes(geo);
+    this.instanceData = new THREE.InstancedInterleavedBuffer(new Float32Array(capacity * INSTANCE_FLOATS), INSTANCE_FLOATS, 1);
+    this.instanceData.setUsage(THREE.DynamicDrawUsage);
+    this.blur = new THREE.InterleavedBufferAttribute(this.instanceData, 1, 0);
     geo.setAttribute("blur", this.blur);
-    this.squash = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
-    this.squash.setUsage(THREE.DynamicDrawUsage);
+    this.squash = new THREE.InterleavedBufferAttribute(this.instanceData, 4, 1);
     geo.setAttribute(TYRE_LOAD_ATTRIBUTE, this.squash);
     this.mesh = new THREE.InstancedMesh(geo, mat, capacity);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -91,12 +97,9 @@ class WheelLane {
     attr.clearUpdateRanges();
     attr.addUpdateRange(0, n * 16);
     attr.needsUpdate = true;
-    this.blur.clearUpdateRanges();
-    this.blur.addUpdateRange(0, n);
-    this.blur.needsUpdate = true;
-    this.squash.clearUpdateRanges();
-    this.squash.addUpdateRange(0, n * 4);
-    this.squash.needsUpdate = true;
+    this.instanceData.clearUpdateRanges();
+    this.instanceData.addUpdateRange(0, n * INSTANCE_FLOATS);
+    this.instanceData.needsUpdate = true;
     const tint = this.mesh.instanceColor!;
     tint.clearUpdateRanges();
     tint.addUpdateRange(0, n * 3);

@@ -68,10 +68,12 @@ export async function loadLayers(spec: StripSpec): Promise<THREE.DataArrayTextur
   return layersFromStrip(pixelsOf(await loader().loadAsync(spec.url)), spec);
 }
 
-/** A 1 x 1 x 1 array of one colour (r, g, b, a bytes): the stand-in a layered texture shows until its strip arrives (any layer index reads it). DOM-free. */
+/** A 1 x 1 x 1 array of one colour (r, g, b, a bytes): the stand-in a layered texture shows until its strip arrives (any layer index reads it). DOM-free. Filtered as the strips are: WebGPU gives a nearest-filtered texture no sampler. */
 export function flatLayers(rgba: readonly [number, number, number, number], colorSpace: THREE.ColorSpace): THREE.DataArrayTexture {
   const tex = new THREE.DataArrayTexture(new Uint8Array(rgba), 1, 1, 1);
   tex.colorSpace = colorSpace;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
   tex.needsUpdate = true;
   return tex;
 }
