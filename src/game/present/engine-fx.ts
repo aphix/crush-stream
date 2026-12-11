@@ -90,6 +90,7 @@ export class DebrisSystem {
     // Its own shadow depth material: on three's shared one, every instanced ↔ plain caster switch reselects the program.
     this.mesh.customDepthMaterial = new THREE.MeshDepthMaterial();
     this.mesh.count = 0;
+    this.mesh.visible = false;
     this.life = new Float32Array(n);
     this.vx = new Float32Array(n);
     this.vy = new Float32Array(n);
@@ -102,6 +103,7 @@ export class DebrisSystem {
 
   reset(): void {
     this.mesh.count = 0;
+    this.mesh.visible = false;
     this.cursor = 0;
     this.life.fill(0);
   }
@@ -127,6 +129,7 @@ export class DebrisSystem {
       const i = this.cursor;
       this.cursor = (i + 1) % this.n;
       this.mesh.count = Math.max(this.mesh.count, i + 1);
+      this.mesh.visible = true;
       this.life[i] = 0.9 + Math.random() * 1.5;
       const side = Math.random() - 0.5;
       this.vx[i] = -normal.x * (2 + Math.random() * 6) + (Math.random() - 0.5) * 5 + normal.z * side * 4;
@@ -272,6 +275,7 @@ class DotPoints {
     });
     this.points = new THREE.Points(this.geo, mat);
     this.points.frustumCulled = false;
+    this.points.visible = false;
     scene.add(this.points);
   }
 
@@ -281,6 +285,7 @@ class DotPoints {
     this.anyAlive = false;
     this.liveCount = 0;
     this.geo.setDrawRange(0, 0);
+    this.points.visible = false;
   }
 
   /** Oldest ring slot; the caller fills pos/vel/life for it. */
@@ -335,6 +340,7 @@ class DotPoints {
     this.anyAlive = any;
     this.liveCount = live;
     this.geo.setDrawRange(0, live);
+    this.points.visible = live > 0;
     if (live === 0) return;
     uploadFront(this.posAttr, live * 3);
   }
@@ -364,6 +370,8 @@ export class SparkSystem extends DotPoints {
   private readonly streakColAttr: THREE.BufferAttribute;
   private readonly streakGeo = new THREE.BufferGeometry();
   private readonly streaks: THREE.LineSegments;
+  /** Whether streaks are on (a cinematic tier); `streaks.visible` also needs a live spark. */
+  private streaking = false;
   /** Each shower the audio hears since it last took them (`poofs` of them: x, y, z, count): the contact's own record, before the particle density and before the camera's sight, so the zing is heard whether or not it is drawn. */
   readonly poofLog = new Float32Array(POOF_LOG * 4);
   poofs = 0;
@@ -393,22 +401,24 @@ export class SparkSystem extends DotPoints {
     scene.add(this.streaks);
   }
 
-  /** Motion streaks: a hot line from each spark back along its velocity, fading to nothing (cinematic tiers). */
+  /** Motion streaks: a hot line from each spark back along its velocity, fading to nothing (cinematic tiers). Drawn only while a spark is alive. */
   set streaked(on: boolean) {
-    this.streaks.visible = on;
+    this.streaking = on;
+    this.streaks.visible = on && this.liveCount > 0;
   }
 
   override update(dt: number): void {
     super.update(dt);
-    if (!this.streaks.visible) return;
+    if (!this.streaking) return;
     this.streakGeo.setDrawRange(0, this.liveCount * 2);
+    this.streaks.visible = this.liveCount > 0;
     if (this.liveCount === 0) return;
     uploadFront(this.streakPosAttr, this.liveCount * 6);
     uploadFront(this.streakColAttr, this.liveCount * 6);
   }
 
   protected override packExtra(i: number, live: number): void {
-    if (!this.streaks.visible) return;
+    if (!this.streaking) return;
     const p = this.streakPos;
     const c = this.streakCol;
     const o = live * 6;
@@ -433,6 +443,7 @@ export class SparkSystem extends DotPoints {
   override reset(): void {
     super.reset();
     this.streakGeo.setDrawRange(0, 0);
+    this.streaks.visible = false;
   }
 
   override dispose(): void {
