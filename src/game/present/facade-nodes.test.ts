@@ -9,7 +9,7 @@ import { ASSET_FAMILIES } from "../world/scenery-assets/index.ts";
 import { applyNodePatches } from "../vehicle/material-seam.ts";
 import { followDraw } from "./draw-nodes.ts";
 import { KIT_NODE_PATCH } from "./facade-bays.ts";
-import { provideFacadeNodes } from "./facade-nodes.ts";
+import { provideNodePatches } from "./node-patches.ts";
 import { FACADE_LAYERS, facadeDepth, makeFacadeMaterials, type FacadeStyle } from "./facades.ts";
 import { INTERIOR_GLOW_NODE_PATCH, INTERIOR_SOLID_NODE_PATCH } from "./interiors/interior-art.ts";
 import { plainMaterials } from "./prefab-materials.test-util.ts";
@@ -18,7 +18,7 @@ import { ATLAS } from "./scenery-atlas/index.ts";
 
 stubBrowser();
 
-beforeAll(provideFacadeNodes);
+beforeAll(provideNodePatches);
 
 /** Whether the node material was given a method of its own (a graph wraps the stock one). */
 const wraps = (node: object, method: string): boolean => Object.hasOwn(node, method);
