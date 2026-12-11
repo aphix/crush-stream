@@ -6,6 +6,7 @@ import { CLASS_LIFT } from "./constants.ts";
 import { carFrame } from "./car-rig.ts";
 import { lipPath } from "./car-well-mesh.ts";
 import type { BodyStyle } from "./car-variants.ts";
+import { NodePatch, patchMaterial } from "./material-seam.ts";
 
 /**
  * Detail maps: a style's `details` (shut lines, creases, vents, grille bars) baked once into a height, cavity and slope atlas with one
@@ -436,6 +437,17 @@ const DETAIL_COAT = /* glsl */ `
 material.clearcoat *= 1.0 - detailCavity;
 #endif`;
 
+/** The figures of the detail shader that its node graph is made from too (`vehicle/car-finish-nodes.ts`). */
+export const DETAIL = {
+  heightZero: HEIGHT_ZERO_BYTE / BYTE_MAX,
+  codeScale: BYTE_MAX / HEIGHT_STEPS,
+  slopeMax: DETAIL_SLOPE_MAX,
+  bumpFadeStart: DETAIL_BUMP_FADE_START_M,
+  bumpEnd: DETAIL_BUMP_END_M,
+  cavityFadeStart: DETAIL_CAVITY_FADE_START_M,
+  cavityEnd: DETAIL_CAVITY_END_M,
+} as const;
+
 type DetailUniforms = {
   detailMap: THREE.IUniform<THREE.DataTexture | null>;
   detailTiles: THREE.IUniform<THREE.Vector4[]>;
@@ -446,6 +458,12 @@ type DetailUniforms = {
 
 /** One set of uniforms per style, shared by every material of its cars; its atlas is baked when the style's first car is built (race setup, before the warm-up), so no draw or tier flip bakes; never disposed. */
 const uniformsByStyle = new WeakMap<BodyStyle, DetailUniforms>();
+const uniformsByMaterial = new WeakMap<THREE.Material, DetailUniforms>();
+
+/** The detail uniforms `material` draws with (`applyDetailMap`), which a WebGPU graph shared between styles reads per material. */
+export function detailUniformsOf(material: THREE.Material | null): DetailUniforms | undefined {
+  return material === null ? undefined : uniformsByMaterial.get(material);
+}
 
 function detailUniforms(style: BodyStyle): DetailUniforms {
   let uniforms = uniformsByStyle.get(style);
@@ -462,6 +480,9 @@ function detailUniforms(style: BodyStyle): DetailUniforms {
   return uniforms;
 }
 
+/** The WebGPU half of `applyDetailMap`: the atlas's grooves, vents and cavities on the paint's normal and colour (`vehicle/car-finish-nodes.ts`). */
+export const DETAIL_NODE_PATCH = new NodePatch("car-detail-map");
+
 /**
  * Patch paint `material` (one with `applyFinish`) to draw `style`'s details while its finish is on: its program key gains `|detail`
  * and its shader samples the style's atlas at the rest frame, baked here whatever the tier so a flip to High finds it ready. A style
@@ -472,21 +493,22 @@ export function applyDetailMap(material: THREE.MeshPhysicalMaterial, style: Body
   if (!details) return;
   const uniforms = detailUniforms(style);
   uniforms.detailMap.value ??= bakeDetailAtlas(style, details, uniforms.detailTiles.value, uniforms.detailBounds.value);
-  const previousHook = material.onBeforeCompile;
-  const previousKey = material.customProgramCacheKey;
-  material.onBeforeCompile = (shader, renderer) => {
-    previousHook.call(material, shader, renderer);
-    // Every compile carries the uniforms, as the finish's map does: three binds a material's latest uniforms to each program it returns to.
-    Object.assign(shader.uniforms, uniforms);
-    if (!finishOn(material)) return;
-    const attributes = shader.vertexShader.includes(REST_FRAME_ATTRIBUTES) ? "" : REST_FRAME_ATTRIBUTES;
-    shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", `#include <common>\n${attributes}\nvarying vec3 vDetailPos;\nvarying vec3 vDetailNormal;`)
-      .replace("#include <begin_vertex>", `#include <begin_vertex>\nvDetailPos = ${REST_POSITION};\nvDetailNormal = ${REST_NORMAL};`);
-    shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", `#include <common>\n${DETAIL_PARS}`)
-      .replace("#include <clearcoat_normal_fragment_maps>", `#include <clearcoat_normal_fragment_maps>\n${DETAIL_SURFACE}`)
-      .replace("#include <lights_physical_fragment>", `#include <lights_physical_fragment>\n${DETAIL_COAT}`);
-  };
-  material.customProgramCacheKey = () => (finishOn(material) ? `${previousKey.call(material)}|detail` : previousKey.call(material));
+  uniformsByMaterial.set(material, uniforms);
+  patchMaterial(material, {
+    glsl: (shader) => {
+      // Every compile carries the uniforms, as the finish's map does: three binds a material's latest uniforms to each program it returns to.
+      Object.assign(shader.uniforms, uniforms);
+      if (!finishOn(material)) return;
+      const attributes = shader.vertexShader.includes(REST_FRAME_ATTRIBUTES) ? "" : REST_FRAME_ATTRIBUTES;
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", `#include <common>\n${attributes}\nvarying vec3 vDetailPos;\nvarying vec3 vDetailNormal;`)
+        .replace("#include <begin_vertex>", `#include <begin_vertex>\nvDetailPos = ${REST_POSITION};\nvDetailNormal = ${REST_NORMAL};`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", `#include <common>\n${DETAIL_PARS}`)
+        .replace("#include <clearcoat_normal_fragment_maps>", `#include <clearcoat_normal_fragment_maps>\n${DETAIL_SURFACE}`)
+        .replace("#include <lights_physical_fragment>", `#include <lights_physical_fragment>\n${DETAIL_COAT}`);
+    },
+    key: (previous) => (finishOn(material) ? `${previous()}|detail` : previous()),
+    node: DETAIL_NODE_PATCH,
+  });
 }

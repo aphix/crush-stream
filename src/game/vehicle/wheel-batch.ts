@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { makeWheelGeometry, makeWheelGeometryFar, makeWheelMaterial, treadNormalMap, WHEEL_DESIGNS, type WheelDesign } from "./car-materials.ts";
+import { makeWheelGeometry, makeWheelGeometryFar, makeWheelMaterial, treadNormalMap, TYRE_LOAD_ATTRIBUTE, WHEEL_DESIGNS, type WheelDesign } from "./car-materials.ts";
 import type { DeformableCar } from "./car.ts";
 import type { CarStyleId } from "./car-variants.ts";
 import { spokeSmear } from "./wheel-blur.ts";
@@ -55,7 +55,7 @@ class WheelLane {
     geo.setAttribute("blur", this.blur);
     this.squash = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
     this.squash.setUsage(THREE.DynamicDrawUsage);
-    geo.setAttribute("tyreLoad", this.squash);
+    geo.setAttribute(TYRE_LOAD_ATTRIBUTE, this.squash);
     this.mesh = new THREE.InstancedMesh(geo, mat, capacity);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     // Instances span the pad and move every frame; a stale bound would cull live wheels.

@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { once } from "../kernel/scalar.ts";
+import { NodePatch, patchMaterial } from "./material-seam.ts";
 
 /**
  * The procedural car finish: waviness, orange peel and metal flake on the paint, a grain on the bumper trim. Two tileable
@@ -153,7 +154,7 @@ const CHANNEL_FLAKE = 2;
 const CHANNEL_ALPHA = 3;
 
 /** Paint finish map: RGBA8, R broad waviness, G orange peel, B metal flake heights (0 low, 255 high), A opaque. Shared, never disposed. */
-const paintFinishMap = once((): THREE.DataTexture => {
+export const paintFinishMap = once((): THREE.DataTexture => {
   const texels = new Uint8Array(PAINT_MAP_SIZE * PAINT_MAP_SIZE * PAINT_CHANNELS);
   const flakeCells = PAINT_MAP_SIZE / FLAKE_CELL_TEXELS;
   writeNormalisedChannel(texels, sampleMap(PAINT_MAP_SIZE, (u, v) => octaveNoise(u, v, WAVE_OCTAVES, SEED_WAVE)), CHANNEL_WAVE, PAINT_CHANNELS);
@@ -164,7 +165,7 @@ const paintFinishMap = once((): THREE.DataTexture => {
 });
 
 /** Trim grain map: one 8-bit height channel of stipple. Shared, never disposed. */
-const trimGrainMap = once((): THREE.DataTexture => {
+export const trimGrainMap = once((): THREE.DataTexture => {
   const texels = new Uint8Array(TRIM_MAP_SIZE * TRIM_MAP_SIZE);
   writeNormalisedChannel(texels, sampleMap(TRIM_MAP_SIZE, (u, v) => octaveNoise(u, v, TRIM_GRAIN_OCTAVES, SEED_TRIM_GRAIN)), 0, 1);
   return tiledMap(texels, TRIM_MAP_SIZE, THREE.RedFormat);
@@ -330,6 +331,28 @@ if (finishMeshNear() < max(finishFadeEnd.x, max(finishFadeEnd.y, finishFadeEnd.z
 /** How much of the orange peel and waviness a candy coat's mirror-sharp clear coat shows: a coat that sharp turns the peel's 0.5 mm slopes into speckle along seams and sills, so the candy coat is the smooth one (the base layer keeps its flake and the shut lines keep theirs). */
 const CANDY_COAT_FLATTEN = 0.9;
 
+/** The figures of the finish's shader that its node graph is made from too (`vehicle/car-finish-nodes.ts`). */
+export const FINISH = {
+  waveTile: WAVE_TILE_M,
+  grainTile: GRAIN_TILE_M,
+  trimTile: TRIM_TILE_M,
+  waveHeight: WAVE_HEIGHT_M,
+  peelHeight: PEEL_HEIGHT_M,
+  flakeHeight: FLAKE_HEIGHT_M,
+  trimHeight: TRIM_GRAIN_HEIGHT_M,
+  paintFadeStart: [WAVE_FADE_START_M, PEEL_FADE_START_M, FLAKE_FADE_START_M],
+  paintFadeEnd: [WAVE_FADE_END_M, PEEL_FADE_END_M, FLAKE_FADE_END_M],
+  trimFadeStart: TRIM_FADE_START_M,
+  trimFadeEnd: TRIM_FADE_END_M,
+  peelNearShare: PEEL_NEAR_SHARE,
+  peelNearM: PEEL_NEAR_M,
+  peelFullM: PEEL_FULL_M,
+  darkLumaFrom: DARK_LUMA_FROM,
+  darkLumaTo: DARK_LUMA_TO,
+  planeSharpness: PLANE_BLEND_SHARPNESS,
+  candyCoatFlatten: CANDY_COAT_FLATTEN,
+} as const;
+
 /** The clear coat's share of `FINISH_NORMALS`: only the paint has a clear coat. */
 const FINISH_COAT_NORMAL = /* glsl */ `
   #ifdef USE_CLEARCOAT
@@ -349,6 +372,9 @@ export function finishOn(material: THREE.Material): boolean {
   return isCarFinishState(state) && state.on;
 }
 
+/** The WebGPU half of `applyFinish`, by kind: the finish's normal relief (`vehicle/car-finish-nodes.ts`). */
+export const FINISH_NODE_PATCHES = { paint: new NodePatch("car-finish-paint"), trim: new NodePatch("car-finish-trim") } as const;
+
 /**
  * Patch `material` to draw the finish when it is switched on (`applyCarFinish`): it starts off, compiling and keyed exactly as it
  * was. On, its program key gains `|finish-<kind>` after whatever key it had (so a spray applied later, which chains this key,
@@ -357,25 +383,24 @@ export function finishOn(material: THREE.Material): boolean {
  */
 export function applyFinish<T extends THREE.MeshStandardMaterial>(material: T, kind: "paint" | "trim"): T {
   material.userData.carFinish = { on: false } satisfies CarFinishState;
-  const previousHook = material.onBeforeCompile;
-  const previousKey = material.customProgramCacheKey;
   const finishMap: THREE.IUniform<THREE.DataTexture | null> = { value: null };
-  material.onBeforeCompile = (shader, renderer) => {
-    previousHook.call(material, shader, renderer);
-    // three binds a material's latest compile's uniforms to every program it returns to, so an off compile carries the map too: without it the
-    // finish sampler keeps its last unit (0, the sun's shadow sampler's, if never set) and every draw on that program fails.
-    shader.uniforms.finishMap = finishMap;
-    if (!finishOn(material)) return;
-    finishMap.value ??= kind === "paint" ? paintFinishMap() : trimGrainMap();
-    shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vFinishPos;\nvarying vec3 vFinishNormal;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvFinishPos = position;\nvFinishNormal = objectNormal;");
-    shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", `#include <common>\n${FINISH_FUNCTIONS}${kind === "paint" ? PAINT_HEIGHTS : TRIM_HEIGHTS}`)
-      .replace("#include <clearcoat_normal_fragment_maps>", `#include <clearcoat_normal_fragment_maps>\n${FINISH_NORMALS}${kind === "paint" ? FINISH_COAT_NORMAL : ""}\n}`);
-  };
-  material.customProgramCacheKey = () => (finishOn(material) ? `${previousKey.call(material)}|finish-${kind}` : previousKey.call(material));
-  return material;
+  return patchMaterial(material, {
+    glsl: (shader) => {
+      // three binds a material's latest compile's uniforms to every program it returns to, so an off compile carries the map too: without it the
+      // finish sampler keeps its last unit (0, the sun's shadow sampler's, if never set) and every draw on that program fails.
+      shader.uniforms.finishMap = finishMap;
+      if (!finishOn(material)) return;
+      finishMap.value ??= kind === "paint" ? paintFinishMap() : trimGrainMap();
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying vec3 vFinishPos;\nvarying vec3 vFinishNormal;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvFinishPos = position;\nvFinishNormal = objectNormal;");
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", `#include <common>\n${FINISH_FUNCTIONS}${kind === "paint" ? PAINT_HEIGHTS : TRIM_HEIGHTS}`)
+        .replace("#include <clearcoat_normal_fragment_maps>", `#include <clearcoat_normal_fragment_maps>\n${FINISH_NORMALS}${kind === "paint" ? FINISH_COAT_NORMAL : ""}\n}`);
+    },
+    key: (previous) => (finishOn(material) ? `${previous()}|finish-${kind}` : previous()),
+    node: FINISH_NODE_PATCHES[kind],
+  });
 }
 
 /**

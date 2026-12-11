@@ -12,6 +12,7 @@ import { CAR_MATERIAL_ENV_GLSL, MATERIAL_STRENGTH, MATERIAL_STRENGTH_GLSL } from
 import type { BodySource } from "./car-mesh.ts";
 import type { BodyStyle } from "./car-variants.ts";
 import { carTone, type Tone } from "./car-tones.ts";
+import { NodePatch, patchMaterial } from "./material-seam.ts";
 
 /** The shared car textures and materials (paint, tone grid, glass, crack map, lamp mask) and the multi-tone part helpers; the small parts built on them are in `part-geometry.ts`. */
 
@@ -20,7 +21,7 @@ import { carTone, type Tone } from "./car-tones.ts";
  * texels: every car's paint stays what it was, and no paint pixel fetches a texture for a constant.
  */
 export const PAINT_COLOR_TONE = new THREE.Color(carTone(MAT.CAR_PAINT)[0]);
-const PAINT_ROUGHNESS_TONE = 0x8a / 0xff;
+export const PAINT_ROUGHNESS_TONE = 0x8a / 0xff;
 
 /**
  * Soft shoulder on a car material's final linear radiance: untouched up to 0.7, rolling off to at most 1.1.
@@ -43,8 +44,8 @@ if (capM > 0.7) outgoingLight *= (0.7 + 0.4 * (1.0 - exp((0.7 - capM) / 0.4))) /
  * checker; the detail map hands its own bend (`detailBend`, left out of the derivative) and its change over each pixel
  * (`detailVariance`, from the map one pixel right and down) instead.
  */
-const SPEC_AA_SIGMA2 = 0.25;
-const SPEC_AA_KAPPA = 0.18;
+export const SPEC_AA_SIGMA2 = 0.25;
+export const SPEC_AA_KAPPA = 0.18;
 const SPECULAR_AA = /* glsl */ `#include <lights_physical_fragment>
 #ifndef DETAIL_SPEC_AA
 vec3 detailBend = vec3( 0.0 );
@@ -62,18 +63,26 @@ specAaAlpha = pow2( material.clearcoatRoughness );
 material.clearcoatRoughness = min( sqrt( sqrt( pow2( specAaAlpha ) + min( ${SPEC_AA_SIGMA2 * 2} * ( dot( specAaDx, specAaDx ) + dot( specAaDy, specAaDy ) + detailVariance ), ${SPEC_AA_KAPPA} ) ) ), 1.0 );
 #endif`;
 
+/** The WebGPU half of `capHighlights`: the highlight shoulder, the specular anti-aliasing and the environment share of a car material (`vehicle/car-nodes.ts`). */
+export const CAP_NODE_PATCH = new NodePatch("capHighlights");
+
 function capHighlights<T extends THREE.MeshStandardMaterial>(m: T): T {
-  m.onBeforeCompile = (shader) => {
-    shader.uniforms.materialStrength = MATERIAL_STRENGTH;
-    shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", `#include <common>${MATERIAL_STRENGTH_GLSL}`)
-      .replace("#include <opaque_fragment>", HIGHLIGHT_CAP)
-      .replace("#include <lights_physical_fragment>", SPECULAR_AA)
-      .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>${CAR_MATERIAL_ENV_GLSL}`);
-  };
-  m.customProgramCacheKey = () => "car-highlight-cap";
-  return m;
+  return patchMaterial(m, {
+    glsl: (shader) => {
+      shader.uniforms.materialStrength = MATERIAL_STRENGTH;
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", `#include <common>${MATERIAL_STRENGTH_GLSL}`)
+        .replace("#include <opaque_fragment>", HIGHLIGHT_CAP)
+        .replace("#include <lights_physical_fragment>", SPECULAR_AA)
+        .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>${CAR_MATERIAL_ENV_GLSL}`);
+    },
+    key: () => "car-highlight-cap",
+    node: CAP_NODE_PATCH,
+  });
 }
+
+/** The WebGPU half of `withPrimer`: the primer's bare steel, the gloss and cabin blacks, the candy paint and its film (`vehicle/car-nodes.ts`). */
+export const PRIMER_NODE_PATCH = new NodePatch("withPrimer");
 
 /**
  * Per-vertex primer on the paint: a `primer` attribute (0 on any mesh without one) turns the paint to bare riveted steel
@@ -82,31 +91,31 @@ function capHighlights<T extends THREE.MeshStandardMaterial>(m: T): T {
  * it costs no draw. Multiplies in the paint tones (`PAINT_COLOR_TONE`) and wraps `capHighlights`' compile hook.
  */
 function withPrimer<T extends THREE.MeshStandardMaterial>(m: T): T {
-  const cap = m.onBeforeCompile;
-  m.onBeforeCompile = (shader, renderer) => {
-    cap.call(m, shader, renderer);
-    shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", `#include <common>\nattribute float primer;\nvarying float vPrimer;\n${BARE_METAL_VERTEX.pars}`)
-      .replace("#include <begin_vertex>", `#include <begin_vertex>\nvPrimer = primer;\n${BARE_METAL_VERTEX.main}`);
-    shader.uniforms.candyStrength = CANDY_STRENGTH;
-    shader.uniforms.candyTier = CANDY_TIER;
-    shader.uniforms.candyFilm = CANDY_FILM;
-    shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", `#include <common>\nvarying float vPrimer;\n${CANDY_PARS_GLSL}\n${BARE_METAL_FRAGMENT.pars}`)
-      .replace("#include <map_fragment>", `#include <map_fragment>\ndiffuseColor.rgb *= vec3(${PAINT_COLOR_TONE.r}, ${PAINT_COLOR_TONE.g}, ${PAINT_COLOR_TONE.b});`)
-      .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>\nroughnessFactor *= ${PAINT_ROUGHNESS_TONE};\n${BARE_METAL_FRAGMENT.roughness}\n${GLOSS_BLACK.roughness}\n${CANDY_ROUGHNESS_GLSL}`)
-      .replace("#include <metalnessmap_fragment>", `#include <metalnessmap_fragment>\n${BARE_METAL_FRAGMENT.metalness}\n${GLOSS_BLACK.metalness}\n${CANDY_METALNESS_GLSL}`)
-      .replace("#include <color_fragment>", `#include <color_fragment>\n${BARE_METAL_FRAGMENT.color}\n${GLOSS_BLACK.color}\n${CANDY_COLOR_GLSL}`)
-      .replace("#include <lights_physical_fragment>", `#include <lights_physical_fragment>\n${BARE_METAL_FRAGMENT.clearcoat}\n${GLOSS_BLACK.clearcoat}\n${CANDY_COAT_GLSL}`)
-      .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>${CANDY_FILM_GLSL}`);
-  };
-  m.customProgramCacheKey = () => "car-paint-primer";
   m.userData.materialIds = PRIMER_MATERIAL;
-  return m;
+  return patchMaterial(m, {
+    glsl: (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", `#include <common>\nattribute float primer;\nvarying float vPrimer;\n${BARE_METAL_VERTEX.pars}`)
+        .replace("#include <begin_vertex>", `#include <begin_vertex>\nvPrimer = primer;\n${BARE_METAL_VERTEX.main}`);
+      shader.uniforms.candyStrength = CANDY_STRENGTH;
+      shader.uniforms.candyTier = CANDY_TIER;
+      shader.uniforms.candyFilm = CANDY_FILM;
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", `#include <common>\nvarying float vPrimer;\n${CANDY_PARS_GLSL}\n${BARE_METAL_FRAGMENT.pars}`)
+        .replace("#include <map_fragment>", `#include <map_fragment>\ndiffuseColor.rgb *= vec3(${PAINT_COLOR_TONE.r}, ${PAINT_COLOR_TONE.g}, ${PAINT_COLOR_TONE.b});`)
+        .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>\nroughnessFactor *= ${PAINT_ROUGHNESS_TONE};\n${BARE_METAL_FRAGMENT.roughness}\n${GLOSS_BLACK.roughness}\n${CANDY_ROUGHNESS_GLSL}`)
+        .replace("#include <metalnessmap_fragment>", `#include <metalnessmap_fragment>\n${BARE_METAL_FRAGMENT.metalness}\n${GLOSS_BLACK.metalness}\n${CANDY_METALNESS_GLSL}`)
+        .replace("#include <color_fragment>", `#include <color_fragment>\n${BARE_METAL_FRAGMENT.color}\n${GLOSS_BLACK.color}\n${CANDY_COLOR_GLSL}`)
+        .replace("#include <lights_physical_fragment>", `#include <lights_physical_fragment>\n${BARE_METAL_FRAGMENT.clearcoat}\n${GLOSS_BLACK.clearcoat}\n${CANDY_COAT_GLSL}`)
+        .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>${CANDY_FILM_GLSL}`);
+    },
+    key: () => "car-paint-primer",
+    node: PRIMER_NODE_PATCH,
+  });
 }
 
 /** What a wheel's spokes and disc blend to at full smear: the alloy and the dark disc averaged, as a shutter would. */
-const SMEAR_TONE = new THREE.Color(0x6b6f76);
+export const SMEAR_TONE = new THREE.Color(0x6b6f76);
 
 /**
  * The loaded tyre's foot in the hub frame: within the patch's half-angle `ap` (where an unloaded tyre `1 + tyreLoad.z` crowns
@@ -122,6 +131,14 @@ const LOADED_FOOT = `if (tyre > 0.0 && tyreLoad.z > 0.0) {
   transformed.x += sign(transformed.x) * tyreLoad.w * 4.0 * tyre * (1.0 - tyre) * (1.0 - smoothstep(0.0, 3.0 * ap, a));
 }`;
 
+/** The wheel geometry's per-vertex attributes: the tyre's share of the radius, the spoke smear's weight, and (per instance, `wheel-batch.ts`) the loaded foot. */
+export const TYRE_ATTRIBUTE = "tyre";
+export const SMEAR_ATTRIBUTE = "smear";
+export const TYRE_LOAD_ATTRIBUTE = "tyreLoad";
+
+/** The WebGPU half of `makeWheelMaterial`: the loaded tyre foot and the spoke smear (`vehicle/car-nodes.ts`). */
+export const WHEEL_NODE_PATCH = new NodePatch("makeWheelMaterial");
+
 /**
  * The parts material for the wheel batch: the `blur` of each instance (0 sharp .. 1 smeared, `spokeSmear`) fades the
  * vertices with `smear` weight toward one flat, half-metal tone, so a rim turning too fast to read as spokes reads as a
@@ -130,21 +147,20 @@ const LOADED_FOOT = `if (tyre > 0.0 && tyreLoad.z > 0.0) {
  * crown radius, and the sidewall bulges `tyreLoad.w` across near the foot. Wraps `capHighlights`' compile hook.
  */
 export function makeWheelMaterial(): THREE.MeshStandardMaterial {
-  const m = makePartsMaterial();
-  const cap = m.onBeforeCompile;
-  m.onBeforeCompile = (shader, renderer) => {
-    cap.call(m, shader, renderer);
-    shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute float smear;\nattribute float blur;\nattribute float tyre;\nattribute vec4 tyreLoad;\nvarying float vSmear;")
-      .replace("#include <begin_vertex>", `#include <begin_vertex>\nvSmear = smear * blur;\n${LOADED_FOOT}`);
-    shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying float vSmear;")
-      .replace("#include <color_fragment>", `#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(${SMEAR_TONE.r}, ${SMEAR_TONE.g}, ${SMEAR_TONE.b}), vSmear);`)
-      .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.5, vSmear);")
-      .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.6, vSmear);");
-  };
-  m.customProgramCacheKey = () => "car-wheel-smear";
-  return m;
+  return patchMaterial(makePartsMaterial(), {
+    glsl: (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nattribute float smear;\nattribute float blur;\nattribute float tyre;\nattribute vec4 tyreLoad;\nvarying float vSmear;")
+        .replace("#include <begin_vertex>", `#include <begin_vertex>\nvSmear = smear * blur;\n${LOADED_FOOT}`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>\nvarying float vSmear;")
+        .replace("#include <color_fragment>", `#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(${SMEAR_TONE.r}, ${SMEAR_TONE.g}, ${SMEAR_TONE.b}), vSmear);`)
+        .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.5, vSmear);")
+        .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.6, vSmear);");
+    },
+    key: () => "car-wheel-smear",
+    node: WHEEL_NODE_PATCH,
+  });
 }
 
 /** Per vertex 1 where a part takes its panel's paint (its seat's tint, `SeatDraw`), else 0. */
@@ -218,7 +234,7 @@ function glslTone(hex: number): string {
 }
 
 /** A `CABIN_TRIM` vertex's tone [sRGB, roughness, metalness]: the drawn cabin's own matte trim. */
-const CABIN_TONE = carTone(MAT.CAR_CABIN_TRIM);
+export const CABIN_TONE = carTone(MAT.CAR_CABIN_TRIM);
 
 /**
  * A `BLACKOUT` vertex (primer -1) on the paint: the black trim's colour, as smooth as gloss trim, under the paint's own clear coat: the
@@ -242,26 +258,29 @@ const GLOSS_BLACK = {
 /** The material id of each `FITTING_TONE`: `withFittings` tags the trim material with it. */
 const FITTING_MATERIAL = [[FITTING_TONE.black, MAT.FITTING_BLACK], [FITTING_TONE.chrome, MAT.EXHAUST_TIP]] as const;
 
+/** The WebGPU half of `withFittings`: a fitting vertex's chrome or black tone and finish (`vehicle/car-nodes.ts`). */
+export const FITTINGS_NODE_PATCH = new NodePatch("withFittings");
+
 /** Fittings drawn in the trim's one mesh: a `FITTING_ATTRIBUTE` vertex (0 on a mesh without one) of a `FITTING_TONE` takes that tone's colour and finish. Wraps `capHighlights`' compile hook. */
 function withFittings<T extends THREE.MeshStandardMaterial>(m: T): T {
-  const cap = m.onBeforeCompile;
   const fitted = `vFitting > ${FITTED_OVER}`;
   const chrome = `vFitting > ${FITTING_TONE.chrome - 0.5}`;
   const { chrome: shine, plastic } = TRIM_FINISH;
-  m.onBeforeCompile = (shader, renderer) => {
-    cap.call(m, shader, renderer);
-    shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", `#include <common>\nattribute float ${FITTING_ATTRIBUTE};\nvarying float vFitting;`)
-      .replace("#include <begin_vertex>", `#include <begin_vertex>\nvFitting = ${FITTING_ATTRIBUTE};`);
-    shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying float vFitting;")
-      .replace("#include <color_fragment>", `#include <color_fragment>\nif (${fitted}) diffuseColor.rgb = ${chrome} ? ${glslTone(TRIM_CHROME)} : ${glslTone(TRIM_BLACK)};`)
-      .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>\nif (${fitted}) roughnessFactor = ${chrome} ? ${shine.roughness} : ${plastic.roughness};`)
-      .replace("#include <metalnessmap_fragment>", `#include <metalnessmap_fragment>\nif (${fitted}) metalnessFactor = ${chrome} ? ${shine.metalness} : ${plastic.metalness};`);
-  };
-  m.customProgramCacheKey = () => "car-trim-fittings";
   m.userData.materialIds = FITTING_MATERIAL;
-  return m;
+  return patchMaterial(m, {
+    glsl: (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", `#include <common>\nattribute float ${FITTING_ATTRIBUTE};\nvarying float vFitting;`)
+        .replace("#include <begin_vertex>", `#include <begin_vertex>\nvFitting = ${FITTING_ATTRIBUTE};`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>\nvarying float vFitting;")
+        .replace("#include <color_fragment>", `#include <color_fragment>\nif (${fitted}) diffuseColor.rgb = ${chrome} ? ${glslTone(TRIM_CHROME)} : ${glslTone(TRIM_BLACK)};`)
+        .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>\nif (${fitted}) roughnessFactor = ${chrome} ? ${shine.roughness} : ${plastic.roughness};`)
+        .replace("#include <metalnessmap_fragment>", `#include <metalnessmap_fragment>\nif (${fitted}) metalnessFactor = ${chrome} ? ${shine.metalness} : ${plastic.metalness};`);
+    },
+    key: () => "car-trim-fittings",
+    node: FITTINGS_NODE_PATCH,
+  });
 }
 
 /**
@@ -401,33 +420,38 @@ const glassByLook = new Map<string, THREE.MeshStandardMaterial>();
 /** A privacy pane's colour this much darker (linear): the cargo behind dark-tinted rear glass reads dim, as in the references. */
 export const PRIVACY_SHADE = 0.3;
 /** A privacy pane's floor opacity: its tint alone still let ~28% of the cabin through, so the reference's black rear glass read clear. */
-const PRIVACY_OPACITY = 0.93;
+export const PRIVACY_OPACITY = 0.93;
 /** A matte privacy pane's roughness: the reference SUV's quarter glass reads a dark blur, not the sky's sharp mirror. */
-const MATTE_GLASS_ROUGHNESS = 0.4;
+export const MATTE_GLASS_ROUGHNESS = 0.4;
 
 /** The material id of a glass pane (`base`) and of each `GLASS_ATTRIBUTE` tone: `withGlassTone` tags the pane material with it. */
 const GLASS_MATERIAL = { base: MAT.GLASS_CLEAR, frit: MAT.GLASS_FRIT, privacy: MAT.GLASS_PRIVACY, matte: MAT.GLASS_MATTE } as const;
 
+/** The WebGPU half of `withGlassTone`: a glass vertex's frit, privacy and matte tones (`vehicle/car-nodes.ts`). */
+export const GLASS_NODE_PATCH = new NodePatch("withGlassTone");
+
 /** Per-vertex glass tone (`GLASS_ATTRIBUTE`): x 1 black frit, y 1 privacy (darker by `PRIVACY_SHADE`, opacity floored before the crack map multiplies alpha, as `material.opacity` was), y `MATTE_PRIVACY` matte privacy (rougher too); 0 on a mesh without one. */
 function withGlassTone<T extends THREE.MeshStandardMaterial>(m: T): T {
-  m.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", `#include <common>\nattribute vec2 ${GLASS_ATTRIBUTE};\nvarying vec2 vGlassTone;`)
-      .replace("#include <begin_vertex>", `#include <begin_vertex>\nvGlassTone = ${GLASS_ATTRIBUTE};`);
-    shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying vec2 vGlassTone;")
-      .replace(
-        "#include <map_fragment>",
-        `float privacy = min(vGlassTone.y, 1.0);\ndiffuseColor.a = max(diffuseColor.a, privacy * ${glslFloat(PRIVACY_OPACITY)});\n#include <map_fragment>\ndiffuseColor.rgb *= 1.0 - max(vGlassTone.x, privacy * (1.0 - ${glslFloat(PRIVACY_SHADE)}));`,
-      )
-      .replace(
-        "#include <roughnessmap_fragment>",
-        `#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, ${glslFloat(MATTE_GLASS_ROUGHNESS)}, clamp(vGlassTone.y - 1.0, 0.0, 1.0));`,
-      );
-  };
-  m.customProgramCacheKey = () => "car-glass-tone";
   m.userData.materialIds = GLASS_MATERIAL;
-  return m;
+  return patchMaterial(m, {
+    glsl: (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", `#include <common>\nattribute vec2 ${GLASS_ATTRIBUTE};\nvarying vec2 vGlassTone;`)
+        .replace("#include <begin_vertex>", `#include <begin_vertex>\nvGlassTone = ${GLASS_ATTRIBUTE};`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>\nvarying vec2 vGlassTone;")
+        .replace(
+          "#include <map_fragment>",
+          `float privacy = min(vGlassTone.y, 1.0);\ndiffuseColor.a = max(diffuseColor.a, privacy * ${glslFloat(PRIVACY_OPACITY)});\n#include <map_fragment>\ndiffuseColor.rgb *= 1.0 - max(vGlassTone.x, privacy * (1.0 - ${glslFloat(PRIVACY_SHADE)}));`,
+        )
+        .replace(
+          "#include <roughnessmap_fragment>",
+          `#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, ${glslFloat(MATTE_GLASS_ROUGHNESS)}, clamp(vGlassTone.y - 1.0, 0.0, 1.0));`,
+        );
+    },
+    key: () => "car-glass-tone",
+    node: GLASS_NODE_PATCH,
+  });
 }
 
 /**
@@ -863,8 +887,8 @@ function smeared(g: THREE.BufferGeometry, weight: number, tyre: readonly [number
   const p = g.getAttribute("position");
   const w = new Float32Array(p.count);
   if (tyre) for (let i = 0; i < p.count; i++) w[i] = THREE.MathUtils.clamp((Math.sqrt(p.getY(i) ** 2 + p.getZ(i) ** 2) - tyre[0]) / (tyre[1] - tyre[0]), 0, 1);
-  g.setAttribute("smear", new THREE.BufferAttribute(new Float32Array(p.count).fill(weight), 1));
-  g.setAttribute("tyre", new THREE.BufferAttribute(w, 1));
+  g.setAttribute(SMEAR_ATTRIBUTE, new THREE.BufferAttribute(new Float32Array(p.count).fill(weight), 1));
+  g.setAttribute(TYRE_ATTRIBUTE, new THREE.BufferAttribute(w, 1));
   return g;
 }
 

@@ -2,6 +2,8 @@ import * as THREE from "three";
 import { hypot3 } from "../kernel/physics-core.js";
 import { SPRAY_DEPTH_BAND, SPRAY_FINE_STEPS, SPRAY_PALETTE, SPRAY_PART_RANGE, type SprayPaint, type SpraySurface } from "../match/look-data.ts";
 import { SPRAY_FACE, sprayFace, type SprayLayout } from "../vehicle/spray-box.ts";
+import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
+import { REST_POSITION } from "../vehicle/car-detail-map.ts";
 
 /**
  * Spray paint drawn: a bitmap's texels as the premultiplied texture the paint shader samples (`SprayBitmap`), the can's
@@ -233,26 +235,40 @@ export function declareSprayFace(shader: THREE.WebGLProgramParametersWithUniform
   if (!shader.fragmentShader.includes(SPRAY_FACE_GLSL)) shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>\n${SPRAY_FACE_GLSL}`);
 }
 
+/** What one patched material's spray reads: its uniforms, and whether it is laid by the car's rest frame (its `sprayPos` / `sprayNrm` attributes) or by the vertex's own place, and from which instanced row. */
+export type SprayState = { readonly uniforms: Record<string, THREE.IUniform>; readonly restFrame: boolean; readonly rowOfInstance: boolean };
+
+const sprayStates = new WeakMap<THREE.Material, SprayState>();
+
+/** The spray `material` was patched with (`applySpray`), which a WebGPU graph shared between materials reads per material. */
+export function sprayStateOf(material: THREE.Material | null): SprayState | undefined {
+  return material === null ? undefined : sprayStates.get(material);
+}
+
+/** The WebGPU half of `applySpray`: the spray's face mapping, depth test and bitmap over the paint's colour (`present/spray-nodes.ts`). */
+export const SPRAY_NODE_PATCH = new NodePatch("spray");
+
 /**
  * Patch `material` to lay its spray over the paint. `vertex` sets `vSprayP` / `vSprayN` (the rest point and normal) and
  * `vSprayRow` (which stacked bitmap) from attributes it declares in `attributes`, unless an earlier hook (the detail map) declared
  * them. Chains any earlier compile hook, like `applyMarkMap`.
  */
 export function applySpray(material: THREE.Material, uniforms: Record<string, THREE.IUniform>, attributes: string, vertex: string, key: string): void {
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey;
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
-    Object.assign(shader.uniforms, uniforms);
-    declareSprayFace(shader, attributes);
-    shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying float vSprayRow;")
-      .replace("#include <begin_vertex>", `#include <begin_vertex>\n${vertex}`);
-    shader.fragmentShader = shader.fragmentShader
-      .replace("void main() {", `${"sprayDepth" in uniforms ? "#define SPRAY_DEPTH\n" : ""}${"sprayTorn" in uniforms ? "#define SPRAY_TORN\n" : ""}${SPRAY_FRAGMENT}\nvoid main() {`)
-      .replace("#include <color_fragment>", "#include <color_fragment>\nvec4 sprayS = sprayTexel();\ndiffuseColor.rgb = diffuseColor.rgb * (1.0 - sprayS.a) + sprayS.rgb;");
-  };
-  material.customProgramCacheKey = () => `${prevKey.call(material)}|spray-${key}`;
+  sprayStates.set(material, { uniforms, restFrame: vertex.includes(REST_POSITION), rowOfInstance: vertex.includes("gl_InstanceID") });
+  patchMaterial(material, {
+    glsl: (shader) => {
+      Object.assign(shader.uniforms, uniforms);
+      declareSprayFace(shader, attributes);
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying float vSprayRow;")
+        .replace("#include <begin_vertex>", `#include <begin_vertex>\n${vertex}`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace("void main() {", `${"sprayDepth" in uniforms ? "#define SPRAY_DEPTH\n" : ""}${"sprayTorn" in uniforms ? "#define SPRAY_TORN\n" : ""}${SPRAY_FRAGMENT}\nvoid main() {`)
+        .replace("#include <color_fragment>", "#include <color_fragment>\nvec4 sprayS = sprayTexel();\ndiffuseColor.rgb = diffuseColor.rgb * (1.0 - sprayS.a) + sprayS.rgb;");
+    },
+    key: (previous) => `${previous()}|spray-${key}`,
+    node: SPRAY_NODE_PATCH,
+  });
   material.needsUpdate = true;
 }
 
