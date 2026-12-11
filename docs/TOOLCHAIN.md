@@ -144,3 +144,21 @@ last frame whole: the script holds `renderer.info.autoReset` off and resets it b
   slots with `gl_InstanceID` (`ragdoll-mesh.test.ts` pins it), so dummies draw. A failed program that links once those
   built-ins read as 0 is listed under `builtinQuirk`, its meshes under `notDrawn`; every other failure is in `linkFailures`.
 - **Cost:** about 11 s wall, 6.6 s of it to `ready`; runs inside a 2 GB memory cap.
+
+## WebGPU path (in progress)
+
+The port to three's `WebGPURenderer` (for `@pmndrs/upscaler`) is staged on `play/WebGpu`; the WebGL path stays the default and is untouched.
+
+- **Turn it on:** `/?gpu=webgpu#scene=openworld&seed=1`; `&up=2` renders at 1/2 the pixels per side and reconstructs to the display (`up` 1 to 5, 1 or absent: no upscale).
+  `pickRendererKind(search, hasAdapter)` (`kernel/renderer-kind.ts`) decides once at boot; `CrashEngine.open` (`engine.ts`) boots the renderer (`present/webgpu-boot.ts`: `await renderer.init()`)
+  before the engine is built. No adapter, no `?gpu`, or three choosing its WebGL2 backend: a console warning and the WebGL path.
+- **Frame:** `PostFX.render` hands the scene to `GpuFrame` (`present/gpu-frame.ts`): a `RenderPipeline` of the plain scene pass, or `upscaleScene(scene, camera, { ratio })` above 1.
+  `PostFX.setUpscale(ratio)` rebuilds it only when the ratio changes.
+- **The material seam** (`vehicle/material-seam.ts`): a patch site says "under WebGL this GLSL hook; under WebGPU this node graph" in one call,
+  `patchMaterial(material, { glsl, key, node })`. `glsl` is the old `onBeforeCompile` body and `key` the old `customProgramCacheKey` suffix; both are chained exactly as the hand-written hooks did.
+  `node` is a `NodePatch` declared at module level next to the GLSL (`new NodePatch("name")`); its TSL builder is provided by a `provide...Nodes()` call that only the WebGPU boot makes
+  (`vehicle/material-class-nodes.ts`, `present/cardboard-nodes.ts`), so TSL stays out of the WebGL bundle. WebGPU applies the builders, in patch order, to the node material three derives
+  from the stock one. A site with no builder provided warns once and draws stock. Ported: `tagMaterial` (`material-class.ts`) and `tileTexturePerMetre` (`cardboard-art.ts`).
+- **Not yet equal to WebGL:** the GLSL post chain (bloom, composite, grading, vignette, grain, fog composite); every other `onBeforeCompile` site (stock look); `ShaderMaterial`s (draw nothing, one warning each);
+  the studio environment map; the skid-mark map (`engine-marks.ts`); the Ultra look; the `?bench=` pages; the wheel batch's shadow hook.
+  Each inert piece warns once. Frame timing and program warm-up are ported (`resolveTimestampsAsync`, `compileAsync`).
