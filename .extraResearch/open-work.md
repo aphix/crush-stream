@@ -56,6 +56,9 @@ Still open, each a lane of its own:
 - **A stacked car's belly 10 to 15 cm into the roof under it** (found by ContactRows at -0.6 m along a sedan's roof): the roof
   surface the sim reads (`CarSurfaces.sync`, `cage.fields.top` as last published) stands under the cage's top there. Plan: a
   lane prints, along that line, each sample's place in the patch box, the height the surface reads and `cage.fields.top`.
+- **The crowd-step timing row is fragile** (`ai/civilians/civilian-crowd-alloc.quiet.test.ts`, "a frame's step costs under 2.1
+  yardsticks on average"): it read 2.48 once and passed on a rerun; its yardstick is timed after the frames, not between
+  them. Plan: time the yardstick interleaved with the frames, and measure the step's own spread.
 - **Small leftovers from the reviews**, for one lane (the first four change the simulation, so they come with a REPLAY entry
   and a digest re-derivation): one "stands at rest" test for the frame's tilt, the planted hubs' ride and the hub hold,
   computed once a pass (today: spin for two, hub height for the third, `standsOnHubs` once a held hub); `REST_SPIN` is a third
