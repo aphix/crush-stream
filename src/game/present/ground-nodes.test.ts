@@ -1,8 +1,9 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { MeshStandardNodeMaterial, NodeMaterial } from "three/webgpu";
-import { stubBrowser } from "../engine/engine-headless.test-util.ts";
+import { element, stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { MAT, type MaterialId } from "../kernel/material-ids.ts";
+import { must } from "../kernel/must.test-util.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
 import { applyNodePatches } from "../vehicle/material-seam.ts";
 import { GROUND_LEVEL } from "../scenes/constants.ts";
@@ -14,6 +15,8 @@ import { LeafMaterial, leafDepth, NatureMaterial } from "./nature-look.ts";
 import { materialReferenceTo, readFor } from "./node-graph.test-util.ts";
 import { applyMacro, applyMottle } from "./track-mesh.ts";
 import { applyWaterLook } from "./water-look.ts";
+import { installNodePatches } from "./webgpu-boot.ts";
+import { buildShader, shaderRenderer } from "./wgsl-build.test-util.ts";
 
 stubBrowser();
 
@@ -101,6 +104,22 @@ describe("given the terrain, ground-layer, paving, water and spark materials on 
     const node = patched(slab);
     expect(wraps(node, "setup"), "uv").toBe(true);
     expect(wraps(node, "setupDiffuseColor"), "bond").toBe(true);
+  });
+
+  // mutation: sed -i '/^    node.normalNode = mapNormal(texel, materialProperty("normalScale.x", "float"), slab.xy, normalView);/d' src/game/present/ground-nodes.ts
+  it("when a slab's fragment stage is written, then the relief's tangent frame is made from the one uv its map is read with: no frame comes from the mesh's own uv", () => {
+    const slab = terrain(MAT.CONCRETE);
+    dressPaving(slab);
+    const renderer = shaderRenderer(element());
+    installNodePatches(renderer.library);
+    const node = renderer.library.fromMaterial(slab);
+    must(node instanceof NodeMaterial, "a node material");
+    const { fragment } = buildShader(renderer, new THREE.InstancedMesh(new THREE.BoxGeometry(2, 0.1, 4), slab, 2), node);
+    const read = /textureSample\( \w+, \w+_sampler, \( object\.\w+ \* vec3<f32>\( (nodeVarying\d+)\.xy, 1\.0 \) \)\.xy \)/.exec(fragment);
+    must(read, "the map is read with the slab's uv");
+    const frames = new Set([...fragment.matchAll(/dpdx\( (nodeVarying\d+)(?:\.xy)? \)/g)].map((match) => match[1]!));
+    expect(frames.size, "one uv makes the frame").toBe(1);
+    expect(frames.has(read[1]!), "the uv the map is read with").toBe(true);
   });
 
   // mutation: sed -i '/^  WATER_NODE_PATCH.provide(waterNodes);/d' src/game/present/water-nodes.ts

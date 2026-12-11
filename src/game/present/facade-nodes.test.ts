@@ -92,6 +92,19 @@ describe("given each building style's material on the WebGPU path", () => {
     expect(vertexOf(upscalerRenderer()), "the budgeted pass").not.toContain("positionPrevious");
     expect(vertexOf(shaderRenderer(element())), "a plain pass").not.toContain("positionPrevious");
   });
+
+  // mutation: sed -i 's/plain.mul(scale.xz), wall);/plain, wall);/' src/game/present/facade-nodes.ts
+  it("when a building's vertex stage is written, then a slab's uv is the block's uv in the instance's metres as the GLSL lays it: roof tiles by the scale's x and z, bays by the along-width rounded to whole bays, storeys by the scale's height", () => {
+    const renderer = shaderRenderer(element());
+    installNodePatches(renderer.library);
+    const mesh = new THREE.InstancedMesh(painted(buildingPieces(styles[0]!, MAT.BUILDING_WALL, true, 3, false)), makeFacadeMaterials()[styles[0]!], 2);
+    const node = renderer.library.fromMaterial(mesh.material as THREE.Material);
+    must(node instanceof NodeMaterial, "a node material");
+    const { vertex } = buildShader(renderer, mesh, node);
+    expect(vertex, "roof tiles").toMatch(/\( uv \* nodeConst\d+\.xz \)/);
+    expect(vertex, "bays").toMatch(/uv\.x \* max\( 1\.0, \( floor\( \( \( nodeVar\d+ \* object\.nodeUniform\d+ \) \+ 0\.5 \) \) \/ object\.nodeUniform\d+ \) \)/);
+    expect(vertex, "storeys").toMatch(/step\( 0\.5, uv\.y \) \* max\( 1\.0, floor\( \( \( uv\.y \* nodeConst\d+\.y \) \+ 0\.5 \) \) \)/);
+  });
 });
 
 describe("given a number or a texture that differs from material to material", () => {

@@ -1,9 +1,10 @@
 import * as THREE from "three";
-import { cameraProjectionMatrix, diffuseColor, dot, float, floor, fract, fwidth, int, length, max, min, mix, normalGeometry, positionGeometry, positionView, positionWorld, select, sin, smoothstep, step, uv, vec2, vec3, vec4, vertexStage } from "three/tsl";
-import type { Node, NodeBuilder, NodeMaterial } from "three/webgpu";
+import { cameraProjectionMatrix, diffuseColor, dot, float, floor, fract, fwidth, int, length, max, min, mix, normalGeometry, normalView, positionGeometry, positionView, positionWorld, select, sin, smoothstep, step, texture, uv, vec2, vec3, vec4, vertexStage } from "three/tsl";
+import { MeshStandardNodeMaterial, type Node, type NodeBuilder, type NodeMaterial } from "three/webgpu";
 import type { MaterialId } from "../kernel/material-ids.ts";
 import { GROUND_LIFT_M, GROUND_LIFT_NODE_PATCH } from "../scenes/ground-stack.ts";
 import { materialProperty } from "../vehicle/node-parts.ts";
+import { followDraw, mapNormal } from "./draw-nodes.ts";
 import { provideFountainNodes } from "./fountain-nodes.ts";
 import { BOND_FADE, BRICK, BRICK_WANDER, GROUND_METRES, PAVING_NODE_PATCH } from "./ground-relief.ts";
 import { latticeBits, unitHash } from "./lattice-nodes.ts";
@@ -136,9 +137,10 @@ function hasPlainContext(builder: NodeBuilder): builder is NodeBuilder & { conte
 
 /**
  * A sidewalk slab: the top's maps read the ground point it covers (one varying carries the uv and whether the face is a top, shared by every map), and a brick course
- * (`userData.pavingBrick`) replaces the top's colour with the bond.
+ * (`userData.pavingBrick`) replaces the top's colour with the bond. The relief's tangent frame is taken from that same uv: three's own frame reads the mesh's uv, which a
+ * slab's box stretches to its own size and turns with its yaw, so its bumps would be lit from another side than the ground's.
  */
-function pavingNodes(node: NodeMaterial): void {
+function pavingNodes(node: NodeMaterial, source: THREE.Material): void {
   const top = normalGeometry.y.greaterThan(TOP_NORMAL_Y);
   const slab: Node<"vec3"> = vertexStage(vec3(select(top, positionWorld.xz.div(GROUND_METRES.slab), uv(0)), select(top, float(1), float(0))));
   const stockSetup = node.setup.bind(node);
@@ -146,6 +148,12 @@ function pavingNodes(node: NodeMaterial): void {
     if (hasPlainContext(builder)) builder.context.getUV = () => slab.xy;
     stockSetup(builder);
   };
+  if (node instanceof MeshStandardNodeMaterial && source instanceof THREE.MeshStandardMaterial && source.normalMap !== null) {
+    // The slab's map repeats once over its uv (`specOf(SLAB, ...)`), so the uv is the map's own.
+    const texel = followDraw(texture(source.normalMap).sample(slab.xy), (material) => (material instanceof THREE.MeshStandardMaterial ? (material.normalMap ?? undefined) : undefined));
+    node.normalMap = null;
+    node.normalNode = mapNormal(texel, materialProperty("normalScale.x", "float"), slab.xy, normalView);
+  }
   const stockDiffuse = node.setupDiffuseColor.bind(node);
   node.setupDiffuseColor = (builder) => {
     stockDiffuse(builder);
