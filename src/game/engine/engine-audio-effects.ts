@@ -5,7 +5,7 @@ import { BODY_HIT_FLOATS, BODY_HIT_LOG } from "../present/ragdoll-step.ts";
 import { SLOTS } from "../present/ragdoll-config.ts";
 import { surfaceSoundMat, type EffectEvent, type HitEvent, type ScrapeEvent, type SoundMat } from "../present/hit-sound.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
-import { flapAmp } from "../vehicle/car-wear.ts";
+import { flapAmp, flapReaches } from "../vehicle/car-wear.ts";
 import { LOOSE_BODIES, PART_SLOTS } from "../vehicle/part-state.ts";
 import type { SkidMarks } from "../present/engine-marks.ts";
 import { SURFACE_IDS } from "../world/catalog.ts";
@@ -111,9 +111,9 @@ function thudOn(surface: SoundMat): number {
   return EFFECT.thudSoft;
 }
 
-/** The surface under the point (x, y, z) of `p`: read from the object, so no double crosses a call but the ground's own. */
+/** The surface under the point (x, y, z) of `p`: handed to the ground as the object, so no double crosses a call. */
 function surfaceUnder(p: { x: number; y: number; z: number }): SoundMat {
-  return surfaceSoundMat(activeGround().surfaceAt(p.x, p.z, p.y));
+  return surfaceSoundMat(activeGround().surfaceAtPoint(p));
 }
 
 /**
@@ -365,8 +365,8 @@ export class AudioEffects {
   }
 
   private hearFlap(slot: number, car: EffectCar, part: EffectPart, e: ArrayLike<number>): void {
+    if (!flapReaches(car, part, FLAP_MIN_RAD) || this.t - this.creakAt[slot]! < CREAK_GAP_S) return;
     const amplitude = flapAmp(car.flapSpeed, part.hingeT);
-    if (amplitude < FLAP_MIN_RAD || this.t - this.creakAt[slot]! < CREAK_GAP_S) return;
     this.creakAt[slot] = this.t;
     _fx.strength = Math.min(1, Math.max(0, amplitude / FLAP_FULL_RAD));
     this.emit(EFFECT.creak, e);

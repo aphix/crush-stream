@@ -74,6 +74,15 @@ export class Ground extends Surface {
   surfaceAt(x: number, z: number, y = Infinity): SurfaceId {
     return SURFACE_IDS[this.surfaceIndex(x, z, y)]!;
   }
+
+  /** `surfaceAt` the point of `p` (its x, z, asked from its y): the point is read from the object, so a caller whose frame does not inline this boxes no double. */
+  surfaceAtPoint(p: { x: number; y: number; z: number }): SurfaceId {
+    _q[PQ_X] = p.x;
+    _q[PQ_Z] = p.z;
+    _q[PQ_Y] = p.y;
+    contactIn(this, _q, _out);
+    return SURFACE_IDS[_out[C_SURF]!]!;
+  }
 }
 
 /** y = 0 asphalt, grip 1, under everything. */
