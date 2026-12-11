@@ -608,7 +608,7 @@ export class CrashEngine extends EngineGarage {
       inRoom: () => this.net.role !== "off",
       seed: () => this.sceneSeed,
       mindsAuto: () => this.mindsAuto(),
-      tier: () => (this.deviceClass !== "desktop" ? POPULATION_TIER.phone : this.cine.tier === "ultra" ? POPULATION_TIER.ultra : POPULATION_TIER.desktop),
+      tier: () => (this.deviceClass !== "desktop" ? POPULATION_TIER.phone : this.cine.tier === "ultra" || this.ultraWanted ? POPULATION_TIER.ultra : POPULATION_TIER.desktop),
       cars: () => this.live(),
       peerName: (carIndex) => (this.race.racers[carIndex]?.kind === "remote" ? this.race.racers[carIndex]!.name : null),
       ownCar: () => this.live()[this.drivenCar()] ?? null,

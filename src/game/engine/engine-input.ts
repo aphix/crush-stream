@@ -50,7 +50,7 @@ const STATS_FPS_PANEL = 0;
 export abstract class EngineInput extends EngineRigs {
   protected abstract tickInner(now: number): void;
   /** The last FX pick is Ultra (a pick of another tier, or Auto, while it loads cancels the switch). */
-  private ultraWanted = false;
+  protected ultraWanted = false;
   /** Counts the picks of Ultra: a warm-up and its switch belong to the pick that started them, not to an earlier one still stepping. */
   private ultraPicks = 0;
   private ultraLoad: Promise<boolean> | null = null;
