@@ -38,11 +38,7 @@ const PUSH_FLOOR = 0.002;
 /** A contact within this (m) of the path's centre line clears about as well to either side, so the push keeps the side it already steers to: at 55 m/s the look-ahead's lateral at 1.3 s swung ±0.6 m with the push's own yaw and flipped its side every 3 steps. */
 const SIDE_BAND = LAT / 2;
 /** A contact this close to the path's centre line (m) has no side to speak of even while the guard brakes: a push already steering keeps its side, or the sign of a few centimetres flipped it every step. */
-export const GUARD_DEBUG = { on: false, a: -1, b: -1 };
-const GV = Number(process.env.GV ?? 0);
 const DEAD_AHEAD = 0.1;
-/** A rival racer whose line cuts across ours at least this sine off (a figure-8's crossing, a junction) is not steered clear of: it enters the zone from the side and keeps moving across it, so the sideways room left at the contact (the zone's edge, by how it was found) says nothing of whether a nudge gets past it. Only braking does. */
-const CROSS_STEER_SIN = 0.5;
 
 /**
  * The look-ahead's sample times: 0 to `HORIZON` in steps of `STEP`, accumulated as the first version of the guard did. The last,
@@ -170,7 +166,6 @@ export function guardContact(self: AiCar, cars: readonly AiCar[], count: number,
   let flick = 0;
   for (let k = 0; k < cars.length; k++) {
     const o = cars[k]!;
-    if (GUARD_DEBUG.on && (self.id === GUARD_DEBUG.a || self.id === GUARD_DEBUG.b) && (o.id === GUARD_DEBUG.a || o.id === GUARD_DEBUG.b) && o.id !== self.id) console.log(`   S self ${self.id} o ${o.id} spared ${spare[o.id]} dist ${hypot2(o.x - self.x, o.z - self.z).toFixed(1)} gapOK ${hypot2(o.x - self.x, o.z - self.z) - (speed + hypot2(o.vx, o.vz)) * last < LON}`);
     if (o.id === self.id || spare[o.id] === 1) continue;
     // Past `count` are the police: a moving live one is the racer's to be rammed by; a dead or stopped one, like a dead car, is a wreck to steer round at speed, never a reason to brake (`soft`). So is a stopped or crawling racer (under `CRAWL`): it is driven round on the gas, never queued behind (owner: route round anything that holds you back and slam the gas).
     const ospeed = hypot2(o.vx, o.vz);
@@ -213,8 +208,7 @@ export function guardContact(self: AiCar, cars: readonly AiCar[], count: number,
     let l0 = 0;
     let reach = 0;
     if (k < rivals && contests(self, o, risk, late)) continue;
-    const crossRival = !soft && k < rivals && ospeed >= CONTEST_PACE && Math.abs(sx * o.vz - sz * o.vx) >= CROSS_STEER_SIN * speed * ospeed;
-    const slot = otherSlot(o, ospeed, GV >= 1 && crossRival ? 0 : lead);
+    const slot = otherSlot(o, ospeed, lead);
     const ox = OTHER_DIR_X[slot]!;
     const oz = OTHER_DIR_Z[slot]!;
     const shedBase = slot * STEPS;
@@ -265,9 +259,7 @@ export function guardContact(self: AiCar, cars: readonly AiCar[], count: number,
     if (tc < 0) continue;
     // The sideways room the car can make by then: a contact it can steer clear of is not braked for. Only a car ahead is braked for (`ahead`: a stopped car's near end counts, it lies across the way).
     const room = 0.5 * STEER_ACC * tc * tc;
-    const crossing = GV >= 2 && crossRival;
-    if (GUARD_DEBUG.on && (self.id === GUARD_DEBUG.a || self.id === GUARD_DEBUG.b)) console.log(`   G self ${self.id} o ${o.id} tc ${tc.toFixed(2)} cn ${cn.toFixed(1)} cl ${cl.toFixed(2)} cw ${cw.toFixed(1)} ca ${ca.toFixed(1)} reach ${reach.toFixed(1)} room ${room.toFixed(2)} soft ${soft} crossRival ${crossRival} speed ${speed.toFixed(1)} ospeed ${ospeed.toFixed(1)}`);
-    const clear = room >= ca - Math.abs(cl) && !crossing;
+    const clear = room >= ca - Math.abs(cl);
     // A car it drives round (a wreck, a stopped police car, a stopped racer) is never braked for (owner: never more than half a second off the gas). A live one it cannot steer clear of within `LAST_INSTANT` s
     // gets a handbrake flick with lock away from it instead, the gas kept on (owner: handbrake turns to cut round, or to swing the tail in and spare the engine).
     if (!soft && cn + reach > 0 && !clear) need = Math.max(need, Math.max(0, cw - TAP) / (2 * Math.max(tc, 0.05) * brake));
