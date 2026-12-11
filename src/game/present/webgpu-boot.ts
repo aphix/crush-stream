@@ -8,6 +8,7 @@ import { applyNodePatches, hasUnportedHook } from "../vehicle/material-seam.ts";
 import { provideCardboardNodes } from "./cardboard-nodes.ts";
 import { provideCarLookNodes } from "./car-look-nodes.ts";
 import { provideGroundNodes } from "./ground-nodes.ts";
+import { provideFacadeNodes } from "./facade-nodes.ts";
 import { GpuFrame, type FramePipeline, type GpuDevice, type PostDrive, type PostKind, type WebGpuBoot } from "./gpu-frame.ts";
 import { composeFrame } from "./post-nodes.ts";
 import { nodeFormOf } from "./shader-port.ts";
@@ -101,6 +102,7 @@ export async function bootWebGpu(canvas: HTMLCanvasElement, gpu: GpuDevice): Pro
   provideSkyNodes();
   provideGroundNodes();
   provideCarLookNodes();
+  provideFacadeNodes();
   installNodePatches(renderer.library);
   budgetVelocityAttributes(renderer);
   return { renderer, frame: new GpuFrame((scene, camera, ratio, kind, drive) => makeFramePipeline(renderer, scene, camera, ratio, kind, drive)), adapterName: gpu.name };
