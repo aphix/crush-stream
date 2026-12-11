@@ -114,7 +114,6 @@ const LADDER_CASES = [
 ] as const;
 
 describe("given each Scale rung on each renderer", () => {
-  // mutation: sed -i 's/this.host.upscales \&\& scale < (auto ? top : NATIVE_SCALE)/this.host.upscales/' src/game/present/player-quality.ts
   it("when it is picked on WebGPU, then under 1 the scene is upscaled from that share of a canvas of ratio 1, and from 1 up it is drawn natively at that canvas ratio", () => {
     for (const { scale, webgpu } of LADDER_CASES) {
       const { quality, sent } = boot(2.6, true);
@@ -124,7 +123,6 @@ describe("given each Scale rung on each renderer", () => {
     }
   });
 
-  // mutation: sed -i 's/this.host.upscales \&\& scale < (auto ? top : NATIVE_SCALE)/scale < NATIVE_SCALE/' src/game/present/player-quality.ts
   it("when it is picked on WebGL, then the drawing buffer takes that ratio and the upscaler is never asked for", () => {
     for (const { scale, webgl } of LADDER_CASES) {
       const { quality, sent } = boot(2.6, false);
@@ -173,7 +171,6 @@ function runAuto(quality: PlayerQuality, seconds: number, gpuMs: (scale: number)
 }
 
 describe("given Auto in a match on a screen of pixel ratio 2.6 whose GPU takes 63 ms a frame at the top scale", () => {
-  // mutation: sed -i 's/    this.host.post.setRender(upscaled, scale \/ canvas);/    this.host.post.setRender(upscaled, 1);/' src/game/present/player-quality.ts
   it("when Auto has scanned and settled on WebGPU, then the canvas never leaves 1.5 and the scene is drawn small and upscaled at a scale that holds 60 fps", () => {
     const { quality, sent } = boot(2.6, true);
     expect(runAuto(quality, 120, gpuAt, 4), "changes").toBeGreaterThan(3);
@@ -185,7 +182,6 @@ describe("given Auto in a match on a screen of pixel ratio 2.6 whose GPU takes 6
     expect(gpuAt(quality.pixelRatio), "frame cost at the settled scale (ms)").toBeLessThanOrEqual(1000 / 60 + 1);
   });
 
-  // mutation: sed -i 's/const canvas = this.host.upscales \&\& auto ? top : upscaled ? NATIVE_SCALE : scale;/const canvas = scale;/' src/game/present/player-quality.ts
   it("when it does the same on WebGL, then the drawing buffer itself takes each scale, with no upscaler", () => {
     const { quality, sent } = boot(2.6, false);
     expect(runAuto(quality, 120, gpuAt, 4), "changes").toBeGreaterThan(3);

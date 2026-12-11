@@ -46,7 +46,6 @@ describe("given the WebGPU frame drawing a scene every frame", () => {
     expect(`${built.length} ${built[0]!.renders} ${built[0]!.upscaled}`).toBe("1 10 false");
   });
 
-  // mutation: sed -i 's/    if (this.upscaled === this.builtUpscaled) this.pipeline?.setFraction(next);/    this.pipeline = null;/' src/game/present/gpu-frame.ts
   it("when the upscaled scene is asked at four fractions in a row, then one pipeline was built, at the first, and the live one was resized to each later fraction", () => {
     const { built } = drawAt(true, [0.5, 0.55, 0.6, 0.55, 0.5]);
     expect(built.length, "pipelines built").toBe(1);
@@ -54,7 +53,6 @@ describe("given the WebGPU frame drawing a scene every frame", () => {
     expect(built[0]!.fractions.join(","), "resized in place, once per change").toBe("0.55,0.6,0.55,0.5");
   });
 
-  // mutation: sed -i 's/    if (next === this.fraction) return;/    this.fraction = next;/' src/game/present/gpu-frame.ts
   it("when the same fraction is asked again between frames, then the pass is not resized", () => {
     const { built } = drawAt(true, [0.5, 0.5, 0.5, 0.5]);
     expect(built[0]!.fractions.length).toBe(0);
