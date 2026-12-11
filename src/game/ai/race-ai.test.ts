@@ -739,3 +739,40 @@ describe("given a racer at 30 m/s on a straight of the oval, 0.5 m right of a ri
     expect(chosen(), "the line chosen (m, + left of the rival's lane at 0)").toBeLessThan(0);
   });
 });
+
+const figure8 = new Track(TRACKS.find((j) => parseTrack(j).id === "figure-8")!);
+
+describe("given two racers at 30 m/s on opposite arms of the figure-8, each some metres short of the crossing", () => {
+  /** After one think each, whether racer 0 (`shortA` m short of its arm's crossing) and racer 1 (`shortB` m short of the other arm's) hold back, as the speed (m/s) each plans to follow (NaN: it goes on). */
+  const follows = (shortA: number, shortB: number): [number, number] => {
+    const brain = new RaceBrain(figure8, 2);
+    const arms = brain["crossS"];
+    const cars = [onRoad(figure8, 0, arms[0]! - shortA, 0, 30), onRoad(figure8, 1, arms[1]! - shortB, 0, 30)];
+    brain.think(cars[0]!, cars, RACING, DT);
+    brain.think(cars[1]!, cars, RACING, DT);
+    return [brain["planFollow"][0]!, brain["planFollow"][1]!];
+  };
+
+  it("when the loop is read, then the figure-8 has one crossing, two arms, and the oval none", () => {
+    expect(new RaceBrain(figure8, 2)["crossS"], "figure-8's arms").toHaveLength(2);
+    expect(new RaceBrain(oval, 2)["crossS"], "oval's arms").toHaveLength(0);
+  });
+
+  it("when both would reach the crossing together (50 m short), then the higher id slows to arrive after the other has cleared it and the lower id does not", () => {
+    const [first, second] = follows(50, 50);
+    expect(Number.isNaN(first), `racer 0 follow ${first}`).toBe(true);
+    expect(second, "racer 1 follow (m/s)").toBeLessThan(25);
+  });
+
+  it("when the lower id reaches it 0.3 s after the higher (59 m short against 50), then the lower id is the one that slows", () => {
+    const [low, high] = follows(59, 50);
+    expect(low, "racer 0 follow (m/s)").toBeLessThan(25);
+    expect(Number.isNaN(high), `racer 1 follow ${high}`).toBe(true);
+  });
+
+  it("when the later one reaches it 1.5 s after the other (75 m short against 30), then it is already slower to arrive than the other's clearing needs, and neither slows", () => {
+    const [low, high] = follows(75, 30);
+    expect(Number.isNaN(low), `racer 0 follow ${low}`).toBe(true);
+    expect(Number.isNaN(high), `racer 1 follow ${high}`).toBe(true);
+  });
+});

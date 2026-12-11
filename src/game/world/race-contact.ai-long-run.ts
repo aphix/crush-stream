@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { todoRow } from "../kernel/todo-row.test-util.ts";
 import { AI_DIFFICULTIES } from "../ai/constants.ts";
 import { COURSES } from "../ai/race-ai.test-util.ts";
 import { kinematicContacts } from "./race-contact.test-util.ts";
@@ -28,17 +27,17 @@ for (const difficulty of AI_DIFFICULTIES.slice(1)) {
 
 /**
  * Two long fields at aggression 0: the figure-8 (its crossing, 11 racers, 7 laps) and the oval (a single loop, 8 laps), where a contact that grows late in a race shows. `limit`: race seconds allowed; 0 is the harness's own (half the top speed all the way round), which 11 cars queueing through the figure-8's crossing do not average.
- * The oval holds. The figure-8 does not yet, and `todo` says how far off it is (racer-initiated contacts, bar 0): the traces put them at the crossing, two cars on its two arms (a half lap apart along the road) meeting there. That is the racer's crossing cap and the guard's brake for a crossing car (docs/RACE_DESIGN.md: "A crossing car spans the road and no line avoids it: the racer's crossing cap and the guard's brake for it stand"), not the pass-side rules of `race-ai.ts` (mouth, rival lane, side kept).
+ * At the figure-8's crossing the two arms' cars meet half a lap apart along the road: the later one yields (`RaceBrain.rivalCrossCap`).
  */
 const LONG_FIELDS = [
-  { course: "figure-8", racers: 11, laps: 7, limit: 200, todo: { medium: "1 racer-initiated contact (car 5 into car 3 at 34.85 s, closing 3.4 m/s), bar 0: a nudge at the crossing, 11 of 11 finish", hard: "2 racer-initiated contacts (car 7 into car 8 at 77.3 s closing 7.9 m/s, into car 9 at 99.5 s closing 5.3 m/s), bar 0: a bump at the crossing the player sees as a racer clipping another's rear, 11 of 11 finish" } },
-  { course: "oval", racers: 8, laps: 8, limit: 0, todo: { medium: false, hard: false } },
+  { course: "figure-8", racers: 11, laps: 7, limit: 200 },
+  { course: "oval", racers: 8, laps: 8, limit: 0 },
 ] as const;
 
 for (const difficulty of AI_DIFFICULTIES.slice(1)) {
   describe(`given every rival at aggression 0 on the figure-8 (11 racers, 7 laps) and the oval (8 laps), at ${difficulty} AI, racing as the brains decide (the kinematic race)`, () => {
-    for (const { course, racers, laps, limit, todo } of LONG_FIELDS) {
-      todoRow(`when ${racers} race ${laps} laps of the ${course} course, then no racer drives into another car`, todo[difficulty as "medium" | "hard"], (t) => {
+    for (const { course, racers, laps, limit } of LONG_FIELDS) {
+      it(`when ${racers} race ${laps} laps of the ${course} course, then no racer drives into another car`, (t) => {
         const track = COURSES.find((c) => c.id === course)!;
         const r = limit === 0 ? kinematicContacts(track, racers, 0, laps, difficulty) : kinematicContacts(track, racers, 0, laps, difficulty, limit);
         t.annotate(`${course}: ${r.touches.length} contacts, ${r.hits.length} racer-initiated, finished ${r.finished}/${racers}`);
