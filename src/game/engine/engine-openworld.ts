@@ -385,6 +385,8 @@ export class OpenWorldDirector {
   restart(): void {
     if (this.map === null || this.crowd === null || this.ports.inRoom()) return;
     this.dayMinute = -1;
+    // Drop the crowd first, so the key takes the tier of now (a fresh page), not the one the old crowd kept across an FX switch.
+    this.stopCrowd();
     this.start(this.map, this.hostKey(), false);
   }
 
