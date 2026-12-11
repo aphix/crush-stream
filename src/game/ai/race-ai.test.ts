@@ -63,12 +63,12 @@ function hardMarks(track: Track): string[] {
  * and when the racers were kept on the gas (a braking racer keeps `BRAKE_THROTTLE` of it, and one off it at a crawl for `OFF_GAS_S` backs out; a stopped racer is passed at speed, a boxed-in one pushes through, one a faster car or a cop closes on evades, one about to be busted drives on, one facing away from its line reverses toward it): every mark changes again, re-pinned from the run,
  * and when any car holding a racer under its clear-road speed became one to route round on a free line of its own (the nearest free lateral clear of every car ahead, no fixed lane slots), every lane holding a stopped car within the look-ahead counted as held and a blockade went for its biggest gap on the gas, and a car the guard drives round got a handbrake flick away from it instead of a brake: every mark changes again, re-pinned from the run,
  * and when a boxed-in racer (every line held) went for the biggest gap, the line farthest from every car, instead of the line fewest cars hold: oval's and rally's cars 2 to 7, and stunt's car 1 at 600 and cars 2 to 7, change (cars 0 and 1 start clear of the pack), re-pinned from the run,
- * and when a racer gave up a shortcut mouth with a racer on its tail, dropped a pass line it could not finish crossing a rival's lane on, and kept the side of a rival it was on: oval's car 0, 1 and 2 at 600 and cars 3 to 7, rally's cars 2 to 7 and stunt's car 1 at 600 and cars 2 to 7 change (oval's cars 0 to 2 at 300, rally's cars 0 and 1 and stunt's car 0 and car 1 at 300 stand), re-pinned from the run; then when a boxed-in racer's biggest gap was held to the same crossing check, so it no longer swings across the rival's lane it just dropped, re-pinned again.
+ * and when a racer gave up a shortcut mouth with a racer on its tail, dropped a pass line it could not finish crossing a rival's lane on, and kept the side of a rival it was on: oval's car 0, 1 and 2 at 600 and cars 3 to 7, rally's cars 2 to 7 and stunt's car 1 at 600 and cars 2 to 7 change (oval's cars 0 to 2 at 300, rally's cars 0 and 1 and stunt's car 0 and car 1 at 300 stand), re-pinned from the run; then when a boxed-in racer's biggest gap was held to the same crossing check, so it no longer swings across the rival's lane it just dropped, re-pinned again; then when a boxed-in racer took the gap nearest its planned line among those within half a metre of the biggest and followed, rather than passed, a moving car in its way when it would fly a crest ahead (oval's cars 2 to 7, every rally mark, stunt's car 1 at 600 and cars 2 to 7 change), re-pinned once more.
  */
 const HARD_MARKS: Record<string, string[]> = {
-  oval: ["d64e123c", "c691b5c9", "9b12057", "624e5be9", "a3e2d496", "59e6e53e", "c16b65e0", "3018fb0d", "bb9d043", "519fb26a", "442e671d", "43a84947", "f36579bd", "3833cb9b", "c9b31e0", "aba892d3"],
-  rally: ["b02a1400", "2d6ffce4", "57cc8b08", "20f2c81c", "e244ffb8", "d6c85218", "a3f99c6d", "6f3690a4", "1a8ead15", "6df2c4ba", "86b7ff9c", "a44351f9", "ae4c408f", "a2b991c2", "8260acbf", "65d41a88"],
-  stunt: ["8f7d22f1", "5e28301d", "8d6a481b", "e46aafe0", "ba2d8a1d", "5f05aa3d", "7db42e0f", "895fb8e0", "d4bb2bf0", "169fda4e", "eac03215", "4e7603f5", "444cf9b5", "df8d2a38", "d08fdc2f", "fcf855ad"],
+  oval: ["d64e123c", "c691b5c9", "9b12057", "624e5be9", "5662af6c", "a0c4a913", "23f7d890", "a0987240", "cebdca4", "3d9b8fa6", "7c039f46", "438ca77b", "ed6a5ea4", "15440ad2", "6ad6e0e6", "ecfd67a1"],
+  rally: ["2e6e1668", "e88de6ee", "c424d31a", "9a300b8d", "e80d9d58", "42c35d32", "5f2bf0c6", "515e4f1a", "63df93e", "be205160", "f7258b0b", "cd0ae2d5", "d185b916", "c57383cd", "b3aa90a8", "99445b10"],
+  stunt: ["8f7d22f1", "5e28301d", "8d6a481b", "d898eec2", "7069504a", "7c0c6ef3", "167eda21", "cf245e50", "8edec6b3", "6c202f51", "31726dd6", "c7fdabf9", "1bf7df63", "c0b7be54", "d8b45be5", "c907d14e"],
 };
 
 describe("given 8 clean AI cars (aggression 0) on the grid of the oval", () => {
@@ -737,6 +737,43 @@ describe("given a racer at 30 m/s on a straight of the oval, 0.5 m right of a ri
 
   it("when the left edge of the rival's lane takes 1.03 s to cross to ((2.8 + 0.5) / 3.2 m/s) against the 0.9 s it takes to reach it ((15 - 6) / (30 - 20)), then every left line is dropped, and with every right line held the biggest gap among the right lines is taken (the midpoint of the two traffic cars, 5.25 m right), not the road's left edge past the rival", () => {
     expect(chosen(), "the line chosen (m, + left of the rival's lane at 0)").toBeLessThan(0);
+  });
+});
+
+describe("given a racer boxed in behind a rival at 0 with traffic cars 3 m and 8 m to its left, a gap of 2.5 m clear between them and the wanted line 5.2 m left, 2.2 m clear", () => {
+  /** The line `biggestGap` picks (m, + left) with those cars in the blocker's window and `want` as the only candidate. */
+  const picked = (): number => {
+    const brain = new RaceBrain(oval, 2);
+    brain["nearCount"] = 3;
+    brain["nearId"].set([1, 2, 3]);
+    brain["nearAhead"].set([10, 10, 10]);
+    brain["nearLat"].set([0, 3, 8]);
+    brain["cand"][0] = 5.2;
+    return brain["biggestGap"](1, 0, 1, 10, 9, 5.2, false, 0, Infinity);
+  };
+
+  // mutation: sed -i 's/^const GAP_TIE = 0.5;/const GAP_TIE = 0;/' src/game/ai/race-ai.ts
+  it("when the biggest gap is only 0.3 m clearer than the wanted line, then the wanted line is kept: gaps within half a metre are equally big", () => {
+    expect(picked(), "the line chosen (m, + left of the rival's lane at 0)").toBeCloseTo(5.2, 6);
+  });
+});
+
+const kicker = new Track(TRACKS.find((j) => parseTrack(j).id === "stunt")!);
+
+describe("given a racer at 25 m/s on the stunt course 11 m short of the kicker's crest, 20 m behind a rival doing 15 m/s in its lane", () => {
+  /** The speed (m/s) racer 0 plans to follow the rival at on `track` `s` m along (NaN: it goes round). */
+  const follow = (track: Track, s: number): number => {
+    const brain = new RaceBrain(track, 2);
+    brain.setAggression(0, 0);
+    const me = onRoad(track, 0, s, 0, 25);
+    brain.think(me, [me, onRoad(track, 1, s + 20, 0, 15)], RACING, DT);
+    return brain["planFollow"][0]!;
+  };
+
+  // mutation: sed -i 's/(crestSpeed(this.path, s + d) < speed) return true;/(crestSpeed(this.path, s + d) < 0) return true;/' src/game/ai/race-ai.ts
+  it("when the car would fly the crest at 25 m/s, then it follows the rival up to it instead of passing (an airborne car can neither steer nor brake); on the flat oval the same cars pass", () => {
+    expect(Number.isNaN(follow(kicker, 886)), `follow speed on the kicker ${follow(kicker, 886)}`).toBe(false);
+    expect(Number.isNaN(follow(oval, flatS)), `follow speed on the oval ${follow(oval, flatS)}`).toBe(true);
   });
 });
 
