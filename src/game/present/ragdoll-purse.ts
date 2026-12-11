@@ -84,9 +84,13 @@ const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 export const PURSE_SHAPE_ATTRIBUTE = "shapeId";
 export const PURSE_INSTANCE_SHAPE_ATTRIBUTE = "instanceShape";
 
+/** The program keys of the lit and the depth material; their node patches carry the same names. */
+const PURSE_KEY = "purse-shapes";
+const PURSE_DEPTH_KEY = "purse-shapes-depth";
+
 /** The WebGPU halves of the purses' patches (`present/figure-nodes.ts`): the lit material's, the depth material's, and the shadow pass's position. */
-export const PURSE_NODE_PATCH = new NodePatch("purse-shapes");
-export const PURSE_DEPTH_NODE_PATCH = new NodePatch("purse-shapes-depth");
+export const PURSE_NODE_PATCH = new NodePatch(PURSE_KEY);
+export const PURSE_DEPTH_NODE_PATCH = new NodePatch(PURSE_DEPTH_KEY);
 export const PURSE_SHADOW = new ShadowPositionPort<[]>();
 
 const _p = new THREE.Vector3();
@@ -116,11 +120,11 @@ class PropMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshStand
         .replace("#include <common>", `#include <common>\nattribute float ${PURSE_SHAPE_ATTRIBUTE};\nattribute float ${PURSE_INSTANCE_SHAPE_ATTRIBUTE};`)
         .replace("#include <begin_vertex>", `#include <begin_vertex>\nif (abs(${PURSE_SHAPE_ATTRIBUTE} - ${PURSE_INSTANCE_SHAPE_ATTRIBUTE}) > 0.5) transformed = vec3(0.0);`);
     };
-    patchMaterial(this.material, { glsl: pick, key: () => "purse-shapes", node: PURSE_NODE_PATCH });
+    patchMaterial(this.material, { glsl: pick, key: () => PURSE_KEY, node: PURSE_NODE_PATCH });
     PURSE_SHADOW.applyTo(this.material);
     tagMaterial(this.material, MAT.PURSE_LEATHER).userData.materialIds = SHAPE_MATERIAL;
     this.customDepthMaterial = new THREE.MeshDepthMaterial();
-    patchMaterial(this.customDepthMaterial, { glsl: pick, key: () => "purse-shapes-depth", node: PURSE_DEPTH_NODE_PATCH });
+    patchMaterial(this.customDepthMaterial, { glsl: pick, key: () => PURSE_DEPTH_KEY, node: PURSE_DEPTH_NODE_PATCH });
     for (let i = 0; i < this.count; i++) {
       this.setMatrixAt(i, HIDDEN);
       this.setColorAt(i, _c.setHex(0xffffff));
@@ -555,7 +559,7 @@ function pieces(): THREE.BufferGeometry {
   tube(b, 8, 0.2, 0.48, 0.28, 0.28);
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.Float32BufferAttribute(b.pos, 3));
-  geo.setAttribute("shapeId", new THREE.Float32BufferAttribute(b.shape, 1));
+  geo.setAttribute(PURSE_SHAPE_ATTRIBUTE, new THREE.Float32BufferAttribute(b.shape, 1));
   geo.setIndex(b.index);
   geo.computeVertexNormals();
   return geo;

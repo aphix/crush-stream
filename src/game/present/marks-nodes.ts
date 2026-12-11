@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { abs, attribute, clamp, Discard, Fn, float, floor, If, instanceIndex, mix, positionGeometry, positionWorld, reference, smoothstep, step, texture, uniform, varying, vec2, vec3, vec4 } from "three/tsl";
 import { NodeMaterial, type Node } from "three/webgpu";
 import { carLookOf } from "../vehicle/car-look-stack.ts";
-import { MARK_FADE_PORT, MARK_MAP_NODE_PATCH, MARK_STAMP_PORT, MARK_WIPE_PORT, markMapUniforms } from "./engine-marks.ts";
+import { MARK_FADE_PORT, MARK_INK_ATTRIBUTE, MARK_MAP_NODE_PATCH, MARK_STAMP_PORT, MARK_WIPE_PORT, markMapUniforms } from "./engine-marks.ts";
 
 /**
  * The WebGPU graphs of the skid-mark map (`engine-marks.ts`): the ground's darkening by the map, and the stamp, fade and wipe draws that fill it.
@@ -71,7 +71,7 @@ function withDrawState(node: NodeMaterial, source: THREE.ShaderMaterial): NodeMa
  */
 function stampMaterial(source: THREE.ShaderMaterial): NodeMaterial {
   const rect = reference("value", "vec4", source.uniforms.uRect);
-  const ink = varying(attribute("aInk", "vec4"));
+  const ink = varying(attribute(MARK_INK_ATTRIBUTE, "vec4"));
   const edge = varying(positionGeometry.z);
   const inside = varying(positionGeometry.xy.sub(rect.xy).mul(rect.zw));
   const period = floor(rect.xy.mul(rect.zw)).add(vec2(float(instanceIndex.bitAnd(1)), float(instanceIndex.shiftRight(1))));

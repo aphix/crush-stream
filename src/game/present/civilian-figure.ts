@@ -122,7 +122,8 @@ function darkColourLiteral(): string {
 }
 
 /** The WebGPU half of the far figure's patch (`present/figure-nodes.ts`). */
-export const CIVILIAN_FIGURE_NODE_PATCH = new NodePatch("civilian-figure");
+const CIVILIAN_KEY = "civilian-figure";
+export const CIVILIAN_FIGURE_NODE_PATCH = new NodePatch(CIVILIAN_KEY);
 
 const SWING_VERTEX = /* glsl */ `
 float swingAngle = ${FIGURE_ATTRIBUTE.RIG}.y * ${FIGURE_ATTRIBUTE.GAIT}.y * sin(${FIGURE_ATTRIBUTE.GAIT}.x);
@@ -173,7 +174,7 @@ vFigureColour = ${FIGURE_ATTRIBUTE.RIG}.x < ${FIGURE_ROLE.SKIN + 0.5} ? ${FIGURE
         .replace("#include <common>", "#include <common>\nvarying vec3 vFigureColour;")
         .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= vFigureColour;");
     },
-    key: () => "civilian-figure",
+    key: () => CIVILIAN_KEY,
     node: CIVILIAN_FIGURE_NODE_PATCH,
   });
   return material;

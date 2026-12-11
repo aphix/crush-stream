@@ -45,6 +45,8 @@ export const MARK_MAP_NODE_PATCH = new NodePatch("mark-map");
 export const MARK_STAMP_PORT = new ShaderPort("mark-stamp");
 export const MARK_FADE_PORT = new ShaderPort("mark-fade");
 export const MARK_WIPE_PORT = new ShaderPort("mark-wipe");
+/** The stamp geometry's per-vertex ink attribute (r, g, b, 0). */
+export const MARK_INK_ATTRIBUTE = "aInk";
 
 /** Patch a ground / road MeshStandardMaterial to darken by the mark map, sampled at its world xz. */
 export function applyMarkMap(material: THREE.MeshStandardMaterial): void {
@@ -156,7 +158,7 @@ const _clear = new THREE.Color();
 export type MarkRenderer = Pick<THREE.WebGLRenderer, "autoClear" | "getRenderTarget" | "setRenderTarget" | "getClearColor" | "getClearAlpha" | "setClearColor" | "clear" | "render">;
 
 /** The same under WebGPU, which has no scissored clear: a wipe is a draw (`wipeGpu`). */
-export type GpuMarkRenderer = Pick<WebGPURenderer, "autoClear" | "getRenderTarget" | "setRenderTarget" | "render">;
+type GpuMarkRenderer = Pick<WebGPURenderer, "autoClear" | "getRenderTarget" | "setRenderTarget" | "render">;
 
 function isGpuRenderer(renderer: MarkRenderer | GpuMarkRenderer): renderer is GpuMarkRenderer {
   return "isRenderer" in renderer;
@@ -229,7 +231,7 @@ export class SkidMarks {
     // The window's two map periods per axis: one instance draws each (`STAMP_VERT`).
     this.geo.instanceCount = 4;
     this.geo.setAttribute("position", new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
-    this.geo.setAttribute("aInk", new THREE.BufferAttribute(this.ink, 4).setUsage(THREE.DynamicDrawUsage));
+    this.geo.setAttribute(MARK_INK_ATTRIBUTE, new THREE.BufferAttribute(this.ink, 4).setUsage(THREE.DynamicDrawUsage));
     const additive = {
       blending: THREE.CustomBlending,
       blendEquation: THREE.AddEquation,

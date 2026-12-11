@@ -177,7 +177,8 @@ float animalLeg = step(${PART.frontLeft}.0 - 0.5, animalPart) * (animalDiagonal 
 float animalBody = (abs(animalPart - ${PART.frontLeft}.0) < 0.5 || abs(animalPart - ${PART.frontRight}.0) < 0.5) ? 0.0 : -${ANIMAL_POSE}.z * animalShape.x;`;
 
 /** The WebGPU half of the animals' patch (`present/figure-nodes.ts`). */
-export const ANIMAL_NODE_PATCH = new NodePatch("animal-figure");
+const ANIMAL_KEY = "animal-figure";
+export const ANIMAL_NODE_PATCH = new NodePatch(ANIMAL_KEY);
 
 const animalShapes = new WeakMap<THREE.Material, THREE.Vector4>();
 
@@ -217,7 +218,7 @@ vAnimalColour = ${ANIMAL_RIG}.y < ${ROLE.coat}.5 ? ${ANIMAL_COAT} : ${ANIMAL_RIG
         );
       shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vAnimalColour;").replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= vAnimalColour;");
     },
-    key: () => "animal-figure",
+    key: () => ANIMAL_KEY,
     node: ANIMAL_NODE_PATCH,
   });
 }

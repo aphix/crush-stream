@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { abs, attribute, cos, float, instanceColor, length, max, positionGeometry, positionLocal, positionPrevious, select, sin, step, uniform, varying, vec2, vec3, vec4 } from "three/tsl";
+import { abs, attribute, cos, float, instanceColor, max, positionGeometry, positionLocal, positionPrevious, select, sin, step, uniform, varying, vec2, vec3, vec4 } from "three/tsl";
 import type { Node, NodeMaterial } from "three/webgpu";
 import { asNode, carLookOf, geometryVec3, type Rgb, type Scalar, vertexFloat } from "../vehicle/car-look-stack.ts";
 import { ANIMAL_ACCENT, ANIMAL_COAT, ANIMAL_NODE_PATCH, ANIMAL_POSE, ANIMAL_RIG, animalShapeOf, LEG_SWING, LIE_FRONT_FOLD, LIE_HIND_FOLD, NOSE_COLOUR, PART, ROLE, SIT_HIND_FOLD } from "./animal-figure.ts";
