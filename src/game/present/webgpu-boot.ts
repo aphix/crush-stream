@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { bool, mrt, output, pass, vec4 } from "three/tsl";
 import { NodeMaterial, PointsNodeMaterial, RenderPipeline, WebGPUBackend, WebGPURenderer, type Node } from "three/webgpu";
 import { upscale } from "@pmndrs/upscaler";
-import { GPU_POWER_PREFERENCE, notYetOnWebGpu, UPSCALE_OFF } from "../kernel/renderer-kind.ts";
+import { GPU_POWER_PREFERENCE, notYetOnWebGpu } from "../kernel/renderer-kind.ts";
 import { materialProperty } from "../vehicle/node-parts.ts";
 import { applyNodePatches, hasUnportedHook } from "../vehicle/material-seam.ts";
 import { GpuFrame, type FramePipeline, type GpuDevice, type PostDrive, type PostKind, type WebGpuBoot } from "./gpu-frame.ts";
@@ -16,22 +16,22 @@ const CLEAR_COLOR = 0x12141a;
 const TONE_MAPPING_EXPOSURE = 1.45;
 
 /**
- * The frame at `ratio` with the post chain `kind`: the scene pass alone at 1, else the scene drawn at 1/ratio of the canvas and reconstructed to it by the upscaler (the velocity it
+ * The frame with the post chain `kind`: the scene pass alone, or when `upscaled` the scene drawn at `fraction` of the canvas per side and reconstructed to it by the upscaler (the velocity it
  * writes is `budgetedVelocity`). The post chain, when there is one, takes bloom and the boost's taps from the render-resolution scene and everything else from the upscaled colour.
  */
-function makeFramePipeline(renderer: WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, ratio: number, kind: PostKind, drive: PostDrive): FramePipeline {
+function makeFramePipeline(renderer: WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, upscaled: boolean, fraction: number, kind: PostKind, drive: PostDrive): FramePipeline {
   const pipeline = new RenderPipeline(renderer);
   const scenePass = pass(scene, camera);
   const sceneColour = scenePass.getTextureNode("output");
   const disposers: (() => void)[] = [() => scenePass.dispose()];
   let colour: Node<"vec4"> = scenePass;
-  if (ratio > UPSCALE_OFF) {
+  if (upscaled) {
     const velocity = budgetedVelocity();
     scenePass.setMRT(mrt({ output, velocity }));
-    scenePass.setResolutionScale(1 / ratio);
-    const upscaled = upscale(sceneColour, scenePass.getTextureNode("depth"), scenePass.getTextureNode("velocity"), camera, { velocityNode: velocity });
-    disposers.push(() => upscaled.dispose());
-    colour = upscaled;
+    scenePass.setResolutionScale(fraction);
+    const reconstructed = upscale(sceneColour, scenePass.getTextureNode("depth"), scenePass.getTextureNode("velocity"), camera, { velocityNode: velocity });
+    disposers.push(() => reconstructed.dispose());
+    colour = reconstructed;
   }
   if (kind === "none") pipeline.outputNode = colour;
   else {
@@ -42,6 +42,10 @@ function makeFramePipeline(renderer: WebGPURenderer, scene: THREE.Scene, camera:
   }
   return {
     render: () => pipeline.render(),
+    // The pass resizes its targets on its next draw and the upscaler reconfigures to the new input size: no rebuild.
+    setFraction: (next) => {
+      if (upscaled) scenePass.setResolutionScale(next);
+    },
     dispose: () => {
       pipeline.dispose();
       for (const dispose of disposers) dispose();
@@ -98,5 +102,5 @@ export async function bootWebGpu(canvas: HTMLCanvasElement, gpu: GpuDevice): Pro
   provideNodePatches();
   installNodePatches(renderer.library);
   budgetVelocityAttributes(renderer);
-  return { renderer, frame: new GpuFrame((scene, camera, ratio, kind, drive) => makeFramePipeline(renderer, scene, camera, ratio, kind, drive)), adapterName: gpu.name };
+  return { renderer, frame: new GpuFrame((scene, camera, upscaled, fraction, kind, drive) => makeFramePipeline(renderer, scene, camera, upscaled, fraction, kind, drive)), adapterName: gpu.name };
 }

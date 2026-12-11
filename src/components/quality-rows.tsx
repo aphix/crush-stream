@@ -20,6 +20,8 @@ const SHADOW_TITLE: Record<ShadowQuality, string> = {
 interface KnobTrackProps<T extends string> {
   /** The row's label, and the track's name (its group's and each button's aria-label prefix). */
   label: string;
+  /** The track's grid columns (Tailwind class): three values to a row by default. */
+  columns?: string;
   name: string;
   values: readonly T[];
   picked: T;
@@ -31,14 +33,14 @@ interface KnobTrackProps<T extends string> {
 }
 
 /** One quality knob's row: its label (dotted when off Auto), a track of its values and what is in force. */
-function KnobTrack<T extends string>({ label, name, values, picked, readout, title, text, onPick }: KnobTrackProps<T>) {
+function KnobTrack<T extends string>({ label, name, columns = "grid-cols-3", values, picked, readout, title, text, onPick }: KnobTrackProps<T>) {
   return (
     <div className="flex items-center gap-2">
       <span className="hud-label relative w-12 shrink-0">
         {label}
         <ChangedDot on={picked !== "auto"} />
       </span>
-      <div className={cn(TRACK, "grid-cols-3")} role="group" aria-label={name}>
+      <div className={cn(TRACK, columns)} role="group" aria-label={name}>
         {values.map((value) => (
           <Button
             key={value}
@@ -79,10 +81,11 @@ export function QualityRows({ state, engine }: Pick<HudProps, "state" | "engine"
       <KnobTrack
         label="Scale"
         name="Render scale"
+        columns="grid-cols-4"
         values={RENDER_SCALES}
         picked={state.renderScale}
         readout={`${state.pixelRatio}×`}
-        title={(value) => (value === "auto" ? "1.5×, 1.25× or 1× by how busy the GPU is in a match (never above the screen's own)" : `${value} rendered pixels per screen pixel`)}
+        title={(value) => (value === "auto" ? "From 0.25× up to the screen's own (at most 1.5×) by how busy the GPU is in a match" : `${value} rendered pixels per screen pixel per side${Number(value) < 1 ? "; WebGPU upscales it to the screen" : ""}`)}
         text={(value) => (value === "auto" ? "Auto" : `${value}×`)}
         onPick={(value) => {
           engine.current?.setRenderScale(value);

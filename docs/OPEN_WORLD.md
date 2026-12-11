@@ -363,7 +363,7 @@ Per device (desktop or phone, by `deviceClass`):
 
 ||Desktop|Phone|
 |---|---|---|
-|Pixel ratio|Auto rungs 1.5 / 1.25 / 1, capped by the device, governed|the same|
+|Pixel ratio|Auto scans 1.5 (the device's, at most) down to 0.25 by the frame rate it buys, governed|the same|
 |Scene MSAA|unchanged (4 samples at Low and up)|0|
 |Shadow map / box half / reach at Auto|unchanged (1024 / 24 m / 34 m)|512 / 18 m / 28 m|
 |Residents / dummy slots / detail slots|150 / 64 / 12|60 / 20 / 4|
