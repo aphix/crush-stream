@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { MeshPhysicalNodeMaterial, MeshStandardNodeMaterial } from "three/webgpu";
+import { MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, NodeMaterialObserver } from "three/webgpu";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import "../kernel/rapier-node.test-util.ts";
 import { stubBrowser } from "../engine/engine-headless.test-util.ts";
@@ -33,6 +33,11 @@ function layersOf(patch: NodePatch, source: THREE.Material, physical = true): { 
   const layers: Counts = {};
   for (const [key, value] of Object.entries(look)) if (Array.isArray(value) && value.length > 0) layers[key] = value.length;
   return { layers, shared: Object.entries(look.shared).filter(([, term]) => term !== null).map(([key]) => key) };
+}
+
+/** The little of a node builder the observer reads: the material, an empty context and the drawn object. */
+function fakeBuilder(material: THREE.Material): ConstructorParameters<typeof NodeMaterialObserver>[0] {
+  return { material, context: {}, object: new THREE.Mesh() } as never;
 }
 
 let paint: THREE.Material;
@@ -139,5 +144,13 @@ describe("given the car's wheel, fittings, glass and seat-drawn materials", () =
   it("when WebGPU builds a seat draw's node material, then each vertex is placed by its seat's matrix and its normal turned with it", () => {
     const { layers } = layersOf(SEAT_NODE_PATCH, seats.mesh.material as THREE.Material);
     expect([layers.positions, layers.normalLocals, layers.mapColours], "position, normal, tint").toEqual([1, 1, 1]);
+  });
+
+  // mutation: sed -i '/^    observer.hasNode = true;/d' src/game/vehicle/seat-nodes.ts
+  it("when WebGPU builds a seat draw's node material, then its observer refreshes the bindings every frame, so the seat texture's matrices upload", () => {
+    const node = new MeshStandardNodeMaterial();
+    expect(new NodeMaterialObserver(fakeBuilder(node)).hasNode, "control: a plain node material is not refreshed every frame").toBe(false);
+    SEAT_NODE_PATCH.applyTo(node, seats.mesh.material as THREE.Material);
+    expect(node.setupObserver(fakeBuilder(node)).hasNode, "the seat draw's").toBe(true);
   });
 });
