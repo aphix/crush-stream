@@ -5,7 +5,7 @@ import { BOOST_ZOOM_CAP, BOOST_ZOOM_FULL_RADIUS } from "./boost-zoom.ts";
 import { GlErrors } from "./gl-errors.ts";
 import { glRendererOf, type GameRenderer } from "./game-renderer.ts";
 import { notYetOnWebGpu } from "../kernel/renderer-kind.ts";
-import type { GpuFrame } from "./gpu-frame.ts";
+import type { GpuFrame, PostKind } from "./gpu-frame.ts";
 
 /**
  * Cinematic FX quality, cheapest first. `off` and `minimal` render straight to the canvas (no post chain);
@@ -15,6 +15,12 @@ import type { GpuFrame } from "./gpu-frame.ts";
 export type FxTier = "off" | "minimal" | "low" | "high" | "ultra";
 export const FX_TIERS: readonly FxTier[] = ["off", "minimal", "low", "high", "ultra"];
 type PostTier = Exclude<FxTier, "off" | "minimal">;
+
+/** The WebGPU post chain a tier runs: the plain tiers none, low its own, high and ultra the high chain. */
+export function postKindOf(tier: FxTier): PostKind {
+  if (tier === "off" || tier === "minimal") return "none";
+  return tier === "low" ? "low" : "high";
+}
 
 const VERT = /* glsl */ `
 varying vec2 vUv;
@@ -233,6 +239,12 @@ export function describePost(tier: FxTier): string {
 
 /** Look shared by both post tiers (tuned against the studio env at exposure 1.45). `contrast` is the S-curve mix. */
 const GRADE = { bloom: 0.45, threshold: 1.6, scatter: 0.8, vignette: 0.55, saturation: 1.12, contrast: 0.22 };
+
+/**
+ * What the WebGPU post chain (`post-nodes.ts`) takes from the GLSL one: the bloom's soft-knee threshold, the share of the canvas its first mip is (`mip0` of the shared chain: ½, or ¼ at low),
+ * and the boost zoom's taps (a tier with none has no zoom).
+ */
+export const POST_LOOK = { threshold: GRADE.threshold, firstMipShare: { low: 1 / 4, high: 1 / 2 }, zoomTaps: { low: TIER.low.zoomTaps, high: TIER.high.zoomTaps } } as const;
 
 const _size = new THREE.Vector2();
 
@@ -472,8 +484,7 @@ export class PostFX {
   /** `dt`: the frame's wall seconds, for the strengths' ease after a tier switch. */
   render(scene: THREE.Scene, camera: THREE.Camera, dt: number): void {
     if (this.frame !== null) {
-      if (this.tierNow !== "off" && this.tierNow !== "minimal") notYetOnWebGpu("the GLSL post chain (grade, bloom, vignette)");
-      this.frame.draw(scene, camera);
+      this.drawOnWebGpu(this.frame, scene, camera, dt);
       lapPart(PART.main);
       return;
     }
@@ -535,6 +546,36 @@ export class PostFX {
     u.uPhase!.value = (u.uPhase!.value as number + GOLDEN) % 1;
     this.blit(composite, null);
     lapPart(PART.post);
+  }
+
+  /**
+   * The WebGPU frame: the post tiers' strengths ease and drive the composite exactly as the GLSL composite's uniforms do (`render`), and the pipeline draws scene, upscale, bloom and composite
+   * in one go. The cel, halftone and hatch looks have no node form yet.
+   */
+  private drawOnWebGpu(frame: GpuFrame, scene: THREE.Scene, camera: THREE.Camera, dt: number): void {
+    const kind = postKindOf(this.tierNow);
+    frame.setPost(kind);
+    if (kind !== "none") {
+      const spec = kind === "low" ? TIER.low : TIER.high;
+      this.fade = easeFade(this.fade, dt);
+      this.grain += (spec.grain - this.grain) * (1 - Math.exp(-dt * FADE_RATE));
+      const k = this.fade;
+      const drive = frame.drive;
+      drive.bloom = GRADE.bloom * k;
+      drive.vignette = GRADE.vignette * k;
+      drive.saturation = 1 + (GRADE.saturation - 1) * k;
+      drive.contrast = GRADE.contrast * k;
+      drive.grade = k;
+      drive.grain = this.grain;
+      drive.flash = this.flash;
+      drive.punch = this.punch;
+      drive.radial = Math.min(1, Math.max(0, this.radial)) * k * BOOST_ZOOM_CAP;
+      drive.letterbox = this.letterbox;
+      drive.center.copy(this.center);
+      drive.phase = (drive.phase + GOLDEN) % 1;
+      if (this.cel > 0.001 || this.dots > 0.001 || this.hatch > 0.001) notYetOnWebGpu("the cel, halftone and hatch looks");
+    }
+    frame.draw(scene, camera);
   }
 
   dispose(): void {

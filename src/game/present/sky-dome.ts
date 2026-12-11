@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { TIME_OF_DAY, TIMES_OF_DAY, type TimeOfDay } from "../match/types.ts";
 import { loadUprightBitmap } from "./bitmap-loader.ts";
 import type { FxTier } from "./engine-post.ts";
+import { portShader, ShaderPort } from "./shader-port.ts";
 import { PROCEDURAL_LOOKS, PROCEDURAL_SKY_GLSL, SANDBOX_SKY, type SkyStops } from "./sky-procedural.ts";
 
 const BASE = import.meta.env?.BASE_URL ?? "/";
@@ -32,7 +33,7 @@ type SkyLook = {
 };
 
 /** Elevation (rad) of the plain gradient's middle stop (20°). */
-const MID_ELEVATION = 0.35;
+export const MID_ELEVATION = 0.35;
 
 /**
  * Read off the strips (the generator and the reader were throwaway scripts; these are what they measured). Day is five gpt-image-1
@@ -119,7 +120,10 @@ export type SkyDrawn = (typeof SKY_DRAWN)[keyof typeof SKY_DRAWN];
 const TIME_WRAP_S = 3600;
 
 /** Clip-space depth of the dome, as a share of w: past every surface the far plane keeps (the backdrop's, nearer, draws over it). */
-const FAR_DEPTH = 0.9999995;
+export const FAR_DEPTH = 0.9999995;
+
+/** The dome's WebGPU form (`sky-nodes.ts`): the same sky as nodes, reading this material's uniforms. */
+export const SKY_DOME_PORT = new ShaderPort("sky-dome");
 
 const VERT = /* glsl */ `
 varying vec3 vDir;
@@ -195,7 +199,7 @@ export class SkyDome {
   private readonly discTint = new THREE.Vector3();
 
   constructor() {
-    this.mat = new THREE.ShaderMaterial({
+    this.mat = portShader(new THREE.ShaderMaterial({
       vertexShader: VERT,
       fragmentShader: FRAG,
       uniforms: {
@@ -224,7 +228,7 @@ export class SkyDome {
       side: THREE.BackSide,
       fog: false,
       toneMapped: false,
-    });
+    }), SKY_DOME_PORT);
     this.mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), this.mat);
     this.mesh.name = "sky-dome";
     // A unit sphere at the origin that the shader carries to the sky: never culled, never hit, last of the opaque draws.

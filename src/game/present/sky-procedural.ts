@@ -27,17 +27,17 @@ export const SANDBOX_SKY: Record<"day" | "night", SkyStops & ProceduralLook> = {
 };
 
 /** The disc's angular radius (rad): 6x the real sun's, about the size of the strip's disc. */
-const SUN_RADIUS = 0.03;
+export const SUN_RADIUS = 0.03;
 /** The disc's brightness over its tint, drawn over the sky under it: under the 1.6 bloom threshold at the post tiers (the dome writes linear into the HDR target). */
-const SUN_DISC = 1.4;
+export const SUN_DISC = 1.4;
 /** The glow round the disc over its tint: starting value, tuned from shots. */
-const SUN_GLOW = 0.35;
+export const SUN_GLOW = 0.35;
 /** Cloud-plane units per unit of a view ray's run over its rise: starting value, tuned from shots. */
-const CLOUD_SCALE = 1.3;
+export const CLOUD_SCALE = 1.3;
 /** The clouds' drift (cloud-plane units/s): slow enough to read as weather, not wind. */
-const CLOUD_DRIFT = [0.004, 0.0015] as const;
+export const CLOUD_DRIFT = [0.004, 0.0015] as const;
 /** Star cells per unit of direction: about 0.6° each. */
-const STAR_CELLS = 90;
+export const STAR_CELLS = 90;
 
 /** The procedural sky's uniforms and `proceduralSky(d, el)`, spliced into the dome's fragment shader before `main` (it reads the gradient's uniforms). */
 export const PROCEDURAL_SKY_GLSL = /* glsl */ `

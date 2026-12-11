@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { KonamiCode } from "./konami.ts";
 import { generalizeFields } from "../kernel/scalar.ts";
-import { notYetOnWebGpu } from "../kernel/renderer-kind.ts";
+import { loadStudioEnvGpu } from "./engine-renderer.ts";
 import { glRendererOf, type GameRenderer } from "../present/game-renderer.ts";
 import type { WebGpuBoot } from "../present/gpu-frame.ts";
 import { DeformableCar } from "../vehicle/car.ts";
@@ -979,11 +979,8 @@ export abstract class EngineCore {
   /** The studio environment (public/env-studio.hdr, RGBE) prefiltered to PMREM at boot. Settles once attached or failed. */
   protected async attachStudioEnv(): Promise<void> {
     const glRenderer = glRendererOf(this.renderer);
-    if (glRenderer === null) {
-      notYetOnWebGpu("the studio environment map");
-      return;
-    }
-    const env = await loadHdrEnv(glRenderer, STUDIO_ENV_URL, () => !this.disposed);
+    const stillWanted = (): boolean => !this.disposed;
+    const env = this.webgpu !== null ? await loadStudioEnvGpu(this.webgpu, stillWanted) : glRenderer === null ? null : await loadHdrEnv(glRenderer, STUDIO_ENV_URL, stillWanted);
     if (!env) return;
     this.scene.environment = env;
     this.scene.environmentIntensity = this.stage.envIntensity;

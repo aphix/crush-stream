@@ -1,31 +1,51 @@
 import * as THREE from "three";
-import { bool, pass } from "three/tsl";
-import { NodeMaterial, RenderPipeline, WebGPUBackend, WebGPURenderer } from "three/webgpu";
-import { upscaleScene } from "@pmndrs/upscaler";
+import { bool, mrt, output, pass } from "three/tsl";
+import { NodeMaterial, RenderPipeline, WebGPUBackend, WebGPURenderer, type Node } from "three/webgpu";
+import { upscale } from "@pmndrs/upscaler";
 import { GPU_POWER_PREFERENCE, notYetOnWebGpu, UPSCALE_OFF } from "../kernel/renderer-kind.ts";
 import { provideSurfaceNodes } from "../vehicle/material-class-nodes.ts";
 import { applyNodePatches, hasUnportedHook } from "../vehicle/material-seam.ts";
 import { provideCardboardNodes } from "./cardboard-nodes.ts";
-import { GpuFrame, type FramePipeline, type GpuDevice, type WebGpuBoot } from "./gpu-frame.ts";
+import { GpuFrame, type FramePipeline, type GpuDevice, type PostDrive, type PostKind, type WebGpuBoot } from "./gpu-frame.ts";
+import { composeFrame } from "./post-nodes.ts";
+import { nodeFormOf } from "./shader-port.ts";
+import { provideSkyNodes } from "./sky-nodes.ts";
+import { budgetedVelocity, budgetVelocityAttributes } from "./velocity-nodes.ts";
 
 /** What the WebGL renderer is given (`makeRenderer`): the clear colour, ACES at the game's exposure, PCF shadows. */
 const CLEAR_COLOR = 0x12141a;
 const TONE_MAPPING_EXPOSURE = 1.45;
 
-/** The frame at `ratio`: the scene pass alone at 1, else the scene drawn at 1/ratio of the canvas and reconstructed to it by the upscaler. */
-function makeFramePipeline(renderer: WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, ratio: number): FramePipeline {
+/**
+ * The frame at `ratio` with the post chain `kind`: the scene pass alone at 1, else the scene drawn at 1/ratio of the canvas and reconstructed to it by the upscaler (the velocity it
+ * writes is `budgetedVelocity`). The post chain, when there is one, takes bloom and the boost's taps from the render-resolution scene and everything else from the upscaled colour.
+ */
+function makeFramePipeline(renderer: WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, ratio: number, kind: PostKind, drive: PostDrive): FramePipeline {
   const pipeline = new RenderPipeline(renderer);
-  if (ratio <= UPSCALE_OFF) {
-    pipeline.outputNode = pass(scene, camera);
-    return { render: () => pipeline.render(), dispose: () => pipeline.dispose() };
+  const scenePass = pass(scene, camera);
+  const sceneColour = scenePass.getTextureNode("output");
+  const disposers: (() => void)[] = [() => scenePass.dispose()];
+  let colour: Node<"vec4"> = scenePass;
+  if (ratio > UPSCALE_OFF) {
+    const velocity = budgetedVelocity();
+    scenePass.setMRT(mrt({ output, velocity }));
+    scenePass.setResolutionScale(1 / ratio);
+    const upscaled = upscale(sceneColour, scenePass.getTextureNode("depth"), scenePass.getTextureNode("velocity"), camera, { velocityNode: velocity });
+    disposers.push(() => upscaled.dispose());
+    colour = upscaled;
   }
-  const upscaled = upscaleScene(scene, camera, { ratio });
-  pipeline.outputNode = upscaled;
+  if (kind === "none") pipeline.outputNode = colour;
+  else {
+    const post = composeFrame({ colour, scene: sceneColour, kind, drive }, renderer.toneMapping, renderer.outputColorSpace);
+    pipeline.outputColorTransform = false;
+    pipeline.outputNode = post.output;
+    disposers.push(post.dispose);
+  }
   return {
     render: () => pipeline.render(),
     dispose: () => {
       pipeline.dispose();
-      upscaled.dispose();
+      for (const dispose of disposers) dispose();
     },
   };
 }
@@ -43,11 +63,13 @@ type MaterialLibrary = { fromMaterial(material: THREE.Material): THREE.Material 
 
 /**
  * Makes every node material three builds from a game material wear that material's node patches (`patchMaterial`), says once of each GLSL
- * hook with no node form that it does nothing, and gives a material with no node form (`ShaderMaterial`) one that draws nothing, in place of three's error on every build.
+ * hook with no node form that it does nothing, gives a `ShaderMaterial` that has a port (`portShader`) its node material, and one that has none a material that draws nothing, in place of three's error on every build.
  */
 export function installNodePatches(library: MaterialLibrary): void {
   const stock = library.fromMaterial.bind(library);
   library.fromMaterial = (material) => {
+    const ported = nodeFormOf(material);
+    if (ported !== null) return ported;
     const built = stock(material);
     if (built === null) return discardingNodeMaterial(material);
     if (built !== material && built instanceof NodeMaterial) {
@@ -74,6 +96,8 @@ export async function bootWebGpu(canvas: HTMLCanvasElement, gpu: GpuDevice): Pro
   renderer.shadowMap.type = THREE.PCFShadowMap;
   provideSurfaceNodes();
   provideCardboardNodes();
+  provideSkyNodes();
   installNodePatches(renderer.library);
-  return { renderer, frame: new GpuFrame((scene, camera, ratio) => makeFramePipeline(renderer, scene, camera, ratio)), adapterName: gpu.name };
+  budgetVelocityAttributes(renderer);
+  return { renderer, frame: new GpuFrame((scene, camera, ratio, kind, drive) => makeFramePipeline(renderer, scene, camera, ratio, kind, drive)), adapterName: gpu.name };
 }

@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { detCos, detSin } from "../kernel/physics-core.js";
 import type { TrackJson } from "../world/track-schema.ts";
 import { mulberry32 } from "../world/placements.ts";
+import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
 
 /**
  * A picture on the sky (`environment.backdrop`): a panel of the sky sphere round the camera, `PANEL.half` (rad) either side of
@@ -18,7 +19,10 @@ const CANVAS = { w: 1024, h: 640 };
 /** The cloud's size against the angles `paintMushroomCloud` lays it out in: its crown under the top of the race camera's view. */
 const CLOUD_SCALE = 0.65;
 /** Clip-space depth the panel is drawn at, as a share of w: past every surface the far plane keeps. */
-const FAR_DEPTH = 0.999999;
+export const FAR_DEPTH = 0.999999;
+
+/** The panel's WebGPU form (`sky-nodes.ts`): the same vertex placement at infinity as nodes. */
+export const BACKDROP_NODE_PATCH = new NodePatch("sky-backdrop");
 
 export type Backdrop = NonNullable<TrackJson["environment"]["backdrop"]>;
 
@@ -62,14 +66,16 @@ export function backdropMesh(spec: Backdrop): THREE.Mesh {
   map.premultiplyAlpha = true;
   map.anisotropy = 4;
   // A panel seen from inside the sky sphere shows one face to a pixel: three's back-then-front two-pass draw of a see-through double-sided material only bumped its version twice a frame.
-  const mat = new THREE.MeshBasicMaterial({ map, transparent: true, premultipliedAlpha: true, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide, forceSinglePass: true });
-  mat.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader.replace(
-      "#include <project_vertex>",
-      `vec4 mvPosition = vec4( mat3( viewMatrix ) * transformed, 1.0 );\ngl_Position = projectionMatrix * mvPosition;\ngl_Position.z = gl_Position.w * ${FAR_DEPTH};`,
-    );
-  };
-  mat.customProgramCacheKey = () => "sky-backdrop";
+  const mat = patchMaterial(new THREE.MeshBasicMaterial({ map, transparent: true, premultipliedAlpha: true, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide, forceSinglePass: true }), {
+    glsl: (shader) => {
+      shader.vertexShader = shader.vertexShader.replace(
+        "#include <project_vertex>",
+        `vec4 mvPosition = vec4( mat3( viewMatrix ) * transformed, 1.0 );\ngl_Position = projectionMatrix * mvPosition;\ngl_Position.z = gl_Position.w * ${FAR_DEPTH};`,
+      );
+    },
+    key: () => "sky-backdrop",
+    node: BACKDROP_NODE_PATCH,
+  });
   const mesh = new THREE.Mesh(backdropGeometry(spec.bearing), mat);
   mesh.name = `backdrop:${spec.kind}`;
   // Its geometry is a unit patch at the origin that the shader carries to the sky: never culled, never hit.

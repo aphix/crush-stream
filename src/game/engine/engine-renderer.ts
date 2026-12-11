@@ -78,3 +78,9 @@ export async function openWebGpu(canvas: HTMLCanvasElement, search: string): Pro
   const lazy: { bootWebGpu: typeof bootWebGpu } = await import("../present/webgpu-boot.ts");
   return lazy.bootWebGpu(canvas, gpu);
 }
+
+/** The studio environment prefiltered by the WebGPU renderer's PMREM generator (`loadHdrEnvGpu`), loaded with the WebGPU code only for a page that asked for it. */
+export async function loadStudioEnvGpu(gpu: WebGpuBoot, stillWanted: () => boolean): Promise<THREE.Texture | null> {
+  const lazy = await import("../present/look-env-gpu.ts");
+  return lazy.loadHdrEnvGpu(gpu.renderer, stillWanted);
+}
