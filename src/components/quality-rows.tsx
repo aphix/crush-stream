@@ -1,8 +1,8 @@
 import type { HudProps } from "@/components/hud";
-import { ChangedDot, SEGMENT, TRACK } from "@/components/hud-controls";
+import { ChangedDot, RangeRow, SEGMENT, TRACK } from "@/components/hud-controls";
 import { Button } from "@/components/ui/button";
 import { useQualityPrefs } from "@/components/use-quality";
-import { DRAW_DISTANCES, RENDER_SCALES, SHADOW_QUALITIES, type DrawDistance, type ShadowQuality } from "@/game/present/player-quality";
+import { DRAW_DISTANCES, RENDER_SCALES, SHADOW_QUALITIES, type DrawDistance, type RenderScale, type ShadowQuality } from "@/game/present/player-quality";
 import { cn } from "@/lib/utils";
 
 /** What each Draw distance and Shadows pick does, for the button's hover title. */
@@ -16,6 +16,14 @@ const SHADOW_TITLE: Record<ShadowQuality, string> = {
   high: "2048² over 72 m",
   max: "4096² over 96 m",
 };
+/** Scale's numeric rungs: the slider's stops (Auto is the button beside it). */
+const SCALE_STOPS = RENDER_SCALES.filter((s): s is Exclude<RenderScale, "auto"> => s !== "auto");
+/** The stop nearest a pixel ratio: where the slider sits while Auto holds the scale. */
+function nearestStop(ratio: number): number {
+  let best = 0;
+  for (let i = 1; i < SCALE_STOPS.length; i++) if (Math.abs(Number(SCALE_STOPS[i]) - ratio) < Math.abs(Number(SCALE_STOPS[best]) - ratio)) best = i;
+  return best;
+}
 
 interface KnobTrackProps<T extends string> {
   /** The row's label, and the track's name (its group's and each button's aria-label prefix). */
@@ -78,20 +86,39 @@ export function QualityRows({ state, engine }: Pick<HudProps, "state" | "engine"
           quality.setDraw(value);
         }}
       />
-      <KnobTrack
-        label="Scale"
-        name="Render scale"
-        columns="grid-cols-4"
-        values={RENDER_SCALES}
-        picked={state.renderScale}
-        readout={`${state.pixelRatio}×`}
-        title={(value) => (value === "auto" ? "From 0.25× up to the screen's own (at most 1.5×) by how busy the GPU is in a match" : `${value} rendered pixels per screen pixel per side${Number(value) < 1 ? "; WebGPU upscales it to the screen" : ""}`)}
-        text={(value) => (value === "auto" ? "Auto" : `${value}×`)}
-        onPick={(value) => {
-          engine.current?.setRenderScale(value);
-          quality.setScale(value);
-        }}
-      />
+      <div className="flex items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <RangeRow
+            label="Scale"
+            changed={state.renderScale !== "auto"}
+            name="Render scale"
+            title="Rendered pixels per screen pixel per side; under 1× WebGPU upscales the scene to the screen"
+            value={state.renderScale === "auto" ? nearestStop(state.pixelRatio) : SCALE_STOPS.indexOf(state.renderScale)}
+            min={0}
+            max={SCALE_STOPS.length - 1}
+            step={1}
+            shown={`${state.pixelRatio}×`}
+            onValue={(i) => {
+              const value = SCALE_STOPS[i]!;
+              engine.current?.setRenderScale(value);
+              quality.setScale(value);
+            }}
+          />
+        </div>
+        <Button
+          className="h-11 shrink-0 px-2 text-xs pointer-fine:h-8"
+          variant={state.renderScale === "auto" ? "default" : "ghost"}
+          aria-pressed={state.renderScale === "auto"}
+          aria-label="Render scale automatic"
+          title="From 0.25× up to the screen's own (at most 1.5×) by how busy the GPU is in a match"
+          onClick={() => {
+            engine.current?.setRenderScale("auto");
+            quality.setScale("auto");
+          }}
+        >
+          Auto
+        </Button>
+      </div>
       <KnobTrack
         label="Shadow"
         name="Shadow quality"
