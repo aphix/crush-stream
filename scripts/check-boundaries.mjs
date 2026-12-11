@@ -126,7 +126,7 @@ const HOT = {
   "src/game/match/derby.ts": ["step", "think", "consumeBoosts", "snapshotAiCar", "leader"],
   "src/game/match/session.ts": ["step", "stepCar", "gates", "reroute", "measure", "stretch", "drafting", "busting", "settle", "deadline"],
   "src/game/ai/derby-ai.ts": ["think"],
-  "src/game/ai/race-ai.ts": ["think", "plan", "line", "crowded", "pickRoute", "upcoming", "pointAhead", "charge"],
+  "src/game/ai/race-ai.ts": ["think", "plan", "line", "crowded", "pickRoute", "upcoming", "pointAhead", "charge", "rivalCrossCap", "crossCapFor"],
   "src/game/ai/contact-guard.ts": ["guardContact", "otherSlot"],
   "src/game/ai/traffic.ts": ["think"],
   "src/game/ai/police.ts": ["drive"],

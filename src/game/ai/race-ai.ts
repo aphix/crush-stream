@@ -113,6 +113,10 @@ const CROSS_SIN = 0.5;
 const CROSS_CLEAR = 4.5;
 /** Seconds kept between a crossing car leaving the crossing and our nose reaching it, and the other way round. */
 const CROSS_MARGIN_S = 0.5;
+/** Seconds ahead a racer weighs a rival heading for the same crossing of the loop with itself (a figure-8's X), the arc between two points of the loop that count as one crossing, and the height they may differ by. */
+const CROSS_LOOK_S = 3;
+const CROSS_APART = 40;
+const CROSS_LEVEL = 1;
 /** Round a blind stretch of a road with oncoming loop traffic the line keeps to its own half, this far (m) off the centre: our half width and half a metre (a pursuit chord cuts a corner up to 1.2 m inside its lane, so the oncoming lane's edge is no margin). */
 const ONCOMING_KEEP = 1.5;
 /** Cars ahead (and this far behind the nose, m) a plan weighs as holding a lane, at most; a lane is held by one within this far (m) beyond the car being passed. */
@@ -134,10 +138,22 @@ const PIT_FIGHT = 0.3;
 const PIT_OFFSET = 1;
 /** A car with a racer this near (m) when its shortcut coin is tossed stays on the loop. */
 const MOUTH_GAP = 12;
+/** A racer that many seconds of the car's own speed behind it, or abreast, cannot stop for a car that brakes and turns into a mouth. */
+const MOUTH_TAIL_S = 1;
+/** ... if it is within this far (m) across the car's line. */
+const MOUTH_SIDE = 8;
+/** Within this far (m) of a mouth the car is already braking for it, from the speeds a racer comes to one at, so the tail check holds from here. */
+const MOUTH_BRAKE_M = 90;
 /** Cars this near lengthwise (m, centre to centre) still overlap each other's flanks: their lanes stay a car width apart. */
 const ABREAST = 6.5;
 /** Least closing speed (m/s) while going round a car, so the pass never stalls behind a parked one. */
 const PASS_CREEP = 2;
+/** Closing speed (m/s) under which a car ahead is not being caught: a pass of it has all the time it needs. */
+const CLOSING_MIN = 0.5;
+/** Cost (m of lane) of a pass line on the other side of a rival from the lane the car is in: a side once taken is kept, not swapped as the rival's lane moves. */
+const SIDE_SWITCH_COST = 3;
+/** The share of the time to reach a rival that a lane change across its lane may take before the side the car is on is kept (`SIDE_SWITCH_COST`). */
+const SWITCH_TIGHT = 0.5;
 /** Lateral room (m) a crossing's other arm gives past the road's edge lanes: a wreck's clearance and a hand's breadth beyond the strand's edge. */
 const CROSS_ROOM = 4.8;
 /** A driver fights only above this speed (m/s), against a rival doing at least 0.6 of it. */
@@ -209,6 +225,27 @@ type RaceAiState = {
   finishTime?: number | null;
 };
 
+/** Arc lengths (m) of the loop's two arms at each place it crosses itself on one level at a real angle, two a crossing: [armA, armB, ...]. */
+function crossingsOf(path: TrackPath): Float64Array {
+  const arms: number[] = [];
+  const n = path.count;
+  const ds = path.length / n;
+  const apart = Math.ceil(CROSS_APART / ds);
+  const reach = path.maxSegment * path.maxSegment;
+  for (let a = 0; a < n; a++) {
+    for (let b = a + apart; b < n; b++) {
+      if (n - (b - a) < apart) break;
+      const dx = path.x[a]! - path.x[b]!;
+      const dz = path.z[a]! - path.z[b]!;
+      if (dx * dx + dz * dz > reach || Math.abs(path.y[a]! - path.y[b]!) > CROSS_LEVEL || Math.abs(path.tx[a]! * path.tz[b]! - path.tz[a]! * path.tx[b]!) < CROSS_SIN) continue;
+      let known = false;
+      for (let k = 0; k < arms.length; k += 2) known ||= Math.abs(arms[k]! - a * ds) < CROSS_APART / 4 && Math.abs(arms[k + 1]! - b * ds) < CROSS_APART / 4;
+      if (!known) arms.push(a * ds, b * ds);
+    }
+  }
+  return Float64Array.from(arms);
+}
+
 /**
  * Racing driver for one course, memory per car id. Built on `DerbyBrain`'s personality hash, `AiCar` snapshots and unstick idea:
  *  L0 unstick: throttle held without motion → reverse with the nose swinging toward the line
@@ -244,6 +281,10 @@ export class RaceBrain {
   private readonly seg = new Int32Array(MAX_CARS);
   /** Per car: the main-loop sample a respawn put it on (−1 none): the first projection starts there, so a spot beside a crossing keeps its own strand. */
   private readonly spotSeg = new Int32Array(MAX_CARS).fill(-1);
+  /** Per car: its arc length (m) on the main loop as of its last think. */
+  private readonly mainS = new Float64Array(MAX_CARS);
+  /** The loop's crossings with itself (`crossingsOf`). */
+  private readonly crossS: Float64Array;
   private readonly route = new Int16Array(MAX_CARS);
   private readonly routeSeg = new Int32Array(MAX_CARS);
   /** Last `lap * 8 + shortcut` the shortcut coin was tossed for. */
@@ -401,6 +442,7 @@ export class RaceBrain {
     this.shaken.fill(1);
     for (let i = 0; i < MAX_CARS; i++) this.traits.push(personality(i));
     const junctions = junctionsOf(track);
+    this.crossS = crossingsOf(track.path);
     this.mouthS = junctions.map((j) => j.mouthS);
     this.exitS = junctions.map((j) => j.exitS);
     this.mouthYaw = junctions.map((j) => j.mouthYaw);
@@ -575,6 +617,7 @@ export class RaceBrain {
     const main = projectPath(this.track.path, self.x, self.z, fresh ? this.spotSeg[i]! : this.seg[i]!, this.mainProj);
     this.spotSeg[i] = -1;
     this.seg[i] = main.k;
+    this.mainS[i] = main.s;
     if (fresh) this.lane[i] = clamp(main.lateral, -half[main.k]!, half[main.k]!);
     this.args[ARG_MAIN_S_IDX] = main.s;
   }
@@ -630,12 +673,13 @@ export class RaceBrain {
     this.nudge = false;
     this.evading = false;
     const wanted = this.line(self, this.traits[i]!, others);
+    if (this.routeNow < 0 && this.crossS.length > 0) this.rivalCrossCap(i, others, (this.along + Math.max(this.along, this.planTarget[i]!)) / 2);
     if (this.crossCap < Infinity) this.follow = Math.min(Number.isNaN(this.follow) ? Infinity : this.follow, this.crossCap + 0.5);
     this.planWant[i] = this.routeNow < 0 ? wanted : 0;
     this.planRate[i] = this.nudge && !this.passing ? SHOVE_LAT : LANE_RATE * (1 + this.swerve);
     const clear = this.openRoad(i, self, others);
     this.busy[i] = clear ? 0 : 1;
-    this.aimAtMouth(i, self, race);
+    this.aimAtMouth(i, self, others, race);
     this.planSpeed(i, clear);
     this.planChase[i] = this.chase;
     this.planFollow[i] = this.follow;
@@ -649,14 +693,14 @@ export class RaceBrain {
    * Onto a shortcut, until a look-ahead into it: the turn still to make onto its heading, from the car's heading and (short of the mouth,
    * `lead` m on) from the run in to the mouth. On the loop: the next mouth this lap's coin will take, planned before the coin is tossed.
    */
-  private aimAtMouth(i: number, self: AiCar, race: RaceAiState): void {
+  private aimAtMouth(i: number, self: AiCar, others: readonly AiCar[], race: RaceAiState): void {
     const route = this.routeNow;
     const path = this.path;
     this.entry = route;
     this.lead = this.early ? this.toMouth : 0;
     this.turnIn = route >= 0 && this.proj.s < LOOK ? Math.abs(wrapPi(this.mouthYaw[route]! - self.yaw)) : 0;
     if (this.early) this.turnIn = Math.max(this.turnIn, Math.abs(wrapPi(this.mouthYaw[route]! - detAtan2(path.x[0]! - self.x, path.z[0]! - self.z))));
-    if (route < 0) this.upcoming(i, race);
+    if (route < 0) this.upcoming(i, self, others, race);
   }
 
   /** The plan's speed targets: the road's, and (with meter in the bottle and nothing in the way) the one at the boosted top. */
@@ -878,11 +922,19 @@ export class RaceBrain {
     }
   }
 
-  /** A racer already on shortcut `k` within `MOUTH_GAP` m of `self`: the narrow mouth takes one car at a time, the next stays on the loop. */
+  /** A racer within `MOUTH_GAP` m of `self` (the narrow mouth takes one car at a time), or close behind or abreast of it: braking and turning into the mouth would cut across it. */
   private crowded(k: number, self: AiCar, others: readonly AiCar[]): boolean {
+    const fx = detSin(self.yaw);
+    const fz = detCos(self.yaw);
+    const tail = hypot2(self.vx, self.vz) * MOUTH_TAIL_S;
     for (let n = 0; n < others.length; n++) {
       const o = others[n]!;
-      if (o.id !== self.id && o.id < this.racers && hypot2(o.x - self.x, o.z - self.z) < MOUTH_GAP) return true;
+      if (o.id === self.id || o.id >= this.racers) continue;
+      const dx = o.x - self.x;
+      const dz = o.z - self.z;
+      if (hypot2(dx, dz) < MOUTH_GAP) return true;
+      const ahead = dx * fx + dz * fz;
+      if (ahead < NOSE_GAP && ahead > -tail && Math.abs(dx * fz - dz * fx) < MOUTH_SIDE) return true;
     }
     return false;
   }
@@ -892,8 +944,8 @@ export class RaceBrain {
     return hash01(i * 31 + lap, 13 + k) < 0.3 + 0.4 * this.aggression[i]!;
   }
 
-  /** Before the coin is tossed (just past a shortcut's from-gate, as little as 10 m short of its mouth): the next mouth this lap's coin will take, as `entry`, `lead` and `turnIn`. */
-  private upcoming(i: number, race: RaceAiState): void {
+  /** Before the coin is tossed (just past a shortcut's from-gate, as little as 10 m short of its mouth): the next mouth this lap's coin will take, as `entry`, `lead` and `turnIn`; a mouth a racer is close behind the car for is given up (its coin is spent) once braking for it begins. */
+  private upcoming(i: number, self: AiCar, others: readonly AiCar[], race: RaceAiState): void {
     const mainS = this.args[ARG_MAIN_S_IDX]!;
     const tr = this.track;
     const n = tr.gates.length;
@@ -905,6 +957,10 @@ export class RaceBrain {
       // A from-gate on the line is crossed into the next lap, so the coin is tossed for that lap.
       const lap = from === 0 && race.next === 0 ? race.lap + 1 : race.lap;
       if (ahead < 0 || this.tossed[i] === lap * 8 + k || !this.takes(i, lap, k)) continue;
+      if (ahead < MOUTH_BRAKE_M && this.crowded(k, self, others)) {
+        this.tossed[i] = lap * 8 + k;
+        continue;
+      }
       this.entry = k;
       this.lead = ahead;
       this.turnIn = this.mouthTurn[k]!;
@@ -1031,9 +1087,37 @@ export class RaceBrain {
     const t = (dx * gz - dz * gx) / sin;
     const u = (dx * fz - dz * fx) / sin;
     if (t <= CROSS_CLEAR || t > look + CROSS_CLEAR || u < -CROSS_CLEAR) return Infinity;
+    return this.crossCapFor(self.id, t, u, go, oAlong);
+  }
+
+  /** The speed that reaches a crossing `t` m on only after a car `u` m short of it at `oAlong` m/s has cleared it; Infinity when we clear it first with time to spare at `go` m/s. */
+  private crossCapFor(i: number, t: number, u: number, go: number, oAlong: number): number {
     const itLeaves = (u + CROSS_CLEAR) / oAlong + CROSS_MARGIN_S;
-    if ((t + CROSS_CLEAR) / go + CROSS_MARGIN_S * (1 - this.risk[self.id]!) < (u - CROSS_CLEAR) / oAlong) return Infinity;
+    if ((t + CROSS_CLEAR) / go + CROSS_MARGIN_S * (1 - this.risk[i]!) < (u - CROSS_CLEAR) / oAlong) return Infinity;
     return (t - CROSS_CLEAR) / itLeaves;
+  }
+
+  /** Lowers this call's `crossCap` for a crossing of the loop with itself that a rival racer on the other arm reaches first: the later one yields, the higher id on a tie. Rivals on a shortcut or not yet thinking are not weighed. */
+  private rivalCrossCap(i: number, others: readonly AiCar[], go: number): void {
+    const length = this.track.path.length;
+    const s = this.mainS[i]!;
+    for (let c = 0; c < this.crossS.length; c++) {
+      const t = (((this.crossS[c]! - s) % length) + length) % length;
+      if (go < 1 || t <= CROSS_CLEAR || t > go * CROSS_LOOK_S) continue;
+      for (let n = 0; n < others.length; n++) {
+        const o = others[n]!;
+        const speed = hypot2(o.vx, o.vz);
+        if (o.id === i || o.id >= this.racers || !o.alive || speed < CRAWL || this.seg[o.id]! < 0 || this.route[o.id]! >= 0) continue;
+        let u = (((this.crossS[c ^ 1]! - this.mainS[o.id]!) % length) + length) % length;
+        if (u > length / 2) u -= length;
+        if (u < -CROSS_CLEAR || u > speed * CROSS_LOOK_S + CROSS_CLEAR) continue;
+        const mine = t / go;
+        const its = Math.max(u, 0) / speed;
+        if (mine < its || (mine === its && i < o.id)) continue;
+        const cap = this.crossCapFor(i, t, u, go, speed);
+        if (cap < go) this.crossCap = Math.min(this.crossCap, cap);
+      }
+    }
   }
 
   /** How many cars other than `blocker` hold `lane` (m): this call's cars ahead, up to `HELD_BEYOND` past the blocker, within a lane width of it. With `mark` it spares the traffic cars among them from the contact guard (`hit`): the racer pushes through them (a rival is always the guard's business). */
@@ -1222,6 +1306,10 @@ export class RaceBrain {
         this.cand[n++] = this.nearLat[k]! - FLANK_GAP;
         this.cand[n++] = this.nearLat[k]! + FLANK_GAP;
       }
+      // A rival is not crossed in front of: the line on a side is dropped when the lane change to that side's edge of its lane cannot finish before the car reaches it.
+      const rivalBlocks = blocker < this.racers;
+      const closeIn = driveAlong - blockerAlong;
+      const reach = closeIn > CLOSING_MIN ? Math.max(0, blockerAhead - NOSE_GAP) / closeIn : Infinity;
       // Fewest holders first (none: free), then nearest the wanted line. A lane the blocker itself holds is no side at all.
       let best = Number.NaN;
       let bestHeld = Infinity;
@@ -1229,9 +1317,15 @@ export class RaceBrain {
       for (let k = 0; k < n; k++) {
         const c = clamp(this.cand[k]!, -room, room);
         if (Math.abs(c - oLat) < LINE_W + 0.4) continue;
+        const side = c > oLat ? 1 : -1;
+        // Seconds the lane change to this side's edge of the rival's lane takes; a side that cannot finish before the car reaches the rival is dropped.
+        const swing = (side * (oLat + side * (LINE_W + 0.4) - lat)) / LANE_RATE;
+        if (rivalBlocks && swing > reach) continue;
         const held = this.laneHeld(c, blocker, blockerAhead);
         // Met head-on, or on a car stopped or crawling (it closes at our whole speed, or most of it): round it on the side with more road beside it. The planned lane is no guide here: it carries the yield nudge for a faster car behind.
-        const cost = Math.abs(c - want) + (blockerAlong < CRAWL && c > oLat !== oLat <= 0 ? 100 : 0);
+        // The side a car is on is kept (`SIDE_SWITCH_COST`) only where crossing takes over `SWITCH_TIGHT` of the time to reach the rival: with room to spare, the planned side wins.
+        const keepSide = rivalBlocks && swing > reach * SWITCH_TIGHT && (c - oLat) * (this.lane[i]! - oLat) < 0;
+        const cost = Math.abs(c - want) + (blockerAlong < CRAWL && c > oLat !== oLat <= 0 ? 100 : 0) + (keepSide ? SIDE_SWITCH_COST : 0);
         if (held < bestHeld || (held === bestHeld && cost < bestCost)) {
           best = c;
           bestHeld = held;
@@ -1244,7 +1338,7 @@ export class RaceBrain {
         // Every line held: the biggest gap (owner: "gas it towards the biggest gap, preferably in the right direction"), pushing through the
         // traffic that holds it (spared from the guard); a rival is still the guard's business.
         if (bestHeld > 0) {
-          best = this.biggestGap(n, oLat, blocker, blockerAhead, room, want, blockerAlong < CRAWL);
+          best = this.biggestGap(n, oLat, blocker, blockerAhead, room, want, blockerAlong < CRAWL, lat, rivalBlocks ? reach : Infinity);
           this.laneHeld(best, blocker, blockerAhead, true);
         }
         want = best;
@@ -1258,9 +1352,10 @@ export class RaceBrain {
   /**
    * Of the lane candidates (`cand`, `n` of them) and the midpoint between every two cars in the blocker's window, the line farthest
    * from every car (the biggest gap), none within a lane of the blocker at `oLat`; ties to the one nearest `want`, on the side
-   * with more road beside a stopped or oncoming blocker (`aside`). One candidate always qualifies: the caller's pick did.
+   * with more road beside a stopped or oncoming blocker (`aside`); a line the car at `lat` cannot reach across the blocker's lane within
+   * `reach` seconds is skipped, as the caller skips it (`reach` Infinity: no rival to cross in front of). One candidate always qualifies: the caller's pick did.
    */
-  private biggestGap(n: number, oLat: number, blocker: number, blockerAhead: number, room: number, want: number, aside: boolean): number {
+  private biggestGap(n: number, oLat: number, blocker: number, blockerAhead: number, room: number, want: number, aside: boolean, lat: number, reach: number): number {
     let best = Number.NaN;
     let bestClear = -1;
     let bestCost = Infinity;
@@ -1272,6 +1367,8 @@ export class RaceBrain {
         const c = clamp(k < 0 ? this.cand[n + k]! : (this.nearLat[k]! + this.nearLat[j]!) / 2, -room, room);
         let clear = Math.abs(c - oLat);
         if (clear < LINE_W + 0.4) continue;
+        const side = c > oLat ? 1 : -1;
+        if ((side * (oLat + side * (LINE_W + 0.4) - lat)) / LANE_RATE > reach) continue;
         for (let m = 0; m < this.nearCount; m++) {
           if (this.nearId[m] === blocker || this.nearAhead[m]! >= blockerAhead + HELD_BEYOND) continue;
           clear = Math.min(clear, Math.abs(c - this.nearLat[m]!));
