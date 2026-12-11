@@ -31,7 +31,6 @@ function compositeFragment(kind: Exclude<PostKind, "none">, toneMapping: THREE.T
 const zoomTapsIn = (fragment: string): number => fragment.match(/zoomSum = \( zoomSum \+/g)?.length ?? 0;
 
 describe("given the post chain's strengths", () => {
-  // mutation: sed -i 's/vignette: driven(() => drive.vignette),/vignette: driven(() => drive.bloom),/' src/game/present/post-nodes.ts
   it("when each of the drive's numbers is written and the pipeline updates the nodes, then every node holds its own number", () => {
     const drive = new PostDrive();
     const written = { bloom: 0.11, vignette: 0.23, saturation: 0.37, contrast: 0.41, grade: 0.53, grain: 0.67, flash: 0.71, punch: 0.83, radial: 0.97, letterbox: 0.13, phase: 0.29 };
@@ -45,7 +44,6 @@ describe("given the post chain's strengths", () => {
     for (const name of Object.keys(written) as (keyof typeof written)[]) expect(read(name), name).toBe(written[name]);
   });
 
-  // mutation: sed -i 's/vignette: driven(() => drive.vignette),/vignette: driven(() => 0),/' src/game/present/post-nodes.ts
   it("when a number changes after the pipeline was built, then the next update reads the new number", () => {
     const drive = new PostDrive();
     const strengths = postStrengths(drive);
@@ -59,20 +57,17 @@ describe("given the post chain's strengths", () => {
 });
 
 describe("given the composite built for each post tier", () => {
-  // mutation: sed -i 's/for (let tap = 1; tap < taps; tap++)/for (let tap = 1; tap < 2; tap++)/' src/game/present/post-nodes.ts
   it("when the high tier's is written, then it takes the boost's zoom taps from the scene, one fewer than its tap count, and the low tier's takes none", () => {
     expect(POST_LOOK.zoomTaps.high, "control: the high tier has a zoom").toBeGreaterThan(1);
     expect(zoomTapsIn(compositeFragment("high").fragment), "high").toBe(POST_LOOK.zoomTaps.high - 1);
     expect(zoomTapsIn(compositeFragment("low").fragment), "low").toBe(0);
   });
 
-  // mutation: sed -i 's/renderOutput(vec4(lit, 1), toneMapping, outputColorSpace)/renderOutput(vec4(lit, 1), 0, outputColorSpace)/' src/game/present/post-nodes.ts
   it("when it is written for ACES, then the tone mapping is in the shader, and with none it is not", () => {
     expect(compositeFragment("high").fragment, "ACES").toContain(ACES_CONSTANT);
     expect(compositeFragment("high", THREE.NoToneMapping).fragment, "control: no tone mapping").not.toContain(ACES_CONSTANT);
   });
 
-  // mutation: sed -i 's/renderOutput(vec4(lit, 1), toneMapping, outputColorSpace)/renderOutput(vec4(lit, 1), toneMapping, "srgb-linear")/' src/game/present/post-nodes.ts
   it("when it is written for sRGB output, then the output encoding is in the shader before the grade", () => {
     expect(compositeFragment("low").fragment).toContain(SRGB_BREAK);
   });

@@ -87,7 +87,6 @@ function drawnDome(): { dome: SkyDome; builder: NodeBuilder; read: () => Float32
 }
 
 describe("given the sky dome on the WebGPU path", () => {
-  // mutation: sed -i 's/  material.depthWrite = false;/  material.depthWrite = true;/' src/game/present/sky-nodes.ts
   it("when its node material is asked for twice, then it is the same one, drawn from inside, writing no depth and taking no fog", () => {
     const { dome, material } = domeNodes();
     expect(nodeFormOf(materialOf(dome.mesh)), "asked again").toBe(material);
@@ -96,7 +95,6 @@ describe("given the sky dome on the WebGPU path", () => {
     expect(material.fog, "fog").toBe(false);
   });
 
-  // mutation: sed -i 's/  material.vertexNode = atInfinity(FAR_DEPTH);/  material.vertexNode = atInfinity(1);/' src/game/present/sky-nodes.ts
   it("when its vertex stage is built, then it reads one attribute, puts the sphere on the far plane's share of w, and binds one uniform buffer a stage", () => {
     const { dome, material } = domeNodes();
     const built = buildShader(shaderRenderer(element()), dome.mesh, material);
@@ -106,19 +104,16 @@ describe("given the sky dome on the WebGPU path", () => {
     expect(uniformBuffers(built.fragment), "fragment uniform buffers").toBe(1);
   });
 
-  // mutation: sed -i 's/    sky.assign(proceduralSky(u, d, el));/    sky.assign(gradient(u, el));/' src/game/present/sky-nodes.ts
   it("when its fragment stage is built, then the procedural sky's hash is in it", () => {
     const { dome, material } = domeNodes();
     expect(buildShader(shaderRenderer(element()), dome.mesh, material).fragment).toContain(PCG_MULTIPLIER);
   });
 
-  // mutation: sed -i 's/      sky.assign(strip(u, map, d, el));/      sky.assign(gradient(u, el));/' src/game/present/sky-nodes.ts
   it("when its fragment stage is built, then the picture's bearing is in it", () => {
     const { dome, material } = domeNodes();
     expect(buildShader(shaderRenderer(element()), dome.mesh, material).fragment).toContain(BEARING);
   });
 
-  // mutation: sed -i '/^  placeholder.m[a-z]*Filter = /s/Linear/Nearest/' src/game/present/sky-nodes.ts
   it("when its fragment stage is built before a sky picture is held, then the picture is read through a sampler, as the picture will be: a stand-in with none would shift the shader's bindings under it", () => {
     const { dome, material } = domeNodes();
     const reads = textureReads(buildShader(shaderRenderer(element()), dome.mesh, material).fragment);
@@ -126,19 +121,16 @@ describe("given the sky dome on the WebGPU path", () => {
     expect(reads.samplers, "samplers").toBeGreaterThanOrEqual(1);
   });
 
-  // mutation: sed -i 's/  material.colorNode = fragment();/  material.fragmentNode = fragment();/' src/game/present/sky-nodes.ts
   it("when its fragment stage is built into the scene pass's colour and velocity targets, then it writes both: a pipeline with two targets and one output is invalid", () => {
     const { dome, material } = domeNodes();
     expect(buildShader(upscalerRenderer(false), dome.mesh, material).fragment).toMatch(/@location\( 1 \) m1 : vec4<f32>/);
   });
 
-  // mutation: sed -i 's/    if (builder.object.name === SKY_DOME_NAME) return this.turnOnly();//' src/game/present/velocity-nodes.ts
   it("when its velocity is built, then it reads no previous position: only the camera's turn moves a point at infinity", () => {
     const { dome, material } = domeNodes();
     expect(buildShader(upscalerRenderer(false), dome.mesh, material).fragment).not.toContain("positionPrevious");
   });
 
-  // mutation: sed -i '/^    const ported = nodeFormOf(material);/,/^    if (ported !== null) return ported;/d' src/game/present/webgpu-boot.ts
   it("when the seam is asked for the dome's material, then it answers the node form, with no warning that it draws nothing", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const library = { fromMaterial: (_material: THREE.Material): THREE.Material | null => null };
@@ -152,13 +144,11 @@ describe("given the sky dome on the WebGPU path", () => {
 });
 
 describe("given the sky dome as three draws it on the WebGPU path, hour after hour", () => {
-  // mutation: sed -i '/^  material.setupObserver = /d' src/game/present/sky-nodes.ts
   it("when its draw is built from the GLSL material three hands the builder, then its observer treats every draw as changed, so the uniform nodes update every frame", () => {
     const { builder } = drawnDome();
     expect(Reflect.get(Reflect.get(builder, "observer"), "hasNode")).toBe(true);
   });
 
-  // mutation: sed -i 's/    zenith: colour("zenith"),/    zenith: colour("horizonColor"),/' src/game/present/sky-nodes.ts
   it("when the hour moves from day to dusk with the sun, then the buffer uploaded holds the dome's live zenith, sun direction and star share, and no longer the day's", () => {
     const { dome, read } = drawnDome();
     const material = materialOf(dome.mesh);
@@ -188,7 +178,6 @@ describe("given the sky backdrop on the WebGPU path", () => {
   const library = { fromMaterial: (material: THREE.Material): THREE.Material | null => (material instanceof THREE.MeshBasicMaterial ? new MeshBasicNodeMaterial() : null) };
   installNodePatches(library);
 
-  // mutation: sed -i 's/    node.vertexNode = atInfinity(BACKDROP_FAR_DEPTH);/    node.vertexNode = atInfinity(1);/' src/game/present/sky-nodes.ts
   it("when its node material is built, then its vertex stage puts the panel on the far plane at the backdrop's depth", () => {
     const mesh = backdropMesh(BACKDROP);
     const built = library.fromMaterial(materialOf(mesh));
@@ -197,7 +186,6 @@ describe("given the sky backdrop on the WebGPU path", () => {
     expect(buildShader(shaderRenderer(element()), mesh, built).vertex).toContain(String(BACKDROP_FAR_DEPTH));
   });
 
-  // mutation: sed -i 's/    key: () => "sky-backdrop",/    key: () => "sky",/' src/game/present/sky-backdrop.ts
   it("when WebGL compiles it, then its program key and vertex hook are as they were before the seam (guard)", () => {
     const mesh = backdropMesh(BACKDROP);
     const material = materialOf(mesh);

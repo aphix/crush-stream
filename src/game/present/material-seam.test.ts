@@ -111,7 +111,6 @@ function materialReferenceTo(root: Node | null, property: string): MaterialRefer
 }
 
 describe("given the node graph built for one tagged material, which three shares between materials of the same cache key", () => {
-  // mutation: sed -i 's/const ownFamily = int(familyOfId(int(materialProperty("userData.materialClass", "float"))));/const ownFamily = int(0);/' src/game/vehicle/material-class-nodes.ts
   it("when it is updated for a material of another class, then its family input is that material's class", () => {
     const stone = tagMaterial(new THREE.MeshStandardMaterial(), MAT.STONE, 0.2);
     const wood = tagMaterial(new THREE.MeshStandardMaterial(), MAT.WOOD, 0.9);
@@ -123,7 +122,6 @@ describe("given the node graph built for one tagged material, which three shares
     expect(readFor(family, wood), "wood, drawn with stone's shader").toBe(wood.userData.materialClass);
   });
 
-  // mutation: sed -i 's/const wetShare = materialProperty("userData.wetShare", "float");/const wetShare = float(1);/' src/game/vehicle/material-class-nodes.ts
   it("when it is updated for a material of another wetness, then its wetness input is that material's share", () => {
     const dry = tagMaterial(new THREE.MeshStandardMaterial(), MAT.STONE, 0.2);
     const wet = tagMaterial(new THREE.MeshStandardMaterial(), MAT.STONE, 0.9);
@@ -143,7 +141,6 @@ describe("given the node graph built for one tagged material, which three shares
 });
 
 describe("given the node graph built for one cardboard material, which three shares between materials of the same cache key", () => {
-  // mutation: sed -i '/^  sample.onObjectUpdate(({ material }) => {/,/^  });/d' src/game/present/cardboard-nodes.ts
   it("when it is updated for another material, then it samples that material's map and takes its colour", () => {
     const first = cardboardMaterial();
     const second = cardboardMaterial();
@@ -164,7 +161,6 @@ describe("given the node graph built for one cardboard material, which three sha
 describe("given the seam installed on a node library", () => {
   const stockLibrary = (): Parameters<typeof installNodePatches>[0] => ({ fromMaterial: (material) => (material instanceof THREE.MeshStandardMaterial ? new MeshStandardNodeMaterial() : null) });
 
-  // mutation: sed -i '/^      applyNodePatches(material, built);/d' src/game/present/webgpu-boot.ts
   it("when it builds a node material for a tagged material, then the node material wears the tag's graph", () => {
     const library = stockLibrary();
     installNodePatches(library);
@@ -173,7 +169,6 @@ describe("given the seam installed on a node library", () => {
     expect(built.roughnessNode, "roughness node").not.toBeNull();
   });
 
-  // mutation: sed -i 's/    if (built === null) return discardingNodeMaterial(material);/    if (built === null) return built;/' src/game/present/webgpu-boot.ts
   it("when it is asked for a ShaderMaterial, then it gets a node material that discards every fragment, and says so once", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const library = stockLibrary();
@@ -189,7 +184,6 @@ describe("given the seam installed on a node library", () => {
     warn.mockRestore();
   });
 
-  // mutation: sed -i 's/      if (hasUnportedHook(material)) notYetOnWebGpu/      if (false) notYetOnWebGpu/' src/game/present/webgpu-boot.ts
   it("when it builds node materials for a material with a raw GLSL hook and for one only a patch site hooked, then it says so of the raw hook alone", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const library = stockLibrary();
@@ -215,7 +209,6 @@ describe("given the seam installed on a node library", () => {
     warn.mockRestore();
   });
 
-  // mutation: sed -i '/^      if (built instanceof PointsNodeMaterial) built.colorNode/d' src/game/present/webgpu-boot.ts
   it("when a points material with a sprite map is built, then its shader asks for no uv the geometry lacks: a point is one pixel there", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const library = { fromMaterial: (material: THREE.Material): THREE.Material | null => (material instanceof THREE.PointsMaterial ? Object.assign(new PointsNodeMaterial(), { map: material.map }) : null) };

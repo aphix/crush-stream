@@ -67,7 +67,6 @@ function buildingOf(style: FacadeStyle): THREE.InstancedMesh {
 
 describe("given the open world's buildings and the rowhome kit built as node materials", () => {
   for (const [pass, makeRenderer] of PASSES) {
-    // mutation: sed -i 's/^  const point = varying(positionGeometry.mul(objectScale));/  const point = positionGeometry.mul(objectScale);/' src/game/vehicle/material-class-nodes.ts
     it(`when every facade style is built for ${pass}, then it passes at most 16 interstage locations, takes at most 16 in the fragment stage and reads at most 16 vertex attributes`, () => {
       const built = passOf(makeRenderer);
       for (const style of styles) expectWithinLimits(builtIn(built, buildingOf(style)), style);
@@ -83,7 +82,6 @@ describe("given the open world's buildings and the rowhome kit built as node mat
     });
   }
 
-  // mutation: sed -i 's/frontOnly: source.side === THREE.FrontSide/frontOnly: false/' src/game/vehicle/material-class-nodes.ts
   it("when a front-sided building is built, then its fragment stage reads no front-facing input: a face seen from behind is never drawn", () => {
     const style = styles[0]!;
     expect(materials[style].side, "side").toBe(THREE.FrontSide);

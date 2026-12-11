@@ -10,7 +10,6 @@ function stubGpu(device: () => Promise<object>): void {
 describe("given a page that asks for WebGPU on a browser whose adapter cannot give a device", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  // mutation: sed -i 's/device: await adapter.requestDevice({ requiredFeatures: \[...adapter.features\] })/device: {}/' src/game/engine/engine-renderer.ts
   it("when the renderer is opened, then it is null before three sees the canvas, and the page says it draws with WebGL", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     stubGpu(() => Promise.reject(new Error("no device")));

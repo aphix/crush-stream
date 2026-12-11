@@ -93,7 +93,6 @@ describe("given each building style's material on the WebGPU path", () => {
     expect(vertexOf(shaderRenderer(element())), "a plain pass").not.toContain("positionPrevious");
   });
 
-  // mutation: sed -i 's/plain.mul(scale.xz), wall);/plain, wall);/' src/game/present/facade-nodes.ts
   it("when a building's vertex stage is written, then a slab's uv is the block's uv in the instance's metres as the GLSL lays it: roof tiles by the scale's x and z, bays by the along-width rounded to whole bays, storeys by the scale's height", () => {
     const renderer = shaderRenderer(element());
     installNodePatches(renderer.library);

@@ -7,7 +7,6 @@ import { makeCar, makeWheels } from "./engine-audio-effects.test-util.ts";
 
 // Its own file: frames that step and frames that do not teach the effects' code mixed numbers, which would disturb the allocation row's sampling in the main file.
 describe("given the springs drawn at 240 Hz with the sim stepping its coarse slice", () => {
-  // mutation: sed -i 's/_wheelDt\[0\] = this.moved\[0\]! >= 0 ? this.moved\[0\]! : simDt;/_wheelDt[0] = simDt;/' src/game/engine/engine-audio-effects.ts
   it("when a spring rolls through a banked lap's compression at race speed for 4 s, moving only on the frames a slice runs (every third), then nothing squeaks, rattles or knocks: the spring is read over the slices stepped, not 0 and then 3x", () => {
     const played: number[] = [];
     const sink: EffectSink = { effect: (e) => void played.push(e.kind), hit: () => {}, scrape: () => {} };

@@ -84,7 +84,6 @@ describe("given a host race on the oval with three AI cars, the host player Ann,
     host.race.exit();
   });
 
-  // mutation: sed -i 's/Math.round(Math.min(1, this.gridPedal(c.id)) \* 10) \/ 10/0/' src/game/engine/engine-race.ts
   it("when the peer holds its pedal on the grid, then the host's race rows carry it for that car alone, a client hears it, and it reads 0 once the pedal is let go or the race is on", () => {
     const host = hostRace(new Map([[2, "Zed"]]));
     const client = clientOf(host, 1);

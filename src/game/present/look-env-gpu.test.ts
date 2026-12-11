@@ -45,7 +45,6 @@ function recordingGenerator(asked: { pixels: string; mapping: number; flipY: boo
 }
 
 describe("given the studio environment's RGBE file and a WebGPU renderer", () => {
-  // mutation: sed -i 's/const equirect = equirectOf(pixels);/const equirect = equirectOf({ ...pixels, data: new Uint16Array(pixels.data.length) });/' src/game/present/look-env-gpu.ts
   it("when the page loads it, then the generator prefilters the file's decoded pixels, rows top first, as an equirectangular reflection map, and answers its texture", async () => {
     const want = uprightPixels(await readFile(new URL(STUDIO_ENV_URL.slice(1), PUBLIC)));
     const asked: { pixels: string; mapping: number; flipY: boolean; disposed: boolean }[] = [];
@@ -59,7 +58,6 @@ describe("given the studio environment's RGBE file and a WebGPU renderer", () =>
     expect(asked[0]!.disposed, "the generator is let go").toBe(true);
   });
 
-  // mutation: sed -i 's/  if (pixels === null) return null;/  if (pixels === undefined) return null;/' src/game/present/look-env-gpu.ts
   it("when the engine is disposed while the file loads, then nothing is prefiltered and no environment comes back", async () => {
     const asked: { pixels: string; mapping: number; flipY: boolean; disposed: boolean }[] = [];
     const env = await loadHdrEnvGpu(shaderRenderer(element()), () => false, recordingGenerator(asked));

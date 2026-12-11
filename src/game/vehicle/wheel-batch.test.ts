@@ -323,7 +323,6 @@ describe("given a car standing on its wheels, its tyres loaded with its class's 
 const VERTEX_BUFFER_LIMIT = 8;
 
 describe("given the wheel draws built as node materials for WebGPU", () => {
-  // mutation: sed -i '/^    interleaveAttributes(geo);/d' src/game/vehicle/wheel-batch.ts
   test("when each full and far wheel draw is built, then it binds at most eight vertex buffers: the geometry's nine attributes and the instance data are interleaved", () => {
     provideNodePatches();
     const renderer = shaderRenderer(element());
@@ -339,7 +338,6 @@ describe("given the wheel draws built as node materials for WebGPU", () => {
 });
 
 describe("given the wheel shadow prisms on the WebGPU path, whose shadow pass has no hook to show them in", () => {
-  // mutation: sed -i 's/^    this.shadow.layers.set(WHEEL_SHADOW_LAYER);/    this.shadow.layers.set(0);/' src/game/vehicle/wheel-batch.ts
   test("when the batch is synced with no shadow pass to hook, then the prisms are shown, one for each wheel, on a layer the main camera does not see", () => {
     const { batch, car, draw } = stageBatch((detail) => new WheelBatch(16, (c) => detail.isFar(c)), (b, cars) => b.sync(cars, null));
     draw([car(10)]);
@@ -349,7 +347,6 @@ describe("given the wheel shadow prisms on the WebGPU path, whose shadow pass ha
     expect(prisms.layers.test(new THREE.PerspectiveCamera().layers), "seen by the main camera").toBe(false);
   });
 
-  // mutation: sed -i '/^    dir.shadow.camera.layers.enable(WHEEL_SHADOW_LAYER);/d' src/game/present/engine-world.ts
   test("when the world stage makes the sun, then its shadow camera sees the prisms' layer and the main camera's own layer still", () => {
     const camera = new WorldStage(new THREE.Scene()).sun.shadow.camera;
     expect(camera.layers.isEnabled(WHEEL_SHADOW_LAYER), "the prisms' layer").toBe(true);

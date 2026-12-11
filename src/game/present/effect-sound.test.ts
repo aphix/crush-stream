@@ -56,7 +56,6 @@ describe("given the effects' one-shots", () => {
     for (const kind of [EFFECT.knock, EFFECT.thudHard]) expect(centroidOf(rendered(kind), effectRate(kind)), `kind ${kind}`).toBeLessThan(2000);
   });
 
-  // mutation: sed -i 's/ringAt(out, rate, at, resonances\[r\]!/ringAt(out, rate, at, resonances[0]!/' src/game/present/effect-synth.ts
   it("when the squeak is read in 30 ms windows, then no window puts over 60% of its energy in one 100 Hz band and each has at least 3 such bands holding 5% or more: a spread of harmonics, not a swept tone", () => {
     const x = rendered(EFFECT.squeak);
     const rate = effectRate(EFFECT.squeak);

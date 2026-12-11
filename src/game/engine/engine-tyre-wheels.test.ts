@@ -103,7 +103,6 @@ function cruised(): number {
 }
 
 describe("given a car cruising with a small sideways creep and frames that run unequal slice counts", () => {
-  // mutation: sed -i 's/reelDt === null \&\& !this.net.client ? this.pace.stepped : simDt/simDt/' src/game/engine/engine.ts
   it("when the effects tier is high, then no wheel reads slip over the skid marks' threshold: marks, smoke and squeal all read the same slip", () => {
     engine.setFxTier("high");
     expect(cruised(), "the greatest slip of its four wheels").toBeLessThanOrEqual(MARK_SLIP);

@@ -70,7 +70,6 @@ function shadowMaterial(holder: object): NodeMaterial {
 }
 
 describe("given the dummies' materials on the WebGPU path", () => {
-  // mutation: sed -i '/^  DOLL_NODE_PATCH.provide(dollNodes);/d' src/game/present/dummy-nodes.ts
   it("when the lit material's node material is built, then its skinning, cloth, finish, bump, rim and skin layers are set, and the first-person slot is masked", () => {
     const node = patched(new DummyMesh(2).material);
     const layers = layersOf(node);
@@ -78,7 +77,6 @@ describe("given the dummies' materials on the WebGPU path", () => {
     expect(node.maskNode, "mask").not.toBeNull();
   });
 
-  // mutation: sed -i 's/^  if (lit) DOLL_SHADOW.applyTo(material, dolls);/  void dolls;/' src/game/present/dummy-shader.ts
   it("when the shadow pass draws it, then the material carries the skinned position it reads (three ignores the depth material), reading eight vertex attributes (the position, the normal, the two shapes and their normals, the bones and the role) and the pose texture", () => {
     const mesh = new DummyMesh(2);
     const shader = buildShader(shaderRenderer(element()), mesh, shadowMaterial(mesh.material));
@@ -86,7 +84,6 @@ describe("given the dummies' materials on the WebGPU path", () => {
     expect(shader.vertex, "pose fetch").toContain("textureLoad");
   });
 
-  // mutation: sed -i 's/^    if (inputs !== undefined) node.positionNode = shadowPosition(inputs.dolls);/    void inputs;/' src/game/present/dummy-nodes.ts
   it("when the depth material's node material is built, then it carries the skinned position", () => {
     const mesh = new DummyMesh(2);
     const node = new NodeMaterial();
@@ -94,7 +91,6 @@ describe("given the dummies' materials on the WebGPU path", () => {
     expect(node.positionNode).not.toBeNull();
   });
 
-  // mutation: sed -i 's/  const kinds = int(roleKind.y.add(0.5));/  const kinds = int(roleKind.y.add(0.5)).bitAnd(0);/' src/game/present/dummy-nodes.ts
   it("when the lit shader is built, then it fetches the pose, reads nine vertex attributes (position, normal, two shapes and their normals, bones, role and print) and binds at most 12 uniform buffers a stage", () => {
     const mesh = new DummyMesh(2);
     const shader = buildShader(shaderRenderer(element()), mesh, patched(mesh.material));
@@ -106,7 +102,6 @@ describe("given the dummies' materials on the WebGPU path", () => {
     expect(uniformBuffers(shader.fragment), "fragment uniform buffers").toBeLessThanOrEqual(UNIFORM_BUFFER_LIMIT);
   });
 
-  // mutation: sed -i 's/    key: (previous) => `${previous()}|dolls-${lit}`,/    key: (previous) => previous(),/' src/game/present/dummy-shader.ts
   it("when WebGL compiles the lit and the depth materials, then their program keys and GLSL are as they were before the seam (guard)", () => {
     const mesh = new DummyMesh(1);
     expect(mesh.material.customProgramCacheKey(), "lit key").toContain("|dolls-true");
@@ -116,7 +111,6 @@ describe("given the dummies' materials on the WebGPU path", () => {
     expect(lit.fragmentShader, "environment share").toContain("reflectedLight.indirectSpecular *= materialSpecular(dollEnv);");
   });
 
-  // mutation: sed -i 's/const RIM = { power: 5,/const RIM = { power: 3,/' src/game/present/dummy-nodes.ts
   it("when the rim's GLSL is read, then it holds the exponent and colour the node graph uses", () => {
     const glsl = compileHooks(new DummyMesh(1).material).fragmentShader;
     expect(glsl, "exponent").toContain("5.0");
@@ -125,7 +119,6 @@ describe("given the dummies' materials on the WebGPU path", () => {
 });
 
 describe("given the far civilians, the cats and dogs and the purses on the WebGPU path", () => {
-  // mutation: sed -i '/^  CIVILIAN_FIGURE_NODE_PATCH.provide(civilianNodes);/d' src/game/present/figure-nodes.ts
   it("when a far figure's node material is built, then its limbs swing and its head turns before the instance matrix, its colours pick by role, and it reads eleven vertex attributes (the six of its geometry and the instance matrix and colour)", () => {
     const { mesh } = civilianFigures(64);
     const node = patched(mesh.material);
@@ -134,7 +127,6 @@ describe("given the far civilians, the cats and dogs and the purses on the WebGP
     expect(vertexAttributes(buildShader(shaderRenderer(element()), mesh, node)), "attributes").toBe(11);
   });
 
-  // mutation: sed -i '/^  ANIMAL_NODE_PATCH.provide(animalNodes);/d' src/game/present/figure-nodes.ts
   it("when a cat's and a dog's node materials are built, then each poses its legs and body, they share one program key, and each reads its own shape; ten vertex attributes (the six of its geometry and the instance matrix)", () => {
     const cats = animalFigures(SPECIES.cat, 16);
     const dogs = animalFigures(SPECIES.dog, 16);
@@ -146,7 +138,6 @@ describe("given the far civilians, the cats and dogs and the purses on the WebGP
     expect(vertexAttributes(buildShader(shaderRenderer(element()), cats.mesh, node)), "attributes").toBe(10);
   });
 
-  // mutation: sed -i '/^  PURSE_SHADOW.provide(purseShadowPosition);/d' src/game/present/figure-nodes.ts
   it("when a purse's node material is built, then a piece of another shape collapses before the instance matrix, the shadow pass carries the same collapse, and it reads thirteen vertex attributes (nine in the shadow pass): its geometry's four and the instance matrix, colour and scale", async () => {
     const purses = present((await loadedRagdolls())["purses"], "the purses");
     const node = patched(purses.mesh.material);
@@ -183,7 +174,6 @@ const WALL_DT = 0.001;
 const FOCUS = [0, 0] as const;
 
 describe("given the skid-mark map on the WebGPU path", () => {
-  // mutation: sed -i '/^  MARK_MAP_NODE_PATCH.provide(markMapNodes);/d' src/game/present/marks-nodes.ts
   it("when the ground's node material is built, then the marks darken its colour and kill its specular and diffuse by the same weights", () => {
     const material = new THREE.MeshStandardMaterial();
     applyMarkMap(material);
@@ -191,7 +181,6 @@ describe("given the skid-mark map on the WebGPU path", () => {
     expect([layers.mapColours, layers.lightsEnds]).toEqual([1, 1]);
   });
 
-  // mutation: sed -i '/^blank.m[a-z]*Filter = /s/Linear/Nearest/' src/game/present/engine-marks.ts
   it("when the ground is built before the mark map's target is made, then the map is read through a sampler, as its target will be: a stand-in with none would shift the shader's bindings under the target", () => {
     new SkidMarks(2).dispose();
     const material = new THREE.MeshStandardMaterial();
@@ -201,7 +190,6 @@ describe("given the skid-mark map on the WebGPU path", () => {
     expect(reads.samplers, "samplers").toBeGreaterThanOrEqual(1);
   });
 
-  // mutation: sed -i 's/^    key: (previous) => `${previous()}|marks`,/    key: () => "marks",/' src/game/present/engine-marks.ts
   it("when WebGL compiles the ground, then its program key and GLSL are as they were before the seam (guard)", () => {
     const material = new THREE.MeshStandardMaterial();
     applyMarkMap(material);
@@ -209,7 +197,6 @@ describe("given the skid-mark map on the WebGPU path", () => {
     expect(compileHooks(material).fragmentShader, "darkening").toContain("reflectedLight.indirectDiffuse *= 1.0 - markDark * 0.5;");
   });
 
-  // mutation: sed -i '/^  MARK_STAMP_PORT.provide(stampMaterial);/d' src/game/present/marks-nodes.ts
   it("when the stamp, fade and wipe materials are asked for their node forms, then they are node materials that add, subtract a step, and subtract all ink; the stamp reads two attributes", () => {
     const marks = new SkidMarks(2);
     const stamp = meshAt(marks.scene, 0);
@@ -222,7 +209,6 @@ describe("given the skid-mark map on the WebGPU path", () => {
     expect(vertexAttributes(buildShader(shaderRenderer(element()), stamp!, stampNode)), "stamp attributes").toBe(2);
   });
 
-  // mutation: sed -i 's/^    if (isGpuRenderer(renderer)) {$/    if (false) {/' src/game/present/engine-marks.ts
   it("when a WebGPU renderer flushes a map that was just made, then the whole map is wiped by a draw of the wipe scene, not the stamp scene", () => {
     const marks = new SkidMarks(2);
     marks.setResolution(MAP_SIZE);
@@ -233,7 +219,6 @@ describe("given the skid-mark map on the WebGPU path", () => {
     expect(firstMismatch(draws[0]!.scissor, [0, 0, MAP_SIZE, MAP_SIZE]), "the whole map").toBeUndefined();
   });
 
-  // mutation: sed -i 's/    rt.scissor.set(x, rt.height - y - h, w, h);/    rt.scissor.set(x, y, w, h);/' src/game/present/engine-marks.ts
   it("when WebGPU wipes the texel rect from row 4 up for 6 rows, then its scissor, which counts rows from the top, starts at row 54", () => {
     const marks = new SkidMarks(2);
     marks.setResolution(MAP_SIZE);
@@ -243,7 +228,6 @@ describe("given the skid-mark map on the WebGPU path", () => {
     expect(draws[0]!.test, "scissor on").toBe(true);
   });
 
-  // mutation: sed -i 's/    if (this.quads > 0 || fade) renderer.render(this.scene, this.camera);/    if (fade) renderer.render(this.scene, this.camera);/' src/game/present/engine-marks.ts
   it("when a WebGPU renderer flushes two frames of one stamp, then the stamp scene is drawn once with it", () => {
     const marks = new SkidMarks(2);
     marks.setResolution(MAP_SIZE);
@@ -256,7 +240,6 @@ describe("given the skid-mark map on the WebGPU path", () => {
     expect(draws.filter((draw) => draw.scene === marks.scene), "stamp draws").toHaveLength(1);
   });
 
-  // mutation: sed -i 's/^  readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);/  readonly camera = new THREE.Camera();/' src/game/present/engine-marks.ts
   it("when a WebGPU renderer wipes and then stamps the map, then every draw is given a camera with a projection to update, which three's renderer calls on it", () => {
     const marks = new SkidMarks(2);
     marks.setResolution(MAP_SIZE);

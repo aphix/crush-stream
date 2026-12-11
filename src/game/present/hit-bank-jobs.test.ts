@@ -14,7 +14,6 @@ async function until(done: () => boolean): Promise<void> {
 }
 
 describe("given hit bank jobs", () => {
-  // mutation: sed -i 's/renderHit(job.a, job.b, job.size, job.variation, BANK_RATE, out);/renderHit(job.a, job.b, job.size, job.variation + 1, BANK_RATE, out);/' src/game/present/ambient-jobs.ts
   it("when a hit job and a scrape job are run, then their samples equal the direct renders", () => {
     const hit = runJob({ kind: "hit", a: "steel", b: "fibreglass", size: 2, variation: 1 });
     const direct = new Float32Array(hitSamples(2, BANK_RATE));

@@ -54,7 +54,6 @@ describe("given the real engine with a studio environment loaded", () => {
     expect(engine["scene"].environment, "the day's, kept").toBe(day);
   });
 
-  // mutation: sed -i 's/    if (!this.envMap || (glRenderer === null \&\& this.webgpu === null)) return;/    if (!this.envMap || glRenderer === null) return;/' src/game/engine/engine-core.ts
   it("when the frame is drawn by WebGPU, then the outdoor environment is prefiltered by its renderer, differs by night and day, and its strength follows the open world's hour", () => {
     const prefiltered: THREE.Texture[] = [];
     const gpu = { prefilter: (equirect: THREE.Texture): THREE.Texture => (prefiltered.push(equirect), new THREE.Texture()) };

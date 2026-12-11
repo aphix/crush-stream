@@ -65,40 +65,34 @@ beforeAll(() => {
 });
 
 describe("given a car's body paint, patched for the shared highlight cap, primer, finish, detail map and scratches", () => {
-  // mutation: sed -i '/^  CAP_NODE_PATCH.provide(capNodes);/d' src/game/vehicle/car-nodes.ts
   it("when WebGPU builds its node material, then the highlight cap adds its material, lights-end and output layers", () => {
     const { layers } = layersOf(CAP_NODE_PATCH, paint);
     expect([layers.materials, layers.lightsEnds, layers.outputs], "material, lights end, output").toEqual([1, 1, 1]);
   });
 
-  // mutation: sed -i '/^  PRIMER_NODE_PATCH.provide(primerNodes);/d' src/game/vehicle/car-nodes.ts
   it("when WebGPU builds its node material, then the primer adds its colour, roughness and metalness layers and the weights the finish and the scratches read", () => {
     const { layers, shared } = layersOf(PRIMER_NODE_PATCH, paint);
     expect([layers.colours, layers.roughnesses, layers.metalnesses], "colour, roughness, metalness").toEqual([1, 1, 1]);
     expect(shared, "the primer's weights").toContain("primer");
   });
 
-  // mutation: sed -i '/^  FINISH_NODE_PATCHES.paint.provide(finishNodes("paint"));/d' src/game/vehicle/car-finish-nodes.ts
   it("when WebGPU builds its node material, then the paint finish bends the normal and the clear coat's", () => {
     const { layers } = layersOf(FINISH_NODE_PATCHES.paint, paint);
     expect([layers.normals, layers.coatNormals], "normal, clear coat normal").toEqual([1, 1]);
   });
 
-  // mutation: sed -i '/^  DETAIL_NODE_PATCH.provide(detailNodes);/d' src/game/vehicle/car-finish-nodes.ts
   it("when WebGPU builds its node material, then the detail map bends both normals, tints the colour late and shares its cavity", () => {
     const { layers, shared } = layersOf(DETAIL_NODE_PATCH, paint);
     expect([layers.normals, layers.coatNormals, layers.lateColours], "normal, clear coat normal, late colour").toEqual([1, 1, 1]);
     expect(shared, "the detail's terms").toContain("detail");
   });
 
-  // mutation: sed -i '/^  SCRATCH_NODE_PATCHES.paint.provide(paintScratchNodes);/d' src/game/present/paint-scratch-nodes.ts
   it("when WebGPU builds its node material, then the scratches bend both normals and share their wear terms", () => {
     const { layers, shared } = layersOf(SCRATCH_NODE_PATCHES.paint, paint);
     expect([layers.normals, layers.coatNormals], "normal, clear coat normal").toEqual([1, 1]);
     expect(shared, "the wear terms").toContain("wear");
   });
 
-  // mutation: sed -i '/^  SPRAY_NODE_PATCH.provide(sprayNodes);/d' src/game/present/spray-nodes.ts
   it("when a sprayed copy of it is built, then the spray adds its colour layer", () => {
     const { layers } = layersOf(SPRAY_NODE_PATCH, paint);
     expect(layers.colours, "colour").toBe(1);
@@ -106,19 +100,16 @@ describe("given a car's body paint, patched for the shared highlight cap, primer
 });
 
 describe("given a bumper trim and the car-look materials built on it", () => {
-  // mutation: sed -i '/^  FINISH_NODE_PATCHES.trim.provide(finishNodes("trim"));/d' src/game/vehicle/car-finish-nodes.ts
   it("when WebGPU builds the trim's node material, then the finish's grain bends its normal", () => {
     expect(layersOf(FINISH_NODE_PATCHES.trim, bumper).layers.normals, "normal").toBe(1);
   });
 
-  // mutation: sed -i '/^  SCRATCH_NODE_PATCHES.trim.provide(trimScratchNodes);/d' src/game/present/paint-scratch-nodes.ts
   it("when WebGPU builds the shared trim's node material, then the scratches set its colour, roughness and metalness", () => {
     const { layers, shared } = layersOf(SCRATCH_NODE_PATCHES.trim, bumper);
     expect([layers.colours, layers.roughnesses, layers.metalnesses], "colour, roughness, metalness").toEqual([1, 1, 1]);
     expect(shared, "the wear terms").toContain("wear");
   });
 
-  // mutation: sed -i '/^  SCRATCH_NODE_PATCHES.ownTrim.provide(ownTrimNodes);/d' src/game/present/paint-scratch-nodes.ts
   it("when WebGPU builds a car's own copy of a trim, then its own wear sets its colour, roughness and metalness", () => {
     const { layers } = layersOf(SCRATCH_NODE_PATCHES.ownTrim, bumper);
     expect([layers.colours, layers.roughnesses, layers.metalnesses], "colour, roughness, metalness").toEqual([2, 2, 2]);
@@ -126,31 +117,26 @@ describe("given a bumper trim and the car-look materials built on it", () => {
 });
 
 describe("given the car's wheel, fittings, glass and seat-drawn materials", () => {
-  // mutation: sed -i '/^  WHEEL_NODE_PATCH.provide(wheelNodes);/d' src/game/vehicle/car-nodes.ts
   it("when WebGPU builds the wheel's node material, then the loaded foot moves its vertices and the smear sets its colour, roughness and metalness", () => {
     const { layers } = layersOf(WHEEL_NODE_PATCH, makeWheelMaterial());
     expect([layers.positions, layers.colours, layers.roughnesses, layers.metalnesses], "position, colour, roughness, metalness").toEqual([1, 1, 1, 1]);
   });
 
-  // mutation: sed -i '/^  FITTINGS_NODE_PATCH.provide(fittingNodes);/d' src/game/vehicle/car-nodes.ts
   it("when WebGPU builds a fitted trim's node material, then a fitting vertex sets its colour, roughness and metalness", () => {
     const { layers } = layersOf(FITTINGS_NODE_PATCH, trimMaterial(0xffffff, "chrome"));
     expect([layers.colours, layers.roughnesses, layers.metalnesses], "colour, roughness, metalness").toEqual([1, 1, 1]);
   });
 
-  // mutation: sed -i '/^  GLASS_NODE_PATCH.provide(glassNodes);/d' src/game/vehicle/car-nodes.ts
   it("when WebGPU builds the glass's node material, then its tones set opacity, colour and roughness", () => {
     const { layers } = layersOf(GLASS_NODE_PATCH, glassMaterial("cracked"));
     expect([layers.opacities, layers.mapColours, layers.roughnesses], "opacity, colour, roughness").toEqual([1, 1, 1]);
   });
 
-  // mutation: sed -i '/^  SEAT_NODE_PATCH.provide(seatNodes);/d' src/game/vehicle/seat-nodes.ts
   it("when WebGPU builds a seat draw's node material, then each vertex is placed by its seat's matrix and its normal turned with it", () => {
     const { layers } = layersOf(SEAT_NODE_PATCH, seats.mesh.material as THREE.Material);
     expect([layers.positions, layers.normalLocals, layers.mapColours], "position, normal, tint").toEqual([1, 1, 1]);
   });
 
-  // mutation: sed -i '/^    observer.hasNode = true;/d' src/game/vehicle/seat-nodes.ts
   it("when WebGPU builds a seat draw's node material, then its observer refreshes the bindings every frame, so the seat texture's matrices upload", () => {
     const node = new MeshStandardNodeMaterial();
     expect(new NodeMaterialObserver(fakeBuilder(node)).hasNode, "control: a plain node material is not refreshed every frame").toBe(false);
@@ -174,7 +160,6 @@ describe("given the lamp glow of a lit car", () => {
     return { scene, lights };
   }
 
-  // mutation: sed -i '/^  LAMP_GLOW_DRAW.make = glowMesh;/d' src/game/present/lamp-glow-nodes.ts
   it("when it is drawn on WebGPU, then an instanced billboard stands for the one-pixel points: one instance a glow, each reading its own position and colour, and the points are hidden", () => {
     const { scene, lights } = glowAt(true);
     const billboard = scene.children.find((child) => child instanceof THREE.InstancedMesh && child !== lights.pools);
