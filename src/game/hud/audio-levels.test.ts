@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { audioLevels, type AudioSetters } from "./audio-levels.ts";
-import { GLASS_DEFAULT, TYRE_DEFAULT } from "../present/audio-mix.ts";
 import { INITIAL_HUD } from "./hud-store.ts";
 
 /** An engine stand-in that records every sound setter call, in order. */
@@ -33,17 +32,17 @@ describe("given the sound settings the race menus and the settings panel's Audio
     expect(levels.interface, "interface").toBe(0.5);
   });
 
-  it("when the HUD is untouched, then the levels are the defaults: audio off, music 0.15, engines 0.35, tyres and glass at their measured defaults, crashes 0.35, world 0.35, interface 0.25", () => {
+  it("when the HUD is untouched, then the levels are the defaults: audio off, music 0.55, engines 0.48, tyres 0.54, crashes 0.38, glass 0.27, world 0.22, interface 0.27", () => {
     const { engine } = recordingEngine();
     const levels = audioLevels(INITIAL_HUD, engine);
     expect(levels.on, "on").toBe(false);
-    expect(levels.music, "music").toBe(0.15);
-    expect(levels.engines, "engines").toBe(0.35);
-    expect(levels.tyres, "tyres").toBe(TYRE_DEFAULT);
-    expect(levels.crashes, "crashes").toBe(0.35);
-    expect(levels.glass, "glass").toBe(GLASS_DEFAULT);
-    expect(levels.world, "world").toBe(0.35);
-    expect(levels.interface, "interface").toBe(0.25);
+    expect(levels.music, "music").toBe(0.55);
+    expect(levels.engines, "engines").toBe(0.48);
+    expect(levels.tyres, "tyres").toBe(0.54);
+    expect(levels.crashes, "crashes").toBe(0.38);
+    expect(levels.glass, "glass").toBe(0.27);
+    expect(levels.world, "world").toBe(0.22);
+    expect(levels.interface, "interface").toBe(0.27);
   });
 
   it("when the toggle and the seven sliders are used, then each reaches the sound engine once with its own value and nothing else is sent", () => {

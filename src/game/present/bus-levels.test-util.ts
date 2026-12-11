@@ -1,5 +1,4 @@
-import { INITIAL_HUD } from "../hud/hud-store.ts";
-import { ROAD, roadHz, roadLevel, TYRE, VOICES, BUS_FULL, busGain, engineBusGain, MUSIC_MAX_GAIN, musicGain, type Volumes } from "./audio-mix.ts";
+import { ROAD, roadHz, roadLevel, TYRE, VOICES, BUS_FULL, busGain, DEFAULT_VOLUMES, engineBusGain, engineDuck, musicGain, type Volumes } from "./audio-mix.ts";
 import { renderBed } from "./ambient-render.test-util.ts";
 import { HitSound } from "./hit-sound.ts";
 import { FakeContext, FakeNode, mixRecording } from "./hit-sound.test-util.ts";
@@ -8,19 +7,10 @@ import { renderEngine } from "./mix-engine.test-util.ts";
 import { admitHits, bandpass, mixAt, mixDown, noise, SAMPLE_RATE, type MixLevels, type Render, type Stems, type TimedHit } from "./mix-render.test-util.ts";
 import { renderUi, UI_NAMES, UI_RATE } from "./ui-render.ts";
 
-/** The sliders as a new game has them. */
-export const DEFAULT_VOLUMES: Volumes = {
-  music: INITIAL_HUD.musicVolume,
-  engines: INITIAL_HUD.engineVolume,
-  tyres: INITIAL_HUD.tyreVolume,
-  crashes: INITIAL_HUD.crashVolume,
-  glass: INITIAL_HUD.glassVolume,
-  world: INITIAL_HUD.worldVolume,
-  interface: INITIAL_HUD.uiVolume,
-};
-
-/** NCS masters run near -8 dBFS RMS: the stand-in music's level, which no file in the repository can measure. */
-const MUSIC_RMS_DB = -8;
+/** The Calm station's quiet passages, which it is least heard in: the 10th percentile of its ten tracks' 400 ms RMS (-22.8 dBFS, read from the files). */
+const MUSIC_RMS_DB = -23;
+/** The loudest music the game plays (NCS masters run near -8 dBFS RMS): the worst case's stand-in. */
+const LOUD_MUSIC_RMS_DB = -8;
 /** The window (s) of a momentary loudness reading, as BS.1770's momentary window. */
 const MOMENTARY_S = 0.4;
 
@@ -64,8 +54,8 @@ function realTyres(seconds: number): Float32Array {
   return squeal.map((v, i) => v * TYRE.squealGain + road[i]! * ROAD.gain * roadLevel(22, true, 1));
 }
 
-/** NCS-loud music: chords of tones scaled to `MUSIC_RMS_DB`. */
-function musicStem(seconds: number): Float32Array {
+/** Chords of tones scaled to `rmsDb`. */
+function musicStem(seconds: number, rmsDb: number): Float32Array {
   const out = new Float32Array(Math.round(seconds * SAMPLE_RATE));
   for (let bar = 0; bar < seconds / 2.5; bar++) {
     for (const hz of [[220, 277, 330], [196, 247, 294], [175, 220, 262]][bar % 3]!) {
@@ -74,7 +64,7 @@ function musicStem(seconds: number): Float32Array {
   }
   let squares = 0;
   for (const v of out) squares += v * v;
-  const scale = 10 ** (MUSIC_RMS_DB / 20) / Math.sqrt(squares / out.length);
+  const scale = 10 ** (rmsDb / 20) / Math.sqrt(squares / out.length);
   return out.map((v) => v * scale);
 }
 
@@ -84,13 +74,16 @@ const PANNER_CENTRE = Math.SQRT1_2;
 /** A bus's reference sound: what it is, its level (peak, and the loudest 400 ms RMS, dBFS) at its default slider before the master chain, and the sound itself (`samples` at `rate`, scaled by `gain` to that level). */
 export type BusReading = { bus: string; sound: string; peakDb: number; momentaryDb: number; samples: Float32Array; rate: number; gain: number };
 
-/** Each bus's reference sound at `volumes`: the player's sedan at full load, a 20 m/s steel crash, a pane shattering, a full slide with road roar, the open world's bed, the median UI cue, and the stand-in music. */
+/** The player's engine level (load x revs) at the engine reading's loudest moment: full load at the ramp's top revs (0.25 + 0.7). */
+const ENGINE_READ_LEVEL = 0.95;
+
+/** Each bus's reference sound at `volumes`: the player's sedan at full load, a 20 m/s steel crash, a pane shattering, a full slide with road roar, the open world's bed, the median UI cue, and the stand-in music under the duck the player's engine puts on it at that moment (`engineDuck`), as the game plays them together. */
 export async function busReadings(volumes: Volumes = DEFAULT_VOLUMES): Promise<BusReading[]> {
   const read = (bus: string, sound: string, x: Float32Array, rate: number, gain: number): BusReading => ({ bus, sound, peakDb: peakDb(x, gain), momentaryDb: momentaryDb(x, rate) + dbOf(gain), samples: x, rate, gain });
-  const engine = await renderEngine("sedan", 4, (t) => 0.25 + (0.7 * t) / 4, "chase");
+  const engine = await renderEngine("sedan", 4, (t) => 0.25 + ((ENGINE_READ_LEVEL - 0.25) * t) / 4, "chase");
   const cues = UI_NAMES.map((name) => read("ui", name, renderUi(name), UI_RATE, busGain(volumes.interface, BUS_FULL.ui))).sort((a, b) => a.momentaryDb - b.momentaryDb);
   const median = cues[Math.floor(cues.length / 2)]!;
-  const music = musicStem(4);
+  const music = musicStem(4, MUSIC_RMS_DB);
   return [
     read("engines", "sedan at full load, 0.25 to 0.95 revs", engine, SAMPLE_RATE, engineBusGain(volumes.engines) * PANNER_CENTRE),
     read("tyres", "a full slide and road roar at 22 m/s", realTyres(3), SAMPLE_RATE, busGain(volumes.tyres, BUS_FULL.tyres) * PANNER_CENTRE),
@@ -98,7 +91,7 @@ export async function busReadings(volumes: Volumes = DEFAULT_VOLUMES): Promise<B
     read("glass", "a pane shattering", await realHit(PANE_SHATTER_IMPULSE, "glass", "glass"), SAMPLE_RATE, busGain(volumes.glass, BUS_FULL.glass) * PANNER_CENTRE),
     read("ambient", "the open world's bed at noon", renderBed("openworld", 12, 0, false, 6).l, SAMPLE_RATE, busGain(volumes.world, BUS_FULL.ambient)),
     { ...median, sound: `the median UI cue (${median.sound})` },
-    read("music", `music at ${MUSIC_RMS_DB} dBFS RMS`, music, SAMPLE_RATE, musicGain(volumes.music, 1, 1)),
+    read("music", `music at ${MUSIC_RMS_DB} dBFS RMS under the engine's duck`, music, SAMPLE_RATE, musicGain(volumes.music, engineDuck(ENGINE_READ_LEVEL), 1)),
   ];
 }
 
@@ -110,7 +103,7 @@ export async function worstCase(): Promise<{ render: Render; levels: MixLevels; 
   const redline = (): number => 0.95;
   const [player, rivalA, rivalB] = await Promise.all([renderEngine("sedan", WORST_SECONDS, redline, "chase"), renderEngine("muscle", WORST_SECONDS, redline), renderEngine("truck", WORST_SECONDS, redline)]);
   const n = player.length;
-  const levels: MixLevels = { musicVolume: MUSIC_MAX_GAIN, engineVolume: 1, tyreVolume: 1, crashVolume: 1, glassVolume: 1, worldVolume: 1, uiVolume: 1, playerEngineLevel: 1, hitVoices: VOICES.hitsDesktop };
+  const levels: MixLevels = { musicVolume: 1, engineVolume: 1, tyreVolume: 1, crashVolume: 1, glassVolume: 1, worldVolume: 1, uiVolume: 1, playerEngineLevel: 1, hitVoices: VOICES.hitsDesktop };
   const hits: TimedHit[] = Array.from({ length: 16 }, (_, k) => ({ t: 2 + k * 0.02, impulse: 45 }));
   const stems: Stems = {
     engines: Float32Array.from({ length: n }, (_, i) => player[i]! + 0.45 * rivalA[i]! + 0.35 * rivalB[i]!),
@@ -119,7 +112,7 @@ export async function worstCase(): Promise<{ render: Render; levels: MixLevels; 
     glass: new Float32Array(n),
     ambient: renderBed("city", 12, 45, false, WORST_SECONDS).l,
     ui: new Float32Array(n),
-    music: musicStem(WORST_SECONDS),
+    music: musicStem(WORST_SECONDS, LOUD_MUSIC_RMS_DB),
   };
   const crash = await realHit(45, "steel", "steel");
   for (const hit of admitHits(hits, WORST_SECONDS, levels.hitVoices).admitted) mixAt(stems.hits, hit.t, crash);

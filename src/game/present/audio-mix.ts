@@ -1,8 +1,8 @@
 import { distanceGain } from "./hit-synth.ts";
 import { MARK_SLIP } from "./engine-marks.ts";
 
-/** The loudest the music slider goes, whatever the share link says (the bus sits a further `MUSIC_TRIM` under it). Engines must stay audible above it. */
-export const MUSIC_MAX_GAIN = 0.6;
+/** The bus sits this far under the Music slider, since the music masters run hot. The slider goes to 1 like the others. */
+const MUSIC_TRIM = 0.8;
 /** How far the player's engine at full load pulls the music down: x(1 - 0.35). */
 const ENGINE_DUCK_DEPTH = 0.35;
 /** The slow-mo lowpass on the engine bus: closed to `SLOWMO_FLOOR_HZ` at standstill, open (20 kHz) at normal speed, following the square root of the rate. */
@@ -68,19 +68,18 @@ export const CEILING = 10 ** (-1 / 20);
 const CEILING_KNEE = 0.8;
 
 /**
- * The full gains of the buses under a slider; a bus's gain is its slider x its full gain (`busGain`). Set so the buses' reference sounds sit in one range at the
- * default sliders (`bus-levels.test.ts`): `glass` and `tyres` are over the crash and engine buses, `ambient` and `ui` are raised from their old trims. `tyres` shares the
+ * The full gains of the buses under a slider; a bus's gain is its slider x its full gain (`busGain`). Set so the buses' reference sounds sit in one range with the
+ * sliders at `TRIM_SLIDER` (0.35; tyres 0.35, ui 0.25): `glass` and `tyres` are over the crash and engine buses, `ambient` and `ui` are raised from their old trims. `tyres` shares the
  * engine bus's slow-mo lowpass. A bus with a reverb send (`SEND`) feeds it off the bus, so its slider at 0 silences the send too.
  */
 export const TRIM_SLIDER = 0.35;
 export const BUS_FULL = { hits: 0.48 / TRIM_SLIDER, glass: 0.78 / TRIM_SLIDER, tyres: 1.7, ambient: 0.33 / TRIM_SLIDER, ui: 0.18 / 0.25 } as const;
 
-/** The Tyres default equals the Engines default, and the Glass default equals the Crashes default: each bus's `BUS_FULL` sets its level against its twin's. */
-export const TYRE_DEFAULT = 0.35;
-export const GLASS_DEFAULT = TRIM_SLIDER;
-
-/** The seven sound sliders, each 0..1 (music up to `MUSIC_MAX_GAIN`): one bus a kind of sound. */
+/** The seven sound sliders, each 0..1: one bus a kind of sound. */
 export type Volumes = { music: number; engines: number; tyres: number; crashes: number; glass: number; world: number; interface: number };
+
+/** The sliders as a new game has them: the owner's balance from the earlier build (crashes 0.35, glass 0.25, world 0.20, interface 0.25) raised 0.8 dB for the quieter master; engines and tyres sit 3 dB over it; music splits the difference between the Calm station's quiet passages level with the crashes and its median level with the engine, under the engine's duck (`bus-levels.test.ts`). */
+export const DEFAULT_VOLUMES: Volumes = { music: 0.55, engines: 0.48, tyres: 0.54, crashes: 0.38, glass: 0.27, world: 0.22, interface: 0.27 };
 
 /** A bus's gain: its slider (0..1, clamped) times its full gain. */
 export function busGain(volume: number, full: number): number {
@@ -245,12 +244,9 @@ export function ceilingCurve(n: number): Float32Array<ArrayBuffer> {
   return out;
 }
 
-/** NCS masters run hot (near 0 dBFS RMS on the loud sections), so the music bus sits 6 dB under its slider. */
-const MUSIC_TRIM = 0.5;
-
-/** The music bus gain: the slider, capped, trimmed, under the engine duck and the crash duck (each 0..1). */
+/** The music bus gain: the slider, trimmed, under the engine duck and the crash duck (each 0..1). */
 export function musicGain(volume: number, engineDuck: number, crashDuck: number): number {
-  return Math.min(MUSIC_MAX_GAIN, volume) * MUSIC_TRIM * engineDuck * crashDuck;
+  return Math.min(1, Math.max(0, volume)) * MUSIC_TRIM * engineDuck * crashDuck;
 }
 
 /** The music's duck for the player's engine at `playerLevel` (load x revs, 0..1). */

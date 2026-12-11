@@ -2,7 +2,7 @@
 // Engines are the shipped motor worklet; the 20 s race's hits, ambience, UI and music are stand-ins, and its tyre and glass buses are silent. The two tables after it read the real voices: each bus at the default sliders, and the worst case.
 // node --disable-warning=ExperimentalWarning --import ./scripts/test-setup.mjs scripts/render-audio-mix.mjs <out dir>
 import { mkdirSync } from "node:fs";
-import { VOICES } from "../src/game/present/audio-mix.ts";
+import { DEFAULT_VOLUMES as V, VOICES } from "../src/game/present/audio-mix.ts";
 import { busReadings, peakDb, shortTermLufs, worstCase } from "../src/game/present/bus-levels.test-util.ts";
 import { renderEngine } from "../src/game/present/mix-engine.test-util.ts";
 import { admitHits, BUS_NAMES, bandpass, level, mixAt, mixDown, noise, SAMPLE_RATE, standInHit, writeWav } from "../src/game/present/mix-render.test-util.ts";
@@ -57,10 +57,10 @@ mixAt(ui, 19, tone(1568, 0.9, 0.5, 3));
 const music = new Float32Array(N);
 for (let bar = 0; bar < SECONDS / 2.5; bar++) for (const hz of [[220, 277, 330], [196, 247, 294], [175, 220, 262], [196, 247, 294]][bar % 4]) mixAt(music, bar * 2.5, tone(hz, 3.2, 0.2, 0.9));
 
-// NCS masters run near -8 dBFS RMS: the stand-in pad is brought there.
+// The Calm station's quiet passages run near -23 dBFS RMS: the stand-in pad is brought there.
 const padRms = Math.sqrt(music.reduce((sum, v) => sum + v * v, 0) / N);
-for (let i = 0; i < N; i++) music[i] *= 0.4 / padRms;
-const levels = { musicVolume: 0.15, engineVolume: 0.35, tyreVolume: 0.35, crashVolume: 0.35, glassVolume: 0.35, worldVolume: 0.35, uiVolume: 0.25, playerEngineLevel: 0.8, hitVoices: VOICES.hitsDesktop };
+for (let i = 0; i < N; i++) music[i] *= 10 ** (-23 / 20) / padRms;
+const levels = { musicVolume: V.music, engineVolume: V.engines, tyreVolume: V.tyres, crashVolume: V.crashes, glassVolume: V.glass, worldVolume: V.world, uiVolume: V.interface, playerEngineLevel: 0.8, hitVoices: VOICES.hitsDesktop };
 const silent = new Float32Array(N);
 const STEMMED = BUS_NAMES.filter((name) => name !== "tyres" && name !== "glass");
 const render = mixDown({ engines, tyres: silent, hits: hitStem, glass: silent, ambient, ui, music }, hits, levels);
@@ -74,7 +74,7 @@ for (const name of STEMMED) writeWav(`${OUT}/bus-${name}.wav`, [render.buses[nam
 const db = (x) => `${x.toFixed(1)}`;
 const crash = [Math.round(11.9 * SAMPLE_RATE), Math.round(13 * SAMPLE_RATE)];
 console.log(`hits asked ${hits.length}, admitted by the hit bus ${admitted.length} (voices ${VOICES.hitsDesktop})`);
-console.log("bus (sliders: music 0.15, engines 0.35) | whole 20 s: peak / rms dBFS | crash window 11.9-13.0 s: peak / rms");
+console.log(`bus (sliders: music ${V.music}, engines ${V.engines}) | whole 20 s: peak / rms dBFS | crash window 11.9-13.0 s: peak / rms`);
 for (const name of STEMMED) {
   const all = level(render.buses[name]);
   const win = level(render.buses[name], ...crash);

@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { hypot3 } from "../kernel/physics-core.js";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { AmbientBed } from "./ambient-bed.ts";
-import { approach, audibleImpulse, BASS_BRANCH, bassCurve, BUS_FULL, busGain, BUTTERWORTH_4TH_Q_DB, ceilingCurve, CrashDuck, DUCK, duckGain, engineBusGain, engineDuck, GLASS_DEFAULT, GLUE_TRIM, HIGHPASS, HitMix, LOWPASS, MASTER_EQ, MASTER_GLUE, MASTER_LIMITER, musicGain, REVERB, reverbImpulse, SEND, SHOT, slowmoCutoff, TRIM_SLIDER, TYRE_DEFAULT, VOICES, VoiceBudget, type Volumes } from "./audio-mix.ts";
+import { approach, audibleImpulse, BASS_BRANCH, bassCurve, BUS_FULL, busGain, BUTTERWORTH_4TH_Q_DB, ceilingCurve, CrashDuck, DEFAULT_VOLUMES, DUCK, duckGain, engineBusGain, engineDuck, GLUE_TRIM, HIGHPASS, HitMix, LOWPASS, MASTER_EQ, MASTER_GLUE, MASTER_LIMITER, musicGain, REVERB, reverbImpulse, SEND, SHOT, slowmoCutoff, VOICES, VoiceBudget, type Volumes } from "./audio-mix.ts";
 import type { SkidMarks } from "./engine-marks.ts";
 import { type EffectEvent, type HitEvent, HitSound, type ScrapeEvent } from "./hit-sound.ts";
 import { bandpass, lowpass, MotorSound } from "./motor-sound.ts";
@@ -117,11 +117,11 @@ export class GameAudio {
   /** Slider levels; the engine pushes the real ones with `setVolumes` right after construction. */
   private musicLevel = 0;
   private engineLevel = 0;
-  private tyreLevel = TYRE_DEFAULT;
-  private crashLevel = TRIM_SLIDER;
-  private glassLevel = GLASS_DEFAULT;
-  private worldLevel = TRIM_SLIDER;
-  private uiLevel = TRIM_SLIDER;
+  private tyreLevel = DEFAULT_VOLUMES.tyres;
+  private crashLevel = DEFAULT_VOLUMES.crashes;
+  private glassLevel = DEFAULT_VOLUMES.glass;
+  private worldLevel = DEFAULT_VOLUMES.world;
+  private uiLevel = DEFAULT_VOLUMES.interface;
   /** The music's duck under the player's engine, from the last voice tick. */
   private enginesDuck = 1;
   /** Crashes duck the music and the ambient bed; `sentDuck` is the level their gains were last set for. */
