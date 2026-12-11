@@ -20,7 +20,6 @@ import { boostZoomStrength, easeBoostZoomSpeed, stepBoostZoom } from "./boost-zo
 import { GpuTimer, WebGpuTimer } from "./gpu-timer.ts";
 import { glRendererOf, type GameRenderer } from "./game-renderer.ts";
 import type { WebGpuBoot } from "./gpu-frame.ts";
-import { notYetOnWebGpu } from "../kernel/renderer-kind.ts";
 import { SKIN_SSS } from "./dummy-shader.ts";
 import { fovFor, inFrame } from "./highlight-cam.ts";
 import { camUsable, sightLine, type Sight } from "./spectate-cam.ts";
@@ -750,8 +749,7 @@ export class Cinematics {
    */
   render(scene: THREE.Scene, camera: THREE.Camera, wallDt: number, markFocus: THREE.Vector3): void {
     this.gpu?.begin();
-    if (this.glRenderer !== null) this.marks.flush(this.glRenderer, wallDt, markFocus.x, markFocus.z);
-    else notYetOnWebGpu("the skid-mark map");
+    this.marks.flush(this.renderer, wallDt, markFocus.x, markFocus.z);
     lapPart(PART.marks);
     this.post.render(scene, camera, wallDt);
     this.gpu?.end();
