@@ -358,8 +358,8 @@ function stageJump(track: Track, a: World["cars"][number], b: World["cars"][numb
 
 /** A sample of a self-crossing course's loop this near (m) to the crossing is one of its passes through it. */
 const CROSSING_REACH = 2;
-/** Each car of a crossing hit starts this far (m) short of the crossing along its own arm. */
-const CROSSING_RUN = 18;
+/** Each car of a crossing hit starts this far (m) short of the crossing along its own arm: inside its braking distance at the staged speed, since racers now yield at a self-crossing. */
+const CROSSING_RUN = 6;
 
 /** The arc lengths (m) at which `track`'s loop passes through (x, z), one per arm (neighbouring samples are one pass). */
 export function passesThrough(track: Track, x: number, z: number): number[] {
