@@ -80,7 +80,6 @@ describe("given the real engine in a race on the oval, the player's car held on 
   });
   afterAll(() => rig.dispose());
 
-  // mutation: sed -i 's/^      if (!ai) this.hands.follow(i, input);/      if (!ai) this.hands.follow(i, input);\n      if (s.phase === "countdown") input = this.host.seat.input(car, dt);/' src/game/engine/engine-race.ts
   it("when the gas is held for 1.5 s of the countdown, then the car stands where it was and the sim digest of the run to a second past green equals that of a run with the pedal untouched", () => {
     const idle = digestOfRun(false);
     const again = digestOfRun(false);
@@ -90,7 +89,6 @@ describe("given the real engine in a race on the oval, the player's car held on 
     expect(revved.digest, "the sim digest with the pedal held in the countdown").toBe(idle.digest);
   });
 
-  // mutation: sed -i 's/? this.gridPedal(i) : 0, dt);/? 0 : 0, dt);/' src/game/engine/engine-race.ts
   it("when the gas is held for half a second of the countdown, then the HUD's dial reads at least 0.7 and the engine voice asks over three times its idle rpm", () => {
     intoCountdown(0.2);
     const car = own();
@@ -106,7 +104,6 @@ describe("given the real engine in a race on the oval, the player's car held on 
     expect(heard(car), "the engine voice's rpm under it").toBeGreaterThan(idleVoice * 3);
   });
 
-  // mutation: sed -i 's/motorLoad(car.drive.throttle || car.gridRev, /motorLoad(car.drive.throttle, /' src/game/present/motor-sound.ts
   it("when the gas is held for half a second of the countdown, then the engine voice's throttle follows the pedal, and shut at idle it asks none", () => {
     intoCountdown(0.2);
     const car = own();
@@ -120,7 +117,6 @@ describe("given the real engine in a race on the oval, the player's car held on 
     expect(heard.pedal(), "the voice's throttle under a held pedal").toBeGreaterThan(0.8);
   });
 
-  // mutation: sed -i 's/^const GRID_REV_FALL_S = 0.35;/const GRID_REV_FALL_S = 350;/' src/game/vehicle/vehicle-classes.ts
   it("when the gas is let go in the countdown, then the dial and the engine voice are back near idle a second later", () => {
     intoCountdown(0.2);
     const car = own();
@@ -136,7 +132,6 @@ describe("given the real engine in a race on the oval, the player's car held on 
     expect(heard(car) - idleVoice, "how far the voice is over idle a second after the pedal is up, against how far it was").toBeLessThan(0.1 * (revvedVoice - idleVoice));
   });
 
-  // mutation: sed -i 's/^const GRID_REV_FALL_S = 0.35;/const GRID_REV_FALL_S = 0.001;/' src/game/vehicle/vehicle-classes.ts
   it("when the gas is still held at the green, then the dial is still above half a tenth of a second on, down from its held revs, the wheels grip on the asphalt and the car is past 3 m/s a quarter second on (guard: the launch pull is the road's own cap)", () => {
     intoCountdown(0.2);
     const car = own();
@@ -159,7 +154,6 @@ describe("given the real engine in a race on the oval, the player's car held on 
     expect(car.velocity.length(), "the car's speed a quarter second after green (m/s)").toBeGreaterThan(3);
   });
 
-  // mutation: sed -i '/^        if (this.net.client) this.easeGridRevs(simDt);/d' src/game/engine/engine.ts
   it("when this machine is a guest and its gas is held for half a second of the countdown, then its own car's dial reads at least 0.7 from the local pedal with no snapshot carrying it, and a rival's car stays at idle", () => {
     intoCountdown(0.2);
     const net = rig.engine["net"];
@@ -179,7 +173,6 @@ describe("given the real engine in a race on the oval, the player's car held on 
     }
   });
 
-  // mutation: sed -i 's/pedal = i !== own ? this.race.heardPedal(i) : /pedal = i !== own ? 0 : /' src/game/engine/engine.ts
   it("when this machine is a guest and the host's race rows say a rival holds its pedal, then the rival's dial and voice rev past 0.7 within half a second, and drop back after the pedal is let go", () => {
     intoCountdown(0.2);
     const net = rig.engine["net"];

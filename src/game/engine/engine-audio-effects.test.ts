@@ -402,7 +402,6 @@ describe("given the springs", () => {
     expect(crawl.sink.played, "crawling").toHaveLength(0);
   });
 
-  // mutation: sed -i 's/const bump = rate - ride;/const bump = rate;/' src/game/engine/engine-audio-effects.ts
   it("when a spring rolls through a banked lap's compression (0.2 m peak to peak a second, with a 2 mm ripple a frame) at race speed for 4 s, then nothing squeaks, rattles or knocks", () => {
     const run = setup();
     run.cars[0]!.suspension.room = 0.5;
@@ -414,7 +413,6 @@ describe("given the springs", () => {
     expect(run.sink.played).toHaveLength(0);
   });
 
-  // mutation: sed -i 's/const bump = rate - ride;/const bump = 0;/' src/game/engine/engine-audio-effects.ts
   it("when a wheel hangs 5 cm in the air and lands, then the chassis rattles at full strength once, at the wheel", () => {
     const run = setup();
     run.cars[0]!.velocity.set(20, 0, 0);

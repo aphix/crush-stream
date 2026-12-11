@@ -464,7 +464,6 @@ describe("given the pacer's fine-slice need (a crush window open on some car)", 
 });
 
 describe("given frames shorter and longer than the coarse slice", () => {
-  // mutation: sed -i 's/^    this.stepped = steps \* h;/    this.stepped = simDt;/' src/game/engine/sim-pace.ts
   it("when each frame runs its steps, then `stepped` is the sum of the slices it ran: zero for a frame inside the last step's overrun, more than the frame's time for one that overran", () => {
     const pace = new SimPacer();
     pace.pin = true;

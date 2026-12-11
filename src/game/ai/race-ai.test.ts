@@ -753,7 +753,6 @@ describe("given a racer boxed in behind a rival at 0 with traffic cars 3 m and 8
     return brain["biggestGap"](1, 0, 1, 10, 9, 5.2, false, 0, Infinity, 0);
   };
 
-  // mutation: sed -i 's/^const GAP_TIE = 0.5;/const GAP_TIE = 0;/' src/game/ai/race-ai.ts
   it("when the biggest gap is only 0.3 m clearer than the wanted line, then the wanted line is kept: gaps within half a metre are equally big, and the wanted line is held by fewer cars", () => {
     expect(picked(), "the line chosen (m, + left of the rival's lane at 0)").toBeCloseTo(5.2, 6);
   });
@@ -785,7 +784,6 @@ describe("given a racer at 25 m/s on the stunt course 11 m short of the kicker's
     return brain["planFollow"][0]!;
   };
 
-  // mutation: sed -i 's/(crestSpeed(this.path, s + d) < speed) return true;/(crestSpeed(this.path, s + d) < 0) return true;/' src/game/ai/race-ai.ts
   it("when the car would fly the crest at 25 m/s, then it follows the rival up to it instead of passing (an airborne car can neither steer nor brake); on the flat oval the same cars pass", () => {
     expect(Number.isNaN(follow(kicker, 886)), `follow speed on the kicker ${follow(kicker, 886)}`).toBe(false);
     expect(Number.isNaN(follow(oval, flatS)), `follow speed on the oval ${follow(oval, flatS)}`).toBe(true);
@@ -830,14 +828,12 @@ describe("given two racers on opposite arms of the figure-8 (at 30 m/s unless sa
     expect(Number.isNaN(high), `racer 1 follow ${high}`).toBe(true);
   });
 
-  // mutation: sed -i 's/        const mine = t \/ own;/        const mine = t \/ go;/' src/game/ai/race-ai.ts
   it("when both do 20 m/s with a road plan target of 40 and the higher id is 2 m farther from the crossing (40 m short against 42), then it alone slows: each judges the order by arc over current speed, so one of them yields", () => {
     const [first, second] = follows(40, 42, 20, 40);
     expect(Number.isNaN(first), `racer 0 follow ${first}`).toBe(true);
     expect(second, "racer 1 follow (m/s)").toBeLessThan(20);
   });
 
-  // mutation: sed -i 's/ || this.ticks - this.mainTick\[o.id\]! >= this.racers//' src/game/ai/race-ai.ts
   it("when racer 1 has been projected once and then not thought for over 40 steps of racer 0 (the player took its seat), then racer 0, 59 m short against its 50, is no longer held back by it; with both thinking, it is", () => {
     const brain = new RaceBrain(figure8, 2);
     const arms = brain["crossS"];
