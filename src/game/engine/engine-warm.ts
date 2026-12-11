@@ -125,7 +125,7 @@ export abstract class EngineWarm extends EngineCore {
   private async warmScene(): Promise<void> {
     if (this.webgpu !== null) {
       this.scene.unparkAll();
-      await this.webgpu.renderer.compileAsync(this.scene, this.camera);
+      await this.webgpu.frame.compile(this.scene, this.camera);
       return;
     }
     const before = new Set(this.glRenderer.info.programs ?? []);

@@ -106,8 +106,8 @@ interface QualityHost {
   scene: THREE.Scene;
   stage: Pick<WorldStage, "setShadowLevel">;
   detail: Pick<CarDetail, "setReach">;
-  /** The post chain's targets follow the drawing buffer; on WebGPU `setRender` says how much of it the scene is drawn at and upscaled from, and `switching` / `swaps` say when that has reached the screen (a new pipeline is prepared while the old one draws). */
-  post: { setSize(): void; setRender(upscaled: boolean, fraction: number): void; switching(): boolean; swaps(): number };
+  /** The post chain's targets follow the drawing buffer; on WebGPU `setRender` says how much of it the scene is drawn at and upscaled from. */
+  post: { setSize(): void; setRender(upscaled: boolean, fraction: number): void };
   /** The frame is drawn by WebGPU: a Scale under 1 (and Auto) goes through the upscaler; on WebGL it is the drawing buffer's own ratio. */
   upscales: boolean;
 }
@@ -125,8 +125,6 @@ export class PlayerQuality {
   scaleGov: ScaleGovernor;
   private readonly autoRungs: number[];
   private current = NATIVE_SCALE;
-  /** The post chain's swaps seen so far: a new one means the scale just reached the screen. */
-  private swapsSeen = 0;
   /** Knobs the page's URL set: a saved preference never overrides them, the player's pick does. */
   private readonly pinned = new Set<QualityKnob>();
   private readonly host: QualityHost;
@@ -205,15 +203,9 @@ export class PlayerQuality {
     this.applyScale();
   }
 
-  /** One frame (`ScaleGovernor.frame`'s inputs), whatever the FX tier: true when Auto moved the scale. Frames drawn before a requested scale reaches the screen are not the new scale's: they are not counted. */
+  /** One frame (`ScaleGovernor.frame`'s inputs), whatever the FX tier: true when Auto moved the scale. */
   govern(ms: number, workMs: number, renderMs: number, gpuMs: number, matching: boolean): boolean {
     if (this.scale !== "auto") return false;
-    const { post } = this.host;
-    if (post.switching() || post.swaps() !== this.swapsSeen) {
-      this.swapsSeen = post.swaps();
-      this.scaleGov.restart();
-      return false;
-    }
     if (this.scaleGov.frame(ms, workMs, renderMs, gpuMs, matching) === null) return false;
     this.applyScale();
     return true;

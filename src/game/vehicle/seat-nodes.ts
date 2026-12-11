@@ -53,6 +53,13 @@ function seatNodes(node: NodeMaterial, source: THREE.Material): void {
   const state = seatStateOf(source);
   if (state === undefined) return;
   applyNodePatches(state.base, node);
+  // The seat texture is no input three's observer watches: without a node in the material it skips the binding refresh and the matrices upload only when something else changes.
+  const stockObserver = node.setupObserver.bind(node);
+  node.setupObserver = (builder) => {
+    const observer = stockObserver(builder);
+    observer.hasNode = true;
+    return observer;
+  };
   const look = carLookOf(node);
   const rank = look.beginPatch();
   const texels = seatTexels(source);
