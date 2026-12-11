@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { reference, uniform, vec4 } from "three/tsl";
-import { Node, NodeFrame, NodeMaterial, ReferenceNode, type NodeBuilder } from "three/webgpu";
+import { MaterialReferenceNode, Node, NodeFrame, NodeMaterial, ReferenceNode, type NodeBuilder } from "three/webgpu";
 import { element, stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
 import { ShaderPort, portShader } from "./shader-port.ts";
@@ -34,11 +34,11 @@ describe("given a ported GLSL material whose node graph reads its uniform each f
     const source = portShader(new THREE.ShaderMaterial({ uniforms: { level: { value: 1 } } }), PORTED);
     const builder = drawn(source);
     const frame = Object.assign(new NodeFrame(), { object: new THREE.Mesh(), material: source });
-    const references = (Reflect.get(builder, "updateNodes") as Node[]).filter((node) => node instanceof ReferenceNode);
+    const references = (Reflect.get(builder, "updateNodes") as Node[]).filter((node) => node instanceof ReferenceNode && !(node instanceof MaterialReferenceNode));
     const reading = (): unknown => {
       frame.renderId++;
       for (const node of references) frame.updateNode(node);
-      return Reflect.get(references[0]!, "value");
+      return Reflect.get(Reflect.get(references[0]!, "node"), "value");
     };
     expect(reading(), "the first draw").toBe(1);
     source.uniforms.level!.value = 5;
