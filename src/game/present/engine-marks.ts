@@ -6,6 +6,9 @@ import { hypot2 } from "../kernel/physics-core.js";
 import { PLATFORM_TYRE } from "../kernel/rig-spec.ts";
 import { MIN_SIM_DT } from "./constants.ts";
 import { carClass, CLASSES, drivenAxles } from "../vehicle/vehicle-classes.ts";
+import type { WebGPURenderer } from "three/webgpu";
+import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
+import { portShader, ShaderPort } from "./shader-port.ts";
 
 /**
  * Tyre marks on the GPU. Every slipping wheel stamps one short quad per frame into ONE ground-aligned render
@@ -30,46 +33,54 @@ const blank = new THREE.DataTexture(new Uint8Array(4), 1, 1);
 blank.needsUpdate = true;
 
 /** Shared by every material `applyMarkMap` patches; `uMarkRect` = the window (minX, minZ, 1/sizeX, 1/sizeZ). */
-const markMapUniforms = {
+export const markMapUniforms = {
   uMarkMap: { value: blank as THREE.Texture },
   uMarkRect: {
     value: new THREE.Vector4(SANDBOX.minX, SANDBOX.minZ, 1 / (SANDBOX.maxX - SANDBOX.minX), 1 / (SANDBOX.maxZ - SANDBOX.minZ)),
   },
 };
 
+/** The WebGPU halves of the mark map (`present/marks-nodes.ts`): the ground's patch, the stamp and fade materials, and the wipe the WebGPU path draws in place of a scissored clear. */
+export const MARK_MAP_NODE_PATCH = new NodePatch("mark-map");
+export const MARK_STAMP_PORT = new ShaderPort("mark-stamp");
+export const MARK_FADE_PORT = new ShaderPort("mark-fade");
+export const MARK_WIPE_PORT = new ShaderPort("mark-wipe");
+/** The stamp geometry's per-vertex ink attribute (r, g, b, 0). */
+export const MARK_INK_ATTRIBUTE = "aInk";
+
 /** Patch a ground / road MeshStandardMaterial to darken by the mark map, sampled at its world xz. */
 export function applyMarkMap(material: THREE.MeshStandardMaterial): void {
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey;
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
-    shader.uniforms.uMarkMap = markMapUniforms.uMarkMap;
-    shader.uniforms.uMarkRect = markMapUniforms.uMarkRect;
-    shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec2 vMarkXZ;")
-      .replace("#include <project_vertex>", "#include <project_vertex>\nvMarkXZ = (modelMatrix * vec4(transformed, 1.0)).xz;");
-    shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nuniform sampler2D uMarkMap;\nuniform vec4 uMarkRect;\nvarying vec2 vMarkXZ;")
-      .replace(
-        "#include <map_fragment>",
-        /* glsl */ `#include <map_fragment>
+  patchMaterial(material, {
+    glsl: (shader) => {
+      shader.uniforms.uMarkMap = markMapUniforms.uMarkMap;
+      shader.uniforms.uMarkRect = markMapUniforms.uMarkRect;
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying vec2 vMarkXZ;")
+        .replace("#include <project_vertex>", "#include <project_vertex>\nvMarkXZ = (modelMatrix * vec4(transformed, 1.0)).xz;");
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>\nuniform sampler2D uMarkMap;\nuniform vec4 uMarkRect;\nvarying vec2 vMarkXZ;")
+        .replace(
+          "#include <map_fragment>",
+          /* glsl */ `#include <map_fragment>
 vec2 markIn = (vMarkXZ - uMarkRect.xy) * uMarkRect.zw;
 vec4 markS = texture2D(uMarkMap, vMarkXZ * uMarkRect.zw) * (step(0.0, markIn.x) * step(markIn.x, 1.0) * step(0.0, markIn.y) * step(markIn.y, 1.0));
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.004, 0.004, 0.005), markS.r * 0.95);
 diffuseColor.rgb *= 1.0 - markS.g * 0.55;
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.075, 0.05, 0.028), markS.b * 0.85);`,
-      )
-      // The asphalt reads grey mostly from grazing env specular: rubber and ruts must kill it too.
-      .replace(
-        "#include <lights_fragment_end>",
-        /* glsl */ `#include <lights_fragment_end>
+        )
+        // The asphalt reads grey mostly from grazing env specular: rubber and ruts must kill it too.
+        .replace(
+          "#include <lights_fragment_end>",
+          /* glsl */ `#include <lights_fragment_end>
 float markDark = clamp(markS.r * 0.92 + markS.g * 0.5 + markS.b * 0.4, 0.0, 1.0);
 reflectedLight.indirectSpecular *= 1.0 - markDark;
 reflectedLight.directSpecular *= 1.0 - markDark * 0.8;
 reflectedLight.indirectDiffuse *= 1.0 - markDark * 0.5;`,
-      );
-  };
-  material.customProgramCacheKey = () => `${prevKey.call(material)}|marks`;
+        );
+    },
+    key: (previous) => `${previous()}|marks`,
+    node: MARK_MAP_NODE_PATCH,
+  });
   material.needsUpdate = true;
 }
 
@@ -146,6 +157,13 @@ const _clear = new THREE.Color();
 /** What a draw into the mark map asks of the renderer. */
 export type MarkRenderer = Pick<THREE.WebGLRenderer, "autoClear" | "getRenderTarget" | "setRenderTarget" | "getClearColor" | "getClearAlpha" | "setClearColor" | "clear" | "render">;
 
+/** The same under WebGPU, which has no scissored clear: a wipe is a draw (`wipeGpu`). */
+type GpuMarkRenderer = Pick<WebGPURenderer, "autoClear" | "getRenderTarget" | "setRenderTarget" | "render">;
+
+function isGpuRenderer(renderer: MarkRenderer | GpuMarkRenderer): renderer is GpuMarkRenderer {
+  return "isRenderer" in renderer;
+}
+
 export class SkidMarks {
   /** Per-wheel results for smoke and sparks (`engine-cine.ts`). */
   readonly wheels: WheelFx;
@@ -157,6 +175,8 @@ export class SkidMarks {
   readonly camera = new THREE.Camera();
   private readonly geo = new THREE.InstancedBufferGeometry();
   private readonly pos: Float32Array;
+  /** The scene of the one draw the WebGPU path wipes with, made when the first wipe asks (`makeWipeScene`). */
+  private wipeScene: THREE.Scene | null = null;
   private readonly ink: Float32Array;
   private readonly stamp: THREE.Mesh;
   private readonly fade: THREE.Mesh;
@@ -211,7 +231,7 @@ export class SkidMarks {
     // The window's two map periods per axis: one instance draws each (`STAMP_VERT`).
     this.geo.instanceCount = 4;
     this.geo.setAttribute("position", new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
-    this.geo.setAttribute("aInk", new THREE.BufferAttribute(this.ink, 4).setUsage(THREE.DynamicDrawUsage));
+    this.geo.setAttribute(MARK_INK_ATTRIBUTE, new THREE.BufferAttribute(this.ink, 4).setUsage(THREE.DynamicDrawUsage));
     const additive = {
       blending: THREE.CustomBlending,
       blendEquation: THREE.AddEquation,
@@ -226,19 +246,22 @@ export class SkidMarks {
     } as const;
     this.stamp = new THREE.Mesh(
       this.geo,
-      new THREE.ShaderMaterial({ vertexShader: STAMP_VERT, fragmentShader: STAMP_FRAG, uniforms: { uRect: markMapUniforms.uMarkRect }, ...additive }),
+      portShader(new THREE.ShaderMaterial({ vertexShader: STAMP_VERT, fragmentShader: STAMP_FRAG, uniforms: { uRect: markMapUniforms.uMarkRect }, ...additive }), MARK_STAMP_PORT),
     );
     this.stamp.frustumCulled = false;
     const tri = new THREE.BufferGeometry();
     tri.setAttribute("position", new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
     this.fade = new THREE.Mesh(
       tri,
-      new THREE.ShaderMaterial({
-        vertexShader: "void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }",
-        fragmentShader: "void main() { gl_FragColor = vec4(1.0 / 255.0); }",
-        ...additive,
-        blendEquation: THREE.ReverseSubtractEquation,
-      }),
+      portShader(
+        new THREE.ShaderMaterial({
+          vertexShader: "void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }",
+          fragmentShader: "void main() { gl_FragColor = vec4(1.0 / 255.0); }",
+          ...additive,
+          blendEquation: THREE.ReverseSubtractEquation,
+        }),
+        MARK_FADE_PORT,
+      ),
     );
     this.fade.frustumCulled = false;
     this.scene.add(this.stamp, this.fade);
@@ -411,7 +434,7 @@ export class SkidMarks {
    * position the shot watches (`focusX`, `focusZ`), which the window follows. Stamps wait up to `DRAW_EVERY_FRAMES` calls and go in one
    * `render()`: a fade, a wipe or a window step never waits.
    */
-  flush(renderer: MarkRenderer, wallDt: number, focusX: number, focusZ: number): void {
+  flush(renderer: MarkRenderer | GpuMarkRenderer, wallDt: number, focusX: number, focusZ: number): void {
     const rt = this.rt;
     if (!rt || !this.on) return;
     this.fadeAcc += wallDt;
@@ -427,9 +450,25 @@ export class SkidMarks {
     if (!wiped && !fade && this.quads === 0) return;
     if (!wiped && !fade && ++this.framesQueued < DRAW_EVERY_FRAMES) return;
     this.framesQueued = 0;
-    const prevTarget = renderer.getRenderTarget();
     const ac = renderer.autoClear;
     renderer.autoClear = false;
+    // Each renderer gives back the type of target it holds, so the restore stays inside its branch.
+    if (isGpuRenderer(renderer)) {
+      const prevTarget = renderer.getRenderTarget();
+      this.paint(renderer, rt, fade, moved, fromX, fromZ);
+      renderer.setRenderTarget(prevTarget);
+    } else {
+      const prevTarget = renderer.getRenderTarget();
+      this.paint(renderer, rt, fade, moved, fromX, fromZ);
+      renderer.setRenderTarget(prevTarget);
+    }
+    renderer.autoClear = ac;
+    this.quads = 0;
+  }
+
+  /** The wipes the flush owes (all of the map, or the bands a window move brought in), then the stamps and the fade, into the map. */
+  private paint(renderer: MarkRenderer | GpuMarkRenderer, rt: THREE.WebGLRenderTarget, fade: boolean, moved: boolean, fromX: number, fromZ: number): void {
+    const rect = markMapUniforms.uMarkRect.value;
     if (this.needsClear) {
       this.wipe(renderer, rt, 0, 0, rt.width, rt.width);
       this.fadesOwed = 0;
@@ -452,9 +491,6 @@ export class SkidMarks {
       this.geo.attributes.aInk!.needsUpdate = true;
     }
     if (this.quads > 0 || fade) renderer.render(this.scene, this.camera);
-    renderer.setRenderTarget(prevTarget);
-    renderer.autoClear = ac;
-    this.quads = 0;
   }
 
   /** The window (`uMarkRect`) for a map `size` texels wide: per axis the whole course, or `size * MARK_TEXEL` m round the focus, on the step grid. */
@@ -467,7 +503,7 @@ export class SkidMarks {
   }
 
   /** Wipe the map texels of the world band a window move on `axis` (0 x: columns, 1 z: rows) from start `from` to `to` brought in. */
-  private wipeBand(renderer: MarkRenderer, rt: THREE.WebGLRenderTarget, axis: 0 | 1, from: number, to: number, size: number): void {
+  private wipeBand(renderer: MarkRenderer | GpuMarkRenderer, rt: THREE.WebGLRenderTarget, axis: 0 | 1, from: number, to: number, size: number): void {
     if (from === to) return;
     const n = rt.width;
     const count = Math.min(n, Math.round((Math.abs(to - from) / size) * n));
@@ -479,7 +515,11 @@ export class SkidMarks {
   }
 
   /** Clear the texel rect (x, y, w, h) of the map to no marks. */
-  private wipe(renderer: MarkRenderer, rt: THREE.WebGLRenderTarget, x: number, y: number, w: number, h: number): void {
+  private wipe(renderer: MarkRenderer | GpuMarkRenderer, rt: THREE.WebGLRenderTarget, x: number, y: number, w: number, h: number): void {
+    if (isGpuRenderer(renderer)) {
+      this.wipeGpu(renderer, rt, x, y, w, h);
+      return;
+    }
     rt.scissor.set(x, y, w, h);
     rt.scissorTest = true;
     renderer.setRenderTarget(rt);
@@ -489,6 +529,27 @@ export class SkidMarks {
     renderer.clear(true, false, false);
     renderer.setClearColor(_clear, alpha);
     rt.scissorTest = false;
+  }
+
+  /** WebGPU's clear takes the whole target, so the rect is taken out by a draw that subtracts all ink, clipped to it; a scissor there counts rows from the top. */
+  private wipeGpu(renderer: GpuMarkRenderer, rt: THREE.WebGLRenderTarget, x: number, y: number, w: number, h: number): void {
+    const wipe = this.wipeScene ?? this.makeWipeScene();
+    rt.scissor.set(x, rt.height - y - h, w, h);
+    rt.scissorTest = true;
+    renderer.setRenderTarget(rt);
+    renderer.render(wipe, this.camera);
+    rt.scissorTest = false;
+  }
+
+  private makeWipeScene(): THREE.Scene {
+    const material = portShader(
+      new THREE.ShaderMaterial({ blending: THREE.CustomBlending, blendEquation: THREE.ReverseSubtractEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, side: THREE.DoubleSide, depthTest: false, depthWrite: false, transparent: true, forceSinglePass: true }),
+      MARK_WIPE_PORT,
+    );
+    const mesh = new THREE.Mesh(this.fade.geometry, material);
+    mesh.frustumCulled = false;
+    this.wipeScene = new THREE.Scene().add(mesh);
+    return this.wipeScene;
   }
 
   /**
@@ -517,6 +578,7 @@ export class SkidMarks {
     (this.stamp.material as THREE.Material).dispose();
     this.fade.geometry.dispose();
     (this.fade.material as THREE.Material).dispose();
+    for (const wipe of this.wipeScene?.children ?? []) if (wipe instanceof THREE.Mesh) (wipe.material as THREE.Material).dispose();
   }
 
   /**
