@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { PAINTED_ATTRIBUTE } from "./car-materials.ts";
+import { NodePatch, patchMaterial } from "./material-seam.ts";
 
 /** Texels per seat in a `SeatDraw`'s seat texture: its world matrix's four columns, its colour, its glow. */
 const SEAT_TEXELS = 6;
@@ -239,22 +240,37 @@ function upload(attr: THREE.BufferAttribute, from: number, to: number): void {
   attr.needsUpdate = true;
 }
 
+/** The seat texture and look a seat draw's material wears, and the material it copies: what the WebGPU graph (`vehicle/seat-nodes.ts`) reads per material. */
+export type SeatState = { readonly base: THREE.Material; readonly texture: THREE.DataTexture; readonly look: SeatLook };
+
+const seatStates = new WeakMap<THREE.Material, SeatState>();
+
+export function seatStateOf(material: THREE.Material | null): SeatState | undefined {
+  return material === null ? undefined : seatStates.get(material);
+}
+
+/** The WebGPU half of `seatMaterial`: each vertex placed by its seat's matrix and look read from the seat texture. */
+export const SEAT_NODE_PATCH = new NodePatch("seat-draw");
+
 /** A copy of `base` (its compile hook and key chained) whose vertices sit at their seat's world matrix from `texture`, in the seat's `look`. */
 function seatMaterial(base: THREE.Material, texture: THREE.DataTexture, look: SeatLook): THREE.Material {
   const m = base.clone();
-  m.onBeforeCompile = (shader, renderer) => {
-    base.onBeforeCompile.call(m, shader, renderer);
-    shader.uniforms.seatTexture = { value: texture };
-    shader.vertexShader = seatVertex(shader.vertexShader, look);
-    if (look === "lamp") {
-      shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", "#include <common>\nvarying vec3 vSeatColor;\nvarying vec3 vSeatGlow;")
-        .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= vSeatColor;")
-        .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance *= vSeatGlow;");
-    }
-  };
-  m.customProgramCacheKey = () => `${base.customProgramCacheKey()}|seat-${look}`;
-  return m;
+  seatStates.set(m, { base, texture, look });
+  return patchMaterial(m, {
+    glsl: (shader, renderer) => {
+      base.onBeforeCompile.call(m, shader, renderer);
+      shader.uniforms.seatTexture = { value: texture };
+      shader.vertexShader = seatVertex(shader.vertexShader, look);
+      if (look === "lamp") {
+        shader.fragmentShader = shader.fragmentShader
+          .replace("#include <common>", "#include <common>\nvarying vec3 vSeatColor;\nvarying vec3 vSeatGlow;")
+          .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= vSeatColor;")
+          .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance *= vSeatGlow;");
+      }
+    },
+    key: () => `${base.customProgramCacheKey()}|seat-${look}`,
+    node: SEAT_NODE_PATCH,
+  });
 }
 
 /** Vertex shader `source` placing each vertex (and normal) by its seat's matrix, passing on or painting in the seat's `look`. */

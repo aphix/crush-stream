@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { ensureRestFrame, REST_FRAME_ATTRIBUTES, REST_NORMAL, REST_POSITION } from "../vehicle/car-detail-map.ts";
 import { asFinishOf, finishOn, perturbedNormalGlsl } from "../vehicle/car-finish.ts";
@@ -111,10 +112,39 @@ const TAIL_SPREAD = 0.6;
 /** A dot's largest radius (texels, about 2 cm each): blobs of 2 to 10 cm. */
 const DOT_RADIUS_MAX = 2;
 /** Each surface's spatter colour (linear), by `SURFACE_IDS` index: what mask A names. */
-const SPATTER_TINT = SURFACE_IDS.map((id) => {
-  const c = new THREE.Color(SURFACES[id].spatter?.color ?? 0);
-  return `vec3(${f(c.r)}, ${f(c.g)}, ${f(c.b)})`;
-});
+const SPATTER_COLOURS = SURFACE_IDS.map((id) => new THREE.Color(SURFACES[id].spatter?.color ?? 0));
+const SPATTER_TINT = SPATTER_COLOURS.map((c) => `vec3(${f(c.r)}, ${f(c.g)}, ${f(c.b)})`);
+
+/** The figures of the wear shader that its node graph is made from too (`present/paint-scratch-nodes.ts`). */
+export const SCRATCH = {
+  side: SIDE,
+  pitch: PITCH,
+  jitter: JITTER,
+  lineMin: LINE_MIN,
+  lineMax: LINE_MAX,
+  density: DENSITY,
+  dash: DASH,
+  dashShort: DASH_SHORT,
+  dashLong: DASH_LONG,
+  dashGap: DASH_GAP,
+  dashGapDeep: DASH_GAP_DEEP,
+  dashFray: DASH_FRAY,
+  steelShare: STEEL_SHARE,
+  gougeShare: GOUGE_SHARE,
+  gougeWiden: GOUGE_WIDEN,
+  sparsePx: SPARSE_PX,
+  waveRows: WAVE_ROWS,
+  waveLong: WAVE_LONG,
+  waveShort: WAVE_SHORT,
+  densitySway: DENSITY_SWAY,
+  flakeFrom: FLAKE_FROM,
+  flakeShare: FLAKE_SHARE,
+  flakeCell: FLAKE_CELL,
+  flakeFine: FLAKE_FINE,
+  dentFloor: DENT_FLOOR,
+  dentCrease: DENT_CREASE,
+  spatterColours: SPATTER_COLOURS,
+} as const;
 
 /**
  * `paintWear(lines, spatter)` (the seam in `vehicle/bare-metal.ts`): one fetch of the wear mask, four more where G is up. R draws `lines`: thin dashed lines along the
@@ -320,9 +350,22 @@ const TRIM_SCUFF: ReadonlyMap<MaterialId, { scuff: readonly number[]; lift: numb
   [MAT.BUMPER_CHROME, { scuff: [0.95, 0.95, 0.95], lift: 0.85, deep: [1, 1, 1], rough: 0.5 }],
 ]);
 
-/** Each patched trim's compile without its uniforms, and its scuff's uniforms: a car's own copy compiles through the first with its own wear. */
-const trimCompile = new WeakMap<THREE.Material, (shader: THREE.WebGLProgramParametersWithUniforms, renderer: THREE.WebGLRenderer) => void>();
-const trimScuff = new WeakMap<THREE.Material, Record<string, THREE.IUniform>>();
+/** What a patched material's scratches read of it, per material: the finish's scuff of a trim (the colours its abraded lines and flakes turn). */
+type ScuffUniforms = { scratchScuff: THREE.IUniform<THREE.Vector3>; scratchLift: THREE.IUniform<number>; scratchDeep: THREE.IUniform<THREE.Vector3>; scratchRough: THREE.IUniform<number> };
+export type ScratchState = { readonly wearMap: THREE.IUniform<THREE.Texture>; readonly scuff: ScuffUniforms | null };
+
+const scratchStates = new WeakMap<THREE.Material, ScratchState>();
+
+/** The wear `material` draws (`patchPaint`, `patchTrim`, `ownTrim`), which a WebGPU graph shared between materials reads per material. */
+export function scratchStateOf(material: THREE.Material | null): ScratchState | undefined {
+  return material === null ? undefined : scratchStates.get(material);
+}
+
+/** The WebGPU half of the three scratch patches: a car's paint, a shared bumper trim, and the car's own copy of a trim (`present/paint-scratch-nodes.ts`). */
+export const SCRATCH_NODE_PATCHES = { paint: new NodePatch("paint-scratch"), trim: new NodePatch("trim-scratch"), ownTrim: new NodePatch("own-trim-scratch") } as const;
+
+/** Each patched trim's scuff uniforms: a car's own copy draws with them over its own wear. */
+const trimScuff = new WeakMap<THREE.Material, ScuffUniforms>();
 const BARE_TRIM_WEAR = { wearMap: { value: BARE_SCRATCH }, scratchTier: SCRATCH_TIER };
 
 /** Shared trim `material` draws scratches (its finish's scuff, `TRIM_SCUFF`) from the wear its uniforms bind; a fitting drawn in it shows none. One program for every finish. */
@@ -333,26 +376,23 @@ function patchTrim(material: THREE.MeshStandardMaterial): void {
   patched.add(material);
   const look = TRIM_SCUFF.get(material.userData.materialId as MaterialId) ?? TRIM_SCUFF.get(MAT.BUMPER_SATIN)!;
   const scuff = { scratchScuff: { value: new THREE.Vector3().fromArray(look.scuff) }, scratchLift: { value: look.lift }, scratchDeep: { value: new THREE.Vector3().fromArray(look.deep) }, scratchRough: { value: look.rough } };
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey;
-  const compile = (shader: THREE.WebGLProgramParametersWithUniforms, renderer: THREE.WebGLRenderer): void => {
-    prev.call(material, shader, renderer);
-    Object.assign(shader.uniforms, FACE_UNIFORMS, scuff);
-    declareSprayFace(shader, REST_FRAME_ATTRIBUTES);
-    shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvSprayP = sprayPos;\nvSprayN = sprayNrm;");
-    shader.fragmentShader = shader.fragmentShader
-      .replace("void main() {", `${SCRATCH_GLSL}\nuniform vec3 scratchScuff;\nuniform float scratchLift;\nuniform vec3 scratchDeep;\nuniform float scratchRough;\nvoid main() {`)
-      .replace("#include <color_fragment>", "#include <color_fragment>\nvec4 trimSpatter;\nvec3 trimScratch = paintScratch(trimSpatter);\ndiffuseColor.rgb = mix(diffuseColor.rgb, scratchScuff, max(trimScratch.x, trimScratch.y) * scratchLift);\ndiffuseColor.rgb = mix(diffuseColor.rgb, scratchDeep, trimScratch.z);\ndiffuseColor.rgb = mix(diffuseColor.rgb, trimSpatter.rgb, trimSpatter.a);")
-      .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, scratchRough, max(trimScratch.x, max(trimScratch.y, trimScratch.z)));\nroughnessFactor = mix(roughnessFactor, ${f(SPATTER_ROUGHNESS)}, trimSpatter.a);`)
-      .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - trimSpatter.a;");
-  };
-  trimCompile.set(material, compile);
   trimScuff.set(material, scuff);
-  material.onBeforeCompile = (shader, renderer) => {
-    compile(shader, renderer);
-    Object.assign(shader.uniforms, BARE_TRIM_WEAR);
-  };
-  material.customProgramCacheKey = () => `${prevKey.call(material)}|scratch`;
+  scratchStates.set(material, { wearMap: BARE_TRIM_WEAR.wearMap, scuff });
+  patchMaterial(material, {
+    glsl: (shader) => {
+      Object.assign(shader.uniforms, FACE_UNIFORMS, scuff);
+      declareSprayFace(shader, REST_FRAME_ATTRIBUTES);
+      shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvSprayP = sprayPos;\nvSprayN = sprayNrm;");
+      shader.fragmentShader = shader.fragmentShader
+        .replace("void main() {", `${SCRATCH_GLSL}\nuniform vec3 scratchScuff;\nuniform float scratchLift;\nuniform vec3 scratchDeep;\nuniform float scratchRough;\nvoid main() {`)
+        .replace("#include <color_fragment>", "#include <color_fragment>\nvec4 trimSpatter;\nvec3 trimScratch = paintScratch(trimSpatter);\ndiffuseColor.rgb = mix(diffuseColor.rgb, scratchScuff, max(trimScratch.x, trimScratch.y) * scratchLift);\ndiffuseColor.rgb = mix(diffuseColor.rgb, scratchDeep, trimScratch.z);\ndiffuseColor.rgb = mix(diffuseColor.rgb, trimSpatter.rgb, trimSpatter.a);")
+        .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, scratchRough, max(trimScratch.x, max(trimScratch.y, trimScratch.z)));\nroughnessFactor = mix(roughnessFactor, ${f(SPATTER_ROUGHNESS)}, trimSpatter.a);`)
+        .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - trimSpatter.a;");
+      Object.assign(shader.uniforms, BARE_TRIM_WEAR);
+    },
+    key: (previous) => `${previous()}|scratch`,
+    node: SCRATCH_NODE_PATCHES.trim,
+  });
   material.needsUpdate = true;
 }
 
@@ -374,15 +414,19 @@ function ownTrim(wear: Wear, i: number): void {
   const own = trim.clone();
   own.userData.shared = false;
   own.userData.sharedTrim = trim;
-  const compile = trimCompile.get(trim)!;
-  const uniforms = { ...trimScuff.get(trim), ...wear.uniforms };
+  const scuff = trimScuff.get(trim)!;
+  const uniforms = { ...scuff, ...wear.uniforms };
   // The clone starts with the shared trim's finish state, which nothing switches once every bumper wears its own copy: the bumper's state now is the tier's. A trim with no finish (chrome) keeps none.
   if (own.userData.carFinish !== undefined) own.userData.carFinish = { on: finishOn(worn) };
-  own.onBeforeCompile = (shader, renderer) => {
-    asFinishOf(own, trim, () => compile(shader, renderer));
-    Object.assign(shader.uniforms, uniforms);
-  };
-  own.customProgramCacheKey = () => asFinishOf(own, trim, () => trim.customProgramCacheKey());
+  scratchStates.set(own, { wearMap: wear.uniforms.wearMap, scuff });
+  patchMaterial(own, {
+    glsl: (shader, renderer) => {
+      asFinishOf(own, trim, () => trim.onBeforeCompile.call(trim, shader, renderer));
+      Object.assign(shader.uniforms, uniforms);
+    },
+    key: () => asFinishOf(own, trim, () => trim.customProgramCacheKey()),
+    node: SCRATCH_NODE_PATCHES.ownTrim,
+  });
   wear.bumperOwn[i]?.dispose();
   wear.bumperOwn[i] = own;
   mesh.material = own;
@@ -391,18 +435,19 @@ function ownTrim(wear: Wear, i: number): void {
 function patchPaint(material: THREE.Material, uniforms: Wear["uniforms"]): void {
   if (patched.has(material)) return;
   patched.add(material);
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey;
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
-    Object.assign(shader.uniforms, uniforms);
-    declareSprayFace(shader, REST_FRAME_ATTRIBUTES);
-    shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvSprayP = sprayPos;\nvSprayN = sprayNrm;");
-    shader.fragmentShader = shader.fragmentShader
-      .replace("void main() {", `${SCRATCH_GLSL}\nvoid main() {`)
-      .replace("#include <clearcoat_normal_fragment_maps>", `#include <clearcoat_normal_fragment_maps>\n${DENT_NORMALS}`);
-  };
-  material.customProgramCacheKey = () => `${prevKey.call(material)}|scratch`;
+  scratchStates.set(material, { wearMap: uniforms.wearMap, scuff: null });
+  patchMaterial(material, {
+    glsl: (shader) => {
+      Object.assign(shader.uniforms, uniforms);
+      declareSprayFace(shader, REST_FRAME_ATTRIBUTES);
+      shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvSprayP = sprayPos;\nvSprayN = sprayNrm;");
+      shader.fragmentShader = shader.fragmentShader
+        .replace("void main() {", `${SCRATCH_GLSL}\nvoid main() {`)
+        .replace("#include <clearcoat_normal_fragment_maps>", `#include <clearcoat_normal_fragment_maps>\n${DENT_NORMALS}`);
+    },
+    key: (previous) => `${previous()}|scratch`,
+    node: SCRATCH_NODE_PATCHES.paint,
+  });
   material.needsUpdate = true;
 }
 
