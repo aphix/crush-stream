@@ -38,8 +38,9 @@ const PUSH_FLOOR = 0.002;
 /** A contact within this (m) of the path's centre line clears about as well to either side, so the push keeps the side it already steers to: at 55 m/s the look-ahead's lateral at 1.3 s swung ±0.6 m with the push's own yaw and flipped its side every 3 steps. */
 const SIDE_BAND = LAT / 2;
 /** A contact this close to the path's centre line (m) has no side to speak of even while the guard brakes: a push already steering keeps its side, or the sign of a few centimetres flipped it every step. */
-const CROSS_STEER_SIN = 0.5;
 const DEAD_AHEAD = 0.1;
+/** A rival racer whose line cuts across ours at least this sine off (a figure-8's crossing, a junction) is not steered clear of: it enters the zone from the side and keeps moving across it, so the sideways room left at the contact (the zone's edge, by how it was found) says nothing of whether a nudge gets past it. Only braking does. */
+const CROSS_STEER_SIN = 0.5;
 
 /**
  * The look-ahead's sample times: 0 to `HORIZON` in steps of `STEP`, accumulated as the first version of the guard did. The last,
@@ -260,7 +261,8 @@ export function guardContact(self: AiCar, cars: readonly AiCar[], count: number,
     if (tc < 0) continue;
     // The sideways room the car can make by then: a contact it can steer clear of is not braked for. Only a car ahead is braked for (`ahead`: a stopped car's near end counts, it lies across the way).
     const room = 0.5 * STEER_ACC * tc * tc;
-    const clear = room >= ca - Math.abs(cl) && Math.abs(sx * oz - sz * ox) < CROSS_STEER_SIN * speed;
+    const crossing = !soft && k < rivals && Math.abs(sx * oz - sz * ox) >= CROSS_STEER_SIN * speed;
+    const clear = room >= ca - Math.abs(cl) && !crossing;
     // A car it drives round (a wreck, a stopped police car, a stopped racer) is never braked for (owner: never more than half a second off the gas). A live one it cannot steer clear of within `LAST_INSTANT` s
     // gets a handbrake flick with lock away from it instead, the gas kept on (owner: handbrake turns to cut round, or to swing the tail in and spare the engine).
     if (!soft && cn + reach > 0 && !clear) need = Math.max(need, Math.max(0, cw - TAP) / (2 * Math.max(tc, 0.05) * brake));
