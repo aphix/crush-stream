@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { SHOP_GROUND_STOREY, type InteriorPlan } from "../../world/openworld/interior-kinds.ts";
 import { DOOR_FACE, interiorDoors, interiorSolids, planInterior, planKey, vestibuleSolids, type DoorLeaf, type InteriorSolid } from "../../world/openworld/interior-plan.ts";
+import { NodePatch, patchMaterial } from "../../vehicle/material-seam.ts";
 import { drawnHalf } from "../../world/openworld/openworld-facade-solids.ts";
 import { PLACE_KIND, type OpenWorldMap, type Place } from "../../world/openworld/walk-graph.ts";
 import { FACADE_DARK_MAX, FACADE_GLOW, FACADE_OPEN_MAX, FACADE_OPEN_SLOT_FLOATS, setDarkFacades, setOpenFacades } from "../facades.ts";
@@ -11,6 +12,10 @@ import { CLOSED_GLOW, DAY_SKY_GAIN, DETAIL_BUILDS_PER_FRAME, GLASS_OPACITY, INTE
 import { DoorSet, type DoorOpeners, type PinnedSpots } from "./interior-doors.ts";
 import { lightingOf, type RoomLight } from "./interior-light.ts";
 import { NO_SLOT, PackedMesh } from "./interior-pack.ts";
+
+/** The WebGPU halves of the room surfaces' baked light and of the lamps and screens' glow (`present/interiors/interior-nodes.ts`). */
+export const INTERIOR_SOLID_NODE_PATCH = new NodePatch("room-light");
+export const INTERIOR_GLOW_NODE_PATCH = new NodePatch("room-lamps");
 
 /** What of an interior the physics holds: nothing, the vestibules behind its street doors, or all of it. */
 const SOLIDS = { none: 0, vestibule: 1, full: 2 } as const;
@@ -164,23 +169,29 @@ export class InteriorSet {
     this.openness = new Float64Array(this.entries.length);
     this.doors = new DoorSet(leaves);
     this.group.add(this.doors.group);
-    this.solidMaterial.onBeforeCompile = (shader) => {
-      shader.uniforms.facadeGlow = FACADE_GLOW;
-      shader.vertexShader = shader.vertexShader
-        .replace("#include <common>", "#include <common>\nattribute vec4 light;\nvarying vec4 vLight;")
-        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvLight = light;");
-      shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", "#include <common>\nuniform float facadeGlow;\nvarying vec4 vLight;")
-        .replace("#include <color_fragment>", `#include <color_fragment>\ndiffuseColor.rgb *= vLight.rgb * mix(${LAMP_ROOM_DAY.toFixed(2)}, 1.0, facadeGlow) + vLight.a * ${DAY_SKY_GAIN.toFixed(2)} * (1.0 - 0.92 * facadeGlow);`);
-    };
-    this.solidMaterial.customProgramCacheKey = () => "interior-solid";
-    this.glowMaterial.onBeforeCompile = (shader) => {
-      shader.uniforms.facadeGlow = FACADE_GLOW;
-      shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", "#include <common>\nuniform float facadeGlow;")
-        .replace("#include <color_fragment>", `#include <color_fragment>\ndiffuseColor.rgb *= mix(${LAMP_DAY.toFixed(2)}, 1.0, facadeGlow);`);
-    };
-    this.glowMaterial.customProgramCacheKey = () => "interior-glow";
+    patchMaterial(this.solidMaterial, {
+      glsl: (shader) => {
+        shader.uniforms.facadeGlow = FACADE_GLOW;
+        shader.vertexShader = shader.vertexShader
+          .replace("#include <common>", "#include <common>\nattribute vec4 light;\nvarying vec4 vLight;")
+          .replace("#include <begin_vertex>", "#include <begin_vertex>\nvLight = light;");
+        shader.fragmentShader = shader.fragmentShader
+          .replace("#include <common>", "#include <common>\nuniform float facadeGlow;\nvarying vec4 vLight;")
+          .replace("#include <color_fragment>", `#include <color_fragment>\ndiffuseColor.rgb *= vLight.rgb * mix(${LAMP_ROOM_DAY.toFixed(2)}, 1.0, facadeGlow) + vLight.a * ${DAY_SKY_GAIN.toFixed(2)} * (1.0 - 0.92 * facadeGlow);`);
+      },
+      key: () => "interior-solid",
+      node: INTERIOR_SOLID_NODE_PATCH,
+    });
+    patchMaterial(this.glowMaterial, {
+      glsl: (shader) => {
+        shader.uniforms.facadeGlow = FACADE_GLOW;
+        shader.fragmentShader = shader.fragmentShader
+          .replace("#include <common>", "#include <common>\nuniform float facadeGlow;")
+          .replace("#include <color_fragment>", `#include <color_fragment>\ndiffuseColor.rgb *= mix(${LAMP_DAY.toFixed(2)}, 1.0, facadeGlow);`);
+      },
+      key: () => "interior-glow",
+      node: INTERIOR_GLOW_NODE_PATCH,
+    });
     this.shells = this.packed("interior-shells", this.solidMaterial, PACK_START_VERTICES.shell);
     this.details = this.packed("interior-furniture", this.solidMaterial, PACK_START_VERTICES.detail);
     this.glows = this.packed("interior-lights", this.glowMaterial, PACK_START_VERTICES.glow);

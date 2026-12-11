@@ -6,13 +6,13 @@ import { must } from "../kernel/must.test-util.ts";
 import { compileHooks } from "../vehicle/car-detail-map.test-util.ts";
 import { backdropMesh, FAR_DEPTH as BACKDROP_FAR_DEPTH } from "./sky-backdrop.ts";
 import { FAR_DEPTH, SkyDome } from "./sky-dome.ts";
-import { provideSkyNodes } from "./sky-nodes.ts";
+import { provideNodePatches } from "./node-patches.ts";
 import { nodeFormOf } from "./shader-port.ts";
 import { installNodePatches } from "./webgpu-boot.ts";
 import { buildShader, shaderRenderer, uniformBuffers, vertexAttributes } from "./wgsl-build.test-util.ts";
 
 stubBrowser();
-provideSkyNodes();
+provideNodePatches();
 
 /** PCG's multiplier (the procedural sky's hash) and the strip's bearing (`atan2` of the view ray): what only the sky's own branches write into the shader. */
 const PCG_MULTIPLIER = "747796405u";

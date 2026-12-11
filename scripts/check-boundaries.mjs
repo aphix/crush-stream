@@ -98,6 +98,7 @@ const HOT = {
   "src/game/engine/engine-audio-effects.ts": ["frame", "next", "placed", "hearSparks", "hearBodies", "hearScratches", "hearCrush", "hearParts", "dragPart", "hearSwing", "hearFlap", "emit", "loose", "hearWheels", "hearWheel", "hearHubs"],
   "src/game/present/ragdoll-step.ts": ["noteBodyHit", "logBodyHit"],
   "src/game/present/engine-fx.ts": ["poof", "hear"],
+  "src/game/present/facade-nodes.ts": ["copyOpenSlots", "copyDarkSlots"],
   "src/game/engine/engine-audio-cues.ts": ["frame", "coursePlace", "hourOfDay", "derbyBoxMat"],
   "src/game/scenes/lawn-guard.ts": ["step", "alert", "moveGuards", "faceToward", "runOver", "intruder", "inSights", "fire", "shooter"],
   "src/game/scenes/figure-strike.ts": ["runsDown", "inCarFrame"],

@@ -9,7 +9,7 @@ import { GROUND_LEVEL } from "../scenes/constants.ts";
 import { groundMaterial } from "../scenes/ground-stack.ts";
 import { FountainSystem } from "./fountain-system.ts";
 import { dressPaving, layBrick } from "./ground-relief.ts";
-import { provideGroundNodes } from "./ground-nodes.ts";
+import { provideNodePatches } from "./node-patches.ts";
 import { LeafMaterial, leafDepth, NatureMaterial } from "./nature-look.ts";
 import { materialReferenceTo, readFor } from "./node-graph.test-util.ts";
 import { applyMacro, applyMottle } from "./track-mesh.ts";
@@ -17,7 +17,7 @@ import { applyWaterLook } from "./water-look.ts";
 
 stubBrowser();
 
-beforeAll(provideGroundNodes);
+beforeAll(provideNodePatches);
 
 /** Whether the node material was given a method of its own (a graph wraps the stock one), as the stock class has none of its own. */
 const wraps = (node: object, method: string): boolean => Object.hasOwn(node, method);

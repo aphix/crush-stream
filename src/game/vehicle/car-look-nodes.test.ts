@@ -6,7 +6,7 @@ import "../kernel/rapier-node.test-util.ts";
 import { stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { NO_CAR_PICK } from "../match/look-data.ts";
 import { wearCarLook } from "../present/car-look.ts";
-import { provideCarLookNodes } from "../present/car-look-nodes.ts";
+import { provideNodePatches } from "../present/node-patches.ts";
 import { applyScratch, PaintScratches, SCRATCH_NODE_PATCHES } from "../present/paint-scratch.ts";
 import { scraped } from "../present/paint-scratch.test-util.ts";
 import { SPRAY_NODE_PATCH } from "../present/spray.ts";
@@ -17,7 +17,6 @@ import { carLookOf } from "./car-look-stack.ts";
 import { CAP_NODE_PATCH, FITTINGS_NODE_PATCH, GLASS_NODE_PATCH, glassMaterial, makeWheelMaterial, PRIMER_NODE_PATCH, trimMaterial, WHEEL_NODE_PATCH } from "./car-materials.ts";
 import { DeformableCar } from "./car.ts";
 import { type NodePatch } from "./material-seam.ts";
-import { provideSurfaceNodes } from "./material-class-nodes.ts";
 import { SEAT_NODE_PATCH, SeatDraw } from "./seat-draw.ts";
 import { assignClass } from "./vehicle-classes.ts";
 
@@ -41,8 +40,7 @@ let bumper: THREE.Material;
 let seats: SeatDraw;
 
 beforeAll(() => {
-  provideSurfaceNodes();
-  provideCarLookNodes();
+  provideNodePatches();
   const car = new DeformableCar({ body: 0x808080, accent: 0, name: "a" }, new THREE.Scene(), null, fleetStyle(0));
   assignClass(car, fleetClass(0));
   car.spawnFacing(0, 0, 0, 0);
