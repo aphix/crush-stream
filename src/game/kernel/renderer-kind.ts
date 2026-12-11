@@ -1,6 +1,6 @@
 type RendererKind = "webgl" | "webgpu";
 
-/** The power preference both renderers ask the browser's GPU for. */
+/** The power preference the WebGL context asks the browser's GPU for, and the WebGPU adapter request off Windows (where Chrome ignores it). */
 export const GPU_POWER_PREFERENCE = "high-performance";
 
 /** The address's renderer choice (`?gpu=webgpu`); a bench loop carries it to every step. */
