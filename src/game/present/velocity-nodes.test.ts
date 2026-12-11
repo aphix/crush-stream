@@ -9,6 +9,8 @@ import { instanceScale } from "../vehicle/node-parts.ts";
 import { budgetedVelocity, budgetVelocityAttributes, dropsPreviousFrame } from "./velocity-nodes.ts";
 import { buildShader, shaderRenderer, uniformBuffers, vertexAttributes } from "./wgsl-build.test-util.ts";
 
+stubBrowser();
+
 /** WebGPU's default `maxVertexAttributes`. */
 const VERTEX_ATTRIBUTE_LIMIT = 16;
 /** More instances than one uniform buffer holds matrices of (65536 B / 64 B): three binds their matrices as vertex attributes. */

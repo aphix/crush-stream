@@ -8,6 +8,7 @@ import { detCos, detSin } from "../kernel/physics-core.js";
 import { GRAVITY } from "../kernel/constants.ts";
 import { notYetOnWebGpu } from "../kernel/renderer-kind.ts";
 import { CLASSES, carClass } from "./vehicle-classes.ts";
+import { interleaveAttributes } from "./vertex-buffers.ts";
 
 /** What the batch needs of a renderer: its shadow pass, which it wraps to show the shadow prisms to that pass alone. */
 type ShadowPass = { readonly shadowMap: { render: THREE.WebGLShadowMap["render"] } };
@@ -37,27 +38,6 @@ const BULGE_PER_FLATTEN = 0.75;
 /** Floats of one instance in the instance buffer: the spoke blur, then the squash. */
 const INSTANCE_FLOATS = 5;
 
-/** All of `geo`'s attributes in one interleaved buffer: WebGPU gives each buffer a vertex slot and allows eight, and a wheel carries nine attributes. */
-function interleaveVertexAttributes(geo: THREE.BufferGeometry): void {
-  const names = Object.keys(geo.attributes);
-  const sources = names.map((name) => {
-    const attribute = geo.getAttribute(name);
-    if (!(attribute instanceof THREE.BufferAttribute)) throw new Error(`wheel attribute ${name} is already interleaved`);
-    return attribute;
-  });
-  const stride = sources.reduce((sum, attribute) => sum + attribute.itemSize, 0);
-  const buffer = new THREE.InterleavedBuffer(new Float32Array(stride * geo.getAttribute("position").count), stride);
-  let offset = 0;
-  for (let at = 0; at < names.length; at++) {
-    const source = sources[at]!;
-    for (let vertex = 0; vertex < source.count; vertex++) {
-      for (let item = 0; item < source.itemSize; item++) buffer.array[vertex * stride + offset + item] = source.array[vertex * source.itemSize + item]!;
-    }
-    geo.setAttribute(names[at]!, new THREE.InterleavedBufferAttribute(buffer, source.itemSize, offset));
-    offset += source.itemSize;
-  }
-}
-
 /** One instanced draw of one wheel geometry: the wheels at one distance rung. */
 class WheelLane {
   readonly mesh: THREE.InstancedMesh;
@@ -75,7 +55,7 @@ class WheelLane {
     const mat = makeWheelMaterial();
     mat.normalMap = treadNormalMap();
     this.capacity = capacity;
-    interleaveVertexAttributes(geo);
+    interleaveAttributes(geo);
     this.instanceData = new THREE.InstancedInterleavedBuffer(new Float32Array(capacity * INSTANCE_FLOATS), INSTANCE_FLOATS, 1);
     this.instanceData.setUsage(THREE.DynamicDrawUsage);
     this.blur = new THREE.InterleavedBufferAttribute(this.instanceData, 1, 0);

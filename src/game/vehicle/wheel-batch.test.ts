@@ -322,7 +322,7 @@ describe("given a car standing on its wheels, its tyres loaded with its class's 
 const VERTEX_BUFFER_LIMIT = 8;
 
 describe("given the wheel draws built as node materials for WebGPU", () => {
-  // mutation: sed -i '/^    interleaveVertexAttributes(geo);/d' src/game/vehicle/wheel-batch.ts
+  // mutation: sed -i '/^    interleaveAttributes(geo);/d' src/game/vehicle/wheel-batch.ts
   test("when each full and far wheel draw is built, then it binds at most eight vertex buffers: the geometry's nine attributes and the instance data are interleaved", () => {
     provideNodePatches();
     const renderer = shaderRenderer(element());
