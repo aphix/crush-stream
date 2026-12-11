@@ -8,12 +8,6 @@ reached `main` (with the planned way to bring each in). The landing itself is hi
 - **Measured and NOT landed: LooseBatch** (torn parts in one batch). Real Chromium, RTX 4080 over D3D12, `WEBGL_multi_draw`
   present, a 24-car derby, arms alternated: draw calls a frame median 116 to 125 without it and 117 to 121 with it, mean and
   peak higher with it (peak 185 to 208 against 206 to 278); frame rate no gain inside a wide spread. Its branch stays unmerged.
-- **Held for the owner: TyreHold's ports 2 and 3** (`play/TyreHold` 632937fdf, reviewed: merge): a fender a crush carries
-  onto a tyre no longer shows through it (76 mm), and the hold reads poses on a grid so the drawn lift no longer depends on
-  which earlier frame a hold read. Cost after the lane's fix: +2.4 % of a crash-phase frame (3.003 to 3.075 ms, five-car
-  Fleet, 8 alternated readings; +10 % before the fix), and the pose grid is 1 mm, so the lift over a slowly moving wheel
-  steps by about 3 mm where it stepped 1.6 mm. A settled wreck's skin does not move (0 of 1200 car-frames). The owner's rule
-  is never worse for performance: his call, or the lane removes the rest of the cost first.
 - **The skin stack is ported and NOT mergeable yet** (`play/SkinStack`, eight commits, order 3560a129f, 1fc490df0, fdcd9af75,
   1681f8cb5, 6e78dd888, 73dd1661a, 8939ab1f7, fd5d0ae8c; kernel rebuilt, parity green). They are simulation changes (the
   cage reads the skin tables: `whole-digest` moves from the first port, `SIM_DIGEST_BY_STYLE` from the second): each needs a
@@ -27,19 +21,12 @@ reached `main` (with the planned way to bring each in). The landing itself is hi
   review and its micro-bench read about 23 % on `projectPath`, but the whole simulation's speed with them was not measured
   (one attempt timed out); the crash cam's second sight line on a sunk hit (ReelView) was timed by ReelView2 at 1.4 to 1.9
   times for a car-to-car pick; the tyre hold's re-round of the shells' normals on a near car (TiltDraw) was not timed. Plan:
-  measure all three together with CageWasm and LooseBatch.
+  measure all three together with LooseBatch.
 - **Tried and taken out again: ed1e8b655** (a solid's top scrapes the body it stops: friction on `standOnTop`). Merged, then
   `scenes/derby-containment-wedge.test.ts` went red: the truck driven at the north ramp's -x side wedge, 30° off square,
   ended at 38.03 m, outside the arena wall's inner face at 38 m (it comes down on the wall's top and no longer slides back
   in). Containment depends on a top that does not hold a body; reverted (ab0d96e90, 3dd085838). Not to be ported without a
   containment answer.
-- **Waiting on a speed measurement:**
-
-|Lane|Goal|State|
-|---|---|---|
-|LooseBatch|torn car parts in one draw batch, only where the browser has `WEBGL_multi_draw`|reviewed twice, ready (c930818e5); NOT merged: waits for the browser measurement, dropped if no gain|
-|CageWasm|the cage raster and plan field in the Rust kernel, bit-equal to the JS|reviewed, bit-equal by construction (69a0f7d3d); NOT merged: waits for the speed measurement (`bench.mjs strip-crash`, base against head), dropped if not faster. The skin stack waits on it|
-
 - **Stated costs of what is merged, for the owner:** the far clumps (SmallCuts), on a desktop at the full scenery share only:
   at most 30,000 triangles a course, no shadow, one draw a far kind on every race frame (dam-spine start: 206 to 209 draw
   calls, 250k to 280k triangles), about 58 ms more placement at a course's load.
@@ -57,18 +44,15 @@ What was open when this list was written, and what became of each:
    0.6 m of a spot. Fixed what was left: clerks walking through the counter, a late customer popping in at her lane (BarRoom,
    merged).
 4. A player shot down ended 37.6 m away: no traffic car braked for a player on foot and each one launched the lying host again
-   (CarsSeePlayers).
+   (CarsSeePlayers, merged).
 5. A guest's hook at a person the host has no body for tied the wall behind her: now a miss; a guest's hook onto a foot cop
    has its end-to-end row (GuestEdge, merged).
 6. A hook fire whose eye is behind the actor: nothing is gained by a modified client (no cable end at the actor; range and
    walls run from the eye); argued in `docs/MULTIPLAYER.md`, no change.
-7. Someone staying inside a shut or wrecked place: ShutPlaces.
+7. Someone staying inside a shut or wrecked place: ShutPlaces, merged.
 
 Still open, each a lane of its own:
 
-- **KerbClaims:** a resident's get-in clip is never drawn while her car stands at a fallback space (`openworld-traffic.ts`
-  `claimFor`, `carForClip`); a patrol car's start space is picked with no check that it is free (`traffic-patrol-ports.ts`
-  `startSpot`: the likely cause of police car 14 throwing its driver; measure first).
 - **A stacked car's belly 10 to 15 cm into the roof under it** (found by ContactRows at -0.6 m along a sedan's roof): the roof
   surface the sim reads (`CarSurfaces.sync`, `cage.fields.top` as last published) stands under the cage's top there. Plan: a
   lane prints, along that line, each sample's place in the patch box, the height the surface reads and `cage.fields.top`.
@@ -83,8 +67,6 @@ Still open, each a lane of its own:
   (`engine-openworld-named.ts` `personAt`); `net/codec.ts`'s `MSG` comment omits `bodies` and `foot`; the office
   meeting-room chairs no aisle reaches (nothing walks to them); a medic is never named by a guest's hook; medics are not seen
   by traffic; `LooseBatch`'s rows were never seen red (before it merges).
-- **A split owed:** `docs/CODING_STANDARDS.md` says a file over 600 lines must be modularized; `ai/civilians/civilian-crowd.ts`
-  is past it (865 lines then). `engine/engine-onfoot.ts` stood at 669. A lane of its own.
 - **Not looked at:** a shot at a dummy's first-use cost (`pickDoll` builds 0.6 MB of tables on a mesh's first shot; no row
   bounds a warm shot); 21 of 22 open-world engine test files boot phone-class (60 residents, 1 cruiser, 3 bodies), so arrest
   rides with the cops' own cars are exercised by one file only; Needle's worker path in a production build, never run in a
@@ -114,7 +96,7 @@ for code `main` had and removed).
   against truck head-on speed-change ratio); 912f2ab09 and 8046ada20 (class-mass-scaled lid pop and tail pair); 4e3f80389 (the
   piston's far half).
 - **The skin stack** (ten commits of 10-30/31: fd5d0ae8c, 8939ab1f7, 73dd1661a, 1681f8cb5, fdcd9af75, c945e7924, 1fc490df0,
-  6497a092d, 3560a129f, eb0fca73d): after CageWasm; `npm run build:kernel`, `test:parity` green, digests re-derived. A dry
+  6497a092d, 3560a129f, eb0fca73d): CageWasm, which it waited on, is on `main`; `npm run build:kernel`, `test:parity` green, digests re-derived. A dry
   run on `main` (2026-11-25): not one of the ten picks cleanly; the conflicts are in source, not only in pins
   (`deform/deform-rig.ts` in five, `vehicle/car-tyre-skin.ts` in three, `vehicle/car-cage-rig.ts`, `deform/skin-kernel.ts`
   and the built `skin-kernel.wasm` in two). So it is a re-port by a lane that reads each commit and today's code, not a

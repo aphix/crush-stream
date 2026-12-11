@@ -149,9 +149,11 @@ Pacer: node race rows run with no pacer (fixed 1/240 s floor slices); live phone
 
 ## 6. Harnesses
 
+All of these lived in scratch folders outside the repo; the names are the scripts', for reference.
+
 - `scratch-CostProfile3/drive.mjs` (+ `rows.sh`, `row1.sh`): headless race, two trees alternating chunks; env ROOTS, CARS, POLICE, AGG, SECS, WARM, TRACK, SEED, MODE=count|alloc, PROF.
 - `fleet-bench/fleet5.mjs`: real CrashEngine headless, fake clock 1/60 s per frame, pacer pinned fine (`PIN=coarse` for 1/120); deterministic (digest 795525135 at x7–x10). **Does not run the ragdoll system** (Rapier never finishes loading: no yields); a variant that preloads Rapier trips a `RuntimeError: unreachable` in `glassTouch` → `torso.contactCollider(pane)` (reverse query does not trap; cause unknown; browser `tick` catches it, `advance` does not).
 - `fleet-bench/fleet5-wasm.mjs` (Phase 1 on): preloads the ragdoll unless `RAG=0` and counts tick errors (0 at cost-p1: the pane-first `glassTouch` query no longer traps); `PIN=auto` leaves the slice to the pacer (pin null, adaptive off); settle fields in engine sim seconds (`lastHitSim`: a wreck's quietTime fell; `lastFastSim`: a wreck ≥ 0.5 m/s). cost-p1 RAG=1: mean 26.6 ms, digest 1987993139, against RAG=0's 1869913629: the dummies feed the sim (the fleet clock's slow-mo also covers 1.14 sim-s against 0.28), a lead for `hitGlass`/`smashGlass`.
 - `city-prof/inject*.mjs`: call-counter injection into scratch copies.
-- Profiles: `owner-traces/chrome/cpuprof-map.cjs` (self/inclusive per function), `callers.cjs` (caller chains).
+- Profiles: `cpuprof-map.cjs` (self/inclusive per function), `callers.cjs` (caller chains).
 - All timing/counting ran one process at a time under one lock (`flock ab.lock`).
