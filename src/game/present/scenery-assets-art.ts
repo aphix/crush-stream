@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { MAT } from "../kernel/material-ids.ts";
 import { once } from "../kernel/scalar.ts";
 import { GROUND_LEVEL } from "../scenes/constants.ts";
+import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
 import { groundMaterial } from "../scenes/ground-stack.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
 import type { PrefabId } from "../world/catalog.ts";
@@ -52,7 +53,12 @@ export const ASSET_LAYER = "assetLayer";
 export const ASSET_REPEAT = "assetRepeat";
 const REPEAT_FLOATS = 2;
 /** A tile patch fades out over this share of its width and depth at each edge, so it lies on the ground and meets its neighbours without a seam. */
-const TILE_FEATHER = 0.12;
+export const TILE_FEATHER = 0.12;
+
+/** The WebGPU halves of the sprite and tile materials (`present/scenery-asset-nodes.ts`), and what each tile material draws with: read per draw, as three shares one shader between materials of a cache key. */
+export const SPRITE_NODE_PATCH = new NodePatch("scenery-sprite");
+export const TILE_NODE_PATCH = new NodePatch("scenery-tile");
+export const TILE_SOURCES = new WeakMap<THREE.Material, { colour: THREE.IUniform<THREE.Texture>; normal: THREE.IUniform<THREE.Texture>; normalScale: THREE.Vector2 }>();
 
 export function isAssetFamily(skin: Skin): skin is AssetFamily {
   return ASSET_FAMILIES.some((family) => family === skin);
@@ -198,14 +204,17 @@ function makeMaterial(family: AssetFamily, full: boolean, onGround: boolean): TH
   material.userData.assetMaps = key;
   material.map = loaded.get(key) ?? standIn();
   reliefMaterial(material, { url: mapUrl(family, "normal"), repeat: 1, clampV: true });
-  material.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", `#include <common>${SPRITE_VERTEX_PARS}`)
-      .replace("#include <begin_vertex>", `#include <begin_vertex>${SPRITE_VERTEX_FIT}`)
-      .replace("#include <uv_vertex>", `#include <uv_vertex>${SPRITE_VERTEX_UV}`);
-    shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_begin>", SPRITE_NORMAL_BEGIN);
-  };
-  material.customProgramCacheKey = () => SPRITE_PROGRAM;
+  patchMaterial(material, {
+    glsl: (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", `#include <common>${SPRITE_VERTEX_PARS}`)
+        .replace("#include <begin_vertex>", `#include <begin_vertex>${SPRITE_VERTEX_FIT}`)
+        .replace("#include <uv_vertex>", `#include <uv_vertex>${SPRITE_VERTEX_UV}`);
+      shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_begin>", SPRITE_NORMAL_BEGIN);
+    },
+    key: () => SPRITE_PROGRAM,
+    node: SPRITE_NODE_PATCH,
+  });
   live.add(material);
   material.addEventListener("dispose", () => live.delete(material));
   tagMaterial(material, SPRITE_CLASS);
@@ -279,19 +288,20 @@ function makeTileMaterial(family: AssetFamily, full: boolean): THREE.MeshStandar
   const blank = standIn();
   const material = new THREE.MeshStandardMaterial({ transparent: true, roughness: SPRITE_ROUGHNESS, metalness: 0, map: blank, normalMap: reliefPossible() ? blank : null });
   tagMaterial(material, SPRITE_CLASS);
-  const tagHook = material.onBeforeCompile;
-  const tagKey = material.customProgramCacheKey;
-  material.onBeforeCompile = (shader, renderer) => {
-    tagHook.call(material, shader, renderer);
-    shader.uniforms.assetTileMap = colour;
-    shader.uniforms.assetTileNormal = normal;
-    shader.vertexShader = shader.vertexShader.replace("#include <common>", `#include <common>${TILE_VERTEX_PARS}`).replace("#include <uv_vertex>", `#include <uv_vertex>${TILE_VERTEX_UV}`);
-    shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", `#include <common>${TILE_FRAGMENT_PARS}`)
-      .replace("#include <map_fragment>", TILE_MAP)
-      .replace("#include <normal_fragment_maps>", TILE_NORMAL_MAPS);
-  };
-  material.customProgramCacheKey = () => `${tagKey.call(material)}|tile`;
+  patchMaterial(material, {
+    glsl: (shader) => {
+      shader.uniforms.assetTileMap = colour;
+      shader.uniforms.assetTileNormal = normal;
+      shader.vertexShader = shader.vertexShader.replace("#include <common>", `#include <common>${TILE_VERTEX_PARS}`).replace("#include <uv_vertex>", `#include <uv_vertex>${TILE_VERTEX_UV}`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", `#include <common>${TILE_FRAGMENT_PARS}`)
+        .replace("#include <map_fragment>", TILE_MAP)
+        .replace("#include <normal_fragment_maps>", TILE_NORMAL_MAPS);
+    },
+    key: (previous) => `${previous()}|tile`,
+    node: TILE_NODE_PATCH,
+  });
+  TILE_SOURCES.set(material, { colour, normal, normalScale: material.normalScale });
   const stop = followRelief({ url: tileUrls(family, full).normal, repeat: 1, layers: ATLAS[family].tiles }, (map, scale) => {
     normal.value = map;
     material.normalScale.set(scale, scale);

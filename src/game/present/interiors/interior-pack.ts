@@ -6,6 +6,8 @@ import { bakeCorner, type RoomLight } from "./interior-light.ts";
 
 /** Floats of one vertex in each of the streams a packed mesh holds (position, normal and colour are three each). */
 const STREAM_FLOATS = 3;
+/** The vertex attribute that carries a corner's baked light (lamp r, g, b and daylight). */
+export const LIGHT_ATTRIBUTE = "light";
 /** Floats of one vertex in the light stream: lamp r, g, b and daylight. */
 const LIGHT_FLOATS = 4;
 /** A slot free to take a build: its count reads this. */
@@ -134,7 +136,7 @@ export class PackedMesh {
     geometry.setAttribute("position", this.position);
     geometry.setAttribute("normal", this.normal);
     geometry.setAttribute("color", this.color);
-    geometry.setAttribute("light", this.light);
+    geometry.setAttribute(LIGHT_ATTRIBUTE, this.light);
     geometry.setDrawRange(0, this.used);
     return geometry;
   }

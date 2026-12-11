@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { MAT } from "../kernel/material-ids.ts";
 import { once } from "../kernel/scalar.ts";
 import { SURFACE_REGION_ATTRIBUTE, tagMaterial } from "../vehicle/material-class.ts";
+import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
 import type { PrefabId } from "../world/catalog.ts";
 import { type BiomeId, PREFAB } from "../world/constants.ts";
 import { DEFAULT_STOREYS, FACADE_ALPHA } from "../world/openworld/interior-kinds.ts";
@@ -436,6 +437,27 @@ const WINDOW_BELOW = ((FACADE_ALPHA.window + FACADE_ALPHA.wall) / 2 / 255).toFix
 /** Inside a window's rect only the texels of its pane (the glow strip's red, the mask the windows light by) are cut: a mullion or a frame between panes stays as painted. */
 const WINDOW_PANE_ABOVE = "0.5";
 
+/** What the facade node graph reads of this file's GLSL: the same numbers, parsed from the strings the GLSL prints them as. */
+export const FACADE_LOOK = {
+  litShare: LIT_SHARE,
+  shopGain: SHOP_WINDOW_GAIN,
+  neon: NEON_INTENSITY,
+  openCut: OPEN_WINDOW_CUT,
+  steps: PARALLAX_STEPS,
+  minFacing: PARALLAX_MIN_FACING,
+  lifts: ROOF_LIFTS,
+  liftHash: [LIFT_HASH_X, LIFT_HASH_Z],
+  liftPick: [LIFT_PICK_SCALE, LIFT_PICK_SHIFT],
+  doorwayBelow: Number(DOORWAY_BELOW),
+  windowBelow: Number(WINDOW_BELOW),
+  paneAbove: Number(WINDOW_PANE_ABOVE),
+  openRadius: OPEN_AT_RADIUS,
+} as const;
+
+/** What each facade material draws with, read per draw by the node graph (three shares one shader between materials of a cache key): its style's textures, the roofs', its roof edges and bays, and which extras it has. */
+export type FacadeSource = { own: StyleTextures; roofs: RoofTextures; edges: THREE.Vector4; bays: number; extras: Extras; normalScale: THREE.Vector2 };
+export const FACADE_SOURCES = new WeakMap<THREE.Material, FacadeSource>();
+
 /**
  * Parallax through the height strip (1 proud, 0 the deepest recess): the uv shift per metre of depth along the view ray is read from the surface's own screen derivatives (so it holds at any bay or storey
  * stretch), the ray steps through the strip `PARALLAX_STEPS` times and the last two steps are blended. A roof, and a wall while the strip is not on (`facadeReliefDepth` 0), keep their own uv.
@@ -564,16 +586,16 @@ function makeFacadeMaterial(style: FacadeStyle): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness, metalness, emissive: WINDOW_LIGHT, emissiveIntensity: WINDOW_LIGHT_INTENSITY, map: blank, normalMap: reliefPossible() ? blank : null, emissiveMap: blank });
   material.userData.facadeStyle = style;
   tagMaterial(material, MAT.CONCRETE);
-  const tagHook = material.onBeforeCompile;
-  const tagKey = material.customProgramCacheKey;
   const edges = roofEdges(style);
   const extras = extrasOf(style);
-  material.onBeforeCompile = (shader, renderer) => {
-    tagHook.call(material, shader, renderer);
-    patchFacade(shader, own, roofs, edges, FACADE_LAYERS[style].bays, extras);
-  };
+  const bays = FACADE_LAYERS[style].bays;
   const variant = `${extras.height ? "|height" : ""}${extras.roughness ? "|roughness" : ""}${extras.neon ? "|neon" : ""}${extras.open ? "|open" : extras.dark ? "|dark" : ""}${extras.roomsAbove ? "|above" : ""}`;
-  material.customProgramCacheKey = () => `${tagKey.call(material)}|facade${variant}`;
+  patchMaterial(material, {
+    glsl: (shader) => patchFacade(shader, own, roofs, edges, bays, extras),
+    key: (previous) => `${previous()}|facade${variant}`,
+    node: FACADE_NODE_PATCH,
+  });
+  FACADE_SOURCES.set(material, { own, roofs, edges: new THREE.Vector4(...edges), bays, extras, normalScale: material.normalScale });
   const { layers } = FACADE_LAYERS[style];
   const stops = [
     followRelief({ url: facadeMapUrl(style, "normal"), repeat: 1, layers }, (map, scale) => {
@@ -603,12 +625,18 @@ function makeFacadeMaterial(style: FacadeStyle): THREE.MeshStandardMaterial {
   return material;
 }
 
+/** The WebGPU halves of the facade material and of the sun's shadow depth of a facade mesh (`present/facade-nodes.ts`). */
+export const FACADE_NODE_PATCH = new NodePatch("facade");
+export const FACADE_DEPTH_NODE_PATCH = new NodePatch("facade-shadow-lift");
+
 /** The sun's shadow depth of a facade mesh: three's depth material with the facade's parapet lift, one for every style (a fixed program key). */
-const FACADE_DEPTH = new THREE.MeshDepthMaterial();
-FACADE_DEPTH.onBeforeCompile = (shader) => {
-  shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>${FACADE_LIFT}`);
-};
-FACADE_DEPTH.customProgramCacheKey = () => "facade-depth";
+const FACADE_DEPTH = patchMaterial(new THREE.MeshDepthMaterial(), {
+  glsl: (shader) => {
+    shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>${FACADE_LIFT}`);
+  },
+  key: () => "facade-depth",
+  node: FACADE_DEPTH_NODE_PATCH,
+});
 
 /** `material`'s sun shadow depth material when it is a facade's (so lifted parapets cast their shadow), else null for the plain one. */
 export function facadeDepth(material: THREE.Material): THREE.MeshDepthMaterial | null {
