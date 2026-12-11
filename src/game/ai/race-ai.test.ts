@@ -63,12 +63,12 @@ function hardMarks(track: Track): string[] {
  * and when the racers were kept on the gas (a braking racer keeps `BRAKE_THROTTLE` of it, and one off it at a crawl for `OFF_GAS_S` backs out; a stopped racer is passed at speed, a boxed-in one pushes through, one a faster car or a cop closes on evades, one about to be busted drives on, one facing away from its line reverses toward it): every mark changes again, re-pinned from the run,
  * and when any car holding a racer under its clear-road speed became one to route round on a free line of its own (the nearest free lateral clear of every car ahead, no fixed lane slots), every lane holding a stopped car within the look-ahead counted as held and a blockade went for its biggest gap on the gas, and a car the guard drives round got a handbrake flick away from it instead of a brake: every mark changes again, re-pinned from the run,
  * and when a boxed-in racer (every line held) went for the biggest gap, the line farthest from every car, instead of the line fewest cars hold: oval's and rally's cars 2 to 7, and stunt's car 1 at 600 and cars 2 to 7, change (cars 0 and 1 start clear of the pack), re-pinned from the run,
- * and when a racer gave up a shortcut mouth with a racer on its tail, dropped a pass line it could not finish crossing a rival's lane on, and kept the side of a rival it was on: oval's car 0, 1 and 2 at 600 and cars 3 to 7, rally's cars 2 to 7 and stunt's car 1 at 600 and cars 2 to 7 change (oval's cars 0 to 2 at 300, rally's cars 0 and 1 and stunt's car 0 and car 1 at 300 stand), re-pinned from the run; then when a boxed-in racer's biggest gap was held to the same crossing check, so it no longer swings across the rival's lane it just dropped, re-pinned again; then when a boxed-in racer took the gap nearest its planned line among those within half a metre of the biggest and followed, rather than passed, a moving car in its way when it would fly a crest ahead (oval's cars 2 to 7, every rally mark, stunt's car 1 at 600 and cars 2 to 7 change), re-pinned once more.
+ * and when a racer gave up a shortcut mouth with a racer on its tail, dropped a pass line it could not finish crossing a rival's lane on, and kept the side of a rival it was on: oval's car 0, 1 and 2 at 600 and cars 3 to 7, rally's cars 2 to 7 and stunt's car 1 at 600 and cars 2 to 7 change (oval's cars 0 to 2 at 300, rally's cars 0 and 1 and stunt's car 0 and car 1 at 300 stand), re-pinned from the run; then when a boxed-in racer's biggest gap was held to the same crossing check, so it no longer swings across the rival's lane it just dropped, re-pinned again; then when a boxed-in racer took the gap nearest its planned line among those within a third of a metre of the biggest and followed, rather than passed, a moving car in its way when it would fly a crest ahead (oval's cars 2 to 7, every rally mark, stunt's car 1 at 600 and cars 2 to 7 change), re-pinned once more; then when the tie was narrowed from half a metre to a third (`GAP_TIE`: a gap 0.35 m clearer is a real one) and a rival cutting across the racer's way stopped being one it must not cross in front of (rally's cars 1 to 7 and stunt's car 1 at 600 and cars 2 to 7 change; oval's marks stand), re-pinned from the run.
  */
 const HARD_MARKS: Record<string, string[]> = {
   oval: ["d64e123c", "c691b5c9", "9b12057", "624e5be9", "5662af6c", "a0c4a913", "23f7d890", "a0987240", "cebdca4", "3d9b8fa6", "7c039f46", "438ca77b", "ed6a5ea4", "15440ad2", "6ad6e0e6", "ecfd67a1"],
-  rally: ["2e6e1668", "e88de6ee", "c424d31a", "9a300b8d", "e80d9d58", "42c35d32", "5f2bf0c6", "515e4f1a", "63df93e", "be205160", "f7258b0b", "cd0ae2d5", "d185b916", "c57383cd", "b3aa90a8", "99445b10"],
-  stunt: ["8f7d22f1", "5e28301d", "8d6a481b", "d898eec2", "7069504a", "7c0c6ef3", "167eda21", "cf245e50", "8edec6b3", "6c202f51", "31726dd6", "c7fdabf9", "1bf7df63", "c0b7be54", "d8b45be5", "c907d14e"],
+  rally: ["2e6e1668", "e88de6ee", "4d60aa52", "aaa5c133", "b147b4ae", "a2a8e019", "9e641111", "55d5e02e", "46b09d9c", "1b6dadcf", "900cd63d", "17ec78b5", "9ce99b25", "5096394", "502d49b", "71568e97"],
+  stunt: ["8f7d22f1", "5e28301d", "8d6a481b", "a27362e7", "4c5bd8f0", "43ad2509", "ea90420a", "6f0075d7", "43f83d59", "37950e1d", "b626ac5a", "ce284605", "6d52e853", "a56bdc46", "b30db151", "38f5111b"],
 };
 
 describe("given 8 clean AI cars (aggression 0) on the grid of the oval", () => {
@@ -752,8 +752,8 @@ describe("given a racer boxed in behind a rival at 0 with traffic cars 3 m and 8
     return brain["biggestGap"](1, 0, 1, 10, 9, 5.2, false, 0, Infinity);
   };
 
-  // mutation: sed -i 's/^const GAP_TIE = 0.5;/const GAP_TIE = 0;/' src/game/ai/race-ai.ts
-  it("when the biggest gap is only 0.3 m clearer than the wanted line, then the wanted line is kept: gaps within half a metre are equally big", () => {
+  // mutation: sed -i 's/^const GAP_TIE = 0.33;/const GAP_TIE = 0;/' src/game/ai/race-ai.ts
+  it("when the biggest gap is only 0.3 m clearer than the wanted line, then the wanted line is kept: gaps within a third of a metre are equally big", () => {
     expect(picked(), "the line chosen (m, + left of the rival's lane at 0)").toBeCloseTo(5.2, 6);
   });
 });

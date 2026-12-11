@@ -156,8 +156,8 @@ const SIDE_SWITCH_COST = 3;
 const SWITCH_TIGHT = 0.5;
 /** Metres between the points a look-ahead for a crest reads. */
 const CREST_STEP = 3;
-/** Gaps within this much clear (m) of the biggest count as equally big: the nearest to the wanted line wins, so a car does not swing across the road for a few centimetres of room. */
-const GAP_TIE = 0.5;
+/** Gaps within this much clear (m) of the biggest count as equally big: the nearest to the wanted line wins, so a car does not swing across the road for a few centimetres of room; a third of a metre clearer is a gap worth the swing (owner: "gas it towards the biggest gap"). */
+const GAP_TIE = 0.33;
 /** Lateral room (m) a crossing's other arm gives past the road's edge lanes: a wreck's clearance and a hand's breadth beyond the strand's edge. */
 const CROSS_ROOM = 4.8;
 /** A driver fights only above this speed (m/s), against a rival doing at least 0.6 of it. */
@@ -1192,6 +1192,7 @@ export class RaceBrain {
     let blockerAhead = Infinity;
     let blockerSide = 0;
     let blockerAlong = 0;
+    let blockerCrossing = false;
     let blockerFight = 0;
     let prey = -1;
     let preyAhead = Infinity;
@@ -1254,6 +1255,7 @@ export class RaceBrain {
         blockerAhead = ahead;
         blockerSide = predicted;
         blockerAlong = oAlong;
+        blockerCrossing = Math.abs(oAlong) < CRAWL && hypot2(o.vx, o.vz) >= CRAWL;
       }
       // A faster racer or a live cop behind in our lane, closing so its zone reaches us within the guard's `HORIZON`: it is the one to evade.
       const catchUp = oAlong - along;
@@ -1325,8 +1327,8 @@ export class RaceBrain {
         this.cand[n++] = this.nearLat[k]! - FLANK_GAP;
         this.cand[n++] = this.nearLat[k]! + FLANK_GAP;
       }
-      // A rival is not crossed in front of: the line on a side is dropped when the lane change to that side's edge of its lane cannot finish before the car reaches it.
-      const rivalBlocks = blocker < this.racers;
+      // A rival is not crossed in front of: the line on a side is dropped when the lane change to that side's edge of its lane cannot finish before the car reaches it. Not a rival cutting across our way (it is out of the lane before we arrive): a careful driver still moves its line round it.
+      const rivalBlocks = blocker < this.racers && !blockerCrossing;
       const closeIn = driveAlong - blockerAlong;
       const reach = closeIn > CLOSING_MIN ? Math.max(0, blockerAhead - NOSE_GAP) / closeIn : Infinity;
       // Fewest holders first (none: free), then nearest the wanted line. A lane the blocker itself holds is no side at all.
