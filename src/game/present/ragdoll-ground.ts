@@ -25,6 +25,8 @@ export const PATCH_HALF = 48;
 export const STATICS_HALF = 2 * PATCH_HALF;
 /** Metres down a throw that the patch built for it is centred. */
 export const PATCH_AHEAD = 24;
+/** A walker's ground patch is taken again when he is this far (m) from its middle: half of what it reaches, so he is never near its edge. A walker who starts within this far of a patch another stands on takes that one (`RagdollPool.standOn`). */
+export const WALKER_FOLLOW = PATCH_HALF / 2;
 /** Half-size (m) of the sandbox's flat pad collider: past any spot a car reaches. */
 const FLAT_HALF = 1000;
 /** Half-size (m) a scene's one patch is built over (`groundColliders`' `half`): past every solid a scene has, which no throw out-ranges. */

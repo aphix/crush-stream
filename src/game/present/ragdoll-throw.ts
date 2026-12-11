@@ -23,13 +23,10 @@ import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { DOLL_CAR, DOLL_FLOATS, DOLL_HEADER, DOLL_LIVE, DOLL_RIDES, DOLL_SETTLED, DOLL_STILL, DOLL_VELOCITY, PROP_FLOATS, packBoxes, type ResultMessage, type RopeEnd, type RopeMessage } from "./ragdoll-wire.ts";
 import { LIFE, STEP_LOG, type Throw, WALKER_SLOT } from "./ragdoll-pool.ts";
 import { BODY_HIT_FLOATS, RagdollStepper } from "./ragdoll-step.ts";
-import { PATCH_HALF, STATICS_HALF, terrainColliders } from "./ragdoll-ground.ts";
+import { STATICS_HALF, WALKER_FOLLOW } from "./ragdoll-ground.ts";
 
 /** A dummy out as the capture trace has it: pool slot, his walker's state (null: thrown limp, no motors), sim s out, torso (m) and its velocity (m/s). */
 export type DummyTrace = { slot: number; state: string | null; age: number; x: number; y: number; z: number; vx: number; vy: number; vz: number };
-
-/** The walker's ground patch is built again when he is this far (m) from its middle: half of what it reaches, so he is never near its edge. */
-const WALKER_FOLLOW = PATCH_HALF / 2;
 
 const _q = new THREE.Quaternion();
 const _qx = new THREE.Quaternion();
@@ -101,13 +98,12 @@ export abstract class RagdollThrower extends RagdollStepper {
     const t = this.ejectThrow(e, cars, false, NO_RELEASE_SCALE);
     // A walker's joints are the ones `attach` sets, not a thrown driver's loosened and braced ones.
     t.loose = false;
+    t.walks = true;
     const placed = this.spawn(t, WALKER_SLOT, Infinity);
     if (placed < 0) return placed;
     const forward = _p.set(0, 0, 1).applyQuaternion(t.q);
     this.walkers[placed]!.attach(this.R, this.world, this.dolls[placed]!, detAtan2(forward.x, forward.z));
     this.walkers[placed]!.struck();
-    this.walkerPatchX = t.p.x;
-    this.walkerPatchZ = t.p.z;
     return placed;
   }
 
@@ -138,6 +134,7 @@ export abstract class RagdollThrower extends RagdollStepper {
     t.cop = this.uniformOn(e.car, e.cop);
     t.rides = rides;
     t.loose = true;
+    t.walks = false;
     this.driverThrows[e.car] = { ...t, p: t.p.clone(), q: t.q.clone(), v: t.v.clone(), w: t.w.clone() };
     this.onExit(_c, _cq, car.velocity);
     return t;
@@ -175,6 +172,7 @@ export abstract class RagdollThrower extends RagdollStepper {
     t.age = 0;
     t.cop = dress.cop;
     t.look = dress.look;
+    t.walks = false;
     t.life = life;
     this.pick();
     if (this.mode === "remote") this.launchRemote(t, cars);
@@ -216,13 +214,9 @@ export abstract class RagdollThrower extends RagdollStepper {
     if (c === null || activeGround() !== c.ground) this.buildStatics(at.x, at.z, at.y, STATICS_HALF);
     _p.set(at.x, at.y + PARTS[0].c[1], at.z);
     _q.setFromAxisAngle(Y, yaw);
-    const placed = this.place(_p, _q, v, NO_MOTION, Infinity, slot, dress);
+    const placed = this.place(_p, _q, v, NO_MOTION, Infinity, slot, dress, true);
     if (placed < 0) return placed;
     this.walkers[placed]!.attach(this.R, this.world, this.dolls[placed]!, yaw);
-    if (placed === WALKER_SLOT) {
-      this.walkerPatchX = at.x;
-      this.walkerPatchZ = at.z;
-    }
     return placed;
   }
 
@@ -238,21 +232,17 @@ export abstract class RagdollThrower extends RagdollStepper {
     if (this.walkers[slot]!.active) this.despawn(slot);
   }
 
-  /** The player's walker has walked `WALKER_FOLLOW` m from the middle of the ground patch he stands on: it is built again round him (a heightfield 96 m across reaches no further than 48 m). A scene's one patch is under every walker. */
+  /** A walker who has walked `WALKER_FOLLOW` m from the middle of the ground patch he stands on takes another round him (a heightfield 96 m across reaches no further than 48 m): one a walker near him stands on, else a new one. A scene's one patch is under every walker. */
   protected followWalkerGround(): void {
-    const d = this.dolls[WALKER_SLOT];
-    if (!d?.live || !d.driven || !this.R || !this.world) return;
+    if (!this.R || !this.world) return;
     const c = this.course;
     if (c !== null && activeGround() === c.ground && c.track === null) return;
-    const x = d.cur[0]!;
-    const z = d.cur[2]!;
-    if (hypot2(x - this.walkerPatchX, z - this.walkerPatchZ) < WALKER_FOLLOW) return;
-    for (const k of d.patch) this.world.removeCollider(k, false);
-    d.patch.length = 0;
-    if (c !== null && activeGround() === c.ground) d.patch.push(...this.patchAt(x, z, d.cur[1]!, PATCH_HALF));
-    else d.patch.push(...terrainColliders(this.R, this.world, x, z, d.cur[1]!, PATCH_HALF));
-    this.walkerPatchX = x;
-    this.walkerPatchZ = z;
+    for (let s = 0; s < this.dolls.length; s++) {
+      const d = this.dolls[s]!;
+      if (!d.live || !d.driven) continue;
+      if (hypot2(d.cur[0]! - this.groundAt[s * 2]!, d.cur[2]! - this.groundAt[s * 2 + 1]!) < WALKER_FOLLOW) continue;
+      this.standOn(s, d, d.cur[0]!, d.cur[2]!, d.cur[1]!, WALKER_FOLLOW);
+    }
   }
 
   /** A push of `speed` m/s along `direction` lands on the world `point` of the dummy the walker in `slot` is (`strikeAt`), and he goes limp: a ragdoll that reacts to where it landed. */
@@ -399,6 +389,8 @@ export abstract class RagdollThrower extends RagdollStepper {
   setCourse(track: Track, placed: readonly Placed[], props: PropDraw | null, arm: SceneryArm = SCENERY_ARM.on): void {
     this.course = { ground: track.ground(), track, placed };
     this.solids = null;
+    // Patches of the old ground are not shared on; their dolls still take them out when they go.
+    this.patches.length = 0;
     this.setFlights(placed);
     this.freeScenePatch();
     this.props.set(placed, props);
