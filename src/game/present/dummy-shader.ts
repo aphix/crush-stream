@@ -7,6 +7,8 @@ import { FACE_RELIEF, faceReliefMap, PRINT_CELL, PRINT_CELLS, PRINT_TEXELS, prin
 import { RIM_FRAGMENT, RIM_LIGHT } from "./rim-light.ts";
 import { MATERIAL_STRENGTH, MATERIAL_STRENGTH_GLSL } from "../vehicle/material-class.ts";
 import { MAT, type MaterialId } from "../kernel/material-ids.ts";
+import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
+import { ShadowPositionPort } from "./shadow-position.ts";
 
 /**
  * The dummies' shader patch: GLSL skinning from the slot's pose row; in the fragment the slot's garment cuts over the body
@@ -299,33 +301,80 @@ const DECALS = decalMap(DRESS_DECALS);
 /** A slot the mesh hides (an instance matrix whose first two columns are zero: a zero scale) is clipped before it is skinned: a draw that ends after the highest live slot still runs the vertex shader over the hidden ones below it. */
 const HIDDEN_SLOT_EXIT = "if (dot(instanceMatrix[0].xyz, instanceMatrix[0].xyz) == 0.0 && dot(instanceMatrix[1].xyz, instanceMatrix[1].xyz) == 0.0) {\ngl_Position = vec4(2.0, 2.0, 2.0, 1.0);\nreturn;\n}\n";
 
+/** The WebGPU halves of `applyDolls` (`present/dummy-nodes.ts`): the lit material's graph, the depth material's, and the shadow pass's position (three ignores `customDepthMaterial`). */
+export const DOLL_NODE_PATCH = new NodePatch("dolls");
+export const DOLL_DEPTH_NODE_PATCH = new NodePatch("dolls-depth");
+export const DOLL_SHADOW = new ShadowPositionPort<[THREE.Texture]>();
+
+/** What one patched material's graph reads: its bone texture and its first-person hidden slot. */
+type DollInputs = { readonly dolls: THREE.Texture; readonly viewHidden: { value: number } };
+const dollInputs = new WeakMap<THREE.Material, DollInputs>();
+
+/** The bone texture and hidden slot `material` was patched with (`applyDolls`). */
+export function dollInputsOf(material: THREE.Material): DollInputs | undefined {
+  return dollInputs.get(material);
+}
+
+/** The tables and cut-offs of the GLSL above that its node graph reads, so the two cannot drift. */
+export const DOLL_LOOK = {
+  pick: PICK,
+  scoopFrontZ: SCOOP_FRONT_Z,
+  backNeckline: BACK_NECKLINE,
+  neckSkinFrom: NECK_SKIN_FROM,
+  fray: { above: FRAY_ABOVE, below: FRAY_BELOW, from: FRAY_FROM, thread: FRAY_THREAD },
+  bumpSlope: BUMP_SLOPE,
+  onBodyMesh: ON_BODY_MESH,
+  crown: CROWN,
+  roleFabric: byRole(ROLE_FABRIC, FABRIC.NONE),
+  roleRoughness: byRole(ROLE_ROUGHNESS, -1),
+  roleMetal: byRole(ROLE_METAL, 0),
+  roleEnv: byRole(ROLE_ENV, -1),
+  viewHiddenLastPart: VIEW_HIDDEN_LAST_PART,
+  eyes: { v: EYE_V, spreadU: EYE_SPREAD_U, spreadV: EYE_SPREAD_V, warpEnd: EYE_WARP_END, shiftPerRad: EYE_SHIFT_PER_RAD },
+  skin: {
+    blood: SKIN_BLOOD,
+    saturation: SKIN_EDGE_SATURATION,
+    depth: SKIN_EDGE_DEPTH,
+    toneRatioMax: SKIN_TONE_RATIO_MAX,
+    rim: SKIN_RIM,
+    shadeTint: SKIN_SHADE_TINT,
+    darkShare: SKIN_DARK_SHARE,
+    darkLumaFrom: SKIN_DARK_LUMA_FROM,
+    darkLumaTo: SKIN_DARK_LUMA_TO,
+  },
+  decals: DECALS,
+  decalLayers: DECAL_LAYERS,
+  frontTexels: FRONT_TEXELS,
+  sideTexels: SIDE_TEXELS,
+} as const;
+
 /**
  * Patch `material` to skin from `dolls`; `lit` also skins the normal and draws the cloth: the slot's cut colours, fabrics,
  * decals and prints in the fragment, the fabric's relief as a bump, each role's roughness and metal, and the rim light (`RIM_LIGHT`).
  */
 export function applyDolls(material: THREE.Material, dolls: THREE.Texture, lit: boolean, viewHidden: { value: number }): void {
   if (lit) material.userData.materialIds = { fabric: FABRIC_MATERIAL, role: ROLE_MATERIAL };
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey;
+  dollInputs.set(material, { dolls, viewHidden });
+  if (lit) DOLL_SHADOW.applyTo(material, dolls);
   const prints = printMap();
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
-    shader.uniforms.dolls = { value: dolls };
-    if (!lit) {
-      shader.vertexShader = shader.vertexShader.replace("#include <common>", `#include <common>\n${DOLL_COMMON}`);
-      shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>", `${HIDDEN_SLOT_EXIT}#include <begin_vertex>\nvec3 dollP;\nvec3 dollN;\ndollSkin(dollP, dollN);\ntransformed = dollP;`);
-      return;
-    }
-    Object.assign(shader.uniforms, { prints: { value: prints }, faceRelief: { value: faceReliefMap() }, fabrics: { value: FABRIC_MAP }, decals: { value: DECALS }, uRim: RIM_LIGHT, uSkinSss: SKIN_SSS, materialStrength: MATERIAL_STRENGTH, uViewHidden: viewHidden });
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        "#include <common>",
-        `#include <common>\n${DOLL_COMMON}\n${DOLL_CUTS}\nattribute vec4 ${PRINT_ATTRIBUTE};\nvarying vec4 vPrint;\nflat varying int vDollRole;\ncentroid varying vec4 vDollRegion;\nvarying vec3 vDollColour;\nflat varying int vDollSlot;\nvarying float vDollHidden;`,
-      )
-      .replace("#include <beginnormal_vertex>", `${HIDDEN_SLOT_EXIT}#include <beginnormal_vertex>\nvec3 dollP;\nvec3 dollN;\ndollSkin(dollP, dollN);\nobjectNormal = dollN;`)
-      .replace(
-        "#include <begin_vertex>",
-        `#include <begin_vertex>
+  patchMaterial(material, {
+    glsl: (shader) => {
+      shader.uniforms.dolls = { value: dolls };
+      if (!lit) {
+        shader.vertexShader = shader.vertexShader.replace("#include <common>", `#include <common>\n${DOLL_COMMON}`);
+        shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>", `${HIDDEN_SLOT_EXIT}#include <begin_vertex>\nvec3 dollP;\nvec3 dollN;\ndollSkin(dollP, dollN);\ntransformed = dollP;`);
+        return;
+      }
+      Object.assign(shader.uniforms, { prints: { value: prints }, faceRelief: { value: faceReliefMap() }, fabrics: { value: FABRIC_MAP }, decals: { value: DECALS }, uRim: RIM_LIGHT, uSkinSss: SKIN_SSS, materialStrength: MATERIAL_STRENGTH, uViewHidden: viewHidden });
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          "#include <common>",
+          `#include <common>\n${DOLL_COMMON}\n${DOLL_CUTS}\nattribute vec4 ${PRINT_ATTRIBUTE};\nvarying vec4 vPrint;\nflat varying int vDollRole;\ncentroid varying vec4 vDollRegion;\nvarying vec3 vDollColour;\nflat varying int vDollSlot;\nvarying float vDollHidden;`,
+        )
+        .replace("#include <beginnormal_vertex>", `${HIDDEN_SLOT_EXIT}#include <beginnormal_vertex>\nvec3 dollP;\nvec3 dollN;\ndollSkin(dollP, dollN);\nobjectNormal = dollN;`)
+        .replace(
+          "#include <begin_vertex>",
+          `#include <begin_vertex>
 vPrint = vec4(${PRINT_ATTRIBUTE}.xy, ${PRINT_ATTRIBUTE}.z < -0.5 ? dollTexel(${FLAGS_AT}).y : ${PRINT_ATTRIBUTE}.z, ${PRINT_ATTRIBUTE}.w);
 int dollRole = int(roleKind.x + 0.5);
 float dollBodyMesh = bones.w;
@@ -336,18 +385,20 @@ vDollColour = vDollRegion.x + vDollRegion.y + vDollRegion.z + vDollRegion.w > 0.
 vDollSlot = gl_InstanceID;
 vDollHidden = (int(bones.x + 0.5) <= ${VIEW_HIDDEN_LAST_PART} ? 1.0 - bones.z : 0.0) + (int(bones.y + 0.5) <= ${VIEW_HIDDEN_LAST_PART} ? bones.z : 0.0);
 transformed = dollP;`,
-      );
-    shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", `#include <common>\n${MATERIAL_STRENGTH_GLSL}\n${DOLL_FRAGMENT_COMMON}`)
-      .replace("#include <clipping_planes_fragment>", "if (vDollSlot == uViewHidden && vDollHidden > 0.5) discard;\n#include <clipping_planes_fragment>")
-      .replace("#include <map_fragment>", `#include <map_fragment>\n${CLOTH_FRAGMENT}\n${PRINT_FRAGMENT}\n${SKIN_FRAGMENT}`)
-      .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = dollRoughness;")
-      .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = dollMetalness;")
-      .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal = dollBump(-vViewPosition, normal, vec2(dFdx(dollHeight), dFdy(dollHeight)), faceDirection);")
-      .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>\n${RIM_FRAGMENT}\nreflectedLight.indirectSpecular *= materialSpecular(dollEnv);`)
-      .replace("#include <opaque_fragment>", `${SKIN_SHADE_FRAGMENT}\n#include <opaque_fragment>`);
-  };
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", `#include <common>\n${MATERIAL_STRENGTH_GLSL}\n${DOLL_FRAGMENT_COMMON}`)
+        .replace("#include <clipping_planes_fragment>", "if (vDollSlot == uViewHidden && vDollHidden > 0.5) discard;\n#include <clipping_planes_fragment>")
+        .replace("#include <map_fragment>", `#include <map_fragment>\n${CLOTH_FRAGMENT}\n${PRINT_FRAGMENT}\n${SKIN_FRAGMENT}`)
+        .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = dollRoughness;")
+        .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = dollMetalness;")
+        .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal = dollBump(-vViewPosition, normal, vec2(dFdx(dollHeight), dFdy(dollHeight)), faceDirection);")
+        .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>\n${RIM_FRAGMENT}\nreflectedLight.indirectSpecular *= materialSpecular(dollEnv);`)
+        .replace("#include <opaque_fragment>", `${SKIN_SHADE_FRAGMENT}\n#include <opaque_fragment>`);
+    },
+    key: (previous) => `${previous()}|dolls-${lit}`,
+    node: lit ? DOLL_NODE_PATCH : DOLL_DEPTH_NODE_PATCH,
+  });
   material.vertexColors = false;
-  material.customProgramCacheKey = () => `${prevKey.call(material)}|dolls-${lit}`;
   material.needsUpdate = true;
 }

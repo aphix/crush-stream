@@ -26,7 +26,7 @@ function fold<T>(layers: readonly Layer<Mapper<T>>[], start: T): T {
 }
 
 /** What a lighting model's `start` is handed. */
-type LightingBuilder = { context: { reflectedLight: { directSpecular: Node<"vec3">; indirectSpecular: Node<"vec3"> } } };
+type LightingBuilder = { context: { reflectedLight: { directSpecular: Node<"vec3">; indirectSpecular: Node<"vec3">; indirectDiffuse: Node<"vec3"> } } };
 
 export function isLightingBuilder(builder: unknown): builder is LightingBuilder {
   return typeof builder === "object" && builder !== null && "context" in builder && typeof builder.context === "object" && builder.context !== null && "reflectedLight" in builder.context;
@@ -133,7 +133,7 @@ export class CarLook {
 }
 
 /** `node` typed as the `type` node it is: three's typings give some of its own nodes (the output, a sub-build) a broader type than they hold, and a node's type is only known once it builds. */
-export function asNode<T extends "float" | "vec2" | "vec3" | "vec4">(node: Node, _type: T): Node<T> {
+export function asNode<T extends "float" | "int" | "uint" | "bool" | "vec2" | "vec3" | "vec4">(node: Node, _type: T): Node<T> {
   return node as unknown as Node<T>;
 }
 

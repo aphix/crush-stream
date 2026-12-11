@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { FIGURE_ATTRIBUTE, FIGURE_DARK, FIGURE_FLOATS, FIGURE_HAIR, FIGURE_HAND, FIGURE_ROLE, FIGURE_SHOULDER_FLARE, FIGURE_TAPER } from "./civilian-art-constants.ts";
 import { writeLinearColour } from "./civilian-dress.ts";
 import { blankStance, walkStance } from "./people.ts";
+import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
 import { JOINTS, PARTS, SHOULDER_Y } from "./ragdoll-body.ts";
 
 /** A tapered box standing on `bottomY` up to `topY` about (x, z): the far figure's one shape. */
@@ -110,12 +111,18 @@ export function civilianFigureGeometry(): THREE.BufferGeometry {
     .setAttribute(FIGURE_ATTRIBUTE.RIG, new THREE.Float32BufferAttribute(buffers.rig, 3));
 }
 
+const darkLinear = new Float32Array(FIGURE_FLOATS.COLOUR);
+writeLinearColour(FIGURE_DARK, darkLinear, 0);
+/** The dark brown of hair and shoes, linear. */
+export const FIGURE_DARK_LINEAR = darkLinear;
+
 /** The dark brown of hair and shoes as linear GLSL floats. */
 function darkColourLiteral(): string {
-  const linear = new Float32Array(FIGURE_FLOATS.COLOUR);
-  writeLinearColour(FIGURE_DARK, linear, 0);
-  return `vec3(${linear[0]!.toFixed(5)}, ${linear[1]!.toFixed(5)}, ${linear[2]!.toFixed(5)})`;
+  return `vec3(${darkLinear[0]!.toFixed(5)}, ${darkLinear[1]!.toFixed(5)}, ${darkLinear[2]!.toFixed(5)})`;
 }
+
+/** The WebGPU half of the far figure's patch (`present/figure-nodes.ts`). */
+export const CIVILIAN_FIGURE_NODE_PATCH = new NodePatch("civilian-figure");
 
 const SWING_VERTEX = /* glsl */ `
 float swingAngle = ${FIGURE_ATTRIBUTE.RIG}.y * ${FIGURE_ATTRIBUTE.GAIT}.y * sin(${FIGURE_ATTRIBUTE.GAIT}.x);
@@ -134,38 +141,41 @@ vec3 turnFigureHead(vec3 v, vec4 turn) {
 /** Standard lighting, coloured per vertex role from the instance's shirt (`instanceColor`), trousers and skin, each limb swung about its pivot by the instance's walk phase. */
 function civilianFigureMaterial(): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0 });
-  material.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        "#include <common>",
-        `#include <common>
+  patchMaterial(material, {
+    glsl: (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          "#include <common>",
+          `#include <common>
 attribute vec3 ${FIGURE_ATTRIBUTE.RIG};
 attribute vec3 ${FIGURE_ATTRIBUTE.TROUSERS};
 attribute vec3 ${FIGURE_ATTRIBUTE.SKIN};
 attribute vec4 ${FIGURE_ATTRIBUTE.GAIT};
 varying vec3 vFigureColour;
 ${TURN_HEAD_GLSL}`,
-      )
-      .replace(
-        "#include <beginnormal_vertex>",
-        `#include <beginnormal_vertex>
+        )
+        .replace(
+          "#include <beginnormal_vertex>",
+          `#include <beginnormal_vertex>
 ${SWING_VERTEX}
 objectNormal = turnFigureHead(vec3(objectNormal.x, objectNormal.y * swingCos - objectNormal.z * swingSin, objectNormal.z * swingCos + objectNormal.y * swingSin), headTurn);`,
-      )
-      .replace(
-        "#include <begin_vertex>",
-        `#include <begin_vertex>
+        )
+        .replace(
+          "#include <begin_vertex>",
+          `#include <begin_vertex>
 float fromPivot = transformed.y - ${FIGURE_ATTRIBUTE.RIG}.z;
 transformed = vec3(transformed.x, ${FIGURE_ATTRIBUTE.RIG}.z + fromPivot * swingCos - transformed.z * swingSin, transformed.z * swingCos + fromPivot * swingSin);
 vec3 figureNeck = vec3(0.0, ${FIGURE_ATTRIBUTE.RIG}.z * figureHead, 0.0);
 transformed = turnFigureHead(transformed - figureNeck, headTurn) + figureNeck;
 vFigureColour = ${FIGURE_ATTRIBUTE.RIG}.x < ${FIGURE_ROLE.SKIN + 0.5} ? ${FIGURE_ATTRIBUTE.SKIN} : ${FIGURE_ATTRIBUTE.RIG}.x < ${FIGURE_ROLE.SHIRT + 0.5} ? instanceColor : ${FIGURE_ATTRIBUTE.RIG}.x < ${FIGURE_ROLE.TROUSERS + 0.5} ? ${FIGURE_ATTRIBUTE.TROUSERS} : ${darkColourLiteral()};`,
-      );
-    shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vFigureColour;")
-      .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= vFigureColour;");
-  };
-  material.customProgramCacheKey = () => "civilian-figure";
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>\nvarying vec3 vFigureColour;")
+        .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= vFigureColour;");
+    },
+    key: () => "civilian-figure",
+    node: CIVILIAN_FIGURE_NODE_PATCH,
+  });
   return material;
 }
 

@@ -6,6 +6,8 @@ import { activeGround } from "../world/ground.ts";
 import { mulberry32 } from "../world/placements.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
 import { MAT, type MaterialId } from "../kernel/material-ids.ts";
+import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
+import { ShadowPositionPort } from "./shadow-position.ts";
 import { AIR_ANGULAR, AIR_LINEAR, blendPose, readPose } from "./ragdoll-body.ts";
 
 /**
@@ -78,6 +80,15 @@ const GROUND_REACH = 0.22;
 const TOUCH_KEEP = 0.5;
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 
+/** The vertex attribute of each piece's shape and the instance attribute of the shape its slot draws: a piece is drawn only on the slot that wants its shape. */
+export const PURSE_SHAPE_ATTRIBUTE = "shapeId";
+export const PURSE_INSTANCE_SHAPE_ATTRIBUTE = "instanceShape";
+
+/** The WebGPU halves of the purses' patches (`present/figure-nodes.ts`): the lit material's, the depth material's, and the shadow pass's position. */
+export const PURSE_NODE_PATCH = new NodePatch("purse-shapes");
+export const PURSE_DEPTH_NODE_PATCH = new NodePatch("purse-shapes-depth");
+export const PURSE_SHADOW = new ShadowPositionPort<[]>();
+
 const _p = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _o = new THREE.Vector3();
@@ -99,18 +110,17 @@ class PropMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshStand
       for (let k = 0; k < STRAP.length; k++) shapes[base + 1 + k] = 1;
       for (let j = 0; j < ITEMS_MAX; j++) shapes[base + 1 + STRAP.length + j] = 2 + j;
     }
-    geo.setAttribute("instanceShape", new THREE.InstancedBufferAttribute(shapes, 1));
+    geo.setAttribute(PURSE_INSTANCE_SHAPE_ATTRIBUTE, new THREE.InstancedBufferAttribute(shapes, 1));
     const pick = (shader: { vertexShader: string }) => {
       shader.vertexShader = shader.vertexShader
-        .replace("#include <common>", "#include <common>\nattribute float shapeId;\nattribute float instanceShape;")
-        .replace("#include <begin_vertex>", "#include <begin_vertex>\nif (abs(shapeId - instanceShape) > 0.5) transformed = vec3(0.0);");
+        .replace("#include <common>", `#include <common>\nattribute float ${PURSE_SHAPE_ATTRIBUTE};\nattribute float ${PURSE_INSTANCE_SHAPE_ATTRIBUTE};`)
+        .replace("#include <begin_vertex>", `#include <begin_vertex>\nif (abs(${PURSE_SHAPE_ATTRIBUTE} - ${PURSE_INSTANCE_SHAPE_ATTRIBUTE}) > 0.5) transformed = vec3(0.0);`);
     };
-    this.material.onBeforeCompile = (shader) => pick(shader);
-    this.material.customProgramCacheKey = () => "purse-shapes";
+    patchMaterial(this.material, { glsl: pick, key: () => "purse-shapes", node: PURSE_NODE_PATCH });
+    PURSE_SHADOW.applyTo(this.material);
     tagMaterial(this.material, MAT.PURSE_LEATHER).userData.materialIds = SHAPE_MATERIAL;
     this.customDepthMaterial = new THREE.MeshDepthMaterial();
-    this.customDepthMaterial.onBeforeCompile = (shader) => pick(shader);
-    this.customDepthMaterial.customProgramCacheKey = () => "purse-shapes-depth";
+    patchMaterial(this.customDepthMaterial, { glsl: pick, key: () => "purse-shapes-depth", node: PURSE_DEPTH_NODE_PATCH });
     for (let i = 0; i < this.count; i++) {
       this.setMatrixAt(i, HIDDEN);
       this.setColorAt(i, _c.setHex(0xffffff));

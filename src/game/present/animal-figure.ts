@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { SPECIES } from "../ai/civilians/civilian-constants.ts";
+import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
 
 /**
  * The open world's cats and dogs: one flat-shaded low-poly quadruped per species (boxes for the body, head, ears, tail and four legs with paws), instanced, its legs swung and its body sat or laid down in
@@ -9,7 +10,7 @@ import { SPECIES } from "../ai/civilians/civilian-constants.ts";
 /** Which part a vertex belongs to: the legs swing and fold about their tops, the rest rides the body. */
 export const PART = { body: 0, head: 1, tail: 2, frontLeft: 3, frontRight: 4, hindLeft: 5, hindRight: 6 } as const;
 /** Which colour a vertex takes: the instance's coat, its accent (paws, muzzle), or the dark of a nose. */
-const ROLE = { coat: 0, accent: 1, dark: 2 } as const;
+export const ROLE = { coat: 0, accent: 1, dark: 2 } as const;
 
 /** A quadruped's build (m): leg length (the hip's height), body, head, ears, snout and tail; `stride` the metres of one whole stride (both pairs of legs) at a walk. */
 export type AnimalShape = {
@@ -46,7 +47,7 @@ export const LIE_HIND_FOLD = 1.3;
 const PAW_HEIGHT = 0.03;
 const NOSE_HALF = 0.014;
 /** The darkest of a coat, for noses (sRGB). */
-const NOSE_COLOUR = 0x141414;
+export const NOSE_COLOUR = 0x141414;
 
 /** How far the body pitches up when sitting (rad, about the front legs' tops): the haunch comes down to the ground. */
 export function sitPitchOf(shape: AnimalShape): number {
@@ -144,9 +145,9 @@ function animalVertices(shape: AnimalShape): Buffers {
 /** The vertex attribute of each vertex's part, role and leg pivot (y, z). */
 export const ANIMAL_RIG = "animalRig";
 /** The instance attributes: pose (phase, gait, sit, lie), coat and accent colours (linear). */
-const ANIMAL_POSE = "animalPose";
-const ANIMAL_COAT = "animalCoat";
-const ANIMAL_ACCENT = "animalAccent";
+export const ANIMAL_POSE = "animalPose";
+export const ANIMAL_COAT = "animalCoat";
+export const ANIMAL_ACCENT = "animalAccent";
 export const POSE_FLOATS = 4;
 export const COLOUR_FLOATS = 3;
 export const MATRIX_FLOATS = 16;
@@ -175,37 +176,50 @@ float animalLeg = step(${PART.frontLeft}.0 - 0.5, animalPart) * (animalDiagonal 
   + animalFront * ${ANIMAL_POSE}.w * ${LIE_FRONT_FOLD.toFixed(3)} + (1.0 - animalFront) * (${ANIMAL_POSE}.z * ${SIT_HIND_FOLD.toFixed(3)} + ${ANIMAL_POSE}.w * ${LIE_HIND_FOLD.toFixed(3)}));
 float animalBody = (abs(animalPart - ${PART.frontLeft}.0) < 0.5 || abs(animalPart - ${PART.frontRight}.0) < 0.5) ? 0.0 : -${ANIMAL_POSE}.z * animalShape.x;`;
 
+/** The WebGPU half of the animals' patch (`present/figure-nodes.ts`). */
+export const ANIMAL_NODE_PATCH = new NodePatch("animal-figure");
+
+const animalShapes = new WeakMap<THREE.Material, THREE.Vector4>();
+
+/** The shape (`animalShape`) `material` was made with: a graph shared by the species' materials reads it per material. */
+export function animalShapeOf(material: THREE.Material): THREE.Vector4 | undefined {
+  return animalShapes.get(material);
+}
+
 /** Standard lighting, each vertex coloured by its role from the instance's coat, its legs and body posed by the instance's pose (`animalShape`: the sitting pitch, the lying drop, the shoulder's y and z). */
 function animalMaterial(shape: AnimalShape): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0 });
   const nose = new THREE.Color(NOSE_COLOUR);
   const shapeUniform = { value: new THREE.Vector4(sitPitchOf(shape), shape.leg - shape.legHalf, shape.leg, shape.legZ) };
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.animalShape = shapeUniform;
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        "#include <common>",
-        `#include <common>\nuniform vec4 animalShape;\nattribute vec4 ${ANIMAL_RIG};\nattribute vec4 ${ANIMAL_POSE};\nattribute vec3 ${ANIMAL_COAT};\nattribute vec3 ${ANIMAL_ACCENT};\nvarying vec3 vAnimalColour;${ANIMAL_TURN}`,
-      )
-      .replace(
-        "#include <beginnormal_vertex>",
-        `${ANIMAL_ANGLES}
+  animalShapes.set(material, shapeUniform.value);
+  return patchMaterial(material, {
+    glsl: (shader) => {
+      shader.uniforms.animalShape = shapeUniform;
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          "#include <common>",
+          `#include <common>\nuniform vec4 animalShape;\nattribute vec4 ${ANIMAL_RIG};\nattribute vec4 ${ANIMAL_POSE};\nattribute vec3 ${ANIMAL_COAT};\nattribute vec3 ${ANIMAL_ACCENT};\nvarying vec3 vAnimalColour;${ANIMAL_TURN}`,
+        )
+        .replace(
+          "#include <beginnormal_vertex>",
+          `${ANIMAL_ANGLES}
 #include <beginnormal_vertex>
 objectNormal.yz = animalTurn(objectNormal.yz, animalLeg, vec2(0.0));
 objectNormal.yz = animalTurn(objectNormal.yz, animalBody, vec2(0.0));`,
-      )
-      .replace(
-        "#include <begin_vertex>",
-        `#include <begin_vertex>
+        )
+        .replace(
+          "#include <begin_vertex>",
+          `#include <begin_vertex>
 transformed.yz = animalTurn(transformed.yz, animalLeg, ${ANIMAL_RIG}.zw);
 transformed.yz = animalTurn(transformed.yz, animalBody, animalShape.zw);
 transformed.y -= ${ANIMAL_POSE}.w * animalShape.y;
 vAnimalColour = ${ANIMAL_RIG}.y < ${ROLE.coat}.5 ? ${ANIMAL_COAT} : ${ANIMAL_RIG}.y < ${ROLE.accent}.5 ? ${ANIMAL_ACCENT} : vec3(${nose.r.toFixed(5)}, ${nose.g.toFixed(5)}, ${nose.b.toFixed(5)});`,
-      );
-    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vAnimalColour;").replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= vAnimalColour;");
-  };
-  material.customProgramCacheKey = () => "animal-figure";
-  return material;
+        );
+      shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vAnimalColour;").replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= vAnimalColour;");
+    },
+    key: () => "animal-figure",
+    node: ANIMAL_NODE_PATCH,
+  });
 }
 
 /** One species' draw and the buffers its caller rewrites each frame (matrix, pose, coat, accent): `uploads` are the attributes to flag after a rewrite. */
