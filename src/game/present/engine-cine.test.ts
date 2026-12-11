@@ -250,13 +250,11 @@ describe("given a reel's crash camera in an open field holding the crane, and tw
     return cam;
   };
 
-  // mutation: sed -i 's/  if (later > 0) return _aim.divideScalar(later);/  if (later > 0 \&\& !first) return _aim.divideScalar(later);/' src/game/present/engine-cine.ts
   it("when two drivers are thrown 3.2 m apart beyond a hit that is still one of the moment's beats, then the aim settles on their middle, not on a mean pulled toward the hit", () => {
     const cam = held(10, 3.2, 1.4, 2.6);
     expect(cam["aim"].z, "the aim's z (m): the drivers' middle is 3.6").toBeCloseTo(3.6, 1);
   });
 
-  // mutation: sed -i 's/^const WIDEN_RATE = 8;/const WIDEN_RATE = 4;/' src/game/present/engine-cine.ts
   it("when two drivers are thrown 12 m apart, then the lens is open to its cap 0.75 s before they land, the lead the reel gives it", () => {
     held(0, 12, 2.0, 2.75);
     expect(camera.fov, "the lens (deg) 0.75 s into the beat").toBeGreaterThanOrEqual(69.9);
