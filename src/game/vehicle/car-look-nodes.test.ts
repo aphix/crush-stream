@@ -1,23 +1,27 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, NodeMaterialObserver } from "three/webgpu";
+import { MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, NodeMaterial, NodeMaterialObserver } from "three/webgpu";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import "../kernel/rapier-node.test-util.ts";
-import { stubBrowser } from "../engine/engine-headless.test-util.ts";
+import { element, stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { NO_CAR_PICK } from "../match/look-data.ts";
 import { wearCarLook } from "../present/car-look.ts";
 import { provideNodePatches } from "../present/node-patches.ts";
 import { applyScratch, PaintScratches, SCRATCH_NODE_PATCHES } from "../present/paint-scratch.ts";
 import { scraped } from "../present/paint-scratch.test-util.ts";
 import { SPRAY_NODE_PATCH } from "../present/spray.ts";
+import { installNodePatches } from "../present/webgpu-boot.ts";
+import { buildShader, shaderRenderer } from "../present/wgsl-build.test-util.ts";
 import { fleetClass, fleetStyle } from "../scenes/fleet.ts";
 import { DETAIL_NODE_PATCH } from "./car-detail-map.ts";
 import { applyCarFinish, FINISH_NODE_PATCHES } from "./car-finish.ts";
 import { carLookOf } from "./car-look-stack.ts";
 import { CAP_NODE_PATCH, FITTINGS_NODE_PATCH, GLASS_NODE_PATCH, glassMaterial, makeWheelMaterial, PRIMER_NODE_PATCH, trimMaterial, WHEEL_NODE_PATCH } from "./car-materials.ts";
 import { DeformableCar } from "./car.ts";
+import { FULL_POOL, LampLights } from "./lamp-lights.ts";
 import { type NodePatch } from "./material-seam.ts";
 import { SEAT_NODE_PATCH, SeatDraw } from "./seat-draw.ts";
+import { paint as testPaint } from "./test-support.ts";
 import { assignClass } from "./vehicle-classes.ts";
 
 stubBrowser();
@@ -152,5 +156,46 @@ describe("given the car's wheel, fittings, glass and seat-drawn materials", () =
     expect(new NodeMaterialObserver(fakeBuilder(node)).hasNode, "control: a plain node material is not refreshed every frame").toBe(false);
     SEAT_NODE_PATCH.applyTo(node, seats.mesh.material as THREE.Material);
     expect(node.setupObserver(fakeBuilder(node)).hasNode, "the seat draw's").toBe(true);
+  });
+});
+
+describe("given the lamp glow of a lit car", () => {
+  /** A lone hatchback at night, seen from ahead, and the lamp lights drawing its glow. */
+  function glowAt(gpu: boolean): { scene: THREE.Scene; lights: LampLights } {
+    const scene = new THREE.Scene();
+    const lit = new DeformableCar(testPaint(), scene, null, "hatchback");
+    lit.spawnFacing(0, 10, 0, 0);
+    lit.group.updateMatrixWorld(true);
+    const camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 200);
+    camera.position.set(0, 1.5, 18);
+    camera.lookAt(lit.group.position);
+    const lights = new LampLights(scene, 12, FULL_POOL, gpu);
+    lights.update([lit], camera, lit);
+    return { scene, lights };
+  }
+
+  // mutation: sed -i '/^  LAMP_GLOW_DRAW.make = glowMesh;/d' src/game/present/lamp-glow-nodes.ts
+  it("when it is drawn on WebGPU, then an instanced billboard stands for the one-pixel points: one instance a glow, each reading its own position and colour, and the points are hidden", () => {
+    const { scene, lights } = glowAt(true);
+    const billboard = scene.children.find((child) => child instanceof THREE.InstancedMesh && child !== lights.pools);
+    expect(billboard instanceof THREE.InstancedMesh, "a billboard mesh is in the scene").toBe(true);
+    if (!(billboard instanceof THREE.InstancedMesh)) return;
+    expect(lights.glow.geometry.drawRange.count, "control: the car's lamps glow").toBeGreaterThan(0);
+    expect(billboard.count, "one instance a glow").toBe(lights.glow.geometry.drawRange.count);
+    expect(lights.glow.visible, "the points are not drawn").toBe(false);
+    const renderer = shaderRenderer(element());
+    installNodePatches(renderer.library);
+    const material = renderer.library.fromMaterial(billboard.material as THREE.Material);
+    expect(material instanceof NodeMaterial, "a node material").toBe(true);
+    if (!(material instanceof NodeMaterial)) return;
+    const built = buildShader(renderer, billboard, material);
+    expect(built.vertex, "the instance's colour is passed to the fragment").toMatch(/varyings\.nodeVarying\d+ = nodeAttribute\d+;/);
+    expect(built.vertex, "the instance's position places the quad").toMatch(/modelViewMatrix \* vec4<f32>\( nodeAttribute\d+, 1\.0 \)/);
+  });
+
+  it("when it is drawn on WebGL, then the points are the draw and no billboard is added (guard)", () => {
+    const { scene, lights } = glowAt(false);
+    expect(scene.children.some((child) => child instanceof THREE.InstancedMesh && child !== lights.pools), "no billboard").toBe(false);
+    expect(lights.glow.visible, "the points are drawn").toBe(true);
   });
 });
