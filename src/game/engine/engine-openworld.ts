@@ -313,6 +313,8 @@ export class OpenWorldDirector {
   /** The residents' drives and parked cars, written by the society before each traffic step (host and solo). */
   private feed: CommuterFeed | null = null;
   private crowdKey = 0;
+  /** The crowd was made by this machine as host or solo (a client's follows the host's key and has no traffic of its own). */
+  private crowdHosted = false;
   /** The host's (or solo player's) crowd clock: the sim's seconds since the crowd was made. */
   private seconds = 0;
   private readonly clock = new ClientCrowdClock();
@@ -1105,7 +1107,7 @@ export class OpenWorldDirector {
   /** The tier is this device's when the crowd starts and stays the crowd's while its seed does: an FX tier picked mid-run must not rebuild the city (its clock back to 0, its people and cops reset). */
   private hostKey(): number {
     const seed = this.ports.seed() & CROWD_SEED_MASK;
-    const tier = this.crowd !== null && (this.crowdKey & CROWD_SEED_MASK) === seed ? Math.floor(this.crowdKey / CROWD_TIER_SCALE) : this.ports.tier();
+    const tier = this.crowd !== null && this.crowdHosted && (this.crowdKey & CROWD_SEED_MASK) === seed ? Math.floor(this.crowdKey / CROWD_TIER_SCALE) : this.ports.tier();
     return (tier * CROWD_TIER_SCALE + seed) >>> 0;
   }
 
@@ -1124,6 +1126,7 @@ export class OpenWorldDirector {
       this.traffic?.callAmbulance(x, z, seconds, victim);
     };
     this.crowdKey = key;
+    this.crowdHosted = !client;
     this.seconds = 0;
     this.stages.reset();
     this.sceneHeard = false;
