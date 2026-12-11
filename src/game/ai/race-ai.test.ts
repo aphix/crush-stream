@@ -66,9 +66,9 @@ function hardMarks(track: Track): string[] {
  * and when a racer gave up a shortcut mouth with a racer on its tail, dropped a pass line it could not finish crossing a rival's lane on, and kept the side of a rival it was on: oval's and stunt's cars 0 and 1 at 600 and cars 2 to 7, and rally's cars 2 to 7, change (the rest stand), re-pinned from the run.
  */
 const HARD_MARKS: Record<string, string[]> = {
-  oval: ["d64e123c", "c691b5c9", "9b12057", "c0d18bed", "2800a8aa", "a0efbda4", "3849e912", "b71f6656", "c31fa879", "2ef72315", "c799edd4", "ab0dbe46", "8ef9ca94", "4737e093", "35ef8da1", "53cc5b04"],
-  rally: ["b02a1400", "2d6ffce4", "57cc8b08", "20f2c81c", "e244ffb8", "29b437b5", "3336b9f", "4aba48b5", "54bc3389", "6ea4f90e", "dc08f6dc", "3f7c054b", "7613ebb7", "fa6cd8e3", "58f9e7fd", "e9c7fd05"],
-  stunt: ["8f7d22f1", "6117276b", "8d6a481b", "c2303490", "ba2d8a1d", "e0486edc", "7db42e0f", "f7ea8aa1", "e988fb17", "36ff6892", "eac03215", "768da367", "649f7e86", "ebbde798", "4e05e7c3", "7310ef66"],
+  oval: ["d64e123c", "c691b5c9", "9b12057", "624e5be9", "a3e2d496", "59e6e53e", "c16b65e0", "eb54c92", "bb9d043", "b23d3a09", "442e671d", "b2c1a64", "f36579bd", "fc6dac06", "c9b31e0", "c60058bb"],
+  rally: ["b02a1400", "2d6ffce4", "57cc8b08", "20f2c81c", "e244ffb8", "d6c85218", "a3f99c6d", "6f3690a4", "1a8ead15", "6df2c4ba", "86b7ff9c", "a44351f9", "ae4c408f", "a2b991c2", "10a93758", "ae8d459f"],
+  stunt: ["8f7d22f1", "5e28301d", "8d6a481b", "e46aafe0", "ba2d8a1d", "5f05aa3d", "7db42e0f", "a1191c55", "c10aec68", "f170b605", "eac03215", "32098ab5", "be05432f", "f68389a1", "f5ab07d", "919640d3"],
 };
 
 describe("given 8 clean AI cars (aggression 0) on the grid of the oval", () => {
