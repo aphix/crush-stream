@@ -34,6 +34,11 @@ function qualityLook(settings) {
   return knobs.filter(([, value]) => typeof value === "string" && value !== "auto").map(([name, value]) => `${name} ${value}`).join(", ");
 }
 
+/** `webgpu` for a bench card drawn by WebGPU (the card's `renderer`, else the flat setting of the same name); "" for WebGL and for a card from before the field. */
+function rendererLook(result, settings) {
+  return (result?.renderer ?? settings?.renderer) === "webgpu" ? "webgpu" : "";
+}
+
 /** A flag's look when it was sent, for the end of its line: "" for another kind, and a flag from before the GL count says so. */
 function flagLook(one) {
   const s = one.submission?.settings;
@@ -288,7 +293,7 @@ export function abTable(ones) {
     if (result.run?.extended === false) {
       // A quick run is one arm of each map: its pair is the run of the other arm, on the same device and build, in the order the runs came.
       const look = qualityLook(result.settings);
-      const queue = `quick ${result.build} ${(result.device?.userAgent ?? "").slice(0, 60)} ${map}${look ? ` ${look}` : ""}`;
+      const queue = `quick ${result.build} ${(result.device?.userAgent ?? "").slice(0, 60)} ${map}${look ? ` ${look}` : ""}${rendererLook(result, settings) ? " webgpu" : ""}`;
       const lists = queues.get(queue) ?? { off: [], on: [] };
       lists[on ? "on" : "off"].push(result);
       queues.set(queue, lists);
@@ -418,7 +423,8 @@ export async function fetchSubmissions(options) {
     await writeFile(file, `${JSON.stringify(one, null, 1)}\n`);
     saved.push(receipt);
     const look = one.kind === "bench" ? qualityLook(one.submission?.payload?.result?.settings) || qualityLook(one.submission?.settings) : "";
-    log(`${receipt}  ${one.kind.padEnd(7)} ${one.receivedAt}  build ${one.sha}  ${file}${flagLook(one)}${look ? ` ${look}` : ""}`);
+    const drawn = one.kind === "bench" ? rendererLook(one.submission?.payload?.result, one.submission?.settings) : "";
+    log(`${receipt}  ${one.kind.padEnd(7)} ${one.receivedAt}  build ${one.sha}  ${file}${flagLook(one)}${look ? ` ${look}` : ""}${drawn ? ` ${drawn}` : ""}`);
     seen.push(one);
     if (phases) for (const line of phaseTable(one)) log(line);
     if (series) for (const line of seriesTable(one)) log(line);

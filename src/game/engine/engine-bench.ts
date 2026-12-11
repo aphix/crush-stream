@@ -7,6 +7,7 @@ import { timeAb } from "./bench-time-ab.ts";
 import { describeBench, DETAIL_ARMS, PACE_ARM, PAGE_PHASES, PHASE_AB_DETAIL, PHASE_AB_DRAW, PHASE_AB_FX, PHASE_AB_PACE, PHASE_AB_SCALE, PHASE_AB_SHADOW, PHASE_AB_SKY, PHASE_REPLAY, PHASE_SWEEP, PHASE_WARM, PHASE_WINDOW, QUALITY_ARM, SKY_ARM, stat, type BenchResult, type Block, type LongTasks, type RunOptions, type SkyPin } from "./engine-bench-report.ts";
 import { CLIP_WAIT_S, CRASH_GAP, CRASH_SPEED, ragdollCost, REPLAY_SETTLE_S, REPLAY_TIER_S, START_WAIT_S, type ReplayFrames } from "./engine-bench-replay.ts";
 import { BENCH, QUICK, blocksOf, CAP, deviceOf, dressingOf, readBattery, replayResult, RUNG_SLOTS, pageStateOf, rungSlot, settingsOf, skyModeOf, skyPinOf, summarize, tap, timerStep, topTier, watchLongTasks, watchWork, windowGpuMs, WINDOW_BLOCK, wrecks, type BenchParts, type ReplayArm, type Samples, type Tap, type Window } from "./bench-measure.ts";
+import { frameCalls, rendererKind } from "./bench-renderer.ts";
 import type { HighlightClip } from "../match/highlights.ts";
 import { TIME_OF_DAY, type TimeOfDay } from "../match/types.ts";
 import { lastDressing } from "../world/placements.ts";
@@ -212,7 +213,7 @@ async function sample(engine: BenchEngine, parts: BenchParts, t: Tap, beat: Beat
     s.steps[i] = pace.steps;
     s.coarse[i] = pace.coarse ? 1 : 0;
     s.wrecks[i] = wrecks(parts);
-    s.calls[i] = renderer.info.render.calls;
+    s.calls[i] = frameCalls(renderer);
     s.tris[i] = renderer.info.render.triangles;
     s.tiersSeen = countSlot(s.tierCounts, s.tierOrder, s.tiersSeen, FX_TIERS.indexOf(cine.tier));
     s.levelsSeen = countSlot(s.levelCounts, s.levelOrder, s.levelsSeen, rungSlot(parts.detail.level));
@@ -447,6 +448,7 @@ export async function runBench(engine: BenchEngine, hud: () => CrashHudState, se
   const windowGpu = windowGpuMs(gpu);
   const result: BenchResult = {
     ...summary,
+    renderer: rendererKind(parts.renderer),
     gpuMs: windowGpu.length ? stat(windowGpu) : null,
     replay: tail?.replayRun ? replayResult(tail.replayRun, gpu) : null,
     replayWhy: tail ? tail.replayWhy : "the quick bench has no replay",

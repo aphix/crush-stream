@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { PerspectiveCamera, Scene, Vector3 } from "three";
 import { BENCH, blocksOf, tap } from "./bench-measure.ts";
 import { alternate } from "./bench-frame.ts";
+import { webglOf } from "./bench-renderer.ts";
 import { display, restoreFrame, rig, STEADY_MS, STEADY_SIM_MS, STRETCH } from "./bench-frame.test-util.ts";
 import { CAUSE_NAMES } from "./bench-hitch.ts";
 import { ArmBadge } from "./bench-badge.ts";
@@ -174,7 +175,8 @@ describe("given a frame whose engine laps the part clock on a scripted clock (2 
  */
 function scriptedDraw() {
   const { engine, parts, beat } = rig();
-  const { renderer, cine } = parts;
+  const { cine } = parts;
+  const renderer = webglOf(parts.renderer)!;
   const blit = new Scene();
   const camera = new PerspectiveCamera();
   const clock = { ms: 5000 };
