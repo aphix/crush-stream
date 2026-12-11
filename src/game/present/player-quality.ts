@@ -205,7 +205,7 @@ export class PlayerQuality {
     this.applyScale();
   }
 
-  /** One frame while the FX tier is automatic (`ScaleGovernor.frame`'s inputs): true when Auto moved the scale. Frames drawn before a requested scale reaches the screen are not the new scale's: they are not counted. */
+  /** One frame (`ScaleGovernor.frame`'s inputs), whatever the FX tier: true when Auto moved the scale. Frames drawn before a requested scale reaches the screen are not the new scale's: they are not counted. */
   govern(ms: number, workMs: number, renderMs: number, gpuMs: number, matching: boolean): boolean {
     if (this.scale !== "auto") return false;
     const { post } = this.host;

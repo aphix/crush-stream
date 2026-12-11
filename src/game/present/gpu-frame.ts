@@ -46,7 +46,7 @@ export type DeviceLoss = { message: string; reason: string | null };
 export type WebGpuBoot = { renderer: WebGPURenderer; frame: GpuFrame; adapterName: string; onLost(listener: (loss: DeviceLoss) => void): void };
 
 /** A pipeline and what it was built for. */
-type Built = { pipeline: FramePipeline; upscaled: boolean; kind: PostKind; scene: THREE.Scene; camera: THREE.Camera };
+type Built = { pipeline: FramePipeline; upscaled: boolean; fraction: number; kind: PostKind; scene: THREE.Scene; camera: THREE.Camera };
 
 /** A pipeline being prepared: `ready` once its compile has settled, `dropped` once nothing wants it (it is then let go as soon as it is ready). */
 type Preparing = Built & { ready: boolean; dropped: boolean; speculative: boolean };
@@ -155,7 +155,7 @@ export class GpuFrame {
 
   private build(scene: THREE.Scene, camera: THREE.Camera, upscaled: boolean, fraction: number): Built {
     const pipeline = this.makePipeline(scene, camera, upscaled, fraction, this.kind, this.drive);
-    return { pipeline, upscaled, kind: this.kind, scene, camera };
+    return { pipeline, upscaled, fraction, kind: this.kind, scene, camera };
   }
 
   private takeOver(live: Built, next: Preparing): FramePipeline {
@@ -163,7 +163,7 @@ export class GpuFrame {
     this.live = next;
     this.preparing = null;
     this.swapped++;
-    next.pipeline.setFraction(this.fraction);
+    if (next.fraction !== this.fraction) next.pipeline.setFraction(this.fraction);
     return next.pipeline;
   }
 
