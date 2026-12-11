@@ -3,13 +3,14 @@ import * as THREE from "three";
 import { NodeMaterial } from "three/webgpu";
 import { element, stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { DETAIL_LEVELS } from "../present/car-detail.ts";
+import { WorldStage } from "../present/engine-world.ts";
 import { provideNodePatches } from "../present/node-patches.ts";
 import { installNodePatches } from "../present/webgpu-boot.ts";
 import { buildShader, shaderRenderer } from "../present/wgsl-build.test-util.ts";
 import { makeWheelGeometry, RUBBER, treadNormalMap, WHEEL_DESIGNS, type WheelDesign } from "./car-materials.ts";
 import { DeformableCar } from "./car.ts";
 import { assertSameNumbers, paint, stageBatch } from "./test-support.ts";
-import { STYLE_WHEELS, WheelBatch } from "./wheel-batch.ts";
+import { STYLE_WHEELS, WHEEL_SHADOW_LAYER, WheelBatch } from "./wheel-batch.ts";
 import { CAR_STYLE_IDS, CAR_STYLES, type CarStyleId } from "./car-variants.ts";
 import { PLATFORM_TYRE } from "../kernel/rig-spec.ts";
 import { detCos, detSin } from "../kernel/physics-core.js";
@@ -334,5 +335,24 @@ describe("given the wheel draws built as node materials for WebGPU", () => {
       must(node instanceof NodeMaterial, "a node material");
       expect(buildShader(renderer, mesh, node).buffers, `vertex buffers of a wheel draw of ${mesh.geometry.getAttribute("position").count} vertices`).toBeLessThanOrEqual(VERTEX_BUFFER_LIMIT);
     }
+  });
+});
+
+describe("given the wheel shadow prisms on the WebGPU path, whose shadow pass has no hook to show them in", () => {
+  // mutation: sed -i 's/^    this.shadow.layers.set(WHEEL_SHADOW_LAYER);/    this.shadow.layers.set(0);/' src/game/vehicle/wheel-batch.ts
+  test("when the batch is synced with no shadow pass to hook, then the prisms are shown, one for each wheel, on a layer the main camera does not see", () => {
+    const { batch, car, draw } = stageBatch((detail) => new WheelBatch(16, (c) => detail.isFar(c)), (b, cars) => b.sync(cars, null));
+    draw([car(10)]);
+    const prisms = batch.meshes.at(-1)!;
+    expect(prisms.visible, "shown").toBe(true);
+    expect(prisms.count, "a prism a wheel").toBe(4);
+    expect(prisms.layers.test(new THREE.PerspectiveCamera().layers), "seen by the main camera").toBe(false);
+  });
+
+  // mutation: sed -i '/^    dir.shadow.camera.layers.enable(WHEEL_SHADOW_LAYER);/d' src/game/present/engine-world.ts
+  test("when the world stage makes the sun, then its shadow camera sees the prisms' layer and the main camera's own layer still", () => {
+    const camera = new WorldStage(new THREE.Scene()).sun.shadow.camera;
+    expect(camera.layers.isEnabled(WHEEL_SHADOW_LAYER), "the prisms' layer").toBe(true);
+    expect(camera.layers.isEnabled(0), "the default layer").toBe(true);
   });
 });

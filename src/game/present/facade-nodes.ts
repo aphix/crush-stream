@@ -33,7 +33,6 @@ import {
   positionGeometry,
   positionLocal,
   positionView,
-  positionViewDirection,
   screenCoordinate,
   select,
   smoothstep,
@@ -123,11 +122,24 @@ const roofLift = Fn((builder) => {
 /** The parapet lift on the mesh's own position (the colour pass and the sun's shadow share it, as the GLSL's two programs do). */
 const liftedPosition = positionLocal.add(roofLift);
 
-/** The region of a face: its layer and its share of the relief, one value across a triangle (a layer between two would be nonsense). */
-const region = Fn((builder) => (builder.geometry.hasAttribute(SURFACE_REGION_ATTRIBUTE) ? varying(attribute(SURFACE_REGION_ATTRIBUTE, "vec3").xy).setInterpolation(FLAT) : vec2(0)))();
+/** What a face reads of its building, in two varyings (the interstage limit is 16 locations): `flat` is the face's layer and relief share, how open the building is and whether it is a shut shop; `smooth` is the roof seed and the home texel. */
+type FaceRows = { flat: Node<"vec4">; smooth: Node<"vec2"> };
 
-/** The building's roof seed: its hash plus where its face points, so each face of a roof takes its own covering. */
-const seed = Fn((builder) => (isInstanced(builder) ? varying(fract(buildingOf(instanceOrigin).add(dot(normalGeometry.xz, vec2(...SEED_NORMAL_WEIGHTS))))) : float(0)))();
+/** The roof seed is the building's hash plus where the face points, so each face of a roof takes its own covering. */
+function faceRows(extras: FacadeSource["extras"]): FaceRows {
+  const flat = Fn((builder) => {
+    const region = builder.geometry.hasAttribute(SURFACE_REGION_ATTRIBUTE) ? attribute(SURFACE_REGION_ATTRIBUTE, "vec3").xy : vec2(0);
+    const open = extras.open ? listedOpenness(instanceOrigin) : float(0);
+    const dark = extras.dark ? listedDarkness(instanceOrigin) : float(0);
+    return varying(vec4(region, open, dark)).setInterpolation(FLAT);
+  })();
+  // A value constant over an instance survives interpolation, so the home texel rides beside the seed.
+  const smooth = Fn((builder) => {
+    const seed = isInstanced(builder) ? fract(buildingOf(instanceOrigin).add(dot(normalGeometry.xz, vec2(...SEED_NORMAL_WEIGHTS)))) : float(0);
+    return varying(vec2(seed, extras.dark ? homeOf(instanceOrigin) : float(0)));
+  })();
+  return { flat, smooth };
+}
 
 /** Whether a listed building's windows are seen through (0 to 1), read once per instance in the vertex stage: the Fn keeps its loop in the stage that builds it. */
 function listedOpenness(point: Node<"vec2">): Node<"float"> {
@@ -208,7 +220,7 @@ function parallaxShift(at: Node<"vec2">, layer: Node<"int">, reach: Node<"float"
       const perpY = cross(dPdy, surface);
       const perpX = cross(surface, dPdx);
       const area = dot(dPdx, perpY).toVar();
-      const eye = positionViewDirection;
+      const eye = normalize(positionView.negate());
       const facing = max(dot(eye, surface), FACADE_LOOK.minFacing);
       const gradU = perpY.mul(dx.x).add(perpX.mul(dy.x)).div(area);
       const gradV = perpY.mul(dx.y).add(perpX.mul(dy.y)).div(area);
@@ -274,7 +286,7 @@ function drawnStrips(info: FacadeSource) {
 }
 
 /** The covering a building's roof takes: where its seed falls among the style's cumulative roof weights. */
-function roofKind(edges: Node<"vec4">): Node<"int"> {
+function roofKind(edges: Node<"vec4">, seed: Node<"float">): Node<"int"> {
   const pick = fract(seed.mul(ROOF_PICK[0]).add(ROOF_PICK[1]));
   return int(step(edges.x, pick).add(step(edges.y, pick)).add(step(edges.z, pick)).add(step(edges.w, pick)));
 }
@@ -290,9 +302,10 @@ function facadeNodes(node: NodeMaterial, source: THREE.Material): void {
   const numbers = drawnNumbers(info);
   const strips = drawnStrips(info);
   const metres = metresUv(numbers.bays);
-  const layer = int(region.x.add(LAYER_ROUNDING));
-  const onRoof = region.x.lessThan(0);
-  const kind = roofKind(numbers.edges);
+  const rows = faceRows(extras);
+  const layer = int(rows.flat.x.add(LAYER_ROUNDING));
+  const onRoof = rows.flat.x.lessThan(0);
+  const kind = roofKind(numbers.edges, rows.smooth.x);
   node.map = null;
   node.emissiveMap = null;
   node.positionNode = liftedPosition;
@@ -302,7 +315,7 @@ function facadeNodes(node: NodeMaterial, source: THREE.Material): void {
     const shifted = extras.height ? metres.add(parallaxShift(metres, layer, numbers.reach, strips.height)) : metres;
     const gradient = extras.height ? ([dFdx(metres), dFdy(metres)] as const) : undefined;
     const texel = select(onRoof, strips.roofNormal(metres, kind), strips.normal(shifted, layer, gradient));
-    node.normalNode = mapNormal(texel, numbers.scale.mul(region.y), metres, normalView);
+    node.normalNode = mapNormal(texel, numbers.scale.mul(rows.flat.y), metres, normalView);
   }
   const stockDiffuse = node.setupDiffuseColor.bind(node);
   node.setupDiffuseColor = (builder) => {
@@ -314,17 +327,17 @@ function facadeNodes(node: NodeMaterial, source: THREE.Material): void {
     const roofTexel = strips.roofAlbedo(metres, kind).toVar();
     const alpha = select(onRoof, float(1), albedo.a);
     diffuseColor.rgb.mulAssign(select(onRoof, vec3(1), albedo.rgb));
-    const open = extras.open ? varying(listedOpenness(instanceOrigin)).setInterpolation(FLAT) : float(0);
+    const open = extras.open ? rows.flat.z : float(0);
     if (extras.open) {
       alpha.lessThan(FACADE_LOOK.doorwayBelow).discard();
-      const inWindowBand = extras.roomsAbove ? float(1) : step(LAYER.ground, region.x);
+      const inWindowBand = extras.roomsAbove ? float(1) : step(LAYER.ground, rows.flat.x);
       alpha.lessThan(FACADE_LOOK.windowBelow).and(open.greaterThan(0)).and(inWindowBand.greaterThan(0.5)).and(glow.r.greaterThan(FACADE_LOOK.paneAbove)).and(cuts(open)).discard();
     }
     If(onRoof, () => {
-      diffuseColor.rgb.assign(roofTexel.rgb.mul(float(ROOF_TINT[0]).add(fract(seed.mul(ROOF_TINT[2])).mul(ROOF_TINT[1]))));
+      diffuseColor.rgb.assign(roofTexel.rgb.mul(float(ROOF_TINT[0]).add(fract(rows.smooth.x.mul(ROOF_TINT[2])).mul(ROOF_TINT[1]))));
     });
-    if (extras.roughness) node.roughnessNode = mix(asNode(node.roughnessNode ?? materialRoughness, "float"), read(strips.roughness).g, numbers.roughnessMix.mul(step(0, region.x)));
-    node.emissiveNode = windowLight(extras, glow, open, region.x);
+    if (extras.roughness) node.roughnessNode = mix(asNode(node.roughnessNode ?? materialRoughness, "float"), read(strips.roughness).g, numbers.roughnessMix.mul(step(0, rows.flat.x)));
+    node.emissiveNode = windowLight(extras, glow, rows);
   };
 }
 
@@ -332,19 +345,18 @@ function facadeNodes(node: NodeMaterial, source: THREE.Material): void {
  * The windows' glow: the glow strip's red is the window, its green the window's turn-on threshold, lit once the shared glow passes it (shifted by the building's seed); a neon style's blue is a sign lit in its own albedo's colour from dusk.
  * Dark shops and open (seen-through) buildings hold their ground-floor windows back.
  */
-function windowLight(extras: FacadeSource["extras"], glow: Node<"vec4">, open: Node<"float">, layerOfFace: Node<"float">): Node<"vec3"> {
-  const home = extras.dark ? varying(homeOf(instanceOrigin)).setInterpolation(FLAT) : float(0);
-  const dark = extras.dark ? varying(listedDarkness(instanceOrigin)).setInterpolation(FLAT) : float(0);
+function windowLight(extras: FacadeSource["extras"], glow: Node<"vec4">, rows: FaceRows): Node<"vec3"> {
+  const layerOfFace = rows.flat.x;
   const ground = float(LAYER.ground);
   const onGround = step(ground, layerOfFace).mul(step(layerOfFace, ground));
   const shop = extras.shopfront ? onGround : float(0);
-  const lit = extras.dark ? shareOf(home, FACADE_LOOK.litShare) : float(FACADE_LOOK.litShare);
+  const lit = extras.dark ? shareOf(rows.smooth.y, FACADE_LOOK.litShare) : float(FACADE_LOOK.litShare);
   const share = extras.shopfront ? mix(lit, float(1), shop) : lit;
-  const on = step(fract(glow.g.add(seed)), facadeGlow.mul(share)).mul(extras.dark ? step(NO_SHARE, share) : float(1));
+  const on = step(fract(glow.g.add(rows.smooth.x)), facadeGlow.mul(share)).mul(extras.dark ? step(NO_SHARE, share) : float(1));
   let factor = smoothstep(0.3, 0.7, glow.r).mul(on).mul(step(0, layerOfFace));
   if (extras.shopfront) factor = factor.mul(float(1).add(shop.mul(FACADE_LOOK.shopGain - 1)));
-  if (extras.dark) factor = factor.mul(float(1).sub(dark.mul(onGround)));
-  if (extras.open) factor = factor.mul(float(1).sub(open.mul(extras.roomsAbove ? float(1) : step(ground, layerOfFace))));
+  if (extras.dark) factor = factor.mul(float(1).sub(rows.flat.w.mul(onGround)));
+  if (extras.open) factor = factor.mul(float(1).sub(rows.flat.z.mul(extras.roomsAbove ? float(1) : step(ground, layerOfFace))));
   const lit3 = materialEmissive.mul(factor);
   if (!extras.neon) return lit3;
   const sign = diffuseColor.rgb.div(max(max(diffuseColor.r, diffuseColor.g), max(diffuseColor.b, 0.05)));

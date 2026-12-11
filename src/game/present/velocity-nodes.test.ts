@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { attribute, float, mrt, output, vec4 } from "three/tsl";
-import { MeshBasicNodeMaterial, RenderTarget, type Node, type WebGPURenderer } from "three/webgpu";
-import { element, stubBrowser } from "../engine/engine-headless.test-util.ts";
+import { attribute, float, vec4 } from "three/tsl";
+import { MeshBasicNodeMaterial, type Node } from "three/webgpu";
+import { stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { MAT } from "../kernel/material-ids.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
 import { instanceScale } from "../vehicle/node-parts.ts";
-import { budgetedVelocity, budgetVelocityAttributes, dropsPreviousFrame } from "./velocity-nodes.ts";
-import { buildShader, shaderRenderer, uniformBuffers, vertexAttributes } from "./wgsl-build.test-util.ts";
+import { dropsPreviousFrame } from "./velocity-nodes.ts";
+import { buildShader, uniformBuffers, upscalerRenderer, vertexAttributes } from "./wgsl-build.test-util.ts";
 
 stubBrowser();
 
@@ -36,17 +36,8 @@ function readingAll(attributes: number, scaleReads = 0): MeshBasicNodeMaterial {
   return material;
 }
 
-/** A renderer drawing into the upscaler's scene target (colour and velocity), with the velocity budget installed or not. */
-function velocityRenderer(budgeted: boolean): WebGPURenderer {
-  const renderer = shaderRenderer(element());
-  Reflect.set(renderer, "_renderTarget", new RenderTarget(4, 4, { count: 2 }));
-  renderer.setMRT(mrt({ output, velocity: budgetedVelocity() }));
-  if (budgeted) budgetVelocityAttributes(renderer);
-  return renderer;
-}
-
 function attributesOf(mesh: THREE.InstancedMesh, attributes: number, budgeted: boolean, scaleReads = 0): number {
-  return vertexAttributes(buildShader(velocityRenderer(budgeted), mesh, readingAll(attributes, scaleReads)));
+  return vertexAttributes(buildShader(upscalerRenderer(budgeted), mesh, readingAll(attributes, scaleReads)));
 }
 
 describe("given an instanced mesh whose own attributes and the velocity pass's previous-frame matrices pass the 16 vertex attributes WebGPU allows", () => {
@@ -78,7 +69,7 @@ describe("given instanced meshes the budget has no reason to touch", () => {
   it("when a mesh of nine attributes has few enough instances for one uniform buffer, then it is not dropped: its matrices are no attributes, so it has room", () => {
     const mesh = instanced(9, 100, true);
     expect(dropsPreviousFrame(mesh), "dropped").toBe(false);
-    const shader = buildShader(velocityRenderer(true), mesh, readingAll(9));
+    const shader = buildShader(upscalerRenderer(true), mesh, readingAll(9));
     expect(vertexAttributes(shader), "attributes").toBeLessThanOrEqual(VERTEX_ATTRIBUTE_LIMIT);
     expect(uniformBuffers(shader.vertex), "uniform buffers of the vertex stage").toBeLessThanOrEqual(12);
   });

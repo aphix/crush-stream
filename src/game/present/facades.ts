@@ -245,9 +245,11 @@ const standIn = once(() => ({
   relief: flatLayers([255, 255, 255, 255], THREE.NoColorSpace),
 }));
 
-/** The one 1 x 1 white map every facade material wears for the maps three needs set to keep their shader paths (the layered textures are read by the patch). */
+/** The one 1 x 1 white map every facade material wears for the maps three needs set to keep their shader paths (the layered textures are read by the patch). Filtered like a map: WebGPU binds no sampler for a nearest one. */
 const placeholder = once((): THREE.DataTexture => {
   const tex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
   tex.needsUpdate = true;
   return tex;
 });

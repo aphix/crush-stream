@@ -6,12 +6,14 @@ import { spokeSmear } from "./wheel-blur.ts";
 import { PLATFORM_TYRE } from "../kernel/rig-spec.ts";
 import { detCos, detSin } from "../kernel/physics-core.js";
 import { GRAVITY } from "../kernel/constants.ts";
-import { notYetOnWebGpu } from "../kernel/renderer-kind.ts";
 import { CLASSES, carClass } from "./vehicle-classes.ts";
 import { interleaveAttributes } from "./vertex-buffers.ts";
 
 /** What the batch needs of a renderer: its shadow pass, which it wraps to show the shadow prisms to that pass alone. */
 type ShadowPass = { readonly shadowMap: { render: THREE.WebGLShadowMap["render"] } };
+
+/** The layer the shadow prisms stand on under WebGPU: the sun's shadow camera has it (`WorldStage`), the main camera does not. */
+export const WHEEL_SHADOW_LAYER = 1;
 
 /** An untinted wheel: the instance colour that leaves the tyre and the alloy as toned. */
 const UNTINTED = new THREE.Color(1, 1, 1);
@@ -121,8 +123,8 @@ const SHADOW_WIDTH = 0.224;
  * copies those world matrices in once the scene's matrices are current for the frame. A design no shown car uses draws nothing.
  *
  * The sun's shadow pass draws none of those: it draws `shadow`, every wheel as a 48-triangle tyre prism (the shadow
- * of a wheel is its tyre's silhouette), shown to the pass alone by `attach`'s wrapper of `shadowMap.render`. The main
- * pass builds its draw list before the shadow pass runs, so a mesh that turns visible only for the shadow pass is not in it.
+ * of a wheel is its tyre's silhouette). Under WebGL `attach`'s wrapper of `shadowMap.render` shows them to the pass alone (the
+ * main pass builds its draw list before the shadow pass runs, so a mesh that turns visible only for the shadow pass is not in it); under WebGPU they stand on `WHEEL_SHADOW_LAYER`.
  */
 export class WheelBatch {
   /** The full-detail wheels per design in `WHEEL_DESIGNS` order, the far ones, then the shadow prisms (shown to the shadow pass only). */
@@ -164,6 +166,12 @@ export class WheelBatch {
     this.group.add(...this.meshes);
   }
 
+  /** WebGPU's shadow pass is a render of the scene by the sun's shadow camera, with no hook to wrap: the prisms stay shown, on a layer only that camera has (`WHEEL_SHADOW_LAYER`). */
+  private seatOnShadowLayer(): void {
+    this.shadow.layers.set(WHEEL_SHADOW_LAYER);
+    this.shadow.visible = true;
+  }
+
   /** Show the shadow prisms to `renderer`'s shadow pass and to nothing else. */
   private attach(renderer: ShadowPass): void {
     this.detach?.();
@@ -188,7 +196,7 @@ export class WheelBatch {
    * A wheel on its hub and down (`wheelsDown`) carries its class's rest load as a flattened foot at its hub-frame bottom.
    */
   sync(cars: readonly DeformableCar[], renderer: ShadowPass | null): void {
-    if (renderer === null) notYetOnWebGpu("the wheel shadow hook");
+    if (renderer === null) this.seatOnShadowLayer();
     else if (this.attached !== renderer) this.attach(renderer);
     for (const lane of this.near) lane.begin();
     this.far.begin();

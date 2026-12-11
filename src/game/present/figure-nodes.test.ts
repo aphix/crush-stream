@@ -16,7 +16,7 @@ import { provideNodePatches } from "./node-patches.ts";
 import { DummyMesh } from "./ragdoll-mesh.ts";
 import { loadedRagdolls } from "./ragdoll-throws.test-util.ts";
 import { nodeFormOf } from "./shader-port.ts";
-import { buildShader, shaderRenderer, uniformBuffers, vertexAttributes } from "./wgsl-build.test-util.ts";
+import { buildShader, shaderRenderer, textureReads, uniformBuffers, vertexAttributes } from "./wgsl-build.test-util.ts";
 
 stubBrowser();
 
@@ -164,15 +164,15 @@ function layStamp(marks: SkidMarks): void {
 
 /** A WebGPU-shaped renderer that records what each draw into the map was, and the scissor the target held then. */
 function gpuRenderer(marks: SkidMarks) {
-  const draws: { scene: THREE.Scene; scissor: number[]; test: boolean }[] = [];
+  const draws: { scene: THREE.Scene; camera: THREE.Camera; scissor: number[]; test: boolean }[] = [];
   const renderer = {
     isRenderer: true as const,
     autoClear: true,
     getRenderTarget: () => null,
     setRenderTarget: () => {},
-    render: (scene: THREE.Scene) => {
+    render: (scene: THREE.Scene, camera: THREE.Camera) => {
       const rt = present(marks["rt"], "the map");
-      draws.push({ scene, scissor: rt.scissor.toArray(), test: rt.scissorTest });
+      draws.push({ scene, camera, scissor: rt.scissor.toArray(), test: rt.scissorTest });
     },
   };
   return { renderer, draws };
@@ -189,6 +189,16 @@ describe("given the skid-mark map on the WebGPU path", () => {
     applyMarkMap(material);
     const layers = layersOf(patched(material));
     expect([layers.mapColours, layers.lightsEnds]).toEqual([1, 1]);
+  });
+
+  // mutation: sed -i '/^blank.m[a-z]*Filter = /s/Linear/Nearest/' src/game/present/engine-marks.ts
+  it("when the ground is built before the mark map's target is made, then the map is read through a sampler, as its target will be: a stand-in with none would shift the shader's bindings under the target", () => {
+    new SkidMarks(2).dispose();
+    const material = new THREE.MeshStandardMaterial();
+    applyMarkMap(material);
+    const reads = textureReads(buildShader(shaderRenderer(element()), new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material), patched(material)).fragment);
+    expect(reads.loads, "texels read one by one").toBe(0);
+    expect(reads.samplers, "samplers").toBeGreaterThanOrEqual(1);
   });
 
   // mutation: sed -i 's/^    key: (previous) => `${previous()}|marks`,/    key: () => "marks",/' src/game/present/engine-marks.ts
@@ -244,6 +254,20 @@ describe("given the skid-mark map on the WebGPU path", () => {
     marks.flush(renderer, WALL_DT, ...FOCUS);
     marks.flush(renderer, WALL_DT, ...FOCUS);
     expect(draws.filter((draw) => draw.scene === marks.scene), "stamp draws").toHaveLength(1);
+  });
+
+  // mutation: sed -i 's/^  readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);/  readonly camera = new THREE.Camera();/' src/game/present/engine-marks.ts
+  it("when a WebGPU renderer wipes and then stamps the map, then every draw is given a camera with a projection to update, which three's renderer calls on it", () => {
+    const marks = new SkidMarks(2);
+    marks.setResolution(MAP_SIZE);
+    const { renderer, draws } = gpuRenderer(marks);
+    marks.flush(renderer, WALL_DT, ...FOCUS);
+    layStamp(marks);
+    marks.flush(renderer, WALL_DT, ...FOCUS);
+    marks.flush(renderer, WALL_DT, ...FOCUS);
+    expect(draws.some((draw) => draw.scene !== marks.scene), "a wipe draw").toBe(true);
+    expect(draws.some((draw) => draw.scene === marks.scene), "a stamp draw").toBe(true);
+    for (const draw of draws) expect(Reflect.get(draw.camera, "updateProjectionMatrix"), "the camera's projection update").toBeTypeOf("function");
   });
 
   it("when a WebGL renderer flushes, then it is still cleared by its scissored clear (guard)", () => {
