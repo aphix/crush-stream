@@ -30,6 +30,12 @@ function patched(source: THREE.Material): MeshStandardNodeMaterial {
 }
 
 const terrain = (id: MaterialId) => tagMaterial(new THREE.MeshStandardMaterial({ vertexColors: true }), id);
+/** A terrain material of class `id` without the surface tag, whose own graph also wraps the diffuse colour: a row on it sees only its site's patch. */
+function untagged(id: MaterialId): THREE.MeshStandardMaterial {
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true });
+  material.userData.materialClass = id;
+  return material;
+}
 
 describe("given the nature and leaf materials on the WebGPU path", () => {
   // mutation: sed -i '/^  NATURE_NODE_PATCH.provide(natureNodes);/d' src/game/present/nature-nodes.ts
@@ -66,9 +72,9 @@ describe("given the nature and leaf materials on the WebGPU path", () => {
 describe("given the terrain, ground-layer, paving, water and spark materials on the WebGPU path", () => {
   // mutation: sed -i '/^  MOTTLE_NODE_PATCH.provide(mottleNodes);/d' src/game/present/ground-nodes.ts
   it("when terrain of natural ground and of paved ground is built, then each wraps its diffuse colour", () => {
-    const natural = terrain(MAT.GENERIC);
+    const natural = untagged(MAT.GENERIC);
     applyMottle(natural);
-    const paved = terrain(MAT.CONCRETE);
+    const paved = untagged(MAT.CONCRETE);
     applyMottle(paved);
     expect(wraps(patched(natural), "setupDiffuseColor"), "natural").toBe(true);
     expect(wraps(patched(paved), "setupDiffuseColor"), "paved").toBe(true);
@@ -76,7 +82,7 @@ describe("given the terrain, ground-layer, paving, water and spark materials on 
 
   // mutation: sed -i '/^  MACRO_NODE_PATCH.provide(macroNodes);/d' src/game/present/ground-nodes.ts
   it("when a natural strip is built, then the macro tint wraps its diffuse colour", () => {
-    const strip = terrain(MAT.GENERIC);
+    const strip = untagged(MAT.GENERIC);
     applyMacro(strip);
     expect(wraps(patched(strip), "setupDiffuseColor")).toBe(true);
   });
