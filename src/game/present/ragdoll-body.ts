@@ -257,6 +257,9 @@ export function lowestPoint(pose: Float32Array, out: THREE.Vector3): void {
   }
 }
 
+/** A piece of the course's ground built once for every walker near its middle: its colliders, its middle, and how many dolls stand on it (the last to leave takes it out of the world). */
+export type GroundPatch = { x: number; z: number; colliders: Collider[]; refs: number };
+
 export type Doll = {
   bodies: RigidBody[];
   /** Its joints, `JOINTS` order. */
@@ -271,7 +274,8 @@ export type Doll = {
   life: number;
   /** Sim seconds the torso has been under `REST_SPEED`. */
   still: number;
-  patch: Collider[];
+  /** The ground patch he stands on, shared with every walker near enough (`RagdollPool.standOn`); null: none of his own (a run's statics, a scene's one patch). */
+  patch: GroundPatch | null;
   /** The car he was thrown from. */
   car: number;
   /** The ride-along may frame him (`launch`'s `rides`). */
