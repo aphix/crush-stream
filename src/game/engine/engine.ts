@@ -1580,6 +1580,7 @@ export class CrashEngine extends EngineGarage {
       lapPart(PART.scenery);
       this.cine.render(this.scene, this.camera, wallDt, this.markFocus());
       this.frameDrawn();
+      if (this.framesDrawn === 1) this.cine.post.warmUpscaler();
     }
     this.renderMs = performance.now() - drawAt;
     this.tierWorkMs = takeTierWork();

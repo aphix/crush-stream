@@ -44,7 +44,20 @@ function makeFramePipeline(renderer: WebGPURenderer, scene: THREE.Scene, camera:
     disposers.push(post.dispose);
   }
   return {
-    render: () => pipeline.render(),
+    // A compile still going on when this draws leaves the renderer on its own pass's MRT after each of its steps (three's `_finishPreCompile`).
+    render: () => {
+      renderer.setMRT(null);
+      pipeline.render();
+    },
+    prepare: async () => {
+      const target = renderer.getRenderTarget();
+      const outputs = renderer.getMRT();
+      const compiled = scenePass.compileAsync(renderer);
+      // The pass's compile keeps its target and MRT on the renderer until it ends: the live pipeline draws in between, so they go back now (the compile holds its own).
+      renderer.setRenderTarget(target);
+      renderer.setMRT(outputs);
+      await compiled;
+    },
     upscaler: () => upscaler?.upscaler ?? null,
     // The pass resizes its targets on its next draw and the upscaler reconfigures to the new input size: no rebuild.
     setFraction: (next) => {

@@ -10,7 +10,7 @@ stubBrowser();
 type Built = { upscaled: boolean; fraction: number; fractions: number[]; scene: THREE.Scene; renders: number; disposed: boolean };
 
 /** A pipeline maker that counts what it is asked for and what its pipelines were told. */
-function countingMaker() {
+function countingMaker(compile?: (record: Built) => Promise<void>) {
   const built: Built[] = [];
   const maker = (scene: THREE.Scene, _camera: THREE.Camera, upscaled: boolean, fraction: number): FramePipeline => {
     const record: Built = { upscaled, fraction, fractions: [], scene, renders: 0, disposed: false };
@@ -19,9 +19,22 @@ function countingMaker() {
       render: () => void record.renders++,
       setFraction: (next) => void record.fractions.push(next),
       dispose: () => void (record.disposed = true),
+      prepare: compile === undefined ? undefined : () => compile(record),
     };
   };
   return { built, maker };
+}
+
+/** A promise that stays open until `open` is called (executor form: the project's TS lib predates Promise.withResolvers). */
+function gate() {
+  let open: () => void = () => {};
+  const closed = new Promise<void>((resolve) => void (open = resolve));
+  return { closed, open };
+}
+
+/** Lets what waits on an already settled promise run. */
+async function settle(): Promise<void> {
+  for (let turn = 0; turn < 10; turn++) await Promise.resolve();
 }
 
 const scene = new THREE.Scene();
@@ -82,6 +95,112 @@ describe("given the WebGPU frame drawing a scene every frame", () => {
     frame.draw(other, camera);
     expect(built.length, "pipelines built").toBe(2);
     expect(built[1]!.scene, "the second is for the other scene").toBe(other);
+  });
+});
+
+describe("given the WebGPU frame switched to an upscaled pipeline whose compile takes a while", () => {
+  /** A frame drawing native, with upscaling asked for and its compile held until `open`; `failure` makes the compile fail instead. */
+  async function switching(failure: Error | null = null) {
+    const compile = gate();
+    const { built, maker } = countingMaker((record) => (record.upscaled ? compile.closed.then(() => (failure === null ? undefined : Promise.reject(failure))) : Promise.resolve()));
+    const frame = new GpuFrame(maker);
+    frame.draw(scene, camera);
+    frame.setRender(true, 0.5);
+    frame.draw(scene, camera);
+    await settle();
+    return { built, frame, open: compile.open };
+  }
+
+  it("when frames are drawn while it compiles, then the native pipeline draws every one and the upscaled one draws none", async () => {
+    const { built, frame } = await switching();
+    for (let drawn = 0; drawn < 5; drawn++) frame.draw(scene, camera);
+    expect(`${built.map((b) => b.upscaled)} ${built.map((b) => b.renders)} ${built.map((b) => b.disposed)}`, "built, rendered, let go").toBe("false,true 7,0 false,false");
+  });
+
+  it("when the compile ends, then the next draw is the upscaled pipeline's at the fraction asked, and the native one is let go", async () => {
+    const { built, frame, open } = await switching();
+    frame.setRender(true, 0.75);
+    open();
+    await settle();
+    frame.draw(scene, camera);
+    frame.draw(scene, camera);
+    expect(`${built.map((b) => b.renders)} ${built.map((b) => b.disposed)} ${built[1]!.fractions}`, "rendered, let go, resized").toBe("2,2 true,false 0.75");
+  });
+
+  it("when native is asked for again before the compile ends, then the upscaled pipeline is let go once it ends and never draws", async () => {
+    const { built, frame, open } = await switching();
+    frame.setRender(false, 1);
+    frame.draw(scene, camera);
+    open();
+    await settle();
+    frame.draw(scene, camera);
+    expect(`${built.map((b) => b.renders)} ${built.map((b) => b.disposed)}`, "rendered, let go").toBe("4,0 false,true");
+  });
+
+  it("when the compile fails, then the failure is logged and the upscaled pipeline takes over all the same", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { built, frame, open } = await switching(new Error("compile failed"));
+    open();
+    await settle();
+    frame.draw(scene, camera);
+    expect(`${built.map((b) => b.renders)} ${logged.mock.calls.length}`, "rendered, logged").toBe("2,1 1");
+    logged.mockRestore();
+  });
+
+  it("when the scene drawn changes while it compiles, then the new scene is drawn at once by a pipeline built for it", async () => {
+    const { built, frame } = await switching();
+    const other = new THREE.Scene();
+    frame.draw(other, camera);
+    expect(`${built[2]!.scene === other} ${built[2]!.renders} ${built[0]!.disposed}`, "built for the other scene, drew, native let go").toBe("true 1 true");
+  });
+
+  it("when upscaling is asked for, then the frame reports it switching with no swap until the compile ends, and a swap and no switching after", async () => {
+    const { frame, open } = await switching();
+    expect(`${frame.switching} ${frame.swaps}`, "while it compiles").toBe("true 0");
+    open();
+    await settle();
+    frame.draw(scene, camera);
+    expect(`${frame.switching} ${frame.swaps}`, "after the swap").toBe("false 1");
+  });
+});
+
+describe("given the WebGPU frame told to keep an upscaled pipeline ready", () => {
+  /** A frame that has drawn native twice with the spare's compile held until `open`. */
+  async function warmed() {
+    const compile = gate();
+    const { built, maker } = countingMaker((record) => (record.upscaled ? compile.closed : Promise.resolve()));
+    const frame = new GpuFrame(maker);
+    frame.warmAhead();
+    frame.draw(scene, camera);
+    frame.draw(scene, camera);
+    await settle();
+    return { built, frame, open: compile.open };
+  }
+
+  it("when frames are drawn native, then an upscaled pipeline is made at half the canvas and prepared, and draws nothing", async () => {
+    const { built, frame } = await warmed();
+    frame.draw(scene, camera);
+    expect(`${built.map((b) => b.upscaled)} ${built.map((b) => b.renders)} ${built[1]!.fraction} ${frame.switching}`, "built, rendered, spare's fraction, switching").toBe("false,true 3,0 0.5 false");
+  });
+
+  it("when upscaling is asked for after it is ready, then it takes over at once and no other pipeline is built", async () => {
+    const { built, frame, open } = await warmed();
+    open();
+    await settle();
+    frame.setRender(true, 0.75);
+    frame.draw(scene, camera);
+    expect(`${built.length} ${built.map((b) => b.renders)} ${built[1]!.fractions} ${frame.swaps}`, "built, rendered, resized, swaps").toBe("2 2,1 0.75 1");
+  });
+
+  it("when upscaling is asked for while it still compiles, then the native pipeline draws until it is ready and the swap is dated from then", async () => {
+    const { built, frame, open } = await warmed();
+    frame.setRender(true, 0.75);
+    frame.draw(scene, camera);
+    expect(`${built.map((b) => b.renders)} ${frame.switching} ${frame.swaps}`, "asked, not ready").toBe("3,0 true 0");
+    open();
+    await settle();
+    frame.draw(scene, camera);
+    expect(`${built.map((b) => b.renders)} ${frame.switching} ${frame.swaps}`, "ready").toBe("3,1 false 1");
   });
 });
 
