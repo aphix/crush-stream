@@ -89,6 +89,58 @@ export function buildAsDrawn(renderer: WebGPURenderer, object: THREE.Object3D, d
   return builder;
 }
 
+/** `buildAsDrawn` as a compile does it: the build yields between shader stages, and `between` runs at each yield (the frames that draw other objects meanwhile). */
+export async function buildAcrossYields(renderer: WebGPURenderer, object: THREE.Object3D, drawn: THREE.Material, between: (yielded: number) => void): Promise<NodeBuilder> {
+  const builder = createBuilder(renderer, object);
+  Reflect.set(builder, "scene", new THREE.Scene());
+  Reflect.set(builder, "material", drawn);
+  Reflect.set(builder, "camera", new THREE.PerspectiveCamera());
+  const context: unknown = builder.context;
+  if (typeof context === "object" && context !== null) Reflect.set(context, "material", drawn);
+  let yielded = 0;
+  const build: unknown = Reflect.get(builder, "buildAsync");
+  if (typeof build !== "function") throw new Error("the node builder has no async build");
+  await Reflect.apply(build, builder, [
+    () => {
+      between(yielded++);
+      return Promise.resolve();
+    },
+  ]);
+  return builder;
+}
+
+const BINDING = /@binding\(\s*(\d+)\s*\)\s*@group\(\s*(\d+)\s*\)\s*var(?:<[^>]*>)?\s+(\w+)\s*:\s*([\w<>, ]+?)\s*;/g;
+const SAMPLED = /textureSample\w*\(\s*\w+\s*,\s*(\w+)\s*[,)]/g;
+/** Whether a binding class (`NodeSampledTexture`) or a WGSL type (`texture_2d<f32>`) is a texture, a sampler or a buffer. */
+const kindOf = (name: string): string => (/texture/i.test(name) ? "texture" : /sampler/i.test(name) ? "sampler" : "buffer");
+
+/** What is wrong between a built draw's WGSL and the bind group layout its bindings make: a sampled texture whose sampler is not declared, and a declared binding whose kind (buffer, texture, sampler) is not the layout's at that index. */
+export function bindingProblems(builder: NodeBuilder): string[] {
+  Reflect.apply(Reflect.get(builder, "sortBindingGroups"), builder, []);
+  const layout = new Map<string, string>();
+  const groups: unknown = Reflect.apply(Reflect.get(builder, "getBindings"), builder, []);
+  const indexes: unknown = Reflect.get(builder, "bindingsIndexes");
+  if (!Array.isArray(groups) || typeof indexes !== "object" || indexes === null) throw new Error("the node builder lists no bindings");
+  for (const group of groups) {
+    const at: unknown = Reflect.get(Reflect.get(indexes, Reflect.get(group, "name")), "group");
+    const bindings: unknown = Reflect.get(group, "bindings");
+    if (!Array.isArray(bindings)) throw new Error("a bind group lists no bindings");
+    for (const [index, binding] of bindings.entries()) layout.set(`${at}:${index}`, kindOf(binding instanceof Object ? binding.constructor.name : ""));
+  }
+  const problems: string[] = [];
+  for (const stage of ["vertexShader", "fragmentShader"]) {
+    const wgsl = textOf(builder, stage);
+    const declared = [...wgsl.matchAll(BINDING)].map((found) => ({ binding: found[1]!, group: found[2]!, name: found[3]!, type: found[4]! }));
+    const names = new Set(declared.map((entry) => entry.name));
+    for (const sampled of wgsl.matchAll(SAMPLED)) if (!names.has(sampled[1]!)) problems.push(`${stage}: samples with undeclared ${sampled[1]}`);
+    for (const entry of declared) {
+      const have = layout.get(`${entry.group}:${entry.binding}`);
+      if (have !== kindOf(entry.type)) problems.push(`${stage}: @group(${entry.group}) @binding(${entry.binding}) ${entry.name} is a ${kindOf(entry.type)}, the layout has ${have ?? "nothing"}`);
+    }
+  }
+  return problems;
+}
+
 /** The nodes `material` on `object` has three run after each draw of it (the copy of an instanced mesh's matrices to last frame's buffer is one), as the renderer would build them. */
 export function afterDrawNodes(renderer: WebGPURenderer, object: THREE.Object3D, material: NodeMaterial): unknown[] {
   const builder = createBuilder(renderer, object);
