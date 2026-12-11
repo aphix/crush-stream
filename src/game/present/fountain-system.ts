@@ -4,7 +4,10 @@ import { makeDotTexture, uploadRange } from "./engine-fx.ts";
 import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
 
 /** The WebGPU half of the sparks' flight (`present/fountain-nodes.ts`). */
-export const FOUNTAIN_NODE_PATCH = new NodePatch("fountain-sparks");
+export const FOUNTAIN_NODE_PATCH = new NodePatch("spark-flight");
+/** The sparks' launch velocity and (birth, flight) attributes, read by the GLSL and the node graph alike. */
+export const VELOCITY_ATTRIBUTE = "aVel";
+export const SPAN_ATTRIBUTE = "aSpan";
 
 /** Jets a `FountainSystem` runs at once: a race's finish line at its fullest (2 sides x 4 rows) with room to spare for a podium's. */
 export const JET_SLOTS = 16;
@@ -96,8 +99,8 @@ export class FountainSystem {
     this.spanAttr = new THREE.BufferAttribute(this.spawnSpan, 2).setUsage(THREE.DynamicDrawUsage);
     this.hueAttr = new THREE.BufferAttribute(this.spawnHue, 3).setUsage(THREE.DynamicDrawUsage);
     this.geo.setAttribute("position", this.posAttr);
-    this.geo.setAttribute("aVel", this.velAttr);
-    this.geo.setAttribute("aSpan", this.spanAttr);
+    this.geo.setAttribute(VELOCITY_ATTRIBUTE, this.velAttr);
+    this.geo.setAttribute(SPAN_ATTRIBUTE, this.spanAttr);
     this.geo.setAttribute("color", this.hueAttr);
     this.geo.setDrawRange(0, 0);
     const mat = new THREE.PointsMaterial({

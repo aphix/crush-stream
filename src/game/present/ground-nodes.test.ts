@@ -1,0 +1,142 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import * as THREE from "three";
+import { MeshStandardNodeMaterial, NodeMaterial } from "three/webgpu";
+import { stubBrowser } from "../engine/engine-headless.test-util.ts";
+import { MAT, type MaterialId } from "../kernel/material-ids.ts";
+import { tagMaterial } from "../vehicle/material-class.ts";
+import { applyNodePatches } from "../vehicle/material-seam.ts";
+import { GROUND_LEVEL } from "../scenes/constants.ts";
+import { groundMaterial } from "../scenes/ground-stack.ts";
+import { FountainSystem } from "./fountain-system.ts";
+import { dressPaving, layBrick } from "./ground-relief.ts";
+import { provideGroundNodes } from "./ground-nodes.ts";
+import { LeafMaterial, leafDepth, NatureMaterial } from "./nature-look.ts";
+import { materialReferenceTo, readFor } from "./node-graph.test-util.ts";
+import { applyMacro, applyMottle } from "./track-mesh.ts";
+import { applyWaterLook } from "./water-look.ts";
+
+stubBrowser();
+
+beforeAll(provideGroundNodes);
+
+/** Whether the node material was given a method of its own (a graph wraps the stock one), as the stock class has none of its own. */
+const wraps = (node: object, method: string): boolean => Object.hasOwn(node, method);
+
+/** The standard node material three builds from `source`, patched as the WebGPU path patches it. */
+function patched(source: THREE.Material): MeshStandardNodeMaterial {
+  const node = new MeshStandardNodeMaterial();
+  applyNodePatches(source, node);
+  return node;
+}
+
+const terrain = (id: MaterialId) => tagMaterial(new THREE.MeshStandardMaterial({ vertexColors: true }), id);
+
+describe("given the nature and leaf materials on the WebGPU path", () => {
+  // mutation: sed -i '/^  NATURE_NODE_PATCH.provide(natureNodes);/d' src/game/present/nature-nodes.ts
+  it("when its node material is built, then the nature look wraps the diffuse colour", () => {
+    expect(wraps(patched(new NatureMaterial()), "setupDiffuseColor")).toBe(true);
+  });
+
+  // mutation: sed -i '/^  LEAF_NODE_PATCH.provide(leafNodes);/d' src/game/present/nature-nodes.ts
+  it("when the leaf material is built, then the atlas sets its colour, the clumps wrap its diffuse colour and its normal keeps one side for leaves", () => {
+    const node = patched(new LeafMaterial(new THREE.Texture()));
+    expect(node.colorNode, "colour node: the atlas for leaf fragments").not.toBeNull();
+    expect(wraps(node, "setupDiffuseColor"), "clumps").toBe(true);
+    expect(wraps(node, "setupNormal"), "normal").toBe(true);
+  });
+
+  // mutation: sed -i '/^  LEAF_DEPTH_NODE_PATCH.provide(leafDepthNodes);/d' src/game/present/nature-nodes.ts
+  it("when the leaf shadow depth material is built, then leaf fragments are cut by the atlas's alpha", () => {
+    const depth = leafDepth(new LeafMaterial(new THREE.Texture()));
+    const node = new NodeMaterial();
+    applyNodePatches(depth!, node);
+    expect(node.maskNode).not.toBeNull();
+  });
+
+  // mutation: sed -i 's/materialProperty("color", "color").mul(mix(vec3(1), atlas.rgb, leafShare))/vec3(1).mul(mix(vec3(1), atlas.rgb, leafShare))/' src/game/present/nature-nodes.ts
+  it("when the leaf graph is updated for another leaf material, then it takes that material's colour", () => {
+    const first = new LeafMaterial(new THREE.Texture());
+    const second = new LeafMaterial(new THREE.Texture());
+    second.color.set(0x336699);
+    const reference = materialReferenceTo(patched(first).colorNode, "color");
+    expect(readFor(reference, second), "the colour drawn").toBe(second.color);
+  });
+});
+
+describe("given the terrain, ground-layer, paving, water and spark materials on the WebGPU path", () => {
+  // mutation: sed -i '/^  MOTTLE_NODE_PATCH.provide(mottleNodes);/d' src/game/present/ground-nodes.ts
+  it("when terrain of natural ground and of paved ground is built, then each wraps its diffuse colour", () => {
+    const natural = terrain(MAT.GENERIC);
+    applyMottle(natural);
+    const paved = terrain(MAT.CONCRETE);
+    applyMottle(paved);
+    expect(wraps(patched(natural), "setupDiffuseColor"), "natural").toBe(true);
+    expect(wraps(patched(paved), "setupDiffuseColor"), "paved").toBe(true);
+  });
+
+  // mutation: sed -i '/^  MACRO_NODE_PATCH.provide(macroNodes);/d' src/game/present/ground-nodes.ts
+  it("when a natural strip is built, then the macro tint wraps its diffuse colour", () => {
+    const strip = terrain(MAT.GENERIC);
+    applyMacro(strip);
+    expect(wraps(patched(strip), "setupDiffuseColor")).toBe(true);
+  });
+
+  // mutation: sed -i '/^  GROUND_LIFT_NODE_PATCH.provide(liftNodes);/d' src/game/present/ground-nodes.ts
+  it("when an opaque ground layer is built, then its clip position is lifted toward the camera", () => {
+    const layer = groundMaterial(terrain(MAT.GENERIC), GROUND_LEVEL.marking);
+    expect(wraps(patched(layer), "setupModelViewProjection")).toBe(true);
+  });
+
+  // mutation: sed -i '/^  PAVING_NODE_PATCH.provide(pavingNodes);/d' src/game/present/ground-nodes.ts
+  it("when a slab is built, then its maps read the ground point and its colour can take the brick bond", () => {
+    const slab = terrain(MAT.CONCRETE);
+    dressPaving(slab);
+    layBrick(slab);
+    const node = patched(slab);
+    expect(wraps(node, "setup"), "uv").toBe(true);
+    expect(wraps(node, "setupDiffuseColor"), "bond").toBe(true);
+  });
+
+  // mutation: sed -i '/^  WATER_NODE_PATCH.provide(waterNodes);/d' src/game/present/water-nodes.ts
+  it("when a pool is built, then the caustics wrap its colour and the glints join its emissive", () => {
+    const pool = new THREE.MeshStandardMaterial({ vertexColors: true });
+    applyWaterLook(pool);
+    const node = patched(pool);
+    expect(wraps(node, "setupDiffuseColor"), "caustics").toBe(true);
+    expect(node.emissiveNode, "glints").not.toBeNull();
+  });
+});
+
+describe("given the node graph of the fountain's sparks, which three shares between materials of one cache key", () => {
+  // mutation: sed -i '/^  FOUNTAIN_NODE_PATCH.provide(sparkNodes);/d' src/game/present/fountain-nodes.ts
+  it("when the sparks are built, then their position, colour and cull are set", () => {
+    const node = new NodeMaterial();
+    applyNodePatches(sparkMaterial(), node);
+    expect(node.positionNode, "flight").not.toBeNull();
+    expect(node.colorNode, "fade").not.toBeNull();
+    expect(node.maskNode, "cull").not.toBeNull();
+  });
+
+  // mutation: sed -i 's/materialProperty("userData.fxTime", "float")/float(0)/' src/game/present/fountain-nodes.ts
+  it("when it is updated for another fountain's material, then its clock is that material's", () => {
+    const first = sparkMaterial();
+    const second = sparkMaterial();
+    first.userData.fxTime = 1;
+    second.userData.fxTime = 7;
+    const node = new NodeMaterial();
+    applyNodePatches(first, node);
+    const clock = materialReferenceTo(node.positionNode, "userData.fxTime");
+    expect(readFor(clock, first), "the first").toBe(1);
+    expect(readFor(clock, second), "the second, drawn with the first's shader").toBe(7);
+  });
+});
+
+/** The spark material of a new fountain. */
+function sparkMaterial(): THREE.PointsMaterial {
+  const scene = new THREE.Scene();
+  new FountainSystem(scene, 8);
+  const points = scene.children.find((child): child is THREE.Points => child instanceof THREE.Points);
+  const material = points?.material;
+  if (!(material instanceof THREE.PointsMaterial)) throw new Error("the fountain draws no points");
+  return material;
+}

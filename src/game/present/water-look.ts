@@ -3,7 +3,7 @@ import type { FxTier } from "./engine-post.ts";
 import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
 
 /** The WebGPU half of the pools' cartoon water (`present/ground-nodes.ts`). */
-export const WATER_NODE_PATCH = new NodePatch("water-look");
+export const WATER_NODE_PATCH = new NodePatch("water-pool");
 
 /** ShaderFrog "Cartoon Water" on the pools' material (docs/PRESENTATION.md): scrolling caustic colour plus cartoon glints, in world xz with value noise (no textures). */
 
@@ -30,7 +30,7 @@ export const FADE_TO = 0.6;
 export const NOISE_CONTRAST = 0.6;
 
 /** Shared by every water program: the clock (s) and 1 where the tier draws the cartoon look, 0 for the plain gloss. */
-export const TIME = { value: 0 };
+const TIME = { value: 0 };
 export const LOOK = { value: 0 };
 
 /** Minimal and off keep the plain water: no noise taps at all. */

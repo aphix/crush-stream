@@ -5,9 +5,9 @@ import { MATERIAL_ATTRIBUTE } from "../vehicle/material-class.ts";
 import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
 
 /** The WebGPU halves of the nature material, the leaf material and the leaf shadow depth (`present/nature-nodes.ts`). */
-export const NATURE_NODE_PATCH = new NodePatch("nature-look");
-export const LEAF_NODE_PATCH = new NodePatch("leaf-look");
-export const LEAF_DEPTH_NODE_PATCH = new NodePatch("leaf-depth");
+export const NATURE_NODE_PATCH = new NodePatch("nature-material");
+export const LEAF_NODE_PATCH = new NodePatch("leaf-material");
+export const LEAF_DEPTH_NODE_PATCH = new NodePatch("leaf-shadow-depth");
 
 /**
  * The one material of rocks, trees, palms and bushes: the flat-shaded vertex-colour look of `plain` plus a shader chunk that keeps a few reused meshes from reading as copies. Per pixel, from the world

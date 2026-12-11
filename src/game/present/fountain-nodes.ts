@@ -2,15 +2,15 @@ import { attribute, clamp, float, positionGeometry, vec3, vec4, vertexStage } fr
 import type { NodeMaterial } from "three/webgpu";
 import { GRAVITY } from "../kernel/constants.ts";
 import { materialProperty } from "../vehicle/node-parts.ts";
-import { FOUNTAIN_NODE_PATCH, JET_FADE_S } from "./fountain-system.ts";
+import { FOUNTAIN_NODE_PATCH, JET_FADE_S, SPAN_ATTRIBUTE, VELOCITY_ATTRIBUTE } from "./fountain-system.ts";
 
 /**
  * The sparks' flight as a formula of the fountain clock (`userData.fxTime`, read per material) and each spark's launch: position, fade and the cull of a slot not in flight,
  * as the GLSL. Three draws a `Points` as one-pixel primitives on WebGPU, so the dot's size and texture are not carried over.
  */
 function sparkNodes(node: NodeMaterial): void {
-  const velocity = attribute("aVel", "vec3");
-  const span = attribute("aSpan", "vec2");
+  const velocity = attribute(VELOCITY_ATTRIBUTE, "vec3");
+  const span = attribute(SPAN_ATTRIBUTE, "vec2");
   const age = materialProperty("userData.fxTime", "float").sub(span.x);
   const fade = vertexStage(clamp(span.y.sub(age).div(JET_FADE_S), 0, 1));
   const inFlight = vertexStage(age.greaterThanEqual(0).and(age.lessThan(span.y)).select(float(1), float(0)));

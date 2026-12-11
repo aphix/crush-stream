@@ -259,6 +259,9 @@ export const MACRO_CELL_FINE = 70;
 /** Brightness swing about 1 (±22 % at the extremes), and the warm/cool shift of red and blue (±9 % / ∓11 %). */
 export const MACRO_BRIGHT = 0.22;
 export const MACRO_HUE = 0.09;
+/** The green channel moves a fifth as far as red does, blue a fifth farther, the other way. */
+export const MACRO_GREEN_HUE = MACRO_HUE * 0.2;
+export const MACRO_BLUE_HUE = MACRO_HUE * 1.2;
 /** A pit floor at `PIT_DEPTH` m under the base ground (y 0) is drawn `PIT_DARK` darker, easing in with depth so a trench reads from above. */
 export const PIT_DARK = 0.35;
 export const PIT_DEPTH = 12;
@@ -287,7 +290,7 @@ vec2 macroOctave(vec2 xz, float cell, int salt) {
 vec3 macroTint(vec2 xz) {
   vec2 n = 0.65 * macroOctave(xz, ${MACRO_CELL.toFixed(1)}, 0) + 0.35 * macroOctave(xz, ${MACRO_CELL_FINE.toFixed(1)}, 4099);
   vec2 s = smoothstep(0.25, 0.75, n) * 2.0 - 1.0;
-  return (1.0 + ${MACRO_BRIGHT.toFixed(4)} * s.x) * vec3(1.0 + ${MACRO_HUE.toFixed(4)} * s.y, 1.0 + ${(MACRO_HUE * 0.2).toFixed(4)} * s.y, 1.0 - ${(MACRO_HUE * 1.2).toFixed(4)} * s.y);
+  return (1.0 + ${MACRO_BRIGHT.toFixed(4)} * s.x) * vec3(1.0 + ${MACRO_HUE.toFixed(4)} * s.y, 1.0 + ${MACRO_GREEN_HUE.toFixed(4)} * s.y, 1.0 - ${MACRO_BLUE_HUE.toFixed(4)} * s.y);
 }
 float pitShade(float y) {
   return 1.0 - ${PIT_DARK.toFixed(4)} * smoothstep(0.0, ${PIT_DEPTH.toFixed(1)}, -y);

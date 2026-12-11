@@ -4,7 +4,7 @@ import type { Node, NodeMaterial } from "three/webgpu";
 import { MAT } from "../kernel/material-ids.ts";
 import { MATERIAL_ATTRIBUTE } from "../vehicle/material-class.ts";
 import { materialProperty } from "../vehicle/node-parts.ts";
-import { followNumber, latticeBits } from "./lattice-nodes.ts";
+import { followNumber, latticeBits, unitHash } from "./lattice-nodes.ts";
 import {
   AO_FLOOR,
   AO_FROM,
@@ -30,11 +30,8 @@ import {
   PATCH_HUE,
 } from "./nature-look.ts";
 
-/** The hash's salt and multipliers, those of the GLSL `natureHash`. */
+/** The hash's salt, that of the GLSL `natureHash`. */
 const HASH_SALT = 2654435769;
-const HASH_FIRST = 2246822507;
-const HASH_SECOND = 3266489917;
-const HASH_RANGE = 4294967296;
 /** A vertex's class id is stored as a float: half a unit added before the cast rounds it to the integer it stands for. */
 const CLASS_ROUNDING = 0.5;
 /** The GLSL's chroma band (a leaf's green against a stone's grey) over which dust gives way to moss, and the noise's two offsets in the leaf clumps. */
@@ -51,18 +48,19 @@ function natureNoise(p: Node<"vec2">): Node<"float"> {
   const local = fract(p);
   const f = local.mul(local).mul(float(3).sub(local.mul(2)));
   const cell = ivec2(floor(p));
-  const corner = (dx: number, dy: number) => float(latticeBits(cell.x.add(dx), cell.y.add(dy), HASH_SALT, HASH_FIRST, HASH_SECOND)).div(HASH_RANGE);
+  const corner = (dx: number, dy: number) => unitHash(latticeBits(cell.x.add(dx), cell.y.add(dy), HASH_SALT));
   return mix(mix(corner(0, 0), corner(1, 0), f.x), mix(corner(0, 1), corner(1, 1), f.x), f.y);
 }
 
 /** The vertex's class id (0 where the geometry has none, as an unbound attribute reads in WebGL), the same for every fragment of a triangle. */
-const vertexClass = Fn((builder) => (builder.geometry.hasAttribute(MATERIAL_ATTRIBUTE) ? varying(attribute(MATERIAL_ATTRIBUTE, "float")).setInterpolation("flat") : float(0)))();
+const vertexClass = Fn((builder) => (builder.geometry.hasAttribute(MATERIAL_ATTRIBUTE) ? varying(attribute(MATERIAL_ATTRIBUTE, "float")).setInterpolation(THREE.InterpolationSamplingType.FLAT) : float(0)))();
 const isLeafFragment = int(vertexClass.add(CLASS_ROUNDING)).equal(MAT.CONIFER_FOLIAGE);
 
 /** The nature look's colour: tint noise, dust and moss on upward faces, then the foot's shade; the first two only where the tier draws them. */
 function shadeNature(): void {
   const world = positionWorld;
-  const up = normalWorld.normalize();
+  // Taken before the branch: the lighting reads the same normal, and its derivatives stay out of the tier's branch.
+  const up = normalWorld.normalize().toVar();
   If(look.greaterThan(0.5), () => {
     const axes = pow(abs(up), vec3(4));
     const weights = axes.div(axes.x.add(axes.y).add(axes.z));
