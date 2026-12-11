@@ -13,10 +13,11 @@ import { dressPaving, layBrick } from "./ground-relief.ts";
 import { provideNodePatches } from "./node-patches.ts";
 import { LeafMaterial, leafDepth, NatureMaterial } from "./nature-look.ts";
 import { materialReferenceTo, readFor } from "./node-graph.test-util.ts";
+import { makePrefabMaterials, raceTextures } from "./prefabs.ts";
 import { applyMacro, applyMottle } from "./track-mesh.ts";
 import { applyWaterLook } from "./water-look.ts";
 import { installNodePatches } from "./webgpu-boot.ts";
-import { buildShader, shaderRenderer } from "./wgsl-build.test-util.ts";
+import { branchedImplicitReads, buildShader, fixedLevelReads, litScene, shaderRenderer } from "./wgsl-build.test-util.ts";
 
 stubBrowser();
 
@@ -111,6 +112,34 @@ describe("given the terrain, ground-layer, paving, water and spark materials on 
     const frames = new Set([...fragment.matchAll(/dpdx\( (nodeVarying\d+)(?:\.xy)? \)/g)].map((match) => match[1]!));
     expect(frames.size, "one uv makes the frame").toBe(1);
     expect(frames.has(read[1]!), "the uv the map is read with").toBe(true);
+  });
+
+  it("when the terrain's and the slabs' fragment stages are written, then every texture read is at the implicit or gradient level, none at a fixed one, and none sits in a branch a quad's lanes could split", () => {
+    const renderer = shaderRenderer(element());
+    installNodePatches(renderer.library);
+    const scene = litScene(renderer);
+    const textures = raceTextures();
+    const natural = tagMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, map: textures.detail }), MAT.GENERIC);
+    applyMottle(natural);
+    const strip = tagMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, map: textures.detail }), MAT.GENERIC);
+    applyMacro(strip);
+    const paving = makePrefabMaterials(textures, true).paving;
+    must(paving instanceof THREE.MeshStandardMaterial, "paving is a standard material");
+    const bricks = paving.clone();
+    layBrick(bricks);
+    const draws = [
+      new THREE.Mesh(new THREE.PlaneGeometry(2, 2), natural),
+      new THREE.Mesh(new THREE.PlaneGeometry(2, 2), strip),
+      new THREE.InstancedMesh(new THREE.BoxGeometry(2, 0.1, 4), paving, 2),
+      new THREE.InstancedMesh(new THREE.BoxGeometry(2, 0.1, 4), bricks, 2),
+    ];
+    for (const mesh of draws) {
+      const node = renderer.library.fromMaterial(mesh.material as THREE.Material);
+      must(node instanceof NodeMaterial, "a node material");
+      const { fragment } = buildShader(renderer, mesh, node, scene);
+      expect(fixedLevelReads(fragment), `${mesh.type}: reads at a fixed level`).toBe(0);
+      expect(branchedImplicitReads(fragment), `${mesh.type}: reads in a branch`).toEqual([]);
+    }
   });
 
   it("when a pool is built, then the caustics wrap its colour and the glints join its emissive", () => {

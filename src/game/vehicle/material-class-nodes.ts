@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { abs, attribute, cameraViewMatrix, clamp, cross, dFdx, dFdy, diffuseColor, dot, Fn, faceDirection, float, floor, fract, int, inverseSqrt, length, materialMetalness, materialRoughness, max, min, mix, normalGeometry, normalize, normalViewGeometry, positionGeometry, positionView, select, sign, smoothstep, sqrt, texture, uniform, uniformArray, varying, vec2, vec3, vec4 } from "three/tsl";
+import { abs, attribute, cameraViewMatrix, clamp, cross, dFdx, dFdy, diffuseColor, dot, Fn, faceDirection, float, floor, fract, int, inverseSqrt, length, materialMetalness, materialRoughness, max, min, mix, normalGeometry, normalize, normalViewGeometry, positionGeometry, positionView, select, sign, smoothstep, sqrt, step, texture, uniform, uniformArray, varying, vec2, vec3, vec4 } from "three/tsl";
 import { MeshStandardNodeMaterial, type Node, type NodeMaterial } from "three/webgpu";
 import { once } from "../kernel/scalar.ts";
 import { MATERIALS, type MaterialFamily } from "../kernel/material-ids.ts";
@@ -165,7 +165,8 @@ function surfaceGraph(tag: Tag) {
   const detailDx = dFdx(detailUv);
   const detailDy = dFdy(detailUv);
   const detailOn = k.detailReady.mul(pick("detailOn"));
-  const detail = select(detailOn.greaterThan(0), k.detailMap.sample(detailUv).grad(detailDx, detailDy).rgb, vec3(0.5));
+  // Read for every fragment and weighed, never branched: a read in non-uniform flow has no defined mip level.
+  const detail = mix(vec3(0.5), k.detailMap.sample(detailUv).grad(detailDx, detailDy).rgb, step(1e-4, detailOn));
   const blend = detailOn.mul(min(k.strength, 1));
   const tintBlend = tag.hasNormalMap ? blend.mul(SURFACE_CONSTANTS.photographTintShare) : blend;
   const tint = mix(float(1), detail.b.mul(2), min(pick("luma").mul(k.strength), 1).mul(detailOn)).mul(mix(float(1), pick("tint"), tintBlend));

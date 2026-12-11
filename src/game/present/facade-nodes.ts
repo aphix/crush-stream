@@ -318,7 +318,8 @@ function facadeNodes(node: NodeMaterial, source: THREE.Material): void {
     node.normalMap = null;
     const shifted = extras.height ? metres.add(parallaxShift(metres, layer, numbers.reach, strips.height)) : metres;
     const gradient = extras.height ? ([dFdx(metres), dFdy(metres)] as const) : undefined;
-    const texel = select(onRoof, strips.roofNormal(metres, kind), strips.normal(shifted, layer, gradient));
+    // Both strips are read for every fragment and weighed: a branch around a texture read leaves its mip level undefined where a quad straddles it.
+    const texel = mix(strips.normal(shifted, layer, gradient), strips.roofNormal(metres, kind), float(1).sub(step(0, rows.flat.x)));
     node.normalNode = mapNormal(texel, numbers.scale.mul(rows.flat.y), metres, normalView);
   }
   const stockDiffuse = node.setupDiffuseColor.bind(node);

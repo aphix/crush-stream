@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { abs, attribute, bool, diffuseColor, faceDirection, Fn, float, floor, fract, If, int, ivec2, max, min, mix, normalWorld, positionGeometry, positionWorld, pow, select, smoothstep, texture, varying, vec3, vec4 } from "three/tsl";
+import { abs, attribute, diffuseColor, faceDirection, Fn, float, floor, fract, If, int, ivec2, max, min, mix, normalWorld, positionGeometry, positionWorld, pow, select, smoothstep, texture, varying, vec3, vec4 } from "three/tsl";
 import type { Node, NodeMaterial } from "three/webgpu";
 import { MAT } from "../kernel/material-ids.ts";
 import { MATERIAL_ATTRIBUTE } from "../vehicle/material-class.ts";
@@ -118,7 +118,9 @@ function leafNodes(node: NodeMaterial, source: THREE.Material): void {
 /** The leaf shadow depth's cut: leaf-class fragments are dropped below the atlas's alpha test. */
 function leafDepthNodes(node: NodeMaterial, source: THREE.Material): void {
   if (!(source instanceof THREE.MeshDepthMaterial) || source.map === null) return;
-  node.maskNode = select(isLeafFragment, texture(source.map).a.greaterThan(LEAF_ALPHA_TEST), bool(true));
+  // The atlas is read for every fragment and weighed, never branched: a read in non-uniform flow has no defined mip level.
+  const kept = mix(float(1), float(texture(source.map).a.greaterThan(LEAF_ALPHA_TEST)), select(isLeafFragment, float(1), float(0)));
+  node.maskNode = kept.greaterThan(0.5);
 }
 
 /** Gives the nature, leaf and leaf-depth patches their node graphs; called when the WebGPU path boots. */

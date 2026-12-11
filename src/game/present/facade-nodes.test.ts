@@ -19,7 +19,7 @@ import { painted } from "./prefab-pieces.ts";
 import { ASSET_FIT, ASSET_RECT, assetParts, makeAssetMaterials } from "./scenery-assets-art.ts";
 import { ATLAS } from "./scenery-atlas/index.ts";
 import { installNodePatches } from "./webgpu-boot.ts";
-import { buildShader, shaderRenderer, textureReads, upscalerRenderer } from "./wgsl-build.test-util.ts";
+import { branchedImplicitReads, buildShader, fixedLevelReads, litScene, shaderRenderer, textureReads, upscalerRenderer } from "./wgsl-build.test-util.ts";
 
 stubBrowser();
 
@@ -103,6 +103,22 @@ describe("given each building style's material on the WebGPU path", () => {
     expect(vertex, "roof tiles").toMatch(/\( uv \* nodeConst\d+\.xz \)/);
     expect(vertex, "bays").toMatch(/uv\.x \* max\( 1\.0, \( floor\( \( \( nodeVar\d+ \* object\.nodeUniform\d+ \) \+ 0\.5 \) \) \/ object\.nodeUniform\d+ \) \)/);
     expect(vertex, "storeys").toMatch(/step\( 0\.5, uv\.y \) \* max\( 1\.0, floor\( \( \( uv\.y \* nodeConst\d+\.y \) \+ 0\.5 \) \) \)/);
+  });
+
+  it("when each style's fragment stage is written, then every layered strip is read at the implicit or gradient level, none at a fixed one, and none inside a branch where a quad's lanes could diverge", () => {
+    const renderer = shaderRenderer(element());
+    installNodePatches(renderer.library);
+    const scene = litScene(renderer);
+    const materials = makeFacadeMaterials();
+    for (const style of styles) {
+      const mesh = new THREE.InstancedMesh(painted(buildingPieces(style, MAT.BUILDING_WALL, false, 3, false)), materials[style], 2);
+      const node = renderer.library.fromMaterial(mesh.material as THREE.Material);
+      must(node instanceof NodeMaterial, "a node material");
+      const { fragment } = buildShader(renderer, mesh, node, scene);
+      expect(fixedLevelReads(fragment), `${style}: reads at a fixed level`).toBe(0);
+      expect(branchedImplicitReads(fragment), `${style}: reads in a branch`).toEqual([]);
+      expect(fragment.match(/textureSample(?:Grad)?\(/g)?.length ?? 0, `${style}: layered reads`).toBeGreaterThanOrEqual(3);
+    }
   });
 });
 

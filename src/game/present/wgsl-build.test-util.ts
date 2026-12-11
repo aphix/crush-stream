@@ -179,6 +179,35 @@ export function textureReads(wgsl: string): { samplers: number; loads: number } 
   return { samplers: wgsl.match(/var \w+_sampler : sampler/g)?.length ?? 0, loads: wgsl.match(/textureLoad\(/g)?.length ?? 0 };
 }
 
+/** A branch condition made only of the draw's uniforms and literals: every lane of a quad takes the same side. */
+const DRAW_UNIFORM_CONDITION = /^(?:object\.\w+|render\.\w+|\d+(?:\.\d+)?|[-+*/<>=!&|().\s])*$/;
+
+/** The lines of a fragment stage that read a texture at the implicit level, or take a screen derivative, inside a loop or a branch whose condition is not the draw's uniforms: WGSL leaves a mip level undefined where a quad's lanes diverge. */
+export function branchedImplicitReads(wgsl: string): string[] {
+  const found: string[] = [];
+  const open: string[] = [];
+  for (const raw of wgsl.split("\n")) {
+    const line = raw.trim();
+    if (/\b(?:textureSample|textureSampleBias)\(|\bdpd[xy]\(|\bfwidth\(/.test(line) && open.some((condition) => !DRAW_UNIFORM_CONDITION.test(condition))) found.push(line);
+    if (line.startsWith("}")) {
+      const closed = open.pop() ?? "";
+      const next = /^\}\s*else\s+if\s*(\(.*\))\s*\{$/.exec(line);
+      if (next !== null) open.push(`${closed} ${next[1]}`);
+      else if (/^\}\s*else\s*\{$/.test(line)) open.push(closed);
+    } else if (line.endsWith("{")) {
+      const condition = /^if\s*(\(.*\))\s*\{$/.exec(line);
+      if (condition !== null) open.push(condition[1]!);
+      else open.push(/^(?:loop|for|while)\b/.test(line) ? "loop" : "");
+    }
+  }
+  return found;
+}
+
+/** How many reads of a texture at a fixed mip level a stage makes (`.level()` in the graph). */
+export function fixedLevelReads(wgsl: string): number {
+  return wgsl.match(/textureSampleLevel\(/g)?.length ?? 0;
+}
+
 /** The renderer of the upscaler's scene pass, drawing a colour, a velocity and a reactive target, with the velocity budget the game installs unless `budgeted` is false. */
 export function upscalerRenderer(budgeted = true): WebGPURenderer {
   const renderer = shaderRenderer(element());
