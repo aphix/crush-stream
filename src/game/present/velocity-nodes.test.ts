@@ -1,13 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import { attribute, float, vec4 } from "three/tsl";
-import { MeshBasicNodeMaterial, type Node } from "three/webgpu";
+import { MeshBasicNodeMaterial, NodeFrame, type Node } from "three/webgpu";
 import { stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { MAT } from "../kernel/material-ids.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
 import { instanceScale } from "../vehicle/node-parts.ts";
 import { budgetedVelocity, dropsPreviousFrame, sceneOutputs } from "./velocity-nodes.ts";
-import { buildShader, uniformBuffers, upscalerRenderer, vertexAttributes } from "./wgsl-build.test-util.ts";
+import { afterDrawNodes, buildShader, uniformBuffers, upscalerRenderer, vertexAttributes } from "./wgsl-build.test-util.ts";
 
 stubBrowser();
 
@@ -112,6 +112,37 @@ describe("given a patched instanced mesh, whose graph reads the instance's scale
   it("when its graph reads the scale three times, then it reads as many inputs as when it reads it once: the instance matrix is one node", () => {
     const mesh = instanced(3, MANY, false);
     expect(attributesOf(mesh, 3, false, 3)).toBe(attributesOf(mesh, 3, false, 1));
+  });
+});
+
+describe("given an instanced mesh whose last frame's matrices the scene pass keeps", () => {
+  /** Draws `mesh` once through the nodes three runs after a draw of it: `built` are those of its build. */
+  const afterDraw = (built: unknown[], mesh: THREE.InstancedMesh, frame: NodeFrame): void => {
+    frame.object = mesh;
+    for (const node of built) Reflect.apply(Reflect.get(frame, "updateAfterNode"), frame, [node]);
+  };
+
+  /** How many times the mesh's matrices were copied over `frames` draws, its matrices marked changed before each draw in `changed`. */
+  const copiesOver = (frames: number, changed: readonly number[]): number => {
+    const mesh = instanced(3, MANY, false);
+    const built = afterDrawNodes(upscalerRenderer(), mesh, new MeshBasicNodeMaterial());
+    const frame = new NodeFrame();
+    const set = vi.spyOn(Float32Array.prototype, "set");
+    for (let drawn = 0; drawn < frames; drawn++) {
+      if (changed.includes(drawn)) mesh.instanceMatrix.needsUpdate = true;
+      afterDraw(built, mesh, frame);
+    }
+    const copies = set.mock.calls.filter(([source]) => source === mesh.instanceMatrix.array).length;
+    set.mockRestore();
+    return copies;
+  };
+
+  it("when its matrices do not change over ten draws, then they are copied once", () => {
+    expect(copiesOver(10, [])).toBe(1);
+  });
+
+  it("when its matrices change before the 4th and the 8th of ten draws, then they are copied once for each change and once at the start", () => {
+    expect(copiesOver(10, [3, 7])).toBe(3);
   });
 });
 
