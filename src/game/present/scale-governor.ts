@@ -148,8 +148,10 @@ export class ScaleGovernor {
 
   private dropped(fps: number, gpuBound: boolean): number | null {
     this.dropWindows++;
-    if (!gpuBound || (this.dropWindows === 1 && fps < this.droppedFps * (1 + PLATEAU_GAIN))) return this.giveUp();
-    if (fps >= this.watermark - this.dropBand()) {
+    const inBand = fps >= this.watermark - this.dropBand();
+    // A rate back inside the band is the burst ending (the lowered rung leaves the GPU idle on vsync): it counts toward the return, it is not the main thread's.
+    if ((!gpuBound && !inBand) || (this.dropWindows === 1 && fps < this.droppedFps * (1 + PLATEAU_GAIN))) return this.giveUp();
+    if (inBand) {
       if (this.dropWindows >= SUSTAIN_WINDOWS) return this.hold(fps);
       if (++this.backInside < RETURN_WINDOWS) return null;
       this.phase = "return";

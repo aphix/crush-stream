@@ -107,6 +107,8 @@ describe("given Auto holding on a watermark of 60", () => {
     const moves = drive(gov, 30, burst(4, gpuBound(60), gpuBound(36)));
     expect(rungs(moves), "rungs moved to").toBe("8,5");
     expect(moves[0]![0], "the drop comes within two windows (s)").toBeLessThan(2.5);
+    expect(moves[1]![0] - moves[0]![0], "the settled rung waits out RETURN_WINDOWS windows at the lowered rung, no undo after one (s)").toBeGreaterThan(4);
+    expect(moves[1]![0], "and returns within the burst's end, the step's settle and RETURN_WINDOWS windows (s)").toBeLessThan(8.5);
     expect(`${gov.level} ${gov.phase} ${gov.watermark === before}`).toBe("5 hold true");
   });
 
