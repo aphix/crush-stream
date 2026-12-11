@@ -62,6 +62,8 @@ class TyreVoice {
   /** Seconds the voice has been asked for nothing (negative: held in the graph for that long yet), and whether its mix still feeds the delay. */
   private silentS = 0;
   private joined = true;
+  /** The voice came back into the graph and has not been aimed since: its next `set` jumps its pitches. */
+  private rejoined = false;
   readonly squeal: GainNode;
   readonly band: BiquadFilterNode;
   readonly scrub: GainNode;
@@ -176,29 +178,36 @@ class TyreVoice {
     return !this.joined;
   }
 
-  /** Puts the voice back in the graph and keeps it there `holdS` s: its delay starts over, as for a new car. */
-  wake(holdS: number): void {
+  /** Puts the voice back in the graph and keeps it there `holdS` s: its delay starts over, as for a new car. True when it was out of the graph. */
+  wake(holdS: number): boolean {
     this.silentS = -holdS;
-    if (this.joined) return;
+    if (this.joined) return false;
     this.mix.connect(this.delay);
     this.joined = true;
     this.line.restart();
     this.delayCar = -1;
+    this.rejoined = true;
+    return true;
   }
 
-  /** Aims the voice's levels (0..1 each) and band centres at `now`, every pitch scaled by the slow-time `rate` (`slowRate`); `tick` is the seconds since the last aim. A voice out of the graph is not written. */
-  set(now: number, squeal: number, squealHzNow: number, scrub: number, scrubHz: number, road: number, roadHzNow: number, rate: number, tick: number): void {
-    if (this.parked(squeal === 0 && scrub === 0 && road === 0, tick)) return;
+  /** Aims the voice's levels (0..1 each) and band centres at `now`, every pitch scaled by the slow-time `rate` (`slowRate`); `tick` is the seconds since the last aim. A voice out of the graph is not written. Returns whether the voice has just come back into the graph: its pitches then jump to where they stand, since none was written while it was out. */
+  set(now: number, squeal: number, squealHzNow: number, scrub: number, scrubHz: number, road: number, roadHzNow: number, rate: number, tick: number): boolean {
+    if (this.parked(squeal === 0 && scrub === 0 && road === 0, tick)) return false;
+    const back = this.rejoined;
+    this.rejoined = false;
+    const tau = back ? 0 : HZ_TAU_S;
     this.squeal.gain.setTargetAtTime(squeal * TYRE.squealGain, now, TYRE.fadeTau);
-    this.band.frequency.setTargetAtTime(squealHzNow * rate, now, HZ_TAU_S);
+    this.band.frequency.setTargetAtTime(squealHzNow * rate, now, tau);
     this.scrub.gain.setTargetAtTime(scrub * SCRUB.gain, now, TYRE.fadeTau);
-    if (scrubHz > 0) this.scrubBand.frequency.setTargetAtTime(scrubHz * rate, now, HZ_TAU_S);
+    if (scrubHz > 0) this.scrubBand.frequency.setTargetAtTime(scrubHz * rate, now, tau);
     this.road.gain.setTargetAtTime(road * ROAD.gain, now, TYRE.fadeTau);
-    this.roadBand.frequency.setTargetAtTime(roadHzNow * rate, now, HZ_TAU_S);
-    if (rate === this.rate) return;
-    this.rate = rate;
-    for (let at = 0; at < this.loops.length; at++) this.loops[at]!.playbackRate.setTargetAtTime(this.loopRates[at]! * rate, now, HZ_TAU_S);
-    this.wobble?.frequency.setTargetAtTime(TYRE.wobbleHz * rate, now, HZ_TAU_S);
+    this.roadBand.frequency.setTargetAtTime(roadHzNow * rate, now, tau);
+    if (rate !== this.rate || back) {
+      this.rate = rate;
+      for (let at = 0; at < this.loops.length; at++) this.loops[at]!.playbackRate.setTargetAtTime(this.loopRates[at]! * rate, now, tau);
+      this.wobble?.frequency.setTargetAtTime(TYRE.wobbleHz * rate, now, tau);
+    }
+    return back;
   }
 }
 
@@ -251,14 +260,14 @@ export class TyreSound {
       this.car = priority;
       this.watch.reset();
     }
-    if (priority) {
-      const fall = this.watch.step(priority, dt);
-      if (fall > 0) this.thud(thudGain(fall));
-    }
+    let fall = 0;
+    if (priority) fall = this.watch.step(priority, dt);
     for (let v = 0; v < VOICES; v++) {
       const voice = this.voices[v]!;
       if (voice.car >= 0 && voice.car < cars.length) this.place(voice, cars[voice.car]!, firstPerson && cars[voice.car] === priority, camera);
     }
+    // After the voices are placed: a thud that wakes a parked voice places its delay from where the voice is now.
+    if (fall > 0) this.thud(thudGain(fall), camera.matrixWorld.elements);
     this.tickS += dt;
     if (this.tickS < TICK_S) return;
     const tick = this.tickS;
@@ -364,9 +373,11 @@ export class TyreSound {
       return;
     }
     const d = cars[c]!.drive;
-    voice.set(now, l.squeal[c]!, squealHz(d.slide, d.lock, d.spin), l.scrub[c]!, l.scrubHz[c]!, l.road[c]!, roadHz(l.roadSpeed[c]!), this.rate, tick);
+    const rejoined = voice.set(now, l.squeal[c]!, squealHz(d.slide, d.lock, d.spin), l.scrub[c]!, l.scrubHz[c]!, l.road[c]!, roadHz(l.roadSpeed[c]!), this.rate, tick);
     const at = voice.position;
     voice.delayTo(c, hypot3(at.x - eye[12]!, at.y - eye[13]!, at.z - eye[14]!), tick, now);
+    // A voice that has just come back was not placed this frame (it was out of the graph): its pan and distance gain are written now, ahead of its first sound.
+    if (rejoined) voice.hearFrom(this.ear, now);
   }
 
   /** The voice's place: on the listener when its car is the one seen from its cabin, else at the car's rear axle at the road. */
@@ -382,8 +393,8 @@ export class TyreSound {
     voice.hearFrom(this.ear, this.context.currentTime);
   }
 
-  /** A low sine sweeping down under a short dark noise burst (a few nodes per landing; landings are rare), at the focus voice's source. */
-  private thud(gain: number): void {
+  /** A low sine sweeping down under a short dark noise burst (a few nodes per landing; landings are rare), at the focus voice's source. `eye` is the camera's world matrix. */
+  private thud(gain: number, eye: ArrayLike<number>): void {
     const context = this.context;
     const voice = this.voices[0]!;
     const bus = voice.mix;
@@ -392,7 +403,12 @@ export class TyreSound {
     const bodyGain = context.createGain();
     const bodyS = TYRE.thudS / this.rate;
     // The thud rides the focus voice's mix: a voice that had left the graph for its silence comes back for the thud and its tail.
-    voice.wake(bodyS + IDLE_CUT_S);
+    if (voice.wake(bodyS + IDLE_CUT_S) && voice.car >= 0) {
+      // Its line starts over at the thud's own start, at the car's distance now, with its place current: the next tick must not jump the delay under the thud.
+      const at = voice.position;
+      voice.delayTo(voice.car, hypot3(at.x - eye[12]!, at.y - eye[13]!, at.z - eye[14]!), TICK_S, t);
+      voice.hearFrom(this.ear, t);
+    }
     body.frequency.setValueAtTime(TYRE.thudStartHz * this.rate, t);
     body.frequency.exponentialRampToValueAtTime(TYRE.thudEndHz * this.rate, t + bodyS);
     bodyGain.gain.setValueAtTime(gain, t);

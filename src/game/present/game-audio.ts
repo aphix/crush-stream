@@ -486,8 +486,7 @@ function bassBranch(context: AudioContext, from: AudioNode, into: AudioNode): vo
 export function masterChain(context: AudioContext): GainNode {
   const ceiling = context.createWaveShaper();
   ceiling.curve = ceilingCurve(4097);
-  // Unity under the knee: oversampling only moved the sound 4 ms late and, where the curve clips, changed aliasing by -50 dB at the hottest masters.
-  ceiling.oversample = "none";
+  ceiling.oversample = "4x";
   ceiling.connect(context.destination);
   const limiter = dynamics(context, MASTER_LIMITER);
   limiter.connect(ceiling);

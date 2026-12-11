@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import type * as THREE from "three";
+import * as THREE from "three";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { CLASSES } from "../vehicle/vehicle-classes.ts";
 import { distanceCutoff, farCutoff, PERSPECTIVES, perspectiveGains, SHIFT_CUT_S, SHIFT_PULSE_S, SHIFT_THUMP_AT, shiftStrength } from "./motor-layers.ts";
-import { MotorSound } from "./motor-sound.ts";
+import { MotorSound, REF_DISTANCE, ROLLOFF_FACTOR } from "./motor-sound.ts";
 import { channelGains } from "./motor-tone.ts";
 
 /** A camera at the origin; `update` reads only its world matrix. */
@@ -51,6 +51,27 @@ describe("given a car with a voice that drifts across the 70 m cutoff", () => {
     car.group.position.x = 69;
     sound.update(FRAME_S, [car], CAMERA, null, 1, false);
     expect(held()).toBe(0);
+  });
+});
+
+describe("given a voiced car 20 m to the camera's right", () => {
+  it("when the frame is updated, then its voice is panned hard right and given the inverse model's distance gain, both written at the clock", () => {
+    const { sound } = seatedSound();
+    const pan = new RecordedParam();
+    const gain = new RecordedParam();
+    Object.assign(sound, { context: { currentTime: 7 }, voices: [{ pan: { pan }, distance: { gain } }] });
+    sound["voiced"][0] = 0;
+    const camera = new THREE.PerspectiveCamera();
+    camera.updateMatrixWorld(true);
+    sound.update(FRAME_S, [carAt(20)], camera, null, 1, false);
+    expect(pan.calls, "one pan write").toHaveLength(1);
+    expect(pan.calls[0]!.kind, "a jump").toBe("set");
+    expect(pan.calls[0]!.value, "hard right").toBeCloseTo(1, 9);
+    expect(pan.calls[0]!.at, "at the clock").toBe(7);
+    expect(gain.calls, "one gain write").toHaveLength(1);
+    expect(gain.calls[0]!.kind, "a jump").toBe("set");
+    expect(gain.calls[0]!.value, "the inverse model at 20 m").toBeCloseTo(REF_DISTANCE / (REF_DISTANCE + ROLLOFF_FACTOR * (20 - REF_DISTANCE)), 9);
+    expect(gain.calls[0]!.at, "at the clock").toBe(7);
   });
 });
 

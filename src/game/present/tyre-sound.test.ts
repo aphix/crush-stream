@@ -27,9 +27,11 @@ function param(value = 0) {
       this.target = to;
     },
     target: value,
-    setTargetAtTime(to: number) {
+    setTargetAtTime(to: number, at = 0, tau = 0) {
       this.target = to;
+      this.targets.push([to, at, tau]);
     },
+    targets: [] as number[][],
     sets: [] as number[][],
     ramps: [] as number[][],
     setValueAtTime(to: number, at: number) {
@@ -129,6 +131,9 @@ const aimedAt = (aimed: AudioParam): number => (aimed as unknown as { target: nu
 
 /** The sets (jumps) and ramps a delay `AudioParam` of the fake context was given, each as [value, time]. */
 const delayed = (aimed: AudioParam): { sets: number[][]; ramps: number[][] } => aimed as unknown as { sets: number[][]; ramps: number[][] };
+
+/** The targets an `AudioParam` of the fake context was aimed at, each as [value, time, time constant]. */
+const targeted = (aimed: AudioParam): number[][] => (aimed as unknown as { targets: number[][] }).targets;
 
 /** The levels voice `v` was last aimed at (gain targets), its scrub band (Hz) and the car it holds. */
 function voice(tyres: TyreSound, v: number) {
@@ -355,12 +360,60 @@ describe("given a car that is not the focus car", () => {
       const { tyres, run, joined } = silentRun();
       run(wheelsOf([ASPHALT]), 1);
       expect(joined(), "control: out of the graph").toBe(false);
-      tyres["thud"](0.5);
+      tyres["thud"](0.5, LISTENER_AT.matrixWorld.elements);
       expect(joined(), "the thud's own voice is in the graph").toBe(true);
       run(wheelsOf([ASPHALT]), TYRE.thudS);
       expect(joined(), "through the thud").toBe(true);
       run(wheelsOf([ASPHALT]), 1.5);
       expect(joined(), "out again after it").toBe(false);
+    });
+
+    it("when a landing thuds while it is out of the graph and the camera has moved since, then its delay is written once, at the thud, to the camera's distance now, and no later tick writes it again", () => {
+      const context = fakeContext();
+      const tyres = new TyreSound(context, node() as unknown as AudioNode, cars.length);
+      const camera = new THREE.PerspectiveCamera();
+      camera.updateMatrixWorld(true);
+      const run = (seconds: number): void => {
+        for (let t = 0; t < seconds; t += 1 / 30) tyres.frame(1 / 30, cars, cars[0]!, false, camera, wheelsOf([ASPHALT]), true);
+      };
+      run(1);
+      const first = tyres["voices"][0]!;
+      expect(edges.some(([from, to]) => from === first.mix && to === first.delay), "control: out of the graph").toBe(false);
+      const aimed = delayed(first.delay.delayTime);
+      const before = aimed.sets.length;
+      Object.assign(context, { currentTime: 3 });
+      camera.position.set(40, 1, 20);
+      camera.updateMatrixWorld(true);
+      tyres["thud"](0.5, camera.matrixWorld.elements);
+      expect(aimed.sets.length, "one write at the thud").toBe(before + 1);
+      const at = first.position;
+      expect(aimed.sets.at(-1)![1], "at the thud's own start").toBe(3);
+      expect(aimed.sets.at(-1)![0], "the camera's distance now").toBeCloseTo(Math.hypot(at.x - 40, at.y - 1, at.z - 20) / SPEED_OF_SOUND, 9);
+      Object.assign(context, { currentTime: 3.2 });
+      run(0.3);
+      expect(aimed.sets.length, "none after it").toBe(before + 1);
+      expect(aimed.ramps, "no ramp under the thud").toHaveLength(0);
+    });
+
+    it("when it rejoins at its first sound after slow time began while it was out of the graph, then its band centres, loop rates and wobble jump to the slow-time values at that time, and its pan and distance gain are written then too", () => {
+      const context = fakeContext();
+      const tyres = new TyreSound(context, node() as unknown as AudioNode, cars.length);
+      const camera = new THREE.PerspectiveCamera();
+      camera.updateMatrixWorld(true);
+      const frame = (wheels: Wheels, rate: number): void => tyres.frame(1 / 30, cars, cars[0]!, false, camera, wheels, true, rate);
+      for (let t = 0; t < 1; t += 1 / 30) frame(wheelsOf([ASPHALT]), 1);
+      const first = tyres["voices"][0]!;
+      expect(edges.some(([from, to]) => from === first.mix && to === first.delay), "control: out of the graph").toBe(false);
+      for (let t = 0; t < 0.5; t += 1 / 30) frame(wheelsOf([ASPHALT]), 0.25);
+      Object.assign(context, { currentTime: 4 });
+      frame(wheelsOf([four({ surface: "asphalt", slip: 1, speed: 0.3 })]), 0.25);
+      expect(edges.some(([from, to]) => from === first.mix && to === first.delay), "the squeal brought it back").toBe(true);
+      const slow = heardAtRates(0.25);
+      expect(firstMismatch(targeted(first.band.frequency).at(-1)!, [slow.squealHz, 4, 0]), "squeal band: slow-time pitch, a jump, at the rejoin").toBeUndefined();
+      expect(firstMismatch(targeted(first["loops"][0]!.playbackRate).at(-1)!, [0.25, 4, 0]), "a noise loop: a quarter of its speed, a jump, at the rejoin").toBeUndefined();
+      expect(firstMismatch(targeted(first["wobble"]!.frequency).at(-1)!, [TYRE.wobbleHz * 0.25, 4, 0]), "wobble: slow-time rate, a jump, at the rejoin").toBeUndefined();
+      expect(delayed(first.pan.pan).sets.at(-1)![1], "pan written at the rejoin").toBe(4);
+      expect(delayed(first.distance.gain).sets.at(-1)![1], "distance gain written at the rejoin").toBe(4);
     });
   });
 
