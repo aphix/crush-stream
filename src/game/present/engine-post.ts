@@ -17,7 +17,7 @@ export const FX_TIERS: readonly FxTier[] = ["off", "minimal", "low", "high", "ul
 type PostTier = Exclude<FxTier, "off" | "minimal">;
 
 /** The WebGPU post chain a tier runs: the plain tiers none, low its own, high and ultra the high chain. */
-export function postKindOf(tier: FxTier): PostKind {
+function postKindOf(tier: FxTier): PostKind {
   if (tier === "off" || tier === "minimal") return "none";
   return tier === "low" ? "low" : "high";
 }

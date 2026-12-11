@@ -3,7 +3,7 @@ import { PMREMGenerator, type WebGPURenderer } from "three/webgpu";
 import { equirectOf, loadHdrPixels, STUDIO_ENV_URL } from "./look-env.ts";
 
 /** The part of three's WebGPU PMREM generator the studio environment needs. */
-type Prefilter = Pick<PMREMGenerator, "fromEquirectangular" | "dispose">;
+type Prefilter = { fromEquirectangular(equirect: THREE.Texture): { texture: THREE.Texture }; dispose(): void };
 
 /**
  * The studio environment as `loadHdrEnv` makes it for WebGL (same file, same pixels, same equirect), prefiltered by three's WebGPU PMREM generator into

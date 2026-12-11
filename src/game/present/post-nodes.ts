@@ -43,12 +43,12 @@ const prefilter = Fn(({ input, threshold }: { input: Node<"vec4">; threshold: No
 /** What the chain is built from: the frame's colour (upscaled or not), the render-resolution scene to take bloom and the boost's taps from, and the strengths. */
 type PostInputs = { colour: Node<"vec4">; scene: TextureNode; kind: Exclude<PostKind, "none">; drive: PostDrive };
 
-/** The composite as TSL: radial blur (high), chromatic punch, bloom, flash, the renderer's tone mapping and sRGB, the grade, the vignette, letterbox and blue-noise grain. Returns the display-space frame. */
-export function composeFrame({ colour, scene, kind, drive }: PostInputs, toneMapping: THREE.ToneMapping, outputColorSpace: string): { output: Node<"vec4">; dispose(): void } {
-  const bloomNode = bloom(scene, 1, 0, POST_LOOK.threshold);
-  bloomNode.highPassFn = prefilter;
-  bloomNode.setResolutionScale(POST_LOOK.firstMipShare[kind]);
-  const strengths = {
+/** The composite's strengths as float nodes, one for each number `PostFX.render` writes into `drive`. */
+type PostStrengths = Record<"bloom" | "vignette" | "saturation" | "contrast" | "grade" | "grain" | "flash" | "punch" | "radial" | "letterbox" | "phase", UniformNode<"float">>;
+
+/** The strengths of `drive` as nodes that read it whenever the pipeline renders. */
+export function postStrengths(drive: PostDrive): PostStrengths {
+  return {
     bloom: driven(() => drive.bloom),
     vignette: driven(() => drive.vignette),
     saturation: driven(() => drive.saturation),
@@ -61,40 +61,49 @@ export function composeFrame({ colour, scene, kind, drive }: PostInputs, toneMap
     letterbox: driven(() => drive.letterbox),
     phase: driven(() => drive.phase),
   };
+}
+
+/** The composite as TSL: radial blur (high), chromatic punch, bloom, flash, the renderer's tone mapping and sRGB, the grade, the vignette, letterbox and blue-noise grain. Returns the display-space frame. */
+export function composeFrame({ colour, scene, kind, drive }: PostInputs, toneMapping: THREE.ToneMapping, outputColorSpace: string): { output: Node<"vec4">; dispose(): void } {
+  const bloomNode = bloom(scene, 1, 0, POST_LOOK.threshold);
+  bloomNode.highPassFn = prefilter;
+  bloomNode.setResolutionScale(POST_LOOK.firstMipShare[kind]);
+  const strengths = postStrengths(drive);
   const center = uniform(drive.center);
   const position = uv();
   const noiseTable = texture(BLUE_NOISE);
   const grid = ivec2(screenCoordinate.xy.floor().mod(BLUE_NOISE_SIZE));
   const noise = fract(noiseTable.load(grid).r.add(NOISE_HALF_STEP).add(strengths.phase));
 
-  const hdr = colour.rgb.toVar("hdr");
   const taps = POST_LOOK.zoomTaps[kind];
-  if (taps > 0) {
-    If(strengths.radial.greaterThan(0), () => {
-      const away = position.sub(center);
-      const distance = length(away);
-      const along = away.mul(strengths.radial.mul(smoothstep(0, BOOST_ZOOM_FULL_RADIUS, distance)).div(max(distance, 1e-4).mul(taps)));
-      const sum = hdr.toVar("zoomSum");
-      for (let tap = 1; tap < taps; tap++) sum.addAssign(scene.sample(position.sub(along.mul(noise.negate().add(tap)))).rgb);
-      hdr.assign(sum.div(taps));
+  const frame = Fn(() => {
+    const hdr = colour.rgb.toVar("hdr");
+    if (taps > 0) {
+      If(strengths.radial.greaterThan(0), () => {
+        const away = position.sub(center);
+        const distance = length(away);
+        const along = away.mul(strengths.radial.mul(smoothstep(0, BOOST_ZOOM_FULL_RADIUS, distance)).div(max(distance, 1e-4).mul(taps)));
+        const sum = hdr.toVar("zoomSum");
+        for (let tap = 1; tap < taps; tap++) sum.addAssign(scene.sample(position.sub(along.mul(noise.negate().add(tap)))).rgb);
+        hdr.assign(sum.div(taps));
+      });
+    }
+    If(strengths.punch.greaterThan(0.001), () => {
+      const shift = position.sub(0.5).mul(strengths.punch).mul(PUNCH_SHIFT);
+      hdr.r.assign(scene.sample(position.add(shift)).r);
+      hdr.b.assign(scene.sample(position.sub(shift)).b);
     });
-  }
-  If(strengths.punch.greaterThan(0.001), () => {
-    const shift = position.sub(0.5).mul(strengths.punch).mul(PUNCH_SHIFT);
-    hdr.r.assign(scene.sample(position.add(shift)).r);
-    hdr.b.assign(scene.sample(position.sub(shift)).b);
+    const lit = hdr.add(bloomNode.rgb.mul(strengths.bloom)).mul(strengths.flash.add(1));
+    const display = renderOutput(vec4(lit, 1), toneMapping, outputColorSpace).rgb;
+    const luma = dot(display, vec3(...LUMA));
+    const saturated = mix(vec3(luma), display, strengths.saturation);
+    const tint = mix(vec3(...GRADE_COOL), vec3(...GRADE_WARM), smoothstep(GRADE_MID_LOW, GRADE_MID_HIGH, luma));
+    const graded = clamp(saturated.mul(mix(vec3(1), tint, strengths.grade)), 0, 1);
+    const curved = mix(graded, graded.mul(graded).mul(vec3(3).sub(graded.mul(2))), strengths.contrast);
+    const fromCentre = position.sub(0.5);
+    const vignette = clamp(dot(fromCentre, fromCentre).mul(strengths.vignette.add(strengths.punch.mul(0.9))).oneMinus(), 0, 1);
+    const bars = step(strengths.letterbox.mul(-LETTERBOX_HALF).add(0.5), fromCentre.y.abs()).oneMinus();
+    return vec4(curved.mul(vignette).mul(bars).add(noise.sub(0.5).mul(strengths.grain)), 1);
   });
-  const lit = hdr.add(bloomNode.rgb.mul(strengths.bloom)).mul(strengths.flash.add(1));
-
-  const display = renderOutput(vec4(lit, 1), toneMapping, outputColorSpace).rgb;
-  const luma = dot(display, vec3(...LUMA));
-  const saturated = mix(vec3(luma), display, strengths.saturation);
-  const tint = mix(vec3(...GRADE_COOL), vec3(...GRADE_WARM), smoothstep(GRADE_MID_LOW, GRADE_MID_HIGH, luma));
-  const graded = clamp(saturated.mul(mix(vec3(1), tint, strengths.grade)), 0, 1);
-  const curved = mix(graded, graded.mul(graded).mul(vec3(3).sub(graded.mul(2))), strengths.contrast);
-  const fromCentre = position.sub(0.5);
-  const vignette = clamp(dot(fromCentre, fromCentre).mul(strengths.vignette.add(strengths.punch.mul(0.9))).oneMinus(), 0, 1);
-  const bars = step(strengths.letterbox.mul(-LETTERBOX_HALF).add(0.5), fromCentre.y.abs()).oneMinus();
-  const output = vec4(curved.mul(vignette).mul(bars).add(noise.sub(0.5).mul(strengths.grain)), 1);
-  return { output, dispose: () => bloomNode.dispose() };
+  return { output: frame(), dispose: () => bloomNode.dispose() };
 }

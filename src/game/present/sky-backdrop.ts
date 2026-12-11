@@ -21,8 +21,11 @@ const CLOUD_SCALE = 0.65;
 /** Clip-space depth the panel is drawn at, as a share of w: past every surface the far plane keeps. */
 export const FAR_DEPTH = 0.999999;
 
+/** The panel's program key and the name of its WebGPU patch. */
+const PROGRAM_KEY = "sky-backdrop";
+
 /** The panel's WebGPU form (`sky-nodes.ts`): the same vertex placement at infinity as nodes. */
-export const BACKDROP_NODE_PATCH = new NodePatch("sky-backdrop");
+export const BACKDROP_NODE_PATCH = new NodePatch(PROGRAM_KEY);
 
 export type Backdrop = NonNullable<TrackJson["environment"]["backdrop"]>;
 
@@ -73,7 +76,7 @@ export function backdropMesh(spec: Backdrop): THREE.Mesh {
         `vec4 mvPosition = vec4( mat3( viewMatrix ) * transformed, 1.0 );\ngl_Position = projectionMatrix * mvPosition;\ngl_Position.z = gl_Position.w * ${FAR_DEPTH};`,
       );
     },
-    key: () => "sky-backdrop",
+    key: () => PROGRAM_KEY,
     node: BACKDROP_NODE_PATCH,
   });
   const mesh = new THREE.Mesh(backdropGeometry(spec.bearing), mat);

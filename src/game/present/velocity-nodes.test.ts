@@ -1,0 +1,86 @@
+import { describe, expect, it } from "vitest";
+import * as THREE from "three";
+import { attribute, float, mrt, output, vec4 } from "three/tsl";
+import { MeshBasicNodeMaterial, RenderTarget, type Node, type WebGPURenderer } from "three/webgpu";
+import { element, stubBrowser } from "../engine/engine-headless.test-util.ts";
+import { budgetedVelocity, budgetVelocityAttributes, dropsPreviousFrame } from "./velocity-nodes.ts";
+import { buildShader, shaderRenderer, uniformBuffers, vertexAttributes } from "./wgsl-build.test-util.ts";
+
+stubBrowser();
+
+/** WebGPU's default `maxVertexAttributes`. */
+const VERTEX_ATTRIBUTE_LIMIT = 16;
+/** More instances than one uniform buffer holds matrices of (65536 B / 64 B): three binds their matrices as vertex attributes. */
+const MANY = 2000;
+
+/** An instanced mesh of `attributes` one-float attributes (the position among them), with an instance colour or none. */
+function instanced(attributes: number, instances: number, colour: boolean): THREE.InstancedMesh {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(9), 3));
+  for (let at = 1; at < attributes; at++) geometry.setAttribute(`extra${at}`, new THREE.BufferAttribute(new Float32Array(3), 1));
+  const mesh = new THREE.InstancedMesh(geometry, new THREE.MeshBasicMaterial(), instances);
+  if (colour) mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(instances * 3), 3);
+  return mesh;
+}
+
+/** A node material that reads every one of `attributes` of the geometry `instanced` makes, as the game's tagged materials read theirs. */
+function readingAll(attributes: number): MeshBasicNodeMaterial {
+  const material = new MeshBasicNodeMaterial();
+  let sum: Node<"float"> = float(0);
+  for (let at = 1; at < attributes; at++) sum = sum.add(attribute(`extra${at}`, "float"));
+  material.colorNode = vec4(sum, sum, sum, 1);
+  return material;
+}
+
+/** A renderer drawing into the upscaler's scene target (colour and velocity), with the velocity budget installed or not. */
+function velocityRenderer(budgeted: boolean): WebGPURenderer {
+  const renderer = shaderRenderer(element());
+  Reflect.set(renderer, "_renderTarget", new RenderTarget(4, 4, { count: 2 }));
+  renderer.setMRT(mrt({ output, velocity: budgetedVelocity() }));
+  if (budgeted) budgetVelocityAttributes(renderer);
+  return renderer;
+}
+
+function attributesOf(mesh: THREE.InstancedMesh, attributes: number, budgeted: boolean): number {
+  return vertexAttributes(buildShader(velocityRenderer(budgeted), mesh, readingAll(attributes)));
+}
+
+describe("given an instanced mesh whose own attributes and the velocity pass's previous-frame matrices pass the 16 vertex attributes WebGPU allows", () => {
+  const attributes = 9;
+
+  it("when it is built with the velocity pass and no budget, then it reads more than 16 attributes (the failure the budget answers)", () => {
+    expect(attributesOf(instanced(attributes, MANY, true), attributes, false)).toBeGreaterThan(VERTEX_ATTRIBUTE_LIMIT);
+  });
+
+  // mutation: sed -i '/Reflect.set(builder, "needsPreviousData", () => false);/d' src/game/present/velocity-nodes.ts
+  it("when it is built with the budget, then it reads at most 16 attributes, and four fewer than without it: last frame's matrices are left out", () => {
+    const mesh = instanced(attributes, MANY, true);
+    const without = attributesOf(mesh, attributes, false);
+    const budgeted = attributesOf(mesh, attributes, true);
+    expect(budgeted, "attributes").toBeLessThanOrEqual(VERTEX_ATTRIBUTE_LIMIT);
+    expect(without - budgeted, "the previous matrices' columns").toBe(4);
+  });
+});
+
+describe("given instanced meshes the budget has no reason to touch", () => {
+  // mutation: sed -i 's/  return own + 2 \* MATRIX_LOCATIONS > MAX_VERTEX_ATTRIBUTES;/  return own > 0;/' src/game/present/velocity-nodes.ts
+  it("when a mesh with seven attributes and an instance colour is built with the budget, then it reads as many attributes as without it: it still carries last frame's matrices", () => {
+    const mesh = instanced(7, MANY, true);
+    expect(dropsPreviousFrame(mesh), "dropped").toBe(false);
+    expect(attributesOf(mesh, 7, true), "attributes").toBe(attributesOf(mesh, 7, false));
+  });
+
+  // mutation: sed -i 's/  if (object.instanceMatrix.count \* MATRIX_BYTES <= UNIFORM_BINDING_BYTES) return false;//' src/game/present/velocity-nodes.ts
+  it("when a mesh of nine attributes has few enough instances for one uniform buffer, then it is not dropped: its matrices are no attributes, so it has room", () => {
+    const mesh = instanced(9, 100, true);
+    expect(dropsPreviousFrame(mesh), "dropped").toBe(false);
+    const shader = buildShader(velocityRenderer(true), mesh, readingAll(9));
+    expect(vertexAttributes(shader), "attributes").toBeLessThanOrEqual(VERTEX_ATTRIBUTE_LIMIT);
+    expect(uniformBuffers(shader.vertex), "uniform buffers of the vertex stage").toBeLessThanOrEqual(12);
+  });
+
+  // mutation: sed -i 's/  if (!(object instanceof THREE.InstancedMesh)) return false;/  if (object.type === "") return false;/' src/game/present/velocity-nodes.ts
+  it("when a plain mesh is asked, then it is not dropped", () => {
+    expect(dropsPreviousFrame(new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial()))).toBe(false);
+  });
+});

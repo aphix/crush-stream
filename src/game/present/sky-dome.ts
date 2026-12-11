@@ -122,8 +122,11 @@ const TIME_WRAP_S = 3600;
 /** Clip-space depth of the dome, as a share of w: past every surface the far plane keeps (the backdrop's, nearer, draws over it). */
 export const FAR_DEPTH = 0.9999995;
 
+/** The dome's mesh and WebGPU port name. */
+export const SKY_DOME_NAME = "sky-dome";
+
 /** The dome's WebGPU form (`sky-nodes.ts`): the same sky as nodes, reading this material's uniforms. */
-export const SKY_DOME_PORT = new ShaderPort("sky-dome");
+export const SKY_DOME_PORT = new ShaderPort(SKY_DOME_NAME);
 
 const VERT = /* glsl */ `
 varying vec3 vDir;
@@ -230,7 +233,7 @@ export class SkyDome {
       toneMapped: false,
     }), SKY_DOME_PORT);
     this.mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), this.mat);
-    this.mesh.name = "sky-dome";
+    this.mesh.name = SKY_DOME_NAME;
     // A unit sphere at the origin that the shader carries to the sky: never culled, never hit, last of the opaque draws.
     this.mesh.frustumCulled = false;
     this.mesh.raycast = () => {};

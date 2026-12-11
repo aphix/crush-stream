@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { sortByDrawClass } from "../present/draw-order.ts";
 import { GPU_POWER_PREFERENCE, pickRendererKind } from "../kernel/renderer-kind.ts";
 import type { bootWebGpu } from "../present/webgpu-boot.ts";
+import type { loadHdrEnvGpu } from "../present/look-env-gpu.ts";
 import type { GpuDevice, WebGpuBoot } from "../present/gpu-frame.ts";
 
 /**
@@ -81,6 +82,6 @@ export async function openWebGpu(canvas: HTMLCanvasElement, search: string): Pro
 
 /** The studio environment prefiltered by the WebGPU renderer's PMREM generator (`loadHdrEnvGpu`), loaded with the WebGPU code only for a page that asked for it. */
 export async function loadStudioEnvGpu(gpu: WebGpuBoot, stillWanted: () => boolean): Promise<THREE.Texture | null> {
-  const lazy = await import("../present/look-env-gpu.ts");
+  const lazy: { loadHdrEnvGpu: typeof loadHdrEnvGpu } = await import("../present/look-env-gpu.ts");
   return lazy.loadHdrEnvGpu(gpu.renderer, stillWanted);
 }

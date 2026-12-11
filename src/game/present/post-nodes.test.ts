@@ -1,0 +1,87 @@
+import { describe, expect, it } from "vitest";
+import * as THREE from "three";
+import { texture } from "three/tsl";
+import { NodeFrame, NodeMaterial, QuadMesh } from "three/webgpu";
+import { element, stubBrowser } from "../engine/engine-headless.test-util.ts";
+import { POST_LOOK } from "./engine-post.ts";
+import { PostDrive, type PostKind } from "./gpu-frame.ts";
+import { composeFrame, postStrengths } from "./post-nodes.ts";
+import { buildShader, shaderRenderer, uniformBuffers } from "./wgsl-build.test-util.ts";
+
+stubBrowser();
+
+/** The WebGPU allowance of uniform buffers a shader stage binds by default. */
+const UNIFORM_BUFFER_LIMIT = 12;
+/** ACES's first matrix constant, and the sRGB transfer's linear-segment slope: what the renderer's tone mapping and output encoding write. */
+const ACES_CONSTANT = "0.59719";
+const SRGB_BREAK = "0.0031308";
+
+/** The composite for `kind` built as a full-screen material over one stand-in scene texture, its fragment WGSL. */
+function compositeFragment(kind: Exclude<PostKind, "none">, toneMapping: THREE.ToneMapping = THREE.ACESFilmicToneMapping): { fragment: string; vertex: string } {
+  const scene = texture(new THREE.DataTexture(new Uint16Array(4), 1, 1, THREE.RGBAFormat, THREE.HalfFloatType));
+  const post = composeFrame({ colour: scene, scene, kind, drive: new PostDrive() }, toneMapping, THREE.SRGBColorSpace);
+  const material = new NodeMaterial();
+  material.fragmentNode = post.output;
+  const built = buildShader(shaderRenderer(element()), new QuadMesh(material), material);
+  post.dispose();
+  return built;
+}
+
+/** The lines that add one of the boost's taps to the blur. */
+const zoomTapsIn = (fragment: string): number => fragment.match(/zoomSum = \( zoomSum \+/g)?.length ?? 0;
+
+describe("given the post chain's strengths", () => {
+  // mutation: sed -i 's/vignette: driven(() => drive.vignette),/vignette: driven(() => drive.bloom),/' src/game/present/post-nodes.ts
+  it("when each of the drive's numbers is written and the pipeline updates the nodes, then every node holds its own number", () => {
+    const drive = new PostDrive();
+    const written = { bloom: 0.11, vignette: 0.23, saturation: 0.37, contrast: 0.41, grade: 0.53, grain: 0.67, flash: 0.71, punch: 0.83, radial: 0.97, letterbox: 0.13, phase: 0.29 };
+    Object.assign(drive, written);
+    const strengths = postStrengths(drive);
+    const frame = new NodeFrame();
+    const read = (name: keyof typeof written): number => {
+      strengths[name].update(frame);
+      return strengths[name].value;
+    };
+    for (const name of Object.keys(written) as (keyof typeof written)[]) expect(read(name), name).toBe(written[name]);
+  });
+
+  // mutation: sed -i 's/vignette: driven(() => drive.vignette),/vignette: driven(() => 0),/' src/game/present/post-nodes.ts
+  it("when a number changes after the pipeline was built, then the next update reads the new number", () => {
+    const drive = new PostDrive();
+    const strengths = postStrengths(drive);
+    const frame = new NodeFrame();
+    drive.vignette = 0.2;
+    strengths.vignette.update(frame);
+    drive.vignette = 0.55;
+    strengths.vignette.update(frame);
+    expect(strengths.vignette.value).toBe(0.55);
+  });
+});
+
+describe("given the composite built for each post tier", () => {
+  // mutation: sed -i 's/for (let tap = 1; tap < taps; tap++)/for (let tap = 1; tap < 2; tap++)/' src/game/present/post-nodes.ts
+  it("when the high tier's is written, then it takes the boost's zoom taps from the scene, one fewer than its tap count, and the low tier's takes none", () => {
+    expect(POST_LOOK.zoomTaps.high, "control: the high tier has a zoom").toBeGreaterThan(1);
+    expect(zoomTapsIn(compositeFragment("high").fragment), "high").toBe(POST_LOOK.zoomTaps.high - 1);
+    expect(zoomTapsIn(compositeFragment("low").fragment), "low").toBe(0);
+  });
+
+  // mutation: sed -i 's/renderOutput(vec4(lit, 1), toneMapping, outputColorSpace)/renderOutput(vec4(lit, 1), 0, outputColorSpace)/' src/game/present/post-nodes.ts
+  it("when it is written for ACES, then the tone mapping is in the shader, and with none it is not", () => {
+    expect(compositeFragment("high").fragment, "ACES").toContain(ACES_CONSTANT);
+    expect(compositeFragment("high", THREE.NoToneMapping).fragment, "control: no tone mapping").not.toContain(ACES_CONSTANT);
+  });
+
+  // mutation: sed -i 's/renderOutput(vec4(lit, 1), toneMapping, outputColorSpace)/renderOutput(vec4(lit, 1), toneMapping, "srgb-linear")/' src/game/present/post-nodes.ts
+  it("when it is written for sRGB output, then the output encoding is in the shader before the grade", () => {
+    expect(compositeFragment("low").fragment).toContain(SRGB_BREAK);
+  });
+
+  it("when its uniform buffers are counted, then each stage stays within what WebGPU allows by default, on both tiers", () => {
+    for (const kind of ["low", "high"] as const) {
+      const built = compositeFragment(kind);
+      expect(uniformBuffers(built.fragment), `${kind}: fragment`).toBeLessThanOrEqual(UNIFORM_BUFFER_LIMIT);
+      expect(uniformBuffers(built.vertex), `${kind}: vertex`).toBeLessThanOrEqual(UNIFORM_BUFFER_LIMIT);
+    }
+  });
+});

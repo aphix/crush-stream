@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { acos, asin, atan, abs, cameraProjectionMatrix, cameraViewMatrix, clamp, dFdx, dFdy, dot, float, floor, Fn, fract, fwidth, If, ivec2, length, max, mix, normalize, positionGeometry, pow, reference, select, sin, smoothstep, sqrt, step, texture, uint, uvec2, vec2, vec3, vec4, vertexStage } from "three/tsl";
 import { NodeMaterial, type Node, type TextureNode } from "three/webgpu";
 import { BACKDROP_NODE_PATCH, FAR_DEPTH as BACKDROP_FAR_DEPTH } from "./sky-backdrop.ts";
-import { FAR_DEPTH, MID_ELEVATION, SKY_DOME_PORT } from "./sky-dome.ts";
+import { FAR_DEPTH, MID_ELEVATION, SKY_DOME_NAME, SKY_DOME_PORT } from "./sky-dome.ts";
 import { CLOUD_DRIFT, CLOUD_SCALE, STAR_CELLS, SUN_DISC, SUN_GLOW, SUN_RADIUS } from "./sky-procedural.ts";
 
 const TURN = 2 * Math.PI;
@@ -156,22 +156,25 @@ function skyDomeMaterial(source: THREE.ShaderMaterial): NodeMaterial {
     const wanted = held instanceof THREE.Texture ? held : placeholder;
     if (map.value !== wanted) map.value = wanted;
   });
-  const d = normalize(vertexStage(positionGeometry));
-  const el = asin(clamp(d.y, -1, 1));
-  const sky = vec3(0).toVar("sky");
-  If(u.procedural.greaterThan(0.5), () => {
-    sky.assign(proceduralSky(u, d, el));
-  })
-    .ElseIf(u.textured.greaterThan(0.5), () => {
-      sky.assign(strip(u, map, d, el));
+  const fragment = Fn(() => {
+    const d = normalize(vertexStage(positionGeometry));
+    const el = asin(clamp(d.y, -1, 1));
+    const sky = vec3(0).toVar();
+    If(u.procedural.greaterThan(0.5), () => {
+      sky.assign(proceduralSky(u, d, el));
     })
-    .Else(() => {
-      sky.assign(gradient(u, el));
-    });
+      .ElseIf(u.textured.greaterThan(0.5), () => {
+        sky.assign(strip(u, map, d, el));
+      })
+      .Else(() => {
+        sky.assign(gradient(u, el));
+      });
+    return vec4(mix(u.haze, sky, smoothstep(0, u.hazeTop, el)), 1);
+  });
   const material = new NodeMaterial();
-  material.name = "sky-dome";
+  material.name = SKY_DOME_NAME;
   material.vertexNode = atInfinity(FAR_DEPTH);
-  material.fragmentNode = vec4(mix(u.haze, sky, smoothstep(0, u.hazeTop, el)), 1);
+  material.fragmentNode = fragment();
   material.depthWrite = false;
   material.side = source.side;
   material.fog = false;
