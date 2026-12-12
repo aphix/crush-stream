@@ -76,7 +76,7 @@ export interface BenchParts {
   /** The race's sky: the bytes of the picture it holds (0 until the strip is in, and for no sky). */
   sky: Pick<SkyDome, "textureBytes" | "drawn">;
   /** The player's quality knobs: what the card records, and the bench's A/B arms set then put back. */
-  quality: Pick<PlayerQuality, "draw" | "scale" | "shadow" | "pinnedKnobs" | "picks" | "restore">;
+  quality: Pick<PlayerQuality, "draw" | "scale" | "shadow" | "pinnedKnobs" | "picks" | "restore" | "pixelRatio">;
 }
 
 /** The smallest step `performance.now()` takes over a 25 ms spin (ms): the browser's timer resolution as this page sees it. */
@@ -539,6 +539,7 @@ export function settingsOf(parts: BenchParts, hud: Record<string, unknown>, top:
     quality: { draw: parts.quality.draw, scale: parts.quality.scale, shadow: parts.quality.shadow, pinned: parts.quality.pinnedKnobs },
     scenery: parts.race.scenery,
     pixelRatio: renderer.getPixelRatio(),
+    sceneScale: parts.quality.pixelRatio,
     deviceRatio: Math.round(devicePixelRatio * 1000) / 1000,
     canvas: `${size.width}x${size.height}`,
     antialias: webgl?.getContext().getContextAttributes()?.antialias === true || sceneSamples(parts.cine.tier, devicePixelRatio, parts.cine.marks.phone) > 0,

@@ -81,7 +81,10 @@ export interface BenchSettings {
   hatching: number | null;
   rimLight: number | null;
   shadows: { enabled: boolean; type: string; map: string; casters: number };
+  /** The canvas's pixel ratio. */
   pixelRatio: number;
+  /** The scale the scene was drawn at (`PlayerQuality.pixelRatio`): under the canvas's ratio only on WebGPU, where the upscaler rebuilt it. Absent on an older card. */
+  sceneScale?: number;
   deviceRatio: number;
   canvas: string;
   antialias: boolean;
@@ -234,10 +237,12 @@ export interface PhaseSeconds {
   workPerSimS: Record<string, number[]>;
 }
 
-/** The options a bench loop's run was started with (the chooser: Loop, Epicenter, Ultra), carried on every card and submission of the run. */
+/** The options a bench loop's run was started with (the chooser: Loop, Epicenter, Whole too, Ultra), carried on every card and submission of the run. */
 export interface RunOptions {
   loop: boolean;
   epi: boolean;
+  /** Every map also ran whole beside its epicenter arm (extended only); absent on a card from before the toggle, whose extended runs always did. */
+  whole?: boolean;
   ultra: boolean;
 }
 
@@ -574,7 +579,7 @@ export function describeBench(r: BenchResult): string[] {
   const tiers = Object.entries(r.tierPct).sort((a, b) => b[1] - a[1]).map(([t, p]) => `${t} ${Math.round(p)} %`).join(", ");
   return [
     `CRUSH BENCH  ${r.course}  ${r.cars} cars  epicenter ${s.epicenter ? "ON" : "off"}  ${r.run.extended ? EXTENDED_QUERY : "quick"}${r.run.staged ? ", staged crash" : ""}  ${f1(r.wallS)} s  ${r.frames} frames  (${d.browser})  [${r.renderer === "webgpu" ? "WebGPU" : "WebGL"}]  build ${r.build}`,
-    ...(r.run.options ? [`run options: Loop ${r.run.options.loop ? "on" : "off"}, Epicenter ${r.run.options.epi ? "on" : "off"}, Ultra ${r.run.options.ultra ? "on" : "off"}`] : []),
+    ...(r.run.options ? [`run options: Loop ${r.run.options.loop ? "on" : "off"}, Epicenter ${r.run.options.epi ? "on" : "off"}${r.run.options.whole === undefined ? "" : `, Whole too ${r.run.options.whole ? "on" : "off"}`}, Ultra ${r.run.options.ultra ? "on" : "off"}`] : []),
     ...(r.strip ? stripLines(r.strip) : []),
     ...(r.labThrown !== null ? [labLine(r.labThrown)] : []),
     `${f1(r.fps)} FPS   1% low ${f1(r.frameStats.fpsLow1)}   0.1% low ${f1(r.frameStats.fpsLow01)}   by thirds ${r.fpsThirds.map(f1).join(" / ")}`,
@@ -596,7 +601,7 @@ export function describeBench(r: BenchResult): string[] {
     `fx tier: ${tiers}${s.fxAuto ? " (auto)" : ""}   post chain at the top tier: ${s.post}`,
     `detail: only the body drawn beyond ${Object.entries(r.detailPct).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} for ${Math.round(v)} %`).join(", ")} of the window`,
     `shadows ${s.shadows.enabled ? `${s.shadows.type} ${s.shadows.map}, ${s.shadows.casters} casters` : "off"}   pixel ratio ${s.pixelRatio} of device ${s.deviceRatio}, canvas ${s.canvas}, ${s.antialias ? "MSAA" : "no MSAA"}   fx density ${f1(s.fxDensity)}, cel ${s.celLook === null ? "auto" : f1(s.celLook)}, dots ${strengthOf(s.halftone)}, hatch ${strengthOf(s.hatching)}, rim ${strengthOf(s.rimLight)}   night ${s.night ? "on" : "off"}, wet ${s.wet ? "on" : "off"}, realism ${f1(s.realism)}, squash ${f1(s.squash)}, buckle ${f1(s.buckle)}, deform ${s.deformMode}, sky ${s.skyPin ?? s.sky} pinned by the bench (your setting ${s.skyPlayer}, put back after; ${s.skyDetail} on every tier), drawn ${windowSky(r.pageSeconds)}`,
-    ...(s.quality ? [`quality: draw ${s.quality.draw}, scale ${s.quality.scale}, shadows ${s.quality.shadow}${s.quality.pinned ? ` (the URL pinned ${s.quality.pinned})` : ""}`] : []),
+    ...(s.quality ? [`quality: draw ${s.quality.draw}, scale ${s.quality.scale}${s.sceneScale === undefined ? "" : ` (scene drawn at ${s.sceneScale}${s.sceneScale < s.pixelRatio ? `, upscaled to the canvas's ${s.pixelRatio}` : ""})`}, shadows ${s.quality.shadow}${s.quality.pinned ? ` (the URL pinned ${s.quality.pinned})` : ""}`] : []),
     s.depth === null
       ? "depth: not read under WebGPU (the depth probe is WebGL-only)"
       : `depth: ${s.depth.bits} bits (drawing buffer${s.depth.contextDepth ? "" : ", none requested"}), subpixel ${s.depth.subpixelBits} bits, fragment highp ${s.depth.fragmentHighFloat ? `${s.depth.fragmentHighFloat.precision} bits, range 2^${s.depth.fragmentHighFloat.rangeMin}..2^${s.depth.fragmentHighFloat.rangeMax}` : "not supported"}, camera near ${s.depth.near} far ${s.depth.far}, log depth ${s.depth.logarithmicDepthBuffer ? "on" : "off"}, ${describeDepthProbe(s.depth.probe)}`,

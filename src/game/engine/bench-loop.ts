@@ -270,9 +270,9 @@ export function autoReloadAsked(search: string): boolean {
   return new URLSearchParams(search).get(LOOP_QUERY.auto) === "1";
 }
 
-/** The options `run` was started with (the chooser's Loop, Epicenter, Ultra): its card's `run.options`. */
+/** The options `run` was started with (the chooser's Loop, Epicenter, Whole too, Ultra): its card's `run.options`. */
 export function optionsOf(run: BenchRun): RunOptions {
-  return { loop: run.keep, epi: run.epi, ultra: run.ultra };
+  return { loop: run.keep, epi: run.epi, whole: run.whole, ultra: run.ultra };
 }
 
 /**
@@ -281,7 +281,7 @@ export function optionsOf(run: BenchRun): RunOptions {
  */
 export function loopSettings(run: BenchRun, step: BenchStep) {
   const options = optionsOf(run);
-  return { session: run.session, loop: run.loop, step: step.id, "options.loop": options.loop, "options.epi": options.epi, "options.ultra": options.ultra };
+  return { session: run.session, loop: run.loop, step: step.id, "options.loop": options.loop, "options.epi": options.epi, "options.whole": options.whole, "options.ultra": options.ultra };
 }
 
 /** The loop's place on the bench card: its cycle count and the step in the cycle, e.g. `loop 2, step 1/3`. */

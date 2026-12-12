@@ -224,6 +224,12 @@ describe("given the bench result of a phone running the city course (the results
     expect(describeBench({ ...RESULT, renderer: "webgl" })[0]!, "a WebGL card").toMatch(/ {2}\[WebGL\] {2}build/);
     expect(describeBench(RESULT)[0]!, "a card with no renderer field").toMatch(/ {2}\[WebGL\] {2}build/);
   });
+
+  test("when a WebGPU run drew the scene at 0.5 on a 1.5 canvas with Whole too off, then the card says the run's options with Whole too, and the scene's scale and that the upscaler drew it", () => {
+    const card = describeBench({ ...RESULT, renderer: "webgpu", run: { ...RESULT.run, options: { loop: true, epi: true, whole: false, ultra: false } }, settings: { ...RESULT.settings, pixelRatio: 1.5, sceneScale: 0.5, quality: { draw: "auto", scale: "0.5", shadow: "auto", pinned: "" }, depth: null } });
+    expect(card.find((l) => l.startsWith("run options:")), "the options line").toBe("run options: Loop on, Epicenter on, Whole too off, Ultra off");
+    expect(card.find((l) => l.startsWith("quality:")), "the quality line").toBe("quality: draw auto, scale 0.5 (scene drawn at 0.5, upscaled to the canvas's 1.5), shadows auto");
+  });
 });
 
 describe("given the bench result of a run with the print looks and the rim light held on", () => {
