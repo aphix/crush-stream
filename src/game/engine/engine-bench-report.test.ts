@@ -230,6 +230,14 @@ describe("given the bench result of a phone running the city course (the results
     expect(card.find((l) => l.startsWith("run options:")), "the options line").toBe("run options: Loop on, Epicenter on, Whole too off, Ultra off");
     expect(card.find((l) => l.startsWith("quality:")), "the quality line").toBe("quality: draw auto, scale 0.5 (scene drawn at 0.5, upscaled to the canvas's 1.5), shadows auto");
   });
+
+  test("when an extended run measured every FX tier at render scales 0.5, 1 and 2, then the card has one line a cell, each naming its tier and scale", () => {
+    const cells = Object.fromEntries(["minimal", "low", "high"].flatMap((tier) => ["0.5", "1", "2"].map((scale) => [`${tier}@${scale}`, B(60, 3, 0)])));
+    const lines = describeBench({ ...RESULT, abFxScale: cells }).filter((l) => / at (0\.5|1|2) /.test(l));
+    expect(lines.length, "cells on the card").toBe(9);
+    expect(lines[0]!.startsWith("A/B fx × scale pinned: minimal at 0.5 "), lines[0]).toBe(true);
+    expect(lines[8]!.trimStart().startsWith("high at 2 "), lines[8]).toBe(true);
+  });
 });
 
 describe("given the bench result of a run with the print looks and the rim light held on", () => {

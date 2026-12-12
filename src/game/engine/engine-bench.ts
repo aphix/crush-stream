@@ -1,5 +1,5 @@
 import { FX_TIERS, type FxTier } from "../present/engine-post.ts";
-import type { QualityPicks } from "../present/player-quality.ts";
+import type { QualityPicks, RenderScale } from "../present/player-quality.ts";
 import { benchPlan, leaderAhead, type BenchPlan } from "./engine-bench-plan.ts";
 import { watchPage, type PageWatch } from "./engine-bench-page.ts";
 import { warmUp } from "./engine-bench-warm.ts";
@@ -288,6 +288,9 @@ async function replayTiers(engine: BenchEngine, parts: BenchParts, t: Tap, beat:
 /** What the bench writes its progress to (the card's status line). */
 type Ui = { set(text: string): void };
 
+/** The render scales the extended bench runs every FX tier at (never Auto): half, native and double. */
+const MATRIX_SCALES: readonly RenderScale[] = ["0.5", "1", "2"];
+
 /** What the extended bench runs after the window: the A/Bs and the replay of the run's own crash. */
 interface ExtendedTail {
   pace: Awaited<ReturnType<typeof alternate>>;
@@ -295,7 +298,8 @@ interface ExtendedTail {
   fx: Awaited<ReturnType<typeof alternate>>;
   sky: Awaited<ReturnType<typeof alternate>> | null;
   draw: Awaited<ReturnType<typeof alternate>>;
-  scale: Awaited<ReturnType<typeof alternate>>;
+  /** Every FX tier at each of `MATRIX_SCALES` (keys `<tier>@<scale>`), one block each. */
+  fxScale: Awaited<ReturnType<typeof alternate>>;
   shadow: Awaited<ReturnType<typeof alternate>>;
   time: Awaited<ReturnType<typeof alternate>> | null;
   replayRun: { bytes: number; arms: ReplayArm[]; clip: HighlightClip } | null;
@@ -337,7 +341,15 @@ async function extendedTail(engine: BenchEngine, parts: BenchParts, plan: BenchP
   await pinSky(engine, parts, t, beat, pin);
   // The quality A/Bs hold the window's tier too.
   const draw = await qualityAb(engine, parts, t, beat, page, ui, PHASE_AB_DRAW, QUALITY_QUERY.draw, { draw: "auto" }, { draw: "max" });
-  const scale = await qualityAb(engine, parts, t, beat, page, ui, PHASE_AB_SCALE, QUALITY_QUERY.scale, { scale: "auto" }, { scale: "2" });
+  // The render scale against every FX tier: each tier at 0.5, 1 and 2 (never Auto), one block a cell, the other knobs at the run's own; then the window's tier and the run's own scale back.
+  enterPhase(beat, page, PHASE_AB_SCALE);
+  const own = parts.quality.picks();
+  const fxScale = await alternate(engine, parts, t, beat, ui, "fx × scale", fxTiers.flatMap((tier) => MATRIX_SCALES.map((scale) => ({ key: `${tier}@${scale}`, set: () => {
+    engine.setFxTier(tier);
+    parts.quality.restore({ ...own, scale });
+  } }))), 1);
+  parts.quality.restore(own);
+  engine.setFxTier(top);
   const shadow = await qualityAb(engine, parts, t, beat, page, ui, PHASE_AB_SHADOW, QUALITY_QUERY.shadow, { shadow: "auto" }, { shadow: "max" });
   const time = await timeAb(engine, parts, plan, t, beat, page, ui);
   // What the run was like at its end is read now: the replay starts the race over.
@@ -356,7 +368,7 @@ async function extendedTail(engine: BenchEngine, parts: BenchParts, plan: BenchP
       replayWhy = err instanceof Error ? err.message : String(err);
     }
   }
-  return { pace, detail, fx, sky, draw, scale, shadow, time, replayRun, replayWhy, leaderEndM };
+  return { pace, detail, fx, sky, draw, fxScale, shadow, time, replayRun, replayWhy, leaderEndM };
 }
 
 /**
@@ -468,7 +480,7 @@ export async function runBench(engine: BenchEngine, hud: () => CrashHudState, se
     frameCounts: card.frameCounts,
     hitches: beat.hitches.table(),
     sweepHitches,
-    switches: tail && windowStart ? [{ stretch: PAGE_PHASES[PHASE_WINDOW], arm: "start", round: 1, ...windowStart }, ...tail.pace.switches, ...tail.detail.switches, ...tail.fx.switches, ...(tail.sky?.switches ?? []), ...tail.draw.switches, ...tail.scale.switches, ...tail.shadow.switches, ...(tail.time?.switches ?? [])] : [],
+    switches: tail && windowStart ? [{ stretch: PAGE_PHASES[PHASE_WINDOW], arm: "start", round: 1, ...windowStart }, ...tail.pace.switches, ...tail.detail.switches, ...tail.fx.switches, ...(tail.sky?.switches ?? []), ...tail.draw.switches, ...tail.fxScale.switches, ...tail.shadow.switches, ...(tail.time?.switches ?? [])] : [],
     strip: plan.strip ? { spec: plan.strip, body: plan.body, racers: plan.racers, leaderWindowM, leaderEndM } : null,
     labThrown: plan.lab ? w.thrown : null,
     settings,
@@ -477,7 +489,7 @@ export async function runBench(engine: BenchEngine, hud: () => CrashHudState, se
     abDetail: tail && blocksOf(tail.detail, gpu),
     abSky: abSky && { procedural: abSky[SKY_ARM.procedural]!, full: abSky[SKY_ARM.full]!, off: abSky[SKY_ARM.off]! },
     abDraw: tail && qualityBlocks(blocksOf(tail.draw, gpu)),
-    abScale: tail && qualityBlocks(blocksOf(tail.scale, gpu)),
+    abFxScale: tail && blocksOf(tail.fxScale, gpu),
     abShadow: tail && qualityBlocks(blocksOf(tail.shadow, gpu)),
     abTime: abTime && (Object.fromEntries(Object.keys(TIME_OF_DAY).map((key) => [key, abTime[key]!])) as NonNullable<BenchResult["abTime"]>),
     device,

@@ -368,9 +368,12 @@ export interface BenchResult {
   abDetail: Record<string, Block> | null;
   /** The sky pinned at the top tier the window ran: the procedural sky (absent on a card from before it was the default), the painted strip, then no sky (null: the Lab, which has no sky). */
   abSky: { procedural?: Block; full: Block; off: Block } | null;
-  /** The draw distance, render scale and shadows each alternated Auto / its top value at the window's tier, the others at the run's own (absent on an older card). */
+  /** The draw distance and shadows each alternated Auto / its top value at the window's tier, the others at the run's own (absent on an older card). */
   abDraw?: QualityBlocks | null;
+  /** Render scale Auto / 2 at the window's tier: an older card's; a newer one has `abFxScale`. */
   abScale?: QualityBlocks | null;
+  /** Every FX tier at render scales 0.5, 1 and 2 (keys `<tier>@<scale>`, never Auto), one block each, the other knobs at the run's own (absent on an older card). */
+  abFxScale?: Record<string, Block> | null;
   abShadow?: QualityBlocks | null;
   /** The race's time of day pinned (day, sunset, night) at the window's tier, run after the shadows A/B (null: the Lab, which has no race; absent on an older card). */
   abTime?: Record<TimeArm, Block> | null;
@@ -617,6 +620,7 @@ export function describeBench(r: BenchResult): string[] {
       ...(r.abSky ? skyArmLines(r.abSky) : []),
       ...(r.abDraw ? qualityArmLines("A/B draw distance pinned: ", r.abDraw) : []),
       ...(r.abScale ? qualityArmLines("A/B render scale pinned: ", r.abScale, "2") : []),
+      ...(r.abFxScale ? Object.entries(r.abFxScale).map(([key, block], i) => `${i ? "                       " : "A/B fx × scale pinned: "}${arm(key.replace("@", " at "), block)}`) : []),
       ...(r.abShadow ? qualityArmLines("A/B shadows pinned: ", r.abShadow) : []),
       ...(r.abTime ? timeArmLines(r.abTime) : []),
         ]
