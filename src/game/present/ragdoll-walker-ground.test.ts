@@ -44,7 +44,7 @@ describe("given the player's walker standing where the ground beneath him was bu
       const sys = await standing(null);
       sys["dolls"][WALKER]!.cur[0] = testCase.movedM;
       sys.update(FRAME, [], true, false, null);
-      expect(sys["walkerPatchX"]).toBe(testCase.expectedPatchX);
+      expect(sys["groundAt"][WALKER * 2]).toBe(testCase.expectedPatchX);
     });
   }
 });

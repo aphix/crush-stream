@@ -72,9 +72,9 @@ export abstract class RagdollStepper extends RagdollPool {
   /** The hits the skin gave since the audio last took them (`bodyHits` of them, `BODY_HIT_FLOATS` each): the skin's give is the hit's own record. */
   readonly bodyHitLog = new Float32Array(BODY_HIT_LOG * BODY_HIT_FLOATS);
   bodyHits = 0;
-  /** A thrown dummy (live, not the player's walker) is out. */
+  /** A thrown dummy (live, not the player's walker) is out and awake: one lying asleep needs no finer solver, which costs every walker's steps over a fifth more. */
   private thrownOut(): boolean {
-    for (const d of this.dolls) if (d.live && !d.driven) return true;
+    for (const d of this.dolls) if (d.live && !d.driven && !d.bodies[0]!.isSleeping()) return true;
     return false;
   }
 
