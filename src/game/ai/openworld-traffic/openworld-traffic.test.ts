@@ -1163,6 +1163,7 @@ describe("given a car of the traffic held still in its lane by a walker for long
     };
     runSeconds(field, traffic, clock, SETTLED_S);
     expect(towedAt, "control: not put away before it had stood").toBe(-1);
+    expect(field.cars[id]!.speed, "control: held still").toBeLessThan(0.3);
     runSeconds(field, traffic, clock, HELD_S - SETTLED_S);
     expect(towedAt, "crowd second it was put away").toBeGreaterThan(0);
   });

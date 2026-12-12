@@ -5,7 +5,8 @@ import { EVERYDAY_BODIES } from "../ai/openworld-traffic/traffic-constants.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { STYLE_CLASS } from "../vehicle/vehicle-classes.ts";
 import { setGround } from "../world/ground.ts";
-import type { CrashEngine } from "./engine.ts";
+import { INITIAL_HUD } from "../hud/hud-store.ts";
+import { CrashEngine } from "./engine.ts";
 import { bootEngine, runSeconds, stubBrowser } from "./engine-headless.test-util.ts";
 
 /** The seed the link pins (hex): the city of this run. */
@@ -17,12 +18,31 @@ const LONG_HISTORY_S = 30;
 const SKIPPED_TO_HOUR = 15;
 
 let engine: CrashEngine;
+/** How many times each car slot was built while the engine booted into the open world. */
+const bootBuilds = new Map<number, number>();
 
 beforeAll(async () => {
   stubBrowser();
   globalThis.location.hash = `#scene=openworld&seed=${SEED.toString(16)}`;
-  engine = await bootEngine({ device: "desktop" });
-  runSeconds(engine, 0.5);
+  const build = CrashEngine.prototype["buildCar"];
+  CrashEngine.prototype["buildCar"] = function (this: CrashEngine, ...args: Parameters<typeof build>) {
+    bootBuilds.set(args[0], (bootBuilds.get(args[0]) ?? 0) + 1);
+    return build.apply(this, args);
+  };
+  try {
+    engine = await bootEngine({ device: "desktop" });
+    runSeconds(engine, 0.5);
+  } finally {
+    CrashEngine.prototype["buildCar"] = build;
+  }
+});
+
+describe("given the engine booted into the open world", () => {
+  it("when its traffic grows the pool, then every car of an everyday body past the boot fleet was built once: as its slot's pick, not built and then rebuilt", () => {
+    const everyday = engine["live"]().flatMap((car, slot) => (EVERYDAY_BODIES.includes(car.style.id) && slot >= INITIAL_HUD.carCount ? [slot] : []));
+    expect(everyday.length, "control: pool cars past the boot fleet").toBeGreaterThan(4);
+    for (const slot of everyday) expect(bootBuilds.get(slot), `slot ${slot} (${engine["live"]()[slot]!.style.id}) builds`).toBe(1);
+  });
 });
 afterAll(() => {
   engine.dispose();
