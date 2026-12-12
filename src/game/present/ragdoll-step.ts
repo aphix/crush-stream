@@ -72,9 +72,9 @@ export abstract class RagdollStepper extends RagdollPool {
   /** The hits the skin gave since the audio last took them (`bodyHits` of them, `BODY_HIT_FLOATS` each): the skin's give is the hit's own record. */
   readonly bodyHitLog = new Float32Array(BODY_HIT_LOG * BODY_HIT_FLOATS);
   bodyHits = 0;
-  /** A thrown dummy (live, not the player's walker) is out. */
+  /** A thrown dummy (live, not the player's walker) is out and awake: one lying asleep needs no finer solver, which costs every walker's steps over a fifth more. */
   private thrownOut(): boolean {
-    for (const d of this.dolls) if (d.live && !d.driven) return true;
+    for (const d of this.dolls) if (d.live && !d.driven && !d.bodies[0]!.isSleeping()) return true;
     return false;
   }
 
@@ -173,12 +173,11 @@ export abstract class RagdollStepper extends RagdollPool {
     if (steps > 0) this.props.gate();
     if (steps > 0) this.meetWalkers(steps * step);
     if (steps > 0) for (let s = 0; s < this.dolls.length; s++) this.walkers[s]!.control(steps * step, this.untangle.carry, s * 3);
-    if (steps > 0) {
+    for (let j = 1; j <= steps; j++) {
+      // Per step: a lying dummy a car or prop wakes inside this frame's loop gets the finer solver from the next step on.
       const thrown = this.thrownOut();
       world.numSolverIterations = thrown ? THROWN_ITERATIONS : ITERATIONS;
       world.integrationParameters.numInternalPgsIterations = thrown ? THROWN_PASSES : INTERNAL_PASSES;
-    }
-    for (let j = 1; j <= steps; j++) {
       this.proxies.move(Math.min(1, (j * step - lead) / dt));
       this.loose.move(Math.min(1, (j * step - lead) / dt));
       this.ropes.move(Math.min(1, (j * step - lead) / dt));
