@@ -297,14 +297,16 @@ export class RaceSession {
       }
       c.stopped += dt;
       if (c.stopped <= this.bustTime) continue;
-      c.bustedAt = this.time;
-      c.wrongWay = false;
-      c.wrongFor = 0;
       c.draft = 0;
+      // The bench's race: no bust on the car's record (a busted player's camera would leave for the leader), only the crash's respawn.
       if (this.bustRespawns) {
+        c.stopped = 0;
         this.kill(i);
         continue;
       }
+      c.bustedAt = this.time;
+      c.wrongWay = false;
+      c.wrongFor = 0;
       if (!this.noReset) {
         c.status = "dnf";
         continue;

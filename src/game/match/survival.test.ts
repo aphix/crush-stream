@@ -58,10 +58,15 @@ describe("given one player car on the Havana track, busted when held under 20 km
     expect(race.cars[0]!.status).toBe("dnf");
   });
 
-  it("when the same bust happens in a race that respawns busted cars (the bench's), then the car is not a DNF but put back on the road and racing again, as a crashed car is", () => {
+  it("when the same bust happens in a race that respawns busted cars (the bench's), then the car is not a DNF nor marked busted but put back on the road and racing again, as a crashed car is", () => {
     const race = new RaceSession(track, [you], { laps: 3, noReset: false, bustRespawns: true });
-    const at = bustAfter(race, 5, 10, 40);
-    must(at !== null, "never busted");
+    toGreen(race);
+    let held = 0;
+    while (race.cars[0]!.status === "racing" && held < 40) {
+      race.step(DT, [pose(0, 420, 5)], [{ x: 0, z: 430 }]);
+      held += DT;
+    }
+    expect(held > BUST.time && held < BUST.time + 2 * DT, `put back after ${held.toFixed(3)} s held`).toBeTruthy();
     expect(race.cars[0]!.status, "right after the bust").toBe("respawning");
     let back = 0;
     while (race.cars[0]!.status !== "racing" && back < 10) {
@@ -69,6 +74,7 @@ describe("given one player car on the Havana track, busted when held under 20 km
       back += DT;
     }
     expect(race.cars[0]!.status, `still ${race.cars[0]!.status} ${back.toFixed(1)} s after the bust`).toBe("racing");
+    expect(race.cars[0]!.bustedAt, "never marked busted (the player's camera would leave for the leader)").toBe(null);
   });
 
   it("when the car is farther than 20 m from every cop, or moving at 20 km/h and over, then it is never busted", () => {
