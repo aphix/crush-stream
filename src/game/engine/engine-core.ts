@@ -239,6 +239,8 @@ export abstract class EngineCore {
   protected skipDay(_direction: 1 | -1): boolean {
     return false;
   }
+  /** A reset puts the open world's city back to its seed's start (clock, people, cars); nothing elsewhere. */
+  protected restartCity(): void {}
   /** The crowd's end of the crowd message (`NetGame.crowdLink`); null until the open world's crowd exists. */
   protected crowdLink(): CrowdLink | null {
     return null;
@@ -489,10 +491,14 @@ export abstract class EngineCore {
     return n;
   }
 
-  protected ensureCars(n: number): void {
+  /** The field is `n` cars; a car built now for slot `i` wears `bodyOf(i)` when that is not null, else the slot's own. */
+  protected ensureCars(n: number, bodyOf?: (i: number) => CarStyleId | null): void {
     const count = THREE.MathUtils.clamp(Math.round(n) || 1, 1, MAX_CARS);
     this.carCount = count;
-    while (this.cars.length < count) this.cars.push(this.buildCar(this.cars.length));
+    while (this.cars.length < count) {
+      const body = bodyOf?.(this.cars.length) ?? null;
+      this.cars.push(this.buildCar(this.cars.length, body === null ? undefined : { cls: STYLE_CLASS[body], style: body }));
+    }
     for (let i = 0; i < this.cars.length; i++) {
       this.cars[i]!.group.visible = i < count;
     }

@@ -136,14 +136,15 @@ export class FakeField {
   readonly seats = new Set<number>([0]);
   readonly ports: TrafficPorts = {
     cars: () => this.cars,
-    ensureCars: (count) => {
+    ensureCars: (count, bodyOf) => {
       while (this.cars.length < count) {
         const car = new KinematicCar();
-        car.style = { id: fleetStyle(this.cars.length) };
+        car.style = { id: bodyOf?.(this.cars.length) ?? fleetStyle(this.cars.length) };
         this.cars.push(car);
       }
     },
     setBody: (id, style) => {
+      if (this.cars[id]!.style.id === style) return;
       this.cars[id]!.style = { id: style };
       this.rebuilt.push(id);
     },

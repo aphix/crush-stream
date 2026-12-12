@@ -737,7 +737,7 @@ export class CrashEngine extends EngineGarage {
       },
       traffic: {
         cars: () => this.live(),
-        ensureCars: (count) => this.ensureCars(count),
+        ensureCars: (count, bodyOf) => this.ensureCars(count, bodyOf),
         seated: (id) => id === this.race.self || this.netSeats.has(id) || this.desk.table.takenMask(id) !== 0,
         place: (id, x, z, yaw, colour) => this.standTrafficCar(this.live()[id]!, x, z, yaw, colour),
         putAway: (id) => this.storeTrafficCar(this.live()[id]!, id),
@@ -837,6 +837,10 @@ export class CrashEngine extends EngineGarage {
 
   protected override skipDay(direction: 1 | -1): boolean {
     return this.showOpenWorld && this.openWorld.skipDay(direction);
+  }
+
+  protected override restartCity(): void {
+    if (this.showOpenWorld) this.openWorld.restart();
   }
 
   protected override cycleAutoSubject(dir: 1 | -1): boolean {

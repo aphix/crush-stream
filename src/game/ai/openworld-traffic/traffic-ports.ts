@@ -22,8 +22,8 @@ export type TrafficCar = {
 /** What traffic needs of the engine: the field's cars (index = car id) and a few things only it can do to one. */
 export type TrafficPorts = {
   cars(): readonly TrafficCar[];
-  /** Grows the field to at least `count` cars. */
-  ensureCars(count: number): void;
+  /** Grows the field to at least `count` cars; a new car of slot `id` is built as body `bodyOf(id)` (null: the slot's own). */
+  ensureCars(count: number, bodyOf?: (id: number) => CarStyleId | null): void;
   /** A human drives car `id` (this browser's player, or a peer). */
   seated(id: number): boolean;
   /** Stands car `id` on (x, z) facing `yaw`, repaired and at rest, drawn and simulated, in paint `colour` (sRGB; null: the car's own). */

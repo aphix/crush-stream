@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
+import { hash01 } from "../../kernel/scalar.ts";
 import { LAYOUT } from "../../world/openworld/openworld-constants.ts";
 import { openWorldGeometry } from "../../world/openworld/openworld-layout.ts";
 import { buildRoadNetwork, junctionIndex } from "../../world/openworld/openworld-roads.ts";
@@ -8,7 +9,7 @@ import { fleetStyle } from "../../scenes/fleet.ts";
 import { KERB_CANDIDATES } from "../../world/openworld/openworld-parking.ts";
 import { AMBULANCE } from "./ambulance.ts";
 import { PERSON_GAP } from "./traffic-constants.ts";
-import { AMBULANCE_COLOUR, AMBULANCE_DEPOT_METRES, AMBULANCE_LOAD_SECONDS, AMBULANCE_QUEUE, EVERYDAY_BODIES, KERB_JITTER_SIDE, KERB_KEEP, KERB_REACH } from "./traffic-constants.ts";
+import { AMBULANCE_COLOUR, AMBULANCE_DEPOT_METRES, AMBULANCE_LOAD_SECONDS, AMBULANCE_QUEUE, EVERYDAY_BODIES, KERB_JITTER_SIDE, KERB_KEEP, KERB_REACH, TRAFFIC_SEED } from "./traffic-constants.ts";
 import { LIGHT, lightState, SIGNAL_PHASE } from "./traffic-lights.ts";
 import { kerbSpotsNear, residentSpotAt } from "../../world/openworld/openworld-parking.ts";
 import { residentBody, residentColour, type ResidentCarPose } from "./traffic-look.ts";
@@ -1077,11 +1078,27 @@ describe("given a pool the engine built as the fleet's mix, a coupe and a monste
     }
   });
 
-  it("when a car already wears an everyday body, then it is kept, not rebuilt", () => {
+  it("when traffic starts on a pool the engine already built, then every car wears its slot's seeded pick whatever body it wore, and only a car wearing another body is rebuilt", () => {
+    const field = quietField();
+    field.ports.ensureCars(1 + fleet.movers + fleet.kerb);
+    makeTraffic(field, fleet);
+    const pick = (id: number): string => EVERYDAY_BODIES[Math.floor(hash01(id, TRAFFIC_SEED) * EVERYDAY_BODIES.length)]!;
+    let kept = 0;
+    for (let id = 1; id < field.cars.length; id++) {
+      if (patrolIds.includes(id)) continue;
+      expect(field.cars[id]!.style.id, `car ${id}'s body`).toBe(pick(id));
+      expect(field.rebuilt.includes(id), `car ${id} (fleet body ${fleetStyle(id)}) rebuilt`).toBe(fleetStyle(id) !== pick(id));
+      if (fleetStyle(id) === pick(id)) kept++;
+    }
+    expect(kept, "control: some car already wore its pick").toBeGreaterThan(0);
+  });
+
+  it("when traffic builds its pool itself, then each car is built as its slot's seeded pick and none is rebuilt", () => {
     const field = quietField();
     makeTraffic(field, fleet);
-    expect(field.rebuilt.length, "cars rebuilt").toBeGreaterThan(0);
-    for (const id of field.rebuilt) expect(EVERYDAY_BODIES, `car ${id}'s fleet body`).not.toContain(fleetStyle(id));
+    const pick = (id: number): string => EVERYDAY_BODIES[Math.floor(hash01(id, TRAFFIC_SEED) * EVERYDAY_BODIES.length)]!;
+    for (let id = 1; id < field.cars.length; id++) if (!patrolIds.includes(id)) expect(field.cars[id]!.style.id, `car ${id}'s body`).toBe(pick(id));
+    expect(field.rebuilt, "cars built twice").toHaveLength(0);
   });
 
   it("when the patrol cruisers are marked, then traffic leaves their bodies alone", () => {
@@ -1137,12 +1154,18 @@ describe("given a car of the traffic held still in its lane by a walker for long
 
   it("when no eye sees it and no player is near for 100 s, then the car is towed as before", () => {
     const { field, traffic, clock, id } = held(false);
-    const body = field.cars[id]!;
+    // Put away, the pool may stand it again at once as another trip's car, anywhere: the tow is the put-away itself.
+    let towedAt = -1;
+    const putAway = field.ports.putAway;
+    field.ports.putAway = (car) => {
+      if (car === id && towedAt < 0) towedAt = clock.seconds;
+      putAway(car);
+    };
     runSeconds(field, traffic, clock, SETTLED_S);
-    const at = { x: body.group.position.x, z: body.group.position.z };
+    expect(towedAt, "control: not put away before it had stood").toBe(-1);
+    expect(field.cars[id]!.speed, "control: held still").toBeLessThan(0.3);
     runSeconds(field, traffic, clock, HELD_S - SETTLED_S);
-    // Put away, the pool may stand it again at once as another trip's car: it is gone from where it was held either way.
-    expect(hypot2(body.group.position.x - at.x, body.group.position.z - at.z), "metres from where it was held").toBeGreaterThan(AHEAD_M);
+    expect(towedAt, "crowd second it was put away").toBeGreaterThan(0);
   });
 });
 
