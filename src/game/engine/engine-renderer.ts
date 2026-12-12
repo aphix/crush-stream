@@ -47,14 +47,22 @@ function isGpuApi(value: unknown): value is GpuApi {
   return typeof value === "object" && value !== null && "requestAdapter" in value && typeof value.requestAdapter === "function";
 }
 
-/** The adapter's name and a device with every feature it has, as three would ask for one; null where the browser has no WebGPU adapter or device. */
+/** Chrome on Windows ignores `powerPreference` and warns at every adapter request (crbug 369219127): there the GPU is the one Windows' Graphics settings give the browser. */
+function runsOnWindows(): boolean {
+  const hints: unknown = Reflect.get(navigator, "userAgentData");
+  const platform = typeof hints === "object" && hints !== null ? Reflect.get(hints, "platform") : undefined;
+  return String(platform ?? navigator.userAgent).includes("Windows");
+}
+
+/** The adapter's name and a device with every feature it has, as three would ask for one; null where the browser has no WebGPU adapter or device. The adapter's vendor, architecture and description are logged once, so a wrong GPU shows in the console. */
 async function requestGpuDevice(): Promise<GpuDevice | null> {
   const gpu: unknown = Reflect.get(navigator, "gpu");
   if (!isGpuApi(gpu)) return null;
   try {
-    const adapter = await gpu.requestAdapter({ powerPreference: GPU_POWER_PREFERENCE });
+    const adapter = await gpu.requestAdapter(runsOnWindows() ? {} : { powerPreference: GPU_POWER_PREFERENCE });
     if (adapter === null) return null;
     const { description, vendor, architecture } = adapter.info ?? {};
+    console.info(`WebGPU adapter: vendor "${vendor ?? ""}", architecture "${architecture ?? ""}", description "${description ?? ""}"`);
     const name = description || `${vendor ?? ""} ${architecture ?? ""}`.trim() || "WebGPU adapter";
     return { name, device: await adapter.requestDevice({ requiredFeatures: [...adapter.features] }) };
   } catch (err) {

@@ -121,6 +121,27 @@ for (const { name } of POOLS) {
       sys.reset();
       expect(drawn(sys)).toBe(0);
     });
+
+    // mutation: sed -i 's/    this.points.visible = live > 0;/    this.points.visible = true;/' src/game/present/engine-fx.ts
+    it("when nothing has been thrown, and after every dot of a shower has died, then the pool is not drawn; while the shower is up it is", () => {
+      const { sys, shower } = makePool(name, new THREE.Scene());
+      expect(sys["points"].visible, "nothing thrown").toBe(false);
+      shower();
+      run(sys, 0.2);
+      expect(alive(sys), "control: the shower is up").toBeGreaterThan(0);
+      expect(sys["points"].visible, "shower up").toBe(true);
+      run(sys, ALL_DEAD_S);
+      expect(alive(sys), "control: all dead").toBe(0);
+      expect(sys["points"].visible, "all dead").toBe(false);
+    });
+
+    it("when the pool is reset in mid-air, then it is not drawn", () => {
+      const { sys, shower } = makePool(name, new THREE.Scene());
+      shower();
+      run(sys, 0.2);
+      sys.reset();
+      expect(sys["points"].visible).toBe(false);
+    });
   });
 }
 
@@ -316,5 +337,68 @@ describe("given a debris burst in the air", () => {
     debris.update(STEP);
     expect(debris["mesh"].count, "instances drawn").toBe(PUFFS);
     assertFrontUpload(debris["mesh"].instanceMatrix, PUFFS * MATRIX_FLOATS, "matrix");
+  });
+});
+
+describe("given a debris pool", () => {
+  it("when nothing has burst, then it is not drawn, and once it has burst it is, and after a reset it is not", () => {
+    const debris = new DebrisSystem(new THREE.Scene());
+    expect(debris["mesh"].visible, "before any burst").toBe(false);
+    debris.burst(ORIGIN, UP, PUFFS);
+    expect(debris["mesh"].visible, "after a burst").toBe(true);
+    debris.reset();
+    expect(debris["mesh"].visible, "after a reset").toBe(false);
+  });
+});
+
+describe("given a spark pool with its motion streaks on", () => {
+  /** A spark pool with its motion streaks on, as a cinematic tier has it. */
+  function streakingSparks(): SparkSystem {
+    const sparks = new SparkSystem(new THREE.Scene());
+    sparks.streaked = true;
+    return sparks;
+  }
+
+  it("when no spark is alive, then neither the dots nor the streaks are drawn", () => {
+    const sparks = streakingSparks();
+    sparks.update(STEP);
+    expect(sparks["points"].visible, "dots").toBe(false);
+    expect(sparks["streaks"].visible, "streaks").toBe(false);
+  });
+
+  it("when a shower is in the air, then dots and streaks are drawn, a streak two vertices a spark", () => {
+    const sparks = streakingSparks();
+    sparks.poof(ORIGIN, UP, 48, 48);
+    run(sparks, 0.2);
+    const live = alive(sparks);
+    expect(live, "the shower is still up").toBeGreaterThan(0);
+    expect(sparks["points"].visible, "dots").toBe(true);
+    expect(sparks["streaks"].visible, "streaks").toBe(true);
+    expect(sparks["streakGeo"].drawRange.count, "streak vertices").toBe(live * 2);
+  });
+
+  it("when every spark has died and a second shower is thrown, then nothing is drawn between them and the second shower's streaks carry its sparks", () => {
+    const sparks = streakingSparks();
+    sparks.poof(ORIGIN, UP, 48, 48);
+    run(sparks, ALL_DEAD_S);
+    expect(sparks["points"].visible, "dots between showers").toBe(false);
+    expect(sparks["streaks"].visible, "streaks between showers").toBe(false);
+    sparks.poof(ORIGIN, UP, 24, 24);
+    run(sparks, 0.2);
+    const live = alive(sparks);
+    expect(live, "the second shower is up").toBeGreaterThan(0);
+    expect(sparks["streaks"].visible, "streaks of the second shower").toBe(true);
+    expect(sparks["streakGeo"].drawRange.count, "streak vertices of the second shower").toBe(live * 2);
+    expect(sparks["streakPos"].slice(0, 6).some((value) => value !== 0), "the first streak was packed").toBe(true);
+  });
+
+  it("when the streaks are switched off while sparks fly, then no streak is drawn and the dots are", () => {
+    const sparks = streakingSparks();
+    sparks.poof(ORIGIN, UP, 48, 48);
+    run(sparks, 0.1);
+    sparks.streaked = false;
+    run(sparks, 0.1);
+    expect(sparks["streaks"].visible, "streaks").toBe(false);
+    expect(sparks["points"].visible, "dots").toBe(true);
   });
 });

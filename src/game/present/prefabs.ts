@@ -117,8 +117,18 @@ function texture(c: HTMLCanvasElement, repeat: boolean): THREE.CanvasTexture {
   return tex;
 }
 
-/** 1 / mean linear colour of a canvas. */
+const gains = new WeakMap<HTMLCanvasElement, THREE.Color>();
+
+/** 1 / mean linear colour of a canvas, read back once per canvas (the canvases are drawn before they are measured and never again). */
 export function gainOf(c: HTMLCanvasElement): THREE.Color {
+  const known = gains.get(c);
+  if (known !== undefined) return known;
+  const gain = measureGain(c);
+  gains.set(c, gain);
+  return gain;
+}
+
+function measureGain(c: HTMLCanvasElement): THREE.Color {
   const lut = new Float32Array(256);
   const col = new THREE.Color();
   for (let i = 0; i < 256; i++) lut[i] = col.setRGB(i / 255, 0, 0, THREE.SRGBColorSpace).r;

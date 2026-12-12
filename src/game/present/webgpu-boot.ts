@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { bool, pass, vec4 } from "three/tsl";
 import { NodeMaterial, PMREMGenerator, PointsNodeMaterial, RenderPipeline, WebGPUBackend, WebGPURenderer, type Node } from "three/webgpu";
 import { upscale, type UpscalerNode } from "@pmndrs/upscaler";
-import { GPU_POWER_PREFERENCE, notYetOnWebGpu } from "../kernel/renderer-kind.ts";
+import { notYetOnWebGpu } from "../kernel/renderer-kind.ts";
 import { materialProperty } from "../vehicle/node-parts.ts";
 import { applyNodePatches, hasUnportedHook } from "../vehicle/material-seam.ts";
 import { GpuFrame, type DeviceLoss, type FramePipeline, type GpuDevice, type PostDrive, type PostKind, type WebGpuBoot } from "./gpu-frame.ts";
@@ -138,7 +138,7 @@ export function watchDeviceLoss(renderer: WebGPURenderer): (listener: (loss: Dev
  * three never falls back to a WebGL2 backend on this canvas (it would take the canvas's context); that it did not is asserted.
  */
 export async function bootWebGpu(canvas: HTMLCanvasElement, gpu: GpuDevice): Promise<WebGpuBoot> {
-  const renderer = new WebGPURenderer({ canvas, antialias: false, alpha: false, powerPreference: GPU_POWER_PREFERENCE, trackTimestamp: true, device: gpu.device });
+  const renderer = new WebGPURenderer({ canvas, antialias: false, alpha: false, trackTimestamp: true, device: gpu.device });
   await renderer.init();
   if (!(renderer.backend instanceof WebGPUBackend)) throw new Error("three chose a backend other than WebGPU's on a WebGPU device");
   renderer.setClearColor(CLEAR_COLOR, 1);
