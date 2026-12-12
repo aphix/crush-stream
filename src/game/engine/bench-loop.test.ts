@@ -5,6 +5,7 @@ import { parseTrack } from "../world/track-schema.ts";
 import { Track } from "../world/track.ts";
 import { TRACKS } from "../world/tracks/index.ts";
 import { benchPlan } from "./engine-bench-plan.ts";
+import { extendedPlanS } from "./bench-plan-time.ts";
 import { advance, asksOptions, autoReloadAsked, benchRouteSearch, BIGGEST_COURSE, cycleOf, DEFAULT_MAPS, driveLoop, entryHref, isBenchPage, loopProgress, loopSettings, MAP_CHOICES, newSession, optionsOf, parseRun, runFromPage, shareHashOf, startRun, stepHref, stepOf, ULTRA_AVAILABLE, withOptions, type BenchRun } from "./bench-loop.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { must } from "../kernel/must.test-util.ts";
@@ -629,26 +630,25 @@ describe("given the maps the chooser lists", () => {
 });
 
 describe("given the figure-8 bench", () => {
-  it("when its page is read, then it is the city bench's field (16 racers, 15 rivals, the 20 s warm-up) on the figure-8, whose laps cover more road than the city's nine", () => {
+  it("when its page is read, then it is the city bench's field (16 racers, 15 rivals, the 20 s warm-up) on the figure-8", () => {
     const plan = benchPlan("?bench=city&course=figure-8")!;
     must(plan.race?.type === "program", "a race program");
     const options = plan.race.options;
     must(options, "the program's options");
     expect(firstMismatch([plan.id, plan.racers, plan.warmS, options.trackId, options.aiCount], ["figure-8", 16, 20, "figure-8", 15])).toBeUndefined();
-    const length = (id: string): number => {
-      const raw = TRACKS.find((json) => parseTrack(json).id === id);
-      must(raw, `${id} is in TRACKS`);
-      return new Track(raw).length;
-    };
-    expect(options.laps! * length("figure-8"), "road the figure-8's race covers").toBeGreaterThan(9 * length("city"));
   });
 
-  it("when any bench page's race is read, then it runs 20 laps, and where police chase, a bust puts the car back on the road instead of out, so the field keeps racing to the page's last block", () => {
+  it("when any bench page's race is read, then at 60 m/s (past the strip winner's 55) its laps outlast a whole extended page with Ultra, at least 20, and where police chase a bust puts the car back on the road, so the field races to the page's last block", () => {
+    const pageS = extendedPlanS(true, 1, false);
     for (const search of ["?bench=strip", "?bench=city", "?bench=city&course=figure-8", "?bench=city&course=dam-spine", "?bench=city&course=national-mall"]) {
       const plan = benchPlan(search)!;
       must(plan.race?.type === "program" && plan.race.options, `${search}: a race program`);
       const options = plan.race.options;
-      expect(options.laps, `${search}: laps`).toBe(20);
+      const raw = plan.course ?? TRACKS.find((json) => parseTrack(json).id === plan.id);
+      must(raw, `${plan.id}'s course`);
+      const raceS = (options.laps! * new Track(raw).length) / 60;
+      expect(raceS, `${search}: ${options.laps} laps last ${raceS.toFixed(0)} s at 60 m/s against a ${pageS.toFixed(0)} s page`).toBeGreaterThan(pageS);
+      expect(options.laps, `${search}: laps`).toBeGreaterThanOrEqual(20);
       if (options.police) expect(options.bustRespawns, `${search}: busts respawn`).toBe(true);
     }
   });
