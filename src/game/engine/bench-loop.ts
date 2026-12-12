@@ -177,10 +177,10 @@ export function asksOptions(search: string): boolean {
   return new URLSearchParams(search).get(LOOP_QUERY.choose) === "1";
 }
 
-/** Where `/bench` points: with no params but the renderer (`?gpu=`), the entry (chooser first); with others, the strip unless they name a bench, running at once. */
+/** Where `/bench` points: with no params but the renderer (`?gpu=`), the entry (chooser first, Whole too off as the buttons open it); with others, the strip unless they name a bench, running at once. */
 export function benchRouteSearch(params: Readonly<Record<string, unknown>>): Record<string, unknown> {
   const entry = Object.keys(params).every((name) => name === GPU_PARAM);
-  return entry ? { [BENCH_QUERY]: BENCH_KIND.strip, [LOOP_QUERY.choose]: 1, ...params } : { [BENCH_QUERY]: BENCH_KIND.strip, ...params };
+  return entry ? { [BENCH_QUERY]: BENCH_KIND.strip, [LOOP_QUERY.choose]: 1, [LOOP_QUERY.whole]: 0, ...params } : { [BENCH_QUERY]: BENCH_KIND.strip, ...params };
 }
 
 /**

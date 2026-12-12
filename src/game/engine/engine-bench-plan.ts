@@ -10,12 +10,12 @@ import { CAMPAIGN } from "../world/tracks/index.ts";
 import { BENCH_STRIP_ID, SCENERY_ARM, TRACK_ID, type SceneryArm } from "../world/constants.ts";
 import { BENCH_KIND, BENCH_QUERY, COURSE_QUERY, EPI_QUERY, EXTENDED_QUERY, SCENERY_QUERY, STRIP_QUERY, ULTRA_QUERY } from "./constants.ts";
 
-/** Laps of a bench race; the figure-8 (403 m, the city's is 683 m) runs 16 so it covers more than the city's nine laps (6.1 km): at the AI's 15 m/s its race outlasts the extended bench's last block. */
-const BENCH_LAPS: Readonly<Record<string, number>> = { [TRACK_ID.figure8]: 16 };
+/** Laps of every bench race (the strip's too): enough that no race ends before the extended page's last block (its FX × scale matrix made a page longer than the strip's one 6 km lap and the city's nine). */
+const BENCH_LAPS = 20;
 
 /** The city bench's race on course `trackId`: its own field and rules as a program over the player's options, which it never touches. */
 export function benchRace(trackId: string): RaceCommand {
-  return { type: "program", options: { trackId, laps: BENCH_LAPS[trackId] ?? 9, aiCount: 15, police: true, bustRespawns: true, aggression: 1, aiDifficulty: AI_EVERY_SLICE, spectate: false, noReset: false } };
+  return { type: "program", options: { trackId, laps: BENCH_LAPS, aiCount: 15, police: true, bustRespawns: true, aggression: 1, aiDifficulty: AI_EVERY_SLICE, spectate: false, noReset: false } };
 }
 export const BENCH_RACE: RaceCommand = benchRace(TRACK_ID.city);
 
@@ -112,7 +112,7 @@ export function benchPlan(search: string): BenchPlan | null {
   const strip: StripSpec = { length, props: parseProps(q.get(STRIP_QUERY.props) ?? STRIP_DEFAULTS.props), traffic: parseTraffic(q.get(STRIP_QUERY.traffic) ?? STRIP_DEFAULTS.traffic) };
   return {
     id: BENCH_STRIP_ID,
-    race: { type: "program", options: { trackId: BENCH_STRIP_ID, laps: 1, aiCount: racers - 1, police: false, aggression: 0.5, aiDifficulty: AI_EVERY_SLICE, spectate: false, noReset: false } },
+    race: { type: "program", options: { trackId: BENCH_STRIP_ID, laps: BENCH_LAPS, aiCount: racers - 1, police: false, aggression: 0.5, aiDifficulty: AI_EVERY_SLICE, spectate: false, noReset: false } },
     course: stripCourse(strip),
     warmS: 8,
     racers,

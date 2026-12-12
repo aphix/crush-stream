@@ -589,11 +589,12 @@ describe("given the chooser before a new loop (Extended, Loop, Epicenter, Ultra)
     expect(stepOf(run).id).toBe("strip");
   });
 
-  it("when /bench is opened bare, then it points at the entry (the chooser); with params, at that bench page with them, no chooser", () => {
+  it("when /bench is opened bare, then it points at the entry (the chooser, Whole too off as the buttons open it); with params, at that bench page with them, no chooser", () => {
     const bare = benchRouteSearch({});
-    expect(Object.keys(bare), "bare: keys").toHaveLength(2);
+    expect(Object.keys(bare), "bare: keys").toHaveLength(3);
     expect(bare.bench, "bare: bench").toBe("strip");
     expect(bare.choose, "bare: choose").toBe(1);
+    expect(bare.whole, "bare: Whole too off").toBe(0);
     const extended = benchRouteSearch({ extended: 1 });
     expect(Object.keys(extended), "extended: keys").toHaveLength(2);
     expect(extended.bench, "extended: bench").toBe("strip");
