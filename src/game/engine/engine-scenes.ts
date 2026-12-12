@@ -386,6 +386,7 @@ export abstract class EngineScenes extends EngineMinigames {
     this.sceneSeed = this.pinnedSeed ?? Math.floor(Math.random() * 0x1000000);
     // Under the fade's black or not, every transition, loop and reset empties the last scene here, before the scene spawns its cars.
     this.clearScene();
+    this.restartCity();
     this.compactFxAt = 0;
     // Built on first entry, not at boot: its programs link with this switch (`queueWarm`), never in the boot warm-up.
     if (this.showRange && !this.rangeArt) {
