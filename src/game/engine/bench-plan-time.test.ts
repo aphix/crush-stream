@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BETWEEN_STEPS_S, extendedPlanS, planText, quickPlanS } from "./bench-plan-time.ts";
-import { QUICK } from "./bench-measure.ts";
+import { MATRIX_SCALES, QUICK } from "./bench-measure.ts";
 import { DEFAULT_MAPS, ULTRA_AVAILABLE } from "./bench-loop.ts";
 
 /** The bound the owner set for the default bench: a game's built-in benchmark, 2-4 minutes. */
@@ -8,13 +8,15 @@ const QUICK_BOUND_S = 240;
 /** One extended cycle as the owner's desktop loop took it on 2026-10-18 (build c83d90c9, eight pages, `.bench/durations.mjs`: 2542 s of page time, before the quality A/Bs): a page may not be longer than its share of that, but for what it adds. */
 const EXTENDED_BEFORE_S = 2542;
 const MEASURED_PAGES = 8;
-/** What the extended bench's three quality A/Bs and their three full-sweep stops add to a cycle of those eight pages, as planned: 8 pages × 3 knobs × 2 arms × 1 round (`BENCH.qualityCycles`) × (5 s block + 3.5 s typical settle) = 408 s, plus 3 stops × 3 s (`BENCH.sweepS`) = 9 s. */
-const QUALITY_ABS_S = 417;
+/** What the extended bench's two quality A/Bs (draw distance, shadows) and the three full-sweep stops add to a cycle of those eight pages, as planned: 8 pages × 2 knobs × 2 arms × 1 round (`BENCH.qualityCycles`) × (5 s block + 3.5 s typical settle) = 272 s, plus 3 stops × 3 s (`BENCH.sweepS`) = 9 s. */
+const QUALITY_ABS_S = 281;
 /** What the time-of-day A/B adds to a page, as planned: 3 arms × 1 round (`BENCH.timeCycles`) × (5 s block + 3.5 s typical settle), rounded up. */
 const TIME_AB_PER_PAGE_S = 26;
+/** What the FX × render scale matrix adds to a page, as planned: every FX tier at each scale, two blocks a cell (forward then back), 5 s block + 3.5 s typical settle each. */
+const matrixPerPageS = (ultra: boolean): number => (ultra && ULTRA_AVAILABLE ? 4 : 3) * MATRIX_SCALES.length * 2 * 8.5;
 const MAPS = DEFAULT_MAPS.length;
-/** The bound for a cycle of the default maps: the measured eight-page cycle's share per page, the quality A/Bs, and the time-of-day A/B on each page. */
-const EXTENDED_BOUND_S = ((EXTENDED_BEFORE_S + QUALITY_ABS_S) * 2 * MAPS) / MEASURED_PAGES + 2 * MAPS * TIME_AB_PER_PAGE_S;
+/** The bound for a cycle of `pages` pages: the measured eight-page cycle's share per page, the quality A/Bs, and the time-of-day A/B and the matrix on each page. */
+const extendedBoundS = (pages: number, ultra: boolean): number => ((EXTENDED_BEFORE_S + QUALITY_ABS_S) * pages) / MEASURED_PAGES + pages * (TIME_AB_PER_PAGE_S + matrixPerPageS(ultra));
 
 describe("given the planned lengths of the benches the start screen shows", () => {
   it("when the quick bench is planned, with or without Ultra, then it is under the 4 minute bound and longer than its measuring windows", () => {
@@ -34,10 +36,15 @@ describe("given the planned lengths of the benches the start screen shows", () =
     expect(quickPlanS(false) - pages - 5 * QUICK.sweepStopS).toBe((MAPS - 1) * BETWEEN_STEPS_S);
   });
 
-  it("when the extended bench is planned, then a cycle is no longer than the measured one it replaces, per page, plus its quality and time-of-day A/Bs, and much longer than the quick bench", () => {
+  it("when the extended bench is planned, a page a map under the epicenter or two with Whole too, then a cycle is no longer than the measured one it replaces, per page, plus its quality, time-of-day and FX × scale A/Bs, and much longer than the quick bench", () => {
     for (const ultra of [false, true]) {
-      expect(extendedPlanS(ultra), `${extendedPlanS(ultra)} s planned against ${EXTENDED_BOUND_S} s (${EXTENDED_BEFORE_S} s measured per ${MEASURED_PAGES} pages plus the quality and time A/Bs, ultra ${ultra})`).toBeLessThan(EXTENDED_BOUND_S);
-      expect(extendedPlanS(ultra), "the extended bench is the long one").toBeGreaterThan(5 * quickPlanS(ultra));
+      for (const whole of [false, true]) {
+        const pages = (whole ? 2 : 1) * MAPS;
+        const planned = extendedPlanS(ultra, MAPS, whole);
+        expect(planned, `${planned} s planned against ${extendedBoundS(pages, ultra)} s (${EXTENDED_BEFORE_S} s measured per ${MEASURED_PAGES} pages plus the A/Bs, ultra ${ultra}, whole ${whole})`).toBeLessThan(extendedBoundS(pages, ultra));
+        expect(planned, "the extended bench is the long one").toBeGreaterThan(5 * quickPlanS(ultra));
+      }
+      expect(extendedPlanS(ultra, MAPS, true), "Whole too runs each map twice").toBeGreaterThan(1.8 * extendedPlanS(ultra, MAPS, false));
     }
   });
 

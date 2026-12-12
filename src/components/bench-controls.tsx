@@ -25,8 +25,8 @@ export function BenchEntry() {
       <Button
         variant="ghost"
         className={BUTTON}
-        aria-label={`Extended benchmark: both arms of every map with the A/B blocks and the replay, ${planText(extendedPlanS(ULTRA_AVAILABLE))}`}
-        title={`The long benchmark: every map under both epicenter arms, with the FX, pacer, detail, sky and time-of-day A/Bs and the replay: ${planText(extendedPlanS(ULTRA_AVAILABLE))}`}
+        aria-label={`Extended benchmark: every map under the epicenter with the A/B blocks and the replay, ${planText(extendedPlanS(ULTRA_AVAILABLE))}`}
+        title={`The long benchmark: every map under the epicenter (Whole too in the chooser adds the whole arm), with the FX, pacer, detail, sky, time-of-day and FX × render scale A/Bs and the replay: ${planText(extendedPlanS(ULTRA_AVAILABLE))}`}
         onClick={() => startBenchLoop(true)}
       >
         Extended · {planText(extendedPlanS(ULTRA_AVAILABLE))}

@@ -1,4 +1,4 @@
-import { BENCH, QUICK } from "./bench-measure.ts";
+import { BENCH, MATRIX_SCALES, QUICK } from "./bench-measure.ts";
 import { REPLAY_SETTLE_S, REPLAY_TIER_S } from "./engine-bench-replay.ts";
 import { FX_TIERS } from "../present/engine-post.ts";
 import { FX_TIER_ULTRA } from "../present/constants.ts";
@@ -25,15 +25,16 @@ export function quickPlanS(ultra: boolean, mapCount = DEFAULT_MAPS.length): numb
   return sweep + pages + (mapCount - 1) * BETWEEN_STEPS_S;
 }
 
-/** The extended bench's planned length (s) for one cycle of two pages for each of `mapCount` maps (both epicenter arms): the first page's full sweep, every page's warm-up, window, the eight A/Bs and the replay. */
-export function extendedPlanS(ultra: boolean, mapCount = DEFAULT_MAPS.length): number {
+/** The extended bench's planned length (s) for one cycle of `mapCount` maps: one page a map under the epicenter, two with Whole too (`whole`, both arms); the first page's full sweep, every page's warm-up, window, the A/Bs and the replay. */
+export function extendedPlanS(ultra: boolean, mapCount = DEFAULT_MAPS.length, whole = false): number {
   const tiers = tiersOf(ultra);
   const arms = (count: number, rounds: number): number => count * rounds * (BENCH.blockS + SETTLE_TYPICAL_S);
-  const abs = arms(2, BENCH.paceCycles) + arms(3, BENCH.detailCycles) + arms(tiers, BENCH.fxCycles) + arms(3, BENCH.skyCycles) + 3 * arms(2, BENCH.qualityCycles) + arms(3, BENCH.timeCycles);
+  // The quality A/Bs: draw distance and shadows, two arms each; and the FX × scale matrix, every tier at each scale, two blocks a cell (forward then back).
+  const abs = arms(2, BENCH.paceCycles) + arms(3, BENCH.detailCycles) + arms(tiers, BENCH.fxCycles) + arms(3, BENCH.skyCycles) + 2 * arms(2, BENCH.qualityCycles) + arms(tiers * MATRIX_SCALES.length, 2) + arms(3, BENCH.timeCycles);
   const replay = REPLAY_FILING_S + tiers * (REPLAY_SETTLE_S + REPLAY_TIER_S);
   const page = QUICK.loadS + QUICK.countdownS + EXTENDED_WARM_S + SETTLE_TYPICAL_S + BENCH.measureS + abs + replay;
   const fullSweep = (tiers + 2 + 3 + 3 + 2 + 3) * BENCH.sweepS;
-  const pages = 2 * mapCount;
+  const pages = (whole ? 2 : 1) * mapCount;
   const shortSweeps = (pages - 1) * (tiers + 2) * BENCH.sweepShortS;
   return pages * page + fullSweep + shortSweeps + (pages - 1) * BETWEEN_STEPS_S;
 }

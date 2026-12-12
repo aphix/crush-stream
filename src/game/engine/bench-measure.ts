@@ -8,7 +8,7 @@ import { gpuRenderer } from "../present/auto-fx.ts";
 import type { GameRenderer } from "../present/game-renderer.ts";
 import type { DetailGovernor } from "../present/detail-governor.ts";
 import type { Cinematics } from "../present/engine-cine.ts";
-import type { PlayerQuality } from "../present/player-quality.ts";
+import type { PlayerQuality, RenderScale } from "../present/player-quality.ts";
 import { probeDepth } from "../present/depth-probe.ts";
 import { describePost, FX_TIERS, sceneSamples, type FxTier } from "../present/engine-post.ts";
 import type { DriverSeat } from "../vehicle/car-drive.ts";
@@ -31,6 +31,8 @@ import { PHASE, PHASE_COUNT, PHASE_NAMES, WORK, WORK_COUNT, WORK_NAMES } from ".
 
 /** The timings both benches share: the window, the A/B blocks (`qualityCycles`: each quality knob's Auto and Max arms, once each like the sky's; `timeCycles`: day, sunset and night, once each). The warm-up and the course are the plan's. */
 export const BENCH = { seed: 1, measureS: 30, blockS: 5, paceCycles: 2, fxCycles: 2, detailCycles: 2, skyCycles: 1, qualityCycles: 1, timeCycles: 1, skyWaitS: 10, sweepS: 3, sweepShortS: 1, sweepMinFrames: 60, sweepCapS: 8 } as const;
+/** The render scales the extended bench runs every FX tier at (never Auto): half, native and double. */
+export const MATRIX_SCALES: readonly RenderScale[] = ["0.5", "1", "2"];
 /** The key a rung's share of the window is kept under. */
 const rungKey = (level: number): string => `${DETAIL_LEVELS[level]?.far ?? "?"} m`;
 /** Samples kept: far above any display rate, so the window always fits. */
