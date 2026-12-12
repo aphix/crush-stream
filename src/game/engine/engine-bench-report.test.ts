@@ -189,7 +189,7 @@ describe("given the frame times and the sim's time per frame of a bench run", ()
 describe("given the bench result of a phone running the city course (the results card is written from it)", () => {
   test("when the card is written, then it leads with the build, fps, the sim's ms each second and sim speed, lists the settings (the depth buffer with the offset a ground layer needs to show over a coplanar one), both A/Bs and the steps cut short for a coming hit, marks a browser-masked GPU, shows the GPU timing when it can, and fits a 412 px tall phone screen", () => {
     const lines = describeBench(RESULT);
-    expect(lines[0]!).toMatch(/^CRUSH BENCH {2}city {2}22 cars.*\(Chrome 150\) {2}build 36b137f$/);
+    expect(lines[0]!).toMatch(/^CRUSH BENCH {2}city {2}22 cars.*\(Chrome 150\) {2}\[WebGL\] {2}build 36b137f$/);
     expect(lines[1]!).toMatch(/^90\.0 FPS {3}1% low 28\.6 {3}0\.1% low 11\.3 {3}by thirds 90\.0 \/ 90\.0 \/ 89\.0$/);
     expect(lines[2]).toBe("fps each second: 90 91 89 90");
     expect(lines[3]).toBe("sim ms each second: 212 230 640 205");
@@ -217,12 +217,12 @@ describe("given the bench result of a phone running the city course (the results
     expect(lines.length, `${lines.length} lines: the card scrolls on a 412 px tall phone screen at 11 px type`).toBeLessThanOrEqual(30);
   });
 
-  test("when the run was drawn by WebGPU, then the header names it and the depth line says the probe is not read; a WebGL card and one from before the field carry no such mark", () => {
+  test("when the run was drawn by WebGPU, then the header names it and the depth line says the probe is not read; a WebGL card, and one from before the field (every such run was WebGL), say WebGL", () => {
     const gpu = describeBench({ ...RESULT, renderer: "webgpu", settings: { ...RESULT.settings, depth: null } });
-    expect(gpu[0]!).toMatch(/\(Chrome 150\) \[WebGPU\] {2}build 36b137f$/);
+    expect(gpu[0]!).toMatch(/\(Chrome 150\) {2}\[WebGPU\] {2}build 36b137f$/);
     expect(gpu.filter((l) => l.startsWith("depth: ")), "one depth line").toEqual(["depth: not read under WebGPU (the depth probe is WebGL-only)"]);
-    expect(describeBench({ ...RESULT, renderer: "webgl" })[0]!.includes("WebGPU"), "a WebGL card").toBe(false);
-    expect(describeBench(RESULT)[0]!.includes("WebGPU"), "a card with no renderer field").toBe(false);
+    expect(describeBench({ ...RESULT, renderer: "webgl" })[0]!, "a WebGL card").toMatch(/ {2}\[WebGL\] {2}build/);
+    expect(describeBench(RESULT)[0]!, "a card with no renderer field").toMatch(/ {2}\[WebGL\] {2}build/);
   });
 });
 

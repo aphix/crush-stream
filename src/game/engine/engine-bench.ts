@@ -432,7 +432,8 @@ export async function runBench(engine: BenchEngine, hud: () => CrashHudState, se
   const { s, w, longTasks, frameStats, card } = await sample(engine, parts, t, beat, ui, plan.extended ? BENCH.measureS : QUICK.windowS);
   const leaderWindowM = leaderAhead(parts, plan);
   const top = topTier(s, parts.cine.tier);
-  const settings = { ...settingsOf(parts, hud() as unknown as Record<string, unknown>, top), skyPlayer: sky0, skyPin: pin };
+  // The run holds the tier (`holdAdaptive`): Auto picked nothing, so the card says so rather than echo the HUD's Auto.
+  const settings = { ...settingsOf(parts, hud() as unknown as Record<string, unknown>, top), fxAuto: false, skyPlayer: sky0, skyPin: pin };
   const summary = summarize(parts, plan, s, w, setupMs);
   const tail = plan.extended ? await extendedTail(engine, parts, plan, t, beat, page, ui, fxTiers, top, pin) : null;
   const leaderEndM = tail ? tail.leaderEndM : leaderWindowM;
