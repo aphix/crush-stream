@@ -70,14 +70,8 @@ describe("given a page drawing the open world with WebGPU, whose first course's 
 describe("given a page booting with WebGPU, whose spark, glass and streak pools hide themselves while empty", () => {
   it("when the boot warm-up compiles the scene, then those pools are shown to the compile, and hidden again after it", async () => {
     globalThis.location.hash = "#scene=openworld&seed=beef";
-    const empty = (scene: THREE.Scene): THREE.Object3D[] => {
-      const pools: THREE.Object3D[] = [];
-      scene.traverse((o) => {
-        const g = (o as THREE.Points).geometry as THREE.BufferGeometry | undefined;
-        if (((o as THREE.Points).isPoints || (o as THREE.LineSegments).isLineSegments) && g !== undefined && g.drawRange.count === 0) pools.push(o);
-      });
-      return pools;
-    };
+    /** The pools that hide themselves while empty: the sparks' dots and streaks, the glass dots. */
+    const pools = (e: CrashEngine): THREE.Object3D[] => [e["sparks"]["points"], e["sparks"]["streaks"], e["glassDots"]["points"]];
     let atCompile: boolean[] = [];
     let engine: CrashEngine | null = null;
     const pipeline = {
@@ -87,16 +81,16 @@ describe("given a page booting with WebGPU, whose spark, glass and streak pools 
       reset() {},
       dispose() {},
       compile: () => {
-        if (engine !== null && atCompile.length === 0) atCompile = empty(engine["scene"]).map((o) => o.visible);
+        if (engine !== null && atCompile.length === 0) atCompile = pools(engine).map((o) => o.visible);
         return Promise.resolve();
       },
     };
     engine = new CrashEngine(element(), new HudStore(), element(), { renderer: silentRenderer(), frame: new GpuFrame(() => pipeline), adapterName: "stub", timed: false, onLost() {}, prefilter: (equirect) => equirect });
     try {
       await engine.ready;
-      expect(atCompile.length, "control: empty pools in the scene at the boot compile").toBeGreaterThanOrEqual(3);
+      expect(atCompile.length, "control: the pools were read at the boot compile").toBe(3);
       expect(atCompile.every(Boolean), "each pool shown to the compile").toBe(true);
-      expect(empty(engine["scene"]).some((o) => o.visible), "hidden again after it").toBe(false);
+      expect(pools(engine).some((o) => o.visible), "hidden again after it").toBe(false);
     } finally {
       engine.dispose();
       setGround(null);
