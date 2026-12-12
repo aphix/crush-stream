@@ -148,10 +148,23 @@ export function withOptions(search: string, options: BenchOptions): string {
   return `?${q.toString()}`;
 }
 
-/** The Benchmark entry's page: the first map with no loop yet, marked to open on the chooser. */
+/** The params a bench address carries to every page it leads to (the entry, the chooser, each step, a reload onto a new build): the strip's shape, the quality arms, the scenery and the renderer. */
+const CARRIED_QUERY: readonly string[] = [...Object.values(STRIP_QUERY), ...Object.values(QUALITY_QUERY), SCENERY_QUERY, GPU_PARAM];
+
+/** `params`'s values for `names` (default: every carried param, `CARRIED_QUERY`) as `name=value` pairs. */
+function carried(params: URLSearchParams, names: readonly string[] = CARRIED_QUERY): string[] {
+  const out: string[] = [];
+  for (const name of names) {
+    const value = params.get(name);
+    if (value !== null) out.push(`${name}=${encodeURIComponent(value)}`);
+  }
+  return out;
+}
+
+/** The Benchmark entry's page: the first map with no loop yet, marked to open on the chooser, drawn by this page's renderer (`?gpu=`). */
 export function entryHref(href: string, extended: boolean): string {
   const url = new URL(href);
-  url.search = `?${MAP_CHOICES[0]!.query}${extended ? `&${LOOP_QUERY.extended}=1` : ""}&${LOOP_QUERY.choose}=1`;
+  url.search = `?${[MAP_CHOICES[0]!.query, ...(extended ? [`${LOOP_QUERY.extended}=1`] : []), `${LOOP_QUERY.choose}=1`, ...carried(url.searchParams, [GPU_PARAM])].join("&")}`;
   url.hash = "";
   return url.toString();
 }
@@ -161,9 +174,10 @@ export function asksOptions(search: string): boolean {
   return new URLSearchParams(search).get(LOOP_QUERY.choose) === "1";
 }
 
-/** Where `/bench` points: with no params, the entry (chooser first); with params, the strip unless they name a bench, running at once. */
+/** Where `/bench` points: with no params but the renderer (`?gpu=`), the entry (chooser first); with others, the strip unless they name a bench, running at once. */
 export function benchRouteSearch(params: Readonly<Record<string, unknown>>): Record<string, unknown> {
-  return Object.keys(params).length === 0 ? { [BENCH_QUERY]: BENCH_KIND.strip, [LOOP_QUERY.choose]: 1 } : { [BENCH_QUERY]: BENCH_KIND.strip, ...params };
+  const entry = Object.keys(params).every((name) => name === GPU_PARAM);
+  return entry ? { [BENCH_QUERY]: BENCH_KIND.strip, [LOOP_QUERY.choose]: 1, ...params } : { [BENCH_QUERY]: BENCH_KIND.strip, ...params };
 }
 
 /**
@@ -218,10 +232,7 @@ export function stepHref(href: string, run: BenchRun): string {
     [LOOP_QUERY.epi, run.epi],
   ] as const;
   const query = [stepOf(run).query, `${LOOP_QUERY.session}=${run.session}`, `${LOOP_QUERY.cycle}=${run.loop}`, `${LOOP_QUERY.step}=${run.step}`, `${LOOP_QUERY.maps}=${run.maps.join(",")}`];
-  for (const name of [...Object.values(STRIP_QUERY), ...Object.values(QUALITY_QUERY), SCENERY_QUERY, GPU_PARAM]) {
-    const value = url.searchParams.get(name);
-    if (value !== null) query.push(`${name}=${encodeURIComponent(value)}`);
-  }
+  query.push(...carried(url.searchParams));
   for (const [name, on] of flags) query.push(`${name}=${on ? 1 : 0}`);
   url.search = `?${query.join("&")}`;
   url.hash = "";

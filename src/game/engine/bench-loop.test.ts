@@ -227,6 +227,21 @@ describe("given a loop whose state is in the address of its bench page", () => {
     expect(next.searchParams.get("gpu"), "the next step's renderer").toBe("webgpu");
   });
 
+  it("when the Benchmark entry is opened from a WebGPU page, then the chooser's page asks for WebGPU, Start keeps it, and so does the loop's first step", () => {
+    const entry = entryHref(`${LOOP_BASE}?gpu=webgpu&seed=3#scene=race`, false);
+    expect(new URL(entry).searchParams.get("gpu"), "the chooser's page").toBe("webgpu");
+    const started = withOptions(new URL(entry).search, { keep: true, epi: true, ultra: false, extended: false, maps: DEFAULT_MAPS });
+    expect(new URLSearchParams(started).get("gpu"), "after Start").toBe("webgpu");
+    const first = runFromPage(started, "k3x9q2")!;
+    expect(new URL(stepHref(`${LOOP_BASE}${started}`, first)).searchParams.get("gpu"), "the first step").toBe("webgpu");
+  });
+
+  it("when /bench is opened with only gpu=webgpu, then it opens the chooser and keeps the renderer", () => {
+    const route = benchRouteSearch({ gpu: "webgpu" });
+    expect(route.choose, "the chooser").toBe(1);
+    expect(route.gpu, "the renderer").toBe("webgpu");
+  });
+
   const hrefCases = [
     { it: "the address has a share fragment and a leftover v", from: `${base}?v=old#seed=7`, run: { ...RUN, step: 4 }, expected: `${base}?bench=city&course=dam-spine&loop=k3x9q2&cycle=1&step=4&maps=strip,city,dam-spine,national-mall&keep=0&auto=0&loopultra=0&cycleultra=0&extended=1&loopepi=1` },
     {

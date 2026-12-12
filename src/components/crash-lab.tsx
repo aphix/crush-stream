@@ -72,11 +72,8 @@ export function CrashLab() {
         engine.start();
         setBooted(true);
         void engine.ready.finally(dismissBootLoader);
-        // `?bench=city` / `?bench=strip&…`: the phone-timing pages (engine-bench.ts), fetched only when asked for. They read GL state, so under WebGPU they do not run.
-        if (isBenchPage(window.location.search)) {
-          if (!engine.drawsWithWebGpu) void runBenchPage(engine, hudStore.get);
-          else console.warn("WebGPU path: the bench pages read GL state and are not ported; this page runs no bench");
-        }
+        // `?bench=city` / `?bench=strip&…`: the phone-timing pages (engine-bench.ts), fetched only when asked for; on either renderer (`?gpu=webgpu` stays on every page of the loop).
+        if (isBenchPage(window.location.search)) void runBenchPage(engine, hudStore.get);
       } catch (err) {
         const message = err instanceof Error ? err.stack ?? err.message : String(err);
         console.error("Crush Stream failed to start", err);
