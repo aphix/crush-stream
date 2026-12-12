@@ -41,4 +41,24 @@ describe("given a walker on the ground and a thrown dummy 8 m from him", () => {
     expect(thrown.bodies[0]!.isSleeping(), "control: he stayed asleep").toBe(true);
     expect(sys["world"]!.numSolverIterations).toBe(ITERATIONS);
   });
+
+  it("when the dummy lying asleep is woken by the first step of a frame, then the next step of that same frame runs on the finer solver", async () => {
+    const sys = await walkerAndThrownDummy();
+    sys.update(FRAME, [], true, false, null);
+    const thrown = sys["dolls"][THROWN_SLOT]!;
+    for (const body of thrown.bodies) body.sleep();
+    const world = sys["world"]!;
+    const untangle = sys["untangle"];
+    const step = untangle.step.bind(untangle);
+    const solverAtStep: number[] = [];
+    untangle.step = (w) => {
+      solverAtStep.push(world.numSolverIterations);
+      step(w);
+      if (solverAtStep.length === 1) thrown.bodies[0]!.wakeUp();
+    };
+    sys.update(FRAME, [], true, false, null);
+    expect(solverAtStep.length, "control: the frame ran several steps").toBeGreaterThan(2);
+    expect(solverAtStep[0], "while he lay asleep: the ordinary solver").toBe(ITERATIONS);
+    expect(solverAtStep[1], "the step after he was woken: the finer solver").toBeGreaterThan(ITERATIONS);
+  });
 });
