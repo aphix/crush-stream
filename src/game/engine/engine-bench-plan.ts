@@ -15,7 +15,7 @@ const BENCH_LAPS: Readonly<Record<string, number>> = { [TRACK_ID.figure8]: 16 };
 
 /** The city bench's race on course `trackId`: its own field and rules as a program over the player's options, which it never touches. */
 export function benchRace(trackId: string): RaceCommand {
-  return { type: "program", options: { trackId, laps: BENCH_LAPS[trackId] ?? 9, aiCount: 15, police: true, aggression: 1, aiDifficulty: AI_EVERY_SLICE, spectate: false, noReset: false } };
+  return { type: "program", options: { trackId, laps: BENCH_LAPS[trackId] ?? 9, aiCount: 15, police: true, bustRespawns: true, aggression: 1, aiDifficulty: AI_EVERY_SLICE, spectate: false, noReset: false } };
 }
 export const BENCH_RACE: RaceCommand = benchRace(TRACK_ID.city);
 

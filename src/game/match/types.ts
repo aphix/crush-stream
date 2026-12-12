@@ -79,6 +79,8 @@ export type RaceOptions = {
   spectate: boolean;
   /** Police chase: packs of police cars park beside the course from a third of the first lap on and hunt the racers. */
   police: boolean;
+  /** A bust puts the car back on the road as a crash does (respawn) instead of out of the race: the bench's, whose field must keep racing. Absent: the bust is a DNF. */
+  bustRespawns?: boolean;
   /** The light the race runs in: what this browser draws (a netplay client keeps its own pick). */
   timeOfDay: TimeOfDay;
   /** The campaign's courses, raced in this order (the menu's tap order). Course ids; empty is "not startable yet". */

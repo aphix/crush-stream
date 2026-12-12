@@ -125,6 +125,8 @@ export class RaceSession {
   readonly noReset: boolean;
   /** Seconds a car must stay held slow beside a chasing police car before the bust (`BUST.time`; a Survival run's own). */
   readonly bustTime: number;
+  /** A bust respawns the car (`kill`'s path) instead of a DNF: the bench's race (`RaceOptions.bustRespawns`). */
+  readonly bustRespawns: boolean;
   /** No gate credit, so no lap or finish: a Survival run ends only when its car is out (`Survival` rules). */
   readonly endless: boolean;
   phase: RacePhase = "grid";
@@ -147,11 +149,12 @@ export class RaceSession {
   private poses: readonly CarPose[] = [];
 
   /** `entrants` in grid order (index 0 on pole). */
-  constructor(track: Track, entrants: readonly Entrant[], opts: { laps: number; noReset: boolean; survival?: { bustTime: number } }) {
+  constructor(track: Track, entrants: readonly Entrant[], opts: { laps: number; noReset: boolean; survival?: { bustTime: number }; bustRespawns?: boolean }) {
     this.track = track;
     this.laps = Math.max(1, Math.round(opts.laps));
     this.noReset = opts.noReset;
     this.bustTime = opts.survival?.bustTime ?? BUST.time;
+    this.bustRespawns = opts.bustRespawns === true;
     this.endless = opts.survival !== undefined;
     this.cars = entrants.map((e, i) => {
       const slot = track.gridSlot(i);
@@ -298,6 +301,10 @@ export class RaceSession {
       c.wrongWay = false;
       c.wrongFor = 0;
       c.draft = 0;
+      if (this.bustRespawns) {
+        this.kill(i);
+        continue;
+      }
       if (!this.noReset) {
         c.status = "dnf";
         continue;

@@ -38,7 +38,7 @@ submit), reproducible and independent of the compositor's pacing; GPU time is no
 ## The in-app card
 
 `?bench=city` sets up the city, 15 AI racers plus the player's car (the follow camera, the AI drives it), traffic and up
-to 6 police, seed 1, aggression 1. The engine's own rAF loop is stopped and each rAF feeds `advance(measured wall dt,
+to 6 police (a bust puts the car back on the road as a crash does, so the field keeps racing), seed 1, aggression 1. The engine's own rAF loop is stopped and each rAF feeds `advance(measured wall dt,
 render: true)`, so the pacer's real 8 ms deadline applies. This is the **extended** bench (`&extended=1`): it waits out the grid and 20 s of race clock, measures 30 s of
 the game as it runs (after a warm-up sweep of every setting, below), then runs eight A/B stretches (pacer, detail, FX tier, sky, then the three quality knobs: draw distance, render scale and shadows, "The quality knobs" below, and last the time of day, "The time-of-day A/B" below) on the same race and ends on the replay of its own crash (below). The default bench is the quick one, next. The race plays on under the card afterwards.
 
