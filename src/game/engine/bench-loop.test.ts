@@ -642,6 +642,16 @@ describe("given the figure-8 bench", () => {
     };
     expect(options.laps! * length("figure-8"), "road the figure-8's race covers").toBeGreaterThan(9 * length("city"));
   });
+
+  it("when any bench page's race is read, then it runs 20 laps, and where police chase, a bust puts the car back on the road instead of out, so the field keeps racing to the page's last block", () => {
+    for (const search of ["?bench=strip", "?bench=city", "?bench=city&course=figure-8", "?bench=city&course=dam-spine", "?bench=city&course=national-mall"]) {
+      const plan = benchPlan(search)!;
+      must(plan.race?.type === "program" && plan.race.options, `${search}: a race program`);
+      const options = plan.race.options;
+      expect(options.laps, `${search}: laps`).toBe(20);
+      if (options.police) expect(options.bustRespawns, `${search}: busts respawn`).toBe(true);
+    }
+  });
 });
 
 describe("given a loop address that names its maps", () => {
