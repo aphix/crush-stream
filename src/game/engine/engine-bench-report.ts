@@ -129,7 +129,7 @@ const dressingLine = (d: BenchDressing, scenery: SceneryArm = SCENERY_ARM.on): s
   `dressing place ${d.placeMs.toFixed(1)} ms solid ${d.solid} drawn ${d.drawn} groups ${d.drawGroups} geom ${d.geometries} tex ${d.textures}   scenery ${scenery === SCENERY_ARM.on ? scenery : scenery.toUpperCase()}`;
 
 /** The stretches of a run in order: the grid and warm-up, the sampled window, the A/Bs, then the replay of the run's own crash (`PAGE_PHASES[PHASE_WARM]` ...). Indices only grow (posted cards name them): the quality and time-of-day A/Bs run before the replay but come last. */
-export const PAGE_PHASES = ["warm", "window", "ab-pace", "ab-detail", "ab-fx", "ab-sky", "replay", "sweep", "ab-draw", "ab-scale", "ab-shadow", "ab-time"] as const;
+export const PAGE_PHASES = ["warm", "window", "ab-pace", "ab-detail", "ab-fx", "ab-sky", "replay", "sweep", "ab-draw", "ab-scale", "ab-shadow", "ab-time", "ab-fx-scale"] as const;
 export const PHASE_WARM = 0;
 export const PHASE_WINDOW = 1;
 export const PHASE_AB_PACE = 2;
@@ -139,9 +139,10 @@ export const PHASE_AB_SKY = 5;
 export const PHASE_REPLAY = 6;
 export const PHASE_SWEEP = 7;
 export const PHASE_AB_DRAW = 8;
-export const PHASE_AB_SCALE = 9;
 export const PHASE_AB_SHADOW = 10;
 export const PHASE_AB_TIME = 11;
+/** Every FX tier at render scales 0.5, 1 and 2 (`abFxScale`); `ab-scale` stays the older cards' Auto-vs-2 A/B. */
+export const PHASE_AB_FX_SCALE = 12;
 
 /** Mean and 95th percentile of one reading (ms). */
 export interface Pair {
