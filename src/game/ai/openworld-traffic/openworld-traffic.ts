@@ -1,6 +1,6 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import { hash01 } from "../../kernel/scalar.ts";
-import { CAR_STYLES } from "../../vehicle/car-variants.ts";
+import { CAR_STYLES, type CarStyleId } from "../../vehicle/car-variants.ts";
 import { carDoorSpot, type DoorSpot } from "../civilians/civilian-car-door.ts";
 import { MAX_CARS } from "../../scenes/fleet.ts";
 import type { DriveInput } from "../../vehicle/car-drive.ts";
@@ -93,9 +93,10 @@ export class OpenWorldTraffic {
     this.patrolPool = patrol;
     this.first = first;
     this.total = movers + kerb;
-    ports.ensureCars(first + this.total);
     this.patrolFrom = first + movers - patrol - ambulance;
     this.patrolEnd = first + movers;
+    // New pool cars are built as their slot's everyday body at once: built from the fleet's mix and then worn, about half were built twice.
+    ports.ensureCars(first + this.total, this.bodyOf);
     if (patrol + ambulance > 0) ports.markPolice(this.patrolFrom, patrol + ambulance);
     this.wearEverydayBodies(ports);
     for (let id = first; id < first + this.total; id++) ports.putAway(id);
@@ -429,7 +430,7 @@ export class OpenWorldTraffic {
   step(seconds: number, dt: number): void {
     const { ports } = this.context;
     if (ports.cars().length < this.first + this.total) {
-      ports.ensureCars(this.first + this.total);
+      ports.ensureCars(this.first + this.total, this.bodyOf);
       this.wearEverydayBodies(ports);
     }
     this.movers.step(seconds, dt);
@@ -446,10 +447,19 @@ export class OpenWorldTraffic {
   /** Every pool car but the patrol cruisers (the last `patrol` of the movers) wears its slot's everyday body, a seeded pick of `EVERYDAY_BODIES` by slot number whatever it wore before (an earlier run's swaps included), so a seed always starts the same fleet; a car already wearing it is not rebuilt. `ports` is passed in: the constructor calls this before `context` exists. */
   private wearEverydayBodies(ports: TrafficPorts): void {
     for (let id = this.first; id < this.first + this.total; id++) {
-      if (id >= this.patrolFrom && id < this.patrolEnd) continue;
-      ports.setBody(id, EVERYDAY_BODIES[Math.floor(hash01(id, TRAFFIC_SEED) * EVERYDAY_BODIES.length)]!);
+      const body = this.everydayBody(id);
+      if (body !== null) ports.setBody(id, body);
     }
   }
+
+  /** Pool car `id`'s seeded everyday body; null for a patrol cruiser or a car outside the pool. */
+  private everydayBody(id: number): CarStyleId | null {
+    if (id < this.first || id >= this.first + this.total || (id >= this.patrolFrom && id < this.patrolEnd)) return null;
+    return EVERYDAY_BODIES[Math.floor(hash01(id, TRAFFIC_SEED) * EVERYDAY_BODIES.length)]!;
+  }
+
+  /** `everydayBody` as the `ensureCars` pick, made once: `step` makes no closure. */
+  private readonly bodyOf = (id: number): CarStyleId | null => this.everydayBody(id);
 
   private refreshSnaps(cars: readonly TrafficCar[]): void {
     const snaps = this.context.snaps;
