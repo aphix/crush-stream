@@ -11,7 +11,7 @@ import { must } from "../kernel/must.test-util.ts";
 
 /** The four maps a loop ran before the chooser listed the courses: the tests that count steps pin them in the run, the default maps are tested on their own. */
 const FOUR_MAPS = ["strip", "city", "dam-spine", "national-mall"];
-const RUN: BenchRun = { session: "k3x9q2", loop: 1, step: 0, ultra: false, keep: false, auto: false, ultraNext: false, extended: true, epi: true, maps: FOUR_MAPS };
+const RUN: BenchRun = { session: "k3x9q2", loop: 1, step: 0, ultra: false, keep: false, auto: false, ultraNext: false, extended: true, epi: true, whole: true, maps: FOUR_MAPS };
 
 describe("given the race courses of the game", () => {
   it("when their roads are measured, then the course the benchmark loop calls the biggest has the longest road", () => {
@@ -230,7 +230,7 @@ describe("given a loop whose state is in the address of its bench page", () => {
   it("when the Benchmark entry is opened from a WebGPU page, then the chooser's page asks for WebGPU, Start keeps it, and so does the loop's first step", () => {
     const entry = entryHref(`${LOOP_BASE}?gpu=webgpu&seed=3#scene=race`, false);
     expect(new URL(entry).searchParams.get("gpu"), "the chooser's page").toBe("webgpu");
-    const started = withOptions(new URL(entry).search, { keep: true, epi: true, ultra: false, extended: false, maps: DEFAULT_MAPS });
+    const started = withOptions(new URL(entry).search, { keep: true, epi: true, whole: true, ultra: false, extended: false, maps: DEFAULT_MAPS });
     expect(new URLSearchParams(started).get("gpu"), "after Start").toBe("webgpu");
     const first = runFromPage(started, "k3x9q2")!;
     expect(new URL(stepHref(`${LOOP_BASE}${started}`, first)).searchParams.get("gpu"), "the first step").toBe("webgpu");
@@ -243,12 +243,12 @@ describe("given a loop whose state is in the address of its bench page", () => {
   });
 
   const hrefCases = [
-    { it: "the address has a share fragment and a leftover v", from: `${base}?v=old#seed=7`, run: { ...RUN, step: 4 }, expected: `${base}?bench=city&course=dam-spine&loop=k3x9q2&cycle=1&step=4&maps=strip,city,dam-spine,national-mall&keep=0&auto=0&loopultra=0&cycleultra=0&extended=1&loopepi=1` },
+    { it: "the address has a share fragment and a leftover v", from: `${base}?v=old#seed=7`, run: { ...RUN, step: 4 }, expected: `${base}?bench=city&course=dam-spine&loop=k3x9q2&cycle=1&step=4&maps=strip,city,dam-spine,national-mall&keep=0&auto=0&loopultra=0&cycleultra=0&extended=1&loopepi=1&whole=1` },
     {
       it: "every option is on",
       from: base,
       run: { ...RUN, loop: 3, step: 0, keep: true, auto: true, ultra: true, ultraNext: true },
-      expected: `${base}?bench=strip${ULTRA_AVAILABLE ? "&ultra=1" : ""}&loop=k3x9q2&cycle=3&step=0&maps=strip,city,dam-spine,national-mall&keep=1&auto=1&loopultra=1&cycleultra=1&extended=1&loopepi=1`,
+      expected: `${base}?bench=strip${ULTRA_AVAILABLE ? "&ultra=1" : ""}&loop=k3x9q2&cycle=3&step=0&maps=strip,city,dam-spine,national-mall&keep=1&auto=1&loopultra=1&cycleultra=1&extended=1&loopepi=1&whole=1`,
     },
   ];
   for (const testCase of hrefCases) {
@@ -258,7 +258,7 @@ describe("given a loop whose state is in the address of its bench page", () => {
   }
 
   it("when a step's address is read back, then it is the run it was built from", () => {
-    const run: BenchRun = { session: "k3x9q2", loop: 7, step: 1, ultra: true, keep: true, auto: false, ultraNext: true, extended: true, epi: false, maps: ["figure-8", "city"] };
+    const run: BenchRun = { session: "k3x9q2", loop: 7, step: 1, ultra: true, keep: true, auto: false, ultraNext: true, extended: true, epi: false, whole: true, maps: ["figure-8", "city"] };
     const back = parseRun(searchOf(stepHref(base, run)));
     expect(back?.session, "session").toBe(run.session);
     expect(back?.loop, "cycle count").toBe(run.loop);
@@ -465,7 +465,7 @@ describe("given the quick bench, the default: each map once, under the epicenter
   });
 
   it("when the Epicenter option is off, then the five maps run once each with no epicenter arm, and with Loop off it ends after them", () => {
-    const run = runFromPage(withOptions("?bench=strip", { keep: false, epi: false, ultra: false, extended: false, maps: DEFAULT_MAPS }), "k3x9q2")!;
+    const run = runFromPage(withOptions("?bench=strip", { keep: false, epi: false, whole: true, ultra: false, extended: false, maps: DEFAULT_MAPS }), "k3x9q2")!;
     expect(idsOf(run)).toBe("strip city dam-spine national-mall figure-8");
     expect(advance({ ...run, step: 4 }), "the loop ends after the fifth map").toBe(null);
   });
@@ -517,7 +517,7 @@ describe("given the chooser before a new loop (Extended, Loop, Epicenter, Ultra)
   it("when the Benchmark entry opens the bench page, then it names no loop yet, so the page asks for the options first, and it starts at the strip", () => {
     for (const extended of [false, true]) {
       const href = entryHref(`${LOOP_BASE}?seed=3#scene=race`, extended);
-      expect(href).toBe(`${LOOP_BASE}?bench=strip${extended ? "&extended=1" : ""}&choose=1`);
+      expect(href).toBe(`${LOOP_BASE}?bench=strip${extended ? "&extended=1" : ""}&whole=0&choose=1`);
       expect(asksOptions(new URL(href).search), "the entry asks for the chooser").toBe(true);
       const search = new URL(href).search;
       expect(parseRun(search), "no loop in the address").toBe(null);
@@ -529,20 +529,44 @@ describe("given the chooser before a new loop (Extended, Loop, Epicenter, Ultra)
   });
 
   it("when Epicenter is turned off for the extended bench, then each map runs once without it, the extended page all the same", () => {
-    const run = runFromPage(withOptions("?bench=strip&extended=1", { keep: true, epi: false, ultra: false, extended: true, maps: DEFAULT_MAPS }), "k3x9q2")!;
+    const run = runFromPage(withOptions("?bench=strip&extended=1", { keep: true, epi: false, whole: true, ultra: false, extended: true, maps: DEFAULT_MAPS }), "k3x9q2")!;
     expect(idsOf(run)).toBe("strip city dam-spine national-mall figure-8");
     expect(benchPlan(loopSearch(run))!.extended).toBe(true);
   });
 
+  it("when the extended bench runs the epicenter without Whole too, then each map runs once under the epicenter alone, every page extended, and each page reads back on its own step", () => {
+    const run = runFromPage(withOptions("?bench=strip&extended=1&choose=1", { keep: true, epi: true, whole: false, ultra: false, extended: true, maps: DEFAULT_MAPS }), "k3x9q2")!;
+    expect(idsOf(run)).toBe("strip:epi city:epi dam-spine:epi national-mall:epi figure-8:epi");
+    let at: BenchRun | null = run;
+    for (let page = 0; page < 5; page++) {
+      must(at !== null, `page ${page}`);
+      const search = loopSearch(at);
+      expect(benchPlan(search)!.extended && benchPlan(search)!.epicenter, `page ${page}: extended, under the epicenter`).toBe(true);
+      expect(parseRun(search)?.step, `page ${page} reads back`).toBe(page);
+      at = advance(parseRun(search)!);
+    }
+  });
+
+  it("when the Benchmark entry's chooser opens, then Whole too is off: Extended with Epicenter runs the epicenter arm alone unless it is turned on", () => {
+    expect(runFromPage(new URL(entryHref(`${LOOP_BASE}?seed=3`, true)).search, "k3x9q2")!.whole).toBe(false);
+  });
+
+  it("when an extended loop's address from before Whole too names step 3 of its both-arms cycle, then the page resumes on that same map and arm", () => {
+    const old = "?bench=city&course=dam-spine&epi=1&loop=k3x9q2&cycle=1&step=5&maps=strip,city,dam-spine,national-mall,figure-8&keep=1&auto=0&loopultra=0&cycleultra=0&extended=1&loopepi=1";
+    const run = parseRun(old)!;
+    expect(stepOf(run).id, "the step its address names").toBe("dam-spine:epi");
+    expect(runFromPage(old.replace(/&loop=k3x9q2&cycle=1&step=5/, ""), "k3x9q2")!.step, "opened by hand, its own step").toBe(5);
+  });
+
   it("when the options are chosen, then Ultra on runs Ultra this cycle and the next where the build has it, and off runs it in neither", () => {
-    const on = runFromPage(withOptions("?bench=strip", { keep: true, epi: true, ultra: true, extended: false, maps: DEFAULT_MAPS }), "k3x9q2")!;
-    const off = runFromPage(withOptions("?bench=strip", { keep: true, epi: true, ultra: false, extended: false, maps: DEFAULT_MAPS }), "k3x9q2")!;
+    const on = runFromPage(withOptions("?bench=strip", { keep: true, epi: true, whole: true, ultra: true, extended: false, maps: DEFAULT_MAPS }), "k3x9q2")!;
+    const off = runFromPage(withOptions("?bench=strip", { keep: true, epi: true, whole: true, ultra: false, extended: false, maps: DEFAULT_MAPS }), "k3x9q2")!;
     expect(on.ultra && on.ultraNext, "on: this cycle and the next, where the build has it").toBe(ULTRA_AVAILABLE);
     expect(off.ultra || off.ultraNext, "off: neither").toBe(false);
   });
 
   it("when an option is turned off, then every later page of the run, read back from its own address, has it off", () => {
-    let at: BenchRun | null = runFromPage(withOptions("?bench=strip", { keep: true, epi: false, ultra: false, extended: false, maps: DEFAULT_MAPS }), "k3x9q2");
+    let at: BenchRun | null = runFromPage(withOptions("?bench=strip", { keep: true, epi: false, whole: true, ultra: false, extended: false, maps: DEFAULT_MAPS }), "k3x9q2");
     for (let pages = 0; pages < 8; pages++) {
       must(at !== null, `page ${pages}`);
       const search = loopSearch(at);
@@ -552,7 +576,7 @@ describe("given the chooser before a new loop (Extended, Loop, Epicenter, Ultra)
   });
 
   it("when Extended is chosen on the quick entry, then the run is the extended cycle: every map whole, then under the epicenter, each page extended", () => {
-    const run = runFromPage(withOptions("?bench=strip&choose=1", { keep: true, epi: true, ultra: false, extended: true, maps: DEFAULT_MAPS }), "k3x9q2")!;
+    const run = runFromPage(withOptions("?bench=strip&choose=1", { keep: true, epi: true, whole: true, ultra: false, extended: true, maps: DEFAULT_MAPS }), "k3x9q2")!;
     expect(idsOf(run)).toBe("strip strip:epi city city:epi dam-spine dam-spine:epi national-mall national-mall:epi figure-8 figure-8:epi");
     expect(benchPlan(loopSearch(run))!.extended).toBe(true);
   });
@@ -646,7 +670,7 @@ describe("given a loop address that names its maps", () => {
   });
 
   it("when the chooser's maps leave out the entry's strip, or an address names maps without its own bench, then the loop starts at the first map; with no maps a bench the cycle does not run is no loop", () => {
-    const chosen = withOptions("?bench=strip&choose=1", { keep: true, epi: true, ultra: false, extended: false, maps: ["city", "figure-8"] });
+    const chosen = withOptions("?bench=strip&choose=1", { keep: true, epi: true, whole: true, ultra: false, extended: false, maps: ["city", "figure-8"] });
     const run = runFromPage(chosen, "k3x9q2")!;
     expect(firstMismatch([run.step, stepOf(run).id, idsOf(run)], [0, "city:epi", "city:epi figure-8:epi"])).toBeUndefined();
     expect(stepOf(runFromPage("?bench=strip&maps=figure-8", "k3x9q2")!).id).toBe("figure-8:epi");

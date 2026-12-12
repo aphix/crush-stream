@@ -12,9 +12,10 @@ const MAP_TOGGLE_STYLE = `${TOGGLE_STYLE};margin-right:0;min-width:0`;
 
 /** Each option's label, in the order the chooser lists them; Ultra only where the build has it. */
 const LABELS: readonly (readonly [Exclude<keyof BenchOptions, "maps">, string])[] = [
-  ["extended", "Extended: A/B blocks and the replay on every page; with Epicenter, every map whole, then epicenter"],
+  ["extended", "Extended: A/B blocks and the replay on every page"],
   ["keep", "Loop: run again after the last map"],
   ["epi", "Epicenter: every map runs its epicenter arm"],
+  ["whole", "Whole too: with Extended and Epicenter, every map also runs whole (the whole vs epicenter A/B)"],
   ...(ULTRA_AVAILABLE ? [["ultra", "Ultra: Ultra FX on every page"] as const] : []),
 ];
 
@@ -40,7 +41,7 @@ function toggleButton(label: string, style: string, isOn: () => boolean, flip: (
  * The maps come back in the chooser's order, which is the cycle's; Start waits while none is picked.
  */
 export async function chooseOptions(run: BenchRun): Promise<BenchOptions> {
-  const choice: Omit<BenchOptions, "maps"> = { keep: run.keep, epi: run.epi, ultra: run.ultra, extended: run.extended };
+  const choice: Omit<BenchOptions, "maps"> = { keep: run.keep, epi: run.epi, whole: run.whole, ultra: run.ultra, extended: run.extended };
   const picked = new Set(run.maps);
   const root = document.createElement("div");
   root.style.cssText = `${BENCH_CARD_STYLE};pointer-events:auto;width:min(420px,calc(100vw - 16px))`;

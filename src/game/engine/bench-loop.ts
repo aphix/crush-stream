@@ -70,7 +70,7 @@ const FX_TIER_IDS: readonly string[] = FX_TIERS;
 export const ULTRA_AVAILABLE: boolean = FX_TIER_IDS.includes(FX_TIER_ULTRA);
 
 /** The query names that carry a loop through the bench pages' addresses (`?bench=…` is the step's own query, `ultra=1` the Ultra arm's, `epi=1` the epicenter arm's). */
-const LOOP_QUERY = { session: "loop", cycle: "cycle", step: "step", keep: "keep", auto: "auto", ultraNext: "loopultra", ultraCycle: "cycleultra", extended: EXTENDED_QUERY, epi: "loopepi", choose: "choose", maps: "maps" } as const;
+const LOOP_QUERY = { session: "loop", cycle: "cycle", step: "step", keep: "keep", auto: "auto", ultraNext: "loopultra", ultraCycle: "cycleultra", extended: EXTENDED_QUERY, epi: "loopepi", whole: "whole", choose: "choose", maps: "maps" } as const;
 
 /**
  * The loop's whole state, read from the address of the bench page it is on: its session (every submission of the loop carries
@@ -89,10 +89,12 @@ export interface BenchRun {
   auto: boolean;
   /** The next cycle's benches each run their Ultra arm (this cycle's own choice is `ultra`). */
   ultraNext: boolean;
-  /** The extended bench (A/B blocks and the replay on each page, every map under both arms): false is the quick bench, one arm of each map, the window alone. */
+  /** The extended bench (A/B blocks and the replay on each page): false is the quick bench, the window alone. */
   extended: boolean;
-  /** Every map runs its epicenter arm: the quick cycle under it alone, the extended one under both arms (off, then on); off, every map runs once without it. */
+  /** Every map runs its epicenter arm; off, every map runs once without it. */
   epi: boolean;
+  /** With `extended` and `epi`: every map also runs whole, the pair a cycle's own A/B (`cycleOf`); off, each map once under the epicenter alone. An address that leaves it out (one written before the option) keeps the pairs, so its `step=` still names its map. */
+  whole: boolean;
   /** The maps of the cycle (`MAP_CHOICES` ids, in the cycle's order): the chooser's course toggles, kept in the address as `maps=strip,city,…` so a reload resumes the same cycle. */
   maps: readonly string[];
 }
@@ -117,9 +119,9 @@ function oneArmCycleOf(ultra: boolean, on: boolean, maps: readonly string[]): Be
   });
 }
 
-/** The benches `run` is on the cycle of: both arms of each map, or each map once under the epicenter arm when it is on. */
+/** The benches `run` is on the cycle of: both arms of each map when Extended runs the epicenter with Whole too, else each map once under the arm `epi` picks. */
 function stepsOf(run: BenchRun): BenchStep[] {
-  return run.extended && run.epi ? cycleOf(run.ultra, run.loop, run.maps) : oneArmCycleOf(run.ultra, run.epi, run.maps);
+  return run.extended && run.epi && run.whole ? cycleOf(run.ultra, run.loop, run.maps) : oneArmCycleOf(run.ultra, run.epi, run.maps);
 }
 
 /**
@@ -127,11 +129,11 @@ function stepsOf(run: BenchRun): BenchStep[] {
  * extended one both arms with the A/B blocks; each runs again when it ends and reloads onto new builds.
  */
 export function startRun(session: string, extended = false): BenchRun {
-  return { session, loop: 1, step: 0, ultra: ULTRA_AVAILABLE, keep: true, auto: true, ultraNext: ULTRA_AVAILABLE, extended, epi: true, maps: DEFAULT_MAPS };
+  return { session, loop: 1, step: 0, ultra: ULTRA_AVAILABLE, keep: true, auto: true, ultraNext: ULTRA_AVAILABLE, extended, epi: true, whole: true, maps: DEFAULT_MAPS };
 }
 
 /** The options the Benchmark's chooser offers before a loop starts: they hold for every page of it. */
-export type BenchOptions = Pick<BenchRun, "keep" | "epi" | "ultra" | "extended" | "maps">;
+export type BenchOptions = Pick<BenchRun, "keep" | "epi" | "whole" | "ultra" | "extended" | "maps">;
 
 /** `search` with `options` written over the loop options it carries, for `runFromPage` to start the loop under them. */
 export function withOptions(search: string, options: BenchOptions): string {
@@ -139,6 +141,7 @@ export function withOptions(search: string, options: BenchOptions): string {
   const flags = [
     [LOOP_QUERY.keep, options.keep],
     [LOOP_QUERY.epi, options.epi],
+    [LOOP_QUERY.whole, options.whole],
     [LOOP_QUERY.ultraNext, options.ultra],
     [LOOP_QUERY.ultraCycle, options.ultra],
     [LOOP_QUERY.extended, options.extended],
@@ -164,7 +167,7 @@ function carried(params: URLSearchParams, names: readonly string[] = CARRIED_QUE
 /** The Benchmark entry's page: the first map with no loop yet, marked to open on the chooser, drawn by this page's renderer (`?gpu=`). */
 export function entryHref(href: string, extended: boolean): string {
   const url = new URL(href);
-  url.search = `?${[MAP_CHOICES[0]!.query, ...(extended ? [`${LOOP_QUERY.extended}=1`] : []), `${LOOP_QUERY.choose}=1`, ...carried(url.searchParams, [GPU_PARAM])].join("&")}`;
+  url.search = `?${[MAP_CHOICES[0]!.query, ...(extended ? [`${LOOP_QUERY.extended}=1`] : []), `${LOOP_QUERY.whole}=0`, `${LOOP_QUERY.choose}=1`, ...carried(url.searchParams, [GPU_PARAM])].join("&")}`;
   url.hash = "";
   return url.toString();
 }
@@ -198,12 +201,13 @@ export function runFromPage(search: string, session: string): BenchRun | null {
     auto: option(LOOP_QUERY.auto, fresh.auto),
     ultraNext: option(LOOP_QUERY.ultraNext, fresh.ultraNext) && ULTRA_AVAILABLE,
     epi: option(LOOP_QUERY.epi, fresh.epi),
+    whole: option(LOOP_QUERY.whole, fresh.whole),
     maps: parseMaps(q.get(LOOP_QUERY.maps)),
   };
   const steps = stepsOf(run);
   for (let i = 0; i < steps.length; i++) {
     const s = new URLSearchParams(steps[i]!.query);
-    if (s.get(BENCH_QUERY) === q.get(BENCH_QUERY) && s.get(COURSE_QUERY) === q.get(COURSE_QUERY) && (!(run.extended && run.epi) || (s.get(EPI_QUERY) === "1") === (q.get(EPI_QUERY) === "1"))) return { ...run, step: i };
+    if (s.get(BENCH_QUERY) === q.get(BENCH_QUERY) && s.get(COURSE_QUERY) === q.get(COURSE_QUERY) && (!(run.extended && run.epi && run.whole) || (s.get(EPI_QUERY) === "1") === (q.get(EPI_QUERY) === "1"))) return { ...run, step: i };
   }
   return q.has(LOOP_QUERY.maps) ? { ...run, step: 0 } : null;
 }
@@ -230,6 +234,7 @@ export function stepHref(href: string, run: BenchRun): string {
     [LOOP_QUERY.ultraCycle, run.ultra],
     [LOOP_QUERY.extended, run.extended],
     [LOOP_QUERY.epi, run.epi],
+    [LOOP_QUERY.whole, run.whole],
   ] as const;
   const query = [stepOf(run).query, `${LOOP_QUERY.session}=${run.session}`, `${LOOP_QUERY.cycle}=${run.loop}`, `${LOOP_QUERY.step}=${run.step}`, `${LOOP_QUERY.maps}=${run.maps.join(",")}`];
   query.push(...carried(url.searchParams));
@@ -306,7 +311,7 @@ export function parseRun(search: string): BenchRun | null {
   const step = countOf(q, LOOP_QUERY.step, 0);
   if (loop === null || loop < 1 || step === null) return null;
   const on = (name: string): boolean => q.get(name) !== "0";
-  return { session, loop, step, ultra: q.get(LOOP_QUERY.ultraCycle) === "1", keep: on(LOOP_QUERY.keep), auto: on(LOOP_QUERY.auto), ultraNext: on(LOOP_QUERY.ultraNext) && ULTRA_AVAILABLE, extended: q.get(LOOP_QUERY.extended) === "1", epi: on(LOOP_QUERY.epi), maps: parseMaps(q.get(LOOP_QUERY.maps)) };
+  return { session, loop, step, ultra: q.get(LOOP_QUERY.ultraCycle) === "1", keep: on(LOOP_QUERY.keep), auto: on(LOOP_QUERY.auto), ultraNext: on(LOOP_QUERY.ultraNext) && ULTRA_AVAILABLE, extended: q.get(LOOP_QUERY.extended) === "1", epi: on(LOOP_QUERY.epi), whole: on(LOOP_QUERY.whole), maps: parseMaps(q.get(LOOP_QUERY.maps)) };
 }
 
 /** What the loop's driver asks of the page it runs in. */
