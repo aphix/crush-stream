@@ -125,7 +125,21 @@ export abstract class EngineWarm extends EngineCore {
   private async warmScene(): Promise<void> {
     if (this.webgpu !== null) {
       this.scene.unparkAll();
-      await this.webgpu.frame.compile(this.scene, this.camera);
+      // three's compile skips hidden objects; what hides itself while empty (the spark, glass and streak pools) would build its pipeline on the first crash.
+      // Only at boot: no frame draws until `ready`, so nothing hidden shows meanwhile.
+      const shown: THREE.Object3D[] = [];
+      if (this.warming) {
+        this.scene.traverse((o) => {
+          if (o.visible || (o as THREE.Light).isLight) return;
+          o.visible = true;
+          shown.push(o);
+        });
+      }
+      try {
+        await this.webgpu.frame.compile(this.scene, this.camera);
+      } finally {
+        for (const o of shown) o.visible = false;
+      }
       return;
     }
     const before = new Set(this.glRenderer.info.programs ?? []);

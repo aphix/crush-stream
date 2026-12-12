@@ -47,7 +47,6 @@ describe("given a page drawing the open world with WebGPU, whose first course's 
     setGround(null);
   });
 
-  // mutation: sed -i '/^          art.release();/d' src/game/engine/engine.ts
   it("when the open world is lit at noon after the warm-up, then its sun, sky light, sky and fog are the city's golden-hour colours, not the default day's", () => {
     setToNoon(engine);
     const city = (hex: string): string => new THREE.Color(hex).getHexString();
@@ -57,7 +56,6 @@ describe("given a page drawing the open world with WebGPU, whose first course's 
     expect(engine["scene"].fog!.color.getHexString(), "fog, the horizon's haze").toBe(city(COURSE_LOOK.sky));
   });
 
-  // mutation: sed -i '/^          art.release();/d' src/game/engine/engine.ts
   it("when the fleet is picked and then the open world again, then the fleet wears the default day and the open world the city's light again", async () => {
     engine["setScene"]("fleet");
     await engine.warmsIdle();
@@ -66,5 +64,42 @@ describe("given a page drawing the open world with WebGPU, whose first course's 
     await engine.warmsIdle();
     setToNoon(engine);
     expect(engine["stage"].sun.color.getHexString(), "the open world's sun").toBe(new THREE.Color(COURSE_LOOK.sun).getHexString());
+  });
+});
+
+describe("given a page booting with WebGPU, whose spark, glass and streak pools hide themselves while empty", () => {
+  it("when the boot warm-up compiles the scene, then those pools are shown to the compile, and hidden again after it", async () => {
+    globalThis.location.hash = "#scene=openworld&seed=beef";
+    const empty = (scene: THREE.Scene): THREE.Object3D[] => {
+      const pools: THREE.Object3D[] = [];
+      scene.traverse((o) => {
+        const g = (o as THREE.Points).geometry as THREE.BufferGeometry | undefined;
+        if (((o as THREE.Points).isPoints || (o as THREE.LineSegments).isLineSegments) && g !== undefined && g.drawRange.count === 0) pools.push(o);
+      });
+      return pools;
+    };
+    let atCompile: boolean[] = [];
+    let engine: CrashEngine | null = null;
+    const pipeline = {
+      render() {},
+      setFraction() {},
+      setPost() {},
+      reset() {},
+      dispose() {},
+      compile: () => {
+        if (engine !== null && atCompile.length === 0) atCompile = empty(engine["scene"]).map((o) => o.visible);
+        return Promise.resolve();
+      },
+    };
+    engine = new CrashEngine(element(), new HudStore(), element(), { renderer: silentRenderer(), frame: new GpuFrame(() => pipeline), adapterName: "stub", timed: false, onLost() {}, prefilter: (equirect) => equirect });
+    try {
+      await engine.ready;
+      expect(atCompile.length, "control: empty pools in the scene at the boot compile").toBeGreaterThanOrEqual(3);
+      expect(atCompile.every(Boolean), "each pool shown to the compile").toBe(true);
+      expect(empty(engine["scene"]).some((o) => o.visible), "hidden again after it").toBe(false);
+    } finally {
+      engine.dispose();
+      setGround(null);
+    }
   });
 });

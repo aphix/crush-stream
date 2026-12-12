@@ -122,7 +122,6 @@ for (const { name } of POOLS) {
       expect(drawn(sys)).toBe(0);
     });
 
-    // mutation: sed -i 's/    this.points.visible = live > 0;/    this.points.visible = true;/' src/game/present/engine-fx.ts
     it("when nothing has been thrown, and after every dot of a shower has died, then the pool is not drawn; while the shower is up it is", () => {
       const { sys, shower } = makePool(name, new THREE.Scene());
       expect(sys["points"].visible, "nothing thrown").toBe(false);

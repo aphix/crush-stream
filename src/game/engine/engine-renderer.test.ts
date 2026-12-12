@@ -48,7 +48,6 @@ describe("given a page that asks for WebGPU and gets an adapter", () => {
     vi.restoreAllMocks();
   });
 
-  // mutation: sed -i 's/runsOnWindows() ? {} : /false ? {} : /' src/game/engine/engine-renderer.ts
   it("when the browser is Chrome on Windows, then the adapter is asked for with no power preference, since Chrome ignores it and warns", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const requests = await adapterRequests("Windows");
@@ -63,7 +62,6 @@ describe("given a page that asks for WebGPU and gets an adapter", () => {
     expect(Reflect.get(requests[0]!, "powerPreference"), "power preference off Windows").toBe("high-performance");
   });
 
-  // mutation: sed -i '/console.info(`WebGPU adapter: /d' src/game/engine/engine-renderer.ts
   it("when the adapter answers, then its vendor, architecture and description are logged once", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const info = vi.spyOn(console, "info").mockImplementation(() => {});
