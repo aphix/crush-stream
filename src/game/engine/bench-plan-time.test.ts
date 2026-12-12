@@ -57,12 +57,12 @@ describe("given the planned lengths of the benches the start screen shows", () =
 describe("given the extended page's FX × render scale matrix", () => {
   it("when its blocks are laid out for four tiers, then every tier runs at 0.5, 1 and 2 (never Auto), each cell twice, in an order that reads the same backwards, so each cell's blocks sit at the same mean point of the run", () => {
     const cells = matrixCells(["off", "low", "high", "ultra"] as const).map((c) => `${c.tier}@${c.scale}`);
-    expect(MATRIX_SCALES, "the scales").toEqual(["0.5", "1", "2"]);
+    expect(MATRIX_SCALES.join(", "), "the scales").toBe("0.5, 1, 2");
     const at = new Map<string, number[]>();
     for (const [i, key] of cells.entries()) at.set(key, [...(at.get(key) ?? []), i]);
     expect(at.size, "every tier at every scale").toBe(12);
     for (const [key, blocks] of at) expect(blocks.length, `${key}'s blocks`).toBe(2);
-    expect(cells, "the order backwards").toEqual(cells.slice().reverse());
+    expect(cells.join(" "), "the order backwards").toBe(cells.slice().reverse().join(" "));
     const means = [...at.values()].map((b) => (b[0]! + b[1]!) / 2);
     expect(new Set(means).size, `each cell's mean block index: ${means.join(", ")}`).toBe(1);
   });
