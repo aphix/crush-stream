@@ -35,6 +35,8 @@ interface BenchEngine extends SweepEngine, SceneEngine {
   stop(): void;
   setFxTier(tier: FxTier): void;
   setFxAuto(): void;
+  /** Holds the FX tier, the detail rung and Auto's render scale for the run (`EngineInput.holdAdaptive`). */
+  holdAdaptive(on: boolean): void;
   /** The Sky setting. */
   setSky(mode: SkyMode): void;
   /** The race's time of day for the A/B (null: the race's own). */
@@ -379,6 +381,8 @@ export async function runBench(engine: BenchEngine, hud: () => CrashHudState, se
   const pin = skyPinOf(plan);
   const fxTiers: FxTier[] = plan.ultra ? ["minimal", "low", "high", "ultra"] : ["minimal", "low", "high"];
   engine.resetAdaptiveQuality();
+  // Nothing adapts by itself from here to the run's end: the card's settings are the ones every frame ran.
+  engine.holdAdaptive(true);
   let parts = engine.benchParts();
   engine.stop();
   engine.fadeScenes = false;
@@ -434,6 +438,7 @@ export async function runBench(engine: BenchEngine, hud: () => CrashHudState, se
   const leaderEndM = tail ? tail.leaderEndM : leaderWindowM;
   const pageEvents = page.stop();
   const pageSeconds = page.seconds();
+  engine.holdAdaptive(false);
   engine.setFxAuto();
   engine.setSky(sky0);
   engine.setProceduralSky(procedural0);

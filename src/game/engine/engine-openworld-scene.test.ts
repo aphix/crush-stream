@@ -313,4 +313,30 @@ describe("given the open world with the FX tier picked by hand and Scale on Auto
       engine.setFxAuto();
     }
   });
+
+  it("when a bench step holds the adaptive settings, then 40 s of the same GPU-bound frames move neither the render scale nor the FX tier", async () => {
+    engine.setFxAuto();
+    engine.setRenderScale("auto");
+    engine["quality"].restartAuto();
+    expect(engine["autoFx"].auto, "control: the tier is on Auto").toBe(true);
+    const top = engine["quality"].pixelRatio;
+    const tier = engine["cine"].tier;
+    const gpu = vi.spyOn(engine["cine"], "gpuMs").mockImplementation(() => 28 * engine["quality"].pixelRatio ** 2);
+    engine["workMs"] = 4;
+    engine["renderMs"] = 4;
+    engine.holdAdaptive(true);
+    try {
+      for (let ms = 0; ms < 40_000; ) {
+        const wall = Math.max(1000 / 60, engine["cine"].gpuMs());
+        ms += wall;
+        engine["fxFrame"](wall / 1000, 0);
+      }
+      expect(engine["quality"].pixelRatio, "the render scale").toBe(top);
+      expect(engine["cine"].tier, "the FX tier").toBe(tier);
+    } finally {
+      engine.holdAdaptive(false);
+      gpu.mockRestore();
+      engine.setFxAuto();
+    }
+  });
 });

@@ -297,6 +297,14 @@ export abstract class EngineInput extends EngineRigs {
 
   /** The pacer's `lost` at the last frame: what a frame gave up is the difference. */
   private lostSeen = 0;
+  /** A bench step is running: the FX tier, the detail rung and Auto's render scale hold where the step put them; only the bench's own arms change a setting. */
+  private adaptiveHeld = false;
+
+  /** Holds (or frees) every self-adjusting setting (`fxFrame`'s three governors) for a bench step, so a card's numbers never come from a setting that moved at an unrecorded time. */
+  holdAdaptive(on: boolean): void {
+    this.adaptiveHeld = on;
+  }
+
 
   /** Per frame after boot: the auto FX tier and, while it is automatic, a running match's distance-detail rung; Auto render scale's rung whatever the FX tier (a hand-picked tier is exactly when the GPU may need it), from how full the frame is; `lostSimS` is the pacer's running total of sim time given up (s). */
   protected fxFrame(wallDt: number, lostSimS: number): void {
@@ -308,6 +316,7 @@ export abstract class EngineInput extends EngineRigs {
     this.lostSeen = lostSimS;
     const gpuMs = this.cine.gpuMs();
     timeTierWork(this.autoFx.auto);
+    if (this.adaptiveHeld) return;
     const matching = this.showOpenWorld || (matchTime !== null && matchTime >= 0);
     if (this.autoFx.auto) {
       const level = this.detailGov.frame(wallDt * 1000, lost * 1000, this.workMs, this.renderMs, gpuMs, matching);
