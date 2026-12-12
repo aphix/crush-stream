@@ -173,12 +173,11 @@ export abstract class RagdollStepper extends RagdollPool {
     if (steps > 0) this.props.gate();
     if (steps > 0) this.meetWalkers(steps * step);
     if (steps > 0) for (let s = 0; s < this.dolls.length; s++) this.walkers[s]!.control(steps * step, this.untangle.carry, s * 3);
-    if (steps > 0) {
+    for (let j = 1; j <= steps; j++) {
+      // Per step: a lying dummy a car or prop wakes inside this frame's loop gets the finer solver from the next step on.
       const thrown = this.thrownOut();
       world.numSolverIterations = thrown ? THROWN_ITERATIONS : ITERATIONS;
       world.integrationParameters.numInternalPgsIterations = thrown ? THROWN_PASSES : INTERNAL_PASSES;
-    }
-    for (let j = 1; j <= steps; j++) {
       this.proxies.move(Math.min(1, (j * step - lead) / dt));
       this.loose.move(Math.min(1, (j * step - lead) / dt));
       this.ropes.move(Math.min(1, (j * step - lead) / dt));
