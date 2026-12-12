@@ -33,6 +33,11 @@ import { PHASE, PHASE_COUNT, PHASE_NAMES, WORK, WORK_COUNT, WORK_NAMES } from ".
 export const BENCH = { seed: 1, measureS: 30, blockS: 5, paceCycles: 2, fxCycles: 2, detailCycles: 2, skyCycles: 1, qualityCycles: 1, timeCycles: 1, skyWaitS: 10, sweepS: 3, sweepShortS: 1, sweepMinFrames: 60, sweepCapS: 8 } as const;
 /** The render scales the extended bench runs every FX tier at (never Auto): half, native and double. */
 export const MATRIX_SCALES: readonly RenderScale[] = ["0.5", "1", "2"];
+/** The FX × scale matrix's blocks in order: every tier at each scale, then the same backwards, so each cell's two blocks sit symmetric in the run and the race's drift falls on every cell alike. */
+export function matrixCells<T extends string>(tiers: readonly T[]): { tier: T; scale: RenderScale }[] {
+  const forward = tiers.flatMap((tier) => MATRIX_SCALES.map((scale) => ({ tier, scale })));
+  return [...forward, ...forward.slice().reverse()];
+}
 /** The key a rung's share of the window is kept under. */
 const rungKey = (level: number): string => `${DETAIL_LEVELS[level]?.far ?? "?"} m`;
 /** Samples kept: far above any display rate, so the window always fits. */

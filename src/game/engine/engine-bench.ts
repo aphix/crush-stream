@@ -6,7 +6,7 @@ import { warmUp } from "./engine-bench-warm.ts";
 import { timeAb } from "./bench-time-ab.ts";
 import { describeBench, DETAIL_ARMS, PACE_ARM, PAGE_PHASES, PHASE_AB_DETAIL, PHASE_AB_DRAW, PHASE_AB_FX, PHASE_AB_PACE, PHASE_AB_FX_SCALE, PHASE_AB_SHADOW, PHASE_AB_SKY, PHASE_REPLAY, PHASE_SWEEP, PHASE_WARM, PHASE_WINDOW, QUALITY_ARM, SKY_ARM, stat, type BenchResult, type Block, type LongTasks, type RunOptions, type SkyPin } from "./engine-bench-report.ts";
 import { CLIP_WAIT_S, CRASH_GAP, CRASH_SPEED, ragdollCost, REPLAY_SETTLE_S, REPLAY_TIER_S, START_WAIT_S, type ReplayFrames } from "./engine-bench-replay.ts";
-import { BENCH, QUICK, blocksOf, CAP, deviceOf, dressingOf, MATRIX_SCALES, readBattery, replayResult, RUNG_SLOTS, pageStateOf, rungSlot, settingsOf, skyModeOf, skyPinOf, summarize, tap, timerStep, topTier, watchLongTasks, watchWork, windowGpuMs, WINDOW_BLOCK, wrecks, type BenchParts, type ReplayArm, type Samples, type Tap, type Window } from "./bench-measure.ts";
+import { BENCH, QUICK, blocksOf, CAP, deviceOf, dressingOf, matrixCells, readBattery, replayResult, RUNG_SLOTS, pageStateOf, rungSlot, settingsOf, skyModeOf, skyPinOf, summarize, tap, timerStep, topTier, watchLongTasks, watchWork, windowGpuMs, WINDOW_BLOCK, wrecks, type BenchParts, type ReplayArm, type Samples, type Tap, type Window } from "./bench-measure.ts";
 import { frameCalls, rendererKind } from "./bench-renderer.ts";
 import type { HighlightClip } from "../match/highlights.ts";
 import { TIME_OF_DAY, type TimeOfDay } from "../match/types.ts";
@@ -338,15 +338,14 @@ async function extendedTail(engine: BenchEngine, parts: BenchParts, plan: BenchP
   await pinSky(engine, parts, t, beat, pin);
   // The quality A/Bs hold the window's tier too.
   const draw = await qualityAb(engine, parts, t, beat, page, ui, PHASE_AB_DRAW, QUALITY_QUERY.draw, { draw: "auto" }, { draw: "max" });
-  // The render scale against every FX tier: each tier at 0.5, 1 and 2 (never Auto), the other knobs at the run's own. The cells run forward then back, so each cell's two blocks sit
-  // symmetric in the run and the race's drift falls on every cell alike; then the window's tier and the run's own scale back.
+  // The render scale against every FX tier (`matrixCells`: each tier at 0.5, 1 and 2, never Auto, forward then back), the other knobs at the run's own; then the window's tier and the run's own scale back.
   enterPhase(beat, page, PHASE_AB_FX_SCALE);
   const own = parts.quality.picks();
-  const cells = fxTiers.flatMap((tier) => MATRIX_SCALES.map((scale) => ({ key: `${tier}@${scale}`, set: () => {
+  const cells = matrixCells(fxTiers).map(({ tier, scale }) => ({ key: `${tier}@${scale}`, set: () => {
     engine.setFxTier(tier);
     parts.quality.restore({ ...own, scale });
-  } })));
-  const fxScale = await alternate(engine, parts, t, beat, ui, "fx × scale", [...cells, ...cells.slice().reverse()], 1);
+  } }));
+  const fxScale = await alternate(engine, parts, t, beat, ui, "fx × scale", cells, 1);
   parts.quality.restore(own);
   engine.setFxTier(top);
   const shadow = await qualityAb(engine, parts, t, beat, page, ui, PHASE_AB_SHADOW, QUALITY_QUERY.shadow, { shadow: "auto" }, { shadow: "max" });
