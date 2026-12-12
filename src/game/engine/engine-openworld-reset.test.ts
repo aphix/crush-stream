@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "../kernel/rapier-node.test-util.ts";
+import { CROWD_TIER_SCALE, POPULATION_TIER } from "../ai/civilians/civilian-crowd-constants.ts";
 import { EVERYDAY_BODIES } from "../ai/openworld-traffic/traffic-constants.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { STYLE_CLASS } from "../vehicle/vehicle-classes.ts";
@@ -44,7 +45,6 @@ function reset(): void {
 }
 
 describe("given the open world on a pinned seed that has run for different lengths of time", () => {
-  // mutation: sed -i '/^    this.restartCity();/d' src/game/engine/engine-scenes.ts
   it("when it is reset, then the city starts as it does on a fresh page: the cars in the same slots, bodies and places, the clock at its start, now and three seconds on", () => {
     runSeconds(engine, 1);
     reset();
@@ -65,7 +65,6 @@ describe("given the open world on a pinned seed that has run for different lengt
     expect(firstMismatch(layout(), shortLater), "the layout three seconds after it").toBeUndefined();
   });
 
-  // mutation: sed -i 's/^      ports.setBody(id, EVERYDAY_BODIES/      if (!EVERYDAY_BODIES.includes(ports.cars()[id]!.style.id)) ports.setBody(id, EVERYDAY_BODIES/' src/game/ai/openworld-traffic/openworld-traffic.ts
   it("when a pool car wears another everyday body than its slot's before the reset, then the reset gives it its slot's body", () => {
     reset();
     const slot = engine["live"]().findIndex((car, id) => id > 0 && EVERYDAY_BODIES.includes(car.style.id));
@@ -75,5 +74,21 @@ describe("given the open world on a pinned seed that has run for different lengt
     expect(engine["live"]()[slot]!.style.id, "control: the history changed its body").toBe(other);
     reset();
     expect(engine["live"]()[slot]!.style.id, `slot ${slot}'s body`).toBe(fresh);
+  });
+
+  it("when the FX pick moves the population tier during the run, then the reset makes the city at the tier of now, as a fresh page would", () => {
+    const tierOf = (): number => Math.floor(engine["openWorld"]["crowdKey"] / CROWD_TIER_SCALE);
+    reset();
+    expect(tierOf(), "control: the city's tier before").toBe(POPULATION_TIER.desktop);
+    engine["ultraWanted"] = true;
+    try {
+      runSeconds(engine, 0.2);
+      expect(tierOf(), "control: the pick alone keeps the running city's tier").toBe(POPULATION_TIER.desktop);
+      reset();
+      expect(tierOf(), "the city's tier after the reset").toBe(POPULATION_TIER.ultra);
+    } finally {
+      engine["ultraWanted"] = false;
+      reset();
+    }
   });
 });
