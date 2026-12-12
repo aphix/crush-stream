@@ -1,0 +1,70 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import * as THREE from "three";
+import type { WebGPURenderer } from "three/webgpu";
+import "../kernel/rapier-node.test-util.ts";
+import { HudStore } from "../hud/hud-store.ts";
+import { GpuFrame } from "../present/gpu-frame.ts";
+import { shaderRenderer } from "../present/wgsl-build.test-util.ts";
+import { setGround } from "../world/ground.ts";
+import { COURSE_LOOK } from "../world/openworld/openworld-constants.ts";
+import { CrashEngine } from "./engine.ts";
+import { element, runSeconds, stubBrowser } from "./engine-headless.test-util.ts";
+
+stubBrowser();
+
+/** The open world's noon: the day's own light, no sunset warmth and no night. */
+const NOON = 12;
+/** The default day's sun, which a stage with no course art standing wears (`DAY.sun`, `engine-world.ts`). */
+const DEFAULT_SUN = "f2f5ff";
+
+/** A WebGPU renderer that draws and compiles nothing. */
+function silentRenderer(): WebGPURenderer {
+  const silent = { setSize() {}, setPixelRatio() {}, getDrawingBufferSize: (size: THREE.Vector2) => size.set(64, 64), getPixelRatio: () => 1, render() {}, resolveTimestampsAsync: () => Promise.resolve() };
+  return Object.assign(shaderRenderer(element()), silent);
+}
+
+/** The open world's clock set to noon: it skips only once the crowd has drawn a frame, and the stage takes the hour on the frames after. */
+function setToNoon(engine: CrashEngine): void {
+  runSeconds(engine, 1);
+  expect(engine["openWorld"].setHour(NOON), "the clock skipped to noon").toBe(true);
+  runSeconds(engine, 1);
+}
+
+describe("given a page drawing the open world with WebGPU, whose first course's art is disposed after the warm-up", () => {
+  let engine: CrashEngine;
+
+  beforeAll(async () => {
+    globalThis.location.hash = "#scene=openworld&seed=beef";
+    const pipeline = { render() {}, setFraction() {}, setPost() {}, reset() {}, dispose() {}, compile: () => Promise.resolve() };
+    engine = new CrashEngine(element(), new HudStore(), element(), { renderer: silentRenderer(), frame: new GpuFrame(() => pipeline), adapterName: "stub", timed: false, onLost() {}, prefilter: (equirect) => equirect });
+    await engine.ready;
+    engine.fadeScenes = false;
+    await engine.warmsIdle();
+  });
+
+  afterAll(() => {
+    engine.dispose();
+    setGround(null);
+  });
+
+  // mutation: sed -i '/^          art.release();/d' src/game/engine/engine.ts
+  it("when the open world is lit at noon after the warm-up, then its sun, sky light, sky and fog are the city's golden-hour colours, not the default day's", () => {
+    setToNoon(engine);
+    const city = (hex: string): string => new THREE.Color(hex).getHexString();
+    expect(engine["stage"].sun.color.getHexString(), "sun").toBe(city(COURSE_LOOK.sun));
+    expect(engine["stage"]["hemi"].color.getHexString(), "sky light").toBe(city(COURSE_LOOK.hemi));
+    expect((engine["scene"].background as THREE.Color).getHexString(), "sky").toBe(city(COURSE_LOOK.sky));
+    expect(engine["scene"].fog!.color.getHexString(), "fog, the horizon's haze").toBe(city(COURSE_LOOK.sky));
+  });
+
+  // mutation: sed -i '/^          art.release();/d' src/game/engine/engine.ts
+  it("when the fleet is picked and then the open world again, then the fleet wears the default day and the open world the city's light again", async () => {
+    engine["setScene"]("fleet");
+    await engine.warmsIdle();
+    expect(engine["stage"].sun.color.getHexString(), "the fleet's sun").toBe(DEFAULT_SUN);
+    engine["setScene"]("openworld");
+    await engine.warmsIdle();
+    setToNoon(engine);
+    expect(engine["stage"].sun.color.getHexString(), "the open world's sun").toBe(new THREE.Color(COURSE_LOOK.sun).getHexString());
+  });
+});

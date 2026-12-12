@@ -926,7 +926,11 @@ export class CrashEngine extends EngineGarage {
       },
       retireArt: (art) => {
         if (this.webgpu === null) art.dispose();
-        else void this.afterWarm(() => art.dispose());
+        else {
+          // The look goes back when the art leaves, as WebGL's disposal does: the deferred disposal would recolour the next course's lit stage.
+          art.release();
+          void this.afterWarm(() => art.dispose());
+        }
       },
       drawsFar: (trackId) => this.drawsFar(trackId),
       markBounds: (minX, minZ, maxX, maxZ) => this.cine.marks.setBounds(minX, minZ, maxX, maxZ),
