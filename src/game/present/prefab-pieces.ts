@@ -99,9 +99,13 @@ export function circleOutline(r: number, seg: number): Outline {
 /** A prism over `outline` from `y0` to `y1`, with `hole` (when given) cut through it. */
 function prism(outline: Outline, hole: Outline | null, y0: number, y1: number): THREE.BufferGeometry {
   // Drawn in (x, -z) and laid flat: the shape's y becomes the world's -z, its extrusion the world's up.
-  const toShape = (o: Outline): THREE.Vector2[] => o.map(([x, z]) => new THREE.Vector2(x, -z));
-  const shape = new THREE.Shape(toShape(outline));
-  if (hole) shape.holes.push(new THREE.Path(toShape(hole)));
+  // three turns the hole's winding only when it turns the outline's, so each is wound as it will extrude: the outline clockwise, the hole counter-clockwise (else the hole's walls face into the stone).
+  const toShape = (o: Outline, clockwise: boolean): THREE.Vector2[] => {
+    const points = o.map(([x, z]) => new THREE.Vector2(x, -z));
+    return THREE.ShapeUtils.isClockWise(points) === clockwise ? points : points.reverse();
+  };
+  const shape = new THREE.Shape(toShape(outline, true));
+  if (hole) shape.holes.push(new THREE.Path(toShape(hole, false)));
   return new THREE.ExtrudeGeometry(shape, { depth: y1 - y0, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, y0, 0);
 }
 
