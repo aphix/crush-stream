@@ -271,6 +271,8 @@ function wallGrids(plan: InteriorPlan, wall: Wall, boxes: readonly Box[], colour
 /** A skirting and a crown strip stand this proud (m) of the wall, a wainscot or band this proud, and the crown is this high. */
 const TRIM_PROUD = 0.02;
 const BAND_PROUD = 0.01;
+/** A trim strip stops this share of its `proud` short of both ends of its wall box: its end faces would be flush with the wall's, and flush faces of two paints fight for the depth buffer. Strips of another `proud` (a skirting over a wainscot) get another end plane. */
+const STRIP_END_SHARE = 0.4;
 const CROWN_HEIGHT = 0.08;
 
 /** The corners of a box in the building's frame: its low and high x, y, z. */
@@ -318,7 +320,12 @@ function pushStrip(into: Box[], wall: Wall, box: Box, y0: number, y1: number, pr
   const low = Math.max(box.y0, y0);
   const high = Math.min(box.y1, y1);
   if (high - low < 0.02) return;
-  into.push(wall.axis === "across" ? { ...box, deep0: box.deep0 - proud * near, deep1: box.deep1 + proud * farSide, y0: low, y1: high } : { ...box, across0: box.across0 - proud * near, across1: box.across1 + proud * farSide, y0: low, y1: high });
+  const clear = proud * STRIP_END_SHARE;
+  into.push(
+    wall.axis === "across"
+      ? { ...box, deep0: box.deep0 - proud * near, deep1: box.deep1 + proud * farSide, across0: box.across0 + clear, across1: box.across1 - clear, y0: low, y1: high }
+      : { ...box, across0: box.across0 - proud * near, across1: box.across1 + proud * farSide, deep0: box.deep0 + clear, deep1: box.deep1 - clear, y0: low, y1: high },
+  );
 }
 
 /** The trim on a wall's boxes: a skirting and a crown in the room's trim colour on every wall, one piece; a 0.9 m wainscot in a bar (wood) and a coffee shop (accent), a band at 1.1 m in an office and a shop (accent), a home has the skirting and crown only, one piece of its own. An envelope wall's trim stands proud toward the room only. */

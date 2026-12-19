@@ -6,6 +6,7 @@ import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { painted } from "../prefab-pieces.ts";
 import { buildDetail, buildShell } from "./interior-build.ts";
+import { roomFightArea } from "./interior-fights.test-util.ts";
 
 const EPSILON = 1e-6;
 /** A triangle's normal reads as vertical (a wall) when its y is under this, and as a floor or a sill's top when it is over the other. */
@@ -138,5 +139,19 @@ describe("given the shell of a shop", () => {
     const sorted = [...xs].sort((a, b) => a - b);
     expect(sorted.length, "floor vertices").toBeGreaterThan(2);
     for (let at = 1; at < sorted.length; at++) expect(sorted[at]! - sorted[at - 1]!, `between x ${sorted[at - 1]} and ${sorted[at]}`).toBeLessThanOrEqual(1.05);
+  });
+});
+
+/** The most area (m²) of same-facing coplanar faces of two paints a room may show to someone inside it. */
+const FIGHT_AREA_MAX = 0.05;
+
+describe("given the detail of each kind of room", () => {
+  it("when its faces are read for coplanar overlaps of two paints that look into the room, then they add up to under 0.05 m² a kind: no gondola band, wainscot or skirting fights its upright or wall at an end", () => {
+    for (const kind of ["rowhome", "coffee", "store", "office", "bar"] as const) {
+      const place = lots.places.slice(0, lots.backdropStart).find((candidate) => candidate.interior === kind)!;
+      const standingPlace = { ...place, storeys: 3, x: 0, z: 0, yaw: 0 };
+      const plan = planInterior(standingPlace);
+      expect(roomFightArea(plan), `${kind}: area of coplanar faces of two paints looking into the room (m²)`).toBeLessThanOrEqual(FIGHT_AREA_MAX);
+    }
   });
 });
