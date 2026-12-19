@@ -95,6 +95,8 @@ export const FIGURE_HAIR = { rise: 0.08, margin: 0.01 } as const;
 export const FIGURE_SHOULDER_FLARE = 0.02;
 /** A hand's half width and its length below the forearm's end (m). */
 export const FIGURE_HAND = { half: 0.035, length: 0.11 } as const;
+/** The neck's half width (m) and how far it reaches into the torso and the head, so no gap shows between them at any nod. */
+export const FIGURE_NECK = { half: 0.055, reach: 0.01 } as const;
 /** The far end of each limb and the jaw is this share of its near end's half width. */
 export const FIGURE_TAPER = { leg: 0.65, arm: 0.8, head: 0.8 } as const;
 
