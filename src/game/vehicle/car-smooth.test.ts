@@ -1537,12 +1537,12 @@ const WELL_AND_CUT_VERTICES: Record<CarStyleId, { lips: number; humps: number; l
   // Sedan and police: curvedPosts 430 -> 550: the quarter window's round rear end (`cPillar.dEnd`) takes three 20-point sail rings a side
   // (rearmost, mid-arc, tangent).
   // wallTops 52 -> 54: the drawn windshield seated on the hood (`drawn.windshield.seat`, `hood.followGlass`).
-  sedan: { lips: 360, humps: 0, liners: 120, bootRings: 84, noseRings: 168, splitRings: 46, wallTops: 54, shutCopies: 0, curvedPosts: 550, endWallCopies: 35, sailCopies: 58 },
-  hatchback: { lips: 360, humps: 94, liners: 120, bootRings: 42, noseRings: 105, splitRings: 0, wallTops: 18, shutCopies: 0, curvedPosts: 258, endWallCopies: 24, sailCopies: 64 },
-  wagon: { lips: 360, humps: 94, liners: 120, bootRings: 42, noseRings: 147, splitRings: 0, wallTops: 30, shutCopies: 0, curvedPosts: 258, endWallCopies: 24, sailCopies: 54 },
-  coupe: { lips: 360, humps: 94, liners: 120, bootRings: 42, noseRings: 105, splitRings: 0, wallTops: 46, shutCopies: 32, curvedPosts: 416, endWallCopies: 13, sailCopies: 40 },
-  pickup: { lips: 260, humps: 94, liners: 120, bootRings: 42, noseRings: 63, splitRings: 0, wallTops: 16, shutCopies: 0, curvedPosts: 226, endWallCopies: 18, sailCopies: 24 },
-  police: { lips: 360, humps: 0, liners: 120, bootRings: 84, noseRings: 168, splitRings: 46, wallTops: 54, shutCopies: 0, curvedPosts: 550, endWallCopies: 35, sailCopies: 58 },
+  sedan: { lips: 360, humps: 0, liners: 120, bootRings: 84, noseRings: 168, splitRings: 46, wallTops: 54, shutCopies: 0, curvedPosts: 550, endWallCopies: 33, sailCopies: 0 },
+  hatchback: { lips: 360, humps: 94, liners: 120, bootRings: 42, noseRings: 105, splitRings: 0, wallTops: 18, shutCopies: 0, curvedPosts: 258, endWallCopies: 26, sailCopies: 56 },
+  wagon: { lips: 360, humps: 94, liners: 120, bootRings: 42, noseRings: 147, splitRings: 0, wallTops: 30, shutCopies: 0, curvedPosts: 258, endWallCopies: 24, sailCopies: 62 },
+  coupe: { lips: 360, humps: 94, liners: 120, bootRings: 42, noseRings: 105, splitRings: 0, wallTops: 46, shutCopies: 32, curvedPosts: 416, endWallCopies: 13, sailCopies: 44 },
+  pickup: { lips: 260, humps: 94, liners: 120, bootRings: 42, noseRings: 63, splitRings: 0, wallTops: 16, shutCopies: 0, curvedPosts: 226, endWallCopies: 18, sailCopies: 60 },
+  police: { lips: 360, humps: 0, liners: 120, bootRings: 84, noseRings: 168, splitRings: 46, wallTops: 54, shutCopies: 0, curvedPosts: 550, endWallCopies: 33, sailCopies: 0 },
   monster: { lips: 312, humps: 94, liners: 214, bootRings: 42, noseRings: 42, splitRings: 0, wallTops: 26, shutCopies: 0, curvedPosts: 226, endWallCopies: 19, sailCopies: 66 },
 };
 /** The chamfered box section (eight corner points, three crown points) the drawn posts had before they curved, and their stations then (the A-post's, every other post's). */
@@ -1561,8 +1561,10 @@ function wellAndCutVertices(style: BodyStyle): { lips: number; humps: number; li
   const rings = (bootOpen: boolean, noseFill: boolean) => sliceZs(style, "drawn", bootOpen, noseFill).length;
   const liners = (source: "drawn" | "cage") => makeWellLiners(style, source, body).reduce((n, g) => n + g.getAttribute("position").count, 0);
   const posts = makeGreenhouseFrame(style, "drawn").filter((g) => POST_NAMES.includes(g.name));
-  const sails = makeGreenhouseFrame(style, "drawn").filter((g) => g.name === "sail");
-  const endWallCopies = body.userData.endWallCopies as number;
+  // The end walls' and sails' copies are counted on the body the car draws (its drawn twin): the loft remainder then holds loft vertices only.
+  const drawn = drawnStyle(style);
+  const sails = makeGreenhouseFrame(drawn, "drawn").filter((g) => g.name === "sail");
+  const endWallCopies = makeChassisGeometry(drawn).userData.endWallCopies as number;
   // A split D-post's hard cut copies its cut vertices (`splitCreases`): they are the post's, like its fillet points, not the loft's.
   const postVertices = (g: THREE.BufferGeometry): number => (roofHinged(style.boot) && style.boot.postShare !== undefined && g.name === "rear" ? g.getAttribute("position").count : loftOf(g).ring * loftOf(g).slices);
   return {
@@ -1572,7 +1574,7 @@ function wellAndCutVertices(style: BodyStyle): { lips: number; humps: number; li
     bootRings: (rings(true, true) - rings(false, true)) * loftOf(body).ring,
     noseRings: (rings(true, true) - rings(true, false)) * loftOf(body).ring,
     // The split gaps' own vertices: a split ring that ends a tub adds end-wall copies too, counted on their own line.
-    splitRings: body.getAttribute("position").count - endWallCopies - (unsplit.getAttribute("position").count - (unsplit.userData.endWallCopies as number)),
+    splitRings: body.getAttribute("position").count - (body.userData.endWallCopies as number) - (unsplit.getAttribute("position").count - (unsplit.userData.endWallCopies as number)),
     wallTops: unsplit.userData.wallTops as number,
     shutCopies: body.userData.shutCopies as number,
     endWallCopies,
