@@ -81,6 +81,31 @@ function interleave(a: ArrayLike<number>, aSize: number, b: ArrayLike<number>, b
   return out;
 }
 
+/** Each baked body vertex's lowest-numbered vertex at the same point: the bake splits vertices along seams, and split vertices shade apart. */
+export function seamTwins(rest: Float32Array): Int32Array {
+  const first = new Map<string, number>();
+  const twin = new Int32Array(BODY_VERTICES);
+  for (let v = 0; v < BODY_VERTICES; v++) {
+    const key = `${rest[v * 3]},${rest[v * 3 + 1]},${rest[v * 3 + 2]}`;
+    const seen = first.get(key);
+    if (seen === undefined) first.set(key, v);
+    twin[v] = seen ?? v;
+  }
+  return twin;
+}
+
+/** `positions`' vertex normals over `index`, each seam twin taking its whole neighbourhood's normal, so smooth skin shades across a baked seam. */
+function weldedNormals(positions: Float32Array, index: readonly number[], twin: Int32Array): Float32Array {
+  const shape = new THREE.BufferGeometry();
+  shape.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  shape.setIndex(index.map((vertex) => (vertex < BODY_VERTICES ? twin[vertex]! : vertex)));
+  shape.computeVertexNormals();
+  const normals = new Float32Array(shape.getAttribute("normal").array);
+  shape.dispose();
+  for (let v = 0; v < BODY_VERTICES; v++) if (twin[v] !== v) normals.copyWithin(v * 3, twin[v]! * 3, twin[v]! * 3 + 3);
+  return normals;
+}
+
 /** The baked bodies, plus each build's wear lofted on after (one vertex order; three position attributes), and the wear's coarse index (`Lofted.coarse`). */
 function buildDummy(): { geometry: THREE.BufferGeometry; coarseWear: number[] } {
   const { man, woman, portly } = restFits();
@@ -98,13 +123,7 @@ function buildDummy(): { geometry: THREE.BufferGeometry; coarseWear: number[] } 
     return all;
   };
   for (const vertex of wear.index) index.push(vertex + BODY_VERTICES);
-  const normalsOf = (positions: Float32Array) => {
-    const shape = new THREE.BufferGeometry();
-    shape.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-    shape.setIndex(index);
-    shape.computeVertexNormals();
-    return shape.getAttribute("normal").array;
-  };
+  const twin = seamTwins(man.rest);
   const [womanRest, portlyRest] = [withWear(woman.rest), withWear(portly.rest)];
   const kinds = roleKind.concat(wear.roleKind);
   const bust = bustWeights(new THREE.Float32BufferAttribute(womanRest, 3), new THREE.Float32BufferAttribute(kinds, 2));
@@ -113,13 +132,13 @@ function buildDummy(): { geometry: THREE.BufferGeometry; coarseWear: number[] } 
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(withWear(man.rest), 3));
   geometry.setAttribute(SHAPE_WOMAN_ATTRIBUTE, new THREE.Float32BufferAttribute(interleave(womanRest, 3, push(0), 1), 4));
   geometry.setAttribute(SHAPE_PORTLY_ATTRIBUTE, new THREE.Float32BufferAttribute(interleave(portlyRest, 3, push(2), 1), 4));
-  geometry.setAttribute(NORMAL_WOMAN_ATTRIBUTE, new THREE.Float32BufferAttribute(interleave(normalsOf(womanRest), 3, push(1), 1), 4));
-  geometry.setAttribute(NORMAL_PORTLY_ATTRIBUTE, new THREE.Float32BufferAttribute(interleave(normalsOf(portlyRest), 3, push(3), 1), 4));
+  geometry.setAttribute(NORMAL_WOMAN_ATTRIBUTE, new THREE.Float32BufferAttribute(interleave(weldedNormals(womanRest, index, twin), 3, push(1), 1), 4));
+  geometry.setAttribute(NORMAL_PORTLY_ATTRIBUTE, new THREE.Float32BufferAttribute(interleave(weldedNormals(portlyRest, index, twin), 3, push(3), 1), 4));
   geometry.setAttribute(PRINT_ATTRIBUTE, new THREE.Float32BufferAttribute(print.concat(wear.print), 4));
   geometry.setAttribute(BONES_ATTRIBUTE, new THREE.Float32BufferAttribute(interleave(bones.concat(wear.bones), 3, onBody, 1), 4));
   geometry.setAttribute(KINDS_ATTRIBUTE, new THREE.Float32BufferAttribute(interleave(kinds, 2, bust, 2), 4));
   geometry.setIndex(index);
-  geometry.computeVertexNormals();
+  geometry.setAttribute("normal", new THREE.Float32BufferAttribute(weldedNormals(withWear(man.rest), index, twin), 3));
   return { geometry, coarseWear: wear.coarse.map((vertex) => vertex + BODY_VERTICES) };
 }
 
