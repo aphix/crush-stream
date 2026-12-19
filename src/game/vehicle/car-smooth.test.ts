@@ -1538,12 +1538,12 @@ const WELL_AND_CUT_VERTICES: Record<CarStyleId, { lips: number; humps: number; l
   // (rearmost, mid-arc, tangent).
   // wallTops 52 -> 54: the drawn windshield seated on the hood (`drawn.windshield.seat`, `hood.followGlass`).
   sedan: { lips: 360, humps: 0, liners: 120, bootRings: 84, noseRings: 168, splitRings: 46, wallTops: 54, shutCopies: 0, curvedPosts: 550, endWallCopies: 33, sailCopies: 0 },
-  hatchback: { lips: 360, humps: 94, liners: 120, bootRings: 42, noseRings: 105, splitRings: 0, wallTops: 18, shutCopies: 0, curvedPosts: 258, endWallCopies: 26, sailCopies: 56 },
-  wagon: { lips: 360, humps: 94, liners: 120, bootRings: 42, noseRings: 147, splitRings: 0, wallTops: 30, shutCopies: 0, curvedPosts: 258, endWallCopies: 24, sailCopies: 62 },
-  coupe: { lips: 360, humps: 94, liners: 120, bootRings: 42, noseRings: 105, splitRings: 0, wallTops: 46, shutCopies: 32, curvedPosts: 416, endWallCopies: 13, sailCopies: 44 },
-  pickup: { lips: 260, humps: 94, liners: 120, bootRings: 42, noseRings: 63, splitRings: 0, wallTops: 16, shutCopies: 0, curvedPosts: 226, endWallCopies: 18, sailCopies: 60 },
+  hatchback: { lips: 360, humps: 94, liners: 120, bootRings: 42, noseRings: 105, splitRings: 0, wallTops: 18, shutCopies: 0, curvedPosts: 258, endWallCopies: 26, sailCopies: 52 },
+  wagon: { lips: 360, humps: 94, liners: 120, bootRings: 42, noseRings: 147, splitRings: 0, wallTops: 30, shutCopies: 0, curvedPosts: 258, endWallCopies: 24, sailCopies: 58 },
+  coupe: { lips: 360, humps: 94, liners: 120, bootRings: 42, noseRings: 105, splitRings: 0, wallTops: 46, shutCopies: 32, curvedPosts: 416, endWallCopies: 13, sailCopies: 40 },
+  pickup: { lips: 260, humps: 94, liners: 120, bootRings: 42, noseRings: 63, splitRings: 0, wallTops: 16, shutCopies: 0, curvedPosts: 226, endWallCopies: 18, sailCopies: 56 },
   police: { lips: 360, humps: 0, liners: 120, bootRings: 84, noseRings: 168, splitRings: 46, wallTops: 54, shutCopies: 0, curvedPosts: 550, endWallCopies: 33, sailCopies: 0 },
-  monster: { lips: 312, humps: 94, liners: 214, bootRings: 42, noseRings: 42, splitRings: 0, wallTops: 26, shutCopies: 0, curvedPosts: 226, endWallCopies: 19, sailCopies: 66 },
+  monster: { lips: 312, humps: 94, liners: 214, bootRings: 42, noseRings: 42, splitRings: 0, wallTops: 26, shutCopies: 0, curvedPosts: 226, endWallCopies: 19, sailCopies: 62 },
 };
 /** The chamfered box section (eight corner points, three crown points) the drawn posts had before they curved, and their stations then (the A-post's, every other post's). */
 const CHAMFERED_POST_RING = 11;
@@ -1578,7 +1578,8 @@ function wellAndCutVertices(style: BodyStyle): { lips: number; humps: number; li
     wallTops: unsplit.userData.wallTops as number,
     shutCopies: body.userData.shutCopies as number,
     endWallCopies,
-    sailCopies: sails.reduce((n, g) => n + g.getAttribute("position").count - loftOf(g).ring * loftOf(g).slices, 0),
+    // Past the loft's rings a closed sail has its two cap centres (`loftFromRings`), loft vertices before the split: only the split's copies count here.
+    sailCopies: sails.reduce((n, g) => n + g.getAttribute("position").count - loftOf(g).ring * loftOf(g).slices - 2, 0),
     curvedPosts: posts.reduce((n, g) => n + postVertices(g) - CHAMFERED_POST_RING * (g.name === "a" ? CHAMFERED_A_POST_STATIONS : CHAMFERED_POST_STATIONS), 0),
   };
 }
