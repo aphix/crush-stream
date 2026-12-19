@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { triangles } from "../world/collider-drawn.test-util.ts";
-import { PARKED_PREFABS, PREFAB_IDS, type PrefabId } from "../world/catalog.ts";
+import { PARKED_PREFABS, PREFAB_IDS, SMOKESTACK, type PrefabId } from "../world/catalog.ts";
 import { edgeCensus } from "./mesh-census.test-util.ts";
 import { plainMaterials } from "./prefab-materials.test-util.ts";
 import { coveredFaces, type Extent, withoutFaces } from "./prefab-pieces.ts";
@@ -22,6 +22,9 @@ function censusOf(id: PrefabId) {
   return edgeCensus(soup);
 }
 
+/** The ground (m): a rim at it is a shell standing on the terrain, not a hole. */
+const GROUND_SLACK = 0.02;
+
 describe("given every prefab drawn at scale 1", () => {
   it("when its parts are read as one soup, then no triangle has no area and no edge is walked the same way by two triangles (a parked car's body, drawn in the cars' own builder, is left out)", () => {
     const bad: string[] = [];
@@ -31,6 +34,14 @@ describe("given every prefab drawn at scale 1", () => {
       if (census.degenerate > 0 || census.flipped > 0) bad.push(`${id}: ${census.degenerate} degenerate, ${census.flipped} flipped edges`);
     }
     expect(bad).toEqual([]);
+  });
+});
+
+describe("given the smokestack", () => {
+  it("when its top is read, then no boundary of its shell stands above the ground: the lip and the flue meet along the whole crown", () => {
+    const { free } = censusOf("smokestack");
+    const aloft = free.filter((gap) => gap.from[1] > GROUND_SLACK || gap.to[1] > GROUND_SLACK);
+    expect(aloft.length, `free edges above the ground, at y ${aloft.map((gap) => gap.from[1].toFixed(2)).join(", ")} (of ${SMOKESTACK.height} m)`).toBe(0);
   });
 });
 

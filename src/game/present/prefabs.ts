@@ -743,9 +743,9 @@ function coolingTower(): Piece[] {
 
 const STACK_SIDES = 24;
 
-/** A smokestack: a concrete footing and shaft, red and white aviation bands over its top, a lip and a dark flue. */
+/** A smokestack: a concrete footing and shaft, red and white aviation bands over its top, a lip and a dark flue that closes the whole crown. */
 function smokestack(): Piece[] {
-  const { base, height, footing, lip, lipRise, banded, bands } = SMOKESTACK;
+  const { base, height, footing, lipRise, banded, bands } = SMOKESTACK;
   const plainTop = height - lipRise - banded;
   const flat = (g: THREE.BufferGeometry): THREE.BufferGeometry => uvAt(g, 0.3, 0.3);
   const part = (y0: number, y1: number, hex: number): Piece => [flat(cyl(smokestackRadius(y1), smokestackRadius(y0), y0, y1, STACK_SIDES, true)), hex, MAT.PILLAR_CONCRETE];
@@ -753,7 +753,7 @@ function smokestack(): Piece[] {
   for (let b = 0; b < bands; b++) out.push(part(plainTop + (banded * b) / bands, plainTop + (banded * (b + 1)) / bands, b % 2 ? C.white : C.stackRed));
   const crown = smokestackRadius(height);
   out.push([flat(cyl(crown, crown, height - lipRise, height, STACK_SIDES, true)), C.concreteDark, MAT.PILLAR_CONCRETE]);
-  out.push([flat(new THREE.CircleGeometry(crown - lip, STACK_SIDES).rotateX(-Math.PI / 2).translate(0, height, 0)), C.towerInner, MAT.PILLAR_CONCRETE]);
+  out.push([flat(new THREE.CircleGeometry(crown, STACK_SIDES).rotateX(-Math.PI / 2).translate(0, height, 0)), C.towerInner, MAT.PILLAR_CONCRETE]);
   return out;
 }
 
