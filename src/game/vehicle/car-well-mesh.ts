@@ -252,6 +252,33 @@ function skinX(loft: THREE.BufferGeometry, side: number, y: number, z: number): 
   return best;
 }
 
+/** A squared lip's outline is walked in this many fine steps to place its stations. */
+const LIP_WALK_STEPS = 360;
+/** A squared lip's stations share out its outline's turn and its length in this proportion (turn's share): by angle alone its corners turned 34° a joint beside 0.4° on its flats; by turn alone its flats would be one chord each, off the skin they lie on. */
+const LIP_TURN_SHARE = 0.75;
+
+/** The angles (from the top, `start` to `end`) of a squared lip's stations: equal steps of `LIP_TURN_SHARE` of its outline's turn plus the rest of its length, so its corners take the stations its flats do not need. */
+function squaredLipAngles(start: number, end: number, point: (angle: number) => readonly [number, number]): number[] {
+  const walked = Array.from({ length: LIP_WALK_STEPS + 1 }, (_, k) => point(lerp(start, end, k / LIP_WALK_STEPS)));
+  const turned = [0];
+  const run = [0];
+  for (let k = 1; k <= LIP_WALK_STEPS; k++) {
+    const [az, ay] = [walked[k]![0] - walked[k - 1]![0], walked[k]![1] - walked[k - 1]![1]];
+    const [bz, by] = k < LIP_WALK_STEPS ? [walked[k + 1]![0] - walked[k]![0], walked[k + 1]![1] - walked[k]![1]] : [az, ay];
+    turned.push(turned[k - 1]! + Math.abs(detAtan2(az * by - ay * bz, az * bz + ay * by)));
+    run.push(run[k - 1]! + hypot2(az, ay));
+  }
+  const share = (k: number) => (LIP_TURN_SHARE * turned[k]!) / turned[LIP_WALK_STEPS]! + ((1 - LIP_TURN_SHARE) * run[k]!) / run[LIP_WALK_STEPS]!;
+  const angles = [start];
+  let k = 0;
+  for (let station = 1; station < LIP_ARC_STEPS; station++) {
+    const want = station / LIP_ARC_STEPS;
+    while (share(k + 1) < want) k++;
+    angles.push(lerp(start, end, (k + (want - share(k)) / (share(k + 1) - share(k))) / LIP_WALK_STEPS));
+  }
+  return [...angles, end];
+}
+
 /** A lip's stations round the opening of the wheel at (`wy`, `wz`): [z, y] on its edge and the outward unit [uz, uy] there, rear foot to front foot (its crown `arch.rise` × radius over the hub). */
 export function lipPath(style: BodyStyle, wy: number, wz: number, square: boolean): [number, number, number, number][] {
   const r = style.arch.radius;
@@ -265,13 +292,10 @@ export function lipPath(style: BodyStyle, wy: number, wz: number, square: boolea
   const path: [number, number, number, number][] = [];
   const [start, end] = [-reachDown(-1), reachDown(1)];
   if (foot(-1) < wy) path.push([wz - r, foot(-1), -1, 0]);
-  for (let k = 0; k <= LIP_ARC_STEPS; k++) {
-    const a = lerp(start, end, k / LIP_ARC_STEPS);
-    const s = detSin(a);
-    const c = detCos(a);
-    const reach = square ? r * (Math.abs(s) ** LIP_SQUARE + Math.abs(c) ** LIP_SQUARE) ** (-1 / LIP_SQUARE) : r;
-    path.push([wz + reach * s, wy + reach * c * rise, s, c]);
-  }
+  const reachAt = (s: number, c: number) => (square ? r * (Math.abs(s) ** LIP_SQUARE + Math.abs(c) ** LIP_SQUARE) ** (-1 / LIP_SQUARE) : r);
+  const edgeAt = (a: number) => [wz + reachAt(detSin(a), detCos(a)) * detSin(a), wy + reachAt(detSin(a), detCos(a)) * detCos(a) * rise] as const;
+  const angles = square ? squaredLipAngles(start, end, edgeAt) : Array.from({ length: LIP_ARC_STEPS + 1 }, (_, k) => lerp(start, end, k / LIP_ARC_STEPS));
+  for (const a of angles) path.push([...edgeAt(a), detSin(a), detCos(a)]);
   if (foot(1) < wy) path.push([wz + r, foot(1), 1, 0]);
   return path;
 }
