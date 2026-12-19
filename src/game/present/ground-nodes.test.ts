@@ -106,7 +106,8 @@ describe("given the terrain, ground-layer, paving, water and spark materials on 
     installNodePatches(renderer.library);
     const node = renderer.library.fromMaterial(slab);
     must(node instanceof NodeMaterial, "a node material");
-    const { fragment } = buildShader(renderer, new THREE.InstancedMesh(new THREE.BoxGeometry(2, 0.1, 4), slab, 2), node);
+    // Lit: an unlit build never reads the normal, so its map and frame are not written at all.
+    const { fragment } = buildShader(renderer, new THREE.InstancedMesh(new THREE.BoxGeometry(2, 0.1, 4), slab, 2), node, litScene(renderer));
     const read = /textureSample\( \w+, \w+_sampler, \( object\.\w+ \* vec3<f32>\( (nodeVarying\d+)\.xy, 1\.0 \) \)\.xy \)/.exec(fragment);
     must(read, "the map is read with the slab's uv");
     const frames = new Set([...fragment.matchAll(/dpdx\( (nodeVarying\d+)(?:\.xy)? \)/g)].map((match) => match[1]!));
