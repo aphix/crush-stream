@@ -1,6 +1,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { meshCensus } from "../src/game/kernel/mesh-census.test-util.ts";
-import { dummyGeometry, seatedGeometry, streetGeometry } from "../src/game/present/dummy-skin.ts";
+import { civilianFigureGeometry } from "../src/game/present/civilian-figure.ts";
+import { dummyGeometry, seamTwins, seatedGeometry, streetGeometry } from "../src/game/present/dummy-skin.ts";
+import { restFits } from "../src/game/present/dummy-fit.ts";
 import { COP_LOOK, GUARD_LOOK, VIP_LOOK, dressRow } from "../src/game/present/dummy-dress.ts";
 import { BODY_VERTICES } from "../src/game/present/dummy-bodies.ts";
 import { BUILD, CUTS_AT, FLAGS_AT, isDrawn, KINDS_ATTRIBUTE, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, ROLE, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE } from "../src/game/present/dummy-rig.ts";
@@ -124,6 +126,25 @@ function subsetRows(geometry, name, objDir) {
   if (objDir !== null) writeFileSync(`${objDir}/${name}.obj`, objText(position, index));
 }
 
+/** The far figure (one box a part) and the body's baked seams: how many split vertices there are and the widest turn (degrees) between a split vertex's normal and its twin's. */
+function figureAndSeamRows(geometry, objDir) {
+  const position = civilianFigureGeometry().getAttribute("position").array;
+  const index = Array.from({ length: position.length / 3 }, (_, v) => v);
+  reportRow("far figure", position, index);
+  if (objDir !== null) writeFileSync(`${objDir}/far-figure.obj`, objText(position, index));
+  const twin = seamTwins(restFits().man.rest);
+  const normal = geometry.getAttribute("normal");
+  let split = 0;
+  let widest = 0;
+  for (let v = 0; v < twin.length; v++) {
+    if (twin[v] === v) continue;
+    split++;
+    const cosine = normal.getX(v) * normal.getX(twin[v]) + normal.getY(v) * normal.getY(twin[v]) + normal.getZ(v) * normal.getZ(twin[v]);
+    widest = Math.max(widest, (Math.acos(Math.min(1, cosine)) * 180) / Math.PI);
+  }
+  console.log(`body seams: ${split} split vertices, widest normal turn across one ${widest.toFixed(1)} degrees`);
+}
+
 const objFlag = process.argv.indexOf("--obj");
 const objDir = objFlag < 0 ? null : process.argv[objFlag + 1];
 if (objDir !== null) mkdirSync(objDir, { recursive: true });
@@ -133,3 +154,4 @@ lookRows(geometry, objDir);
 subsetRows(seatedGeometry(), "seated-all-looks", objDir);
 subsetRows(streetGeometry(), "street-all-looks", objDir);
 gunRows(objDir);
+figureAndSeamRows(geometry, objDir);
