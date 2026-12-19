@@ -1,4 +1,5 @@
 import { fitted, type Take } from "./dummy-garments.ts";
+import { DOME } from "./dummy-loft.ts";
 import { RIM_AT, type Head } from "./dummy-head.ts";
 import { BARE, BUILD, CAPPED, HEAD, ROLE, smooth, type Fit, type Ring, type Shell } from "./dummy-rig.ts";
 
@@ -58,9 +59,6 @@ export function scalpHairline(away: number): number {
 
 /** Side `k` of `sides`' angle round the axis (from +x toward +z, the loft's). */
 const angleOf = (k: number, sides: number): number => ((k + 0.5) * 2 * Math.PI) / sides;
-
-/** Rings over a crown's top ring (share of the rise to its pole, share of that ring's radii, on a quarter ellipse): a round top, not a cone. */
-const DOME = [[0.8, 0.6], [0.5, 0.87]] as const;
 
 /** `shell` under a round top `rise` m over its first ring. */
 function domed(shell: Shell, rise: number): Shell {
