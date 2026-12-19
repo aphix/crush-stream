@@ -479,6 +479,41 @@ describe("given the roof pieces", () => {
   });
 });
 
+/** A cornice end must stand at least this far (m) in from the lot's edge, where the building's parapet has its side face; a vertex reads as looking sideways when its normal's x is over `UPWARD`. */
+const PARAPET_CLEAR = 0.004;
+
+describe("given the roofline cornice and the chimney of a house at the end of a row", () => {
+  it("when the cornice's end faces are read, then none stands on the lot's edge, where the parapet's side face is: no end of a row shows two faces on one plane", () => {
+    const geometry = buildCorniceGeometry();
+    const position = geometry.getAttribute("position");
+    const normal = geometry.getAttribute("normal");
+    let ends = 0;
+    let flush = 0;
+    for (let at = 0; at < position.count; at++) {
+      if (Math.abs(normal.getX(at)) <= UPWARD) continue;
+      ends++;
+      if (Math.abs(position.getX(at)) > LOT_HALF_WIDTH - PARAPET_CLEAR) flush++;
+    }
+    expect(ends, "vertices of cornice end faces").toBeGreaterThan(0);
+    expect(flush, "end-face vertices on the lot's edge plane").toBe(0);
+  });
+
+  it("when the roof piece is read, then the chimney has a bottom face at the roof's level over the party wall, for the half of it that hangs over nothing", () => {
+    const geometry = buildRoofGeometry();
+    const position = geometry.getAttribute("position");
+    const normal = geometry.getAttribute("normal");
+    let underside = 0;
+    let reach = -Infinity;
+    for (let at = 0; at < position.count; at++) {
+      if (normal.getY(at) >= -UPWARD || Math.abs(position.getY(at)) > EPSILON) continue;
+      underside++;
+      reach = Math.max(reach, position.getX(at));
+    }
+    expect(underside, "vertices of downward faces at the roof's level").toBe(VERTICES_PER_QUAD);
+    expect(reach, "how far across the party wall that face reaches (m)").toBeGreaterThan(LOT_HALF_WIDTH);
+  });
+});
+
 describe("given the panes of the bay windows and the list of built buildings", () => {
   const places = lots.places.slice(0, lots.backdropStart).filter((place) => place.kind === PLACE_KIND.home && place.interior === "rowhome");
   const kit = new FacadeBays(frontages);
