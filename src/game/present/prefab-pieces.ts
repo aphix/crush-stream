@@ -118,6 +118,70 @@ export function poolStone(outer: Outline, water: Outline, floorTop: number, kerb
   return [[prism(outer, null, 0, floorTop), hex, id], [prism(outer, water, floorTop, kerbTop), hex, id]];
 }
 
+/** An axis-aligned box's extent: x0, x1, y0, y1, z0, z1. */
+export type Extent = readonly [x0: number, x1: number, y0: number, y1: number, z0: number, z1: number];
+
+type Point3 = readonly [number, number, number];
+
+/** Samples along each way of a face when asking whether others cover it all. */
+const COVER_GRID = 7;
+/** A sample sits this far (m) inside its face's edges, so an edge shared with another box is not read as a hole. */
+const COVER_INSET = 1e-4;
+/** Two faces are flush within this (m); a point is buried when this far inside. */
+const FLUSH_M = 1e-6;
+/** How far (m) a point is nudged out of its face to ask whether it is buried. */
+const NUDGE_M = 1e-3;
+
+/** Whether the point, nudged out of its face (axis, sign), is inside `box`. */
+function isBuried(box: Extent, axis: number, sign: number, point: Point3): boolean {
+  return [0, 1, 2].every((a) => {
+    const at = point[a]! + (a === axis ? sign * NUDGE_M : 0);
+    return at > box[a * 2]! + FLUSH_M && at < box[a * 2 + 1]! - FLUSH_M;
+  });
+}
+
+/** Whether the point lies on `box`'s own face of the same way (axis, sign). */
+function isFlush(box: Extent, axis: number, sign: number, point: Point3): boolean {
+  const plane = box[axis * 2 + (sign > 0 ? 1 : 0)]!;
+  return Math.abs(point[axis]! - plane) < FLUSH_M && [0, 1, 2].every((a) => a === axis || (point[a]! >= box[a * 2]! - FLUSH_M && point[a]! <= box[a * 2 + 1]! + FLUSH_M));
+}
+
+/** The samples over `box`'s face (axis, sign): a grid inset from its edges. */
+function faceSamples(box: Extent, axis: number, sign: number): Point3[] {
+  const [u, v] = [0, 1, 2].filter((a) => a !== axis) as [number, number];
+  const along = (a: number, share: number): number => box[a * 2]! + COVER_INSET + (box[a * 2 + 1]! - box[a * 2]! - 2 * COVER_INSET) * share;
+  return Array.from({ length: COVER_GRID * COVER_GRID }, (_, at) => {
+    const point: [number, number, number] = [0, 0, 0];
+    point[axis] = box[axis * 2 + (sign > 0 ? 1 : 0)]!;
+    point[u] = along(u, (at % COVER_GRID) / (COVER_GRID - 1));
+    point[v] = along(v, Math.floor(at / COVER_GRID) / (COVER_GRID - 1));
+    return point;
+  });
+}
+
+/**
+ * The faces of `box` (three's box order: +x, -x, +y, -y, +z, -z; the mask's bit 1 << index) that others cover whole: a face buried in another box, or flush with a same-way face of
+ * another, is not seen, and a flush pair fights for the depth buffer. A face is covered when, at every sample of a grid over it, `buriedIn` hold the point inside them or `flushWith` have a same-way face under it.
+ */
+export function coveredFaces(box: Extent, buriedIn: readonly Extent[], flushWith: readonly Extent[]): number {
+  let mask = 0;
+  for (let face = 0; face < 6; face++) {
+    const axis = face >> 1;
+    const sign = face % 2 === 0 ? 1 : -1;
+    const hidden = faceSamples(box, axis, sign).every((point) => buriedIn.some((other) => isBuried(other, axis, sign, point)) || flushWith.some((other) => isFlush(other, axis, sign, point)));
+    if (hidden) mask |= 1 << face;
+  }
+  return mask;
+}
+
+/** `geometry` (a three box) without the faces `mask` names (`coveredFaces`' bits). */
+export function withoutFaces(geometry: THREE.BufferGeometry, mask: number): THREE.BufferGeometry {
+  if (mask === 0) return geometry;
+  const indices = Array.from((geometry.index as THREE.BufferAttribute).array);
+  geometry.setIndex(indices.filter((_, at) => (mask & (1 << Math.floor(at / 6))) === 0));
+  return geometry;
+}
+
 export const MARBLE_SHADE = { low: 0xe9e2d3, high: 0xd9d0bf, wall: 0xece7dc, dome: 0xf3f1ea, trim: 0xc9c2b2 };
 
 /** A square-plan frustum (half sides `h0` at y0, `h1` at y1), faces square to the axes. */

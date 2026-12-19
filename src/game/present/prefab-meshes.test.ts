@@ -4,6 +4,7 @@ import { triangles } from "../world/collider-drawn.test-util.ts";
 import { PARKED_PREFABS, PREFAB_IDS, type PrefabId } from "../world/catalog.ts";
 import { edgeCensus } from "./mesh-census.test-util.ts";
 import { plainMaterials } from "./prefab-materials.test-util.ts";
+import { coveredFaces, type Extent, withoutFaces } from "./prefab-pieces.ts";
 import { prefabParts } from "./prefabs.ts";
 
 const mats = plainMaterials(new THREE.MeshBasicMaterial());
@@ -30,5 +31,35 @@ describe("given every prefab drawn at scale 1", () => {
       if (census.degenerate > 0 || census.flipped > 0) bad.push(`${id}: ${census.degenerate} degenerate, ${census.flipped} flipped edges`);
     }
     expect(bad).toEqual([]);
+  });
+});
+
+const BIG: Extent = [-2, 2, 0, 2, -2, 2];
+
+describe("given boxes drawn together", () => {
+  it("when a box lies wholly inside another, then all six of its faces are covered", () => {
+    expect(coveredFaces([-1, 1, 0.5, 1.5, -1, 1], [BIG], [])).toBe(0b111111);
+  });
+
+  it("when a box stands on another and shares its top height, then the later one's top is covered by the earlier's flush face and the earlier's is not", () => {
+    const earlier: Extent = [-2, 2, 0, 1, -2, 2];
+    const later: Extent = [-1, 1, 0.5, 1, -1, 1];
+    const top = 1 << 2;
+    expect(coveredFaces(later, [], [earlier]) & top, "later").toBe(top);
+    expect(coveredFaces(earlier, [], []) & top, "earlier, with nothing before it").toBe(0);
+  });
+
+  it("when another box covers only part of a face, then that face is kept", () => {
+    const half: Extent = [0, 2, 0, 2, -2, 2];
+    const wide: Extent = [-2, 2, 0, 1, -1, 1];
+    expect(coveredFaces(wide, [half], []) & (1 << 4), "its +z face, half under another box").toBe(0);
+  });
+
+  it("when faces are dropped from a box's geometry, then exactly the triangles of those faces go", () => {
+    const dropped = withoutFaces(new THREE.BoxGeometry(1, 1, 1), (1 << 2) | (1 << 3));
+    expect(dropped.index!.count / 3, "triangles left").toBe(8);
+    const normal = dropped.getAttribute("normal");
+    const ups = Array.from(dropped.index!.array).filter((vertex) => Math.abs(normal.getY(vertex)) > 0.5);
+    expect(ups.length, "corners that face up or down").toBe(0);
   });
 });
