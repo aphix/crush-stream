@@ -32,7 +32,7 @@ const FACES = [
 const QUAD_TRIANGLES = [[0, 1, 2], [0, 2, 3]] as const;
 const LEFT_SIDE = 1;
 const SWING_PHASE_AT_WIDEST = Math.PI / 2;
-/** The head and hair turn about the dummy's neck joint (m over the feet). */
+/** The head, hair and neck turn about the dummy's neck joint (m over the feet). */
 const NECK_Y = JOINTS[0][3];
 /** A vertex is the head's when it does not swing (under `STILL_SWING` rad) and its pivot is over `HEAD_PIVOT_ABOVE` m: the torso's pivot is 0, every limb swings. */
 export const HEAD_PIVOT_ABOVE = 0.5;
