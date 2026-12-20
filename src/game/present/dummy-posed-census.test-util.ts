@@ -27,8 +27,9 @@ const STRETCHED_EDGE_M = 1e-3;
 const CROSSING_M = 1e-4;
 /** A garment vertex this far (m) inside the skin is sunk into it, the skin poking through the cloth: the shells are tucked 2 mm under the skin on purpose. */
 const SUNK_M = 0.004;
-/** How far (m) from a garment vertex the skin is looked for. */
+/** How far (m) from a garment vertex the skin is looked for, and (at rest) how far to tell a vertex that stood inside the body already: a pole tucked in the neck is deeper than the first. */
 const GARMENT_REACH_M = 0.04;
+const INSIDE_REACH_M = 0.2;
 /** The grid's cell (m): about a body triangle's span. */
 const CELL_M = 0.05;
 /** How far (m) from a hem the skin is looked for. */
@@ -258,7 +259,7 @@ function garmentVertices(rest: Posed): number[] {
   return [...new Set(rest.index.filter((v) => v >= BODY_VERTICES))];
 }
 
-/** Garment vertices standing inside the skin by more than `SUNK_M` when posed and not at rest, added to the joint of the garment's bone and the skin's: the skin poking through the cloth. */
+/** Garment vertices standing inside the skin by more than `SUNK_M` when posed and not at rest (nor inside the body at rest, nearest skin within `INSIDE_REACH_M`), added to the joint of the garment's bone and the skin's: the skin poking through the cloth. */
 function readGarments(rest: Posed, posed: Posed, bones: Float32Array, joints: Record<JointName, JointReading>): void {
   const [restSkin, poseSkin] = [skinGrid(rest), skinGrid(posed)];
   for (const v of garmentVertices(rest)) {
@@ -268,7 +269,7 @@ function readGarments(rest: Posed, posed: Posed, bones: Float32Array, joints: Re
     if (skin < 0) continue;
     const after = poseSkin.signedDistanceTo(skin, px, py, pz);
     if (after >= -SUNK_M) continue;
-    const near = restSkin.nearest(rx, ry, rz, GARMENT_REACH_M, () => true);
+    const near = restSkin.nearest(rx, ry, rz, INSIDE_REACH_M, () => true);
     if (near >= 0 && restSkin.signedDistanceTo(near, rx, ry, rz) < -SUNK_M) continue;
     const reading = joints[jointOfBones(primaryBone(bones, v), primaryBone(bones, poseSkin.cornersOf(skin)[0]))];
     reading.sunk++;
