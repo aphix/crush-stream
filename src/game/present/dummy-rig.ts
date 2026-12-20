@@ -133,7 +133,9 @@ export type Shell = { x: number; sides: number; kinds: number; bone: number; shi
   /** Keeps every ring and side in the coarse loft: a cuff's few millimetres are its whole look. */
   fine?: boolean;
   /** Drawn on the near body only: the coarse loft leaves it out, since its few millimetres of standing proud are a ring of coarse chords wider than the garment they sit on. */
-  nearOnly?: boolean };
+  nearOnly?: boolean;
+  /** Each vertex is skinned between the torso and the thigh of its side by the weight the skin under it has (`hipShare`), not to the one `bone`: a garment hung over the hips (a jacket's skirt, a holster off the belt) moves with the skin it covers. */
+  skinned?: "hips" };
 /** A vertex's print (u, v, atlas cell, weight): the slot's face row is cell -1; weight 0 shows no print. */
 export const NO_PRINT = [0, 0, -1, 0] as const;
 

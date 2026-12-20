@@ -179,7 +179,7 @@ function dutyKit(fit: Fit, kinds: number): Shell[] {
   const gripBack = frontOver(fit, [holsterX, holsterX + GRIP_SIZE[0] / 2], [BELT_TOP, gripTop]) + BLOUSE_FULL;
   const grip = box(holsterX, BELT_TOP + GRIP_SIZE[1] / 2 - GRIP_SINK, gripBack + GRIP_SIZE[2] / 2, GRIP_SIZE, BELT, kinds, TORSO);
   const pouchY = middle - POUCH_DROP;
-  return [onBelt(HOLSTER_AT, HOLSTER_SIZE, BELT_TOP - HOLSTER_SIZE[1] / 2), grip, onBelt(CUFFS_AT, POUCH_SIZE, pouchY), ...MAGAZINES_AT.map((share) => onBelt(share, POUCH_SIZE, pouchY))];
+  return [onBelt(HOLSTER_AT, HOLSTER_SIZE, BELT_TOP - HOLSTER_SIZE[1] / 2), grip, onBelt(CUFFS_AT, POUCH_SIZE, pouchY), ...MAGAZINES_AT.map((share) => onBelt(share, POUCH_SIZE, pouchY))].map((piece) => ({ ...piece, skinned: "hips" as const }));
 }
 
 /** The badge's shield: flat rings (a lofted square's corners reach `1 / cos(pi / 4)` past its faces) down its outline. */
@@ -261,7 +261,7 @@ function epaulettes(fit: Fit, kinds: number): Shell[] {
 /** The jacket's skirt over the body below the arms (the hips and the tops of both thighs in one section), and its hip pocket flaps on its front. */
 function jacketSkirt(fit: Fit, kinds: number): Shell[] {
   const below = (i: number) => fit.shoulderWeight[i] === 0;
-  const skirt = fitted(fit, below, JACKET_RINGS.map(([y, out]) => ({ y, out, role: SHIRT, holds: JACKET_TOP })), { bone: TORSO, kinds, sides: TORSO_SIDES });
+  const skirt = { ...fitted(fit, below, JACKET_RINGS.map(([y, out]) => ({ y, out, role: SHIRT, holds: JACKET_TOP })), { bone: TORSO, kinds, sides: TORSO_SIDES }), skinned: "hips" as const };
   const skirtOut = (y: number) => {
     const under = JACKET_RINGS.findIndex(([at]) => at <= y);
     const [[y0, out0], [y1, out1]] = [JACKET_RINGS[under - 1]!, JACKET_RINGS[under]!];
@@ -273,7 +273,7 @@ function jacketSkirt(fit: Fit, kinds: number): Shell[] {
     return fromSide >= FLAP_ANGLES[0] && fromSide <= FLAP_ANGLES[1];
   });
   const band = (y: number, proud: boolean) => ({ y, out: onFlap.map((flap) => skirtOut(y) + (proud && flap ? FLAP_PROUD : FLAP_INSIDE)), role: SHIRT, holds: JACKET_TOP });
-  const flaps = { ...fitted(fit, below, [band(FLAP_TOP, false), band(FLAP_TOP, true), band(FLAP_BOTTOM, true), band(FLAP_BOTTOM, false)], { bone: TORSO, kinds, sides: FLAP_SIDES, axis: [skirt.x, skirt.rings[0]![3]] }), nearOnly: true };
+  const flaps = { ...fitted(fit, below, [band(FLAP_TOP, false), band(FLAP_TOP, true), band(FLAP_BOTTOM, true), band(FLAP_BOTTOM, false)], { bone: TORSO, kinds, sides: FLAP_SIDES, axis: [skirt.x, skirt.rings[0]![3]] }), nearOnly: true, skinned: "hips" as const };
   return [skirt, flaps];
 }
 

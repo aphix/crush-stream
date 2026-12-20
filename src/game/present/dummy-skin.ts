@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { BODY_VERTICES, bodyIndex } from "./dummy-bodies.ts";
-import { ankleShare, HAND_LENGTH, KNEE_HALF_BAND, restFits, RIG_KNEE_Y } from "./dummy-fit.ts";
+import { ankleShare, HAND_LENGTH, hipShare, KNEE_HALF_BAND, restFits, RIG_KNEE_Y } from "./dummy-fit.ts";
 import { FACE_FRONT_FROM, FACE_FRONT_TO, FACE_HALF_WIDTH, FACE_SPAN, headAt, measureHead, RIM_AT } from "./dummy-head.ts";
 import { scalpHairline } from "./dummy-hair.ts";
 import { loft, type Lofted } from "./dummy-loft.ts";
@@ -106,13 +106,49 @@ function weldedNormals(positions: Float32Array, index: readonly number[], twin: 
   return normals;
 }
 
+/** Vertices of the hip's blend (the thigh's weight between these), clear of the crotch (|x| over `SETTLE_OUT`, m), that `hipSettle` reads. */
+const SETTLE_BLEND = [0.05, 0.95] as const;
+const SETTLE_OUT = 0.12;
+
+/** How far (m) `fit`'s rest stands under the man's T-pose height, on average, over the vertices of the hip's blend: the skin's weights were measured on the man's T-pose, and each build settles a little differently. */
+function hipSettle(man: Fit, fit: Fit): number {
+  let [sum, count] = [0, 0];
+  for (let i = 0; i < BODY_VERTICES; i++) {
+    const w = man.hipWeight[i]!;
+    if (w < SETTLE_BLEND[0] || w > SETTLE_BLEND[1] || man.shoulderWeight[i]! > 0 || Math.abs(fit.rest[i * 3]!) < SETTLE_OUT) continue;
+    sum += man.tpose[i * 3 + 1]! - fit.rest[i * 3 + 1]!;
+    count++;
+  }
+  return sum / count;
+}
+
+/**
+ * The wear vertices from `first` on, hung over the hips (`Shell.skinned`), are skinned between the torso and the thigh of the side they hang on by the same weight the skin
+ * under them has there (`hipShare` of the vertex's height plus `settle`, and its distance from the centre line): the garment bends with the skin, and neighbouring vertices
+ * differ smoothly, so no triangle of it is torn between two blends.
+ */
+function followHips(wear: Lofted, first: number, settle: number): void {
+  for (let v = first; v < wear.position.length / 3; v++) {
+    const x = wear.position[v * 3]!;
+    wear.bones[v * 3] = TORSO;
+    wear.bones[v * 3 + 1] = x < 0 ? LEFT_LEG : RIGHT_LEG;
+    wear.bones[v * 3 + 2] = hipShare(wear.position[v * 3 + 1]! + settle, Math.abs(x));
+  }
+}
+
 /** The baked bodies, plus each build's wear lofted on after (one vertex order; three position attributes), and the wear's coarse index (`Lofted.coarse`). */
 function buildDummy(): { geometry: THREE.BufferGeometry; coarseWear: number[] } {
   const { man, woman, portly } = restFits();
   const index = Array.from(bodyIndex());
   const { bones, roleKind, print } = paintBody(man);
   const wear: Lofted = { position: [], bones: [], roleKind: [], print: [], index: [], coarse: [] };
-  for (const [build, fit] of [[BUILD.MAN, man], [BUILD.WOMAN, woman], [BUILD.PORTLY, portly]] as const) for (const shell of wearFor(build, fit)) loft(shell, wear);
+  for (const [build, fit] of [[BUILD.MAN, man], [BUILD.WOMAN, woman], [BUILD.PORTLY, portly]] as const) {
+    for (const shell of wearFor(build, fit)) {
+      const first = wear.position.length / 3;
+      loft(shell, wear);
+      if (shell.skinned === "hips") followHips(wear, first, hipSettle(man, fit));
+    }
+  }
   const count = BODY_VERTICES + wear.position.length / 3;
   const hang = hangAttribute(man, portly, count);
   const push = (part: number) => hang.filter((_, k) => k % 4 === part);
