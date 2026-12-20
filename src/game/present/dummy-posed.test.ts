@@ -21,7 +21,6 @@ function worst(cop: boolean, look: DriverLook, pose: PoseName): { sunk: number; 
 }
 
 describe("given a figure of each build posed as the game draws it", () => {
-  // mutation: sed -i 's/    (1 - w) \* (data\[ta + 1\]! + _pa.y) + w \* (data\[tb + 1\]! + _pb.y),/    (1 - w) * (data[ta + 1]! + _pa.y) + w * (data[tb + 1]! + _pb.y) + 0.001,/' src/game/present/dummy-rig.ts
   it("when the rest pose is skinned, then every drawn vertex equals the hung export's, vertex for vertex: the pose path the showcase export writes is the game's", () => {
     for (const [name, cop, look] of [["man", false, TEE], ["woman", false, WOMAN], ["portly man", false, VIP_LOOK], ["cop", true, COP_LOOK]] as const) {
       const rest = posedOf(figureIn("rest", cop, look));
@@ -40,7 +39,6 @@ describe("given a figure of each build posed as the game draws it", () => {
 });
 
 describe("given a man in a suit, a policeman and a stout man in a suit in the strides and sat", () => {
-  // mutation: sed -i 's/, skinned: "hips" as const };/, skinned: undefined };/' src/game/present/dummy-uniform.ts
   it("when the jacket's skirt is read against the skin under it, then its hem stays within 15 mm of where it stood at rest and no garment vertex stands more than 20 mm inside the skin", () => {
     for (const pose of STRIDE_AND_SEAT) {
       const reading = worst(false, SUIT, pose);
@@ -50,12 +48,10 @@ describe("given a man in a suit, a policeman and a stout man in a suit in the st
     }
   });
 
-  // mutation: sed -i 's/({ ...piece, skinned: "hips" as const }))/({ ...piece, skinned: undefined }))/' src/game/present/dummy-uniform.ts
   it("when the duty belt's holster and pouches are read against the skin, then none stands more than 15 mm inside it in a stride or sat", () => {
     for (const pose of ["walk-a", "run-a", "sit"] as const) expect(worst(true, COP_LOOK, pose).sunk, `cop, ${pose}: garment inside the skin (mm)`).toBeLessThanOrEqual(15);
   });
 
-  // mutation: sed -i 's/    wear.bones\[v \* 3 + 2\] = hipShare(wear.position\[v \* 3 + 1\]! + settle, Math.abs(x));/    wear.bones[v * 3 + 2] = 0;/' src/game/present/dummy-skin.ts
   it("when the stout man's skirt is read against the skin, then its hem is within 50 mm of where it stood at rest and 45 mm into the skin at the most (a skirt that rides the torso alone is 66 mm off the skin in a stride)", () => {
     for (const pose of STRIDE_AND_SEAT) {
       const reading = worst(false, VIP_LOOK, pose);
