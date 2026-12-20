@@ -1,9 +1,7 @@
 import type * as THREE from "three";
 import type { WebGPURenderer } from "three/webgpu";
+import type { RendererKind } from "../kernel/renderer-kind.ts";
 import type { GameRenderer } from "../present/game-renderer.ts";
-
-/** Which renderer drew a bench: a card records it so a WebGL card and a WebGPU card are never read as one kind. */
-export type RendererKind = "webgl" | "webgpu";
 
 /** Whether `renderer` is three's WebGPU one, read off three's own flag so a stand-in without the class counts as WebGL. */
 function isWebGpu(renderer: GameRenderer): renderer is WebGPURenderer {

@@ -1,5 +1,5 @@
 import { describeDepthProbe, type DepthProbe } from "../present/depth-probe.ts";
-import type { RendererKind } from "./bench-renderer.ts";
+import type { RendererKind } from "../kernel/renderer-kind.ts";
 import { FX_TIER_ULTRA } from "../present/constants.ts";
 import type { SkyDetail, SkyMode } from "../present/sky-dome.ts";
 import { labLine, stripLines, type StripResult } from "./engine-bench-plan.ts";
