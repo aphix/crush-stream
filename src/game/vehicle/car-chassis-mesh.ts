@@ -219,6 +219,53 @@ function splitShutRings(body: THREE.BufferGeometry, ring: number, zs: readonly n
   return copies;
 }
 
+/** An end wall's corner takes its own vertex where the shared normal there leans more than 60° off the wall's face (cosine): nearer, the shared one shades it well enough. */
+const END_WALL_OWN_DOT = 0.5;
+
+/**
+ * Where a tub ends (a bay's front wall, a bed's cab wall, the tail cut's jambs), the loft folds back on the floor and walls it shares vertices with, and a
+ * wall triangle wound against those shared normals shades as the floor's far side. Each such triangle whose corners are all tub points (ring points 0, 1,
+ * n - 2, n - 1 and `wallTops`' copies, which no panel takes) gets its own copies of the corners that lean off it; one with a skin corner is left as it is
+ * (a copy would stay painted while its original tears to primer). Returns each copy and its original.
+ */
+function splitTubEndWalls(body: THREE.BufferGeometry, ring: number, slices: number, wallTops: readonly [number, number][]): [number, number][] {
+  const pos = body.getAttribute("position");
+  const normal = body.getAttribute("normal");
+  const uv = body.getAttribute("uv");
+  const index = body.getIndex()!.array;
+  const tub = new Uint8Array(pos.count);
+  for (let s = 0; s < slices; s++) for (const i of [0, 1, ring - 2, ring - 1]) tub[s * ring + i] = 1;
+  for (const [copy] of wallTops) tub[copy] = 1;
+  const positions = Array.from(pos.array);
+  const uvs = Array.from(uv.array);
+  const copyOf = new Map<number, number>();
+  const corners = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  const [face, shared] = [new THREE.Vector3(), new THREE.Vector3()];
+  for (let t = 0; t < (slices - 1) * ring * 6; t += 3) {
+    if (tub[index[t]!] === 0 || tub[index[t + 1]!] === 0 || tub[index[t + 2]!] === 0) continue;
+    for (let c = 0; c < 3; c++) corners[c]!.fromBufferAttribute(pos, index[t + c]!);
+    face.crossVectors(corners[1]!.sub(corners[0]!), corners[2]!.sub(corners[0]!));
+    if (face.lengthSq() === 0) continue;
+    face.normalize();
+    const leans = [0, 1, 2].map((c) => face.dot(shared.fromBufferAttribute(normal, index[t + c]!)));
+    if (Math.min(...leans) >= 0) continue;
+    for (let c = 0; c < 3; c++) {
+      if (leans[c]! >= END_WALL_OWN_DOT) continue;
+      const v = index[t + c]!;
+      if (!copyOf.has(v)) {
+        copyOf.set(v, positions.length / 3);
+        positions.push(pos.getX(v), pos.getY(v), pos.getZ(v));
+        uvs.push(uv.getX(v), uv.getY(v));
+      }
+      index[t + c] = copyOf.get(v)!;
+    }
+  }
+  body.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  body.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  body.computeVertexNormals();
+  return [...copyOf].map(([v, copy]) => [copy, v]);
+}
+
 /** A `blackout.cowl` darkens the deck from this far (m) under the windshield's foot to as far under the hood's rear edge. */
 const COWL_LAP = 0.05;
 
@@ -272,6 +319,7 @@ export function makeChassisGeometry(style: BodyStyle = SEDAN, source: BodySource
   const tone = (s: number): number => (trim[s]! > 0 ? CABIN_TRIM * trim[s]! : INNER_PANEL * bay[s]!);
   const wallTops = source === "drawn" ? splitWallTops(body, n, bay.map((b, s) => Math.max(b, boot[s]!))) : [];
   const shutCopies = source === "drawn" && style.door.shutCrease === true ? splitShutRings(body, n, zs, style.door.aperture) : [];
+  const endWallCopies = source === "drawn" ? splitTubEndWalls(body, n, zs.length, wallTops) : [];
   const roof = makeRoofGeometry(style, source);
   const parts: THREE.BufferGeometry[] = [body, roof];
   parts.push(...makeWellLiners(style, source, body));
@@ -329,6 +377,7 @@ export function makeChassisGeometry(style: BodyStyle = SEDAN, source: BodySource
   merged.userData.loft = { ring: n, slices: zs.length };
   merged.userData.wallTops = wallTops.length;
   merged.userData.shutCopies = shutCopies.length;
+  merged.userData.endWallCopies = endWallCopies.length;
   if (lips) merged.userData.archLips = { from: lipIndex, perWheel: lips.userData.perWheel as number[] };
   const roofFrom = body.getAttribute("position").count;
   const roofTwins: unknown = roof.userData.shellTwins;
@@ -367,6 +416,7 @@ export function makeChassisGeometry(style: BodyStyle = SEDAN, source: BodySource
     const h = (n - 1) / 2;
     for (let s = 0; s < zs.length; s++) for (const i of [h - 1, h, h + 1]) primer[s * n + i] = INNER_PANEL;
     for (const [copy, v] of shutCopies) primer[copy] = primer[v]!;
+    for (const [copy, v] of endWallCopies) primer[copy] = primer[v]!;
     primer.fill(WELL_PANEL, linerFrom, linerTo);
   }
   merged.setAttribute(PRIMER_ATTRIBUTE, new THREE.BufferAttribute(primer, 1));

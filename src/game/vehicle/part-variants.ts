@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import { once } from "../kernel/scalar.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
-import { LAMP_BULB_UV, makeLampUnit, mergeToned, PAINTED_ATTRIBUTE, toned, type LampKind } from "./car-materials.ts";
+import { LAMP_BULB_UV, makeLampUnit, mergeToned, PAINTED_ATTRIBUTE, toned, withoutEmptyTriangles, type LampKind } from "./car-materials.ts";
 import { MAT, type MaterialId } from "../kernel/material-ids.ts";
 import { carTone } from "./car-tones.ts";
 import { CAR_STYLE_IDS, CAR_STYLES, drawnStyle, type BodyStyle } from "./car-variants.ts";
@@ -669,9 +669,10 @@ function buildShape(shape: LampShape, skin: LampSkin, zEnd: number, tone: (geo: 
   const body: THREE.BufferGeometry[] = [];
   const lid: THREE.BufferGeometry[] = [];
   for (const [patch, up, t, glows] of pieces) {
+    // A lamp only: a bumper's seam cover shares `patchGeometry`, and its mesh is the torn bumper's shape and paint cover, which the sim reads.
     const [b, l] = patchGeometry(patch, up);
-    body.push(tone(b, t, glows));
-    lid.push(tone(l, t, glows));
+    body.push(tone(withoutEmptyTriangles(b), t, glows));
+    lid.push(tone(withoutEmptyTriangles(l), t, glows));
   }
   return { body: mergeToned(body, "style lamp"), lid: mergeToned(lid, "style lamp on the lid") };
 }

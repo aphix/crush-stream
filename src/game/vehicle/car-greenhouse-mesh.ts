@@ -1346,7 +1346,8 @@ export function makeGreenhouseFrame(style: BodyStyle, source: BodySource = "draw
         ),
       );
     }
-    if (aPost?.sail && !aPost.one) parts.push(pillar(roundedPillarAlong(sign, aPost.sail, SAIL_THICK), "sail"));
+    // The sail's closed ends and its thin edge walls are hard edges, as a post's: sharing the faces' vertices, they shaded with the face behind them.
+    if (aPost?.sail && !aPost.one) parts.push(pillar(splitCreases(roundedPillarAlong(sign, aPost.sail, SAIL_THICK), CREASE_DEGREES.post), "sail"));
     const bar = source === "drawn" ? style.pillars?.glassBar : undefined;
     if (bar) parts.push(Object.assign(pillar(glassBar(sign, style, bar), "divider"), { name: "glassBar" }));
     // The belt rail runs from the C-pillar to the B-pillar along the sill: the cage's box pitched straight between its ends, the drawn seal along the quarter glass's sill.

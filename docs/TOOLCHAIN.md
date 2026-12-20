@@ -145,3 +145,8 @@ last frame whole: the script holds `renderer.info.autoReset` off and resets it b
   slots with `gl_InstanceID` (`ragdoll-mesh.test.ts` pins it), so dummies draw. A failed program that links once those
   built-ins read as 0 is listed under `builtinQuirk`, its meshes under `notDrawn`; every other failure is in `linkFailures`.
 - **Cost:** about 11 s wall, 6.6 s of it to `ready`; runs inside a 2 GB memory cap.
+
+## Mesh census (`scripts/mesh-census.mjs`)
+
+`node --disable-warning=ExperimentalWarning scripts/mesh-census.mjs [--style sedan] [--normals] [--obj <dir>]` builds every body style in node (no GL) and prints, per drawn piece, lamp unit and wheel: triangles, open and non-manifold edges, edges wound against each other, triangles of no area, and triangles whose winding opposes their normals.
+`--normals` lists those triangles (cm², car-frame centre, primer class); `--obj` writes each style as an OBJ (z up, a group a piece) for a mesh viewer.
