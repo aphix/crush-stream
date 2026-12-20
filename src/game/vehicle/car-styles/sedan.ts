@@ -256,6 +256,7 @@ export const SEDAN: BodyStyle = {
     aPillarSailGlass: true,
     // The post and its sail drawn as one surface: no hairline crease down the pillar.
     aPillarOneLoft: true,
+    aPillarFootSink: 0.012,
   },
   underside: [
     [-2.14, 0.35],

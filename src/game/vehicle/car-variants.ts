@@ -310,7 +310,7 @@ export interface PillarSpan {
 }
 
 /** Drawn only: the windshield, the door glass's front edge and the roof's ends as the player sees them (`BodyStyle.drawn`, `drawnStyle`). */
-export type DrawnTwin = Partial<Pick<BodyStyle, "windshield" | "windshieldTop" | "aPillarFoot" | "aPillarTop" | "aPillarKnee" | "aPillarSailGlass" | "aPillarOneLoft" | "roofEnds">>;
+export type DrawnTwin = Partial<Pick<BodyStyle, "windshield" | "windshieldTop" | "aPillarFootSink" | "aPillarFoot" | "aPillarTop" | "aPillarKnee" | "aPillarSailGlass" | "aPillarOneLoft" | "roofEnds">>;
 
 export interface BodyStyle {
   id: CarStyleId;
@@ -439,6 +439,8 @@ export interface BodyStyle {
   /** The rear bumper may carry a tow-hitch receiver under its middle (`hitch`). */
   bumpers: { front: BumperSpec; rear: BumperSpec & { hitch?: boolean } };
   rearGlass: GlassQuad;
+  /** Drawn only (`drawn`): the A-post's foot ring stands this far (m) lower, into the cowl it stands on: a belt that falls to the windshield's base leaves the ring over the cowl, an open mouth under the post (the sedan's 10-12 mm). Absent, none. */
+  aPillarFootSink?: number;
   /** Side glass behind the B-pillar: rear edge z at the belt and at the top. `drawn` (drawn only): the drawn pane, sail and trim's own; the cage's post and rail and the dummies' pane keep these. */
   quarter: { zRearBot: number; zRearTop: number; drawn?: { zRearBot: number; zRearTop: number } };
   /** Extra pillar splitting the quarter glass (wagon C-pillar), or null. */
