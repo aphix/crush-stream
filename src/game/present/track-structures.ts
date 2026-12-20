@@ -134,6 +134,21 @@ export function addDecks(m: Mesher, p: TrackPath, secs: readonly number[]): void
   }
 }
 
+/** A pillar's base is a ring of this radius with this many sides, sunk this far (m) under the lowest ground it stands on. */
+const PILLAR_BASE_R = PILLAR_R * 1.15;
+const PILLAR_SIDES = 8;
+const PILLAR_SINK = 0.3;
+
+/** The lowest ground at (x, z) and under the corners of a pillar's base ring: on a slope the downhill side must reach the ground too. */
+function lowestGroundUnder(ground: TrackGround, x: number, z: number, hint: number): number {
+  let low = ground.heightAt(x, z, hint);
+  for (let side = 0; side < PILLAR_SIDES; side++) {
+    const angle = (2 * Math.PI * side) / PILLAR_SIDES;
+    low = Math.min(low, ground.heightAt(x + PILLAR_BASE_R * detSin(angle), z + PILLAR_BASE_R * detCos(angle), hint));
+  }
+  return low;
+}
+
 /** Pillar bents every ≈12 m under deck spans, down to the ground below; none standing on a road. */
 export function pillarPieces(p: TrackPath, secs: readonly number[], ground: TrackGround, index: RoadIndex): Piece[] {
   const out: Piece[] = [];
@@ -157,12 +172,12 @@ export function pillarPieces(p: TrackPath, secs: readonly number[], ground: Trac
         const top = pt.y - clamp(lat, -pt.half, pt.half) * Math.tan(p.bank[k]!) - DECK_THICK - 0.6;
         const foot = ground.heightAt(x, z, pt.y - 3);
         if (top - foot < 1.2 || index.coveredBy(x, z, -1.5) >= 0) break;
-        legs.push({ x, z, top, foot });
+        legs.push({ x, z, top, foot: lowestGroundUnder(ground, x, z, pt.y - 3) });
       }
       if (legs.length !== lats.length) continue;
       const yaw = detAtan2(pt.tx, pt.tz);
       for (const g of legs) {
-        out.push([new THREE.CylinderGeometry(PILLAR_R, PILLAR_R * 1.15, g.top - g.foot + 0.3, 8, 1, true).translate(g.x, (g.top + g.foot - 0.3) / 2, g.z), DECK_COL, MAT.PILLAR_CONCRETE]);
+        out.push([new THREE.CylinderGeometry(PILLAR_R, PILLAR_BASE_R, g.top - g.foot + PILLAR_SINK, PILLAR_SIDES, 1, true).translate(g.x, (g.top + g.foot - PILLAR_SINK) / 2, g.z), DECK_COL, MAT.PILLAR_CONCRETE]);
       }
       // Pier cap: 0.6 m deep, flush under the slab, across the bent.
       const capTop = Math.max(...legs.map((g) => g.top)) + 0.6;
