@@ -526,8 +526,6 @@ function aPostRails(style: BodyStyle): { post: Rail[]; sail: Rail[] | null; one:
   const railAt = (t: number): Rail => {
     const y = lerp(footY, aTopY, t);
     const edge = lerp(edgeFoot, 1, t);
-    // The foot ring alone sinks into the cowl (`aPillarFootSink`); the stations above stand where they did.
-    const sink = t === 0 ? (style.aPillarFootSink ?? 0) : 0;
     // With `postUnder` the front rail tucks under the pane, its edge over the post; the tuck rides in along the pane's plan bow (slope 4 bow / width at the edge).
     const under = postUnder * THREE.MathUtils.clamp(t / POST_UNDER_RUN, 0, 1);
     const frontLift = postUnder > 0 ? lerp(A_POST_LIFT, -POST_UNDER_PLANE, THREE.MathUtils.clamp(t / POST_UNDER_PLANE_RUN, 0, 1)) : A_POST_LIFT;
@@ -541,11 +539,11 @@ function aPostRails(style: BodyStyle): { post: Rail[]; sail: Rail[] | null; one:
     const place = (back: number): Rail => {
       const [postZ, frontZ] = [rearZ - back, edgeZ - back];
       const roofZ = THREE.MathUtils.clamp(postZ, style.roofZ[0], style.roofZ[1]);
-      const rear: V3 = [underRoofSide(rearX, y - fall, roofZ, style), y - fall - sink, postZ];
+      const rear: V3 = [underRoofSide(rearX, y - fall, roofZ, style), y - fall, postZ];
       const frontHalf = underRoofSide(frontX, frontY, frontZ, style);
       // The top station reaches the roof's skin: `back` moved it in under a roof that stands over the windshield's top, where its open end would show.
       const frontTopY = t === 1 ? Math.max(frontY, roofMeshY(frontHalf, frontZ, style) - ROOF_TUCK) : frontY;
-      const front: V3 = [frontHalf, frontTopY - sink, frontZ];
+      const front: V3 = [frontHalf, frontTopY, frontZ];
       // Square to the face after the roof's tuck: squaring it before shears the top stations' corners past 35°.
       const [dx, dz] = [front[0] - rear[0], front[2] - rear[2]];
       return { rear, front, inward: [dz / hypot2(dx, dz), dx / hypot2(dx, dz)] };
@@ -578,10 +576,7 @@ function aPostRails(style: BodyStyle): { post: Rail[]; sail: Rail[] | null; one:
   const sailSpan = ({ rear, front }: Rail) => hypot2(front[0] - rear[0], front[2] - rear[2]);
   const one = style.aPillarOneLoft === true && style.aPillarKnee === undefined;
   if (one) {
-    // The edge's bow is fitted through the foot as it stands without the sink, so the stations above it stay where they were.
-    const foot = railAt(0).front;
-    const from: V3 = [foot[0], foot[1] + (style.aPillarFootSink ?? 0), foot[2]];
-    const [mid, to] = [railAt(0.5).front, railAt(1).front] as const;
+    const [from, mid, to] = [railAt(0).front, railAt(0.5).front, railAt(1).front] as const;
     const chord = new THREE.Vector3(...to).sub(new THREE.Vector3(...from));
     const side = new THREE.Vector3(...mid).sub(new THREE.Vector3(...from)).addScaledVector(chord, -0.5);
     const across = side.clone().addScaledVector(chord, -side.dot(chord) / chord.lengthSq());

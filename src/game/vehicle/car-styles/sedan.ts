@@ -256,9 +256,8 @@ export const SEDAN: BodyStyle = {
     aPillarSailGlass: true,
     // The post and its sail drawn as one surface: no hairline crease down the pillar.
     aPillarOneLoft: true,
-    aPillarFootSink: 0.012,
-    // The rear pane's lower corners stood 18 mm over the quarter and its edge over the lid: its base row tucks 22 mm under them (top 3 mm).
-    rearGlassSink: [0.022, 0.003],
+    // The rear pane's lower corners stood 18 mm over the quarter and its edge over the lid: its base row tucks 22 mm under them; its top row stays on the roof's dome (a top row sunk with it stands off the dome's share).
+    rearGlassSink: [0.022, 0],
   },
   underside: [
     [-2.14, 0.35],

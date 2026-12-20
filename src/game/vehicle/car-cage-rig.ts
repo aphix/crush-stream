@@ -170,7 +170,8 @@ function cagePanelsOf(car: DeformableCar): Panel[] {
     }
     if (panel.mesh === car[LIGHT_BAR]) return cageLid(panel, makeLightBar("cage"));
     if (panel.part === "glassFront" && car.style.drawn !== undefined) return cageLid(panel, makeWindshield(car.style));
-    if (panel.part === "glassRear" && car.style.drawn?.rearGlassSink !== undefined) return cageLid(panel, makeRearGlass(drawnStyle(car.style), false));
+    // Never the car's own pane (`panel.rest`): built with the drawn twin's sink, it would be read after the twin is swapped out (a car whose style's `drawn` changed under it).
+    if (panel.part === "glassRear") return cageLid(panel, makeRearGlass(drawnStyle(car.style), false));
     if (panel.bar) {
       const box = pushBarBox(makeBumperGeometry(true, car.style));
       return cageLid(panel, box, new Uint8Array(box.getAttribute("position").count).fill(1));
