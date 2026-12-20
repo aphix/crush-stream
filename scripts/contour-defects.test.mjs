@@ -49,17 +49,14 @@ describe("given each style's drawn exterior measured by the contour harness", ()
     }
   });
 
-  it("when the sedan's and police car's windshield corners are measured, then each post's foot is measured to its own cowl, standing at most 16.5 mm over it, and no place there is over 35 mm", () => {
+  it("when the sedan's and police car's windshield corners are measured, then each A-post's foot ring is sunk into its cowl: no free edge of the body stands over its own skin there, and nothing there is over 35 mm", () => {
     const found = [];
     for (const id of ["sedan", "police"]) {
       const corner = gapPlaces[id].filter((place) => place.region === "windshield / A-pillar");
-      const foot = corner.filter((place) => place.parts.includes("body / body"));
-      expect(foot.length, `${id}: places where the post's foot is measured to its own body`).toBeGreaterThan(0);
-      for (const place of foot) if (place.mm > 16.5) found.push(`${id}: the foot over its cowl ${place.kind} ${place.mm} mm at ${place.at}`);
-      for (const place of corner) if (place.mm > 35) found.push(`${id}: ${place.kind} ${place.mm} mm at ${place.at}`);
+      for (const place of corner) if (place.parts.includes("body / body") || place.mm > 35) found.push(`${id}: ${place.kind} ${place.mm} mm at ${place.at} [${place.parts.join("; ")}]`);
     }
     expect(gapPlaces.sedan.length, "sedan places, so the lists were read").toBeGreaterThan(5);
-    expect(found, "windshield corner places over their bounds").toHaveLength(0);
+    expect(found, "windshield corner places of the foot over its own cowl, or over 35 mm").toHaveLength(0);
   });
 
   it("when the coupe's and wagon's grilles are measured, then the coupe's dark backing stands clear of the body's nose and the wagon's two bar directions share no plane where they cross: no grille place over 5 cm² on the coupe, none over 100 cm² on the wagon", () => {

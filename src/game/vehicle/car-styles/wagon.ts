@@ -28,9 +28,9 @@ const WAGON_LAMP_SHAPES = {
     ],
   },
   tail: {
+    // One lens across the tail's two panels: two loops sharing the edge at x .62 drew their bezel lips over each other (282 cm2 of lamp over itself).
     loops: [
-      { points: [[0.62, 0.9], [0.68, 0.905], [0.68, 0.995], [0.62, 1.0]] },
-      { points: [[0.5, 0.9], [0.62, 0.9], [0.62, 1.0], [0.5, 1.0]] },
+      { points: [[0.5, 0.9], [0.62, 0.9], [0.68, 0.905], [0.68, 0.995], [0.62, 1.0], [0.5, 1.0]] },
       { side: true, points: [[-2.08, 0.91], [-1.74, 0.97], [-1.74, 0.99], [-2.08, 1.0]] },
     ],
     lens: "lit",
