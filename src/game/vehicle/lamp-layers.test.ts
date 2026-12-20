@@ -65,6 +65,9 @@ describe("given the wagon's front lamp, whose splitter strips run along bare fas
     const cell: NonNullable<Shapes["front"]>["cells"] = [{ loop: { points: [[0.64, 0.42], [0.7, 0.42], [0.7, 0.5], [0.64, 0.5]] }, tone: "dark" }];
     const over = wagonFront(cell);
     const bare = wagonFront(undefined);
-    expect(onlyHere(over, bare) - onlyHere(bare, over), "how much farther forward the strips reach over a cell (m)").toBeGreaterThan(0.001);
+    // With strips at one height either way the two lamps share every strip vertex and there is nothing to compare: that is the defect, not a pass.
+    const bareStrips = onlyHere(bare, over);
+    expect(Number.isFinite(bareStrips), "the bare lamp's strips stand elsewhere than the celled lamp's").toBe(true);
+    expect(onlyHere(over, bare) - bareStrips, "how much farther forward the strips reach over a cell (m)").toBeGreaterThan(0.001);
   });
 });
