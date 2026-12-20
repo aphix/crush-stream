@@ -22,6 +22,33 @@ export type FramePipeline = {
 /** The post chain a frame runs: none (off, minimal), the low tier's, or the high tier's (also ultra's). */
 export type PostKind = "none" | "low" | "high";
 
+/**
+ * One pipeline's post chains, each built the first time its kind is picked and kept until the pipeline goes: a change of FX tier (Auto's, the bench's
+ * A/B blocks) swaps among them and builds no bloom targets, nodes or shaders again.
+ */
+export class PostChains<Output> {
+  private readonly made = new Map<PostKind, { output: Output; dispose(): void }>();
+  private readonly build: (kind: PostKind) => { output: Output; dispose(): void };
+
+  constructor(build: (kind: PostKind) => { output: Output; dispose(): void }) {
+    this.build = build;
+  }
+
+  of(kind: PostKind): Output {
+    let chain = this.made.get(kind);
+    if (chain === undefined) {
+      chain = this.build(kind);
+      this.made.set(kind, chain);
+    }
+    return chain.output;
+  }
+
+  dispose(): void {
+    for (const chain of this.made.values()) chain.dispose();
+    this.made.clear();
+  }
+}
+
 /** The composite's strengths for this frame, written by `PostFX.render` and read by the pipeline's uniform nodes: plain numbers, so a frame writes without allocating. */
 export class PostDrive {
   bloom = 0;

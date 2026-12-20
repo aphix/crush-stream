@@ -151,6 +151,8 @@ describe("given Auto's ladder", () => {
       expect(`${rungs[0]} ${rungs.at(-1)}`, `device ${deviceRatio}`).toBe(`${top} 0.25`);
       expect(rungs.length, "rungs").toBeGreaterThan(top === 1 ? 15 : 20);
       for (let at = 1; at < rungs.length; at++) expect(rungs[at - 1]! - rungs[at]!, `step ${at}`).toBeLessThan(0.25);
+      // Every step, the last onto the floor included, is at least half the ladder's ratio (1.08): no sliver the governor would gain nothing from.
+      for (let at = 1; at < rungs.length; at++) expect(rungs[at - 1]! / rungs[at]!, `ratio of step ${at}`).toBeGreaterThan(1.03);
     }
   });
 
@@ -195,7 +197,7 @@ describe("given Auto in a match on a screen of pixel ratio 2.6 whose GPU takes 6
     expect(runAuto(quality, 120, gpuAt, 4), "changes").toBeGreaterThan(1);
     expect(sent.renders.every((made) => made.startsWith("native 1")), "never upscaled").toBe(true);
     expect(Math.min(...sent.renders.map((made) => Number(made.split(" ").at(-1)))), "the lowest canvas ratio Auto drew at").toBe(1);
-    expect(sent.renders.at(-1), "the canvas is the scale").toBe(`native 1 canvas ${quality.pixelRatio}`);
+    expect(sent.renders.at(-1), "the canvas is the scale, and it settled on native").toBe("native 1 canvas 1");
   });
 
   it("when the main thread is the limit instead (22 ms of work, a GPU of 3 ms or no timer), then Auto never lowers the scale", () => {

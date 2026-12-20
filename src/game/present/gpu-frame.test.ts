@@ -1,11 +1,26 @@
 import { describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import { element, stubBrowser } from "../engine/engine-headless.test-util.ts";
-import { GpuFrame, type FramePipeline, type PostKind } from "./gpu-frame.ts";
+import { GpuFrame, PostChains, type FramePipeline, type PostKind } from "./gpu-frame.ts";
 import { PostFX } from "./engine-post.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 
 stubBrowser();
+
+describe("given a pipeline's post chains", () => {
+  it("when the FX tier goes low, high, low, high and back, then each kind's chain is built once and the same one is handed back, and all go with the pipeline", () => {
+    const built: PostKind[] = [];
+    const disposed: PostKind[] = [];
+    const chains = new PostChains((kind) => (built.push(kind), { output: { kind }, dispose: () => void disposed.push(kind) }));
+    const picked = (["low", "high", "low", "high", "low"] as const).map((kind) => chains.of(kind));
+    expect(built.join(","), "chains built").toBe("low,high");
+    expect(picked[2], "the low chain the second time").toBe(picked[0]);
+    expect(picked[3], "the high chain the second time").toBe(picked[1]);
+    expect(disposed.length, "disposed while the pipeline lives").toBe(0);
+    chains.dispose();
+    expect(disposed.join(","), "disposed with the pipeline").toBe("low,high");
+  });
+});
 
 type Built = { upscaled: boolean; fraction: number; fractions: number[]; posts: PostKind[]; scene: THREE.Scene; renders: number; compiles: number; resets: number; disposed: boolean };
 

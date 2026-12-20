@@ -5,7 +5,7 @@ import { upscale, type UpscalerNode } from "@pmndrs/upscaler";
 import { notYetOnWebGpu } from "../kernel/renderer-kind.ts";
 import { materialProperty } from "../vehicle/node-parts.ts";
 import { applyNodePatches, hasUnportedHook } from "../vehicle/material-seam.ts";
-import { GpuFrame, type DeviceLoss, type FramePipeline, type GpuDevice, type PostDrive, type PostKind, type WebGpuBoot } from "./gpu-frame.ts";
+import { GpuFrame, PostChains, type DeviceLoss, type FramePipeline, type GpuDevice, type PostDrive, type PostKind, type WebGpuBoot } from "./gpu-frame.ts";
 import { measureGpuCost } from "./gpu-cost.ts";
 import { observeGameUpdates } from "./observer-seam.ts";
 import { provideNodePatches } from "./node-patches.ts";
@@ -39,19 +39,11 @@ function makeFramePipeline(renderer: WebGPURenderer, scene: THREE.Scene, camera:
     upscaler = reconstructed;
     colour = reconstructed;
   }
-  let disposePost: (() => void) | null = null;
+  // Each kind's chain is built once and kept (`PostChains`): a tier switch mid-race swaps the output and builds nothing.
+  const chains = new PostChains((next) => (next === "none" ? { output: colour, dispose: () => {} } : composeFrame({ colour, scene: sceneColour, kind: next, drive }, renderer.toneMapping, renderer.outputColorSpace)));
   const setPost = (next: PostKind): void => {
-    disposePost?.();
-    disposePost = null;
-    if (next === "none") {
-      pipeline.outputColorTransform = true;
-      pipeline.outputNode = colour;
-    } else {
-      const post = composeFrame({ colour, scene: sceneColour, kind: next, drive }, renderer.toneMapping, renderer.outputColorSpace);
-      pipeline.outputColorTransform = false;
-      pipeline.outputNode = post.output;
-      disposePost = post.dispose;
-    }
+    pipeline.outputColorTransform = next === "none";
+    pipeline.outputNode = chains.of(next);
     pipeline.needsUpdate = true;
   };
   setPost(kind);
@@ -75,7 +67,7 @@ function makeFramePipeline(renderer: WebGPURenderer, scene: THREE.Scene, camera:
     },
     dispose: () => {
       pipeline.dispose();
-      disposePost?.();
+      chains.dispose();
       for (const dispose of disposers) dispose();
     },
   };

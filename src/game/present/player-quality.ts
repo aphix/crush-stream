@@ -63,7 +63,8 @@ export function autoScaleRungs(deviceRatio: number, upscales = true): number[] {
   const floor = upscales ? AUTO_FLOOR : Math.min(NATIVE_SCALE, deviceRatio);
   const rungs: number[] = [];
   const top = Math.max(floor, Math.min(deviceRatio, AUTO_TOP));
-  for (let rung = top; rung > floor; rung /= AUTO_STEP) rungs.push(Math.round(rung * 100) / 100);
+  // A rung within half a step of the floor is left out: the governor counts on every rung buying a step's worth of fill, the last one too.
+  for (let rung = top; rung > floor * Math.sqrt(AUTO_STEP); rung /= AUTO_STEP) rungs.push(Math.round(rung * 100) / 100);
   rungs.push(floor);
   return rungs;
 }
