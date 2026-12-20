@@ -752,7 +752,7 @@ const HOOD_SEAT = 0.003;
 /** Where a boot lip's extra rings stand, as shares of its depth from the edge: the kick's curve needs them on a 6 cm ring spacing. */
 const LIP_RINGS = [0.5, 1] as const;
 /** A clamshell lid's skin laps the body it wraps this far (m) clear in x and y: flush to the eye, never coincident with it. */
-const CLAMSHELL_GAP = 0.001;
+const CLAMSHELL_GAP = 0.003;
 /** Behind the cowl a `hood.inset` fender's top edge eases back to `HOOD_INSET` over this far (m): no step where the hood's rear corner sits. */
 const HOOD_INSET_EASE = 0.3;
 /** A hood following the glass (`hood.followGlass`) bends its rear edge back to straight over this run (m): longer than any bow, so its rings never cross. */

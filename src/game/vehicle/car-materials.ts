@@ -828,6 +828,39 @@ export function withoutEmptyTriangles(geo: THREE.BufferGeometry): THREE.BufferGe
   return geo;
 }
 
+/** Two triangles whose three corners all lie within this far (m) of each other's are one. */
+const STACKED_M = 0.0005;
+
+/** Indexed `geo` without a triangle stacked on an earlier one (its corners within `STACKED_M` of the earlier's, in any order): a lamp sheet folded into a seam gap piles its layers there, z-fighting itself. Its vertices stay as they were. */
+export function withoutStackedTriangles(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  const pos = geo.getAttribute("position");
+  const index = geo.getIndex()!;
+  const cell = (v: number) => Math.round(v / (4 * STACKED_M));
+  const seen = new Map<string, number[][]>();
+  const kept: number[] = [];
+  const key = (x: number, y: number, z: number) => `${x},${y},${z}`;
+  for (let t = 0; t < index.count; t += 3) {
+    const corners = [0, 1, 2].map((c) => [pos.getX(index.getX(t + c)), pos.getY(index.getX(t + c)), pos.getZ(index.getX(t + c))]);
+    const centre = [0, 1, 2].map((a) => (corners[0]![a]! + corners[1]![a]! + corners[2]![a]!) / 3);
+    const [cx, cy, cz] = centre.map(cell) as [number, number, number];
+    let stacked = false;
+    for (let dx = -1; dx <= 1 && !stacked; dx++) for (let dy = -1; dy <= 1 && !stacked; dy++) for (let dz = -1; dz <= 1 && !stacked; dz++) {
+      for (const other of seen.get(key(cx + dx, cy + dy, cz + dz)) ?? []) {
+        const near = (a: number[], b: number[]) => Math.abs(a[0]! - b[0]!) <= STACKED_M && Math.abs(a[1]! - b[1]!) <= STACKED_M && Math.abs(a[2]! - b[2]!) <= STACKED_M;
+        const every = (order: number[]) => order.every((o, c) => near(corners[c]!, [other[o * 3]!, other[o * 3 + 1]!, other[o * 3 + 2]!]));
+        if ([[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]].some(every)) { stacked = true; break; }
+      }
+    }
+    if (stacked) continue;
+    const k = key(cx, cy, cz);
+    if (!seen.has(k)) seen.set(k, []);
+    seen.get(k)!.push(corners.flat());
+    kept.push(index.getX(t), index.getX(t + 1), index.getX(t + 2));
+  }
+  if (kept.length < index.count) geo.setIndex(kept);
+  return geo;
+}
+
 /** Lathe `profile` about the x axle, toned; `uv1` (the tread normal map's set) runs ×`repeats` round it, `v` per point. */
 function latheX(
   profile: readonly (readonly [number, number])[],

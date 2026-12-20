@@ -162,7 +162,7 @@ export function smallFittings(style, rearBumper, lift) {
     }
   }
   if (style.bumpers.rear.hitch) {
-    out.push({ name: "tow hitch", box: new THREE.Box3(new THREE.Vector3(-0.07, rearBumper.min.y - 0.12, z0), new THREE.Vector3(0.07, rearBumper.min.y + 0.1, z1)) });
+    out.push({ name: "tow hitch", box: new THREE.Box3(new THREE.Vector3(-0.07, rearBumper.min.y - 0.12, z0), new THREE.Vector3(0.07, rearBumper.min.y + 0.1, rearBumper.min.z + 0.3)) });
   }
   return out;
 }
