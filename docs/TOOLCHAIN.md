@@ -148,9 +148,9 @@ last frame whole: the script holds `renderer.info.autoReset` off and resets it b
 
 ## Showcase export (no GL)
 
-`scripts/showcase-export.mjs` builds the showcase set in node (no GL context), bakes every mesh to world space and writes one `.obj` per kind with `manifest.json`; `--sculta <binary>` adds Sculta's inspect JSON, quad and iso views and a ring of 8 azimuths at 2 elevations per kind (its first instance, z-up) and `index.md`.
-Measured 2026-12-19 on this box: 148 kinds, 888,256 triangles, 15.6 s wall in all (build 2.3 s, write 2.0 s, Sculta capture 11.3 s over 12 processes), peak RSS 707 MB, 226 MB on disk.
-Not exported: people and crowd bodies (posed in their vertex shader) and the cars (the engine's); nine kinds Sculta refuses (zero-area door vestibules, the lamp posts' group) are named in the manifest with the reason.
+`scripts/showcase-export.mjs` builds every distinct kind the showcase draws in node (no GL context): each prefab look, each car style whole in three poses and per part, each person's look hung on the CPU, the facade kit and the rooms. It writes one world-space `.obj` a kind with `manifest.json`; `--sculta <binary>` adds Sculta's inspect JSON, quad and iso views and a ring of 8 azimuths at 2 elevations per kind, and `index.md`. The car and people shapes come from `scripts/lib/drawn-shapes.mjs`, which the two mesh censuses share.
+Measured 2026-12-19 on this box (14 cores, load 4): 459 kinds, 1,334,480 triangles, 46 s wall in all (build 4.5 s, write 2.8 s, Sculta capture 38.7 s over 14 processes), peak RSS 809 MB, 457 MB on disk.
+Not exported: a person mid-stride (the stride is posed per part in the vertex shader). Facade styles share one building shape (the style is its material), so their renders differ only where the shell does.
 
 ## Mesh census (`scripts/mesh-census.mjs`)
 

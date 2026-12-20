@@ -3,69 +3,14 @@ import { meshCensus } from "../src/game/kernel/mesh-census.test-util.ts";
 import { civilianFigureGeometry } from "../src/game/present/civilian-figure.ts";
 import { dummyGeometry, seamTwins, seatedGeometry, streetGeometry } from "../src/game/present/dummy-skin.ts";
 import { restFits } from "../src/game/present/dummy-fit.ts";
-import { COP_LOOK, GUARD_LOOK, VIP_LOOK, dressRow } from "../src/game/present/dummy-dress.ts";
-import { BODY_VERTICES } from "../src/game/present/dummy-bodies.ts";
 import { BUILD, CUTS_AT, FLAGS_AT, isDrawn, KINDS_ATTRIBUTE, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, ROLE, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE } from "../src/game/present/dummy-rig.ts";
-import { OUTFIT } from "../src/game/present/driver-look.ts";
+import { drawnPositions, drawnTriangles, LOOKS, rowOf } from "./lib/drawn-shapes.mjs";
 import { gunModel } from "../src/game/present/weapon-models.ts";
 
 // Usage: node --disable-warning=ExperimentalWarning scripts/people-mesh-census.mjs [--obj <dir>] [--pieces]
 // One census row per look the dummy wears (its drawn triangles, hung as the shader hangs them) and per held gun; --obj writes each as an .obj, --pieces lists each piece that is open or inside out.
 
-const TEE = { woman: false, shirt: 0xc0392b, pants: 0x333840, hair: 0x3a2618, hat: null, mustache: false };
-const LOOKS = [
-  { name: "man tee", cop: false, look: TEE },
-  { name: "man tee cap+tache", cop: false, look: { ...TEE, hat: 0x224488, mustache: true, shades: true } },
-  { name: "man long sleeve", cop: false, look: { ...TEE, outfit: OUTFIT.LONG_SLEEVE } },
-  { name: "woman top", cop: false, look: { ...TEE, woman: true } },
-  { name: "woman top cap", cop: false, look: { ...TEE, woman: true, hat: 0x224488 } },
-  { name: "man suit", cop: false, look: { ...TEE, outfit: OUTFIT.SUIT } },
-  { name: "portly suit", cop: false, look: VIP_LOOK },
-  { name: "cop", cop: true, look: COP_LOOK },
-  { name: "guard", cop: false, look: GUARD_LOOK },
-];
-
 const WELD_M = 1e-5;
-
-function rowOf({ cop, look }) {
-  const row = new Float32Array(ROW_TEXELS * 4);
-  dressRow(row, 0, cop, look);
-  return row;
-}
-
-const HANG_ATTRIBUTES = { man: [SHAPE_WOMAN_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE], woman: [SHAPE_WOMAN_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE], portly: [SHAPE_PORTLY_ATTRIBUTE, NORMAL_PORTLY_ATTRIBUTE] };
-
-/** The rest positions the vertex shader draws a slot dressed by `row` at: its build's shape, the body hung out where its cuts put cloth. */
-function drawnPositions(geometry, row) {
-  const flags = row[FLAGS_AT * 4];
-  const build = (flags & BUILD.WOMAN) !== 0 ? "woman" : (flags & BUILD.PORTLY) !== 0 ? "portly" : "man";
-  const shape = geometry.getAttribute(build === "man" ? "position" : HANG_ATTRIBUTES[build][0]);
-  const [hangShape, hangNormal] = HANG_ATTRIBUTES[build].map((name) => geometry.getAttribute(name));
-  const kinds = geometry.getAttribute(KINDS_ATTRIBUTE);
-  const [torsoHang, legHang] = [row[FLAGS_AT * 4 + 2], row[FLAGS_AT * 4 + 3]];
-  const [sleeveCut, legCut] = [row[CUTS_AT * 4], row[CUTS_AT * 4 + 1]];
-  const out = new Float32Array(shape.count * 3);
-  for (let v = 0; v < shape.count; v++) {
-    const y = geometry.getAttribute("position").getY(v);
-    const role = kinds.array[v * 4];
-    const hangs = v >= BODY_VERTICES ? 0 : role === ROLE.ARM ? torsoHang * (y >= sleeveCut ? 1 : 0) : role === ROLE.LEGS ? legHang * (y >= legCut ? 1 : 0) : torsoHang;
-    out[v * 3] = shape.array[v * shape.itemSize] + hangs * hangShape.array[v * 4 + 3];
-    out[v * 3 + 1] = shape.array[v * shape.itemSize + 1];
-    out[v * 3 + 2] = shape.array[v * shape.itemSize + 2] + hangs * hangNormal.array[v * 4 + 3];
-  }
-  return out;
-}
-
-/** The triangles of `geometry` whose three corners are drawn on a slot with `flags`. */
-function drawnTriangles(geometry, flags) {
-  const kinds = geometry.getAttribute(KINDS_ATTRIBUTE);
-  const index = geometry.index.array;
-  const out = [];
-  for (let t = 0; t < index.length; t += 3) {
-    if (isDrawn(kinds.array[index[t] * 4 + 1], flags) && isDrawn(kinds.array[index[t + 1] * 4 + 1], flags) && isDrawn(kinds.array[index[t + 2] * 4 + 1], flags)) out.push(index[t], index[t + 1], index[t + 2]);
-  }
-  return out;
-}
 
 /** Sculta is Z up and looks at the front from -y: (x, y, z) goes to (x, -z, y), a turn, so winding holds. */
 function objText(position, index) {
