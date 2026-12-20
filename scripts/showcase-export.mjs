@@ -81,10 +81,11 @@ for (const p of [...SHOWCASE_GALLERY, ...showcaseFar().placed]) {
 // Cars: each style whole in its three poses, and as built per part; the lamp units and wheel designs the batches draw.
 for (const id of CAR_STYLE_IDS) {
   for (const [poseName, pose] of CAR_POSES) {
-    for (const { piece, geometry, matrix } of carPieces(id, pose)) {
+    for (const { piece, geometry, matrix, seated } of carPieces(id, pose, true)) {
       const triangles = trianglesOf(geometry, matrix);
       file("car", `car-${id}-${poseName}`, triangles);
-      if (pose === null) file("car-part", `car-${id}-part-${piece}`, triangles);
+      // The wheels and lamp units are kinds of their own below: seated here only so the whole car is the one a player sees.
+      if (pose === null && seated !== true) file("car-part", `car-${id}-part-${piece}`, triangles);
     }
   }
   for (const slot of LAMP_SLOTS) for (const side of [1, -1]) file("car-part", `car-${id}-lamp-${slot}-${side > 0 ? "r" : "l"}`, trianglesOf(drawnLamp(CAR_STYLES[id], slot, side).geometry, SAME));
