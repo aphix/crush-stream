@@ -59,4 +59,14 @@ describe("given a man in a suit, a policeman and a stout man in a suit in the st
       expect(reading.sink, `portly, ${pose}: hem into the skin (mm)`).toBeLessThanOrEqual(45);
     }
   });
+
+  it("when a hip-hung garment's triangles outside every joint's blend are read, then none has an edge stretched: a skirt or belt kit cut hard between the torso and the thigh pulls its edges 1.4 to 6.7 times their length there", () => {
+    for (const [name, cop, look] of [["suit", false, SUIT], ["cop", true, COP_LOOK], ["portly", false, VIP_LOOK]] as const) {
+      const rest = posedOf(figureIn("rest", cop, look));
+      for (const pose of STRIDE_AND_SEAT) {
+        const figure = figureIn(pose, cop, look);
+        expect(poseCensus(figure, rest, posedOf(figure)).joints.elsewhere.stretch, `${name}, ${pose}: the longest an edge outside every blend grew (times its rest length)`).toBeLessThanOrEqual(1.05);
+      }
+    }
+  });
 });

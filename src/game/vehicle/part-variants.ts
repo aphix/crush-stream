@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import { once } from "../kernel/scalar.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
-import { LAMP_BULB_UV, makeLampUnit, mergeToned, PAINTED_ATTRIBUTE, toned, withoutEmptyTriangles, type LampKind } from "./car-materials.ts";
+import { LAMP_BULB_UV, makeLampUnit, mergeToned, PAINTED_ATTRIBUTE, toned, withoutEmptyTriangles, withoutStackedTriangles, type LampKind } from "./car-materials.ts";
 import { MAT, type MaterialId } from "../kernel/material-ids.ts";
 import { carTone } from "./car-tones.ts";
 import { CAR_STYLE_IDS, CAR_STYLES, drawnStyle, type BodyStyle } from "./car-variants.ts";
@@ -683,7 +683,7 @@ function buildShape(shape: LampShape, skin: LampSkin, zEnd: number, tone: (geo: 
     body.push(tone(withoutEmptyTriangles(b), t, glows));
     lid.push(tone(withoutEmptyTriangles(l), t, glows));
   }
-  return { body: mergeToned(body, "style lamp"), lid: mergeToned(lid, "style lamp on the lid") };
+  return { body: withoutStackedTriangles(mergeToned(body, "style lamp")), lid: withoutStackedTriangles(mergeToned(lid, "style lamp on the lid")) };
 }
 
 /** How far (m) a bumper lamp stands out of the fascia on top of its own heights: the band inlay's (`BAND_PROUD`) where every point of the lamp lies over the inlay's rows (its bezel lip's reach past the ring included), else none. */

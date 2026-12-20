@@ -8,7 +8,7 @@ import { TRACKS } from "../world/tracks/index.ts";
 import { edgeCensus, soupOf } from "./mesh-census.test-util.ts";
 import { buildGroundLayers } from "./track-ground.ts";
 import { Mesher, RoadIndex } from "./track-mesh.ts";
-import { addDecks, pillarPieces } from "./track-structures.ts";
+import { addDecks, addWalls, pillarPieces } from "./track-structures.ts";
 
 /** The race course `id` of the menu. */
 function courseOf(id: string): Track {
@@ -153,6 +153,19 @@ describe("given each race course's walls, drawn from a foot sunk under the road"
       });
       expect(reads, `${id}: feet read`).toBeGreaterThan(1000);
       expect(exposed.count, exposed.report(`every ${id} wall foot is under the ground (least burial ${leastBurial.toFixed(3)} m)`)).toBe(0);
+    });
+  }
+});
+
+describe("given a course whose walls run all round its loop", () => {
+  for (const id of ["oval", "breaker-yard"]) {
+    it(`when the ${id} walls are drawn, then no edge is shared by more than two triangles: a loop's wall has no buried end caps`, () => {
+      const course = courseOf(id);
+      const walls = new Mesher();
+      for (const path of course.paths()) if (path.wallL.includes(1) || path.wallR.includes(1)) addWalls(walls, path, course.ground(), course.json.road.wallHeight);
+      const census = edgeCensus(soupOf([walls.geometry(false)]));
+      expect(census.tris, `${id} wall triangles`).toBeGreaterThan(1000);
+      expect(census.nonManifold, `${id} wall edges of three or more triangles`).toBe(0);
     });
   }
 });

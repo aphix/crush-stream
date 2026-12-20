@@ -1179,6 +1179,11 @@ export function recessShutLine(ring: Pt[], z: number, style: BodyStyle): void {
   const recess = SHUT_RECESS * THREE.MathUtils.smoothstep(z, z0, z0 + SHUT_RAMP) * (1 - THREE.MathUtils.smoothstep(z, z1 - SHUT_RAMP, z1));
   ring[SHUT_POINT]!.x += recess;
   ring[ring.length - 1 - SHUT_POINT]!.x -= recess;
+  // The deck edge and shoulder under the lid drop too, so the lid's lap is never a second sheet in the body's plane.
+  for (let k = 1; k < SHUT_POINT; k++) {
+    ring[k]!.y -= recess;
+    ring[ring.length - 1 - k]!.y -= recess;
+  }
 }
 
 /** Without an `outline`, the tailgate stops this far (m) inside the tail panel's half-width: the tail lamps stand upright in the corners. */

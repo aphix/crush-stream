@@ -43,6 +43,24 @@ describe("given figure-8, whose loop crosses itself and kerbs its corners", () =
   }
 });
 
+for (const id of ["stunt", "oval"]) {
+  describe(`given the ${id} course`, () => {
+    const json = TRACKS.find((candidate) => parseTrack(candidate).id === id);
+    must(json, `the race menu lists ${id}`);
+    const track = new Track(json);
+    const paths = track.paths();
+    const layers = buildGroundLayers(track, track.ground(), new RoadIndex(paths), paths, paths.map((path) => sections(path, 0)));
+    for (const kind of ["kerb", "marking"] as const) {
+      it(`when its ${kind}s are built, then none has no area and no edge is shared by three triangles: two cuts a hair apart made no strip`, () => {
+        const census = edgeCensus(soupOf(layers.filter((layer) => layer.kind === kind).map((layer) => layer.m.geometry(false))));
+        expect(census.tris, `${kind} triangles`).toBeGreaterThan(100);
+        expect(census.degenerate, `${kind} triangles of no area`).toBe(0);
+        expect(census.nonManifold, `${kind} edges of three or more triangles`).toBe(0);
+      });
+    }
+  });
+}
+
 describe("given a street course with tight corners on its loop", () => {
   const withMarks = layersOf(true);
   const withoutMarks = layersOf(false);

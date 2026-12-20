@@ -100,6 +100,25 @@ describe("given the junkyard crane's heap of wrecked shells", () => {
   });
 });
 
+/** The overlaps (area m², height m) in prefab `id`'s first part of triangles on one plane facing one way in different colours, above the ground: two surfaces fighting for the depth buffer. */
+function colourFights(id: PrefabId): { areaM2: number; y: number }[] {
+  const geometry = firstPartOf(id);
+  const colour = geometry.getAttribute("color");
+  const differ = (a: number, b: number): boolean => Math.abs(colour.getX(a * 3) - colour.getX(b * 3)) + Math.abs(colour.getY(a * 3) - colour.getY(b * 3)) + Math.abs(colour.getZ(a * 3) - colour.getZ(b * 3)) > 1e-4;
+  return coplanarOverlaps(triangles(geometry)).filter((o) => o.same && o.at[1] > GROUND_SLACK && o.areaM2 > 0.01 && differ(o.a, o.b)).map((o) => ({ areaM2: o.areaM2, y: o.at[1] }));
+}
+
+describe("given the flags of the White House and of a flagpole", () => {
+  it("when the White House's flag is read, then its canton's faces are on no plane of the stripes: no colours fight at the top of the flag", () => {
+    const fights = colourFights("white-house").filter((fight) => fight.y > 30);
+    expect(fights.map((fight) => fight.areaM2.toFixed(3)), "fighting overlaps at the flag (m²)").toEqual([]);
+  });
+
+  it("when a flagpole is read, then its canton and its stripes share no plane", () => {
+    expect(colourFights("flagpole").map((fight) => fight.areaM2.toFixed(3)), "fighting overlaps (m²)").toEqual([]);
+  });
+});
+
 const BIG: Extent = [-2, 2, 0, 2, -2, 2];
 
 describe("given boxes drawn together", () => {

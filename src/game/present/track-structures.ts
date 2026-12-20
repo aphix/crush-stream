@@ -94,6 +94,8 @@ export function addWalls(m: Mesher, p: TrackPath, ground: TrackGround, wallHeigh
         stripJ(m, fa, A, fb, B, q, hex, TILE.concrete, side > 0 ? vlen[q]! : vlen[prof.length - 1]! - vlen[prof.length - 1 - q]!, j === 1 ? MAT.WALL_TOP_PAINT : undefined);
       }
     }
+    // A wall all round a loop ends where it starts: its two caps would be one buried face pair.
+    if (ks[0] === ks.at(-1)) continue;
     face(m, frameOf(p, ks[0]!), at(ks[0]!), -1, CONCRETE_DARK, TILE.concrete);
     face(m, frameOf(p, ks.at(-1)!), at(ks.at(-1)!), 1, CONCRETE_DARK, TILE.concrete);
   }
