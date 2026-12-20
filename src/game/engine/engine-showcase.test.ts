@@ -62,6 +62,13 @@ describe("given the real engine booted on #scene=showcase", () => {
   };
   /** Buildings the facades list with their windows opened onto a built room. */
   const openedFacades = (): number => FACADE_OPEN_AT.value.filter((openness, at) => at % FACADE_OPEN_SLOT_FLOATS === 2 && openness > 0).length;
+  /** The free eye 10 m before the first business of the far block, for 3 s: its room is built and its windows open. */
+  const standBeforeShop = (): void => {
+    const shop = art().far["interiors"]["entries"].find((entry: { business: boolean }) => entry.business)!.place;
+    engine["camera"].position.set(shop.doorX, 1.6, shop.doorZ - 10);
+    engine["view"].free.begun = false;
+    runSeconds(engine, 3);
+  };
   /** The cursor over client point (`x`, `y`), then number key `digit`. */
   const throwAt = ([x, y]: [number, number], digit: number): void => {
     engine["view"].hoverX = x;
@@ -229,11 +236,8 @@ describe("given the real engine booted on #scene=showcase", () => {
   });
 
   it("when the free eye comes to a business of the far block, then its room is built behind its windows and they open onto it; and the view reaches past the far block's last row", () => {
-    const shop = art().far["interiors"]["entries"].find((entry: { business: boolean }) => entry.business)!.place;
     expect(engine["camera"].far, "the far plane (m)").toBeGreaterThan(showcaseBounds().maxZ);
-    engine["camera"].position.set(shop.doorX, 1.6, shop.doorZ - 10);
-    engine["view"].free.begun = false;
-    runSeconds(engine, 3);
+    standBeforeShop();
     expect(art().far["interiors"].stats().details, "businesses furnished").toBeGreaterThanOrEqual(1);
     expect(openedFacades(), "facades listed with their windows open").toBeGreaterThanOrEqual(1);
   });
@@ -242,6 +246,19 @@ describe("given the real engine booted on #scene=showcase", () => {
     expect(engine["ragdolls"]["capacity"], "in the showcase").toBe(SLOTS);
     engine["applyScene"]("fleet");
     expect(engine["ragdolls"]["capacity"], "in the fleet").toBe(BASE_SLOTS);
+  });
+
+  it("when a room is hosted from the showcase and left again, then no facade of the far block stays opened in the lobby, and the fleet gets the sandbox's view back, not the showcase's", () => {
+    engine["applyScene"]("showcase");
+    standBeforeShop();
+    expect(openedFacades(), "control: a facade is opened in the showcase").toBeGreaterThanOrEqual(1);
+    expect(engine["quality"].view.far, "control: the showcase's far plane").toBeGreaterThan(SANDBOX_FAR);
+    engine.net["game"].enterRace(false, true);
+    expect(engine["sceneId"], "the room's lobby is the scene").toBe("race");
+    expect(openedFacades(), "facades opened in the lobby").toBe(0);
+    engine.net["game"].exitRace();
+    expect(engine["sceneId"], "back to the fleet").toBe("fleet");
+    expect(engine["camera"].far, "the fleet's far plane (m)").toBe(SANDBOX_FAR);
   });
 
   it("when the fleet has been entered from the showcase, then the view is the sandbox's own again and the far block has left no facade opened for the next scene", () => {

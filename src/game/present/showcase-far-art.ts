@@ -143,7 +143,7 @@ export class ShowcaseFarArt {
     this.crowds = rows.map((row) => row.art);
     this.animals = this.standAnimals(far.rowZ.animals);
     this.guns = this.standArms(far.rowZ.armed);
-    this.group.add(this.kit.group, this.interiors.group, this.signs.group, this.signals.group, ...this.crowds.map((art) => art.group), this.animals.group, this.armed.group, ...this.guns);
+    this.group.add(this.kit.group, this.interiors.group, this.signs.group, this.signs.spillGroup, this.signals.group, ...this.crowds.map((art) => art.group), this.animals.group, this.armed.group, ...this.guns);
     if (this.streetNames !== null) this.group.add(this.streetNames.mesh);
     this.signs.update(0, 0, false, null, null);
   }

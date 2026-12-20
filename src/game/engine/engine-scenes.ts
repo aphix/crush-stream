@@ -362,6 +362,8 @@ export abstract class EngineScenes extends EngineMinigames {
     if (on === this.race.active) return;
     if (on) {
       if (this.derbyMode) this.setDerby(false);
+      // A room hosted from a solo scene reaches its lobby here, not through `applyScene`: what that scene leaves behind goes first (the showcase's view and facades).
+      this.leaveScene(survival ? "survival" : "race");
       this.sceneId = survival ? "survival" : "race";
       this.barrier.group.visible = false;
       this.ramps.group.visible = false;

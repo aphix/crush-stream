@@ -126,9 +126,12 @@ function bakeOne(mesh, group, name) {
   }
   file(group, name, trianglesOf(geometry, m));
 }
-const nameOf = (mesh) => {
-  for (let o = mesh; o; o = o.parent) if (o.name) return o.name;
-  return "unnamed";
+/** `mesh`'s own name, else its nearest named ancestor's (or `fallback`, where `stop` is reached first) with the index at each unnamed step up, so two unnamed meshes never share a file. */
+const nameOf = (mesh, stop = null, fallback = "unnamed") => {
+  const trail = [];
+  let o = mesh;
+  for (; o && !o.name && o !== stop; o = o.parent) trail.unshift(o.parent ? o.parent.children.indexOf(o) : 0);
+  return [o?.name ? o.name : fallback, ...trail].join("-");
 };
 art.group.updateMatrixWorld(true);
 art.group.traverse((o) => {
@@ -140,7 +143,7 @@ for (const place of showcaseFar().places) {
   for (let frame = 0; frame < ROOM_FRAMES; frame++) art.far.frame(place.doorX, place.doorZ - 1, 1 / 60);
   rooms.updateMatrixWorld(true);
   rooms.traverse((o) => {
-    if (o.isMesh) bakeOne(o, "interior", `interior-${place.interior}-${place.storeys}-${o.name || "room"}`);
+    if (o.isMesh) bakeOne(o, "interior", `interior-${place.interior}-${place.storeys}-${nameOf(o, rooms, "room")}`);
   });
 }
 const built = performance.now();
