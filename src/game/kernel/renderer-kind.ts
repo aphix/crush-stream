@@ -20,6 +20,14 @@ export function drawsWithWebGpuAfter(losses: number): boolean {
   return losses <= DEVICE_LOSSES_REBUILT;
 }
 
+/**
+ * The loss count a page takes on after a boot that threw, null when it has no other renderer to try (the error shows). A WebGPU boot that fails is no lost
+ * device, and the next one would fail alike: the page goes straight to WebGL.
+ */
+export function lossesAfterFailedBoot(search: string, losses: number): number | null {
+  return pickRendererKind(search, true) === "webgpu" && drawsWithWebGpuAfter(losses) ? DEVICE_LOSSES_REBUILT + 1 : null;
+}
+
 const reportedGaps = new Set<string>();
 
 /** Under WebGPU a piece with no WebGPU form yet says so once (the first time it is asked to act) and then does nothing. */

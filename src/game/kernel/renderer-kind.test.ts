@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as rendererKind from "./renderer-kind.ts";
-import { drawsWithWebGpuAfter, pickRendererKind } from "./renderer-kind.ts";
+import { drawsWithWebGpuAfter, lossesAfterFailedBoot, pickRendererKind } from "./renderer-kind.ts";
 
 const kindCases = [
   { it: "when the page asks for webgpu and an adapter answers, then the frame is drawn by WebGPU", search: "?gpu=webgpu", hasAdapter: true, expected: "webgpu" },
@@ -28,5 +28,20 @@ describe("given the page's address with the old upscale value", () => {
 describe("given a page whose WebGPU device has been lost", () => {
   it("when it was lost the first time, then the page builds WebGPU again on a new device; when it is lost again, then it draws with WebGL", () => {
     expect([0, 1, 2, 3].map((losses) => drawsWithWebGpuAfter(losses))).toEqual([true, true, false, false]);
+  });
+});
+
+describe("given a page whose boot threw", () => {
+  it("when the boot was WebGPU's (the first, or the rebuild after a lost device), then the next try draws with WebGL", () => {
+    for (const losses of [0, 1]) {
+      const next = lossesAfterFailedBoot("?gpu=webgpu", losses);
+      expect(next, `after ${losses} losses`).not.toBeNull();
+      expect(drawsWithWebGpuAfter(next ?? 0), `after ${losses} losses, the next try is WebGPU`).toBe(false);
+    }
+  });
+
+  it("when the boot was WebGL's (the page never asked for WebGPU, or it had already fallen back), then there is no other try", () => {
+    expect(lossesAfterFailedBoot("", 0), "a WebGL page").toBeNull();
+    expect(lossesAfterFailedBoot("?gpu=webgpu", 2), "a WebGPU page already on WebGL").toBeNull();
   });
 });

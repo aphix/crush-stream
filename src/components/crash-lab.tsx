@@ -7,7 +7,7 @@ import { useStation } from "@/components/use-station";
 import { useDeepLinkJoin } from "@/components/use-deep-link-join";
 import type { CrashEngine } from "@/game/engine/engine";
 import { runBenchPage } from "@/components/bench-run";
-import { drawsWithWebGpuAfter, pickRendererKind } from "@/game/kernel/renderer-kind";
+import { drawsWithWebGpuAfter, lossesAfterFailedBoot } from "@/game/kernel/renderer-kind";
 import { EngineContext } from "@/components/engine-context";
 import { NowPlaying } from "@/components/now-playing";
 import { SubmissionToast } from "@/components/submission-toast";
@@ -77,9 +77,10 @@ export function CrashLab() {
       } catch (err) {
         const message = err instanceof Error ? err.stack ?? err.message : String(err);
         console.error("Crush Stream failed to start", err);
-        // A WebGPU boot failed (the first one, or the rebuild after a lost device): the next try is on a new canvas, and past the allowed tries it draws with WebGL.
-        if (!cancelled && pickRendererKind(window.location.search, true) === "webgpu" && drawsWithWebGpuAfter(losses)) {
-          setLosses(losses + 1);
+        // A WebGPU boot failed (the first one, or the rebuild after a lost device): the next try, on a new canvas, draws with WebGL.
+        const retry = lossesAfterFailedBoot(window.location.search, losses);
+        if (!cancelled && retry !== null) {
+          setLosses(retry);
           return;
         }
         dismissBootLoader();
