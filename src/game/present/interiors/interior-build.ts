@@ -271,6 +271,8 @@ function wallGrids(plan: InteriorPlan, wall: Wall, boxes: readonly Box[], colour
 /** A skirting and a crown strip stand this proud (m) of the wall, a wainscot or band this proud, and the crown is this high. */
 const TRIM_PROUD = 0.02;
 const BAND_PROUD = 0.01;
+/** A trim strip stops this share of its `proud` short of an end of its wall box that no other box of the wall carries on from: its end face would be flush with the box's, and flush faces of two paints fight for the depth buffer. Strips of another `proud` (a skirting over a wainscot) get another end plane. */
+const STRIP_END_SHARE = 0.4;
 const CROWN_HEIGHT = 0.08;
 
 /** The corners of a box in the building's frame: its low and high x, y, z. */
@@ -313,12 +315,29 @@ function boxesGeometry(plan: InteriorPlan, boxes: readonly Box[]): THREE.BufferG
   return flatGeometry(position, normals);
 }
 
-/** `box` cut to heights `y0` to `y1` and grown `proud` m on the sides `near` and `farSide` (0 or 1) of its wall's thin axis, pushed on `into`; nothing when the cut is under 2 cm tall. */
-function pushStrip(into: Box[], wall: Wall, box: Box, y0: number, y1: number, proud: number, near: number, farSide: number): void {
+/** Where `box` starts and ends along its wall (the across axis of a wall that runs across, else the deep axis). */
+const startOf = (wall: Wall, box: Box): number => (wall.axis === "across" ? box.across0 : box.deep0);
+const endOf = (wall: Wall, box: Box): number => (wall.axis === "across" ? box.across1 : box.deep1);
+
+/** Whether another of the wall's `boxes` carries on from `box`'s end (`atEnd`: its far end, else its near one) over some of the heights `low` to `high`: a strip there runs on into it, so the end is no end. The boxes of one wall share their edge values exactly (`wallBoxes`), so `===` holds. */
+function runsOn(wall: Wall, boxes: readonly Box[], box: Box, atEnd: boolean, low: number, high: number): boolean {
+  const at = atEnd ? endOf(wall, box) : startOf(wall, box);
+  return boxes.some((other) => other !== box && (atEnd ? startOf(wall, other) : endOf(wall, other)) === at && other.y0 < high && other.y1 > low);
+}
+
+/** `box` cut to heights `y0` to `y1` and grown `proud` m on the sides `near` and `farSide` (0 or 1) of its wall's thin axis, pushed on `into`; nothing when the cut is under 2 cm tall. It stops short of an end no other box of the wall carries on from (`runsOn`). */
+function pushStrip(into: Box[], wall: Wall, boxes: readonly Box[], box: Box, y0: number, y1: number, proud: number, near: number, farSide: number): void {
   const low = Math.max(box.y0, y0);
   const high = Math.min(box.y1, y1);
   if (high - low < 0.02) return;
-  into.push(wall.axis === "across" ? { ...box, deep0: box.deep0 - proud * near, deep1: box.deep1 + proud * farSide, y0: low, y1: high } : { ...box, across0: box.across0 - proud * near, across1: box.across1 + proud * farSide, y0: low, y1: high });
+  const clear = proud * STRIP_END_SHARE;
+  const start = runsOn(wall, boxes, box, false, low, high) ? 0 : clear;
+  const stop = runsOn(wall, boxes, box, true, low, high) ? 0 : clear;
+  into.push(
+    wall.axis === "across"
+      ? { ...box, deep0: box.deep0 - proud * near, deep1: box.deep1 + proud * farSide, across0: box.across0 + start, across1: box.across1 - stop, y0: low, y1: high }
+      : { ...box, across0: box.across0 - proud * near, across1: box.across1 + proud * farSide, deep0: box.deep0 + start, deep1: box.deep1 - stop, y0: low, y1: high },
+  );
 }
 
 /** The trim on a wall's boxes: a skirting and a crown in the room's trim colour on every wall, one piece; a 0.9 m wainscot in a bar (wood) and a coffee shop (accent), a band at 1.1 m in an office and a shop (accent), a home has the skirting and crown only, one piece of its own. An envelope wall's trim stands proud toward the room only. */
@@ -330,10 +349,10 @@ function trimPieces(plan: InteriorPlan, wall: Wall, boxes: readonly Box[], floor
   const trim: Box[] = [];
   const band: Box[] = [];
   for (const box of boxes) {
-    pushStrip(trim, wall, box, floorY, floorY + SKIRTING_HEIGHT, TRIM_PROUD, near, farSide);
-    pushStrip(trim, wall, box, ceilingY - CROWN_HEIGHT, ceilingY, TRIM_PROUD, near, farSide);
-    if (kind === "bar" || kind === "coffee") pushStrip(band, wall, box, floorY, floorY + 0.9, BAND_PROUD, near, farSide);
-    else if (kind !== "rowhome") pushStrip(band, wall, box, floorY + 1.1, floorY + 1.25, BAND_PROUD, near, farSide);
+    pushStrip(trim, wall, boxes, box, floorY, floorY + SKIRTING_HEIGHT, TRIM_PROUD, near, farSide);
+    pushStrip(trim, wall, boxes, box, ceilingY - CROWN_HEIGHT, ceilingY, TRIM_PROUD, near, farSide);
+    if (kind === "bar" || kind === "coffee") pushStrip(band, wall, boxes, box, floorY, floorY + 0.9, BAND_PROUD, near, farSide);
+    else if (kind !== "rowhome") pushStrip(band, wall, boxes, box, floorY + 1.1, floorY + 1.25, BAND_PROUD, near, farSide);
   }
   const out: Piece[] = [];
   if (trim.length > 0) out.push([boxesGeometry(plan, trim), look.trim]);

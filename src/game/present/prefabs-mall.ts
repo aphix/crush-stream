@@ -6,7 +6,7 @@
 import * as THREE from "three";
 import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { BASIN, FOUNTAIN, LINCOLN, lincolnColumns, POOL, WHITE_HOUSE, type Slab } from "../world/catalog.ts";
-import { box, circleOutline, cyl, MARBLE_SHADE, type Piece, type PrefabMaterials, type PrefabPart, painted, poolStone, squareFrustum } from "./prefab-pieces.ts";
+import { box, circleOutline, coveredFaces, cyl, type Extent, MARBLE_SHADE, type Piece, type PrefabMaterials, type PrefabPart, painted, poolStone, squareFrustum, withoutFaces } from "./prefab-pieces.ts";
 import { MAT, type MaterialId } from "../kernel/material-ids.ts";
 import { type Brick, CAPITOL, CAPITOL_POOL, FLAGPOLE, capitolBalustrades, capitolPool, capitolWestStair, domeRing, figure } from "../world/landmarks.ts";
 
@@ -14,6 +14,8 @@ import { type Brick, CAPITOL, CAPITOL_POOL, FLAGPOLE, capitolBalustrades, capito
 const WH_SHADE = { wall: 0xf6f4ee, trim: 0xe3dfd5, roof: 0x8d949b, glass: 0x2d3540, door: 0x4a3626, red: 0xb22234, white: 0xf5f5f5, blue: 0x3c3b6e, pole: 0xd9d9d9 };
 /** How far (m) the windows and doors stand proud of the walls they are set in. */
 const WH_PROUD = 0.04;
+/** The height (m) of the North Portico's door: the middle window over it starts at its head. */
+const NORTH_DOOR_TOP = 5.4;
 /** Radial segments of the White House's columns and its round South Portico: within 1.5 cm of the colliders' circles. */
 const WH_SEGMENTS = { column: 16, bow: 64 };
 
@@ -67,10 +69,11 @@ export function whiteHouse(): Piece[] {
   const { hx, hz } = w.walls;
   const front = bays(11, 23);
   const south = front.filter((x) => Math.abs(x) > w.bow.r);
-  for (const [face, xs] of [[-hz, front], [hz, south]] as const) out.push(...panes(xs, face, true, 1.5, 4.6, 7.8), ...panes(xs, face, true, 1.4, 11.2, 13.6));
+  for (const [face, xs] of [[-hz, front.filter((x) => x !== 0)], [hz, south]] as const) out.push(...panes(xs, face, true, 1.5, 4.6, 7.8), ...panes(xs, face, true, 1.4, 11.2, 13.6));
+  out.push(...panes([0], -hz, true, 1.5, NORTH_DOOR_TOP, 7.8), ...panes([0], -hz, true, 1.4, 11.2, 13.6));
   out.push(...panes(south, hz, true, 1.3, 2.2, 3.8));
   for (const s of [-1, 1]) out.push(...panes(bays(5, 8.4), s * hx, false, 1.5, 6.2, 9.2), ...panes(bays(5, 8.4), s * hx, false, 1.4, 11.2, 13.6));
-  out.push(...panes([0], -hz, true, 2.4, w.northFloor.y1, 5.4, WH_SHADE.door, MAT.DOOR_WOOD));
+  out.push(...panes([0], -hz, true, 2.4, w.northFloor.y1, NORTH_DOOR_TOP, WH_SHADE.door, MAT.DOOR_WOOD));
   // The colonnades' arches on their south side and a row of windows down each wing's fronts.
   for (const c of w.colonnades) out.push(...panes(bays(7, c.hx - 2.5).map((x) => x + c.x), c.z + c.hz, true, 2.2, 1, 3.8));
   for (const g of w.wings) for (const s of [-1, 1]) out.push(...panes(bays(8, g.hx - 3).map((x) => x + g.x), g.z + s * g.hz, true, 1.4, 4.2, 6.8));
@@ -159,9 +162,19 @@ function lincolnStatue(): Piece[] {
   ];
 }
 
+const extentOf = (b: Slab): Extent => [(b.x ?? 0) - b.hx, (b.x ?? 0) + b.hx, b.y0, b.y1, (b.z ?? 0) - b.hz, (b.z ?? 0) + b.hz];
+
 export function lincoln(): Piece[] {
   const L = LINCOLN;
-  const slab = (b: Slab): THREE.BufferGeometry => box(b.hx * 2, b.y1 - b.y0, b.hz * 2, b.x ?? 0, (b.y0 + b.y1) / 2, b.z ?? 0);
+  const cheeks = L.cheeks.flatMap((b): Slab[] => [b, { ...b, x: -b.x }]);
+  // The slabs drawn as boxes, in drawing order: a face another covers (the flight's treads and risers flush with the great steps') is left out, since two flush faces fight for the depth buffer.
+  const slabs: readonly Slab[] = [L.terrace, ...L.stair, ...cheeks, ...L.crepidoma, ...L.upper, L.stylobate, L.architrave, L.frieze, L.cornice, L.attic, L.atticCornice, L.roof];
+  const slab = (b: Slab): THREE.BufferGeometry => {
+    const geometry = box(b.hx * 2, b.y1 - b.y0, b.hz * 2, b.x ?? 0, (b.y0 + b.y1) / 2, b.z ?? 0);
+    const at = slabs.indexOf(b);
+    if (at < 0) return geometry;
+    return withoutFaces(geometry, coveredFaces(extentOf(b), slabs.filter((other) => other !== b).map(extentOf), slabs.slice(0, at).map(extentOf)));
+  };
   const c = L.columns;
   const cap = L.capital;
   const shaftTop = c.y1 - cap.echinus - cap.abacus;
@@ -198,7 +211,7 @@ export function lincoln(): Piece[] {
     // The terrace, the grand stair and its cheek blocks.
     [slab(L.terrace), LINCOLN_SHADE.granite, MAT.GRANITE],
     ...L.stair.map((b): Piece => [slab(b), MARBLE_SHADE.trim, MAT.MARBLE_STEPS]),
-    ...L.cheeks.flatMap((b): Piece[] => [[slab(b), LINCOLN_SHADE.granite, MAT.GRANITE], [slab({ ...b, x: -b.x }), LINCOLN_SHADE.granite, MAT.GRANITE]]),
+    ...cheeks.map((b): Piece => [slab(b), LINCOLN_SHADE.granite, MAT.GRANITE]),
     // The great steps, the flight up through them, the stylobate.
     ...L.crepidoma.map((b): Piece => [slab(b), MARBLE_SHADE.trim, MAT.MARBLE_STEPS]),
     ...L.upper.map((b): Piece => [slab(b), MARBLE_SHADE.low, MAT.MARBLE_STEPS]),
@@ -333,7 +346,8 @@ export function capitol(): Piece[] {
   out.push(...pediments.map((p): Piece => [pedimentGeometry(p), MARBLE_SHADE.wall, MAT.MARBLE]));
   out.push(...capitolWindows());
   out.push([cyl(attic.r, attic.r, attic.y0, attic.y1, CAPITOL_SEGMENTS), MARBLE_SHADE.wall, MAT.MARBLE]);
-  out.push([cyl(drum.r, drum.r, drum.y0, drum.y1, CAPITOL_SEGMENTS), MARBLE_SHADE.trim, MAT.MARBLE]);
+  // Open ended: its top lies under the entablature's, which covers it, and the two flat tops fought for the depth buffer round the dome's foot.
+  out.push([cyl(drum.r, drum.r, drum.y0, drum.y1, CAPITOL_SEGMENTS, true), MARBLE_SHADE.trim, MAT.MARBLE]);
   for (let i = 0; i < columns.count; i++) {
     const a = (i * 2 * Math.PI) / columns.count;
     out.push([cyl(columns.r, columns.r, columns.y0, columns.y1, 8).translate(detSin(a) * columns.ring, 0, detCos(a) * columns.ring), MARBLE_SHADE.dome, MAT.MARBLE]);
