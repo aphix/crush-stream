@@ -17,6 +17,9 @@ function updatedByTheGame(node: Node, textureInputs: ReadonlySet<Node>): boolean
   return Object.hasOwn(node, "update") || node instanceof ReferenceNode || node instanceof EventNode;
 }
 
+/** three's own test, read once: `needsRefresh` runs for every draw of every frame, so nothing is looked up or allocated there. */
+const BASE_NEEDS_REFRESH: (this: unknown, drawn: DrawnObject, frame: unknown) => number = Reflect.get(NodeMaterialObserver.prototype, "needsRefresh");
+
 /**
  * three's observer sees only what a draw's material, geometry and object carry. A ported or patched material's node graph is installed on a node
  * material the observer never reads (it reads the GLSL source), so values the graph's callbacks write each frame reach the GPU only when something else
@@ -40,7 +43,7 @@ class SeamObserver extends NodeMaterialObserver {
 
   needsRefresh(drawn: DrawnObject, frame: unknown): number {
     if (this.unwatched(drawn)) return RenderObjectRefreshType.FULL;
-    return Reflect.apply(Reflect.get(NodeMaterialObserver.prototype, "needsRefresh"), this, [drawn, frame]);
+    return BASE_NEEDS_REFRESH.call(this, drawn, frame);
   }
 }
 

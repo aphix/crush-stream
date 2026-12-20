@@ -63,8 +63,8 @@ function gitHeadWatchPlugin(): Plugin {
   };
 }
 
-/** The three builds only a `?gpu=webgpu` page loads (`present/webgpu-boot.ts`, by a dynamic import). */
-const THREE_WEBGPU_BUILD = /[\\/]node_modules[\\/]three[\\/]build[\\/]three\.(?:webgpu|tsl)(?:\.nodes)?\.js$/;
+/** What of three only a `?gpu=webgpu` page loads (`present/webgpu-boot.ts`, by a dynamic import): the WebGPU builds and the TSL addons, which import them (`BloomNode`). */
+const THREE_WEBGPU_BUILD = /[\\/]node_modules[\\/]three[\\/](?:build[\\/]three\.(?:webgpu|tsl)(?:\.nodes)?\.js$|examples[\\/]jsm[\\/]tsl[\\/])/;
 const THREE_MODULE = /[\\/]node_modules[\\/]three[\\/]/;
 const isWebGlVendorThree = (id: string): boolean => THREE_MODULE.test(id) && !THREE_WEBGPU_BUILD.test(id);
 
