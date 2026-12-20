@@ -82,7 +82,8 @@ export function whiteHouse(): Piece[] {
   out.push([cyl(pole.r * 0.6, pole.r, pole.y0, pole.y1, 8), WH_SHADE.pole, MAT.FLAGPOLE]);
   const stripe = drop / 13;
   for (let i = 0; i < 13; i++) out.push([box(fly, stripe, 0.08, pole.r + fly / 2, pole.y1 - stripe * (i + 0.5), 0), i % 2 ? WH_SHADE.white : WH_SHADE.red, MAT.FLAG_CLOTH]);
-  out.push([box(fly * 0.4, stripe * 7, 0.1, pole.r + fly * 0.2, pole.y1 - stripe * 3.5, 0), WH_SHADE.blue, MAT.FLAG_CLOTH]);
+  // The canton stands CANTON_PROUD short of the stripes at its top, bottom and pole end, so no face of it is coplanar with theirs.
+  out.push([box(fly * 0.4 - CANTON_PROUD, stripe * 7 - 2 * CANTON_PROUD, 0.1, pole.r + fly * 0.2 + CANTON_PROUD / 2, pole.y1 - stripe * 3.5, 0), WH_SHADE.blue, MAT.FLAG_CLOTH]);
   return out;
 }
 
@@ -384,6 +385,6 @@ export function flagpole(): Piece[] {
     out.push([box(flag.length, stripe, flag.thick, r + flag.length / 2, top - stripe * (i + 0.5), 0), i % 2 ? FLAG_SHADE.white : FLAG_SHADE.red, MAT.FLAG_CLOTH]);
   }
   const canton = flag.length * 0.4;
-  out.push([box(canton, stripe * 4, flag.thick + CANTON_PROUD * 2, r + canton / 2, top - stripe * 2, 0), FLAG_SHADE.blue, MAT.FLAG_CLOTH]);
+  out.push([box(canton - CANTON_PROUD, stripe * 4 - 2 * CANTON_PROUD, flag.thick + CANTON_PROUD * 2, r + canton / 2 + CANTON_PROUD / 2, top - stripe * 2, 0), FLAG_SHADE.blue, MAT.FLAG_CLOTH]);
   return out;
 }

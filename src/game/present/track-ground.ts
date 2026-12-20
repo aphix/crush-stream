@@ -850,7 +850,7 @@ class RibbonSurface {
 }
 
 /** Two cuts of a span closer than this (m) are one place: the quad between them would have no length. */
-const SAME_CUT_M = 1e-6;
+const SAME_CUT_M = 1e-4;
 
 /**
  * Flat strip from arc length s0 to s1 on a ribbon; laterals l0 < l1 are measured from `edge` × the
