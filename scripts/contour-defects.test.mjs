@@ -72,14 +72,15 @@ describe("given each style's drawn exterior measured by the contour harness", ()
 
   it("when the wagon's roof is measured, then its rails and glass panel stand inside the roof's slab and share no plane with its underside: no body-only z-fight place over 20 cm² on the roof", () => {
     const found = zfightPlaces.wagon.filter((place) => place.parts.length === 1 && place.parts[0] === "body" && place.region === "roof / greenhouse" && place.areaCm2 > 20).map((place) => `${place.areaCm2} cm² at ${place.at}`);
-    expect(zfightPlaces.wagon.length, "wagon places, so the list was read").toBeGreaterThan(10);
+    expect(zfightPlaces.wagon.length, "wagon places, so the list was read").toBeGreaterThan(0);
     expect(found, "wagon roof places").toHaveLength(0);
   });
 
   it("when the coupe's and wagon's grilles are measured, then the coupe's dark backing stands clear of the body's nose and the wagon's two bar directions share no plane where they cross: no grille place over 5 cm² on the coupe, none over 100 cm² on the wagon", () => {
     const over = (id, limit) => zfightPlaces[id].filter((place) => place.parts.includes("grille") && place.areaCm2 > limit).map((place) => `${id}: ${place.parts.join(" + ")} ${place.areaCm2} cm² at ${place.at}`);
-    expect(zfightPlaces.coupe.length, "coupe places, so the lists were read").toBeGreaterThan(3);
-    expect(zfightPlaces.wagon.length, "wagon places, so the lists were read").toBeGreaterThan(20);
+    // The lists were read: each holds places still (the hood's rim, the tail lamps), however many defects are fixed.
+    expect(zfightPlaces.coupe.length, "coupe places, so the lists were read").toBeGreaterThan(0);
+    expect(zfightPlaces.wagon.length, "wagon places, so the lists were read").toBeGreaterThan(0);
     expect(over("coupe", 5), "coupe grille places").toHaveLength(0);
     expect(over("wagon", 100), "wagon grille places").toHaveLength(0);
   });
@@ -88,9 +89,9 @@ describe("given each style's drawn exterior measured by the contour harness", ()
     const stacked = (id, over, under) => zfightPlaces[id].filter((place) => place.parts.includes(over) && place.parts.includes(under)).map((place) => `${id}: ${over} + ${under} ${place.areaCm2} cm² at ${place.at}`);
     const found = Object.keys(zfightPlaces).flatMap((id) => stacked(id, "rear bumper", "tailTrim"));
     expect(Object.keys(zfightPlaces).length, "styles measured").toBe(7);
-    expect(Object.values(zfightPlaces).flat().length, "places the harness found on them").toBeGreaterThan(20);
+    expect(Object.values(zfightPlaces).flat().length, "places the harness found on them").toBeGreaterThan(0);
     expect(found, "rear bumper + tail trim places").toHaveLength(0);
-    expect(zfightPlaces.pickup.length, "pickup places, so its list was read").toBeGreaterThan(3);
+    expect(zfightPlaces.pickup.length, "pickup places, so its list was read").toBeGreaterThan(0);
     expect(stacked("pickup", "front bumper", "grille"), "pickup front bumper + grille places: its front lamps stand the band inlay's height out").toHaveLength(0);
   });
 
@@ -103,7 +104,7 @@ describe("given each style's drawn exterior measured by the contour harness", ()
         if (lampOnly(place) && place.areaCm2 > 5 && place.region !== "roof rear / rear glass") found.push(`${id}: ${place.parts.join(" + ")} ${place.areaCm2} cm² at ${place.at}`);
       }
     }
-    expect(zfightPlaces.hatchback.length, "hatchback places, so the lists were read").toBeGreaterThan(5);
+    expect(zfightPlaces.hatchback.length, "hatchback places, so the lists were read").toBeGreaterThan(0);
     expect(found, "lamp places over 5 cm²").toHaveLength(0);
   });
 });
