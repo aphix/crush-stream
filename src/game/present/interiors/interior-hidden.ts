@@ -120,7 +120,8 @@ function indexKeeping(geometry: THREE.BufferGeometry, keep: Uint8Array): THREE.B
   let kept = 0;
   for (let corner = 0; corner < keep.length; corner++) kept += keep[corner]!;
   const from = geometry.index === null ? null : geometry.index.array;
-  const to = keep.length > MAX_SHORT_INDEX ? new Uint32Array(kept) : new Uint16Array(kept);
+  // The numbers stored are vertex numbers: their width goes by how many vertices there are, not how many corners are kept.
+  const to = geometry.getAttribute("position").count > MAX_SHORT_INDEX ? new Uint32Array(kept) : new Uint16Array(kept);
   let at = 0;
   for (let corner = 0; corner < keep.length; corner++) if (keep[corner]) to[at++] = from === null ? corner : from[corner]!;
   return new THREE.BufferAttribute(to, 1);
