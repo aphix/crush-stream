@@ -6,6 +6,7 @@ import type { Piece } from "../prefab-pieces.ts";
 import { BAY } from "../../world/openworld/openworld-facade-solids.ts";
 import { brick } from "./interior-brick.ts";
 import { ROOM_CELL } from "./interior-constants.ts";
+import { hiddenFaces, solidBoxes, withoutHidden, type HiddenFaces, type SolidBoxes } from "./interior-hidden.ts";
 import { furnishingParts } from "./interior-kit.ts";
 
 /** A slab's top matches a floor's height within this (m). */
@@ -386,7 +387,26 @@ function slabPieces(plan: InteriorPlan, shell: boolean): Piece[] {
 
 /** The ground floor's envelope: what shows through a door from the street, with the glass of its windows and its bay; pieces in the building's own frame (x toward the street, z along its face). */
 export function buildShell(plan: InteriorPlan): { solid: Piece[]; glass: Piece[] } {
-  return { solid: [...wallPieces(plan, true), ...slabPieces(plan, true), ...alcovePieces(plan, lookOf(plan, 0), 0), ...jambPieces(plan, lookOf(plan, 0), 0)], glass: glassOf(plan, (level) => level === 0) };
+  const solid = shellSolid(plan);
+  return { solid: withoutHidden(solid, hiddenOf(plan, solid).shell), glass: glassOf(plan, (level) => level === 0) };
+}
+
+/** The envelope's solid pieces before the faces nothing sees are cut from them. */
+const shellSolid = (plan: InteriorPlan): Piece[] => [...wallPieces(plan, true), ...slabPieces(plan, true), ...alcovePieces(plan, lookOf(plan, 0), 0), ...jambPieces(plan, lookOf(plan, 0), 0)];
+
+/** What a plan's rooms never show: found once per plan (reading every box against its neighbours is the dear part of a build), the same each time its room is built. */
+type Hidden = { shellBoxes: SolidBoxes; shell: HiddenFaces; detail: HiddenFaces | null };
+const HIDDEN = new WeakMap<InteriorPlan, Hidden>();
+
+/** `plan`'s hidden faces; `shell` (its envelope's pieces just made) is read the first time. */
+function hiddenOf(plan: InteriorPlan, shell: Piece[]): Hidden {
+  let hidden = HIDDEN.get(plan);
+  if (hidden === undefined) {
+    const shellBoxes = solidBoxes(shell);
+    hidden = { shellBoxes, shell: hiddenFaces(shell, shellBoxes), detail: null };
+    HIDDEN.set(plan, hidden);
+  }
+  return hidden;
 }
 
 /** Everything else: partitions, upper floors, their bays, stairs and the furniture (lit and unlit apart) and the upper floors' glass; pieces in the building's own frame, a list empty when it has none. */
@@ -403,5 +423,7 @@ export function buildDetail(plan: InteriorPlan): { solid: Piece[]; glow: Piece[]
     solid.push(...parts.solid);
     glow.push(...parts.glow);
   }
-  return { solid, glow, glass: glassOf(plan, (level) => level > 0) };
+  const hidden = HIDDEN.get(plan) ?? hiddenOf(plan, shellSolid(plan));
+  hidden.detail ??= hiddenFaces(solid, solidBoxes(solid), hidden.shellBoxes);
+  return { solid: withoutHidden(solid, hidden.detail), glow, glass: glassOf(plan, (level) => level > 0) };
 }
