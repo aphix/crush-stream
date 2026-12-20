@@ -321,11 +321,6 @@ export class CrashEngine extends EngineGarage {
     return new CrashEngine(canvas, hudStore, veil, webgl ? null : await openWebGpu(canvas, window.location.search));
   }
 
-  /** Whether the frame is drawn by WebGPU (`?gpu=webgpu`), where the GL-only tools (the bench pages) do not run. */
-  get drawsWithWebGpu(): boolean {
-    return this.webgpu !== null;
-  }
-
   /** `listener` is told when the WebGPU device is lost; the page then builds the engine again on a new canvas (a WebGL context comes back by itself: `onContextRestored`). */
   onDeviceLost(listener: (loss: DeviceLoss) => void): void {
     this.webgpu?.onLost(listener);

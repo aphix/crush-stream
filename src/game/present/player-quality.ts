@@ -55,12 +55,16 @@ export function knobValue<T extends string>(values: readonly T[], text: string |
   return values.find((v) => v === text) ?? null;
 }
 
-/** Auto's scales on a device of pixel ratio `deviceRatio`, top first: its own (no higher than `AUTO_TOP`), then each rung down to `AUTO_FLOOR`. */
-export function autoScaleRungs(deviceRatio: number): number[] {
+/**
+ * Auto's scales on a device of pixel ratio `deviceRatio`, top first: its own (no higher than `AUTO_TOP`), then each rung down to `floor`. Under 1 only an
+ * upscaler rebuilds the picture, so WebGL's floor is native (or the device's own ratio, where that is lower): its drawing buffer never goes blurred.
+ */
+export function autoScaleRungs(deviceRatio: number, upscales = true): number[] {
+  const floor = upscales ? AUTO_FLOOR : Math.min(NATIVE_SCALE, deviceRatio);
   const rungs: number[] = [];
-  const top = Math.max(AUTO_FLOOR, Math.min(deviceRatio, AUTO_TOP));
-  for (let rung = top; rung > AUTO_FLOOR; rung /= AUTO_STEP) rungs.push(Math.round(rung * 100) / 100);
-  rungs.push(AUTO_FLOOR);
+  const top = Math.max(floor, Math.min(deviceRatio, AUTO_TOP));
+  for (let rung = top; rung > floor; rung /= AUTO_STEP) rungs.push(Math.round(rung * 100) / 100);
+  rungs.push(floor);
   return rungs;
 }
 
@@ -132,7 +136,7 @@ export class PlayerQuality {
   constructor(host: QualityHost, deviceRatio: number) {
     this.host = host;
     this.view = new ViewDistance(host.camera, host.scene);
-    this.autoRungs = autoScaleRungs(deviceRatio);
+    this.autoRungs = autoScaleRungs(deviceRatio, host.upscales);
     this.scaleGov = this.newScaleGov();
     this.applyScale();
   }

@@ -6,6 +6,7 @@ import { RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "../ai/civilians/civi
 import { decodeShare, encodeShare } from "../hud/share-url.ts";
 import { HudStore, INITIAL_HUD, type LookAtHud } from "../hud/hud-store.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
+import { autoScaleRungs } from "../present/player-quality.ts";
 import { OWN_FIELD_SCENES, SEEDED_SCENES, SOLO_SCENES } from "../scenes/scene-id.ts";
 import { OPENWORLD_ID } from "../world/openworld/openworld-course.ts";
 import { TRACKS } from "../world/tracks/index.ts";
@@ -288,11 +289,17 @@ describe("given the open world up on Auto, with no match running", () => {
   });
 });
 
+/** Auto's scales as a phone's screen (pixel ratio 2.6) gives them on WebGL, 1.5 down to 1, started over at the top: this stub's screen is 1, where WebGL's Auto has no scale under it to step to. */
+function autoOnPhoneScreen(): void {
+  Object.assign(engine["quality"], { autoRungs: autoScaleRungs(2.6, false) });
+  engine["quality"].restartAuto();
+}
+
 describe("given the open world with the FX tier picked by hand and Scale on Auto", () => {
   it("when GPU-bound frames run past the governor's warm-up and probe, then Auto has lowered the render scale: a hand-picked tier does not freeze it", async () => {
     await engine.setFxTier("high");
     engine.setRenderScale("auto");
-    engine["quality"].restartAuto();
+    autoOnPhoneScreen();
     expect(engine["showOpenWorld"], "control: the city is up").toBe(true);
     expect(engine["autoFx"].auto, "control: the tier is the player's pick").toBe(false);
     const top = engine["quality"].pixelRatio;
@@ -317,7 +324,7 @@ describe("given the open world with the FX tier picked by hand and Scale on Auto
   it("when a bench step holds the adaptive settings, then 40 s of the same GPU-bound frames move neither the render scale nor the FX tier", async () => {
     engine.setFxAuto();
     engine.setRenderScale("auto");
-    engine["quality"].restartAuto();
+    autoOnPhoneScreen();
     expect(engine["autoFx"].auto, "control: the tier is on Auto").toBe(true);
     const top = engine["quality"].pixelRatio;
     const tier = engine["cine"].tier;

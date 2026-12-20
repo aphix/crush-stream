@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type * as THREE from "three";
 import type { WebGPURenderer } from "three/webgpu";
 import "../kernel/rapier-node.test-util.ts";
@@ -171,6 +171,16 @@ describe("given the bench's counters and timer on a page drawing with WebGPU, on
 });
 
 describe("given a quick bench step run on that page", () => {
+  it("when the step throws after it has held the adaptive settings, then the hold is released: the page plays on adapting", async () => {
+    const parts = vi.spyOn(engine, "benchParts").mockImplementationOnce(() => {
+      throw new Error("staged failure");
+    });
+    const run = runBench(engine, () => hud.get(), "?bench=strip", { auto: true, loopProgress: null, wake: null, stepOfPage: 0, options: null, submit: () => Promise.resolve({ id: "TEST-0000" }) });
+    await expect(run).rejects.toThrow("staged failure");
+    parts.mockRestore();
+    expect(engine["adaptiveHeld"], "the adaptive settings are still held").toBe(false);
+  }, STEP_TIMEOUT_MS);
+
   it("when it ends, then its card says WebGPU, the depth probe is null, the GPU ms and the draw counts are the WebGPU side's, no key of the card is lost, and the post carries the same card", async () => {
     const sent: object[] = [];
     const submit = (payload: object): Promise<{ id: string }> => {

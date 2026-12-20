@@ -153,6 +153,14 @@ describe("given Auto's ladder", () => {
       for (let at = 1; at < rungs.length; at++) expect(rungs[at - 1]! - rungs[at]!, `step ${at}`).toBeLessThan(0.25);
     }
   });
+
+  it("when it is built for WebGL, which has no upscaler, then it stops at native: 1.5 down to 1 on a phone, 1 alone on a desktop, the screen's own ratio where that is under 1", () => {
+    const phone = autoScaleRungs(2.6, false);
+    expect(`${phone[0]} ${phone.at(-1)}`, "phone").toBe("1.5 1");
+    expect(Math.min(...phone), "phone's lowest").toBe(1);
+    expect(autoScaleRungs(1, false), "desktop").toEqual([1]);
+    expect(autoScaleRungs(0.8, false), "a zoomed-out page").toEqual([0.8]);
+  });
 });
 
 /** GPU cost of a frame at scale s (ms): 28 ms at 1×, the fill cost going with s². */
@@ -182,12 +190,12 @@ describe("given Auto in a match on a screen of pixel ratio 2.6 whose GPU takes 6
     expect(gpuAt(quality.pixelRatio), "frame cost at the settled scale (ms)").toBeLessThanOrEqual(1000 / 60 + 1);
   });
 
-  it("when it does the same on WebGL, then the drawing buffer itself takes each scale, with no upscaler", () => {
+  it("when it does the same on WebGL, then the drawing buffer itself takes each scale, with no upscaler, and never goes under native though that GPU still misses 60 fps there", () => {
     const { quality, sent } = boot(2.6, false);
-    expect(runAuto(quality, 120, gpuAt, 4), "changes").toBeGreaterThan(3);
+    expect(runAuto(quality, 120, gpuAt, 4), "changes").toBeGreaterThan(1);
     expect(sent.renders.every((made) => made.startsWith("native 1")), "never upscaled").toBe(true);
+    expect(Math.min(...sent.renders.map((made) => Number(made.split(" ").at(-1)))), "the lowest canvas ratio Auto drew at").toBe(1);
     expect(sent.renders.at(-1), "the canvas is the scale").toBe(`native 1 canvas ${quality.pixelRatio}`);
-    expect(gpuAt(quality.pixelRatio), "frame cost at the settled scale (ms)").toBeLessThanOrEqual(1000 / 60 + 1);
   });
 
   it("when the main thread is the limit instead (22 ms of work, a GPU of 3 ms or no timer), then Auto never lowers the scale", () => {

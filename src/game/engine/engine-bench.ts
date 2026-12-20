@@ -376,7 +376,18 @@ async function extendedTail(engine: BenchEngine, parts: BenchParts, plan: BenchP
  * detail, FX tier), then the crash replay. Afterwards the settings go back to automatic and the scene plays on under the card.
  * `hud` reads the HUD's state (the card keeps the settings that differ from the defaults, `bench-card.ts`); `opts.submit` posts the card's JSON (Submit button, and the bench loop's `auto` post). Null: no such bench.
  */
-export async function runBench(engine: BenchEngine, hud: () => CrashHudState, search: string, opts: { submit: SubmitBench; auto: boolean; loopProgress: string | null; wake: { readonly held: boolean } | null; stepOfPage: number; options: RunOptions | null }): Promise<BenchResult | null> {
+export async function runBench(engine: BenchEngine, hud: () => CrashHudState, search: string, opts: BenchRunOpts): Promise<BenchResult | null> {
+  try {
+    return await benchStep(engine, hud, search, opts);
+  } finally {
+    // A step that threw part way leaves nothing held: the page plays on adapting as ever.
+    engine.holdAdaptive(false);
+  }
+}
+
+type BenchRunOpts = { submit: SubmitBench; auto: boolean; loopProgress: string | null; wake: { readonly held: boolean } | null; stepOfPage: number; options: RunOptions | null };
+
+async function benchStep(engine: BenchEngine, hud: () => CrashHudState, search: string, opts: BenchRunOpts): Promise<BenchResult | null> {
   const plan = benchPlan(search);
   if (!plan) return null;
   const ui = overlay(opts.loopProgress);
