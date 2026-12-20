@@ -137,7 +137,7 @@ export class InteriorSet {
   /** This frame's seconds: a double handed to a method may be boxed anew at each call, so the methods read it here. */
   private readonly seconds = new Float64Array(1);
 
-  constructor(map: OpenWorldMap) {
+  constructor(map: Pick<OpenWorldMap, "places">) {
     this.group.name = "interiors";
     this.builtAt = new Float32Array(FACADE_OPEN_SLOT_FLOATS * FACADE_OPEN_MAX);
     const plans = new Map<string, InteriorPlan>();

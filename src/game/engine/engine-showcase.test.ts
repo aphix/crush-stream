@@ -5,6 +5,8 @@ import { DummyMesh } from "../present/ragdoll-mesh.ts";
 import { ROLE, ROW_TEXELS } from "../present/dummy-rig.ts";
 import { BASE_SLOTS, SLOTS } from "../present/ragdoll-config.ts";
 import { SHOWCASE_EYE, SHOWCASE_LIGHT } from "../present/showcase-art.ts";
+import { showcaseBounds } from "../present/showcase-far.ts";
+import { FACADE_OPEN_AT, FACADE_OPEN_SLOT_FLOATS } from "../present/facades.ts";
 import { ELDER_LOOK } from "../present/dummy-dress.ts";
 import { OUTFIT, type DriverLook } from "../present/driver-look.ts";
 import { CAR_STYLE_IDS } from "../vehicle/car-variants.ts";
@@ -24,6 +26,8 @@ const FRAME = 1 / FRAME_HZ;
  */
 
 const CHEST_Y = 1.2;
+/** The sandbox's authored far plane (m). */
+const SANDBOX_FAR = 180;
 /** Each kind of person the set must show, by what tells him apart; `back` is a figure of the back row. */
 const KINDS: readonly { name: string; is: (f: { cop: boolean; look: DriverLook; back: boolean }) => boolean }[] = [
   { name: "woman", is: (f) => f.look.woman },
@@ -56,6 +60,8 @@ describe("given the real engine booted on #scene=showcase", () => {
     const p = at.clone().project(engine["camera"]);
     return [((p.x + 1) / 2) * 800, ((1 - p.y) / 2) * 600];
   };
+  /** Buildings the facades list with their windows opened onto a built room. */
+  const openedFacades = (): number => FACADE_OPEN_AT.value.filter((openness, at) => at % FACADE_OPEN_SLOT_FLOATS === 2 && openness > 0).length;
   /** The cursor over client point (`x`, `y`), then number key `digit`. */
   const throwAt = ([x, y]: [number, number], digit: number): void => {
     engine["view"].hoverX = x;
@@ -80,7 +86,7 @@ describe("given the real engine booted on #scene=showcase", () => {
     expect(engine["sceneId"]).toBe("showcase");
     expect(art().group.visible).toBe(true);
     const meshes: DummyMesh[] = [];
-    art().group.traverse((o) => {
+    art().people.group.traverse((o) => {
       if (o instanceof DummyMesh) meshes.push(o);
     });
     expect(meshes.length, "one instanced mesh draws them all").toBe(1);
@@ -222,9 +228,25 @@ describe("given the real engine booted on #scene=showcase", () => {
     expect(cone, "the cone (4 kg: 0.6 m/s, under the 1 m/s that knocks a man down)").toEqual({ down: false, met: true });
   });
 
+  it("when the free eye comes to a business of the far block, then its room is built behind its windows and they open onto it; and the view reaches past the far block's last row", () => {
+    const shop = art().far["interiors"]["entries"].find((entry: { business: boolean }) => entry.business)!.place;
+    expect(engine["camera"].far, "the far plane (m)").toBeGreaterThan(showcaseBounds().maxZ);
+    engine["camera"].position.set(shop.doorX, 1.6, shop.doorZ - 10);
+    engine["view"].free.begun = false;
+    runSeconds(engine, 3);
+    expect(art().far["interiors"].stats().details, "businesses furnished").toBeGreaterThanOrEqual(1);
+    expect(openedFacades(), "facades listed with their windows open").toBeGreaterThanOrEqual(1);
+  });
+
   it("when the showcase is the scene, then the dummy pool holds 32, and when the next scene is entered, then it holds the base four again", () => {
     expect(engine["ragdolls"]["capacity"], "in the showcase").toBe(SLOTS);
     engine["applyScene"]("fleet");
     expect(engine["ragdolls"]["capacity"], "in the fleet").toBe(BASE_SLOTS);
+  });
+
+  it("when the fleet has been entered from the showcase, then the view is the sandbox's own again and the far block has left no facade opened for the next scene", () => {
+    expect(engine["sceneId"], "the scene").toBe("fleet");
+    expect(engine["camera"].far, "the far plane (m)").toBe(SANDBOX_FAR);
+    expect(openedFacades(), "facades still listed open").toBe(0);
   });
 });

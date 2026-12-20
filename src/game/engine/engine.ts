@@ -103,6 +103,7 @@ import { throwComing } from "../present/ragdoll-trigger.ts";
 import { ChaseCamera, SHAKE_DECAY_PER_S, type SpecScene } from "../present/engine-camera.ts";
 import { centroid } from "../present/orbit-shots.ts";
 import { blankFreeInput, sceneExtent } from "../present/free-cam.ts";
+import { showcaseBounds } from "../present/showcase-far.ts";
 import { MINIGAME_AIM_LEAD } from "../present/ride-cam.ts";
 import { MINIGAME_MODE, THROW_BOOST } from "../scenes/minigame-constants.ts";
 import type { ReleaseScale } from "../present/ragdoll-boxes.ts";
@@ -1965,7 +1966,7 @@ export class CrashEngine extends EngineGarage {
 
   /** The free view's frame: the held keys and sticks (none under a menu), over the scene's footprint. */
   private flyFree(wallDt: number): void {
-    sceneExtent(this.view.free.extent, this.derbyMode, this.race.active ? this.race.courseBounds() : this.showRange ? this.minigames.bounds() : null);
+    sceneExtent(this.view.free.extent, this.derbyMode, this.race.active ? this.race.courseBounds() : this.showRange ? this.minigames.bounds() : this.showShowcase ? showcaseBounds() : null);
     this.view.frameFree(readFreeInput(this.keys, this.pad.state, this.race.menuOpen, this.freeInput), wallDt);
     if (this.showShowcase) this.followShowcaseEye(this.view.free, wallDt);
   }

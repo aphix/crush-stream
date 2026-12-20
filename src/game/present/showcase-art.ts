@@ -15,6 +15,7 @@ import { assetTint, isAssetFamily } from "./scenery-assets-art.ts";
 import { PARKED_PAINTS } from "./prefabs-car.ts";
 import { PropTumble } from "./prop-tumble.ts";
 import { DEPTH_INSTANCED } from "./track-mesh.ts";
+import { ShowcaseFarArt } from "./showcase-far-art.ts";
 import { galleryRow, galleryStyleOf, SCENERY_GALLERY } from "./showcase-gallery-rows.ts";
 import { STYLE_WHEELS } from "../vehicle/wheel-batch.ts";
 import { ELDER_LOOK, VIP_LOOK } from "./dummy-dress.ts";
@@ -28,7 +29,8 @@ import type { CarStyleId } from "../vehicle/car-variants.ts";
  * The showcase's set: every kind of person the game draws, standing in rows (`ROWS`) on the sandbox's disc so the owner can
  * survey how each looks and moves, and behind them three rows of cars (`CAR_ROWS`), one of every style in each, as built, with
  * every door and lid open, and stripped to the cabin. A row is data: how its figures stand and where; the next kind of thing
- * (props, prefabs) gets a row of its own beside these: `SHOWCASE_GALLERY` holds the prefabs, look-only, behind the eye.
+ * (props, prefabs) gets a row of its own beside these: `SHOWCASE_GALLERY` holds the prefabs, look-only, behind the eye, and
+ * past it the far block (`ShowcaseFarArt`) holds what the open world and the landmark courses draw.
  */
 
 /** One figure: its dress (`cop`: a uniform, else a civilian `look`), and whether he stands `square` to the line instead of turned to the eye. */
@@ -95,6 +97,8 @@ const FLOOR_WET_SHARE = 0.6;
 
 /** The disc's radius (m): the sandbox's, grown to hold the scenery rows (the farthest building corner is about 153 m out, with the open world's ten styles, whose last row is one building) and a margin. */
 export const SHOWCASE_RADIUS = 160;
+/** The showcase's own far plane (m) and fog density, past the far block's last row (the Capitol, about 815 m out): eight times the sandbox's reach at an eighth of its fog, so the far edge fades as the sandbox's does. */
+export const SHOWCASE_VIEW = { far: 1440, fog: 0.001 };
 /** The floor's drawn radius (m): past the farthest view the draw setting allows, far beyond the disc the rows and walkers use (`SHOWCASE_RADIUS`), so the set never ends in a rim; the horizon, fog and sky take it from there. */
 const FLOOR_RADIUS = 72 * SHOWCASE_RADIUS;
 
@@ -165,6 +169,8 @@ export class ShowcaseArt {
   private readonly postLights: THREE.SpotLight[] = [];
   /** Every prop the dummies' world holds (`SHOWCASE_PROPS`), drawn where it has them. */
   readonly props: PropTumble;
+  /** The far block past the gallery: drawn only. */
+  readonly far: ShowcaseFarArt;
 
   constructor() {
     this.group.name = "showcase";
@@ -179,6 +185,8 @@ export class ShowcaseArt {
       this.gallery.add(mesh);
     };
     this.props = new PropTumble(SHOWCASE_PROPS, this.galleryMaterials, add, galleryTint, galleryStyleOf);
+    this.far = new ShowcaseFarArt(this.galleryMaterials, add, galleryTint);
+    this.group.add(this.far.group);
     this.erectPosts();
     this.floor.rotation.x = -Math.PI / 2;
     this.floor.receiveShadow = true;
@@ -191,6 +199,7 @@ export class ShowcaseArt {
   /** The posts' spots at their full strength at night, out by day. */
   setNight(on: boolean): void {
     for (const light of this.postLights) light.intensity = on ? POST_LIGHT.intensity : 0;
+    this.far.setNight(on);
   }
 
   private erectPosts(): void {
@@ -257,6 +266,7 @@ export class ShowcaseArt {
     this.floor.geometry.dispose();
     this.floor.material.dispose();
     this.people.dispose();
+    this.far.dispose();
     this.gallery.traverse((o) => {
       if (o instanceof THREE.InstancedMesh) {
         o.geometry.dispose();

@@ -17,7 +17,7 @@ import { GARAGE } from "../present/garage-art.ts";
 import { Showcase } from "./showcase.ts";
 import { EyeStop } from "./showcase-eye.ts";
 import { eyeOf } from "../present/free-cam-pose.ts";
-import { SHOWCASE_CAR, SHOWCASE_CAR_YAW, SHOWCASE_EYE, SHOWCASE_LIGHT, type ShowcaseArt } from "../present/showcase-art.ts";
+import { SHOWCASE_CAR, SHOWCASE_CAR_YAW, SHOWCASE_EYE, SHOWCASE_LIGHT, SHOWCASE_VIEW, type ShowcaseArt } from "../present/showcase-art.ts";
 import { STYLE_CLASS } from "../vehicle/vehicle-classes.ts";
 import { ownLook } from "../present/driver-look.ts";
 import { heldPose, type LabPresetId } from "../scenes/lab.ts";
@@ -57,6 +57,8 @@ export abstract class EngineScenes extends EngineMinigames {
   protected readonly eyeStop = new EyeStop();
   /** The showcase eye's pose the URL carries (`cam=`): set when the eye comes to rest or a link names one, gone when the scene is entered anew. */
   protected showcaseCam: readonly number[] | null = null;
+  /** The sandbox's own far plane (m) and fog density, kept while the showcase draws at its own (`SHOWCASE_VIEW`). */
+  private sandboxView: { far: number; density: number } | null = null;
 
   /** The fleet props are the host's (netplay), and ignored while the press, a rig, the range, the Lab or the race owns the pad (the HUD locks them too). */
   private get fleetPropsLocked(): boolean {
@@ -164,7 +166,16 @@ export abstract class EngineScenes extends EngineMinigames {
   /** What a scene leaves behind when `next` is entered: the workshop's lights go with the Lab, the garage and the showcase (before a race lights its course), and the showcase's thrown props, which stand on the fleet's disc other sandbox scenes share. */
   private leaveScene(next: SceneId): void {
     if ((this.showLab && next !== "lab") || ((this.showGarage || this.showShowcase) && next !== "garage" && next !== "showcase")) this.stage.look(null);
-    if (this.showShowcase && next !== "showcase") this.ragdolls.clearScene();
+    if (this.showShowcase && next !== "showcase") this.leaveShowcase();
+  }
+
+  /** The showcase's thrown props and its far block's facades go, and the view is the sandbox's own again. */
+  private leaveShowcase(): void {
+    this.ragdolls.clearScene();
+    this.showcase?.leave();
+    if (this.sandboxView === null) return;
+    this.quality.view.author(this.sandboxView.far, this.sandboxView.density);
+    this.sandboxView = null;
   }
 
   /** `menu`: the player picked the scene (bar, key): Survival opens its course menu first. A `#` (`engine-share.ts`) starts the run at once, as every other scene starts. */
@@ -209,6 +220,8 @@ export abstract class EngineScenes extends EngineMinigames {
     if (next === "showcase") {
       this.stage.look(SHOWCASE_LIGHT);
       this.frameShowcase();
+      this.sandboxView ??= { far: this.quality.view.far, density: this.quality.view.density };
+      this.quality.view.author(SHOWCASE_VIEW.far, SHOWCASE_VIEW.fog);
     }
     this.emitHud();
   }
