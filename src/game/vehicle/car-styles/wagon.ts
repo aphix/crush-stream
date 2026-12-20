@@ -158,10 +158,11 @@ export const WAGON: BodyStyle = {
     aPillarTop: 0.175,
     // The roof's front rolls down onto the windshield's top (its whole bow), so the dome's crown meets the pane's top edge: no see-through slot between them.
     roofEnds: { front: 0.1, glassBow: { front: true } },
+    // The rear pane's base stood 23 mm over the tailgate's lower panel: its base row tucks 40 mm.
+    rearGlassSink: [0.04, 0],
   },
   // The rear glass's top as wide as the roof end lets it (its post-top clamp), so the D-post's edges run near parallel.
-  // The pane's base stood 23 mm over the tailgate's lower panel: its base row tucks 40 mm (drawn only).
-  rearGlass: { base: [1.1, -2.065], top: [1.47, -1.79], wBase: 1.22, wTop: 0.96, sink: [0.04, 0] },
+  rearGlass: { base: [1.1, -2.065], top: [1.47, -1.79], wBase: 1.22, wTop: 0.96 },
   // The quarter glass runs back to a slim D-post of even width, as the reference's rear iso.
   quarter: { zRearBot: -1.99, zRearTop: -1.76 },
   midPillarZ: -1.2,

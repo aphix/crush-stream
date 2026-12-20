@@ -91,7 +91,7 @@ export const PICKUP: BodyStyle = {
   aPillarTop: 0.34,
   // Drawn, the glass's front edge knees onto the A-post's rear edge at the mirror head's top, so the post stays an even tube over a small black sail.
   // Its pane's top corners stand 5 mm inside the roof dome's edge (|x| .505): the cage's 1.18 stands them out past the roof's roll; they round to .09, the A-post's rail following the arc into the roof.
-  drawn: { windshield: { ...PICKUP_WINDSHIELD, wTop: 1.0, round: 0.09 }, aPillarKnee: 1.28, aPillarTop: 0.38 },
+  drawn: { windshield: { ...PICKUP_WINDSHIELD, wTop: 1.0, round: 0.09 }, aPillarKnee: 1.28, aPillarTop: 0.38, rearGlassSink: [0.04, 0] },
   blackout: { sail: true },
   bPillar: { rear: -0.33, front: -0.29 },
   // The regular cab's door runs back to the side plate's seam; its glass ends at the plate's -0.29 / -0.265 behind a slim 4 cm post band; the C-post's foot meets the cab-back shoulder, as the hatchback's.
@@ -129,7 +129,7 @@ export const PICKUP: BodyStyle = {
   windshieldTop: [1.6, 0.45],
   // The cab back stands near upright, the glass's bowed top just ahead of the roof's rolled end and inside its chamfered corners (rear iso),
   // so none shows past the roof in side view; set further back, the crushed cab's dummy-world roof stood 8-15 cm off the drawn one.
-  rearGlass: { base: [1.24, -0.55], top: [1.635, -0.44], wBase: 1.3, wTop: 0.96, sink: [0.04, 0] },
+  rearGlass: { base: [1.24, -0.55], top: [1.635, -0.44], wBase: 1.3, wTop: 0.96 },
   privacyGlass: { rear: true },
   quarter: { zRearBot: -0.33, zRearTop: -0.295 },
   midPillarZ: null,

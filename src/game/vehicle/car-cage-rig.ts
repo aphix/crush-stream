@@ -11,7 +11,7 @@ import { CREASE_LINE, CREASE_STRIDE, creaseStations, ridgeHeight } from "./lid-f
 import { CAGE_DOOR_THICKNESS, doorSkinZ, makeDoorGeometry } from "./car-door-mesh.ts";
 import { cageGateHold, makeBumperGeometry, makeHoodGeometry, makeTrunkGeometry } from "./car-mesh.ts";
 import { bumperCorner } from "./car-bumper-corner.ts";
-import { makeWindshield } from "./car-glass.ts";
+import { makeRearGlass, makeWindshield } from "./car-glass.ts";
 import { makeLightBar, pushBarBox } from "./car-materials.ts";
 import { makeChassisGeometry } from "./car-chassis-mesh.ts";
 import type { DetachPart } from "./car-core.ts";
@@ -20,7 +20,7 @@ import { CLASSES, carClass } from "./vehicle-classes.ts";
 import { LID, LIGHT_BAR } from "./constants.ts";
 import { cageInterior } from "./interior-geometry.ts";
 import { rockerAt } from "./car-lines.ts";
-import type { BodyStyle } from "./car-variants.ts";
+import { type BodyStyle, drawnStyle } from "./car-variants.ts";
 
 /**
  * The bridge from a car's rig to its cage (`StreamedDeformation`'s skin tables and the inputs `skin` hands the skin kernel, read through the
@@ -152,7 +152,7 @@ function creaseRing(geometry: THREE.BufferGeometry, panel: Panel): Uint8Array {
 
 /**
  * `panelsOf(car)` with the lids', light bar's, windshield's, bumpers' and doors' meshes and rest shapes the cage build draws (`makeHoodGeometry`,
- * `makeTrunkGeometry`, `makeLightBar`; the style's own windshield, not its `drawn` twin; each bumper's plain fascia, not its drawn add-ons;
+ * `makeTrunkGeometry`, `makeLightBar`; the style's own windshield, not its `drawn` twin; the rear glass without its `drawn` sink; each bumper's plain fascia, not its drawn add-ons;
  * the push bar's box; each door as a thick slab).
  */
 function cagePanelsOf(car: DeformableCar): Panel[] {
@@ -170,6 +170,7 @@ function cagePanelsOf(car: DeformableCar): Panel[] {
     }
     if (panel.mesh === car[LIGHT_BAR]) return cageLid(panel, makeLightBar("cage"));
     if (panel.part === "glassFront" && car.style.drawn !== undefined) return cageLid(panel, makeWindshield(car.style));
+    if (panel.part === "glassRear" && car.style.drawn?.rearGlassSink !== undefined) return cageLid(panel, makeRearGlass(drawnStyle(car.style), false));
     if (panel.bar) {
       const box = pushBarBox(makeBumperGeometry(true, car.style));
       return cageLid(panel, box, new Uint8Array(box.getAttribute("position").count).fill(1));

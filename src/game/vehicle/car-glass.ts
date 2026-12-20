@@ -130,10 +130,10 @@ function windshieldQuad(style: BodyStyle): BowedQuad {
   return { base, top: style.windshieldTop, wBase, wTop, bow, fall, ahead, ...(round === undefined ? {} : { round, roundOutline: true, roundTop: true }) };
 }
 
-/** The rear glass's quad on `style`, its bow and fall resolved; `drawn`: its rows lowered by `rearGlass.sink`, as the pane is drawn. */
-function rearGlassQuad(style: BodyStyle, drawn = false): BowedQuad {
+/** The rear glass's quad on `style`, its bow and fall resolved; `sunk`: its rows lowered by `rearGlassSink`, as the pane is drawn. */
+function rearGlassQuad(style: BodyStyle, sunk = false): BowedQuad {
   const dome = domeFall(style, style.rearGlass.top[1]);
-  const [lowBase, lowTop] = (drawn ? style.rearGlass.sink : undefined) ?? [0, 0];
+  const [lowBase, lowTop] = (sunk ? style.rearGlassSink : undefined) ?? [0, 0];
   return { ...style.rearGlass, bow: style.rearGlass.bow ?? REAR_GLASS_BOW, fall: (x, t) => dome(x, t) + lerp(lowBase, lowTop, t) };
 }
 
@@ -349,10 +349,11 @@ function roundedGlass(q: BowedQuad, round: number, { segX, segY, facing }: QuadD
   return geo;
 }
 
-export function makeRearGlass(style: BodyStyle = SEDAN): THREE.BufferGeometry {
-  const quad = rearGlassQuad(style, true);
+/** The rear glass pane of `style`; `sunk` false: as the quad stands, without `rearGlassSink` (the pane the cage is built over). */
+export function makeRearGlass(style: BodyStyle = SEDAN, sunk = true): THREE.BufferGeometry {
+  const quad = rearGlassQuad(style, sunk);
   const geo = quad.frame ? framedGlass(quad, quad.frame, REAR_GLASS_DRAW) : quad.round ? roundedGlass(quad, quad.round, REAR_GLASS_DRAW) : makeGlassQuad(quad, REAR_GLASS_DRAW);
-  if (style.rearGlass.sink) {
+  if (sunk && style.rearGlassSink) {
     // The thrown driver's exit and the shatter's centre stay where the unsunk pane's are.
     const centre = quadPoint(rearGlassQuad(style), 0, 0.5);
     geo.userData.centre = [centre.x, centre.y, centre.z];
