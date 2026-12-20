@@ -660,14 +660,16 @@ function buildShape(shape: LampShape, skin: LampSkin, zEnd: number, tone: (geo: 
   const rounds = (shape.rounds ?? []).map((r) => skin.at(r.at, r.side));
   skin.narrow([...loops.flat(), ...cells.flat(), ...strips.flat(), ...rounds]);
   const rings = loops.map((l) => skin.densify(l, true));
+  // Strips and rounds clear the cells under them; on a lamp with none they stand over the lens alone (a sheet has no walls, so a taller one floats over the skin).
+  const inlay = (shape.cells?.length ? LAMP_SHAPE.inlay : LAMP_SHAPE.cell) + lift;
   const pieces: Piece[] = [
     ...rings.map((r): Piece => [lampFill(skin, r, zEnd, shape.fill), LAMP_SHAPE.lens + lift, shape.lens, shape.lensGlows === true]),
     ...cells.map((c, i): Piece => [lampFill(skin, skin.densify(c, true), zEnd, shape.fill), LAMP_SHAPE.cell + lift, shape.cells![i]!.tone]),
     ...strips.map((s, i): Piece => {
       const { width, tone: t } = shape.strips![i]!;
-      return [lampRibbon(skin, skin.densify(s, false), false, [[-width / 2, 0], [width / 2, 0]]), LAMP_SHAPE.inlay + lift, t];
+      return [lampRibbon(skin, skin.densify(s, false), false, [[-width / 2, 0], [width / 2, 0]]), inlay, t];
     }),
-    ...rounds.map((c, i): Piece => [lampRound(c, shape.rounds![i]!.r), LAMP_SHAPE.inlay + lift, shape.rounds![i]!.tone]),
+    ...rounds.map((c, i): Piece => [lampRound(c, shape.rounds![i]!.r), inlay, shape.rounds![i]!.tone]),
   ];
   if (shape.bezel) {
     const lip = [[0, LAMP_SHAPE.lens + lift], [LAMP_SHAPE.bezel / 2, LAMP_SHAPE.lens + (shape.recess ?? LAMP_SHAPE.recess) + lift], [LAMP_SHAPE.bezel, lift - LAMP_SHAPE.sink]] as const;
@@ -684,13 +686,14 @@ function buildShape(shape: LampShape, skin: LampSkin, zEnd: number, tone: (geo: 
   return { body: mergeToned(body, "style lamp"), lid: mergeToned(lid, "style lamp on the lid") };
 }
 
-/** How far (m) a bumper lamp stands out of the fascia on top of its own heights: the band inlay's (`BAND_PROUD`) where every point of the lamp lies over the inlay's rows, else none. */
+/** How far (m) a bumper lamp stands out of the fascia on top of its own heights: the band inlay's (`BAND_PROUD`) where every point of the lamp lies over the inlay's rows (its bezel lip's reach past the ring included), else none. */
 function bandLift(shape: LampShape, bumper: BodyStyle["bumpers"]["front"]): number {
   const { band, bandHalfWidth = Infinity } = bumper;
   if (!band) return 0;
   const over = ([x, y, z]: LampPoint, side: boolean | undefined, margin: number): boolean => z === undefined && !side && y - margin >= band[0] && y + margin <= band[1] && Math.abs(x) + margin <= bandHalfWidth;
-  const loops = [...shape.loops, ...(shape.cells ?? []).map((c) => c.loop)];
-  return loops.every((l) => l.points.every((p) => over(p, l.side, 0))) &&
+  const lip = shape.bezel ? LAMP_SHAPE.bezel : 0;
+  return shape.loops.every((l) => l.points.every((p) => over(p, l.side, lip))) &&
+    (shape.cells ?? []).every((c) => c.loop.points.every((p) => over(p, c.loop.side, 0))) &&
     (shape.strips ?? []).every((s) => s.line.points.every((p) => over(p, s.line.side, s.width / 2))) &&
     (shape.rounds ?? []).every((r) => over(r.at, r.side, r.r))
     ? BAND_PROUD
