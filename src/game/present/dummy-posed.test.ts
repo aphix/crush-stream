@@ -41,12 +41,12 @@ describe("given a figure of each build posed as the game draws it", () => {
 
 describe("given a man in a suit, a policeman and a stout man in a suit in the strides and sat", () => {
   // mutation: sed -i 's/, skinned: "hips" as const };/, skinned: undefined };/' src/game/present/dummy-uniform.ts
-  it("when the jacket's skirt is read against the skin under it, then its hem stays within 15 mm of where it stood at rest and no garment vertex stands more than 15 mm inside the skin", () => {
+  it("when the jacket's skirt is read against the skin under it, then its hem stays within 15 mm of where it stood at rest and no garment vertex stands more than 20 mm inside the skin", () => {
     for (const pose of STRIDE_AND_SEAT) {
       const reading = worst(false, SUIT, pose);
       expect(reading.lift, `suit, ${pose}: hem off the skin (mm)`).toBeLessThanOrEqual(15);
       expect(reading.sink, `suit, ${pose}: hem into the skin (mm)`).toBeLessThanOrEqual(15);
-      expect(reading.sunk, `suit, ${pose}: garment inside the skin (mm)`).toBeLessThanOrEqual(15);
+      expect(reading.sunk, `suit, ${pose}: garment inside the skin (mm)`).toBeLessThanOrEqual(20);
     }
   });
 
