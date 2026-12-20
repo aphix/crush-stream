@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
+import { must } from "../kernel/must.test-util.ts";
 import { triangles } from "../world/collider-drawn.test-util.ts";
 import { PARKED_PREFABS, PREFAB_IDS, SMOKESTACK, type PrefabId } from "../world/catalog.ts";
 import { edgeCensus } from "./mesh-census.test-util.ts";
+import { coplanarOverlaps } from "./mesh-coplanar.test-util.ts";
 import { plainMaterials } from "./prefab-materials.test-util.ts";
 import { coveredFaces, type Extent, withoutFaces } from "./prefab-pieces.ts";
 import { prefabParts } from "./prefabs.ts";
@@ -25,6 +27,18 @@ function censusOf(id: PrefabId) {
 /** The ground (m): a rim at it is a shell standing on the terrain, not a hole. */
 const GROUND_SLACK = 0.02;
 
+/** The first part of prefab `id` alone: its body or frame, not a sprite part drawn beside it. */
+function firstPartOf(id: PrefabId): THREE.BufferGeometry {
+  const part = prefabParts(id, mats)[0];
+  must(part, `${id} has a part`);
+  return part.geometry;
+}
+
+/** The edge census of `firstPartOf(id)`. */
+function censusOfFirstPart(id: PrefabId) {
+  return edgeCensus(triangles(firstPartOf(id)));
+}
+
 describe("given every prefab drawn at scale 1", () => {
   it("when its parts are read as one soup, then no triangle has no area and no edge is walked the same way by two triangles (a parked car's body, drawn in the cars' own builder, is left out)", () => {
     const bad: string[] = [];
@@ -42,6 +56,47 @@ describe("given the smokestack", () => {
     const { free } = censusOf("smokestack");
     const aloft = free.filter((gap) => gap.from[1] > GROUND_SLACK || gap.to[1] > GROUND_SLACK);
     expect(aloft.length, `free edges above the ground, at y ${aloft.map((gap) => gap.from[1].toFixed(2)).join(", ")} (of ${SMOKESTACK.height} m)`).toBe(0);
+  });
+});
+
+/** The cone's tip is at this height (m); nothing of its body is open above its reflective band, which ends at 0.44. */
+const CONE_TIP_FROM = 0.69;
+/** What the cone's body and base took with an open ring at its tip (triangles), and the bicycle's frame, tyres and fittings (the sprite part apart) with open tubes. */
+const CONE_TRIANGLES_WITH_OPEN_RING = 44;
+const BICYCLE_TRIANGLES_WITH_OPEN_TUBES = 506;
+/** Two paints on one flat roof of the junkyard heap overlap by at least this much (m²) to fight. */
+const ROOF_FIGHT_M2 = 0.05;
+
+describe("given the traffic cone", () => {
+  it("when its tip is read, then no boundary of its body stands there and the cone takes no more triangles than it did with a hole at the tip", () => {
+    const census = censusOfFirstPart("cone");
+    const open = census.free.filter((gap) => gap.from[1] > CONE_TIP_FROM || gap.to[1] > CONE_TIP_FROM);
+    expect(census.tris, "triangles drawn").toBeGreaterThan(30);
+    expect(open.length, "free edges at the tip").toBe(0);
+    expect(census.tris, "triangles").toBeLessThanOrEqual(CONE_TRIANGLES_WITH_OPEN_RING);
+    expect(census.volume, "a closed shell of positive volume").toBeGreaterThan(0);
+  });
+});
+
+describe("given the bicycle locked to the street's bike rack", () => {
+  it("when its frame's tubes are read, then every end is shut: no boundary stands above the ground, and the frame takes no more triangles than it did with open tubes", () => {
+    const census = censusOfFirstPart("bike-rack");
+    const aloft = census.free.filter((gap) => gap.from[1] > GROUND_SLACK || gap.to[1] > GROUND_SLACK);
+    expect(census.tris, "triangles drawn").toBeGreaterThan(400);
+    expect(aloft.length, "free edges above the ground").toBe(0);
+    expect(census.tris, "triangles").toBeLessThanOrEqual(BICYCLE_TRIANGLES_WITH_OPEN_TUBES);
+  });
+});
+
+describe("given the junkyard crane's heap of wrecked shells", () => {
+  it("when its flat roofs are read, then no two paints cover one stretch of roof above the ground, where the faces would fight for the depth buffer", () => {
+    const geometry = firstPartOf("junk-crane");
+    const colour = geometry.getAttribute("color");
+    const paintOf = (triangle: number): string => [colour.getX(triangle * 3), colour.getY(triangle * 3), colour.getZ(triangle * 3)].join(",");
+    const soup = triangles(geometry);
+    const fighting = coplanarOverlaps(soup).filter((overlap) => overlap.same && overlap.areaM2 > ROOF_FIGHT_M2 && overlap.at[1] > GROUND_SLACK && paintOf(overlap.a) !== paintOf(overlap.b));
+    expect(soup.length / 9, "triangles read").toBeGreaterThan(700);
+    expect(fighting.length, "overlaps of two paints above the ground").toBe(0);
   });
 });
 

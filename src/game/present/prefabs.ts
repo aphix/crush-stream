@@ -319,12 +319,32 @@ function uvAt(g: THREE.BufferGeometry, u: number, v: number): THREE.BufferGeomet
   return g;
 }
 
+/** A cone's body has this many sides at its foot and this many at its tip. */
+const CONE_SIDES = 8;
+const CONE_TIP_SIDES = 4;
+
+/** An open-footed cone: eight sides at the foot, a four-sided tip closed by two triangles (14 in all, the open ring's 16). A point there would stand past the solids' tolerance from the cone's colliders. */
+function coneBody(rTop: number, rBottom: number, y0: number, y1: number): THREE.BufferGeometry {
+  const ring = (sides: number, radius: number, y: number): number[] =>
+    Array.from({ length: sides }, (_, side) => [radius * detSin((2 * Math.PI * side) / sides), y, radius * detCos((2 * Math.PI * side) / sides)]).flat();
+  const tipFirst = CONE_SIDES;
+  const index: number[] = [];
+  for (let tip = 0; tip < CONE_TIP_SIDES; tip++) {
+    const here = tipFirst + tip;
+    const next = tipFirst + ((tip + 1) % CONE_TIP_SIDES);
+    const footA = (tip * CONE_SIDES) / CONE_TIP_SIDES;
+    index.push(footA, footA + 1, here, here, footA + 1, next, footA + 1, (footA + 2) % CONE_SIDES, next);
+  }
+  index.push(tipFirst, tipFirst + 1, tipFirst + 2, tipFirst, tipFirst + 2, tipFirst + 3);
+  return new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute([...ring(CONE_SIDES, rBottom, y0), ...ring(CONE_TIP_SIDES, rTop, y1)], 3)).setIndex(index);
+}
+
 function cone(): Piece[] {
   // Body radius at height y, for the reflective band hugging it.
-  const r = (y: number) => 0.165 - ((y - 0.04) / 0.66) * 0.14;
+  const r = (y: number) => 0.165 - ((y - 0.04) / 0.66) * 0.135;
   return [
     [box(0.4, 0.04, 0.4, 0, 0.02, 0), C.black, MAT.CONE_BASE],
-    [cyl(0.025, 0.165, 0.04, 0.7, 8, true), C.orange, MAT.CONE_BODY],
+    [coneBody(0.03, 0.165, 0.04, 0.7), C.orange, MAT.CONE_BODY],
     [cyl(r(0.44) + 0.006, r(0.3) + 0.006, 0.3, 0.44, 8, true), C.white, MAT.CONE_BAND],
   ];
 }
@@ -688,9 +708,9 @@ function junkCrane(): Piece[] {
   out.push([box(1.8, 1.4, 1.6, -3.8, height - 2.1, 0), C.concreteDark, MAT.CRANE_COUNTERWEIGHT]);
   out.push([box(0.08, 6, 0.08, reach - 0.4, height - 4.4, 0), C.metal, MAT.GANTRY_LATTICE]);
   out.push(...shellAt(false, 0.6, reach - 0.4, height - 8.1, 0, C.paintFaded));
-  // The heap: shells piled round the tower's foot, the upper ones tipped over the lower.
+  // The heap: shells piled round the tower's foot, the upper ones tipped over the lower. The faded one at (0.4, -3.6) is sunk 1 cm: its roof overlapped the next shell's and the two paints fought over it.
   const pile: readonly (readonly [number, number, number, number, number])[] = [
-    [3.2, 0.65, 0.8, 0.3, C.rust], [-3.0, 0.65, 1.5, 2.1, C.rustLight], [0.4, 0.65, -3.6, 1.4, C.paintFaded], [0.8, 0.65, 3.8, -0.4, C.rust],
+    [3.2, 0.65, 0.8, 0.3, C.rust], [-3.0, 0.65, 1.5, 2.1, C.rustLight], [0.4, 0.64, -3.6, 1.4, C.paintFaded], [0.8, 0.65, 3.8, -0.4, C.rust],
     [-2.4, 0.65, -3.0, 0.9, C.rustLight], [2.6, 1.95, 1.4, 0.5, C.paintFaded], [-2.2, 1.95, 0.2, 2.4, C.rust], [0.6, 1.95, -2.6, 1.2, C.rustLight],
   ];
   for (const [x, y, z, yaw, hex] of pile) out.push(...shellAt(false, yaw, x, y, z, hex));
