@@ -3,7 +3,7 @@ import { meshCensus } from "../src/game/kernel/mesh-census.test-util.ts";
 import { civilianFigureGeometry } from "../src/game/present/civilian-figure.ts";
 import { dummyGeometry, seamTwins, seatedGeometry, streetGeometry } from "../src/game/present/dummy-skin.ts";
 import { restFits } from "../src/game/present/dummy-fit.ts";
-import { BUILD, CUTS_AT, FLAGS_AT, isDrawn, KINDS_ATTRIBUTE, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, ROLE, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE } from "../src/game/present/dummy-rig.ts";
+import { FLAGS_AT } from "../src/game/present/dummy-rig.ts";
 import { drawnPositions, drawnTriangles, LOOKS, rowOf } from "./lib/drawn-shapes.mjs";
 import { gunModel } from "../src/game/present/weapon-models.ts";
 
