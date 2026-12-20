@@ -17,7 +17,8 @@ describe("given a triangle that shares an edge's line with the polygon clipping 
   });
 });
 
-/** Each style's z-fighting places as the harness reads them on the drawn car, no renderer. */
+/** Each style's gaps and z-fighting places as the harness reads them on the drawn car, no renderer. */
+const gapPlaces = {};
 const zfightPlaces = {};
 
 describe("given each style's drawn exterior measured by the contour harness", () => {
@@ -42,8 +43,17 @@ describe("given each style's drawn exterior measured by the contour harness", ()
       const rearBumper = boxOf(whole, [K.bumper], -1, true);
       const lift = classes.CLASSES[classes.STYLE_CLASS[id]].lift;
       const belt = boxOf(dropBoxes(whole, smallFittings(stage.car.style, rearBumper, lift)), [K.side]).min.y;
-      zfightPlaces[id] = defectsOf(stage, stage.car.style, lift, rearBumper, belt, null).zfight;
+      const defects = defectsOf(stage, stage.car.style, lift, rearBumper, belt, null);
+      gapPlaces[id] = defects.gaps;
+      zfightPlaces[id] = defects.zfight;
     }
+  });
+
+  it("when the sedan's and police car's windshield corners are measured, then a post's foot standing on its own cowl is no gap to the glass beside it: none over 35 mm", () => {
+    const found = [];
+    for (const id of ["sedan", "police"]) for (const place of gapPlaces[id]) if (place.region === "windshield / A-pillar" && place.mm > 35) found.push(`${id}: ${place.kind} ${place.mm} mm at ${place.at}`);
+    expect(gapPlaces.sedan.length, "sedan places, so the lists were read").toBeGreaterThan(5);
+    expect(found, "windshield corner places over 35 mm").toHaveLength(0);
   });
 
   it("when every style's z-fighting places are listed, then none is a rear bumper over its tail trim", () => {

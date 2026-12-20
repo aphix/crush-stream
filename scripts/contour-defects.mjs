@@ -195,6 +195,32 @@ function nearestOther(s, cells, p, part) {
   return best;
 }
 
+/** Triangles of `part` this close (m) to the edge's end points are its own neighbours: the edge's own triangle and the fan round its ends. */
+const NEIGHBOUR_M = 0.0003;
+
+/** The distance (m) from `p` to the nearest triangle of `part` not touching the segment a-b (the part's own skin under or over its edge), or Infinity within NEAR_M. */
+function ownSkinDistance(s, cells, p, part, a, b) {
+  const T = new THREE.Triangle();
+  const q = new THREE.Vector3();
+  let best = Infinity;
+  const r = Math.ceil(NEAR_M / CELL);
+  const [cx, cy, cz] = [Math.floor(p.x / CELL), Math.floor(p.y / CELL), Math.floor(p.z / CELL)];
+  const seen = new Set();
+  for (let x = cx - r; x <= cx + r; x++)
+    for (let y = cy - r; y <= cy + r; y++)
+      for (let z = cz - r; z <= cz + r; z++) {
+        for (const t of cells.get(key(x, y, z)) ?? []) {
+          if (s.part[t] !== part || seen.has(t)) continue;
+          seen.add(t);
+          triangle(s, t, T);
+          if ([T.a, T.b, T.c].some((v) => v.distanceTo(a) < NEIGHBOUR_M || v.distanceTo(b) < NEIGHBOUR_M)) continue;
+          T.closestPointToPoint(p, q);
+          best = Math.min(best, q.distanceTo(p));
+        }
+      }
+  return best;
+}
+
 /** Points within `reach` (m) chained into places. */
 function places(items, reach) {
   const parent = items.map((_, i) => i);
@@ -255,6 +281,8 @@ function freeEdges(s, cells, ctx) {
     if (n.dot(centre.set(m.x, Math.max(0.5, m.y * 0.6), m.z * 0.7).sub(m).negate()) < 0) n.negate();
     const near = nearestOther(s, cells, m, s.part[e.t]);
     if (near === null || near.d < Math.min(GAP_MIN, STAND_MIN)) continue;
+    // An edge closed by its own part's skin (a post's foot over its cowl) is no seam to the other part beyond.
+    if (ownSkinDistance(s, cells, m, s.part[e.t], a, b) < Math.min(near.d, GAP_MIN)) continue;
     // Seen from outside: one of three rays off the edge, out of the car, meets nothing.
     const off = m.clone().addScaledVector(n, RAY_START_M);
     const side = b.clone().sub(a).normalize().cross(n).normalize();
