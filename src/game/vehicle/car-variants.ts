@@ -441,7 +441,7 @@ export interface BodyStyle {
   rearGlass: GlassQuad;
   /**
    * Drawn only (`drawn`): the rear glass pane's base row and top row stand this far (m) lower than `rearGlass`'s own, the rows between in proportion: the edge tucks under the deck lid's and the roof's skin where it would
-   * stand over it. The roof, the posts, the gate's rails, the cage's pane (`cagePanelsOf`) and the pane's centre (`userData.centre`) keep the quad's own rows. Absent, none.
+   * stand over it. The roof, the posts, the gate's rails (sunk too, they would stand 70 mm under the D-post's foot, a stub in the open), the cage's pane (`cagePanelsOf`) and the pane's centre (`userData.centre`) keep the quad's own rows; a flush sail's head stands on the drawn pane. Absent, none.
    */
   rearGlassSink?: readonly [base: number, top: number];
   /** Drawn only (`drawn`): the A-post's foot ring stands this far (m) lower, into the cowl it stands on: a belt that falls to the windshield's base leaves the ring over the cowl, an open mouth under the post (the sedan's 10-12 mm). Absent, none. */

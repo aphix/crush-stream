@@ -578,7 +578,10 @@ function aPostRails(style: BodyStyle): { post: Rail[]; sail: Rail[] | null; one:
   const sailSpan = ({ rear, front }: Rail) => hypot2(front[0] - rear[0], front[2] - rear[2]);
   const one = style.aPillarOneLoft === true && style.aPillarKnee === undefined;
   if (one) {
-    const [from, mid, to] = [railAt(0).front, railAt(0.5).front, railAt(1).front] as const;
+    // The edge's bow is fitted through the foot as it stands without the sink, so the stations above it stay where they were.
+    const foot = railAt(0).front;
+    const from: V3 = [foot[0], foot[1] + (style.aPillarFootSink ?? 0), foot[2]];
+    const [mid, to] = [railAt(0.5).front, railAt(1).front] as const;
     const chord = new THREE.Vector3(...to).sub(new THREE.Vector3(...from));
     const side = new THREE.Vector3(...mid).sub(new THREE.Vector3(...from)).addScaledVector(chord, -0.5);
     const across = side.clone().addScaledVector(chord, -side.dot(chord) / chord.lengthSq());
@@ -696,8 +699,8 @@ function roofHalf(z: number, style: BodyStyle): Pt[] {
   });
 }
 
-/** The drawn roof loft's skin height at (`x`, `z`): its section between the two rings round its station (`roofSourceZ`), lerped point for point as the loft joins them, never above the analytic skin. */
-function roofMeshY(x: number, z: number, style: BodyStyle): number {
+/** The drawn roof loft's skin height at (`x`, `z`), x ≥ 0: its section between the two rings round its station (`roofSourceZ`), lerped point for point as the loft joins them, never above the analytic skin. */
+export function roofMeshY(x: number, z: number, style: BodyStyle): number {
   const at = roofSourceZ(x, z, style);
   const skin = roofHalf(at, style);
   const zs = roofRingZs(style, "drawn");
@@ -937,7 +940,7 @@ function cPillarSail(sign: number, style: BodyStyle, { rb, rt, ft }: { rb: V3; r
   const r = SAIL_DEPTH / 2;
   // A flush head stands on the drawn glass (fallen with the dome, round at its top corners), lapping its side edge.
   const glassHead = (z: number): readonly [number, number] => {
-    const p = rearGlassInset(style, z, SAIL_FLUSH_LAP);
+    const p = rearGlassInset(style, z, SAIL_FLUSH_LAP, true);
     return [p.x, p.y + SAIL_FLUSH_STAND];
   };
   // On a curved roof the roof end's head lies on that end's chords; lapping the glass, in over its top corner's arc at `cPillar.corner`

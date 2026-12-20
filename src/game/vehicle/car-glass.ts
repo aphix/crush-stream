@@ -153,9 +153,9 @@ function sideAt(q: BowedQuad, z: number): { t: number; xn: number } {
   return { t, xn };
 }
 
-/** The point (a fresh vector) on `style`'s drawn rear glass `inset` (m) in from its side edge (+x) where that edge crosses car `z`, round at the top corners. */
-export function rearGlassInset(style: BodyStyle, z: number, inset: number): THREE.Vector3 {
-  const q = rearGlassQuad(style);
+/** The point (a fresh vector) on `style`'s drawn rear glass `inset` (m) in from its side edge (+x) where that edge crosses car `z`, round at the top corners; `sunk`: on the pane as drawn, its rows lowered by `rearGlassSink`. */
+export function rearGlassInset(style: BodyStyle, z: number, inset: number, sunk = false): THREE.Vector3 {
+  const q = rearGlassQuad(style, sunk);
   const { t, xn } = sideAt(q, z);
   return quadPoint(q, xn - (2 * inset) / lerp(q.wBase, q.wTop, t), t).clone();
 }
