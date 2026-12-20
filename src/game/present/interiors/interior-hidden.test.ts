@@ -39,6 +39,19 @@ function isBoxy(geometry: THREE.BufferGeometry): boolean {
   return true;
 }
 
+/** The positions `piece` draws, in order: its index's corners, or its vertices where it has no index. */
+function drawnPositions(piece: Piece): number[] {
+  const [geometry] = piece;
+  const position = geometry.getAttribute("position");
+  const corners = geometry.index === null ? position.count : geometry.index.count;
+  const out: number[] = [];
+  for (let corner = 0; corner < corners; corner++) {
+    const vertex = geometry.index === null ? corner : geometry.index.getX(corner);
+    out.push(position.getX(vertex), position.getY(vertex), position.getZ(vertex));
+  }
+  return out;
+}
+
 /** The triangles of the boxes among `pieces` that face down with all three corners at height `y`. */
 function downAt(pieces: readonly Piece[], y: number): number {
   let found = 0;
@@ -108,11 +121,18 @@ describe("given each kind of room built over three storeys", () => {
       expect(downAt(detail, plan.floors[0]!), `${kind}: box undersides at the floor`).toBe(0);
     });
 
-    it(`when the ${kind} is built a second time, then it draws the same triangles as the first build, piece for piece`, () => {
-      const counts = (): number[] => [...buildShell(plan).solid, ...buildDetail(plan).solid].map(trianglesOf);
-      const first = counts();
-      expect(first.length, `${kind}: pieces`).toBeGreaterThan(FURNISHED_MIN);
-      expect(firstMismatch(counts(), first, 0), `${kind}: triangles a piece, second build against first`).toBeUndefined();
+    it(`when the ${kind} is built from its cached plan and from a fresh plan that finds its own hidden faces, then both draw the same positions, piece for piece`, () => {
+      buildShell(plan);
+      buildDetail(plan);
+      const fresh = planInterior({ ...standing, storeys: 3 });
+      for (const [what, cached, own] of [
+        ["shell", buildShell(plan).solid, buildShell(fresh).solid],
+        ["detail", buildDetail(plan).solid, buildDetail(fresh).solid],
+      ] as const) {
+        expect(cached.length, `${kind} ${what}: pieces`).toBe(own.length);
+        expect(cached.length, `${kind} ${what}: pieces drawn`).toBeGreaterThan(0);
+        for (const [at, piece] of cached.entries()) expect(firstMismatch(drawnPositions(piece), drawnPositions(own[at]!), 0), `${kind} ${what} piece ${at}: positions drawn, cached against fresh`).toBeUndefined();
+      }
     });
   }
 });
