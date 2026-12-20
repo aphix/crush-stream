@@ -73,6 +73,10 @@ const SHUTTERS_PER_HOUSE_MAX = 4;
 const WINDOW_BOXES_PER_HOUSE_MAX = 2;
 /** The fanlight kit's about 415 a house plus a quarter of the houses' two 60-triangle window boxes (about 30 on average). */
 const TRIANGLES_PER_HOME_MAX = 540;
+/** The cornice shelf's depth and height (m), and how far inside the lot's edge its end faces stand: the builder's own values. */
+const CORNICE_SHELF_OUT = 0.4;
+const CORNICE_SHELF_HEIGHT = 0.25;
+const CORNICE_END_INSET = 0.005;
 
 /** The x range of every vertex of `geometry`. */
 function xRange(geometry: THREE.BufferGeometry): { min: number; max: number } {
@@ -506,8 +510,31 @@ describe("given the roofline cornice and the chimney of a house in a row", () =>
       ends++;
       nearest = Math.min(nearest, position.getZ(at));
     }
-    expect(ends, "vertices of end faces at the lot's edges").toBe(4 * VERTICES_PER_QUAD);
+    expect(ends, "vertices of end faces at the lot's edges").toBe(2 * VERTICES_PER_QUAD);
     expect(nearest, "nearest the wall an end face comes (m)").toBeCloseTo(0.125, 6);
+  });
+
+  it("when the cornice's shelf ends are read just inside the lot's edges, then each closes the shelf from the wall out to its front, so a row's end shows no hole below the roof slab", () => {
+    const geometry = buildCorniceGeometry();
+    const position = geometry.getAttribute("position");
+    const normal = geometry.getAttribute("normal");
+    let ends = 0;
+    let nearest = Infinity;
+    let farthest = -Infinity;
+    let lowest = Infinity;
+    let highest = -Infinity;
+    for (let at = 0; at < position.count; at++) {
+      if (Math.abs(normal.getX(at)) <= UPWARD || Math.abs(Math.abs(position.getX(at)) - (LOT_HALF_WIDTH - CORNICE_END_INSET)) > EPSILON) continue;
+      ends++;
+      nearest = Math.min(nearest, position.getZ(at));
+      farthest = Math.max(farthest, position.getZ(at));
+      lowest = Math.min(lowest, position.getY(at));
+      highest = Math.max(highest, position.getY(at));
+    }
+    expect(ends, "vertices of shelf end faces").toBe(2 * VERTICES_PER_QUAD);
+    expect(nearest, "nearest the wall a shelf end comes (m)").toBeCloseTo(0, 6);
+    expect(farthest, "farthest out a shelf end reaches (m)").toBeCloseTo(CORNICE_SHELF_OUT, 6);
+    expect(highest - lowest, "height of a shelf end (m)").toBeCloseTo(CORNICE_SHELF_HEIGHT, 6);
   });
 
   it("when the roof piece is read, then the chimney has a bottom face at the roof's level over the party wall, for the half of it that hangs over nothing", () => {

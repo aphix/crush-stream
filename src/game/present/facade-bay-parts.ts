@@ -302,6 +302,8 @@ const CORNICE_FRIEZE_OUT = 0.02;
 const CORNICE_FASCIA_OUT = 0.15;
 /** How far (m) the building mesh's side face reaches out of the drawn front: the cornice's end faces start there, since nearer the wall they would lie on that face's plane and fight it at a row's end. */
 const CORNICE_PARAPET_OUT = 0.125;
+/** The shelf's end faces stand this far (m) inside the lot's edge, so they never lie on the plane of the building's slab side face. */
+const CORNICE_END_INSET = 0.005;
 const CORNICE_BRACKETS = 5;
 const CORNICE_BRACKET_PITCH = 1.1;
 const CORNICE_BRACKET_WIDTH = 0.12;
@@ -323,10 +325,10 @@ export function buildCorniceGeometry(): THREE.BufferGeometry {
   }
   builder.box(-half, half, shelfBottom, shelfTop, 0, CORNICE_SHELF_OUT, FACE.front | FACE.top | FACE.bottom, panel, WHITE, ACCENT);
   builder.box(-half, half, shelfTop, top, 0, CORNICE_FASCIA_OUT, FACE.front | FACE.top, panel, WHITE, ACCENT);
-  for (const [y0, y1, out] of [[shelfBottom, shelfTop, CORNICE_SHELF_OUT], [shelfTop, top, CORNICE_FASCIA_OUT]] as const) {
-    builder.quad([half, y0, out], [half, y0, CORNICE_PARAPET_OUT], [half, y1, CORNICE_PARAPET_OUT], [half, y1, out], panel, WHITE, ACCENT);
-    builder.quad([-half, y0, CORNICE_PARAPET_OUT], [-half, y0, out], [-half, y1, out], [-half, y1, CORNICE_PARAPET_OUT], panel, WHITE, ACCENT);
-  }
+  // The shelf's ends reach the wall a hair inside the lot's edge: below the parapet slab (H/28 under the top) nothing else closes them; beside it they sit behind its side face.
+  builder.box(-half + CORNICE_END_INSET, half - CORNICE_END_INSET, shelfBottom, shelfTop, 0, CORNICE_SHELF_OUT, FACE.left | FACE.right, panel, WHITE, ACCENT);
+  builder.quad([half, shelfTop, CORNICE_FASCIA_OUT], [half, shelfTop, CORNICE_PARAPET_OUT], [half, top, CORNICE_PARAPET_OUT], [half, top, CORNICE_FASCIA_OUT], panel, WHITE, ACCENT);
+  builder.quad([-half, shelfTop, CORNICE_PARAPET_OUT], [-half, shelfTop, CORNICE_FASCIA_OUT], [-half, top, CORNICE_FASCIA_OUT], [-half, top, CORNICE_PARAPET_OUT], panel, WHITE, ACCENT);
   return builder.geometry(true);
 }
 
