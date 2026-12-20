@@ -25,6 +25,8 @@ const UPRIGHT_SHARE = 0.4;
 const PANEL_SETBACK = 0.2;
 /** Product bands on gondolas and bottle shelves. */
 const PRODUCTS = [0x2f6b3a, 0xc0392b, 0xe0c040, 0x2b5ea8, 0xd98a2b] as const;
+/** A gondola's product bands stop this far (m) short of both ends of their upright: end faces flush with it fight for the depth buffer. */
+const BAND_END_CLEAR = 0.005;
 
 /** A box of size (sx, sy, sz) centred at (x, z) with its base at `y0`. */
 const part = (sx: number, sy: number, sz: number, x: number, y0: number, z: number): THREE.BufferGeometry => brick(sx, sy, sz, x, y0 + sy / 2, z);
@@ -48,7 +50,7 @@ const backShelf: Maker = (piece, look, _kind, out) => {
 
 const gondola: Maker = (piece, look, _kind, out) => {
   out.solid.push([part(piece.depth, 0.2, piece.width, 0, 0, 0), BLACK], [part(piece.depth * UPRIGHT_SHARE, piece.height, piece.width - TRIM, 0, 0.2, 0), look.trim]);
-  for (let shelf = 0; shelf < 4; shelf++) out.solid.push([part(piece.depth, 0.22, piece.width - TRIM, 0, 0.35 + shelf * 0.38, 0), PRODUCTS[shelf % PRODUCTS.length]!]);
+  for (let shelf = 0; shelf < 4; shelf++) out.solid.push([part(piece.depth, 0.22, piece.width - TRIM - 2 * BAND_END_CLEAR, 0, 0.35 + shelf * 0.38, 0), PRODUCTS[shelf % PRODUCTS.length]!]);
 };
 
 const fridge: Maker = (piece, _look, _kind, out) => {

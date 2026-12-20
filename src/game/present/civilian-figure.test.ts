@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { FIGURE_ATTRIBUTE } from "./civilian-art-constants.ts";
+import { meshCensus } from "../kernel/mesh-census.test-util.ts";
 import { civilianFigureGeometry, HEAD_PIVOT_ABOVE, STILL_SWING } from "./civilian-figure.ts";
 import { JOINTS } from "./ragdoll-body.ts";
 
@@ -67,11 +68,11 @@ describe("given the far figure", () => {
         expect(rig.getZ(vertex), "pivot over the vertex").toBeGreaterThanOrEqual(position.getY(vertex));
       }
     }
-    expect(still, "vertices of the torso and head").toBe(3 * VERTICES_PER_PART);
+    expect(still, "vertices of the torso, head, hair and neck").toBe(4 * VERTICES_PER_PART);
     expect(swinging.size, "swing kinds: leg and arm, each way").toBe(4);
   });
 
-  it("when an instance's head turns and nods (the shader's math), then the head and hair turn about the neck toward her +x and down, and nothing else moves", () => {
+  it("when an instance's head turns and nods (the shader's math), then the head, hair and neck turn about the neck toward her +x and down, and nothing else moves", () => {
     const rig = geometry.getAttribute(FIGURE_ATTRIBUTE.RIG);
     const neck = new THREE.Vector3(0, JOINTS[0][3], 0);
     const before = new THREE.Vector3();
@@ -81,7 +82,7 @@ describe("given the far figure", () => {
     for (let vertex = 0; vertex < position.count; vertex++) {
       before.fromBufferAttribute(position, vertex);
       turnFigureHead(after.copy(before), rig.getY(vertex), rig.getZ(vertex), HEAD_TURN, HEAD_NOD);
-      const isHead = vertex >= VERTICES_PER_PART && vertex < 3 * VERTICES_PER_PART;
+      const isHead = vertex >= VERTICES_PER_PART && vertex < 4 * VERTICES_PER_PART;
       if (!isHead) {
         expect(after.distanceTo(before), `body vertex ${vertex} still`).toBe(0);
         continue;
@@ -95,8 +96,25 @@ describe("given the far figure", () => {
         front.count++;
       }
     }
-    expect(turned, "head and hair vertices moved").toBe(2 * VERTICES_PER_PART);
+    expect(turned, "head, hair and neck vertices moved").toBe(3 * VERTICES_PER_PART);
     expect(front.x / front.count, "the face turned toward her +x").toBeGreaterThan(0.05);
     expect(front.y / front.count, "the face nodded down").toBeLessThan(front.yBefore / front.count);
+  });
+
+  it("when its parts are laid out, then the head, torso, arms, hands, legs and shoes form one figure: no part floats clear of the others, and each is a closed solid", () => {
+    const census = meshCensus(position.array, Array.from({ length: position.count }, (_, vertex) => vertex), 1e-5);
+    const touch = (a: readonly number[], b: readonly number[]): boolean => [0, 1, 2].every((axis) => a[axis]! <= b[axis + 3]! + 1e-4 && b[axis]! <= a[axis + 3]! + 1e-4);
+    const joined = new Set([0]);
+    for (let grown = true; grown; ) {
+      grown = false;
+      for (let at = 0; at < census.pieces.length; at++) {
+        if (joined.has(at) || ![...joined].some((member) => touch(census.pieces[member]!.box, census.pieces[at]!.box))) continue;
+        joined.add(at);
+        grown = true;
+      }
+    }
+    expect(census.pieces.length, "parts: torso, head, hair, neck, two legs, shoes, arms and hands").toBe(12);
+    expect(joined.size, "parts joined to the torso through touching boxes").toBe(census.pieces.length);
+    expect(census.pieces.filter((piece) => piece.open === 0 && piece.volume > 0).length, "closed parts wound outward").toBe(census.pieces.length);
   });
 });

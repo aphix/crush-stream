@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { MAX_STOREYS, MIN_STOREYS } from "../../world/openworld/interior-kinds.ts";
+import { MAX_STOREYS, MIN_STOREYS, type InteriorPlan, type Wall } from "../../world/openworld/interior-kinds.ts";
 import { planInterior } from "../../world/openworld/interior-plan.ts";
 import { BAY } from "../../world/openworld/openworld-facade-solids.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
+import { soupOf } from "../mesh-census.test-util.ts";
 import { painted } from "../prefab-pieces.ts";
 import { buildDetail, buildShell } from "./interior-build.ts";
+import { roomFightArea } from "./interior-fights.test-util.ts";
 
 const EPSILON = 1e-6;
 /** A triangle's normal reads as vertical (a wall) when its y is under this, and as a floor or a sill's top when it is over the other. */
@@ -138,5 +140,67 @@ describe("given the shell of a shop", () => {
     const sorted = [...xs].sort((a, b) => a - b);
     expect(sorted.length, "floor vertices").toBeGreaterThan(2);
     for (let at = 1; at < sorted.length; at++) expect(sorted[at]! - sorted[at - 1]!, `between x ${sorted[at - 1]} and ${sorted[at]}`).toBeLessThanOrEqual(1.05);
+  });
+});
+
+/** The most area (m²) of same-facing coplanar faces of two paints a room may show to someone inside it. */
+const FIGHT_AREA_MAX = 0.05;
+
+describe("given the detail of each kind of room", () => {
+  it("when its faces are read for coplanar overlaps of two paints that look into the room, then they add up to under 0.05 m² a kind: no gondola band, wainscot or skirting fights its upright or wall at an end", () => {
+    for (const kind of ["rowhome", "coffee", "store", "office", "bar"] as const) {
+      const place = lots.places.slice(0, lots.backdropStart).find((candidate) => candidate.interior === kind)!;
+      const standingPlace = { ...place, storeys: 3, x: 0, z: 0, yaw: 0 };
+      const plan = planInterior(standingPlace);
+      expect(roomFightArea(plan), `${kind}: area of coplanar faces of two paints looking into the room (m²)`).toBeLessThanOrEqual(FIGHT_AREA_MAX);
+    }
+  });
+});
+
+/** The skirting stands this proud (m) of its wall and is this tall (m) at the foot of a level; a window's sill is higher than that. */
+const SKIRTING_PROUD = 0.02;
+const SKIRTING_BAND = 0.12;
+/** How far (m) past a window's edges the skirting must run unbroken. */
+const SKIRTING_PAST_WINDOW = 0.1;
+
+/** The stretches (m along `wall`: across, or deep for a wall that runs deep) that faces looking along its thin axis, `SKIRTING_PROUD` off it at the foot of its level, cover; touching ends merged. */
+function skirtingSpans(plan: InteriorPlan, wall: Wall): [number, number][] {
+  const soup = soupOf(buildShell(plan).solid.map((piece) => piece[0]));
+  const floor = plan.floors[wall.level]!;
+  const across = wall.axis === "across";
+  const out: [number, number][] = [];
+  for (let t = 0; t < soup.length; t += 9) {
+    const thin = [0, 3, 6].map((o) => (across ? plan.depth / 2 - soup[t + o]! : soup[t + o + 2]!));
+    const along = [0, 3, 6].map((o) => (across ? soup[t + o + 2]! : plan.depth / 2 - soup[t + o]!));
+    const heights = [1, 4, 7].map((o) => soup[t + o]!);
+    const flat = thin.every((value) => Math.abs(value - thin[0]!) < EPSILON);
+    const off = Math.abs(thin[0]! - wall.fixed) - wall.thick / 2;
+    if (!flat || Math.abs(off - SKIRTING_PROUD) > EPSILON * 10 || heights.some((y) => y < floor - EPSILON || y > floor + SKIRTING_BAND + EPSILON)) continue;
+    out.push([Math.min(...along), Math.max(...along)]);
+  }
+  out.sort((a, b) => a[0] - b[0]);
+  const merged: [number, number][] = [];
+  for (const span of out) {
+    const last = merged[merged.length - 1];
+    if (last !== undefined && span[0] <= last[1] + EPSILON) last[1] = Math.max(last[1], span[1]);
+    else merged.push([span[0], span[1]]);
+  }
+  return merged;
+}
+
+describe("given the skirting along a wall with a window in it", () => {
+  it("when it is read across the window, then it runs unbroken past both of the window's edges: no bare strip of wall where a box of the wall meets the next", () => {
+    for (const kind of ["rowhome", "coffee", "store", "office", "bar"] as const) {
+      const place = lots.places.slice(0, lots.backdropStart).find((candidate) => candidate.interior === kind)!;
+      const standingPlace = { ...place, storeys: 3, x: 0, z: 0, yaw: 0 };
+      const plan = planInterior(standingPlace);
+      const wall = plan.walls.find((candidate) => candidate.shell && candidate.level === 0 && candidate.openings.some((opening) => opening.sill > SKIRTING_BAND))!;
+      const window = wall.openings.find((opening) => opening.sill > SKIRTING_BAND)!;
+      // Kept inside the wall, whose own ends the skirting stops a centimetre short of.
+      const from = Math.max(wall.from + 0.01, window.centre - window.width / 2 - SKIRTING_PAST_WINDOW);
+      const to = Math.min(wall.to - 0.01, window.centre + window.width / 2 + SKIRTING_PAST_WINDOW);
+      const covering = skirtingSpans(plan, wall).filter((span) => span[0] <= from + EPSILON && span[1] >= to - EPSILON);
+      expect(covering.length, `${kind}: one skirting stretch covers ${from.toFixed(2)} to ${to.toFixed(2)} m along the wall`).toBe(1);
+    }
   });
 });

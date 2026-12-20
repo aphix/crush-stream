@@ -62,6 +62,23 @@ export function overHead(head: Head, ys: readonly number[], out: number, role: n
 
 export type Lofted = { position: number[]; bones: number[]; roleKind: number[]; print: number[]; index: number[]; coarse: number[] };
 
+/** Rings over a crown's top ring (share of the rise to its pole, share of that ring's radii, on a quarter ellipse): a round top, not a cone. */
+export const DOME = [[0.8, 0.6], [0.5, 0.87]] as const;
+
+/** Two vertices closer than this (m, a tenth of a millimetre) are one point: a brim's reach falls off with the 6th power, so its sides near the head's middle sit microns from the ring beside them. */
+const SAME_POINT_M = 1e-4;
+
+/** Whether vertices `a` and `b` of `position` stand at one point. */
+function atOnePoint(position: readonly number[], a: number, b: number): boolean {
+  return Math.abs(position[a * 3]! - position[b * 3]!) < SAME_POINT_M && Math.abs(position[a * 3 + 1]! - position[b * 3 + 1]!) < SAME_POINT_M && Math.abs(position[a * 3 + 2]! - position[b * 3 + 2]!) < SAME_POINT_M;
+}
+
+/** Triangle (a, b, c) onto `into` unless two of its corners stand at one point: a ring pair that coincides (a brim's back half, a hem's doubled ring) is a band with no area, and welded it makes non-manifold edges. */
+function addTriangle(into: number[], position: readonly number[], a: number, b: number, c: number): void {
+  if (atOnePoint(position, a, b) || atOnePoint(position, b, c) || atOnePoint(position, c, a)) return;
+  into.push(a, b, c);
+}
+
 /** The coarse loft's fewest sides a ring keeps: a hexagon still reads round on a seated driver seen through the glass. */
 const COARSE_SIDES = 6;
 /** The coarse loft skips a ring nearer than this (m: its height's, half widths' and middle's changes summed) to the last one it kept. */
@@ -114,20 +131,22 @@ export function loft(shell: Shell, mesh: Lofted): void {
     const top = shell.rings[r]![4] === role ? rings[r]! : rings[r]!.map((vertex) => addVertex(mesh.position[vertex * 3 + 1]!, mesh.position[vertex * 3]!, mesh.position[vertex * 3 + 2]!, role));
     for (let k = 0; k < sides; k++) {
       const [a, b, c, d] = [top[k]!, top[(k + 1) % sides]!, rings[r + 1]![(k + 1) % sides]!, rings[r + 1]![k]!];
-      mesh.index.push(a, b, d, b, c, d);
+      addTriangle(mesh.index, mesh.position, a, b, d);
+      addTriangle(mesh.index, mesh.position, b, c, d);
     }
     // A coarse band runs from the last kept ring to the next; a role change keeps both its rings, so a span between two is one role.
     if (keep[r]) upper = top;
     if (!keep[r + 1] || shell.nearOnly === true) continue;
     for (let k = 0; k < sides; k += step) {
       const [a, b, c, d] = [upper[k]!, upper[(k + step) % sides]!, rings[r + 1]![(k + step) % sides]!, rings[r + 1]![k]!];
-      mesh.coarse.push(a, b, d, b, c, d);
+      addTriangle(mesh.coarse, mesh.position, a, b, d);
+      addTriangle(mesh.coarse, mesh.position, b, c, d);
     }
   }
   const close = (ring: number[], at: Ring, poleOffset: number, up: boolean): void => {
     const pole = addVertex(at[0] + poleOffset, shell.x + (at[7] ?? 0), at[3], at[4]);
-    for (let k = 0; k < sides; k++) mesh.index.push(pole, up ? ring[(k + 1) % sides]! : ring[k]!, up ? ring[k]! : ring[(k + 1) % sides]!);
-    if (shell.nearOnly !== true) for (let k = 0; k < sides; k += step) mesh.coarse.push(pole, up ? ring[(k + step) % sides]! : ring[k]!, up ? ring[k]! : ring[(k + step) % sides]!);
+    for (let k = 0; k < sides; k++) addTriangle(mesh.index, mesh.position, pole, up ? ring[(k + 1) % sides]! : ring[k]!, up ? ring[k]! : ring[(k + 1) % sides]!);
+    if (shell.nearOnly !== true) for (let k = 0; k < sides; k += step) addTriangle(mesh.coarse, mesh.position, pole, up ? ring[(k + step) % sides]! : ring[k]!, up ? ring[k]! : ring[(k + step) % sides]!);
   };
   if (shell.top !== undefined) close(rings[0]!, shell.rings[0]!, shell.top, true);
   if (shell.bottom !== undefined) close(rings[last]!, shell.rings[last]!, -shell.bottom, false);

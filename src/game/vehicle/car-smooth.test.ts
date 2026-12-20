@@ -1530,19 +1530,20 @@ function assertRoofFittingCaps(id: string, byKind: [RoofKind, number][]): void {
 /**
  * Each style's drawn wheel-well parts (lips, humps, liner sides), its boot cut's loft rings, its nose's own rings (`noseRefined`, the
  * roll's third chord), its split gaps' rings and their wall tops (`ringSplit`), its tub walls' own top vertices, its door cut's end rings'
- * ramp copies (`door.shutCrease`) and its curved posts' section points past the chamfered box's as built, merged into the body on top of its loft: red if one grows.
+ * ramp copies (`door.shutCrease`), its curved posts' section points past the chamfered box's as built, its tubs' end walls' own corners (`splitTubEndWalls`) and its
+ * A-post sails' hard-edge copies (their ends and edge walls), merged into the body on top of its loft: red if one grows.
  */
-const WELL_AND_CUT_VERTICES: Record<CarStyleId, { lips: number; humps: number; liners: number; bootRings: number; noseRings: number; splitRings: number; wallTops: number; shutCopies: number; curvedPosts: number }> = {
+const WELL_AND_CUT_VERTICES: Record<CarStyleId, { lips: number; humps: number; liners: number; bootRings: number; noseRings: number; splitRings: number; wallTops: number; shutCopies: number; curvedPosts: number; endWallCopies: number; sailCopies: number }> = {
   // Sedan and police: curvedPosts 430 -> 550: the quarter window's round rear end (`cPillar.dEnd`) takes three 20-point sail rings a side
   // (rearmost, mid-arc, tangent).
   // wallTops 52 -> 54: the drawn windshield seated on the hood (`drawn.windshield.seat`, `hood.followGlass`).
-  sedan: { lips: 360, humps: 0, liners: 120, bootRings: 84, noseRings: 168, splitRings: 46, wallTops: 54, shutCopies: 0, curvedPosts: 550 },
-  hatchback: { lips: 360, humps: 94, liners: 120, bootRings: 42, noseRings: 105, splitRings: 0, wallTops: 18, shutCopies: 0, curvedPosts: 258 },
-  wagon: { lips: 360, humps: 94, liners: 120, bootRings: 42, noseRings: 147, splitRings: 0, wallTops: 30, shutCopies: 0, curvedPosts: 258 },
-  coupe: { lips: 360, humps: 94, liners: 120, bootRings: 42, noseRings: 105, splitRings: 0, wallTops: 46, shutCopies: 32, curvedPosts: 416 },
-  pickup: { lips: 260, humps: 94, liners: 120, bootRings: 42, noseRings: 63, splitRings: 0, wallTops: 16, shutCopies: 0, curvedPosts: 226 },
-  police: { lips: 360, humps: 0, liners: 120, bootRings: 84, noseRings: 168, splitRings: 46, wallTops: 54, shutCopies: 0, curvedPosts: 550 },
-  monster: { lips: 312, humps: 94, liners: 214, bootRings: 42, noseRings: 42, splitRings: 0, wallTops: 26, shutCopies: 0, curvedPosts: 226 },
+  sedan: { lips: 360, humps: 0, liners: 120, bootRings: 84, noseRings: 168, splitRings: 46, wallTops: 54, shutCopies: 0, curvedPosts: 550, endWallCopies: 33, sailCopies: 0 },
+  hatchback: { lips: 360, humps: 94, liners: 120, bootRings: 42, noseRings: 105, splitRings: 0, wallTops: 18, shutCopies: 0, curvedPosts: 258, endWallCopies: 26, sailCopies: 52 },
+  wagon: { lips: 360, humps: 94, liners: 120, bootRings: 42, noseRings: 147, splitRings: 0, wallTops: 30, shutCopies: 0, curvedPosts: 258, endWallCopies: 24, sailCopies: 58 },
+  coupe: { lips: 360, humps: 94, liners: 120, bootRings: 42, noseRings: 105, splitRings: 0, wallTops: 46, shutCopies: 32, curvedPosts: 416, endWallCopies: 13, sailCopies: 40 },
+  pickup: { lips: 260, humps: 94, liners: 120, bootRings: 42, noseRings: 63, splitRings: 0, wallTops: 16, shutCopies: 0, curvedPosts: 226, endWallCopies: 18, sailCopies: 56 },
+  police: { lips: 360, humps: 0, liners: 120, bootRings: 84, noseRings: 168, splitRings: 46, wallTops: 54, shutCopies: 0, curvedPosts: 550, endWallCopies: 33, sailCopies: 0 },
+  monster: { lips: 312, humps: 94, liners: 214, bootRings: 42, noseRings: 42, splitRings: 0, wallTops: 26, shutCopies: 0, curvedPosts: 226, endWallCopies: 19, sailCopies: 62 },
 };
 /** The chamfered box section (eight corner points, three crown points) the drawn posts had before they curved, and their stations then (the A-post's, every other post's). */
 const CHAMFERED_POST_RING = 11;
@@ -1554,12 +1555,16 @@ const CHAMFERED_POST_STATIONS = 2;
  * liners (`makeWellLiners`: their insides and end caps), the rings its boot cut and its nose add to the loft, its walls' top copies, and
  * its posts' vertices past the chamfered posts' (`CHAMFERED_POST_RING` a station on `CHAMFERED_A_POST_STATIONS` or `CHAMFERED_POST_STATIONS`).
  */
-function wellAndCutVertices(style: BodyStyle): { lips: number; humps: number; liners: number; bootRings: number; noseRings: number; splitRings: number; wallTops: number; shutCopies: number; curvedPosts: number } {
+function wellAndCutVertices(style: BodyStyle): { lips: number; humps: number; liners: number; bootRings: number; noseRings: number; splitRings: number; wallTops: number; shutCopies: number; curvedPosts: number; endWallCopies: number; sailCopies: number } {
   const body = makeChassisGeometry(style);
   const unsplit = makeChassisGeometry({ ...style, ringSplit: undefined });
   const rings = (bootOpen: boolean, noseFill: boolean) => sliceZs(style, "drawn", bootOpen, noseFill).length;
   const liners = (source: "drawn" | "cage") => makeWellLiners(style, source, body).reduce((n, g) => n + g.getAttribute("position").count, 0);
   const posts = makeGreenhouseFrame(style, "drawn").filter((g) => POST_NAMES.includes(g.name));
+  // The end walls' and sails' copies are counted on the body the car draws (its drawn twin): the loft remainder then holds loft vertices only.
+  const drawn = drawnStyle(style);
+  const sails = makeGreenhouseFrame(drawn, "drawn").filter((g) => g.name === "sail");
+  const endWallCopies = makeChassisGeometry(drawn).userData.endWallCopies as number;
   // A split D-post's hard cut copies its cut vertices (`splitCreases`): they are the post's, like its fillet points, not the loft's.
   const postVertices = (g: THREE.BufferGeometry): number => (roofHinged(style.boot) && style.boot.postShare !== undefined && g.name === "rear" ? g.getAttribute("position").count : loftOf(g).ring * loftOf(g).slices);
   return {
@@ -1568,9 +1573,13 @@ function wellAndCutVertices(style: BodyStyle): { lips: number; humps: number; li
     liners: liners("drawn") - liners("cage"),
     bootRings: (rings(true, true) - rings(false, true)) * loftOf(body).ring,
     noseRings: (rings(true, true) - rings(true, false)) * loftOf(body).ring,
-    splitRings: body.getAttribute("position").count - unsplit.getAttribute("position").count,
+    // The split gaps' own vertices: a split ring that ends a tub adds end-wall copies too, counted on their own line.
+    splitRings: body.getAttribute("position").count - (body.userData.endWallCopies as number) - (unsplit.getAttribute("position").count - (unsplit.userData.endWallCopies as number)),
     wallTops: unsplit.userData.wallTops as number,
     shutCopies: body.userData.shutCopies as number,
+    endWallCopies,
+    // Past the loft's rings a closed sail has its two cap centres (`loftFromRings`), loft vertices before the split: only the split's copies count here.
+    sailCopies: sails.reduce((n, g) => n + g.getAttribute("position").count - loftOf(g).ring * loftOf(g).slices - 2, 0),
     curvedPosts: posts.reduce((n, g) => n + postVertices(g) - CHAMFERED_POST_RING * (g.name === "a" ? CHAMFERED_A_POST_STATIONS : CHAMFERED_POST_STATIONS), 0),
   };
 }
@@ -1591,7 +1600,7 @@ describe("given every body style's car built whole", () => {
       expect(triangles, `${triangles} triangles against ${testCase.triangles * TRIANGLE_BUDGET}`).toBeLessThanOrEqual(testCase.triangles * TRIANGLE_BUDGET);
       const fittings = roofFittingVertices(car.style);
       const wells = wellAndCutVertices(car.style);
-      const loft = car.body.geometry.getAttribute("position").count - fittings.body - wells.lips - wells.humps - wells.liners - wells.bootRings - wells.noseRings - wells.splitRings - wells.wallTops - wells.shutCopies - wells.curvedPosts;
+      const loft = car.body.geometry.getAttribute("position").count - fittings.body - wells.lips - wells.humps - wells.liners - wells.bootRings - wells.noseRings - wells.splitRings - wells.wallTops - wells.shutCopies - wells.curvedPosts - wells.endWallCopies - wells.sailCopies;
       expect(loft, `${loft} body loft vertices against ${testCase.bodyVertices * BODY_VERTEX_BUDGET}`).toBeLessThanOrEqual(testCase.bodyVertices * BODY_VERTEX_BUDGET);
       assertRoofFittingCaps(testCase.id, fittings.byKind);
       const cap = WELL_AND_CUT_VERTICES[testCase.id];

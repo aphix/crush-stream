@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { triangles } from "../world/collider-drawn.test-util.ts";
-import { BASIN, FOUNTAIN, POOL, type PrefabId } from "../world/catalog.ts";
-import { CAPITOL_POOL, capitolPool } from "../world/landmarks.ts";
+import { BASIN, FOUNTAIN, LINCOLN, POOL, WHITE_HOUSE, type PrefabId } from "../world/catalog.ts";
+import { CAPITOL, CAPITOL_POOL, capitolPool } from "../world/landmarks.ts";
+import { soupOf } from "./mesh-census.test-util.ts";
+import { type CoplanarOverlap, coplanarOverlaps } from "./mesh-coplanar.test-util.ts";
 import { plainMaterials } from "./prefab-materials.test-util.ts";
+import type { Piece } from "./prefab-pieces.ts";
+import { capitol, lincoln, whiteHouse } from "./prefabs-mall.ts";
 import { prefabParts } from "./prefabs.ts";
 
 /**
@@ -79,4 +83,41 @@ describe("given the Mall's four ponds (reflecting pool, round basin, lawn founta
       expect(flickering, `${flickering.length} faces of the ${pond.id} lie under its water top (${pond.waterTop} m) at ${[...new Set(flickering)].join(", ")} m`).toHaveLength(0);
     });
   }
+});
+
+/** Pairs of triangles of `pieces` on one plane, facing the same way and overlapping, whose pieces are painted differently: where they overlap the depth buffer cannot tell which is nearer, and the paint flickers. */
+function fights(pieces: readonly Piece[]): CoplanarOverlap[] {
+  const owner: number[] = [];
+  for (const [at, [geometry]] of pieces.entries()) {
+    const count = (geometry.index?.count ?? geometry.getAttribute("position").count) / 3;
+    for (let tri = 0; tri < count; tri++) owner.push(at);
+  }
+  return coplanarOverlaps(soupOf(pieces.map(([geometry]) => geometry))).filter((o) => o.same && (pieces[owner[o.a]!]![1] !== pieces[owner[o.b]!]![1] || pieces[owner[o.a]!]![2] !== pieces[owner[o.b]!]![2]));
+}
+
+/** An overlap lies at height `y` (m), within a millimetre. */
+const atHeight = (o: CoplanarOverlap, y: number): boolean => Math.abs(o.at[1] - y) < 1e-3;
+
+describe("given the Lincoln Memorial drawn at scale 1", () => {
+  it("when its great steps' tops and the second tier's front are read, then the flight's treads and risers share no plane with them in another paint", () => {
+    const tops = LINCOLN.crepidoma.map((tier) => tier.y1);
+    const front = LINCOLN.crepidoma[1]!.hz;
+    const flush = fights(lincoln()).filter((o) => tops.some((y) => atHeight(o, y)) || Math.abs(o.at[2] - front) < 1e-3);
+    expect(flush.length, `flush pairs at ${flush.map((o) => o.at.map((v) => v.toFixed(2)).join(",")).join(" | ")}`).toBe(0);
+  });
+});
+
+describe("given the Capitol drawn at scale 1", () => {
+  it("when the drum's top height is read, then the entablature's top is the one flat face there: the drum is not capped under it", () => {
+    const flush = fights(capitol()).filter((o) => atHeight(o, CAPITOL.drum.y1));
+    expect(flush.length, `flush pairs at the drum's top: ${flush.length}`).toBe(0);
+  });
+});
+
+describe("given the White House drawn at scale 1", () => {
+  it("when the North Portico's door and the panes over it are read, then no pane shares a plane with the door's inside its width", () => {
+    const door = { across: 1.2, sill: WHITE_HOUSE.northFloor.y1, head: 5.4 };
+    const flush = fights(whiteHouse()).filter((o) => Math.abs(o.at[0]) < door.across && o.at[1] > door.sill && o.at[1] < door.head && o.at[2] < 0);
+    expect(flush.length, "panes on the door's plane over its width and height").toBe(0);
+  });
 });

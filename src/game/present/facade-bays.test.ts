@@ -479,6 +479,38 @@ describe("given the roof pieces", () => {
   });
 });
 
+describe("given the roofline cornice and the chimney of a house in a row", () => {
+  it("when the cornice's top and front faces are read, then they run from one lot edge to the other, so the cornices of two neighbours (a lot's width apart) meet with no slot between them", () => {
+    const geometry = buildCorniceGeometry();
+    const position = geometry.getAttribute("position");
+    const normal = geometry.getAttribute("normal");
+    let least = Infinity;
+    let greatest = -Infinity;
+    for (let at = 0; at < position.count; at++) {
+      if (normal.getY(at) <= UPWARD && normal.getZ(at) <= UPWARD) continue;
+      least = Math.min(least, position.getX(at));
+      greatest = Math.max(greatest, position.getX(at));
+    }
+    expect(least, "least x of an outward face (m)").toBeCloseTo(-LOT_HALF_WIDTH, 6);
+    expect(greatest, "greatest x of an outward face (m)").toBeCloseTo(LOT_HALF_WIDTH, 6);
+  });
+
+  it("when the roof piece is read, then the chimney has a bottom face at the roof's level over the party wall, for the half of it that hangs over nothing", () => {
+    const geometry = buildRoofGeometry();
+    const position = geometry.getAttribute("position");
+    const normal = geometry.getAttribute("normal");
+    let underside = 0;
+    let reach = -Infinity;
+    for (let at = 0; at < position.count; at++) {
+      if (normal.getY(at) >= -UPWARD || Math.abs(position.getY(at)) > EPSILON) continue;
+      underside++;
+      reach = Math.max(reach, position.getX(at));
+    }
+    expect(underside, "vertices of downward faces at the roof's level").toBe(VERTICES_PER_QUAD);
+    expect(reach, "how far across the party wall that face reaches (m)").toBeGreaterThan(LOT_HALF_WIDTH);
+  });
+});
+
 describe("given the panes of the bay windows and the list of built buildings", () => {
   const places = lots.places.slice(0, lots.backdropStart).filter((place) => place.kind === PLACE_KIND.home && place.interior === "rowhome");
   const kit = new FacadeBays(frontages);
