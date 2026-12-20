@@ -144,3 +144,9 @@ last frame whole: the script holds `renderer.info.autoReset` off and resets it b
   slots with `gl_InstanceID` (`ragdoll-mesh.test.ts` pins it), so dummies draw. A failed program that links once those
   built-ins read as 0 is listed under `builtinQuirk`, its meshes under `notDrawn`; every other failure is in `linkFailures`.
 - **Cost:** about 11 s wall, 6.6 s of it to `ready`; runs inside a 2 GB memory cap.
+
+## Showcase export (no GL)
+
+`scripts/showcase-export.mjs` builds the showcase set in node (no GL context), bakes every mesh to world space and writes one `.obj` per kind with `manifest.json`; `--sculta <binary>` adds Sculta's inspect JSON, quad and iso views and a ring of 8 azimuths at 2 elevations per kind (its first instance, z-up) and `index.md`.
+Measured 2026-12-19 on this box: 148 kinds, 888,256 triangles, 15.6 s wall in all (build 2.3 s, write 2.0 s, Sculta capture 11.3 s over 12 processes), peak RSS 707 MB, 226 MB on disk.
+Not exported: people and crowd bodies (posed in their vertex shader) and the cars (the engine's); nine kinds Sculta refuses (zero-area door vestibules, the lamp posts' group) are named in the manifest with the reason.

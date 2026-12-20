@@ -181,6 +181,8 @@ export class ShowcaseArt {
       mesh.castShadow = !shared && cast;
       mesh.receiveShadow = true;
       mesh.customDepthMaterial = DEPTH_INSTANCED;
+      // A name per kind: `scripts/showcase-export.mjs` files each mesh under it.
+      if (mesh.name === "") mesh.name = `prop:${id}`;
       if (id === PREFAB.assetDecal || id === PREFAB.assetTile) mesh.renderOrder = levelOrder(GROUND_LEVEL.decal);
       this.gallery.add(mesh);
     };
