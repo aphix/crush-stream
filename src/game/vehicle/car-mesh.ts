@@ -1375,14 +1375,18 @@ export function makeBumperGeometry(front: boolean, style: BodyStyle, rows?: read
   const s = front ? 1 : -1;
   const spec = front ? style.bumpers.front : style.bumpers.rear;
   const { seat, fascia, span, wrap } = spec;
-  const normals = rows ? fasciaNormals(fascia) : [];
-  const section = rows
-    ? fascia.slice(rows[0], rows[1] + 1).map(([y, out], k) => {
-        const [ny, nOut] = normals[rows[0] + k]!;
-        return [y + ny * proud, out + nOut * proud] as const;
-      })
-    : fascia;
-  if (wrap.end) return makeBumperWithEnds(s, spec, wrap.end, style, section, reach, rows ? proud : 0);
+  const section = rows ? fascia.slice(rows[0], rows[1] + 1) : fascia;
+  if (wrap.end) {
+    // A lofted end thins its section toward its run (its inlay's offset with it) and never leaves a z-fight: the offset stays on the section.
+    const normals = rows ? fasciaNormals(fascia) : [];
+    const lifted = rows
+      ? section.map(([y, out], k) => {
+          const [ny, nOut] = normals[rows[0] + k]!;
+          return [y + ny * proud, out + nOut * proud] as const;
+        })
+      : section;
+    return makeBumperWithEnds(s, spec, wrap.end, style, lifted, reach, rows ? proud : 0);
+  }
   const wrapAt = (x: number) => Math.max(0, Math.abs(x) - wrap.from) / (span - wrap.from);
   const stations = 16;
   const rings: Pt[][] = [];
@@ -1410,8 +1414,17 @@ export function makeBumperGeometry(front: boolean, style: BodyStyle, rows?: read
     const side = sideX(seat.y + y, slice.hw, slice.yBelt, rockerAt(zBody, style), shoulderDrop(zBody, style)) - BUMPER_TUCK;
     pos.setXYZ(i, Math.sign(x) * Math.min(Math.abs(x), side), y, z);
   }
+  if (rows) liftAlongNormals(geo, proud);
   ensureOutwardNormals(geo);
   return splitCreases(geo, CREASE_DEGREES.bumper);
+}
+
+/** `geo` (a plain-wrap inlay's open band) moved `proud` (m) out along its own smooth normals once it is shaped: a 2D offset taken on the section stood 1.2 to 2.0 mm off the face where the wrap leans, inside the z-fight band. */
+function liftAlongNormals(geo: THREE.BufferGeometry, proud: number): void {
+  ensureOutwardNormals(geo);
+  const pos = geo.getAttribute("position") as THREE.BufferAttribute;
+  const normal = geo.getAttribute("normal") as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) pos.setXYZ(i, pos.getX(i) + normal.getX(i) * proud, pos.getY(i) + normal.getY(i) * proud, pos.getZ(i) + normal.getZ(i) * proud);
 }
 
 /**
