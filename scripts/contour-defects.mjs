@@ -287,7 +287,7 @@ function freeEdges(s, cells, ctx) {
 }
 
 /** Area (m²) of the convex polygon `poly` ([[u, v], ...]). */
-function area(poly) {
+export function area(poly) {
   let s = 0;
   for (let i = 0; i < poly.length; i++) {
     const [a, b] = [poly[i], poly[(i + 1) % poly.length]];
@@ -297,7 +297,7 @@ function area(poly) {
 }
 
 /** `poly` clipped by the convex counter-clockwise polygon `clip` (Sutherland-Hodgman). */
-function clipPoly(poly, clip) {
+export function clipPoly(poly, clip) {
   let out = poly;
   for (let i = 0; i < clip.length && out.length; i++) {
     const [a, b] = [clip[i], clip[(i + 1) % clip.length]];
@@ -305,7 +305,10 @@ function clipPoly(poly, clip) {
     const cross = (p, q) => {
       const [dx, dy] = [q[0] - p[0], q[1] - p[1]];
       const [ex, ey] = [b[0] - a[0], b[1] - a[1]];
-      const t = (ex * (p[1] - a[1]) - ey * (p[0] - a[0])) / (ey * dx - ex * dy);
+      const along = ey * dx - ex * dy;
+      // A segment lying on the clip edge's line straddles it only by rounding: it crosses where it starts.
+      if (along === 0) return p;
+      const t = (ex * (p[1] - a[1]) - ey * (p[0] - a[0])) / along;
       return [p[0] + t * dx, p[1] + t * dy];
     };
     const input = out;
