@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { FIGURE_ATTRIBUTE, FIGURE_DARK, FIGURE_FLOATS, FIGURE_HAIR, FIGURE_HAND, FIGURE_ROLE, FIGURE_SHOULDER_FLARE, FIGURE_TAPER } from "./civilian-art-constants.ts";
+import { FIGURE_ATTRIBUTE, FIGURE_DARK, FIGURE_FLOATS, FIGURE_HAIR, FIGURE_HAND, FIGURE_NECK, FIGURE_ROLE, FIGURE_SHOULDER_FLARE, FIGURE_TAPER } from "./civilian-art-constants.ts";
 import { writeLinearColour } from "./civilian-dress.ts";
 import { blankStance, walkStance } from "./people.ts";
 import { JOINTS, PARTS, SHOULDER_Y } from "./ragdoll-body.ts";
@@ -32,7 +32,7 @@ const FACES = [
 const QUAD_TRIANGLES = [[0, 1, 2], [0, 2, 3]] as const;
 const LEFT_SIDE = 1;
 const SWING_PHASE_AT_WIDEST = Math.PI / 2;
-/** The head and hair turn about the dummy's neck joint (m over the feet). */
+/** The head, hair and neck turn about the dummy's neck joint (m over the feet). */
 const NECK_Y = JOINTS[0][3];
 /** A vertex is the head's when it does not swing (under `STILL_SWING` rad) and its pivot is over `HEAD_PIVOT_ABOVE` m: the torso's pivot is 0, every limb swings. */
 export const HEAD_PIVOT_ABOVE = 0.5;
@@ -86,7 +86,7 @@ function addLimbs(into: FigureVertices): void {
   }
 }
 
-/** The torso standing still, the head and hair turning about the neck, then the limbs. */
+/** The torso standing still, the head, hair and neck turning about the neck's root, then the limbs. */
 function figureVertices(): FigureVertices {
   const into: FigureVertices = { position: [], normal: [], rig: [] };
   const torso = PARTS[0];
@@ -97,6 +97,9 @@ function figureVertices(): FigureVertices {
   addFrustum(into, { x: 0, z: 0, bottomY: head.c[1] - head.h[1], topY: head.c[1] + head.h[1], bottomHalfX: head.h[0] * FIGURE_TAPER.head, bottomHalfZ: head.h[2] * FIGURE_TAPER.head, topHalfX: head.h[0], topHalfZ: head.h[2], role: FIGURE_ROLE.SKIN, ...turning });
   const hairBottom = head.c[1] + head.h[1] - FIGURE_HAIR.rise;
   addFrustum(into, { x: 0, z: 0, bottomY: hairBottom, topY: head.c[1] + head.h[1] + FIGURE_HAIR.margin, bottomHalfX: head.h[0] + FIGURE_HAIR.margin, bottomHalfZ: head.h[2] + FIGURE_HAIR.margin, topHalfX: head.h[0] + FIGURE_HAIR.margin, topHalfZ: head.h[2] + FIGURE_HAIR.margin, role: FIGURE_ROLE.DARK, ...turning });
+  const neckTop = head.c[1] - head.h[1] + FIGURE_NECK.reach;
+  const neckBottom = torso.c[1] + torso.h[1] - FIGURE_NECK.reach;
+  addFrustum(into, { x: 0, z: 0, bottomY: neckBottom, topY: neckTop, bottomHalfX: FIGURE_NECK.half, bottomHalfZ: FIGURE_NECK.half, topHalfX: FIGURE_NECK.half, topHalfZ: FIGURE_NECK.half, role: FIGURE_ROLE.SKIN, ...turning });
   addLimbs(into);
   return into;
 }

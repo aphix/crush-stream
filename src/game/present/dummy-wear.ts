@@ -1,6 +1,6 @@
 import { EYES_AT, headAt, LIP_AT, measureHead, RIM_AT, type Head } from "./dummy-head.ts";
 import { hairFor } from "./dummy-hair.ts";
-import { box, overHead, surfaceZ, TUBE_SIDES } from "./dummy-loft.ts";
+import { box, DOME, overHead, surfaceZ, TUBE_SIDES } from "./dummy-loft.ts";
 import { casualWear } from "./dummy-garments.ts";
 import { BUILD, CAPPED, HEAD, ROLE, SHADES, WHISKERS, type Fit, type Ring, type Shell } from "./dummy-rig.ts";
 import { PRINT_CELL } from "./dummy-texture.ts";
@@ -31,16 +31,19 @@ const EMBLEM_SIZE = [0.0605, 0.0605] as const;
 const EMBLEM_FROM = 0.03;
 /**
  * Dark glasses: two flat oval lenses (rings: m above the eye line, half width) `LENS_HALF_DEPTH` thick at `LENS_X` either side,
- * `LENS_OUT` in front of the brow, a bridge over the nose and arms back to the ears.
+ * `LENS_OUT` in front of the brow, a bridge over the nose and arms back to the ears, each joined to its lens by a hinge.
  */
 const LENS_X = 0.037;
 const LENS_RINGS = [[0.013, 0.012], [0.009, 0.021], [0, 0.025], [-0.008, 0.021], [-0.013, 0.01]] as const;
 const LENS_HALF_DEPTH = 0.003;
 const LENS_OUT = 0.006;
 const BROW_RISE = 0.015;
-const BRIDGE_SIZE = [0.024, 0.005, 0.004] as const;
-const ARM_SIZE = [0.004, 0.005, 0.08] as const;
+const BRIDGE_HEIGHT = 0.005;
+const BRIDGE_THICK = 0.004;
+const ARM_SIZE = [0.004, 0.005, 0.105] as const;
 const FRAME_RISE = 0.006;
+/** The bridge and each hinge reach this far (m) into the lens they join. */
+const JOINT_INTO_LENS = 0.004;
 /** The moustache: a bar on the upper lip, `MOUSTACHE_RISE` m over the mouth's line, sunk `MOUSTACHE_SINK` into the face. */
 const MOUSTACHE_SIZE = [0.04, 0.008, 0.012] as const;
 const MOUSTACHE_RISE = 0.01;
@@ -70,6 +73,13 @@ function ears(head: Head, kinds: number): Shell[] {
   }));
 }
 
+/** The bridge over the nose at height `frame`: from the lenses' back plane (`lensZ`) out to `LENS_OUT` past the face, across both lenses' inner edges. */
+function bridge(fit: Fit, frame: number, lensZ: number, kinds: number): Shell {
+  const front = surfaceZ(fit, 0, frame) + LENS_OUT + BRIDGE_THICK / 2;
+  const back = lensZ - LENS_HALF_DEPTH;
+  return box(0, frame, (front + back) / 2, [2 * (LENS_X - LENS_RINGS[2][1] + JOINT_INTO_LENS), BRIDGE_HEIGHT, front - back], EYES, kinds, HEAD);
+}
+
 /** Dark glasses on `fit`'s face at the eye line `eyes` (m): two lenses, the bridge and the arms. */
 function shades(fit: Fit, head: Head, eyes: number, kinds: number): Shell[] {
   const frame = eyes + FRAME_RISE;
@@ -78,7 +88,9 @@ function shades(fit: Fit, head: Head, eyes: number, kinds: number): Shell[] {
     const lensZ = surfaceZ(fit, side * LENS_X, eyes + BROW_RISE) + LENS_OUT;
     const lens: Shell = { x: side * LENS_X, sides: TUBE_SIDES, kinds, bone: HEAD, rings: LENS_RINGS.map(([rise, halfWidth]): Ring => [eyes + rise, halfWidth, LENS_HALF_DEPTH, lensZ, EYES]), top: 0, bottom: 0 };
     const arm = box(side * temple, frame, lensZ - ARM_SIZE[2] / 2, ARM_SIZE, EYES, kinds, HEAD);
-    return side < 0 ? [lens, arm] : [lens, arm, box(0, frame, surfaceZ(fit, 0, frame) + LENS_OUT, BRIDGE_SIZE, EYES, kinds, HEAD)];
+    const hingeFrom = LENS_X + LENS_RINGS[2][1] - JOINT_INTO_LENS;
+    const hinge = box((side * (hingeFrom + temple)) / 2, frame, lensZ, [temple - hingeFrom, ARM_SIZE[1], 2 * LENS_HALF_DEPTH], EYES, kinds, HEAD);
+    return side < 0 ? [lens, arm, hinge] : [lens, arm, hinge, bridge(fit, frame, lensZ, kinds)];
   });
 }
 
@@ -92,12 +104,14 @@ export function wearFor(build: number, fit: Fit): Shell[] {
   const crownYs = [...CROWN_DROPS.map((drop) => top - drop), rim];
   const crown = overHead(head, crownYs, CROWN_OUT, HAIR, () => 1);
   const edge = crown[crown.length - 1]!;
+  const crownRise = top + CROWN_OUT - crownYs[0]!;
+  const roundTop = DOME.map(([up, scale]): Ring => [crownYs[0]! + up * crownRise, crown[0]![1] * scale, crown[0]![2] * scale, crown[0]![3], HAIR]);
   const reach = 1 + PEAK_REACH / edge[2];
   const peakRing = (drop: number, frontShare?: number): Ring => [edge[0] - drop, edge[1], edge[2], edge[3], BRIM, frontShare];
   const onHead = (kinds: number, rings: readonly Ring[], poleTop?: number, poleBottom?: number): Shell => ({ x: 0, sides: TUBE_SIDES, kinds, bone: HEAD, rings, top: poleTop, bottom: poleBottom });
   const peak = { ...onHead(build | CAPPED, [peakRing(0), peakRing(PEAK_TOP_DROP, reach), peakRing(PEAK_DROP, reach), peakRing(PEAK_DROP)]), frontPower: PEAK_POWER };
   const emblem = { cell: PRINT_CELL.EMBLEM, centre: [0, rim + EMBLEM_RISE], size: EMBLEM_SIZE, along: "z", from: edge[3] + EMBLEM_FROM } as const;
-  const shells: Shell[] = [{ ...onHead(build | CAPPED, crown, top + CROWN_OUT - crownYs[0]!), print: emblem }, peak];
+  const shells: Shell[] = [{ ...onHead(build | CAPPED, [...roundTop, ...crown], (1 - DOME[0][0]) * crownRise), print: emblem }, peak];
   shells.push(...hairFor(build, fit, head));
   if (build === BUILD.WOMAN) shells.push(...womanWear(fit));
   else shells.push(...ears(head, build));

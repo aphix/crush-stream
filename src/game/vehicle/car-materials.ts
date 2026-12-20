@@ -814,6 +814,20 @@ const RIM_PROFILE = [
   [0.216, -0.1],
 ] as const;
 
+/** Indexed `geo` without its triangles of no area (a lathe's fan at a profile point on its axis, a ribbon's rows folded onto one point): they draw nothing. Its vertices stay as they were. */
+export function withoutEmptyTriangles(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  const pos = geo.getAttribute("position");
+  const index = geo.getIndex()!;
+  const corners = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  const kept: number[] = [];
+  for (let t = 0; t < index.count; t += 3) {
+    for (let c = 0; c < 3; c++) corners[c]!.fromBufferAttribute(pos, index.getX(t + c));
+    if (corners[1]!.sub(corners[0]!).cross(corners[2]!.sub(corners[0]!)).lengthSq() > 0) kept.push(index.getX(t), index.getX(t + 1), index.getX(t + 2));
+  }
+  if (kept.length < index.count) geo.setIndex(kept);
+  return geo;
+}
+
 /** Lathe `profile` about the x axle, toned; `uv1` (the tread normal map's set) runs ×`repeats` round it, `v` per point. */
 function latheX(
   profile: readonly (readonly [number, number])[],
@@ -822,7 +836,7 @@ function latheX(
   repeats: number,
   tone: readonly [number, number, number],
 ): THREE.BufferGeometry {
-  const g = new THREE.LatheGeometry(profile.map(([r, x]) => new THREE.Vector2(r, x)), segs);
+  const g = withoutEmptyTriangles(new THREE.LatheGeometry(profile.map(([r, x]) => new THREE.Vector2(r, x)), segs));
   const uv = g.getAttribute("uv");
   const uv1 = new Float32Array(uv.count * 2);
   for (let i = 0; i < uv.count; i++) {

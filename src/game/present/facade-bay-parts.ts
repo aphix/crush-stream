@@ -389,16 +389,16 @@ const DECK_BAR = 0.05;
 
 const ALL_BUT_BOTTOM = FACE.front | FACE.back | FACE.left | FACE.right | FACE.top;
 
-/** A box standing on the roof: its middle (kit x, behind the facade), half sides, foot and top. */
-function roofBox(builder: KitBuilder, x: number, back: number, halfWidth: number, halfDepth: number, y0: number, y1: number, cell: UvRect, colour: THREE.Color): void {
-  builder.box(x - halfWidth, x + halfWidth, y0, y1, -back - halfDepth, -back + halfDepth, ALL_BUT_BOTTOM, cell, colour, FIXED);
+/** A box standing on the roof: its middle (kit x, behind the facade), half sides, foot and top; `faces` default to every one but its bottom, which sits on the roof. */
+function roofBox(builder: KitBuilder, x: number, back: number, halfWidth: number, halfDepth: number, y0: number, y1: number, cell: UvRect, colour: THREE.Color, faces: number = ALL_BUT_BOTTOM): void {
+  builder.box(x - halfWidth, x + halfWidth, y0, y1, -back - halfDepth, -back + halfDepth, faces, cell, colour, FIXED);
 }
 
-/** Every house's roof: the chimney on its +x party wall and the hatch. */
+/** Every house's roof: the chimney on its +x party wall and the hatch. The chimney has its bottom too: where it stands astride the end of a row, or over a lower roof, half of it hangs over nothing. */
 export function buildRoofGeometry(): THREE.BufferGeometry {
   const builder = new KitBuilder();
   const party = LOT_WIDTH / 2;
-  roofBox(builder, party, CHIMNEY_BACK, CHIMNEY_HALF_WIDTH, CHIMNEY_HALF_DEPTH, 0, CHIMNEY_HEIGHT, KIT_CELL.stone, CHIMNEY_BRICK);
+  roofBox(builder, party, CHIMNEY_BACK, CHIMNEY_HALF_WIDTH, CHIMNEY_HALF_DEPTH, 0, CHIMNEY_HEIGHT, KIT_CELL.stone, CHIMNEY_BRICK, ALL_BUT_BOTTOM | FACE.bottom);
   roofBox(builder, party, CHIMNEY_BACK, CHIMNEY_HALF_WIDTH + CHIMNEY_CAP_OVER, CHIMNEY_HALF_DEPTH + CHIMNEY_CAP_OVER, CHIMNEY_HEIGHT, CHIMNEY_HEIGHT + CHIMNEY_CAP, KIT_CELL.stone, TRIM);
   roofBox(builder, HATCH_X, HATCH_BACK, HATCH_HALF, HATCH_HALF, 0, HATCH_CURB, KIT_CELL.stone, HATCH_GREY);
   roofBox(builder, HATCH_X, HATCH_BACK, HATCH_HALF + HATCH_LID_OVER, HATCH_HALF + HATCH_LID_OVER, HATCH_CURB, HATCH_CURB + HATCH_LID, KIT_CELL.panel, HATCH_GREY);
