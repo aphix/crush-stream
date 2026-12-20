@@ -26,6 +26,8 @@ const out = resolve(values.out);
 const only = values.only?.split(",") ?? null;
 const from = (path) => import(pathToFileURL(join(root, path)).href);
 const began = performance.now();
+/** Decimals of a metre in the .obj: a micrometre, so a lamp's sub-millimetre triangles are not welded to nothing and counted degenerate by the inspector (at 4 decimals, 0.1 mm, they were). */
+const OBJ_DECIMALS = 6;
 
 const THREE = await import("three");
 const { stubBrowser } = await from("src/game/engine/engine-headless.test-util.ts");
@@ -161,9 +163,9 @@ for (const [kind, { group, parts }] of [...kinds].sort(([a], [b]) => a.localeCom
   for (const triangles of parts) {
     for (let at = 0; at < triangles.length; at += 3) {
       const [x, y, z] = [triangles[at], triangles[at + 1], triangles[at + 2]];
-      yUp.push(`v ${x.toFixed(4)} ${y.toFixed(4)} ${z.toFixed(4)}`);
+      yUp.push(`v ${x.toFixed(OBJ_DECIMALS)} ${y.toFixed(OBJ_DECIMALS)} ${z.toFixed(OBJ_DECIMALS)}`);
       // Sculta is z up: (x, y, z) goes to (x, -z, y), a turn, so winding holds.
-      zUp.push(`v ${x.toFixed(4)} ${(-z).toFixed(4)} ${y.toFixed(4)}`);
+      zUp.push(`v ${x.toFixed(OBJ_DECIMALS)} ${(-z).toFixed(OBJ_DECIMALS)} ${y.toFixed(OBJ_DECIMALS)}`);
       min[0] = Math.min(min[0], x);
       min[1] = Math.min(min[1], y);
       min[2] = Math.min(min[2], z);
