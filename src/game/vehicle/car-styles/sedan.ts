@@ -303,7 +303,8 @@ export const SEDAN: BodyStyle = {
   ],
   roofZ: [-1.159, 0.15],
   windshieldTop: [1.285, 0.15],
-  rearGlass: { base: [1.02, -1.68], top: [1.235, -1.159], wBase: 1.05, wTop: 1.0 },
+  // The pane's lower corners stood 18 mm over the quarter and its edge over the lid: its base row tucks 22 mm under them (top 3 mm), drawn only.
+  rearGlass: { base: [1.02, -1.68], top: [1.235, -1.159], wBase: 1.05, wTop: 1.0, sink: [0.022, 0.003] },
   /**
    * The reference's quarter glass narrows to a point on the belt at -1.26, its top rounding over into the rear door's glass top (`cPillar.pinch`).
    * Drawn only: the cage's C-post stands at -0.88, where the dummies' windshield rows hold.

@@ -59,6 +59,23 @@ describe("given each style's drawn exterior measured by the contour harness", ()
     expect(found, "windshield corner places of the foot over its own cowl, or over 35 mm").toHaveLength(0);
   });
 
+  it("when each style's rear glass is measured against the body round it, then its base row is tucked under the lid, tailgate or cab back: no place over 14 mm on the sedan and police car, 12 on the wagon, 8 on the coupe, 25 on the pickup", () => {
+    const bound = { sedan: 14, police: 14, wagon: 12, coupe: 8, pickup: 25 };
+    const found = [];
+    for (const [id, most] of Object.entries(bound)) {
+      const places = gapPlaces[id].filter((place) => place.parts.some((part) => part.includes("glass rear")));
+      expect(places.length, `${id}: rear glass places, so the list was read`).toBeGreaterThan(0);
+      for (const place of places) if (place.mm > most) found.push(`${id}: ${place.kind} ${place.mm} mm at ${place.at}`);
+    }
+    expect(found, "rear glass places over their bounds").toHaveLength(0);
+  });
+
+  it("when the wagon's roof is measured, then its rails and glass panel stand inside the roof's slab and share no plane with its underside: no body-only z-fight place over 20 cm² on the roof", () => {
+    const found = zfightPlaces.wagon.filter((place) => place.parts.length === 1 && place.parts[0] === "body" && place.region === "roof / greenhouse" && place.areaCm2 > 20).map((place) => `${place.areaCm2} cm² at ${place.at}`);
+    expect(zfightPlaces.wagon.length, "wagon places, so the list was read").toBeGreaterThan(10);
+    expect(found, "wagon roof places").toHaveLength(0);
+  });
+
   it("when the coupe's and wagon's grilles are measured, then the coupe's dark backing stands clear of the body's nose and the wagon's two bar directions share no plane where they cross: no grille place over 5 cm² on the coupe, none over 100 cm² on the wagon", () => {
     const over = (id, limit) => zfightPlaces[id].filter((place) => place.parts.includes("grille") && place.areaCm2 > limit).map((place) => `${id}: ${place.parts.join(" + ")} ${place.areaCm2} cm² at ${place.at}`);
     expect(zfightPlaces.coupe.length, "coupe places, so the lists were read").toBeGreaterThan(3);

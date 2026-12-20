@@ -130,9 +130,11 @@ function windshieldQuad(style: BodyStyle): BowedQuad {
   return { base, top: style.windshieldTop, wBase, wTop, bow, fall, ahead, ...(round === undefined ? {} : { round, roundOutline: true, roundTop: true }) };
 }
 
-/** The rear glass's quad on `style`, its bow and fall resolved. */
-function rearGlassQuad(style: BodyStyle): BowedQuad {
-  return { ...style.rearGlass, bow: style.rearGlass.bow ?? REAR_GLASS_BOW, fall: domeFall(style, style.rearGlass.top[1]) };
+/** The rear glass's quad on `style`, its bow and fall resolved; `drawn`: its rows lowered by `rearGlass.sink`, as the pane is drawn. */
+function rearGlassQuad(style: BodyStyle, drawn = false): BowedQuad {
+  const dome = domeFall(style, style.rearGlass.top[1]);
+  const [lowBase, lowTop] = (drawn ? style.rearGlass.sink : undefined) ?? [0, 0];
+  return { ...style.rearGlass, bow: style.rearGlass.bow ?? REAR_GLASS_BOW, fall: (x, t) => dome(x, t) + lerp(lowBase, lowTop, t) };
 }
 
 /** Fixed-point steps solving where a bowed pane's side edge crosses a car z: the bow shifts a round corner's points under 2 cm, so three settle it. */
@@ -348,9 +350,14 @@ function roundedGlass(q: BowedQuad, round: number, { segX, segY, facing }: QuadD
 }
 
 export function makeRearGlass(style: BodyStyle = SEDAN): THREE.BufferGeometry {
-  const quad = rearGlassQuad(style);
-  if (quad.frame) return framedGlass(quad, quad.frame, REAR_GLASS_DRAW);
-  return quad.round ? roundedGlass(quad, quad.round, REAR_GLASS_DRAW) : makeGlassQuad(quad, REAR_GLASS_DRAW);
+  const quad = rearGlassQuad(style, true);
+  const geo = quad.frame ? framedGlass(quad, quad.frame, REAR_GLASS_DRAW) : quad.round ? roundedGlass(quad, quad.round, REAR_GLASS_DRAW) : makeGlassQuad(quad, REAR_GLASS_DRAW);
+  if (style.rearGlass.sink) {
+    // The thrown driver's exit and the shatter's centre stay where the unsunk pane's are.
+    const centre = quadPoint(rearGlassQuad(style), 0, 0.5);
+    geo.userData.centre = [centre.x, centre.y, centre.z];
+  }
+  return geo;
 }
 
 /** A side pane's edge z at the belt (`bot`) and at the top, rear → front; a kneed front edge (`front`, z at a height share) gets a row at its knee (`kneeT`). */
@@ -661,7 +668,7 @@ export function makeBodyGlassTrim(style: BodyStyle, rearOnBody: boolean): BodyGl
   return {
     sideFrames: mergeToned(frames, "side window frames"),
     windshield: makeQuadGlassFrame(windshieldQuad(style), WINDSHIELD_DRAW),
-    rear: rearOnBody ? makeQuadGlassFrame(rearGlassQuad(style), REAR_GLASS_DRAW) : null,
+    rear: rearOnBody ? makeQuadGlassFrame(rearGlassQuad(style, true), REAR_GLASS_DRAW) : null,
     strips: strips.length === 0 ? null : mergeToned(strips, "body chrome strips"),
   };
 }

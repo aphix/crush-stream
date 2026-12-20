@@ -134,7 +134,8 @@ export const COUPE: BodyStyle = {
   // The A-post upright and even as its reference side plate's band (drawn twin: the windshield's side edge bows back in plan, the cage keeps the style's own).
   drawn: { windshield: { base: [0.9, 0.52], wBase: 1.32, wTop: 1.0, bow: { base: 0.18, top: 0.035 }, seat: true }, aPillarFoot: 0.404, aPillarTop: 0.096 },
   // Round corners: the reference rear iso's four, about a sixth of the 0.53 m slant, the glass itself round to the bead (no black corners).
-  rearGlass: { base: [0.975, -1.5], top: [1.23, -1.04], wBase: 1.02, wTop: 0.92, bow: { base: -0.02, top: -0.04 }, round: 0.09, roundOutline: true },
+  // The pane's base stood 13 mm over the window trim: its base row tucks 16 mm (drawn only).
+  rearGlass: { base: [0.975, -1.5], top: [1.23, -1.04], wBase: 1.02, wTop: 0.92, bow: { base: -0.02, top: -0.04 }, round: 0.09, roundOutline: true, sink: [0.016, 0] },
   /** Reference side view: the quarter glass's rear point at z -0.95..-0.97, its rear edge leaning about 45°. */
   quarter: { zRearBot: -0.981, zRearTop: -0.74 },
   /** A body-colour sail from the quarter glass's rear edge onto the quarter's shoulder (reference rear iso), no dark triangle: one broad fastback panel lapping the rear glass, its roof end covering the glass corner's upper arc, the roll eased in from the deck up (`blend` .55: the reference's sail is one smooth surface, no straight crease; .9 lifts the rear head off the glass, and with the roof end's waist eased .6 bulges the haunch over the rear glass). The window's line rounds into its top line .074 ahead of the corner (reference side view: tangent at z -0.666). */

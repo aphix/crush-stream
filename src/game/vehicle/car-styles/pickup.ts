@@ -129,7 +129,7 @@ export const PICKUP: BodyStyle = {
   windshieldTop: [1.6, 0.45],
   // The cab back stands near upright, the glass's bowed top just ahead of the roof's rolled end and inside its chamfered corners (rear iso),
   // so none shows past the roof in side view; set further back, the crushed cab's dummy-world roof stood 8-15 cm off the drawn one.
-  rearGlass: { base: [1.24, -0.55], top: [1.635, -0.44], wBase: 1.3, wTop: 0.96 },
+  rearGlass: { base: [1.24, -0.55], top: [1.635, -0.44], wBase: 1.3, wTop: 0.96, sink: [0.04, 0] },
   privacyGlass: { rear: true },
   quarter: { zRearBot: -0.33, zRearTop: -0.295 },
   midPillarZ: null,
