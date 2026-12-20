@@ -49,11 +49,17 @@ describe("given each style's drawn exterior measured by the contour harness", ()
     }
   });
 
-  it("when the sedan's and police car's windshield corners are measured, then a post's foot standing on its own cowl is no gap to the glass beside it: none over 35 mm", () => {
+  it("when the sedan's and police car's windshield corners are measured, then each post's foot is measured to its own cowl, standing at most 16.5 mm over it, and no place there is over 35 mm", () => {
     const found = [];
-    for (const id of ["sedan", "police"]) for (const place of gapPlaces[id]) if (place.region === "windshield / A-pillar" && place.mm > 35) found.push(`${id}: ${place.kind} ${place.mm} mm at ${place.at}`);
+    for (const id of ["sedan", "police"]) {
+      const corner = gapPlaces[id].filter((place) => place.region === "windshield / A-pillar");
+      const foot = corner.filter((place) => place.parts.includes("body / body"));
+      expect(foot.length, `${id}: places where the post's foot is measured to its own body`).toBeGreaterThan(0);
+      for (const place of foot) if (place.mm > 16.5) found.push(`${id}: the foot over its cowl ${place.kind} ${place.mm} mm at ${place.at}`);
+      for (const place of corner) if (place.mm > 35) found.push(`${id}: ${place.kind} ${place.mm} mm at ${place.at}`);
+    }
     expect(gapPlaces.sedan.length, "sedan places, so the lists were read").toBeGreaterThan(5);
-    expect(found, "windshield corner places over 35 mm").toHaveLength(0);
+    expect(found, "windshield corner places over their bounds").toHaveLength(0);
   });
 
   it("when the coupe's and wagon's grilles are measured, then the coupe's dark backing stands clear of the body's nose and the wagon's two bar directions share no plane where they cross: no grille place over 5 cm² on the coupe, none over 100 cm² on the wagon", () => {
@@ -64,12 +70,14 @@ describe("given each style's drawn exterior measured by the contour harness", ()
     expect(over("wagon", 100), "wagon grille places").toHaveLength(0);
   });
 
-  it("when every style's z-fighting places are listed, then none is a rear bumper over its tail trim", () => {
-    const found = [];
-    for (const [id, places] of Object.entries(zfightPlaces)) for (const place of places) if (place.parts.includes("rear bumper") && place.parts.includes("tailTrim")) found.push(`${id}: ${place.areaCm2} cm² at ${place.at}`);
+  it("when every style's z-fighting places are listed, then none is a rear bumper over its tail trim, and none is the pickup's front bumper over its grille and front lamps", () => {
+    const stacked = (id, over, under) => zfightPlaces[id].filter((place) => place.parts.includes(over) && place.parts.includes(under)).map((place) => `${id}: ${over} + ${under} ${place.areaCm2} cm² at ${place.at}`);
+    const found = Object.keys(zfightPlaces).flatMap((id) => stacked(id, "rear bumper", "tailTrim"));
     expect(Object.keys(zfightPlaces).length, "styles measured").toBe(7);
     expect(Object.values(zfightPlaces).flat().length, "places the harness found on them").toBeGreaterThan(20);
     expect(found, "rear bumper + tail trim places").toHaveLength(0);
+    expect(zfightPlaces.pickup.length, "pickup places, so its list was read").toBeGreaterThan(3);
+    expect(stacked("pickup", "front bumper", "grille"), "pickup front bumper + grille places: its front lamps stand the band inlay's height out").toHaveLength(0);
   });
 
   it("when the hatchback's and coupe's lamps are measured, then no lamp stacks its lens, cells and strips within 2 mm of one another over 5 cm²", () => {

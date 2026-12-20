@@ -198,11 +198,11 @@ function nearestOther(s, cells, p, part) {
 /** Triangles of `part` this close (m) to the edge's end points are its own neighbours: the edge's own triangle and the fan round its ends. */
 const NEIGHBOUR_M = 0.0003;
 
-/** The distance (m) from `p` to the nearest triangle of `part` not touching the segment a-b (the part's own skin under or over its edge), or Infinity within NEAR_M. */
-function ownSkinDistance(s, cells, p, part, a, b) {
+/** The nearest point (and its triangle) on `part`'s own skin within NEAR_M of `p`, leaving out the triangles that touch the segment a-b (the edge's own triangle and its end fans), or null. */
+function nearestOwn(s, cells, p, part, a, b) {
   const T = new THREE.Triangle();
   const q = new THREE.Vector3();
-  let best = Infinity;
+  let best = null;
   const r = Math.ceil(NEAR_M / CELL);
   const [cx, cy, cz] = [Math.floor(p.x / CELL), Math.floor(p.y / CELL), Math.floor(p.z / CELL)];
   const seen = new Set();
@@ -215,7 +215,8 @@ function ownSkinDistance(s, cells, p, part, a, b) {
           triangle(s, t, T);
           if ([T.a, T.b, T.c].some((v) => v.distanceTo(a) < NEIGHBOUR_M || v.distanceTo(b) < NEIGHBOUR_M)) continue;
           T.closestPointToPoint(p, q);
-          best = Math.min(best, q.distanceTo(p));
+          const d = q.distanceTo(p);
+          if (d <= NEAR_M && (best === null || d < best.d)) best = { d, q: q.clone(), n: T.getNormal(new THREE.Vector3()), t };
         }
       }
   return best;
@@ -279,10 +280,12 @@ function freeEdges(s, cells, ctx) {
     const m = a.clone().add(b).multiplyScalar(0.5);
     const n = triangle(s, e.t, T).getNormal(new THREE.Vector3());
     if (n.dot(centre.set(m.x, Math.max(0.5, m.y * 0.6), m.z * 0.7).sub(m).negate()) < 0) n.negate();
-    const near = nearestOther(s, cells, m, s.part[e.t]);
-    if (near === null || near.d < Math.min(GAP_MIN, STAND_MIN)) continue;
-    // An edge closed by its own part's skin (a post's foot over its cowl) is no seam to the other part beyond.
-    if (ownSkinDistance(s, cells, m, s.part[e.t], a, b) < Math.min(near.d, GAP_MIN)) continue;
+    const other = nearestOther(s, cells, m, s.part[e.t]);
+    if (other === null) continue;
+    const own = nearestOwn(s, cells, m, s.part[e.t], a, b);
+    // An edge over its own part's skin (a post's foot over its cowl) is measured to that skin, not to the part beyond it.
+    const near = own !== null && own.d < other.d ? own : other;
+    if (near.d < Math.min(GAP_MIN, STAND_MIN)) continue;
     // Seen from outside: one of three rays off the edge, out of the car, meets nothing.
     const off = m.clone().addScaledVector(n, RAY_START_M);
     const side = b.clone().sub(a).normalize().cross(n).normalize();
@@ -329,15 +332,13 @@ export function clipPoly(poly, clip) {
   let out = poly;
   for (let i = 0; i < clip.length && out.length; i++) {
     const [a, b] = [clip[i], clip[(i + 1) % clip.length]];
-    const inside = (p) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) >= 0;
+    const side = (p) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+    const inside = (p) => side(p) >= 0;
     const cross = (p, q) => {
-      const [dx, dy] = [q[0] - p[0], q[1] - p[1]];
-      const [ex, ey] = [b[0] - a[0], b[1] - a[1]];
-      const along = ey * dx - ex * dy;
-      // A segment lying on the clip edge's line straddles it only by rounding: it crosses where it starts.
-      if (along === 0) return p;
-      const t = (ex * (p[1] - a[1]) - ey * (p[0] - a[0])) / along;
-      return [p[0] + t * dx, p[1] + t * dy];
+      // `cross` is called with exactly one end inside, so the side values straddle 0: t lies in [0, 1] and the divisor is never 0.
+      const [sp, sq] = [side(p), side(q)];
+      const t = sp / (sp - sq);
+      return [p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])];
     };
     const input = out;
     out = [];
