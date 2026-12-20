@@ -56,6 +56,14 @@ describe("given each style's drawn exterior measured by the contour harness", ()
     expect(found, "windshield corner places over 35 mm").toHaveLength(0);
   });
 
+  it("when the coupe's and wagon's grilles are measured, then the coupe's dark backing stands clear of the body's nose and the wagon's two bar directions share no plane where they cross: no grille place over 5 cm² on the coupe, none over 100 cm² on the wagon", () => {
+    const over = (id, limit) => zfightPlaces[id].filter((place) => place.parts.includes("grille") && place.areaCm2 > limit).map((place) => `${id}: ${place.parts.join(" + ")} ${place.areaCm2} cm² at ${place.at}`);
+    expect(zfightPlaces.coupe.length, "coupe places, so the lists were read").toBeGreaterThan(3);
+    expect(zfightPlaces.wagon.length, "wagon places, so the lists were read").toBeGreaterThan(20);
+    expect(over("coupe", 5), "coupe grille places").toHaveLength(0);
+    expect(over("wagon", 100), "wagon grille places").toHaveLength(0);
+  });
+
   it("when every style's z-fighting places are listed, then none is a rear bumper over its tail trim", () => {
     const found = [];
     for (const [id, places] of Object.entries(zfightPlaces)) for (const place of places) if (place.parts.includes("rear bumper") && place.parts.includes("tailTrim")) found.push(`${id}: ${place.areaCm2} cm² at ${place.at}`);

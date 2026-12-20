@@ -157,13 +157,16 @@ const mirrorKey = (style: BodyStyle): string | null => {
 type GrilleSpec = NonNullable<BodyStyle["grille"]>;
 
 /** Grille build (m): the surround's `rim` width and depth, the dark backing set `backingSet` behind the face, its bars/slats `bar` wide at `pitch` (without a `count`), `barDepth` deep and standing `inset` behind the face; a mesh's finer `meshBar` at `meshPitch`; the badge's depth; a bezel's front stands `bezelProud` over the face. */
-const GRILLE = { rim: 0.022, rimDepth: 0.03, backingSet: 0.012, bar: 0.012, pitch: 0.045, barDepth: 0.014, inset: 0.004, meshBar: 0.006, meshPitch: 0.03, badge: 0.008, bezelProud: 0.003 } as const;
+const GRILLE = { rim: 0.022, rimDepth: 0.03, backingSet: 0.012, bar: 0.012, pitch: 0.045, barDepth: 0.014, inset: 0.004, weave: 0.0025, meshBar: 0.006, meshPitch: 0.03, badge: 0.008, bezelProud: 0.003 } as const;
 /** Points along each rounded corner of a grille outline. */
 const GRILLE_CORNER_STEPS = 4;
 /** A hex grille's bars cross at ± this angle (rad) from the horizontal: a diamond lattice. */
 const HEX_ANGLE = Math.PI / 3;
 /** The platform grille's depth (m): a style grille without its own `z` puts its face where the platform box's was. */
 const PLATFORM_GRILLE_DEPTH = 0.06;
+/** The dark backing never stands within `BACKING_CLEAR` (m) of the body's nose plane, which its paint would z-fight; one that would is set `BACKING_PROUD` (m) in front of it (the coupe's stood 1 mm behind). */
+const BACKING_CLEAR = 0.002;
+const BACKING_PROUD = 0.003;
 /** The grille's dark backing: almost black, matte. */
 export const GRILLE_BACKING = carTone(MAT.GRILLE_BACKING);
 const GRILLE_IDS: FinishIds = { black: MAT.GRILLE_BLACK, chrome: MAT.GRILLE_CHROME, body: MAT.GRILLE_PAINTED };
@@ -238,10 +241,13 @@ function styleGrille(style: BodyStyle): THREE.BufferGeometry {
   const fine = g.kind === "mesh" || g.kind === "hex";
   const hex = g.angle ?? HEX_ANGLE;
   const angles = { bars: [0], slats: [Math.PI / 2], mesh: [0, Math.PI / 2], hex: [hex, -hex] }[g.kind];
-  const fill = angles.flatMap((a) => (fine ? grilleBars(inner, a, g.count, g.bar ?? GRILLE.meshBar, GRILLE.meshPitch, GRILLE.barDepth) : grilleBars(inner, a, g.count, g.bar ?? GRILLE.bar, GRILLE.pitch, GRILLE.barDepth)));
+  // Each crossing direction lies one weave deeper than the one before, so their faces never share a plane where the bars cross.
+  const fill = angles.flatMap((a, k) => (fine ? grilleBars(inner, a, g.count, g.bar ?? GRILLE.meshBar, GRILLE.meshPitch, GRILLE.barDepth) : grilleBars(inner, a, g.count, g.bar ?? GRILLE.bar, GRILLE.pitch, GRILLE.barDepth)).map((bar) => bar.translate(0, 0, -k * GRILLE.weave)));
   const barZ = face - GRILLE.inset - GRILLE.barDepth / 2;
+  const nose = lampEndZ("head", style) - seat.z - GRILLE_SEAT.z;
+  const set = face - GRILLE.backingSet;
   const parts = [
-    tonedAs(new THREE.ShapeGeometry(new THREE.Shape(inner)), MAT.GRILLE_BACKING).translate(0, 0, face - GRILLE.backingSet),
+    tonedAs(new THREE.ShapeGeometry(new THREE.Shape(inner)), MAT.GRILLE_BACKING).translate(0, 0, Math.abs(set - nose) < BACKING_CLEAR ? nose + BACKING_PROUD : set),
     finished(surround, GRILLE_IDS, g.rim ?? g.finish),
     ...fill.map((f) => finished(f.translate(0, 0, barZ), GRILLE_IDS, g.finish)),
   ];
