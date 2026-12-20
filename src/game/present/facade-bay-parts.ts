@@ -300,8 +300,6 @@ const CORNICE_SHELF_OUT = 0.4;
 const CORNICE_FRIEZE_OUT = 0.02;
 /** The fascia stands clear of the building mesh's own parapet face (0.125 m out of the drawn front). */
 const CORNICE_FASCIA_OUT = 0.15;
-/** The shelf and fascia stop this far (m) short of the lot's edge: the building's parapet has its side face there, and a cornice end flush with it fights it for the depth buffer where no neighbour stands. */
-const CORNICE_END_INSET = 0.005;
 const CORNICE_BRACKETS = 5;
 const CORNICE_BRACKET_PITCH = 1.1;
 const CORNICE_BRACKET_WIDTH = 0.12;
@@ -321,8 +319,8 @@ export function buildCorniceGeometry(): THREE.BufferGeometry {
     const centre = (bracket - (CORNICE_BRACKETS - 1) / 2) * CORNICE_BRACKET_PITCH;
     builder.box(centre - CORNICE_BRACKET_WIDTH / 2, centre + CORNICE_BRACKET_WIDTH / 2, friezeBottom + CORNICE_BRACKET_DROP, shelfBottom, CORNICE_FRIEZE_OUT, CORNICE_BRACKET_OUT, FACE.front | FACE.left | FACE.right | FACE.bottom, panel, WHITE, ACCENT);
   }
-  builder.box(-half + CORNICE_END_INSET, half - CORNICE_END_INSET, shelfBottom, shelfTop, 0, CORNICE_SHELF_OUT, ALL_BUT_BACK, panel, WHITE, ACCENT);
-  builder.box(-half + CORNICE_END_INSET, half - CORNICE_END_INSET, shelfTop, top, 0, CORNICE_FASCIA_OUT, FACE.front | FACE.top | FACE.left | FACE.right, panel, WHITE, ACCENT);
+  builder.box(-half, half, shelfBottom, shelfTop, 0, CORNICE_SHELF_OUT, ALL_BUT_BACK, panel, WHITE, ACCENT);
+  builder.box(-half, half, shelfTop, top, 0, CORNICE_FASCIA_OUT, FACE.front | FACE.top | FACE.left | FACE.right, panel, WHITE, ACCENT);
   return builder.geometry(true);
 }
 

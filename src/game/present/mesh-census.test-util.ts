@@ -238,16 +238,3 @@ export function edgeCensus(position: ArrayLike<number>, index: ArrayLike<number>
   return { tris: ids.length / 3, open, flipped, nonManifold, ...volumeAndDegenerate(position, index), gaps, free, freeM: free.reduce((sum, gap) => sum + lengthOf(gap), 0) };
 }
 
-/** An `.obj` of the soup, vertices welded, for the Sculta CLI. */
-export function objOf(position: ArrayLike<number>): string {
-  const ids = weldedIds(position, null);
-  const written = new Map<number, number>();
-  const lines: string[] = [];
-  for (let corner = 0; corner < ids.length; corner++) {
-    if (written.has(ids[corner]!)) continue;
-    written.set(ids[corner]!, written.size + 1);
-    lines.push(`v ${position[corner * 3]} ${position[corner * 3 + 1]} ${position[corner * 3 + 2]}`);
-  }
-  for (let corner = 0; corner < ids.length; corner += 3) lines.push(`f ${written.get(ids[corner]!)} ${written.get(ids[corner + 1]!)} ${written.get(ids[corner + 2]!)}`);
-  return `${lines.join("\n")}\n`;
-}
