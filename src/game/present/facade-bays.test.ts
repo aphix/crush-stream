@@ -495,6 +495,21 @@ describe("given the roofline cornice and the chimney of a house in a row", () =>
     expect(greatest, "greatest x of an outward face (m)").toBeCloseTo(LOT_HALF_WIDTH, 6);
   });
 
+  it("when the cornice's end faces at the lot's edges are read, then none comes nearer the wall than 0.125 m, where the building's own side face stops: at a row's end the two never share a plane", () => {
+    const geometry = buildCorniceGeometry();
+    const position = geometry.getAttribute("position");
+    const normal = geometry.getAttribute("normal");
+    let ends = 0;
+    let nearest = Infinity;
+    for (let at = 0; at < position.count; at++) {
+      if (Math.abs(normal.getX(at)) <= UPWARD || Math.abs(Math.abs(position.getX(at)) - LOT_HALF_WIDTH) > EPSILON) continue;
+      ends++;
+      nearest = Math.min(nearest, position.getZ(at));
+    }
+    expect(ends, "vertices of end faces at the lot's edges").toBe(4 * VERTICES_PER_QUAD);
+    expect(nearest, "nearest the wall an end face comes (m)").toBeCloseTo(0.125, 6);
+  });
+
   it("when the roof piece is read, then the chimney has a bottom face at the roof's level over the party wall, for the half of it that hangs over nothing", () => {
     const geometry = buildRoofGeometry();
     const position = geometry.getAttribute("position");

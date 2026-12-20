@@ -300,6 +300,8 @@ const CORNICE_SHELF_OUT = 0.4;
 const CORNICE_FRIEZE_OUT = 0.02;
 /** The fascia stands clear of the building mesh's own parapet face (0.125 m out of the drawn front). */
 const CORNICE_FASCIA_OUT = 0.15;
+/** How far (m) the building mesh's side face reaches out of the drawn front: the cornice's end faces start there, since nearer the wall they would lie on that face's plane and fight it at a row's end. */
+const CORNICE_PARAPET_OUT = 0.125;
 const CORNICE_BRACKETS = 5;
 const CORNICE_BRACKET_PITCH = 1.1;
 const CORNICE_BRACKET_WIDTH = 0.12;
@@ -319,8 +321,12 @@ export function buildCorniceGeometry(): THREE.BufferGeometry {
     const centre = (bracket - (CORNICE_BRACKETS - 1) / 2) * CORNICE_BRACKET_PITCH;
     builder.box(centre - CORNICE_BRACKET_WIDTH / 2, centre + CORNICE_BRACKET_WIDTH / 2, friezeBottom + CORNICE_BRACKET_DROP, shelfBottom, CORNICE_FRIEZE_OUT, CORNICE_BRACKET_OUT, FACE.front | FACE.left | FACE.right | FACE.bottom, panel, WHITE, ACCENT);
   }
-  builder.box(-half, half, shelfBottom, shelfTop, 0, CORNICE_SHELF_OUT, ALL_BUT_BACK, panel, WHITE, ACCENT);
-  builder.box(-half, half, shelfTop, top, 0, CORNICE_FASCIA_OUT, FACE.front | FACE.top | FACE.left | FACE.right, panel, WHITE, ACCENT);
+  builder.box(-half, half, shelfBottom, shelfTop, 0, CORNICE_SHELF_OUT, FACE.front | FACE.top | FACE.bottom, panel, WHITE, ACCENT);
+  builder.box(-half, half, shelfTop, top, 0, CORNICE_FASCIA_OUT, FACE.front | FACE.top, panel, WHITE, ACCENT);
+  for (const [y0, y1, out] of [[shelfBottom, shelfTop, CORNICE_SHELF_OUT], [shelfTop, top, CORNICE_FASCIA_OUT]] as const) {
+    builder.quad([half, y0, out], [half, y0, CORNICE_PARAPET_OUT], [half, y1, CORNICE_PARAPET_OUT], [half, y1, out], panel, WHITE, ACCENT);
+    builder.quad([-half, y0, CORNICE_PARAPET_OUT], [-half, y0, out], [-half, y1, out], [-half, y1, CORNICE_PARAPET_OUT], panel, WHITE, ACCENT);
+  }
   return builder.geometry(true);
 }
 
