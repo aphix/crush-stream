@@ -694,8 +694,8 @@ function roofHalf(z: number, style: BodyStyle): Pt[] {
   });
 }
 
-/** The drawn roof loft's skin height at (`x`, `z`): its section between the two rings round its station (`roofSourceZ`), lerped point for point as the loft joins them, never above the analytic skin. */
-function roofMeshY(x: number, z: number, style: BodyStyle): number {
+/** The drawn roof loft's skin height at (`x`, `z`), x ≥ 0: its section between the two rings round its station (`roofSourceZ`), lerped point for point as the loft joins them, never above the analytic skin. */
+export function roofMeshY(x: number, z: number, style: BodyStyle): number {
   const at = roofSourceZ(x, z, style);
   const skin = roofHalf(at, style);
   const zs = roofRingZs(style, "drawn");
@@ -935,7 +935,7 @@ function cPillarSail(sign: number, style: BodyStyle, { rb, rt, ft }: { rb: V3; r
   const r = SAIL_DEPTH / 2;
   // A flush head stands on the drawn glass (fallen with the dome, round at its top corners), lapping its side edge.
   const glassHead = (z: number): readonly [number, number] => {
-    const p = rearGlassInset(style, z, SAIL_FLUSH_LAP);
+    const p = rearGlassInset(style, z, SAIL_FLUSH_LAP, true);
     return [p.x, p.y + SAIL_FLUSH_STAND];
   };
   // On a curved roof the roof end's head lies on that end's chords; lapping the glass, in over its top corner's arc at `cPillar.corner`

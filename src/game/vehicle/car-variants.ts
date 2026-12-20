@@ -310,7 +310,7 @@ export interface PillarSpan {
 }
 
 /** Drawn only: the windshield, the door glass's front edge and the roof's ends as the player sees them (`BodyStyle.drawn`, `drawnStyle`). */
-export type DrawnTwin = Partial<Pick<BodyStyle, "windshield" | "windshieldTop" | "aPillarFoot" | "aPillarTop" | "aPillarKnee" | "aPillarSailGlass" | "aPillarOneLoft" | "roofEnds">>;
+export type DrawnTwin = Partial<Pick<BodyStyle, "windshield" | "windshieldTop" | "rearGlassSink" | "aPillarFoot" | "aPillarTop" | "aPillarKnee" | "aPillarSailGlass" | "aPillarOneLoft" | "roofEnds">>;
 
 export interface BodyStyle {
   id: CarStyleId;
@@ -439,6 +439,11 @@ export interface BodyStyle {
   /** The rear bumper may carry a tow-hitch receiver under its middle (`hitch`). */
   bumpers: { front: BumperSpec; rear: BumperSpec & { hitch?: boolean } };
   rearGlass: GlassQuad;
+  /**
+   * Drawn only (`drawn`): the rear glass pane's base row and top row stand this far (m) lower than `rearGlass`'s own, the rows between in proportion: the edge tucks under the deck lid's and the roof's skin where it would
+   * stand over it. The roof, the posts, the gate's rails (sunk too, they would stand 70 mm under the D-post's foot, a stub in the open), the cage's pane (`cagePanelsOf`) and the pane's centre (`userData.centre`) keep the quad's own rows; a flush sail's head stands on the drawn pane. Absent, none.
+   */
+  rearGlassSink?: readonly [base: number, top: number];
   /** Side glass behind the B-pillar: rear edge z at the belt and at the top. `drawn` (drawn only): the drawn pane, sail and trim's own; the cage's post and rail and the dummies' pane keep these. */
   quarter: { zRearBot: number; zRearTop: number; drawn?: { zRearBot: number; zRearTop: number } };
   /** Extra pillar splitting the quarter glass (wagon C-pillar), or null. */
