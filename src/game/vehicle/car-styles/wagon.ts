@@ -31,7 +31,8 @@ const WAGON_LAMP_SHAPES = {
     loops: [
       { points: [[0.62, 0.9], [0.68, 0.905], [0.68, 0.995], [0.62, 1.0]] },
       { points: [[0.5, 0.9], [0.62, 0.9], [0.62, 1.0], [0.5, 1.0]] },
-      { side: true, points: [[-2.08, 0.91], [-1.74, 0.97], [-1.74, 0.99], [-2.08, 1.0]] },
+      // Starts where the rear loops' wrap round the corner ends (z -1.938): from -2.08 both lenses covered the corner patch, z-fighting.
+      { side: true, points: [[-1.94, 0.935], [-1.74, 0.97], [-1.74, 0.99], [-1.94, 0.996]] },
     ],
     lens: "lit",
     bezel: "black",

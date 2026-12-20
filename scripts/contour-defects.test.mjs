@@ -66,7 +66,7 @@ describe("given each style's drawn exterior measured by the contour harness", ()
   });
 
   it("when each style's rear glass is measured against the body round it, then its base row is tucked under the lid, tailgate or cab back: no place over 16 mm on the sedan and police car (their top row stays on the roof's dome), 12 on the wagon, 8 on the coupe, 25 on the pickup", () => {
-    const bound = { sedan: 16, police: 16, wagon: 12, coupe: 8, pickup: 25 };
+    const bound = { sedan: 16, police: 16, wagon: 12, coupe: 8, pickup: 25, hatchback: 25, monster: 15 };
     // Each style's rear glass place that is still there, named.
     const known = {
       sedan: [["glass rear / body"], [0.523, 1.016, -1.637]],
@@ -74,6 +74,8 @@ describe("given each style's drawn exterior measured by the contour harness", ()
       wagon: [["glass rear / body", "body / boot lid", "body / body"], [0.634, 1.077, -1.996]],
       coupe: [["glass rear / boot lid"], [0.426, 0.951, -1.499]],
       pickup: [["glass rear / body", "body / body", "body / glass rear"], [0.694, 1.206, -0.56]],
+      hatchback: [["glass rear / boot lid"], [-0.182, 1.204, -1.248]],
+      monster: [["glass rear / body"], [-0.074, 2.307, -0.715]],
     };
     const found = [];
     for (const [id, most] of Object.entries(bound)) {
@@ -118,5 +120,12 @@ describe("given each style's drawn exterior measured by the contour harness", ()
     }
     expect(placeOf(zfightPlaces.hatchback, ["lamp unit 6"], [-0.057, 1.237, -1.247]), "the hatchback's high brake lamp place the row leaves out, so its list was read").toBeDefined();
     expect(found, "lamp places over 5 cm²").toHaveLength(0);
+  });
+
+  it("when the wagon's nose and tail are measured, then no z-fighting place anywhere on it is over 100 cm²: its clamshell skin stands clear of the body it wraps and each tail lamp's lens, cells and corner wrap are drawn once", () => {
+    const over = zfightPlaces.wagon.filter((place) => place.areaCm2 > 100).map((place) => `${place.parts.join(" + ")} ${place.areaCm2} cm² at ${place.at}`);
+    expect(placeOf(zfightPlaces.wagon, ["lamp unit 1", "body", "hood"], [0.542, 0.843, 1.923]), "the nose's hood + body + lamp place, so the clamshell was read").toBeDefined();
+    expect(placeOf(zfightPlaces.wagon, ["lamp unit 2", "lamp unit 4"], [-0.434, 0.91, -2.114]), "the tail lamp's two units' place, so the tail was read").toBeDefined();
+    expect(over, "wagon places over 100 cm²").toHaveLength(0);
   });
 });
