@@ -55,7 +55,7 @@ describe("given each style's drawn exterior measured by the contour harness", ()
     }
   });
 
-  it("when the sedan's and police car's windshield corners are measured, then each A-post's foot ring is measured to its own cowl (it stands on it, 12 mm at most), not to the glass beside it, and nothing there is over 35 mm", () => {
+  it("when the sedan's and police car's windshield corners are measured, then each A-post's foot ring is measured to its own cowl (it stands at most 16.5 mm over it), not to the glass beside it, and nothing there is over 35 mm", () => {
     const found = [];
     for (const id of ["sedan", "police"]) {
       const corner = gapPlaces[id].filter((place) => place.region === "windshield / A-pillar");
