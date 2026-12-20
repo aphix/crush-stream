@@ -12,6 +12,7 @@ import { makeChassisGeometry } from "./car-chassis-mesh.ts";
 import { glassX, makeBumperGeometry, makeHoodGeometry, makeTrunkGeometry } from "./car-mesh.ts";
 import { bootPivot } from "./hinge-spec.ts";
 import { DRIVER_SIDE, FITTING_ATTRIBUTE, FITTING_TONE } from "./constants.ts";
+import { BAND_PROUD } from "./car-fittings-mesh.ts";
 import { windshieldPoint } from "./car-glass.ts";
 
 /**
@@ -156,13 +157,16 @@ const mirrorKey = (style: BodyStyle): string | null => {
 type GrilleSpec = NonNullable<BodyStyle["grille"]>;
 
 /** Grille build (m): the surround's `rim` width and depth, the dark backing set `backingSet` behind the face, its bars/slats `bar` wide at `pitch` (without a `count`), `barDepth` deep and standing `inset` behind the face; a mesh's finer `meshBar` at `meshPitch`; the badge's depth; a bezel's front stands `bezelProud` over the face. */
-const GRILLE = { rim: 0.022, rimDepth: 0.03, backingSet: 0.012, bar: 0.012, pitch: 0.045, barDepth: 0.014, inset: 0.004, meshBar: 0.006, meshPitch: 0.03, badge: 0.008, bezelProud: 0.003 } as const;
+const GRILLE = { rim: 0.022, rimDepth: 0.03, backingSet: 0.012, bar: 0.012, pitch: 0.045, barDepth: 0.014, inset: 0.004, weave: 0.0025, meshBar: 0.006, meshPitch: 0.03, badge: 0.008, bezelProud: 0.003 } as const;
 /** Points along each rounded corner of a grille outline. */
 const GRILLE_CORNER_STEPS = 4;
 /** A hex grille's bars cross at ± this angle (rad) from the horizontal: a diamond lattice. */
 const HEX_ANGLE = Math.PI / 3;
 /** The platform grille's depth (m): a style grille without its own `z` puts its face where the platform box's was. */
 const PLATFORM_GRILLE_DEPTH = 0.06;
+/** The dark backing never stands within `BACKING_CLEAR` (m) of the body's nose plane, which its paint would z-fight; one that would is set `BACKING_PROUD` (m) in front of it (the coupe's stood 1 mm behind). */
+const BACKING_CLEAR = 0.002;
+const BACKING_PROUD = 0.003;
 /** The grille's dark backing: almost black, matte. */
 export const GRILLE_BACKING = carTone(MAT.GRILLE_BACKING);
 const GRILLE_IDS: FinishIds = { black: MAT.GRILLE_BLACK, chrome: MAT.GRILLE_CHROME, body: MAT.GRILLE_PAINTED };
@@ -237,10 +241,13 @@ function styleGrille(style: BodyStyle): THREE.BufferGeometry {
   const fine = g.kind === "mesh" || g.kind === "hex";
   const hex = g.angle ?? HEX_ANGLE;
   const angles = { bars: [0], slats: [Math.PI / 2], mesh: [0, Math.PI / 2], hex: [hex, -hex] }[g.kind];
-  const fill = angles.flatMap((a) => (fine ? grilleBars(inner, a, g.count, g.bar ?? GRILLE.meshBar, GRILLE.meshPitch, GRILLE.barDepth) : grilleBars(inner, a, g.count, g.bar ?? GRILLE.bar, GRILLE.pitch, GRILLE.barDepth)));
+  // Each crossing direction lies one weave deeper than the one before, so their faces never share a plane where the bars cross.
+  const fill = angles.flatMap((a, k) => (fine ? grilleBars(inner, a, g.count, g.bar ?? GRILLE.meshBar, GRILLE.meshPitch, GRILLE.barDepth) : grilleBars(inner, a, g.count, g.bar ?? GRILLE.bar, GRILLE.pitch, GRILLE.barDepth)).map((bar) => bar.translate(0, 0, -k * GRILLE.weave)));
   const barZ = face - GRILLE.inset - GRILLE.barDepth / 2;
+  const nose = lampEndZ("head", style) - seat.z - GRILLE_SEAT.z;
+  const set = face - GRILLE.backingSet;
   const parts = [
-    tonedAs(new THREE.ShapeGeometry(new THREE.Shape(inner)), MAT.GRILLE_BACKING).translate(0, 0, face - GRILLE.backingSet),
+    tonedAs(new THREE.ShapeGeometry(new THREE.Shape(inner)), MAT.GRILLE_BACKING).translate(0, 0, Math.abs(set - nose) < BACKING_CLEAR ? nose + BACKING_PROUD : set),
     finished(surround, GRILLE_IDS, g.rim ?? g.finish),
     ...fill.map((f) => finished(f.translate(0, 0, barZ), GRILLE_IDS, g.finish)),
   ];
@@ -320,8 +327,8 @@ type LampLoop = LampShape["loops"][number];
 type LampPoint = LampLoop["points"][number];
 type LampTone = LampShape["lens"];
 
-/** Lamp build (m): how far proud of the skin the lens, cells and inlays (strips, rounds) stand; the bezel lip's width, its default crest over the lens and how deep its foot sinks into the skin; the segments round a round. */
-const LAMP_SHAPE = { lens: 0.003, cell: 0.0045, inlay: 0.006, bezel: 0.008, recess: 0.006, sink: 0.001, segments: 16 } as const;
+/** Lamp build (m): how far proud of the skin the lens, cells and inlays (strips, rounds) stand, each layer 2.5 mm over the one under it (2 mm and under z-fights at chase range); the bezel lip's width, its default crest over the lens and how deep its foot sinks into the skin; the segments round a round. */
+const LAMP_SHAPE = { lens: 0.003, cell: 0.0055, inlay: 0.008, bezel: 0.008, recess: 0.006, sink: 0.001, segments: 16 } as const;
 /** The longest step (m) along a lamp outline before the skin is met again: a 2 cm chord on a 30 cm corner sags 0.2 mm. */
 const LAMP_STEP = 0.02;
 /** The longest edge (m) a lens fill keeps before it is split and met on the skin again: a 5 cm chord on a 30 cm corner sags 1 mm, under the lens's 3 mm. */
@@ -647,23 +654,25 @@ interface BuiltLamp {
 type Piece = [Patch, number, LampTone, glows?: boolean];
 
 /** `shape` met on `skin`: its lens loops filled, a bezel lip round each, its cells, strips and rounds, each in its tone (`tone`; `glows` for a lens that lights over its tone). */
-function buildShape(shape: LampShape, skin: LampSkin, zEnd: number, tone: (geo: THREE.BufferGeometry, t: LampTone, glows?: boolean) => THREE.BufferGeometry): BuiltLamp {
+function buildShape(shape: LampShape, skin: LampSkin, zEnd: number, tone: (geo: THREE.BufferGeometry, t: LampTone, glows?: boolean) => THREE.BufferGeometry, lift = 0): BuiltLamp {
   const meet = (l: LampLoop) => l.points.map((p) => skin.at(p, l.side));
   const [loops, cells, strips] = [shape.loops.map(meet), (shape.cells ?? []).map((c) => meet(c.loop)), (shape.strips ?? []).map((s) => meet(s.line))];
   const rounds = (shape.rounds ?? []).map((r) => skin.at(r.at, r.side));
   skin.narrow([...loops.flat(), ...cells.flat(), ...strips.flat(), ...rounds]);
   const rings = loops.map((l) => skin.densify(l, true));
+  // Strips and rounds clear the cells under them; on a lamp with none they stand over the lens alone (a sheet has no walls, so a taller one floats over the skin).
+  const inlay = (shape.cells?.length ? LAMP_SHAPE.inlay : LAMP_SHAPE.cell) + lift;
   const pieces: Piece[] = [
-    ...rings.map((r): Piece => [lampFill(skin, r, zEnd, shape.fill), LAMP_SHAPE.lens, shape.lens, shape.lensGlows === true]),
-    ...cells.map((c, i): Piece => [lampFill(skin, skin.densify(c, true), zEnd, shape.fill), LAMP_SHAPE.cell, shape.cells![i]!.tone]),
+    ...rings.map((r): Piece => [lampFill(skin, r, zEnd, shape.fill), LAMP_SHAPE.lens + lift, shape.lens, shape.lensGlows === true]),
+    ...cells.map((c, i): Piece => [lampFill(skin, skin.densify(c, true), zEnd, shape.fill), LAMP_SHAPE.cell + lift, shape.cells![i]!.tone]),
     ...strips.map((s, i): Piece => {
       const { width, tone: t } = shape.strips![i]!;
-      return [lampRibbon(skin, skin.densify(s, false), false, [[-width / 2, 0], [width / 2, 0]]), LAMP_SHAPE.inlay, t];
+      return [lampRibbon(skin, skin.densify(s, false), false, [[-width / 2, 0], [width / 2, 0]]), inlay, t];
     }),
-    ...rounds.map((c, i): Piece => [lampRound(c, shape.rounds![i]!.r), LAMP_SHAPE.inlay, shape.rounds![i]!.tone]),
+    ...rounds.map((c, i): Piece => [lampRound(c, shape.rounds![i]!.r), inlay, shape.rounds![i]!.tone]),
   ];
   if (shape.bezel) {
-    const lip = [[0, LAMP_SHAPE.lens], [LAMP_SHAPE.bezel / 2, LAMP_SHAPE.lens + (shape.recess ?? LAMP_SHAPE.recess)], [LAMP_SHAPE.bezel, -LAMP_SHAPE.sink]] as const;
+    const lip = [[0, LAMP_SHAPE.lens + lift], [LAMP_SHAPE.bezel / 2, LAMP_SHAPE.lens + (shape.recess ?? LAMP_SHAPE.recess) + lift], [LAMP_SHAPE.bezel, lift - LAMP_SHAPE.sink]] as const;
     for (const r of rings) pieces.push([lampRibbon(skin, r, true, lip), 0, shape.bezel === "chrome" ? "chrome" : "dark"]);
   }
   const body: THREE.BufferGeometry[] = [];
@@ -675,6 +684,20 @@ function buildShape(shape: LampShape, skin: LampSkin, zEnd: number, tone: (geo: 
     lid.push(tone(withoutEmptyTriangles(l), t, glows));
   }
   return { body: mergeToned(body, "style lamp"), lid: mergeToned(lid, "style lamp on the lid") };
+}
+
+/** How far (m) a bumper lamp stands out of the fascia on top of its own heights: the band inlay's (`BAND_PROUD`) where every point of the lamp lies over the inlay's rows (its bezel lip's reach past the ring included), else none. */
+function bandLift(shape: LampShape, bumper: BodyStyle["bumpers"]["front"]): number {
+  const { band, bandHalfWidth = Infinity } = bumper;
+  if (!band) return 0;
+  const over = ([x, y, z]: LampPoint, side: boolean | undefined, margin: number): boolean => z === undefined && !side && y - margin >= band[0] && y + margin <= band[1] && Math.abs(x) + margin <= bandHalfWidth;
+  const lip = shape.bezel ? LAMP_SHAPE.bezel : 0;
+  return shape.loops.every((l) => l.points.every((p) => over(p, l.side, lip))) &&
+    (shape.cells ?? []).every((c) => c.loop.points.every((p) => over(p, c.loop.side, 0))) &&
+    (shape.strips ?? []).every((s) => s.line.points.every((p) => over(p, s.line.side, s.width / 2))) &&
+    (shape.rounds ?? []).every((r) => over(r.at, r.side, r.r))
+    ? BAND_PROUD
+    : 0;
 }
 
 /** Each style's drawn body skin, its lamps as built (`builtLamp`, by which and side) and its lamp seats (`lampSeatAt`), once per style object. */
@@ -722,7 +745,8 @@ function builtLamp(style: BodyStyle, which: keyof LampShapes, side = 1): BuiltLa
     ? [{ geo: makeBumperGeometry(front, style), offset: new THREE.Vector3(0, seat.y, front ? seat.z : -seat.z), lid: false, mirror }, ...(shape.onBody ? [body] : [])]
     : [{ geo: front ? makeHoodGeometry(style) : makeTrunkGeometry(style), offset: new THREE.Vector3(0, ...(front ? style.hood.origin : bootPivot(style.boot))), lid: true, mirror }, body];
   const skin = new LampSkin(sources, zEnd, front ? 1 : -1, `${style.id} ${which} lamp${mirror ? " (left)" : ""}`);
-  const built = buildShape(shape, skin, zEnd, (geo, t, glows) => (bumper ? bumperTone(geo, t, kind) : lampTone(geo, t, kind, style.lamps.bulb, glows)));
+  const lift = bumper ? bandLift(shape, style.bumpers[front ? "front" : "rear"]) : 0;
+  const built = buildShape(shape, skin, zEnd, (geo, t, glows) => (bumper ? bumperTone(geo, t, kind) : lampTone(geo, t, kind, style.lamps.bulb, glows)), lift);
   if (!BUILT.has(style)) BUILT.set(style, new Map());
   BUILT.get(style)!.set(id, built);
   return built;
