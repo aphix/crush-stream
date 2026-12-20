@@ -1416,15 +1416,49 @@ export function makeBumperGeometry(front: boolean, style: BodyStyle, rows?: read
   }
   if (rows) liftAlongNormals(geo, proud);
   ensureOutwardNormals(geo);
-  return splitCreases(geo, CREASE_DEGREES.bumper);
+  const shaped = splitCreases(geo, CREASE_DEGREES.bumper);
+  return rows ? dropClosingQuads(shaped) : shaped;
 }
 
-/** `geo` (a plain-wrap inlay's open band) moved `proud` (m) out along its own smooth normals once it is shaped: a 2D offset taken on the section stood 1.2 to 2.0 mm off the face where the wrap leans, inside the z-fight band. */
+/** `geo` (a plain-wrap inlay's loft, creases split: its index order is the loft's) without its closing quads, each slice's last row back to its first: the inlay's back, buried in the bumper and drawn for nothing. */
+function dropClosingQuads(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  const { ring, slices } = geo.userData.loft as { ring: number; slices: number };
+  const index = geo.getIndex()!.array;
+  const kept: number[] = [];
+  for (let k = 0; k < index.length; k++) {
+    const quad = Math.floor(k / 6);
+    if (quad < (slices - 1) * ring && quad % ring === ring - 1) continue;
+    kept.push(index[k]!);
+  }
+  geo.setIndex(kept);
+  return geo;
+}
+
+/**
+ * `geo` (a plain-wrap inlay's loft) moved `proud` (m) out along the smooth normals of its open band once it is shaped: a 2D offset taken on the section stood 1.2 to 2.0 mm off the face where the wrap leans, inside the z-fight band.
+ * The loft's closing quad (its last row back to its first) is the inlay's buried back: counted, it leant the band's top and bottom rows into the face. An end cap's ring moves with the band's end ring it copies.
+ */
 function liftAlongNormals(geo: THREE.BufferGeometry, proud: number): void {
   ensureOutwardNormals(geo);
+  const { ring, slices } = geo.userData.loft as { ring: number; slices: number };
+  const index = geo.getIndex()!.array;
   const pos = geo.getAttribute("position") as THREE.BufferAttribute;
-  const normal = geo.getAttribute("normal") as THREE.BufferAttribute;
-  for (let i = 0; i < pos.count; i++) pos.setXYZ(i, pos.getX(i) + normal.getX(i) * proud, pos.getY(i) + normal.getY(i) * proud, pos.getZ(i) + normal.getZ(i) * proud);
+  // `loftFromRings` lays quad (slice s, row i) at index (s * ring + i) * 6; the band's are the rows' first `ring - 1`, the last (i = ring - 1) closes the loop.
+  const band: number[] = [];
+  for (let s = 0; s < slices - 1; s++) for (let k = s * ring * 6; k < (s * ring + ring - 1) * 6; k++) band.push(index[k]!);
+  const open = new THREE.BufferGeometry();
+  open.setAttribute("position", pos);
+  open.setIndex(band);
+  open.computeVertexNormals();
+  const normal = open.getAttribute("normal") as THREE.BufferAttribute;
+  const key = (i: number): string => `${pos.getX(i)},${pos.getY(i)},${pos.getZ(i)}`;
+  const bandAt = new Map<string, number>();
+  for (let i = 0; i < ring * slices; i++) bandAt.set(key(i), i);
+  const from = Array.from({ length: pos.count }, (_, i) => (i < ring * slices ? i : (bandAt.get(key(i)) ?? -1)));
+  for (let i = 0; i < pos.count; i++) {
+    const j = from[i]!;
+    if (j >= 0) pos.setXYZ(i, pos.getX(i) + normal.getX(j) * proud, pos.getY(i) + normal.getY(j) * proud, pos.getZ(i) + normal.getZ(j) * proud);
+  }
 }
 
 /**
