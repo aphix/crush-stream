@@ -849,6 +849,9 @@ class RibbonSurface {
   }
 }
 
+/** Two cuts of a span closer than this (m) are one place: the quad between them would have no length. */
+const SAME_CUT_M = 1e-6;
+
 /**
  * Flat strip from arc length s0 to s1 on a ribbon; laterals l0 < l1 are measured from `edge` × the
  * half width (0 = centreline). Broken wherever the ribbon creases, so every piece lies on it; its
@@ -857,7 +860,10 @@ class RibbonSurface {
 function addSpan(m: Mesher, rs: RibbonSurface, s0: number, s1: number, l0: number, l1: number, edge: number, lift: number, hex: number): void {
   let pa = -1;
   let pb = -1;
+  let cutAt = -Infinity;
   for (const s of [s0, ...rs.cuts(s0, s1, [l0, l1], edge), s1]) {
+    if (s - cutAt < SAME_CUT_M) continue;
+    cutAt = s;
     const a = rs.vertex(m, s, l0, edge, lift, hex);
     const b = rs.vertex(m, s, l1, edge, lift, hex);
     if (pa >= 0) m.quad(pa, pb, a, b);

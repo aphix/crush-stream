@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { must } from "../kernel/must.test-util.ts";
 import { LAYOUT } from "../world/openworld/openworld-constants.ts";
 import { openWorldCourse } from "../world/openworld/openworld-course.ts";
 import { fixtureLots } from "../world/openworld/openworld-lots.test-util.ts";
+import { parseTrack } from "../world/track-schema.ts";
 import { sections } from "../world/track-sections.ts";
 import { Track } from "../world/track.ts";
+import { TRACKS } from "../world/tracks/index.ts";
+import { edgeCensus, soupOf } from "./mesh-census.test-util.ts";
 import { buildGroundLayers } from "./track-ground.ts";
 import { RoadIndex, type Mesher } from "./track-mesh.ts";
 
@@ -22,6 +26,22 @@ function coloursOf(mesher: Mesher): number {
   for (let vertex = 0; vertex < mesher.col.length; vertex += 3) seen.add(`${mesher.col[vertex]},${mesher.col[vertex + 1]},${mesher.col[vertex + 2]}`);
   return seen.size;
 }
+
+describe("given figure-8, whose loop crosses itself and kerbs its corners", () => {
+  const figureEight = TRACKS.find((json) => parseTrack(json).id === "figure-8");
+  must(figureEight, "the race menu lists figure-8");
+  const track = new Track(figureEight);
+  const paths = track.paths();
+  const layers = buildGroundLayers(track, track.ground(), new RoadIndex(paths), paths, paths.map((path) => sections(path, 0)));
+
+  for (const kind of ["kerb", "marking"] as const) {
+    it(`when its ${kind}s are built, then no triangle of them has no area: two cuts at one place made a strip of no length`, () => {
+      const census = edgeCensus(soupOf(layers.filter((layer) => layer.kind === kind).map((layer) => layer.m.geometry(false))));
+      expect(census.tris, `${kind} triangles`).toBeGreaterThan(300);
+      expect(census.degenerate, `${kind} triangles of no area`).toBe(0);
+    });
+  }
+});
 
 describe("given a street course with tight corners on its loop", () => {
   const withMarks = layersOf(true);

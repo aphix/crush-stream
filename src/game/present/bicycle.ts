@@ -19,11 +19,11 @@ const COLOUR = { frame: 0xb3322b, tyre: 0x1a1a1a, steel: 0x7a8086, saddle: 0x222
 /** The tube the handlebar is: its grips' colour is not the frame's. */
 const HANDLEBAR = "handlebar";
 
-/** A tyre's tube is this many sides round and this many segments about: a ring that reads round at street level in 128 triangles. */
+/** A tyre's tube is this many sides round and this many segments about: a ring that reads round at street level in 112 triangles. */
 const TYRE_SIDES = 4;
-const TYRE_SEGMENTS = 16;
-/** A frame tube is a five-sided rod. */
-const ROD_SIDES = 5;
+const TYRE_SEGMENTS = 14;
+/** A frame tube is a closed square bar this many tube radii across (its section a five-sided rod's, to 5 %): 12 triangles with both ends shut, where an open five-sided rod's ends were holes. */
+const ROD_ACROSS_PER_RADIUS = 1.5;
 /** The chainring's sides, and its radius and thickness (m). */
 const RING_SIDES = 12;
 const RING = { radius: 0.08, halfWidth: 0.01 } as const;
@@ -64,11 +64,12 @@ const BIKE_RODS: readonly Rod[] = [
   { name: "seat post", from: JOINT.seat, to: POST_TOP, tubeRadius: 0.014 },
 ];
 
-/** An open five-sided rod of `radius` from `from` to `to`. */
+/** A closed square bar for `rod` from its `from` to its `to`. */
 function rodGeometry({ from, to, tubeRadius }: Rod): THREE.BufferGeometry {
   const start = new THREE.Vector3(...from);
   const end = new THREE.Vector3(...to);
-  const geometry = new THREE.CylinderGeometry(tubeRadius, tubeRadius, start.distanceTo(end), ROD_SIDES, 1, true);
+  const across = tubeRadius * ROD_ACROSS_PER_RADIUS;
+  const geometry = new THREE.BoxGeometry(across, start.distanceTo(end), across);
   geometry.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), end.clone().sub(start).normalize()));
   return geometry.translate((start.x + end.x) / 2, (start.y + end.y) / 2, (start.z + end.z) / 2);
 }

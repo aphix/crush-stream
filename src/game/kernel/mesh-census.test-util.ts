@@ -17,7 +17,7 @@ function edgeKey(from: number, to: number, vertices: number): number {
 }
 
 /** Each vertex's welded id: the lowest vertex of its position at `tolerance` (m), so duplicated seam vertices count once. */
-function weldIds(position: ArrayLike<number>, tolerance: number): Int32Array {
+export function weldIds(position: ArrayLike<number>, tolerance: number): Int32Array {
   const count = position.length / 3;
   const ids = new Int32Array(count);
   const first = new Map<string, number>();

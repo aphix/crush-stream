@@ -43,6 +43,8 @@ const HIP_TOP = 0.92;
 const HIP_BOTTOM = 0.76;
 const CROTCH_LIFT = 0.06;
 const CROTCH_WIDTH = 0.1;
+/** The thigh's weight at height `y` (m) and distance `out` (m) from the centre line: the body's blend from the torso into the thigh, which a garment hung over the hips follows too. */
+export const hipShare = (y: number, out: number): number => smooth(HIP_TOP, HIP_BOTTOM, y + CROTCH_LIFT * (1 - smooth(0, CROTCH_WIDTH, out)));
 /** The knee's blend half width (m): the shin's weight climbs across it. */
 export const KNEE_HALF_BAND = 0.05;
 /** The ankle's blend half width (m): the shoe's weight climbs across it; the trouser hem over the shoe rides it. */
@@ -237,7 +239,7 @@ function fitBody(raw: Float32Array, width = 1): Fit {
     const shoulder = smooth(SHOULDER_ALONG_FROM, SHOULDER_ALONG_TO, offset.dot(upperAxis)) * smooth(SHOULDER_ACROSS_FROM, SHOULDER_ACROSS_TO, offset.dot(underNormal));
     const elbow = shoulder * smooth(-ELBOW_HALF_BAND, ELBOW_HALF_BAND, offset.copy(point).sub(arm.elbow).dot(elbowAxis));
     const wrist = shoulder * smooth(-WRIST_HALF_BAND, WRIST_HALF_BAND, offset.copy(point).sub(arm.wrist).dot(wristAxis));
-    const hip = smooth(HIP_TOP, HIP_BOTTOM, y + CROTCH_LIFT * (1 - smooth(0, CROTCH_WIDTH, out)));
+    const hip = hipShare(y, out);
     swing(arm.wrist, wristTurn, wrist);
     swing(arm.elbow, elbowTurn, elbow);
     swing(arm.shoulder, shoulderTurn, shoulder);

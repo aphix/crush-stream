@@ -361,8 +361,9 @@ const BENDS: readonly Bend[] = [
 
 /**
  * An edge's posed length over its standing length, with the bones it rides: the set of bones of nonzero weight over both ends
- * (one bone: rigid; two: a joint's band), `t`, its length in the T-pose the weights were weighed on (0 on the wear, which is
- * rigid) and `dw`, how far the child bone's weight differs across it. `snap` rounds every weight to its nearest bone.
+ * (one bone: rigid; two: a joint's band), `t`, its length in the T-pose the weights were weighed on (on the wear, whose hip-hung
+ * pieces blend from the torso to the thigh on their own hung shape: its standing length) and `dw`, how far the child bone's weight
+ * differs across it. `snap` rounds every weight to its nearest bone.
  */
 type Stretch = { bones: number[]; ratio: number; extra: number; reach: number; t: number; dw: number };
 
@@ -390,7 +391,7 @@ function stretches(mesh: DummyMesh, snap: boolean): Stretch[] {
       const joint = JOINTS.find((j) => bones.length === 2 && j[0] === bones[0] && j[1] === bones[1]);
       const reach = joint ? Math.max(...ij.map((i) => standing[0]!.fromBufferAttribute(pos, i).distanceTo(new THREE.Vector3(joint[2], joint[3], joint[4])))) : 0;
       const [i, j] = ij;
-      const t0 = i < BODY_VERTICES && j < BODY_VERTICES ? Math.hypot(tpose[i * 3]! - tpose[j * 3]!, tpose[i * 3 + 1]! - tpose[j * 3 + 1]!, tpose[i * 3 + 2]! - tpose[j * 3 + 2]!) : 0;
+      const t0 = i < BODY_VERTICES && j < BODY_VERTICES ? Math.hypot(tpose[i * 3]! - tpose[j * 3]!, tpose[i * 3 + 1]! - tpose[j * 3 + 1]!, tpose[i * 3 + 2]! - tpose[j * 3 + 2]!) : length;
       const onChild = (k: number) => {
         const w = snap ? Math.round(skin.getZ(k)) : skin.getZ(k);
         return (skin.getX(k) === bones[1] ? 1 - w : 0) + (skin.getY(k) === bones[1] ? w : 0);

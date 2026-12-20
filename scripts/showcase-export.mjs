@@ -3,24 +3,26 @@
  * `manifest.json` (kind, group, triangles, bounds):
  *   - every placed prefab once per look (a tree per species, a building per facade style), from the gallery's and the far block's placements;
  *   - every car style as built, opened and stripped, whole, and as built per part (body, hood, trunk, doors, bumpers, glass, trim parts), with each lamp unit and wheel design;
- *   - every look a person wears, hung on the CPU as the vertex shader hangs it, standing; the seated and street bodies and the far figure;
+ *   - every look a person wears, hung on the CPU as the vertex shader hangs it, standing; each look also posed as the game draws it (`POSED`: both stride extremes of a run, sat, kneeling,
+ *     aiming, and as a seated driver), its hung rest point skinned through the part poses; the seated and street bodies and the far figure;
  *   - the rest of the set as `ShowcaseArt` builds it (facade kit, shop signs, traffic lights, guns, each enterable building's rooms streamed in), one instance a kind.
  * With `--sculta <binary>` each kind is inspected (`<kind>.inspect.json`) and rendered from `<kind>.z.obj` (the same shape, z up): `<kind>.quad.png`, `.iso.png` and 8 azimuths at
- * 2 elevations through `--camera`; `index.md` lists them.
+ * 2 elevations (a posed person: 4 azimuths at 1) through `--camera`; `index.md` lists them.
  *
- *   node --disable-warning=ExperimentalWarning --import ./scripts/test-setup.mjs scripts/showcase-export.mjs [--out .bench/showcase-export] [--only tree,car-sedan] [--root <checkout>] [--sculta <binary>] [--size 384]
+ *   node --disable-warning=ExperimentalWarning --import ./scripts/test-setup.mjs scripts/showcase-export.mjs [--out .bench/showcase-export] [--only tree,car-sedan] [--poses run-a,sit] [--root <checkout>] [--sculta <binary>] [--size 384]
  *
- * Not exported: a person mid-stride (the stride is posed per part in the vertex shader; the hung rest shape is what the CPU has), sprites and lines.
+ * Before it writes a posed person it proves the pose path against the hung export: every look posed at rest must equal the hung positions vertex for vertex (`restProofMm`), else it throws.
+ * Not exported: sprites and lines.
  */
 import { execFile } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs, promisify } from "node:util";
 
 const run = promisify(execFile);
-const { values } = parseArgs({ options: { out: { type: "string", default: ".bench/showcase-export" }, only: { type: "string" }, root: { type: "string", default: "." }, sculta: { type: "string" }, size: { type: "string", default: "384" } } });
+const { values } = parseArgs({ options: { out: { type: "string", default: ".bench/showcase-export" }, only: { type: "string" }, poses: { type: "string" }, root: { type: "string", default: "." }, sculta: { type: "string" }, size: { type: "string", default: "384" } } });
 const root = resolve(values.root);
 const out = resolve(values.out);
 const only = values.only?.split(",") ?? null;
@@ -41,6 +43,7 @@ const { DummyMesh } = await from("src/game/present/ragdoll-mesh.ts");
 const { dummyGeometry, seatedGeometry, streetGeometry } = await from("src/game/present/dummy-skin.ts");
 const { civilianFigureGeometry } = await from("src/game/present/civilian-figure.ts");
 const { FLAGS_AT } = await from("src/game/present/dummy-rig.ts");
+const { figureIn, posedOf } = await from("src/game/present/dummy-posed.test-util.ts");
 const { CAR_STYLE_IDS, CAR_STYLES } = await from("src/game/vehicle/car-variants.ts");
 const { makeWheelGeometry, WHEEL_DESIGNS } = await from("src/game/vehicle/car-materials.ts");
 const { drawnLamp } = await from("src/game/vehicle/part-variants.ts");
@@ -50,6 +53,15 @@ const ROOM_FRAMES = 150;
 const AZIMUTHS = 8;
 const ELEVATIONS = [0.25, 0.9];
 const LAMP_SLOTS = ["head", "tail", "hood", "boot"];
+/** The poses each look is exported in (`dummy-posed.test-util.ts`, `--poses a,b` for others): the run's two stride extremes (the widest the legs go; the census also reads the walk's), sat, kneeling (the deepest squat the game draws), aiming, and seated at the wheel. */
+const POSED = values.poses?.split(",") ?? ["run-a", "run-b", "sit", "kneel", "aim", "driver"];
+/** A posed look is rendered from one ring of cameras, this many round at this elevation (rad): the bends show from the side. */
+const POSED_AZIMUTHS = 4;
+const POSED_ELEVATIONS = [0.45];
+/** A pose at rest must land on the hung export within this (m): a micrometre, float32's own rounding. */
+const REST_PROOF_M = 1e-6;
+const elevationsOf = (group) => (group === "person-posed" ? POSED_ELEVATIONS : ELEVATIONS);
+const azimuthsOf = (group) => (group === "person-posed" ? POSED_AZIMUTHS : AZIMUTHS);
 const CAR_POSES = [
   ["built", null],
   ["open", "open"],
@@ -106,6 +118,24 @@ for (const look of LOOKS) {
   file("person", `person-${look.name}`, indexed(drawnPositions(near, row), drawnTriangles(near, row[FLAGS_AT * 4])));
 }
 for (const [name, geometry] of [["person-seated-all-looks", seatedGeometry()], ["person-street-all-looks", streetGeometry()], ["person-far-figure", civilianFigureGeometry()]]) file("person", name, trianglesOf(geometry, SAME));
+const poseBegan = performance.now();
+let restProofM = 0;
+for (const look of LOOKS) {
+  const row = rowOf(look);
+  const hung = drawnPositions(near, row);
+  const hungIndex = drawnTriangles(near, row[FLAGS_AT * 4]);
+  const rest = posedOf(figureIn("rest", look.cop, look.look));
+  if (rest.index.length !== hungIndex.length || rest.index.some((corner, at) => corner !== hungIndex[at])) throw new Error(`${look.name}: posed at rest draws other triangles than the hung export`);
+  for (let v = 0; v < rest.drawn.length; v++) {
+    if (rest.drawn[v] === 1) for (let axis = 0; axis < 3; axis++) restProofM = Math.max(restProofM, Math.abs(rest.position[v * 3 + axis] - hung[v * 3 + axis]));
+  }
+  if (restProofM > REST_PROOF_M) throw new Error(`${look.name}: posed at rest is ${restProofM} m from the hung export`);
+  for (const pose of POSED) {
+    const posed = posedOf(figureIn(pose, look.cop, look.look));
+    file("person-posed", `person-${look.name}-${pose}`, indexed(posed.position, posed.index));
+  }
+}
+const posedMs = performance.now() - poseBegan;
 
 // The rest of the set as it is built: one instance of each named mesh that is not a prefab's or a shader-posed body.
 const art = new ShowcaseArt();
@@ -185,7 +215,7 @@ writeManifest();
 const written = performance.now();
 
 /** `kind` inspected and rendered by Sculta: the quad and iso views, then a ring of cameras about its bounds (in Sculta's z-up frame). */
-async function capture({ kind, min, max }) {
+async function capture({ kind, group, min, max }) {
   const options = { cwd: out, maxBuffer: 1 << 28 };
   const inspected = await run(values.sculta, ["inspect", "--json", `${kind}.z.obj`], options);
   writeFileSync(join(out, `${kind}.inspect.json`), inspected.stdout);
@@ -195,9 +225,9 @@ async function capture({ kind, min, max }) {
   for (const view of ["quad", "iso"]) await render(["--view", view, "--size", values.size], `${kind}.${view}.png`);
   const target = [(min[0] + max[0]) / 2, -(min[2] + max[2]) / 2, (min[1] + max[1]) / 2];
   const reach = Math.max(0.2, Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2) * 2.6;
-  for (const [row, elevation] of ELEVATIONS.entries()) {
-    for (let turn = 0; turn < AZIMUTHS; turn++) {
-      const azimuth = (turn * 2 * Math.PI) / AZIMUTHS;
+  for (const [row, elevation] of elevationsOf(group).entries()) {
+    for (let turn = 0; turn < azimuthsOf(group); turn++) {
+      const azimuth = (turn * 2 * Math.PI) / azimuthsOf(group);
       const eye = [target[0] + Math.sin(azimuth) * Math.cos(elevation) * reach, target[1] - Math.cos(azimuth) * Math.cos(elevation) * reach, target[2] + Math.sin(elevation) * reach];
       const camera = join(out, `${kind}.cam.json`);
       writeFileSync(camera, JSON.stringify({ eye, target, up: [0, 0, 1], width: Number(values.size), height: Number(values.size), fov_y_degrees: 45 }));
@@ -220,12 +250,17 @@ if (values.sculta !== undefined) {
   };
   await Promise.all(Array.from({ length: cpus().length }, worker));
   writeManifest();
-  const ring = (kind) => ELEVATIONS.map((_, row) => Array.from({ length: AZIMUTHS }, (__, turn) => `[${row}.${turn}](${kind}.e${row}a${turn}.png)`).join(" ")).join(" · ");
-  const line = ({ kind, group, triangles, error }) => (error !== undefined ? `| ${kind} | ${group} | ${triangles} | [obj](${kind}.obj) | not captured: ${error.replaceAll("|", "/")} | | |` : `| ${kind} | ${group} | ${triangles} | [obj](${kind}.obj) · [inspect](${kind}.inspect.json) | ![](${kind}.quad.png) | ![](${kind}.iso.png) | ${ring(kind)} |`);
+  const ring = ({ kind, group }) => elevationsOf(group).map((_, row) => Array.from({ length: azimuthsOf(group) }, (__, turn) => `[${row}.${turn}](${kind}.e${row}a${turn}.png)`).join(" ")).join(" · ");
+  const line = ({ kind, group, triangles, error }) => (error !== undefined ? `| ${kind} | ${group} | ${triangles} | [obj](${kind}.obj) | not captured: ${error.replaceAll("|", "/")} | | |` : `| ${kind} | ${group} | ${triangles} | [obj](${kind}.obj) · [inspect](${kind}.inspect.json) | ![](${kind}.quad.png) | ![](${kind}.iso.png) | ${ring({ kind, group })} |`);
   writeFileSync(join(out, "index.md"), `# Showcase export\n\n| Kind | Group | Triangles | Files | Quad | Iso | Ring (elevation.azimuth) |\n|---|---|---|---|---|---|---|\n${manifest.map(line).join("\n")}\n`);
 }
 const ms = (a, b) => Math.round(b - a);
+/** This process's own peak resident set (MB): `VmHWM`, since `maxRSS` is inherited from whatever process spawned this one and can read several times too high. */
+function peakRssMb() {
+  const hwm = /VmHWM:\s+(\d+) kB/.exec(readFileSync("/proc/self/status", "utf8"));
+  return Math.round((hwm === null ? process.resourceUsage().maxRSS : Number(hwm[1])) / 1024);
+}
 const groups = {};
 for (const entry of manifest) groups[entry.group] = (groups[entry.group] ?? 0) + 1;
-console.log(JSON.stringify({ out, kinds: manifest.length, groups, refused: manifest.filter((entry) => entry.error !== undefined).map((entry) => `${entry.kind}: ${entry.error}`), triangles: manifest.reduce((sum, entry) => sum + entry.triangles, 0), buildMs: ms(began, built), writeMs: ms(built, written), captureMs: ms(written, performance.now()), peakRssMb: Math.round(process.resourceUsage().maxRSS / 1024) }));
+console.log(JSON.stringify({ out, kinds: manifest.length, groups, refused: manifest.filter((entry) => entry.error !== undefined).map((entry) => `${entry.kind}: ${entry.error}`), triangles: manifest.reduce((sum, entry) => sum + entry.triangles, 0), buildMs: ms(began, built), posedMs: Math.round(posedMs), restProofMm: +(restProofM * 1000).toFixed(6), writeMs: ms(built, written), captureMs: ms(written, performance.now()), peakRssMb: peakRssMb() }));
 process.exit(0);
