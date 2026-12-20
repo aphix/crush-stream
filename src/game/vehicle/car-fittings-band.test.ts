@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { withFrontBand, withRearFittings } from "./car-fittings-mesh.ts";
 import { makeBumperGeometry } from "./car-mesh.ts";
-import { CAR_STYLES } from "./car-variants.ts";
+import { CAR_STYLE_IDS, CAR_STYLES } from "./car-variants.ts";
 import { FITTING_ATTRIBUTE, FITTING_TONE } from "./constants.ts";
 
 /** A band inlay (the black strip over a fascia's rows) stands at least this far (m) out of the fascia under it over most of its area: closer, it z-fights the face at a distance. Its edge rows meet the fascia's curve, so the median vertex is measured. */
@@ -10,14 +10,13 @@ const BAND_STANDOFF_MIN_M = 0.0025;
 /** A black vertex whose ray back into the bumper meets it within this far (m) is an inlay over the fascia; farther is an exhaust throat or the hitch. */
 const INLAY_REACH_M = 0.01;
 
-/** The bumpers that carry a band: [style, front]. */
-const BANDED = [
-  ["sedan", false],
-  ["pickup", true],
-  ["pickup", false],
-] as const;
+/** The bumpers that carry a band, every style's: [style, front]. */
+const BANDED = CAR_STYLE_IDS.flatMap((id) => ([true, false] as const).filter((front) => CAR_STYLES[id].bumpers[front ? "front" : "rear"].band !== undefined).map((front) => [id, front] as const));
 
 describe("given a bumper whose fascia carries a black band inlay", () => {
+  it("when the styles' bumpers are listed, then the sedan's, hatchback's, wagon's and pickup's carry bands: six in all", () => {
+    expect(BANDED.length, "banded bumpers").toBe(6);
+  });
   for (const [id, front] of BANDED) {
     it(`when the ${id}'s ${front ? "front" : "rear"} inlay is measured against the fascia under it, then the median inlay vertex stands at least 2.5 mm out of it`, () => {
       const style = CAR_STYLES[id];

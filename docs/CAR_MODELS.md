@@ -495,7 +495,7 @@ the same region on the other cars, not against a fixed bar.
   - Each place gives its `region` and the parts involved.
 - `zfight`: triangles of any parts (the same part too) facing within 4° and within 2 mm of one plane, overlapping. Each place
   gives `areaCm2` of overlap and `sepMm`. 2 mm fights at chase range, so a lamp unit or grille set 1–2 mm proud of the body
-  shows up here.
+  shows up here. A lamp's lens, cells and strips stand 2.5 mm over one another for that reason (`LAMP_SHAPE`), and a bumper lamp that lies wholly over a band's inlay (`bandLift`) stands the inlay's 3 mm further out.
 - `suggest` lines carry a fix only where it is certain, labelled `"confidence":"high"` with the reading they fix. For now they
   cover z-fighting between one detail (lamp unit, grille, tail trim, wipers, mirror) and one panel:
   - Two surfaces in one place (under 0.05 mm apart): `push out` the detail by `mm` along `along`.

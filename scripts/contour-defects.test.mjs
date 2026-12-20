@@ -1,5 +1,9 @@
-import { describe, expect, it } from "vitest";
-import { area, clipPoly } from "./contour-defects.mjs";
+import { beforeAll, describe, expect, it } from "vitest";
+import { area, clipPoly, defectsOf } from "./contour-defects.mjs";
+import { K, boxOf, dropBoxes, smallFittings, surfaceOf } from "./contour-core.mjs";
+import { CarStage } from "./trace-core.mjs";
+
+const NEUTRAL_PAINT = 0xa4a8ae;
 
 describe("given a triangle that shares an edge's line with the polygon clipping it", () => {
   const clip = [[0.39, 0.986], [0.042, 0.062], [1.14, 0.176]];
@@ -10,5 +14,56 @@ describe("given a triangle that shares an edge's line with the polygon clipping 
     expect(Number.isFinite(overlap), `overlap ${overlap}`).toBe(true);
     expect(overlap, "overlap (m²)").toBeCloseTo(area(poly), 9);
     expect(area(poly), "the triangle's area (m²), so the overlap is not trivially zero").toBeGreaterThan(0.02);
+  });
+});
+
+/** Each style's z-fighting places as the harness reads them on the drawn car, no renderer. */
+const zfightPlaces = {};
+
+describe("given each style's drawn exterior measured by the contour harness", () => {
+  beforeAll(async () => {
+    const game = (path) => import(`../src/game/${path}`);
+    const { stubBrowser } = await game("engine/engine-headless.test-util.ts");
+    stubBrowser();
+    await (await game("deform/skin-kernel.test-util.ts")).loadSkinKernelForTest();
+    const [car, variants, classes, wheels, lamps, parts, partGeometry] = await Promise.all([
+      game("vehicle/car.ts"),
+      game("vehicle/car-variants.ts"),
+      game("vehicle/vehicle-classes.ts"),
+      game("vehicle/wheel-batch.ts"),
+      game("vehicle/lamp-lights.ts"),
+      game("vehicle/part-batch.ts"),
+      game("vehicle/part-geometry.ts"),
+    ]);
+    const stage = new CarStage({ DeformableCar: car.DeformableCar, CAR_STYLES: variants.CAR_STYLES, CLASSES: classes.CLASSES, STYLE_CLASS: classes.STYLE_CLASS, assignClass: classes.assignClass, WheelBatch: wheels.WheelBatch, LampBatch: lamps.LampBatch, PartBatch: parts.PartBatch, PART_KIND: partGeometry.PART_KIND }, NEUTRAL_PAINT);
+    for (const id of variants.CAR_STYLE_IDS) {
+      stage.build(id, classes.STYLE_CLASS[id]);
+      const whole = surfaceOf(stage.car);
+      const rearBumper = boxOf(whole, [K.bumper], -1, true);
+      const lift = classes.CLASSES[classes.STYLE_CLASS[id]].lift;
+      const belt = boxOf(dropBoxes(whole, smallFittings(stage.car.style, rearBumper, lift)), [K.side]).min.y;
+      zfightPlaces[id] = defectsOf(stage, stage.car.style, lift, rearBumper, belt, null).zfight;
+    }
+  });
+
+  it("when every style's z-fighting places are listed, then none is a rear bumper over its tail trim", () => {
+    const found = [];
+    for (const [id, places] of Object.entries(zfightPlaces)) for (const place of places) if (place.parts.includes("rear bumper") && place.parts.includes("tailTrim")) found.push(`${id}: ${place.areaCm2} cm² at ${place.at}`);
+    expect(Object.keys(zfightPlaces).length, "styles measured").toBe(7);
+    expect(Object.values(zfightPlaces).flat().length, "places the harness found on them").toBeGreaterThan(20);
+    expect(found, "rear bumper + tail trim places").toHaveLength(0);
+  });
+
+  it("when the hatchback's and coupe's lamps are measured, then no lamp stacks its lens, cells and strips within 2 mm of one another over 5 cm²", () => {
+    const lampOnly = (place) => place.parts.every((part) => part === "tailTrim" || part.startsWith("lamp unit"));
+    const found = [];
+    for (const id of ["hatchback", "coupe"]) {
+      for (const place of zfightPlaces[id]) {
+        // The high brake lamp's lens box sits inside its housing box, buried where the harness still counts it.
+        if (lampOnly(place) && place.areaCm2 > 5 && place.region !== "roof rear / rear glass") found.push(`${id}: ${place.parts.join(" + ")} ${place.areaCm2} cm² at ${place.at}`);
+      }
+    }
+    expect(zfightPlaces.hatchback.length, "hatchback places, so the lists were read").toBeGreaterThan(5);
+    expect(found, "lamp places over 5 cm²").toHaveLength(0);
   });
 });

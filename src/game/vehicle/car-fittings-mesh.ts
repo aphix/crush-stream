@@ -49,7 +49,7 @@ const TIP = { length: 0.14, recess: 0.004, throat: 0.72, throatProud: 0.002, seg
 /** Tow-hitch receiver: `size` (m) square, `length` long, reaching `reach` (m) past the bumper face, its top `tuck` (m) up into the bumper. */
 const HITCH = { size: 0.06, length: 0.3, reach: 0.09, tuck: 0.01 } as const;
 /** A fascia band's inlay stands this far (m) out of the face: proud enough not to z-fight it (the contour harness flags 2 mm and under), thin enough to read as paint. */
-const BAND_PROUD = 0.003;
+export const BAND_PROUD = 0.003;
 /** Slack (m) when matching fascia rows to a band's heights: rows are authored on the band's edges. */
 const BAND_EPS = 1e-6;
 
