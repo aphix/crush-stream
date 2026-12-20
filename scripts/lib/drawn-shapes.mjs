@@ -5,8 +5,10 @@ import { COP_LOOK, GUARD_LOOK, VIP_LOOK, dressRow } from "../../src/game/present
 import { BUILD, CUTS_AT, FLAGS_AT, isDrawn, KINDS_ATTRIBUTE, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, ROW_TEXELS, ROLE, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE } from "../../src/game/present/dummy-rig.ts";
 import { OUTFIT } from "../../src/game/present/driver-look.ts";
 import { DeformableCar } from "../../src/game/vehicle/car.ts";
+import { LampBatch } from "../../src/game/vehicle/lamp-lights.ts";
 import { PART_KIND, PartSeat } from "../../src/game/vehicle/part-geometry.ts";
 import { assignClass, STYLE_CLASS } from "../../src/game/vehicle/vehicle-classes.ts";
+import { WheelBatch } from "../../src/game/vehicle/wheel-batch.ts";
 
 /** `geometry`'s triangles under `matrix` (9 numbers each), a mirrored matrix's winding turned back. */
 export function trianglesOf(geometry, matrix) {
@@ -25,8 +27,36 @@ export function trianglesOf(geometry, matrix) {
   return out;
 }
 
-/** One style's car, as built or in a showcase pose (`open`, `stripped`): every visible mesh and part seat under its group as { piece, geometry, matrix }, in the car's frame. */
-export function carPieces(id, pose = null) {
+/** The engine's wheel and lamp batches, one pair for every car this process builds (the lamp batch builds the whole fleet's variants once). */
+let seatBatches = null;
+const NO_SHADOW_PASS = { shadowMap: { render() {} } };
+
+/** The wheels and lamp units the engine's batches draw for `car`, as pieces in the car's frame: the batches' own seat matrices, never placed by hand. */
+function seatedPieces(car, inverse) {
+  seatBatches ??= { wheels: new WheelBatch(8, () => false), lamps: new LampBatch(16) };
+  const { wheels, lamps } = seatBatches;
+  wheels.sync([car], NO_SHADOW_PASS);
+  lamps.sync([car]);
+  const pieces = [];
+  const matrix = new THREE.Matrix4();
+  // The last wheel mesh is the shadow prism, drawn to the shadow pass alone.
+  for (const mesh of wheels.meshes.slice(0, -1)) {
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, matrix);
+      pieces.push({ piece: `wheel ${pieces.length + 1}`, geometry: mesh.geometry, matrix: new THREE.Matrix4().multiplyMatrices(inverse, matrix), seated: true });
+    }
+  }
+  for (let i = 0; i < lamps.draw.count; i++) {
+    pieces.push({ piece: `lamp unit ${i + 1}`, geometry: lamps.draw.variants[lamps.draw.variantAt(i)], matrix: new THREE.Matrix4().multiplyMatrices(inverse, lamps.draw.matrixAt(i, new THREE.Matrix4())), seated: true });
+  }
+  return pieces;
+}
+
+/**
+ * One style's car, as built or in a showcase pose (`open`, `stripped`): every visible mesh and part seat under its group as { piece, geometry, matrix }, in the car's frame.
+ * `seated`: also the wheels and lamp units the engine's batches draw for it (`seated: true` on each piece), where the player sees them.
+ */
+export function carPieces(id, pose = null, seated = false) {
   const car = new DeformableCar({ name: "census", body: 0xffffff, accent: 0x444444 }, new THREE.Scene(), null, id);
   assignClass(car, STYLE_CLASS[id]);
   if (pose !== null) car.showPose(pose);
@@ -51,6 +81,7 @@ export function carPieces(id, pose = null) {
     seen.set(base, nth);
     pieces.push({ piece: nth > 1 ? `${base} ${nth}` : base, geometry, matrix: new THREE.Matrix4().multiplyMatrices(inverse, o.matrixWorld) });
   });
+  if (seated) pieces.push(...seatedPieces(car, inverse));
   return pieces;
 }
 
