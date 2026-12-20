@@ -188,6 +188,12 @@ The port to three's `WebGPURenderer` (for `@pmndrs/upscaler`) is staged on `play
   (the world has none); it samples the detail map for every fragment and picks with a `select`, where the GLSL fetches only when the family has detail (same result, one more fetch on a family without).
 - **three 0.186 to 0.187:** three's own minimum roughness moved from 0.0525 to 0.045, which moves the highest specular highlights of the WebGL path slightly (a `headless-frame` diff against the 0.186 tree measures it).
 
+## Showcase export (no GL)
+
+`scripts/showcase-export.mjs` builds every distinct kind the showcase draws in node (no GL context): each prefab look, each car style whole in three poses and per part, each person's look hung on the CPU, the facade kit and the rooms. It writes one world-space `.obj` a kind with `manifest.json`; `--sculta <binary>` adds Sculta's inspect JSON, quad and iso views and a ring of 8 azimuths at 2 elevations per kind, and `index.md`. The car and people shapes come from `scripts/lib/drawn-shapes.mjs`, which the two mesh censuses share.
+Measured 2026-12-19 on this box (14 cores, load 4): 475 kinds, 1,334,818 triangles, 47 s wall in all (build 4.4 s, write 2.6 s, Sculta capture 39.8 s over 14 processes), peak RSS 801 MB, 460 MB on disk.
+Not exported: a person mid-stride (the stride is posed per part in the vertex shader). Facade styles share one building shape (the style is its material), so their renders differ only where the shell does.
+
 ## Mesh census (`scripts/mesh-census.mjs`)
 
 `node --disable-warning=ExperimentalWarning scripts/mesh-census.mjs [--style sedan] [--normals] [--obj <dir>]` builds every body style in node (no GL) and prints, per drawn piece, lamp unit and wheel: triangles, open and non-manifold edges, edges wound against each other, triangles of no area, and triangles whose winding opposes their normals.

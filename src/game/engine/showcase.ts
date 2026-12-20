@@ -124,8 +124,9 @@ export class Showcase {
     return true;
   }
 
-  /** One frame before the ragdoll world steps: a figure a thrown prop is about to reach steps into it; the figures away get up and walk home. */
+  /** One frame before the ragdoll world steps: a figure a thrown prop is about to reach steps into it; the figures away get up and walk home; the far block's rooms and doors follow the eye. */
   step(wallDt: number): void {
+    this.art.far.frame(this.camera.position.x, this.camera.position.z, wallDt);
     for (let figure = 0; figure < this.art.slots; figure++) {
       if (!this.walks.onSet(figure)) continue;
       this.art.markOf(figure, _mark).y += FIGURE_MIDDLE;
@@ -169,6 +170,11 @@ export class Showcase {
       };
     });
     return colliderSolids(solidsOf([], [...propColliders(SHOWCASE_PROPS), ...cars]), []);
+  }
+
+  /** Another scene is entered. */
+  leave(): void {
+    this.art.far.leave();
   }
 
   move(): void {}

@@ -7,7 +7,8 @@ import { PREFAB } from "../world/constants.ts";
 import { ASSET_FAMILIES, SCENERY_ASSETS } from "../world/scenery-assets/index.ts";
 import { assetPrefab, assetScale } from "../world/scenery-assets/pick.ts";
 import { FACADE, homeStyle, type FacadeStyle } from "./facades.ts";
-import { SHOWCASE_EYE, SHOWCASE_GALLERY, SHOWCASE_RADIUS, ShowcaseArt } from "./showcase-art.ts";
+import { SHOWCASE_EYE, SHOWCASE_GALLERY, SHOWCASE_PROPS, SHOWCASE_RADIUS, ShowcaseArt } from "./showcase-art.ts";
+import { showcaseFar } from "./showcase-far.ts";
 import { galleryStyleOf } from "./showcase-gallery-rows.ts";
 
 /** The prefabs that repeat in the game: the gallery shows each once (a building also once in each style that has no prefab of its own). */
@@ -17,7 +18,7 @@ const NON_UNIQUE: readonly string[] = [
   PREFAB.grandstand, PREFAB.fountain, PREFAB.building, PREFAB.stucco, PREFAB.bush, PREFAB.flowers, PREFAB.sidewalk,
   PREFAB.parkedSedan, PREFAB.parkedHatchback, PREFAB.parkedWagon, PREFAB.parkedCoupe, PREFAB.parkedPickup,
 ];
-/** One-of-a-kind landmarks, the two pools too big for the disc, the car parts the number keys throw (`THROWN_KINDS`), the figure-8's junkyard (its shells, Carhenge, crane), the plant's cooling tower and smokestack, and the generic asset kinds (one per way of drawing, the placement picks the sprite; the asset rows stand them): not gallery prefabs. */
+/** One-of-a-kind landmarks, the two pools too big for the disc, the car parts the number keys throw (`THROWN_KINDS`), the figure-8's junkyard (its shells, Carhenge, crane), the plant's cooling tower and smokestack, and the generic asset kinds (one per way of drawing, the placement picks the sprite; the asset rows stand them): not gallery prefabs. All but the asset kinds and the undrawn wall stand in the far block past the gallery (`showcaseFar`). */
 const EXCLUDED: readonly string[] = [
   PREFAB.obelisk, PREFAB.capitol, PREFAB.whiteHouse, PREFAB.lincoln, PREFAB.capitolPool, PREFAB.marble, PREFAB.monument,
   PREFAB.grantMemorial, PREFAB.peaceMonument, PREFAB.garfieldMonument, PREFAB.pool, PREFAB.basin,
@@ -97,6 +98,13 @@ describe("given the showcase prop gallery", () => {
   it("when its footprints are compared, then none overlap", () => {
     expect(boxes.length, "footprints compared").toBeGreaterThan(NON_UNIQUE.length);
     expect(touchingPairs(boxes).slice(0, 3).join(", "), "touching pairs").toBe("");
+  });
+});
+
+describe("given the showcase's whole set: the gallery, the props the number keys throw and the far block past them", () => {
+  it("when the catalog's prefabs are looked for, then every one stands somewhere in the set but the wall nothing is drawn for, so a kind added to the game and not to the showcase fails here", () => {
+    const standing = new Set([...SHOWCASE_PROPS, ...showcaseFar().placed].map((p) => p.prefab));
+    expect(PREFAB_IDS.filter((id) => !standing.has(id)).join(), "catalog prefabs standing nowhere in the showcase").toBe(PREFAB.invisibleWall);
   });
 });
 

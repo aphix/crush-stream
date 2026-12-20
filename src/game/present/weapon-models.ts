@@ -1,7 +1,10 @@
 import * as THREE from "three";
+import { MAT } from "../kernel/material-ids.ts";
+import { tagMaterial } from "../vehicle/material-class.ts";
 
 /** The firearms a person holds. */
-export type GunModelId = "pistol" | "shotgun" | "rifle" | "hook";
+export const GUN_MODEL_IDS = ["pistol", "shotgun", "rifle", "hook"] as const;
+export type GunModelId = (typeof GUN_MODEL_IDS)[number];
 
 /**
  * A held firearm: one faceted mesh with a colour per vertex, in the frame the hand guns are posed in (`HandGuns`, `People`): the origin is the grip (where the hand closes), the barrel runs down -y to the
@@ -170,6 +173,11 @@ function build(design: Design): GunModel {
   geometry.setAttribute("normal", new THREE.BufferAttribute(normal, 3));
   geometry.setAttribute("color", new THREE.BufferAttribute(color, 3));
   return { geometry, muzzle: [design.muzzle[0] - design.grip[0], design.muzzle[1] - design.grip[1]] };
+}
+
+/** The material a held firearm's vertex colours are drawn in: painted steel. */
+export function gunMaterial(): THREE.MeshStandardMaterial {
+  return tagMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.3 }), MAT.GUN_STEEL);
 }
 
 const built = new Map<GunModelId, GunModel>();

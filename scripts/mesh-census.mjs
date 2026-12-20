@@ -14,12 +14,10 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import * as THREE from "three";
 import { makeWheelGeometry, makeWheelGeometryFar, WHEEL_DESIGNS } from "../src/game/vehicle/car-materials.ts";
-import { DeformableCar } from "../src/game/vehicle/car.ts";
 import { CAR_STYLE_IDS, CAR_STYLES } from "../src/game/vehicle/car-variants.ts";
 import { PRIMER_ATTRIBUTE } from "../src/game/vehicle/constants.ts";
-import { PART_KIND, PartSeat } from "../src/game/vehicle/part-geometry.ts";
 import { drawnLamp } from "../src/game/vehicle/part-variants.ts";
-import { assignClass, STYLE_CLASS } from "../src/game/vehicle/vehicle-classes.ts";
+import { carPieces, trianglesOf } from "./lib/drawn-shapes.mjs";
 
 /** Positions nearer than this (m) are one vertex: a seam's two copies weld, a 1 mm shut line does not. */
 const WELD_M = 1e-4;
@@ -28,23 +26,6 @@ const OPPOSED_DOT = -0.2;
 const LAMP_SLOTS = ["head", "tail", "hood", "boot"];
 
 const { values } = parseArgs({ options: { style: { type: "string" }, normals: { type: "boolean" }, obj: { type: "string" } } });
-
-/** `geometry`'s triangles under `matrix` (9 numbers each), a mirrored matrix's winding turned back. */
-function trianglesOf(geometry, matrix) {
-  const position = geometry.getAttribute("position");
-  const index = geometry.index;
-  const corners = index ? index.count : position.count;
-  const order = matrix.determinant() < 0 ? [0, 2, 1] : [0, 1, 2];
-  const out = new Float64Array(corners * 3);
-  const v = new THREE.Vector3();
-  for (let t = 0; t + 2 < corners; t += 3) {
-    for (let c = 0; c < 3; c++) {
-      const at = t + order[c];
-      v.fromBufferAttribute(position, index ? index.getX(at) : at).applyMatrix4(matrix).toArray(out, (t + c) * 3);
-    }
-  }
-  return out;
-}
 
 function edgeCensus(tris) {
   const ids = new Map();
@@ -119,32 +100,6 @@ function report(style, piece, geometry, matrix, groups) {
   groups?.push({ piece, tris });
 }
 
-/** One style's car at rest: every visible mesh and part seat under its group, in the car's frame. */
-function carPieces(id, groups) {
-  const car = new DeformableCar({ name: "census", body: 0xffffff, accent: 0x444444 }, new THREE.Scene(), null, id);
-  assignClass(car, STYLE_CLASS[id]);
-  car.flushDeferredSkin();
-  car.updateSkin();
-  car.group.updateMatrixWorld(true);
-  const look = car.lookMeshes();
-  const names = new Map([[look.body, "body"], [look.hood, "hood"], [look.trunk, "trunk"]]);
-  for (const [i, door] of look.doors.entries()) names.set(door, `door${i}`);
-  for (const [i, bumper] of look.bumpers.entries()) names.set(bumper, `bumper${i}`);
-  for (const pane of car.glassPanes) names.set(pane.mesh, `glass ${pane.name}`);
-  const kinds = Object.fromEntries(Object.entries(PART_KIND).map(([name, kind]) => [kind, name]));
-  const inverse = car.group.matrixWorld.clone().invert();
-  const seen = new Map();
-  car.group.traverse((o) => {
-    const geometry = o instanceof PartSeat ? (o.showIf === null || o.showIf() ? o.drawn : null) : o instanceof THREE.Mesh ? o.geometry : null;
-    if (geometry === null) return;
-    for (let up = o; up; up = up.parent) if (up.name === "deform-rig" || !up.visible) return;
-    const base = names.get(o) ?? (o instanceof PartSeat ? `part ${kinds[o.kind]}` : "trim");
-    const nth = (seen.get(base) ?? 0) + 1;
-    seen.set(base, nth);
-    report(id, nth > 1 ? `${base} ${nth}` : base, geometry, new THREE.Matrix4().multiplyMatrices(inverse, o.matrixWorld), groups);
-  });
-}
-
 function writeObj(path, groups) {
   const lines = [];
   let base = 1;
@@ -161,7 +116,7 @@ const SAME = new THREE.Matrix4();
 if (values.obj) mkdirSync(values.obj, { recursive: true });
 for (const id of values.style ? [values.style] : CAR_STYLE_IDS) {
   const groups = values.obj ? [] : null;
-  carPieces(id, groups);
+  for (const { piece, geometry, matrix } of carPieces(id)) report(id, piece, geometry, matrix, groups);
   for (const slot of LAMP_SLOTS) for (const side of [1, -1]) report(id, `lamp ${slot} ${side > 0 ? "R" : "L"}`, drawnLamp(CAR_STYLES[id], slot, side).geometry, SAME, null);
   if (groups) writeObj(join(values.obj, `${id}.obj`), groups);
 }
