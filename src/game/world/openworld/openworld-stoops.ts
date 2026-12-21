@@ -49,8 +49,8 @@ export class Stoops {
     return this.doors[from] === 1 || this.doors[to] === 1;
   }
 
-  /** `feetY[at]` = the height of the stoop under (`xs[at]`, `zs[at]`): 0 off every stoop. */
-  liftFeet(xs: Float32Array, zs: Float32Array, feetY: Float32Array, at: number): void {
+  /** `feetY[at]` = the height of the stoop under (`xs[at]`, `zs[at]`): 0 off every stoop. A riser is climbed over `ease` m (the people's feet's `RISER_EASE`; an animal's paw, which has no ankle to ease with, asks for a hair of it: the tread under it). */
+  liftFeet(xs: Float32Array, zs: Float32Array, feetY: Float32Array, at: number, ease = RISER_EASE): void {
     const x = xs[at]!;
     const z = zs[at]!;
     const houses = this.cells.get(cellKey(Math.floor(x / CELL), Math.floor(z / CELL)));
@@ -62,10 +62,10 @@ export class Stoops {
       const dz = z - this.frontZ[house]!;
       const out = dx * this.cosYaw[house]! - dz * this.sinYaw[house]!;
       const across = dx * this.sinYaw[house]! + dz * this.cosYaw[house]! - DOOR.across;
-      if (Math.abs(across) > STOOP.width / 2 || out < -DOOR_DEPTH || out > STOOP.run + RISER_EASE / 2) continue;
+      if (Math.abs(across) > STOOP.width / 2 || out < -DOOR_DEPTH || out > STOOP.run + ease / 2) continue;
       let lift = 0;
       for (let riser = 0; riser < STOOP.steps; riser++) {
-        const climbed = Math.min(1, Math.max(0, (STOOP.run - riser * STOOP.tread + RISER_EASE / 2 - out) / RISER_EASE));
+        const climbed = Math.min(1, Math.max(0, (STOOP.run - riser * STOOP.tread + ease / 2 - out) / ease));
         lift += STOOP.rise * climbed * climbed * (3 - 2 * climbed);
       }
       feetY[at] = lift;

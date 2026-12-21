@@ -9,14 +9,14 @@ import { must } from "../kernel/must.test-util.ts";
 import { carLookOf } from "../vehicle/car-look-stack.ts";
 import { compileHooks } from "../vehicle/car-detail-map.test-util.ts";
 import { applyNodePatches } from "../vehicle/material-seam.ts";
-import { animalFigures, animalShapeOf } from "./animal-figure.ts";
+import { ANIMAL_GROUND, ANIMAL_LEG_ANGLE, ANIMAL_LEG_STRETCH, ANIMAL_LIFT, ANIMAL_SHAPES, animalFigures, animalFootOf, animalShapeOf } from "./animal-figure.ts";
 import { civilianFigures } from "./civilian-figure.ts";
 import { applyMarkMap, SkidMarks, type MarkRenderer } from "./engine-marks.ts";
 import { provideNodePatches } from "./node-patches.ts";
 import { DummyMesh } from "./ragdoll-mesh.ts";
 import { loadedRagdolls } from "./ragdoll-throws.test-util.ts";
 import { nodeFormOf } from "./shader-port.ts";
-import { buildShader, shaderRenderer, textureReads, uniformBuffers, vertexAttributes } from "./wgsl-build.test-util.ts";
+import { buildShader, litScene, shaderRenderer, textureReads, uniformBuffers, vertexAttributes } from "./wgsl-build.test-util.ts";
 
 stubBrowser();
 
@@ -127,7 +127,7 @@ describe("given the far civilians, the cats and dogs and the purses on the WebGP
     expect(vertexAttributes(buildShader(shaderRenderer(element()), mesh, node)), "attributes").toBe(11);
   });
 
-  it("when a cat's and a dog's node materials are built, then each poses its legs and body, they share one program key, and each reads its own shape; ten vertex attributes (the six of its geometry and the instance matrix)", () => {
+  it("when a cat's and a dog's node materials are built, then each poses its legs and body, they share one program key, and each reads its own shape; fourteen vertex attributes (the ten of its geometry, with the ground, lift, leg angles and leg stretches, and the instance matrix)", () => {
     const cats = animalFigures(SPECIES.cat, 16);
     const dogs = animalFigures(SPECIES.dog, 16);
     const node = patched(cats.mesh.material);
@@ -135,7 +135,16 @@ describe("given the far civilians, the cats and dogs and the purses on the WebGP
     expect([layers.positions, layers.normalLocals, layers.colours]).toEqual([1, 1, 1]);
     expect(cats.mesh.material.customProgramCacheKey(), "one program for both").toBe(dogs.mesh.material.customProgramCacheKey());
     expect(animalShapeOf(cats.mesh.material)!.z, "the cat's leg").not.toBe(animalShapeOf(dogs.mesh.material)!.z);
-    expect(vertexAttributes(buildShader(shaderRenderer(element()), cats.mesh, node)), "attributes").toBe(10);
+    expect(vertexAttributes(buildShader(shaderRenderer(element()), cats.mesh, node)), "attributes").toBe(14);
+  });
+
+  it("when a cat's lit node shader is built, then it reads each paw-ground, lift, leg-angle and leg-stretch attribute and the foot uniform, which holds the leg's half width", () => {
+    const { mesh } = animalFigures(SPECIES.cat, 16);
+    const renderer = shaderRenderer(element());
+    // Lit: an unlit build drops nodes nothing reads.
+    const { vertex } = buildShader(renderer, mesh, patched(mesh.material), litScene(renderer));
+    for (const name of [ANIMAL_GROUND, ANIMAL_LIFT, ANIMAL_LEG_ANGLE, ANIMAL_LEG_STRETCH]) expect(vertex, name).toContain(name);
+    expect(animalFootOf(mesh.material)!.x, "the foot uniform: the leg's half width").toBe(ANIMAL_SHAPES[SPECIES.cat]!.legHalf);
   });
 
   it("when a purse's node material is built, then a piece of another shape collapses before the instance matrix, the shadow pass carries the same collapse, and it reads thirteen vertex attributes (nine in the shadow pass): its geometry's four and the instance matrix, colour and scale", async () => {

@@ -104,6 +104,8 @@ type CrowdArt = {
 
 /** The crowd's cats and dogs: `update` once a frame after the crowd's step; `knocked` lays one run down where it was struck. */
 type AnimalDrawing = {
+  /** The stoops the animals' paws stand on beside the ground. */
+  stoops: Stoops | null;
   update(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number): void;
   knocked(strike: FigureStrike, look: number): void;
   dispose(): void;
@@ -1165,6 +1167,7 @@ export class OpenWorldDirector {
     const stooped = map.places.filter((place) => place.doorNode >= 0 && hasStoop(place));
     crowd.stoops = new Stoops(homeFrontages(stooped), Array.from(stooped, (place) => place.doorNode));
     if (this.art !== null) this.art.stoops = crowd.stoops;
+    if (this.animals !== null) this.animals.stoops = crowd.stoops;
     this.closedPlaces = new Uint8Array(crowd.state.index.placeCount);
     this.law = this.makeLaw(map, crowd, key & CROWD_SEED_MASK, gaze);
     this.medics = new OpenWorldMedics(gaze.follow(this.ports.makeArt(MEDICS.count), MEDICS.count));

@@ -7,6 +7,8 @@ import { carAtWalker, FRAME_SECONDS, newCrowd, shownResident } from "./civilian-
 import type { CivilianCrowd } from "./civilian-crowd.ts";
 import { chestMet, lookAtOf, LookRay } from "./civilian-look.ts";
 import { residentNameText } from "./civilian-mood.ts";
+import { DOOR, type Frontage, STOOP } from "../../world/openworld/openworld-facade-solids.ts";
+import { Stoops } from "../../world/openworld/openworld-stoops.ts";
 
 const map = buildFixtureMap();
 const CAR_SPEED = 14;
@@ -90,5 +92,22 @@ describe("given a host crowd with the bodega's dog", () => {
     expect(met(ray(0)), "a bullet, level through its body").toBe(dog);
     expect(lookAtOf(crowd.state, crowd.poses, 0, ray(OVER_IT))?.title ?? "", "the panel, 1.1 m above it").not.toContain(name);
     expect(met(ray(OVER_IT)), "a bullet, 1.1 m above it").not.toBe(dog);
+  });
+});
+
+describe("given the bodega's dog resting where a rowhome's stoop stands", () => {
+  it("when the crowd steps, then the dog is lifted onto the tread under it (the sill less two risers 0.9 m out) and the drawing is told it is on a stoop's spur, as a person there would be", () => {
+    const { crowd, seconds } = hostCrowd();
+    const dog = shownResident(crowd, SPECIES.dog);
+    const spotX = crowd.poses.x[dog]!;
+    const spotZ = crowd.poses.z[dog]!;
+    expect(crowd.poses.feetY[dog], "control: on the street with no stoop").toBe(0);
+    // A house facing +x whose stoop's third tread (0.9 m out, on the door's line) is under the dog.
+    const house: Frontage = { x: spotX - 0.9, z: spotZ - DOOR.across, yaw: 0, depth: 10, style: "federal", storeys: 3, variant: 0 };
+    crowd.stoops = new Stoops([house]);
+    crowd.step(seconds + FRAME_SECONDS, [], true);
+    expect(crowd.poses.x[dog], "it rests where it did").toBeCloseTo(spotX, 4);
+    expect(crowd.poses.onSpur[dog], "on a stoop's spur").toBe(1);
+    expect(crowd.poses.feetY[dog], "its feet's height (m)").toBeCloseTo(STOOP.sill - 2 * STOOP.rise, 3);
   });
 });

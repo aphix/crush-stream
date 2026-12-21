@@ -1,8 +1,8 @@
 import * as THREE from "three";
-import { abs, attribute, cos, float, instanceColor, max, positionGeometry, positionLocal, positionPrevious, select, sin, step, uniform, varying, vec2, vec3, vec4 } from "three/tsl";
+import { abs, attribute, cos, float, instanceColor, max, mix, positionGeometry, positionLocal, positionPrevious, select, sin, step, uniform, varying, vec2, vec3, vec4 } from "three/tsl";
 import type { Node, NodeMaterial } from "three/webgpu";
 import { asNode, carLookOf, geometryVec3, type Rgb, type Scalar, vertexFloat } from "../vehicle/car-look-stack.ts";
-import { ANIMAL_ACCENT, ANIMAL_COAT, ANIMAL_NODE_PATCH, ANIMAL_POSE, ANIMAL_RIG, animalShapeOf, LEG_SWING, LIE_FRONT_FOLD, LIE_HIND_FOLD, NOSE_COLOUR, PART, ROLE, SIT_HIND_FOLD } from "./animal-figure.ts";
+import { ANIMAL_ACCENT, ANIMAL_COAT, ANIMAL_GROUND, ANIMAL_LEG_ANGLE, ANIMAL_LEG_STRETCH, ANIMAL_LIFT, ANIMAL_NODE_PATCH, ANIMAL_POSE, ANIMAL_RIG, animalFootOf, animalShapeOf, LIE_FRONT_FOLD, LIE_HIND_FOLD, NOSE_COLOUR, PAW_FORWARD, PAW_HEIGHT, PART, ROLE, SIT_HIND_FOLD } from "./animal-figure.ts";
 import { FIGURE_ATTRIBUTE, FIGURE_ROLE } from "./civilian-art-constants.ts";
 import { CIVILIAN_FIGURE_NODE_PATCH, FIGURE_DARK_LINEAR, HEAD_PIVOT_ABOVE, STILL_SWING } from "./civilian-figure.ts";
 import { provideDummyNodes } from "./dummy-nodes.ts";
@@ -69,25 +69,55 @@ function animalNodes(node: NodeMaterial): void {
     const held = material === null ? undefined : animalShapeOf(material);
     if (held !== undefined) shape.value.copy(held);
   });
+  const foot = uniform(new THREE.Vector4());
+  foot.onObjectUpdate(({ material }) => {
+    const held = material === null ? undefined : animalFootOf(material);
+    if (held !== undefined) foot.value.copy(held);
+  });
   const rig = attribute(ANIMAL_RIG, "vec4");
   const pose = attribute(ANIMAL_POSE, "vec4");
+  const lift = attribute(ANIMAL_LIFT, "vec2");
   const part = rig.x;
+  // animalByLeg: the instance's four per-leg values, the one for this vertex's leg.
+  const byLeg = (name: string): Node<"float"> => {
+    const v = attribute(name, "vec4");
+    return asNode(select(part.lessThan(3.5), v.x, select(part.lessThan(4.5), v.y, select(part.lessThan(5.5), v.z, v.w))), "float");
+  };
   const rest = max(pose.z, pose.w);
   const near = (id: number): Node<"bool"> => abs(part.sub(id)).lessThan(0.5);
-  const diagonal = select(near(PART.frontLeft).or(near(PART.hindRight)), float(1), float(-1));
   const front = step(part, PART.frontRight + 0.5);
-  const swung = diagonal.mul(pose.y).mul(LEG_SWING).mul(sin(pose.x)).mul(float(1).sub(rest));
+  const isLeg = step(PART.frontLeft - 0.5, part);
   const folded = front.mul(pose.w).mul(LIE_FRONT_FOLD).add(float(1).sub(front).mul(pose.z.mul(SIT_HIND_FOLD).add(pose.w.mul(LIE_HIND_FOLD))));
-  const leg = asNode(step(PART.frontLeft - 0.5, part).mul(swung.add(folded)), "float");
+  const leg = asNode(isLeg.mul(byLeg(ANIMAL_LEG_ANGLE).add(folded)), "float");
   const body = asNode(select(near(PART.frontLeft).or(near(PART.frontRight)), float(0), pose.z.negate().mul(shape.x)), "float");
+  const walk = float(1).sub(rest);
+  const pitch = lift.x;
+  const shift = lift.y;
+  const paw = isLeg.mul(step(ROLE.accent - 0.5, rig.y)).mul(step(rig.y, ROLE.accent + 0.5));
+  const stretch = mix(float(1), byLeg(ANIMAL_LEG_STRETCH), isLeg);
   const zero = asNode(vec2(0), "vec2");
+  const keep = float(1).sub(paw);
   look.add(look.normalLocals, rank, (normal) => {
-    const yz = turnAboutX(turnAboutX(asNode(normal.yz, "vec2"), leg, zero), body, zero);
+    const yz = turnAboutX(turnAboutX(turnAboutX(asNode(normal.yz, "vec2"), leg.mul(keep), zero), body.mul(keep), zero), pitch.mul(keep), zero);
     return vec3(normal.x, yz.x, yz.y);
   });
+  // animalPlace: the leg's stretch, swing and fold, the sitting turn, the lying drop, then the pitch and lift.
+  const place = (yz: Node<"vec2">, pivot: Node<"vec2">): Node<"vec2"> => {
+    const stretched = vec2(pivot.x.add(yz.x.sub(pivot.x).mul(stretch)), yz.y);
+    const turned = turnAboutX(turnAboutX(asNode(stretched, "vec2"), leg, pivot), body, asNode(shape.zw, "vec2"));
+    const dropped = vec2(turned.x.sub(pose.w.mul(shape.y)), turned.y);
+    const pitched = turnAboutX(asNode(dropped, "vec2"), pitch, asNode(vec2(shape.z, 0), "vec2"));
+    return asNode(vec2(pitched.x.add(shift), pitched.y), "vec2");
+  };
   look.add(look.positions, rank, (position) => {
-    const yz = turnAboutX(turnAboutX(asNode(position.yz, "vec2"), leg, asNode(rig.zw, "vec2")), body, asNode(shape.zw, "vec2"));
-    return vec3(position.x, yz.x.sub(pose.w.mul(shape.y)), yz.y);
+    const yz = asNode(position.yz, "vec2");
+    const rigPivot = asNode(rig.zw, "vec2");
+    const spot = place(yz, rigPivot);
+    const toe = vec2(PAW_HEIGHT * 0.5, rig.w.add(foot.x.mul(PAW_FORWARD)));
+    const end = place(asNode(vec2(PAW_HEIGHT, rig.w), "vec2"), rigPivot);
+    const flat = vec2(byLeg(ANIMAL_GROUND).add(PAW_HEIGHT * 0.5).add(yz.x.sub(toe.x)), end.y.add(foot.x.mul(PAW_FORWARD)).add(yz.y.sub(toe.y)));
+    const placed = mix(spot, flat, paw.mul(walk));
+    return vec3(position.x, placed.x, placed.y);
   });
   const nose = new THREE.Color(NOSE_COLOUR);
   const role = varying(rig.y).setInterpolation(FLAT);
