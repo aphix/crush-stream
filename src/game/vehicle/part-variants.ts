@@ -819,7 +819,7 @@ const SEAM_COVER_LEAST = 0.05;
 const SEAM_REFINE_DEPTH = 5;
 /** Its seam's longest chord (m), and how far out (m) a point between met points starts its ray: past the sag of a chord right across the corner. */
 const SEAM_COVER_MESH = { step: 0.25, recast: 0.6 } as const;
-/** Its band's rows across the seam, as fractions of the drop from the seam's top to under the fascia's top: the skin the fascia leaves bare, no more; a middle row, so the chord across the drop does not sag under the skin. */
+/** Its band's rows across the seam, as fractions of the drop from the seam's top to under the fascia's top: the skin the fascia leaves bare, no more. */
 const SEAM_COVER_BAND = [0, 0.5, 1] as const;
 /** On the end face the band runs at least this far (m) under the seam's lowest point, tucked under the fascia's top. */
 const SEAM_COVER_TUCK = 0.02;
@@ -862,6 +862,32 @@ function seamCoverSide(style: BodyStyle, front: boolean, top: SeamLine, edge: Se
   return fittingsMerged([[panel, 0], ...shut.map((g) => [g, FITTING_TONE.black] as const)], "bumper seam cover");
 }
 
+/** Two cover triangles facing within this (cos of 4°) and standing within 2 mm of one plane draw the same skin twice. */
+const SEAM_COVER_COPLANAR = { cos: 0.9976, plane: 0.002 } as const;
+
+/** `cover` without the triangles a corner's fold doubled: one whose middle lies inside another that faces the same way within 2 mm of its plane (the ribbon turns back on itself at a sharp bend, and the two layers z-fight). */
+function withoutDoubled(cover: THREE.BufferGeometry): THREE.BufferGeometry {
+  const pos = cover.getAttribute("position");
+  const index = cover.getIndex()!;
+  const count = index.count / 3;
+  const corner = (t: number, k: number, out: THREE.Vector3): THREE.Vector3 => out.fromBufferAttribute(pos, index.getX(t * 3 + k));
+  const tris = Array.from({ length: count }, (_, t) => new THREE.Triangle(corner(t, 0, new THREE.Vector3()), corner(t, 1, new THREE.Vector3()), corner(t, 2, new THREE.Vector3())));
+  const normals = tris.map((tri) => tri.getNormal(new THREE.Vector3()));
+  const dropped = new Uint8Array(count);
+  const mid = new THREE.Vector3();
+  for (let i = 0; i < count; i++) {
+    tris[i]!.getMidpoint(mid);
+    for (let j = 0; j < count && dropped[i] === 0; j++) {
+      if (j === i || dropped[j] === 1 || normals[i]!.dot(normals[j]!) < SEAM_COVER_COPLANAR.cos) continue;
+      if (Math.abs(normals[j]!.dot(mid) - normals[j]!.dot(tris[j]!.a)) < SEAM_COVER_COPLANAR.plane && tris[j]!.containsPoint(mid)) dropped[i] = 1;
+    }
+  }
+  const kept: number[] = [];
+  for (let t = 0; t < count; t++) if (dropped[t] === 0) kept.push(index.getX(t * 3), index.getX(t * 3 + 1), index.getX(t * 3 + 2));
+  cover.setIndex(kept);
+  return cover;
+}
+
 /**
  * `front` bumper's seam cover in its group's space, both sides (null without its `top` and `edge`): the body skin from the seam down, met
  * `SEAM_COVER_UP` proud; on the end face from `top` to under the fascia's top, round the corner and down the side along `edge` to its foot.
@@ -874,7 +900,7 @@ function seamCover(style: BodyStyle, front: boolean): THREE.BufferGeometry | nul
   if (top && edge) {
     const left = seamCoverSide(style, front, top, edge, true);
     mirrorX(left);
-    cover = fittingsMerged([[seamCoverSide(style, front, top, edge, false), 0], [left, 0]], "bumper seam cover").translate(0, -seat.y, -(front ? seat.z : -seat.z));
+    cover = withoutDoubled(fittingsMerged([[seamCoverSide(style, front, top, edge, false), 0], [left, 0]], "bumper seam cover")).translate(0, -seat.y, -(front ? seat.z : -seat.z));
   }
   if (!SEAM_COVERS.has(style)) SEAM_COVERS.set(style, new Map());
   SEAM_COVERS.get(style)!.set(front, cover);
