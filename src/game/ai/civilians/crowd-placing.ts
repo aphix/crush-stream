@@ -16,7 +16,7 @@ export type DriverDoors = (resident: number, code: number, out: DoorSpot) => boo
 
 /** Fills the crowd's poses from the brain's rows at a crowd time: each resident's spot, facing, walk and what she is doing. */
 export class CrowdPlacing {
-  /** 1 for a resident walking a leg that is not a door's spur: the ones `Stoops.keepOut` moves. */
+  /** 1 for a resident walking or flinching on a leg that is not a door's spur: the ones `Stoops.keepOut` moves. */
   readonly laneWalking: Uint8Array;
   /** 1 for a resident standing at a stoop's door or flinching on its spur: the ones `Stoops.keepOn` holds on the stone. */
   readonly doorStanding: Uint8Array;
@@ -73,6 +73,7 @@ export class CrowdPlacing {
         if (stoops !== null && reading.fromNode >= 0) {
           poses.onSpur[resident] = stoops.leadsToDoor(reading.fromNode, reading.toNode) ? 1 : 0;
           this.doorStanding[resident] = poses.onSpur[resident] === 1 && !reading.fixed ? 1 : 0;
+          this.laneWalking[resident] = poses.onSpur[resident] === 0 && reading.fromNode !== reading.toNode ? 1 : 0;
         }
       } else {
         const onLeg = ints[intBase + RESIDENT_INT.pathCount]! > 0 && seconds >= ints[intBase + RESIDENT_INT.departTick]! / DECISION_HZ && seconds < ints[intBase + RESIDENT_INT.arriveTick]! / DECISION_HZ;

@@ -406,6 +406,8 @@ export const PULL_LEAD_TICKS = 24;
 export const SITTER_CHAT_REACH = 25;
 /** Someone standing at a door stands this far (m) along the frontage, by their lateral offset's share of its range. */
 export const DOOR_SPREAD = 0.8;
+/** The same at a stoop's door: the stone's half width (0.8 m) less the edge kept clear (0.15 m) and half a body's gap (0.3 m), so two pushed apart at one side both stay on it. */
+export const STOOP_DOOR_SPREAD = 0.35;
 /** A customer's dwell must be this long (game minutes) to take a seat. */
 export const SEAT_MIN_DWELL_MINUTES = 10;
 
