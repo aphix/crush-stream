@@ -155,8 +155,6 @@ describe("given a man, a woman and a policeman sat on a stoop's third step", () 
 describe("given a man sitting down on a stoop's third step and getting up from it", () => {
   const SOLE_MM = 25;
   const POP_MM = 30;
-  /** Mid-sit the toe can straddle a riser, so the lowest foot point reads that far (mm) under the tread beneath it. */
-  const RISER_STRADDLE_MM = 140;
   const onStoop = { surface: STOOP_SEAT_HEIGHT, stoops: stoopUnderSitter() };
   const feetAt = (activity: number, clock: number) => {
     const rest = posedOf(figureIn("rest", false, TEE));
@@ -174,8 +172,7 @@ describe("given a man sitting down on a stoop's third step and getting up from i
       ...[0.1, 0.4, 0.7].map((t) => feetAt(ACTIVITY.standUp, t)),
     ];
     for (const [at, contact] of samples.entries()) {
-      const midSit = at === 1;
-      expect(contact.footGapLowMm, `sample ${at}: lowest foot over its tread (mm)`).toBeGreaterThanOrEqual(midSit ? -RISER_STRADDLE_MM : -SOLE_MM);
+      expect(contact.footGapLowMm, `sample ${at}: lowest foot over its tread (mm)`).toBeGreaterThanOrEqual(-SOLE_MM);
       expect(contact.footGapHighMm, `sample ${at}: highest foot over its tread (mm)`).toBeLessThanOrEqual(SOLE_MM);
     }
     const [seatedAfter, seatedBefore] = [feetAt(ACTIVITY.sitSteps, 0), feetAt(ACTIVITY.standUp, 0)];
