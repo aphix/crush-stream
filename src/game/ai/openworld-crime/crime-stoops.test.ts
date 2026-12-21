@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pooledCar } from "../../contact/crash-scenarios.test-util.ts";
+import { launch, pooledCar } from "../../contact/crash-scenarios.test-util.ts";
 import { DOOR, type Frontage, STOOP } from "../../world/openworld/openworld-facade-solids.ts";
 import { Stoops } from "../../world/openworld/openworld-stoops.ts";
 import { harness, NODE_SPACING, runFor, STEP_SECONDS, type Harness } from "./crime-fixture.test-util.ts";
@@ -34,6 +34,21 @@ describe("given a foot cop standing on a rowhome's stoop and others on the sidew
     for (let blow = 0; blow < 3; blow++) run.scene.punchCop(DOOR_X - 1, 0, 1, 0, run.now);
     const strikes = run.scene.takeCopStrikes();
     expect(strikes.length, "one throw").toBe(1);
+    expect(strikes[0]!.y, "where the thrown cop starts (m)").toBeCloseTo(STOOP.sill, 2);
+  });
+});
+
+describe("given a car driven onto a rowhome's landing", () => {
+  it("when it runs down the cop standing there, then he is thrown from where he is drawn: the sill's height", () => {
+    const run = stoopRun();
+    runFor(run, 2 * STEP_SECONDS);
+    const car = pooledCar(0);
+    launch(car, DOOR_X - 1, 0, Math.PI / 2, 14, 0);
+    run.cars.push(car);
+    runFor(run, STEP_SECONDS);
+    const strikes = run.scene.takeCopStrikes();
+    expect(strikes.length, "one throw").toBe(1);
+    expect(strikes[0]!.guard, "the cop on the landing").toBe(0);
     expect(strikes[0]!.y, "where the thrown cop starts (m)").toBeCloseTo(STOOP.sill, 2);
   });
 });

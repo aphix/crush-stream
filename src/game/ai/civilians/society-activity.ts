@@ -27,6 +27,7 @@ import {
   RESIDENT_INT_STRIDE,
   SITTER_CHAT_REACH,
   SPECIES,
+  STOOP_DOOR_SPREAD,
   STREAM,
 } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
@@ -124,7 +125,7 @@ function buildDoorFacings(state: CityState): Float64Array {
 function standAtDoor(state: CityState, resident: number, place: number, out: ActivityReading): void {
   const entry = state.map.places[place]!;
   const facing = DOOR_FACINGS.get(state.map) ?? buildDoorFacings(state);
-  const lateral = (state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.lateral]! / LATERAL_MAX) * DOOR_SPREAD;
+  const lateral = (state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.lateral]! / LATERAL_MAX) * (entry.stoopSeats === undefined ? DOOR_SPREAD : STOOP_DOOR_SPREAD);
   out.placed = true;
   out.x = entry.doorX + facing[place * 3]! * lateral;
   out.z = entry.doorZ + facing[place * 3 + 1]! * lateral;

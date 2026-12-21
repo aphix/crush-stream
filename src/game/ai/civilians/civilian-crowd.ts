@@ -3,7 +3,6 @@ import { blankStrike, fell, felled, looseRunsDown, runsDown, stood, type FigureS
 import { LOOSE_BODIES } from "../../vehicle/part-state.ts";
 import type { DeformableCar } from "../../vehicle/car.ts";
 import { CAR_REACH } from "../../scenes/lawn-guard.ts";
-import { activeGround } from "../../world/ground.ts";
 import type { OpenWorldMap } from "../../world/openworld/walk-graph.ts";
 import { tickAt } from "./civilian-clock.ts";
 import { ACTIVITY, ACTIVITY_SECONDS } from "./civilian-activity.ts";
@@ -440,7 +439,6 @@ export class CivilianCrowd {
   private findHits(cars: readonly DeformableCar[], seconds: number): void {
     const state = this.remote.state;
     const { x, z, yaw, shown } = this.poses;
-    const ground = activeGround();
     for (let carIndex = 0; carIndex < cars.length; carIndex++) {
       const car = cars[carIndex]!;
       const carX = car.group.position.x;
@@ -458,7 +456,7 @@ export class CivilianCrowd {
         const apartZ = carZ - spotZ;
         const near = apartX * apartX + apartZ * apartZ <= CAR_REACH_SQUARED;
         if (!near && !loose) continue;
-        const spotY = ground.heightAt(spotX, spotZ);
+        const spotY = groundUnder(this.poses, resident, spotX, spotZ);
         if (near && runsDown(car, spotX, spotZ, spotY)) this.knockDown(resident, seconds, fell(car, carIndex, resident, spotX, spotY, spotZ, detSin(yaw[resident]!), detCos(yaw[resident]!), blankStrike()));
         else if (loose && looseRunsDown(car, spotX, spotZ, spotY)) this.knockDown(resident, seconds, stood(carIndex, resident, spotX, spotY, spotZ, detSin(yaw[resident]!), detCos(yaw[resident]!), blankStrike()));
         else if (!animal && near && carSpeed >= CAR_NUDGE_SPEED && carGap(car, spotX, spotZ) < CAR_NUDGE_GAP) this.raiseBearingPush(resident, carX, carZ, seconds, EVENT_KIND.car);
