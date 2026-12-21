@@ -40,7 +40,12 @@ const swingSin = Float64Array.from({ length: SWING_COUNT }, (_, at) => Math.sin(
 const pitchCos = Float64Array.from({ length: PITCH_COUNT }, (_, at) => Math.cos(PITCH_FIRST + at * PITCH_STEP));
 const pitchSin = Float64Array.from({ length: PITCH_COUNT }, (_, at) => Math.sin(PITCH_FIRST + at * PITCH_STEP));
 
-const floats = (geometry: THREE.BufferGeometry, name: string): Float32Array => (geometry.getAttribute(name) as THREE.BufferAttribute).array as Float32Array;
+/** `geometry`'s attribute `name` as its own float array: one that shares an interleaved buffer has no such array, and throws here rather than being read at the wrong stride. */
+function floats(geometry: THREE.BufferGeometry, name: string): Float32Array {
+  const attribute = geometry.getAttribute(name);
+  if (!(attribute instanceof THREE.BufferAttribute) || !(attribute.array instanceof Float32Array)) throw new Error(`dummy attribute ${name}: not a plain float attribute`);
+  return attribute.array;
+}
 
 /**
  * Seat table of the build and outfit `row` dresses. A vertex of the torso, thighs or the cloth between them, at (dy, dz) from the hip joint at rest, lands where its share on the thighs swung `swing` and
@@ -54,7 +59,8 @@ export function seatTableOf(geometry: THREE.BufferGeometry, rows: Float32Array, 
   const shapeName = woman ? SHAPE_WOMAN_ATTRIBUTE : portly ? SHAPE_PORTLY_ATTRIBUTE : POSITION;
   const shape = floats(geometry, shapeName);
   const size = shapeName === POSITION ? XYZ : VEC4;
-  const hangNormal = floats(geometry, portly ? NORMAL_PORTLY_ATTRIBUTE : NORMAL_WOMAN_ATTRIBUTE);
+  // Read through the attribute, not its array: a body that packs its normals into an interleaved buffer gives the same hang push.
+  const hangNormal = geometry.getAttribute(portly ? NORMAL_PORTLY_ATTRIBUTE : NORMAL_WOMAN_ATTRIBUTE);
   const kinds = floats(geometry, KINDS_ATTRIBUTE);
   const bones = floats(geometry, BONES_ATTRIBUTE);
   const heights = floats(geometry, POSITION);
@@ -76,7 +82,7 @@ export function seatTableOf(geometry: THREE.BufferGeometry, rows: Float32Array, 
       const y = heights[v * XYZ + 1]!;
       const hangs = v >= BODY_VERTICES ? 0 : role === ROLE.ARM ? torsoHang * (y >= sleeveCut ? 1 : 0) : role === ROLE.LEGS ? legHang * (y >= legCut ? 1 : 0) : torsoHang;
       const dy = shape[v * size + 1]! - HIP_Y;
-      const dz = shape[v * size + 2]! + hangs * hangNormal[v * VEC4 + 3]!;
+      const dz = shape[v * size + 2]! + hangs * hangNormal.getW(v);
       for (let pitch = 0; pitch < PITCH_COUNT; pitch++) {
         const heightTorso = dy * pitchCos[pitch]! - dz * pitchSin[pitch]!;
         const forwardTorso = dy * pitchSin[pitch]! + dz * pitchCos[pitch]!;
