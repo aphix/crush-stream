@@ -13,7 +13,7 @@ import { ANIMAL_GROUND, ANIMAL_LEG_ANGLE, ANIMAL_LEG_STRETCH, ANIMAL_LIFT, ANIMA
 import { civilianFigures } from "./civilian-figure.ts";
 import { applyMarkMap, SkidMarks, type MarkRenderer } from "./engine-marks.ts";
 import { provideNodePatches } from "./node-patches.ts";
-import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y } from "./dummy-rig.ts";
+import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, SHOULDER_JOINTS } from "./dummy-rig.ts";
 import { DummyMesh } from "./ragdoll-mesh.ts";
 import { loadedRagdolls } from "./ragdoll-throws.test-util.ts";
 import { nodeFormOf } from "./shader-port.ts";
@@ -88,16 +88,21 @@ describe("given the dummies' materials on the WebGPU path", () => {
   it("when the shadow pass's skinning is built, then it carries the armpit corrective: two smoothsteps (the top gate and the raise) over the shared constants", () => {
     const mesh = new DummyMesh(2);
     const { vertex } = buildShader(shaderRenderer(element()), mesh, shadowMaterial(mesh.material));
-    expect(vertex.split("smoothstep(").length - 1, "smoothsteps").toBeGreaterThanOrEqual(2);
-    for (const value of [ARMPIT_TOP_GONE_Y, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_MIX]) expect(vertex, `constant ${value}`).toContain(String(value));
+    // The builder writes a whole number with one decimal ("4.0") and any other as JavaScript prints it.
+    const wgsl = (value: number): string => (Number.isInteger(value) ? value.toFixed(1) : String(value));
+    const joint = (at: 0 | 1): string => `vec3<f32>( ${SHOULDER_JOINTS[at].map(wgsl).join(", ")} )`;
+    expect(vertex, "the top gate").toContain(`smoothstep( ${wgsl(ARMPIT_TOP_FULL_Y)}, ${wgsl(ARMPIT_TOP_GONE_Y)},`);
+    expect(vertex, "the raise gate").toContain(`smoothstep( ${wgsl(ARMPIT_RAISE_FROM)}, ${wgsl(ARMPIT_RAISE_TO)},`);
+    expect(vertex, "the share's start").toContain(`( ${wgsl(ARMPIT_MIX)} * 4.0 )`);
+    expect(vertex, "the left shoulder").toContain(joint(0));
+    expect(vertex, "the right shoulder").toContain(joint(1));
   });
 
-  it("when the lit material is built, then its vertex stage carries the corrective's normal too: more normalizes than the position-only skinning", () => {
+  it("when the lit material is built, then its vertex stage carries the corrective's normal too: at least five more normalizes than the position-only skinning (the corrected normal's mix adds three; the plain one adds none)", () => {
     const mesh = new DummyMesh(2);
     const lit = buildShader(shaderRenderer(element()), mesh, patched(mesh.material)).vertex;
     const plain = buildShader(shaderRenderer(element()), mesh, shadowMaterial(mesh.material)).vertex;
-    expect(lit.split("normalize(").length, "normalizes").toBeGreaterThan(plain.split("normalize(").length);
-    expect(lit, "the shoulder's top gate").toContain(String(ARMPIT_TOP_FULL_Y));
+    expect(lit.split("normalize(").length - plain.split("normalize(").length, "normalizes beyond the shadow pass's").toBeGreaterThanOrEqual(5);
   });
 
   it("when the depth material's node material is built, then it carries the skinned position", () => {
