@@ -2,7 +2,7 @@ import { BODY_VERTICES } from "./dummy-bodies.ts";
 import { HAND_LENGTH } from "./dummy-fit.ts";
 import { armOf, BELT_BOTTOM, BELT_OUT, BELT_TOP, fitted, FOOTPRINT_AT, hangingFit, legOf, LIMB_SIDES, SUIT_HANG, TORSO_SIDES, torsoOf, trouserHem, TUCK, UNIFORM_HANG, type Take } from "./dummy-garments.ts";
 import { box, BOX_SIDES, surfaceY, surfaceZ, TUBE_SIDES } from "./dummy-loft.ts";
-import { BUILD, DRESS_SHOES, LEFT_ARM, LEFT_FOOT, LEFT_LEG, POLICE, RIGHT_ARM, RIGHT_FOOT, RIGHT_LEG, ROLE, SUITED, TORSO, UNIFORM, type Decal, type Fit, type Ring, type Shell } from "./dummy-rig.ts";
+import { BACK_FADE_WIDTH, BUILD, smooth, DRESS_SHOES, LEFT_ARM, LEFT_FOOT, LEFT_LEG, POLICE, RIGHT_ARM, RIGHT_FOOT, RIGHT_LEG, ROLE, SUITED, TORSO, UNIFORM, type Decal, type Fit, type Ring, type Shell } from "./dummy-rig.ts";
 import { PRINT_CELL } from "./dummy-texture.ts";
 
 import { detCos, detSin } from "../kernel/physics-core.js";
@@ -107,9 +107,17 @@ const JACKET_RINGS = [
 ] as const;
 const JACKET_TOP = JACKET_RINGS[0][0];
 /** The skirt's bands from this height (m) down are open at the front: the cloth over a leg's hip follows that leg. */
-const JACKET_VENT_BELOW = 0.97;
+const JACKET_VENT_BELOW = JACKET_TOP;
 /** How far (m) each side of the open skirt stands out more by the front opening: the edge flares off the belly and the lap instead of sinking into them when he sits; only the sides next to the front pair. */
-const FRONT_FLARE = Array.from({ length: TORSO_SIDES }, (_, k) => 0.03 * Math.max(0, 1 - Math.abs(k - (TORSO_SIDES / 4 - 0.5)) / 3));
+const flareAround = (centre: number, far: number) => Array.from({ length: TORSO_SIDES }, (_, k) => far * Math.max(0, 1 - Math.abs(k - centre) / 3));
+const FRONT_FLARE = flareAround(TORSO_SIDES / 4 - 0.5, 0.03);
+/** The back's columns stand out as far (m) as the thigh's skin can swing into them: where the hip blend has not yet reached the thigh's (`BACK_FADE_WIDTH`), by the share it lacks; the sides' half width is about 0.17. */
+const BACK_FLARE_M = 0.03;
+const BACK_HALF_WIDTH = 0.17;
+const BACK_FLARE = Array.from({ length: TORSO_SIDES }, (_, k) => {
+  const angle = ((k + 0.5) * 2 * Math.PI) / TORSO_SIDES;
+  return detSin(angle) < 0 ? BACK_FLARE_M * (1 - smooth(0, BACK_FADE_WIDTH, Math.abs(detCos(angle)) * BACK_HALF_WIDTH)) : 0;
+});
 /**
  * The jacket's hip pocket flaps (m): a band round the skirt from `FLAP_TOP` down to `FLAP_BOTTOM`, standing `FLAP_PROUD` out of
  * it over the sides between `FLAP_ANGLES` (rad from +x toward the front, and their mirror) and `FLAP_INSIDE` inside it elsewhere;
@@ -263,9 +271,9 @@ function epaulettes(fit: Fit, kinds: number): Shell[] {
 }
 
 /** The jacket's skirt over the body below the arms (the hips and the tops of both thighs in one section), and its hip pocket flaps on its front. */
-function jacketSkirt(fit: Fit, kinds: number): Shell[] {
+function jacketSkirt(fit: Fit, kinds: number, flare: number): Shell[] {
   const below = (i: number) => fit.shoulderWeight[i] === 0;
-  const skirt = { ...fitted(fit, below, JACKET_RINGS.map(([y, out]) => ({ y, out: y <= JACKET_VENT_BELOW ? Array.from({ length: TORSO_SIDES }, (_, k) => out + FRONT_FLARE[k]!) : out, role: SHIRT, holds: JACKET_TOP })), { bone: TORSO, kinds, sides: TORSO_SIDES }), skinned: "hips" as const, ventBelow: JACKET_VENT_BELOW };
+  const skirt = { ...fitted(fit, below, JACKET_RINGS.map(([y, out]) => ({ y, out: y <= JACKET_VENT_BELOW ? Array.from({ length: TORSO_SIDES }, (_, k) => out + (FRONT_FLARE[k]! + BACK_FLARE[k]!) * flare) : out, role: SHIRT, holds: JACKET_TOP })), { bone: TORSO, kinds, sides: TORSO_SIDES }), skinned: "hips" as const, ventBelow: JACKET_VENT_BELOW };
   const skirtOut = (y: number) => {
     const under = JACKET_RINGS.findIndex(([at]) => at <= y);
     const [[y0, out0], [y1, out1]] = [JACKET_RINGS[under - 1]!, JACKET_RINGS[under]!];
@@ -279,6 +287,26 @@ function jacketSkirt(fit: Fit, kinds: number): Shell[] {
   const band = (y: number, proud: boolean) => ({ y, out: onFlap.map((flap) => skirtOut(y) + (proud && flap ? FLAP_PROUD : FLAP_INSIDE)), role: SHIRT, holds: JACKET_TOP });
   const flaps = { ...fitted(fit, below, [band(FLAP_TOP, false), band(FLAP_TOP, true), band(FLAP_BOTTOM, true), band(FLAP_BOTTOM, false)], { bone: TORSO, kinds, sides: FLAP_SIDES, axis: [skirt.x, skirt.rings[0]![3]] }), nearOnly: true, skinned: "hips" as const };
   return [skirt, flaps];
+}
+
+/**
+ * What shows through the jacket's front opening: the white shirt down to the trousers' belt, on the torso alone (the jacket's skirt follows the legs; this panel must not span them), 3 mm over the body.
+ * Only the front columns (the opening and a margin) stand out; the others are tucked just under the skin.
+ */
+const PANEL_RINGS = [
+  [JACKET_TOP, TUCK, COLLAR],
+  [JACKET_TOP - 0.005, 0.003, COLLAR],
+  [0.976, 0.003, COLLAR],
+  [0.975, 0.003, BELT],
+  [0.94, 0.003, BELT],
+  [0.936, TUCK, BELT],
+] as const;
+const PANEL_COLUMNS = 2.5;
+const PANEL_HIDDEN = TUCK;
+function openingPanel(fit: Fit, kinds: number): Shell {
+  const below = (i: number) => fit.shoulderWeight[i] === 0;
+  const steps = PANEL_RINGS.map(([y, out, role]) => ({ y, out: Array.from({ length: TORSO_SIDES }, (_, k) => (Math.abs(k - (TORSO_SIDES / 4 - 0.5)) <= PANEL_COLUMNS ? out : PANEL_HIDDEN)), role, holds: JACKET_TOP }));
+  return { ...fitted(fit, below, steps, { bone: TORSO, kinds, sides: TORSO_SIDES }), nearOnly: true };
 }
 
 /** A suit's white shirt cuff on each wrist, under the jacket sleeve's end. */
@@ -314,7 +342,7 @@ export function uniformWear(build: number, fit: Fit): Shell[] {
   if (build !== BUILD.WOMAN) {
     const hung = hangingFit(fit, SUIT_HANG);
     const kinds = build | SUITED;
-    shells.push(collar(hung, kinds, SUIT_COLLAR), tie(hung, kinds), ...jacketSkirt(hung, kinds), ...shirtCuffs(hung, kinds), ...dressShoes(fit, hung, build | DRESS_SHOES));
+    shells.push(collar(hung, kinds, SUIT_COLLAR), tie(hung, kinds), ...jacketSkirt(hung, kinds, build === BUILD.PORTLY ? 0 : 1), openingPanel(hung, kinds), ...shirtCuffs(hung, kinds), ...dressShoes(fit, hung, build | DRESS_SHOES));
   }
   return shells;
 }

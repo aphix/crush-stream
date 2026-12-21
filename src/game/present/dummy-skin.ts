@@ -4,7 +4,7 @@ import { ankleShare, HAND_LENGTH, hipShare, KNEE_HALF_BAND, restFits, RIG_KNEE_Y
 import { FACE_FRONT_FROM, FACE_FRONT_TO, FACE_HALF_WIDTH, FACE_SPAN, headAt, measureHead, RIM_AT } from "./dummy-head.ts";
 import { scalpHairline } from "./dummy-hair.ts";
 import { loft, type Lofted } from "./dummy-loft.ts";
-import { BONES_ATTRIBUTE, BUILD, EVERY_BUILD, FLAGS_AT, HEAD, isDrawn, KINDS_ATTRIBUTE, LEFT_ARM, LEFT_FOOT, LEFT_LEG, NO_PRINT, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, PRINT_ATTRIBUTE, RIGHT_ARM, RIGHT_FOOT, RIGHT_LEG, ROLE, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, smooth, TORSO, type Fit } from "./dummy-rig.ts";
+import { BACK_FADE_WIDTH, BONES_ATTRIBUTE, BUILD, EVERY_BUILD, FLAGS_AT, HEAD, isDrawn, KINDS_ATTRIBUTE, LEFT_ARM, LEFT_FOOT, LEFT_LEG, NO_PRINT, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, PRINT_ATTRIBUTE, RIGHT_ARM, RIGHT_FOOT, RIGHT_LEG, ROLE, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, smooth, TORSO, type Fit } from "./dummy-rig.ts";
 import { dressRow } from "./dummy-dress.ts";
 import { BELT_BOTTOM, hangAttribute } from "./dummy-garments.ts";
 import { wearFor } from "./dummy-wear.ts";
@@ -127,9 +127,6 @@ function hipSettle(man: Fit, fit: Fit): number {
  * under them has there (`hipShare` of the vertex's height plus `settle`, and its distance from the centre line): the garment bends with the skin, and neighbouring vertices
  * differ smoothly, so no triangle of it is torn between two blends.
  */
-/** Behind the body, the hip blend fades to the torso's over this much of |x| (m) at the centre line: the two legs' stride would otherwise tear the cloth at the back's seam. */
-const BACK_FADE_WIDTH = 0.2;
-
 function followHips(wear: Lofted, first: number, settle: number): void {
   for (let v = first; v < wear.position.length / 3; v++) {
     const x = wear.position[v * 3]!;

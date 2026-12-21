@@ -92,6 +92,9 @@ export const [LEFT_ARM, RIGHT_ARM] = [2, 4];
 export const [LEFT_LEG, RIGHT_LEG] = [6, 8];
 export const [LEFT_FOOT, RIGHT_FOOT] = [10, 11];
 
+/** Behind the body, a hip-hung garment's blend into the thigh grows from the torso's over this much of |x| (m): the back hangs from the torso and only the sides follow the legs, as the cloth's folds stay shallow. */
+export const BACK_FADE_WIDTH = 0.3;
+
 /** Smoothstep from `from` (0) to `to` (1), either way round. */
 export function smooth(from: number, to: number, value: number): number {
   const fraction = Math.min(1, Math.max(0, (value - from) / (to - from)));
