@@ -609,10 +609,16 @@ function lookAtPartner(pose: ActivityPose): void {
   channels[CHANNEL.headYaw] = channels[CHANNEL.headYaw]! + channels[CHANNEL.lookAtPartner]! * turn;
 }
 
+/** The neck turns the head this far (rad) either way; the rest of a gaze turn is the torso's, since the neck's skin folds through itself past it (48 mm at 90 degrees). */
+const NECK_YAW_LIMIT = 1;
+
 /** Her gaze on top of the clip's head and torso (it looks at her partner itself), the head within its limits. */
 function applyGaze(pose: ActivityPose): void {
   channels[CHANNEL.torsoTwist] = channels[CHANNEL.torsoTwist]! + pose.gazeTorso;
-  channels[CHANNEL.headYaw] = Math.max(-HEAD_YAW_LIMIT, Math.min(HEAD_YAW_LIMIT, channels[CHANNEL.headYaw]! + pose.gazeYaw));
+  const yaw = Math.max(-HEAD_YAW_LIMIT, Math.min(HEAD_YAW_LIMIT, channels[CHANNEL.headYaw]! + pose.gazeYaw));
+  const neck = Math.max(-NECK_YAW_LIMIT, Math.min(NECK_YAW_LIMIT, yaw));
+  channels[CHANNEL.headYaw] = neck;
+  channels[CHANNEL.torsoTwist] = channels[CHANNEL.torsoTwist]! + yaw - neck;
   channels[CHANNEL.headPitch] = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, channels[CHANNEL.headPitch]! + pose.gazePitch));
 }
 
