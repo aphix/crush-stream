@@ -346,3 +346,31 @@ describe("given a figure of each build with the upper arm raised at the shoulder
     }
   });
 });
+
+describe("given a man, a woman, a stout man and a policeman hit in a fist fight and getting up from a seat", () => {
+  const PARTNER_ON_PLUS_X = { hasPartner: true, bearing: 0.6 } as const;
+  const BUILDS = [["man", false, TEE], ["woman", false, WOMAN], ["portly man", false, VIP_LOOK], ["cop", true, COP_LOOK]] as const;
+
+  /** How much deeper (mm) the skin of `pair` (bone names joined by `~`, sorted) crosses itself with `look` in the crowd pose `over` than at rest. */
+  const crossingMm = (cop: boolean, look: DriverLook, over: Parameters<typeof figureAs>[0], pair: string): number => {
+    const rest = posedOf(figureIn("rest", cop, look));
+    const restDepth = poseCensus(figureIn("rest", cop, look), rest, rest).pairs[pair]?.deepestMm ?? 0;
+    const figure = figureAs(over, cop, look);
+    const posed = posedOf(figure);
+    return (poseCensus(figure, { ...rest, index: posed.index }, posed).pairs[pair]?.deepestMm ?? 0) - restDepth;
+  };
+
+  it("when the punch lands and her head snaps round, then her head goes into her neck and torso by under 22 mm on every build (it was 29 to 44)", () => {
+    for (const [name, cop, look] of BUILDS) {
+      for (const pair of ["head~torso", "head~head"]) expect(crossingMm(cop, look, { activity: ACTIVITY.hit, clock: 0.1, ...PARTNER_ON_PLUS_X }, pair), `${name}: ${pair} at 0.1 s into the hit (mm)`).toBeLessThan(22);
+    }
+  });
+
+  it("when she holds her cheek half a second into the hit, then her upper arm crosses her torso by under 25 mm (it was 38 on the man and the policeman)", () => {
+    for (const [name, cop, look] of BUILDS) expect(crossingMm(cop, look, { activity: ACTIVITY.hit, clock: 0.5, ...PARTNER_ON_PLUS_X }, "torso~upperArmR"), `${name}: torso~upperArmR at 0.5 s (mm)`).toBeLessThan(25);
+  });
+
+  it("when a stout man rises from a seat, then his shins stay out of his belly through the first third of a second (50 mm at 0.2 s)", () => {
+    for (const seconds of [0.2, 0.3]) for (const pair of ["shinL~torso", "shinR~torso"]) expect(crossingMm(false, VIP_LOOK, { activity: ACTIVITY.standUp, clock: seconds, hasPartner: true }, pair), `${pair} at ${seconds} s (mm)`).toBeLessThan(15);
+  });
+});
