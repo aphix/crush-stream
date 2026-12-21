@@ -261,7 +261,7 @@ const EAR_SIDES = 8;
 const EAR_MIDDLE_RING = 2;
 
 describe("given the ears on each man's head", () => {
-  /** The +x ear's vertices (x, z) at its middle ring, with the head's half width at the ear's height, and every ear vertex's x. */
+  /** The +x ear's vertices (x, z) at its middle ring, with the head's half width at the ear's height, and every x of its root shell. */
   function earOf(key: "man" | "portly") {
     const { build, fit } = BUILD_FITS[key];
     const head = measureHead(fit);
@@ -270,14 +270,13 @@ describe("given the ears on each man's head", () => {
     for (const shell of wearFor(build, fit).filter((one) => one.bone === HEAD && (one.sides === EAR_SIDES || one.sides === 6) && one.x > 0)) {
       const lofted: Lofted = { position: [], bones: [], roleKind: [], print: [], index: [], coarse: [] };
       loft(shell, lofted);
-      for (let v = 0; v < lofted.position.length; v += 3) xs.push(lofted.position[v]!);
+      if (shell.sides !== EAR_SIDES) for (let v = 0; v < lofted.position.length; v += 3) xs.push(lofted.position[v]!);
       if (shell.sides === EAR_SIDES) ring = Array.from({ length: EAR_SIDES }, (_, k): [number, number] => [lofted.position[(EAR_MIDDLE_RING * EAR_SIDES + k) * 3]!, lofted.position[(EAR_MIDDLE_RING * EAR_SIDES + k) * 3 + 2]!]);
     }
     return { xs, ring, halfWidth: headAt(head, head.chin + EAR_HEIGHT * (head.top - head.chin))[0] };
   }
 
   for (const key of ["man", "portly"] as const) {
-    // mutation: sed -i 's/^const EAR_SWEEP = Math.PI \/ 8;/const EAR_SWEEP = 0;/' src/game/present/dummy-wear.ts
     it(`when the ${key}'s ear is lofted, then it lies back from the skull at 15 to 25 degrees with its rear edge 12 to 20 mm off the skull, its front edge in the skull`, () => {
       const { ring, halfWidth } = earOf(key);
       let [from, to, far] = [0, 1, 0];
@@ -292,13 +291,11 @@ describe("given the ears on each man's head", () => {
       expect(front[0], "the front edge's x against the skull's half width (m)").toBeLessThan(halfWidth);
     });
 
-    // mutation: sed -i 's/^const EAR_ROOT_IN = 0.009;/const EAR_ROOT_IN = -0.02;/' src/game/present/dummy-wear.ts
     it(`when the ${key}'s ear is lofted, then its root lies at least 8 mm inside the head's widest `, () => {
       const { xs, halfWidth } = earOf(key);
       expect(halfWidth - Math.min(...xs), "how far inside the head's half width the root reaches (m)").toBeGreaterThanOrEqual(0.008);
     });
 
-    // mutation: sed -i 's/radius - dish : radius/radius : radius/' src/game/present/dummy-wear.ts
     it(`when the ${key}'s ear is lofted, then its outer face is dished: the vertex at the middle of the face lies at least 2 mm behind its neighbours' plane`, () => {
       const { ring } = earOf(key);
       let [from, to, far] = [0, 1, 0];

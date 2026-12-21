@@ -101,7 +101,6 @@ describe("given a bare-headed man's hairline", () => {
     return far;
   }
 
-  // mutation: sed -i 's/^const RISE = 0.16;/const RISE = 0.05;/' src/game/present/dummy-hair.ts
   it("when the hair meets the skin all round his head, then the line it makes steps no more than 16 mm between directions 2 degrees apart", () => {
     const head = measureHead(fits.man);
     const { mesh, rows } = drawnRows(false, MAN);
@@ -150,7 +149,6 @@ describe("given her hair under a cap", () => {
     return out.position;
   };
 
-  // mutation: sed -i 's/^const CAPPED_OUT = 0.003;/const CAPPED_OUT = 0.018;/' src/game/present/dummy-hair.ts
   it("when her cap and hair are lofted, then no hair vertex between the cap's rim and its top stands outside the cap's crown", () => {
     const head = measureHead(fits.woman);
     const rim = head.chin + RIM_AT * (head.top - head.chin);
