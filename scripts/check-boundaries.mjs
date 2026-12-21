@@ -173,7 +173,7 @@ const HOT = {
   "src/game/net/act-codec.ts": ["readNamed"],
   "src/game/net/seats-codec.ts": ["exitDoorArg", "exitDoorOf"],
   "src/game/present/civilian-art.ts": ["update", "refreshSight", "selectNearest", "assignSlots", "dressSlot", "poseDummies", "drawFigures", "cacheFigureColours", "writeFigure"],
-  "src/game/present/animal-art.ts": ["update", "kindOf", "easePosture", "drawDowned", "write", "finish", "groundUnder", "standOn", "plant", "plantAt"],
+  "src/game/present/animal-art.ts": ["update", "kindOf", "easePosture", "drawDowned", "write", "finish", "groundUnder", "standOn", "drawStance", "lookAhead", "plantAt"],
   "src/game/present/animal-figure.ts": ["animalBody", "animalPlant", "animalLegs"],
   "src/game/engine/engine-openworld-car-look.ts": ["met", "rayIntoCar"],
   "src/game/present/openworld-signs.ts": ["update"],
