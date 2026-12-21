@@ -205,7 +205,6 @@ describe("given a figure of each build with the upper arm raised at the shoulder
     return poseCensus(figure, rest, posed).joints.shoulder.deepestMm;
   };
 
-  // mutation: sed -i 's/^export const ARMPIT_MIX = 0.7;/export const ARMPIT_MIX = 0;/' src/game/present/dummy-rig.ts
   it("when he punches, aims or pushes off a car, then the armpit crosses the torso by under 18 mm (the woman 16, the portly man 32)", () => {
     for (const [name, cop, look, mm] of [["man", false, TEE, 18], ["woman", false, WOMAN, 16], ["suit", false, SUIT, 18], ["portly man", false, VIP_LOOK, 32]] as const) {
       for (const pose of ["punch-reach", "aim", "car-out-push"] as const) expect(shoulderCrossingMm(cop, look, pose), `${name}, ${pose}: deepest shoulder crossing (mm)`).toBeLessThan(mm);
