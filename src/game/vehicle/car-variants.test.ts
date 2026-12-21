@@ -4097,6 +4097,49 @@ describe("given a body style's mirrors, grille, badges and lamps", () => {
     }
   });
 
+  it("when a style's seam cover is sampled over its panel, then at most 10% of the samples lie under the body skin: its chords follow the skin's turns, so the body does not cut through the band in windows", () => {
+    const both = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+    const ray = new THREE.Raycaster();
+    const [a, b, c, n, p] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    const read = new THREE.Vector3();
+    let covers = 0;
+    for (const id of CAR_STYLE_IDS) {
+      const style = CAR_STYLES[id];
+      const body = new THREE.Mesh(makeChassisGeometry(style), both);
+      for (const front of [true, false]) {
+        const { seat } = style.bumpers[front ? "front" : "rear"];
+        const fascia = front ? makeBumperGeometry(true, style) : withRearFittings(makeBumperGeometry(false, style), style);
+        const drawn = withSeamCover(fascia, style, front);
+        if (drawn === fascia) continue;
+        covers++;
+        const [index, pos, nrm, fit] = [drawn.getIndex()!, drawn.getAttribute("position"), drawn.getAttribute("normal"), drawn.getAttribute(FITTING_ATTRIBUTE)];
+        const lift = new THREE.Vector3(0, seat.y, front ? seat.z : -seat.z);
+        let samples = 0;
+        let under = 0;
+        // The panel's triangles only (the roll strips along the seam sink into the skin by design), six points over each, met along the normal from 30 cm out.
+        for (let t = fascia.getIndex()!.count; t < index.count; t += 3) {
+          const [i, j, k] = [index.getX(t), index.getX(t + 1), index.getX(t + 2)];
+          if (fit.getX(i) > 0) continue;
+          a.fromBufferAttribute(pos, i).add(lift);
+          b.fromBufferAttribute(pos, j).add(lift);
+          c.fromBufferAttribute(pos, k).add(lift);
+          n.fromBufferAttribute(nrm, i).add(read.fromBufferAttribute(nrm, j)).add(read.fromBufferAttribute(nrm, k)).normalize();
+          for (const [u, v] of [[1 / 3, 1 / 3], [0.5, 0.25], [0.25, 0.5], [0.15, 0.15], [0.7, 0.15], [0.15, 0.7]] as const) {
+            p.copy(a).addScaledVector(read.subVectors(b, a), u).addScaledVector(read.subVectors(c, a), v);
+            ray.set(p.clone().addScaledVector(n, 0.3), n.clone().negate());
+            const hit = ray.intersectObject(body, false)[0];
+            if (hit === undefined) continue;
+            samples++;
+            if (hit.distance < 0.3) under++;
+          }
+        }
+        expect(samples, `${id} ${front ? "front" : "rear"}: samples met on the skin`).toBeGreaterThan(300);
+        expect(under / samples, `${id} ${front ? "front" : "rear"}: ${under} of ${samples} cover samples under the skin`).toBeLessThan(0.1);
+      }
+    }
+    expect(covers, "the control: the six seam covers (sedan, hatchback, wagon, both ends) were read").toBe(6);
+  });
+
   it("when a bumper carrying its seam is torn off, then its loose box (its flying shape and mass) holds every vertex it draws, the seam cover's too", () => {
     const car = new DeformableCar(PAINT, scene, null, "sedan");
     for (const name of ["bumperF", "bumperR"]) {
