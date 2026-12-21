@@ -258,15 +258,16 @@ function bodyHeight(figures: ReturnType<typeof drawnAnimal>, species: number): n
   return sum / count;
 }
 
-/** Metres of travel between samples of a sweep, and how near (m) a paw's middle may be to the edge of a step (a paw is 4 cm long: over the edge it stands on both heights) to be judged. */
-const SWEEP_STEP = 0.02;
+/** How near (m) a paw's middle may be to the edge of a step (a paw is 4 cm long: over the edge it stands on both heights) and be judged against the one ground under it; nearer, it is judged to stand on one of the two heights. */
 const EDGE_CLEAR = 0.02;
+/** Frame rates a sweep is walked at: a desktop's and a slow phone's. */
+const SWEEP_RATES = [60, 30] as const;
 
 /**
- * An animal of `species` walking from (`fromX`, 0) to (`toX`, 0) over ground whose height is `truth(x, z)` in `SWEEP_STEP` m of travel a frame, at the species' full walk: the worst a paw's sole was floating over and sunk into its ground (m), judged at every sample
- * where it was clear of an edge, and the most the body's height moved in one frame. `stoops` and the ground (set by the caller) are what the animal reads.
+ * An animal of `species` walking from (`fromX`, 0) to (`toX`, 0) over ground whose height is `truth(x, z)` at the species' full walk, a frame of 1 / `hz` s each (so `speed / hz` m of travel): the worst a paw's sole was floating over and sunk into its ground (m), judged at every sample
+ * where it was clear of an edge; the most a sole was off both heights either side of an edge it straddled; and the most the body's height moved in one frame. `stoops` and the ground (set by the caller) are what the animal reads.
  */
-function sweep(species: number, fromX: number, toX: number, truth: (x: number, z: number) => number, stoops: Stoops | null): { float: number; sink: number; step: number; judged: number } {
+function sweep(species: number, fromX: number, toX: number, truth: (x: number, z: number) => number, stoops: Stoops | null, hz: number): { float: number; sink: number; step: number; judged: number; between: number } {
   const art = new AnimalArt(1);
   art.stoops = stoops;
   const poses = streetPoses();
@@ -279,18 +280,25 @@ function sweep(species: number, fromX: number, toX: number, truth: (x: number, z
   let sink = 0;
   let step = 0;
   let judged = 0;
+  let between = 0;
   let was = NaN;
-  for (let at = 0; at * SWEEP_STEP <= Math.abs(toX - fromX); at++) {
-    poses.x[0] = fromX + direction * at * SWEEP_STEP;
+  const stride = SPECIES_SPEED[species]! / hz;
+  for (let at = 0; at * stride <= Math.abs(toX - fromX); at++) {
+    poses.x[0] = fromX + direction * at * stride;
     poses.z[0] = DOOR.across;
     poses.yaw[0] = direction * (Math.PI / 2);
     poses.speed[0] = SPECIES_SPEED[species]!;
-    poses.stride[0] = strideAt(shape, at * SWEEP_STEP / shape.stride);
-    art.update(poses, 0, 0, IN_SIGHT, FRAME_SECONDS);
+    poses.stride[0] = strideAt(shape, (at * stride) / shape.stride);
+    art.update(poses, 0, 0, IN_SIGHT, 1 / hz);
     const figures = art.figuresOf(species);
     for (const sole of drawnSoles(figures, species)) {
       const ground = truth(sole.x, sole.z);
-      if (Math.abs(truth(sole.x + EDGE_CLEAR, sole.z) - ground) > MM || Math.abs(truth(sole.x - EDGE_CLEAR, sole.z) - ground) > MM) continue;
+      const ahead = truth(sole.x + EDGE_CLEAR, sole.z);
+      const behind = truth(sole.x - EDGE_CLEAR, sole.z);
+      if (Math.abs(ahead - ground) > MM || Math.abs(behind - ground) > MM) {
+        between = Math.max(between, Math.min(Math.abs(sole.y - ahead), Math.abs(sole.y - behind)));
+        continue;
+      }
       judged++;
       float = Math.max(float, sole.y - ground);
       sink = Math.max(sink, ground - sole.y);
@@ -299,35 +307,44 @@ function sweep(species: number, fromX: number, toX: number, truth: (x: number, z
     if (at > 0) step = Math.max(step, Math.abs(now - was));
     was = now;
   }
-  return { float, sink, step, judged };
+  return { float, sink, step, judged, between };
 }
 
-describe("given a cat and a dog walking up and down a stoop's steps and a kerb, a sample every 2 cm of travel", () => {
-  it("when each walks the stoop up and down, then at every sample clear of a riser no paw is more than 10 mm in its tread or 30 mm over it, and the body moves less than 60 mm a frame", () => {
+describe("given a cat and a dog walking up and down a stoop's steps and a kerb at their own walking speed, at 60 and at 30 frames a second", () => {
+  /** What the body may move in one frame (m): 60 mm, or, where the walk climbs the steps' own slope (a riser over a tread) faster than that allows in a longer frame, 1.3 times what that slope asks of the frame's travel and 25 mm. */
+  const stepBound = (species: number, hz: number): number => Math.max(0.06, (1.3 * (STOOP.rise / STOOP.tread) * SPECIES_SPEED[species]!) / hz + 0.025);
+
+  it("when each walks the stoop up and down, then at every sample clear of a riser no paw is more than 10 mm in its tread or 30 mm over it, one astride a riser is on one of the two treads, and the body moves within its bound a frame", () => {
     const stoops = new Stoops([{ x: 0, z: 0, yaw: 0, depth: 10, style: "federal", storeys: 3, variant: 0 }]);
     setGround(flatGround());
     for (const species of SPECIES_BOTH) {
-      for (const [fromX, toX] of [[3, 0.8], [0.8, 3]] as const) {
-        const read = sweep(species, fromX, toX, treadAt, stoops);
-        const label = `species ${species} from ${fromX} to ${toX}: `;
-        expect(read.judged, label + "samples judged").toBeGreaterThan(100);
-        expect(read.sink, label + "the deepest a sole was in its tread (m)").toBeLessThan(10 * MM);
-        expect(read.float, label + "the highest a sole floated over it (m)").toBeLessThan(30 * MM);
-        expect(read.step, label + "the most the body moved in one frame (m)").toBeLessThan(0.06);
+      for (const hz of SWEEP_RATES) {
+        for (const [fromX, toX] of [[3, 0.8], [0.8, 3]] as const) {
+          const read = sweep(species, fromX, toX, treadAt, stoops, hz);
+          const label = `species ${species} at ${hz} Hz from ${fromX} to ${toX}: `;
+          expect(read.judged, label + "samples judged").toBeGreaterThan(80);
+          expect(read.sink, label + "the deepest a sole was in its tread (m)").toBeLessThan(10 * MM);
+          expect(read.float, label + "the highest a sole floated over it (m)").toBeLessThan(30 * MM);
+          expect(read.between, label + "how far a sole astride a riser was from both treads (m)").toBeLessThan(10 * MM);
+          expect(read.step, label + "the most the body moved in one frame (m)").toBeLessThan(stepBound(species, hz));
+        }
       }
     }
   });
 
-  it("when each walks up and down the kerb, then at every sample clear of its edge no paw is more than 10 mm in the ground or 30 mm over it, and the body moves less than 60 mm a frame", () => {
+  it("when each walks up and down the kerb, then at every sample clear of its edge no paw is more than 10 mm in the ground or 30 mm over it, one astride the edge is on the road or the pavement, and the body moves less than 60 mm a frame", () => {
     setGround(kerbGround());
     for (const species of SPECIES_BOTH) {
-      for (const [fromX, toX] of [[-1, 1], [1, -1]] as const) {
-        const read = sweep(species, fromX, toX, (x) => (x >= 0 ? KERB : 0), null);
-        const label = `species ${species} from ${fromX} to ${toX}: `;
-        expect(read.judged, label + "samples judged").toBeGreaterThan(100);
-        expect(read.sink, label + "the deepest a sole was in the ground (m)").toBeLessThan(10 * MM);
-        expect(read.float, label + "the highest a sole floated over it (m)").toBeLessThan(30 * MM);
-        expect(read.step, label + "the most the body moved in one frame (m)").toBeLessThan(0.06);
+      for (const hz of SWEEP_RATES) {
+        for (const [fromX, toX] of [[-1, 1], [1, -1]] as const) {
+          const read = sweep(species, fromX, toX, (x) => (x >= 0 ? KERB : 0), null, hz);
+          const label = `species ${species} at ${hz} Hz from ${fromX} to ${toX}: `;
+          expect(read.judged, label + "samples judged").toBeGreaterThan(80);
+          expect(read.sink, label + "the deepest a sole was in the ground (m)").toBeLessThan(10 * MM);
+          expect(read.float, label + "the highest a sole floated over it (m)").toBeLessThan(30 * MM);
+          expect(read.between, label + "how far a sole astride the edge was from both heights (m)").toBeLessThan(10 * MM);
+          expect(read.step, label + "the most the body moved in one frame (m)").toBeLessThan(0.06);
+        }
       }
     }
   });

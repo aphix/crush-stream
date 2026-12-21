@@ -47,8 +47,8 @@ export const PAW_HEIGHT = 0.03;
 /** A paw's middle lies this share of a leg's half width ahead of the leg (the toe). */
 export const PAW_FORWARD = 0.3;
 /** A leg is stretched about its top by at most this much (and shrunk to at most this share) to reach the ground under its paw. */
-export const STRETCH_MOST = 1.35;
-export const STRETCH_LEAST = 0.55;
+export const STRETCH_MOST = 1.5;
+export const STRETCH_LEAST = 0.5;
 /** The body's rump is this share as wide and tall at its back as at its chest; the face this share as wide at the nose end (a cat's); a dog's snout this at its tip. */
 const RUMP_SCALE = 0.86;
 const FACE_SCALE = 0.88;
