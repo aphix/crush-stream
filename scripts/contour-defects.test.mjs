@@ -190,6 +190,8 @@ describe("given the cars' glass seams, tail pipes and arch lips measured by the 
     const { beltY } = await game("vehicle/car-lines.ts");
     for (const id of CAR_STYLE_IDS) {
       const style = drawnStyle(CAR_STYLES[id]);
+      // A glass-mounted mirror (the monster's) seats on the pane: its belt is not sunk.
+      if (style.door.mirror?.mount === "glass") continue;
       for (const sign of [-1, 1]) {
         const pos = makeSideGlass(sign, style).getAttribute("position");
         let [front, rear] = [0, 0];
