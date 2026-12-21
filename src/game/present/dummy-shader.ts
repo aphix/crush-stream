@@ -2,7 +2,7 @@ import type * as THREE from "three";
 import { DECAL_FACE_AT, DECAL_FLAT, DECAL_H, DECAL_HALF_X, DECAL_HALF_Z, DECAL_NO_PAINT, DECAL_RAISE_STEP, DECAL_W, DECAL_Y, decalMap, FABRIC, FABRIC_CONTRAST, FABRIC_ENV, FABRIC_MAP, FABRIC_MATERIAL, FABRIC_RELIEF, FABRIC_ROUGHNESS, FABRIC_TILE } from "./dummy-cloth.ts";
 import { DRESS_DECALS } from "./dummy-dress.ts";
 import { EYE_U, EYES_AT, FACE_HALF_WIDTH, FACE_SPAN } from "./dummy-head.ts";
-import { CAPPED, CUTS_AT, FLAGS_AT, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, OPTIONAL, ORBS_AT, PALETTE_AT, PRINT_ATTRIBUTE, ROLE, ROLES, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE } from "./dummy-rig.ts";
+import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, CAPPED, CUTS_AT, FLAGS_AT, LEFT_ARM, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, OPTIONAL, ORBS_AT, PALETTE_AT, PRINT_ATTRIBUTE, ROLE, ROLES, RIGHT_ARM, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, SHOULDER_JOINTS, TORSO } from "./dummy-rig.ts";
 import { FACE_RELIEF, faceReliefMap, PRINT_CELL, PRINT_CELLS, PRINT_TEXELS, printMap } from "./dummy-texture.ts";
 import { RIM_FRAGMENT, RIM_LIGHT } from "./rim-light.ts";
 import { MATERIAL_STRENGTH, MATERIAL_STRENGTH_GLSL } from "../vehicle/material-class.ts";
@@ -19,6 +19,7 @@ import { MAT, type MaterialId } from "../kernel/material-ids.ts";
  * draw collapses to a point. A man's clothes hang off the body (the push in the shapes' and normals' w: the woman's for the man
  * and her, the portly man's for him) where the slot's cuts put cloth, scaled by its outfit (flags texel z: torso and sleeves, w: trousers).
  */
+const glslFloat = (value: number): string => value.toFixed(6);
 const DOLL_COMMON = /* glsl */ `
 attribute vec4 ${SHAPE_WOMAN_ATTRIBUTE};
 attribute vec4 ${SHAPE_PORTLY_ATTRIBUTE};
@@ -59,6 +60,19 @@ void dollSkin(out vec3 p, out vec3 n) {
   vec3 pb = dollTexel(2 * b).xyz + dollTurn(qb, rest);
   p = dollShown() ? mix(pa, pb, bones.z) : vec3(0.0);
   n = normalize(mix(dollTurn(qa, shapedNormal), dollTurn(qb, shapedNormal), bones.z));
+  if (a == ${TORSO} && (b == ${LEFT_ARM} || b == ${RIGHT_ARM}) && bones.z > 0.0 && bones.z < 1.0 && dollShown()) {
+    vec3 down = vec3(0.0, -1.0, 0.0);
+    vec4 qt = dollTexel(1);
+    vec4 ql = dollTexel(2 * b + 1);
+    float share = ${glslFloat(ARMPIT_MIX)} * 4.0 * bones.z * (1.0 - bones.z) * (1.0 - smoothstep(${glslFloat(ARMPIT_TOP_FULL_Y)}, ${glslFloat(ARMPIT_TOP_GONE_Y)}, rest.y)) * smoothstep(${glslFloat(ARMPIT_RAISE_FROM)}, ${glslFloat(ARMPIT_RAISE_TO)}, 1.0 - dot(dollTurn(ql, down), dollTurn(qt, down)));
+    if (share > 0.0) {
+      vec4 qc = dot(qt, ql) < 0.0 ? -ql : ql;
+      vec4 qm = normalize(qt + qc);
+      vec3 joint = b == ${LEFT_ARM} ? vec3(${SHOULDER_JOINTS[0].map(glslFloat).join(", ")}) : vec3(${SHOULDER_JOINTS[1].map(glslFloat).join(", ")});
+      p = mix(p, dollTexel(0).xyz + dollTurn(qt, joint) + dollTurn(qm, rest - joint), share);
+      n = normalize(mix(n, dollTurn(qm, shapedNormal), share));
+    }
+  }
 }
 vec3 dollColour() { return dollTexel(${PALETTE_AT} + int(roleKind.x + 0.5)).rgb; }`;
 
@@ -98,7 +112,6 @@ const ROLE_METAL: Partial<Record<keyof typeof ROLE, number>> = { BADGE: 1, BUCKL
 /** A role's own env share over its fabric's (-1: the fabric's): the metal and the eyes mirror the studio, a rubber sole barely. */
 const ROLE_ENV: Partial<Record<keyof typeof ROLE, number>> = { BADGE: 1, BUCKLE: 1, EYES: 1, SOLE: 0.25 };
 
-const glslFloat = (value: number): string => value.toFixed(6);
 const byRole = (table: Partial<Record<keyof typeof ROLE, number>>, absent: number): number[] =>
   Object.entries(ROLE).sort(([, a], [, b]) => a - b).map(([name]) => table[name as keyof typeof ROLE] ?? absent);
 

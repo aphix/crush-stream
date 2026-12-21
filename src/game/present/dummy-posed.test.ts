@@ -221,3 +221,35 @@ describe("given a person walking and running through a stride", () => {
     }
   });
 });
+
+describe("given a figure of each build with the upper arm raised at the shoulder", () => {
+  /** The deepest the skin crosses itself (mm) at the shoulder in `pose`, read against the same look at rest. */
+  const shoulderCrossingMm = (cop: boolean, look: DriverLook, pose: PoseName): number => {
+    const rest = posedOf(figureIn("rest", cop, look));
+    const figure = figureIn(pose, cop, look);
+    const posed = posedOf(figure);
+    expect(firstMismatch(Array.from(posed.position), Array.from(rest.position), 1e-3), `${pose}: posed differs from rest`).toBeDefined();
+    return poseCensus(figure, rest, posed).joints.shoulder.deepestMm;
+  };
+
+  it("when he punches, aims or pushes off a car, then the armpit crosses the torso by under 18 mm (the woman 16, the portly man 32)", () => {
+    for (const [name, cop, look, mm] of [["man", false, TEE, 18], ["woman", false, WOMAN, 16], ["suit", false, SUIT, 18], ["portly man", false, VIP_LOOK, 32]] as const) {
+      for (const pose of ["punch-reach", "aim", "car-out-push"] as const) expect(shoulderCrossingMm(cop, look, pose), `${name}, ${pose}: deepest shoulder crossing (mm)`).toBeLessThan(mm);
+    }
+  });
+
+  it("when no arm is raised, then every drawn vertex is exactly where the hung rest puts it", () => {
+    for (const [name, cop, look] of [["man", false, TEE], ["woman", false, WOMAN], ["portly man", false, VIP_LOOK]] as const) {
+      const rest = posedOf(figureIn("rest", cop, look));
+      const [skinned, hung]: number[][] = [[], []];
+      for (let v = 0; v < rest.drawn.length; v++) {
+        if (rest.drawn[v] === 0) continue;
+        for (let axis = 0; axis < 3; axis++) {
+          skinned.push(rest.position[v * 3 + axis]!);
+          hung.push(rest.hung[v * 3 + axis]!);
+        }
+      }
+      expect(firstMismatch(skinned, hung, 0), `${name}: first vertex that differs`).toBeUndefined();
+    }
+  });
+});
