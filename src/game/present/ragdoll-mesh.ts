@@ -69,10 +69,11 @@ function seatTablesOf(geometry: THREE.BufferGeometry): Map<number, Float32Array>
       for (const cop of [false, true]) {
         dressRow(rows, 0, cop, { woman, portly, outfit, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false });
         const key = seatKeyOf(rows, bits, 0);
-        if (tables.has(key)) continue;
         const table = new Float32Array(SEAT_TABLE_SIZE);
         seatTableOf(geometry, rows, 0, table, 0);
-        tables.set(key, table);
+        const shared = tables.get(key);
+        if (shared === undefined) tables.set(key, table);
+        else if (shared.some((value, at) => value !== table[at])) throw new Error(`two looks with different seats share the seat key ${key} (outfit ${outfit}, woman ${woman}, portly ${portly}, cop ${cop})`);
       }
     }
   }
