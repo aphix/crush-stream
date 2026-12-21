@@ -54,6 +54,14 @@ describe("given a driver thrown from a parked car hit hard from each direction",
     }
   });
 
+  it("when a sedan hit on a rear corner throws him over the hood of the car that hit it, then no step changes his speed by 10 m/s: a refitted leaf of that car never stands where another stood", async () => {
+    for (const name of ["rear-left", "rear-right"]) {
+      const flight = await lateProxyOf(DOORS.find((h) => h.name === name)!, "sedan", 0);
+      expect(flight, `${name}: thrown`).not.toBeNull();
+      expect(flight!.maxJump, `${name}: largest speed change (m/s) in a step`).toBeLessThan(10);
+    }
+  });
+
   it("when a driver leaves by a door on a frame too short to step the world (slow motion), then he still passes through his own car: nothing has been placed against him yet", async () => {
     for (const cls of CLASSES) for (const hit of DOORS) expect(await apartUnstepped(hit, cls), `${cls} ${hit.name}`).toBe(true);
   });
