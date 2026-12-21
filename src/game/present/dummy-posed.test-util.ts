@@ -55,11 +55,14 @@ export type Figure = { mesh: DummyMesh; slot: number };
 /** A figure's drawn vertices as posed, with the hung rest each came from and the triangles it draws. */
 export type Posed = { position: Float32Array; hung: Float32Array; drawn: Uint8Array; index: number[] };
 
-/** `geometry`'s attribute `name`, which must be plain floats, `size` a vertex. */
+/** `geometry`'s attribute `name` as floats, `size` a vertex: the array itself where it is plain, a copy where it shares an interleaved buffer. */
 function floatsOf(geometry: THREE.BufferGeometry, name: string, size: number): Float32Array {
   const attribute = geometry.getAttribute(name);
-  if (!(attribute instanceof THREE.BufferAttribute) || !(attribute.array instanceof Float32Array) || attribute.itemSize !== size) throw new Error(`dummy attribute ${name}: not a plain float attribute of ${size}`);
-  return attribute.array;
+  if (attribute.itemSize !== size) throw new Error(`dummy attribute ${name}: not an attribute of ${size}`);
+  if (attribute instanceof THREE.BufferAttribute && attribute.array instanceof Float32Array) return attribute.array;
+  const out = new Float32Array(attribute.count * size);
+  for (let v = 0; v < attribute.count; v++) for (let c = 0; c < size; c++) out[v * size + c] = attribute.getComponent(v, c);
+  return out;
 }
 
 /** The rest positions the vertex shader draws a slot dressed by `row` at: its build's shape, the body hung out where its cuts put cloth. */
