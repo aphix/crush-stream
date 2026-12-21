@@ -468,9 +468,9 @@ const DOOR_SILL_SINK = 0.014;
 /** ...fading to nothing over this run (m) back from the glass's front end: the door skin's top falls away over its front slope (`DOOR_FRONT_SLOPE`, 0.13 m) and the body's A-post corner stands over the sill there, whatever the door's length. */
 const SILL_SINK_FADE_M = 0.15;
 
-/** Door glass in pane-local space: car.ts parents it to the door at `DOOR_GLASS_SEAT` (x mirrored on the left). */
-export function makeSideGlass(sign: number, style: BodyStyle = SEDAN): THREE.BufferGeometry {
-  return makeSideGlassPane(sign, style, doorSpan(style), doorGlassOrigin(sign, style), style.door.mirror?.mount === "glass" ? 0 : DOOR_SILL_SINK);
+/** Door glass in pane-local space (`sunk` false: without the belt row's sink, the pane as the spray cover reads it): car.ts parents it to the door at `DOOR_GLASS_SEAT` (x mirrored on the left). */
+export function makeSideGlass(sign: number, style: BodyStyle = SEDAN, sunk = true): THREE.BufferGeometry {
+  return makeSideGlassPane(sign, style, doorSpan(style), doorGlassOrigin(sign, style), sunk && style.door.mirror?.mount !== "glass" ? DOOR_SILL_SINK : 0);
 }
 
 /** Quarter glass from the B-pillar back to the C-pillar, on the body (car local). */

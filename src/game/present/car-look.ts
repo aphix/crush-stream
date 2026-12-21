@@ -2,6 +2,8 @@ import * as THREE from "three";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { bumperMaterial, makePaintMaterial, trimMaterial } from "../vehicle/car-materials.ts";
 import { applyDetailMap, ensureRestFrame, REST_FRAME_ATTRIBUTES, restPositions } from "../vehicle/car-detail-map.ts";
+import { makeSideGlass } from "../vehicle/car-glass.ts";
+import { drawnStyle } from "../vehicle/car-variants.ts";
 import { PART_KIND } from "../vehicle/part-geometry.ts";
 import { carPickText, NO_CAR_PICK, type CarPart, type CarPick } from "../match/look-data.ts";
 import { CAR_SPRAY } from "../vehicle/spray-box.ts";
@@ -95,7 +97,8 @@ export function sprayCovers(car: DeformableCar): SprayCover[] {
   const door = (side: 0 | 1): SprayCover => {
     const glass = car.glassPanes.find((pane) => pane.name === (side === 0 ? "doorL" : "doorR"))!.mesh;
     const card = car.partSeats[side === 0 ? PART_KIND.liningL : PART_KIND.liningR]!;
-    return { triangles: [rest(m.doors[side]!, m.doors[side]!.geometry), rest(glass, glass.geometry), rest(card, card.drawn)], flat: false };
+    // The glass as built without its belt row's sink: the cover is the paint the door hides, and the sink only buries the pane's edge in the skin.
+    return { triangles: [rest(m.doors[side]!, m.doors[side]!.geometry), rest(glass, makeSideGlass(side === 0 ? -1 : 1, drawnStyle(car.style), false)), rest(card, card.drawn)], flat: false };
   };
   return [{ triangles: [rest(m.hood, m.hood.geometry)], flat: true }, { triangles: [rest(m.trunk, m.trunk.geometry)], flat: true }, door(0), door(1)];
 }
