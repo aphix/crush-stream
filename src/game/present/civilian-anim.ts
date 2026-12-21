@@ -506,7 +506,7 @@ function plantOnTreads(pose: ActivityPose, seated = false): void {
   }
 }
 
-/** With `plant`, each leg reaches its ankle to the floor `footZ` ahead of the hip: the knee bends as the pelvis sinks, the feet stay put. */
+/** With `plant`, each leg reaches its ankle to the floor `footZ` ahead of the hip (higher as `turnedOver` stands the foot on its toes): the knee bends as the pelvis sinks, the feet stay put. */
 function solveLegs(): void {
   const plant = channels[CHANNEL.plant]!;
   if (plant <= NEGLIGIBLE_WEIGHT) return;
@@ -516,7 +516,11 @@ function solveLegs(): void {
     scratch[SOLVE_UPPER] = THIGH_LENGTH;
     scratch[SOLVE_LOWER] = SHIN_LENGTH;
     scratch[SOLVE_FORWARD] = channels[leg + LEG.footZ]! - channels[CHANNEL.pelvisForward]!;
-    scratch[SOLVE_DOWN] = hipY - ANKLE_Y - channels[CHANNEL.footRaise]!;
+    // A foot turns over late, as its weight comes onto the floor: turned while the leg is still going down, its toes swing through the floor.
+    const over = channels[leg + LEG.turnedOver]! * plant * plant;
+    channels[leg + LEG.turnedOver] = over;
+    // Past a quarter turn the sole is on top: the ankle's height is the toe's reach alone.
+    scratch[SOLVE_DOWN] = hipY - ANKLE_Y * Math.max(0, Math.cos(over)) - TOE_AHEAD * Math.sin(over) - channels[CHANNEL.footRaise]!;
     solveTwoBone();
     channels[leg + LEG.swing] = channels[leg + LEG.swing]! + plant * (scratch[SOLVE_LINE]! - scratch[SOLVE_OFFSET]! - channels[leg + LEG.swing]!);
     channels[leg + LEG.knee] = channels[leg + LEG.knee]! + plant * (scratch[SOLVE_BEND]! - channels[leg + LEG.knee]!);

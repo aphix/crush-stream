@@ -444,6 +444,21 @@ describe("given a man and a woman of either handedness working a car door's inne
   });
 });
 
+describe("given a man, a woman, a stout man and a policeman down on one knee", () => {
+  it("when the kneeling leg is read, then its foot stays out of its own shin, and its ankle's skin is not folded shut (with the foot flat under the shin they crossed by 10 to 20 mm, with 17 to 33 folded triangles)", () => {
+    for (const [name, cop, look, mm, folds] of [["man", false, TEE, 4, 5], ["woman", false, WOMAN, 7, 12], ["portly man", false, VIP_LOOK, 4, 5], ["cop", true, COP_LOOK, 4, 5]] as const) {
+      const restFigure = figureIn("rest", cop, look);
+      const rest = posedOf(restFigure);
+      const restMm = poseCensus(restFigure, rest, rest).pairs["footL~shinL"]?.deepestMm ?? 0;
+      const figure = figureIn("kneel", cop, look);
+      const posed = posedOf(figure);
+      const census = poseCensus(figure, { ...rest, index: posed.index }, posed);
+      expect((census.pairs["footL~shinL"]?.deepestMm ?? 0) - restMm, `${name}: foot into shin (mm)`).toBeLessThan(mm);
+      expect(census.joints.ankle.folded, `${name}: folded triangles at the ankles`).toBeLessThan(folds);
+    }
+  });
+});
+
 describe("given a man, a woman, a stout man and a policeman hit in a fist fight and getting up from a seat", () => {
   const PARTNER_ON_PLUS_X = { hasPartner: true, bearing: 0.6 } as const;
   /** Each build's bounds (mm), a few over what it measures: head~torso and head~head at 0.1 s, upper arm into torso at 0.5 s. What is left: the portly man's head into itself, 15.9 mm. */
