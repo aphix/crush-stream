@@ -17,7 +17,7 @@ import { BoxPile } from "./ragdoll-boxes.ts";
 import { CarProxies, PROP_BAND_HIGH, PROP_BAND_LOW } from "./ragdoll-cars.ts";
 import { packBoxes, type PartHeard, type PartHit } from "./ragdoll-wire.ts";
 import { LooseProxies } from "./ragdoll-loose.ts";
-import { BASE_SLOTS, dollGroups, FIXED_GROUPS, knockedGroups, propGroups, SLOTS, STEP, thrownGroups } from "./ragdoll-config.ts";
+import { BASE_SLOTS, dollGroups, dollGroupsApart, FIXED_GROUPS, knockedGroups, propGroups, SLOTS, STEP } from "./ragdoll-config.ts";
 import { RagdollDebug } from "./ragdoll-debug.ts";
 import { RagdollRemote, type PostTraffic } from "./ragdoll-remote.ts";
 import { Ropes } from "./ragdoll-ropes.ts";
@@ -98,7 +98,7 @@ export const ITERATIONS = 4;
 /** Rapier's internal solver passes per iteration (default 1): at the first touch of a 29 m/s throw one pass rose energy 75–325 J in a frame at 1/120 and 26–30 J (1 of 5 runs) at 1/480 and 1/960; two at most 0.6 J over 60 runs (60/144/240 Hz). */
 export const INTERNAL_PASSES = 2;
 /** A throw, placed: car (-1: none, `place`; else the one he ignores for `GRACE` s), torso point and orientation, linear and angular velocity (world), sim seconds waiting, a police driver, whether the ride-along may frame him, whether his purse flies too (unset: when his look is a woman's), arms hanging (a figure thrown standing) instead of raised, a look of his own (unset: his car's driver's), whether his limbs leave loose (`limp`: a driver thrown out of a car), and whether he is a walker (`startWalker`: he takes the ground patch another walker near him stands on, and is given another as he walks off it). */
-export type Throw = { car: number; p: THREE.Vector3; q: THREE.Quaternion; v: THREE.Vector3; w: THREE.Vector3; age: number; cop: boolean; rides: boolean; purse?: boolean; armsDown?: boolean; look?: DriverLook; loose?: boolean; seated?: boolean; life?: number; walks?: boolean };
+export type Throw = { car: number; p: THREE.Vector3; q: THREE.Quaternion; v: THREE.Vector3; w: THREE.Vector3; age: number; cop: boolean; rides: boolean; purse?: boolean; armsDown?: boolean; look?: DriverLook; loose?: boolean; seated?: boolean; apart?: readonly number[]; life?: number; walks?: boolean };
 
 /** What a dummy sent to the worker looks like, applied (`mesh.dress`, `spray`, `Purses.paint`) once the worker says which slot he took. */
 type Dressing = { cop: boolean; look: DriverLook; spray: SprayBitmap | null; purse: boolean; car: number; seed: number };
@@ -341,7 +341,7 @@ export abstract class RagdollPool {
       return body;
     });
     const joints = joinUp(R, world, bodies);
-    this.dolls.push({ bodies, joints, loose: false, braced: false, live: false, age: 0, life: LIFE, still: 0, patch: null, car: -1, rides: false, prev: new Float32Array(PARTS.length * 7), cur: new Float32Array(PARTS.length * 7), ground: false, settled: false, calm: 0, speed: 0, vel: new Float32Array(3), driven: false, ropes: 0, ownOn: true });
+    this.dolls.push({ bodies, joints, loose: false, braced: false, live: false, age: 0, life: LIFE, still: 0, patch: null, car: -1, rides: false, prev: new Float32Array(PARTS.length * 7), cur: new Float32Array(PARTS.length * 7), ground: false, settled: false, calm: 0, speed: 0, vel: new Float32Array(3), driven: false, ropes: 0, apart: [] });
     if (this.walkerList.length <= s) this.walkerList.push(new Walker());
     this.equipFloor(this.walkerList[s]!);
     this.purses?.build();
@@ -482,7 +482,7 @@ export abstract class RagdollPool {
     this.despawn(slot);
     const d = this.dolls[slot]!;
     const t0 = PARTS[0]!.c;
-    const groups = thrownGroups(slot, t.car);
+    const groups = dollGroupsApart(slot, t.car < 0 ? [] : [t.car, ...(t.apart ?? [])]);
     for (let k = 0; k < PARTS.length; k++) {
       const b = d.bodies[k]!;
       const c = PARTS[k]!.c;
@@ -522,7 +522,7 @@ export abstract class RagdollPool {
       for (const joint of d.joints) this.world!.removeImpulseJoint(joint, false);
       d.joints = joinUp(this.R!, this.world!, d.bodies);
     }
-    d.ownOn = t.car < 0;
+    d.apart = t.car < 0 ? [] : [t.car, ...(t.apart ?? [])];
     d.braced = t.loose === true;
     d.loose = t.loose === true;
     // A thrown driver's patch is centred down his flight; a walker's, where he stands.

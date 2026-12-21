@@ -15,16 +15,18 @@ export const INSIDE_M = 0.01;
 
 /** What a thrown driver did against his own car's proxy over the first `WATCH_S` s, one reading a world step. */
 export type Clearance = {
-  /** Sim s until he first collides with his own car (every part clear of its proxy, or `GRACE`). */
+  /** Sim s until he first collides with his own car (every part 0.25 m clear of its proxy, or `GRACE`). */
   joinedAt: number;
-  /** Sim s with any part deeper than `INSIDE_M` in the car's proxy, before and after he joined it. */
-  insideBefore: number;
-  insideAfter: number;
+  /** Sim s with a part deeper than `INSIDE_M` in one of the car's cuboids (not its glass), for his torso, head and arms, and for his legs. */
+  upperInside: number;
+  legsInside: number;
   /** His torso's tilt from upright (deg), with the striker present, 0.1 s and 0.2 s after the throw. */
   tilt: [number, number];
 };
 
 const DEG = 180 / Math.PI;
+/** The last part of his torso, head and arms in `PARTS` order (the legs follow). */
+const LAST_UPPER = 5;
 const BARRIER = new THREE.Group();
 const _up = new THREE.Vector3();
 const _tq = new THREE.Quaternion();
@@ -38,26 +40,29 @@ function tiltOf(doll: Doll): number {
 /** Throws the driver of a parked car of class `cls` hit as `hit` says into a ragdoll world and reads him against the car's proxy; null when nobody is thrown. */
 export async function clearanceOf(hit: HitFrom, cls: VehicleClassId): Promise<Clearance | null> {
   const sys = await loadedRagdolls();
-  const out: Clearance = { joinedAt: NaN, insideBefore: 0, insideAfter: 0, tilt: [NaN, NaN] };
+  const out: Clearance = { joinedAt: NaN, upperInside: 0, legsInside: 0, tilt: [NaN, NaN] };
   let steps = 0;
   const watch = (): void => {
     const doll: Doll | undefined = sys["dolls"].find((d: Doll) => d.live);
     if (!doll) return;
     steps++;
     for (const [at, s] of [0.1, 0.2].entries()) if (steps === Math.round(s / STEP)) out.tilt[at] = tiltOf(doll);
-    if (doll.ownOn && Number.isNaN(out.joinedAt)) out.joinedAt = steps * STEP;
+    if (!doll.apart.includes(doll.car) && Number.isNaN(out.joinedAt)) out.joinedAt = steps * STEP;
     const body = sys["proxies"].carBodies[0]!;
-    let inside = false;
-    for (const part of doll.bodies) {
-      for (let k = 0; k < body.numColliders() && !inside; k++) {
-        const other = body.collider(k);
-        const contact = other.isEnabled() ? part.collider(0).contactCollider(other, 0) : null;
-        inside = contact !== null && contact.distance < -INSIDE_M;
+    let upper = false;
+    let legs = false;
+    for (const [k, part] of doll.bodies.entries()) {
+      for (let c = 0; c < body.numColliders(); c++) {
+        const other = body.collider(c);
+        if (!other.isEnabled() || other.halfExtents() === undefined) continue;
+        const contact = part.collider(0).contactCollider(other, 0);
+        if (contact === null || contact.distance >= -INSIDE_M) continue;
+        if (k <= LAST_UPPER) upper = true;
+        else legs = true;
       }
     }
-    if (!inside) return;
-    if (Number.isNaN(out.joinedAt)) out.insideBefore += STEP;
-    else out.insideAfter += STEP;
+    if (upper) out.upperInside += STEP;
+    if (legs) out.legsInside += STEP;
   };
   const thrown = stage(
     hit,

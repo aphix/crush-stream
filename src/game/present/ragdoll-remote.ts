@@ -156,6 +156,8 @@ export class RagdollRemote {
       purse,
       armsDown: t.armsDown ?? false,
       loose: t.loose ?? false,
+      seated: t.seated ?? false,
+      apart: t.apart ?? [],
       lookSeed,
       life: t.life,
     });

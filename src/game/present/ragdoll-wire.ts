@@ -63,6 +63,9 @@ interface ThrowMessage {
   purse: boolean;
   armsDown: boolean;
   loose: boolean;
+  /** He leaves seated (`Throw.seated`), and the cars besides his own he is apart from (`Throw.apart`). */
+  seated: boolean;
+  apart: readonly number[];
   lookSeed: number;
   /** Sim seconds he lies about, when the throw names its own (`Throw.life`). */
   life?: number;
