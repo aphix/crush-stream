@@ -13,7 +13,7 @@ import type { PropDraw, PropTrace } from "./ragdoll-props.ts";
 import { NO_RELEASE_SCALE, type ReleaseScale } from "./ragdoll-boxes.ts";
 import type { Shape } from "@dimforge/rapier3d-simd";
 import { BASE_SLOTS, SIGHT_GROUPS, SLOTS, thrownGroups } from "./ragdoll-config.ts";
-import { blendPose, PARTS } from "./ragdoll-body.ts";
+import { ARM, blendPose, MASS, PARTS, SHOULDER_Y } from "./ragdoll-body.ts";
 import { strikeAt } from "./ragdoll-hit.ts";
 import type { Solid } from "./ragdoll-solids.ts";
 import { assertFloorBoxes, type FloorBox } from "./walker-floor.ts";
@@ -39,9 +39,6 @@ const _v = { x: 0, y: 0, z: 0 };
 const Y = new THREE.Vector3(0, 1, 0);
 const _roll = new THREE.Vector3();
 const _com = new THREE.Vector3();
-const _axis = new THREE.Vector3();
-/** Passes of the fixed-point search for the windshield roll's axis (it converges in a few: the roll's lever is under a third of the flight speed). */
-const ROLL_ITERATIONS = 24;
 const NO_MOTION = new THREE.Vector3();
 const _sightAt = { x: 0, y: 0, z: 0 };
 const _sightWay = { x: 0, y: 0, z: 0 };
@@ -54,6 +51,12 @@ const BODY_AGAIN = 0.5;
 const _meetPoint = new THREE.Vector3();
 const _meetDir = new THREE.Vector3();
 
+
+/** A thrown driver's centre of mass from his torso, standing, arms raised (`spawn`'s layout for a windshield throw, each part at its own mass): his roll turns about it. */
+const RAISED_COM = PARTS.reduce((sum, p, k) => {
+  const y = ARM(k) ? 2 * SHOULDER_Y - p.c[1] : p.c[1];
+  return sum.add(_r.set(p.c[0] - PARTS[0].c[0], y - PARTS[0].c[1], p.c[2] - PARTS[0].c[2]).multiplyScalar(MASS[k]!));
+}, new THREE.Vector3()).divideScalar(MASS.reduce((sum, m) => sum + m, 0));
 
 /** `velocity`'s horizontal speed becomes its whole speed, aimed `elevation` rad above its horizontal heading (a standing-still release stays still). */
 function turnToElevation(velocity: THREE.Vector3, elevation: number): void {
@@ -123,19 +126,14 @@ export abstract class RagdollThrower extends RagdollStepper {
     if (releaseScale.elevation !== null) turnToElevation(t.v, releaseScale.elevation);
     const flight = t.v.length();
     if (flight > 0) {
-      // Head first he rolls about his line of flight; leaving side-on, about his own long axis (a log roll, not a cartwheel).
-      seatedCom(_com).applyQuaternion(t.q);
-      if (e.exit === "windshield") {
-        // The roll axis is the line his torso then flies along: the torso's velocity is the throw's less roll × centre of mass, so the axis is found by iterating on it.
-        _roll.copy(t.v).divideScalar(flight);
-        for (let i = 0; i < ROLL_ITERATIONS; i++) {
-          _axis.crossVectors(_roll, _com).multiplyScalar(-EJECT_ROLL).add(t.v);
-          _roll.copy(_axis).normalize();
-        }
-        _roll.multiplyScalar(EJECT_ROLL);
-      } else _roll.set(0, SIDE_ROLL, 0).applyQuaternion(t.q);
+      // Out of the windshield he rolls about his line of flight (head first, arms raised); out of a door, seated, about his own upright axis (a log roll, not a cartwheel).
+      const windshield = e.exit === "windshield";
+      if (windshield) _roll.copy(t.v).multiplyScalar(EJECT_ROLL / flight);
+      else _roll.set(0, SIDE_ROLL, 0).applyQuaternion(t.q);
       t.w.add(_roll);
       // About his centre of mass, not the torso point he is placed by: the roll moves none of him along.
+      if (windshield) _com.copy(RAISED_COM).applyQuaternion(t.q);
+      else seatedCom(_com).applyQuaternion(t.q);
       t.v.sub(_roll.cross(_com));
     }
     t.car = e.car;
@@ -143,7 +141,7 @@ export abstract class RagdollThrower extends RagdollStepper {
     t.cop = this.uniformOn(e.car, e.cop);
     t.rides = rides;
     t.loose = true;
-    t.seated = true;
+    t.seated = e.exit !== "windshield";
     t.walks = false;
     this.driverThrows[e.car] = { ...t, p: t.p.clone(), q: t.q.clone(), v: t.v.clone(), w: t.w.clone() };
     this.onExit(_c, _cq, car.velocity);

@@ -75,7 +75,7 @@ const GLASS_LEAD = 0.25;
 const GLASS_STANDOFF = 6;
 const GLASS_REACH = [7, 18] as const;
 const GLASS_SHARE = [1, 0.8, 0.6] as const;
-const GLASS_UP = [3.1, 4.5, 6.5] as const;
+const GLASS_UP = [3, 4.5, 6.5] as const;
 /** The low eyes tried first stand this high (m), as far ahead as the high eyes' first try: past where the dummy is when the slow-mo starts, never on his path. */
 const GLASS_LOW_UP = [1.6, 2] as const;
 /** No spot clear: the nearest one is lifted by this much (m) until it is, at most this many times. */

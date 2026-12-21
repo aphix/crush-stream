@@ -58,15 +58,15 @@ describe("given a parked car hit hard enough to throw its driver, from each side
 describe("given a parked sedan hit hard enough to throw its driver", () => {
   const tilt = (name: string): number => Math.acos(read(hit(name), "sedan").upY) * DEG;
 
-  it("when he goes out of a door, then he starts seated and tipped 17 degrees toward the way out, not laid flat, and turns about the car's length", () => {
+  it("when he goes out of a door, then he starts seated and tipped 17 degrees toward the way out, not laid flat like the windshield's, and turns about the car's length", () => {
     for (const name of ["left", "right", "front-left", "front-right", "rear-left", "rear-right", "tbone-front-left"]) {
       expect(tilt(name), `${name}: tilt from upright (deg)`).toBeCloseTo(17.2, 0);
       expect(Math.abs(read(hit(name), "sedan").spin.z), `${name}: turn about the car's length`).toBeCloseTo(TUMBLE, 3);
     }
   });
 
-  it("when he goes out of the windshield, then he starts seated and tipped 19 degrees forward, and somersaults over his shoulders", () => {
-    expect(tilt("front"), "tilt from upright (deg)").toBeCloseTo(18.9, 0);
+  it("when he goes out of the windshield, then he leaves as ever: head first, 80 degrees from upright toward the exit, and somersaults over his shoulders", () => {
+    expect(tilt("front"), "tilt from upright (deg)").toBeCloseTo(80, 0);
     expect(read(hit("front"), "sedan").spin.x, "somersault over his shoulder line").toBeCloseTo(TUMBLE, 3);
   });
 });
