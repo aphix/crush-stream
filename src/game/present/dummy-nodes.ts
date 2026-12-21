@@ -5,7 +5,7 @@ import { MATERIAL_STRENGTH } from "../vehicle/material-class.ts";
 import { asNode, carLookOf, followed, perturbedNormal, type Rgb, type Scalar } from "../vehicle/car-look-stack.ts";
 import { DECAL_FACE_AT, DECAL_FLAT, DECAL_H, DECAL_HALF_X, DECAL_HALF_Z, DECAL_NO_PAINT, DECAL_RAISE_STEP, DECAL_W, DECAL_Y, FABRIC, FABRIC_CONTRAST, FABRIC_ENV, FABRIC_MAP, FABRIC_RELIEF, FABRIC_ROUGHNESS, FABRIC_TILE } from "./dummy-cloth.ts";
 import { EYE_U } from "./dummy-head.ts";
-import { BONES_ATTRIBUTE, CAPPED, CUTS_AT, FLAGS_AT, KINDS_ATTRIBUTE, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, OPTIONAL, ORBS_AT, PALETTE_AT, PRINT_ATTRIBUTE, ROLE, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE } from "./dummy-rig.ts";
+import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, BONES_ATTRIBUTE, CAPPED, CUTS_AT, FLAGS_AT, KINDS_ATTRIBUTE, LEFT_ARM, NORMAL_PORTLY_ATTRIBUTE, RIGHT_ARM, SHOULDER_JOINTS, TORSO, NORMAL_WOMAN_ATTRIBUTE, OPTIONAL, ORBS_AT, PALETTE_AT, PRINT_ATTRIBUTE, ROLE, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE } from "./dummy-rig.ts";
 import { DOLL_DEPTH_NODE_PATCH, DOLL_LOOK, DOLL_NODE_PATCH, DOLL_SHADOW, dollInputsOf, SKIN_SSS } from "./dummy-shader.ts";
 import { FACE_RELIEF, faceReliefMap, PRINT_CELL, PRINT_CELLS, PRINT_TEXELS, printMap } from "./dummy-texture.ts";
 import { RIM_LIGHT } from "./rim-light.ts";
@@ -84,8 +84,24 @@ function skinnedFrom(row: RowReader, slot: Int): Skinned {
   const pb = row(b.mul(2), slot).xyz.add(turnBy(qb, asNode(rest, "vec3")));
   const kinds = int(roleKind.y.add(0.5));
   const shown = kinds.bitAnd(flags).bitAnd(7).notEqual(0).and(kinds.bitAnd(OPTIONAL).bitAnd(flags.bitNot()).equal(0));
-  const position = select(shown, mix(pa, pb, bones.z), vec3(0));
-  const normal = normalize(mix(turnBy(qa, asNode(shapedNormal, "vec3")), turnBy(qb, asNode(shapedNormal, "vec3")), bones.z));
+  const restNode = asNode(rest, "vec3");
+  const normalNode = asNode(shapedNormal, "vec3");
+  const plainPosition = mix(pa, pb, bones.z);
+  const plainNormal = normalize(mix(turnBy(qa, normalNode), turnBy(qb, normalNode), bones.z));
+  // The armpit corrective (`skinPoint` in dummy-rig.ts, the GLSL of dummy-shader.ts): a torso-and-arm blend is also drawn turned by halfway between the two bones about the shoulder.
+  const blends = a.equal(TORSO).and(b.equal(LEFT_ARM).or(b.equal(RIGHT_ARM))).and(bones.z.greaterThan(0)).and(bones.z.lessThan(1));
+  const qt = row(1, slot);
+  const ql = qb;
+  const down = vec3(0, -1, 0);
+  const raise = float(1).sub(dot(turnBy(ql, down), turnBy(qt, down)));
+  const share = float(ARMPIT_MIX).mul(4).mul(bones.z).mul(float(1).sub(bones.z)).mul(float(1).sub(smoothstep(ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, rest.y))).mul(smoothstep(ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, raise));
+  const qc = select(dot(qt, ql).lessThan(0), ql.mul(-1), ql);
+  const qm = normalize(qt.add(qc));
+  const joint = select(b.equal(LEFT_ARM), vec3(...SHOULDER_JOINTS[0]), vec3(...SHOULDER_JOINTS[1]));
+  const turned = row(0, slot).xyz.add(turnBy(qt, joint)).add(turnBy(qm, restNode.sub(joint)));
+  const corrected = blends.and(share.greaterThan(0));
+  const position = select(shown, select(corrected, mix(plainPosition, turned, share), plainPosition), vec3(0));
+  const normal = select(corrected, normalize(mix(plainNormal, turnBy(qm, normalNode), share)), plainNormal);
   return { position: asNode(position, "vec3"), normal: asNode(normal, "vec3") };
 }
 

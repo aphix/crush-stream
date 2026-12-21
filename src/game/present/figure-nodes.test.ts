@@ -13,6 +13,7 @@ import { ANIMAL_GROUND, ANIMAL_LEG_ANGLE, ANIMAL_LEG_STRETCH, ANIMAL_LIFT, ANIMA
 import { civilianFigures } from "./civilian-figure.ts";
 import { applyMarkMap, SkidMarks, type MarkRenderer } from "./engine-marks.ts";
 import { provideNodePatches } from "./node-patches.ts";
+import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y } from "./dummy-rig.ts";
 import { DummyMesh } from "./ragdoll-mesh.ts";
 import { loadedRagdolls } from "./ragdoll-throws.test-util.ts";
 import { nodeFormOf } from "./shader-port.ts";
@@ -82,6 +83,21 @@ describe("given the dummies' materials on the WebGPU path", () => {
     const shader = buildShader(shaderRenderer(element()), mesh, shadowMaterial(mesh.material));
     expect(vertexAttributes(shader), "attributes").toBe(8);
     expect(shader.vertex, "pose fetch").toContain("textureLoad");
+  });
+
+  it("when the shadow pass's skinning is built, then it carries the armpit corrective: two smoothsteps (the top gate and the raise) over the shared constants", () => {
+    const mesh = new DummyMesh(2);
+    const { vertex } = buildShader(shaderRenderer(element()), mesh, shadowMaterial(mesh.material));
+    expect(vertex.split("smoothstep(").length - 1, "smoothsteps").toBeGreaterThanOrEqual(2);
+    for (const value of [ARMPIT_TOP_GONE_Y, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_MIX]) expect(vertex, `constant ${value}`).toContain(String(value));
+  });
+
+  it("when the lit material is built, then its vertex stage carries the corrective's normal too: more normalizes than the position-only skinning", () => {
+    const mesh = new DummyMesh(2);
+    const lit = buildShader(shaderRenderer(element()), mesh, patched(mesh.material)).vertex;
+    const plain = buildShader(shaderRenderer(element()), mesh, shadowMaterial(mesh.material)).vertex;
+    expect(lit.split("normalize(").length, "normalizes").toBeGreaterThan(plain.split("normalize(").length);
+    expect(lit, "the shoulder's top gate").toContain(String(ARMPIT_TOP_FULL_Y));
   });
 
   it("when the depth material's node material is built, then it carries the skinned position", () => {
