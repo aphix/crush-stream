@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { HITS } from "../vehicle/ejection-direction.test-util.ts";
 import type { VehicleClassId } from "../vehicle/vehicle-classes.ts";
-import { clearanceOf, joinTimeOf, seatingOf } from "./ragdoll-eject-clear.test-util.ts";
+import { clearanceOf, joinTimeOf, lateProxyOf, seatingOf } from "./ragdoll-eject-clear.test-util.ts";
+import { GRACE } from "./ragdoll-pool.ts";
 
 const CLASSES: readonly VehicleClassId[] = ["sedan", "truck"];
 /** Longest (s) his torso, head and arms may be in the held car's boxes (measured at most 0.15 s, a truck's windshield exit: his chest in the cowl as he starts at the pane's plane). */
@@ -35,6 +36,24 @@ describe("given a driver thrown from a parked car hit hard from each direction",
       }
     });
   }
+
+  it("when a truck's driver leaves by a door while his car's proxy is not in the dummies' world for 0.06 s, then he does not collide with his own car before it is, and his speed never jumps by 1 m/s in a step once it is (it ran him down at 4.7 and 8.0 m/s when he joined at once)", async () => {
+    const absentS = 0.06;
+    for (const name of ["left", "right"]) {
+      const late = await lateProxyOf(DOORS.find((h) => h.name === name)!, "truck", absentS);
+      expect(late, `${name}: thrown`).not.toBeNull();
+      expect(late!.joinedAt, `${name}: s until he collides with his own car`).toBeGreaterThanOrEqual(absentS);
+      expect(late!.maxJump, `${name}: largest speed change (m/s) in a step once the proxy is back`).toBeLessThan(1);
+    }
+  });
+
+  it("when a driver is thrown through the windshield with the car driving on, then he collides with his own car no earlier than GRACE", async () => {
+    for (const cls of CLASSES) {
+      const joined = await joinTimeOf(HITS.find((h) => h.name === "front")!, cls);
+      expect(joined, `${cls}: thrown`).not.toBeNull();
+      expect(joined!, `${cls}: s until he collides with his own car`).toBeGreaterThanOrEqual(GRACE);
+    }
+  });
 
   it("when a sedan's driver is thrown out of a door, then he starts seated (hips bent over 20 degrees, knees over 45) and is tipped under 45 degrees from upright 0.1 s later", async () => {
     for (const hit of DOORS) {

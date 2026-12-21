@@ -135,3 +135,43 @@ export async function joinTimeOf(hit: HitFrom, cls: VehicleClassId, clearOf = tr
   }, WATCH_S);
   return thrown === null ? null : joined;
 }
+
+/** What a thrown driver did while his car's proxy was kept out of the dummies' world for `absentS` s (a worker whose cage for it has not arrived). */
+export type LateProxy = { joinedAt: number; maxJump: number };
+
+/**
+ * Throws the driver of a parked car of class `cls` hit as `hit` says, with car 0's proxy not followed (so not in the dummies' world) for the first `absentS` sim s, the striker driving on: the sim s until he first collides with his own car (NaN: never within `WATCH_S`) and the largest speed change (m/s) of his torso in one world step once the proxy is back; null when nobody is thrown.
+ */
+export async function lateProxyOf(hit: HitFrom, cls: VehicleClassId, absentS: number): Promise<LateProxy | null> {
+  const sys = await loadedRagdolls();
+  let now = 0;
+  const follow = sys["proxies"].follow.bind(sys["proxies"]);
+  sys["proxies"].follow = (i, obj) => follow(i, i === 0 && now < absentS ? null : obj);
+  const out: LateProxy = { joinedAt: NaN, maxJump: 0 };
+  let steps = 0;
+  let last = NaN;
+  const thrown = stage(hit, cls, {
+    thrown: (cars, e) => {
+      now = 0;
+      sys.launch(e, cars);
+      const world = sys["world"]!;
+      const step = world.step.bind(world);
+      world.step = (...args) => {
+        step(...args);
+        const doll: Doll | undefined = sys["dolls"].find((d: Doll) => d.live);
+        if (!doll || steps * STEP >= WATCH_S) return;
+        steps++;
+        const v = doll.bodies[0]!.linvel();
+        const speed = Math.hypot(v.x, v.y, v.z);
+        if (now >= absentS && !Number.isNaN(last)) out.maxJump = Math.max(out.maxJump, Math.abs(speed - last));
+        last = speed;
+        if (doll.apart < 0 && Number.isNaN(out.joinedAt)) out.joinedAt = steps * STEP;
+      };
+    },
+    frame: (cars, simDt) => {
+      sys.update(simDt, cars, true, true, BARRIER);
+      now += simDt;
+    },
+  }, WATCH_S);
+  return thrown === null ? null : out;
+}

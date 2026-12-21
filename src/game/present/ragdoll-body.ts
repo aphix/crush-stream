@@ -301,4 +301,6 @@ export type Doll = {
   apart: number;
   /** He joins his own car by the geometric rule (`CLEAR_MARGIN`), not only at `GRACE`: a seated door exit. A windshield exit and every other throw wait out `GRACE`, as ever (the Range's throws are unchanged). */
   early: boolean;
+  /** Whether the world has stepped him since he spawned: an early join waits for that, so his car's proxy has been placed against him first. */
+  stepped: boolean;
 };

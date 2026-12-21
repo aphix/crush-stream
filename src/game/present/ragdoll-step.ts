@@ -210,6 +210,7 @@ export abstract class RagdollStepper extends RagdollPool {
     if (steps > 0 && this.live > 0) this.untangle.frame(world, this.dolls, steps * step);
     this.alpha = dormant ? 1 : Math.min(1, this.acc / step);
     if (steps > 0) for (const d of this.dolls) if (d.live) this.capture(d, d.cur);
+    if (steps > 0) for (const d of this.dolls) if (d.live) d.stepped = true;
     if (steps > 0) this.purses?.capture(true);
     if (steps > 0) this.props.capture(true);
     if (steps > 0) this.boxes.capture();
@@ -245,7 +246,7 @@ export abstract class RagdollStepper extends RagdollPool {
    */
   private joinOwnCar(s: number, d: Doll): void {
     if (d.age < GRACE) {
-      if (!d.early) return;
+      if (!d.early || !d.stepped) return;
       for (let k = 0; k < d.bodies.length; k++) if (!this.proxies.clearOf(d.apart, d.bodies[k]!.collider(0))) return;
     }
     const before = thrownGroups(s, d.apart);

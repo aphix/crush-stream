@@ -472,6 +472,7 @@ function dollAt(head: THREE.Vector3, velocity: THREE.Vector3): Doll {
     vel: new Float32Array([velocity.x, velocity.y, velocity.z]),
     apart: -1,
     early: false,
+    stepped: false,
   };
 }
 

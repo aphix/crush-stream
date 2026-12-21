@@ -155,12 +155,16 @@ export class CarProxies {
   /** Whether `part` is clear of car `i`'s proxy: `CLEAR_MARGIN` from every leaf or standing pane slab of it that is in the world. */
   clearOf(i: number, part: Collider): boolean {
     const body = this.carBodies[i]!;
+    if (!body.isEnabled()) return false;
+    let any = false;
     for (let k = 0, n = body.numColliders(); k < n; k++) {
       const other = body.collider(k);
       if (!other.isEnabled()) continue;
+      any = true;
       if (part.contactCollider(other, CLEAR_MARGIN) !== null) return false;
     }
-    return true;
+    // A car with no proxy in the world yet (not on, never fitted, all culled) may appear on him: not clear.
+    return any;
   }
 
   /** The panes and parts struck since `takeStrikes` last emptied it (`LooseProxies` adds the parts); the sim hears of each `LAG` frames later (`RagdollSystem`, `RagdollRemote`). */
