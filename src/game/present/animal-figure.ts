@@ -362,9 +362,9 @@ objectNormal.yz = animalTurn(objectNormal.yz, animalPitch * (1.0 - animalPaw), v
         "#include <begin_vertex>",
         `#include <begin_vertex>
 vec2 animalSpot = animalPlace(transformed.yz, ${ANIMAL_RIG}.zw, animalStretch, animalLeg, animalBody, ${ANIMAL_POSE}.w, animalPitch, animalShift, animalShape);
-vec2 animalToe = vec2(${PAW_HEIGHT.toFixed(3)} * 0.5, ${ANIMAL_RIG}.w + ${PAW_FORWARD.toFixed(1)} * animalFoot.x);
+vec2 animalToe = vec2(${PAW_HEIGHT.toFixed(3)} * 0.5, ${ANIMAL_RIG}.w + ${PAW_FORWARD.toFixed(3)} * animalFoot.x);
 vec2 animalEnd = animalPlace(vec2(${PAW_HEIGHT.toFixed(3)}, ${ANIMAL_RIG}.w), ${ANIMAL_RIG}.zw, animalStretch, animalLeg, animalBody, ${ANIMAL_POSE}.w, animalPitch, animalShift, animalShape);
-vec2 animalFlat = vec2(animalGi + ${PAW_HEIGHT.toFixed(3)} * 0.5 + (transformed.y - animalToe.x), animalEnd.y + ${PAW_FORWARD.toFixed(1)} * animalFoot.x + (transformed.z - animalToe.y));
+vec2 animalFlat = vec2(animalGi + ${PAW_HEIGHT.toFixed(3)} * 0.5 + (transformed.y - animalToe.x), animalEnd.y + ${PAW_FORWARD.toFixed(3)} * animalFoot.x + (transformed.z - animalToe.y));
 transformed.yz = mix(animalSpot, animalFlat, animalPaw * animalWalk);
 vAnimalColour = ${ANIMAL_RIG}.y < ${ROLE.coat}.5 ? ${ANIMAL_COAT} : ${ANIMAL_RIG}.y < ${ROLE.accent}.5 ? ${ANIMAL_ACCENT} : vec3(${nose.r.toFixed(5)}, ${nose.g.toFixed(5)}, ${nose.b.toFixed(5)});`,
       );
