@@ -15,10 +15,10 @@ const TRUCK_FRONT_FASCIA = [
   [-0.14, 0.05],
   [-0.14, -0.07],
 ] as const;
-/** The tailgate step as drawn: its lower half stands 3 cm higher, off the tail panel's skirt, and the sweep back to the body side lies 3 cm inside it (the cage keeps the full step). */
+/** The tailgate step as drawn: its face runs 4 cm further down, clear of the tail panel's skirt, and the sweep back to the body side lies 5 cm inside it (the cage keeps the full step). */
 const PICKUP_REAR_DRAWN = {
-  fascia: [[0.1, -0.07], [0.1, 0.06], [0.094, 0.082], [0.084, 0.088], [-0.054, 0.088], [-0.064, 0.082], [-0.07, 0.07], [-0.07, -0.07]],
-  tuck: 0.03,
+  fascia: [[0.1, -0.07], [0.1, 0.06], [0.094, 0.082], [0.084, 0.088], [-0.124, 0.088], [-0.134, 0.082], [-0.14, 0.07], [-0.14, -0.07]],
+  tuck: 0.05,
 } as const;
 /** The rear step bumper's section ([y, out] m, top to bottom): a flat top step rolling onto a plain vertical face, no ribs (reference rear iso). */
 const TRUCK_REAR_FASCIA = [

@@ -1389,9 +1389,10 @@ function bumperOf(front: boolean, style: BodyStyle, rows: readonly [first: numbe
   const s = front ? 1 : -1;
   const own = front ? style.bumpers.front : style.bumpers.rear;
   const twin = drawn ? own.drawn : undefined;
-  const spec = twin ? { ...own, ...twin } : own;
   const tuck = twin?.tuck ?? BUMPER_TUCK;
-  const { seat, fascia, span, wrap } = spec;
+  const spec = twin?.fascia ? { ...own, fascia: twin.fascia } : own;
+  const { seat, fascia, span } = spec;
+  const wrap = twin?.stand !== undefined && spec.wrap.end ? { ...spec.wrap, end: { ...spec.wrap.end, stand: twin.stand } } : spec.wrap;
   const section = rows ? fascia.slice(rows[0], rows[1] + 1) : fascia;
   if (wrap.end) {
     // A lofted end thins its section toward its run (its inlay's offset with it) and never leaves a z-fight: the offset stays on the section.
@@ -1402,7 +1403,7 @@ function bumperOf(front: boolean, style: BodyStyle, rows: readonly [first: numbe
           return [y + ny * proud, out + nOut * proud] as const;
         })
       : section;
-    return makeBumperWithEnds(s, spec, wrap.end, style, lifted, reach, rows ? proud : 0);
+    return makeBumperWithEnds(s, { ...spec, wrap }, wrap.end, style, lifted, reach, rows ? proud : 0);
   }
   const wrapAt = (x: number) => Math.max(0, Math.abs(x) - wrap.from) / (span - wrap.from);
   const stations = 16;

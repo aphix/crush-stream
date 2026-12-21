@@ -244,7 +244,7 @@ interface BumperSpec {
   /** With `band` on a lofted-end bumper (`wrap.end`): the inlay stops at the last ring whose face point stands within this |x| (m), so the corners stay body colour; absent, it runs the bumper's whole width. */
   bandHalfWidth?: number;
   /** Drawn only: the fascia and wrap the drawn bumper is lofted from in place of the two above (the contact cage keeps those), so its ends tuck clear of the body side. */
-  drawn?: Partial<Pick<BumperSpec, "fascia" | "wrap">> & { tuck?: number };
+  drawn?: { fascia?: BumperSpec["fascia"]; tuck?: number; stand?: number };
   /** A rear bumper drawn without the platform plate (its reference shows none): its tail trim is its rear bumper lamps alone. */
   plateless?: boolean;
 }
