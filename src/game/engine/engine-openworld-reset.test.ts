@@ -112,3 +112,24 @@ describe("given the open world on a pinned seed that has run for different lengt
     }
   });
 });
+
+describe("given the open world, the player having taken a city car far down the pool", () => {
+  it("when he picks the race and starts it with Drive, then he is the race's player in car 0, at the wheel, and nobody is spectated", () => {
+    const race = engine["race"];
+    const taken = engine["live"]().length - 1;
+    expect(taken, "control: the taken car is past any race field").toBeGreaterThan(race.options.aiCount + 1);
+    expect(race.adoptCar(taken), "control: the free roam gave him that car").toBe(true);
+    expect(race.self, "control: his car in the open world").toBe(taken);
+    engine["looping"] = false;
+    engine.toggleRace();
+    runSeconds(engine, 0.2);
+    engine.raceCommand({ type: "options", options: { spectate: false } });
+    engine.raceCommand({ type: "start" });
+    runSeconds(engine, 0.5);
+    expect(race.self, "his car in the race").toBe(0);
+    expect(race["entrants"].map((entrant) => entrant.kind).join(), "the field").toBe(["player", ...Array.from({ length: race.options.aiCount }, () => "ai")].join());
+    expect(race["spectating"], "spectating").toBe(false);
+    expect(engine["seat"].mode, "the seat").toBe("drive");
+    expect(engine["seat"].drivable?.(0), "car 0 is his to drive").toBe(true);
+  });
+});
