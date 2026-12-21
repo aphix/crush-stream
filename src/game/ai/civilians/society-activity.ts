@@ -14,6 +14,7 @@ import {
   LATERAL_MAX,
   NEVER_TICK,
   NO_BEARING,
+  NO_INDEX,
   NO_PLACE,
   NO_SEAT,
   PLAYER_STRIKE_REACH,
@@ -52,8 +53,9 @@ export class ActivityReading {
   placed = false;
   /** A placed body that must not give way (seated, at a counter, fighting): not one standing at a door or flinching, which the crowd keeps a body's width from the next. */
   fixed = false;
-  /** A placed body on her feet at her place's door, or between it and a seat on its steps: where a stoop stands there, her feet follow its treads. */
-  onStoop = false;
+  /** A placed body on her feet: the walk-graph nodes she is between (both a door's when she is out at it), `NO_INDEX` for neither. Where they are a stoop's spur, her feet follow its treads. */
+  fromNode = NO_INDEX;
+  toNode = NO_INDEX;
   x = 0;
   z = 0;
   yaw = 0;
@@ -127,7 +129,12 @@ function standAtDoor(state: CityState, resident: number, place: number, out: Act
   out.x = entry.doorX + facing[place * 3]! * lateral;
   out.z = entry.doorZ + facing[place * 3 + 1]! * lateral;
   out.yaw = facing[place * 3 + 2]!;
-  out.onStoop = true;
+  outAtDoor(entry.doorNode, out);
+}
+
+function outAtDoor(doorNode: number, out: ActivityReading): void {
+  out.fromNode = doorNode;
+  out.toNode = doorNode;
 }
 
 /** The person they talk with if they are still out at a door in chatting distance at `scratch.tick`, else -1. */
@@ -159,6 +166,7 @@ function readFight(state: CityState, resident: number, out: ActivityReading): vo
   out.z = intAt(state, resident, RESIDENT_INT.fightZ) / CENTIMETRES_PER_METRE;
   out.yaw = split ? -side * QUARTER_TURN : bearingYaw(bearing);
   out.partner = civilianPair ? partner : -1;
+  outAtDoor(state.map.places[intAt(state, resident, RESIDENT_INT.place)]!.doorNode, out);
   if (!fighting) {
     out.code = ACTIVITY.idle;
     out.sinceSeconds = scratch.age;
@@ -253,7 +261,7 @@ function walkStoop(state: CityState, place: number, seat: number, back: boolean,
   out.yaw = back ? (yaw > 0 ? yaw - Math.PI : yaw + Math.PI) : yaw;
   out.placed = true;
   out.fixed = true;
-  out.onStoop = true;
+  outAtDoor(entry.doorNode, out);
   out.speed = STOOP_PACE;
   out.walked = STOOP_STRIDE_START + (back ? 2 * STOOP_WALK_METRES - fromDoor : fromDoor);
 }
@@ -290,6 +298,8 @@ function readFlinch(state: CityState, resident: number, seconds: number, out: Ac
   out.placed = true;
   out.x = state.pose.x;
   out.z = state.pose.z;
+  out.fromNode = state.pose.from;
+  out.toNode = state.pose.to;
   out.partner = intAt(state, resident, RESIDENT_INT.alarmVictim);
   faceHazard(state, resident, out);
   stepBack(state, resident, out);
@@ -577,7 +587,8 @@ export function readActivity(state: CityState, resident: number, seconds: number
   out.walked = 0;
   out.placed = false;
   out.fixed = false;
-  out.onStoop = false;
+  out.fromNode = NO_INDEX;
+  out.toNode = NO_INDEX;
   const { ints } = state;
   const base = resident * RESIDENT_INT_STRIDE;
   if (ints[base + RESIDENT_INT.alive] === 0 || ints[base + RESIDENT_INT.species] !== SPECIES.person) return;

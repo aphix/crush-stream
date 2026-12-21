@@ -18,7 +18,7 @@ import { posedOf } from "../../present/dummy-posed.test-util.ts";
 import { BONES_ATTRIBUTE } from "../../present/dummy-rig.ts";
 import { DummyMesh } from "../../present/ragdoll-mesh.ts";
 import { pooledCar } from "../../contact/crash-scenarios.test-util.ts";
-import { DECISION_HZ, EVENT_KIND, LATERAL_MAX, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { CENTIMETRES_PER_METRE, DECISION_HZ, EVENT_KIND, FLAG, LATERAL_MAX, NEVER_TICK, NO_BEARING, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { PACE, people, sendAlong, streetEdge } from "./civilian-crowd-contact.test-util.ts";
 import { FRAME_SECONDS, newCrowd } from "./civilian-crowd.test-util.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
@@ -41,6 +41,16 @@ function leaving(stoops: Stoops | null, coming = false): { crowd: CivilianCrowd;
   if (coming) sendAlong(crowd, person, EDGE, EDGE.to, EDGE.from);
   else sendAlong(crowd, person, EDGE, EDGE.from, EDGE.to);
   return { crowd, person };
+}
+
+/** The trouble resident `person` last saw is at (x, z), noticed at once. */
+function seesTrouble(crowd: CivilianCrowd, person: number, x: number, z: number): void {
+  const row = person * RESIDENT_INT_STRIDE;
+  const { ints } = crowd.state;
+  ints[row + RESIDENT_INT.alarmDelay] = 0;
+  ints[row + RESIDENT_INT.alarmVictim] = NO_PLACE;
+  ints[row + RESIDENT_INT.alarmX] = Math.round(x * CENTIMETRES_PER_METRE);
+  ints[row + RESIDENT_INT.alarmZ] = Math.round(z * CENTIMETRES_PER_METRE);
 }
 
 /** Her height `metres` out from her door: the crowd stepped to the second she is there. */
@@ -107,6 +117,36 @@ describe("given a resident who walks out of a rowhome's door along the way its s
     expect(heightAfter(crowd, person, fromDoor(STOOP.run - STOOP.tread / 2)), "on the bottom step").toBeCloseTo(STOOP.rise, 3);
     expect(heightAfter(crowd, person, fromDoor((STEP_3.near + STEP_3.far) / 2)), "on the third step").toBeCloseTo(STEP_3.top, 3);
     expect(heightAfter(crowd, person, fromDoor(0.1)), "at the door").toBeCloseTo(STOOP.sill, 3);
+  });
+});
+
+describe("given a resident who sees trouble in the street as she walks down her stoop", () => {
+  const ALARM_TICK = 1;
+  const HAZARD_AHEAD = 10;
+
+  /** Her feet's height, and the tread's under her, `metres` of her walk out from the door, flinching from what she saw at `ALARM_TICK`. */
+  function flinchingAt(doorNodes: readonly number[], metres: number): { feet: number; tread: number } {
+    const stoops = new Stoops([HOUSE], doorNodes);
+    const { crowd, person } = leaving(stoops);
+    seesTrouble(crowd, person, START.x + EDGE.dirX * HAZARD_AHEAD, START.z + EDGE.dirZ * HAZARD_AHEAD);
+    crowd.state.ints[person * RESIDENT_INT_STRIDE + RESIDENT_INT.alarmTick] = ALARM_TICK;
+    // Come from outside, she has no door clip at the start of her walk to hide the flinch.
+    crowd.state.ints[person * RESIDENT_INT_STRIDE + RESIDENT_INT.flags]! |= FLAG.fromOutside;
+    crowd.step(metres / PACE, [], true);
+    expect(crowd.poses.activity[person], "control: she is flinching").toBe(ACTIVITY.recoil);
+    const tread = new Float32Array(1);
+    stoops.liftFeet(Float32Array.of(crowd.poses.x[person]!), Float32Array.of(crowd.poses.z[person]!), tread, 0);
+    return { feet: crowd.poses.feetY[person]!, tread: tread[0]! };
+  }
+
+  it("when she flinches on the steps of her door's spur, then her feet are on the tread under her", () => {
+    const { feet, tread } = flinchingAt([EDGE.from], (STEP_3.near + STEP_3.far) / 2);
+    expect(tread, "control: she is over the steps (m)").toBeGreaterThan(STOOP.rise);
+    expect(feet, "her feet (m)").toBeCloseTo(tread, 5);
+  });
+
+  it("when she flinches on a walk that is not the door's spur, then she stays at the street's height", () => {
+    expect(flinchingAt([], (STEP_3.near + STEP_3.far) / 2).feet).toBe(0);
   });
 });
 
@@ -215,7 +255,6 @@ describe("given the city's own map, its residents standing out at a door by thei
   const home = homes[0]!;
   const shop = city.places.find((place) => place.kind === PLACE_KIND.shop && place.doorNode >= 0)!;
   const ARRIVES = 2;
-  const CENTIMETRES = 100;
   const HAZARD_OUT = 10;
 
   /** Residents out at `place`'s door for `purpose`, one for each of `laterals`, the hazard they look at `HAZARD_OUT` m out in the street. */
@@ -234,10 +273,7 @@ describe("given the city's own map, its residents standing out at a door by thei
       ints[row + RESIDENT_INT.departTick] = ARRIVES;
       ints[row + RESIDENT_INT.arriveTick] = ARRIVES;
       ints[row + RESIDENT_INT.nextDecisionTick] = NEVER_TICK;
-      ints[row + RESIDENT_INT.alarmDelay] = 0;
-      ints[row + RESIDENT_INT.alarmVictim] = NO_PLACE;
-      ints[row + RESIDENT_INT.alarmX] = Math.round((place.doorX + detCos(place.yaw) * HAZARD_OUT) * CENTIMETRES);
-      ints[row + RESIDENT_INT.alarmZ] = Math.round((place.doorZ - detSin(place.yaw) * HAZARD_OUT) * CENTIMETRES);
+      seesTrouble(crowd, person, place.doorX + detCos(place.yaw) * HAZARD_OUT, place.doorZ - detSin(place.yaw) * HAZARD_OUT);
       floats[person * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.lateral] = laterals[at]!;
     }
     return { crowd, persons };
@@ -262,6 +298,46 @@ describe("given the city's own map, its residents standing out at a door by thei
     crowd.step(ARRIVES / DECISION_HZ + ACTIVITY_SECONDS.recoil / 2, [], true);
     expect(crowd.poses.activity[persons[0]!], "control: she is flinching").toBe(ACTIVITY.recoil);
     expect(crowd.poses.feetY[persons[0]!], "her feet (m)").toBeCloseTo(STOOP.sill, 3);
+  });
+
+  /** Puts resident `person` of `crowd`, standing at her door, in a fight met `out` m out from the home's face on its door's line, with `partner` (-1: nobody). */
+  function putInFight(crowd: CivilianCrowd, person: number, partner: number, out: number): void {
+    const [front] = homeFrontages([home]) as [Frontage];
+    const row = person * RESIDENT_INT_STRIDE;
+    const { ints } = crowd.state;
+    ints[row + RESIDENT_INT.fightTick] = ARRIVES;
+    ints[row + RESIDENT_INT.fightPartner] = partner;
+    ints[row + RESIDENT_INT.fightBearing] = NO_BEARING;
+    ints[row + RESIDENT_INT.fightX] = Math.round((front.x + detCos(front.yaw) * out + detSin(front.yaw) * DOOR.across) * CENTIMETRES_PER_METRE);
+    ints[row + RESIDENT_INT.fightZ] = Math.round((front.z - detSin(front.yaw) * out + detCos(front.yaw) * DOOR.across) * CENTIMETRES_PER_METRE);
+  }
+
+  it("when two fight at the door, then both are on the landing, and the one a client hears knocked out is thrown from its height", () => {
+    const { crowd, persons } = standing(home, PURPOSE.fight, [0, 0]);
+    const [victim, striker] = persons as [number, number];
+    putInFight(crowd, victim, striker, 0);
+    putInFight(crowd, striker, victim, 0);
+    const at = ARRIVES / DECISION_HZ + 2;
+    crowd.step(at, [], false);
+    for (const person of persons) {
+      expect(crowd.poses.partner[person], "control: in the fight").toBe(person === victim ? striker : victim);
+      expect(crowd.poses.feetY[person], "a fighter's feet (m)").toBeCloseTo(STOOP.sill, 3);
+    }
+    crowd.takeStrikes();
+    crowd.hear(Float64Array.of(EVENT_KIND.knock, victim, at, EVENT_KIND.push, victim, at, EVENT_KIND.alongside, striker, at));
+    crowd.step(at + FRAME_SECONDS, [], false);
+    const strikes = crowd.takeStrikes();
+    expect(strikes.length, "one throw").toBe(1);
+    expect(strikes[0]!.guard, "the one knocked out").toBe(victim);
+    expect(strikes[0]!.y, "where she starts (m)").toBeCloseTo(STOOP.sill, 2);
+  });
+
+  it("when one fights on the third step, then she is on that step", () => {
+    const { crowd, persons } = standing(home, PURPOSE.fight, [0]);
+    putInFight(crowd, persons[0]!, -1, (STEP_3.near + STEP_3.far) / 2);
+    crowd.step(ARRIVES / DECISION_HZ + 2, [], true);
+    expect(crowd.poses.shown[persons[0]!], "drawn").toBe(1);
+    expect(crowd.poses.feetY[persons[0]!], "her feet (m)").toBeCloseTo(STEP_3.top, 3);
   });
 
   it("when two stand at one side of the landing and are pushed apart, then neither is pushed off its side", () => {

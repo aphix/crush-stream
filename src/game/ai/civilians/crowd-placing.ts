@@ -18,11 +18,11 @@ export type DriverDoors = (resident: number, code: number, out: DoorSpot) => boo
 export class CrowdPlacing {
   /** 1 for a resident walking a leg that is not a door's spur: the ones `Stoops.keepOut` moves. */
   readonly laneWalking: Uint8Array;
-  /** 1 for a resident standing at a stoop's door: the ones `Stoops.keepOn` holds on the stone. */
+  /** 1 for a resident standing at a stoop's door or flinching on its spur: the ones `Stoops.keepOn` holds on the stone. */
   readonly doorStanding: Uint8Array;
   private readonly door: DoorSpot = { x: 0, z: 0, yaw: 0, feetY: 0, surfaceY: 0 };
   private readonly pose = new LegPose();
-  private readonly reading: ActivityReading = { code: ACTIVITY.none, sinceSeconds: 0, leftSeconds: ACTIVITY_OPEN_ENDED, partner: NOT_A_CIVILIAN, surfaceY: 0, speed: 0, walked: 0, placed: false, fixed: false, onStoop: false, x: 0, z: 0, yaw: 0 };
+  private readonly reading: ActivityReading = { code: ACTIVITY.none, sinceSeconds: 0, leftSeconds: ACTIVITY_OPEN_ENDED, partner: NOT_A_CIVILIAN, surfaceY: 0, speed: 0, walked: 0, placed: false, fixed: false, fromNode: -1, toNode: -1, x: 0, z: 0, yaw: 0 };
 
   constructor(capacity: number) {
     this.laneWalking = new Uint8Array(capacity);
@@ -70,9 +70,8 @@ export class CrowdPlacing {
         yaw[resident] = reading.yaw;
         speed[resident] = reading.speed;
         stride[resident] = reading.walked * STRIDE_RADIANS_PER_METRE;
-        if (stoops !== null && reading.onStoop) {
-          const { doorNode } = state.map.places[ints[intBase + RESIDENT_INT.place]!]!;
-          poses.onSpur[resident] = stoops.leadsToDoor(doorNode, doorNode) ? 1 : 0;
+        if (stoops !== null && reading.fromNode >= 0) {
+          poses.onSpur[resident] = stoops.leadsToDoor(reading.fromNode, reading.toNode) ? 1 : 0;
           this.doorStanding[resident] = poses.onSpur[resident] === 1 && !reading.fixed ? 1 : 0;
         }
       } else {
