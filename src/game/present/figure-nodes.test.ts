@@ -127,7 +127,7 @@ describe("given the far civilians, the cats and dogs and the purses on the WebGP
     expect(vertexAttributes(buildShader(shaderRenderer(element()), mesh, node)), "attributes").toBe(11);
   });
 
-  it("when a cat's and a dog's node materials are built, then each poses its legs and body, they share one program key, and each reads its own shape; fourteen vertex attributes (the ten of its geometry, with the ground, lift, leg angles and leg stretches, and the instance matrix)", () => {
+  it("when a cat's and a dog's node materials are built, then each poses its legs and body, they share one program key, and each reads its own shape; ten vertex inputs (position, normal, rig, pose, coat, accent, and the ground, lift, leg angles and leg stretches; the instance matrix is read by instance_index, not a location)", () => {
     const cats = animalFigures(SPECIES.cat, 16);
     const dogs = animalFigures(SPECIES.dog, 16);
     const node = patched(cats.mesh.material);
@@ -135,7 +135,7 @@ describe("given the far civilians, the cats and dogs and the purses on the WebGP
     expect([layers.positions, layers.normalLocals, layers.colours]).toEqual([1, 1, 1]);
     expect(cats.mesh.material.customProgramCacheKey(), "one program for both").toBe(dogs.mesh.material.customProgramCacheKey());
     expect(animalShapeOf(cats.mesh.material)!.z, "the cat's leg").not.toBe(animalShapeOf(dogs.mesh.material)!.z);
-    expect(vertexAttributes(buildShader(shaderRenderer(element()), cats.mesh, node)), "attributes").toBe(14);
+    expect(vertexAttributes(buildShader(shaderRenderer(element()), cats.mesh, node)), "attributes").toBe(10);
   });
 
   it("when a cat's lit node shader is built, then it reads each paw-ground, lift, leg-angle and leg-stretch attribute and the foot uniform, which holds the leg's half width", () => {
