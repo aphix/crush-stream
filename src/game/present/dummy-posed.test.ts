@@ -6,7 +6,9 @@ import { COP_LOOK, VIP_LOOK } from "./dummy-dress.ts";
 import { JOINT_NAMES, poseCensus, stoopSurface, surfaceContact } from "./dummy-posed-census.test-util.ts";
 import { ACTIVITY, ACTIVITY_SECONDS } from "../ai/civilians/civilian-activity.ts";
 import { STOOP_SEAT_HEIGHT } from "../world/openworld/interior-kinds.ts";
-import { figureAs, figureIn, posedOf, stoopUnderSitter, type PoseName } from "./dummy-posed.test-util.ts";
+import { KINDS_ATTRIBUTE, ROLE } from "./dummy-rig.ts";
+import { figureAs, figureIn, posedOf, stoopUnderSitter, type Figure, type PoseName } from "./dummy-posed.test-util.ts";
+import { RUN_SPEED, WALK_SPEED } from "./walker-locomotion.ts";
 
 const TEE: DriverLook = { woman: false, shirt: 0xc0392b, pants: 0x333840, hair: 0x3a2618, hat: null, mustache: false };
 const SUIT: DriverLook = { ...TEE, outfit: OUTFIT.SUIT };
@@ -192,5 +194,30 @@ describe("given a man sitting on a seat 0.1 m up, with stoops about but not unde
       return Array.from(posed.position);
     };
     expect(firstMismatch(legs(stoopUnderSitter()), legs(null), 1e-6), "first vertex that differs").toBeUndefined();
+  });
+});
+
+/** The lowest drawn shoe vertex (m) of `figure`. */
+function lowestShoe(figure: Figure): number {
+  const posed = posedOf(figure);
+  const kinds = figure.mesh.geometry.getAttribute(KINDS_ATTRIBUTE);
+  let low = Infinity;
+  for (let v = 0; v < posed.drawn.length; v++) if (posed.drawn[v] === 1 && kinds.getX(v) === ROLE.SHOE) low = Math.min(low, posed.position[v * 3 + 1]!);
+  return low;
+}
+
+describe("given a person walking and running through a stride", () => {
+  const SLACK_MM = 3;
+  const PHASES = 16;
+
+  it("when the lowest shoe vertex is read over sixteen phases of the walk and the run, then no gait takes it more than 3 mm under where it stands at rest: the trailing toe rolls on the ground, it does not dig through it", () => {
+    for (const [name, cop, look] of [["man", false, TEE], ["woman", false, WOMAN], ["suit", false, SUIT], ["portly", false, VIP_LOOK], ["cop", true, COP_LOOK]] as const) {
+      const standing = lowestShoe(figureIn("rest", cop, look));
+      for (const [gait, speed] of [["walk", WALK_SPEED], ["run", RUN_SPEED]] as const) {
+        let low = Infinity;
+        for (let k = 0; k < PHASES; k++) low = Math.min(low, lowestShoe(figureAs({ speed, stride: (k / PHASES) * 2 * Math.PI }, cop, look)));
+        expect((standing - low) * 1000, `${name}, ${gait}: lowest shoe vertex under the standing one (mm)`).toBeLessThanOrEqual(SLACK_MM);
+      }
+    }
   });
 });
