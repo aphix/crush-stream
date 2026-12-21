@@ -1377,8 +1377,20 @@ function fasciaNormals(fascia: BodyStyle["bumpers"]["front"]["fascia"]): (readon
  * horizontal run stands off too: an inlay; `reach` (m): with lofted ends, the inlay stops at the last ring whose face point stands within |x| `reach`.
  */
 export function makeBumperGeometry(front: boolean, style: BodyStyle, rows?: readonly [first: number, last: number], proud = 0, reach = Infinity): THREE.BufferGeometry {
+  return bumperOf(front, style, rows, proud, reach, true);
+}
+
+/** The bumper as the contact cage reads it: `makeBumperGeometry` without the spec's `drawn` twin, so the cage source stays as it was. */
+export function makeCageBumperGeometry(front: boolean, style: BodyStyle): THREE.BufferGeometry {
+  return bumperOf(front, style, undefined, 0, Infinity, false);
+}
+
+function bumperOf(front: boolean, style: BodyStyle, rows: readonly [first: number, last: number] | undefined, proud: number, reach: number, drawn: boolean): THREE.BufferGeometry {
   const s = front ? 1 : -1;
-  const spec = front ? style.bumpers.front : style.bumpers.rear;
+  const own = front ? style.bumpers.front : style.bumpers.rear;
+  const twin = drawn ? own.drawn : undefined;
+  const spec = twin ? { ...own, ...twin } : own;
+  const tuck = twin?.tuck ?? BUMPER_TUCK;
   const { seat, fascia, span, wrap } = spec;
   const section = rows ? fascia.slice(rows[0], rows[1] + 1) : fascia;
   if (wrap.end) {
@@ -1416,7 +1428,7 @@ export function makeBumperGeometry(front: boolean, style: BodyStyle, rows?: read
     const z = s * (pos.getY(i) - u * wrap.back);
     const zBody = s * seat.z + z;
     const slice = sampleSlice(zBody, style.profile);
-    const side = sideX(seat.y + y, slice.hw, slice.yBelt, rockerAt(zBody, style), shoulderDrop(zBody, style)) - BUMPER_TUCK;
+    const side = sideX(seat.y + y, slice.hw, slice.yBelt, rockerAt(zBody, style), shoulderDrop(zBody, style)) - tuck;
     pos.setXYZ(i, Math.sign(x) * Math.min(Math.abs(x), side), y, z);
   }
   if (rows) liftAlongNormals(geo, proud);

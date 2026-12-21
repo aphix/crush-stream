@@ -190,6 +190,8 @@ export const SEDAN: BodyStyle = {
       ],
       span: 0.74,
       wrap: { from: 0.33, back: 0.242, end: { corner: 0.2, stand: 0.004 } },
+      // Drawn, the ends 2 cm inside the body side (the cage keeps the full lip); the police's nose is this one.
+      drawn: { wrap: { from: 0.33, back: 0.242, end: { corner: 0.2, stand: -0.02 } } },
       trim: "body",
       top: [[0, 0.545], [0.42, 0.558], [0.52, 0.555], [0.62, 0.559]],
       edge: [[1.7, 0.568], [1.69, 0.45], [1.683, 0.42], [1.69, 0.32], [1.67, 0.22]],

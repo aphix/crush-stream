@@ -98,6 +98,11 @@ export const HATCHBACK: BodyStyle = {
       span: 0.66,
       // The lower lip turns the corners on lofted ends and runs back to the arch at an even stand-off, its black the fascia's own rows.
       wrap: { from: 0.4, back: 0.3, end: { corner: 0.26, stand: 0.008 } },
+      // Drawn, 1 cm lower at the top and its foot 1 cm up, off the boot lid's edge and the tail panel, its ends 2 cm inside the body side (the cage keeps the full lip).
+      drawn: {
+        fascia: [[0.14, -0.07], [0.14, 0.02], [0.132, 0.062], [0.075, 0.08], [0.027, 0.074], [-0.018, 0.062], [-0.075, 0.064], [-0.105, 0.088], [-0.14, 0.075], [-0.14, -0.07]],
+        wrap: { from: 0.4, back: 0.3, end: { corner: 0.26, stand: -0.02 } },
+      },
       band: [0.26, 0.335],
       trim: "body",
       top: [[0, 0.555], [0.4, 0.56], [0.64, 0.57]],
