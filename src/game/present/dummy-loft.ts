@@ -84,6 +84,22 @@ const COARSE_SIDES = 6;
 /** The coarse loft skips a ring nearer than this (m: its height's, half widths' and middle's changes summed) to the last one it kept. */
 const COARSE_RING_GAP = 0.04;
 
+/** The coarse loft's chords of one ring: every `step`-th side, except that the sides either side of each cut (the pair (c, c + 1)) stay the ends of a chord, so a vent is as narrow on the coarse body as on the fine. */
+function coarsePairs(sides: number, step: number, cuts: readonly number[]): [number, number][] {
+  if (cuts.length === 0) return Array.from({ length: sides / step }, (_, i): [number, number] => [i * step, ((i + 1) * step) % sides]);
+  const pairs: [number, number][] = [];
+  for (const [c, cut] of cuts.entries()) {
+    const start = (cut + 1) % sides;
+    const end = cuts[(c + 1) % cuts.length]!;
+    const length = (end - start + sides) % sides;
+    const run: number[] = [];
+    for (let at = 0; at < length; at += step) run.push((start + at) % sides);
+    run.push(end);
+    for (let i = 0; i + 1 < run.length; i++) pairs.push([run[i]!, run[i + 1]!]);
+  }
+  return pairs;
+}
+
 /**
  * Shell `shell` into `mesh`: its rings joined side to side (a band takes its lower ring's role), its ends closed by a fan to a pole. The winding faces out only for rings running top to bottom.
  * `mesh.coarse` gets the same shell over the same vertices with fewer sides and rings (`COARSE_SIDES`, `COARSE_RING_GAP`), its ends and its role changes kept;
@@ -105,6 +121,9 @@ export function loft(shell: Shell, mesh: Lofted): void {
     if (keep[r]) kept = r;
   }
   const phase = Math.PI / sides;
+  // The side pair that straddles x = 0 at the front (k + 0.5 turns of 2 pi / sides: sides / 4 - 1 and sides / 4) and at the back.
+  const ventCuts = shell.ventBelow === undefined ? [] : shell.ventBack === true ? [sides / 4 - 1, (3 * sides) / 4 - 1] : [sides / 4 - 1];
+  const coarse = coarsePairs(sides, step, ventCuts);
   const addVertex = (y: number, x: number, z: number, role: number): number => {
     const foot = shell.shin === undefined ? 1 : ankleShare(y);
     if (foot >= 1) mesh.bones.push(shell.bone, shell.bone, 0);
@@ -129,7 +148,9 @@ export function loft(shell: Shell, mesh: Lofted): void {
     const role = shell.rings[r + 1]![4];
     // Where the ring above differs, the band gets its own copy of it: every triangle is one role at all three corners, so its colour stops at the ring.
     const top = shell.rings[r]![4] === role ? rings[r]! : rings[r]!.map((vertex) => addVertex(mesh.position[vertex * 3 + 1]!, mesh.position[vertex * 3]!, mesh.position[vertex * 3 + 2]!, role));
+    const vented = shell.ventBelow !== undefined && shell.rings[r]![0] <= shell.ventBelow;
     for (let k = 0; k < sides; k++) {
+      if (vented && ventCuts.includes(k)) continue;
       const [a, b, c, d] = [top[k]!, top[(k + 1) % sides]!, rings[r + 1]![(k + 1) % sides]!, rings[r + 1]![k]!];
       addTriangle(mesh.index, mesh.position, a, b, d);
       addTriangle(mesh.index, mesh.position, b, c, d);
@@ -137,8 +158,8 @@ export function loft(shell: Shell, mesh: Lofted): void {
     // A coarse band runs from the last kept ring to the next; a role change keeps both its rings, so a span between two is one role.
     if (keep[r]) upper = top;
     if (!keep[r + 1] || shell.nearOnly === true) continue;
-    for (let k = 0; k < sides; k += step) {
-      const [a, b, c, d] = [upper[k]!, upper[(k + step) % sides]!, rings[r + 1]![(k + step) % sides]!, rings[r + 1]![k]!];
+    for (const [k, next] of vented ? coarse : coarsePairs(sides, step, [])) {
+      const [a, b, c, d] = [upper[k]!, upper[next]!, rings[r + 1]![next]!, rings[r + 1]![k]!];
       addTriangle(mesh.coarse, mesh.position, a, b, d);
       addTriangle(mesh.coarse, mesh.position, b, c, d);
     }

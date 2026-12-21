@@ -49,15 +49,15 @@ const PATCH_PROUD = 0.002;
 /**
  * A shirt collar: rings dropping under the neck's section at `COLLAR_AT` (m), each wider by the neck's half width plus these
  * (drop, widen, in front, behind). Behind, only its top stands out of the back neckline, the rest under the back, as a
- * collar shows a band over a jacket's. A suit's spreads onto the chest in front under the lapels' white V; a uniform
+ * collar shows a band over a jacket's. A suit's stays at the neck's own depth in front (any more and its lower rings poke through the chest as white teeth round the lapels' white V, which is painted); a uniform
  * shirt's hugs the neck there, its points marks on the chest under it (`UNIFORM_DECALS`).
  */
 const COLLAR_AT = 1.47;
 type CollarShape = readonly (readonly [drop: number, widen: number, front: number, behind: number])[];
 const SUIT_COLLAR: CollarShape = [
   [0, 0.012, 0.012, 0.012],
-  [0.035, 0.03, 0.025, 0],
-  [0.07, 0.065, 0.05, 0],
+  [0.035, 0.03, 0, 0],
+  [0.07, 0.065, 0, 0],
 ];
 const UNIFORM_COLLAR: CollarShape = [
   [0, 0.012, 0.012, 0.012],
@@ -106,6 +106,10 @@ const JACKET_RINGS = [
   [0.76, 0.012],
 ] as const;
 const JACKET_TOP = JACKET_RINGS[0][0];
+/** The skirt's bands from this height (m) down are open at the front: the cloth over a leg's hip follows that leg. */
+const JACKET_VENT_BELOW = 0.97;
+/** How far (m) each side of the open skirt stands out more by the front opening: the edge flares off the belly and the lap instead of sinking into them when he sits; only the sides next to the front pair. */
+const FRONT_FLARE = Array.from({ length: TORSO_SIDES }, (_, k) => 0.03 * Math.max(0, 1 - Math.abs(k - (TORSO_SIDES / 4 - 0.5)) / 3));
 /**
  * The jacket's hip pocket flaps (m): a band round the skirt from `FLAP_TOP` down to `FLAP_BOTTOM`, standing `FLAP_PROUD` out of
  * it over the sides between `FLAP_ANGLES` (rad from +x toward the front, and their mirror) and `FLAP_INSIDE` inside it elsewhere;
@@ -261,7 +265,7 @@ function epaulettes(fit: Fit, kinds: number): Shell[] {
 /** The jacket's skirt over the body below the arms (the hips and the tops of both thighs in one section), and its hip pocket flaps on its front. */
 function jacketSkirt(fit: Fit, kinds: number): Shell[] {
   const below = (i: number) => fit.shoulderWeight[i] === 0;
-  const skirt = { ...fitted(fit, below, JACKET_RINGS.map(([y, out]) => ({ y, out, role: SHIRT, holds: JACKET_TOP })), { bone: TORSO, kinds, sides: TORSO_SIDES }), skinned: "hips" as const };
+  const skirt = { ...fitted(fit, below, JACKET_RINGS.map(([y, out]) => ({ y, out: y <= JACKET_VENT_BELOW ? Array.from({ length: TORSO_SIDES }, (_, k) => out + FRONT_FLARE[k]!) : out, role: SHIRT, holds: JACKET_TOP })), { bone: TORSO, kinds, sides: TORSO_SIDES }), skinned: "hips" as const, ventBelow: JACKET_VENT_BELOW };
   const skirtOut = (y: number) => {
     const under = JACKET_RINGS.findIndex(([at]) => at <= y);
     const [[y0, out0], [y1, out1]] = [JACKET_RINGS[under - 1]!, JACKET_RINGS[under]!];

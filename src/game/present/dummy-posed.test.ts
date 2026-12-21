@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { OUTFIT, type DriverLook } from "./driver-look.ts";
+import { BODY_VERTICES } from "./dummy-bodies.ts";
 import { COP_LOOK, VIP_LOOK } from "./dummy-dress.ts";
 import { JOINT_NAMES, poseCensus } from "./dummy-posed-census.test-util.ts";
 import { figureIn, posedOf, type PoseName } from "./dummy-posed.test-util.ts";
@@ -38,7 +39,28 @@ describe("given a figure of each build posed as the game draws it", () => {
   });
 });
 
+/** The longest any wear edge that crosses the centre line grew over its rest length in `pose`: found by where the edge lies (its ends on either side of x = 0 at rest), not by vertex number. */
+function worstCentreEdge(cop: boolean, look: DriverLook, pose: PoseName): number {
+  const rest = posedOf(figureIn("rest", cop, look));
+  const posed = posedOf(figureIn(pose, cop, look));
+  const length = (p: Float32Array, a: number, b: number): number => Math.hypot(p[a * 3]! - p[b * 3]!, p[a * 3 + 1]! - p[b * 3 + 1]!, p[a * 3 + 2]! - p[b * 3 + 2]!);
+  let worst = 0;
+  for (let t = 0; t < posed.index.length; t += 3) {
+    for (let e = 0; e < 3; e++) {
+      const [a, b] = [posed.index[t + e]!, posed.index[t + ((e + 1) % 3)]!];
+      if (a < BODY_VERTICES || b < BODY_VERTICES || rest.position[a * 3]! * rest.position[b * 3]! >= 0 || length(rest.position, a, b) < 0.01) continue;
+      worst = Math.max(worst, length(posed.position, a, b) / length(rest.position, a, b));
+    }
+  }
+  return worst;
+}
+
 describe("given a man in a suit, a policeman and a stout man in a suit in the strides and sat", () => {
+  it("when the wear's edges across the centre line are read in the run, then none is more than 2.5 times its rest length: a jacket skirt closed over both legs is a web of cloth between them (4.7 times)", () => {
+    for (const [name, look] of [["suit", SUIT], ["portly", VIP_LOOK]] as const) {
+      for (const pose of ["walk-a", "run-a", "run-b"] as const) expect(worstCentreEdge(false, look, pose), `${name}, ${pose}: the longest an edge across the centre line grew (times its rest length)`).toBeLessThanOrEqual(2.5);
+    }
+  });
   it("when the jacket's skirt is read against the skin under it, then its hem stays within 15 mm of where it stood at rest and no garment vertex stands more than 20 mm inside the skin", () => {
     for (const pose of STRIDE_AND_SEAT) {
       const reading = worst(false, SUIT, pose);

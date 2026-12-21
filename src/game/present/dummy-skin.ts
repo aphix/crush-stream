@@ -127,12 +127,16 @@ function hipSettle(man: Fit, fit: Fit): number {
  * under them has there (`hipShare` of the vertex's height plus `settle`, and its distance from the centre line): the garment bends with the skin, and neighbouring vertices
  * differ smoothly, so no triangle of it is torn between two blends.
  */
+/** Behind the body, the hip blend fades to the torso's over this much of |x| (m) at the centre line: the two legs' stride would otherwise tear the cloth at the back's seam. */
+const BACK_FADE_WIDTH = 0.2;
+
 function followHips(wear: Lofted, first: number, settle: number): void {
   for (let v = first; v < wear.position.length / 3; v++) {
     const x = wear.position[v * 3]!;
     wear.bones[v * 3] = TORSO;
     wear.bones[v * 3 + 1] = x < 0 ? LEFT_LEG : RIGHT_LEG;
-    wear.bones[v * 3 + 2] = hipShare(wear.position[v * 3 + 1]! + settle, Math.abs(x));
+    const behind = wear.position[v * 3 + 2]! < 0;
+    wear.bones[v * 3 + 2] = hipShare(wear.position[v * 3 + 1]! + settle, Math.abs(x)) * (behind ? smooth(0, BACK_FADE_WIDTH, Math.abs(x)) : 1);
   }
 }
 
