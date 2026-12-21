@@ -314,14 +314,14 @@ function openingPanel(fit: Fit, kinds: number): Shell {
 const V_TOP = 1.455;
 const V_POINT = 1.1;
 const V_HALF_WIDTH = 0.085;
-const V_PROUD = 0.003;
-const V_RINGS = 9;
+const V_PROUD = 0.004;
+/** The V's ring heights (m), closer together where the chest falls away fastest under the collar. */
+const V_HEIGHTS = [V_TOP, 1.42, 1.38, 1.33, 1.26, 1.18, V_POINT] as const;
 /** A four-sided ring's front corners stand this share (sin 45 degrees) of its half width and depth out from its middle. */
 const CORNER = Math.SQRT1_2;
 const V_DEPTH = 0.02;
 function shirtV(fit: Fit, kinds: number): Shell {
-  const rings = Array.from({ length: V_RINGS }, (_, r): Ring => {
-    const y = V_TOP - ((V_TOP - V_POINT) * r) / (V_RINGS - 1);
+  const rings = V_HEIGHTS.map((y): Ring => {
     const half = Math.max(0.0005, (V_HALF_WIDTH * (y - V_POINT)) / (V_TOP - V_POINT));
     const front = Math.max(surfaceZ(fit, 0, y), surfaceZ(fit, half / 2, y), surfaceZ(fit, half, y)) + V_PROUD;
     return [y, half / CORNER, V_DEPTH, front - CORNER * V_DEPTH, COLLAR];
