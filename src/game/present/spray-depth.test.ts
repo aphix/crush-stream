@@ -176,7 +176,7 @@ describe("given a driver's spray, a box projection every surface facing the same
 
 describe("given the dummy's spray depth surface", () => {
   /** Re-pinned when the men's shoe soles were lifted onto the floor: the surface is built from the body at rest, and the feet stand 16 to 18 mm higher in it. */
-  it("when it is made, then its bytes are the ones the unhoisted code made", () => {
+  it("when it is made, then its bytes are the ones pinned for the body at rest with the men's soles on the floor", () => {
     const fnv = (bytes: ArrayLike<number>): number => {
       let h = 2166136261;
       for (let i = 0; i < bytes.length; i++) h = Math.imul(h ^ bytes[i]!, 16777619) >>> 0;
