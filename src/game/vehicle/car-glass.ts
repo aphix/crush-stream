@@ -229,17 +229,22 @@ function fritBand(rows: readonly THREE.Vector3[][]): THREE.BufferGeometry {
   return geo;
 }
 
-/** Chords along a frit's top and bottom edges: the 1.5 cm bow and the dome's fall each bend about 1 mm off a quarter-width chord, under the band's own width. */
+/** Chords along a frit's top and bottom edges on the cage's pane: the 1.5 cm bow and the dome's fall each bend about 1 mm off a quarter-width chord, under the band's own width. */
 const FRIT_CHORDS = 4;
 
-/** A framed rear glass: its pane drawn in by the `frame`, the band out to the outline its black frit, both bowed and fallen alike (`glassTone`: the frit's vertices are black). */
-function framedGlass(q: BowedQuad, frame: readonly [number, number, number], draw: QuadDraw): THREE.BufferGeometry {
+/**
+ * A framed rear glass: its pane drawn in by the `frame`, the band out to the outline its black frit, both bowed and fallen alike (`glassTone`: the frit's vertices are black).
+ * `welded` (the drawn pane): the band's rows run through the pane's own columns and rows, so each seam edge is shared by a pane triangle and a band one, not a T of long band edges over the pane's short ones (a see-through crack to a free-edge test). The cage's pane keeps its four chords.
+ */
+function framedGlass(q: BowedQuad, frame: readonly [number, number, number], draw: QuadDraw, welded: boolean): THREE.BufferGeometry {
   const inner = framedQuad(q, frame);
   const pane = makeGlassQuad(inner, draw);
   glassTone(pane, 0);
-  const along = (g: BowedQuad, t: number) => Array.from({ length: FRIT_CHORDS + 1 }, (_, i) => quadPoint(g, (i / FRIT_CHORDS) * 2 - 1, t).clone());
-  // The sides take no bow (it is zero at the pane's edges) and the fall bends them under 2 mm off a chord: one chord each.
-  const side = (xn: number) => [0, 1].map((t) => [quadPoint(q, xn, t).clone(), quadPoint(inner, xn, t).clone()]);
+  const chords = welded ? draw.segX : FRIT_CHORDS;
+  const along = (g: BowedQuad, t: number) => Array.from({ length: chords + 1 }, (_, i) => quadPoint(g, (i / chords) * 2 - 1, t).clone());
+  // The sides take no bow (it is zero at the pane's edges) and the fall bends them under 2 mm off a chord: one chord each, or the pane's rows welded.
+  const rows = welded ? draw.segY : 1;
+  const side = (xn: number) => Array.from({ length: rows + 1 }, (_, j) => [quadPoint(q, xn, j / rows).clone(), quadPoint(inner, xn, j / rows).clone()]);
   const bands = [
     fritBand([along(q, 0), along(inner, 0)]),
     fritBand([along(inner, 1), along(q, 1)]),
@@ -352,7 +357,7 @@ function roundedGlass(q: BowedQuad, round: number, { segX, segY, facing }: QuadD
 /** The rear glass pane of `style`; `sunk` false: as the quad stands, without `rearGlassSink` (the pane the cage is built over). */
 export function makeRearGlass(style: BodyStyle = SEDAN, sunk = true): THREE.BufferGeometry {
   const quad = rearGlassQuad(style, sunk);
-  const geo = quad.frame ? framedGlass(quad, quad.frame, REAR_GLASS_DRAW) : quad.round ? roundedGlass(quad, quad.round, REAR_GLASS_DRAW) : makeGlassQuad(quad, REAR_GLASS_DRAW);
+  const geo = quad.frame ? framedGlass(quad, quad.frame, REAR_GLASS_DRAW, sunk) : quad.round ? roundedGlass(quad, quad.round, REAR_GLASS_DRAW) : makeGlassQuad(quad, REAR_GLASS_DRAW);
   if (sunk && style.rearGlassSink) {
     // The thrown driver's exit and the shatter's centre stay where the unsunk pane's are.
     const centre = quadPoint(rearGlassQuad(style), 0, 0.5);
@@ -417,8 +422,8 @@ function rowTs(span: SideSpan): number[] {
   return ts;
 }
 
-/** Side glass from the belt to the roof cant (`sidePoint`). Positions are relative to `origin`. */
-function makeSideGlassPane(sign: number, style: BodyStyle, span: SideSpan, origin: readonly [number, number, number]): THREE.BufferGeometry {
+/** Side glass from the belt to the roof cant (`sidePoint`), its belt row lowered `sillSink` (m). Positions are relative to `origin`. */
+function makeSideGlassPane(sign: number, style: BodyStyle, span: SideSpan, origin: readonly [number, number, number], sillSink = 0): THREE.BufferGeometry {
   const segS = SIDE_PANE_COLUMNS;
   const ts = rowTs(span);
   const segT = ts.length - 1;
@@ -429,7 +434,7 @@ function makeSideGlassPane(sign: number, style: BodyStyle, span: SideSpan, origi
     for (let i = 0; i <= segS; i++) {
       const s = i / segS;
       const p = sidePoint(sign, style, span, s, t);
-      positions.push(p.x - origin[0], p.y - origin[1], p.z - origin[2]);
+      positions.push(p.x - origin[0], p.y - (t === 0 ? sillSink * Math.min(1, (span.bot[1] - p.z) / SILL_SINK_FADE_M) : 0) - origin[1], p.z - origin[2]);
       uvs.push(s, t);
     }
   }
@@ -457,9 +462,15 @@ function doorGlassOrigin(sign: number, style: BodyStyle): [number, number, numbe
   return [sign * (d.hingeX + o.x), d.hingeY + o.y, d.hingeZ + o.z];
 }
 
+/** The door glass's belt row sinks this far (m) into the door: its edge stood up to 1 cm over the door skin's top, a slot into the cabin under it; the sill bead (`makeDoorBeltTrim`) stays on the belt. */
+const DOOR_SILL_SINK = 0.014;
+/* A style whose mirror mounts on the glass (the monster's) keeps the glass's belt where it is: the arm seats on that pane. */
+/** ...fading to nothing over this run (m) back from the glass's front end: the door skin's top falls away over its front slope (`DOOR_FRONT_SLOPE`, 0.13 m) and the body's A-post corner stands over the sill there, whatever the door's length. */
+const SILL_SINK_FADE_M = 0.15;
+
 /** Door glass in pane-local space: car.ts parents it to the door at `DOOR_GLASS_SEAT` (x mirrored on the left). */
 export function makeSideGlass(sign: number, style: BodyStyle = SEDAN): THREE.BufferGeometry {
-  return makeSideGlassPane(sign, style, doorSpan(style), doorGlassOrigin(sign, style));
+  return makeSideGlassPane(sign, style, doorSpan(style), doorGlassOrigin(sign, style), style.door.mirror?.mount === "glass" ? 0 : DOOR_SILL_SINK);
 }
 
 /** Quarter glass from the B-pillar back to the C-pillar, on the body (car local). */
