@@ -42,6 +42,11 @@ export function archFeet(rest: Float32Array): void {
     rest[i + 1] = y * (1 - TOE_FLATTEN * toward) + Math.max(0, ball - z) * HEEL_PITCH * (1 - smooth(LIFT_WHOLE_UNDER, ANKLE_Y, y));
     rest[i + 2] = z + TOE_REACH * toward;
   }
+  // The ball of her foot sat under the heel's tip (the baked sole is under the floor): lift the arched foot until its lowest point is the floor, the ankle staying.
+  let low = Infinity;
+  for (let i = 0; i < rest.length; i += 3) if (rest[i + 1]! <= ANKLE_Y) low = Math.min(low, rest[i + 1]!);
+  if (low >= 0) return;
+  for (let i = 0; i < rest.length; i += 3) if (rest[i + 1]! <= ANKLE_Y) rest[i + 1] = rest[i + 1]! - low * (1 - smooth(LIFT_WHOLE_UNDER, ANKLE_Y, rest[i + 1]!));
 }
 
 /**
