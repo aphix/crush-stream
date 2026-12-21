@@ -10,7 +10,7 @@ import { STOOP } from "../world/openworld/openworld-facade-solids.ts";
 import type { Stoops } from "../world/openworld/openworld-stoops.ts";
 import { WALK_SPEED } from "./walker-locomotion.ts";
 import { POSE_ARM_OUT } from "./civilian-art-constants.ts";
-import { HEAD_YAW_LIMIT, PITCH_LIMIT } from "./civilian-gaze-constants.ts";
+import { HEAD_YAW_LIMIT, PITCH_LIMIT, TORSO_YAW_LIMIT } from "./civilian-gaze-constants.ts";
 import { LEVEL_THIGHS, readSeat, SEAT_DEPTH, SEAT_PITCH, SEAT_REAR, SEAT_SWING, seatQuery } from "./dummy-seat.ts";
 import { blankStance, walkStance, type Stance } from "./people.ts";
 import { ANKLE_Y, PARTS, SHOULDER_Y } from "./ragdoll-body.ts";
@@ -609,10 +609,15 @@ function lookAtPartner(pose: ActivityPose): void {
   channels[CHANNEL.headYaw] = channels[CHANNEL.headYaw]! + channels[CHANNEL.lookAtPartner]! * turn;
 }
 
-/** Her gaze on top of the clip's head and torso (it looks at her partner itself), the head within its limits. */
+/** The clip's and the gaze's head turns together go no farther than this (rad): over her shoulder, not behind her. */
+const OVER_SHOULDER = Math.PI / 2;
+
+/** Her gaze on top of the clip's head and torso (it looks at her partner itself), the head within its limits; what the two head turns ask past the neck's is the torso's, inside the gaze's own torso limit. */
 function applyGaze(pose: ActivityPose): void {
-  channels[CHANNEL.torsoTwist] = channels[CHANNEL.torsoTwist]! + pose.gazeTorso;
-  channels[CHANNEL.headYaw] = Math.max(-HEAD_YAW_LIMIT, Math.min(HEAD_YAW_LIMIT, channels[CHANNEL.headYaw]! + pose.gazeYaw));
+  const turn = Math.max(-OVER_SHOULDER, Math.min(OVER_SHOULDER, channels[CHANNEL.headYaw]! + pose.gazeYaw));
+  const neck = Math.max(-HEAD_YAW_LIMIT, Math.min(HEAD_YAW_LIMIT, turn));
+  channels[CHANNEL.headYaw] = neck;
+  channels[CHANNEL.torsoTwist] = channels[CHANNEL.torsoTwist]! + Math.max(-TORSO_YAW_LIMIT, Math.min(TORSO_YAW_LIMIT, pose.gazeTorso + turn - neck));
   channels[CHANNEL.headPitch] = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, channels[CHANNEL.headPitch]! + pose.gazePitch));
 }
 

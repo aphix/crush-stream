@@ -220,7 +220,7 @@ const HOT = {
   "src/game/ai/openworld-traffic/trip-route.ts": ["projectOnRoute", "pointAtArc"],
   "src/game/present/traffic-lights.ts": ["update", "paint"],
   "src/game/present/showcase-far-art.ts": ["frame"],
-  "src/game/ai/civilians/society-activity.ts": ["readActivity", "readWalk", "hasDoor", "readOutdoor", "readIndoors", "readSitting", "readFight", "standAtDoor", "outAtDoor", "companionIsHere", "readFlinch", "standAt", "readWatcher", "faceHazard", "stepBack", "bearingYaw", "swingLandingIn", "findWalkerStrike", "readRoom", "walkRoom", "aimWalk", "readBuying", "placeAt", "spotOf", "readLeaving"],
+  "src/game/ai/civilians/society-activity.ts": ["readActivity", "readWalk", "hasDoor", "readOutdoor", "readIndoors", "readSitting", "readStoopSitting", "walkStoop", "readFight", "standAtDoor", "outAtDoor", "companionIsHere", "readFlinch", "standAt", "readWatcher", "faceHazard", "stepBack", "bearingYaw", "swingLandingIn", "findWalkerStrike", "readRoom", "walkRoom", "aimWalk", "readBuying", "placeAt", "spotOf", "readLeaving"],
   "src/game/ai/civilians/society-aisle.ts": ["nearestNode", "depthOf", "meeting", "climb", "onSegment", "childBelow", "edgeYaw", "walkAisle", "climbTo", "leftSpotAt", "fromSpotTable", "walkOutTicks", "planRoom", "roomEnds", "copySpot"],
   "src/game/ai/civilians/society-seats.ts": ["spotTable", "laneOf"],
   "src/game/ai/civilians/society-crime.ts": ["collect", "targetIsThere", "crimeKindOf"],

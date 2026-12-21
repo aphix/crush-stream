@@ -5,7 +5,6 @@ import { SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import { DETAIL_KEEP_M, DETAIL_NEAR_M, FAR_DRAW, FEET_Y, FIGURE_COLOUR_CACHE_FLOATS, FIGURE_FLOATS, FIGURE_GAIT, NEAR_DRAW, SIGHT_RADIUS, SLOT_KEEP_DISTANCE_SCALE, SLOTS_PER_DUMMY_MESH } from "./civilian-art-constants.ts";
 import type { CrowdGaze } from "./civilian-gaze.ts";
-import { HEAD_YAW_LIMIT } from "./civilian-gaze-constants.ts";
 import { dressOfLook, isPoliceLook, skinOfLook, writeLinearColour } from "./civilian-dress.ts";
 import { civilianFigures, type CivilianFigures, writeFigureMatrix } from "./civilian-figure.ts";
 import { WALK_SPEED } from "./walker-locomotion.ts";
@@ -28,6 +27,8 @@ const DETAIL_KEEP_SQUARED = DETAIL_KEEP_M * DETAIL_KEEP_M;
 const SHIRT_AT = 0;
 /** A far figure's gait amplitude is her brain's pace over a walk's, to this most (the near dummies' leg swing stops growing at the same 1.6). */
 const FIGURE_MAX_GAIT = 1.6;
+/** A far figure has no torso turn: her head takes the gaze's whole turn, to this most (rad). */
+const FIGURE_HEAD_YAW_LIMIT = Math.PI / 2;
 const TROUSERS_AT = FIGURE_FLOATS.COLOUR;
 const SKIN_AT = FIGURE_FLOATS.COLOUR * 2;
 
@@ -281,7 +282,7 @@ export class CivilianArt {
     gaits[gaitAt + FIGURE_GAIT.PHASE] = poses.stride[civilian]!;
     gaits[gaitAt + FIGURE_GAIT.AMPLITUDE] = poses.lying[civilian] === 1 ? 0 : Math.min(FIGURE_MAX_GAIT, poses.speed[civilian]! / WALK_SPEED);
     const gaze = this.gaze;
-    gaits[gaitAt + FIGURE_GAIT.HEAD_YAW] = gaze === null ? 0 : Math.max(-HEAD_YAW_LIMIT, Math.min(HEAD_YAW_LIMIT, gaze.headYaw[civilian]! + gaze.torsoTwist[civilian]!));
+    gaits[gaitAt + FIGURE_GAIT.HEAD_YAW] = gaze === null ? 0 : Math.max(-FIGURE_HEAD_YAW_LIMIT, Math.min(FIGURE_HEAD_YAW_LIMIT, gaze.headYaw[civilian]! + gaze.torsoTwist[civilian]!));
     gaits[gaitAt + FIGURE_GAIT.HEAD_PITCH] = gaze === null ? 0 : gaze.headPitch[civilian]!;
   }
 }

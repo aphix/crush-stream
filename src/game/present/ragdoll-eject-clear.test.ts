@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { HITS } from "../vehicle/ejection-direction.test-util.ts";
 import type { VehicleClassId } from "../vehicle/vehicle-classes.ts";
-import { clearanceOf, joinTimeOf, lateProxyOf, seatingOf } from "./ragdoll-eject-clear.test-util.ts";
+import { apartUnstepped, atWall, clearanceOf, joinTimeOf, lateProxyOf, seatingOf } from "./ragdoll-eject-clear.test-util.ts";
 import { GRACE } from "./ragdoll-pool.ts";
 
 const CLASSES: readonly VehicleClassId[] = ["sedan", "truck"];
@@ -51,6 +51,31 @@ describe("given a driver thrown from a parked car hit hard from each direction",
       const joined = await joinTimeOf(HITS.find((h) => h.name === "front")!, cls);
       expect(joined, `${cls}: thrown`).not.toBeNull();
       expect(joined!, `${cls}: s until he collides with his own car`).toBeGreaterThanOrEqual(GRACE);
+    }
+  });
+
+  it("when a driver leaves by a door on a frame too short to step the world (slow motion), then he still passes through his own car: nothing has been placed against him yet", async () => {
+    for (const cls of CLASSES) for (const hit of DOORS) expect(await apartUnstepped(hit, cls), `${cls} ${hit.name}`).toBe(true);
+  });
+
+  it("when a wall stands 0.3 m out of the door he leaves by, then no part of him gets 0.1 m into it, he ends on the car's side of it and nothing throws him over 1 m/s faster than he left", async () => {
+    for (const cls of CLASSES) {
+      for (const name of ["left", "right"]) {
+        const w = await atWall(DOORS.find((h) => h.name === name)!, cls, 0.3);
+        expect(w, `${cls} ${name}: thrown`).not.toBeNull();
+        expect(w!.past, `${cls} ${name}: farthest past the wall's face (m)`).toBeLessThan(0.1);
+        expect(w!.ends, `${cls} ${name}: torso from the wall's face after 1 s (m)`).toBeLessThan(0);
+        expect(w!.faster, `${cls} ${name}: top speed over the one he left at (m/s)`).toBeLessThan(1);
+      }
+    }
+  });
+
+  it("when the player on foot takes over his own throw out of a door, then he starts as seated as any driver: hips bent over 20 degrees, knees over 45", async () => {
+    for (const hit of DOORS) {
+      const s = await seatingOf(hit, "sedan", true);
+      expect(s, `${hit.name}: thrown`).not.toBeNull();
+      expect(s!.hip, `${hit.name}: hip bend (deg)`).toBeGreaterThan(20);
+      expect(s!.knee, `${hit.name}: knee bend (deg)`).toBeGreaterThan(45);
     }
   });
 

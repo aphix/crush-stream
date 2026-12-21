@@ -334,13 +334,17 @@ const STEP_BACK = -0.35;
 /** She ducks under the door frame, head and back (rad). */
 const DUCK_PITCH = 0.4;
 const DUCK_HEAD = 0.2;
+/** Seated, she turns her chest this far (rad) to the door while her hand is on its inner handle: it is beside her shoulder, and square to the nose her elbow bends back through her chest. */
+const DOOR_TWIST = -DRIVER_SIDE * 0.25;
 const bothFeet = (field: keyof typeof LEG, ...pairs: number[]): TrackSpec[] => [track(leg(MAIN, field), ...pairs), track(leg(OTHER, field), ...pairs)];
 
 /** Into the car by the driver's door: a hand on the handle as it opens, a step back, in and round and down, a hand on the inner handle to pull it shut. She stands still at the door spot until the step in. */
 const CAR_IN: ClipSpec = {
   blendIn: 0.25,
   blendOut: 0,
+  side: "right",
   tracks: [
+    track(CHANNEL.torsoTwist, 0, 0, 1.9, 0, 2.2, DOOR_TWIST),
     track(CHANNEL.reachOutsideHandle, 0, 0, 0.25, 1, 0.85, 1, 1, 0),
     track(CHANNEL.reachInsideHandle, 0, 0, 2, 0, 2.2, 1, 2.6, 1),
     track(CHANNEL.shiftForward, 0, 0, 0.3, 0, 0.9, STEP_BACK, 1.05, STEP_BACK, 1.75, SEAT_FORWARD),
@@ -361,7 +365,9 @@ const CAR_IN: ClipSpec = {
 const CAR_OUT: ClipSpec = {
   blendIn: 0,
   blendOut: 0.3,
+  side: "right",
   tracks: [
+    track(CHANNEL.torsoTwist, 0, DOOR_TWIST, 0.75, DOOR_TWIST, 1.05, 0),
     track(CHANNEL.reachInsideHandle, 0, 0, 0.3, 1, 0.75, 1, 0.95, 0),
     track(CHANNEL.reachOutsidePanel, 0, 0, 1.5, 0, 1.7, 1, 2.1, 1, 2.3, 0),
     track(CHANNEL.shiftForward, 0, SEAT_FORWARD, 0.8, SEAT_FORWARD, 1.5, 0),
