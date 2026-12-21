@@ -320,10 +320,16 @@ const V_HEIGHTS = [V_TOP, 1.42, 1.38, 1.33, 1.26, 1.18, V_POINT] as const;
 /** A four-sided ring's front corners stand this share (sin 45 degrees) of its half width and depth out from its middle. */
 const CORNER = Math.SQRT1_2;
 const V_DEPTH = 0.02;
-function shirtV(fit: Fit, kinds: number): Shell {
-  const rings = V_HEIGHTS.map((y): Ring => {
+/** Where across the V's half width the chest's front is read for a ring: a man's chest is read at three, a bust rounds out between them, so hers at five. */
+const V_SAMPLES = [0, 0.5, 1] as const;
+const WOMAN_V_SAMPLES = [0, 0.25, 0.5, 0.75, 1] as const;
+/** Her V's rings: more of them over her bust (a straight edge between two rings chords under a bust 19 mm at the man's heights), the bust's top and bottom 3 cm from rings of its own; and it stands 2 mm prouder (her bust moves under it). */
+const WOMAN_V_HEIGHTS = [V_TOP, 1.385, 1.295, 1.265, 1.235, 1.15, V_POINT] as const;
+const WOMAN_V_PROUD = 0.006;
+function shirtV(fit: Fit, kinds: number, heights: readonly number[] = V_HEIGHTS, proud = V_PROUD, samples: readonly number[] = V_SAMPLES): Shell {
+  const rings = heights.map((y): Ring => {
     const half = Math.max(0.0005, (V_HALF_WIDTH * (y - V_POINT)) / (V_TOP - V_POINT));
-    const front = Math.max(surfaceZ(fit, 0, y), surfaceZ(fit, half / 2, y), surfaceZ(fit, half, y)) + V_PROUD;
+    const front = Math.max(...samples.map((share) => surfaceZ(fit, half * share, y))) + proud;
     return [y, half / CORNER, V_DEPTH, front - CORNER * V_DEPTH, COLLAR];
   });
   return { x: 0, sides: BOX_SIDES, kinds, bone: TORSO, rings };
@@ -359,7 +365,9 @@ export function uniformWear(build: number, fit: Fit): Shell[] {
     const kinds = build | UNIFORM;
     shells.push(...dutyKit(hung, kinds), badge(hung, kinds), shoulderPatch(hung, kinds | POLICE), collar(hung, kinds, UNIFORM_COLLAR), blouse(hung, kinds), ...epaulettes(hung, kinds));
   }
-  if (build !== BUILD.WOMAN) {
+  // Her suit clings (no hang): the V sits on her own body.
+  if (build === BUILD.WOMAN) shells.push(shirtV(fit, build | SUITED, WOMAN_V_HEIGHTS, WOMAN_V_PROUD, WOMAN_V_SAMPLES));
+  else {
     const hung = hangingFit(fit, SUIT_HANG);
     const kinds = build | SUITED;
     shells.push(collar(hung, kinds, SUIT_COLLAR), tie(hung, kinds), ...jacketSkirt(hung, kinds, build === BUILD.PORTLY ? 0 : 1), openingPanel(hung, kinds), shirtV(hung, kinds), ...shirtCuffs(hung, kinds), ...dressShoes(fit, hung, build | DRESS_SHOES));
@@ -417,14 +425,9 @@ export const UNIFORM_DECALS: readonly Decal[] = [
 /**
  * A suit: the lapels (a raised, faintly darker V from the shoulders to the button, its outer edge a seam), the white shirt's V
  * between them (its shade undoing theirs, its raised edges their inner edge), a welt pocket, the jacket's opening under the
- * button above its skirt, and its two buttons.
+ * button above its skirt, and its two buttons. The shirt's V itself is the `shirtV` shell, on a woman as on a man.
  */
 const LAPEL_SHADE = 0.88;
-/** A woman in the suit has no shirt-V shell (her wear has no suit shells), so her layer keeps the painted white V and its edge. */
-export const WOMAN_SUIT_V_DECALS: readonly Decal[] = [
-  front(-0.085, 0.085, 1.1, 1.46, { raise: -0.0025, shade: 1 / LAPEL_SHADE, paint: COLLAR, taper: 0 }),
-  front(-0.085, 0.085, 1.1, 1.46, { edge: 0.006, raise: 0.002, shade: 0.6, taper: 0 }),
-];
 export const SUIT_DECALS: readonly Decal[] = [
   front(-0.16, 0.16, 1.03, 1.44, { raise: 0.0015, shade: LAPEL_SHADE, taper: 0 }),
   front(-0.16, 0.16, 1.03, 1.44, { edge: 0.004, raise: -0.0008, shade: 0.5, taper: 0 }),
