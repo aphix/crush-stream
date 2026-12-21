@@ -61,6 +61,9 @@ const GLASS_SKIN = 0.005;
  */
 const FACE_COS = Math.SQRT1_2;
 
+/** A part is clear of a car's proxy only when it is this far (m) from every leaf and standing pane slab: a limb swinging back toward the car as he tumbles must not catch it. */
+const CLEAR_MARGIN = 0.25;
+
 const _cq = new THREE.Quaternion();
 const _qb = new THREE.Quaternion();
 const _qx = new THREE.Quaternion();
@@ -149,14 +152,13 @@ export class CarProxies {
     this.nearN[s] = 0;
   }
 
-  /** Whether `part` is clear of car `i`'s proxy: it touches no leaf or standing pane slab of it that is in the world. */
+  /** Whether `part` is clear of car `i`'s proxy: `CLEAR_MARGIN` from every leaf or standing pane slab of it that is in the world. */
   clearOf(i: number, part: Collider): boolean {
     const body = this.carBodies[i]!;
     for (let k = 0, n = body.numColliders(); k < n; k++) {
       const other = body.collider(k);
       if (!other.isEnabled()) continue;
-      const contact = part.contactCollider(other, 0);
-      if (contact !== null && contact.distance < 0) return false;
+      if (part.contactCollider(other, CLEAR_MARGIN) !== null) return false;
     }
     return true;
   }

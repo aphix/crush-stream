@@ -5,16 +5,18 @@ import { clearanceOf, seatingOf } from "./ragdoll-eject-clear.test-util.ts";
 
 const CLASSES: readonly VehicleClassId[] = ["sedan", "truck"];
 /** Seconds after the throw by which he must collide with his own car: well under the fixed 0.35 s there was. */
-const JOIN_BY_S = 0.15;
+const JOIN_BY_S = 0.1;
 
 describe("given a driver thrown from a parked car hit hard from each direction", () => {
   for (const cls of CLASSES) {
-    it(`when a ${cls} is hit on a rear or front corner, from the front or as a front-corner T-bone, then he collides with his own car within ${JOIN_BY_S} s of the throw and none of him is inside it after`, async () => {
-      for (const name of ["front", "front-left", "front-right", "rear-left", "rear-right", "tbone-front-left", "tbone-front-right"]) {
+    it(`when a ${cls} is hit from any side that throws him, then he collides with his own car within ${JOIN_BY_S} s of the throw and no part of him is ever inside its proxy, and he has tipped under 45 degrees by 0.1 s and under 80 by 0.2 s`, async () => {
+      for (const name of HITS.map((h) => h.name)) {
         const c = await clearanceOf(HITS.find((h) => h.name === name)!, cls);
         expect(c, `${name}: thrown`).not.toBeNull();
         expect(c!.joinedAt, `${name}: s until he collides with the car`).toBeLessThan(JOIN_BY_S);
-        expect(c!.insideAfter, `${name}: s inside after he collides with the car`).toBeLessThan(0.03);
+        expect(c!.insideBefore + c!.insideAfter, `${name}: s inside`).toBe(0);
+        expect(c!.tilt[0], `${name}: tilt at 0.1 s with the striker present (deg)`).toBeLessThan(45);
+        expect(c!.tilt[1], `${name}: tilt at 0.2 s (deg)`).toBeLessThan(80);
       }
     });
   }

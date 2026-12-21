@@ -102,8 +102,8 @@ describe("given a parked sedan hit hard enough to throw its driver", () => {
     for (const name of ["left", "right", "rear-left", "rear-right", "tbone-front-left"]) expect(tilt(name), `${name}: tilt from upright (deg)`).toBeCloseTo(17.2, 0);
   });
 
-  it("when he goes out of the windshield, then he starts seated and tipped 20.6 degrees forward, and somersaults over his shoulders", () => {
-    expect(tilt("front"), "tilt from upright (deg)").toBeCloseTo(20.6, 0);
+  it("when he goes out of the windshield, then he starts seated and tipped 18.9 degrees forward, and somersaults over his shoulders", () => {
+    expect(tilt("front"), "tilt from upright (deg)").toBeCloseTo(18.9, 0);
     expect(read(hit("front"), "sedan").spin.x, "somersault over his shoulder line").toBeCloseTo(TUMBLE, 3);
   });
 
@@ -111,7 +111,7 @@ describe("given a parked sedan hit hard enough to throw its driver", () => {
     for (const name of ["front-left", "front-right"]) {
       const r = read(hit(name), "sedan");
       expect(tilt(name), `${name}: tilt (deg)`).toBeGreaterThan(17.2);
-      expect(tilt(name), `${name}: tilt (deg)`).toBeLessThan(20.6);
+      expect(tilt(name), `${name}: tilt (deg)`).toBeLessThan(18.9);
       expect(Math.abs(r.spin.dot(r.dir)), `${name}: the turn is across the way out`).toBeLessThan(1e-3);
       expect(r.spin.length(), `${name}: the turn's size`).toBeCloseTo(TUMBLE, 3);
     }

@@ -39,6 +39,9 @@ const _v = { x: 0, y: 0, z: 0 };
 const Y = new THREE.Vector3(0, 1, 0);
 const _roll = new THREE.Vector3();
 const _com = new THREE.Vector3();
+const _axis = new THREE.Vector3();
+/** Passes of the fixed-point search for the windshield roll's axis (it converges in a few: the roll's lever is under a third of the flight speed). */
+const ROLL_ITERATIONS = 24;
 const NO_MOTION = new THREE.Vector3();
 const _sightAt = { x: 0, y: 0, z: 0 };
 const _sightWay = { x: 0, y: 0, z: 0 };
@@ -120,11 +123,19 @@ export abstract class RagdollThrower extends RagdollStepper {
     const flight = t.v.length();
     if (flight > 0) {
       // Head first he rolls about his line of flight; leaving side-on, about his own long axis (a log roll, not a cartwheel).
-      if (e.exit === "windshield") _roll.copy(t.v).multiplyScalar(EJECT_ROLL / flight);
-      else _roll.set(0, SIDE_ROLL, 0).applyQuaternion(t.q);
+      seatedCom(_com).applyQuaternion(t.q);
+      if (e.exit === "windshield") {
+        // The roll axis is the line his torso then flies along: the torso's velocity is the throw's less roll × centre of mass, so the axis is found by iterating on it.
+        _roll.copy(t.v).divideScalar(flight);
+        for (let i = 0; i < ROLL_ITERATIONS; i++) {
+          _axis.crossVectors(_roll, _com).multiplyScalar(-EJECT_ROLL).add(t.v);
+          _roll.copy(_axis).normalize();
+        }
+        _roll.multiplyScalar(EJECT_ROLL);
+      } else _roll.set(0, SIDE_ROLL, 0).applyQuaternion(t.q);
       t.w.add(_roll);
       // About his centre of mass, not the torso point he is placed by: the roll moves none of him along.
-      t.v.sub(_roll.cross(seatedCom(_com).applyQuaternion(t.q)));
+      t.v.sub(_roll.cross(_com));
     }
     t.car = e.car;
     t.age = 0;

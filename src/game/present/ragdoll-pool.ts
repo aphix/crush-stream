@@ -514,7 +514,8 @@ export abstract class RagdollPool {
       b.wakeUp();
     }
     if (t.loose) {
-      limp(d.bodies, _w.set(1, 0, 0).applyQuaternion(t.q));
+      // A seated driver leaves with his arms and legs already bent; the joints' give (`loosen`) lets them flop, and no spin that bends them would move his centre of mass off the throw's line.
+      if (!t.seated) limp(d.bodies, _w.set(1, 0, 0).applyQuaternion(t.q));
       loosen(this.world!, d.joints);
       brace(this.world!, d.joints, true);
     } else if (d.loose) {
