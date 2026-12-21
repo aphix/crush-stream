@@ -141,6 +141,17 @@ export async function joinTimeOf(hit: HitFrom, cls: VehicleClassId, clearOf = tr
   return thrown === null ? null : joined;
 }
 
+/** Whether the driver of a parked car of class `cls` hit as `hit` says still passes through his own car after a first frame too short (slow motion) for the world to step; null when nobody is thrown, or the frame stepped it. */
+export async function apartUnstepped(hit: HitFrom, cls: VehicleClassId): Promise<boolean | null> {
+  const sys = await loadedRagdolls();
+  const held = parkedThrow(hit, cls);
+  if (held === null) return null;
+  sys.launch(held.e, [held.car]);
+  sys.update(STEP / 4, [held.car], true, true, BARRIER);
+  const doll: Doll = sys["dolls"].find((d: Doll) => d.live)!;
+  return sys["steps"] === 0 ? doll.apart === held.e.car : null;
+}
+
 /** What a thrown driver did while his car's proxy was kept out of the dummies' world for `absentS` s (a worker whose cage for it has not arrived). */
 export type LateProxy = { joinedAt: number; maxJump: number };
 
