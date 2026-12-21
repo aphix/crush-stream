@@ -3,11 +3,12 @@ import { describe, expect, it } from "vitest";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { OUTFIT, type DriverLook } from "./driver-look.ts";
 import { BODY_VERTICES } from "./dummy-bodies.ts";
+import { BONES_ATTRIBUTE } from "./dummy-rig.ts";
 import { COP_LOOK, VIP_LOOK } from "./dummy-dress.ts";
 import { JOINT_NAMES, poseCensus, stoopSurface, surfaceContact } from "./dummy-posed-census.test-util.ts";
 import { ACTIVITY, ACTIVITY_SECONDS } from "../ai/civilians/civilian-activity.ts";
 import { STOOP_SEAT_HEIGHT } from "../world/openworld/interior-kinds.ts";
-import { figureAs, figureIn, posedOf, stoopUnderSitter, type PoseName } from "./dummy-posed.test-util.ts";
+import { figureAs, figureIn, posedOf, stoopUnderSitter, type Figure, type PoseName } from "./dummy-posed.test-util.ts";
 
 const TEE: DriverLook = { woman: false, shirt: 0xc0392b, pants: 0x333840, hair: 0x3a2618, hat: null, mustache: false };
 const SUIT: DriverLook = { ...TEE, outfit: OUTFIT.SUIT };
@@ -227,6 +228,32 @@ describe("given every build and outfit sat on a stoop's third step", () => {
       for (const [pose, activity, clock] of samples) {
         const figure = figureAs({ ...onStoop, activity, clock, left: 1 }, cop, look);
         expect(surfaceContact(figure, posedOf(figure), stoopSurface).sunkMm, `${name}, ${pose}: deepest drawn point inside the steps (mm)`).toBeLessThanOrEqual(TRANSITION_SUNK_MM);
+      }
+    }
+  });
+
+  // mutation: sed -i 's/^const SEATED_EASE_M = 0.09;/const SEATED_EASE_M = 0.001;/' src/game/present/civilian-anim.ts
+  it("when a man, a portly man and a woman sit down and stand up, sampled every 1/60 s while their feet are planted, then no foot's lowest point moves more than 45 mm in one frame: a foot changes tread over several frames", () => {
+    const FRAME_S = 1 / 60;
+    const ONE_FRAME_MM = 45;
+    const lowestFoot = (figure: Figure): number => {
+      const bones = figure.mesh.geometry.getAttribute(BONES_ATTRIBUTE).array as Float32Array;
+      const posed = posedOf(figure);
+      let lowest = Infinity;
+      for (let v = 0; v < posed.drawn.length; v++) {
+        const bone = bones[v * 4 + 2]! < 0.5 ? bones[v * 4]! : bones[v * 4 + 1]!;
+        if (posed.drawn[v] === 1 && bone >= 10) lowest = Math.min(lowest, posed.position[v * 3 + 1]!);
+      }
+      return lowest * 1000;
+    };
+    for (const [name, look] of [["man", TEE], ["portly", VIP_LOOK], ["woman", WOMAN]] as const) {
+      for (const [clip, activity, from, to] of [["sitDown", ACTIVITY.sitDown, 0.25, ACTIVITY_SECONDS.sitDown], ["standUp", ACTIVITY.standUp, 0, 0.82]] as const) {
+        let before = NaN;
+        for (let frame = Math.round(from / FRAME_S); frame <= Math.round(to / FRAME_S); frame++) {
+          const low = lowestFoot(figureAs({ ...onStoop, activity, clock: frame * FRAME_S, left: 1 }, false, look));
+          if (!Number.isNaN(before)) expect(Math.abs(low - before), `${name}, ${clip} frame ${frame}: foot's lowest point moved (mm)`).toBeLessThanOrEqual(ONE_FRAME_MM);
+          before = low;
+        }
       }
     }
   });

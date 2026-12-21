@@ -438,16 +438,13 @@ const HEEL_AT = 2;
 /** How far (m) a shoe's heel stands behind its ankle: the foot part's near end. */
 const HEEL_BEHIND = PARTS[10].h[2] - PARTS[10].c[2];
 /** A sitting foot is also looked for this much (m) behind its heel: the shoe's sole extends past the foot part's box, so a foot at a riser's edge is set on the higher step. */
-const SEATED_HEEL_MARGIN_M = 0.03;
+const SEATED_HEEL_MARGIN_M = 0.02;
+/** A sitting foot rises or lowers over this much (m) of its travel, so it lifts and lands over several frames; it is sampled half of it behind its heel so a foot leaving a step stays up until the heel has passed the nosing. */
+const SEATED_EASE_M = 0.09;
 /** How far (m) a shoe's toe stands ahead of its ankle: the foot part's far end. */
 const TOE_AHEAD = PARTS[10].c[2] + PARTS[10].h[2];
 /** A rise under this (m) is not worth a solve. */
 const NEGLIGIBLE_RISE = 1e-4;
-
-/** A walker's foot rides the eased riser; a sitter's stands on the step itself: the riser's ease is centred on its edge, so the nearest whole rise is the true tread's height. */
-function treadUnder(easedHeight: number, seated: boolean): number {
-  return seated ? Math.round(easedHeight / STOOP.rise) * STOOP.rise : easedHeight;
-}
 
 /**
  * On a stoop's spur, each leg's ankle (where the walk put it) stands on the tread under it: the stoops give that tread's height, and the leg is solved again to reach the ankle that much higher (or lower)
@@ -465,7 +462,7 @@ function plantOnTreads(pose: ActivityPose, seated = false): void {
   }
   const sine = Math.sin(pose.yaw);
   const cosine = Math.cos(pose.yaw);
-  const heelBehind = seated ? HEEL_BEHIND + SEATED_HEEL_MARGIN_M : HEEL_BEHIND;
+  const heelBehind = seated ? HEEL_BEHIND + SEATED_HEEL_MARGIN_M + SEATED_EASE_M / 2 : HEEL_BEHIND;
   for (let side = 0; side < 2; side++) {
     const leg = legChannel(side, 0);
     const upper = channels[leg + LEG.swing]!;
@@ -482,8 +479,8 @@ function plantOnTreads(pose: ActivityPose, seated = false): void {
     footZ[HEEL_AT] = footZ[ANKLE_AT]! - cosine * heelBehind;
     let highest = 0;
     for (let sample = 0; sample <= HEEL_AT; sample++) {
-      stoops.liftFeet(footX, footZ, footY, sample, seated ? NO_EASE : undefined);
-      highest = Math.max(highest, treadUnder(footY[sample]!, seated));
+      stoops.liftFeet(footX, footZ, footY, sample, seated ? SEATED_EASE_M : undefined);
+      highest = Math.max(highest, footY[sample]!);
     }
     const rise = highest - pose.y;
     if (Math.abs(rise) < NEGLIGIBLE_RISE) continue;
