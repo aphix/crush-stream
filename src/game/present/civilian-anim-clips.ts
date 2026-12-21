@@ -211,7 +211,7 @@ const HIT: ClipSpec = {
     track(CHANNEL.headYaw, 0, 0, 0.1, -0.8, 0.45, -0.7, 0.9, 0),
     track(CHANNEL.headPitch, 0, 0, 0.1, -0.1, 0.5, 0.2, 0.9, 0),
     track(CHANNEL.torsoPitch, 0, 0, 0.12, -0.3, 0.45, 0.28, 0.9, 0),
-    track(CHANNEL.torsoTwist, 0, 0, 0.12, -0.45, 0.5, 0, 0.9, 0),
+    track(CHANNEL.torsoTwist, 0, 0, 0.12, -0.45, 0.5, -0.1, 0.9, 0),
     track(CHANNEL.torsoRoll, 0, 0, 0.12, -0.2, 0.6, 0, 0.9, 0),
     track(CHANNEL.pelvisForward, 0, 0, 0.12, -0.1, 0.5, -0.03, 0.9, 0),
     track(CHANNEL.pelvisDrop, 0, 0, 0.12, 0.04, 0.5, 0.09, 0.9, 0),

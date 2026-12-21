@@ -349,7 +349,13 @@ describe("given a figure of each build with the upper arm raised at the shoulder
 
 describe("given a man, a woman, a stout man and a policeman hit in a fist fight and getting up from a seat", () => {
   const PARTNER_ON_PLUS_X = { hasPartner: true, bearing: 0.6 } as const;
-  const BUILDS = [["man", false, TEE], ["woman", false, WOMAN], ["portly man", false, VIP_LOOK], ["cop", true, COP_LOOK]] as const;
+  /** Each build's bounds (mm), a few over what it measures: head~torso and head~head at 0.1 s, upper arm into torso at 0.5 s. What is left: the portly man's head into itself, 15.9 mm. */
+  const BUILDS = [
+    ["man", false, TEE, 14, 18, 11],
+    ["woman", false, WOMAN, 10, 10, 7],
+    ["portly man", false, VIP_LOOK, 12, 19, 3],
+    ["cop", true, COP_LOOK, 14, 18, 3],
+  ] as const;
 
   /** How much deeper (mm) the skin of `pair` (bone names joined by `~`, sorted) crosses itself with `look` in the crowd pose `over` than at rest. */
   const crossingMm = (cop: boolean, look: DriverLook, over: Parameters<typeof figureAs>[0], pair: string): number => {
@@ -360,14 +366,16 @@ describe("given a man, a woman, a stout man and a policeman hit in a fist fight 
     return (poseCensus(figure, { ...rest, index: posed.index }, posed).pairs[pair]?.deepestMm ?? 0) - restDepth;
   };
 
-  it("when the punch lands and her head snaps round, then her head goes into her neck and torso by under 22 mm on every build (it was 29 to 44)", () => {
-    for (const [name, cop, look] of BUILDS) {
-      for (const pair of ["head~torso", "head~head"]) expect(crossingMm(cop, look, { activity: ACTIVITY.hit, clock: 0.1, ...PARTNER_ON_PLUS_X }, pair), `${name}: ${pair} at 0.1 s into the hit (mm)`).toBeLessThan(22);
+  it("when the punch lands and her head snaps round, then her head goes into her torso and into itself by a few mm over what each build measures (it was 29 and 14 on the man, 15 and 44 on the portly man)", () => {
+    for (const [name, cop, look, torsoMm, headMm] of BUILDS) {
+      const hit = { activity: ACTIVITY.hit, clock: 0.1, ...PARTNER_ON_PLUS_X };
+      expect(crossingMm(cop, look, hit, "head~torso"), `${name}: head~torso at 0.1 s into the hit (mm)`).toBeLessThan(torsoMm);
+      expect(crossingMm(cop, look, hit, "head~head"), `${name}: head~head at 0.1 s into the hit (mm)`).toBeLessThan(headMm);
     }
   });
 
-  it("when she holds her cheek half a second into the hit, then her upper arm crosses her torso by under 25 mm (it was 38 on the man and the policeman)", () => {
-    for (const [name, cop, look] of BUILDS) expect(crossingMm(cop, look, { activity: ACTIVITY.hit, clock: 0.5, ...PARTNER_ON_PLUS_X }, "torso~upperArmR"), `${name}: torso~upperArmR at 0.5 s (mm)`).toBeLessThan(25);
+  it("when she holds her cheek half a second into the hit, then her upper arm crosses her torso by a few mm over what each build measures (it was 38 on the man and the policeman)", () => {
+    for (const [name, cop, look, , , armMm] of BUILDS) expect(crossingMm(cop, look, { activity: ACTIVITY.hit, clock: 0.5, ...PARTNER_ON_PLUS_X }, "torso~upperArmR"), `${name}: torso~upperArmR at 0.5 s (mm)`).toBeLessThan(armMm);
   });
 
   it("when a stout man rises from a seat, then his shins stay out of his belly through the first third of a second (50 mm at 0.2 s)", () => {
