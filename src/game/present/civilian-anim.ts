@@ -6,12 +6,13 @@ import { CLIPS, type TrackSpec } from "./civilian-anim-clips.ts";
 import type { PoseSmoothing } from "./civilian-anim-smoothing.ts";
 import { FOREARM_LENGTH, HIP_X, HIP_Y, renderRig, setTorsoRotation, SHIN_LENGTH, SHOULDER_X, THIGH_LENGTH, UPPER_ARM_LENGTH, type PoseSink } from "./civilian-anim-rig.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
+import { STOOP } from "../world/openworld/openworld-facade-solids.ts";
 import type { Stoops } from "../world/openworld/openworld-stoops.ts";
 import { WALK_SPEED } from "./walker-locomotion.ts";
 import { POSE_ARM_OUT } from "./civilian-art-constants.ts";
 import { HEAD_YAW_LIMIT, PITCH_LIMIT } from "./civilian-gaze-constants.ts";
 import { blankStance, walkStance, type Stance } from "./people.ts";
-import { ANKLE_Y, SHOULDER_Y } from "./ragdoll-body.ts";
+import { ANKLE_Y, PARTS, SHOULDER_Y } from "./ragdoll-body.ts";
 
 /** One civilian's drawing state: where she stands, her walk, and the activity (`ACTIVITY`) she is in. */
 export type ActivityPose = {
@@ -358,11 +359,23 @@ function solveTwoBone(): void {
 }
 
 /** The tread heights under a foot: `Stoops.liftFeet` reads a spot out of, and writes its answer into, rows of arrays. */
-const footX = new Float32Array(1);
-const footZ = new Float32Array(1);
-const footY = new Float32Array(1);
+const footX = new Float32Array(3);
+const footZ = new Float32Array(3);
+const footY = new Float32Array(3);
+const ANKLE_AT = 0;
+const TOE_AT = 1;
+const HEEL_AT = 2;
+/** How far (m) a shoe's heel stands behind its ankle: the foot part's near end. */
+const HEEL_BEHIND = PARTS[10].h[2] - PARTS[10].c[2];
+/** How far (m) a shoe's toe stands ahead of its ankle: the foot part's far end. */
+const TOE_AHEAD = PARTS[10].c[2] + PARTS[10].h[2];
 /** A rise under this (m) is not worth a solve. */
 const NEGLIGIBLE_RISE = 1e-4;
+
+/** A walker's foot rides the eased riser; a sitter's stands on the step itself: the riser's ease is centred on its edge, so the nearest whole rise is the true tread's height. */
+function treadUnder(easedHeight: number, seated: boolean): number {
+  return seated ? Math.round(easedHeight / STOOP.rise) * STOOP.rise : easedHeight;
+}
 
 /**
  * On a stoop's spur, each leg's ankle (where the walk put it) stands on the tread under it: the stoops give that tread's height, and the leg is solved again to reach the ankle that much higher (or lower)
@@ -373,10 +386,10 @@ function plantOnTreads(pose: ActivityPose, seated = false): void {
   if (stoops === null) return;
   if (seated) {
     // A sitter is planted only when she sits on a stoop: off one her floor is her own, not y = 0.
-    footX[0] = pose.x;
-    footZ[0] = pose.z;
-    stoops.liftFeet(footX, footZ, footY, 0);
-    if (footY[0] === 0) return;
+    footX[ANKLE_AT] = pose.x;
+    footZ[ANKLE_AT] = pose.z;
+    stoops.liftFeet(footX, footZ, footY, ANKLE_AT);
+    if (footY[ANKLE_AT] === 0) return;
   }
   const sine = Math.sin(pose.yaw);
   const cosine = Math.cos(pose.yaw);
@@ -390,8 +403,16 @@ function plantOnTreads(pose: ActivityPose, seated = false): void {
     const across = sideSign(side) * HIP_X + channels[CHANNEL.pelvisSide]!;
     footX[0] = pose.x + cosine * across + sine * ahead;
     footZ[0] = pose.z - sine * across + cosine * ahead;
-    stoops.liftFeet(footX, footZ, footY, 0);
-    const rise = footY[0]! - pose.y;
+    footX[TOE_AT] = footX[ANKLE_AT]! + sine * TOE_AHEAD;
+    footZ[TOE_AT] = footZ[ANKLE_AT]! + cosine * TOE_AHEAD;
+    footX[HEEL_AT] = footX[ANKLE_AT]! - sine * HEEL_BEHIND;
+    footZ[HEEL_AT] = footZ[ANKLE_AT]! - cosine * HEEL_BEHIND;
+    let highest = 0;
+    for (let sample = 0; sample <= HEEL_AT; sample++) {
+      stoops.liftFeet(footX, footZ, footY, sample);
+      highest = Math.max(highest, treadUnder(footY[sample]!, seated));
+    }
+    const rise = highest - pose.y;
     if (Math.abs(rise) < NEGLIGIBLE_RISE) continue;
     const reach = Math.sqrt(forward * forward + (down - rise) * (down - rise));
     if (reach > THIGH_LENGTH + SHIN_LENGTH || reach < Math.abs(THIGH_LENGTH - SHIN_LENGTH) + NEGLIGIBLE_WEIGHT) continue;
