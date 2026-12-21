@@ -8,7 +8,7 @@ const CLASSES: readonly VehicleClassId[] = ["sedan", "truck"];
 /** Longest (s) his torso, head and arms may be in the held car's boxes (measured at most 0.15 s, a truck's windshield exit: his chest in the cowl as he starts at the pane's plane). */
 const ARMS_INSIDE_S = 0.2;
 /** The windshield exit is head first as ever (80 degrees and more from upright): the door exits' tilt bounds are not its. */
-/** By when (s) a door exit's driver collides with his own car again, the striker driving on (measured 0.07-0.22 s, a truck's square side hits excepted: they join at the 0.35 s fallback): the geometric rule joins him, not the fallback. */
+/** By when (s) a door exit's driver collides with his own car again, the striker driving on (measured 0.07-0.21 s): the geometric rule joins him, not the fallback. */
 const JOINS_BY_S = 0.25;
 const DOORS = HITS.filter((h) => h.name !== "front");
 
@@ -27,9 +27,8 @@ describe("given a driver thrown from a parked car hit hard from each direction",
   }
 
   for (const cls of CLASSES) {
-    it(`when a ${cls}'s driver leaves by a door with the striker driving on, then he collides with his own car again within ${JOINS_BY_S} s: the car he has cleared is not ignored to the 0.35 s fallback (a truck's square side hits excepted)`, async () => {
+    it(`when a ${cls}'s driver leaves by a door with the striker driving on, then he collides with his own car again within ${JOINS_BY_S} s: the car he has cleared is not ignored to the 0.35 s fallback`, async () => {
       for (const hit of DOORS) {
-        if (cls === "truck" && (hit.name === "left" || hit.name === "right")) continue;
         const joined = await joinTimeOf(hit, cls);
         expect(joined, `${hit.name}: thrown`).not.toBeNull();
         expect(joined!, `${hit.name}: s until he collides with his own car`).toBeLessThan(JOINS_BY_S);
