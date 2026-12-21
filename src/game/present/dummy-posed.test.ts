@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { OUTFIT, type DriverLook } from "./driver-look.ts";
 import { COP_LOOK, VIP_LOOK } from "./dummy-dress.ts";
-import { JOINT_NAMES, poseCensus } from "./dummy-posed-census.test-util.ts";
+import { JOINT_NAMES, poseCensus, stoopSurface, surfaceContact } from "./dummy-posed-census.test-util.ts";
 import { figureIn, posedOf, type PoseName } from "./dummy-posed.test-util.ts";
 
 const TEE: DriverLook = { woman: false, shirt: 0xc0392b, pants: 0x333840, hair: 0x3a2618, hat: null, mustache: false };
@@ -67,6 +67,34 @@ describe("given a man in a suit, a policeman and a stout man in a suit in the st
         const figure = figureIn(pose, cop, look);
         expect(poseCensus(figure, rest, posedOf(figure)).joints.elsewhere.stretch, `${name}, ${pose}: the longest an edge outside every blend grew (times its rest length)`).toBeLessThanOrEqual(1.05);
       }
+    }
+  });
+});
+
+describe("given a man, a woman and a policeman sat on a stoop's third step", () => {
+  /** A shoe's sole stands this far (mm) under its ankle on flat ground too, and the thigh's far end may settle this far into the tread's edge. */
+  const SOLE_MM = 25;
+  const SEAT_SETTLE_MM = 60;
+
+  it("when each foot is read against the treads under it, then it stands on its tread, neither sunk nor floating beyond the sole, lap folded or leaning on the knees", () => {
+    for (const [name, cop, look] of [["man", false, TEE], ["woman", false, WOMAN], ["cop", true, COP_LOOK]] as const) {
+      for (const pose of ["stoop-lap", "stoop-lean"] as const) {
+        const figure = figureIn(pose, cop, look);
+        const contact = surfaceContact(figure, posedOf(figure), stoopSurface);
+        expect(contact.footGapLowMm, `${name}, ${pose}: lowest foot point over its tread (mm)`).toBeGreaterThanOrEqual(-SOLE_MM);
+        expect(contact.footGapHighMm, `${name}, ${pose}: highest foot point over its tread (mm)`).toBeLessThanOrEqual(SOLE_MM);
+        expect(contact.sunkMm, `${name}, ${pose}: deepest drawn point inside the steps (mm)`).toBeLessThanOrEqual(SEAT_SETTLE_MM);
+      }
+    }
+  });
+});
+
+describe("given a man, a woman and a policeman kneeling beside someone on the ground", () => {
+  it("when the thigh and the belly are read, then no skin of one crosses the other by more than 30 mm", () => {
+    for (const [name, cop, look] of [["man", false, TEE], ["woman", false, WOMAN], ["cop", true, COP_LOOK]] as const) {
+      const figure = figureIn("kneel", cop, look);
+      const census = poseCensus(figure, posedOf(figureIn("rest", cop, look)), posedOf(figure));
+      expect(census.pairs["thighR~torso"]?.deepestMm ?? 0, `${name}: right thigh into the torso (mm)`).toBeLessThanOrEqual(30);
     }
   });
 });

@@ -5,6 +5,8 @@ import { crossDepth, TriangleGrid, triangleFacts } from "./dummy-posed-geometry.
 import type { Figure, Posed } from "./dummy-posed.test-util.ts";
 import { BONES_ATTRIBUTE, HEAD, LEFT_ARM, LEFT_FOOT, LEFT_LEG, RIGHT_ARM, RIGHT_FOOT, RIGHT_LEG, ROW_TEXELS, TORSO } from "./dummy-rig.ts";
 import { PARTS } from "./ragdoll-body.ts";
+import { STOOP_SEAT_OUT } from "../world/openworld/interior-kinds.ts";
+import { STOOP, stoopStepRange } from "../world/openworld/openworld-facade-solids.ts";
 
 /** What posing a dressed figure does to the mesh the game draws: cracks at seams, folded, collapsed and crossing triangles at each joint, and where a hem stands against the skin. */
 
@@ -67,6 +69,12 @@ export type JointReading = { triangles: number; folded: number; collapsed: numbe
 /** Hem vertices (the open edge of a garment) measured against the skin: the most one moved off it and into it (mm) against where it stood at rest, how many moved over `HEM_MISS_M`, and where the worst two are (vertex). */
 export type HemReading = { measured: number; liftMm: number; sinkMm: number; over: number; liftAt: number; sinkAt: number; liftSkin: number; sinkSkin: number };
 
+/** The skin crossing itself between two body parts (named by `BONE_NAMES`, sorted, joined by `~`): how many triangle pairs cross, the deepest (mm) and the middle of that triangle. */
+export type PairReading = { crossings: number; deepestMm: number; at: readonly number[] };
+
+/** The part each bone drives, by its index in `PARTS`. */
+export const BONE_NAMES = ["torso", "head", "upperArmL", "forearmL", "upperArmR", "forearmR", "thighL", "shinL", "thighR", "shinR", "footL", "footR"] as const;
+
 export type PoseCensus = {
   triangles: number;
   open: number;
@@ -78,6 +86,8 @@ export type PoseCensus = {
   widestCrackMm: number;
   widestCrack: readonly [number, number];
   joints: Record<JointName, JointReading>;
+  /** The skin crossing itself, by the pair of parts that cross. */
+  pairs: Record<string, PairReading>;
   hems: HemReading;
 };
 
@@ -239,8 +249,13 @@ function readTriangles(rest: Posed, posed: Posed, bones: Float32Array, turns: Fl
   }
 }
 
-/** The skin's triangles crossing each other (not neighbours: no welded vertex in common), added to the joint their bones bend about. */
-function readCrossings(rest: Posed, posed: Posed, bones: Float32Array, joints: Record<JointName, JointReading>): void {
+/** The pair of parts a crossing is between, from the primary bone of each triangle's first corner. */
+function pairOfCrossing(bones: Float32Array, first: number, second: number): string {
+  return [BONE_NAMES[primaryBone(bones, first)]!, BONE_NAMES[primaryBone(bones, second)]!].sort().join("~");
+}
+
+/** The skin's triangles crossing each other (not neighbours: no welded vertex in common), added to the joint their bones bend about and to the pair of parts they are between. */
+function readCrossings(rest: Posed, posed: Posed, bones: Float32Array, joints: Record<JointName, JointReading>, pairs: Record<string, PairReading>): void {
   const ids = restWelds(rest);
   const grid = skinGrid(posed);
   grid.pairs((first, second) => {
@@ -250,8 +265,54 @@ function readCrossings(rest: Posed, posed: Posed, bones: Float32Array, joints: R
     if (depth <= CROSSING_M) return;
     const reading = joints[jointOfCrossing(bones, a, b)];
     reading.crossings++;
-    if (depth * MM > reading.deepestMm) [reading.deepestMm, reading.at] = [depth * MM, middleOf(posed.position, a[0], a[1], a[2])];
+    const middle = middleOf(posed.position, a[0], a[1], a[2]);
+    if (depth * MM > reading.deepestMm) [reading.deepestMm, reading.at] = [depth * MM, middle];
+    const pair = (pairs[pairOfCrossing(bones, a[0], b[0])] ??= { crossings: 0, deepestMm: 0, at: middle });
+    pair.crossings++;
+    if (depth * MM > pair.deepestMm) [pair.deepestMm, pair.at] = [depth * MM, middle];
   });
+}
+
+/** A figure standing on a surface: the height (m) of what is under (`x`, `z`). */
+export type Surface = (x: number, z: number) => number;
+
+/** The treads' height under a sitter at the origin facing +z on a stoop's third step (the facade is `STOOP_SEAT_OUT` behind her): the sill behind the landing, each step's top, the street past the foot. */
+export function stoopSurface(_x: number, z: number): number {
+  const out = STOOP_SEAT_OUT + z;
+  if (out < 0) return STOOP.sill;
+  for (let step = 1; step <= STOOP.steps; step++) {
+    const range = stoopStepRange(step);
+    if (out >= range.near && out < range.far) return range.top;
+  }
+  return 0;
+}
+
+/** Where a pose stands on its surface: the lowest drawn point of each foot over the surface under it, how deep anything drawn sinks into it, and how far the lowest torso or thigh vertex over the highest surface a thigh lies over (the seat) is over it (mm; negative: inside). */
+export type ContactReading = { footGapLowMm: number; footGapHighMm: number; sunkMm: number; sunkAt: readonly number[]; seatGapMm: number };
+
+const FEET = [10, 11] as const;
+const SEAT_BONES = [0, 6, 8] as const;
+const THIGH_BONES = [6, 8] as const;
+
+/** The reading of how `posed` stands on `surface`: bones named by `BONE_NAMES`; every drawn vertex counts, clothes and shoes included. */
+export function surfaceContact(figure: Figure, posed: Posed, surface: Surface): ContactReading {
+  const bones = figure.mesh.geometry.getAttribute(BONES_ATTRIBUTE).array as Float32Array;
+  const feet = [Infinity, Infinity];
+  const thighHeights = Array.from({ length: posed.drawn.length }, (_, v) => (posed.drawn[v] === 1 && THIGH_BONES.includes(primaryBone(bones, v) as 6 | 8) ? surface(posed.position[v * XYZ]!, posed.position[v * XYZ + 2]!) : -Infinity));
+  const seatTop = Math.max(...thighHeights);
+  let [sunk, seat] = [0, Infinity];
+  let sunkAt: readonly number[] = [0, 0, 0];
+  for (let v = 0; v < posed.drawn.length; v++) {
+    if (posed.drawn[v] === 0) continue;
+    const [x, y, z] = [posed.position[v * XYZ]!, posed.position[v * XYZ + 1]!, posed.position[v * XYZ + 2]!];
+    const over = y - surface(x, z);
+    if (-over > sunk) [sunk, sunkAt] = [-over, [x, y, z]];
+    const bone = primaryBone(bones, v);
+    const foot = FEET.indexOf(bone as (typeof FEET)[number]);
+    if (foot >= 0) feet[foot] = Math.min(feet[foot]!, over);
+    if (SEAT_BONES.includes(bone as (typeof SEAT_BONES)[number]) && surface(x, z) === seatTop) seat = Math.min(seat, over);
+  }
+  return { footGapLowMm: Math.min(...feet) * MM, footGapHighMm: Math.max(...feet) * MM, sunkMm: sunk * MM, sunkAt, seatGapMm: seat * MM };
 }
 
 /** The garment vertices the triangles of `rest` use. */
@@ -314,8 +375,9 @@ export function poseCensus(figure: Figure, rest: Posed, posed: Posed): PoseCensu
   const welded = meshCensus(posed.position, posed.index, WELD_M);
   const joints = Object.fromEntries(JOINT_NAMES.map((name) => [name, blankJoint()])) as Record<JointName, JointReading>;
   readTriangles(rest, posed, bones, boneTurns(figure), joints);
-  readCrossings(rest, posed, bones, joints);
+  const pairs: Record<string, PairReading> = {};
+  readCrossings(rest, posed, bones, joints, pairs);
   readGarments(rest, posed, bones, joints);
   const { cracks, widestMm, widest } = cracksOf(rest, posed);
-  return { triangles: welded.triangles, open: welded.open, nonManifold: welded.nonManifold, flipped: welded.flipped, degenerate: welded.degenerate, cracks, widestCrackMm: widestMm, widestCrack: widest, joints, hems: readHems(rest, posed) };
+  return { triangles: welded.triangles, open: welded.open, nonManifold: welded.nonManifold, flipped: welded.flipped, degenerate: welded.degenerate, cracks, widestCrackMm: widestMm, widestCrack: widest, joints, pairs, hems: readHems(rest, posed) };
 }

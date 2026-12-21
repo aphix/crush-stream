@@ -517,6 +517,7 @@ export function poseActivity(sink: PoseSink, slot: number, pose: ActivityPose, s
   if (pose.onSpur) plantOnTreads(pose);
   if (pose.gazed) applyGaze(pose);
   solveLegs();
+  if (!pose.onSpur && channels[CHANNEL.seat]! > NEGLIGIBLE_WEIGHT) plantOnTreads(pose);
   reachForDoor(pose);
   solveHands();
   if (!pose.gazed) lookAtPartner(pose);
