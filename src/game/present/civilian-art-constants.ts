@@ -100,7 +100,7 @@ export const FIGURE_NECK = { half: 0.055, reach: 0.01 } as const;
 /** The far end of each limb and the jaw is this share of its near end's half width. */
 export const FIGURE_TAPER = { leg: 0.65, arm: 0.8, head: 0.8 } as const;
 
-/** Arms hang this far (rad) out from the sides, and a foot tips with its shin by this share of the shin's swing: a quarter keeps the trailing toe from digging under the floor at push-off, as half of it did by 6 to 9 mm. */
+/** Arms hang this far (rad) out from the sides, and a foot tips with its shin by this share of the shin's swing: three tenths keeps the trailing toe from digging under the floor at push-off, as half of it did by 6 to 9 mm. */
 export const POSE_ARM_OUT = 0.05;
 export const POSE_FOOT_FOLLOW = 0.3;
 /** Floats of linear colour a civilian's far figure keeps cached: shirt, trousers and skin. */

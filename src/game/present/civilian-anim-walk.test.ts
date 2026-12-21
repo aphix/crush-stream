@@ -348,7 +348,7 @@ describe("given the walk at different paces", () => {
     expect(gap(posed({ stride: 1.3, speed: 0.04 }), posed({ stride: 1.3, speed: 0 })).distance, "the most a part moved").toBe(0);
   });
 
-  /** Every centre and rotation, each times its place in the list, summed in order: it changes with any bit of any one. Taken from the walk before the gait was scaled by pace, re-pinned when the hips' drop went from 0.05 m to 0.03 m, and when the foot's tip with the shin went from half to a quarter (`POSE_FOOT_FOLLOW`). */
+  /** Every centre and rotation, each times its place in the list, summed in order: it changes with any bit of any one. Taken from the walk before the gait was scaled by pace, re-pinned when the hips' drop went from 0.05 m to 0.03 m, and when the foot's tip with the shin went from half to three tenths (`POSE_FOOT_FOLLOW`). */
   const fingerprint = (body: Capture): number => {
     let sum = 0;
     let at = 0;
