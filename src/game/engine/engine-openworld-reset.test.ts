@@ -123,6 +123,8 @@ describe("given the open world, the player having taken a city car far down the 
     engine["looping"] = false;
     engine.toggleRace();
     runSeconds(engine, 0.2);
+    expect(race["menu"], "the menu up").toBe("setup");
+    expect(engine["live"]().length, "the cars behind the setup menu: the race's field, none of the city's").toBe(race.options.aiCount + 1);
     engine.raceCommand({ type: "options", options: { spectate: false } });
     engine.raceCommand({ type: "start" });
     runSeconds(engine, 0.5);
