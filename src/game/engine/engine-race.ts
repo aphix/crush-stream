@@ -170,6 +170,8 @@ export class RaceDirector extends RaceHudLayer {
     this.active = false;
     this.survival = false;
     this.free = false;
+    // A city car he took in the free roam (`adoptCar`) is not his in the next scene: a race's player is car 0 again (a room sets its seat on entry).
+    this.self = 0;
     this.lobbySeatedFor = -1;
     this.mirrored = false;
     this.menu = null;
