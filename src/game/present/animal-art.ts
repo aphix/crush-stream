@@ -3,7 +3,7 @@ import { SPECIES, SPECIES_SPEED } from "../ai/civilians/civilian-constants.ts";
 import { CAT_COAT, DOG_COAT, DOWNED_LIFE_SECONDS, LOOK, STRIDE_RADIANS_PER_METRE } from "../ai/civilians/civilian-crowd-constants.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import type { FigureStrike } from "../scenes/figure-strike.ts";
-import { activeGround } from "../world/ground.ts";
+import { activeGround, NO_FLOOR } from "../world/ground.ts";
 import { heightInto, PQ_SIZE, PQ_X, PQ_Y, PQ_Z } from "../world/surfaces.ts";
 import type { Stoops } from "../world/openworld/openworld-stoops.ts";
 import { ANIMAL_SHAPES, animalFigures, animalStance, type AnimalFigures, COLOUR_FLOATS, GROUND_FLOATS, LEG_SWING, MATRIX_FLOATS, POSE_FLOATS, STANCE, STANCE_FLOATS } from "./animal-figure.ts";
@@ -268,7 +268,8 @@ export class AnimalArt {
       QUERY[PQ_Z] = SPOT[AT_Z]! + SPOT[AT_DIR_Z]! * along;
       QUERY[PQ_Y] = Infinity;
       heightInto(ground, QUERY);
-      sum += QUERY[PQ_Y]!;
+      // Past a fleet disc's rim there is no floor (-Infinity): the figure stands on the street's height there, not in NaN.
+      sum += QUERY[PQ_Y]! > NO_FLOOR ? QUERY[PQ_Y]! : 0;
     }
     SPOT[AT_ANSWER] = sum / EASE_STEPS;
     if (this.stoops === null) return;
