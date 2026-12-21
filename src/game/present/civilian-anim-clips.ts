@@ -421,7 +421,8 @@ const KNEEL: ClipSpec = {
   tracks: [
     hold(CHANNEL.pelvisDrop, KNEEL_DROP),
     hold(CHANNEL.pelvisForward, 0.1),
-    hold(CHANNEL.plant, 1),
+    // Past 1 (`solveLegs` caps it): her feet are planted a sixth of the way into the blend, or her hips sink faster than her legs bend and the shoes go through the floor.
+    hold(CHANNEL.plant, 6),
     hold(leg(MAIN, "footZ"), KNEEL_FEET.near),
     hold(leg(OTHER, "footZ"), KNEEL_FEET.far),
     hold(leg(OTHER, "turnedOver"), KNEEL_TURNED_OVER),

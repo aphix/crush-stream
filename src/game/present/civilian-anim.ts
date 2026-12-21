@@ -508,15 +508,16 @@ function plantOnTreads(pose: ActivityPose, seated = false): void {
 
 /** With `plant`, each leg reaches its ankle to the floor `footZ` ahead of the hip (higher as `turnedOver` stands the foot on its toes): the knee bends as the pelvis sinks, the feet stay put. */
 function solveLegs(): void {
-  const plant = channels[CHANNEL.plant]!;
+  const plant = Math.min(1, channels[CHANNEL.plant]!);
   if (plant <= NEGLIGIBLE_WEIGHT) return;
+  channels[CHANNEL.plant] = plant;
   const hipY = HIP_Y - channels[CHANNEL.pelvisDrop]!;
   for (let side = 0; side < 2; side++) {
     const leg = legChannel(side, 0);
     scratch[SOLVE_UPPER] = THIGH_LENGTH;
     scratch[SOLVE_LOWER] = SHIN_LENGTH;
     scratch[SOLVE_FORWARD] = channels[leg + LEG.footZ]! - channels[CHANNEL.pelvisForward]!;
-    // A foot turns over late, as its weight comes onto the floor: turned while the leg is still going down, its toes swing through the floor.
+    // A foot turns over only as it is planted: the leg lifts the ankle for the turn by `plant` too, so a turn ahead of it puts the toes through the floor.
     const over = channels[leg + LEG.turnedOver]! * plant * plant;
     channels[leg + LEG.turnedOver] = over;
     // Past a quarter turn the sole is on top: the ankle's height is the toe's reach alone.
