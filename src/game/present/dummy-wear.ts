@@ -49,21 +49,34 @@ const MOUSTACHE_SIZE = [0.04, 0.008, 0.012] as const;
 const MOUSTACHE_RISE = 0.01;
 const MOUSTACHE_SINK = 0.002;
 /**
- * The ears (the baked head has none to speak of): a flat oval each side, its rings (m over the ear's middle, half thickness,
- * half length), its outside `EAR_OUT` m out of the skull at `EAR_AT` of the head's height over the chin, `EAR_BACK` m behind the head's middle.
+ * The ears (the baked head has none to speak of): a thin blade each side, its front edge rooted in the skull at the temple and its rear edge swept
+ * out `EAR_SWEEP` rad from the skull's surface (a lobe that narrows to the jaw line), `EAR_BACK` m behind the head's middle at `EAR_AT` of the head's height over the chin.
+ * Its rings: m over the ear's middle, half length front to back, half thickness, and how far (m) the outer face is dished toward the head there (a rim round a bowl).
  */
-const EAR_RINGS = [[0.03, 0.004, 0.007], [0.022, 0.007, 0.015], [0.008, 0.008, 0.019], [-0.008, 0.008, 0.017], [-0.022, 0.006, 0.011], [-0.03, 0.004, 0.006]] as const;
-/** The pinna flares: each ring's outward lean (m), most at the top, none at the lobe. */
-const EAR_LEAN = [0.007, 0.005, 0.003, 0.001, 0, 0] as const;
+const EAR_RINGS = [[0.032, 0.015, 0.004, 0.0005], [0.021, 0.023, 0.005, 0.0015], [0.005, 0.022, 0.005, 0.003], [-0.01, 0.017, 0.005, 0.003], [-0.023, 0.011, 0.004, 0.0015], [-0.032, 0.005, 0.003, 0]] as const;
+/** 22.5 degrees: the blade's long axis lies along a vertex of the ear's octagon, so its two ends are corners. */
+const EAR_SWEEP = Math.PI / 8;
+/** The front edge sits this far (m) inside the head's widest. */
+const EAR_FRONT_IN = 0.004;
 /** Under it a thick root (rings: m over the ear's middle, half thickness, half length) sunk into the skull, 6-sided: the ear grows out of the head with no gap at its root, seen from behind. */
-const EAR_ROOT_RINGS = [[0.02, 0.01, 0.008], [0, 0.011, 0.012], [-0.02, 0.01, 0.008]] as const;
+const EAR_ROOT_RINGS = [[0.02, 0.007, 0.008], [0, 0.007, 0.012], [-0.02, 0.007, 0.008]] as const;
 const EAR_ROOT_SIDES = 6;
 /** The root's middle is this far (m) in from the head's widest. */
-const EAR_ROOT_IN = 0.002;
+const EAR_ROOT_IN = 0.009;
 const EAR_AT = 0.47;
-const EAR_OUT = 0.012;
 const EAR_BACK = 0.012;
 const EAR_SIDES = 8;
+
+/** The octagon's radii (m) of a blade `length` and `thick` (halves) on `side`, its rear end swept out `EAR_SWEEP`, its outer face dished `dish`. */
+function earRadii(side: number, length: number, thick: number, dish: number): number[] {
+  const axis = Math.atan2(-Math.cos(EAR_SWEEP), side * Math.sin(EAR_SWEEP));
+  return Array.from({ length: EAR_SIDES }, (_, k) => {
+    const away = Math.PI / EAR_SIDES + (2 * Math.PI * k) / EAR_SIDES - axis;
+    const radius = 1 / Math.sqrt((Math.cos(away) / length) ** 2 + (Math.sin(away) / thick) ** 2);
+    const outer = Math.abs(Math.cos(away)) < 1e-6 && Math.sin(away) * Math.cos(axis + Math.PI / 2) * side > 0;
+    return outer ? radius - dish : radius;
+  });
+}
 
 /** The ears on `head`, drawn on `kinds`: skin, riding the head bone. */
 function ears(head: Head, kinds: number): Shell[] {
@@ -71,11 +84,11 @@ function ears(head: Head, kinds: number): Shell[] {
   const [halfWidth, , middleZ] = headAt(head, middle);
   return [-1, 1].flatMap((side) => [
     {
-      x: side * (halfWidth + EAR_OUT - EAR_RINGS[2][1]),
+      x: side * halfWidth,
       sides: EAR_SIDES,
       kinds,
       bone: HEAD,
-      rings: EAR_RINGS.map(([rise, halfThick, halfLong], k): Ring => [middle + rise, halfThick, halfLong, middleZ - EAR_BACK, ROLE.SKIN, 1, undefined, side * EAR_LEAN[k]!]),
+      rings: EAR_RINGS.map(([rise, length, thick, dish]): Ring => [middle + rise, 1, 1, middleZ - EAR_BACK, ROLE.SKIN, 1, earRadii(side, length, thick, dish), side * (length * Math.sin(EAR_SWEEP) - EAR_FRONT_IN)]),
       top: 0,
       bottom: 0,
     },
