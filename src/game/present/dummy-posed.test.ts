@@ -419,6 +419,31 @@ describe("given a man and a woman looking over their shoulder at the limit of a 
   });
 });
 
+describe("given a man and a woman of either handedness working a car door's inner handle from the seat", () => {
+  const SEAT_TOP = 0.45;
+  /** Clip, seconds, the pair of parts and its bound (mm), a few over what it measures; the same crossing square to the car's nose is in the row's text. */
+  const REACHES = [
+    ["man", TEE, "carOut", 0.3, "torso~upperArmR", 35],
+    ["man", TEE, "carIn", 2.4, "torso~upperArmR", 35],
+    ["woman", WOMAN, "carOut", 0.5, "torso~torso", 22],
+    ["woman", WOMAN, "carIn", 2.2, "torso~torso", 22],
+  ] as const;
+
+  it("when the hand is on the handle, then the arm and chest fold into each other by a few mm over what each measures (square to the nose it was 60 and 59 on the man, 73 on the woman)", () => {
+    for (const [name, look, clip, clock, pair, mm] of REACHES) {
+      const restFigure = figureIn("rest", false, look);
+      const rest = posedOf(restFigure);
+      const restMm = poseCensus(restFigure, rest, rest).pairs[pair]?.deepestMm ?? 0;
+      for (const variant of [0, 1]) {
+        const figure = figureAs({ activity: ACTIVITY[clip], clock, surface: SEAT_TOP, variant }, false, look);
+        const posed = posedOf(figure);
+        const posedMm = poseCensus(figure, { ...rest, index: posed.index }, posed).pairs[pair]?.deepestMm ?? 0;
+        expect(posedMm - restMm, `${name}, handedness ${variant}: ${pair} at ${clock} s of ${clip} (mm)`).toBeLessThan(mm);
+      }
+    }
+  });
+});
+
 describe("given a man, a woman, a stout man and a policeman hit in a fist fight and getting up from a seat", () => {
   const PARTNER_ON_PLUS_X = { hasPartner: true, bearing: 0.6 } as const;
   /** Each build's bounds (mm), a few over what it measures: head~torso and head~head at 0.1 s, upper arm into torso at 0.5 s. What is left: the portly man's head into itself, 15.9 mm. */
