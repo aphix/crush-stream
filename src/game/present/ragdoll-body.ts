@@ -297,4 +297,6 @@ export type Doll = {
   driven: boolean;
   /** Ropes tied to him (`Ropes`): he lies about for as long as any is. */
   ropes: number;
+  /** He collides with the car he was thrown from: from the step every part is clear of its proxy, or at `GRACE` s. */
+  ownOn: boolean;
 };

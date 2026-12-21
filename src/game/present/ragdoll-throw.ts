@@ -101,8 +101,7 @@ export abstract class RagdollThrower extends RagdollStepper {
     t.walks = true;
     const placed = this.spawn(t, WALKER_SLOT, Infinity);
     if (placed < 0) return placed;
-    const forward = _p.set(0, 0, 1).applyQuaternion(t.q);
-    this.walkers[placed]!.attach(this.R, this.world, this.dolls[placed]!, detAtan2(forward.x, forward.z));
+    this.walkers[placed]!.attach(this.R, this.world, this.dolls[placed]!, detAtan2(e.dir.x, e.dir.z));
     this.walkers[placed]!.struck();
     return placed;
   }
@@ -125,7 +124,10 @@ export abstract class RagdollThrower extends RagdollStepper {
     if (releaseScale.elevation !== null) turnToElevation(t.v, releaseScale.elevation);
     const flight = t.v.length();
     if (flight > 0) {
-      t.w.add(_roll.copy(t.v).multiplyScalar(EJECT_ROLL / flight));
+      // Head first he rolls about his line of flight; leaving side-on, about his own long axis (a log roll, not a cartwheel).
+      if (e.exit === "windshield") _roll.copy(t.v).divideScalar(flight);
+      else _roll.set(0, 1, 0).applyQuaternion(t.q);
+      t.w.add(_roll.multiplyScalar(EJECT_ROLL));
       // About his centre of mass, not the torso point he is placed by: the roll moves none of him along.
       t.v.sub(_roll.cross(_com.copy(RAISED_COM).applyQuaternion(t.q)));
     }

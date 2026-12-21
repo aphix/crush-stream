@@ -216,9 +216,8 @@ export abstract class RagdollStepper extends RagdollPool {
     for (let s = 0; s < this.dolls.length; s++) {
       const d = this.dolls[s]!;
       if (!d.live) continue;
-      const before = d.age;
       d.age += dt;
-      if (before < GRACE && d.age >= GRACE) for (const b of d.bodies) b.collider(0).setCollisionGroups(dollGroups(s));
+      if (!d.ownOn) this.joinOwnCar(s, d);
       if ((d.age > d.life && d.ropes === 0) || torsoY(d) < -30 || this.fellOff(d)) {
         this.despawn(s);
         continue;
@@ -238,6 +237,13 @@ export abstract class RagdollStepper extends RagdollPool {
     this.props.advance(dt, this.step);
     this.props.pose(this.alpha);
     this.ropes.finish(dt, this.ropeReport.floats);
+  }
+
+  /** A thrown dummy collides with his own car from the step all of him is clear of its proxy (no pillar to pass through, nothing to shove him out of), at the latest at `GRACE` s. */
+  private joinOwnCar(s: number, d: Doll): void {
+    if (d.age < GRACE) for (const b of d.bodies) if (!this.proxies.clearOf(d.car, b.collider(0))) return;
+    for (const b of d.bodies) b.collider(0).setCollisionGroups(dollGroups(s));
+    d.ownOn = true;
   }
 
   /** Whether his lowest point has fallen off the active ground's rim (`fellOffRim`): he is put away at once, not 30 m down. */

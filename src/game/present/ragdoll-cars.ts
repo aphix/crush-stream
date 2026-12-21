@@ -149,6 +149,18 @@ export class CarProxies {
     this.nearN[s] = 0;
   }
 
+  /** Whether `part` is clear of car `i`'s proxy: it touches no leaf or standing pane slab of it that is in the world. */
+  clearOf(i: number, part: Collider): boolean {
+    const body = this.carBodies[i]!;
+    for (let k = 0, n = body.numColliders(); k < n; k++) {
+      const other = body.collider(k);
+      if (!other.isEnabled()) continue;
+      const contact = part.contactCollider(other, 0);
+      if (contact !== null && contact.distance < 0) return false;
+    }
+    return true;
+  }
+
   /** The panes and parts struck since `takeStrikes` last emptied it (`LooseProxies` adds the parts); the sim hears of each `LAG` frames later (`RagdollSystem`, `RagdollRemote`). */
   readonly strikes: PartHit[] = [];
   /** Strikes the car's own glass has not caught up with yet: the frame they were struck in, the car, the pane, the pane's state after. */

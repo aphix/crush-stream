@@ -304,7 +304,7 @@ export abstract class RagdollPool {
       return body;
     });
     const joints = joinUp(R, world, bodies);
-    this.dolls.push({ bodies, joints, loose: false, braced: false, live: false, age: 0, life: LIFE, still: 0, patch: null, car: -1, rides: false, prev: new Float32Array(PARTS.length * 7), cur: new Float32Array(PARTS.length * 7), ground: false, settled: false, calm: 0, speed: 0, vel: new Float32Array(3), driven: false, ropes: 0 });
+    this.dolls.push({ bodies, joints, loose: false, braced: false, live: false, age: 0, life: LIFE, still: 0, patch: null, car: -1, rides: false, prev: new Float32Array(PARTS.length * 7), cur: new Float32Array(PARTS.length * 7), ground: false, settled: false, calm: 0, speed: 0, vel: new Float32Array(3), driven: false, ropes: 0, ownOn: true });
     if (this.walkerList.length <= s) this.walkerList.push(new Walker());
     this.equipFloor(this.walkerList[s]!);
     this.purses?.build();
@@ -481,6 +481,7 @@ export abstract class RagdollPool {
       for (const joint of d.joints) this.world!.removeImpulseJoint(joint, false);
       d.joints = joinUp(this.R!, this.world!, d.bodies);
     }
+    d.ownOn = t.car < 0;
     d.braced = t.loose === true;
     d.loose = t.loose === true;
     // A thrown driver's patch is centred down his flight; a walker's, where he stands.

@@ -108,7 +108,7 @@ A driver thrown out of his car (`EjectionWatch`, `vehicle/ejection.ts`: a sim de
 is the biggest moment a crash can hold: `EJECT_POINTS` (26) per driver on top of the impacts' energy and the crush (a 100 km/h sedan head-on
 scores 15.4 + 5.3 m of crush; the softest ejection, a 55 km/h wall hit, 32.5 + 2.6 m), so a cluster with one ranks and tops the hardest hit that spares both engines; the first ejected car is
 the cluster's subject (`focus`), and the title reads "Driver thrown out". `CrashRecorder.eject` also keeps the event
-(`Ejection`: car, pane, torso position in the world and the car's frame, direction, orientation, velocity relative to the
+(`Ejection`: car, pane, torso position in the world and the car's frame, direction (the way he leaves, within 45 degrees of the pane's normal), orientation, velocity relative to the
 car and the car's own, spin; f32-exact) with the step it happened in (up to 64 a race). A clip carries those of its steps
 and cars as `ejections` (`ClipEjection`, `REPLAY_VERSION` 6, with the clip's driver-look seed `look` from 5: `ejects` u8 in the header, then count, and per ejection the step
 u32 and `writeEjection`'s bytes). Traffic and police ejections count only inside a cluster a racer's hit opened, like a kill.
