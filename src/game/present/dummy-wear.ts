@@ -1,7 +1,7 @@
 import { EYES_AT, headAt, LIP_AT, measureHead, RIM_AT, type Head } from "./dummy-head.ts";
 import { hairFor } from "./dummy-hair.ts";
-import { box, DOME, overHead, surfaceZ, TUBE_SIDES } from "./dummy-loft.ts";
-import { casualWear } from "./dummy-garments.ts";
+import { box, DOME, surfaceZ, TUBE_SIDES } from "./dummy-loft.ts";
+import { casualWear, fitted } from "./dummy-garments.ts";
 import { BUILD, CAPPED, HEAD, ROLE, SHADES, WHISKERS, type Fit, type Ring, type Shell } from "./dummy-rig.ts";
 import { PRINT_CELL } from "./dummy-texture.ts";
 import { uniformWear } from "./dummy-uniform.ts";
@@ -22,8 +22,8 @@ const PEAK_TOP_DROP = 0.004;
 const PEAK_DROP = 0.01;
 /** The crown's rings round the head's top at these drops (m) under it; a pole straight over a wide ring would be a cone. */
 const CROWN_DROPS = [0.004, 0.016, 0.035];
-/** Metres a cap's crown stands out of the head. */
-const CROWN_OUT = 0.022;
+/** Metres a cap's crown stands off the skull's own section (a cap over short hair or none), at every ring: it follows the skull, not an ellipse about it. */
+const CROWN_OUT = 0.008;
 /** The cap's star (m): its middle this far above the rim on the crown's front, and its print cell's size (the star fills 0.7 of it). */
 const EMBLEM_RISE = 0.034;
 const EMBLEM_SIZE = [0.0605, 0.0605] as const;
@@ -49,28 +49,59 @@ const MOUSTACHE_SIZE = [0.04, 0.008, 0.012] as const;
 const MOUSTACHE_RISE = 0.01;
 const MOUSTACHE_SINK = 0.002;
 /**
- * The ears (the baked head has none to speak of): a flat oval each side, its rings (m over the ear's middle, half thickness,
- * half length), its outside `EAR_OUT` m out of the skull at `EAR_AT` of the head's height over the chin, `EAR_BACK` m behind the head's middle.
+ * The ears (the baked head has none to speak of): a thin blade each side, its front edge rooted in the skull at the temple and its rear edge swept
+ * out `EAR_SWEEP` rad from the skull's surface (a lobe that narrows to the jaw line), `EAR_BACK` m behind the head's middle at `EAR_AT` of the head's height over the chin.
+ * Its rings: m over the ear's middle, half length front to back, half thickness, and how far (m) the outer face is dished toward the head there (a rim round a bowl).
  */
-const EAR_RINGS = [[0.03, 0.003, 0.006], [0.022, 0.007, 0.015], [0.008, 0.008, 0.019], [-0.008, 0.008, 0.017], [-0.022, 0.006, 0.01], [-0.03, 0.003, 0.004]] as const;
+const EAR_RINGS = [[0.032, 0.015, 0.004, 0.0005], [0.021, 0.023, 0.005, 0.0015], [0.005, 0.022, 0.005, 0.003], [-0.01, 0.017, 0.005, 0.003], [-0.023, 0.011, 0.004, 0.0015], [-0.032, 0.005, 0.003, 0]] as const;
+/** 22.5 degrees: the blade's long axis lies along a vertex of the ear's octagon, so its two ends are corners. */
+const EAR_SWEEP = Math.PI / 8;
+/** The front edge sits this far (m) inside the head's widest. */
+const EAR_FRONT_IN = 0.004;
+/** Under it a thick root (rings: m over the ear's middle, half thickness, half length) sunk into the skull, 6-sided: the ear grows out of the head with no gap at its root, seen from behind. */
+const EAR_ROOT_RINGS = [[0.02, 0.007, 0.008], [0, 0.007, 0.012], [-0.02, 0.007, 0.008]] as const;
+const EAR_ROOT_SIDES = 6;
+/** The root's middle is this far (m) in from the head's widest. */
+const EAR_ROOT_IN = 0.009;
 const EAR_AT = 0.47;
-const EAR_OUT = 0.012;
 const EAR_BACK = 0.012;
 const EAR_SIDES = 8;
+
+/** The octagon's radii (m) of a blade `length` and `thick` (halves) on `side`, its rear end swept out `EAR_SWEEP`, its outer face dished `dish`. */
+function earRadii(side: number, length: number, thick: number, dish: number): number[] {
+  const axis = Math.atan2(-Math.cos(EAR_SWEEP), side * Math.sin(EAR_SWEEP));
+  return Array.from({ length: EAR_SIDES }, (_, k) => {
+    const away = Math.PI / EAR_SIDES + (2 * Math.PI * k) / EAR_SIDES - axis;
+    const radius = 1 / Math.sqrt((Math.cos(away) / length) ** 2 + (Math.sin(away) / thick) ** 2);
+    const outer = Math.abs(Math.cos(away)) < 1e-6 && Math.sin(away) * Math.cos(axis + Math.PI / 2) * side > 0;
+    return outer ? radius - dish : radius;
+  });
+}
 
 /** The ears on `head`, drawn on `kinds`: skin, riding the head bone. */
 function ears(head: Head, kinds: number): Shell[] {
   const middle = head.chin + EAR_AT * (head.top - head.chin);
   const [halfWidth, , middleZ] = headAt(head, middle);
-  return [-1, 1].map((side) => ({
-    x: side * (halfWidth + EAR_OUT - EAR_RINGS[2][1]),
-    sides: EAR_SIDES,
-    kinds,
-    bone: HEAD,
-    rings: EAR_RINGS.map(([rise, halfThick, halfLong]): Ring => [middle + rise, halfThick, halfLong, middleZ - EAR_BACK, ROLE.SKIN]),
-    top: 0,
-    bottom: 0,
-  }));
+  return [-1, 1].flatMap((side) => [
+    {
+      x: side * halfWidth,
+      sides: EAR_SIDES,
+      kinds,
+      bone: HEAD,
+      rings: EAR_RINGS.map(([rise, length, thick, dish]): Ring => [middle + rise, 1, 1, middleZ - EAR_BACK, ROLE.SKIN, 1, earRadii(side, length, thick, dish), side * (length * Math.sin(EAR_SWEEP) - EAR_FRONT_IN)]),
+      top: 0,
+      bottom: 0,
+    },
+    {
+      x: side * (halfWidth - EAR_ROOT_IN),
+      sides: EAR_ROOT_SIDES,
+      kinds,
+      bone: HEAD,
+      rings: EAR_ROOT_RINGS.map(([rise, halfThick, halfLong]): Ring => [middle + rise, halfThick, halfLong, middleZ - EAR_BACK, ROLE.SKIN]),
+      top: 0,
+      bottom: 0,
+    },
+  ]);
 }
 
 /** The bridge over the nose at height `frame`: from the lenses' back plane (`lensZ`) out to `LENS_OUT` past the face, across both lenses' inner edges. */
@@ -102,12 +133,12 @@ export function wearFor(build: number, fit: Fit): Shell[] {
   const at = (share: number) => chin + share * height;
   const rim = at(RIM_AT);
   const crownYs = [...CROWN_DROPS.map((drop) => top - drop), rim];
-  const crown = overHead(head, crownYs, CROWN_OUT, HAIR, () => 1);
+  const crown = fitted(fit, (vertex) => fit.neckWeight[vertex] === 1, crownYs.map((y) => ({ y, out: CROWN_OUT, role: HAIR })), { bone: HEAD, kinds: build | CAPPED, sides: TUBE_SIDES, axis: [0, headAt(head, rim)[2]] }).rings;
   const edge = crown[crown.length - 1]!;
   const crownRise = top + CROWN_OUT - crownYs[0]!;
-  const roundTop = DOME.map(([up, scale]): Ring => [crownYs[0]! + up * crownRise, crown[0]![1] * scale, crown[0]![2] * scale, crown[0]![3], HAIR]);
-  const reach = 1 + PEAK_REACH / edge[2];
-  const peakRing = (drop: number, frontShare?: number): Ring => [edge[0] - drop, edge[1], edge[2], edge[3], BRIM, frontShare];
+  const roundTop = DOME.map(([up, scale]): Ring => [crownYs[0]! + up * crownRise, 1, 1, crown[0]![3], HAIR, 1, crown[0]![6]!.map((radius) => radius * scale), crown[0]![7]]);
+  const reach = 1 + PEAK_REACH / Math.max(edge[6]![2]!, edge[6]![3]!);
+  const peakRing = (drop: number, frontShare?: number): Ring => [edge[0] - drop, 1, 1, edge[3], BRIM, frontShare, edge[6], edge[7]];
   const onHead = (kinds: number, rings: readonly Ring[], poleTop?: number, poleBottom?: number): Shell => ({ x: 0, sides: TUBE_SIDES, kinds, bone: HEAD, rings, top: poleTop, bottom: poleBottom });
   const peak = { ...onHead(build | CAPPED, [peakRing(0), peakRing(PEAK_TOP_DROP, reach), peakRing(PEAK_DROP, reach), peakRing(PEAK_DROP)]), frontPower: PEAK_POWER };
   const emblem = { cell: PRINT_CELL.EMBLEM, centre: [0, rim + EMBLEM_RISE], size: EMBLEM_SIZE, along: "z", from: edge[3] + EMBLEM_FROM } as const;

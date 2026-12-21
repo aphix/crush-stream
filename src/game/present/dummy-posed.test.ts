@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { OUTFIT, type DriverLook } from "./driver-look.ts";
+import { BODY_VERTICES } from "./dummy-bodies.ts";
 import { COP_LOOK, VIP_LOOK } from "./dummy-dress.ts";
-import { JOINT_NAMES, poseCensus } from "./dummy-posed-census.test-util.ts";
-import { figureIn, posedOf, type PoseName } from "./dummy-posed.test-util.ts";
+import { JOINT_NAMES, poseCensus, stoopSurface, surfaceContact } from "./dummy-posed-census.test-util.ts";
+import { ACTIVITY, ACTIVITY_SECONDS } from "../ai/civilians/civilian-activity.ts";
+import { STOOP_SEAT_HEIGHT } from "../world/openworld/interior-kinds.ts";
+import { figureAs, figureIn, posedOf, stoopUnderSitter, type PoseName } from "./dummy-posed.test-util.ts";
 
 const TEE: DriverLook = { woman: false, shirt: 0xc0392b, pants: 0x333840, hair: 0x3a2618, hat: null, mustache: false };
 const SUIT: DriverLook = { ...TEE, outfit: OUTFIT.SUIT };
@@ -38,7 +41,67 @@ describe("given a figure of each build posed as the game draws it", () => {
   });
 });
 
+/** The longest any wear edge that crosses the centre line grew over its rest length in `pose`: found by where the edge lies (its ends on either side of x = 0 at rest), not by vertex number. */
+function worstCentreEdge(cop: boolean, look: DriverLook, pose: PoseName): number {
+  const rest = posedOf(figureIn("rest", cop, look));
+  const posed = posedOf(figureIn(pose, cop, look));
+  const length = (p: Float32Array, a: number, b: number): number => Math.hypot(p[a * 3]! - p[b * 3]!, p[a * 3 + 1]! - p[b * 3 + 1]!, p[a * 3 + 2]! - p[b * 3 + 2]!);
+  let worst = 0;
+  for (let t = 0; t < posed.index.length; t += 3) {
+    for (let e = 0; e < 3; e++) {
+      const [a, b] = [posed.index[t + e]!, posed.index[t + ((e + 1) % 3)]!];
+      if (a < BODY_VERTICES || b < BODY_VERTICES || rest.position[a * 3]! * rest.position[b * 3]! >= 0 || length(rest.position, a, b) < 0.01) continue;
+      worst = Math.max(worst, length(posed.position, a, b) / length(rest.position, a, b));
+    }
+  }
+  return worst;
+}
+
+/** The sharpest fold (degrees) any edge of the wear at the back (rest z < 0) gains over rest in `pose`: the angle between its two triangles' normals, posed minus at rest. */
+function worstBackFold(look: DriverLook, pose: PoseName): number {
+  const rest = posedOf(figureIn("rest", false, look)).position;
+  const posed = posedOf(figureIn(pose, false, look));
+  const unitNormal = (p: Float32Array, t: number): number[] => {
+    const [a, b, c] = [posed.index[t]!, posed.index[t + 1]!, posed.index[t + 2]!];
+    const u = [0, 1, 2].map((k) => p[b * 3 + k]! - p[a * 3 + k]!) as [number, number, number];
+    const v = [0, 1, 2].map((k) => p[c * 3 + k]! - p[a * 3 + k]!) as [number, number, number];
+    const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    const length = Math.hypot(n[0]!, n[1]!, n[2]!) || 1;
+    return n.map((x) => x / length);
+  };
+  const sides = new Map<string, number[]>();
+  for (let t = 0; t < posed.index.length; t += 3) {
+    for (let e = 0; e < 3; e++) {
+      const [a, b] = [posed.index[t + e]!, posed.index[t + ((e + 1) % 3)]!];
+      if (a < BODY_VERTICES || b < BODY_VERTICES || rest[a * 3 + 2]! >= 0 || rest[b * 3 + 2]! >= 0) continue;
+      const key = `${Math.min(a, b)}:${Math.max(a, b)}`;
+      sides.set(key, [...(sides.get(key) ?? []), t]);
+    }
+  }
+  let worst = 0;
+  for (const pair of sides.values()) {
+    if (pair.length !== 2) continue;
+    const fold = (p: Float32Array): number => {
+      const [m, n] = [unitNormal(p, pair[0]!), unitNormal(p, pair[1]!)];
+      return Math.acos(Math.max(-1, Math.min(1, m[0]! * n[0]! + m[1]! * n[1]! + m[2]! * n[2]!)));
+    };
+    worst = Math.max(worst, fold(posed.position) - fold(rest));
+  }
+  return (worst * 180) / Math.PI;
+}
+
 describe("given a man in a suit, a policeman and a stout man in a suit in the strides and sat", () => {
+  it("when the wear's edges across the centre line are read in the run, then none is more than 2.5 times its rest length: a jacket skirt closed over both legs is a web of cloth between them (4.7 times)", () => {
+    for (const [name, look] of [["suit", SUIT], ["portly", VIP_LOOK]] as const) {
+      for (const pose of ["walk-a", "run-a", "run-b"] as const) expect(worstCentreEdge(false, look, pose), `${name}, ${pose}: the longest an edge across the centre line grew (times its rest length)`).toBeLessThanOrEqual(2.5);
+    }
+  });
+  it("when the back of each suit is read in the strides, sat and kneeling, then no edge folds more than 60 degrees beyond its rest angle: a skirt whose back centre follows the two legs separately is creased 87 to 139 degrees", () => {
+    for (const [name, look] of [["suit", SUIT], ["portly", VIP_LOOK]] as const) {
+      for (const pose of ["walk-a", "run-a", "sit", "kneel"] as const) expect(worstBackFold(look, pose), `${name}, ${pose}: the sharpest back fold gained (degrees)`).toBeLessThanOrEqual(60);
+    }
+  });
+
   it("when the jacket's skirt is read against the skin under it, then its hem stays within 15 mm of where it stood at rest and no garment vertex stands more than 20 mm inside the skin", () => {
     for (const pose of STRIDE_AND_SEAT) {
       const reading = worst(false, SUIT, pose);
@@ -68,5 +131,66 @@ describe("given a man in a suit, a policeman and a stout man in a suit in the st
         expect(poseCensus(figure, rest, posedOf(figure)).joints.elsewhere.stretch, `${name}, ${pose}: the longest an edge outside every blend grew (times its rest length)`).toBeLessThanOrEqual(1.05);
       }
     }
+  });
+});
+
+describe("given a man, a woman and a policeman sat on a stoop's third step", () => {
+  /** A shoe's sole stands this far (mm) under its ankle on flat ground too, and the thigh's far end may settle this far into the tread's edge. */
+  const SOLE_MM = 25;
+  const SEAT_SETTLE_MM = 60;
+
+  it("when each foot is read against the treads under it, then it stands on its tread, neither sunk nor floating beyond the sole, lap folded or leaning on the knees", () => {
+    for (const [name, cop, look] of [["man", false, TEE], ["woman", false, WOMAN], ["cop", true, COP_LOOK]] as const) {
+      for (const pose of ["stoop-lap", "stoop-lean"] as const) {
+        const figure = figureIn(pose, cop, look);
+        const contact = surfaceContact(figure, posedOf(figure), stoopSurface);
+        expect(contact.footGapLowMm, `${name}, ${pose}: lowest foot point over its tread (mm)`).toBeGreaterThanOrEqual(-SOLE_MM);
+        expect(contact.footGapHighMm, `${name}, ${pose}: highest foot point over its tread (mm)`).toBeLessThanOrEqual(SOLE_MM);
+        expect(contact.sunkMm, `${name}, ${pose}: deepest drawn point inside the steps (mm)`).toBeLessThanOrEqual(SEAT_SETTLE_MM);
+      }
+    }
+  });
+});
+
+describe("given a man sitting down on a stoop's third step and getting up from it", () => {
+  const SOLE_MM = 25;
+  const POP_MM = 30;
+  const onStoop = { surface: STOOP_SEAT_HEIGHT, stoops: stoopUnderSitter() };
+  const feetAt = (activity: number, clock: number) => {
+    const rest = posedOf(figureIn("rest", false, TEE));
+    const figure = figureAs({ ...onStoop, activity, clock, left: 1 }, false, TEE);
+    const posed = posedOf(figure);
+    expect(firstMismatch(Array.from(posed.position), Array.from(rest.position), 1e-4), "posed differs from rest").toBeDefined();
+    return surfaceContact(figure, posed, stoopSurface);
+  };
+  const sitDown = ACTIVITY_SECONDS.sitDown;
+  const standUp = ACTIVITY_SECONDS.standUp;
+
+  it("when his feet are read through both clips, then each stands on its tread within the sole and the foot does not pop where one activity hands over to the next", () => {
+    const samples = [
+      ...[0.3, 0.6, 0.9, sitDown].map((t) => feetAt(ACTIVITY.sitDown, t)),
+      ...[0.1, 0.4, 0.7].map((t) => feetAt(ACTIVITY.standUp, t)),
+    ];
+    for (const [at, contact] of samples.entries()) {
+      expect(contact.footGapLowMm, `sample ${at}: lowest foot over its tread (mm)`).toBeGreaterThanOrEqual(-SOLE_MM);
+      expect(contact.footGapHighMm, `sample ${at}: highest foot over its tread (mm)`).toBeLessThanOrEqual(SOLE_MM);
+    }
+    const [seatedAfter, seatedBefore] = [feetAt(ACTIVITY.sitSteps, 0), feetAt(ACTIVITY.standUp, 0)];
+    expect(Math.abs(seatedAfter.footGapLowMm - feetAt(ACTIVITY.sitDown, sitDown).footGapLowMm), "foot change sitDown -> sitSteps (mm)").toBeLessThanOrEqual(POP_MM);
+    expect(Math.abs(seatedBefore.footGapLowMm - feetAt(ACTIVITY.sitSteps, 5).footGapLowMm), "foot change sitSteps -> standUp (mm)").toBeLessThanOrEqual(POP_MM);
+    expect(standUp, "standUp clip is longer than the last sample").toBeGreaterThan(0.7);
+  });
+});
+
+describe("given a man sitting on a seat 0.1 m up, with stoops about but not under him", () => {
+  it("when his legs are read, then they are the legs he has with no stoops at all", () => {
+    const legs = (stoops: ReturnType<typeof stoopUnderSitter> | null) => {
+      const rest = posedOf(figureIn("rest", false, TEE));
+      const figure = figureAs({ activity: ACTIVITY.sit, clock: 5, surface: 0.45, y: 0.1, x: 3, stoops }, false, TEE);
+      const posed = posedOf(figure);
+      expect(firstMismatch(Array.from(posed.position), Array.from(rest.position), 1e-4), "posed differs from rest").toBeDefined();
+      return Array.from(posed.position);
+    };
+    expect(firstMismatch(legs(stoopUnderSitter()), legs(null), 1e-6), "first vertex that differs").toBeUndefined();
   });
 });

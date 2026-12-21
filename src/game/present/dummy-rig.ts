@@ -92,6 +92,9 @@ export const [LEFT_ARM, RIGHT_ARM] = [2, 4];
 export const [LEFT_LEG, RIGHT_LEG] = [6, 8];
 export const [LEFT_FOOT, RIGHT_FOOT] = [10, 11];
 
+/** Behind the body, a hip-hung garment's blend into the thigh grows from the torso's over this much of |x| (m): the back hangs from the torso and only the sides follow the legs, as the cloth's folds stay shallow. */
+export const BACK_FADE_WIDTH = 0.3;
+
 /** Smoothstep from `from` (0) to `to` (1), either way round. */
 export function smooth(from: number, to: number, value: number): number {
   const fraction = Math.min(1, Math.max(0, (value - from) / (to - from)));
@@ -135,7 +138,10 @@ export type Shell = { x: number; sides: number; kinds: number; bone: number; shi
   /** Drawn on the near body only: the coarse loft leaves it out, since its few millimetres of standing proud are a ring of coarse chords wider than the garment they sit on. */
   nearOnly?: boolean;
   /** Each vertex is skinned between the torso and the thigh of its side by the weight the skin under it has (`hipShare`), not to the one `bone`: a garment hung over the hips (a jacket's skirt, a holster off the belt) moves with the skin it covers. */
-  skinned?: "hips" };
+  skinned?: "hips";
+  /** Bands whose top ring is at or under this height (m) are left open at the front (and the back with `ventBack`): a jacket's front opening, so no edge spans the two legs. */
+  ventBelow?: number;
+  ventBack?: boolean };
 /** A vertex's print (u, v, atlas cell, weight): the slot's face row is cell -1; weight 0 shows no print. */
 export const NO_PRINT = [0, 0, -1, 0] as const;
 

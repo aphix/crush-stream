@@ -12,10 +12,10 @@ import { stubBrowser } from "../src/game/engine/engine-headless.test-util.ts";
 stubBrowser();
 const { LOOKS } = await import("./lib/drawn-shapes.mjs");
 const { figureIn, posedOf, POSE_NAMES } = await import("../src/game/present/dummy-posed.test-util.ts");
-const { poseCensus, JOINT_NAMES } = await import("../src/game/present/dummy-posed-census.test-util.ts");
+const { poseCensus, JOINT_NAMES, surfaceContact, stoopSurface } = await import("../src/game/present/dummy-posed-census.test-util.ts");
 const { crossDepth, TriangleGrid } = await import("../src/game/present/dummy-posed-geometry.test-util.ts");
 
-const { values } = parseArgs({ options: { looks: { type: "string" }, poses: { type: "string" }, json: { type: "string" }, worst: { type: "string", default: "0" }, obj: { type: "string" }, sculta: { type: "string" }, size: { type: "string", default: "512" } } });
+const { values } = parseArgs({ options: { looks: { type: "string" }, poses: { type: "string" }, json: { type: "string" }, worst: { type: "string", default: "0" }, obj: { type: "string" }, table: { type: "string" }, sculta: { type: "string" }, size: { type: "string", default: "512" } } });
 const looks = values.looks === undefined ? LOOKS : LOOKS.filter((look) => values.looks.split(",").includes(look.name));
 const poses = values.poses === undefined ? POSE_NAMES.filter((pose) => pose !== "rest") : values.poses.split(",");
 const WORST = Number(values.worst);
@@ -135,6 +135,39 @@ function renderWorst(entries) {
   console.log(`worst findings written to ${out}\n${listing.join("\n")}`);
 }
 
+const STOOP_POSES = new Set(["stoop-lap", "stoop-lean"]);
+/** A stride's swing foot is in the air on purpose: only the sunk readings of these poses count. */
+const STRIDE_POSES = new Set(["walk-a", "walk-b", "run-a", "run-b", "run-pass"]);
+const FLAT_POSES = new Set(["walk-a", "walk-b", "run-a", "run-b", "run-pass", "punch-guard", "punch-wind", "punch-reach", "block", "aim", "hit-head", "hit-arm", "recoil", "phone", "head-left", "head-right", "head-up", "head-down", "cuffed"]);
+
+/** Every measure of every look and pose as rows: pose, look, measure, size (mm; the deepest of a pair is taken over what the same look's rest shows), where. */
+function tableRows(entries) {
+  const rest = new Map(entries.filter((e) => e.pose === "rest").map((e) => [e.look, e.census.pairs]));
+  const rows = [];
+  for (const e of entries) {
+    if (e.pose === "rest") continue;
+    for (const [pair, v] of Object.entries(e.census.pairs)) {
+      const delta = v.deepestMm - (rest.get(e.look)[pair]?.deepestMm ?? 0);
+      if (delta > 5) rows.push({ look: e.look, pose: e.pose, measure: `skin crossing ${pair}`, mm: delta, note: `${v.crossings} tris`, hidden: /thigh.*torso|thighL~thighR|shin.*thigh|forearm.*upperArm/.test(pair) });
+    }
+    for (const joint of JOINT_NAMES) {
+      const j = e.census.joints[joint];
+      if (j.sunkMm > 5) rows.push({ look: e.look, pose: e.pose, measure: `garment sunk in skin at ${joint}`, mm: j.sunkMm, note: `${j.sunk} verts`, hidden: false });
+    }
+    if (e.census.hems.liftMm > 5) rows.push({ look: e.look, pose: e.pose, measure: "hem lifted off skin", mm: e.census.hems.liftMm, note: "", hidden: false });
+    if (e.census.hems.sinkMm > 5) rows.push({ look: e.look, pose: e.pose, measure: "hem sunk into skin", mm: e.census.hems.sinkMm, note: "", hidden: false });
+    if (e.census.widestCrackMm > 2) rows.push({ look: e.look, pose: e.pose, measure: "crack at a joint", mm: e.census.widestCrackMm, note: `${e.census.cracks} cracks`, hidden: false });
+    const surface = STOOP_POSES.has(e.pose) ? stoopSurface : FLAT_POSES.has(e.pose) || e.pose === "kneel" || e.pose === "sit" ? () => 0 : null;
+    if (surface !== null && e.contact) {
+      const c = e.contact;
+      if (c.footGapHighMm > 5 && !STRIDE_POSES.has(e.pose)) rows.push({ look: e.look, pose: e.pose, measure: "foot floats over surface", mm: c.footGapHighMm, note: "", hidden: false });
+      if (c.sunkMm > 5) rows.push({ look: e.look, pose: e.pose, measure: "body sunk into surface", mm: c.sunkMm, note: "", hidden: false });
+      if (STOOP_POSES.has(e.pose)) rows.push({ look: e.look, pose: e.pose, measure: `seat bottom over the step (should be ~0)`, mm: Math.abs(c.seatGapMm - 0), note: `seat ${c.seatGapMm.toFixed(0)} mm`, hidden: false });
+    }
+  }
+  return rows.sort((a, b) => b.mm - a.mm);
+}
+
 controls();
 const began = performance.now();
 const entries = [];
@@ -156,10 +189,16 @@ for (const look of looks) {
     for (const line of hemLines(figure.mesh.geometry, census.hems, rest)) console.log(line);
     for (const line of sunkLines(figure.mesh.geometry, census, rest)) console.log(line);
     for (const line of jointLines(census)) console.log(line);
-    entries.push({ look: look.name, pose, census, posed });
+    const surface = STOOP_POSES.has(pose) ? stoopSurface : FLAT_POSES.has(pose) || pose === "kneel" || pose === "sit" ? () => 0 : null;
+    const contact = surface === null ? null : surfaceContact(figure, posed, surface);
+    entries.push({ look: look.name, pose, census, posed, contact });
   }
 }
 console.log(`census ${Math.round(performance.now() - began)} ms over ${entries.length} figures, peak RSS ${Math.round(process.resourceUsage().maxRSS / 1024)} MB`);
-if (values.json !== undefined) writeFileSync(values.json, `${JSON.stringify(entries.map(({ look, pose, census }) => ({ look, pose, census })), null, 1)}\n`);
+if (values.json !== undefined) writeFileSync(values.json, `${JSON.stringify(entries.map(({ look, pose, census, contact }) => ({ look, pose, census, contact })), null, 1)}\n`);
+if (values.table !== undefined) {
+  const rows = tableRows(entries);
+  writeFileSync(values.table, rows.map((r) => [r.mm.toFixed(1), r.hidden ? "inner" : "VISIBLE?", r.look, r.pose, r.measure, r.note].join("\t")).join("\n") + "\n");
+}
 if (WORST > 0 && values.obj !== undefined) renderWorst(entries);
 process.exit(0);

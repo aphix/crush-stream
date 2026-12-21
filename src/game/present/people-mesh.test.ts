@@ -4,6 +4,7 @@ import { Misses } from "../kernel/misses.test-util.ts";
 import { OUTFIT, type DriverLook } from "./driver-look.ts";
 import { COP_LOOK, GUARD_LOOK, VIP_LOOK } from "./dummy-dress.ts";
 import { restFits } from "./dummy-fit.ts";
+import { headAt, measureHead } from "./dummy-head.ts";
 import { loft, type Lofted } from "./dummy-loft.ts";
 import { drawnRows } from "./dummy-pose.test-util.ts";
 import { BUILD, CAPPED, HEAD, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, ROLE, SHADES, TORSO, type Shell } from "./dummy-rig.ts";
@@ -249,6 +250,61 @@ describe("given each gun a person holds, its slabs traced from a side view", () 
       const triangles = gunTriangles(id);
       expect(triangles.length, "triangles").toBeGreaterThan(100);
       expect(flickeringPairs(triangles), "pairs of faces that flicker where they share a plane").toBe(0);
+    });
+  }
+});
+
+/** The ear's middle is at this share of the head's height over the chin. */
+const EAR_HEIGHT = 0.47;
+/** The ear's middle ring: rings run 8 sides each, the third is the ear's widest. */
+const EAR_SIDES = 8;
+const EAR_MIDDLE_RING = 2;
+
+describe("given the ears on each man's head", () => {
+  /** The +x ear's vertices (x, z) at its middle ring, with the head's half width at the ear's height, and every x of its root shell. */
+  function earOf(key: "man" | "portly") {
+    const { build, fit } = BUILD_FITS[key];
+    const head = measureHead(fit);
+    const xs: number[] = [];
+    let ring: [number, number][] = [];
+    for (const shell of wearFor(build, fit).filter((one) => one.bone === HEAD && (one.sides === EAR_SIDES || one.sides === 6) && one.x > 0)) {
+      const lofted: Lofted = { position: [], bones: [], roleKind: [], print: [], index: [], coarse: [] };
+      loft(shell, lofted);
+      if (shell.sides !== EAR_SIDES) for (let v = 0; v < lofted.position.length; v += 3) xs.push(lofted.position[v]!);
+      if (shell.sides === EAR_SIDES) ring = Array.from({ length: EAR_SIDES }, (_, k): [number, number] => [lofted.position[(EAR_MIDDLE_RING * EAR_SIDES + k) * 3]!, lofted.position[(EAR_MIDDLE_RING * EAR_SIDES + k) * 3 + 2]!]);
+    }
+    return { xs, ring, halfWidth: headAt(head, head.chin + EAR_HEIGHT * (head.top - head.chin))[0] };
+  }
+
+  for (const key of ["man", "portly"] as const) {
+    it(`when the ${key}'s ear is lofted, then it lies back from the skull at 15 to 25 degrees with its rear edge 12 to 20 mm off the skull, its front edge in the skull`, () => {
+      const { ring, halfWidth } = earOf(key);
+      let [from, to, far] = [0, 1, 0];
+      for (let i = 0; i < ring.length; i++) for (let j = i + 1; j < ring.length; j++) if (Math.hypot(ring[i]![0] - ring[j]![0], ring[i]![1] - ring[j]![1]) > far) [from, to, far] = [i, j, Math.hypot(ring[i]![0] - ring[j]![0], ring[i]![1] - ring[j]![1])];
+      const [a, b] = [ring[from]!, ring[to]!];
+      const [rear, front] = a[1] < b[1] ? [a, b] : [b, a];
+      const sweep = (Math.atan2(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1])) * 180) / Math.PI;
+      expect(sweep, "the angle between the ear's blade and the skull's tangent (degrees)").toBeGreaterThanOrEqual(15);
+      expect(sweep, "the angle between the ear's blade and the skull's tangent (degrees)").toBeLessThanOrEqual(25);
+      expect(rear[0] - halfWidth, "the rear edge's stand-off from the skull (m)").toBeGreaterThanOrEqual(0.012);
+      expect(rear[0] - halfWidth, "the rear edge's stand-off from the skull (m)").toBeLessThanOrEqual(0.02);
+      expect(front[0], "the front edge's x against the skull's half width (m)").toBeLessThan(halfWidth);
+    });
+
+    it(`when the ${key}'s ear is lofted, then its root lies at least 8 mm inside the head's widest `, () => {
+      const { xs, halfWidth } = earOf(key);
+      expect(halfWidth - Math.min(...xs), "how far inside the head's half width the root reaches (m)").toBeGreaterThanOrEqual(0.008);
+    });
+
+    it(`when the ${key}'s ear is lofted, then its outer face is dished: the vertex at the middle of the face lies at least 2 mm behind its neighbours' plane`, () => {
+      const { ring } = earOf(key);
+      let [from, to, far] = [0, 1, 0];
+      for (let i = 0; i < ring.length; i++) for (let j = i + 1; j < ring.length; j++) if (Math.hypot(ring[i]![0] - ring[j]![0], ring[i]![1] - ring[j]![1]) > far) [from, to, far] = [i, j, Math.hypot(ring[i]![0] - ring[j]![0], ring[i]![1] - ring[j]![1])];
+      const [ax, az] = [(ring[to]![0] - ring[from]![0]) / far, (ring[to]![1] - ring[from]![1]) / far];
+      const [nx, nz] = [az, -ax];
+      const side = nx > 0 ? 1 : -1;
+      const across = ring.map((v) => side * (v[0] * nx + v[1] * nz)).sort((x, y) => y - x);
+      expect((across[0]! + across[1]!) / 2 - across[2]!, "how far the outer face's middle is pulled back from its two edges (m)").toBeGreaterThanOrEqual(0.002);
     });
   }
 });

@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import { OUTFIT, type DriverLook } from "./driver-look.ts";
 import { VIP_LOOK } from "./dummy-dress.ts";
 import { restFits } from "./dummy-fit.ts";
-import { EYES_AT, headAt, measureHead } from "./dummy-head.ts";
-import { surfaceZ } from "./dummy-loft.ts";
+import { BODY_VERTICES } from "./dummy-bodies.ts";
+import { EYES_AT, headAt, measureHead, RIM_AT } from "./dummy-head.ts";
+import { loft, surfaceZ, type Lofted } from "./dummy-loft.ts";
 import { drawnRows, type Drawn } from "./dummy-pose.test-util.ts";
-import { BUILD, ROLE } from "./dummy-rig.ts";
+import { BUILD, CAPPED, HEAD, ROLE, type Shell } from "./dummy-rig.ts";
+import { wearFor } from "./dummy-wear.ts";
 
 /** Within this half width (m) of the face's middle and `FACE_CLEAR` inside the head's, from `FACE_FROM` of the head's height over the chin up to `FACE_TOP` (over the brows), no hair stands closer than `FACE_CLEAR` m behind the face's surface. */
 const FACE_OPEN = 0.05;
@@ -56,5 +58,135 @@ describe("given the people's hair", () => {
     expect(Math.max(...atEyes.map((row) => row.at.x)), `it reaches x = ${Math.max(...atEyes.map((row) => row.at.x)).toFixed(3)} m on her left`).toBeGreaterThanOrEqual(FRAME_X);
     expect(Math.min(...atEyes.map((row) => row.at.x)), `it reaches x = ${Math.min(...atEyes.map((row) => row.at.x)).toFixed(3)} m on her right`).toBeLessThanOrEqual(-FRAME_X);
     expect(Math.min(...hair.map((row) => row.at.y)), `it hangs to ${Math.min(...hair.map((row) => row.at.y)).toFixed(3)} m`).toBeGreaterThanOrEqual(HAIR_ENDS);
+  });
+});
+
+/** Hair `HAIRLINE_PROUD` m or more proud of the skin is found at `HAIRLINE_ANGLES` directions round the head by slicing the drawn hair and the baked head every `HAIRLINE_STEP` m of height. */
+const HAIRLINE_ANGLES = 180;
+const HAIRLINE_STEP = 0.002;
+const HAIRLINE_PROUD = 0.0005;
+/** Between directions 2 degrees apart (3 mm of arc) the hairline may not step more than this (m): a staircase of whole rings steps 20 to 30 mm. */
+const HAIRLINE_MAX_STEP = 0.016;
+/** The slices are read from about the head's middle (x, z). */
+const SLICE_AT = [0, -0.01] as const;
+
+describe("given a bare-headed man's hairline", () => {
+  /** The horizontal segments (x0, z0, x1, z1) where the triangles `corners` cross height `y`. */
+  function slice(at: (vertex: number) => [number, number, number], corners: readonly number[], y: number): number[] {
+    const out: number[] = [];
+    for (let t = 0; t < corners.length; t += 3) {
+      const p = [at(corners[t]!), at(corners[t + 1]!), at(corners[t + 2]!)];
+      const ends: number[] = [];
+      for (let e = 0; e < 3; e++) {
+        const [a, b] = [p[e]!, p[(e + 1) % 3]!];
+        if (a[1] < y === b[1] < y) continue;
+        const f = (y - a[1]) / (b[1] - a[1]);
+        ends.push(a[0] + f * (b[0] - a[0]), a[2] + f * (b[2] - a[2]));
+      }
+      if (ends.length === 4) out.push(...ends);
+    }
+    return out;
+  }
+  /** How far a ray from the head's middle at `angle` reaches into `segments`. */
+  function reach(segments: readonly number[], angle: number): number {
+    const [dx, dz] = [Math.cos(angle), Math.sin(angle)];
+    let far = 0;
+    for (let s = 0; s < segments.length; s += 4) {
+      const [ox, oz, ex, ez] = [segments[s]! - SLICE_AT[0], segments[s + 1]! - SLICE_AT[1], segments[s + 2]! - segments[s]!, segments[s + 3]! - segments[s + 1]!];
+      const den = dx * ez - dz * ex;
+      if (Math.abs(den) < 1e-12) continue;
+      const [along, across] = [(ox * ez - oz * ex) / den, (ox * dz - oz * dx) / den];
+      if (along > far && across >= 0 && across <= 1) far = along;
+    }
+    return far;
+  }
+
+  it("when the hair meets the skin all round his head, then the line it makes steps no more than 16 mm between directions 2 degrees apart", () => {
+    const head = measureHead(fits.man);
+    const { mesh, rows } = drawnRows(false, MAN);
+    const where = new Map(rows.map((row) => [row.index, row]));
+    const at = (vertex: number): [number, number, number] => {
+      const row = where.get(vertex)!;
+      return [row.at.x, row.at.y, row.at.z];
+    };
+    const hairT: number[] = [];
+    const skinT: number[] = [];
+    const source = mesh.geometry.index!;
+    for (let t = 0; t < source.count; t += 3) {
+      const corners = [source.getX(t), source.getX(t + 1), source.getX(t + 2)];
+      if (!corners.every((vertex) => where.has(vertex))) continue;
+      if (corners.every((vertex) => where.get(vertex)!.wear && where.get(vertex)!.role === ROLE.HAIR)) hairT.push(...corners);
+      else if (corners.every((vertex) => vertex < BODY_VERTICES && at(vertex)[1] > head.chin - 0.02)) skinT.push(...corners);
+    }
+    const heights: number[] = [];
+    for (let y = head.top; y > head.chin; y -= HAIRLINE_STEP) heights.push(y);
+    const cuts = heights.map((y) => [slice(at, hairT, y), slice(at, skinT, y)] as const);
+    const lowest: number[] = [];
+    for (let a = 0; a < HAIRLINE_ANGLES; a++) {
+      const angle = (a * 2 * Math.PI) / HAIRLINE_ANGLES;
+      let low = NaN;
+      for (let k = 0; k < heights.length; k++) {
+        if (reach(cuts[k]![0], angle) > reach(cuts[k]![1], angle) + HAIRLINE_PROUD) low = heights[k]!;
+        else if (!Number.isNaN(low) && heights[k]! < low - 0.02) break;
+      }
+      lowest.push(low);
+    }
+    expect(lowest.filter((height) => !Number.isNaN(height)).length, "directions with hair").toBeGreaterThan(HAIRLINE_ANGLES / 2);
+    let widest = 0;
+    for (let a = 0; a < HAIRLINE_ANGLES; a++) {
+      const [here, next] = [lowest[a]!, lowest[(a + 1) % HAIRLINE_ANGLES]!];
+      if (!Number.isNaN(here) && !Number.isNaN(next)) widest = Math.max(widest, Math.abs(here - next));
+    }
+    expect(widest, "the widest step of the hairline between neighbouring directions (m)").toBeLessThanOrEqual(HAIRLINE_MAX_STEP);
+  });
+});
+
+describe("given her hair under a cap", () => {
+  /** The vertices (x, y, z each) of `shell` lofted. */
+  const lofted = (shell: Shell): number[] => {
+    const out: Lofted = { position: [], bones: [], roleKind: [], print: [], index: [], coarse: [] };
+    loft(shell, out);
+    return out.position;
+  };
+
+  it("when her cap and hair are lofted, then no hair vertex between the cap's rim and its top stands outside the cap's crown", () => {
+    const head = measureHead(fits.woman);
+    const rim = head.chin + RIM_AT * (head.top - head.chin);
+    const shells = wearFor(BUILD.WOMAN, fits.woman).filter((shell) => (shell.kinds & CAPPED) !== 0 && shell.bone === HEAD);
+    const crown = shells.find((shell) => shell.print !== undefined)!;
+    const hair = shells.find((shell) => shell.rings[0]![4] === ROLE.LOCKS)!;
+    const crownAt = lofted(crown);
+    const hairAt = lofted(hair);
+    const heights = crown.rings.map((ring) => ring[0]);
+    /** The crown's outline (x, z each side) at height y: its two nearest rings blended. */
+    const outline = (y: number): [number, number][] => {
+      let k = 0;
+      while (k + 1 < heights.length - 1 && y < heights[k + 1]!) k++;
+      const f = Math.min(1, Math.max(0, (heights[k]! - y) / (heights[k]! - heights[k + 1]!)));
+      const corner = (ring: number, side: number, axis: number): number => crownAt[(ring * crown.sides + side) * 3 + axis]!;
+      return Array.from({ length: crown.sides }, (_, s): [number, number] => [corner(k, s, 0) * (1 - f) + corner(k + 1, s, 0) * f, corner(k, s, 2) * (1 - f) + corner(k + 1, s, 2) * f]);
+    };
+    let judged = 0;
+    let outside = 0;
+    for (let v = 0; v < hairAt.length / 3; v++) {
+      const y = hairAt[v * 3 + 1]!;
+      if (y < rim + 0.002 || y > heights[0]! - 1e-4) continue;
+      const polygon = outline(y);
+      const [cx, cz] = [polygon.reduce((sum, p) => sum + p[0], 0) / polygon.length, polygon.reduce((sum, p) => sum + p[1], 0) / polygon.length];
+      const [dx, dz] = [hairAt[v * 3]! - cx, hairAt[v * 3 + 2]! - cz];
+      let edge = 0;
+      for (let i = 0; i < polygon.length; i++) {
+        const [a, b] = [polygon[i]!, polygon[(i + 1) % polygon.length]!];
+        const [ex, ez] = [b[0] - a[0], b[1] - a[1]];
+        const den = dx * ez - dz * ex;
+        if (Math.abs(den) < 1e-12) continue;
+        const [along, across] = [((a[0] - cx) * ez - (a[1] - cz) * ex) / den, ((a[0] - cx) * dz - (a[1] - cz) * dx) / den];
+        if (along > 0 && across >= 0 && across <= 1) edge = Math.max(edge, along);
+      }
+      judged++;
+      if (edge < 1) outside++;
+    }
+    expect(judged, "hair vertices between the rim and the crown's top").toBeGreaterThan(50);
+    expect(outside, "of them outside the crown").toBe(0);
   });
 });

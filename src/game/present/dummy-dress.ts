@@ -3,7 +3,7 @@ import { FABRIC } from "./dummy-cloth.ts";
 import { FACE, FACES } from "./dummy-faces.ts";
 import { CREW_NECK, JEANS_DECALS, LONG_SLEEVE_END, SHORT_SLEEVE_END, SUIT_HANG, TROUSERS_FROM, UNIFORM_HANG } from "./dummy-garments.ts";
 import { BARE, BELTED, BUILD, CAPPED, CUTS_AT, DRESS_SHOES, FLAGS_AT, HEELS, LONG_SLEEVES, PALETTE_AT, POLICE, ROLE, ROLES, SHADES, SHORT_SLEEVES, SNEAKERS, SUITED, UNIFORM, WHISKERS, type Decal } from "./dummy-rig.ts";
-import { SUIT_DECALS, UNIFORM_DECALS } from "./dummy-uniform.ts";
+import { SUIT_DECALS, UNIFORM_DECALS, WOMAN_SUIT_V_DECALS } from "./dummy-uniform.ts";
 import { SHORTS_END, SLEEVE_END } from "./dummy-woman.ts";
 import { RUBBER_WHITE } from "./dummy-texture.ts";
 import { OUTFIT, type DriverLook } from "./driver-look.ts";
@@ -31,7 +31,7 @@ const PEAK_SHADE = 0.85;
 const PATCH_FIELD = 0x8fa2c4;
 
 /** The decal layers, by index: the jeans' (a woman's cut-offs show their top), the suit's, the uniform's, and the guard's (the uniform's with the earpiece). */
-const LAYER = { JEANS: 0, SUIT: 1, UNIFORM: 2, GUARD: 3 } as const;
+const LAYER = { JEANS: 0, SUIT: 1, UNIFORM: 2, GUARD: 3, WOMAN_SUIT: 4 } as const;
 
 /** Fabric kit (cuts texel 2's w): the shirt's, the legs' and the shoes' fabric, the decal layer and the neckline's power, four bits each. */
 function kit(shirt: number, legs: number, shoe: number, layer: number, neckPower = ROUND_NECK): number {
@@ -91,7 +91,7 @@ const EARPIECE_DECALS: readonly Decal[] = [
 ];
 
 /** The decal layers in `LAYER` order. */
-export const DRESS_DECALS: readonly (readonly Decal[])[] = [JEANS_DECALS, SUIT_DECALS, UNIFORM_DECALS, [...UNIFORM_DECALS, ...EARPIECE_DECALS]];
+export const DRESS_DECALS: readonly (readonly Decal[])[] = [JEANS_DECALS, SUIT_DECALS, UNIFORM_DECALS, [...UNIFORM_DECALS, ...EARPIECE_DECALS], [...SUIT_DECALS, ...WOMAN_SUIT_V_DECALS]];
 
 /** The uniformed division: dark-navy shirt and trousers, short dark hair, no cap, no glasses (the reference's cop; sRGB tuned to read as it under the showcase's light). */
 export const COP_LOOK: DriverLook = { woman: false, shirt: 0x2c3749, pants: 0x192333, hair: 0x473727, hat: null, mustache: false, outfit: OUTFIT.UNIFORM, face: FACE.COP };
@@ -135,6 +135,7 @@ export function dressRow(rows: Float32Array, at: number, cop: boolean, look: Dri
   rows[at + FLAGS_AT * 4 + 1] = face;
   rows.set(build === BUILD.WOMAN ? CLINGS : wear.hang, at + FLAGS_AT * 4 + 2);
   rows.set(wear.cuts, at + CUTS_AT * 4);
+  if (build === BUILD.WOMAN && outfit === OUTFIT.SUIT) rows[at + (CUTS_AT + 1) * 4 + 3] = kit(FABRIC.WOOL, FABRIC.WOOL, FABRIC.LEATHER, LAYER.WOMAN_SUIT);
   if (cop || !look.shades || outfit !== OUTFIT.UNIFORM) return;
   rows[at + (CUTS_AT + 1) * 4 + 3] = kit(FABRIC.TWILL, FABRIC.TWILL, FABRIC.LEATHER, LAYER.GUARD);
 }

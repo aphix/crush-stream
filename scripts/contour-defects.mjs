@@ -10,6 +10,7 @@
  *   into), `standMm` where it stands off it (an edge lifted over the next surface: a spoiler off the roof, a glass edge over the body).
  * - Z-fighting: two triangles (any parts, the same one too) facing the same way within ZF_ANGLE, within ZF_EPS of one plane, overlapping
  *   in it: `areaCm2` of overlap per place, `sepMm` the largest separation.
+ * - Clips (`bumperClips`): a bumper triangle crossing another part's triangle (interpenetration; `grazeCm2` scores the shallow ones, which flicker).
  * Places cluster within PLACE_M. Each carries the region it is in (front bumper, wheel arch, windshield base, roof rear, ...).
  * `suggest`: a fix where it is certain: z-fighting the separation is nil and one part is far smaller (push it out 1.5 mm); a stand-off
  * whose edges all stand off by one height on an intended roof part (the field and value that seat it). Nothing where it is unsure.
@@ -541,6 +542,7 @@ export function defectsOf(stage, style, lift, rearBumper, belt, probe) {
   const ctx = { hubs, belt, front: Math.max(...hubs.map((h) => h.z)), rear: Math.min(...hubs.map((h) => h.z)), roofRear: style.roofZ[0], roofFront: style.roofZ[1], wsBase: style.windshield.base[1] };
   const edges = freeEdges(s, cells, ctx);
   const zf = zFighting(s, cells, ctx);
+  const clips = bumperClips(s, cells, ctx);
   const suggest = [];
   // A place between exactly one detail (a lamp unit or a seated part) and one panel. Two surfaces in one place (under TRUE_OVERLAP_M
   // apart) are one too many: push the detail out. Apart, its material's polygon offset clears it at every range, measured.
@@ -578,5 +580,151 @@ export function defectsOf(stage, style, lift, rearBumper, belt, probe) {
     const { p: _p, heights: _h, points: _q, tris: _t, partIdx: _i, ...rest } = x;
     return rest;
   };
-  return { gaps: edges.map(strip), zfight: zf.map(strip), suggest, flags: [...edges.map((e) => ({ p: e.p.toArray(), level: e.level, colour: "gap" })), ...zf.map((z) => ({ p: z.p.toArray(), level: z.level, colour: "zfight" }))], skipped: skip.map((f) => f.name) };
+  return { gaps: edges.map(strip), zfight: zf.map(strip), clips, suggest, flags: [...edges.map((e) => ({ p: e.p.toArray(), level: e.level, colour: "gap" })), ...zf.map((z) => ({ p: z.p.toArray(), level: z.level, colour: "zfight" }))], skipped: skip.map((f) => f.name) };
 }
+
+/** A crossing shorter than this (m) is a corner touching, not a seam you see. */
+const CLIP_MIN_M = 0.001;
+/** A crossing's z-fight strip is ZF_EPS either side of its line in each surface: 2 ZF_EPS / sin(angle) wide, never counted wider than this (m). */
+const CLIP_BAND_MAX_M = 0.05;
+/** A crossing under this angle (degrees) is a graze: the two skins stay within ZF_EPS of each other over a strip wide enough to flicker. Steeper is a clean join. */
+const GRAZE_DEG = 30;
+
+/** The polygon `poly` (3D points) cut to the side of plane (n, d0) where n·p - d0 is at most 0. */
+function behind(poly, n, d0) {
+  const out = [];
+  for (let k = 0; k < poly.length; k++) {
+    const a = poly[k];
+    const b = poly[(k + 1) % poly.length];
+    const da = n.dot(a) - d0;
+    const db = n.dot(b) - d0;
+    if (da <= 0) out.push(a);
+    if ((da < 0 && db > 0) || (da > 0 && db < 0)) out.push(a.clone().lerp(b, da / (da - db)));
+  }
+  return out;
+}
+
+/** `seg` (two points in the plane of `T`, normal `n`) kept inside triangle `T`; null when nothing is left. */
+function segInside(seg, T, n) {
+  let [p, q] = seg;
+  const corners = [T.a, T.b, T.c];
+  for (let k = 0; k < 3; k++) {
+    const e = new THREE.Vector3().subVectors(corners[(k + 1) % 3], corners[k]);
+    const inward = new THREE.Vector3().crossVectors(n, e).normalize();
+    const dp = inward.dot(new THREE.Vector3().subVectors(p, corners[k]));
+    const dq = inward.dot(new THREE.Vector3().subVectors(q, corners[k]));
+    if (dp < 0 && dq < 0) return null;
+    if (dp < 0) p = p.clone().lerp(q, dp / (dp - dq));
+    else if (dq < 0) q = q.clone().lerp(p, dq / (dq - dp));
+  }
+  return [p, q];
+}
+
+/**
+ * Bumper faces lying in or through another part's skin: each bumper triangle against every other part's triangle (glass left out) it
+ * crosses. Per place and part pair: `lenCm` of crossing line, `seenCm` of it seen from outside (a ray off the line, out along both
+ * outward normals, leaves the car), `bumperInMm` how far the bumper's triangles go behind the other's outward plane, `skinInMm` how far
+ * the other's go behind the bumper's, `behindCm2` the bumper's part behind the other's skin over the other's footprint, `bandCm2` the seen
+ * crossings' z-fight strip (`ZF_EPS` either side, in the surface), `stepMm` how far (mm) the surfaces stand apart 1 cm off the line at the
+ * steepest seen crossing, `minDeg` the shallowest seen crossing's angle; `graze*` the same for the seen crossings under `GRAZE_DEG`, the
+ * ones that flicker (a steeper crossing is a clean join and is not scored). Coplanar faces
+ * are `zFighting`'s; this is the interpenetration it cannot see.
+ */
+export function bumperClips(s, cells, ctx) {
+  const n = s.part.length;
+  const T = new THREE.Triangle();
+  const U = new THREE.Triangle();
+  const n1 = new THREE.Vector3();
+  const n2 = new THREE.Vector3();
+  const stamp = new Int32Array(n);
+  let tick = 0;
+  const items = [];
+  const done = new Set();
+  for (let i = 0; i < n; i++) {
+    if (s.kind[i] !== K.bumper) continue;
+    triangle(s, i, T).getNormal(n1);
+    if (T.getArea() < 1e-8) continue;
+    const o = i * 9;
+    const lo = [0, 1, 2].map((c) => Math.floor(Math.min(s.tri[o + c], s.tri[o + 3 + c], s.tri[o + 6 + c]) / CELL));
+    const hi = [0, 1, 2].map((c) => Math.floor(Math.max(s.tri[o + c], s.tri[o + 3 + c], s.tri[o + 6 + c]) / CELL));
+    for (let x = lo[0]; x <= hi[0]; x++)
+      for (let y = lo[1]; y <= hi[1]; y++)
+        for (let z = lo[2]; z <= hi[2]; z++)
+          for (const j of cells.get(key(x, y, z)) ?? []) {
+            if (s.part[j] === s.part[i] || GLASS.has(s.kind[j]) || (s.kind[j] === K.bumper && j < i)) continue;
+            const k = i * n + j;
+            if (done.has(k)) continue;
+            done.add(k);
+            triangle(s, j, U).getNormal(n2);
+            if (U.getArea() < 1e-8) continue;
+            const d2 = n2.dot(U.a);
+            const dv = [T.a, T.b, T.c].map((p) => n2.dot(p) - d2);
+            if (Math.min(...dv) >= -1e-6 || Math.max(...dv) <= 1e-6) continue;
+            const d1 = n1.dot(T.a);
+            const du = [U.a, U.b, U.c].map((p) => n1.dot(p) - d1);
+            if (Math.min(...du) >= -1e-6 || Math.max(...du) <= 1e-6) continue;
+            const pts = [];
+            const c1 = [T.a, T.b, T.c];
+            for (let e = 0; e < 3; e++) {
+              const a = dv[e];
+              const b = dv[(e + 1) % 3];
+              if ((a < 0 && b > 0) || (a > 0 && b < 0)) pts.push(c1[e].clone().lerp(c1[(e + 1) % 3], a / (a - b)));
+            }
+            if (pts.length < 2) continue;
+            const seg = segInside([pts[0], pts[1]], U, n2);
+            if (!seg) continue;
+            const len = seg[0].distanceTo(seg[1]);
+            if (len < CLIP_MIN_M) continue;
+            const mid = seg[0].clone().add(seg[1]).multiplyScalar(0.5);
+            const out = n1.clone().add(n2);
+            const seen = out.lengthSq() > 1e-6 && !blocked(s, cells, mid.clone().addScaledVector(out.normalize(), RAY_START_M), out, stamp, ++tick);
+            const piece = behind(c1.map((p) => p.clone()), n2, d2);
+            let behindArea = 0;
+            if (piece.length >= 3) {
+              const u = new THREE.Vector3().subVectors(U.b, U.a).normalize();
+              const bv = new THREE.Vector3().crossVectors(n2, u);
+              const flat = (p) => [new THREE.Vector3().subVectors(p, U.a).dot(u), new THREE.Vector3().subVectors(p, U.a).dot(bv)];
+              const ccw = (poly) => ((poly[1][0] - poly[0][0]) * (poly[2][1] - poly[0][1]) - (poly[1][1] - poly[0][1]) * (poly[2][0] - poly[0][0]) < 0 ? poly.reverse() : poly);
+              behindArea = area(clipPoly(ccw(piece.map(flat)), ccw([U.a, U.b, U.c].map(flat))));
+            }
+            items.push({ p: mid, len, seen, sinT: new THREE.Vector3().crossVectors(n1, n2).length(), bumperIn: -Math.min(...dv), skinIn: -Math.min(...du), behind: behindArea, parts: [s.part[i], s.part[j]] });
+          }
+  }
+  return places(items, PLACE_M)
+    .flatMap((g) => {
+      const byPair = new Map();
+      for (const x of g) {
+        const pair = x.parts.join("|");
+        if (!byPair.has(pair)) byPair.set(pair, []);
+        byPair.get(pair).push(x);
+      }
+      return [...byPair.values()].map((list) => {
+        const seenList = list.filter((x) => x.seen);
+        const grazes = seenList.filter((x) => x.sinT < Math.sin((GRAZE_DEG * Math.PI) / 180));
+        const worst = list.reduce((a, x) => (x.len > a.len ? x : a));
+        return {
+          at: worst.p.toArray().map((c) => Math.round(c * 1000) / 1000),
+          parts: list[0].parts.map((pi) => s.names[pi]),
+          region: regionOf(worst.p, ctx),
+          seenCm: r1(seenList.reduce((a, x) => a + x.len, 0) * 100),
+          lenCm: r1(list.reduce((a, x) => a + x.len, 0) * 100),
+          bumperInMm: Math.round(Math.max(...list.map((x) => x.bumperIn)) * 1e5) / 100,
+          skinInMm: Math.round(Math.max(...list.map((x) => x.skinIn)) * 1e5) / 100,
+          behindCm2: r1(list.reduce((a, x) => a + x.behind, 0) * 1e4),
+          seenTris: seenList.length,
+          grazeCm2: r1(grazes.reduce((a, x) => a + x.len * Math.min((2 * ZF_EPS) / Math.max(x.sinT, 1e-3), CLIP_BAND_MAX_M), 0) * 1e4),
+          grazeLenCm: r1(grazes.reduce((a, x) => a + x.len, 0) * 100),
+          grazeStepMm: grazes.length ? Math.round(Math.max(...grazes.map((x) => x.sinT)) * 100) / 10 : 0,
+          grazeMinDeg: grazes.length ? Math.round(((Math.asin(Math.min(...grazes.map((x) => x.sinT))) * 180) / Math.PI) * 10) / 10 : null,
+          bandCm2: r1(seenList.reduce((a, x) => a + x.len * Math.min((2 * ZF_EPS) / Math.max(x.sinT, 1e-3), CLIP_BAND_MAX_M), 0) * 1e4),
+          stepMm: seenList.length ? Math.round(Math.max(...seenList.map((x) => x.sinT)) * 100) / 10 : 0,
+          box: seenList.length ? [0, 1, 2].map((c) => [Math.min(...seenList.map((x) => x.p.getComponent(c))), Math.max(...seenList.map((x) => x.p.getComponent(c)))].map((v) => Math.round(v * 1000) / 1000)) : null,
+          minDeg: seenList.length ? Math.round(((Math.asin(Math.min(...seenList.map((x) => x.sinT))) * 180) / Math.PI) * 10) / 10 : null,
+        };
+      });
+    })
+    .filter((c) => c.lenCm >= 0.5)
+    .sort((a, b) => b.grazeCm2 - a.grazeCm2 || b.bandCm2 - a.bandCm2);
+}
+
+export { hashOf, zFighting };
