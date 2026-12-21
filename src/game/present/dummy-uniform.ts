@@ -85,7 +85,7 @@ const SHOE_UPPER = [0.075, 0.05, 0.03] as const;
 const SHOE_OUT = 0.006;
 const SHOE_SOLE_TOP = 0.014;
 const SHOE_SOLE_OUT = 0.009;
-const SHOE_SOLE_BOTTOM = -0.016;
+const SHOE_SOLE_BOTTOM = -0.001;
 const DRESS_HEM = 0.105;
 /**
  * The uniform shirt bloused over the belt (m), on the hung body: out of the hung shirt at the top, fullest just over the belt
@@ -239,7 +239,7 @@ function dressShoes(fit: Fit, trousered: Fit, kinds: number): Shell[] {
     const fitting = { bone: thigh + 1, kinds, sides: LIMB_SIDES, axis: [(ankle.left + ankle.right) / 2, (ankle.back + ankle.front) / 2] as const };
     const upper = [SHOE_COLLAR, ...SHOE_UPPER].map((y) => ({ y, out: SHOE_OUT, role: SHOE }));
     shells.push(
-      trouserHem(trousered, side, fitting, DRESS_HEM, SHOE_OUT),
+      trouserHem(trousered, side, { ...fitting, bone: foot, shin: thigh + 1 }, DRESS_HEM, SHOE_OUT),
       fitted(fit, leg, [{ y: SHOE_COLLAR, out: TUCK, role: SHOE }, ...upper, { y: SHOE_SOLE_TOP, out: SHOE_SOLE_OUT, role: SOLE }, { y: SHOE_SOLE_BOTTOM, out: SHOE_SOLE_OUT, role: SOLE, at: FOOTPRINT_AT }], { ...fitting, bone: foot, shin: thigh + 1, bottom: 0 }),
     );
   }
