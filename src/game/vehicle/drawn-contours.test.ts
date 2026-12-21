@@ -1,14 +1,11 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { runWall } from "../contact/crash-scenarios.test-util.ts";
 import { detAcos, hypot2 } from "../kernel/physics-core.js";
 import { makeGreenhouseFrame } from "./car-greenhouse-mesh.ts";
 import { carFrame } from "./car-rig.ts";
 import { makeChassisGeometry } from "./car-chassis-mesh.ts";
-import { DeformableCar } from "./car.ts";
 import { CAR_STYLE_IDS, CAR_STYLES, drawnStyle } from "./car-variants.ts";
 import { lipPath } from "./car-well-mesh.ts";
-import { paint } from "./test-support.ts";
 
 /** A squared arch lip's joints turn less than this (degrees): its twelve arc stations share a half turn, 15° each when even. */
 const LIP_JOINT_MAX_DEGREES = 20;
@@ -113,59 +110,5 @@ describe("given the wagon's and the monster's drawn A-post sail panels", () => {
     }
     expect(triangles, "sail triangles built").toBeGreaterThan(90);
     expect(opposed, "triangles wound against their normals").toBe(0);
-  });
-});
-
-/** The triangles (first index slots) of the drawn loft's two door-cut ramps: the band of quads just inside each end of the cut. */
-function rampTriangles(body: THREE.BufferGeometry, [rear, front]: readonly [number, number]): number[] {
-  const { ring, slices } = body.userData.loft as { ring: number; slices: number };
-  const position = body.getAttribute("position");
-  const ringAt = (z: number) => Array.from({ length: slices }, (_, s) => s).find((s) => Math.abs(position.getZ(s * ring) - z) < 1e-6)!;
-  return [ringAt(rear), ringAt(front) - 1].flatMap((quad) => Array.from({ length: ring * 2 }, (_, k) => (quad * ring * 2 + k) * 3));
-}
-
-describe("given each body style's door-cut ramps, a narrow band folding from the body side into the cut", () => {
-  /** The most (degrees) a ramp corner's normal may lean off its triangle's face. The coupe's shut crease shows its ramps; past 90° a corner is lit from behind. */
-  const RAMP_LEAN_MAX = { creased: 80, plain: 89 } as const;
-  /** Triangles under this (m²) are the ring's near-coincident points: no face to speak of. */
-  const RAMP_AREA_MIN = 5e-5;
-
-  for (const id of CAR_STYLE_IDS) {
-    it(`when the ${id}'s body is built, then every ramp corner's normal lies within the ramp's bound of its triangle's face`, () => {
-      const style = drawnStyle(CAR_STYLES[id]);
-      const body = makeChassisGeometry(style);
-      const [position, normal, index] = [body.getAttribute("position"), body.getAttribute("normal"), body.getIndex()!];
-      const [face, n] = [new THREE.Vector3(), new THREE.Vector3()];
-      let [read, worst] = [0, 0];
-      for (const t of rampTriangles(body, style.door.aperture)) {
-        const [a, b, c] = [0, 1, 2].map((k) => new THREE.Vector3().fromBufferAttribute(position, index.getX(t + k))) as [THREE.Vector3, THREE.Vector3, THREE.Vector3];
-        face.crossVectors(b.sub(a), c.sub(a));
-        if (face.length() / 2 < RAMP_AREA_MIN) continue;
-        read++;
-        for (let k = 0; k < 3; k++) worst = Math.max(worst, THREE.MathUtils.radToDeg(face.angleTo(n.fromBufferAttribute(normal, index.getX(t + k)))));
-      }
-      expect(read, "ramp triangles read").toBeGreaterThan(70);
-      expect(worst, `${id}: a ramp corner's normal leans ${worst.toFixed(1)}° off its face`).toBeLessThan(style.door.shutCrease === true ? RAMP_LEAN_MAX.creased : RAMP_LEAN_MAX.plain);
-    });
-  }
-
-  it("when a coupe is crushed side on, then every vertex a ramp was given of its own still stands on the one it was split from: no crack opens", () => {
-    const car = new DeformableCar(paint(), new THREE.Scene(), null, "coupe");
-    const { ring, slices } = car.body.geometry.userData.loft as { ring: number; slices: number };
-    const { wallTops, shutCopies, endWallCopies, rampCopies } = car.body.geometry.userData as { wallTops: number; shutCopies: number; endWallCopies: number; rampCopies: number };
-    const position = car.body.geometry.getAttribute("position");
-    const rest = Float32Array.from(position.array);
-    const from = ring * slices + wallTops + shutCopies + endWallCopies;
-    const pairs = Array.from({ length: rampCopies }, (_, k) => from + k).map((copy) => [copy, Array.from({ length: from }, (_, v) => v).find((v) => [0, 1, 2].every((c) => rest[v * 3 + c] === rest[copy * 3 + c]))!] as const);
-    runWall(55, 1, "side", { car, fresh: true });
-    let moved = 0;
-    let apart = 0;
-    for (const [copy, v] of pairs) {
-      moved = Math.max(moved, Math.hypot(...[0, 1, 2].map((c) => position.array[copy * 3 + c]! - rest[copy * 3 + c]!)));
-      apart = Math.max(apart, ...[0, 1, 2].map((c) => Math.abs(position.array[copy * 3 + c]! - position.array[v * 3 + c]!)));
-    }
-    expect(pairs.length, "vertices split off").toBeGreaterThan(3);
-    expect(moved, "the crush reached the ramps (m)").toBeGreaterThan(0.02);
-    expect(apart, "furthest a split vertex stands from its original (m)").toBe(0);
   });
 });

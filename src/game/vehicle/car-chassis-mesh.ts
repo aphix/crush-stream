@@ -266,89 +266,6 @@ function splitTubEndWalls(body: THREE.BufferGeometry, ring: number, slices: numb
   return [...copyOf].map(([v, copy]) => [copy, v]);
 }
 
-/** A door-cut ramp corner is split off where the shared normal leans past 90° off its triangle (cosine): it was lit from behind. */
-const RAMP_OWN_DOT = 0;
-/** The same on a `shutCrease` ramp: 78°, so its left and right corners, split along unlike diagonals, are treated alike. */
-const CREASED_RAMP_OWN_DOT = 0.2;
-/** A vertex already at the corner's point serves instead of a copy when its normal is within 11° of the triangle's (cosine). */
-const RAMP_TWIN_DOT = 0.98;
-
-/** Cosine of the furthest any of `faces` leans off the normal they share, `sum` (area vectors). */
-function worstLean(faces: readonly THREE.Vector3[], sum: THREE.Vector3): number {
-  let worst = 1;
-  for (const face of faces) worst = Math.min(worst, face.dot(sum) / (face.length() * sum.length() || 1));
-  return worst;
-}
-
-/**
- * Splits the door cut's ramps (the band of quads inside each cut end) at vertices whose normal leans away from a ramp triangle: the copy takes the
- * ramp corners that leave both halves leaning least. Returns each copy and its original.
- */
-function splitRampCorners(body: THREE.BufferGeometry, ring: number, zs: readonly number[], { aperture, shutCrease }: BodyStyle["door"]): [number, number][] {
-  const pos = body.getAttribute("position");
-  const uv = body.getAttribute("uv");
-  const normal = body.getAttribute("normal");
-  const index = body.getIndex()!.array;
-  const limit = shutCrease === true ? CREASED_RAMP_OWN_DOT : RAMP_OWN_DOT;
-  const [a, b, c, shared] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
-  const faceAt = (slot: number): THREE.Vector3 => {
-    const t = slot - (slot % 3);
-    a.fromBufferAttribute(pos, index[t]!);
-    return new THREE.Vector3().crossVectors(b.fromBufferAttribute(pos, index[t + 1]!).sub(a), c.fromBufferAttribute(pos, index[t + 2]!).sub(a));
-  };
-  const slotsAt = new Map<number, number[]>();
-  // Taken before any corner is re-indexed: a copy's position is not in `pos`.
-  const faceOf = new Map<number, THREE.Vector3>();
-  for (const quad of [zs.indexOf(aperture[0]), zs.indexOf(aperture[1]) - 1]) {
-    if (quad < 0 || quad >= zs.length - 1) continue;
-    for (let slot = quad * ring * 6; slot < (quad + 1) * ring * 6; slot++) {
-      const v = index[slot]!;
-      const face = faceAt(slot);
-      if (face.lengthSq() === 0) continue;
-      faceOf.set(slot, face);
-      slotsAt.set(v, [...(slotsAt.get(v) ?? []), slot]);
-    }
-  }
-  const sums = new Map([...slotsAt.keys()].map((v) => [v, new THREE.Vector3()]));
-  for (let slot = 0; slot < index.length; slot++) sums.get(index[slot]!)?.add(faceAt(slot));
-  const copies: [number, number][] = [];
-  for (const [v, slots] of slotsAt) {
-    const sum = sums.get(v)!;
-    if (worstLean(slots.map((slot) => faceOf.get(slot)!), sum) >= limit) continue;
-    const kept = slots.filter((slot) => {
-      const face = faceOf.get(slot)!;
-      if (worstLean([face], sum) >= limit) return true;
-      for (let k = ring * zs.length; k < pos.count; k++) {
-        if (pos.getX(k) !== pos.getX(v) || pos.getY(k) !== pos.getY(v) || pos.getZ(k) !== pos.getZ(v)) continue;
-        if (worstLean([face], shared.fromBufferAttribute(normal, k)) <= RAMP_TWIN_DOT) continue;
-        index[slot] = k;
-        sum.sub(face);
-        return false;
-      }
-      return true;
-    });
-    const faces = kept.map((slot) => faceOf.get(slot)!);
-    let [best, taken] = [worstLean(faces, sum), 0];
-    if (best >= limit) continue;
-    for (let mask = 1; mask < 1 << kept.length; mask++) {
-      const [own, rest] = [faces.filter((_, k) => (mask >> k) & 1), faces.filter((_, k) => !((mask >> k) & 1))];
-      const ownSum = own.reduce((total, face) => total.add(face), new THREE.Vector3());
-      const lean = Math.min(worstLean(own, ownSum), worstLean(rest, sum.clone().sub(ownSum)));
-      if (lean > best) [best, taken] = [lean, mask];
-    }
-    if (taken === 0) continue;
-    const copy = pos.count + copies.length;
-    copies.push([copy, v]);
-    for (const [k, slot] of kept.entries()) if ((taken >> k) & 1) index[slot] = copy;
-  }
-  const positions = [...pos.array, ...copies.flatMap(([, v]) => [pos.getX(v), pos.getY(v), pos.getZ(v)])];
-  const uvs = [...uv.array, ...copies.flatMap(([, v]) => [uv.getX(v), uv.getY(v)])];
-  body.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  body.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
-  body.computeVertexNormals();
-  return copies;
-}
-
 /** A `blackout.cowl` darkens the deck from this far (m) under the windshield's foot to as far under the hood's rear edge. */
 const COWL_LAP = 0.05;
 
@@ -403,7 +320,6 @@ export function makeChassisGeometry(style: BodyStyle = SEDAN, source: BodySource
   const wallTops = source === "drawn" ? splitWallTops(body, n, bay.map((b, s) => Math.max(b, boot[s]!))) : [];
   const shutCopies = source === "drawn" && style.door.shutCrease === true ? splitShutRings(body, n, zs, style.door.aperture) : [];
   const endWallCopies = source === "drawn" ? splitTubEndWalls(body, n, zs.length, wallTops) : [];
-  const rampCopies = source === "drawn" ? splitRampCorners(body, n, zs, style.door) : [];
   const roof = makeRoofGeometry(style, source);
   const parts: THREE.BufferGeometry[] = [body, roof];
   parts.push(...makeWellLiners(style, source, body));
@@ -462,7 +378,6 @@ export function makeChassisGeometry(style: BodyStyle = SEDAN, source: BodySource
   merged.userData.wallTops = wallTops.length;
   merged.userData.shutCopies = shutCopies.length;
   merged.userData.endWallCopies = endWallCopies.length;
-  merged.userData.rampCopies = rampCopies.length;
   if (lips) merged.userData.archLips = { from: lipIndex, perWheel: lips.userData.perWheel as number[] };
   const roofFrom = body.getAttribute("position").count;
   const roofTwins: unknown = roof.userData.shellTwins;
@@ -502,7 +417,6 @@ export function makeChassisGeometry(style: BodyStyle = SEDAN, source: BodySource
     for (let s = 0; s < zs.length; s++) for (const i of [h - 1, h, h + 1]) primer[s * n + i] = INNER_PANEL;
     for (const [copy, v] of shutCopies) primer[copy] = primer[v]!;
     for (const [copy, v] of endWallCopies) primer[copy] = primer[v]!;
-    for (const [copy, v] of rampCopies) primer[copy] = primer[v]!;
     primer.fill(WELL_PANEL, linerFrom, linerTo);
   }
   merged.setAttribute(PRIMER_ATTRIBUTE, new THREE.BufferAttribute(primer, 1));
