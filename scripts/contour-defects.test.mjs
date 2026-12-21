@@ -20,6 +20,7 @@ describe("given a triangle that shares an edge's line with the polygon clipping 
 /** Each style's gaps and z-fighting places as the harness reads them on the drawn car, no renderer. */
 const gapPlaces = {};
 const zfightPlaces = {};
+const clipPlaces = {};
 
 /**
  * The place of `list` made of exactly `parts` within 6 cm of `at` on each axis, or undefined. A row's control names a place its fixed car still has, so a list that was not read fails it
@@ -52,6 +53,7 @@ describe("given each style's drawn exterior measured by the contour harness", ()
       const defects = defectsOf(stage, stage.car.style, lift, rearBumper, belt, null);
       gapPlaces[id] = defects.gaps;
       zfightPlaces[id] = defects.zfight;
+      clipPlaces[id] = defects.clips;
     }
   });
 
@@ -127,5 +129,23 @@ describe("given each style's drawn exterior measured by the contour harness", ()
     expect(placeOf(zfightPlaces.wagon, ["lamp unit 1", "body", "hood"], [0.542, 0.843, 1.923]), "the nose's hood + body + lamp place, so the clamshell was read").toBeDefined();
     expect(placeOf(zfightPlaces.wagon, ["lamp unit 2", "lamp unit 4"], [-0.434, 0.91, -2.114]), "the tail lamp's two units' place, so the tail was read").toBeDefined();
     expect(over, "wagon places over 100 cm²").toHaveLength(0);
+  });
+
+  it("when each style's bumper ends are measured, then no end has more coplanar z-fight area than it had before the seam covers followed the skin (cm², this harness, which leaves the exhaust tips out: sedan front 62 rear 26, hatchback 37 and 3, wagon 0 and 0, coupe 3 and 0, pickup 2 and 38, police 45 and 0, monster 0): graze is never bought with z-fight", () => {
+    const bounds = { sedan: [62, 26], hatchback: [37, 3], wagon: [0, 0], coupe: [3, 0], pickup: [2, 38], police: [45, 0], monster: [0, 0] };
+    const area = (id, end) => zfightPlaces[id].filter((place) => place.parts.includes(`${end} bumper`)).reduce((sum, place) => sum + place.areaCm2, 0);
+    expect(area("pickup", "rear"), "the pickup's rear bumper + lamp z-fight (37 cm²), so the list was read").toBeGreaterThan(30);
+    for (const [id, [front, rear]] of Object.entries(bounds)) {
+      expect(area(id, "front"), `${id} front bumper z-fight (cm²)`).toBeLessThanOrEqual(front);
+      expect(area(id, "rear"), `${id} rear bumper z-fight (cm²)`).toBeLessThanOrEqual(rear);
+    }
+  });
+
+  it("when the bumpers are measured against the body for crossings that graze it, then the sedan's two ends and the wagon's front are under 300 and 200 cm² of z-fight strip: the seam cover's chords follow the skin's turns, so the body does not cut through the band in shallow windows", () => {
+    const grazing = (id, end) => clipPlaces[id].filter((place) => place.parts[0] === `${end} bumper` && place.parts[1] === "body").reduce((sum, place) => sum + place.grazeCm2, 0);
+    expect(clipPlaces.sedan.some((place) => place.parts[1] === "body" && place.seenCm > 100), "the sedan's seen bumper + body crossings, so the list was read").toBe(true);
+    expect(grazing("sedan", "front"), "sedan front bumper + body graze (cm²)").toBeLessThan(300);
+    expect(grazing("sedan", "rear"), "sedan rear bumper + body graze (cm²)").toBeLessThan(300);
+    expect(grazing("wagon", "front"), "wagon front bumper + body graze (cm²)").toBeLessThan(200);
   });
 });
