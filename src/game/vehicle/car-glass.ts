@@ -434,7 +434,7 @@ function makeSideGlassPane(sign: number, style: BodyStyle, span: SideSpan, origi
     for (let i = 0; i <= segS; i++) {
       const s = i / segS;
       const p = sidePoint(sign, style, span, s, t);
-      positions.push(p.x - origin[0], p.y - (t === 0 ? sillSink * Math.min(1, (1 - s) / SILL_SINK_FADE) : 0) - origin[1], p.z - origin[2]);
+      positions.push(p.x - origin[0], p.y - (t === 0 ? sillSink * Math.min(1, (span.bot[1] - p.z) / SILL_SINK_FADE_M) : 0) - origin[1], p.z - origin[2]);
       uvs.push(s, t);
     }
   }
@@ -464,8 +464,8 @@ function doorGlassOrigin(sign: number, style: BodyStyle): [number, number, numbe
 
 /** The door glass's belt row sinks this far (m) into the door: its edge stood up to 1 cm over the door skin's top, a slot into the cabin under it; the sill bead (`makeDoorBeltTrim`) stays on the belt. */
 const DOOR_SILL_SINK = 0.014;
-/** ...fading to nothing over the glass's front share (0..1) of its length, where the door skin's top falls away and the body's A-post corner stands over the sill. */
-const SILL_SINK_FADE = 0.25;
+/** ...fading to nothing over this run (m) back from the glass's front end: the door skin's top falls away over its front slope (`DOOR_FRONT_SLOPE`, 0.13 m) and the body's A-post corner stands over the sill there, whatever the door's length. */
+const SILL_SINK_FADE_M = 0.15;
 
 /** Door glass in pane-local space: car.ts parents it to the door at `DOOR_GLASS_SEAT` (x mirrored on the left). */
 export function makeSideGlass(sign: number, style: BodyStyle = SEDAN): THREE.BufferGeometry {

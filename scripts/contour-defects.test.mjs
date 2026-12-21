@@ -76,7 +76,7 @@ describe("given each style's drawn exterior measured by the contour harness", ()
       wagon: [["glass rear / body", "body / boot lid", "body / body"], [0.634, 1.077, -1.996]],
       coupe: [["glass rear / boot lid"], [0.426, 0.951, -1.499]],
       pickup: [["glass rear / body", "body / body", "body / glass rear"], [0.694, 1.206, -0.56]],
-      hatchback: [["glass rear / boot lid"], [-0.182, 1.204, -1.248]],
+      hatchback: [["rear bumper / body"], [0.753, 0.359, -1.53]],
       monster: [["glass rear / body"], [-0.074, 2.307, -0.715]],
     };
     const found = [];
@@ -161,7 +161,7 @@ describe("given the cars' glass seams, tail pipes and arch lips measured by the 
   const placesOf = (id, name) => gapPlaces[id].filter((place) => place.parts.some((part) => part.includes(name)));
 
   it("when the hatchback's rear glass is measured, then no free edge of it stands over 8 mm from the boot lid or body: its frit band's rows run through the pane's own columns, so the seam is no crack", () => {
-    expect(gapPlaces.hatchback.length, "the hatchback's places were read").toBeGreaterThan(3);
+    expect(placeOf(gapPlaces.hatchback, ["body / boot lid"], [-0.591, 0.905, -1.614]), "the boot lid's seam beside the rear glass, so its edges were read").toBeDefined();
     expect(placesOf("hatchback", "glass rear").map((place) => `${place.kind} ${place.mm} mm at ${place.at}`), "hatchback rear glass places").toHaveLength(0);
   });
 
@@ -181,5 +181,27 @@ describe("given the cars' glass seams, tail pipes and arch lips measured by the 
     const arch = gapPlaces.pickup.filter((place) => place.region === "wheel arch");
     expect(gapPlaces.pickup.length, "the pickup's places were read").toBeGreaterThan(3);
     expect(arch.filter((place) => place.mm > 16).map((place) => `${place.kind} ${place.mm} mm at ${place.at}`), "pickup wheel arch places over 16 mm").toHaveLength(0);
+  });
+
+  it("when each style's door glass is read on both sides, then its belt row is not sunk at the front end (the A-post corner) and is sunk the full 14 mm at the rear end", async () => {
+    const game = (path) => import(`../src/game/${path}`);
+    const { CAR_STYLES, CAR_STYLE_IDS, drawnStyle } = await game("vehicle/car-variants.ts");
+    const { makeSideGlass, DOOR_GLASS_SEAT } = await game("vehicle/car-glass.ts");
+    const { beltY } = await game("vehicle/car-lines.ts");
+    for (const id of CAR_STYLE_IDS) {
+      const style = drawnStyle(CAR_STYLES[id]);
+      for (const sign of [-1, 1]) {
+        const pos = makeSideGlass(sign, style).getAttribute("position");
+        let [front, rear] = [0, 0];
+        for (let i = 0; i < 7; i++) {
+          const z = pos.getZ(i) + style.door.hingeZ + DOOR_GLASS_SEAT.z;
+          const sink = beltY(z, style) - (pos.getY(i) + style.door.hingeY + DOOR_GLASS_SEAT.y);
+          if (i === 0) rear = sink;
+          if (i === 6) front = sink;
+        }
+        expect(front * 1000, `${id} side ${sign}: belt row sink at its front end (mm)`).toBeLessThan(1);
+        expect(rear * 1000, `${id} side ${sign}: belt row sink at its rear end (mm)`).toBeGreaterThan(13.5);
+      }
+    }
   });
 });

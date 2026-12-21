@@ -65,6 +65,8 @@ export function surfaceOf(car) {
 export function boxOf(s, kinds, zSign = 0, ownOnly = false) {
   const box = new THREE.Box3();
   const v = new THREE.Vector3();
+  // With `ownOnly`, the surface it read: `smallFittings` finds the exhaust tubes' rear ends in it.
+  if (ownOnly) box.surface = s;
   for (let t = 0; t < s.kind.length; t++) {
     if (!kinds.includes(s.kind[t]) || (ownOnly && s.fit[t])) continue;
     for (let c = 0; c < 3; c++) {
@@ -146,6 +148,28 @@ export function intendedAt(edges, p) {
 const _p = new THREE.Vector3();
 
 /**
+ * The rearmost z of the exhaust tubes' own triangles (merged fittings inside the tips' boxes) in the surface `rearBumper` was read from; -Infinity with none. A bumper whose wrapped corners reach back past the pipe (the coupe's) has its face, where the throat stands, a tube length forward of its own rearmost point.
+ */
+function tubeEnd(style, rearBumper, lift) {
+  const s = rearBumper.surface;
+  const ex = style.exhaust;
+  if (!s || !ex) return -Infinity;
+  const [w, h] = ex.size;
+  let end = Infinity;
+  for (let t = 0; t < s.kind.length; t++) {
+    if (!s.fit[t] || s.kind[t] !== K.bumper) continue;
+    for (let c = 0; c < 3; c++) {
+      const x = s.tri[t * 9 + c * 3], y = s.tri[t * 9 + c * 3 + 1], z = s.tri[t * 9 + c * 3 + 2];
+      if (z < 0 && Math.abs(Math.abs(x) - ex.x) < w / 2 + 0.015 && Math.abs(y - (ex.y + lift)) < h / 2 + 0.015) end = Math.min(end, z);
+    }
+  }
+  return end === Infinity ? -Infinity : end;
+}
+
+/** The exhaust tube's length (m), `TIP.length` in car-fittings-mesh.ts: its throat stands at the bumper's face, this far on from the tube's mouth. */
+const TIP_LENGTH = 0.14;
+
+/**
  * The style's small fittings, which no score reads (owner: they are fine): world boxes from its data and the rear bumper's box. Each
  * `{ name, box }`. Listed here alone.
  */
@@ -153,8 +177,7 @@ export function smallFittings(style, rearBumper, lift) {
   const out = [];
   if (rearBumper.isEmpty()) return out;
   const z0 = rearBumper.min.z - 0.3;
-  // A tip standing out past the tail (the coupe's) puts the bumper's rearmost point at its mouth: its throat disc, at the face, is the tube's 0.14 m on.
-  const z1 = rearBumper.min.z + 0.16;
+  const z1 = Math.max(rearBumper.min.z + 0.12, tubeEnd(style, rearBumper, lift) + TIP_LENGTH + 0.02);
   const ex = style.exhaust;
   if (ex) {
     const [w, h] = ex.size;
