@@ -290,16 +290,14 @@ function jacketSkirt(fit: Fit, kinds: number, flare: number): Shell[] {
 }
 
 /**
- * What shows through the jacket's front opening: the white shirt down to the trousers' belt, on the torso alone (the jacket's skirt follows the legs; this panel must not span them), 3 mm over the body.
- * Only the front columns (the opening and a margin) stand out; the others are tucked just under the skin.
+ * What shows through the jacket's front opening: the trousers' belt, on the torso alone (the jacket's skirt follows the legs; this panel must not span them), 3 mm over the body; the trousers are the body below it.
+ * Only the front columns (the opening and a margin) stand out; the others are tucked just under the skin. Its rings sit clear of the skirt's (a shared edge would weld two faces wound the same way).
  */
 const PANEL_RINGS = [
-  [JACKET_TOP, TUCK, COLLAR],
-  [JACKET_TOP - 0.005, 0.003, COLLAR],
-  [0.976, 0.003, COLLAR],
-  [0.975, 0.003, BELT],
-  [0.94, 0.003, BELT],
-  [0.936, TUCK, BELT],
+  [0.98, TUCK, BELT],
+  [0.978, 0.003, BELT],
+  [0.945, 0.003, BELT],
+  [0.943, TUCK, BELT],
 ] as const;
 const PANEL_COLUMNS = 2.5;
 const PANEL_HIDDEN = TUCK;
@@ -307,6 +305,28 @@ function openingPanel(fit: Fit, kinds: number): Shell {
   const below = (i: number) => fit.shoulderWeight[i] === 0;
   const steps = PANEL_RINGS.map(([y, out, role]) => ({ y, out: Array.from({ length: TORSO_SIDES }, (_, k) => (Math.abs(k - (TORSO_SIDES / 4 - 0.5)) <= PANEL_COLUMNS ? out : PANEL_HIDDEN)), role, holds: JACKET_TOP }));
   return { ...fitted(fit, below, steps, { bone: TORSO, kinds, sides: TORSO_SIDES }), nearOnly: true };
+}
+
+/**
+ * The shirt's V between the lapels, as one flat-fronted tube of four sides: its two front corners run down the V's straight edges (from `V_TOP` m, `V_HALF_WIDTH` out to each side, to a point at `V_POINT`),
+ * each ring `V_PROUD` over the chest's most forward body across its width, so the edge against the jacket is a polygon edge, not painted texels.
+ */
+const V_TOP = 1.455;
+const V_POINT = 1.1;
+const V_HALF_WIDTH = 0.085;
+const V_PROUD = 0.003;
+const V_RINGS = 9;
+/** A four-sided ring's front corners stand this share (sin 45 degrees) of its half width and depth out from its middle. */
+const CORNER = Math.SQRT1_2;
+const V_DEPTH = 0.02;
+function shirtV(fit: Fit, kinds: number): Shell {
+  const rings = Array.from({ length: V_RINGS }, (_, r): Ring => {
+    const y = V_TOP - ((V_TOP - V_POINT) * r) / (V_RINGS - 1);
+    const half = Math.max(0.0005, (V_HALF_WIDTH * (y - V_POINT)) / (V_TOP - V_POINT));
+    const front = Math.max(surfaceZ(fit, 0, y), surfaceZ(fit, half / 2, y), surfaceZ(fit, half, y)) + V_PROUD;
+    return [y, half / CORNER, V_DEPTH, front - CORNER * V_DEPTH, COLLAR];
+  });
+  return { x: 0, sides: BOX_SIDES, kinds, bone: TORSO, rings };
 }
 
 /** A suit's white shirt cuff on each wrist, under the jacket sleeve's end. */
@@ -342,7 +362,7 @@ export function uniformWear(build: number, fit: Fit): Shell[] {
   if (build !== BUILD.WOMAN) {
     const hung = hangingFit(fit, SUIT_HANG);
     const kinds = build | SUITED;
-    shells.push(collar(hung, kinds, SUIT_COLLAR), tie(hung, kinds), ...jacketSkirt(hung, kinds, build === BUILD.PORTLY ? 0 : 1), openingPanel(hung, kinds), ...shirtCuffs(hung, kinds), ...dressShoes(fit, hung, build | DRESS_SHOES));
+    shells.push(collar(hung, kinds, SUIT_COLLAR), tie(hung, kinds), ...jacketSkirt(hung, kinds, build === BUILD.PORTLY ? 0 : 1), openingPanel(hung, kinds), shirtV(hung, kinds), ...shirtCuffs(hung, kinds), ...dressShoes(fit, hung, build | DRESS_SHOES));
   }
   return shells;
 }
@@ -403,8 +423,6 @@ const LAPEL_SHADE = 0.88;
 export const SUIT_DECALS: readonly Decal[] = [
   front(-0.16, 0.16, 1.03, 1.44, { raise: 0.0015, shade: LAPEL_SHADE, taper: 0 }),
   front(-0.16, 0.16, 1.03, 1.44, { edge: 0.004, raise: -0.0008, shade: 0.5, taper: 0 }),
-  front(-0.085, 0.085, 1.1, 1.46, { raise: -0.0025, shade: 1 / LAPEL_SHADE, paint: COLLAR, taper: 0 }),
-  front(-0.085, 0.085, 1.1, 1.46, { edge: 0.006, raise: 0.002, shade: 0.6, taper: 0 }),
   front(0.075, 0.145, 1.27, 1.28, STITCH),
   front(-0.0015, 0.0015, 1.0, 1.09, STITCH),
   front(-0.006, 0.006, 1.079, 1.091, BUTTON),
