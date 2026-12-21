@@ -54,11 +54,11 @@ describe("given a driver thrown from a parked car hit hard from each direction",
     }
   });
 
-  it("when a sedan hit on a rear corner throws him over the hood of the car that hit it, then no step changes his speed by 10 m/s: a refitted leaf of that car never stands where another stood", async () => {
-    for (const name of ["rear-left", "rear-right"]) {
-      const flight = await lateProxyOf(DOORS.find((h) => h.name === name)!, "sedan", 0);
-      expect(flight, `${name}: thrown`).not.toBeNull();
-      expect(flight!.maxJump, `${name}: largest speed change (m/s) in a step`).toBeLessThan(10);
+  it("when a hit on the right of a sedan or a truck throws him out of that door over the car that hit it, then no step changes his speed by 10 m/s: a refitted leaf of that car never stands where another stood", async () => {
+    for (const [cls, name] of [["sedan", "rear-right"], ["sedan", "front-right"], ["truck", "right"]] as const) {
+      const flight = await lateProxyOf(DOORS.find((h) => h.name === name)!, cls, 0);
+      expect(flight, `${cls} ${name}: thrown`).not.toBeNull();
+      expect(flight!.maxJump, `${cls} ${name}: largest speed change (m/s) in a step`).toBeLessThan(10);
     }
   });
 
