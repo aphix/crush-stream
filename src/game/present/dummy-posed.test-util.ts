@@ -55,7 +55,7 @@ export type Figure = { mesh: DummyMesh; slot: number };
 /** A figure's drawn vertices as posed, with the hung rest each came from and the triangles it draws. */
 export type Posed = { position: Float32Array; hung: Float32Array; drawn: Uint8Array; index: number[] };
 
-/** `geometry`'s attribute `name` as floats, `size` a vertex: the array itself where it is plain, a copy where it shares an interleaved buffer (a WebGPU pipeline binds eight at most, so the body packs them). */
+/** `geometry`'s attribute `name` as floats, `size` a vertex: the array itself where it is plain, a copy where it shares an interleaved buffer. */
 function floatsOf(geometry: THREE.BufferGeometry, name: string, size: number): Float32Array {
   const attribute = geometry.getAttribute(name);
   if (attribute.itemSize !== size) throw new Error(`dummy attribute ${name}: not an attribute of ${size}`);

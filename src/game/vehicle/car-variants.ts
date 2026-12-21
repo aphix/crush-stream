@@ -294,6 +294,8 @@ interface ArchLip {
   band?: boolean;
   /** The whole lip stands this far (m) in from the opening's edge, over it, so the opening reads smaller than the arch it covers (drawn only). */
   inset?: number;
+  /** The strip's two end rings lie flush with the skin: a crown left standing at a leg's foot is an open end face `flare` proud of the skin (a tall flare, the pickup's 24 mm). */
+  flushEnds?: boolean;
   /** Black plastic arch trim: the paint darkens this far (m) past the lip's toe (detail map only). */
   cladding?: number;
 }
