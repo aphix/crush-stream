@@ -33,6 +33,7 @@ import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { legPose } from "./civilian-leg.ts";
 import { noteNeuroticism } from "./civilian-temperament.ts";
 import type { CityState } from "./civilian-state.ts";
+import { STOOP_SEAT_OUT, STOOP_SEAT_SPREAD } from "../../world/openworld/interior-kinds.ts";
 import { SEAT_STRIDE } from "../../world/openworld/walk-graph.ts";
 import { buyLaneSpot, StandSpot, standSpotAt } from "./society-seats.ts";
 import { AISLE_WALK, leftSpotAt, planRoom, ROOM, ROOM_END, WALK, walkAisle, walkOutTicks } from "./society-aisle.ts";
@@ -51,6 +52,8 @@ export class ActivityReading {
   placed = false;
   /** A placed body that must not give way (seated, at a counter, fighting): not one standing at a door or flinching, which the crowd keeps a body's width from the next. */
   fixed = false;
+  /** A placed body walking on a stoop, between its door and a seat on its steps: her feet follow the treads, as on the door's spur. */
+  onStoop = false;
   x = 0;
   z = 0;
   yaw = 0;
@@ -191,6 +194,69 @@ function readSitting(state: CityState, place: number, seat: number, out: Activit
   }
 }
 
+/** A stoop sitter crosses the landing to a spot this far (m) out from the door, on her seat's own line, then goes straight down the steps to it: sliding across them would put a foot in a riser. */
+const STOOP_LANDING_OUT = 0.25;
+/** Her pace (m/s) between the door and the seat, and how far (m) into her stride she sets off: every stoop is the same, so with these her feet pass the nosings on the way down and do not come down in one. */
+const STOOP_PACE = 1.2;
+const STOOP_STRIDE_START = 0.5;
+const LANDING_METRES = Math.sqrt(STOOP_SEAT_SPREAD * STOOP_SEAT_SPREAD + STOOP_LANDING_OUT * STOOP_LANDING_OUT);
+const STEPS_METRES = STOOP_SEAT_OUT - STOOP_LANDING_OUT;
+const STOOP_WALK_METRES = LANDING_METRES + STEPS_METRES;
+const STOOP_WALK_SECONDS = STOOP_WALK_METRES / STOOP_PACE;
+/** How far (rad) crossing the landing turns her off facing the street. */
+const LANDING_TURN = Math.PI / 2 - detAtan2(STOOP_LANDING_OUT, STOOP_SEAT_SPREAD);
+/** A stay shorter than this (s) has no time for the walks: she is at her seat throughout. */
+const STOOP_WALKS_FIT_SECONDS = 2 * STOOP_WALK_SECONDS + ACTIVITY_SECONDS.sitDown + ACTIVITY_SECONDS.standUp;
+
+/** A stay on stoop seat `seat` of `place`: she walks from the door to it, sits, and at the stay's end gets up and walks back to the door, where her next leg starts. */
+function readStoopSitting(state: CityState, place: number, seat: number, out: ActivityReading): void {
+  if (scratch.age + scratch.rest >= STOOP_WALKS_FIT_SECONDS) {
+    if (scratch.age < STOOP_WALK_SECONDS) {
+      walkStoop(state, place, seat, false, out);
+      return;
+    }
+    if (scratch.rest < STOOP_WALK_SECONDS) {
+      walkStoop(state, place, seat, true, out);
+      return;
+    }
+    scratch.age -= STOOP_WALK_SECONDS;
+    scratch.rest -= STOOP_WALK_SECONDS;
+  }
+  readSitting(state, place, seat, out, ACTIVITY.sitSteps);
+}
+
+/** Her walk between the door and stoop seat `seat`, `scratch.age` seconds into it going down, or (`back`) `scratch.rest` seconds from the door coming back. */
+function walkStoop(state: CityState, place: number, seat: number, back: boolean, out: ActivityReading): void {
+  const entry = state.map.places[place]!;
+  const seats = entry.seats!;
+  const at = seat * SEAT_STRIDE;
+  const facing = DOOR_FACINGS.get(state.map) ?? buildDoorFacings(state);
+  const sine = facing[place * 3]!;
+  const cosine = facing[place * 3 + 1]!;
+  // Out to the street is (cosine, -sine) and along the front (sine, cosine), as `standAtDoor` has them.
+  const lineX = seats[at]! - cosine * STEPS_METRES;
+  const lineZ = seats[at + 1]! + sine * STEPS_METRES;
+  const fromDoor = (back ? scratch.rest : scratch.age) * STOOP_PACE;
+  const onLanding = fromDoor < LANDING_METRES;
+  if (onLanding) {
+    const share = fromDoor / LANDING_METRES;
+    out.x = entry.doorX + (lineX - entry.doorX) * share;
+    out.z = entry.doorZ + (lineZ - entry.doorZ) * share;
+  } else {
+    out.x = lineX + cosine * (fromDoor - LANDING_METRES);
+    out.z = lineZ - sine * (fromDoor - LANDING_METRES);
+  }
+  // A greater yaw turns her toward the front's lesser end.
+  const side = (lineX - entry.doorX) * sine + (lineZ - entry.doorZ) * cosine > 0 ? -1 : 1;
+  const yaw = facing[place * 3 + 2]! + (onLanding ? side * LANDING_TURN : 0);
+  out.yaw = back ? (yaw > 0 ? yaw - Math.PI : yaw + Math.PI) : yaw;
+  out.placed = true;
+  out.fixed = true;
+  out.onStoop = true;
+  out.speed = STOOP_PACE;
+  out.walked = STOOP_STRIDE_START + (back ? 2 * STOOP_WALK_METRES - fromDoor : fromDoor);
+}
+
 /** Turns `out` to face the hazard the resident last saw. */
 function faceHazard(state: CityState, resident: number, out: ActivityReading): void {
   const toX = intAt(state, resident, RESIDENT_INT.alarmX) / CENTIMETRES_PER_METRE - out.x;
@@ -267,7 +333,7 @@ function readOutdoor(state: CityState, resident: number, purpose: number, place:
   const seat = intAt(state, resident, RESIDENT_INT.seat);
   out.partner = companion;
   if (purpose === PURPOSE.stoopSit && seat !== NO_SEAT) {
-    readSitting(state, place, seat, out, ACTIVITY.sitSteps);
+    readStoopSitting(state, place, seat, out);
     return;
   }
   standAtDoor(state, resident, place, out);
@@ -510,6 +576,7 @@ export function readActivity(state: CityState, resident: number, seconds: number
   out.walked = 0;
   out.placed = false;
   out.fixed = false;
+  out.onStoop = false;
   const { ints } = state;
   const base = resident * RESIDENT_INT_STRIDE;
   if (ints[base + RESIDENT_INT.alive] === 0 || ints[base + RESIDENT_INT.species] !== SPECIES.person) return;
