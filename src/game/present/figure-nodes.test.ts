@@ -138,6 +138,14 @@ describe("given the far civilians, the cats and dogs and the purses on the WebGP
     expect(vertexAttributes(buildShader(shaderRenderer(element()), cats.mesh, node)), "attributes").toBe(10);
   });
 
+  it("when a cat's and a dog's shaders are built, then each binds no more vertex buffers than WebGPU allows a pipeline: its seven per-instance attributes share one", () => {
+    for (const species of [SPECIES.cat, SPECIES.dog]) {
+      const { mesh } = animalFigures(species, 20);
+      const shader = buildShader(shaderRenderer(element()), mesh, patched(mesh.material));
+      expect(shader.buffers, `vertex buffers, species ${species}`).toBeLessThanOrEqual(VERTEX_BUFFER_LIMIT);
+    }
+  });
+
   it("when a cat's lit node shader is built, then it reads each paw-ground, lift, leg-angle and leg-stretch attribute and the foot uniform, which holds the leg's half width", () => {
     const { mesh } = animalFigures(SPECIES.cat, 16);
     const renderer = shaderRenderer(element());
