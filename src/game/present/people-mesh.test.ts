@@ -4,6 +4,7 @@ import { Misses } from "../kernel/misses.test-util.ts";
 import { OUTFIT, type DriverLook } from "./driver-look.ts";
 import { COP_LOOK, GUARD_LOOK, VIP_LOOK } from "./dummy-dress.ts";
 import { restFits } from "./dummy-fit.ts";
+import { headAt, measureHead } from "./dummy-head.ts";
 import { loft, type Lofted } from "./dummy-loft.ts";
 import { drawnRows } from "./dummy-pose.test-util.ts";
 import { BUILD, CAPPED, HEAD, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, ROLE, SHADES, TORSO, type Shell } from "./dummy-rig.ts";
@@ -249,6 +250,34 @@ describe("given each gun a person holds, its slabs traced from a side view", () 
       const triangles = gunTriangles(id);
       expect(triangles.length, "triangles").toBeGreaterThan(100);
       expect(flickeringPairs(triangles), "pairs of faces that flicker where they share a plane").toBe(0);
+    });
+  }
+});
+
+/** The ear's middle is at this share of the head's height over the chin. */
+const EAR_HEIGHT = 0.47;
+
+describe("given the ears on each man's head", () => {
+  /** The vertices (x first) of each ear on the +x side, its shells lofted: the pinna (8 sides) and the root under it (6). */
+  function earXs(key: "man" | "portly"): number[] {
+    const { build, fit } = BUILD_FITS[key];
+    const xs: number[] = [];
+    for (const shell of wearFor(build, fit).filter((one) => one.bone === HEAD && (one.sides === 8 || one.sides === 6) && one.x > 0)) {
+      const lofted: Lofted = { position: [], bones: [], roleKind: [], print: [], index: [], coarse: [] };
+      loft(shell, lofted);
+      for (let v = 0; v < lofted.position.length; v += 3) xs.push(lofted.position[v]!);
+    }
+    return xs;
+  }
+
+  for (const key of ["man", "portly"] as const) {
+    // mutation: sed -i 's/^const EAR_ROOT_IN = 0.002;/const EAR_ROOT_IN = -0.02;/' src/game/present/dummy-wear.ts
+    it(`when the ${key}'s ear is lofted, then it is at least 2 cm thick from its root to its rim and its root lies at least 8 mm inside the head's widest`, () => {
+      const head = measureHead(BUILD_FITS[key].fit);
+      const xs = earXs(key);
+      const middle = head.chin + EAR_HEIGHT * (head.top - head.chin);
+      expect(Math.max(...xs) - Math.min(...xs), "the ear's thickness in x (m)").toBeGreaterThanOrEqual(0.02);
+      expect(headAt(head, middle)[0] - Math.min(...xs), "how far inside the head's half width the root reaches (m)").toBeGreaterThanOrEqual(0.008);
     });
   }
 });

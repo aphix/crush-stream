@@ -33,15 +33,19 @@ const SWEPT_HAIR: HairStyle = {
   edge: [0.014, 0.012, 0.006, 0.018, 0.014, 0.01],
   top: [0.046, 0.038, 0.03, 0.03, 0.024, 0.018],
 };
-/** Hair rises from the hairline to its edge's depth over this share of the head's height. */
-const RISE = 0.05;
+/** Hair rises from the hairline to its edge's depth over this share of the head's height: a long shallow ramp, so where it meets the skin it is a curve and not one ring's step. */
+const RISE = 0.16;
+/** It lifts from its edge's depth to full over the top over this share of the head's height above the ramp. */
+const LIFT = 0.05;
+/** The scalp is painted hair from this share of the head's height above the hairline: about where the ramp comes proud of the skin, so no paint shows below the hair and the face print keeps the forehead. */
+const PAINT_RISE = 0.09;
 /** Where it has not grown it lies this far (m) under the skin, or over the face (within `FACE_AWAY` rad of straight ahead, under `FACE_TOP` of the head's height) at this share of the scalp's radius: a ring's hull bridges the face's hollows. */
 const TUCK = 0.01;
 const SINK_SHARE = 0.5;
 const FACE_AWAY = [0.9, 1.3] as const;
 const FACE_TOP = [0.66, 0.74] as const;
 /** Rings this far (m) apart, the top one this far under the crown; a section any nearer the top is a few points. */
-const RING_STEP = 0.01;
+const RING_STEP = 0.0075;
 const TOP_GAP = 0.006;
 /** 24 sides: 6 clumps round the head, each 4 sides wide, `CLUMP_DEPTH` m proud. */
 const SIDES = 24;
@@ -54,7 +58,7 @@ const AXIS = [0, 0] as const;
 
 /** The share of the head's height over the chin above which the scalp is painted hair, `away` rad from straight ahead: under the men's hair's edge, so no paint shows below it. */
 export function scalpHairline(away: number): number {
-  return along(SHORT_HAIR.hairline, away) + RISE;
+  return along(SHORT_HAIR.hairline, away) + PAINT_RISE;
 }
 
 /** Side `k` of `sides`' angle round the axis (from +x toward +z, the loft's). */
@@ -81,7 +85,7 @@ function shortHair(fit: Fit, head: Head, style: HairStyle, kinds: number): Shell
       const away = Math.acos(Math.sin(angle));
       const line = along(style.hairline, away);
       const edge = along(style.edge, away);
-      const depth = edge + (along(style.top, away) - edge) * smooth(line + RISE, 1, share);
+      const depth = edge + (along(style.top, away) - edge) * smooth(line + LIFT, 1, share);
       const clump = CLUMP_DEPTH * Math.sin(CLUMPS * angle + CLUMP_TWIST * (head.top - ring[0]));
       const sunk = under - TUCK - (under * (1 - SINK_SHARE) - TUCK) * smooth(FACE_AWAY[1], FACE_AWAY[0], away) * smooth(FACE_TOP[1], FACE_TOP[0], share);
       return sunk + (under + depth + clump - sunk) * smooth(line, line + RISE, share);
@@ -111,8 +115,8 @@ const HAIR_THICK = 0.012;
 const CROWN_THICK = 0.022;
 /** It thickens to the crown's over the top of her head, from this share of its height. */
 const CROWN_FROM = 0.8;
-/** Under a cap it stands this far (m) off her head over the cap's rim (the cap's crown is 0.022 out), and is whole again by `JOIN_AT` of her head's height. */
-const CAPPED_OUT = 0.018;
+/** Under a cap it stands this far (m) off her head over the cap's rim (the cap's crown is 0.008 out, so the hair lies inside it), and is whole again by `JOIN_AT` of her head's height. */
+const CAPPED_OUT = 0.003;
 const JOIN_AT = 0.62;
 /** It falls about this z (m): inside her head and her neck (the throat's front is near z = 0), so every side's ray leaves her once. */
 const HAIR_AXIS_Z = -0.03;
