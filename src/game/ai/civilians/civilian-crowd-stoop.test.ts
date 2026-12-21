@@ -6,9 +6,11 @@ import { DOOR, type Frontage, homeFrontages, STOOP, stoopStepRange } from "../..
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { Stoops } from "../../world/openworld/openworld-stoops.ts";
+import { type Place, PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { ACTIVITY, ACTIVITY_SECONDS, isSittingOrRising } from "./civilian-activity.ts";
 import { chestMet, LookRay, residentMet } from "./civilian-look.ts";
 import { CHEST_HEIGHT } from "./civilian-crowd-constants.ts";
+import { lookOf } from "./civilian-look-word.ts";
 import { PoseSmoothing } from "../../present/civilian-anim-smoothing.ts";
 import { poseCivilian } from "../../present/civilian-pose.ts";
 import { surfaceContact } from "../../present/dummy-posed-census.test-util.ts";
@@ -16,7 +18,7 @@ import { posedOf } from "../../present/dummy-posed.test-util.ts";
 import { BONES_ATTRIBUTE } from "../../present/dummy-rig.ts";
 import { DummyMesh } from "../../present/ragdoll-mesh.ts";
 import { pooledCar } from "../../contact/crash-scenarios.test-util.ts";
-import { DECISION_HZ, EVENT_KIND, LATERAL_MAX, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { DECISION_HZ, EVENT_KIND, LATERAL_MAX, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { PACE, people, sendAlong, streetEdge } from "./civilian-crowd-contact.test-util.ts";
 import { FRAME_SECONDS, newCrowd } from "./civilian-crowd.test-util.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
@@ -204,6 +206,71 @@ describe("given a resident the law draws on a rowhome's landing or on the sidewa
     crowd.takeStrikes();
     crowd.shoot(person, 1, 1, 0, 9);
     expect(crowd.takeStrikes()[0]!.y, "where she starts (m)").toBeCloseTo(STOOP.sill, 2);
+  });
+});
+
+describe("given the city's own map, its residents standing out at a door by their rows", () => {
+  const city = buildOpenWorldMap(layOutLots());
+  const homes = city.places.filter((place) => (place.stoopSeats ?? 0) > 0 && place.doorNode >= 0);
+  const home = homes[0]!;
+  const shop = city.places.find((place) => place.kind === PLACE_KIND.shop && place.doorNode >= 0)!;
+  const ARRIVES = 2;
+  const CENTIMETRES = 100;
+  const HAZARD_OUT = 10;
+
+  /** Residents out at `place`'s door for `purpose`, one for each of `laterals`, the hazard they look at `HAZARD_OUT` m out in the street. */
+  function standing(place: Place, purpose: number, laterals: readonly number[]): { crowd: CivilianCrowd; persons: number[] } {
+    const crowd = newCrowd(city);
+    crowd.stoops = new Stoops(homeFrontages(homes), homes.map((other) => other.doorNode));
+    const persons = people(crowd, laterals.length, true);
+    const { ints, floats } = crowd.state;
+    for (const [at, person] of persons.entries()) {
+      const row = person * RESIDENT_INT_STRIDE;
+      ints[row + RESIDENT_INT.pathCount] = 0;
+      ints[row + RESIDENT_INT.place] = city.places.indexOf(place);
+      ints[row + RESIDENT_INT.fromPlace] = city.places.indexOf(place);
+      ints[row + RESIDENT_INT.legPurpose] = purpose;
+      ints[row + RESIDENT_INT.companion] = NO_PLACE;
+      ints[row + RESIDENT_INT.departTick] = ARRIVES;
+      ints[row + RESIDENT_INT.arriveTick] = ARRIVES;
+      ints[row + RESIDENT_INT.nextDecisionTick] = NEVER_TICK;
+      ints[row + RESIDENT_INT.alarmDelay] = 0;
+      ints[row + RESIDENT_INT.alarmVictim] = NO_PLACE;
+      ints[row + RESIDENT_INT.alarmX] = Math.round((place.doorX + detCos(place.yaw) * HAZARD_OUT) * CENTIMETRES);
+      ints[row + RESIDENT_INT.alarmZ] = Math.round((place.doorZ - detSin(place.yaw) * HAZARD_OUT) * CENTIMETRES);
+      floats[person * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.lateral] = laterals[at]!;
+    }
+    return { crowd, persons };
+  }
+
+  it("when one stands at her rowhome's door and one at a shop's, then the first is on the landing and the second at the street's height", () => {
+    for (const purpose of [PURPOSE.stoopTalk, PURPOSE.lookOn]) {
+      for (const [place, height] of [[home, STOOP.sill], [shop, 0]] as const) {
+        const { crowd, persons } = standing(place, purpose, [0]);
+        crowd.step(ARRIVES / DECISION_HZ + 2, [], true);
+        expect(crowd.poses.shown[persons[0]!], `${place.name}, purpose ${purpose}: drawn`).toBe(1);
+        expect(crowd.poses.feetY[persons[0]!], `${place.name}, purpose ${purpose}: her feet (m)`).toBeCloseTo(height, 3);
+      }
+    }
+  });
+
+  it("when she flinches back from trouble in the street, then she stays on the landing: not through the house's face and down to the street", () => {
+    const { crowd, persons } = standing(home, PURPOSE.lookOn, [0]);
+    // The jumpiest step back the whole `RECOIL_STEP_METRES`; the calmest would not reach the house's face.
+    crowd.state.jumpyLook[persons[0]!] = lookOf(crowd.state.seed, crowd.state.ints, persons[0]! * RESIDENT_INT_STRIDE);
+    crowd.state.jumpy[persons[0]!] = 1;
+    crowd.step(ARRIVES / DECISION_HZ + ACTIVITY_SECONDS.recoil / 2, [], true);
+    expect(crowd.poses.activity[persons[0]!], "control: she is flinching").toBe(ACTIVITY.recoil);
+    expect(crowd.poses.feetY[persons[0]!], "her feet (m)").toBeCloseTo(STOOP.sill, 3);
+  });
+
+  it("when two stand at one side of the landing and are pushed apart, then neither is pushed off its side", () => {
+    const { crowd, persons } = standing(home, PURPOSE.stoopTalk, [LATERAL_MAX, 0.9 * LATERAL_MAX]);
+    crowd.step(ARRIVES / DECISION_HZ + 2, [], true);
+    for (const person of persons) {
+      expect(crowd.poses.shown[person], "drawn").toBe(1);
+      expect(crowd.poses.feetY[person], "her feet (m)").toBeCloseTo(STOOP.sill, 3);
+    }
   });
 });
 

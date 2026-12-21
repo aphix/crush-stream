@@ -52,7 +52,7 @@ export class ActivityReading {
   placed = false;
   /** A placed body that must not give way (seated, at a counter, fighting): not one standing at a door or flinching, which the crowd keeps a body's width from the next. */
   fixed = false;
-  /** A placed body walking on a stoop, between its door and a seat on its steps: her feet follow the treads, as on the door's spur. */
+  /** A placed body on her feet at her place's door, or between it and a seat on its steps: where a stoop stands there, her feet follow its treads. */
   onStoop = false;
   x = 0;
   z = 0;
@@ -127,6 +127,7 @@ function standAtDoor(state: CityState, resident: number, place: number, out: Act
   out.x = entry.doorX + facing[place * 3]! * lateral;
   out.z = entry.doorZ + facing[place * 3 + 1]! * lateral;
   out.yaw = facing[place * 3 + 2]!;
+  out.onStoop = true;
 }
 
 /** The person they talk with if they are still out at a door in chatting distance at `scratch.tick`, else -1. */
