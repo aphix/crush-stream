@@ -189,7 +189,7 @@ const SNEAKER_UPPER = [0.12, 0.09, 0.06, 0.035] as const;
 const SNEAKER_OUT = 0.008;
 const SOLE_TOP = 0.03;
 const SOLE_OUT = 0.012;
-const SOLE_BOTTOM = -0.018;
+const SOLE_BOTTOM = -0.001;
 /** The sole's underside takes the footprint: the foot's outline this high (m), just off the floor. */
 export const FOOTPRINT_AT = 0.005;
 /** The laces print's middle (m up): over the instep, from just above the toe cap to under the collar. */
@@ -373,7 +373,7 @@ function feet(build: number, fit: Fit, hanging: Fit): Shell[] {
     const laces = { cell: PRINT_CELL.LACES, centre: [axis[0] + side * LACES_OUT, LACES_MIDDLE], size: LACES_SIZE, along: "z", from: axis[1] } as const;
     const toeCap = { cell: PRINT_CELL.TOE_CAP, centre: [axis[0] + side * TOE_OUT, SOLE_TOP + TOE_CAP_SIZE[1] / 2], size: TOE_CAP_SIZE, along: "z", from: axis[1] } as const;
     shells.push(
-      trouserHem(hanging, side, fitting, JEANS_HEM, SNEAKER_OUT),
+      trouserHem(hanging, side, shoe, JEANS_HEM, SNEAKER_OUT),
       {
         ...fitted(fit, leg, [
           { y: SNEAKER_COLLAR, out: TUCK, role: SHOE },

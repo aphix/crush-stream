@@ -2,9 +2,9 @@ import { detCos, detSin } from "../../kernel/physics-core.js";
 import { BAY_WIDTH, SHOPFRONT } from "../../world/openworld/interior-kinds.ts";
 import { DOOR } from "../../world/openworld/openworld-facade-solids.ts";
 import type { OpenWorldMap, Place } from "../../world/openworld/walk-graph.ts";
-import { ANIMAL_CHEST_HEIGHT, CHEST_HEIGHT, LOOK, LOOK_RADIUS, LOOK_REACH, STOREY_HEIGHT } from "./civilian-crowd-constants.ts";
+import { ANIMAL_CHEST_HEIGHT, CHEST_HEIGHT, LOOK, LOOK_RADIUS, LOOK_REACH, SEATED_CHEST_HEIGHT, STOREY_HEIGHT } from "./civilian-crowd-constants.ts";
 import { SPECIES } from "./civilian-constants.ts";
-import { activityLine } from "./civilian-activity.ts";
+import { ACTIVITY, ACTIVITY_SECONDS, activityLine } from "./civilian-activity.ts";
 import { buildingLines, civilianLine, historyLines } from "./civilian-mood.ts";
 import type { CityState } from "./civilian-state.ts";
 import type { CrowdPoses } from "./crowd-poses.ts";
@@ -25,6 +25,22 @@ export type LookText = { title: string; lines: string[] };
 /** What the ray meets: its index (resident or place; -1 for nothing) and how far along the ray (m). */
 export type Meeting = { index: number; along: number };
 
+/** How far (0 to 1) through sitting down she is (1: sat; a seat's clip is its own length), through getting up (1 - that), or sat; 0 on her feet. */
+function seatedShare(poses: Pick<CrowdPoses, "activity" | "activityClock">, figure: number): number {
+  const code = poses.activity[figure]!;
+  if (code === ACTIVITY.sit || code === ACTIVITY.sitSteps) return 1;
+  if (code === ACTIVITY.sitDown) return Math.min(1, poses.activityClock[figure]! / ACTIVITY_SECONDS.sitDown);
+  if (code === ACTIVITY.standUp) return Math.max(0, 1 - poses.activityClock[figure]! / ACTIVITY_SECONDS.standUp);
+  return 0;
+}
+
+/** Where figure `figure`'s chest is (m): a person's over her feet, or, as she sits (blended through the clips that sit her down and get her up), over her seat's top; a cat's or dog's body. */
+function chestY(poses: Pick<CrowdPoses, "feetY" | "look" | "activity" | "activityClock" | "surfaceY">, figure: number): number {
+  if (poses.look[figure]! >>> LOOK.speciesShift !== SPECIES.person) return poses.feetY[figure]! + ANIMAL_CHEST_HEIGHT;
+  const share = seatedShare(poses, figure);
+  return (1 - share) * (poses.feetY[figure]! + CHEST_HEIGHT) + share * (poses.surfaceY[figure]! + SEATED_CHEST_HEIGHT);
+}
+
 /** The shown civilian whose chest (a cat's or dog's body: `ANIMAL_CHEST_HEIGHT`) the ray passes closest to, within `LOOK_RADIUS` of it and `reach` ahead: the look panel's person. */
 export function residentMet(poses: CrowdPoses, ray: LookRay, reach: number = LOOK_REACH): Meeting {
   const met: Meeting = { index: -1, along: Infinity };
@@ -32,7 +48,7 @@ export function residentMet(poses: CrowdPoses, ray: LookRay, reach: number = LOO
   for (let resident = 0; resident < poses.count; resident++) {
     if (poses.shown[resident] === 0) continue;
     const toX = poses.x[resident]! - ray.eyeX;
-    const toY = poses.feetY[resident]! + (poses.look[resident]! >>> LOOK.speciesShift === SPECIES.person ? CHEST_HEIGHT : ANIMAL_CHEST_HEIGHT) - ray.eyeY;
+    const toY = chestY(poses, resident) - ray.eyeY;
     const toZ = poses.z[resident]! - ray.eyeZ;
     const along = toX * ray.dirX + toY * ray.dirY + toZ * ray.dirZ;
     if (along <= 0 || along > reach) continue;
@@ -167,14 +183,14 @@ export function insidePlace(map: OpenWorldMap, place: number, x: number, z: numb
 }
 
 /** The shown figure among the first `count` of `poses`, not marked in `skip`, whose chest (a cat's or dog's body: `ANIMAL_CHEST_HEIGHT`) the ray passes within `radius` m, the nearest, nearer than `reach` m: its index and the distance along the ray into `out` (index -1, `reach`: none). A bullet's test, as `residentMet` is the look's (`peopleOnly`: a cat or dog is passed, as the hook does). Allocates nothing. */
-export function chestMet(poses: Pick<CrowdPoses, "x" | "z" | "feetY" | "shown" | "look">, count: number, skip: Uint8Array | null, ray: LookRay, radius: number, reach: number, out: Meeting, peopleOnly = false): Meeting {
+export function chestMet(poses: Pick<CrowdPoses, "x" | "z" | "feetY" | "shown" | "look" | "activity" | "activityClock" | "surfaceY">, count: number, skip: Uint8Array | null, ray: LookRay, radius: number, reach: number, out: Meeting, peopleOnly = false): Meeting {
   out.index = -1;
   out.along = reach;
   for (let figure = 0; figure < count; figure++) {
     if (poses.shown[figure] === 0 || (skip !== null && skip[figure] === 1)) continue;
     if (peopleOnly && poses.look[figure]! >>> LOOK.speciesShift !== SPECIES.person) continue;
     const px = poses.x[figure]! - ray.eyeX;
-    const py = poses.feetY[figure]! + (poses.look[figure]! >>> LOOK.speciesShift === SPECIES.person ? CHEST_HEIGHT : ANIMAL_CHEST_HEIGHT) - ray.eyeY;
+    const py = chestY(poses, figure) - ray.eyeY;
     const pz = poses.z[figure]! - ray.eyeZ;
     const along = px * ray.dirX + py * ray.dirY + pz * ray.dirZ;
     if (along <= 0 || along >= out.along || px * px + py * py + pz * pz - along * along > radius * radius) continue;

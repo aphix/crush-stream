@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { JOINTS } from "./ragdoll-body.ts";
 import { bodyPositions } from "./dummy-bodies.ts";
-import { archFeet, bustOf, curveHips, sculptBust } from "./dummy-curves.ts";
+import { archFeet, groundFeet, bustOf, curveHips, sculptBust } from "./dummy-curves.ts";
 import { MAN, PORTLY, shape, WOMAN } from "./dummy-physique.ts";
 import { smooth, type Fit } from "./dummy-rig.ts";
 
@@ -49,8 +49,10 @@ export const hipShare = (y: number, out: number): number => smooth(HIP_TOP, HIP_
 export const KNEE_HALF_BAND = 0.05;
 /** The ankle's blend half width (m): the shoe's weight climbs across it; the trouser hem over the shoe rides it. */
 const ANKLE_HALF_BAND = 0.04;
+/** The blend's middle stands this far (m) above the ankle joint: the trouser hem over the shoe's collar rides the foot part of the way, so a bent ankle cannot swing its rim under the sole. */
+const ANKLE_RISE = 0.02;
 /** The foot's share (0..1) of a point at height `y` (m) on the leg, the shin's the rest: the body and a shoe over the ankle blend alike, so no ankle bend pulls one through the other. */
-export const ankleShare = (y: number): number => smooth(RIG_ANKLE_Y + ANKLE_HALF_BAND, RIG_ANKLE_Y - ANKLE_HALF_BAND, y);
+export const ankleShare = (y: number): number => smooth(RIG_ANKLE_Y + ANKLE_RISE + ANKLE_HALF_BAND, RIG_ANKLE_Y + ANKLE_RISE - ANKLE_HALF_BAND, y);
 /**
  * The head's weight climbs over `NECK_FROM`..`NECK_TO` (m) in a height that sheds `NECK_SLANT` m per metre of |x| beyond the
  * neck's half width `NECK_HALF_WIDTH`, so the trapezius beside the neck never rides the head while the jaw is rigid on it.
@@ -285,7 +287,13 @@ function curlFingers(fit: Fit): Fit {
 const woman = curlFingers(shape(fitBody(bodyPositions("slenderWoman"), WOMAN_NARROW), WOMAN));
 archFeet(woman.rest);
 curveHips(woman);
-const fits = { man: curlFingers(shape(fitBody(bodyPositions("slenderMan")), MAN)), woman, portly: curlFingers(shape(fitBody(bodyPositions("obeseMan")), PORTLY)) };
+/** The men's feet are lifted onto the floor only under this height (m), within the sole: a lift carried up to the ankle slides the instep's shoe collar over a longer foot and swings it lower when the ankle bends. */
+const SOLE_LIFT_END = 0.06;
+const man = curlFingers(shape(fitBody(bodyPositions("slenderMan")), MAN));
+const portly = curlFingers(shape(fitBody(bodyPositions("obeseMan")), PORTLY));
+groundFeet(man.rest, SOLE_LIFT_END);
+groundFeet(portly.rest, SOLE_LIFT_END);
+const fits = { man, woman, portly };
 /** The three baked bodies fitted to the rig (computed once, on load) and given their physiques, the woman's feet arched onto her heels, her hips curved and her bust sculpted. */
 export function restFits(): { man: Fit; woman: Fit; portly: Fit } {
   return fits;

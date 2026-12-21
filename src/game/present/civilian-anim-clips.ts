@@ -116,8 +116,9 @@ const STAND_UP: ClipSpec = {
     track(CHANNEL.torsoPitch, 0, SEATED_PITCH, 0.25, 0.3, 0.7, 0.18, 1.1, 0),
     track(CHANNEL.headPitch, 0, 0, 0.3, 0.1, 0.8, 0),
     track(CHANNEL.lookAtPartner, 0, SEATED_LOOK, 0.4, 0),
-    ...bothArms("swing", (channel) => track(channel, 0, LAP_SWING, 0.4, -0.1, 1.1, 0)),
-    ...bothArms("elbow", (channel) => track(channel, 0, LAP_ELBOW, 0.4, -0.4, 1.1, ARM_REST_ELBOW)),
+    // Hands stay in the lap while the hips are low: an arm let hang beside her hangs into the step she rises from.
+    ...bothArms("swing", (channel) => track(channel, 0, LAP_SWING, 0.6, LAP_SWING, 0.9, -0.1, 1.1, 0)),
+    ...bothArms("elbow", (channel) => track(channel, 0, LAP_ELBOW, 0.6, LAP_ELBOW, 0.9, -0.4, 1.1, ARM_REST_ELBOW)),
   ],
 };
 

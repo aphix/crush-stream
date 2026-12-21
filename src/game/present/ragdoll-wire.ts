@@ -63,6 +63,8 @@ interface ThrowMessage {
   purse: boolean;
   armsDown: boolean;
   loose: boolean;
+  /** He leaves seated (`Throw.seated`). */
+  seated: boolean;
   lookSeed: number;
   /** Sim seconds he lies about, when the throw names its own (`Throw.life`). */
   life?: number;

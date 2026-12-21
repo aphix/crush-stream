@@ -315,6 +315,41 @@ export function surfaceContact(figure: Figure, posed: Posed, surface: Surface): 
   return { footGapLowMm: Math.min(...feet) * MM, footGapHighMm: Math.max(...feet) * MM, sunkMm: sunk * MM, sunkAt, seatGapMm: seat * MM };
 }
 
+/** One foot: its lowest drawn point (m), how far that foot's lowest vertex stands over the surface under it (mm; negative: inside), and the lowest and highest surface under any of its vertices (m). */
+export type FootReading = { lowY: number; gapMm: number; lowerTop: number; upperTop: number };
+
+/** The two feet of `figure`, as `posed` draws them over `surface`: left then right. */
+export function footReadings(figure: Figure, posed: Posed, surface: Surface): readonly [FootReading, FootReading] {
+  const bones = figure.mesh.geometry.getAttribute(BONES_ATTRIBUTE).array as Float32Array;
+  const feet = FEET.map(() => ({ lowY: Infinity, gapMm: Infinity, lowerTop: Infinity, upperTop: -Infinity }));
+  for (let v = 0; v < posed.drawn.length; v++) {
+    if (posed.drawn[v] === 0) continue;
+    const foot = FEET.indexOf(primaryBone(bones, v) as (typeof FEET)[number]);
+    if (foot < 0) continue;
+    const [x, y, z] = [posed.position[v * XYZ]!, posed.position[v * XYZ + 1]!, posed.position[v * XYZ + 2]!];
+    const under = surface(x, z);
+    const reading = feet[foot]!;
+    reading.lowY = Math.min(reading.lowY, y);
+    reading.gapMm = Math.min(reading.gapMm, (y - under) * MM);
+    reading.lowerTop = Math.min(reading.lowerTop, under);
+    reading.upperTop = Math.max(reading.upperTop, under);
+  }
+  return [feet[0]!, feet[1]!];
+}
+
+/** A foot whose lowest point moved no more than this (mm) since the frame before is planted; one that moved more is in transit between treads. */
+const PLANTED_MM = 3;
+
+/** What is wrong with `foot` (whose lowest point was `lowYBefore` m a frame ago), or null: a planted foot stands on its tread within `soleMm`; a foot in transit lies between the lowest tread under it and the highest of that and the seat's tread (`seatTop` m: where the foot comes from or goes to), never below the lowest. */
+export function footBreaks(foot: FootReading, lowYBefore: number, soleMm: number, seatTop: number): string | null {
+  const planted = Math.abs(foot.lowY - lowYBefore) * MM <= PLANTED_MM;
+  if (planted && foot.gapMm < -soleMm) return `planted foot ${-foot.gapMm.toFixed(0)} mm inside its tread`;
+  if (planted && foot.gapMm > soleMm) return `planted foot ${foot.gapMm.toFixed(0)} mm over its tread`;
+  if (!planted && foot.lowY * MM < foot.lowerTop * MM - soleMm) return `foot in transit ${(foot.lowerTop * MM - foot.lowY * MM).toFixed(0)} mm below the lowest tread under it`;
+  if (!planted && foot.lowY * MM > Math.max(foot.upperTop, seatTop) * MM + soleMm) return `foot in transit ${(foot.lowY * MM - Math.max(foot.upperTop, seatTop) * MM).toFixed(0)} mm over the highest tread it moves between`;
+  return null;
+}
+
 /** The garment vertices the triangles of `rest` use. */
 function garmentVertices(rest: Posed): number[] {
   return [...new Set(rest.index.filter((v) => v >= BODY_VERTICES))];

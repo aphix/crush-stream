@@ -42,11 +42,15 @@ export function archFeet(rest: Float32Array): void {
     rest[i + 1] = y * (1 - TOE_FLATTEN * toward) + Math.max(0, ball - z) * HEEL_PITCH * (1 - smooth(LIFT_WHOLE_UNDER, ANKLE_Y, y));
     rest[i + 2] = z + TOE_REACH * toward;
   }
-  // The ball of her foot sat under the heel's tip (the baked sole is under the floor): lift the arched foot until its lowest point is the floor, the ankle staying.
+  groundFeet(rest, ANKLE_Y);
+}
+
+/** The feet in `rest` lifted until their lowest point is y = 0 (the fitted legs end below the rig's floor); the lift is whole under the sole and gone by `until` (m), above which nothing moves. */
+export function groundFeet(rest: Float32Array, until: number): void {
   let low = Infinity;
-  for (let i = 0; i < rest.length; i += 3) if (rest[i + 1]! <= ANKLE_Y) low = Math.min(low, rest[i + 1]!);
+  for (let i = 0; i < rest.length; i += 3) if (rest[i + 1]! <= until) low = Math.min(low, rest[i + 1]!);
   if (low >= 0) return;
-  for (let i = 0; i < rest.length; i += 3) if (rest[i + 1]! <= ANKLE_Y) rest[i + 1] = rest[i + 1]! - low * (1 - smooth(LIFT_WHOLE_UNDER, ANKLE_Y, rest[i + 1]!));
+  for (let i = 0; i < rest.length; i += 3) if (rest[i + 1]! <= until) rest[i + 1] = rest[i + 1]! - low * (1 - smooth(LIFT_WHOLE_UNDER, until, rest[i + 1]!));
 }
 
 /**

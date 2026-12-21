@@ -64,6 +64,8 @@ export const CLOCK_OFFSET_CREEP = 0.001;
 export const LOOK_REACH = 30;
 export const LOOK_RADIUS = 1;
 export const CHEST_HEIGHT = 1.3;
+/** A seated person's chest stands this far (m) over her seat top (measured on the drawn builds: 0.54 to 0.59). */
+export const SEATED_CHEST_HEIGHT = 0.55;
 export const STOREY_HEIGHT = 3.2;
 export const LOOK_HZ = 4;
 

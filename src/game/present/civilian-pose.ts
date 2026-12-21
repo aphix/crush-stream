@@ -1,4 +1,4 @@
-import { ACTIVITY_OPEN_ENDED } from "../ai/civilians/civilian-activity.ts";
+import { ACTIVITY_OPEN_ENDED, isSittingOrRising } from "../ai/civilians/civilian-activity.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import type { Stoops } from "../world/openworld/openworld-stoops.ts";
 import { type ActivityPose, poseActivity } from "./civilian-anim.ts";
@@ -29,6 +29,18 @@ const pose: ActivityPose = {
   gazeTorso: 0,
 };
 
+const liftX = new Float32Array(1);
+const liftZ = new Float32Array(1);
+const liftY = new Float32Array(1);
+
+/** A spur walker's or sitter's root stands on the tread under where she is DRAWN (`pose.x`, `pose.z`, which the smoothing lags behind her spot), not under her spot: walking down onto her seat and sliding in she stays on the tread she is over, and the hand-over between the two does not step. Off every stoop she keeps the root the crowd gave her. */
+function liftAtDrawnSpot(stoops: Stoops): void {
+  liftX[0] = pose.x;
+  liftZ[0] = pose.z;
+  stoops.liftFeet(liftX, liftZ, liftY, 0);
+  if (liftY[0]! !== 0) pose.y = liftY[0]!;
+}
+
 /**
  * Slot `slot` of `mesh` posed as civilian `civilian` of `poses` stands, walks or does her activity: on her feet at her place facing her yaw, her pose not snapping (`smoothing`), her walk drawn smoothed
  * (`PoseSmoothing.walk`), with `stoops` her feet planted on the treads when she walks a stoop's spur, and with `gaze` her head, torso and eyes turned where she looks. Allocates nothing.
@@ -44,6 +56,7 @@ export function poseCivilian(mesh: DummyMesh, slot: number, poses: CrowdPoses, c
   pose.onSpur = poses.onSpur[civilian] === 1;
   pose.stoops = stoops;
   pose.activity = poses.activity[civilian]!;
+  if (stoops !== null && (pose.onSpur || isSittingOrRising(pose.activity))) liftAtDrawnSpot(stoops);
   pose.clock = poses.activityClock[civilian]!;
   pose.left = poses.activityLeft[civilian]!;
   pose.surface = poses.surfaceY[civilian]! - pose.y;

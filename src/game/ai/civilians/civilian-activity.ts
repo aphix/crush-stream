@@ -16,6 +16,11 @@ export function activityLine(activity: number): string | null {
 // The cast holds: one entry per activity key (pinned by the spine's test).
 export const ACTIVITY_SECONDS = Object.fromEntries(Object.entries(ACTIVITIES).map(([id, row]) => [id, row.clip])) as Readonly<Record<ActivityName, number>>;
 
+/** Whether activity `code` sits a person down, has her sit, or gets her up: on a stoop she is at her tread's height through all three. */
+export function isSittingOrRising(code: number): boolean {
+  return code === ACTIVITY.sitDown || code === ACTIVITY.sitSteps || code === ACTIVITY.standUp;
+}
+
 /** The `left` an owner gives an activity whose end it does not know (s). */
 export const ACTIVITY_OPEN_ENDED = 1e9;
 

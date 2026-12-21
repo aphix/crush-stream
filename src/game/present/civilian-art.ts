@@ -291,6 +291,7 @@ function poolChunks(slots: number, geometry: () => THREE.BufferGeometry): DummyM
   return Array.from({ length: Math.ceil(slots / SLOTS_PER_DUMMY_MESH) }, (_, chunk) => {
     const mesh = new DummyMesh(Math.min(SLOTS_PER_DUMMY_MESH, slots - chunk * SLOTS_PER_DUMMY_MESH), false, geometry());
     mesh.castShadow = true;
+    mesh.warmSeats();
     return mesh;
   });
 }

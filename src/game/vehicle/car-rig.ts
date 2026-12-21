@@ -12,7 +12,7 @@ import { CAR_STYLE_IDS, CAR_STYLES, type BodyStyle } from "./car-variants.ts";
 import { PLATFORM_CABIN, PLATFORM_DIMS, PLATFORM_HARDPOINTS } from "./car-styles/platform.ts";
 import { CLASSES, STYLE_CLASS } from "./vehicle-classes.ts";
 import { floorY, REAR_GLASS_BOW, rockerAt, wheelsOf, WINDSHIELD_BOW } from "./car-lines.ts";
-import { makeBumperGeometry, sampleSlice, sectionPoints } from "./car-mesh.ts";
+import { makeCageBumperGeometry, sampleSlice, sectionPoints } from "./car-mesh.ts";
 import { bumperCorner } from "./car-bumper-corner.ts";
 
 type V3 = readonly [number, number, number];
@@ -364,7 +364,7 @@ function buildFrame(style: BodyStyle): CarFrame {
   const { belly, absent } = bellyOf(w, rows, pan, style);
   // Each bumper's drawn bottom corner: the vertex its cage holds (`bumperCorner`).
   const bumperCorners = ([[style.bumpers.front, true], [style.bumpers.rear, false]] as const).flatMap(([b, front]) => {
-    const { x, y, z } = bumperCorner(makeBumperGeometry(front, style));
+    const { x, y, z } = bumperCorner(makeCageBumperGeometry(front, style));
     return [-1, 1].flatMap((sx) => [sx * x, (front ? 1 : -1) * b.seat.z + z, b.seat.y + y]);
   });
   return {

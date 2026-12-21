@@ -148,4 +148,10 @@ describe("given each style's drawn exterior measured by the contour harness", ()
     expect(grazing("sedan", "rear"), "sedan rear bumper + body graze (cm²)").toBeLessThan(300);
     expect(grazing("wagon", "front"), "wagon front bumper + body graze (cm²)").toBeLessThan(200);
   });
+
+  it("when the bumpers' wrapped ends are measured for crossings that graze the body, tail trim or boot lid, then the hatchback's, wagon's and pickup's rears and the police car's front are each under 60 cm² of z-fight strip: the drawn ends stand clear of the body side", () => {
+    const grazing = (id, end) => clipPlaces[id].filter((place) => place.parts[0] === `${end} bumper`).reduce((sum, place) => sum + place.grazeCm2, 0);
+    expect(clipPlaces.hatchback.some((place) => place.parts[0] === "rear bumper" && place.seenCm > 10), "the hatchback's seen rear bumper crossings, so the list was read").toBe(true);
+    for (const [id, end] of [["hatchback", "rear"], ["wagon", "rear"], ["pickup", "rear"], ["police", "front"]]) expect(grazing(id, end), `${id} ${end} bumper graze (cm²)`).toBeLessThan(60);
+  });
 });
