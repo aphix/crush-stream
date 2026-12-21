@@ -386,6 +386,7 @@ export abstract class RagdollThrower extends RagdollStepper {
     }
     d.age = 0;
     d.apart = s.car;
+    d.early = false;
     this.walkers[slot]!.struck();
   }
 
