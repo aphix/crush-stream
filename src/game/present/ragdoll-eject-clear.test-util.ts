@@ -28,7 +28,8 @@ export type Clearance = {
 const DEG = 180 / Math.PI;
 /** The last part of his torso, head and arms in `PARTS` order (the legs follow). */
 const LAST_UPPER = 5;
-const BARRIER = new THREE.Group();
+/** These stagings have no sandbox barrier. A row that wants one must place it, and give the cars' world the same one: a fresh group stands at the origin, inside the parked car. */
+const BARRIER = null;
 const _up = new THREE.Vector3();
 const _tq = new THREE.Quaternion();
 

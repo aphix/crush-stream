@@ -8,7 +8,7 @@ const CLASSES: readonly VehicleClassId[] = ["sedan", "truck"];
 /** Longest (s) his torso, head and arms may be in the held car's boxes (measured at most 0.15 s, a truck's windshield exit: his chest in the cowl as he starts at the pane's plane). */
 const ARMS_INSIDE_S = 0.2;
 /** The windshield exit is head first as ever (80 degrees and more from upright): the door exits' tilt bounds are not its. */
-/** By when (s) a door exit's driver collides with his own car again, the striker driving on (measured 0.07-0.21 s): the geometric rule joins him, not the fallback. */
+/** By when (s) a door exit's driver collides with his own car again, the striker driving on (measured 0.07-0.12 s): the geometric rule joins him, not the fallback. */
 const JOINS_BY_S = 0.25;
 const DOORS = HITS.filter((h) => h.name !== "front");
 
@@ -36,9 +36,9 @@ describe("given a driver thrown from a parked car hit hard from each direction",
     });
   }
 
-  it("when a truck's driver leaves by a door while his car's proxy is not in the dummies' world for 0.06 s, then he does not collide with his own car before it is, and his speed never jumps by 1 m/s in a step once it is (it ran him down at 4.7 and 8.0 m/s when he joined at once)", async () => {
+  it("when a truck's driver leaves by a door while his car's proxy is not in the dummies' world for 0.06 s, then he does not collide with his own car before it is, and his speed never jumps by 1 m/s in a step once it is (hit on the front left corner, it ran him down at 7.0 m/s when he joined at once)", async () => {
     const absentS = 0.06;
-    for (const name of ["left", "right"]) {
+    for (const name of ["left", "right", "front-left"]) {
       const late = await lateProxyOf(DOORS.find((h) => h.name === name)!, "truck", absentS);
       expect(late, `${name}: thrown`).not.toBeNull();
       expect(late!.joinedAt, `${name}: s until he collides with his own car`).toBeGreaterThanOrEqual(absentS);
@@ -51,6 +51,14 @@ describe("given a driver thrown from a parked car hit hard from each direction",
       const joined = await joinTimeOf(HITS.find((h) => h.name === "front")!, cls);
       expect(joined, `${cls}: thrown`).not.toBeNull();
       expect(joined!, `${cls}: s until he collides with his own car`).toBeGreaterThanOrEqual(GRACE);
+    }
+  });
+
+  it("when a hit on the right of a sedan or a truck throws him out of that door over the car that hit it, then no step changes his speed by 10 m/s: a refitted leaf of that car never stands where another stood", async () => {
+    for (const [cls, name] of [["sedan", "rear-right"], ["sedan", "front-right"], ["truck", "right"]] as const) {
+      const flight = await lateProxyOf(DOORS.find((h) => h.name === name)!, cls, 0);
+      expect(flight, `${cls} ${name}: thrown`).not.toBeNull();
+      expect(flight!.maxJump, `${cls} ${name}: largest speed change (m/s) in a step`).toBeLessThan(10);
     }
   });
 
