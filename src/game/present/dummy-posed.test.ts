@@ -232,7 +232,6 @@ describe("given every build and outfit sat on a stoop's third step", () => {
     }
   });
 
-  // mutation: sed -i 's/^const SEATED_EASE_M = 0.09;/const SEATED_EASE_M = 0.001;/' src/game/present/civilian-anim.ts
   it("when a man, a portly man and a woman sit down and stand up, sampled every 1/60 s while their feet are planted, then no foot's lowest point moves more than 45 mm in one frame: a foot changes tread over several frames", () => {
     const FRAME_S = 1 / 60;
     const ONE_FRAME_MM = 45;
