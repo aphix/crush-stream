@@ -519,7 +519,17 @@ class LampSkin {
    * `points` with blends met between them wherever a chord sags off the skin: an edge is halved (the midpoint met on the skin) while the skin stands more than `sag` (m) off its chord's
    * middle and the edge is longer than `least` (m), and never longer than `reach.step`. Flat runs keep their long chords; a corner gets short ones where its skin turns.
    */
-  refine(points: readonly SkinPoint[], sag: number, least: number): SkinPoint[] {
+  refine(points: SkinPoint[], sag: number, least: number): SkinPoint[] {
+    // A point within `SEAM_COVER_STRAIGHT` of the chord from the last kept point to the next is on a straight run: its chord already follows the skin.
+    const kept: SkinPoint[] = [points[0]!];
+    for (let i = 1; i + 1 < points.length; i++) {
+      const [from, next] = [kept[kept.length - 1]!.p, points[i + 1]!.p];
+      const chord = next.clone().sub(from);
+      const off = points[i]!.p.clone().sub(from).cross(chord).length() / chord.length();
+      if (off > SEAM_COVER_STRAIGHT || from.distanceTo(next) > this.reach.step) kept.push(points[i]!);
+    }
+    kept.push(points[points.length - 1]!);
+    points = kept;
     const out: SkinPoint[] = [points[0]!];
     const split = (a: SkinPoint, b: SkinPoint, depth: number): void => {
       const length = a.p.distanceTo(b.p);
@@ -814,13 +824,20 @@ type SeamLine = NonNullable<BodyStyle["bumpers"]["front"]["edge"]>;
 const SEAM_COVER_UP = 0.008;
 /** Its seam is met finer wherever a chord sags this far (m) off the skin, down to chords this short (m): a flat run keeps its long chords, a corner gets short ones. */
 const SEAM_COVER_SAG = 0.005;
-const SEAM_COVER_LEAST = 0.05;
+/** Seam points this near (m) the chord between their neighbours are dropped. */
+const SEAM_COVER_STRAIGHT = 0.004;
+const SEAM_COVER_LEAST = 0.06;
 /** Halvings of one seam edge at most. */
 const SEAM_REFINE_DEPTH = 5;
 /** Its seam's longest chord (m), and how far out (m) a point between met points starts its ray: past the sag of a chord right across the corner. */
-const SEAM_COVER_MESH = { step: 0.25, recast: 0.6 } as const;
+const SEAM_COVER_MESH = { step: 1.0, recast: 0.6 } as const;
 /** Its band's rows across the seam, as fractions of the drop from the seam's top to under the fascia's top: the skin the fascia leaves bare, no more. */
-const SEAM_COVER_BAND = [0, 0.5, 1] as const;
+const SEAM_COVER_BAND = [0, 1] as const;
+/** The rows where the skin bows under a quad's middle by more than this (m) past the lift. */
+const SEAM_COVER_BOW = 0;
+/** The share of a band's quads that may bow before it takes the middle row. */
+const SEAM_COVER_BOWED_SHARE = 0.0;
+const SEAM_COVER_BOWED_BAND = [0, 0.5, 1] as const;
 /** On the end face the band runs at least this far (m) under the seam's lowest point, tucked under the fascia's top. */
 const SEAM_COVER_TUCK = 0.02;
 /** Its dark roll along the seam: this wide (m) out past the seam and down to this deep (m) in the skin, the shut line drawn in the mesh. */
@@ -856,7 +873,21 @@ function seamCoverSide(style: BodyStyle, front: boolean, top: SeamLine, edge: Se
   const face = Math.min(seat.y + Math.max(...fascia.map(([y]) => y)), Math.min(...top.map(([, y]) => y)) - SEAM_COVER_TUCK);
   const drop = Math.max(...top.map(([, y]) => y)) - face;
   const seam = skin.refine([...top.map((p) => skin.at(p)), ...edge.map((p) => skin.at(p, true))], SEAM_COVER_SAG, SEAM_COVER_LEAST);
-  const band = lampRibbon(skin, seam, false, SEAM_COVER_BAND.map((f) => [axis * f * drop, SEAM_COVER_UP] as const), true);
+  const rows = (fractions: readonly number[]) => lampRibbon(skin, seam, false, fractions.map((f) => [axis * f * drop, SEAM_COVER_UP] as const), true);
+  // Two rows (the seam and the band's foot) unless the skin bows under a quad's middle: then a middle row too.
+  let band = rows(SEAM_COVER_BAND);
+  const mid = new THREE.Vector3();
+  let quads = 0;
+  let under = 0;
+  for (let i = 0; i + 3 < band.points.length; i += 2) {
+    mid.set(0, 0, 0);
+    for (let k = 0; k < 4; k++) mid.add(band.points[i + k]!.p);
+    mid.multiplyScalar(0.25);
+    quads++;
+    if (skin.onto(mid, band.points[i]!.n, false).p.distanceTo(mid) > SEAM_COVER_UP + SEAM_COVER_BOW) under++;
+  }
+  const bowed = under > SEAM_COVER_BOWED_SHARE * quads;
+  if (bowed) band = rows(SEAM_COVER_BOWED_BAND);
   const [panel] = patchGeometry(band, 0);
   const shut = seamRuns(seam).map((run) => patchGeometry(lampRibbon(skin, run, false, [[0, SEAM_COVER_UP], [-axis * SEAM_COVER_ROLL.out, -SEAM_COVER_ROLL.sink]]), 0)[0]);
   return fittingsMerged([[panel, 0], ...shut.map((g) => [g, FITTING_TONE.black] as const)], "bumper seam cover");
