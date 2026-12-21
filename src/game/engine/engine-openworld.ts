@@ -511,7 +511,8 @@ export class OpenWorldDirector {
 
   /** A sim step of `dt` s: the host's and the solo player's crowd takes it. */
   step(dt: number): void {
-    if (this.crowd === null || this.ports.isClient()) return;
+    // The crowd of a scene just left lives until the next `frame` drops it: a step in between would grow its traffic's cars back into the new scene's field.
+    if (this.crowd === null || this.ports.isClient() || !this.ports.inOpenWorld()) return;
     this.seconds += dt;
     this.feedWalkers(this.crowd);
     this.crowd.step(this.seconds, this.ports.cars(), true);
