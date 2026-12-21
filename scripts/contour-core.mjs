@@ -153,7 +153,8 @@ export function smallFittings(style, rearBumper, lift) {
   const out = [];
   if (rearBumper.isEmpty()) return out;
   const z0 = rearBumper.min.z - 0.3;
-  const z1 = rearBumper.min.z + 0.12;
+  // A tip standing out past the tail (the coupe's) puts the bumper's rearmost point at its mouth: its throat disc, at the face, is the tube's 0.14 m on.
+  const z1 = rearBumper.min.z + 0.16;
   const ex = style.exhaust;
   if (ex) {
     const [w, h] = ex.size;

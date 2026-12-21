@@ -155,3 +155,31 @@ describe("given each style's drawn exterior measured by the contour harness", ()
     for (const [id, end] of [["hatchback", "rear"], ["wagon", "rear"], ["pickup", "rear"], ["police", "front"]]) expect(grazing(id, end), `${id} ${end} bumper graze (cm²)`).toBeLessThan(60);
   });
 });
+
+describe("given the cars' glass seams, tail pipes and arch lips measured by the contour harness", () => {
+  /** Places of `id` made of a part whose name contains `name`. */
+  const placesOf = (id, name) => gapPlaces[id].filter((place) => place.parts.some((part) => part.includes(name)));
+
+  it("when the hatchback's rear glass is measured, then no free edge of it stands over 8 mm from the boot lid or body: its frit band's rows run through the pane's own columns, so the seam is no crack", () => {
+    expect(gapPlaces.hatchback.length, "the hatchback's places were read").toBeGreaterThan(3);
+    expect(placesOf("hatchback", "glass rear").map((place) => `${place.kind} ${place.mm} mm at ${place.at}`), "hatchback rear glass places").toHaveLength(0);
+  });
+
+  it("when the sedan's and police car's door glass is measured, then no free edge of it stands over 8 mm off its door: the belt row sinks into the skin's top, so no slot shows into the cabin under it", () => {
+    for (const id of ["sedan", "police"]) {
+      expect(gapPlaces[id].length, `${id}: its places were read`).toBeGreaterThan(3);
+      expect(placesOf(id, "glass door").filter((place) => place.mm > 8).map((place) => `${place.kind} ${place.mm} mm at ${place.at}`), `${id} door glass places over 8 mm`).toHaveLength(0);
+    }
+  });
+
+  it("when the coupe's rear bumper is measured, then its tail pipes' own mouths are left out with the fitting, not read as a 29 mm gap in the bumper: the skip box reaches the throat at the face", () => {
+    expect(gapPlaces.coupe.length, "the coupe's places were read").toBeGreaterThan(3);
+    expect(placesOf("coupe", "rear bumper").filter((place) => place.mm > 8).map((place) => `${place.kind} ${place.mm} mm at ${place.at}`), "coupe rear bumper places over 8 mm").toHaveLength(0);
+  });
+
+  it("when the pickup's wheel arches are measured, then no free edge of its lips stands over 16 mm off the body: the lips' end rings lie flush, not a 24 mm flare cut off square", () => {
+    const arch = gapPlaces.pickup.filter((place) => place.region === "wheel arch");
+    expect(gapPlaces.pickup.length, "the pickup's places were read").toBeGreaterThan(3);
+    expect(arch.filter((place) => place.mm > 16).map((place) => `${place.kind} ${place.mm} mm at ${place.at}`), "pickup wheel arch places over 16 mm").toHaveLength(0);
+  });
+});
