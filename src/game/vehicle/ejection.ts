@@ -82,9 +82,8 @@ export const SIDE_ROLL = 4;
 /** He leaves still seated, tipped toward the way out by this much (rad): a door's 17 degrees, plus 1.7 more as the way turns toward the nose (a windshield's 18.9), so the somersault and the physics do the rest. */
 const LEAN_DOOR = 0.3;
 const LEAN_EXTRA = 0.03;
-/** He starts at the opening: his torso this far (m) out along the way from a door pane's plane (a windshield's, over the hood, 0.4), at `SEAT_Y` above the car's origin (a seated torso's is 1.05 m; 0.1 more keeps his arms and hips off the door's top at 0.9). */
+/** He starts at the opening: a door's torso this far (m) out along the way from the pane's plane (a windshield's is at the plane), at `SEAT_Y` above the car's origin (a seated torso's is 1.05 m; 0.1 more keeps his arms and hips off the door's top at 0.9), his legs trailing into the cabin. */
 const OUT_DOOR = 0.15;
-const OUT_WIND = 0.4;
 const SEAT_Y = 1.15;
 const Y = new THREE.Vector3(0, 1, 0);
 
@@ -181,7 +180,7 @@ function launch(car: DeformableCar, i: number, exit: ExitPane, v: THREE.Vector3,
   car.glassWorld(exit, _p).sub(g.position).applyQuaternion(_inv.copy(g.quaternion).invert());
   if (side === 0) _p.x += DRIVER_SIDE * 0.25;
   const sideOn = 1 - forward * forward;
-  _p.addScaledVector(_way, OUT_DOOR * sideOn + OUT_WIND * forward * forward);
+  _p.addScaledVector(_way, OUT_DOOR * sideOn);
   _p.y = SEAT_Y;
   e.local.copy(_p);
   f32(e.local);

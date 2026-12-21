@@ -4,8 +4,8 @@ import type { VehicleClassId } from "../vehicle/vehicle-classes.ts";
 import { clearanceOf, seatingOf } from "./ragdoll-eject-clear.test-util.ts";
 
 const CLASSES: readonly VehicleClassId[] = ["sedan", "truck"];
-/** Longest (s) his torso, head and arms may be in the held car's boxes (measured at most 0.09 s: forward arms brushing the door or cowl as he starts at the opening). */
-const ARMS_INSIDE_S = 0.15;
+/** Longest (s) his torso, head and arms may be in the held car's boxes (measured at most 0.15 s, a truck's windshield exit: his chest in the cowl as he starts at the pane's plane). */
+const ARMS_INSIDE_S = 0.2;
 
 describe("given a driver thrown from a parked car hit hard from each direction", () => {
   for (const cls of CLASSES) {

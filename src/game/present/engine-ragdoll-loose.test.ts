@@ -5,7 +5,7 @@ import { makeCar } from "../contact/crash-scenarios.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { blankEjection, type Ejection } from "../vehicle/ejection.ts";
 import type { RagdollSystem } from "./engine-ragdoll.ts";
-import { ARM, type Doll, PARTS, SHOULDER_Y } from "./ragdoll-body.ts";
+import { type Doll, JOINTS, PARTS, SHOULDER_Y } from "./ragdoll-body.ts";
 import { hinge } from "./ragdoll-pose.test-util.ts";
 import { flatSystem } from "./ragdoll-throws.test-util.ts";
 import type { ReleaseScale } from "./ragdoll-boxes.ts";
@@ -27,11 +27,13 @@ const START_HEIGHT = 12;
 const _q = new THREE.Quaternion();
 
 const AXIS_X = new THREE.Vector3(1, 0, 0);
-const LEAN = new THREE.Quaternion().setFromAxisAngle(AXIS_X, (80 * Math.PI) / 180);
-const SIDE = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2).multiply(LEAN);
-const ARM_OVER = new THREE.Quaternion().setFromAxisAngle(AXIS_X, Math.PI);
+/** A seated driver's launch: upright facing the nose, tipped 18.9 degrees toward the windshield, or 17.2 toward a side door (about the car's length, away from the door). */
+const LEAN = new THREE.Quaternion().setFromAxisAngle(AXIS_X, 0.33);
+const SIDE = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -0.3);
+/** How far (rad, about the lateral axis) each part is turned from standing as he leaves seated, by `PARTS` index: upper arms forward and a little low (1.2 rad from hanging) with the elbows bent 0.8 rad, thighs 30 degrees, shins folded 90 degrees back. */
+const SEATED = [0, 0, -1.2, -2, -1.2, -2, -0.5236, 1.0472, -0.5236, 1.0472, 1.0472, 1.0472] as const;
 
-/** Ejections as the sim makes them: head first out of the pane (80° lean), somersault 3 rad/s about the shoulder line, his own velocity out of the car on top of the car's. */
+/** Ejections as the sim makes them: seated and tipped toward the pane, somersault 3 rad/s about the shoulder line, his own velocity out of the car on top of the car's. */
 const SHOTS: readonly { name: string; quat: THREE.Quaternion; carVel: THREE.Vector3; rel: THREE.Vector3; spin: THREE.Vector3 }[] = [
   { name: "a car at 15 m/s", quat: LEAN, carVel: new THREE.Vector3(0, 0, 15), rel: new THREE.Vector3(0, 3.5, 3), spin: new THREE.Vector3(3, 0, 0) },
   { name: "a wall (the car stopped, he keeps 18 m/s)", quat: LEAN, carVel: new THREE.Vector3(0, 0, 0), rel: new THREE.Vector3(0, 3.5, 18), spin: new THREE.Vector3(3, 0, 0) },
@@ -82,11 +84,26 @@ function fly(sys: RagdollSystem, doll: Doll): { elbow: number; knee: number; arm
 const _r = new THREE.Vector3();
 const _p = new THREE.Vector3();
 
-/** Part `k`'s centre from the torso's, rigidly turned with it: the standing layout, the arms raised over the head about their shoulders (`spawn`'s own recipe). */
+const _s = new THREE.Vector3();
+const _turn = new THREE.Quaternion();
+
+/** Part `k`'s centre from the torso's, turned with it: the seated layout, each segment of the chain of joints down to it turned by its part's `SEATED` angle about the lateral axis (`spawn`'s own recipe, from the joints' table). */
 function offset(k: number, q: THREE.Quaternion, into: THREE.Vector3): THREE.Vector3 {
-  const c = PARTS[k]!.c;
-  const t0 = PARTS[0].c;
-  return into.set(c[0] - t0[0], (ARM(k) ? 2 * SHOULDER_Y - c[1] : c[1]) - t0[1], c[2] - t0[2]).applyQuaternion(q);
+  if (k === 0) return into.set(0, 0, 0);
+  const chain: number[] = [];
+  for (let part = k; part !== 0; ) {
+    const j = JOINTS.findIndex((joint) => joint[1] === part);
+    chain.unshift(j);
+    part = JOINTS[j]![0]!;
+  }
+  into.set(JOINTS[chain[0]!]![2]! - PARTS[0].c[0], JOINTS[chain[0]!]![3]! - PARTS[0].c[1], JOINTS[chain[0]!]![4]! - PARTS[0].c[2]);
+  for (let i = 0; i < chain.length; i++) {
+    const here = JOINTS[chain[i]!]!;
+    const next = chain[i + 1] === undefined ? undefined : JOINTS[chain[i + 1]!]!;
+    const to = next === undefined ? PARTS[k]!.c : [next[2]!, next[3]!, next[4]!];
+    into.add(_s.set(to[0]! - here[2]!, to[1]! - here[3]!, to[2]! - here[4]!).applyQuaternion(_turn.setFromAxisAngle(AXIS_X, SEATED[here[1]!]!)));
+  }
+  return into.applyQuaternion(q);
 }
 
 describe("given a driver thrown out of a car", () => {
@@ -102,19 +119,18 @@ describe("given a driver thrown out of a car", () => {
     }
   });
 
-  it("when he has just been thrown, then every part is where the dive puts it: the standing layout turned with his torso, arms raised over his head, joints straight", async () => {
+  it("when he has just been thrown, then every part is where the seat puts it: the seated layout turned with his torso, arms forward with the forearms bent up, thighs forward, shins folded back", async () => {
     for (const shot of SHOTS) {
       const { sys, doll, e } = await thrown(shot);
       for (const [k, body] of doll.bodies.entries()) {
         const at = offset(k, e.quat, _r).add(e.pos);
         const was = body.translation();
-        expect(_p.set(was.x, was.y, was.z).distanceTo(at), `${shot.name}: part ${k} is ${_p.distanceTo(at).toFixed(4)} m from the dive's layout`).toBeLessThan(POSE_TOLERANCE);
-        const turned = new THREE.Quaternion().copy(e.quat);
-        if (ARM(k)) turned.multiply(ARM_OVER);
+        expect(_p.set(was.x, was.y, was.z).distanceTo(at), `${shot.name}: part ${k} is ${_p.distanceTo(at).toFixed(4)} m from the seated layout`).toBeLessThan(POSE_TOLERANCE);
+        const turned = new THREE.Quaternion().copy(e.quat).multiply(_turn.setFromAxisAngle(AXIS_X, SEATED[k]!));
         const r = body.rotation();
         const sign = turned.dot(_q.set(r.x, r.y, r.z, r.w)) < 0 ? -1 : 1;
         const off = Math.max(Math.abs(turned.x - sign * r.x), Math.abs(turned.y - sign * r.y), Math.abs(turned.z - sign * r.z), Math.abs(turned.w - sign * r.w));
-        expect(off, `${shot.name}: part ${k} is turned ${off.toFixed(5)} off the dive's layout`).toBeLessThan(POSE_TOLERANCE);
+        expect(off, `${shot.name}: part ${k} is turned ${off.toFixed(5)} off the seated layout`).toBeLessThan(POSE_TOLERANCE);
       }
       sys.dispose();
     }

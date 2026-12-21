@@ -96,6 +96,7 @@ export abstract class RagdollThrower extends RagdollStepper {
     const t = this.ejectThrow(e, cars, false, NO_RELEASE_SCALE);
     // A walker's joints are the ones `attach` sets, not a thrown driver's loosened and braced ones.
     t.loose = false;
+    t.seated = false;
     t.walks = true;
     const placed = this.spawn(t, WALKER_SLOT, Infinity);
     if (placed < 0) return placed;

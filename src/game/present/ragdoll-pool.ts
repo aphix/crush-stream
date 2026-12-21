@@ -48,8 +48,12 @@ const _qs = new THREE.Quaternion();
 const X = new THREE.Vector3(1, 0, 0);
 const _near = new THREE.Vector3();
 
+/** A seated driver's upper arms point this far (rad) from hanging, forward and a little low (hands at the wheel's bottom), and his elbows are bent this much: his forearms up from them. */
+const ARM_SEATED = 1.2;
+const ELBOW_SEATED = 0.8;
+
 /** How far (rad, about his lateral axis, growing toward the nose) each part turns from standing when a driver leaves still seated: arms forward at the wheel, thighs forward as far as the hips allow (30 of their 35 degrees), shins and feet folded back under them (the knee's 90 of its 120 degrees). */
-const SEATED_TURN = [0, 0, -Math.PI / 2, -Math.PI / 2, -Math.PI / 2, -Math.PI / 2, -0.5236, 1.0472, -0.5236, 1.0472, 1.0472, 1.0472] as const;
+const SEATED_TURN = [0, 0, -ARM_SEATED, -ARM_SEATED - ELBOW_SEATED, -ARM_SEATED, -ARM_SEATED - ELBOW_SEATED, -0.5236, 1.0472, -0.5236, 1.0472, 1.0472, 1.0472] as const;
 
 /** Part `k`'s centre from the torso's (torso frame, m) with each joint on its way down turned by `SEATED_TURN`: the chain of joints from the torso to `k`, each segment turned by the part it carries. */
 function seatedOffset(k: number, out: THREE.Vector3): THREE.Vector3 {
@@ -407,6 +411,7 @@ export abstract class RagdollPool {
     t.look = dress?.look;
     t.rides = false;
     t.loose = false;
+    t.seated = false;
     t.walks = walks;
     return this.spawn(t, slot, life);
   }
