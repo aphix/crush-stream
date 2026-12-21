@@ -4,7 +4,7 @@ import { activeGround, type Ground } from "../world/ground.ts";
 import type { Track } from "../world/track.ts";
 import { SCENERY_ARM, type SceneryArm } from "../world/constants.ts";
 import type { Placed } from "../world/placements.ts";
-import { EJECT_ROLL, ejectionVelocity, type Ejection } from "../vehicle/ejection.ts";
+import { EJECT_ROLL, SIDE_ROLL, ejectionVelocity, type Ejection } from "../vehicle/ejection.ts";
 import type { DriverLook } from "./driver-look.ts";
 import { VIP_LOOK } from "./dummy-dress.ts";
 import { guardDress, passengerThrow } from "./people.ts";
@@ -13,7 +13,7 @@ import type { PropDraw, PropTrace } from "./ragdoll-props.ts";
 import { NO_RELEASE_SCALE, type ReleaseScale } from "./ragdoll-boxes.ts";
 import type { Shape } from "@dimforge/rapier3d-simd";
 import { BASE_SLOTS, SIGHT_GROUPS, SLOTS, thrownGroups } from "./ragdoll-config.ts";
-import { ARM, blendPose, MASS, PARTS, SHOULDER_Y } from "./ragdoll-body.ts";
+import { blendPose, PARTS } from "./ragdoll-body.ts";
 import { strikeAt } from "./ragdoll-hit.ts";
 import type { Solid } from "./ragdoll-solids.ts";
 import { assertFloorBoxes, type FloorBox } from "./walker-floor.ts";
@@ -21,7 +21,7 @@ import { propColliders } from "../world/placements.ts";
 import { flightsOf, NO_STAIRS, StairField } from "../world/stairs.ts";
 import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { DOLL_CAR, DOLL_FLOATS, DOLL_HEADER, DOLL_LIVE, DOLL_RIDES, DOLL_SETTLED, DOLL_STILL, DOLL_VELOCITY, PROP_FLOATS, packBoxes, type ResultMessage, type RopeEnd, type RopeMessage } from "./ragdoll-wire.ts";
-import { LIFE, STEP_LOG, type Throw, WALKER_SLOT } from "./ragdoll-pool.ts";
+import { LIFE, seatedCom, STEP_LOG, type Throw, WALKER_SLOT } from "./ragdoll-pool.ts";
 import { BODY_HIT_FLOATS, RagdollStepper } from "./ragdoll-step.ts";
 import { STATICS_HALF, WALKER_FOLLOW } from "./ragdoll-ground.ts";
 
@@ -51,11 +51,6 @@ const BODY_AGAIN = 0.5;
 const _meetPoint = new THREE.Vector3();
 const _meetDir = new THREE.Vector3();
 
-/** A thrown driver's centre of mass from his torso, standing, arms raised (`spawn`'s layout, each part at its own mass): his roll turns about it. */
-const RAISED_COM = PARTS.reduce((sum, p, k) => {
-  const y = ARM(k) ? 2 * SHOULDER_Y - p.c[1] : p.c[1];
-  return sum.add(_r.set(p.c[0] - PARTS[0].c[0], y - PARTS[0].c[1], p.c[2] - PARTS[0].c[2]).multiplyScalar(MASS[k]!));
-}, new THREE.Vector3()).divideScalar(MASS.reduce((sum, m) => sum + m, 0));
 
 /** `velocity`'s horizontal speed becomes its whole speed, aimed `elevation` rad above its horizontal heading (a standing-still release stays still). */
 function turnToElevation(velocity: THREE.Vector3, elevation: number): void {
@@ -125,17 +120,18 @@ export abstract class RagdollThrower extends RagdollStepper {
     const flight = t.v.length();
     if (flight > 0) {
       // Head first he rolls about his line of flight; leaving side-on, about his own long axis (a log roll, not a cartwheel).
-      if (e.exit === "windshield") _roll.copy(t.v).divideScalar(flight);
-      else _roll.set(0, 1, 0).applyQuaternion(t.q);
-      t.w.add(_roll.multiplyScalar(EJECT_ROLL));
+      if (e.exit === "windshield") _roll.copy(t.v).multiplyScalar(EJECT_ROLL / flight);
+      else _roll.set(0, SIDE_ROLL, 0).applyQuaternion(t.q);
+      t.w.add(_roll);
       // About his centre of mass, not the torso point he is placed by: the roll moves none of him along.
-      t.v.sub(_roll.cross(_com.copy(RAISED_COM).applyQuaternion(t.q)));
+      t.v.sub(_roll.cross(seatedCom(_com).applyQuaternion(t.q)));
     }
     t.car = e.car;
     t.age = 0;
     t.cop = this.uniformOn(e.car, e.cop);
     t.rides = rides;
     t.loose = true;
+    t.seated = true;
     t.walks = false;
     this.driverThrows[e.car] = { ...t, p: t.p.clone(), q: t.q.clone(), v: t.v.clone(), w: t.w.clone() };
     this.onExit(_c, _cq, car.velocity);

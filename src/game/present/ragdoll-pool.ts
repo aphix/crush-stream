@@ -23,7 +23,7 @@ import { RagdollRemote, type PostTraffic } from "./ragdoll-remote.ts";
 import { Ropes } from "./ragdoll-ropes.ts";
 import { ROPE_FLOATS } from "./ragdoll-wire.ts";
 import { RideAlong } from "./ragdoll-ride.ts";
-import { AIR_ANGULAR, AIR_LINEAR, ARM, blendPose, type Doll, type GroundPatch, JOINTS, limp, PARTS, partDensity, readPose, SHOULDER_Y } from "./ragdoll-body.ts";
+import { AIR_ANGULAR, AIR_LINEAR, ARM, MASS, blendPose, type Doll, type GroundPatch, JOINTS, limp, PARTS, partDensity, readPose, SHOULDER_Y } from "./ragdoll-body.ts";
 import { brace, joinUp, loosen } from "./ragdoll-joints.ts";
 import { Walker } from "./ragdoll-walker.ts";
 import { Untangle } from "./ragdoll-untangle.ts";
@@ -44,7 +44,44 @@ const _r = new THREE.Vector3();
 const _v = { x: 0, y: 0, z: 0 };
 const Y = new THREE.Vector3(0, 1, 0);
 const _w = new THREE.Vector3();
+const _qs = new THREE.Quaternion();
+const X = new THREE.Vector3(1, 0, 0);
 const _near = new THREE.Vector3();
+
+/** How far (rad, about his lateral axis, growing toward the nose) each part turns from standing when a driver leaves still seated: arms forward at the wheel, thighs forward as far as the hips allow (30 of their 35 degrees), shins and feet folded back under them (the knee's 90 of its 120 degrees). */
+const SEATED_TURN = [0, 0, -Math.PI / 2, -Math.PI / 2, -Math.PI / 2, -Math.PI / 2, -0.5236, 1.0472, -0.5236, 1.0472, 1.0472, 1.0472] as const;
+
+/** Part `k`'s centre from the torso's (torso frame, m) with each joint on its way down turned by `SEATED_TURN`: the chain of joints from the torso to `k`, each segment turned by the part it carries. */
+function seatedOffset(k: number, out: THREE.Vector3): THREE.Vector3 {
+  if (k === 0) return out.set(0, 0, 0);
+  const chain: number[] = [];
+  for (let part = k; part !== 0; ) {
+    const j = JOINTS.findIndex((joint) => joint[1] === part);
+    chain.unshift(j);
+    part = JOINTS[j]![0];
+  }
+  const t0 = PARTS[0]!.c;
+  out.set(JOINTS[chain[0]!]![2] - t0[0], JOINTS[chain[0]!]![3] - t0[1], JOINTS[chain[0]!]![4] - t0[2]);
+  for (let i = 0; i < chain.length; i++) {
+    const here = JOINTS[chain[i]!]!;
+    const next = chain[i + 1];
+    const to = next === undefined ? PARTS[k]!.c : [JOINTS[next]![2], JOINTS[next]![3], JOINTS[next]![4]];
+    _s.set(to[0]! - here[2], to[1]! - here[3], to[2]! - here[4]).applyQuaternion(_qs.setFromAxisAngle(X, SEATED_TURN[here[1]]!));
+    out.add(_s);
+  }
+  return out;
+}
+
+/** His centre of mass from the torso's (torso frame, m) as he leaves seated. */
+export function seatedCom(out: THREE.Vector3): THREE.Vector3 {
+  out.set(0, 0, 0);
+  let mass = 0;
+  for (let k = 0; k < PARTS.length; k++) {
+    out.addScaledVector(seatedOffset(k, _near), MASS[k]!);
+    mass += MASS[k]!;
+  }
+  return out.divideScalar(mass);
+}
 
 /** Seconds a dummy lies about before it goes. */
 export const LIFE = 10;
@@ -61,7 +98,7 @@ export const ITERATIONS = 4;
 /** Rapier's internal solver passes per iteration (default 1): at the first touch of a 29 m/s throw one pass rose energy 75–325 J in a frame at 1/120 and 26–30 J (1 of 5 runs) at 1/480 and 1/960; two at most 0.6 J over 60 runs (60/144/240 Hz). */
 export const INTERNAL_PASSES = 2;
 /** A throw, placed: car (-1: none, `place`; else the one he ignores for `GRACE` s), torso point and orientation, linear and angular velocity (world), sim seconds waiting, a police driver, whether the ride-along may frame him, whether his purse flies too (unset: when his look is a woman's), arms hanging (a figure thrown standing) instead of raised, a look of his own (unset: his car's driver's), whether his limbs leave loose (`limp`: a driver thrown out of a car), and whether he is a walker (`startWalker`: he takes the ground patch another walker near him stands on, and is given another as he walks off it). */
-export type Throw = { car: number; p: THREE.Vector3; q: THREE.Quaternion; v: THREE.Vector3; w: THREE.Vector3; age: number; cop: boolean; rides: boolean; purse?: boolean; armsDown?: boolean; look?: DriverLook; loose?: boolean; life?: number; walks?: boolean };
+export type Throw = { car: number; p: THREE.Vector3; q: THREE.Quaternion; v: THREE.Vector3; w: THREE.Vector3; age: number; cop: boolean; rides: boolean; purse?: boolean; armsDown?: boolean; look?: DriverLook; loose?: boolean; seated?: boolean; life?: number; walks?: boolean };
 
 /** What a dummy sent to the worker looks like, applied (`mesh.dress`, `spray`, `Purses.paint`) once the worker says which slot he took. */
 type Dressing = { cop: boolean; look: DriverLook; spray: SprayBitmap | null; purse: boolean; car: number; seed: number };
@@ -451,13 +488,16 @@ export abstract class RagdollPool {
       const c = PARTS[k]!.c;
       // A raised arm is the hanging one turned over about its shoulder.
       const y = ARM(k) && !t.armsDown ? 2 * SHOULDER_Y - c[1] : c[1];
-      _r.set(c[0] - t0[0], y - t0[1], c[2] - t0[2]).applyQuaternion(t.q);
+      if (t.seated) seatedOffset(k, _r);
+      else _r.set(c[0] - t0[0], y - t0[1], c[2] - t0[2]);
+      _r.applyQuaternion(t.q);
       _v.x = t.p.x + _r.x;
       _v.y = t.p.y + _r.y;
       _v.z = t.p.z + _r.z;
       b.setTranslation(_v, false);
       _qx.copy(t.q);
-      if (ARM(k) && !t.armsDown) _qx.multiply(_arm);
+      if (t.seated) _qx.multiply(_qs.setFromAxisAngle(X, SEATED_TURN[k]!));
+      else if (ARM(k) && !t.armsDown) _qx.multiply(_arm);
       b.setRotation(_qx, false);
       // Rigid motion: v + ω × r.
       _s.copy(t.w).cross(_r);

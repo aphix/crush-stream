@@ -5,6 +5,8 @@ import type { VehicleClassId } from "../vehicle/vehicle-classes.ts";
 import { loadedRagdolls } from "./ragdoll-throws.test-util.ts";
 import { STEP } from "./ragdoll-config.ts";
 import type { Doll } from "./ragdoll-body.ts";
+import type { DeformableCar } from "../vehicle/car.ts";
+import type { Ejection } from "../vehicle/ejection.ts";
 
 /** How long (sim s) the dummy is watched after the throw. */
 const WATCH_S = 0.6;
@@ -21,6 +23,7 @@ export type Clearance = {
 };
 
 const BARRIER = new THREE.Group();
+const DEG = 180 / Math.PI;
 
 /** Throws the driver of a parked car of class `cls` hit as `hit` says into a ragdoll world and reads him against the car's proxy; null when nobody is thrown. */
 export async function clearanceOf(hit: HitFrom, cls: VehicleClassId): Promise<Clearance | null> {
@@ -63,4 +66,33 @@ export async function clearanceOf(hit: HitFrom, cls: VehicleClassId): Promise<Cl
     WATCH_S,
   );
   return thrown === null ? null : out;
+}
+
+/** His start as the ragdoll world has it, on the car alone (nothing else hits him): the thigh's and shin's bend from the part above (deg), and the torso's tilt from upright (deg) 0.1 s after the throw. */
+export type Seating = { hip: number; knee: number; tilt: number };
+
+const _a = new THREE.Quaternion();
+const _b = new THREE.Quaternion();
+const TILT_AT_S = 0.1;
+
+/** Throws the driver of a parked car hit as `hit` says into a ragdoll world with the car held still, and reads how he sits at launch and how far he has tipped by `TILT_AT_S`; null when nobody is thrown. */
+export async function seatingOf(hit: HitFrom, cls: VehicleClassId): Promise<Seating | null> {
+  const sys = await loadedRagdolls();
+  let held: { car: DeformableCar; e: Ejection } | null = null;
+  stage(hit, cls, { thrown: (cars, e) => { held = { car: cars[0]!, e }; } });
+  if (held === null) return null;
+  const { car, e } = held as { car: DeformableCar; e: Ejection };
+  car.velocity.set(0, 0, 0);
+  sys.launch(e, [car]);
+  const doll: Doll = sys["dolls"].find((d: Doll) => d.live)!;
+  const bend = (parent: number, child: number): number => {
+    const p = doll.bodies[parent]!.rotation();
+    const c = doll.bodies[child]!.rotation();
+    return _a.set(p.x, p.y, p.z, p.w).invert().multiply(_b.set(c.x, c.y, c.z, c.w)).angleTo(_b.identity()) * DEG;
+  };
+  const out: Seating = { hip: bend(0, 6), knee: bend(6, 7), tilt: NaN };
+  for (let f = 0; f < Math.round(TILT_AT_S / STEP); f++) sys["world"]!.step();
+  const q = doll.bodies[0]!.rotation();
+  out.tilt = Math.acos(Math.min(1, new THREE.Vector3(0, 1, 0).applyQuaternion(_a.set(q.x, q.y, q.z, q.w)).y)) * DEG;
+  return out;
 }

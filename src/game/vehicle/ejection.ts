@@ -77,15 +77,14 @@ const THROW_UP = 3.5;
 const TUMBLE = 3;
 /** Roll (rad/s) every thrown driver leaves with about his line of flight (presentation, `RagdollSystem.launch`): 240° or more of it before the range throw's first touch, his limbs dropping as he turns (owner: a barrel roll he can see in the slow-mo). */
 export const EJECT_ROLL = 16;
-/** Head centre above the torso's, once he leans out (m): the dummy's `PARTS` head 0.52 m over the torso. */
-const HEAD_UP = 0.52;
-/** The long axis stands this far from upright (80 degrees) toward where his head leads, so his legs trail above the lower box. */
-const LEAN_SIN = 0.984807753012208;
-const LEAN_COS = 0.17364817766693033;
-/** A side-on exit starts this far (m) out along the way: past the door's sill, so none of him starts inside the body (measured on the sedan and pickup). */
-const SIDE_OUT = 0.3;
-/** ...and this far (m) above the pane's middle, over the sill's leaves. */
-const SIDE_RAISE = 0.3;
+/** The roll (rad/s) a driver leaving through a door has about his own upright axis: a slow turn, not a barrel roll, since he leaves seated. */
+export const SIDE_ROLL = 4;
+/** He leaves still seated, tipped toward the way out by this much (rad): a door's 17 degrees, plus 3.4 more as the way turns toward the nose (a windshield's 20.6), so the somersault and the physics do the rest. */
+const LEAN_DOOR = 0.3;
+const LEAN_EXTRA = 0.06;
+/** His torso's centre (m) behind the pane plane, and its height above the car's origin: seated against the door or behind the windshield. */
+const SEAT_IN = 0.15;
+const SEAT_Y = 1.35;
 const Y = new THREE.Vector3(0, 1, 0);
 
 /**
@@ -135,17 +134,12 @@ export function ejectionVelocity(e: Ejection, out: THREE.Vector3): THREE.Vector3
 }
 
 const _qx = new THREE.Quaternion();
-const _basis = new THREE.Matrix4();
 const _ex = new THREE.Vector3();
-const _ey = new THREE.Vector3();
-const _ez = new THREE.Vector3();
 const _way = new THREE.Vector3();
 const _normal = new THREE.Vector3();
-const FORWARD = new THREE.Vector3(0, 0, 1);
 const _inv = new THREE.Quaternion();
 const _out = new THREE.Vector3();
 const _p = new THREE.Vector3();
-const _up = new THREE.Vector3();
 const _v = new THREE.Vector3();
 const _n = new THREE.Vector3();
 const _hit = new THREE.Vector3();
@@ -168,17 +162,10 @@ function wayOut(inwardX: number, inwardZ: number, normal: THREE.Vector3, out: TH
   return flat === 0 ? out.copy(normal) : out.set(-inwardX / flat, 0, -inwardZ / flat);
 }
 
-/**
- * His torso's orientation in the car's frame for leaving along level `way`: `forward` (0 side-on, 1 head first) turns his long axis from the
- * car's length to the way out, and his chest from up to down. Head first it is the windshield's lean, chest down.
- */
+/** His torso's orientation in the car's frame for leaving along level `way`: upright and facing the nose, the head tipped toward the way out by `LEAN_DOOR` (more as `forward` grows). */
 function leavingPose(way: THREE.Vector3, forward: number, out: THREE.Quaternion): THREE.Quaternion {
-  const level = _ex.copy(FORWARD).multiplyScalar(1 - forward).addScaledVector(way, forward).normalize();
-  _ey.copy(level).multiplyScalar(LEAN_SIN).addScaledVector(Y, LEAN_COS);
-  _ez.copy(level).multiplyScalar(LEAN_COS).addScaledVector(Y, -LEAN_SIN).multiplyScalar(forward).addScaledVector(Y, 1 - forward);
-  _ez.addScaledVector(_ey, -_ez.dot(_ey)).normalize();
-  _ex.crossVectors(_ey, _ez);
-  return out.setFromRotationMatrix(_basis.makeBasis(_ex, _ey, _ez));
+  _ex.crossVectors(Y, way);
+  return out.setFromAxisAngle(_ex.normalize(), LEAN_DOOR + LEAN_EXTRA * forward * forward);
 }
 
 /** Car `i`'s driver leaving through `exit`, as the sim has the car now, with his seat's motion at the hit: the car's centre velocity `v` and turn rate `w` (world) then. */
@@ -198,14 +185,11 @@ function launch(car: DeformableCar, i: number, exit: ExitPane, v: THREE.Vector3,
   _out.copy(_way).applyQuaternion(g.quaternion);
   e.dir.copy(_out);
   f32(e.dir);
-  // Car-local: on the pane's height (a windshield's on the driver's side, `DRIVER_SIDE`), his head to the opening for a head-first
-  // exit and his torso in it, a little inside, for a side-on one, so he leaves clear of the bonnet or door below and the roof above.
+  // Car-local: seated, his torso's centre just inside the pane's plane (a windshield's on the driver's side, `DRIVER_SIDE`) at `SEAT_Y`.
   car.glassWorld(exit, _p).sub(g.position).applyQuaternion(_inv.copy(g.quaternion).invert());
-  const paneY = _p.y;
   if (side === 0) _p.x += DRIVER_SIDE * 0.25;
-  const sideOn = 1 - forward * forward;
-  _p.addScaledVector(_up.set(0, 1, 0).applyQuaternion(_qx), -HEAD_UP * forward).addScaledVector(_way, SIDE_OUT * sideOn);
-  _p.y = paneY + SIDE_RAISE * sideOn;
+  _p.addScaledVector(_normal, -SEAT_IN);
+  _p.y = SEAT_Y;
   e.local.copy(_p);
   f32(e.local);
   e.pos.copy(_p).applyQuaternion(g.quaternion).add(g.position);
