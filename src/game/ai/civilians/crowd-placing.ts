@@ -41,7 +41,7 @@ export class CrowdPlacing {
       poses.onSpur[resident] = 0;
       this.laneWalking[resident] = 0;
       if (ints[intBase + RESIDENT_INT.species] !== SPECIES.person) {
-        placeAnimal(state, resident, seconds, pose, poses, separation);
+        this.laneWalking[resident] = placeAnimal(state, resident, seconds, pose, poses, separation, stoops) ? 1 : 0;
         continue;
       }
       activityReader(state, resident, seconds, reading);
