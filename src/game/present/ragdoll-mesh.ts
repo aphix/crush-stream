@@ -3,7 +3,7 @@ import { JEANS, type DriverLook } from "./driver-look.ts";
 import { PARTS } from "./ragdoll-body.ts";
 import { applySpray, BARE_SPRAY, sprayUniforms, type SprayBitmap } from "./spray.ts";
 import { PERSON_SPRAY } from "../match/look-data.ts";
-import { BODY_REACH_M, BONES_ATTRIBUTE, BUILD, FLAGS_AT, isDrawn, KINDS_ATTRIBUTE, ORBS_AT, PALETTE_AT, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, skinPoint } from "./dummy-rig.ts";
+import { BODY_REACH_M, BONES_ATTRIBUTE, BUILD, CUTS_AT, FLAGS_AT, isDrawn, KINDS_ATTRIBUTE, ORBS_AT, PALETTE_AT, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, skinPoint } from "./dummy-rig.ts";
 import { dressRow } from "./dummy-dress.ts";
 import { BustSprings } from "./dummy-jiggle.ts";
 import { applyDolls } from "./dummy-shader.ts";
@@ -40,6 +40,9 @@ function floatsOf(geometry: THREE.BufferGeometry, name: string, size: number): F
   if (!(attribute instanceof THREE.BufferAttribute) || !(attribute.array instanceof Float32Array) || attribute.normalized || attribute.itemSize !== size) throw new Error(`dummy attribute ${name}: not a plain float attribute of ${size}`);
   return attribute.array;
 }
+
+/** Seat tables made so far, by the build, hang and cuts a slot is dressed with: a slot dressed alike copies one instead of walking every vertex again. */
+const SEAT_TABLES = new Map<string, Float32Array>();
 
 /** Room (m) the reach test leaves for the float32 points the triangles are tested on. */
 const PICK_SLACK = 1e-3;
@@ -317,7 +320,16 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
 
   private makeSeatTable(s: number): void {
     if (this.seatMade[s] === 1) return;
-    seatTableOf(this.geometry, this.rows.subarray(s * ROW_TEXELS * 4, (s + 1) * ROW_TEXELS * 4), this.seatTables.subarray(s * SEAT_TABLE_SIZE, (s + 1) * SEAT_TABLE_SIZE));
+    const at = s * ROW_TEXELS * 4;
+    // The table follows the build, the outfit's hang and its cuts only (not colours): one a distinct look, copied to each slot that dresses so.
+    const key = `${this.rows[at + FLAGS_AT * 4]}|${this.rows[at + FLAGS_AT * 4 + 2]}|${this.rows[at + FLAGS_AT * 4 + 3]}|${this.rows[at + CUTS_AT * 4]}|${this.rows[at + CUTS_AT * 4 + 1]}`;
+    let table = SEAT_TABLES.get(key);
+    if (table === undefined) {
+      table = new Float32Array(SEAT_TABLE_SIZE);
+      seatTableOf(this.geometry, this.rows, at, table, 0);
+      SEAT_TABLES.set(key, table);
+    }
+    this.seatTables.set(table, s * SEAT_TABLE_SIZE);
     this.seatMade[s] = 1;
   }
 

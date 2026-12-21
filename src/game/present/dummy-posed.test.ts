@@ -9,7 +9,7 @@ import { COP_LOOK, VIP_LOOK } from "./dummy-dress.ts";
 import { footBreaks, footReadings, JOINT_NAMES, poseCensus, stoopSurface, surfaceContact } from "./dummy-posed-census.test-util.ts";
 import { ACTIVITY, ACTIVITY_SECONDS } from "../ai/civilians/civilian-activity.ts";
 import { STOOP_SEAT_HEIGHT } from "../world/openworld/interior-kinds.ts";
-import { figureAs, figureIn, posedOf, stoopUnderSitter, type Figure, type PoseName } from "./dummy-posed.test-util.ts";
+import { figureAs, figureIn, posedOf, STOOP_SEAT_ROOT, stoopUnderSitter, type Figure, type PoseName } from "./dummy-posed.test-util.ts";
 
 const TEE: DriverLook = { woman: false, shirt: 0xc0392b, pants: 0x333840, hair: 0x3a2618, hat: null, mustache: false };
 const SUIT: DriverLook = { ...TEE, outfit: OUTFIT.SUIT };
@@ -158,7 +158,7 @@ describe("given a man, a woman and a policeman sat on a stoop's third step", () 
 describe("given a man sitting down on a stoop's third step and getting up from it", () => {
   const SOLE_MM = 25;
   const POP_MM = 30;
-  const onStoop = { surface: STOOP_SEAT_HEIGHT, stoops: stoopUnderSitter() };
+  const onStoop = { ...STOOP_SEAT_ROOT, stoops: stoopUnderSitter() };
   const feetAt = (activity: number, clock: number) => {
     const rest = posedOf(figureIn("rest", false, TEE));
     const figure = figureAs({ ...onStoop, activity, clock, left: 1 }, false, TEE);
@@ -197,7 +197,7 @@ describe("given every build and outfit sat on a stoop's third step", () => {
   const ABOVE_MM = 15;
   const SOLE_AND_SKIN_MM = 30;
   const TRANSITION_SUNK_MM = 40;
-  const onStoop = { surface: STOOP_SEAT_HEIGHT, stoops: stoopUnderSitter() };
+  const onStoop = { ...STOOP_SEAT_ROOT, stoops: stoopUnderSitter() };
   const looks = [
     ["man", false, TEE],
     ["long sleeve", false, { ...TEE, outfit: OUTFIT.LONG_SLEEVE }],

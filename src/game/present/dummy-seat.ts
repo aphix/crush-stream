@@ -8,8 +8,14 @@ const POSITION = "position";
 const VEC4 = 4;
 const XYZ = 3;
 const TORSO_BONE = 0;
-const SEAT_BONES: readonly number[] = [TORSO_BONE, 6, 8];
-const SWUNG_BONES: readonly number[] = [6, 7, 8, 9];
+const FIRST_SWUNG_BONE = 6;
+const LAST_SWUNG_BONE = 9;
+const LEFT_THIGH_BONE = 6;
+const RIGHT_THIGH_BONE = 8;
+/** Whether bone `bone` is one the seat is made of: the torso or a thigh. */
+const isSeatBone = (bone: number): boolean => bone === TORSO_BONE || bone === LEFT_THIGH_BONE || bone === RIGHT_THIGH_BONE;
+/** Whether bone `bone` swings with the thigh: the thighs and shins. */
+const isSwungBone = (bone: number): boolean => bone >= FIRST_SWUNG_BONE && bone <= LAST_SWUNG_BONE;
 /** The thigh swings (rad, negative forward) a seat table samples: from nearly level and tilted up to well down, this far apart. */
 const SWING_FIRST = -2.4;
 const SWING_STEP = 0.08;
@@ -41,8 +47,8 @@ const floats = (geometry: THREE.BufferGeometry, name: string): Float32Array => (
  * its share on the torso pitched `pitch` carry it (the shin swings with the thigh); the table keeps the lowest landing below the hip, and the farthest behind the hip among the landings within a riser's
  * height of that bottom. Walks every vertex twice over the grid: made once per dressing, when a stoop sitter first asks.
  */
-export function seatTableOf(geometry: THREE.BufferGeometry, row: Float32Array, into: Float32Array): void {
-  const flags = row[FLAGS_AT * VEC4]!;
+export function seatTableOf(geometry: THREE.BufferGeometry, rows: Float32Array, rowAt: number, into: Float32Array, intoAt: number): void {
+  const flags = rows[rowAt + FLAGS_AT * VEC4]!;
   const woman = (flags & BUILD.WOMAN) !== 0;
   const portly = !woman && (flags & BUILD.PORTLY) !== 0;
   const shapeName = woman ? SHAPE_WOMAN_ATTRIBUTE : portly ? SHAPE_PORTLY_ATTRIBUTE : POSITION;
@@ -52,15 +58,20 @@ export function seatTableOf(geometry: THREE.BufferGeometry, row: Float32Array, i
   const kinds = floats(geometry, KINDS_ATTRIBUTE);
   const bones = floats(geometry, BONES_ATTRIBUTE);
   const heights = floats(geometry, POSITION);
-  const [torsoHang, legHang] = [row[FLAGS_AT * VEC4 + 2]!, row[FLAGS_AT * VEC4 + 3]!];
-  const [sleeveCut, legCut] = [row[CUTS_AT * VEC4]!, row[CUTS_AT * VEC4 + 1]!];
-  into.fill(0);
+  const torsoHang = rows[rowAt + FLAGS_AT * VEC4 + 2]!;
+  const legHang = rows[rowAt + FLAGS_AT * VEC4 + 3]!;
+  const sleeveCut = rows[rowAt + CUTS_AT * VEC4]!;
+  const legCut = rows[rowAt + CUTS_AT * VEC4 + 1]!;
+  const vertices = shape.length / size;
+  into.fill(0, intoAt, intoAt + SEAT_TABLE_SIZE);
   for (let pass = 0; pass < 2; pass++) {
-    for (let v = 0; v < shape.length / size; v++) {
+    for (let v = 0; v < vertices; v++) {
       if (!isDrawn(kinds[v * VEC4 + 1]!, flags)) continue;
-      const [first, second, share] = [bones[v * VEC4]!, bones[v * VEC4 + 1]!, bones[v * VEC4 + 2]!];
-      if (!SEAT_BONES.includes(share < 0.5 ? first : second)) continue;
-      const swung = (SWUNG_BONES.includes(first) ? 1 - share : 0) + (SWUNG_BONES.includes(second) ? share : 0);
+      const first = bones[v * VEC4]!;
+      const second = bones[v * VEC4 + 1]!;
+      const share = bones[v * VEC4 + 2]!;
+      if (!isSeatBone(share < 0.5 ? first : second)) continue;
+      const swung = (isSwungBone(first) ? 1 - share : 0) + (isSwungBone(second) ? share : 0);
       const role = kinds[v * VEC4]!;
       const y = heights[v * XYZ + 1]!;
       const hangs = v >= BODY_VERTICES ? 0 : role === ROLE.ARM ? torsoHang * (y >= sleeveCut ? 1 : 0) : role === ROLE.LEGS ? legHang * (y >= legCut ? 1 : 0) : torsoHang;
@@ -70,7 +81,7 @@ export function seatTableOf(geometry: THREE.BufferGeometry, row: Float32Array, i
         const heightTorso = dy * pitchCos[pitch]! - dz * pitchSin[pitch]!;
         const forwardTorso = dy * pitchSin[pitch]! + dz * pitchCos[pitch]!;
         for (let swing = 0; swing < SWING_COUNT; swing++) {
-          const at = swing * PITCH_COUNT + pitch;
+          const at = intoAt + swing * PITCH_COUNT + pitch;
           const height = (1 - swung) * heightTorso + swung * (dy * swingCos[swing]! - dz * swingSin[swing]!);
           if (pass === 0) {
             into[at] = Math.max(into[at]!, -height);

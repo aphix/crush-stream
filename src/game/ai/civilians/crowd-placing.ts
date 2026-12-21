@@ -1,5 +1,5 @@
 import type { Stoops } from "../../world/openworld/openworld-stoops.ts";
-import { ACTIVITY, ACTIVITY_OPEN_ENDED } from "./civilian-activity.ts";
+import { ACTIVITY, ACTIVITY_OPEN_ENDED, isSittingOrRising } from "./civilian-activity.ts";
 import type { DoorSpot } from "./civilian-car-door.ts";
 import { DECISION_HZ, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
 import { NOT_A_CIVILIAN, STRIDE_RADIANS_PER_METRE } from "./civilian-crowd-constants.ts";
@@ -102,16 +102,11 @@ export class CrowdPlacing {
   }
 }
 
-/** Whether activity `code` puts a person on a stoop's tread, sits her there or gets her up (off a stoop the lift below finds nothing and leaves her at the street). */
-function sitsOnStoop(code: number): boolean {
-  return code === ACTIVITY.sitDown || code === ACTIVITY.sitSteps || code === ACTIVITY.standUp;
-}
-
 /** Every civilian who walks a stoop's door spur, or sits down on its treads, sits there or gets up from them, stands at the step under her: she leaves her door at the sill's height, goes down to the street, and the reverse coming home; a sitter is at her tread's height from her first frame to her last, so she neither drops into the steps as she sits nor as she rises. */
 export function liftWalkers(stoops: Stoops | null, poses: CrowdPoses, separation: CrowdSeparation): void {
   if (stoops === null) return;
   const { x, z, feetY, shown, onSpur, activity } = poses;
-  for (let resident = 0; resident < separation.capacity; resident++) if (shown[resident] === 1 && (onSpur[resident] === 1 || sitsOnStoop(activity[resident]!))) stoops.liftFeet(x, z, feetY, resident);
+  for (let resident = 0; resident < separation.capacity; resident++) if (shown[resident] === 1 && (onSpur[resident] === 1 || isSittingOrRising(activity[resident]!))) stoops.liftFeet(x, z, feetY, resident);
 }
 
 /** The residents the overlay moved off the spot `separate` drew (the law's suspects, running or led) are kept out of the stoops like the lane's walkers, unless the overlay marked them `onSpur` (the law's walkers, on the graph: lifted, not moved): the rest still stand where `separate` left them and are not touched. */

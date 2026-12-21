@@ -105,6 +105,9 @@ function crowdFigure(cop: boolean, look: DriverLook, over: Partial<ActivityPose>
 /** The stoop a sitter at the origin facing +z sits on: its facade `STOOP_SEAT_OUT` behind her, her seat on its third step, on the door's line. */
 const stoopUnderSitter = once(() => new Stoops([{ x: DOOR.across, z: -STOOP_SEAT_OUT, yaw: -Math.PI / 2, depth: 10, style: "federal", storeys: 3, variant: 0 }]));
 
+/** How the game stands a stoop sitter: her root (`y`) on the tread she sits on (`liftWalkers`), so her seat top is level with it (`surface` is relative to the root). */
+export const STOOP_SEAT_ROOT = { y: STOOP_SEAT_HEIGHT, surface: 0 } as const;
+
 /** The stoop-sitter's stoop, for poses built outside `POSE_NAMES`. */
 export { stoopUnderSitter };
 
@@ -166,8 +169,8 @@ const FIGURES: Record<PoseName, (cop: boolean, look: DriverLook) => Figure> = {
   "hit-head": (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.hit, clock: CLIP_AT_S.hitHead }),
   "hit-arm": (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.hit, clock: CLIP_AT_S.hitArm }),
   recoil: (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.recoil, clock: CLIP_AT_S.recoil }),
-  "stoop-lap": (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.sitSteps, clock: CLIP_AT_S.stoopLap, surface: STOOP_SEAT_HEIGHT, stoops: stoopUnderSitter() }),
-  "stoop-lean": (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.sitSteps, clock: CLIP_AT_S.stoopLean, surface: STOOP_SEAT_HEIGHT, stoops: stoopUnderSitter() }),
+  "stoop-lap": (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.sitSteps, clock: CLIP_AT_S.stoopLap, ...STOOP_SEAT_ROOT, stoops: stoopUnderSitter() }),
+  "stoop-lean": (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.sitSteps, clock: CLIP_AT_S.stoopLean, ...STOOP_SEAT_ROOT, stoops: stoopUnderSitter() }),
   "car-in-step": (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.carIn, clock: CLIP_AT_S.carInStep, surface: CAR_SEAT_HEIGHT }),
   "car-in-duck": (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.carIn, clock: CLIP_AT_S.carInDuck, surface: CAR_SEAT_HEIGHT }),
   "car-in-seat": (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.carIn, clock: CLIP_AT_S.carInSeat, surface: CAR_SEAT_HEIGHT }),

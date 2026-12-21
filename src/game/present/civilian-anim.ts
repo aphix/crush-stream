@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { ACTIVITY, ACTIVITY_SECONDS, type ActivityName } from "../ai/civilians/civilian-activity.ts";
+import { ACTIVITY, ACTIVITY_SECONDS, type ActivityName, isSittingOrRising } from "../ai/civilians/civilian-activity.ts";
 import { CAR_DOOR, carDoorOpennessOf } from "../ai/civilians/civilian-car-door.ts";
 import { ARM, armChannel, CHANNEL, CHANNELS, EXPRESSIVE, LEG, legChannel, MIRROR_CHANNEL, MIRROR_SIGN, sideSign } from "./civilian-anim-channels.ts";
 import { CLIPS, type TrackSpec } from "./civilian-anim-clips.ts";
@@ -206,7 +206,7 @@ const RECOIL_AMPLITUDE = { calm: 0.7, jumpy: 1.3 } as const;
  * frame must allocate nothing, so doubles go through these slots and the functions take indices and objects: the two-bone solve's reach and answer, a door point's height,
  * the door's openness and the reach's weight, and the pace and the amplitude of the person.
  */
-const scratch = new Float64Array(14);
+const scratch = new Float64Array(16);
 const SOLVE_UPPER = 0;
 const SOLVE_LOWER = 1;
 const SOLVE_FORWARD = 2;
@@ -221,6 +221,9 @@ const PACE = 10;
 const AMPLITUDE = 11;
 const SEATED_DEPTH = 12;
 const RISER_SHIFT = 13;
+/** 1 while her seat is a stoop tread whose table the hips follow: her root stands on the tread, so no floor under the hips is added to it. */
+const ON_STOOP_SEAT = 14;
+const SEATED_HIP = 15;
 
 const channels = new Float64Array(CHANNELS);
 const torsoInverse = new THREE.Quaternion();
@@ -412,7 +415,9 @@ function settleOnTread(pose: ActivityPose, sink: PoseSink, at: number): void {
 
 /** Sinks the pelvis onto a seat `pose.surface` high by the `seat` channel's share, her seat hanging `scratch[SEATED_DEPTH]` below her hips. */
 function seatPelvis(pose: ActivityPose): void {
-  const seatedHipY = Math.max(LOWEST_SEATED_HIP_Y, pose.surface + scratch[SEATED_DEPTH]!);
+  scratch[SEATED_HIP] = pose.surface + scratch[SEATED_DEPTH]!;
+  if (scratch[ON_STOOP_SEAT]! === 0) scratch[SEATED_HIP] = Math.max(LOWEST_SEATED_HIP_Y, scratch[SEATED_HIP]!);
+  const seatedHipY = scratch[SEATED_HIP]!;
   channels[CHANNEL.pelvisDrop] = channels[CHANNEL.pelvisDrop]! + channels[CHANNEL.seat]! * Math.max(0, HIP_Y - seatedHipY);
 }
 
@@ -616,11 +621,15 @@ export function poseActivity(sink: PoseSink, slot: number, pose: ActivityPose, s
   fillBase(pose);
   const code = pose.activity;
   if (code < ACTIVITY_CODES && CLIP_TRACK_COUNT[code]! > 0) applyClip(code, pose);
-  const seatAt = sink.seatAt !== undefined && onStoopTread(pose) ? sink.seatAt(slot) : -1;
+  const seatAt = sink.seatAt !== undefined && isSittingOrRising(pose.activity) && onStoopTread(pose) ? sink.seatAt(slot) : -1;
   if (seatAt >= 0) {
     readSeatFor(sink, seatAt, LEVEL_THIGHS);
     scratch[SEATED_DEPTH] = seatQuery[SEAT_DEPTH]!;
-  } else scratch[SEATED_DEPTH] = THIGH_HALF_THICKNESS;
+    scratch[ON_STOOP_SEAT] = 1;
+  } else {
+    scratch[SEATED_DEPTH] = THIGH_HALF_THICKNESS;
+    scratch[ON_STOOP_SEAT] = 0;
+  }
   seatPelvis(pose);
   if (pose.onSpur) plantOnTreads(pose);
   if (pose.gazed) applyGaze(pose);
