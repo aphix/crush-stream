@@ -152,7 +152,7 @@ const HOT = {
   "src/game/present/spatial-pan.ts": ["set", "hear"],
   "src/game/present/paint-scratch.ts": ["frame", "draw", "touch", "sameStroke", "radiusOf", "growRect", "stamp"],
   "src/game/ai/civilians/civilian-leg.ts": ["legPose", "legPositionAt", "waitedWalk", "evadeAlarm", "cornerMiter"],
-  "src/game/world/openworld/openworld-stoops.ts": ["liftFeet", "leadsToDoor", "keepOut"],
+  "src/game/world/openworld/openworld-stoops.ts": ["liftFeet", "leadsToDoor", "keepOut", "keepOn"],
   "src/game/ai/civilians/civilian-crowd.ts": ["step", "separate", "noteContacts", "startBump", "writeActivity", "mayPush", "raisePush", "raiseBearingPush", "advanceBrain", "raiseCrimes", "findHits", "findPunches", "hasLooseBody", "isAnimal"],
   "src/game/ai/civilians/crowd-placing.ts": ["fillPoses", "describe", "liftWalkers", "keepOverlaidOut"],
   "src/game/ai/civilians/crowd-aftermath.ts": ["watchApproach", "raiseDangers", "raiseAmbulanceCalls"],

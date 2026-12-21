@@ -295,6 +295,7 @@ export class CivilianCrowd {
       x[resident] = separation.drawX[resident]!;
       z[resident] = separation.drawZ[resident]!;
       if (this.placing.laneWalking[resident] === 1 && this.stoops !== null) this.stoops.keepOut(x, z, resident);
+      if (this.placing.doorStanding[resident] === 1 && this.stoops !== null) this.stoops.keepOn(x, z, resident);
     }
     this.noteContacts(seconds);
     this.writeActivity(seconds);

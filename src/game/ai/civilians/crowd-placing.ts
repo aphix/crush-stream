@@ -18,12 +18,15 @@ export type DriverDoors = (resident: number, code: number, out: DoorSpot) => boo
 export class CrowdPlacing {
   /** 1 for a resident walking a leg that is not a door's spur: the ones `Stoops.keepOut` moves. */
   readonly laneWalking: Uint8Array;
+  /** 1 for a resident standing at a stoop's door: the ones `Stoops.keepOn` holds on the stone. */
+  readonly doorStanding: Uint8Array;
   private readonly door: DoorSpot = { x: 0, z: 0, yaw: 0, feetY: 0, surfaceY: 0 };
   private readonly pose = new LegPose();
   private readonly reading: ActivityReading = { code: ACTIVITY.none, sinceSeconds: 0, leftSeconds: ACTIVITY_OPEN_ENDED, partner: NOT_A_CIVILIAN, surfaceY: 0, speed: 0, walked: 0, placed: false, fixed: false, onStoop: false, x: 0, z: 0, yaw: 0 };
 
   constructor(capacity: number) {
     this.laneWalking = new Uint8Array(capacity);
+    this.doorStanding = new Uint8Array(capacity);
   }
 
   /** `poses` and the brain spots of `separation` for crowd time `seconds`; `driverDoors`, `stoops` and `activityReader` are the crowd's. */
@@ -40,6 +43,7 @@ export class CrowdPlacing {
       present[resident] = 0;
       poses.onSpur[resident] = 0;
       this.laneWalking[resident] = 0;
+      this.doorStanding[resident] = 0;
       if (ints[intBase + RESIDENT_INT.species] !== SPECIES.person) {
         this.laneWalking[resident] = placeAnimal(state, resident, seconds, pose, poses, separation, stoops) ? 1 : 0;
         continue;
@@ -66,7 +70,11 @@ export class CrowdPlacing {
         yaw[resident] = reading.yaw;
         speed[resident] = reading.speed;
         stride[resident] = reading.walked * STRIDE_RADIANS_PER_METRE;
-        poses.onSpur[resident] = stoops !== null && reading.onStoop ? 1 : 0;
+        if (stoops !== null && reading.onStoop) {
+          const { doorNode } = state.map.places[ints[intBase + RESIDENT_INT.place]!]!;
+          poses.onSpur[resident] = stoops.leadsToDoor(doorNode, doorNode) ? 1 : 0;
+          this.doorStanding[resident] = poses.onSpur[resident] === 1 && !reading.fixed ? 1 : 0;
+        }
       } else {
         const onLeg = ints[intBase + RESIDENT_INT.pathCount]! > 0 && seconds >= ints[intBase + RESIDENT_INT.departTick]! / DECISION_HZ && seconds < ints[intBase + RESIDENT_INT.arriveTick]! / DECISION_HZ;
         if (!onLeg || !legPositionAt(state, resident, seconds, pose)) continue;

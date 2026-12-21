@@ -13,6 +13,10 @@ const STOOP_MIDDLE = STOOP.run / 2;
 const CELL_KEYS = 4096;
 /** A walker on the sidewalk is kept this far (m) beyond a stoop's foot: half a body and the drawn walk's lag. */
 const KEEP_CLEAR = 0.6;
+/** Someone standing at a stoop's door keeps this far (m) in from the stone's side: about half her stance. */
+const EDGE_KEEP = 0.15;
+/** The most (m) a flinch (0.5 m) and a neighbour's push (0.7 m) carry her off her stoop. */
+const KEEP_ON_REACH = 1.2;
 
 /** The cell `column`, `row` as one number. */
 function cellKey(column: number, row: number): number {
@@ -89,6 +93,30 @@ export class Stoops {
       if (out < -DOOR_DEPTH || out >= need) continue;
       xs[at] = x + (need - out) * this.cosYaw[house]!;
       zs[at] = z - (need - out) * this.sinYaw[house]!;
+      return;
+    }
+  }
+
+  /** Someone standing at a stoop's door at (`xs[at]`, `zs[at]`) whom a push or a flinch took past the stone's side or through the house's face is held at that edge: past it she would drop to the street. */
+  keepOn(xs: Float32Array, zs: Float32Array, at: number): void {
+    const x = xs[at]!;
+    const z = zs[at]!;
+    const houses = this.cells.get(cellKey(Math.floor(x / CELL), Math.floor(z / CELL)));
+    if (houses === undefined) return;
+    for (let found = 0; found < houses.length; found++) {
+      const house = houses[found]!;
+      const cos = this.cosYaw[house]!;
+      const sin = this.sinYaw[house]!;
+      const dx = x - this.frontX[house]!;
+      const dz = z - this.frontZ[house]!;
+      const out = dx * cos - dz * sin;
+      const across = dx * sin + dz * cos - DOOR.across;
+      if (Math.abs(across) > STOOP.width / 2 + KEEP_ON_REACH || out < -KEEP_ON_REACH || out > STOOP.run) continue;
+      const side = STOOP.width / 2 - EDGE_KEEP;
+      const back = Math.max(0, out) - out;
+      const over = Math.max(-side, Math.min(side, across)) - across;
+      xs[at] = x + back * cos + over * sin;
+      zs[at] = z - back * sin + over * cos;
       return;
     }
   }
