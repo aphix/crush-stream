@@ -368,9 +368,16 @@ const NEGLIGIBLE_RISE = 1e-4;
  * On a stoop's spur, each leg's ankle (where the walk put it) stands on the tread under it: the stoops give that tread's height, and the leg is solved again to reach the ankle that much higher (or lower)
  * than the walk had it, straight ahead of its hip as before. A leg that cannot reach is left as it was.
  */
-function plantOnTreads(pose: ActivityPose): void {
+function plantOnTreads(pose: ActivityPose, seated = false): void {
   const stoops = pose.stoops;
   if (stoops === null) return;
+  if (seated) {
+    // A sitter is planted only when she sits on a stoop: off one her floor is her own, not y = 0.
+    footX[0] = pose.x;
+    footZ[0] = pose.z;
+    stoops.liftFeet(footX, footZ, footY, 0);
+    if (footY[0] === 0) return;
+  }
   const sine = Math.sin(pose.yaw);
   const cosine = Math.cos(pose.yaw);
   for (let side = 0; side < 2; side++) {
@@ -517,7 +524,7 @@ export function poseActivity(sink: PoseSink, slot: number, pose: ActivityPose, s
   if (pose.onSpur) plantOnTreads(pose);
   if (pose.gazed) applyGaze(pose);
   solveLegs();
-  if (!pose.onSpur && code === ACTIVITY.sitSteps) plantOnTreads(pose);
+  if (!pose.onSpur && channels[CHANNEL.seat]! > NEGLIGIBLE_WEIGHT) plantOnTreads(pose, true);
   reachForDoor(pose);
   solveHands();
   if (!pose.gazed) lookAtPartner(pose);
