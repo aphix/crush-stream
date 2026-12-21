@@ -175,6 +175,7 @@ describe("given a driver's spray, a box projection every surface facing the same
 });
 
 describe("given the dummy's spray depth surface", () => {
+  /** Re-pinned when the men's shoe soles were lifted onto the floor: the surface is built from the body at rest, and the feet stand 16 to 18 mm higher in it. */
   it("when it is made, then its bytes are the ones the unhoisted code made", () => {
     const fnv = (bytes: ArrayLike<number>): number => {
       let h = 2166136261;
@@ -182,6 +183,6 @@ describe("given the dummy's spray depth surface", () => {
       return h;
     };
     const surface = personSpraySurface();
-    expect([fnv(surface.depth), fnv(surface.part)]).toEqual([2465818014, 2944709383]);
+    expect([fnv(surface.depth), fnv(surface.part)]).toEqual([2635651746, 1903253544]);
   });
 });
