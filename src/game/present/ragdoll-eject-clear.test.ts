@@ -54,6 +54,15 @@ describe("given a driver thrown from a parked car hit hard from each direction",
     }
   });
 
+  it("when the player on foot takes over his own throw out of a door, then he starts as seated as any driver: hips bent over 20 degrees, knees over 45", async () => {
+    for (const hit of DOORS) {
+      const s = await seatingOf(hit, "sedan", true);
+      expect(s, `${hit.name}: thrown`).not.toBeNull();
+      expect(s!.hip, `${hit.name}: hip bend (deg)`).toBeGreaterThan(20);
+      expect(s!.knee, `${hit.name}: knee bend (deg)`).toBeGreaterThan(45);
+    }
+  });
+
   it("when a sedan's driver is thrown out of a door, then he starts seated (hips bent over 20 degrees, knees over 45) and is tipped under 45 degrees from upright 0.1 s later", async () => {
     for (const hit of DOORS) {
       const s = await seatingOf(hit, "sedan");
