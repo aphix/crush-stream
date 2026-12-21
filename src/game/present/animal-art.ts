@@ -44,9 +44,12 @@ const PAW_MOVED = 0.002;
 const GROUND_TAU = 0.25;
 /** The body follows its paws' ground over this long a stretch of the walk (m), whatever the frame time: a slow frame covers more ground and so closes more of the gap. */
 const GROUND_REACH = 0.12;
-/** The body follows the paws' ground no further behind than this pitch (rad), and this share of what its legs can bridge between their limits (above, below): so no paw leaves its tread. */
+/** The body follows the paws' ground no further behind than this pitch (rad), and this share of what its legs can bridge between their stretch limits (above, below) in lift; past that a leg stretches to its paw, never leaving it.
+const LIFT_CAP = 0.9; */
 const PITCH_CAP = 0.2;
+/** In lift it follows no further behind than this share of what its legs can bridge between their stretch limits; past that a leg stretches to its paw, never leaving it. */
 const LIFT_CAP = 0.9;
+/** A paw asks the stoops for the tread under it: a riser's ease of a hair (m), so the paw stands on one tread or the other and never between. */
 const PAW_RISER_EASE = 1e-4;
 /** The body aims at the ground read at this many spots over this much (m) of the way ahead of and behind each paw: a riser is climbed over that stretch, not in a frame, while each paw stands on its own tread exactly. */
 const BODY_LOOK = 0.3;
@@ -384,7 +387,7 @@ export class AnimalArt {
     const pitch = was === was ? was + (wantPitch - was) * this.groundEase : wantPitch;
     const lift = was === was ? this.bodyState[at + 1]! + (wantLift - this.bodyState[at + 1]!) * this.groundEase : wantLift;
     this.bodyState[at] = Math.max(exactPitch - PITCH_CAP, Math.min(exactPitch + PITCH_CAP, pitch));
-    this.bodyState[at + 1] = Math.max(exactWantLift - LIFT_CAP * (1 - STRETCH_LEAST) * (shape.leg - PAW_HEIGHT / 2), Math.min(exactWantLift + LIFT_CAP * (STRETCH_MOST - 1) * (shape.leg - PAW_HEIGHT / 2), lift));
+    this.bodyState[at + 1] = Math.max(exactWantLift - LIFT_CAP * (1 - STRETCH_LEAST) * (shape.leg - PAW_HEIGHT), Math.min(exactWantLift + LIFT_CAP * (STRETCH_MOST - 1) * (shape.leg - PAW_HEIGHT), lift));
     LIFT[0] = this.bodyState[at]!;
     LIFT[1] = this.bodyState[at + 1]! + bob;
     // The paws stand where the drawn body plants them, on the ground exactly there.

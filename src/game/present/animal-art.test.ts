@@ -4,8 +4,8 @@ import { SPECIES, SPECIES_SPEED } from "../ai/civilians/civilian-constants.ts";
 import { CAT_COAT, DOWNED_LIFE_SECONDS, LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import { createCrowdPoses, type CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { AnimalArt } from "./animal-art.ts";
-import { ANIMAL_RIG, ANIMAL_SHAPES, animalGeometry, PART, STRETCH_LEAST, STRETCH_MOST } from "./animal-figure.ts";
-import { animalPoint, type AnimalPose, drawnAnimal, drawnSoles, drawnVertices, strideAt } from "./animal-figure.test-util.ts";
+import { ANIMAL_RIG, ANIMAL_SHAPES, animalGeometry, PART } from "./animal-figure.ts";
+import { animalPoint, type AnimalPose, drawnAnimal, drawnSoles, drawnVertices, legGap, strideAt } from "./animal-figure.test-util.ts";
 import { DOOR, STOOP } from "../world/openworld/openworld-facade-solids.ts";
 import { Stoops } from "../world/openworld/openworld-stoops.ts";
 import { Ground, setGround } from "../world/ground.ts";
@@ -176,11 +176,31 @@ function treadAt(x: number, z: number): number {
 afterEach(() => setGround(null));
 
 describe("given a cat and a dog walking over flat ground", () => {
-  it("when they are drawn at eight points of a stride, then each paw's sole is on the ground within a millimetre: no float as the legs swing, no sink", () => {
+  it("when they are drawn at eight points of a stride, then each paw's sole is on the ground within a millimetre and each leg ends on its paw within a millimetre: no float as the legs swing, no sink, no gap", () => {
     for (const species of SPECIES_BOTH) {
       for (let at = 0; at < 8; at++) {
         const figures = drawnAnimal(species, 0, 0, 0.7, { share: at / 8, frames: 2 });
         for (const [paw, sole] of drawnSoles(figures, species).entries()) expect(Math.abs(sole.y), `species ${species}, ${at}/8 of a stride, paw ${paw}: sole's height (m)`).toBeLessThan(MM);
+        expect(legGap(figures, species), `species ${species}, ${at}/8 of a stride: how far a leg ends over its paw (m)`).toBeLessThan(MM);
+      }
+    }
+  });
+});
+
+describe("given a cat and a dog standing, sitting and lying on flat ground", () => {
+  it("when each is drawn, then every leg ends on its paw within a millimetre", () => {
+    setGround(flatGround());
+    for (const species of SPECIES_BOTH) {
+      for (const [name, speed, activityClock] of [["standing", 0.06, 0], ["sitting", 0, 0], ["lying", 0, 60]] as const) {
+        const art = new AnimalArt(1);
+        const poses = streetPoses();
+        poses.look[0] = lookWord(species, 0);
+        poses.shown.fill(0);
+        poses.shown[0] = 1;
+        poses.speed[0] = speed;
+        poses.activityClock[0] = activityClock;
+        for (let frame = 0; frame < SETTLE_FRAMES; frame++) art.update(poses, 0, 0, IN_SIGHT, FRAME_SECONDS);
+        expect(legGap(art.figuresOf(species), species), `species ${species} ${name}: how far a leg ends over its paw (m)`).toBeLessThan(MM);
       }
     }
   });
@@ -262,12 +282,15 @@ function bodyHeight(figures: ReturnType<typeof drawnAnimal>, species: number): n
 const EDGE_CLEAR = 0.02;
 /** Frame rates a sweep is walked at: a desktop's and a slow phone's. */
 const SWEEP_RATES = [60, 30] as const;
+/** How short and how long (shares of its length) a leg may be drawn over a sweep: it stretches to keep its paw while the body follows the steps, a riser at a time. */
+const STRETCH_SWEEP_LOW = 0.2;
+const STRETCH_SWEEP_HIGH = 2.2;
 
 /**
  * An animal of `species` walking from (`fromX`, 0) to (`toX`, 0) over ground whose height is `truth(x, z)` at the species' full walk, a frame of 1 / `hz` s each (so `speed / hz` m of travel): the worst a paw's sole was floating over and sunk into its ground (m), judged at every sample
- * where it was clear of an edge; the most a sole was off both heights either side of an edge it straddled; and the most the body's height moved in one frame. `stoops` and the ground (set by the caller) are what the animal reads.
+ * where it was clear of an edge; the most a sole was off both heights either side of an edge it straddled; and the most the body's height moved in one frame; how far a leg ended over its paw at worst; and the range of the legs' stretch. `stoops` and the ground (set by the caller) are what the animal reads.
  */
-function sweep(species: number, fromX: number, toX: number, truth: (x: number, z: number) => number, stoops: Stoops | null, hz: number): { float: number; sink: number; step: number; judged: number; between: number } {
+function sweep(species: number, fromX: number, toX: number, truth: (x: number, z: number) => number, stoops: Stoops | null, hz: number): { float: number; sink: number; step: number; judged: number; between: number; gap: number; stretchLow: number; stretchHigh: number } {
   const art = new AnimalArt(1);
   art.stoops = stoops;
   const poses = streetPoses();
@@ -281,6 +304,9 @@ function sweep(species: number, fromX: number, toX: number, truth: (x: number, z
   let step = 0;
   let judged = 0;
   let between = 0;
+  let gap = -Infinity;
+  let stretchLow = Infinity;
+  let stretchHigh = 0;
   let was = NaN;
   const stride = SPECIES_SPEED[species]! / hz;
   for (let at = 0; at * stride <= Math.abs(toX - fromX); at++) {
@@ -291,6 +317,11 @@ function sweep(species: number, fromX: number, toX: number, truth: (x: number, z
     poses.stride[0] = strideAt(shape, (at * stride) / shape.stride);
     art.update(poses, 0, 0, IN_SIGHT, 1 / hz);
     const figures = art.figuresOf(species);
+    gap = Math.max(gap, legGap(figures, species));
+    for (const stretch of figures.legStretches.subarray(0, 4)) {
+      stretchLow = Math.min(stretchLow, stretch);
+      stretchHigh = Math.max(stretchHigh, stretch);
+    }
     for (const sole of drawnSoles(figures, species)) {
       const ground = truth(sole.x, sole.z);
       const ahead = truth(sole.x + EDGE_CLEAR, sole.z);
@@ -307,7 +338,7 @@ function sweep(species: number, fromX: number, toX: number, truth: (x: number, z
     if (at > 0) step = Math.max(step, Math.abs(now - was));
     was = now;
   }
-  return { float, sink, step, judged, between };
+  return { float, sink, step, judged, between, gap, stretchLow, stretchHigh };
 }
 
 describe("given a cat and a dog walking up and down a stoop's steps and a kerb at their own walking speed, at 60 and at 30 frames a second", () => {
@@ -327,6 +358,9 @@ describe("given a cat and a dog walking up and down a stoop's steps and a kerb a
           expect(read.float, label + "the highest a sole floated over it (m)").toBeLessThan(30 * MM);
           expect(read.between, label + "how far a sole astride a riser was from both treads (m)").toBeLessThan(10 * MM);
           expect(read.step, label + "the most the body moved in one frame (m)").toBeLessThan(stepBound(species, hz));
+          expect(read.gap, label + "the most a leg ended over its paw (m)").toBeLessThan(5 * MM);
+          expect(read.stretchLow, label + "the shortest a leg was drawn (share of its length)").toBeGreaterThan(STRETCH_SWEEP_LOW);
+          expect(read.stretchHigh, label + "the longest a leg was drawn (share of its length)").toBeLessThan(STRETCH_SWEEP_HIGH);
         }
       }
     }
@@ -344,6 +378,9 @@ describe("given a cat and a dog walking up and down a stoop's steps and a kerb a
           expect(read.float, label + "the highest a sole floated over it (m)").toBeLessThan(30 * MM);
           expect(read.between, label + "how far a sole astride the edge was from both heights (m)").toBeLessThan(10 * MM);
           expect(read.step, label + "the most the body moved in one frame (m)").toBeLessThan(0.06);
+          expect(read.gap, label + "the most a leg ended over its paw (m)").toBeLessThan(5 * MM);
+          expect(read.stretchLow, label + "the shortest a leg was drawn (share of its length)").toBeGreaterThan(STRETCH_SWEEP_LOW);
+          expect(read.stretchHigh, label + "the longest a leg was drawn (share of its length)").toBeLessThan(STRETCH_SWEEP_HIGH);
         }
       }
     }
@@ -351,7 +388,7 @@ describe("given a cat and a dog walking up and down a stoop's steps and a kerb a
 });
 
 describe("given a cat and a dog standing on the street that are drawn, a frame later, on a stoop's second tread", () => {
-  it("when the frame is drawn, then every leg is within its stretch limits, each paw is on its tread within 10 mm, and no leg ends more than 10 cm from its paw: the body has risen with the higher pair, not stayed on the street", () => {
+  it("when the frame is drawn, then each paw is on its tread within 10 mm, each leg ends on its paw within 5 mm and is drawn between 0.05 and 2.5 of its length, and the body stands within 20 cm of the height its paws ask: it has risen with the higher pair, not stayed on the street", () => {
     const stoops = new Stoops([{ x: 0, z: 0, yaw: 0, depth: 10, style: "federal", storeys: 3, variant: 0 }]);
     setGround(flatGround());
     for (const species of SPECIES_BOTH) {
@@ -371,19 +408,15 @@ describe("given a cat and a dog standing on the street that are drawn, a frame l
       art.update(poses, 0, 0, IN_SIGHT, FRAME_SECONDS);
       const figures = art.figuresOf(species);
       for (const [leg, stretch] of Array.from(figures.legStretches.subarray(0, 4)).entries()) {
-        expect(stretch, `species ${species}, leg ${leg}: its stretch`).toBeGreaterThanOrEqual(STRETCH_LEAST - 1e-6);
-        expect(stretch, `species ${species}, leg ${leg}: its stretch`).toBeLessThanOrEqual(STRETCH_MOST + 1e-6);
+        expect(stretch, `species ${species}, leg ${leg}: its stretch`).toBeGreaterThan(0.05);
+        expect(stretch, `species ${species}, leg ${leg}: its stretch`).toBeLessThan(2.5);
       }
       for (const [paw, sole] of drawnSoles(figures, species).entries()) expect(Math.abs(sole.y - treadAt(sole.x, sole.z)), `species ${species}, paw ${paw}: off its tread (m)`).toBeLessThan(10 * MM);
-      const legEnd = [Infinity, Infinity, Infinity, Infinity];
-      const pawTop = [-Infinity, -Infinity, -Infinity, -Infinity];
-      drawnVertices(figures, species, (part, role, _vertex, point) => {
-        if (part < PART.frontLeft) return;
-        const leg = part - PART.frontLeft;
-        if (role === 0) legEnd[leg] = Math.min(legEnd[leg]!, point.y);
-        else if (role === 1) pawTop[leg] = Math.max(pawTop[leg]!, point.y);
-      });
-      for (const [leg, end] of legEnd.entries()) expect(Math.abs(end - pawTop[leg]!), `species ${species}, leg ${leg}: its end from its paw's top (m)`).toBeLessThan(0.1);
+      expect(legGap(figures, species), `species ${species}: how far a leg ends over its paw (m)`).toBeLessThan(5 * MM);
+      const shape = ANIMAL_SHAPES[species]!;
+      const soles = drawnSoles(figures, species);
+      const asked = soles.reduce((sum, sole) => sum + sole.y, 0) / soles.length + shape.leg + shape.bodyHalfHeight;
+      expect(bodyHeight(figures, species) - asked, `species ${species}: how far its body stands from the height its paws ask (m)`).toBeGreaterThan(-0.2);
     }
   });
 });

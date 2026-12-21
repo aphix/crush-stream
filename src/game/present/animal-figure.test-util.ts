@@ -58,13 +58,12 @@ export function animalPoint(x: number, y: number, z: number, part: number, pivot
   };
   out.set(x, y, z);
   if (!paw) return place(out, stretch);
-  // A paw stays flat: its middle is placed as the leg's end is (walking, with its sole on the ground), its corners keep their rest offsets from that middle.
-  const middleY = PAW_HEIGHT / 2;
-  const middleZ = pivotZ + PAW_FORWARD * shape.legHalf;
-  const offsetY = y - middleY;
-  const offsetZ = z - middleZ;
-  const middle = place(new THREE.Vector3(0, middleY, middleZ), stretch);
-  return out.set(x, THREE.MathUtils.lerp(middle.y, target + PAW_HEIGHT / 2, Math.min(1, walk + pose.lie)) + offsetY, middle.z + offsetZ);
+  // Walking, a paw stays flat: its sole on the ground a toe ahead of the leg's end, its corners keeping their rest offsets from its middle. At rest it turns with its leg.
+  const rigid = place(out.set(x, y, z), stretch).clone();
+  const end = place(new THREE.Vector3(0, PAW_HEIGHT, pivotZ), stretch);
+  const offsetY = y - PAW_HEIGHT / 2;
+  const offsetZ = z - (pivotZ + PAW_FORWARD * shape.legHalf);
+  return out.set(x, THREE.MathUtils.lerp(rigid.y, target + PAW_HEIGHT / 2 + offsetY, walk), THREE.MathUtils.lerp(rigid.z, end.z + PAW_FORWARD * shape.legHalf + offsetZ, walk));
 }
 
 /** Every vertex of the figure of `species` as instance 0 of `figures` draws it (the shader's arithmetic, then the instance's matrix): `visit(part, role, vertexIndex, point)`; the point is reused. */
@@ -117,4 +116,44 @@ export function drawnAnimal(species: number, x: number, z: number, yaw: number, 
   art.stoops = options.stoops ?? null;
   for (let frame = 0; frame < (options.frames ?? 60); frame++) art.update(poses, 0, 0, { seen: () => true }, 1 / FRAME_HZ);
   return art.figuresOf(species);
+}
+
+/**
+ * How far (m) the highest of each leg's bottom corners stands above the plane of its paw's top, the most over the four legs, of the figure as instance 0 of `figures` draws it: 0 when every leg ends on its paw, over 0 where one ends in the air
+ * (a leg's lower corners inside the paw, hidden, count nothing).
+ */
+export function legGap(figures: AnimalFigures, species: number): number {
+  const rest = animalGeometry(species).getAttribute("position");
+  const bottoms: THREE.Vector3[][] = [[], [], [], []];
+  const tops: THREE.Vector3[][] = [[], [], [], []];
+  const undersides: THREE.Vector3[][] = [[], [], [], []];
+  drawnVertices(figures, species, (part, role, vertex, point) => {
+    if (part < PART.frontLeft) return;
+    const leg = part - PART.frontLeft;
+    const restY = rest.getY(vertex);
+    if (role === ROLE.coat && Math.abs(restY - PAW_HEIGHT) < 1e-6) bottoms[leg]!.push(point.clone());
+    else if (role === ROLE.accent && Math.abs(restY - PAW_HEIGHT) < 1e-6) tops[leg]!.push(point.clone());
+    else if (role === ROLE.accent && Math.abs(restY) < 1e-6) undersides[leg]!.push(point.clone());
+  });
+  let worst = -Infinity;
+  const normal = new THREE.Vector3();
+  const across = new THREE.Vector3();
+  const centre = new THREE.Vector3();
+  const under = new THREE.Vector3();
+  for (let leg = 0; leg < 4; leg++) {
+    centre.set(0, 0, 0);
+    for (const point of tops[leg]!) centre.add(point);
+    centre.divideScalar(tops[leg]!.length);
+    under.set(0, 0, 0);
+    for (const point of undersides[leg]!) under.add(point);
+    under.divideScalar(undersides[leg]!.length);
+    // The plane's normal: across two of the top face's edges, turned to point away from the underside.
+    const first = tops[leg]![0]!;
+    const far = tops[leg]!.find((point) => point.distanceTo(first) > 1e-6)!;
+    const other = tops[leg]!.find((point) => normal.copy(far).sub(first).cross(across.copy(point).sub(first)).lengthSq() > 1e-12)!;
+    normal.copy(far).sub(first).cross(across.copy(other).sub(first)).normalize();
+    if (normal.dot(across.copy(centre).sub(under)) < 0) normal.negate();
+    for (const point of bottoms[leg]!) worst = Math.max(worst, normal.dot(across.copy(point).sub(centre)));
+  }
+  return worst;
 }

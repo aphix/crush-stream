@@ -44,8 +44,10 @@ export const LIE_FRONT_FOLD = -Math.PI / 2;
 export const LIE_HIND_FOLD = Math.PI / 2;
 /** A paw's height (m): the leg's lowest box, in the accent colour. */
 export const PAW_HEIGHT = 0.03;
+/** A paw's half length, as a share of a leg's half width: short enough that a leg folded to lie down does not dig its paw into the ground (the toe and this reach ±1.1 of it from the leg's axis). */
+const PAW_HALF_LENGTH = 0.85;
 /** A paw's middle lies this share of a leg's half width ahead of the leg (the toe). */
-export const PAW_FORWARD = 0.3;
+export const PAW_FORWARD = 0.25;
 /** A leg is stretched about its top by at most this much (and shrunk to at most this share) to reach the ground under its paw. */
 export const STRETCH_MOST = 1.5;
 export const STRETCH_LEAST = 0.5;
@@ -103,38 +105,49 @@ export function animalBody(shape: AnimalShape, ground: ArrayLike<number>, out: F
   out[STANCE.shift] = shift;
 }
 
-/** Where each paw's middle is to stand (`out[STANCE.reach]`, z in the figure's frame) for the pitch and swing in `out`: where its leg would plant it on level ground, which no ground under it moves. */
+/** Where each paw's middle is to stand (`out[STANCE.reach]`, z in the figure's frame) for the pitch and swing in `out`: where its leg would plant it on level ground, which no ground under it moves. A paw lies flat, its middle a toe ahead of the leg's end. */
 export function animalPlant(shape: AnimalShape, out: Float64Array): void {
   const swing = out[STANCE.swing]!;
   const pitch = out[STANCE.pitch]!;
   const toe = PAW_FORWARD * shape.legHalf;
-  const bone = shape.leg - PAW_HEIGHT / 2;
+  const length = shape.leg - PAW_HEIGHT;
   for (let leg = 0; leg < 4; leg++) {
     const la = leg === 0 || leg === 3 ? swing : -swing;
-    out[STANCE.reach + leg] = (leg < 2 ? shape.legZ : -shape.legZ) * Math.cos(pitch) - bone * Math.sin(la) + toe * Math.cos(la);
+    out[STANCE.reach + leg] = (leg < 2 ? shape.legZ : -shape.legZ) * Math.cos(pitch) - length * Math.sin(la) + toe;
   }
 }
 
+/** How many times the end of a leg's tilt is solved: its corner that rides highest sets where the end must come to. */
+const LEG_END_PASSES = 3;
+
 /**
- * Each leg's stretch and angle, for the pitch and lift in `out` and its paws to stand where `animalPlant` put them on `ground`: a rod from the hip to the paw (the leg's length is the distance, held to
- * `STRETCH_LEAST` to `STRETCH_MOST` of its own; a leg past its limit hangs short of its ground, or in it). The angle is the leg's own turn about its top, before the body's pitch.
+ * Each leg's stretch and angle, for the pitch and lift in `out` and its paws to stand where `animalPlant` put them on `ground`: a rod from the hip to the leg's end, which comes to the paw's top (the leg's highest bottom
+ * corner, `legHalf` either side of its end across the tilt, meets the paw's top plane) a toe behind the paw's middle, so a leg always ends on its paw. The stretch is whatever that takes: no leg is left short of its paw (the body is
+ * set so none is far from its own length, `animalBody`). The angle is the leg's own turn about its top, before the body's pitch. `actual` is where each paw's middle then is.
  */
 export function animalLegs(shape: AnimalShape, ground: ArrayLike<number>, out: Float64Array): void {
   const walk = out[STANCE.walk]!;
   const pitch = out[STANCE.pitch]!;
   const shift = out[STANCE.shift]!;
   const toe = PAW_FORWARD * shape.legHalf;
-  const bone = shape.leg - PAW_HEIGHT / 2;
+  const length = shape.leg - PAW_HEIGHT;
   for (let leg = 0; leg < 4; leg++) {
     const pivotZ = leg < 2 ? shape.legZ : -shape.legZ;
-    const toY = ground[leg]! + PAW_HEIGHT / 2 - (shape.leg - pivotZ * Math.sin(pitch) + shift);
-    const toZ = out[STANCE.reach + leg]! - pivotZ * Math.cos(pitch);
-    const length = Math.max(STRETCH_LEAST * bone, Math.min(STRETCH_MOST * bone, Math.sqrt(Math.max(toY * toY + toZ * toZ - toe * toe, 1e-6))));
-    out[STANCE.stretch + leg] = 1 + (length / bone - 1) * walk;
-    const angle = (Math.atan2(toZ, toY) - Math.atan2(toe, -length) - pitch) * walk;
+    const hipY = shape.leg - pivotZ * Math.sin(pitch) + shift;
+    const hipZ = pivotZ * Math.cos(pitch);
+    const endZ = out[STANCE.reach + leg]! - toe;
+    let turn = pitch;
+    let size = length;
+    for (let pass = 0; pass < LEG_END_PASSES; pass++) {
+      const endY = ground[leg]! + PAW_HEIGHT - shape.legHalf * Math.abs(Math.sin(turn));
+      size = Math.max(Math.sqrt((endY - hipY) * (endY - hipY) + (endZ - hipZ) * (endZ - hipZ)), 1e-3);
+      turn = Math.atan2(hipZ - endZ, hipY - endY);
+    }
+    const stretch = 1 + (size / length - 1) * walk;
+    const angle = (turn - pitch) * walk;
+    out[STANCE.stretch + leg] = stretch;
     out[STANCE.angle + leg] = angle;
-    const dy = -bone * out[STANCE.stretch + leg]!;
-    out[STANCE.actual + leg] = (dy * Math.cos(angle) - toe * Math.sin(angle)) * Math.sin(pitch) + (pivotZ + dy * Math.sin(angle) + toe * Math.cos(angle)) * Math.cos(pitch);
+    out[STANCE.actual + leg] = hipZ - length * stretch * Math.sin(angle + pitch) + toe;
   }
 }
 
@@ -218,7 +231,7 @@ function addLegs(into: Buffers, shape: AnimalShape): void {
     const pivot = { part, pivotY: shape.leg, pivotZ: z };
     const upper = shape.leg - PAW_HEIGHT;
     addBox(into, { x, y: PAW_HEIGHT + upper / 2, z, hx: shape.legHalf, hy: upper / 2, hz: shape.legHalf, topScale: end < 0 ? HIND_FLARE : FRONT_FLARE, role: ROLE.coat, ...pivot });
-    addBox(into, { x, y: PAW_HEIGHT / 2, z: z + shape.legHalf * PAW_FORWARD, hx: shape.legHalf * 1.1, hy: PAW_HEIGHT / 2, hz: shape.legHalf * 1.3, role: ROLE.accent, ...pivot });
+    addBox(into, { x, y: PAW_HEIGHT / 2, z: z + shape.legHalf * PAW_FORWARD, hx: shape.legHalf * 1.1, hy: PAW_HEIGHT / 2, hz: shape.legHalf * PAW_HALF_LENGTH, role: ROLE.accent, ...pivot });
   }
 }
 
@@ -350,9 +363,9 @@ objectNormal.yz = animalTurn(objectNormal.yz, animalPitch * (1.0 - animalPaw), v
         `#include <begin_vertex>
 vec2 animalSpot = animalPlace(transformed.yz, ${ANIMAL_RIG}.zw, animalStretch, animalLeg, animalBody, ${ANIMAL_POSE}.w, animalPitch, animalShift, animalShape);
 vec2 animalToe = vec2(${PAW_HEIGHT.toFixed(3)} * 0.5, ${ANIMAL_RIG}.w + ${PAW_FORWARD.toFixed(1)} * animalFoot.x);
-vec2 animalMiddle = animalPlace(animalToe, ${ANIMAL_RIG}.zw, animalStretch, animalLeg, animalBody, ${ANIMAL_POSE}.w, animalPitch, animalShift, animalShape);
-vec2 animalFlat = vec2(mix(animalMiddle.x, animalGi + ${PAW_HEIGHT.toFixed(3)} * 0.5, clamp(animalWalk + ${ANIMAL_POSE}.w, 0.0, 1.0)) + (transformed.y - animalToe.x), animalMiddle.y + (transformed.z - animalToe.y));
-transformed.yz = mix(animalSpot, animalFlat, animalPaw);
+vec2 animalEnd = animalPlace(vec2(${PAW_HEIGHT.toFixed(3)}, ${ANIMAL_RIG}.w), ${ANIMAL_RIG}.zw, animalStretch, animalLeg, animalBody, ${ANIMAL_POSE}.w, animalPitch, animalShift, animalShape);
+vec2 animalFlat = vec2(animalGi + ${PAW_HEIGHT.toFixed(3)} * 0.5 + (transformed.y - animalToe.x), animalEnd.y + ${PAW_FORWARD.toFixed(1)} * animalFoot.x + (transformed.z - animalToe.y));
+transformed.yz = mix(animalSpot, animalFlat, animalPaw * animalWalk);
 vAnimalColour = ${ANIMAL_RIG}.y < ${ROLE.coat}.5 ? ${ANIMAL_COAT} : ${ANIMAL_RIG}.y < ${ROLE.accent}.5 ? ${ANIMAL_ACCENT} : vec3(${nose.r.toFixed(5)}, ${nose.g.toFixed(5)}, ${nose.b.toFixed(5)});`,
       );
     shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vAnimalColour;").replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= vAnimalColour;");
