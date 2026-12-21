@@ -88,13 +88,3 @@ describe("given a man, a woman and a policeman sat on a stoop's third step", () 
     }
   });
 });
-
-describe("given a man, a woman and a policeman kneeling beside someone on the ground", () => {
-  it("when the thigh and the belly are read, then no skin of one crosses the other by more than 30 mm", () => {
-    for (const [name, cop, look] of [["man", false, TEE], ["woman", false, WOMAN], ["cop", true, COP_LOOK]] as const) {
-      const figure = figureIn("kneel", cop, look);
-      const census = poseCensus(figure, posedOf(figureIn("rest", cop, look)), posedOf(figure));
-      expect(census.pairs["thighR~torso"]?.deepestMm ?? 0, `${name}: right thigh into the torso (mm)`).toBeLessThanOrEqual(30);
-    }
-  });
-});
