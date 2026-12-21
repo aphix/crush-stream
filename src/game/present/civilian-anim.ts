@@ -428,6 +428,11 @@ function solveTwoBone(): void {
   scratch[SOLVE_BEND] = Math.PI - Math.acos(Math.max(-1, Math.min(1, (upper * upper + lower * lower - reach * reach) / (2 * upper * lower))));
 }
 
+/** Whether activity `code` sits her down or gets her up: her feet are on the treads from its first frame to its last, though her seat has hardly begun (or has all but gone). */
+function getsOnOrOffStoop(code: number): boolean {
+  return code === ACTIVITY.sitDown || code === ACTIVITY.standUp;
+}
+
 /** The tread heights under a foot: `Stoops.liftFeet` reads a spot out of, and writes its answer into, rows of arrays. */
 const footX = new Float32Array(3);
 const footZ = new Float32Array(3);
@@ -620,9 +625,10 @@ export function poseActivity(sink: PoseSink, slot: number, pose: ActivityPose, s
   if (pose.onSpur) plantOnTreads(pose);
   if (pose.gazed) applyGaze(pose);
   solveLegs();
-  if (!pose.onSpur && channels[CHANNEL.seat]! > NEGLIGIBLE_WEIGHT) {
+  const seated = channels[CHANNEL.seat]! > NEGLIGIBLE_WEIGHT;
+  if (!pose.onSpur && (seated || getsOnOrOffStoop(pose.activity))) {
     plantOnTreads(pose, true);
-    if (seatAt >= 0) settleOnTread(pose, sink, seatAt);
+    if (seated && seatAt >= 0) settleOnTread(pose, sink, seatAt);
   }
   reachForDoor(pose);
   solveHands();
