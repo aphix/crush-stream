@@ -214,7 +214,6 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     super(geometry, new THREE.MeshStandardMaterial({ roughness: 0.8, metalness: 0 }), slots);
     this.rows = new Float32Array(slots * ROW_TEXELS * 4);
     this.rowBits = new Int32Array(this.rows.buffer);
-    seatTablesOf(geometry);
     this.seatTables = new Float32Array(slots * SEAT_TABLE_SIZE);
     this.seatMade = new Uint8Array(slots);
     this.bust = new BustSprings(slots);
@@ -349,6 +348,11 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     _o.addScaledVector(_lag.fromArray(this.rows, lag), kinds[i * VEC4 + 2]!).addScaledVector(_lag.fromArray(this.rows, lag + 4), kinds[i * VEC4 + 3]!);
     skinPoint(this.rows, s, bones[i * VEC4]!, bones[i * VEC4 + 1]!, bones[i * VEC4 + 2]!, _o, out);
     return true;
+  }
+
+  /** Makes this body geometry's seat tables now, so no frame has to: the crowd calls it as it builds its meshes (a pool that seats nobody on a stoop never pays). */
+  warmSeats(): void {
+    seatTablesOf(this.geometry);
   }
 
   /** Where slot `s`'s seat table starts in `seatTables` (made now if it was not since it was dressed): what a stoop sitter's hips must stand over and clear. */
