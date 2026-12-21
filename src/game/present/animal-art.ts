@@ -6,7 +6,7 @@ import type { FigureStrike } from "../scenes/figure-strike.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
 import { heightInto, PQ_SIZE, PQ_X, PQ_Y, PQ_Z } from "../world/surfaces.ts";
 import type { Stoops } from "../world/openworld/openworld-stoops.ts";
-import { ANIMAL_SHAPES, animalFigures, animalBody, animalLegs, animalPlant, type AnimalFigures, COLOUR_FLOATS, GROUND_FLOATS, LEG_SWING, LIFT_FLOATS, MATRIX_FLOATS, PAW_HEIGHT, STRETCH_LEAST, STRETCH_MOST, STANCE, STANCE_FLOATS } from "./animal-figure.ts";
+import { ANIMAL_SHAPES, animalFigures, animalBody, animalLegs, animalPlant, type AnimalFigures, COLOUR_FLOATS, GROUND_FLOATS, INSTANCE_FLOATS, LEG_SWING, LIFT_FLOATS, MATRIX_FLOATS, PAW_HEIGHT, STRETCH_LEAST, STRETCH_MOST, STANCE, STANCE_FLOATS } from "./animal-figure.ts";
 import { FAR_DRAW, FEET_Y, SIGHT_RADIUS } from "./civilian-art-constants.ts";
 import type { CrowdSight } from "./civilian-art.ts";
 import { HIDE_GRACE } from "./openworld-sight.ts";
