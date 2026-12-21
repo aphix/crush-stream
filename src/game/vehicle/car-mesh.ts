@@ -1377,9 +1377,22 @@ function fasciaNormals(fascia: BodyStyle["bumpers"]["front"]["fascia"]): (readon
  * horizontal run stands off too: an inlay; `reach` (m): with lofted ends, the inlay stops at the last ring whose face point stands within |x| `reach`.
  */
 export function makeBumperGeometry(front: boolean, style: BodyStyle, rows?: readonly [first: number, last: number], proud = 0, reach = Infinity): THREE.BufferGeometry {
+  return bumperOf(front, style, rows, proud, reach, true);
+}
+
+/** The bumper as the contact cage reads it: `makeBumperGeometry` without the spec's `drawn` twin, so the cage source stays as it was. */
+export function makeCageBumperGeometry(front: boolean, style: BodyStyle): THREE.BufferGeometry {
+  return bumperOf(front, style, undefined, 0, Infinity, false);
+}
+
+function bumperOf(front: boolean, style: BodyStyle, rows: readonly [first: number, last: number] | undefined, proud: number, reach: number, drawn: boolean): THREE.BufferGeometry {
   const s = front ? 1 : -1;
-  const spec = front ? style.bumpers.front : style.bumpers.rear;
-  const { seat, fascia, span, wrap } = spec;
+  const own = front ? style.bumpers.front : style.bumpers.rear;
+  const twin = drawn ? own.drawn : undefined;
+  const tuck = twin?.tuck ?? BUMPER_TUCK;
+  const spec = twin?.fascia ? { ...own, fascia: twin.fascia } : own;
+  const { seat, fascia, span } = spec;
+  const wrap = twin?.stand !== undefined && spec.wrap.end ? { ...spec.wrap, end: { ...spec.wrap.end, stand: twin.stand } } : spec.wrap;
   const section = rows ? fascia.slice(rows[0], rows[1] + 1) : fascia;
   if (wrap.end) {
     // A lofted end thins its section toward its run (its inlay's offset with it) and never leaves a z-fight: the offset stays on the section.
@@ -1390,7 +1403,7 @@ export function makeBumperGeometry(front: boolean, style: BodyStyle, rows?: read
           return [y + ny * proud, out + nOut * proud] as const;
         })
       : section;
-    return makeBumperWithEnds(s, spec, wrap.end, style, lifted, reach, rows ? proud : 0);
+    return makeBumperWithEnds(s, { ...spec, wrap }, wrap.end, style, lifted, reach, rows ? proud : 0);
   }
   const wrapAt = (x: number) => Math.max(0, Math.abs(x) - wrap.from) / (span - wrap.from);
   const stations = 16;
@@ -1416,7 +1429,7 @@ export function makeBumperGeometry(front: boolean, style: BodyStyle, rows?: read
     const z = s * (pos.getY(i) - u * wrap.back);
     const zBody = s * seat.z + z;
     const slice = sampleSlice(zBody, style.profile);
-    const side = sideX(seat.y + y, slice.hw, slice.yBelt, rockerAt(zBody, style), shoulderDrop(zBody, style)) - BUMPER_TUCK;
+    const side = sideX(seat.y + y, slice.hw, slice.yBelt, rockerAt(zBody, style), shoulderDrop(zBody, style)) - tuck;
     pos.setXYZ(i, Math.sign(x) * Math.min(Math.abs(x), side), y, z);
   }
   if (rows) liftAlongNormals(geo, proud);
