@@ -396,7 +396,7 @@ export class CrowdGaze {
       eye[PITCH] = this.eyeAngle[civilian * EYED + PITCH]!;
       return;
     }
-    const turn = Math.sign(eye[YAW]!) * Math.max(Math.abs(eye[YAW]!) * this.align[civilian]!, Math.abs(eye[YAW]!) - EYE_YAW_LIMIT);
+    const turn = Math.sign(eye[YAW]!) * Math.min(HEAD_YAW_LIMIT + TORSO_YAW_LIMIT, Math.max(Math.abs(eye[YAW]!) * this.align[civilian]!, Math.abs(eye[YAW]!) - EYE_YAW_LIMIT));
     this.goal[YAW] = turn;
     this.goal[TORSO] = Math.sign(turn) * Math.min(TORSO_YAW_LIMIT, Math.max(0, Math.abs(turn) - TORSO_JOIN));
     this.goal[PITCH] = eye[PITCH]!;
@@ -411,7 +411,7 @@ export class CrowdGaze {
     if (across < AIM_HELD_M) return false;
     const off = Math.atan2(dx, dz) - poses.yaw[civilian]!;
     let turn = off - TWO_PI * Math.floor((off + Math.PI) / TWO_PI);
-    const reach = HEAD_YAW_LIMIT + TORSO_YAW_LIMIT;
+    const reach = HEAD_YAW_LIMIT + TORSO_YAW_LIMIT + EYE_YAW_LIMIT;
     if (Math.abs(turn) > reach) turn = this.angle[civilian * EASED + YAW]! >= 0 ? reach : -reach;
     out[YAW] = turn;
     const drop = Math.atan2(poses.feetY[civilian]! + EYE_HEIGHT_M - s[SCRATCH.y]!, across);
