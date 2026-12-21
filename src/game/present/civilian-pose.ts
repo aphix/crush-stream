@@ -33,12 +33,12 @@ const liftX = new Float32Array(1);
 const liftZ = new Float32Array(1);
 const liftY = new Float32Array(1);
 
-/** A spur walker's or sitter's root stands on the tread under where she is DRAWN (`pose.x`, `pose.z`, which the smoothing lags behind her spot), not under her spot: walking down onto her seat and sliding in she stays on the tread she is over, and the hand-over between the two does not step. Off every stoop she keeps the root the crowd gave her. */
+/** A spur walker's or sitter's root stands on the tread under where she is DRAWN (`pose.x`, `pose.z`, which the smoothing lags behind her spot), not under her spot: walking down onto her seat and sliding in she stays on the tread she is over, and the hand-over between the two does not step. Off the stoop there she is at the street's height, though her own spot is already on the first tread. */
 function liftAtDrawnSpot(stoops: Stoops): void {
   liftX[0] = pose.x;
   liftZ[0] = pose.z;
   stoops.liftFeet(liftX, liftZ, liftY, 0);
-  if (liftY[0]! !== 0) pose.y = liftY[0]!;
+  pose.y = liftY[0]!;
 }
 
 /**
