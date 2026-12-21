@@ -402,17 +402,24 @@ describe("given a resident who walks out of a rowhome's door, sits down on its t
         const metres = hypot2(dx, dz);
         if (metres < 0.01 || now.yaw !== before.yaw) continue;
         read++;
-        expect((dx * detSin(now.yaw) + dz * detCos(now.yaw)) / metres, `seat ${seat}: the share of her step at ${now.at.toFixed(3)} s along her facing`).toBeGreaterThan(1 - HEADING_RAD);
+        expect((dx * detSin(now.yaw) + dz * detCos(now.yaw)) / metres, `seat ${seat}: the share of her step at ${now.at.toFixed(3)} s along her facing`).toBeGreaterThan(detCos(HEADING_RAD));
       }
       expect(read, "steps read").toBeGreaterThan(60);
     }
   });
 
-  it("when her stay on that seat ends, then she has walked back to the door, where her next leg starts", () => {
-    const { home, frames } = sitsOut(0);
-    const last = frames[frames.length - 1]!;
-    expect(frames.some((frame) => frame.activity === ACTIVITY.standUp), "she got up").toBe(true);
-    expect(hypot2(last.x - home.doorX, last.z - home.doorZ), "how far from the door she is at the end (m)").toBeLessThan(BACK_AT_DOOR_M);
+  it("when her stay on either seat ends, then she has walked back to the door, where her next leg starts, and no frame of the whole stay moves her hips by more than a frame's worth", () => {
+    for (const seat of [0, 1]) {
+      const { home, frames } = sitsOut(seat);
+      const last = frames[frames.length - 1]!;
+      expect(frames.some((frame) => frame.activity === ACTIVITY.standUp), `seat ${seat}: she got up`).toBe(true);
+      expect(hypot2(last.x - home.doorX, last.z - home.doorZ), `seat ${seat}: how far from the door she is at the end (m)`).toBeLessThan(BACK_AT_DOOR_M);
+      for (let at = 1; at < frames.length; at++) {
+        const now = frames[at]!;
+        const rising = now.activity === ACTIVITY.sitDown || now.activity === ACTIVITY.standUp;
+        expect(Math.abs(now.hips - frames[at - 1]!.hips) * MM, `seat ${seat}: hips change at ${now.at.toFixed(3)} s (mm)`).toBeLessThanOrEqual(rising ? SEAT_TRAVEL_FRAME_MM : ONE_FRAME_MM);
+      }
+    }
   });
 
   it("when she comes home up the steps, then her hips rise by no more than a frame's worth: she is not on the first tread before she is drawn at it", () => {
