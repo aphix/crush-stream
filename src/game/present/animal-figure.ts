@@ -396,27 +396,34 @@ vAnimalColour = ${ANIMAL_RIG}.y < ${ROLE.coat}.5 ? ${ANIMAL_COAT} : ${ANIMAL_RIG
   });
 }
 
-/** One species' draw and the buffers its caller rewrites each frame (matrix, pose, coat, accent): `uploads` are the attributes to flag after a rewrite. */
+/** The per-instance attributes in one interleaved buffer (WebGPU allows eight vertex buffers a draw, one each otherwise): the attribute, its floats, and where it starts in an instance's `INSTANCE_FLOATS`. */
+const INSTANCE_FIELDS = [
+  [ANIMAL_POSE, POSE_FLOATS],
+  [ANIMAL_COAT, COLOUR_FLOATS],
+  [ANIMAL_ACCENT, COLOUR_FLOATS],
+  [ANIMAL_GROUND, GROUND_FLOATS],
+  [ANIMAL_LIFT, LIFT_FLOATS],
+  [ANIMAL_LEG_ANGLE, GROUND_FLOATS],
+  [ANIMAL_LEG_STRETCH, GROUND_FLOATS],
+] as const;
+export const INSTANCE_FLOATS = INSTANCE_FIELDS.reduce((sum, [, floats]) => sum + floats, 0);
+
+/** One species' draw and the buffers its caller rewrites each frame: `uploads` are the buffers to flag after a rewrite. The per-instance fields are views of one interleaved array, each starting at instance 0's value: instance `i`'s is at `i * INSTANCE_FLOATS` in it. */
 export type AnimalFigures = {
   mesh: THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   matrices: Float32Array;
   poses: Float32Array;
   coats: Float32Array;
   accents: Float32Array;
-  /** Per instance, the paws' contact heights over its origin (`GROUND_FLOATS`). */
+  /** The paws' contact heights over the instance's origin (`GROUND_FLOATS`). */
   grounds: Float32Array;
-  /** Per instance, the body's pitch and lift over its origin (`LIFT_FLOATS`). */
+  /** The body's pitch and lift over its origin (`LIFT_FLOATS`). */
   lifts: Float32Array;
-  /** Per instance, each leg's angle (rad) and stretch (front left first). */
+  /** Each leg's angle (rad) and stretch (front left first). */
   legAngles: Float32Array;
   legStretches: Float32Array;
-  uploads: readonly THREE.InstancedBufferAttribute[];
+  uploads: readonly { needsUpdate: boolean }[];
 };
-
-function instanceBuffer(capacity: number, floats: number): { array: Float32Array; attribute: THREE.InstancedBufferAttribute } {
-  const array = new Float32Array(capacity * floats);
-  return { array, attribute: new THREE.InstancedBufferAttribute(array, floats).setUsage(THREE.DynamicDrawUsage) };
-}
 
 /** The names of the cats' and dogs' instanced meshes: the hook's sight line passes them, as it passes the crowd's far figures. */
 export const ANIMAL_MESH_NAMES = { cat: "openworld-cats", dog: "openworld-dogs" } as const;
@@ -425,16 +432,18 @@ export const ANIMAL_MESH_NAMES = { cat: "openworld-cats", dog: "openworld-dogs" 
 export function animalFigures(species: number, capacity: number): AnimalFigures {
   const geometry = animalGeometry(species);
   const mesh = new THREE.InstancedMesh(geometry, animalMaterial(ANIMAL_SHAPES[species]!), capacity);
-  const matrices = instanceBuffer(capacity, MATRIX_FLOATS);
-  const poses = instanceBuffer(capacity, POSE_FLOATS);
-  const coats = instanceBuffer(capacity, COLOUR_FLOATS);
-  const accents = instanceBuffer(capacity, COLOUR_FLOATS);
-  const grounds = instanceBuffer(capacity, GROUND_FLOATS);
-  const lifts = instanceBuffer(capacity, LIFT_FLOATS);
-  const legAngles = instanceBuffer(capacity, GROUND_FLOATS);
-  const legStretches = instanceBuffer(capacity, GROUND_FLOATS);
-  mesh.instanceMatrix = matrices.attribute;
-  geometry.setAttribute(ANIMAL_POSE, poses.attribute).setAttribute(ANIMAL_COAT, coats.attribute).setAttribute(ANIMAL_ACCENT, accents.attribute).setAttribute(ANIMAL_GROUND, grounds.attribute).setAttribute(ANIMAL_LIFT, lifts.attribute).setAttribute(ANIMAL_LEG_ANGLE, legAngles.attribute).setAttribute(ANIMAL_LEG_STRETCH, legStretches.attribute);
+  const matrixData = new Float32Array(capacity * MATRIX_FLOATS);
+  const matrices = new THREE.InstancedBufferAttribute(matrixData, MATRIX_FLOATS).setUsage(THREE.DynamicDrawUsage);
+  const data = new Float32Array(capacity * INSTANCE_FLOATS);
+  const buffer = new THREE.InstancedInterleavedBuffer(data, INSTANCE_FLOATS, 1).setUsage(THREE.DynamicDrawUsage);
+  const views: Float32Array[] = [];
+  let offset = 0;
+  for (const [name, floats] of INSTANCE_FIELDS) {
+    geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(buffer, floats, offset));
+    views.push(data.subarray(offset));
+    offset += floats;
+  }
+  mesh.instanceMatrix = matrices;
   mesh.name = species === SPECIES.cat ? ANIMAL_MESH_NAMES.cat : ANIMAL_MESH_NAMES.dog;
   mesh.frustumCulled = false;
   // The sun's depth pass would draw the unposed figure (a sitting cat's shadow standing): no shadow, as the far figures.
@@ -442,5 +451,5 @@ export function animalFigures(species: number, capacity: number): AnimalFigures 
   mesh.receiveShadow = true;
   mesh.count = 0;
   mesh.visible = false;
-  return { mesh, matrices: matrices.array, poses: poses.array, coats: coats.array, accents: accents.array, grounds: grounds.array, lifts: lifts.array, legAngles: legAngles.array, legStretches: legStretches.array, uploads: [matrices.attribute, poses.attribute, coats.attribute, accents.attribute, grounds.attribute, lifts.attribute, legAngles.attribute, legStretches.attribute] };
+  return { mesh, matrices: matrixData, poses: views[0]!, coats: views[1]!, accents: views[2]!, grounds: views[3]!, lifts: views[4]!, legAngles: views[5]!, legStretches: views[6]!, uploads: [matrices, buffer] };
 }

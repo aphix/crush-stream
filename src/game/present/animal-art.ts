@@ -6,7 +6,7 @@ import type { FigureStrike } from "../scenes/figure-strike.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
 import { heightInto, PQ_SIZE, PQ_X, PQ_Y, PQ_Z } from "../world/surfaces.ts";
 import type { Stoops } from "../world/openworld/openworld-stoops.ts";
-import { ANIMAL_SHAPES, animalFigures, animalBody, animalLegs, animalPlant, type AnimalFigures, COLOUR_FLOATS, GROUND_FLOATS, LEG_SWING, LIFT_FLOATS, MATRIX_FLOATS, PAW_HEIGHT, STRETCH_LEAST, STRETCH_MOST, POSE_FLOATS, STANCE, STANCE_FLOATS } from "./animal-figure.ts";
+import { ANIMAL_SHAPES, animalFigures, animalBody, animalLegs, animalPlant, type AnimalFigures, COLOUR_FLOATS, GROUND_FLOATS, LEG_SWING, LIFT_FLOATS, MATRIX_FLOATS, PAW_HEIGHT, STRETCH_LEAST, STRETCH_MOST, STANCE, STANCE_FLOATS } from "./animal-figure.ts";
 import { FAR_DRAW, FEET_Y, SIGHT_RADIUS } from "./civilian-art-constants.ts";
 import type { CrowdSight } from "./civilian-art.ts";
 import { HIDE_GRACE } from "./openworld-sight.ts";
@@ -289,23 +289,21 @@ export class AnimalArt {
     matrices[m + 13] = PLACE[AT.y]!;
     matrices[m + 14] = PLACE[AT.z]!;
     matrices[m + 15] = 1;
-    const p = instance * POSE_FLOATS;
+    const p = instance * INSTANCE_FLOATS;
     poses[p] = PLACE[AT.phase]!;
     poses[p + 1] = PLACE[AT.gait]!;
     poses[p + 2] = PLACE[AT.sit]!;
     poses[p + 3] = PLACE[AT.lie]!;
-    const g = instance * GROUND_FLOATS;
-    for (let paw = 0; paw < GROUND_FLOATS; paw++) kind.figures.grounds[g + paw] = PAWS[paw]!;
-    for (let at = 0; at < LIFT_FLOATS; at++) kind.figures.lifts[instance * LIFT_FLOATS + at] = LIFT[at]!;
+    for (let paw = 0; paw < GROUND_FLOATS; paw++) kind.figures.grounds[p + paw] = PAWS[paw]!;
+    for (let at = 0; at < LIFT_FLOATS; at++) kind.figures.lifts[p + at] = LIFT[at]!;
     for (let paw = 0; paw < GROUND_FLOATS; paw++) {
-      kind.figures.legAngles[g + paw] = STANCED[STANCE.angle + paw]!;
-      kind.figures.legStretches[g + paw] = STANCED[STANCE.stretch + paw]!;
+      kind.figures.legAngles[p + paw] = STANCED[STANCE.angle + paw]!;
+      kind.figures.legStretches[p + paw] = STANCED[STANCE.stretch + paw]!;
     }
     const coat = coatAt * 2 * COLOUR_FLOATS;
-    const c = instance * COLOUR_FLOATS;
     for (let channel = 0; channel < COLOUR_FLOATS; channel++) {
-      coats[c + channel] = kind.coats[coat + channel]!;
-      accents[c + channel] = kind.coats[coat + COLOUR_FLOATS + channel]!;
+      coats[p + channel] = kind.coats[coat + channel]!;
+      accents[p + channel] = kind.coats[coat + COLOUR_FLOATS + channel]!;
     }
   }
 
