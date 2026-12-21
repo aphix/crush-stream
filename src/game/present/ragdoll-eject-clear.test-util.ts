@@ -38,6 +38,14 @@ function tiltOf(doll: Doll): number {
   return Math.acos(Math.min(1, _up.set(0, 1, 0).applyQuaternion(_tq.set(q.x, q.y, q.z, q.w)).y)) * DEG;
 }
 
+/** The throw `hit` makes of the driver of a parked car of class `cls`, and that car at rest; null when nobody is thrown. */
+function parkedThrow(hit: HitFrom, cls: VehicleClassId): { car: DeformableCar; e: Ejection } | null {
+  const held: { car: DeformableCar; e: Ejection }[] = [];
+  stage(hit, cls, { thrown: (cars, e) => { held.push({ car: cars[0]!, e }); } });
+  held[0]?.car.velocity.set(0, 0, 0);
+  return held[0] ?? null;
+}
+
 /** Throws the driver of a parked car of class `cls` hit as `hit` says into a ragdoll world with the car held still (nothing else hits him) and reads him against the car's proxy; null when nobody is thrown. */
 export async function clearanceOf(hit: HitFrom, cls: VehicleClassId): Promise<Clearance | null> {
   const sys = await loadedRagdolls();
@@ -65,11 +73,9 @@ export async function clearanceOf(hit: HitFrom, cls: VehicleClassId): Promise<Cl
     if (upper) out.upperInside += STEP;
     if (legs) out.legsInside += STEP;
   };
-  let held: { car: DeformableCar; e: Ejection } | null = null;
-  stage(hit, cls, { thrown: (cars, e) => { held = { car: cars[0]!, e }; } });
+  const held = parkedThrow(hit, cls);
   if (held === null) return null;
-  const { car, e } = held as { car: DeformableCar; e: Ejection };
-  car.velocity.set(0, 0, 0);
+  const { car, e } = held;
   sys.launch(e, [car]);
   const world = sys["world"]!;
   const step = world.step.bind(world);
@@ -88,15 +94,14 @@ const _a = new THREE.Quaternion();
 const _b = new THREE.Quaternion();
 const TILT_AT_S = 0.1;
 
-/** Throws the driver of a parked car hit as `hit` says into a ragdoll world with the car held still, and reads how he sits at launch and how far he has tipped by `TILT_AT_S`; null when nobody is thrown. */
-export async function seatingOf(hit: HitFrom, cls: VehicleClassId): Promise<Seating | null> {
+/** Throws the driver of a parked car hit as `hit` says into a ragdoll world with the car held still, and reads how he sits at launch and how far he has tipped by `TILT_AT_S`; null when nobody is thrown. `walker`: the player takes him over, as in the open world. */
+export async function seatingOf(hit: HitFrom, cls: VehicleClassId, walker = false): Promise<Seating | null> {
   const sys = await loadedRagdolls();
-  let held: { car: DeformableCar; e: Ejection } | null = null;
-  stage(hit, cls, { thrown: (cars, e) => { held = { car: cars[0]!, e }; } });
+  const held = parkedThrow(hit, cls);
   if (held === null) return null;
-  const { car, e } = held as { car: DeformableCar; e: Ejection };
-  car.velocity.set(0, 0, 0);
-  sys.launch(e, [car]);
+  const { car, e } = held;
+  if (walker) sys.ejectWalker(e, [car]);
+  else sys.launch(e, [car]);
   const doll: Doll = sys["dolls"].find((d: Doll) => d.live)!;
   const bend = (parent: number, child: number): number => {
     const p = doll.bodies[parent]!.rotation();
@@ -134,6 +139,48 @@ export async function joinTimeOf(hit: HitFrom, cls: VehicleClassId, clearOf = tr
     frame: (cars, simDt) => sys.update(simDt, cars, true, true, BARRIER),
   }, WATCH_S);
   return thrown === null ? null : joined;
+}
+
+/** Whether the driver of a parked car of class `cls` hit as `hit` says still passes through his own car after a first frame too short (slow motion) for the world to step; null when nobody is thrown, or the frame stepped it. */
+export async function apartUnstepped(hit: HitFrom, cls: VehicleClassId): Promise<boolean | null> {
+  const sys = await loadedRagdolls();
+  const held = parkedThrow(hit, cls);
+  if (held === null) return null;
+  sys.launch(held.e, [held.car]);
+  sys.update(STEP / 4, [held.car], true, true, BARRIER);
+  const doll: Doll = sys["dolls"].find((d: Doll) => d.live)!;
+  return sys["steps"] === 0 ? doll.apart === held.e.car : null;
+}
+
+/** What a driver thrown out of a door at a wall beside the car did in his first second: the farthest (m) any part's middle got past the wall's face, his torso's distance (m) from the face at the end (negative: the car's side), and its top speed over the speed he left at. */
+export type AtWall = { past: number; ends: number; faster: number };
+
+/** Throws the driver of a parked car of class `cls`, at rest, hit square on a door's side (`hit`) at a tall wall along the car, its face `gap` m out of the door's pane; null when nobody is thrown. */
+export async function atWall(hit: HitFrom, cls: VehicleClassId, gap: number): Promise<AtWall | null> {
+  const held = parkedThrow(hit, cls);
+  if (held === null) return null;
+  const { car, e } = held;
+  e.carVel.set(0, 0, 0);
+  const side = Math.sign(e.dir.x);
+  // From the pane, not from his start: a start pushed out of the car is a start in the wall.
+  const face = car.glassWorld(e.exit, new THREE.Vector3()).x + side * gap;
+  const sys = await loadedRagdolls();
+  sys.setFixedBoxes([{ x0: Math.min(face, face + side), x1: Math.max(face, face + side), z0: -10, z1: 10, y0: 0, y1: 6 }]);
+  sys.launch(e, [car]);
+  const doll: Doll = sys["dolls"].find((d: Doll) => d.live)!;
+  const out: AtWall = { past: -Infinity, ends: NaN, faster: -Infinity };
+  const left = e.rel.length();
+  const world = sys["world"]!;
+  const step = world.step.bind(world);
+  world.step = (...args) => {
+    step(...args);
+    for (const part of doll.bodies) out.past = Math.max(out.past, side * (part.translation().x - face));
+    const v = doll.bodies[0]!.linvel();
+    out.faster = Math.max(out.faster, Math.hypot(v.x, v.y, v.z) - left);
+  };
+  for (let f = 0; f < FRAME_HZ; f++) sys.update(1 / FRAME_HZ, [car], true, true, BARRIER);
+  out.ends = side * (doll.bodies[0]!.translation().x - face);
+  return out;
 }
 
 /** What a thrown driver did while his car's proxy was kept out of the dummies' world for `absentS` s (a worker whose cage for it has not arrived). */
