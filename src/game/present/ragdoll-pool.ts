@@ -17,7 +17,7 @@ import { BoxPile } from "./ragdoll-boxes.ts";
 import { CarProxies, PROP_BAND_HIGH, PROP_BAND_LOW } from "./ragdoll-cars.ts";
 import { packBoxes, type PartHeard, type PartHit } from "./ragdoll-wire.ts";
 import { LooseProxies } from "./ragdoll-loose.ts";
-import { BASE_SLOTS, dollGroups, dollGroupsApart, FIXED_GROUPS, knockedGroups, propGroups, SLOTS, STEP } from "./ragdoll-config.ts";
+import { BASE_SLOTS, dollGroups, FIXED_GROUPS, knockedGroups, propGroups, SLOTS, STEP, thrownGroups } from "./ragdoll-config.ts";
 import { RagdollDebug } from "./ragdoll-debug.ts";
 import { RagdollRemote, type PostTraffic } from "./ragdoll-remote.ts";
 import { Ropes } from "./ragdoll-ropes.ts";
@@ -345,7 +345,7 @@ export abstract class RagdollPool {
       return body;
     });
     const joints = joinUp(R, world, bodies);
-    this.dolls.push({ bodies, joints, loose: false, braced: false, live: false, age: 0, life: LIFE, still: 0, patch: null, car: -1, rides: false, prev: new Float32Array(PARTS.length * 7), cur: new Float32Array(PARTS.length * 7), ground: false, settled: false, calm: 0, speed: 0, vel: new Float32Array(3), driven: false, ropes: 0, apart: [] });
+    this.dolls.push({ bodies, joints, loose: false, braced: false, live: false, age: 0, life: LIFE, still: 0, patch: null, car: -1, rides: false, prev: new Float32Array(PARTS.length * 7), cur: new Float32Array(PARTS.length * 7), ground: false, settled: false, calm: 0, speed: 0, vel: new Float32Array(3), driven: false, ropes: 0, apart: -1 });
     if (this.walkerList.length <= s) this.walkerList.push(new Walker());
     this.equipFloor(this.walkerList[s]!);
     this.purses?.build();
@@ -487,7 +487,7 @@ export abstract class RagdollPool {
     this.despawn(slot);
     const d = this.dolls[slot]!;
     const t0 = PARTS[0]!.c;
-    const groups = dollGroupsApart(slot, t.car < 0 ? [] : [t.car]);
+    const groups = thrownGroups(slot, t.car);
     for (let k = 0; k < PARTS.length; k++) {
       const b = d.bodies[k]!;
       const c = PARTS[k]!.c;
@@ -527,7 +527,7 @@ export abstract class RagdollPool {
       for (const joint of d.joints) this.world!.removeImpulseJoint(joint, false);
       d.joints = joinUp(this.R!, this.world!, d.bodies);
     }
-    d.apart = t.car < 0 ? [] : [t.car];
+    d.apart = t.car;
     d.braced = t.loose === true;
     d.loose = t.loose === true;
     // A thrown driver's patch is centred down his flight; a walker's, where he stands.

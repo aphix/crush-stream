@@ -83,11 +83,9 @@ export const SIDE_ROLL = 4;
 const HEAD_UP = 0.52;
 /** Head first out of the windshield, as ever: 80 degrees from upright toward the exit, chest down (owner: forward, head and shoulders first, is right). */
 const LEAN = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), (80 * Math.PI) / 180);
-/** Out of a door he leaves still seated, tipped toward the way out by this much (rad): 17 degrees (a corner door's way turned toward the nose adds 0.03 rad × forward²), so the somersault and the physics do the rest, and not the laid-flat superman of the windshield. */
+/** Out of a door he leaves still seated, tipped toward the way out by this much (rad): 17 degrees, so the somersault and the physics do the rest, and not the laid-flat superman of the windshield. */
 const LEAN_DOOR = 0.3;
-const LEAN_EXTRA = 0.03;
-/** A door's start: the torso this far (m) out along the way from the pane's plane, at `SEAT_Y` above the car's origin (a seated torso's is 1.05 m; 0.1 more keeps his arms and hips off the door's top at 0.9), his legs trailing into the cabin. */
-const OUT_DOOR = 0.15;
+/** A door's start: the torso at the pane's plane (so a wall or a car against the door is not inside him), `SEAT_Y` above the car's origin (a seated torso's is 1.05 m; 0.1 more keeps his arms and hips off the door's top at 0.9), his legs trailing into the cabin. */
 const SEAT_Y = 1.15;
 const Y = new THREE.Vector3(0, 1, 0);
 
@@ -141,7 +139,6 @@ const _qx = new THREE.Quaternion();
 const _ex = new THREE.Vector3();
 const _up = new THREE.Vector3();
 const _way = new THREE.Vector3();
-const _normal = new THREE.Vector3();
 const _inv = new THREE.Quaternion();
 const _out = new THREE.Vector3();
 const _p = new THREE.Vector3();
@@ -158,12 +155,6 @@ const f32 = (v: THREE.Vector3): THREE.Vector3 => v.set(Math.fround(v.x), Math.fr
 /** A police car's driver wears the uniform, seated and thrown. */
 export const copDriver = (car: DeformableCar): boolean => car.style.id === "police";
 
-/** His torso's orientation in the car's frame for leaving along level `way`: upright and facing the nose, the head tipped toward the way out by `LEAN_DOOR` (more as `forward` grows). */
-function leavingPose(way: THREE.Vector3, forward: number, out: THREE.Quaternion): THREE.Quaternion {
-  _ex.crossVectors(Y, way);
-  return out.setFromAxisAngle(_ex.normalize(), LEAN_DOOR + LEAN_EXTRA * forward * forward);
-}
-
 /** Car `i`'s driver leaving through `exit`, as the sim has the car now, with his seat's motion at the hit: the car's centre velocity `v` and turn rate `w` (world) then. */
 function launch(car: DeformableCar, i: number, exit: ExitPane, v: THREE.Vector3, w: THREE.Vector3): Ejection {
   const e = blankEjection();
@@ -172,11 +163,11 @@ function launch(car: DeformableCar, i: number, exit: ExitPane, v: THREE.Vector3,
   e.exit = exit;
   e.cop = copDriver(car);
   const side = exit === "windshield" ? 0 : exit === "doorL" ? -1 : 1;
-  _normal.set(side, 0, side === 0 ? 1 : 0);
-  _way.copy(_normal);
-  const forward = Math.max(0, _way.z);
+  // The way out is the pane's normal: out of the windshield the nose, out of a door the side.
+  _way.set(side, 0, side === 0 ? 1 : 0);
+  // Head first out of the windshield; out of a door upright, tipped toward the way out about the car's length.
   if (side === 0) _qx.copy(LEAN);
-  else leavingPose(_way, forward, _qx);
+  else _qx.setFromAxisAngle(_ex.crossVectors(Y, _way), LEAN_DOOR);
   e.quat.copy(g.quaternion).multiply(_qx);
   e.quat.set(Math.fround(e.quat.x), Math.fround(e.quat.y), Math.fround(e.quat.z), Math.fround(e.quat.w));
   _out.copy(_way).applyQuaternion(g.quaternion);
@@ -191,7 +182,6 @@ function launch(car: DeformableCar, i: number, exit: ExitPane, v: THREE.Vector3,
     _p.addScaledVector(_up.set(0, 1, 0).applyQuaternion(_qx), -HEAD_UP);
     _p.y = paneY;
   } else {
-    _p.addScaledVector(_way, OUT_DOOR);
     _p.y = SEAT_Y;
   }
   e.local.copy(_p);

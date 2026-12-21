@@ -297,6 +297,6 @@ export type Doll = {
   driven: boolean;
   /** Ropes tied to him (`Ropes`): he lies about for as long as any is. */
   ropes: number;
-  /** The cars he does not yet collide with: his own and the one that struck it. Each leaves the list from the step every part is clear of its proxy, or at `GRACE` s. */
-  apart: number[];
+  /** The car he does not yet collide with (-1: none): his own, from the throw until every part of a thrown driver is 0.25 m clear of its proxy, or until `GRACE` s. */
+  apart: number;
 };

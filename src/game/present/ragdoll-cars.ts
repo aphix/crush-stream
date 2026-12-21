@@ -62,7 +62,7 @@ const GLASS_SKIN = 0.005;
 const FACE_COS = Math.SQRT1_2;
 
 /** A part is clear of a car's proxy only when it is this far (m) from every leaf and standing pane slab: a limb swinging back toward the car as he tumbles must not catch it. */
-const CLEAR_MARGIN = 0.25;
+const CLEAR_MARGIN = 0.1;
 
 const _cq = new THREE.Quaternion();
 const _qb = new THREE.Quaternion();

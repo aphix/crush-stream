@@ -5,7 +5,7 @@ import { BARRIER_HALF } from "../contact/sat.ts";
 import { CAR_BOX } from "./ragdoll-props.ts";
 import { DOLL_REACH, NEAR_HOLD, NEAR_MARGIN, PURSE_REACH } from "./ragdoll-cars.ts";
 import type { RagCar } from "./ragdoll-car-view.ts";
-import { dollGroupsApart, MAX_ACC, STEP } from "./ragdoll-config.ts";
+import { dollGroups, MAX_ACC, STEP, thrownGroups } from "./ragdoll-config.ts";
 import { CALM_FOR, type Doll, GROUND_ANGULAR, GROUND_LINEAR, give, isCalm, limit, lowestPoint, PARTS, SETTLE_AFTER, SETTLE_ANGULAR, SETTLE_LINEAR } from "./ragdoll-body.ts";
 import { brace } from "./ragdoll-joints.ts";
 import { hypot2, hypot3 } from "../kernel/physics-core.js";
@@ -217,7 +217,7 @@ export abstract class RagdollStepper extends RagdollPool {
       const d = this.dolls[s]!;
       if (!d.live) continue;
       d.age += dt;
-      if (d.apart.length > 0) this.joinOwnCar(s, d);
+      if (d.apart >= 0) this.joinOwnCar(s, d);
       if ((d.age > d.life && d.ropes === 0) || torsoY(d) < -30 || this.fellOff(d)) {
         this.despawn(s);
         continue;
@@ -239,17 +239,22 @@ export abstract class RagdollStepper extends RagdollPool {
     this.ropes.finish(dt, this.ropeReport.floats);
   }
 
-  /** A thrown dummy collides with his own car from the step all of him is 0.25 m clear of its proxy (no pillar to pass through, nothing to shove him out of), at the latest at `GRACE` s. */
+  /**
+   * A thrown dummy collides with the car he is apart from (`Doll.apart`) at `GRACE` s, and a thrown driver (`loose`) from the step all of him is 0.25 m clear of its proxy
+   * (no pillar to pass through, nothing to shove him out of). A part whose groups a caller set is left as it is.
+   */
   private joinOwnCar(s: number, d: Doll): void {
-    const before = dollGroupsApart(s, d.apart);
-    const late = d.age >= GRACE;
-    for (let n = d.apart.length - 1; n >= 0; n--) {
-      const car = d.apart[n]!;
-      if (late || d.bodies.every((b) => this.proxies.clearOf(car, b.collider(0)))) d.apart.splice(n, 1);
+    if (d.age < GRACE) {
+      if (!d.loose) return;
+      for (let k = 0; k < d.bodies.length; k++) if (!this.proxies.clearOf(d.apart, d.bodies[k]!.collider(0))) return;
     }
-    const now = dollGroupsApart(s, d.apart);
-    if (now === before) return;
-    for (const b of d.bodies) if (b.collider(0).collisionGroups() === before) b.collider(0).setCollisionGroups(now);
+    const before = thrownGroups(s, d.apart);
+    const now = dollGroups(s);
+    d.apart = -1;
+    for (let k = 0; k < d.bodies.length; k++) {
+      const c = d.bodies[k]!.collider(0);
+      if (c.collisionGroups() === before) c.setCollisionGroups(now);
+    }
   }
 
   /** Whether his lowest point has fallen off the active ground's rim (`fellOffRim`): he is put away at once, not 30 m down. */

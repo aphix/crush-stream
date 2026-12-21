@@ -48,7 +48,7 @@ export async function clearanceOf(hit: HitFrom, cls: VehicleClassId): Promise<Cl
     if (!doll) return;
     steps++;
     for (const [at, s] of [0.1, 0.2].entries()) if (steps === Math.round(s / STEP)) out.tilt[at] = tiltOf(doll);
-    if (!doll.apart.includes(doll.car) && Number.isNaN(out.joinedAt)) out.joinedAt = steps * STEP;
+    if (doll.apart < 0 && Number.isNaN(out.joinedAt)) out.joinedAt = steps * STEP;
     const body = sys["proxies"].carBodies[0]!;
     let upper = false;
     let legs = false;
@@ -107,4 +107,31 @@ export async function seatingOf(hit: HitFrom, cls: VehicleClassId): Promise<Seat
   for (let f = 0; f < Math.round(TILT_AT_S / STEP); f++) sys["world"]!.step();
   out.tilt = tiltOf(doll);
   return out;
+}
+
+/**
+ * Sim s from the throw until the driver of a parked car of class `cls` hit as `hit` says first collides with his own car, the hit's striker still driving through (the car is knocked away as in play):
+ * NaN when he never does within `WATCH_S`; null when nobody is thrown. `clearOf` false: the geometric rule is held off, so only `GRACE` can join him (the control).
+ */
+export async function joinTimeOf(hit: HitFrom, cls: VehicleClassId, clearOf = true): Promise<number | null> {
+  const sys = await loadedRagdolls();
+  if (!clearOf) sys["proxies"].clearOf = () => false;
+  let steps = 0;
+  let joined = NaN;
+  const thrown = stage(hit, cls, {
+    thrown: (cars, e) => {
+      sys.launch(e, cars);
+      const world = sys["world"]!;
+      const step = world.step.bind(world);
+      world.step = (...args) => {
+        step(...args);
+        const doll: Doll | undefined = sys["dolls"].find((d: Doll) => d.live);
+        if (!doll || steps * STEP >= WATCH_S) return;
+        steps++;
+        if (doll.apart < 0 && Number.isNaN(joined)) joined = steps * STEP;
+      };
+    },
+    frame: (cars, simDt) => sys.update(simDt, cars, true, true, BARRIER),
+  }, WATCH_S);
+  return thrown === null ? null : joined;
 }

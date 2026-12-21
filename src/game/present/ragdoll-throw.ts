@@ -386,6 +386,7 @@ export abstract class RagdollThrower extends RagdollStepper {
       body.collider(0).setCollisionGroups(groups);
     }
     d.age = 0;
+    d.apart = s.car;
     this.walkers[slot]!.struck();
   }
 

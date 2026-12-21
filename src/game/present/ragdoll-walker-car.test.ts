@@ -7,6 +7,8 @@ import { assertSameNumbers } from "../vehicle/test-support.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { driverLook } from "./driver-look.ts";
 import type { RagdollSystem } from "./engine-ragdoll.ts";
+import { dollGroups, thrownGroups } from "./ragdoll-config.ts";
+import { WALKER_SLOT } from "./ragdoll-pool.ts";
 import { flatSystem } from "./ragdoll-throws.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 
@@ -19,6 +21,8 @@ const FRAMES = 150;
 const READ_EVERY = 10;
 /** He is flung at least this far (m) by a car at that speed. */
 const FLUNG_M = 3;
+/** A walker or civilian run down ignores that car for this long (s) at most (`GRACE`), then collides with it again. */
+const IGNORES_CAR_S = 0.35;
 
 /** A car's whole sim state: pose, velocities, each mass, the drivetrain. */
 function simState(car: DeformableCar): number[] {
@@ -71,5 +75,21 @@ describe("given a car driven through the spot where the player's walker stands, 
     const hit = await drive(true);
     expect(hit.flung, `he was flung ${hit.flung.toFixed(1)} m: the car did meet him`).toBeGreaterThan(FLUNG_M);
     assertSameNumbers(hit.states, without.states, "the hitting car's sim state with the walker vs without him");
+  });
+});
+
+describe("given a walker run down by a car", () => {
+  it(`when the car has struck him, then he ignores it only for ${IGNORES_CAR_S} s and collides with it again after: every part is back in the groups of a dummy with no car apart`, async () => {
+    const sys = await flatSystem();
+    system = sys;
+    sys.startWalker(new THREE.Vector3(0, 0, 0), 0, { cop: false, look: driverLook(0, 0) });
+    sys.update(FRAME, [], true, true, null);
+    sys.knockWalker(fell(makeCar(), 0, -1, 0, 0, 0, 0, 1, blankStrike()));
+    const doll = sys["dolls"][WALKER_SLOT]!;
+    expect(doll.apart, "the car he is apart from").toBe(0);
+    expect(doll.bodies[0]!.collider(0).collisionGroups(), "while he is apart from it").toBe(thrownGroups(WALKER_SLOT, 0));
+    for (let f = 0; f < Math.round((IGNORES_CAR_S + 0.1) * FRAME_HZ); f++) sys.update(FRAME, [], true, true, null);
+    expect(doll.apart, "apart no more").toBe(-1);
+    for (const [k, body] of doll.bodies.entries()) expect(body.collider(0).collisionGroups(), `part ${k}'s groups after ${IGNORES_CAR_S} s`).toBe(dollGroups(WALKER_SLOT));
   });
 });

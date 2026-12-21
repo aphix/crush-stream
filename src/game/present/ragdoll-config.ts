@@ -33,8 +33,6 @@ const G_PROPS = 0x20;
 export const dollGroups = (s: number) => (dollBit(s) << 16) | G_STATIC | G_DOLLS | G_CARS | G_PROPS;
 /** What a dummy just thrown from car `car` collides with: everything but that car (until `GRACE` s). */
 export const thrownGroups = (s: number, car: number) => (dollBit(s) << 16) | G_STATIC | G_DOLLS | G_PROPS | (G_CARS & ~carBit(car));
-/** What a dummy just thrown collides with while he is still apart from the cars `apart` (his own, and the one that struck it): every car but those (`RagdollPool.joinOwnCar` gives each back once he is clear of it). */
-export const dollGroupsApart = (s: number, apart: readonly number[]) => apart.reduce((groups, car) => groups & ~carBit(car), dollGroups(s));
 /** A woman's purse and what falls out of it hit the world, the barrier and every car (not their own for `GRACE` s), never a dummy. */
 export const propGroups = (car: number) => (G_PROPS << 16) | G_STATIC | (car < 0 ? G_CARS : G_CARS & ~carBit(car));
 /** A knocked prop (`PropBodies`) hits the world, the dummies, every car (not the one that knocked it for `GRACE` s, nor one squeezing it while its box covers it) and the other knocked props; a purse lets it by. */

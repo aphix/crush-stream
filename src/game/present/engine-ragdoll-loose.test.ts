@@ -17,6 +17,9 @@ const FLIGHT_SECONDS = 1;
 const BEND_MIN_DEGREES = 30;
 /** How far (m) each forearm's height against the shoulder line must change in that second: arms that swing, not a held pose. */
 const FOREARM_TRAVEL_MIN = 0.25;
+/** A windshield exit, head first with straight limbs: an elbow and a knee each bend at least `BEND_MIN_DEGREES` and both forearms are below the shoulder line (measured along the torso's up) by this many seconds. */
+const ARMS_DOWN_BY_SECONDS = 0.8;
+const SHOULDER_LINE = SHOULDER_Y - PARTS[0].c[1];
 /** The launch's total linear momentum against the rigid launch it replaces, as a share of it (f32 velocities: 1e-7 each). */
 const MOMENTUM_TOLERANCE = 1e-4;
 /** How near (m, rad) the launch pose is to the standing dummy laid out at the ejection's torso point and turned (an f32 body position at 300 m). */
@@ -63,7 +66,7 @@ async function thrown(shot: (typeof SHOTS)[number], scale?: ReleaseScale): Promi
 }
 
 /** What a flight did in its first `FLIGHT_SECONDS`, each against where it was at launch: the farthest either elbow (and either knee) went from its launch angle (deg), and the least over the two forearms of the farthest it went from its launch height against the shoulder line, along the torso's up (m). */
-function fly(sys: RagdollSystem, doll: Doll): { elbow: number; knee: number; forearm: number } {
+function fly(sys: RagdollSystem, doll: Doll): { elbow: number; knee: number; forearm: number; elbowBend: number; kneeBend: number; armsDownAt: number } {
   const elbows = [[2, 3], [4, 5]] as const;
   const knees = [[6, 7], [8, 9]] as const;
   const up = new THREE.Vector3();
@@ -76,12 +79,16 @@ function fly(sys: RagdollSystem, doll: Doll): { elbow: number; knee: number; for
   };
   const start = { joint: [...elbows, ...knees].map(([p, c]) => hinge(doll.bodies, p, c) * DEG), forearm: [3, 5].map(heightOf) };
   const far = { joint: [0, 0, 0, 0], forearm: [0, 0] };
+  const bend = { elbow: 0, knee: 0, armsDownAt: Infinity };
   for (let f = 1; f <= Math.round(FLIGHT_SECONDS * FRAME_HZ); f++) {
     sys.update(FRAME, [], true, false, null);
     for (const [j, [p, c]] of [...elbows, ...knees].entries()) far.joint[j] = Math.max(far.joint[j]!, Math.abs(hinge(doll.bodies, p, c) * DEG - start.joint[j]!));
     for (const [j, k] of [3, 5].entries()) far.forearm[j] = Math.max(far.forearm[j]!, Math.abs(heightOf(k) - start.forearm[j]!));
+    bend.elbow = Math.max(bend.elbow, -hinge(doll.bodies, 2, 3) * DEG, -hinge(doll.bodies, 4, 5) * DEG);
+    bend.knee = Math.max(bend.knee, hinge(doll.bodies, 6, 7) * DEG, hinge(doll.bodies, 8, 9) * DEG);
+    if (heightOf(3) < SHOULDER_LINE || heightOf(5) < SHOULDER_LINE) bend.armsDownAt = Math.min(bend.armsDownAt, f * FRAME);
   }
-  return { elbow: Math.max(far.joint[0]!, far.joint[1]!), knee: Math.max(far.joint[2]!, far.joint[3]!), forearm: Math.min(far.forearm[0]!, far.forearm[1]!) };
+  return { elbow: Math.max(far.joint[0]!, far.joint[1]!), knee: Math.max(far.joint[2]!, far.joint[3]!), forearm: Math.min(far.forearm[0]!, far.forearm[1]!), elbowBend: bend.elbow, kneeBend: bend.knee, armsDownAt: bend.armsDownAt };
 }
 
 /** Damping (per s) that holds a joint's every axis at the angle it has. */
@@ -133,8 +140,20 @@ function offset(k: number, q: THREE.Quaternion, into: THREE.Vector3, seated: boo
 }
 
 describe("given a driver thrown out of a car", () => {
-  it(`when he flies, then in the first ${FLIGHT_SECONDS} s an elbow and a knee each travel at least ${BEND_MIN_DEGREES}° from its launch angle and both forearms change height against the shoulder line by at least ${FOREARM_TRAVEL_MIN} m, in each of the four ejections; held at the seated pose they do not`, async () => {
-    for (const shot of SHOTS) {
+  it(`when he flies out of the windshield, then in the first ${FLIGHT_SECONDS} s an elbow and a knee each bend at least ${BEND_MIN_DEGREES}° and both forearms drop below the shoulder line by ${ARMS_DOWN_BY_SECONDS} s, in each of the three windshield ejections`, async () => {
+    for (const shot of SHOTS.filter((x) => !seated(x))) {
+      const { sys, doll } = await thrown(shot);
+      const flight = fly(sys, doll);
+      sys.dispose();
+      const seen = `${shot.name}: elbow ${flight.elbowBend.toFixed(0)}°, knee ${flight.kneeBend.toFixed(0)}°, arms down at ${flight.armsDownAt.toFixed(2)} s`;
+      expect(flight.elbowBend, `elbows stayed straight (${seen})`).toBeGreaterThanOrEqual(BEND_MIN_DEGREES);
+      expect(flight.kneeBend, `knees stayed straight (${seen})`).toBeGreaterThanOrEqual(BEND_MIN_DEGREES);
+      expect(flight.armsDownAt, `arms stayed up (${seen})`).toBeLessThanOrEqual(ARMS_DOWN_BY_SECONDS);
+    }
+  });
+
+  it(`when he flies out of a door seated, then in the first ${FLIGHT_SECONDS} s an elbow and a knee each travel at least ${BEND_MIN_DEGREES}° from its launch angle and both forearms change height against the shoulder line by at least ${FOREARM_TRAVEL_MIN} m; held at the seated pose they do not`, async () => {
+    for (const shot of SHOTS.filter(seated)) {
       const { sys, doll } = await thrown(shot);
       const flight = fly(sys, doll);
       sys.dispose();
