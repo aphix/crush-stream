@@ -240,12 +240,12 @@ export abstract class RagdollStepper extends RagdollPool {
   }
 
   /**
-   * A thrown dummy collides with the car he is apart from (`Doll.apart`) at `GRACE` s, and a thrown driver (`loose`) from the step all of him is 0.25 m clear of its proxy
+   * A thrown dummy collides with the car he is apart from (`Doll.apart`) at `GRACE` s, and one who left a door seated (`Doll.early`) from the step all of him is `CLEAR_MARGIN` clear of its proxy
    * (no pillar to pass through, nothing to shove him out of). A part whose groups a caller set is left as it is.
    */
   private joinOwnCar(s: number, d: Doll): void {
     if (d.age < GRACE) {
-      if (!d.loose) return;
+      if (!d.early) return;
       for (let k = 0; k < d.bodies.length; k++) if (!this.proxies.clearOf(d.apart, d.bodies[k]!.collider(0))) return;
     }
     const before = thrownGroups(s, d.apart);
