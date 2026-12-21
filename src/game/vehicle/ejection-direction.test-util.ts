@@ -59,7 +59,7 @@ export function stage(hit: HitFrom, cls: VehicleClassId, staged: Staged = {}, af
     staged.thrown?.(cars, e);
   };
   let after = 0;
-  for (let f = 0; f < FRAMES && after < afterS; f++) {
+  for (let f = 0; f < FRAMES && (out === null || after < afterS); f++) {
     tickWorld(w);
     staged.frame?.(cars, FRAME * w.clock.timeScale);
     if (out !== null) after += FRAME * w.clock.timeScale;

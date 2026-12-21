@@ -5,7 +5,7 @@ import { BARRIER_HALF } from "../contact/sat.ts";
 import { CAR_BOX } from "./ragdoll-props.ts";
 import { DOLL_REACH, NEAR_HOLD, NEAR_MARGIN, PURSE_REACH } from "./ragdoll-cars.ts";
 import type { RagCar } from "./ragdoll-car-view.ts";
-import { dollGroups, MAX_ACC, STEP } from "./ragdoll-config.ts";
+import { dollGroups, MAX_ACC, STEP, thrownGroups } from "./ragdoll-config.ts";
 import { CALM_FOR, type Doll, GROUND_ANGULAR, GROUND_LINEAR, give, isCalm, limit, lowestPoint, PARTS, SETTLE_AFTER, SETTLE_ANGULAR, SETTLE_LINEAR } from "./ragdoll-body.ts";
 import { brace } from "./ragdoll-joints.ts";
 import { hypot2, hypot3 } from "../kernel/physics-core.js";
@@ -242,7 +242,8 @@ export abstract class RagdollStepper extends RagdollPool {
   /** A thrown dummy collides with his own car from the step all of him is clear of its proxy (no pillar to pass through, nothing to shove him out of), at the latest at `GRACE` s. */
   private joinOwnCar(s: number, d: Doll): void {
     if (d.age < GRACE) for (const b of d.bodies) if (!this.proxies.clearOf(d.car, b.collider(0))) return;
-    for (const b of d.bodies) b.collider(0).setCollisionGroups(dollGroups(s));
+    const thrown = thrownGroups(s, d.car);
+    for (const b of d.bodies) if (b.collider(0).collisionGroups() === thrown) b.collider(0).setCollisionGroups(dollGroups(s));
     d.ownOn = true;
   }
 
