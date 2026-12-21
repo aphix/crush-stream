@@ -105,6 +105,16 @@ function crowdFigure(cop: boolean, look: DriverLook, over: Partial<ActivityPose>
 /** The stoop a sitter at the origin facing +z sits on: its facade `STOOP_SEAT_OUT` behind her, her seat on its third step, on the door's line. */
 const stoopUnderSitter = once(() => new Stoops([{ x: DOOR.across, z: -STOOP_SEAT_OUT, yaw: -Math.PI / 2, depth: 10, style: "federal", storeys: 3, variant: 0 }]));
 
+/** The stoop-sitter's stoop, for poses built outside `POSE_NAMES`. */
+export { stoopUnderSitter };
+
+/** A figure dressed `cop`, `look` and held in the crowd pose `over`, her bust settled. */
+export function figureAs(over: Partial<ActivityPose>, cop: boolean, look: DriverLook): Figure {
+  const figure = crowdFigure(cop, look, over);
+  for (let step = 0; step < SETTLE_STEPS; step++) figure.mesh.jiggle(SETTLE_STEP_S);
+  return figure;
+}
+
 const guards = once(() => new People(1));
 
 /** A guard's aim: the gun arm straight out level, the other hand up under it. */

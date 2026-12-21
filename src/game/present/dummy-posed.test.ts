@@ -3,7 +3,9 @@ import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { OUTFIT, type DriverLook } from "./driver-look.ts";
 import { COP_LOOK, VIP_LOOK } from "./dummy-dress.ts";
 import { JOINT_NAMES, poseCensus, stoopSurface, surfaceContact } from "./dummy-posed-census.test-util.ts";
-import { figureIn, posedOf, type PoseName } from "./dummy-posed.test-util.ts";
+import { ACTIVITY, ACTIVITY_SECONDS } from "../ai/civilians/civilian-activity.ts";
+import { STOOP_SEAT_HEIGHT } from "../world/openworld/interior-kinds.ts";
+import { figureAs, figureIn, posedOf, stoopUnderSitter, type PoseName } from "./dummy-posed.test-util.ts";
 
 const TEE: DriverLook = { woman: false, shirt: 0xc0392b, pants: 0x333840, hair: 0x3a2618, hat: null, mustache: false };
 const SUIT: DriverLook = { ...TEE, outfit: OUTFIT.SUIT };
@@ -86,5 +88,51 @@ describe("given a man, a woman and a policeman sat on a stoop's third step", () 
         expect(contact.sunkMm, `${name}, ${pose}: deepest drawn point inside the steps (mm)`).toBeLessThanOrEqual(SEAT_SETTLE_MM);
       }
     }
+  });
+});
+
+describe("given a man sitting down on a stoop's third step and getting up from it", () => {
+  const SOLE_MM = 25;
+  const POP_MM = 30;
+  /** Mid-sit the toe can straddle a riser, so the lowest foot point reads that far (mm) under the tread beneath it. */
+  const RISER_STRADDLE_MM = 140;
+  const onStoop = { surface: STOOP_SEAT_HEIGHT, stoops: stoopUnderSitter() };
+  const feetAt = (activity: number, clock: number) => {
+    const rest = posedOf(figureIn("rest", false, TEE));
+    const figure = figureAs({ ...onStoop, activity, clock, left: 1 }, false, TEE);
+    const posed = posedOf(figure);
+    expect(firstMismatch(Array.from(posed.position), Array.from(rest.position), 1e-4), "posed differs from rest").toBeDefined();
+    return surfaceContact(figure, posed, stoopSurface);
+  };
+  const sitDown = ACTIVITY_SECONDS.sitDown;
+  const standUp = ACTIVITY_SECONDS.standUp;
+
+  it("when his feet are read through both clips, then each stands on its tread within the sole and the foot does not pop where one activity hands over to the next", () => {
+    const samples = [
+      ...[0.3, 0.6, 0.9, sitDown].map((t) => feetAt(ACTIVITY.sitDown, t)),
+      ...[0.1, 0.4, 0.7].map((t) => feetAt(ACTIVITY.standUp, t)),
+    ];
+    for (const [at, contact] of samples.entries()) {
+      const midSit = at === 1;
+      expect(contact.footGapLowMm, `sample ${at}: lowest foot over its tread (mm)`).toBeGreaterThanOrEqual(midSit ? -RISER_STRADDLE_MM : -SOLE_MM);
+      expect(contact.footGapHighMm, `sample ${at}: highest foot over its tread (mm)`).toBeLessThanOrEqual(SOLE_MM);
+    }
+    const [seatedAfter, seatedBefore] = [feetAt(ACTIVITY.sitSteps, 0), feetAt(ACTIVITY.standUp, 0)];
+    expect(Math.abs(seatedAfter.footGapLowMm - feetAt(ACTIVITY.sitDown, sitDown).footGapLowMm), "foot change sitDown -> sitSteps (mm)").toBeLessThanOrEqual(POP_MM);
+    expect(Math.abs(seatedBefore.footGapLowMm - feetAt(ACTIVITY.sitSteps, 5).footGapLowMm), "foot change sitSteps -> standUp (mm)").toBeLessThanOrEqual(POP_MM);
+    expect(standUp, "standUp clip is longer than the last sample").toBeGreaterThan(0.7);
+  });
+});
+
+describe("given a man sitting on a seat 0.1 m up, with stoops about but not under him", () => {
+  it("when his legs are read, then they are the legs he has with no stoops at all", () => {
+    const legs = (stoops: ReturnType<typeof stoopUnderSitter> | null) => {
+      const rest = posedOf(figureIn("rest", false, TEE));
+      const figure = figureAs({ activity: ACTIVITY.sit, clock: 5, surface: 0.45, y: 0.1, x: 3, stoops }, false, TEE);
+      const posed = posedOf(figure);
+      expect(firstMismatch(Array.from(posed.position), Array.from(rest.position), 1e-4), "posed differs from rest").toBeDefined();
+      return Array.from(posed.position);
+    };
+    expect(firstMismatch(legs(stoopUnderSitter()), legs(null), 1e-6), "first vertex that differs").toBeUndefined();
   });
 });
