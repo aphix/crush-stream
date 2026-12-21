@@ -13,6 +13,8 @@ const HEEL_LENGTH = 0.03;
 const HEEL_LIFT = 0.04;
 const TOES_DOWN = 0.01;
 const TIP_DOWN = 0.005;
+/** Nothing of her shoe is under the floor by more than this (m, float noise). */
+const SINK_EPS = 5e-4;
 /** Her bust stands at least this far (m) in front of her sternum: the second reference's full fitted top, not the bare mannequin's 3 cm. */
 const BUST_PROJECTION = 0.075;
 /** Under the top's scoop the fabric spans her cleavage: at the domes' centre height her middle stands within this (m) of their front. */
@@ -59,6 +61,15 @@ describe("given the woman in her top, cut-offs and heels", () => {
       const stiletto = ofWear(standing, ROLE.SHOE, BUILD.WOMAN).filter((row) => Math.sign(row.at.x) === side.sign);
       expect(stiletto.length, "she wears a stiletto").toBeGreaterThan(0);
       expect(lowest(stiletto), `the stiletto's tip is ${lowest(stiletto).toFixed(3)} m off the floor`).toBeLessThanOrEqual(TIP_DOWN);
+    });
+  }
+
+  for (const side of SIDES) {
+    it(`when she stands, then her ${side.name} foot and stiletto are never under the floor`, () => {
+      const foot = standing.filter((row) => !row.wear && row.at.y < FOOT_TOP && Math.sign(row.at.x) === side.sign);
+      const stiletto = ofWear(standing, ROLE.SHOE, BUILD.WOMAN).filter((row) => Math.sign(row.at.x) === side.sign);
+      expect(lowest(foot), `her toes are ${lowest(foot).toFixed(4)} m off the floor`).toBeGreaterThanOrEqual(-SINK_EPS);
+      expect(lowest(stiletto), `the stiletto's tip is ${lowest(stiletto).toFixed(4)} m off the floor`).toBeGreaterThanOrEqual(-SINK_EPS);
     });
   }
 
