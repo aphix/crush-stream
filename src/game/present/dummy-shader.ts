@@ -2,7 +2,7 @@ import type * as THREE from "three";
 import { DECAL_FACE_AT, DECAL_FLAT, DECAL_H, DECAL_HALF_X, DECAL_HALF_Z, DECAL_NO_PAINT, DECAL_RAISE_STEP, DECAL_W, DECAL_Y, decalMap, FABRIC, FABRIC_CONTRAST, FABRIC_ENV, FABRIC_MAP, FABRIC_MATERIAL, FABRIC_RELIEF, FABRIC_ROUGHNESS, FABRIC_TILE } from "./dummy-cloth.ts";
 import { DRESS_DECALS } from "./dummy-dress.ts";
 import { EYE_U, EYES_AT, FACE_HALF_WIDTH, FACE_SPAN } from "./dummy-head.ts";
-import { ARMPIT_FULL_Y, ARMPIT_GONE_Y, ARMPIT_MID, CAPPED, CUTS_AT, FLAGS_AT, LEFT_ARM, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, OPTIONAL, ORBS_AT, PALETTE_AT, PRINT_ATTRIBUTE, ROLE, ROLES, RIGHT_ARM, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, SHOULDER_JOINT, TORSO } from "./dummy-rig.ts";
+import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, CAPPED, CUTS_AT, FLAGS_AT, LEFT_ARM, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, OPTIONAL, ORBS_AT, PALETTE_AT, PRINT_ATTRIBUTE, ROLE, ROLES, RIGHT_ARM, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, SHOULDER_JOINTS, TORSO } from "./dummy-rig.ts";
 import { FACE_RELIEF, faceReliefMap, PRINT_CELL, PRINT_CELLS, PRINT_TEXELS, printMap } from "./dummy-texture.ts";
 import { RIM_FRAGMENT, RIM_LIGHT } from "./rim-light.ts";
 import { MATERIAL_STRENGTH, MATERIAL_STRENGTH_GLSL } from "../vehicle/material-class.ts";
@@ -59,17 +59,20 @@ void dollSkin(out vec3 p, out vec3 n) {
   vec3 pa = dollTexel(2 * a).xyz + dollTurn(qa, rest);
   vec3 pb = dollTexel(2 * b).xyz + dollTurn(qb, rest);
   p = dollShown() ? mix(pa, pb, bones.z) : vec3(0.0);
-  if (a == ${TORSO} && (b == ${LEFT_ARM} || b == ${RIGHT_ARM}) && bones.z > 0.0 && bones.z < 1.0) {
+  n = normalize(mix(dollTurn(qa, shapedNormal), dollTurn(qb, shapedNormal), bones.z));
+  if (a == ${TORSO} && (b == ${LEFT_ARM} || b == ${RIGHT_ARM}) && bones.z > 0.0 && bones.z < 1.0 && dollShown()) {
     vec3 down = vec3(0.0, -1.0, 0.0);
-    float share = ${glslFloat(ARMPIT_MID)} * 4.0 * bones.z * (1.0 - bones.z) * (1.0 - smoothstep(${glslFloat(ARMPIT_FULL_Y)}, ${glslFloat(ARMPIT_GONE_Y)}, rest.y)) * min(1.0, 1.0 - dot(dollTurn(qb, down), dollTurn(qa, down)));
-    if (share > 0.0 && dollShown()) {
-      vec4 qc = dot(qa, qb) < 0.0 ? -qb : qb;
-      vec4 qm = normalize(qa + qc);
-      vec3 joint = vec3(rest.x < 0.0 ? -${glslFloat(SHOULDER_JOINT[0])} : ${glslFloat(SHOULDER_JOINT[0])}, ${glslFloat(SHOULDER_JOINT[1])}, ${glslFloat(SHOULDER_JOINT[2])});
-      p = mix(p, dollTexel(2 * a).xyz + dollTurn(qa, joint) + dollTurn(qm, rest - joint), share);
+    vec4 qt = dollTexel(1);
+    vec4 ql = dollTexel(2 * b + 1);
+    float share = ${glslFloat(ARMPIT_MIX)} * 4.0 * bones.z * (1.0 - bones.z) * (1.0 - smoothstep(${glslFloat(ARMPIT_TOP_FULL_Y)}, ${glslFloat(ARMPIT_TOP_GONE_Y)}, rest.y)) * smoothstep(${glslFloat(ARMPIT_RAISE_FROM)}, ${glslFloat(ARMPIT_RAISE_TO)}, 1.0 - dot(dollTurn(ql, down), dollTurn(qt, down)));
+    if (share > 0.0) {
+      vec4 qc = dot(qt, ql) < 0.0 ? -ql : ql;
+      vec4 qm = normalize(qt + qc);
+      vec3 joint = b == ${LEFT_ARM} ? vec3(${SHOULDER_JOINTS[0].map(glslFloat).join(", ")}) : vec3(${SHOULDER_JOINTS[1].map(glslFloat).join(", ")});
+      p = mix(p, dollTexel(0).xyz + dollTurn(qt, joint) + dollTurn(qm, rest - joint), share);
+      n = normalize(mix(n, dollTurn(qm, shapedNormal), share));
     }
   }
-  n = normalize(mix(dollTurn(qa, shapedNormal), dollTurn(qb, shapedNormal), bones.z));
 }
 vec3 dollColour() { return dollTexel(${PALETTE_AT} + int(roleKind.x + 0.5)).rgb; }`;
 

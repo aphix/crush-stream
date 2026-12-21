@@ -3,7 +3,7 @@ import { JEANS, type DriverLook } from "./driver-look.ts";
 import { PARTS } from "./ragdoll-body.ts";
 import { applySpray, BARE_SPRAY, sprayUniforms, type SprayBitmap } from "./spray.ts";
 import { PERSON_SPRAY } from "../match/look-data.ts";
-import { BODY_REACH_M, BONES_ATTRIBUTE, BUILD, FLAGS_AT, isDrawn, KINDS_ATTRIBUTE, ORBS_AT, PALETTE_AT, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, skinPoint } from "./dummy-rig.ts";
+import { BODY_REACH_M, blendsTorsoAndArm, BONES_ATTRIBUTE, BUILD, FLAGS_AT, isDrawn, KINDS_ATTRIBUTE, ORBS_AT, PALETTE_AT, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, skinPoint } from "./dummy-rig.ts";
 import { dressRow } from "./dummy-dress.ts";
 import { BustSprings } from "./dummy-jiggle.ts";
 import { applyDolls } from "./dummy-shader.ts";
@@ -62,7 +62,8 @@ type PickGroups = {
 
 function pickGroupsOf(geometry: THREE.BufferGeometry): PickGroups {
   const { ofVertex, a, b } = bonePairs(floatsOf(geometry, BONES_ATTRIBUTE, VEC4));
-  return { ofVertex, ...triangleGroups(geometry.index!, ofVertex), a, b, ...restBalls(geometry, ofVertex, a.length), hit: new Uint8Array(a.length) };
+  const spans = triangleGroups(geometry.index!, ofVertex, a, b);
+  return { ofVertex, ...spans, a, b, ...restBalls(geometry, ofVertex, a.length), hit: new Uint8Array(a.length) };
 }
 
 /** Each vertex's group: one per bone pair it blends between. */
@@ -118,13 +119,13 @@ function restBalls(geometry: THREE.BufferGeometry, ofVertex: Uint16Array, groups
   return { centre, radius, orbA, orbB };
 }
 
-/** Each triangle's one group, or -1 with its vertices marked always skinned when they span groups. */
-function triangleGroups(index: THREE.BufferAttribute, ofVertex: Uint16Array): Pick<PickGroups, "ofTriangle" | "always"> {
+/** Each triangle's one group, or -1 with its vertices marked always skinned when they span groups or touch the armpit's torso-and-arm blend, which the halfway turn (`skinPoint`) carries off its groups' balls. */
+function triangleGroups(index: THREE.BufferAttribute, ofVertex: Uint16Array, a: Uint8Array, b: Uint8Array): Pick<PickGroups, "ofTriangle" | "always"> {
   const ofTriangle = new Int16Array(index.count / 3);
   const always = new Uint8Array(ofVertex.length);
   for (let t = 0; t < index.count; t += 3) {
     const g = ofVertex[index.getX(t)]!;
-    if (ofVertex[index.getX(t + 1)] === g && ofVertex[index.getX(t + 2)] === g) {
+    if (ofVertex[index.getX(t + 1)] === g && ofVertex[index.getX(t + 2)] === g && !blendsTorsoAndArm(a[g]!, b[g]!, 0.5)) {
       ofTriangle[t / 3] = g;
       continue;
     }

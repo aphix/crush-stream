@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { PARTS } from "./ragdoll-body.ts";
+import { JOINTS, PARTS } from "./ragdoll-body.ts";
 
 /** The dummy's shared vocabulary: colour roles, build and wear bits, the pose row, the fitted body and shell shapes, and the skinning. */
 
@@ -166,49 +166,65 @@ const _down = new THREE.Vector3();
 const _qm = new THREE.Quaternion();
 const _pm = new THREE.Vector3();
 
-/** The shoulder joint in the rest figure (m): x is the arm's side of it, the arm bones turn about it. */
-export const SHOULDER_JOINT = [0.24, 1.35, 0] as const;
-/** How much of a half-blended underarm vertex's pose is the turn halfway between torso and arm, once the arm is raised a right angle: linear skinning alone folds the armpit through the chest. */
-export const ARMPIT_MID = 0.7;
-/** The halfway turn is full under this rest height (m) and gone by the second: the shoulder's top keeps the plain blend. */
-export const ARMPIT_FULL_Y = 1.3;
-export const ARMPIT_GONE_Y = 1.36;
+/** The shoulder joints (m, rest frame) the arms turn about: the ragdoll's own (`JOINTS`: the -x arm's, then the +x arm's). */
+export const SHOULDER_JOINTS = [[JOINTS[1][2], JOINTS[1][3], JOINTS[1][4]], [JOINTS[3][2], JOINTS[3][3], JOINTS[3][4]]] as const;
 
-/** How far the upper arm of bone `b` is raised off the torso's down (0 at rest, 1 at a right angle, 2 reversed): one minus the cosine between their down directions. */
-function armRaise(data: Float32Array, slot: number, b: number): number {
-  const ta = slot * ROW_TEXELS * 4;
-  const tb = ta + b * 8;
-  _down.set(0, -1, 0).applyQuaternion(_qb.fromArray(data, tb + 4));
+/**
+ * The armpit corrective: raising an arm folds its underarm skin through the chest, since linear skinning pulls a vertex that blends torso and upper arm along the chord of the turn. Such a vertex (never a rigid
+ * one: the weights and the parts between joints stay as they are) is drawn partly turned by halfway between the torso and that arm, about the shoulder joint. The share is `ARMPIT_MIX` of the vertex's own blend
+ * (4 w (1 - w): nothing where it is wholly one bone), below the shoulder's top, and grows from nothing at `ARMPIT_RAISE_FROM` to all of it at `ARMPIT_RAISE_TO` of a right-angle raise, so a lowered arm and any
+ * rigid move of the whole body are untouched exactly. The GLSL in `dummy-shader.ts` is these lines.
+ */
+export const ARMPIT_MIX = 0.7;
+export const ARMPIT_RAISE_FROM = 0.5;
+export const ARMPIT_RAISE_TO = 0.7;
+/** The blend's share is full under this rest height (m) and gone by the second: the shoulder's top keeps its plain blend. */
+export const ARMPIT_TOP_FULL_Y = 1.3;
+export const ARMPIT_TOP_GONE_Y = 1.36;
+
+/** How far the upper arm of bone `limb` is raised off the torso's down (0 at rest, 1 at a right angle, 2 reversed): one minus the cosine between their down directions. */
+function armRaise(data: Float32Array, torso: number, limb: number): number {
+  _down.set(0, -1, 0).applyQuaternion(_qb.fromArray(data, limb + 4));
   const dx = _down.x;
   const dy = _down.y;
   const dz = _down.z;
-  _down.set(0, -1, 0).applyQuaternion(_qa.fromArray(data, ta + 4));
+  _down.set(0, -1, 0).applyQuaternion(_qa.fromArray(data, torso + 4));
   return 1 - (dx * _down.x + dy * _down.y + dz * _down.z);
 }
 
-/** Rest point `v` posed by `slot`'s bones `a` and `b` (weight `w` on b) in the pose rows `data`: each bone's rigid move, blended. */
+/** Whether a vertex of bones `a` and `b`, weight `w` on `b`, blends the torso and an upper arm: the vertices the armpit's turn moves. */
+export function blendsTorsoAndArm(a: number, b: number, w: number): boolean {
+  return a === TORSO && (b === LEFT_ARM || b === RIGHT_ARM) && w > 0 && w < 1;
+}
+
+/** Rest point `v` posed by `slot`'s bones `a` and `b` (weight `w` on b) in the pose rows `data`: each bone's rigid move, blended, and the armpit's halfway turn (`ARMPIT_MIX`). */
 export function skinPoint(data: Float32Array, slot: number, a: number, b: number, w: number, v: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
   const ta = slot * ROW_TEXELS * 4 + a * 8;
   const tb = slot * ROW_TEXELS * 4 + b * 8;
   _pa.copy(v).applyQuaternion(_qa.fromArray(data, ta + 4));
   _pb.copy(v).applyQuaternion(_qb.fromArray(data, tb + 4));
+  // `out` may be `v` itself: read what the turn needs of it first.
+  const vx = v.x;
+  const vy = v.y;
+  const vz = v.z;
   out.set(
     (1 - w) * (data[ta]! + _pa.x) + w * (data[tb]! + _pb.x),
     (1 - w) * (data[ta + 1]! + _pa.y) + w * (data[tb + 1]! + _pb.y),
     (1 - w) * (data[ta + 2]! + _pa.z) + w * (data[tb + 2]! + _pb.z),
   );
-  if (a === TORSO && (b === LEFT_ARM || b === RIGHT_ARM) && w > 0 && w < 1) {
-    const share = ARMPIT_MID * 4 * w * (1 - w) * (1 - smooth(ARMPIT_FULL_Y, ARMPIT_GONE_Y, v.y)) * Math.min(1, armRaise(data, slot, b));
-    if (share > 0) {
-      _qa.fromArray(data, ta + 4);
-      _qb.fromArray(data, tb + 4);
-      if (_qa.dot(_qb) < 0) _qb.set(-_qb.x, -_qb.y, -_qb.z, -_qb.w);
-      _qm.set(_qa.x + _qb.x, _qa.y + _qb.y, _qa.z + _qb.z, _qa.w + _qb.w).normalize();
-      const jx = v.x < 0 ? -SHOULDER_JOINT[0] : SHOULDER_JOINT[0];
-      _pm.set(jx, SHOULDER_JOINT[1], SHOULDER_JOINT[2]).applyQuaternion(_qa).add(_pb.fromArray(data, ta));
-      _pa.set(v.x - jx, v.y - SHOULDER_JOINT[1], v.z - SHOULDER_JOINT[2]).applyQuaternion(_qm).add(_pm);
-      out.lerp(_pa, share);
-    }
+  if (!blendsTorsoAndArm(a, b, w)) return out;
+  const torso = slot * ROW_TEXELS * 4;
+  const limb = torso + b * 8;
+  const share = ARMPIT_MIX * 4 * w * (1 - w) * (1 - smooth(ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, vy)) * smooth(ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, armRaise(data, torso, limb));
+  if (share > 0) {
+    _qa.fromArray(data, torso + 4);
+    _qb.fromArray(data, limb + 4);
+    if (_qa.dot(_qb) < 0) _qb.set(-_qb.x, -_qb.y, -_qb.z, -_qb.w);
+    _qm.set(_qa.x + _qb.x, _qa.y + _qb.y, _qa.z + _qb.z, _qa.w + _qb.w).normalize();
+    const joint = SHOULDER_JOINTS[b === LEFT_ARM ? 0 : 1];
+    _pm.set(joint[0], joint[1], joint[2]).applyQuaternion(_qa).add(_pb.fromArray(data, torso));
+    _pa.set(vx - joint[0], vy - joint[1], vz - joint[2]).applyQuaternion(_qm).add(_pm);
+    out.lerp(_pa, share);
   }
   return out;
 }
