@@ -152,6 +152,37 @@ export async function apartUnstepped(hit: HitFrom, cls: VehicleClassId): Promise
   return sys["steps"] === 0 ? doll.apart === held.e.car : null;
 }
 
+/** What a driver thrown out of a door at a wall beside the car did in his first second: the farthest (m) any part's middle got past the wall's face, his torso's distance (m) from the face at the end (negative: the car's side), and its top speed over the speed he left at. */
+export type AtWall = { past: number; ends: number; faster: number };
+
+/** Throws the driver of a parked car of class `cls`, at rest, hit square on a door's side (`hit`) at a tall wall along the car, its face `gap` m out of the door's pane; null when nobody is thrown. */
+export async function atWall(hit: HitFrom, cls: VehicleClassId, gap: number): Promise<AtWall | null> {
+  const held = parkedThrow(hit, cls);
+  if (held === null) return null;
+  const { car, e } = held;
+  e.carVel.set(0, 0, 0);
+  const side = Math.sign(e.dir.x);
+  // From the pane, not from his start: a start pushed out of the car is a start in the wall.
+  const face = car.glassWorld(e.exit, new THREE.Vector3()).x + side * gap;
+  const sys = await loadedRagdolls();
+  sys.setFixedBoxes([{ x0: Math.min(face, face + side), x1: Math.max(face, face + side), z0: -10, z1: 10, y0: 0, y1: 6 }]);
+  sys.launch(e, [car]);
+  const doll: Doll = sys["dolls"].find((d: Doll) => d.live)!;
+  const out: AtWall = { past: -Infinity, ends: NaN, faster: -Infinity };
+  const left = e.rel.length();
+  const world = sys["world"]!;
+  const step = world.step.bind(world);
+  world.step = (...args) => {
+    step(...args);
+    for (const part of doll.bodies) out.past = Math.max(out.past, side * (part.translation().x - face));
+    const v = doll.bodies[0]!.linvel();
+    out.faster = Math.max(out.faster, Math.hypot(v.x, v.y, v.z) - left);
+  };
+  for (let f = 0; f < FRAME_HZ; f++) sys.update(1 / FRAME_HZ, [car], true, true, BARRIER);
+  out.ends = side * (doll.bodies[0]!.translation().x - face);
+  return out;
+}
+
 /** What a thrown driver did while his car's proxy was kept out of the dummies' world for `absentS` s (a worker whose cage for it has not arrived). */
 export type LateProxy = { joinedAt: number; maxJump: number };
 
