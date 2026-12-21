@@ -4,7 +4,7 @@ import { ankleShare, HAND_LENGTH, hipShare, KNEE_HALF_BAND, restFits, RIG_KNEE_Y
 import { FACE_FRONT_FROM, FACE_FRONT_TO, FACE_HALF_WIDTH, FACE_SPAN, headAt, measureHead, RIM_AT } from "./dummy-head.ts";
 import { scalpHairline } from "./dummy-hair.ts";
 import { loft, type Lofted } from "./dummy-loft.ts";
-import { BONES_ATTRIBUTE, BUILD, EVERY_BUILD, FLAGS_AT, HEAD, isDrawn, KINDS_ATTRIBUTE, LEFT_ARM, LEFT_FOOT, LEFT_LEG, NO_PRINT, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, PRINT_ATTRIBUTE, RIGHT_ARM, RIGHT_FOOT, RIGHT_LEG, ROLE, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, smooth, TORSO, type Fit } from "./dummy-rig.ts";
+import { BACK_FADE_WIDTH, BONES_ATTRIBUTE, BUILD, EVERY_BUILD, FLAGS_AT, HEAD, isDrawn, KINDS_ATTRIBUTE, LEFT_ARM, LEFT_FOOT, LEFT_LEG, NO_PRINT, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, PRINT_ATTRIBUTE, RIGHT_ARM, RIGHT_FOOT, RIGHT_LEG, ROLE, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, smooth, TORSO, type Fit } from "./dummy-rig.ts";
 import { dressRow } from "./dummy-dress.ts";
 import { BELT_BOTTOM, hangAttribute } from "./dummy-garments.ts";
 import { wearFor } from "./dummy-wear.ts";
@@ -132,7 +132,8 @@ function followHips(wear: Lofted, first: number, settle: number): void {
     const x = wear.position[v * 3]!;
     wear.bones[v * 3] = TORSO;
     wear.bones[v * 3 + 1] = x < 0 ? LEFT_LEG : RIGHT_LEG;
-    wear.bones[v * 3 + 2] = hipShare(wear.position[v * 3 + 1]! + settle, Math.abs(x));
+    const behind = wear.position[v * 3 + 2]! < 0;
+    wear.bones[v * 3 + 2] = hipShare(wear.position[v * 3 + 1]! + settle, Math.abs(x)) * (behind ? smooth(0, BACK_FADE_WIDTH, Math.abs(x)) : 1);
   }
 }
 

@@ -2,7 +2,7 @@ import { BODY_VERTICES } from "./dummy-bodies.ts";
 import { HAND_LENGTH } from "./dummy-fit.ts";
 import { armOf, BELT_BOTTOM, BELT_OUT, BELT_TOP, fitted, FOOTPRINT_AT, hangingFit, legOf, LIMB_SIDES, SUIT_HANG, TORSO_SIDES, torsoOf, trouserHem, TUCK, UNIFORM_HANG, type Take } from "./dummy-garments.ts";
 import { box, BOX_SIDES, surfaceY, surfaceZ, TUBE_SIDES } from "./dummy-loft.ts";
-import { BUILD, DRESS_SHOES, LEFT_ARM, LEFT_FOOT, LEFT_LEG, POLICE, RIGHT_ARM, RIGHT_FOOT, RIGHT_LEG, ROLE, SUITED, TORSO, UNIFORM, type Decal, type Fit, type Ring, type Shell } from "./dummy-rig.ts";
+import { BACK_FADE_WIDTH, BUILD, smooth, DRESS_SHOES, LEFT_ARM, LEFT_FOOT, LEFT_LEG, POLICE, RIGHT_ARM, RIGHT_FOOT, RIGHT_LEG, ROLE, SUITED, TORSO, UNIFORM, type Decal, type Fit, type Ring, type Shell } from "./dummy-rig.ts";
 import { PRINT_CELL } from "./dummy-texture.ts";
 
 import { detCos, detSin } from "../kernel/physics-core.js";
@@ -49,15 +49,15 @@ const PATCH_PROUD = 0.002;
 /**
  * A shirt collar: rings dropping under the neck's section at `COLLAR_AT` (m), each wider by the neck's half width plus these
  * (drop, widen, in front, behind). Behind, only its top stands out of the back neckline, the rest under the back, as a
- * collar shows a band over a jacket's. A suit's spreads onto the chest in front under the lapels' white V; a uniform
+ * collar shows a band over a jacket's. A suit's stays at the neck's own depth in front (any more and its lower rings poke through the chest as white teeth round the lapels' white V, which is painted); a uniform
  * shirt's hugs the neck there, its points marks on the chest under it (`UNIFORM_DECALS`).
  */
 const COLLAR_AT = 1.47;
 type CollarShape = readonly (readonly [drop: number, widen: number, front: number, behind: number])[];
 const SUIT_COLLAR: CollarShape = [
   [0, 0.012, 0.012, 0.012],
-  [0.035, 0.03, 0.025, 0],
-  [0.07, 0.065, 0.05, 0],
+  [0.035, 0.03, 0, 0],
+  [0.07, 0.065, 0, 0],
 ];
 const UNIFORM_COLLAR: CollarShape = [
   [0, 0.012, 0.012, 0.012],
@@ -106,6 +106,18 @@ const JACKET_RINGS = [
   [0.76, 0.012],
 ] as const;
 const JACKET_TOP = JACKET_RINGS[0][0];
+/** The skirt's bands from this height (m) down are open at the front: the cloth over a leg's hip follows that leg. */
+const JACKET_VENT_BELOW = JACKET_TOP;
+/** How far (m) each side of the open skirt stands out more by the front opening: the edge flares off the belly and the lap instead of sinking into them when he sits; only the sides next to the front pair. */
+const flareAround = (centre: number, far: number) => Array.from({ length: TORSO_SIDES }, (_, k) => far * Math.max(0, 1 - Math.abs(k - centre) / 3));
+const FRONT_FLARE = flareAround(TORSO_SIDES / 4 - 0.5, 0.03);
+/** The back's columns stand out as far (m) as the thigh's skin can swing into them: where the hip blend has not yet reached the thigh's (`BACK_FADE_WIDTH`), by the share it lacks; the sides' half width is about 0.17. */
+const BACK_FLARE_M = 0.03;
+const BACK_HALF_WIDTH = 0.17;
+const BACK_FLARE = Array.from({ length: TORSO_SIDES }, (_, k) => {
+  const angle = ((k + 0.5) * 2 * Math.PI) / TORSO_SIDES;
+  return detSin(angle) < 0 ? BACK_FLARE_M * (1 - smooth(0, BACK_FADE_WIDTH, Math.abs(detCos(angle)) * BACK_HALF_WIDTH)) : 0;
+});
 /**
  * The jacket's hip pocket flaps (m): a band round the skirt from `FLAP_TOP` down to `FLAP_BOTTOM`, standing `FLAP_PROUD` out of
  * it over the sides between `FLAP_ANGLES` (rad from +x toward the front, and their mirror) and `FLAP_INSIDE` inside it elsewhere;
@@ -259,9 +271,9 @@ function epaulettes(fit: Fit, kinds: number): Shell[] {
 }
 
 /** The jacket's skirt over the body below the arms (the hips and the tops of both thighs in one section), and its hip pocket flaps on its front. */
-function jacketSkirt(fit: Fit, kinds: number): Shell[] {
+function jacketSkirt(fit: Fit, kinds: number, flare: number): Shell[] {
   const below = (i: number) => fit.shoulderWeight[i] === 0;
-  const skirt = { ...fitted(fit, below, JACKET_RINGS.map(([y, out]) => ({ y, out, role: SHIRT, holds: JACKET_TOP })), { bone: TORSO, kinds, sides: TORSO_SIDES }), skinned: "hips" as const };
+  const skirt = { ...fitted(fit, below, JACKET_RINGS.map(([y, out]) => ({ y, out: y <= JACKET_VENT_BELOW ? Array.from({ length: TORSO_SIDES }, (_, k) => out + (FRONT_FLARE[k]! + BACK_FLARE[k]!) * flare) : out, role: SHIRT, holds: JACKET_TOP })), { bone: TORSO, kinds, sides: TORSO_SIDES }), skinned: "hips" as const, ventBelow: JACKET_VENT_BELOW };
   const skirtOut = (y: number) => {
     const under = JACKET_RINGS.findIndex(([at]) => at <= y);
     const [[y0, out0], [y1, out1]] = [JACKET_RINGS[under - 1]!, JACKET_RINGS[under]!];
@@ -275,6 +287,46 @@ function jacketSkirt(fit: Fit, kinds: number): Shell[] {
   const band = (y: number, proud: boolean) => ({ y, out: onFlap.map((flap) => skirtOut(y) + (proud && flap ? FLAP_PROUD : FLAP_INSIDE)), role: SHIRT, holds: JACKET_TOP });
   const flaps = { ...fitted(fit, below, [band(FLAP_TOP, false), band(FLAP_TOP, true), band(FLAP_BOTTOM, true), band(FLAP_BOTTOM, false)], { bone: TORSO, kinds, sides: FLAP_SIDES, axis: [skirt.x, skirt.rings[0]![3]] }), nearOnly: true, skinned: "hips" as const };
   return [skirt, flaps];
+}
+
+/**
+ * What shows through the jacket's front opening: the trousers' belt, on the torso alone (the jacket's skirt follows the legs; this panel must not span them), 3 mm over the body; the trousers are the body below it.
+ * Only the front columns (the opening and a margin) stand out; the others are tucked just under the skin. Its rings sit clear of the skirt's (a shared edge would weld two faces wound the same way).
+ */
+const PANEL_RINGS = [
+  [0.98, TUCK, BELT],
+  [0.978, 0.003, BELT],
+  [0.945, 0.003, BELT],
+  [0.943, TUCK, BELT],
+] as const;
+const PANEL_COLUMNS = 2.5;
+const PANEL_HIDDEN = TUCK;
+function openingPanel(fit: Fit, kinds: number): Shell {
+  const below = (i: number) => fit.shoulderWeight[i] === 0;
+  const steps = PANEL_RINGS.map(([y, out, role]) => ({ y, out: Array.from({ length: TORSO_SIDES }, (_, k) => (Math.abs(k - (TORSO_SIDES / 4 - 0.5)) <= PANEL_COLUMNS ? out : PANEL_HIDDEN)), role, holds: JACKET_TOP }));
+  return { ...fitted(fit, below, steps, { bone: TORSO, kinds, sides: TORSO_SIDES }), nearOnly: true };
+}
+
+/**
+ * The shirt's V between the lapels, as one flat-fronted tube of four sides: its two front corners run down the V's straight edges (from `V_TOP` m, `V_HALF_WIDTH` out to each side, to a point at `V_POINT`),
+ * each ring `V_PROUD` over the chest's most forward body across its width, so the edge against the jacket is a polygon edge, not painted texels.
+ */
+const V_TOP = 1.455;
+const V_POINT = 1.1;
+const V_HALF_WIDTH = 0.085;
+const V_PROUD = 0.004;
+/** The V's ring heights (m), closer together where the chest falls away fastest under the collar. */
+const V_HEIGHTS = [V_TOP, 1.42, 1.38, 1.33, 1.26, 1.18, V_POINT] as const;
+/** A four-sided ring's front corners stand this share (sin 45 degrees) of its half width and depth out from its middle. */
+const CORNER = Math.SQRT1_2;
+const V_DEPTH = 0.02;
+function shirtV(fit: Fit, kinds: number): Shell {
+  const rings = V_HEIGHTS.map((y): Ring => {
+    const half = Math.max(0.0005, (V_HALF_WIDTH * (y - V_POINT)) / (V_TOP - V_POINT));
+    const front = Math.max(surfaceZ(fit, 0, y), surfaceZ(fit, half / 2, y), surfaceZ(fit, half, y)) + V_PROUD;
+    return [y, half / CORNER, V_DEPTH, front - CORNER * V_DEPTH, COLLAR];
+  });
+  return { x: 0, sides: BOX_SIDES, kinds, bone: TORSO, rings };
 }
 
 /** A suit's white shirt cuff on each wrist, under the jacket sleeve's end. */
@@ -310,7 +362,7 @@ export function uniformWear(build: number, fit: Fit): Shell[] {
   if (build !== BUILD.WOMAN) {
     const hung = hangingFit(fit, SUIT_HANG);
     const kinds = build | SUITED;
-    shells.push(collar(hung, kinds, SUIT_COLLAR), tie(hung, kinds), ...jacketSkirt(hung, kinds), ...shirtCuffs(hung, kinds), ...dressShoes(fit, hung, build | DRESS_SHOES));
+    shells.push(collar(hung, kinds, SUIT_COLLAR), tie(hung, kinds), ...jacketSkirt(hung, kinds, build === BUILD.PORTLY ? 0 : 1), openingPanel(hung, kinds), shirtV(hung, kinds), ...shirtCuffs(hung, kinds), ...dressShoes(fit, hung, build | DRESS_SHOES));
   }
   return shells;
 }
@@ -371,8 +423,6 @@ const LAPEL_SHADE = 0.88;
 export const SUIT_DECALS: readonly Decal[] = [
   front(-0.16, 0.16, 1.03, 1.44, { raise: 0.0015, shade: LAPEL_SHADE, taper: 0 }),
   front(-0.16, 0.16, 1.03, 1.44, { edge: 0.004, raise: -0.0008, shade: 0.5, taper: 0 }),
-  front(-0.085, 0.085, 1.1, 1.46, { raise: -0.0025, shade: 1 / LAPEL_SHADE, paint: COLLAR, taper: 0 }),
-  front(-0.085, 0.085, 1.1, 1.46, { edge: 0.006, raise: 0.002, shade: 0.6, taper: 0 }),
   front(0.075, 0.145, 1.27, 1.28, STITCH),
   front(-0.0015, 0.0015, 1.0, 1.09, STITCH),
   front(-0.006, 0.006, 1.079, 1.091, BUTTON),
