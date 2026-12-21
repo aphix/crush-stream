@@ -56,7 +56,7 @@ function seatKeyOf(rows: Float32Array, bits: Int32Array, at: number): number {
 
 const SEAT_TABLES = new WeakMap<object, Map<number, Float32Array>>();
 
-/** The seat tables of every look the city dresses (each build, each outfit, police or not), made once for a body geometry: a frame only looks one up. Throws when two looks of different seats share a key. */
+/** The seat tables of every look the city dresses (each build, each outfit, police or not), made once for a body geometry: a frame only looks one up. A key met again is skipped: that two looks with different seats never share one is checked by the seat-table row in ragdoll-mesh.test.ts. */
 function seatTablesOf(geometry: THREE.BufferGeometry): Map<number, Float32Array> {
   const own = geometry.getAttribute(KINDS_ATTRIBUTE);
   let tables = SEAT_TABLES.get(own);

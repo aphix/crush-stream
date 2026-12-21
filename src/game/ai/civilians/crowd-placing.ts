@@ -20,7 +20,7 @@ export class CrowdPlacing {
   readonly laneWalking: Uint8Array;
   private readonly door: DoorSpot = { x: 0, z: 0, yaw: 0, feetY: 0, surfaceY: 0 };
   private readonly pose = new LegPose();
-  private readonly reading: ActivityReading = { code: ACTIVITY.none, sinceSeconds: 0, leftSeconds: ACTIVITY_OPEN_ENDED, partner: NOT_A_CIVILIAN, surfaceY: 0, speed: 0, walked: 0, placed: false, fixed: false, x: 0, z: 0, yaw: 0 };
+  private readonly reading: ActivityReading = { code: ACTIVITY.none, sinceSeconds: 0, leftSeconds: ACTIVITY_OPEN_ENDED, partner: NOT_A_CIVILIAN, surfaceY: 0, speed: 0, walked: 0, placed: false, fixed: false, onStoop: false, x: 0, z: 0, yaw: 0 };
 
   constructor(capacity: number) {
     this.laneWalking = new Uint8Array(capacity);
@@ -66,6 +66,7 @@ export class CrowdPlacing {
         yaw[resident] = reading.yaw;
         speed[resident] = reading.speed;
         stride[resident] = reading.walked * STRIDE_RADIANS_PER_METRE;
+        poses.onSpur[resident] = stoops !== null && reading.onStoop ? 1 : 0;
       } else {
         const onLeg = ints[intBase + RESIDENT_INT.pathCount]! > 0 && seconds >= ints[intBase + RESIDENT_INT.departTick]! / DECISION_HZ && seconds < ints[intBase + RESIDENT_INT.arriveTick]! / DECISION_HZ;
         if (!onLeg || !legPositionAt(state, resident, seconds, pose)) continue;
