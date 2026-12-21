@@ -420,6 +420,11 @@ export const UNIFORM_DECALS: readonly Decal[] = [
  * button above its skirt, and its two buttons.
  */
 const LAPEL_SHADE = 0.88;
+/** A woman in the suit has no shirt-V shell (her wear has no suit shells), so her layer keeps the painted white V and its edge. */
+export const WOMAN_SUIT_V_DECALS: readonly Decal[] = [
+  front(-0.085, 0.085, 1.1, 1.46, { raise: -0.0025, shade: 1 / LAPEL_SHADE, paint: COLLAR, taper: 0 }),
+  front(-0.085, 0.085, 1.1, 1.46, { edge: 0.006, raise: 0.002, shade: 0.6, taper: 0 }),
+];
 export const SUIT_DECALS: readonly Decal[] = [
   front(-0.16, 0.16, 1.03, 1.44, { raise: 0.0015, shade: LAPEL_SHADE, taper: 0 }),
   front(-0.16, 0.16, 1.03, 1.44, { edge: 0.004, raise: -0.0008, shade: 0.5, taper: 0 }),
