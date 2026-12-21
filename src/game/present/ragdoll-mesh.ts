@@ -1,13 +1,14 @@
 import * as THREE from "three";
-import { JEANS, type DriverLook } from "./driver-look.ts";
+import { JEANS, OUTFIT, type DriverLook } from "./driver-look.ts";
 import { PARTS } from "./ragdoll-body.ts";
 import { applySpray, BARE_SPRAY, sprayUniforms, type SprayBitmap } from "./spray.ts";
 import { PERSON_SPRAY } from "../match/look-data.ts";
-import { BODY_REACH_M, blendsTorsoAndArm, BONES_ATTRIBUTE, BUILD, FLAGS_AT, isDrawn, KINDS_ATTRIBUTE, ORBS_AT, PALETTE_AT, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, skinPoint } from "./dummy-rig.ts";
+import { BODY_REACH_M, BARE, blendsTorsoAndArm, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, FLAGS_AT, isDrawn, KINDS_ATTRIBUTE, ORBS_AT, PALETTE_AT, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHADES, SHAPE_WOMAN_ATTRIBUTE, skinPoint, WHISKERS } from "./dummy-rig.ts";
 import { dressRow } from "./dummy-dress.ts";
 import { BustSprings } from "./dummy-jiggle.ts";
 import { applyDolls } from "./dummy-shader.ts";
 import { dummyGeometry } from "./dummy-skin.ts";
+import { SEAT_TABLE_SIZE, seatTableOf } from "./dummy-seat.ts";
 import { personSprayDepthTexture } from "./spray-depth.ts";
 
 /** A stalled frame steps her bust at most this long (s). */
@@ -38,6 +39,45 @@ function floatsOf(geometry: THREE.BufferGeometry, name: string, size: number): F
   const attribute = geometry.getAttribute(name);
   if (!(attribute instanceof THREE.BufferAttribute) || !(attribute.array instanceof Float32Array) || attribute.normalized || attribute.itemSize !== size) throw new Error(`dummy attribute ${name}: not a plain float attribute of ${size}`);
   return attribute.array;
+}
+
+/** The head's optional parts (whiskers, cap, bare, shades) change no vertex a seat is made of: the seat table's key leaves them out. */
+const HEAD_FLAGS = WHISKERS | CAPPED | BARE | SHADES;
+const OUTFIT_COUNT = Object.keys(OUTFIT).length;
+
+/** The seat table's key of the row at float `at`: its build and outfit flags, hang and cuts (the bits of the floats, mixed), not its colours or face. Allocates nothing. */
+function seatKeyOf(rows: Float32Array, bits: Int32Array, at: number): number {
+  let key = (rows[at + FLAGS_AT * 4]! | 0) & ~HEAD_FLAGS;
+  key = Math.imul(key ^ bits[at + FLAGS_AT * 4 + 2]!, 0x9e3779b1);
+  key = Math.imul(key ^ bits[at + FLAGS_AT * 4 + 3]!, 0x85ebca6b);
+  key = Math.imul(key ^ bits[at + CUTS_AT * 4]!, 0xc2b2ae35);
+  return Math.imul(key ^ bits[at + CUTS_AT * 4 + 1]!, 0x27d4eb2f);
+}
+
+const SEAT_TABLES = new WeakMap<object, Map<number, Float32Array>>();
+
+/** The seat tables of every look the city dresses (each build, each outfit, police or not), made once for a body geometry: a frame only looks one up. Throws when two looks of different seats share a key. */
+function seatTablesOf(geometry: THREE.BufferGeometry): Map<number, Float32Array> {
+  const own = geometry.getAttribute(KINDS_ATTRIBUTE);
+  let tables = SEAT_TABLES.get(own);
+  if (tables !== undefined) return tables;
+  tables = new Map();
+  const rows = new Float32Array(ROW_TEXELS * 4);
+  const bits = new Int32Array(rows.buffer);
+  for (const [woman, portly] of [[false, false], [true, false], [false, true]] as const) {
+    for (let outfit = 0; outfit < OUTFIT_COUNT; outfit++) {
+      for (const cop of [false, true]) {
+        dressRow(rows, 0, cop, { woman, portly, outfit, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false });
+        const key = seatKeyOf(rows, bits, 0);
+        if (tables.has(key)) continue;
+        const table = new Float32Array(SEAT_TABLE_SIZE);
+        seatTableOf(geometry, rows, 0, table, 0);
+        tables.set(key, table);
+      }
+    }
+  }
+  SEAT_TABLES.set(own, tables);
+  return tables;
 }
 
 /** Room (m) the reach test leaves for the float32 points the triangles are tested on. */
@@ -161,6 +201,10 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
   private pickPoints: Float32Array | null = null;
   private pickDrawn: Uint8Array | null = null;
   private pickGroups: PickGroups | null = null;
+  /** Per slot, its seat table (`seatTableOf`), made when first asked after it was dressed. */
+  readonly seatTables: Float32Array;
+  private readonly rowBits: Int32Array;
+  private readonly seatMade: Uint8Array;
 
   /**
    * `sprayed`: its slots wear sprays (`spray`: the thrown drivers, the garage's); the course's figures wear none and hold no atlas.
@@ -170,6 +214,9 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
   constructor(slots: number, sprayed = false, geometry: THREE.BufferGeometry = dummyGeometry(), sprayedSlots = slots) {
     super(geometry, new THREE.MeshStandardMaterial({ roughness: 0.8, metalness: 0 }), slots);
     this.rows = new Float32Array(slots * ROW_TEXELS * 4);
+    this.rowBits = new Int32Array(this.rows.buffer);
+    this.seatTables = new Float32Array(slots * SEAT_TABLE_SIZE);
+    this.seatMade = new Uint8Array(slots);
     this.bust = new BustSprings(slots);
     this.dolls = new THREE.DataTexture(this.rows, ROW_TEXELS, slots, THREE.RGBAFormat, THREE.FloatType);
     this.rowRanges = Array.from({ length: slots }, (_, s) => ({ start: s * ROW_TEXELS * 4, count: ROW_TEXELS * 4 }));
@@ -228,6 +275,7 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
   /** Slot `s`'s clothes, face and build from `look` (`dressRow`), or (`cop`) a police uniform over the driver's own hair and face. */
   dress(s: number, cop: boolean, look: DriverLook): void {
     dressRow(this.rows, s * ROW_TEXELS * 4, cop, look);
+    this.seatMade[s] = 0;
     this.settleBust(s);
     this.dolls.needsUpdate = true;
   }
@@ -301,6 +349,25 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     _o.addScaledVector(_lag.fromArray(this.rows, lag), kinds[i * VEC4 + 2]!).addScaledVector(_lag.fromArray(this.rows, lag + 4), kinds[i * VEC4 + 3]!);
     skinPoint(this.rows, s, bones[i * VEC4]!, bones[i * VEC4 + 1]!, bones[i * VEC4 + 2]!, _o, out);
     return true;
+  }
+
+  /** Makes this body geometry's seat tables now, so no frame has to: the crowd calls it as it builds its meshes (a pool that seats nobody on a stoop never pays). */
+  warmSeats(): void {
+    seatTablesOf(this.geometry);
+  }
+
+  /** Where slot `s`'s seat table starts in `seatTables` (made now if it was not since it was dressed): what a stoop sitter's hips must stand over and clear. */
+  seatAt(s: number): number {
+    this.makeSeatTable(s);
+    return s * SEAT_TABLE_SIZE;
+  }
+
+  private makeSeatTable(s: number): void {
+    if (this.seatMade[s] === 1) return;
+    const table = seatTablesOf(this.geometry).get(seatKeyOf(this.rows, this.rowBits, s * ROW_TEXELS * 4));
+    if (table === undefined) throw new Error(`slot ${s} is dressed in a look whose seat table was not made at construction (${OUTFIT_COUNT} outfits x 3 builds x police)`);
+    this.seatTables.set(table, s * SEAT_TABLE_SIZE);
+    this.seatMade[s] = 1;
   }
 
   /** Slot `s`'s colour for `role` (linear) into `into`. */
