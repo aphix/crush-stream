@@ -410,6 +410,8 @@ const PHONE_CALL: ClipSpec = {
 /** Down on one knee beside a person on the ground: the near foot ahead and flat, the far knee on the ground, leaning over them, the near hand on them (m, her frame), the other forearm on her knee. */
 const KNEEL_DROP = 0.4;
 const KNEEL_FEET = { near: 0.32, far: -0.5 } as const;
+/** The far foot lies back on its instep (rad over its toes): flat on the floor it is under its own level shin, the ankle folded shut. */
+const KNEEL_TURNED_OVER = 2.65;
 const KNEEL_LEAN = 0.35;
 const KNEEL_HAND = { out: 0.1, up: 0.5, ahead: 0.4 } as const;
 const KNEEL: ClipSpec = {
@@ -422,6 +424,7 @@ const KNEEL: ClipSpec = {
     hold(CHANNEL.plant, 1),
     hold(leg(MAIN, "footZ"), KNEEL_FEET.near),
     hold(leg(OTHER, "footZ"), KNEEL_FEET.far),
+    hold(leg(OTHER, "turnedOver"), KNEEL_TURNED_OVER),
     loop(CHANNEL.torsoPitch, 5, 0, KNEEL_LEAN, 2.5, KNEEL_LEAN + 0.06, 5, KNEEL_LEAN),
     hold(CHANNEL.headPitch, 0.25),
     hold(arm(MAIN, "hand"), 1),

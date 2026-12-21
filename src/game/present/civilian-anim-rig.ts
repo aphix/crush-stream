@@ -180,7 +180,7 @@ function renderLeg(sink: PoseSink, slot: number, channels: Float64Array, side: n
   centre.copy(limb.lowerFromMid).applyQuaternion(lowerRotation).add(midPoint);
   placePart(sink, slot, limb.lowerPart, centre, lowerRotation);
   ankle.copy(limb.ankleFromMid).applyQuaternion(lowerRotation).add(midPoint);
-  computed[0] = (1 - channels[CHANNEL.plant]!) * POSE_FOOT_FOLLOW * (channels[first + LEG.swing]! + channels[first + LEG.knee]!);
+  computed[0] = channels[first + LEG.turnedOver]! + (1 - channels[CHANNEL.plant]!) * POSE_FOOT_FOLLOW * (channels[first + LEG.swing]! + channels[first + LEG.knee]!);
   setAboutZ(footRotation, channels, first + LEG.out);
   setAboutX(step, computed, 0);
   footRotation.multiply(step);
