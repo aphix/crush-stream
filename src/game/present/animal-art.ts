@@ -6,7 +6,7 @@ import type { FigureStrike } from "../scenes/figure-strike.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
 import { heightInto, PQ_SIZE, PQ_X, PQ_Y, PQ_Z } from "../world/surfaces.ts";
 import type { Stoops } from "../world/openworld/openworld-stoops.ts";
-import { ANIMAL_SHAPES, animalFigures, animalStance, type AnimalFigures, COLOUR_FLOATS, GROUND_FLOATS, LEG_SWING, MATRIX_FLOATS, POSE_FLOATS, STANCE, STANCE_FLOATS } from "./animal-figure.ts";
+import { ANIMAL_SHAPES, animalFigures, animalBody, animalLegs, animalPlant, type AnimalFigures, COLOUR_FLOATS, GROUND_FLOATS, LEG_SWING, LIFT_FLOATS, MATRIX_FLOATS, PAW_HEIGHT, STRETCH_LEAST, STRETCH_MOST, POSE_FLOATS, STANCE, STANCE_FLOATS } from "./animal-figure.ts";
 import { FAR_DRAW, FEET_Y, SIGHT_RADIUS } from "./civilian-art-constants.ts";
 import type { CrowdSight } from "./civilian-art.ts";
 import { HIDE_GRACE } from "./openworld-sight.ts";
@@ -25,24 +25,32 @@ const DOWNED_SLOTS = 4;
 /** The instance `write` places next: x, y, z, yaw, stride phase, gait, sit, lie. Scratch the call reads, so no double is boxed to cross it (eight arguments boxed about 3 KB a frame for 32 animals). */
 const PLACE = new Float64Array(8);
 const AT = { x: 0, y: 1, z: 2, yaw: 3, phase: 4, gait: 5, sit: 6, lie: 7 } as const;
-/** The ground is read this far (m) ahead of and behind a paw as well, and the three heights averaged: a kerb is climbed over about this long a stretch of the walk, as a stoop's riser is (`Stoops`), not in one frame. */
-const GROUND_EASE = 0.07;
-const EASE_STEPS = 5;
 /** The paws' contact heights over the instance's origin (front left, front right, hind left, hind right), and the stoop's lift under a spot: scratch the ground reads write, so no double is boxed to cross a call. */
 const PAWS = new Float64Array(GROUND_FLOATS);
 /** The ground query (the people's and the cameras' own: `heightInto`), and the spot being read: its answer, x, z, and the unit direction the ground is eased along. */
 const QUERY = new Float64Array(PQ_SIZE);
-const SPOT = new Float64Array(5);
+const SPOT = new Float64Array(3);
 const AT_ANSWER = 0;
 const AT_X = 1;
 const AT_Z = 2;
-const AT_DIR_X = 3;
-const AT_DIR_Z = 4;
+/** The body's pitch and lift the instance being written is given. */
+const LIFT = new Float64Array(LIFT_FLOATS);
 const STANCED = new Float64Array(STANCE_FLOATS);
 /** The paws' spots are found again this many times: the ground under a paw sets how far its leg stretches, which sets where the paw stands. */
 const STANCE_PASSES = 2;
-/** The time constant (s) the ground under a paw is followed with: a step up or down is climbed over a few frames, not in one. */
-const GROUND_TAU = 0.03;
+/** A paw further than this (m) from where it was to stand has been held short by its leg's limits. */
+const PAW_MOVED = 0.002;
+/** The time constant (s) the body follows its paws' ground with: it rises with the higher pair and pitches over a few frames, while each paw stands exactly on its own tread. */
+const GROUND_TAU = 0.05;
+/** The body follows the paws' ground no further behind than this pitch (rad), and this share of what its legs can bridge between their limits (below, above): so no paw leaves its tread. */
+const PITCH_CAP = 0.2;
+const LIFT_CAP = 0.9;
+const PAW_RISER_EASE = 1e-4;
+/** The body aims at the ground read at this many spots over this much (m) of the way ahead of and behind each paw: a riser is climbed over that stretch, not in a frame, while each paw stands on its own tread exactly. */
+const BODY_LOOK = 0.15;
+const BODY_LOOK_STEPS = 5;
+/** The ground the body aims at under each paw (over the origin), beside `PAWS`, the ground exactly under them. */
+const BODY_GROUND = new Float64Array(GROUND_FLOATS);
 const LIFT_X = new Float32Array(1);
 const LIFT_Z = new Float32Array(1);
 const LIFT_Y = new Float32Array(1);
@@ -96,10 +104,10 @@ export class AnimalArt {
   private clock = 0;
   /** This frame's share of the way a posture eases (`POSTURE_TAU`): a field, so `easePosture` is passed no boxed number. */
   private ease = 0;
-  /** This frame's share of the way a paw's ground is followed (`GROUND_TAU`). */
+  /** This frame's share of the way the body follows its paws' ground (`GROUND_TAU`). */
   private groundEase = 0;
-  /** Per resident, the ground under each of its paws as last drawn (world y, m); NaN until it is first drawn, and while it is hidden. */
-  private readonly pawGround: Float32Array;
+  /** Per resident, the body's pitch and lift as last drawn (`LIFT_FLOATS`, less the stride's bob); NaN until it is first drawn, and while it is hidden. */
+  private readonly bodyState: Float32Array;
   /** The stoops the animals' paws stand on beside the ground (`Stoops.liftFeet`, as the people's feet read them); null where the map has none. */
   stoops: Stoops | null = null;
 
@@ -112,7 +120,7 @@ export class AnimalArt {
     ];
     for (const kind of this.kinds) this.group.add(kind.figures.mesh);
     this.unseenSeconds = new Float32Array(capacity).fill(HIDE_GRACE);
-    this.pawGround = new Float32Array(capacity * GROUND_FLOATS).fill(NaN);
+    this.bodyState = new Float32Array(capacity * LIFT_FLOATS).fill(NaN);
     this.sit = new Float32Array(capacity);
     this.lie = new Float32Array(capacity);
     this.downedUntil.fill(-Infinity);
@@ -147,7 +155,7 @@ export class AnimalArt {
       const dz = poses.z[resident]! - eyeZ;
       if (poses.shown[resident] === 0 || (species !== SPECIES.cat && species !== SPECIES.dog) || dx * dx + dz * dz > FAR_DRAW_SQUARED) {
         this.unseenSeconds[resident] = HIDE_GRACE;
-        this.pawGround.fill(NaN, resident * GROUND_FLOATS, (resident + 1) * GROUND_FLOATS);
+        this.bodyState.fill(NaN, resident * LIFT_FLOATS, (resident + 1) * LIFT_FLOATS);
         continue;
       }
       const unseen = sight.seen(poses.x[resident]!, poses.z[resident]!, SIGHT_RADIUS) ? 0 : Math.min(HIDE_GRACE, this.unseenSeconds[resident]! + wallDt);
@@ -158,7 +166,8 @@ export class AnimalArt {
       if (kind.drawn >= ANIMAL_SLOTS) continue;
       const shape = ANIMAL_SHAPES[species]!;
       PLACE[AT.x] = poses.x[resident]!;
-      PLACE[AT.y] = FEET_Y + poses.feetY[resident]!;
+      // The origin stays at the street: the stoop and the ground are read under each paw (`standOn`), so the body follows them over a stride, not over a riser's ease (`Stoops`, for people).
+      PLACE[AT.y] = FEET_Y;
       PLACE[AT.z] = poses.z[resident]!;
       PLACE[AT.yaw] = poses.yaw[resident]!;
       PLACE[AT.phase] = (poses.stride[resident]! / STRIDE_RADIANS_PER_METRE) * ((2 * Math.PI) / shape.stride);
@@ -206,11 +215,12 @@ export class AnimalArt {
       PLACE[AT.yaw] = this.downedYaw[slot]!;
       SPOT[AT_X] = PLACE[AT.x]!;
       SPOT[AT_Z] = PLACE[AT.z]!;
-      SPOT[AT_DIR_X] = 0;
-      SPOT[AT_DIR_Z] = 0;
-      this.groundUnder();
+      this.groundUnder(PAW_RISER_EASE);
       PLACE[AT.y] = FEET_Y + SPOT[AT_ANSWER]! + ANIMAL_SHAPES[species]!.bodyHalfWidth;
       PAWS.fill(0);
+      LIFT.fill(0);
+      STANCED.fill(0);
+      for (let paw = 0; paw < GROUND_FLOATS; paw++) STANCED[STANCE.stretch + paw] = 1;
       PLACE[AT.phase] = 0;
       PLACE[AT.gait] = 0;
       PLACE[AT.sit] = 0;
@@ -250,6 +260,11 @@ export class AnimalArt {
     poses[p + 3] = PLACE[AT.lie]!;
     const g = instance * GROUND_FLOATS;
     for (let paw = 0; paw < GROUND_FLOATS; paw++) kind.figures.grounds[g + paw] = PAWS[paw]!;
+    for (let at = 0; at < LIFT_FLOATS; at++) kind.figures.lifts[instance * LIFT_FLOATS + at] = LIFT[at]!;
+    for (let paw = 0; paw < GROUND_FLOATS; paw++) {
+      kind.figures.legAngles[g + paw] = STANCED[STANCE.angle + paw]!;
+      kind.figures.legStretches[g + paw] = STANCED[STANCE.stretch + paw]!;
+    }
     const coat = coatAt * 2 * COLOUR_FLOATS;
     const c = instance * COLOUR_FLOATS;
     for (let channel = 0; channel < COLOUR_FLOATS; channel++) {
@@ -258,55 +273,89 @@ export class AnimalArt {
     }
   }
 
-  /** The ground (m) under the spot `SPOT` has (`AT_X`, `AT_Z`) into `SPOT`[`AT_ANSWER`]: the higher of the active ground's, read at `EASE_STEPS` spots spread over `GROUND_EASE` either side along (`AT_DIR_X`, `AT_DIR_Z`), and the stoop's tread there. */
-  private groundUnder(): void {
-    const ground = activeGround();
-    let sum = 0;
-    for (let step = 0; step < EASE_STEPS; step++) {
-      const along = ((step / (EASE_STEPS - 1)) * 2 - 1) * GROUND_EASE;
-      QUERY[PQ_X] = SPOT[AT_X]! + SPOT[AT_DIR_X]! * along;
-      QUERY[PQ_Z] = SPOT[AT_Z]! + SPOT[AT_DIR_Z]! * along;
-      QUERY[PQ_Y] = Infinity;
-      heightInto(ground, QUERY);
-      // Past a fleet disc's rim there is no floor (-Infinity): the figure stands on the street's height there, not in NaN.
-      sum += QUERY[PQ_Y]! > NO_FLOOR ? QUERY[PQ_Y]! : 0;
-    }
-    SPOT[AT_ANSWER] = sum / EASE_STEPS;
+  /** The ground (m) under the spot `SPOT` has (`AT_X`, `AT_Z`) into `SPOT`[`AT_ANSWER`]: the higher of the active ground's there and the stoop's tread there, both exactly (the body, not the paw, is eased). */
+  private groundUnder(ease: number): void {
+    QUERY[PQ_X] = SPOT[AT_X]!;
+    QUERY[PQ_Z] = SPOT[AT_Z]!;
+    QUERY[PQ_Y] = Infinity;
+    heightInto(activeGround(), QUERY);
+    // Past a fleet disc's rim there is no floor (-Infinity): the figure stands on the street's height there, not in NaN.
+    SPOT[AT_ANSWER] = QUERY[PQ_Y]! > NO_FLOOR ? QUERY[PQ_Y]! : 0;
     if (this.stoops === null) return;
     LIFT_X[0] = SPOT[AT_X]!;
     LIFT_Z[0] = SPOT[AT_Z]!;
-    this.stoops.liftFeet(LIFT_X, LIFT_Z, LIFT_Y, 0);
+    this.stoops.liftFeet(LIFT_X, LIFT_Z, LIFT_Y, 0, ease);
     if (LIFT_Y[0]! > SPOT[AT_ANSWER]!) SPOT[AT_ANSWER] = LIFT_Y[0]!;
   }
 
-  /** `PAWS` = the ground under each of the four paws of an animal of `shape` as `PLACE` has it, over its origin height: the same ground the people's feet read, so a stoop's steps and a kerb are stood on, not walked through. A paw stands where its leg, swung and stretched to reach it, puts it (`animalStance`): found from the legs hanging straight, then again from where that put them. */
+  /** `PAWS` = the ground under each of the four paws of an animal of `shape` as `PLACE` has it, over its origin height: the same ground the people's feet read, so a stoop's steps and a kerb are stood on, not walked through. Each paw is planted where its stride puts it on level ground (`animalPlant`), whatever stands under it, and stands on the ground exactly there; the body follows what the paws stand on, eased, and the legs reach from it (`animalLegs`). */
   private standOn(shape: (typeof ANIMAL_SHAPES)[number], resident: number): void {
-    const sin = Math.sin(PLACE[AT.yaw]!);
-    const cos = Math.cos(PLACE[AT.yaw]!);
     STANCED[STANCE.walk] = 1 - Math.max(PLACE[AT.sit]!, PLACE[AT.lie]!);
     STANCED[STANCE.swing] = PLACE[AT.gait]! * LEG_SWING * Math.sin(PLACE[AT.phase]!) * STANCED[STANCE.walk]!;
-    for (let paw = 0; paw < GROUND_FLOATS; paw++) STANCED[STANCE.reach + paw] = (paw < 2 ? shape.legZ : -shape.legZ) - shape.leg * Math.sin(paw === 0 || paw === 3 ? STANCED[STANCE.swing]! : -STANCED[STANCE.swing]!);
+    const at = resident * LIFT_FLOATS;
+    const was = this.bodyState[at]!;
+    // First read: the body as it was drawn last (level when new), to find where the paws plant and so what they stand on.
+    STANCED[STANCE.pitch] = was === was ? was : 0;
+    this.plant(shape, true);
+    animalBody(shape, PAWS, STANCED);
+    const exactPitch = STANCED[STANCE.pitch]!;
+    const exactLift = STANCED[STANCE.shift]!;
+    animalBody(shape, BODY_GROUND, STANCED);
+    // The body follows what the paws stand on: eased (the stride's bob is not), and never so far behind that a leg is held past its limit.
+    const bob = shape.leg * (Math.cos(STANCED[STANCE.swing]!) - 1) * STANCED[STANCE.walk]!;
+    const wantPitch = STANCED[STANCE.pitch]!;
+    const wantLift = STANCED[STANCE.shift]! - bob;
+    const exactWantLift = exactLift - bob;
+    const pitch = was === was ? was + (wantPitch - was) * this.groundEase : wantPitch;
+    const lift = was === was ? this.bodyState[at + 1]! + (wantLift - this.bodyState[at + 1]!) * this.groundEase : wantLift;
+    this.bodyState[at] = Math.max(exactPitch - PITCH_CAP, Math.min(exactPitch + PITCH_CAP, pitch));
+    this.bodyState[at + 1] = Math.max(exactWantLift - LIFT_CAP * (STRETCH_MOST - 1) * (shape.leg - PAW_HEIGHT / 2), Math.min(exactWantLift + LIFT_CAP * (1 - STRETCH_LEAST) * (shape.leg - PAW_HEIGHT / 2), lift));
+    LIFT[0] = this.bodyState[at]!;
+    LIFT[1] = this.bodyState[at + 1]! + bob;
+    // The paws stand where the drawn body plants them, on the ground exactly there.
+    STANCED[STANCE.pitch] = LIFT[0]!;
+    STANCED[STANCE.shift] = LIFT[1]!;
+    this.plant(shape, false);
+    animalLegs(shape, PAWS, STANCED);
+    // A leg held to its limits does not reach where it was to plant its paw: the paw stands on the ground where it really is.
     for (let pass = 0; pass < STANCE_PASSES; pass++) {
-      for (let paw = 0; paw < GROUND_FLOATS; paw++) {
-        const across = (paw & 1) === 0 ? -shape.legX : shape.legX;
-        const along = STANCED[STANCE.reach + paw]!;
-        SPOT[AT_X] = PLACE[AT.x]! + cos * across + sin * along;
-        SPOT[AT_Z] = PLACE[AT.z]! - sin * across + cos * along;
-        SPOT[AT_DIR_X] = sin;
-        SPOT[AT_DIR_Z] = cos;
-        this.groundUnder();
-        PAWS[paw] = SPOT[AT_ANSWER]! - PLACE[AT.y]!;
-      }
-      animalStance(shape, PAWS, STANCED);
+      let moved = false;
+      for (let paw = 0; paw < GROUND_FLOATS; paw++) moved ||= Math.abs(STANCED[STANCE.actual + paw]! - STANCED[STANCE.reach + paw]!) > PAW_MOVED;
+      if (!moved) break;
+      this.plantAt(shape, STANCE.actual);
+      animalLegs(shape, PAWS, STANCED);
     }
-    // The ground each paw is drawn on follows the ground found, a step up or down climbed over a few frames; the first frame takes it as it is.
+  }
+
+  /** `PAWS` = the ground under each paw where `animalPlant` plants it for the pitch `STANCED` has; the spots are left in `STANCED`. */
+  private plant(shape: (typeof ANIMAL_SHAPES)[number], smooth: boolean): void {
+    animalPlant(shape, STANCED);
+    this.plantAt(shape, STANCE.reach, smooth);
+  }
+
+  /** `PAWS` = the ground under each paw at the spots `STANCED` has from index `from` on (planned or actual); with `smooth`, `BODY_GROUND` too. */
+  private plantAt(shape: (typeof ANIMAL_SHAPES)[number], from: number, smooth = false): void {
+    const sin = Math.sin(PLACE[AT.yaw]!);
+    const cos = Math.cos(PLACE[AT.yaw]!);
     for (let paw = 0; paw < GROUND_FLOATS; paw++) {
-      const at = resident * GROUND_FLOATS + paw;
-      const found = PAWS[paw]! + PLACE[AT.y]!;
-      const was = this.pawGround[at]!;
-      const followed = was === was ? was + (found - was) * this.groundEase : found;
-      this.pawGround[at] = followed;
-      PAWS[paw] = followed - PLACE[AT.y]!;
+      const across = (paw & 1) === 0 ? -shape.legX : shape.legX;
+      const along = STANCED[from + paw]!;
+      SPOT[AT_X] = PLACE[AT.x]! + cos * across + sin * along;
+      SPOT[AT_Z] = PLACE[AT.z]! - sin * across + cos * along;
+      this.groundUnder(PAW_RISER_EASE);
+      PAWS[paw] = SPOT[AT_ANSWER]! - PLACE[AT.y]!;
+      if (!smooth) continue;
+      let sum = 0;
+      const x = SPOT[AT_X]!;
+      const z = SPOT[AT_Z]!;
+      for (let step = 0; step < BODY_LOOK_STEPS; step++) {
+        const along = ((step / (BODY_LOOK_STEPS - 1)) * 2 - 1) * BODY_LOOK;
+        SPOT[AT_X] = x + sin * along;
+        SPOT[AT_Z] = z + cos * along;
+        this.groundUnder(PAW_RISER_EASE);
+        sum += SPOT[AT_ANSWER]!;
+      }
+      BODY_GROUND[paw] = sum / BODY_LOOK_STEPS - PLACE[AT.y]!;
     }
   }
 

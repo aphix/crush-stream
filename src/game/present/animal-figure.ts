@@ -47,8 +47,8 @@ export const PAW_HEIGHT = 0.03;
 /** A paw's middle lies this share of a leg's half width ahead of the leg (the toe). */
 export const PAW_FORWARD = 0.3;
 /** A leg is stretched about its top by at most this much (and shrunk to at most this share) to reach the ground under its paw. */
-const STRETCH_MOST = 1.8;
-const STRETCH_LEAST = 0.4;
+export const STRETCH_MOST = 1.35;
+export const STRETCH_LEAST = 0.55;
 /** The body's rump is this share as wide and tall at its back as at its chest; the face this share as wide at the nose end (a cat's); a dog's snout this at its tip. */
 const RUMP_SCALE = 0.86;
 const FACE_SCALE = 0.88;
@@ -76,16 +76,15 @@ export function sitPitchOf(shape: AnimalShape): number {
   return Math.asin(shape.leg / (shape.legZ + shape.bodyLength / 2));
 }
 
-/** What `animalStance` reads and writes, in one array so no number is boxed to cross the call: the body's pitch (rad, about x, `turnAboutX`'s way: negative lifts the nose), the lift of the whole figure (m), then each leg's stretch (front left, front right, hind left, hind right) and, after those, where its paw stands (z in the figure's frame, m); `swing` and `walk` are read (below). */
-export const STANCE = { pitch: 0, shift: 1, stretch: 2, reach: 6, swing: 10, walk: 11 } as const;
-export const STANCE_FLOATS = 12;
+/** What the stance functions read and write, in one array so no number is boxed to cross a call: the body's pitch (rad, about x, `turnAboutX`'s way: negative lifts the nose), the lift of the whole figure (m), each leg's stretch (front left, front right, hind left, hind right), where each paw's middle stands (z in the figure's frame, m), each leg's angle (rad), `actual` (where each paw's middle really is, z, once its leg is held to its limits), and `swing` and `walk` (read: the legs' nominal swing and 1 walking to 0 resting). */
+export const STANCE = { pitch: 0, shift: 1, stretch: 2, reach: 6, swing: 10, walk: 11, angle: 12, actual: 16 } as const;
+export const STANCE_FLOATS = 20;
 
 /**
- * What paws on `ground` (their contact heights over the figure's origin, front left first) ask of an animal `out[STANCE.walk]` (1 walking to 0 resting) whose legs are swung `out[STANCE.swing]` rad: the pitch that sets front against hind, the lift that
- * centres the shortest and longest reach any leg needs (the stride's bob sinks it as the legs swing, so they keep their length), each leg's stretch about its top to reach its paw's ground (within `STRETCH_LEAST` to `STRETCH_MOST`),
- * and where that puts each paw. The vertex shader does this same arithmetic; resting, the lift is the paws' mean and nothing else moves.
+ * The pitch that sets the front paws' ground against the hind's, and the lift that centres the shortest and longest drop any leg needs (the stride's bob sinks it as the legs swing), into `out`, for paws on `ground`
+ * (their contact heights over the figure's origin, front left first). Resting, the lift is the paws' mean and the body does not pitch. The body, not a leg, climbs a riser: a leg reaches only its own limit.
  */
-export function animalStance(shape: AnimalShape, ground: ArrayLike<number>, out: Float64Array): void {
+export function animalBody(shape: AnimalShape, ground: ArrayLike<number>, out: Float64Array): void {
   const swing = out[STANCE.swing]!;
   const walk = out[STANCE.walk]!;
   const pitch = -Math.atan(((ground[0]! + ground[1]! - ground[2]! - ground[3]!) * 0.5) / (2 * shape.legZ)) * walk;
@@ -102,13 +101,40 @@ export function animalStance(shape: AnimalShape, ground: ArrayLike<number>, out:
   const shift = mean + (shape.leg * Math.cos(swing) * Math.cos(pitch) - (most + least) * 0.5 - mean) * walk;
   out[STANCE.pitch] = pitch;
   out[STANCE.shift] = shift;
+}
+
+/** Where each paw's middle is to stand (`out[STANCE.reach]`, z in the figure's frame) for the pitch and swing in `out`: where its leg would plant it on level ground, which no ground under it moves. */
+export function animalPlant(shape: AnimalShape, out: Float64Array): void {
+  const swing = out[STANCE.swing]!;
+  const pitch = out[STANCE.pitch]!;
+  const toe = PAW_FORWARD * shape.legHalf;
+  const bone = shape.leg - PAW_HEIGHT / 2;
+  for (let leg = 0; leg < 4; leg++) {
+    const la = leg === 0 || leg === 3 ? swing : -swing;
+    out[STANCE.reach + leg] = (leg < 2 ? shape.legZ : -shape.legZ) * Math.cos(pitch) - bone * Math.sin(la) + toe * Math.cos(la);
+  }
+}
+
+/**
+ * Each leg's stretch and angle, for the pitch and lift in `out` and its paws to stand where `animalPlant` put them on `ground`: a rod from the hip to the paw (the leg's length is the distance, held to
+ * `STRETCH_LEAST` to `STRETCH_MOST` of its own; a leg past its limit hangs short of its ground, or in it). The angle is the leg's own turn about its top, before the body's pitch.
+ */
+export function animalLegs(shape: AnimalShape, ground: ArrayLike<number>, out: Float64Array): void {
+  const walk = out[STANCE.walk]!;
+  const pitch = out[STANCE.pitch]!;
+  const shift = out[STANCE.shift]!;
+  const toe = PAW_FORWARD * shape.legHalf;
+  const bone = shape.leg - PAW_HEIGHT / 2;
   for (let leg = 0; leg < 4; leg++) {
     const pivotZ = leg < 2 ? shape.legZ : -shape.legZ;
-    const turn = (leg === 0 || leg === 3 ? swing : -swing) + pitch;
-    const wanted = (shape.leg - pivotZ * Math.sin(pitch) + shift - ground[leg]!) / (shape.leg * Math.cos(turn));
-    const stretch = 1 + (Math.max(STRETCH_LEAST, Math.min(STRETCH_MOST, wanted)) - 1) * walk;
-    out[STANCE.stretch + leg] = stretch;
-    out[STANCE.reach + leg] = pivotZ * Math.cos(pitch) - stretch * shape.leg * Math.sin(turn);
+    const toY = ground[leg]! + PAW_HEIGHT / 2 - (shape.leg - pivotZ * Math.sin(pitch) + shift);
+    const toZ = out[STANCE.reach + leg]! - pivotZ * Math.cos(pitch);
+    const length = Math.max(STRETCH_LEAST * bone, Math.min(STRETCH_MOST * bone, Math.sqrt(Math.max(toY * toY + toZ * toZ - toe * toe, 1e-6))));
+    out[STANCE.stretch + leg] = 1 + (length / bone - 1) * walk;
+    const angle = (Math.atan2(toZ, toY) - Math.atan2(toe, -length) - pitch) * walk;
+    out[STANCE.angle + leg] = angle;
+    const dy = -bone * out[STANCE.stretch + leg]!;
+    out[STANCE.actual + leg] = (dy * Math.cos(angle) - toe * Math.sin(angle)) * Math.sin(pitch) + (pivotZ + dy * Math.sin(angle) + toe * Math.cos(angle)) * Math.cos(pitch);
   }
 }
 
@@ -243,6 +269,11 @@ const ANIMAL_POSE = "animalPose";
 const ANIMAL_COAT = "animalCoat";
 const ANIMAL_ACCENT = "animalAccent";
 const ANIMAL_GROUND = "animalGround";
+const ANIMAL_LIFT = "animalLift";
+const ANIMAL_LEG_ANGLE = "animalLegAngle";
+const ANIMAL_LEG_STRETCH = "animalLegStretch";
+/** Per instance, the body's pitch (rad) and lift (m) the drawing was given (`AnimalArt` eases them): floats. */
+export const LIFT_FLOATS = 2;
 export const POSE_FLOATS = 4;
 /** The paws' contact heights (front left, front right, hind left, hind right) a figure stands on, over its own origin (m). */
 export const GROUND_FLOATS = 4;
@@ -264,6 +295,9 @@ vec2 animalTurn(vec2 yz, float angle, vec2 pivot) {
   vec2 d = yz - pivot;
   return pivot + vec2(d.x * cos(angle) - d.y * sin(angle), d.x * sin(angle) + d.y * cos(angle));
 }
+float animalByLeg(vec4 v, float part) {
+  return part < 3.5 ? v.x : part < 4.5 ? v.y : part < 5.5 ? v.z : v.w;
+}
 // The leg's stretch, swing and fold, the sitting turn, the lying drop, then the pitch and lift that set the paws on the ground (the order animalPoint has).
 vec2 animalPlace(vec2 yz, vec2 pivot, float stretch, float legAngle, float bodyAngle, float lie, float pitch, float shift, vec4 shape) {
   yz.x = pivot.x + (yz.x - pivot.x) * stretch;
@@ -277,25 +311,17 @@ vec2 animalPlace(vec2 yz, vec2 pivot, float stretch, float legAngle, float bodyA
 const ANIMAL_ANGLES = /* glsl */ `
 float animalPart = ${ANIMAL_RIG}.x;
 float animalRest = max(${ANIMAL_POSE}.z, ${ANIMAL_POSE}.w);
-float animalDiagonal = (abs(animalPart - ${PART.frontLeft}.0) < 0.5 || abs(animalPart - ${PART.hindRight}.0) < 0.5) ? 1.0 : -1.0;
 float animalFront = step(animalPart, ${PART.frontRight}.5);
-float animalLeg = step(${PART.frontLeft}.0 - 0.5, animalPart) * (animalDiagonal * ${ANIMAL_POSE}.y * ${LEG_SWING.toFixed(3)} * sin(${ANIMAL_POSE}.x) * (1.0 - animalRest)
+float animalLeg = step(${PART.frontLeft}.0 - 0.5, animalPart) * (animalByLeg(${ANIMAL_LEG_ANGLE}, animalPart)
   + animalFront * ${ANIMAL_POSE}.w * ${LIE_FRONT_FOLD.toFixed(3)} + (1.0 - animalFront) * (${ANIMAL_POSE}.z * ${SIT_HIND_FOLD.toFixed(3)} + ${ANIMAL_POSE}.w * ${LIE_HIND_FOLD.toFixed(3)}));
 float animalBody = (abs(animalPart - ${PART.frontLeft}.0) < 0.5 || abs(animalPart - ${PART.frontRight}.0) < 0.5) ? 0.0 : -${ANIMAL_POSE}.z * animalShape.x;
-vec4 animalG = ${ANIMAL_GROUND};
 float animalWalk = 1.0 - animalRest;
-float animalSwing = ${ANIMAL_POSE}.y * ${LEG_SWING.toFixed(3)} * sin(${ANIMAL_POSE}.x) * animalWalk;
-float animalPitch = -atan((animalG.x + animalG.y - animalG.z - animalG.w) * 0.5 / (2.0 * animalShape.w)) * animalWalk;
-float animalFrontReach = animalShape.z - animalShape.w * sin(animalPitch);
-float animalHindReach = animalShape.z + animalShape.w * sin(animalPitch);
-float animalNeedMost = max(max(animalFrontReach - animalG.x, animalFrontReach - animalG.y), max(animalHindReach - animalG.z, animalHindReach - animalG.w));
-float animalNeedLeast = min(min(animalFrontReach - animalG.x, animalFrontReach - animalG.y), min(animalHindReach - animalG.z, animalHindReach - animalG.w));
-float animalShift = mix((animalG.x + animalG.y + animalG.z + animalG.w) * 0.25, animalShape.z * cos(animalSwing) * cos(animalPitch) - (animalNeedMost + animalNeedLeast) * 0.5, animalWalk);
+float animalPitch = ${ANIMAL_LIFT}.x;
+float animalShift = ${ANIMAL_LIFT}.y;
 float animalIsLeg = step(${PART.frontLeft}.0 - 0.5, animalPart);
 float animalPaw = animalIsLeg * step(${ROLE.accent}.0 - 0.5, ${ANIMAL_RIG}.y) * step(${ANIMAL_RIG}.y, ${ROLE.accent}.0 + 0.5);
-float animalGi = animalPart < ${PART.frontRight}.0 - 0.5 ? animalG.x : animalPart < ${PART.hindLeft}.0 - 0.5 ? animalG.y : animalPart < ${PART.hindRight}.0 - 0.5 ? animalG.z : animalG.w;
-float animalHip = animalShape.z - ${ANIMAL_RIG}.w * sin(animalPitch) + animalShift;
-float animalStretch = mix(1.0, clamp((animalHip - animalGi) / (animalShape.z * cos(animalDiagonal * animalSwing + animalPitch)), ${STRETCH_LEAST.toFixed(2)}, ${STRETCH_MOST.toFixed(2)}), animalIsLeg * animalWalk);`;
+float animalGi = animalByLeg(${ANIMAL_GROUND}, animalPart);
+float animalStretch = mix(1.0, animalByLeg(${ANIMAL_LEG_STRETCH}, animalPart), animalIsLeg);`;
 
 /** Standard lighting, each vertex coloured by its role from the instance's coat, its legs and body posed by the instance's pose (`animalShape`: the sitting pitch, the lying drop, the shoulder's y and z). */
 function animalMaterial(shape: AnimalShape): THREE.MeshStandardMaterial {
@@ -309,7 +335,7 @@ function animalMaterial(shape: AnimalShape): THREE.MeshStandardMaterial {
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
-        `#include <common>\nuniform vec4 animalShape;\nuniform vec4 animalFoot;\nattribute vec4 ${ANIMAL_RIG};\nattribute vec4 ${ANIMAL_GROUND};\nattribute vec4 ${ANIMAL_POSE};\nattribute vec3 ${ANIMAL_COAT};\nattribute vec3 ${ANIMAL_ACCENT};\nvarying vec3 vAnimalColour;${ANIMAL_TURN}`,
+        `#include <common>\nuniform vec4 animalShape;\nuniform vec4 animalFoot;\nattribute vec4 ${ANIMAL_RIG};\nattribute vec4 ${ANIMAL_GROUND};\nattribute vec2 ${ANIMAL_LIFT};\nattribute vec4 ${ANIMAL_LEG_ANGLE};\nattribute vec4 ${ANIMAL_LEG_STRETCH};\nattribute vec4 ${ANIMAL_POSE};\nattribute vec3 ${ANIMAL_COAT};\nattribute vec3 ${ANIMAL_ACCENT};\nvarying vec3 vAnimalColour;${ANIMAL_TURN}`,
       )
       .replace(
         "#include <beginnormal_vertex>",
@@ -344,6 +370,11 @@ export type AnimalFigures = {
   accents: Float32Array;
   /** Per instance, the paws' contact heights over its origin (`GROUND_FLOATS`). */
   grounds: Float32Array;
+  /** Per instance, the body's pitch and lift over its origin (`LIFT_FLOATS`). */
+  lifts: Float32Array;
+  /** Per instance, each leg's angle (rad) and stretch (front left first). */
+  legAngles: Float32Array;
+  legStretches: Float32Array;
   uploads: readonly THREE.InstancedBufferAttribute[];
 };
 
@@ -364,8 +395,11 @@ export function animalFigures(species: number, capacity: number): AnimalFigures 
   const coats = instanceBuffer(capacity, COLOUR_FLOATS);
   const accents = instanceBuffer(capacity, COLOUR_FLOATS);
   const grounds = instanceBuffer(capacity, GROUND_FLOATS);
+  const lifts = instanceBuffer(capacity, LIFT_FLOATS);
+  const legAngles = instanceBuffer(capacity, GROUND_FLOATS);
+  const legStretches = instanceBuffer(capacity, GROUND_FLOATS);
   mesh.instanceMatrix = matrices.attribute;
-  geometry.setAttribute(ANIMAL_POSE, poses.attribute).setAttribute(ANIMAL_COAT, coats.attribute).setAttribute(ANIMAL_ACCENT, accents.attribute).setAttribute(ANIMAL_GROUND, grounds.attribute);
+  geometry.setAttribute(ANIMAL_POSE, poses.attribute).setAttribute(ANIMAL_COAT, coats.attribute).setAttribute(ANIMAL_ACCENT, accents.attribute).setAttribute(ANIMAL_GROUND, grounds.attribute).setAttribute(ANIMAL_LIFT, lifts.attribute).setAttribute(ANIMAL_LEG_ANGLE, legAngles.attribute).setAttribute(ANIMAL_LEG_STRETCH, legStretches.attribute);
   mesh.name = species === SPECIES.cat ? ANIMAL_MESH_NAMES.cat : ANIMAL_MESH_NAMES.dog;
   mesh.frustumCulled = false;
   // The sun's depth pass would draw the unposed figure (a sitting cat's shadow standing): no shadow, as the far figures.
@@ -373,5 +407,5 @@ export function animalFigures(species: number, capacity: number): AnimalFigures 
   mesh.receiveShadow = true;
   mesh.count = 0;
   mesh.visible = false;
-  return { mesh, matrices: matrices.array, poses: poses.array, coats: coats.array, accents: accents.array, grounds: grounds.array, uploads: [matrices.attribute, poses.attribute, coats.attribute, accents.attribute, grounds.attribute] };
+  return { mesh, matrices: matrices.array, poses: poses.array, coats: coats.array, accents: accents.array, grounds: grounds.array, lifts: lifts.array, legAngles: legAngles.array, legStretches: legStretches.array, uploads: [matrices.attribute, poses.attribute, coats.attribute, accents.attribute, grounds.attribute, lifts.attribute, legAngles.attribute, legStretches.attribute] };
 }
