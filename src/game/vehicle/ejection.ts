@@ -85,8 +85,9 @@ const HEAD_UP = 0.52;
 const LEAN = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), (80 * Math.PI) / 180);
 /** Out of a door he leaves still seated, tipped toward the way out by this much (rad): 17 degrees, so the somersault and the physics do the rest, and not the laid-flat superman of the windshield. */
 const LEAN_DOOR = 0.3;
-/** A door's start: the torso at the pane's plane (so a wall or a car against the door is not inside him), `SEAT_Y` above the car's origin (a seated torso's is 1.05 m; 0.1 more keeps his arms and hips off the door's top at 0.9), his legs trailing into the cabin. */
+/** A door's start: the torso at the pane's plane (so a wall or a car against the door is not inside him), `SEAT_ABOVE_PANE` over the pane's middle but at least `SEAT_Y` above the car's origin (a seated torso's is 1.05 m; 0.1 more keeps his arms and hips off a sedan's door top at 0.9), so a taller body (a pickup's lower box tops out at 1.14 m) is not across his chest; his legs trail into the cabin. */
 const SEAT_Y = 1.15;
+const SEAT_ABOVE_PANE = 0.07;
 const Y = new THREE.Vector3(0, 1, 0);
 
 /**
@@ -182,7 +183,7 @@ function launch(car: DeformableCar, i: number, exit: ExitPane, v: THREE.Vector3,
     _p.addScaledVector(_up.set(0, 1, 0).applyQuaternion(_qx), -HEAD_UP);
     _p.y = paneY;
   } else {
-    _p.y = SEAT_Y;
+    _p.y = Math.max(SEAT_Y, _p.y + SEAT_ABOVE_PANE);
   }
   e.local.copy(_p);
   f32(e.local);
