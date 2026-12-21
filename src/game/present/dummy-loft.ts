@@ -1,6 +1,5 @@
 import { detCos, detSin } from "../kernel/physics-core.js";
 import { bodyIndex } from "./dummy-bodies.ts";
-import { headAt, type Head } from "./dummy-head.ts";
 import { printAt, type Fit, type Ring, type Shell } from "./dummy-rig.ts";
 import { ankleShare } from "./dummy-fit.ts";
 
@@ -50,14 +49,6 @@ export function box(x: number, y: number, z: number, [width, height, depth]: rea
   const corner = 1 / detCos(Math.PI / BOX_SIDES);
   const ring = (at: number): Ring => [at, (width / 2) * corner, (depth / 2) * corner, z, role];
   return { x, sides: BOX_SIDES, kinds, bone, rings: [ring(y + height / 2), ring(y - height / 2)], top: 0, bottom: 0 };
-}
-
-/** Rings over the measured head at heights `ys` (top to bottom), `out` m out of it, the face half of each ring scaled by `frontShare(y)` (below 1: under the skin, so the shell ends in a hairline). */
-export function overHead(head: Head, ys: readonly number[], out: number, role: number, frontShare: (y: number) => number): Ring[] {
-  return ys.map((y): Ring => {
-    const [halfWidth, halfDepth, middleZ] = headAt(head, y);
-    return [y, halfWidth + out, halfDepth + out, middleZ, role, frontShare(y)];
-  });
 }
 
 export type Lofted = { position: number[]; bones: number[]; roleKind: number[]; print: number[]; index: number[]; coarse: number[] };
