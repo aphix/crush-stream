@@ -11,6 +11,9 @@ import { DummyMesh } from "./ragdoll-mesh.ts";
 import { SeatedDrivers } from "./seated-drivers.ts";
 import { RUN_SPEED, WALK_SPEED } from "./walker-locomotion.ts";
 import { once } from "../kernel/scalar.ts";
+import { STOOP_SEAT_HEIGHT, STOOP_SEAT_OUT } from "../world/openworld/interior-kinds.ts";
+import { DOOR } from "../world/openworld/openworld-facade-solids.ts";
+import { Stoops } from "../world/openworld/openworld-stoops.ts";
 
 /** The dummy as the game draws it in a pose: the hung rest shape (the clothes' push out of the body) skinned through the part poses a `DummyMesh` holds, her bust lag settled. */
 
@@ -30,9 +33,20 @@ const SETTLE_STEP_S = 0.05;
 const SETTLE_STEPS = 60;
 /** The style whose driver is drawn. */
 const DRIVER_STYLE = "sedan";
+/** A car's seat top (m), and the head's turns at their limits (`civilian-gaze-constants.ts`). */
+const CAR_SEAT_HEIGHT = 0.45;
+const HEAD_TURN_LIMIT = Math.PI / 2;
+const HEAD_PITCH_LIMIT = Math.PI / 4;
+/** Seconds into the clips whose extremes are read: the punch's guard, wind-up and full reach, the block, the hit's head snap and arm throw, the flinch, the leaning stoop sitter, the car's step in and duck, the phone and the cuffs. */
+const CLIP_AT_S = { guard: 0.12, wind: 0.18, reach: 0.36, block: 0.8, hitHead: 0.1, hitArm: 0.4, recoil: 0.3, stoopLap: 1, stoopLean: 4.5, carInStep: 0.9, carInDuck: 1.3, carInSeat: 1.7, carOutPush: 0.6, carOutDuck: 1.4, phone: 2, cuffed: 3 } as const;
 
-/** Every pose a figure can be put in: the rest (every part standing), the civilians' walk and run at their strides' extremes and as the legs pass, her sit, her kneel, the guards' aim and the seated driver. */
-export const POSE_NAMES = ["rest", "walk-a", "walk-b", "run-a", "run-b", "run-pass", "sit", "kneel", "aim", "driver"] as const;
+/** Every pose a figure can be put in: the rest (every part standing), the civilians' walk and run at their strides' extremes and as the legs pass, her sit, her kneel, the guards' aim and the seated driver; then the fight, flinch, stoop, car, phone, cuff and head-turn extremes. */
+export const POSE_NAMES = [
+  "rest", "walk-a", "walk-b", "run-a", "run-b", "run-pass", "sit", "kneel", "aim", "driver",
+  "punch-guard", "punch-wind", "punch-reach", "block", "hit-head", "hit-arm", "recoil",
+  "stoop-lap", "stoop-lean", "car-in-step", "car-in-duck", "car-in-seat", "car-out-push", "car-out-duck",
+  "phone", "cuffed", "head-left", "head-right", "head-up", "head-down",
+] as const;
 export type PoseName = (typeof POSE_NAMES)[number];
 
 /** One slot of a mesh holding a dressed figure in a pose. */
@@ -88,6 +102,9 @@ function crowdFigure(cop: boolean, look: DriverLook, over: Partial<ActivityPose>
   return { mesh, slot: 0 };
 }
 
+/** The stoop a sitter at the origin facing +z sits on: its facade `STOOP_SEAT_OUT` behind her, her seat on its third step, on the door's line. */
+const stoopUnderSitter = once(() => new Stoops([{ x: DOOR.across, z: -STOOP_SEAT_OUT, yaw: -Math.PI / 2, depth: 10, style: "federal", storeys: 3, variant: 0 }]));
+
 const guards = once(() => new People(1));
 
 /** A guard's aim: the gun arm straight out level, the other hand up under it. */
@@ -132,6 +149,26 @@ const FIGURES: Record<PoseName, (cop: boolean, look: DriverLook) => Figure> = {
   "run-pass": (cop, look) => crowdFigure(cop, look, { speed: RUN_SPEED, stride: STRIDE_PASSING }),
   sit: (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.sit, clock: CLIP_SETTLED_S, surface: CHAIR_HEIGHT }),
   kneel: (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.kneel, clock: CLIP_SETTLED_S }),
+  "punch-guard": (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.swing, clock: CLIP_AT_S.guard }),
+  "punch-wind": (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.swing, clock: CLIP_AT_S.wind }),
+  "punch-reach": (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.swing, clock: CLIP_AT_S.reach }),
+  block: (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.block, clock: CLIP_AT_S.block }),
+  "hit-head": (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.hit, clock: CLIP_AT_S.hitHead }),
+  "hit-arm": (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.hit, clock: CLIP_AT_S.hitArm }),
+  recoil: (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.recoil, clock: CLIP_AT_S.recoil }),
+  "stoop-lap": (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.sitSteps, clock: CLIP_AT_S.stoopLap, surface: STOOP_SEAT_HEIGHT, stoops: stoopUnderSitter() }),
+  "stoop-lean": (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.sitSteps, clock: CLIP_AT_S.stoopLean, surface: STOOP_SEAT_HEIGHT, stoops: stoopUnderSitter() }),
+  "car-in-step": (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.carIn, clock: CLIP_AT_S.carInStep, surface: CAR_SEAT_HEIGHT }),
+  "car-in-duck": (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.carIn, clock: CLIP_AT_S.carInDuck, surface: CAR_SEAT_HEIGHT }),
+  "car-in-seat": (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.carIn, clock: CLIP_AT_S.carInSeat, surface: CAR_SEAT_HEIGHT }),
+  "car-out-push": (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.carOut, clock: CLIP_AT_S.carOutPush, surface: CAR_SEAT_HEIGHT }),
+  "car-out-duck": (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.carOut, clock: CLIP_AT_S.carOutDuck, surface: CAR_SEAT_HEIGHT }),
+  phone: (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.phoneCall, clock: CLIP_AT_S.phone }),
+  cuffed: (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.cuffed, clock: CLIP_AT_S.cuffed }),
+  "head-left": (cop, look) => crowdFigure(cop, look, { gazed: true, gazeYaw: HEAD_TURN_LIMIT }),
+  "head-right": (cop, look) => crowdFigure(cop, look, { gazed: true, gazeYaw: -HEAD_TURN_LIMIT }),
+  "head-up": (cop, look) => crowdFigure(cop, look, { gazed: true, gazePitch: -HEAD_PITCH_LIMIT }),
+  "head-down": (cop, look) => crowdFigure(cop, look, { gazed: true, gazePitch: HEAD_PITCH_LIMIT }),
   aim: aimFigure,
   driver: driverFigure,
 };
