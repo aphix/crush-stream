@@ -4,6 +4,7 @@ import { type HitFrom, stage } from "../vehicle/ejection-direction.test-util.ts"
 import type { VehicleClassId } from "../vehicle/vehicle-classes.ts";
 import { loadedRagdolls } from "./ragdoll-throws.test-util.ts";
 import { STEP } from "./ragdoll-config.ts";
+import { FRAME_HZ } from "../kernel/constants.ts";
 import type { Doll } from "./ragdoll-body.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import type { Ejection } from "../vehicle/ejection.ts";
@@ -20,7 +21,7 @@ export type Clearance = {
   /** Sim s with a part deeper than `INSIDE_M` in one of the car's cuboids (not its glass), for his torso, head and arms, and for his legs. */
   upperInside: number;
   legsInside: number;
-  /** His torso's tilt from upright (deg), with the striker present, 0.1 s and 0.2 s after the throw. */
+  /** His torso's tilt from upright (deg) 0.1 s and 0.2 s after the throw. */
   tilt: [number, number];
 };
 
@@ -37,7 +38,7 @@ function tiltOf(doll: Doll): number {
   return Math.acos(Math.min(1, _up.set(0, 1, 0).applyQuaternion(_tq.set(q.x, q.y, q.z, q.w)).y)) * DEG;
 }
 
-/** Throws the driver of a parked car of class `cls` hit as `hit` says into a ragdoll world and reads him against the car's proxy; null when nobody is thrown. */
+/** Throws the driver of a parked car of class `cls` hit as `hit` says into a ragdoll world with the car held still (nothing else hits him) and reads him against the car's proxy; null when nobody is thrown. */
 export async function clearanceOf(hit: HitFrom, cls: VehicleClassId): Promise<Clearance | null> {
   const sys = await loadedRagdolls();
   const out: Clearance = { joinedAt: NaN, upperInside: 0, legsInside: 0, tilt: [NaN, NaN] };
@@ -64,24 +65,20 @@ export async function clearanceOf(hit: HitFrom, cls: VehicleClassId): Promise<Cl
     if (upper) out.upperInside += STEP;
     if (legs) out.legsInside += STEP;
   };
-  const thrown = stage(
-    hit,
-    cls,
-    {
-      thrown: (cars, e) => {
-        sys.launch(e, cars);
-        const world = sys["world"]!;
-        const step = world.step.bind(world);
-        world.step = (...args) => {
-          step(...args);
-          if (steps * STEP < WATCH_S) watch();
-        };
-      },
-      frame: (cars, simDt) => sys.update(simDt, cars, true, true, BARRIER),
-    },
-    WATCH_S,
-  );
-  return thrown === null ? null : out;
+  let held: { car: DeformableCar; e: Ejection } | null = null;
+  stage(hit, cls, { thrown: (cars, e) => { held = { car: cars[0]!, e }; } });
+  if (held === null) return null;
+  const { car, e } = held as { car: DeformableCar; e: Ejection };
+  car.velocity.set(0, 0, 0);
+  sys.launch(e, [car]);
+  const world = sys["world"]!;
+  const step = world.step.bind(world);
+  world.step = (...args) => {
+    step(...args);
+    if (steps * STEP < WATCH_S) watch();
+  };
+  for (let f = 0; f < Math.round(WATCH_S * FRAME_HZ); f++) sys.update(1 / FRAME_HZ, [car], true, true, BARRIER);
+  return out;
 }
 
 /** His start as the ragdoll world has it, on the car alone (nothing else hits him): the thigh's and shin's bend from the part above (deg), and the torso's tilt from upright (deg) 0.1 s after the throw. */

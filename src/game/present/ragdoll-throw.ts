@@ -42,8 +42,6 @@ const _com = new THREE.Vector3();
 const _axis = new THREE.Vector3();
 /** Passes of the fixed-point search for the windshield roll's axis (it converges in a few: the roll's lever is under a third of the flight speed). */
 const ROLL_ITERATIONS = 24;
-/** A car whose middle is this near (m) where a driver leaves is the one that struck his: he does not collide with it until he is clear of it (a fast striker is still this far off when the throw is judged). */
-const APART_REACH = 12;
 const NO_MOTION = new THREE.Vector3();
 const _sightAt = { x: 0, y: 0, z: 0 };
 const _sightWay = { x: 0, y: 0, z: 0 };
@@ -106,13 +104,6 @@ export abstract class RagdollThrower extends RagdollStepper {
     return placed;
   }
 
-  /** The cars besides his own whose middle is within `APART_REACH` of where he starts: the one that struck his, which he passes through until he is clear of it. */
-  private nearCars(e: Ejection, cars: readonly DeformableCar[]): number[] {
-    const near: number[] = [];
-    for (let i = 0; i < cars.length; i++) if (i !== e.car && cars[i]!.group.position.distanceTo(e.pos) < APART_REACH) near.push(i);
-    return near;
-  }
-
   /** Car `e.car`'s driver's throw out of its pane (the pane smashed and its cover burst), `next` filled with it and kept for his passenger (`throwPassenger`). */
   private ejectThrow(e: Ejection, cars: readonly DeformableCar[], rides: boolean, releaseScale: ReleaseScale): Throw {
     this.cars = cars;
@@ -152,7 +143,6 @@ export abstract class RagdollThrower extends RagdollStepper {
     t.rides = rides;
     t.loose = true;
     t.seated = true;
-    t.apart = this.nearCars(e, cars);
     t.walks = false;
     this.driverThrows[e.car] = { ...t, p: t.p.clone(), q: t.q.clone(), v: t.v.clone(), w: t.w.clone() };
     this.onExit(_c, _cq, car.velocity);

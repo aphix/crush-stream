@@ -8,19 +8,21 @@ const TUMBLE = 3;
 const DEG = 180 / Math.PI;
 const CLASSES: readonly VehicleClassId[] = ["sedan", "truck"];
 const UP = new THREE.Vector3(0, 1, 0);
+/** The pane each staged hit throws him out of, and the pane's outward normal in the car's frame: the direction is the pane's, as it always was. */
+const PANES: Record<string, { exit: string; normal: readonly [number, number, number] }> = {
+  front: { exit: "windshield", normal: [0, 0, 1] },
+  "front-left": { exit: "doorL", normal: [-1, 0, 0] },
+  left: { exit: "doorL", normal: [-1, 0, 0] },
+  "rear-left": { exit: "doorL", normal: [-1, 0, 0] },
+  "rear-right": { exit: "doorR", normal: [1, 0, 0] },
+  right: { exit: "doorR", normal: [1, 0, 0] },
+  "front-right": { exit: "doorR", normal: [1, 0, 0] },
+  "tbone-front-left": { exit: "doorL", normal: [-1, 0, 0] },
+  "tbone-front-right": { exit: "doorR", normal: [1, 0, 0] },
+};
 
 /** How the throw of one staged hit reads in the struck car's own frame (x right, z nose, y up). */
-type Reading = {
-  exit: string;
-  /** The way he leaves, level, unit; the push the hit gave the car, level, unit. */
-  dir: THREE.Vector3;
-  push: THREE.Vector3;
-  /** The angle (deg) between the way he leaves and the pane's normal. */
-  fromPane: number;
-  /** His head's up component in the car's frame: the cosine of his tilt from upright. */
-  upY: number;
-  spin: THREE.Vector3;
-};
+type Reading = { exit: string; dir: THREE.Vector3; upY: number; spin: THREE.Vector3 };
 
 const readings = new Map<string, Reading>();
 
@@ -32,17 +34,8 @@ function read(hit: HitFrom, cls: VehicleClassId): Reading {
   const s: Struck | null = stage(hit, cls);
   if (s === null) throw new Error(`${key}: nobody was thrown`);
   const inv = s.turn.clone().invert();
-  const dir = s.e.dir.clone().applyQuaternion(inv);
-  const pane = new THREE.Vector3(s.e.exit === "windshield" ? 0 : s.e.exit === "doorL" ? -1 : 1, 0, s.e.exit === "windshield" ? 1 : 0);
   const body = inv.clone().multiply(s.e.quat);
-  r = {
-    exit: s.e.exit,
-    dir,
-    push: new THREE.Vector3(s.push.x, 0, s.push.z).normalize(),
-    fromPane: dir.angleTo(pane) * DEG,
-    upY: UP.clone().applyQuaternion(body).y,
-    spin: s.e.spin.clone().applyQuaternion(inv),
-  };
+  r = { exit: s.e.exit, dir: s.e.dir.clone().applyQuaternion(inv), upY: UP.clone().applyQuaternion(body).y, spin: s.e.spin.clone().applyQuaternion(inv) };
   readings.set(key, r);
   return r;
 }
@@ -51,45 +44,12 @@ const hit = (name: string): HitFrom => HITS.find((h) => h.name === name)!;
 
 describe("given a parked car hit hard enough to throw its driver, from each side", () => {
   for (const cls of CLASSES) {
-    it(`when a ${cls} is hit square on its left or right door, then he leaves by that door straight out along the push, level`, () => {
-      for (const [name, exit, sign] of [["left", "doorL", -1], ["right", "doorR", 1]] as const) {
-        const r = read(hit(name), cls);
-        expect(r.exit, `${name}: the pane`).toBe(exit);
-        expect(r.dir.x * sign, `${name}: out of the door`).toBeGreaterThan(0.99);
-        expect(Math.abs(r.dir.y), `${name}: level`).toBeLessThan(1e-3);
-      }
-    });
-
-    it(`when a ${cls} is hit on a front corner, then he leaves by the door on the hit side along minus the push: 10 to 25 degrees toward the nose, not at 90`, () => {
-      for (const name of ["front-left", "front-right"]) {
-        const r = read(hit(name), cls);
-        expect(r.dir.dot(r.push.clone().negate()), `${name}: along minus the push`).toBeGreaterThan(0.999);
-        expect(r.fromPane, `${name}: degrees off the door's normal`).toBeGreaterThan(10);
-        expect(r.fromPane, `${name}: degrees off the door's normal`).toBeLessThan(25);
-        expect(r.dir.z, `${name}: toward the nose`).toBeGreaterThan(0.1);
-      }
-    });
-
-    it(`when a ${cls} is hit on a rear corner, then he leaves by the door on the hit side, angled toward the tail`, () => {
-      for (const name of ["rear-left", "rear-right"]) {
-        const r = read(hit(name), cls);
-        expect(r.dir.dot(r.push.clone().negate()), `${name}: along minus the push`).toBeGreaterThan(0.999);
-        expect(r.dir.z, `${name}: toward the tail`).toBeLessThan(-0.1);
-      }
-    });
-
-    it(`when a ${cls} is hit square on the nose, then he leaves by the windshield straight ahead`, () => {
-      const r = read(hit("front"), cls);
-      expect(r.exit).toBe("windshield");
-      expect(r.dir.z).toBeGreaterThan(0.99);
-    });
-
-    it(`when a ${cls} is hit on the left or the right, then the throws mirror: the same way out on the other side's x`, () => {
-      for (const [a, b] of [["front-left", "front-right"], ["rear-left", "rear-right"], ["tbone-front-left", "tbone-front-right"]] as const) {
-        const l = read(hit(a), cls);
-        const r = read(hit(b), cls);
-        expect(l.dir.x, `${a}: x`).toBeCloseTo(-r.dir.x, 2);
-        expect(l.dir.z, `${a}: z`).toBeCloseTo(r.dir.z, 2);
+    it(`when a ${cls} is hit from each staged direction, then he leaves by the same pane as ever and along its normal`, () => {
+      for (const h of HITS) {
+        const r = read(h, cls);
+        const want = PANES[h.name]!;
+        expect(r.exit, `${h.name}: the pane`).toBe(want.exit);
+        expect(r.dir.distanceTo(new THREE.Vector3(...want.normal)), `${h.name}: the way out`).toBeLessThan(1e-3);
       }
     });
   }
@@ -98,22 +58,15 @@ describe("given a parked car hit hard enough to throw its driver, from each side
 describe("given a parked sedan hit hard enough to throw its driver", () => {
   const tilt = (name: string): number => Math.acos(read(hit(name), "sedan").upY) * DEG;
 
-  it("when he goes out of a door square or from a rear corner, then he starts seated and tipped 17 degrees toward the way out, not laid flat", () => {
-    for (const name of ["left", "right", "rear-left", "rear-right", "tbone-front-left"]) expect(tilt(name), `${name}: tilt from upright (deg)`).toBeCloseTo(17.2, 0);
+  it("when he goes out of a door, then he starts seated and tipped 17 degrees toward the way out, not laid flat, and turns about the car's length", () => {
+    for (const name of ["left", "right", "front-left", "front-right", "rear-left", "rear-right", "tbone-front-left"]) {
+      expect(tilt(name), `${name}: tilt from upright (deg)`).toBeCloseTo(17.2, 0);
+      expect(Math.abs(read(hit(name), "sedan").spin.z), `${name}: turn about the car's length`).toBeCloseTo(TUMBLE, 3);
+    }
   });
 
-  it("when he goes out of the windshield, then he starts seated and tipped 18.9 degrees forward, and somersaults over his shoulders", () => {
+  it("when he goes out of the windshield, then he starts seated and tipped 19 degrees forward, and somersaults over his shoulders", () => {
     expect(tilt("front"), "tilt from upright (deg)").toBeCloseTo(18.9, 0);
     expect(read(hit("front"), "sedan").spin.x, "somersault over his shoulder line").toBeCloseTo(TUMBLE, 3);
-  });
-
-  it("when he goes out of a door at a front corner, then his tilt is between the door's and the windshield's, and his turn is across the way out", () => {
-    for (const name of ["front-left", "front-right"]) {
-      const r = read(hit(name), "sedan");
-      expect(tilt(name), `${name}: tilt (deg)`).toBeGreaterThan(17.2);
-      expect(tilt(name), `${name}: tilt (deg)`).toBeLessThan(18.9);
-      expect(Math.abs(r.spin.dot(r.dir)), `${name}: the turn is across the way out`).toBeLessThan(1e-3);
-      expect(r.spin.length(), `${name}: the turn's size`).toBeCloseTo(TUMBLE, 3);
-    }
   });
 });

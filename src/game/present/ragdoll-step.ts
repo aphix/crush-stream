@@ -239,14 +239,13 @@ export abstract class RagdollStepper extends RagdollPool {
     this.ropes.finish(dt, this.ropeReport.floats);
   }
 
-  /** A thrown dummy collides with his own car from the step all of him is clear of its proxy (no pillar to pass through, nothing to shove him out of), and with the cars near it (the one that struck it) at `GRACE` s; none later than that. */
+  /** A thrown dummy collides with his own car from the step all of him is 0.25 m clear of its proxy (no pillar to pass through, nothing to shove him out of), at the latest at `GRACE` s. */
   private joinOwnCar(s: number, d: Doll): void {
     const before = dollGroupsApart(s, d.apart);
     const late = d.age >= GRACE;
     for (let n = d.apart.length - 1; n >= 0; n--) {
       const car = d.apart[n]!;
-      // His own car is let in once he is clear of it; the car that struck it is still closing on him, so it waits out `GRACE`.
-      if (late || (car === d.car && d.bodies.every((b) => this.proxies.clearOf(car, b.collider(0))))) d.apart.splice(n, 1);
+      if (late || d.bodies.every((b) => this.proxies.clearOf(car, b.collider(0)))) d.apart.splice(n, 1);
     }
     const now = dollGroupsApart(s, d.apart);
     if (now === before) return;
