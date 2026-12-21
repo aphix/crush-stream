@@ -4,7 +4,7 @@ import { POSE_FOOT_FOLLOW } from "./civilian-art-constants.ts";
 import { ANKLE_Y, JOINTS, PARTS, SHOULDER_Y } from "./ragdoll-body.ts";
 
 /** What the rig's parts are posed on: a `DummyMesh`, or anything that takes a part's centre and rotation. */
-export type PoseSink = { pose(slot: number, part: number, position: THREE.Vector3, rotation: THREE.Quaternion): void };
+export type PoseSink = { pose(slot: number, part: number, position: THREE.Vector3, rotation: THREE.Quaternion): void; seatDepth?(slot: number, swing: number): number; seatRear?(slot: number, pitch: number): number };
 
 const TORSO_PART = 0;
 const HEAD_PART = 1;

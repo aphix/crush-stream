@@ -1,3 +1,4 @@
+import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { OUTFIT, type DriverLook } from "./driver-look.ts";
@@ -179,6 +180,51 @@ describe("given a man sitting down on a stoop's third step and getting up from i
     expect(Math.abs(seatedAfter.footGapLowMm - feetAt(ACTIVITY.sitDown, sitDown).footGapLowMm), "foot change sitDown -> sitSteps (mm)").toBeLessThanOrEqual(POP_MM);
     expect(Math.abs(seatedBefore.footGapLowMm - feetAt(ACTIVITY.sitSteps, 5).footGapLowMm), "foot change sitSteps -> standUp (mm)").toBeLessThanOrEqual(POP_MM);
     expect(standUp, "standUp clip is longer than the last sample").toBeGreaterThan(0.7);
+  });
+});
+
+describe("given every build and outfit sat on a stoop's third step", () => {
+  /** The seat's lowest point may be this far (mm) inside the tread, and this far above it; the body may sink into the steps by no more than a shoe's sole. */
+  const INSIDE_MM = 10;
+  const ABOVE_MM = 30;
+  const SOLE_AND_SKIN_MM = 35;
+  const onStoop = { surface: STOOP_SEAT_HEIGHT, stoops: stoopUnderSitter() };
+  const looks = [
+    ["man", false, TEE],
+    ["long sleeve", false, { ...TEE, outfit: OUTFIT.LONG_SLEEVE }],
+    ["suit", false, SUIT],
+    ["portly suit", false, VIP_LOOK],
+    ["cop", true, COP_LOOK],
+    ["woman", false, WOMAN],
+    ["woman suit", false, { ...WOMAN, outfit: OUTFIT.SUIT }],
+    ["woman long sleeve", false, { ...WOMAN, outfit: OUTFIT.LONG_SLEEVE }],
+  ] as const;
+
+  it("when each look is read sat in the lap, leaning, just sat down and about to stand, then its seat's lowest point rests on the tread and nothing drawn is sunk into the steps or the riser behind", () => {
+    for (const [name, cop, look] of looks) {
+      const figures = [
+        ["lap", figureIn("stoop-lap", cop, look)],
+        ["lean", figureIn("stoop-lean", cop, look)],
+        ["sat down", figureAs({ ...onStoop, activity: ACTIVITY.sitDown, clock: ACTIVITY_SECONDS.sitDown, left: 1 }, cop, look)],
+        ["standing up", figureAs({ ...onStoop, activity: ACTIVITY.standUp, clock: 0, left: 1 }, cop, look)],
+      ] as const;
+      for (const [pose, figure] of figures) {
+        const contact = surfaceContact(figure, posedOf(figure), stoopSurface);
+        expect(contact.seatGapMm, `${name}, ${pose}: seat's lowest point over the tread (mm)`).toBeGreaterThanOrEqual(-INSIDE_MM);
+        expect(contact.seatGapMm, `${name}, ${pose}: seat's lowest point over the tread (mm)`).toBeLessThanOrEqual(ABOVE_MM);
+        expect(contact.sunkMm, `${name}, ${pose}: deepest drawn point inside the steps (mm)`).toBeLessThanOrEqual(SOLE_AND_SKIN_MM);
+      }
+    }
+  });
+
+  it("when a look sits on the stoop, then it is not the pose a look with a thinner seat takes: the portly man's hips stand higher than the thin man's", () => {
+    const hipAt = (cop: boolean, look: DriverLook): number => {
+      const figure = figureIn("stoop-lap", cop, look);
+      const hip = new THREE.Vector3();
+      figure.mesh.partPoint(figure.slot, 0, new THREE.Vector3(0, 0.84, 0), hip);
+      return hip.y;
+    };
+    expect(hipAt(false, VIP_LOOK) - hipAt(false, TEE), "portly hips over the man's (m)").toBeGreaterThan(0.02);
   });
 });
 

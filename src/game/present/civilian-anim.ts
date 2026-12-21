@@ -11,6 +11,7 @@ import type { Stoops } from "../world/openworld/openworld-stoops.ts";
 import { WALK_SPEED } from "./walker-locomotion.ts";
 import { POSE_ARM_OUT } from "./civilian-art-constants.ts";
 import { HEAD_YAW_LIMIT, PITCH_LIMIT } from "./civilian-gaze-constants.ts";
+import { LEVEL_THIGHS } from "./dummy-seat.ts";
 import { blankStance, walkStance, type Stance } from "./people.ts";
 import { ANKLE_Y, PARTS, SHOULDER_Y } from "./ragdoll-body.ts";
 
@@ -340,9 +341,67 @@ function applyClip(code: number, pose: ActivityPose): void {
   }
 }
 
+/** Whether she sits on a stoop's tread: her seat is the step itself, not a chair or bench the stoops know nothing of. */
+function onStoopTread(pose: ActivityPose): boolean {
+  if (pose.stoops === null) return false;
+  footX[ANKLE_AT] = pose.x;
+  footZ[ANKLE_AT] = pose.z;
+  pose.stoops.liftFeet(footX, footZ, footY, ANKLE_AT);
+  return footY[ANKLE_AT] !== 0;
+}
+
+/** The tread under (`footX[ANKLE_AT]`, `footZ[ANKLE_AT]`) with no ease: a sitter's step is the whole tread. */
+const NO_EASE = 1e-3;
+/** How far back (m) a sitter's seat is searched for the next riser, and how finely. */
+const RISER_SEARCH_M = 0.4;
+const RISER_SEARCH_ITERATIONS = 8;
+/** The seat's back stands this far (m) clear of the riser: a vertex on the edge itself reads as inside it. */
+const RISER_MARGIN_M = 0.01;
+
+/** How far (m) the back of a stoop sitter's seat, `rear` behind her hips, reaches past the riser behind her (0: it clears it): she scoots forward by that much. */
+function riserOverrun(pose: ActivityPose, rear: number): number {
+  const sine = Math.sin(pose.yaw);
+  const cosine = Math.cos(pose.yaw);
+  const hip = channels[CHANNEL.pelvisForward]! + channels[CHANNEL.shiftForward]!;
+  const hipX = pose.x + sine * hip;
+  const hipZ = pose.z + cosine * hip;
+  footX[ANKLE_AT] = hipX;
+  footZ[ANKLE_AT] = hipZ;
+  pose.stoops!.liftFeet(footX, footZ, footY, ANKLE_AT, NO_EASE);
+  const tread = footY[ANKLE_AT]!;
+  let near = 0;
+  let far = RISER_SEARCH_M;
+  for (let step = 0; step < RISER_SEARCH_ITERATIONS; step++) {
+    const middle = (near + far) / 2;
+    footX[ANKLE_AT] = hipX - sine * middle;
+    footZ[ANKLE_AT] = hipZ - cosine * middle;
+    pose.stoops!.liftFeet(footX, footZ, footY, ANKLE_AT, NO_EASE);
+    if (footY[ANKLE_AT]! > tread + STOOP.rise / 2) far = middle;
+    else near = middle;
+  }
+  return Math.max(0, rear + RISER_MARGIN_M - far);
+}
+
+/** How many times the hips are moved to the tread and the legs reached again: each reach changes the thighs' tilt a little. */
+const SETTLE_PASSES = 3;
+
+/** The feet fixed her thighs' tilt: the hips drop or rise to where that tilt's seat rests on the tread, and scoot forward off the riser behind, the legs reaching again, until the two agree. */
+function settleOnTread(pose: ActivityPose, sink: PoseSink, slot: number, levelDepth: number): void {
+  let used = levelDepth;
+  for (let pass = 0; pass < SETTLE_PASSES; pass++) {
+    const swing = (channels[legChannel(0, 0) + LEG.swing]! + channels[legChannel(1, 0) + LEG.swing]!) / 2;
+    const depth = sink.seatDepth!(slot, swing);
+    channels[CHANNEL.pelvisDrop] = channels[CHANNEL.pelvisDrop]! + channels[CHANNEL.seat]! * (used - depth);
+    used = depth;
+    channels[CHANNEL.pelvisForward] = channels[CHANNEL.pelvisForward]! + channels[CHANNEL.seat]! * riserOverrun(pose, sink.seatRear!(slot, channels[CHANNEL.torsoPitch]!));
+    solveLegs();
+    plantOnTreads(pose, true);
+  }
+}
+
 /** Sinks the pelvis onto a seat `pose.surface` high by the `seat` channel's share. */
-function seatPelvis(pose: ActivityPose): void {
-  const seatedHipY = Math.max(LOWEST_SEATED_HIP_Y, pose.surface + THIGH_HALF_THICKNESS);
+function seatPelvis(pose: ActivityPose, seatDepth: number): void {
+  const seatedHipY = Math.max(LOWEST_SEATED_HIP_Y, pose.surface + seatDepth);
   channels[CHANNEL.pelvisDrop] = channels[CHANNEL.pelvisDrop]! + channels[CHANNEL.seat]! * Math.max(0, HIP_Y - seatedHipY);
 }
 
@@ -541,11 +600,16 @@ export function poseActivity(sink: PoseSink, slot: number, pose: ActivityPose, s
   fillBase(pose);
   const code = pose.activity;
   if (code < ACTIVITY_CODES && CLIP_TRACK_COUNT[code]! > 0) applyClip(code, pose);
-  seatPelvis(pose);
+  const stoopSeat = sink.seatDepth !== undefined && onStoopTread(pose);
+  const levelDepth = stoopSeat ? sink.seatDepth!(slot, LEVEL_THIGHS) : THIGH_HALF_THICKNESS;
+  seatPelvis(pose, levelDepth);
   if (pose.onSpur) plantOnTreads(pose);
   if (pose.gazed) applyGaze(pose);
   solveLegs();
-  if (!pose.onSpur && channels[CHANNEL.seat]! > NEGLIGIBLE_WEIGHT) plantOnTreads(pose, true);
+  if (!pose.onSpur && channels[CHANNEL.seat]! > NEGLIGIBLE_WEIGHT) {
+    plantOnTreads(pose, true);
+    if (stoopSeat) settleOnTread(pose, sink, slot, levelDepth);
+  }
   reachForDoor(pose);
   solveHands();
   if (!pose.gazed) lookAtPartner(pose);
