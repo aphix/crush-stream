@@ -131,8 +131,8 @@ describe("given each style's drawn exterior measured by the contour harness", ()
     expect(over, "wagon places over 100 cm²").toHaveLength(0);
   });
 
-  it("when each style's bumper ends are measured, then no end has more coplanar z-fight area than it had before the seam covers followed the skin (cm², this harness, which leaves the exhaust tips out: sedan front 62 rear 26, hatchback 37 and 3, wagon 0 and 0, coupe 3 and 0, pickup 2 and 38, police 45 and 0, monster 0): graze is never bought with z-fight", () => {
-    const bounds = { sedan: [62, 26], hatchback: [37, 3], wagon: [0, 0], coupe: [3, 0], pickup: [2, 38], police: [45, 0], monster: [0, 0] };
+  it("when each style's bumper ends are measured, then no end has more coplanar z-fight area than this (cm², this harness, which leaves the exhaust tips out: sedan front 36 rear 2, hatchback 2 and 2, wagon 0 and 0, coupe 3 and 0, pickup 2 and 38, police 45 and 0, monster 0; before the seam covers followed the skin the sedan read 62 and 26, the hatchback 37 and 3): graze is never bought with z-fight", () => {
+    const bounds = { sedan: [36, 2], hatchback: [2, 2], wagon: [0, 0], coupe: [3, 0], pickup: [2, 38], police: [45, 0], monster: [0, 0] };
     const area = (id, end) => zfightPlaces[id].filter((place) => place.parts.includes(`${end} bumper`)).reduce((sum, place) => sum + place.areaCm2, 0);
     expect(area("pickup", "rear"), "the pickup's rear bumper + lamp z-fight (37 cm²), so the list was read").toBeGreaterThan(30);
     for (const [id, [front, rear]] of Object.entries(bounds)) {
