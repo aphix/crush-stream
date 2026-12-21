@@ -194,3 +194,36 @@ describe("given a man sitting on a seat 0.1 m up, with stoops about but not unde
     expect(firstMismatch(legs(stoopUnderSitter()), legs(null), 1e-6), "first vertex that differs").toBeUndefined();
   });
 });
+
+describe("given a figure of each build with the upper arm raised at the shoulder", () => {
+  /** The deepest the skin crosses itself (mm) at the shoulder in `pose`, read against the same look at rest. */
+  const shoulderCrossingMm = (cop: boolean, look: DriverLook, pose: PoseName): number => {
+    const rest = posedOf(figureIn("rest", cop, look));
+    const figure = figureIn(pose, cop, look);
+    const posed = posedOf(figure);
+    expect(firstMismatch(Array.from(posed.position), Array.from(rest.position), 1e-3), `${pose}: posed differs from rest`).toBeDefined();
+    return poseCensus(figure, rest, posed).joints.shoulder.deepestMm;
+  };
+
+  // mutation: sed -i 's/^export const ARMPIT_MID = 0.7;/export const ARMPIT_MID = 0;/' src/game/present/dummy-rig.ts
+  it("when he punches, aims or pushes off a car, then the armpit crosses the torso by under 32 mm for every build", () => {
+    for (const [name, cop, look] of [["man", false, TEE], ["woman", false, WOMAN], ["suit", false, SUIT], ["portly man", false, VIP_LOOK]] as const) {
+      for (const pose of ["punch-reach", "aim", "car-out-push"] as const) expect(shoulderCrossingMm(cop, look, pose), `${name}, ${pose}: deepest shoulder crossing (mm)`).toBeLessThan(32);
+    }
+  });
+
+  it("when no arm is raised, then every drawn vertex is exactly where the hung rest puts it", () => {
+    for (const [name, cop, look] of [["man", false, TEE], ["woman", false, WOMAN], ["portly man", false, VIP_LOOK]] as const) {
+      const rest = posedOf(figureIn("rest", cop, look));
+      const [skinned, hung]: number[][] = [[], []];
+      for (let v = 0; v < rest.drawn.length; v++) {
+        if (rest.drawn[v] === 0) continue;
+        for (let axis = 0; axis < 3; axis++) {
+          skinned.push(rest.position[v * 3 + axis]!);
+          hung.push(rest.hung[v * 3 + axis]!);
+        }
+      }
+      expect(firstMismatch(skinned, hung, 0), `${name}: first vertex that differs`).toBeUndefined();
+    }
+  });
+});

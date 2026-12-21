@@ -162,6 +162,29 @@ const _qa = new THREE.Quaternion();
 const _qb = new THREE.Quaternion();
 const _pa = new THREE.Vector3();
 const _pb = new THREE.Vector3();
+const _down = new THREE.Vector3();
+const _qm = new THREE.Quaternion();
+const _pm = new THREE.Vector3();
+
+/** The shoulder joint in the rest figure (m): x is the arm's side of it, the arm bones turn about it. */
+export const SHOULDER_JOINT = [0.24, 1.35, 0] as const;
+/** How much of a half-blended underarm vertex's pose is the turn halfway between torso and arm, once the arm is raised a right angle: linear skinning alone folds the armpit through the chest. */
+export const ARMPIT_MID = 0.7;
+/** The halfway turn is full under this rest height (m) and gone by the second: the shoulder's top keeps the plain blend. */
+export const ARMPIT_FULL_Y = 1.3;
+export const ARMPIT_GONE_Y = 1.36;
+
+/** How far the upper arm of bone `b` is raised off the torso's down (0 at rest, 1 at a right angle, 2 reversed): one minus the cosine between their down directions. */
+function armRaise(data: Float32Array, slot: number, b: number): number {
+  const ta = slot * ROW_TEXELS * 4;
+  const tb = ta + b * 8;
+  _down.set(0, -1, 0).applyQuaternion(_qb.fromArray(data, tb + 4));
+  const dx = _down.x;
+  const dy = _down.y;
+  const dz = _down.z;
+  _down.set(0, -1, 0).applyQuaternion(_qa.fromArray(data, ta + 4));
+  return 1 - (dx * _down.x + dy * _down.y + dz * _down.z);
+}
 
 /** Rest point `v` posed by `slot`'s bones `a` and `b` (weight `w` on b) in the pose rows `data`: each bone's rigid move, blended. */
 export function skinPoint(data: Float32Array, slot: number, a: number, b: number, w: number, v: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
@@ -169,9 +192,23 @@ export function skinPoint(data: Float32Array, slot: number, a: number, b: number
   const tb = slot * ROW_TEXELS * 4 + b * 8;
   _pa.copy(v).applyQuaternion(_qa.fromArray(data, ta + 4));
   _pb.copy(v).applyQuaternion(_qb.fromArray(data, tb + 4));
-  return out.set(
+  out.set(
     (1 - w) * (data[ta]! + _pa.x) + w * (data[tb]! + _pb.x),
     (1 - w) * (data[ta + 1]! + _pa.y) + w * (data[tb + 1]! + _pb.y),
     (1 - w) * (data[ta + 2]! + _pa.z) + w * (data[tb + 2]! + _pb.z),
   );
+  if (a === TORSO && (b === LEFT_ARM || b === RIGHT_ARM) && w > 0 && w < 1) {
+    const share = ARMPIT_MID * 4 * w * (1 - w) * (1 - smooth(ARMPIT_FULL_Y, ARMPIT_GONE_Y, v.y)) * Math.min(1, armRaise(data, slot, b));
+    if (share > 0) {
+      _qa.fromArray(data, ta + 4);
+      _qb.fromArray(data, tb + 4);
+      if (_qa.dot(_qb) < 0) _qb.set(-_qb.x, -_qb.y, -_qb.z, -_qb.w);
+      _qm.set(_qa.x + _qb.x, _qa.y + _qb.y, _qa.z + _qb.z, _qa.w + _qb.w).normalize();
+      const jx = v.x < 0 ? -SHOULDER_JOINT[0] : SHOULDER_JOINT[0];
+      _pm.set(jx, SHOULDER_JOINT[1], SHOULDER_JOINT[2]).applyQuaternion(_qa).add(_pb.fromArray(data, ta));
+      _pa.set(v.x - jx, v.y - SHOULDER_JOINT[1], v.z - SHOULDER_JOINT[2]).applyQuaternion(_qm).add(_pm);
+      out.lerp(_pa, share);
+    }
+  }
+  return out;
 }
