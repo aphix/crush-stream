@@ -224,17 +224,15 @@ describe("given a client that hears a knock of a resident walking out of a rowho
 describe("given a resident who walks out of a rowhome's door, sits down on its third step, sits, and stands up", () => {
   const FRAME_S = 1 / FRAME_HZ;
   const ONE_FRAME_MM = 45;
-  /** The two frames after she is placed at her seat 0.4 m off the door's line (the brain's spot jumps that far) are allowed this much; so is the hips' travel getting up (the seat's 0.7 m over 0.6 s). */
-  const PLACED_FRAME_MM = 65;
+  /** The hips travel this much (mm) a frame while the seat does (sitting down, getting up): that is the clip's own motion; any other frame holds `ONE_FRAME_MM`. */
+  const SEAT_TRAVEL_FRAME_MM = 65;
   const SOLE_MM = 25;
   /** A tread is the whole of its step: no riser ease. */
   const NO_EASE = 1e-3;
-  /** Sliding in off the door line her drawn spot trails her seat, so for a tenth of a second a foot is this much deeper in a riser than the walk was. */
-  const SLIDE_IN_MM = 70;
   const MM = 1000;
   const SEAT_OUT = 0.92;
   const SIT_SECONDS = 2;
-  const SEAT_AT = 0.4;
+  const SEAT_AT = 0;
   const SEAT_FROM_MM = -10;
   const SEAT_TO_MM = 15;
   const SHOT_RADIUS = 0.35;
@@ -243,7 +241,7 @@ describe("given a resident who walks out of a rowhome's door, sits down on its t
   const risesAt = sitsAt + SIT_SECONDS;
   const doneAt = risesAt + ACTIVITY_SECONDS.standUp;
 
-  /** The crowd stepped and drawn every 1/60 s as the engine does (`fillPoses`, separation, `liftWalkers`, then `poseCivilian` with its smoothing): she walks the spur, then the society sits her at the seat `SEAT_AT` m off the door's line. */
+  /** The crowd stepped and drawn every 1/60 s as the engine does (`fillPoses`, separation, `liftWalkers`, then `poseCivilian` with its smoothing): she walks the spur, then the society sits her at the seat on the door's line. */
   function followSitter() {
     const stoops = new Stoops([HOUSE], [EDGE.from]);
     const { crowd, person } = leaving(stoops);
@@ -307,13 +305,12 @@ describe("given a resident who walks out of a rowhome's door, sits down on its t
     expect(sitting.length, "frames drawn sitting down, sat and standing up").toBeGreaterThan(Math.round(ACTIVITY_SECONDS.sitDown / FRAME_S));
     for (const frame of sitting) expect(frame.feetY, `her root at ${frame.at.toFixed(3)} s (m)`).toBeCloseTo(frame.walkY, 5);
     const walkDepthMm = Math.min(...frames.filter((frame) => frame.at < arriveAt).map((frame) => frame.deepestFoot)) * MM;
-    const placedAt = frames.findIndex((frame) => frame.activity === ACTIVITY.sitDown);
     for (let at = 1; at < frames.length; at++) {
       const [now, before] = [frames[at]!, frames[at - 1]!];
-      const bound = at === placedAt || at === placedAt + 1 ? PLACED_FRAME_MM : ONE_FRAME_MM;
+      const travelling = now.activity === ACTIVITY.sitDown || now.activity === ACTIVITY.standUp;
       expect(Math.abs(now.feetY - before.feetY) * MM, `root change at ${now.at.toFixed(3)} s (mm)`).toBeLessThanOrEqual(ONE_FRAME_MM);
-      expect(Math.abs(now.hips - before.hips) * MM, `hips change at ${now.at.toFixed(3)} s (mm)`).toBeLessThanOrEqual(Math.max(bound, PLACED_FRAME_MM));
-      expect(Math.abs(now.lowestFoot - before.lowestFoot) * MM, `foot change at ${now.at.toFixed(3)} s (mm)`).toBeLessThanOrEqual(bound);
+      expect(Math.abs(now.hips - before.hips) * MM, `hips change at ${now.at.toFixed(3)} s (mm)`).toBeLessThanOrEqual(travelling ? SEAT_TRAVEL_FRAME_MM : ONE_FRAME_MM);
+      expect(Math.abs(now.lowestFoot - before.lowestFoot) * MM, `foot change at ${now.at.toFixed(3)} s (mm)`).toBeLessThanOrEqual(ONE_FRAME_MM);
     }
     const seated = frames.filter((frame) => !Number.isNaN(frame.seatGapMm));
     expect(seated.length, "seat readings").toBeGreaterThan(5);
@@ -321,7 +318,7 @@ describe("given a resident who walks out of a rowhome's door, sits down on its t
       expect(frame.seatGapMm, `seat's lowest point over the tread at ${frame.at.toFixed(3)} s (mm)`).toBeGreaterThanOrEqual(SEAT_FROM_MM);
       expect(frame.seatGapMm, `seat's lowest point over the tread at ${frame.at.toFixed(3)} s (mm)`).toBeLessThanOrEqual(SEAT_TO_MM);
     }
-    for (const frame of sitting) expect(frame.deepestFoot * MM, `deepest foot vertex in the steps at ${frame.at.toFixed(3)} s (mm)`).toBeGreaterThanOrEqual(walkDepthMm - SOLE_MM - SLIDE_IN_MM);
+    for (const frame of sitting) expect(frame.deepestFoot * MM, `deepest foot vertex in the steps at ${frame.at.toFixed(3)} s (mm)`).toBeGreaterThanOrEqual(walkDepthMm - SOLE_MM);
   });
 
   it("when a shot or a look passes her drawn chest as she sits, then it meets her, and one 0.5 m above her chest misses", () => {
