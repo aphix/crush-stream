@@ -186,8 +186,9 @@ describe("given a man sitting down on a stoop's third step and getting up from i
 describe("given every build and outfit sat on a stoop's third step", () => {
   /** The seat's lowest point may be this far (mm) inside the tread, and this far above it; the body may sink into the steps by no more than a shoe's sole. */
   const INSIDE_MM = 10;
-  const ABOVE_MM = 30;
-  const SOLE_AND_SKIN_MM = 35;
+  const ABOVE_MM = 15;
+  const SOLE_AND_SKIN_MM = 30;
+  const TRANSITION_SUNK_MM = 40;
   const onStoop = { surface: STOOP_SEAT_HEIGHT, stoops: stoopUnderSitter() };
   const looks = [
     ["man", false, TEE],
@@ -217,7 +218,20 @@ describe("given every build and outfit sat on a stoop's third step", () => {
     }
   });
 
-  it("when a look sits on the stoop, then it is not the pose a look with a thinner seat takes: the portly man's hips stand higher than the thin man's", () => {
+  it("when each look sits down and stands up, sampled every 0.1 s while its feet are planted, then nothing drawn is sunk more than a shoe's sole and a hand into the steps or the riser behind", () => {
+    for (const [name, cop, look] of looks) {
+      const samples = [
+        ...[0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, ACTIVITY_SECONDS.sitDown].map((clock) => [`sitDown ${clock}`, ACTIVITY.sitDown, clock] as const),
+        ...[0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8].map((clock) => [`standUp ${clock}`, ACTIVITY.standUp, clock] as const),
+      ];
+      for (const [pose, activity, clock] of samples) {
+        const figure = figureAs({ ...onStoop, activity, clock, left: 1 }, cop, look);
+        expect(surfaceContact(figure, posedOf(figure), stoopSurface).sunkMm, `${name}, ${pose}: deepest drawn point inside the steps (mm)`).toBeLessThanOrEqual(TRANSITION_SUNK_MM);
+      }
+    }
+  });
+
+  it("when a look sits on the stoop, then its hips stand where its own seat rests on the tread: the portly man's hips stand higher than the thin man's", () => {
     const hipAt = (cop: boolean, look: DriverLook): number => {
       const figure = figureIn("stoop-lap", cop, look);
       const hip = new THREE.Vector3();

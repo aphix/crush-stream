@@ -8,7 +8,7 @@ import { dressRow } from "./dummy-dress.ts";
 import { BustSprings } from "./dummy-jiggle.ts";
 import { applyDolls } from "./dummy-shader.ts";
 import { dummyGeometry } from "./dummy-skin.ts";
-import { SEAT_TABLE_SIZE, seatDepthAt, seatRearAt, seatTableOf } from "./dummy-seat.ts";
+import { SEAT_TABLE_SIZE, seatTableOf } from "./dummy-seat.ts";
 import { personSprayDepthTexture } from "./spray-depth.ts";
 
 /** A stalled frame steps her bust at most this long (s). */
@@ -162,7 +162,7 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
   private pickDrawn: Uint8Array | null = null;
   private pickGroups: PickGroups | null = null;
   /** Per slot, its seat table (`seatTableOf`), made when first asked after it was dressed. */
-  private readonly seatTables: Float32Array;
+  readonly seatTables: Float32Array;
   private readonly seatMade: Uint8Array;
 
   /**
@@ -309,16 +309,10 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     return true;
   }
 
-  /** How far (m) slot `s`'s lowest seat point (torso, thighs, clothes) hangs below its hip with its thighs swung `swing` rad: what a sitter's hips must stand over the seat. */
-  seatDepth(s: number, swing: number): number {
+  /** Where slot `s`'s seat table starts in `seatTables` (made now if it was not since it was dressed): what a stoop sitter's hips must stand over and clear. */
+  seatAt(s: number): number {
     this.makeSeatTable(s);
-    return seatDepthAt(this.seatTables, s * SEAT_TABLE_SIZE, swing);
-  }
-
-  /** How far (m) behind its hip slot `s`'s seat reaches near its bottom with its torso pitched `pitch` rad: what a riser behind the seat must clear. */
-  seatRear(s: number, pitch: number): number {
-    this.makeSeatTable(s);
-    return seatRearAt(this.seatTables, s * SEAT_TABLE_SIZE, pitch);
+    return s * SEAT_TABLE_SIZE;
   }
 
   private makeSeatTable(s: number): void {
