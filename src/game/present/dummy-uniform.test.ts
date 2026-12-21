@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { driverLook, type DriverLook } from "./driver-look.ts";
+import { driverLook, OUTFIT, type DriverLook } from "./driver-look.ts";
 import { BODY_VERTICES } from "./dummy-bodies.ts";
-import { COP_LOOK, ELDER_LOOK, GUARD_LOOK, VIP_LOOK } from "./dummy-dress.ts";
+import { COP_LOOK, DRESS_DECALS, ELDER_LOOK, GUARD_LOOK, VIP_LOOK } from "./dummy-dress.ts";
 import { restFits } from "./dummy-fit.ts";
 import { BELT_BOTTOM, hangingFit, SUIT_HANG } from "./dummy-garments.ts";
 import { surfaceZ } from "./dummy-loft.ts";
@@ -83,4 +83,16 @@ describe("given the uniformed kinds' wear", () => {
       expect(ofRole(rows, ROLE.SOLE).length > 0 && ofRole(rows, ROLE.SHOE).length > 0, "dress shoes").toBeTruthy();
     });
   }
+});
+
+describe("given a woman in the suit", () => {
+  it("when the suit's decal layers are read, then none paints collar-white: her shirt V is the shell the man's is, and a painted one over it is the sawtooth edge", () => {
+    for (const layer of [1, 4]) expect(DRESS_DECALS[layer]!.filter((decal) => decal.paint === ROLE.COLLAR).length, `decal layer ${layer}: marks painted collar-white`).toBe(0);
+  });
+
+  it("when she stands in the suit, then a white shirt V rests on her chest and a woman not in the suit has none", () => {
+    const woman: DriverLook = { ...CIVILIAN, woman: true };
+    expect(ofRole(drawn(false, { ...woman, outfit: OUTFIT.SUIT }).rows, ROLE.COLLAR).length, "collar-white vertices in her suit").toBe(28);
+    expect(ofRole(drawn(false, woman).rows, ROLE.COLLAR).length, "collar-white vertices in her top").toBe(0);
+  });
 });

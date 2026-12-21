@@ -9,7 +9,7 @@ import { COP_LOOK, VIP_LOOK } from "./dummy-dress.ts";
 import { footBreaks, footReadings, JOINT_NAMES, poseCensus, stoopSurface, surfaceContact } from "./dummy-posed-census.test-util.ts";
 import { ACTIVITY, ACTIVITY_SECONDS } from "../ai/civilians/civilian-activity.ts";
 import { STOOP_SEAT_HEIGHT } from "../world/openworld/interior-kinds.ts";
-import { KINDS_ATTRIBUTE, ROLE } from "./dummy-rig.ts";
+import { KINDS_ATTRIBUTE, ROLE, SUITED } from "./dummy-rig.ts";
 import { figureAs, figureIn, posedOf, STOOP_SEAT_ROOT, stoopUnderSitter, type Figure, type PoseName } from "./dummy-posed.test-util.ts";
 import { RUN_SPEED, WALK_SPEED } from "./walker-locomotion.ts";
 
@@ -344,5 +344,100 @@ describe("given a figure of each build with the upper arm raised at the shoulder
       }
       expect(firstMismatch(skinned, hung, 0), `${name}: first vertex that differs`).toBeUndefined();
     }
+  });
+});
+
+describe("given a woman in a suit", () => {
+  const WOMAN_SUIT: DriverLook = { ...WOMAN, outfit: OUTFIT.SUIT };
+  /** The shirt V's top and point (m) and its half width at the top: the same V a man's suit has. */
+  const [V_TOP, V_POINT, V_HALF] = [1.455, 1.1, 0.085];
+
+  /** Her shirt V's vertices (the wear's collar-white that is a suit's), the body vertices in front of its footprint, and the front-corner pairs by height. */
+  function shirtV(look: DriverLook, pose: PoseName) {
+    // The figures share one mesh: the rest is read before the pose is put on it, and the pose read at once.
+    const rest = posedOf(figureIn("rest", false, look));
+    const figure = figureIn(pose, false, look);
+    const kinds = figure.mesh.geometry.getAttribute(KINDS_ATTRIBUTE);
+    const posed = posedOf(figure);
+    const wear: number[] = [];
+    for (let v = BODY_VERTICES; v < rest.drawn.length; v++) if (rest.drawn[v] !== 0 && kinds.getX(v) === ROLE.COLLAR && (kinds.getY(v) & SUITED) !== 0) wear.push(v);
+    const byHeight = new Map<string, number[]>();
+    for (const v of wear) byHeight.set(rest.position[v * 3 + 1]!.toFixed(4), [...(byHeight.get(rest.position[v * 3 + 1]!.toFixed(4)) ?? []), v]);
+    const rings = [...byHeight.values()].sort((a, b) => rest.position[b[0]! * 3 + 1]! - rest.position[a[0]! * 3 + 1]!);
+    const corners = rings.map((ring) => [...ring].sort((a, b) => rest.position[b * 3 + 2]! - rest.position[a * 3 + 2]!).slice(0, 2));
+    return { rest, posed, wear, rings, corners };
+  }
+
+  /** How far (mm) her V's front plane stands over the skin in front of it, at its worst, in `pose`: the skin's own motion (her bust's lag) against the V's. */
+  function marginMm(pose: PoseName): number {
+    const { rest, posed, corners } = shirtV(WOMAN_SUIT, pose);
+    let least = Infinity;
+    for (let b = 0; b < BODY_VERTICES; b++) {
+      const [x, y, z] = [rest.position[b * 3]!, rest.position[b * 3 + 1]!, rest.position[b * 3 + 2]!];
+      if (rest.drawn[b] === 0 || z <= 0 || y <= V_POINT || y >= V_TOP || Math.abs(x) > (V_HALF * (y - V_POINT)) / (V_TOP - V_POINT)) continue;
+      const hi = Math.max(1, corners.findIndex((pair) => rest.position[pair[0]! * 3 + 1]! <= y));
+      const [upper, lower] = [corners[hi - 1]![0]!, corners[hi]![0]!];
+      const share = (rest.position[upper * 3 + 1]! - y) / (rest.position[upper * 3 + 1]! - rest.position[lower * 3 + 1]!);
+      const plane = rest.position[upper * 3 + 2]! * (1 - share) + rest.position[lower * 3 + 2]! * share - z;
+      const moved = (posed.position[upper * 3 + 2]! - rest.position[upper * 3 + 2]!) * (1 - share) + (posed.position[lower * 3 + 2]! - rest.position[lower * 3 + 2]!) * share - (posed.position[b * 3 + 2]! - z);
+      least = Math.min(least, (plane + moved) * 1000);
+    }
+    return least;
+  }
+
+  it("when she stands, then her shirt V is geometry as a man's is: seven rings of four, its front corners on the two straight edges from the collar to the point", () => {
+    const { rest, wear, rings, corners } = shirtV(WOMAN_SUIT, "rest");
+    expect(wear.length, "collar-white vertices of her suit").toBe(28);
+    expect(rings.length, "rings").toBe(7);
+    for (const pair of corners) {
+      const y = rest.position[pair[0]! * 3 + 1]!;
+      const half = Math.max(0.0005, (V_HALF * (y - V_POINT)) / (V_TOP - V_POINT));
+      for (const v of pair) expect(Math.abs(Math.abs(rest.position[v * 3]!) - half), `ring at y ${y.toFixed(3)}: its corner's distance from the straight edge (m)`).toBeLessThan(2e-4);
+    }
+  });
+
+  it("when the V's front plane is read against her skin standing, in a walk, a run's bust, sat, kneeling and with the phone, then none of her skin stands through it", () => {
+    for (const pose of ["rest", "walk-a", "run-a", "sit", "kneel", "phone"] as const) expect(marginMm(pose), `${pose}: the V's front plane over her skin (mm)`).toBeGreaterThanOrEqual(1);
+  });
+
+  it("when her arms swing in the walk and the run, then the shoulder's blend stands through her V's edge by no more than it does today, 5.5 mm walking and 12.9 mm running (a man's suit: 9 and 15)", () => {
+    expect(marginMm("walk-b"), "walk-b: the V's front plane over her skin (mm)").toBeGreaterThanOrEqual(-6.5);
+    expect(marginMm("run-b"), "run-b: the V's front plane over her skin (mm)").toBeGreaterThanOrEqual(-14);
+  });
+});
+
+describe("given a man, a woman, a stout man and a policeman hit in a fist fight and getting up from a seat", () => {
+  const PARTNER_ON_PLUS_X = { hasPartner: true, bearing: 0.6 } as const;
+  /** Each build's bounds (mm), a few over what it measures: head~torso and head~head at 0.1 s, upper arm into torso at 0.5 s. What is left: the portly man's head into itself, 15.9 mm. */
+  const BUILDS = [
+    ["man", false, TEE, 14, 18, 11],
+    ["woman", false, WOMAN, 10, 10, 7],
+    ["portly man", false, VIP_LOOK, 12, 19, 3],
+    ["cop", true, COP_LOOK, 14, 18, 3],
+  ] as const;
+
+  /** How much deeper (mm) the skin of `pair` (bone names joined by `~`, sorted) crosses itself with `look` in the crowd pose `over` than at rest. */
+  const crossingMm = (cop: boolean, look: DriverLook, over: Parameters<typeof figureAs>[0], pair: string): number => {
+    const rest = posedOf(figureIn("rest", cop, look));
+    const restDepth = poseCensus(figureIn("rest", cop, look), rest, rest).pairs[pair]?.deepestMm ?? 0;
+    const figure = figureAs(over, cop, look);
+    const posed = posedOf(figure);
+    return (poseCensus(figure, { ...rest, index: posed.index }, posed).pairs[pair]?.deepestMm ?? 0) - restDepth;
+  };
+
+  it("when the punch lands and her head snaps round, then her head goes into her torso and into itself by a few mm over what each build measures (it was 29 and 14 on the man, 15 and 44 on the portly man)", () => {
+    for (const [name, cop, look, torsoMm, headMm] of BUILDS) {
+      const hit = { activity: ACTIVITY.hit, clock: 0.1, ...PARTNER_ON_PLUS_X };
+      expect(crossingMm(cop, look, hit, "head~torso"), `${name}: head~torso at 0.1 s into the hit (mm)`).toBeLessThan(torsoMm);
+      expect(crossingMm(cop, look, hit, "head~head"), `${name}: head~head at 0.1 s into the hit (mm)`).toBeLessThan(headMm);
+    }
+  });
+
+  it("when she holds her cheek half a second into the hit, then her upper arm crosses her torso by a few mm over what each build measures (it was 38 on the man and the policeman)", () => {
+    for (const [name, cop, look, , , armMm] of BUILDS) expect(crossingMm(cop, look, { activity: ACTIVITY.hit, clock: 0.5, ...PARTNER_ON_PLUS_X }, "torso~upperArmR"), `${name}: torso~upperArmR at 0.5 s (mm)`).toBeLessThan(armMm);
+  });
+
+  it("when a stout man rises from a seat, then his shins stay out of his belly through the first third of a second (50 mm at 0.2 s)", () => {
+    for (const seconds of [0.2, 0.3]) for (const pair of ["shinL~torso", "shinR~torso"]) expect(crossingMm(false, VIP_LOOK, { activity: ACTIVITY.standUp, clock: seconds, hasPartner: true }, pair), `${pair} at ${seconds} s (mm)`).toBeLessThan(15);
   });
 });
