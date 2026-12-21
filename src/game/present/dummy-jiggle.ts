@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { FRAME_HZ, GRAVITY } from "../kernel/constants.ts";
 import { store3f } from "../kernel/store.ts";
 import { BUST } from "./dummy-fit.ts";
-import { BUILD, ORBS_AT, ROLE, ROW_TEXELS, smooth } from "./dummy-rig.ts";
+import { BUILD, ORBS_AT, ROLE, ROW_TEXELS, smooth, SUITED } from "./dummy-rig.ts";
 
 /**
  * Her bust as two cosmetic particles a slot (Dead or Alive's bounce), each on an underdamped spring from where the torso's
@@ -193,13 +193,14 @@ type Attribute = THREE.BufferAttribute | THREE.InterleavedBufferAttribute;
 /**
  * Each vertex's share (left, right) of its orb's lag from her rest position `rest` and its role (`roleKind`'s x): full at the
  * bust's front, none at its rim or behind the chest wall; skin moves with it (her cleavage), hair over it does not. A shirt
- * (collar-white) shell worn by a woman moves with it too: her suit's shirt V rides her cleavage, not through it.
+ * (collar-white) shell of a woman's suit moves with it too: her shirt V rides her cleavage, not through it.
  */
 export function bustWeights(rest: Attribute, roleKind: Attribute): Float32Array {
   const weights = new Float32Array(rest.count * ORBS);
   for (let i = 0; i < rest.count; i++) {
     const role = roleKind.getX(i);
-    if (role !== ROLE.SHIRT && role !== ROLE.SKIN && !(role === ROLE.COLLAR && (roleKind.getY(i) & BUILD.WOMAN) !== 0)) continue;
+    const kinds = roleKind.getY(i);
+    if (role !== ROLE.SHIRT && role !== ROLE.SKIN && !(role === ROLE.COLLAR && (kinds & BUILD.WOMAN) !== 0 && (kinds & SUITED) !== 0)) continue;
     const depth = smooth(BUST.wall, BUST.wall + CHEST_EASE * (BUST.tip - BUST.wall), rest.getZ(i));
     for (let side = 0; side < ORBS; side++) {
       const across = Math.sqrt((rest.getX(i) - (side === 0 ? -BUST.x : BUST.x)) ** 2 + (rest.getY(i) - BUST.y) ** 2);

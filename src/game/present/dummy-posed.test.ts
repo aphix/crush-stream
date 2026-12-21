@@ -400,7 +400,8 @@ describe("given a woman in a suit", () => {
     for (const pose of ["rest", "walk-a", "run-a", "sit", "kneel", "phone"] as const) expect(marginMm(pose), `${pose}: the V's front plane over her skin (mm)`).toBeGreaterThanOrEqual(1);
   });
 
-  it("when her arms swing in the walk and the run, then her V's edge is eaten by the shoulder's blend by under 20 mm (a man's suit: 9 and 15)", () => {
-    for (const pose of ["walk-b", "run-b"] as const) expect(marginMm(pose), `${pose}: the V's front plane over her skin (mm)`).toBeGreaterThanOrEqual(-20);
+  it("when her arms swing in the walk and the run, then the shoulder's blend stands through her V's edge by no more than it does today, 5.5 mm walking and 12.9 mm running (a man's suit: 9 and 15)", () => {
+    expect(marginMm("walk-b"), "walk-b: the V's front plane over her skin (mm)").toBeGreaterThanOrEqual(-6.5);
+    expect(marginMm("run-b"), "run-b: the V's front plane over her skin (mm)").toBeGreaterThanOrEqual(-14);
   });
 });
