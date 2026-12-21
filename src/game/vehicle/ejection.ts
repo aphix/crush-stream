@@ -77,10 +77,17 @@ const THROW_UP = 3.5;
 const TUMBLE = 3;
 /** Roll (rad/s) every thrown driver leaves with about his line of flight (presentation, `RagdollSystem.launch`): 240° or more of it before the range throw's first touch, his limbs dropping as he turns (owner: a barrel roll he can see in the slow-mo). */
 export const EJECT_ROLL = 16;
+/** The roll (rad/s) a driver leaving through a door has about his own upright axis: a slow turn, not a barrel roll, since he leaves seated. */
+export const SIDE_ROLL = 4;
 /** Head centre above the torso's, once he leans out (m): the dummy's `PARTS` head 0.52 m over the torso. */
 const HEAD_UP = 0.52;
-/** Head first out of the pane, superman style: 80 degrees from upright toward the exit, chest down. */
+/** Head first out of the windshield, as ever: 80 degrees from upright toward the exit, chest down (owner: forward, head and shoulders first, is right). */
 const LEAN = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), (80 * Math.PI) / 180);
+/** Out of a door he leaves still seated, tipped toward the way out by this much (rad): 17 degrees, so the somersault and the physics do the rest, and not the laid-flat superman of the windshield. */
+const LEAN_DOOR = 0.3;
+/** A door's start: the torso at the pane's plane (so a wall or a car against the door is not inside him), `SEAT_ABOVE_PANE` over the pane's middle but at least `SEAT_Y` above the car's origin (a seated torso's is 1.05 m; 0.1 more keeps his arms and hips off a sedan's door top at 0.9), so a taller body (a pickup's lower box tops out at 1.14 m) is not across his chest; his legs trail into the cabin. */
+const SEAT_Y = 1.15;
+const SEAT_ABOVE_PANE = 0.07;
 const Y = new THREE.Vector3(0, 1, 0);
 
 /**
@@ -99,7 +106,7 @@ export type Ejection = {
   local: THREE.Vector3;
   /** Unit vector out of the pane, in the world. */
   dir: THREE.Vector3;
-  /** The torso's orientation, leaning out head first. */
+  /** The torso's orientation: head first through the windshield, side-on out of a door, between for a diagonal. */
   quat: THREE.Quaternion;
   /** His velocity relative to the car (world axes, m/s), and the car's own that step: his own is their sum. */
   rel: THREE.Vector3;
@@ -130,10 +137,12 @@ export function ejectionVelocity(e: Ejection, out: THREE.Vector3): THREE.Vector3
 }
 
 const _qx = new THREE.Quaternion();
+const _ex = new THREE.Vector3();
+const _up = new THREE.Vector3();
+const _way = new THREE.Vector3();
 const _inv = new THREE.Quaternion();
 const _out = new THREE.Vector3();
 const _p = new THREE.Vector3();
-const _up = new THREE.Vector3();
 const _v = new THREE.Vector3();
 const _n = new THREE.Vector3();
 const _hit = new THREE.Vector3();
@@ -154,28 +163,34 @@ function launch(car: DeformableCar, i: number, exit: ExitPane, v: THREE.Vector3,
   e.car = i;
   e.exit = exit;
   e.cop = copDriver(car);
-  // The way out: z out of the pane (a side throw is the windshield's turned a quarter about the car's up). Leaning
-  // out along it, his shoulders stay level, so they fit the side window's height.
   const side = exit === "windshield" ? 0 : exit === "doorL" ? -1 : 1;
-  _qx.setFromAxisAngle(Y, (side * Math.PI) / 2).multiply(LEAN);
+  // The way out is the pane's normal: out of the windshield the nose, out of a door the side.
+  _way.set(side, 0, side === 0 ? 1 : 0);
+  // Head first out of the windshield; out of a door upright, tipped toward the way out about the car's length.
+  if (side === 0) _qx.copy(LEAN);
+  else _qx.setFromAxisAngle(_ex.crossVectors(Y, _way), LEAN_DOOR);
   e.quat.copy(g.quaternion).multiply(_qx);
   e.quat.set(Math.fround(e.quat.x), Math.fround(e.quat.y), Math.fround(e.quat.z), Math.fround(e.quat.w));
-  _out.set(side, 0, side === 0 ? 1 : 0).applyQuaternion(g.quaternion);
+  _out.copy(_way).applyQuaternion(g.quaternion);
   e.dir.copy(_out);
   f32(e.dir);
-  // Car-local: on the pane's height (a windshield's on the driver's side, `DRIVER_SIDE`), the torso down the lean behind it,
-  // so he leaves through the opening, clear of the bonnet or door below and the roof above.
+  // Car-local: at the pane (a windshield's on the driver's side, `DRIVER_SIDE`), pushed out past it.
   car.glassWorld(exit, _p).sub(g.position).applyQuaternion(_inv.copy(g.quaternion).invert());
-  const paneY = _p.y;
   if (side === 0) _p.x += DRIVER_SIDE * 0.25;
-  _p.addScaledVector(_up.set(0, 1, 0).applyQuaternion(_qx), -HEAD_UP);
-  _p.y = paneY;
+  if (side === 0) {
+    // Out of the windshield, as ever: the torso down the lean behind the pane, at the pane's height, so he leaves through the opening clear of the bonnet and the roof.
+    const paneY = _p.y;
+    _p.addScaledVector(_up.set(0, 1, 0).applyQuaternion(_qx), -HEAD_UP);
+    _p.y = paneY;
+  } else {
+    _p.y = Math.max(SEAT_Y, _p.y + SEAT_ABOVE_PANE);
+  }
   e.local.copy(_p);
   f32(e.local);
   e.pos.copy(_p).applyQuaternion(g.quaternion).add(g.position);
   f32(e.pos);
-  // Tumble: a somersault over his shoulder line (the car's x axis out of the windshield, its z axis out of a side).
-  e.spin.set(side === 0 ? 1 : 0, 0, side === 0 ? 0 : -side).applyQuaternion(g.quaternion).multiplyScalar(TUMBLE);
+  // Tumble: a somersault over his shoulder line, the one level axis across the way out.
+  e.spin.set(_way.z, 0, -_way.x).applyQuaternion(g.quaternion).multiplyScalar(TUMBLE);
   f32(e.spin);
   f32(e.carVel.copy(car.velocity));
   // His seat's velocity: the car's centre's plus its turn about it, so a nose rocking up as it hits lifts him.

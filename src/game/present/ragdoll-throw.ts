@@ -4,7 +4,7 @@ import { activeGround, type Ground } from "../world/ground.ts";
 import type { Track } from "../world/track.ts";
 import { SCENERY_ARM, type SceneryArm } from "../world/constants.ts";
 import type { Placed } from "../world/placements.ts";
-import { EJECT_ROLL, ejectionVelocity, type Ejection } from "../vehicle/ejection.ts";
+import { EJECT_ROLL, SIDE_ROLL, ejectionVelocity, type Ejection } from "../vehicle/ejection.ts";
 import type { DriverLook } from "./driver-look.ts";
 import { VIP_LOOK } from "./dummy-dress.ts";
 import { guardDress, passengerThrow } from "./people.ts";
@@ -21,7 +21,7 @@ import { propColliders } from "../world/placements.ts";
 import { flightsOf, NO_STAIRS, StairField } from "../world/stairs.ts";
 import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { DOLL_CAR, DOLL_FLOATS, DOLL_HEADER, DOLL_LIVE, DOLL_RIDES, DOLL_SETTLED, DOLL_STILL, DOLL_VELOCITY, PROP_FLOATS, packBoxes, type ResultMessage, type RopeEnd, type RopeMessage } from "./ragdoll-wire.ts";
-import { LIFE, STEP_LOG, type Throw, WALKER_SLOT } from "./ragdoll-pool.ts";
+import { LIFE, seatedCom, STEP_LOG, type Throw, WALKER_SLOT } from "./ragdoll-pool.ts";
 import { BODY_HIT_FLOATS, RagdollStepper } from "./ragdoll-step.ts";
 import { STATICS_HALF, WALKER_FOLLOW } from "./ragdoll-ground.ts";
 
@@ -51,7 +51,8 @@ const BODY_AGAIN = 0.5;
 const _meetPoint = new THREE.Vector3();
 const _meetDir = new THREE.Vector3();
 
-/** A thrown driver's centre of mass from his torso, standing, arms raised (`spawn`'s layout, each part at its own mass): his roll turns about it. */
+
+/** A thrown driver's centre of mass from his torso, standing, arms raised (`spawn`'s layout for a windshield throw, each part at its own mass): his roll turns about it. */
 const RAISED_COM = PARTS.reduce((sum, p, k) => {
   const y = ARM(k) ? 2 * SHOULDER_Y - p.c[1] : p.c[1];
   return sum.add(_r.set(p.c[0] - PARTS[0].c[0], y - PARTS[0].c[1], p.c[2] - PARTS[0].c[2]).multiplyScalar(MASS[k]!));
@@ -98,11 +99,11 @@ export abstract class RagdollThrower extends RagdollStepper {
     const t = this.ejectThrow(e, cars, false, NO_RELEASE_SCALE);
     // A walker's joints are the ones `attach` sets, not a thrown driver's loosened and braced ones.
     t.loose = false;
+    t.seated = false;
     t.walks = true;
     const placed = this.spawn(t, WALKER_SLOT, Infinity);
     if (placed < 0) return placed;
-    const forward = _p.set(0, 0, 1).applyQuaternion(t.q);
-    this.walkers[placed]!.attach(this.R, this.world, this.dolls[placed]!, detAtan2(forward.x, forward.z));
+    this.walkers[placed]!.attach(this.R, this.world, this.dolls[placed]!, detAtan2(e.dir.x, e.dir.z));
     this.walkers[placed]!.struck();
     return placed;
   }
@@ -125,15 +126,22 @@ export abstract class RagdollThrower extends RagdollStepper {
     if (releaseScale.elevation !== null) turnToElevation(t.v, releaseScale.elevation);
     const flight = t.v.length();
     if (flight > 0) {
-      t.w.add(_roll.copy(t.v).multiplyScalar(EJECT_ROLL / flight));
+      // Out of the windshield he rolls about his line of flight (head first, arms raised); out of a door, seated, about his own upright axis (a log roll, not a cartwheel).
+      const windshield = e.exit === "windshield";
+      if (windshield) _roll.copy(t.v).multiplyScalar(EJECT_ROLL / flight);
+      else _roll.set(0, SIDE_ROLL, 0).applyQuaternion(t.q);
+      t.w.add(_roll);
       // About his centre of mass, not the torso point he is placed by: the roll moves none of him along.
-      t.v.sub(_roll.cross(_com.copy(RAISED_COM).applyQuaternion(t.q)));
+      if (windshield) _com.copy(RAISED_COM).applyQuaternion(t.q);
+      else seatedCom(_com).applyQuaternion(t.q);
+      t.v.sub(_roll.cross(_com));
     }
     t.car = e.car;
     t.age = 0;
     t.cop = this.uniformOn(e.car, e.cop);
     t.rides = rides;
     t.loose = true;
+    t.seated = e.exit !== "windshield";
     t.walks = false;
     this.driverThrows[e.car] = { ...t, p: t.p.clone(), q: t.q.clone(), v: t.v.clone(), w: t.w.clone() };
     this.onExit(_c, _cq, car.velocity);
@@ -378,6 +386,7 @@ export abstract class RagdollThrower extends RagdollStepper {
       body.collider(0).setCollisionGroups(groups);
     }
     d.age = 0;
+    d.apart = s.car;
     this.walkers[slot]!.struck();
   }
 

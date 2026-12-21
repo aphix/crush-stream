@@ -5,7 +5,7 @@ import { BARRIER_HALF } from "../contact/sat.ts";
 import { CAR_BOX } from "./ragdoll-props.ts";
 import { DOLL_REACH, NEAR_HOLD, NEAR_MARGIN, PURSE_REACH } from "./ragdoll-cars.ts";
 import type { RagCar } from "./ragdoll-car-view.ts";
-import { dollGroups, MAX_ACC, STEP } from "./ragdoll-config.ts";
+import { dollGroups, MAX_ACC, STEP, thrownGroups } from "./ragdoll-config.ts";
 import { CALM_FOR, type Doll, GROUND_ANGULAR, GROUND_LINEAR, give, isCalm, limit, lowestPoint, PARTS, SETTLE_AFTER, SETTLE_ANGULAR, SETTLE_LINEAR } from "./ragdoll-body.ts";
 import { brace } from "./ragdoll-joints.ts";
 import { hypot2, hypot3 } from "../kernel/physics-core.js";
@@ -210,15 +210,15 @@ export abstract class RagdollStepper extends RagdollPool {
     if (steps > 0 && this.live > 0) this.untangle.frame(world, this.dolls, steps * step);
     this.alpha = dormant ? 1 : Math.min(1, this.acc / step);
     if (steps > 0) for (const d of this.dolls) if (d.live) this.capture(d, d.cur);
+    if (steps > 0) for (const d of this.dolls) if (d.live) d.stepped = true;
     if (steps > 0) this.purses?.capture(true);
     if (steps > 0) this.props.capture(true);
     if (steps > 0) this.boxes.capture();
     for (let s = 0; s < this.dolls.length; s++) {
       const d = this.dolls[s]!;
       if (!d.live) continue;
-      const before = d.age;
       d.age += dt;
-      if (before < GRACE && d.age >= GRACE) for (const b of d.bodies) b.collider(0).setCollisionGroups(dollGroups(s));
+      if (d.apart >= 0) this.joinOwnCar(s, d);
       if ((d.age > d.life && d.ropes === 0) || torsoY(d) < -30 || this.fellOff(d)) {
         this.despawn(s);
         continue;
@@ -238,6 +238,24 @@ export abstract class RagdollStepper extends RagdollPool {
     this.props.advance(dt, this.step);
     this.props.pose(this.alpha);
     this.ropes.finish(dt, this.ropeReport.floats);
+  }
+
+  /**
+   * A thrown dummy collides with the car he is apart from (`Doll.apart`) at `GRACE` s, and one who left a door seated (`Doll.early`) from the step all of him is `CLEAR_MARGIN` clear of its proxy
+   * (no pillar to pass through, nothing to shove him out of). A part whose groups a caller set is left as it is.
+   */
+  private joinOwnCar(s: number, d: Doll): void {
+    if (d.age < GRACE) {
+      if (!d.early || !d.stepped) return;
+      for (let k = 0; k < d.bodies.length; k++) if (!this.proxies.clearOf(d.apart, d.bodies[k]!.collider(0))) return;
+    }
+    const before = thrownGroups(s, d.apart);
+    const now = dollGroups(s);
+    d.apart = -1;
+    for (let k = 0; k < d.bodies.length; k++) {
+      const c = d.bodies[k]!.collider(0);
+      if (c.collisionGroups() === before) c.setCollisionGroups(now);
+    }
   }
 
   /** Whether his lowest point has fallen off the active ground's rim (`fellOffRim`): he is put away at once, not 30 m down. */
