@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { FRAME_HZ, GRAVITY } from "../kernel/constants.ts";
 import { DebrisSystem, GlassDotSystem, SparkSystem, TireSmokeSystem } from "./engine-fx.ts";
@@ -6,6 +6,7 @@ import { sparkLives } from "./fountain-sparks.test-util.ts";
 import { FountainSystem, JET_FADE_S, REBASE_S } from "./fountain-system.ts";
 import { drawQueued } from "./fx-uploads.test-util.ts";
 import { must } from "../kernel/must.test-util.ts";
+import { Ground, setGround } from "../world/ground.ts";
 
 /** A point sprite never draws under one pixel however far it is, so the dot pools must hand the GPU only their live dots; every crash FX pool uploads only those. */
 
@@ -307,6 +308,66 @@ describe("given a crash smoke pool with dead puffs among live ones", () => {
     expect(liveSlots(smoke["life"]).length, "all gone").toBe(0);
     expect(smoke["mesh"].count, "instances drawn").toBe(0);
   });
+});
+
+class RoadAt extends Ground {
+  constructor(height: number) {
+    super();
+    this.addPlane(height, -1e4, 1e4, -1e4, 1e4, Infinity);
+  }
+}
+
+const bornHeights = (sys: Dots): number[] => liveSlots(sys["life"]).map((slot) => sys["pos"][slot * 3 + 1]!);
+
+function expectBorn(heights: readonly number[], low: number, high: number, what: string): void {
+  expect(heights, `${what} thrown`).toHaveLength(PUFFS);
+  expect(Math.min(...heights), `the lowest of the ${what} (m)`).toBeGreaterThanOrEqual(low - 1e-5);
+  expect(Math.max(...heights), `the highest of the ${what} (m)`).toBeLessThanOrEqual(high + 1e-5);
+}
+
+describe("given effects thrown right at the road's surface", () => {
+  afterEach(() => setGround(null));
+  const roads = [
+    { road: "flat ground", height: 0 },
+    { road: "a pit 0.5 m deep", height: -0.5 },
+    { road: "a road 10 m up", height: 10 },
+  ] as const;
+  for (const { road, height } of roads) {
+    const at = new THREE.Vector3(0, height, 0);
+    it(`when sparks are thrown on ${road}, then they are born 0.08 to 0.2 m over it`, () => {
+      setGround(new RoadAt(height));
+      const sparks = new SparkSystem(new THREE.Scene());
+      sparks.poof(at, UP, PUFFS, 0);
+      expectBorn(bornHeights(sparks), height + 0.08, height + 0.2, "sparks");
+    });
+
+    it(`when a pane bursts or a driver's glass shatters on ${road}, then the shards are born about 0.12 m over it`, () => {
+      setGround(new RoadAt(height));
+      const burst = new GlassDotSystem(new THREE.Scene());
+      burst.burst(at, STILL, PUFFS);
+      expectBorn(bornHeights(burst), height + 0.12 - 0.056, height + 0.12 + 0.224, "chips");
+      const shatter = new GlassDotSystem(new THREE.Scene());
+      shatter.shatter(at, new THREE.Quaternion(), STILL, STILL, PUFFS);
+      expectBorn(bornHeights(shatter), height + 0.12, height + 0.12, "shards");
+    });
+
+    it(`when smoke is thrown on ${road}, then it is born 0.08 m over it`, () => {
+      setGround(new RoadAt(height));
+      const smoke = new TireSmokeSystem(new THREE.Scene());
+      smoke.plume(at, STILL, PUFFS);
+      expectBorn(liveSlots(smoke["life"]).map((slot) => smoke["py"][slot]!), height + 0.08, height + 0.08, "puffs");
+    });
+
+    it(`when a spark flies up off ${road}, then its streak's tail stops 0.02 m over it`, () => {
+      setGround(new RoadAt(height));
+      const sparks = new SparkSystem(new THREE.Scene());
+      sparks.streaked = true;
+      sparks.poof(at, UP, 1, 0);
+      sparks["vy"][0] = 5;
+      sparks.update(1e-3);
+      expect(sparks["streakPos"][4], "the tail's height (m)").toBeCloseTo(height + 0.02, 5);
+    });
+  }
 });
 
 describe("given a debris burst in the air", () => {

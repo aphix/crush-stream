@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import "../kernel/rapier-node.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
+import { CAR_HIT } from "../present/hit-foot.ts";
 import { Ground, setGround } from "../world/ground.ts";
 import type { CrashEngine } from "./engine.ts";
 import { bootEngine, stubBrowser } from "./engine-headless.test-util.ts";
@@ -63,6 +64,44 @@ function slipFxHeights(car: DeformableCar, move: () => void): { asked: number[];
   cine["emitSlipFx"](1, 1, 1);
   return heights;
 }
+
+/** The heights (m) one puff of `car`'s engine smoke is born at, one a mass of its engine, and those masses' own. */
+function plumeHeights(car: DeformableCar): { plume: number[]; engine: number[] } {
+  const plume: number[] = [];
+  vi.spyOn(engine["witness"], "sees").mockReturnValue(true);
+  vi.spyOn(engine["smoke"], "plume").mockImplementation((at) => void plume.push(at.y));
+  car.disable();
+  engine["puffEngine"](car);
+  return { plume, engine: [car.deform.massWorld("engineL").y, car.deform.massWorld("engineR").y] };
+}
+
+describe("given a wreck with a dead engine on flat ground and on a road 10 m up", () => {
+  for (const { road, height } of ROADS) {
+    it(`when it smokes on its wheels on ${road}, then the plume is born 0.12 m over the road`, () => {
+      const { plume } = plumeHeights(standCar(height));
+      expect(plume, "one plume a side of the engine").toHaveLength(2);
+      for (const y of plume) expect(y, "height over the world's zero (m)").toBeCloseTo(height + 0.12, 5);
+    });
+
+    const poses = [
+      { it: `when it smokes on its roof on ${road}, then the plume is born at its engine`, over: 1.3, roll: Math.PI },
+      { it: `when it smokes standing on another car on ${road}, then the plume is born at its engine`, over: 1.3, roll: 0 },
+    ];
+    for (const pose of poses) {
+      it(pose.it, () => {
+        const heights = plumeHeights(standCar(height, pose.over, pose.roll));
+        expect(heights.plume, "one plume a side of the engine").toHaveLength(2);
+        for (const [side, y] of heights.plume.entries()) expect(y, `side ${side}, the engine's height (m)`).toBeCloseTo(heights.engine[side]!, 5);
+      });
+    }
+
+    it(`when two cars meet 0.5 m over ${road}, then the hit's flash stands 0.8 m over the road`, () => {
+      standCar(height);
+      engine["beginCinematic"](new THREE.Vector3(SPOT.x, height + 0.5, SPOT.z), new THREE.Vector3(1, 0, 0), 12, false, CAR_HIT);
+      expect(engine["impactLight"].position.y, "height over the world's zero (m)").toBeCloseTo(height + 0.8, 5);
+    });
+  }
+});
 
 describe("given a car sliding on flat ground and on a road 10 m up", () => {
   for (const { road, height } of ROADS) {
