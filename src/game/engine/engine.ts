@@ -757,7 +757,7 @@ export class CrashEngine extends EngineGarage {
           const car = this.cars[id];
           if (car && car.sirens !== on) car.setSirens(on);
         },
-        openDoor: (id, radians) => this.cars[id]?.setDoorOpen(DRIVER_SIDE, radians),
+        openDoor: (id, radians) => this.cars[id]?.setClipDoor(DRIVER_SIDE, radians),
         groundAt: (x, z) => activeGround().heightAt(x, z, 0.5),
         setBody: (id, style) => this.matchCar(id, style, STYLE_CLASS[style]),
         release: (id) => {

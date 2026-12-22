@@ -1,5 +1,6 @@
 import type { DeformableCar } from "../vehicle/car.ts";
 import { EXIT_PANES } from "../vehicle/car-core.ts";
+import { carriesWreck } from "./car-pose.ts";
 import type { Snapshot } from "./codec.ts";
 import type { NetGame } from "./net-ports.ts";
 
@@ -43,8 +44,8 @@ export function drawSnapshots(
     const fa = sa.cars[i]!;
     const fb = i < sb.count ? sb.cars[i]! : fa;
     if (cleared) applied[i] = orderA - 1;
-    // A car the host repaired (neither crashed nor marked on its side) is repaired here: its torn parts, its wreck, and the dent and scratches its wreck section carried.
-    if ((car.crashed || car.deform.loadCrushed() || car.scratches.count > 0) && !fa.crashed && !fa.marked) {
+    // A car that is whole on the host is repaired here.
+    if (!fa.crashed && !fa.marked && carriesWreck(car)) {
       car.resetVisual();
       applied[i] = orderA;
     }

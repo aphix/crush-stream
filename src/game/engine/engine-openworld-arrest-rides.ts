@@ -48,7 +48,7 @@ export class ArrestRides {
   }
 
   openDoor(car: number, radians: number): void {
-    this.cars()[car]?.setDoorOpen(DRIVER_SIDE, radians);
+    this.cars()[car]?.setClipDoor(DRIVER_SIDE, radians);
   }
 
   /** The host's car drives itself: there is nothing to tell it. */

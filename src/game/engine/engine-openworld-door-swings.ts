@@ -30,7 +30,7 @@ type SwingPorts = {
 
 /**
  * The doors of cars players get in and out by, at the machine that runs the cars: each player's own swing opens his door as he starts through it and shuts it once he has
- * climbed in or walked away, by `setDoorOpen` as a resident's door does. The hinge physics are not touched, and a guest sees the door in the host's snapshots.
+ * climbed in or walked away, by `setDoorOpen`. The hinge physics are not touched, and a guest sees the door in the host's snapshots (`carriesWreck`), as he does not a resident's (`setClipDoor`).
  */
 export class DoorSwings {
   private readonly ports: SwingPorts;

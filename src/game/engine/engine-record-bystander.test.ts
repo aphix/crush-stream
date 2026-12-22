@@ -6,7 +6,7 @@ import { applyDrive, type DriveInput } from "../vehicle/car-drive.ts";
 import { assignClass, HANDLING } from "../vehicle/vehicle-classes.ts";
 import { fleetClass, fleetStyle } from "../scenes/fleet.ts";
 import type { ContactHit } from "../scenes/engine-props.ts";
-import { Reader, Writer } from "../net/codec.ts";
+import { makeSnapshot, Reader, readSnapshot, Writer } from "../net/codec.ts";
 import { carLayout } from "../net/car-pose.ts";
 import { clipBytes, readClip, writeClip } from "../net/reel-codec.ts";
 import { makeWorld } from "../world/race-world.test-util.ts";
@@ -352,6 +352,27 @@ function recordArrival(): Recorded {
   writeClip(w, kept);
   return { clip: readClip(new Reader().reset(w.done()), carLayout(cars[0]!)), cars, trace, dress };
 }
+
+describe("given two cars no crash ever touched, one with a door ajar and a pane shot out", () => {
+  it("when the recorder keys them, then the keyframe carries that car's door and pane, and nothing for the whole one", () => {
+    const scene = new THREE.Scene();
+    const [ajar, whole] = [0, 1].map((i) => new DeformableCar({ body: 0x808080, accent: 0, name: `c${i}` }, scene));
+    ajar!.spawnFacing(0, 0, 0, 0);
+    whole!.spawnFacing(10, 0, 0, 0);
+    ajar!.setDoorOpen(1, 0.5);
+    ajar!.smashGlass("rear");
+    const rec = new CrashRecorder({ recall: (_i, out) => out.set([-1]), knocks: () => new Uint8Array(16) });
+    rec.begin("flat", HANDLING.realism, false, 2, (i) => `c${i}`, 1);
+    rec.startStep([ajar!, whole!]);
+    const key = makeSnapshot();
+    readSnapshot(new Reader().reset(rec["keys"][0]!.done()), key, carLayout(ajar!));
+    expect(key.cars[0]!.crashed, "the control: no wreck").toBe(false);
+    expect(key.cars[0]!.wreck, "the ajar car's section").toBe(true);
+    expect(key.cars[0]!.parts.glass, "its rear pane gone").toBe(2 << 2);
+    expect(Math.max(...key.cars[0]!.parts.hinge), "its door (rad)").toBeCloseTo(0.5, 3);
+    expect(key.cars[1]!.wreck, "the whole car's section").toBe(false);
+  });
+});
 
 describe("given a head-on whose car A was put on the road a second before the impact, out of a pile of six wrecks 300 m away that it stood in for the clip's first two seconds", () => {
   let arrival: Recorded;
