@@ -281,7 +281,7 @@ describe("given the real engine in the open world, its player out of his car wit
   it("when a car of the traffic's waits in its space to pull out while his own stands in the lane beside it, then its driver is drawn and the car is not his to take; a parked car near has nobody in it", () => {
     const own = rig.cars()[0]!;
     const parked = nearestEmptyCar();
-    expect(rig.engine["parkedEmpty"](parked, rig.cars()[parked]!), "the parked car is drawn empty").toBe(true);
+    expect(rig.engine["parkedEmpty"](parked), "the parked car is drawn empty").toBe(true);
     const traffic = world()["traffic"]!;
     const { parkingSpots: spots } = traffic;
     const { network } = traffic["context"];
@@ -293,7 +293,29 @@ describe("given the real engine in the open world, its player out of his car wit
     rig.run(3);
     const waiting = rig.cars()[told.index]!;
     expect(hypot2(waiting.group.position.x - spots.x[spot]!, waiting.group.position.z - spots.z[spot]!), "control: it waits in its space (m)").toBeLessThan(HELD_CREEP_M);
-    expect(rig.engine["parkedEmpty"](told.index, waiting), "the waiting car is drawn empty").toBe(false);
+    expect(rig.engine["parkedEmpty"](told.index), "the waiting car is drawn empty").toBe(false);
     expect(world().canEnter(told.index), "he may take it").toBe(false);
+    const { carEmpty } = rig.engine["net"]["game"];
+    expect(carEmpty(told.index), "what a guest is told of the waiting car").toBe(false);
+    expect(carEmpty(parked), "what a guest is told of the parked one").toBe(true);
+  });
+
+  it("when this machine is a guest's, which has no traffic, then a car standing in its kerb space has nobody in it exactly while the host says so", () => {
+    const parked = nearestEmptyCar();
+    const { hearCarEmpty } = rig.engine["net"]["game"];
+    const traffic = world()["traffic"];
+    world()["traffic"] = null;
+    try {
+      for (const empty of [true, false, true]) {
+        hearCarEmpty(parked, empty);
+        expect(rig.engine["parkedEmpty"](parked), `the host says ${empty}: drawn empty`).toBe(empty);
+      }
+      rig.engine["desk"].table.sit(2, parked, 1);
+      expect(rig.engine["parkedEmpty"](parked), "another player sits in it: drawn empty").toBe(false);
+    } finally {
+      rig.engine["desk"].table.leave(2);
+      hearCarEmpty(parked, false);
+      world()["traffic"] = traffic;
+    }
   });
 });

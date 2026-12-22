@@ -42,7 +42,7 @@ interface Fixture {
   cars: DeformableCar[];
   places: Map<number, ActorPlace>;
   taken: number[];
-  state: { self: number; peers: Set<number>; parked: Set<number>; gas: number; now: number; active: boolean };
+  state: { self: number; peers: Set<number>; parked: Set<number>; spare: number; gas: number; now: number; active: boolean };
   seats: OpenWorldSeats;
   table: SeatTable;
 }
@@ -52,7 +52,7 @@ function fixture(): Fixture {
   const cars = STYLES.map((id, i) => carAt(id, i * SPACING_M));
   const places = new Map<number, ActorPlace>();
   const taken: number[] = [];
-  const state = { self: 0, peers: new Set([0, 1, 2, 3]), parked: new Set([PARKED_SEDAN, PARKED_PICKUP]), gas: 0, now: 0, active: true };
+  const state = { self: 0, peers: new Set([0, 1, 2, 3]), parked: new Set([PARKED_SEDAN, PARKED_PICKUP]), spare: -1, gas: 0, now: 0, active: true };
   const seats = new OpenWorldSeats({
     cars: () => cars,
     poles: () => [],
@@ -66,6 +66,7 @@ function fixture(): Fixture {
     self: () => state.self,
     guest: () => false,
     canTake: (car) => state.parked.has(car),
+    spare: (_x, _z, kept) => (kept(state.spare) ? -1 : state.spare),
     taken: (car) => void taken.push(car),
     gas: () => state.gas,
     now: () => state.now,
@@ -259,6 +260,7 @@ describe("given players seated in a car", () => {
       self: () => 1,
       guest: () => true,
       canTake: () => true,
+      spare: () => expect.fail("a guest picks no car"),
       taken: () => expect.fail("a guest takes no car"),
       gas: () => 0,
       now: () => 0,
@@ -376,11 +378,104 @@ describe("given a guest whose last car another player took, so that his reset sa
     expect(f.seats.respawned(1), "control: the first reset's car").toBe(1);
     expect(f.seats.lastDrivenBy(1), "the car he last drove").toBe(1);
     f.table.leave(2);
-    f.seats.getOut(1);
+    f.seats.getOut(1, DRIVER_SIDE);
     expect(f.table.carOf(1), "control: he is out").toBe(-1);
     expect(f.seats.respawned(1), "the second reset's car").toBe(1);
     expect(f.table.driverOf(1), "who drives his own car").toBe(1);
     expect(f.table.driverOf(PARKED_SEDAN), "who drives the other").toBe(-1);
+  });
+});
+
+describe("given a guest on foot who gave up on a get-in and pressed reset, his get-in and its take-back reaching the host late", () => {
+  it("when both arrive after the reset, then the get-in is refused, the take-back frees nothing and he stays at the wheel the reset gave him", () => {
+    const f = fixture();
+    walkUp(f, 1, PARKED_SEDAN, DRIVER_SIDE);
+    expect(f.seats.respawned(1, true), "the reset's car").toBe(1);
+    expect(f.seats.getIn(1, PARKED_SEDAN), "the late get-in").toBe(SEATS_NOTICE.noCar);
+    expect(f.seats.getOut(1), "the late take-back").toBe(SEATS_NOTICE.none);
+    expect(f.table.driverOf(1), "who drives his car").toBe(1);
+    expect(f.table.driverOf(PARKED_SEDAN), "who drives the one he asked for").toBe(-1);
+  });
+
+  it("when the get-in arrives first and gives him the seat beside the host, then the reset takes him from it to his own wheel, and the late take-back leaves him there", () => {
+    const f = fixture();
+    walkUp(f, 1, 0, PASSENGER_DOOR);
+    expect(f.seats.getIn(1, 0), "the get-in").toBe(SEATS_NOTICE.none);
+    expect(f.table.holderOf(0, 1), "control: he has the seat, still on foot").toBe(1);
+    expect(f.seats.respawned(1, true), "the reset's car").toBe(1);
+    expect(f.table.holderOf(0, 1), "the seat beside the host").toBe(-1);
+    expect(f.seats.getOut(1), "the late take-back").toBe(SEATS_NOTICE.none);
+    expect(f.table.driverOf(1), "who drives his car").toBe(1);
+  });
+
+  it("when he later gets out by a door, gets in another car and takes that back, then each frees his seat", () => {
+    const f = fixture();
+    walkUp(f, 1, 1, DRIVER_SIDE);
+    f.seats.respawned(1, true);
+    expect(f.seats.getOut(1, DRIVER_SIDE), "out by his door").toBe(SEATS_NOTICE.none);
+    expect(f.table.carOf(1), "out: the car he sits in").toBe(-1);
+    standAt(f, 1, PARKED_SEDAN, DRIVER_SIDE);
+    f.seats.getIn(1, PARKED_SEDAN);
+    expect(f.table.driverOf(PARKED_SEDAN), "control: he has the seat").toBe(1);
+    expect(f.seats.getOut(1), "the take-back").toBe(SEATS_NOTICE.none);
+    expect(f.table.carOf(1), "taken back: the car he sits in").toBe(-1);
+  });
+});
+
+describe("given a guest on foot whose last-driven car and own car others drive", () => {
+  function carless(): Fixture {
+    const f = fixture();
+    walkUp(f, 1, PARKED_SEDAN, DRIVER_SIDE);
+    f.seats.getIn(1, PARKED_SEDAN);
+    f.seats.getOut(1);
+    f.table.sit(2, PARKED_SEDAN, 0);
+    f.table.sit(3, 1, 0);
+    f.taken.length = 0;
+    return f;
+  }
+
+  it("when his reset asks for a spare car and one is parked, then he is at its wheel, it is his for good and the car he last drove, and the others keep theirs", () => {
+    const f = carless();
+    f.state.spare = PARKED_PICKUP;
+    f.cars[PARKED_PICKUP]!.stored = true;
+    expect(f.seats.respawned(1, true), "the car to put by him").toBe(PARKED_PICKUP);
+    expect(f.table.driverOf(PARKED_PICKUP), "who drives it").toBe(1);
+    expect(f.cars[PARKED_PICKUP]!.stored, "it is put away").toBe(false);
+    expect(f.taken.join(), "the cars the traffic lets go").toBe(String(PARKED_PICKUP));
+    expect(f.seats.lastDrivenBy(1), "the car he last drove").toBe(PARKED_PICKUP);
+    expect(f.table.driverOf(PARKED_SEDAN), "who drives the one he left").toBe(2);
+    expect(f.table.driverOf(1), "who drives his own").toBe(3);
+  });
+
+  it("when his trip only ends (no reset asked for), or no car is spare, or he has a passenger's seat, then he is given none and stays as he was", () => {
+    const f = carless();
+    f.state.spare = PARKED_PICKUP;
+    expect(f.seats.respawned(1), "no reset asked for").toBe(-1);
+    f.state.spare = -1;
+    expect(f.seats.respawned(1, true), "none spare").toBe(-1);
+    expect(f.table.carOf(1), "he sits nowhere").toBe(-1);
+    f.state.spare = PARKED_PICKUP;
+    // In the seat, not climbing in: he has no place on foot.
+    f.places.delete(1);
+    f.table.sit(1, 0, 1);
+    expect(f.seats.respawned(1, true), "riding beside the host").toBe(-1);
+    expect(f.table.holderOf(0, 1), "his seat").toBe(1);
+    expect(f.taken, "cars the traffic let go").toHaveLength(0);
+  });
+
+  it("when the only car left is the one another player last drove, then he is not given it; once that player drives another, he is", () => {
+    const f = carless();
+    f.state.spare = PARKED_PICKUP;
+    walkUp(f, 0, PARKED_PICKUP, DRIVER_SIDE);
+    f.seats.getIn(0, PARKED_PICKUP);
+    f.seats.getOut(0);
+    expect(f.seats.lastDrivenBy(0), "control: the car the host last drove").toBe(PARKED_PICKUP);
+    expect(f.seats.respawned(1, true), "the host may come back to it").toBe(-1);
+    expect(f.table.carOf(1), "he sits nowhere").toBe(-1);
+    walkUp(f, 0, 0, DRIVER_SIDE);
+    f.seats.getIn(0, 0);
+    expect(f.seats.respawned(1, true), "the host drives another").toBe(PARKED_PICKUP);
+    expect(f.table.driverOf(PARKED_PICKUP), "who drives it").toBe(1);
   });
 });
 
@@ -537,6 +632,7 @@ describe("given a guest at the wheel of his own car", () => {
       self: () => 1,
       guest: () => true,
       canTake: () => true,
+      spare: () => expect.fail("a guest picks no car"),
       taken: () => expect.fail("a guest takes no car"),
       gas: () => 0,
       now: () => 0,

@@ -28,7 +28,7 @@ import { clientCarSpot, makeDriverDoors, groundUnderCars } from "./engine-openwo
 import { CarLook } from "./engine-openworld-car-look.ts";
 import { LAYOUT } from "../world/openworld/openworld-constants.ts";
 import { openWorldGeometry } from "../world/openworld/openworld-layout.ts";
-import { buildParkingSpots, spotAt, type ParkingSpots } from "../world/openworld/openworld-parking.ts";
+import { buildParkingSpots } from "../world/openworld/openworld-parking.ts";
 import { buildRoadNetwork } from "../world/openworld/openworld-roads.ts";
 import { findWalkerStrike, WalkerStrike } from "../ai/civilians/society-activity.ts";
 import { hasStoop, homeFrontages } from "../world/openworld/openworld-facade-solids.ts";
@@ -332,8 +332,8 @@ export class OpenWorldDirector {
   private mindsAuto = false;
   /** The cars' doors, swung with the residents getting into and out of them (where they stand is `crowd.driverDoors`). */
   private doors: OpenWorldCarDoors | null = null;
-  /** The kerb spaces, known on every peer: a car standing in one has nobody in it (`carIsEmpty`). */
-  private kerb: ParkingSpots | null = null;
+  /** Guest: per car, 1 when the host's newest snapshot says nobody is in it (`hearCarEmpty`). */
+  private readonly emptyHeard = new Uint8Array(MAX_CARS);
   private lights: LightsArt | null = null;
   /** The residents' drives and parked cars, written by the society before each traffic step (host and solo). */
   private feed: CommuterFeed | null = null;
@@ -393,7 +393,7 @@ export class OpenWorldDirector {
       ownFoot: (out) => ports.foot(out),
       playerPlace: (actor, out) => this.playerPlace(actor, out),
       cars: () => ports.cars(),
-      carEmpty: (id, car) => this.carIsEmpty(id, car),
+      carEmpty: (id) => this.carIsEmpty(id),
       playerSpeed: (actor) => this.players?.seenSpeedOf(actor) ?? 0,
       doll: this.pickedDoll,
       car: this.pickedCar,
@@ -524,15 +524,25 @@ export class OpenWorldDirector {
     return this.traffic !== null && this.traffic.isEmptyCar(id);
   }
 
+  /** A car nobody uses, for a player at (x, z) whose own cars others drive (`OpenWorldTraffic.spareCar`; `kept`: one some player last drove); -1 for none. Host and solo only. */
+  spareCar(x: number, z: number, kept: (id: number) => boolean): number {
+    return this.traffic?.spareCar(x, z, kept) ?? -1;
+  }
+
   /** The player got into car `id` on foot: it leaves the traffic's pool for good. */
   adopt(id: number): void {
     this.traffic?.takeCar(id);
   }
 
-  /** Car `id` has nobody in it, so no driver is drawn: the host and solo know it (`isEmptyCar`); a guest reads the pose alone, a car standing in a kerb space that no human has, so one waiting there to pull out looks empty to him. */
-  carIsEmpty(id: number, car: { readonly group: { readonly position: { readonly x: number; readonly z: number } }; readonly yaw: number }): boolean {
+  /** Car `id` has nobody in it, so no driver is drawn: the host and solo know it (`isEmptyCar`); a guest has it from his host's snapshots, and nobody he hears of sits in it. */
+  carIsEmpty(id: number): boolean {
     if (this.traffic !== null) return this.traffic.isEmptyCar(id);
-    return this.kerb !== null && this.ports.traffic?.seated(id) === false && spotAt(this.kerb, car.group.position.x, car.group.position.z, car.yaw) >= 0;
+    return this.emptyHeard[id] === 1 && this.ports.traffic?.seated(id) === false;
+  }
+
+  /** Guest: the host's newest snapshot says whether nobody is in car `id`. */
+  hearCarEmpty(id: number, empty: boolean): void {
+    this.emptyHeard[id] = empty ? 1 : 0;
   }
 
   /** Where the ambulance's call is (`AMBULANCE`): the traffic's on the host and solo, the host's as heard on a client. */
@@ -1377,7 +1387,6 @@ export class OpenWorldDirector {
     if (host === undefined) return;
     this.lights = host.makeLights();
     const spots = buildParkingSpots(buildRoadNetwork(openWorldGeometry(LAYOUT)));
-    this.kerb = spots;
     // The traffic builds the same table from the same layout, so its space numbers are these.
     this.crowd!.driverDoors = makeDriverDoors(map.places, this.crowd!.state, spots, groundUnderCars, (owner, pose, door) => {
       // The machine that runs the cars reads the one that stands for her, whose body may not be hers.
@@ -1412,7 +1421,6 @@ export class OpenWorldDirector {
     this.traffic?.dispose();
     this.traffic = null;
     this.doors = null;
-    this.kerb = null;
     this.feed = null;
     this.lights?.dispose();
     this.lights = null;

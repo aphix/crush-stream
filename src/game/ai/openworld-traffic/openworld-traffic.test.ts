@@ -990,6 +990,42 @@ describe("given kerb cars standing near the local player", () => {
     }
   });
 
+  it("when a player with no car is given spare ones until none is left, then each is another kerb car: those put away first, then the standing ones from the farthest in, and never one a player has", () => {
+    const { field, traffic, clock } = kerbWorld();
+    runSeconds(field, traffic, clock, 4);
+    // One of the four is put away: its space is given up and nothing steps again.
+    const away = field.cars.findIndex((car, id) => id > 0 && !car.stored);
+    traffic["kerb"].clearSpot(traffic["kerb"].spotOf(away));
+    const standing = field.cars.flatMap((car, id) => (id > 0 && !car.stored ? [id] : []));
+    expect(standing.length, "control: cars still standing").toBeGreaterThan(1);
+    const given: number[] = [];
+    const kept = (id: number): boolean => given.includes(id);
+    for (let id = traffic.spareCar(0, 0, kept); id >= 0 && given.length < field.cars.length; id = traffic.spareCar(0, 0, kept)) {
+      given.push(id);
+      traffic.takeCar(id);
+    }
+    expect([...given].sort((a, b) => a - b).join(), "every kerb car, once").toBe(field.cars.flatMap((_, id) => (id > 0 ? [id] : [])).join());
+    const lastAway = given.length - standing.length;
+    expect(given.slice(0, lastAway).every((id) => field.cars[id]!.stored), "the ones put away come first").toBe(true);
+    const reach = given.slice(lastAway).map((id) => hypot2(field.cars[id]!.group.position.x, field.cars[id]!.group.position.z));
+    for (let at = 1; at < reach.length; at++) expect(reach[at]!, "each standing one is nearer him than the last").toBeLessThanOrEqual(reach[at - 1]!);
+  });
+
+  it("when players have taken every kerb car, then a player with no car is given the farthest of those left with nobody in them, not one somebody sits in nor one a player last drove, and none when all are such", () => {
+    const { field, traffic, clock } = kerbWorld();
+    runSeconds(field, traffic, clock, 4);
+    const [near, far, sat, last] = [1, 2, 3, 4] as const;
+    expect(field.cars.length, "control: the player's car and the four kerb cars").toBe(5);
+    for (const id of [near, far, sat, last]) {
+      traffic.takeCar(id);
+      field.cars[id]!.stand(20 * id, 0, 0);
+    }
+    field.seats.add(sat);
+    expect(traffic.spareCar(0, 0, (id) => id === last), "the car he is given").toBe(far);
+    expect(traffic.spareCar(0, 0, (id) => id === last || id === far), "that one kept too: the car he is given").toBe(near);
+    expect(traffic.spareCar(0, 0, () => true), "all kept").toBe(-1);
+  });
+
   it("when the player drives far away, then the kerb cars are put away", () => {
     const { field, traffic, clock } = kerbWorld();
     runSeconds(field, traffic, clock, 4);

@@ -186,6 +186,8 @@ function fakeGame(raceApplied?: number[], playerName = "") {
       for (const c of cars) c.resetVisual();
     },
     meterOf: () => null,
+    carEmpty: () => false,
+    hearCarEmpty: () => {},
     /** What `playerLook` answers. */
     look: bareLook(),
     /** Every `wearLook` call, as [car, look]. */

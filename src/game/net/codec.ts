@@ -113,8 +113,9 @@ carries the peer's own meter (a sixth byte), so every browser shows any viewed c
 78: a snapshot car's `marked` bit means it stands otherwise than as built (`carriesWreck`): crashed, load-crushed, scratched, or with a pane, lamp, door, lid, panel or mirror off its rest, and its wreck section rides then. No byte of the layout moved; a peer on 77 as host would never tell of a door swung, a window shot out or a mirror knocked off an otherwise whole car.
 79: a post (a lamp, a signal, a hydrant, a parking meter, a street or bus stop sign, a bollard) leans and breaks under a car, and `MSG.props` (18) tells every guest which of the course's props are knocked off their spots and which posts lean; a peer on 78 would see the host's cars drive through posts that stand on his screen, and be stopped on foot by posts the host no longer has; and the open world's resting cats and dogs lie in six staggered spots at a door, so an older peer would draw them where the host does not hit them.
 80: `MSG.foot` and a player's record in `MSG.bodies` say what he does on foot (on his way to a street seat, on it, petting an animal, buying at a counter) and at which, the host's says of a player that he hurt somebody lately, the arms byte has one more slot, a cup, a guest's hands reach for and let go of a bin (`MSG.act` 8 and 9), and `MSG.props` ends with the bins and news boxes off their spots: in whose hands, flying or at rest where; and the host answers each get-in and get-out with the act's number (`MSG.seats`); a peer on 79 would refuse them all.
+81: a snapshot car's body byte says in its top bit that nobody is in the car (`empty`; the class keeps three bits), so a guest is offered the cars he may take and no other; a peer on 80 would read a class no build has.
 */
-export const NET_VERSION = 80;
+export const NET_VERSION = 81;
 
 /** m/s per wire step of a car's wheelspin: 255 steps reach 63.75 m/s, past every class's unboosted top (muscle 59.7 m/s); a spin beyond reads as the max, where the dial is on the redline anyway. */
 const SPIN_STEP = 0.25;
@@ -184,6 +185,8 @@ export interface CarFrame {
   sirens: boolean;
   /** `EXIT_PANES` index of the pane the driver was thrown out through, 0 while he is at the wheel (`DeformableCar.driverOut`). */
   driverOut: number;
+  /** Nobody is in the car and a player may take it, as the host's open world knows it (`NetGame.carEmpty`); false everywhere else and in a highlight's keyframe. */
+  empty: boolean;
   /** Index into `CAR_STYLE_IDS` / `VEHICLE_CLASS_IDS`: the body the client must build for this car. */
   style: number;
   cls: number;
@@ -237,6 +240,7 @@ export function makeCarFrame(L: NetLayout): CarFrame {
     falling: false,
     sirens: false,
     driverOut: 0,
+    empty: false,
     style: 0,
     cls: 0,
     meter: -1,
@@ -500,7 +504,7 @@ export function writeSnapshot(w: Writer, s: Snapshot, L: NetLayout): void {
   for (let i = 0; i < s.count; i++) {
     const f = s.cars[i]!;
     w.u8((f.crashed ? 1 : 0) | (f.wreck ? 2 : 0) | (f.vaporized ? 4 : 0) | (f.falling ? 8 : 0) | (f.sirens ? 16 : 0) | ((f.driverOut & 3) << 5) | (f.marked ? 128 : 0));
-    w.u8((f.style & 15) | ((f.cls & 15) << 4));
+    w.u8((f.style & 15) | ((f.cls & 7) << 4) | (f.empty ? 128 : 0));
     w.u8(f.meter < 0 ? METER_NONE : Math.round(Math.min(1, f.meter) * METER_FULL));
     w.u8(Math.min(255, Math.round(f.spin / SPIN_STEP)));
     const p = STAGE;
@@ -549,7 +553,8 @@ export function readSnapshot(r: Reader, s: Snapshot, L: NetLayout): void {
     f.driverOut = (flags >> 5) & 3;
     const body = r.u8();
     f.style = body & 15;
-    f.cls = body >> 4;
+    f.cls = (body >> 4) & 7;
+    f.empty = (body & 128) !== 0;
     const meter = r.u8();
     f.meter = meter === METER_NONE ? -1 : meter / METER_FULL;
     f.spin = r.u8() * SPIN_STEP;

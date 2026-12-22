@@ -115,6 +115,22 @@ describe("given a host and a guest in the open world", () => {
     });
   }
 
+  it("when a bin with no car near is tied to the host's hook, twice over, then on both machines it is off its spot, and on the guest's it topples once where it stood", () => {
+    const s = room();
+    s.join();
+    const seen = knocksOf(s.gw);
+    const index = s.hw.race["placed"].findIndex((p) => p.prefab === PREFAB.litterBin && s.hw.live().every((car) => hypot2(car.group.position.x - p.x, car.group.position.z - p.z) > 20));
+    expect(index, "control: a bin far from every car").toBeGreaterThanOrEqual(0);
+    s.hw.race.hookProp(index);
+    const told = s.hw.race.propsSerial;
+    s.hw.race.hookProp(index);
+    expect(s.hw.race.propsSerial, "the second cable on it tells nothing new").toBe(told);
+    s.step(45);
+    expect(s.hw.race.propKnocked(index), "the host's: off its spot").toBe(true);
+    expect(s.gw.race.propKnocked(index), "the guest's: off its spot").toBe(true);
+    expect(seen.map((knock) => `${knock.index} by ${knock.car}`).join(), "knocks on the guest's machine").toBe(`${index} by -1`);
+  });
+
   it("when the host's car only leans a lamp post, then it leans as much on the guest's machine and nothing flies", () => {
     const s = room();
     s.join();

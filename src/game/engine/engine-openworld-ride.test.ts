@@ -123,22 +123,26 @@ describe("given the real engine in the open world, its player on foot with an em
     rig.engine.toggleDeformMode();
   }
 
-  it("when another player has taken the wheel of the car he left and he resets on foot, twice over, then that car stays where it is with its driver and he stays on foot", () => {
+  it("when another player has taken the wheel of the car he left and he resets on foot, then he is at the wheel of a car nobody used, on the road by where he stood, and every further reset keeps him in it; his own stays where it is with its driver", () => {
     rig.getOut();
     expect(table().sit(OTHER, 0, 0), "control: the wheel was free").toBe(true);
     const own = rig.cars()[0]!;
     const where = own.group.position.clone();
     const stood = rig.torso();
-    for (const press of ["first", "second"]) {
-      pressEveryReset();
-      expect(own.group.position.distanceTo(where), `${press} time: how far the car moved (m)`).toBe(0);
-      expect(table().driverOf(0), `${press} time: who drives it`).toBe(OTHER);
-      expect(table().carOf(HOST), `${press} time: the car he sits in`).toBe(-1);
-      expect(rig.phase(), `${press} time: he is on foot`).toBe("onFoot");
-      expect(rig.engine["ragdolls"].walker.active, `${press} time: his walker is out`).toBe(true);
-      expect(rig.torso().distanceTo(stood), `${press} time: how far he moved (m)`).toBe(0);
-      expect(rig.engine["seat"].mode, `${press} time: his seat has no wheel`).toBe("follow");
-    }
+    rig.press("KeyR");
+    rig.engine["pollInput"](FRAME);
+    rig.engine["pollInput"](FRAME);
+    const given = table().carOf(HOST);
+    expect(given, "the car he is given").toBeGreaterThan(0);
+    usedCars.add(given);
+    expectAtHisWheel(0, where, given);
+    expectOnTheRoadBy(given, stood);
+    const car = rig.cars()[given]!;
+    expect(car.stored, "it is put away").toBe(false);
+    expect(car.group.visible, "it is drawn").toBe(true);
+    expect(car.crashed, "it is a wreck").toBe(false);
+    pressEveryReset();
+    expectAtHisWheel(0, where, given);
   });
 
   it("when he rides beside another player at the wheel of his own car and resets, then the car stays where it is with both of them in their seats", () => {

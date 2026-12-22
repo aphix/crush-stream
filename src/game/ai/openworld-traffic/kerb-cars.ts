@@ -125,6 +125,13 @@ export class KerbCars {
     return best;
   }
 
+  /** The engine id of a car for a player at (x, z) who has none: a pooled one that stands nowhere, else a spare standing one (`farthestSpare`); -1 when every car is somebody's. */
+  spareCar(x: number, z: number): number {
+    for (let slot = 0; slot < this.size; slot++) if (this.spotOfSlot[slot]! < 0 && !heldByHuman(this.context, this.first + slot)) return this.first + slot;
+    const spare = this.farthestSpare(x, z);
+    return spare < 0 ? -1 : this.first + spare;
+  }
+
   /** One sim step: the bookkeeping pass when it is due; `parked` lists the residents' cars at kerbs. */
   step(seconds: number, dt: number, parked: ParkedResidentCars | null): void {
     this.seconds = seconds;
