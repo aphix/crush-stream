@@ -562,6 +562,32 @@ describe("given sedans whose noses hit a wall at 50 km/h alike, their dents draw
     expect(hasMask(car), "a mask").toBe(false);
   });
 
+  it("when it is disposed while its triangles are being laid, then the draw is dropped and no mask is made for it", () => {
+    const car = crushedSedan();
+    applyScratch(car);
+    const view = new PaintScratches(LITTLE);
+    view.frame([car], 1 / FRAME_HZ);
+    expect(view["picture"].laying, "control: its triangles are being laid").toBe(true);
+    car.dispose();
+    for (let frame = 0; frame < FRAME_HZ; frame++) view.frame([], 1 / FRAME_HZ);
+    expect(view["drawing"], "the draw").toBe(null);
+    expect(view["made"].length, "masks made").toBe(0);
+  });
+
+  it("when the followed car is due again beside one 40 m off that was never drawn, then the followed one is drawn first and the other next", () => {
+    const [own, other] = [crushedSedan(), crushedSedan()];
+    for (const car of [own, other]) applyScratch(car);
+    other.group.position.x = own.group.position.x + 40;
+    const view = new PaintScratches();
+    view.frame([own], 1 / FRAME_HZ);
+    expect(hasMask(own), "control: its first draw").toBe(true);
+    skinWritten(own);
+    view.frame([other, own], DENT_REBUILD_S, own.group.position, own);
+    expect(hasMask(other), "the other in the followed one's frame").toBe(false);
+    view.frame([other, own], 1 / FRAME_HZ, own.group.position, own);
+    expect(hasMask(other), "the other a frame later").toBe(true);
+  });
+
   it("when two are due at once and the farther is listed first, then the one nearer the eye is drawn first and the other next", () => {
     const [far, near] = [crushedSedan(), crushedSedan()];
     for (const car of [far, near]) applyScratch(car);

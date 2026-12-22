@@ -170,6 +170,17 @@ The longest frames of a minute on foot in the open world at noon (node, the real
 
 Nothing else in the walk was over 16 ms. Standing at a kerb, one pair of frames in one of the two runs was (15.6 and 19.3 ms), cause not found.
 
+The frame of a car's first dent, two fresh cars head on at 14 m/s each (node, skins and wear masks at the High tier; the worker, two rounds of both trees in turn; ms for the two cars):
+
+| crash | skin before | skin after | paint before | paint after |
+|---|---|---|---|---|
+| sedans, the first crash of the process | 21.5 to 35.8 | 8.1 to 8.5 | 20.7 to 34.0 | 10.9 to 11.6 |
+| coupes, their style's first | 24.5 to 33.9 | 5.8 | 10.4 to 27.7 | 3.9 to 4.0 |
+| coupes again | 13.3 to 25.7 | 3.9 | 2.9 to 5.7 | 1.2 |
+| hatchback and wagon | 12.8 to 28.8 | 3.5 to 4.0 | 3.6 to 4.0 | 1.3 |
+
+The skin's tables are made once a style (`skinShape`) and a dent draw is spread by work (`DENT_WORK`); every drawn skin and mask is the same bit for bit. `DENT_WORK` caps each of these frames alike, so the first row's 11 ms against 1.2 is code V8 has not compiled yet, not more work.
+
 ### The loop in one page: what a step starts from, the wake lock, the per-second page state
 
 `driveLoop` (`bench-loop.ts`) runs every step of the cycle (each map, both arms) in the page the Benchmark entry opened: a page load drops fullscreen and releases a wake lock, and on a phone the screen timing out in the middle of a cycle (it did, at the National Mall) throttles the page. `WakeHold` (`bench-wake.ts`) asks for `navigator.wakeLock.request("screen")` before the first step, asks again whenever the page is shown (the browser drops the lock with a hidden page) and releases it when the loop ends; a browser without the API or one that refuses it holds nothing, logs the refusal, and the card says so. A reload onto a newer build (`auto=1`) is the loop's one navigation.

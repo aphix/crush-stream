@@ -42,7 +42,7 @@ const _corners = new Float64Array(6);
 const _cornerDepth = new Float64Array(3);
 
 /** A shell's rest points and normals (`ensureRestFrame`), each vertex's face on the wear mask (`sprayFace`, -1 none) and its place on every face, in that face's texels (u, v) and its depth along the face's axis (`sprayPlace`). */
-export type RestPlaces = { readonly points: ArrayLike<number>; readonly normals: ArrayLike<number>; readonly face: Int8Array; readonly at: Float32Array };
+type RestPlaces = { readonly points: ArrayLike<number>; readonly normals: ArrayLike<number>; readonly face: Int8Array; readonly at: Float32Array };
 /** Numbers `RestPlaces.at` keeps a vertex a face. */
 const PLACE = 3;
 

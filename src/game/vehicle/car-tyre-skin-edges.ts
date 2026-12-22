@@ -153,7 +153,7 @@ function linerOf(geometry: THREE.BufferGeometry, vertices: number): Uint8Array {
 }
 
 /** What a tyre hold needs only while it runs, per welded point unless said: `TyreSkin` and `Carried` name each. Every hold leaves `bump`, `dirty`, `mark`, `queued` and `triangleMark` zero. */
-export type HoldRoom = {
+type HoldRoom = {
   lift: Float32Array;
   push: Float32Array;
   pushDir: Float32Array;

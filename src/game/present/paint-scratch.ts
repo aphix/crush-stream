@@ -513,8 +513,8 @@ export class PaintScratches {
     this.work = work;
   }
 
-  /** Once a frame (`dt` s since the last), every built car that draws (live, podium, showcase; a replay's cars are the live ones), seen from `eye`. */
-  frame(cars: readonly DeformableCar[], dt: number, eye: { readonly x: number; readonly z: number } | null = null): void {
+  /** Once a frame (`dt` s since the last), every built car that draws (live, podium, showcase; a replay's cars are the live ones), seen from `eye`, which follows `followed`. */
+  frame(cars: readonly DeformableCar[], dt: number, eye: { readonly x: number; readonly z: number } | null = null, followed: DeformableCar | null = null): void {
     this.clock += dt;
     for (let i = 0; i < cars.length; i++) {
       const car = cars[i]!;
@@ -536,19 +536,20 @@ export class PaintScratches {
     }
     // At most one draw is begun a frame, and none while one is under way: a pile-up's crushes spread over frames.
     if (this.drawing === null) {
-      const next = this.nextDents(cars, eye);
+      const next = this.nextDents(cars, eye, followed);
       if (next !== null) this.beginDents(next);
     }
     if (this.drawing !== null) this.drawDents(this.drawing);
   }
 
-  /** The car whose dents are drawn next: of those due, the nearest `eye` for how long it has waited, so a crush in view comes first and none is passed over for good. */
-  private nextDents(cars: readonly DeformableCar[], eye: { readonly x: number; readonly z: number } | null): Wear | null {
+  /** The car whose dents are drawn next: `followed` whenever it is due (a draw a `DENT_REBUILD_S`, so the others keep their turns), else of those due the nearest `eye` for how long it has waited, so none is passed over for good. */
+  private nextDents(cars: readonly DeformableCar[], eye: { readonly x: number; readonly z: number } | null, followed: DeformableCar | null): Wear | null {
     let next: Wear | null = null;
     let least = Infinity;
     for (let i = 0; i < cars.length; i++) {
       const wear = wears.get(cars[i]!);
       if (wear === undefined || !this.dentDue(wear)) continue;
+      if (cars[i] === followed) return wear;
       const { position } = cars[i]!.group;
       const away = eye === null ? 1 : 1 + hypot2(position.x - eye.x, position.z - eye.z);
       const waited = Math.min(DENT_WAIT_MOST, this.clock - wear.dentAt);
@@ -668,6 +669,8 @@ export class PaintScratches {
     if (same) return;
     countPart(COUNT.dentRedraws, 1);
     this.drawing = wear;
+    // Its car may go before the first face takes a mask: the draw is then this one's to drop (`release`).
+    wear.owner = this;
     this.picture.start(wear.shells, SCRATCH_TIER.value > 1.5);
     for (let k = 0; k < wear.shells.length; k++) this.picture.readSkin(k, wear.car.unheldSkin(k) ?? wear.shells[k]!.mesh.geometry.getAttribute("position").array);
   }
@@ -796,7 +799,6 @@ export class PaintScratches {
   private give(wear: Wear): void {
     this.free.push(wear.mask!);
     wear.mask = null;
-    wear.owner = null;
     wear.uniforms.wearMap.value = BARE_SCRATCH;
   }
 
