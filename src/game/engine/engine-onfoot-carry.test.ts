@@ -17,6 +17,8 @@ const SIDES = 8;
 const LIFT_S = 0.6;
 /** A bin's middle over the ground as it stands (m). */
 const BIN_MIDDLE = 0.475;
+/** Half its width (m). */
+const BIN_HALF = 0.26;
 /** He stands this far (m) from the middle of what is in the bin's way; held, its middle is about half that from there. */
 const STANDS_OFF_M = 0.95;
 /** A pool slot no body of the open world's stands in at the start of a row. */
@@ -240,7 +242,7 @@ describe("given him on foot with a litter bin in his hands", () => {
     });
   }
 
-  it("when he gets into his car facing its door, then it falls outside the car and lies on the ground, and he is at the wheel", () => {
+  it("when he gets into his car facing its door, then it is set down beside the door, never in the car's body, and still stands there once he is at the wheel and the door is shut", () => {
     const car = rig.cars()[0]!;
     rig.getOut();
     const door = doorSpot(car, new THREE.Vector3());
@@ -248,19 +250,20 @@ describe("given him on foot with a litter bin in his hands", () => {
     rig.standAt(door.x, door.z, Math.atan2(inward.x, inward.z));
     const index = takeLoad(PREFAB.litterBin);
     const at = new THREE.Vector3();
+    const body = Math.max(-car.cage.fields.planBox[0]!, car.cage.fields.planBox[1]!);
     let nearest = Infinity;
     rig.press("Enter");
-    for (let frame = 0; frame < 0.15 / FRAME; frame++) {
+    for (let frame = 0; frame < 2.5 / FRAME; frame++) {
       rig.run(FRAME);
       rig.engine["ragdolls"].propAt(index, at, new THREE.Vector3());
       nearest = Math.min(nearest, Math.abs(car.group.worldToLocal(at).x));
     }
     expect(interact().carry.index, "in his hands").toBe(-1);
-    expect(nearest, "its middle's nearest to the car's middle line (m): the car's side and half the bin are 1.15").toBeGreaterThan(1.15);
-    rig.run(2);
+    expect(nearest, "its middle's nearest to the car's middle line (m), against the body's side and half the bin").toBeGreaterThan(body + BIN_HALF - 0.01);
     expect(rig.phase(), "him").toBe("inCar");
-    rig.engine["ragdolls"].propAt(index, at, new THREE.Vector3());
-    expect(at.y - activeGround().heightAt(at.x, at.z), "its middle over the ground (m)").toBeLessThan(0.6);
+    expect(Math.abs(car.doorAngle(DRIVER_SIDE)), "his door, shut again (rad)").toBeLessThan(0.02);
+    expect(at.y - activeGround().heightAt(at.x, at.z), "its middle over the ground, still upright (m)").toBeCloseTo(BIN_MIDDLE, 1);
+    expect(hypot2(at.x - door.x, at.z - door.z), "how far it stands from where he got in (m)").toBeLessThan(1.2);
   });
 
   it("when he takes the pistol, then it is put down and the pistol is in his hand", () => {

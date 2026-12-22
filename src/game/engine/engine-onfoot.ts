@@ -497,6 +497,7 @@ export class OnFootDirector {
     const { ragdolls, seat } = this.host;
     const car = this.host.cars()[this.flow.car]!;
     ragdolls.walker.command = 0;
+    this.interact.setAside(car);
     if (ragdolls.walkerTorso(_torso)) ragdolls.walker.heading = detAtan2(car.group.position.x - _torso.x, car.group.position.z - _torso.z);
     this.ride.passenger = this.ride.seatedAsPassenger();
     this.ride.rode = false;
