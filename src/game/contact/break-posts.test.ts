@@ -116,6 +116,20 @@ describe("given a post hit harder than it can take", () => {
     expect(driveAt(LAMP, [8, 8]).breaks, "after two").toBe(1);
   });
 
+  it("when a lamp post leaned one way takes as hard a hit from the other side, then that breaks it: bent back is bent again", () => {
+    const { solids } = driveAt(LAMP, [8]);
+    expect(solids.posts!.lean(0), "control: leaned by the first (rad)").toBeGreaterThan(0.2);
+    const car = makeCar("shape");
+    const world = makeWorld([car], false, false, null);
+    let breaks = 0;
+    world.world.collide = (c, i, h) => propContact(c, i, solids, new Uint8Array(1), { knock: () => void breaks++, fx: () => {}, wall: () => {} }, h);
+    launch(car, 0, 2 * AHEAD, Math.PI, 0, -8);
+    armSolids(solids);
+    for (let f = 0; f < RUN_S * FRAME_HZ; f++) tickWorld(world);
+    expect(breaks, "breaks").toBe(1);
+    expect(car.group.position.z, "the car's middle (m)").toBeLessThan(AHEAD);
+  });
+
   it("when the car meets a lamp post at 7 m/s with its wheels 2 m up, then it snaps the post it only leans from the road", () => {
     const road = driveAt(LAMP, [7]);
     expect(road.breaks, "breaks from the road").toBe(0);

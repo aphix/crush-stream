@@ -32,7 +32,7 @@ export function postOf(prefab: PrefabId, style?: string): PostStrength | undefin
   return (POST_STRENGTH as Partial<Record<PrefabId, PostStrength>>)[prefab];
 }
 
-/** The lean (rad) at which a post's root gives way and it breaks, however softly it was hit last. */
+/** The bending in all (rad), whichever ways it was bent, at which a post's root gives way and it breaks, however softly it was hit last. */
 export const ROOT_GIVES = 0.45;
 /** The lean (rad) one hit just under the break speed leaves: under `ROOT_GIVES`, so a first hit under that speed never breaks a post. */
 const ONE_HIT_LEAN = 0.42;
@@ -64,6 +64,8 @@ export class PostField {
   /** Per slot: the lean (rad) as a plan vector the way the head went. */
   readonly leanX: Float32Array;
   readonly leanZ: Float32Array;
+  /** Per slot: how far (rad) it was bent in all: bent to and fro it may stand near upright, its root no less tired. */
+  readonly bent: Float32Array;
   private readonly strengths: readonly PostStrength[];
   private readonly foot: Float64Array;
   private readonly tall: Float64Array;
@@ -80,6 +82,7 @@ export class PostField {
     this.tall = Float64Array.from(posts, (post) => post.top - post.foot);
     this.leanX = new Float32Array(n);
     this.leanZ = new Float32Array(n);
+    this.bent = new Float32Array(n);
     this.slots = new Int32Array(posts.reduce((most, post) => Math.max(most, post.prop + 1), 0)).fill(-1);
     for (let slot = 0; slot < n; slot++) this.slots[this.prop[slot]!] = slot;
   }
@@ -94,14 +97,16 @@ export class PostField {
     return Math.max(0, Math.min(this.tall[slot]!, height - this.foot[slot]!));
   }
 
+  /** Whether post `slot` was bent since it last stood whole. */
   leans(slot: number): boolean {
-    return this.leanX[slot] !== 0 || this.leanZ[slot] !== 0;
+    return this.bent[slot] !== 0;
   }
 
-  /** Post `slot` leans by the plan vector (`x`, `z`), rad, as a record says it did. */
-  leanTo(slot: number, x: number, z: number): void {
+  /** Post `slot` leans by the plan vector (`x`, `z`), rad, bent `bent` rad in all, as a record says it did. */
+  leanTo(slot: number, x: number, z: number, bent: number): void {
     this.leanX[slot] = x;
     this.leanZ[slot] = z;
+    this.bent[slot] = bent;
   }
 
   lean(slot: number): number {
@@ -122,7 +127,7 @@ export class PostField {
 
   /** Whether post `slot` breaks at a blow of `blow` m/s: a hard enough one, or any once its root has given way. */
   breaksAt(slot: number, blow: number): boolean {
-    return blow >= this.strengths[slot]!.breakMps * AT_BREAK || this.lean(slot) >= ROOT_GIVES;
+    return blow >= this.strengths[slot]!.breakMps * AT_BREAK || this.bent[slot]! >= ROOT_GIVES;
   }
 
   /** The closing speed (m/s) the car crumples at when it breaks post `slot`, having met it at `closing`. */
@@ -146,6 +151,7 @@ export class PostField {
     const lean = (ONE_HIT_LEAN * took) / (breakMps - leanMps);
     this.leanX[slot] = this.leanX[slot]! + dirX * lean;
     this.leanZ[slot] = this.leanZ[slot]! + dirZ * lean;
+    this.bent[slot] = this.bent[slot]! + lean;
     return true;
   }
 
@@ -153,5 +159,6 @@ export class PostField {
   stand(): void {
     this.leanX.fill(0);
     this.leanZ.fill(0);
+    this.bent.fill(0);
   }
 }

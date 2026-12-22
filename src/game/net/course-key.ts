@@ -5,9 +5,11 @@ import type { Reader, Writer } from "./codec.ts";
 const MAX_LEANS = 64;
 /** The knocked props' byte count says with this bit that the leaning posts follow: a course with none writes nothing for them. */
 const LEANS_FOLLOW = 0x8000;
-/** Numbers a leaning post in `CourseKey.leans`: its prop's index and its lean (rad) as a plan vector. */
-export const LEAN_ROW = 3;
-/** No lean is past this (rad): a post breaks long before it. */
+/** Numbers a leaning post in `CourseKey.leans`: its prop's index, its lean (rad) as a plan vector and how far it was bent in all (rad, `PostField.bent`). */
+export const LEAN_ROW = 4;
+/** Its bytes: the index as a u16, the others as f32s. */
+const LEAN_BYTES = 14;
+/** No lean and no bending is past this (rad): a post breaks long before it. */
 const LEAN_MOST = 1.6;
 
 /** What a keyframe holds of its course's props: a bit per prop off its spot (bit q of byte b: prop 8b + q) and `LEAN_ROW` numbers per post that leans. */
@@ -15,7 +17,7 @@ export type CourseKey = { knocked: Uint8Array; leans: Float32Array };
 
 /** The most bytes `writeCourseKey` writes for `props` props. */
 export function courseKeyBytes(props: number): number {
-  return 2 + ((props + 7) >> 3) + 1 + MAX_LEANS * 10;
+  return 2 + ((props + 7) >> 3) + 1 + MAX_LEANS * LEAN_BYTES;
 }
 
 /** The course section of a keyframe: `knocks` (a flag per prop, null off a course) and the posts of `posts` that lean. Allocates nothing. */
@@ -38,6 +40,7 @@ export function writeCourseKey(w: Writer, knocks: Uint8Array | null, posts: Post
     w.u16(prop);
     w.f32s(posts!.leanX, 1, slot);
     w.f32s(posts!.leanZ, 1, slot);
+    w.f32s(posts!.bent, 1, slot);
   }
 }
 

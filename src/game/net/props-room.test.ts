@@ -51,13 +51,14 @@ function room() {
   return { hub, hw, gw, game, host, step, join };
 }
 
-/** How far (m) before the prop the car starts, how far beyond it its way must be clear, and how near (m) a neighbour's edge may come to the way: half a car and a hand. */
+/** How far (m) before the prop the car starts (at `NOSE_TO_IT`, its nose just short of it: a lobby's car is braked, and a slow one would come to it slower), how far beyond it its way must be clear, and how near (m) a neighbour's edge may come to the way: half a car and a hand. */
 const RUN_UP = 4.5;
+const NOSE_TO_IT = 2.5;
 const BEYOND = 1.5;
 const CLEAR = 1.2;
 
-/** Car 0 of `w` driven at `speed` m/s at a `prefab` that nothing stands beside, before or behind, its driver off the pedals: its index in the course. */
-function driveAt(w: World, prefab: PrefabId, speed: number): number {
+/** Car 0 of `w` driven at `speed` m/s at a `prefab` that nothing stands beside, before or behind, from `runUp` m before it: its index in the course. */
+function driveAt(w: World, prefab: PrefabId, speed: number, runUp = RUN_UP): number {
   const colliders = propColliders(w.race["placed"]);
   for (const [index, p] of w.race["placed"].entries()) {
     if (p.prefab !== prefab || w.race.propKnocked(index)) continue;
@@ -68,9 +69,7 @@ function driveAt(w: World, prefab: PrefabId, speed: number): number {
       let clear = true;
       for (let along = -RUN_UP - 2.5; clear && along <= BEYOND; along += 0.5) clear = near.every((c) => colliderGap(c, p.x + dx * along, p.z + dz * along) > CLEAR);
       if (!clear) continue;
-      // At the wheel: a lobby car nobody drives is held on its brakes.
-      Object.assign(w.seat, { mode: "drive", carIndex: 0 });
-      w.live()[0]!.spawnFacing(p.x - dx * RUN_UP, p.z - dz * RUN_UP, yaw, speed);
+      w.live()[0]!.spawnFacing(p.x - dx * runUp, p.z - dz * runUp, yaw, speed);
       return index;
     }
   }
@@ -114,7 +113,7 @@ describe("given a host and a guest in the open world", () => {
     const s = room();
     s.join();
     const seen = knocksOf(s.gw);
-    const index = driveAt(s.hw, PREFAB.acornLamp, 8);
+    const index = driveAt(s.hw, PREFAB.acornLamp, 8, NOSE_TO_IT);
     s.step(45);
     const lean = (w: World): number => w.race["solids"].posts!.lean(w.race["solids"].posts!.slotOf(index));
     expect(lean(s.hw), "control: the host's lean (rad)").toBeGreaterThan(0.1);

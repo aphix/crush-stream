@@ -687,15 +687,15 @@ export abstract class RaceField {
     else this.host.knockProp(i, car, v.x * 1.1, propLift(speed), v.z * 1.1);
   }
 
-  /** The posts a keyframe held leaning (`LEAN_ROW` numbers each: prop, lean), leaning here as they did; what is no standing post of this course is passed over. `settled`: drawn there at once, not easing there. */
+  /** The posts a keyframe held leaning (`LEAN_ROW` numbers each: prop, lean, bending), leaning here as they did; what is no standing post of this course is passed over. `settled`: drawn there at once, not easing there. */
   leanTo(leans: Float32Array, settled = true): void {
     const { posts } = this.solids;
     if (posts === null) return;
     for (let at = 0; at < leans.length; at += LEAN_ROW) {
       const index = leans[at]!;
       const slot = posts.slotOf(index);
-      if (slot < 0 || this.knocked[index] === 1 || (posts.leanX[slot] === leans[at + 1] && posts.leanZ[slot] === leans[at + 2])) continue;
-      posts.leanTo(slot, leans[at + 1]!, leans[at + 2]!);
+      if (slot < 0 || this.knocked[index] === 1 || (posts.leanX[slot] === leans[at + 1] && posts.leanZ[slot] === leans[at + 2] && posts.bent[slot] === leans[at + 3])) continue;
+      posts.leanTo(slot, leans[at + 1]!, leans[at + 2]!, leans[at + 3]!);
       this.propsSerial++;
       this.art?.props.lean(index, leans[at + 1]!, leans[at + 2]!, settled);
     }

@@ -30,21 +30,21 @@ describe("given a course of twelve lamp posts in a keyframe", () => {
     expect(read(bytes).leans.length, "leans read").toBe(0);
   });
 
-  it("when two lean and one of them has broken since, then the standing one's lean is read back to the bit with the knocked bits", () => {
+  it("when two lean and one of them has broken since, then the standing one's lean and bending are read back to the bit with the knocked bits", () => {
     const { knocks, posts } = course();
-    posts.leanTo(3, 0.21, -0.1);
-    posts.leanTo(9, 0.4, 0);
+    posts.leanTo(3, 0.21, -0.1, 0.4);
+    posts.leanTo(9, 0.4, 0, 0.4);
     knocks[9] = 1;
     const { knocked, leans } = read(written(knocks, posts));
     expect(Array.from(knocked), "knocked bits").toEqual([0, 2]);
-    expect(firstMismatch(leans, [3, Math.fround(0.21), Math.fround(-0.1)]), "prop and lean").toBeUndefined();
+    expect(firstMismatch(leans, [3, Math.fround(0.21), Math.fround(-0.1), Math.fround(0.4)]), "prop, lean and bending").toBeUndefined();
   });
 
   it("when a peer's section names more posts than a keyframe holds, a lean no post takes or no number, or ends early, then it is refused", () => {
     const { knocks, posts } = course();
-    posts.leanTo(3, 0.21, 0);
+    posts.leanTo(3, 0.21, 0, 0.21);
     const good = written(knocks, posts);
-    // The byte count, then the two bytes of bits, then how many lean; a row is the prop and its two leans.
+    // The byte count, then the two bytes of bits, then how many lean; a row is the prop, its two leans and its bending.
     const count = 4;
     const lean = count + 3;
     const spoilt = (at: number, bytes: readonly number[]): Uint8Array => {

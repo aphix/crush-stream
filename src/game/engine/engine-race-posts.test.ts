@@ -49,8 +49,9 @@ describe("given the oval in play and one of its lamp posts", () => {
     const other = posts.prop[slot === 0 ? 1 : 0]!;
     const notPost = w.race["placed"].findIndex((_, index) => posts.slotOf(index) < 0);
     w.race.knockTo(bitOf(w, other));
-    w.race.leanTo(Float32Array.of(lamp.index, 0.25, 0, other, 0.25, 0, notPost, 0.25, 0, 65535, 0.25, 0));
+    w.race.leanTo(Float32Array.of(lamp.index, 0.25, 0, 0.3, other, 0.25, 0, 0.3, notPost, 0.25, 0, 0.3, 65535, 0.25, 0, 0.3));
     expect(posts.lean(slot), "its lean (rad)").toBeCloseTo(0.25, 6);
+    expect(posts.bent[slot], "its bending (rad)").toBeCloseTo(0.3, 6);
     expect(Array.from({ length: posts.count }, (_, k) => k).filter((k) => posts.leans(k)).length, "posts that lean").toBe(1);
     w.race.resetProps();
     expect(posts.leans(slot), "leaning after a reset").toBe(false);
@@ -63,7 +64,7 @@ describe("given a guest's oval whose lamp post is off its spot or leans", () => 
     w.race.showLobby("oval");
     const lamp = loneLamp(w);
     const upright = { knocked: new Uint8Array(bitOf(w, 0).length), leans: new Float32Array(0) };
-    const leaning = { ...upright, leans: Float32Array.of(lamp.index, 0.25, 0) };
+    const leaning = { ...upright, leans: Float32Array.of(lamp.index, 0.25, 0, 0.25) };
     const broken = { ...upright, knocked: bitOf(w, lamp.index) };
     expect(w.race.hearProps(leaning), "a lean heard").toBe(true);
     expect(w.race.hearProps(upright), "it leans here, not there").toBe(false);
@@ -80,11 +81,11 @@ describe("given an oval race in which a racer has leaned a lamp post and, second
   const BREAK_FRAME = LEAN_FRAME + 5 * 60;
   /** The frames run after that: the crash's cluster is over and its clip kept, whatever clip was kept before it. */
   const CRASH_FRAMES = 6 * 60;
-  /** How far (m) before the lamp the car starts both times, and its speed (m/s): one hit leans it, the same again would only lean one that stood upright. */
-  const RUN_UP = 4;
+  /** How far (m) before the lamp the car starts both times (its nose just short of it, so no brake its driver takes counts), and its speed (m/s): one hit leans it, the same again would only lean one that stood upright. */
+  const RUN_UP = 2.5;
   const SPEED = 9;
-  /** The car met beyond the lamp: how far (m), and how fast (m/s) it comes. */
-  const BEYOND = 9;
+  /** The car met beyond the lamp: how far (m; the lamp is broken before it comes), and how fast (m/s) it comes. */
+  const BEYOND = 14;
   const ONCOMING = 22;
 
   it("when the crash's clip is replayed, then the lamp leans and breaks there as it did and every car is where the live sim had it at every step", () => {

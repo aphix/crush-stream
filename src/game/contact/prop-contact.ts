@@ -434,7 +434,7 @@ function solidContact(car: DeformableCar, i: number, s: Surface, k: number, knoc
       if (!posts!.bend(post, closing * gain, Math.max(0, after) * gain, -nx, -nz)) return;
       // What bent the post does not throw the car back.
       if (after < 0) impulseCar(car, nx, 0, nz, after * car.deform.totalMass);
-      if (posts!.lean(post) < ROOT_GIVES) {
+      if (posts!.bent[post]! < ROOT_GIVES) {
         hits.lean?.(id, posts!.leanX[post]!, posts!.leanZ[post]!);
         return;
       }
