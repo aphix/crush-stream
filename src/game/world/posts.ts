@@ -122,7 +122,7 @@ export class PostField {
 
   /** The speed (m/s) breaking post `slot` takes off a car that met it at `closing`. */
   costOf(slot: number, closing: number): number {
-    return closing * COST_SHARE;
+    return Math.min(closing * COST_SHARE, this.strengths[slot]!.costMps);
   }
 
   /**
