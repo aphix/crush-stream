@@ -257,8 +257,8 @@ function faceRow(spec: Bumper): number {
 /** How far (0 to 1) the seam at ring `ring` stands over the fascia's own top. */
 const raisedAt = (grid: Grid, spec: Bumper, ring: number): number => THREE.MathUtils.smoothstep(grid.y[ring * grid.rows + 1]! - spec.seat.y - spec.fascia[1]![0], CROWN.rise, SEAM_RAISED);
 
-/** Spreads the shoulder rows of every ring whose seam is raised evenly between the seam and the face. */
-function spreadShoulder(grid: Grid, spec: Bumper): void {
+/** Spreads the shoulder rows of every ring whose seam is raised evenly between the seam and the face; the end ring's then stand on the cover's own end (`end`) at their new heights. */
+function spreadShoulder(grid: Grid, spec: Bumper, end: Line): void {
   const face = faceRow(spec);
   for (let ring = 0; ring < grid.rings; ring++) {
     const raised = raisedAt(grid, spec, ring);
@@ -266,7 +266,8 @@ function spreadShoulder(grid: Grid, spec: Bumper): void {
     for (let row = 2; row < face; row++) {
       const share = (row - 1) / (face - 1);
       grid.y[lip + row - 1] = lerp(grid.y[lip + row - 1]!, lerp(grid.y[lip]!, grid.y[foot]!, share), raised);
-      grid.u[lip + row - 1] = lerp(grid.u[lip + row - 1]!, lerp(grid.u[lip]!, grid.u[foot]!, share), raised);
+      const at = lip + row - 1;
+      grid.u[at] = ring + 1 === grid.rings ? readLine(end, 1, grid.y[at]!) : lerp(grid.u[at]!, lerp(grid.u[lip]!, grid.u[foot]!, share), raised);
     }
   }
 }
@@ -529,7 +530,7 @@ export function fitCover(front: boolean, style: BodyStyle): FittedCover {
   const skin = new Skin(tris, plan, reachU + TABLE_MARGIN, low - 0.02, high + 0.02);
   const grid = placeGrid(spec, plan, outline);
   snapToSeam(grid, outline.top);
-  spreadShoulder(grid, spec);
+  spreadShoulder(grid, spec, outline.end);
   relaxGrid(grid, spec, askedOf(grid, spec, plan, skin, reference), plan, skin);
   // Where the contact cage's tail is open to the cargo floor (`cageTailCut`), the cage bumper's top is a ledge inside it: the drawn one has it too, or a load would rest on nothing drawn.
   const ledge = !front && style.cageTailCut === true ? CORNER + fascia[0]![1] - Math.max(...fascia.map(([, reach]) => reach)) : NaN;
