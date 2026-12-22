@@ -215,7 +215,8 @@ describe("given every style's every part torn off", () => {
         }
         expect(worst, `${id} ${name}: the point at ${at} (from its middle) has its nearest twin ${(worst * 1000).toFixed(1)} mm off`).toBeLessThan(TWIN_M);
       }
-      expect(read, "the control: both bumpers are among the parts read").toEqual(expect.arrayContaining(["bumperF", "bumperR"]));
+      expect(read, "the control: the front bumper is among the parts read").toContain("bumperF");
+      expect(read, "the control: the rear bumper is among the parts read").toContain("bumperR");
     });
   }
 });
