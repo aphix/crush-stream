@@ -27,6 +27,22 @@ export function doorSpot(car: DeformableCar, out: THREE.Vector3, side = DRIVER_S
   return out;
 }
 
+/** A load he sets down as he gets in stands this far (m) from him along the car, its middle this far (m) clear of the body and of the open door's reach: its corner is 0.39 m from its middle. */
+const ASIDE = 0.7;
+const ASIDE_BODY = 0.35;
+const ASIDE_DOOR = 0.42;
+
+/** Beside `car`, on the side `torso` is on, out of its door's whole swing: behind the door (`way` -1) or ahead of its hinge (1), into `out` (x and z). */
+export function besideDoor(car: DeformableCar, torso: THREE.Vector3, way: number, out: THREE.Vector3): THREE.Vector3 {
+  const { hingeZ, length } = car.style.door;
+  const plan = car.cage.fields.planBox;
+  car.group.worldToLocal(out.copy(torso));
+  const side = out.x < 0 ? -1 : 1;
+  out.x = side * Math.max(Math.abs(out.x), (side < 0 ? -plan[0]! : plan[1]!) + ASIDE_BODY);
+  out.z = way < 0 ? Math.min(out.z - ASIDE, hingeZ - length - ASIDE_DOOR) : Math.max(out.z + ASIDE, hingeZ + ASIDE_DOOR);
+  return car.group.localToWorld(out);
+}
+
 /** Is a car in play: not falling off the ground, put away or blown away? */
 export function inPlay(car: DeformableCar): boolean {
   return !car.falling && !car.vaporized && !car.stored && car.group.visible;

@@ -124,6 +124,13 @@ export class OnFootCarry {
     return ragdolls.sightClear(torso.x, middle, torso.z, dirX, 0, dirZ, ROOM_AHEAD, ROOM_RADIUS) >= ROOM_AHEAD && ragdolls.sightClear(torso.x, torso.y, torso.z, dirX, 0, dirZ, ROOM_AHEAD, ROOM_RADIUS) >= ROOM_AHEAD;
   }
 
+  /** Whether it could stand at (x, z), where the ground is at `floor` m, with nothing solid there already. */
+  fitsAt(x: number, floor: number, z: number): boolean {
+    const { ragdolls } = this.host;
+    const up = 2 * (ragdolls.propHalfHeight(this.index) - ROOM_RADIUS);
+    return ragdolls.sightClear(x, floor + 2 * SET_OVER + ROOM_RADIUS, z, 0, 1, 0, up, ROOM_RADIUS) >= up;
+  }
+
   /** It goes down to stand at (x, z), where the ground is at `floor` m. */
   setDown(x: number, floor: number, z: number): void {
     this.ground.set(x, floor + SET_OVER + this.host.ragdolls.propHalfHeight(this.index), z);

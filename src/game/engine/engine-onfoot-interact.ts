@@ -12,6 +12,7 @@ import { KNEEL_DROP } from "../present/civilian-anim-clips.ts";
 import { HIP_Y } from "../present/civilian-anim-rig.ts";
 import { RUN_SPEED, WALK_SPEED } from "../present/walker-locomotion.ts";
 import { smoothstep, wrapAngle } from "../present/walker-math.ts";
+import type { DeformableCar } from "../vehicle/car.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
 import { SEAT, streetSeats } from "../world/openworld/street-seats.ts";
 import type { Placed } from "../world/placements.ts";
@@ -20,6 +21,7 @@ import { type CarryHost, OnFootCarry, setDownSpot } from "./engine-onfoot-carry.
 import { COUNTER_REACH, OnFootCoffee, SAME_FLOOR } from "./engine-onfoot-coffee.ts";
 import type { OnFootSteer } from "./engine-onfoot-steer.ts";
 import { OnFootTalk, type PeopleHere } from "./engine-onfoot-talk.ts";
+import { besideDoor } from "./onfoot-doors.ts";
 import type { FigurePose } from "./openworld-players.ts";
 
 /** What interacting needs of the on-foot director and the engine. */
@@ -112,6 +114,7 @@ const HELD_GRACE_S = 1;
 const _torso = new THREE.Vector3();
 const _spot = { x: 0, z: 0 };
 const _prop = new THREE.Vector3();
+const _beside = new THREE.Vector3();
 
 /**
  * What the interact control does on foot in the open world: the nearest thing to act on, and the action under way. While he sits or kneels his walker stays where it is,
@@ -195,6 +198,19 @@ export class OnFootInteract {
       }
     }
     this.carry.drop();
+  }
+
+  /** He gets into `car`: what he carries goes down beside him on the nearer side of its door with room, out of the door's swing. With no room on either, `release` lets it fall. */
+  setAside(car: DeformableCar): void {
+    if (this.carry.index < 0 || this.carry.lowering || !this.host.ragdolls.walkerTorso(_torso)) return;
+    const nearer = besideDoor(car, _torso, -1, _beside).distanceToSquared(_torso) <= besideDoor(car, _torso, 1, _beside).distanceToSquared(_torso) ? -1 : 1;
+    for (let way = nearer, tries = 0; tries < 2; way = -way, tries++) {
+      const { x, z } = besideDoor(car, _torso, way, _beside);
+      const floor = activeGround().heightAt(x, z, _torso.y);
+      if (floor === NO_FLOOR || Math.abs(floor - this.feetY()) >= PROP_FLOOR || this.host.people().wallBetween(_torso.x, _torso.y, _torso.z, x, _torso.y, z) || !this.carry.fitsAt(x, floor, z)) continue;
+      this.carry.setDown(x, floor, z);
+      return;
+    }
   }
 
   /** The cup leaves his hand, if one is in it. */
@@ -285,7 +301,8 @@ export class OnFootInteract {
     this.talk.hush();
     if (this.carry.index >= 0) {
       this.putDown();
-      this.carry.land();
+      // His hands take it the rest of the way down while he still stands at the car's door.
+      if (!this.host.ragdolls.walker.active) this.carry.land();
     }
     if (this.host.people().city === null) this.coffee.drop();
   }
