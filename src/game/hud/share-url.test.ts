@@ -166,7 +166,7 @@ describe("given a link with out-of-range numbers", () => {
     expect(d.buckle).toBe(KNOB_RANGES.buckle.min);
     expect(d.ts).toBe(KNOB_RANGES.timeScale.min);
     expect(d.ai).toBe(1);
-    expect(d.laps).toBe(9);
+    expect(d.laps).toBe(20);
     expect(d.aggr).toBe(1);
     expect(d.squash).toBe(KNOB_RANGES.squash.max);
     expect(d.dlid).toBe(2);

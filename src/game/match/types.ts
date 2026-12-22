@@ -65,7 +65,7 @@ export type TimeOfDay = (typeof TIME_OF_DAY)[keyof typeof TIME_OF_DAY];
 
 export type RaceOptions = {
   trackId: string;
-  /** 1–5 in the menu; the rules accept any ≥ 1. */
+  /** 1 to `MAX_LAPS`; until the player picks a count, `courseLaps` of the course. */
   laps: number;
   /** A dead car is out for good; last car alive also wins. */
   noReset: boolean;
@@ -87,8 +87,19 @@ export type RaceOptions = {
   mode: RaceMode;
 };
 
+/** The most laps a race can be set to: the menu, a share link and the rules. */
+export const MAX_LAPS = 20;
+const DEFAULT_LAPS = 3;
+/** The figure-8's lap is 403 m: three are over in under a minute and a half. */
+const COURSE_LAPS: Readonly<Record<string, number>> = { [TRACK_ID.figure8]: 5 };
+
+/** The laps a race on `trackId` runs unless the player picked a count. */
+export function courseLaps(trackId: string): number {
+  return COURSE_LAPS[trackId] ?? DEFAULT_LAPS;
+}
+
 /** The campaign defaults to every course in `TRACK_ID` order, which is `CAMPAIGN`'s (pinned by test: `tracks/index.ts` is not imported here, it carries the course JSON). */
-export const DEFAULT_RACE_OPTIONS: RaceOptions = { trackId: TRACK_ID.oval, laps: 3, noReset: false, aiCount: 7, aggression: 0.35, aiDifficulty: AI_DEFAULT, spectate: false, police: false, timeOfDay: TIME_OF_DAY.day, campaign: Object.values(TRACK_ID), mode: RACE_MODE.single };
+export const DEFAULT_RACE_OPTIONS: RaceOptions = { trackId: TRACK_ID.oval, laps: DEFAULT_LAPS, noReset: false, aiCount: 7, aggression: 0.35, aiDifficulty: AI_DEFAULT, spectate: false, police: false, timeOfDay: TIME_OF_DAY.day, campaign: Object.values(TRACK_ID), mode: RACE_MODE.single };
 
 /** Per-step input to the rules for one car (same order as the entrants). */
 export type CarPose = {

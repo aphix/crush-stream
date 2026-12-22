@@ -38,7 +38,7 @@ import { OFF_MENU, TRACKS } from "../world/tracks/index.ts";
 import { HAVANA } from "../world/tracks/havana.ts";
 import { carClass, classStats, HANDLING } from "../vehicle/vehicle-classes.ts";
 import { FLIPPED_UP_Y } from "../vehicle/constants.ts";
-import { DEFAULT_RACE_OPTIONS, type CarPose, type Entrant, type RaceMenu, type RaceOptions, type RaceSnapshot, type SurvivalHud, type TimeOfDay } from "../match/types.ts";
+import { courseLaps, DEFAULT_RACE_OPTIONS, type CarPose, type Entrant, type RaceMenu, type RaceOptions, type RaceSnapshot, type SurvivalHud, type TimeOfDay } from "../match/types.ts";
 import { CrashRecorder } from "./engine-record.ts";
 import { CarDamage, FinalDamage } from "./car-damage.ts";
 import type { CourseMenu } from "../net/net-ports.ts";
@@ -177,6 +177,8 @@ export abstract class RaceField {
   freeDrivers: FreeDrivers | null = null;
   menu: RaceMenu = null;
   options: RaceOptions = { ...DEFAULT_RACE_OPTIONS };
+  /** The player picked a lap count of his own: it stays when the course changes, and every round of a campaign runs it. */
+  protected lapsPicked = false;
   /** What a run reads: the user's `options`, or with a program (the bench, a weak public host) its rules laid over them; the user's own are never written. */
   rules: RaceOptions = this.options;
   private program: Partial<RaceOptions> | null = null;
@@ -531,7 +533,8 @@ export abstract class RaceField {
     this.host.setCarCount(this.policeFrom + pcount);
     this.grid = [...grid];
     const ordered = this.grid.map((id) => this.entrants[id]!);
-    this.session = new RaceSession(tr, ordered, { laps: this.rules.laps, noReset: sv ? true : this.rules.noReset, survival: sv ? SURVIVAL : undefined });
+    const laps = this.campaign && this.rules === this.options && !this.lapsPicked ? courseLaps(tr.id) : this.rules.laps;
+    this.session = new RaceSession(tr, ordered, { laps, noReset: sv ? true : this.rules.noReset, survival: sv ? SURVIVAL : undefined });
     this.brain = new RaceBrain(tr, racers);
     this.brain.guarded = this.policeFrom;
     this.police = sv ? new HunterBrain(tr, this.colliders, racers, this.policeFrom, pcount, this.seed, this.knocked) : pcount > 0 ? new PoliceBrain(tr, this.brain, this.policeFrom, pcount, this.seed, Uint8Array.from(this.entrants, (e) => (e.kind === "remote" ? 1 : 0))) : null;

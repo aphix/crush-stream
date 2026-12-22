@@ -7,7 +7,7 @@
 
 import { AI_DIFFICULTIES, AI_EVERY_SLICE } from "../ai/constants.ts";
 import { INITIAL_HUD, KNOB_RANGES } from "./hud-store.ts";
-import { DEFAULT_RACE_OPTIONS, DRIVER_CARS, RACE_MODES, TIMES_OF_DAY, type RaceOptions } from "../match/types.ts";
+import { DEFAULT_RACE_OPTIONS, DRIVER_CARS, MAX_LAPS, RACE_MODES, TIMES_OF_DAY, type RaceOptions } from "../match/types.ts";
 import { NET_TX } from "../net/net-ports.ts";
 import { KNOB_DEFAULTS, KNOBS, type KnobId } from "./knobs.ts";
 import { FX_TIERS } from "../present/engine-post.ts";
@@ -170,7 +170,7 @@ const BASE_FIELDS = {
   track: slug(O.trackId),
   camp: slugs(O.campaign),
   mode: pick(RACE_MODES, O.mode),
-  laps: num(1, 9, O.laps, true),
+  laps: num(1, MAX_LAPS, O.laps, true),
   ai: num(1, MAX_CARS - 1, O.aiCount, true),
   aggr: num(0, 1, O.aggression),
   diff: pick(AI_DIFFICULTIES, O.aiDifficulty),
