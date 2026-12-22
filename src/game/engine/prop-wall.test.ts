@@ -227,18 +227,22 @@ describe("given the Havana alley wall and a sedan driven into it at 40 m/s from 
   });
 });
 
-/** A sedan at 30 m/s on full gas glancing into the alley wall at `angle` (rad) off its face, on `after` from the crash on: its along-nose speed per frame and the crash's frame. */
-function sideswipe(angle: number, after: DriveInput): { speeds: number[]; contact: number } {
+/** The swipe's speed (m/s): it crashes the sedan and leaves its engine running (at 30 m/s and 15° the engine dies, and no gas reaches the wheels). */
+const SWIPE_MPS = 28;
+
+/** A sedan at `SWIPE_MPS` on full gas glancing into the alley wall at `angle` (rad) off its face, on `after` from the crash on: its along-nose speed and whether its engine runs, per frame, and the crash's frame. */
+function sideswipe(angle: number, after: DriveInput): { speeds: number[]; running: boolean[]; contact: number } {
   const w = alley();
   const car = pooled("sedan");
   const world = newWorld([car]);
   world.collide = (c, i, h) => w.race.courseHit(c, i, h);
   // Running +z along the wall, the nose turned `angle` toward it (−x).
   const yaw = -angle;
-  car.spawnFacing(NEAR + 3, WALL_Z[0] + 3, yaw, 30);
-  car.velocity.set(Math.sin(yaw) * 30, 0, Math.cos(yaw) * 30);
+  car.spawnFacing(NEAR + 3, WALL_Z[0] + 3, yaw, SWIPE_MPS);
+  car.velocity.set(Math.sin(yaw) * SWIPE_MPS, 0, Math.cos(yaw) * SWIPE_MPS);
   const gas: DriveInput = { throttle: 1, steer: 0, brake: 0, ebrake: false, boost: false };
   const speeds: number[] = [];
+  const running: boolean[] = [];
   let contact = -1;
   let acc = 0;
   for (let f = 0; f < 2 / FRAME; f++) {
@@ -252,17 +256,19 @@ function sideswipe(angle: number, after: DriveInput): { speeds: number[]; contac
     }
     if (contact < 0 && car.crashed) contact = f;
     speeds.push(car.velocity.x * car.fwdFlat.x + car.velocity.z * car.fwdFlat.z);
+    running.push(car.deform.drivetrainAlive);
   }
-  return { speeds, contact };
+  return { speeds, running, contact };
 }
 
-describe("given the Havana alley wall and a sedan at 30 m/s on full gas sideswiping it at 15°, hard enough to crash it", () => {
+describe("given the Havana alley wall and a sedan at 28 m/s on full gas sideswiping it at 15°, hard enough to crash it but not to kill its engine", () => {
   it("when the gas stays down through the contact, then within 0.3 s it pulls ahead of the same swipe with the gas lifted", () => {
     const gas = sideswipe(15 * D, { throttle: 1, steer: 0, brake: 0, ebrake: false, boost: false });
     const lifted = sideswipe(15 * D, { throttle: 0, steer: 0, brake: 0, ebrake: false, boost: false });
     expect(gas.contact, "the sedan crashed on the wall").toBeGreaterThanOrEqual(0);
     expect(lifted.contact, "the same frame of crash").toBe(gas.contact);
     const k = gas.contact + Math.round(0.3 / FRAME);
+    expect(gas.running[k]! && lifted.running[k]!, "control: the engine still runs 0.3 s after the crash, on the gas and lifted").toBe(true);
     expect(gas.speeds[k]! - lifted.speeds[k]!, `${gas.speeds[k]!.toFixed(2)} m/s on the gas vs ${lifted.speeds[k]!.toFixed(2)} m/s lifted, 0.3 s after the crash`).toBeGreaterThan(0.1);
   });
 });

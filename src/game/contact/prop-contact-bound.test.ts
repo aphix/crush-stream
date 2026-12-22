@@ -103,7 +103,10 @@ describe("given a wreck with one of its masses flung 5 m out of the body", () =>
   });
 });
 
-describe("given a wreck at rest between two slabs, a mass of its left flank 1 cm in the one, only its drawn right flank in the other", () => {
+/** How far (m) the parts of the wreck's right flank stand in from its drawn skin. */
+const FLANK_HOLLOW = 0.15;
+
+describe("given a wreck at rest between two slabs, its right flank's parts pushed in from its skin: a mass of its left flank 1 cm in the one, only its drawn right flank in the other", () => {
   /** The car and the two slabs: `held` has masses on its face, `bare` none. */
   function between(): { car: DeformableCar; held: PropCollider; bare: PropCollider } {
     const car = makeCar("sedan");
@@ -111,9 +114,10 @@ describe("given a wreck at rest between two slabs, a mass of its left flank 1 cm
     car.crashed = true;
     car.deform.armMasses(car.group, car.velocity, car.angular);
     const masses = car.deform.masses.filter((m) => m.dynamic && !m.hub);
+    const drawnRight = car.group.position.x + car.cage.fields.planBox[1]!;
+    for (const m of masses) m.world.x = Math.min(m.world.x, drawnRight - FLANK_HOLLOW - m.radius * 0.5);
     const left = Math.min(...masses.map((m) => m.world.x - m.radius * 0.5));
     const right = Math.max(...masses.map((m) => m.world.x + m.radius * 0.5));
-    const drawnRight = car.group.position.x + car.cage.fields.planBox[1]!;
     expect(drawnRight - right, "control: how far the drawn flank stands past the masses (m)").toBeGreaterThan(0.05);
     const slab = (index: number, x: number): PropCollider => ({ index, prefab: null, body: "solid", x, z: 0, yaw: 0, kind: "box", r: 3.1, hx: 0.5, hz: 3, mass: 0, base: 0, top: 3, ends: 3 });
     return { car, held: slab(0, left + 0.01 - 0.5), bare: slab(1, (right + drawnRight) / 2 + 0.5) };

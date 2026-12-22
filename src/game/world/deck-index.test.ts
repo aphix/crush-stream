@@ -35,7 +35,7 @@ function scanAll(track: Track, x: number, z: number, yMax: number): { best: numb
 const DECK_Y = 5;
 const ROAD_HALF = 4;
 
-/** The height (m) a tyre rolling straight out over a level deck's side rests at, its hub `past` m beyond that edge: the deck's run-off is `runL` wide on its left (+x), `runR` on its right. */
+/** The world height (m) the hub of a tyre rolling straight out over a level deck's side rests at, `past` m beyond that edge (`-Infinity`: nothing holds it): the deck's run-off is `runL` wide on its left (+x), `runR` on its right. */
 function tyrePastEdge(runL: number, runR: number, side: 1 | -1, past: number): number {
   const ground = new Ground();
   ground.addDeck(0, DECK_Y, -20, 0, DECK_Y, 20, ROAD_HALF, runL, runR, 0, 0, 0, STEP_UP);
@@ -43,7 +43,8 @@ function tyrePastEdge(runL: number, runR: number, side: 1 | -1, past: number): n
   const hub = Float64Array.of(side * (ROAD_HALF + (side > 0 ? runL : runR) + past), DECK_Y + 0.32, 0);
   const out = new Float64Array(HIT_SIZE);
   wheelContact(hub, Float64Array.of(0, 0, -side, 0, 1, 0, side, 0, 0), 1, 1, -1, out);
-  return out[C_H]!;
+  // `C_H` is how far the tyre must rise from where it was asked to stand on what is under it.
+  return hub[1]! + out[C_H]!;
 }
 
 describe("given a bridge deck whose run-off is 3 m wide on its left and 6 m on its right", () => {
