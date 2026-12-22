@@ -53,7 +53,7 @@ export default defineConfig({
         test: {
           ...defaults,
           name: "app",
-          include: ["src/game/**/*.test.ts", "src/lib/multiplayer/**/*.test.ts", "src/lib/submissions/**/*.test.ts", "src/lib/deploy/**/*.test.ts"],
+          include: ["src/game/**/*.test.ts", "src/lib/multiplayer/**/*.test.ts", "src/lib/submissions/**/*.test.ts", "src/lib/deploy/**/*.test.ts", "src/components/**/*.test.ts", "scripts/**/*.test.ts"],
           exclude: ["**/node_modules/**", "src/**/*.quiet.test.ts"],
           setupFiles: appSetup,
           /** Each file boots one engine, and the boot's crash warm-up (`crashWarmWanted`) would add its ~0.8 s to every one of them. */

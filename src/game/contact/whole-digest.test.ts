@@ -57,6 +57,7 @@ const NX = new THREE.Vector3(-1, 0, 0);
 // All four re-derived once for the landing pass's union (REPLAY 251 to 254: the pinned hubs, the rigid exchange carrying a wreck as its whole body, the frame's tilt and the hub riding the cage, and those rest rules only on a wreck that is not turning and stands on its hubs): head-on b666c9b63f88325d -> 578179c51e7d0c3c, door b225b4f1c71bb26d -> 77748622b28723a2, barrier 331cddc94d9a960f -> f973cc6d030bd48c, pile-up 0107e6848f67d5e0 -> e6eeda918021e1eb.
 // Door and pile-up re-derived once for the skin cluster tables' arch sill rule (REPLAY 255: a struck arch's rear lip rides the sill beside it): door 77748622b28723a2 -> 14bf79a95d52e720, pile-up e6eeda918021e1eb -> 98f629f8b0fa310d; the head-on and barrier are unchanged.
 // Pile-up re-pinned for a hit's tail lift taken from its height over the struck car's origin (REPLAY 276, `impulseAt`): its second impact meets two cars whose origins stand 0.16 and 0.17 mm off the road (frames 52 and 54), lift factor 0.26005 -> 0.26022 and 0.32391 -> 0.32408, and every car ends at the same x to the millimetre: 98f629f8b0fa310d -> 5893966afe381447; the other three are unchanged.
+// Door re-pinned for a braked wreck falling asleep (REPLAY 278, `applyDrive`): the parked car that is struck now sleeps, so its four attached hubs keep the `local` read from their world place, where each awake step wrote their pin over it, 4.7 to 4.8 mm away; every pose is the same and no mass's world place moves by over 0.001 mm: 14bf79a95d52e720 -> e16d1222c349c86d; the other three are unchanged.
 describe("given four staged crashes with the epicenter activation off", () => {
   it("when the owner's head-on, 20 m/s each, runs 5 s, then every mass and pose is the pinned one", () => {
     const a = makeCar("shape");
@@ -71,7 +72,7 @@ describe("given four staged crashes with the epicenter activation off", () => {
     const b = makeCar("shape");
     launch(a, 0, 0, 0, 0, 0);
     launch(b, 6, 0, -Math.PI / 2, -50 * KPH, 0);
-    expect(staged([a, b], false, [new Probe(a, NX), new Probe(b, NX)], [PARKED, FREEWHEEL], 5)).toBe("14bf79a95d52e720");
+    expect(staged([a, b], false, [new Probe(a, NX), new Probe(b, NX)], [PARKED, FREEWHEEL], 5)).toBe("e16d1222c349c86d");
   });
 
   it("when a car hits the held barrier at 50 km/h, 5 s, then every mass and pose is the pinned one", () => {
