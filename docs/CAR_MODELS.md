@@ -222,12 +222,11 @@ see it; each axle's shock shafts slide into the frame's shock bodies, so the pai
   split on their low diagonal once the ends are bowed.
 - **Folding seats:** under a sunk roof the seats, the bench and the wheel fold down onto their feet (`CarCabin.foldSeats`), each as far
   as keeps it under the roof as drawn: sunk with the roof's mass, or flattened by a belly (`imprintLow`). A roof that never sank costs nothing.
-- **Side and rear glass under a sunk roof:** a tempered pane bursts at 3 cm (`GLASS_TEMPERED`) of its frame's distortion, or once a load has brought
-  the roof's skin 3 cm down past the pane's top edge (`paneHeader`, `DeformState.roofPast`: a side pane's edge against the crown's crush, a side or
-  rear pane's against the belly's imprint plane). The frame's distortion alone missed the imprint, which cuts the skin and moves no cage corner: a
-  wagon's rear pane stood 25 cm over a roof another wagon had pressed flat, a sedan's side panes 8-10 cm. With no imprint the roof's rear edge goes down
-  with the rear pane: at the deepest crush (0.45 m, a 2 m drop onto the roof) the sedan's pane edge has come 3 cm up out of the roof's and holds.
-  A pane in a swung or torn door or gate is out of the frame. The laminated windshield cracks and holds.
+- **Side glass under a sunk roof:** a tempered pane bursts at 3 cm (`GLASS_TEMPERED`) of its frame's distortion; a side pane also once a load has
+  brought the roof's skin 3 cm down past the pane's top edge, sunk or cut flat by a belly's imprint (`paneHeader`, `DeformState.roofPast`): by its
+  frame alone a sedan's stood 8-10 cm over a roof another sedan had pressed flat. A pane in a swung or torn door is out of the frame. The rear glass
+  goes by its frame alone, though a belly's imprint can leave it over the roof (up to 25 cm on a wagon): it is a panel of the cage, and a stack whose
+  rear panes burst this way settled 1-2 cm deeper and three times less repeatably (hatchback column). The laminated windshield cracks and holds.
 - **Crush:** the cabin shell squeezes with the roof mass (a load's crush too, `CarCabin.squeezeUnderRoof`), so its dash never stands
   through a crushed roof. The bay rides the engine masses with its front no further out than the front bumper's masses (the
   nose); each crash bar rides its bumper's, its face on the bumper's seat. Neither rides its masses sideways past the wheels'
