@@ -773,10 +773,11 @@ export abstract class CarCore {
 
   /** `p`, a bumper back at its seat: its cover follows from there. */
   private seatCover(p: DetachPart): void {
-    p.object.updateMatrix();
     const i = p === this.bumperParts[0] ? 0 : 1;
+    p.object.updateMatrix();
     this.coverPoses[i].copy(p.object.matrix);
     this.coverHangs[i].copy(p.object.matrix);
+    this.coverSkins[i] = -1;
   }
 
   /** `p`, a bumper back at its seat (`resetVisual`): its cover as built. */
@@ -792,6 +793,7 @@ export abstract class CarCore {
     (pos.array as Float32Array).set(rest);
     pos.needsUpdate = true;
     geo.boundingBox = null;
+    geo.boundingSphere = null;
     if (normals) this.paintNormals(geo, normals);
     else computeNormalsFast(geo);
   }
@@ -817,7 +819,7 @@ export abstract class CarCore {
     g.add(mesh);
     if (!front) g.add(this.partSeats[PART_KIND.tailTrim]!);
     g.position.set(0, spec.seat.y, front ? spec.seat.z : -spec.seat.z);
-    mesh.geometry.computeBoundingBox();
+    keepRestBox(mesh.geometry);
     this.bumperBoxes.push(new THREE.Box3().copy(mesh.geometry.boundingBox ?? new THREE.Box3()).translate(g.position));
     this.bumperMaterials.push(bumperMaterialId(spec.trim));
     if (front) {

@@ -179,6 +179,9 @@ export function rideCover(geometry: THREE.BufferGeometry, ride: CoverRide, skin:
     arr[v + 2] = e[2]! * x + e[6]! * y + e[10]! * z + e[14]!;
   }
   geometry.getAttribute("position").needsUpdate = true;
+  // A torn bumper is measured by its box (`boxShape`): the rest one would have it fly as eight empty corners.
+  geometry.boundingBox = null;
+  geometry.boundingSphere = null;
   computeNormalsFast(geometry);
   const s = face < 0 ? -1 : 1;
   let reach = -Infinity;

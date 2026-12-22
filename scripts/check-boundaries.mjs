@@ -131,7 +131,7 @@ const HOT = {
   "src/game/present/ragdoll-prop-reach.ts": ["tend", "watch"],
   "src/game/vehicle/tyre-carried.ts": ["admitCarried", "sameAdmission", "noteAdmission", "admitWheel", "findCaps", "capAtRest", "carryLift", "poseWithin", "recarry", "lowerToCap", "listMoved", "forgetTouched"],
   "src/game/vehicle/paint-scrapes.ts": ["scrape", "slice", "commit", "runsOn", "append", "mergeNearest", "gap", "mergeInto", "newestSeverity"],
-  "src/game/vehicle/car-parts.ts": ["standBar", "syncAttachedParts", "advanceFlap", "poseParts", "settleParts", "poseOwed", "followGlass", "paneFramed", "evaluateBreakage", "stepLooseParts", "freeObjects", "partsOffRest"],
+  "src/game/vehicle/car-parts.ts": ["standBar", "placeBar", "syncAttachedParts", "advanceFlap", "poseParts", "settleParts", "poseOwed", "followGlass", "paneFramed", "evaluateBreakage", "stepLooseParts", "freeObjects", "partsOffRest"],
   "src/game/vehicle/buffer-store.ts": ["storeFloat", "storeMatrix"],
   "src/game/vehicle/wheel-batch.ts": ["begin", "add", "end"],
   "src/game/vehicle/interior.ts": ["foldSeats", "roofDrop"],

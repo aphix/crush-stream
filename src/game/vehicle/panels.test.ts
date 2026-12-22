@@ -438,3 +438,30 @@ describe("given a sedan's hood shut on its fenders", () => {
     expect(Math.max(...rim.map((v) => dented.get(v)! - built.get(v)!)), "how much further off the skin the rim stands (m)").toBeLessThanOrEqual(RIM_PARTS_M);
   });
 });
+
+/** How far (m) a blend between two frames draws a sunk vertex from where it was put. */
+const BLENDED_M = 0.001;
+
+describe("given a sedan with a dented nose whose skin is drawn part way between two frames", () => {
+  it("when its hood swings open, then the skin that was sunk under the hood is back where the dent left it", () => {
+    const car = probe();
+    runWall(10, 0.4, "front", { car });
+    car.flushDeferredSkin();
+    car.updateSkin();
+    const [sink, ties, skin] = [car["sink"], car["ties"], positions(car.body)];
+    const sunk = Float32Array.from(skin);
+    sink.raise();
+    const dented = Float32Array.from(skin);
+    sink.lay(false);
+    const others = new Set(ties.rows.slice(1).flatMap((rows) => [...rows.hidden]));
+    const under = [...ties.rows[0]!.hidden].filter((at) => !others.has(at) && [0, 1, 2].some((k) => sunk[at + k] !== dented[at + k]));
+    expect(under.length, "the control: places sunk under the hood alone").toBeGreaterThan(0);
+    for (const at of under) skin[at] = skin[at]! + BLENDED_M;
+    const hood = car.part("hood");
+    hood.swing!.theta = 0.6;
+    hood.swing!.latched = false;
+    car["posePart"](hood);
+    car.updateSkin();
+    for (const at of under) for (let k = 0; k < 3; k++) expect(skin[at + k], `skin number ${at + k} under the open hood (m)`).toBe(dented[at + k]);
+  });
+});

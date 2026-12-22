@@ -4,6 +4,8 @@ import type { PanelTies, RimRide, SinkRows } from "./panel-ties.ts";
 
 /** A lid or door swung further than this (rad) stands open: the skin under it is seen. */
 const STANDS_OPEN = 0.05;
+/** A point this little (m) short of its gap stands as it was built, to rounding: it sinks nothing. */
+const AS_BUILT_M = 1e-5;
 /** The furthest (m) a vertex is sunk. A point that stands further before its panel's face is not under it any more: it sinks nothing. */
 const DEEPEST_M = 0.04;
 /** A panel's face turned from a vertex's way in past this (cosine) has folded over and says nothing of what is under it. */
@@ -73,28 +75,28 @@ export class SkinSink {
     if (WORK.home.length < skin.array.length) WORK.home = new Float32Array(skin.array.length);
   }
 
-  /** The skin itself back where it was sunk; a vertex written since stands as written. */
+  /** The skin itself back where it was sunk, whatever a blend between two frames drew over it since (`PoseBlend`): called before anything else writes that skin. */
   raise(): void {
     if (!this.laid) return;
     this.laid = false;
     const skin = this.skin.array as Float32Array;
-    const { at, own, sunk } = this;
+    const { at, own } = this;
     for (let i = 0, r = 0; i < this.count; i++, r += 3) {
       const o = at[i]!;
-      if (skin[o] !== sunk[r] || skin[o + 1] !== sunk[r + 1] || skin[o + 2] !== sunk[r + 2]) continue;
       skin[o] = own[r]!;
       skin[o + 1] = own[r + 1]!;
       skin[o + 2] = own[r + 2]!;
     }
   }
 
-  /** The finished skin sunk under the panels as they stand now: found again only when the skin or a panel moved. */
-  lay(): void {
+  /** The finished skin sunk under the panels as they stand now: found again only when the skin or a panel moved. `waits`: a new skin is owed and not written yet, so one with nothing sunk is left as it is. */
+  lay(waits: boolean): void {
     this.raise();
     const moved = this.readPoses();
+    const found = (!moved && this.version === this.skin.version) || (waits && this.count === 0);
     const skin = this.skin.array as Float32Array;
     this.laid = true;
-    if (!moved && this.version === this.skin.version) {
+    if (found) {
       const { at, sunk } = this;
       for (let i = 0, r = 0; i < this.count; i++, r += 3) {
         const o = at[i]!;
@@ -191,7 +193,7 @@ export class SkinSink {
       const under = (ax - e[0]! * x - e[4]! * y - e[8]! * z - e[12]!) * nx + (ay - e[1]! * x - e[5]! * y - e[9]! * z - e[13]!) * ny + (az - e[2]! * x - e[6]! * y - e[10]! * z - e[14]!) * nz;
       // Short of its gap by this much, times the face's length of normal.
       const short = gap[h]! * long - under;
-      if (short <= 0 || short > DEEPEST_M * long) continue;
+      if (short <= AS_BUILT_M * long || short > DEEPEST_M * long) continue;
       for (let q = r; q < r + 3; q++) {
         const place = corners[q]!;
         if (place < 0) continue;

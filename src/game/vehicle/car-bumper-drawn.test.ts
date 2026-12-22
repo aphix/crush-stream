@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { runWall } from "../contact/crash-scenarios.test-util.ts";
+import { newWorld, stepWorld } from "../engine/world-step.ts";
+import { QUIET_HZ } from "../kernel/constants.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { coverOf, coverReading, hiddenOf, trianglesOf } from "./bumper-cover.test-util.ts";
 import { BUMPER_COVERS } from "./bumper-covers.ts";
@@ -8,6 +10,7 @@ import { fitCover } from "./bumper-fit.test-util.ts";
 import { makeBumperShell } from "./car-bumper-shell.ts";
 import { makeBumperGeometry } from "./car-mesh.ts";
 import { DeformableCar } from "./car.ts";
+import { lowest, RESTS } from "./loose-step.test-util.ts";
 import { paint } from "./test-support.ts";
 import { CAR_STYLE_IDS, CAR_STYLES } from "./car-variants.ts";
 
@@ -28,6 +31,11 @@ const DENTED_CM2 = 5;
  * it stays before the cover. With nothing sunk the same hits read 97 (the sedan's front, now under `DENTED_CM2`), 47, 60 and 753.
  */
 const ARCH_CORNER_CM2: Record<string, number> = { "hatchback front": 15, "monster rear": 15, "wagon front": 25 };
+/** A torn bumper is dropped this far (m) beside its car and left this long (s). */
+const DROP_X = 6;
+const DROP_S = 4;
+/** Frames a wreck is driven with its dents as they were. */
+const DRIVEN_FRAMES = 10;
 /** The baked file's unit: tenths of a millimetre. */
 const UNITS = 1e4;
 
@@ -120,4 +128,66 @@ describe("given a car whose bumper a light hit pushed in 5 cm", () => {
       expect(read.skin, `${id} ${end}: cm² of cover under the skin at ${(crush * 100).toFixed(1)} cm of crush, seen from ${read.view} at ${read.at}`).toBeLessThanOrEqual(most);
     });
   }
+});
+
+/** Every vertex `object` draws, in the world. */
+function drawnPoints(object: THREE.Object3D): THREE.Vector3[] {
+  object.updateMatrixWorld(true);
+  const out: THREE.Vector3[] = [];
+  object.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    const pos = (o.geometry as THREE.BufferGeometry).getAttribute("position");
+    for (let v = 0; v < pos.count; v++) out.push(new THREE.Vector3().fromBufferAttribute(pos, v).applyMatrix4(o.matrixWorld));
+  });
+  return out;
+}
+
+describe("given a bumper torn off a car a light hit pushed in 5 cm there", () => {
+  for (const [id, front] of ENDS) {
+    const end = front ? "front" : "rear";
+    it(`when the ${id}'s dented ${end} bumper is torn off and dropped, then it flies as its drawn shell, not its box, and comes to rest with a drawn point on the road`, () => {
+      const { car, crush } = dentedCar(id, front);
+      expect(crush, "the control: the hit pushed the bumper in").toBeGreaterThanOrEqual(DENT_M);
+      const part = car["bumperParts"][front ? 0 : 1];
+      expect(part.detached, "the control: the hit left the bumper on").toBe(false);
+      car["detachPart"](part, 0, new THREE.Vector3());
+      const { shape, object } = part;
+      expect(shape.box, `${id} ${end}: flies as its box`).toBe(false);
+      const drawn = drawnPoints(object).map((p) => object.worldToLocal(p));
+      for (let k = 0; k < shape.count; k++) {
+        const at = new THREE.Vector3().fromArray(shape.points, k * 3).add(shape.centre);
+        // A point beside the middle plane is moved onto it (`pairLone`), a centimetre at most.
+        const off = Math.min(...drawn.map((p) => (at.x === 0 ? Math.hypot(p.y - at.y, p.z - at.z) + Math.max(0, Math.abs(p.x) - RESTS) : p.distanceTo(at))));
+        expect(off, `${id} ${end}: contact point ${k} at ${at.toArray().map((v) => v.toFixed(3)).join(", ")} (m) from the nearest drawn one`).toBeLessThan(1e-4);
+      }
+      object.position.set(car.group.position.x + DROP_X, 1, car.group.position.z);
+      part.velocity.set(0, 0, 0);
+      const world = newWorld([car]);
+      for (let t = 0; t < DROP_S; t += 1 / QUIET_HZ) stepWorld(world, 1 / QUIET_HZ);
+      const low = Math.min(...drawnPoints(object).map((p) => p.y));
+      expect(Math.abs(lowest(part)), `${id} ${end}: its lowest contact point over the road (m)`).toBeLessThanOrEqual(RESTS);
+      expect(low, `${id} ${end}: its lowest drawn point hovers over the road (m)`).toBeLessThanOrEqual(RESTS);
+    });
+  }
+});
+
+describe("given a police car whose nose a light hit pushed in 5 cm", () => {
+  it(`when it is driven ${DRIVEN_FRAMES} frames with its dents as they were, then its front cover is laid no more; when its skin is written again, then it is laid once`, () => {
+    const { car } = dentedCar("police", true);
+    car.updateSkin();
+    const part = car["bumperParts"][0];
+    const cover = car["bumperMeshes"][0]!.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const [laid, posed] = [cover.version, car.partWrites];
+    for (let frame = 0; frame < DRIVEN_FRAMES; frame++) {
+      car.group.position.x += 0.3;
+      car.group.updateMatrixWorld(true);
+      car["posePart"](part);
+    }
+    expect(car.partWrites - posed, "the control: the bumper was posed on every frame").toBe(DRIVEN_FRAMES);
+    expect(cover.version - laid, "covers laid while the dents stood still").toBe(0);
+    car.body.geometry.getAttribute("position").needsUpdate = true;
+    car["posePart"](part);
+    car["posePart"](part);
+    expect(cover.version - laid, "writes of the cover after the skin's (the cover, and the push bar on it if its face moved)").toBe(1);
+  });
 });

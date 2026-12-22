@@ -47,7 +47,7 @@ export function skinTurned(car: DeformableCar): { turned: number; deep: number; 
   const sunk = Float32Array.from(drawn);
   sink.raise();
   const own = Float32Array.from(drawn);
-  sink.lay();
+  sink.lay(false);
   const index = car.body.geometry.getIndex()!.array;
   const corner = (from: Float32Array, v: number): THREE.Vector3 => new THREE.Vector3().fromArray(from, v * 3);
   const worst = { turned: 0, deep: 0, at: "", read: 0 };

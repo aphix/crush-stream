@@ -287,6 +287,7 @@ export class DeformableCar extends CarParts {
     // Before the rest restores below: a dent's saved copy may be a crumpled skin the rest restore then overwrites.
     for (const p of this.parts) if (!keepTorn || !p.detached) clearDents(p.dent);
     this.unfoldBar(keepTorn);
+    this.sink.raise();
     this.deform.restoreRest(this.body.geometry, this.drawnRest("body"));
     this.skinRewritten();
     this.restoreRest(this.hood.geometry, this.hoodRest, this.drawnRest("hood"));
@@ -776,7 +777,7 @@ export class DeformableCar extends CarParts {
     if (!this.panelsFollow) return;
     const skin = this.body.geometry.getAttribute("position") as THREE.BufferAttribute;
     const laidOn = skin.version;
-    this.sink.lay();
+    this.sink.lay(this.deform.skinDeferred && this.deform.skinOwed);
     // The sinking alone moved the version on: the covers lie on the skin itself, which is the same.
     for (let i = 0; i < 2; i++) if (this.coverSkins[i] === laidOn) this.coverSkins[i] = skin.version;
   }
@@ -784,11 +785,12 @@ export class DeformableCar extends CarParts {
   /** LoD catch-up once the camera has moved: write a deferred dent before this car is drawn. */
   flushDeferredSkin(): void {
     this.deform.skinDeferred = false;
-    if (!this.deform.flushSkin(this.body.geometry)) {
+    if (!this.deform.skinOwed) {
       this.settleHold();
       return;
     }
     this.sink.raise();
+    this.deform.flushSkin(this.body.geometry);
     this.poseLamps();
     this.fitInterior();
     if (this.panelsFollow) {
@@ -826,7 +828,7 @@ export class DeformableCar extends CarParts {
 
   /** Lays on the meshes the lifts their holds noted, and finds them again where a wheel's move they let pass is over `holdDrift` now (a paused game's camera came near), unless no camera sees the car: before it is drawn. */
   settleHold(): void {
-    if (this.holdDeferred) return;
+    if (this.holdDeferred || !this.holdOwed) return;
     this.sink.raise();
     if (this.holdIgnored > this.holdDrift) this.holdSkinOffTyres(false);
     this.layOwedHold();
@@ -1129,11 +1131,12 @@ export class DeformableCar extends CarParts {
     return k === 1 && !this.hoodOff() ? (this.hoodTyres?.unheldSerial() ?? -1) : -1;
   }
 
-  /** The meshes the crush skin writes (`updateSkin`): the body, the lids, the door skins, the light bar and the skinned panes. */
+  /** The meshes the crush skin writes (`updateSkin`): the body, the lids, the door skins, the light bar, the skinned panes and the bumpers, whose covers ride the body's (`rideCover`). */
   skinGeometries(): THREE.BufferGeometry[] {
     const geometries = [this.body.geometry, this.hood.geometry, this.trunk.geometry, this.doorMeshL.geometry, this.doorMeshR.geometry];
     if (this.lightBar) geometries.push(this.lightBar.geometry);
     for (const pane of this.glassPanes) if (pane.skin) geometries.push(pane.mesh.geometry);
+    for (const mesh of this.bumperMeshes) geometries.push(mesh.geometry);
     return geometries;
   }
 
@@ -1260,6 +1263,7 @@ export class DeformableCar extends CarParts {
   drawNetSkin(): void {
     this.skinWait = 0;
     const owed = this.deform.skinOwed;
+    this.sink.raise();
     if (owed) this.deform.flushSent(this.body.geometry);
     this.updateSkin(owed);
     this.rideMoved(true);
@@ -1275,8 +1279,8 @@ export class DeformableCar extends CarParts {
       this.drawNetSkin();
       return;
     }
-    this.deform.flushSent(this.body.geometry);
     this.sink.raise();
+    this.deform.flushSent(this.body.geometry);
     this.skinRewritten();
     this.poseLamps();
     this.fitInterior();
