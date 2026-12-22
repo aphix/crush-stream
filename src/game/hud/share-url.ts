@@ -7,7 +7,7 @@
 
 import { AI_DIFFICULTIES, AI_EVERY_SLICE } from "../ai/constants.ts";
 import { INITIAL_HUD, KNOB_RANGES } from "./hud-store.ts";
-import { DEFAULT_RACE_OPTIONS, DRIVER_CARS, MAX_LAPS, RACE_MODES, TIMES_OF_DAY, type RaceOptions } from "../match/types.ts";
+import { courseLaps, DEFAULT_RACE_OPTIONS, DRIVER_CARS, MAX_LAPS, RACE_MODES, TIMES_OF_DAY, type RaceOptions } from "../match/types.ts";
 import { NET_TX } from "../net/net-ports.ts";
 import { KNOB_DEFAULTS, KNOBS, type KnobId } from "./knobs.ts";
 import { FX_TIERS } from "../present/engine-post.ts";
@@ -196,13 +196,19 @@ const FIELDS = { ...BASE_FIELDS, ...CAMERA_FIELDS };
 export type ShareState = { [K in keyof typeof FIELDS]: (typeof FIELDS)[K]["def"] };
 const KEYS = Object.keys(FIELDS) as (keyof ShareState)[];
 
+/** What a missing `k` means in state `s`: a race's laps are its course's own (`courseLaps`), everything else one value. */
+function defaultOf(k: keyof ShareState, s: Partial<ShareState>): unknown {
+  return k === "laps" && s.scene === "race" ? courseLaps(s.track!) : FIELDS[k].def;
+}
+
 /** The fragment (no leading `#`) for `s`: only what differs from the defaults, "" when nothing does. */
 export function encodeShare(s: ShareState): string {
   const out: string[] = [];
   for (const k of KEYS) {
     const f = FIELDS[k] as Field<unknown>;
     const v = s[k];
-    if (v === f.def || (v !== null && f.def !== null && f.fmt(v) === f.fmt(f.def))) continue;
+    const def = defaultOf(k, s);
+    if (v === def || (v !== null && def !== null && f.fmt(v) === f.fmt(def))) continue;
     out.push(`${k}=${f.fmt(v)}`);
   }
   return out.join("&");
@@ -212,10 +218,11 @@ export function encodeShare(s: ShareState): string {
 export function decodeShare(fragment: string): ShareState {
   const p = new URLSearchParams(fragment.replace(/^#/, ""));
   const out: Record<string, unknown> = {};
+  // In `FIELDS`' order: `scene` and `track` are read before the laps that depend on them.
   for (const k of KEYS) {
     const raw = p.get(k);
     const parsed = raw === null ? undefined : FIELDS[k].parse(raw);
-    out[k] = parsed === undefined ? FIELDS[k].def : parsed;
+    out[k] = parsed === undefined ? defaultOf(k, out) : parsed;
   }
   const s = out as ShareState;
   // A link that names a room joins the host's scene: a single-player scene beside it is dropped.
