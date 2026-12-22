@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { SeatTable } from "../scenes/seat-table.ts";
 import { MSG } from "./codec.ts";
-import { packSeats, readSeats, SEATS_NOTICE } from "./seats-codec.ts";
+import { answeredAct, packSeats, readSeats, SEATS_NOTICE } from "./seats-codec.ts";
 import { SeatsOutbox } from "./seats-link.ts";
 
 /** The host's table: the host in car 0's driver seat, a guest beside him, a second guest in the rear, a third alone in his own car. */
@@ -23,11 +23,11 @@ function triples(table: SeatTable): number[] {
 }
 
 describe("given the host's table of who sits where", () => {
-  it("when it is packed, then the message is the type byte 17, the count, three bytes a seated actor (actor, car, seat) and the notice byte", () => {
+  it("when it is packed, then the message is the type byte 17, the count, three bytes a seated actor (actor, car, seat), the notice byte and two for the act it answers", () => {
     const data = packSeats(tableOfFour(), SEATS_NOTICE.none);
-    expect(data.length, "2 + 3 x 4 + 1 bytes").toBe(15);
+    expect(data.length, "2 + 3 x 4 + 3 bytes").toBe(17);
     expect(MSG.seats, "its id").toBe(17);
-    expect(firstMismatch(Array.from(data), [17, 4, 0, 0, 0, 1, 0, 1, 2, 0, 3, 3, 3, 0, 0]), "the layout").toBeUndefined();
+    expect(firstMismatch(Array.from(data), [17, 4, 0, 0, 0, 1, 0, 1, 2, 0, 3, 3, 3, 0, 0, 0, 0]), "the layout").toBeUndefined();
   });
 
   it("when a peer reads it, then it holds the same table", () => {
@@ -47,6 +47,14 @@ describe("given the host's table of who sits where", () => {
     expect(readSeats(packSeats(table, SEATS_NOTICE.doorBlocked), heard)).toBe(SEATS_NOTICE.doorBlocked);
   });
 
+  it("when it answers a guest's act, then he reads that it was carried out and the act's number, one past a byte too", () => {
+    for (const act of [0, 7, 0x1234, 0xffff]) {
+      const data = packSeats(tableOfFour(), SEATS_NOTICE.granted, act);
+      expect(readSeats(data, new SeatTable()), "the notice").toBe(SEATS_NOTICE.granted);
+      expect(answeredAct(data), "the act's number").toBe(act);
+    }
+  });
+
   const malformed: readonly { it: string; edit: (data: Uint8Array) => Uint8Array }[] = [
     { it: "when it is cut short, then it is refused", edit: (data) => data.slice(0, data.length - 2) },
     { it: "when it is another message's type, then it is refused", edit: (data) => Uint8Array.of(MSG.roster, ...data.slice(1)) },
@@ -55,7 +63,7 @@ describe("given the host's table of who sits where", () => {
     { it: "when it names a seat past a car's four, then it is refused", edit: (data) => Uint8Array.of(...data.slice(0, 4), 4, ...data.slice(5)) },
     { it: "when it seats two actors in one seat, then it is refused", edit: (data) => Uint8Array.of(...data.slice(0, 5), 1, 0, 0, ...data.slice(8)) },
     { it: "when it seats one actor twice, then it is refused", edit: (data) => Uint8Array.of(...data.slice(0, 5), 0, 3, 2, ...data.slice(8)) },
-    { it: "when its notice is one this build does not know, then it is refused", edit: (data) => Uint8Array.of(...data.slice(0, data.length - 1), 9) },
+    { it: "when its notice is one this build does not know, then it is refused", edit: (data) => Uint8Array.of(...data.slice(0, data.length - 3), 9, 0, 0) },
   ];
   for (const bad of malformed) {
     it(bad.it, () => {

@@ -155,8 +155,8 @@ export interface NetGame {
   hearAct(actor: number, act: Act): number;
   /** The seat table this machine holds (the host's own, or a guest's copy of it), null outside the open world. */
   seatTable(): SeatTable | null;
-  /** Client: the host's `MSG.seats` was read into the table; `notice` is its refusal byte (0 for none). */
-  seatsHeard(notice: number): void;
+  /** Client: the host's `MSG.seats` was read into the table and answers this guest's get-in or get-out numbered `act` with `notice` (`SEATS_NOTICE`). */
+  seatsHeard(notice: number, act: number): void;
   /** The car this browser's player drives: his own, or the one he took on foot. */
   drivenCar(): number;
   readonly seat: DriverSeat;

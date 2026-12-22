@@ -86,7 +86,7 @@ const HOT = {
   "src/game/present/ragdoll-props.ts": ["hold", "rests", "middle", "centre"],
   "src/game/present/hand-items.ts": ["betweenPalms", "pose", "poseCarried", "showCarried", "update", "place"],
   "src/game/engine/onfoot-camera.ts": ["aim", "drawBack"],
-  "src/game/engine/engine-onfoot-ride.ts": ["reach", "settle", "follow"],
+  "src/game/engine/engine-onfoot-ride.ts": ["reach", "settle", "lateOut", "follow"],
   "src/game/engine/engine-openworld-seats.ts": ["frame", "seatRoster", "pick", "mayEnter", "exitSideOf", "myExitSide"],
   "src/game/engine/engine-openworld-door-swings.ts": ["frame", "shouldShut"],
   "src/game/engine/onfoot-doors.ts": ["doorAt", "gapToDoor", "exitSide", "doorBlocked"],

@@ -245,7 +245,7 @@ export class CrashEngine extends EngineGarage {
     crowdLink: () => this.crowdLink(),
     hearAct: (actor, act) => (this.loads.hear(actor, act) ? 0 : this.acts.hear(actor, act)),
     seatTable: () => (this.showOpenWorld ? this.desk.table : null),
-    seatsHeard: (notice) => this.desk.heardNotice(notice),
+    seatsHeard: (notice, act) => this.desk.heardAnswer(notice, act),
     drivenCar: () => this.drivenCar(),
     seat: this.seat,
   });
@@ -564,6 +564,7 @@ export class CrashEngine extends EngineGarage {
       gas: () => this.seat.intent.gas,
       now: () => performance.now() / 1000,
       sendAct: (kind, arg, eye, dir) => this.net.sendAct(kind, arg, eye, dir),
+      lastAct: () => this.net.lastAct,
     });
     this.acts = new OpenWorldActs(
       {
