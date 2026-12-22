@@ -67,7 +67,8 @@ the `available` of `OnFootHost`). He gets back into his own car only: the one he
 and never a walker. The walker itself rides no message, no snapshot or keyframe carries a dummy or a door, and the race recorder and the
 reel keep recording the car's inputs as today. The dummies' world is per browser; `ragdolls.update`'s `authority` still gates only the glass. The law's arrest of him on foot (below) is the host's decision for every player on foot, its own or a guest's: the host's chase and arrest of a player reach every peer as events of the crowd's log, and the arrested player's own machine leads him through custody.
 
-A scene reset (the HUD's reset, a scene change, a race starting, a loop reset) empties the dummy world and puts him back in the seat; the loop's own
+In the open world the HUD's reset is R's: he is back in his car, repaired, on the road nearest to him (`resetIntoCar`, on foot and at the wheel alike), and does nothing while he climbs in or out, is in custody, rides as a passenger, or stands on foot with another player at the wheel of his car.
+A scene reset (the HUD's reset elsewhere, a scene change, a race starting, a loop reset) empties the dummy world and puts him back in the seat; the loop's own
 reset waits while he is out. A race that takes his car from him (he is put to spectating, his car is put away) ends the trip where it stands.
 
 **His world.** He lives in this browser's dummies' Rapier world, never the worker's: starting him begins the run again there (a worker holding the

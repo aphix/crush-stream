@@ -195,7 +195,7 @@ export class OpenWorldSeats {
     if (actor >= 0) this.table.leave(actor);
   }
 
-  /** Actor `actor`'s reset (R): he sits at the wheel of the car he last drove if it is free, else of his own; the car to put back at its spawn, -1 for none. */
+  /** Actor `actor`'s reset (R): he sits at the wheel of the car he last drove if it is free, else of his own; the car to put back, -1 for none (he is a passenger, or another player has that wheel). */
   respawned(actor: number): number {
     const seated = this.table.carOf(actor);
     if (seated >= 0) return this.table.seatOf(actor) === SEAT_DRIVER ? seated : NO_CAR;
@@ -213,6 +213,13 @@ export class OpenWorldSeats {
   /** This machine's player's reset (R): the host and solo seat him at the wheel of his car again; a guest asks the host by his reset request, so nothing here. */
   respawnMine(): number {
     return this.ports.guest() ? NO_CAR : this.respawned(this.ports.self());
+  }
+
+  /** This machine's player picked another car for his own: he sits at its wheel, out of any other seat (left where he sits when another player has that wheel); the car he drives, -1 for none. Host and solo. */
+  takeOwn(): number {
+    const self = this.ports.self();
+    if (this.table.sit(self, self, SEAT_DRIVER)) this.lastDriven[self] = self;
+    return this.respawned(self);
   }
 
   /** This machine's player asks to get in car `car`: carried out here by the host and solo, sent to the host by a guest. */

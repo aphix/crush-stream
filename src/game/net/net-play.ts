@@ -346,7 +346,7 @@ export class NetPlay extends NetPlayClient {
     return kind === "survival" ? (race?.courseId ?? "") : "";
   }
 
-  /** Host, lobby: every car back at its spawn and repaired, every prop and piece of debris back (replicated to the guests through `clearGen`). */
+  /** Host, lobby: every car back at its spawn and repaired, every prop and piece of debris back (replicated to the guests through `clearGen`); in the open world the players' cars only. */
   resetScene(): void {
     if (this.role === "host" && this.lobbyOn) this.game.resetLobbyScene();
   }

@@ -21,6 +21,8 @@ export interface OnFootDesk {
   takeNotice(): number;
   /** His reset (R) seats him at the wheel of his car again; the car, -1 for none. */
   respawnMine(): number;
+  /** He is seated at the wheel of his own car, the one he picks; the car he drives, -1 for none. */
+  takeOwn(): number;
   /** His trip ended (a reset, a failed climb): the door he swung is let go. */
   tripEnded(): void;
 }

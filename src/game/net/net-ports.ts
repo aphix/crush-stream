@@ -115,9 +115,9 @@ export interface NetGame {
   /** Host: derby mode with a field of at least `field` cars parked and no match (a public lobby), or a fresh match. */
   derbyLobby(field: number): void;
   startDerby(field: number): void;
-  /** Host, lobby: car `i` put back at a Havana spawn, repaired and upright (a new peer's car included). */
+  /** Host, lobby: car `i` put back at a Havana spawn, repaired and upright (a new peer's car included); in the open world a seated peer's on the road nearest to him. */
   resetLobbyCar(i: number): void;
-  /** Host, lobby: the whole scene reset (props, debris, every car back at its spawn, repaired). */
+  /** Host, lobby: the whole scene reset (props, debris, every car back at its spawn, repaired); in the open world the players' cars only, each near where it is. */
   resetLobbyScene(): void;
   /** Client: car `i` vaporizes (the local smoke burst) or comes back, as the host's flag says (fleet disc edge). */
   setVaporized(i: number, on: boolean): void;

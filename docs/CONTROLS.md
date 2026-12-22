@@ -105,7 +105,7 @@ Dummies, knockable props and the High jump's boxes are hooked too: a cable with 
 | Action | Keyboard | Controller | Touch |
 |---|---|---|---|
 | Pause menu | Esc | Start / Back | Pause |
-| Respawn | R | D-pad ↓ | Respawn |
+| Respawn (open world: your car, repaired and at rest on the road nearest to where you are, on foot or at the wheel; the city, its clock, people and other cars run on; the same for a room's guest. A passenger's does nothing) | R | D-pad ↓ | Respawn |
 | Previous / next car while spectating (the entry after the last car is **Auto**: the director picks the car, switching after every 3 camera shots or once nothing has happened to the car for 4 s and something may happen to another; the Standings' Auto row is the same pick) | Q / E | LB / RB | ‹ / › on the Spectating bar |
 | Open world, at the wheel or with the Auto camera up (View steps to it after the hood view): previous / next person, foot cop or driver (a resident at a wheel, a patrol car, the ambulance when it is out) as when spectating a race: nearest outward from the one on screen, Q undoes E. With Auto off the first press brings the camera up on that subject and keeps it there (no cuts of its own) until the next press, View or the subject going; View then puts the camera back on his car in the view he had before the press. In a room the other players' cars come first. A mouse drag or mouse look (;) turns the view round the subject, the same for every kind of subject. With Auto on the camera keeps its subject for 30 s after the last Q / E or turn (the shot picks up from where the view stands 2.5 s after a turn), then Auto cuts on again; the subject going ends the hold at once. The lens eases into each shot | Q / E; mouse drag, ; | LB / RB | |
 | Camera view | V / C / T | B / Circle | View |
@@ -132,7 +132,7 @@ On a touch screen the read-outs are text straight on the view in the top left (p
 | Action | Keyboard | Controller | Touch |
 |---|---|---|---|
 | Pause / play | Space (when not driving) | Start | Play / Pause |
-| Reset / reshuffle | R (when not driving) | | Reset |
+| Reset / reshuffle (in the open world the button does what R does there, and picking another car, the Solver row and Defaults likewise bring only your car; `window.__crush.reset()` is the one that starts the city over) | R (when not driving) | | Reset |
 | Scenes: Fleet, Derby, Race, Survival, Press, Pistons, Doors, Corkscrew, Stack, Range (each pick fades through a brief cel-shaded pulse and black; reduced motion: plain fade; the same key again goes back to the fleet). No scene key is a driving key: W A S D, the arrows, Space, Shift and the camera, car, reset, look and Esc keys never switch a scene, in any seat (`SCENE_KEY_BINDINGS` and `SEAT_KEYS` in `src/game/engine/engine-keys.ts`, `DRIVE_KEYS` in `vehicle/drive-input.ts`; `engine-keys.test.ts` keeps the two sets apart). The keys are physical positions (`KeyboardEvent.code`), so on a non-US layout the labels name the US key | Derby = (equals), Race Z, Survival - (minus), Press [ (left bracket), Pistons I, Doors N, Corkscrew , (comma), Stack / (slash), Range (none) | | scene buttons |
 | Jersey barrier / ramp balls / jump ramps (fleet only; switching the ramps lays the run's seed out again, clear of them) | B / K / . (period) | | wall / balls / ramps buttons |
 | Loop, slow-mo, auto-orbit | L, M, O | | Playback section |

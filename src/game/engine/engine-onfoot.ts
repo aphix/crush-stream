@@ -43,13 +43,13 @@ interface OnFootHost {
   look(): DriverLook;
   /** The scene's solids the camera keeps its line of sight clear of, or null where there are none. */
   sight(): Sight | null;
-  /** The open world's free roam (solo, or a room's lobby): the reset on foot puts him in a fresh car, and his thrown-out driver is his to walk. */
+  /** The open world's free roam (solo, or a room's lobby): the reset puts him in a fresh car near where he is, and his thrown-out driver is his to walk. */
   openWorld(): boolean;
   /** This browser runs the cars (solo, a netplay host): it moves his car and puts its driver back in; a client's are the host's. */
   runsCars(): boolean;
   /** Car `index` fresh on the road nearest (x, z), facing the way nearer `facing` (`RaceField.placeNear`); false where there is no clear spot. */
   freshCarNear(index: number, x: number, z: number, facing: number): boolean;
-  /** The reset a driver has (R): his car back at its spawn, repaired; a client asks the host. */
+  /** His car back at its spawn, repaired; a client asks the host. */
   respawn(): void;
   /** He sits in car `index` now, the one he drives from here: this browser's own car (`RaceDirector.adoptCar`) and the seat's. */
   adopt(index: number): void;
@@ -145,9 +145,11 @@ export class OnFootDirector {
     return this.cam.view;
   }
 
-  /** On foot in the open world the reset control (R, D-pad down, Respawn; a tap or a hold, as at the wheel) is his: back in a fresh car (`resetIntoCar`); not after a ride in another's car. */
+  /** In the open world the reset control (R, D-pad down, Respawn; a tap or a hold) puts him in a fresh car near where he is (`resetIntoCar`), on foot or at the wheel; not in or after a ride in another's car, nor at a guest's wheel (his host does it for him). */
   get resetsToCar(): boolean {
-    return this.flow.phase === "onFoot" && this.host.openWorld() && !this.ride.passenger;
+    if (!this.host.openWorld()) return false;
+    if (this.flow.phase === "onFoot") return !this.ride.passenger;
+    return this.flow.phase === "inCar" && !this.host.guest() && (this.host.desk()?.mySeat() ?? SEAT_DRIVER) <= SEAT_DRIVER;
   }
 
   /** On foot in the open world on any machine, guest or not: where the hook's offer starts. */
@@ -193,15 +195,23 @@ export class OnFootDirector {
   }
 
   /**
-   * The reset on foot in the open world: the trip ends and he is at the wheel of his car, fresh (repaired, at rest) on the road nearest where he stood,
-   * facing the way he faced. Where no road spot is clear, or on a netplay client (the host runs its cars), the reset a driver has puts it back at its spawn.
+   * The reset in the open world: a trip on foot ends, and he is at the wheel of his car, fresh (repaired, at rest) on the road nearest where he stood or drove,
+   * facing the way he faced. Where no road spot is clear, or on a netplay client (the host runs its cars), it goes back to its spawn.
+   * `pickedOwn`: he has just picked his own car anew, so that one is brought to him whatever car he drove.
    */
-  resetIntoCar(): void {
+  resetIntoCar(pickedOwn = false): void {
     const { ragdolls, seat } = this.host;
-    const driven = this.host.desk()?.respawnMine() ?? -1;
+    const desk = this.host.desk();
+    const left = desk?.myCar() ?? -1;
+    const driven = (pickedOwn ? desk?.takeOwn() : desk?.respawnMine()) ?? -1;
+    // Another player has the wheel of every car that is his: there is none to put him in.
+    if (driven < 0 && this.host.runsCars()) return;
     const car = driven >= 0 ? driven : this.flow.car;
-    const out = ragdolls.walkerTorso(_torso);
-    const placed = out && this.host.runsCars() && this.host.freshCarNear(car, _torso.x, _torso.z, ragdolls.walker.facing);
+    if (driven >= 0) this.host.adopt(driven);
+    const body = this.host.cars()[left >= 0 ? left : car]!;
+    const walking = ragdolls.walkerTorso(_torso);
+    const from = walking ? _torso : body.group.position;
+    const placed = this.host.runsCars() && this.host.freshCarNear(car, from.x, from.z, walking ? ragdolls.walker.facing : body.yaw);
     ragdolls.stopWalker();
     this.reset();
     seat.focus(car);

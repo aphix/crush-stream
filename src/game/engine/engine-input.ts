@@ -399,9 +399,10 @@ export abstract class EngineInput extends EngineRigs {
 
   toggleDeformMode(): void {
     this.deformMode = this.deformMode === "shape" ? "lattice" : "shape";
-    for (const car of this.live()) car.deform.setMode(this.deformMode);
+    // A wreck the open world keeps stays on the solver that dented it until it is next put back: the other one would pull its dents out.
+    for (const car of this.live()) if (!this.showOpenWorld || !car.deform.massActive) car.deform.setMode(this.deformMode);
     this.tryUnlockAudio();
-    this.randomizeAndReset();
+    this.restartField();
     this.emitHud();
   }
   setSquash(value: number): void {
@@ -509,13 +510,16 @@ export abstract class EngineInput extends EngineRigs {
     this.emitHud();
   }
 
-  /** The player's car (slot 0; every car in the Stack) becomes the `DRIVER_CARS` entry `id`; the field respawns and the camera follows it. */
+  /** The player's car (slot 0; every car in the Stack) becomes the `DRIVER_CARS` entry `id`; the field respawns and the camera follows it. In the open world it is brought to him instead (`driveThePick`). */
   setPlayerCar(id: string): void {
     const type = DRIVER_CARS.find((c) => c.id === id);
     if (this.net.client || !type) return;
     this.seatPlayerCar(type);
-    this.randomizeAndReset();
-    this.seat.focus(0);
+    if (this.showOpenWorld) this.driveThePick();
+    else {
+      this.randomizeAndReset();
+      this.seat.focus(0);
+    }
     this.emitHud();
   }
 
@@ -527,30 +531,42 @@ export abstract class EngineInput extends EngineRigs {
    * The player's pick from the race setup (the HUD keeps it in localStorage and sends it at boot and
    * on every change): the name on the race standings and netplay seats ("" → "You"), and the car
    * type (`DRIVER_CARS` id; unknown → the first) slot 0 is built as (`driverCarApplies`: a `#` that named a car wins at
-   * boot). A new car re-parks the field with the run's own seed, so the pick never re-rolls a shared link's layout.
+   * boot). A new car re-parks the field with the run's own seed, so the pick never re-rolls a shared link's layout; in the open world it is brought to him,
+   * but for the saved pick at boot, which starts the city with that car on his start seat.
    */
   setDriver(name: string, car: string): void {
     this.race.playerName = cleanName(name) || "You";
+    const boot = this.driverCar === null;
     const applies = driverCarApplies(this.driverCar, car, this.linkNamedCar);
     this.driverCar = car;
     const type = DRIVER_CARS.find((c) => c.id === car) ?? DRIVER_CARS[0]!;
     if (this.net.client || !applies || !this.seatPlayerCar(type)) return;
-    this.pinnedSeed = this.sceneSeed;
-    try {
-      this.randomizeAndReset();
-    } finally {
-      this.pinnedSeed = null;
+    if (this.showOpenWorld && !boot) this.driveThePick();
+    else {
+      this.pinnedSeed = this.sceneSeed;
+      try {
+        this.randomizeAndReset();
+      } finally {
+        this.pinnedSeed = null;
+      }
     }
     this.emitHud();
   }
 
-  /** Slot 0 (in the Stack every slot) is rebuilt as `type`; true when that rebuilt a car. */
+  /** The open world's pick: he is at the wheel of his own car near where he is, unless he is climbing in or out, in custody or another player's passenger (it then waits by where his old one stood). */
+  private driveThePick(): void {
+    if (this.onFoot.resetsToCar) this.onFoot.resetIntoCar(true);
+  }
+
+  /** Slot 0 (in the Stack every slot) is rebuilt as `type`; true when that rebuilt a car. The open world runs on, so there the new body stands on the road by where the old one stood. */
   private seatPlayerCar(type: DriverCar): boolean {
     this.playerCar = type;
     if (this.showStack) return this.retypeCars();
     const old = this.cars[0];
     if (!old || (carClass(old) === type.cls && old.style.id === type.style)) return false;
+    const { x, z } = old.group.position;
     this.rebuildCar(0);
+    if (this.showOpenWorld && !this.race.placeNear(0, x, z, old.yaw)) this.race.resetLobbyCar(0);
     return true;
   }
 
@@ -733,11 +749,12 @@ export abstract class EngineInput extends EngineRigs {
     this.doorRig.side = INITIAL_HUD.doors.side;
     this.view.userFramed = false;
     this.setDerby(false);
-    this.ensureCars(INITIAL_HUD.carCount);
-    this.sandboxCars = this.carCount;
+    // The open world's field is its traffic's.
+    if (!this.showOpenWorld) this.ensureCars(INITIAL_HUD.carCount);
+    this.sandboxCars = INITIAL_HUD.carCount;
     this.followSceneTypes();
     this.tryUnlockAudio();
-    this.randomizeAndReset();
+    this.restartField();
     this.emitHud();
   }
 
@@ -790,11 +807,26 @@ export abstract class EngineInput extends EngineRigs {
     };
   }
 
+  /** The scene from its start, the open world's city and clock included: the page API's (`window.__crush.reset()`, benches and captures). The player's button is `playerReset`. */
   reset(): void {
     if (this.net.client) return;
     this.tryUnlockAudio();
     this.randomizeAndReset();
     this.emitHud();
+  }
+
+  /** The HUD's Reset button: what R does in the open world (his car fresh near where he is, the city and its clock running on), the scene from its start everywhere else. A guest's does nothing. */
+  playerReset(): void {
+    if (this.net.client) return;
+    this.tryUnlockAudio();
+    this.restartField();
+    this.emitHud();
+  }
+
+  /** The field starts over: every car in every scene but the open world, where only the player's car does, as R would. A guest's cars are the host's, whose next snapshot puts them back. */
+  private restartField(): void {
+    if (!this.showOpenWorld || this.net.client) this.randomizeAndReset();
+    else this.requestRespawn();
   }
   /** Mouse look (pointer lock on the canvas): raw movement looks round like a held drag; any loss of the lock pauses a run. */
   protected readonly mouseLook = new MouseLook({

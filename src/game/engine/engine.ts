@@ -63,6 +63,7 @@ import { OnFootDirector } from "./engine-onfoot.ts";
 import { OpenWorldDirector } from "./engine-openworld.ts";
 import { OpenWorldActs } from "./engine-openworld-acts.ts";
 import type { ActorPlace } from "./engine-openworld-law.ts";
+import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
 import { OpenWorldSeats } from "./engine-openworld-seats.ts";
 import { SeatRiders } from "../present/seat-riders.ts";
 import { SeatTable } from "../scenes/seat-table.ts";
@@ -195,8 +196,8 @@ export class CrashEngine extends EngineGarage {
       this.setRace(true, survival, lobby);
       this.emitHud();
     },
-    resetLobbyCar: (i) => this.race.resetLobbyCar(this.resetCarOf(i)),
-    resetLobbyScene: () => this.randomizeAndReset(),
+    resetLobbyCar: (i) => this.resetPeer(i),
+    resetLobbyScene: () => (this.showOpenWorld ? this.resetRoomCars() : this.randomizeAndReset()),
     exitRace: () => {
       if (!this.race.active) return;
       this.setRace(false);
@@ -404,7 +405,7 @@ export class CrashEngine extends EngineGarage {
       guest: () => this.net.client,
       bodyHost: this.bodyHost,
       freshCarNear: (index, x, z, facing) => this.race.placeNear(index, x, z, facing),
-      respawn: () => this.requestRespawn(),
+      respawn: () => this.respawnAtSpawn(),
       adopt: (index) => {
         if (this.race.adoptCar(index)) this.adoptedCar = index;
       },
@@ -801,6 +802,8 @@ export class CrashEngine extends EngineGarage {
     car.spawnFacing(x, z, yaw, 0);
     car.group.position.y = activeGround().heightAt(x, z, 0.5);
     layOnGround(car);
+    // Repaired: a wreck kept on another solver (`toggleDeformMode`) takes the picked one, and `stand` seldom dresses it whole.
+    car.deform.setMode(this.deformMode);
     this.trafficDress.stand(car, colour);
   }
 
@@ -1208,10 +1211,26 @@ export class CrashEngine extends EngineGarage {
     return driver >= 0 || car !== this.drivenCar() ? driver : this.ownCar();
   }
 
-  /** The car a reset of actor `actor` puts back at its spawn: the one he drives in the open world, his own elsewhere. */
-  private resetCarOf(actor: number): number {
-    const car = this.showOpenWorld ? this.desk.respawned(actor) : -1;
-    return car >= 0 ? car : actor;
+  /** Host: guest `actor`'s reset. In the open world he is at the wheel of his car, fresh on the road nearest where he drives or stands on foot; one who has just joined, and any other lobby's: at its spawn. */
+  private resetPeer(actor: number): void {
+    if (!this.showOpenWorld) {
+      this.race.resetLobbyCar(actor);
+      return;
+    }
+    const driving = this.desk.table.seatOf(actor) === SEAT_DRIVER;
+    const afoot = this.openWorld.playerPlace(actor, _actorSpot);
+    const car = this.desk.respawned(actor);
+    // A passenger, or another player has the wheel of every car that is his.
+    if (car < 0) return;
+    const body = this.live()[car]!;
+    const { x, z } = driving ? body.group.position : _actorSpot;
+    if (!(driving || afoot) || !this.race.placeNear(car, x, z, driving ? body.yaw : _actorSpot.heading)) this.race.resetLobbyCar(car);
+  }
+
+  /** The room's Reset scene in the open world: the host's car and every driving guest's fresh near where each is; the city, its clock and its seed run on. */
+  private resetRoomCars(): void {
+    this.playerReset();
+    for (const actor of this.netSeats.keys()) if (this.desk.table.seatOf(actor) === SEAT_DRIVER) this.resetPeer(actor);
   }
 
   /** A civilian's swing fells this player's walker, pushed along (dirX, dirZ). */

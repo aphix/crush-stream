@@ -350,7 +350,7 @@ function PhoneHud({ hud, reset, raceCommand, tapReset, focus }: HudShell) {
         <Button variant="ghost" size="icon" className={cn(ZONE, "pointer-events-auto")} aria-label="Menu" title="Menu" onClick={() => setHomeOpen(true)}>
           <Menu />
         </Button>
-        <Button variant="ghost" size="icon" className={cn(ZONE, "pointer-events-auto", state.fleetView && glow && RESET_GLOW)} aria-label="Reset crash" title="Reset" onClick={() => engine.current?.reset()}>
+        <Button variant="ghost" size="icon" className={cn(ZONE, "pointer-events-auto", state.fleetView && glow && RESET_GLOW)} aria-label="Reset crash" title="Reset" onClick={() => engine.current?.playerReset()}>
           <RotateCcw />
         </Button>
         <Button variant="ghost" size="icon" className={cn(ZONE, "pointer-events-auto", minimal && "hidden")} aria-label={state.playing ? "Pause" : "Play"} title={state.playing ? "Pause" : "Play"} onClick={() => engine.current?.togglePlay()}>
@@ -629,7 +629,7 @@ function Dock(props: HudProps & { raceCommand: (cmd: RaceCommand) => void; setti
         {state.playing ? <Pause /> : <Play className="ml-0.5" />}
       </Button>
       <Button
-        onClick={() => engine.current?.reset()}
+        onClick={() => engine.current?.playerReset()}
         variant="secondary"
         // A race or derby restarts the whole match, so only the sandbox's reset (which does put a wreck right) hints.
         className={cn(BAR_BUTTON, state.fleetView && resetGlow(state) && RESET_GLOW)}

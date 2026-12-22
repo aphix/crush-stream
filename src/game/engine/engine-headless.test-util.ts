@@ -1,6 +1,7 @@
 import type * as THREE from "three";
 import { HudStore } from "../hud/hud-store.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
+import { blankPoint, blankProjection, pointOn, projectPath } from "../world/track.ts";
 import { CrashEngine } from "./engine.ts";
 
 /**
@@ -106,6 +107,20 @@ const FRAME = 1 / FRAME_HZ;
 /** `seconds` of frames at the frame rate, one `advance` each. */
 export function runSeconds(engine: CrashEngine, seconds: number): void {
   for (let i = 0; i < seconds * FRAME_HZ; i++) engine.advance(FRAME, { frameDt: FRAME });
+}
+
+/** The distance (m) from (x, z) to the nearest road's centre line on the race course that is up, and that road's direction there (x, z). */
+export function nearestRoad(engine: CrashEngine, x: number, z: number): { distance: number; tx: number; tz: number } {
+  const out = blankProjection();
+  const at = blankPoint();
+  let best = { distance: Infinity, tx: 0, tz: 1 };
+  for (const path of engine["race"]["track"]!.paths()) {
+    projectPath(path, x, z, -1, out);
+    if (Math.sqrt(out.dist2) >= best.distance) continue;
+    pointOn(path, out.s, at);
+    best = { distance: Math.sqrt(out.dist2), tx: at.tx, tz: at.tz };
+  }
+  return best;
 }
 
 export function pressKey(engine: CrashEngine, code: string): void {

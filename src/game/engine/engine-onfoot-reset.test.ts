@@ -2,9 +2,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { RESET_HOLD } from "../hud/reset-hold.ts";
 import { occluder, inside } from "../present/spectate-cam.ts";
-import { blankPoint, blankProjection, pointOn, projectPath } from "../world/track.ts";
 import { planBlocks } from "../world/openworld/openworld-blocks.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
+import { nearestRoad } from "./engine-headless.test-util.ts";
 import { OnFootRig } from "./engine-onfoot.test-util.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 
@@ -27,20 +27,6 @@ describe("given the real engine on the open world, the player's car on the park'
   // One engine for the file: a second `CrashEngine` in the same process never resolves `ready`.
   let rig: OnFootRig;
   const car = () => rig.cars()[0]!;
-  /** The distance (m) from (x, z) to the nearest road's centre line, and that road's direction there (x, z). */
-  const nearestRoad = (x: number, z: number): { distance: number; tx: number; tz: number } => {
-    const out = blankProjection();
-    const at = blankPoint();
-    let best = { distance: Infinity, tx: 0, tz: 1 };
-    for (const path of rig.engine["race"]["track"]!.paths()) {
-      projectPath(path, x, z, -1, out);
-      if (Math.sqrt(out.dist2) >= best.distance) continue;
-      pointOn(path, out.s, at);
-      best = { distance: Math.sqrt(out.dist2), tx: at.tx, tz: at.tz };
-    }
-    return best;
-  };
-  const roadDistance = (x: number, z: number): number => nearestRoad(x, z).distance;
 
   beforeAll(async () => {
     rig = await OnFootRig.boot("#scene=openworld&seed=beef");
@@ -76,7 +62,7 @@ describe("given the real engine on the open world, the player's car on the park'
     expect(own.crashed || own.driverOut !== null, "the car is repaired, its driver in").toBe(false);
     expect(own.group.visible, "drawn").toBe(true);
     expect(own.velocity.length(), "at rest").toBeLessThan(0.5);
-    const road = nearestRoad(own.group.position.x, own.group.position.z);
+    const road = nearestRoad(rig.engine, own.group.position.x, own.group.position.z);
     expect(road.distance, `on the road: ${road.distance.toFixed(2)} m off its centre line`).toBeLessThan(1);
     const heading = own.group.getWorldDirection(new THREE.Vector3());
     const across = Math.abs(heading.x * road.tz - heading.z * road.tx) / hypot2(heading.x, heading.z);
@@ -91,7 +77,7 @@ describe("given the real engine on the open world, the player's car on the park'
 
   it("when R is tapped on foot in the park, then he is at the wheel of a repaired car on the nearest road, facing along it, and the walker is gone", () => {
     const stood = outAndWrecked();
-    const before = roadDistance(stood.x, stood.z);
+    const before = nearestRoad(rig.engine, stood.x, stood.z).distance;
     expect(before, "control: the road is not at his feet").toBeGreaterThan(8);
     rig.press("KeyR");
     rig.run(TAP_S);
@@ -100,7 +86,7 @@ describe("given the real engine on the open world, the player's car on the park'
 
   it("when R is held on foot, then he is put in the same repaired car on the same road", () => {
     const stood = outAndWrecked();
-    const before = roadDistance(stood.x, stood.z);
+    const before = nearestRoad(rig.engine, stood.x, stood.z).distance;
     rig.hold("KeyR", RESET_HOLD + 0.3);
     rig.run(TAP_S);
     expectFreshOnTheRoad(stood, before);

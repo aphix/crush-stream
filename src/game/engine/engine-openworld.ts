@@ -383,7 +383,7 @@ export class OpenWorldDirector {
     this.map = map;
   }
 
-  /** Reset: the city is made again from its seed (clock, people and cars as on a fresh page), whatever the run did before. Solo only: a room's guests hold the host's clock, which a restart would send back. */
+  /** The page API's reset (`CrashEngine.reset`: benches, captures), never the player's: the city is made again from its seed (clock, people and cars as on a fresh page), whatever the run did before. Solo only: a room's guests hold the host's clock, which a restart would send back. */
   restart(): void {
     if (this.map === null || this.crowd === null || this.ports.inRoom()) return;
     this.dayMinute = -1;
