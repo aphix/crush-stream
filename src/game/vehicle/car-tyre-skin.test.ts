@@ -1101,12 +1101,24 @@ describe("given a pickup wreck whose front-right hub a crush carried 0.5 m inboa
   });
 });
 
+/** Reads of the neighbour table a point may cost the levelling pass on average: far over what a pass that ends takes. */
+const READS_A_POINT = 200;
+
 describe("given a sedan's skin with one point lifted 0.2 m over a tyre and a NaN lift at the point beside it", () => {
   it("when the lifts are levelled, then the pass ends, the NaN stays that one point's, and every other point stands at most a slope of 1 under its neighbours", () => {
     const car = buildCar("sedan", "sedan");
     const skin = new TyreSkin(car.frame, car["body"] as THREE.Mesh, car.deform.restSkin, true);
     const { start, to, rep } = skin["neighbours"];
     const lift = skin["lift"];
+    // A pass that never ends must fail here, not hang: every point it takes up reads `start`.
+    let reads = 0;
+    const counted = new Proxy(start, {
+      get: (target, key) => {
+        if (++reads > READS_A_POINT * lift.length) throw new Error("the levelling pass does not end");
+        return Reflect.get(target, key) as unknown;
+      },
+    });
+    Object.defineProperty(skin, "neighbours", { value: { start: counted, to, rep } });
     const raised = 0;
     const bad = to[start[raised]!]!;
     lift[raised] = 0.2;
