@@ -1223,8 +1223,10 @@ export class CrashEngine extends EngineGarage {
     // A passenger, or another player has the wheel of every car that is his.
     if (car < 0) return;
     const body = this.live()[car]!;
-    const { x, z } = driving ? body.group.position : _actorSpot;
-    if (!(driving || afoot) || !this.race.placeNear(car, x, z, driving ? body.yaw : _actorSpot.heading)) this.race.resetLobbyCar(car);
+    // Thrown out and not yet heard on foot: he is by his car. Only one who has just joined is not in `netSeats` yet.
+    const byCar = driving || (!afoot && this.netSeats.has(actor));
+    const { x, z } = byCar ? body.group.position : _actorSpot;
+    if (!(byCar || afoot) || !this.race.placeNear(car, x, z, byCar ? body.yaw : _actorSpot.heading)) this.race.resetLobbyCar(car);
   }
 
   /** The room's Reset scene in the open world: the host's car and every driving guest's fresh near where each is; the city, its clock and its seed run on. */

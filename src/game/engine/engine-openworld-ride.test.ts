@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { hypot2 } from "../kernel/physics-core.js";
 import type { DeformableCar } from "../vehicle/car.ts";
+import { RESET_HOLD } from "../hud/reset-hold.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
 import { doorSpot } from "./onfoot-doors.ts";
@@ -92,11 +93,15 @@ describe("given the real engine in the open world, its player on foot with an em
   });
   afterAll(() => rig.dispose());
 
-  /** Every control that resets his car, one after another with no sim step in between: the HUD's button, R tapped, the solver switched and switched back. */
+  /** Every control that resets his car, one after another with no sim step in between: the HUD's button, R tapped, R held, the solver switched and switched back. */
   function pressEveryReset(): void {
     rig.engine.playerReset();
     rig.press("KeyR");
     rig.engine["pollInput"](FRAME);
+    rig.engine["pollInput"](FRAME);
+    rig.engine["keys"].add("KeyR");
+    rig.engine["pollInput"](RESET_HOLD);
+    rig.engine["keys"].delete("KeyR");
     rig.engine["pollInput"](FRAME);
     rig.engine.toggleDeformMode();
     rig.engine.toggleDeformMode();
