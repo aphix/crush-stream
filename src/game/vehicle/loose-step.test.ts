@@ -14,6 +14,7 @@ import { SKIN } from "./car-surfaces.ts";
 import { MU_BODY, RESTITUTION, invInertia } from "./car-air-body.ts";
 import { AIR_DENSITY, boxShape, newLooseShape, partMass, PLATE_CN_BROADSIDE, PLATE_CN_SLOPE, SHEET_LIFTOFF_CF, stepLoose } from "./loose-step.ts";
 import { corner, highest, LIES_FLAT, lowest, plateUp, RESTS } from "./loose-step.test-util.ts";
+import { runWall } from "../contact/crash-scenarios.test-util.ts";
 import { assertSameDigest, paint } from "./test-support.ts";
 import { HULL_TOL, insideHull } from "./loose-hull.test-util.ts";
 
@@ -71,10 +72,16 @@ type Lot = { w: World; cars: DeformableCar[]; part: DetachPart };
 const A_Z = -30;
 
 /** Car A parked at (0, `A_Z`) and, with `withB`, car B parked at `B_X` beside the bumper's lane, both facing +z; A's front bumper torn off (at rest). */
-function lot(withB: boolean): Lot {
+function lot(withB: boolean, dentKph = 0): Lot {
   const scene = new THREE.Scene();
   const a = new DeformableCar(paint(), scene);
   a.spawnFacing(0, A_Z, 0, 0);
+  if (dentKph > 0) {
+    runWall(dentKph, 1, "front", { car: a });
+    a.velocity.set(0, 0, 0);
+    a.angular.set(0, 0, 0);
+    a.group.position.set(0, a.group.position.y, A_Z);
+  }
   const cars = [a];
   if (withB) {
     const b = new DeformableCar(paint(), scene);
@@ -143,8 +150,8 @@ interface Slide {
 }
 
 /** The parked cars settled, then the bumper let down on the road at `SLIDE_X` and left to come to rest, then sliding at `SLIDE_V` as it rests (upright, a rounded cover topples and tumbles on instead), run twice its stopping time. */
-function slide(withB: boolean): Slide {
-  const l = lot(withB);
+function slide(withB: boolean, dentKph = 0): Slide {
+  const l = lot(withB, dentKph);
   throwPart(l, SETTLE_X, 0.3, 0, new THREE.Vector3(), 1);
   throwPart(l, SLIDE_X, 0.3, 0, new THREE.Vector3(), 1);
   const { object, velocity, angular } = l.part;
@@ -170,11 +177,11 @@ function slide(withB: boolean): Slide {
 }
 
 /** That it stopped, straight along its line, in the distance its slide friction and the wind give (`Slide.stop`; g: the sim's own gravity, the weight its friction presses with) to within one step's travel. */
-function assertSlideStop({ part, from, stop, winds }: Slide): void {
+function assertSlideStop({ part, from, stop, winds }: Slide, straight = STRAIGHT): void {
   const travelled = part.object.position.z;
   expect(planSpeed(part), "plan speed after twice its stopping time").toBe(0);
   expect(Math.abs(travelled - stop), `slid ${travelled.toFixed(3)} m; at μ ${MU_BODY} and the wind's k from ${winds[0]!.toFixed(4)} to ${winds[winds.length - 1]!.toFixed(4)}/m (${Math.min(...winds).toFixed(4)} to ${Math.max(...winds).toFixed(4)}): ${stop.toFixed(3)} m ± one step's ${(SLIDE_V * H).toFixed(3)} m`).toBeLessThanOrEqual(SLIDE_V * H);
-  expect(Math.abs(part.object.position.x - from), `it slides straight along its line (${part.object.position.x - from} m off)`).toBeLessThan(STRAIGHT);
+  expect(Math.abs(part.object.position.x - from), `it slides straight along its line (${part.object.position.x - from} m off)`).toBeLessThan(straight);
 }
 
 describe("given a front bumper torn off a parked car, sliding along the road at 8 m/s", () => {
@@ -186,6 +193,18 @@ describe("given a front bumper torn off a parked car, sliding along the road at 
     const beside = slide(true);
     assertSlideStop(beside);
     expect(beside.part.object.position.z, "distance beside the parked car vs on open road").toBe(slide(false).part.object.position.z);
+  });
+});
+
+/** A square wall hit (km/h) that dents the front bumper and leaves it on; the dent is not the same either side to the last bit, so the slide may drift this far (m). */
+const DENT_KPH = 20;
+const DENTED_STRAIGHT = 0.1;
+
+describe("given a front bumper dented by a wall, then torn off, sliding along the road at 8 m/s", () => {
+  it("when it slides on open road, then it stops in the distance its slide friction gives at its speed, flying as its drawn shell", () => {
+    const dented = slide(false, DENT_KPH);
+    expect(dented.part.shape.box, "it flies as its box").toBe(false);
+    assertSlideStop(dented, DENTED_STRAIGHT);
   });
 });
 

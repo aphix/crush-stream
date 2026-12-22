@@ -155,6 +155,20 @@ describe("given a link with malformed values and unknown keys", () => {
   });
 });
 
+describe("given links to a race on the figure-8, whose own count is 5 laps", () => {
+  it("when a link names no laps, then it means 5 there and 3 elsewhere, and a count it names is kept, the 3 too", () => {
+    expect(decodeShare("scene=race&track=figure-8").laps, "the figure-8, no laps named").toBe(5);
+    expect(decodeShare("scene=race&track=city").laps, "the city, no laps named").toBe(3);
+    expect(decodeShare("scene=race&track=figure-8&laps=3").laps, "the figure-8, 3 named").toBe(3);
+  });
+
+  it("when a race is shared, then the link names the laps only where they are not the course's own", () => {
+    const race: ShareState = { ...DEFAULTS, scene: "race", track: "figure-8" };
+    expect(encodeShare({ ...race, laps: 5 })).toBe("scene=race&track=figure-8");
+    expect(encodeShare({ ...race, laps: 3 })).toBe("scene=race&track=figure-8&laps=3");
+  });
+});
+
 describe("given a link with out-of-range numbers", () => {
   it("when it is decoded, then each number clamps to the HUD's own range for that setting", () => {
     const d = decodeShare("cars=999&smin=-5&smax=500&real=2&fxd=9&buckle=-1&ts=0&ai=0&laps=77&aggr=3&squash=9&dlid=9");
@@ -166,7 +180,7 @@ describe("given a link with out-of-range numbers", () => {
     expect(d.buckle).toBe(KNOB_RANGES.buckle.min);
     expect(d.ts).toBe(KNOB_RANGES.timeScale.min);
     expect(d.ai).toBe(1);
-    expect(d.laps).toBe(9);
+    expect(d.laps).toBe(20);
     expect(d.aggr).toBe(1);
     expect(d.squash).toBe(KNOB_RANGES.squash.max);
     expect(d.dlid).toBe(2);

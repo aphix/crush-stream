@@ -43,6 +43,8 @@ describe("given the engine warming its programs before the loop starts", () => {
   let fire: (type: string) => void;
   const drawnDebugViews = new Set<string>();
   const compiledPasses = new Set<string>();
+  /** Per pass of the game scene's compiles, what was linked: the scene, or meshes of it. */
+  const compiledRoots: THREE.Object3D[] = [];
   const drawnPasses = new Set<string>();
   const drawnMaterials = new Set<THREE.Material>();
   /** Instanced meshes the main scene's draws issued an instance of (three issues no draw for none). */
@@ -73,7 +75,10 @@ describe("given the engine warming its programs before the loop starts", () => {
     // Links for real (three's compile); its async poll is skipped, as the stand-in context has no KHR_parallel_shader_compile and three warns.
     const compile = engine["renderer"].compile.bind(engine["renderer"]);
     const compileAsync = async (scene: THREE.Object3D, camera: THREE.Camera, target?: THREE.Scene | null): Promise<THREE.Object3D> => {
-      if (scene === engine["scene"]) compiledPasses.add(pass());
+      if (scene === engine["scene"] || target === engine["scene"]) {
+        compiledPasses.add(pass());
+        compiledRoots.push(scene);
+      }
       compile(scene, camera, target);
       return scene;
     };
@@ -140,12 +145,33 @@ describe("given the engine warming its programs before the loop starts", () => {
     expect([...drawnMaterials].map((m) => (m === material ? "late" : m.name || m.type)).join()).toBe("late");
   });
 
-  it("when the FX tier rises to High after boot, then the switch queues the warm-up, which links plain paint for both outputs and the finish for the HDR target only, and the paint keeps the finish after", async () => {
+  it("when the FX tier rises to High after boot and a car's paint is new since, then the switch links that car's body alone, plain for both outputs and finished for the HDR target only, and the paint keeps the finish after", async () => {
+    await engine.warmsIdle();
+    const { body, bodyPaint } = engine["live"]()[0]!.lookMeshes();
+    const key = bodyPaint.customProgramCacheKey;
+    bodyPaint.customProgramCacheKey = () => `warm-test-paint${key.call(bodyPaint)}`;
+    bodyPaint.needsUpdate = true;
     compiledPasses.clear();
+    compiledRoots.length = 0;
     engine.setFxTier("high");
     await engine.warmsIdle();
     expect([...compiledPasses].sort().join()).toBe(FINISH_PASSES);
+    for (const root of compiledRoots) expect(root.children.includes(body) && root.children.every((mesh) => [(mesh as THREE.Mesh).material].flat().includes(bodyPaint)), "only the meshes in the new paint are linked").toBe(true);
+    expect(body.parent, "the body on its car").not.toBe(null);
     expect(paintKey().includes(FINISH_KEY_MARK), `key ${paintKey()}`).toBeTruthy();
+  });
+
+  it("when the tier steps from High to Low in play with no paint new since the last warm-up, then nothing is looked up for it; when a course's art is queued in the same turn, then the whole scene is", async () => {
+    engine.setFxTier("high");
+    await engine.warmsIdle();
+    compiledRoots.length = 0;
+    engine.setFxTier("low");
+    await engine.warmsIdle();
+    expect(compiledRoots.length, "passes over the scene's programs").toBe(0);
+    engine.setFxTier("high");
+    engine["queueWarm"]();
+    await engine.warmsIdle();
+    expect(compiledRoots.length > 0 && compiledRoots.every((root) => root === engine["scene"]), "with a scene's warm-up in the same turn, the whole scene").toBe(true);
   });
 
   it("when every car is scratched at High and the tier steps down to Minimal and back up, then the scratch and each step's first frame link nothing, and no finish program is linked for the canvas", async () => {

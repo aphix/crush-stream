@@ -6,8 +6,8 @@ import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { soupOf } from "../mesh-census.test-util.ts";
 import { painted } from "../prefab-pieces.ts";
-import { buildDetail, buildShell } from "./interior-build.ts";
-import { roomFightArea } from "./interior-fights.test-util.ts";
+import { buildShell, detailSteps } from "./interior-build.ts";
+import { buildDetail, roomFightArea } from "./interior-fights.test-util.ts";
 
 const EPSILON = 1e-6;
 /** A triangle's normal reads as vertical (a wall) when its y is under this, and as a floor or a sill's top when it is over the other. */
@@ -40,6 +40,37 @@ function trianglesOf(geometry: { getAttribute(name: string): { getX(at: number):
   }
   return out;
 }
+
+describe("given a room of each kind", () => {
+  /** The most furnishings one step makes: a number of its own, so the source's cannot move it unseen. */
+  const FURNISHINGS_A_STEP = 24;
+
+  it("when its furnishing is made step by step, then every furnishing is made and no step makes more than 24", () => {
+    for (const kind of ["rowhome", "coffee", "bar", "office", "store"] as const) {
+      const plan = planInterior(lots.places.find((place) => place.interior === kind)!);
+      const read = new Set<number>();
+      // Where a furnishing stands is read when its pieces are made.
+      const furnishings = plan.furnishings.map((piece, at) =>
+        Object.defineProperty({ ...piece }, "across", {
+          get: () => {
+            read.add(at);
+            return piece.across;
+          },
+        }),
+      );
+      const steps = detailSteps({ ...plan, furnishings });
+      const made: number[] = [];
+      for (let done = false; !done; ) {
+        const before = read.size;
+        done = steps.next().done === true;
+        made.push(read.size - before);
+      }
+      expect(read.size, `${kind}: furnishings made`).toBe(plan.furnishings.length);
+      expect(read.size, `${kind}, control: more than a step's`).toBeGreaterThan(FURNISHINGS_A_STEP);
+      expect(Math.max(...made), `${kind}: the most in one step, of ${made.join(", ")}`).toBeLessThanOrEqual(FURNISHINGS_A_STEP);
+    }
+  });
+});
 
 describe("given the bay alcove of a rowhome's rooms", () => {
   it("when its pieces are read, then no wall of it stands higher than the sill, and a sill board lies flat at the sill's height on each of its three sides", () => {

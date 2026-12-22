@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_RACE_OPTIONS, type RaceMode, type RaceOptions } from "../match/types.ts";
+import { courseLaps, DEFAULT_RACE_OPTIONS, type RaceMode, type RaceOptions } from "../match/types.ts";
 import { courseTap, selectAll } from "../hud/setup-patch.ts";
 import { setGround } from "./ground.ts";
 import { frame, makeWorld, type World } from "./race-world.test-util.ts";
@@ -51,6 +51,72 @@ describe("given the setup card with watch, police, no reset, 5 laps, 4 AI cars, 
       expect(w.race.menu).toBe("setup");
       pickAll("on the card after a race");
     });
+  });
+});
+
+describe("given the setup card and a player who has not touched the laps", () => {
+  it("when he picks the figure-8 and then another course, then the figure-8 offers 5 laps and the other 3 again", () => {
+    inRaceMode((w) => {
+      w.race.command({ type: "options", options: { trackId: "figure-8" } });
+      expect(optionsOf(w).laps, "the figure-8's laps").toBe(5);
+      w.race.command({ type: "options", options: { trackId: "city" } });
+      expect(optionsOf(w).laps, "the city's laps").toBe(3);
+    });
+  });
+
+  it("when he asks for 12 laps and then for 99, then he gets 12 and the most there are, 20", () => {
+    inRaceMode((w) => {
+      w.race.command({ type: "options", options: { laps: 12 } });
+      expect(optionsOf(w).laps, "his count").toBe(12);
+      w.race.command({ type: "options", options: { laps: 99 } });
+      expect(optionsOf(w).laps, "past the end").toBe(20);
+    });
+  });
+
+  it("when a campaign comes to the figure-8, then that round runs 5 laps, and the count he picked if he picked one", () => {
+    const roundLaps = (options: Partial<RaceOptions>): number => {
+      let laps = 0;
+      inRaceMode((w) => {
+        w.race.command({ type: "options", options: { ...options, campaign: ["figure-8", "oval"] } });
+        w.race.command({ type: "campaign" });
+        laps = w.race.hud().laps;
+      });
+      return laps;
+    };
+    expect(roundLaps({}), "untouched").toBe(5);
+    expect(roundLaps({ laps: 2 }), "picked").toBe(2);
+  });
+
+  it("when a race on the figure-8 is over and he goes on to the next course and round to the figure-8 again, then each course runs its own count and the card holds it", () => {
+    inRaceMode((w) => {
+      w.race.command({ type: "options", options: { trackId: "figure-8", spectate: true, aiCount: 1 } });
+      w.race.command({ type: "start" });
+      const ran: string[] = [];
+      for (let course = 0; course <= CAMPAIGN.length; course++) {
+        const { laps, options } = w.race.hud();
+        ran.push(`${options.trackId} ${laps} ${options.laps}`);
+        w.race.command({ type: "end" });
+        w.race.command({ type: "next" });
+      }
+      expect(ran[0], "the figure-8 he picked").toBe("figure-8 5 5");
+      expect(ran[ran.length - 1], "the figure-8, come round to").toBe("figure-8 5 5");
+      expect(ran.slice(1, -1).filter((row) => !row.endsWith(" 3 3")).join(), "the courses between that ran another count than 3").toBe("");
+      expect(new Set(ran).size, "control: every course was run").toBe(CAMPAIGN.length);
+    });
+  });
+
+  it("when a public host's own rules name no laps, then a campaign's figure-8 round still runs 5", () => {
+    inRaceMode((w) => {
+      w.race.command({ type: "options", options: { campaign: ["figure-8", "oval"] } });
+      w.race.command({ type: "program", options: { aiCount: 1 } });
+      w.race.command({ type: "campaign" });
+      expect(w.race.hud().laps).toBe(5);
+    });
+  });
+
+  it("when a course's file is read, then the lap count in it is the one the race runs", () => {
+    const courses = TRACKS.map(parseTrack);
+    expect(courses.map(({ id, laps }) => `${id} ${laps}`).join()).toBe(courses.map(({ id }) => `${id} ${courseLaps(id)}`).join());
   });
 });
 

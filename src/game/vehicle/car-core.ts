@@ -544,10 +544,11 @@ export abstract class CarCore {
   protected readonly bumperMaterials: MaterialId[] = [];
   /** The [front, rear] bumper parts, also listed in `parts`. */
   protected bumperParts!: readonly [DetachPart, DetachPart];
-  /** Each bumper's cover on the body's skin (`rideCover`), its group's pose in the car's frame when it was last laid there, and whether this frame's pose laid it. */
+  /** Each bumper's cover on the body's skin (`rideCover`), its group's pose in the car's frame before it hangs, how it hangs there in still air (`noteHang`), and the version of the drawn skin it was last laid on. */
   protected coverRides!: readonly CoverRide[];
   protected readonly coverPoses: readonly [THREE.Matrix4, THREE.Matrix4] = [new THREE.Matrix4(), new THREE.Matrix4()];
-  protected readonly coverFitted = new Uint8Array(2);
+  protected readonly coverHangs: readonly [THREE.Matrix4, THREE.Matrix4] = [new THREE.Matrix4(), new THREE.Matrix4()];
+  protected readonly coverSkins = new Int32Array(2).fill(-1);
   protected hood: THREE.Mesh;
   protected trunk: THREE.Mesh;
   protected doorL: THREE.Group;
@@ -772,8 +773,11 @@ export abstract class CarCore {
 
   /** `p`, a bumper back at its seat: its cover follows from there. */
   private seatCover(p: DetachPart): void {
+    const i = p === this.bumperParts[0] ? 0 : 1;
     p.object.updateMatrix();
-    this.coverPoses[p === this.bumperParts[0] ? 0 : 1].copy(p.object.matrix);
+    this.coverPoses[i].copy(p.object.matrix);
+    this.coverHangs[i].copy(p.object.matrix);
+    this.coverSkins[i] = -1;
   }
 
   /** `p`, a bumper back at its seat (`resetVisual`): its cover as built. */
@@ -789,6 +793,7 @@ export abstract class CarCore {
     (pos.array as Float32Array).set(rest);
     pos.needsUpdate = true;
     geo.boundingBox = null;
+    geo.boundingSphere = null;
     if (normals) this.paintNormals(geo, normals);
     else computeNormalsFast(geo);
   }
@@ -814,7 +819,7 @@ export abstract class CarCore {
     g.add(mesh);
     if (!front) g.add(this.partSeats[PART_KIND.tailTrim]!);
     g.position.set(0, spec.seat.y, front ? spec.seat.z : -spec.seat.z);
-    mesh.geometry.computeBoundingBox();
+    keepRestBox(mesh.geometry);
     this.bumperBoxes.push(new THREE.Box3().copy(mesh.geometry.boundingBox ?? new THREE.Box3()).translate(g.position));
     this.bumperMaterials.push(bumperMaterialId(spec.trim));
     if (front) {

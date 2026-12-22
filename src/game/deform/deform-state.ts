@@ -514,8 +514,12 @@ export abstract class DeformState extends DeformHit {
     this.particleHelper?.update();
   }
 
-  /** Skins vertices `[from, to)` of `geometry` (default all) to the cage `name`; the rest are left as they are. `normals` false leaves the normals to the caller. */
-  skinPanel(geometry: THREE.BufferGeometry, rest: Float32Array, name: BodyPartName, origin: THREE.Vector3, from = 0, to?: number, normals = true): void {
+  /**
+   * Skins vertices `[from, to)` of `geometry` (default all) to the cage `name`; the rest are left as they are. `normals` false leaves the normals to the caller.
+   * The cage carries a point 15 % past its box at most; `whole`: one further out keeps the rest of its way past it (a drawn hood reaches past the bonnet's cage),
+   * else it is drawn in to there, as the car's cage has its own lids.
+   */
+  skinPanel(geometry: THREE.BufferGeometry, rest: Float32Array, name: BodyPartName, origin: THREE.Vector3, from = 0, to?: number, normals = true, whole = false): void {
     const cage = this.cageByPart.get(name);
     if (!cage) return;
     const attr = geometry.getAttribute("position") as THREE.BufferAttribute;
@@ -531,13 +535,17 @@ export abstract class DeformState extends DeformHit {
     const ox = origin.x - cage.min.x;
     const oy = origin.y - cage.min.y;
     const oz = origin.z - cage.min.z;
+    const past = whole ? 1 : 0;
     for (let r = from * 3, end = (to ?? attr.count) * 3; r < end; r += 3) {
-      const u = THREE.MathUtils.clamp((rest[r]! + ox) * isx, -0.15, 1.15);
-      const v = THREE.MathUtils.clamp((rest[r + 1]! + oy) * isy, -0.15, 1.15);
-      const w = THREE.MathUtils.clamp((rest[r + 2]! + oz) * isz, -0.15, 1.15);
-      arr[r] = cageAxis(co, 0, u, v, w);
-      arr[r + 1] = cageAxis(co, 8, u, v, w);
-      arr[r + 2] = cageAxis(co, 16, u, v, w);
+      const ru = (rest[r]! + ox) * isx;
+      const rv = (rest[r + 1]! + oy) * isy;
+      const rw = (rest[r + 2]! + oz) * isz;
+      const u = THREE.MathUtils.clamp(ru, -0.15, 1.15);
+      const v = THREE.MathUtils.clamp(rv, -0.15, 1.15);
+      const w = THREE.MathUtils.clamp(rw, -0.15, 1.15);
+      arr[r] = cageAxis(co, 0, u, v, w) + ((ru - u) * past) / isx;
+      arr[r + 1] = cageAxis(co, 8, u, v, w) + ((rv - v) * past) / isy;
+      arr[r + 2] = cageAxis(co, 16, u, v, w) + ((rw - w) * past) / isz;
     }
     attr.needsUpdate = true;
     geometry.boundingBox = null;

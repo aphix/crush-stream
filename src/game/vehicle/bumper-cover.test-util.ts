@@ -99,10 +99,10 @@ function fillTriangle(c: Float64Array, area: number, depth: Float64Array, width:
   }
 }
 
-/** Whether every pixel within `INSIDE` of (x, y) shows the cover: the pixel lies well inside its outline. */
-function wellInside(cover: Float64Array, width: number, height: number, x: number, y: number): boolean {
-  if (x < INSIDE || y < INSIDE || x >= width - INSIDE || y >= height - INSIDE) return false;
-  for (let j = -INSIDE; j <= INSIDE; j++) for (let i = -INSIDE; i <= INSIDE; i++) if (cover[(y + j) * width + x + i] === -Infinity) return false;
+/** Whether every pixel within `inside` of (x, y) shows the cover: the pixel lies well inside its outline. */
+function wellInside(cover: Float64Array, width: number, height: number, x: number, y: number, inside: number): boolean {
+  if (x < inside || y < inside || x >= width - inside || y >= height - inside) return false;
+  for (let j = -inside; j <= inside; j++) for (let i = -inside; i <= inside; i++) if (cover[(y + j) * width + x + i] === -Infinity) return false;
   return true;
 }
 
@@ -121,8 +121,8 @@ function topEdge(cover: Triangles): (x: number) => number {
 
 const placeName = (p: THREE.Vector3): string => p.toArray().map((v) => v.toFixed(3)).join(",");
 
-/** The area (cm²) and first place where `over` is met before `cover` though `cover` lies close behind it, well inside its own outline, seen along `toEye`. */
-function hiddenIn(cover: Triangles, over: Triangles, toEye: THREE.Vector3): { cm2: number; at: THREE.Vector3 | null } {
+/** The area (cm²) and first place where `over` is met before `cover` though `cover` lies close behind it, at least `inside` pixels in from its own outline, seen along `toEye`. `overTop`: what stands over the cover's top edge counts too. */
+export function hiddenIn(cover: Triangles, over: Triangles, toEye: THREE.Vector3, { overTop = false, inside = INSIDE } = {}): { cm2: number; at: THREE.Vector3 | null } {
   const view = viewOf(cover, toEye);
   const [own, front] = [depthOf(cover, view, true), depthOf(over, view, false)];
   const top = topEdge(cover);
@@ -133,9 +133,9 @@ function hiddenIn(cover: Triangles, over: Triangles, toEye: THREE.Vector3): { cm
     for (let x = 0; x < view.width; x++) {
       const i = y * view.width + x;
       const gap = front[i]! - own[i]!;
-      if (!(gap >= 0 && gap <= BEHIND) || !wellInside(own, view.width, view.height, x, y)) continue;
+      if (!(gap >= 0 && gap <= BEHIND) || !wellInside(own, view.width, view.height, x, y, inside)) continue;
       met.copy(view.right).multiplyScalar(view.left + x * PIXEL).addScaledVector(view.up, view.bottom + y * PIXEL).addScaledVector(toEye, front[i]!);
-      if (met.y > top(met.x) - EDGE) continue;
+      if (!overTop && met.y > top(met.x) - EDGE) continue;
       pixels++;
       at ??= met.clone();
     }
@@ -156,8 +156,6 @@ export interface CoverReading extends Hidden {
   /** The furthest (mm) a point of the cover stands from both the skin and the bumper it was styled on: a fin. */
   stray: number;
   strayAt: string;
-  /** The sharpest inward fold (degrees) between two faces side by side along the cover, whose plan only ever turns outward: a lump. */
-  dent: number;
 }
 
 /** The cover's faces (not its push bar's) as triangles; its rim's returns run inward and are told by their normals. */
@@ -167,11 +165,27 @@ function faces(cover: Triangles): THREE.Triangle[] {
   return out;
 }
 
+/** A triangle under this area (m²) is collapsed: its neighbours hold all of it. */
+const COLLAPSED = 1e-9;
+
+/** `tris` as faces to measure a distance to, the collapsed ones left out: with two corners at one place `closestPointToPoint` divides 0 by 0, and one NaN hides every other face's distance. */
+export function solidFaces(tris: Triangles): THREE.Triangle[] {
+  return faces(tris).filter((tri) => tri.getArea() >= COLLAPSED);
+}
+
+/** How far (m) `p` stands from the nearest of `skin` (`solidFaces`). */
+export function gapToSkin(skin: readonly THREE.Triangle[], p: THREE.Vector3): number {
+  const q = new THREE.Vector3();
+  let least = Infinity;
+  for (const tri of skin) least = Math.min(least, tri.closestPointToPoint(p, q).distanceTo(p));
+  return least;
+}
+
 function strayOf(cover: Triangles, against: Triangles): { stray: number; strayAt: string } {
   const box = new THREE.Box3().setFromArray([...cover]).expandByScalar(0.2);
-  const near = faces(against).filter((tri) => box.intersectsTriangle(tri));
+  const near = solidFaces(against).filter((tri) => box.intersectsTriangle(tri));
   const seen = new Set<string>();
-  const [p, q] = [new THREE.Vector3(), new THREE.Vector3()];
+  const p = new THREE.Vector3();
   let worst = 0;
   let strayAt = "";
   for (let i = 0; i < cover.length; i += 3) {
@@ -179,33 +193,14 @@ function strayOf(cover: Triangles, against: Triangles): { stray: number; strayAt
     const key = p.toArray().map((v) => v.toFixed(5)).join();
     if (seen.has(key)) continue;
     seen.add(key);
-    let least = Infinity;
-    for (const tri of near) least = Math.min(least, tri.closestPointToPoint(p, q).distanceTo(p));
+    const least = gapToSkin(near, p);
+    // A reading that is no number is returned as it is, so the row fails on it.
+    if (Number.isNaN(least)) return { stray: NaN, strayAt: placeName(p) };
     if (least <= worst) continue;
     worst = least;
     strayAt = placeName(p);
   }
   return { stray: worst * 1000, strayAt };
-}
-
-function dentOf(cover: Triangles): number {
-  const edges = new Map<string, THREE.Triangle>();
-  const key = (v: THREE.Vector3): string => v.toArray().map((c) => c.toFixed(5)).join();
-  const [n, m, along] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
-  let worst = 0;
-  for (const tri of faces(cover)) {
-    if (tri.getArea() < 1e-6) continue;
-    for (const [a, b] of [[tri.a, tri.b], [tri.b, tri.c], [tri.c, tri.a]] as const) {
-      const other = edges.get(key(b) + key(a));
-      edges.set(key(a) + key(b), tri);
-      if (!other || Math.abs(along.subVectors(b, a).normalize().y) < 0.7) continue;
-      const turn = THREE.MathUtils.radToDeg(tri.getNormal(n).angleTo(other.getNormal(m)));
-      // Folded inward: the other face's middle stands in front of this one. A rim's return is a fold of its own.
-      const inward = n.dot(other.getMidpoint(along).sub(a)) > 0;
-      if (inward && turn < 60) worst = Math.max(worst, turn);
-    }
-  }
-  return worst;
 }
 
 /** One end's drawn triangles in the car's frame: its bumper's own cover and black inlay (push bar, pipes and hitch left out), and the skin round it. */
@@ -254,5 +249,5 @@ export function coverReading(style: BodyStyle, front: boolean): CoverReading {
   const skin = [...trianglesOf(freshGeometry(style, "body"), lifted(0, 0)), ...trianglesOf(freshGeometry(style, "hood"), lifted(...drawn.hood.origin)), ...trianglesOf(freshGeometry(style, "trunkLid"), lifted(...bootPivot(drawn.boot)))];
   const end: End = { ...coverOf(freshGeometry(style, front ? "bumperFront" : "bumperRear"), seated, style, front), skin };
   const styled = trianglesOf(makeBumperGeometry(front, style), seated);
-  return { ...hiddenOf(end, front), ...strayOf(end.cover, [...skin, ...styled]), dent: dentOf(end.cover) };
+  return { ...hiddenOf(end, front), ...strayOf(end.cover, [...skin, ...styled]) };
 }
