@@ -8,6 +8,7 @@ import { planBlocks } from "../world/openworld/openworld-blocks.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
 import { BLEND_SECONDS } from "../present/walker-camera.ts";
 import { wrapAngle } from "../present/walker-math.ts";
+import { nearestRoad } from "./engine-headless.test-util.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
 
 /** A tap of R acts on the release, a frame on (s). */
@@ -24,6 +25,12 @@ const TRAVEL_S = 0.5;
 const DIAGONAL_TOLERANCE = (5 * Math.PI) / 180;
 /** The patrol car stands this far from his own car on the lawn (m). */
 const PATROL_CAR_OFFSET_M = 60;
+/** Another player and the car he drives, in which this one rides: on the lawn this far (m) from his own, on the other side from the patrol car. */
+const OTHER = 3;
+const RIDDEN = 2;
+const RIDDEN_OFFSET_M = 20;
+/** Well inside the climb out of a car, which takes 0.8 s. */
+const HALF_OUT_S = 0.3;
 /** The car he left is on the road within this far of the station's door (m): `roadSpotNear`'s reach and a road's width. */
 const KERB_WITHIN_M = 60;
 
@@ -56,6 +63,7 @@ describe("given the real engine on the open world, the player on foot on the par
     // The rest of the field is put out of the way: a spot the traffic stands on would move the car along the road.
     for (let i = 1; i < rig.cars().length; i++) rig.cars()[i]!.group.visible = false;
     rig.place(1, lawnMiddle.x + PATROL_CAR_OFFSET_M, lawnMiddle.z);
+    rig.engine["desk"].table.leave(OTHER);
     rig.sit(0);
     rig.run(0.3);
   });
@@ -153,6 +161,61 @@ describe("given the real engine on the open world, the player on foot on the par
       expect(car().crashed, "repaired").toBe(false);
       expect(hypot2(own.x - door().x, own.z - door().z), "by the station").toBeLessThan(KERB_WITHIN_M);
       expect(own.distanceTo(lawnMiddle), "not where it was left").toBeGreaterThan(SET_DOWN_M);
+    });
+
+    /** He sits beside another player in that player's car, his own left a wreck on the lawn. */
+    function rideAlong(): void {
+      const { table } = rig.engine["desk"];
+      rig.engine["openWorld"].adopt(RIDDEN);
+      rig.cars()[RIDDEN]!.stored = false;
+      rig.place(RIDDEN, lawnMiddle.x - RIDDEN_OFFSET_M, lawnMiddle.z);
+      table.leave(0);
+      table.sit(OTHER, RIDDEN, 0);
+      table.sit(0, RIDDEN, 1);
+      rig.engine["seat"].focus(RIDDEN);
+      car().crashed = true;
+      rig.run(0.2);
+      expect(table.holderOf(RIDDEN, 1), "control: he rides beside the driver").toBe(0);
+    }
+
+    /** The law, which has him, takes him to the station and sets him down: his own car comes to him, repaired, and the one he rode in stays with its driver. */
+    function expectOwnCarDelivered(): void {
+      expect(rig.phase(), "control: in custody").toBe("arrested");
+      expect(rig.away(), "in custody: the ridden car is not one he left as its driver").toBe(-1);
+      law().taken(1);
+      rig.run(0.3);
+      const ridden = rig.cars()[RIDDEN]!.group.position;
+      const where = ridden.clone();
+      law().delivered(door().x, door().z, Math.PI / 2);
+      expect(ridden.distanceTo(where), "how far the car he rode in moved (m)").toBe(0);
+      const own = car().group.position;
+      expect(hypot2(own.x - door().x, own.z - door().z), "his own car is by the station (m)").toBeLessThan(KERB_WITHIN_M);
+      expect(nearestRoad(rig.engine, own.x, own.z).distance, "off the road's centre line (m)").toBeLessThan(1);
+      expect(car().crashed, "his own car is a wreck").toBe(false);
+      rig.run(0.5);
+      const at = rig.torso();
+      expect(rig.phase(), "on foot").toBe("onFoot");
+      expect(hypot2(at.x - door().x, at.z - door().z), "at the station's door (m)").toBeLessThan(SET_DOWN_M * 2);
+      expect(rig.away(), "the car he may get back into").toBe(0);
+      expect(rig.engine["seat"].carIndex, "the car the seat is on").toBe(0);
+      expect(rig.engine["desk"].table.driverOf(RIDDEN), "who drives the car he rode in").toBe(OTHER);
+      expect(ridden.distanceTo(where), "half a second on: how far the car he rode in moved (m)").toBeLessThan(STAYS_M);
+    }
+
+    it("when he is arrested on foot after a ride in another player's car and set down, then his own car is brought to him, repaired, and the other player's stays where it is", () => {
+      rideAlong();
+      rig.getOut();
+      law().busted(0);
+      expectOwnCarDelivered();
+    });
+
+    it("when he is arrested half way out of another player's car and set down, then his own car is brought to him, repaired, and the other player's stays where it is", () => {
+      rideAlong();
+      rig.press("Enter");
+      rig.run(HALF_OUT_S);
+      expect(rig.phase(), "control: he is climbing out").toBe("exiting");
+      law().busted(0);
+      expectOwnCarDelivered();
     });
 
     it("when this machine is a guest's and he is set down, then his car is not moved here (the host places it) and he stands at the door on foot", () => {

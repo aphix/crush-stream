@@ -262,13 +262,16 @@ export class OnFootDirector {
   deliver(x: number, z: number, yaw: number): void {
     const { ragdolls, seat } = this.host;
     if (this.flow.phase !== "arrested") return;
-    const car = this.flow.car;
+    // After a ride the car he got out of is another player's: the one brought to him is the one he drives.
+    const car = this.ride.rode ? this.host.drivenCar() : this.flow.car;
     if (this.host.runsCars() && !this.host.freshCarNear(car, x, z, yaw)) this.host.respawn();
     this.endView();
     ragdolls.stopWalker();
     const ground = activeGround().heightAt(x, z);
     _spot.set(x, ground === NO_FLOOR ? 0 : ground, z);
     seat.focus(car);
+    this.flow.car = car;
+    this.ride.rode = false;
     if (ragdolls.startWalker(_spot, yaw, { cop: false, look: this.host.look() }) >= 0) {
       this.flow.released();
       return;
