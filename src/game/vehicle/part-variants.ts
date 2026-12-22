@@ -336,7 +336,7 @@ type LampLoop = LampShape["loops"][number];
 type LampPoint = LampLoop["points"][number];
 type LampTone = LampShape["lens"];
 
-/** Lamp build (m): how far proud of the skin the lens, cells and inlays (strips, rounds) stand, each layer 2.5 mm over the one under it (2 mm and under z-fights at chase range); the bezel lip's width, its default crest over the lens and how deep its foot sinks into the skin; the segments round a round. A bumper lamp's bezel is a wall and a slope: up from `wall` over the lens, `lap` in from its edge, to `crest` over it, then out to `foot` over the cover. Without the wall an eye on a slant looks in under the crest and past the lens's edge to the cover; a foot 2 mm or less off the cover z-fights with it. */
+/** Lamp build (m): how far proud of the skin the lens, cells and inlays (strips, rounds) stand, each layer 2.5 mm over the one under it (2 mm and under z-fights at chase range); the bezel lip's width, its default crest over the lens and how deep its foot sinks into the skin; the segments round a round. A bumper lamp's bezel is a slope, from `crest` over the lens, `lap` in from its edge, out to `foot` over the cover, and under the lamp a wall from `wall` over the lens up to that crest. Without the wall an eye from above looks in under the crest and past the lens's edge to the cover; a foot 2 mm or less off the cover z-fights with it. */
 const LAMP_SHAPE = { lens: 0.003, cell: 0.0055, inlay: 0.008, bezel: 0.008, recess: 0.006, sink: 0.001, lap: 0.004, wall: 0.0005, crest: 0.003, foot: 0.0022, segments: 16 } as const;
 /** Skin turned from a rim's by more than this (cosine) is the panel past a fold. */
 const SAME_PANEL = 0.94;
@@ -542,17 +542,19 @@ function clearRidges(skin: LampSkin, line: readonly SkinPoint[], points: readonl
   for (const [i, lift] of lifts.entries()) outer(i).p.addScaledVector(outer(i).n, lift);
 }
 
-/** Rows of points along the closed `line`, each `[out, up]` off its line point: out across the line (away from the loop's inside) and met on the skin again, so a bezel's foot hugs a curving corner; then up along the skin normal. Stitched into quads that face out, a wall (two rows the same way out) into the loop. `foot`: the outer row is kept that far (m) over the skin between its points too (`clearRidges`). */
+/** Rows of points along the closed `line`, each `[out, up]` off its line point: out across the line (away from the loop's inside) and met on the skin again, so a bezel's foot hugs a curving corner; then up along the skin normal. Stitched into quads that face out. `foot`: the outer row is kept that far (m) over the skin between its points too (`clearRidges`). */
 function lampRibbon(skin: LampSkin, line: readonly SkinPoint[], rows: readonly (readonly [number, number])[], foot: number | null = null): Patch {
   const n = line.length;
   const sign = loopSign(line);
   const points: SkinPoint[] = [];
+  const outs: THREE.Vector3[] = [];
   for (let i = 0; i < n; i++) {
     const s = line[i]!;
     const beside = [line[(i + n - 1) % n]!, line[(i + 1) % n]!];
     // At a shut line the rim ends square to its own panel's run, not turned toward the other panel's.
     const [prev, next] = beside.map((other) => (other.lid === s.lid ? other : s)) as [SkinPoint, SkinPoint];
     const out = new THREE.Vector3().crossVectors(next.p.clone().sub(prev.p), s.n).normalize().multiplyScalar(sign);
+    outs.push(out);
     for (const [o, up] of rows) {
       const q = s.p.clone().addScaledVector(out, o);
       const at = o === 0 ? s : skin.onto(q, s.n, s.lid);
@@ -563,21 +565,17 @@ function lampRibbon(skin: LampSkin, line: readonly SkinPoint[], rows: readonly (
   }
   const r = rows.length;
   if (foot !== null) clearRidges(skin, line, points, r, foot);
-  const [index, walls]: [number[], number[]] = [[], []];
+  // A wall (its rows the same way out) stands along the skin's normal, which cannot tell its two faces apart (`facingOut`): it is wound by the loop's way round to face into the loop, and stands only under the loop, where an eye from above looks in under the lip.
+  const isWall = rows[0]![0] === rows[r - 1]![0];
+  const index: number[] = [];
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n;
     // A lid opens away from the body: nothing is stretched across its shut line.
-    if (line[i]!.lid !== line[j]!.lid) continue;
-    for (let k = 0; k < r - 1; k++) {
-      // A wall stands along the skin's normal, which cannot tell its two faces apart (`facingOut`): the loop's own way round does.
-      const isWall = rows[k]![0] === rows[k + 1]![0];
-      const [a, b] = isWall && sign > 0 ? [j, i] : [i, j];
-      (isWall ? walls : index).push(a * r + k, b * r + k, a * r + k + 1, a * r + k + 1, b * r + k, b * r + k + 1);
-    }
+    if (line[i]!.lid !== line[j]!.lid || (isWall && outs[i]!.y + outs[j]!.y >= 0)) continue;
+    const [a, b] = isWall && sign > 0 ? [j, i] : [i, j];
+    for (let k = 0; k < r - 1; k++) index.push(a * r + k, b * r + k, a * r + k + 1, a * r + k + 1, b * r + k, b * r + k + 1);
   }
-  const patch = facingOut({ points, index });
-  patch.index.push(...walls);
-  return patch;
+  return isWall ? { points, index } : facingOut({ points, index });
 }
 
 /** The outline of a disc of radius `r` on the skin at `c`. */
@@ -752,8 +750,12 @@ function buildShape(shape: LampShape, skin: LampSkin, tone: (geo: THREE.BufferGe
     const rimTone = shape.bezel === "chrome" ? "chrome" : "dark";
     for (const [i, l] of loops.entries()) {
       const rim = drapes[i]!.rim(l);
-      if (bumper) pieces.push([lampRibbon(skin, rim, [[-LAMP_SHAPE.lap, LAMP_SHAPE.lens + LAMP_SHAPE.wall + lift], [-LAMP_SHAPE.lap, LAMP_SHAPE.lens + LAMP_SHAPE.crest + lift], [LAMP_SHAPE.bezel, lift + LAMP_SHAPE.foot]], lift + LAMP_SHAPE.foot), 0, rimTone, LAMP_LAYER.bezel]);
-      else pieces.push([lampRibbon(skin, rim, lip.slice(0, 2)), 0, rimTone, LAMP_LAYER.bezel], [lampRibbon(skin, rim, lip.slice(1)), 0, rimTone, LAMP_LAYER.foot]);
+      if (bumper) {
+        const crest = [-LAMP_SHAPE.lap, LAMP_SHAPE.lens + LAMP_SHAPE.crest + lift] as const;
+        pieces.push([lampRibbon(skin, rim, [crest, [LAMP_SHAPE.bezel, lift + LAMP_SHAPE.foot]], lift + LAMP_SHAPE.foot), 0, rimTone, LAMP_LAYER.bezel]);
+        // Apart from the slope, so each is thinned as far as its own shape lets it.
+        pieces.push([lampRibbon(skin, rim, [[-LAMP_SHAPE.lap, LAMP_SHAPE.lens + LAMP_SHAPE.wall + lift], crest]), 0, rimTone, LAMP_LAYER.bezel]);
+      } else pieces.push([lampRibbon(skin, rim, lip.slice(0, 2)), 0, rimTone, LAMP_LAYER.bezel], [lampRibbon(skin, rim, lip.slice(1)), 0, rimTone, LAMP_LAYER.foot]);
     }
   }
   const body: THREE.BufferGeometry[] = [];
