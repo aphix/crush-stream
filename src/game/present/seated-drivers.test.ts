@@ -101,8 +101,8 @@ describe("given every style's seated driver", () => {
 describe("given a seated driver in a crushed car", () => {
   const crushes = [
     { it: "when the sedan is under a load that crushes its roof 0.40 m, then his head stays under its drawn roof", state: "loaded", id: "sedan" },
-    { it: "when another car's belly has flattened the sedan's roof 0.45 m down, then his head stays under its drawn roof", state: "loaded", id: "sedan", flattened: 0.45 },
-    { it: "when another car's belly has flattened the SUV's roof 0.45 m down, then his head stays under its drawn roof", state: "loaded", id: "wagon", flattened: 0.45 },
+    { it: "when another car's belly has pressed the sedan's roof flat, 0.15 m lower than its 0.45 m crush took it, then his head stays under its drawn roof", state: "loaded", id: "sedan", crushed: 0.45, pressed: 0.15 },
+    { it: "when another car's belly has pressed the SUV's roof flat, 0.15 m lower than its 0.45 m crush took it, then his head stays under its drawn roof", state: "loaded", id: "wagon", crushed: 0.45, pressed: 0.15 },
     { it: "when the pickup is under a load that crushes its roof 0.40 m, then his head stays under its drawn roof", state: "loaded", id: "pickup" },
     { it: "when the monster is under a load that crushes its roof 0.40 m, then his head stays under its drawn roof", state: "loaded", id: "monster" },
     { it: "when the pickup is out of a 50 km/h head-on, then his head stays under its drawn roof", state: "headon", id: "pickup" },
@@ -111,7 +111,7 @@ describe("given a seated driver in a crushed car", () => {
   for (const crushCase of crushes) {
     test(crushCase.it, () => {
       const car = carInState(crushCase.state, crushCase.id, STYLE_CLASS[crushCase.id]);
-      if ("flattened" in crushCase) flattenRoof(car, crushCase.flattened);
+      if ("pressed" in crushCase) flattenRoof(car, crushCase.crushed, 0, 0, crushCase.pressed);
       car.flushDeferredSkin();
       car.updateSkin();
       // The raycast culls by the geometry's bounds, which the crushed skin's write does not refresh.
