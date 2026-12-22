@@ -1163,15 +1163,16 @@ export class DeformableCar extends CarParts {
     this.followGlass();
   }
 
-  /** Whether the wheels or the body's ride stand off where the skin was last drawn over them (`drawnRide`); `drawn`: it is drawn over them now. */
+  /** Whether the wheels or the body's ride stand off where the skin was last drawn over them (`drawnRide`) by more than its hold lets pass (`holdDrift`); `drawn`: it is drawn over them now. */
   private rideMoved(drawn: boolean): boolean {
     for (let i = 0; i < 4; i++) this.wheels[i]!.position.toArray(_ride, i * 3);
     const body = this.classBodyObject();
     _ride[RIDE - 3] = body === null ? 0 : body.position.y;
     _ride[RIDE - 2] = body === null ? 0 : body.rotation.x;
     _ride[RIDE - 1] = body === null ? 0 : body.rotation.z;
+    const still = Math.max(RIDE_STILL, this.holdDrift);
     let moved = false;
-    for (let k = 0; k < RIDE && !moved; k++) moved = !(Math.abs(_ride[k]! - this.drawnRide[k]!) <= RIDE_STILL);
+    for (let k = 0; k < RIDE && !moved; k++) moved = !(Math.abs(_ride[k]! - this.drawnRide[k]!) <= still);
     if (drawn) this.drawnRide.set(_ride);
     return moved;
   }

@@ -722,6 +722,20 @@ describe("given a host sedan whose nose hit a wall at 50 km/h, and a client that
     expect(farthest(client, host, held), "the farthest held vertex on the client (m)").toBeLessThan(0.002);
   });
 
+  it("when a wheel of the drawn client car moves 4 mm, then it waits for a turn close up, and drawn so small that its hold ignores 8 mm it takes none", () => {
+    const { host } = heldWreck();
+    const client = makeCar();
+    const snapshot = sent(host, 5);
+    const applied: number[] = [];
+    for (let f = 0; f < 2 * FRAME_HZ; f++) drawSnapshots([snapshot], [1], applied, [client], 5, 1 / FRAME_HZ, NO_GAME, -1);
+    expect(client.waitForSkin(), "the control: at rest it waits for nothing").toBe(0);
+    client.wheels[0]!.position.y += 0.004;
+    client.setHoldDeferred(false, false, 0.008);
+    expect(client.waitForSkin(), "frames waited, drawn small").toBe(0);
+    client.setHoldDeferred(false, false, 0);
+    expect(client.waitForSkin(), "frames waited, close up").toBe(1);
+  });
+
   it("when ten such wrecks land in one frame, then at most four are drawn anew a frame, the followed one first, and all within three; one that waits keeps its last skin, hold and all; and the same state sent again draws none", () => {
     const { host } = heldWreck();
     const harder = makeCar();
