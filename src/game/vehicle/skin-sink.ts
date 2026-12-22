@@ -15,14 +15,20 @@ const TURN_COS2 = 0.265;
 /** A hidden corner that turns such skin further gives this share of its sinking back at a time, all of it once it is under `AT_HOME_M` (m). */
 const GIVEN_BACK = 0.3;
 const AT_HOME_M = 1e-4;
-/** Numbers a panel's pose is told by: whether it covers its skin, its mesh's version, then its matrix's three rows. */
-const POSE_NUMBERS = 2 + 12;
+/** Numbers a panel's pose is told by: whether it covers its skin, then its matrix's three rows. */
+const POSE_NUMBERS = 1 + 12;
 
 /** A panel on the car: its part (what swings it, and whether it is off), its mesh, and where the mesh's frame stands in the body's: `pose`, or as the part poses it (null). */
 interface SunkPanel {
   part: Pick<DetachPart, "detached" | "hinge" | "hingeT" | "swing" | "object">;
   mesh: THREE.Mesh;
   pose: THREE.Matrix4 | null;
+}
+
+/** What tells a real write from a blend between two frames (`PoseBlend`), which moves the attributes' versions too: counts of the writes of the skin, and of the panels' meshes over it. */
+interface SkinWrites {
+  readonly skinSerial: number;
+  readonly panelSerial: number;
 }
 
 const _pose = new THREE.Matrix4();
@@ -56,20 +62,23 @@ export class SkinSink {
   private readonly ties: PanelTies;
   private readonly skin: THREE.BufferAttribute;
   private readonly panels: readonly SunkPanel[];
+  private readonly writes: SkinWrites;
   /** The vertices sunk (offsets) in the order they were, each where it stood before and where it was put; made at the car's first dent. */
   private at = new Int32Array(0);
   private own = new Float32Array(0);
   private sunk = new Float32Array(0);
   private count = 0;
   private laid = false;
-  /** The skin's version and the panels' poses `sunk` was found for. */
-  private version = -1;
+  /** The write of the skin, that of the panels' meshes and the panels' poses `sunk` was found for. */
+  private skinAt = -1;
+  private panelsAt = -1;
   private readonly poses: Float64Array;
 
-  constructor(ties: PanelTies, skin: THREE.BufferAttribute, panels: readonly SunkPanel[]) {
+  constructor(ties: PanelTies, skin: THREE.BufferAttribute, panels: readonly SunkPanel[], writes: SkinWrites) {
     this.ties = ties;
     this.skin = skin;
     this.panels = panels;
+    this.writes = writes;
     this.poses = new Float64Array(panels.length * POSE_NUMBERS).fill(NaN);
     for (const { hidden } of ties.rows) if (WORK.deep.length < hidden.length) WORK.deep = new Float64Array(hidden.length);
     if (WORK.home.length < skin.array.length) WORK.home = new Float32Array(skin.array.length);
@@ -92,7 +101,7 @@ export class SkinSink {
   /** The finished skin sunk under the panels as they stand now: found again only when the skin or a panel moved. `waits`: a new skin is owed and not written yet, so the one on show stays as it was last drawn, whatever its panels did since. */
   lay(waits: boolean): void {
     this.raise();
-    const same = this.version === this.skin.version;
+    const same = this.skinAt === this.writes.skinSerial;
     // The poses are not noted while the skin waits: what moved meanwhile is found when it comes.
     const found = (waits && (same || this.count === 0)) || (!this.readPoses() && same);
     const skin = this.skin.array as Float32Array;
@@ -119,7 +128,7 @@ export class SkinSink {
     this.keepFaces(skin);
     this.spread(skin);
     if (before > 0 || this.count > 0) this.skin.needsUpdate = true;
-    this.version = this.skin.version;
+    this.skinAt = this.writes.skinSerial;
   }
 
   private makeRoom(): void {
@@ -129,25 +138,23 @@ export class SkinSink {
     this.sunk = new Float32Array(most * 3);
   }
 
-  /** Reads which panels cover their skin, where each stands in the car's frame and whether its mesh was written; whether any changed. */
+  /** Reads which panels cover their skin, where each stands in the car's frame and whether their meshes were written; whether any changed. */
   private readPoses(): boolean {
-    let moved = false;
+    let moved = this.panelsAt !== this.writes.panelSerial;
+    this.panelsAt = this.writes.panelSerial;
     for (let k = 0; k < this.panels.length; k++) {
       const panel = this.panels[k]!;
-      const { part, mesh } = panel;
+      const { part } = panel;
       const p = k * POSE_NUMBERS;
       const covers = part.detached || openBy(part) > STANDS_OPEN ? 0 : 1;
       if (this.poses[p] !== covers) moved = true;
       this.poses[p] = covers;
       if (covers === 0) continue;
-      const written = (mesh.geometry.getAttribute("position") as THREE.BufferAttribute).version;
-      if (this.poses[p + 1] !== written) moved = true;
-      this.poses[p + 1] = written;
       poseOf(panel);
       const e = _pose.elements;
       for (let c = 0; c < 4; c++) {
         for (let r = 0; r < 3; r++) {
-          const at = p + 2 + c * 3 + r;
+          const at = p + 1 + c * 3 + r;
           if (this.poses[at] !== e[c * 4 + r]!) moved = true;
           this.poses[at] = e[c * 4 + r]!;
         }

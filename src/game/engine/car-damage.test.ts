@@ -142,13 +142,22 @@ describe("given a car whose paint a slide scratched", () => {
   });
 });
 
+/** `car`'s body as it is, nothing of it sunk under a panel: what the podium takes of it. */
+function ownBody(car: DeformableCar): Float32Array {
+  let own: Float32Array = new Float32Array(0);
+  car.readSkins((body) => {
+    own = Float32Array.from(body.geometry.getAttribute("position").array);
+  });
+  return own;
+}
+
 describe("given a racer that crosses the finish line dented and is hit again after it", () => {
   it("when the race ends and its final damage is read, then it is the car as it crossed the line, not as it stood at the end", () => {
     const scene = new THREE.Scene();
     const car = damagedCar(scene);
     const final = new FinalDamage();
     final.finish(0, car);
-    const atLine = Float32Array.from(car.lookMeshes().body.geometry.getAttribute("position").array);
+    const atLine = ownBody(car);
     car.applyImpact(new THREE.Vector3(-1, 0.6, 0), new THREE.Vector3(1, 0, 0), 25, 20);
     for (let i = 0; i < 90; i++) car.step(1 / FINE_HZ);
     car.updateSkin();
@@ -157,7 +166,7 @@ describe("given a racer that crosses the finish line dented and is hit again aft
     shown.spawnFacing(0, 0, 0, 0);
     final.of(0)!.drawOn(shown);
     const drawn = shown.lookMeshes().body.geometry.getAttribute("position").array;
-    const atEnd = car.lookMeshes().body.geometry.getAttribute("position").array;
+    const atEnd = ownBody(car);
     let fromLine = 0;
     let dentAfter = 0;
     for (let k = 0; k < drawn.length; k++) {

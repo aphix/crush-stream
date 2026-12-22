@@ -476,9 +476,14 @@ export abstract class CarParts extends CarGlass {
   /** After the camera has moved: poses every part left unposed while no camera saw the car, if one does now, before it is drawn. */
   settleParts(): void {
     if (!this.wait.owed || this.wait.unseen) return;
-    this.poseOwed();
+    this.settleOwed();
     // The group is at the frame's blended pose here: the next frame's pose is read against the sim's own, so it is made again.
     this.poseSig = null;
+  }
+
+  /** `poseOwed` for whoever asks for a drawn part out of the frame's turn (a lamp, a pane, a shot, a keyframe), the skin finished again under what it posed (`DeformableCar`). */
+  protected settleOwed(): void {
+    this.poseOwed();
   }
 
   /** Poses the parts `posePart` left to `settleParts`. */
@@ -493,7 +498,7 @@ export abstract class CarParts extends CarGlass {
   }
 
   override snapshot(): Record<string, unknown> {
-    if (this.wait.owed) this.poseOwed();
+    if (this.wait.owed) this.settleOwed();
     return super.snapshot();
   }
 
@@ -620,6 +625,7 @@ export abstract class CarParts extends CarGlass {
       arr[v * 3 + 2] = bar.ahead + z - ((PUSH_BAR_REACH - Math.max(PUSH_BAR_DRAWN_MIN, barReach(PUSH_BAR_REACH, left + (right - left) * t))) * Math.max(0, z - bar.face)) / PUSH_BAR_REACH;
     }
     attr.needsUpdate = true;
+    this.coverWrites++;
     geometry.boundingBox = null;
     geometry.boundingSphere = null;
   }
@@ -1237,13 +1243,13 @@ export abstract class CarParts extends CarGlass {
   /** Poses what was left owed and brings the meshes' world matrices up to date: a shot's ray meets the drawn parts, whoever sees the car. */
   poseNow(): void {
     if (!this.wait.owed) return;
-    this.poseOwed();
+    this.settleOwed();
     this.group.updateMatrixWorld(true);
   }
 
   /** A door pane rides its door's drawn pose: settled first, whoever sees the car (the ejection places a driver from it). */
   override glassWorld(name: GlassName, out: THREE.Vector3): THREE.Vector3 {
-    if (this.wait.owed) this.poseOwed();
+    if (this.wait.owed) this.settleOwed();
     return super.glassWorld(name, out);
   }
 
@@ -1251,19 +1257,19 @@ export abstract class CarParts extends CarGlass {
   override lampWorld(i: number, pos: THREE.Vector3, dir: THREE.Vector3, parentsCurrent = false): GlowKind | null {
     const kind = super.lampWorld(i, pos, dir, parentsCurrent);
     if (!this.wait.owed || (kind !== "red" && kind !== "blue")) return kind;
-    this.poseOwed();
+    this.settleOwed();
     return super.lampWorld(i, pos, dir, false);
   }
 
   /** Shards burst from the pane's drawn place, which rides its door: settled first. */
   protected override shatterGlass(g: GlassPane): void {
-    if (this.wait.owed) this.poseOwed();
+    if (this.wait.owed) this.settleOwed();
     super.shatterGlass(g);
   }
 
   /** Part `slot`'s drawn box in its own frame into `out`; returns its object, its world matrix current: the dummies' world's stand-in for it. */
   partBox(slot: number, out: THREE.Box3): THREE.Object3D {
-    if (this.wait.owed) this.poseOwed();
+    if (this.wait.owed) this.settleOwed();
     const o = this.parts[slot]!.object;
     o.updateWorldMatrix(true, true);
     growDrawn(o, out.makeEmpty(), _frame.copy(o.matrixWorld).invert());

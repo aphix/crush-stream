@@ -733,8 +733,10 @@ export abstract class DeformState extends DeformHit {
       return;
     }
     const drawnThisFrame = this.skinnedThisFrame;
+    const writes = this.skinWrites;
     this.skin(out);
     this.skinnedThisFrame = drawnThisFrame;
+    this.skinWrites = writes;
   }
 
   /** The rest skin back in the mesh, with `normals` (the drawn rest normals, `bakeRestNormals`) as its normals, else the sim's own. */
@@ -742,6 +744,7 @@ export abstract class DeformState extends DeformHit {
     const attr = geometry.getAttribute("position") as THREE.BufferAttribute;
     (attr.array as Float32Array).set(this.restPos);
     attr.needsUpdate = true;
+    this.skinWrites++;
     if (normals) {
       const drawn = geometry.getAttribute("normal") as THREE.BufferAttribute;
       (drawn.array as Float32Array).set(normals);
