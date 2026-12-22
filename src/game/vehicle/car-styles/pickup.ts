@@ -45,8 +45,9 @@ const DOOR_PULL = pullHandle(-0.17, -0.32, 0.995, 0.04, 0.8);
 const PICKUP_LAMP_SHAPES = {
   head: {
     loops: [
-      { points: [[0.415, 0.8625], [0.585, 0.8625], [0.585, 0.9625], [0.415, 0.9625]] },
-      { points: [[0.415, 0.7375], [0.585, 0.7375], [0.585, 0.8375], [0.415, 0.8375]] },
+      // The upper lamp and its bezel end under the shut hood's front edge (y 0.963).
+      { points: [[0.415, 0.8575], [0.585, 0.8575], [0.585, 0.9525], [0.415, 0.9525]] },
+      { points: [[0.415, 0.74], [0.585, 0.74], [0.585, 0.835], [0.415, 0.835]] },
     ],
     lens: "lit",
     bezel: "chrome",
@@ -58,18 +59,21 @@ const PICKUP_LAMP_SHAPES = {
   },
   tail: {
     loops: [
-      { points: [[0.6, 0.73], [0.66, 0.73], [0.66, 1.13], [0.6, 1.13]] },
-      { side: true, points: [[-2.155, 0.73], [-2.065, 0.73], [-2.065, 1.13], [-2.155, 1.13]] },
+      // One lens round the corner: a rear and a side one both covered the corner's patch, in one plane.
+      { points: [[0.6, 0.73], [0.66, 0.73], [0.95, 0.73, -2.065], [0.95, 1.13, -2.065], [0.66, 1.13], [0.6, 1.13]] },
     ],
     lens: "lit",
     bezel: "black",
     recess: 0.01,
     cells: [{ loop: { points: [[0.6, 0.87], [0.66, 0.87], [0.66, 0.95], [0.6, 0.95]] }, tone: "clear" }],
+    // The dark divider where the rear face turns into the corner.
+    strips: [{ line: { points: [[0.655, 0.735], [0.655, 1.125]] }, width: 0.01, tone: "black" }],
   },
   front: {
     // Its bumper lamps sit in the black valance under the chrome bar.
     loops: [{ points: [[0.585, 0.44], [0.655, 0.44], [0.655, 0.5], [0.585, 0.5]] }],
     lens: "dark",
+    onBody: true,
   },
 } as const;
 

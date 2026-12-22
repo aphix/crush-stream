@@ -145,7 +145,7 @@ export function GaragePanel({ garage, playerCar, engine }: { garage: GarageHud; 
       <div className={cn("pointer-fine:space-y-1 pointer-coarse:order-1 pointer-coarse:gap-1", spray.on ? "pointer-coarse:hidden" : "pointer-coarse:grid pointer-coarse:grid-cols-1")}>
         {target === "car" ? (
           <>
-            <CarTypeButtons playerCar={playerCar} engine={engine} className="grid-cols-4 phone-landscape:grid-cols-2 pointer-coarse:[&_button]:h-11" />
+            <CarTypeButtons playerCar={playerCar} engine={engine} className="grid-cols-[repeat(auto-fit,minmax(3.9rem,1fr))] phone-landscape:grid-cols-2 pointer-coarse:[&_button]:h-11" />
             {CAR_PARTS.map((part) => (
               <ColourRow key={part} label={PART_LABEL[part]} value={garage.car[part]} onColour={(c) => engine.current?.setCarColour(part, c)} />
             ))}

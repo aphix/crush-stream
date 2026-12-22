@@ -20,7 +20,7 @@ type Pattern = NonNullable<DetailPatch["pattern"]>;
 
 /** Atlas texel edge (m): a 6 mm shut line spans 1.5 texels; a sedan's four tiles take about 1200 x 1000 texels. */
 const DETAIL_TEXEL_M = 0.004;
-/** Neutral texels round each tile, so a mip or a clamped lookup past a tile's edge reads flat paint, not the next tile. */
+/** Texels round each tile, so a mip or a clamped lookup past a tile's edge reads flat paint (past the car's middle, the tile's mirror image: `mirrorGutters`), not the next tile. */
 const DETAIL_GUTTER_TEXELS = 8;
 /** The format's height cap (m): ±6 mm stored in 8 bits about the middle byte, 0.047 mm a step. */
 const DETAIL_HEIGHT_MAX_M = 0.006;
@@ -317,6 +317,23 @@ function drawPatch(canvas: Canvas, tile: Tile, patch: DetailPatch): void {
   });
 }
 
+/** The gutter past x = 0 of each tile mirrored there, filled with the tile's own image: flat paint in it is filtered into a pale line down the car's middle, across every detail that spans it. */
+function mirrorGutters(canvas: Canvas, tiles: readonly Tile[]): void {
+  for (let k = 0; k < VIEWS.length; k++) {
+    const axis = MIRROR_AXIS[VIEWS[k]!];
+    if (axis === null) continue;
+    const { x, y, width, height } = tiles[k]!;
+    const [across, along] = axis === 0 ? [1, canvas.width] : [canvas.width, 1];
+    for (let n = 0; n < (axis === 0 ? height : width); n++) {
+      const edge = y * canvas.width + x + n * along;
+      for (let g = 0; g < DETAIL_GUTTER_TEXELS; g++) {
+        canvas.heights[edge - (g + 1) * across] = canvas.heights[edge + g * across]!;
+        canvas.cavities[edge - (g + 1) * across] = canvas.cavities[edge + g * across]!;
+      }
+    }
+  }
+}
+
 /**
  * `style`'s details and its floor pan baked for its dims: an RGBA8 atlas (R height about the middle byte, G cavity, B and A the height's
  * slope along the tile's a and b axes from central differences of the float heights, square-root coded about the middle byte so a
@@ -330,6 +347,7 @@ function bakeDetailAtlas(style: BodyStyle, details: Details, tiles: readonly THR
   const bezels = archBezels(style);
   for (const line of [...details.lines, ...pan.lines, ...bezels.lines]) drawLine(canvas, layout.tiles[VIEWS.indexOf(line.view)]!, line);
   for (const patch of [...details.patches, ...pan.patches]) drawPatch(canvas, layout.tiles[VIEWS.indexOf(patch.view)]!, patch);
+  mirrorGutters(canvas, layout.tiles);
   const texels = new Uint8Array(width * height * DETAIL_CHANNELS);
   const h = canvas.heights;
   const slopeByte = (rise: number) => {
@@ -463,11 +481,11 @@ function detailUniforms(style: BodyStyle): DetailUniforms {
 }
 
 /**
- * Patch paint `material` (one with `applyFinish`) to draw `style`'s details while its finish is on: its program key gains `|detail`
+ * Patch paint `material` (one with `applyFinish`, a bumper's trim too) to draw `style`'s details while its finish is on: its program key gains `|detail`
  * and its shader samples the style's atlas at the rest frame, baked here whatever the tier so a flip to High finds it ready. A style
  * with no details leaves the material as it was. Chains the earlier compile hook, like `applyFinish`.
  */
-export function applyDetailMap(material: THREE.MeshPhysicalMaterial, style: BodyStyle): void {
+export function applyDetailMap(material: THREE.MeshStandardMaterial, style: BodyStyle): void {
   const details = style.details;
   if (!details) return;
   const uniforms = detailUniforms(style);

@@ -122,3 +122,9 @@ for code `main` had and removed).
   541 cm² of it (542 before any skin was sunk). Letting the door's rim ride the skin as a lid's does left 492.
 - **Wagon, struck front arch corner.** 23 cm² of skin before the bumper cover after a light hit (753 with nothing sunk). Sinking it
   further turns the skin in view beside it past 59°, seen as a slit. `car-bumper-drawn.test.ts` holds it to 25.
+- **Torn doors, hoods, lids and arches sink into the road.** Measured undented, each part of the seven cars laid down six ways for
+  3 s, its shape as torn against the road: doors up to 235 mm under it (pickup), hoods 109 (wagon), arches 84 (wagon), trunk lids
+  55, quarters 45; the mirrors, which fly as their boxes, hover up to 142 mm (wagon). Cause: a part has 20 contact points, taken
+  farthest along its box's 20 ways, and only 8 to 20 of them are different points. The bumpers' cure (`reachOut`,
+  `src/game/vehicle/loose-step.ts`: the spare points go where the drawn shape stands out farthest) works on any part, but
+  changes how each one lands, so for now it is held to bumpers (`LooseShape.bumper`).

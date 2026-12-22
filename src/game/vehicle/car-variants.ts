@@ -174,8 +174,6 @@ interface LampShape {
   rounds?: readonly { at: LampPoint; side?: boolean; r: number; tone: LampTone }[];
   /** Bumper lamps only: also met on the body skin, the outermost hit winning, where a wrapped fascia corner is held inside the body. */
   onBody?: boolean;
-  /** The lens and cells' longest fill edge (m) before it is split onto the skin: shorter where a lens wraps a corner tighter than its chords. */
-  fill?: number;
 }
 
 /** Exhaust tips under the rear bumper: one at `x`, or two at ±`x`, centred at height `y`; `size` [w, h] (m) of the round (oval) or rectangular tip. */
@@ -245,6 +243,8 @@ interface BumperSpec {
   band?: readonly [bottom: number, top: number];
   /** With `band` on a lofted-end bumper (`wrap.end`): the inlay stops at the last ring whose face point stands within this |x| (m), so the corners stay body colour; absent, it runs the bumper's whole width. */
   bandHalfWidth?: number;
+  /** Drawn only: its cover wears the style's `details` as the body paint does, for the ones that lie where the cover hides the skin (an intake); absent, it is plain trim. */
+  detailed?: boolean;
   /** A rear bumper drawn without the platform plate (its reference shows none): its tail trim is its rear bumper lamps alone. */
   plateless?: boolean;
 }

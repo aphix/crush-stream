@@ -4,6 +4,7 @@ import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometr
 import { once } from "../kernel/scalar.ts";
 import { MAT, type MaterialId } from "../kernel/material-ids.ts";
 import { detSin, detCos } from "../kernel/physics-core.js";
+import { applyDetailMap } from "./car-detail-map.ts";
 import { applyFinish, glslFloat } from "./car-finish.ts";
 import { BARE_METAL_FRAGMENT, BARE_METAL_VERTEX } from "./bare-metal.ts";
 import { CANDY_COAT_GLSL, CANDY_COLOR_GLSL, CANDY_FILM, CANDY_FILM_GLSL, CANDY_METALNESS_GLSL, CANDY_PARS_GLSL, CANDY_ROUGHNESS_GLSL, CANDY_STRENGTH, CANDY_TIER } from "./car-candy.ts";
@@ -189,6 +190,8 @@ export function makePaintMaterial(color: number, finish: NonNullable<BodyStyle["
 }
 
 const trimByKey = new Map<string, THREE.MeshStandardMaterial>();
+/** The trims that wear a style's detail map (`BumperSpec.detailed`), as `trimByKey`. */
+const detailedTrim = new WeakMap<BodyStyle, Map<string, THREE.MeshStandardMaterial>>();
 
 /**
  * Trim finishes: the accent trim's satin, chrome, black plastic, gloss black (blacked-out trim and black mirror housings: piano black,
@@ -265,18 +268,25 @@ function withFittings<T extends THREE.MeshStandardMaterial>(m: T): T {
 
 /**
  * The bumper trim of `color` in `finish`, one material for every car that wears it (the palette has a dozen): a material switch costs a
- * frame about 0.015 ms at 4x CPU, and 32 cars drew 64 trim materials. Never disposed, like `partsMaterial`.
+ * frame about 0.015 ms at 4x CPU, and 32 cars drew 64 trim materials. With `detailed` it wears that style's detail map (its mesh carries the
+ * rest frame), one material for every car of the style that wears it. Never disposed, like `partsMaterial`.
  */
-export function trimMaterial(color: number, finish: keyof typeof TRIM_FINISH = "satin"): THREE.MeshStandardMaterial {
+export function trimMaterial(color: number, finish: keyof typeof TRIM_FINISH = "satin", detailed?: BodyStyle): THREE.MeshStandardMaterial {
   const key = `${finish}:${color}`;
-  let m = trimByKey.get(key);
+  let made = trimByKey;
+  if (detailed) {
+    made = detailedTrim.get(detailed) ?? new Map<string, THREE.MeshStandardMaterial>();
+    detailedTrim.set(detailed, made);
+  }
+  let m = made.get(key);
   if (m === undefined) {
     const base = withFittings(capHighlights(new THREE.MeshStandardMaterial({ color, ...TRIM_FINISH[finish] })));
     // The grain is rubber's stipple: on polished chrome its 5 mm cells alias to a speckle that crawls as the camera moves.
     m = classed(finish === "chrome" ? base : applyFinish(base, "trim"), DRAW_CLASS.trim);
     m.userData.shared = true;
     m.userData.materialId = FINISH_MATERIAL[finish];
-    trimByKey.set(key, m);
+    if (detailed) applyDetailMap(m, detailed);
+    made.set(key, m);
   }
   return m;
 }
@@ -288,10 +298,10 @@ const BUMPER_FINISH = { chrome: "chrome", black: "plastic", body: "paint" } as c
 /** The material id a bumper of `trim` draws in: what it cuts as a striker and whether it takes scratches. */
 export const bumperMaterialId = (trim: BumperTrim): MaterialId => (trim === undefined ? FINISH_MATERIAL.satin : FINISH_MATERIAL[BUMPER_FINISH[trim]]);
 
-/** A bumper's material for its style's `trim`: the car's `accent` trim when unset, else black, chrome, or its body colour `body` in a painted finish. */
-export function bumperMaterial(trim: BumperTrim, accent: number, body: number): THREE.MeshStandardMaterial {
-  if (trim === undefined) return trimMaterial(accent);
-  return trimMaterial(trim === "chrome" ? TRIM_CHROME : trim === "black" ? TRIM_BLACK : body, BUMPER_FINISH[trim]);
+/** A bumper's material for its style's `trim`: the car's `accent` trim when unset, else black, chrome, or its body colour `body` in a painted finish; `detailed` as `trimMaterial`'s. */
+export function bumperMaterial(trim: BumperTrim, accent: number, body: number, detailed?: BodyStyle): THREE.MeshStandardMaterial {
+  if (trim === undefined) return trimMaterial(accent, "satin", detailed);
+  return trimMaterial(trim === "chrome" ? TRIM_CHROME : trim === "black" ? TRIM_BLACK : body, BUMPER_FINISH[trim], detailed);
 }
 
 /** Roughness/metalness lookup in 0.01 steps: texel (i, j) = roughness i/100 (G), metalness j/100 (B). */
@@ -594,10 +604,12 @@ export function lightBarBox(): THREE.BufferGeometry {
 }
 
 /** A push bar stands this far (m) ahead of its bumper's face, `tube` thick; its uprights `x` either side of the middle reach
- *  `above` the bumper's top, carry a `plate` thick pad on their face, and its lower bar spans `span` either side: a cruiser's grille guard.
+ *  `above` the bumper's top, carry a `plate` thick pad on their face, and both its cross bars end inside them: a cruiser's grille guard.
  *  As the reference cruiser's (front iso): uprights at |x| 0.36 about 4 cm ahead of the face, the top bar at y ~0.62 just over the
  *  hood's leading edge, the lower bar at the grille's foot. */
-const PUSH_BAR = { gap: 0.015, tube: 0.05, x: 0.36, above: 0.18, span: 0.38, plate: 0.025 } as const;
+const PUSH_BAR = { gap: 0.015, tube: 0.05, x: 0.36, above: 0.18, plate: 0.025 } as const;
+/** The top bar lies this far (m) under the uprights' tops, and the brackets behind them are this much slimmer in radius: level with the uprights, their flats shared one plane. */
+const PUSH_BAR_TUCK = 0.004;
 /** A push bar tube's sides: round steel as the reference's, the square box read as a plank at the chase camera. */
 const PUSH_BAR_SIDES = 10;
 /** How far (m) a push bar's pads stand ahead of its bumper's face: a car's length spec leaves it off, as its height leaves off the light bar. */
@@ -611,16 +623,16 @@ export const PUSH_BAR_DRAWN_MIN = 0.004;
 export function withPushBar(bumper: THREE.BufferGeometry): THREE.BufferGeometry {
   bumper.computeBoundingBox();
   const { min, max } = bumper.boundingBox!;
-  const { gap, tube, x, above, span, plate } = PUSH_BAR;
+  const { gap, tube, x, above, plate } = PUSH_BAR;
   const z = max.z + gap + tube / 2;
   const top = max.y + above;
   // A tube `length` long along y, then turned onto its axis.
-  const pipe = (length: number) => new THREE.CylinderGeometry(tube / 2, tube / 2, length, PUSH_BAR_SIDES);
-  const parts = [bumper, pipe(2 * x + tube).rotateZ(Math.PI / 2).translate(0, top - tube / 2, z), pipe(2 * span).rotateZ(Math.PI / 2).translate(0, max.y - tube, z)];
+  const pipe = (length: number, radius = tube / 2) => new THREE.CylinderGeometry(radius, radius, length, PUSH_BAR_SIDES);
+  const parts = [bumper, pipe(2 * x).rotateZ(Math.PI / 2).translate(0, top - tube / 2 - PUSH_BAR_TUCK, z), pipe(2 * x).rotateZ(Math.PI / 2).translate(0, max.y - tube, z)];
   for (const side of [-1, 1]) {
     parts.push(pipe(top - min.y).translate(side * x, (top + min.y) / 2, z));
     parts.push(new THREE.BoxGeometry(0.07, 0.22, plate).translate(side * x, max.y + above / 2, z + tube / 2 + plate / 2));
-    parts.push(pipe(gap + tube).rotateX(Math.PI / 2).translate(side * x, max.y - tube, max.z + (gap + tube) / 2));
+    parts.push(pipe(gap + tube, tube / 2 - PUSH_BAR_TUCK).rotateX(Math.PI / 2).translate(side * x, max.y - tube, max.z + (gap + tube) / 2));
   }
   const geo = mergeGeometries(parts, false);
   for (const g of parts) g.dispose();

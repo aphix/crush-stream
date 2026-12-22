@@ -77,8 +77,6 @@ const SEDAN_LAMP_SHAPES = {
     // The reference's tail lens is deep red; only its LED strip glows (the strip below stays `lit`). A slim strip: 10 cm at the corner,
     // its bottom edge rising to a 2 cm point at each end (rear iso, side).
     lens: "red",
-    // Fill edges 3 cm at most: one long sliver of the lens across the tail cap's crease (|x| .60) stood 1 mm over its neighbour.
-    fill: 0.03,
     bezel: "chrome",
     strips: [
       {

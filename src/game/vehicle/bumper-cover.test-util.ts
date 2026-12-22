@@ -173,11 +173,19 @@ export function solidFaces(tris: Triangles): THREE.Triangle[] {
   return faces(tris).filter((tri) => tri.getArea() >= COLLAPSED);
 }
 
+/** How far (m) `p` stands from `tri`, its nearest point in `q`; Infinity from a collapsed one. Throws on a distance that is no number: `Math.min` and `<` would let it pass. */
+export function faceGap(tri: THREE.Triangle, p: THREE.Vector3, q: THREE.Vector3): number {
+  if (tri.getArea() < COLLAPSED) return Infinity;
+  const gap = tri.closestPointToPoint(p, q).distanceTo(p);
+  if (Number.isNaN(gap)) throw new Error(`no distance from ${p.toArray()} to ${[tri.a, tri.b, tri.c].map((v) => v.toArray().join()).join(" ")}`);
+  return gap;
+}
+
 /** How far (m) `p` stands from the nearest of `skin` (`solidFaces`). */
 export function gapToSkin(skin: readonly THREE.Triangle[], p: THREE.Vector3): number {
   const q = new THREE.Vector3();
   let least = Infinity;
-  for (const tri of skin) least = Math.min(least, tri.closestPointToPoint(p, q).distanceTo(p));
+  for (const tri of skin) least = Math.min(least, faceGap(tri, p, q));
   return least;
 }
 

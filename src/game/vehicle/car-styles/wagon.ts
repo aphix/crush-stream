@@ -5,12 +5,16 @@ import { LIFTGATE } from "../hinge-spec.ts";
 /** Wagon's own lamps and bumper lamps, read off its reference isos and side/top crops. */
 const WAGON_LAMP_SHAPES = {
   // Its DRL a rounded loop in the inner end, then a line along the bottom curling up the outer end, as the reference's; the amber
-  // indicator at the corner. The lens's bottom keeps 1 cm over the bumper's top seam.
+  // indicator at the corner. One outline round the corner, sweeping back and up along the fender to z 1.58, its bright underline on to 1.46 curling up, as the reference's side view. The lens and its bezel end over the bumper cover's top edge.
   head: {
     loops: [
-      { points: [[0.41, 0.685], [0.62, 0.77], [0.66, 0.78], [0.7, 0.797], [0.76, 0.8], [0.76, 0.835], [0.7, 0.832], [0.62, 0.815], [0.55, 0.8], [0.41, 0.805]] },
-      // Its side run sweeps back and up along the fender to z 1.58, its bright underline on to 1.46 curling up, as the reference's side view.
-      { side: true, points: [[1.92, 0.795], [1.75, 0.82], [1.6, 0.845], [1.575, 0.858], [1.62, 0.864], [1.75, 0.85], [1.86, 0.83], [1.92, 0.81]] },
+      {
+        points: [
+          [0.41, 0.699], [0.62, 0.785], [0.66, 0.792], [0.7, 0.804],
+          [0.85, 0.82, 1.75], [0.85, 0.845, 1.6], [0.85, 0.858, 1.575], [0.85, 0.864, 1.62], [0.85, 0.85, 1.75],
+          [0.7, 0.834], [0.62, 0.815], [0.55, 0.8], [0.41, 0.805],
+        ],
+      },
     ],
     lens: "dark",
     lensGlows: true,
@@ -22,8 +26,8 @@ const WAGON_LAMP_SHAPES = {
       { loop: { points: [[0.44, 0.75], [0.54, 0.787], [0.6, 0.8], [0.6, 0.806], [0.55, 0.797], [0.44, 0.797]] }, tone: "smoked" },
     ],
     strips: [
-      { line: { points: [[0.43, 0.705], [0.54, 0.748], [0.54, 0.77], [0.43, 0.73], [0.43, 0.705]] }, width: 0.008, tone: "lit" },
-      { line: { points: [[0.55, 0.752], [0.62, 0.78], [0.7, 0.803], [0.745, 0.806], [0.75, 0.828]] }, width: 0.008, tone: "lit" },
+      { line: { points: [[0.43, 0.717], [0.54, 0.76], [0.54, 0.776], [0.43, 0.741], [0.43, 0.717]] }, width: 0.008, tone: "lit" },
+      { line: { points: [[0.55, 0.764], [0.62, 0.792], [0.7, 0.811], [0.745, 0.814], [0.75, 0.828]] }, width: 0.008, tone: "lit" },
       { line: { side: true, points: [[1.9, 0.8], [1.75, 0.822], [1.6, 0.846], [1.5, 0.852], [1.46, 0.862]] }, width: 0.008, tone: "lit" },
     ],
   },
@@ -48,7 +52,6 @@ const WAGON_LAMP_SHAPES = {
     loops: [{ points: [[0.6, 0.555], [0.7, 0.555], [0.725, 0.535], [0.73, 0.37], [0.71, 0.345], [0.64, 0.345], [0.62, 0.36], [0.61, 0.48]] }],
     lens: "dark",
     onBody: true,
-    fill: 0.03,
     // The silver splitter along the fascia's bottom lip (diffuse silver: chrome reads dark there).
     strips: [
       { line: { points: [[0.45, 0.505], [0.6, 0.505], [0.68, 0.507], [0.71, 0.52]] }, width: 0.014, tone: "clear" },
@@ -87,6 +90,8 @@ export const WAGON: BodyStyle = {
       trim: "body",
       top: [[0.4, 0.668], [0.62, 0.756], [0.66, 0.766]],
       edge: [[1.86, 0.766], [1.75, 0.756], [1.5, 0.74], [1.62, 0.6], [1.7, 0.42], [1.72, 0.36]],
+      // The lower intake and the corner intakes' recess are details over the cover.
+      detailed: true,
     },
     rear: {
       seat: { y: 0.54, z: 2.0555 },

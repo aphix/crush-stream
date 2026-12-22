@@ -12,6 +12,7 @@ import { makeChassisGeometry } from "./car-chassis-mesh.ts";
 import { makeBumperShell } from "./car-bumper-shell.ts";
 import { glassX, makeHoodGeometry, makeTrunkGeometry } from "./car-mesh.ts";
 import { bootPivot } from "./hinge-spec.ts";
+import { LampDrape, type Patch, type SkinPoint, type SkinSheet } from "./lamp-drape.ts";
 import { DRIVER_SIDE } from "./constants.ts";
 import { BAND_PROUD } from "./car-fittings-mesh.ts";
 import { windshieldPoint } from "./car-glass.ts";
@@ -269,7 +270,7 @@ function frontFittings(style: BodyStyle): THREE.BufferGeometry {
   const grille = style.grille ? styleGrille(style) : withPainted(partGeometry(PART_KIND.grille).clone(), 0);
   if (!style.lamps.shapes?.front) return grille;
   const { seat } = style.bumpers.front;
-  return mergeToned([grille, bothSides(builtLamp(style, "front").body).translate(0, -seat.y - GRILLE_SEAT.y, -seat.z - GRILLE_SEAT.z)], "front bumper fittings");
+  return mergeLayered([grille, bothSides(builtLamp(style, "front").body).translate(0, -seat.y - GRILLE_SEAT.y, -seat.z - GRILLE_SEAT.z)], "front bumper fittings");
 }
 
 /** The platform plate's rear face (m) behind its seat: `tailTrim`'s centre 0.08 back plus half its 0.02 depth. */
@@ -311,7 +312,7 @@ function rearFittings(style: BodyStyle): THREE.BufferGeometry {
   if (plateFace?.color !== undefined) toned(trim, plateFace.color, PLATE_ROUGHNESS, PLATE_METALNESS);
   if (!style.lamps.shapes?.rear) return trim;
   const lamps = bothSides(builtLamp(style, "rear").body).translate(0, -seat.y, seat.z);
-  return plateless ? lamps : mergeToned([trim, lamps], "rear bumper fittings");
+  return plateless ? lamps : mergeLayered([trim, lamps], "rear bumper fittings");
 }
 
 const frontKey = (style: BodyStyle): string | null =>
@@ -330,10 +331,8 @@ type LampTone = LampShape["lens"];
 
 /** Lamp build (m): how far proud of the skin the lens, cells and inlays (strips, rounds) stand, each layer 2.5 mm over the one under it (2 mm and under z-fights at chase range); the bezel lip's width, its default crest over the lens and how deep its foot sinks into the skin; the segments round a round. */
 const LAMP_SHAPE = { lens: 0.003, cell: 0.0055, inlay: 0.008, bezel: 0.008, recess: 0.006, sink: 0.001, segments: 16 } as const;
-/** The longest step (m) along a lamp outline before the skin is met again: a 2 cm chord on a 30 cm corner sags 0.2 mm. */
-const LAMP_STEP = 0.02;
-/** The longest edge (m) a lens fill keeps before it is split and met on the skin again: a 5 cm chord on a 30 cm corner sags 1 mm, under the lens's 3 mm. */
-const LAMP_FILL_STEP = 0.05;
+/** Skin turned from a rim's by more than this (cosine) is the panel past a fold. */
+const SAME_PANEL = 0.94;
 /** Skin kept (m) round a lamp's met points for meeting the points between them: a ray there only needs the skin near the lamp. */
 const LAMP_SKIN_MARGIN = 0.1;
 /** How far out (m) along the skin normal a point between met points starts its ray back to the skin: past the sag of a lens triangle's chord round a corner (40 cm on a 30 cm radius sags 7 cm). */
@@ -342,8 +341,6 @@ const LAMP_RECAST = 0.1;
 const LAMP_FACE_DEPTH = 0.25;
 /** x offsets (m) an end-face point tries in turn where it falls in a shut-line gap (between a lid and the body): the gap is a few cm. */
 const LAMP_SEAM_NUDGE = [0, 0.01, -0.01, 0.02, -0.02, 0.03, -0.03, 0.04, -0.04] as const;
-/** Edge-splitting passes a lens fill gets at most: each halves its longest edges, a lens 1 m long reaches `LAMP_FILL_STEP` in five. */
-const LAMP_REFINE_PASSES = 8;
 /** The lamp tones' registry ids: the lit lenses (head white, tail red) and the other tones (`SHAPE_ID`) that never glow. */
 const LAMP_LIT_ID: Readonly<Record<LampKind, MaterialId>> = { head: MAT.LAMP_LENS_HEAD, tail: MAT.LAMP_LENS_TAIL };
 const SHAPE_ID: Readonly<Record<Exclude<LampTone, "lit">, MaterialId>> = {
@@ -386,19 +383,6 @@ function lampTone(geo: THREE.BufferGeometry, tone: LampTone, kind: LampKind, bul
 /** A bumper lamp's tone in the part batch (never lit): chrome and black in the trim's finishes, a cavity as the grille's backing, the rest glossy in their colour. */
 function bumperTone(geo: THREE.BufferGeometry, tone: LampTone, kind: LampKind): THREE.BufferGeometry {
   return tonedAs(geo, lampId(tone, kind));
-}
-
-/** A lamp point met on the skin: where, the skin's outward normal there, and whether it lies on the boot lid. */
-interface SkinPoint {
-  p: THREE.Vector3;
-  n: THREE.Vector3;
-  lid: boolean;
-}
-
-/** Triangles over skin points. */
-interface Patch {
-  points: SkinPoint[];
-  index: number[];
 }
 
 /** A skin a lamp is met on: `geo` moved `offset` into the car frame; `lid` for the boot lid's; `mirror` its left half mirrored onto the right (x negated). */
@@ -464,6 +448,11 @@ class LampSkin {
     this.meshes = this.meshesNear(new THREE.Box3().setFromPoints(points.map((s) => s.p)).expandByScalar(LAMP_SKIN_MARGIN));
   }
 
+  /** The skin's triangles near the lamp, the lid's apart. */
+  sheets(): SkinSheet[] {
+    return this.meshes.map((mesh) => ({ corners: mesh.geometry.getAttribute("position").array, lid: this.lids.has(mesh) }));
+  }
+
   private cast(from: THREE.Vector3, dir: THREE.Vector3, far: number): SkinPoint | null {
     this.ray.set(from, dir);
     this.ray.far = far;
@@ -499,19 +488,6 @@ class LampSkin {
   onto(q: THREE.Vector3, n: THREE.Vector3, lid: boolean): SkinPoint {
     return this.cast(q.clone().addScaledVector(n, LAMP_RECAST), n.clone().negate(), 2 * LAMP_RECAST) ?? { p: q, n, lid };
   }
-
-  /** `points` with blends met between them until no step is longer than `reach.step` (`closed`: round the loop). */
-  densify(points: readonly SkinPoint[], closed: boolean): SkinPoint[] {
-    const out: SkinPoint[] = [];
-    for (let i = 0; i < (closed ? points.length : points.length - 1); i++) {
-      const [a, b] = [points[i]!, points[(i + 1) % points.length]!];
-      out.push(a);
-      const k = Math.ceil(a.p.distanceTo(b.p) / LAMP_STEP);
-      for (let j = 1; j < k; j++) out.push(this.onto(a.p.clone().lerp(b.p, j / k), a.n.clone().lerp(b.n, j / k).normalize(), 2 * j < k ? a.lid : b.lid));
-    }
-    if (!closed) out.push(points[points.length - 1]!);
-    return out;
-  }
 }
 
 /** `patch` with every triangle wound to face out along its points' skin normals. */
@@ -526,48 +502,6 @@ function facingOut(patch: Patch): Patch {
   return patch;
 }
 
-/**
- * `ring` (a densified outline) filled: triangulated unwrapped round the corner ([x plus the distance back from the end face, y], so a
- * wrapping lamp lies flat), then every edge longer than `fillStep` (`LAMP_STEP` across a lid's seam, so the lid's share ends at its edge)
- * split at its midpoint met on the skin, until none is (a split edge splits both its triangles, so no crack opens).
- */
-function lampFill(skin: LampSkin, ring: readonly SkinPoint[], zEnd: number, fillStep = LAMP_FILL_STEP): Patch {
-  const points = [...ring];
-  let index = THREE.ShapeUtils.triangulateShape(ring.map(({ p }) => new THREE.Vector2(p.x + Math.abs(p.z - zEnd), p.y)), []).flat();
-  const key = (a: number, b: number): string => (a < b ? `${a},${b}` : `${b},${a}`);
-  for (let pass = 0; pass < LAMP_REFINE_PASSES; pass++) {
-    const mid = new Map<string, number>();
-    for (let t = 0; t < index.length; t += 3) {
-      for (let k = 0; k < 3; k++) {
-        const [a, b] = [index[t + k]!, index[t + ((k + 1) % 3)]!];
-        const [pa, pb] = [points[a]!, points[b]!];
-        if (mid.has(key(a, b)) || pa.p.distanceTo(pb.p) <= (pa.lid === pb.lid ? fillStep : LAMP_STEP)) continue;
-        mid.set(key(a, b), points.push(skin.onto(pa.p.clone().lerp(pb.p, 0.5), pa.n.clone().add(pb.n).normalize(), pa.lid && pb.lid)) - 1);
-      }
-    }
-    if (mid.size === 0) break;
-    const next: number[] = [];
-    for (let t = 0; t < index.length; t += 3) {
-      let tri = [index[t]!, index[t + 1]!, index[t + 2]!];
-      let cut = tri.map((a, k) => mid.get(key(a, tri[(k + 1) % 3]!)));
-      const n = cut.filter((m) => m !== undefined).length;
-      // Turned so the split edges come first: a one-split triangle halves, a two-split one makes three, a three-split one four.
-      for (let r = 0; r < 3 && n > 0 && n < 3 && !(cut[0] !== undefined && (n === 1 || cut[1] !== undefined)); r++) {
-        tri = [tri[1]!, tri[2]!, tri[0]!];
-        cut = [cut[1], cut[2], cut[0]];
-      }
-      const [a, b, c] = tri as [number, number, number];
-      const [ab, bc, ca] = cut;
-      if (n === 0) next.push(a, b, c);
-      else if (n === 1) next.push(a, ab!, c, ab!, b, c);
-      else if (n === 2) next.push(ab!, b, bc!, a, ab!, bc!, a, bc!, c);
-      else next.push(a, ab!, ca!, ab!, b, bc!, ca!, bc!, c, ab!, bc!, ca!);
-    }
-    index = next;
-  }
-  return facingOut({ points, index });
-}
-
 /** +1 where `loop` runs counter-clockwise seen from outside (along its skin normals), else -1. */
 function loopSign(loop: readonly SkinPoint[]): number {
   const [area, normal, cross] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
@@ -578,42 +512,54 @@ function loopSign(loop: readonly SkinPoint[]): number {
   return area.dot(normal) >= 0 ? 1 : -1;
 }
 
-/** Rows of points along `line` (densified), each `[out, up]` off its line point: out across the line (away from a closed loop's inside) and met on the skin again, so a bezel's foot hugs a curving corner; then up along the skin normal. Stitched into quads. */
-function lampRibbon(skin: LampSkin, line: readonly SkinPoint[], closed: boolean, rows: readonly (readonly [number, number])[]): Patch {
+/** Rows of points along the closed `line`, each `[out, up]` off its line point: out across the line (away from the loop's inside) and met on the skin again, so a bezel's foot hugs a curving corner; then up along the skin normal. Stitched into quads. */
+function lampRibbon(skin: LampSkin, line: readonly SkinPoint[], rows: readonly (readonly [number, number])[]): Patch {
   const n = line.length;
-  const sign = closed ? loopSign(line) : 1;
+  const sign = loopSign(line);
   const points: SkinPoint[] = [];
   for (let i = 0; i < n; i++) {
     const s = line[i]!;
-    const [prev, next] = closed ? [line[(i + n - 1) % n]!, line[(i + 1) % n]!] : [line[Math.max(0, i - 1)]!, line[Math.min(n - 1, i + 1)]!];
+    const beside = [line[(i + n - 1) % n]!, line[(i + 1) % n]!];
+    // At a shut line the rim ends square to its own panel's run, not turned toward the other panel's.
+    const [prev, next] = beside.map((other) => (other.lid === s.lid ? other : s)) as [SkinPoint, SkinPoint];
     const out = new THREE.Vector3().crossVectors(next.p.clone().sub(prev.p), s.n).normalize().multiplyScalar(sign);
     for (const [o, up] of rows) {
       const q = s.p.clone().addScaledVector(out, o);
       const at = o === 0 ? s : skin.onto(q, s.n, s.lid);
-      points.push({ p: at.p.clone().addScaledVector(at.n, up), n: at.n, lid: s.lid });
+      // A row standing on the panel past a fold rises the rim's way, not that panel's: there it stood a tick beside its neighbours.
+      const rise = at.miter ?? (at.n.dot(s.n) < SAME_PANEL ? s.n : at.n);
+      points.push({ p: at.p.clone().addScaledVector(rise, up), n: at.n, lid: s.lid });
     }
   }
   const r = rows.length;
   const index: number[] = [];
-  for (let i = 0; i < (closed ? n : n - 1); i++) {
+  for (let i = 0; i < n; i++) {
     const j = (i + 1) % n;
+    // A lid opens away from the body: nothing is stretched across its shut line.
+    if (line[i]!.lid !== line[j]!.lid) continue;
     for (let k = 0; k < r - 1; k++) index.push(i * r + k, j * r + k, i * r + k + 1, i * r + k + 1, j * r + k, j * r + k + 1);
   }
   return facingOut({ points, index });
 }
 
-/** A disc of radius `r` on the skin at `c`. */
-function lampRound(c: SkinPoint, r: number): Patch {
+/** The outline of a disc of radius `r` on the skin at `c`. */
+function roundOutline(c: SkinPoint, r: number): SkinPoint[] {
   const e1 = new THREE.Vector3().crossVectors(c.n, Math.abs(c.n.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0)).normalize();
   const e2 = new THREE.Vector3().crossVectors(c.n, e1);
-  const points = [c];
-  const index: number[] = [];
-  for (let k = 0; k < LAMP_SHAPE.segments; k++) {
+  return Array.from({ length: LAMP_SHAPE.segments }, (_, k) => {
     const a = (2 * Math.PI * k) / LAMP_SHAPE.segments;
-    points.push({ p: c.p.clone().addScaledVector(e1, r * detCos(a)).addScaledVector(e2, r * detSin(a)), n: c.n, lid: c.lid });
-    index.push(0, 1 + k, 1 + ((k + 1) % LAMP_SHAPE.segments));
-  }
-  return facingOut({ points, index });
+    return { p: c.p.clone().addScaledVector(e1, r * detCos(a)).addScaledVector(e2, r * detSin(a)), n: c.n, lid: c.lid };
+  });
+}
+
+/** The outlines of a strip `width` (m) wide along `line`, one a segment, mitred where it bends. */
+function stripOutlines(line: readonly SkinPoint[], width: number): SkinPoint[][] {
+  const sides = line.map((s, i) => {
+    const [prev, next] = [line[Math.max(0, i - 1)]!, line[Math.min(line.length - 1, i + 1)]!];
+    const out = new THREE.Vector3().crossVectors(next.p.clone().sub(prev.p), s.n).setLength(width / 2);
+    return [s.p.clone().sub(out), s.p.clone().add(out)].map((p): SkinPoint => ({ p, n: s.n, lid: s.lid }));
+  });
+  return sides.slice(1).map(([left, right], i) => [sides[i]![0]!, sides[i]![1]!, right!, left!]);
 }
 
 /** `patch`'s triangles lifted `up` along their normals: [the body's share, the lid's] (a triangle touching the lid goes with it, so none of the body's lies under the lid's edge), each point one vertex per share. */
@@ -626,8 +572,8 @@ function patchGeometry(patch: Patch, up: number): [THREE.BufferGeometry, THREE.B
     for (const i of tri) {
       let v = share.vertex.get(i);
       if (v === undefined) {
-        const { p, n } = points[i]!;
-        v = share.pos.push(p.x + n.x * up, p.y + n.y * up, p.z + n.z * up) / 3 - 1;
+        const { p, n, miter = n } = points[i]!;
+        v = share.pos.push(p.x + miter.x * up, p.y + miter.y * up, p.z + miter.z * up) / 3 - 1;
         share.nrm.push(n.x, n.y, n.z);
         share.vertex.set(i, v);
       }
@@ -646,38 +592,60 @@ interface BuiltLamp {
   lid: THREE.BufferGeometry;
 }
 
-type Piece = [Patch, number, LampTone, glows?: boolean];
+/** A lamp's layers, bottom to top (0: no lamp), and the foot a bezel's lip sinks into whatever lies beside it; each vertex of a drawn lamp names its own in `userData.lampLayers`, which the lamp-cover measure reads. */
+const LAMP_LAYER = { lens: 1, cell: 2, inlay: 3, bezel: 4, foot: 5 } as const;
+type LampLayer = (typeof LAMP_LAYER)[keyof typeof LAMP_LAYER];
+
+/** `parts` merged as `mergeToned` does, their `userData.lampLayers` joined in the same order (a part without them: no lamp). */
+function mergeLayered(parts: THREE.BufferGeometry[], what: string): THREE.BufferGeometry {
+  const layers = parts.flatMap((part): number[] => (part.userData.lampLayers as number[] | undefined) ?? new Array<number>(part.getAttribute("position").count).fill(0));
+  const out = mergeToned(parts, what);
+  out.userData.lampLayers = layers;
+  return out;
+}
+
+type Piece = [Patch, number, LampTone, LampLayer, glows?: boolean];
 
 /** `shape` met on `skin`: its lens loops filled, a bezel lip round each, its cells, strips and rounds, each in its tone (`tone`; `glows` for a lens that lights over its tone). */
-function buildShape(shape: LampShape, skin: LampSkin, zEnd: number, tone: (geo: THREE.BufferGeometry, t: LampTone, glows?: boolean) => THREE.BufferGeometry, lift = 0): BuiltLamp {
+function buildShape(shape: LampShape, skin: LampSkin, tone: (geo: THREE.BufferGeometry, t: LampTone, glows?: boolean) => THREE.BufferGeometry, lift = 0): BuiltLamp {
   const meet = (l: LampLoop) => l.points.map((p) => skin.at(p, l.side));
   const [loops, cells, strips] = [shape.loops.map(meet), (shape.cells ?? []).map((c) => meet(c.loop)), (shape.strips ?? []).map((s) => meet(s.line))];
   const rounds = (shape.rounds ?? []).map((r) => skin.at(r.at, r.side));
   skin.narrow([...loops.flat(), ...cells.flat(), ...strips.flat(), ...rounds]);
-  const rings = loops.map((l) => skin.densify(l, true));
+  const sheets = skin.sheets();
+  const drapes = loops.map((l) => new LampDrape(sheets, l));
+  // What lies on a lens is cut from the skin as that lens sees it, so the two never cross at a fold; what lies on none sees the skin for itself.
+  const drapeOf = (points: readonly SkinPoint[]): LampDrape => drapes.find((drape) => drape.holds(points)) ?? new LampDrape(sheets, points);
   // Strips and rounds clear the cells under them; on a lamp with none they stand over the lens alone (a sheet has no walls, so a taller one floats over the skin).
   const inlay = (shape.cells?.length ? LAMP_SHAPE.inlay : LAMP_SHAPE.cell) + lift;
   const pieces: Piece[] = [
-    ...rings.map((r): Piece => [lampFill(skin, r, zEnd, shape.fill), LAMP_SHAPE.lens + lift, shape.lens, shape.lensGlows === true]),
-    ...cells.map((c, i): Piece => [lampFill(skin, skin.densify(c, true), zEnd, shape.fill), LAMP_SHAPE.cell + lift, shape.cells![i]!.tone]),
-    ...strips.map((s, i): Piece => {
+    ...loops.map((l, i): Piece => [facingOut(drapes[i]!.fill(l)), LAMP_SHAPE.lens + lift, shape.lens, LAMP_LAYER.lens, shape.lensGlows === true]),
+    ...cells.map((c, i): Piece => [facingOut(drapeOf(c).fill(c)), LAMP_SHAPE.cell + lift, shape.cells![i]!.tone, LAMP_LAYER.cell]),
+    ...strips.flatMap((s, i) => {
       const { width, tone: t } = shape.strips![i]!;
-      return [lampRibbon(skin, skin.densify(s, false), false, [[-width / 2, 0], [width / 2, 0]]), inlay, t];
+      const drape = drapeOf(s);
+      return stripOutlines(s, width).map((outline): Piece => [facingOut(drape.fill(outline)), inlay, t, LAMP_LAYER.inlay]);
     }),
-    ...rounds.map((c, i): Piece => [lampRound(c, shape.rounds![i]!.r), inlay, shape.rounds![i]!.tone]),
+    ...rounds.map((c, i): Piece => [facingOut(drapeOf([c]).fill(roundOutline(c, shape.rounds![i]!.r))), inlay, shape.rounds![i]!.tone, LAMP_LAYER.inlay]),
   ];
   if (shape.bezel) {
     const lip = [[0, LAMP_SHAPE.lens + lift], [LAMP_SHAPE.bezel / 2, LAMP_SHAPE.lens + (shape.recess ?? LAMP_SHAPE.recess) + lift], [LAMP_SHAPE.bezel, lift - LAMP_SHAPE.sink]] as const;
-    for (const r of rings) pieces.push([lampRibbon(skin, r, true, lip), 0, shape.bezel === "chrome" ? "chrome" : "dark"]);
+    const rimTone = shape.bezel === "chrome" ? "chrome" : "dark";
+    for (const [i, l] of loops.entries()) {
+      const rim = drapes[i]!.rim(l);
+      pieces.push([lampRibbon(skin, rim, lip.slice(0, 2)), 0, rimTone, LAMP_LAYER.bezel], [lampRibbon(skin, rim, lip.slice(1)), 0, rimTone, LAMP_LAYER.foot]);
+    }
   }
   const body: THREE.BufferGeometry[] = [];
   const lid: THREE.BufferGeometry[] = [];
-  for (const [patch, up, t, glows] of pieces) {
+  for (const [patch, up, t, layer, glows] of pieces) {
     const [b, l] = patchGeometry(patch, up);
-    body.push(tone(withoutEmptyTriangles(b), t, glows));
-    lid.push(tone(withoutEmptyTriangles(l), t, glows));
+    for (const [share, geo] of [[body, b], [lid, l]] as const) {
+      geo.userData.lampLayers = new Array<number>(geo.getAttribute("position").count).fill(layer);
+      share.push(tone(withoutEmptyTriangles(geo), t, glows));
+    }
   }
-  return { body: withoutStackedTriangles(mergeToned(body, "style lamp")), lid: withoutStackedTriangles(mergeToned(lid, "style lamp on the lid")) };
+  return { body: withoutStackedTriangles(mergeLayered(body, "style lamp")), lid: withoutStackedTriangles(mergeLayered(lid, "style lamp on the lid")) };
 }
 
 /** How far (m) a bumper lamp stands out of the fascia on top of its own heights: the band inlay's (`BAND_PROUD`) where every point of the lamp lies over the inlay's rows (its bezel lip's reach past the ring included), else none. */
@@ -720,7 +688,7 @@ export function lampSeatAt(style: BodyStyle, kind: LampKind, side: number): THRE
 
 /**
  * `style`'s own `which` lamp met on its skin (car frame, right side): head and tail on the body, the share landing on the hood or boot lid
- * apart (that lid carries it); front and rear on that bumper's fascia (and the body, `onBody`). `side` -1 meets it on the left skin mirrored onto the right: the left
+ * apart (that lid carries it); front and rear on that bumper's cover (and the body, `onBody`). `side` -1 meets it on the left skin mirrored onto the right: the left
  * half's triangles are not the right's mirror (a quad split on one diagonal mirrors onto the other), and round a corner they part by cm.
  */
 function builtLamp(style: BodyStyle, which: keyof LampShapes, side = 1): BuiltLamp {
@@ -740,7 +708,7 @@ function builtLamp(style: BodyStyle, which: keyof LampShapes, side = 1): BuiltLa
     : [{ geo: front ? makeHoodGeometry(style) : makeTrunkGeometry(style), offset: new THREE.Vector3(0, ...(front ? style.hood.origin : bootPivot(style.boot))), lid: true, mirror }, body];
   const skin = new LampSkin(sources, zEnd, front ? 1 : -1, `${style.id} ${which} lamp${mirror ? " (left)" : ""}`);
   const lift = bumper ? bandLift(shape, style.bumpers[front ? "front" : "rear"]) : 0;
-  const built = buildShape(shape, skin, zEnd, (geo, t, glows) => (bumper ? bumperTone(geo, t, kind) : lampTone(geo, t, kind, style.lamps.bulb, glows)), lift);
+  const built = buildShape(shape, skin, (geo, t, glows) => (bumper ? bumperTone(geo, t, kind) : lampTone(geo, t, kind, style.lamps.bulb, glows)), lift);
   if (!BUILT.has(style)) BUILT.set(style, new Map());
   BUILT.get(style)!.set(id, built);
   return built;
@@ -761,7 +729,7 @@ function mirrorX(geo: THREE.BufferGeometry): void {
 function bothSides(geo: THREE.BufferGeometry): THREE.BufferGeometry {
   const left = geo.clone();
   mirrorX(left);
-  return mergeToned([geo.clone(), left], "both sides");
+  return mergeLayered([geo.clone(), left], "both sides");
 }
 
 /** `style`'s own `kind` lamp on side `side` (its body share), in lamp space at its seat's rest. */
