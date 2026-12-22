@@ -4,7 +4,7 @@ import "../kernel/rapier-node.test-util.ts";
 import { DeformableCar } from "../vehicle/car.ts";
 import { roofAt } from "../vehicle/car-mesh.ts";
 import { CAR_STYLE_IDS, CAR_STYLES } from "../vehicle/car-variants.ts";
-import { carInState } from "../vehicle/drawn-body.test-util.ts";
+import { carInState, flattenRoof } from "../vehicle/drawn-body.test-util.ts";
 import { driverSeat } from "../vehicle/interior.ts";
 import { PART_KIND, partGeometry } from "../vehicle/part-geometry.ts";
 import { paint } from "../vehicle/test-support.ts";
@@ -101,14 +101,17 @@ describe("given every style's seated driver", () => {
 describe("given a seated driver in a crushed car", () => {
   const crushes = [
     { it: "when the sedan is under a load that crushes its roof 0.40 m, then his head stays under its drawn roof", state: "loaded", id: "sedan" },
+    { it: "when another car's belly has flattened the sedan's roof 0.45 m down, then his head stays under its drawn roof", state: "loaded", id: "sedan", flattened: 0.45 },
+    { it: "when another car's belly has flattened the SUV's roof 0.45 m down, then his head stays under its drawn roof", state: "loaded", id: "wagon", flattened: 0.45 },
     { it: "when the pickup is under a load that crushes its roof 0.40 m, then his head stays under its drawn roof", state: "loaded", id: "pickup" },
     { it: "when the monster is under a load that crushes its roof 0.40 m, then his head stays under its drawn roof", state: "loaded", id: "monster" },
     { it: "when the pickup is out of a 50 km/h head-on, then his head stays under its drawn roof", state: "headon", id: "pickup" },
     { it: "when the monster is out of a 50 km/h head-on, then his head stays under its drawn roof", state: "headon", id: "monster" },
   ] as const;
-  for (const { it: title, state, id } of crushes) {
-    test(title, () => {
-      const car = carInState(state, id, STYLE_CLASS[id]);
+  for (const crushCase of crushes) {
+    test(crushCase.it, () => {
+      const car = carInState(crushCase.state, crushCase.id, STYLE_CLASS[crushCase.id]);
+      if ("flattened" in crushCase) flattenRoof(car, crushCase.flattened);
       car.flushDeferredSkin();
       car.updateSkin();
       // The raycast culls by the geometry's bounds, which the crushed skin's write does not refresh.

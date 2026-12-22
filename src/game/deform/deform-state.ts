@@ -159,6 +159,12 @@ export abstract class DeformState extends DeformHit {
     return this.massByName(name).local;
   }
 
+  /** The lowest height (m, car frame) the skin draws the roof's imprint at over |x| <= `halfX` and z from `z0` to `z1`; over any car's top (`IMPRINT_NONE`) with none. */
+  imprintLow(halfX: number, z0: number, z1: number): number {
+    const alongZ = this.netImpact[11]!;
+    return this.netImpact[9]! - Math.abs(this.netImpact[10]!) * halfX + Math.min(alongZ * z0, alongZ * z1);
+  }
+
   /**
    * Hub `name`'s travel off its rest seat along the car (m, car frame) into `out[at]` (x) and `out[at + 1]` (z): its face shove
    * (`shoveHub`), or in a deep crush (hubs unpinned, riding the yielding cage) where its mass has gone. Where a wreck's drawn wheel stands.

@@ -51,9 +51,11 @@ What was open when this list was written, and what became of each:
 
 Still open, each a lane of its own:
 
-- **A stacked car's belly 10 to 15 cm into the roof under it** (found by ContactRows at -0.6 m along a sedan's roof): the roof
-  surface the sim reads (`CarSurfaces.sync`, `cage.fields.top` as last published) stands under the cage's top there. Plan: a
-  lane prints, along that line, each sample's place in the patch box, the height the surface reads and `cage.fields.top`.
+- **A stacked car's belly lines 3 to 5 cm into the roof under it** (settled from a 2 cm drop: sedan 28 mm, pickup 36, muscle and
+  hatchback 45, always the keel's line between the pan and the row past it, over the roof's front or rear edge), and 10 cm in the
+  step behind a roof packed by repeated 1.6 m drops. The surface the sim reads is the cage's top to the millimetre; what looked 20 to
+  30 cm deep was the seats through a flattened roof (they fold now). Left: `vehicle/belly-ridge.test.ts`'s two todo rows, whose known
+  cure (the mid rows on the ridge) spread the Police column's crush.
 - **Small leftovers from the reviews**, for one lane (the first four change the simulation, so they come with a REPLAY entry
   and a digest re-derivation): one "stands at rest" test for the frame's tilt, the planted hubs' ride and the hub hold,
   computed once a pass (today: spin for two, hub height for the third, `standsOnHubs` once a held hub); `REST_SPIN` is a third
