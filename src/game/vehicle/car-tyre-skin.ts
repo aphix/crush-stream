@@ -400,18 +400,21 @@ export class TyreSkin {
       const past = REACH + Math.SQRT2 * r + REST_SLACK;
       let restingN = 0;
       for (let i = 0; i < this.rest.length; i += 3) {
-        const up = this.rest[i + 1]! - hy;
-        const ahead = Math.abs(this.rest[i + 2]! - hz);
-        // `clearOver` for a wheel at rest, whose axle is the x axis, written out: a call the search makes for few of its points is not inlined, and boxed a double each.
-        const c = up + ahead > past ? REACH : up - (Math.sqrt(Math.max(0, r * r - ahead * ahead)) - FALL * (Math.max(0, ahead - r) + Math.max(0, Math.abs(this.rest[i]! - hx) - halfW)));
-        const restsOver = c >= -REST_SLACK && c < REACH;
-        over[i / 3] = restsOver ? c : NaN;
+        over[i / 3] = NaN;
         this.liftable[i / 3]! &= ~(1 << w);
         this.carried.restInside[i / 3]! &= ~(1 << w);
-        if (restsOver) {
+        const up = this.rest[i + 1]! - hy;
+        const ahead = Math.abs(this.rest[i + 2]! - hz);
+        // Left here, not given `REACH` as its clearance: a value that is either an imported constant or a computed double is boxed, a point at a time.
+        if (up + ahead > past) continue;
+        // `clearOver` for a wheel at rest, whose axle is the x axis, written out: a call the search makes for few of its points is not inlined, and boxes its result.
+        const c = up - (Math.sqrt(Math.max(0, r * r - ahead * ahead)) - FALL * (Math.max(0, ahead - r) + Math.max(0, Math.abs(this.rest[i]! - hx) - halfW)));
+        if (c < -REST_SLACK) this.carried.restInside[i / 3]! |= 1 << w;
+        else if (c < REACH) {
+          over[i / 3] = c;
           this.liftable[i / 3]! |= 1 << w;
           resting[restingN++] = i / 3;
-        } else if (c < -REST_SLACK) this.carried.restInside[i / 3]! |= 1 << w;
+        }
       }
       this.overAtN[w] = restingN;
       this.trianglesOver(w);
