@@ -1013,3 +1013,30 @@ describe("given a pickup wreck whose front-right hub a crush carried 0.5 m inboa
     expect(bytes / SEAT_FRAMES, "bytes a frame").toBeLessThanOrEqual(SEARCH_BYTES_PER_FRAME);
   });
 });
+
+describe("given a sedan's skin with one point lifted 0.2 m over a tyre and a NaN lift at the point beside it", () => {
+  it("when the lifts are levelled, then the pass ends, the NaN stays that one point's, and every other point stands at most a slope of 1 under its neighbours", () => {
+    const car = buildCar("sedan", "sedan");
+    const skin = new TyreSkin(car.frame, car["body"] as THREE.Mesh, car.deform.restSkin, true);
+    const { start, to, rep } = skin["neighbours"];
+    const lift = skin["lift"];
+    const raised = 0;
+    const bad = must(to[start[raised]!], "a point beside the raised one");
+    lift[raised] = 0.2;
+    lift[bad] = NaN;
+    skin["levelLift"](car.deform.restSkin);
+    expect(Array.from(lift).filter((up) => Number.isNaN(up)).length, "NaN lifts").toBe(1);
+    expect(lift[bad], "the NaN is where it was").toBeNaN();
+    expect(lift[raised], "the raised point keeps its lift (m)").toBeCloseTo(0.2, 6);
+    const place = (p: number) => new THREE.Vector3().fromArray(car.deform.restSkin, rep[p]! * 3);
+    let short = 0;
+    let risen = 0;
+    for (let p = 0; p < lift.length; p++) {
+      if (p === bad) continue;
+      if (p !== raised && lift[p]! > 0) risen++;
+      for (let e = start[p]!; e < start[p + 1]!; e++) short = Math.max(short, to[e] === bad ? 0 : lift[p]! - place(p).distanceTo(place(to[e]!)) - lift[to[e]!]!);
+    }
+    expect(risen, "the control: neighbours the slope raised").toBeGreaterThan(0);
+    expect(short, "the most a point stands under its neighbour's slope (m)").toBeLessThan(2e-3);
+  });
+});
