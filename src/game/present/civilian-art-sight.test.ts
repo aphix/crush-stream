@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { POLICE_HASH } from "../ai/civilians/civilian-crowd-constants.ts";
+import { must } from "../kernel/must.test-util.ts";
 import { CivilianArt } from "./civilian-art.ts";
 import { FAR_DRAW, NEAR_DRAW, NEAR_SLOTS } from "./civilian-art-constants.ts";
 import { drawCalls, emptyPoses, FRAME_SECONDS, IN_SIGHT, posesAlongStreet, posesScattered, sightWhere } from "./civilian-art.test-util.ts";
 import { ROLE } from "./dummy-rig.ts";
 import { dummyGeometry } from "./dummy-skin.ts";
+import { DummyMesh } from "./ragdoll-mesh.ts";
 import { HIDE_GRACE } from "./openworld-sight.ts";
 
 /** Frames timed per crowd size, after the warm-up frames. */
@@ -58,6 +60,20 @@ describe("given a civilian 5 m off behind a wall and one 20 m off in the open", 
     art.update(posesAlongStreet([5, 20]), 0, 0, sightWhere((x) => x > 10), FRAME_SECONDS);
     expect(art.slotOfCivilian(0), "behind the wall: no dummy").toBe(-1);
     expect(art.slotOfCivilian(1), "in the open: a dummy").toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe("given a civilian drawn as a dummy 5 m off", () => {
+  it("when the hook's sight line is cast through her, then it passes her drawn body: she is found by her chest", () => {
+    const art = new CivilianArt(2, 1);
+    art.update(posesAlongStreet([5]), 0, 0, IN_SIGHT, FRAME_SECONDS);
+    const mesh = art.dummies[0];
+    must(mesh, "her dummy's mesh");
+    const line = new THREE.Raycaster(new THREE.Vector3(5, 1.2, 3), new THREE.Vector3(0, 0, -1));
+    const onHerBody: THREE.Intersection[] = [];
+    DummyMesh.prototype.raycast.call(mesh, line, onHerBody);
+    expect(onHerBody.length, "control: the line goes through her body").toBeGreaterThan(0);
+    expect(line.intersectObjects([...art.dummies]), "hits on her body").toHaveLength(0);
   });
 });
 

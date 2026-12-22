@@ -1,5 +1,6 @@
 import { ACTIVITY, ACTIVITY_OPEN_ENDED } from "../ai/civilians/civilian-activity.ts";
 import { LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
+import type { CrowdWalkers } from "../ai/civilians/crowd-walkers.ts";
 import { createCrowdPoses, type CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { AMBULANCE } from "../ai/openworld-traffic/ambulance.ts";
 import { ATTIRE } from "../present/civilian-art-constants.ts";
@@ -31,7 +32,7 @@ function scrubsLook(woman: boolean): number {
   return womanBit + 1;
 }
 
-/** The medics' poses for a frame: while the ambulance is loading (`AMBULANCE.loading`, the traffic's), both kneel by the spot it was called to, one on each side along x, facing it; otherwise none is drawn. Drawn only: nothing reads them. */
+/** The medics' poses for a frame: while the ambulance is loading (`AMBULANCE.loading`, the traffic's), both kneel by the spot it was called to, one on each side along x, facing it; otherwise none is drawn. */
 export function placeMedics(poses: CrowdPoses, atX: number, atZ: number, ambulanceState: number, wallDt: number): void {
   const atScene = ambulanceState === AMBULANCE.loading;
   for (let medic = 0; medic < MEDICS.count; medic++) {
@@ -88,6 +89,12 @@ export class OpenWorldMedics {
   /** Whether the hook has him off his knees at this scene. */
   isTaken(medic: number): boolean {
     return this.taken[medic] === 1;
+  }
+
+  /** Before each crowd step: every medic drawn is a body cars stop for and civilians step round. */
+  feed(walkers: CrowdWalkers): void {
+    const { shown, x, z } = this.poses;
+    for (let medic = 0; medic < MEDICS.count; medic++) if (shown[medic] === 1) walkers.addBody(x[medic]!, z[medic]!, 0, 0);
   }
 
   /** Host: the medics the art draws written into `out` as pose records (`MSG.bodies`). */

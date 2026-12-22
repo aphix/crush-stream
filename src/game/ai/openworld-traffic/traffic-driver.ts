@@ -60,7 +60,7 @@ export class TrafficDriver {
   private readonly network: RoadNetwork;
   /** The people on the streets, whom every car stops for; null: none are known (no crowd). */
   people: PeopleField | null = null;
-  /** The players on foot and the foot cops, whom every car stops for as for a person; null: none are known. */
+  /** The players on foot, the foot cops and the medics, whom every car stops for as for a person; null: none are known. */
   walkers: WalkerField | null = null;
   private readonly out: DriveInput = idleDrive();
   private readonly pedals = new Pedals();
@@ -302,7 +302,7 @@ export class TrafficDriver {
     return this.walkerNear(x, z);
   }
 
-  /** Whether a body on foot (a player, standing or lying; a foot cop) is within `PERSON_REACH` of (x, z). */
+  /** Whether a body on foot (a player, standing or lying; a foot cop; a medic) is within `PERSON_REACH` of (x, z). */
   private walkerNear(x: number, z: number): boolean {
     const walkers = this.walkers;
     if (walkers === null) return false;

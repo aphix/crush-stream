@@ -119,6 +119,13 @@ const FLEET_PAINT: CarPaint[] = [
   { body: 0x4a6a72, accent: 0x324850, name: "Teal" },
 ];
 
+/** Gives every mesh under `group` its bounding sphere: a shot asks every car's, and a car put away since it was built has had no draw to make them. */
+function boundMeshes(group: THREE.Group): void {
+  group.traverse((o) => {
+    if (o instanceof THREE.Mesh && o.geometry.boundingSphere === null) o.geometry.computeBoundingSphere();
+  });
+}
+
 /**
  * The engine's state (renderer, cars, rigs, FX systems, clock), the car roster and the queries and crash FX every
  * other engine layer shares. Layers stack `EngineCore` → `EngineWarm` → `EngineHud` → `EngineDerby` → `EngineMinigames` → `EngineScenes` →
@@ -544,6 +551,7 @@ export abstract class EngineCore {
     car.group.visible = false;
     car.group.userData.carIndex = i;
     this.scene.add(car.group);
+    boundMeshes(car.group);
     generalizeFields(car);
     generalizeFields(car.deform);
     this.queueWarm();

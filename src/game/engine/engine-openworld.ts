@@ -776,6 +776,7 @@ export class OpenWorldDirector {
     if (this.ports.foot(this.foot)) crowd.walkers.add(this.foot.x, this.foot.z, this.foot.velocityX, this.foot.velocityZ);
     this.law?.feedCops(crowd.walkers);
     this.players?.feed(this.seenFrame, crowd.walkers, this.ports.ownCarIndex(), crowd.crowdSeconds);
+    this.medics?.feed(crowd.walkers);
   }
 
   /** A civilian the player shoved and who turned on him lands a swing while he is in reach: the walker's knockdown. The host's own walker only: a client's player is in none of the host's fights. */
