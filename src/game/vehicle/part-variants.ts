@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
-import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
+import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import { once } from "../kernel/scalar.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { LAMP_BULB_UV, makeLampUnit, mergeToned, PAINTED_ATTRIBUTE, toned, withoutEmptyTriangles, withoutStackedTriangles, type LampKind } from "./car-materials.ts";
@@ -12,7 +12,7 @@ import { makeChassisGeometry } from "./car-chassis-mesh.ts";
 import { makeBumperShell } from "./car-bumper-shell.ts";
 import { glassX, makeHoodGeometry, makeTrunkGeometry } from "./car-mesh.ts";
 import { bootPivot } from "./hinge-spec.ts";
-import { DRIVER_SIDE, FITTING_ATTRIBUTE, FITTING_TONE } from "./constants.ts";
+import { DRIVER_SIDE } from "./constants.ts";
 import { BAND_PROUD } from "./car-fittings-mesh.ts";
 import { windshieldPoint } from "./car-glass.ts";
 
@@ -433,7 +433,6 @@ function skinMesh(src: SkinSource, box: THREE.Box3 | null): THREE.Mesh {
 /**
  * The skin a lamp's points are met on, the first hit winning (the lid over the body): an [x, y] from outside along the end axis, a side
  * [z, y] from outboard, an [x, y, z] by the nearer of both. After `narrow`, only the skin near the lamp is kept for the points between.
- * `reach`: the longest step along an outline and how far out a point between met points starts its ray (`LAMP_STEP`, `LAMP_RECAST`).
  */
 class LampSkin {
   private readonly ray = new THREE.Raycaster();
@@ -441,16 +440,14 @@ class LampSkin {
   private readonly zEnd: number;
   private readonly axis: number;
   private readonly what: string;
-  private readonly reach: { step: number; recast: number };
   private readonly lids = new Set<THREE.Object3D>();
   private meshes: THREE.Mesh[];
 
-  constructor(sources: readonly SkinSource[], zEnd: number, axis: number, what: string, reach = { step: LAMP_STEP, recast: LAMP_RECAST }) {
+  constructor(sources: readonly SkinSource[], zEnd: number, axis: number, what: string) {
     this.sources = sources;
     this.zEnd = zEnd;
     this.axis = axis;
     this.what = what;
-    this.reach = reach;
     this.meshes = this.meshesNear(null);
   }
 
@@ -498,9 +495,9 @@ class LampSkin {
     return hit;
   }
 
-  /** `q` met on the skin along `-n` from `reach.recast` out, no deeper than as far again inside; `q` itself where the skin is missed (a shut-line gap). */
+  /** `q` met on the skin along `-n` from `LAMP_RECAST` out, no deeper than as far again inside; `q` itself where the skin is missed (a shut-line gap). */
   onto(q: THREE.Vector3, n: THREE.Vector3, lid: boolean): SkinPoint {
-    return this.cast(q.clone().addScaledVector(n, this.reach.recast), n.clone().negate(), 2 * this.reach.recast) ?? { p: q, n, lid };
+    return this.cast(q.clone().addScaledVector(n, LAMP_RECAST), n.clone().negate(), 2 * LAMP_RECAST) ?? { p: q, n, lid };
   }
 
   /** `points` with blends met between them until no step is longer than `reach.step` (`closed`: round the loop). */
@@ -509,40 +506,10 @@ class LampSkin {
     for (let i = 0; i < (closed ? points.length : points.length - 1); i++) {
       const [a, b] = [points[i]!, points[(i + 1) % points.length]!];
       out.push(a);
-      const k = Math.ceil(a.p.distanceTo(b.p) / this.reach.step);
+      const k = Math.ceil(a.p.distanceTo(b.p) / LAMP_STEP);
       for (let j = 1; j < k; j++) out.push(this.onto(a.p.clone().lerp(b.p, j / k), a.n.clone().lerp(b.n, j / k).normalize(), 2 * j < k ? a.lid : b.lid));
     }
     if (!closed) out.push(points[points.length - 1]!);
-    return out;
-  }
-
-  /**
-   * `points` with blends met between them wherever a chord sags off the skin: an edge is halved (the midpoint met on the skin) while the skin stands more than `sag` (m) off its chord's
-   * middle and the edge is longer than `least` (m), and never longer than `reach.step`. Flat runs keep their long chords; a corner gets short ones where its skin turns.
-   */
-  refine(points: SkinPoint[], sag: number, least: number): SkinPoint[] {
-    // A point within `SEAM_COVER_STRAIGHT` of the chord from the last kept point to the next is on a straight run: its chord already follows the skin.
-    const kept: SkinPoint[] = [points[0]!];
-    for (let i = 1; i + 1 < points.length; i++) {
-      const [from, next] = [kept[kept.length - 1]!.p, points[i + 1]!.p];
-      const chord = next.clone().sub(from);
-      const off = points[i]!.p.clone().sub(from).cross(chord).length() / chord.length();
-      if (off > SEAM_COVER_STRAIGHT || from.distanceTo(next) > this.reach.step) kept.push(points[i]!);
-    }
-    kept.push(points[points.length - 1]!);
-    points = kept;
-    const out: SkinPoint[] = [points[0]!];
-    const split = (a: SkinPoint, b: SkinPoint, depth: number): void => {
-      const length = a.p.distanceTo(b.p);
-      const mid = length > least && depth < SEAM_REFINE_DEPTH ? this.onto(a.p.clone().lerp(b.p, 0.5), a.n.clone().add(b.n).normalize(), a.lid && b.lid) : null;
-      if (mid !== null && (length > this.reach.step || mid.p.distanceTo(a.p.clone().lerp(b.p, 0.5)) > sag)) {
-        split(a, mid, depth + 1);
-        split(mid, b, depth + 1);
-        return;
-      }
-      out.push(b);
-    };
-    for (let i = 0; i + 1 < points.length; i++) split(points[i]!, points[i + 1]!, 0);
     return out;
   }
 }
@@ -611,8 +578,8 @@ function loopSign(loop: readonly SkinPoint[]): number {
   return area.dot(normal) >= 0 ? 1 : -1;
 }
 
-/** Rows of points along `line` (densified), each `[out, up]` off its line point: out across the line (away from a closed loop's inside) and met on the skin again, so a bezel's foot hugs a curving corner; then up along the skin normal. Stitched into quads. `hug`: a row whose point misses the skin (off its edge) folds back onto the row before, never standing in the air. */
-function lampRibbon(skin: LampSkin, line: readonly SkinPoint[], closed: boolean, rows: readonly (readonly [number, number])[], hug = false): Patch {
+/** Rows of points along `line` (densified), each `[out, up]` off its line point: out across the line (away from a closed loop's inside) and met on the skin again, so a bezel's foot hugs a curving corner; then up along the skin normal. Stitched into quads. */
+function lampRibbon(skin: LampSkin, line: readonly SkinPoint[], closed: boolean, rows: readonly (readonly [number, number])[]): Patch {
   const n = line.length;
   const sign = closed ? loopSign(line) : 1;
   const points: SkinPoint[] = [];
@@ -620,12 +587,9 @@ function lampRibbon(skin: LampSkin, line: readonly SkinPoint[], closed: boolean,
     const s = line[i]!;
     const [prev, next] = closed ? [line[(i + n - 1) % n]!, line[(i + 1) % n]!] : [line[Math.max(0, i - 1)]!, line[Math.min(n - 1, i + 1)]!];
     const out = new THREE.Vector3().crossVectors(next.p.clone().sub(prev.p), s.n).normalize().multiplyScalar(sign);
-    let last = s;
     for (const [o, up] of rows) {
       const q = s.p.clone().addScaledVector(out, o);
-      let at = o === 0 ? s : skin.onto(q, s.n, s.lid);
-      if (hug && at.p === q) at = last;
-      last = at;
+      const at = o === 0 ? s : skin.onto(q, s.n, s.lid);
       points.push({ p: at.p.clone().addScaledVector(at.n, up), n: at.n, lid: s.lid });
     }
   }
@@ -709,7 +673,6 @@ function buildShape(shape: LampShape, skin: LampSkin, zEnd: number, tone: (geo: 
   const body: THREE.BufferGeometry[] = [];
   const lid: THREE.BufferGeometry[] = [];
   for (const [patch, up, t, glows] of pieces) {
-    // A lamp only: a bumper's seam cover shares `patchGeometry`, and its mesh is the torn bumper's shape and paint cover, which the sim reads.
     const [b, l] = patchGeometry(patch, up);
     body.push(tone(withoutEmptyTriangles(b), t, glows));
     lid.push(tone(withoutEmptyTriangles(l), t, glows));
@@ -815,142 +778,6 @@ function lidLamp(style: BodyStyle, kind: LampKind, side: number): THREE.BufferGe
   const share = builtLamp(style, kind, side).lid.clone();
   if (side < 0) mirrorX(share);
   return share.translate(0, -y, -z);
-}
-
-// ---- bumper seam covers ----------------------------------------------------------------------------------------------------
-
-type SeamLine = NonNullable<BodyStyle["bumpers"]["front"]["edge"]>;
-
-/** The seam cover's lift (m) off the body skin: over the sag its chords still have (`SEAM_COVER_SAG` along the seam, less across the band's two halves), well under the fascia's 6-9 cm. */
-const SEAM_COVER_UP = 0.008;
-/** Its seam is met finer wherever a chord sags this far (m) off the skin, down to chords this short (m): a flat run keeps its long chords, a corner gets short ones. */
-const SEAM_COVER_SAG = 0.005;
-/** Seam points this near (m) the chord between their neighbours are dropped. */
-const SEAM_COVER_STRAIGHT = 0.004;
-const SEAM_COVER_LEAST = 0.06;
-/** Halvings of one seam edge at most. */
-const SEAM_REFINE_DEPTH = 5;
-/** Its seam's longest chord (m), and how far out (m) a point between met points starts its ray: past the sag of a chord right across the corner. */
-const SEAM_COVER_MESH = { step: 1.0, recast: 0.6 } as const;
-/** Its band's rows across the seam, as fractions of the drop from the seam's top to under the fascia's top: the skin the fascia leaves bare, no more. */
-const SEAM_COVER_BAND = [0, 1] as const;
-/** The rows where the skin bows under a quad's middle by more than this (m) past the lift. */
-const SEAM_COVER_BOW = 0;
-/** The share of a band's quads that may bow before it takes the middle row. */
-const SEAM_COVER_BOWED_SHARE = 0.0;
-const SEAM_COVER_BOWED_BAND = [0, 0.5, 1] as const;
-/** On the end face the band runs at least this far (m) under the seam's lowest point, tucked under the fascia's top. */
-const SEAM_COVER_TUCK = 0.02;
-/** Its dark roll along the seam: this wide (m) out past the seam and down to this deep (m) in the skin, the shut line drawn in the mesh. */
-const SEAM_COVER_ROLL = { out: 0.004, sink: 0.001 } as const;
-/** A seam bend (rad) past which its roll is cut into separate strips: a 4 mm roll over 7 mm of lift turns its faces 70° apart across a 78° bend, so strips sharing a hairpin's vertex are a fold shaded smooth. */
-const SEAM_COVER_BEND = (60 * Math.PI) / 180;
-const SEAM_COVERS = new WeakMap<BodyStyle, Map<boolean, THREE.BufferGeometry | null>>();
-
-/** `parts` merged, each vertex carrying its part's `FITTING_TONE` (0: the bumper's own trim). */
-function fittingsMerged(parts: readonly (readonly [THREE.BufferGeometry, number])[], what: string): THREE.BufferGeometry {
-  for (const [geo, tone] of parts) geo.setAttribute(FITTING_ATTRIBUTE, new THREE.Float32BufferAttribute(new Float32Array(geo.getAttribute("position").count).fill(tone), 1));
-  const out = mergeGeometries(parts.map(([geo]) => geo));
-  if (!out) throw new Error(`Failed to merge the ${what}`);
-  return out;
-}
-
-/** `line` cut into runs at every point it bends more than `SEAM_COVER_BEND`: the bend closes one run and opens the next, so its two sides keep vertices of their own. */
-function seamRuns(line: readonly SkinPoint[]): SkinPoint[][] {
-  const runs: SkinPoint[][] = [[line[0]!]];
-  for (let i = 1; i < line.length; i++) {
-    runs[runs.length - 1]!.push(line[i]!);
-    const next = line[i + 1];
-    if (next && next.p.clone().sub(line[i]!.p).angleTo(line[i]!.p.clone().sub(line[i - 1]!.p)) > SEAM_COVER_BEND) runs.push([line[i]!]);
-  }
-  return runs;
-}
-
-/** One side's seam cover in the car frame, right side (`mirror`: met on the left skin mirrored onto the right): a band met on the skin down from the seam, and its dark roll. */
-function seamCoverSide(style: BodyStyle, front: boolean, top: SeamLine, edge: SeamLine, mirror: boolean): THREE.BufferGeometry {
-  const { seat, fascia } = style.bumpers[front ? "front" : "rear"];
-  const [zEnd, axis] = [lampEndZ(front ? "head" : "tail", style), front ? 1 : -1];
-  const skin = new LampSkin([{ geo: bodySkin(style), offset: new THREE.Vector3(), lid: false, mirror }], zEnd, axis, `${style.id} ${front ? "front" : "rear"} bumper seam`, SEAM_COVER_MESH);
-  const face = Math.min(seat.y + Math.max(...fascia.map(([y]) => y)), Math.min(...top.map(([, y]) => y)) - SEAM_COVER_TUCK);
-  const drop = Math.max(...top.map(([, y]) => y)) - face;
-  const seam = skin.refine([...top.map((p) => skin.at(p)), ...edge.map((p) => skin.at(p, true))], SEAM_COVER_SAG, SEAM_COVER_LEAST);
-  const rows = (fractions: readonly number[]) => lampRibbon(skin, seam, false, fractions.map((f) => [axis * f * drop, SEAM_COVER_UP] as const), true);
-  // Two rows (the seam and the band's foot) unless the skin bows under a quad's middle: then a middle row too.
-  let band = rows(SEAM_COVER_BAND);
-  const mid = new THREE.Vector3();
-  let quads = 0;
-  let under = 0;
-  for (let i = 0; i + 3 < band.points.length; i += 2) {
-    mid.set(0, 0, 0);
-    for (let k = 0; k < 4; k++) mid.add(band.points[i + k]!.p);
-    mid.multiplyScalar(0.25);
-    quads++;
-    if (skin.onto(mid, band.points[i]!.n, false).p.distanceTo(mid) > SEAM_COVER_UP + SEAM_COVER_BOW) under++;
-  }
-  const bowed = under > SEAM_COVER_BOWED_SHARE * quads;
-  if (bowed) band = rows(SEAM_COVER_BOWED_BAND);
-  const [panel] = patchGeometry(band, 0);
-  const shut = seamRuns(seam).map((run) => patchGeometry(lampRibbon(skin, run, false, [[0, SEAM_COVER_UP], [-axis * SEAM_COVER_ROLL.out, -SEAM_COVER_ROLL.sink]]), 0)[0]);
-  return fittingsMerged([[panel, 0], ...shut.map((g) => [g, FITTING_TONE.black] as const)], "bumper seam cover");
-}
-
-/** Two cover triangles facing within this (cos of 4°) and standing within 2 mm of one plane draw the same skin twice. */
-const SEAM_COVER_COPLANAR = { cos: 0.9976, plane: 0.002 } as const;
-
-/** `cover` without the triangles a corner's fold doubled: one whose middle lies inside another that faces the same way within 2 mm of its plane (the ribbon turns back on itself at a sharp bend, and the two layers z-fight). */
-function withoutDoubled(cover: THREE.BufferGeometry): THREE.BufferGeometry {
-  const pos = cover.getAttribute("position");
-  const index = cover.getIndex()!;
-  const count = index.count / 3;
-  const corner = (t: number, k: number, out: THREE.Vector3): THREE.Vector3 => out.fromBufferAttribute(pos, index.getX(t * 3 + k));
-  const tris = Array.from({ length: count }, (_, t) => new THREE.Triangle(corner(t, 0, new THREE.Vector3()), corner(t, 1, new THREE.Vector3()), corner(t, 2, new THREE.Vector3())));
-  const normals = tris.map((tri) => tri.getNormal(new THREE.Vector3()));
-  const dropped = new Uint8Array(count);
-  const mid = new THREE.Vector3();
-  for (let i = 0; i < count; i++) {
-    tris[i]!.getMidpoint(mid);
-    for (let j = 0; j < count && dropped[i] === 0; j++) {
-      if (j === i || dropped[j] === 1 || normals[i]!.dot(normals[j]!) < SEAM_COVER_COPLANAR.cos) continue;
-      if (Math.abs(normals[j]!.dot(mid) - normals[j]!.dot(tris[j]!.a)) < SEAM_COVER_COPLANAR.plane && tris[j]!.containsPoint(mid)) dropped[i] = 1;
-    }
-  }
-  const kept: number[] = [];
-  for (let t = 0; t < count; t++) if (dropped[t] === 0) kept.push(index.getX(t * 3), index.getX(t * 3 + 1), index.getX(t * 3 + 2));
-  cover.setIndex(kept);
-  return cover;
-}
-
-/**
- * `front` bumper's seam cover in its group's space, both sides (null without its `top` and `edge`): the body skin from the seam down, met
- * `SEAM_COVER_UP` proud; on the end face from `top` to under the fascia's top, round the corner and down the side along `edge` to its foot.
- */
-function seamCover(style: BodyStyle, front: boolean): THREE.BufferGeometry | null {
-  const cached = SEAM_COVERS.get(style)?.get(front);
-  if (cached !== undefined) return cached;
-  const { seat, top, edge } = style.bumpers[front ? "front" : "rear"];
-  let cover: THREE.BufferGeometry | null = null;
-  if (top && edge) {
-    const left = seamCoverSide(style, front, top, edge, true);
-    mirrorX(left);
-    cover = withoutDoubled(fittingsMerged([[seamCoverSide(style, front, top, edge, false), 0], [left, 0]], "bumper seam cover")).translate(0, -seat.y, -(front ? seat.z : -seat.z));
-  }
-  if (!SEAM_COVERS.has(style)) SEAM_COVERS.set(style, new Map());
-  SEAM_COVERS.get(style)!.set(front, cover);
-  return cover;
-}
-
-/** `bumper` (its group's drawn geometry: the fascia, a rear one with its fittings) with `style`'s seam cover merged in; itself without one. */
-export function withSeamCover(bumper: THREE.BufferGeometry, style: BodyStyle, front: boolean): THREE.BufferGeometry {
-  const built = seamCover(style, front);
-  if (!built) return bumper;
-  const cover = built.clone();
-  if (!bumper.hasAttribute(FITTING_ATTRIBUTE)) bumper.setAttribute(FITTING_ATTRIBUTE, new THREE.Float32BufferAttribute(new Float32Array(bumper.getAttribute("position").count), 1));
-  for (const [name, attr] of Object.entries(bumper.attributes)) {
-    if (!cover.hasAttribute(name)) cover.setAttribute(name, new THREE.Float32BufferAttribute(new Float32Array(cover.getAttribute("position").count * attr.itemSize), attr.itemSize));
-  }
-  const out = mergeGeometries([bumper, cover]);
-  if (!out) throw new Error(`Failed to merge the ${style.id} bumper's seam cover`);
-  return out;
 }
 
 /** No lamp on the lid: the lid slot's platform variant. Shared, never disposed. */

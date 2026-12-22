@@ -94,11 +94,6 @@ export const WAGON: BodyStyle = {
       span: 0.66,
       // The lip turns the corners on lofted ends and runs back to the arch's foot at an even stand-off.
       wrap: { from: 0.24, back: 0.41, end: { corner: 0.32, stand: 0.02 } },
-      // Drawn, 10 % shorter with its foot 2 cm up, off the tail panel's lip, and its ends 4 cm inside the body side (the cage keeps the full lip).
-      drawn: {
-        fascia: [[0.08, -0.07], [0.08, 0.02], [0.0692, 0.062], [0.035, 0.08], [0.0062, 0.074], [-0.0208, 0.062], [-0.055, 0.064], [-0.073, 0.088], [-0.08, 0.075], [-0.08, -0.07]],
-        stand: -0.04,
-      },
       trim: "body",
       top: [[0, 0.62], [0.55, 0.62], [0.62, 0.615]],
       edge: [[-2, 0.615], [-1.85, 0.6], [-1.68, 0.6], [-1.725, 0.45], [-1.735, 0.38]],

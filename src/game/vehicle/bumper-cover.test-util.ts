@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { drawnStyle, type BodyStyle } from "./car-variants.ts";
-import { makeCageBumperGeometry } from "./car-mesh.ts";
+import { makeBumperGeometry } from "./car-mesh.ts";
 import { freshGeometry } from "./car-templates.ts";
 import { FITTING_ATTRIBUTE, FITTING_TONE } from "./constants.ts";
 import { bootPivot } from "./hinge-spec.ts";
@@ -12,6 +12,8 @@ const INSIDE = 3;
 /** Half the width (cm) the cover's top edge is read over, and how far (m) under it a surface must lie to be coming through the cover: a lid or panel over the edge overhangs it from above, as on a real car. */
 const SPAN = 150;
 const EDGE = 0.003;
+/** An inlay's rows stand within this far (m) of its band's heights: the middle's crown and the inlay's own lift. */
+const BAND_SLACK = 0.03;
 /** The outside views: degrees round from the end's own axis, and degrees up. */
 const AZIMUTHS = [-90, -65, -40, -20, 0, 20, 40, 65, 90] as const;
 const ELEVATIONS = [-10, 0, 15, 30] as const;
@@ -19,20 +21,23 @@ const ELEVATIONS = [-10, 0, 15, 30] as const;
 /** Triangles, 9 world numbers each. */
 type Triangles = readonly number[];
 
-/** `geo` moved by (0, `y`, `z`) as triangles; `keep` picks by a triangle's first vertex. */
-function trianglesOf(geo: THREE.BufferGeometry, y: number, z: number, keep: (vertex: number) => boolean = () => true): number[] {
+/** `geo` under `matrix` as triangles; `keep` picks by a triangle's first vertex. */
+export function trianglesOf(geo: THREE.BufferGeometry, matrix: THREE.Matrix4, keep: (vertex: number) => boolean = () => true): number[] {
   const pos = geo.getAttribute("position");
   const index = geo.getIndex()!;
+  const v = new THREE.Vector3();
   const out: number[] = [];
   for (let t = 0; t < index.count; t += 3) {
     if (!keep(index.getX(t))) continue;
     for (let k = 0; k < 3; k++) {
-      const v = index.getX(t + k);
-      out.push(pos.getX(v), pos.getY(v) + y, pos.getZ(v) + z);
+      v.fromBufferAttribute(pos, index.getX(t + k)).applyMatrix4(matrix);
+      out.push(v.x, v.y, v.z);
     }
   }
   return out;
 }
+
+const lifted = (y: number, z: number): THREE.Matrix4 => new THREE.Matrix4().makeTranslation(0, y, z);
 
 /** One view's pixels over the cover: axes across and up the picture, and its window's corner. */
 interface View {
@@ -114,6 +119,8 @@ function topEdge(cover: Triangles): (x: number) => number {
   return (x) => tops[Math.round(x * 100) + SPAN] ?? -Infinity;
 }
 
+const placeName = (p: THREE.Vector3): string => p.toArray().map((v) => v.toFixed(3)).join(",");
+
 /** The area (cm²) and first place where `over` is met before `cover` though `cover` lies close behind it, well inside its own outline, seen along `toEye`. */
 function hiddenIn(cover: Triangles, over: Triangles, toEye: THREE.Vector3): { cm2: number; at: THREE.Vector3 | null } {
   const view = viewOf(cover, toEye);
@@ -137,12 +144,15 @@ function hiddenIn(cover: Triangles, over: Triangles, toEye: THREE.Vector3): { cm
 }
 
 /** What one end hides of itself in its worst outside view: `skin` the cover under the body's or a lid's skin, `inlay` its dark band under its own cover (cm²), and where. */
-export interface CoverReading {
+interface Hidden {
   skin: number;
   inlay: number;
   view: string;
   at: string;
   inlayAt: string;
+}
+
+export interface CoverReading extends Hidden {
   /** The furthest (mm) a point of the cover stands from both the skin and the bumper it was styled on: a fin. */
   stray: number;
   strayAt: string;
@@ -173,7 +183,7 @@ function strayOf(cover: Triangles, against: Triangles): { stray: number; strayAt
     for (const tri of near) least = Math.min(least, tri.closestPointToPoint(p, q).distanceTo(p));
     if (least <= worst) continue;
     worst = least;
-    strayAt = p.toArray().map((v) => v.toFixed(3)).join(",");
+    strayAt = placeName(p);
   }
   return { stray: worst * 1000, strayAt };
 }
@@ -198,31 +208,51 @@ function dentOf(cover: Triangles): number {
   return worst;
 }
 
-/** `style`'s `front` or rear bumper as its car draws it, read from every outside view. */
-export function coverReading(style: BodyStyle, front: boolean): CoverReading {
-  const drawn = drawnStyle(style);
-  const { seat } = style.bumpers[front ? "front" : "rear"];
-  const s = front ? 1 : -1;
-  const bumper = freshGeometry(style, front ? "bumperFront" : "bumperRear");
+/** One end's drawn triangles in the car's frame: its bumper's own cover and black inlay (push bar, pipes and hitch left out), and the skin round it. */
+export interface End {
+  cover: Triangles;
+  inlay: Triangles;
+  skin: Triangles;
+}
+
+/** The bumper mesh `bumper` of `style`'s `front` or rear, under `matrix`, as its cover and its inlay. */
+export function coverOf(bumper: THREE.BufferGeometry, matrix: THREE.Matrix4, style: BodyStyle, front: boolean): Omit<End, "skin"> {
+  const { seat, band } = style.bumpers[front ? "front" : "rear"];
   const tone = bumper.hasAttribute(FITTING_ATTRIBUTE) ? bumper.getAttribute(FITTING_ATTRIBUTE) : null;
   const barFrom = (bumper.userData.bar as { from: number } | undefined)?.from ?? Infinity;
-  const toned = (wanted: number) => trianglesOf(bumper, seat.y, s * seat.z, (v) => (tone?.getX(v) ?? 0) === wanted && v < barFrom);
-  const cover = toned(0);
-  // An exhaust's black throat is no inlay: it stands in its own pipe.
-  const inlay = style.bumpers[front ? "front" : "rear"].band ? toned(FITTING_TONE.black) : [];
-  const [lidY, lidZ] = bootPivot(drawn.boot);
-  const skin = [...trianglesOf(freshGeometry(style, "body"), 0, 0), ...trianglesOf(freshGeometry(style, "hood"), ...drawn.hood.origin), ...trianglesOf(freshGeometry(style, "trunkLid"), lidY, lidZ)];
-  const styled = trianglesOf(makeCageBumperGeometry(front, style), seat.y, s * seat.z);
-  const reading: CoverReading = { skin: 0, inlay: 0, view: "", at: "", inlayAt: "", ...strayOf(cover, [...skin, ...styled]), dent: dentOf(cover) };
+  const pos = bumper.getAttribute("position");
+  // A pipe's black throat and the hitch's receiver are no inlay: they stand in a part of their own, off the band's heights.
+  const banded = (v: number): boolean => band !== undefined && pos.getY(v) + seat.y > band[0] - BAND_SLACK && pos.getY(v) + seat.y < band[1] + BAND_SLACK;
+  return {
+    cover: trianglesOf(bumper, matrix, (v) => (tone?.getX(v) ?? 0) === 0 && v < barFrom),
+    inlay: trianglesOf(bumper, matrix, (v) => tone?.getX(v) === FITTING_TONE.black && banded(v)),
+  };
+}
+
+/** What `end` hides of itself, read from every outside view of the car's `front` or rear. */
+export function hiddenOf({ cover, inlay, skin }: End, front: boolean): Hidden {
+  const s = front ? 1 : -1;
+  const reading: Hidden = { skin: 0, inlay: 0, view: "", at: "", inlayAt: "" };
   for (const azimuth of AZIMUTHS) {
     for (const elevation of ELEVATIONS) {
       const [a, e] = [THREE.MathUtils.degToRad(azimuth), THREE.MathUtils.degToRad(elevation)];
       const toEye = new THREE.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), s * Math.cos(a) * Math.cos(e));
-      const { cm2, at } = hiddenIn(cover, skin, toEye);
-      if (cm2 > reading.skin) Object.assign(reading, { skin: cm2, view: `${azimuth}/${elevation}`, at: at!.toArray().map((v) => v.toFixed(3)).join(",") });
+      const { cm2, at: met } = hiddenIn(cover, skin, toEye);
+      if (cm2 > reading.skin) Object.assign(reading, { skin: cm2, view: `${azimuth}/${elevation}`, at: placeName(met!) });
       const banded = inlay.length > 0 ? hiddenIn(inlay, cover, toEye) : null;
-      if (banded !== null && banded.cm2 > reading.inlay) Object.assign(reading, { inlay: banded.cm2, inlayAt: `${azimuth}/${elevation} ${banded.at!.toArray().map((v) => v.toFixed(3)).join(",")}` });
+      if (banded !== null && banded.cm2 > reading.inlay) Object.assign(reading, { inlay: banded.cm2, inlayAt: `${azimuth}/${elevation} ${placeName(banded.at!)}` });
     }
   }
   return reading;
+}
+
+/** `style`'s `front` or rear bumper as its car draws it at rest. */
+export function coverReading(style: BodyStyle, front: boolean): CoverReading {
+  const drawn = drawnStyle(style);
+  const { seat } = style.bumpers[front ? "front" : "rear"];
+  const seated = lifted(seat.y, front ? seat.z : -seat.z);
+  const skin = [...trianglesOf(freshGeometry(style, "body"), lifted(0, 0)), ...trianglesOf(freshGeometry(style, "hood"), lifted(...drawn.hood.origin)), ...trianglesOf(freshGeometry(style, "trunkLid"), lifted(...bootPivot(drawn.boot)))];
+  const end: End = { ...coverOf(freshGeometry(style, front ? "bumperFront" : "bumperRear"), seated, style, front), skin };
+  const styled = trianglesOf(makeBumperGeometry(front, style), seated);
+  return { ...hiddenOf(end, front), ...strayOf(end.cover, [...skin, ...styled]), dent: dentOf(end.cover) };
 }

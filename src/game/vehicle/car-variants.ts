@@ -230,7 +230,7 @@ interface BumperSpec {
   /** What the bumper is drawn in: the body's paint colour, chrome or black; absent, the car's accent trim. */
   trim?: "body" | "chrome" | "black";
   /**
-   * Its seam (drawn only, both or neither): the bumper wraps its corner up to it as the visible skin (`withSeamCover`) and tears off with it.
+   * Its seam (drawn only, both or neither): the bumper's cover (`bumper-covers.ts`) ends on it, and tears off with it; absent, it ends at its fascia's top and its wrap's end.
    * `top` its top edge on the end face, [x, y] from inboard out to the corner; `edge` on round the corner and down the side, [z, y], to its foot.
    */
   top?: readonly (readonly [number, number])[];
@@ -243,8 +243,6 @@ interface BumperSpec {
   band?: readonly [bottom: number, top: number];
   /** With `band` on a lofted-end bumper (`wrap.end`): the inlay stops at the last ring whose face point stands within this |x| (m), so the corners stay body colour; absent, it runs the bumper's whole width. */
   bandHalfWidth?: number;
-  /** Drawn only: the fascia and wrap the drawn bumper is lofted from in place of the two above (the contact cage keeps those), so its ends tuck clear of the body side. */
-  drawn?: { fascia?: BumperSpec["fascia"]; tuck?: number; stand?: number };
   /** A rear bumper drawn without the platform plate (its reference shows none): its tail trim is its rear bumper lamps alone. */
   plateless?: boolean;
 }

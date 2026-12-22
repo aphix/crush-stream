@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { detAcos, detAsin, detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { makeChassisGeometry } from "./car-chassis-mesh.ts";
-import { lerp, makeCageBumperGeometry, makeHoodGeometry, makeTrunkGeometry } from "./car-mesh.ts";
+import { lerp, makeBumperGeometry, makeHoodGeometry, makeTrunkGeometry } from "./car-mesh.ts";
 import { drawnStyle, type BodyStyle } from "./car-variants.ts";
 import { bootPivot } from "./hinge-spec.ts";
 
@@ -32,7 +32,7 @@ const ROW_GAP = 0.004;
 /** The cover relaxes over the skin as a sheet under tension: this many passes, each drawing a lift this share toward its neighbours' and this share back to what is asked: hard over the styled face, softly where the skin alone asks. */
 const RELAX_PASSES = 500;
 const RELAX = { along: 0.35, up: 0.35, face: 0.6, skin: 0.12 } as const;
-/** The reference fascia's middle stands this much (m) higher than its span's end (`makeCageBumperGeometry`'s crown and its run-out). */
+/** The reference fascia's middle stands this much (m) higher than its span's end (`makeBumperGeometry`'s crown and its run-out). */
 const CROWN = { rise: 0.02, run: 0.03 } as const;
 /** A fascia row this near (m) its furthest reach is its face; the rows over it are its rounded shoulder, which a seam this far (m) over the fascia spreads into one straight rise. */
 const FACE_DEPTH = 0.02;
@@ -368,7 +368,8 @@ function straightenShoulder({ floor, want, hold }: Asked, from: number, face: nu
   want[from + 1] = Number.isNaN(lip) ? want[from + 1]! : lip;
   for (let row = 2; row < face; row++) {
     const rise = lerp(want[from + 1]!, want[from + face]!, (row - 1) / (face - 1));
-    want[from + row] = lerp(want[from + row]!, Number.isNaN(floor[from + row]!) ? rise : Math.max(floor[from + row]!, rise), raised);
+    // Raised or not, no row falls behind the line from the lip to the face: a lip the skin holds out would stand over a groove.
+    want[from + row] = Math.max(rise, lerp(want[from + row]!, Number.isNaN(floor[from + row]!) ? rise : Math.max(floor[from + row]!, rise), raised));
   }
 }
 
@@ -395,7 +396,15 @@ function relaxGrid(grid: Grid, spec: Bumper, { floor, want, hold }: Asked, plan:
       }
     }
     raiseOver(grid, plan, skin);
+    levelFoot(grid, spec);
   }
+}
+
+/** The rows under the section's lowest crest fall in from it: one the skin holds further out brings the rows over it out with it, so the corner by the arch kinks nowhere. */
+function levelFoot({ rings, rows, d }: Grid, { fascia }: Bumper): void {
+  let crest = rows - 2;
+  while (crest > 1 && fascia[crest - 1]![1] >= fascia[crest]![1]) crest--;
+  for (let ring = 0; ring < rings; ring++) for (let at = ring * rows + rows - 2; at > ring * rows + crest; at--) d[at - 1] = Math.max(d[at - 1]!, d[at]!);
 }
 
 /** What its neighbours draw the lift at `at` by: those along the cover, and those up it but for the lip, which keeps to its own seam. */
@@ -480,7 +489,7 @@ export function fitCover(front: boolean, style: BodyStyle): FittedCover {
   const [lidY, lidZ] = front ? drawn.hood.origin : bootPivot(drawn.boot);
   const lid = front ? makeHoodGeometry(drawn) : makeTrunkGeometry(drawn);
   const tris = zoneTriangles([{ geo: makeChassisGeometry(drawn), y: 0, z: 0 }, { geo: lid, y: lidY, z: lidZ }], s, face - ZONE);
-  const reference = zoneTriangles([{ geo: makeCageBumperGeometry(front, style), y: seat.y, z: s * seat.z }], s, 0);
+  const reference = zoneTriangles([{ geo: makeBumperGeometry(front, style), y: seat.y, z: s * seat.z }], s, 0);
   // The widest and the furthest the skin stands anywhere over the cover's height: under the sill only the floor is met.
   const most = (plan: Plan, u: number): number => Math.max(...fascia.map(([y]) => reachOf(tris, plan, u, seat.y + y)).filter((d) => !Number.isNaN(d)));
   const plan: Plan = { x: most({ x: 0, out: face - SIDE_BACK }, CORNER * QUARTER + 1e-6) - CORNER, out: face - CORNER };
