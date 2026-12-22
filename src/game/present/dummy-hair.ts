@@ -121,6 +121,8 @@ const JOIN_AT = 0.62;
 /** It falls about this z (m): inside her head and her neck (the throat's front is near z = 0), so every side's ray leaves her once. */
 const HAIR_AXIS_Z = -0.03;
 const HAIR_SIDES = 32;
+/** The street body keeps these of them: the same to her left and right of the face (side k faces 15 - k), which no even eighth of 32 is. */
+const STREET_SIDES = [4, 7, 8, 11, 16, 21, 26, 31] as const;
 const HAIR_STEP = 0.012;
 /** Her face shows through it within this half width (m) in front, up to her hairline (a share of her head's height), her throat within `THROAT_HALF` under the chin; the opening's edge eases over `OPEN_SOFT` m across and `HAIRLINE_SOFT` of her head's height at the top. */
 const FACE_HALF = 0.058;
@@ -182,7 +184,7 @@ function longHair(fit: Fit, head: Head): Shell[] {
   const underHair: Take = (vertex) => fit.shoulderWeight[vertex]! < 1 && fit.hipWeight[vertex] === 0 && Math.abs(fit.tpose[vertex * 3]!) < UNDER_HAIR_X;
   const shell = (ys: readonly number[], kinds: number, capped: boolean): Shell => {
     const body = fitted(fit, underHair, ys.map((y) => ({ y, out: 0, role: ROLE.LOCKS })), { bone: HEAD, kinds, sides: HAIR_SIDES, axis: [0, HAIR_AXIS_Z] });
-    return { ...body, rings: body.rings.map((ring): Ring => [ring[0], 1, 1, ring[3], ROLE.LOCKS, 1, ring[6]!.map((under, k) => longRadius(under, k, ring[0], head, capped)), ring[7]]) };
+    return { ...body, coarseSides: STREET_SIDES, rings: body.rings.map((ring): Ring => [ring[0], 1, 1, ring[3], ROLE.LOCKS, 1, ring[6]!.map((under, k) => longRadius(under, k, ring[0], head, capped)), ring[7]]) };
   };
   return [
     domed(shell(crownYs, BUILD.WOMAN | BARE, false), TOP_GAP + CROWN_THICK),

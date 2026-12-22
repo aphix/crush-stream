@@ -3,6 +3,7 @@ import { OUTFIT, type DriverLook } from "./driver-look.ts";
 import { VIP_LOOK } from "./dummy-dress.ts";
 import { restFits } from "./dummy-fit.ts";
 import { BODY_VERTICES } from "./dummy-bodies.ts";
+import { herSkins, VIEWS, viewOf, viewsApart } from "./dummy-hair-view.test-util.ts";
 import { EYES_AT, headAt, measureHead, RIM_AT } from "./dummy-head.ts";
 import { loft, surfaceZ, type Lofted } from "./dummy-loft.ts";
 import { drawnRows, type Drawn } from "./dummy-pose.test-util.ts";
@@ -138,6 +139,25 @@ describe("given a bare-headed man's hairline", () => {
       if (!Number.isNaN(here) && !Number.isNaN(next)) widest = Math.max(widest, Math.abs(here - next));
     }
     expect(widest, "the widest step of the hairline between neighbouring directions (m)").toBeLessThanOrEqual(HAIRLINE_MAX_STEP);
+  });
+});
+
+/** Seen from six sides, the street body shows hair where the near body shows her skin, or skin where it shows hair, over at most this much in all (cm²). */
+const STREET_WRONG_CM2 = 245.2;
+
+describe("given her hair on the street body", () => {
+  it("when her standing head is seen from six sides, then hair and skin stand where the near body has them, but for 245 cm² in all: eight evenly spaced sides, uneven about her face, show 299", () => {
+    const hair: Lofted = { position: [], bones: [], roleKind: [], print: [], index: [], coarse: [] };
+    for (const shell of wearFor(BUILD.WOMAN, fits.woman)) if (shell.rings[0]![4] === ROLE.LOCKS && (shell.kinds & CAPPED) === 0) loft(shell, hair);
+    const skins = herSkins();
+    let wrong = 0;
+    for (const bearing of Object.values(VIEWS)) {
+      const near = viewOf(skins.near, { points: hair.position, index: hair.index }, bearing);
+      const { hairOnSkin, skinInHair } = viewsApart(near, viewOf(skins.street, { points: hair.position, index: hair.coarse }, bearing));
+      expect(near.includes(1) && near.includes(2), `skin and hair both seen from ${bearing.toFixed(2)} rad`).toBe(true);
+      wrong += hairOnSkin + skinInHair;
+    }
+    expect(wrong, "hair on her skin and skin in her hair, over six views (cm²)").toBeLessThanOrEqual(STREET_WRONG_CM2);
   });
 });
 
