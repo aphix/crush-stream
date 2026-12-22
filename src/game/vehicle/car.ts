@@ -4,7 +4,7 @@ import type { DeformNetState } from "../deform/streamed-deform.ts";
 import { applyGroundFriction, CRASH, hypot2 } from "../deform/physics-util.ts";
 import { activeGround } from "../world/ground.ts";
 import { CarParts } from "./car-parts.ts";
-import { END_WINDOW, type PartNetState, REARM_QUIET_S, SHELLS, type ShellName } from "./car-core.ts";
+import { type DetachPart, END_WINDOW, type PartNetState, REARM_QUIET_S, SHELLS, type ShellName } from "./car-core.ts";
 import { HUBS, REST_SPEED, _s, S_LIFTING } from "./car-air-body.ts";
 import { FLIGHT_ASLEEP, FLIGHT_BORNE, FLIGHT_CONTACT, FLIGHT_DOWN, FLIGHT_DRIFT, FLIGHT_END_AGO, FLIGHT_END_REACH, FLIGHT_END_SQUEEZE, FLIGHT_EULER, FLIGHT_INV_YAW, FLIGHT_POSITION, FLIGHT_QUATERNION, FLIGHT_RAMPS, FLIGHT_REST, FLIGHT_RIDE, FLIGHT_SLEEP, FLIGHT_SPIN, FLIGHT_VELOCITY, FLIGHT_WHEEL_RATE, FLIGHT_WHEEL_SPIN } from "./car-flight.ts";
 import { onWreckTop, readContact } from "./car-air-points.ts";
@@ -761,6 +761,21 @@ export class DeformableCar extends CarParts {
     if (!this.holdDeferred) this.layOwedHold();
   }
 
+  protected override skinTorn(p: DetachPart): void {
+    if (!this.panelsFollow || !this.deform.skinBaked) return;
+    const strength = this.nearView ? smoothingNow() : 0;
+    if (p === this.hoodPart) {
+      this.skinHood();
+      smoothNormals(this.hood.geometry, this.hoodRest, strength, this.drawnRest("hood"));
+    } else if (p === this.lidPart) {
+      this.skinTrunk();
+      smoothNormals(this.trunk.geometry, this.trunkRest, strength, this.drawnRest("trunk"));
+    } else if (p === this.lightBarPart) this.skinLightBar();
+    else return;
+    (p.object as THREE.Mesh).geometry.computeBoundingBox();
+    this.poseLidFittings();
+  }
+
   protected override layOwedHold(): void {
     this.bodyTyres?.settle();
     if (!this.hoodOff()) this.hoodTyres?.settle();
@@ -860,6 +875,17 @@ export class DeformableCar extends CarParts {
     computeNormalsFast(this.hood.geometry);
   }
 
+  private skinTrunk(): void {
+    // The gate's frame and spoiler (from `surround`) dent with the rear glass; the boot cage's ±15 % clamp would flatten them.
+    const surround = this.trunk.geometry.userData.surround as number | undefined;
+    this.deform.skinPanel(this.trunk.geometry, this.trunkRest, "boot", this.trunkOrigin, 0, surround);
+    if (surround !== undefined) this.deform.skinPanel(this.trunk.geometry, this.trunkRest, "glassRear", this.trunkOrigin, surround);
+  }
+
+  private skinLightBar(): void {
+    this.deform.skinPanel(this.lightBar!.geometry, this.lightBarRest!, "roof", this.lightBarOrigin);
+  }
+
   /** Bonnet, boot lid, door skins, the police light bar, the skinned glass and the chrome trims follow the body skin; a door's hinge pose turns its skin after. */
   private skinPanels(): void {
     let hood = true;
@@ -870,16 +896,11 @@ export class DeformableCar extends CarParts {
       else if (p.name === LID.trunk) trunk = false;
     }
     if (hood) this.skinHood();
-    if (trunk) {
-      // The gate's frame and spoiler (from `surround`) dent with the rear glass; the boot cage's ±15 % clamp would flatten them.
-      const surround = this.trunk.geometry.userData.surround as number | undefined;
-      this.deform.skinPanel(this.trunk.geometry, this.trunkRest, "boot", this.trunkOrigin, 0, surround);
-      if (surround !== undefined) this.deform.skinPanel(this.trunk.geometry, this.trunkRest, "glassRear", this.trunkOrigin, surround);
-    }
+    if (trunk) this.skinTrunk();
     if (!this.doorParts[0]!.detached) this.deform.skinPoints(this.doorMeshL.geometry, this.doorLRest, this.doorLSkin, "doorLeft", this.doorLOrigin);
     if (!this.doorParts[1]!.detached) this.deform.skinPoints(this.doorMeshR.geometry, this.doorRRest, this.doorRSkin, "doorRight", this.doorROrigin);
     this.seatDoorCards();
-    if (this.lightBar && !this.lightBarPart!.detached) this.deform.skinPanel(this.lightBar.geometry, this.lightBarRest!, "roof", this.lightBarOrigin);
+    if (this.lightBar && !this.lightBarPart!.detached) this.skinLightBar();
     for (const g of this.glassPanes) {
       if (!g.skin || !g.restVerts || g.state === "shattered") continue;
       this.deform.skinPanel(g.mesh.geometry, g.restVerts, g.skin, _zero);
@@ -996,10 +1017,8 @@ export class DeformableCar extends CarParts {
       p.hingeT = parts.hinge[i * 3]!;
       if (loose !== p.detached) {
         // The host tore it off: this client throws its own copy (debris is per player; the host's pose is not sent).
-        if (loose) {
-          if (p.region) this.shellPose(p, false);
-          this.detachPart(p, 0);
-        } else {
+        if (loose) this.detachPart(p, 0);
+        else {
           p.object.removeFromParent();
           if (p.region) this.closePanel(p);
           else if (p.name === "mirrorL") this.doorL.add(p.object);

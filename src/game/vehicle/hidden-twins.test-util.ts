@@ -21,10 +21,10 @@ export const NOSE_HIT: Strike = [0, 6, Math.PI, 0, -56 / 3.6];
 
 /**
  * Two identical sedans, each struck by a freewheeling sedan (`strike`) and then driven in a slalom. No camera sees `lazy`
- * (its tyre holds are deferred every frame); `every` is held every frame. They are driven a frame at a time until `until` holds, or
- * null if it never did.
+ * (its tyre holds are deferred every frame, and with `skinDeferred` its skin too); `every` is held every frame. They are driven a frame at a time
+ * until `until` holds, or null if it never did.
  */
-export function hiddenTwins(until: (lazy: DeformableCar, every: DeformableCar) => boolean, strike: Strike = FLANK_HIT): { every: Twin; lazy: Twin } | null {
+export function hiddenTwins(until: (lazy: DeformableCar, every: DeformableCar) => boolean, strike: Strike = FLANK_HIT, skinDeferred = false): { every: Twin; lazy: Twin } | null {
   const drives: DriveInput[] = [];
   const twin = (): Twin => {
     const car = buildCar("sedan", "sedan");
@@ -45,6 +45,7 @@ export function hiddenTwins(until: (lazy: DeformableCar, every: DeformableCar) =
       d.steer = every.car.crashed ? Math.sin((2 * Math.PI * SLALOM_HZ * f) / FRAME_HZ) : 0;
     }
     lazy.car.setHoldDeferred(true);
+    lazy.car.deform.skinDeferred = skinDeferred;
     tickWorld(every.w, 1 / FRAME_HZ);
     tickWorld(lazy.w, 1 / FRAME_HZ);
     if (until(lazy.car, every.car)) return { every, lazy };

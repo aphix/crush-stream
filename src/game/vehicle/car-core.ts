@@ -651,8 +651,8 @@ export abstract class CarCore {
     this.doorLSkin = this.deform.bindPoints(this.doorLRest, this.doorLOrigin);
     this.doorRSkin = this.deform.bindPoints(this.doorRRest, this.doorROrigin);
     this.doorCardFaces = [doorCardFace(this.style, -1, this.doorLRest), doorCardFace(this.style, 1, this.doorRRest)];
-    // The ground lift a hinged door's pose takes (`posePart`) reads its rest box, not the dent its skin writes.
-    for (const mesh of [this.doorMeshL, this.doorMeshR]) mesh.geometry.computeBoundingBox();
+    // The ground lift a hinged door's pose takes (`posePart`), the lid's half width (`lidProfile`) and the dummies' world (`partBox`) read the rest box, not the dent the skin writes.
+    for (const mesh of [this.doorMeshL, this.doorMeshR, this.trunk, this.hood]) mesh.geometry.computeBoundingBox();
     this.flushCasters.push(this.hood, this.trunk, this.doorMeshL, this.doorMeshR);
     if (this.style.details) for (const mesh of [this.body, this.hood, this.trunk, this.doorMeshL, this.doorMeshR]) ensureRestFrame(mesh, this.group);
     for (const material of new Set([this.bodyMat, doorMat])) applyDetailMap(material, this.style);
@@ -744,11 +744,12 @@ export abstract class CarCore {
     return this.smoothedWith > 0 ? this.bakedRest[name] : null;
   }
 
-  /** The shell's rest skin back in `geo`, its normals the drawn rest ones (`normals`) or, with none, computed. */
+  /** The shell's rest skin back in `geo`, a box measured on another shape measured again, its normals the drawn rest ones (`normals`) or, with none, computed. */
   protected restoreRest(geo: THREE.BufferGeometry, rest: Float32Array, normals: Float32Array | null = null): void {
     const pos = geo.getAttribute("position") as THREE.BufferAttribute;
     (pos.array as Float32Array).set(rest);
     pos.needsUpdate = true;
+    if (geo.boundingBox !== null) geo.computeBoundingBox();
     if (normals) this.paintNormals(geo, normals);
     else computeNormalsFast(geo);
   }
@@ -924,6 +925,7 @@ export abstract class CarCore {
         if (at) mesh.position.copy(at);
         parent.add(mesh);
         if (!follow) return;
+        geometry.computeBoundingBox();
         const rest = this.copyRest(geometry);
         const origin = at ? parent.position.clone().add(at) : new THREE.Vector3();
         this.trims.push({
