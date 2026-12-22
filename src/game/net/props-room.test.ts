@@ -76,6 +76,12 @@ function driveAt(w: World, prefab: PrefabId, speed: number, runUp = RUN_UP): num
   throw new Error(`no ${prefab} with a clear way to it`);
 }
 
+/**
+ * The most (m) the middles of a sedan and the prop it touches stand apart: 2.2 at a lamp, a hand more at a bin. A guest who took the message as he heard it would draw the car `INTERP_DELAY` short of that,
+ * 0.8 m at the least at these speeds, the 1/30 s a message may take counted off.
+ */
+const TOUCHING = 2.7;
+
 type Knock = { index: number; car: number; speed: number; gap: number };
 
 /** Every knock `w`'s race hands its engine from now on, with how far the car named is drawn from the prop. */
@@ -104,7 +110,7 @@ describe("given a host and a guest in the open world", () => {
       expect(mine.length, "knocks on the guest's machine").toBe(1);
       expect(mine[0]!.car, "by the host's car").toBe(0);
       expect(mine[0]!.speed, "at its speed (m/s)").toBeGreaterThan(8);
-      expect(mine[0]!.gap, "the car drawn there is at it (m)").toBeLessThan(3.4);
+      expect(mine[0]!.gap, "the car drawn there is at it (m)").toBeLessThan(TOUCHING);
       expect(s.gw.race.courseObstacles()!.blocked(s.gw.race["placed"][index]!.x, s.gw.race["placed"][index]!.z), "in the way on the guest's machine").toBe(false);
     });
   }
