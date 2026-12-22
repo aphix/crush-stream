@@ -12,7 +12,7 @@ import { interiorSolids, planInterior, vestibuleSolids, type InteriorSolid } fro
 import { FACADE_GLOW, FACADE_DARK_AT, FACADE_DARK_MAX, FACADE_OPEN_AT, FACADE_OPEN_MAX, FACADE_OPEN_SLOT_FLOATS } from "../facades.ts";
 import { HIDE_GRACE, SIGHT_ID_CAPACITY, SightField, type SightPlayer } from "../openworld-sight.ts";
 import type { Place } from "../../world/openworld/walk-graph.ts";
-import { CLOSED_GLOW, DOOR_SWING_SECONDS, INTERIOR_FAR, INTERIOR_LINGER, INTERIOR_NEAR, OPEN_FADE_SECONDS, SHELL_FAR, SHELL_NEAR, SHOPFRONT_ROOMS } from "./interior-constants.ts";
+import { BAKE_CORNERS_PER_FRAME, CLOSED_GLOW, DOOR_SWING_SECONDS, INTERIOR_FAR, INTERIOR_LINGER, INTERIOR_NEAR, OPEN_FADE_SECONDS, SHELL_FAR, SHELL_NEAR, SHOPFRONT_ROOMS } from "./interior-constants.ts";
 import { InteriorSet } from "./interior-art.ts";
 import type { DoorOpeners } from "./interior-doors.ts";
 
@@ -360,6 +360,47 @@ describe("given the player in or at a coffee shop with no eye on its doorway", (
     scene(set, AT_DOOR, who, [{ group: { position: walker } }], true).frames(2 * GRACE_FRAMES);
     expect(set.openDoors(), "his door is open").toBe(1);
     expect(last(heard), "solids under him").toBeGreaterThanOrEqual(vestibuleSolids(coffee).length);
+    set.dispose();
+  });
+});
+
+describe("given a coffee shop whose room is wanted and not yet built", () => {
+  it("when the frames pass, then each lights one bounded share of it, and nothing of a part is drawn until that part is whole", () => {
+    const set = new InteriorSet(lone);
+    const baker = set["baker"];
+    const shares: number[] = [];
+    const step = baker.step.bind(baker);
+    baker.step = (corners) => {
+      shares.push(corners);
+      return step(corners);
+    };
+    let frames = 0;
+    while (set.stats().details === 0 && frames < SETTLE_FRAMES) {
+      const drawn = set.stats().vertices;
+      const before = shares.length;
+      settle(set, coffee.doorX, coffee.doorZ, openers(), 1);
+      frames++;
+      expect(shares.length - before, `frame ${frames}: shares of light`).toBeLessThanOrEqual(1);
+      if (set["work"] !== null) expect(set.stats().vertices, `frame ${frames}: vertices drawn with a part under way`).toBe(drawn);
+    }
+    expect(set.stats().details, "furnished").toBe(1);
+    // An envelope and a furnishing of 18,000 corners and more: begun, then lit 5,000 at a time.
+    expect(frames, "frames it took").toBeGreaterThan(5);
+    expect(frames, "frames it took").toBeLessThan(20);
+    expect(Math.max(...shares), "corners in the largest share").toBe(BAKE_CORNERS_PER_FRAME);
+    set.dispose();
+  });
+
+  it("when the player looks away for the hide grace with its room under way, then it is given up, so another room can be begun", () => {
+    const set = new InteriorSet(lone);
+    set["baker"].step = () => false;
+    const view = scene(set, STREET_EYE, openers());
+    view.frames(2);
+    expect(set["work"], "control: its room is under way").not.toBe(null);
+    view.look(true);
+    view.frames(GRACE_FRAMES + 2);
+    expect(set["work"], "the room under way").toBe(null);
+    expect(built(set), "rooms built").toBe(NOTHING_BUILT);
     set.dispose();
   });
 });

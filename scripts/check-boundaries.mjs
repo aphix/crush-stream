@@ -69,6 +69,8 @@ const HOT = {
   "src/game/present/spectate-cam.ts": ["solidAt", "boundsOf", "gatherIn"],
   "src/game/present/shadow-proxy.ts": ["isOrthographic", "intersects", "stale", "rebuild"],
   "src/game/present/interiors/interior-doors.ts": ["update", "markOpeners", "touch"],
+  "src/game/present/interiors/interior-light.ts": ["bakeCorner", "bake", "crosses", "blocked"],
+  "src/game/present/interiors/interior-bake.ts": ["step", "lightCorners", "slotOfKey", "holdsKey"],
   "src/game/present/eye-clear.ts": ["gatherAround", "liftOver", "aim", "chooseSwing"],
   "src/game/present/drive-cam.ts": ["eyeFloor", "weighFollow", "rideStep"],
   "src/game/present/road-grid.ts": ["projectGrid"],

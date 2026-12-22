@@ -2,12 +2,11 @@ import { detCos, detSin } from "../../kernel/physics-core.js";
 import * as THREE from "three";
 import { uploadRange } from "../../vehicle/buffer-store.ts";
 import type { Piece } from "../prefab-pieces.ts";
-import { bakeCorner, type RoomLight } from "./interior-light.ts";
 
 /** Floats of one vertex in each of the streams a packed mesh holds (position, normal and colour are three each). */
 const STREAM_FLOATS = 3;
 /** Floats of one vertex in the light stream: lamp r, g, b and daylight. */
-const LIGHT_FLOATS = 4;
+export const LIGHT_FLOATS = 4;
 /** A slot free to take a build: its count reads this. */
 const FREE = -1;
 /** What `add` hands back for pieces that have no vertex: no slot, nothing to take out. */
@@ -16,7 +15,7 @@ export const NO_SLOT = -1;
 const START_SLOTS = 32;
 
 /** Vertices a piece draws: its triangles' corners (an indexed geometry is read corner by corner). */
-const cornersOf = (geometry: THREE.BufferGeometry): number => (geometry.index === null ? geometry.getAttribute("position").count : geometry.index.count);
+export const cornersOf = (geometry: THREE.BufferGeometry): number => (geometry.index === null ? geometry.getAttribute("position").count : geometry.index.count);
 
 /**
  * One mesh for every interior built of a kind (envelopes, furniture, lamps, glass): their pieces are packed one after another as plain triangle corners in storage that is made once and doubled only
@@ -58,8 +57,8 @@ export class PackedMesh {
     return this.position.array as Float32Array;
   }
 
-  /** Pack `pieces` (in the building's frame, turned by `yaw` about y and moved to (x, z)) after what is packed; the slot to take them out by, or `NO_SLOT` when they have no vertex. `lighting`: the room whose baked light each corner takes (`bakeCorner`); null: full light. `furniture`: the pieces are furnishings. */
-  add(pieces: readonly Piece[], yaw: number, x: number, z: number, lighting: RoomLight | null = null, furniture = false): number {
+  /** Pack `pieces` (in the building's frame, turned by `yaw` about y and moved to (x, z)) after what is packed; the slot to take them out by, or `NO_SLOT` when they have no vertex. `light`: their corners' baked light (`RoomBaker.light`); null: full light. */
+  add(pieces: readonly Piece[], yaw: number, x: number, z: number, light: Float32Array | null = null): number {
     let count = 0;
     for (let at = 0; at < pieces.length; at++) count += cornersOf(pieces[at]![0]);
     if (count === 0) return NO_SLOT;
@@ -69,7 +68,10 @@ export class PackedMesh {
     const cos = detCos(yaw);
     const sin = detSin(yaw);
     let at = start;
-    for (let piece = 0; piece < pieces.length; piece++) at = this.write(pieces[piece]!, at, cos, sin, x, z, lighting, furniture);
+    for (let piece = 0; piece < pieces.length; piece++) at = this.write(pieces[piece]!, at, cos, sin, x, z);
+    const lit = this.light.array as Float32Array;
+    if (light === null) lit.fill(1, start * LIGHT_FLOATS, at * LIGHT_FLOATS);
+    else lit.set(light.subarray(0, count * LIGHT_FLOATS), start * LIGHT_FLOATS);
     this.slotStart[slot] = start;
     this.slotCount[slot] = count;
     this.used += count;
@@ -170,7 +172,7 @@ export class PackedMesh {
   }
 
   /** Write a piece's triangle corners from vertex `at`, the building's frame turned and moved into the world's (`rotateY` then `translate`); the vertex after the last. */
-  private write(piece: Piece, at: number, cos: number, sin: number, x: number, z: number, lighting: RoomLight | null, furniture: boolean): number {
+  private write(piece: Piece, at: number, cos: number, sin: number, x: number, z: number): number {
     const [geometry, hex] = piece;
     if (geometry.getAttribute("normal") === undefined) geometry.computeVertexNormals();
     const from = geometry.getAttribute("position");
@@ -181,21 +183,12 @@ export class PackedMesh {
     const position = this.position.array as Float32Array;
     const normal = this.normal.array as Float32Array;
     const color = this.color.array as Float32Array;
-    const light = this.light.array as Float32Array;
     for (let corner = 0; corner < corners; corner++) {
       const vertex = index === null ? corner : index.getX(corner);
       const px = from.getX(vertex);
       const pz = from.getZ(vertex);
       const nx = fromNormal.getX(vertex);
       const nz = fromNormal.getZ(vertex);
-      const lit = (at + corner) * LIGHT_FLOATS;
-      if (lighting !== null) bakeCorner(lighting, px, from.getY(vertex), pz, nx, fromNormal.getY(vertex), nz, furniture, light, lit);
-      else {
-        light[lit] = 1;
-        light[lit + 1] = 1;
-        light[lit + 2] = 1;
-        light[lit + 3] = 1;
-      }
       const out = (at + corner) * STREAM_FLOATS;
       position[out] = cos * px + sin * pz + x;
       position[out + 1] = from.getY(vertex);
