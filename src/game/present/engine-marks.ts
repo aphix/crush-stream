@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { DeformableCar } from "../vehicle/car.ts";
-import { C_GRIP, C_H, C_OWNER, C_SURF, HIT_SIZE, pointContact, PQ_MOUNT, PQ_SIZE, PQ_X, PQ_Y, PQ_Z, treadMount } from "../world/surfaces.ts";
+import { C_GRIP, C_H, C_OWNER, C_PY, C_SURF, HIT_SIZE, pointContact, PQ_MOUNT, PQ_SIZE, PQ_X, PQ_Y, PQ_Z, treadMount } from "../world/surfaces.ts";
 import { SURFACE_IDS, type SurfaceId } from "../world/catalog.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { PLATFORM_TYRE } from "../kernel/rig-spec.ts";
@@ -20,7 +20,7 @@ import { carClass, CLASSES, drivenAxles } from "../vehicle/vehicle-classes.ts";
  * B torn turf (grass).
  */
 
-/** Surface id → mark channel (0 rubber, 1 rut, 2 turf); the rest leave rubber. Read from the surface under the tyre (`pointContact`). */
+/** Surface id → mark channel (0 rubber, 1 rut, 2 turf); the rest leave rubber. Read from the surface under the tyre. */
 const CHANNEL: Partial<Record<SurfaceId, number>> = { dirt: 1, gravel: 1, sand: 1, mud: 1, grass: 2 };
 
 /** Sandbox mark rect: the 48 m ground disc. */
@@ -107,6 +107,8 @@ const SLIDE_FULL = 4.5;
 /** Handling's `drive.slide` counts any sideways creep; marks start at a real slide and are full at a drift. */
 const DRIVE_SLIDE_START = 0.25;
 const DRIVE_SLIDE_FULL = 0.8;
+/** A mirrored car's wheel stands on what is this near (m) under its tyre (guessed: about a sedan's droop and a hand more, for poses drawn between snapshots). */
+const MIRRORED_GAP = 0.14;
 /** A wheel whose slip is over this stamps a skid mark; the tyre voices (`markInk`) squeal from the same slip. */
 export const MARK_SLIP = 0.04;
 /** Subtract one 8-bit step from the whole map this often (s): a full-black mark is gone in ~2.5 min. */
@@ -129,9 +131,9 @@ type WheelFx = {
   readonly scrape: Uint8Array;
   /** Surface channel under the wheel (0 rubber, 1 rut, 2 turf). */
   readonly channel: Uint8Array;
-  /** `SURFACE_IDS` index under a grounded tyre (`pointContact`), 255 for none (airborne, a bare hub, a hidden car). */
+  /** `SURFACE_IDS` index under a grounded tyre, 255 for none (airborne, a bare hub, a hidden car). */
   readonly surface: Uint8Array;
-  /** Wheel contact (x, y: the surface under the wheel, z) and velocity (x, z) per slot. */
+  /** The wheel as drawn (x, z), the surface under it (y) and its velocity (x, z) per slot. */
   readonly px: Float32Array;
   readonly py: Float32Array;
   readonly pz: Float32Array;
@@ -310,8 +312,10 @@ export class SkidMarks {
    * handbrake turns) plus the rear wheels' own sideways speed (wrecks sliding with no driver). A wheel off
    * its hub marks nothing; the bare hub scraping low leaves a groove. Slide thresholds scale with grip.
    * Other `cars` than last time forget the wheel history: another car's last place is no slip.
+   * What a wheel stands on is the contact the sim kept for it (`DeformableCar.wheelHit`, `wheelsDown`), the one its grip came from, so mark, smoke, spatter and squeal agree with the grip.
+   * It is of the last slice's end, up to a slice's travel ahead of the drawn wheel: a mark changes surface that much early. `mirrored`: no slice ran on `cars` here (a guest's), so the ground under each wheel is asked.
    */
-  update(cars: readonly DeformableCar[], simDt: number): void {
+  update(cars: readonly DeformableCar[], simDt: number, mirrored = false): void {
     const w = this.wheels;
     if (simDt <= MIN_SIM_DT) return;
     if (cars !== this.of) {
@@ -344,26 +348,24 @@ export class SkidMarks {
           w.surface[s] = 255;
           continue;
         }
-        // A popped hub's wheel may have left for the world (`dropWheel`): track the bare hub instead.
+        // A popped hub's wheel may have left for the world (`dropWheel`): track the bare hub instead, where the drawn body carries it.
         const popped = car.deform.massActive && car.deform.hubPopped(HUBS[k]!);
-        if (popped) _q.copy(car.deform.massWorld(HUBS[k]!));
-        else _q.copy(car.wheels[k]!.position).applyQuaternion(car.group.quaternion).add(car.group.position);
+        _q.copy(popped ? car.deform.massLocal(HUBS[k]!) : car.wheels[k]!.position).applyQuaternion(car.group.quaternion).add(car.group.position);
         const x = _q.x;
         const z = _q.z;
         const vx = hadPrev ? (x - w.px[s]!) / simDt : 0;
         const vz = hadPrev ? (z - w.pz[s]!) / simDt : 0;
         const jump = vx * vx + vz * vz > 80 * 80;
-        // Where the tyre's bottom stands on the store's surfaces, asked as the sim asks it (a wheel over a deck sees the deck, one on
-        // another car's roof is not on the mark map's floor, a prism's step is mounted by this tyre's own mount), whatever moves the car:
-        // its drive, a wreck's masses, a netplay pose.
-        _pq[PQ_X] = x;
-        _pq[PQ_Z] = z;
-        _pq[PQ_Y] = _q.y - tyreR;
-        _pq[PQ_MOUNT] = treadMount(car.wheels[k]!.scale.x * (tyreR / PLATFORM_TYRE.r));
-        pointContact(_pq, car.slot, _hit);
-        const gap = _q.y - tyreR - _hit[C_H]!;
-        const grounded = gap < 0.14 && _hit[C_OWNER]! < 0;
-        const grip = _hit[C_GRIP]!;
+        // The sim keeps no contact for a popped hub (`wheelsAt`), nor for a car it does not step.
+        const kept = !mirrored && !popped;
+        const hit = kept ? car.wheelHit : _hit;
+        const o = kept ? k * HIT_SIZE : 0;
+        if (!kept) groundUnder(car, k, tyreR);
+        const floor = kept ? hit[o + C_PY]! + hit[o + C_H]! : hit[o + C_H]!;
+        const gap = _q.y - tyreR - floor;
+        // Another car's roof is not the mark map's floor.
+        const grounded = hit[o + C_OWNER]! < 0 && (kept ? ((car.wheelsDown >> k) & 1) !== 0 : gap < MIRRORED_GAP);
+        const grip = hit[o + C_GRIP]!;
         const rear = k >= 2;
         let slip = 0;
         let scrape = 0;
@@ -381,14 +383,14 @@ export class SkidMarks {
         }
         w.slip[s] = slip;
         w.scrape[s] = scrape;
-        const ch = scrape ? 1 : (CHANNEL[SURFACE_IDS[_hit[C_SURF]!]!] ?? 0);
+        const ch = scrape ? 1 : (CHANNEL[SURFACE_IDS[hit[o + C_SURF]!]!] ?? 0);
         w.channel[s] = ch;
-        w.surface[s] = grounded && !popped ? _hit[C_SURF]! : 255;
+        w.surface[s] = grounded && !popped ? hit[o + C_SURF]! : 255;
         if (slip > MARK_SLIP && this.on) this.queue(s, w.px[s]!, w.pz[s]!, x, z, scrape ? GROOVE_W : TYRE_W, ch, Math.min(1, slip * 0.9));
         else this.joinedWidth[s] = 0;
         if (slip > MARK_SLIP) any = true;
         w.px[s] = x;
-        w.py[s] = _hit[C_H]!;
+        w.py[s] = floor;
         w.pz[s] = z;
         w.vx[s] = vx;
         w.vz[s] = vz;
@@ -563,6 +565,15 @@ export class SkidMarks {
       ink[i + 3] = 0;
     }
   }
+}
+
+/** `_hit` ← what is under the bottom of wheel `k` of `car` standing at `_q`, asked as the sim asks it: a wheel over a deck sees the deck, and a prism's step is mounted by this tyre's own mount. */
+function groundUnder(car: DeformableCar, k: number, tyreR: number): void {
+  _pq[PQ_X] = _q.x;
+  _pq[PQ_Z] = _q.z;
+  _pq[PQ_Y] = _q.y - tyreR;
+  _pq[PQ_MOUNT] = treadMount(car.wheels[k]!.scale.x * (tyreR / PLATFORM_TYRE.r));
+  pointContact(_pq, car.slot, _hit);
 }
 
 /** Start of a window `w` m wide on one axis of a course from `min`, `extent` m long: the course's start when it fits, else on the step grid round `focus`. */

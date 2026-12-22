@@ -1,6 +1,8 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import * as THREE from "three";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import "../kernel/rapier-node.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
+import { hypot2 } from "../kernel/physics-core.js";
 import { MARK_SLIP } from "../present/engine-marks.ts";
 import type { CrashEngine } from "./engine.ts";
 import { bootEngine, stubBrowser } from "./engine-headless.test-util.ts";
@@ -106,5 +108,60 @@ describe("given a car cruising with a small sideways creep and frames that run u
   it("when the effects tier is high, then no wheel reads slip over the skid marks' threshold: marks, smoke and squeal all read the same slip", () => {
     engine.setFxTier("high");
     expect(cruised(), "the greatest slip of its four wheels").toBeLessThanOrEqual(MARK_SLIP);
+  });
+});
+
+/** The wheel whose mark is followed: the rear left. */
+const REAR_LEFT = 2;
+/** Frames this much shorter than `UNEVEN`'s: most fall inside the sim's last step. */
+const FAST_SCREEN = 8;
+/** Frames before the reading, and read. */
+const SETTLE_FRAMES = 20;
+const READ_FRAMES = 80;
+/** The speed (m/s) the car rolls straight ahead at: a tenth of a second of it stays on the disc. */
+const ROLL = 20;
+
+/** Car 0 rolling straight on a screen far faster than the sim: over the frames read, the farthest (m) the place a mark ends at and smoke is born at stood from its rear left wheel as drawn, the frames that place moved on, those that ran no sim step, and the slowest and fastest that wheel read (m/s). */
+function rolledOnFastScreen(): { off: number; moved: number; idle: number; slowest: number; fastest: number } {
+  engine.setFxTier("high");
+  const car = engine["live"]()[0]!;
+  car.spawnFacing(0, 30, 0, 0);
+  const wheels = engine["cine"].marks.wheels;
+  const drawn = new THREE.Vector3();
+  const render = vi.spyOn(engine["cine"], "render").mockImplementation(() => void drawn.copy(car.wheels[REAR_LEFT]!.position).applyQuaternion(car.group.quaternion).add(car.group.position));
+  const read = { off: 0, moved: 0, idle: 0, slowest: Infinity, fastest: 0 };
+  try {
+    for (let f = -SETTLE_FRAMES; f < READ_FRAMES; f++) {
+      const x = wheels.px[REAR_LEFT]!;
+      const z = wheels.pz[REAR_LEFT]!;
+      const dt = UNEVEN[(f + SETTLE_FRAMES) % UNEVEN.length]! / FAST_SCREEN;
+      car.velocity.set(car.fwdFlat.x * ROLL, car.velocity.y, car.fwdFlat.z * ROLL);
+      engine.advance(dt, { frameDt: dt });
+      if (f < 0) continue;
+      read.off = Math.max(read.off, hypot2(wheels.px[REAR_LEFT]! - drawn.x, wheels.pz[REAR_LEFT]! - drawn.z));
+      if (wheels.px[REAR_LEFT] !== x || wheels.pz[REAR_LEFT] !== z) read.moved++;
+      if (engine.pace.stepped === 0) read.idle++;
+      const speed = hypot2(wheels.vx[REAR_LEFT]!, wheels.vz[REAR_LEFT]!);
+      read.slowest = Math.min(read.slowest, speed);
+      read.fastest = Math.max(read.fastest, speed);
+    }
+  } finally {
+    render.mockRestore();
+  }
+  return read;
+}
+
+describe("given a car rolling on a screen that draws several frames to a sim step", () => {
+  it("when each frame is drawn, then a mark ends under the tyre as drawn, never a step ahead, and moves on with it every frame", () => {
+    const read = rolledOnFastScreen();
+    expect(read.idle, "control: frames that ran no sim step").toBeGreaterThan(READ_FRAMES / 4);
+    expect(read.off, "the mark's end off the drawn wheel (m)").toBeLessThan(0.002);
+    expect(read.moved, "frames the mark's end moved on").toBe(READ_FRAMES);
+  });
+
+  it("when frames of uneven length are drawn, then the wheel reads the speed the car rolls at on every one of them", () => {
+    const read = rolledOnFastScreen();
+    expect(read.slowest, "the slowest it read (m/s)").toBeGreaterThan(ROLL - 2);
+    expect(read.fastest, "the fastest it read (m/s)").toBeLessThan(ROLL + 2);
   });
 });
