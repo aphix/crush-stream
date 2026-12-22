@@ -7,6 +7,7 @@ import { carFrame } from "./car-rig.ts";
 import { CAR_STYLES, CAR_STYLE_IDS, FLEET_STYLE_IDS, drawnStyle, type BodyStyle, type CarStyleId } from "./car-variants.ts";
 import { PLATFORM_CAMERA, PLATFORM_HARDPOINTS, pullHandle, st } from "./car-styles/platform.ts";
 import { CREASE_DEGREES, ROCKER, cantX, cantY, deckTopY, doorAperture, drawnSideX, glassTopY, glassX, lerp, makeBumperGeometry, makeHoodGeometry, makeTrunkGeometry, roofAt, roofTopY, sampleSlice, sectionPoints, shoulderDrop, sideX, tailgateHalf } from "./car-mesh.ts";
+import { makeBumperShell } from "./car-bumper-shell.ts";
 import { drawnRoofTopY } from "./car-roof-end.ts";
 import { aPillarTopZ, aPostRearZ, bPillarBand, beltX, beltY, doorGlassFrontZ, floorY, pillarBands, REAR_GLASS_BOW, rockerAt, sideBowZ, tubWall } from "./car-lines.ts";
 import { doorSkinStand, doorSkinZ, drawnDoorCard, makeDoorGeometry, mirrorSeatX } from "./car-door-mesh.ts";
@@ -3869,7 +3870,7 @@ describe("given a body style's mirrors, grille, badges and lamps", () => {
     const sedan = CAR_STYLES.sedan;
     const meet = (front: boolean, x: number, y: number): number => {
       const { seat } = sedan.bumpers[front ? "front" : "rear"];
-      const fascia = new THREE.Mesh(makeBumperGeometry(front, sedan).translate(0, seat.y, front ? seat.z : -seat.z));
+      const fascia = new THREE.Mesh(makeBumperShell(front, sedan).translate(0, seat.y, front ? seat.z : -seat.z));
       return new THREE.Raycaster(new THREE.Vector3(x, y, front ? 5 : -5), new THREE.Vector3(0, 0, front ? -1 : 1)).intersectObject(fascia, false)[0]!.point.z;
     };
     const near = (geo: THREE.BufferGeometry, offset: THREE.Vector3, at: THREE.Vector3): boolean => {
@@ -3892,18 +3893,43 @@ describe("given a body style's mirrors, grille, badges and lamps", () => {
     expect(plate.boundingBox!.max.x - plate.boundingBox!.min.x, `the platform tail trim is the plate alone, ${(plate.boundingBox!.max.x - plate.boundingBox!.min.x).toFixed(2)} m wide`).toBeLessThan(0.4);
   });
 
-  it("when a bumper lamp is met on the body too, then its lens stands proud of the body skin where the fascia's wrapped corner is held inside it", () => {
-    // The row's fascia wraps plainly: its corner held inside the body, which a lofted end (`wrap.end`) stands off.
-    const stock = CAR_STYLES.sedan;
-    const sedan: BodyStyle = { ...stock, bumpers: { ...stock.bumpers, front: { ...stock.bumpers.front, wrap: { ...stock.bumpers.front.wrap!, end: undefined } } } };
-    const { seat } = sedan.bumpers.front;
-    const shapes = sedan.lamps.shapes!;
-    const off: BodyStyle = { ...sedan, lamps: { ...sedan.lamps, shapes: { ...shapes, front: { ...shapes.front!, onBody: undefined } } } };
-    const meetZ = (geo: THREE.BufferGeometry): number =>
-      new THREE.Raycaster(new THREE.Vector3(0.62, 0.3, 5), new THREE.Vector3(0, 0, -1)).intersectObject(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })), false)[0]?.point.z ?? -Infinity;
-    const skin = meetZ(makeChassisGeometry(sedan));
-    const [lens, buried] = [sedan, off].map((style) => meetZ(drawnPart(PART_KIND.grille, style).geometry.clone().translate(0, seat.y + GRILLE_SEAT.y, seat.z + GRILLE_SEAT.z)));
-    expect(lens! > skin + 0.001 && buried! < skin, `the fog pod's lens at z ${lens!.toFixed(4)} (without the field ${buried!.toFixed(4)}), the body skin at ${skin.toFixed(4)}`).toBeTruthy();
+  it("when every style's bumper lamps are measured against the bumper's cover, then each lens stands 0.5 to 6 mm out from the cover's own face, over any band inlay on it, and none lies on or behind the body skin", () => {
+    const LENS = 1;
+    const ray = new THREE.Raycaster();
+    const [tri, middle, n] = [new THREE.Triangle(), new THREE.Vector3(), new THREE.Vector3()];
+    const [wrong, read]: [string[], string[]] = [[], []];
+    for (const id of CAR_STYLE_IDS) {
+      const style = CAR_STYLES[id];
+      const body = new THREE.Mesh(makeChassisGeometry(style), new THREE.MeshBasicMaterial());
+      for (const end of ["front", "rear"] as const) {
+        const shape = style.lamps.shapes?.[end];
+        if (!shape) continue;
+        const front = end === "front";
+        const { seat } = style.bumpers[end];
+        const cover = new THREE.Mesh(makeBumperShell(front, style).translate(0, seat.y, front ? seat.z : -seat.z), new THREE.MeshBasicMaterial());
+        const geo = drawnPart(front ? PART_KIND.grille : PART_KIND.tailTrim, style).geometry;
+        const seated = geo.clone().translate(0, seat.y + (front ? GRILLE_SEAT.y : 0), front ? seat.z + GRILLE_SEAT.z : -seat.z);
+        const [pos, index, layers] = [seated.getAttribute("position"), seated.getIndex()!, geo.userData.lampLayers as number[]];
+        let lenses = 0;
+        for (let t = 0; t < index.count; t += 3) {
+          if (layers[index.getX(t)] !== LENS) continue;
+          tri.setFromAttributeAndIndices(pos, index.getX(t), index.getX(t + 1), index.getX(t + 2));
+          // A sliver's normal says nothing of where it faces.
+          if (tri.getArea() < 1e-6) continue;
+          lenses++;
+          tri.getMidpoint(middle);
+          tri.getNormal(n);
+          ray.set(middle.clone().addScaledVector(n, 0.05), n.clone().negate());
+          const off = (ray.intersectObject(cover, false)[0]?.distance ?? Infinity) - 0.05;
+          const skin = (ray.intersectObject(body, false)[0]?.distance ?? Infinity) - 0.05;
+          if (off < 0.0005 || off > 0.00605 || skin < 0.0005) wrong.push(`${id} ${end} at ${middle.toArray().map((v) => v.toFixed(3))}: ${(off * 1000).toFixed(1)} mm off the cover, ${(skin * 1000).toFixed(1)} off the skin`);
+        }
+        if (lenses > 0) read.push(`${id} ${end}`);
+      }
+    }
+    expect(read, "bumpers whose lenses were read").toContain("sedan front");
+    expect(read.length, `${read.join(", ")}: bumpers whose lenses were read`).toBeGreaterThanOrEqual(8);
+    expect(wrong.slice(0, 5).join("; "), `${wrong.length} lens triangles off the cover's face`).toBe("");
   });
 
   it("when the hatchback's and the SUV's bumper lamps are met from outside, then each lens, cell and strip is drawn in front of the body and the fascia, where the nose or tail corner stands proud of the bumper too", () => {
@@ -3920,7 +3946,7 @@ describe("given a body style's mirrors, grille, badges and lamps", () => {
         const z = front ? seat.z : -seat.z;
         const fitting = new THREE.Mesh(drawnPart(front ? PART_KIND.grille : PART_KIND.tailTrim, style).geometry);
         fitting.position.set(0, seat.y + (front ? GRILLE_SEAT.y : 0), z + (front ? GRILLE_SEAT.z : 0));
-        const fascia = new THREE.Mesh(makeBumperGeometry(front, style));
+        const fascia = new THREE.Mesh(makeBumperShell(front, style));
         fascia.position.set(0, seat.y, z);
         const body = new THREE.Mesh(makeChassisGeometry(style));
         for (const m of [fitting, fascia, body]) m.updateMatrixWorld(true);

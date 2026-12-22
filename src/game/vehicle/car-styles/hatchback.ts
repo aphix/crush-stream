@@ -15,23 +15,16 @@ const HATCHBACK_LAMP_SHAPES = {
     // The reference's reflector split: a grey bar across the lens a little under its middle.
     strips: [{ line: { points: [[0.41, 0.535], [0.665, 0.535]] }, width: 0.01, tone: "smoked" }],
   },
-  // A slim band split at the gate's outline (inboard of x .43) and at the infill's step wall (x .621 → .635 up the band): the outer lens falls
-  // down the wall, then wraps the corner onto the quarter, dropping to the quarter's lamp height (y .62) as the reference's side view.
+  // A slim band split at the gate's outline (inboard of x .43). Outboard of it one lens crosses the step from the infill to the quarter (the infill's
+  // outer edge, x .628 at y .74 to .641 at y .82) and wraps the corner, dropping to the quarter's lamp height (y .62) as the reference's side view.
   tail: {
     loops: [
       {
         points: [
-          [0.445, 0.74, -1.9], [0.6, 0.74, -1.9], [0.6184, 0.74, -1.9], [0.62, 0.76, -1.9],
-          [0.622, 0.78, -1.9], [0.624, 0.8, -1.9], [0.6274, 0.815, -1.9], [0.6284, 0.82, -1.9], [0.6, 0.815, -1.9], [0.445, 0.785, -1.9],
-        ],
-      },
-      {
-        points: [
-          [0.6283, 0.74, -1.9], [0.665, 0.74, -1.9],
+          [0.445, 0.74, -1.9], [0.6, 0.74, -1.9], [0.665, 0.74, -1.9],
           [0.85, 0.74, -1.67], [0.85, 0.68, -1.667], [0.85, 0.64, -1.66], [0.85, 0.62, -1.635], [0.85, 0.62, -1.61], [0.85, 0.635, -1.597],
           [0.85, 0.75, -1.592], [0.85, 0.8, -1.585], [0.85, 0.82, -1.63],
-          [0.665, 0.815, -1.9], [0.6387, 0.82, -1.9], [0.6377, 0.815, -1.9], [0.6343, 0.8, -1.9], [0.6323, 0.78, -1.9],
-          [0.6303, 0.76, -1.9],
+          [0.665, 0.815, -1.9], [0.6, 0.815, -1.9], [0.445, 0.785, -1.9],
         ],
       },
       { points: [[0.27, 0.75], [0.42, 0.742], [0.42, 0.79], [0.27, 0.79]] },
@@ -41,7 +34,9 @@ const HATCHBACK_LAMP_SHAPES = {
     recess: 0.01,
     strips: [
       { line: { points: [[0.28, 0.775], [0.41, 0.772]] }, width: 0.02, tone: "lit" },
-      { line: { points: [[0.455, 0.772], [0.59, 0.8], [0.616, 0.8]] }, width: 0.02, tone: "lit" },
+      { line: { points: [[0.455, 0.772], [0.59, 0.8], [0.606, 0.8]] }, width: 0.02, tone: "lit" },
+      // The dark divider between the two lenses, along the infill's outer edge.
+      { line: { points: [[0.618, 0.742], [0.626, 0.8], [0.6275, 0.813]] }, width: 0.014, tone: "black" },
     ],
     cells: [
       { loop: { points: [[0.27, 0.75], [0.35, 0.746], [0.35, 0.78], [0.27, 0.78]] }, tone: "clear" },

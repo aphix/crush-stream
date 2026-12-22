@@ -5,12 +5,12 @@ import { LIFTGATE } from "../hinge-spec.ts";
 /** Wagon's own lamps and bumper lamps, read off its reference isos and side/top crops. */
 const WAGON_LAMP_SHAPES = {
   // Its DRL a rounded loop in the inner end, then a line along the bottom curling up the outer end, as the reference's; the amber
-  // indicator at the corner. One outline round the corner, sweeping back and up along the fender to z 1.58, its bright underline on to 1.46 curling up, as the reference's side view. The lens's bottom keeps 1 cm over the bumper's top seam.
+  // indicator at the corner. One outline round the corner, sweeping back and up along the fender to z 1.58, its bright underline on to 1.46 curling up, as the reference's side view. The lens and its bezel end over the bumper cover's top edge.
   head: {
     loops: [
       {
         points: [
-          [0.41, 0.685], [0.62, 0.77], [0.66, 0.78], [0.7, 0.797],
+          [0.41, 0.695], [0.62, 0.78], [0.66, 0.788], [0.7, 0.801],
           [0.85, 0.82, 1.75], [0.85, 0.845, 1.6], [0.85, 0.858, 1.575], [0.85, 0.864, 1.62], [0.85, 0.85, 1.75],
           [0.7, 0.834], [0.62, 0.815], [0.55, 0.8], [0.41, 0.805],
         ],
@@ -26,8 +26,8 @@ const WAGON_LAMP_SHAPES = {
       { loop: { points: [[0.44, 0.75], [0.54, 0.787], [0.6, 0.8], [0.6, 0.806], [0.55, 0.797], [0.44, 0.797]] }, tone: "smoked" },
     ],
     strips: [
-      { line: { points: [[0.43, 0.705], [0.54, 0.748], [0.54, 0.77], [0.43, 0.73], [0.43, 0.705]] }, width: 0.008, tone: "lit" },
-      { line: { points: [[0.55, 0.752], [0.62, 0.78], [0.7, 0.803], [0.745, 0.806], [0.75, 0.828]] }, width: 0.008, tone: "lit" },
+      { line: { points: [[0.43, 0.714], [0.54, 0.757], [0.54, 0.775], [0.43, 0.739], [0.43, 0.714]] }, width: 0.008, tone: "lit" },
+      { line: { points: [[0.55, 0.761], [0.62, 0.788], [0.7, 0.808], [0.745, 0.811], [0.75, 0.828]] }, width: 0.008, tone: "lit" },
       { line: { side: true, points: [[1.9, 0.8], [1.75, 0.822], [1.6, 0.846], [1.5, 0.852], [1.46, 0.862]] }, width: 0.008, tone: "lit" },
     ],
   },

@@ -552,7 +552,9 @@ function lampRibbon(skin: LampSkin, line: readonly SkinPoint[], closed: boolean,
   const points: SkinPoint[] = [];
   for (let i = 0; i < n; i++) {
     const s = line[i]!;
-    const [prev, next] = closed ? [line[(i + n - 1) % n]!, line[(i + 1) % n]!] : [line[Math.max(0, i - 1)]!, line[Math.min(n - 1, i + 1)]!];
+    const beside = closed ? [line[(i + n - 1) % n]!, line[(i + 1) % n]!] : [line[Math.max(0, i - 1)]!, line[Math.min(n - 1, i + 1)]!];
+    // At a shut line the rim ends square to its own panel's run, not turned toward the other panel's.
+    const [prev, next] = beside.map((other) => (other.lid === s.lid ? other : s)) as [SkinPoint, SkinPoint];
     const out = new THREE.Vector3().crossVectors(next.p.clone().sub(prev.p), s.n).normalize().multiplyScalar(sign);
     let last = s;
     for (const [o, up] of rows) {

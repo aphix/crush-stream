@@ -35,7 +35,8 @@ function dentBeside(car, end) {
   const skin = car.body.geometry.getAttribute("position").array;
   const rest = skin.slice();
   const seat = car.lamps.find((lamp) => lamp.kind === (end === "front" ? "head" : "tail") && lamp.side === 1).seat.position;
-  car.spawn(8, 12, 14);
+  // At rest: the car's group is not driven here, so a moving car's masses would leave it behind.
+  car.spawn(8, 12, 0);
   car.group.updateMatrixWorld(true);
   const hit = car.group.localToWorld(new THREE.Vector3(seat.x - BESIDE_LAMP, seat.y, seat.z));
   const inward = car.forward.clone().multiplyScalar(end === "front" ? -1 : 1);
