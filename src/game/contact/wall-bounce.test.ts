@@ -9,7 +9,7 @@ import { wreckCentre } from "../vehicle/car-air.ts";
 import { CAGE_STEP } from "../vehicle/car-cage.ts";
 import { cageLift } from "../vehicle/car-cage-rig.ts";
 import { JerseyBarrier } from "../scenes/engine-props.ts";
-import { outlineOf } from "./cage-outline.ts";
+import { OUTLINE_REACH, outlineOf } from "./cage-outline.ts";
 import { BARRIER_TOP } from "./sat.ts";
 
 // A light touch of a running car on a fixed face pushes it out and, where the face and the tyres hold it, back along the face the way it
@@ -269,8 +269,8 @@ describe("given a sedan driving at 10 m/s into a solid narrower than the gaps be
 
 /** A rolling car's lean (rad), roof toward -x: its roof's edge is its lead that way, over a metre up. */
 const ROLLED = 0.7;
-/** How far (m) the roof's edge stands past the block's near face, and the speed (m/s) the car moves at it. */
-const ROOF_OVER = 0.01;
+/** How far (m) the roof's edge stands past the block's near face (deeper than the strike's own margin), and the speed (m/s) the car moves at it. */
+const ROOF_OVER = OUTLINE_REACH + 0.01;
 const ROLL_SPEED = 2;
 const BLOCK_TOP = 0.55;
 
@@ -316,7 +316,7 @@ describe("given a sedan leaning 17 degrees, on either side and, one side crushed
     { name: "on its roof with one side crushed", roll: Math.PI, crushed: true },
   ];
   for (const { name, roll, crushed } of poses) {
-    it(`when the wall strikes it ${name} from the left and from the right, then the strike reads it as deep in the wall as its drawn body is`, () => {
+    it(`when the wall strikes it ${name} from the left and from the right, then the strike reads it as deep in the wall as its drawn body is, less the half lattice step an outline's node stands inside its edge`, () => {
       const car = makeCar();
       if (crushed) {
         runWall(30, 1, "side", { car });
@@ -327,10 +327,32 @@ describe("given a sedan leaning 17 degrees, on either side and, one side crushed
         const face = solidFace(makeBox(), nx, 0, 0, 0, 0, 0, 5, 3);
         const drawn = faceDepth(car, face);
         strikeCar(car, face, H, false);
-        expect(bodyHit.depth, `wall facing ${nx > 0 ? "+x" : "-x"}: the drawn body is ${drawn.toFixed(3)} m in, the strike reads ${bodyHit.depth.toFixed(3)} m`).toBeCloseTo(drawn, 9);
+        expect(bodyHit.depth, `wall facing ${nx > 0 ? "+x" : "-x"}: the drawn body is ${drawn.toFixed(3)} m in, the strike reads ${bodyHit.depth.toFixed(3)} m`).toBeCloseTo(drawn - OUTLINE_REACH, 9);
       }
     });
   }
+});
+
+/** How deep (m) the push-out leaves the drawn body in a face it rests on (`WALL_SKIN`), and the speeds (m/s) a car slides along the face at and still presses into it with. */
+const LEFT_IN = 0.015;
+const SLIDES_MPS = 20;
+const PRESSES_MPS = 1;
+
+describe("given a sedan leaning on a wall it slides along at 20 m/s, its drawn body as deep in it as the push-out leaves a resting one (1.5 cm)", () => {
+  it("when it still presses into the wall at 1 m/s, then the strike is no new hit: nothing touches, no crash starts and it keeps its speed", () => {
+    for (const roll of [0.3, -0.3]) {
+      const car = makeCar();
+      launch(car, 0, 0, 0, -PRESSES_MPS, SLIDES_MPS);
+      tip(car, 0, roll);
+      const at = LEFT_IN - faceDepth(car, solidFace(makeBox(), 1, 0, 0, 0, 0, 0, 5, 3));
+      const face = solidFace(makeBox(), 1, 0, at, 0, at, 0, 5, 3);
+      expect(faceDepth(car, face), "control: how deep the drawn body stands (m)").toBeCloseTo(LEFT_IN, 9);
+      strikeCar(car, face, H, true);
+      expect(bodyHit.touching, `roll ${roll}: the strike reads ${bodyHit.depth.toFixed(4)} m`).toBe(false);
+      expect(car.crashed, `roll ${roll}: a crash started`).toBe(false);
+      expect(car.velocity.z, `roll ${roll}: its speed along the wall`).toBe(SLIDES_MPS);
+    }
+  });
 });
 
 describe("given a sedan struck on its tail at bumper height on roads 0 m, 10 m and -2 m high", () => {

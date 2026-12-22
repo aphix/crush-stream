@@ -269,7 +269,9 @@ function cutAcross(car: DeformableCar, box: ContactBox, count: number, topY: num
  * How far the box's leading face (its +z end) has pushed into the car's body along its travel (m, ≤ 0 clear: the gap), the contact
  * point in `point`: the depth-weighted centre of the body's points across the face's span (the patch's pressure centre); before any
  * is in, the nearest ones'. The points are the cage's outline nodes, or, where the car leans (`leans`), the drawn body's under `topY`
- * (world, m): its vertices as `faceDepth` reads them and its edges cut at the span's ends.
+ * (world, m): its vertices as `faceDepth` reads them and its edges cut at the span's ends, `OUTLINE_REACH` in from them, as the nodes stand.
+ * The push-out leaves the drawn body `WALL_SKIN` (1.5 cm) in a face it rests on: read without that, a wreck sliding along a wall on its lean
+ * was a new hit every slice (a sedan swiping one at 30 m/s and 15 degrees kept 18.6 m/s along it, not 21).
  */
 function faceOverlap(car: DeformableCar, box: ContactBox, point: THREE.Vector3, topY: number): number {
   const fx = detSin(box.yaw);
@@ -278,13 +280,14 @@ function faceOverlap(car: DeformableCar, box: ContactBox, point: THREE.Vector3, 
   const rz = -fx;
   const p = car.group.position;
   const points = leans(car) ? cutAcross(car, box, cageAcross(car, box, topY), topY) : outlineAcross(car, box);
+  const front = leans(car) ? box.hz - OUTLINE_REACH : box.hz;
   let best = -Infinity;
   let w = 0;
   let latSum = 0;
   for (let n = 0; n < points; n++) {
     const along = across.along[n]!;
     if (along < -box.hz) continue;
-    const depth = box.hz - along;
+    const depth = front - along;
     if (depth > best) best = depth;
     if (depth > 0) {
       w += depth;
@@ -298,7 +301,7 @@ function faceOverlap(car: DeformableCar, box: ContactBox, point: THREE.Vector3, 
     let count = 0;
     for (let n = 0; n < points; n++) {
       const along = across.along[n]!;
-      if (along < -box.hz || box.hz - along < best - TIE_GAP) continue;
+      if (along < -box.hz || front - along < best - TIE_GAP) continue;
       latSum += across.side[n]!;
       count++;
     }
