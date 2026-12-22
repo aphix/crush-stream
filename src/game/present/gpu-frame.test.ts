@@ -4,6 +4,7 @@ import { element, stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { GpuFrame, PostChains, type FramePipeline, type PostKind } from "./gpu-frame.ts";
 import { PostFX } from "./engine-post.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
+import { NO_MOTION } from "../vehicle/seat-motion.ts";
 
 stubBrowser();
 
@@ -99,6 +100,17 @@ describe("given the WebGPU frame drawing a scene every frame", () => {
       frame.draw(scene, camera);
     }
     expect(`${built.length} ${built.map((b) => b.renders)} ${built.map((b) => b.disposed)}`, "built, drawn, let go").toBe("2 2,1 false,false");
+  });
+
+  it("when frames are drawn upscaled, native and upscaled, then each upscaled one has a number of its own, one more a frame, and the native one has none", () => {
+    const { maker } = countingMaker();
+    const frame = new GpuFrame(maker);
+    const numbers = [true, true, false, true].map((upscaled) => {
+      frame.setRender(upscaled, 0.5);
+      frame.draw(scene, camera);
+      return frame.motionFrame;
+    });
+    expect(numbers).toEqual([1, 2, NO_MOTION, 4]);
   });
 
   it("when the fraction is asked past either end, then it is held to 0.1 and to 1", () => {

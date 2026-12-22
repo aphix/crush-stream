@@ -1,7 +1,9 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, NodeMaterial } from "three/webgpu";
+import { vec3 } from "three/tsl";
+import { MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, NodeMaterial, TextureNode } from "three/webgpu";
 import { FRAME_HZ } from "../kernel/constants.ts";
+import { must } from "../kernel/must.test-util.ts";
 import "../kernel/rapier-node.test-util.ts";
 import { element, stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { NO_CAR_PICK } from "../match/look-data.ts";
@@ -11,16 +13,17 @@ import { applyScratch, PaintScratches, SCRATCH_NODE_PATCHES } from "../present/p
 import { scraped } from "../present/paint-scratch.test-util.ts";
 import { SPRAY_NODE_PATCH } from "../present/spray.ts";
 import { installNodePatches } from "../present/webgpu-boot.ts";
-import { buildShader, shaderRenderer } from "../present/wgsl-build.test-util.ts";
+import { valueOf } from "../present/node-graph.test-util.ts";
+import { buildShader, shaderRenderer, upscalerRenderer, writesTo } from "../present/wgsl-build.test-util.ts";
 import { fleetClass, fleetStyle } from "../scenes/fleet.ts";
 import { DETAIL_NODE_PATCH } from "./car-detail-map.ts";
 import { applyCarFinish, FINISH_NODE_PATCHES } from "./car-finish.ts";
-import { carLookOf } from "./car-look-stack.ts";
+import { carLookOf, type Rgb } from "./car-look-stack.ts";
 import { CAP_NODE_PATCH, FITTINGS_NODE_PATCH, GLASS_NODE_PATCH, glassMaterial, makeWheelMaterial, PRIMER_NODE_PATCH, trimMaterial, WHEEL_NODE_PATCH } from "./car-materials.ts";
 import { DeformableCar } from "./car.ts";
 import { FULL_POOL, LampLights } from "./lamp-lights.ts";
-import { type NodePatch } from "./material-seam.ts";
-import { SEAT_NODE_PATCH, SeatDraw } from "./seat-draw.ts";
+import { applyNodePatches, type NodePatch } from "./material-seam.ts";
+import { SEAT_NODE_PATCH, SEAT_TEXTURE_WIDTH, SeatDraw } from "./seat-draw.ts";
 import { paint as testPaint } from "./test-support.ts";
 import { assignClass } from "./vehicle-classes.ts";
 
@@ -130,6 +133,62 @@ describe("given the car's wheel, fittings, glass and seat-drawn materials", () =
   it("when WebGPU builds a seat draw's node material, then each vertex is placed by its seat's matrix and its normal turned with it", () => {
     const { layers } = layersOf(SEAT_NODE_PATCH, seats.mesh.material as THREE.Material);
     expect([layers.positions, layers.normalLocals, layers.mapColours], "position, normal, tint").toEqual([1, 1, 1]);
+  });
+});
+
+describe("given the seat draw in the upscaler's scene pass", () => {
+  const POINT = [0.3, -0.4, 0.5] as const;
+
+  function tinted(): { draw: SeatDraw; material: THREE.Material; node: MeshPhysicalNodeMaterial } {
+    const draw = new SeatDraw([new THREE.BoxGeometry(1, 1, 1)], trimMaterial(0xffffff, "satin"), 4, "tint");
+    const material = draw.mesh.material as THREE.Material;
+    const node = new MeshPhysicalNodeMaterial();
+    applyNodePatches(material, node);
+    return { draw, material, node };
+  }
+
+  /** Where the graph `layer` puts `POINT` of the seat in row `row`. */
+  function placedBy(layer: (point: Rgb) => Rgb, row: number): THREE.Vector3 {
+    const value = valueOf(layer(vec3(...POINT)), (node, read) => {
+      // The seat's row: the one attribute the graph reads, through a call the builder resolves.
+      if (node.type === "Node") return row;
+      if (!(node instanceof TextureNode)) return undefined;
+      const [x, y] = read(node.uvNode!) as readonly number[];
+      const at = (Math.trunc(y!) * SEAT_TEXTURE_WIDTH + x!) * 4;
+      must(node.value instanceof THREE.DataTexture && node.value.image.data instanceof Float32Array, "a seat texture of floats");
+      return Array.from(node.value.image.data.subarray(at, at + 4));
+    });
+    return new THREE.Vector3().fromArray(value as readonly number[]);
+  }
+
+  it("when the second of two seats turned and moved since the frame before, then the graph puts its vertices where that frame drew them, and the still seat's where they are", () => {
+    const { draw, node } = tinted();
+    const [still, moving] = [new THREE.Matrix4().makeTranslation(-2, 1, 0), new THREE.Matrix4().makeTranslation(5, 1, 2)];
+    const before = moving.clone();
+    for (const frame of [1, 2]) {
+      if (frame === 2) moving.makeRotationY(0.3).setPosition(6, 1, 4);
+      draw.begin(frame);
+      for (const matrix of [still, moving]) draw.put(0, matrix, new THREE.Color());
+      draw.end();
+    }
+    const { positions, lastPositions } = carLookOf(node);
+    const off = (layer: (point: Rgb) => Rgb, row: number, matrix: THREE.Matrix4): number => placedBy(layer, row).distanceTo(new THREE.Vector3(...POINT).applyMatrix4(matrix));
+    expect(off(positions[0]!.apply, 1, moving), "the moved seat now (m off)").toBeLessThan(1e-5);
+    expect(off(lastPositions[0]!.apply, 1, before), "the moved seat last frame (m off)").toBeLessThan(1e-5);
+    expect(off(lastPositions[0]!.apply, 0, still), "the still seat last frame (m off)").toBeLessThan(1e-5);
+  });
+
+  it("when the scene pass is built native and then for the upscaler, then only the upscaler's reads last frame's seats", () => {
+    const { draw, material, node } = tinted();
+    buildShader(shaderRenderer(element()), draw.mesh, node);
+    expect(draw["motion"], "last frame's rows after the native build").toBeNull();
+    const upscaled = new MeshPhysicalNodeMaterial();
+    applyNodePatches(material, upscaled);
+    const { vertex } = buildShader(upscalerRenderer(), draw.mesh, upscaled);
+    expect(draw["motion"], "last frame's rows after the upscaler's").not.toBeNull();
+    const before = writesTo(vertex, "positionPrevious");
+    expect(before, "written at rest, then placed").toHaveLength(2);
+    expect(before[1], "placed by its own matrix").not.toBe("varyings.positionLocal");
   });
 });
 

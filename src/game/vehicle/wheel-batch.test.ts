@@ -6,7 +6,7 @@ import { DETAIL_LEVELS } from "../present/car-detail.ts";
 import { WorldStage } from "../present/engine-world.ts";
 import { provideNodePatches } from "../present/node-patches.ts";
 import { installNodePatches } from "../present/webgpu-boot.ts";
-import { buildShader, shaderRenderer } from "../present/wgsl-build.test-util.ts";
+import { buildShader, shaderRenderer, upscalerRenderer, writesTo } from "../present/wgsl-build.test-util.ts";
 import { makeWheelGeometry, RUBBER, treadNormalMap, WHEEL_DESIGNS, type WheelDesign } from "./car-materials.ts";
 import { DeformableCar } from "./car.ts";
 import { assertSameNumbers, paint, stageBatch } from "./test-support.ts";
@@ -333,6 +333,31 @@ describe("given the wheel draws built as node materials for WebGPU", () => {
       const node = renderer.library.fromMaterial(mesh.material);
       must(node instanceof NodeMaterial, "a node material");
       expect(buildShader(renderer, mesh, node).buffers, `vertex buffers of a wheel draw of ${mesh.geometry.getAttribute("position").count} vertices`).toBeLessThanOrEqual(VERTEX_BUFFER_LIMIT);
+    }
+  });
+});
+
+describe("given a parked car's wheels drawn for the WebGPU upscaler", () => {
+  test("when each full and far wheel draw is built, then last frame's vertex is this frame's with the tyre's foot flattened, taken before each frame's own matrix moves it, and a second sync leaves the matrices as they were: no motion", () => {
+    provideNodePatches();
+    const renderer = upscalerRenderer();
+    installNodePatches(renderer.library);
+    const { batch, car, draw } = stage();
+    const cars = [car(10)];
+    draw(cars);
+    const matrices = nearOf(batch, "sedan").instanceMatrix.array.slice();
+    draw(cars);
+    assertSameNumbers(nearOf(batch, "sedan").instanceMatrix.array, matrices, "the wheels' matrices", 0);
+    for (const mesh of batch.meshes.slice(0, -1)) {
+      must(!Array.isArray(mesh.material), "one material");
+      const node = renderer.library.fromMaterial(mesh.material);
+      must(node instanceof NodeMaterial, "a node material");
+      const { vertex } = buildShader(renderer, mesh, node);
+      const [now, before] = [writesTo(vertex, "positionLocal"), writesTo(vertex, "positionPrevious")];
+      expect([now.length, before.length], "each at rest, flattened, then stood by its matrix").toEqual([3, 3]);
+      expect(now[1], "control: the foot is flattened").not.toBe(now[0]);
+      expect(before[1], "last frame's foot").toBe("varyings.positionLocal");
+      expect(vertex.indexOf(`positionPrevious = ${before[1]!};`), "taken before the matrix").toBeLessThan(vertex.indexOf(`positionLocal = ${now[2]!};`));
     }
   });
 });

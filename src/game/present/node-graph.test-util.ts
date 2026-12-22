@@ -22,6 +22,7 @@ const OPERATORS: Readonly<Record<string, (a: number, b: number) => number | bool
   "-": (a, b) => a - b,
   "*": (a, b) => a * b,
   "/": (a, b) => a / b,
+  "%": (a, b) => a % b,
   "==": (a, b) => a === b,
   "!=": (a, b) => a !== b,
   "<": (a, b) => a < b,
