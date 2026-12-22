@@ -4,11 +4,11 @@ import { HeldRound } from "./held-round.ts";
 import { skinKernel, type SkinKernel } from "../deform/skin-kernel.ts";
 import type { SagSkin } from "../deform/tyre-sag-kernel.ts";
 import { hypot2, hypot3 } from "../kernel/physics-core.js";
-import { restEdges, type RestEdges } from "./car-tyre-skin-edges.ts";
+import { skinShape, type RestEdges, type SkinNeighbours, type SkinShape } from "./car-tyre-skin-edges.ts";
 import type { CarFrame } from "./car-rig.ts";
 import type { PartSeat } from "./part-geometry.ts";
-import { INNER_PANEL, PRIMER_ATTRIBUTE, WELL_PANEL } from "./constants.ts";
-import { admitCarried, capAtRest, carryLift, clearOver, DIRTY_WORD, findCaps, FALL, HELD_ELEMENTS, newCarried, onGrid, poseWithin, REACH, type Carried } from "./tyre-carried.ts";
+import { PartSamples, topSamples } from "./part-samples.ts";
+import { admitCarried, capAtRest, carryLift, clearOver, findCaps, FALL, HELD_ELEMENTS, newCarried, onGrid, poseWithin, REACH, type Carried } from "./tyre-carried.ts";
 
 /** How far (m) a held skin point stands over the tyre: the triangles between held points sag under their chords (edges up to 25 cm over a tyre). */
 const TYRE_GAP = 0.05;
@@ -53,12 +53,9 @@ const SEAT_STEP = 0.01;
 const TRIS_START = 4096;
 /** How far (m) the skin stands over a part under it (`liftOverParts`): the 5 mm the drawn skin keeps over a tyre. */
 const PART_CLEAR = 0.005;
-/** A part's top is read at its highest vertex in each plan cell this wide (m): a skin over the part clears every vertex of the cell to within its tilt over 5 cm. */
-const TOP_CELL = 0.05;
-/** Per part geometry, its top samples in its own frame (`topSamples`). */
-const topsOf = new WeakMap<THREE.BufferGeometry, Float32Array>();
-/** The samples of the parts under the skin in the mesh's frame (x, y + `PART_CLEAR`, z), and the parts' poses read this hold (16 elements a part), grown as needed. */
-const _part = { samples: new Float64Array(0), skin: new Float64Array(0), corner: new Int32Array(0), poses: new Float64Array(0) };
+/** The samples of the parts under the skin in the mesh's frame (x, y + `PART_CLEAR`, z), and the parts' poses read this hold (16 elements a part, grown as needed). */
+const _samples = new PartSamples();
+const _part = { poses: new Float64Array(0) };
 const _seat = new THREE.Matrix4();
 const _top = new THREE.Vector3();
 const NO_PARTS: readonly PartSeat[] = [];
@@ -115,28 +112,6 @@ export function spreadSagLift(by: number, cl: ArrayLike<number>, cs: ArrayLike<n
   for (let m = 0; m < 3; m++) carried += cl[m]! * cs[m]! * cc[m]!;
   const past = sagLift(short, carried) * carried;
   for (let m = 0; m < 3; m++) if (cl[m]! > 0) cu[m] = cu[m]! + past * cs[m]! * cc[m]!;
-}
-
-/** `geometry`'s highest vertex (own frame, x y z each) in each `TOP_CELL` plan cell: what a skin over it must clear. */
-function topSamples(geometry: THREE.BufferGeometry): Float32Array {
-  const known = topsOf.get(geometry);
-  if (known) return known;
-  const pos = geometry.getAttribute("position");
-  const best = new Map<string, number>();
-  for (let i = 0; i < pos.count; i++) {
-    const key = `${Math.floor(pos.getX(i) / TOP_CELL)},${Math.floor(pos.getZ(i) / TOP_CELL)}`;
-    const at = best.get(key);
-    if (at === undefined || pos.getY(i) > pos.getY(at)) best.set(key, i);
-  }
-  const out = new Float32Array(best.size * 3);
-  let n = 0;
-  for (const i of best.values()) {
-    out[n++] = pos.getX(i);
-    out[n++] = pos.getY(i);
-    out[n++] = pos.getZ(i);
-  }
-  topsOf.set(geometry, out);
-  return out;
 }
 
 const _mesh = new THREE.Matrix4();
@@ -226,53 +201,6 @@ function sagFloor(pos: Float32Array, a: number, b: number, c: number, ya: number
   return clear + Math.min(toA, toB, toC);
 }
 
-/** Each welded point's neighbours over every edge of the mesh (CSR, `start`/`to`), and `rep`, a vertex standing for each point. */
-type SkinNeighbours = { start: Int32Array; to: Int32Array; rep: Int32Array };
-
-function skinNeighbours(weld: Int32Array, points: number, index: THREE.BufferAttribute | null): SkinNeighbours {
-  const rep = new Int32Array(points).fill(-1);
-  for (let v = 0; v < weld.length; v++) if (rep[weld[v]!]! < 0) rep[weld[v]!] = v;
-  const corners = index ? index.count : weld.length;
-  const corner = (k: number): number => weld[index ? index.getX(k) : k]!;
-  const raw = new Int32Array(points + 1);
-  for (let t = 0; t + 2 < corners; t += 3) {
-    for (let k = 0; k < 3; k++) {
-      const a = corner(t + k);
-      const b = corner(t + ((k + 1) % 3));
-      if (a === b) continue;
-      raw[a + 1]!++;
-      raw[b + 1]!++;
-    }
-  }
-  for (let p = 0; p < points; p++) raw[p + 1] = raw[p + 1]! + raw[p]!;
-  const filled = raw.slice(0, points);
-  const all = new Int32Array(raw[points]!);
-  for (let t = 0; t + 2 < corners; t += 3) {
-    for (let k = 0; k < 3; k++) {
-      const a = corner(t + k);
-      const b = corner(t + ((k + 1) % 3));
-      if (a === b) continue;
-      all[filled[a]!++] = b;
-      all[filled[b]!++] = a;
-    }
-  }
-  // An edge shared by two triangles was listed twice: keep each neighbour once per point.
-  const start = new Int32Array(points + 1);
-  const seen = new Int32Array(points).fill(-1);
-  let n = 0;
-  for (let p = 0; p < points; p++) {
-    for (let e = raw[p]!; e < raw[p + 1]!; e++) {
-      const q = all[e]!;
-      if (seen[q] === p) continue;
-      seen[q] = p;
-      all[n++] = q;
-    }
-    start[p + 1] = n;
-  }
-  const to = all.slice(0, n);
-  return { start, to, rep };
-}
-
 /**
  * A crushed hood or fender drawn over a standing tyre is held on it: every skin point that rests over the tyre's upper surface stands at least `TYRE_GAP` over it
  * (its rest clearance if less: the uncrushed skin never moves), and lifts the skin resting above it with it (`ROW_KEEP`), so the skin keeps the order it rested in.
@@ -282,6 +210,8 @@ export class TyreSkin {
   private readonly frame: CarFrame;
   private readonly mesh: THREE.Mesh;
   private readonly rest: Float32Array;
+  /** The mesh at rest, and the room a hold works in: every car of the style's (`skinShape`). What a hold leaves for the next is this car's own below. */
+  private readonly shape: SkinShape;
   private readonly edges: RestEdges;
   private readonly neighbours: SkinNeighbours;
   /** `levelLift`'s worklist (a ring: a point is queued once at a time) and whether each point is in it. */
@@ -304,8 +234,6 @@ export class TyreSkin {
   private readonly overAtN = new Int32Array(4);
   private readonly overTrisN = new Int32Array(4);
   private readonly sagFirstN = new Int32Array(4);
-  /** The welded points `firstCorners` has seen: cleared and reused. */
-  private seenPoints: Uint8Array | null = null;
   /** Per vertex, bit w: it rests over wheel w's tyre (`over[w]` is not NaN). */
   private readonly liftable: Uint8Array;
   /** Per wheel, the corners (vertex ids, three a triangle) of the triangles with a point resting over its tyre, in the first `overTrisN` entries. */
@@ -380,34 +308,32 @@ export class TyreSkin {
   constructor(frame: CarFrame, mesh: THREE.Mesh, rest: Float32Array, pushSide: boolean) {
     this.pushSide = pushSide;
     this.sagTop = Float64Array.of(pushSide ? ENDS_ZONE - END_BLEND : SAG_TOP_AHEAD - SAG_EDGE_FADE, pushSide ? ENDS_ZONE : SAG_TOP_AHEAD);
-    this.sagFree = new Uint8Array(rest.length / 3);
-    const tone = mesh.geometry.getAttribute(PRIMER_ATTRIBUTE);
-    // A tone nearer the liner's than the bay panel's: the bay's arch edges blend from one to the other.
-    if (tone) for (let v = 0; v < this.sagFree.length; v++) this.sagFree[v] = tone.getX(v) >= (INNER_PANEL + WELL_PANEL) / 2 ? 1 : 0;
     this.frame = frame;
     this.mesh = mesh;
     this.rest = rest;
-    this.edges = restEdges(rest, mesh.geometry.index);
-    const points = this.edges.start.length - 1;
-    this.neighbours = skinNeighbours(this.edges.weld, points, mesh.geometry.index);
-    this.levelQueue = new Int32Array(points);
-    this.levelQueued = new Uint8Array(points);
-    this.lift = new Float32Array(points);
-    this.push = new Float32Array(points);
-    this.bump = new Float32Array(points);
-    this.partFloor = new Float32Array(points);
-    this.ownLift = new Float32Array(points);
-    const dirtyBytes = new ArrayBuffer(Math.ceil(points / DIRTY_WORD) * DIRTY_WORD);
-    this.dirty = new Uint8Array(dirtyBytes);
-    this.dirtyWords = new Uint32Array(dirtyBytes);
-    this.pushDir = new Float32Array(points * 3);
+    const shape = skinShape(rest, mesh.geometry);
+    const { room } = shape;
+    this.shape = shape;
+    this.sagFree = shape.liner;
+    this.edges = shape.edges;
+    this.neighbours = shape.neighbours;
+    this.levelQueue = room.queue;
+    this.levelQueued = room.queued;
+    this.lift = room.lift;
+    this.push = room.push;
+    this.pushDir = room.pushDir;
+    this.bump = room.bump;
+    this.ownLift = room.ownLift;
+    this.dirty = room.dirty;
+    this.dirtyWords = room.dirtyWords;
+    this.partFloor = new Float32Array(this.lift.length);
     this.written = new Float32Array(rest.length);
     this.liftable = new Uint8Array(rest.length / 3);
     this.lifted = new Int32Array(rest.length / 3);
     this.liftedBefore = new Int32Array(rest.length / 3);
     this.near = new Int32Array((2 * rest.length) / 3);
     this.sagSkin = { serial: 0, weld: this.edges.weld, liftable: this.liftable, sagFree: this.sagFree, rest, lift: this.lift, dirty: this.dirty, overTris: this.overTris, overTrisN: this.overTrisN, sagRead: this.sagRead, heldAt: this.heldAt, restHub: this.restHub, restScale: this.overFor, sagTop: this.sagTop, fade: this.fade };
-    this.carried = newCarried(rest.length / 3, points, { written: this.written, rest, liftable: this.liftable, over: this.over, wheelNow: this.wheelNow, heldAt: this.heldAt, ownLift: this.ownLift, lift: this.lift, rep: this.neighbours.rep, push: this.push, pushDir: this.pushDir, dirty: this.dirty, dirtyWords: this.dirtyWords, start: this.edges.start, to: this.edges.to, drop: this.edges.drop });
+    this.carried = newCarried(rest.length / 3, { downStart: shape.downStart, downTo: shape.downTo, scratch: room.scratch, cap: room.cap, touched: room.touched, mark: room.mark, written: this.written, rest, liftable: this.liftable, over: this.over, wheelNow: this.wheelNow, heldAt: this.heldAt, ownLift: this.ownLift, lift: this.lift, rep: this.neighbours.rep, push: this.push, pushDir: this.pushDir, dirty: this.dirty, dirtyWords: this.dirtyWords, start: this.edges.start, to: this.edges.to, drop: this.edges.drop });
   }
 
   /** The skin as last written, before this hold lifted any of it; null until a hold has read one. */
@@ -455,9 +381,6 @@ export class TyreSkin {
       if (!found) {
         this.mesh.updateMatrix();
         _mesh.makeTranslation(0, this.mesh.parent === group ? 0 : lift, 0).multiply(this.mesh.matrix).invert();
-        _a[0] = 1;
-        _a[1] = 0;
-        _a[2] = 0;
       }
       found = true;
       const hub = this.frame.wheels[w]!;
@@ -468,20 +391,33 @@ export class TyreSkin {
       const over = (this.over[w] ??= new Float32Array(this.rest.length / 3));
       const resting = (this.overAt[w] ??= new Int32Array(over.length));
       this.carried.at[w] ??= new Int32Array(over.length);
+      const r = this.frame.rig.tyre.r * scale;
+      const halfW = this.frame.rig.tyre.halfW * scale;
+      const hx = _h[0]!;
+      const hy = _h[1]!;
+      const hz = _h[2]!;
+      // The tyre's arch lies under its tangent at 45 degrees: a point this far up and along the road, summed, stands past `REACH` of it.
+      const past = REACH + Math.SQRT2 * r + REST_SLACK;
       let restingN = 0;
       for (let i = 0; i < this.rest.length; i += 3) {
-        const c = clearOver(this.frame.rig.tyre, this.rest, i, _h, _a, scale, 0);
-        const restsOver = c >= -REST_SLACK && c < REACH;
-        over[i / 3] = restsOver ? c : NaN;
+        over[i / 3] = NaN;
         this.liftable[i / 3]! &= ~(1 << w);
         this.carried.restInside[i / 3]! &= ~(1 << w);
-        if (restsOver) {
+        const up = this.rest[i + 1]! - hy;
+        const ahead = Math.abs(this.rest[i + 2]! - hz);
+        // Left here, not given `REACH` as its clearance: a value that is either an imported constant or a computed double is boxed, a point at a time.
+        if (up + ahead > past) continue;
+        // `clearOver` for a wheel at rest, whose axle is the x axis, written out: a call the search makes for few of its points is not inlined, and boxes its result.
+        const c = up - (Math.sqrt(Math.max(0, r * r - ahead * ahead)) - FALL * (Math.max(0, ahead - r) + Math.max(0, Math.abs(this.rest[i]! - hx) - halfW)));
+        if (c < -REST_SLACK) this.carried.restInside[i / 3]! |= 1 << w;
+        else if (c < REACH) {
+          over[i / 3] = c;
           this.liftable[i / 3]! |= 1 << w;
           resting[restingN++] = i / 3;
-        } else if (c < -REST_SLACK) this.carried.restInside[i / 3]! |= 1 << w;
+        }
       }
       this.overAtN[w] = restingN;
-      this.trianglesOver(w, over);
+      this.trianglesOver(w);
       this.restHub.set(_h, w * 3);
       this.sagRead[w]!.fill(0, 0, this.overTrisN[w]!);
       this.firstCorners(w);
@@ -499,31 +435,38 @@ export class TyreSkin {
     let restingN = 0;
     for (let v = 0; v < over.length; v++) if (!Number.isNaN(over[v]!)) resting[restingN++] = v;
     this.overAtN[w] = restingN;
-    this.trianglesOver(w, over);
+    this.trianglesOver(w);
     this.sagRead[w]!.fill(0, 0, this.overTrisN[w]!);
     this.firstCorners(w);
   }
 
-  /** Wheel `w`'s `overTris`: the corners of the mesh's triangles that have a point in `over` (not NaN), written in place (the buffer grows only past what it held, so a search allocates nothing once warm), and their `sagRead` grown with it. */
-  private trianglesOver(w: number, over: Float32Array): void {
-    const index = this.mesh.geometry.index;
-    const corners = index ? index.count : over.length;
+  /** Wheel `w`'s `overTris`: the corners of the mesh's triangles that have a point in its `overAt`, in the mesh's order, written in place (the buffer grows only past what it held, so a search allocates nothing once warm), and their `sagRead` grown with it. */
+  private trianglesOver(w: number): void {
+    const { corners, incidence, room } = this.shape;
+    const marked = room.triangleMark;
+    const resting = this.overAt[w]!;
+    let first = marked.length;
+    let last = -1;
+    for (let i = 0; i < this.overAtN[w]!; i++) {
+      for (let j = incidence.start[resting[i]!]!; j < incidence.start[resting[i]! + 1]!; j++) {
+        const t = (incidence.tris[j]! / 3) | 0;
+        marked[t] = 1;
+        first = Math.min(first, t);
+        last = Math.max(last, t);
+      }
+    }
     let tris = (this.overTris[w] ??= new Int32Array(TRIS_START));
     let n = 0;
-    for (let t = 0; t + 2 < corners; t += 3) {
-      const a = index ? index.getX(t) : t;
-      const b = index ? index.getX(t + 1) : t + 1;
-      const c = index ? index.getX(t + 2) : t + 2;
-      if (Number.isNaN(over[a]!) && Number.isNaN(over[b]!) && Number.isNaN(over[c]!)) continue;
+    for (let t = first; t <= last; t++) {
+      if (marked[t] === 0) continue;
+      marked[t] = 0;
       if (n + 3 > tris.length) {
         const grown = new Int32Array(tris.length * 2);
         grown.set(tris);
         tris = grown;
         this.overTris[w] = tris;
       }
-      tris[n++] = a;
-      tris[n++] = b;
-      tris[n++] = c;
+      for (let k = 0; k < 3; k++) tris[n++] = corners[t * 3 + k]!;
     }
     this.overTrisN[w] = n;
     if ((this.sagRead[w]?.length ?? 0) < tris.length) this.sagRead[w] = new Float32Array(tris.length);
@@ -533,7 +476,7 @@ export class TyreSkin {
   private firstCorners(w: number): void {
     const tris = this.overTris[w]!;
     const { weld } = this.edges;
-    const seen = (this.seenPoints ??= new Uint8Array(this.lift.length));
+    const { seen } = this.shape.room;
     const firsts = (this.sagFirst[w] ??= new Int32Array(this.lift.length));
     seen.fill(0);
     let count = 0;
@@ -826,30 +769,23 @@ export class TyreSkin {
     this.partFloor.set(this.lift);
   }
 
-  /** Fills `_part.samples` with the top samples (`topSamples`) of the shown parts of `under` at their poses as read (`partPoseAt`), each raised by `PART_CLEAR`; returns their count. */
+  /** Fills `_samples` with the top samples (`topSamples`) of the shown parts of `under` at their poses as read (`partPoseAt`), each raised by `PART_CLEAR`; returns their count. */
   private partSamples(under: readonly PartSeat[]): number {
     let n = 0;
     let shown = 0;
     for (const seat of under) {
       if (seat.showIf && !seat.showIf()) continue;
       const top = topSamples(seat.drawn);
-      if (_part.samples.length < (n + top.length / 3) * 3) {
-        const grown = new Float64Array(2 * (_part.samples.length + top.length));
-        grown.set(_part.samples);
-        _part.samples = grown;
-      }
+      _samples.reserve(n + top.length / 3);
       _seat.fromArray(this.partPoseAt, 16 * shown++);
       for (let i = 0; i < top.length; i += 3, n++) {
         _top.set(top[i]!, top[i + 1]!, top[i + 2]!).applyMatrix4(_seat);
-        _part.samples[n * 3] = _top.x;
-        _part.samples[n * 3 + 1] = _top.y + PART_CLEAR;
-        _part.samples[n * 3 + 2] = _top.z;
+        _samples.at[n * 3] = _top.x;
+        _samples.at[n * 3 + 1] = _top.y + PART_CLEAR;
+        _samples.at[n * 3 + 2] = _top.z;
       }
     }
-    if (_part.skin.length < n) {
-      _part.skin = new Float64Array(_part.samples.length / 3);
-      _part.corner = new Int32Array(_part.samples.length / 3);
-    }
+    _samples.sort(n);
     return n;
   }
 
@@ -858,15 +794,16 @@ export class TyreSkin {
    * triangle over it, and where that triangle's plane stands under the sample, its three corners are lifted by the shortfall. True when any is.
    */
   private liftOverParts(pos: Float32Array, count: number): boolean {
-    this.readPartSkin(pos, count);
     const { weld } = this.edges;
+    const { corners } = this.shape;
+    _samples.read(corners, pos, weld, this.lift);
     let raised = false;
     for (let n = 0; n < count; n++) {
-      const t = _part.corner[n]!;
-      const short = _part.samples[n * 3 + 1]! - _part.skin[n]!;
+      const t = _samples.corner[n]!;
+      const short = _samples.at[n * 3 + 1]! - _samples.skin[n]!;
       if (t < 0 || short <= 0) continue;
       for (let corner = 0; corner < 3; corner++) {
-        const p = weld[this.corner(t + corner)]!;
+        const p = weld[corners[t + corner]!]!;
         if (short > this.bump[p]!) this.bump[p] = short;
       }
       raised = true;
@@ -878,50 +815,6 @@ export class TyreSkin {
       this.bump[p] = 0;
     }
     return true;
-  }
-
-  /** Vertex id of triangle corner `k` of the mesh. */
-  private corner(k: number): number {
-    const index = this.mesh.geometry.index;
-    return index ? index.getX(k) : k;
-  }
-
-  /** Per part sample, the height (`_part.skin`) of the highest up-facing triangle of the skin (lifts included) over it in plan and that triangle's first corner (`_part.corner`, -1: none). */
-  private readPartSkin(pos: Float32Array, count: number): void {
-    _part.skin.fill(-Infinity, 0, count);
-    _part.corner.fill(-1, 0, count);
-    const index = this.mesh.geometry.index;
-    const corners = index ? index.count : pos.length / 3;
-    const { weld } = this.edges;
-    for (let t = 0; t + 2 < corners; t += 3) {
-      const va = this.corner(t);
-      const vb = this.corner(t + 1);
-      const vc = this.corner(t + 2);
-      const a = va * 3;
-      const b = vb * 3;
-      const c = vc * 3;
-      if ((pos[b + 2]! - pos[a + 2]!) * (pos[c]! - pos[a]!) - (pos[b]! - pos[a]!) * (pos[c + 2]! - pos[a + 2]!) <= 0) continue;
-      const den = (pos[b + 2]! - pos[c + 2]!) * (pos[a]! - pos[c]!) + (pos[c]! - pos[b]!) * (pos[a + 2]! - pos[c + 2]!);
-      const xLow = Math.min(pos[a]!, pos[b]!, pos[c]!);
-      const xHigh = Math.max(pos[a]!, pos[b]!, pos[c]!);
-      const zLow = Math.min(pos[a + 2]!, pos[b + 2]!, pos[c + 2]!);
-      const zHigh = Math.max(pos[a + 2]!, pos[b + 2]!, pos[c + 2]!);
-      const ya = pos[a + 1]! + this.lift[weld[va]!]!;
-      const yb = pos[b + 1]! + this.lift[weld[vb]!]!;
-      const yc = pos[c + 1]! + this.lift[weld[vc]!]!;
-      for (let n = 0; n < count; n++) {
-        const x = _part.samples[n * 3]!;
-        const z = _part.samples[n * 3 + 2]!;
-        if (x < xLow || x > xHigh || z < zLow || z > zHigh) continue;
-        const l1 = ((pos[b + 2]! - pos[c + 2]!) * (x - pos[c]!) + (pos[c]! - pos[b]!) * (z - pos[c + 2]!)) / den;
-        const l2 = ((pos[c + 2]! - pos[a + 2]!) * (x - pos[c]!) + (pos[a]! - pos[c]!) * (z - pos[c + 2]!)) / den;
-        if (l1 < 0 || l2 < 0 || l1 + l2 > 1) continue;
-        const y = l1 * ya + l2 * yb + (1 - l1 - l2) * yc;
-        if (y <= _part.skin[n]!) continue;
-        _part.skin[n] = y;
-        _part.corner[n] = t;
-      }
-    }
   }
 
   /**

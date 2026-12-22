@@ -43,10 +43,9 @@ function assertSameGeometry(actual: THREE.BufferGeometry, expected: THREE.Buffer
   assertSameDigest(actual.userData, expected.userData, `${label}: userData`);
 }
 
-/** Writes over everything a car may write on its geometry, and what a careless one could reach: arrays, index, groups, bounds and every nested `userData` value. */
+/** Writes over everything a car may write on its geometry, and what a careless one could reach: attributes, groups, bounds and every nested `userData` value. The index array is the style's, which nothing writes. */
 function scribbleOver(geometry: THREE.BufferGeometry): void {
   for (const attribute of Object.values(geometry.attributes)) bytesOf(attribute.array).fill(0xff);
-  if (geometry.index !== null) bytesOf(geometry.index.array).fill(0);
   geometry.addGroup(0, 1, 7);
   geometry.setDrawRange(5, 5);
   geometry.boundingBox?.makeEmpty();
@@ -80,6 +79,7 @@ describe("given a style's geometry built once and copied for each car", () => {
       const writer = ownGeometry(style, testCase.product);
       const reader = ownGeometry(style, testCase.product);
       expect(writer.getAttribute("position").array, "the two cars share no position array").not.toBe(reader.getAttribute("position").array);
+      expect(writer.index?.array, "they share the style's index array, by which its rest tables are kept").toBe(reader.index?.array);
       scribbleOver(writer);
       assertSameGeometry(reader, fresh, `${testCase.styleId} ${testCase.product} beside a scribbled copy`);
       assertSameGeometry(ownGeometry(style, testCase.product), fresh, `${testCase.styleId} ${testCase.product} taken after a scribbled copy`);

@@ -773,6 +773,30 @@ describe(`given a hatchback crushed against a wall at ${KERNEL_ROW_KPH} km/h, it
     expect(seen.apart, `and the control moved the skin ${(seen.apart * 1000).toFixed(1)} mm: the row can fail`).toBeGreaterThan(0);
   });
 
+  it("when another car of its style is held between two holds of its bonnet, then the second hold draws it as if the other had not been: the room they share carries nothing over", () => {
+    const { car } = fixture;
+    const crushed = fixture.meshes[1]!;
+    const lift = CLASSES[carClass(car)].lift;
+    const other = buildCar("hatchback", "hatch");
+    const otherSkin = new TyreSkin(other.frame, other["hood"], other["hoodRest"], false);
+    const positions = crushed.mesh.geometry.getAttribute("position");
+    const heldTwice = (between: () => void): Float32Array => {
+      const skin = new TyreSkin(car.frame, crushed.mesh, crushed.rest, crushed.pushSide);
+      positions.array.set(crushed.written);
+      skin.hold(car.group, car.wheels, 0, lift, true, crushed.under);
+      expect(skin["partFloor"].some((floor) => floor > 0), "fixture: the parts under the bonnet lift it").toBe(true);
+      between();
+      skin.hold(car.group, car.wheels, 0, lift + RELIFT_M, false, crushed.under);
+      return Float32Array.from(positions.array);
+    };
+    const alone = heldTwice(() => {});
+    const shared = heldTwice(() => {
+      otherSkin.hold(other.group, other.wheels, 0, lift, true);
+      expect(otherSkin["edges"], "control: the two bonnets share their style's tables").toBe(new TyreSkin(car.frame, crushed.mesh, crushed.rest, crushed.pushSide)["edges"]);
+    });
+    assertSameNumbers(shared, alone, "the bonnet held with another car between");
+  });
+
   it("when its bonnet is held again after the parts under it moved under half a millimetre, then it is drawn as a bonnet held once over the parts where they stand", () => {
     const { car } = fixture;
     const crushed = fixture.meshes[1]!;
@@ -1109,7 +1133,8 @@ describe("given a sedan's skin with one point lifted 0.2 m over a tyre and a NaN
     const car = buildCar("sedan", "sedan");
     const skin = new TyreSkin(car.frame, car["body"] as THREE.Mesh, car.deform.restSkin, true);
     const { start, to, rep } = skin["neighbours"];
-    const lift = skin["lift"];
+    // The lifts are the style's room: whatever hold came before left its own there.
+    const lift = skin["lift"].fill(0);
     // A pass that never ends must fail here, not hang: every point it takes up reads `start`.
     let reads = 0;
     const counted = new Proxy(start, {

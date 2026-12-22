@@ -1,15 +1,16 @@
 import * as THREE from "three";
 import type { DeformableCar } from "../vehicle/car.ts";
-import { ensureRestFrame, REST_FRAME_ATTRIBUTES, REST_NORMAL, REST_POSITION } from "../vehicle/car-detail-map.ts";
+import { ensureRestFrame, REST_FRAME_ATTRIBUTES } from "../vehicle/car-detail-map.ts";
 import { asFinishOf, finishOn, perturbedNormalGlsl } from "../vehicle/car-finish.ts";
 import { FACE_BITS, FACE_MASK, FACE_METRES, FACE_WIDTH, SCRAPE_MAX, SEVERITY, STROKE_BYTES, U0, U1, V0, V1, WIDTH_STEP } from "../vehicle/paint-scrapes.ts";
-import { CAR_SPRAY, SPRAY_FACE, sprayFace, sprayPlace } from "../vehicle/spray-box.ts";
+import { CAR_SPRAY, SPRAY_FACE, sprayPlace } from "../vehicle/spray-box.ts";
 import { MAT, type MaterialId } from "../kernel/material-ids.ts";
-import { bookTierWork, tierWorkStart } from "../kernel/tier-work.ts";
 import { COUNT, countPart } from "../kernel/frame-parts.ts";
+import { hypot2 } from "../kernel/physics-core.js";
 import { SPATTER_ROUGHNESS } from "../vehicle/bare-metal.ts";
 import { SURFACE_IDS, SURFACES } from "../world/catalog.ts";
 import type { SkidMarks } from "./engine-marks.ts";
+import { clearDents, clearRect, DENT_FLOOR, DentPicture, type DentShell, dentShells, FACES, noRects, SIDE, TEXEL } from "./paint-dents.ts";
 import { declareSprayFace, sprayFaceUniforms } from "./spray.ts";
 
 /** The FX tier's share of the paint wear, shared by every car's paint: 0 at `off`, 1 the flat wear (scratches, dent darkening and dulling) at `minimal` and `low`, 2 with the dents' relief where the finish draws (`high`, `ultra`). */
@@ -21,10 +22,6 @@ BARE_SCRATCH.needsUpdate = true;
 /** The `CAR_SPRAY` face mapping the strokes are made in: a paint with no spray of its own has no other, and unset it maps every fragment to texel (0, 0). Every car layout's normalized faces are these. */
 const FACE_UNIFORMS = sprayFaceUniforms(CAR_SPRAY);
 
-const SIDE = CAR_SPRAY.w;
-const FACES = CAR_SPRAY.faces.length;
-/** Bytes per mask texel: R scratch severity, G dent height, B spatter cover, A the spatter's surface (`SURFACE_IDS` index). */
-const TEXEL = 4;
 /** A stroke's least radius, in its face's coarser texel: a hairline narrower than a texel still covers one under linear filtering. */
 const MIN_RADIUS_TEXELS = 0.75;
 
@@ -62,10 +59,6 @@ const FLAKE_SHARE = 0.4;
 const FLAKE_CELL = 0.035;
 const FLAKE_FINE = 0.012;
 
-/** A skin vertex moved less than this (m) along its rest normal, in or out, is not dented: a 50 km/h wall hit's untouched rear settles up to 2.7 cm (p99) with the masses. */
-const DENT_MIN = 0.03;
-/** The move (m) past `DENT_MIN` at which a dent's paint is fully dulled: a 50 km/h wall hit's crumpled hood folds about this far. */
-const DENT_FULL = 0.08;
 /** Seconds between two rebuilds of one car's dents while its skin keeps moving: a crush plays out over a few tenths. */
 export const DENT_REBUILD_S = 0.25;
 /**
@@ -74,22 +67,10 @@ export const DENT_REBUILD_S = 0.25;
  * and redrawing for that ran a 5-car fleet's dents 11-19 times a second at 5 ms each.
  */
 export const DENT_SETTLE_S = 1.5;
-/** Texels a triangle is grown by as it is laid on the mask: closes the seams between neighbours and across the box's edges. */
-const DENT_GROW_TEXELS = 0.75;
-/** A triangle facing a box face less than this (its unit normal's share on the face's axis) is not laid on it: edge-on, it would smear its far corners' sinks across the face. */
-const DENT_FACING = 0.3;
-/** The least depth (`sprayPlace`, 0..1, the face's own side 1) a triangle laid on a flank, the nose or the tail reaches: one in the box's far half (a crushed nose's inner walls facing back) is not that side's paint. The roof has none: up-facing paint stands at every height. */
-const DENT_NEAR = 0.5;
-/** Each `SPRAY_FACE`'s rest axis: x for the flanks, y the roof, z the nose and tail. */
-const FACE_AXIS = [0, 0, 1, 2, 2] as const;
-/** Gaussian σ (texels, 1.8-2.7 cm each) of the skin round a texel whose bend is read: a third of a crush lobe, so a crease is one smooth band, never a texel step. Exported for the rows. */
-export const CREASE_NEAR = 1.5;
-/** Gaussian σ (texels) of the wider skin that bend is weighed against: about a crush lobe's half, so one fold draws one broad crease, never a crinkle. Exported for the rows. */
-export const CREASE_FAR = 4;
-/** The bend (m: how far the skin round a texel sinks below the wider skin) at which a crease is full. */
-const BEND_FULL = 0.025;
-/** G's share (0..1) a fully dented texel off any crease takes: dulled paint, no fold; a crease takes the rest. Exported for the rows. */
-export const DENT_FLOOR = 0.4;
+/** The work (`DentPicture`, about a blur tap a unit) a frame of play gives to dents: a hard crush is drawn over some five frames, a light one in its own. The roof's face alone may cost half as much again. */
+export const DENT_WORK = 1_000_000;
+/** The longest wait (s) that counts for a car whose dents are due: one never drawn has waited this long. */
+const DENT_WAIT_MOST = 4;
 /** The depth (m) a full crease sinks the paint by: the light catches its shoulders, its trough is in shade. */
 const DENT_CREASE = 0.05;
 
@@ -231,15 +212,12 @@ type Wear = {
   version: number;
   count: number;
   readonly list: Uint8Array;
-  /** The car, its bumpers and their own trims, the painted shells (body, hood, trunk, door skins), their rest skins each in its own mesh frame, and the attributes their skin is written to. */
+  /** The car, its bumpers and their own trims, the painted shells (body, hood, trunk, door skins), and the attributes their skin is written to. */
   readonly car: DeformableCar;
   readonly bumpers: readonly THREE.Mesh[];
   readonly bumperOwn: (THREE.MeshStandardMaterial | null)[];
-  readonly shells: readonly THREE.Mesh[];
-  readonly rests: readonly Float32Array[];
+  readonly shells: readonly DentShell[];
   readonly positions: readonly THREE.BufferAttribute[];
-  /** Each shell's `RestPlaces`, read at the car's first dent draw. */
-  readonly places: (RestPlaces | null)[];
   /** The shells' position versions summed when the dents were last drawn: a skin write moves it. */
   skin: number;
   /** Per shell, what its dents were last drawn from: its `unheldSerial`, else minus one less its drawn skin's version; NaN before the first draw. */
@@ -271,9 +249,6 @@ export function applyScratch(car: DeformableCar): void {
   const m = car.lookMeshes();
   const shells = [m.body, m.hood, m.trunk, ...m.doors];
   if (!wear) {
-    for (const mesh of shells) ensureRestFrame(mesh, car.group);
-    const dents = new Int32Array(FACES * 4);
-    for (let face = 0; face < FACES; face++) clearRect(dents, face * 4);
     const own: Wear = {
       uniforms: { ...FACE_UNIFORMS, wearMap: { value: BARE_SCRATCH }, scratchTier: SCRATCH_TIER },
       mask: null,
@@ -284,17 +259,15 @@ export function applyScratch(car: DeformableCar): void {
       car,
       bumpers: m.bumpers,
       bumperOwn: m.bumpers.map(() => null),
-      shells,
-      rests: car.shellRests(),
+      shells: dentShells(car),
       positions: shells.map((mesh) => mesh.geometry.getAttribute("position")).filter((attr) => attr instanceof THREE.BufferAttribute),
-      places: shells.map(() => null),
       skin: -1,
       keys: new Float64Array(shells.length).fill(NaN),
       dentAt: -Infinity,
       quiet: Infinity,
       touchedAt: -Infinity,
       spattered: false,
-      dents,
+      dents: noRects(),
       dented: false,
       creased: false,
     };
@@ -520,18 +493,13 @@ export class PaintScratches {
   private readonly made: WearMask[] = [];
   /** Per face: the texel rect (x0, y0, x1, y1) a draw clears and restamps; x1 < x0 is none. */
   private readonly rects = new Int32Array(FACES * 4);
-  /** A dent draw's last rects, and its per-vertex sinks (m), grown to the largest shell. */
-  private readonly was = new Int32Array(FACES * 4);
-  private sinks = new Float32Array(0);
-  /** The last dent draw's depth (m past `DENT_MIN`) per mask texel, zero off its rects `laid`: what its creases are read from. */
-  private readonly depths = new Float32Array(SIDE * SIDE);
-  private readonly laid = Int32Array.from({ length: FACES * 4 }, (_, i) => (i % 4 < 2 ? SIDE : -1));
-  /** A dent draw's `depths` blurred at `CREASE_NEAR` and `CREASE_FAR` over its rects, and one blur's row pass. */
-  private readonly blurs: Blurs = { near: new Float32Array(SIDE * SIDE), far: new Float32Array(SIDE * SIDE), pass: new Float32Array(SIDE * SIDE) };
+  /** The work a frame may give to dents (`DENT_WORK` in play); without a limit each draw is whole in its frame. */
+  work: number;
+  /** The dent draw under way and whose it is; null between draws. */
+  private readonly picture = new DentPicture();
+  private drawing: Wear | null = null;
   /** Seconds of `frame` time: what spaces a car's dent draws. */
   private clock = 0;
-  /** The car the next frame's dent draw is first offered to. */
-  private turn = 0;
   /** The car whose spatter stamp is next, the clock that spaces the stamps, and the dots' random state. */
   private spatterTurn = 0;
   private spatterClock = 0;
@@ -539,8 +507,12 @@ export class PaintScratches {
   /** Per face: the texel rect (x0, y0, x1, y1) a spatter stamp touched; x1 < x0 is none. */
   private readonly spatterRects = new Int32Array(FACES * 4);
 
-  /** Once a frame (`dt` s since the last), every built car that draws (live, podium, showcase; a replay's cars are the live ones). */
-  frame(cars: readonly DeformableCar[], dt: number): void {
+  constructor(work = Infinity) {
+    this.work = work;
+  }
+
+  /** Once a frame (`dt` s since the last), every built car that draws (live, podium, showcase; a replay's cars are the live ones), seen from `eye`, which follows `followed`. */
+  frame(cars: readonly DeformableCar[], dt: number, eye: { readonly x: number; readonly z: number } | null = null, followed: DeformableCar | null = null): void {
     this.clock += dt;
     for (let i = 0; i < cars.length; i++) {
       const car = cars[i]!;
@@ -555,18 +527,36 @@ export class PaintScratches {
         this.draw(wear, car.scratches.list, car.scratches.count, car.scratches.cover);
       }
       // An undamaged car's skin is its rest: a repaired one's dents go at once.
-      if (!car.panelsFollow && wear.dented) this.dent(wear, false);
+      if (!car.panelsFollow) this.undent(wear);
       const quiet = car.deform.quietTime();
       if (quiet < wear.quiet || quiet === 0) wear.touchedAt = this.clock;
       wear.quiet = quiet;
     }
-    // One dent draw a frame, the cars taking turns: a pile-up's crushes spread over frames and none waits on the ones before it.
-    for (let k = 0; k < cars.length; k++) {
-      const i = (this.turn + k) % cars.length;
-      if (!this.dentDue(cars[i]!)) continue;
-      this.turn = i + 1;
-      return;
+    // At most one draw is begun a frame, and none while one is under way: a pile-up's crushes spread over frames.
+    if (this.drawing === null) {
+      const next = this.nextDents(cars, eye, followed);
+      if (next !== null) this.beginDents(next);
     }
+    if (this.drawing !== null) this.drawDents(this.drawing);
+  }
+
+  /** The car whose dents are drawn next: `followed` whenever it is due (a draw a `DENT_REBUILD_S`, so the others keep their turns), else of those due the nearest `eye` for how long it has waited, so none is passed over for good. */
+  private nextDents(cars: readonly DeformableCar[], eye: { readonly x: number; readonly z: number } | null, followed: DeformableCar | null): Wear | null {
+    let next: Wear | null = null;
+    let least = Infinity;
+    for (let i = 0; i < cars.length; i++) {
+      const wear = wears.get(cars[i]!);
+      if (wear === undefined || !this.dentDue(wear)) continue;
+      if (cars[i] === followed) return wear;
+      const { position } = cars[i]!.group;
+      const away = eye === null ? 1 : 1 + hypot2(position.x - eye.x, position.z - eye.z);
+      const waited = Math.min(DENT_WAIT_MOST, this.clock - wear.dentAt);
+      const rank = away / (waited * waited);
+      if (next !== null && rank >= least) continue;
+      next = wear;
+      least = rank;
+    }
+    return next;
   }
 
   /**
@@ -652,38 +642,107 @@ export class PaintScratches {
   }
 
   /**
-   * `car`'s dents drawn if they are due: it is crashed or load-crushed, its skin moved since its last draw, `DENT_REBUILD_S` ago at least,
-   * and its crush has not settled behind a draw made since (`DENT_SETTLE_S` after its last touch).
+   * Whether `wear`'s dents are due: its car is crashed or load-crushed, its skin moved since the last draw began, `DENT_REBUILD_S` ago at least,
+   * and its crush has not settled behind a draw begun since (`DENT_SETTLE_S` after its last touch). A draw under way when it is hit again is of the skin before that hit, which is then due like any other.
    */
-  private dentDue(car: DeformableCar): boolean {
-    const wear = wears.get(car);
-    if (wear === undefined || !car.panelsFollow) return false;
-    const crease = SCRATCH_TIER.value > 1.5;
-    const stale = wear.dented && wear.creased !== crease;
-    if (!stale && wear.dentAt > wear.touchedAt + DENT_SETTLE_S) return false;
-    let skin = 0;
-    for (let k = 0; k < wear.positions.length; k++) skin += wear.positions[k]!.version;
-    if (!stale && (skin === wear.skin || this.clock < wear.dentAt + DENT_REBUILD_S)) return false;
-    wear.skin = skin;
+  private dentDue(wear: Wear): boolean {
+    if (!wear.car.panelsFollow) return false;
+    if (tierMoved(wear)) return true;
+    if (wear.dentAt > wear.touchedAt + DENT_SETTLE_S) return false;
+    return skinVersion(wear) !== wear.skin && this.clock >= wear.dentAt + DENT_REBUILD_S;
+  }
+
+  /** Takes `wear`'s skins as they stand now for a new draw, unless they are the ones it is drawn from. */
+  private beginDents(wear: Wear): void {
+    wear.skin = skinVersion(wear);
     wear.dentAt = this.clock;
     // A tyre hold's lift moves the drawn skin's version, never the skin the dents read (`unheldSkin`): the same skin draws the same dents.
-    let same = wear.dented && wear.mask !== null && !stale;
+    let same = wear.dented && wear.mask !== null && !tierMoved(wear);
     for (let k = 0; k < wear.keys.length; k++) {
       const serial = wear.car.unheldSerial(k);
       const key = serial >= 0 ? serial : -1 - (wear.positions[k]?.version ?? 0);
       if (key !== wear.keys[k]) same = false;
       wear.keys[k] = key;
     }
-    if (same) return true;
-    this.dent(wear, true);
-    return true;
+    if (same) return;
+    countPart(COUNT.dentRedraws, 1);
+    this.drawing = wear;
+    // Its car may go before the first face takes a mask: the draw is then this one's to drop (`release`).
+    wear.owner = this;
+    this.picture.start(wear.car, wear.shells, SCRATCH_TIER.value > 1.5);
+  }
+
+  /** A frame's work on `wear`'s draw: triangles laid, then faces shown, each whole. */
+  private drawDents(wear: Wear): void {
+    const { picture } = this;
+    const left = picture.lay(this.work);
+    if (picture.laying) return;
+    const from = picture.face;
+    picture.blurFaces(left, left === this.work);
+    for (let face = from; face < picture.face; face++) this.showFace(wear, face);
+    if (picture.face < FACES) return;
+    this.endDraw();
+    wear.creased = picture.creased;
+    wear.dented = false;
+    for (let face = 0; face < FACES; face++) wear.dented ||= wear.dents[face * 4 + 2]! >= wear.dents[face * 4]!;
+    this.giveIfBare(wear);
+  }
+
+  private endDraw(): void {
+    this.drawing = null;
+    this.picture.stop();
+  }
+
+  /** `face`'s dents as the draw under way has them, in place of those `wear`'s mask held there. R is never touched. */
+  private showFace(wear: Wear, face: number): void {
+    const { rects } = this.picture;
+    const { dents } = wear;
+    const o = face * 4;
+    const up = rects[o + 2]! >= rects[o]!;
+    if (up && wear.mask === null) this.take(wear);
+    const { mask } = wear;
+    if (mask === null) return;
+    clearDents(mask.data, dents, face);
+    this.picture.shade(mask.data, face);
+    const x0 = Math.min(dents[o]!, rects[o]!);
+    const y0 = Math.min(dents[o + 1]!, rects[o + 1]!);
+    const x1 = Math.max(dents[o + 2]!, rects[o + 2]!);
+    const y1 = Math.max(dents[o + 3]!, rects[o + 3]!);
+    for (let k = o; k < o + 4; k++) dents[k] = rects[k]!;
+    wear.dented ||= up;
+    if (x1 < x0) return;
+    const box = CAR_SPRAY.faces[face]!;
+    mask.touch(box[0] + x0, box[1] + y0, box[0] + x1, box[1] + y1);
+  }
+
+  /** `wear`'s dents gone at once, a draw of them under way with them: its car is repaired. */
+  private undent(wear: Wear): void {
+    if (this.drawing === wear) this.endDraw();
+    if (!wear.dented) return;
+    wear.dented = false;
+    const { mask, dents } = wear;
+    if (mask === null) return;
+    for (let face = 0; face < FACES; face++) {
+      const o = face * 4;
+      if (dents[o + 2]! < dents[o]!) continue;
+      clearDents(mask.data, dents, face);
+      const box = CAR_SPRAY.faces[face]!;
+      mask.touch(box[0] + dents[o]!, box[1] + dents[o + 1]!, box[0] + dents[o + 2]!, box[1] + dents[o + 3]!);
+      clearRect(dents, o);
+    }
+    this.giveIfBare(wear);
+  }
+
+  /** `wear`'s mask back in the pool when nothing is drawn on it. */
+  private giveIfBare(wear: Wear): void {
+    if (wear.mask !== null && !wear.dented && wear.count === 0 && !wear.spattered) this.give(wear);
   }
 
   /** `wear`'s mask handed back, its strokes and dents cleared: its car is gone. */
   release(wear: Wear): void {
     this.unspatter(wear);
     this.draw(wear, wear.list, 0);
-    if (wear.dented) this.dent(wear, false);
+    this.undent(wear);
   }
 
   /** `wear` drawn to `count` strokes of `list` over the style's paint cover `cover` (`paintCover`: recess per texel); a car that has none hands its mask back and samples `BARE_SCRATCH`. */
@@ -724,107 +783,7 @@ export class PaintScratches {
       }
       mask.touch(fx + rects[o]!, fy + rects[o + 1]!, fx + rects[o + 2]!, fy + rects[o + 3]!);
     }
-    if (count === 0 && !wear.dented && !wear.spattered) this.give(wear);
-  }
-
-  /**
-   * `wear`'s G cleared where it was up and, with `build`, drawn again from its shells' skins: each triangle with a vertex sunk past
-   * `DENT_MIN` along its rest normal laid on every face its vertices map to as depth, the sink interpolated across it, and each
-   * texel's G read from its depth and its bend there (`creaseFace`). R is never touched.
-   */
-  private dent(wear: Wear, build: boolean): void {
-    const was = this.was;
-    const now = wear.dents;
-    was.set(now);
-    for (let face = 0; face < FACES; face++) clearRect(now, face * 4);
-    if (build && wear.mask === null) this.take(wear);
-    const mask = wear.mask;
-    if (mask === null) return;
-    for (let face = 0; face < FACES; face++) {
-      const o = face * 4;
-      const fx = CAR_SPRAY.faces[face]![0];
-      const fy = CAR_SPRAY.faces[face]![1];
-      for (let y = was[o + 1]!; y <= was[o + 3]!; y++) {
-        for (let x = was[o]!; x <= was[o + 2]!; x++) mask.data[((fy + y) * SIDE + fx + x) * TEXEL + 1] = 0;
-      }
-    }
-    if (build) {
-      countPart(COUNT.dentRedraws, 1);
-      const depths = this.depths;
-      const laid = this.laid;
-      for (let face = 0; face < FACES; face++) {
-        const o = face * 4;
-        const base = CAR_SPRAY.faces[face]![1] * SIDE + CAR_SPRAY.faces[face]![0];
-        for (let y = laid[o + 1]!; y <= laid[o + 3]!; y++) {
-          for (let x = laid[o]!; x <= laid[o + 2]!; x++) depths[base + y * SIDE + x] = 0;
-        }
-      }
-      for (let k = 0; k < wear.shells.length; k++) this.layShell(depths, wear, k, now);
-      // The creases feed only the relief (`DENT_NORMALS`, `SCRATCH_TIER` 2): on the tiers below, the depth alone, and no blur (on a phone, 11 % of a fleet frame).
-      const crease = SCRATCH_TIER.value > 1.5;
-      if (crease) {
-        // Run only on the relief's tiers: the governors read it as render, which a tier changes, not as sim (`bookTierWork`); one clock pair for every face.
-        const t0 = tierWorkStart();
-        for (let face = 0; face < FACES; face++) blurCreases(this.blurs, depths, now, face);
-        bookTierWork(t0);
-      }
-      for (let face = 0; face < FACES; face++) creaseFace(mask.data, depths, this.blurs, now, face, crease);
-      wear.creased = crease;
-      this.laid.set(now);
-    }
-    wear.dented = false;
-    for (let face = 0; face < FACES; face++) {
-      const o = face * 4;
-      const up = now[o + 2]! >= now[o]!;
-      wear.dented ||= up;
-      if (!up && was[o + 2]! < was[o]!) continue;
-      const fx = CAR_SPRAY.faces[face]![0];
-      const fy = CAR_SPRAY.faces[face]![1];
-      const x0 = up ? Math.min(now[o]!, was[o]!) : was[o]!;
-      const y0 = up ? Math.min(now[o + 1]!, was[o + 1]!) : was[o + 1]!;
-      const x1 = Math.max(now[o + 2]!, was[o + 2]!);
-      const y1 = Math.max(now[o + 3]!, was[o + 3]!);
-      mask.touch(fx + x0, fy + y0, fx + x1, fy + y1);
-    }
-    if (!wear.dented && wear.count === 0 && !wear.spattered) this.give(wear);
-  }
-
-  /** The dents of `wear`'s shell `k` into `depths`, growing the face rects `rects` round what it lays: from its skin before the drawn tyre hold, which host, guest and replay share. */
-  private layShell(depths: Float32Array, wear: Wear, k: number, rects: Int32Array): void {
-    const geometry = wear.shells[k]!.geometry;
-    const rest = wear.rests[k]!;
-    const restP = geometry.getAttribute(REST_POSITION);
-    const restN = geometry.getAttribute(REST_NORMAL);
-    const drawn = geometry.getAttribute("position");
-    if (!(restP instanceof THREE.BufferAttribute && restN instanceof THREE.BufferAttribute && drawn instanceof THREE.BufferAttribute)) return;
-    const pos = wear.car.unheldSkin(k) ?? drawn.array;
-    const rn = restN.array;
-    const count = rest.length / 3;
-    if (this.sinks.length < count) this.sinks = new Float32Array(count);
-    const sinks = this.sinks;
-    let any = false;
-    for (let i = 0, j = 0; i < count; i++, j += 3) {
-      const sink = Math.abs((rest[j]! - pos[j]!) * rn[j]! + (rest[j + 1]! - pos[j + 1]!) * rn[j + 1]! + (rest[j + 2]! - pos[j + 2]!) * rn[j + 2]!);
-      sinks[i] = sink;
-      if (sink > DENT_MIN) any = true;
-    }
-    if (!any) return;
-    const places = (wear.places[k] ??= restPlaces(restP, restN));
-    const rp = restP.array;
-    const index = geometry.index;
-    const corners = index === null ? count : index.count;
-    for (let t = 0; t < corners; t += 3) {
-      const a = index === null ? t : index.getX(t);
-      const b = index === null ? t + 1 : index.getX(t + 1);
-      const c = index === null ? t + 2 : index.getX(t + 2);
-      if (sinks[a]! <= DENT_MIN && sinks[b]! <= DENT_MIN && sinks[c]! <= DENT_MIN) continue;
-      const fa = places.face[a]!;
-      const fb = places.face[b]!;
-      const fc = places.face[c]!;
-      if (fa >= 0) layTriangle(depths, rects, fa, rp, places.at, a, b, c, sinks);
-      if (fb >= 0 && fb !== fa) layTriangle(depths, rects, fb, rp, places.at, a, b, c, sinks);
-      if (fc >= 0 && fc !== fa && fc !== fb) layTriangle(depths, rects, fc, rp, places.at, a, b, c, sinks);
-    }
+    this.giveIfBare(wear);
   }
 
   private take(wear: Wear): void {
@@ -837,7 +796,6 @@ export class PaintScratches {
   private give(wear: Wear): void {
     this.free.push(wear.mask!);
     wear.mask = null;
-    wear.owner = null;
     wear.uniforms.wearMap.value = BARE_SCRATCH;
   }
 
@@ -855,6 +813,18 @@ export class PaintScratches {
   dispose(): void {
     for (const mask of this.made) mask.texture.dispose();
   }
+}
+
+/** The shells' position versions summed: a skin write moves it. */
+function skinVersion(wear: Wear): number {
+  let skin = 0;
+  for (let k = 0; k < wear.positions.length; k++) skin += wear.positions[k]!.version;
+  return skin;
+}
+
+/** Whether `wear`'s dents were drawn for the other side of the relief's tiers. */
+function tierMoved(wear: Wear): boolean {
+  return wear.dented && wear.creased !== SCRATCH_TIER.value > 1.5;
 }
 
 function sameStroke(a: Uint8Array, b: Uint8Array, s: number): boolean {
@@ -958,243 +928,5 @@ function proudShare(recess: number, severity: number): number {
   return Math.min(1, Math.max(0, 1 - (recess - reach) / PROUD_FADE));
 }
 
-const _p = new THREE.Vector3();
-const _n = new THREE.Vector3();
 const _uv = new Float64Array(2);
 const _spatterP = new THREE.Vector3();
-/** A triangle's three corners on one face, in that face's texels (texel x's centre at x), and their depths (m past `DENT_MIN`). */
-const _corners = new Float64Array(6);
-const _cornerDepth = new Float64Array(3);
-
-/** A shell's rest vertices on the wear mask: each one's face (`sprayFace`, -1 none) and its place on every face, in that face's texels (u, v) and its depth along the face's axis (`sprayPlace`). */
-type RestPlaces = { readonly face: Int8Array; readonly at: Float32Array };
-/** Numbers `RestPlaces.at` keeps a vertex a face. */
-const PLACE = 3;
-
-/** `RestPlaces` of a shell's rest points `restP` and normals `restN`: read once a car, its first dent draw, so no draw places a vertex again. */
-function restPlaces(restP: THREE.BufferAttribute, restN: THREE.BufferAttribute): RestPlaces {
-  const face = new Int8Array(restP.count);
-  const at = new Float32Array(restP.count * FACES * PLACE);
-  for (let v = 0; v < restP.count; v++) {
-    face[v] = sprayFace(CAR_SPRAY, _p.fromBufferAttribute(restP, v), _n.fromBufferAttribute(restN, v), _uv);
-    for (let f = 0; f < FACES; f++) {
-      const o = (v * FACES + f) * PLACE;
-      at[o + 2] = sprayPlace(CAR_SPRAY, f, _p, _uv);
-      at[o] = _uv[0]! * CAR_SPRAY.faces[f]![2] - 0.5;
-      at[o + 1] = _uv[1]! * CAR_SPRAY.faces[f]![3] - 0.5;
-    }
-  }
-  return { face, at };
-}
-
-/** Face rect `o` of `rects` set to none. */
-function clearRect(rects: Int32Array, o: number): void {
-  rects[o] = SIDE;
-  rects[o + 1] = SIDE;
-  rects[o + 2] = -1;
-  rects[o + 3] = -1;
-}
-
-/** Whether triangle a, b, c of rest points `rp` faces rest axis `axis` (0 x, 1 y, 2 z) at least `DENT_FACING`: its unit normal's share on it. */
-function facesAxis(rp: THREE.TypedArray, a: number, b: number, c: number, axis: number): boolean {
-  const ux = rp[3 * b]! - rp[3 * a]!;
-  const uy = rp[3 * b + 1]! - rp[3 * a + 1]!;
-  const uz = rp[3 * b + 2]! - rp[3 * a + 2]!;
-  const vx = rp[3 * c]! - rp[3 * a]!;
-  const vy = rp[3 * c + 1]! - rp[3 * a + 1]!;
-  const vz = rp[3 * c + 2]! - rp[3 * a + 2]!;
-  const nx = uy * vz - uz * vy;
-  const ny = uz * vx - ux * vz;
-  const nz = ux * vy - uy * vx;
-  return Math.abs(axis === 0 ? nx : axis === 1 ? ny : nz) >= DENT_FACING * Math.sqrt(nx * nx + ny * ny + nz * nz);
-}
-
-/**
- * Triangle a, b, c of a shell (rest points `rp`, placed `at`, sinks `sinks`) laid on `face` in `depths`, unless it stands too edge-on
- * to it (`DENT_FACING`) or, off the roof, lies in the box's far half (`DENT_NEAR`): every texel centre within `DENT_GROW_TEXELS` of it
- * takes the sink interpolated there past `DENT_MIN`, the higher of it and what is there.
- */
-function layTriangle(depths: Float32Array, rects: Int32Array, face: number, rp: THREE.TypedArray, at: Float32Array, a: number, b: number, c: number, sinks: Float32Array): void {
-  if (!facesAxis(rp, a, b, c, FACE_AXIS[face]!)) return;
-  const oa = (a * FACES + face) * PLACE;
-  const ob = (b * FACES + face) * PLACE;
-  const oc = (c * FACES + face) * PLACE;
-  if (face !== SPRAY_FACE.top && Math.max(at[oa + 2]!, at[ob + 2]!, at[oc + 2]!) < DENT_NEAR) return;
-  _corners[0] = at[oa]!;
-  _corners[1] = at[oa + 1]!;
-  _corners[2] = at[ob]!;
-  _corners[3] = at[ob + 1]!;
-  _corners[4] = at[oc]!;
-  _corners[5] = at[oc + 1]!;
-  _cornerDepth[0] = sinks[a]! - DENT_MIN;
-  _cornerDepth[1] = sinks[b]! - DENT_MIN;
-  _cornerDepth[2] = sinks[c]! - DENT_MIN;
-  fillTriangle(depths, rects, face);
-}
-
-/** `_corners`' triangle on `face` (corner depths `_cornerDepth`) filled into `depths`, grown `DENT_GROW_TEXELS`, row by row over the span each row's grown edges leave. */
-function fillTriangle(depths: Float32Array, rects: Int32Array, face: number): void {
-  const ga = _cornerDepth[0]!;
-  const gb = _cornerDepth[1]!;
-  const gc = _cornerDepth[2]!;
-  const x0 = _corners[0]!;
-  const y0 = _corners[1]!;
-  const x1 = _corners[2]!;
-  const y1 = _corners[3]!;
-  const x2 = _corners[4]!;
-  const y2 = _corners[5]!;
-  const area = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
-  if (Math.abs(area) < 1e-6) return;
-  const inv = 1 / area;
-  // How far below 0 each corner's weight may go: the grow over the height on its opposite edge.
-  const g0 = DENT_GROW_TEXELS * Math.sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1)) * Math.abs(inv);
-  const g1 = DENT_GROW_TEXELS * Math.sqrt((x0 - x2) * (x0 - x2) + (y0 - y2) * (y0 - y2)) * Math.abs(inv);
-  const g2 = DENT_GROW_TEXELS * Math.sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0)) * Math.abs(inv);
-  // Each weight, and so the depth, is linear along a row: w = A + B·x. Past the edges (the grow) it holds within its corners'.
-  const b0 = (y1 - y2) * inv;
-  const b1 = (y2 - y0) * inv;
-  const b2 = -b0 - b1;
-  const bg = b0 * ga + b1 * gb + b2 * gc;
-  const gLow = Math.min(ga, gb, gc);
-  const gHigh = Math.max(ga, gb, gc);
-  const box = CAR_SPRAY.faces[face]!;
-  const fw = box[2];
-  const left = Math.max(0, Math.ceil(Math.min(x0, x1, x2) - DENT_GROW_TEXELS));
-  const right = Math.min(fw - 1, Math.floor(Math.max(x0, x1, x2) + DENT_GROW_TEXELS));
-  const bottom = Math.max(0, Math.ceil(Math.min(y0, y1, y2) - DENT_GROW_TEXELS));
-  const top = Math.min(box[3] - 1, Math.floor(Math.max(y0, y1, y2) + DENT_GROW_TEXELS));
-  const o = face * 4;
-  for (let y = bottom; y <= top; y++) {
-    const a0 = (x1 * (y2 - y) - x2 * (y1 - y)) * inv;
-    const a1 = (x2 * (y0 - y) - x0 * (y2 - y)) * inv;
-    const a2 = 1 - a0 - a1;
-    const ag = a0 * ga + a1 * gb + a2 * gc;
-    const from = Math.max(left, spanFrom(a0, b0, g0), spanFrom(a1, b1, g1), spanFrom(a2, b2, g2));
-    const to = Math.min(right, spanTo(a0, b0, g0), spanTo(a1, b1, g1), spanTo(a2, b2, g2));
-    const row = (box[1] + y) * SIDE + box[0];
-    let first = SIDE;
-    let last = -1;
-    for (let x = from; x <= to; x++) {
-      const d = Math.min(gHigh, Math.max(gLow, ag + bg * x));
-      if (d <= 0) continue;
-      depths[row + x] = Math.max(depths[row + x]!, d);
-      first = Math.min(first, x);
-      last = x;
-    }
-    if (last < 0) continue;
-    rects[o] = Math.min(rects[o]!, first);
-    rects[o + 1] = Math.min(rects[o + 1]!, y);
-    rects[o + 2] = Math.max(rects[o + 2]!, last);
-    rects[o + 3] = Math.max(rects[o + 3]!, y);
-  }
-}
-
-type Blurs = { readonly near: Float32Array; readonly far: Float32Array; readonly pass: Float32Array };
-
-/** Normalized Gaussian weights of σ `sigma` texels, out to 3σ either side. */
-function gaussian(sigma: number): Float32Array {
-  const r = Math.ceil(3 * sigma);
-  const k = Float32Array.from({ length: 2 * r + 1 }, (_, i) => Math.exp(-((i - r) ** 2) / (2 * sigma * sigma)));
-  const sum = k.reduce((a, b) => a + b, 0);
-  return k.map((w) => w / sum);
-}
-const NEAR_KERNEL = gaussian(CREASE_NEAR);
-const FAR_KERNEL = gaussian(CREASE_FAR);
-
-/** `face`'s rect in `rects` of `depths` blurred at `CREASE_NEAR` and `CREASE_FAR` into `blurs`: what `creaseFace` reads a crease from. */
-function blurCreases(blurs: Blurs, depths: Float32Array, rects: Int32Array, face: number): void {
-  const o = face * 4;
-  if (rects[o + 2]! < rects[o]!) return;
-  const box = CAR_SPRAY.faces[face]!;
-  blurFace(blurs.near, depths, blurs.pass, box, rects, o, NEAR_KERNEL);
-  blurFace(blurs.far, depths, blurs.pass, box, rects, o, FAR_KERNEL);
-}
-
-/**
- * G of `data` over `face`'s rect in `rects`, from the laid `depths`: a texel that moved takes `DENT_FLOOR` (dulled paint) as it nears
- * `DENT_FULL` deep, and a crease over the rest as far as its skin blurred at `CREASE_NEAR` sinks below it blurred at `CREASE_FAR`:
- * a fold's trough, one smooth broad band per fold, never its crest too; paint that never moved stays 0.
- */
-function creaseFace(data: Uint8Array, depths: Float32Array, blurs: Blurs, rects: Int32Array, face: number, creased: boolean): void {
-  const o = face * 4;
-  if (rects[o + 2]! < rects[o]!) return;
-  const box = CAR_SPRAY.faces[face]!;
-  const base = box[1] * SIDE + box[0];
-  for (let y = rects[o + 1]!; y <= rects[o + 3]!; y++) {
-    for (let x = rects[o]!; x <= rects[o + 2]!; x++) {
-      const i = base + y * SIDE + x;
-      const d = depths[i]!;
-      if (d <= 0) continue;
-      const crease = creased ? Math.min(1, Math.max(0, blurs.near[i]! - blurs.far[i]!) / BEND_FULL) : 0;
-      data[i * TEXEL + 1] = Math.round(255 * Math.min(1, d / DENT_FULL) * (DENT_FLOOR + (1 - DENT_FLOOR) * crease));
-    }
-  }
-}
-
-/** Per column of the rect `blurFace` blurs, the first and last row of `src` above 0. */
-const colFirst = new Int32Array(SIDE);
-const colLast = new Int32Array(SIDE);
-const NO_ROW = 1 << 20;
-
-/**
- * `src` blurred by `kernel` (rows into `pass`, then columns) into `out` over `rects`' rect at `o` on face `box`, the face's edge texels
- * standing in past it: a blur never reads a neighbouring face's paint. `out` is written only where `src` is above 0 (all `creaseFace` reads).
- */
-export function blurFace(out: Float32Array, src: Float32Array, pass: Float32Array, box: readonly number[], rects: Int32Array, o: number, kernel: Float32Array): void {
-  const r = (kernel.length - 1) >> 1;
-  const base = box[1]! * SIDE + box[0]!;
-  const w = box[2]! - 1;
-  const h = box[3]! - 1;
-  const x0 = rects[o]!;
-  const x1 = rects[o + 2]!;
-  const y0 = rects[o + 1]!;
-  const y1 = rects[o + 3]!;
-  for (let x = x0; x <= x1; x++) {
-    colFirst[x] = NO_ROW;
-    colLast[x] = -NO_ROW;
-  }
-  for (let y = y0; y <= y1; y++) {
-    const row = base + y * SIDE;
-    for (let x = x0; x <= x1; x++) {
-      if (src[row + x]! <= 0) continue;
-      if (colFirst[x] === NO_ROW) colFirst[x] = y;
-      colLast[x] = y;
-    }
-  }
-  // `src` is never negative and 0 off the rect (`dent` clears it, `fillTriangle` grows the rect): a tap off the rect adds an exact +0,
-  // so each sum skips those (unless the face's edge, clamped, stands in) and the rows off the rect, which blur to 0, are never read.
-  // The column pass reads a column's `pass` only within `r` rows of its texels above 0 (the edge rows stand in past it), so only those rows are blurred.
-  for (let y = y0; y <= y1; y++) {
-    const row = base + y * SIDE;
-    for (let x = x0; x <= x1; x++) {
-      if (y < colFirst[x]! - r || y > colLast[x]! + r) continue;
-      const from = x0 === 0 ? -r : Math.max(-r, x0 - x);
-      const to = x1 === w ? r : Math.min(r, x1 - x);
-      let sum = 0;
-      for (let k = from; k <= to; k++) sum += kernel[k + r]! * src[row + Math.min(w, Math.max(0, x + k))]!;
-      pass[row + x] = sum;
-    }
-  }
-  for (let y = y0; y <= y1; y++) {
-    const from = y0 === 0 ? -r : Math.max(-r, y0 - y);
-    const to = y1 === h ? r : Math.min(r, y1 - y);
-    for (let x = x0; x <= x1; x++) {
-      if (src[base + y * SIDE + x]! <= 0) continue;
-      let sum = 0;
-      for (let k = from; k <= to; k++) sum += kernel[k + r]! * pass[base + Math.min(h, Math.max(0, y + k)) * SIDE + x]!;
-      out[base + y * SIDE + x] = sum;
-    }
-  }
-}
-
-/** The first texel x at which weight `a + b·x` is at least `-g` (none: past any row). */
-function spanFrom(a: number, b: number, g: number): number {
-  if (b > 0) return Math.ceil((-g - a) / b);
-  return a + b * SIDE >= -g || a >= -g ? 0 : SIDE;
-}
-
-/** The last texel x at which weight `a + b·x` is at least `-g` (none: -1). */
-function spanTo(a: number, b: number, g: number): number {
-  if (b < 0) return Math.floor((-g - a) / b);
-  return a + b * SIDE >= -g || a >= -g ? SIDE : -1;
-}

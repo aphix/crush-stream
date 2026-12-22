@@ -45,10 +45,10 @@ function probeCrash(): number[] {
 }
 
 describe("given the crash path's boot warm-up", () => {
-  it("when a three-car crash (a head-on and a t-bone) is run before the warm-up and again after it, then the warm-up crashed every car of its pile and nothing of the crash, skin or body differs", () => {
+  it("when a three-car crash (a head-on and a t-bone) is run before the warm-up and again after it, then the warm-up crashed every car of its pile, drew their dents, and nothing of the crash, skin or body differs", () => {
     const before = probeCrash();
     expect(before.length, "the probe has cars and masses to compare").toBeGreaterThan(100);
-    expect(warmCrashPath(), "every car of the pile crashed with its masses loose, else it no longer compiles the crash path").toBe(true);
+    expect(warmCrashPath(), "every car of the pile crashed with its masses loose and dents were drawn, else it no longer compiles the crash path").toBe(true);
     expect(firstMismatch(probeCrash(), before), "first value that differs after the warm-up").toBeUndefined();
   });
 });
