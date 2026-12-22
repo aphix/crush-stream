@@ -10,7 +10,7 @@ import {
 import type { BodyPartName, MassName } from "../kernel/rig-spec.ts";
 import { DeformParticleHelper, DeformRigHelper } from "./deform-helper.ts";
 import { DeformHit } from "./deform-hit.ts";
-import { FACE_TOP } from "./load-crush.ts";
+import { FACE_TOP, faceFollow, SKIN_STRAIN } from "./load-crush.ts";
 import { RES_SLOTS, SKIN_COUNT_BITS, WINDSCREEN, SKIN_COUNT_MASK, SKIN_K, SKIN_LEVER_STEPS, type Beam, type MassNode, type PointSkin } from "./deform-rig.ts";
 import { CageStrain, maxCompression, sensorsByPart } from "./cage-measure.ts";
 import { detSin, detCos } from "../kernel/physics-core.js";
@@ -34,6 +34,8 @@ export const PLANT_QUIET = 0.2;
 const SKIN_DRIFT = 0.002;
 
 const _panelCo = new Float64Array(24);
+const _edge = new THREE.Vector3();
+const _carOrigin = new THREE.Vector3();
 
 /**
  * The trilinear cage map as a polynomial in (u, v, w): 8 coefficients per axis at `out[o + axis * 8]`
@@ -687,6 +689,21 @@ export abstract class DeformState extends DeformHit {
     if (name === WINDSCREEN && this.crushBaked[FACE_TOP]! < ROOF_RACKS_SCREEN) return this.glassDistortion(name);
     const cage = this.cageByPart.get(name);
     return cage ? this.strain.aperture(cage) : 0;
+  }
+
+  /** How far (m) a load has brought the roof's skin down past a pane's top edge `header` (rest points, x, y, z each), sunk or cut flat by a belly's imprint, the pane riding the lattice of `cage` or (null) standing at rest; 0 under a roof no load crushed. */
+  roofPast(header: Float64Array, cage: BodyPartName | null): number {
+    const crushed = this.crushBaked[FACE_TOP]!;
+    if (crushed === 0) return 0;
+    const cut = this.netImpact;
+    let past = 0;
+    for (let i = 0; i < header.length; i += 3) {
+      _edge.set(header[i]!, header[i + 1]!, header[i + 2]!);
+      const skinY = _edge.y - crushed * SKIN_STRAIN * faceFollow(this.rig.faceBands, FACE_TOP, _edge.x, _edge.y, _edge.z);
+      if (cage !== null) this.panelPoint(cage, _edge, _carOrigin, _edge);
+      past = Math.max(past, _edge.y - skinY, _edge.y - (cut[9]! + cut[10]! * _edge.x + cut[11]! * _edge.z));
+    }
+    return past;
   }
 
   sensorCompression(index: number): number {

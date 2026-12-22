@@ -16,7 +16,7 @@ import { cageLift, centreLift } from "./car-cage-rig.ts";
 import { doorCardFace, doorSkinZ, drawnDoorCard, mirrorSeatX } from "./car-door-mesh.ts";
 import { ownGeometry, restNormalsOf } from "./car-templates.ts";
 import { smoothingNow } from "./normal-smooth.ts";
-import { DOOR_GLASS_SEAT, makeBodyGlassTrim, makeDoorBeltTrim, makeDoorChromeStrips, makeRearGlass, privacyPane } from "./car-glass.ts";
+import { DOOR_GLASS_SEAT, makeBodyGlassTrim, makeDoorBeltTrim, makeDoorChromeStrips, makeRearGlass, paneHeader, privacyPane } from "./car-glass.ts";
 import { bindToSkin, type SkinRide } from "./trim-ride.ts";
 import { applyDetailMap, ensureRestFrame } from "./car-detail-map.ts";
 import {
@@ -267,6 +267,8 @@ export interface GlassPane {
   state: GlassState;
   parts: GlassPart[];
   skin: "glassFront" | "glassRear" | null;
+  /** `paneHeader`: its top edge at rest, which a roof pressed past it breaks. */
+  header: Float64Array;
 }
 
 /** Housing + lens on the body skin (never the bumper): breaks only from its own corner's crush. */
@@ -906,6 +908,7 @@ export abstract class CarCore {
         state: "intact",
         parts,
         skin,
+        header: paneHeader(this.style, name),
       };
       this.glassPanes.push(pane);
       if (skin) keepRestBox(mesh.geometry);

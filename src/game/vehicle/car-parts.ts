@@ -168,7 +168,7 @@ const _seatMirror = new THREE.Matrix4();
 const _unitScale = new THREE.Vector3(1, 1, 1);
 /** Glass against its frame's distortion (`glassDistortion`, m): the laminated windscreen cracks from a few mm of differential aperture movement: above a 50 km/h full-width wall's 2.8 mm (NCAP's 56 km/h wall keeps the perimeter), below a 56 km/h quarter-width wall's 6.5 mm. */
 const GLASS_CRACK = 0.003;
-/** Tempered side and rear glass bursts once its frame is about 3 cm out of true, in any direction. */
+/** Tempered side and rear glass bursts once its frame is about 3 cm out of true, in any direction, or a loaded roof has come down that far past its top edge (`roofPast`). */
 const GLASS_TEMPERED = 0.03;
 /** The laminated windscreen "shatters" (extensive cracking, the bond line letting go) at about 30 mm of racking. */
 const GLASS_LAMINATED = 0.03;
@@ -1320,6 +1320,15 @@ export abstract class CarParts extends CarGlass {
     return -(p.restPos.x * ix + p.restPos.z * iz) > 0.12;
   }
 
+  /** Whether pane `g` sits in the roof's frame: a swung or torn door or gate has carried its own out of it. */
+  private paneFramed(g: GlassPane): boolean {
+    for (let k = 0; k < this.parts.length; k++) {
+      const p = this.parts[k]!;
+      if (p.object === g.mesh.parent) return !p.detached && p.swing!.latched;
+    }
+    return true;
+  }
+
   protected evaluateBreakage(impulse: number, dt: number): void {
     for (let k = 0; k < this.glassPanes.length; k++) {
       const g = this.glassPanes[k]!;
@@ -1327,7 +1336,7 @@ export abstract class CarParts extends CarGlass {
       const frame = g.skin ?? (g.parts.includes(DOOR_LEFT) ? DOOR_LEFT : DOOR_RIGHT);
       const laminated = g.skin === "glassFront";
       if (laminated && g.state === "intact" && this.deform.glassDistortion(frame) > GLASS_CRACK) this.crackGlass(g);
-      if (this.deform.shatterDistortion(frame) > (laminated ? GLASS_LAMINATED : GLASS_TEMPERED)) this.shatterGlass(g);
+      if (this.deform.shatterDistortion(frame) > (laminated ? GLASS_LAMINATED : GLASS_TEMPERED) || (this.deform.roofPast(g.header, g.skin) > GLASS_TEMPERED && this.paneFramed(g))) this.shatterGlass(g);
     }
 
     const ebs = this.deform.hitSpeedValue;
