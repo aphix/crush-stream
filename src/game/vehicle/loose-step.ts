@@ -257,6 +257,7 @@ function supportShape(shape: LooseShape): void {
     shape.points[k * 3 + 1] = SHELL.xyz[at + 1]! - c.y;
     shape.points[k * 3 + 2] = SHELL.xyz[at + 2]! - c.z;
   }
+  pairLone(shape);
   completeTwins(shape);
   let reach = 0;
   for (let k = 0; k < SHAPE_POINTS * 3; k += 3) reach = Math.max(reach, Math.sqrt(shape.points[k]! ** 2 + shape.points[k + 1]! ** 2 + shape.points[k + 2]! ** 2));
@@ -266,12 +267,25 @@ function supportShape(shape: LooseShape): void {
 
 const CORNER_FILL_SQ = CORNER_FILL * CORNER_FILL;
 
-/** Whether a point of `shape` (about its middle) stands within `CORNER_FILL` of (`x`, `y`, `z`). */
-function supportNear(shape: LooseShape, x: number, y: number, z: number): boolean {
-  for (let k = 0; k < SHAPE_POINTS * 3; k += 3) {
-    if ((shape.points[k]! - x) ** 2 + (shape.points[k + 1]! - y) ** 2 + (shape.points[k + 2]! - z) ** 2 <= CORNER_FILL_SQ) return true;
+/** The slot of `shape`'s point (about its middle) nearest (`x`, `y`, `z`) within `CORNER_FILL`, -1 for none. */
+function supportNearest(shape: LooseShape, x: number, y: number, z: number): number {
+  let near = CORNER_FILL_SQ;
+  let slot = -1;
+  for (let k = 0; k < SHAPE_POINTS; k++) {
+    const off = (shape.points[k * 3]! - x) ** 2 + (shape.points[k * 3 + 1]! - y) ** 2 + (shape.points[k * 3 + 2]! - z) ** 2;
+    if (off > near) continue;
+    near = off;
+    slot = k;
   }
-  return false;
+  return slot;
+}
+
+/** Slot `k` of `shape` takes the shell point `at` (`SHELL.xyz`). */
+function takeShellPoint(shape: LooseShape, k: number, at: number): void {
+  const c = shape.centre;
+  shape.points[k * 3] = SHELL.xyz[at]! - c.x;
+  shape.points[k * 3 + 1] = SHELL.xyz[at + 1]! - c.y;
+  shape.points[k * 3 + 2] = SHELL.xyz[at + 2]! - c.z;
 }
 
 /** The last slot of `shape` whose point an earlier slot holds as well (the farthest point along two ways is one), -1 where none repeats. */
@@ -298,11 +312,32 @@ function shellNearest(c: { x: number; y: number; z: number }, x: number, y: numb
   return at;
 }
 
+/** A part whose middle stands this near (m) its car's middle plane is drawn the same either side of it. */
+const MIRRORED = 1e-4;
+
+/** Each point of `shape` whose mirror image stands only near another chosen point moves, twice `CORNER_FILL` at most, to the drawn mirror image of that point: the two are then a pair. */
+function pairLone(shape: LooseShape): void {
+  const c = shape.centre;
+  if (Math.abs(c.x) > MIRRORED) return;
+  for (let k = 0; k < SHAPE_POINTS; k++) {
+    const x = -shape.points[k * 3]! - 2 * c.x;
+    const y = shape.points[k * 3 + 1]!;
+    const z = shape.points[k * 3 + 2]!;
+    const twin = supportNearest(shape, x, y, z);
+    if (twin < 0 || twin === k) continue;
+    const [tx, ty, tz] = [shape.points[twin * 3]!, shape.points[twin * 3 + 1]!, shape.points[twin * 3 + 2]!];
+    if ((tx - x) ** 2 + (ty - y) ** 2 + (tz - z) ** 2 < MIRRORED * MIRRORED) continue;
+    const at = shellNearest(c, -tx - 2 * c.x, ty, tz);
+    if (at >= 0) takeShellPoint(shape, k, at);
+  }
+}
+
 /**
  * A shell drawn the same either side of its car's middle plane (a bumper) is supported the same either side. The farthest point along a way
  * can tie between a pair of mirror images (a bumper's two lower front ends) and one slot takes one of them, which left the part on a lone
  * front point that tipped it forward end over end as it slid. A drawn mirror image of a chosen point that no chosen point stands at goes in
- * a slot another repeats.
+ * a slot another repeats. On a part whose middle is its car's, an image a chosen point only stands near (a cover's lip beside its rim's return, 12 mm)
+ * is no twin: `pairLone` has made those exact first, or the part rests twisted and curves as it slides.
  */
 function completeTwins(shape: LooseShape): void {
   const c = shape.centre;
@@ -310,13 +345,13 @@ function completeTwins(shape: LooseShape): void {
     const x = -shape.points[k * 3]! - 2 * c.x;
     const y = shape.points[k * 3 + 1]!;
     const z = shape.points[k * 3 + 2]!;
-    if (supportNear(shape, x, y, z)) continue;
+    const twin = supportNearest(shape, x, y, z);
+    // On a part about the car's middle plane a point beside that plane is near its own image: that is no twin.
+    if (twin >= 0 && (twin !== k || Math.abs(c.x) > MIRRORED || Math.abs(x - shape.points[k * 3]!) < MIRRORED)) continue;
     const at = shellNearest(c, x, y, z);
     const slot = at < 0 ? -1 : repeatedSlot(shape);
     if (slot < 0) continue;
-    shape.points[slot * 3] = SHELL.xyz[at]! - c.x;
-    shape.points[slot * 3 + 1] = SHELL.xyz[at + 1]! - c.y;
-    shape.points[slot * 3 + 2] = SHELL.xyz[at + 2]! - c.z;
+    takeShellPoint(shape, slot, at);
   }
 }
 
