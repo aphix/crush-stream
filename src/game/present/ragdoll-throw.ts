@@ -564,11 +564,6 @@ export abstract class RagdollThrower extends RagdollStepper {
     return this.props.centre(i, p, v);
   }
 
-  /** As `propAt`, without its velocity: nothing is read from Rapier, so it can be asked every frame. */
-  propMiddle(i: number, p: THREE.Vector3): boolean {
-    return this.props.middle(i, p);
-  }
-
   /** What is out now, for the capture trace: each dummy (pool slot, his walker's state while its motors hold him up, sim s out, torso as last stepped and its velocity) and each knocked prop. */
   outNow(): { dummies: DummyTrace[]; props: PropTrace[] } {
     const dummies: DummyTrace[] = [];

@@ -46,7 +46,7 @@ const IN_HANDS = 1;
 const SLIDING = 2;
 
 type LoadsHost = {
-  ragdolls: Pick<RagdollSystem, "holdProp" | "letGoProp" | "propAt" | "propMiddle" | "propRests" | "propHalfHeight">;
+  ragdolls: Pick<RagdollSystem, "holdProp" | "letGoProp" | "propAt" | "propRests" | "propHalfHeight">;
   race: {
     readonly props: readonly Placed[];
     readonly moved: MovedProps;
@@ -368,13 +368,13 @@ export class OpenWorldLoads {
     const { ragdolls } = this.host;
     if (this.state[index] === IN_HANDS) ragdolls.letGoProp(index, -1, _v.set(0, 0, 0));
     this.state[index] = SLIDING;
-    this.clock[index] = ragdolls.propMiddle(index, _spot) ? 0 : SLIDE_S;
+    this.clock[index] = ragdolls.propAt(index, _spot, _v) ? 0 : SLIDE_S;
   }
 
   /** Whether load `index` here is not where the table (`_held`) has it: not off its spot yet, or a guest's come to rest elsewhere. */
   private astray(index: number): boolean {
     const { ragdolls } = this.host;
-    if (!ragdolls.propMiddle(index, _spot)) return true;
+    if (!ragdolls.propAt(index, _spot, _v)) return true;
     return this.host.guest() && _spot.distanceTo(_held.at) > ASTRAY_M && ragdolls.propRests(index, _pose);
   }
 
