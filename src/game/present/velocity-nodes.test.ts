@@ -1,12 +1,17 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import { attribute, float, vec4 } from "three/tsl";
-import { MeshBasicNodeMaterial, NodeFrame, type Node } from "three/webgpu";
+import { MeshBasicNodeMaterial, MeshStandardNodeMaterial, NodeFrame, type Node } from "three/webgpu";
 import { stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { MAT } from "../kernel/material-ids.ts";
+import { PREFABS, type PrefabId } from "../world/catalog.ts";
 import { PREFAB } from "../world/constants.ts";
+import type { Placed } from "../world/placements.ts";
+import { postOf } from "../world/posts.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
+import { applyNodePatches } from "../vehicle/material-seam.ts";
 import { instanceScale } from "../vehicle/node-parts.ts";
+import { provideNodePatches } from "./node-patches.ts";
 import { plainMaterials } from "./prefab-materials.test-util.ts";
 import { PropTumble } from "./prop-tumble.ts";
 import { budgetedVelocity, dropsPreviousFrame, sceneOutputs } from "./velocity-nodes.ts";
@@ -97,15 +102,58 @@ describe("given a prop mesh whose placements a knock may or may not move", () =>
     expect(dropsPreviousFrame(mesh), "dropped").toBe(false);
     expect(attributesOf(mesh, 3, true), "attributes").toBe(attributesOf(mesh, 3, false));
   });
+});
 
-  it("when the course's lamps and trees stand, then the lamps keep last frame's matrices, for a car may lean or break one after their shader is built, and the trees drop them", () => {
-    const dropped = (prefab: typeof PREFAB.acornLamp | typeof PREFAB.tree): boolean[] => {
-      const meshes: THREE.InstancedMesh[] = [];
-      new PropTumble([{ prefab, x: 0, y: 0, z: 0, yaw: 0, sx: 1, sy: 1, sz: 1 }], plainMaterials(new THREE.MeshBasicMaterial()), (mesh) => meshes.push(mesh));
-      return meshes.map(dropsPreviousFrame);
-    };
-    expect(dropped(PREFAB.acornLamp), "the lamp's post, head and pool").toEqual([false, false, false]);
-    expect(dropped(PREFAB.tree)[0], "the tree").toBe(true);
+describe("given the course's props in the tagged vertex-coloured material the game draws them with", () => {
+  beforeAll(provideNodePatches);
+
+  const plain = tagMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true }), MAT.GENERIC);
+  /** Every prop drawn from the catalog but the scenery sprites, which only a course's asset names. */
+  const DRAWN = (Object.keys(PREFABS) as PrefabId[]).filter((id) => !id.startsWith("asset"));
+  const movable = (id: PrefabId): boolean => PREFABS[id].body === "knock" || postOf(id) !== undefined;
+
+  /** One `prefab` standing alone, and the meshes it is drawn as. */
+  function standing(prefab: PrefabId): { tumble: PropTumble; meshes: THREE.InstancedMesh[] } {
+    const meshes: THREE.InstancedMesh[] = [];
+    const placed: Placed = { prefab, x: 0, y: 0, z: 0, yaw: 0, sx: 1, sy: 1, sz: 1 };
+    const tumble = new PropTumble([placed], { ...plainMaterials(new THREE.MeshBasicMaterial()), plain }, (mesh) => meshes.push(mesh));
+    return { tumble, meshes };
+  }
+
+  const inPlain = (prefab: PrefabId): THREE.InstancedMesh[] => standing(prefab).meshes.filter((mesh) => mesh.material === plain);
+
+  /** The vertex inputs the upscaler's scene pass reads of `mesh`. */
+  function inputsOf(mesh: THREE.InstancedMesh): number {
+    const node = new MeshStandardNodeMaterial({ vertexColors: true, flatShading: true });
+    applyNodePatches(plain, node);
+    return vertexAttributes(buildShader(upscalerRenderer(), mesh, node));
+  }
+
+  it("when a lamp stands, then its post, head and pool keep last frame's matrices, for a car may break it after their shader is built, and so does the dark head it is given then", () => {
+    const { tumble, meshes } = standing(PREFAB.acornLamp);
+    expect(meshes.map(dropsPreviousFrame), "the post, the head and the pool").toEqual([false, false, false]);
+    tumble.place(0, new THREE.Vector3(1, 0, 0), new THREE.Quaternion());
+    expect(meshes, "control: the break made a dark head").toHaveLength(4);
+    expect(dropsPreviousFrame(meshes[3]!), "the dark head").toBe(false);
+  });
+
+  it("when a post, a bin, a cone and a cafe set are built for the upscaler, then the three that move read last frame's four columns over what the cafe set reads, and none reads more than 16 inputs", () => {
+    const still = inputsOf(inPlain(PREFAB.cafeSet)[0]!);
+    for (const id of [PREFAB.acornLamp, PREFAB.litterBin, PREFAB.cone]) {
+      const inputs = inputsOf(inPlain(id)[0]!);
+      expect(inputs - still, `${id}: inputs over the cafe set's`).toBe(4);
+      expect(inputs, `${id}: inputs`).toBeLessThanOrEqual(VERTEX_ATTRIBUTE_LIMIT);
+    }
+  });
+
+  it("when every prop is drawn, then each that moves keeps last frame's matrices, and none has the attributes of one that stands still: three would hand it that one's shader", () => {
+    const attributesDrawn = (ids: readonly PrefabId[]): Set<string> => new Set(ids.flatMap((id) => inPlain(id).map((mesh) => Object.keys(mesh.geometry.attributes).sort().join())));
+    const moving = DRAWN.filter(movable);
+    expect(moving.filter((id) => inPlain(id).some(dropsPreviousFrame)), "movers drawn as still").toHaveLength(0);
+    const still = attributesDrawn(DRAWN.filter((id) => !movable(id)));
+    const shared = [...attributesDrawn(moving)].filter((names) => still.has(names));
+    expect([moving.length > 0, still.size > 0], "control: both kinds are drawn").toEqual([true, true]);
+    expect(shared, "attributes a mover shares with a still prop").toHaveLength(0);
   });
 });
 

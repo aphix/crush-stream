@@ -40,6 +40,14 @@ type Sway = { x: number; z: number; vx: number; vz: number; toX: number; toZ: nu
 /** Told of a placement drawn off its rest: `by` the world transform from where it stood to where it is drawn, `broken` off its foot (null: it stands again). */
 type Follower = (index: number, by: THREE.Matrix4 | null, broken: boolean) => void;
 
+/**
+ * `geometry`, of a prop that can move, without the uv its untextured material never reads: with it WebGPU's 16 vertex inputs have no room for last frame's matrices.
+ * Three also shares one shader between meshes of the same material and attributes, so a still prop, which keeps its uv, never hands a moving one the shader that leaves them out.
+ */
+function dropUnreadUv(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
+  return geometry.deleteAttribute("uv");
+}
+
 /** Placement `p`'s standing matrix into `out`, turned and sized by its drawn `pose` when it has one, then tipped `lean` about its own z (a far cluster member's tilt). */
 function restMatrix(p: Placed, pose: DrawnPose | null, out: THREE.Matrix4): THREE.Matrix4 {
   _q.setFromAxisAngle(_up, pose === null ? p.yaw : p.yaw + pose.yaw);
@@ -116,8 +124,13 @@ export class PropTumble {
       const style = styleOf(first);
       const partsKey = `${id}:${style ?? ""}`;
       let built = parts.get(partsKey);
-      if (!built) parts.set(partsKey, (built = prefabParts(id, mats, style)));
-      const knockOf = Int32Array.from(list, (idx) => (PREFABS[id].body === "knock" ? idx : -1));
+      const knocks = PREFABS[id].body === "knock";
+      const leans = postOf(id, first.style) !== undefined;
+      if (!built) {
+        parts.set(partsKey, (built = prefabParts(id, mats, style)));
+        if (knocks || leans) for (const part of built) if (part.material === mats.plain) dropUnreadUv(part.geometry);
+      }
+      const knockOf = Int32Array.from(list, (idx) => (knocks ? idx : -1));
       this.knockOf.push(knockOf);
       const group = this.meshes.length;
       // Told here, not as its meshes are filled: a prefab that draws nothing (a signal's pole) has none, and would answer to the first group's first prop.
@@ -136,7 +149,7 @@ export class PropTumble {
           }
           mesh.computeBoundingSphere();
           mesh.userData.knockOf = knockOf;
-          mesh.userData.leans = postOf(id, first.style) !== undefined;
+          mesh.userData.leans = leans;
           add(mesh, id, part.shared ? part.material : null, part.shadow !== false && first.far !== true);
           return mesh;
         }),
@@ -245,7 +258,7 @@ export class PropTumble {
   /** The dark heads of the lamps of `group`: one instance a lamp, none of them showing yet. */
   private makeDeadHeads(group: number, id: PrefabId): THREE.InstancedMesh {
     const lit = this.meshes[group]![this.lights[group]!.indexOf("head")]!;
-    const dead = new THREE.InstancedMesh(painted([[lit.geometry.clone(), DEAD_GLASS, MAT.LAMP_POLE]]), this.plain, lit.count);
+    const dead = new THREE.InstancedMesh(dropUnreadUv(painted([[lit.geometry.clone(), DEAD_GLASS, MAT.LAMP_POLE]])), this.plain, lit.count);
     _rest.makeScale(0, 0, 0);
     for (let slot = 0; slot < dead.count; slot++) dead.setMatrixAt(slot, _rest);
     dead.geometry.computeBoundingSphere();
