@@ -5,7 +5,8 @@ import { planInterior } from "../../world/openworld/interior-plan.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import type { Piece } from "../prefab-pieces.ts";
 import { brick } from "./interior-brick.ts";
-import { buildDetail, buildShell } from "./interior-build.ts";
+import { buildShell } from "./interior-build.ts";
+import { buildDetail } from "./interior-fights.test-util.ts";
 import { hiddenFaces, solidBoxes, withoutHidden } from "./interior-hidden.ts";
 
 const PAINT = 0xcccccc;

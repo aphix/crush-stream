@@ -8,7 +8,7 @@ import { FACADE_DARK_MAX, FACADE_GLOW, FACADE_OPEN_MAX, FACADE_OPEN_SLOT_FLOATS,
 import { FACE, type SightField } from "../openworld-sight.ts";
 import type { Piece } from "../prefab-pieces.ts";
 import { RoomBaker } from "./interior-bake.ts";
-import { buildDetail, buildShell } from "./interior-build.ts";
+import { buildShell, detailSteps } from "./interior-build.ts";
 import { BAKE_CORNERS_PER_FRAME, CLOSED_GLOW, DAY_SKY_GAIN, GLASS_OPACITY, INTERIOR_FAR, INTERIOR_GLASS_NAME, INTERIOR_LINGER, INTERIOR_NEAR, LAMP_DAY, LAMP_ROOM_DAY, OPEN_FADE_SECONDS, PACK_START_VERTICES, SHELL_FAR, SHELL_NEAR, SHOPFRONT_ROOMS, SOLIDS_NEAR, VESTIBULE_REACH } from "./interior-constants.ts";
 import { DoorSet, type DoorOpeners, type PinnedSpots } from "./interior-doors.ts";
 import { lightingOf, type RoomLight } from "./interior-light.ts";
@@ -60,8 +60,8 @@ type Entry = {
   solids: Solids;
 };
 
-/** A part of `entry`'s room under way: its envelope, or (`detail`) its furnishing. */
-type Work = { entry: Entry; detail: boolean; solid: Piece[]; glow: Piece[]; glass: Piece[] };
+/** A part of `entry`'s room under way: its envelope, or (`detail`) its furnishing, whose pieces are `making` until they are all made (null: they are). */
+type Work = { entry: Entry; detail: boolean; making: ReturnType<typeof detailSteps> | null; solid: Piece[]; glow: Piece[]; glass: Piece[] };
 
 type SolidsListener = (solids: readonly InteriorSolid[]) => void;
 
@@ -348,11 +348,29 @@ export class InteriorSet {
     for (let door = entry.firstDoor; door < entry.firstDoor + entry.doorCount; door++) this.doors.showVestibule(door, shown);
   }
 
-  /** Makes the pieces of `entry`'s envelope or (`detail`) its furnishing and takes them on; a part under way is given up. */
+  /** Takes on `entry`'s envelope, its pieces made, or (`detail`) its furnishing, its pieces still to make (`make`); a part under way is given up. */
   private begin(entry: Entry, detail: boolean): Work {
-    this.work = { entry, detail, glow: [], ...(detail ? buildDetail(entry.plan) : buildShell(entry.plan)) };
-    this.baker.begin(entry.light, this.work.solid, detail);
+    this.work = { entry, detail, making: null, solid: [], glow: [], glass: [] };
+    if (detail) this.work.making = detailSteps(entry.plan);
+    else {
+      Object.assign(this.work, buildShell(entry.plan));
+      this.baker.begin(entry.light, this.work.solid, false);
+    }
     return this.work;
+  }
+
+  /** One step of `work`'s pieces, or (`whole`) every step left; true when they were all made before this call, or are now and `whole`: a frame that makes pieces lights none. */
+  private make(work: Work, whole: boolean): boolean {
+    while (work.making !== null) {
+      const step = work.making.next();
+      if (step.done === true) {
+        work.making = null;
+        Object.assign(work, step.value);
+        this.baker.begin(work.entry.light, work.solid, true);
+      }
+      if (!whole) return false;
+    }
+    return true;
   }
 
   /** Entry `at`'s envelope or (`detail`) its furnishing wants to be begun: the nearest door's is, and a room's furnishing after its envelope. */
@@ -363,7 +381,7 @@ export class InteriorSet {
   }
 
   /**
-   * Entry `at`'s envelope or (`detail`) its furnishing once it is ready to pack, null until then. One part is under way at a time and each frame does one step of it: its pieces, then `BAKE_CORNERS_PER_FRAME` of their
+   * Entry `at`'s envelope or (`detail`) its furnishing once it is ready to pack, null until then. One part is under way at a time and each frame does one step of it: its pieces (`make`), then `BAKE_CORNERS_PER_FRAME` of their
    * light a frame. It is offered while `wanted`, and given up if the room is hidden before it is done. A room the player's walker stands in is not waited for: both its parts are whole the same frame, since the physics
    * holds its furniture as soon as its envelope stands.
    */
@@ -379,8 +397,9 @@ export class InteriorSet {
       this.work = null;
       return null;
     }
-    const work = mine ? this.work : this.begin(entry, detail);
+    const work = (mine ? this.work : null) ?? this.begin(entry, detail);
     this.worked = true;
+    if (!this.make(work, inside)) return null;
     if (!this.baker.step(inside ? Infinity : BAKE_CORNERS_PER_FRAME)) return null;
     this.work = null;
     return work;

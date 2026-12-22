@@ -9,7 +9,7 @@ export const SHELL_NEAR = 110;
 export const SHELL_FAR = 130;
 /** How long an interior must stay out of range before it is dropped (s), so walking along a street does not build and drop one at a boundary. */
 export const INTERIOR_LINGER = 3;
-/** Corners of a room part lit in one frame (an envelope has 2,500 to 6,000, a furnishing 9,000 to 30,000): a furnished room stands within a dozen frames of being wanted, behind its painted windows until then. */
+/** Corners of a room part lit in one frame (an envelope has 2,500 to 6,000, a furnishing 9,000 to 30,000): a furnished room stands within twenty frames of being wanted, behind its painted windows until then. */
 export const BAKE_CORNERS_PER_FRAME = 5000;
 /** An interior's solids are handed to the physics while its door is within this of the eye (m): a walker meets walls and furniture only near a player. */
 export const SOLIDS_NEAR = 25;

@@ -6,8 +6,8 @@ import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { soupOf } from "../mesh-census.test-util.ts";
 import { painted } from "../prefab-pieces.ts";
-import { buildDetail, buildShell } from "./interior-build.ts";
-import { roomFightArea } from "./interior-fights.test-util.ts";
+import { buildShell } from "./interior-build.ts";
+import { buildDetail, roomFightArea } from "./interior-fights.test-util.ts";
 
 const EPSILON = 1e-6;
 /** A triangle's normal reads as vertical (a wall) when its y is under this, and as a floor or a sill's top when it is over the other. */

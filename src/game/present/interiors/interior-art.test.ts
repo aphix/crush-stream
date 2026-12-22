@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import * as THREE from "three";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { detCos, detSin } from "../../kernel/physics-core.js";
 import { createCrowdPoses, type CrowdPoses } from "../../ai/civilians/crowd-poses.ts";
 import { SPECIES } from "../../ai/civilians/civilian-constants.ts";
@@ -384,10 +384,32 @@ describe("given a coffee shop whose room is wanted and not yet built", () => {
       if (set["work"] !== null) expect(set.stats().vertices, `frame ${frames}: vertices drawn with a part under way`).toBe(drawn);
     }
     expect(set.stats().details, "furnished").toBe(1);
-    // An envelope and a furnishing of 18,000 corners and more: begun, then lit 5,000 at a time.
+    // An envelope and a furnishing of 18,000 corners and more: each begun, the furnishing's pieces made in steps, then lit 5,000 corners at a time.
     expect(frames, "frames it took").toBeGreaterThan(5);
     expect(frames, "frames it took").toBeLessThan(20);
     expect(Math.max(...shares), "corners in the largest share").toBe(BAKE_CORNERS_PER_FRAME);
+    set.dispose();
+  });
+
+  it("when its furnishing is made, then no frame makes half of its pieces", () => {
+    const set = new InteriorSet(lone);
+    while (!(set["work"]?.detail ?? false)) settle(set, coffee.doorX, coffee.doorZ, openers(), 1);
+    // Every piece is a geometry given its position once.
+    const spy = vi.spyOn(THREE.BufferGeometry.prototype, "setAttribute");
+    const positions = (): number => spy.mock.calls.filter(([name]) => name === "position").length;
+    const made: number[] = [];
+    try {
+      while (set["work"]?.making != null) {
+        const before = positions();
+        settle(set, coffee.doorX, coffee.doorZ, openers(), 1);
+        made.push(positions() - before);
+      }
+    } finally {
+      spy.mockRestore();
+    }
+    const all = made.reduce((sum, count) => sum + count, 0);
+    expect(all, "control: pieces made in all").toBeGreaterThan(100);
+    expect(Math.max(...made), `the most in one frame, of ${made.join(", ")}`).toBeLessThan(all / 2);
     set.dispose();
   });
 
