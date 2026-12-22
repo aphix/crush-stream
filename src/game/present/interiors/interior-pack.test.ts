@@ -84,6 +84,19 @@ describe("given a packed mesh that a build outgrows", () => {
   });
 });
 
+describe("given a packed mesh drawn by three's WebGPU path, which sends a buffer marked dynamic whole at every draw", () => {
+  it("when it is built into and outgrown, then none of its streams, first or grown, is marked dynamic", () => {
+    const mesh = packed(BRICK_VERTICES);
+    const marked = (): string => Object.entries(mesh.mesh.geometry.attributes).filter(([, stream]) => stream instanceof THREE.BufferAttribute && stream.usage === THREE.DynamicDrawUsage).map(([name]) => name).join();
+    expect(Object.keys(mesh.mesh.geometry.attributes).length, "control: its streams").toBe(4);
+    expect(marked(), "as made").toBe("");
+    const { storage } = mesh;
+    for (const x of [0, 3]) mesh.add([pieceAt(x, 0xff0000)], 0, 0, 0);
+    expect(mesh.storage, "control: it grew").not.toBe(storage);
+    expect(marked(), "grown").toBe("");
+  });
+});
+
 describe("given a piece packed with a turn and a place", () => {
   it("when its corners and normals are read, then they are the piece turned about y and moved, as a geometry's rotateY and translate do", () => {
     const mesh = packed();

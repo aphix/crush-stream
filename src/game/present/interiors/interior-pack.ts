@@ -127,10 +127,9 @@ export class PackedMesh {
     this.mesh.removeFromParent();
   }
 
+  /** Not marked dynamic: three's WebGPU path sends a dynamic buffer whole at every draw, and these megabytes change only with a build, a drop or a shut shop (`uploadRange`). */
   private streamOf(vertices: number, floats = STREAM_FLOATS): THREE.BufferAttribute {
-    const stream = new THREE.BufferAttribute(new Float32Array(vertices * floats), floats);
-    stream.setUsage(THREE.DynamicDrawUsage);
-    return stream;
+    return new THREE.BufferAttribute(new Float32Array(vertices * floats), floats);
   }
 
   private geometryOf(): THREE.BufferGeometry {
