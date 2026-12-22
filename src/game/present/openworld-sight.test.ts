@@ -24,7 +24,7 @@ const street = cameraAt(0, EYE_HEIGHT_M, 0, 0, EYE_HEIGHT_M, 100);
 
 function fieldSeenBy(cameras: readonly THREE.Camera[], solids = [BUILDING]): SightField {
   const field = new SightField(solids, IDS);
-  field.update(cameras, 0, []);
+  field.update(cameras, []);
   return field;
 }
 
@@ -90,7 +90,8 @@ describe("given a person behind a building, observed once a frame by a camera on
     const field = new SightField([BUILDING], IDS);
     let seen = false;
     for (let frame = 0; frame <= frames; frame++) {
-      field.update([street], frame * FRAME_S, []);
+      field.now = frame * FRAME_S;
+      field.update([street], []);
       seen = field.observe(person, x, z, PERSON_M);
     }
     return { field, seen };
@@ -110,7 +111,8 @@ describe("given a person behind a building, observed once a frame by a camera on
 
   it("when the person steps out from behind the building, then the clock reads 0 the same frame", () => {
     const { field } = observedFor(40, 0, 50);
-    field.update([street], 4.1, []);
+    field.now = 4.1;
+    field.update([street], []);
     expect(field.observe(person, 30, 50, PERSON_M), "seen out past the side").toBe(true);
     expect(field.unseenFor(person), "seconds unseen").toBe(0);
   });
@@ -120,16 +122,18 @@ describe("given a person behind a building, observed once a frame by a camera on
     expect(field.unseenFor(person + 1), "an id nobody observed").toBe(0);
     field.reset(person);
     expect(field.unseenFor(person), "after the reset").toBe(0);
-    field.update([street], 10, []);
+    field.now = 10;
+    field.update([street], []);
     field.observe(person, 0, 50, PERSON_M);
-    field.update([street], 12, []);
+    field.now = 12;
+    field.update([street], []);
     expect(field.unseenFor(person), "2 s after the first look since the reset").toBe(2);
   });
 });
 
 describe("given players' cars and claimed ids", () => {
   const field = new SightField([], IDS);
-  field.update([], 0, [{ group: { position: { x: 100, z: 0 } } }]);
+  field.update([], [{ group: { position: { x: 100, z: 0 } } }]);
 
   it("when a point is within the radius of a player's car, then it is near, and past the radius it is not", () => {
     expect(field.near(130, 0, 40), "30 m from the car").toBe(true);
@@ -145,12 +149,13 @@ describe("given players' cars and claimed ids", () => {
 
   it("when an owner gives its ids back and claims again, then it gets the same ids with fresh clocks, and the field never runs out however often it does", () => {
     const owners = new SightField([], IDS);
-    owners.update([], 0, []);
+    owners.update([], []);
     const cars = owners.claim(4);
     const interiors = owners.claim(4);
     const traffic = owners.claim(6);
     owners.observe(traffic, 0, 0, PERSON_M);
-    owners.update([], 5, []);
+    owners.now = 5;
+    owners.update([], []);
     for (let rebuild = 0; rebuild < IDS; rebuild++) {
       owners.release(traffic, 6);
       expect(owners.claim(6), "the traffic's ids after a rebuild").toBe(traffic);
@@ -226,14 +231,17 @@ describe("given a shop's interior behind a block, its verdicts recorded once a f
   it("when 2.9 s have passed, then the grace is not up, at 3 s it is, and when a camera past the block sees in, the clock reads 0", () => {
     const field = new SightField([BLOCK_BETWEEN, FAR_SHOP_BOX], IDS);
     for (let frame = 0; frame <= 29; frame++) {
-      field.update([street], frame * FRAME_S, []);
+      field.now = frame * FRAME_S;
+      field.update([street], []);
       field.recordSighting(interior, seesInto(field, FAR_SHOP, FACE.front));
     }
     expect(field.unseenFor(interior), "seconds unseen at 2.9 s").toBeLessThan(HIDE_GRACE);
-    field.update([street], 3, []);
+    field.now = 3;
+    field.update([street], []);
     field.recordSighting(interior, seesInto(field, FAR_SHOP, FACE.front));
     expect(field.unseenFor(interior), "seconds unseen at 3 s").toBeGreaterThanOrEqual(HIDE_GRACE);
-    field.update([cameraAt(0, EYE_HEIGHT_M, 55, 0, EYE_HEIGHT_M, 100)], 3.1, []);
+    field.now = 3.1;
+    field.update([cameraAt(0, EYE_HEIGHT_M, 55, 0, EYE_HEIGHT_M, 100)], []);
     expect(field.recordSighting(interior, seesInto(field, FAR_SHOP, FACE.front)), "seen from past the block").toBe(true);
     expect(field.unseenFor(interior), "seconds unseen once seen").toBe(0);
   });
@@ -248,9 +256,9 @@ describe("given a shop's footprint and the players standing about it", () => {
 
   it("when the walker stands in the shop, then a player is inside it, and on the sidewalk in front of it no one is", () => {
     const field = new SightField([SHOP_BOX], IDS);
-    field.update([street], 0, players(5, 31));
+    field.update([street], players(5, 31));
     expect(inside(field), "player inside, 5 m along the shop and 1 m behind its middle").toBe(true);
-    field.update([street], 0, players(0, 24));
+    field.update([street], players(0, 24));
     expect(inside(field), "player inside, on the sidewalk 2 m in front of the shopfront").toBe(false);
   });
 });
@@ -289,7 +297,7 @@ describe("given the zero-boxing forms of the queries, over a street camera and a
 
   it("when the probe is aimed at a place and a player's car stands near it, then it is near, and not once the radius is short of the car", () => {
     const nearField = new SightField([], IDS);
-    nearField.update([], 0, [{ group: { position: { x: 100, z: 0 } } }]);
+    nearField.update([], [{ group: { position: { x: 100, z: 0 } } }]);
     Object.assign(nearField.probe, { x: 130, z: 0, radius: 40 });
     expect(nearField.nearProbe(), "30 m from the car, within 40").toBe(true);
     nearField.probe.radius = 20;

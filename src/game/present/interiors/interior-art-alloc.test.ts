@@ -51,12 +51,11 @@ for (let at = 0; at < PLACES; at++) {
 }
 const openers = { poses: crowd, walker: null, others: [], closed: null };
 const length = PLACES * PITCH_M;
-let now = 0;
 
 /** One frame with the eye at `x` on the street. */
 function frame(x: number): void {
-  now += FRAME;
-  sight.update([], now, []);
+  sight.now += FRAME;
+  sight.update([], []);
   set.update(x, OFFSET_M, FRAME, sight, openers);
 }
 
