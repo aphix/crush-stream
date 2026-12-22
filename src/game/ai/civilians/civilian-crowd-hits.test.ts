@@ -1,5 +1,8 @@
 import { firstMismatch } from "../../kernel/compare-arrays.test-util.ts";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { carWithLoose } from "../../contact/loose-body.test-util.ts";
+import type { DeformableCar } from "../../vehicle/car.ts";
+import { activeGround } from "../../world/ground.ts";
 import { tickAt } from "./civilian-clock.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { DECISION_HZ, EVENT_KIND, EVENT_TRIPLE, FLAG, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
@@ -64,6 +67,44 @@ describe("given a host crowd, a civilian walking out and a car driving at them",
     expect(struck.length, "strikes").toBe(0);
     expect(crowd.poses.shown[resident], "still shown").toBe(1);
     expect(crowd.eventLog().length, "log").toBe(0);
+  });
+});
+
+describe("given a host crowd with civilians out and a wheel popped off a car parked a kilometre away", () => {
+  const FAR_M = 1000;
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("when the wheel flies out there, near nobody, then a step reads the ground no more often than one with no car", () => {
+    const crowd = newCrowd(map);
+    const seconds = stepUntilShown(crowd);
+    const { car, throwAt } = carWithLoose(FAR_M, FAR_M, "wheel");
+    throwAt(FAR_M, FAR_M);
+    const heightAt = vi.spyOn(activeGround(), "heightAt");
+    const readsWith = (cars: readonly DeformableCar[]): number => {
+      heightAt.mockClear();
+      crowd.step(seconds, cars, true);
+      return heightAt.mock.calls.length;
+    };
+    const alone = readsWith([]);
+    expect(readsWith([car]), "ground reads of a step with the wheel in the air").toBe(alone);
+    expect(crowd.poses.shown.reduce((sum, shown) => sum + shown, 0), "control: civilians out").toBeGreaterThan(0);
+    throwAt(crowd.poses.x[shownResident(crowd)]!, crowd.poses.z[shownResident(crowd)]!);
+    expect(readsWith([car]), "control: with the wheel at a civilian, the ground under her is read").toBeGreaterThan(alone);
+  });
+
+  it("when the wheel reaches a civilian at 9.4 m/s, then she is down where she stood, by the loose wheel", () => {
+    const crowd = newCrowd(map);
+    const seconds = stepUntilShown(crowd);
+    const resident = shownResident(crowd);
+    const { car, throwAt } = carWithLoose(FAR_M, FAR_M, "wheel");
+    throwAt(crowd.poses.x[resident]!, crowd.poses.z[resident]!);
+    crowd.step(seconds, [car], true);
+    const strike = crowd.takeStrikes().find((struck) => struck.guard === resident);
+    expect(strike?.loose, "struck by a loose part").toBe(true);
+    expect(crowd.poses.shown[resident], "still on her feet").toBe(0);
   });
 });
 

@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { BODY_POSTURE, makeFootRecord } from "../net/body-codec.ts";
+import { carWithLoose } from "../contact/loose-body.test-util.ts";
+import { BODY_FLAG, BODY_POSTURE, makeBodyFrame, makeFootRecord } from "../net/body-codec.ts";
+import { RUN_DOWN, runDownBy } from "../scenes/figure-strike.ts";
 import { OpenWorldPlayers } from "./openworld-players.ts";
 
+const HOST = 0;
 const GUEST = 1;
 const CAPACITY = 8;
 /** The wall seconds between two of a guest's foot messages (a 15 Hz message), and the metres he sprints between them (7 m/s). */
@@ -21,6 +24,33 @@ function heard(players: OpenWorldPlayers, n: number, reportedVx: number): void {
 
 /** Records heard before a speed is seen: the host measures over a quarter second, four 15 Hz steps and one more. */
 const RECORDS_FOR_A_SPEED = 6;
+
+/** Whether the host's record says the guest standing at the origin is struck, a step after the `off` of a car parked far away reached him at a popped wheel's leave speed. */
+function struckBy(off: "wheel" | "doorL"): boolean {
+  const players = new OpenWorldPlayers(CAPACITY);
+  const foot = makeFootRecord();
+  foot.y = 1;
+  foot.posture = BODY_POSTURE.stand;
+  players.hearFoot(GUEST, foot, 0);
+  const { car, throwAt } = carWithLoose(40, 40, off);
+  throwAt(0, 0);
+  expect(runDownBy(car, 0, 0, 0), "control: it knocks a standing man down there").toBe(RUN_DOWN.byPart);
+  players.step([car], HOST, 0, 0, null);
+  const frame = makeBodyFrame();
+  players.writeRecords(frame, HOST, null, 0, null);
+  expect(frame.count, "control: records of players on foot").toBe(1);
+  return (frame.state[0]! & BODY_FLAG.struck) !== 0;
+}
+
+describe("given a guest standing in the host's street", () => {
+  it("when a wheel popped off a car of the host's reaches him, then the host's record strikes him: his own machine only draws that wheel", () => {
+    expect(struckBy("wheel"), "struck").toBe(true);
+  });
+
+  it("when a torn door reaches him, then the host's record does not strike him: his own machine's copy of the door does", () => {
+    expect(struckBy("doorL"), "struck").toBe(false);
+  });
+});
 
 describe("given a guest on foot whose positions move 7 m/s along the host's clock", () => {
   it("when he reports a velocity of 0, then the host's seen speed of him is still 7 m/s once a quarter second of his records is heard; after his first record it is 0", () => {

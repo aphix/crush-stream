@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { launch, pooledCar } from "../../contact/crash-scenarios.test-util.ts";
+import { carWithLoose } from "../../contact/loose-body.test-util.ts";
 import { RUN_STRIDES_PER_SECOND, STRIDE_RADIANS_PER_METRE } from "../civilians/civilian-crowd-constants.ts";
 import { COP_DOWN_SECONDS, COP_RUN_SPEED, COP_PATROL_SPEED, CRIME_STEP_SECONDS } from "./crime-constants.ts";
 import { COP_MODE } from "./foot-cops.ts";
@@ -61,6 +62,22 @@ describe("a car runs a foot cop down as it does a civilian", () => {
     car.group.position.x = 1000;
     runFor(run, COP_DOWN_SECONDS + 1);
     expect(run.scene.copPoses.shown[COP], "back on his beat").toBe(1);
+  });
+
+  it("when a wheel popped off a car parked 40 m away reaches him at 9.4 m/s, then he is down where he stood, by the loose wheel, and it is the host's event", () => {
+    const run = harness([60, 0, 0]);
+    runFor(run, 1);
+    const { car, throwAt } = carWithLoose(60, 40, "wheel");
+    run.cars.push(car);
+    throwAt(run.scene.copPoses.x[COP]!, run.scene.copPoses.z[COP]!);
+    runFor(run, STEP_SECONDS);
+    expect(run.copDowns.map((down) => down.resident).join(","), "the host's event for that cop").toBe(String(COP));
+    const strikes = run.scene.takeCopStrikes();
+    expect(strikes.length, "throws").toBe(1);
+    expect(strikes[0]!.loose, "by a loose part").toBe(true);
+    expect(strikes[0]!.car, "of that car").toBe(0);
+    expect(strikes[0]!.vz, "standing still, for the wheel to strike").toBe(0);
+    expect(run.scene.foot.cops.mode[COP], "down").toBe(COP_MODE.down);
   });
 
   it("on a client, the host's knock heard puts the cop down when the client's clock reaches it, and its own hit test raises nothing", () => {
