@@ -1,5 +1,6 @@
 // Rust -> WASM port of the tyre hold's sag pass (`TyreSkin.liftSaggingTriangles`, `sagTriangle`): the JS's operations in its order
 // (f64 over f32 loads, f32 stores, `Math.min` / `Math.max` / `Math.hypot` as V8 has them), so the bits are the JS's.
+// What it leaves unread differs: only triangles and points that ask no corner up, found by bounds with slack over their rounding.
 // Nothing lives here between calls: the caller copies a call's inputs into a scratch arena and its results out.
 
 // car-tyre-skin.ts: `FALL`, `SAG_CLEAR`, `SAG_STEP`, `SAG_FLOOR_SLACK`, `SAG_EDGE_FADE`, `SAG_LIFTABLE`, `SAG_LIFT_FROM`, `UPPER_FADE`.
@@ -7,10 +8,18 @@ const FALL: f64 = 1.0;
 const SAG_CLEAR: f64 = 0.01;
 const SAG_STEP: f64 = 0.05;
 const SAG_FLOOR_SLACK: f64 = 1e-9;
-// car-tyre-skin.ts `ROW_SLOPE_MIN`.
-const ROW_SLOPE_MIN: f64 = 1e-9;
 // car-tyre-skin.ts `ROW_TOP_SLACK`.
 const ROW_TOP_SLACK: f64 = 1e-6;
+// How far (m, or of share) past a bound a lattice point is still read: far over the rounding of the bound and of the point's own value.
+const RUN_SLACK: f64 = 1e-8;
+// A change per lattice step (m, or of share) under this moves no point past `RUN_SLACK` along a whole row: the bound is read as level there.
+const LEVEL_STEP: f64 = 1e-12;
+// Under this square (m²) a row's points stand on one spot, and its chord of the arc is not solved for.
+const SPOT_SQUARE: f64 = 1e-18;
+// How near a whole number of steps the plain root of the longest edge may fall before `hypot3` decides the lattice's order.
+const ORDER_SLACK: f64 = 1e-9;
+// The share of the radius out along the road the tangent-plane floor is trusted to: past it the arc's slope magnifies rounding.
+const FLOOR_REACH: f64 = 0.99;
 const SAG_EDGE_FADE: f64 = 0.1;
 const SAG_LIFTABLE: f64 = 0.5;
 const SAG_LIFT_FROM: f64 = 0.25;
@@ -31,13 +40,16 @@ const JOB_FADE: usize = 15;
 
 #[inline(always)]
 fn js_min(a: f64, b: f64) -> f64 {
+    if a < b {
+        return a;
+    }
+    if b < a {
+        return b;
+    }
     if a.is_nan() || b.is_nan() {
         return f64::NAN;
     }
-    if a == 0.0 && b == 0.0 {
-        return if a.is_sign_negative() { a } else { b };
-    }
-    if a < b {
+    if a.is_sign_negative() {
         a
     } else {
         b
@@ -46,13 +58,16 @@ fn js_min(a: f64, b: f64) -> f64 {
 
 #[inline(always)]
 fn js_max(a: f64, b: f64) -> f64 {
+    if a > b {
+        return a;
+    }
+    if b > a {
+        return b;
+    }
     if a.is_nan() || b.is_nan() {
         return f64::NAN;
     }
-    if a == 0.0 && b == 0.0 {
-        return if a.is_sign_positive() { a } else { b };
-    }
-    if a > b {
+    if a.is_sign_positive() {
         a
     } else {
         b
@@ -142,18 +157,32 @@ impl Tyre {
     }
 }
 
-// car-tyre-skin.ts `clearOver`: how far (m) point `p` stands over the tyre's upper surface, less `gap`.
+// A point in a tyre's frame, off its hub (m): ahead along the road, along the axle, and up as `clearOver` reads its height.
+#[derive(Clone, Copy)]
+struct Framed {
+    ahead: f64,
+    along: f64,
+    up: f64,
+}
+
 #[inline(always)]
-fn clear_over(t: &Tyre, p: &[f64; 3], gap: f64) -> f64 {
+fn framed(t: &Tyre, p: &[f64; 3]) -> Framed {
     let dx = p[0] - t.h[0];
     let dy = p[1] - t.h[1];
     let dz = p[2] - t.h[2];
-    let up = t.u[0] * dx + t.u[1] * dy + t.u[2] * dz;
-    let ahead = dx * t.fx + dz * t.fz;
-    let along = dx * t.a[0] + dy * t.a[1] + dz * t.a[2];
-    let r = t.r;
-    let top = js_max(0.0, r * r - ahead * ahead).sqrt() - FALL * (js_max(0.0, ahead.abs() - r) + js_max(0.0, along.abs() - t.half_w));
-    up - top - gap
+    Framed { ahead: dx * t.fx + dz * t.fz, along: dx * t.a[0] + dy * t.a[1] + dz * t.a[2], up: t.u[0] * dx + t.u[1] * dy + t.u[2] * dz }
+}
+
+// The height (m, up the tyre's frame) of the tyre's upper surface, carried on past its ends and edges at `FALL`.
+#[inline(always)]
+fn surface(t: &Tyre, ahead: f64, along: f64) -> f64 {
+    js_max(0.0, t.r * t.r - ahead * ahead).sqrt() - FALL * (js_max(0.0, ahead.abs() - t.r) + js_max(0.0, along.abs() - t.half_w))
+}
+
+// car-tyre-skin.ts `clearOver` of the rest skin's point `p`, no gap: the rest tyre's axle is x, so its frame is the mesh's own.
+#[inline(always)]
+fn rest_clearance(t: &Tyre, p: &[f64; 3]) -> f64 {
+    p[1] - t.h[1] - surface(t, p[2] - t.h[2], p[0] - t.h[0])
 }
 
 // car-tyre-skin.ts `sagLift`.
@@ -177,107 +206,305 @@ struct Skin {
     bit: u8,
 }
 
-// The wheel's tyre as held (`held`), as the rest skin's clearances read it (`rest`), and the shares of the radius the top is read whole to and not past.
+// The wheel's tyre as held, and as the rest skin's clearances read it; how far off the hub the top is read, along the road (`reach`) and across
+// the tread (`edge`), and the band inside each it fades over; the height over which a whole triangle asks nothing; the share of its hold the wheel keeps.
 struct Read {
     held: Tyre,
     rest: Tyre,
-    full: f64,
-    none: f64,
+    reach: f64,
+    reach_fade: f64,
+    edge: f64,
+    edge_fade: f64,
+    ceiling: f64,
     fade: f64,
 }
 
-// car-tyre-skin.ts `sidesPast`: bits of the read's bounds the point (x, y, z) lies past.
-fn sides_past(q: &Read, x: f64, y: f64, z: f64, reach: f64, edge: f64) -> u32 {
-    let t = &q.held;
-    let dx = x - t.h[0];
-    let dz = z - t.h[2];
-    let ahead = dx * t.fx + dz * t.fz;
-    let along = dx * t.a[0] + (y - t.h[1]) * t.a[1] + dz * t.a[2];
-    (if ahead > reach { 1 } else { 0 }) | (if ahead < -reach { 2 } else { 0 }) | (if along > edge { 4 } else { 0 }) | (if along < -edge { 8 } else { 0 })
-}
-
-// car-tyre-skin.ts `sagOffTop`: the triangle lies wholly where the read takes nothing.
-fn off_top(q: &Read, pa: &[f64; 2], ya: f64, pb: &[f64; 2], yb: f64, pc: &[f64; 2], yc: f64) -> bool {
-    let t = &q.held;
-    if js_min(js_min(ya, yb), yc) > t.h[1] + t.a[1].abs() * t.half_w + t.flat * t.r + SAG_CLEAR {
-        return true;
-    }
-    let reach = q.none * t.r;
-    let edge = t.half_w * (1.0 + SAG_EDGE_FADE);
-    sides_past(q, pa[0], ya, pa[1], reach, edge) & sides_past(q, pb[0], yb, pb[1], reach, edge) & sides_past(q, pc[0], yc, pc[1], reach, edge) != 0
-}
-
-// car-tyre-skin.ts `sagFloor`: under the clearance of every point of the triangle within the tyre's radius out along the road.
-fn sag_floor(q: &Read, pa: &[f64; 2], ya: f64, pb: &[f64; 2], yb: f64, pc: &[f64; 2], yc: f64) -> f64 {
-    let t = &q.held;
-    let cx = (pa[0] + pb[0] + pc[0]) / 3.0;
-    let cy = (ya + yb + yc) / 3.0;
-    let cz = (pa[1] + pb[1] + pc[1]) / 3.0;
-    let dx = cx - t.h[0];
-    let dy = cy - t.h[1];
-    let dz = cz - t.h[2];
-    let ahead = dx * t.fx + dz * t.fz;
-    if ahead.abs() >= t.r {
-        return f64::NEG_INFINITY;
-    }
-    let along = dx * t.a[0] + dy * t.a[1] + dz * t.a[2];
-    let root = (t.r * t.r - ahead * ahead).sqrt();
-    let clear = t.u[0] * dx + t.u[1] * dy + t.u[2] * dz - root + FALL * js_max(0.0, along.abs() - t.half_w);
-    let slope = ahead / root;
-    let fall = if along.abs() > t.half_w {
-        if along > 0.0 {
-            FALL
-        } else {
-            -FALL
+impl Read {
+    unsafe fn new(job: *const f64) -> Read {
+        let at = |k: usize| *job.add(k);
+        let e = [at(JOB_HELD), at(JOB_HELD + 1), at(JOB_HELD + 2)];
+        let hub = [at(JOB_HELD + 3), at(JOB_HELD + 4), at(JOB_HELD + 5)];
+        let rest_hub = [at(JOB_REST_HUB), at(JOB_REST_HUB + 1), at(JOB_REST_HUB + 2)];
+        let (r, half_w) = (at(JOB_TYRE_R), at(JOB_TYRE_HALF_W));
+        let (full, none) = (at(JOB_TOP_FULL), at(JOB_TOP_NONE));
+        let scale = hypot3(e[0], e[1], e[2]);
+        let held = Tyre::new(hub, [e[0] / scale, e[1] / scale, e[2] / scale], scale, r, half_w);
+        Read {
+            reach: none * held.r,
+            reach_fade: (none - full) * held.r,
+            edge: held.half_w * (1.0 + SAG_EDGE_FADE),
+            edge_fade: SAG_EDGE_FADE * held.half_w,
+            ceiling: held.h[1] + held.a[1].abs() * held.half_w + held.flat * held.r + SAG_CLEAR,
+            fade: at(JOB_FADE),
+            rest: Tyre::new(rest_hub, [1.0, 0.0, 0.0], at(JOB_REST_SCALE), r, half_w),
+            held,
         }
+    }
+
+    // car-tyre-skin.ts `sidesPast`: bits of the read's bounds the point lies past.
+    #[inline(always)]
+    fn sides_past(&self, p: &Framed) -> u32 {
+        (p.ahead > self.reach) as u32 | ((p.ahead < -self.reach) as u32) << 1 | ((p.along > self.edge) as u32) << 2 | ((p.along < -self.edge) as u32) << 3
+    }
+
+    // car-tyre-skin.ts `sagTriangle`'s `onTop`: how much of a point's lift is asked, fading out at the ends of the read.
+    #[inline(always)]
+    fn on_top(&self, p: &Framed) -> f64 {
+        ramp(self.reach - p.ahead.abs(), self.reach_fade) * ramp(self.edge - p.along.abs(), self.edge_fade) * self.fade
+    }
+}
+
+// `Math.min(1, Math.max(0, inside / band))` for finite numbers.
+#[inline(always)]
+fn ramp(inside: f64, band: f64) -> f64 {
+    if inside >= band {
+        1.0
+    } else if inside > 0.0 {
+        inside / band
     } else {
         0.0
-    };
-    let gx = t.u[0] + slope * t.fx + fall * t.a[0];
-    let gy = t.u[1] + fall * t.a[1];
-    let gz = t.u[2] + slope * t.fz + fall * t.a[2];
-    let to_a = gx * (pa[0] - cx) + gy * (ya - cy) + gz * (pa[1] - cz);
-    let to_b = gx * (pb[0] - cx) + gy * (yb - cy) + gz * (pb[1] - cz);
-    let to_c = gx * (pc[0] - cx) + gy * (yc - cy) + gz * (pc[1] - cz);
-    clear + js_min(js_min(to_a, to_b), to_c)
-}
-
-// car-tyre-skin.ts `narrowRow`: `row` (first and last `j`) narrowed to the points whose `q0 + j·qd` may lie strictly between `lo` and `hi`.
-fn narrow_row(row: &mut (f64, f64), q0: f64, qd: f64, lo: f64, hi: f64, n: f64) {
-    if qd.abs() < ROW_SLOPE_MIN {
-        let spread = (n + 1.0) * ROW_SLOPE_MIN;
-        if q0 + spread <= lo || q0 - spread >= hi {
-            row.1 = -1.0;
-        }
-        return;
     }
-    let j1 = (lo - q0) / qd;
-    let j2 = (hi - q0) / qd;
-    row.0 = js_max(row.0, js_min(j1, j2).floor() - 1.0);
-    row.1 = js_min(row.1, js_max(j1, j2).ceil() + 1.0);
 }
 
-// car-tyre-skin.ts `cornerRoom`: how much more lift (m) a corner (x, z) at height `y` may take, up to `SAG_CLEAR` over the tyre's surface at its own ahead.
-fn corner_room(t: &Tyre, p: &[f64; 2], y: f64) -> f64 {
-    let dx = p[0] - t.h[0];
-    let dy = y - t.h[1];
-    let dz = p[1] - t.h[2];
-    let ahead = dx * t.fx + dz * t.fz;
-    let along = dx * t.a[0] + dy * t.a[1] + dz * t.a[2];
-    let top = js_max(0.0, t.r * t.r - ahead * ahead).sqrt() - FALL * (js_max(0.0, ahead.abs() - t.r) + js_max(0.0, along.abs() - t.half_w));
-    let height = t.u[0] * dx + t.u[1] * dy + t.u[2] * dz;
-    js_max(0.0, (top + SAG_CLEAR - height) / t.flat)
+#[inline(always)]
+fn lesser(a: f64, b: f64) -> f64 {
+    if a < b {
+        a
+    } else {
+        b
+    }
 }
 
-// car-tyre-skin.ts `cornerCarried`: how far the tyre carries a corner (x, z) at its written height `y`, needOver's fade over the hub.
-fn corner_carried(t: &Tyre, p: &[f64; 2], y: f64) -> f64 {
-    let height = t.u[0] * (p[0] - t.h[0]) + t.u[1] * (y - t.h[1]) + t.u[2] * (p[1] - t.h[2]);
-    js_min(1.0, js_max(0.0, height / (UPPER_FADE * t.r)))
+// car-tyre-skin.ts `sagFloor`: whether the tangent plane at the triangle's centroid, which the clearance never falls under within the radius, clears all of it.
+#[inline(always)]
+fn floor_clears(t: &Tyre, [a, b, c]: &[Framed; 3]) -> bool {
+    let ahead = (a.ahead + b.ahead + c.ahead) / 3.0;
+    if !(ahead.abs() < FLOOR_REACH * t.r) {
+        return false;
+    }
+    let along = (a.along + b.along + c.along) / 3.0;
+    let (fall, tread) = if along > t.half_w {
+        (FALL, FALL * t.half_w)
+    } else if along < -t.half_w {
+        (-FALL, FALL * t.half_w)
+    } else {
+        (0.0, 0.0)
+    };
+    let root = (t.r * t.r - ahead * ahead).sqrt();
+    let slope = ahead / root;
+    let over = |p: &Framed| slope * p.ahead + fall * p.along + p.up;
+    lesser(lesser(over(a), over(b)), over(c)) - t.r * t.r / root - tread >= SAG_CLEAR + SAG_FLOOR_SLACK
 }
 
-// car-tyre-skin.ts `besideTread`: whether a corner (x, z) at height `y` lies past the sag's read `edge` across the tread.
-fn beside_tread(t: &Tyre, p: &[f64; 2], y: f64, edge: f64) -> bool {
-    ((p[0] - t.h[0]) * t.a[0] + (y - t.h[1]) * t.a[1] + (p[1] - t.h[2]) * t.a[2]).abs() > edge
+// The lattice's order as `sagTriangle` has it: the longest edge in steps of `SAG_STEP`, rounded up, 2 at least. `hypot3`'s last bits only matter beside a whole number.
+#[inline(always)]
+fn lattice_order([a, b, c]: &[[f64; 3]; 3]) -> f64 {
+    let edges = [[a[0] - b[0], a[1] - b[1], a[2] - b[2]], [b[0] - c[0], b[1] - c[1], b[2] - c[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]];
+    let square = |e: &[f64; 3]| e[0] * e[0] + e[1] * e[1] + e[2] * e[2];
+    let steps = js_max(js_max(square(&edges[0]), square(&edges[1])), square(&edges[2])).sqrt() / SAG_STEP;
+    let whole = steps.ceil();
+    if whole - steps > ORDER_SLACK && whole - steps < 1.0 - ORDER_SLACK {
+        return js_max(2.0, whole);
+    }
+    let long = |e: &[f64; 3]| hypot3(e[0], e[1], e[2]);
+    js_max(2.0, (js_max(js_max(long(&edges[0]), long(&edges[1])), long(&edges[2])) / SAG_STEP).ceil())
+}
+
+// A run of whole numbers, first and last; none when the first is past the last or either is NaN.
+type Run = (f64, f64);
+
+#[inline(always)]
+fn start_at(run: &mut Run, first: f64) {
+    if !(first <= run.0) {
+        run.0 = first;
+    }
+}
+
+#[inline(always)]
+fn end_at(run: &mut Run, last: f64) {
+    if !(last >= run.1) {
+        run.1 = last;
+    }
+}
+
+// -1 over a change per step, 0 for a level one.
+#[inline(always)]
+fn crossing(per_step: f64) -> f64 {
+    if per_step.abs() > LEVEL_STEP {
+        -1.0 / per_step
+    } else {
+        0.0
+    }
+}
+
+// Keeps the numbers of `run` at which a value of `from` at 0, changing by the step `crossing` was made of, is not over 0.
+#[inline(always)]
+fn keep_inside(run: &mut Run, from: f64, crossing: f64) {
+    if crossing < 0.0 {
+        end_at(run, (from * crossing).floor());
+    } else if crossing > 0.0 {
+        start_at(run, (from * crossing).ceil());
+    } else if !(from <= 0.0) {
+        run.1 = -1.0;
+    }
+}
+
+// A bound of the read over a triangle's lattice, whose point of row `i` and step `j` blends corners a, b and c by i, j and the rest of the order:
+// how far past the bound the point lies (`RUN_SLACK` less), linear in both. Past it, it asks nothing.
+struct Bound {
+    at_c: f64,
+    per_row: f64,
+    per_step: f64,
+    step_crossing: f64,
+}
+
+impl Bound {
+    #[inline(always)]
+    fn new(past_a: f64, past_b: f64, past_c: f64, per_order: f64) -> Bound {
+        let per_step = (past_b - past_c) * per_order;
+        Bound { at_c: past_c - RUN_SLACK, per_row: (past_a - past_c) * per_order, per_step, step_crossing: crossing(per_step) }
+    }
+
+    // Keeps the rows with a point inside: a row is farthest inside at one of its ends.
+    #[inline(always)]
+    fn keep_rows(&self, rows: &mut Run, order: f64) {
+        if self.per_step < 0.0 {
+            keep_inside(rows, self.at_c + order * self.per_step, crossing(self.per_row - self.per_step));
+        } else {
+            keep_inside(rows, self.at_c, crossing(self.per_row));
+        }
+    }
+
+    #[inline(always)]
+    fn keep_steps(&self, steps: &mut Run, i: f64) {
+        keep_inside(steps, self.at_c + i * self.per_row, self.step_crossing);
+    }
+}
+
+// The tyre's arc against a lattice's rows, each a line in ahead and up (up less the clearance and `ROW_TOP_SLACK`): value at corner c, change per row, change per step.
+struct Arc {
+    ahead: [f64; 3],
+    up: [f64; 3],
+    r_square: f64,
+    step_square: f64,
+}
+
+impl Arc {
+    #[inline(always)]
+    fn new([a, b, c]: &[Framed; 3], r: f64, per_order: f64) -> Arc {
+        let ahead = [c.ahead, (a.ahead - c.ahead) * per_order, (b.ahead - c.ahead) * per_order];
+        let up = [c.up - SAG_CLEAR - ROW_TOP_SLACK, (a.up - c.up) * per_order, (b.up - c.up) * per_order];
+        Arc { ahead, up, r_square: r * r, step_square: ahead[2] * ahead[2] + up[2] * up[2] }
+    }
+
+    // Keeps the points of row `i` under the arc, `steps` being within the read's reach already: what lies under an arc is convex, so they are one run, ending where
+    // the row's line leaves the circle, or not at all at an end under the hub's height.
+    #[inline(always)]
+    fn keep_under(&self, steps: &mut Run, i: f64) {
+        if !(self.step_square > SPOT_SQUARE) {
+            return;
+        }
+        let ahead = self.ahead[0] + i * self.ahead[1];
+        let up = self.up[0] + i * self.up[1];
+        let starts_low = up + steps.0 * self.up[2] <= 0.0;
+        let ends_low = up + steps.1 * self.up[2] <= 0.0;
+        if starts_low && ends_low {
+            return;
+        }
+        let half = ahead * self.ahead[2] + up * self.up[2];
+        let chord = half * half - self.step_square * (ahead * ahead + up * up - self.r_square);
+        if !(chord >= 0.0) {
+            if !starts_low && !ends_low {
+                steps.1 = -1.0;
+            }
+            return;
+        }
+        let root = chord.sqrt();
+        if !starts_low {
+            start_at(steps, ((-half - root) / self.step_square).ceil());
+        }
+        if !ends_low {
+            end_at(steps, ((root - half) / self.step_square).floor());
+        }
+    }
+}
+
+// Where a triangle's lattice may ask anything: inside the read across the tread and along the road, under the tyre's top, and past `SAG_LIFT_FROM` of liftable share.
+struct Lattice {
+    order: f64,
+    bounds: [Bound; 6],
+    arc: Arc,
+}
+
+impl Lattice {
+    #[inline(always)]
+    fn new(q: &Read, corners: &[Framed; 3], share: &[f64; 3], order: f64) -> Lattice {
+        let per_order = 1.0 / order;
+        let [a, b, c] = corners;
+        let top = q.held.r + SAG_CLEAR;
+        let bounds = [
+            Bound::new(a.along - q.edge, b.along - q.edge, c.along - q.edge, per_order),
+            Bound::new(-a.along - q.edge, -b.along - q.edge, -c.along - q.edge, per_order),
+            Bound::new(a.ahead - q.reach, b.ahead - q.reach, c.ahead - q.reach, per_order),
+            Bound::new(-a.ahead - q.reach, -b.ahead - q.reach, -c.ahead - q.reach, per_order),
+            Bound::new(a.up - top, b.up - top, c.up - top, per_order),
+            Bound::new(SAG_LIFT_FROM - share[0], SAG_LIFT_FROM - share[1], SAG_LIFT_FROM - share[2], per_order),
+        ];
+        Lattice { order, bounds, arc: Arc::new(corners, q.held.r, per_order) }
+    }
+
+    #[inline(always)]
+    fn rows(&self) -> Run {
+        let mut rows = (0.0, self.order);
+        for bound in &self.bounds {
+            bound.keep_rows(&mut rows, self.order);
+        }
+        rows
+    }
+
+    #[inline(always)]
+    fn steps(&self, i: f64) -> Run {
+        let mut steps = (0.0, self.order - i);
+        for bound in &self.bounds {
+            bound.keep_steps(&mut steps, i);
+        }
+        if steps.0 <= steps.1 {
+            self.arc.keep_under(&mut steps, i);
+        }
+        steps
+    }
+}
+
+// What a read lattice's points take of the triangle's corners: where they stand and rested, their welded points, and `spread_sag_lift`'s terms.
+struct Corners {
+    held: [[f64; 3]; 3],
+    rest: [[f64; 3]; 3],
+    point: [usize; 3],
+    share: [f64; 3],
+    room: [f64; 3],
+    carried: [f64; 3],
+    beside: [bool; 3],
+}
+
+impl Corners {
+    // car-tyre-skin.ts `cornerRoom`, `cornerCarried` (at the written height, no lift) and `besideTread` of each corner.
+    unsafe fn new(s: &Skin, q: &Read, v: &[usize; 3], held: [[f64; 3]; 3], at: &[Framed; 3], share: [f64; 3]) -> Corners {
+        let t = &q.held;
+        let mut corners = Corners { held, rest: [[0.0; 3]; 3], point: [0; 3], share, room: [0.0; 3], carried: [0.0; 3], beside: [false; 3] };
+        for m in 0..3 {
+            let k = v[m] * 3;
+            corners.point[m] = *s.weld.add(v[m]) as usize;
+            corners.rest[m] = [load(s.rest, k), load(s.rest, k + 1), load(s.rest, k + 2)];
+            if share[m] > 0.0 {
+                corners.room[m] = js_max(0.0, (surface(t, at[m].ahead, at[m].along) + SAG_CLEAR - at[m].up) / t.flat);
+                let written = framed(t, &[held[m][0], load(s.pos, k + 1), held[m][2]]);
+                corners.carried[m] = js_min(1.0, js_max(0.0, written.up / (UPPER_FADE * t.r)));
+            } else {
+                corners.beside[m] = at[m].along.abs() > q.edge;
+            }
+        }
+        corners
+    }
 }
 
 // car-tyre-skin.ts `spreadSagLift`: a sag point's lift `by` over its corners (weights `l`, shares `s`, room under their own target `k`,
@@ -326,123 +553,82 @@ fn spread_sag_lift(by: f64, l: &[f64; 3], s: &[f64; 3], k: &[f64; 3], c: &[f64; 
     u
 }
 
-// car-tyre-skin.ts `sagTriangle` for the triangle of corners `va`, `vb`, `vc`; true when it asked any corner up (into `bump`).
-unsafe fn sag_triangle(s: &Skin, q: &Read, va: usize, vb: usize, vc: usize) -> bool {
-    let (a, b, c) = (va * 3, vb * 3, vc * 3);
-    let ya = load(s.pos, a + 1) + *s.lift.add(*s.weld.add(va) as usize) as f64;
-    let yb = load(s.pos, b + 1) + *s.lift.add(*s.weld.add(vb) as usize) as f64;
-    let yc = load(s.pos, c + 1) + *s.lift.add(*s.weld.add(vc) as usize) as f64;
-    let la = *s.liftable.add(va) & s.bit != 0;
-    let lb = *s.liftable.add(vb) & s.bit != 0;
-    let lc = *s.liftable.add(vc) & s.bit != 0;
-    let pa = [load(s.pos, a), load(s.pos, a + 2)];
-    let pb = [load(s.pos, b), load(s.pos, b + 2)];
-    let pc = [load(s.pos, c), load(s.pos, c + 2)];
-    if off_top(q, &pa, ya, &pb, yb, &pc, yc) || sag_floor(q, &pa, ya, &pb, yb, &pc, yc) >= SAG_CLEAR + SAG_FLOOR_SLACK {
+#[inline(always)]
+fn blend(l: &[f64; 3], [a, b, c]: &[[f64; 3]; 3]) -> [f64; 3] {
+    [l[0] * a[0] + l[1] * b[0] + l[2] * c[0], l[0] * a[1] + l[1] * b[1] + l[2] * c[1], l[0] * a[2] + l[1] * b[2] + l[2] * c[2]]
+}
+
+// The points `steps` of row `i` of a lattice of `order`, each as `sagTriangle` reads it; true when one asked a corner up (into `bump`).
+unsafe fn sag_row(s: &Skin, q: &Read, k: &Corners, order: f64, i: f64, steps: Run) -> bool {
+    let l1 = i / order;
+    let mut asked = false;
+    let mut j = steps.0;
+    while j <= steps.1 {
+        let l = [l1, j / order, (order - i - j) / order];
+        j += 1.0;
+        let share = l[0] * k.share[0] + l[1] * k.share[1] + l[2] * k.share[2];
+        if share <= SAG_LIFT_FROM {
+            continue;
+        }
+        let at = framed(&q.held, &blend(&l, &k.held));
+        let bare = at.up - surface(&q.held, at.ahead, at.along);
+        if bare >= SAG_CLEAR {
+            continue;
+        }
+        let clear = bare - js_min(SAG_CLEAR, rest_clearance(&q.rest, &blend(&l, &k.rest)));
+        if clear >= 0.0 {
+            continue;
+        }
+        let by = q.on_top(&at) * sag_lift(-clear / q.held.flat, share);
+        if by <= 0.0 {
+            continue;
+        }
+        let up = spread_sag_lift(by, &l, &k.share, &k.room, &k.carried, &k.beside);
+        for m in 0..3 {
+            let bump = s.bump.add(k.point[m]);
+            if up[m] > *bump as f64 {
+                *bump = up[m] as f32;
+            }
+        }
+        asked = true;
+    }
+    asked
+}
+
+// car-tyre-skin.ts `sagTriangle` for the triangle of corners `v`; true when it asked any corner up (into `bump`).
+unsafe fn sag_triangle(s: &Skin, q: &Read, v: &[usize; 3]) -> bool {
+    let corner = |v: usize| [load(s.pos, v * 3), load(s.pos, v * 3 + 1) + *s.lift.add(*s.weld.add(v) as usize) as f64, load(s.pos, v * 3 + 2)];
+    let held = [corner(v[0]), corner(v[1]), corner(v[2])];
+    if held[0][1] > q.ceiling && held[1][1] > q.ceiling && held[2][1] > q.ceiling {
         return false;
     }
-    let t = &q.held;
-    let longest = js_max(
-        js_max(hypot3(pa[0] - pb[0], ya - yb, pa[1] - pb[1]), hypot3(pb[0] - pc[0], yb - yc, pb[1] - pc[1])),
-        hypot3(pc[0] - pa[0], yc - ya, pc[1] - pa[1]),
-    );
-    let order = js_max(2.0, (longest / SAG_STEP).ceil());
+    let at = [framed(&q.held, &held[0]), framed(&q.held, &held[1]), framed(&q.held, &held[2])];
+    if q.sides_past(&at[0]) & q.sides_past(&at[1]) & q.sides_past(&at[2]) != 0 || floor_clears(&q.held, &at) {
+        return false;
+    }
+    let share_of = |v: usize| if *s.liftable.add(v) & s.bit != 0 { 1.0 } else { 0.0 };
+    let share = [share_of(v[0]), share_of(v[1]), share_of(v[2])];
+    let order = lattice_order(&held);
+    let lattice = Lattice::new(q, &at, &share, order);
+    let rows = lattice.rows();
+    // Most lattices have no row to read: the corners' terms wait for the first.
+    let mut corners: Option<Corners> = None;
     let mut asked = false;
-    let mut p = [0.0f64; 3];
-    let mut rp = [0.0f64; 3];
-    let reach = q.none * t.r;
-    let edge = t.half_w * (1.0 + SAG_EDGE_FADE);
-    // car-tyre-skin.ts `sagTriangle`: how far each corner may rise before it is past its own target (`corner_room`), needOver's.
-    let s3 = [if la { 1.0 } else { 0.0 }, if lb { 1.0 } else { 0.0 }, if lc { 1.0 } else { 0.0 }];
-    let k3 = [
-        if la { corner_room(t, &pa, ya) } else { 0.0 },
-        if lb { corner_room(t, &pb, yb) } else { 0.0 },
-        if lc { corner_room(t, &pc, yc) } else { 0.0 },
-    ];
-    let c3 = [
-        if la { corner_carried(t, &pa, load(s.pos, a + 1)) } else { 0.0 },
-        if lb { corner_carried(t, &pb, load(s.pos, b + 1)) } else { 0.0 },
-        if lc { corner_carried(t, &pc, load(s.pos, c + 1)) } else { 0.0 },
-    ];
-    let b3 = [!la && beside_tread(t, &pa, ya, edge), !lb && beside_tread(t, &pb, yb, edge), !lc && beside_tread(t, &pc, yc, edge)];
-    // car-tyre-skin.ts `sagTriangle`: along a row the share, the reach along the road and across the tread are linear (`narrow_row`).
-    let sx = (pb[0] - pc[0]) / order;
-    let sy = (yb - yc) / order;
-    let sz = (pb[1] - pc[1]) / order;
-    let ahead_step = sx * t.fx + sz * t.fz;
-    let along_step = sx * t.a[0] + sy * t.a[1] + sz * t.a[2];
-    let share_step = ((if lb { 1.0 } else { 0.0 }) - (if lc { 1.0 } else { 0.0 })) / order;
-    // car-tyre-skin.ts `sagTriangle`: `clear_over`'s up is linear along a row too, read only under the top at the run's least reach.
-    let up_step = sx * t.u[0] + sy * t.u[1] + sz * t.u[2];
-    let mut i = 0.0f64;
-    while i <= order {
-        let n = order - i;
-        let u1 = i / order;
-        let u3 = n / order;
-        let x0 = u1 * pa[0] + u3 * pc[0] - t.h[0];
-        let y0 = u1 * ya + u3 * yc - t.h[1];
-        let z0 = u1 * pa[1] + u3 * pc[1] - t.h[2];
-        let mut row = (0.0f64, n);
-        narrow_row(&mut row, (if la { u1 } else { 0.0 }) + (if lc { u3 } else { 0.0 }), share_step, SAG_LIFT_FROM, f64::INFINITY, n);
-        let ahead0 = x0 * t.fx + z0 * t.fz;
-        narrow_row(&mut row, ahead0, ahead_step, -reach, reach, n);
-        narrow_row(&mut row, x0 * t.a[0] + y0 * t.a[1] + z0 * t.a[2], along_step, -edge, edge, n);
-        if row.0 <= row.1 {
-            let ahead_from = ahead0 + row.0 * ahead_step;
-            let ahead_to = ahead0 + row.1 * ahead_step;
-            let least = if ahead_from * ahead_to <= 0.0 { 0.0 } else { js_min(ahead_from.abs(), ahead_to.abs()) };
-            narrow_row(&mut row, x0 * t.u[0] + y0 * t.u[1] + z0 * t.u[2], up_step, f64::NEG_INFINITY, js_max(0.0, t.r * t.r - least * least).sqrt() + SAG_CLEAR + ROW_TOP_SLACK, n);
-        }
-        let mut j = row.0;
-        while j <= row.1 {
-            let l1 = i / order;
-            let l2 = j / order;
-            let l3 = (order - i - j) / order;
-            j += 1.0;
-            let share = (if la { l1 } else { 0.0 }) + (if lb { l2 } else { 0.0 }) + (if lc { l3 } else { 0.0 });
-            if share <= SAG_LIFT_FROM {
-                continue;
-            }
-            p[0] = l1 * pa[0] + l2 * pb[0] + l3 * pc[0];
-            p[1] = l1 * ya + l2 * yb + l3 * yc;
-            p[2] = l1 * pa[1] + l2 * pb[1] + l3 * pc[1];
-            let dx = p[0] - t.h[0];
-            let dz = p[2] - t.h[2];
-            let ahead = (dx * t.fx + dz * t.fz).abs();
-            let along = (dx * t.a[0] + (p[1] - t.h[1]) * t.a[1] + dz * t.a[2]).abs();
-            let on_top = js_min(1.0, js_max(0.0, (q.none * t.r - ahead) / ((q.none - q.full) * t.r)))
-                * js_min(1.0, js_max(0.0, (t.half_w * (1.0 + SAG_EDGE_FADE) - along) / (SAG_EDGE_FADE * t.half_w)))
-                * q.fade;
-            if on_top <= 0.0 {
-                continue;
-            }
-            let bare = clear_over(t, &p, 0.0);
-            if bare >= SAG_CLEAR {
-                continue;
-            }
-            for k in 0..3 {
-                rp[k] = l1 * load(s.rest, a + k) + l2 * load(s.rest, b + k) + l3 * load(s.rest, c + k);
-            }
-            let clear = bare - js_min(SAG_CLEAR, clear_over(&q.rest, &rp, 0.0));
-            if clear >= 0.0 {
-                continue;
-            }
-            let by = on_top * sag_lift(-clear / t.flat, share);
-            if by <= 0.0 {
-                continue;
-            }
-            let u = spread_sag_lift(by, &[l1, l2, l3], &s3, &k3, &c3, &b3);
-            for (v, up) in [(va, u[0]), (vb, u[1]), (vc, u[2])] {
-                let pt = *s.weld.add(v) as usize;
-                if up > *s.bump.add(pt) as f64 {
-                    *s.bump.add(pt) = up as f32;
-                }
-            }
-            asked = true;
+    let mut i = rows.0;
+    while i <= rows.1 {
+        let steps = lattice.steps(i);
+        if steps.0 <= steps.1 {
+            let k = corners.get_or_insert_with(|| Corners::new(s, q, v, held, &at, share));
+            asked |= sag_row(s, q, k, order, i, steps);
         }
         i += 1.0;
     }
     asked
+}
+
+#[inline(always)]
+unsafe fn corners_at(tris: *const i32, k: usize) -> [usize; 3] {
+    [*tris.add(k) as usize, *tris.add(k + 1) as usize, *tris.add(k + 2) as usize]
 }
 
 // ---- liftSaggingTriangles: every triangle over a tyre read at points fixed on it ----------------------------------------
@@ -465,50 +651,39 @@ pub unsafe extern "C" fn sag_pass(
     again: i32,
     job: *const f64,
 ) -> i32 {
-    let e = |k: usize| *job.add(JOB_HELD + k);
-    let scale = hypot3(e(0), e(1), e(2));
-    let a = [e(0) / scale, e(1) / scale, e(2) / scale];
-    let (tyre_r, tyre_half_w) = (*job.add(JOB_TYRE_R), *job.add(JOB_TYRE_HALF_W));
-    let q = Read {
-        held: Tyre::new([e(3), e(4), e(5)], a, scale, tyre_r, tyre_half_w),
-        rest: Tyre::new([*job.add(JOB_REST_HUB), *job.add(JOB_REST_HUB + 1), *job.add(JOB_REST_HUB + 2)], [1.0, 0.0, 0.0], *job.add(JOB_REST_SCALE), tyre_r, tyre_half_w),
-        full: *job.add(JOB_TOP_FULL),
-        none: *job.add(JOB_TOP_NONE),
-        fade: *job.add(JOB_FADE),
-    };
-    let t = &q.held;
+    let q = Read::new(job);
     let s = Skin { pos, rest, weld, liftable, lift, bump, bit: 1u8 << (*job.add(JOB_WHEEL) as u32) };
-    // One scan reads every corner's lift (`read`), takes the lowest corner, and lists the triangles to read (`cand`: first corner of each).
+    // One scan reads every corner's lift (`read`) and lists the triangles to read (`cand`: first corner of each); the first of a hold takes the lowest corner too.
     let mut lowest = f64::INFINITY;
     let mut listed = 0;
     let mut k = 0;
     while k < corners {
+        let v = corners_at(tris, k);
         // Read again, a triangle whose corners kept the lifts of its last read asks what it asked then: nothing, or a corner would have risen.
         let mut rose = again == 0;
-        for c in k..k + 3 {
-            let v = *tris.add(c) as usize;
-            let now = *lift.add(*weld.add(v) as usize);
-            lowest = js_min(lowest, load(pos, v * 3 + 1) + now as f64);
-            if now != *read.add(c) {
+        for m in 0..3 {
+            let now = *lift.add(*weld.add(v[m]) as usize);
+            if again == 0 {
+                lowest = js_min(lowest, load(pos, v[m] * 3 + 1) + now as f64);
+            } else if now != *read.add(k + m) {
                 rose = true;
             }
-            *read.add(c) = now;
+            *read.add(k + m) = now;
         }
-        let (va, vb, vc) = (*tris.add(k) as usize, *tris.add(k + 1) as usize, *tris.add(k + 2) as usize);
-        if rose && *sag_free.add(va) as u32 + *sag_free.add(vb) as u32 + *sag_free.add(vc) as u32 == 0 {
+        if rose && *sag_free.add(v[0]) as u32 + *sag_free.add(v[1]) as u32 + *sag_free.add(v[2]) as u32 == 0 {
             *cand.add(listed) = k as i32;
             listed += 1;
         }
         k += 3;
     }
     // A triangle's point is a blend of its corners': with every corner over the tyre's top and the clearance, none can stand short.
-    let over_top = lowest > t.h[1] + t.a[1].abs() * t.half_w + t.flat * t.r + SAG_CLEAR;
+    let over_top = again == 0 && lowest > q.ceiling;
     // The triangles that asked any corner up go first in `cand`, in order: only their corners hold a bump.
     let mut asked = 0;
     if !over_top {
         for i in 0..listed {
             let k = *cand.add(i) as usize;
-            if sag_triangle(&s, &q, *tris.add(k) as usize, *tris.add(k + 1) as usize, *tris.add(k + 2) as usize) {
+            if sag_triangle(&s, &q, &corners_at(tris, k)) {
                 *cand.add(asked) = k as i32;
                 asked += 1;
             }
