@@ -10,11 +10,11 @@ import { NO_CAR_PICK } from "../match/look-data.ts";
 import { wearCarLook } from "../present/car-look.ts";
 import { provideNodePatches } from "../present/node-patches.ts";
 import { applyScratch, PaintScratches, SCRATCH_NODE_PATCHES } from "../present/paint-scratch.ts";
-import { scraped } from "../present/paint-scratch.test-util.ts";
-import { SPRAY_NODE_PATCH } from "../present/spray.ts";
+import { scraped, wearOf } from "../present/paint-scratch.test-util.ts";
+import { SPRAY_NODE_PATCH, SprayBitmap } from "../present/spray.ts";
 import { installNodePatches } from "../present/webgpu-boot.ts";
 import { valueOf } from "../present/node-graph.test-util.ts";
-import { buildShader, shaderRenderer, upscalerRenderer, writesTo } from "../present/wgsl-build.test-util.ts";
+import { buildShader, shaderRenderer, textureReads, upscalerRenderer, writesTo } from "../present/wgsl-build.test-util.ts";
 import { fleetClass, fleetStyle } from "../scenes/fleet.ts";
 import { DETAIL_NODE_PATCH } from "./car-detail-map.ts";
 import { applyCarFinish, FINISH_NODE_PATCHES } from "./car-finish.ts";
@@ -26,6 +26,7 @@ import { applyNodePatches, type NodePatch } from "./material-seam.ts";
 import { PART_KIND } from "./part-geometry.ts";
 import { partBatchGeometries } from "./part-variants.ts";
 import { SEAT_NODE_PATCH, SEAT_TEXTURE_WIDTH, SeatDraw } from "./seat-draw.ts";
+import { CAR_SPRAY } from "./spray-box.ts";
 import { paint as testPaint } from "./test-support.ts";
 import { assignClass } from "./vehicle-classes.ts";
 
@@ -96,6 +97,39 @@ describe("given a car's body paint, patched for the shared highlight cap, primer
   it("when a sprayed copy of it is built, then the spray adds its colour layer", () => {
     const { layers } = layersOf(SPRAY_NODE_PATCH, paint);
     expect(layers.colours, "colour").toBe(1);
+  });
+});
+
+describe("given a car painted a colour, undamaged and unsprayed, and one of its style scraped and sprayed, which share one paint shader", () => {
+  /** WebGPU's default limit of samplers a stage. */
+  const SAMPLER_LIMIT = 16;
+
+  /** How a car's body paint reads its textures when its shader is built around that car. */
+  function paintReads(worn: boolean): { samplers: number; loads: number; mask: number } {
+    const car = new DeformableCar({ body: 0x808080, accent: 0, name: "a" }, new THREE.Scene(), null, fleetStyle(0));
+    assignClass(car, fleetClass(0));
+    car.spawnFacing(0, 0, 0, 0);
+    wearCarLook(car, { ...NO_CAR_PICK, body: 0x2244cc }, worn ? new SprayBitmap(CAR_SPRAY) : null);
+    applyCarFinish(car.group, true);
+    if (worn) scraped(car, Array.from({ length: 20 }, (_, i) => [0.3 + 0.02 * i, -2 + 0.02 * i] as const));
+    applyScratch(car);
+    new PaintScratches().frame([car], 1 / FRAME_HZ);
+    const { body, bodyPaint } = car.lookMeshes();
+    const renderer = shaderRenderer(element());
+    installNodePatches(renderer.library);
+    const node = renderer.library.fromMaterial(bodyPaint);
+    must(node instanceof NodeMaterial, "a node material");
+    const { fragment } = buildShader(renderer, new THREE.Mesh(body.geometry, bodyPaint), node);
+    return { ...textureReads(fragment), mask: wearOf(bodyPaint).image.width };
+  }
+
+  it("when the shader is built around the one or the other, then it reads the wear, the spray and the spray's depth the same way: whichever car is drawn first, scratches, dents and sprays are filtered and the depth is a texture of its own", () => {
+    const [bare, worn] = [paintReads(false), paintReads(true)];
+    expect(bare.mask, "control: the bare car has no mask").toBe(1);
+    expect(worn.mask, "control: the scraped car has one").toBeGreaterThan(1);
+    expect(bare.samplers, "textures read filtered").toBe(worn.samplers);
+    expect(bare.loads, "reads texel by texel").toBe(worn.loads);
+    expect(worn.samplers, "samplers of the paint").toBeLessThanOrEqual(SAMPLER_LIMIT);
   });
 });
 

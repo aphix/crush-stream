@@ -272,6 +272,8 @@ export function applySpray(material: THREE.Material, uniforms: Record<string, TH
   material.needsUpdate = true;
 }
 
-/** A bare 1 x 1 spray: what a car's patched paint samples once its player's look is gone. Shared, never disposed. */
+/** A bare 1 x 1 spray: what a car's patched paint samples once its player's look is gone. Filtered as a real one: a WebGPU shader built around it keeps its way of reading. Shared, never disposed. */
 export const BARE_SPRAY = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+BARE_SPRAY.magFilter = THREE.LinearFilter;
+BARE_SPRAY.minFilter = THREE.LinearFilter;
 BARE_SPRAY.needsUpdate = true;

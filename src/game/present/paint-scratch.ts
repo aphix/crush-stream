@@ -16,8 +16,10 @@ import { declareSprayFace, sprayFaceUniforms } from "./spray.ts";
 /** The FX tier's share of the paint wear, shared by every car's paint: 0 at `off`, 1 the flat wear (scratches, dent darkening and dulling) at `minimal` and `low`, 2 with the dents' relief where the finish draws (`high`, `ultra`). */
 export const SCRATCH_TIER = { value: 1 };
 
-/** What a car with no strokes samples: no wear. Shared, never disposed. */
+/** What a car with no strokes samples: no wear. Filtered as a mask is (`WearMask`): a WebGPU shader built around it keeps its way of reading. Shared, never disposed. */
 const BARE_SCRATCH = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+BARE_SCRATCH.magFilter = THREE.LinearFilter;
+BARE_SCRATCH.minFilter = THREE.LinearFilter;
 BARE_SCRATCH.needsUpdate = true;
 /** The `CAR_SPRAY` face mapping the strokes are made in: a paint with no spray of its own has no other, and unset it maps every fragment to texel (0, 0). Every car layout's normalized faces are these. */
 const FACE_UNIFORMS = sprayFaceUniforms(CAR_SPRAY);

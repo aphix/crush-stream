@@ -171,6 +171,9 @@ function nearest(texture: THREE.DataTexture): THREE.DataTexture {
   return texture;
 }
 
+/** No cover: what a car's paint samples until it first wears a spray. Not `BARE_SPRAY`: three binds one texture once, so a WebGPU shader built with it in both slots would read the depth from the spray for good. Shared, never disposed. */
+export const BARE_SPRAY_DEPTH = nearest(new THREE.DataTexture(new Uint8Array(2), 1, 1, THREE.RGFormat, THREE.UnsignedByteType));
+
 /** `personSpraySurface`'s depths for the dummy's shader. Shared, never disposed. */
 export const personSprayDepthTexture = once(() => nearest(new THREE.DataTexture(personSpraySurface().depth, PERSON_SPRAY.w, PERSON_SPRAY.h, THREE.RedFormat, THREE.UnsignedByteType)));
 

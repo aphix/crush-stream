@@ -8,7 +8,7 @@ import { PART_KIND } from "../vehicle/part-geometry.ts";
 import { carPickText, NO_CAR_PICK, type CarPart, type CarPick } from "../match/look-data.ts";
 import { CAR_SPRAY } from "../vehicle/spray-box.ts";
 import { applySpray, BARE_SPRAY, sprayUniforms, type SprayBitmap } from "./spray.ts";
-import { CAR_SPRAY_DEPTH_BAND, carSprayDepthTexture, type RestTriangles, type SprayCover } from "./spray-depth.ts";
+import { BARE_SPRAY_DEPTH, CAR_SPRAY_DEPTH_BAND, carSprayDepthTexture, type RestTriangles, type SprayCover } from "./spray-depth.ts";
 import { applyScratch } from "./paint-scratch.ts";
 
 /** What wearing a look changed on a car: its own lid and door paints, the spray's uniforms, and the colours it had before. */
@@ -120,7 +120,7 @@ function firstWear(car: DeformableCar): Worn {
   // Every paint the spray patches shares these uniforms, and the body draws whenever any of them does.
   m.body.onBeforeRender = () => torn.set(+car.hoodOff(), +car.lidOff(), +car.partOff("doorL"), +car.partOff("doorR"));
   const w: Worn = {
-    uniforms: sprayUniforms(CAR_SPRAY, BARE_SPRAY, 1, { map: BARE_SPRAY, band: CAR_SPRAY_DEPTH_BAND, torn }),
+    uniforms: sprayUniforms(CAR_SPRAY, BARE_SPRAY, 1, { map: BARE_SPRAY_DEPTH, band: CAR_SPRAY_DEPTH_BAND, torn }),
     hood: makePaintMaterial(base.body, car.style.paintFinish),
     trunk: makePaintMaterial(base.body, car.style.paintFinish),
     doors: makePaintMaterial(base.doors, car.style.paintFinish),
