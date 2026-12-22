@@ -111,8 +111,9 @@ carries the peer's own meter (a sixth byte), so every browser shows any viewed c
 76: people at the doors of the two places on rowhomes' roofs (the pigeon coop, the rooftop deck) stand on and walk down the house's stoop as at the house's own door (0.9 m up, spread 0.35 m), where they were at street height and pushed out past its foot, with no byte of the wire moved; a peer on 75 would place them up to 2.2 m out and 0.9 m below where the host's shots and cars meet them.
 77: someone standing at a stoop's door, or flinching on its steps, whom a neighbour's push takes past the stone's side gives way down the steps until she is a body's width (0.6 m) from the neighbour, so a third person at one side of a door stands on the step below, where she was held on the landing inside the second; no byte of the wire moved. A peer on 76 would place her up to 0.64 m from where the host's shots and cars meet her.
 78: a snapshot car's `marked` bit means it stands otherwise than as built (`carriesWreck`): crashed, load-crushed, scratched, or with a pane, lamp, door, lid, panel or mirror off its rest, and its wreck section rides then. No byte of the layout moved; a peer on 77 as host would never tell of a door swung, a window shot out or a mirror knocked off an otherwise whole car.
+79: a post (a lamp, a signal, a hydrant, a parking meter, a street or bus stop sign, a bollard) leans and breaks under a car, and `MSG.props` (18) tells every guest which of the course's props are knocked off their spots and which posts lean; a peer on 78 would see the host's cars drive through posts that stand on his screen, and be stopped on foot by posts the host no longer has.
 */
-export const NET_VERSION = 78;
+export const NET_VERSION = 79;
 
 /** m/s per wire step of a car's wheelspin: 255 steps reach 63.75 m/s, past every class's unboosted top (muscle 59.7 m/s); a spin beyond reads as the max, where the dial is on the redline anyway. */
 const SPIN_STEP = 0.25;
