@@ -1,0 +1,123 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { FRAME_HZ } from "../kernel/constants.ts";
+import { PREFAB } from "../world/constants.ts";
+import { SIGNAL_POLE } from "../world/openworld/openworld-signal-poles.ts";
+import { propColliders, solidsOf, type Placed } from "../world/placements.ts";
+import { postOf, ROOT_GIVES, SIGNAL_POST_STYLE } from "../world/posts.ts";
+import { armSolids, type Surface } from "../world/surfaces.ts";
+import type { DeformableCar } from "../vehicle/car.ts";
+import { launch, makeCar, makeWorld, tickWorld } from "./crash-scenarios.test-util.ts";
+import { propContact } from "./prop-contact.ts";
+
+/** How far (m) ahead of the car's middle the post stands, and how long (s) a run lasts: past the post and settled. */
+const AHEAD = 3.2;
+const RUN_S = 1.5;
+/** A post standing at the origin of the run, at its own size. */
+const post = (prefab: Placed["prefab"]): Placed => ({ prefab, x: 0, y: 0, z: AHEAD, yaw: 0, sx: 1, sy: 1, sz: 1 });
+const SIGNAL: Placed = { ...post(PREFAB.invisibleWall), sx: SIGNAL_POLE.width, sy: SIGNAL_POLE.poleHeight, sz: SIGNAL_POLE.width, style: SIGNAL_POST_STYLE };
+const LAMP = post(PREFAB.acornLamp);
+const SIGN = post(PREFAB.streetSign);
+const KINDS: readonly { name: string; placed: Placed }[] = [
+  ...[PREFAB.streetSign, PREFAB.busStopSign, PREFAB.parkingMeter, PREFAB.lamp, PREFAB.acornLamp, PREFAB.hydrant, PREFAB.bollard].map((prefab) => ({ name: prefab, placed: post(prefab) })),
+  { name: "traffic signal pole", placed: SIGNAL },
+];
+
+type Outcome = { car: DeformableCar; solids: Surface; breaks: number; lean: number; dent: number; thrown: number };
+
+/** A sedan driven at `placed` at `speed` m/s, its wheels `high` m over the road, once per entry of `speeds` at the same post (a fresh car each). The last car's outcome, the breaks of all. */
+function driveAt(placed: Placed, speeds: readonly number[], high = 0): Outcome {
+  const solids = solidsOf([], propColliders([placed]));
+  const knocked = new Uint8Array(1);
+  let breaks = 0;
+  let last: Outcome | null = null;
+  for (const speed of speeds) {
+    const car = makeCar("shape");
+    const world = makeWorld([car], false, false, null);
+    world.world.collide = (c, i, h) => propContact(c, i, solids, knocked, { knock: () => void breaks++, fx: () => {}, wall: () => {} }, h);
+    launch(car, 0, 0, 0, 0, speed);
+    car.group.position.y = high;
+    car.deform.bindKinematic(car.group, car.velocity, car.angular);
+    const nose = car.cage.fields.planBox[3]!;
+    armSolids(solids);
+    for (let f = 0; f < RUN_S * FRAME_HZ; f++) tickWorld(world);
+    last = { car, solids, breaks, lean: solids.posts!.lean(0), dent: nose - car.cage.fields.planBox[3]!, thrown: world.ejections.length };
+  }
+  return last!;
+}
+
+for (const { name, placed } of KINDS) {
+  const { leanMps, breakMps } = postOf(placed.prefab, placed.style)!;
+  describe(`given a sedan driven at a ${name}`, () => {
+    afterEach(() => armSolids(null));
+
+    it("when it closes just under the lean speed, then the post stands upright and the car does not pass", () => {
+      const { car, breaks, lean } = driveAt(placed, [leanMps * 0.9]);
+      expect(breaks, "breaks").toBe(0);
+      expect(lean, "lean (rad)").toBe(0);
+      expect(car.group.position.z, "the car's middle (m)").toBeLessThan(AHEAD);
+    });
+
+    it("when it closes just under the break speed, then the post leans over a tenth of a radian, stays rooted and stops the car", () => {
+      const { car, breaks, lean } = driveAt(placed, [breakMps * 0.95]);
+      expect(breaks, "breaks").toBe(0);
+      expect(lean, "lean (rad)").toBeGreaterThan(0.1);
+      expect(lean, "lean (rad)").toBeLessThan(ROOT_GIVES);
+      expect(car.group.position.z, "the car's middle (m)").toBeLessThan(AHEAD);
+      expect(car.velocity.z, "the car is stopped, not thrown back (m/s)").toBeGreaterThan(-0.1);
+    });
+
+    it("when it closes at the break speed, then the post breaks once and the car drives through", () => {
+      const { car, breaks } = driveAt(placed, [breakMps]);
+      expect(breaks, "breaks").toBe(1);
+      expect(car.group.position.z, "the car's middle (m)").toBeGreaterThan(AHEAD);
+    });
+  });
+}
+
+describe("given a post hit harder than it can take", () => {
+  afterEach(() => armSolids(null));
+
+  it("when a street sign is met at 25 m/s, then it costs the car under 1 m/s and scratches: no dent over 10 cm, its engine whole, its driver in his seat", () => {
+    const { car, breaks, dent, thrown } = driveAt(SIGN, [25]);
+    expect(breaks, "breaks").toBe(1);
+    expect(car.velocity.z, "speed after (m/s)").toBeGreaterThan(24);
+    expect(dent, "nose dent (m)").toBeLessThan(0.1);
+    expect(car.deform.engineTravel, "engine travel (m)").toBe(0);
+    expect(thrown, "drivers thrown").toBe(0);
+  });
+
+  it("when a lamp post is met at 15 m/s, then the car is dented at the nose, 2 to 3.5 m/s slower and still running", () => {
+    const { car, dent, thrown } = driveAt(LAMP, [15]);
+    expect(car.velocity.z, "speed after (m/s)").toBeGreaterThan(11.5);
+    expect(car.velocity.z, "speed after (m/s)").toBeLessThan(13);
+    expect(dent, "nose dent (m)").toBeGreaterThan(0.1);
+    expect(dent, "nose dent (m)").toBeLessThan(0.4);
+    expect(car.deform.drivetrainAlive, "its engine runs").toBe(true);
+    expect(thrown, "drivers thrown").toBe(0);
+  });
+
+  it("when a lamp post takes two hits it leans at, then the second breaks it", () => {
+    expect(driveAt(LAMP, [8]).breaks, "after one").toBe(0);
+    expect(driveAt(LAMP, [8, 8]).breaks, "after two").toBe(1);
+  });
+
+  it("when the car meets a lamp post at 7 m/s with its wheels 2 m up, then it snaps the post it only leans from the road", () => {
+    const road = driveAt(LAMP, [7]);
+    expect(road.breaks, "breaks from the road").toBe(0);
+    expect(road.lean, "lean from the road (rad)").toBeGreaterThan(0);
+    expect(driveAt(LAMP, [7], 2).breaks, "breaks 2 m up").toBe(1);
+  });
+
+  it("when the posts are stood up again, then the broken one stops a car as it did whole", () => {
+    const { solids } = driveAt(LAMP, [15]);
+    const car = makeCar("shape");
+    const world = makeWorld([car], false, false, null);
+    world.world.collide = (c, i, h) => propContact(c, i, solids, new Uint8Array(1), { knock: () => {}, fx: () => {}, wall: () => {} }, h);
+    solids.standPosts();
+    expect(solids.posts!.lean(0), "lean (rad)").toBe(0);
+    launch(car, 0, 0, 0, 0, 3);
+    armSolids(solids);
+    for (let f = 0; f < RUN_S * FRAME_HZ; f++) tickWorld(world);
+    expect(car.group.position.z, "the car's middle (m)").toBeLessThan(AHEAD);
+  });
+});

@@ -1,4 +1,5 @@
 import { PREFAB } from "../constants.ts";
+import { SIGNAL_POST_STYLE } from "../posts.ts";
 import { HEADING_COUNT, HEADING_DX, HEADING_DZ, HEADING_YAW, rightX, rightZ, type RoadNetwork } from "./openworld-roads.ts";
 
 /**
@@ -8,7 +9,7 @@ import { HEADING_COUNT, HEADING_DX, HEADING_DZ, HEADING_YAW, rightX, rightZ, typ
 export const SIGNAL_POLE = { fromCurb: 0.6, width: 0.18, poleHeight: 4.4 } as const;
 
 /** A solid prop of the invisible wall's prefab: its middle, its yaw and its size (m) along the front, up and across. */
-type SignalPoleProp = { prefab: typeof PREFAB.invisibleWall; x: number; z: number; yaw: number; size: [number, number, number] };
+type SignalPoleProp = { prefab: typeof PREFAB.invisibleWall; x: number; z: number; yaw: number; size: [number, number, number]; style: typeof SIGNAL_POST_STYLE };
 
 /** One solid pole for every approach of every junction that has a street behind it: at the stop bar, `boxHalf + fromCurb` to the right of the approach's line. */
 export function signalPoleProps(network: RoadNetwork): SignalPoleProp[] {
@@ -19,7 +20,7 @@ export function signalPoleProps(network: RoadNetwork): SignalPoleProp[] {
       if (network.neighbour[junction * HEADING_COUNT + ((heading + 2) % HEADING_COUNT)]! < 0) continue;
       const baseX = network.junctionX[junction]! - HEADING_DX[heading]! * network.stopBar;
       const baseZ = network.junctionZ[junction]! - HEADING_DZ[heading]! * network.stopBar;
-      props.push({ prefab: PREFAB.invisibleWall, x: baseX + rightX(heading) * out, z: baseZ + rightZ(heading) * out, yaw: HEADING_YAW[heading]! + Math.PI, size: [SIGNAL_POLE.width, SIGNAL_POLE.poleHeight, SIGNAL_POLE.width] });
+      props.push({ prefab: PREFAB.invisibleWall, x: baseX + rightX(heading) * out, z: baseZ + rightZ(heading) * out, yaw: HEADING_YAW[heading]! + Math.PI, size: [SIGNAL_POLE.width, SIGNAL_POLE.poleHeight, SIGNAL_POLE.width], style: SIGNAL_POST_STYLE });
     }
   }
   return props;

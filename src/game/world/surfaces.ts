@@ -6,6 +6,7 @@ import { TERRAIN_SPAN } from "./terrain-cells.ts";
 import { SURFACE } from "./constants.ts";
 import { exitFace, F_DEPTH, F_NX, F_NZ, F_SIZE, F_TIME, IN_SIDE, IN_TOP, PR_BASE, PR_COS, PR_ENDS, PR_GU, PR_GW, PR_HARD, PR_HX, PR_HZ, PR_ID, PR_KNOCK_V, PR_MASS, PR_R, PR_SIN, PR_TOP, PR_VX, PR_VZ, PR_WALL, PR_X, PR_YAW, PR_Z, topAt } from "./prism.ts"
 import { G, GQ, gqEnter, gqLeave } from "./ground-clock.ts";
+import type { PostField } from "./posts.ts";
 import { PLATFORM_TYRE } from "../kernel/rig-spec.ts";
 import { nonFinite } from "../kernel/scalar.ts";
 
@@ -335,6 +336,8 @@ export class Surface {
   nDyn = 0;
   /** Static triangle-mesh solids the scene has that are not height fields (the corkscrew's channel walls): world-space vertices and indices. */
   readonly meshes: { vertices: Float32Array; indices: Uint32Array }[] = [];
+  /** The posts among the solids (`solidsOf`), null where a scene has none. */
+  posts: PostField | null = null;
   /** `prismsNear`'s answer: the patch indices, `count` of them valid. Rewritten by every call. */
   nearList = new Int32Array(64);
   /** Footprint queries made (`prismsNear` by `propContact`), the prisms they returned and the ones a car's footprint touched: counts the bench reads the difference of, free of timer noise. */
@@ -381,6 +384,20 @@ export class Surface {
     this.sealed = false;
     this.rasterBuilt = false;
     return i;
+  }
+
+  /** Post `slot` is broken off its spot: its prisms take the knocked prop's role, which every query passes over; `standing`: they are solid again. */
+  fellPost(slot: number, standing = false): void {
+    const posts = this.posts!;
+    const first = posts.firstPrism[slot]!;
+    for (let k = first; k < first + posts.prisms[slot]!; k++) this.p[k * P_STRIDE + PR_WALL] = standing ? PROP : KNOCK;
+  }
+
+  /** Every post whole, upright and solid on its spot again. */
+  standPosts(): void {
+    if (this.posts === null) return;
+    this.posts.stand();
+    for (let slot = 0; slot < this.posts.count; slot++) this.fellPost(slot, true);
   }
 
   /** Whether a body that collides by shape (the ragdoll's world) meets patch `i`; false: it answers height queries only. */
