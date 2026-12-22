@@ -144,7 +144,7 @@ export class OnFootRig {
 
   /** He is out of his car and stands at (x, z) facing `yaw`, wherever that is on the course. */
   standAt(x: number, z: number, yaw: number): void {
-    this.getOut();
+    if (this.phase() !== "onFoot") this.getOut();
     const ragdolls = this.engine["ragdolls"];
     ragdolls.stopWalker();
     ragdolls.startWalker(new THREE.Vector3(x, activeGround().heightAt(x, z), z), yaw, { cop: false, look: driverLook(1, 0) });

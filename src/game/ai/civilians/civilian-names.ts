@@ -31,7 +31,7 @@ export function packName(gender: number, firstName: number, familyName: number):
   return (gender << (2 * NAME_BITS)) | (firstName << NAME_BITS) | familyName;
 }
 
-function firstNameText(gender: number, firstName: number): string {
+export function firstNameText(gender: number, firstName: number): string {
   if (firstName >= CAST_NAME_BASE) return CAST[firstName - CAST_NAME_BASE]!.first;
   return (gender === GENDER.female ? FEMALE_NAMES : MALE_NAMES)[firstName]!;
 }

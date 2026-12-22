@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
+import { PREFABS } from "../catalog.ts";
 import { PREFAB } from "../constants.ts";
 import { type Placed, placeProps, propColliders } from "../placements.ts";
 import { fabricCourse } from "./openworld-fabric.test-util.ts";
@@ -60,6 +61,20 @@ describe("given the open world's street, its benches, café sets and the park's 
       }
     }
     expect(blocked.slice(0, 3).join("; "), "spots with no room to stand").toBe("");
+  });
+
+  it("when a café set's seats are read, then each of its two chairs is reached from either end, from a spot half a body clear of the set as it is drawn", () => {
+    const [deep] = PREFABS[PREFAB.cafeSet].size;
+    const sets = placed.filter((prop) => prop.prefab === PREFAB.cafeSet);
+    expect(sets.length, "café sets placed").toBeGreaterThan(0);
+    const wrong: string[] = [];
+    for (const set of sets) {
+      const own = rows.filter((row) => hypot2(row[SEAT.hipX]! - set.x, row[SEAT.hipZ]! - set.z) < 1);
+      const spots = own.map((row) => localTo(set, row[SEAT.walkX]!, row[SEAT.walkZ]!));
+      if (own.length !== 4 || spots.filter((spot) => spot.along > 0).length !== 2) wrong.push(`${own.length} ways in to the set at ${set.x.toFixed(1)}, ${set.z.toFixed(1)}`);
+      for (const spot of spots) if (Math.abs(spot.along) < deep / 2 + BODY_HALF) wrong.push(`a spot ${Math.abs(spot.along).toFixed(2)} m along the set, inside its ${(deep / 2).toFixed(2)} m`);
+    }
+    expect(wrong.slice(0, 3).join("; "), "café seats with no way in").toBe("");
   });
 
   it("when the plaza's ring is read, then it seats twenty-four, each facing its middle", () => {

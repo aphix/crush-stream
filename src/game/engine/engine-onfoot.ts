@@ -21,6 +21,7 @@ import { SEAT_KEYS } from "./engine-keys.ts";
 import { OnFootSteer } from "./engine-onfoot-steer.ts";
 import { OnFootArms, type Gun } from "./engine-onfoot-arms.ts";
 import { OnFootInteract } from "./engine-onfoot-interact.ts";
+import type { PeopleHere } from "./engine-onfoot-talk.ts";
 import { LookRay } from "../ai/civilians/civilian-look.ts";
 import type { BodyMotion } from "../net/body-codec.ts";
 import type { BodyHost } from "./openworld-bodies.ts";
@@ -84,6 +85,8 @@ interface OnFootHost {
   /** The course's placed props, and whether prop `index` is off its spot. */
   props(): readonly Placed[];
   propKnocked(index: number): boolean;
+  /** The open world's people, for him to talk to. */
+  people(): PeopleHere;
   /** The hook is in hand with a cable out or a first end held: D-pad right reels. */
   cableOut(): boolean;
 }
@@ -129,7 +132,7 @@ const _aimRay = new LookRay();
  */
 export class OnFootDirector {
   readonly flow = new OnFootFlow();
-  readonly arms = new OnFootArms({ armed: () => this.armed(), punch: () => this.punch(), land: () => this.landPunch(), captured: () => this.host.mouseCaptured(), capture: (on) => this.host.captureMouse(on), use: () => this.interact.busy, shoot: (gun) => this.shoot(gun), hook: () => this.host.hook(), changed: () => this.host.changed() });
+  readonly arms = new OnFootArms({ armed: () => this.armed(), punch: () => this.punch(), land: () => this.landPunch(), captured: () => this.host.mouseCaptured(), capture: (on) => this.host.captureMouse(on), use: () => this.interact.use(), shoot: (gun) => this.shoot(gun), hook: () => this.host.hook(), changed: () => this.host.changed() });
   private readonly host: OnFootHost;
   private readonly sense: OnFootSense = { car: -1, speed: 0, doorBlocked: false };
   private readonly speed = new Float64Array(1);
@@ -611,6 +614,7 @@ export class OnFootDirector {
       arms: this.arms.hud(),
       wheel: this.arms.wheelHud(),
       act: this.armed() ? this.interact.act(!this.host.cableOut()) : null,
+      said: this.interact.talk.said,
     };
   }
 

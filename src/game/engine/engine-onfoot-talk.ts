@@ -1,0 +1,60 @@
+import { tickAt } from "../ai/civilians/civilian-clock.ts";
+import { moodOf, residentFirstName } from "../ai/civilians/civilian-mood.ts";
+import type { FootHud } from "../hud/hud-store.ts";
+import { FACE_HEIGHT_M } from "../present/civilian-gaze-constants.ts";
+import { speechLine } from "../present/speech-lines.ts";
+import type { OpenWorldDirector } from "./engine-openworld.ts";
+
+/** The open world's people as this machine draws them, and what its player did to them. */
+export type PeopleHere = Pick<OpenWorldDirector, "city" | "personSpot" | "sinceHurt" | "wallBetween" | "gaze" | "minds">;
+
+/** A line stays up this long (s): the longest is read in about three. Tuned by feel. */
+const SAID_S = 3.5;
+/** She looks at him this long (s), over everything but nothing: more urgent than a crash's pulse at its loudest she would not be (0-1). Tuned by feel. */
+const LOOK_S = 3;
+const LOOK_URGENCY = 0.95;
+/** Speaking to her again within this long (s) is the same chat: her next line. Tuned by feel. */
+const CHAT_S = 20;
+/** People speak of what he did for this long (s) after it. Tuned by feel. */
+const TROUBLE_S = 60;
+
+/** What residents say to the player: which line comes next, the head that turns to him, and the words on the screen. Drawing only: the city's rows are read, never written. */
+export class OnFootTalk {
+  /** What was last said to him, while it shows. */
+  said: FootHud["said"] = null;
+  private saidLeft = 0;
+  private resident = -1;
+  private turn = 0;
+  private sinceSpoke = Infinity;
+
+  frame(dt: number): void {
+    this.sinceSpoke += dt;
+    this.saidLeft -= dt;
+    if (this.saidLeft <= 0) this.said = null;
+  }
+
+  /** The words on the screen go. */
+  hush(): void {
+    this.said = null;
+  }
+
+  /** Resident `resident` turns to him at (x, z) and says her next line; `gun`: he has one in his hand. */
+  speak(people: PeopleHere, resident: number, x: number, z: number, gun: boolean): void {
+    const crowd = people.city;
+    if (crowd === null) return;
+    this.turn = resident === this.resident && this.sinceSpoke < CHAT_S ? this.turn + 1 : 0;
+    this.resident = resident;
+    this.sinceSpoke = 0;
+    const facts = {
+      resident,
+      mood: moodOf(crowd.state, resident, tickAt(crowd.crowdSeconds)),
+      gun,
+      trouble: people.sinceHurt < TROUBLE_S,
+      thought: people.minds?.minds.aloud(resident) ?? null,
+    };
+    this.said = { name: residentFirstName(crowd.state, resident), line: speechLine(facts, this.turn) };
+    this.saidLeft = SAID_S;
+    // After her thought, whose own look (a passing car) would else turn her away from him.
+    people.gaze?.gaze.attend(resident, x, crowd.poses.feetY[resident]! + FACE_HEIGHT_M, z, LOOK_S, LOOK_URGENCY);
+  }
+}

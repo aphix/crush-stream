@@ -3,7 +3,7 @@ import { STIMULUS } from "../civilian-gaze.ts";
 import { NEEDLE_WEIGHTS, type FromNeedle, type ToNeedle } from "./minds-protocol.ts";
 import { MindsWorld, hourKey, readGroup, readResident } from "./minds-read.ts";
 import { Situation, fitsSituation, pickFallback, situationQuery, situationTools } from "./thought-situation.ts";
-import { THOUGHT, Thought, VERDICT, readCall, thoughtLine } from "./thought-tools.ts";
+import { THOUGHT, Thought, VERDICT, readCall, thoughtAloud, thoughtLine } from "./thought-tools.ts";
 
 /** The Needle worker as the Minds talk to it (a `Worker`; a test hands in a stand-in that counts). Its maker returns null where none can start. */
 export type NeedleWorker = {
@@ -129,6 +129,11 @@ export class CrowdMinds {
       if (this.on) this.ask(hour);
     }
     return thoughtLine(this.thoughtTool[resident]!, this.thoughtArg[resident]!, this.thoughtPurpose[resident]!);
+  }
+
+  /** Resident `resident`'s thought this hour (`lookAt`) as she says it to somebody, null when it is not one she would say. */
+  aloud(resident: number): string | null {
+    return this.lookAt(resident) === null ? null : thoughtAloud(this.thoughtTool[resident]!, this.thoughtArg[resident]!);
   }
 
   /** One frame: the scheduled looks whose time has come turn, a call over its budget ends the worker, and the gaze's table is read for new pulses at `SCAN_HZ`. Allocates nothing unless a pulse is new. */

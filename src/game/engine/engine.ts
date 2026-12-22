@@ -424,6 +424,7 @@ export class CrashEngine extends EngineGarage {
       hook: () => this.tether.fire(),
       props: () => this.race.props,
       propKnocked: (index) => this.race.propKnocked(index),
+      people: () => this.openWorld,
       cableOut: () => {
         const tether = this.tether.hud();
         return tether !== null && (tether.count > 0 || tether.pending);

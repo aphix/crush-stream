@@ -194,6 +194,28 @@ describe("given the interact control where it has nothing to do", () => {
     knocked[bench] = 0;
   });
 
+  it("when he sways between a bench's two seats, then the prompt keeps its seat; it changes once he has walked to the other", () => {
+    const seat = benchSeat();
+    const other = seat.subarray(0, SEAT.FLOATS).map((value) => value);
+    const seats = streetSeats(rig.engine["race"].props);
+    for (let row = 0; row < seats.length; row += SEAT.FLOATS) {
+      if (seats[row + SEAT.prop] === seat[SEAT.prop] && seats[row + SEAT.hipX] !== seat[SEAT.hipX]) other.set(seats.subarray(row, row + SEAT.FLOATS));
+    }
+    /** The seat on offer to him standing `share` of the way from the first seat's spot to the other's, a little out in front. */
+    const offeredAt = (share: number): number => {
+      const yaw = seat[SEAT.yaw]!;
+      const x = seat[SEAT.walkX]! + share * (other[SEAT.walkX]! - seat[SEAT.walkX]!) + 0.2 * detSin(yaw);
+      const z = seat[SEAT.walkZ]! + share * (other[SEAT.walkZ]! - seat[SEAT.walkZ]!) + 0.2 * detCos(yaw);
+      rig.standAt(x, z, yaw + Math.PI);
+      expect(act()?.text, `the prompt ${share} of the way`).toBe("Sit");
+      return interact()["index"];
+    };
+    const first = offeredAt(0);
+    expect(offeredAt(0.6), "a sway past the middle").toBe(first);
+    expect(offeredAt(0.4), "and back").toBe(first);
+    expect(offeredAt(1), "at the other seat").not.toBe(first);
+  });
+
   it("when he stands behind the bench, then no seat is offered through its back", () => {
     const seat = benchSeat();
     const yaw = seat[SEAT.yaw]!;

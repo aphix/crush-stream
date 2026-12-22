@@ -559,6 +559,12 @@ export class OpenWorldBodies {
     return body !== NOBODY && this.host.torso(this.slot[body]!, out);
   }
 
+  /** Whether person `person`'s body is on its feet; false when she has none. */
+  standing(person: number): boolean {
+    const slot = this.slotOfPerson(person);
+    return slot !== NOBODY && this.host.standing(slot);
+  }
+
   /** The person the body in pool slot `slot` stands for, -1 for none. */
   personOfSlot(slot: number): number {
     for (let body = 0; body < this.size; body++) if (this.resident[body]! !== NOBODY && this.slot[body] === slot) return this.resident[body]!;

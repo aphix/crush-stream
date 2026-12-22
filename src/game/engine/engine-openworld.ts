@@ -334,6 +334,8 @@ export class OpenWorldDirector {
   private bust: ChaseHud | null = null;
   private readonly bustScratch: ChaseHud = { cops: 0, hold: 0, left: 0 };
   private lookAcc = 0;
+  /** When (crowd seconds) this machine's own player last ran down, shot or knocked out somebody. */
+  private hurtAt = -Infinity;
   /** The game minute the stage's day was last set for (-1: none, or it was left), so the light follows the crowd's clock once a minute. */
   private dayMinute = -1;
   /** The day's grade at the last game minute, for the signs' glow. */
@@ -415,6 +417,26 @@ export class OpenWorldDirector {
 
   crowdTime(): number {
     return this.crowd?.crowdSeconds ?? 0;
+  }
+
+  /** The crowd this machine draws, null while there is none. */
+  get city(): CivilianCrowd | null {
+    return this.crowd;
+  }
+
+  /** Crowd seconds since this machine's own player last ran down, shot or knocked out somebody. */
+  get sinceHurt(): number {
+    return this.crowdTime() - this.hurtAt;
+  }
+
+  /** Where civilian `civilian` is drawn on her feet (her body where she has one) into `out`; false while she is hidden or down. */
+  personSpot(civilian: number, out: { x: number; z: number }): boolean {
+    const poses = this.crowd?.poses;
+    if (poses === undefined || poses.shown[civilian] === 0 || poses.lying[civilian] === 1) return false;
+    if (this.bodies !== null && this.bodies.has(civilian)) return this.bodies.standing(civilian) && this.bodies.torsoOf(civilian, out);
+    out.x = poses.x[civilian]!;
+    out.z = poses.z[civilian]!;
+    return true;
   }
 
   eventLog(): Float64Array {
@@ -712,6 +734,7 @@ export class OpenWorldDirector {
     if (knockedOut) {
       this.punches[c] = 0;
       crowd.knockOut(c, this.seconds, dirX, dirZ);
+      if (actor === this.ports.ownActor()) this.hurtAt = this.seconds;
     }
     this.law?.playerStruck(this.seconds, knockedOut, actor);
   }
@@ -949,6 +972,7 @@ export class OpenWorldDirector {
     const prop = this.ports.shootProp(ray, nearest, dirX * gun.prop, dirZ * gun.prop);
     if (prop < nearest) return prop;
     if (nearest >= reach) return reach;
+    if (nearest < this.pickedCar.along && actor === this.ports.ownActor()) this.hurtAt = this.seconds;
     if (this.pickedDoll.along === nearest) {
       const doll = this.pickedDoll;
       this.ports.strikeDoll(doll.slot, doll.x, doll.y, doll.z, ray, gun.speed);
@@ -1166,6 +1190,7 @@ export class OpenWorldDirector {
     this.punchedAt = new Float64Array(this.crowd.poses.count).fill(-Infinity);
     this.walkerBlows = 0;
     this.walkerBlowAt = -Infinity;
+    this.hurtAt = -Infinity;
     if (this.ports.bodies !== undefined) this.bodies = new OpenWorldBodies(this.ports.bodies, map.places, this.crowd.poses.count, this.ports.tier() === POPULATION_TIER.phone ? BODY_COUNT.phone : BODY_COUNT.desktop);
     const crowd = this.crowd;
     this.gaze = new OpenWorldGaze(crowd.poses.count, map, { cars: () => this.ports.cars(), foot: (out) => this.ports.foot(out), lineOfSight: this.ports.law?.lineOfSight ?? null });
@@ -1283,6 +1308,7 @@ export class OpenWorldDirector {
     for (let at = 0; at < strikes.length; at++) {
       const strike = strikes[at]!;
       this.gaze?.noteKnock(strike.x, strike.z);
+      if (strike.car >= 0 && strike.car === this.ports.ownCarIndex()) this.hurtAt = crowd.crowdSeconds;
       if (crowd.isAnimal(strike.guard)) {
         this.animals?.knocked(strike, crowd.poses.look[strike.guard]!);
         this.law?.noteStrike(strike);

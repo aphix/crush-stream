@@ -1,0 +1,127 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
+import { RESIDENT_INT_STRIDE, SPECIES } from "../ai/civilians/civilian-constants.ts";
+import { LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
+import { residentFirstName } from "../ai/civilians/civilian-mood.ts";
+import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
+import { detCos, detSin } from "../kernel/physics-core.js";
+import { STIMULUS } from "../present/civilian-gaze.ts";
+import { activeGround } from "../world/ground.ts";
+import { OnFootRig } from "./engine-onfoot.test-util.ts";
+
+const LINK = "#scene=openworld&seed=beef";
+/** Seconds the crowd needs to have people out and the traffic its first cars. */
+const SETTLE_S = 3;
+/** How far (m) ahead of somebody he is put, facing her: she may walk up to a metre nearer before he presses. */
+const AHEAD_M = 1.6;
+
+// One engine for the file: a second `CrashEngine` in the same process never resolves `ready`.
+let rig: OnFootRig;
+
+const city = () => rig.engine["openWorld"].city!;
+const hud = () => rig.engine["onFoot"].hud()!;
+
+/** The people out in the street, on their feet: standing about or walking. */
+function peopleOut(): number[] {
+  const { poses } = city();
+  const out: number[] = [];
+  for (let civilian = 0; civilian < poses.count; civilian++) {
+    if (poses.shown[civilian] === 0 || poses.look[civilian]! >>> LOOK.speciesShift !== SPECIES.person) continue;
+    if (poses.activity[civilian] !== ACTIVITY.none && poses.activity[civilian] !== ACTIVITY.idle) continue;
+    if (Math.abs(poses.feetY[civilian]! - activeGround().heightAt(poses.x[civilian]!, poses.z[civilian]!)) < 0.05) out.push(civilian);
+  }
+  return out;
+}
+
+/** He stands in somebody's way, facing her, and is offered to talk to her: her row in the crowd. */
+function standBySomebody(): number {
+  const { poses } = city();
+  for (const civilian of peopleOut()) {
+    const yaw = poses.yaw[civilian]!;
+    rig.standAt(poses.x[civilian]! + AHEAD_M * detSin(yaw), poses.z[civilian]! + AHEAD_M * detCos(yaw), yaw + Math.PI);
+    if (hud().act?.verb === "Talk") return rig.engine["onFoot"].interact["index"];
+  }
+  throw new Error("nobody in the street could be spoken to");
+}
+
+/** His car, him at its wheel, is driven at people until it runs one down. */
+function runSomebodyDown(): void {
+  const { poses } = city();
+  const car = rig.cars()[0]!;
+  for (const civilian of peopleOut()) {
+    const yaw = poses.yaw[civilian]!;
+    car.spawnFacing(poses.x[civilian]! - 4 * detSin(yaw), poses.z[civilian]! - 4 * detCos(yaw), yaw, 16);
+    rig.run(0.6);
+    if (rig.engine["openWorld"].sinceHurt < 5) return;
+  }
+  throw new Error("his car hit nobody");
+}
+
+beforeAll(async () => {
+  rig = await OnFootRig.boot(LINK);
+  rig.run(SETTLE_S);
+});
+beforeEach(() => rig.freshAtWheel());
+afterAll(() => rig.dispose());
+
+describe("given him on foot face to face with somebody in the street", () => {
+  it("when E is pressed, then the prompt named her, she speaks by name and turns to him, and the city's own record of her does not change", () => {
+    const she = standBySomebody();
+    const { state } = city();
+    const name = residentFirstName(state, she);
+    expect(hud().act?.text, "the prompt").toBe(`Talk to ${name}`);
+    const row = () => state.ints.slice(she * RESIDENT_INT_STRIDE, (she + 1) * RESIDENT_INT_STRIDE);
+    const before = row();
+    const log = city().eventLog().slice();
+    rig.press("KeyE");
+    expect(hud().said?.name, "who speaks").toBe(name);
+    expect(hud().said?.line.length, "her line's length").toBeGreaterThan(0);
+    expect(firstMismatch(row(), before), "her row in the city").toBeUndefined();
+    expect(firstMismatch(city().eventLog(), log), "the city's log").toBeUndefined();
+    rig.run(0.6);
+    expect(rig.engine["openWorld"].gaze!.gaze.lookKind[she], "she looks at what the talk asked of her").toBe(STIMULUS.attend);
+  });
+
+  it("when E is pressed again, then she says her next line; left alone the words go", () => {
+    standBySomebody();
+    rig.press("KeyE");
+    const first = hud().said?.line;
+    rig.press("KeyE");
+    expect(hud().said?.line, "her second line").not.toBe(first);
+    rig.run(4);
+    expect(hud().said, "words up 4 s later").toBeNull();
+  });
+
+  it("when he walks off while she speaks, then he is walking within half a second", () => {
+    standBySomebody();
+    rig.press("KeyE");
+    expect(rig.engine["onFoot"].interact.busy, "control: he faces her").toBe(true);
+    rig.hold("KeyS", 0.5);
+    expect(rig.engine["onFoot"].interact.busy, "still held to the talk").toBe(false);
+    expect(rig.walker().command, "the pace asked of him (m/s)").toBeGreaterThan(1);
+  });
+
+  it("when fire is pressed while she speaks, then he punches as ever", () => {
+    standBySomebody();
+    rig.press("KeyE");
+    const punched = vi.spyOn(rig.walker(), "punch");
+    rig.engine["onFoot"].arms.press();
+    rig.engine["onFoot"].arms.release();
+    expect(punched, "punches").toHaveBeenCalledTimes(1);
+    punched.mockRestore();
+  });
+
+  it("when he has a pistol in his hand, then she speaks of it", () => {
+    standBySomebody();
+    rig.press("Digit2");
+    rig.press("KeyE");
+    expect(["Whoa. Put that away.", "Please, just take what you want."]).toContain(hud().said?.line);
+  });
+
+  it("when his car has just run somebody down, then the next person he speaks to says so", () => {
+    runSomebodyDown();
+    standBySomebody();
+    rig.press("KeyE");
+    expect(["I saw what you did.", "Stay away from me."]).toContain(hud().said?.line);
+  });
+});
