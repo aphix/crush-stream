@@ -126,6 +126,9 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   interact().carry.drop();
+  // The bins of the rows before stand where he let go of them, on the road before his car: the next one would land on them.
+  rig.engine["race"].resetProps();
+  rig.engine["ragdolls"].clearProps();
   rig.freshAtWheel();
 });
 afterAll(() => rig.dispose());
