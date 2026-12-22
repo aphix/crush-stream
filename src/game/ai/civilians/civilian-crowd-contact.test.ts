@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { launch, pooledCar } from "../../contact/crash-scenarios.test-util.ts";
 import { detAtan2, detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { ACTIVITY, ACTIVITY_SECONDS } from "./civilian-activity.ts";
-import { DECISION_HZ, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { DECISION_HZ, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
 import { BODY_GAP, HARD_DISTANCE, MAX_OFFSET, PUSH_LOCKOUT_SECONDS, WALKER_BEARING_STEPS, WALKER_PUSH_DISTANCE } from "./civilian-crowd-constants.ts";
 import { PACE, people, type Push, pushesIn, sendAlong, streetEdge } from "./civilian-crowd-contact.test-util.ts";
 import { FRAME_SECONDS, newCrowd, stepUntilShown } from "./civilian-crowd.test-util.ts";
@@ -189,13 +189,15 @@ describe.each([60])("given a host crowd of %i residents over ten minutes of its 
     crowd.step(seconds, [], true);
     const { shown, x, z } = crowd.poses;
     const { brainX, brainZ } = crowd.separation;
+    const isPerson = (resident: number): boolean => crowd.state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.species] === SPECIES.person;
     let drawnOverlap = false;
     let brainOverlap = false;
     for (let first = 0; first < crowd.poses.count; first++) {
       if (shown[first] === 0) continue;
       maxOffset = Math.max(maxOffset, hypot2(x[first]! - brainX[first]!, z[first]! - brainZ[first]!));
       for (let second = first + 1; second < crowd.poses.count; second++) {
-        if (shown[second] === 0) continue;
+        // Two animals are narrower than a body: how far apart they rest is `civilian-crowd-animals.test.ts`.
+        if (shown[second] === 0 || !(isPerson(first) || isPerson(second))) continue;
         drawnOverlap = drawnOverlap || hypot2(x[first]! - x[second]!, z[first]! - z[second]!) < BODY_GAP - RESIDUAL;
         brainOverlap = brainOverlap || hypot2(brainX[first]! - brainX[second]!, brainZ[first]! - brainZ[second]!) < BODY_GAP;
       }
