@@ -15,11 +15,6 @@ const TRUCK_FRONT_FASCIA = [
   [-0.14, 0.05],
   [-0.14, -0.07],
 ] as const;
-/** The tailgate step as drawn: its face runs 4 cm further down, clear of the tail panel's skirt, and the sweep back to the body side lies 5 cm inside it (the cage keeps the full step). */
-const PICKUP_REAR_DRAWN = {
-  fascia: [[0.1, -0.07], [0.1, 0.06], [0.094, 0.082], [0.084, 0.088], [-0.124, 0.088], [-0.134, 0.082], [-0.14, 0.07], [-0.14, -0.07]],
-  tuck: 0.05,
-} as const;
 /** The rear step bumper's section ([y, out] m, top to bottom): a flat top step rolling onto a plain vertical face, no ribs (reference rear iso). */
 const TRUCK_REAR_FASCIA = [
   [0.1, -0.07],
@@ -111,7 +106,7 @@ export const PICKUP: BodyStyle = {
   bumpers: {
     front: { ...bumpers.front, seat: { y: 0.55, z: 1.88 }, span: 0.73, wrap: { from: 0.55, back: 0.12 }, fascia: TRUCK_FRONT_FASCIA, trim: "chrome", band: [0.41, 0.51] },
     // The tailgate drops onto the step: its top is a black rubber pad (band over the step's rows), the face plain chrome.
-    rear: { ...bumpers.rear, seat: { y: 0.57, z: 2.13 }, span: 0.74, wrap: { from: 0.65, back: 0.05 }, fascia: TRUCK_REAR_FASCIA, drawn: PICKUP_REAR_DRAWN, trim: "chrome", hitch: true, band: [0.66, 0.68] },
+    rear: { ...bumpers.rear, seat: { y: 0.57, z: 2.13 }, span: 0.74, wrap: { from: 0.65, back: 0.05 }, fascia: TRUCK_REAR_FASCIA, trim: "chrome", hitch: true, band: [0.66, 0.68] },
   },
   profile: [
     st(-2.16, 0.66, 1.18),

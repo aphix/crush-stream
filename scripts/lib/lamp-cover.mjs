@@ -188,7 +188,7 @@ function holesIn({ depth }, { width, height }) {
 }
 
 /** The faults read, each { is(point): whether that grid point shows it } over the layers `see` drew. */
-function faultsOf({ skin, layers, inside, holes, face }) {
+function faultsOf({ skin, under: beside, layers, inside, holes, face }) {
   const [, lens, cell, inlay, bezel] = layers;
   const hidden = (under, over, point) => {
     const [ahead, facing] = [over.depth[point] - under.depth[point], under.facing[point]];
@@ -203,15 +203,33 @@ function faultsOf({ skin, layers, inside, holes, face }) {
     underOverInlay: (point) => hidden(inlay, lens, point) || hidden(inlay, cell, point),
     lensOverBezel: (point) => hidden(bezel, lens, point),
     hole: (point) => holes[point] === 1 && skin.facing[point] >= FACING,
-    floats: (point) => face === null && inside[LENS][point] === 1 && lens.facing[point] >= FLOAT_FACING && (lens.depth[point] - skin.depth[point]) * lens.facing[point] > FLOAT,
+    floats: (point) => face === null && inside[LENS][point] === 1 && lens.facing[point] >= FLOAT_FACING && (lens.depth[point] - beside[point]) * lens.facing[point] > FLOAT,
   };
+}
+
+/** `depth` with every point raised to the nearest surface within `BESIDE` of it: at a panel's step a lens lies on the step's edge, not on the skin past it. */
+function besideOf(depth, { width, height }) {
+  const reach = Math.floor(BESIDE / STEP);
+  const along = (from, step, count, stride, lines) => {
+    const out = new Float32Array(from.length);
+    for (let line = 0; line < lines; line++) {
+      for (let i = 0; i < count; i++) {
+        let most = -Infinity;
+        for (let k = Math.max(0, i - reach); k <= Math.min(count - 1, i + reach); k++) most = Math.max(most, from[line * stride + k * step]);
+        out[line * stride + i * step] = most;
+      }
+    }
+    return out;
+  };
+  return along(along(depth, 1, width, width, height), width, height, 1, width);
 }
 
 /** Everything one eye sees of a lamp and the skin round it. */
 function see(unit, all, skin, view) {
   const grid = gridOver(all, view);
   const layers = unit.layers.map((triangles, layer) => drawn(triangles, view, grid, { normals: unit.normals[layer], frontOnly: true }));
-  return { grid, layers, skin: drawn(skin, view, grid, {}), inside: layers.map((layer) => insideOf(layer, grid)), holes: holesIn(drawn(all, view, grid, {}), grid), face: unit.face };
+  const panels = drawn(skin, view, grid, {});
+  return { grid, layers, skin: panels, under: besideOf(panels.depth, grid), inside: layers.map((layer) => insideOf(layer, grid)), holes: holesIn(drawn(all, view, grid, {}), grid), face: unit.face };
 }
 
 /** One fault's area (cm²) in one view, and its middle in the car's frame. */

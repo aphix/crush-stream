@@ -412,7 +412,7 @@ describe("given cars in batches, one that loses a door or its front bumper", () 
 
   test("when the torn bumper is dented at its grille, then only the grille's own mesh moves, within the dent's reach of the contact", () => {
     const { car } = stage();
-    // The cop's bumper carries no seam cover, so its grille is the top the dent meets from above.
+    // The cop's cover ends under his grille, so his grille is the top the dent meets from above.
     const only = car(10, "police");
     const bumper = only["parts"].find((p) => p.name === BUMPER_F)!;
     only["detachPart"](bumper, 0, SHOVE);

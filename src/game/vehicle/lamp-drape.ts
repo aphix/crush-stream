@@ -53,6 +53,8 @@ const GAP_DEEP = 0.025;
 /** A rim point this near (m) the line between its neighbours, the skin turning less than `RIM_TURN` over it, is dropped. */
 const RIM_STRAIGHT = 0.0002;
 const RIM_TURN = 0.08;
+/** The height (m) a rim is read straight at too: a lens's. */
+const RIM_LIFT = 0.003;
 /** A fold sharper than this (cosine of its half) keeps each side's own normal to shade by. */
 const CREASE = 0.94;
 
@@ -216,12 +218,16 @@ function shownOver(outline: Outline, flat: FlatFacet, others: readonly FlatFacet
   return pieces;
 }
 
-/** Whether the rim's `q` adds nothing between `p` and `r`: on their line, on one panel, the skin hardly turning. */
+/** Whether the rim's `q` adds nothing between `p` and `r`: on their line, on one panel, the skin hardly turning, and still on their line a lens's height up (it cracked open where only the miter bends). */
 function isStraight(p: SkinPoint, q: SkinPoint, r: SkinPoint): boolean {
   if (p.lid !== q.lid || q.lid !== r.lid || p.n.distanceTo(r.n) > RIM_TURN) return false;
-  const chord = r.p.clone().sub(p.p);
-  const length = chord.length();
-  return length > 0 && q.p.clone().sub(p.p).cross(chord).length() / length < RIM_STRAIGHT;
+  const offLine = (up: number): number => {
+    const [a, b, c] = [p, q, r].map((s) => s.p.clone().addScaledVector(s.miter ?? s.n, up)) as [THREE.Vector3, THREE.Vector3, THREE.Vector3];
+    const chord = c.sub(a);
+    const length = chord.length();
+    return length > 0 ? b.sub(a).cross(chord).length() / length : Infinity;
+  };
+  return offLine(0) < RIM_STRAIGHT && offLine(RIM_LIFT) < RIM_STRAIGHT / 2;
 }
 
 /**
@@ -231,17 +237,28 @@ function isStraight(p: SkinPoint, q: SkinPoint, r: SkinPoint): boolean {
 export class LampDrape {
   private readonly facets: Facet[];
   private readonly toward: THREE.Vector3;
+  private readonly lens: readonly SkinPoint[];
 
-  /** `outlines`: the lamp's lenses and cells, met on the skin: it faces between them, each counted once however many points it has. */
-  constructor(sheets: readonly SkinSheet[], outlines: readonly (readonly SkinPoint[])[]) {
+  /** `lens`: the outline of the lens (or of what lies on none) met on the skin, which it faces the way its points do. */
+  constructor(sheets: readonly SkinSheet[], lens: readonly SkinPoint[]) {
+    this.lens = lens;
     this.toward = new THREE.Vector3();
-    for (const points of outlines) {
-      const facing = new THREE.Vector3();
-      for (const { n } of points) facing.add(n);
-      this.toward.add(facing.normalize());
-    }
+    for (const { n } of lens) this.toward.add(n);
     this.toward.normalize();
     this.facets = facetsOf(sheets, this.toward);
+  }
+
+  /** Whether the middle of `points` lies on this lens. */
+  holds(points: readonly SkinPoint[]): boolean {
+    const eye = new OutlineEye(this.lens, this.toward);
+    const outline = this.lens.map(({ p }) => eye.flat(p));
+    const middle = middleOf(points.map(({ p }) => eye.flat(p)));
+    let inside = false;
+    for (const [i, a] of outline.entries()) {
+      const b = outline[(i + 1) % outline.length]!;
+      if (a.y > middle.y !== b.y > middle.y && middle.x < a.x + ((middle.y - a.y) / (b.y - a.y)) * (b.x - a.x)) inside = !inside;
+    }
+    return inside;
   }
 
   private onto(points: readonly SkinPoint[]) {
