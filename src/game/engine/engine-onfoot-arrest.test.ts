@@ -41,6 +41,8 @@ const HALF_WAY_S = 0.3;
 const BESIDE_M = 5;
 const BEHIND_M = 4;
 const TOO_FAST_MPS = 8;
+/** A guest's start car stands this far (m) or more from its start: a reset of it would show. */
+const OFF_ITS_START_M = 20;
 /** The car he left is on the road within this far of the station's door (m): `roadSpotNear`'s reach and a road's width. */
 const KERB_WITHIN_M = 60;
 
@@ -318,6 +320,12 @@ describe("given the real engine on the open world, the player on foot on the par
       const foot = rig.engine["openWorld"]["law"]?.["scene"].foot;
       must(foot, "the open world has its law");
       const start = rig.cars()[GUEST]!.group.position;
+      // A guest's start car is his, as his seat in a room makes it: the lobby never resets one of the traffic's, so a reset of his would not show.
+      rig.engine["openWorld"].adopt(GUEST);
+      const race = rig.engine["race"];
+      const slot = race["lobbySlot"](GUEST);
+      expect(race.freeDrivers?.owns(GUEST), "control: his start car is the traffic's").toBe(false);
+      expect(hypot2(start.x - slot.x, start.z - slot.z), "control: how far his start car stands from its start (m)").toBeGreaterThan(OFF_ITS_START_M);
       const from = { taken: taken.group.position.clone(), start: start.clone() };
       return {
         taken,
