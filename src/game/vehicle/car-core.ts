@@ -16,7 +16,7 @@ import { cageLift, centreLift } from "./car-cage-rig.ts";
 import { doorCardFace, doorSkinZ, drawnDoorCard, mirrorSeatX } from "./car-door-mesh.ts";
 import { ownGeometry, restNormalsOf } from "./car-templates.ts";
 import { smoothingNow } from "./normal-smooth.ts";
-import { DOOR_GLASS_SEAT, makeBodyGlassTrim, makeDoorBeltTrim, makeDoorChromeStrips, makeRearGlass, privacyPane } from "./car-glass.ts";
+import { DOOR_GLASS_SEAT, makeBodyGlassTrim, makeDoorBeltTrim, makeDoorChromeStrips, makeRearGlass, paneHeader, privacyPane } from "./car-glass.ts";
 import { bindToSkin, type SkinRide } from "./trim-ride.ts";
 import { applyDetailMap, ensureRestFrame } from "./car-detail-map.ts";
 import {
@@ -267,6 +267,10 @@ export interface GlassPane {
   state: GlassState;
   parts: GlassPart[];
   skin: "glassFront" | "glassRear" | null;
+  /** `paneHeader`: its top edge at rest, which a roof pressed past it breaks. */
+  header: Float32Array;
+  /** The rear pane's `header` bound to the body's skin round it (`bindPoints`); null for a pane that rides no lattice, or holds. */
+  headerSkin: PointSkin | null;
 }
 
 /** Housing + lens on the body skin (never the bumper): breaks only from its own corner's crush. */
@@ -896,6 +900,7 @@ export abstract class CarCore {
       mesh.renderOrder = 2;
       parent.add(mesh);
       const privacy = name === "rear" ? style.privacyGlass?.rear : name.startsWith("quarter") ? style.privacyGlass?.quarter : undefined;
+      const header = paneHeader(this.style, name);
       const pane: GlassPane = {
         name,
         mesh,
@@ -906,6 +911,8 @@ export abstract class CarCore {
         state: "intact",
         parts,
         skin,
+        header,
+        headerSkin: skin === "glassRear" ? this.deform.bindPoints(header, new THREE.Vector3()) : null,
       };
       this.glassPanes.push(pane);
       if (skin) keepRestBox(mesh.geometry);

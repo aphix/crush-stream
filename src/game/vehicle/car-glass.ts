@@ -700,9 +700,21 @@ export function glassCorners(style: BodyStyle): Float32Array {
     for (let k = 0; k < 4; k++) {
       const across = k & 1;
       const t = k >> 1;
-      const v = p < 2 ? quadPoint(quads[p]!, across * 2 - 1, t) : sidePoint(sign, style, name.startsWith(PART_FAMILY.door) ? doorSpan(style) : quarterSpan(style, style.quarter), across, t);
+      const v = p < 2 ? quadPoint(quads[p]!, across * 2 - 1, t) : sidePoint(sign, style, cageSideSpan(style, name), across, t);
       v.toArray(out, p * 12 + k * 3);
     }
   }
   return out;
+}
+
+/** The cage's span of side pane `name` (a quarter's own, never its drawn twin). */
+function cageSideSpan(style: BodyStyle, name: GlassName): SideSpan {
+  return name.startsWith(PART_FAMILY.door) ? doorSpan(style) : quarterSpan(style, style.quarter);
+}
+
+/** Points along the top edge of side or rear pane `name` where the roof frames it, in car space at rest (x, y, z each); none for the laminated windshield, which holds in a bent frame. */
+export function paneHeader(style: BodyStyle, name: GlassName): Float32Array {
+  if (name === "windshield") return new Float32Array(0);
+  if (name === "rear") return Float32Array.from([-1, 0, 1].flatMap((xn) => quadPoint(rearGlassQuad(style), xn, 1).toArray()));
+  return Float32Array.from([0, 1].flatMap((across) => sidePoint(name.endsWith("L") ? -1 : 1, style, cageSideSpan(style, name), across, 1).toArray()));
 }

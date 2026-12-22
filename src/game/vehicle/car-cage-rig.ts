@@ -12,7 +12,7 @@ import { CAGE_DOOR_THICKNESS, doorSkinZ, makeDoorGeometry } from "./car-door-mes
 import { cageGateHold, makeCageBumperGeometry, makeHoodGeometry, makeTrunkGeometry } from "./car-mesh.ts";
 import { bumperCorner } from "./car-bumper-corner.ts";
 import { makeRearGlass, makeWindshield } from "./car-glass.ts";
-import { makeLightBar, pushBarBox } from "./car-materials.ts";
+import { lightBarBox, pushBarBox } from "./car-materials.ts";
 import { makeChassisGeometry } from "./car-chassis-mesh.ts";
 import type { DetachPart } from "./car-core.ts";
 import { bodyLift } from "./car-suspension.ts";
@@ -40,7 +40,7 @@ interface Panel {
   seat: THREE.Vector3;
   /** Per vertex of its cage build (`cagePanelsOf`): 1 where the decimation may never collapse it (`CageSource.held`); absent, none. */
   held?: Uint8Array;
-  /** A part on the body (a bumper, a door), decimated on its own budget (`CageSource.apart`); its panels come last. */
+  /** A part on the body (a bumper, a door, the light bar), decimated on its own budget (`CageSource.apart`); its panels come last. */
   apart?: boolean;
   /** The push bar's box on the front bumper's own lattice cage, a part apart of its own that goes with the bumper. */
   bar?: boolean;
@@ -114,8 +114,6 @@ function panelsOf(car: DeformableCar): Panel[] {
     return { mesh, rest, origin, part, on: () => !hinged.detached, hinged, seat: ZERO };
   };
   const panels: Panel[] = [lid(car[LID.hood], car["hoodRest"], car["hoodOrigin"], "bonnet"), lid(car[LID.trunk], car["trunkRest"], car["trunkOrigin"], "boot")];
-  const bar = car[LIGHT_BAR];
-  if (bar !== null) panels.push(lid(bar, car["lightBarRest"]!, car["lightBarOrigin"], "roof"));
   for (const pane of car["glassPanes"]) {
     if (pane.skin === null || pane.restVerts === null) continue;
     // A shattered laminated windshield holds its fragments on the interlayer: it stays a body. Burst tempered glass is gone.
@@ -124,6 +122,9 @@ function panelsOf(car: DeformableCar): Panel[] {
     const carrier = parts.find((p) => p.object === pane.mesh.parent);
     panels.push({ mesh: pane.mesh, rest: pane.restVerts, origin: ZERO, part: pane.skin, on: () => (holds || pane.state !== "shattered") && !carrier?.detached, hinged: null, seat: ZERO });
   }
+  // The light bar takes none of the hull's budget: decimated with it, its boxes cost the roof's edge a vertex, and the cage read the floor pan there.
+  const bar = car[LIGHT_BAR];
+  if (bar !== null) panels.push({ ...lid(bar, car["lightBarRest"]!, car["lightBarOrigin"], "roof"), apart: true });
   // The bumpers stand proud of the body's nose and tail: the cage reaches the drawn face while they are on, the body's once one tears off.
   for (const part of parts) {
     if (!part.bumper) continue;
@@ -152,8 +153,8 @@ function creaseRing(geometry: THREE.BufferGeometry, panel: Panel): Uint8Array {
 
 /**
  * `panelsOf(car)` with the lids', light bar's, windshield's, bumpers' and doors' meshes and rest shapes the cage build draws (`makeHoodGeometry`,
- * `makeTrunkGeometry`, `makeLightBar`; the style's own windshield, not its `drawn` twin; the rear glass without its `drawn` sink; each bumper's plain fascia, not its drawn add-ons;
- * the push bar's box; each door as a thick slab).
+ * `makeTrunkGeometry`; the style's own windshield, not its `drawn` twin; the rear glass without its `drawn` sink; each bumper's plain fascia, not its drawn add-ons;
+ * the light bar's and the push bar's boxes; each door as a thick slab).
  */
 function cagePanelsOf(car: DeformableCar): Panel[] {
   const cageLid = (panel: Panel, geometry: THREE.BufferGeometry, held?: Uint8Array): Panel => ({ ...panel, mesh: new THREE.Mesh(geometry), rest: Float32Array.from(geometry.getAttribute("position").array), held });
@@ -168,7 +169,7 @@ function cagePanelsOf(car: DeformableCar): Panel[] {
       for (const v of cageGateHold(car.style, gate)) held[v] = 1;
       return cageLid(panel, gate, held);
     }
-    if (panel.mesh === car[LIGHT_BAR]) return cageLid(panel, makeLightBar("cage"));
+    if (panel.mesh === car[LIGHT_BAR]) return cageLid(panel, lightBarBox());
     if (panel.part === "glassFront" && car.style.drawn !== undefined) return cageLid(panel, makeWindshield(car.style));
     // Never the car's own pane (`panel.rest`): built with the drawn twin's sink, it would be read after the twin is swapped out (a car whose style's `drawn` changed under it).
     if (panel.part === "glassRear") return cageLid(panel, makeRearGlass(drawnStyle(car.style), false));

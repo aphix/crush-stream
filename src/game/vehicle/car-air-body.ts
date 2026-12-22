@@ -11,7 +11,7 @@ import { centreInto } from "./car-cage-rig.ts";
 export const G = 9.6;
 /** Sizes the per-slice tables and the unbound body: every frame's belly and wheels share the sedan's layout. */
 const PLATFORM = carFrame(CAR_STYLES.sedan);
-/** Room for a style's cage vertices at most (`CAGE_VERTICES`, the underside points held over it, `CAGE_HELD_VERTICES`, the C-post's kept crown points, `CAGE_KEPT_VERTICES`, its bed's tubs, `CAGE_TUB_VERTICES`, its parts apart, `CAGE_PART_VERTICES`, and a push bar's box, `CAGE_BAR_VERTICES`), a wreck's sill samples (`SILL_CAPACITY`) and the belly: `loadPoints` fills it per body each slice. */
+/** Room for a style's cage vertices at most (`CAGE_VERTICES`, the underside points held over it, `CAGE_HELD_VERTICES`, the C-post's kept crown points, `CAGE_KEPT_VERTICES`, its bed's tubs, `CAGE_TUB_VERTICES`, its parts apart, `CAGE_PART_VERTICES`, and a cruiser's light bar and push bar, `CAGE_BAR_VERTICES`), a wreck's sill samples (`SILL_CAPACITY`) and the belly: `loadPoints` fills it per body each slice. */
 const POINT_CAPACITY = CAGE_VERTICES + CAGE_HELD_VERTICES + CAGE_KEPT_VERTICES + CAGE_TUB_VERTICES + CAGE_PART_VERTICES + CAGE_BAR_VERTICES + SILL_CAPACITY + PLATFORM.belly.length;
 /** The loaded points as flat car-local x, y (class lift on), z rows: `hullPoint` reads them per slice without unpacking a tuple. */
 export const POINT_X = new Float64Array(POINT_CAPACITY);

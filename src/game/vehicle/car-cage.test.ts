@@ -6,7 +6,9 @@ import { rasterise } from "./cage-fields.ts";
 import { FACE_NOSE, IMPRINT_NONE } from "../deform/load-crush.ts";
 import { barReach, PUSH_BAR_FOLD } from "../deform/deform-rig.ts";
 import { BODIES, buildCar, carInState, cellI, cellJ, cellX, cellZ, type DrawnField, drawnField, drawnTriangles, NX, type Region, reliefGap, STATES, stepFrames, TOP_P95_M, TOP_WORST_M, type TopGaps, topGapsOff, topParts, WorstCells } from "./drawn-body.test-util.ts";
-import { makeBumperGeometry } from "./car-mesh.ts";
+import { roofDrip } from "./car-lines.ts";
+import { cantX, makeBumperGeometry } from "./car-mesh.ts";
+import { Misses } from "../kernel/misses.test-util.ts";
 import { freshGeometry } from "./car-templates.ts";
 import { type BodyStyle, CAR_STYLE_IDS } from "./car-variants.ts";
 import { CLASSES, carClass, STYLE_CLASS } from "./vehicle-classes.ts";
@@ -260,6 +262,54 @@ describe("given a crushed pickup's cage with its hood moved forward along its le
     }
     expect(Math.abs(fields.planBox[3]! - zMax), `the plan box ends at z ${fields.planBox[3]!.toFixed(3)}, the triangles' vertices at ${zMax.toFixed(3)}`).toBeLessThan(1e-9);
   });
+});
+
+/** The highest of `tris` (x, y, z a corner) over plan (`x`, `z`), exactly there; NaN where none covers it. */
+function drawnTopAt(tris: Float32Array, x: number, z: number): number {
+  let top = NaN;
+  for (let t = 0; t < tris.length; t += 9) {
+    const [ax, ay, az] = [tris[t]!, tris[t + 1]!, tris[t + 2]!];
+    const [bx, by, bz] = [tris[t + 3]!, tris[t + 4]!, tris[t + 5]!];
+    const [cx, cy, cz] = [tris[t + 6]!, tris[t + 7]!, tris[t + 8]!];
+    const area = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+    if (Math.abs(area) < 1e-12) continue;
+    const a = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / area;
+    const b = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / area;
+    if (a < 0 || b < 0 || a + b > 1) continue;
+    const y = a * ay + b * by + (1 - a - b) * cy;
+    if (!(top >= y)) top = y;
+  }
+  return top;
+}
+
+/** The smallest roof (the pickup's cab) has about this many lattice nodes. */
+const ROOF_NODES_LEAST = 350;
+
+describe("given every body style's untouched car", () => {
+  for (const id of CAR_STYLE_IDS) {
+    // Read node by node: `reliefGap` lets a hole one node wide beside the roof's edge pass as the drop at that edge.
+    it(`when the ${id}'s cage top is read over its whole roof, out to the drip, then nowhere does it stand over ${TOP_WORST_M * 100} cm under the drawn roof: no hole another car's corner could sink into`, () => {
+      const car = carInState("untouched", id, STYLE_CLASS[id]);
+      const tris = drawnTriangles(car);
+      const { style, fields } = cageOf(car);
+      const lift = bodyLift(car);
+      const [rear, front] = car.style.roofZ;
+      const holes = new Misses();
+      let nodes = 0;
+      for (let k = 0; k < fields.top.length; k++) {
+        const x = style.u0 + (k % style.nu) * style.step;
+        const z = style.v0 + Math.floor(k / style.nu) * style.step;
+        if (z < rear || z > front || Math.abs(x) > cantX(z, car.style) + roofDrip(car.style)) continue;
+        const drawn = drawnTopAt(tris, x, z);
+        if (!Number.isFinite(drawn)) continue;
+        nodes++;
+        const cage = fields.top[k]! + lift;
+        if (!(cage >= drawn - TOP_WORST_M)) holes.note(`(${x.toFixed(2)}, ${z.toFixed(2)}) cage ${cage.toFixed(3)} under drawn ${drawn.toFixed(3)}`);
+      }
+      expect(nodes, "roof nodes read").toBeGreaterThan(ROOF_NODES_LEAST);
+      expect(holes.count, holes.report("the cage's roof")).toBe(0);
+    });
+  }
 });
 
 /** Triangles the folding hood adds past the budget: its mirror images across the plane (6 on the sedan). */

@@ -596,6 +596,12 @@ At door heights the cage had no shut front door: its side stood at the sill and 
 
 - **On while latched.** The panel is on while the door is attached and latched, and posed about its hinge by `hingePose`'s door branch, the pose the drawn door takes. A sprung or torn door leaves the cage: the cage never stands where the door has gone.
 - **Row.** `car-cage.test.ts`: a striker moved sideways into either flank at 5 stations across the door aperture x 3 door heights meets the cage within `TOP_P95_M` (5 cm) of the drawn door's outer skin, for every body. `door-swing.test.ts`: after a 40 km/h side wall hit the cage drops the sprung door's panel and keeps the latched one's.
+- **The police light bar is a part apart too** (`lightBarBox`, one box over its lenses, 8 vertices, REPLAY 279). Decimated with the hull, its boxes took
+  vertices the roof's edge needed: the cage read the floor pan (0.30 m) at x ±0.6, z -0.6 under a roof drawn at 1.24 m. The police hull is now the
+  sedan's, vertex for vertex, 16 vertices of boxes past it.
+- **The roof has no hole** (`car-cage.test.ts`): at every lattice node over each body's roof, out to its drip, the cage stands at most `TOP_WORST_M`
+  (10 cm) under the drawn top. The worst reads 7.5 cm (the wagon's shoulder), the others 4.0-6.8. Outboard of the drip the side windows are open in the
+  cage on every body: its top there is the sill or the floor pan, under the drawn side glass.
 - **Drawn skinning is untouched**: only the cage changes, so no undeformed car moves.
 - **The cage's door is the skin, not the drawn door.** `makeDoorGeometry(sign, style, CAGE_DOOR_THICKNESS)` takes the outer face's own grid, its inner face following the outer one vertex by vertex and every cell keeping its plain split, so how the drawn door draws its inner face (a flat slab at the face's mean x less 5 cm) and splits its cells (`splitsOnLowDiagonal`) never reaches the cage: the seven cage-source digests are the same with and without those drawn-door changes.
 
