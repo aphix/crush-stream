@@ -128,3 +128,8 @@ for code `main` had and removed).
   farthest along its box's 20 ways, and only 8 to 20 of them are different points. The bumpers' cure (`reachOut`,
   `src/game/vehicle/loose-step.ts`: the spare points go where the drawn shape stands out farthest) works on any part, but
   changes how each one lands, so for now it is held to bumpers (`LooseShape.bumper`).
+- **Hatchback, ends and underside of the front bumper cover.** Some of its places are tied to skin 225 to 253 mm away (rest places near
+  0.75, 0.40, 1.50 and 0.57, 0.28, 1.56 m) while their neighbours are tied to skin 5 mm away, so in a hard front hit the cover's edges there
+  are drawn up to 3.5 times their rest length (2.9 to 3.5 on the worst four; no other style's cover passes 2). `tieToSkin`
+  (`src/game/vehicle/bumper-ride.ts:84`) puts skin that does not face a place's way 1 m further off than it is, so it prefers any facing skin
+  within 1 m. Measured on the five-car Fleet pile of `skin-stretch.test.ts`, which holds it to 4.
