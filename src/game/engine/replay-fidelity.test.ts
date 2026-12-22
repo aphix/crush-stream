@@ -28,7 +28,7 @@ const recordToClip = (spawns: readonly Spawn[], seconds: number, touched: readon
 const rows: string[] = [];
 const mm = (m: number): string => (m * 1000).toFixed(3);
 function check(name: string, rec: Recording, a: Agreement): void {
-  rows.push(`${name}: ${rec.clip.cars.length} cars ${a.steps} steps ${(clipBytes(rec.clip) / 1024).toFixed(0)} KB (${rec.trace.length} recorded); wreck flags differ ${a.wreckMismatch}; pose ${mm(a.pose.max)} mm, ${a.vel.max} m/s, crush ${mm(a.crush.max)} mm`);
+  rows.push(`${name}: ${rec.clip.cars.length} cars ${a.steps} steps ${(clipBytes(rec.clip) / 1024).toFixed(0)} KB (${rec.trace.length} recorded); wreck flags differ ${a.wreckMismatch}; pose ${mm(a.pose.max)} mm, ${a.vel.max} m/s, crush ${mm(a.crush.max)} mm, loose parts ${mm(a.loose.max)} mm`);
   expect(a.steps, `${name}: ${a.steps} steps compared`).toBeGreaterThanOrEqual(100);
   expect(rec.trace.length, `${name}: the recording ended with the clip (its step ${rec.s0 + rec.clip.h.length}), so the clip's last step had no live state to compare with`).toBeGreaterThan(rec.s0 + rec.clip.h.length);
   expect(a.wreckMismatch, `${name}: a car is a wreck in one run and not in the other for ${a.wreckMismatch} car-steps`).toBe(0);
@@ -37,6 +37,7 @@ function check(name: string, rec: Recording, a: Agreement): void {
   expect(a.pose.max, `${strays} pose`).toBe(0);
   expect(a.vel.max, `${strays} vel`).toBe(0);
   expect(a.crush.max, `${strays} crush`).toBe(0);
+  expect(a.loose.max, `${strays} loose parts`).toBe(0);
 }
 
 describe("given a highlight clip recorded from a crash and replayed from its keyframes", () => {
