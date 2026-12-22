@@ -34,7 +34,7 @@ const TAKEN_WINDOW = 16;
 /**
  * The pass round stopped cars (dead-engine wrecks, parked or jammed traffic) in the road ahead of a racer: candidate lanes across the road are scored on the free
  * run beyond them, the room to spare, the cost of leaving the line and the lane change, the side other racers have taken and the driver's own bias; the best
- * becomes the line and sets what speed the pass allows. Cars alongside still hold the lane (`PASS_TAIL`), so the line rejoins only once they are astern.
+ * becomes the line, driven on the gas. Cars alongside still hold the lane (`PASS_TAIL`), so the line rejoins only once they are astern.
  * No allocation per call.
  */
 export class WreckPass {
@@ -47,8 +47,6 @@ export class WreckPass {
   private readonly commitLane = new Float64Array(MAX_CARS);
   private readonly commitFor = new Float64Array(MAX_CARS);
   private readonly candidates = new Float64Array(MAX_CANDIDATES);
-  /** The speed (m/s) a pass allows the car: Infinity, a pass is driven on the gas. */
-  speedCap = Infinity;
   /** Whether the last `choose` found every lane held and fell back to the biggest gap. */
   blockaded = false;
 
