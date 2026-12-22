@@ -15,6 +15,9 @@ const CELL_KEYS = 4096;
 const KEEP_CLEAR = 0.6;
 /** Someone standing at a stoop's door keeps this far (m) in from the stone's side: about half her stance. */
 const EDGE_KEEP = 0.15;
+/** The landing is flat to this far (m) out, where the climb of its riser begins; someone who gives way farther stands on the middle of the step below, this far out, not on the edge between. */
+const LANDING_FLAT = STOOP.landing - RISER_EASE / 2;
+const STEP_BELOW = STOOP.landing + STOOP.tread / 2;
 /** The most (m) a flinch (0.5 m) and a neighbour's push (0.7 m) carry her off her stoop. */
 const KEEP_ON_REACH = 1.2;
 
@@ -97,8 +100,8 @@ export class Stoops {
     }
   }
 
-  /** Someone standing at a stoop's door at (`xs[at]`, `zs[at]`) whom a push or a flinch took past the stone's side or through the house's face is held at that edge: past it she would drop to the street. */
-  keepOn(xs: Float32Array, zs: Float32Array, at: number): void {
+  /** Someone standing at a stoop's door at (`xs[at]`, `zs[at]`) whom a push or a flinch took past the stone's side or through the house's face is held at that edge: past it she would drop to the street. Held at the side she gives way down the steps instead, until she is `gap` m from the neighbour who pushed her there. */
+  keepOn(xs: Float32Array, zs: Float32Array, at: number, gap: number): void {
     const x = xs[at]!;
     const z = zs[at]!;
     const houses = this.cells.get(cellKey(Math.floor(x / CELL), Math.floor(z / CELL)));
@@ -113,8 +116,14 @@ export class Stoops {
       const across = dx * sin + dz * cos - DOOR.across;
       if (Math.abs(across) > STOOP.width / 2 + KEEP_ON_REACH || out < -KEEP_ON_REACH || out > STOOP.run) continue;
       const side = STOOP.width / 2 - EDGE_KEEP;
-      const back = Math.max(0, out) - out;
       const over = Math.max(-side, Math.min(side, across)) - across;
+      let to = Math.max(0, out);
+      if (over !== 0) {
+        const beside = Math.max(0, gap - Math.abs(over));
+        to += Math.sqrt(gap * gap - beside * beside);
+        if (to > LANDING_FLAT && to < STEP_BELOW) to = STEP_BELOW;
+      }
+      const back = to - out;
       xs[at] = x + back * cos + over * sin;
       zs[at] = z - back * sin + over * cos;
       return;

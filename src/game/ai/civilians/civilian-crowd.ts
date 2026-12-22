@@ -9,6 +9,7 @@ import { ACTIVITY, ACTIVITY_SECONDS } from "./civilian-activity.ts";
 import { DECISION_HZ, EVENT_KIND, EVENT_TRIPLE, NEVER_TICK, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
 import { carGap, punchGap } from "./civilian-contact.ts";
 import {
+  BODY_GAP,
   BUMP_CLOSING_SPEED,
   BUMP_COOLDOWN_SECONDS,
   BUMP_DISTANCE,
@@ -294,7 +295,7 @@ export class CivilianCrowd {
       x[resident] = separation.drawX[resident]!;
       z[resident] = separation.drawZ[resident]!;
       if (this.placing.laneWalking[resident] === 1 && this.stoops !== null) this.stoops.keepOut(x, z, resident);
-      if (this.placing.doorStanding[resident] === 1 && this.stoops !== null) this.stoops.keepOn(x, z, resident);
+      if (this.placing.doorStanding[resident] === 1 && this.stoops !== null) this.stoops.keepOn(x, z, resident, BODY_GAP);
     }
     this.noteContacts(seconds);
     this.writeActivity(seconds);

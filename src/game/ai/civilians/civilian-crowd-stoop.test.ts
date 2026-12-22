@@ -362,15 +362,18 @@ describe("given the city's own map, its residents standing out at a door by thei
     expect(crowd.poses.feetY[persons[0]!], "her feet (m)").toBeCloseTo(STEP_3.top, 3);
   });
 
-  /** People talking at the door of `place` (the home's), one for each of `laterals`, two seconds in: each is drawn on the landing. */
-  function talkingOnLanding(laterals: readonly number[], place = home): { crowd: CivilianCrowd; persons: number[] } {
+  /** People talking at the door of `place`, one for each of `laterals`, two seconds in: each is drawn. */
+  function talkingAtDoor(laterals: readonly number[], place: Place): { crowd: CivilianCrowd; persons: number[] } {
     const stood = standing(place, PURPOSE.stoopTalk, laterals);
-    const { crowd, persons } = stood;
-    crowd.step(ARRIVES / DECISION_HZ + 2, [], true);
-    for (const person of persons) {
-      expect(crowd.poses.shown[person], "drawn").toBe(1);
-      expect(crowd.poses.feetY[person], "her feet (m)").toBeCloseTo(STOOP.sill, 3);
-    }
+    stood.crowd.step(ARRIVES / DECISION_HZ + 2, [], true);
+    for (const person of stood.persons) expect(stood.crowd.poses.shown[person], "drawn").toBe(1);
+    return stood;
+  }
+
+  /** The same at the home's door or `place`'s, each on the landing. */
+  function talkingOnLanding(laterals: readonly number[], place = home): { crowd: CivilianCrowd; persons: number[] } {
+    const stood = talkingAtDoor(laterals, place);
+    for (const person of stood.persons) expect(stood.crowd.poses.feetY[person], "her feet (m)").toBeCloseTo(STOOP.sill, 3);
     return stood;
   }
 
@@ -390,8 +393,15 @@ describe("given the city's own map, its residents standing out at a door by thei
     }
   });
 
-  it("when three stand at one side of the landing, more than fit beside each other there, then none is pushed off its side", () => {
-    talkingOnLanding([LATERAL_MAX, 0.9 * LATERAL_MAX, 0.8 * LATERAL_MAX]);
+  it("when three stand at one side of the landing, more than fit beside each other there, then two are on it, the third on the step below, each a body's width from the others", () => {
+    const { crowd, persons } = talkingAtDoor([LATERAL_MAX, 0.9 * LATERAL_MAX, 0.8 * LATERAL_MAX], home);
+    const { x, z, feetY } = crowd.poses;
+    const heights = persons.map((person) => feetY[person]!).sort((a, b) => a - b);
+    for (const [at, height] of [STOOP.sill - STOOP.rise, STOOP.sill, STOOP.sill].entries()) expect(heights[at], `feet of the person ${at + 1} from the lowest (m)`).toBeCloseTo(height, 3);
+    for (const [first, second] of [[0, 1], [0, 2], [1, 2]] as const) {
+      const [a, b] = [persons[first]!, persons[second]!];
+      expect(hypot2(x[a]! - x[b]!, z[a]! - z[b]!), `the gap between ${first} and ${second} (m)`).toBeGreaterThanOrEqual(BODY_GAP - RESIDUAL);
+    }
   });
 
   it("when a car runs down one standing on the landing, then her throw starts at the sill's height", () => {
