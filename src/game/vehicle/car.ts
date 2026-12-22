@@ -777,7 +777,7 @@ export class DeformableCar extends CarParts {
     if (!this.panelsFollow) return;
     const skin = this.body.geometry.getAttribute("position") as THREE.BufferAttribute;
     const laidOn = skin.version;
-    this.sink.lay(this.deform.skinDeferred && this.deform.skinOwed);
+    this.sink.lay(this.deform.skinOwed);
     // The sinking alone moved the version on: the covers lie on the skin itself, which is the same.
     for (let i = 0; i < 2; i++) if (this.coverSkins[i] === laidOn) this.coverSkins[i] = skin.version;
   }
@@ -840,6 +840,11 @@ export class DeformableCar extends CarParts {
     this.sink.raise();
     super.settleParts();
     this.finishSkin();
+  }
+
+  protected override shellSkin(): THREE.BufferGeometry {
+    this.sink.raise();
+    return this.body.geometry;
   }
 
   protected override fitCover(p: DetachPart, drawn: boolean): void {
@@ -1247,6 +1252,8 @@ export class DeformableCar extends CarParts {
     this.nudgeWheels(dt, false);
     this.ride(dt);
     this.flutterParts(dt);
+    // A shell bent or a cover laid took the sinking back.
+    this.finishSkin();
     this.stepLooseParts(dt, this.slot, this.surfaces, false);
     // Every frame, as on the host: a car repaired, or whole but for an open door, has no skin to draw (`drawNetSkin`).
     this.settleCasters();

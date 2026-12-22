@@ -76,7 +76,8 @@ describe("given the car parts the showcase throws", () => {
   it("when the muscle car's bumper is the thrown one, then it is the coupe's own front bumper geometry", () => {
     const own = ownBumperSize();
     const size = sizeOf(frontBumper("coupe"));
-    expect(size.toArray().join()).toBe(own.toArray().join());
+    // To a micrometre: the thrown one is moved onto its base, which rounds its height's last bit.
+    for (const axis of ["x", "y", "z"] as const) expect(Math.abs(size[axis] - own[axis]), `along ${axis}: ${size[axis]} thrown, ${own[axis]} on the car`).toBeLessThan(1e-6);
   });
 });
 

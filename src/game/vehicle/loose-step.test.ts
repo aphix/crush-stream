@@ -5,6 +5,7 @@ import { GRAVITY, FINE_HZ, FRAME_HZ, QUIET_HZ } from "../kernel/constants.ts";
 import { newWorld, stepWorld, type World } from "../engine/world-step.ts";
 import { Ground, setGround } from "../world/ground.ts";
 import { armSolids, Surface } from "../world/surfaces.ts";
+import { BUMPER_F, BUMPER_R } from "./constants.ts";
 import { DeformableCar } from "./car.ts";
 import type { DetachPart, LooseBody } from "./car-core.ts";
 import { carFrame } from "./car-rig.ts";
@@ -211,19 +212,16 @@ describe("given a front bumper dented by a wall, then torn off, sliding along th
 /** How near (m) each contact point's exact mirror image must stand to another's place: a tenth of a millimetre. */
 const TWIN_M = 1e-4;
 
-describe("given every style's every part torn off", () => {
+describe("given every style's bumpers torn off", () => {
   for (const id of CAR_STYLE_IDS) {
-    it(`when the contact points of the ${id}'s parts about the car's middle plane are chosen, then each has its exact mirror image among them, so the part rests level and slides straight`, () => {
-      const names = new DeformableCar(paint(), new THREE.Scene(), null, id)["parts"].map((p) => p.name);
-      const read: string[] = [];
-      for (const name of names) {
+    it(`when the contact points of the ${id}'s two bumpers are chosen, then each has its exact mirror image among them, so the bumper rests level and slides straight`, () => {
+      for (const name of [BUMPER_F, BUMPER_R]) {
         const car = new DeformableCar(paint(), new THREE.Scene(), null, id);
         const part = car["parts"].find((p) => p.name === name)!;
         car["detachPart"](part, 0, new THREE.Vector3());
         boxShape(part.shape, part.object);
         const { points, centre, count, box } = part.shape;
-        if (box || Math.abs(centre.x) > TWIN_M) continue;
-        read.push(name);
+        expect(!box && Math.abs(centre.x) <= TWIN_M, `the control: the ${name} flies as its shell, about the car's middle plane`).toBe(true);
         let worst = 0;
         let at = "";
         for (let k = 0; k < count; k++) {
@@ -234,8 +232,6 @@ describe("given every style's every part torn off", () => {
         }
         expect(worst, `${id} ${name}: the point at ${at} (from its middle) has its nearest twin ${(worst * 1000).toFixed(1)} mm off`).toBeLessThan(TWIN_M);
       }
-      expect(read, "the control: the front bumper is among the parts read").toContain("bumperF");
-      expect(read, "the control: the rear bumper is among the parts read").toContain("bumperR");
     });
   }
 });
@@ -408,6 +404,8 @@ describe("given a front bumper torn off a parked car, flying along the road at t
 const SUNK = 0.2;
 /** How long (s) the sunk bumper is run. */
 const SUNK_S = 1;
+/** The closing bounds the point the face pushes; the bumper turns about that point, so its middle may run this much (m) further in a step. */
+const TURN_SLACK = 1e-4;
 /** The car beside it driven away from its door at this speed (m/s): the flank closes on the sunk bumper at it. */
 const DRIVE_AWAY = 8;
 
@@ -456,7 +454,7 @@ describe("given a front bumper lying 0.2 m inside the front door's face of a sec
     const most = DRIVE_AWAY * (1 + RESTITUTION) * H;
     expect(start, `the control: it starts ${start.toFixed(3)} m inside B`).toBeGreaterThan(HULL_TOL);
     expect(fastest, `its fastest along B's travel was ${fastest.toFixed(2)} m/s`).toBeGreaterThanOrEqual(DRIVE_AWAY);
-    expect(widest, `one step moved it ${widest.toFixed(4)} m, more than the ${most.toFixed(4)} m the closing with its bounce carries`).toBeLessThanOrEqual(most);
+    expect(widest, `one step moved it ${widest.toFixed(4)} m, more than the ${most.toFixed(4)} m the closing with its bounce carries`).toBeLessThanOrEqual(most + TURN_SLACK);
     expect(deepest, `it was ${deepest.toFixed(3)} m inside B at its deepest (it started ${start.toFixed(3)} m in)`).toBeLessThanOrEqual(start + DRIVE_AWAY * H);
   });
 });

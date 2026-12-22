@@ -6,6 +6,7 @@ import { QUIET_HZ } from "../kernel/constants.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { coverOf, coverReading, hiddenOf, trianglesOf } from "./bumper-cover.test-util.ts";
 import { BUMPER_COVERS } from "./bumper-covers.ts";
+import { darkFace } from "./bumper-dark.test-util.ts";
 import { fitCover } from "./bumper-fit.test-util.ts";
 import { makeBumperShell } from "./car-bumper-shell.ts";
 import { makeBumperGeometry } from "./car-mesh.ts";
@@ -31,6 +32,12 @@ const DENTED_CM2 = 5;
  * it stays before the cover. With nothing sunk the same hits read 97 (the sedan's front, now under `DENTED_CM2`), 47, 60 and 753.
  */
 const ARCH_CORNER_CM2: Record<string, number> = { "hatchback front": 15, "monster rear": 15, "wagon front": 25 };
+/** The dark (cm², `darkFace`) each end showed before the covers, at 944f85646; an end that showed under 100 has only shut lines. */
+const DARK_BEFORE: readonly (readonly [id: (typeof CAR_STYLE_IDS)[number], front: boolean, cm2: number])[] = [["sedan", false, 2056], ["hatchback", true, 607], ["hatchback", false, 890], ["wagon", true, 1342], ["wagon", false, 924], ["pickup", true, 1176], ["police", true, 2729], ["police", false, 4243], ["monster", true, 3306], ["monster", false, 3312]];
+/** The least share of it an end keeps: a ray row more or less at a band's edge is a sixth of the thinnest. */
+const DARK_KEPT = 0.8;
+/** Landing dents push a torn bumper's drawn skin in and out by up to 5 cm where it meets no contact point: its lowest drawn point may stand this far (m) under the road. */
+const SINKS = 0.04;
 /** A torn bumper is dropped this far (m) beside its car and left this long (s). */
 const DROP_X = 6;
 const DROP_S = 4;
@@ -153,7 +160,7 @@ describe("given a bumper torn off a car a light hit pushed in 5 cm there", () =>
       car["detachPart"](part, 0, new THREE.Vector3());
       const { shape, object } = part;
       expect(shape.box, `${id} ${end}: flies as its box`).toBe(false);
-      const drawn = drawnPoints(object).map((p) => object.worldToLocal(p));
+      const drawn = drawnPoints(object).map((p) => object.worldToLocal(p).multiply(object.scale));
       for (let k = 0; k < shape.count; k++) {
         const at = new THREE.Vector3().fromArray(shape.points, k * 3).add(shape.centre);
         // A point beside the middle plane is moved onto it (`pairLone`), a centimetre at most.
@@ -167,6 +174,7 @@ describe("given a bumper torn off a car a light hit pushed in 5 cm there", () =>
       const low = Math.min(...drawnPoints(object).map((p) => p.y));
       expect(Math.abs(lowest(part)), `${id} ${end}: its lowest contact point over the road (m)`).toBeLessThanOrEqual(RESTS);
       expect(low, `${id} ${end}: its lowest drawn point hovers over the road (m)`).toBeLessThanOrEqual(RESTS);
+      expect(low, `${id} ${end}: its lowest drawn point stands in the road (m)`).toBeGreaterThanOrEqual(-SINKS);
     });
   }
 });
@@ -190,4 +198,13 @@ describe("given a police car whose nose a light hit pushed in 5 cm", () => {
     car["posePart"](part);
     expect(cover.version - laid, "writes of the cover after the skin's (the cover, and the push bar on it if its face moved)").toBe(1);
   });
+});
+
+describe("given a car whose bumper or nose carries a dark intake, band or valance", () => {
+  for (const [id, front, before] of DARK_BEFORE) {
+    const end = front ? "front" : "rear";
+    it(`when the ${id}'s ${end} is looked at from straight ahead, then it shows at least ${DARK_KEPT * 100} % of the dark it showed before its cover (${before} cm²)`, () => {
+      expect(darkFace(id, front), `${id} ${end}: cm² drawn dark`).toBeGreaterThanOrEqual(DARK_KEPT * before);
+    });
+  }
 });

@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "vitest";
 import * as THREE from "three";
 import { DETAIL_LEVELS } from "../present/car-detail.ts";
 import { DeformableCar } from "./car.ts";
+import { faceGap } from "./bumper-cover.test-util.ts";
 import { BUMPER_F, DRIVER_SIDE } from "./constants.ts";
 import { CAR_STYLES, CAR_STYLE_IDS, drawnStyle } from "./car-variants.ts";
 import { windshieldBaseY } from "./car-glass.ts";
@@ -159,7 +160,7 @@ describe("given one car of each style, its windshield whole and then shattered",
       let [best, off] = [Infinity, 0];
       for (let t = 0; t < index.count; t += 3) {
         tri.setFromAttributeAndIndices(glass, index.getX(t), index.getX(t + 1), index.getX(t + 2));
-        const d = tri.closestPointToPoint(p, q).distanceTo(p);
+        const d = faceGap(tri, p, q);
         if (d >= best) continue;
         tri.getNormal(n);
         if (n.z < 0) n.negate();
