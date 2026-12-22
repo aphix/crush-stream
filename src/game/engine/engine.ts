@@ -624,8 +624,14 @@ export class CrashEngine extends EngineGarage {
         return true;
       },
       ownActor: () => this.ownCar(),
-      // A car another player drives stays with him; true all the same, or the law would send it to its start.
-      placeCarNear: (actor, x, z, yaw) => this.desk.drivenByOther(actor, actor) || this.race.placeNear(actor, x, z, yaw),
+      placeCarNear: (actor, x, z, yaw) => {
+        const car = this.desk.lastDrivenBy(actor);
+        // A car another player drives stays with him, and so does one the released player already sits in.
+        const free = car >= 0 && this.desk.table.carOf(actor) < 0 && !this.desk.drivenByOther(car, actor);
+        if (free && !this.race.placeNear(car, x, z, yaw)) this.race.resetLobbyCar(car);
+        // The law's own fallback would send his start car back, whatever car he drove: it has nothing left to do.
+        return true;
+      },
       now: () => performance.now() / 1000,
       eye: (ray) => {
         this.camera.getWorldDirection(_v);

@@ -224,6 +224,11 @@ export class OpenWorldSeats {
     return this.ports.guest() ? NO_CAR : this.respawned(this.ports.self());
   }
 
+  /** The car actor `actor` last sat at the wheel of, -1 for none (he is not in the room). Host and solo: a guest's machine does not keep it. */
+  lastDrivenBy(actor: number): number {
+    return this.lastDriven[actor]!;
+  }
+
   /** Whether a player other than `actor` (default this machine's) is at the wheel of car `car`. */
   drivenByOther(car: number, actor = this.ports.self()): boolean {
     const driver = this.table.driverOf(car);

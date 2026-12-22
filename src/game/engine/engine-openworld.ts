@@ -166,7 +166,7 @@ export type OpenWorldPorts = {
   actorPlace(actor: number, out: ActorPlace): boolean;
   /** The actor (car index) this browser's player is. */
   ownActor(): number;
-  /** The host puts actor `actor`'s car fresh on the road nearest (x, z), facing `yaw` (`RaceField.placeNear`), or leaves it where it is while another player drives it; false where there is no clear spot. */
+  /** The host puts the car actor `actor` last drove fresh on the road nearest (x, z), facing `yaw` (`RaceField.placeNear`), or leaves it where it is while someone sits at its wheel; false where the caller must send the actor's start car back instead. */
   placeCarNear(actor: number, x: number, z: number, yaw: number): boolean;
   /** This machine's wall clock (s). */
   now(): number;
