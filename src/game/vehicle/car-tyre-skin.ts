@@ -341,6 +341,8 @@ export class TyreSkin {
   private readonly dirty: Uint8Array;
   /** `dirty`'s bytes a `DIRTY_WORD` at a time (the bytes past the last point stay zero): a word with none dirty is passed in one read. */
   private readonly dirtyWords: Uint32Array;
+  /** How far (m, and in unit rotation components) a wheel may move from where the lift last read it before it is found again: more for a car drawn small, 0 for one drawn large. */
+  drift = 0;
   /** Per wheel, its axle and hub as this hold read them; `heldAt` takes them when the lift is found again. */
   private readonly wheelNow = new Float64Array(4 * HELD_ELEMENTS.length).fill(NaN);
   /** Per wheel, its matrix in the mesh's frame while it was last on the car: where a torn-off wheel's fading hold stands (`leaveShare`). */
@@ -1120,7 +1122,7 @@ export class TyreSkin {
       const v = e ? onGrid(e[HELD_ELEMENTS[k]!]!, WHEEL_STEP) : NaN;
       const at = w * HELD_ELEMENTS.length + k;
       const was = this.heldAt[at]!;
-      if (v !== was && !(Number.isNaN(v) && Number.isNaN(was))) moved = true;
+      if (Number.isNaN(v) !== Number.isNaN(was) || Math.abs(v - was) > this.drift) moved = true;
       this.wheelNow[at] = v;
     }
     return moved;

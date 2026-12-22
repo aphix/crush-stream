@@ -174,6 +174,7 @@ export class DeformableCar extends CarParts {
   private nearView = true;
   /** The engine's verdict that no camera sees this car this frame (off every camera or wholly behind a solid): its tyre holds note a wheel's move and lay the lift when it is seen (`settleHold`). */
   private holdDeferred = false;
+  private holdDrift = 0;
   private hoodTyres: TyreSkin | null = null;
   /** The parts the bonnet folds down onto, which its hold keeps under it: the cabin shell (its dash) and the engine bay. */
   private underHood: readonly PartSeat[] | null = null;
@@ -744,9 +745,10 @@ export class DeformableCar extends CarParts {
     if (near && this.crashed && this.deform.skinBaked) this.deform.skinOwed = true;
   }
 
-  /** The engine's verdict that no camera sees this car (`holdDeferred`). */
-  setHoldDeferred(hidden: boolean, unseen = false): void {
+  /** The engine's verdict that no camera sees this car (`holdDeferred`), and how far (m) its wheels may move before its skin is held off them again (`TyreSkin.drift`). */
+  setHoldDeferred(hidden: boolean, unseen = false, drift = 0): void {
     this.holdDeferred = hidden;
+    this.holdDrift = drift;
     this.setPartsUnseen(unseen);
   }
 
@@ -822,6 +824,8 @@ export class DeformableCar extends CarParts {
     const lift = CLASSES[carClass(this)].lift;
     const defer = !skinWritten && this.holdDeferred && !this.shellsReadSkin();
     const seats = this.deform.massActive ? this.suspension.hubPlace : null;
+    this.bodyTyres.drift = this.holdDrift;
+    this.hoodTyres.drift = this.holdDrift;
     this.bodyTyres.hold(this.group, this.wheels, gone, lift, skinWritten, undefined, defer, seats);
     this.underHood ??= this.partSeats.filter((s) => s.kind === PART_KIND.interior || s.kind === PART_KIND.engineBay);
     if (!this.hoodOff()) this.hoodTyres.hold(this.group, this.wheels, gone, lift, skinWritten, this.underHood, defer, seats);
