@@ -1095,6 +1095,51 @@ describe("given public matches played over a stubbed relay on a virtual clock", 
     expect(firstMismatch([np.status().role, np.status().finding], ["off", false])).toBeUndefined();
   });
 
+  it("when Play online is pressed again during its search and after it hosted, then the first press's room is the only one", async () => {
+    const v = virtual();
+    const np = new NetPlay(fakeGame([]), { connect: new Hub().connect, ...v.opts });
+    open.push(np);
+    vi.spyOn(globalThis, "fetch").mockImplementation(listing([]));
+    await Promise.all([np.publicMatch("race"), np.publicMatch("derby")]);
+    expect(np.status().public, "the game of the room").toBe("race");
+    const { room } = np.status();
+    await np.publicMatch("derby");
+    expect(np.status().room, "the room after a third press").toBe(room);
+  });
+
+  it("when Play online finds no campaign to join, then it hosts one over the courses ticked in the setup menu", async () => {
+    const g = fakeGame([]);
+    const np = new NetPlay(g, { connect: new Hub().connect, ...virtual().opts });
+    open.push(np);
+    g.race()!.options.campaign = ["city", "oval"];
+    vi.spyOn(globalThis, "fetch").mockImplementation(listing([]));
+    await np.publicMatch("campaign");
+    expect(np.status().gate?.kind, "the game Go starts").toBe("campaign");
+    expect(firstMismatch(np.status().gate?.playlist, ["city", "oval"]), "the playlist").toBeUndefined();
+  });
+
+  it("when Play online is pressed with the relay out of reach, then the player stays in his scene in no room, and is told so for 8 s", async () => {
+    const v = virtual();
+    const g = fakeGame([]);
+    const np = new NetPlay(g, { connect: new Hub().connect, ...v.opts });
+    open.push(np);
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("offline"));
+    await np.publicMatch("race");
+    expect(np.status().role, "his part in a room").toBe("off");
+    expect(np.status().finding, "still searching").toBe(false);
+    expect(g.lobbyEntered, "lobbies entered").toHaveLength(0);
+    expect(np.status().unreachable, "told the relay is out of reach").toBe(true);
+    v.t.now += 8000;
+    expect(np.status().unreachable, "still told 8 s later").toBe(false);
+  });
+
+  it("when a guest's host dies with the relay out of reach, then he hosts a room of his own", async (t) => {
+    const g = await guestOf(t, [dead]);
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("offline"));
+    await g.dwell();
+    expect(g.client.status().role, "his part in a room").toBe("host");
+  });
+
   it("when a public host's match goes from the lobby through grid, countdown, racing and finished, then its relay tag reads lobby, running, running, running, over with the course, and a guest sends none", () => {
     const hub = new Hub();
     const g = fakeGame([]);

@@ -383,11 +383,6 @@ export class RaceDirector extends RaceHudLayer {
     return this.police instanceof PoliceBrain ? this.police.stats : null;
   }
 
-  /** This Survival run's pack stats (null outside Survival). */
-  get hunterStats(): Readonly<HunterBrain["stats"]> | null {
-    return this.police instanceof HunterBrain ? this.police.stats : null;
-  }
-
   /** A network peer's latest input for car `carId` (slot kind "remote"); held until the next one arrives. */
   setRemoteInput(carId: number, input: DriveInput): void {
     const r = this.remote[carId];

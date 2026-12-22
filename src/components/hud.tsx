@@ -228,7 +228,7 @@ function DesktopHud({ hud, reset, raceCommand, tapReset, focus }: HudShell) {
           </header>
         ) : null}
         {/* The one online entry sits at the top left, under the race title when there is one. The solo clip view returned above; the results reel and bench pages have none. */}
-        {onlineShown && state.race?.reel == null ? <OnlineEntry engine={engine} race={state.race} /> : null}
+        {onlineShown && state.race?.reel == null ? <OnlineEntry engine={engine} state={state} /> : null}
         <GameClock minute={state.gameMinute} />
       </div>
 
@@ -361,7 +361,7 @@ function PhoneHud({ hud, reset, raceCommand, tapReset, focus }: HudShell) {
         {/* Not while driving: the pill is a thing to tap between runs. */}
         {onlineShown && race?.reel == null ? (
           <div className={cn((driving || minimal) && "hidden", state.seat !== "global" && "portrait:hidden")}>
-            <OnlineEntry engine={engine} race={race} />
+            <OnlineEntry engine={engine} state={state} />
           </div>
         ) : null}
         <GameClock minute={state.gameMinute} className="self-center" />
