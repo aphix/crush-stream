@@ -53,7 +53,11 @@ export function wearCarLook(car: DeformableCar, pick: CarPick, spray: SprayBitma
   w.doors.color.setHex(c.doors);
   car.setPartPaint(c.body, c.doors);
   const ends = [car.style.bumpers.front, car.style.bumpers.rear];
-  for (let i = 0; i < w.bumpers.length; i++) w.bumpers[i]!.material = pick.bumpers === null ? bumperMaterial(ends[i]!.trim, c.bumpers, c.body) : trimMaterial(c.bumpers);
+  for (let i = 0; i < w.bumpers.length; i++) {
+    const { trim, detailed } = ends[i]!;
+    const details = detailed ? car.style : undefined;
+    w.bumpers[i]!.material = pick.bumpers === null ? bumperMaterial(trim, c.bumpers, c.body, details) : trimMaterial(c.bumpers, "satin", details);
+  }
   car.setGlassTint(c.glass);
   for (const wheel of car.wheels) {
     if (c.rims === RIMS_AS_BUILT) delete wheel.userData.rim;

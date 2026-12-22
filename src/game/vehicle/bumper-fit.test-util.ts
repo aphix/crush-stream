@@ -488,6 +488,9 @@ function setFoot({ rings, rows, u, d }: Grid, { foot }: Bumper, plan: Plan): voi
   }
 }
 
+/** The ledge runs this much (m) further in than the bumper's section: the cage's own stands that far over the cargo floor. */
+const LEDGE_IN = 0.03;
+
 /** The rim's returns: the first and last rows, and a ring past the end, straight in along the path's rays to under the skin; over the end face the top one runs in to `ledge` (NaN: none). */
 function returnRim(grid: Grid, skin: Skin, plan: Plan, ledge: number): Grid {
   const { rings, rows, u, y, d } = grid;
@@ -542,7 +545,7 @@ export function fitCover(front: boolean, style: BodyStyle): FittedCover {
   relaxGrid(grid, spec, askedOf(grid, spec, plan, skin, reference), plan, skin);
   setFoot(grid, spec, plan);
   // Where the contact cage's tail is open to the cargo floor (`cageTailCut`), the cage bumper's top is a ledge inside it: the drawn one has it too, or a load would rest on nothing drawn.
-  const ledge = !front && style.cageTailCut === true ? CORNER + fascia[0]![1] - Math.max(...fascia.map(([, reach]) => reach)) : NaN;
+  const ledge = !front && style.cageTailCut === true ? CORNER + fascia[0]![1] - Math.max(...fascia.map(([, reach]) => reach)) - LEDGE_IN : NaN;
   const whole = returnRim(grid, skin, plan, ledge);
   const points: number[] = [];
   for (let at = 0; at < whole.d.length; at++) {

@@ -110,7 +110,8 @@ class Faces {
   /** The triangles of `index` over `position` seated at `origin`, only those that meet `box`; `first`: the offset standing for each vertex. */
   constructor(index: ArrayLike<number>, position: Float32Array, origin: THREE.Vector3, box: THREE.Box3 | null, first: Int32Array | null) {
     const o = [origin.x, origin.y, origin.z];
-    const [low, high] = [box?.min.toArray() ?? null, box?.max.toArray() ?? null];
+    const low = box === null ? null : [box.min.x, box.min.y, box.min.z];
+    const high = box === null ? null : [box.max.x, box.max.y, box.max.z];
     const lowest = [0, 0, 0];
     const highest = [0, 0, 0];
     for (let t = 0; t < index.length; t += 3) {
@@ -237,7 +238,7 @@ function coversSides(panel: Faces, shown: Uint8Array, beside: Faces, c: number, 
 }
 
 /** Into `way` the way out of `panel` at (x, y, z), `depth` (m) behind the nearest face it lies under: that face's normal, or midway where another stands as near (a fold). */
-function wayOut(panel: Faces, shown: Uint8Array, x: number, y: number, z: number, depth: number, way: THREE.Vector3): THREE.Vector3 {
+function wayOut(panel: Faces, shown: Uint8Array, x: number, y: number, z: number, depth: number, way: THREE.Vector3): void {
   way.set(0, 0, 0);
   for (const face of panel.near(x, y, z) ?? []) {
     if (shown[face] === 0 || Math.abs(panel.behind(face, x, y, z, -1) - depth) > LEVEL_M) continue;
@@ -245,7 +246,7 @@ function wayOut(panel: Faces, shown: Uint8Array, x: number, y: number, z: number
     way.y += panel.at[face * FACE + NORMAL + 1]!;
     way.z += panel.at[face * FACE + NORMAL + 2]!;
   }
-  return way.normalize();
+  way.normalize();
 }
 
 /** The rows of a panel under construction: the skin's places it hides, by their offsets, and the points held. */
@@ -331,7 +332,8 @@ function rowsOf(panel: Faces, beside: Faces, slivers: boolean): SinkRows {
     const depth = panel.off;
     if (over < 0 || !corners.every((c) => coversSides(panel, shown, beside, c, x, y, z))) continue;
     rows.hidden.set(at, rows.hidden.size);
-    rows.ways.push(...wayOut(panel, shown, x, y, z, depth, way).toArray());
+    wayOut(panel, shown, x, y, z, depth, way);
+    rows.ways.push(way.x, way.y, way.z);
     rows.add([at, at, at], [1, 0, 0], panel, over, depth);
   }
   // Skin with a corner in view and one hidden runs out under the panel's edge: it is held there, on the panel's edges and on its own.
@@ -375,7 +377,7 @@ function nearestSkin(p: THREE.Vector3, beside: Faces, on: THREE.Vector3): { vert
     on.copy(q);
     tri.getBarycoord(q, bary);
   }
-  return { verts: nearest < 0 ? [] : beside.corners.slice(nearest * 3, nearest * 3 + 3), weights: nearest < 0 ? [] : bary.toArray(), far };
+  return { verts: nearest < 0 ? [] : beside.corners.slice(nearest * 3, nearest * 3 + 3), weights: nearest < 0 ? [] : [bary.x, bary.y, bary.z], far };
 }
 
 /** The panel's rim on the skin's faces `beside` it: each vertex by the nearest point of them, less of it the further off. */

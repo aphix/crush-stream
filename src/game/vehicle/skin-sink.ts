@@ -89,11 +89,12 @@ export class SkinSink {
     }
   }
 
-  /** The finished skin sunk under the panels as they stand now: found again only when the skin or a panel moved. `waits`: a new skin is owed and not written yet, so one with nothing sunk is left as it is. */
+  /** The finished skin sunk under the panels as they stand now: found again only when the skin or a panel moved. `waits`: a new skin is owed and not written yet, so the one on show stays as it was last drawn, whatever its panels did since. */
   lay(waits: boolean): void {
     this.raise();
-    const moved = this.readPoses();
-    const found = (!moved && this.version === this.skin.version) || (waits && this.count === 0);
+    const same = this.version === this.skin.version;
+    // The poses are not noted while the skin waits: what moved meanwhile is found when it comes.
+    const found = (waits && (same || this.count === 0)) || (!this.readPoses() && same);
     const skin = this.skin.array as Float32Array;
     this.laid = true;
     if (found) {

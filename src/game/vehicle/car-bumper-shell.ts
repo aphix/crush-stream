@@ -2,8 +2,11 @@ import { detCos } from "../kernel/physics-core.js";
 import * as THREE from "three";
 import { BUMPER_COVERS } from "./bumper-covers.ts";
 import { splitCreases } from "./car-crease.ts";
-import { CREASE_DEGREES, ensureOutwardNormals } from "./car-mesh.ts";
+import { CREASE_DEGREES } from "./car-mesh.ts";
 import type { BodyStyle } from "./car-variants.ts";
+
+/** An inlay ends at a ring of the cover within this far (m) of where it should, rather than at a sliver past it. */
+const RING_NEAR = 0.03;
 
 /** The baked points' unit (m): `scripts/bake-bumper-covers.mjs` writes tenths of a millimetre. */
 const BAKED_UNIT = 1e-4;
@@ -37,19 +40,27 @@ export function shellGrid(front: boolean, style: BodyStyle): { places: Float64Ar
   return { places, faces: Int32Array.from(faces) };
 }
 
-/** Rows `first` to `last` of the cover's rings within `rings` of the middle, both sides, in the bumper's own space. */
-function sheet(front: boolean, style: BodyStyle, first: number, last: number, rings: number): THREE.BufferGeometry {
+/** Rows `first` to `last` of the cover's rings within `rings` of the middle, both sides, in the bumper's own space, facing out. With `reach` (m) the last ring stands at that |x|, on the cover between it and the ring inside it. */
+function sheet(front: boolean, style: BodyStyle, first: number, last: number, rings: number, reach = NaN): THREE.BufferGeometry {
   const { rows, points } = BUMPER_COVERS[style.id][front ? "front" : "rear"];
   const { seat } = style.bumpers[front ? "front" : "rear"];
   const s = front ? 1 : -1;
   const count = last - first + 1;
+  const point = (ring: number, row: number): number[] => {
+    const at = (ring * rows + row) * 3;
+    const own = [0, 1, 2].map((k) => points[at + k]! * BAKED_UNIT);
+    if (Number.isNaN(reach) || ring < rings) return own;
+    const inner = [0, 1, 2].map((k) => points[at - rows * 3 + k]! * BAKED_UNIT);
+    const share = THREE.MathUtils.clamp((reach - inner[0]!) / (own[0]! - inner[0]!), 0, 1);
+    return inner.map((v, k) => v + (own[k]! - v) * share);
+  };
   const position: number[] = [];
   const uv: number[] = [];
   const index: number[] = [];
   for (let ring = -rings; ring <= rings; ring++) {
     for (let row = first; row <= last; row++) {
-      const at = (Math.abs(ring) * rows + row) * 3;
-      position.push(Math.sign(ring) * points[at]! * BAKED_UNIT, points[at + 1]! * BAKED_UNIT - seat.y, s * (points[at + 2]! * BAKED_UNIT - seat.z));
+      const [x, y, z] = point(Math.abs(ring), row) as [number, number, number];
+      position.push(Math.sign(ring) * x, y - seat.y, s * (z - seat.z));
       uv.push((ring + rings) / (2 * rings), (row - first) / (count - 1));
     }
   }
@@ -59,14 +70,15 @@ function sheet(front: boolean, style: BodyStyle, first: number, last: number, ri
       const [a, b] = [ring * count + row, (ring + 1) * count + row];
       const cut = cutQuad(ring >= rings, a, a + 1, b, b + 1);
       // Two rows of a rim's return meet at its end: a triangle there has no area.
-      for (let k = 0; k < 6; k += 3) if (!same(cut[k]!, cut[k + 1]!) && !same(cut[k + 1]!, cut[k + 2]!) && !same(cut[k + 2]!, cut[k]!)) index.push(cut[k]!, cut[k + 1]!, cut[k + 2]!);
+      for (let k = 0; k < 6; k += 3) if (!same(cut[k]!, cut[k + 1]!) && !same(cut[k + 1]!, cut[k + 2]!) && !same(cut[k + 2]!, cut[k]!)) index.push(cut[k]!, cut[k + (front ? 1 : 2)]!, cut[k + (front ? 2 : 1)]!);
     }
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
   geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
   geo.setIndex(index);
-  ensureOutwardNormals(geo);
+  // Wound out by its place on the cover, as `shellGrid`: read off its own middle, a hollow band of it faces in.
+  geo.computeVertexNormals();
   return geo;
 }
 
@@ -107,14 +119,16 @@ export function makeBumperShell(front: boolean, style: BodyStyle): THREE.BufferG
   return apartFolds(splitCreases(sheet(front, style, 0, rows - 1, points.length / 3 / rows - 1), CREASE_DEGREES.bumper));
 }
 
-/** The cover's own rows [first, last] again, `proud` (m) out along its normals: a band inlay, stopping at the last ring whose face stands within |x| `reach`. */
+/** The cover's own rows [first, last] again, `proud` (m) out along its normals: a band inlay, stopping at |x| `reach`, or at a ring that near it. */
 export function makeShellInlay(front: boolean, style: BodyStyle, lines: readonly [first: number, last: number], proud: number, reach = Infinity): THREE.BufferGeometry {
   const { rows, points } = BUMPER_COVERS[style.id][front ? "front" : "rear"];
   const [first, last] = [lines[0], Math.min(rows - 2, lines[1])];
   // The last ring is the rim's return.
   let rings = points.length / 3 / rows - 2;
-  while (rings > 1 && points[(rings * rows + last) * 3]! * BAKED_UNIT > reach) rings--;
-  const geo = sheet(front, style, first, last, rings);
+  const wide = (ring: number): number => points[(ring * rows + last) * 3]! * BAKED_UNIT;
+  while (rings > 1 && wide(rings) > reach) rings--;
+  const short = Number.isFinite(reach) && reach - wide(rings) > RING_NEAR;
+  const geo = short ? sheet(front, style, first, last, rings + 1, reach) : sheet(front, style, first, last, rings);
   const [pos, normal] = [geo.getAttribute("position") as THREE.BufferAttribute, geo.getAttribute("normal")];
   for (let v = 0; v < pos.count; v++) pos.setXYZ(v, pos.getX(v) + normal.getX(v) * proud, pos.getY(v) + normal.getY(v) * proud, pos.getZ(v) + normal.getZ(v) * proud);
   return apartFolds(splitCreases(geo, CREASE_DEGREES.bumper));

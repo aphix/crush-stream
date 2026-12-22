@@ -5,7 +5,7 @@ import { StreamedDeformation } from "../deform/streamed-deform.ts";
 import type { PointSkin } from "../deform/deform-rig.ts";
 import type { BodyPartName } from "../kernel/rig-spec.ts";
 import type { MaterialId } from "../kernel/material-ids.ts";
-import { BUMPER_F, LAMP_SEAT, LID, LIGHT_BAR } from "./constants.ts";
+import { BUMPER_F, BUMPER_R, LAMP_SEAT, LID, LIGHT_BAR } from "./constants.ts";
 import { computeNormalsFast } from "../deform/fast-normals.ts";
 import { PaintScrapes, paintCover, STROKE_BYTES } from "./paint-scrapes.ts";
 import { hypot2, round4 } from "../deform/physics-util.ts";
@@ -384,6 +384,8 @@ export interface LooseShape {
    * each rested on a corner its shell does not fill (12-73 cm off anything drawn).
    */
   readonly shell: boolean;
+  /** A bumper: it flies at the size it was crushed to, and its spare points stand where its drawn shape does (`supportShape`). */
+  readonly bumper: boolean;
   readonly invI: THREE.Vector3;
   /** The farthest a point is from `centre` (m): the body's bounding radius. */
   reach: number;
@@ -843,7 +845,7 @@ export abstract class CarCore {
   private makeBumper(front: boolean, accent: number, body: number): THREE.Group {
     const g = new THREE.Group();
     const spec = front ? this.style.bumpers.front : this.style.bumpers.rear;
-    const mesh = new THREE.Mesh(ownGeometry(this.style, front ? "bumperFront" : "bumperRear"), bumperMaterial(spec.trim, accent, body));
+    const mesh = new THREE.Mesh(ownGeometry(this.style, front ? "bumperFront" : "bumperRear"), bumperMaterial(spec.trim, accent, body, spec.detailed ? this.style : undefined));
     this.bumperMeshes.push(mesh);
     mesh.castShadow = true;
     castWithoutLamps(mesh);
@@ -852,6 +854,7 @@ export abstract class CarCore {
     g.add(this.fittingOf(front ? 0 : 1));
     this.seatFitting(front ? 0 : 1);
     g.position.set(0, spec.seat.y, front ? spec.seat.z : -spec.seat.z);
+    if (spec.detailed) ensureRestFrame(mesh, this.group);
     keepRestBox(mesh.geometry);
     this.bumperBoxes.push(coverBox(mesh.geometry).translate(g.position));
     this.bumperMaterials.push(bumperMaterialId(spec.trim));
@@ -1065,12 +1068,12 @@ export abstract class CarCore {
         dent: newDentState(),
         // Every torn part may fly as its drawn shell's own points where its box leaves a corner empty (`boxShape`; ticket B, the owner's:
         // a curved panel's box corners stood 12-73 cm off anything drawn), but the mirrors and the light bar, which fly as their boxes.
-        shape: newLooseShape(!name.startsWith(PART_FAMILY.mirror) && name !== LIGHT_BAR),
+        shape: newLooseShape(!name.startsWith(PART_FAMILY.mirror) && name !== LIGHT_BAR, name === BUMPER_F || name === BUMPER_R),
       };
       this.parts.push(p);
       return p;
     };
-    this.bumperParts = [add(BUMPER_F, this.bumperF, "bumperFront", 1, 2, "two-point", 0.42), add("bumperR", this.bumperR, "bumperRear", 16, 17, "two-point", 0.4)];
+    this.bumperParts = [add(BUMPER_F, this.bumperF, "bumperFront", 1, 2, "two-point", 0.42), add(BUMPER_R, this.bumperR, "bumperRear", 16, 17, "two-point", 0.4)];
     this.bumperParts[0].bare = bumperBare(this.style, this.body.geometry, true);
     this.bumperParts[1].bare = bumperBare(this.style, this.body.geometry, false);
     this.coverRides = this.bumperMeshes.map((mesh, i) => coverRideOf(this.style, i === 0, mesh.geometry, this.body.geometry, this.deform.restSkin));
