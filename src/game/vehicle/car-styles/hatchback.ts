@@ -79,7 +79,8 @@ export const HATCHBACK: BodyStyle = {
       // face (between the dip and the lip's crest) is the black intake band.
       wrap: { from: 0.45, back: 0.3, end: { corner: 0.15, stand: 0.008 } },
       band: [0.33, 0.4],
-      bandHalfWidth: 0.52,
+      // It ends where the amber lens begins (x 0.5174 on the cover): over the lens the two lie in one plane.
+      bandHalfWidth: 0.5165,
       trim: "body",
       top: [[0, 0.462], [0.4, 0.462], [0.62, 0.462]],
       edge: [[1.72, 0.462], [1.45, 0.462], [1.485, 0.38], [1.5, 0.3]],
