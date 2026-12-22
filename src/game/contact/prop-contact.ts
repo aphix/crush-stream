@@ -84,6 +84,8 @@ function bodySpan(car: DeformableCar, out: { low: number; high: number }, tilted
 }
 
 const _c = new THREE.Vector3();
+/** How far (m) over the car's origin a hit's sparks and debris start (`PropHits.fx`). */
+const FX_UP = 0.5;
 const _n = new THREE.Vector3();
 /** The solid face of the prism the car is meeting this slice (`solidFace`), reused. */
 const _face = makeBox();
@@ -342,7 +344,8 @@ function solidContact(car: DeformableCar, i: number, s: Surface, k: number, knoc
   const nz = _hit[FF_NZ]!;
   const closing = Math.max(0, -(v.x * nx + v.z * nz));
   if (role !== KNOCK) markApproach(car, -pen, closing);
-  _c.set(_hit[FF_CX]!, 0.5, _hit[FF_CZ]!);
+  // A car on its side or roof has its origin near its top: its hits spark at the body's middle.
+  _c.set(_hit[FF_CX]!, Math.min(car.group.position.y + FX_UP, (_span.low + _span.high) / 2), _hit[FF_CZ]!);
   _n.set(nx, 0, nz);
   // A knockable prop goes at a hit closing above its knock speed (0: any touch); a slower one meets it as a solid (a lamp post under its fold speed).
   const knocks = role === KNOCK && closing > P[o + PR_KNOCK_V]!;

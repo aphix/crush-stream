@@ -52,6 +52,37 @@ describe("given each class of car posed level, pitched, on its side, on its roof
   }
 });
 
+/** The height (m) at which the sparks start when a sedan, its origin at `y` and rolled `roll` degrees, runs its flank into a wall standing on `road`. */
+function sparkHeight(road: number, y: number, roll: number): number {
+  const car = makeCar("sedan");
+  pose(car, [0, 0, roll]);
+  car.group.position.y = y;
+  car.group.updateMatrixWorld(true);
+  car.velocity.set(-3, 0, 0);
+  const face = car.cage.fields.planBox[0]! + 0.03;
+  const wall: PropCollider = { index: 0, prefab: null, body: "solid", x: face - 0.2, z: 0, yaw: 0, kind: "box", r: 20, hx: 0.2, hz: 20, mass: 0, base: road, top: road + 4.4, ends: 3 };
+  let height = NaN;
+  const hits: PropHits = { knock: () => {}, fx: (at) => void (height = at.y), wall: () => {} };
+  propContact(car, 0, solidsOf([], [wall]), new Uint8Array(1), hits, 1 / FINE_HZ);
+  return height;
+}
+
+describe("given a sedan running its flank into a wall at 3 m/s", () => {
+  const roads = [
+    { it: "when the road is flat ground, then the hit sparks 0.5 m up", road: 0, expectedHeight: 0.5 },
+    { it: "when the road is 10 m up, then the hit sparks 0.5 m over that road", road: 10, expectedHeight: 10.5 },
+  ] as const;
+  for (const { it: title, road, expectedHeight } of roads) {
+    it(title, () => expect(sparkHeight(road, road, 0), "the sparks' height (m)").toBeCloseTo(expectedHeight, 6));
+  }
+
+  it("when it lies on its roof with its origin 1.4 m up, then the hit sparks at its body, between the road and its origin", () => {
+    const height = sparkHeight(0, 1.4, 180);
+    expect(height, "over the road").toBeGreaterThan(0.2);
+    expect(height, "under the origin, its highest part").toBeLessThan(1.2);
+  });
+});
+
 describe("given a wreck with one of its masses flung 5 m out of the body", () => {
   it("when the footprint is measured, then the bound reaches that mass too", () => {
     const car = makeCar("sedan");
