@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { makeCar, makeWorld, runWall, tickWorld } from "../contact/crash-scenarios.test-util.ts";
 import { CRASH } from "../deform/physics-util.ts";
-import { SURFACE_IDS, SURFACES } from "../world/catalog.ts";
+import { SURFACE_IDS, SURFACES, type SurfaceId } from "../world/catalog.ts";
 import { SURFACE } from "../world/constants.ts";
 import { Ground, setGround } from "../world/ground.ts";
 import { layOnGround } from "./car-air-points.ts";
 import { idleDrive, type DriveInput } from "./car-drive.ts";
 import { WRECK_REST_S, type DeformableCar } from "./car.ts";
-import { DEG, FRAME, makeCar as probeCar } from "./ground-probe.test-util.ts";
+import { DEG, fit, FRAME, makeCar as probeCar } from "./ground-probe.test-util.ts";
 
 /** What a crashed traffic car, a crashed cop and a car its player left on foot are all given: the foot on the brake, nothing else. */
 const BRAKED: DriveInput = { ...idleDrive(), brake: 1 };
@@ -35,22 +35,23 @@ function runningWreck(): Scene {
   return alone(car);
 }
 
-/** A grass bank rising along +x, too steep (degrees) for a dead wreck's dragged tyres. */
+/** A grass bank too steep (degrees) for a dead wreck's dragged tyres. */
 const BANK_DEG = 25;
+/** A bank of `surface` rising along +x at `deg` degrees. */
 class Bank extends Ground {
-  constructor() {
+  constructor(deg: number, surface: SurfaceId) {
     super();
     const e = 1e4;
-    const rise = e * Math.tan(BANK_DEG / DEG);
-    this.addGrid({ nu: 2, nv: 2, step: 2 * e, stepV: 2 * e, u0: -e, v0: -e, heights: new Float32Array([-rise, rise, -rise, rise]), ox: 0, oy: 0, oz: 0, reach: Infinity, surface: SURFACE_IDS.indexOf(SURFACE.grass) });
+    const rise = e * Math.tan(deg / DEG);
+    this.addGrid({ nu: 2, nv: 2, step: 2 * e, stepV: 2 * e, u0: -e, v0: -e, heights: new Float32Array([-rise, rise, -rise, rise]), ox: 0, oy: 0, oz: 0, reach: Infinity, surface: SURFACE_IDS.indexOf(surface) });
   }
 }
 
-/** A sedan tapped on the nose, a wreck whose engine runs, standing nose up on the bank. */
-function wreckOnBank(): Scene {
-  setGround(new Bank());
+/** A sedan tapped on the nose, a wreck whose engine runs, standing nose up at `x` on `bank`. */
+function wreckOnBank(bank: Bank, x = 0): Scene {
+  setGround(bank);
   const car = probeCar("sedan");
-  car.spawnFacing(0, 0, Math.PI / 2, 0);
+  car.spawnFacing(x, 0, Math.PI / 2, 0);
   layOnGround(car);
   car.group.updateMatrixWorld(true);
   car.updateSkin();
@@ -71,7 +72,7 @@ describe("given a wreck whose engine runs, asleep under its brake on a 25 degree
 
   it("when its engine is shot dead, then it is awake and has slid over a metre down the bank three seconds later", () => {
     expect(Math.tan(BANK_DEG / DEG), "control: the bank is steeper than dragged tyres hold").toBeGreaterThan(CRASH.muSlide * SURFACES[SURFACE.grass].grip);
-    const { car, drive } = wreckOnBank();
+    const { car, drive } = wreckOnBank(new Bank(BANK_DEG, SURFACE.grass));
     drive(BRAKED, 2 * ASLEEP_BY);
     expect(car.asleep, "control: its brake holds it there asleep").toBe(true);
     const from = car.group.position.clone();
@@ -79,6 +80,32 @@ describe("given a wreck whose engine runs, asleep under its brake on a 25 degree
     expect(car.asleep, "asleep once shot").toBe(false);
     drive(BRAKED, 3);
     expect(from.x - car.group.position.x, "metres slid down the bank").toBeGreaterThan(1);
+  });
+});
+
+describe("given two wrecks, one dead and one braked, asleep 1.4 m deep in each other on a 15 degree bank", () => {
+  afterEach(() => setGround(null));
+
+  it("when the pair's push has carried them apart, then each stands within 3 cm of its ground and sleeps again", () => {
+    const bank = new Bank(15, SURFACE.asphalt);
+    // Each falls asleep alone on its place, then both are in one world.
+    const cars = [-1.5, 1.5].map((x) => {
+      const { car, drive } = wreckOnBank(bank, x);
+      drive(BRAKED, 2 * ASLEEP_BY);
+      expect(car.asleep, `control: the wreck at x ${x} sleeps`).toBe(true);
+      return car;
+    });
+    cars[0]!.deform.drivetrainAlive = false;
+    const from = cars.map((car) => car.group.position.x);
+    const world = makeWorld(cars, false, false, BRAKED);
+    for (let f = 0; f < Math.round(4 / FRAME); f++) tickWorld(world, FRAME);
+    for (const [i, car] of cars.entries()) {
+      const { hull, gaps } = fit(car, bank);
+      const lowest = Math.min(hull, ...gaps);
+      expect(Math.abs(car.group.position.x - from[i]!), `control: metres wreck ${i} was pushed`).toBeGreaterThan(0.3);
+      expect(Math.abs(lowest), `wreck ${i}'s lowest point is ${(100 * lowest).toFixed(1)} cm over its ground (m)`).toBeLessThan(0.03);
+      expect(car.asleep, `wreck ${i} sleeps again`).toBe(true);
+    }
   });
 });
 

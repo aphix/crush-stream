@@ -87,6 +87,9 @@ export function impulseCar(car: DeformableCar, nx: number, ny: number, nz: numbe
   car.velocity.z += nz * j * inv;
 }
 
+/** A sleeping wreck pushed farther (m) than this from where it fell asleep wakes: asleep it skips the step that keeps it on its ground, and a push is level, so on a bank it was left hanging or sunk. */
+const CARRIED_WAKE = 0.02;
+
 /**
  * Move `car` `amount` m along the unit (nx, ny, nz) to clear an overlap. A wreck's body moves the whole amount and its masses by their
  * share (`separateAlong`: the crumple zone's masses stay on the contact plane, so the leftover penetration is plastic crush in the body
@@ -100,6 +103,7 @@ export function pushCar(car: DeformableCar, nx: number, ny: number, nz: number, 
     car.group.position.z += nz * d;
     car.deform.separateAlong(nx, ny, nz, d);
     car.refreshBasis();
+    if (car.asleep && hypot2(car.group.position.x - car.sleepX, car.group.position.z - car.sleepZ) > CARRIED_WAKE) car.wake();
     return;
   }
   car.group.position.x += nx * amount;
