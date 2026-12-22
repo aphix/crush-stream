@@ -24,7 +24,6 @@ const _n = new THREE.Vector3();
 const _p = new THREE.Vector3();
 const _massPoint = new THREE.Vector3();
 const _aim = new THREE.Vector3();
-const _tn = new THREE.Vector3();
 const _dir = new THREE.Vector3();
 const _turnCentre = new THREE.Vector3();
 const _turnLever = new THREE.Vector3();

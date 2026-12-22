@@ -36,7 +36,7 @@ export type DeformMode = "shape" | "lattice";
  *  same threshold stays driveable from the rear well past 80 km/h. */
 export const ENGINE_KILL_TRAVEL = 0.15;
 /** A corner crushed to within this of its hub (m) takes the wheel on any real hit, however wide and from whichever end: the
- *  bumper has overrun the tyre (`clampMass`, `hubReach`). A face too slow for a hit (the press's plates) takes it by its shove (`shoveHub`). */
+ *  bumper has overrun the tyre (`clampMass`). A face too slow for a hit (the press's plates) takes it by its shove (`shoveHub`). */
 export const HUB_OVERRUN = 0.12;
 /** Sim time (s) a driven wreck's steer turn stays in its reported spin after `applyDrive` set it (`keptSpin`). */
 const DRIVE_TURN_HOLD = 1 / 30;
@@ -391,12 +391,6 @@ export abstract class DeformRig {
   /** The windscreen cage's twin the glass reads (`glassDistortion`): its corners hang on the cabin without the roof mass; the contact cage's (`cageByPart`) keep the windscreen's own rule. */
   protected readonly glassFrame: Cage;
   protected _totalMass = 1;
-
-  /** Crush (m) a hit's stroke must reach to overrun `hub`'s wheel and tear it off (`HUB_OVERRUN` short of the hub): the corner's rest distance to the hub. */
-  hubReach(hub: MassNode): number {
-    const corner = hub.rest.z > 0 ? (hub.rest.x < 0 ? this.at.bumperFL : this.at.bumperFR) : hub.rest.x < 0 ? this.at.bumperRL : this.at.bumperRR;
-    return Math.abs(corner.rest.z - hub.rest.z) - HUB_OVERRUN;
-  }
 
   /** A driven wreck's body and masses turned at `rate` rad/s this step (`applyDrive`): a position correction, so no spin of the body's shows it (`keptSpin`). */
   driveTurn(rate: number): void {

@@ -342,11 +342,6 @@ export abstract class DeformHit extends DeformRig {
     return false;
   }
 
-  /** The masses were placed by hand (a test rig: `shapeCar`): the skin is owed from them, the same one re-solve path as `bakeLoadCrush`. */
-  markMassesMoved(): void {
-    this.loadDirty[0] = 1;
-  }
-
   /** `impulse` drives FX and glass; `ebs` (equivalent barrier speed, m/s) sizes the crush; `tyreSide`: a tyre met a solid's side (its block travel is its EBS energy's, `energyTravel`). */
   beginCrush(
     localPoint: THREE.Vector3,

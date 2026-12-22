@@ -822,16 +822,6 @@ export class Surface {
     this.box(i);
   }
 
-  /** Re-size the one-cell grid patch `i` to the rectangle [u0, u0 + w] × [v0, v0 + d] in its frame, boxed again (a slab top that crumples). */
-  setRect(i: number, u0: number, v0: number, w: number, d: number): void {
-    const o = i * P_STRIDE;
-    this.p[o + P_U0] = u0;
-    this.p[o + P_V0] = v0;
-    this.p[o + P_STEP] = w;
-    this.p[o + P_STEPV] = d;
-    this.box(i);
-  }
-
   /** Empty patch `i`'s box: it answers nothing until its frame is set again. Already empty after the seal is no change: nothing is stirred. */
   disable(i: number): void {
     if (this.sealed && !this.inPlay(i)) return;
@@ -852,12 +842,6 @@ export class Surface {
   own(i: number, owner: number): void {
     this.q[i * Q_STRIDE + Q_OWNER] = owner;
     this.unplain(i);
-  }
-
-  /** Patch `i`'s crush drop (m). */
-  setDrop(i: number, drop: number): void {
-    this.p[i * P_STRIDE + P_DROP] = drop;
-    this.moved(i);
   }
 
   /** Build the spatial index over the patches' boxes (a scene's static surfaces: once, at registration). Few patches are all tested. */
