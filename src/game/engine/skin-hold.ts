@@ -17,6 +17,15 @@ export function holdHidden(cover: CarCover, race: CourseSights, car: DeformableC
   return cover.hidden(i, hidingSight(sight), p.x, p.y + COVER_LIFT, p.z, radius);
 }
 
+/** A wheel may drift this share of a drawn pixel from where its skin's hold last read it, and never more than this many metres: the hold stands off by up to 3.3 times the drift (the sag pass lifts up to twice a shortfall), so the skin is drawn within half a pixel of one held every frame. */
+const HOLD_DRIFT_PX = 0.15;
+const HOLD_DRIFT_MAX = 0.008;
+
+/** How far (m) the wheels of a car drawn at `metresPerPixel` may move under its skin before the tyre hold is found again: 0 for a car filling the view. */
+export function holdDrift(metresPerPixel: number): number {
+  return Math.min(HOLD_DRIFT_MAX, HOLD_DRIFT_PX * metresPerPixel);
+}
+
 /** Whether a car drawn small (skinned every 2nd or 4th frame) has its skin unwritten this frame, so its tyre hold may wait too: a wheel's move is laid with the next skin. */
 export function holdWaits(stride: number, skinDeferred: boolean): boolean {
   return stride > 1 && skinDeferred;

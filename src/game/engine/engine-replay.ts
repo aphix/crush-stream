@@ -10,6 +10,7 @@ import { CLIP_NO_CAR, countsAsImpact, INPUT_BYTES, MEMORY, type HighlightClip } 
 import { DRAFT } from "../match/session.ts";
 import { makeSnapshot, readSnapshot, Reader, type Snapshot } from "../net/codec.ts";
 import { carLayout } from "../net/car-pose.ts";
+import { type CourseKey, readCourseKey } from "../net/course-key.ts";
 import { foldHeading } from "../present/shot-cam.ts";
 import type { PoseBlend } from "../present/pose-blend.ts";
 import { newWorld, settleStep, stepWorld, type World } from "./world-step.ts";
@@ -23,7 +24,7 @@ import { hypot2 } from "../kernel/physics-core.js";
  * What a replay needs from its scene: dress a respawned car, the course's walls and props for car `slot`, and (a scene
  * with a course) what the course remembers: `restore` car `slot` as a keyframe held it (its `MEMORY` doubles at `at` in
  * `mem`: its road projection hint, `RaceField.remember`), `knocks` the props a keyframe held knocked
- * (a bit each, `RaceField.knockTo`).
+ * (a bit each, `RaceField.knockTo`), `leans` the posts it held leaning (`RaceField.leanTo`).
  */
 export type ReplayScene = {
   dress(car: DeformableCar): void;
@@ -32,6 +33,7 @@ export type ReplayScene = {
   /** A scene with a course that puts cars away: whether car `slot` standing at (x, z) is put away there (hidden, as the record had it), not on the road (`RaceDirector.stored`). */
   stored?(slot: number, x: number, z: number): boolean;
   knocks?(bits: Uint8Array): void;
+  leans?(leans: Float32Array): void;
   /** A scene with a course that has guarded grounds: their spec (`TrackJson.guards`), which a clip's squad (`HighlightClip.squad`) is stepped on; none otherwise. */
   guards?(): GuardSpec | null;
   /** The blend the cars are drawn with, live play's (`PoseBlend`): the sim brackets its steps with it and draws between them. */
@@ -82,7 +84,7 @@ export class ClipSim {
   /** Per keyframe: every car's flight block (`DeformableCar.flight`), its course memory (`MEMORY` doubles), and each wreck's solver state (`simState`); the knocked props' bits. */
   private readonly flight: Float64Array[] = [];
   private readonly memory: Float64Array[] = [];
-  private readonly knocked: Uint8Array[] = [];
+  private readonly course: CourseKey[] = [];
   /** Next of `clip.knocks` to apply, and a scratch in the keyframes' bit layout to hand the scene one prop at a time (`knockProp`). */
   private knockAt = 0;
   /** Next of `clip.stirs` to hand the world. */
@@ -103,6 +105,7 @@ export class ClipSim {
   private readonly restoreCar: ((slot: number, mem: Float64Array, at: number) => void) | undefined;
   private readonly stored: ((slot: number, x: number, z: number) => boolean) | undefined;
   private readonly restoreKnocks: ((bits: Uint8Array) => void) | undefined;
+  private readonly restoreLeans: ((leans: Float32Array) => void) | undefined;
   private readonly input: DriveInput = idleDrive();
   /** The first impact's car still had a running engine after the last step (a kill-opened cluster's impact is its death). */
   private aliveA = true;
@@ -146,8 +149,7 @@ export class ClipSim {
       readSnapshot(r.reset(bytes), snap, L);
       const carried = snap.cars.slice(0, snap.count);
       snap.cars.length = 0;
-      const bits = new Uint8Array(r.u16());
-      for (let i = 0; i < bits.length; i++) bits[i] = r.u8();
+      const course = readCourseKey(r);
       const fl = new Float64Array(cars.length * FLIGHT);
       const mem = new Float64Array(cars.length * MEMORY);
       const sims: (Float64Array | null)[] = cars.map(() => null);
@@ -182,12 +184,12 @@ export class ClipSim {
       }
       this.flight.push(fl);
       this.memory.push(mem);
-      this.knocked.push(bits);
+      this.course.push(course);
       this.sim.push(sims);
       this.loose.push(looses);
       return snap;
     });
-    this.knockBits = new Uint8Array(this.knocked[0]!.length);
+    this.knockBits = new Uint8Array(this.course[0]!.knocked.length);
     const w = newWorld(cars);
     const slots = clip.cars.map((c) => c.slot);
     w.collide = (car, k, h) => scene.collide(car, slots[k]!, h);
@@ -197,6 +199,7 @@ export class ClipSim {
     this.restoreCar = scene.restore;
     this.stored = scene.stored;
     this.restoreKnocks = scene.knocks;
+    this.restoreLeans = scene.leans;
     const spec = clip.squad ? scene.guards?.() : null;
     if (clip.squad && spec && clip.squad.state.length === squadStateLength(spec.count)) {
       this.squad = new LawnGuard(spec, 0);
@@ -349,7 +352,9 @@ export class ClipSim {
     // The last step's hardest contact belongs to the play that just ended: a restart must not hand it to the next play's sparks (`ReelDirector.run`) before its first step.
     this.world.strongest.clear();
     for (let j = 0; j < this.cars.length; j++) this.spawn(j, 0);
-    this.restoreKnocks?.(this.knocked[0]!);
+    const { knocked, leans } = this.course[0]!;
+    this.restoreKnocks?.(knocked);
+    this.restoreLeans?.(leans);
     foldHeading(this.heading, this.cars[this.subject]!, 0);
     this.aliveA = this.cars[this.clip.firstA]!.deform.drivetrainAlive;
     this.key = 1;

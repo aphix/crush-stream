@@ -3,7 +3,11 @@ import { COUNT, countPart } from "../kernel/frame-parts.ts";
 import { PREFABS, type PrefabId } from "../world/catalog.ts";
 import type { Placed } from "../world/placements.ts";
 import { assetDrawGroupOf } from "../world/scenery-assets/draw-group.ts";
-import type { DrawnPose, PrefabMaterials, PrefabPart, Skin } from "./prefab-pieces.ts";
+import { type DrawnPose, painted, type PrefabMaterials, type PrefabPart, type Skin } from "./prefab-pieces.ts";
+import { FRAME_HZ } from "../kernel/constants.ts";
+import { MAT } from "../kernel/material-ids.ts";
+import { postOf } from "../world/posts.ts";
+import { leanTurn } from "./post-lean.ts";
 import { withAssetAttributes } from "./scenery-assets-art.ts";
 import { prefabParts } from "./prefabs.ts";
 import { drawCell } from "./track-mesh.ts";
@@ -14,6 +18,27 @@ const _q = new THREE.Quaternion();
 const _lean = new THREE.Quaternion();
 const _p = new THREE.Vector3();
 const _s = new THREE.Vector3();
+const _rest = new THREE.Matrix4();
+const _by = new THREE.Matrix4();
+
+/** A lean eases to where the sim has it as a damped spring: this fast (rad/s) and this damped, about 0.1 s with a tenth of overshoot; it is settled within this much (rad, and rad/s) of it. */
+const SWAY_RATE = 32;
+const SWAY_DAMPING = 0.6;
+const SWAY_STILL = 0.002;
+/** The longest step (s) the spring is taken in. */
+const SWAY_STEP = 1 / (2 * FRAME_HZ);
+/** A broken lamp's head: its glass dark (sRGB hex). */
+const DEAD_GLASS = 0x1f2226;
+
+const FLOWN = 1;
+const HIDDEN = 2;
+const LEANT = 3;
+
+/** One leaning post as drawn: where its lean (rad, a plan vector the way its head went) is, how fast it goes, and where the sim has it. */
+type Sway = { x: number; z: number; vx: number; vz: number; toX: number; toZ: number; still: boolean };
+
+/** Told of a placement drawn off its rest: `by` the world transform from where it stood to where it is drawn, `broken` off its foot (null: it stands again). */
+type Follower = (index: number, by: THREE.Matrix4 | null, broken: boolean) => void;
 
 /** Placement `p`'s standing matrix into `out`, turned and sized by its drawn `pose` when it has one, then tipped `lean` about its own z (a far cluster member's tilt). */
 function restMatrix(p: Placed, pose: DrawnPose | null, out: THREE.Matrix4): THREE.Matrix4 {
@@ -36,10 +61,22 @@ export class PropTumble {
   private readonly cell: Int32Array;
   /** Per placement: instance slot in its cell's meshes. */
   private readonly slot: Int32Array;
-  /** Per placement: 0 on its spot, 1 drawn off it (flown: its cell's bounds grew), 2 hidden where it stands (`hide`) since the last `reset`. */
+  /** Per placement since the last `reset`: 0 on its spot, `FLOWN` drawn off it, `HIDDEN` where it stands (`hide`), `LEANT` a post leaning there; a flown or leant one's cell's bounds grew. */
   private readonly moved: Uint8Array;
   /** Per placement: its drawn pose (`drawnPose`), null for none. */
   private readonly poses: (DrawnPose | null)[];
+  /** Per group of `meshes`: what each part is of a lamp (`PrefabPart.light`), null for a prefab with no light; and its dark heads, made when the first lamp of it breaks. */
+  private readonly lights: (readonly PrefabPart["light"][] | null)[] = [];
+  private readonly deadHeads = new Map<number, THREE.InstancedMesh>();
+  /** Per group: the placement a hook may take by instance slot, -1 for what stays put: a knockable prop, a post once it is broken (`mesh.userData.knockOf`). */
+  private readonly knockOf: Int32Array[] = [];
+  private readonly sways = new Map<number, Sway>();
+  /** How many of `sways` still move. */
+  private swaying = 0;
+  /** What is drawn elsewhere and moves with a post (a street sign's names, a signal's head and lamps). */
+  readonly followers: Follower[] = [];
+  private readonly plain: THREE.Material;
+  private readonly add: (mesh: THREE.InstancedMesh, id: PrefabId, shared: THREE.Material | null, cast: boolean) => void;
   private readonly m4 = new THREE.Matrix4();
   private readonly sc = new THREE.Vector3();
   private readonly sphere = new THREE.Sphere();
@@ -58,6 +95,8 @@ export class PropTumble {
     drawnPose: (p: Placed) => DrawnPose | null = () => null,
   ) {
     this.placed = placed;
+    this.plain = mats.plain;
+    this.add = add;
     this.poses = placed.map(drawnPose);
     const byCell = new Map<string, number[]>();
     for (const [idx, pl] of placed.entries()) {
@@ -79,14 +118,19 @@ export class PropTumble {
       let built = parts.get(partsKey);
       if (!built) parts.set(partsKey, (built = prefabParts(id, mats, style)));
       const knockOf = Int32Array.from(list, (idx) => (PREFABS[id].body === "knock" ? idx : -1));
+      this.knockOf.push(knockOf);
       const group = this.meshes.length;
+      // Told here, not as its meshes are filled: a prefab that draws nothing (a signal's pole) has none, and would answer to the first group's first prop.
+      for (const [s, idx] of list.entries()) {
+        this.cell[idx] = group;
+        this.slot[idx] = s;
+      }
+      this.lights.push(built.some((part) => part.light !== undefined) ? built.map((part) => part.light) : null);
       this.meshes.push(
         built.map((part, pi) => {
           const geometry = first.asset === undefined ? part.geometry : withAssetAttributes(part.geometry, placed, list);
           const mesh = new THREE.InstancedMesh(geometry, part.material, list.length);
           for (const [s, idx] of list.entries()) {
-            this.cell[idx] = group;
-            this.slot[idx] = s;
             mesh.setMatrixAt(s, restMatrix(placed[idx]!, this.poses[idx]!, this.m4));
             if (pi === 0 && tint(id, idx, col, style)) mesh.setColorAt(s, col);
           }
@@ -99,19 +143,139 @@ export class PropTumble {
     }
   }
 
-  /** Draw placement `index` with its base at `base`, turned `q`; its cell's bounds grow to hold it wherever it flies (no allocation). */
+  /** Draw placement `index` with its base at `base`, turned `q`; its cell's bounds grow to hold it wherever it flies (no allocation). A post drawn so is broken: its lean is over, its light out. */
   place(index: number, base: THREE.Vector3, q: THREE.Quaternion): void {
     const p = this.placed[index]!;
-    this.moved[index] = 1;
+    const first = this.moved[index] !== FLOWN;
+    this.moved[index] = FLOWN;
+    if (first) {
+      this.endSway(index);
+      this.knockOf[this.cell[index]!]![this.slot[index]!] = index;
+    }
     const m = this.m4.compose(base, q, this.sc.set(p.sx, p.sy, p.sz));
-    const meshes = this.write(index, m);
-    for (let k = 0; k < meshes.length; k++) meshes[k]!.boundingSphere!.union(this.sphere.copy(meshes[k]!.geometry.boundingSphere!).applyMatrix4(m));
+    if (this.lights[this.cell[index]!] === null) this.grow(this.write(index, m), m);
+    else this.placeLamp(index, m, first);
+    this.follow(index, base, q, true);
+  }
+
+  /** The lean post `index` is drawn at now (rad, a plan vector) into `out`: where it stands from when it breaks. */
+  leanOf(index: number, out: THREE.Vector2): THREE.Vector2 {
+    const sway = this.sways.get(index);
+    return sway === undefined ? out.set(0, 0) : out.set(sway.x, sway.z);
+  }
+
+  /** Post `index` leans by the plan vector (`x`, `z`), rad: drawn easing there over the next frames (`frame`), or `settled`, there at the next one. */
+  lean(index: number, x: number, z: number, settled = false): void {
+    if (this.moved[index] === FLOWN) return;
+    let sway = this.sways.get(index);
+    if (sway === undefined) this.sways.set(index, (sway = { x: 0, z: 0, vx: 0, vz: 0, toX: 0, toZ: 0, still: true }));
+    sway.toX = x;
+    sway.toZ = z;
+    if (settled) {
+      sway.x = x;
+      sway.z = z;
+      sway.vx = 0;
+      sway.vz = 0;
+    }
+    if (sway.still) this.swaying++;
+    sway.still = false;
+    this.moved[index] = LEANT;
+  }
+
+  /** Once a drawn frame, `dt` s: the leaning posts that still move. Nothing to do, and nothing written, once they are still. */
+  frame(dt: number): void {
+    if (this.swaying > 0 && dt > 0) this.swayAll(Math.min(dt, 0.1));
+  }
+
+  private swayAll(dt: number): void {
+    for (const [index, sway] of this.sways) {
+      if (sway.still) continue;
+      this.ease(sway, dt);
+      if (sway.still) this.swaying--;
+      const p = this.placed[index]!;
+      leanTurn(sway.x, sway.z, _q).multiply(_lean.setFromAxisAngle(_up, p.yaw));
+      const m = this.m4.compose(_p.set(p.x, p.y, p.z), _q, this.sc.set(p.sx, p.sy, p.sz));
+      this.grow(this.write(index, m, true), m);
+      this.follow(index, _p, _q, false);
+    }
+  }
+
+  private ease(sway: Sway, dt: number): void {
+    const steps = Math.ceil(dt / SWAY_STEP);
+    const h = dt / steps;
+    for (let step = 0; step < steps; step++) {
+      sway.vx += (SWAY_RATE * SWAY_RATE * (sway.toX - sway.x) - 2 * SWAY_DAMPING * SWAY_RATE * sway.vx) * h;
+      sway.vz += (SWAY_RATE * SWAY_RATE * (sway.toZ - sway.z) - 2 * SWAY_DAMPING * SWAY_RATE * sway.vz) * h;
+      sway.x += sway.vx * h;
+      sway.z += sway.vz * h;
+    }
+    if (Math.abs(sway.toX - sway.x) + Math.abs(sway.toZ - sway.z) > SWAY_STILL || Math.abs(sway.vx) + Math.abs(sway.vz) > SWAY_STILL * SWAY_RATE) return;
+    sway.x = sway.toX;
+    sway.z = sway.toZ;
+    sway.still = true;
+  }
+
+  private endSway(index: number): void {
+    const sway = this.sways.get(index);
+    if (sway === undefined) return;
+    if (!sway.still) this.swaying--;
+    this.sways.delete(index);
+  }
+
+  /** A broken lamp: its iron at `m`, its glowing head and its pool gone, a dark head in the glowing one's place. */
+  private placeLamp(index: number, m: THREE.Matrix4, first: boolean): void {
+    const group = this.cell[index]!;
+    const meshes = this.meshes[group]!;
+    const lights = this.lights[group]!;
+    const slot = this.slot[index]!;
+    countPart(COUNT.propsMoved, 1);
+    for (let k = 0; k < meshes.length; k++) {
+      if (lights[k] !== undefined && !first) continue;
+      meshes[k]!.setMatrixAt(slot, lights[k] === undefined ? m : _rest.makeScale(0, 0, 0));
+      meshes[k]!.instanceMatrix.needsUpdate = true;
+      if (lights[k] === undefined) this.growOne(meshes[k]!, m);
+    }
+    const dead = this.deadHeads.get(group) ?? this.makeDeadHeads(group, this.placed[index]!.prefab);
+    dead.setMatrixAt(slot, m);
+    dead.instanceMatrix.needsUpdate = true;
+    this.growOne(dead, m);
+  }
+
+  /** The dark heads of the lamps of `group`: one instance a lamp, none of them showing yet. */
+  private makeDeadHeads(group: number, id: PrefabId): THREE.InstancedMesh {
+    const lit = this.meshes[group]![this.lights[group]!.indexOf("head")]!;
+    const dead = new THREE.InstancedMesh(painted([[lit.geometry.clone(), DEAD_GLASS, MAT.LAMP_POLE]]), this.plain, lit.count);
+    _rest.makeScale(0, 0, 0);
+    for (let slot = 0; slot < dead.count; slot++) dead.setMatrixAt(slot, _rest);
+    dead.geometry.computeBoundingSphere();
+    dead.boundingSphere = lit.boundingSphere!.clone();
+    dead.userData.knockOf = this.knockOf[group]!;
+    this.add(dead, id, null, false);
+    this.deadHeads.set(group, dead);
+    return dead;
+  }
+
+  private grow(meshes: readonly THREE.InstancedMesh[], m: THREE.Matrix4): void {
+    for (let k = 0; k < meshes.length; k++) this.growOne(meshes[k]!, m);
+  }
+
+  private growOne(mesh: THREE.InstancedMesh, m: THREE.Matrix4): void {
+    mesh.boundingSphere!.union(this.sphere.copy(mesh.geometry.boundingSphere!).applyMatrix4(m));
+  }
+
+  /** The followers of post `index`, now drawn from `base` turned `q`: told how it moved from where it stood. */
+  private follow(index: number, base: THREE.Vector3, q: THREE.Quaternion, broken: boolean): void {
+    if (this.followers.length === 0) return;
+    const p = this.placed[index]!;
+    if (postOf(p.prefab, p.style) === undefined) return;
+    _by.compose(base, q, _s.set(1, 1, 1)).multiply(_rest.makeRotationY(p.yaw).setPosition(p.x, p.y, p.z).invert());
+    for (let k = 0; k < this.followers.length; k++) this.followers[k]!(index, _by, broken);
   }
 
   /** Draw placement `index` no more (scaled to nothing where it stands: its cell's bounds hold), until the next `reset`. */
   hide(index: number): void {
     const p = this.placed[index]!;
-    if (!this.moved[index]) this.moved[index] = 2;
+    if (!this.moved[index]) this.moved[index] = HIDDEN;
     this.write(index, this.m4.compose(_p.set(p.x, p.y, p.z), _q.identity(), _s.set(0, 0, 0)));
   }
 
@@ -121,15 +285,28 @@ export class PropTumble {
       const was = this.moved[i]!;
       if (!was) continue;
       this.moved[i] = 0;
+      if (PREFABS[this.placed[i]!.prefab].body !== "knock") this.knockOf[this.cell[i]!]![this.slot[i]!] = -1;
       const meshes = this.write(i, restMatrix(this.placed[i]!, this.poses[i]!, this.m4));
-      if (was === 1) for (let k = 0; k < meshes.length; k++) meshes[k]!.computeBoundingSphere();
+      if (was !== HIDDEN) for (let k = 0; k < meshes.length; k++) meshes[k]!.computeBoundingSphere();
+      for (let k = 0; k < this.followers.length; k++) this.followers[k]!(i, null, false);
     }
+    this.sways.clear();
+    this.swaying = 0;
+    for (const dead of this.deadHeads.values()) {
+      dead.removeFromParent();
+      dead.geometry.dispose();
+      dead.dispose();
+    }
+    this.deadHeads.clear();
   }
 
-  private write(index: number, m: THREE.Matrix4): readonly THREE.InstancedMesh[] {
+  /** Placement `index`'s matrix in every part's mesh; `standing`: its pool of light stays on the ground where it is. */
+  private write(index: number, m: THREE.Matrix4, standing = false): readonly THREE.InstancedMesh[] {
     const meshes = this.meshes[this.cell[index]!]!;
+    const lights = this.lights[this.cell[index]!]!;
     countPart(COUNT.propsMoved, 1);
     for (let k = 0; k < meshes.length; k++) {
+      if (standing && lights !== null && lights[k] === "pool") continue;
       meshes[k]!.setMatrixAt(this.slot[index]!, m);
       meshes[k]!.instanceMatrix.needsUpdate = true;
     }

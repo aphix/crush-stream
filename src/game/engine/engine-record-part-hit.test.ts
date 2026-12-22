@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { launch, makeCar, makeWorld } from "../contact/crash-scenarios.test-util.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import type { HighlightClip } from "../match/highlights.ts";
@@ -10,6 +10,7 @@ import { ClipSim } from "./engine-replay.ts";
 import { settleStep, stepWorld } from "./world-step.ts";
 import { FINE_HZ } from "../kernel/constants.ts";
 import { must } from "../kernel/must.test-util.ts";
+import { assertSameNumbers } from "../vehicle/test-support.ts";
 
 /**
  * A hit from the dummies' world on a car's part, through the recorder and a clip's replay: two cars crash head-on 0.5 s in, and after the
@@ -61,6 +62,19 @@ describe("given a head-on crash, and a crate's blow on a car's mirror that the s
     expect(run.clip.partHits.length, "the clip's part hits").toBe(1);
     expect(run.clip.partHits[0]!.step, "the part hit's clip step").toBe(at);
     expect(replayed(run.clip, run.cars).indexOf(true), "the first replayed step with the mirror off").toBe(at);
+  });
+
+  it("when a blow of no float32's energy meets a turned car, then the car takes it, and the reel is told it, as the float32 numbers the clip stores", () => {
+    const car = makeCar();
+    launch(car, 0, 0, 0.7, 0, 0);
+    const taken: number[] = [];
+    const told: number[] = [];
+    vi.spyOn(car, "hitPart").mockImplementation((_part, energy, push) => void taken.push(energy, push.x, push.y, push.z));
+    applyHit({ ...BLOW, energy: 135.1, x: -3.1, y: 0.2, z: 0.3 }, [car], (_car, _part, energy, push) => void told.push(energy, push.x, push.y, push.z));
+    expect(taken[0], "the energy the car took (J)").toBe(Math.fround(135.1));
+    expect(Math.hypot(taken[1]!, taken[2]!, taken[3]!), "the push's size (m/s)").toBeCloseTo(Math.hypot(3.1, 0.2, 0.3), 5);
+    assertSameNumbers(taken, Float32Array.from(taken), "what the car took, stored");
+    assertSameNumbers(told, taken, "what the reel was told");
   });
 
   it("when the race had no blow, then its clip's replay keeps the mirror on", () => {

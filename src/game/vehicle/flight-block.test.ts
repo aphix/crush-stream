@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import * as THREE from "three";
 import { applyDrive, idleDrive, type DriveInput } from "./car-drive.ts";
 import type { DeformableCar } from "./car.ts";
 import { FLIGHT, FLIGHT_SLEEP } from "./car-flight.ts";
@@ -83,6 +84,36 @@ describe("given a car and a twin rebuilt from its flight block, driven on with t
   });
 });
 
+/** Slices of hard braking before the block is taken: the drawn body has pitched onto its nose by then. */
+const BRAKE_SLICES = 24;
+const BRAKES: DriveInput = { throttle: 0, steer: 0, brake: 1, ebrake: false, boost: false };
+/** The least drawn pitch (rad) that makes the row's control. */
+const DIVES = 0.005;
+
+describe("given a braking car whose drawn body dives on its springs, and a twin rebuilt from its flight block", () => {
+  it("when both lose their right mirror in the next slice, then the twin's leaves from where the car's does, to the bit", () => {
+    const car = makeCar("sedan");
+    car.spawnFacing(3, -5, HEADINGS[1]!, SPAWN_SPEED);
+    const live = newWorld([car], null);
+    for (let slice = 0; slice < BRAKE_SLICES; slice++) {
+      applyDrive(car, BRAKES, SLICE_S);
+      stepWorld(live, SLICE_S);
+    }
+    const twin = twinFromFlightBlock(car);
+    applyDrive(car, BRAKES, SLICE_S);
+    stepWorld(live, SLICE_S);
+    applyDrive(twin, BRAKES, SLICE_S);
+    stepWorld(newWorld([twin], null), SLICE_S);
+    expect(Math.abs(car.suspension.pitch), "the drawn body dives").toBeGreaterThan(DIVES);
+    const [torn, twinTorn] = [car, twin].map((c) => {
+      c.breakMirror(1, new THREE.Vector3(1, 0, 0));
+      const { object } = c["mirrorParts"][1]!;
+      return [...object.position.toArray(), ...object.quaternion.toArray()];
+    });
+    assertSameNumbers(twinTorn!, torn!, "the torn mirror's start");
+  });
+});
+
 const IDLE = idleDrive();
 const STEER: DriveInput = { ...IDLE, steer: 1 };
 /** Slices of full steer on the sleeping wreck: they turn its body about 4.6 cm off the spot it fell asleep at (measured), and it sleeps on. */
@@ -134,6 +165,14 @@ describe("given a wreck at rest and a twin rebuilt from its flight block", () =>
     const twin = twinFromFlightBlock(car);
     expect(!twin.asleep, "the twin sleeps early").toBe(true);
     expect(twin.restS).toBe(car.restS);
+  });
+
+  it("when the wreck has rested past a second but still rises out of the ground, awake, then the twin is awake with its rest timer, not asleep by the time alone", () => {
+    const car = wreckUntil((c) => c.restS > 0.2 && !c.asleep);
+    car.restS = 1.5;
+    const twin = twinFromFlightBlock(car);
+    expect(twin.asleep, "the twin sleeps in the ground").toBe(false);
+    expect(twin.restS).toBe(1.5);
   });
 });
 

@@ -4,9 +4,9 @@ import type { DeformNetState } from "../deform/streamed-deform.ts";
 import { applyGroundFriction, CRASH, hypot2 } from "../deform/physics-util.ts";
 import { activeGround } from "../world/ground.ts";
 import { CarParts } from "./car-parts.ts";
-import { END_WINDOW, type PartNetState, REARM_QUIET_S, SHELLS, type ShellName } from "./car-core.ts";
+import { type DetachPart, END_WINDOW, type PartNetState, REARM_QUIET_S, SHELLS, type ShellName } from "./car-core.ts";
 import { HUBS, REST_SPEED, _s, S_LIFTING } from "./car-air-body.ts";
-import { FLIGHT_BORNE, FLIGHT_CONTACT, FLIGHT_DOWN, FLIGHT_DRIFT, FLIGHT_END_AGO, FLIGHT_END_REACH, FLIGHT_END_SQUEEZE, FLIGHT_EULER, FLIGHT_INV_YAW, FLIGHT_POSITION, FLIGHT_QUATERNION, FLIGHT_RAMPS, FLIGHT_REST, FLIGHT_SLEEP, FLIGHT_SPIN, FLIGHT_VELOCITY, FLIGHT_WHEEL_RATE, FLIGHT_WHEEL_SPIN } from "./car-flight.ts";
+import { FLIGHT_ASLEEP, FLIGHT_BORNE, FLIGHT_CONTACT, FLIGHT_DOWN, FLIGHT_DRIFT, FLIGHT_END_AGO, FLIGHT_END_REACH, FLIGHT_END_SQUEEZE, FLIGHT_EULER, FLIGHT_INV_YAW, FLIGHT_POSITION, FLIGHT_QUATERNION, FLIGHT_RAMPS, FLIGHT_REST, FLIGHT_RIDE, FLIGHT_SLEEP, FLIGHT_SPIN, FLIGHT_VELOCITY, FLIGHT_WHEEL_RATE, FLIGHT_WHEEL_SPIN } from "./car-flight.ts";
 import { onWreckTop, readContact } from "./car-air-points.ts";
 import { stepFree, wreckCentre, wreckInvI } from "./car-air.ts";
 import { bodyLift, Suspension, UPRIGHT_UP_Y, tyresUnderSkin } from "./car-suspension.ts";
@@ -45,6 +45,11 @@ const _scrapeRest = new THREE.Vector3();
 const _scrapeNormal = new THREE.Vector3();
 const _scrapeSlide = new THREE.Vector3();
 const _scrapeBand = new THREE.Vector2();
+/** Numbers of a car's ride (`rideMoved`): each wheel's position, the class body's height, pitch and roll. */
+const RIDE = 4 * 3 + 3;
+const _ride = new Float64Array(RIDE);
+/** A wheel or the body's ride (m, rad) this near where a guest's car was last skinned leaves its tyre hold as it is: half the step the hold reads a wheel to. */
+const RIDE_STILL = 5e-4;
 
 /** A wreck rests this long (s) before it sleeps: a toppling pile pauses on the way over, and a monster settling on a bank creeps to its pose for most of a second after it first slows under `REST_SPEED`. */
 export const WRECK_REST_S = 1;
@@ -174,12 +179,16 @@ export class DeformableCar extends CarParts {
   private nearView = true;
   /** The engine's verdict that no camera sees this car this frame (off every camera or wholly behind a solid): its tyre holds note a wheel's move and lay the lift when it is seen (`settleHold`). */
   private holdDeferred = false;
+  private holdDrift = 0;
   private hoodTyres: TyreSkin | null = null;
   /** The parts the bonnet folds down onto, which its hold keeps under it: the cabin shell (its dash) and the engine bay. */
   private underHood: readonly PartSeat[] | null = null;
   /** The hood's crease line and edges (`creaseStations`), and the hinge value its skin was last written with its ridge at (`skinHood`): a skin written at another is stale. */
   private readonly hoodStations = new Float64Array(CREASE_STRIDE);
   private hoodRidgeAt = 0;
+  /** Netplay client: the ride the skin was last drawn over (`drawNetSkin`), and the frames it has waited to be drawn again. */
+  private readonly drawnRide = new Float64Array(RIDE).fill(NaN);
+  private skinWait = 0;
   private classBody: THREE.Object3D | null = null;
 
   spawn(x: number, z: number, speed: number): void {
@@ -362,7 +371,7 @@ export class DeformableCar extends CarParts {
       this.setPaintRoughness(rough);
     }
     this.deform.markMotion();
-    this.deform.impulseAt(worldPoint, _in, impulse);
+    this.deform.impulseAt(worldPoint, _in, impulse, this.group.position.y);
     this.deform.takeMotion(this.velocity, this.angular);
     return true;
   }
@@ -405,11 +414,10 @@ export class DeformableCar extends CarParts {
       this.contact(buf, o, true);
       this.invYaw = buf[o + FLIGHT_INV_YAW]!;
       this.restS = buf[o + FLIGHT_REST]!;
-      if (this.restS >= WRECK_REST_S) {
-        this.asleep = true;
-        this.sleepX = buf[o + FLIGHT_SLEEP]!;
-        this.sleepZ = buf[o + FLIGHT_SLEEP + 1]!;
-      }
+      this.asleep = buf[o + FLIGHT_ASLEEP] !== 0;
+      this.sleepX = buf[o + FLIGHT_SLEEP]!;
+      this.sleepZ = buf[o + FLIGHT_SLEEP + 1]!;
+      this.suspension.state(this.group, buf, o + FLIGHT_RIDE, true);
       return;
     }
     this.angular.toArray(buf, o);
@@ -435,6 +443,8 @@ export class DeformableCar extends CarParts {
     buf[o + FLIGHT_SLEEP + 1] = this.sleepZ;
     buf.set(this.wheelSpin, o + FLIGHT_WHEEL_SPIN);
     buf.set(this.wheelRate, o + FLIGHT_WHEEL_RATE);
+    buf[o + FLIGHT_ASLEEP] = this.asleep ? 1 : 0;
+    this.suspension.state(this.group, buf, o + FLIGHT_RIDE, false);
   }
 
   /**
@@ -694,12 +704,14 @@ export class DeformableCar extends CarParts {
     if (this.deform.stepCrushSlice(h)) this.fitCage();
   }
 
-  /** Per rendered frame: the mesh follows the solve (skin, lamps, panels, glass, interior); nothing here changes the sim. */
-  updateSkin(): void {
+  /** Per rendered frame: the mesh follows the solve (skin, lamps, panels, glass, interior); nothing here changes the sim. `skinWritten`: the body's skin was just written, by a guest (`drawNetSkin`), and the rest follows it. */
+  updateSkin(skinWritten = false): void {
     if (this.vaporized || this.falling) return;
     this.followContourStrength();
-    if (this.panelsFollow && !this.hoodPart.detached && this.hoodPart.hingeT !== this.hoodRidgeAt) this.deform.skinOwed = true;
-    this.deform.update(this.body.geometry);
+    if (!skinWritten) {
+      if (this.panelsFollow && !this.hoodPart.detached && this.hoodPart.hingeT !== this.hoodRidgeAt) this.deform.skinOwed = true;
+      this.deform.update(this.body.geometry);
+    }
     if (this.deform.skinnedThisFrame) this.poseLamps();
     // A load crushes the roof's skin with the masses at rest: the headliner follows it too. Before the panels: the bonnet's hold reads the shell and the bay.
     if (this.deform.massActive || this.deform.skinnedThisFrame) this.fitInterior();
@@ -743,20 +755,47 @@ export class DeformableCar extends CarParts {
     if (near && this.crashed && this.deform.skinBaked) this.deform.skinOwed = true;
   }
 
-  /** The engine's verdict that no camera sees this car (`holdDeferred`). */
-  setHoldDeferred(hidden: boolean, unseen = false): void {
+  /** The engine's verdict that no camera sees this car (`holdDeferred`), and how far (m) its wheels may move before its skin is held off them again (`TyreSkin.drift`). */
+  setHoldDeferred(hidden: boolean, unseen = false, drift = 0): void {
     this.holdDeferred = hidden;
+    this.holdDrift = drift;
     this.setPartsUnseen(unseen);
   }
 
-  /** Whether a tyre hold's lift waits to be laid on a mesh (`settleHold`). */
+  /** Whether a tyre hold's lift waits to be laid on a mesh, or let a wheel's move pass that a nearer camera would see (`settleHold`). */
   get holdOwed(): boolean {
-    return this.bodyTyres?.owes === true || (this.hoodTyres?.owes === true && !this.hoodOff());
+    return this.holdIgnored > 0 || this.bodyTyres?.owes === true || (this.hoodTyres?.owes === true && !this.hoodOff());
   }
 
-  /** Lays on the meshes the lifts their holds noted, unless no camera sees the car: before it is drawn. */
+  /** The furthest a wheel stands from where a tyre hold last read it (`TyreSkin.ignored`). */
+  private get holdIgnored(): number {
+    return Math.max(this.bodyTyres?.ignored ?? 0, this.hoodOff() ? 0 : (this.hoodTyres?.ignored ?? 0));
+  }
+
+  /** Lays on the meshes the lifts their holds noted, and finds them again where a wheel's move they let pass is over `holdDrift` now (a paused game's camera came near), unless no camera sees the car: before it is drawn. */
   settleHold(): void {
-    if (!this.holdDeferred) this.layOwedHold();
+    if (this.holdDeferred) return;
+    if (this.holdIgnored > this.holdDrift) this.holdSkinOffTyres(false);
+    this.layOwedHold();
+  }
+
+  protected override skinTorn(p: DetachPart): void {
+    if (!this.panelsFollow || !this.deform.skinBaked) return;
+    const strength = this.nearView ? smoothingNow() : 0;
+    if (p === this.hoodPart) {
+      this.skinHood();
+      smoothNormals(this.hood.geometry, this.hoodRest, strength, this.drawnRest("hood"));
+    } else if (p === this.lidPart) {
+      this.skinTrunk();
+      smoothNormals(this.trunk.geometry, this.trunkRest, strength, this.drawnRest("trunk"));
+      // The pane a roof-hinged gate carries is part of its loose shape, shattered or not.
+      for (const g of this.glassPanes) {
+        if (g.mesh.parent !== this.trunk || !g.skin || !g.restVerts) continue;
+        this.deform.skinPanel(g.mesh.geometry, g.restVerts, g.skin, _zero);
+      }
+    } else if (p === this.lightBarPart) this.skinLightBar();
+    else return;
+    this.poseLidFittings();
   }
 
   protected override layOwedHold(): void {
@@ -821,6 +860,8 @@ export class DeformableCar extends CarParts {
     const lift = CLASSES[carClass(this)].lift;
     const defer = !skinWritten && this.holdDeferred && !this.shellsReadSkin();
     const seats = this.deform.massActive ? this.suspension.hubPlace : null;
+    this.bodyTyres.drift = this.holdDrift;
+    this.hoodTyres.drift = this.holdDrift;
     this.bodyTyres.hold(this.group, this.wheels, gone, lift, skinWritten, undefined, defer, seats);
     this.underHood ??= this.partSeats.filter((s) => s.kind === PART_KIND.interior || s.kind === PART_KIND.engineBay);
     if (!this.hoodOff()) this.hoodTyres.hold(this.group, this.wheels, gone, lift, skinWritten, this.underHood, defer, seats);
@@ -829,6 +870,7 @@ export class DeformableCar extends CarParts {
   /** The skins were rewritten outside `updateSkin` (a reset, a net or replay state): the tyre holds start their next hold from them. */
   private skinRewritten(): void {
     this.hoodRidgeAt = 0;
+    this.drawnRide.fill(NaN);
     this.bodyTyres?.rewritten();
     this.hoodTyres?.rewritten();
   }
@@ -858,6 +900,17 @@ export class DeformableCar extends CarParts {
     computeNormalsFast(this.hood.geometry);
   }
 
+  private skinTrunk(): void {
+    // The gate's frame and spoiler (from `surround`) dent with the rear glass; the boot cage's ±15 % clamp would flatten them.
+    const surround = this.trunk.geometry.userData.surround as number | undefined;
+    this.deform.skinPanel(this.trunk.geometry, this.trunkRest, "boot", this.trunkOrigin, 0, surround);
+    if (surround !== undefined) this.deform.skinPanel(this.trunk.geometry, this.trunkRest, "glassRear", this.trunkOrigin, surround);
+  }
+
+  private skinLightBar(): void {
+    this.deform.skinPanel(this.lightBar!.geometry, this.lightBarRest!, "roof", this.lightBarOrigin);
+  }
+
   /** Bonnet, boot lid, door skins, the police light bar, the skinned glass and the chrome trims follow the body skin; a door's hinge pose turns its skin after. */
   private skinPanels(): void {
     let hood = true;
@@ -868,16 +921,11 @@ export class DeformableCar extends CarParts {
       else if (p.name === LID.trunk) trunk = false;
     }
     if (hood) this.skinHood();
-    if (trunk) {
-      // The gate's frame and spoiler (from `surround`) dent with the rear glass; the boot cage's ±15 % clamp would flatten them.
-      const surround = this.trunk.geometry.userData.surround as number | undefined;
-      this.deform.skinPanel(this.trunk.geometry, this.trunkRest, "boot", this.trunkOrigin, 0, surround);
-      if (surround !== undefined) this.deform.skinPanel(this.trunk.geometry, this.trunkRest, "glassRear", this.trunkOrigin, surround);
-    }
+    if (trunk) this.skinTrunk();
     if (!this.doorParts[0]!.detached) this.deform.skinPoints(this.doorMeshL.geometry, this.doorLRest, this.doorLSkin, "doorLeft", this.doorLOrigin);
     if (!this.doorParts[1]!.detached) this.deform.skinPoints(this.doorMeshR.geometry, this.doorRRest, this.doorRSkin, "doorRight", this.doorROrigin);
     this.seatDoorCards();
-    if (this.lightBar && !this.lightBarPart!.detached) this.deform.skinPanel(this.lightBar.geometry, this.lightBarRest!, "roof", this.lightBarOrigin);
+    if (this.lightBar && !this.lightBarPart!.detached) this.skinLightBar();
     for (const g of this.glassPanes) {
       if (!g.skin || !g.restVerts || g.state === "shattered") continue;
       this.deform.skinPanel(g.mesh.geometry, g.restVerts, g.skin, _zero);
@@ -959,7 +1007,7 @@ export class DeformableCar extends CarParts {
     return [this.deform.restSkin, this.hoodRest, this.trunkRest, this.doorLRest, this.doorRRest];
   }
 
-  /** Painted shell `k`'s skin (`shellRests` order) before the drawn tyre hold, which a guest's net state never runs; null where nothing holds it: the drawn skin is that. */
+  /** Painted shell `k`'s skin (`shellRests` order) before the drawn tyre hold, which each peer lays over its own drawn wheels; null where nothing holds it: the drawn skin is that. */
   unheldSkin(k: number): Float32Array | null {
     if (k === 0) return this.bodyTyres?.unheld ?? null;
     return k === 1 && !this.hoodOff() ? (this.hoodTyres?.unheld ?? null) : null;
@@ -979,13 +1027,27 @@ export class DeformableCar extends CarParts {
     return geometries;
   }
 
+  /** The car put in a state read off a car (`readNetState`), its skins written whatever the LoD says: a keyframe's restore, a carried damage. */
+  writeNetState(deform: DeformNetState, parts: PartNetState): void {
+    this.takeNetState(deform, parts, false);
+    if (this.deform.skinnedThisFrame) {
+      this.poseLamps();
+      this.skinPanels();
+      this.smoothDrawnSkin();
+    }
+    this.followGlass();
+    this.fitInterior();
+    if (this.hullHelper?.visible) this.updateHullHelper();
+  }
+
   /**
    * Netplay client: take the host's deform and part state with no physics, breakage, launch or FX,
-   * so the skin, hulls, parts, lamps and glass match the host's. Set the pose first.
+   * so the hulls, parts, lamps and glass match the host's. Set the pose first. `owe`: the skin waits for its turn
+   * (`drawNetSkin`): written here without its tyre hold, it would drop onto the wheels and rise again.
    */
-  writeNetState(deform: DeformNetState, parts: PartNetState): void {
-    this.deform.writeNetState(deform, this.group, this.body.geometry, this.drawnRest("body"));
-    this.skinRewritten();
+  takeNetState(deform: DeformNetState, parts: PartNetState, owe = true): void {
+    this.deform.writeNetState(deform, this.group, this.body.geometry, this.drawnRest("body"), owe);
+    if (!owe || !this.deform.skinBaked) this.skinRewritten();
     this.restoreWear();
     for (let i = 0; i < this.parts.length; i++) {
       const p = this.parts[i]!;
@@ -994,10 +1056,8 @@ export class DeformableCar extends CarParts {
       p.hingeT = parts.hinge[i * 3]!;
       if (loose !== p.detached) {
         // The host tore it off: this client throws its own copy (debris is per player; the host's pose is not sent).
-        if (loose) {
-          if (p.region) this.shellPose(p, false);
-          this.detachPart(p, 0);
-        } else {
+        if (loose) this.detachPart(p, 0);
+        else {
           p.object.removeFromParent();
           if (p.region) this.closePanel(p);
           else if (p.name === "mirrorL") this.doorL.add(p.object);
@@ -1019,7 +1079,7 @@ export class DeformableCar extends CarParts {
       }
     }
     // Mirrors pose on their door, which shares their swing: every swing is set before any pose.
-    for (const p of this.parts) if (!p.detached) this.posePart(p);
+    for (let i = 0; i < this.parts.length; i++) if (!this.parts[i]!.detached) this.posePart(this.parts[i]!);
 
     for (let i = 0; i < this.wheels.length; i++) {
       const w = this.wheels[i]!;
@@ -1028,7 +1088,11 @@ export class DeformableCar extends CarParts {
       if (loose !== lw.loose) {
         // Back under the class hub group (assignClass), as resetVisual puts it.
         if (loose) this.world.add(w);
-        else this.hubParent().add(w);
+        else {
+          this.hubParent().add(w);
+          // It lay in the world at any turn: left flat, its upright axle has no tyre top for the hold to read.
+          w.rotation.set(0, 0, 0);
+        }
         lw.loose = loose;
         lw.velocity.set(0, 0, 0);
         lw.angular.set(0, 0, 0);
@@ -1057,14 +1121,7 @@ export class DeformableCar extends CarParts {
       }
     }
 
-    if (this.deform.skinnedThisFrame) {
-      this.poseLamps();
-      this.skinPanels();
-      this.smoothDrawnSkin();
-    }
-    this.followGlass();
-    this.fitInterior();
-    if (this.hullHelper?.visible) this.updateHullHelper();
+    if (owe && this.deform.skinBaked && !this.hoodPart.detached && this.hoodPart.hingeT !== this.hoodRidgeAt) this.deform.skinOwed = true;
     this.scratches.load(parts.scrapes, parts.scrapeCount);
   }
 
@@ -1074,6 +1131,59 @@ export class DeformableCar extends CarParts {
     this.ride(dt);
     this.flutterParts(dt);
     this.stepLooseParts(dt, this.slot, this.surfaces, false);
+    // Every frame, as on the host: a car repaired, or whole but for an open door, has no skin to draw (`drawNetSkin`).
+    this.settleCasters();
+  }
+
+  /** Netplay client, once a frame: the frames this car has waited to be drawn again (`drawNetSkin`), its skin owed or its wheels moved under the hold; 0 when it need not be, or the LoD says not now. */
+  waitForSkin(): number {
+    const due = !this.vaporized && !this.falling && (this.deform.skinOwed || (this.panelsFollow && this.rideMoved(false)));
+    this.skinWait = due ? this.skinWait + 1 : 0;
+    return this.deform.skinDeferred || this.holdDeferred ? 0 : this.skinWait;
+  }
+
+  /** Netplay client: the car's skin drawn as the host draws his (`updateSkin`: skin, hold, smooth, parts). Until its turn it keeps its last one, held as it was. */
+  drawNetSkin(): void {
+    this.skinWait = 0;
+    const owed = this.deform.skinOwed;
+    if (owed) this.deform.flushSent(this.body.geometry);
+    this.updateSkin(owed);
+    this.rideMoved(true);
+  }
+
+  /**
+   * Netplay client: this car's skin is owed and a camera has just come to see it: drawn now, not at its turn. `held`: whole, as at its turn;
+   * else (more of them than a frame may hold) without its tyre hold, which its next turn lays.
+   */
+  enterNetView(held: boolean): void {
+    this.deform.skinDeferred = false;
+    if (held) {
+      this.drawNetSkin();
+      return;
+    }
+    this.deform.flushSent(this.body.geometry);
+    this.skinRewritten();
+    this.poseLamps();
+    this.fitInterior();
+    if (this.panelsFollow) this.skinPanels();
+    this.smoothDrawnSkin();
+    if (!this.panelsFollow) return;
+    this.poseOpenShells();
+    this.followGlass();
+  }
+
+  /** Whether the wheels or the body's ride stand off where the skin was last drawn over them (`drawnRide`) by more than its hold lets pass (`holdDrift`); `drawn`: it is drawn over them now. */
+  private rideMoved(drawn: boolean): boolean {
+    for (let i = 0; i < 4; i++) this.wheels[i]!.position.toArray(_ride, i * 3);
+    const body = this.classBodyObject();
+    _ride[RIDE - 3] = body === null ? 0 : body.position.y;
+    _ride[RIDE - 2] = body === null ? 0 : body.rotation.x;
+    _ride[RIDE - 1] = body === null ? 0 : body.rotation.z;
+    const still = Math.max(RIDE_STILL, this.holdDrift);
+    let moved = false;
+    for (let k = 0; k < RIDE && !moved; k++) moved = !(Math.abs(_ride[k]! - this.drawnRide[k]!) <= still);
+    if (drawn) this.drawnRide.set(_ride);
+    return moved;
   }
 
   /** The torn parts and popped wheels are not drawn: a car shown with no world for them to fall in (the podium's) is missing them, rather than trailed by them hanging where they came off. `resetVisual` brings them back. */

@@ -3,20 +3,23 @@ import * as THREE from "three";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { cameThroughTop, FF_CLOSING, FF_CX, FF_CZ, FF_FD, FF_FNX, FF_FNZ, FF_FW, FF_FX, FF_FZ, FF_GAP, FF_NX, FF_NZ, FF_PEN, FF_SIZE, FOOT_FX, FOOT_FZ, FOOT_HL, FOOT_HW, FOOT_MX, FOOT_MZ, FOOT_RX, FOOT_RZ, FOOT_SIZE, FOOT_X, FOOT_Z, footFace, PR_BASE, PR_COS, PR_ENDS, PR_GU, PR_GW, PR_HARD, PR_HX, PR_HZ, PR_ID, PR_KNOCK_V, PR_MASS, PR_R, PR_SIN, PR_TOP, PR_VX, PR_VZ, PR_WALL, PR_X, PR_YAW, PR_Z, sideFace } from "../world/prism.ts";
 import { ENTRY_WINDOW, SOLID_AT_REST } from "../world/constants.ts";
-import { C_ARG, C_DEPTH, C_NX, C_NY, C_NZ, HIT_SIZE, KNOCK, P_STRIDE, pointContact, PQ_BODY, PQ_SIZE, PQ_VX, PQ_VY, PQ_VZ, PQ_X, PQ_Y, PQ_Z, prismCut, RIG, WALL, type Surface } from "../world/surfaces.ts";
-import { type ContactBox, makeBox, partContact, solidFace } from "./external-contact.ts";
+import { ROOT_GIVES, type PostField } from "../world/posts.ts";
+import { C_ARG, C_DEPTH, C_NX, C_NY, C_NZ, HIT_SIZE, KNOCK, P_STRIDE, PROP, pointContact, PQ_BODY, PQ_SIZE, PQ_VX, PQ_VY, PQ_VZ, PQ_X, PQ_Y, PQ_Z, prismCut, RIG, sideOf, WALL, type Surface } from "../world/surfaces.ts";
+import { bodyHit, type ContactBox, makeBox, partContact, solidFace, strikeCar } from "./external-contact.ts";
 import { PUSH_SPEED } from "../deform/push-budget.ts";
 import { HIT_AHEAD, impulseCar, markApproach, wallBounce } from "./pair-contact.ts";
 import { BELLY_ABSENT, POINT_X, POINT_Y, POINT_Z, WALL_CRUSH } from "../vehicle/car-air-body.ts";
 import { loadPoints } from "../vehicle/car-air-points.ts";
-import { cageLift, centreY } from "../vehicle/car-cage-rig.ts";
+import { cageLift, centreInto, centreY } from "../vehicle/car-cage-rig.ts";
 import type { CageFields } from "../vehicle/car-cage.ts";
 import { rigidPress } from "../vehicle/paint-scrapes.ts";
 
 /** What a scene does with a car's prop contacts (`propContact`): the race records and draws them, the Lab reads them back. */
 export type PropHits = {
-  /** Knockable prop `index` was knocked off its spot by car `car`, flying off at (vx, vy, vz) m/s. */
-  knock(index: number, car: number, vx: number, vy: number, vz: number): void;
+  /** Knockable prop `index` was knocked off its spot by car `car`, flying off at (vx, vy, vz) m/s; `at`, a post's only: how high (m) over its foot it was hit. */
+  knock(index: number, car: number, vx: number, vy: number, vz: number, at?: number): void;
+  /** Post `index` leans by the plan vector (x, z), rad, its foot where it was. */
+  lean?(index: number, x: number, z: number): void;
   /** A contact worth FX at `at`, normal `n` out of the prop, `closing` m/s. */
   fx(at: THREE.Vector3, n: THREE.Vector3, closing: number): void;
   /** Solid prop `index` met by car `i` closing at `closing` m/s at (x, z), its normal (nx, nz) out of the prop. */
@@ -84,6 +87,8 @@ function bodySpan(car: DeformableCar, out: { low: number; high: number }, tilted
 }
 
 const _c = new THREE.Vector3();
+/** How far (m) over the car's origin a hit's sparks and debris start (`PropHits.fx`). */
+const FX_UP = 0.5;
 const _n = new THREE.Vector3();
 /** The solid face of the prism the car is meeting this slice (`solidFace`), reused. */
 const _face = makeBox();
@@ -294,6 +299,61 @@ function standOnTop(car: DeformableCar, under: number, dt: number): void {
   _span.high += rise;
 }
 
+/** What knocking a loose thing of `mass` kg costs the car, met at `closing` along `_n`: its share of the momentum, and a puff where they met (`_c`). */
+function payKnock(car: DeformableCar, mass: number, closing: number, hits: PropHits): void {
+  if (car.deform.massActive) impulseCar(car, _n.x, 0, _n.z, mass * closing * 0.5);
+  else {
+    const keep = 1 - mass / (mass + KNOCK_CAR_MASS);
+    car.velocity.x *= keep;
+    car.velocity.z *= keep;
+  }
+  if (closing > 2) hits.fx(_c, _n, closing * 0.4);
+}
+
+/** A broken post leaves a little slower than the car and close to the road, turning about where it was hit, not thrown over the street. */
+const POST_LIFT = 1;
+const POST_LIFT_SHARE = 0.1;
+/** How fast (m/s) a post broken by a car doing `speed` goes up, and a knocked prop. */
+export const postLift = (speed: number): number => POST_LIFT + speed * POST_LIFT_SHARE;
+export const propLift = (speed: number): number => 2 + speed * 0.25;
+/** How deep (m) the face is put in a corner that had not reached it yet (`payPost`). */
+const CORNER_BITE = 0.01;
+/** Post `slot` breaks at its base under car `i`: nothing of it is solid from here on, this slice's other pieces included, and it flies from where it was hit (`_c`). */
+function breakPost(car: DeformableCar, i: number, s: Surface, slot: number, knocked: Uint8Array, hits: PropHits, closing: number): void {
+  const posts: PostField = s.posts!;
+  const id = posts.prop[slot]!;
+  const v = car.velocity;
+  s.fellPost(slot);
+  knocked[id] = 1;
+  hits.knock(id, i, v.x, postLift(hypot2(v.x, v.z)), v.z, posts.over(slot, _c.y));
+  if (closing > 2) hits.fx(_c, _n, closing * 0.4);
+}
+
+/**
+ * What breaking post `slot` does to the car that met it at `closing` with `box` (its face): the post gives, so it crumples as at a face running ahead of it that it closes on at the post's own speed
+ * (`hitOf`), for this one slice, and loses the post's cost in all.
+ */
+function payPost(car: DeformableCar, posts: PostField, slot: number, box: ContactBox, closing: number, top: number, dt: number): void {
+  const v = car.velocity;
+  const hit = posts.hitOf(slot, closing);
+  if (hit > WALL_CRUSH) {
+    box.y = car.group.position.y + FX_UP;
+    box.vx = v.x + _n.x * hit;
+    box.vz = v.z + _n.z * hit;
+    strikeCar(car, box, dt, true, true, false, top);
+    if (!bodyHit.touching) {
+      // A rounded corner is still short of the face its footprint is in, and there is no next slice for it to arrive in.
+      box.x -= _n.x * (bodyHit.depth - CORNER_BITE);
+      box.z -= _n.z * (bodyHit.depth - CORNER_BITE);
+      strikeCar(car, box, dt, true, true, false, top);
+    }
+    box.vx = 0;
+    box.vz = 0;
+  }
+  const lost = closing + v.x * _n.x + v.z * _n.z;
+  impulseCar(car, _n.x, 0, _n.z, Math.max(0, posts.costOf(slot, closing) - lost) * car.deform.totalMass);
+}
+
 /** Car `i` against prism `k` of `s` over a slice of `dt` s (`propContact`), the car as `measure` left it. */
 function solidContact(car: DeformableCar, i: number, s: Surface, k: number, knocked: Uint8Array, hits: PropHits, dt: number): void {
   const P = s.p;
@@ -342,33 +402,46 @@ function solidContact(car: DeformableCar, i: number, s: Surface, k: number, knoc
   const nz = _hit[FF_NZ]!;
   const closing = Math.max(0, -(v.x * nx + v.z * nz));
   if (role !== KNOCK) markApproach(car, -pen, closing);
-  _c.set(_hit[FF_CX]!, 0.5, _hit[FF_CZ]!);
+  // No higher than the middle of what the two share: a hop meets a low wall near its top, and a car on its side or roof has its origin near its own.
+  const shared = (Math.max(_span.low, P[o + PR_BASE]!) + Math.min(_span.high, P[o + PR_TOP]!)) / 2;
+  _c.set(_hit[FF_CX]!, Math.min(car.group.position.y + FX_UP, shared), _hit[FF_CZ]!);
   _n.set(nx, 0, nz);
   // A knockable prop goes at a hit closing above its knock speed (0: any touch); a slower one meets it as a solid (a lamp post under its fold speed).
   const knocks = role === KNOCK && closing > P[o + PR_KNOCK_V]!;
   if (knocks) {
     knocked[id] = 1;
-    const mass = P[o + PR_MASS]!;
-    const speed = hypot2(v.x, v.z);
-    hits.knock(id, i, v.x * 1.1 - nx * 1.5, 2 + speed * 0.25, v.z * 1.1 - nz * 1.5);
-    const keep = 1 - mass / (mass + KNOCK_CAR_MASS);
-    if (car.deform.massActive) impulseCar(car, nx, 0, nz, mass * closing * 0.5);
-    else {
-      v.x *= keep;
-      v.z *= keep;
-    }
-    if (closing > 2) hits.fx(_c, _n, closing * 0.4);
+    hits.knock(id, i, v.x * 1.1 - nx * 1.5, propLift(hypot2(v.x, v.z)), v.z * 1.1 - nz * 1.5);
+    payKnock(car, P[o + PR_MASS]!, closing, hits);
     return;
   }
   const hardness = P[o + PR_HARD]!;
   if (role !== WALL) {
+    const posts = role === PROP ? s.posts : null;
+    const post = posts === null ? -1 : posts.slotOf(id);
+    const gain = post < 0 ? 0 : posts!.blowGain(post, _span.low, _span.high, pos.y, car.deform.totalMass);
     const box = solidFace(_face, _hit[FF_FNX]!, _hit[FF_FNZ]!, _hit[FF_FX]!, _hit[FF_FZ]!, _hit[FF_FX]!, _hit[FF_FZ]!, _hit[FF_FW]!, _hit[FF_FD]!);
     box.hardness = hardness;
     box.openEnds = true;
-    wallBounce(car, box, nx, nz, pen, dt, false, _span.wreck, P[o + PR_TOP]!);
+    const breaks = post >= 0 && posts!.breaksAt(post, closing * gain);
+    if (breaks) payPost(car, posts!, post, box, closing, P[o + PR_TOP]!, dt);
+    else wallBounce(car, box, nx, nz, pen, dt, false, _span.wreck, P[o + PR_TOP]!);
     scrapeSide(car, s, k, closing);
-    if (closing > 1.5) hits.fx(_c, _n, closing);
-    hits.wall(id, i, closing, _hit[FF_CX]!, _hit[FF_CZ]!, nx, nz);
+    // A post that breaks is felt at what it took of the car, not as a wall that stopped it.
+    const felt = breaks ? Math.max(posts!.hitOf(post, closing), posts!.costOf(post, closing)) : closing;
+    if (felt > 1.5) hits.fx(_c, _n, felt);
+    hits.wall(id, i, felt, _hit[FF_CX]!, _hit[FF_CZ]!, nx, nz);
+    if (post < 0) return;
+    if (!breaks) {
+      const after = -(v.x * nx + v.z * nz);
+      if (!posts!.bend(post, closing * gain, Math.max(0, after) * gain, -nx, -nz)) return;
+      // What bent the post does not throw the car back.
+      if (after < 0) impulseCar(car, nx, 0, nz, after * car.deform.totalMass);
+      if (posts!.bent[post]! < ROOT_GIVES) {
+        hits.lean?.(id, posts!.leanX[post]!, posts!.leanZ[post]!);
+        return;
+      }
+    }
+    breakPost(car, i, s, post, knocked, hits, closing);
     return;
   }
   // A wall piece: held on the wall's face, which the wall's other pieces in this plane share, so once a slice.
@@ -427,7 +500,14 @@ export function propContact(car: DeformableCar, i: number, solids: Surface, knoc
   const count = solids.prismsNear(pos.x, pos.z, _span.reach + DOOR_REACH + _span.ahead);
   solids.prismsVisited += count;
   const list = solids.nearList;
-  for (let n = 0; n < count; n++) solidContact(car, i, solids, list[n]!, knocked, hits, dt);
+  // Each prism counts the masses on its own face; the next slice's structure step asks whether any prism of the slice held some (`world-step.ts` zeroes the count before the pass), so the order the prisms are listed in decides nothing.
+  const d = car.deform;
+  let onFaces = d.faceContacts;
+  for (let n = 0; n < count; n++) {
+    solidContact(car, i, solids, list[n]!, knocked, hits, dt);
+    onFaces = Math.max(onFaces, d.faceContacts);
+  }
+  d.faceContacts = onFaces;
 }
 
 /** Fastest a side pushes a body point out (m/s): a point that came down deep in a wedge slides out, never teleports (a step's push stays under 1 cm); it ends this far (m) outside, so the push leaves nothing on its plane. */
@@ -447,12 +527,12 @@ function sloped(s: Surface, k: number): boolean {
   return s.p[k * P_STRIDE + PR_GU] !== 0 || s.p[k * P_STRIDE + PR_GW] !== 0;
 }
 
-/** Car-local body point (`lx`, `ly`, `lz`) of `car`, as the body is posed, asked of the one query with its own velocity; a side of a ramp it is in is kept if it is the deepest. */
+/** Car-local body point (`lx`, `ly`, `lz`) of `car`, as the body is posed, asked of the one query with its own velocity (about the centre `_pcom`); a side of a ramp it is in is kept if it is the deepest. */
 function askPoint(car: DeformableCar, s: Surface, lx: number, ly: number, lz: number): void {
   const q = car.group.quaternion;
   const pos = car.group.position;
   _pw.set(lx, ly, lz).applyQuaternion(q).add(pos);
-  _pr.subVectors(_pw, pos).sub(_pcom.set(0, centreY(car), 0).applyQuaternion(q));
+  _pr.subVectors(_pw, pos).sub(_pcom);
   _pv.crossVectors(car.angular, _pr).add(car.velocity);
   _pq[PQ_X] = _pw.x;
   _pq[PQ_Y] = _pw.y;
@@ -463,7 +543,7 @@ function askPoint(car: DeformableCar, s: Surface, lx: number, ly: number, lz: nu
   _pq[PQ_BODY] = 1;
   pointContact(_pq, car.slot, _pout);
   const depth = _pout[C_DEPTH]!;
-  if (_pout[C_NY] !== 0 || !(depth > _side.depth)) return;
+  if (_pout[C_NY] !== 0 || !(depth > _side.depth) || !sideOf(s, _pout)) return;
   const patch = _pout[C_ARG]!;
   if (!sloped(s, patch)) return;
   _side.depth = depth;
@@ -486,6 +566,7 @@ export function sideContact(car: DeformableCar, s: Surface, hits: PropHits, dt: 
   _side.depth = 0;
   const bellyFrom = loadPoints(car);
   const pointEnd = bellyFrom + car.frame.belly.length;
+  centreInto(car, _pcom).applyQuaternion(car.group.quaternion);
   for (let k = 0; k < pointEnd; k++) {
     if (k >= bellyFrom && BELLY_ABSENT[k - bellyFrom] === 1) continue;
     askPoint(car, s, POINT_X[k]!, POINT_Y[k]!, POINT_Z[k]!);

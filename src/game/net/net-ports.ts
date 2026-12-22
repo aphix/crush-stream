@@ -6,7 +6,8 @@ import type { RaceCommand, RaceOptions, RacePhase, RaceSnapshot } from "../match
 import type { CrashPhase } from "../match/phase.ts";
 import type { BodyFrame, FootRecord } from "./body-codec.ts";
 import type { VehicleClassId } from "../vehicle/vehicle-classes.ts";
-import type { DerbyNetState, GameKind, LobbyGate } from "./codec.ts";
+import type { DerbyNetState, GameKind, LobbyGate, Writer } from "./codec.ts";
+import type { CourseKey } from "./course-key.ts";
 import type { Reel } from "../match/highlights.ts";
 import type { NetPeer } from "./transport.ts";
 import type { LookData } from "./look-codec.ts";
@@ -31,6 +32,12 @@ export interface NetRace {
   applySnapshot(snap: RaceSnapshot, self: number): void;
   /** Client: the race clock runs on `dt` s between the host's messages (it is not streamed). */
   advanceClock(dt: number): void;
+  /** Moves when a prop of the course is knocked, leans or stands up again. */
+  readonly propsSerial: number;
+  /** Host: which props are off their spots and which posts lean, into `w` (`writeCourseKey`). */
+  writeProps(w: Writer): void;
+  /** Client: the course's props go where the host's are, a newly knocked one flying from the car that met it. False, and nothing done, when one off its spot here stands there: clear the scene, then ask again. */
+  hearProps(key: CourseKey): boolean;
   showLobby(trackId: string): void;
   seatLobby(self: number): void;
   command(cmd: RaceCommand): void;

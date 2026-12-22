@@ -6,6 +6,7 @@ import { VEHICLE_CLASS_IDS } from "../vehicle/vehicle-classes.ts";
 import { centreY } from "../vehicle/car-cage-rig.ts";
 import { propContact, type PropHits } from "./prop-contact.ts";
 import { FINE_HZ } from "../kernel/constants.ts";
+import type { DeformableCar } from "../vehicle/car.ts";
 
 /** [yaw, pitch, roll] in degrees: level, nose down, on its side, on its roof, tumbling. */
 const POSES = [
@@ -52,6 +53,43 @@ describe("given each class of car posed level, pitched, on its side, on its roof
   }
 });
 
+/** The height (m) at which the sparks start when a sedan, its origin at `y` and rolled `roll` degrees, runs its flank into a wall `wallHeight` m tall standing on `road`. */
+function sparkHeight(road: number, y: number, roll: number, wallHeight = 4.4): number {
+  const car = makeCar("sedan");
+  pose(car, [0, 0, roll]);
+  car.group.position.y = y;
+  car.group.updateMatrixWorld(true);
+  car.velocity.set(-3, 0, 0);
+  const face = car.cage.fields.planBox[0]! + 0.03;
+  const wall: PropCollider = { index: 0, prefab: null, body: "solid", x: face - 0.2, z: 0, yaw: 0, kind: "box", r: 20, hx: 0.2, hz: 20, mass: 0, base: road, top: road + wallHeight, ends: 3 };
+  let height = NaN;
+  const hits: PropHits = { knock: () => {}, fx: (at) => void (height = at.y), wall: () => {} };
+  propContact(car, 0, solidsOf([], [wall]), new Uint8Array(1), hits, 1 / FINE_HZ);
+  return height;
+}
+
+describe("given a sedan running its flank into a wall at 3 m/s", () => {
+  const roads = [
+    { it: "when the road is flat ground, then the hit sparks 0.5 m up", road: 0, expectedHeight: 0.5 },
+    { it: "when the road is 10 m up, then the hit sparks 0.5 m over that road", road: 10, expectedHeight: 10.5 },
+  ] as const;
+  for (const { it: title, road, expectedHeight } of roads) {
+    it(title, () => expect(sparkHeight(road, road, 0), "the sparks' height (m)").toBeCloseTo(expectedHeight, 6));
+  }
+
+  it("when it hops into a 0.8 m wall with its origin 0.45 m up, then the hit sparks on the wall, not in the air over it", () => {
+    const height = sparkHeight(0, 0.45, 0, 0.8);
+    expect(height, "over the car's origin").toBeGreaterThan(0.45);
+    expect(height, "under the wall's top").toBeLessThan(0.8);
+  });
+
+  it("when it lies on its roof with its origin 1.4 m up, then the hit sparks at its body, between the road and its origin", () => {
+    const height = sparkHeight(0, 1.4, 180);
+    expect(height, "over the road").toBeGreaterThan(0.2);
+    expect(height, "under the origin, its highest part").toBeLessThan(1.2);
+  });
+});
+
 describe("given a wreck with one of its masses flung 5 m out of the body", () => {
   it("when the footprint is measured, then the bound reaches that mass too", () => {
     const car = makeCar("sedan");
@@ -62,6 +100,42 @@ describe("given a wreck with one of its masses flung 5 m out of the body", () =>
     const [bound, reach = NaN] = queriedRadii(car);
     expect(reach).toBeGreaterThan(5);
     expect(bound).toBeGreaterThanOrEqual(reach);
+  });
+});
+
+/** How far (m) the parts of the wreck's right flank stand in from its drawn skin. */
+const FLANK_HOLLOW = 0.15;
+
+describe("given a wreck at rest between two slabs, its right flank's parts pushed in from its skin: a mass of its left flank 1 cm in the one, only its drawn right flank in the other", () => {
+  /** The car and the two slabs: `held` has masses on its face, `bare` none. */
+  function between(): { car: DeformableCar; held: PropCollider; bare: PropCollider } {
+    const car = makeCar("sedan");
+    pose(car, POSES[0]);
+    car.crashed = true;
+    car.deform.armMasses(car.group, car.velocity, car.angular);
+    const masses = car.deform.masses.filter((m) => m.dynamic && !m.hub);
+    const drawnRight = car.group.position.x + car.cage.fields.planBox[1]!;
+    for (const m of masses) m.world.x = Math.min(m.world.x, drawnRight - FLANK_HOLLOW - m.radius * 0.5);
+    const left = Math.min(...masses.map((m) => m.world.x - m.radius * 0.5));
+    const right = Math.max(...masses.map((m) => m.world.x + m.radius * 0.5));
+    expect(drawnRight - right, "control: how far the drawn flank stands past the masses (m)").toBeGreaterThan(0.05);
+    const slab = (index: number, x: number): PropCollider => ({ index, prefab: null, body: "solid", x, z: 0, yaw: 0, kind: "box", r: 3.1, hx: 0.5, hz: 3, mass: 0, base: 0, top: 3, ends: 3 });
+    return { car, held: slab(0, left + 0.01 - 0.5), bare: slab(1, (right + drawnRight) / 2 + 0.5) };
+  }
+
+  /** How many masses the wreck counts on a face after one pass over `pick`'s slabs in their order. */
+  function counted(pick: (held: PropCollider, bare: PropCollider) => PropCollider[]): number {
+    const { car, held, bare } = between();
+    car.deform.faceContacts = 0;
+    propContact(car, 0, solidsOf([], pick(held, bare)), new Uint8Array(2), NO_HITS, 1 / FINE_HZ);
+    return car.deform.faceContacts;
+  }
+
+  it("when it meets them in either order, then it counts the masses on the first slab both times", () => {
+    expect(counted((_held, bare) => [bare]), "control: the second slab alone holds none").toBe(0);
+    expect(counted((held) => [held]), "control: the first slab alone holds some").toBeGreaterThan(0);
+    expect(counted((held, bare) => [held, bare]), "the holding slab listed first").toBeGreaterThan(0);
+    expect(counted((held, bare) => [bare, held]), "the holding slab listed last").toBeGreaterThan(0);
   });
 });
 

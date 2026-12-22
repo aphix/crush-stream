@@ -6,9 +6,12 @@ import { layOnGround } from "../vehicle/car-air-points.ts";
 import { blankAiCar, type AiCar } from "../ai/derby-ai.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { activeGround, NO_FLOOR, setGround } from "../world/ground.ts";
-import type { PropHits } from "../contact/prop-contact.ts";
+import { postLift, propLift, type PropHits } from "../contact/prop-contact.ts";
 import { Campaign } from "../match/campaign.ts";
-import { placeCourse, propColliders, solidsOf, type Placed, type PropCollider } from "../world/placements.ts";
+import { colliderGap, placeCourse, propColliders, solidsOf, type Placed, type PropCollider } from "../world/placements.ts";
+import { postOf, SIGNAL_POST_STYLE } from "../world/posts.ts";
+import { type CourseKey, LEAN_ROW, MAX_LEANS, writeCourseKey } from "../net/course-key.ts";
+import type { Writer } from "../net/codec.ts";
 import { armSolids, Surface } from "../world/surfaces.ts";
 import { wallColliders } from "../world/track-sections.ts";
 import { RaceBrain } from "../ai/race-ai.ts";
@@ -26,7 +29,7 @@ import type { TrackArt } from "../present/track-art.ts";
 import type { ViewDistance } from "../present/player-quality.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import type { FigureStrike } from "../scenes/figure-strike.ts";
-import { raceSight, sightLine, type Sight } from "../present/spectate-cam.ts";
+import { raceSight, sightLine, sightPosts, type Sight } from "../present/spectate-cam.ts";
 import { parseTrack, type TrackJson } from "../world/track-schema.ts";
 import { SCENERY_ARM, type SceneryArm } from "../world/constants.ts";
 import { Track, blankPoint, blankProjection, pointOn } from "../world/track.ts";
@@ -48,16 +51,6 @@ import { MAT, type MaterialId } from "../kernel/material-ids.ts";
 
 /** The name a clip gives a car that is no racer (traffic, and the cops past it: `entrants` has no row for them). */
 export const TRAFFIC_NAME = "Traffic";
-
-/** How far (m) the point (x, z) lies outside collider `c` (0 on or inside it). */
-function colliderGap(c: PropCollider, x: number, z: number): number {
-  const dx = x - c.x;
-  const dz = z - c.z;
-  if (c.kind === "circle") return Math.max(0, hypot2(dx, dz) - c.r);
-  const lx = dx * detCos(c.yaw) - dz * detSin(c.yaw);
-  const lz = dx * detSin(c.yaw) + dz * detCos(c.yaw);
-  return hypot2(Math.max(0, Math.abs(lx) - c.hx), Math.max(0, Math.abs(lz) - c.hz));
-}
 
 /** A knocked prop's speed (m/s) is about this share of the closing speed it took from the car. */
 const KNOCK_HEARD = 0.7;
@@ -97,8 +90,8 @@ interface RaceHost {
   hit(i: number, closing: number): void;
   /** A course solid or knocked prop (`index` into `walls` or `placed`; `knocked`: a prop) hit car `car` at (x, z), closing at `impulse` m/s: audio hears it, resolving the material itself (headless: nothing). */
   heard(car: number, impulse: number, x: number, z: number, index: number, knocked: boolean): void;
-  /** Knockable prop `index` knocked off its spot by car `car` at (vx, vy, vz) m/s: drawn flying and tumbling (cosmetic; headless: nothing). */
-  knockProp(index: number, car: number, vx: number, vy: number, vz: number): void;
+  /** Knockable prop or broken post `index` knocked off its spot by car `car` at (vx, vy, vz) m/s, a post hit `at` m over its foot: drawn flying and tumbling (cosmetic; headless: nothing). */
+  knockProp(index: number, car: number, vx: number, vy: number, vz: number, at?: number): void;
   /** The course's art (null headless: rules, AI, contacts and physics run without it), and the dummies' world dressed under the same bench scenery `arm`. */
   buildArt(track: Track, placed: readonly Placed[], drawn: readonly Placed[], arm: SceneryArm): TrackArt | null;
   /** Whether the art built for course `trackId` will draw the far scenery clumps (a desktop at the full scenery share): the load lays them only then. */
@@ -151,6 +144,21 @@ const HIDE_MARGIN = 8;
 const CAR_GAP = 6;
 const _c = new THREE.Vector3();
 const _roadPt = blankPoint();
+
+/** A guest's prop flies from the nearest car drawn within this far (m) of it, a post as hit this high (m) over its foot. */
+const KNOCKER_NEAR = 5;
+const BUMPER_UP = 0.5;
+
+/** Whether prop `i` is in `bits` (bit q of byte b: prop 8b + q). */
+function holds(bits: Uint8Array, i: number): boolean {
+  return ((bits[i >> 3] ?? 0) & (1 << (i & 7))) !== 0;
+}
+
+/** Whether prop `i` is among the leaning posts `leans`. */
+function named(leans: Float32Array, i: number): boolean {
+  for (let at = 0; at < leans.length; at += LEAN_ROW) if (leans[at] === i) return true;
+  return false;
+}
 
 /**
  * The race field: course loading (track, art, ground, props), the grid, spawns and respawns, the traffic bubble and
@@ -215,15 +223,31 @@ export abstract class RaceField {
       out[0] = this.seg[i]!;
     },
     knocks: () => this.knocked,
+    posts: () => this.solids.posts,
   });
   /** A wall or solid prop hit car `i` closing at `closing` m/s at (x, z): the recorder, or a highlight replay while one runs. */
   onWallHit: (i: number, closing: number, x: number, z: number) => void = (i, closing, x, z) => this.recorder.wallHit(i, closing, x, z);
+  /** A post broke or stood up again since the course's sight (shared by every race on it) was last read. */
+  private sightStale = false;
+  /** Moves when a prop is knocked, leans or stands up again: a host's guests are told then (`NetRace.propsSerial`). */
+  propsSerial = 0;
+
+  private propsMoved(): void {
+    this.sightStale = true;
+    this.propsSerial++;
+  }
+
   /** The course's walls and props as the shared rule meets them (`courseContact`): the recorder and the art hear a knock, a solid hit is a wall hit. */
   protected readonly propHits: PropHits = {
-    knock: (index, car, vx, vy, vz) => {
+    knock: (index, car, vx, vy, vz, at) => {
+      this.propsMoved();
       this.recorder.knock(index, car);
-      this.host.knockProp(index, car, vx, vy, vz);
+      this.host.knockProp(index, car, vx, vy, vz, at);
       this.host.heard(car, hypot2(vx, vz) * KNOCK_HEARD, 0, 0, index, true);
+    },
+    lean: (index, x, z) => {
+      this.propsSerial++;
+      this.art?.props.lean(index, x, z);
     },
     fx: (at, n, closing) => this.host.hitFx(at, n, closing),
     wall: (index, i, closing, x, z) => {
@@ -392,7 +416,7 @@ export abstract class RaceField {
   courseObstacles(): Obstacles | null {
     if (!this.track) return null;
     if (this.obstaclesOf !== this.colliders) {
-      this.obstacles = new Obstacles(this.colliders);
+      this.obstacles = new Obstacles(this.colliders, this.knocked);
       this.obstaclesOf = this.colliders;
     }
     return this.obstacles;
@@ -400,7 +424,17 @@ export abstract class RaceField {
 
   /** The loaded course's solids for the spectator cams' sight lines (built once per course); null off a race. */
   courseSight(): Sight | null {
-    return this.track ? raceSight(this.track, this.placed) : null;
+    if (!this.track) return null;
+    const sight = raceSight(this.track, this.placed);
+    if (this.sightStale) sightPosts(sight, this.colliders, this.knocked);
+    this.sightStale = false;
+    return sight;
+  }
+
+  /** Where placement `index` stands (m, plan) and how high its top is (m, world), null when it is no post. */
+  postAt(index: number): { x: number; z: number; top: number } | null {
+    const p = this.placed[index];
+    return p === undefined || postOf(p.prefab, p.style) === undefined ? null : { x: p.x, z: p.z, top: p.y + PREFABS[p.prefab].size[1] * p.sy };
   }
 
   /** The loaded course's bounds (m); null off a race. */
@@ -492,7 +526,7 @@ export abstract class RaceField {
     this.session = new RaceSession(tr, ordered, { laps: this.rules.laps, noReset: sv ? true : this.rules.noReset, survival: sv ? SURVIVAL : undefined });
     this.brain = new RaceBrain(tr, racers);
     this.brain.guarded = this.policeFrom;
-    this.police = sv ? new HunterBrain(tr, this.colliders, racers, this.policeFrom, pcount, this.seed) : pcount > 0 ? new PoliceBrain(tr, this.brain, this.policeFrom, pcount, this.seed, Uint8Array.from(this.entrants, (e) => (e.kind === "remote" ? 1 : 0))) : null;
+    this.police = sv ? new HunterBrain(tr, this.colliders, racers, this.policeFrom, pcount, this.seed, this.knocked) : pcount > 0 ? new PoliceBrain(tr, this.brain, this.policeFrom, pcount, this.seed, Uint8Array.from(this.entrants, (e) => (e.kind === "remote" ? 1 : 0))) : null;
     const n = this.policeFrom + pcount;
     while (this.snaps.length < n) this.snaps.push(blankAiCar(this.snaps.length));
     while (this.poses.length < racers) this.poses.push({ x: 0, z: 0, yaw: 0, vx: 0, vz: 0, alive: true });
@@ -542,7 +576,7 @@ export abstract class RaceField {
     this.markTime.fill(0);
     this.markProgress.fill(0);
     this.copTime.fill(-1);
-    this.knocked.fill(0);
+    this.resetProps();
     this.overFor = 0;
     this.ended.clear();
     this.menu = null;
@@ -564,11 +598,24 @@ export abstract class RaceField {
   /** Every knocked prop back on its spot for the rules (a race start, each highlight clip; the drawn ones go back with the scene's `clear`). */
   resetProps(): void {
     this.knocked.fill(0);
+    this.solids.standPosts();
+    this.propsMoved();
   }
 
-  /** Every car through a bush or flower bed of the course puffs it; its leaves in the air age by `dt` s (`density`: the fx density). */
+  /** The traffic signals drawn on the course's signal poles go where their poles do: `move(head, by, broken)`, a head for every pole in the course's order. */
+  followSignals(move: (head: number, by: THREE.Matrix4 | null, broken: boolean) => void): void {
+    const heads = new Map<number, number>();
+    for (let index = 0; index < this.placed.length; index++) if (this.placed[index]!.style === SIGNAL_POST_STYLE) heads.set(index, heads.size);
+    this.art?.props.followers.push((index, by, broken) => {
+      const head = heads.get(index);
+      if (head !== undefined) move(head, by, broken);
+    });
+  }
+
+  /** The course's loose dressing, once a drawn frame: the posts that lean sway to rest. Every car through a bush or flower bed of the course puffs it; its leaves in the air age by `dt` s (`density`: the fx density). */
   foliageFrame(cars: readonly DeformableCar[], dt: number, density: number): void {
     this.art?.foliage.frame(cars, dt, density);
+    this.art?.props.frame(dt);
   }
 
   /**
@@ -585,8 +632,8 @@ export abstract class RaceField {
    */
   knockTo(bits: Uint8Array): void {
     for (let i = 0; i < this.knocked.length; i++) {
-      if (!((bits[i >> 3] ?? 0) & (1 << (i & 7))) || this.knocked[i]) continue;
-      this.knocked[i] = 1;
+      if (!holds(bits, i) || this.knocked[i]) continue;
+      this.fell(i);
       this.host.knockProp(i, -1, 0, 0, 0);
     }
   }
@@ -594,6 +641,70 @@ export abstract class RaceField {
   /** The course's placed props: a new list for each course. */
   get props(): readonly Placed[] {
     return this.placed;
+  }
+
+  /** Prop `i` is off its spot for the rules; the art hears of it from the caller. */
+  private fell(i: number): void {
+    this.knocked[i] = 1;
+    this.propsMoved();
+    const post = this.solids.posts?.slotOf(i) ?? -1;
+    if (post >= 0) this.solids.fellPost(post);
+  }
+
+  writeProps(w: Writer): void {
+    writeCourseKey(w, this.knocked, this.solids.posts);
+  }
+
+  /** `NetRace.hearProps`. */
+  hearProps({ knocked, leans }: CourseKey): boolean {
+    const n = this.knocked.length;
+    // Another build's course: nothing of it fits here.
+    if (knocked.length !== (n + 7) >> 3) return true;
+    for (let i = 0; i < n; i++) if (this.knocked[i] === 1 && !holds(knocked, i)) return false;
+    const { posts } = this.solids;
+    // A full list leaves leaning posts out: one missing from it says nothing.
+    if (posts !== null && leans.length < MAX_LEANS * LEAN_ROW) for (let slot = 0; slot < posts.count; slot++) if (posts.leans(slot) && !holds(knocked, posts.prop[slot]!) && !named(leans, posts.prop[slot]!)) return false;
+    for (let i = 0; i < n; i++) if (holds(knocked, i) && this.knocked[i] === 0 && (PREFABS[this.placed[i]!.prefab].body === "knock" || (posts?.slotOf(i) ?? -1) >= 0)) this.flyFrom(i);
+    this.leanTo(leans, false);
+    return true;
+  }
+
+  /** Client: prop `i` was knocked on the host: it flies as the nearest car drawn here would send it, or topples where it stood when none is near (a guest who joined after). */
+  private flyFrom(i: number): void {
+    this.fell(i);
+    const p = this.placed[i]!;
+    const cars = this.host.live();
+    let car = -1;
+    let gap = KNOCKER_NEAR;
+    for (let c = 0; c < cars.length; c++) {
+      const at = cars[c]!.group.position;
+      const d = hypot2(at.x - p.x, at.z - p.z);
+      if (d >= gap || Math.abs(at.y - p.y) > KNOCKER_NEAR) continue;
+      gap = d;
+      car = c;
+    }
+    if (car < 0) {
+      this.host.knockProp(i, -1, 0, 0, 0);
+      return;
+    }
+    const v = cars[car]!.velocity;
+    const speed = hypot2(v.x, v.z);
+    if ((this.solids.posts?.slotOf(i) ?? -1) >= 0) this.host.knockProp(i, car, v.x, postLift(speed), v.z, BUMPER_UP);
+    else this.host.knockProp(i, car, v.x * 1.1, propLift(speed), v.z * 1.1);
+  }
+
+  /** The posts a keyframe held leaning (`LEAN_ROW` numbers each: prop, lean, bending), leaning here as they did; what is no standing post of this course is passed over. `settled`: drawn there at once, not easing there. */
+  leanTo(leans: Float32Array, settled = true): void {
+    const { posts } = this.solids;
+    if (posts === null) return;
+    for (let at = 0; at < leans.length; at += LEAN_ROW) {
+      const index = leans[at]!;
+      const slot = posts.slotOf(index);
+      if (slot < 0 || this.knocked[index] === 1 || (posts.leanX[slot] === leans[at + 1] && posts.leanZ[slot] === leans[at + 2] && posts.bent[slot] === leans[at + 3])) continue;
+      posts.leanTo(slot, leans[at + 1]!, leans[at + 2]!, leans[at + 3]!);
+      this.propsSerial++;
+      this.art?.props.lean(index, leans[at + 1]!, leans[at + 2]!, settled);
+    }
   }
 
   /** Whether car contact has knocked placed prop `i` off its spot. */
@@ -605,6 +716,7 @@ export abstract class RaceField {
   takeProp(i: number): void {
     if (this.knocked[i] === 1) return;
     this.knocked[i] = 1;
+    this.propsSerial++;
     this.recorder.knock(i, -1);
   }
 
@@ -622,6 +734,7 @@ export abstract class RaceField {
     }
     if (best < 0) return;
     this.knocked[best] = 1;
+    this.propsSerial++;
     this.recorder.knock(best, -1);
     this.host.knockProp(best, -1, dirX * 3, 1, dirZ * 3);
   }
@@ -631,6 +744,7 @@ export abstract class RaceField {
     const best = this.nearestProp(ray, limit);
     if (best < 0) return Infinity;
     this.knocked[best] = 1;
+    this.propsSerial++;
     this.recorder.knock(best, -1);
     this.host.knockProp(best, -1, vx, 1, vz);
     return this.propAlong;
@@ -742,6 +856,7 @@ export abstract class RaceField {
     this.solids = solidsOf(this.walls, this.colliders);
     armSolids(this.solids);
     this.knocked = new Uint8Array(this.placed.length);
+    this.propsMoved();
     // The race's own sky and fog stand before its art lights the scene (`WorldStage.look` recolours them, so they must not be the sandbox's, kept whole for `exit`); the time of day recolours them after.
     const env = tr.json.environment;
     const sky = new THREE.Color(env.sky);

@@ -3,6 +3,7 @@ import { LookRay, type Meeting } from "../ai/civilians/civilian-look.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { rigidCentre } from "../vehicle/car-air.ts";
 import { detTan } from "../kernel/det-tan-core.js";
+import { hypot2 } from "../kernel/physics-core.js";
 import { MAX_TETHERS } from "../kernel/constants.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { RAPIER, THING, TETHER_RANGE, thingCode, thingIndex, thingKind, WORLD, type TetherSet } from "../contact/tether.ts";
@@ -83,6 +84,15 @@ const _eye = new THREE.Vector3();
 const _point = new THREE.Vector3();
 const _origin = new THREE.Vector3();
 const _held = new THREE.Vector3();
+
+/** No cars: a fixed end's place needs none. */
+const NO_CARS: readonly DeformableCar[] = [];
+/** A hook point this near (m, plan) a post's middle, no higher than its head, is on it: the widest a signal's head or a sign's blade reaches. */
+const POST_REACH = 0.6;
+
+function onPost(at: THREE.Vector3, x: number, z: number, top: number): boolean {
+  return hypot2(at.x - x, at.z - z) < POST_REACH && at.y < top + POST_REACH;
+}
 
 /** `code`'s thing at `at` as the end of a rope. */
 function thingEnd(code: number, at: [number, number, number]): RopeEnd {
@@ -242,6 +252,25 @@ export class TetherDirector {
   /** The tether is on offer (a scene is running and nothing holds it). */
   private ready(): boolean {
     return this.host.offered();
+  }
+
+  /** The post at (x, z), `top` its head's height (m, world), broke: every cable and held first end hooked to it as a fixed point is let go, not left hanging in the air. */
+  postBroke(x: number, z: number, top: number): void {
+    const { tethers } = this.host;
+    for (let slot = 0; slot < MAX_TETHERS; slot++) {
+      if (!tethers.isAlive(slot)) continue;
+      for (let end = 0; end < 2; end++) {
+        if (tethers.endCar(slot, end) !== WORLD || !tethers.anchor(slot, end, NO_CARS, _point)) continue;
+        if (!onPost(_point, x, z, top)) continue;
+        this.untie(slot);
+        tethers.release(slot);
+        break;
+      }
+    }
+    for (let actor = 0; actor < MAX_CARS; actor++) {
+      const hold = this.holds[actor]!;
+      if (hold.held && hold.car === WORLD && hold.thing === 0 && onPost(hold.world, x, z, top)) hold.held = false;
+    }
   }
 
   dispose(): void {

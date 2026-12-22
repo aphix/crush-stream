@@ -229,6 +229,8 @@ export class TrackArt {
     this.props = this.tumble(placed, mats);
     this.streetNames = StreetNameBlades.of(placed);
     if (this.streetNames !== null) this.add(this.streetNames.mesh, { kind: "prop", prefab: PREFAB.streetSign }, false);
+    const names = this.streetNames;
+    if (names !== null) this.props.followers.push((index, by) => names.move(index, by));
     this.sceneryPlaced = drawn;
     this.scenery = this.tumble(drawn, mats);
     this.foliage = new FoliagePoof(drawn, this.scenery, mats.plain);

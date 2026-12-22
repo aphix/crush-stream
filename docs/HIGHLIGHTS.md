@@ -29,7 +29,7 @@ plays one clip alone with no HUD; **Save** keeps it in this browser.
 (`INPUT_BYTES`, 4 per car), the step's dt and the schedule the world ran it on (`World.shape`: slice count and SAT passes)
 into a typed-array ring of `RING` (5120) steps, at least 17 s at a race's
 240–300 steps/s. Every `KEY_EVERY` (1 s) it encodes a keyframe: the netplay snapshot of every car (`writeSnapshot`,
-with each wreck's deform and parts), the course's knocked props (a bit each), then per car its flight block
+with each wreck's deform and parts), the course's knocked props (a bit each) and the posts that lean (`net/course-key.ts`: at most 64, 14 bytes each, nothing when none does), then per car its flight block
 (`DeformableCar.flight`: `FLIGHT` (104) doubles, the whole spin, the takeoff spin, pitch, yaw, roll, velocity and position,
 the squeeze clocks, the drift state, a wreck's rest timer and sleep spot (`restS`: at `WRECK_REST_S` the restored wreck sleeps again, stirred about the spot it fell asleep at, `sleepX`, `sleepZ`), the handbrake and boost ramps (`drive.ebrakeK`, `drive.boostK`), the weight borne on the car by riders stepped after it (`CarSurfaces.borneState`) and what its
 wheels touch (`DeformableCar.contact`); a wreck on its masses touches what its hubs' last slice left, read again, `readContact`), the course's memory of it (`MEMORY` doubles: where
@@ -202,7 +202,8 @@ crash it recorded. What it takes, each found by the replay straying from the liv
   (`CarCage.writeState`: 388 doubles, the fit reads exactly those floats), each cluster's skin fit (`skinRprev`, `skinRotQ`) and the
   cage and baked flags, through `DeformableCar.solverState`. A wreck's solver state is 2619 doubles (21 KB) per keyframe, 598 of them these.
 - **The course's memory** (9, 23). Each keyframe carries per car its wall contact history and road projection hint, and the
-  race's knocked props (`RaceField.remember`, `knockTo`): a replay starts from the course the live race had.
+  race's knocked props and leaning posts (`RaceField.remember`, `knockTo`, `leanTo`): a replay starts from the course the live race had. From there its own cars lean and
+  break the posts they meet; a post a car the clip leaves out leans during the clip stands as it did at the start (one it breaks is listed below).
 - **Props knocked by cars the clip leaves out**. A knocked prop is gone for every car, so a clip car that reaches its place
   finds nothing there in the record. `CrashRecorder.knock` keeps each knock with its step and car; a clip lists those of its
   steps by cars it does not carry (`HighlightClip.knocks`: step u32, prop u16, after the ejections) and the replay knocks the
@@ -250,8 +251,8 @@ crash it recorded. What it takes, each found by the replay straying from the liv
   alike. Part tearing runs in the fixed step (`Car.stepBreakage`), never per rendered frame, so a replay drawn at another
   rate than the live sim ran does not diverge (`vehicle/render-cadence.test.ts`).
 
-What is left: a car whose parts were disturbed but which is not a wreck (a door a sideswipe left ajar) starts the clip with
-closed doors (its net state rides no wreck section); and the engine-to-engine caveat of netplay, below.
+A car whose parts, panes or lamps were disturbed but which is not a wreck (a door a sideswipe left ajar) carries its section too
+(`carriesWreck`), without solver state. What is left: the engine-to-engine caveat of netplay, below.
 
 **Cost.** `ClipSim` on the race head-on clip (4 cars, 1728 steps): 82.3 us a step. A clip is smaller than before, as it
 holds one full keyframe and not three to fifteen: a start-of-race pile-up of 16 cars was 851 KB (1 wreck-filled keyframe per

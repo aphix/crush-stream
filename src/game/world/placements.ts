@@ -8,6 +8,7 @@ import { SCENERY_ASSETS } from "./scenery-assets/index.ts";
 import { assetScale } from "./scenery-assets/pick.ts";
 import { placeScenery } from "./scenery.ts";
 import { KNOCK, PROP, Surface, WALL } from "./surfaces.ts";
+import { PostField, postOf, type PostStrength } from "./posts.ts";
 import { streetTrunk } from "./openworld/openworld-trunks.ts";
 import { blankPoint, blankProjection, blankSegment, pointOn, projectPath, segmentAt, type Projection, type Track, type TrackPath } from "./track.ts";
 
@@ -54,6 +55,8 @@ export type PropCollider = {
   hardness?: number;
   /** A knock prop's knock speed (m/s, `PrefabSpec.knockSpeed`): a car closing at or under it meets the prop as a solid. */
   knockSpeed?: number;
+  /** What holds a post (`postOf`); absent: the prop is no post. */
+  post?: PostStrength;
 };
 
 /** Scatter points closer than this (m) beyond a corridor's wall line, plus the prop's radius, are rejected. */
@@ -391,6 +394,16 @@ function ellipseCircles(semiX: number, semiZ: number): number[] {
   return out;
 }
 
+/** How far (m) the point (x, z) lies outside collider `c` (0 on or inside it). */
+export function colliderGap(c: PropCollider, x: number, z: number): number {
+  const dx = x - c.x;
+  const dz = z - c.z;
+  if (c.kind === "circle") return Math.max(0, hypot2(dx, dz) - c.r);
+  const lx = dx * detCos(c.yaw) - dz * detSin(c.yaw);
+  const lz = dx * detSin(c.yaw) + dz * detCos(c.yaw);
+  return hypot2(Math.max(0, Math.abs(lx) - c.hx), Math.max(0, Math.abs(lz) - c.hz));
+}
+
 /**
  * Colliders of the solid / knock placements, scaled by each placement's sx / sy / sz: one per piece of the prefab's `collider`
  * union, all with the placement's `index` (a knock prop is knocked as one), each piece's offset turned by the placement's yaw
@@ -401,6 +414,7 @@ export function propColliders(placed: readonly Placed[]): PropCollider[] {
   for (const [index, p] of placed.entries()) {
     const spec = PREFABS[p.prefab];
     if (spec.body === "none") continue;
+    const post = postOf(p.prefab, p.style);
     const cos = detCos(p.yaw);
     const sin = detSin(p.yaw);
     for (const c of streetTrunk(p.style, p.sx) ?? spec.collider) {
@@ -446,12 +460,13 @@ export function propColliders(placed: readonly Placed[]): PropCollider[] {
         r: c.kind === "circle" ? hx : Math.sqrt(hx * hx + hz * hz),
         hx,
         hz,
-        mass: spec.mass * p.sx * p.sy * p.sz,
+        mass: post === undefined ? spec.mass * p.sx * p.sy * p.sz : post.massKg,
         base: p.y + (c.y0 ?? 0) * p.sy,
         top: p.y + (c.y1 ?? spec.size[1]) * p.sy,
         ends: 3,
         hardness: spec.hardness,
         knockSpeed: spec.knockSpeed,
+        post,
       });
     }
   }
@@ -473,7 +488,18 @@ function addCollider(solids: Surface, c: PropCollider, role: number, moves = fal
 export function solidsOf(walls: readonly PropCollider[], props: readonly PropCollider[]): Surface {
   const solids = new Surface();
   for (const c of walls) addCollider(solids, c, WALL);
-  for (const c of props) addCollider(solids, c, c.body === "knock" ? KNOCK : PROP);
+  const posts: ConstructorParameters<typeof PostField>[0][number][] = [];
+  for (const c of props) {
+    const prism = addCollider(solids, c, c.body === "knock" ? KNOCK : PROP);
+    if (c.post === undefined) continue;
+    const last = posts.at(-1);
+    if (last?.prop === c.index) {
+      last.prisms++;
+      last.foot = Math.min(last.foot, c.base);
+      last.top = Math.max(last.top, c.top);
+    } else posts.push({ prop: c.index, strength: c.post, firstPrism: prism, prisms: 1, foot: c.base, top: c.top });
+  }
+  if (posts.length > 0) solids.posts = new PostField(posts);
   solids.seal();
   return solids;
 }

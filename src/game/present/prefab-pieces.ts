@@ -40,7 +40,8 @@ export type Skin = FacadeSkin | AssetFamily | StreetTreeSkin | typeof PARK_LAMP 
 export type DrawnPose = { yaw: number; scale: number };
 
 /** One drawable part of a prefab: its geometry, its material, whether the material is shared with the track art, and whether it casts a shadow (default: yes; ground cover and flat paving do not). */
-export type PrefabPart = { geometry: THREE.BufferGeometry; material: THREE.Material; shared: boolean; shadow?: boolean };
+/** A prefab's part. `light`: what it is of a lamp, its glowing `head`, or its `pool` of light on the ground, which stays there while the post leans; both go out when the post breaks. */
+export type PrefabPart = { geometry: THREE.BufferGeometry; material: THREE.Material; shared: boolean; shadow?: boolean; light?: "head" | "pool" };
 
 /** Which layer of a layered texture a piece reads (negative: the roof covering, picked per building), how much of its normal map it keeps (1: all), and whether its uv is laid in the instance's own metres (1) or the block's (0, default). */
 export type SurfaceRegion = readonly [layer: number, relief: number, metres: number];

@@ -4,7 +4,7 @@ import { CLASS_LIFT } from "./constants.ts";
 import type { CarFrame } from "./car-rig.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
 import { C_H, HIT_SIZE, staticTop } from "../world/surfaces.ts";
-import { LoadTransfer } from "./car-load.ts";
+import { LOAD_STATE, LoadTransfer } from "./car-load.ts";
 import { detSin, detCos, detAtan } from "../kernel/physics-core.js";
 import { GRAVITY } from "../kernel/constants.ts";
 
@@ -62,6 +62,8 @@ function archStop(cls: VehicleClassId): number {
   return Math.min(droop(cls), ARCH_ROOM[cls]);
 }
 
+/** Numbers in a `Suspension.state` block. */
+export const RIDE_STATE = 11 + LOAD_STATE;
 /** Off the ground a seated wheel eases back onto its hub at this rate (1/s). */
 const UNSEAT = 15;
 /** A wreck's body eases onto its empty corners at this rate (1/s): 99 % in 1.2 s. */
@@ -156,8 +158,8 @@ export class Suspension {
   private body: THREE.Object3D | null | undefined = undefined;
   /** The drawn body's extra rise (m) over the springs' ride while its underside rests on the ground (`bottomOut`). */
   private rise = 0;
-  /** The class `lift` the body was last posed at (`NaN` before the first pose): the lift fades as the body rolls onto its side, however still its springs are. */
-  private posedLift = NaN;
+  /** The class `lift` the body was last posed at (-1 before the first pose): the lift fades as the body rolls onto its side, however still its springs are. */
+  private posedLift = -1;
   /** The last `step` posed nothing and moved no offset: the ride is at its fixed point (a car may sleep). */
   still = false;
   /** How far (m) a corner could compress on the last ride (`archStop`): an offset this far below zero is the bump stop. */
@@ -180,9 +182,30 @@ export class Suspension {
     o.fill(0);
     this.seat.fill(0);
     this.load.reset();
-    this.posedLift = NaN;
+    this.rise = 0;
+    this.posedLift = -1;
     this.riding = false;
     this.body = undefined;
+  }
+
+  /** The ride one slice leaves for the next, `RIDE_STATE` doubles into `buf` at `o`, or with `write` from it onto the body under `group`: a part tears off where the ride holds it (`detachPart`), so a replay restores it. */
+  state(group: THREE.Object3D, buf: Float64Array, o: number, write: boolean): void {
+    this.load.state(buf, o + 11, write);
+    if (!write) {
+      buf.set(this.offset, o);
+      buf.set(this.seat, o + 4);
+      buf[o + 8] = this.rise;
+      buf[o + 9] = this.riding ? 1 : 0;
+      buf[o + 10] = this.posedLift;
+      return;
+    }
+    this.offset.set(buf.subarray(o, o + 4));
+    this.seat.set(buf.subarray(o + 4, o + 8));
+    this.rise = buf[o + 8]!;
+    this.riding = buf[o + 9] !== 0;
+    this.posedLift = buf[o + 10]!;
+    this.body = group.getObjectByName(CLASS_LIFT) ?? null;
+    if (this.posedLift >= 0) this.pose(this.posedLift);
   }
 
   /**

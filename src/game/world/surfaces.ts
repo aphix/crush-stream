@@ -6,6 +6,7 @@ import { TERRAIN_SPAN } from "./terrain-cells.ts";
 import { SURFACE } from "./constants.ts";
 import { exitFace, F_DEPTH, F_NX, F_NZ, F_SIZE, F_TIME, IN_SIDE, IN_TOP, PR_BASE, PR_COS, PR_ENDS, PR_GU, PR_GW, PR_HARD, PR_HX, PR_HZ, PR_ID, PR_KNOCK_V, PR_MASS, PR_R, PR_SIN, PR_TOP, PR_VX, PR_VZ, PR_WALL, PR_X, PR_YAW, PR_Z, topAt } from "./prism.ts"
 import { G, GQ, gqEnter, gqLeave } from "./ground-clock.ts";
+import type { PostField } from "./posts.ts";
 import { PLATFORM_TYRE } from "../kernel/rig-spec.ts";
 import { nonFinite } from "../kernel/scalar.ts";
 
@@ -328,6 +329,8 @@ export class Surface {
   rasterNx = 0;
   rasterNz = 0;
   rasterBuilt = false;
+  /** The raster was built with a broken post left out of it: built again once the posts stand. */
+  rasterShort = false;
   /** Patches whose box or drop changed after the raster was built (a slab top riding its car): read one by one, never rastered. */
   readonly moving: number[] = [];
   /** The patches changed since the last step's end (`Q_STIR`, `calm`), `nDyn` of them valid, in the order they first changed (`stirNear` reads only these). */
@@ -335,6 +338,8 @@ export class Surface {
   nDyn = 0;
   /** Static triangle-mesh solids the scene has that are not height fields (the corkscrew's channel walls): world-space vertices and indices. */
   readonly meshes: { vertices: Float32Array; indices: Uint32Array }[] = [];
+  /** The posts among the solids (`solidsOf`), null where a scene has none. */
+  posts: PostField | null = null;
   /** `prismsNear`'s answer: the patch indices, `count` of them valid. Rewritten by every call. */
   nearList = new Int32Array(64);
   /** Footprint queries made (`prismsNear` by `propContact`), the prisms they returned and the ones a car's footprint touched: counts the bench reads the difference of, free of timer noise. */
@@ -381,6 +386,21 @@ export class Surface {
     this.sealed = false;
     this.rasterBuilt = false;
     return i;
+  }
+
+  /** Post `slot` is broken off its spot: its prisms take the knocked prop's role, which every query passes over; `standing`: they are solid again. */
+  fellPost(slot: number, standing = false): void {
+    const posts = this.posts!;
+    const first = posts.firstPrism[slot]!;
+    for (let k = first; k < first + posts.prisms[slot]!; k++) this.p[k * P_STRIDE + PR_WALL] = standing ? PROP : KNOCK;
+  }
+
+  /** Every post whole, upright and solid on its spot again. */
+  standPosts(): void {
+    if (this.posts === null) return;
+    this.posts.stand();
+    for (let slot = 0; slot < this.posts.count; slot++) this.fellPost(slot, true);
+    if (this.rasterShort) this.rasterBuilt = false;
   }
 
   /** Whether a body that collides by shape (the ragdoll's world) meets patch `i`; false: it answers height queries only. */
@@ -1795,6 +1815,11 @@ function answer(q: Float64Array, out: Float64Array): void {
   out[C_AUX] = 1;
 }
 
+/** Whether the last point query's answer `out` is a side of one of `s`'s own patches. `C_ARG` numbers the patch in the surface that answered, and the static ground, the armed solids and the car tops all answer one query. */
+export function sideOf(s: Surface, out: Float64Array): boolean {
+  return out[C_H] === NONE && live.side === s;
+}
+
 /** The plan velocity (m/s: x into `v[0]`, z into `v[1]`) of the patch that gave the last point query's answer `out`: a moving prism's (`movePrism`: a press plate, the slab), else 0. A car's top or flank moves with its car, which `C_OWNER` names. */
 export function answerPlanVelocity(out: Float64Array, v: Float64Array): void {
   const side = out[C_H] === NONE;
@@ -2123,7 +2148,7 @@ function endsNear(s: Surface, i: number, q: Float64Array, skip: number): boolean
     const len = P[o + D_LEN]!;
     const along = (dx * P[o + D_EX]! + dz * P[o + D_EZ]!) / len;
     const lat = (dx * P[o + D_EZ]! - dz * P[o + D_EX]!) / len;
-    const side = P[o + D_HALF]! + (lat > 0 ? P[o + D_RUNR]! : P[o + D_RUNL]!);
+    const side = P[o + D_HALF]! + (lat > 0 ? P[o + D_RUNL]! : P[o + D_RUNR]!);
     return along < r || along > len - r || Math.abs(Math.abs(lat) - side) < r;
   }
   const rad2 = P[o + P_RAD2]!;
@@ -2487,6 +2512,7 @@ const NO_PATCHES: readonly number[] = [];
 function buildRaster(s: Surface): void {
   if (!s.sealed) s.seal();
   s.rasterBuilt = true;
+  s.rasterShort = s.posts !== null && s.posts.firstPrism.some((k) => s.p[k * P_STRIDE + PR_WALL] === KNOCK);
   s.raster = EMPTY64;
   s.rasterNx = 0;
   s.rasterNz = 0;

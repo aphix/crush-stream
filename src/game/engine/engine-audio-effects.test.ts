@@ -431,6 +431,7 @@ describe("given a bare hub scraping the ground", () => {
     const { sink, wheels, frame } = setup();
     wheels.surface[2] = SURFACE_IDS.indexOf("gravel");
     wheels.px[2] = 8;
+    wheels.py[2] = 5.5;
     wheels.pz[2] = -3;
     wheels.vx[2] = 3;
     wheels.vz[2] = 4;
@@ -440,7 +441,7 @@ describe("given a bare hub scraping the ground", () => {
     frame();
     frame();
     expect(sink.scrapes).toHaveLength(2);
-    expect(sink.scrapes[0]).toMatchObject({ speed: 5, a: "steel", b: "gravel", x: 8, z: -3 });
+    expect(sink.scrapes[0]).toMatchObject({ speed: 5, a: "steel", b: "gravel", x: 8, y: 5.5, z: -3 });
     expect(sink.scrapes[0]!.id, "one id a slot").toBe(sink.scrapes[1]!.id);
   });
 

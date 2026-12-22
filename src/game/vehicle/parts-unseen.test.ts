@@ -93,6 +93,29 @@ describe("given a wreck whose door moved while no camera saw it and whose mirror
   });
 });
 
+/** How high (m) the origin of the car lying on its left side stands: its left mirror is in the ground, folded or not. */
+const LYING_M = 0.7;
+const FOLDED_RAD = 1;
+
+describe("given a car lying on its left side, its left mirror in the ground and folded since the mirror was last drawn", () => {
+  it("when the mirror is torn off, then it starts where that of a car whose folded mirror was drawn starts, to the bit", () => {
+    const start = (drawn: boolean): number[] => {
+      const car = makeCar("shape");
+      car.group.position.y = LYING_M;
+      car.group.rotation.z = Math.PI / 2;
+      car.group.updateMatrixWorld(true);
+      const mirror = car["mirrorParts"][0]!;
+      const { x, y, z } = mirror.object.quaternion;
+      if (drawn) car.setMirrorFold(-1, FOLDED_RAD);
+      else mirror.swing!.mirrorFold = FOLDED_RAD;
+      expect(mirror.object.quaternion.x === x && mirror.object.quaternion.y === y && mirror.object.quaternion.z === z, "the mirror stands as before the fold").toBe(!drawn);
+      car.breakMirror(-1, new THREE.Vector3());
+      return [...mirror.object.position.toArray(), ...mirror.object.quaternion.toArray()];
+    };
+    assertSameNumbers(start(false), start(true), "the torn mirror's start");
+  });
+});
+
 describe("given a wreck whose door moved while no camera saw it", () => {
   it("when the door pane's centre is read, as the ejection places a thrown driver from it, then it is where the seen car has it", () => {
     for (const pane of ["doorL", "doorR"] as const) {

@@ -587,10 +587,11 @@ function lamp(plain: THREE.Material, acorn = false, onSlab = acorn): PrefabPart[
     if (!(o instanceof THREE.Mesh)) return;
     const m = o.material as THREE.MeshStandardMaterial;
     const geo = (o.geometry as THREE.BufferGeometry).clone().applyMatrix4(o.matrixWorld).applyMatrix4(fit);
-    if (onSlab && o.name === LAMP_POOL) shared.push({ geometry: slabPool(geo), material: m, shared: true });
+    if (onSlab && o.name === LAMP_POOL) shared.push({ geometry: slabPool(geo), material: m, shared: true, light: "pool" });
     // A race lamp stands among roads on every side (a figure-8's crossing, a city's cross streets): its whole pool keeps the height it always had, over the ribbons' depth proxy.
-    else if (!acorn && o.name === LAMP_POOL) shared.push({ geometry: geo.translate(0, COURSE_POOL_HEIGHT * k - geo.getAttribute("position").getY(0), 0), material: m, shared: true });
-    else if (o.name === LAMP_POOL || m.emissive?.getHex()) shared.push({ geometry: geo, material: m, shared: true });
+    else if (!acorn && o.name === LAMP_POOL) shared.push({ geometry: geo.translate(0, COURSE_POOL_HEIGHT * k - geo.getAttribute("position").getY(0), 0), material: m, shared: true, light: "pool" });
+    else if (o.name === LAMP_POOL) shared.push({ geometry: geo, material: m, shared: true, light: "pool" });
+    else if (m.emissive?.getHex()) shared.push({ geometry: geo, material: m, shared: true, light: "head" });
     else pole.push([geo, m.color.getHex(), MAT.LAMP_POLE]);
   });
   disposeGroup(

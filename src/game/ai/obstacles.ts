@@ -26,12 +26,18 @@ export class Obstacles {
   private readonly hz: Float64Array;
   private readonly circle: Uint8Array;
 
-  constructor(colliders: readonly PropCollider[]) {
+  private readonly index: Int32Array;
+  /** Per placement: 1 for a prop off its spot (`RaceField.knocked`, the live array): a broken post is in nobody's way. */
+  private readonly gone: Uint8Array;
+
+  constructor(colliders: readonly PropCollider[], gone: Uint8Array = new Uint8Array(0)) {
+    this.gone = gone;
     const all = colliders.filter((c) => c.body === "solid");
     // A prop's foot is the lowest base among its pieces (they share an index).
     const foot = new Map<number, number>();
     for (const c of all) foot.set(c.index, Math.min(foot.get(c.index) ?? Infinity, c.base));
     const solid = all.filter((c) => c.base - foot.get(c.index)! < CLEARANCE);
+    this.index = Int32Array.from(solid, (c) => c.index);
     this.x = Float64Array.from(solid, (c) => c.x);
     this.z = Float64Array.from(solid, (c) => c.z);
     this.cos = Float64Array.from(solid, (c) => detCos(c.yaw));
@@ -59,13 +65,13 @@ export class Obstacles {
       const ex = x - this.x[i]!;
       const ez = z - this.z[i]!;
       if (this.circle[i]) {
-        if (ex * ex + ez * ez < this.hx[i]! * this.hx[i]!) return true;
+        if (ex * ex + ez * ez < this.hx[i]! * this.hx[i]! && this.gone[this.index[i]!] !== 1) return true;
         continue;
       }
       // The prop's frame: local x = (cos, −sin), local z = (sin, cos).
       const lx = ex * this.cos[i]! - ez * this.sin[i]!;
       const lz = ex * this.sin[i]! + ez * this.cos[i]!;
-      if (Math.abs(lx) < this.hx[i]! && Math.abs(lz) < this.hz[i]!) return true;
+      if (Math.abs(lx) < this.hx[i]! && Math.abs(lz) < this.hz[i]! && this.gone[this.index[i]!] !== 1) return true;
     }
     return false;
   }

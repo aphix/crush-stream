@@ -31,3 +31,15 @@ describe("given the way out from a target for a 60 m run-up (Obstacles.way)", ()
     expect(apart(way, EAST), `way ${((way * 180) / Math.PI).toFixed(0)} deg vs east`).toBeLessThanOrEqual(STEP + 1e-9);
   });
 });
+
+describe("given a lamp post in the way and the course's marks of what is off its spot", () => {
+  it("when it breaks, then the way through its spot is clear; when it stands again, then it is not", () => {
+    const gone = new Uint8Array(1);
+    const obstacles = new Obstacles([{ ...box(0, 0, 10, 0.12, 0.12), prefab: "lamp", kind: "circle", top: 5 }], gone);
+    expect(obstacles.blocked(0, 10), "standing").toBe(true);
+    gone[0] = 1;
+    expect(obstacles.blocked(0, 10), "broken").toBe(false);
+    gone[0] = 0;
+    expect(obstacles.blocked(0, 10), "standing again").toBe(true);
+  });
+});
