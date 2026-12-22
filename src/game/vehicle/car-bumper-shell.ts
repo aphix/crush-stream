@@ -1,3 +1,4 @@
+import { detCos } from "../kernel/physics-core.js";
 import * as THREE from "three";
 import { BUMPER_COVERS } from "./bumper-covers.ts";
 import { splitCreases } from "./car-crease.ts";
@@ -7,42 +8,58 @@ import type { BodyStyle } from "./car-variants.ts";
 /** The baked points' unit (m): `scripts/bake-bumper-covers.mjs` writes tenths of a millimetre. */
 const BAKED_UNIT = 1e-4;
 
-/** Rows `first` to `last` of the cover's rings within `rings` of the middle, both sides, in the bumper's own space. The rim's returns (the first and last rows, the ring past each end) keep vertices of their own: the cover folds there, and a shared vertex would shade the fold smooth. */
+/** Two sides of a quad cut on the diagonal its half was fitted with: the left half's is mirrored. */
+const cutQuad = (right: boolean, a: number, below: number, b: number, belowB: number): readonly number[] => (right ? [a, below, b, b, below, belowB] : [a, below, belowB, a, belowB, b]);
+
+/** The cover's points in the car's frame, ring by ring from its left end to its right, and its outer faces (the rim's returns left out), wound to face out. */
+export function shellGrid(front: boolean, style: BodyStyle): { places: Float64Array; faces: Int32Array } {
+  const { rows, points } = BUMPER_COVERS[style.id][front ? "front" : "rear"];
+  const rings = points.length / 3 / rows - 1;
+  const s = front ? 1 : -1;
+  const places = new Float64Array((2 * rings + 1) * rows * 3);
+  for (let ring = 0; ring <= 2 * rings; ring++) {
+    for (let row = 0; row < rows; row++) {
+      const [at, to] = [(Math.abs(ring - rings) * rows + row) * 3, (ring * rows + row) * 3];
+      places[to] = Math.sign(ring - rings) * points[at]! * BAKED_UNIT;
+      places[to + 1] = points[at + 1]! * BAKED_UNIT;
+      places[to + 2] = s * points[at + 2]! * BAKED_UNIT;
+    }
+  }
+  const faces: number[] = [];
+  for (let ring = 1; ring < 2 * rings - 1; ring++) {
+    for (let row = 1; row + 2 < rows; row++) {
+      const [a, b] = [ring * rows + row, (ring + 1) * rows + row];
+      const cut = cutQuad(ring >= rings, a, a + 1, b, b + 1);
+      // Left to right and top to bottom, a front cover's quads run clockwise seen from outside, a rear one's counter-clockwise.
+      for (let k = 0; k < 6; k += 3) faces.push(cut[k]!, cut[k + (front ? 1 : 2)]!, cut[k + (front ? 2 : 1)]!);
+    }
+  }
+  return { places, faces: Int32Array.from(faces) };
+}
+
+/** Rows `first` to `last` of the cover's rings within `rings` of the middle, both sides, in the bumper's own space. */
 function sheet(front: boolean, style: BodyStyle, first: number, last: number, rings: number): THREE.BufferGeometry {
-  const end = front ? "front" : "rear";
-  const { rows, points } = BUMPER_COVERS[style.id][end];
-  const { seat } = style.bumpers[end];
+  const { rows, points } = BUMPER_COVERS[style.id][front ? "front" : "rear"];
+  const { seat } = style.bumpers[front ? "front" : "rear"];
   const s = front ? 1 : -1;
   const count = last - first + 1;
-  // An inlay's sheet has no rim: it lies on the face as one piece.
-  const whole = rings === points.length / 3 / rows - 1;
   const position: number[] = [];
   const uv: number[] = [];
   const index: number[] = [];
-  const made = new Map<number, number>();
-  const vertex = (part: number, ring: number, row: number): number => {
-    const key = (part * (2 * rings + 1) + ring) * count + row;
-    const known = made.get(key);
-    if (known !== undefined) return known;
-    const at = (Math.abs(ring - rings) * rows + first + row) * 3;
-    position.push(Math.sign(ring - rings) * points[at]! * BAKED_UNIT, points[at + 1]! * BAKED_UNIT - seat.y, s * (points[at + 2]! * BAKED_UNIT - seat.z));
-    uv.push(ring / (2 * rings), row / (count - 1));
-    made.set(key, made.size);
-    return made.size - 1;
-  };
-  const partOf = (ring: number, row: number): number => {
-    if (!whole) return 0;
-    if (ring === 0) return 1;
-    if (ring === 2 * rings - 1) return 2;
-    return row === 0 ? 3 : row === count - 2 ? 4 : 0;
-  };
+  for (let ring = -rings; ring <= rings; ring++) {
+    for (let row = first; row <= last; row++) {
+      const at = (Math.abs(ring) * rows + row) * 3;
+      position.push(Math.sign(ring) * points[at]! * BAKED_UNIT, points[at + 1]! * BAKED_UNIT - seat.y, s * (points[at + 2]! * BAKED_UNIT - seat.z));
+      uv.push((ring + rings) / (2 * rings), (row - first) / (count - 1));
+    }
+  }
+  const same = (a: number, b: number): boolean => [0, 1, 2].every((k) => position[a * 3 + k] === position[b * 3 + k]);
   for (let ring = 0; ring < 2 * rings; ring++) {
     for (let row = 0; row + 1 < count; row++) {
-      const part = partOf(ring, row);
-      const [a, below, b, belowB] = [vertex(part, ring, row), vertex(part, ring, row + 1), vertex(part, ring + 1, row), vertex(part, ring + 1, row + 1)];
-      // The left half's quads are cut on the mirrored diagonal: the fit cleared the skin with the right half's.
-      if (ring >= rings) index.push(a, below, b, b, below, belowB);
-      else index.push(a, below, belowB, a, belowB, b);
+      const [a, b] = [ring * count + row, (ring + 1) * count + row];
+      const cut = cutQuad(ring >= rings, a, a + 1, b, b + 1);
+      // Two rows of a rim's return meet at its end: a triangle there has no area.
+      for (let k = 0; k < 6; k += 3) if (!same(cut[k]!, cut[k + 1]!) && !same(cut[k + 1]!, cut[k + 2]!) && !same(cut[k + 2]!, cut[k]!)) index.push(cut[k]!, cut[k + 1]!, cut[k + 2]!);
     }
   }
   const geo = new THREE.BufferGeometry();
@@ -53,10 +70,40 @@ function sheet(front: boolean, style: BodyStyle, first: number, last: number, ri
   return geo;
 }
 
+/** `geo` with every fold over the bumper's crease that still shares its vertices (`splitCreases` leaves one shared where softer faces join its two sides round a corner) given vertices of its own on one side. */
+function apartFolds(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  const [position, uv] = [Array.from(geo.getAttribute("position").array), Array.from(geo.getAttribute("uv").array)];
+  const index = Array.from(geo.getIndex()!.array);
+  const corner = (k: number): THREE.Vector3 => new THREE.Vector3().fromArray(position, index[k]! * 3);
+  const normals = Array.from({ length: index.length / 3 }, (_, t) => new THREE.Triangle(corner(t * 3), corner(t * 3 + 1), corner(t * 3 + 2)).getNormal(new THREE.Vector3()));
+  const sharp = detCos(THREE.MathUtils.degToRad(CREASE_DEGREES.bumper));
+  const edges = new Map<string, number>();
+  for (let t = 0; t < normals.length; t++) {
+    const own = [index[t * 3]!, index[t * 3 + 1]!, index[t * 3 + 2]!];
+    const shares = own.some((v, k) => {
+      const key = [v, own[(k + 1) % 3]!].sort((a, b) => a - b).join();
+      const other = edges.get(key);
+      if (other === undefined) edges.set(key, t);
+      return other !== undefined && normals[t]!.dot(normals[other]!) <= sharp;
+    });
+    if (!shares) continue;
+    for (let k = 0; k < 3; k++) {
+      index[t * 3 + k] = position.length / 3;
+      position.push(...position.slice(own[k]! * 3, own[k]! * 3 + 3));
+      uv.push(...uv.slice(own[k]! * 2, own[k]! * 2 + 2));
+    }
+  }
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(index);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 /** The bumper as drawn, in its own space: one cover outside the skin from end to end, its rim returned through the skin. The contact cage reads `makeBumperGeometry`. */
 export function makeBumperShell(front: boolean, style: BodyStyle): THREE.BufferGeometry {
   const { rows, points } = BUMPER_COVERS[style.id][front ? "front" : "rear"];
-  return splitCreases(sheet(front, style, 0, rows - 1, points.length / 3 / rows - 1), CREASE_DEGREES.bumper);
+  return apartFolds(splitCreases(sheet(front, style, 0, rows - 1, points.length / 3 / rows - 1), CREASE_DEGREES.bumper));
 }
 
 /** The cover's own rows [first, last] again, `proud` (m) out along its normals: a band inlay, stopping at the last ring whose face stands within |x| `reach`. */
