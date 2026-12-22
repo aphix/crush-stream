@@ -128,7 +128,7 @@ describe("given every cat and dog of the city resting at the bodega's door", () 
       for (const second of animals.slice(at + 1)) {
         let gap = Infinity;
         for (const [ax, az] of bodyOf(first)) for (const [bx, bz] of bodyOf(second)) gap = Math.min(gap, Math.hypot(ax - bx, az - bz));
-        if (gap < shapeOf(first).bodyHalfWidth + shapeOf(second).bodyHalfWidth) touching.push(`${first} and ${second}, ${gap.toFixed(2)} m between their spines`);
+        if (!(gap >= shapeOf(first).bodyHalfWidth + shapeOf(second).bodyHalfWidth)) touching.push(`${first} and ${second}, ${gap.toFixed(2)} m between their spines`);
       }
     }
     expect(touching.join("; "), "animals lying in each other").toBe("");

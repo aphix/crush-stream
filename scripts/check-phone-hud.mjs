@@ -71,6 +71,20 @@ const refuseOut = async (page) => {
   await settle(page, 300);
 };
 
+/** Out of the car in the open world with a cup in his hand, so Act is drawn wherever he stands ("Drop the cup"). */
+const walkOpenWorld = async (page) => {
+  await page.locator("[data-touch-control=onfoot]").tap();
+  await settle(page, 2500);
+  await evaluate(page, () => window.__crush.onFoot.interact.coffee.take());
+  await settle(page, 500);
+};
+/** The same, and somebody has just said a long line to him. */
+const hearSomebody = async (page) => {
+  await walkOpenWorld(page);
+  await evaluate(page, () => Object.assign(window.__crush.onFoot.interact.talk, { said: { name: "Bartholomew", line: "Did you see that? I'm getting out of here." }, saidLeft: 60 }));
+  await settle(page, 500);
+};
+
 /**
  * Screens: `driving` screens must keep the road clear and hold the driving controls; `sheet` screens are menus and only get the
  * target, overlap and clip checks. `setup` runs after load.
@@ -101,6 +115,11 @@ const SCREENS = {
   // Nothing is watched (the whole field in view), one car in the scene, a derby field of fourteen: no Prev / Next, and no room kept for them.
   "fleet-whole": { hash: "", absent: ["prev", "next"], expect: [] },
   "garage-alone": { hash: "scene=garage", absent: ["prev", "next"], expect: [] },
+  // On foot in the open world: Run in the bottom row, Fire, Weapon and In over it, Act beside Fire.
+  "openworld-onfoot": { hash: "scene=openworld&seed=beef", driving: true, setup: walkOpenWorld, expect: ["steer", "run", "act", "fire", "weapon", "onfoot"], absent: ["boost", "handbrake"], onFoot: true },
+  // Somebody's words stand 3.5 s: over no control, in the Disc's layout and beside the pedal strip. They are read, so the road under them is not counted.
+  "openworld-said": { hash: "scene=openworld&seed=beef", setup: hearSomebody, onFoot: true, said: true },
+  "openworld-said-pedals": { hash: "scene=openworld&seed=beef", scheme: "pedals", setup: hearSomebody, onFoot: true, said: true },
   "race-pause": { hash: "scene=race", sheet: true, setup: async (page) => { await startRace(page); await settle(page, 5000); await page.locator("[data-touch-control=pause]").tap(); await settle(page, 900); } },
   "race-results": { hash: "scene=race", sheet: true, setup: async (page) => { await startRace(page); await settle(page, 5000); await evaluate(page, () => window.__crush.raceCommand({ type: "end" })); await settle(page, 2500); } },
   "race-setup": { hash: "scene=race", sheet: true },
@@ -248,6 +267,7 @@ async function checkScreen(browser, device, name, screen) {
   try {
     if (screen.setup) await screen.setup(page);
     if (screen.onFoot && !/back in/i.test((await page.locator("[data-touch-control=onfoot]").first().getAttribute("aria-label")) ?? "")) fail(context, "the Out tap did not get the player out (the button is not In)");
+    if (screen.said && !((await page.locator("[data-foot-said]").first().textContent()) ?? "").trim()) fail(context, "somebody's words are not on the screen");
     if (screen.refusal && !((await page.locator("[data-onfoot-refusal]").first().textContent()) ?? "").trim()) fail(context, "a refused Out tap shows no reason on the touch HUD");
     const probe = await evaluate(page, PROBE, [GRID_CELL, ROAD_ZONE]);
     if (OUT) await page.screenshot({ path: join(OUT, `${name}.${device.id}.png`), scale: "css" });

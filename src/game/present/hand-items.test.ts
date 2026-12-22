@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
+import { FRAME_HZ } from "../kernel/constants.ts";
 import { activeGround } from "../world/ground.ts";
 import { Cups } from "./hand-items.ts";
 
-const FRAME = 1 / 60;
+const FRAME = 1 / FRAME_HZ;
 const HAND = new THREE.Vector3(3, 1.1, -2);
 
 /** Where dropped cup `slot` is drawn and how upright it stands (1 upright, 0 on its side). */

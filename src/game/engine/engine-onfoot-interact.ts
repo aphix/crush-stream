@@ -8,6 +8,7 @@ import { residentFirstName } from "../ai/civilians/civilian-mood.ts";
 import type { FootHud } from "../hud/hud-store.ts";
 import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { ANIMAL_SHAPES, sittingHead } from "../present/animal-figure.ts";
+import { KNEEL_DROP } from "../present/civilian-anim-clips.ts";
 import { HIP_Y } from "../present/civilian-anim-rig.ts";
 import { RUN_SPEED, WALK_SPEED } from "../present/walker-locomotion.ts";
 import { smoothstep, wrapAngle } from "../present/walker-math.ts";
@@ -16,7 +17,7 @@ import { SEAT, streetSeats } from "../world/openworld/street-seats.ts";
 import type { Placed } from "../world/placements.ts";
 import type { OnFootArms, WeaponId } from "./engine-onfoot-arms.ts";
 import { type CarryHost, OnFootCarry, setDownSpot } from "./engine-onfoot-carry.ts";
-import { COUNTER_REACH, OnFootCoffee } from "./engine-onfoot-coffee.ts";
+import { COUNTER_REACH, OnFootCoffee, SAME_FLOOR } from "./engine-onfoot-coffee.ts";
 import type { OnFootSteer } from "./engine-onfoot-steer.ts";
 import { OnFootTalk, type PeopleHere } from "./engine-onfoot-talk.ts";
 import type { FigurePose } from "./openworld-players.ts";
@@ -44,8 +45,6 @@ const KEEP_RAD = 0.3;
 /** A seat is offered this far (m) from the spot in front of it, and to somebody no farther than this (m) behind that spot. Tuned by feel. */
 const SEAT_REACH = 1.4;
 const SEAT_BEHIND = 0.3;
-/** A seat whose top is this far (m) from his chest's height is on another floor. */
-const SAME_FLOOR = 1.2;
 /** A person is spoken to within this far (m) and this wide of his facing (cosine; the one shown keeps the prompt out to `KEPT_ARC`). Tuned by feel. */
 const PERSON_REACH = 1.8;
 const PERSON_ARC = 0.5;
@@ -77,9 +76,8 @@ const PET_S = 2.5;
 const STROKE = 0.07;
 const STROKE_HZ = 1.2;
 const CAT_REFUSES_EVERY = 3;
-/** The `kneel` clip takes this long (s) in and out and lowers him this far (m); he gets up this many times as fast, so he is on his feet in 0.5 s. */
+/** The `kneel` clip takes this long (s) in and out; he gets up this many times as fast, so he is on his feet in 0.5 s. */
 const KNEEL_BLEND_S = 0.7;
-const KNEEL_DROP = 0.4;
 const STRAIGHTEN_RATE = 1.4;
 /** The `buy` clip's length (s), when the cup is in his other hand, and how fast he breaks it off (s). */
 const BUY_S = ACTIVITY_SECONDS.buy;
@@ -184,14 +182,14 @@ export class OnFootInteract {
     return false;
   }
 
-  /** What he carries is stood on the ground before him, or falls where a wall leaves it no room. */
+  /** What he carries is stood on the ground before him, or falls where a wall or something solid leaves it no room. */
   private putDown(): void {
     if (this.carry.lowering) return;
     const { ragdolls } = this.host;
     if (ragdolls.walkerTorso(_torso)) {
       setDownSpot(_torso, ragdolls.walker.facing, _spot);
       const floor = activeGround().heightAt(_spot.x, _spot.z, _torso.y);
-      if (floor !== NO_FLOOR && Math.abs(floor - this.feetY()) < PROP_FLOOR && !this.host.people().wallBetween(_torso.x, _torso.y, _torso.z, _spot.x, _torso.y, _spot.z)) {
+      if (floor !== NO_FLOOR && Math.abs(floor - this.feetY()) < PROP_FLOOR && !this.host.people().wallBetween(_torso.x, _torso.y, _torso.z, _spot.x, _torso.y, _spot.z) && this.carry.hasRoom(_torso, Math.max(floor, this.feetY()))) {
         this.carry.setDown(_spot.x, floor, _spot.z);
         return;
       }
@@ -268,10 +266,17 @@ export class OnFootInteract {
       this.finish();
       return false;
     }
-    if (this.walkAsked(dt) || this.arms.aiming || this.arms.weapon !== this.weapon) this.leave();
+    if (this.walkAsked(dt) || this.arms.aiming || this.arms.weapon !== this.weapon || this.seatGone()) this.leave();
     this.carryOn(dt);
     this.pose.cup = this.coffee.held ? this.coffee.grip() : this.pose.activity === ACTIVITY.buy ? HAND_KEPT : 0;
     return this.busy;
+  }
+
+  /** The bench he sits on, or is on his way to, has been knocked off its spot. */
+  private seatGone(): boolean {
+    if (this.kind !== "seat") return false;
+    const prop = this.seats[this.seat + SEAT.prop]!;
+    return prop >= 0 && this.host.propKnocked(prop);
   }
 
   /** He is not on foot in the open world any more: whatever he was doing is over, and nobody speaks to him. His cup waits for him to get out of his car, but not in another scene. */

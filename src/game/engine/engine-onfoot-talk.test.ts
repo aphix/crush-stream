@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
-import { RESIDENT_INT_STRIDE, SPECIES } from "../ai/civilians/civilian-constants.ts";
+import { EVENT_KIND, EVENT_TRIPLE, RESIDENT_INT_STRIDE, SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import { residentFirstName } from "../ai/civilians/civilian-mood.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
@@ -73,21 +73,30 @@ function standByAnimal(): number {
   throw new Error("no cat or dog at rest could be petted");
 }
 
-/** His car, him at its wheel, is driven at people until it runs one down, and stands where it began again. */
-function runSomebodyDown(): void {
+/** How many have been knocked down so far, by the city's log. */
+function knocks(): number {
+  const log = city().eventLog();
+  let count = 0;
+  for (let at = 0; at < log.length; at += EVENT_TRIPLE) if (log[at] === EVENT_KIND.knock) count++;
+  return count;
+}
+
+/** Car `index` is sent at people until it runs one down, and stands where it began again. */
+function runSomebodyDown(index: number): void {
   const { poses } = city();
-  const car = rig.cars()[0]!;
+  const car = rig.cars()[index]!;
+  const before = knocks();
   const { x, z } = car.group.position;
   for (const civilian of peopleOut()) {
     const yaw = poses.yaw[civilian]!;
     car.spawnFacing(poses.x[civilian]! - 4 * detSin(yaw), poses.z[civilian]! - 4 * detCos(yaw), yaw, 16);
     rig.run(0.6);
-    if (rig.engine["openWorld"].sinceHurt >= 5) continue;
-    rig.place(0, x, z);
+    if (knocks() === before) continue;
+    rig.place(index, x, z);
     rig.run(0.5);
     return;
   }
-  throw new Error("his car hit nobody");
+  throw new Error(`car ${index} hit nobody`);
 }
 
 beforeAll(async () => {
@@ -216,9 +225,22 @@ describe("given him on foot face to face with somebody in the street", () => {
   });
 
   it("when his car has just run somebody down, then the next person he speaks to says so", () => {
-    runSomebodyDown();
+    runSomebodyDown(0);
     standBySomebody();
     rig.press("KeyE");
     expect(["I saw what you did.", "Stay away from me."]).toContain(hud().said?.line);
+  });
+
+  it("when he has taken another car, then somebody it runs down is his doing, and somebody his own empty car rolls into is not", () => {
+    const world = rig.engine["openWorld"];
+    const taken = rig.cars().findIndex((car, index) => index > 0 && car.group.visible && world.canEnter(index));
+    expect(taken, "an empty car in the street").toBeGreaterThan(0);
+    rig.engine["onFoot"]["host"].adopt(taken);
+    rig.sit(taken);
+    world["hurtAt"] = -Infinity;
+    runSomebodyDown(0);
+    expect(world.sinceHurt, "seconds since he hurt somebody, after his empty car did").toBe(Infinity);
+    runSomebodyDown(taken);
+    expect(world.sinceHurt, "seconds since he hurt somebody, after the car he drives did").toBeLessThan(5);
   });
 });

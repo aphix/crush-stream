@@ -16,8 +16,8 @@ type Service = "open" | "shut" | "unattended";
 export const COUNTER_REACH = 1.2;
 const COUNTER_ARC = 0.26;
 const COUNTER_ALONG = 1.2;
-/** A counter whose top is this far (m) from his chest's height is on another floor. */
-const SAME_FLOOR = 1.2;
+/** A counter's or a seat's top this far (m) from his chest's height is on another floor. */
+export const SAME_FLOOR = 1.2;
 /** Somebody this near (m) a clerk's spot is serving: the crowd steps people that far apart. */
 const AT_WORK = 0.5;
 /** A cup is this many sips; one takes these seconds up, at the mouth and down again. Tuned by feel. */

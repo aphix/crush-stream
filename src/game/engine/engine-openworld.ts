@@ -1327,7 +1327,7 @@ export class OpenWorldDirector {
     for (let at = 0; at < strikes.length; at++) {
       const strike = strikes[at]!;
       this.gaze?.noteKnock(strike.x, strike.z);
-      if (strike.car >= 0 && strike.car === this.ports.ownCarIndex()) this.hurtAt = crowd.crowdSeconds;
+      if (strike.car >= 0 && this.ports.cars()[strike.car] === this.ports.ownCar()) this.hurtAt = crowd.crowdSeconds;
       if (crowd.isAnimal(strike.guard)) {
         this.animals?.knocked(strike, crowd.poses.look[strike.guard]!);
         this.law?.noteStrike(strike);

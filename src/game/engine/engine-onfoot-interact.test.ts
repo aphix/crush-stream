@@ -133,6 +133,24 @@ describe("given him on foot in front of a park bench", () => {
 });
 
 describe("given him seated on a park bench", () => {
+  it("when the bench is knocked from under him, then he is on his feet within a second and a half, his own body drawn, and no seat is offered", () => {
+    const bench = standByBench()[SEAT.prop]!;
+    rig.press("KeyE");
+    rig.run(SIT_S);
+    expect(drawnFigure().activity, "control: seated").toBe(ACTIVITY.sit);
+    const knocked = rig.engine["race"]["knocked"];
+    knocked[bench] = 1;
+    try {
+      rig.run(1.5);
+      expect(interact().busy, "still sitting").toBe(false);
+      expect(walkerDrawn(), "his walker drawn").toBe(true);
+      expect(rig.walker().state, "his walker").toBe("stand");
+      expect(act()?.text, "the prompt").not.toBe("Sit");
+    } finally {
+      knocked[bench] = 0;
+    }
+  });
+
   it("when a car runs over him, then he is a ragdoll, drawn, and no seated figure is left", () => {
     const seat = standByBench();
     rig.press("KeyE");

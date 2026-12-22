@@ -50,6 +50,7 @@ describe("given the open world's street, its benches, café sets and the park's 
     for (const row of rows) {
       const x = row[SEAT.walkX]!;
       const z = row[SEAT.walkZ]!;
+      if (!Number.isFinite(x + z)) blocked.push(`a spot at ${x}, ${z}`);
       for (const piece of colliders) {
         if (hypot2(piece.x - x, piece.z - z) > piece.r + BODY_HALF || piece.base > 1.9) continue;
         const dx = x - piece.x;
@@ -57,7 +58,7 @@ describe("given the open world's street, its benches, café sets and the park's 
         const along = Math.abs(dx * detCos(piece.yaw) - dz * detSin(piece.yaw)) - piece.hx;
         const across = Math.abs(dx * detSin(piece.yaw) + dz * detCos(piece.yaw)) - piece.hz;
         const gap = piece.kind === "circle" ? hypot2(dx, dz) - piece.r : hypot2(Math.max(0, along), Math.max(0, across));
-        if (gap < BODY_HALF) blocked.push(`${piece.prefab} ${gap.toFixed(2)} m from the spot at ${x.toFixed(1)}, ${z.toFixed(1)}`);
+        if (!(gap >= BODY_HALF)) blocked.push(`${piece.prefab} ${gap.toFixed(2)} m from the spot at ${x.toFixed(1)}, ${z.toFixed(1)}`);
       }
     }
     expect(blocked.slice(0, 3).join("; "), "spots with no room to stand").toBe("");

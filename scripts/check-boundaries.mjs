@@ -73,7 +73,7 @@ const HOT = {
   "src/game/world/surfaces.ts": ["heightInto", "bil", "cellHeight", "staticTopBox", "topsTopNearBox", "patchTop", "patchTopBox"],
   "src/game/engine/engine-onfoot.ts": ["shoot", "knocked", "dragged", "settle", "aimsAtCentre"],
   "src/game/engine/engine-onfoot-steer.ts": ["faceToward", "walkOver", "wantsToWalk"],
-  "src/game/engine/engine-onfoot-interact.ts": ["hold", "walkAsked", "carryOn", "approach", "stepTo", "turnTo", "sinkTo", "figure", "eyeDrop", "look", "settle", "offer", "offFacing", "buying", "dropCup", "converse", "lookAtSeats", "lookAtPeople", "lookAtProps", "wouldTalk", "atRest", "feetY"],
+  "src/game/engine/engine-onfoot-interact.ts": ["hold", "seatGone", "walkAsked", "carryOn", "approach", "stepTo", "turnTo", "sinkTo", "figure", "eyeDrop", "look", "settle", "offer", "offFacing", "buying", "dropCup", "converse", "lookAtSeats", "lookAtPeople", "lookAtProps", "wouldTalk", "atRest", "feetY"],
   "src/game/engine/engine-onfoot-talk.ts": ["frame"],
   "src/game/engine/engine-onfoot-coffee.ts": ["frame", "grip", "tilt", "raised", "look", "clerkOf"],
   "src/game/engine/engine-onfoot-carry.ts": ["pose", "spot", "drop", "letGo"],

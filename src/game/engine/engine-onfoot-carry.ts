@@ -25,6 +25,9 @@ const PALM_DOWN = 0.08;
 /** He sets it down upright this far (m) ahead of him, clear of his feet, and this far (m) over the ground, to settle on it. */
 const SET_AHEAD = 0.7;
 const SET_OVER = 0.02;
+/** It has room there when a ball of this radius (m) gets this far (m) ahead of him: to the far side of the wider of the two loads. */
+const ROOM_RADIUS = 0.25;
+const ROOM_AHEAD = SET_AHEAD + 0.05;
 
 const _at = new THREE.Vector3();
 const _other = new THREE.Vector3();
@@ -110,6 +113,15 @@ export class OnFootCarry {
     const { speed } = LOADS.get(this.host.props()[this.index]!.prefab)!;
     const { facing } = this.host.ragdolls.walker;
     this.letGo(speed * detSin(facing), THROW_UP, speed * detCos(facing));
+  }
+
+  /** Whether nothing solid (a car, a post, a tree, a bench) stands in its way to the ground at `floor` m before him at `torso`, at its own height or at his chest's. */
+  hasRoom(torso: THREE.Vector3, floor: number): boolean {
+    const { ragdolls } = this.host;
+    const dirX = detSin(ragdolls.walker.facing);
+    const dirZ = detCos(ragdolls.walker.facing);
+    const middle = floor + ragdolls.propHalfHeight(this.index);
+    return ragdolls.sightClear(torso.x, middle, torso.z, dirX, 0, dirZ, ROOM_AHEAD, ROOM_RADIUS) >= ROOM_AHEAD && ragdolls.sightClear(torso.x, torso.y, torso.z, dirX, 0, dirZ, ROOM_AHEAD, ROOM_RADIUS) >= ROOM_AHEAD;
   }
 
   /** It goes down to stand at (x, z), where the ground is at `floor` m. */
