@@ -52,7 +52,8 @@ const firstInterior = sight.claim(INTERIORS);
 
 /** One frame: the field reads the camera, every person is observed and every car judged. */
 function frame(): void {
-  sight.update(eyes, frames++ / FRAME_HZ, players);
+  sight.now = frames++ / FRAME_HZ;
+  sight.update(eyes, players);
   seenPeople = 0;
   const probe = sight.probe;
   probe.radius = PERSON_M;

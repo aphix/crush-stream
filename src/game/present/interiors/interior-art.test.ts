@@ -76,11 +76,10 @@ function scene(set: InteriorSet, out: number, who: DoorOpeners, players: SightPl
   };
   look(lookAway);
   const sight = new SightField([], SIGHT_ID_CAPACITY);
-  let now = 0;
   const frames = (count: number): void => {
     for (let frame = 0; frame < count; frame++) {
-      now += FRAME;
-      sight.update([camera], now, players);
+      sight.now += FRAME;
+      sight.update([camera], players);
       set.update(eye.x, eye.z, FRAME, sight, who);
     }
   };
