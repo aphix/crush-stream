@@ -733,6 +733,13 @@ export abstract class RaceField {
     this.recorder.knock(i, -1);
   }
 
+  /** Knockable prop `i` is tied to a hook's cable, which pulls it off its spot (the dummies' world draws that): marked as a car's hit marks one, and the guests are told. */
+  hookProp(i: number): void {
+    if (this.knocked[i] === 1) return;
+    this.takeProp(i);
+    this.propsSerial++;
+  }
+
   /** The player's punch from (x, z) along (dirX, dirZ): the nearest standing knockable prop in reach and arc is knocked off its spot as a car's hit marks it, and flung along the blow. */
   punchProp(x: number, z: number, dirX: number, dirZ: number): void {
     let best = -1;

@@ -64,6 +64,7 @@ function tether(guest: boolean, nameHook: (civilian: number, slot: number, x: nu
     personMet,
     standPerson: (civilian) => (stood.push(civilian), civilian),
     holdDoll: () => {},
+    propTied: () => {},
   });
   return { director, camera, stood, sent };
 }

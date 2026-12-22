@@ -495,6 +495,7 @@ export class CrashEngine extends EngineGarage {
       personMet: (ray, reach, out, remote) => this.openWorld.hookMet(ray, reach, out, remote),
       standPerson: (civilian, eyeX, eyeZ, actor) => this.openWorld.hookBody(civilian, eyeX, eyeZ, actor),
       holdDoll: (slot) => this.openWorld.hookPin(slot),
+      propTied: (index) => this.race.hookProp(index),
     });
     this.scene.add(this.tether.art.group);
     this.scene.add(this.remoteCables.art.group);

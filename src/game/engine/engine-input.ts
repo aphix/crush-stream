@@ -815,10 +815,13 @@ export abstract class EngineInput extends EngineRigs {
     this.emitHud();
   }
 
-  /** The HUD's Reset button: what R does in the open world (his car fresh near where he is, the city and its clock running on), the scene from its start everywhere else. A guest's does nothing. */
+  /** The HUD's Reset button: what R does in the open world (his car fresh near where he is, the city and its clock running on), the scene from its start everywhere else. A guest's is a tap of the pad's reset control in every scene, so it asks his host for what R does and is refused where R is. */
   playerReset(): void {
-    if (this.net.client) return;
     this.tryUnlockAudio();
+    if (this.net.client) {
+      this.touch.tapped |= 1 << PAD_BUTTON.down;
+      return;
+    }
     this.restartField();
     this.emitHud();
   }

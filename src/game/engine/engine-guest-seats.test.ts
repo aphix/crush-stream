@@ -187,6 +187,38 @@ describe("given the real engine as a guest in a room of the open world, in car 1
   });
 });
 
+describe("given the real engine as a guest and the HUD's Reset button", () => {
+  /** The button pressed; how many resets that asked of the host. */
+  function buttonAsks(): number {
+    const asked = vi.spyOn(rig.engine["net"], "requestRespawn");
+    try {
+      rig.engine.playerReset();
+      for (let poll = 0; poll < 3; poll++) rig.engine["pollInput"](FRAME);
+      return asked.mock.calls.length;
+    } finally {
+      asked.mockRestore();
+    }
+  }
+
+  it("when he presses it on foot and then again at the wheel, then each asks the host once for what R does, and he drives his car", () => {
+    outOnFoot(GUEST_CAR);
+    expect(buttonAsks(), "on foot: resets asked").toBe(1);
+    expectDrives(GUEST_CAR, "after the first");
+    hear(packSeats(tableWith([[GUEST_CAR, GUEST_CAR, 0]]), SEATS_NOTICE.none));
+    rig.run(0.3);
+    expect(buttonAsks(), "at the wheel: resets asked").toBe(1);
+    expectDrives(GUEST_CAR, "after the second");
+  });
+
+  it("when he presses it in custody, then nothing is asked and he stays in custody, as with R", () => {
+    outOnFoot(GUEST_CAR);
+    rig.engine["onFoot"].arrest();
+    expect(buttonAsks(), "resets asked").toBe(0);
+    expect(rig.phase(), "he is in custody").toBe("arrested");
+    expect(rig.engine["ragdolls"].walker.active, "his walker is out").toBe(true);
+  });
+});
+
 describe("given the real engine as a guest who rode in another player's car and got out of it", () => {
   /** He sat beside actor 3 in car 2, asked to get out, and the host let him: he stands on foot. */
   function gotOutOfTheRide(): void {
