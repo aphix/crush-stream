@@ -2,8 +2,12 @@ import * as THREE from "three";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { LookRay } from "../ai/civilians/civilian-look.ts";
 import { allocatedBytes, untilQuiet } from "../kernel/alloc-sample.test-util.ts";
+import { must } from "../kernel/must.test-util.ts";
+import { CivilianArt } from "../present/civilian-art.ts";
+import { FRAME_SECONDS, IN_SIGHT, posesAlongStreet } from "../present/civilian-art.test-util.ts";
 import { driverLook } from "../present/driver-look.ts";
 import { KINDS_ATTRIBUTE, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE } from "../present/dummy-rig.ts";
+import { DummyMesh } from "../present/ragdoll-mesh.ts";
 import { WALKER_SLOT } from "../present/ragdoll-pool.ts";
 import { activeGround } from "../world/ground.ts";
 import { WEAPONS } from "./engine-onfoot-arms.ts";
@@ -159,6 +163,19 @@ describe("given the open world, the player on foot with a kerb car 6 m off and a
       }
     }
     expect(seen.hit && seen.none, `control: hits and misses ${JSON.stringify(seen)}`).toBeGreaterThan(0);
+  });
+
+  it("when the hook's sight line is cast through a civilian the city draws, then it passes her drawn body: she is found by her chest", () => {
+    const art = rig.engine["openWorld"]["ports"].makeArt(1);
+    must(art instanceof CivilianArt, "the city's own art");
+    art.update(posesAlongStreet([5]), 0, 0, IN_SIGHT, FRAME_SECONDS);
+    const line = new THREE.Raycaster(new THREE.Vector3(5, 1.2, 3), new THREE.Vector3(0, 0, -1));
+    const onHerBody: THREE.Intersection[] = [];
+    for (const mesh of art.dummies) DummyMesh.prototype.raycast.call(mesh, line, onHerBody);
+    const met = line.intersectObjects([...art.dummies]);
+    art.dispose();
+    expect(onHerBody.length, "control: the line goes through her body").toBeGreaterThan(0);
+    expect(met, "hits on her body").toHaveLength(0);
   });
 
   it("when 20 shots are picked at the car's middle, then all of them together allocate under 32 KB a shot", () => {

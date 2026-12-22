@@ -302,16 +302,12 @@ export class CivilianArt {
   }
 }
 
-/** A shot, a look and the hook find a drawn person by her chest, so no ray skins her mesh for a hit nobody reads. */
-const passed = (): void => {};
-
 /** `slots` posed dummies of `geometry` in meshes of at most `SLOTS_PER_DUMMY_MESH`, none out yet. */
 function poolChunks(slots: number, geometry: () => THREE.BufferGeometry): DummyMesh[] {
   return Array.from({ length: Math.ceil(slots / SLOTS_PER_DUMMY_MESH) }, (_, chunk) => {
     const mesh = new DummyMesh(Math.min(SLOTS_PER_DUMMY_MESH, slots - chunk * SLOTS_PER_DUMMY_MESH), false, geometry());
     mesh.castShadow = true;
     mesh.warmSeats();
-    mesh.raycast = passed;
     return mesh;
   });
 }

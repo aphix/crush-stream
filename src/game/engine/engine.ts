@@ -753,6 +753,8 @@ export class CrashEngine extends EngineGarage {
       makeArt: (capacity) => {
         const desktop = this.deviceClass === "desktop";
         const art = new CivilianArt(desktop ? NEAR_SLOTS.desktop : NEAR_SLOTS.phone, capacity, desktop ? DETAIL_SLOTS.desktop : DETAIL_SLOTS.phone);
+        // Here a shot, a look and the hook find a drawn person by her chest: no ray skins her mesh for a hit nobody reads.
+        for (const mesh of art.dummies) mesh.raycast = () => {};
         this.scene.add(art.group);
         this.queueWarm();
         return art;
