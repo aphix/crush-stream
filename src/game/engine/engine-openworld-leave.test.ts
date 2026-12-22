@@ -4,6 +4,10 @@ import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { packSeats, SEATS_NOTICE } from "../net/seats-codec.ts";
 import { SeatTable } from "../scenes/seat-table.ts";
+import { LAYOUT } from "../world/openworld/openworld-constants.ts";
+import { openWorldGeometry } from "../world/openworld/openworld-layout.ts";
+import { buildParkingSpots } from "../world/openworld/openworld-parking.ts";
+import { buildRoadNetwork } from "../world/openworld/openworld-roads.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
 
 const LINK = "#scene=openworld&seed=beef";
@@ -147,6 +151,45 @@ describe("given the real engine as a guest on foot in an open-world room", () =>
     expect(rig.phase(), "he is on foot").toBe("onFoot");
     const at = rig.torso();
     expect(hypot2(at.x - aboard.x, at.z - aboard.z), "metres from the patrol car's place").toBeLessThan(1);
+  });
+});
+
+describe("given the real engine as a guest whose car stands in a parking space the city keeps a car in, far from the start", () => {
+  /** His car stands in the space of that kind farthest from where the city starts him. */
+  function parkAtKerb(): void {
+    const spots = buildParkingSpots(buildRoadNetwork(openWorldGeometry(LAYOUT)));
+    const car = rig.cars()[GUEST_CAR]!;
+    const { x, z } = car.group.position;
+    const away = (spot: number): number => hypot2(spots.x[spot]! - x, spots.z[spot]! - z);
+    let best = -1;
+    for (let spot = 0; spot < spots.count; spot++) if (spots.stays[spot] === 1 && (best < 0 || away(spot) > away(best))) best = spot;
+    car.spawnFacing(spots.x[best]!, spots.z[best]!, spots.yaw[best]!, 0);
+    rig.run(SETTLE_S);
+  }
+
+  /** The new traffic's first second: his car is where it was, alone there, and other cars stand along the street. */
+  function expectAloneInSpace(crowd: CivilianCrowd): void {
+    const car = rig.cars()[GUEST_CAR]!;
+    const parked = car.group.position.clone();
+    leaveInto(crowd);
+    rig.run(1);
+    const inHis = rig.cars().filter((other, id) => id > 0 && !other.stored && hypot2(other.group.position.x - parked.x, other.group.position.z - parked.z) < 3);
+    expect(inHis.length, "cars put in his").toBe(0);
+    expect(hypot2(car.group.position.x - parked.x, car.group.position.z - parked.z), "metres his car was pushed").toBeLessThan(0.3);
+    expect(rig.engine["openWorld"]["traffic"]!.counts().kerb, "control: kerb cars standing").toBeGreaterThan(0);
+  }
+
+  it("when he leaves at its wheel, then no car of his city's traffic is put in the space", () => {
+    const crowd = follow();
+    parkAtKerb();
+    expectAloneInSpace(crowd);
+  });
+
+  it("when he leaves on foot beside it, then no car of his city's traffic is put in the space", () => {
+    const crowd = follow();
+    parkAtKerb();
+    getOut();
+    expectAloneInSpace(crowd);
   });
 });
 

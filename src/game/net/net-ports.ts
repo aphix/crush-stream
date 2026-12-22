@@ -217,4 +217,6 @@ export interface NetStatus {
   problem: "version" | "host-lost" | "host-paused" | "no-host" | null;
   /** Why the relay refused this peer (room full, host seat taken, …), null while fine. */
   relayError: string | null;
+  /** The host was gone moments ago (`CITY_KEPT_NOTICE_MS`): this player is out of the room and the city goes on as his. */
+  cityKept: boolean;
 }

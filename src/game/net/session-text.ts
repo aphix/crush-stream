@@ -16,6 +16,11 @@ function sessionProblem(status: NetStatus): string | null {
   return status.problem && PROBLEM[status.problem];
 }
 
+/** What a player who is out of his room without having left it is told over the game; null when there is nothing to tell. */
+export function lostRoomText(status: NetStatus): string | null {
+  return status.cityKept ? "Lost the host: the city goes on without the room" : null;
+}
+
 /**
  * What this session is doing, in a line (the chip's text; a stranded or refused guest says why). `seconds` false
  * leaves the lobby countdown out, so the line only changes when the state does (the screen-reader copy).

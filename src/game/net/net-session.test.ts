@@ -649,6 +649,27 @@ describe("given a guest in its host's open-world city", () => {
     expect(exit, "as one who leaves the room").toHaveBeenCalledWith(true);
   });
 
+  it("when the host's snapshots go on for 0.8 s after its last race message and then stop, then the guest leaves the room keeping the city, and is told so for 8 s", () => {
+    const { s, exits } = inTheCity();
+    const exit = vi.spyOn(s.cg, "exitRace");
+    s.step(0.8 * FRAMES_PER_SECOND);
+    expect(s.client.status().cityKept, "told while the host is there").toBe(false);
+    s.step(4 * FRAMES_PER_SECOND, { host: false });
+    expect(s.client.status().role, "his part in a room").toBe("off");
+    expect(exits(), "times he left the host's race mode").toBe(1);
+    expect(exit, "as one who leaves the room").toHaveBeenCalledWith(true);
+    expect(s.client.status().cityKept, "told he lost the host").toBe(true);
+    s.advance(8000);
+    expect(s.client.status().cityKept, "still told 8 s later").toBe(false);
+  });
+
+  it("when the guest leaves by himself, then he is told of no lost host", () => {
+    const { s } = inTheCity();
+    s.client.leave();
+    expect(s.client.status().role, "his part in a room").toBe("off");
+    expect(s.client.status().cityKept, "told he lost the host").toBe(false);
+  });
+
   it("when a host who is still there stops running the city for 4 s, then the guest leaves the city and stays in the room", () => {
     const { s, exits } = inTheCity();
     s.step(4 * FRAMES_PER_SECOND);

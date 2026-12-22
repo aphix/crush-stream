@@ -37,7 +37,7 @@ import { OPENWORLD_ID } from "../world/openworld/openworld-course.ts";
 import { ROOM_MAX } from "../../lib/multiplayer/rooms.ts";
 import { fetchRooms, findMatch, matchStage, publicMeta, publicRoomName, WEAK_AI, WEAK_DERBY_FIELD, type MatchDeps } from "./matchmaking.ts";
 import {
-  BETWEEN_ROUNDS_S, DEFAULT_MIN_PLAYERS,
+  BETWEEN_ROUNDS_S, CITY_KEPT_NOTICE_MS, DEFAULT_MIN_PLAYERS,
   HELLO_EVERY, HOLD_EVERY_MS, INPUT_STALE_MS, KEYFRAME_EVERY, LOBBY_S,
   PUBLIC_DERBY_FIELD, RACE_EVERY, REDUNDANT, REFUSED, RESULTS_HOLD, SEND_HZ, SLOT_GRACE_MS,
 } from "./net-constants.ts";
@@ -492,6 +492,7 @@ export class NetPlay extends NetPlayClient {
       finding: this.finding,
       problem: !client ? null : this.refused ? "version" : this.hostLost ? "host-lost" : this.hostHeld ? "host-paused" : this.noHost() ? "no-host" : null,
       relayError: this.transport?.error ?? null,
+      cityKept: this.role === "off" && this.now() - this.cityKeptAt < CITY_KEPT_NOTICE_MS,
     };
   }
 
