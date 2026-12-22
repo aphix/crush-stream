@@ -266,7 +266,6 @@ export class JerseyBarrier {
     box.kg = this.kg;
     box.hardness = 1;
     box.fixed = true;
-    box.top = BARRIER_TOP;
     return box;
   }
 
