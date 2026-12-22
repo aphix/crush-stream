@@ -5,8 +5,10 @@ import { G, TOUCH } from "../vehicle/car-air-body.ts";
 import { RAMP } from "./fleet-ramps.ts";
 import { approachSide, noseX, pair, run, scene, tornBonnetWreck, watch } from "./fleet-ramps.test-util.ts";
 import { sideContact } from "../contact/prop-contact.ts";
+import { RIG_BALL_FIRST, RigSolids } from "./rig-solids.ts";
 import { FRAME } from "../vehicle/ground-probe.test-util.ts";
 import { setGround } from "../world/ground.ts";
+import { armSolids } from "../world/surfaces.ts";
 import { paint } from "../vehicle/test-support.ts";
 import { newWorld, stepWorld } from "../engine/world-step.ts";
 import { assignClass, CLASSES, VEHICLE_CLASS_IDS } from "../vehicle/vehicle-classes.ts";
@@ -465,6 +467,34 @@ describe("given a car driven at walking pace into a ramp's side", () => {
       expect(r.roll, `monster 30° off the run, wall ${wall} m: worst roll ${r.roll.toFixed(0)}°, reached z ${r.z.toFixed(1)}`).toBeLessThanOrEqual(30);
     }
     t.annotate(rows.join("; "));
+  });
+});
+
+describe("given the fleet's ramps up and a wreck without wheels lying on its belly beside them", () => {
+  afterEach(() => {
+    setGround(null);
+    armSolids(null);
+  });
+
+  // mutation: sed -i 's/ || !sideOf(s, _pout)) return;/) return;/' src/game/contact/prop-contact.ts
+  it("when a ramp ball stands under it, then the ball is not taken for a ramp: no side contact, and every speed of the wreck stays a number", () => {
+    const { ramps, w, car } = scene(false);
+    const rigs = new RigSolids();
+    armSolids(rigs);
+    car.spawnFacing(20, 0, 0, 0);
+    car.group.updateMatrixWorld(true);
+    car.crashed = true;
+    car.deform.armMasses(car.group, car.velocity, car.angular);
+    for (const m of car.deform.masses) if (m.hub) car.deform.popHub(m);
+    run(w, 1, () => {});
+    let contacts = 0;
+    const hits = { knock() {}, fx() {}, wall: () => void contacts++ };
+    w.collide = (c, _i, h) => sideContact(c, ramps, hits, h);
+    rigs.movePrism(RIG_BALL_FIRST, car.group.position.x + 0.2, car.group.position.z + 0.5, 0, 0, 0);
+    stepWorld(w, FRAME);
+    const speeds = [car.velocity, car.angular, ...car.deform.masses.map((m) => m.vel)];
+    expect(speeds.filter((v) => !Number.isFinite(v.x + v.y + v.z)), "speeds that are no number").toHaveLength(0);
+    expect(contacts, "contacts with a ramp's side").toBe(0);
   });
 });
 

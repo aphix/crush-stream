@@ -1795,6 +1795,11 @@ function answer(q: Float64Array, out: Float64Array): void {
   out[C_AUX] = 1;
 }
 
+/** Whether the last point query's answer `out` is a side of one of `s`'s own patches. `C_ARG` numbers the patch in the surface that answered, and the static ground, the armed solids and the car tops all answer one query. */
+export function sideOf(s: Surface, out: Float64Array): boolean {
+  return out[C_H] === NONE && live.side === s;
+}
+
 /** The plan velocity (m/s: x into `v[0]`, z into `v[1]`) of the patch that gave the last point query's answer `out`: a moving prism's (`movePrism`: a press plate, the slab), else 0. A car's top or flank moves with its car, which `C_OWNER` names. */
 export function answerPlanVelocity(out: Float64Array, v: Float64Array): void {
   const side = out[C_H] === NONE;
