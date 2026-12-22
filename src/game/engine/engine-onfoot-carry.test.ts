@@ -244,7 +244,7 @@ describe("given him on foot with a litter bin in his hands", () => {
     { how: "his car is brought to him with R", act: () => rig.press("KeyR") },
     { how: "he is arrested", act: () => rig.engine["openWorld"]["ports"].law!.footArrest.busted(0) },
   ]) {
-    it(`when ${how}, then it falls to the ground out of his hands, and a room hears that nobody holds it`, () => {
+    it(`when ${how}, then it leaves his hands for the ground, and a room hears that nobody holds it`, () => {
       const index = carrying();
       act();
       // Long enough to fall and lie still.
