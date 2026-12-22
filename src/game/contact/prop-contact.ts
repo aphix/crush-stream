@@ -6,6 +6,7 @@ import { ENTRY_WINDOW, SOLID_AT_REST } from "../world/constants.ts";
 import { ROOT_GIVES, type PostField } from "../world/posts.ts";
 import { C_ARG, C_DEPTH, C_NX, C_NY, C_NZ, HIT_SIZE, KNOCK, P_STRIDE, PROP, pointContact, PQ_BODY, PQ_SIZE, PQ_VX, PQ_VY, PQ_VZ, PQ_X, PQ_Y, PQ_Z, prismCut, RIG, sideOf, WALL, type Surface } from "../world/surfaces.ts";
 import { bodyHit, type ContactBox, makeBox, partContact, solidFace, strikeCar } from "./external-contact.ts";
+import { leans } from "./hull-gap.ts";
 import { PUSH_SPEED } from "../deform/push-budget.ts";
 import { HIT_AHEAD, impulseCar, markApproach, wallBounce } from "./pair-contact.ts";
 import { BELLY_ABSENT, POINT_X, POINT_Y, POINT_Z, WALL_CRUSH } from "../vehicle/car-air-body.ts";
@@ -113,18 +114,20 @@ const SAME_WALL_GAP = 0.25;
 const DOOR_REACH = 0.3;
 /** The mass (kg) of a car a knocked prop's momentum share is taken against: a sedan's. */
 const KNOCK_CAR_MASS = 1400;
-/** The footprint's body-frame plan box (x min, x max, z min, z max), `planBox` grown by the drawn body at the car's tilt and by a wreck's masses (`footprint`). */
+/** The footprint's plan box on the car's flat axes (x min, x max, z min, z max): `planBox` grown by the drawn body at the car's tilt (a leaning car's: that body alone) and by a wreck's masses (`footprint`). */
 const _plan = new Float64Array(4);
 /** The drawn body's plan box at the car's tilt (`bodySpan`), grown into the footprint. */
 const _tilt = new Float64Array(4);
 
 /**
  * `car`'s footprint into `_plan` (after `bodySpan` filled `_tilt`): the plan box grown over the drawn body at the car's whole tilt and, for a
- * wreck, its masses as a face meets them (the body is baked a slice behind them). Also `_span.mx`/`mz`, the centre of mass: a wreck's masses'
+ * wreck, its masses as a face meets them (the body is baked a slice behind them). A car that leans (`leans`) has the drawn body for its plan box,
+ * as the strike reads it: the untilted box stands past a nose-up car (a monster climbing 20 degrees: 0.66 m), and a whole car in a wall by that
+ * box alone bounced off it uncrashed (`wallBounce`, `WALL_HOLD`). Also `_span.mx`/`mz`, the centre of mass: a wreck's masses'
  * centroid, else the point `centreY` up the car's own axis, which is off the origin in plan once the car leans.
  */
 function footprint(car: DeformableCar): void {
-  _plan.set(car.cage.fields.planBox);
+  _plan.set(leans(car) ? _tilt : car.cage.fields.planBox);
   _plan[0] = Math.min(_plan[0]!, _tilt[0]!);
   _plan[1] = Math.max(_plan[1]!, _tilt[1]!);
   _plan[2] = Math.min(_plan[2]!, _tilt[2]!);

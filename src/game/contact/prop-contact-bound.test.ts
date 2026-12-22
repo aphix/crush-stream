@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { solidsOf, type PropCollider } from "../world/placements.ts";
 import { makeCar } from "../vehicle/ground-probe.test-util.ts";
 import { VEHICLE_CLASS_IDS } from "../vehicle/vehicle-classes.ts";
-import { centreY } from "../vehicle/car-cage-rig.ts";
+import { cageLift, centreY } from "../vehicle/car-cage-rig.ts";
 import { propContact, type PropHits } from "./prop-contact.ts";
 import { FINE_HZ } from "../kernel/constants.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
@@ -100,6 +100,37 @@ describe("given a wreck with one of its masses flung 5 m out of the body", () =>
     const [bound, reach = NaN] = queriedRadii(car);
     expect(reach).toBeGreaterThan(5);
     expect(bound).toBeGreaterThanOrEqual(reach);
+  });
+});
+
+/** How far (rad) a climbing car's nose is up, its speed (m/s) at the wall, and how far (m) its drawn body is still short of it. */
+const NOSE_UP = 20 * RAD;
+const CLIMB_MPS = 25;
+const SHORT_OF = 0.12;
+/** How deep (m) in a solid by its footprint a whole car was bounced off it (`wallBounce`'s `WALL_HOLD`). */
+const BOUNCED_AT = 0.4;
+
+describe("given a whole car of each class nose up 20 degrees, driving at a wall its drawn body is still 12 cm short of", () => {
+  it("when it is met, then the wall leaves its speed and its place alone: a monster's untilted plan box, over 0.4 m in the wall, bounces nothing", () => {
+    for (const cls of VEHICLE_CLASS_IDS) {
+      const car = makeCar(cls);
+      car.spawnFacing(0, 0, 0, 0);
+      car.group.rotation.set(-NOSE_UP, 0, 0, "YXZ");
+      car.group.updateMatrixWorld(true);
+      car.refreshBasis();
+      car.velocity.set(0, 0, CLIMB_MPS);
+      const { pos, planBox } = car.cage.fields;
+      const lift = cageLift(car);
+      let nose = -Infinity;
+      for (let k = 0; k < car.cage.style.vertexCount; k++) nose = Math.max(nose, new THREE.Vector3(pos[k * 3]!, pos[k * 3 + 1]! + lift, pos[k * 3 + 2]!).applyMatrix4(car.group.matrixWorld).z);
+      const face = nose + SHORT_OF;
+      if (cls === "monster") expect(planBox[3]! - face, "control: how deep the untilted plan box stands in the wall (m)").toBeGreaterThan(BOUNCED_AT);
+      const wall: PropCollider = { index: 0, prefab: null, body: "solid", x: 0, z: face + 0.5, yaw: 0, kind: "box", r: 8.1, hx: 8, hz: 0.5, mass: 0, base: -3, top: 12, ends: 3 };
+      propContact(car, 0, solidsOf([], [wall]), new Uint8Array(1), NO_HITS, 1 / FINE_HZ);
+      expect(car.velocity.z, `${cls}: its speed at the wall`).toBe(CLIMB_MPS);
+      expect(car.group.position.z, `${cls}: its place`).toBe(0);
+      expect(car.crashed, `${cls}: a crash started`).toBe(false);
+    }
   });
 });
 

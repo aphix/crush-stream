@@ -21,8 +21,9 @@ import { COARSE, FINE, parkedPair } from "./world-step-lone.test-util.ts";
  */
 
 const FRAME = 1 / FRAME_HZ;
-/** Seconds the driver backs out after the hit. */
+/** Seconds the driver backs out after the hit, and how far he turns the wheel in a car that has lost one of its own. */
 const RECOVER = 3;
+const LIMP_STEER = 0.5;
 /**
  * How far (m) off the near face a car must stand when its recovery ends to be out of the wall: seven times the 7 cm a slice carries a
  * car at most, so nothing of the wall reaches it. Read off the wall rather than the road driven: a car can end its recovery cornered
@@ -87,6 +88,11 @@ describe("given a panel of the Havana alley wall (0.44 m thick) and a car with o
   }
 });
 
+/** The way out of the wall the nose does not point: gas if the nose is off the wall (+x), reverse if it is on it. A car on three wheels or fewer pulls to one side, so its driver turns the nose off the wall as he goes. */
+function backOut(car: DeformableCar): DriveInput {
+  return { throttle: car.fwdFlat.x > 0 ? 1 : -1, steer: car.deform.wheelsOn < 4 ? Math.sign(car.fwdFlat.z) * LIMP_STEER : 0, brake: 0, ebrake: false, boost: false };
+}
+
 /**
  * One scripted hit: the car `dist` m off the wall's near face at `speed`, its heading `alpha` off the wall and its path `vdir` off it, `steer`, handbrake and boost held for `secs`.
  * `hz` > 0 steps the sim at that fixed rate (else the engine's `physicsSlice`).
@@ -113,8 +119,7 @@ function hit(w: World, cls: VehicleClassId, o: { dw: number; alpha: number; vdir
   for (let f = 0; f < (SECS + RECOVER) / FRAME; f++) {
     const t = f * FRAME;
     acc = Math.min(0.05, acc + FRAME);
-    // After the hit the driver backs out the way the nose does not point: gas if the nose is off the wall, reverse if it is on it.
-    const out: DriveInput = { throttle: car.fwdFlat.x > 0 ? 1 : -1, steer: 0, brake: 0, ebrake: false, boost: false };
+    const out = backOut(car);
     while (acc > 1e-5) {
       const h = hz > 0 ? Math.min(acc, 1 / hz) : Math.fround(physicsSlice(acc, sliceSpeed(world.cars)));
       applyDrive(car, t < SECS ? drive : out, h);
@@ -145,7 +150,7 @@ describe("given the Havana alley wall and a car swung into it with the handbrake
   ];
   for (const cls of VEHICLE_CLASS_IDS) {
     for (const pinned of [false, true]) {
-      it(`when ${pinned ? `a ${cls} pinned by a cop ramming from behind` : `a ${cls}`} is swung in each of the nine ways, then no corner ends more than 2 cm past the far face, under 5 cm of it is left in the wall, and a car that survives alone drives out of the wall`, () => {
+      it(`when ${pinned ? `a ${cls} pinned by a cop ramming from behind` : `a ${cls}`} is swung in each of the nine ways, then no corner ends more than 2 cm past the far face, under 5 cm of it is left in the wall, and a car that survives alone drives out of the wall, steering off it if it has lost a wheel`, () => {
         const w = alley();
         for (const c of CASES) {
           const r = hit(w, cls, c, pinned);
