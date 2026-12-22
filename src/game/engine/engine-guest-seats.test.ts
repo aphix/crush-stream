@@ -148,13 +148,8 @@ describe("given the real engine as a guest in a room of the open world, in car 1
     expect(rig.engine["onFoot"].hud()?.refusal, "the refusal text shows").toBe(REFUSAL_TEXT);
   });
 
-  it("when another player drives the car he left and he presses R, then he stays on foot where he stands and asks the host for nothing; once that wheel is free, R asks once and he is at it", () => {
-    hear(packSeats(tableWith([[GUEST_CAR, GUEST_CAR, 0]]), SEATS_NOTICE.none));
-    rig.run(0.2);
-    rig.press("Enter");
-    answer([]);
-    rig.run(CLIMB_S);
-    expect(rig.phase(), "control: he is out").toBe("onFoot");
+  it("when another player drives the car he left and he presses R, then he asks the host and keeps his feet, and is at the wheel of the car the host gives him as soon as its table says so; the other player keeps his", () => {
+    outOnFoot(GUEST_CAR);
     const net = rig.engine["net"];
     const tapped = vi.spyOn(net, "requestRespawn");
     const held = vi.spyOn(net, "requestHoldReset");
@@ -167,20 +162,28 @@ describe("given the real engine as a guest in a room of the open world, in car 1
       expect(rig.torso().distanceTo(stood), "how far he moved (m)").toBe(0);
       expect(rig.engine["seat"].mode, "his seat has no wheel").toBe("follow");
       expect(rig.engine["desk"].table.driverOf(GUEST_CAR), "who drives the car").toBe(OTHER);
-      expect(tapped.mock.calls.length + held.mock.calls.length, "resets asked of the host").toBe(0);
-      hear(packSeats(tableWith([]), SEATS_NOTICE.none));
-      tapReset();
-      expect(tapped, "asked once the wheel is free").toHaveBeenCalledTimes(1);
-      hear(packSeats(tableWith([[GUEST_CAR, GUEST_CAR, 0]]), SEATS_NOTICE.none));
+      expect(tapped, "resets asked of the host: the tap's and the hold's").toHaveBeenCalledTimes(2);
+      expect(held, "resets asked with the damage kept").toHaveBeenCalledTimes(0);
+      hear(packSeats(tableWith([[OTHER, GUEST_CAR, 0], [GUEST_CAR, TAKEN_CAR, 0]]), SEATS_NOTICE.none));
+      rig.run(3 * FRAME);
+      expectDrives(TAKEN_CAR, "the host gave him a car");
       rig.run(0.3);
-      expect(rig.phase(), "he is in a car").toBe("inCar");
-      expect(rig.engine["ragdolls"].walker.active, "nobody of his is on the street").toBe(false);
-      expect(rig.engine["seat"].carIndex, "his car").toBe(GUEST_CAR);
-      expect(rig.engine["seat"].mode, "he drives it").toBe("drive");
+      expectDrives(TAKEN_CAR, "a moment on");
+      expect(rig.engine["desk"].table.driverOf(GUEST_CAR), "who drives the car he left").toBe(OTHER);
+      expect(tapped, "resets asked of the host by then").toHaveBeenCalledTimes(2);
     } finally {
       tapped.mockRestore();
       held.mockRestore();
     }
+  });
+
+  it("when he is on foot, has asked for no car and an old table still has him at a wheel, then he keeps his feet", () => {
+    outOnFoot(GUEST_CAR);
+    hear(packSeats(tableWith([[GUEST_CAR, GUEST_CAR, 0]]), SEATS_NOTICE.none));
+    rig.run(0.3);
+    expect(rig.phase(), "he is on foot").toBe("onFoot");
+    expect(rig.engine["ragdolls"].walker.active, "his walker is out").toBe(true);
+    expect(rig.walker().state, "on his feet").toBe("stand");
   });
 });
 

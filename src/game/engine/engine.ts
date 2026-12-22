@@ -564,6 +564,7 @@ export class CrashEngine extends EngineGarage {
       self: () => this.ownCar(),
       guest: () => this.net.client,
       canTake: (car) => this.canTakeCar(car),
+      spare: (x, z) => this.openWorld.spareCar(x, z),
       taken: (car) => this.openWorld.adopt(car),
       gas: () => this.seat.intent.gas,
       now: () => performance.now() / 1000,
@@ -1301,8 +1302,8 @@ export class CrashEngine extends EngineGarage {
     }
     const driving = this.desk.table.seatOf(actor) === SEAT_DRIVER;
     const afoot = this.openWorld.playerPlace(actor, _actorSpot);
-    const car = this.desk.respawned(actor);
-    // A passenger, or another player has the wheel of every car that is his.
+    const car = this.desk.respawned(actor, true);
+    // A passenger, or others drive every car that is his and none is spare.
     if (car < 0) return;
     const body = this.live()[car]!;
     // Thrown out and not yet heard on foot: he is by his car. Only one who has just joined is not in `netSeats` yet.

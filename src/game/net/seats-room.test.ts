@@ -56,6 +56,7 @@ function room() {
     self: () => 0,
     guest: () => false,
     canTake: (car) => car === PARKED,
+    spare: () => -1,
     taken: () => {},
     gas: () => 0,
     now: () => now / 1000,

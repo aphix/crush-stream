@@ -496,6 +496,18 @@ describe("given the open world with a guest in the room, the host at the wheel o
     }
   }
 
+  /** Runs `act` with the guest heard on foot at `stands` at crowd second `clock`. */
+  function withGuestOnFoot(stands: { x: number; z: number; across: number }, clock: number, act: () => void): void {
+    const foot = makeFootRecord();
+    Object.assign(foot, { seq: 1, x: stands.x, z: stands.z, heading: stands.across, crowdTime: clock });
+    engine["openWorld"].hearFoot(GUEST, foot);
+    try {
+      act();
+    } finally {
+      engine["openWorld"].hearFoot(GUEST, { ...foot, seq: 2, left: true });
+    }
+  }
+
   function expectHostAtHisWheel(): void {
     expect(engine["seat"].mode, "the host's seat").toBe("drive");
     expect(engine["seat"].carIndex, "the host's car").toBe(0);
@@ -517,18 +529,34 @@ describe("given the open world with a guest in the room, the host at the wheel o
     engine["desk"].table.leave(GUEST);
     const stands = farRoadPoint(GUEST_STANDS_M);
     const before = cityWithout([guest.slot]);
-    const foot = makeFootRecord();
-    Object.assign(foot, { seq: 1, x: stands.x, z: stands.z, heading: stands.across, crowdTime: before.clock });
-    engine["openWorld"].hearFoot(GUEST, foot);
-    try {
-      engine["net"]["game"].resetLobbyCar(GUEST);
-    } finally {
-      engine["openWorld"].hearFoot(GUEST, { ...foot, seq: 2, left: true });
-    }
+    withGuestOnFoot(stands, before.clock, () => engine["net"]["game"].resetLobbyCar(GUEST));
     expectRepairedNear(guest.slot, stands, guest.whole);
     expect(engine["desk"].table.driverOf(guest.slot), "who drives it").toBe(GUEST);
     expectHostAtHisWheel();
     expectSameCity([guest.slot], before);
+  });
+
+  it("when others drive both the car the guest last drove and his own and his reset reaches the host while he is on foot, then a car nobody used is repaired on the road by where he stands with him at its wheel, and no other car moves", () => {
+    const guest = guestWrecked();
+    const { table } = engine["desk"];
+    const others = [[2, guest.slot], [3, GUEST]] as const;
+    table.leave(GUEST);
+    for (const [actor, car] of others) expect(table.sit(actor, car, 0), `control: car ${car}'s wheel is free`).toBe(true);
+    const stands = farRoadPoint(GUEST_STANDS_M);
+    const before = cityWithout([]);
+    try {
+      withGuestOnFoot(stands, before.clock, () => engine["net"]["game"].resetLobbyCar(GUEST));
+      const given = table.carOf(GUEST);
+      expect([-1, 0, GUEST, guest.slot].includes(given), `car ${given} is nobody's`).toBe(false);
+      expect(table.driverOf(given), "who drives it").toBe(GUEST);
+      expectRepairedNear(given, stands, engine["live"]()[given]!.glassPanes.map(() => "intact").join());
+      expect(engine["live"]()[given]!.stored, "it is put away").toBe(false);
+      for (const [actor, car] of others) expect(table.driverOf(car), `who drives car ${car}`).toBe(actor);
+      expectHostAtHisWheel();
+      expectSameCity([given], { ...before, cars: before.cars.filter((_, slot) => slot !== given) });
+    } finally {
+      for (const [actor] of others) table.leave(actor);
+    }
   });
 
   it("when the guest has just been thrown from his car and his reset reaches the host before his first place on foot, then that car is repaired on the road by where it lay and he is at its wheel", () => {

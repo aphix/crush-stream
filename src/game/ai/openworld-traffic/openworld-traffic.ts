@@ -419,6 +419,11 @@ export class OpenWorldTraffic {
     return owner;
   }
 
+  /** A parked car nobody uses, for a player at (x, z) who has none (`KerbCars.spareCar`); -1 for none. `takeCar` makes it his. */
+  spareCar(x: number, z: number): number {
+    return this.kerb.spareCar(x, z);
+  }
+
   /** A sim step at crowd time `seconds`: the cars' bookkeeping, the society's cars, and every car's crossing of a bar. */
   step(seconds: number, dt: number): void {
     const { ports } = this.context;
