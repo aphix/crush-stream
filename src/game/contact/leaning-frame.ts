@@ -20,6 +20,18 @@ export function readAxes(car: DeformableCar): void {
   axes[8] = 1 - 2 * (x * x + y * y);
 }
 
+/**
+ * The body's up is this far up (cos 25 degrees) while its doors, mirrors, panels and lid are met on its heading's level axes. No road tips a car past it: the courses' steepest nodes
+ * stand 20.8 degrees off level (four-count, a 19.9 degree grade with its bank) and 18.1 (stunt's bowl), and the leaning way costs a pair twice the level one's time.
+ */
+const LIES_UP_Y = 0.9063;
+
+/** Whether `car` is tipped past any road (`LIES_UP_Y`): on its side, on its roof or on its way there. */
+export function liesOver(car: DeformableCar): boolean {
+  const { x, z } = car.group.quaternion;
+  return 1 - 2 * (x * x + z * z) < LIES_UP_Y;
+}
+
 /** The box being read: its middle from the car's origin, then its half sides across, up and along as world vectors (x, y, z each, m). */
 const solid = new Float64Array(12);
 

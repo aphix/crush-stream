@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { DEG, makeCar } from "../vehicle/ground-probe.test-util.ts";
 import { type ContactBox, makeBox, partContact, partContactPair } from "./external-contact.ts";
+import { section } from "./leaning-frame.ts";
 
 /** How far (rad) the right door stands open, and how far (m) outside the body a striker or a wall meets it. */
 const OPEN = 55 / DEG;
@@ -114,7 +115,21 @@ describe("given two sedans side by side on the same ground, one passing the othe
     return touched;
   }
 
-  for (const [title, pitchDeg, rollDeg] of [["level ground", 0, 0], ["a 12 degree bank", 0, 12], ["a 12 degree climb", -12, 0]] as const) {
+  for (const [title, pitchDeg, rollDeg] of [["a 24 degree climb", -24, 0], ["a 24 degree bank", 0, 24], ["a 20 degree climb with a 12 degree bank", -20, 12]] as const) {
+    it(`when they are on ${title}, steeper than any course's, then they are met as cars on level ground are: neither is read in its own axes`, () => {
+      section.front = NaN;
+      meets(NEAR_MISS, pitchDeg, rollDeg);
+      expect(section.front).toBeNaN();
+    });
+  }
+
+  it("when both lie 26 degrees over, then they are read in their own axes (control)", () => {
+    section.front = NaN;
+    meets(NEAR_MISS, 0, 26);
+    expect(section.front).not.toBeNaN();
+  });
+
+  for (const [title, pitchDeg, rollDeg] of [["level ground", 0, 0], ["a 40 degree bank", 0, 40], ["a 40 degree climb", -40, 0]] as const) {
     it(`when they are on ${title}, then the mirror is met 2 cm inside its reach and not 2 cm outside it`, () => {
       const car = makeCar("sedan");
       const reach = car.mirrorBaseX + car.style.door.mirrorReach - car.cage.fields.planBox[1]!;

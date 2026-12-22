@@ -8,8 +8,7 @@ import { MIRROR_REACH } from "../vehicle/part-geometry.ts";
 import { PANEL_BEND_NM, swingImpulse } from "../vehicle/car-wear.ts";
 import { detAcos, detSin, detCos, hypot2 } from "../kernel/physics-core.js";
 import type { ContactBox } from "./external-contact.ts";
-import { leans } from "./hull-gap.ts";
-import { axes, readAxes } from "./leaning-frame.ts";
+import { axes, liesOver, readAxes } from "./leaning-frame.ts";
 
 /** The sideways kick (m/s) a broken mirror leaves with, away from its side of the car. */
 const MIRROR_PUSH_X = 0.8;
@@ -296,7 +295,7 @@ function leaningDoorMeetsSolid(car: DeformableCar, side: -1 | 1, angle: number, 
 
 /** Whether door `side`, open `angle` rad, has a point of its plan line inside the fixed solid `box` (its heights taken as read; a leaning car's door is asked at its own, `leaningDoorMeetsSolid`). */
 function doorMeetsSolid(car: DeformableCar, side: -1 | 1, angle: number, box: ContactBox): boolean {
-  if (leans(car)) return leaningDoorMeetsSolid(car, side, angle, box);
+  if (liesOver(car)) return leaningDoorMeetsSolid(car, side, angle, box);
   const p = car.group.position;
   const d = car.style.door;
   const c = detCos(box.yaw);
@@ -336,7 +335,7 @@ function angleClearingSolid(car: DeformableCar, side: -1 | 1, angle: number, box
  */
 export function shutDoorsOnSolid(car: DeformableCar, box: ContactBox, dt: number): void {
   const groundY = car.group.position.y + cageLift(car);
-  if (!leans(car) && !doorInHeights(car.style.door, box.y - box.hy - groundY, box.y + box.hy - groundY)) return;
+  if (!liesOver(car) && !doorInHeights(car.style.door, box.y - box.hy - groundY, box.y + box.hy - groundY)) return;
   for (let q = 0; q < SIDES.length; q++) {
     const side = SIDES[q]!;
     const angle = car.doorAngle(side);

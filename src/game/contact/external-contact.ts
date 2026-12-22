@@ -7,8 +7,7 @@ import { FACE_ROW, type FaceSpan } from "../deform/deform-contact.ts";
 import { ARM_CLOSING, SOLID_MU } from "./constants.ts";
 import { CRASH } from "../deform/physics-util.ts";
 import { bodyEdge, bodySpan, faceOverlap, pressure } from "./body-face.ts";
-import { leans } from "./hull-gap.ts";
-import { readSection, section, sectionWithin } from "./leaning-frame.ts";
+import { liesOver, readSection, section, sectionWithin } from "./leaning-frame.ts";
 import type { LidProfile } from "../vehicle/car-parts.ts";
 import { _lane, hitDoor, hitLid, hitMirror, hitPanel, partHit, shutDoorsOnSolid, SIDES } from "./door-contact.ts";
 
@@ -518,7 +517,7 @@ export function partContact(car: DeformableCar, box: ContactBox, dt: number, str
     shutDoorsOnSolid(car, box, dt);
     return partHit;
   }
-  if (leans(car)) return sweepLeaning(car, box, striker);
+  if (liesOver(car)) return sweepLeaning(car, box, striker);
   const ax = car.rightFlat;
   const az = car.fwdFlat;
   const p = car.group.position;
@@ -628,11 +627,11 @@ function slowStriker(car: DeformableCar, nx: number, nz: number, du: number): vo
  * mirrors. Returns whether a door, mirror or panel met the other body: a sideswipe has no SAT contact and the highlight recorder keeps both cars.
  */
 export function partContactPair(a: DeformableCar, b: DeformableCar, dt: number): boolean {
-  // A leaning car reads the other as it is tilted (`readSection`); only a level one needs the level box round a leaning striker.
-  const aLeans = leans(a);
-  const bLeans = leans(b);
-  carBox(a, _ba, aLeans && !bLeans);
-  carBox(b, _bb, bLeans && !aLeans);
+  // A car that lies over reads the other as it is tilted (`readSection`); only one on its wheels needs the level box round a striker that lies over.
+  const aLies = liesOver(a);
+  const bLies = liesOver(b);
+  carBox(a, _ba, aLies && !bLies);
+  carBox(b, _bb, bLies && !aLies);
   let hit = partContact(a, _bb, dt, b);
   const first = hit.touched;
   if (hit.du > 0) slowStriker(b, hit.nx, hit.nz, hit.du);
