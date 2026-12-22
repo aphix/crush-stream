@@ -224,16 +224,19 @@ export function makeShell(r: PanelRegion, body: THREE.BufferGeometry): THREE.Buf
   return g;
 }
 
-/** The body skin a torn panel is cut from (`tornSkinFor`). */
-const TORN_SKIN = new THREE.BufferGeometry();
+/** The body skin a torn panel is cut from (`tornSkinFor`), one a vertex count: a pile-up of several styles allocates each once. */
+const TORN_SKINS = new Map<number, THREE.BufferGeometry>();
 
 /** A mesh of `body`'s triangles that nothing draws, for the sim to write its own skin into (`readBakedSkin`). */
 export function tornSkinFor(body: THREE.BufferGeometry): THREE.BufferGeometry {
   const { count } = body.getAttribute("position");
-  if (!TORN_SKIN.hasAttribute("position") || TORN_SKIN.getAttribute("position").count !== count) {
-    for (const name of ["position", "normal"]) TORN_SKIN.setAttribute(name, new THREE.BufferAttribute(new Float32Array(count * 3), 3));
+  let skin = TORN_SKINS.get(count);
+  if (skin === undefined) {
+    skin = new THREE.BufferGeometry();
+    for (const name of ["position", "normal"]) skin.setAttribute(name, new THREE.BufferAttribute(new Float32Array(count * 3), 3));
+    TORN_SKINS.set(count, skin);
   }
-  return TORN_SKIN.setIndex(body.index);
+  return skin.setIndex(body.index);
 }
 
 const _shift = new Float64Array(3);
