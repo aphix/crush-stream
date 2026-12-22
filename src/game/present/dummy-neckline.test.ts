@@ -18,8 +18,8 @@ const RIB = [0.012, 0.024] as const;
 /** Jacket and shirt cloth end at the shirt collar's top, at most this far over it and this far under it (m). */
 const OVER_COLLAR = 0.001;
 const UNDER_COLLAR = 0.01;
-/** Her scoop's edge in front of the shoulder's top, from here to here (degrees from her +x), runs at least this far out (m). */
-const SCOOP_SIDE = [24, 48] as const;
+/** Her scoop's side, from here to here (degrees from her +x: nearer the shoulder's top its edge turns back along the strap, two edges at one bearing), runs at least this far out (m). */
+const SCOOP_SIDE = [36, 48] as const;
 const SCOOP_WIDE = 0.09;
 
 /** The neckline and rib drawn on `look` in `pose`, by the lit program's own functions. */
@@ -88,7 +88,7 @@ describe("given a man in a shirt collar", () => {
 describe("given a woman in her scoop-necked top", () => {
   it("when she stands, then the scoop stays wide in front of her shoulders' tops: no crew neck's ring closes it", () => {
     const side = drawnRing("rest", { ...MAN, woman: true, outfit: OUTFIT.TOP }).filter(({ bearing }) => bearing >= SCOOP_SIDE[0] && bearing <= SCOOP_SIDE[1]);
-    expect(side.length, "bearings read").toBe(9);
+    expect(side.length, "bearings read").toBe(5);
     expect(Math.min(...side.map(({ at }) => at.x)), "the scoop's narrowest half width there (m)").toBeGreaterThan(SCOOP_WIDE);
   });
 });
