@@ -96,7 +96,7 @@ describe("given an oval race in which a racer has leaned a lamp post and, second
     let index = -1;
     let leant = 0;
     let crashAt = Infinity;
-    const heading = { x: 0, z: 0, tx: 0, tz: 0 };
+    const heading = { x: 0, z: 0, tx: 0, tz: 0, roadX: 0, roadZ: 0 };
     const spot = (car: number, along: number, turned: boolean, speed: number): void => w.cars[car]!.spawnFacing(heading.x + heading.tx * along, heading.z + heading.tz * along, Math.atan2(heading.tx, heading.tz) + (turned ? Math.PI : 0), speed);
     const recs = recordField(w, {
       options: { trackId: "oval", laps: 3, aiCount: 5, noReset: true, aggression: 0, police: false, spectate: true },
@@ -107,11 +107,13 @@ describe("given an oval race in which a racer has leaned a lamp post and, second
           const lamp = loneLamp(w);
           const track: Track = w.race["track"]!;
           const pt = pointOn(track.path, track.project(lamp.x, lamp.z, -1, blankProjection()).s, blankPoint());
-          Object.assign(heading, { x: lamp.x, z: lamp.z, tx: pt.tx, tz: pt.tz });
+          Object.assign(heading, { x: lamp.x, z: lamp.z, tx: pt.tx, tz: pt.tz, roadX: pt.x, roadZ: pt.z });
           index = lamp.index;
           slot = w.race["solids"].posts!.slotOf(index);
           spot(0, -RUN_UP, false, SPEED);
         }
+        // Back on the road once the lamp leans: left there, its driver would shove at the lamp until the second hit.
+        if (frame === LEAN_FRAME + 60) w.cars[0]!.spawnFacing(heading.roadX, heading.roadZ, Math.atan2(heading.tx, heading.tz), 0);
         if (frame !== BREAK_FRAME) return;
         leant = w.race["solids"].posts!.lean(slot);
         w.race.recorder.ledger.clear();
