@@ -145,33 +145,29 @@ describe("given the engine warming its programs before the loop starts", () => {
     expect([...drawnMaterials].map((m) => (m === material ? "late" : m.name || m.type)).join()).toBe("late");
   });
 
-  it("when the FX tier rises to High after boot, then the switch queues the warm-up, which links plain paint for both outputs and the finish for the HDR target only, and the paint keeps the finish after", async () => {
+  it("when the FX tier rises to High after boot and a car's paint is new since, then the switch links that car's body alone, plain for both outputs and finished for the HDR target only, and the paint keeps the finish after", async () => {
+    await engine.warmsIdle();
+    const { body, bodyPaint } = engine["live"]()[0]!.lookMeshes();
+    const key = bodyPaint.customProgramCacheKey;
+    bodyPaint.customProgramCacheKey = () => `warm-test-paint${key.call(bodyPaint)}`;
+    bodyPaint.needsUpdate = true;
     compiledPasses.clear();
+    compiledRoots.length = 0;
     engine.setFxTier("high");
     await engine.warmsIdle();
     expect([...compiledPasses].sort().join()).toBe(FINISH_PASSES);
+    for (const root of compiledRoots) expect(root.children.includes(body) && root.children.every((mesh) => [(mesh as THREE.Mesh).material].flat().includes(bodyPaint)), "only the meshes in the new paint are linked").toBe(true);
+    expect(body.parent, "the body on its car").not.toBe(null);
     expect(paintKey().includes(FINISH_KEY_MARK), `key ${paintKey()}`).toBeTruthy();
   });
 
-  it("when the tier steps from High to Low in play, then only the meshes in car paint are linked for it; when a course's art is queued in the same turn, then the whole scene is", async () => {
+  it("when the tier steps from High to Low in play with no paint new since the last warm-up, then nothing is looked up for it; when a course's art is queued in the same turn, then the whole scene is", async () => {
     engine.setFxTier("high");
     await engine.warmsIdle();
-    const painted = new Set<THREE.Object3D>();
-    let meshes = 0;
-    engine["scene"].traverse((o) => {
-      if (!(o instanceof THREE.Mesh)) return;
-      meshes++;
-      if ([o.material].flat().some((m: THREE.Material) => m.userData.carFinish !== undefined)) painted.add(o);
-    });
-    expect(painted.size, "control: meshes in car paint").toBeGreaterThan(0);
-    expect(meshes, "control: the scene holds others too").toBeGreaterThan(painted.size);
     compiledRoots.length = 0;
     engine.setFxTier("low");
     await engine.warmsIdle();
-    expect(compiledRoots.length, "a pass a finish state and output").toBe(FINISH_PASSES.split(",").length);
-    for (const root of compiledRoots) expect(root.children.length === painted.size && root.children.every((mesh) => painted.has(mesh)), "exactly the painted meshes are linked").toBe(true);
-    expect([...painted].filter((mesh) => mesh.parent === null).length, "meshes taken off their cars").toBe(0);
-    compiledRoots.length = 0;
+    expect(compiledRoots.length, "passes over the scene's programs").toBe(0);
     engine.setFxTier("high");
     engine["queueWarm"]();
     await engine.warmsIdle();

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { getCrackMap, makeGlassMaterial } from "../vehicle/car-materials.ts";
-import { applyCarFinish, finishedMaterials, finishForTier, finishMeshes } from "../vehicle/car-finish.ts";
+import { applyCarFinish, finishedMaterials, finishForTier, finishKeysOf, finishMeshes } from "../vehicle/car-finish.ts";
 import { crashWarmWanted, warmCrashPath } from "./crash-warm.ts";
 import { loadSkinKernel, skinKernel } from "../deform/skin-kernel.ts";
 import { EngineCore } from "./engine-core.ts";
@@ -52,8 +52,11 @@ function fillEmpty(o: THREE.Object3D, undo: (() => void)[]): void {
  * Shader warm-up: links every program before the loop runs, then warms new scene content as it appears.
  */
 export abstract class EngineWarm extends EngineCore {
-  /** What the queued warm-up is of: the whole scene, or the car paint alone; null when none is queued. */
-  private warmQueued: "scene" | "finish" | null = null;
+  /** A warm-up is queued, and whether it is of the whole scene (else of the car paint alone). */
+  private warmQueued = false;
+  private wholeQueued = false;
+  /** Each car paint's program keys (`finishKeysOf`) when a warm-up last linked it. */
+  private readonly warmedPaint = new WeakMap<THREE.Material, string>();
   /** Queued or running `warmScene` calls after boot; the scene-switch fade holds black while any is (`SceneFade`). */
   protected warmsInFlight = 0;
   /** Until the boot warm-up resolves (`ready`), the loop reads input only; after it, new scene content warms through `queueWarm`. */
@@ -132,6 +135,7 @@ export abstract class EngineWarm extends EngineCore {
       () => jobs.push(post.warm(this.scene, this.camera, [[this.cine.marks.scene, this.cine.marks.camera]])),
       () => jobs.push(post.warmHdr(this.scene, this.camera, this.scene)),
     );
+    this.notePaint(finishMeshes(this.scene));
     await Promise.all(jobs);
     if (this.disposed) return;
     // After boot every known program has drawn; a whole scene's draw costs the GPU process 0.2–1 s, so only the meshes
@@ -142,15 +146,17 @@ export abstract class EngineWarm extends EngineCore {
   }
 
   /**
-   * `warmScene` for a switch of the car finish: of the scene's programs only the paint's change, so only the meshes wearing it are looked up
-   * (the whole scene's, three times over, cost 15-20 ms on every step of the Auto tier). It finds something to link or draw only in paint made
-   * since the last warm-up (a car's first scratch, a traffic car's colour).
+   * `warmScene` for a switch of the car finish: of the scene's programs only the paint's change, and each paint's were linked in both states by
+   * the last warm-up that saw it, so only the meshes in paint made or changed since are looked up (a car's first scratch, a traffic car's
+   * colour). The whole scene's, three times over, cost 15-20 ms on every step of the Auto tier.
    */
   private async warmFinish(): Promise<void> {
+    const fresh = finishMeshes(this.scene).filter((mesh) => [mesh.material].flat().some((m: THREE.Material) => finishKeysOf(m) !== this.warmedPaint.get(m)));
+    if (fresh.length === 0) return;
     const before = new Set(this.renderer.info.programs ?? []);
     // Listed, not added: `add` would take them off their cars.
     const painted = new THREE.Object3D();
-    painted.children = finishMeshes(this.scene);
+    painted.children = fresh;
     const { post } = this.cine;
     const jobs: Promise<unknown>[] = [];
     this.eachFinish(
@@ -158,12 +164,23 @@ export abstract class EngineWarm extends EngineCore {
       () => jobs.push(post.warmOutputs(painted, this.camera, this.scene)),
       () => jobs.push(post.warmHdr(painted, this.camera, this.scene)),
     );
+    this.notePaint(fresh);
     await Promise.all(jobs);
     if (this.disposed) return;
     const gained = this.materialsWithNewPrograms(painted, before);
     if (gained.size === 0) return;
     this.scene.unparkAll();
     this.drawWarm(gained);
+  }
+
+  /** The paint of `meshes` was linked as it is now. */
+  private notePaint(meshes: readonly THREE.Mesh[]): void {
+    for (const mesh of meshes) {
+      for (const material of [mesh.material].flat()) {
+        const keys = finishKeysOf(material);
+        if (keys !== undefined) this.warmedPaint.set(material, keys);
+      }
+    }
   }
 
   /**
@@ -276,20 +293,25 @@ export abstract class EngineWarm extends EngineCore {
   /**
    * After boot, new scene content (a race course's art, a new car) warms once the current synchronous change
    * is complete (art in the scene, fog set, cars placed): setup menus and the countdown absorb the link, the race doesn't.
-   * `what` "finish": only the car paint changed (`warmFinish`); asked for with a whole scene's, that one covers it.
    */
-  protected queueWarm(what: "scene" | "finish" = "scene"): void {
+  protected queueWarm(): void {
     if (this.warming || this.disposed) return;
-    const queued = this.warmQueued !== null;
-    if (this.warmQueued !== "scene") this.warmQueued = what;
-    if (queued) return;
+    this.wholeQueued = true;
+    this.queuePaintWarm();
+  }
+
+  /** `queueWarm` where only the car paint changed (`warmFinish`); queued with a whole scene's, that one covers it. */
+  protected queuePaintWarm(): void {
+    if (this.warming || this.disposed || this.warmQueued) return;
+    this.warmQueued = true;
     this.warmsInFlight++;
     queueMicrotask(() => {
-      const finishOnly = this.warmQueued === "finish";
-      this.warmQueued = null;
+      const whole = this.wholeQueued;
+      this.warmQueued = false;
+      this.wholeQueued = false;
       // Surfaces added since (a course's art) wear the Ultra set before the compile, so their programs link with the rest.
       this.cine.ultra?.dress();
-      (finishOnly ? this.warmFinish() : this.warmScene())
+      (whole ? this.warmScene() : this.warmFinish())
         .catch((err: unknown) => console.error("Crush Stream program warm-up failed", err))
         .finally(() => this.warmEnded());
     });

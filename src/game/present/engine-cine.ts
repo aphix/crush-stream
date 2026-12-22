@@ -574,7 +574,7 @@ export class Cinematics {
   /** The crash cam (the camera half of the crash): `impact` starts it, `direct` runs it. */
   readonly crash: CrashCam;
   private gpu: GpuTimer | null;
-  /** The engine's warm-up of the car paint alone (`EngineWarm.queueWarm("finish")`): links and draws it in both finish states, outside a frame. */
+  /** The engine's warm-up of the car paint alone (`EngineWarm.queuePaintWarm`): links and draws it in both finish states, outside a frame. */
   private readonly warmFinish: () => void;
 
   constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, view: ChaseCamera, fx: FxRefs, maxCars: number, reduceMotion: boolean, warmFinish: () => void) {

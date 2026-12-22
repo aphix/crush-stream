@@ -422,6 +422,19 @@ export function finishMeshes(root: THREE.Object3D): THREE.Mesh[] {
   return meshes;
 }
 
+/** `material`'s program keys with its finish off and on, whichever state it is in; undefined for a material that cannot draw the finish. */
+export function finishKeysOf(material: THREE.Material): string | undefined {
+  const state: unknown = material.userData.carFinish;
+  if (!isCarFinishState(state)) return undefined;
+  const { on } = state;
+  state.on = false;
+  const plain = material.customProgramCacheKey();
+  state.on = true;
+  const finished = material.customProgramCacheKey();
+  state.on = on;
+  return `${plain} ${finished}`;
+}
+
 /** Every material under `root` drawing the finish now: `applyCarFinish(root, set)` puts these states back. */
 export function finishedMaterials(root: THREE.Object3D): Set<THREE.Material> {
   const on = new Set<THREE.Material>();
