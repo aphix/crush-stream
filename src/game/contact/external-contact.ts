@@ -135,6 +135,10 @@ function roomAcross(count: number): void {
   across.vertex = new Int32Array(count);
 }
 
+function roomPosed(vertices: number): void {
+  if (posed.at.length < 3 * vertices) posed.at = new Float64Array(3 * vertices);
+}
+
 /** The outline nodes of a level car across the box's face, into `across`; their count (0 where the striker is clear of the body's width at its heights). */
 function outlineAcross(car: DeformableCar, box: ContactBox): number {
   const fx = detSin(box.yaw);
@@ -202,7 +206,7 @@ function cageAcross(car: DeformableCar, box: ContactBox, topY: number): number {
   const { pos, panelOn } = car.cage.fields;
   const { vertexCount, vertexGroup } = car.cage.style;
   roomAcross(vertexCount);
-  if (posed.at.length < 3 * vertexCount) posed.at = new Float64Array(3 * vertexCount);
+  roomPosed(vertexCount);
   const at = posed.at;
   const ox = p.x - box.x;
   const oz = p.z - box.z;

@@ -12,6 +12,7 @@ import { FRAME } from "../vehicle/ground-probe.test-util.ts";
 import { setGround } from "../world/ground.ts";
 import { armSolids } from "../world/surfaces.ts";
 import { paint } from "../vehicle/test-support.ts";
+import { FINE_HZ } from "../kernel/constants.ts";
 import { newWorld, stepWorld } from "../engine/world-step.ts";
 import { assignClass, CLASSES, VEHICLE_CLASS_IDS } from "../vehicle/vehicle-classes.ts";
 import { droop, SPRINGS } from "../vehicle/car-suspension.ts";
@@ -550,7 +551,7 @@ describe(`given a wreck spinning on the spot at ${SPIN} rad/s, its front corner 
     const w = backIn - RAMP.len / 2;
     ramps.movePrism(ramps["wedges"][1]!, car.group.position.x + corner.x + ax * u - az * w, car.group.position.z + corner.z + az * u + ax * w, -CORNER_AT, 0, 0);
     const out: THREE.Vector3[] = [];
-    sideContact(car, ramps, { knock() {}, fx() {}, wall: (_id, _car, _closing, _x, _z, nx, nz) => void out.push(new THREE.Vector3(nx, 0, nz)) }, 1 / 240);
+    sideContact(car, ramps, { knock() {}, fx() {}, wall: (_id, _car, _closing, _x, _z, nx, nz) => void out.push(new THREE.Vector3(nx, 0, nz)) }, 1 / FINE_HZ);
     expect(out, "sides that pushed it").toHaveLength(1);
     const [byX, byZ] = own > between ? [-ax, -az] : [-az, ax];
     expect(along(out[0]!, byX, byZ), `pushed out along (${out[0]!.x.toFixed(2)}, ${out[0]!.z.toFixed(2)}), it came in by the side facing (${byX.toFixed(2)}, ${byZ.toFixed(2)})`).toBeCloseTo(1, 6);
