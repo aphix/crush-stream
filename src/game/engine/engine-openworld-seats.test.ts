@@ -364,6 +364,24 @@ describe("given a player on foot whose last-driven car is taken", () => {
   });
 });
 
+describe("given a guest whose last car another player took, so that his reset sat him in his own", () => {
+  it("when that car is free again and he gets out and resets once more, then he sits at the wheel of his own car, the one he last drove, and the other car stays empty", () => {
+    const f = fixture();
+    walkUp(f, 1, PARKED_SEDAN, DRIVER_SIDE);
+    f.seats.getIn(1, PARKED_SEDAN);
+    f.seats.getOut(1);
+    f.table.sit(2, PARKED_SEDAN, 0);
+    expect(f.seats.respawned(1), "control: the first reset's car").toBe(1);
+    expect(f.seats.lastDrivenBy(1), "the car he last drove").toBe(1);
+    f.table.leave(2);
+    f.seats.getOut(1);
+    expect(f.table.carOf(1), "control: he is out").toBe(-1);
+    expect(f.seats.respawned(1), "the second reset's car").toBe(1);
+    expect(f.table.driverOf(1), "who drives his own car").toBe(1);
+    expect(f.table.driverOf(PARKED_SEDAN), "who drives the other").toBe(-1);
+  });
+});
+
 describe("given the room's roster", () => {
   it("when a peer joins, then he sits in his own car; once he has got out he is not seated again; when he leaves, his seat is free", () => {
     const f = fixture();
