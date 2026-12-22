@@ -452,26 +452,18 @@ function fade(wash: { x: number; y: number; halfX: number; halfY: number; peak: 
   });
 }
 
-/**
- * A crew neck's cut (the slot's scoop texel: front low, sides high, half width, m): at the man's measured neck base, 1.42 to
- * 1.43 m at the front, rising to the trapezius beside it. Its rib's edge is a seam `CREW_RIB` m under the cut.
- */
-export const CREW_NECK = [1.425, 1.455, 0.075] as const;
-const CREW_RIB = 0.012;
-const CREW_SEAM_REACH = 0.11;
-const CREW_SEAM_POINTS = 23;
-const crewSeam = Array.from({ length: CREW_SEAM_POINTS }, (_, k) => {
-  const x = -CREW_SEAM_REACH + (2 * CREW_SEAM_REACH * k) / (CREW_SEAM_POINTS - 1);
-  const across = Math.min(1, Math.abs(x) / CREW_NECK[2]);
-  return [x, CREW_NECK[0] + (CREW_NECK[1] - CREW_NECK[0]) * across * across - CREW_RIB] as const;
-});
+/** A crew neck (the slot's scoop texel): the height (m, the man's rest) of the tip of the cone that cuts it, nothing, and its rib's width (m) down the cloth. On the man the ring stands 1.445 m up in front, 1.465 behind and 1.475 over the shoulders. */
+const CREW_TIP = 1.383;
+export const CREW_NECK = [CREW_TIP, 0, 0.018] as const;
+/** The same ring, wider and with no rib, under a suit's and a uniform's shirt collar: outside the collar's top, or cloth shows over it, and inside what the collar covers, or skin shows below it. */
+export const JACKET_NECK = [1.365, 0, 0] as const;
+export const UNIFORM_NECK = [1.37, 0, 0] as const;
 
 /**
- * The casual outfits' seams in the man's rest metres (the shorts wear the same over their own cut): the tee's crew rib, the jeans' fly
+ * The casual outfits' seams in the man's rest metres (the shorts wear the same over their own cut): the jeans' fly
  * (centre seam and J stitch), front pockets' curved openings with rivets, outer and inner leg seams, back yoke and pockets, faded thighs and knees.
  */
 export const JEANS_DECALS: readonly Decal[] = [
-  ...seam("+z", crewSeam),
   ...seam("+z", [[0, BELT_BOTTOM], [0, 0.79]]),
   ...seam("+z", [[0.032, BELT_BOTTOM], [0.032, 0.83], [0.022, 0.805], [0, 0.795]], WORN_SHADE),
   ...BOTH_SIDES.flatMap((side) => seam("+z", FRONT_POCKET.map(([x, y]) => [side * x, y] as const))),
