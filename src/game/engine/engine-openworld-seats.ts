@@ -221,6 +221,12 @@ export class OpenWorldSeats {
     return this.ports.guest() ? NO_CAR : this.respawned(this.ports.self());
   }
 
+  /** Whether a player other than `actor` (default this machine's) is at the wheel of car `car`. */
+  drivenByOther(car: number, actor = this.ports.self()): boolean {
+    const driver = this.table.driverOf(car);
+    return driver >= 0 && driver !== actor;
+  }
+
   /** The car a guest's host will seat him in when he resets (`respawned`), read off his copy of the table; `last`: the car he last drove. -1 for none. */
   wheelFor(last: number): number {
     return this.freeWheel(this.ports.self(), last);

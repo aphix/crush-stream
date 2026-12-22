@@ -624,7 +624,8 @@ export class CrashEngine extends EngineGarage {
         return true;
       },
       ownActor: () => this.ownCar(),
-      placeCarNear: (actor, x, z, yaw) => this.race.placeNear(actor, x, z, yaw),
+      // A car another player drives stays with him; true all the same, or the law would send it to its start.
+      placeCarNear: (actor, x, z, yaw) => this.desk.drivenByOther(actor, actor) || this.race.placeNear(actor, x, z, yaw),
       now: () => performance.now() / 1000,
       eye: (ray) => {
         this.camera.getWorldDirection(_v);

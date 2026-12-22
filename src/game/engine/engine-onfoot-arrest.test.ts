@@ -218,6 +218,43 @@ describe("given the real engine on the open world, the player on foot on the par
       expectOwnCarDelivered();
     });
 
+    it("when he is arrested after riding beside another player at the wheel of his own car, then he is set down at the station and the car stays where it is with that player at its wheel", () => {
+      const { table } = rig.engine["desk"];
+      table.leave(0);
+      table.sit(OTHER, 0, 0);
+      table.sit(0, 0, 1);
+      rig.engine["seat"].focus(0);
+      rig.run(0.2);
+      busted();
+      law().taken(1);
+      rig.run(0.3);
+      const where = car().group.position.clone();
+      law().delivered(door().x, door().z, Math.PI / 2);
+      expect(car().group.position.distanceTo(where), "how far the car moved (m)").toBe(0);
+      rig.run(0.5);
+      const at = rig.torso();
+      expect(rig.phase(), "on foot").toBe("onFoot");
+      expect(hypot2(at.x - door().x, at.z - door().z), "at the station's door (m)").toBeLessThan(SET_DOWN_M * 2);
+      expect(table.driverOf(0), "who drives the car").toBe(OTHER);
+      expect(table.carOf(0), "the car he sits in").toBe(-1);
+      expect(rig.engine["awayCar"](), "the car held on its brakes for him").toBe(-1);
+      expect(car().group.position.distanceTo(where), "half a second on: how far the car moved (m)").toBeLessThan(STAYS_M);
+    });
+
+    it("when the host sets a guest's car down by the station, then it stays where it is while another player drives it, and is brought there once nobody else does", () => {
+      const GUEST = 1;
+      const { table } = rig.engine["desk"];
+      const ports = rig.engine["openWorld"]["ports"];
+      const guests = rig.cars()[GUEST]!.group.position;
+      const where = guests.clone();
+      table.sit(OTHER, GUEST, 0);
+      expect(ports.placeCarNear(GUEST, door().x, door().z, 0), "nothing left for the law to do").toBe(true);
+      expect(guests.distanceTo(where), "driven by another: how far it moved (m)").toBe(0);
+      table.leave(OTHER);
+      expect(ports.placeCarNear(GUEST, door().x, door().z, 0), "placed").toBe(true);
+      expect(hypot2(guests.x - door().x, guests.z - door().z), "by the station (m)").toBeLessThan(KERB_WITHIN_M);
+    });
+
     it("when this machine is a guest's and he is set down, then his car is not moved here (the host places it) and he stands at the door on foot", () => {
       // He is out of his car before this machine becomes a guest's: a guest's get-out waits for its host, and this row is about the set-down.
       rig.getOut();

@@ -259,13 +259,13 @@ export class OnFootDirector {
     this.host.seat.focus(carIndex);
   }
 
-  /** The law sets him down at (x, z) facing `yaw`: he stands there, his own car brought to the road nearest, and the controls are his again. */
+  /** The law sets him down at (x, z) facing `yaw`: he stands there, his own car brought to the road nearest (it stays where it is while another player drives it), and the controls are his again. */
   deliver(x: number, z: number, yaw: number): void {
     const { ragdolls, seat } = this.host;
     if (this.flow.phase !== "arrested") return;
-    // After a ride the car he got out of is another player's: the one brought to him is the one he drives.
+    // After a ride the car brought to him is the one he last drove, not the one he rode in.
     const car = this.ride.rode ? this.host.drivenCar() : this.flow.car;
-    if (this.host.runsCars() && !this.host.freshCarNear(car, x, z, yaw)) this.host.respawn();
+    if (this.host.runsCars() && this.host.desk()?.drivenByOther(car) !== true && !this.host.freshCarNear(car, x, z, yaw)) this.host.respawn();
     this.endView();
     ragdolls.stopWalker();
     const ground = activeGround().heightAt(x, z);
