@@ -118,11 +118,12 @@ describe("given a post hit harder than it can take", () => {
 
   it("when a lamp post leaned one way takes as hard a hit from the other side, then that breaks it: bent back is bent again", () => {
     const { solids } = driveAt(LAMP, [8]);
+    const knocked = new Uint8Array(1);
     expect(solids.posts!.lean(0), "control: leaned by the first (rad)").toBeGreaterThan(0.2);
     const car = makeCar("shape");
     const world = makeWorld([car], false, false, null);
     let breaks = 0;
-    world.world.collide = (c, i, h) => propContact(c, i, solids, new Uint8Array(1), { knock: () => void breaks++, fx: () => {}, wall: () => {} }, h);
+    world.world.collide = (c, i, h) => propContact(c, i, solids, knocked, { knock: () => void breaks++, fx: () => {}, wall: () => {} }, h);
     launch(car, 0, 2 * AHEAD, Math.PI, 0, -8);
     armSolids(solids);
     for (let f = 0; f < RUN_S * FRAME_HZ; f++) tickWorld(world);
@@ -139,9 +140,10 @@ describe("given a post hit harder than it can take", () => {
 
   it("when the posts are stood up again, then the broken one leans at a hit and stops the car as it did whole", () => {
     const { solids } = driveAt(LAMP, [15]);
+    const knocked = new Uint8Array(1);
     const car = makeCar("shape");
     const world = makeWorld([car], false, false, null);
-    world.world.collide = (c, i, h) => propContact(c, i, solids, new Uint8Array(1), { knock: () => {}, fx: () => {}, wall: () => {} }, h);
+    world.world.collide = (c, i, h) => propContact(c, i, solids, knocked, { knock: () => {}, fx: () => {}, wall: () => {} }, h);
     solids.standPosts();
     expect(solids.posts!.lean(0), "lean (rad)").toBe(0);
     launch(car, 0, 0, 0, 0, 8);
