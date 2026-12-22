@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { hypot2 } from "../kernel/physics-core.js";
 import type { HighlightClip } from "../match/highlights.ts";
+import { Reader, Writer } from "../net/codec.ts";
+import { LEAN_ROW, MAX_LEANS, readCourseKey } from "../net/course-key.ts";
+import { OPENWORLD_ID } from "../world/openworld/openworld-course.ts";
 import { propColliders, type PropCollider } from "../world/placements.ts";
 import { makeWorld, type World } from "../world/race-world.test-util.ts";
 import { setGround } from "../world/ground.ts";
@@ -73,6 +76,23 @@ describe("given a guest's oval whose lamp post is off its spot or leans", () => 
     expect(w.race.hearProps(upright), "it is broken here, standing there").toBe(false);
     expect(w.race.propKnocked(lamp.index), "nothing changed").toBe(true);
     expect(w.race.hearProps(broken), "as it is here").toBe(true);
+  });
+});
+
+describe("given a guest's open world with more posts leaning than a message holds", () => {
+  it("when the host's props are heard, their list full and some that lean here not on it, then nothing asks for his scene to be cleared and each leans on", () => {
+    const w = makeWorld();
+    w.race.showLobby(OPENWORLD_ID);
+    const posts = w.race["solids"].posts!;
+    const rows: number[] = [];
+    for (let slot = 0; slot < MAX_LEANS + 1; slot++) rows.push(posts.prop[slot]!, 0.2, 0, 0.2);
+    w.race.leanTo(Float32Array.from(rows));
+    const wire = new Writer();
+    w.race.writeProps(wire);
+    const key = readCourseKey(new Reader().reset(wire.done()));
+    expect(key.leans.length / LEAN_ROW, "control: posts in the message").toBe(MAX_LEANS);
+    expect(w.race.hearProps(key), "heard with nothing to clear").toBe(true);
+    expect(Array.from({ length: posts.count }, (_, slot) => slot).filter((slot) => posts.leans(slot)).length, "posts that lean").toBe(MAX_LEANS + 1);
   });
 });
 

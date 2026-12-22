@@ -10,7 +10,7 @@ import { postLift, propLift, type PropHits } from "../contact/prop-contact.ts";
 import { Campaign } from "../match/campaign.ts";
 import { colliderGap, placeCourse, propColliders, solidsOf, type Placed, type PropCollider } from "../world/placements.ts";
 import { postOf, SIGNAL_POST_STYLE } from "../world/posts.ts";
-import { type CourseKey, LEAN_ROW, writeCourseKey } from "../net/course-key.ts";
+import { type CourseKey, LEAN_ROW, MAX_LEANS, writeCourseKey } from "../net/course-key.ts";
 import type { Writer } from "../net/codec.ts";
 import { armSolids, Surface } from "../world/surfaces.ts";
 import { wallColliders } from "../world/track-sections.ts";
@@ -657,7 +657,8 @@ export abstract class RaceField {
     if (knocked.length !== (n + 7) >> 3) return true;
     for (let i = 0; i < n; i++) if (this.knocked[i] === 1 && !holds(knocked, i)) return false;
     const { posts } = this.solids;
-    if (posts !== null) for (let slot = 0; slot < posts.count; slot++) if (posts.leans(slot) && !holds(knocked, posts.prop[slot]!) && !named(leans, posts.prop[slot]!)) return false;
+    // A full list leaves leaning posts out: one missing from it says nothing.
+    if (posts !== null && leans.length < MAX_LEANS * LEAN_ROW) for (let slot = 0; slot < posts.count; slot++) if (posts.leans(slot) && !holds(knocked, posts.prop[slot]!) && !named(leans, posts.prop[slot]!)) return false;
     for (let i = 0; i < n; i++) if (holds(knocked, i) && this.knocked[i] === 0 && (PREFABS[this.placed[i]!.prefab].body === "knock" || (posts?.slotOf(i) ?? -1) >= 0)) this.flyFrom(i);
     this.leanTo(leans, false);
     return true;

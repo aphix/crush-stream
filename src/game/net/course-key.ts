@@ -2,7 +2,7 @@ import type { PostField } from "../world/posts.ts";
 import type { Reader, Writer } from "./codec.ts";
 
 /** A keyframe's course section holds at most this many leaning posts; the ones past it stand upright in a replay. */
-const MAX_LEANS = 64;
+export const MAX_LEANS = 64;
 /** The knocked props' byte count says with this bit that the leaning posts follow: a course with none writes nothing for them. */
 const LEANS_FOLLOW = 0x8000;
 /** Numbers a leaning post in `CourseKey.leans`: its prop's index, its lean (rad) as a plan vector and how far it was bent in all (rad, `PostField.bent`). */
