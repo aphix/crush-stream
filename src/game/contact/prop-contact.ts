@@ -427,7 +427,14 @@ export function propContact(car: DeformableCar, i: number, solids: Surface, knoc
   const count = solids.prismsNear(pos.x, pos.z, _span.reach + DOOR_REACH + _span.ahead);
   solids.prismsVisited += count;
   const list = solids.nearList;
-  for (let n = 0; n < count; n++) solidContact(car, i, solids, list[n]!, knocked, hits, dt);
+  // Each prism counts the masses on its own face; the next slice's structure step asks whether any prism of the slice held some (`world-step.ts` zeroes the count before the pass), so the order the prisms are listed in decides nothing.
+  const d = car.deform;
+  let onFaces = d.faceContacts;
+  for (let n = 0; n < count; n++) {
+    solidContact(car, i, solids, list[n]!, knocked, hits, dt);
+    onFaces = Math.max(onFaces, d.faceContacts);
+  }
+  d.faceContacts = onFaces;
 }
 
 /** Fastest a side pushes a body point out (m/s): a point that came down deep in a wedge slides out, never teleports (a step's push stays under 1 cm); it ends this far (m) outside, so the push leaves nothing on its plane. */
