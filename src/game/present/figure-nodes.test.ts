@@ -274,7 +274,12 @@ describe("given a cat and a dog whose heads and tails are turned", () => {
   it("when the upscaler's scene pass draws a cat, then last frame's position is its posed one: a turned head is not motion", () => {
     const { mesh } = turnedAnimal(SPECIES.cat);
     const { vertex } = buildShader(upscalerRenderer(), mesh, patched(mesh.material));
-    expect(vertex, "the previous position's own pose").toMatch(/positionPrevious = vec3<f32>\(/);
+    const written = (name: string): string[] => Array.from(vertex.matchAll(new RegExp(`varyings\\.${name} = (.+);`, "g")), ([, value]) => value!);
+    const [now, before] = [written("positionLocal"), written("positionPrevious")];
+    expect([now.length, before.length], "each is written at rest, posed, then stood by its instance's matrix").toEqual([3, 3]);
+    expect(before[1], "last frame's pose is this frame's, written before the matrix").toBe(now[1]);
+    expect(now[1], "control: the pose, not the vertex at rest").not.toBe(now[0]);
+    for (const stood of [now[2], before[2]]) expect(stood, "the instance's matrix, last").toContain("[ instanceIndex ]");
   });
 });
 
