@@ -138,7 +138,7 @@ const HOT = {
   "src/game/vehicle/loose-step.ts": ["stepLoose", "landOn"],
   "src/game/vehicle/loose-dent.ts": ["recordDent", "applyDents", "carve"],
   "src/game/deform/streamed-deform.ts": ["pullSensorsFromMasses", "bakeLocalSkin", "solveCages", "capCageCorners", "fitCagesToMasses", "sameBake", "flushSent"],
-  "src/game/deform/deform-state.ts": ["stepCrush", "bakeSkin", "update", "flushSkin", "roofPast"],
+  "src/game/deform/deform-state.ts": ["massBaked", "stepCrush", "bakeSkin", "update", "flushSkin", "roofPast"],
   "src/game/deform/deform-contact.ts": ["stepStructure"],
   "src/game/deform/frame-tilt.ts": ["seatTilt"],
   "src/game/deform/hub-ride.ts": ["rideCage"],
