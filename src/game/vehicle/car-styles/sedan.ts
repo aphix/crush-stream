@@ -94,7 +94,7 @@ const SEDAN_LAMP_SHAPES = {
       { line: { points: [[0, 0.832], [0.4, 0.832]] }, width: 0.006, tone: "chrome" },
     ],
   },
-  // The fog pods in the bumper's corners, and the wide dark lower intake between them (front iso), its ends off the centre line's seam:
+  // The fog pods in the bumper's corners, and the wide dark lower intake between them (front iso), its halves met at the middle:
   // 5.4 cm of upright face down to the chin (the reference's runs to its bottom edge), 2.5 cm of body colour under the grille.
   // Met on the body too: the fascia's wrapped corner is held inside it.
   front: {

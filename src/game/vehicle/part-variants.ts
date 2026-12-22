@@ -9,9 +9,10 @@ import { carTone } from "./car-tones.ts";
 import { CAR_STYLE_IDS, CAR_STYLES, drawnStyle, type BodyStyle } from "./car-variants.ts";
 import { GRILLE_SEAT, MIRROR_REACH, MIRROR_ROOT, PART_KIND, partGeometry, PLATE_RISE, type PartKind } from "./part-geometry.ts";
 import { makeChassisGeometry } from "./car-chassis-mesh.ts";
-import { makeBumperShell } from "./car-bumper-shell.ts";
+import { apartFolds, makeBumperShell } from "./car-bumper-shell.ts";
 import { decimate } from "./cage-mesh.ts";
-import { glassX, makeHoodGeometry, makeTrunkGeometry } from "./car-mesh.ts";
+import { splitCreases } from "./car-crease.ts";
+import { CREASE_DEGREES, glassX, makeHoodGeometry, makeTrunkGeometry } from "./car-mesh.ts";
 import { bootPivot } from "./hinge-spec.ts";
 import { LampDrape, type Patch, type SkinPoint, type SkinSheet } from "./lamp-drape.ts";
 import { DRIVER_SIDE, FITTING_ATTRIBUTE, FITTING_TONE } from "./constants.ts";
@@ -333,8 +334,12 @@ type LampLoop = LampShape["loops"][number];
 type LampPoint = LampLoop["points"][number];
 type LampTone = LampShape["lens"];
 
-/** Lamp build (m): how far proud of the skin the lens, cells and inlays (strips, rounds) stand, each layer 2.5 mm over the one under it (2 mm and under z-fights at chase range); the bezel lip's width, its default crest over the lens and how deep its foot sinks into the skin; the segments round a round. A bumper lamp's bezel is one slope: from `lap` in over its lens's edge and as far above it, out to `sink` over the cover. */
-const LAMP_SHAPE = { lens: 0.003, cell: 0.0055, inlay: 0.008, bezel: 0.008, recess: 0.006, sink: 0.001, lap: 0.003, segments: 16 } as const;
+/** Lamp build (m): how far proud of the skin the lens, cells and inlays (strips, rounds) stand, each layer 2.5 mm over the one under it (2 mm and under z-fights at chase range); the bezel lip's width, its default crest over the lens and how deep its foot sinks into the skin; the segments round a round. A bumper lamp's bezel is one slope: from `lap` in over its lens's edge and `crest` above it, out to `foot` over the cover; a crest under the lap hides the lens's edge from a slant too. */
+const LAMP_SHAPE = { lens: 0.003, cell: 0.0055, inlay: 0.008, bezel: 0.008, recess: 0.006, sink: 0.001, lap: 0.004, crest: 0.0018, foot: 0.0015, segments: 16 } as const;
+/** A bumper loop's point this near (m) the car's middle is set on it: its two halves are one lamp, with no bezel between them. */
+const MIDDLE_SNAP = 0.01;
+/** A rim point this near (m) the middle is on it. */
+const ON_MIDDLE = 1e-4;
 /** Skin turned from a rim's by more than this (cosine) is the panel past a fold. */
 const SAME_PANEL = 0.94;
 /** Skin kept (m) round a lamp's met points for meeting the points between them: a ray there only needs the skin near the lamp. */
@@ -391,7 +396,6 @@ const BUMPER_TONE: Partial<Record<LampTone, number>> = FITTING_TONE;
 function bumperTone(geo: THREE.BufferGeometry, tone: LampTone): THREE.BufferGeometry {
   const fitting = BUMPER_TONE[tone];
   if (fitting === undefined) throw new Error(`A bumper's trim draws no ${tone} lamp tone`);
-  geo.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(geo.getAttribute("position").count * 2), 2));
   return withTone(geo, FITTING_ATTRIBUTE, fitting);
 }
 
@@ -522,17 +526,40 @@ function loopSign(loop: readonly SkinPoint[]): number {
   return area.dot(normal) >= 0 ? 1 : -1;
 }
 
-/** Rows of points along the closed `line`, each `[out, up]` off its line point: out across the line (away from the loop's inside) and met on the skin again, so a bezel's foot hugs a curving corner; then up along the skin normal. Stitched into quads. */
-function lampRibbon(skin: LampSkin, line: readonly SkinPoint[], rows: readonly (readonly [number, number])[]): Patch {
+const onMiddle = (s: SkinPoint): boolean => Math.abs(s.p.x) < ON_MIDDLE;
+/** Whether nothing runs along the rim from `a` to `b`: a lid opens away from the body, and at the car's middle the lamp's other half goes on. */
+const parted = (a: SkinPoint, b: SkinPoint): boolean => a.lid !== b.lid || (onMiddle(a) && onMiddle(b));
+
+/** Lifts the outer row of a ribbon's `points`, `rows` to a station along `line`, wherever the skin between two stations rises to it (a ridge of a bumper's cover), to stand `foot` over it. */
+function clearRidges(skin: LampSkin, line: readonly SkinPoint[], points: readonly SkinPoint[], rows: number, foot: number): void {
+  const lifts = line.map(() => 0);
+  const outer = (i: number): SkinPoint => points[i * rows + rows - 1]!;
+  for (let i = 0; i < line.length; i++) {
+    const j = (i + 1) % line.length;
+    if (parted(line[i]!, line[j]!)) continue;
+    const [a, b] = [outer(i), outer(j)];
+    const n = a.n.clone().add(b.n).normalize();
+    for (const t of [0.25, 0.5, 0.75]) {
+      const q = a.p.clone().lerp(b.p, t);
+      const lift = Math.min(LAMP_SHAPE.bezel, skin.onto(q, n, a.lid).p.sub(q).dot(n) + foot);
+      for (const k of [i, j]) lifts[k] = Math.max(lifts[k]!, lift);
+    }
+  }
+  for (const [i, lift] of lifts.entries()) outer(i).p.addScaledVector(outer(i).n, lift);
+}
+
+/** Rows of points along the closed `line`, each `[out, up]` off its line point: out across the line (away from the loop's inside) and met on the skin again, so a bezel's foot hugs a curving corner; then up along the skin normal. Stitched into quads. `foot`: the outer row is kept that far (m) over the skin between its points too (`clearRidges`). */
+function lampRibbon(skin: LampSkin, line: readonly SkinPoint[], rows: readonly (readonly [number, number])[], foot: number | null = null): Patch {
   const n = line.length;
   const sign = loopSign(line);
   const points: SkinPoint[] = [];
   for (let i = 0; i < n; i++) {
     const s = line[i]!;
     const beside = [line[(i + n - 1) % n]!, line[(i + 1) % n]!];
-    // At a shut line the rim ends square to its own panel's run, not turned toward the other panel's.
-    const [prev, next] = beside.map((other) => (other.lid === s.lid ? other : s)) as [SkinPoint, SkinPoint];
+    // At a shut line the rim ends square to its own panel's run, not turned toward the other panel's; at the middle, on it.
+    const [prev, next] = beside.map((other) => (parted(s, other) ? s : other)) as [SkinPoint, SkinPoint];
     const out = new THREE.Vector3().crossVectors(next.p.clone().sub(prev.p), s.n).normalize().multiplyScalar(sign);
+    if (onMiddle(s)) out.setX(0).normalize();
     for (const [o, up] of rows) {
       const q = s.p.clone().addScaledVector(out, o);
       const at = o === 0 ? s : skin.onto(q, s.n, s.lid);
@@ -542,11 +569,11 @@ function lampRibbon(skin: LampSkin, line: readonly SkinPoint[], rows: readonly (
     }
   }
   const r = rows.length;
+  if (foot !== null) clearRidges(skin, line, points, r, foot);
   const index: number[] = [];
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n;
-    // A lid opens away from the body: nothing is stretched across its shut line.
-    if (line[i]!.lid !== line[j]!.lid) continue;
+    if (parted(line[i]!, line[j]!)) continue;
     for (let k = 0; k < r - 1; k++) index.push(i * r + k, j * r + k, i * r + k + 1, i * r + k + 1, j * r + k, j * r + k + 1);
   }
   return facingOut({ points, index });
@@ -596,9 +623,10 @@ function patchGeometry(patch: Patch, up: number): [THREE.BufferGeometry, THREE.B
   return [body!, lid!];
 }
 
-/** A bumper lamp's layer is thinned while its surface stays within this far (m) of what it was, its area within this share: it is drawn wherever the bumper is, near and far. */
-const THIN_OFF = 0.0006;
-const THIN_AREA = 0.06;
+/** A bumper lamp's layer is thinned while its surface stays within this far (m) of what it was, its area within this share, and every corner of its outline that turns past this cosine stays. */
+const THIN_OFF = 0.0003;
+const THIN_AREA = 0.03;
+const THIN_CORNER = 0.97;
 
 const cornersOf = (geo: THREE.BufferGeometry): THREE.Triangle[] => {
   const [position, index] = [geo.getAttribute("position"), geo.getIndex()!];
@@ -610,18 +638,44 @@ const cornersOf = (geo: THREE.BufferGeometry): THREE.Triangle[] => {
 };
 const areaOf = (tris: readonly THREE.Triangle[]): number => tris.reduce((sum, tri) => sum + tri.getArea(), 0);
 
-/** `geo` on the fewest of its own vertices that keep it within `THIN_OFF` of itself; `geo` itself where none can go. */
+/** 1 for each vertex of `geo` at a corner of its outline (`THIN_CORNER`). */
+function outlineCorners(geo: THREE.BufferGeometry): Uint8Array {
+  const [position, index] = [geo.getAttribute("position"), geo.getIndex()!];
+  const at = (v: number): THREE.Vector3 => new THREE.Vector3().fromBufferAttribute(position, v);
+  const place = (v: number): string => at(v).toArray().map((c) => Math.round(c * 1e5)).join();
+  const edges = new Map<string, [number, number] | null>();
+  for (let t = 0; t < index.count; t += 3) {
+    for (let k = 0; k < 3; k++) {
+      const [a, b] = [index.getX(t + k), index.getX(t + ((k + 1) % 3))];
+      const key = [place(a), place(b)].sort().join("|");
+      // Two triangles share it: no outline.
+      edges.set(key, edges.has(key) ? null : [a, b]);
+    }
+  }
+  const turns = new Map<string, THREE.Vector3[]>();
+  for (const edge of edges.values()) {
+    if (edge === null) continue;
+    const way = at(edge[1]).sub(at(edge[0])).normalize();
+    for (const v of edge) turns.set(place(v), [...(turns.get(place(v)) ?? []), way]);
+  }
+  return Uint8Array.from({ length: position.count }, (_, v) => {
+    const ways = turns.get(place(v));
+    return ways !== undefined && (ways.length !== 2 || ways[0]!.dot(ways[1]!) < THIN_CORNER) ? 1 : 0;
+  });
+}
+
+/** `geo` on the fewest of its own vertices that keep it within `THIN_OFF` of itself, its outline's corners with it; `geo` itself where none can go. */
 function thinned(geo: THREE.BufferGeometry): THREE.BufferGeometry {
-  const [position, normal, index] = [geo.getAttribute("position"), geo.getAttribute("normal"), geo.getIndex()!];
+  const [position, index] = [geo.getAttribute("position"), geo.getIndex()!];
+  const corners = outlineCorners(geo);
   const whole = areaOf(cornersOf(geo));
   // One weld group, not the first: that one's nose and tail are a car body's (`decimate`).
   const group = new Uint8Array(position.count).fill(1);
   const [p, near] = [new THREE.Vector3(), new THREE.Vector3()];
   const at = Float32Array.from(position.array);
   const attempt = (vertices: number): THREE.BufferGeometry | null => {
-    const { source, tris } = decimate(at, index.array, group, vertices);
-    const pick = (from: THREE.BufferAttribute | THREE.InterleavedBufferAttribute) => new THREE.Float32BufferAttribute(Array.from(source).flatMap((v) => [from.getX(v), from.getY(v), from.getZ(v)]), 3);
-    const thin = new THREE.BufferGeometry().setAttribute("position", pick(position)).setAttribute("normal", pick(normal)).setIndex(Array.from(tris));
+    const { source, tris } = decimate(at, index.array, group, vertices, 0, corners);
+    const thin = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(Array.from(source).flatMap((v) => [at[v * 3]!, at[v * 3 + 1]!, at[v * 3 + 2]!]), 3)).setIndex(Array.from(tris));
     const left = cornersOf(thin);
     if (Math.abs(areaOf(left) / whole - 1) > THIN_AREA) return null;
     for (let v = 0; v < position.count; v++) {
@@ -641,6 +695,13 @@ function thinned(geo: THREE.BufferGeometry): THREE.BufferGeometry {
     }
   }
   return best;
+}
+
+/** One layer of a bumper lamp as its bumper's mesh draws it: thinned, and folded as sharply as the cover is, a crease and no soft edge. */
+function bumperPiece(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  const thin = geo.getIndex()!.count > 0 ? thinned(geo) : geo;
+  thin.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(thin.getAttribute("position").count * 2), 2));
+  return apartFolds(splitCreases(thin, CREASE_DEGREES.bumper));
 }
 
 /** A lamp built on its skin (car frame, right side): the body's share and the boot lid's. */
@@ -665,7 +726,10 @@ type Piece = [Patch, number, LampTone, LampLayer, glows?: boolean];
 
 /** `shape` met on `skin`: its lens loops filled, a bezel lip round each, its cells, strips and rounds, each in its tone (`tone`; `glows` for a lens that lights over its tone). */
 function buildShape(shape: LampShape, skin: LampSkin, tone: (geo: THREE.BufferGeometry, t: LampTone, glows?: boolean) => THREE.BufferGeometry, bumper = false, lift = 0): BuiltLamp {
-  const meet = (l: LampLoop) => l.points.map((p) => skin.at(p, l.side));
+  const meet = (l: LampLoop) => l.points.map((p) => {
+    const s = skin.at(p, l.side);
+    return bumper && Math.abs(s.p.x) < MIDDLE_SNAP ? { ...s, p: s.p.clone().setX(0) } : s;
+  });
   const [loops, cells, strips] = [shape.loops.map(meet), (shape.cells ?? []).map((c) => meet(c.loop)), (shape.strips ?? []).map((s) => meet(s.line))];
   const rounds = (shape.rounds ?? []).map((r) => skin.at(r.at, r.side));
   skin.narrow([...loops.flat(), ...cells.flat(), ...strips.flat(), ...rounds]);
@@ -690,7 +754,7 @@ function buildShape(shape: LampShape, skin: LampSkin, tone: (geo: THREE.BufferGe
     const rimTone = shape.bezel === "chrome" ? "chrome" : "dark";
     for (const [i, l] of loops.entries()) {
       const rim = drapes[i]!.rim(l);
-      if (bumper) pieces.push([lampRibbon(skin, rim, [[-LAMP_SHAPE.lap, LAMP_SHAPE.lens + LAMP_SHAPE.lap + lift], [LAMP_SHAPE.bezel, lift + LAMP_SHAPE.sink]]), 0, rimTone, LAMP_LAYER.bezel]);
+      if (bumper) pieces.push([lampRibbon(skin, rim, [[-LAMP_SHAPE.lap, LAMP_SHAPE.lens + LAMP_SHAPE.crest + lift], [LAMP_SHAPE.bezel, lift + LAMP_SHAPE.foot]], lift + LAMP_SHAPE.foot), 0, rimTone, LAMP_LAYER.bezel]);
       else pieces.push([lampRibbon(skin, rim, lip.slice(0, 2)), 0, rimTone, LAMP_LAYER.bezel], [lampRibbon(skin, rim, lip.slice(1)), 0, rimTone, LAMP_LAYER.foot]);
     }
   }
@@ -700,7 +764,7 @@ function buildShape(shape: LampShape, skin: LampSkin, tone: (geo: THREE.BufferGe
     const [b, l] = patchGeometry(patch, up);
     for (const [share, made] of [[body, b], [lid, l]] as const) {
       const whole = withoutEmptyTriangles(made);
-      const geo = bumper && whole.getIndex()!.count > 0 ? thinned(whole) : whole;
+      const geo = bumper ? bumperPiece(whole) : whole;
       geo.userData.lampLayers = new Array<number>(geo.getAttribute("position").count).fill(layer);
       share.push(tone(geo, t, glows));
     }

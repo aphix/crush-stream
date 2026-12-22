@@ -4040,6 +4040,17 @@ describe("given a body style's mirrors, grille, badges and lamps", () => {
     expect(filled, `${(filled * 1e4).toFixed(0)} of the intake's ${(whole * 1e4).toFixed(0)} cm² in the grille backing's tone (the rest its bezel lip)`).toBeGreaterThan(whole / 2);
   });
 
+  it("when the sedan's lower intake is met from ahead across the car's middle, then its cavity runs through it: no seam, no bezel and no body colour between its halves", () => {
+    const bumper = new THREE.Mesh(freshGeometry(CAR_STYLES.sedan, "bumperFront"));
+    const tone = bumper.geometry.getAttribute(FITTING_ATTRIBUTE);
+    const ray = new THREE.Raycaster();
+    const met = [-0.02, -0.007, -0.003, 0.0005, 0.003, 0.007, 0.02].map((x) => {
+      ray.set(new THREE.Vector3(x, 0.25 - CAR_STYLES.sedan.bumpers.front.seat.y, 2), new THREE.Vector3(0, 0, -1));
+      return tone.getX(ray.intersectObject(bumper, false)[0]!.face!.a);
+    });
+    expect(met.join(), "the tones met, left to right").toBe(met.map(() => FITTING_TONE.cavity).join());
+  });
+
   it("when the wagon's corner intake is read above its lower intake, then its dark recess starts no further inboard than x .59, as the reference's narrow recess", () => {
     const style = CAR_STYLES.wagon;
     const { seat } = style.bumpers.front;
