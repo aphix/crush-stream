@@ -1,0 +1,69 @@
+import { describe, expect, it } from "vitest";
+import { driverLook, OUTFIT, type DriverLook } from "./driver-look.ts";
+import { heightReversals, litFragment, neckColumns, neckRing, neckShaderOf, scoopOf } from "./dummy-neckline.test-util.ts";
+import { figureIn, type PoseName } from "./dummy-posed.test-util.ts";
+
+const MAN: DriverLook = { ...driverLook(1, 0), woman: false };
+/** Neighbouring points of a neckline are this many degrees apart round the neck: 4 to 6 mm along it. */
+const BEARING_STEP = 3;
+/** The most a clean neckline may rise or fall between neighbours (m). */
+const SMOOTH_RISE = 0.006;
+/** It rises over each shoulder and falls in front and behind, a wobble under this (m) not counted: four turns. */
+const WOBBLE = 0.003;
+const RING_TURNS = 4;
+/** The rib is this wide all round (m). */
+const RIB = [0.012, 0.024] as const;
+/** Her scoop's edge in front of the shoulder's top, from here to here (degrees from her +x), runs at least this far out (m). */
+const SCOOP_SIDE = [24, 48] as const;
+const SCOOP_WIDE = 0.09;
+
+/** The neckline and rib drawn on `look` in `pose`, by the lit program's own functions. */
+function drawnRing(pose: PoseName, look: DriverLook) {
+  const figure = figureIn(pose, false, look);
+  return neckRing(neckColumns(figure, BEARING_STEP), neckShaderOf(litFragment(figure.mesh)), scoopOf(figure));
+}
+
+describe("given a man in a crew neck", () => {
+  const testCases = [
+    { it: "when he stands in a T-shirt, then its neckline is one smooth ring round his neck", portly: false, outfit: "TEE", pose: "rest" },
+    { it: "when he stands in a jumper, then its neckline is one smooth ring round his neck", portly: false, outfit: "LONG_SLEEVE", pose: "rest" },
+    { it: "when a portly man stands in a T-shirt, then its neckline is one smooth ring round his neck", portly: true, outfit: "TEE", pose: "rest" },
+    { it: "when he turns his head to its limit to one side, then his neckline is still one smooth ring", portly: false, outfit: "TEE", pose: "head-left" },
+    { it: "when he turns his head to its limit to the other side, then his neckline is still one smooth ring", portly: false, outfit: "TEE", pose: "head-right" },
+    { it: "when he looks down as far as he can, then his neckline is still one smooth ring", portly: false, outfit: "TEE", pose: "head-down" },
+    { it: "when a portly man turns his head to its limit, then his neckline is still one smooth ring", portly: true, outfit: "TEE", pose: "head-left" },
+  ] as const;
+
+  for (const testCase of testCases) {
+    it(testCase.it, () => {
+      const ring = drawnRing(testCase.pose, { ...MAN, portly: testCase.portly, outfit: OUTFIT[testCase.outfit] });
+      expect(ring.length, "bearings read").toBe(360 / BEARING_STEP);
+      let steepest = { rise: 0, bearing: -1 };
+      for (const [k, { at, bearing }] of ring.entries()) {
+        const rise = Math.abs(ring[(k + 1) % ring.length]!.at.y - at.y);
+        if (rise > steepest.rise) steepest = { rise, bearing };
+      }
+      expect(steepest.rise, `the neckline's highest step between neighbours (m), at ${steepest.bearing} degrees round his neck`).toBeLessThan(SMOOTH_RISE);
+      expect(Math.max(...ring.map(({ turns }) => turns)), "changes between skin and cloth down the neck: one edge, no tooth over a gap").toBe(1);
+    });
+  }
+
+  for (const portly of [false, true]) {
+    it(`when ${portly ? "a portly man" : "he"} stands in a T-shirt, then its neckline dips only in front and behind, and a rib of even width follows it all the way round`, () => {
+      const ring = drawnRing("rest", { ...MAN, portly, outfit: OUTFIT.TEE });
+      const ribs = ring.map(({ rib }) => rib);
+      expect(heightReversals(ring, WOBBLE), "turns between rising and falling round the ring").toBe(RING_TURNS);
+      expect(Math.min(...ribs), "the rib's narrowest (m)").toBeGreaterThan(RIB[0]);
+      expect(Math.max(...ribs), "the rib's widest (m)").toBeLessThan(RIB[1]);
+      expect(Math.max(...ring.map(({ grooves }) => grooves)), "grooves under the neckline").toBe(1);
+    });
+  }
+});
+
+describe("given a woman in her scoop-necked top", () => {
+  it("when she stands, then the scoop stays wide in front of her shoulders' tops: no crew neck's ring closes it", () => {
+    const side = drawnRing("rest", { ...MAN, woman: true, outfit: OUTFIT.TOP }).filter(({ bearing }) => bearing >= SCOOP_SIDE[0] && bearing <= SCOOP_SIDE[1]);
+    expect(side.length, "bearings read").toBe(9);
+    expect(Math.min(...side.map(({ at }) => at.x)), "the scoop's narrowest half width there (m)").toBeGreaterThan(SCOOP_WIDE);
+  });
+});

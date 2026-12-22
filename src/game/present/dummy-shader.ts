@@ -1,6 +1,6 @@
 import type * as THREE from "three";
 import { DECAL_FACE_AT, DECAL_FLAT, DECAL_H, DECAL_HALF_X, DECAL_HALF_Z, DECAL_NO_PAINT, DECAL_RAISE_STEP, DECAL_W, DECAL_Y, decalMap, FABRIC, FABRIC_CONTRAST, FABRIC_ENV, FABRIC_MAP, FABRIC_MATERIAL, FABRIC_RELIEF, FABRIC_ROUGHNESS, FABRIC_TILE } from "./dummy-cloth.ts";
-import { DRESS_DECALS } from "./dummy-dress.ts";
+import { DRESS_DECALS, ROUND_NECK } from "./dummy-dress.ts";
 import { EYE_U, EYES_AT, FACE_HALF_WIDTH, FACE_SPAN } from "./dummy-head.ts";
 import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, CAPPED, CUTS_AT, FLAGS_AT, LEFT_ARM, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, OPTIONAL, ORBS_AT, PALETTE_AT, PRINT_ATTRIBUTE, ROLE, ROLES, RIGHT_ARM, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, SHOULDER_JOINTS, TORSO } from "./dummy-rig.ts";
 import { FACE_RELIEF, faceReliefMap, PRINT_CELL, PRINT_CELLS, PRINT_TEXELS, printMap } from "./dummy-texture.ts";
@@ -78,10 +78,14 @@ vec3 dollColour() { return dollTexel(${PALETTE_AT} + int(roleKind.x + 0.5)).rgb;
 
 /** What a body region shows where the cuts put it: bare skin, the top, the trousers, the shoes (their roles, in this order). */
 const PICK = { BARE: 0, TOP: 1, PANTS: 2, SHOES: 3 } as const;
-/** A neckline's curve (the slot's scoop texel) is its front, at rest z past this (m). */
-const SCOOP_FRONT_Z = 0;
-/** Behind, a neckline runs no lower than the neck's base (m, the man's rest). */
+/** Behind (rest z under 0), a scoop runs no lower than the neck's base (m, the man's rest). */
 const BACK_NECKLINE = 1.46;
+/** The upright axis (rest z, m) of the cone a crew neck is cut by, opening upward at 45 degrees: a level cut runs out along the nearly level tops of the shoulders. It stands forward of the neck's middle, so the ring rides higher behind and dips in front. */
+const NECK_AXIS_Z = -0.035;
+/** A crew neck's rib ends in a stitched groove this wide (m) each side of its middle, sunk this deep (m) and shaded so. */
+const RIB_GROOVE_HALF = 0.003;
+const RIB_GROOVE_SINK = -0.0003;
+const RIB_GROOVE_SHADE = 0.86;
 /** The body's skin above this (m, the man's rest: under the neck, over every hand) takes the torso's cut too, so a neckline falling between a shirt row and the neck's skin row is cut sharp instead of blended along the triangle. */
 const NECK_SKIN_FROM = 1.3;
 /** Cut-offs fray (m) over this much above the leg's cut and drop threads this far below it; long trousers (cut under this) do not. */
@@ -127,12 +131,18 @@ const DOLL_CUTS = /* glsl */ `
 vec4 dollRow(int x, int slot) { return texelFetch(dolls, ivec2(x, slot), 0); }
 const int DOLL_PICK_ROLE[4] = int[4](${ROLE.SKIN}, ${ROLE.SHIRT}, ${ROLE.LEGS}, ${ROLE.SHOE});
 vec3 dollPicked(int slot, int pick) { return dollRow(${PALETTE_AT} + DOLL_PICK_ROLE[pick], slot).rgb; }
+// The height of the neckline over rest point p: skin above it, cloth below.
+float dollNeckline(vec4 scoop, vec3 p) {
+  int neckPower = (int(scoop.w + 0.5) >> 16) & 15;
+  float ahead = p.z - ${glslFloat(NECK_AXIS_Z)};
+  if (neckPower == ${ROUND_NECK}) return scoop.x + sqrt(p.x * p.x + ahead * ahead);
+  float curve = mix(scoop.x, scoop.y, pow(abs(p.x) / max(scoop.z, 0.001), float(neckPower)));
+  return p.z > 0.0 ? curve : max(curve, ${glslFloat(BACK_NECKLINE)});
+}
 vec3 dollCut(int slot, vec3 p, vec4 region, out int pick) {
   vec4 cuts = dollRow(${CUTS_AT}, slot);
   vec4 scoop = dollRow(${CUTS_AT + 1}, slot);
-  float across = abs(p.x) / max(scoop.z, 0.001);
-  float neckline = mix(scoop.x, scoop.y, pow(across, float((int(scoop.w + 0.5) >> 16) & 15)));
-  bool scooped = p.y > (p.z > ${glslFloat(SCOOP_FRONT_Z)} ? neckline : max(neckline, ${glslFloat(BACK_NECKLINE)}));
+  bool scooped = p.y > dollNeckline(scoop, p);
   ivec4 picks = ivec4(p.y < cuts.z ? ${PICK.PANTS} : (scooped ? ${PICK.BARE} : ${PICK.TOP}), p.y < cuts.x ? ${PICK.BARE} : ${PICK.TOP}, p.y < cuts.y ? ${PICK.BARE} : ${PICK.PANTS}, p.y < cuts.w ? ${PICK.SHOES} : ${PICK.BARE});
   int strongest = region.x >= max(region.y, max(region.z, region.w)) ? 0 : (region.y >= max(region.z, region.w) ? 1 : (region.z >= region.w ? 2 : 3));
   pick = region.x + region.y + region.z + region.w > 0.0 ? picks[strongest] : ${PICK.BARE}; // no region weight (a hand, a shell): never a garment picked by rest height alone
@@ -187,6 +197,13 @@ const int DOLL_ROLE_FABRIC[${ROLES}] = int[${ROLES}](${byRole(ROLE_FABRIC, FABRI
 const float DOLL_ROLE_ROUGHNESS[${ROLES}] = float[${ROLES}](${byRole(ROLE_ROUGHNESS, -1).map(glslFloat).join(", ")});
 const float DOLL_ROLE_METAL[${ROLES}] = float[${ROLES}](${byRole(ROLE_METAL, 0).map(glslFloat).join(", ")});
 const float DOLL_ROLE_ENV[${ROLES}] = float[${ROLES}](${byRole(ROLE_ENV, -1).map(glslFloat).join(", ")});
+// How far (m) down the cloth from a crew neck's edge the rest point p is: its height under the cut, over how fast the two part along the body there, whose rest normal is n.
+float dollHem(vec4 scoop, vec3 p, vec3 n) {
+  float ahead = p.z - ${glslFloat(NECK_AXIS_Z)};
+  float outward = (n.x * p.x + n.z * ahead) / max(sqrt(p.x * p.x + ahead * ahead), 0.001);
+  float across = outward - n.y;
+  return (dollNeckline(scoop, p) - p.y) / sqrt(max(2.0 - across * across, 0.01));
+}
 int dollPickFabric(int pick, int kit) { return pick == ${PICK.BARE} ? ${FABRIC.SKIN} : (kit >> (4 * (pick - 1))) & 15; }
 int dollRoleFabric(int role, int kit, int flags) {
   int fabric = DOLL_ROLE_FABRIC[role];
@@ -218,7 +235,8 @@ vec3 dollCutColour = dollCut(vDollSlot, dollP, vDollRegion, dollPick);
 float dollOnBody = min(vDollRegion.x + vDollRegion.y + vDollRegion.z + vDollRegion.w, 1.0);
 vec3 dollCloth = mix(vDollColour, dollCutColour, dollOnBody);
 vec4 dollCuts = dollRow(${CUTS_AT}, vDollSlot);
-int dollKit = int(dollRow(${CUTS_AT + 1}, vDollSlot).w + 0.5);
+vec4 dollScoop = dollRow(${CUTS_AT + 1}, vDollSlot);
+int dollKit = int(dollScoop.w + 0.5);
 int dollRoleHere = vDollRole & ${ON_BODY_MESH - 1};
 // Any region weight takes the pick's fabric: switching to the role's at 0.5 made a wrist's relief jump (an arm's role fabric is the top's) and glint.
 int dollFabric = dollOnBody > 0.0 ? dollPickFabric(dollPick, dollKit) : dollRoleFabric(dollRoleHere, dollKit, int(dollRow(${FLAGS_AT}, vDollSlot).x + 0.5));
@@ -236,6 +254,10 @@ float dollAbove = dollP.y - dollCuts.y;
 float dollFray = dollPick == ${PICK.PANTS} || dollRoleHere == ${ROLE.LEGS} ? 1.0 - smoothstep(0.0, ${glslFloat(FRAY_ABOVE)}, dollAbove) : (dollPick == ${PICK.BARE} && vDollRegion.z > 0.5 ? 1.0 - smoothstep(0.0, ${glslFloat(FRAY_BELOW)}, -dollAbove) : 0.0);
 dollFray *= step(${glslFloat(FRAY_FROM)}, dollCuts.y) * step(${glslFloat(-FRAY_BELOW)}, dollAbove) * step(dollAbove, ${glslFloat(FRAY_ABOVE)});
 dollCloth = mix(dollCloth, vec3(${FRAY_THREAD.map(glslFloat).join(", ")}), dollFray * smoothstep(0.45, 0.7, dollWeave.g));
+float dollRibbed = step(0.5, dollOnBody) * float(dollPick == ${PICK.TOP} && ((dollKit >> 16) & 15) == ${ROUND_NECK}) * step(0.001, dollScoop.z);
+float dollGroove = dollRibbed * (1.0 - smoothstep(0.5, 1.0, abs(dollHem(dollScoop, dollP, dollN) - dollScoop.z) / ${glslFloat(RIB_GROOVE_HALF)}));
+dollCloth *= mix(1.0, ${glslFloat(RIB_GROOVE_SHADE)}, dollGroove);
+dollHeight += dollGroove * ${glslFloat(RIB_GROOVE_SINK)};
 int dollDecalLayer = (dollKit >> 12) & 15;
 vec3 dollFacing = abs(dollN);
 bool dollSideways = dollFacing.x >= dollFacing.z;
