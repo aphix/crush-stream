@@ -16,7 +16,7 @@ import { tyreClearance } from "./tyre-clearance.test-util.ts";
 import { CLASSES, carClass } from "./vehicle-classes.ts";
 import { must } from "../kernel/must.test-util.ts";
 import { tyresTop, worstHoldOverRest } from "./skin-stretch.test-util.ts";
-import { FLANK_HIT, hiddenTwins, NOSE_HIT } from "./hidden-twins.test-util.ts";
+import { FLANK_HIT, hiddenTwins, NOSE_HIT, TAIL_HIT } from "./hidden-twins.test-util.ts";
 import { ROW_KEEP } from "./tyre-carried.ts";
 import { makeShell } from "./car-panels.ts";
 import { allocatedBytes } from "../kernel/alloc-sample.test-util.ts";
@@ -959,18 +959,20 @@ describe("given a sedan wreck driven in a slalom whose tyre holds are deferred w
     return { drawn: positionsOf((object as THREE.Mesh).geometry), sim: [...object.position.toArray(), ...object.quaternion.toArray(), shape.count, shape.plate, ...shape.centre.toArray(), ...shape.half.toArray(), ...shape.points] };
   };
   const skinDeferredTears = [
-    { it: "when a quarter panel is torn off a car no camera sees whose skin is owed, then its shell, start and loose shape are the drawn twin's bit for bit", part: "quarterL", strike: FLANK_HIT },
-    { it: "when an arch flare is torn off a car no camera sees whose skin is owed, then its shell, start and loose shape are the drawn twin's bit for bit", part: "archFL", strike: NOSE_HIT },
-    { it: "when the bonnet is torn off a car no camera sees whose skin is owed, then its skin, start and loose shape are the drawn twin's bit for bit", part: LID.hood, strike: NOSE_HIT },
+    { it: "when a quarter panel is torn off a car no camera sees whose skin is owed, then its shell, start and loose shape are the drawn twin's bit for bit", part: "quarterL", strike: FLANK_HIT, style: "sedan", behindM: 0 },
+    { it: "when an arch flare is torn off a car no camera sees whose skin is owed, then its shell, start and loose shape are the drawn twin's bit for bit", part: "archFL", strike: NOSE_HIT, style: "sedan", behindM: 0 },
+    { it: "when the bonnet is torn off a car no camera sees whose skin is owed, then its skin, start and loose shape are the drawn twin's bit for bit", part: LID.hood, strike: NOSE_HIT, style: "sedan", behindM: 0 },
+    { it: "when a hatchback's gate is torn off a car no camera sees whose skin is owed, its glass 3 cm or more behind the drawn twin's, then its skin, start and loose shape, the glass in it, are the drawn twin's bit for bit", part: LID.trunk, strike: TAIL_HIT, style: "hatchback", behindM: 0.03 },
   ] as const;
   for (const testCase of skinDeferredTears) {
     it(testCase.it, () => {
       const drawnOf = (car: DeformableCar): Float32Array => {
         const part = car["parts"].find((p) => p.name === testCase.part)!;
+        if (part.name === LID.trunk) return positionsOf(car.glassPanes.find((g) => g.name === "rear")!.mesh.geometry);
         return positionsOf(part.region ? makeShell(part.region, car.body.geometry) : (part.object as THREE.Mesh).geometry);
       };
       const on = (car: DeformableCar): boolean => !car["parts"].find((p) => p.name === testCase.part)!.detached;
-      const twins = hiddenTwins((lazy, every) => lazy.deform.skinOwed && on(lazy) && on(every) && farthestApart(drawnOf(lazy), drawnOf(every)) > 0, testCase.strike, true);
+      const twins = hiddenTwins((lazy, every) => lazy.deform.skinOwed && on(lazy) && on(every) && farthestApart(drawnOf(lazy), drawnOf(every)) > testCase.behindM, testCase.strike, true, testCase.style);
       must(twins, "no frame came with the hidden car's skin owed and the part's skin behind the twin's");
       const [every, lazy] = [twins.every.car, twins.lazy.car];
       for (const car of [every, lazy]) car["detachPart"](car["parts"].find((p) => p.name === testCase.part)!, 0);
