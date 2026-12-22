@@ -39,6 +39,8 @@ const HAND_KEPT = 1e-5;
 export class ActFigure {
   readonly pose: FigurePose = { x: 0, z: 0, yaw: 0, stride: 0, speed: 0, feetY: 0, surfaceY: 0, activity: ACTIVITY.none, clock: 0, left: ACTIVITY_OPEN_ENDED, cup: 0 };
   phase: Phase = "none";
+  /** The seconds the next `step` takes (a double handed across a call is boxed; a field is written in place). */
+  dt = 0;
   /** Where his body stands, which he steps back to off a seat. */
   homeX = 0;
   homeZ = 0;
@@ -133,32 +135,32 @@ export class ActFigure {
     return this.sunk * Math.max(0, HIP_Y + pose.feetY - pose.surfaceY - CAR_DOOR.hipOverSeat);
   }
 
-  step(dt: number): void {
-    const { pose } = this;
+  step(): void {
+    const { pose, dt } = this;
     if (this.phase === "clip" && pose.activity === ACTIVITY.buy) {
       pose.clock += dt;
       pose.left -= dt;
       if (pose.left <= 0) this.end();
     } else if (this.phase === "clip") {
       pose.clock += dt;
-      this.turnTo(this.toward + STROKE * detSin(2 * Math.PI * STROKE_HZ * pose.clock), dt);
+      this.turnTo(this.toward + STROKE * detSin(2 * Math.PI * STROKE_HZ * pose.clock));
     } else if (this.phase === "straighten") {
       pose.left -= dt * STRAIGHTEN_RATE;
       if (pose.left <= 0) this.end();
-    } else if (this.phase !== "none") this.stepSeat(dt);
+    } else if (this.phase !== "none") this.stepSeat();
   }
 
-  private stepSeat(dt: number): void {
-    const { pose, seats, seat } = this;
+  private stepSeat(): void {
+    const { pose, seats, seat, dt } = this;
     const yaw = seats[seat + SEAT.yaw]!;
     if (this.phase === "stepIn") {
-      const there = this.stepTo(seats[seat + SEAT.standX]!, seats[seat + SEAT.standZ]!, WALK_SPEED, yaw, dt);
+      const there = this.stepTo(seats[seat + SEAT.standX]!, seats[seat + SEAT.standZ]!, WALK_SPEED, yaw);
       if (!there || Math.abs(wrapAngle(yaw - pose.yaw)) > FACED) return;
       this.phase = "sitDown";
       pose.activity = ACTIVITY.sitDown;
       pose.clock = 0;
     } else if (this.phase === "sitDown") {
-      this.turnTo(yaw, dt);
+      this.turnTo(yaw);
       pose.clock += dt;
       this.sinkTo(pose.clock);
       if (pose.clock >= SIT_TO) this.takeSeat();
@@ -170,7 +172,7 @@ export class ActFigure {
       this.phase = "stepOut";
       pose.activity = ACTIVITY.none;
       pose.clock = 0;
-    } else if (this.stepTo(this.homeX, this.homeZ, RUN_SPEED, pose.yaw, dt)) this.end();
+    } else if (this.stepTo(this.homeX, this.homeZ, RUN_SPEED, pose.yaw)) this.end();
   }
 
   private takeSeat(): void {
@@ -180,13 +182,13 @@ export class ActFigure {
   }
 
   /** He steps toward (x, z), facing the way it goes until the last shuffle turns him to `yaw`; true once he is there. */
-  private stepTo(x: number, z: number, speed: number, yaw: number, dt: number): boolean {
+  private stepTo(x: number, z: number, speed: number, yaw: number): boolean {
     const { pose } = this;
     const dx = x - pose.x;
     const dz = z - pose.z;
     const gap = hypot2(dx, dz);
-    const step = speed * dt;
-    this.turnTo(gap > SHUFFLE_M ? detAtan2(dx, dz) : yaw, dt);
+    const step = speed * this.dt;
+    this.turnTo(gap > SHUFFLE_M ? detAtan2(dx, dz) : yaw);
     if (gap <= step) {
       pose.x = x;
       pose.z = z;
@@ -200,8 +202,8 @@ export class ActFigure {
     return false;
   }
 
-  private turnTo(yaw: number, dt: number): void {
-    const most = TURN_RATE * dt;
+  private turnTo(yaw: number): void {
+    const most = TURN_RATE * this.dt;
     this.pose.yaw = wrapAngle(this.pose.yaw + Math.max(-most, Math.min(most, wrapAngle(yaw - this.pose.yaw))));
   }
 

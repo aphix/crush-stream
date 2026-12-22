@@ -164,7 +164,8 @@ export class OpenWorldDoings {
         this.spotOf(car);
         figure.homeX = _spot.x;
         figure.homeZ = _spot.z;
-        figure.step(this.dt);
+        figure.dt = this.dt;
+        figure.step();
       }
     }
     players.poses.cup[car] = this.cups[car]!.grip();

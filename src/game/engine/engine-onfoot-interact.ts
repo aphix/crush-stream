@@ -367,7 +367,8 @@ export class OnFootInteract {
       shape.homeX = _torso.x;
       shape.homeZ = _torso.z;
     }
-    shape.step(dt);
+    shape.dt = dt;
+    shape.step();
     if (!shape.active) this.finish();
     else if (shape.phase !== "clip") return;
     else if (this.kind === "counter") this.buying();
