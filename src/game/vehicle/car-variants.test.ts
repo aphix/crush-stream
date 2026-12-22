@@ -12,14 +12,14 @@ import { drawnRoofTopY } from "./car-roof-end.ts";
 import { aPillarTopZ, aPostRearZ, bPillarBand, beltX, beltY, doorGlassFrontZ, floorY, pillarBands, REAR_GLASS_BOW, rockerAt, sideBowZ, tubWall } from "./car-lines.ts";
 import { doorSkinStand, doorSkinZ, drawnDoorCard, makeDoorGeometry, mirrorSeatX } from "./car-door-mesh.ts";
 import { GRILLE_SEAT, MIRROR_REACH, MIRROR_ROOT, PART_KIND, partGeometry, type PartSeat } from "./part-geometry.ts";
-import { drawnLamp, drawnPart, GRILLE_BACKING, lampRest, lampSeatAt } from "./part-variants.ts";
+import { bumperLamps, drawnLamp, drawnPart, lampRest, lampSeatAt } from "./part-variants.ts";
 import { RAIL_LIP, RAIL_PROUD, gatePosts, makeGreenhouseFrame, makeRoofGeometry } from "./car-greenhouse-mesh.ts";
 import { makeChassisGeometry, withGateSurround } from "./car-chassis-mesh.ts";
 import { gateLip, gateSpoiler, makeRoofFittings, withFrontBand, withHoodBulge, withRearFittings } from "./car-fittings-mesh.ts";
 import { DOOR_GLASS_SEAT, domeFall, glassCorners, makeBodyGlassTrim, makeRearGlass, makeRearSideGlass, makeSideGlass, makeWindshield, rearGlassInset, windshieldPoint, windshieldSideX } from "./car-glass.ts";
 import { windshieldEdge } from "./windshield-edge.test-util.ts";
 import { archLipGeometry, makeWellLiners } from "./car-well-mesh.ts";
-import { LIGHT_BAR_FOOT, PAINT_COLOR_TONE, PAINTED_ATTRIBUTE, PUSH_BAR_REACH, TRIM_BLACK, TRIM_CHROME, TRIM_FINISH, bumperMaterial, makeLightBar, toned, trimMaterial } from "./car-materials.ts";
+import { LIGHT_BAR_FOOT, PAINT_COLOR_TONE, PAINTED_ATTRIBUTE, PUSH_BAR_REACH, TRIM_BLACK, TRIM_CHROME, TRIM_FINISH, bumperMaterial, makeLightBar, trimMaterial } from "./car-materials.ts";
 import { gapToSkin, solidFaces, trianglesOf } from "./bumper-cover.test-util.ts";
 import { BUMPER_COVERS } from "./bumper-covers.ts";
 import { freshGeometry } from "./car-templates.ts";
@@ -3875,7 +3875,7 @@ describe("given a body style's mirrors, grille, badges and lamps", () => {
     expect(!makeRearGlass({ ...hatch, rearGlass: { ...q, frame: undefined } }).hasAttribute(GLASS_ATTRIBUTE), "no frit without a frame").toBe(true);
   });
 
-  it("when a style puts lamps on its bumpers, then the grille seat draws the front ones on the fascia and the tail trim the rear ones, with no shared dark strip across the tail", () => {
+  it("when a style puts lamps on its bumpers, then each bumper's own mesh draws them on its cover, with no shared dark strip across the tail", () => {
     const sedan = CAR_STYLES.sedan;
     const meet = (front: boolean, x: number, y: number): number => {
       const { seat } = sedan.bumpers[front ? "front" : "rear"];
@@ -3891,12 +3891,12 @@ describe("given a body style's mirrors, grille, badges and lamps", () => {
       });
     };
     const { front, rear } = sedan.bumpers;
-    const grille = drawnPart(PART_KIND.grille, sedan).geometry;
-    const grilleAt = new THREE.Vector3(0, front.seat.y + GRILLE_SEAT.y, front.seat.z + GRILLE_SEAT.z);
-    for (const x of [-0.6, 0.6]) expect(near(grille, grilleAt, new THREE.Vector3(x, 0.305, meet(true, Math.abs(x), 0.305))), `the fog lens at x ${x} on the fascia`).toBeTruthy();
-    const trim = drawnPart(PART_KIND.tailTrim, sedan).geometry;
-    const trimAt = new THREE.Vector3(0, rear.seat.y, -rear.seat.z);
-    for (const x of [-0.55, 0.55]) expect(near(trim, trimAt, new THREE.Vector3(x, 0.495, meet(false, Math.abs(x), 0.495))), `the reflector at x ${x} on the fascia`).toBeTruthy();
+    const frontLamps = freshGeometry(sedan, "bumperFront");
+    const frontAt = new THREE.Vector3(0, front.seat.y, front.seat.z);
+    expect((frontLamps.getAttribute(FITTING_ATTRIBUTE).array as Float32Array).includes(FITTING_TONE.cavity), "the front bumper's mesh carries its fog lens").toBe(true);
+    for (const x of [-0.6, 0.6]) expect(near(bumperLamps(sedan, true)!, frontAt, new THREE.Vector3(x, 0.305, meet(true, Math.abs(x), 0.305))), `the fog lens at x ${x} on the fascia`).toBeTruthy();
+    const rearAt = new THREE.Vector3(0, rear.seat.y, -rear.seat.z);
+    for (const x of [-0.55, 0.55]) expect(near(bumperLamps(sedan, false)!, rearAt, new THREE.Vector3(x, 0.495, meet(false, Math.abs(x), 0.495))), `the reflector at x ${x} on the fascia`).toBeTruthy();
     const plate = partGeometry(PART_KIND.tailTrim);
     plate.computeBoundingBox();
     expect(plate.boundingBox!.max.x - plate.boundingBox!.min.x, `the platform tail trim is the plate alone, ${(plate.boundingBox!.max.x - plate.boundingBox!.min.x).toFixed(2)} m wide`).toBeLessThan(0.4);
@@ -3929,8 +3929,8 @@ describe("given a body style's mirrors, grille, badges and lamps", () => {
         const shell = makeBumperShell(front, style);
         const drawn = front ? withFrontBand(shell, style, makeShellInlay) : withRearFittings(shell, style, makeShellInlay);
         const cover = new THREE.Mesh(drawn.translate(0, seat.y, front ? seat.z : -seat.z), new THREE.MeshBasicMaterial());
-        const geo = drawnPart(front ? PART_KIND.grille : PART_KIND.tailTrim, style).geometry;
-        const seated = geo.clone().translate(0, seat.y + (front ? GRILLE_SEAT.y : 0), front ? seat.z + GRILLE_SEAT.z : -seat.z);
+        const geo = bumperLamps(style, front)!;
+        const seated = geo.clone().translate(0, seat.y, front ? seat.z : -seat.z);
         const [pos, index, layers] = [seated.getAttribute("position"), seated.getIndex()!, geo.userData.lampLayers as number[]];
         let lenses = 0;
         for (let t = 0; t < index.count; t += 3) {
@@ -3972,8 +3972,8 @@ describe("given a body style's mirrors, grille, badges and lamps", () => {
         if (!shape) continue;
         const { seat } = style.bumpers[front ? "front" : "rear"];
         const z = front ? seat.z : -seat.z;
-        const fitting = new THREE.Mesh(drawnPart(front ? PART_KIND.grille : PART_KIND.tailTrim, style).geometry);
-        fitting.position.set(0, seat.y + (front ? GRILLE_SEAT.y : 0), z + (front ? GRILLE_SEAT.z : 0));
+        const fitting = new THREE.Mesh(bumperLamps(style, front)!);
+        fitting.position.set(0, seat.y, z);
         const fascia = new THREE.Mesh(makeBumperShell(front, style));
         fascia.position.set(0, seat.y, z);
         const body = new THREE.Mesh(makeChassisGeometry(style));
@@ -4000,7 +4000,7 @@ describe("given a body style's mirrors, grille, badges and lamps", () => {
     expect(sunk, `the control: of ${read} points, those still met with the lamps sunk 2 cm`).toBe(0);
   });
 
-  it("when a rear bumper is plateless, then its tail trim is its bumper lamps alone, with no platform plate in it", () => {
+  it("when a rear bumper is plateless, then its tail trim draws nothing: no platform plate", () => {
     const plate = partGeometry(PART_KIND.tailTrim).getAttribute("color");
     const cream = [plate.getX(0), plate.getY(0), plate.getZ(0)].join();
     const creams = (id: CarStyleId): number => {
@@ -4015,26 +4015,19 @@ describe("given a body style's mirrors, grille, badges and lamps", () => {
   });
 
   it("when a bumper lamp's lens is black, then the hatchback's and the SUV's diffuser bands are the trim's matte black plastic, not a glossy dark lens", () => {
-    const plastic = toned(new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute([0, 0, 0], 3)), TRIM_BLACK, TRIM_FINISH.plastic.roughness, TRIM_FINISH.plastic.metalness);
-    const [black, texel] = [Array.from(plastic.getAttribute("color").array).join(), plastic.getAttribute("uv").getX(0)];
     for (const id of ["hatchback", "wagon"] as const) {
-      const trim = drawnPart(PART_KIND.tailTrim, CAR_STYLES[id]).geometry;
-      const [c, uv] = [trim.getAttribute("color"), trim.getAttribute("uv")];
-      const band = Array.from({ length: c.count }, (_, i) => i).filter((i) => [c.getX(i), c.getY(i), c.getZ(i)].join() === black);
-      expect(band.length, `${id}: no black plastic in the tail trim`).toBeGreaterThan(0);
-      expect(band.filter((i) => uv.getX(i) !== texel).length, `${id}: black vertices off the plastic finish's texel`).toBe(0);
+      const tones = new Set((bumperLamps(CAR_STYLES[id], false)!.getAttribute(FITTING_ATTRIBUTE) as THREE.BufferAttribute).array);
+      expect(tones.has(FITTING_TONE.black), `${id}: no black plastic in its rear bumper lamps`).toBe(true);
+      expect(tones.has(FITTING_TONE.dark), `${id}: a glossy dark lens in its rear bumper lamps`).toBe(false);
     }
   });
 
   it("when a bumper lamp's lens is a cavity, then the sedan's lower intake under the grille is filled in the grille backing's matte near-black, not a glossy dark lens mirroring the road", () => {
-    const backing = toned(new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute([0, 0, 0], 3)), ...GRILLE_BACKING);
-    const tone = (g: THREE.BufferGeometry, i: number) => [g.getAttribute("color").getX(i), g.getAttribute("color").getY(i), g.getAttribute("color").getZ(i), g.getAttribute("uv").getX(i)].join();
-    const key = tone(backing, 0);
     const sedan = CAR_STYLES.sedan;
-    const y0 = sedan.bumpers.front.seat.y + GRILLE_SEAT.y;
-    const grille = drawnPart(PART_KIND.grille, sedan).geometry;
-    const pos = grille.getAttribute("position");
-    const index = grille.getIndex()!;
+    const y0 = sedan.bumpers.front.seat.y;
+    const lamps = bumperLamps(sedan, true)!;
+    const [pos, tone] = [lamps.getAttribute("position"), lamps.getAttribute(FITTING_ATTRIBUTE)];
+    const index = lamps.getIndex()!;
     const tri = new THREE.Triangle();
     let [filled, whole] = [0, 0];
     for (let t = 0; t < index.count; t += 3) {
@@ -4042,7 +4035,7 @@ describe("given a body style's mirrors, grille, badges and lamps", () => {
       const middle = tri.getMidpoint(new THREE.Vector3());
       if (Math.abs(middle.x) >= 0.4 || middle.y + y0 <= 0.23 || middle.y + y0 >= 0.27) continue;
       whole += tri.getArea();
-      if (tone(grille, index.getX(t)) === key) filled += tri.getArea();
+      if (tone.getX(index.getX(t)) === FITTING_TONE.cavity) filled += tri.getArea();
     }
     expect(filled, `${(filled * 1e4).toFixed(0)} of the intake's ${(whole * 1e4).toFixed(0)} cm² in the grille backing's tone (the rest its bezel lip)`).toBeGreaterThan(whole / 2);
   });
@@ -4050,12 +4043,11 @@ describe("given a body style's mirrors, grille, badges and lamps", () => {
   it("when the wagon's corner intake is read above its lower intake, then its dark recess starts no further inboard than x .59, as the reference's narrow recess", () => {
     const style = CAR_STYLES.wagon;
     const { seat } = style.bumpers.front;
-    const geo = drawnPart(PART_KIND.grille, style).geometry.clone().translate(0, seat.y + GRILLE_SEAT.y, seat.z + GRILLE_SEAT.z);
-    const [pos, col] = [geo.getAttribute("position"), geo.getAttribute("color")];
+    const geo = bumperLamps(style, true)!.translate(0, seat.y, seat.z);
+    const [pos, tone] = [geo.getAttribute("position"), geo.getAttribute(FITTING_ATTRIBUTE)];
     let [inner, count] = [Infinity, 0];
     for (let i = 0; i < pos.count; i++) {
-      // 0x0e0f11 is the dark lens tone (`SHAPE_TONE.dark`).
-      if (pos.getY(i) > 0.5 && new THREE.Color(col.getX(i), col.getY(i), col.getZ(i)).getHex() === 0x0e0f11) {
+      if (pos.getY(i) > 0.5 && tone.getX(i) === FITTING_TONE.dark) {
         inner = Math.min(inner, Math.abs(pos.getX(i)));
         count++;
       }

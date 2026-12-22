@@ -6,6 +6,7 @@ import { DOOR_GLASS_SEAT } from "../vehicle/car-glass.ts";
 import { wheelsOf } from "../vehicle/car-lines.ts";
 import { bumperMaterial, makeWheelGeometry, makeWheelMaterial, treadNormalMap } from "../vehicle/car-materials.ts";
 import { ownGeometry, STYLE_PRODUCTS, type StyleProduct } from "../vehicle/car-templates.ts";
+import { coverIndex, lampRange } from "../vehicle/bumper-lamps.ts";
 import { CAR_STYLES, type BodyStyle, type CarStyleId } from "../vehicle/car-variants.ts";
 import { CLASSES, STYLE_CLASS } from "../vehicle/vehicle-classes.ts";
 import { STYLE_WHEELS } from "../vehicle/wheel-batch.ts";
@@ -131,8 +132,10 @@ function clustered(g: THREE.BufferGeometry, cell: number): THREE.BufferGeometry 
   const slotOf = new Map<string, number>();
   const sums: number[] = [];
   const counts: number[] = [];
-  const merged = new Int32Array(pos.count);
-  for (let i = 0; i < pos.count; i++) {
+  // A bumper's lamps are too small to show on a parked car: its cover alone.
+  const vertices = lampRange(g)?.from ?? pos.count;
+  const merged = new Int32Array(vertices);
+  for (let i = 0; i < vertices; i++) {
     const key = `${Math.round(pos.getX(i) / cell)},${Math.round(pos.getY(i) / cell)},${Math.round(pos.getZ(i) / cell)}`;
     let slot = slotOf.get(key);
     if (slot === undefined) {
@@ -146,7 +149,7 @@ function clustered(g: THREE.BufferGeometry, cell: number): THREE.BufferGeometry 
     for (let c = 0; c < 3; c++) sums[slot * 3 + c]! += pos.getComponent(i, c);
   }
   const position = Float32Array.from(sums, (sum, k) => sum / counts[Math.floor(k / 3)]!);
-  const from = g.index ? g.index.array : Uint32Array.from({ length: pos.count }, (_, i) => i);
+  const from = g.index ? coverIndex(g) : Uint32Array.from({ length: pos.count }, (_, i) => i);
   const kept: number[] = [];
   const seen = new Set<string>();
   for (let t = 0; t < from.length; t += 3) {

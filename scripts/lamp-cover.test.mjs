@@ -1,12 +1,16 @@
 import * as THREE from "three";
 import { beforeAll, describe, expect, it } from "vitest";
+import { DENT, dentBeside } from "./lib/dent-beside.mjs";
 import { carPieces } from "./lib/drawn-shapes.mjs";
 import { lampFaults, lampUnits } from "./lib/lamp-cover.mjs";
 import { stubBrowser } from "../src/game/engine/engine-headless.test-util.ts";
-import { CAR_STYLE_IDS } from "../src/game/vehicle/car-variants.ts";
+import { DeformableCar } from "../src/game/vehicle/car.ts";
+import { CAR_STYLE_IDS, CAR_STYLES } from "../src/game/vehicle/car-variants.ts";
 
 /** The most (cm²) of a panel, or of a lamp's own lower layer, that may show through one lamp in any view. */
 const MOST_CM2 = 0.5;
+/** The same through a bumper lamp whose bumper a hit pushed in 5 cm. */
+const DENTED_CM2 = 5;
 const POSES = [
   { name: "as built", pose: null },
   { name: "with its doors and lids open", pose: "open" },
@@ -55,4 +59,45 @@ describe("given every car style's lamps where they sit", () => {
       });
     }
   }
+});
+
+describe("given a car whose end a hit pushed in 5 cm beside its lamps", () => {
+  beforeAll(() => stubBrowser());
+
+  for (const id of CAR_STYLE_IDS) {
+    for (const end of ["front", "rear"]) {
+      if (!CAR_STYLES[id].lamps.shapes?.[end]) continue;
+      it(`when the ${id}'s ${end} bumper lamps are looked at, then none has over ${DENTED_CM2} cm² of its cover or the skin through it, or floats off it: they bend with the cover`, () => {
+        let moved = 0;
+        const pieces = carPieces(id, null, true, (car) => {
+          moved = dentBeside(car, end).moved;
+        });
+        const lamps = lampFaults(pieces).filter(({ name }) => name.startsWith(`${end} bumper`));
+        const shown = lamps.flatMap((lamp) => THROUGH.filter((fault) => !(lamp.faults[fault].cm2 <= DENTED_CM2)).map((fault) => `${lamp.name}: ${fault} ${lamp.faults[fault].cm2.toFixed(2)} cm² at ${lamp.faults[fault].at}`));
+        expect(moved, "the control: the skin was pushed in (m)").toBeGreaterThanOrEqual(DENT);
+        expect(lamps.length, "bumper lamps read, one a side").toBe(2);
+        expect(shown.join("; "), `${id} ${end}`).toBe("");
+      });
+    }
+  }
+});
+
+describe("given a sedan's front bumper, its lamps drawn in its mesh", () => {
+  it("when its shadow is drawn, then the draw leaves the lamps out and puts them back after; on a car cut for distance they stay out", () => {
+    const car = new DeformableCar({ name: "shadow", body: 0xffffff, accent: 0x444444 }, new THREE.Scene(), null, "sedan");
+    const mesh = car.lookMeshes().bumpers[0];
+    const { geometry } = mesh;
+    const drawn = () => Math.min(geometry.index.count, geometry.drawRange.count);
+    const inShadow = () => {
+      mesh.onBeforeShadow(null, null, null, null, geometry, null, null);
+      const count = drawn();
+      mesh.onAfterShadow(null, null, null, null, geometry, null, null);
+      return count;
+    };
+    const { start } = geometry.userData.lamps;
+    expect(start, "the control: the lamps are part of the mesh").toBeLessThan(geometry.index.count);
+    expect([drawn(), inShadow(), drawn()], "indices drawn before, in and after the shadow").toEqual([geometry.index.count, start, geometry.index.count]);
+    car.showBumperLamps(false);
+    expect([drawn(), inShadow(), drawn()], "the same on a cut car").toEqual([start, start, start]);
+  });
 });

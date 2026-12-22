@@ -1,8 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { type BodyStyle, CAR_STYLES } from "./car-variants.ts";
-import { PART_KIND } from "./part-geometry.ts";
-import { drawnPart } from "./part-variants.ts";
+import { bumperLamps } from "./part-variants.ts";
 
 type Shapes = NonNullable<BodyStyle["lamps"]["shapes"]>;
 
@@ -22,9 +21,9 @@ function hatchbackRear(bezel: boolean, band: readonly [number, number] = hatchba
   };
 }
 
-/** The farthest back (z, m) the style's rear bumper lamps reach: the tail trim of a plateless bumper is its lamps alone. */
+/** The farthest back (z, m) the style's rear bumper lamps reach. */
 function rearmost(style: BodyStyle): number {
-  const position = drawnPart(PART_KIND.tailTrim, style).geometry.getAttribute("position") as THREE.BufferAttribute;
+  const position = bumperLamps(style, false)!.getAttribute("position") as THREE.BufferAttribute;
   return new THREE.Box3().setFromBufferAttribute(position).min.z;
 }
 
@@ -48,11 +47,11 @@ function wagonFront(cells: NonNullable<Shapes["front"]>["cells"]): BodyStyle {
   return { ...wagon, lamps: { ...wagon.lamps, shapes: { ...wagon.lamps.shapes, front: cells ? { ...front, cells } : front } } };
 }
 
-/** The farthest forward (z, m) of the vertices the front fittings of `style` have and those of `other` have not: what its lamp's strips add. */
+/** The farthest forward (z, m) of the vertices the front bumper lamps of `style` have and those of `other` have not: what its lamp's strips add. */
 function onlyHere(style: BodyStyle, other: BodyStyle): number {
   const key = (p: THREE.BufferAttribute, i: number): string => `${Math.round(p.getX(i) * 1e6)},${Math.round(p.getY(i) * 1e6)},${Math.round(p.getZ(i) * 1e6)}`;
-  const mine = drawnPart(PART_KIND.grille, style).geometry.getAttribute("position") as THREE.BufferAttribute;
-  const theirs = drawnPart(PART_KIND.grille, other).geometry.getAttribute("position") as THREE.BufferAttribute;
+  const mine = bumperLamps(style, true)!.getAttribute("position") as THREE.BufferAttribute;
+  const theirs = bumperLamps(other, true)!.getAttribute("position") as THREE.BufferAttribute;
   const known = new Set<string>();
   for (let i = 0; i < theirs.count; i++) known.add(key(theirs, i));
   let far = -Infinity;

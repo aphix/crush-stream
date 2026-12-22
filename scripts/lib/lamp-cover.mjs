@@ -39,6 +39,13 @@ function layersOf({ geometry, lamp }) {
   return Array.from({ length: corners / 3 }, (_, t) => (own ? own[index ? index.getX(t * 3) : t * 3] : lamp ? LENS : 0));
 }
 
+/** The triangles of panel `piece` without the lamps drawn in its mesh (a bumper's), 9 numbers each. */
+export function panelTriangles(piece) {
+  const all = trianglesOf(piece.geometry, piece.matrix);
+  if (piece.geometry.userData.lampLayers === undefined) return all;
+  return Float64Array.from(layersOf(piece).flatMap((layer, t) => (layer === 0 ? Array.from(all.subarray(t * 9, t * 9 + 9)) : [])));
+}
+
 /** The skin's normal under every corner `trianglesOf` lists, which a lamp's vertices carry as their own. */
 function normalsOf({ geometry, matrix }) {
   const normal = geometry.getAttribute("normal");
@@ -256,7 +263,7 @@ function readable(unit) {
 
 /** Each lamp of a car's `pieces`: { name, faults } with every fault's worst view, { cm2, at, view: [turn, lift] }. */
 export function lampFaults(pieces) {
-  const skins = pieces.filter(({ piece }) => LAMP_SKINS.has(piece)).map(({ geometry, matrix }) => trianglesOf(geometry, matrix));
+  const skins = pieces.filter(({ piece }) => LAMP_SKINS.has(piece)).map(panelTriangles);
   return lampUnits(pieces).map(readable).map((unit) => {
     const all = unit.layers.flat();
     const skin = skinNear(skins, boundsOf(all).expandByScalar(2 * NEAR));

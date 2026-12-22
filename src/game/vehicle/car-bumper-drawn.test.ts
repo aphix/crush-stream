@@ -130,6 +130,29 @@ describe("given a car whose bumper a light hit pushed in 5 cm", () => {
   }
 });
 
+describe("given a car whose bumper carries a grille or a plate and a light hit pushed that bumper in 5 cm", () => {
+  /** How far (m) the middle of bumper `i`'s fitting stands off the nearest vertex of its cover. */
+  const standOff = (car: DeformableCar, i: number): number => {
+    const fitting = car["fittingOf"](i);
+    const middle = new THREE.Box3().setFromBufferAttribute(fitting.drawn.getAttribute("position") as THREE.BufferAttribute).getCenter(new THREE.Vector3()).applyMatrix4(fitting.matrix);
+    const position = car["bumperMeshes"][i]!.geometry.getAttribute("position");
+    const p = new THREE.Vector3();
+    let least = Infinity;
+    for (const v of car["coverRides"][i]!.points) least = Math.min(least, p.fromBufferAttribute(position, v / 3).distanceTo(middle));
+    return least;
+  };
+  for (const [id, front] of [["sedan", true], ["pickup", true], ["sedan", false], ["monster", false]] as const) {
+    it(`when the ${id}'s ${front ? "grille" : "plate"} is read before and after, then it moved with its cover and stands within 2 cm of as far off it as built`, () => {
+      const i = front ? 0 : 1;
+      const built = new DeformableCar(paint(), new THREE.Scene(), null, id);
+      const { car } = dentedCar(id, front);
+      car.updateSkin();
+      expect(car["fittingOf"](i).position.distanceTo(built["fittingOf"](i).position), "the control: it moved on its bumper (m)").toBeGreaterThan(1e-4);
+      expect(Math.abs(standOff(car, i) - standOff(built, i)), "nearer or further off its cover than built (m)").toBeLessThan(0.02);
+    });
+  }
+});
+
 /** Every vertex `object` draws, in the world. */
 function drawnPoints(object: THREE.Object3D): THREE.Vector3[] {
   object.updateMatrixWorld(true);

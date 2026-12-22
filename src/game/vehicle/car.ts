@@ -868,6 +868,7 @@ export class DeformableCar extends CarParts {
   /** Bumper `i`'s cover on `skin` (the drawn one or the sim's bake), and with the front one its push bar. */
   private layCover(i: number, skin: Float32Array): void {
     const ahead = rideCover(this.bumperMeshes[i]!.geometry, this.coverRides[i]!, skin, this.coverPoses[i]!);
+    this.poseFitting(i);
     if (i === 0) this.standBar(ahead);
   }
 
