@@ -1,8 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown, ChevronRight, ChevronUp, Globe, LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/sheet";
+import type { HudProps } from "@/components/hud";
+import { PlayOnline } from "@/components/play-online";
+import { publicKindOf } from "@/components/scene-picks";
+import { useAutoNext } from "@/components/use-auto-next";
 import { useCoarsePointer } from "@/components/use-coarse-pointer";
 import { HostForm } from "@/components/online-host";
 import { newDraft, type HostDraft } from "@/components/online-host-shared";
@@ -10,11 +14,9 @@ import { JoinForm } from "@/components/online-join";
 import { useOnlineSlot } from "@/components/online-slot";
 import { SessionDetails } from "@/components/online-session";
 import { useLiveRooms, useNetStatus } from "@/components/use-live-rooms";
-import type { CrashEngine } from "@/game/engine/engine";
 import { leaveFollowUp } from "@/game/hud/online-leave";
 import { netDeepLink } from "@/game/hud/share-url";
 import { sessionText } from "@/game/net/session-text";
-import type { RaceHud } from "@/game/match/types";
 import { NET_TX, type NetTx } from "@/game/net/net-ports";
 import { cn } from "@/lib/utils";
 
@@ -28,12 +30,13 @@ type Tab = "host" | "join";
 
 /**
  * The one online entry (docs/MULTIPLAYER.md), under the title at the top left, or in the header corner of whichever race menu is up
- * (`online-slot.ts`: above the menu's backdrop, never over its text). Offline it is one "Online" button; its panel hosts a room (every
- * game, public or private) or joins one (the live list of every game, or a password). Once a session is on it is the session's chip
- * instead, with Leave, and its panel holds the room's password, QR, lobby gate, peers and ping. It polls the relay only while the Join
- * list is open, and its buttons never take keyboard focus from the game. `race` is null outside race mode.
+ * (`online-slot.ts`: above the menu's backdrop, never over its text). Offline it is "Play online" (one tap into a public room of the game
+ * in play) and "Online", whose panel hosts a room (every game, public or private) or joins one (the live list of every game, or a
+ * password). Once a session is on, or a search runs, it is the chip instead, with Leave, and its panel holds the room's password, QR,
+ * lobby gate, peers and ping. It polls the relay only while the Join list is open, and its buttons never take keyboard focus from the game.
  */
-export function OnlineEntry({ engine, race }: { engine: RefObject<CrashEngine | null>; race: RaceHud | null }) {
+export function OnlineEntry({ engine, state }: Pick<HudProps, "engine" | "state">) {
+  const race = state.race;
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<Tab>("host");
   const [draft, setDraft] = useState<HostDraft | null>(null);
@@ -49,6 +52,7 @@ export function OnlineEntry({ engine, race }: { engine: RefObject<CrashEngine | 
   const online = status !== null && (status.role !== "off" || status.finding);
   const hasSession = status !== null && status.role !== "off";
   const rooms = useLiveRooms(!online && open && tab === "join", true);
+  const [autoNext] = useAutoNext();
 
   // `?net=host&room=CODE` opens the panel with the password filled in (hosting takes a click); `?net=join` joins on load (use-deep-link-join.ts).
   useEffect(() => {
@@ -118,7 +122,10 @@ export function OnlineEntry({ engine, race }: { engine: RefObject<CrashEngine | 
   const panelOpen = open && (hasSession || !online);
 
   const entry = (
-    <div ref={anchor} className="pointer-events-auto relative w-fit max-w-[calc(100vw-1rem)]">
+    // Watching a car, a phone on its side has no room for it: Prev and Next stand where it would end.
+    <div ref={anchor} data-online-entry className={cn("pointer-events-auto relative w-fit max-w-[calc(100vw-1rem)]", !hasSession && race === null && state.seat !== "global" && "phone-landscape:hidden")}>
+      {/* Mounted before its words, or a screen reader says nothing. A search is spoken by `RoomNotice`, which is there when this is not. */}
+      <span className="sr-only" role="status" aria-live="polite">{hasSession ? sessionText(status, false) : ""}</span>
       {online ? (
         <div className="hud-panel flex items-center gap-1 py-1 pl-1 pr-1 pointer-coarse:p-0">
           <button
@@ -136,22 +143,23 @@ export function OnlineEntry({ engine, race }: { engine: RefObject<CrashEngine | 
             </p>
             {hasSession ? coarse ? <ChevronRight className="shrink-0" /> : open ? <ChevronUp className="shrink-0" /> : <ChevronDown className="shrink-0" /> : null}
           </button>
-          <span className="sr-only" role="status" aria-live="polite">
-            {sessionText(status, false)}
-          </span>
-          {coarse ? null : (
-            <Button variant="ghost" size="sm" className={cn(TAP, "shrink-0 px-2")} onMouseDown={keepFocus} onClick={leave} aria-label="Leave online match">
+          {/* A search has no sheet to leave from, so its chip has Leave on a phone too. */}
+          {coarse && hasSession ? null : (
+            <Button variant="ghost" size="sm" className={cn(TAP, "shrink-0 px-2 pointer-coarse:min-w-11")} onMouseDown={keepFocus} onClick={leave} aria-label="Leave online match" data-touch-control={hasSession ? undefined : "leave-search"}>
               <LogOut />
               <span className="hidden sm:inline">Leave</span>
             </Button>
           )}
         </div>
       ) : (
-        <Button variant="secondary" size="sm" className={cn(TAP, "gap-1.5 px-3")} onMouseDown={keepFocus} onClick={() => setOpen(!open)} aria-expanded={open} aria-label="Online: host or join a room">
-          <Globe />
-          Online
-          {coarse ? null : open ? <ChevronUp /> : <ChevronDown />}
-        </Button>
+        <div className="flex items-center gap-1">
+          <PlayOnline engine={engine} kind={publicKindOf(state)} autoNext={autoNext} className={cn(TAP, "px-3")} onPlay={() => setOpen(false)} />
+          <Button variant="secondary" size="sm" className={cn(TAP, "gap-1.5 px-3 pointer-coarse:min-w-11")} onMouseDown={keepFocus} onClick={() => setOpen(!open)} aria-expanded={open} aria-label="Online: host or join a room">
+            <Globe />
+            {coarse ? null : "Online"}
+            {coarse ? null : open ? <ChevronUp /> : <ChevronDown />}
+          </Button>
+        </div>
       )}
       {panelOpen && !coarse ? (
         <div className="hud-panel fixed z-50 w-[min(20rem,calc(100vw-1rem))] overflow-y-auto p-2 text-xs" style={{ background: "var(--color-surface)", ...place }} {...panelKeys}>

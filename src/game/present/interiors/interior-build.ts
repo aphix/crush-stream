@@ -5,7 +5,7 @@ import { ceilingOver, lookKind, PARTITION, ROOM_LOOK, STREET_SKIN, type Alcove, 
 import type { Piece } from "../prefab-pieces.ts";
 import { BAY } from "../../world/openworld/openworld-facade-solids.ts";
 import { brick } from "./interior-brick.ts";
-import { ROOM_CELL } from "./interior-constants.ts";
+import { BAKE_CORNERS_PER_FRAME, FIRST_ENVELOPE_CORNERS, PIECES_STEP_CORNERS, ROOM_CELL } from "./interior-constants.ts";
 import { hiddenFaces, solidBoxes, withoutHidden, type HiddenFaces, type SolidBoxes } from "./interior-hidden.ts";
 import { furnishingParts } from "./interior-kit.ts";
 
@@ -409,13 +409,28 @@ function hiddenOf(plan: InteriorPlan, shell: Piece[]): Hidden {
   return hidden;
 }
 
-/** Everything else: partitions, upper floors, their bays, stairs and the furniture (lit and unlit apart) and the upper floors' glass; pieces in the building's own frame, a list empty when it has none. */
-export function buildDetail(plan: InteriorPlan): { solid: Piece[]; glow: Piece[]; glass: Piece[] } {
-  const solid: Piece[] = [...wallPieces(plan, false), ...slabPieces(plan, false)];
+/** What `buildShell` takes of a frame's work: more the first time, when it finds the plan's hidden faces. */
+export const shellWork = (plan: InteriorPlan): number => (HIDDEN.has(plan) ? PIECES_STEP_CORNERS : FIRST_ENVELOPE_CORNERS);
+
+/** Furnishings whose pieces one step of `detailSteps` makes. */
+const FURNISHINGS_PER_STEP = 24;
+
+/** The pieces of a room's furnishing: lit and unlit apart, and its glass. */
+type Detail = { solid: Piece[]; glow: Piece[]; glass: Piece[] };
+
+/**
+ * Everything else: partitions, upper floors, their bays, stairs and the furniture (lit and unlit apart) and the upper floors' glass; pieces in the building's own frame, a list empty when it has none.
+ * Made in steps, so that no frame makes a whole room's hundreds of pieces: a step ends at each `yield`, which says what the next one takes of a frame's work (the first takes `PIECES_STEP_CORNERS`), and the last returns them all.
+ */
+export function* detailSteps(plan: InteriorPlan): Generator<number, Detail> {
+  const solid: Piece[] = wallPieces(plan, false);
+  yield PIECES_STEP_CORNERS;
+  solid.push(...slabPieces(plan, false));
   for (let level = 1; level < plan.floors.length; level++) solid.push(...alcovePieces(plan, lookOf(plan, level), level), ...jambPieces(plan, lookOf(plan, level), level));
   const glow: Piece[] = [];
   for (const flight of plan.stairs) for (const tread of stairBoxes(flight, plan.floors[flight.level]!)) solid.push([localBox(plan, tread), lookOf(plan, flight.level).wood]);
-  for (const piece of plan.furnishings) {
+  for (const [at, piece] of plan.furnishings.entries()) {
+    if (at % FURNISHINGS_PER_STEP === 0) yield PIECES_STEP_CORNERS;
     const parts = furnishingParts(piece, lookKind(plan.kind, piece.level));
     const lx = plan.depth / 2 - piece.deep;
     const y = plan.floors[piece.level]! + piece.lift;
@@ -423,6 +438,8 @@ export function buildDetail(plan: InteriorPlan): { solid: Piece[]; glow: Piece[]
     solid.push(...parts.solid);
     glow.push(...parts.glow);
   }
+  // A plan's hidden faces are found the first time only, in a frame of their own.
+  yield (HIDDEN.get(plan)?.detail ?? null) === null ? BAKE_CORNERS_PER_FRAME : PIECES_STEP_CORNERS;
   const hidden = HIDDEN.get(plan) ?? hiddenOf(plan, shellSolid(plan));
   hidden.detail ??= hiddenFaces(solid, solidBoxes(solid), hidden.shellBoxes);
   return { solid: withoutHidden(solid, hidden.detail), glow, glass: glassOf(plan, (level) => level > 0) };

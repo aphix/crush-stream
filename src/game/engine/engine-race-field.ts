@@ -38,7 +38,7 @@ import { OFF_MENU, TRACKS } from "../world/tracks/index.ts";
 import { HAVANA } from "../world/tracks/havana.ts";
 import { carClass, classStats, HANDLING } from "../vehicle/vehicle-classes.ts";
 import { FLIPPED_UP_Y } from "../vehicle/constants.ts";
-import { DEFAULT_RACE_OPTIONS, type CarPose, type Entrant, type RaceMenu, type RaceOptions, type RaceSnapshot, type SurvivalHud, type TimeOfDay } from "../match/types.ts";
+import { courseLaps, DEFAULT_RACE_OPTIONS, type CarPose, type Entrant, type RaceMenu, type RaceOptions, type RaceSnapshot, type SurvivalHud, type TimeOfDay } from "../match/types.ts";
 import { CrashRecorder } from "./engine-record.ts";
 import { CarDamage, FinalDamage } from "./car-damage.ts";
 import type { CourseMenu } from "../net/net-ports.ts";
@@ -118,6 +118,8 @@ interface RaceHost {
   heardMeter(i: number): number | null;
   /** This browser's player left car `i` on foot (`OnFootDirector.away`): the car stands on its brakes, as a human at the wheel with his foot down, and no rule sees an empty seat. */
   afoot(i: number): boolean;
+  /** Whether this browser runs the cars (solo, or a room's host): a guest draws the host's and records nothing. */
+  runsCars(): boolean;
 }
 
 /** Seconds upside down before a car counts as dead. */
@@ -177,6 +179,8 @@ export abstract class RaceField {
   freeDrivers: FreeDrivers | null = null;
   menu: RaceMenu = null;
   options: RaceOptions = { ...DEFAULT_RACE_OPTIONS };
+  /** The player picked a lap count of his own: it stays when the course changes, and every round of a campaign runs it. Setting the course's own count is no pick: it follows the course again. */
+  protected lapsPicked = false;
   /** What a run reads: the user's `options`, or with a program (the bench, a weak public host) its rules laid over them; the user's own are never written. */
   rules: RaceOptions = this.options;
   private program: Partial<RaceOptions> | null = null;
@@ -518,7 +522,10 @@ export abstract class RaceField {
     this.host.clear();
     const tr = this.load(trackId);
     // Quitting to the menu comes back to the course the player just raced; a campaign's rounds and a program's course are not the player's pick.
-    if (!this.survival && !this.campaign && this.rules === this.options) this.options.trackId = tr.id;
+    if (!this.survival && !this.campaign && this.rules === this.options) {
+      this.options.trackId = tr.id;
+      if (!this.lapsPicked) this.options.laps = courseLaps(tr.id);
+    }
     const sv = this.survival ? tr.survival : null;
     if (this.survival && !sv) throw new Error(`${tr.id} has no survival anchors`);
     const racers = this.entrants.length;
@@ -531,7 +538,9 @@ export abstract class RaceField {
     this.host.setCarCount(this.policeFrom + pcount);
     this.grid = [...grid];
     const ordered = this.grid.map((id) => this.entrants[id]!);
-    this.session = new RaceSession(tr, ordered, { laps: this.rules.laps, noReset: sv ? true : this.rules.noReset, survival: sv ? SURVIVAL : undefined });
+    // A program that names no laps (a weak public host's) leaves the count to the player or the course.
+    const laps = !this.lapsPicked && this.program?.laps === undefined ? courseLaps(tr.id) : this.rules.laps;
+    this.session = new RaceSession(tr, ordered, { laps, noReset: sv ? true : this.rules.noReset, survival: sv ? SURVIVAL : undefined });
     this.brain = new RaceBrain(tr, racers);
     this.brain.guarded = this.policeFrom;
     this.police = sv ? new HunterBrain(tr, this.colliders, racers, this.policeFrom, pcount, this.seed, this.knocked) : pcount > 0 ? new PoliceBrain(tr, this.brain, this.policeFrom, pcount, this.seed, Uint8Array.from(this.entrants, (e) => (e.kind === "remote" ? 1 : 0))) : null;
@@ -601,6 +610,8 @@ export abstract class RaceField {
     }
     this.host.setPaused(false);
     this.recorder.begin(tr.id, HANDLING.realism, this.host.bleeds(), racers, (i) => this.entrants[i]?.name ?? TRAFFIC_NAME, this.look);
+    // Tens of MB, which a guest would never use.
+    if (this.host.runsCars()) this.recorder.reserve(cars);
   }
 
   /** Every knocked prop back on its spot for the rules (a race start, each highlight clip; the drawn ones go back with the scene's `clear`). */
@@ -898,6 +909,8 @@ export abstract class RaceField {
     const b = tr.bounds;
     this.host.markBounds(b.minX, b.minZ, b.maxX, b.maxZ);
     this.seg.fill(-1);
+    // Made here, not by the first look a camera takes along it: about 10 ms in a race's first frame.
+    raceSight(tr, this.placed);
     return tr;
   }
 

@@ -419,12 +419,21 @@ export class PostFX {
     return Promise.all(jobs);
   }
 
-  /** Link `scene` for this HDR target alone: for what draws only at the post tiers (the car finish), whose canvas twin never draws. */
-  warmHdr(scene: THREE.Scene, camera: THREE.Camera): Promise<unknown> {
+  /** Link `root` for this HDR target alone, lit as `scene` lights it: for what draws only at the post tiers (the car finish), whose canvas twin never draws. */
+  warmHdr(root: THREE.Object3D, camera: THREE.Camera, scene: THREE.Scene): Promise<unknown> {
+    return this.compileFor(this.sceneRT, root, camera, scene);
+  }
+
+  /** Link `root` for both outputs, lit as `scene` lights it. */
+  warmOutputs(root: THREE.Object3D, camera: THREE.Camera, scene: THREE.Scene): Promise<unknown> {
+    return Promise.all([this.compileFor(this.sceneRT, root, camera, scene), this.compileFor(null, root, camera, scene)]);
+  }
+
+  private compileFor(target: THREE.WebGLRenderTarget | null, root: THREE.Object3D, camera: THREE.Camera, scene: THREE.Scene): Promise<unknown> {
     const r = this.renderer;
     const prev = r.getRenderTarget();
-    r.setRenderTarget(this.sceneRT);
-    const job = r.compileAsync(scene, camera);
+    r.setRenderTarget(target);
+    const job = r.compileAsync(root, camera, scene);
     r.setRenderTarget(prev);
     return job;
   }
