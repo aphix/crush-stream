@@ -1074,10 +1074,9 @@ const PLAIN_BY_CELL = -2;
 /** A `Surface.plainCells` entry: the index cell lists patches besides the one always-tested plain grid (`plainOutside`): `find` reads that grid plain, then offers the cell's patches in list order, as `offerAll` does. */
 const PLAIN_LISTED = -3;
 
-/** What a query works out past the height: also the nearest node (a per-node surface's grip, `heightGrip`), or that and the slopes (`report`'s normal). */
+/** What a query works out: the height alone, or also the nearest node and the slopes (`report`'s surface, grip and normal). */
 const NEED_HEIGHT = 0;
-const NEED_GRIP = 1;
-const NEED_ALL = 2;
+const NEED_ALL = 1;
 
 /** Bilinear value of `f` in cell `c` at the cell fractions (`S_TU`, `S_TV`) into `S_BIL`: no double crosses the call, which would box it where it is not inlined. */
 function bil(f: Float32Array, c: number, nu: number): void {
@@ -1490,10 +1489,9 @@ function plainOffer(s: Surface, i: number, q: Float64Array): boolean {
 }
 
 /**
- * A best candidate `plainOffer` found on `w`: its nearest node and factor and, with `slopes`, its partials into the scratch as `offer`
- * sets them at `NEED_GRIP` / `NEED_ALL`.
+ * A best candidate `plainOffer` found on `w`: its nearest node, factor and partials into the scratch as `offer` sets them at `NEED_ALL`.
  */
-function plainRest(w: Surface, slopes: boolean): void {
+function plainRest(w: Surface): void {
   const i = _s[S_PATCH];
   const o = i * P_STRIDE;
   const nu = w.q[i * Q_STRIDE + Q_NU]!;
@@ -1505,7 +1503,6 @@ function plainRest(w: Surface, slopes: boolean): void {
   const tv = fv - cj;
   _s[S_NODE] = (cj + (tv >= 0.5 ? 1 : 0)) * nu + ci + (tu >= 0.5 ? 1 : 0);
   _s[S_AUX] = 1;
-  if (!slopes) return;
   if (GQ.on) cellCensus(w, i, (cj | 0) * nu + (ci | 0), nu);
   _s[S_TU] = tu;
   _s[S_TV] = tv;
@@ -1593,7 +1590,7 @@ function normalOf(out: Float64Array): void {
     out[C_NZ] = 0;
     return;
   }
-  if (_s[S_PFU] >= 0) plainRest(w, true);
+  if (_s[S_PFU] >= 0) plainRest(w);
   const P = w.p;
   const o = _s[S_PATCH] * P_STRIDE;
   out[C_H] = _s[S_BEST];
@@ -1646,15 +1643,6 @@ function bestSurf(w: Surface, qo: number, deck: boolean): number {
   if (deck) return _s[S_NODE] !== 0 ? w.q[qo + Q_SURF2]! : surf;
   if (surf < 0) return _s[S_NODE] >= 0 ? w.surfs[_s[S_PATCH]]![_s[S_NODE]]! : w.q[qo + Q_SURF2]!;
   return _s[S_NODE] < 0 ? w.q[qo + Q_SURF2]! : surf;
-}
-
-/** `contactIn`'s grip (`C_GRIP`) at what the last `heightIn` asked `grip` found, its normal never worked out; 0 where it found nothing. */
-export function heightGrip(): number {
-  const w = live.surf;
-  if (w === null) return 0;
-  if (_s[S_PFU] >= 0) plainRest(w, false);
-  const qo = _s[S_PATCH] * Q_STRIDE;
-  return w.p[_s[S_PATCH] * P_STRIDE + P_GRIP]! * GRIPS[bestSurf(w, qo, w.q[qo + Q_KIND] === DECK)]!;
 }
 
 /** The asked point of a query, in the typed array a caller passes: world x, z and the asking height y (no boxed doubles cross the call). */
@@ -2051,15 +2039,15 @@ export function contactIn(s: Surface, q: Float64Array, out: Float64Array): void 
   if (t >= 0) gqLeave(G.contactIn, t);
 }
 
-/** `contactIn`'s height alone (`C_H`), its normal, grip and owner never worked out; with `grip`, `heightGrip` then reads the grip there. */
-export function heightIn(s: Surface, q: Float64Array, grip = false): number {
+/** `contactIn`'s height alone (`C_H`), its normal, grip and owner never worked out. */
+export function heightIn(s: Surface, q: Float64Array): number {
   const t = GQ.on ? gqEnter(G.heightIn) : -1;
-  const h = look(s, q, grip ? NEED_GRIP : NEED_HEIGHT);
+  const h = look(s, q, NEED_HEIGHT);
   if (t >= 0) gqLeave(G.heightIn, t);
   return h;
 }
 
-/** `heightIn` (no grip) written over `q[PQ_Y]`, not returned: a caller it is not inlined into boxes no double. */
+/** `heightIn` written over `q[PQ_Y]`, not returned: a caller it is not inlined into boxes no double. */
 export function heightInto(s: Surface, q: Float64Array): void {
   const t = GQ.on ? gqEnter(G.heightIn) : -1;
   q[PQ_Y] = look(s, q, NEED_HEIGHT);

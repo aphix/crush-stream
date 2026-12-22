@@ -1,6 +1,6 @@
 import * as THREE from "three";
-import { activeGround, NO_FLOOR, type Ground } from "../world/ground.ts";
-import { heightGrip, heightIn, PQ_SIZE, PQ_X, PQ_Y, PQ_Z, staticTop } from "../world/surfaces.ts";
+import { activeGround } from "../world/ground.ts";
+import { heightIn, PQ_SIZE, PQ_X, PQ_Y, PQ_Z, staticTop } from "../world/surfaces.ts";
 import {
   hypot2,
   hypot3,
@@ -63,17 +63,8 @@ const _stand = new THREE.Vector3();
 const _n = new THREE.Vector3();
 /** `clampMass`'s per-call doubles: [0] ix, [1] iz, [2] maxAway, [3] maxCrush, [4] stroke, [5..7] the body's centre (as arguments to the out-of-line call all five were boxed per mass). */
 const _clamp = new Float64Array(8);
-/** `sampleGround`'s query point, and the height and grip of its last `readGround` (no boxed doubles cross the call). */
+/** `sampleGround`'s query point. */
 const _pq = new Float64Array(PQ_SIZE);
-const _read = new Float64Array(2);
-const READ_H = 0;
-const READ_GRIP = 1;
-/** The ground under the query point `_pq` into `_read`: its height (`READ_H`) and, with `grip`, the grip there (`READ_GRIP`). */
-function readGround(ground: Ground, grip: boolean): void {
-  const h = heightIn(ground, _pq, grip);
-  _read[READ_H] = h;
-  if (grip && h !== NO_FLOOR) _read[READ_GRIP] = heightGrip();
-}
 
 /** Slice rate the shape-match pulls (goalAlpha, contact alpha) and the step cap were tuned at. */
 const SHAPE_REF_HZ = 240;
@@ -851,11 +842,10 @@ export abstract class DeformSolve extends DeformFreeze {
     }
 
     this.stepSuspension(dt);
-    this.sampleGround(this.floorPre, null);
     // A car with its drivetrain running turns by applyDrive's tyres, not the wreck's; one with no drivetrain turns on its own spin.
     const rigid = this.drivetrainAlive;
     if (!rigid) this.yawMomentum(3, false);
-    this.sampleGround(this.floorPost, this.gripPost);
+    this.sampleGround();
     this.floorsFresh = true;
     if (!rigid) this.yawMomentum(3, true);
     // The block's spacing is internal too: its position correction over a turning pair moved 680 of a flying wreck's 730 kg·m²/s.
@@ -869,17 +859,16 @@ export abstract class DeformSolve extends DeformFreeze {
     }
   }
 
-  /** A course's ground (hills, bridge decks; 0 and grip 1 on the flat pad) under every dynamic mass on its own layer, and the
-   *  grip where there is ground. An attached hub's is what its tyre rests on, the highest ground within its radius: the read
+  /** A course's ground (hills, bridge decks; 0 on the flat pad) under every dynamic mass on its own layer, into `floorPost`.
+   *  An attached hub's is what its tyre rests on, the highest ground within its radius: the read
    *  under it and one `treadFore` fore and aft along its heading, each lowered by the tyre's arc there. The centre alone
    *  read a wedge's gap floor 1.2 m down under a hub 2 cm short of its high end, holding the frame 0.25 m under its cell
    *  until the anchor's read stepping onto the wedge snapped it up in one slice (19.7 m/s). The side points are read only
-   *  where `staticTop` within `treadFore` of the hub, lowered by `treadDrop`, is above the centre's read. The grip is read
-   *  once, at the read that wins. Every read names no tyre (`PQ_MOUNT` 0, a prism's step up to `STEP_MAX` is floor): the rig holds no
+   *  where `staticTop` within `treadFore` of the hub, lowered by `treadDrop`, is above the centre's read.
+   *  Every read names no tyre (`PQ_MOUNT` 0, a prism's step up to `STEP_MAX` is floor): the rig holds no
    *  wheel scale to give a hub's own mount. */
-  protected sampleGround(floor: Float64Array, grip: Float64Array | null): void {
+  protected sampleGround(): void {
     const ground = activeGround();
-    const withGrip = grip !== null;
     const r = this.rig.tyre.r;
     // How far (m, plan) fore and aft of a hub the tyre's rest is also read, and its arc's rise there: R − √(R² − d²).
     const treadFore = r;
@@ -893,10 +882,7 @@ export abstract class DeformSolve extends DeformFreeze {
       _pq[PQ_X] = w.x;
       _pq[PQ_Z] = w.z;
       _pq[PQ_Y] = w.y;
-      readGround(ground, withGrip);
-      let h = _read[READ_H]!;
-      // The highest of the three; on a tie the centre's, then the aft one's.
-      let side = 0;
+      let h = heightIn(ground, _pq);
       if (m.hub && !m.popped && staticTop(ground, w.x - treadFore, w.x + treadFore, w.z - treadFore, w.z + treadFore) - treadDrop > h) {
         _pq[PQ_X] = w.x - fx;
         _pq[PQ_Z] = w.z - fz;
@@ -904,23 +890,10 @@ export abstract class DeformSolve extends DeformFreeze {
         _pq[PQ_X] = w.x + fx;
         _pq[PQ_Z] = w.z + fz;
         const fore = heightIn(ground, _pq) - treadDrop;
-        if (aft > h) {
-          h = aft;
-          side = -1;
-        }
-        if (fore > h) {
-          h = fore;
-          side = 1;
-        }
+        if (aft > h) h = aft;
+        if (fore > h) h = fore;
       }
-      floor[i] = h;
-      if (!withGrip || h === NO_FLOOR) continue;
-      if (side !== 0) {
-        _pq[PQ_X] = w.x + side * fx;
-        _pq[PQ_Z] = w.z + side * fz;
-        readGround(ground, true);
-      }
-      grip[i] = _read[READ_GRIP]!;
+      this.floorPost[i] = h;
     }
   }
 

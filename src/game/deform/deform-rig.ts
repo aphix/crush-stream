@@ -350,10 +350,8 @@ export abstract class DeformRig {
   protected hitSpeed = -0;
   /** Σ EBS² per struck end (`struckEnd`: front, rear, left, right). */
   protected readonly endEbs2 = new Float64Array(4);
-  /** Ground under each dynamic mass before (`floorPre`) and after (`floorPost`, `gripPost`) its move (`sampleGround`). */
-  protected readonly floorPre = new Float64Array(MASS_SPECS.length);
+  /** Ground under each dynamic mass after its move (`sampleGround`). */
   protected readonly floorPost = new Float64Array(MASS_SPECS.length);
-  protected readonly gripPost = new Float64Array(MASS_SPECS.length);
   protected readonly massCornerW = new Float64Array(MASS_SPECS.length);
   protected massCornerX = NaN;
   /** Per mass index, x/z (car frame) of where a hub stood at the last `followGroup`: a planted hub's world, not its pin in `local` (`settleHubStand`); `measurePose` plants the frame on it. */
@@ -753,7 +751,7 @@ export abstract class DeformRig {
     this.imprint[2] = 0;
     this.loadDirty.fill(0);
     for (let i = 0; i < this.masses.length; i++) this.skinRest[i]!.copy(this.masses[i]!.rest);
-    for (const b of [this.endEbs2, this.cageCo, this.floorPre, this.floorPost, this.gripPost, this.hubStand, this.pose, this.spinHeld, this.strokeOut, this.massCornerW]) b.fill(0);
+    for (const b of [this.endEbs2, this.cageCo, this.floorPost, this.hubStand, this.pose, this.spinHeld, this.strokeOut, this.massCornerW]) b.fill(0);
     for (const b of [this.goalX, this.goalY, this.goalZ, this.goalW, this.startX, this.startY, this.startZ, this.turnX, this.turnZ, this.impulseW, this.cloudTurn]) b.fill(0);
     for (const b of [this.massPos, this.clusterXf, this.netImpact]) b.fill(0);
     this.netImpact[9] = IMPRINT_NONE;
