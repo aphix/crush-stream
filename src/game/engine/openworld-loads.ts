@@ -7,6 +7,7 @@ import { smoothstep } from "../present/walker-math.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import type { PrefabId } from "../world/catalog.ts";
 import { PREFAB } from "../world/constants.ts";
+import { activeGround, NO_FLOOR } from "../world/ground.ts";
 import type { Placed } from "../world/placements.ts";
 import type { ActorPlace } from "./engine-openworld-law.ts";
 
@@ -42,7 +43,7 @@ const IN_HANDS = 1;
 const SLIDING = 2;
 
 type LoadsHost = {
-  ragdolls: Pick<RagdollSystem, "holdProp" | "letGoProp" | "propAt" | "propRests">;
+  ragdolls: Pick<RagdollSystem, "holdProp" | "letGoProp" | "propAt" | "propRests" | "propHalfHeight">;
   race: {
     readonly props: readonly Placed[];
     readonly moved: MovedProps;
@@ -196,6 +197,9 @@ export class OpenWorldLoads {
       this.fall(row, actor);
       return;
     }
+    // Named under the street, it would fall for ever.
+    const floor = activeGround().heightAt(_at.x, _at.z, _place.y);
+    if (floor !== NO_FLOOR) _at.y = Math.max(_at.y, floor + this.host.ragdolls.propHalfHeight(index));
     const yaw = detAtan2(act.dirX, act.dirZ);
     if (act.arg === LET_GO.throw) throwOf(props[index]!.prefab, yaw, _v);
     else _v.set(0, 0, 0);

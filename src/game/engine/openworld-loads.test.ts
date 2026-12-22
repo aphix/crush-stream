@@ -27,6 +27,8 @@ const BENCH = 2;
 /** A load in somebody's hands is this far (m) ahead of him, along +z, and this high. */
 const HANDS_AHEAD = 0.5;
 const HANDS_UP = 1.1;
+/** Half a bin's height (m). */
+const BIN_HALF = 0.475;
 
 const standing = (prefab: PrefabId, x: number): Placed => ({ prefab, x, y: 0, z: 0, yaw: 0, sx: 1, sy: 1, sz: 1 });
 const PROPS = [standing(PREFAB.litterBin, 0), standing(PREFAB.litterBin, 20), standing(PREFAB.bench, 1)];
@@ -60,6 +62,7 @@ function machine(own: number, people: People, wall: { up: boolean }, physics: Ph
         }
         return true;
       },
+      propHalfHeight: () => BIN_HALF,
       letGoProp: (index, slot, v) => void flights.push({ index, slot, v: v.toArray() }),
       propAt: (index, out) => {
         const body = bodies.get(index);
@@ -218,6 +221,15 @@ describe("given a guest with a litter bin in his hands", () => {
     r.talk();
     expect(Math.hypot(r.host.moved.pose[0]! - AHEAD.x, r.host.moved.pose[2]! - AHEAD.z), "from his hands (m)").toBeLessThan(1e-3);
     expect(Array.from(r.host.moved.vel.subarray(0, 3)), "its velocity (m/s)").toEqual([0, 0, 0]);
+  });
+
+  it("when he says he puts it down 2 m under the street, then it stands on the street", () => {
+    const r = room();
+    r.guestHolds();
+    r.guest.loads.left(BIN, LET_GO.stand, new THREE.Vector3(0, -2, -0.3), 0, new THREE.Vector3());
+    r.talk();
+    expect(r.host.moved.who[0], "control: put down there, not fallen").toBe(MOVED.rest);
+    expect(r.host.moved.pose[1], "its middle over the street (m)").toBeCloseTo(BIN_HALF, 5);
   });
 
   it("when he lets go of it and takes it again before the host answers, then he has it once the host says so", () => {
