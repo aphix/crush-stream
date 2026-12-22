@@ -19,10 +19,9 @@ const TRIES = 5;
 const TRY_S = 2;
 /** How far (m) ahead of somebody he is put, facing her: she may walk up to a metre nearer before he presses. */
 const AHEAD_M = 1.6;
-/** To the side of her path he is this far (m) off it and this far ahead of her when he is offered her, having stood up for this long (s): still ahead of her a second later, if she walks. */
+/** To the side of her he is this far (m) off the way she faces and this far ahead of her. */
 const ASIDE_M = 1.1;
-const TO_COME_M = 1.2;
-const STOOD_UP_S = 0.3;
+const BEFORE_M = 1.2;
 /** The thing on her other side is this far (rad) off the way she faces. */
 const OTHER_SIDE_RAD = 1;
 /** A look is on a thing within this (rad), 5 degrees. */
@@ -70,23 +69,22 @@ function standBySomebody(): number {
   throw new Error("nobody in the street could be spoken to");
 }
 
-/** He stands to the side of the path of somebody who is with nobody, facing her, and is offered to talk to her: her row in the crowd, and which side of her he is on (1: her +x). */
+/** With the city held still (its `step` does nothing), he stands to the side of somebody who stands alone in it, facing her, and is offered to talk to her: her row in the crowd, and which side of her he is on (1: her +x). */
 function standBeside(): { she: number; side: number } {
   const { poses } = city();
-  for (let tried = 0; tried < TRIES; tried++) {
-    for (const she of peopleOut()) {
-      if (poses.partner[she]! >= 0) continue;
-      for (const side of [1, -1]) {
-        const yaw = poses.yaw[she]!;
-        const ahead = TO_COME_M + STOOD_UP_S * poses.speed[she]!;
-        const x = poses.x[she]! + ahead * detSin(yaw) + side * ASIDE_M * detCos(yaw);
-        const z = poses.z[she]! + ahead * detCos(yaw) - side * ASIDE_M * detSin(yaw);
-        rig.standAt(x, z, yaw + Math.PI + side * Math.atan2(ASIDE_M, TO_COME_M));
-        const now = offered();
-        if (now.verb === "Talk" && now.index === she) return { she, side };
-      }
+  for (const she of peopleOut()) {
+    if (poses.partner[she]! >= 0) continue;
+    poses.shown.fill(0);
+    poses.shown[she] = 1;
+    poses.speed[she] = 0;
+    for (const side of [1, -1]) {
+      const yaw = poses.yaw[she]!;
+      const x = poses.x[she]! + BEFORE_M * detSin(yaw) + side * ASIDE_M * detCos(yaw);
+      const z = poses.z[she]! + BEFORE_M * detCos(yaw) - side * ASIDE_M * detSin(yaw);
+      rig.standAt(x, z, yaw + Math.PI + side * Math.atan2(ASIDE_M, BEFORE_M));
+      const now = offered();
+      if (now.verb === "Talk" && now.index === she) return { she, side };
     }
-    rig.run(TRY_S);
   }
   throw new Error("nobody in the street could be stood beside");
 }
@@ -233,17 +231,19 @@ describe("given him on foot face to face with somebody in the street", () => {
     const { minds } = world;
     // Her own passing thoughts turn her head too.
     world.minds = null;
+    // Walking, she could go in at a door or past him before he speaks.
+    const still = vi.spyOn(city(), "step").mockImplementation(() => {});
     try {
       const { she, side } = standBeside();
       const { poses } = city();
       const { gaze } = world.gaze!;
       const away = poses.yaw[she]! - side * OTHER_SIDE_RAD;
       gaze.attend(she, poses.x[she]! + 8 * detSin(away), poses.feetY[she]! + 1.5, poses.z[she]! + 8 * detCos(away), 20, 0.9);
-      rig.run(0.25);
-      expect(lookTurn(she) * side, "control: she looks the other way (rad)").toBeLessThan(-0.4);
+      rig.run(1);
+      expect(lookTurn(she) * side, "control: she looks the other way, though he stands there (rad)").toBeLessThan(-0.4);
       expect(offered().index, "control: still the one offered").toBe(she);
       rig.press("KeyE");
-      rig.run(0.5);
+      rig.run(1);
       const { x, z } = rig.torso();
       expect(Math.abs(wrapAngle(lookTurn(she) - bearingFrom(she, x, z))), "her look off him (rad)").toBeLessThan(ON_IT_RAD);
       expect((gaze.headYaw[she]! + gaze.torsoTwist[she]!) * side, "her head's own turn to his side, not her eyes' alone (rad)").toBeGreaterThan(0.3);
@@ -256,6 +256,7 @@ describe("given him on foot face to face with somebody in the street", () => {
       }
       expect(ahead, "the nearest her look came to straight ahead (rad)").toBeLessThan(ON_IT_RAD);
     } finally {
+      still.mockRestore();
       world.minds = minds;
     }
   });

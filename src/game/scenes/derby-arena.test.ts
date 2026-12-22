@@ -162,6 +162,10 @@ describe("given the derby arena as built from its box list over the derby ground
       const inReach = Math.hypot(x, z) <= reach;
       if (inReach) reachable++;
       if (listedBoxes.some((box) => isUnderBox(x, z, box))) continue;
+      if (colliders.some((box) => isUnderBox(x, z, box))) {
+        expect(Math.hypot(x, z), `floor vertex (${x}, ${z}) behind a solid that stands against the wall is past the wall's inner face`).toBeGreaterThanOrEqual(DERBY_ARENA.radius);
+        continue;
+      }
       if (inReach) compared++;
       expect(Math.abs(positions.getY(vertex) - ground.heightAt(x, z)), `floor vertex (${x}, ${z}) is at the ground's height`).toBeLessThan(TOLERANCE);
     }
