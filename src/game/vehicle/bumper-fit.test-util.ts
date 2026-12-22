@@ -8,6 +8,8 @@ import { bootPivot } from "./hinge-spec.ts";
 /** The drawn cover stands this far (m) off the skin at its vertices, and nowhere nearer than `CLEAR_LEAST` between them. */
 const CLEAR = 0.006;
 const CLEAR_LEAST = 0.004;
+/** Where the skin itself reaches the bumper's stated face (the coupe's nose), the cover lies this close (m) over it, so the car keeps its stated length: past the 2 mm that z-fights. */
+const FACE_CLEAR = 0.0025;
 /** Its rim returns straight in to this far (m) under the skin, so it crosses the skin square and leaves no slot. */
 const RIM_SINK = 0.006;
 /** Under the body, where no skin stands behind the rim, the return runs this deep (m). */
@@ -18,8 +20,8 @@ const QUARTER = Math.PI / 2;
 /** The body side's half-width is read this far (m) back from the bumper's face, past its corner. */
 const SIDE_BACK = 0.35;
 /** The skin's clearance table: cells this long (m) round the plan path and up the height. */
-const CELL_U = 0.015;
-const CELL_Y = 0.01;
+const CELL_U = 0.0075;
+const CELL_Y = 0.005;
 /** Rings a side: this many over the straight face, this many on round the corner to the end; a bar in its own trim takes fewer than a painted cover, whose old seam bands paid for them. */
 const FACE_RINGS = 2;
 const END_RINGS = { body: 9, bar: 6 } as const;
@@ -47,7 +49,7 @@ const RING_LIFT = 0.7;
 /** The straight face's rings reach at least this share of the way to the corner. */
 const FACE_SHARE = 0.6;
 /** An arch cuts the skin away at the end: the skin this many cells inboard stands for it. */
-const NEAR_CELLS = 5;
+const NEAR_CELLS = 10;
 /** A cover's end wraps at least this far (m) on past the body's own end, so skin stands beside it. */
 const WRAP_LEAST = 0.06;
 /** The skin is tabled this far (m) past the cover's end, and read no further than `ZONE` (m) back from its face. */
@@ -277,6 +279,24 @@ interface Asked {
   hold: Float64Array;
 }
 
+/** How far (m) over the skin's reach `skin` the cover must stand at `u`: `clear`, or `FACE_CLEAR` where that would carry the flat face past its stated reach. */
+const clearAt = (plan: Plan, u: number, skin: number, clear: number): number => (u <= plan.x && skin + clear > CORNER ? Math.min(clear, Math.max(FACE_CLEAR, CORNER - skin)) : clear);
+
+/** Moves the nearest free ring onto each corner of the seam, so no chord cuts across it. */
+function snapToSeam({ rings, rows, u, y }: Grid, top: Line): void {
+  const taken = new Set<number>([0, rings - 1]);
+  for (const [knot, height] of top.slice(1, -1)) {
+    let nearest = -1;
+    for (let ring = 1; ring < rings - 1; ring++) if (!taken.has(ring) && (nearest < 0 || Math.abs(u[ring * rows + 1]! - knot) < Math.abs(u[nearest * rows + 1]! - knot))) nearest = ring;
+    if (nearest < 0) return;
+    taken.add(nearest);
+    const by = knot - u[nearest * rows + 1]!;
+    for (let at = nearest * rows; at < (nearest + 1) * rows; at++) u[at] = u[at]! + by;
+    y[nearest * rows] = height;
+    y[nearest * rows + 1] = height;
+  }
+}
+
 /** The cover's vertices on its path: a row a fascia row, the first and last kept for the rim's returns. */
 function placeGrid(spec: Bumper, plan: Plan, outline: Outline): Grid {
   const rows = spec.fascia.length;
@@ -342,7 +362,8 @@ function askedOf(grid: Grid, spec: Bumper, plan: Plan, skin: Skin, reference: Fl
   for (let ring = 0; ring < rings; ring++) {
     for (let row = 1; row + 1 < rows; row++) {
       const at = ring * rows + row;
-      const floor = skin.near(u[at]!, y[at]!) + CLEAR;
+      const under = skin.near(u[at]!, y[at]!);
+      const floor = under + clearAt(plan, u[at]!, under, CLEAR);
       const crown = Math.max(0, 1 - planPoint(plan, u[at]!, CORNER)[0] / side) * CROWN.rise;
       const face = reachOf(reference, plan, u[at]!, spec.seat.y + spec.fascia[row]![0] + crown - 1e-4);
       asked.floor[at] = floor;
@@ -391,7 +412,8 @@ function relaxGrid(grid: Grid, spec: Bumper, { floor, want, hold }: Asked, plan:
         const asked = want[at]! - base[at]!;
         // The end ring lies on the fender: it is asked for nothing but the skin.
         const next = ring + 1 === rings ? asked : lift[at]! + pullOf(lift, at, ring, row, grid) + hold[at]! * (asked - lift[at]!);
-        d[at] = base[at]! + next;
+        // The flat face keeps to its stated reach; only the skin may push it past.
+        d[at] = grid.u[at]! <= plan.x ? Math.min(base[at]! + next, CORNER) : base[at]! + next;
         if (floor[at]! > d[at]!) d[at] = floor[at]!;
       }
     }
@@ -428,8 +450,11 @@ function raiseOver(grid: Grid, plan: Plan, skin: Skin): void {
   }
 }
 
+/** A chord too near the skin raises its corner on the end ring, which lies on the fender, by this share of what it raises another. */
+const END_GIVES = 0.2;
+
 /** Raises the corners of `tri` for the sample of it that stands nearest the skin, where that is too near. */
-function raiseTriangle(tri: readonly number[], { u, y, d }: Grid, plan: Plan, skin: Skin): void {
+function raiseTriangle(tri: readonly number[], { rings, rows, u, y, d }: Grid, plan: Plan, skin: Skin): void {
   const p = tri.map((at) => planPoint(plan, u[at]!, d[at]!));
   let worst = 1e-5;
   let [wa, wb, wc] = [0, 0, 0];
@@ -437,17 +462,19 @@ function raiseTriangle(tri: readonly number[], { u, y, d }: Grid, plan: Plan, sk
     for (let j = 0; i + j <= FIT_SAMPLES; j++) {
       const [a, b, c] = [i / FIT_SAMPLES, j / FIT_SAMPLES, (FIT_SAMPLES - i - j) / FIT_SAMPLES];
       const [su, reach] = planInverse(plan, a * p[0]![0] + b * p[1]![0] + c * p[2]![0], a * p[0]![1] + b * p[1]![1] + c * p[2]![1]);
-      const short = skin.at(su, a * y[tri[0]!]! + b * y[tri[1]!]! + c * y[tri[2]!]!) + CLEAR_LEAST - reach;
+      const under = skin.at(su, a * y[tri[0]!]! + b * y[tri[1]!]! + c * y[tri[2]!]!);
+      const short = under + clearAt(plan, su, under, CLEAR_LEAST) - reach;
       if (!(short > worst)) continue;
       worst = short;
       [wa, wb, wc] = [a, b, c];
     }
   }
-  const square = wa * wa + wb * wb + wc * wc;
+  const [ga, gb, gc] = tri.map((at, k) => [wa, wb, wc][k]! * (at >= (rings - 1) * rows ? END_GIVES : 1)) as [number, number, number];
+  const square = wa * ga + wb * gb + wc * gc;
   if (square === 0) return;
-  d[tri[0]!]! += (worst * wa) / square;
-  d[tri[1]!]! += (worst * wb) / square;
-  d[tri[2]!]! += (worst * wc) / square;
+  d[tri[0]!]! += (worst * ga) / square;
+  d[tri[1]!]! += (worst * gb) / square;
+  d[tri[2]!]! += (worst * gc) / square;
 }
 
 /** The rim's returns: the first and last rows, and a ring past the end, straight in along the path's rays to under the skin. */
@@ -498,6 +525,7 @@ export function fitCover(front: boolean, style: BodyStyle): FittedCover {
   const [low, high] = [seat.y + Math.min(...fascia.map(([y]) => y)), Math.max(...outline.top.map(([, y]) => y))];
   const skin = new Skin(tris, plan, reachU + TABLE_MARGIN, low - 0.02, high + 0.02);
   const grid = placeGrid(spec, plan, outline);
+  snapToSeam(grid, outline.top);
   spreadShoulder(grid, spec);
   relaxGrid(grid, spec, askedOf(grid, spec, plan, skin, reference), plan, skin);
   const whole = returnRim(grid, skin);
