@@ -50,7 +50,7 @@ const NO_COLOUR = -1;
 const NO_RESIDENT = -1;
 /** Spaces tried when picking where a car goes: the whole list, from a seeded start. */
 const SEED_STEP = 97;
-/** A car slower than this (m/s) along the street does not hold up a pull-out. */
+/** A car this fast (m/s) and going away does not hold up a pull-out; a slower one beside the space may stand there. */
 const MOVING_SPEED = 1;
 /** A car this slow (m/s) while driving is standing. */
 const STANDING_SPEED = 0.5;
@@ -86,7 +86,8 @@ export class MoverFleet {
   private readonly readyAt: Float64Array;
   /** The crowd second a leased car's rider is due at his destination (Infinity: none): a car still on the road then, that no one sees, stands in its space. */
   private readonly dueAt: Float64Array;
-  /** The crowd second a car in its space was told to leave while it waits there for a gap (`wayClear`); -1 when it waits for none. */
+  /** The space a car told to leave still stands in and holds while it waits for a gap (`wayClear`), -1 when it waits for none; and the crowd second it was told. */
+  private readonly leaves: Int32Array;
   private readonly waitsFrom: Float64Array;
   /** The engine id of the patrol car chasing a slot's car (-1: none), and whether the car has noticed it and runs. */
   private readonly chaser: Int16Array;
@@ -119,7 +120,8 @@ export class MoverFleet {
     this.resident = new Int32Array(size).fill(NO_RESIDENT);
     this.readyAt = new Float64Array(size);
     this.dueAt = new Float64Array(size).fill(Infinity);
-    this.waitsFrom = new Float64Array(size).fill(-1);
+    this.leaves = new Int32Array(size).fill(-1);
+    this.waitsFrom = new Float64Array(size);
     this.chaser = new Int16Array(size).fill(-1);
     this.fleeing = new Uint8Array(size);
     this.colour = new Int32Array(size).fill(NO_COLOUR);
@@ -171,9 +173,9 @@ export class MoverFleet {
     if (slot < 0 || slot >= this.size || this.state[slot] !== MOVER.driving || heldByHuman(this.context, id)) return null;
     const snaps = this.context.snaps;
     const handle = this.handles[slot]!;
-    if (this.waitsFrom[slot]! >= 0) {
+    if (this.leaves[slot]! >= 0) {
       if (!handle.onCall && !this.wayClear(slot)) return null;
-      this.waitsFrom[slot] = -1;
+      this.quitSpace(slot);
     }
     if (handle.driver !== null) return handle.driver(snaps[id]!, snaps, dt);
     return this.driver.think(snaps[id]!, this.routes[slot]!, this.classes[slot]!, snaps, this.seconds, dt, this.urgent[slot] === 1, this.fleeing[slot] === 1 ? snaps[this.chaser[slot]!]! : null);
@@ -392,7 +394,7 @@ export class MoverFleet {
     const id = this.first + slot;
     this.wreckedFor[slot] = isWreck(car) ? this.wreckedFor[slot]! + passDt : 0;
     const speed = hypot2(car.velocity.x, car.velocity.z);
-    this.stillFor[slot] = speed < STANDING_SPEED ? this.stillFor[slot]! + passDt : 0;
+    this.stillFor[slot] = speed < STANDING_SPEED && this.leaves[slot]! < 0 ? this.stillFor[slot]! + passDt : 0;
     // A car held still by a person in its lane (or queued behind one held so) waits in view and is towed only out of every eye's sight; any other jam is towed at once.
     if (this.wreckedFor[slot]! > TOW_SECONDS || (this.stillFor[slot]! > STUCK_SECONDS && (!this.driver.heldByPerson(id) || this.unseenAndFar(slot, car)))) {
       this.tow(slot);
@@ -406,6 +408,7 @@ export class MoverFleet {
 
   /** The car, late for the walker waiting at its space, stands in the space (no one sees it happen). */
   private standInSpace(slot: number): void {
+    this.quitSpace(slot);
     const { ports, spots } = this.context;
     const spot = this.spot[slot]!;
     ports.place(this.first + slot, spots.x[spot]!, spots.z[spot]!, spots.yaw[spot]!, this.colour[slot] === NO_COLOUR ? null : this.colour[slot]!);
@@ -424,15 +427,11 @@ export class MoverFleet {
     this.readyAt[slot] = this.role[slot] === ROLE.ambient ? this.seconds + this.dwell(slot) : this.role[slot] === ROLE.commuter ? this.seconds + COMMUTER_HOLD_SECONDS : Infinity;
   }
 
-  /** The car leaves its space (if it stands in one) for the route planned into `destination`, once its way is clear. */
+  /** The parked car is told to leave its space for the route planned into `destination`: it goes once its way is clear. */
   private launch(slot: number, destination: number): void {
-    const { taken, standing, residentSpot } = this.context;
-    const from = this.spot[slot]!;
+    const { taken, residentSpot } = this.context;
+    this.leaves[slot] = this.spot[slot]!;
     this.waitsFrom[slot] = this.seconds;
-    if (from >= 0 && this.state[slot] === MOVER.parked) {
-      taken[from] = 0;
-      standing[from] = STANDING.none;
-    }
     if (this.role[slot] === ROLE.commuter) residentSpot[this.resident[slot]!] = -1;
     taken[destination] = 1;
     this.spot[slot] = destination;
@@ -462,7 +461,17 @@ export class MoverFleet {
     return -1;
   }
 
-  /** Whether no car on the lane's line, from behind or oncoming, reaches the waiting car at its own speed within the gap it asks for (`PULL_OUT_GAP`). */
+  /** The space the car waited in is free: it goes. Not before, or a car sent there would stop behind it and the two hold each other. */
+  private quitSpace(slot: number): void {
+    const { taken, standing } = this.context;
+    const from = this.leaves[slot]!;
+    if (from < 0) return;
+    taken[from] = 0;
+    standing[from] = STANDING.none;
+    this.leaves[slot] = -1;
+  }
+
+  /** Whether no car on the lane's line, from behind or oncoming, stands beside the waiting car or reaches it at its own speed within the gap it asks for (`PULL_OUT_GAP`). */
   private wayClear(slot: number): boolean {
     const { network, snaps } = this.context;
     const id = this.first + slot;
@@ -478,7 +487,7 @@ export class MoverFleet {
       const dz = other.z - me.z;
       const along = dx * dirX + dz * dirZ;
       const speed = other.vx * dirX + other.vz * dirZ;
-      if (Math.abs(speed) < MOVING_SPEED || along * speed > 0) continue;
+      if (Math.abs(speed) >= MOVING_SPEED && along * speed > 0) continue;
       const offLane = dx * dirZ - dz * dirX - (network.parkingOffset - network.laneOffset);
       if (Math.abs(offLane) <= PATH_REACH && Math.abs(along) - FOLLOW_GAP < gap * Math.abs(speed)) return false;
     }
@@ -530,8 +539,9 @@ export class MoverFleet {
     return freeMatch >= 0 ? freeMatch : free >= 0 ? free : ambientMatch >= 0 ? ambientMatch : ambient;
   }
 
-  /** Lets go of the space a slot holds (parked in it, or on the way to it) and of what the slot's owner had. */
+  /** Lets go of the space a slot holds (parked in it, waiting to leave it, or on the way to it) and of what the slot's owner had. */
   private release(slot: number): void {
+    this.quitSpace(slot);
     const { taken, standing, residentSpot } = this.context;
     const spot = this.spot[slot]!;
     if (spot >= 0) {

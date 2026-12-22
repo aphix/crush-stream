@@ -277,4 +277,23 @@ describe("given the real engine in the open world, its player out of his car wit
       crowd.poses.shown.set(shown);
     }
   });
+
+  it("when a car of the traffic's waits in its space to pull out while his own stands in the lane beside it, then its driver is drawn and the car is not his to take; a parked car near has nobody in it", () => {
+    const own = rig.cars()[0]!;
+    const parked = nearestEmptyCar();
+    expect(rig.engine["parkedEmpty"](parked, rig.cars()[parked]!), "the parked car is drawn empty").toBe(true);
+    const traffic = world()["traffic"]!;
+    const { parkingSpots: spots } = traffic;
+    const { network } = traffic["context"];
+    const spot = traffic.nearestSpot(own.group.position.x, own.group.position.z);
+    const yaw = spots.yaw[spot]!;
+    const toLane = network.parkingOffset - network.laneOffset;
+    own.spawnFacing(spots.x[spot]! + Math.cos(yaw) * toLane, spots.z[spot]! - Math.sin(yaw) * toLane, yaw, 0);
+    const told = traffic.spawnDrivenCar(-1, spot, traffic.nearestSpot(spots.x[spot]! + 80, spots.z[spot]!))!;
+    rig.run(3);
+    const waiting = rig.cars()[told.index]!;
+    expect(hypot2(waiting.group.position.x - spots.x[spot]!, waiting.group.position.z - spots.z[spot]!), "control: it waits in its space (m)").toBeLessThan(HELD_CREEP_M);
+    expect(rig.engine["parkedEmpty"](told.index, waiting), "the waiting car is drawn empty").toBe(false);
+    expect(world().canEnter(told.index), "he may take it").toBe(false);
+  });
 });
