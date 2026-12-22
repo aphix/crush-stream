@@ -329,6 +329,8 @@ export class Surface {
   rasterNx = 0;
   rasterNz = 0;
   rasterBuilt = false;
+  /** The raster was built with a broken post left out of it: built again once the posts stand. */
+  rasterShort = false;
   /** Patches whose box or drop changed after the raster was built (a slab top riding its car): read one by one, never rastered. */
   readonly moving: number[] = [];
   /** The patches changed since the last step's end (`Q_STIR`, `calm`), `nDyn` of them valid, in the order they first changed (`stirNear` reads only these). */
@@ -398,6 +400,7 @@ export class Surface {
     if (this.posts === null) return;
     this.posts.stand();
     for (let slot = 0; slot < this.posts.count; slot++) this.fellPost(slot, true);
+    if (this.rasterShort) this.rasterBuilt = false;
   }
 
   /** Whether a body that collides by shape (the ragdoll's world) meets patch `i`; false: it answers height queries only. */
@@ -2509,6 +2512,7 @@ const NO_PATCHES: readonly number[] = [];
 function buildRaster(s: Surface): void {
   if (!s.sealed) s.seal();
   s.rasterBuilt = true;
+  s.rasterShort = s.posts !== null && s.posts.firstPrism.some((k) => s.p[k * P_STRIDE + PR_WALL] === KNOCK);
   s.raster = EMPTY64;
   s.rasterNx = 0;
   s.rasterNz = 0;

@@ -426,8 +426,10 @@ function solidContact(car: DeformableCar, i: number, s: Surface, k: number, knoc
     if (breaks) payPost(car, posts!, post, box, closing, P[o + PR_TOP]!, dt);
     else wallBounce(car, box, nx, nz, pen, dt, false, _span.wreck, P[o + PR_TOP]!);
     scrapeSide(car, s, k, closing);
-    if (closing > 1.5) hits.fx(_c, _n, closing);
-    hits.wall(id, i, closing, _hit[FF_CX]!, _hit[FF_CZ]!, nx, nz);
+    // A post that breaks is felt at what it took of the car, not as a wall that stopped it.
+    const felt = breaks ? Math.max(posts!.hitOf(post, closing), posts!.costOf(post, closing)) : closing;
+    if (felt > 1.5) hits.fx(_c, _n, felt);
+    hits.wall(id, i, felt, _hit[FF_CX]!, _hit[FF_CZ]!, nx, nz);
     if (post < 0) return;
     if (!breaks) {
       const after = -(v.x * nx + v.z * nz);

@@ -4,7 +4,7 @@ import { PREFAB } from "../world/constants.ts";
 import { SIGNAL_POLE } from "../world/openworld/openworld-signal-poles.ts";
 import { propColliders, solidsOf, type Placed } from "../world/placements.ts";
 import { postOf, ROOT_GIVES, SIGNAL_POST_STYLE } from "../world/posts.ts";
-import { armSolids, type Surface } from "../world/surfaces.ts";
+import { armSolids, staticTop, type Surface } from "../world/surfaces.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { launch, makeCar, makeWorld, tickWorld } from "./crash-scenarios.test-util.ts";
 import { propContact } from "./prop-contact.ts";
@@ -109,6 +109,35 @@ describe("given a post hit harder than it can take", () => {
     const { breaks, corner } = driveAt({ ...LAMP, x: 0.6 }, [15]);
     expect(breaks, "breaks").toBe(1);
     expect(corner, "how much farther the struck corner went (m)").toBeGreaterThan(0.05);
+  });
+
+  it("when a sign and a lamp break at 25 m/s, then each hit is reported at what the post took, 0.3 and 8 m/s, not as a wall met at 25", () => {
+    const felt = (placed: Placed): number => {
+      const solids = solidsOf([], propColliders([placed]));
+      const knocked = new Uint8Array(1);
+      const car = makeCar("shape");
+      const world = makeWorld([car], false, false, null);
+      let most = 0;
+      world.world.collide = (c, i, h) => propContact(c, i, solids, knocked, { knock: () => {}, fx: () => {}, wall: (_index, _car, closing) => void (most = Math.max(most, closing)) }, h);
+      launch(car, 0, 0, 0, 0, 25);
+      armSolids(solids);
+      for (let f = 0; f < FRAME_HZ / 4; f++) tickWorld(world);
+      expect(knocked[0], "control: it broke").toBe(1);
+      return most;
+    };
+    expect(felt(SIGN), "the sign (m/s)").toBeCloseTo(0.3, 6);
+    expect(felt(LAMP), "the lamp (m/s)").toBeCloseTo(8, 6);
+  });
+
+  it("when the height bounds are first read with a lamp broken, then its top is out of them, and back in them once it stands", () => {
+    const bound = (solids: Surface): number => staticTop(solids, -0.05, 0.05, AHEAD - 0.05, AHEAD + 0.05);
+    const whole = bound(solidsOf([], propColliders([LAMP])));
+    const solids = solidsOf([], propColliders([LAMP]));
+    solids.fellPost(0);
+    expect(whole, "control: a standing lamp's top (m)").toBeGreaterThan(3);
+    expect(bound(solids), "broken (m)").toBeLessThan(1);
+    solids.standPosts();
+    expect(bound(solids), "standing again (m)").toBe(whole);
   });
 
   it("when a lamp post takes two hits it leans at, then the second breaks it", () => {
