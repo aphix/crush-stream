@@ -22,6 +22,24 @@ describe("given a race that has just started, before its first step", () => {
   });
 });
 
+describe("given a run of Survival just entered, before its first step", () => {
+  it("when a room's guest enters it, then no keyframe is made for his recorder; when the one who runs the cars does, then they are", () => {
+    const keysOf = (guest: boolean): number => {
+      const w = makeWorld();
+      w.guest = guest;
+      try {
+        w.race.enter(true);
+        return w.race.recorder["keys"].length;
+      } finally {
+        w.race.exit();
+        setGround(null);
+      }
+    };
+    expect(keysOf(true), "a guest's keyframes").toBe(0);
+    expect(keysOf(false), "control: the host's").toBeGreaterThan(0);
+  });
+});
+
 /** A race start, a retry and the next race are scene resets like a sandbox one: the last run's debris, dummies and fx go first. */
 describe("given an entered race, where starting, retrying or moving to the next race resets the scene like a sandbox reset (the last run's debris, dummies and fx go first)", () => {
   let w: World;

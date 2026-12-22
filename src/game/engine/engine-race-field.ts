@@ -118,6 +118,8 @@ interface RaceHost {
   heardMeter(i: number): number | null;
   /** This browser's player left car `i` on foot (`OnFootDirector.away`): the car stands on its brakes, as a human at the wheel with his foot down, and no rule sees an empty seat. */
   afoot(i: number): boolean;
+  /** Whether this browser runs the cars (solo, or a room's host): a guest draws the host's and records nothing. */
+  runsCars(): boolean;
 }
 
 /** Seconds upside down before a car counts as dead. */
@@ -601,7 +603,8 @@ export abstract class RaceField {
     }
     this.host.setPaused(false);
     this.recorder.begin(tr.id, HANDLING.realism, this.host.bleeds(), racers, (i) => this.entrants[i]?.name ?? TRAFFIC_NAME, this.look);
-    this.recorder.reserve(cars);
+    // Tens of MB, which a guest would never use.
+    if (this.host.runsCars()) this.recorder.reserve(cars);
   }
 
   /** Every knocked prop back on its spot for the rules (a race start, each highlight clip; the drawn ones go back with the scene's `clear`). */

@@ -1006,6 +1006,7 @@ export class CrashEngine extends EngineGarage {
       clear: () => this.clearScene(),
       heardMeter: (i) => this.net.heard(i),
       afoot: (i) => this.awayCar() === i,
+      runsCars: () => !this.net.client,
     });
   }
 
