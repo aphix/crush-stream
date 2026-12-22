@@ -15,7 +15,7 @@ import { provideNodePatches } from "./node-patches.ts";
 import { plainMaterials } from "./prefab-materials.test-util.ts";
 import { PropTumble } from "./prop-tumble.ts";
 import { budgetedVelocity, dropsPreviousFrame, sceneOutputs } from "./velocity-nodes.ts";
-import { afterDrawNodes, buildShader, uniformBuffers, upscalerRenderer, vertexAttributes } from "./wgsl-build.test-util.ts";
+import { afterDrawNodes, buildShader, runAfterDraw, uniformBuffers, upscalerRenderer, vertexAttributes } from "./wgsl-build.test-util.ts";
 
 stubBrowser();
 
@@ -177,12 +177,6 @@ describe("given a patched instanced mesh, whose graph reads the instance's scale
 });
 
 describe("given an instanced mesh whose last frame's matrices the scene pass keeps", () => {
-  /** Draws `mesh` once through the nodes three runs after a draw of it: `built` are those of its build. */
-  const afterDraw = (built: unknown[], mesh: THREE.InstancedMesh, frame: NodeFrame): void => {
-    frame.object = mesh;
-    for (const node of built) Reflect.apply(Reflect.get(frame, "updateAfterNode"), frame, [node]);
-  };
-
   /** How many times the mesh's matrices were copied over `frames` draws, its matrices marked changed before each draw in `changed`. */
   const copiesOver = (frames: number, changed: readonly number[]): number => {
     const mesh = instanced(3, MANY, false);
@@ -191,7 +185,7 @@ describe("given an instanced mesh whose last frame's matrices the scene pass kee
     const set = vi.spyOn(Float32Array.prototype, "set");
     for (let drawn = 0; drawn < frames; drawn++) {
       if (changed.includes(drawn)) mesh.instanceMatrix.needsUpdate = true;
-      afterDraw(built, mesh, frame);
+      runAfterDraw(built, mesh, frame);
     }
     const copies = set.mock.calls.filter(([source]) => source === mesh.instanceMatrix.array).length;
     set.mockRestore();

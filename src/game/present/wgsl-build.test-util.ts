@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { color, densityFogFactor, fog, rangeFogFactor } from "three/tsl";
-import { NodeBuilder, RenderTarget, WebGPURenderer, type NodeMaterial } from "three/webgpu";
+import { NodeBuilder, RenderTarget, WebGPURenderer, type NodeFrame, type NodeMaterial } from "three/webgpu";
 import { element } from "../engine/engine-headless.test-util.ts";
 import { budgetedVelocity, budgetVelocityAttributes, sceneOutputs } from "./velocity-nodes.ts";
 
@@ -154,6 +154,12 @@ export function afterDrawNodes(renderer: WebGPURenderer, object: THREE.Object3D,
   const nodes: unknown = Reflect.get(builder, "updateAfterNodes");
   if (!Array.isArray(nodes)) throw new Error("the node builder lists no after-draw nodes");
   return nodes;
+}
+
+/** Runs what three runs after a draw of `object`: `built` are its build's `afterDrawNodes`. */
+export function runAfterDraw(built: readonly unknown[], object: THREE.Object3D, frame: NodeFrame): void {
+  frame.object = object;
+  for (const node of built) Reflect.apply(Reflect.get(frame, "updateAfterNode"), frame, [node]);
 }
 
 /** The `@location` inputs of the vertex stage's entry point: the vertex attributes it reads. */

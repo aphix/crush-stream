@@ -1,12 +1,12 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import * as THREE from "three";
-import { NodeMaterial } from "three/webgpu";
+import { NodeFrame, NodeMaterial } from "three/webgpu";
 import { element, stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { DETAIL_LEVELS } from "../present/car-detail.ts";
 import { WorldStage } from "../present/engine-world.ts";
 import { provideNodePatches } from "../present/node-patches.ts";
 import { installNodePatches } from "../present/webgpu-boot.ts";
-import { buildShader, shaderRenderer, upscalerRenderer, writesTo } from "../present/wgsl-build.test-util.ts";
+import { afterDrawNodes, buildShader, runAfterDraw, shaderRenderer, upscalerRenderer, writesTo } from "../present/wgsl-build.test-util.ts";
 import { makeWheelGeometry, RUBBER, treadNormalMap, WHEEL_DESIGNS, type WheelDesign } from "./car-materials.ts";
 import { DeformableCar } from "./car.ts";
 import { assertSameNumbers, paint, stageBatch } from "./test-support.ts";
@@ -157,6 +157,36 @@ describe("given a resting near car and far car whose wheels were drawn once", ()
     draw(cars);
     for (const [i, version] of tints().split(",").entries()) expect(Number(version), `draw ${i}'s tints`).toBeGreaterThan(Number(tinted.split(",")[i]));
     expect(lanes[0]!.instanceColor!.getX(0), "the red it draws").toBe(1);
+  });
+
+  test("when the cars slide with their wheels still, then the tyres' shared buffer is not sent; when the wheels turn, then it is, all five floats of each wheel", () => {
+    const { cars, draw, lanes, tyres } = drawnPair();
+    const before = tyres();
+    for (const car of cars) car.group.position.x += 0.5;
+    draw(cars);
+    expect(tyres(), "sends while the wheels stand still").toBe(before);
+    for (const lane of lanes) tyresOf(lane).clearUpdateRanges();
+    for (const car of cars) for (const wheel of car.wheels) wheel.rotation.x += 0.3;
+    draw(cars);
+    for (const [i, version] of tyres().split(",").entries()) expect(Number(version), `draw ${i}'s tyres`).toBeGreaterThan(Number(before.split(",")[i]));
+    for (const lane of lanes) expect(tyresOf(lane).updateRanges.map(({ start, count }) => `${start}+${count}`).join(), "floats sent for four wheels").toBe("0+20");
+  });
+
+  test("when a car is hidden, moves and is shown again, then its wheels' draw sends nothing while it is away and all three of its buffers when it is back, where it stands now", () => {
+    const { cars, draw, lanes } = drawnPair();
+    const far = lanes[1]!;
+    const sent = (): number[] => [far.instanceMatrix.version, tyresOf(far).version, far.instanceColor!.version];
+    const before = sent();
+    cars[1]!.group.visible = false;
+    cars[1]!.group.position.x += 0.5;
+    draw(cars);
+    expect(far.visible, "control: the far wheels are away").toBe(false);
+    expect(sent().join(), "sends while it is away").toBe(before.join());
+    cars[1]!.group.visible = true;
+    draw(cars);
+    expect(far.count, "wheels drawn when it is back").toBe(4);
+    for (const [i, version] of sent().entries()) expect(version, `buffer ${i}: places, tyres, tints`).toBeGreaterThan(before[i]!);
+    expect(far.instanceMatrix.array[12], "the first wheel's x (m)").toBeCloseTo(cars[1]!.wheels[0]!.matrixWorld.elements[12]!, 4);
   });
 
   test("when the cars move on every frame, then each send reuses the same range object", () => {
@@ -412,6 +442,38 @@ describe("given a parked car's wheels drawn for the WebGPU upscaler", () => {
       expect(before[1], "last frame's foot").toBe("varyings.positionLocal");
       expect(vertex.indexOf(`positionPrevious = ${before[1]!};`), "taken before the matrix").toBeLessThan(vertex.indexOf(`positionLocal = ${now[2]!};`));
     }
+  });
+});
+
+describe("given a car's wheels drawn for the WebGPU upscaler, each frame packed for its main and its shadow pass", () => {
+  test("when the car moves, stands for two frames, moves and stands, then its wheels read as moved on the frames it moved and as still on the others, though a still wheel is not sent", () => {
+    provideNodePatches();
+    const renderer = upscalerRenderer();
+    installNodePatches(renderer.library);
+    const { batch, car, draw } = stage();
+    const cars = [car(10)];
+    draw(cars);
+    const mesh = nearOf(batch, "sedan");
+    must(!Array.isArray(mesh.material), "one material");
+    const node = renderer.library.fromMaterial(mesh.material);
+    must(node instanceof NodeMaterial, "a node material");
+    const built = afterDrawNodes(renderer, mesh, node);
+    const frame = new NodeFrame();
+    const now = mesh.instanceMatrix.array;
+    const set = vi.spyOn(Float32Array.prototype, "set");
+    runAfterDraw(built, mesh, frame);
+    const last: unknown = set.mock.contexts[set.mock.calls.findIndex(([source]) => source === now)];
+    set.mockRestore();
+    must(last instanceof Float32Array, "three keeps last frame's matrices after a draw");
+    const moved = [0.5, 0, 0, 0.5, 0].map((by) => {
+      cars[0]!.group.position.x += by;
+      draw(cars);
+      draw(cars);
+      const seen = now[12]! - last[12]!;
+      runAfterDraw(built, mesh, frame);
+      return seen.toFixed(3);
+    });
+    expect(moved.join(), "the first wheel's motion in each frame (m)").toBe("0.500,0.000,0.000,0.500,0.000");
   });
 });
 
