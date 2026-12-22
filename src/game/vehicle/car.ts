@@ -1124,6 +1124,8 @@ export class DeformableCar extends CarParts {
     this.ride(dt);
     this.flutterParts(dt);
     this.stepLooseParts(dt, this.slot, this.surfaces, false);
+    // Every frame, as on the host: a car repaired, or whole but for an open door, has no skin to draw (`drawNetSkin`).
+    this.settleCasters();
   }
 
   /** Netplay client, once a frame: the frames this car has waited to be drawn again (`drawNetSkin`), its skin owed or its wheels moved under the hold; 0 when it need not be, or the LoD says not now. */

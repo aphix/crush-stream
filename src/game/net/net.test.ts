@@ -228,6 +228,36 @@ describe("given a host car whose driven wheels spin ahead of the body", () => {
   });
 });
 
+describe("given a client car standing whole, its sun shadow cast by the one rest caster", () => {
+  /** A whole client car, drawn from `host`'s snapshot for a frame. */
+  function drawnOnce(host: DeformableCar): { client: DeformableCar; applied: number[] } {
+    const client = makeCar();
+    client.spawnFacing(0, 0, 0, 0);
+    expect(client.restCasts, "the control: whole, the rest caster casts").toBe(true);
+    const applied: number[] = [];
+    drawSnapshots([sent(host, 5)], [1], applied, [client], 5, 1 / FRAME_HZ, NO_GAME, -1);
+    return { client, applied };
+  }
+
+  it("when the host's car is wrecked and then repaired, then the client's casts part by part as a wreck and by the rest caster alone again", () => {
+    const { host } = heldWreck();
+    const { client, applied } = drawnOnce(host);
+    expect([client.restCasts, client.body.castShadow], "wrecked: rest caster, body").toEqual([false, true]);
+    host.spawnFacing(0, 0, 0, 0);
+    drawSnapshots([sent(host, 6)], [2], applied, [client], 6, 1 / FRAME_HZ, NO_GAME, -1);
+    expect([client.restCasts, client.body.castShadow], "repaired: rest caster, body").toEqual([true, false]);
+  });
+
+  it("when the host opens a door of his whole car, then the client's door casts its own shadow, not the shut one of the rest caster", () => {
+    const host = makeCar();
+    host.spawnFacing(0, 0, 0, 0);
+    host.setDoorOpen(-1, 1);
+    const { client } = drawnOnce(host);
+    expect(client.doorAngle(-1), "the control: the client's door is open (rad)").toBeCloseTo(1, 3);
+    expect([client.restCasts, client.body.castShadow], "rest caster, body").toEqual([false, true]);
+  });
+});
+
 describe("given a client drawing a car between two of the host's snapshots, 33 ms apart", () => {
   const GAP_S = 1 / 30;
   const DEG = Math.PI / 180;
