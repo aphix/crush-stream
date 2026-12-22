@@ -10,7 +10,7 @@ import { hypot2 } from "../kernel/physics-core.js";
 import { SPATTER_ROUGHNESS } from "../vehicle/bare-metal.ts";
 import { SURFACE_IDS, SURFACES } from "../world/catalog.ts";
 import type { SkidMarks } from "./engine-marks.ts";
-import { clearDents, clearRect, DENT_FLOOR, DentPicture, type DentShell, FACES, noRects, restPlacesOf, SIDE, TEXEL } from "./paint-dents.ts";
+import { clearDents, clearRect, DENT_FLOOR, DentPicture, type DentShell, dentShells, FACES, noRects, SIDE, TEXEL } from "./paint-dents.ts";
 import { declareSprayFace, sprayFaceUniforms } from "./spray.ts";
 
 /** The FX tier's share of the paint wear, shared by every car's paint: 0 at `off`, 1 the flat wear (scratches, dent darkening and dulling) at `minimal` and `low`, 2 with the dents' relief where the finish draws (`high`, `ultra`). */
@@ -249,8 +249,6 @@ export function applyScratch(car: DeformableCar): void {
   const m = car.lookMeshes();
   const shells = [m.body, m.hood, m.trunk, ...m.doors];
   if (!wear) {
-    for (const mesh of shells) ensureRestFrame(mesh, car.group);
-    const rests = car.shellRests();
     const own: Wear = {
       uniforms: { ...FACE_UNIFORMS, wearMap: { value: BARE_SCRATCH }, scratchTier: SCRATCH_TIER },
       mask: null,
@@ -261,7 +259,7 @@ export function applyScratch(car: DeformableCar): void {
       car,
       bumpers: m.bumpers,
       bumperOwn: m.bumpers.map(() => null),
-      shells: shells.map((mesh, k) => ({ mesh, rest: rests[k]!, places: restPlacesOf(mesh.geometry) })),
+      shells: dentShells(car),
       positions: shells.map((mesh) => mesh.geometry.getAttribute("position")).filter((attr) => attr instanceof THREE.BufferAttribute),
       skin: -1,
       keys: new Float64Array(shells.length).fill(NaN),
@@ -671,8 +669,7 @@ export class PaintScratches {
     this.drawing = wear;
     // Its car may go before the first face takes a mask: the draw is then this one's to drop (`release`).
     wear.owner = this;
-    this.picture.start(wear.shells, SCRATCH_TIER.value > 1.5);
-    for (let k = 0; k < wear.shells.length; k++) this.picture.readSkin(k, wear.car.unheldSkin(k) ?? wear.shells[k]!.mesh.geometry.getAttribute("position").array);
+    this.picture.start(wear.car, wear.shells, SCRATCH_TIER.value > 1.5);
   }
 
   /** A frame's work on `wear`'s draw: triangles laid, then faces shown, each whole. */

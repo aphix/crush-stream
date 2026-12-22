@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { bookTierWork, tierWorkStart } from "../kernel/tier-work.ts";
-import { REST_NORMAL, REST_POSITION } from "../vehicle/car-detail-map.ts";
+import type { DeformableCar } from "../vehicle/car.ts";
+import { ensureRestFrame, REST_NORMAL, REST_POSITION } from "../vehicle/car-detail-map.ts";
 import { CAR_SPRAY, SPRAY_FACE, sprayFace, sprayPlace } from "../vehicle/spray-box.ts";
 
 /** The wear mask's side (texels), its faces, and its bytes a texel: R scratch severity, G dent height, B spatter cover, A the spatter's surface (`SURFACE_IDS` index). */
@@ -112,9 +113,18 @@ export function clearDents(data: Uint8Array, rects: Int32Array, face: number): v
 export type DentShell = { readonly mesh: THREE.Mesh; readonly rest: Float32Array; readonly places: RestPlaces };
 const NO_SHELLS: readonly DentShell[] = [];
 
+/** `car`'s painted shells (body, hood, trunk, door skins), each given its rest frame if it has none: asked for before the car is dented. */
+export function dentShells(car: DeformableCar): readonly DentShell[] {
+  const { body, hood, trunk, doors } = car.lookMeshes();
+  const rests = car.shellRests();
+  const meshes = [body, hood, trunk, ...doors];
+  for (const mesh of meshes) ensureRestFrame(mesh, car.group);
+  return meshes.map((mesh, k) => ({ mesh, rest: rests[k]!, places: restPlacesOf(mesh.geometry) }));
+}
+
 /**
- * One car's dents on their way to its wear mask, in steps a frame can stop between: `start` and `readSkin` take the skins as they stand, `lay` lays each triangle with a vertex sunk past `DENT_MIN` along its rest normal
- * on every face its vertices map to as depth, the sink interpolated across it, `blurFaces` readies faces, and `shade` reads one face's G from its depth and its bend. Nothing after `readSkin` reads the car's skin, so a
+ * One car's dents on their way to its wear mask, in steps a frame can stop between: `start` takes the skins as they stand, `lay` lays each triangle with a vertex sunk past `DENT_MIN` along its rest normal
+ * on every face its vertices map to as depth, the sink interpolated across it, `blurFaces` readies faces, and `shade` reads one face's G from its depth and its bend. Nothing after `start` reads the car's skin, so a
  * draw spread over frames is of one moment. The buffers are kept from draw to draw.
  */
 export class DentPicture {
@@ -129,14 +139,15 @@ export class DentPicture {
   /** `depths` blurred at `CREASE_NEAR` and `CREASE_FAR` over its rects, and one blur's row pass. */
   private readonly blurs: Blurs = { near: new Float32Array(SIDE * SIDE), far: new Float32Array(SIDE * SIDE), pass: new Float32Array(SIDE * SIDE) };
   private shells: readonly DentShell[] = NO_SHELLS;
-  /** Per shell, each vertex's sink (m) as `readSkin` found it, and whether any is a dent. */
+  /** Per shell, each vertex's sink (m) as `start` found it, and whether any is a dent. */
   private readonly sinks: Float32Array[] = [];
   private readonly sunk: boolean[] = [];
   /** The next triangle to lay: its shell and its first corner. */
   private shell = 0;
   private corner = 0;
 
-  start(shells: readonly DentShell[], creased: boolean): void {
+  /** `car`, whose `shells` these are, as its skins stand before the drawn tyre hold (`unheldSkin`). */
+  start(car: DeformableCar, shells: readonly DentShell[], creased: boolean): void {
     const { depths, rects } = this;
     for (let face = 0; face < FACES; face++) {
       const o = face * 4;
@@ -149,10 +160,11 @@ export class DentPicture {
     this.shell = 0;
     this.corner = 0;
     this.face = 0;
+    for (let k = 0; k < shells.length; k++) this.readSkin(k, car.unheldSkin(k) ?? shells[k]!.mesh.geometry.getAttribute("position").array);
   }
 
   /** Shell `k`'s sinks from its skin `pos`. */
-  readSkin(k: number, pos: ArrayLike<number>): void {
+  private readSkin(k: number, pos: ArrayLike<number>): void {
     const { rest, places } = this.shells[k]!;
     const { normals } = places;
     const count = rest.length / 3;

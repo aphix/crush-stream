@@ -381,9 +381,6 @@ export class TyreSkin {
       if (!found) {
         this.mesh.updateMatrix();
         _mesh.makeTranslation(0, this.mesh.parent === group ? 0 : lift, 0).multiply(this.mesh.matrix).invert();
-        _a[0] = 1;
-        _a[1] = 0;
-        _a[2] = 0;
       }
       found = true;
       const hub = this.frame.wheels[w]!;
@@ -394,11 +391,19 @@ export class TyreSkin {
       const over = (this.over[w] ??= new Float32Array(this.rest.length / 3));
       const resting = (this.overAt[w] ??= new Int32Array(over.length));
       this.carried.at[w] ??= new Int32Array(over.length);
-      // The tyre's arch lies under its tangent at 45 degrees: a point this far up and along the road, summed, stands past `REACH` of it and is not read.
-      const past = REACH + Math.SQRT2 * this.frame.rig.tyre.r * scale + REST_SLACK;
+      const r = this.frame.rig.tyre.r * scale;
+      const halfW = this.frame.rig.tyre.halfW * scale;
+      const hx = _h[0]!;
+      const hy = _h[1]!;
+      const hz = _h[2]!;
+      // The tyre's arch lies under its tangent at 45 degrees: a point this far up and along the road, summed, stands past `REACH` of it.
+      const past = REACH + Math.SQRT2 * r + REST_SLACK;
       let restingN = 0;
       for (let i = 0; i < this.rest.length; i += 3) {
-        const c = this.rest[i + 1]! - _h[1]! + Math.abs(this.rest[i + 2]! - _h[2]!) > past ? REACH : clearOver(this.frame.rig.tyre, this.rest, i, _h, _a, scale, 0);
+        const up = this.rest[i + 1]! - hy;
+        const ahead = Math.abs(this.rest[i + 2]! - hz);
+        // `clearOver` for a wheel at rest, whose axle is the x axis, written out: a call the search makes for few of its points is not inlined, and boxed a double each.
+        const c = up + ahead > past ? REACH : up - (Math.sqrt(Math.max(0, r * r - ahead * ahead)) - FALL * (Math.max(0, ahead - r) + Math.max(0, Math.abs(this.rest[i]! - hx) - halfW)));
         const restsOver = c >= -REST_SLACK && c < REACH;
         over[i / 3] = restsOver ? c : NaN;
         this.liftable[i / 3]! &= ~(1 << w);

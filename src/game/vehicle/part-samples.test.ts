@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { mulberry32 } from "../world/placements.ts";
 import { PartSamples } from "./part-samples.ts";
 
-const TRIANGLES = 400;
+const TRIANGLES = 1600;
 const SAMPLES = 300;
 /** The skin's and the samples' plan (m), and the most a triangle reaches from its first corner: a bonnet over an engine bay. */
 const PLAN_M = 1.6;
