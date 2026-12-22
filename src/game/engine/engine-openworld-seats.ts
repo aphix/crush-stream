@@ -50,6 +50,7 @@ type SeatPorts = {
   taken(car: number): void;
   /** The throttle this machine's player holds (0 to 1). */
   gas(): number;
+  /** Seconds of frames run (`CrashEngine.frameSeconds`). */
   now(): number;
   /** A guest's way to the host: `NetPlay.sendAct`. */
   sendAct(kind: number, arg: number, eye: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }): void;

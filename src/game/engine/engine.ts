@@ -249,6 +249,8 @@ export class CrashEngine extends EngineGarage {
   private readonly acts: OpenWorldActs;
   /** Who sits where in the open world: the seat table and the functions that get a player in and out of a car (`MSG.seats`). */
   private readonly desk: OpenWorldSeats;
+  /** Seconds of frames this engine has run (each frame's `wallDt`: at most 0.1 s, none while the tab is hidden), paused or not and never set back: what the seats and the acts time their asks by. */
+  private frameSeconds = 0;
   /** The seated players as drawn (`SeatedDrivers`). */
   private readonly riders: SeatRiders;
   readonly pace = new SimPacer(true);
@@ -528,13 +530,13 @@ export class CrashEngine extends EngineGarage {
       canTake: (car) => this.canTakeCar(car),
       taken: (car) => this.openWorld.adopt(car),
       gas: () => this.seat.intent.gas,
-      now: () => performance.now() / 1000,
+      now: () => this.frameSeconds,
       sendAct: (kind, arg, eye, dir) => this.net.sendAct(kind, arg, eye, dir),
     });
     this.acts = new OpenWorldActs(
       {
         actorPlace: (actor, out) => this.actorPlace(actor, out),
-        now: () => performance.now() / 1000,
+        now: () => this.frameSeconds,
         self: () => this.ownCar(),
         guest: () => this.net.client,
         face: (dx, dz) => this.onFoot.steer.faceToward(dx, dz),
@@ -1368,6 +1370,7 @@ export class CrashEngine extends EngineGarage {
     // The first rAF stamp can predate `start()`'s performance.now(): a negative dt froze the sim for seconds.
     const wallDt = Math.min(this.advanceDt ?? Math.max(0, (now - this.last) / 1000), 0.1);
     this.last = now;
+    this.frameSeconds += wallDt;
     if (wallDt > 1e-4) {
       const inst = 1 / wallDt;
       this.fps = this.fps > 1 ? this.fps * 0.85 + inst * 0.15 : inst;

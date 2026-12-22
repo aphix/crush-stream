@@ -75,7 +75,7 @@ type ActResolver = {
 type ActPorts = {
   /** Where actor `actor` stands on foot, into `out`; false when he is not on foot. */
   actorPlace(actor: number, out: ActorPlace): boolean;
-  /** The wall clock (s). */
+  /** Seconds of frames run (`CrashEngine.frameSeconds`): it stands still between two frames and on a hidden tab. */
   now(): number;
   /** This machine's own player's actor. */
   self(): number;

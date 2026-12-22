@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { allocatedBytes, untilQuiet } from "../kernel/alloc-sample.test-util.ts";
 import { writeRace } from "../net/codec.ts";
+import { ACT } from "../net/act-codec.ts";
 import { packSeats, SEATS_NOTICE } from "../net/seats-codec.ts";
 import { SeatTable } from "../scenes/seat-table.ts";
 import { RESET_HOLD } from "../hud/reset-hold.ts";
@@ -192,6 +193,60 @@ describe("given the real engine as a guest who rode in another player's car and 
     expect(rig.phase(), "he is on foot").toBe("onFoot");
     expect(rig.walker().state, "on his feet").toBe("stand");
     expect(rig.engine["seat"].mode, "his seat has no wheel").toBe("follow");
+  });
+});
+
+describe("given the clock the seats and the acts of the real engine time their asks by", () => {
+  /** The frames the throttle is held for, and the frames in the second between two asks for the wheel (a sum of frame times may need one frame more to reach it). */
+  const HELD_FRAMES = 150;
+  const GAP_FRAMES = 60;
+
+  it("when a guest passenger holds the throttle for two and a half seconds of frames with nobody at the wheel, then he asks the host for it three times, a second of frames apart", () => {
+    hear(packSeats(tableWith([[GUEST_CAR, TAKEN_CAR, 1]]), SEATS_NOTICE.none));
+    rig.run(1.2);
+    const sent = vi.spyOn(rig.engine["net"], "sendAct").mockImplementation(() => {});
+    const askedAt: number[] = [];
+    rig.engine["keys"].add("KeyW");
+    try {
+      for (let frame = 0; frame < HELD_FRAMES; frame++) {
+        const before = sent.mock.calls.length;
+        rig.run(FRAME);
+        if (sent.mock.calls.length > before) askedAt.push(frame);
+      }
+      expect(sent.mock.calls.every(([kind, car]) => kind === ACT.getIn && car === TAKEN_CAR), "each asks for the wheel of the car he is in").toBe(true);
+    } finally {
+      rig.engine["keys"].delete("KeyW");
+      sent.mockRestore();
+    }
+    expect(askedAt.length, `asks, at frames ${askedAt.join(", ")}`).toBe(3);
+    for (let ask = 1; ask < askedAt.length; ask++) {
+      const gap = askedAt[ask]! - askedAt[ask - 1]!;
+      expect(gap === GAP_FRAMES || gap === GAP_FRAMES + 1, `frames between ask ${ask} and the next: ${gap}`).toBe(true);
+    }
+  });
+
+  it("when frames run, then both clocks move on by the frames' own time, a half-second frame counts 0.1 s, and a paused game's frames count too", () => {
+    const seats = rig.engine["desk"]["ports"].now;
+    const acts = rig.engine["acts"]["ports"].now;
+    const passed = (run: () => void): [number, number] => {
+      const from = [seats(), acts()] as const;
+      run();
+      return [seats() - from[0], acts() - from[1]];
+    };
+    const expectPassed = (what: string, run: () => void, seconds: number): void => {
+      const [ofSeats, ofActs] = passed(run);
+      expect(ofSeats, `${what}: the seats' clock (s)`).toBeCloseTo(seconds, 6);
+      expect(ofActs, `${what}: the acts' clock (s)`).toBeCloseTo(seconds, 6);
+    };
+    expectPassed("two seconds of frames", () => rig.run(2), 2);
+    expectPassed("one frame of half a second", () => rig.engine.advance(0.5, { frameDt: 0.5 }), 0.1);
+    expectPassed("no frame", () => {}, 0);
+    rig.engine["playing"] = false;
+    try {
+      expectPassed("a second of paused frames", () => rig.run(1), 1);
+    } finally {
+      rig.engine["playing"] = true;
+    }
   });
 });
 
