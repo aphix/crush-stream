@@ -167,11 +167,27 @@ function faces(cover: Triangles): THREE.Triangle[] {
   return out;
 }
 
+/** A triangle under this area (m²) is collapsed: its neighbours hold all of it. */
+const COLLAPSED = 1e-9;
+
+/** `tris` as faces to measure a distance to, the collapsed ones left out: with two corners at one place `closestPointToPoint` divides 0 by 0, and one NaN hides every other face's distance. */
+export function solidFaces(tris: Triangles): THREE.Triangle[] {
+  return faces(tris).filter((tri) => tri.getArea() >= COLLAPSED);
+}
+
+/** How far (m) `p` stands from the nearest of `skin` (`solidFaces`). */
+export function gapToSkin(skin: readonly THREE.Triangle[], p: THREE.Vector3): number {
+  const q = new THREE.Vector3();
+  let least = Infinity;
+  for (const tri of skin) least = Math.min(least, tri.closestPointToPoint(p, q).distanceTo(p));
+  return least;
+}
+
 function strayOf(cover: Triangles, against: Triangles): { stray: number; strayAt: string } {
   const box = new THREE.Box3().setFromArray([...cover]).expandByScalar(0.2);
-  const near = faces(against).filter((tri) => box.intersectsTriangle(tri));
+  const near = solidFaces(against).filter((tri) => box.intersectsTriangle(tri));
   const seen = new Set<string>();
-  const [p, q] = [new THREE.Vector3(), new THREE.Vector3()];
+  const p = new THREE.Vector3();
   let worst = 0;
   let strayAt = "";
   for (let i = 0; i < cover.length; i += 3) {
@@ -179,8 +195,9 @@ function strayOf(cover: Triangles, against: Triangles): { stray: number; strayAt
     const key = p.toArray().map((v) => v.toFixed(5)).join();
     if (seen.has(key)) continue;
     seen.add(key);
-    let least = Infinity;
-    for (const tri of near) least = Math.min(least, tri.closestPointToPoint(p, q).distanceTo(p));
+    const least = gapToSkin(near, p);
+    // A reading that is no number is returned as it is, so the row fails on it.
+    if (Number.isNaN(least)) return { stray: NaN, strayAt: placeName(p) };
     if (least <= worst) continue;
     worst = least;
     strayAt = placeName(p);
