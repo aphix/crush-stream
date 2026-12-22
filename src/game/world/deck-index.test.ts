@@ -49,7 +49,6 @@ function tyrePastEdge(runL: number, runR: number, side: 1 | -1, past: number): n
 describe("given a bridge deck whose run-off is 3 m wide on its left and 6 m on its right", () => {
   afterEach(() => setGround(null));
 
-  // mutation: sed -i 's/(lat > 0 ? P\[o + D_RUNL\]! : P\[o + D_RUNR\]!);/(lat > 0 ? P[o + D_RUNR]! : P[o + D_RUNL]!);/' src/game/world/surfaces.ts
   it("when a tyre rolls out over either side, then it rolls down its tread at the edge as it does off a deck with that run-off on both sides", () => {
     for (const [side, run] of [[1, 3], [-1, 6]] as const) {
       expect(tyrePastEdge(run, run, side, 0.1), "control: a tyre 0.1 m past the edge still rests on it by its tread").toBeGreaterThan(DECK_Y - 0.1);

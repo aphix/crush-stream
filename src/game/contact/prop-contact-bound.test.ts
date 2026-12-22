@@ -90,7 +90,6 @@ describe("given a wreck at rest between two slabs, a mass of its left flank 1 cm
     return car.deform.faceContacts;
   }
 
-  // mutation: sed -i 's/^  d.faceContacts = onFaces;/  void onFaces;/' src/game/contact/prop-contact.ts
   it("when it meets them in either order, then it counts the masses on the first slab both times", () => {
     expect(counted((_held, bare) => [bare]), "control: the second slab alone holds none").toBe(0);
     expect(counted((held) => [held]), "control: the first slab alone holds some").toBeGreaterThan(0);

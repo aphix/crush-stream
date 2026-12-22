@@ -111,7 +111,6 @@ function closingOnNose(noseSpeed: number, bodySpeed: number): number {
 }
 
 describe("given an armed wreck spinning on the spot at 3 rad/s, a car's tyre on its top over its cabin", () => {
-  // mutation: sed -i 's/sub(centreInto(o, _r).applyQuaternion/sub(_r.copy(o.frame.centre).applyQuaternion/' src/game/vehicle/car-air-body.ts
   it("when the rigid step reads how the top moves under the tyre, then it is the wreck's spin about its masses' centre", () => {
     const wreck = makeCar();
     launch(wreck, 0, 0, 0, 0, 0);

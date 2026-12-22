@@ -258,7 +258,6 @@ function bonnetUnder(car: DeformableCar): number {
 }
 
 describe(`given a loose plate lying on the bonnet of a wreck that spins on the spot at ${WRECK_SPIN} rad/s`, () => {
-  // mutation: sed -i 's/sub(centreInto(car, _lift).applyQuaternion/sub(_lift.copy(car.frame.centre).applyQuaternion/' src/game/vehicle/car-air-points.ts
   it("when it takes a step, then the bonnet moves under it as the wreck's spin about its masses' centre moves it", () => {
     const { a, b } = lot();
     a.crashed = true;
