@@ -319,7 +319,8 @@ describe("given a bin that came to rest away from its spot", () => {
 
   it("when a guest's copy lies 3 m from the host's, then it slides there in half a second; one 0.3 m from it stays", () => {
     const r = rested();
-    Object.assign(r.guest.bodies.get(BIN)!, { at: new THREE.Vector3(0, 0.3, 3), still: true });
+    // The thrower's own copy: his hands had it (`OnFootCarry`), which this room has not.
+    r.guest.bodies.set(BIN, { at: new THREE.Vector3(0, 0.3, 3), still: true });
     Object.assign(r.other.bodies.get(BIN)!, { at: new THREE.Vector3(0, 0.3, 5.7), still: true });
     r.talk();
     r.run(0.5);

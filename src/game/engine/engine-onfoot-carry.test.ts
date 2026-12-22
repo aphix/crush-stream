@@ -44,6 +44,20 @@ function fire(): void {
   rig.engine["onFoot"].arms.release();
 }
 
+/** This machine is a guest's from here on, his car 0 as a host assigned it, until the function returned is called. */
+function beGuest(): () => void {
+  const net = rig.engine["net"];
+  const { role } = net;
+  const car = net["car"];
+  const say = (value: typeof role): void => void Object.defineProperty(net, "role", { value, configurable: true, writable: true });
+  say("client");
+  net["car"] = 0;
+  return () => {
+    say(role);
+    net["car"] = car;
+  };
+}
+
 /** He stands before a litter bin that is offered to him: its placement. */
 function standByBin(): number {
   const placed = rig.engine["onFoot"]["host"].props();
@@ -143,18 +157,16 @@ describe("given him on foot before a litter bin", () => {
     const net = rig.engine["net"];
     const race = rig.engine["race"];
     const { moved } = race;
-    const own = rig.engine["ownCar"]();
     const sent = vi.spyOn(net, "sendAct").mockImplementation(() => {});
-    const { role } = net;
+    const beHost = beGuest();
     try {
-      Object.defineProperty(net, "role", { value: "client", configurable: true, writable: true });
       rig.press("KeyE");
       rig.run(2 * FRAME);
       const [asked, , , , named] = sent.mock.calls[0]!;
       expect(fieldOff({ act: asked, prop: named?.id }, { act: ACT.grab, prop: index }), "what he asked, and for which").toBeUndefined();
       expect(interact().carry.index, "in his hands before the answer").toBe(-1);
       race.takeProp(index);
-      moved.who[moved.add(index)] = own;
+      moved.who[moved.add(index)] = rig.engine["ownCar"]();
       rig.run(LIFT_S);
       expect(interact().carry.index, "in his hands").toBe(index);
       expect(propFromHim(index).up, "its middle over the ground (m)").toBeGreaterThan(0.8);
@@ -164,7 +176,7 @@ describe("given him on foot before a litter bin", () => {
       expect(fieldOff({ acts: sent.mock.calls.length, act, how }, { acts: 2, act: ACT.letGo, how: LET_GO.stand }), "what he told the host").toBeUndefined();
       expect(interact().carry.index, "in his hands").toBe(-1);
     } finally {
-      Object.defineProperty(net, "role", { value: role, configurable: true, writable: true });
+      beHost();
       sent.mockRestore();
     }
   });
@@ -195,9 +207,8 @@ describe("given a guest in a room who reached for a bin and is arrested before t
     const net = rig.engine["net"];
     const race = rig.engine["race"];
     const sent = vi.spyOn(net, "sendAct").mockImplementation(() => {});
-    const { role } = net;
+    const beHost = beGuest();
     try {
-      Object.defineProperty(net, "role", { value: "client", configurable: true, writable: true });
       rig.press("KeyE");
       rig.run(2 * FRAME);
       rig.engine["onFoot"].arrest();
@@ -213,7 +224,7 @@ describe("given a guest in a room who reached for a bin and is arrested before t
       expect(hypot2(at.x - x, at.z - z), "from him (m)").toBeLessThan(1);
       expect(interact().carry.index, "in his hands").toBe(-1);
     } finally {
-      Object.defineProperty(net, "role", { value: role, configurable: true, writable: true });
+      beHost();
       sent.mockRestore();
     }
   });
