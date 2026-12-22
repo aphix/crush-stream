@@ -2,7 +2,7 @@
   "id": "figure-8",
   "name": "Figure Eight",
   "blurb": "Concave figure-8 in a pine clearing, mud at the crossing, dirt then asphalt round each loop: two tight walled loops running straight into one crossing, a road six cars wide that dips to its middle. Everyone meets at the X.",
-  "laps": 3,
+  "laps": 5,
   "road": { "width": 24, "surface": "dirt", "dish": 1, "runoff": [1,1], "runoffSurface": "grass", "wall": [true,true], "wallHeight": 1.5 },
   "nodes": [
     { "x": 28.98, "z": 34.66 },

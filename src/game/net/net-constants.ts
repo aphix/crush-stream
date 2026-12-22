@@ -42,8 +42,8 @@ export const HOST_LOST_MS = 3000;
 export const HOST_QUIET_MS = 1000;
 /** Client: a host heard again after `HOST_QUIET_MS` or more has at least this long (ms) to send his race state before his race mode is judged over: past one keyframe (1 s) and a bit. */
 export const HOST_BACK_MS = 1500;
-/** How long (ms) a guest is told that his host is gone and the city goes on without the room. */
-export const CITY_KEPT_NOTICE_MS = 8000;
+/** How long (ms) a player is told why he is in no room (`roomNoticeText`): long enough to read a line twice. */
+export const ROOM_NOTICE_MS = 8000;
 /** Most events a crowd message carries (the newest): at 11 bytes each it stays near 5.6 KB. */
 export const CROWD_EVENT_LOG_MAX = 512;
 /** A hidden host's heartbeat (ms): its tab draws no frames, so this is all its guests hear. */

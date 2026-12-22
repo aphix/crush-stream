@@ -12,7 +12,7 @@ import { interiorSolids, planInterior, vestibuleSolids, type InteriorSolid } fro
 import { FACADE_GLOW, FACADE_DARK_AT, FACADE_DARK_MAX, FACADE_OPEN_AT, FACADE_OPEN_MAX, FACADE_OPEN_SLOT_FLOATS } from "../facades.ts";
 import { HIDE_GRACE, SIGHT_ID_CAPACITY, SightField, type SightPlayer } from "../openworld-sight.ts";
 import type { Place } from "../../world/openworld/walk-graph.ts";
-import { BAKE_CORNERS_PER_FRAME, CLOSED_GLOW, DOOR_SWING_SECONDS, INTERIOR_FAR, INTERIOR_LINGER, INTERIOR_NEAR, OPEN_FADE_SECONDS, SHELL_FAR, SHELL_NEAR, SHOPFRONT_ROOMS } from "./interior-constants.ts";
+import { BAKE_CORNERS_PER_FRAME, CLOSED_GLOW, DOOR_SWING_SECONDS, FIRST_ENVELOPE_CORNERS, INTERIOR_FAR, INTERIOR_LINGER, INTERIOR_NEAR, OPEN_FADE_SECONDS, PIECES_STEP_CORNERS, SHELL_FAR, SHELL_NEAR, SHOPFRONT_ROOMS } from "./interior-constants.ts";
 import { InteriorSet } from "./interior-art.ts";
 import type { DoorOpeners } from "./interior-doors.ts";
 
@@ -24,8 +24,10 @@ const lone = { ...map, places: [coffee] };
 const house = map.places.find((place) => place.interior === "rowhome" && place.doorNode >= 0)!;
 const loneHouse = { ...map, places: [house] };
 const FRAME = 1 / FRAME_HZ;
-/** Frames enough for the budgeted builds to cover the whole map, for a door to swing, and for the hide grace to pass. */
+/** Frames enough for the budgeted builds to cover the whole map (seventeen houses, the most a row builds, at about seven frames each), for a door to swing, and for the hide grace to pass. */
 const SETTLE_FRAMES = 200;
+/** The most steps of a furnishing's pieces a frame's work may cover, `BAKE_CORNERS_PER_FRAME` at `PIECES_STEP_CORNERS` a step: a number of its own, so neither constant can move it unseen. */
+const STEPS_A_FRAME = 5;
 const SWING_FRAMES = Math.ceil(DOOR_SWING_SECONDS * FRAME_HZ) + 2;
 const GRACE_FRAMES = Math.round(HIDE_GRACE * FRAME_HZ);
 /** Frames for a building's windows to open, or to shut before its rooms are dropped. */
@@ -376,18 +378,60 @@ describe("given a coffee shop whose room is wanted and not yet built", () => {
     };
     let frames = 0;
     while (set.stats().details === 0 && frames < SETTLE_FRAMES) {
-      const drawn = set.stats().vertices;
+      const { vertices: drawn, shells } = set.stats();
       const before = shares.length;
       settle(set, coffee.doorX, coffee.doorZ, openers(), 1);
       frames++;
       expect(shares.length - before, `frame ${frames}: shares of light`).toBeLessThanOrEqual(1);
-      if (set["work"] !== null) expect(set.stats().vertices, `frame ${frames}: vertices drawn with a part under way`).toBe(drawn);
+      expect(set["left"], `frame ${frames}: work left of the frame's`).toBeGreaterThanOrEqual(0);
+      if (set.stats().shells === shells && set.stats().details === 0) expect(set.stats().vertices, `frame ${frames}: vertices drawn with no part finished`).toBe(drawn);
     }
     expect(set.stats().details, "furnished").toBe(1);
-    // An envelope and a furnishing of 18,000 corners and more: begun, then lit 5,000 at a time.
-    expect(frames, "frames it took").toBeGreaterThan(5);
-    expect(frames, "frames it took").toBeLessThan(20);
+    // An envelope and a furnishing of 18,000 corners and more, at 5,000 corners' worth of work a frame: eight or nine.
+    expect(frames, "frames it took").toBeGreaterThan(6);
+    expect(frames, "frames it took").toBeLessThanOrEqual(9);
     expect(Math.max(...shares), "corners in the largest share").toBe(BAKE_CORNERS_PER_FRAME);
+    expect(shares[0], "corners left to light beside its plan's first envelope").toBe(BAKE_CORNERS_PER_FRAME - FIRST_ENVELOPE_CORNERS);
+    set.dispose();
+  });
+
+  it("when its furnishing's pieces are made, then no frame makes more than five steps of them", () => {
+    const set = new InteriorSet(lone);
+    let steps = 0;
+    const begin = set["begin"].bind(set);
+    set["begin"] = (entry, detail) => {
+      const work = begin(entry, detail);
+      const { making } = work;
+      if (making !== null) {
+        const next = making.next.bind(making);
+        making.next = () => {
+          steps++;
+          return next();
+        };
+      }
+      return work;
+    };
+    const made: number[] = [];
+    while (set.stats().details === 0 && made.length < SETTLE_FRAMES) {
+      const before = steps;
+      settle(set, coffee.doorX, coffee.doorZ, openers(), 1);
+      made.push(steps - before);
+    }
+    expect(set.stats().details, "control: furnished").toBe(1);
+    expect(steps, "control: steps in all, more than a frame's").toBeGreaterThan(STEPS_A_FRAME);
+    expect(Math.max(...made), `the most steps in one frame, of ${made.join(", ")}`).toBeLessThanOrEqual(STEPS_A_FRAME);
+    set.dispose();
+  });
+
+  it("when the frame that furnishes it has less work left than the envelope of a shop of another plan behind it takes, then that envelope is begun in a later frame", () => {
+    const [behind, front] = copies(coffee, 2);
+    const set = new InteriorSet({ ...map, places: [{ ...behind!, storeys: coffee.storeys - 1 }, front!] });
+    for (let frame = 0; set.stats().details === 0 && frame < SETTLE_FRAMES; frame++) settle(set, front!.doorX, front!.doorZ, openers(), 1);
+    expect(set["work"] !== null, "the second's envelope begun in the frame that furnished the first").toBe(false);
+    expect(set["left"], "control: work left of that frame's, enough for a step of pieces").toBeGreaterThanOrEqual(PIECES_STEP_CORNERS);
+    expect(set["left"], "control: and too little for the envelope").toBeLessThan(FIRST_ENVELOPE_CORNERS);
+    settle(set, front!.doorX, front!.doorZ, openers());
+    expect(set.stats().details, "both furnished").toBe(2);
     set.dispose();
   });
 

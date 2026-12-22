@@ -22,6 +22,8 @@ export interface NetRace {
   survival: boolean;
   /** The rules phase, null outside a race. */
   readonly phase: RacePhase | null;
+  /** The race or Survival run that is on or just over, a new object for each start; null before one. */
+  readonly matchOn: object | null;
   /** The course the director shows. */
   readonly courseId: string;
   /** The courses Survival is played on (the lobby is on one of them). */
@@ -221,6 +223,8 @@ export interface NetStatus {
   problem: "version" | "host-lost" | "host-paused" | "no-host" | null;
   /** Why the relay refused this peer (room full, host seat taken, …), null while fine. */
   relayError: string | null;
-  /** The host was gone moments ago (`CITY_KEPT_NOTICE_MS`): this player is out of the room and the city goes on as his. */
+  /** The host was gone moments ago (`ROOM_NOTICE_MS`): this player is out of the room and the city goes on as his. */
   cityKept: boolean;
+  /** This player's search found the relay out of reach moments ago (`ROOM_NOTICE_MS`): it ended and he is where he was. */
+  unreachable: boolean;
 }

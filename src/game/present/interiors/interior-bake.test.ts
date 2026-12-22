@@ -3,7 +3,8 @@ import { planInterior, planKey } from "../../world/openworld/interior-plan.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { RoomBaker } from "./interior-bake.ts";
-import { buildDetail, buildShell } from "./interior-build.ts";
+import { buildShell } from "./interior-build.ts";
+import { buildDetail } from "./interior-fights.test-util.ts";
 import { lightingOf } from "./interior-light.ts";
 import { cornersOf, LIGHT_FLOATS } from "./interior-pack.ts";
 

@@ -1,6 +1,8 @@
 import type { RefObject } from "react";
 import type { CrashEngine } from "@/game/engine/engine";
 import type { CrashHudState } from "@/game/hud/hud-store";
+import type { RaceHud } from "@/game/match/types";
+import type { PublicKind } from "@/game/net/net-ports";
 import { SCENE, SOLO_SCENES, type SceneId } from "../game/scenes/scene-id.ts";
 
 /** `tone`: the mode's accent (a `--tone` variable), so the richer game modes carry a ring and a tinted fill; `quiet`: a test rig, muted until picked. */
@@ -57,6 +59,16 @@ export function sceneInPlay(state: CrashHudState): SceneId {
   if (state.showcase) return SCENE.showcase;
   if (state.garage) return SCENE.garage;
   return state.lab ? SCENE.lab : SCENE.fleet;
+}
+
+/** The game Play online looks for: the one the player is looking at, a race where the scene has none. A campaign with no course ticked cannot start, so it is a race too. */
+export function publicKindOf(state: Pick<CrashHudState, "openworld" | "derby"> & { race: Pick<RaceHud, "survival" | "menu" | "options"> | null }): PublicKind {
+  if (state.openworld) return "openworld";
+  if (state.derby) return "derby";
+  if (state.race === null) return "race";
+  const { survival, menu, options } = state.race;
+  if (survival !== null || menu === "survival") return "survival";
+  return options.mode === "campaign" && options.campaign.length > 0 ? "campaign" : "race";
 }
 
 /** Every scene but Fleet has an engine toggle; Fleet is what is left when the scene in play toggles off. */

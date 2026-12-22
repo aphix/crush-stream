@@ -2,7 +2,16 @@ import type * as THREE from "three";
 import { PARTY_WALL, SHELL_WALL, type InteriorPlan } from "../../world/openworld/interior-kinds.ts";
 import { soupOf } from "../mesh-census.test-util.ts";
 import { coplanarOverlaps } from "../mesh-coplanar.test-util.ts";
-import { buildDetail, buildShell } from "./interior-build.ts";
+import { buildShell, detailSteps } from "./interior-build.ts";
+
+/** A room's furnishing with every step of it made. */
+export function buildDetail(plan: InteriorPlan) {
+  const steps = detailSteps(plan);
+  for (;;) {
+    const step = steps.next();
+    if (step.done === true) return step.value;
+  }
+}
 
 /** A piece smaller than this (m) in any dimension is a plate or a rod, not a solid that hides what lies inside it. */
 const SOLID_MIN_M = 0.02;

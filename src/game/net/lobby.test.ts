@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { setGround } from "../world/ground.ts";
 import { course, frame, makeWorld, type World } from "../world/race-world.test-util.ts";
@@ -76,6 +76,19 @@ const inHavana = (x: number, z: number): boolean => x >= havana.bounds.minX && x
 
 /** The course's start anchor, where the lobby's cars stand abreast (`humanSlot`): the plaza's middle is inside the bounds too, so bounds alone would not tell a placed car from an unplaced one. */
 const start = havana.survival!.start;
+
+describe("given a player in the race setup menu whose Play online search finds no room", () => {
+  it("when he starts his race before the search would host, then the race goes on and he is in no room", async () => {
+    const w = makeWorld();
+    w.race.enter();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify({ rooms: [] })));
+    const np = new NetPlay(worldGame(w, "Ann").game, { connect: new Hub().connect, sleep: async () => w.race.command({ type: "start" }) });
+    open.push(np);
+    await np.publicMatch("race");
+    expect(np.status().role, "his part in a room").toBe("off");
+    expect(w.race.phase, "his race").toBe("grid");
+  });
+});
 
 describe("given a host and a guest waiting in the Havana lobby", () => {
   it("when they have waited a second, then every car on both worlds is on the Havana course, the lobby is the one course both load, and nobody races or hunts", () => {

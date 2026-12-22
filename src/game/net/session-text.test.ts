@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lostRoomText, sessionText } from "./session-text.ts";
+import { roomNoticeText, sessionText } from "./session-text.ts";
 import type { NetStatus } from "./net-ports.ts";
 
 const guestInPrivateRoom: NetStatus = {
@@ -21,13 +21,14 @@ const guestInPrivateRoom: NetStatus = {
   problem: null,
   relayError: null,
   cityKept: false,
+  unreachable: false,
 };
 
 const testCases = [
   { it: "when a guest is in a private room with the race on, then the chip names the room, the players and that the race is on", change: {}, expected: "Room K7M2QX9P · 2/8 · race on" },
   { it: "when a guest is in a public room's lobby, then the chip counts down to the start", change: { public: "race", lobby: 9 }, expected: "Joined · 2/8 · starts in 9 s" },
   { it: "when a host is alone in its public lobby, then the chip says it waits for players", change: { role: "host", public: "race", lobby: 12, peers: [] }, expected: "Waiting for players · starts in 12 s" },
-  { it: "when a browser is still looking for a public race, then the chip says it is finding one", change: { role: "off", finding: true, peers: [] }, expected: "Finding a race…" },
+  { it: "when a browser is still looking for a public room, then the chip says it is finding one", change: { role: "off", finding: true, peers: [] }, expected: "Finding a room…" },
   { it: "when the relay refused the guest, then the chip says why, first letter capitalised, instead of the room line", change: { relayError: "room full" }, expected: "Room full" },
   { it: "when the host runs another build, then the chip tells the guest to reload", change: { problem: "version" }, expected: "Different game version: reload" },
   { it: "when the host left, then the chip says the guest waits for a new host", change: { problem: "host-lost" }, expected: "Host left: waiting for a new host…" },
@@ -51,8 +52,12 @@ describe("given a session's status", () => {
   }
 
   it("when the host is gone and the city goes on as the guest's, then the line over the game says so, and there is none in a room", () => {
-    expect(lostRoomText({ ...guestInPrivateRoom, role: "off", cityKept: true }), "out of the room").toBe("Lost the host: the city goes on without the room");
-    expect(lostRoomText(guestInPrivateRoom), "in the room").toBeNull();
+    expect(roomNoticeText({ ...guestInPrivateRoom, role: "off", cityKept: true }), "out of the room").toBe("Lost the host: the city goes on without the room");
+    expect(roomNoticeText(guestInPrivateRoom), "in the room").toBeNull();
+  });
+
+  it("when a search ended because the relay is out of reach, then the line over the game says so", () => {
+    expect(roomNoticeText({ ...guestInPrivateRoom, role: "off", peers: [], unreachable: true }), "the line over the game").toBe("Can't reach the online rooms: try again in a moment");
   });
 
   it("when the lobby counts down, then the screen-reader line leaves the seconds out so only a state change announces", () => {

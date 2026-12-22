@@ -585,14 +585,14 @@ export class Cinematics {
   /** The crash cam (the camera half of the crash): `impact` starts it, `direct` runs it. */
   readonly crash: CrashCam;
   private gpu: GpuTimer | WebGpuTimer | null;
-  /** The engine's draw warm-up (`EngineWarm.queueWarm`): links and draws what the scene draws next, outside a frame. */
-  private readonly queueWarm: () => void;
+  /** The engine's warm-up of the car paint alone (`EngineWarm.queuePaintWarm`): links and draws it in both finish states, outside a frame. */
+  private readonly warmFinish: () => void;
 
-  constructor(renderer: GameRenderer, scene: THREE.Scene, view: ChaseCamera, fx: FxRefs, maxCars: number, reduceMotion: boolean, queueWarm: () => void, webgpu: WebGpuBoot | null = null) {
+  constructor(renderer: GameRenderer, scene: THREE.Scene, view: ChaseCamera, fx: FxRefs, maxCars: number, reduceMotion: boolean, warmFinish: () => void, webgpu: WebGpuBoot | null = null) {
     this.renderer = renderer;
     this.glRenderer = glRendererOf(renderer);
     this.scene = scene;
-    this.queueWarm = queueWarm;
+    this.warmFinish = warmFinish;
     this.gpu = frameTimerFor(renderer, webgpu);
     this.view = view;
     this.fx = fx;
@@ -644,12 +644,12 @@ export class Cinematics {
 
   /**
    * Every car in the scene wears the paint finish on the tiers that draw it (`finishForTier`); a new or re-dressed car gets the tier's
-   * state from `dressCar`. A change queues the draw warm-up, which links and draws both states, so the next frame links nothing. Not
+   * state from `dressCar`. A change queues the paint's warm-up, which links and draws both states, so the next frame links nothing. Not
    * for Ultra: its pick linked and drew the finish it wears before switching (`EngineWarm.warmUltra`), and a warm-up here would link the
    * canvas and finish-off variants of its look, which it never draws, in the frames right after the switch.
    */
   private dressCarFinish(tier: FxTier): void {
-    if (applyCarFinish(this.scene, finishForTier(tier)) && tier !== "ultra") this.queueWarm();
+    if (applyCarFinish(this.scene, finishForTier(tier)) && tier !== "ultra") this.warmFinish();
   }
 
   /** Sim time multiplier for this frame: eased below 1 during a hit-stop (`WARP_IN`/`WARP_OUT`). */

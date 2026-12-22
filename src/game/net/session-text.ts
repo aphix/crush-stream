@@ -16,8 +16,9 @@ function sessionProblem(status: NetStatus): string | null {
   return status.problem && PROBLEM[status.problem];
 }
 
-/** What a player who is out of his room without having left it is told over the game; null when there is nothing to tell. */
-export function lostRoomText(status: NetStatus): string | null {
+/** What a player is told over the game when he is in no room and did not choose it; null when there is nothing to tell. */
+export function roomNoticeText(status: NetStatus): string | null {
+  if (status.unreachable) return "Can't reach the online rooms: try again in a moment";
   return status.cityKept ? "Lost the host: the city goes on without the room" : null;
 }
 
@@ -26,7 +27,7 @@ export function lostRoomText(status: NetStatus): string | null {
  * leaves the lobby countdown out, so the line only changes when the state does (the screen-reader copy).
  */
 export function sessionText(status: NetStatus, seconds = true): string {
-  if (status.finding) return "Finding a race…";
+  if (status.finding) return "Finding a room…";
   const problem = sessionProblem(status);
   if (problem) return problem;
   const players = status.peers.length + 1;
