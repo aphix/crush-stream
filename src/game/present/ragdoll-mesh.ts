@@ -426,7 +426,10 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     for (let i = 0; i < drawn.length; i++) {
       if (hit[ofVertex[i]!] === 0 && always[i] === 0) continue;
       drawn[i] = this.posedFrom(s, i, flags, shape, size, kinds, bones, _o) ? 1 : 0;
-      _o.toArray(points, 3 * i);
+      // Stored here, not by `_o.toArray`: its store serves every kind of array, so it boxes each double (48 B a vertex, 175 KB a shot).
+      points[3 * i] = _o.x;
+      points[3 * i + 1] = _o.y;
+      points[3 * i + 2] = _o.z;
     }
     return groups;
   }

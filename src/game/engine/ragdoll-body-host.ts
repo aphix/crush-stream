@@ -17,11 +17,12 @@ export class RagdollBodyHost {
     this.ragdolls = ragdolls;
   }
 
-  /** Called as the open world's crowd is made, the one place a player has guns: the pool's pick tables are made with it. */
+  /** Called as the open world's crowd is made, where players walk and have guns: the pool's pick tables and the city's solids are made with it, not in the frame that first needs them. */
   setCapacity(slots: number): void {
     const ragdolls = this.ragdolls();
     ragdolls.setCapacity(Math.max(BASE_SLOTS, slots));
     ragdolls.pickMesh.warmPicks();
+    ragdolls.listSolids();
   }
 
   freeSlot(from: number): number {
