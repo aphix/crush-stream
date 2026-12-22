@@ -242,6 +242,8 @@ export class CrashEngine extends EngineGarage {
       if (e.car !== this.awayCar() && !this.onFoot.takeEjected(e)) this.ragdolls.launch(e, this.live());
     },
     meterOf: (i) => this.meterOf(i),
+    carEmpty: (i) => this.showOpenWorld && this.openWorld.canEnter(i),
+    hearCarEmpty: (i, empty) => this.openWorld.hearCarEmpty(i, empty),
     playerLook: () => this.playerLook(),
     wearLook: (i, look) => this.wearLook(i, look),
     dropLooks: () => this.dropLooks(),
@@ -656,8 +658,8 @@ export class CrashEngine extends EngineGarage {
   /** The host's hook's cables as a guest draws them (`MSG.bodies`): empty on the host and in every scene but a room of the open world. */
   private readonly remoteCables = new RemoteCables();
 
-  /** A car of the open world standing in a kerb space, or whose player is on foot, has nobody in it (`SeatedDrivers.sync`). */
-  private readonly parkedEmpty = (id: number, car: DeformableCar): boolean => this.openWorld.carIsEmpty(id, car) || this.openWorld.playerAway(id);
+  /** A car of the open world that nobody has, or whose player is on foot, has nobody in it (`SeatedDrivers.sync`). */
+  private readonly parkedEmpty = (id: number): boolean => this.openWorld.carIsEmpty(id) || this.openWorld.playerAway(id);
 
   private makeOpenWorld(): OpenWorldDirector {
     const eyes = [this.camera];
@@ -1280,11 +1282,10 @@ export class CrashEngine extends EngineGarage {
     return away >= 0 && this.desk.table.driverOf(away) < 0 ? away : -1;
   }
 
-  /** Whether car `car` has nobody in it that this player may take: the traffic says so for the host and solo; a guest, who has no traffic, takes the car he drives or left and a car standing parked, and the host has the last word. */
+  /** Whether car `car` has nobody in it that this player may take: the traffic says so for the host and solo; a guest, who has no traffic, takes the car he drives or left and one his host says is empty, and the host has the last word. */
   private canTakeCar(car: number): boolean {
     if (!this.net.client) return this.openWorld.canEnter(car);
-    const body = this.live()[car];
-    return car === this.drivenCar() || (body !== undefined && this.openWorld.carIsEmpty(car, body));
+    return car === this.drivenCar() || this.openWorld.carIsEmpty(car);
   }
 
   /** The player at the wheel of car `car`: who the seat table says in the open world (the car this player drove and left is still his), else (a lobby, a race) the player whose own car it is. */
