@@ -319,6 +319,8 @@ describe("given the real engine in the open world, its player on foot with an em
     rideAlongside(car);
     car.driverOut = "windshield";
     rig.engine["desk"].driverEjected(target);
+    // The ask for the wheel is limited to one a second of the wall clock, and an earlier row asked: on a fast run that second is not over yet.
+    rig.engine["desk"]["wheelAskedAt"] = -Infinity;
     const from = car.group.position.clone();
     rig.hold("KeyW", 3);
     expect(table().driverOf(target), "the wheel is his").toBe(HOST);
