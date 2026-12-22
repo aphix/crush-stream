@@ -529,9 +529,10 @@ export class OpenWorldDirector {
     this.traffic?.takeCar(id);
   }
 
-  /** Car `id` (a pose is all that is read) is parked: it stands in a kerb space and no human has it, so no driver is drawn in it. The same on every peer. */
+  /** Car `id` has nobody in it, so no driver is drawn: the host and solo know it (`isEmptyCar`); a guest reads the pose alone, a car standing in a kerb space that no human has, so one waiting there to pull out looks empty to him. */
   carIsEmpty(id: number, car: { readonly group: { readonly position: { readonly x: number; readonly z: number } }; readonly yaw: number }): boolean {
-    return this.kerb !== null && this.ports.traffic?.seated(id) === false && (spotAt(this.kerb, car.group.position.x, car.group.position.z, car.yaw) >= 0 || this.traffic?.isEmptyCar(id) === true);
+    if (this.traffic !== null) return this.traffic.isEmptyCar(id);
+    return this.kerb !== null && this.ports.traffic?.seated(id) === false && spotAt(this.kerb, car.group.position.x, car.group.position.z, car.yaw) >= 0;
   }
 
   /** Where the ambulance's call is (`AMBULANCE`): the traffic's on the host and solo, the host's as heard on a client. */

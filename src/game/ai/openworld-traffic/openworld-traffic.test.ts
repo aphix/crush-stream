@@ -567,8 +567,8 @@ describe("given a car told to leave its kerb space while the player's car drives
   /** The player's car starts `from` m along the street from the space, at `speed` m/s that way, `offLane` m past the lane's line. `every`: two cars take turns, one passing each `every` s, so the next is on its way as one passes. */
   type Approach = { from: number; speed: number; offLane?: number; every?: number; siren?: boolean };
 
-  /** The second the car is out of its space, Infinity when it still stands there after `seconds`. */
-  function leftAt({ from, speed, offLane = 0, every = Infinity, siren = false }: Approach, seconds = 10): number {
+  /** `left`: the second the car is out of its space, Infinity when it still stands there after `seconds`; `held`: whether the space is held then. */
+  function told({ from, speed, offLane = 0, every = Infinity, siren = false }: Approach, seconds = 10): { left: number; held: boolean } {
     const field = quietField();
     if (every !== Infinity) {
       field.cars.push(new KinematicCar());
@@ -601,33 +601,45 @@ describe("given a car told to leave its kerb space while the player's car drives
       approach();
       if (left === Infinity && hypot2(car.group.position.x - spots.x[spot]!, car.group.position.z - spots.z[spot]!) > 0.1) left = clock.seconds;
     });
-    return left;
+    return { left, held: traffic.claimedSpots[spot] === 1 };
   }
 
   it("when the player comes up its lane at 20 m/s from 80 m behind, then it waits until he is past; at 10 m/s there is time, and it goes at once", () => {
-    const left = leftAt({ from: -80, speed: 20 });
+    const { left } = told({ from: -80, speed: 20 });
     expect(left, "at 20 m/s: he passes at 4 s").toBeGreaterThan(4);
     expect(left, "it goes once he is past").toBeLessThan(6);
-    expect(leftAt({ from: -80, speed: 10 }), "at 10 m/s").toBeLessThan(1);
+    expect(told({ from: -80, speed: 10 }).left, "at 10 m/s").toBeLessThan(1);
   });
 
   it("when the player comes the other way on the street's centre line, then it waits until he is past; in his own lane he holds nobody up", () => {
     const { laneOffset } = makeTraffic(quietField(), { movers: 0, kerb: 0 })["context"].network;
-    const left = leftAt({ from: 80, speed: -20, offLane: laneOffset });
+    const { left } = told({ from: 80, speed: -20, offLane: laneOffset });
     expect(left, "on the centre line: he passes at 4 s").toBeGreaterThan(4);
     expect(left, "it goes once he is past").toBeLessThan(6);
-    expect(leftAt({ from: 80, speed: -20, offLane: 2 * laneOffset }), "in the oncoming lane").toBeLessThan(1);
+    expect(told({ from: 80, speed: -20, offLane: 2 * laneOffset }).left, "in the oncoming lane").toBeLessThan(1);
   });
 
   it("when cars come one after another with 2 s between them, then it waits 20 s for a longer gap and then takes one of those; with 0.7 s between them it takes none", () => {
-    const left = leftAt({ from: -100, speed: 20, every: 2.5 }, 30);
+    const { left } = told({ from: -100, speed: 20, every: 2.5 }, 30);
     expect(left, "it waited for a longer gap").toBeGreaterThan(20);
     expect(left, "it took a gap of over 1.5 s").toBeLessThan(24);
-    expect(leftAt({ from: -40, speed: 20, every: 1 }, 30), "no gap long enough").toBe(Infinity);
+    expect(told({ from: -40, speed: 20, every: 1 }, 30).left, "no gap long enough").toBe(Infinity);
   });
 
   it("when its siren is on, then it goes at once whoever comes", () => {
-    expect(leftAt({ from: -80, speed: 20, siren: true })).toBeLessThan(1);
+    expect(told({ from: -80, speed: 20, siren: true }).left).toBeLessThan(1);
+  });
+
+  it("when the player stands at a red in the lane beside its space, level with it or 5 m behind or ahead, then it stays; 12 m behind him or ahead it goes", () => {
+    for (const from of [-5, 0, 5]) expect(told({ from, speed: 0 }).left, `he stands ${from} m along`).toBe(Infinity);
+    for (const from of [-12, 12]) expect(told({ from, speed: 0 }).left, `he stands ${from} m along`).toBeLessThan(1);
+  });
+
+  it("when the player never leaves the lane beside its space, then after two minutes it still stands there, not towed, and holds its space; once it goes the space is free", () => {
+    const beside = told({ from: 0, speed: 0 }, 120);
+    expect(beside.left, "it stands in its space").toBe(Infinity);
+    expect(beside.held, "the space it waits in is held").toBe(true);
+    expect(told({ from: -80, speed: 10 }).held, "the space it left is held").toBe(false);
   });
 });
 
