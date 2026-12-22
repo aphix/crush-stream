@@ -16,12 +16,12 @@ describe("given the real engine and a car drawn small, skinned every second fram
     setGround(null);
   });
 
-  /** Strides by car: `small` 2, every other 1; no car followed but car 0; nothing hidden behind a solid. */
+  /** Radius on screen by car: `small` 30 px (skinned every second frame), every other 400 (every frame); no car followed but car 0; nothing hidden behind a solid. */
   function drawn(small: DeformableCar): void {
     const cars = engine["live"]();
     vi.spyOn(engine as unknown as { followedCar(): unknown }, "followedCar").mockReturnValue(cars[0]);
     vi.spyOn(engine["cover"], "hidden").mockReturnValue(false);
-    vi.spyOn(engine as unknown as { skinStride(car: unknown): number }, "skinStride").mockImplementation((car) => (car === small ? 2 : 1));
+    vi.spyOn(engine as unknown as { skinPixels(car: unknown): number }, "skinPixels").mockImplementation((car) => (car === small ? 30 : 400));
   }
 
   /** What `car.setHoldDeferred` is told while `run` goes. */
@@ -70,7 +70,7 @@ describe("given the real engine and a car drawn small, skinned every second fram
     const seen = cars[2]!;
     vi.spyOn(engine as unknown as { followedCar(): unknown }, "followedCar").mockReturnValue(cars[0]);
     vi.spyOn(engine["cover"], "hidden").mockReturnValue(false);
-    vi.spyOn(engine as unknown as { skinStride(car: unknown): number }, "skinStride").mockImplementation((car) => (car === away ? 0 : 1));
+    vi.spyOn(engine as unknown as { skinPixels(car: unknown): number }, "skinPixels").mockImplementation((car) => (car === away ? 0 : 400));
     const told: [DeformableCar, boolean][] = [];
     const settled: DeformableCar[] = [];
     for (const car of [away, seen]) {

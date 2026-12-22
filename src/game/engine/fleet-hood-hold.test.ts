@@ -99,7 +99,7 @@ async function shoot(stride: number): Promise<Shot> {
   let slope = 1;
   Object.defineProperty(engine["clock"], "timeScale", { get: () => slope / engine["cine"].timeWarp, set: () => {}, configurable: true });
   engine["applyShare"](decodeShare(LINK), false);
-  Object.assign(engine, { followedCar: () => null, skinStride: () => stride });
+  Object.assign(engine, { followedCar: () => null, skinPixels: () => Infinity, skinStride: () => stride });
   const cars = engine["live"]();
   const tracks = cars.map(trackOf);
   while (engine["elapsedWall"] < TO_WALL_S) {

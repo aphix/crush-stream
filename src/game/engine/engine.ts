@@ -143,8 +143,6 @@ const LOD_RADIUS = 3.5;
 /** Projected sphere radius (CSS px) below which a car skins every 2nd / every 4th frame. */
 const LOD_SMALL_PX = 40;
 const LOD_TINY_PX = 20;
-/** The stride a car whose sphere is drawn `px` pixels in radius is skinned at: 0 off-screen, else every Nth frame. */
-const skinStride = (px: number): number => (px === 0 ? 0 : px >= LOD_SMALL_PX ? 1 : px >= LOD_TINY_PX ? 2 : 4);
 const _lodCenter = new THREE.Vector3();
 const _v = new THREE.Vector3();
 const _footVelocity = new THREE.Vector3();
@@ -1627,7 +1625,7 @@ export class CrashEngine extends EngineGarage {
     for (let i = 0; i < cars.length; i++) {
       const car = cars[i]!;
       const px = car === followed ? Infinity : this.skinPixels(car);
-      const stride = skinStride(px);
+      const stride = this.skinStride(px);
       this.lodStride[i] = stride;
       car.setNearView(stride === 1);
       const skinDeferred = stride === 0 || (this.lodFrame + i) % stride !== 0;
@@ -1654,7 +1652,7 @@ export class CrashEngine extends EngineGarage {
       if (!owed && !car.holdOwed && !car.partsOwed) continue;
       if (followed === undefined) followed = this.followedCar();
       const px = car === followed ? Infinity : this.skinPixels(car);
-      const stride = skinStride(px);
+      const stride = this.skinStride(px);
       const hidden = car !== followed && holdHidden(this.cover, this.race, car, stride, i, LOD_RADIUS);
       car.setHoldDeferred(hidden || (car !== followed && holdWaits(stride, car.deform.skinDeferred)), hidden, stride === 0 ? 0 : holdDrift(LOD_RADIUS / px));
       if (owed) {
@@ -1671,6 +1669,11 @@ export class CrashEngine extends EngineGarage {
   private aimCover(newFrame: boolean): void {
     const e = this.camera.matrixWorld.elements;
     this.cover.aim(e[12]!, e[13]!, e[14]!, -e[8]!, -e[9]!, -e[10]!, newFrame);
+  }
+
+  /** Frames per skin of a car drawn `px` in radius (CSS px): 0 off screen, 1 when it is large. */
+  private skinStride(px: number): number {
+    return px === 0 ? 0 : px >= LOD_SMALL_PX ? 1 : px >= LOD_TINY_PX ? 2 : 4;
   }
 
   /** The projected radius (CSS px) of the car's sphere: 0 off-screen, Infinity with the camera inside it. Needs `witness.aim` this frame. */
