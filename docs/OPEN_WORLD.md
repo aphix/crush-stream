@@ -132,6 +132,8 @@ lies on the footprint (grown by `WRECK_MARGIN`) of a place inside the walls is a
 | Knock, wreck | host-authoritative events: the host detects in its sim step, gives them to its brain at once and sends them |
 | Game clock and seed | the host's: a client runs the host's crowd time on its own clock |
 | A person the hook holds | the host: her torso, velocity, posture and cable bits ride `MSG.bodies` at 15 Hz |
+| Bins and news boxes in hands, thrown and moved | the host (`OpenWorldLoads`): a guest asks (`MSG.act` 8 and 9) and has one once the host's table says so (`MSG.props`); each machine flies a thrown one itself and slides it to where the host's came to rest |
+| A player sitting, petting, buying, his cup and sips | his own machine says what and where (his record in `MSG.bodies`, a guest's via `MSG.foot`); the host refuses what is not there and gives a seat to the first who claims it; each machine draws it itself (`OpenWorldDoings`) |
 | A player's weapon, shots and held hook end | his own machine says the weapon and the far end of each shot (his record in `MSG.bodies`, a guest's via `MSG.foot`: 7 bytes a player); the host says where a held first end is (6 bytes more); each machine draws the gun, flash, tracer and marker itself (`RemoteGuns`, `TetherArt`), local presentation |
 | The ragdoll of a knocked civilian | local presentation, thrown from the strike (the host's own, a client's from the car nearest the civilian when its clock reaches the knock) |
 | Stride, look word | local presentation (still a pure function of the rows) |

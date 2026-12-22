@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { hypot3 } from "../kernel/physics-core.js";
 import { FRAME_HZ } from "../kernel/constants.ts";
-import { BODY_POSTURE, SHOT_COUNT_MASK, WEAPON_SLOTS } from "../net/body-codec.ts";
+import { BODY_POSTURE, CUP_SLOT, SHOT_COUNT_MASK } from "../net/body-codec.ts";
 import { WEAPONS, weaponAt } from "./engine-onfoot-arms.ts";
 import { RemoteGuns } from "./engine-remote-guns.ts";
 import { OpenWorldPlayers } from "./openworld-players.ts";
@@ -42,14 +42,24 @@ function gunsWith(hand: THREE.Vector3 | null, raised: boolean[] = [], heard: str
   return guns;
 }
 
-describe("given the arms' weapon list and the wire's count of weapon slots", () => {
-  it("when the slot past the wire's count is read as a weapon, then the last slot is a weapon of the list and the next is fists: the two agree", () => {
-    expect(weaponAt(WEAPON_SLOTS - 1), "the last weapon slot").toBe("hook");
-    expect(weaponAt(WEAPON_SLOTS), "past the list").toBe("fists");
+describe("given the arms' weapon list and the wire's slot for a cup", () => {
+  it("when the slots are read as weapons, then the one before the cup's is the last weapon of the list and the cup's is fists: the two agree", () => {
+    expect(weaponAt(CUP_SLOT - 1), "the last weapon slot").toBe("hook");
+    expect(weaponAt(CUP_SLOT), "the cup's").toBe("fists");
   });
 });
 
 describe("given another player on foot in a table the host's frame filled", () => {
+  it("when he is drawn as a figure in his body's place, then no gun is drawn in his hand", () => {
+    const guns = gunsWith(null);
+    const table = tableWith(PISTOL_SLOT);
+    guns.frame(table);
+    expect(guns["meshes"][PLAYER]!.visible, "control: on his feet").toBe(true);
+    table.figured[PLAYER] = 1;
+    guns.frame(table);
+    expect(guns["meshes"][PLAYER]!.visible, "as a figure").toBe(false);
+  });
+
   it("when his body carries his hand, then the pistol's grip is laid at that hand", () => {
     const guns = gunsWith(new THREE.Vector3(BODY_HAND.x, BODY_HAND.y, BODY_HAND.z));
     guns.frame(tableWith(PISTOL_SLOT));

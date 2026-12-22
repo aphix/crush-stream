@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { afterEach, describe, expect, it } from "vitest";
-import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
+import { fieldOff, firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { OpenWorldActs } from "../engine/engine-openworld-acts.ts";
 import type { ActorPlace } from "../engine/engine-openworld-law.ts";
 import { OpenWorldSeats } from "../engine/engine-openworld-seats.ts";
@@ -25,6 +25,8 @@ const DROVE_M = 3;
 const SHUT_FRAMES = 100;
 const OPEN_FRAMES = 12;
 const WIDE_RAD = 0.5;
+/** Far from every door, and still a place an act can carry (16 bits of centimetres). */
+const FAR_OFF = { x: 300, y: 1, z: 300 };
 
 const open: NetPlay[] = [];
 afterEach(() => {
@@ -58,6 +60,7 @@ function room() {
     gas: () => 0,
     now: () => now / 1000,
     sendAct: () => {},
+    lastAct: () => -1,
   });
   const acts = new OpenWorldActs(
     { actorPlace: (actor, out) => (places.has(actor) ? (Object.assign(out, places.get(actor)), true) : false), now: () => now / 1000, self: () => 0, guest: () => false, face: () => {}, layGun: () => false, sendAct: () => {}, seatedCar: (actor) => seats.table.carOf(actor), getIn: (actor, car) => seats.getIn(actor, car), getOut: (actor, door) => seats.getOut(actor, door), hookFire: () => {}, hookCut: () => {}, hookReel: () => {} },
@@ -73,7 +76,13 @@ function room() {
   };
   hostWorld.race.drivers = (car) => seats.table.driverOf(car);
   const host = new NetPlay(hostGame, { connect: hub.connect, now: () => now });
-  const guests = [1, 2].map((n) => new NetPlay(worldGame(worlds[n]!, `Guest ${n}`, () => null, () => 0, tables[n]!).game, { connect: hub.connect, now: () => now }));
+  /** What each guest heard of his own asks: the host's notice and the number of the act it answers. */
+  const answers: { notice: number; act: number }[][] = [[], []];
+  const guests = [1, 2].map((n) => {
+    const { game } = worldGame(worlds[n]!, `Guest ${n}`, () => null, () => 0, tables[n]!);
+    game.seatsHeard = (notice, act) => void answers[n - 1]!.push({ notice, act });
+    return new NetPlay(game, { connect: hub.connect, now: () => now });
+  });
   open.push(host, ...guests);
   host.hostRoom({ kind: "openworld", code: "R", tx: "bc", minPlayers: 1, course: "", playlist: [], autoNext: true });
   for (const guest of guests) guest.join("R", "bc");
@@ -91,7 +100,7 @@ function room() {
     }
   };
   step(90);
-  return { worlds, tables, places, seats, host, guests, step };
+  return { worlds, tables, places, seats, host, guests, answers, step };
 }
 
 type Room = ReturnType<typeof room>;
@@ -161,11 +170,31 @@ describe("given a host and two guests in a room of the open world, and a parked 
   it("when a guest far from every door asks to get in, then he is refused: nothing changes on any machine", () => {
     const r = room();
     r.tables[0]!.leave(1);
-    r.places.set(1, { x: 5000, y: 1, z: 5000, heading: 0, velocityX: 0, velocityZ: 0 });
-    r.guests[0]!.sendAct(ACT.getIn, PARKED, { x: 5000, y: 1, z: 5000 }, { x: 0, y: 0, z: 1 });
+    r.places.set(1, { ...FAR_OFF, heading: 0, velocityX: 0, velocityZ: 0 });
+    r.guests[0]!.sendAct(ACT.getIn, PARKED, FAR_OFF, { x: 0, y: 0, z: 1 });
     r.step(15);
+    expect(r.answers[0]!.at(-1)?.notice, "what the host told him").toBe(SEATS_NOTICE.noCar);
     expect(r.tables[0]!.carOf(1), "he sits nowhere").toBe(-1);
     expect(r.tables[1]!.carOf(1), "nor on his machine").toBe(-1);
+  });
+
+  it("when a guest gets in, asks for another car from afar and gets out, then each ask is answered to him alone, once, with its own number: carried out, no car, carried out", () => {
+    const r = room();
+    const guest = r.guests[0]!;
+    const asked: { notice: number; act: number }[] = [];
+    asksAtDoor(r, 1, DRIVER_SIDE);
+    asked.push({ notice: SEATS_NOTICE.granted, act: guest.lastAct });
+    r.places.set(1, { ...FAR_OFF, heading: 0, velocityX: 0, velocityZ: 0 });
+    guest.sendAct(ACT.getIn, 0, FAR_OFF, { x: 0, y: 0, z: 1 });
+    asked.push({ notice: SEATS_NOTICE.noCar, act: guest.lastAct });
+    guest.sendAct(ACT.getOut, exitDoorArg(0), FAR_OFF, { x: 0, y: 0, z: 1 });
+    asked.push({ notice: SEATS_NOTICE.granted, act: guest.lastAct });
+    r.step(15);
+    expect(r.answers[0]!.length, "answers he heard").toBe(asked.length);
+    for (const [index, answer] of asked.entries()) expect(fieldOff(r.answers[0]![index]!, answer), `ask ${index + 1}`).toBeUndefined();
+    expect(asked[2]!.act - asked[0]!.act, "control: each act has a number of its own").toBe(2);
+    expect(r.answers[1]!.length, "answers the other guest heard").toBe(0);
+    expect(r.tables[0]!.carOf(1), "he sits nowhere").toBe(-1);
   });
 
   it("when a guest at the wheel of the parked car asks to get out by its passenger door, then the host swings that door and not the driver's, and every machine sees his seat free", () => {

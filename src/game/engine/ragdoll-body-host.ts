@@ -111,6 +111,14 @@ export class RagdollBodyHost {
     this.ragdolls().shiftDoll(slot, dx, dy, dz);
   }
 
+  veil(slot: number, veiled: boolean): void {
+    this.ragdolls().pickMesh.veil(slot, veiled);
+  }
+
+  holdCup(slot: number, grip: number): void {
+    this.ragdolls().walkers[slot]?.holdCup(grip);
+  }
+
   groundAt(x: number, z: number): number {
     return activeGround().heightAt(x, z, 0.5);
   }

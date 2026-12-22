@@ -182,6 +182,8 @@ function triangleGroups(index: THREE.BufferAttribute, ofVertex: Uint16Array, a: 
 export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> {
   /** Slots with a dummy out, a bit each. */
   private shown = 0;
+  /** A bit a slot: its dummy is posed but not drawn (`veil`), from its first pose on. */
+  private veiledSlots = 0;
   /** Every slot's row of bone transforms (translation, rotation: `PARTS` rest to pose), role colours, flags and bust lag. */
   private readonly rows: Float32Array;
   private readonly bust: BustSprings;
@@ -295,7 +297,7 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     if (((this.shown >> s) & 1) === 0) {
       this.shown |= 1 << s;
       this.count = 32 - Math.clz32(this.shown);
-      this.setMatrixAt(s, IDENTITY);
+      this.setMatrixAt(s, ((this.veiledSlots >> s) & 1) === 0 ? IDENTITY : HIDDEN);
       this.instanceMatrix.needsUpdate = true;
     }
     const c = PARTS[k]!.c;
@@ -322,6 +324,7 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
 
   hide(s: number): void {
     this.shown &= ~(1 << s);
+    this.veiledSlots &= ~(1 << s);
     this.count = 32 - Math.clz32(this.shown);
     this.setMatrixAt(s, HIDDEN);
     this.instanceMatrix.needsUpdate = true;
@@ -330,6 +333,8 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
 
   /** Slot `s` casts no shadow and is not drawn while `veiled`, though it is still posed and picked. The slot's next dummy is drawn. */
   veil(s: number, veiled: boolean): void {
+    if ((((this.veiledSlots >> s) & 1) === 1) === veiled) return;
+    this.veiledSlots ^= 1 << s;
     if (((this.shown >> s) & 1) === 0) return;
     this.setMatrixAt(s, veiled ? HIDDEN : IDENTITY);
     this.instanceMatrix.needsUpdate = true;

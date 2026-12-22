@@ -1,16 +1,19 @@
 import { MSG } from "./codec.ts";
 
 /** What a guest on foot does that the host decides: the act kinds of `MSG.act` (the type byte after the sequence number). */
-export const ACT = { punch: 0, shot: 1, hookFire: 2, hookCut: 3, hookReelOn: 4, hookReelOff: 5, getIn: 6, getOut: 7 } as const;
+export const ACT = { punch: 0, shot: 1, hookFire: 2, hookCut: 3, hookReelOn: 4, hookReelOff: 5, getIn: 6, getOut: 7, grab: 8, letGo: 9 } as const;
 
 /** Act kinds this build knows: a kind from `ACT_KINDS` on is refused. */
-export const ACT_KINDS = 8;
+export const ACT_KINDS = 10;
 
-/** What a guest's own aim ray first met, as a shot or a hook fire names it: nothing (the world), or a civilian, a foot cop, a player (by car index) or a car. */
-export const NAMED = { nothing: 0, civilian: 1, cop: 2, player: 3, car: 4 } as const;
+/** A direction the host reads from an act is a unit vector to within this. */
+export const UNIT_SLACK = 0.05;
+
+/** What a guest's own aim ray first met, as a shot or a hook fire names it: nothing (the world), or a civilian, a foot cop, a player (by car index) or a car; or the prop (its placement) his hands reach for. */
+export const NAMED = { nothing: 0, civilian: 1, cop: 2, player: 3, car: 4, prop: 5 } as const;
 
 /** Named kinds this build knows: a kind from `NAMED_KINDS` on is refused. */
-const NAMED_KINDS = 5;
+const NAMED_KINDS = 6;
 
 /** Type byte, sequence (u16), kind (u8), arg (u8), eye (i16 x 3, cm), direction (i16 x 3, times 32767). */
 const ACT_BYTES = 17;
@@ -26,9 +29,9 @@ const CM = 100;
 const DIR_STEPS = 32767;
 const I16_MAX = 32767;
 
-/** Whether acts of `kind` carry the name of what the guest's ray met. */
+/** Whether acts of `kind` carry the name of what the guest's ray met, or his hands reach for. */
 function carriesName(kind: number): boolean {
-  return kind === ACT.shot || kind === ACT.hookFire;
+  return kind === ACT.shot || kind === ACT.hookFire || kind === ACT.grab;
 }
 
 /** What a guest's ray first met: its `NAMED` kind, its index (a civilian's, a cop's, a player's car, a car's), and the hit point (m) as an offset from that thing's origin as the guest draws it. */
@@ -51,7 +54,7 @@ export class Act {
   dirX = 0;
   dirY = 0;
   dirZ = 0;
-  /** Only a shot and a hook fire carry one. */
+  /** Only a shot, a hook fire and a grab carry one. */
   readonly named = new Named();
 }
 

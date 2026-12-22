@@ -35,7 +35,7 @@ import { readCrowd } from "./crowd-codec.ts";
 import { BodyWire } from "./body-wire.ts";
 import type { Named } from "./act-codec.ts";
 import { ActOutbox } from "./act-link.ts";
-import { readSeats } from "./seats-codec.ts";
+import { answeredAct, readSeats, SEATS_NOTICE } from "./seats-codec.ts";
 import { OPENWORLD_ID } from "../world/openworld/openworld-course.ts";
 import { Voice } from "./voice.ts";
 import { HELLO_EVERY, HOST_LOST_MS, HOST_WAIT_MS, INTERP_DELAY, MAX_DEAD_ROOMS, RACE_GONE_MS, REFUSED, RING, SEND_HZ } from "./net-constants.ts";
@@ -62,6 +62,8 @@ export abstract class NetPlayClient {
   protected layout: NetLayout | null = null;
   protected readonly w = new Writer();
   private readonly actsOut = new ActOutbox();
+  /** The number of the act the last `sendAct` sent, which the host's answer to a get-in or get-out names; -1 when it sent none. */
+  lastAct = -1;
   protected readonly r = new Reader();
   protected sendAcc = 0;
   protected statSnaps = 0;
@@ -148,9 +150,12 @@ export abstract class NetPlayClient {
 
   /** Client: tell the host what this player did on foot (`MSG.act`, reliable); the host decides what it does. `name`: what a shot's or hook fire's own ray first met on this machine. Nothing is sent before a host has seated this peer, or for a value that is not finite or out of range. */
   sendAct(kind: number, arg: number, eye: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }, name: Named | null = null): void {
+    this.lastAct = -1;
     if (this.hostId === null || this.car < 0) return;
     const data = this.actsOut.pack(kind, arg, eye, dir, name);
-    if (data !== null) this.transport?.send(data, this.hostId, true);
+    if (data === null) return;
+    this.lastAct = this.actsOut.last;
+    this.transport?.send(data, this.hostId, true);
   }
 
   /** Joined a private room and heard no host in `HOST_WAIT_MS` of frames: a closed room, or a link to nobody. */
@@ -191,11 +196,11 @@ export abstract class NetPlayClient {
     } else if (type === MSG.seats) this.takeSeats(data);
   }
 
-  /** The host's seat table (`MSG.seats`) over this machine's copy; its notice byte tells a refused guest why. */
+  /** The host's seat table (`MSG.seats`) over this machine's copy, and its answer to this guest's get-in or get-out when it carries one. */
   private takeSeats(data: Uint8Array): void {
     const table = this.game.seatTable();
     const notice = table === null ? -1 : readSeats(data, table);
-    if (notice >= 0) this.game.seatsHeard(notice);
+    if (notice > SEATS_NOTICE.none) this.game.seatsHeard(notice, answeredAct(data));
   }
 
   /** The host's highlight reel (`playHostReel`) once its last part is in, its start moved onto this browser's clock by the snapshot offset. */

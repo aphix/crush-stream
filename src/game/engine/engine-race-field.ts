@@ -12,6 +12,7 @@ import { colliderGap, placeCourse, propColliders, solidsOf, type Placed, type Pr
 import { postOf, SIGNAL_POST_STYLE } from "../world/posts.ts";
 import { type CourseKey, LEAN_ROW, MAX_LEANS, writeCourseKey } from "../net/course-key.ts";
 import type { Writer } from "../net/codec.ts";
+import { MovedProps } from "../net/moved-props.ts";
 import { armSolids, Surface } from "../world/surfaces.ts";
 import { wallColliders } from "../world/track-sections.ts";
 import { RaceBrain } from "../ai/race-ai.ts";
@@ -145,6 +146,7 @@ const CAR_GAP = 6;
 const _c = new THREE.Vector3();
 const _roadPt = blankPoint();
 
+const NONE_MOVED = new MovedProps();
 /** A guest's prop flies from the nearest car drawn within this far (m) of it, a post as hit this high (m) over its foot. */
 const KNOCKER_NEAR = 5;
 const BUMPER_UP = 0.5;
@@ -229,8 +231,14 @@ export abstract class RaceField {
   onWallHit: (i: number, closing: number, x: number, z: number) => void = (i, closing, x, z) => this.recorder.wallHit(i, closing, x, z);
   /** A post broke or stood up again since the course's sight (shared by every race on it) was last read. */
   private sightStale = false;
-  /** Moves when a prop is knocked, leans or stands up again: a host's guests are told then (`NetRace.propsSerial`). */
+  /** Moves when a prop is knocked, leans or stands up again, or `moved` changes: a host's guests are told then (`NetRace.propsSerial`). */
   propsSerial = 0;
+  /** The bins and boxes off their spots: whose hands they are in and where they lie (`OpenWorldLoads` keeps it at the host). */
+  readonly moved = new MovedProps();
+
+  tellMoved(): void {
+    this.propsSerial++;
+  }
 
   private propsMoved(): void {
     this.sightStale = true;
@@ -653,10 +661,11 @@ export abstract class RaceField {
 
   writeProps(w: Writer): void {
     writeCourseKey(w, this.knocked, this.solids.posts);
+    this.moved.write(w);
   }
 
   /** `NetRace.hearProps`. */
-  hearProps({ knocked, leans }: CourseKey): boolean {
+  hearProps({ knocked, leans }: CourseKey, moved = NONE_MOVED): boolean {
     const n = this.knocked.length;
     // Another build's course: nothing of it fits here.
     if (knocked.length !== (n + 7) >> 3) return true;
@@ -664,8 +673,13 @@ export abstract class RaceField {
     const { posts } = this.solids;
     // A full list leaves leaning posts out: one missing from it says nothing.
     if (posts !== null && leans.length < MAX_LEANS * LEAN_ROW) for (let slot = 0; slot < posts.count; slot++) if (posts.leans(slot) && !holds(knocked, posts.prop[slot]!) && !named(leans, posts.prop[slot]!)) return false;
-    for (let i = 0; i < n; i++) if (holds(knocked, i) && this.knocked[i] === 0 && (PREFABS[this.placed[i]!.prefab].body === "knock" || (posts?.slotOf(i) ?? -1) >= 0)) this.flyFrom(i);
+    for (let i = 0; i < n; i++) if (holds(knocked, i) && this.knocked[i] === 0 && (PREFABS[this.placed[i]!.prefab].body === "knock" || (posts?.slotOf(i) ?? -1) >= 0)) {
+      // One the table has is put where it says: no car sent it.
+      if (moved.find(i) >= 0) this.fell(i);
+      else this.flyFrom(i);
+    }
     this.leanTo(leans, false);
+    this.moved.copy(moved);
     return true;
   }
 
@@ -823,6 +837,8 @@ export abstract class RaceField {
   protected lobbyScene(): void {
     for (let i = 0; i < this.host.live().length; i++) this.placeLobby(i);
     this.resetProps();
+    // Not in `resetProps`: a highlight clip calls that, and hands go on holding what they hold.
+    this.moved.count = 0;
   }
 
   /** The field parked for the menu: on the race's grid, or (the Survival menu) abreast on the Survival course's start like the run's. */
@@ -892,6 +908,7 @@ export abstract class RaceField {
     }
     this.art = null;
     this.track = null;
+    this.moved.count = 0;
     this.placed = [];
     this.colliders = [];
     this.walls = [];

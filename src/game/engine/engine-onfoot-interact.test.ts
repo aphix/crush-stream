@@ -2,9 +2,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import * as THREE from "three";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { WORLD } from "../contact/tether.ts";
+import { fieldOff } from "../kernel/compare-arrays.test-util.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { WALKER_SLOT } from "../present/ragdoll-pool.ts";
 import { PAD_BUTTON } from "../vehicle/gamepad.ts";
+import { DOING } from "../net/body-codec.ts";
 import { PREFAB } from "../world/constants.ts";
 import { SEAT, streetSeats } from "../world/openworld/street-seats.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
@@ -129,6 +131,44 @@ describe("given him on foot in front of a park bench", () => {
     }
     expect(from, "he sat down").not.toBeNull();
     expect(slid, "the farthest his feet moved (m)").toBeLessThan(0.08);
+  });
+});
+
+describe("given a room whose other players see what he does", () => {
+  /** What his record says he does, and at which seat. */
+  const said = (): { doing: number; seat: number } => {
+    const own = rig.engine["ownCar"]();
+    const players = rig.engine["openWorld"].playerArms!;
+    return { doing: players["saysDoing"][own]!, seat: players["saysAt"][own]! };
+  };
+
+  it("when he goes to sit, sits and gets up, then his record says he claims the seat, sits on it, and then does nothing", () => {
+    const seat = standByBench();
+    const index = seat.byteOffset / seat.BYTES_PER_ELEMENT / SEAT.FLOATS;
+    rig.press("KeyE");
+    rig.run(2 * FRAME);
+    expect(fieldOff(said(), { doing: DOING.claim, seat: index }), "on his way").toBeUndefined();
+    rig.run(SIT_S);
+    expect(fieldOff(said(), { doing: DOING.sit, seat: index }), "seated").toBeUndefined();
+    rig.press("KeyE");
+    rig.run(1);
+    expect(said().doing, "on his feet").toBe(DOING.none);
+  });
+
+  it("when another player takes the seat he is on his way to, then he stays on his feet, and that seat is not offered", () => {
+    const seat = standByBench();
+    const index = seat.byteOffset / seat.BYTES_PER_ELEMENT / SEAT.FLOATS;
+    rig.press("KeyE");
+    rig.run(2 * FRAME);
+    expect(interact().busy, "control: on his way").toBe(true);
+    const taken = vi.spyOn(rig.engine["openWorld"], "seatTaken").mockImplementation((asked) => asked === index);
+    try {
+      rig.run(1);
+      expect([interact().busy, walkerDrawn()], "still at it; his own body drawn").toEqual([false, true]);
+      expect(interact()["kind"] === "seat" && interact().at === index, "offered that seat").toBe(false);
+    } finally {
+      taken.mockRestore();
+    }
   });
 });
 

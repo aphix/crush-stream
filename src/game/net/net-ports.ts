@@ -8,6 +8,7 @@ import type { BodyFrame, FootRecord } from "./body-codec.ts";
 import type { VehicleClassId } from "../vehicle/vehicle-classes.ts";
 import type { DerbyNetState, GameKind, LobbyGate, Writer } from "./codec.ts";
 import type { CourseKey } from "./course-key.ts";
+import type { MovedProps } from "./moved-props.ts";
 import type { Reel } from "../match/highlights.ts";
 import type { NetPeer } from "./transport.ts";
 import type { LookData } from "./look-codec.ts";
@@ -32,12 +33,12 @@ export interface NetRace {
   applySnapshot(snap: RaceSnapshot, self: number): void;
   /** Client: the race clock runs on `dt` s between the host's messages (it is not streamed). */
   advanceClock(dt: number): void;
-  /** Moves when a prop of the course is knocked, leans or stands up again. */
+  /** Moves when a prop of the course is knocked, leans or stands up again, or a bin is carried, let go of or comes to rest. */
   readonly propsSerial: number;
-  /** Host: which props are off their spots and which posts lean, into `w` (`writeCourseKey`). */
+  /** Host: which props are off their spots, which posts lean (`writeCourseKey`) and where the bins are (`MovedProps.write`), into `w`. */
   writeProps(w: Writer): void;
   /** Client: the course's props go where the host's are, a newly knocked one flying from the car that met it. False, and nothing done, when one off its spot here stands there: clear the scene, then ask again. */
-  hearProps(key: CourseKey): boolean;
+  hearProps(key: CourseKey, moved: MovedProps): boolean;
   showLobby(trackId: string): void;
   seatLobby(self: number): void;
   command(cmd: RaceCommand): void;
@@ -154,8 +155,8 @@ export interface NetGame {
   hearAct(actor: number, act: Act): number;
   /** The seat table this machine holds (the host's own, or a guest's copy of it), null outside the open world. */
   seatTable(): SeatTable | null;
-  /** Client: the host's `MSG.seats` was read into the table; `notice` is its refusal byte (0 for none). */
-  seatsHeard(notice: number): void;
+  /** Client: the host's `MSG.seats` was read into the table and answers this guest's get-in or get-out numbered `act` with `notice` (`SEATS_NOTICE`). */
+  seatsHeard(notice: number, act: number): void;
   /** The car this browser's player drives: his own, or the one he took on foot. */
   drivenCar(): number;
   readonly seat: DriverSeat;

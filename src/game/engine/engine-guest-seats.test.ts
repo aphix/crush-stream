@@ -37,6 +37,11 @@ function hear(data: Uint8Array): void {
   rig.engine["net"]["clientReceive"](HOST_ID, data);
 }
 
+/** The host's answer to his act numbered `act` (the last he sent) reaches him: `notice`, and who sits where by then. */
+function answer(entries: Parameters<typeof tableWith>[0], notice: number = SEATS_NOTICE.granted, act = rig.engine["net"].lastAct): void {
+  hear(packSeats(tableWith(entries), notice, act));
+}
+
 /** R tapped, with no sim step in between (a tap acts on its release). */
 function tapReset(): void {
   rig.press("KeyR");
@@ -58,7 +63,7 @@ function outOnFoot(car: number): void {
   hear(packSeats(tableWith([[GUEST_CAR, car, 0]]), SEATS_NOTICE.none));
   rig.run(0.2);
   rig.press("Enter");
-  hear(packSeats(tableWith([]), SEATS_NOTICE.none));
+  answer([]);
   rig.run(CLIMB_S);
   expect(rig.phase(), "control: he is out").toBe("onFoot");
   expect(rig.engine["drivenCar"](), "control: the car he last drove").toBe(car);
@@ -130,14 +135,14 @@ describe("given the real engine as a guest in a room of the open world, in car 1
     hear(packSeats(tableWith([[GUEST_CAR, GUEST_CAR, 0]]), SEATS_NOTICE.none));
     rig.run(0.2);
     rig.press("Enter");
-    hear(packSeats(tableWith([]), SEATS_NOTICE.none));
+    answer([]);
     rig.run(CLIMB_S);
     expect(rig.phase(), "the host let him out").toBe("onFoot");
     rig.walkToDoor(rig.cars()[GUEST_CAR]!);
     rig.press("Enter");
     rig.run(0.2);
     expect(rig.engine["desk"].table.carOf(GUEST_CAR), "nothing changes here until the host answers").toBe(-1);
-    hear(packSeats(tableWith([]), SEATS_NOTICE.noCar));
+    answer([], SEATS_NOTICE.noCar);
     rig.run(0.3);
     expect(rig.phase(), "he is still on foot").toBe("onFoot");
     expect(rig.engine["onFoot"].hud()?.refusal, "the refusal text shows").toBe(REFUSAL_TEXT);
@@ -147,7 +152,7 @@ describe("given the real engine as a guest in a room of the open world, in car 1
     hear(packSeats(tableWith([[GUEST_CAR, GUEST_CAR, 0]]), SEATS_NOTICE.none));
     rig.run(0.2);
     rig.press("Enter");
-    hear(packSeats(tableWith([]), SEATS_NOTICE.none));
+    answer([]);
     rig.run(CLIMB_S);
     expect(rig.phase(), "control: he is out").toBe("onFoot");
     const net = rig.engine["net"];
@@ -185,7 +190,7 @@ describe("given the real engine as a guest who rode in another player's car and 
     hear(packSeats(tableWith([[GUEST_CAR, TAKEN_CAR, 1], [OTHER, TAKEN_CAR, 0]]), SEATS_NOTICE.none));
     rig.run(0.3);
     rig.press("Enter");
-    hear(packSeats(tableWith([[OTHER, TAKEN_CAR, 0]]), SEATS_NOTICE.none));
+    answer([[OTHER, TAKEN_CAR, 0]]);
     rig.run(CLIMB_S);
     expect(rig.phase(), "control: he is out").toBe("onFoot");
     expect(rig.engine["seat"].carIndex, "control: his view is on the car he rode in").toBe(TAKEN_CAR);
@@ -264,7 +269,7 @@ describe("given the real engine as a guest on foot, and what the host's seat tab
     rig.run(0.3);
     expect(rig.engine["seat"].carIndex, "control: he rides in his own car").toBe(GUEST_CAR);
     rig.press("Enter");
-    hear(packSeats(tableWith([[OTHER, GUEST_CAR, 0]]), SEATS_NOTICE.none));
+    answer([[OTHER, GUEST_CAR, 0]]);
     rig.run(CLIMB_S);
     expect(rig.phase(), "control: he is out").toBe("onFoot");
     expect(resetsAsked(), "resets asked of the host").toBe(1);
@@ -283,7 +288,7 @@ describe("given the real engine as a guest on foot who has asked for the seat be
     outOnFoot(GUEST_CAR);
     hear(packSeats(tableWith([[OTHER, GUEST_CAR, 0]]), SEATS_NOTICE.none));
     rig.walkToDoor(rig.cars()[GUEST_CAR]!);
-    const sent = vi.spyOn(rig.engine["net"], "sendAct").mockImplementation(() => {});
+    const sent = vi.spyOn(rig.engine["net"], "sendAct");
     const count = (wanted: number): number => sent.mock.calls.filter(([kind]) => kind === wanted).length;
     try {
       rig.press("Enter");
@@ -307,7 +312,7 @@ describe("given the real engine as a guest on foot who has asked for the seat be
 
   it("when he is arrested half way into the seat, then he tells the host once that he gives it up, and is in custody on foot", () => {
     askedForTheSeat((getOuts) => {
-      hear(packSeats(tableWith(BESIDE), SEATS_NOTICE.none));
+      answer(BESIDE);
       rig.run(3 * FRAME);
       expect(rig.phase(), "control: he is climbing in").toBe("entering");
       rig.engine["onFoot"].arrest();
@@ -320,7 +325,7 @@ describe("given the real engine as a guest on foot who has asked for the seat be
       rig.engine["onFoot"].arrest();
       rig.run(3 * FRAME);
       expect(getOuts(), "no answer yet: get-outs sent").toBe(0);
-      hear(packSeats(tableWith(BESIDE), SEATS_NOTICE.none));
+      answer(BESIDE);
       rig.run(3 * FRAME);
       expectSeatGivenUp(getOuts);
     });
@@ -335,7 +340,7 @@ describe("given the real engine as a guest on foot who has asked for the seat be
 
   /** The host's answer to his latest ask is the seat: he climbs in and rides. */
   function expectSeated(): void {
-    hear(packSeats(tableWith(BESIDE), SEATS_NOTICE.none));
+    answer(BESIDE);
     rig.run(1);
     expect(rig.phase(), "he is in the car").toBe("inCar");
     expect(rig.engine["desk"].table.seatOf(GUEST_CAR), "his seat").toBe(1);
@@ -363,8 +368,9 @@ describe("given the real engine as a guest on foot who has asked for the seat be
 
   it("when the refusal of an ask he gave up on arrives before he asks again, then it is not taken for the answer to the new ask", () => {
     askedForTheSeat((getOuts, getIns) => {
+      const first = rig.engine["net"].lastAct;
       noAnswer();
-      hear(packSeats(tableWith([[OTHER, GUEST_CAR, 0]]), SEATS_NOTICE.noCar));
+      answer([[OTHER, GUEST_CAR, 0]], SEATS_NOTICE.noCar, first);
       rig.run(3 * FRAME);
       rig.press("Enter");
       expect(getIns(), "get-ins sent").toBe(2);
@@ -374,18 +380,98 @@ describe("given the real engine as a guest on foot who has asked for the seat be
     });
   });
 
-  it("when the refusal of an ask he gave up on arrives after he asked again, then the new ask is over for him and he takes it back too, so the host cannot leave him seated", () => {
+  it("when the refusal of an ask he gave up on arrives after he asked again, then the new ask stands, and the host's seat for it is his", () => {
     askedForTheSeat((getOuts, getIns) => {
+      const first = rig.engine["net"].lastAct;
       noAnswer();
       rig.press("Enter");
       expect(getIns(), "get-ins sent").toBe(2);
       rig.run(3 * FRAME);
-      hear(packSeats(tableWith([[OTHER, GUEST_CAR, 0]]), SEATS_NOTICE.noCar));
+      answer([[OTHER, GUEST_CAR, 0]], SEATS_NOTICE.noCar, first);
       rig.run(3 * FRAME);
-      expect(getOuts(), "get-outs sent").toBe(2);
-      expect(rig.phase(), "he is on foot").toBe("onFoot");
-      expect(rig.engine["desk"].table.carOf(GUEST_CAR), "the car he sits in").toBe(-1);
+      expect(rig.engine["onFoot"].hud()?.refusal, "no refusal shows").toBe(null);
+      expectSeated();
+      expect(getOuts(), "get-outs sent").toBe(1);
     });
+  });
+
+  /** He gave up on his ask and asked again; then the host's seat for the first one arrives, and its answer to his taking that back. He is still on foot. */
+  function lateSeatAfterAskingAgain(): void {
+    const first = rig.engine["net"].lastAct;
+    noAnswer();
+    const cancel = rig.engine["net"].lastAct;
+    rig.press("Enter");
+    rig.run(3 * FRAME);
+    answer(BESIDE, SEATS_NOTICE.granted, first);
+    rig.run(3 * FRAME);
+    expect(rig.engine["desk"].table.carOf(GUEST_CAR), "control: the host has seated him for the first").toBe(GUEST_CAR);
+    expect(rig.phase(), "he does not climb in for it").toBe("onFoot");
+    answer([[OTHER, GUEST_CAR, 0]], SEATS_NOTICE.granted, cancel);
+    rig.run(3 * FRAME);
+    expect(rig.phase(), "the seat taken back: he is on foot").toBe("onFoot");
+  }
+
+  it("when he asked again, the seat for the ask he gave up on arrives and the new ask is refused, then he never leaves his feet and the refusal shows", () => {
+    askedForTheSeat((getOuts, getIns) => {
+      lateSeatAfterAskingAgain();
+      answer([[OTHER, GUEST_CAR, 0]], SEATS_NOTICE.noCar);
+      rig.run(1);
+      expect(rig.phase(), "he is on foot").toBe("onFoot");
+      expect(rig.engine["ragdolls"].walker.active, "his walker is out").toBe(true);
+      expect(rig.engine["onFoot"].hud()?.refusal, "the refusal text shows").toBe(REFUSAL_TEXT);
+      expect(getIns(), "get-ins sent").toBe(2);
+      expect(getOuts(), "get-outs sent").toBe(1);
+    });
+  });
+
+  it("when he asked again, the seat for the ask he gave up on arrives and the new ask is granted, then he climbs in for the new one and rides", () => {
+    askedForTheSeat((getOuts) => {
+      lateSeatAfterAskingAgain();
+      expectSeated();
+      expect(getOuts(), "get-outs sent").toBe(1);
+    });
+  });
+});
+
+describe("given the real engine as a guest at the wheel of his car who asked to get out and heard nothing for three seconds", () => {
+  /** He has given up waiting and sits at his wheel; the number of his ask. */
+  function gaveUpGettingOut(): number {
+    hear(packSeats(tableWith([[GUEST_CAR, GUEST_CAR, 0]]), SEATS_NOTICE.none));
+    rig.run(0.2);
+    rig.press("Enter");
+    const asked = rig.engine["net"].lastAct;
+    rig.run(3.2);
+    expectDrives(GUEST_CAR, "control: he has given up");
+    return asked;
+  }
+
+  it("when the host's yes then arrives, then he climbs out and stands on foot, as the host has him", () => {
+    const asked = gaveUpGettingOut();
+    answer([], SEATS_NOTICE.granted, asked);
+    rig.run(CLIMB_S);
+    expect(rig.phase(), "he is out").toBe("onFoot");
+    expect(rig.engine["ragdolls"].walker.active, "his walker is out").toBe(true);
+    expect(rig.engine["seat"].mode, "his seat has no wheel").toBe("follow");
+  });
+
+  it("when the host's no then arrives, then he drives on", () => {
+    const asked = gaveUpGettingOut();
+    answer([[GUEST_CAR, GUEST_CAR, 0]], SEATS_NOTICE.tooFast, asked);
+    rig.run(CLIMB_S);
+    expectDrives(GUEST_CAR, "a moment on");
+  });
+
+  it("when he asks again and the host's yes to the first ask arrives before its yes to the second, then he climbs out once, on the second", () => {
+    const first = gaveUpGettingOut();
+    rig.press("Enter");
+    const second = rig.engine["net"].lastAct;
+    expect(second, "control: he asked again").not.toBe(first);
+    answer([], SEATS_NOTICE.granted, first);
+    rig.run(3 * FRAME);
+    expect(rig.phase(), "the first ask's answer: he still waits").toBe("inCar");
+    answer([], SEATS_NOTICE.granted, second);
+    rig.run(CLIMB_S);
+    expect(rig.phase(), "he is out").toBe("onFoot");
   });
 });
 
@@ -436,7 +522,7 @@ describe("given the real engine as a guest passenger whose walker cannot be star
     ragdolls.startWalker = () => -1;
     try {
       rig.press("Enter");
-      hear(packSeats(tableWith([[3, TAKEN_CAR, 0]]), SEATS_NOTICE.none));
+      answer([[3, TAKEN_CAR, 0]]);
       rig.run(0.5);
     } finally {
       ragdolls.startWalker = start;

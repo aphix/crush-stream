@@ -70,6 +70,7 @@ function fixture(): Fixture {
     gas: () => state.gas,
     now: () => state.now,
     sendAct: (kind) => expect.fail(`a host sends no act (${kind})`),
+    lastAct: () => -1,
   });
   seats.frame(0);
   return { cars, places, taken, state, seats, table: seats.table };
@@ -262,6 +263,7 @@ describe("given players seated in a car", () => {
       gas: () => 0,
       now: () => 0,
       sendAct: (kind, arg, eye) => void sent.push({ kind, arg, x: eye.x }),
+      lastAct: () => sent.length - 1,
     });
     expect(guest.askIn(PARKED_SEDAN), "he waits for the host").toBe(ASK.sent);
     expect(sent.length, "one act").toBe(1);
@@ -539,6 +541,7 @@ describe("given a guest at the wheel of his own car", () => {
       gas: () => 0,
       now: () => 0,
       sendAct: (kind, arg) => void sent.push({ kind, arg }),
+      lastAct: () => sent.length - 1,
     });
     guest.table.sit(1, 1, 0);
     return { guest, sent };

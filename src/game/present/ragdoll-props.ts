@@ -1,7 +1,7 @@
 import { detCos, detSin, hypot2, hypot3 } from "../kernel/physics-core.js";
 import * as THREE from "three";
 import type { Collider, ColliderDesc, RigidBody, World } from "@dimforge/rapier3d-simd";
-import type { Rapier } from "../kernel/rapier.ts";
+import { readLinvel, type Rapier } from "../kernel/rapier.ts";
 import { PREFABS } from "../world/catalog.ts";
 import { PREFAB } from "../world/constants.ts";
 import { activeGround } from "../world/ground.ts";
@@ -107,7 +107,12 @@ const _n = new THREE.Vector3();
 const _v = { x: 0, y: 0, z: 0 };
 const _rot = { x: 0, y: 0, z: 0, w: 1 };
 const Y = new THREE.Vector3(0, 1, 0);
+
+/** Where hands have a prop: its middle, its turn, and how far (0 to 1) it is on its way there from where it was taken. */
+export type HeldPose = { at: THREE.Vector3; turn: THREE.Quaternion; share: number };
+
 const _held = new THREE.Vector3();
+const _lin = new Float64Array(3);
 /** The knockable props whose own shape is an upright cylinder about their middle: a tyre stack, and a wheel lying on its face. */
 const ROUND: ReadonlySet<string> = new Set([PREFAB.tyreStack, PREFAB.monsterWheel, PREFAB.carWheel]);
 
@@ -298,9 +303,9 @@ export class PropBodies {
   private patchZ = new Float64Array(0);
   private refs = new Uint16Array(0);
   private patchOf = new Int16Array(0);
-  /** The prop in somebody's hands (`hold`, -1: none), and its pose (as `cur`) when they closed on it. */
-  private inHand = -1;
-  private readonly liftedFrom = new Float32Array(7);
+  /** Per placement: 1 while it is in somebody's hands (`hold`), and its pose (as `cur`) when they closed on it. */
+  private inHand = new Uint8Array(0);
+  private liftedFrom = new Float32Array(0);
   /** Which standing bodies are in the world (`PropReach`). */
   private readonly gated = new PropReach();
   private gatingOn = false;
@@ -345,6 +350,8 @@ export class PropBodies {
     this.feet = Array.from({ length: n }, () => []);
     this.own = Array.from({ length: n }, () => []);
     this.state = new Uint8Array(n);
+    this.inHand = new Uint8Array(n);
+    this.liftedFrom = new Float32Array(n * 7);
     this.knockable = Uint8Array.from(placed, (p) => (PREFABS[p.prefab].body === "knock" ? 1 : 0));
     this.posts = Uint8Array.from(placed, (p) => (postOf(p.prefab, p.style) === undefined ? 0 : 1));
     this.hitAt = new Float32Array(n).fill(-1);
@@ -384,7 +391,7 @@ export class PropBodies {
 
   /** Every prop back standing on its spot (a new run). */
   clear(): void {
-    this.inHand = -1;
+    this.inHand.fill(0);
     this.laid.clear();
     for (let k = 0; k < this.count; k++) this.stand(this.out[k]!);
     this.count = 0;
@@ -464,23 +471,20 @@ export class PropBodies {
     return true;
   }
 
-  /**
-   * Knockable prop `i` is in somebody's hands, meeting nothing: upright with its middle at `at`, turned `yaw`, `share` (0 to 1) of the way there from where it was taken.
-   * Called and drawn each frame, after the dummies are posed. False while its bodies are not built.
-   */
-  hold(i: number, at: THREE.Vector3, yaw: number, share: number): boolean {
+  /** Knockable prop `i` is in somebody's hands, meeting nothing, as `held` says. Called and drawn each frame, after the dummies are posed. False while its bodies are not built. */
+  hold(i: number, held: HeldPose): boolean {
     if (!this.built || this.knockable[i] !== 1) return false;
     const o = i * 7;
-    if (this.inHand !== i) {
+    const from = this.liftedFrom;
+    if (this.inHand[i] === 0) {
       if (this.state[i] !== OUT) this.knock(i, -1, 0, 0, 0);
-      readPose(this.bodies[i]!, this.liftedFrom, 0);
-      this.inHand = i;
+      readPose(this.bodies[i]!, from, o);
+      this.inHand[i] = 1;
       this.bodies[i]!.setBodyType(this.R!.RigidBodyType.KinematicPositionBased, false);
       this.regroup(i, -1);
     }
-    const from = this.liftedFrom;
-    _held.set(from[0]!, from[1]!, from[2]!).lerp(at, share);
-    _q.set(from[3]!, from[4]!, from[5]!, from[6]!).slerp(_f.setFromAxisAngle(Y, yaw), share);
+    _held.set(from[o]!, from[o + 1]!, from[o + 2]!).lerp(held.at, held.share);
+    _q.set(from[o + 3]!, from[o + 4]!, from[o + 5]!, from[o + 6]!).slerp(held.turn, held.share);
     this.cur[o] = _held.x;
     this.cur[o + 1] = _held.y;
     this.cur[o + 2] = _held.z;
@@ -498,13 +502,20 @@ export class PropBodies {
     return true;
   }
 
-  /** The hands let go of prop `i` at (vx, vy, vz) m/s; it strikes the dummy in pool slot `slot`, whose they were, only once it has been clear of him (`strikeDolls`). */
+  /** The hands let go of prop `i` at (vx, vy, vz) m/s; it strikes the dummy in pool slot `slot` (-1: nobody's), whose they were, only once it has been clear of him (`strikeDolls`). */
   letGo(i: number, slot: number, vx: number, vy: number, vz: number): void {
-    if (this.inHand !== i) return;
-    this.inHand = -1;
+    if (this.inHand[i] !== 1) return;
+    this.inHand[i] = 0;
     this.bodies[i]!.setBodyType(this.R!.RigidBodyType.Dynamic, true);
     this.knock(i, -1, vx, vy, vz);
-    this.met[i] = 1 << slot;
+    this.met[i] = slot < 0 ? 0 : 1 << slot;
+  }
+
+  /** Prop `i`'s middle and turn into `pose` while it lies still off its spot, in nobody's hands; else false. */
+  rests(i: number, pose: Float32Array): boolean {
+    if (this.state[i] !== OUT || this.inHand[i] === 1 || !this.bodies[i]!.isSleeping()) return false;
+    for (let k = 0; k < 7; k++) pose[k] = this.cur[i * 7 + k]!;
+    return true;
   }
 
   /** Half the height (m) of prop `i` as it stands. */
@@ -723,13 +734,19 @@ export class PropBodies {
     return false;
   }
 
-  /** Prop `i`'s middle after the last step into `p`, and its velocity into `v`; false while it is not knocked out. */
-  centre(i: number, p: THREE.Vector3, v: THREE.Vector3): boolean {
+  /** Prop `i`'s middle after the last step into `p`; false while it is not knocked out. */
+  middle(i: number, p: THREE.Vector3): boolean {
     if (this.state[i] !== OUT) return false;
     const o = i * 7;
     p.set(this.cur[o]!, this.cur[o + 1]!, this.cur[o + 2]!);
-    const u = this.bodies[i]!.linvel();
-    v.set(u.x, u.y, u.z);
+    return true;
+  }
+
+  /** As `middle`, and its velocity into `v`. */
+  centre(i: number, p: THREE.Vector3, v: THREE.Vector3): boolean {
+    if (!this.middle(i, p)) return false;
+    readLinvel(this.bodies[i]!, _lin, 0);
+    v.fromArray(_lin);
     return true;
   }
 
@@ -882,7 +899,7 @@ export class PropBodies {
   }
 
   private unbuild(): void {
-    this.inHand = -1;
+    this.inHand.fill(0);
     this.freePatches();
     if (!this.built) return;
     for (let i = 0; i < this.bodies.length; i++) {
@@ -1051,7 +1068,7 @@ export class PropBodies {
   }
 
   private regroup(i: number, car: number): void {
-    const g = i === this.inHand ? NONE : this.groups(car);
+    const g = this.inHand[i] === 1 ? NONE : this.groups(car);
     for (const c of this.own[i]!) c.setCollisionGroups(g);
   }
 

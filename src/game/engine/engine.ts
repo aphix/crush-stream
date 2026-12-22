@@ -43,7 +43,8 @@ import { AudioFeed, FIBREGLASS } from "./engine-audio-feed.ts";
 import { AudioEffects } from "./engine-audio-effects.ts";
 import { FootstepFeed } from "./engine-audio-steps.ts";
 import { coursePlace, DEFAULT_PLACE, hourOfDay, UiCues } from "./engine-audio-cues.ts";
-import { CUP_IN_HAND, Cups } from "../present/hand-items.ts";
+import { betweenPalms, CUP_IN_HAND, Cups, LEFT_PALM, RIGHT_PALM } from "../present/hand-items.ts";
+import type { HeldPose } from "../present/ragdoll-props.ts";
 import { ShotFx } from "../present/shot-fx.ts";
 import { gunModel } from "../present/weapon-models.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
@@ -52,6 +53,8 @@ import { LookRay } from "../ai/civilians/civilian-look.ts";
 import { HandGuns } from "./engine-hand-gun.ts";
 import type { RacePhase } from "../match/types.ts";
 import { COUNTDOWN } from "../match/session.ts";
+import { OpenWorldLoads } from "./openworld-loads.ts";
+import { RemoteCups } from "./engine-remote-cups.ts";
 import { RemoteGuns } from "./engine-remote-guns.ts";
 import { slotOfWeapon } from "./engine-onfoot-arms.ts";
 import type { CarPick, DollPick } from "./engine-openworld.ts";
@@ -76,7 +79,7 @@ import { wearCarLook } from "../present/car-look.ts";
 import { TrafficDress } from "./traffic-dress.ts";
 import { RagdollBodyHost } from "./ragdoll-body-host.ts";
 import { RemoteCables } from "./openworld-cables.ts";
-import type { BodyMotion } from "../net/body-codec.ts";
+import { BODY_POSTURE, CUP_SLOT, type BodyMotion } from "../net/body-codec.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
 import { applyCarFinish, finishForTier } from "../vehicle/car-finish.ts";
 import { NO_CAR_PICK } from "../match/look-data.ts";
@@ -156,6 +159,8 @@ const _ownMotion: BodyMotion = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, heading:
 /** The seat table of every scene but the open world: nobody sits in it. */
 const NOBODY_SEATED = new SeatTable();
 const _hand = new THREE.Vector3();
+/** A load is this far (m) ahead of a player nothing here draws the hands of. */
+const LOAD_AHEAD = 0.45;
 const _gunRest = new THREE.Vector3();
 const _gunAim = new LookRay();
 const _bn = new THREE.Vector3();
@@ -238,9 +243,9 @@ export class CrashEngine extends EngineGarage {
     dropLooks: () => this.dropLooks(),
     courseMenu: () => this.race.courseMenu(),
     crowdLink: () => this.crowdLink(),
-    hearAct: (actor, act) => this.acts.hear(actor, act),
+    hearAct: (actor, act) => (this.loads.hear(actor, act) ? 0 : this.acts.hear(actor, act)),
     seatTable: () => (this.showOpenWorld ? this.desk.table : null),
-    seatsHeard: (notice) => this.desk.heardNotice(notice),
+    seatsHeard: (notice, act) => this.desk.heardAnswer(notice, act),
     drivenCar: () => this.drivenCar(),
     seat: this.seat,
   });
@@ -252,6 +257,8 @@ export class CrashEngine extends EngineGarage {
   private readonly openWorld: OpenWorldDirector;
   /** What every player on foot does at the host, and a guest's way to tell it (`MSG.act`). */
   private readonly acts: OpenWorldActs;
+  /** The bins and boxes players carry. */
+  private readonly loads: OpenWorldLoads;
   /** Who sits where in the open world: the seat table and the functions that get a player in and out of a car (`MSG.seats`). */
   private readonly desk: OpenWorldSeats;
   /** The seated players as drawn (`SeatedDrivers`). */
@@ -305,6 +312,8 @@ export class CrashEngine extends EngineGarage {
   private readonly handGuns = new HandGuns(this.handGun, this.playerShots.muzzles);
   /** The coffee cup in the player's hand, and the ones he dropped. */
   private readonly cups = new Cups();
+  /** The cups in the other players' hands. */
+  private readonly remoteCups = new RemoteCups(this.cups, (car, out) => this.playerCupHand(car, out));
   /** The guns in the other players' hands, and their shots' flashes and tracers. */
   private readonly remoteGuns = new RemoteGuns(
     this.handGun.material,
@@ -432,11 +441,17 @@ export class CrashEngine extends EngineGarage {
       props: () => this.race.props,
       propKnocked: (index) => this.race.propKnocked(index),
       people: () => this.openWorld,
-      takeProp: (index) => this.race.takeProp(index),
+      takeProp: (index) => this.loads.take(index),
+      loadLeft: (index, how, at, yaw, v) => this.loads.left(index, how, at, yaw, v),
+      askLoad: (index) => this.loads.ask(index),
+      givenLoad: () => this.loads.given(),
+      giveBackLoad: () => this.loads.giveBack(),
+      loadTaken: (index) => this.loads.taken(index),
       dropCup: () => {
         if (!this.ownCupHand(_hand)) this.ragdolls.pickMesh.partPoint(WALKER_SLOT, 5, CUP_IN_HAND, _hand);
         this.cups.drop(_hand);
       },
+      sipped: () => this.openWorld.sipMade(),
       cableOut: () => {
         const tether = this.tether.hud();
         return tether !== null && (tether.count > 0 || tether.pending);
@@ -549,6 +564,7 @@ export class CrashEngine extends EngineGarage {
       gas: () => this.seat.intent.gas,
       now: () => performance.now() / 1000,
       sendAct: (kind, arg, eye, dir) => this.net.sendAct(kind, arg, eye, dir),
+      lastAct: () => this.net.lastAct,
     });
     this.acts = new OpenWorldActs(
       {
@@ -568,6 +584,24 @@ export class CrashEngine extends EngineGarage {
       },
       this.openWorld,
     );
+    this.loads = new OpenWorldLoads({
+      ragdolls: this.ragdolls,
+      race: this.race,
+      guest: () => this.net.client,
+      own: () => this.ownCar(),
+      ownCarry: () => this.onFoot.interact.carry.index,
+      actorPlace: (actor, out) => this.actorPlace(actor, out),
+      upright: (car) => {
+        const arms = this.openWorld.playerArms;
+        return arms !== null && arms.armsSeen[car] === 1 && arms.armsPlace[car]!.posture === BODY_POSTURE.stand;
+      },
+      handsOf: (car, out) => this.playerLoadHands(car, out),
+      yawOf: (car) => (car === this.ownCar() ? this.ragdolls.walker.facing : (this.openWorld.playerDoings?.yawOf(car) ?? 0)),
+      slotOf: (car) => (car === this.ownCar() ? WALKER_SLOT : this.openWorld.playerSlot(car)),
+      holdLoad: (slot, held) => this.ragdolls.walkers[slot]?.holdLoad(held),
+      wallBetween: (ax, ay, az, bx, by, bz) => this.openWorld.wallBetween(ax, ay, az, bx, by, bz),
+      sendAct: (kind, arg, eye, dir, name) => this.net.sendAct(kind, arg, eye, dir, name),
+    });
     this.startOpenWorld(buildOpenWorldMap(layOutLots()));
 
     this.resize();
@@ -643,6 +677,12 @@ export class CrashEngine extends EngineGarage {
         return true;
       },
       ownActor: () => this.ownCar(),
+      driverOf: (car) => {
+        const own = this.ownCar();
+        if (car === this.drivenCar()) return own;
+        const driver = this.desk.table.driverOf(car);
+        return driver === own ? -1 : driver;
+      },
       placeCarNear: (actor, x, z, yaw) => {
         const car = this.desk.lastDrivenBy(actor);
         // A car another player drives stays with him, and so does one the released player already sits in.
@@ -685,6 +725,7 @@ export class CrashEngine extends EngineGarage {
       shootProp: (ray, limit, vx, vz) => this.race.shootProp(ray, limit, vx, vz),
       propMet: (ray, limit) => this.race.propMet(ray, limit),
       ownFigure: () => (this.onFoot.footView === "first" ? null : this.onFoot.interact.figure()),
+      seats: () => this.onFoot.interact.seatRows(),
       hookWallHits: (listener) => {
         const recorded = this.race.onWallHit;
         this.race.onWallHit = (i, closing, x, z) => {
@@ -1338,9 +1379,10 @@ export class CrashEngine extends EngineGarage {
 
   /** Once a frame: the gun laid in the player's right hand (part 5, the one the ARM_R / ELBOW_R motors drive) with its barrel at what his aim is on (or on the lay of his last shot while its flash shows), and the tip the tracers start from; hidden with no gun in hand. */
   private poseHandGun(dt: number): void {
-    const arms = this.onFoot.arms;
-    this.openWorld.armsHeld(slotOfWeapon(arms.weapon));
-    const held = this.onFoot.armed() && arms.heldOut() && this.onFoot.interact.figure() === null;
+    const { arms, interact } = this.onFoot;
+    this.openWorld.armsHeld(interact.coffee.held ? CUP_SLOT : slotOfWeapon(arms.weapon));
+    this.openWorld.ownDoes(interact.does(), interact.at);
+    const held = this.onFoot.armed() && arms.heldOut() && interact.figure() === null;
     this.gunPosed = held;
     this.handGuns.model(arms.weapon).visible = held;
     if (!held) return;
@@ -1357,6 +1399,32 @@ export class CrashEngine extends EngineGarage {
     return true;
   }
 
+  /** The same for player `car`, his body's hand or his figure's. */
+  private playerCupHand(car: number, out: THREE.Vector3): boolean {
+    const slot = this.openWorld.playerSlot(car);
+    if (slot < 0 || this.openWorld.playerArms?.figured[car] === 1) return this.openWorld.playerPoint(car, 5, CUP_IN_HAND, out);
+    this.ragdolls.pickMesh.partPoint(slot, 5, CUP_IN_HAND, out);
+    return true;
+  }
+
+  /** Where a load between player `car`'s hands has its middle: his body's hands, his figure's, else ahead of where his record has him; and it is turned as he is. */
+  private playerLoadHands(car: number, { at, turn }: HeldPose): boolean {
+    const arms = this.openWorld.playerArms;
+    if (arms === null || arms.armsSeen[car] === 0) return false;
+    const place = arms.armsPlace[car]!;
+    turn.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, place.heading);
+    const slot = this.openWorld.playerSlot(car);
+    if (slot >= 0) {
+      this.ragdolls.pickMesh.partPoint(slot, 3, LEFT_PALM, _hand);
+      this.ragdolls.pickMesh.partPoint(slot, 5, RIGHT_PALM, _p);
+    } else if (!this.openWorld.playerPoint(car, 3, LEFT_PALM, _hand) || !this.openWorld.playerPoint(car, 5, RIGHT_PALM, _p)) {
+      at.set(place.x + LOAD_AHEAD * detSin(place.heading), place.y, place.z + LOAD_AHEAD * detCos(place.heading));
+      return true;
+    }
+    betweenPalms(_hand, _p, place.heading, at);
+    return true;
+  }
+
   /** Once a frame, after his body and his figure are posed: the cup in his hand, and those that fall. */
   private poseCup(dt: number): void {
     if (!this.showOpenWorld) this.cups.clear();
@@ -1365,6 +1433,7 @@ export class CrashEngine extends EngineGarage {
     const shown = coffee.held && this.onFoot.armed() && this.ownCupHand(_hand);
     this.cups.held.visible = shown;
     if (shown) this.cups.pose(_hand, this.onFoot.interact.figure()?.yaw ?? this.ragdolls.walker.facing, coffee.tilt());
+    this.remoteCups.frame(this.openWorld.playerDoings);
   }
 
   /** A shot is fired at (x, y, z): the gun in the player's hand is laid straight at it (`HandGuns.layOn`) and `out` is its tip, where the shot and its tracer start; false while no gun is in his hand. */
@@ -1597,6 +1666,7 @@ export class CrashEngine extends EngineGarage {
     this.openWorld.frame(wallDt);
     this.poseCup(wallDt);
     this.onFoot.interact.carry.pose(wallDt);
+    if (this.showOpenWorld && !this.highlights.playing) this.loads.frame(wallDt);
     this.tether.frame(wallDt);
     this.remoteGuns.dt = wallDt;
     this.remoteGuns.eyeX = this.camera.position.x;

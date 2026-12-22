@@ -53,6 +53,8 @@ type SeatPorts = {
   now(): number;
   /** A guest's way to the host: `NetPlay.sendAct`. */
   sendAct(kind: number, arg: number, eye: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }): void;
+  /** The number of the act `sendAct` last sent, -1 for none: the host's answer names it. */
+  lastAct(): number;
 };
 
 /**
@@ -69,6 +71,8 @@ export class OpenWorldSeats {
   private readonly known = new Uint8Array(MAX_ACTORS);
   private wasActive = false;
   private noticeHeard: number = SEATS_NOTICE.none;
+  /** A guest's act the host's answer is waited for, by its number (-1: none). */
+  private askedAct = -1;
   private wheelAskedAt = -Infinity;
 
   constructor(ports: SeatPorts) {
@@ -249,23 +253,29 @@ export class OpenWorldSeats {
 
   /** This machine's player asks to get in car `car`: carried out here by the host and solo, sent to the host by a guest. */
   askIn(car: number): number {
-    if (this.ports.guest()) {
-      const body = this.ports.cars()[car];
-      if (body === undefined) return this.refuse(SEATS_NOTICE.noCar);
-      const onFoot = this.ports.place(this.ports.self(), _place);
-      _eye.x = onFoot ? _place.x : body.group.position.x;
-      _eye.y = onFoot ? _place.y : body.group.position.y;
-      _eye.z = onFoot ? _place.z : body.group.position.z;
-      this.ports.sendAct(ACT.getIn, car, _eye, _up);
-      return ASK.sent;
-    }
-    return this.refuse(this.getIn(this.ports.self(), car));
+    if (!this.ports.guest()) return this.refuse(this.getIn(this.ports.self(), car));
+    if (!this.sendIn(car)) return this.refuse(SEATS_NOTICE.noCar);
+    this.askedAct = this.ports.lastAct();
+    return ASK.sent;
+  }
+
+  /** A guest's get-in for car `car` goes to the host; false when there is no such car. */
+  private sendIn(car: number): boolean {
+    const body = this.ports.cars()[car];
+    if (body === undefined) return false;
+    const onFoot = this.ports.place(this.ports.self(), _place);
+    _eye.x = onFoot ? _place.x : body.group.position.x;
+    _eye.y = onFoot ? _place.y : body.group.position.y;
+    _eye.z = onFoot ? _place.z : body.group.position.z;
+    this.ports.sendAct(ACT.getIn, car, _eye, _up);
+    return true;
   }
 
   /** A guest takes back his last `askIn`: a get-out naming no door, which frees the seat the host gave him for it, if any, while he is still on foot (`getOut`). The host reads no eye off it. */
   cancelIn(): void {
     this.ports.place(this.ports.self(), _place);
     this.ports.sendAct(ACT.getOut, exitDoorArg(0), _place, _up);
+    this.askedAct = -1;
   }
 
   /** This machine's player asks to get out of his seat: carried out here by the host and solo. A guest sends the host the door he will climb out by (`exitDoorArg`), and is refused here when his own machine finds no door with room, unless he is still on foot (`getOut`). */
@@ -276,6 +286,7 @@ export class OpenWorldSeats {
       const side = this.myExitSide();
       if (side === 0 && !this.ports.place(this.ports.self(), _place)) return this.refuse(SEATS_NOTICE.doorBlocked);
       this.ports.sendAct(ACT.getOut, exitDoorArg(side), body.group.position, _up);
+      this.askedAct = this.ports.lastAct();
       return ASK.sent;
     }
     return this.refuse(this.getOut(this.ports.self()));
@@ -286,15 +297,17 @@ export class OpenWorldSeats {
     return notice === SEATS_NOTICE.none ? ASK.done : ASK.refused;
   }
 
-  /** The host's notice (`SEATS_NOTICE`) for the last thing this player asked: 0 for none; read once. */
+  /** The answer (`SEATS_NOTICE`) to the last thing this player asked: 0 for none yet; read once. */
   takeNotice(): number {
     const notice = this.noticeHeard;
     this.noticeHeard = SEATS_NOTICE.none;
     return notice;
   }
 
-  /** A guest's host refused what he asked: shown as the on-foot refusal for `notice`. */
-  heardNotice(notice: number): void {
+  /** A guest's host answered his act numbered `act` with `notice`: taken when it is the one he waits for, an older ask's is not. */
+  heardAnswer(notice: number, act: number): void {
+    if (act !== this.askedAct) return;
+    this.askedAct = -1;
     this.noticeHeard = notice;
   }
 
@@ -339,6 +352,8 @@ export class OpenWorldSeats {
     const now = this.ports.now();
     if (now - this.wheelAskedAt < WHEEL_ASK_GAP_S) return;
     this.wheelAskedAt = now;
-    this.askIn(car);
+    // Not `askIn`: a get-out he still waits on keeps its number.
+    if (this.ports.guest()) this.sendIn(car);
+    else this.getIn(this.ports.self(), car);
   }
 }

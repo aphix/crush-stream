@@ -19,7 +19,7 @@ export interface OnFootDesk {
   /** A guest takes back his last ask to get in: whatever seat the host gave him for it is free again. */
   cancelIn(): void;
   askOut(): number;
-  /** Why the host refused the last ask (`SEATS_NOTICE`), 0 for it did not; read once. */
+  /** The host's answer to the last ask (`SEATS_NOTICE`), 0 for none yet; read once. */
   takeNotice(): number;
   /** His reset (R) seats him at the wheel of his car again; the car, -1 for none. */
   respawnMine(): number;
@@ -69,6 +69,8 @@ export class OnFootRide {
   /** The car the step in hand was asked for. */
   car = -1;
   private askedFor = 0;
+  /** He gave up waiting to be let out, and the host may yet let him. */
+  private outLate = false;
   private key = NOT_SET;
 
   constructor(host: RideHost) {
@@ -92,8 +94,9 @@ export class OnFootRide {
       this.passenger = false;
       return "begin";
     }
-    // An answer to an older ask, come after he gave up on it, is not this one's.
+    // The answer to a get-out he gave up on, not read yet, is not this one's.
     desk.takeNotice();
+    this.outLate = false;
     let result: number;
     if (step === "exitStarted") {
       const seat = desk.mySeat();
@@ -113,23 +116,35 @@ export class OnFootRide {
     return "begin";
   }
 
-  /** Once a frame while he waits for the host: the step to begin once the table says what he asked, `refused` when the host says no (or says nothing for `ASK_WAIT_SECONDS`), else `none`. */
+  /** Once a frame: the step to begin once the host has granted what he asked, `refused` when it says no (or says nothing for `ASK_WAIT_SECONDS`), else `none`. */
   settle(wallDt: number): OnFootStep {
     const desk = this.host.desk();
-    if (this.asked === "none" || desk === null) return "none";
+    if (desk === null) return "none";
+    if (this.asked === "none") return this.lateOut(desk);
     const notice = desk.takeNotice();
     this.askedFor += wallDt;
-    if (notice !== SEATS_NOTICE.none || this.askedFor > ASK_WAIT_SECONDS) {
-      // No answer, or a refusal that may be an older ask's: the host may still seat him for this one, so it is taken back (acts reach the host in the order sent).
-      if (this.asked === "enterStarted") desk.cancelIn();
-      this.refusal = REFUSAL_OF[notice] ?? "noCarInReach";
-      this.asked = "none";
-      return "refused";
-    }
-    if (!this.answered(desk)) return "none";
     const step = this.asked;
+    if (notice === SEATS_NOTICE.granted && this.answered(desk)) {
+      this.asked = "none";
+      return step;
+    }
+    if (notice === SEATS_NOTICE.none) {
+      if (this.askedFor <= ASK_WAIT_SECONDS) return "none";
+      // The host may still seat him for it, so it is taken back (acts reach the host in the order sent); let out late, he climbs out then.
+      if (step === "enterStarted") desk.cancelIn();
+      else this.outLate = true;
+    }
+    this.refusal = REFUSAL_OF[notice] ?? "noCarInReach";
     this.asked = "none";
-    return step;
+    return "refused";
+  }
+
+  /** The host's late answer to the get-out he gave up on: once it has let him out his seat is gone, so he climbs out after all. */
+  private lateOut(desk: OnFootDesk): OnFootStep {
+    if (!this.outLate) return "none";
+    const notice = desk.takeNotice();
+    if (notice !== SEATS_NOTICE.none) this.outLate = false;
+    return notice === SEATS_NOTICE.granted && desk.myCar() < 0 ? "exitStarted" : "none";
   }
 
   private answered(desk: OnFootDesk): boolean {
@@ -157,6 +172,7 @@ export class OnFootRide {
   /** The trip is over or begun anew: nothing waits and the seat is read afresh. */
   reset(): void {
     this.asked = "none";
+    this.outLate = false;
     this.passenger = false;
     this.rode = false;
     this.key = NOT_SET;

@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { detCos, detSin } from "../kernel/physics-core.js";
 import { WALKER_SLOT } from "../present/ragdoll-pool.ts";
+import { CUP_SLOT } from "../net/body-codec.ts";
 import { activeGround } from "../world/ground.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
 
@@ -127,6 +128,18 @@ describe("given him on foot with a full cup in his hand", () => {
     expect(highest, "how high the sip takes it (m)").toBeGreaterThan(1.4);
     rig.run(0.5);
     expect(cup.position.y - floor, "back down (m)").toBeCloseTo(held, 1);
+  });
+
+  it("when he presses fire twice within one sip, then his record says he holds a cup and counts one sip", () => {
+    withCup();
+    const players = rig.engine["openWorld"].playerArms!;
+    const before = players["ownShots"];
+    fire();
+    rig.run(2 * FRAME);
+    fire();
+    rig.run(2 * FRAME);
+    expect(players["ownWeapon"], "the slot in his hand").toBe(CUP_SLOT);
+    expect((players["ownShots"] - before) & 31, "sips counted").toBe(1);
   });
 
   it("when he sips on his feet, then the rim comes within 6 cm of his lips", () => {

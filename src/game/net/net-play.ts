@@ -29,10 +29,10 @@ import { readCarPose } from "./car-pose.ts";
 import { packRoster } from "./roster-codec.ts";
 import { packCrowd } from "./crowd-codec.ts";
 import { ActInbox } from "./act-link.ts";
-import { packSeats } from "./seats-codec.ts";
+import { packSeats, SEATS_NOTICE } from "./seats-codec.ts";
 import { SeatsOutbox } from "./seats-link.ts";
 import { PropsOutbox, writeProps } from "./props-link.ts";
-import type { Act } from "./act-codec.ts";
+import { ACT, type Act } from "./act-codec.ts";
 import { OPENWORLD_ID } from "../world/openworld/openworld-course.ts";
 import { ROOM_MAX } from "../../lib/multiplayer/rooms.ts";
 import { fetchRooms, findMatch, matchStage, publicMeta, publicRoomName, WEAK_AI, WEAK_DERBY_FIELD, type MatchDeps } from "./matchmaking.ts";
@@ -109,9 +109,9 @@ export class NetPlay extends NetPlayClient {
   private readonly seatsOut = new SeatsOutbox();
   /** Host: tells when the course's props changed since their last message (`MSG.props`). */
   private readonly propsOut = new PropsOutbox();
-  /** The peer whose act `carriesOutAct` is carrying out: a refused one is answered to it alone. */
+  /** The peer whose act `carriesOutAct` is carrying out: a get-in or get-out is answered to it alone. */
   private actFrom = "";
-  private readonly carriesOutAct = (actor: number, act: Act): void => this.refuseAct(this.actFrom, this.game.hearAct(actor, act));
+  private readonly carriesOutAct = (actor: number, act: Act): void => this.answerAct(this.actFrom, act, this.game.hearAct(actor, act));
   /** Hidden host: the heartbeat timer telling guests it is only paused. */
   private holdTimer: ReturnType<typeof setInterval> | undefined;
   private readonly out = makeSnapshot();
@@ -663,10 +663,11 @@ export class NetPlay extends NetPlayClient {
     this.statBytes += this.w.off;
   }
 
-  /** Host: the act of a guest was refused with `notice` (nonzero): the seat table goes to him alone, with the notice that tells him why. */
-  private refuseAct(peer: string, notice: number): void {
+  /** Host: a guest's get-in or get-out is answered, to him alone: the seat table as it now stands, whether `act` was carried out (`notice` 0) or why not, and its number, so he takes no answer for another's. */
+  private answerAct(peer: string, act: Act, notice: number): void {
     const table = this.game.seatTable();
-    if (notice !== 0 && table !== null) this.transport?.send(packSeats(table, notice), peer, true);
+    if (table === null || (act.kind !== ACT.getIn && act.kind !== ACT.getOut)) return;
+    this.transport?.send(packSeats(table, notice === SEATS_NOTICE.none ? SEATS_NOTICE.granted : notice, act.seq), peer, true);
   }
 
   /** A peer's input older than `INPUT_STALE_MS` (a stalled link, a hidden tab) turns idle: its car coasts instead of holding the last throttle. */

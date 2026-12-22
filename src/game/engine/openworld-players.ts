@@ -2,7 +2,7 @@ import { createCrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import type { CrowdWalkers } from "../ai/civilians/crowd-walkers.ts";
 import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { SPRINT_SPEED } from "../present/walker-locomotion.ts";
-import { addBodyRecord, BODY_FLAG, BODY_KIND, BODY_POSTURE, packArms, PLAYER_FLAG, SHOT_COUNT_MASK, shotsOfArms, weaponOfArms, type BodyFrame, type BodyMotion, type FootRecord } from "../net/body-codec.ts";
+import { addBodyRecord, BODY_FLAG, BODY_KIND, BODY_POSTURE, DID_HARM, DOING, doingOf, packArms, PLAYER_FLAG, SHOT_COUNT_MASK, shotsOfArms, weaponOfArms, type BodyFrame, type BodyMotion, type FootRecord } from "../net/body-codec.ts";
 import { BODIES_SILENT_S, HALF_SEQUENCE } from "../net/net-constants.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import type { SightPlayer } from "../present/openworld-sight.ts";
@@ -21,6 +21,8 @@ const STRUCK_HOLD_S = 1;
 const STAGGER_HOLD_S = 0.3;
 /** A staggered player's record carries the blow's bearing in its activity clock, which nothing else reads on a player: a whole turn is this many seconds of that clock (its byte holds tenths up to 25.4 s: 254 steps a turn). */
 const BEARING_CLOCK_S = 25.4;
+/** People speak of the harm a player did for this long (s) after it. Tuned by feel. */
+const TROUBLE_S = 60;
 /** After he is back in a car his machine tells the host so this many times. */
 const LEFT_CALLS = 3;
 /** Where a look word's epoch counter goes: a new walker's look word is one no other row has, so the art dresses the row again. */
@@ -90,11 +92,23 @@ export class OpenWorldPlayers {
   /** Host: per guest, the arms byte and the far end of his latest shot (m) as his machine last sent them. */
   private readonly footArms = new Uint8Array(MAX_CARS);
   private readonly footFar = new Float32Array(3 * MAX_CARS);
+  /** This machine's own player and, on the host, each guest as his machine last sent it: what he does (`DOING`) and at which seat, animal or place. */
+  private readonly saysDoing = new Uint8Array(MAX_CARS);
+  private readonly saysAt = new Uint16Array(MAX_CARS);
+  /** Authority: per player, the crowd second until which people speak of the harm he did. */
+  private readonly harmUntil = new Float64Array(MAX_CARS).fill(-Infinity);
+  /** Host: per player, the seat he has, or is on his way to (-1: none): the first to say so has it. */
+  private readonly seatOf = new Int32Array(MAX_CARS).fill(-1);
   /** Every machine: per player on foot in the frame last read (`readArms`) but this machine's own, whether he is in it, the weapon slot in his hand, his shot counter, the far end of his latest shot (m) and where he stands at this machine's crowd second. */
   readonly armsSeen = new Uint8Array(MAX_CARS);
   readonly armsWeapon = new Uint8Array(MAX_CARS);
   readonly armsShots = new Uint8Array(MAX_CARS);
   readonly armsFar = new Float32Array(3 * MAX_CARS);
+  /** And what he does (`DOING`), at which seat, animal or place. */
+  readonly doing = new Uint8Array(MAX_CARS);
+  readonly doingAt = new Uint16Array(MAX_CARS);
+  /** 1 for one drawn as a figure in his body's place this frame (`OpenWorldDoings`). */
+  readonly figured = new Uint8Array(MAX_CARS);
   readonly armsPlace: BodyMotion[] = Array.from({ length: MAX_CARS }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, heading: 0, posture: 0 }));
   /** One sight-field player a car: where its walker is drawn. */
   private readonly sights: { group: { position: { x: number; z: number } } }[] = Array.from({ length: MAX_CARS }, () => ({ group: { position: { x: 0, z: 0 } } }));
@@ -110,7 +124,7 @@ export class OpenWorldPlayers {
     this.poses.lying.fill(0);
   }
 
-  /** This machine's own player `car` is drawn this frame as `figure` has him, in place of his walker. */
+  /** Player `car` is drawn this frame as `figure` has him, in place of his walker. */
   standIn(car: number, figure: FigurePose): void {
     const { poses } = this;
     poses.shown[car] = 1;
@@ -133,6 +147,7 @@ export class OpenWorldPlayers {
     if (now - this.heardAt[car]! > BODIES_SILENT_S) this.seq[car] = -1;
     if (this.seq[car]! >= 0 && (((foot.seq - this.seq[car]!) & 0xffff) >= HALF_SEQUENCE || foot.seq === this.seq[car])) return;
     this.seq[car] = foot.seq;
+    this.says(car, foot.left ? DOING.none : foot.doing, foot.target);
     if (foot.left) {
       this.present[car] = 0;
       return;
@@ -177,6 +192,18 @@ export class OpenWorldPlayers {
     }
   }
 
+  /** Player `car` does `doing` at `target`; a seat is his unless another player has it. */
+  says(car: number, doing: number, target: number): void {
+    this.saysDoing[car] = doing;
+    this.saysAt[car] = target;
+    this.seatOf[car] = (doing === DOING.claim || doing === DOING.sit) && this.seatFree(car, target) ? target : -1;
+  }
+
+  private seatFree(car: number, seat: number): boolean {
+    for (let other = 0; other < MAX_CARS; other++) if (other !== car && this.seatOf[other] === seat) return false;
+    return true;
+  }
+
   /** Player `car`'s walker moved by its velocity as far as the host's clock is from his (at most `BODY_EXTRAPOLATE_S` either way) into `_place`. */
   private movedTo(car: number, crowdSeconds: number): void {
     const m = this.motion[car]!;
@@ -212,7 +239,10 @@ export class OpenWorldPlayers {
    */
   step(cars: readonly DeformableCar[], ownCar: number, crowdSeconds: number, now: number, bodies: OpenWorldBodies | null): void {
     for (let car = 0; car < MAX_CARS; car++) {
-      if (this.present[car] === 1 && now - this.heardAt[car]! > BODIES_SILENT_S) this.present[car] = 0;
+      if (this.present[car] === 1 && now - this.heardAt[car]! > BODIES_SILENT_S) {
+        this.present[car] = 0;
+        this.says(car, DOING.none, 0);
+      }
       if (this.present[car] === 0 || car === ownCar) continue;
       const person = personOf(BODY_KIND.player, car, this.capacity);
       if (bodies?.ropedPerson(person) === true) bodies.knockPerson(person, 0, 0, 0);
@@ -246,6 +276,19 @@ export class OpenWorldPlayers {
     this.staggerUntil[car] = crowdSeconds + STAGGER_HOLD_S;
   }
 
+  /** Authority: player `car` ran down, shot or knocked out somebody at crowd second `crowdSeconds`. */
+  harm(car: number, crowdSeconds: number): void {
+    this.harmUntil[car] = crowdSeconds + TROUBLE_S;
+  }
+
+  /** Whether player `car` did harm lately: by this machine's own word at the authority, by his record in `frame` on a guest's (`guest`). */
+  didHarm(car: number, crowdSeconds: number, guest: boolean, frame: BodyFrame | null): boolean {
+    if (!guest) return crowdSeconds < this.harmUntil[car]!;
+    if (frame === null) return false;
+    for (let at = 0; at < frame.count; at++) if (frame.kind[at] === BODY_KIND.player && frame.id[at] === car) return (frame.activity[at]! & DID_HARM) !== 0;
+    return false;
+  }
+
   /** Host: the players on foot written into `out`: first the host's own walker (`own`, null while he is in a car), then each other present player: from the body of his a cable holds (roped), else his record moved to the host's clock, struck while a strike's hold runs, staggered (the blow's bearing in the record's activity clock, his own velocity kept) while a lighter blow's does. */
   writeRecords(out: BodyFrame, ownCar: number, own: BodyMotion | null, crowdSeconds: number, bodies: OpenWorldBodies | null): void {
     if (own !== null) this.copyRecord(out, ownCar, own, own.posture, ownCar);
@@ -268,6 +311,7 @@ export class OpenWorldPlayers {
         _place.vz = this.launch[3 * car + 2]!;
       }
       const at = this.copyRecord(out, car, _place, state, ownCar);
+      if (at >= 0 && crowdSeconds < this.harmUntil[car]!) out.activity[at] = out.activity[at]! | DID_HARM;
       if (at < 0 || (state & BODY_FLAG.struck) !== 0 || crowdSeconds >= this.staggerUntil[car]!) continue;
       out.state[at] = state | PLAYER_FLAG.staggered;
       out.activityClock[at] = (this.staggerBearing[car]! / (2 * Math.PI)) * BEARING_CLOCK_S;
@@ -285,6 +329,12 @@ export class OpenWorldPlayers {
     out.vel[3 * at + 1] = m.vy;
     out.vel[3 * at + 2] = m.vz;
     out.heading[at] = m.heading;
+    const doing = this.saysDoing[car]!;
+    // Who lost a seat to another does nothing, for everybody.
+    if ((doing !== DOING.claim && doing !== DOING.sit) || this.seatOf[car] === this.saysAt[car]) {
+      out.activity[at] = doing;
+      out.target[at] = doing === DOING.none ? 0 : this.saysAt[car]!;
+    }
     const own = car === ownCar;
     out.arms[at] = own ? packArms(this.ownWeapon, this.ownShots) : this.footArms[car]!;
     for (let axis = 0; axis < 3; axis++) out.armsFar[3 * at + axis] = own ? this.ownFar[axis]! : this.footFar[3 * car + axis]!;
@@ -334,6 +384,11 @@ export class OpenWorldPlayers {
     this.ownWeapon = slot;
   }
 
+  /** This machine's player took a sip: his counter steps, as a shot's does. */
+  noteSip(): void {
+    this.ownShots = (this.ownShots + 1) & SHOT_COUNT_MASK;
+  }
+
   /** This machine's player fired: his shot counter steps (it wraps) and the far end of his tracer is (x, y, z). */
   noteShot(x: number, y: number, z: number): void {
     this.ownShots = (this.ownShots + 1) & SHOT_COUNT_MASK;
@@ -353,6 +408,8 @@ export class OpenWorldPlayers {
       this.armsSeen[car] = 1;
       this.armsWeapon[car] = weaponOfArms(frame.arms[at]!);
       this.armsShots[car] = shotsOfArms(frame.arms[at]!);
+      this.doing[car] = doingOf(frame.activity[at]!);
+      this.doingAt[car] = frame.target[at]!;
       for (let axis = 0; axis < 3; axis++) this.armsFar[3 * car + axis] = frame.armsFar[3 * at + axis]!;
     }
   }
@@ -371,8 +428,8 @@ export class OpenWorldPlayers {
     return false;
   }
 
-  /** The walker to send the host: true while he is on foot (`onFoot`; `out` already holds him), and `LEFT_CALLS` more calls with `out.left` once he is back in a car. His arms ride it. */
-  footOut(out: FootRecord, onFoot: boolean, crowdSeconds: number): boolean {
+  /** The walker to send the host as player `ownCar`: true while he is on foot (`onFoot`; `out` already holds him), and `LEFT_CALLS` more calls with `out.left` once he is back in a car. His arms and what he does ride it. */
+  footOut(out: FootRecord, onFoot: boolean, ownCar: number, crowdSeconds: number): boolean {
     if (onFoot) this.leftCalls = LEFT_CALLS;
     else if (this.leftCalls > 0) this.leftCalls--;
     else return false;
@@ -382,6 +439,8 @@ export class OpenWorldPlayers {
     out.farX = this.ownFar[0]!;
     out.farY = this.ownFar[1]!;
     out.farZ = this.ownFar[2]!;
+    out.doing = onFoot && ownCar >= 0 ? this.saysDoing[ownCar]! : DOING.none;
+    out.target = out.doing === DOING.none ? 0 : this.saysAt[ownCar]!;
     return true;
   }
 
