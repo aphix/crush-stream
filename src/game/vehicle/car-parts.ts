@@ -574,7 +574,7 @@ export abstract class CarParts extends CarGlass {
         } else {
           // The car moved over the road: a shell resting on it follows it, and one its drop now reaches comes to rest on it.
           const floor = this.shellFloor(p);
-          if (p.held || (floor !== null && shellReaches(p.region, this.body.geometry, p.posed, p.shellFlutter, floor))) this.bendShell(p, floor);
+          if (p.held || (floor !== null && shellReaches(p.region, this.shellSkin(), p.posed, p.shellFlutter, floor))) this.bendShell(p, floor);
         }
         const a = this.flapAngle(p);
         if (a > 0) flutterShell(p.region, p.object, a);
@@ -1610,9 +1610,14 @@ export abstract class CarParts extends CarGlass {
   /** The skin of a lid or light bar just torn off, as the sim's last bake has it (`DeformableCar`): its loose shape is measured off it. */
   protected skinTorn(_p: DetachPart): void {}
 
+  /** The body's drawn skin as a hinged shell is bent from it: nothing of it sunk under a panel (`DeformableCar`). */
+  protected shellSkin(): THREE.BufferGeometry {
+    return this.body.geometry;
+  }
+
   /** Bend the open shell to its last pose's hinge value and flutter, its drop held off `floor` (`poseShell`; null: free of the road). */
   private bendShell(p: DetachPart, floor: Float64Array | null): void {
-    p.held = poseShell(p.region!, (p.object as THREE.Mesh).geometry, this.body.geometry, p.posed, p.shellFlutter, floor);
+    p.held = poseShell(p.region!, (p.object as THREE.Mesh).geometry, this.shellSkin(), p.posed, p.shellFlutter, floor);
   }
 
   /**
