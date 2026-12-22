@@ -77,7 +77,7 @@ describe("given a civilian sitting down on seats of each height the interiors pu
     }
   });
 
-  it.each(SEAT_TOPS)("when she sits on a %f m seat, then each hand lies on her own thigh above the knee, palm down, and passes under a café table's top", (seat) => {
+  it.each(SEAT_TOPS)("when she sits on a %f m seat, then each hand lies on her own thigh above the knee, palm flat to it, and passes under a café table's top", (seat) => {
     const body = clipAt("sit", 0.5, { surface: seat });
     for (const side of [MINUS_X, PLUS_X]) {
       const from = hip(body, side);
@@ -90,7 +90,8 @@ describe("given a civilian sitting down on seats of each height the interiors pu
       expect(Math.sqrt(tip.y * tip.y + tip.z * tip.z), `fingertip ${side} over the bone (m)`).toBeCloseTo(0.1, 2);
       expect(tip.y, `fingertip ${side} on top of the thigh`).toBeGreaterThan(0);
       const palm = new THREE.Vector3(side === PLUS_X ? -1 : 1, 0, 0).applyQuaternion(body.turns[FOREARM[side]!]!);
-      expect(palm.y, `palm ${side} faces down`).toBeLessThan(-0.7);
+      // Against the thigh's own top, not the floor: from a bar stool the thigh slopes 60 degrees, and a hand flat on it slopes too.
+      expect(-palm.dot(facing(body, THIGH[side]!)), `palm ${side} to the top of the thigh (1: flat on it)`).toBeGreaterThan(0.9);
       const table = clipAt("sit", 0.5, { surface: 0.47 });
       const arm = [elbow(table, side), handTip(table, side)] as const;
       const atEdge = arm[0].lerp(arm[1], (TABLE.edge - arm[0].z) / (arm[1].z - arm[0].z)).y;

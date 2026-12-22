@@ -29,7 +29,8 @@ describe("given a cup he lets go of", () => {
     const { at, upright } = cupAt(cups, 0);
     expect(at.y - ground, "its middle over the ground: its rim's radius (m)").toBeCloseTo(0.042, 3);
     expect(Math.abs(upright), "how upright").toBeLessThan(0.01);
-    expect([at.x, at.z], "under his hand").toEqual([HAND.x, HAND.z]);
+    expect(at.x, "under his hand (x)").toBe(HAND.x);
+    expect(at.z, "under his hand (z)").toBe(HAND.z);
   });
 
   it("when he drops ten, then the last eight lie about, and leaving the scene clears them", () => {

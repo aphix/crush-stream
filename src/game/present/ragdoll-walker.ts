@@ -10,7 +10,6 @@ import { Gait, GAIT } from "./walker-gait.ts";
 import { FootLocks } from "./walker-feet.ts";
 import { WalkFloor } from "./walker-floor.ts";
 import { Locomotion, WALK_SPEED } from "./walker-locomotion.ts";
-import { SIP } from "./civilian-anim-rig.ts";
 import { ANG, FORCE_BASED, GETUP_GIMBAL, HIP_BACK, HIP_FORWARD, HIP_L, HIP_R, HOLD, LIN, MOTOR_FLOOR, MOTORS, ROLL_IN, ROLL_OUT, STAND_GIMBAL } from "./walker-motors.ts";
 import { leanedQuaternion, nlerp, pitchedQuaternion, spinBetween, uprightness } from "./walker-math.ts";
 
@@ -43,10 +42,11 @@ const HELD_ELBOW = -0.1;
 /** A cup held level ahead of him (rad): the same arm's targets. Tuned by eye. */
 const CUP_ARM = -0.25;
 const CUP_ELBOW = -1.4;
-/** Its rim at his lips: `SIP` (`civilian-anim-rig.ts`) as this body's shoulder is driven, by twice the arcsine of each part of its turn. */
-const SIP_ARM = -0.8;
-const SIP_TURN = -0.638;
-const SIP_ROLL = 0.107;
+/** Its rim at his lips: `SIP` (`civilian-anim-rig.ts`) as this body's joints are driven, by twice the arcsine of each part of their turn, and aimed past it by the arm's own weight on its motors and by what they are still behind when a sip ends. */
+const SIP_ARM = -0.93;
+const SIP_TURN = -0.73;
+const SIP_ROLL = 0.11;
+const SIP_ELBOW = -2.18;
 /** A bin or news box gripped before his chest in both hands (rad): both arms' targets, spread by as much as takes the palms to its sides. Tuned by eye. */
 const LOAD_ARM = -0.5;
 const LOAD_ELBOW = -1;
@@ -463,7 +463,7 @@ export class Walker {
     } else {
       const raised = Math.max(0, this.cup - 1);
       targets[GAIT.ARM_R] = CUP_ARM + raised * (SIP_ARM - CUP_ARM);
-      targets[GAIT.ELBOW_R] = CUP_ELBOW + raised * (SIP.elbow - CUP_ELBOW);
+      targets[GAIT.ELBOW_R] = CUP_ELBOW + raised * (SIP_ELBOW - CUP_ELBOW);
       targets[GAIT.ARM_TURN_R] = raised * SIP_TURN;
       targets[GAIT.ARM_ROLL_R] = raised * SIP_ROLL;
     }

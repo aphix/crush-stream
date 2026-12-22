@@ -52,9 +52,9 @@ function standByBin(): number {
   throw new Error("no bin was offered");
 }
 
-/** A litter bin still on its spot comes into his hands: its placement. */
-function takeBin(): number {
-  const index = rig.engine["onFoot"]["host"].props().findIndex(({ prefab }, at) => prefab === PREFAB.litterBin && !rig.engine["race"].propKnocked(at));
+/** A `load` still on its spot comes into his hands: its placement. */
+function takeLoad(load: PrefabId): number {
+  const index = rig.engine["onFoot"]["host"].props().findIndex(({ prefab }, at) => prefab === load && !rig.engine["race"].propKnocked(at));
   interact().carry.take(index);
   rig.run(LIFT_S);
   expect(interact().carry.index, "in his hands").toBe(index);
@@ -79,14 +79,14 @@ function standBefore(prefab: PrefabId, sides: readonly number[]): { x: number; z
   throw new Error(`nowhere to stand before a ${prefab}`);
 }
 
-/** He stands on the road by his car, its nose's way before him, with a bin in his hands. */
-function carrying(): number {
+/** He stands on the road by his car, its nose's way before him, with a `load` in his hands. */
+function carrying(load: PrefabId = PREFAB.litterBin): number {
   const car = rig.cars()[0]!.group;
   const ahead = car.getWorldDirection(new THREE.Vector3());
   const yaw = Math.atan2(ahead.x, ahead.z);
   rig.getOut();
   rig.standAt(car.position.x + 5 * detSin(yaw), car.position.z + 5 * detCos(yaw), yaw);
-  return takeBin();
+  return takeLoad(load);
 }
 
 /** Where prop `index`'s middle is: ahead of him and to his side (m), and over the ground there. */
@@ -147,7 +147,9 @@ describe("given him on foot before a litter bin", () => {
   it("when what he can lift is listed, then it is bins and news boxes only", () => {
     const placed = rig.engine["onFoot"]["host"].props();
     const kinds = new Set(interact().carry.liftable().map((index) => placed[index]!.prefab));
-    expect([...kinds].sort()).toEqual([PREFAB.litterBin, PREFAB.newsBox].sort());
+    expect(kinds.has(PREFAB.litterBin), "litter bins").toBe(true);
+    expect(kinds.has(PREFAB.newsBox), "news boxes").toBe(true);
+    expect(kinds.size, "kinds of thing in all").toBe(2);
   });
 });
 
@@ -187,8 +189,8 @@ describe("given him on foot with a litter bin in his hands", () => {
     expect(rig.walker().state, "him").toBe("stand");
   });
 
-  it("when he throws it at a man standing 2.5 m ahead, then the man goes down", () => {
-    carrying();
+  it.each([PREFAB.litterBin, PREFAB.newsBox])("when he throws a %s at a man standing 2.5 m ahead, then the man goes down and he keeps his feet", (load) => {
+    carrying(load);
     const me = rig.torso();
     const { facing } = rig.walker();
     const x = me.x + 2.5 * detSin(facing);
@@ -204,6 +206,7 @@ describe("given him on foot with a litter bin in his hands", () => {
       down ||= ragdolls.walkers[slot]!.state !== "stand";
     }
     expect(down, "the man went down").toBe(true);
+    expect(rig.walker().state, "him").toBe("stand");
   });
 
   it("when a car knocks him down, then it falls out of his hands to the ground", () => {
@@ -223,7 +226,7 @@ describe("given him on foot with a litter bin in his hands", () => {
   ]) {
     it(`when he presses E before ${what}, then it falls between them and is never put inside it`, () => {
       const { x, z, yaw } = standBefore(prefab, sides);
-      const index = takeBin();
+      const index = takeLoad(PREFAB.litterBin);
       const at = new THREE.Vector3();
       let nearest = Infinity;
       rig.press("KeyE");
@@ -243,7 +246,7 @@ describe("given him on foot with a litter bin in his hands", () => {
     const door = doorSpot(car, new THREE.Vector3());
     const inward = new THREE.Vector3(-DRIVER_SIDE, 0, 0).applyQuaternion(car.group.quaternion);
     rig.standAt(door.x, door.z, Math.atan2(inward.x, inward.z));
-    const index = takeBin();
+    const index = takeLoad(PREFAB.litterBin);
     const at = new THREE.Vector3();
     let nearest = Infinity;
     rig.press("Enter");

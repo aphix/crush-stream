@@ -110,7 +110,6 @@ export class OnFootSteer {
   /** The speed (m/s) a push of `reach` (0 to 1) asks for: Boost sprints, the walk control holds a walk, else the push walks from a creep up to a run along the reader's curve. */
   private pace(intent: WalkIntent, reach: number): number {
     const run = CREEP_SPEED + (RUN_SPEED - CREEP_SPEED) * Math.min(1, reach);
-    if (this.laden) return Math.min(WALK_SPEED, run);
     if (intent.sprint) return SPRINT_SPEED;
     if (intent.walk) return WALK_SPEED;
     return run;
@@ -159,7 +158,8 @@ export class OnFootSteer {
     const x = ahead * this.smoothAhead - side * this.smoothSide;
     const z = side * this.smoothAhead + ahead * this.smoothSide;
     walker.heading = detAtan2(x, z);
-    walker.command = this.pace(intent, reach);
+    const pace = this.pace(intent, reach);
+    walker.command = this.laden ? Math.min(WALK_SPEED, pace) : pace;
     walker.ask();
   }
 }

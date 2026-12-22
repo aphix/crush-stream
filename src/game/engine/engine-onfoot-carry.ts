@@ -8,10 +8,10 @@ import type { PrefabId } from "../world/catalog.ts";
 import { PREFAB } from "../world/constants.ts";
 import type { Placed } from "../world/placements.ts";
 
-/** What two hands can lift: what the prompt calls it, and how fast (m/s) it leaves a throw, the lighter the faster. A bench and a bike rack are too much for one man. Tuned by feel. */
+/** What two hands can lift: what the prompt calls it, and how fast (m/s) it leaves a throw, the lighter the faster, each a third or more past what its mass takes to knock a standing man down (`knocksDown`). A bench and a bike rack are too much for one man. Tuned by feel. */
 const LOADS = new Map<PrefabId, { text: string; speed: number }>([
-  [PREFAB.litterBin, { text: "Pick up the bin", speed: 6 }],
-  [PREFAB.newsBox, { text: "Pick up the news box", speed: 4.5 }],
+  [PREFAB.litterBin, { text: "Pick up the bin", speed: 8 }],
+  [PREFAB.newsBox, { text: "Pick up the news box", speed: 5.5 }],
 ]);
 /** Thrown, it also goes up this fast (m/s). Tuned by feel. */
 const THROW_UP = 2;
