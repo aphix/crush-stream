@@ -170,6 +170,14 @@ export function carRow(out: Float64Array, o: number, car: DeformableCar, nx: num
   out[o + BODY_VZ] = driving ? drivingZ / drivingMass + w * (drivingPX / lever - cx) : meanZ;
   out[o + BODY_W] = w;
   out[o + BODY_HARD] = 1;
+  // A lifted body's centre stands its lift up its own axis over its masses' (`liftOffset`), off it in plan once it leans; a wreck's speed there is the masses' with the yaw spin's share.
+  const lift = car.deform.liftOffset;
+  if (lift.x === 0 && lift.z === 0) return;
+  out[o + BODY_X] = cx + lift.x;
+  out[o + BODY_Z] = cz + lift.z;
+  if (!live) return;
+  out[o + BODY_VX] = out[o + BODY_VX]! + w * lift.z;
+  out[o + BODY_VZ] = out[o + BODY_VZ]! - w * lift.x;
 }
 
 /**

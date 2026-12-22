@@ -124,7 +124,7 @@ const _tilt = new Float64Array(4);
  * wreck, its masses as a face meets them (the body is baked a slice behind them). A car that leans (`leans`) has the drawn body for its plan box,
  * as the strike reads it: the untilted box stands past a nose-up car (a monster climbing 20 degrees: 0.66 m), and a whole car in a wall by that
  * box alone bounced off it uncrashed (`wallBounce`, `WALL_HOLD`). Also `_span.mx`/`mz`, the centre of mass: a wreck's masses'
- * centroid, else the point `centreY` up the car's own axis, which is off the origin in plan once the car leans.
+ * centroid with its lift (`liftOffset`), else the point `centreY` up the car's own axis, which is off the origin in plan once the car leans.
  */
 function footprint(car: DeformableCar): void {
   _plan.set(leans(car) ? _tilt : car.cage.fields.planBox);
@@ -161,8 +161,8 @@ function footprint(car: DeformableCar): void {
     }
   }
   if (mass > 1e-8) {
-    _span.mx = cx / mass;
-    _span.mz = cz / mass;
+    _span.mx = cx / mass + d.liftOffset.x;
+    _span.mz = cz / mass + d.liftOffset.z;
     return;
   }
   // An intact car's centre of mass stands `centreY` up its own axis from the origin on the ground under it: off the origin in plan once it leans.

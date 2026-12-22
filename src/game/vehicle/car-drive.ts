@@ -468,7 +468,7 @@ export function applyDrive(car: DeformableCar, input: DriveInput, dt: number, to
     turnAt[0] = _freezeAt.x;
     turnAt[1] = _freezeAt.z;
     turned = true;
-  } else turned = driveMasses(car.deform.masses, _turn);
+  } else turned = driveMasses(car.deform.masses, _turn, car.deform.liftOffset);
   if (turned) {
     const g = car.group;
     const px = g.position.x - turnAt[0]!;
@@ -491,12 +491,12 @@ type DriveMass = {
 };
 
 /**
- * Rigid yaw (cos `turn[0]`, sin `turn[1]`) of every dynamic mass about their centre of mass (left in `turnAt`: x, z), its positions and
+ * Rigid yaw (cos `turn[0]`, sin `turn[1]`) of every dynamic mass about the body's centre of mass, `lift` off their own (left in `turnAt`: x, z), its positions and
  * its velocities relative to the mean alike (the body's internal motion, spin included, turns with it: turning positions alone left the
  * velocities behind, and a steered spinning wreck lost or gained angular momentum with no torque), plus a shared Δv (`turn[2]`, `turn[3]`).
  * Returns false when there is no mass to turn.
  */
-function driveMasses(masses: readonly DriveMass[], turn: Float64Array): boolean {
+function driveMasses(masses: readonly DriveMass[], turn: Float64Array, lift: { readonly x: number; readonly z: number }): boolean {
   const c = turn[0]!;
   const s = turn[1]!;
   const ax = turn[2]!;
@@ -516,8 +516,8 @@ function driveMasses(masses: readonly DriveMass[], turn: Float64Array): boolean 
     m += n.mass;
   }
   if (m <= 1e-8) return false;
-  cx /= m;
-  cz /= m;
+  cx = cx / m + lift.x;
+  cz = cz / m + lift.z;
   turnAt[0] = cx;
   turnAt[1] = cz;
   vx /= m;
