@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { launch, makeCar } from "./crash-scenarios.test-util.ts";
-import { faceDepth, faceExit, makeBox } from "./external-contact.ts";
+import { faceDepth, faceExit } from "./body-face.ts";
+import { makeBox } from "./external-contact.ts";
 import { physicsSlice } from "./sat.ts";
 import { zipBound } from "./zip-bound.test-util.ts";
 import { stepWorld } from "../engine/world-step.ts";
