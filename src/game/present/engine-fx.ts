@@ -19,9 +19,12 @@ const FX_GROUND_MU = 0.6;
 /** FX particles rest no lower than this (m) above what they land on. */
 const FX_FLOOR = 0.04;
 
+/** How far (m) the bit `landBit` last landed stands over what is under it, Infinity over nothing. A typed slot, so no double is boxed to hand it on. */
+const _over = new Float64Array(1);
+
 /** An FX bit of radius `r` meets the world (`landOn`: the ground, the scene's prisms and the cars' tops, no car's own: -1). */
 function landBit(pos: THREE.Vector3, vel: THREE.Vector3, r: number, dt: number): void {
-  landOn(pos, vel, Math.max(r, FX_FLOOR), FX_GROUND_MU, dt, -1);
+  _over[0] = landOn(pos, vel, Math.max(r, FX_FLOOR), FX_GROUND_MU, dt, -1);
 }
 
 /** `lift` m over the ground under `at`: the lowest an effect thrown there is born; -Infinity past the disc's rim, where there is no ground. */
@@ -306,7 +309,7 @@ class DotPoints {
     this.step(dt);
   }
 
-  /** A subclass's per-dot row (`hooked`): called with the ring slot `i` of a surviving dot and the packed row `live` it was just written to. */
+  /** A subclass's per-dot row (`hooked`): called with the ring slot `i` of a surviving dot and the packed row `live` it was just written to, right after that dot's own `landBit` (`_over` is its). */
   protected packExtra(_i: number, _live: number): void {}
 
   /**
@@ -426,8 +429,8 @@ export class SparkSystem extends DotPoints {
     p[o + 2] = z;
     p[o + 3] = x - this.vx[i]! * STREAK_S;
     const tail = y - this.vy[i]! * STREAK_S;
-    // Only a rising spark's tail hangs under it, where the ground may be.
-    p[o + 4] = tail < y ? Math.max(activeGround().heightAt(x, z, y) + 0.02, tail) : tail;
+    // Only a rising spark's tail hangs under it, where what it flies over may be.
+    p[o + 4] = tail < y ? Math.max(y - _over[0]! + 0.02, tail) : tail;
     p[o + 5] = z - this.vz[i]! * STREAK_S;
     const hot = Math.min(1, this.life[i]! * 4) * 3.2;
     c[o] = hot;
@@ -604,9 +607,9 @@ export class TireSmokeSystem {
     this.mesh.count = 0;
   }
 
-  /** Tyre smoke: thin, low-rising, short-lived wisps; `tint` colours it (dust on dirt, turf on grass), white when omitted. */
+  /** Tyre smoke: thin, low-rising, short-lived wisps, born at `origin` (over the road the wheel stands on already); `tint` colours it (dust on dirt, turf on grass), white when omitted. */
   emitAt(origin: THREE.Vector3, inherit: THREE.Vector3, count: number, tint?: THREE.Color): void {
-    this.spawn(origin, inherit, count, 0.7, 1.13, 0.3, tint, 0.08, 0.73);
+    this.spawn(origin, inherit, count, 0.7, 1.13, 0.3, tint, -Infinity, 0.73);
   }
 
   plume(origin: THREE.Vector3, inherit: THREE.Vector3, count: number): void {
@@ -634,7 +637,7 @@ export class TireSmokeSystem {
     }
   }
 
-  /** `count` puffs at `origin`, none born lower than `floor` m over the ground there (`bornFloor`). */
+  /** `count` puffs at `origin`, none born lower than `floor` m over the ground there (`bornFloor`); -Infinity: no floor, and no ground is read. */
   private spawn(
     origin: THREE.Vector3,
     inherit: THREE.Vector3,
@@ -647,7 +650,7 @@ export class TireSmokeSystem {
     lifeSpread = 1.1,
   ): void {
     const n = Math.min(this.n, Math.max(0, Math.floor(count)));
-    const low = Math.max(bornFloor(origin, floor), origin.y);
+    const low = floor === -Infinity ? origin.y : Math.max(bornFloor(origin, floor), origin.y);
     for (let i = 0; i < n; i++) {
       const k = this.cursor;
       this.cursor = (this.cursor + 1) % this.n;

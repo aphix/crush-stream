@@ -6,7 +6,7 @@ import { sparkLives } from "./fountain-sparks.test-util.ts";
 import { FountainSystem, JET_FADE_S, REBASE_S } from "./fountain-system.ts";
 import { drawQueued } from "./fx-uploads.test-util.ts";
 import { must } from "../kernel/must.test-util.ts";
-import { Ground, setGround } from "../world/ground.ts";
+import { Ground, setGround, STEP_UP } from "../world/ground.ts";
 
 /** A point sprite never draws under one pixel however far it is, so the dot pools must hand the GPU only their live dots; every crash FX pool uploads only those. */
 
@@ -366,6 +366,31 @@ describe("given effects thrown right at the road's surface", () => {
       sparks["vy"][0] = 5;
       sparks.update(1e-3);
       expect(sparks["streakPos"][4], "the tail's height (m)").toBeCloseTo(height + 0.02, 5);
+    });
+  }
+});
+
+const DECK_M = 6;
+class RoadUnderDeck extends Ground {
+  constructor() {
+    super();
+    this.addPlane(0, -1e4, 1e4, -1e4, 1e4, Infinity);
+    this.addPlane(DECK_M, -1e4, 1e4, -1e4, 1e4, STEP_UP);
+  }
+}
+
+describe("given a road with a bridge deck 6 m over it", () => {
+  afterEach(() => setGround(null));
+  const layers = [
+    { it: "when smoke is thrown on the road under the deck, then it is born 0.08 m over the road", y: 0 },
+    { it: "when smoke is thrown on the deck, then it is born 0.08 m over the deck", y: DECK_M },
+  ] as const;
+  for (const layer of layers) {
+    it(layer.it, () => {
+      setGround(new RoadUnderDeck());
+      const smoke = new TireSmokeSystem(new THREE.Scene());
+      smoke.plume(new THREE.Vector3(0, layer.y, 0), STILL, PUFFS);
+      expectBorn(liveSlots(smoke["life"]).map((slot) => smoke["py"][slot]!), layer.y + 0.08, layer.y + 0.08, "puffs");
     });
   }
 });
