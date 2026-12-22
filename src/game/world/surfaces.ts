@@ -2128,7 +2128,7 @@ function endsNear(s: Surface, i: number, q: Float64Array, skip: number): boolean
     const len = P[o + D_LEN]!;
     const along = (dx * P[o + D_EX]! + dz * P[o + D_EZ]!) / len;
     const lat = (dx * P[o + D_EZ]! - dz * P[o + D_EX]!) / len;
-    const side = P[o + D_HALF]! + (lat > 0 ? P[o + D_RUNR]! : P[o + D_RUNL]!);
+    const side = P[o + D_HALF]! + (lat > 0 ? P[o + D_RUNL]! : P[o + D_RUNR]!);
     return along < r || along > len - r || Math.abs(Math.abs(lat) - side) < r;
   }
   const rad2 = P[o + P_RAD2]!;
