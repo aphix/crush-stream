@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { AMBULANCE_DELAY_SECONDS } from "./civilian-crowd-constants.ts";
-import { EVENT_KIND, EVENT_TRIPLE, SPECIES } from "./civilian-constants.ts";
+import { EVENT_KIND, EVENT_TRIPLE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { buildFixtureMap, placeNamed } from "./civilian-graph.test-util.ts";
 import { carAtWalker, FRAME_SECONDS, newCrowd, shownResident } from "./civilian-crowd.test-util.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
 import { chestMet, lookAtOf, LookRay } from "./civilian-look.ts";
 import { residentNameText } from "./civilian-mood.ts";
+import { ANIMAL_SHAPES } from "../../present/animal-figure.ts";
 import { DOOR, type Frontage, STOOP } from "../../world/openworld/openworld-facade-solids.ts";
 import { Stoops } from "../../world/openworld/openworld-stoops.ts";
 
@@ -92,6 +93,45 @@ describe("given a host crowd with the bodega's dog", () => {
     expect(met(ray(0)), "a bullet, level through its body").toBe(dog);
     expect(lookAtOf(crowd.state, crowd.poses, 0, ray(OVER_IT))?.title ?? "", "the panel, 1.1 m above it").not.toContain(name);
     expect(met(ray(OVER_IT)), "a bullet, 1.1 m above it").not.toBe(dog);
+  });
+});
+
+describe("given every cat and dog of the city resting at the bodega's door", () => {
+  /** Spots along each body are this far (m) apart. */
+  const ALONG = 0.05;
+
+  it("when the crowd steps, then no two of them touch: each lies clear of the others from its rump to its head", () => {
+    const crowd = newCrowd(map);
+    const { ints } = crowd.state;
+    const bodega = placeNamed(map, PLACE_NAMES.bodega);
+    const animals: number[] = [];
+    for (let resident = 0; resident < crowd.poses.count; resident++) {
+      const row = resident * RESIDENT_INT_STRIDE;
+      if (ints[row + RESIDENT_INT.alive] === 0 || ints[row + RESIDENT_INT.species] === SPECIES.person) continue;
+      animals.push(resident);
+      ints[row + RESIDENT_INT.place] = bodega;
+      ints[row + RESIDENT_INT.pathCount] = 0;
+    }
+    crowd.step(1, [], true);
+    const { x, z, yaw, look, shown, speed } = crowd.poses;
+    expect(animals.length, "cats and dogs").toBeGreaterThan(5);
+    expect(animals.filter((animal) => shown[animal] === 0 || speed[animal] !== 0), "control: all at rest and drawn").toHaveLength(0);
+    const shapeOf = (animal: number) => ANIMAL_SHAPES[look[animal]! >>> 30]!;
+    const bodyOf = (animal: number): [number, number][] => {
+      const half = shapeOf(animal).bodyLength / 2;
+      const spots: [number, number][] = [];
+      for (let along = -half; along <= half + 2 * shapeOf(animal).headHalf; along += ALONG) spots.push([x[animal]! + along * Math.sin(yaw[animal]!), z[animal]! + along * Math.cos(yaw[animal]!)]);
+      return spots;
+    };
+    const touching: string[] = [];
+    for (const [at, first] of animals.entries()) {
+      for (const second of animals.slice(at + 1)) {
+        let gap = Infinity;
+        for (const [ax, az] of bodyOf(first)) for (const [bx, bz] of bodyOf(second)) gap = Math.min(gap, Math.hypot(ax - bx, az - bz));
+        if (gap < shapeOf(first).bodyHalfWidth + shapeOf(second).bodyHalfWidth) touching.push(`${first} and ${second}, ${gap.toFixed(2)} m between their spines`);
+      }
+    }
+    expect(touching.join("; "), "animals lying in each other").toBe("");
   });
 });
 

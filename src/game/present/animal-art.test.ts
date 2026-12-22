@@ -456,7 +456,8 @@ describe("given a cat and a dog lying at rest that somebody pets", () => {
       expect(poseOf(art, species).lie, `species ${species}, control: lying`).toBeGreaterThan(0.99);
       art.petted(0, 3, HAND.x, HAND.z, true);
       frames(art, poses, Math.round(0.5 / FRAME_SECONDS));
-      expect(poseOf(art, species).sit, `species ${species}: sitting half a second on`).toBeGreaterThan(0.6);
+      expect(poseOf(art, species).sit, `species ${species}: sitting half a second on`).toBeGreaterThan(0.85);
+      expect(poseOf(art, species).lie, `species ${species}: and no longer lying`).toBeLessThan(0.15);
       const tail = tailOver(art, poses, species, Math.round(1.2 / FRAME_SECONDS));
       expect(tail.most, `species ${species}: the tail to one side (rad)`).toBeGreaterThan(0.2);
       expect(tail.least, `species ${species}: and to the other`).toBeLessThan(-0.2);

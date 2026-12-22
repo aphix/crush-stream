@@ -95,7 +95,7 @@ subject is the bearing from the victim's brain spot to the player who shoved (`W
 
 **Cats and dogs** (`animal-spot.ts`, `present/animal-art.ts`, `present/animal-figure.ts`). They live in the brain (they decide, walk
 and keep a life log) and the crowd shows them: on a leg at the leg's spot, as a person walks; at rest (dwelling) at their place, out on
-the pavement `REST_OUT` in front of its door, a place's animals `REST_SPREAD` apart (`placeAnimal`, pure in the rows and the time, so
+the pavement `REST_OUT` in front of its door, each in the spot of its own number, `REST_SPREAD` apart, so the whole cast at one door lies clear of each other (`placeAnimal`, pure in the rows and the time, so
 every peer places them alike; `activityClock` is how long they have rested). They are bodies the separation keeps apart (a resting
 one fixed), cars stop for them, and the look-at names them ("Biscuit, an orange cat ..."; the look panel and a bullet meet one at
 `ANIMAL_CHEST_HEIGHT`, not a person's chest). They open no door and turn no head (the gaze skips them as lookers), but people glance at one passing, at its body. They are never bumped, pushed, punched,

@@ -5,13 +5,18 @@ import { LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import { residentFirstName } from "../ai/civilians/civilian-mood.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
+import type { AnimalArt } from "../present/animal-art.ts";
 import { STIMULUS } from "../present/civilian-gaze.ts";
 import { activeGround } from "../world/ground.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
 
 const LINK = "#scene=openworld&seed=beef";
-/** Seconds the crowd needs to have people out and the traffic its first cars. */
+/** Noon, when the pavements are busiest, and the seconds the crowd then needs to have people out and the traffic its first cars. */
+const HOUR = 12;
 const SETTLE_S = 3;
+/** Seconds the street is given, a try at a time, to bring somebody he can speak to. */
+const TRIES = 5;
+const TRY_S = 2;
 /** How far (m) ahead of somebody he is put, facing her: she may walk up to a metre nearer before he presses. */
 const AHEAD_M = 1.6;
 
@@ -33,13 +38,24 @@ function peopleOut(): number[] {
   return out;
 }
 
+/** What the prompt offers this instant, not at the last look a fifth of a second ago: its word and the row in the crowd. */
+function offered(): { verb: string | undefined; index: number } {
+  const { interact } = rig.engine["onFoot"];
+  interact["look"]();
+  return { verb: hud().act?.verb, index: interact["index"] };
+}
+
 /** He stands in somebody's way, facing her, and is offered to talk to her: her row in the crowd. */
 function standBySomebody(): number {
   const { poses } = city();
-  for (const civilian of peopleOut()) {
-    const yaw = poses.yaw[civilian]!;
-    rig.standAt(poses.x[civilian]! + AHEAD_M * detSin(yaw), poses.z[civilian]! + AHEAD_M * detCos(yaw), yaw + Math.PI);
-    if (hud().act?.verb === "Talk") return rig.engine["onFoot"].interact["index"];
+  for (let tried = 0; tried < TRIES; tried++) {
+    for (const civilian of peopleOut()) {
+      const yaw = poses.yaw[civilian]!;
+      rig.standAt(poses.x[civilian]! + AHEAD_M * detSin(yaw), poses.z[civilian]! + AHEAD_M * detCos(yaw), yaw + Math.PI);
+      const now = offered();
+      if (now.verb === "Talk") return now.index;
+    }
+    rig.run(TRY_S);
   }
   throw new Error("nobody in the street could be spoken to");
 }
@@ -51,26 +67,33 @@ function standByAnimal(): number {
     if (poses.shown[civilian] === 0 || poses.look[civilian]! >>> LOOK.speciesShift === SPECIES.person || poses.speed[civilian] !== 0) continue;
     const yaw = poses.yaw[civilian]!;
     rig.standAt(poses.x[civilian]! + detSin(yaw), poses.z[civilian]! + detCos(yaw), yaw + Math.PI);
-    if (hud().act?.verb === "Pet") return civilian;
+    const now = offered();
+    if (now.verb === "Pet" && now.index === civilian) return civilian;
   }
   throw new Error("no cat or dog at rest could be petted");
 }
 
-/** His car, him at its wheel, is driven at people until it runs one down. */
+/** His car, him at its wheel, is driven at people until it runs one down, and stands where it began again. */
 function runSomebodyDown(): void {
   const { poses } = city();
   const car = rig.cars()[0]!;
+  const { x, z } = car.group.position;
   for (const civilian of peopleOut()) {
     const yaw = poses.yaw[civilian]!;
     car.spawnFacing(poses.x[civilian]! - 4 * detSin(yaw), poses.z[civilian]! - 4 * detCos(yaw), yaw, 16);
     rig.run(0.6);
-    if (rig.engine["openWorld"].sinceHurt < 5) return;
+    if (rig.engine["openWorld"].sinceHurt >= 5) continue;
+    rig.place(0, x, z);
+    rig.run(0.5);
+    return;
   }
   throw new Error("his car hit nobody");
 }
 
 beforeAll(async () => {
   rig = await OnFootRig.boot(LINK);
+  rig.run(0.5);
+  expect(rig.engine["openWorld"].setHour(HOUR), "the clock is set").toBe(true);
   rig.run(SETTLE_S);
 });
 beforeEach(() => rig.freshAtWheel());
@@ -82,16 +105,20 @@ describe("given him on foot before a cat or dog at rest", () => {
   it("when E is pressed, then he is drawn kneeling within reach of it for two seconds or more, and on his feet again within five", () => {
     const animal = standByAnimal();
     rig.press("KeyE");
+    const art = rig.engine["openWorld"]["animals"] as AnimalArt;
     let kneeling = 0;
     let nearest = Infinity;
+    let sitting = 0;
     for (let frame = 0; frame < 5 / FRAME; frame++) {
       rig.run(FRAME);
       const figure = drawn();
       if (figure?.activity !== ACTIVITY.kneel) continue;
       kneeling += FRAME;
+      if (kneeling <= 0.5) sitting = art["sit"][animal]!;
       nearest = Math.min(nearest, hypot2(figure.x - city().poses.x[animal]!, figure.z - city().poses.z[animal]!));
     }
     expect(kneeling, "seconds drawn kneeling").toBeGreaterThan(2);
+    expect(sitting, "how far up it sits half a second into it (0 to 1)").toBeGreaterThan(0.85);
     expect(nearest, "how far from its middle he kneels (m)").toBeLessThan(0.95);
     expect(drawn(), "his figure 5 s on").toBeNull();
     expect(rig.walker().state, "his walker").toBe("stand");
@@ -109,9 +136,9 @@ describe("given him on foot before a cat or dog at rest", () => {
 
   it("when it walks, then it is not offered", () => {
     const animal = standByAnimal();
+    expect(offered().index, "control: it is the one offered").toBe(animal);
     city().poses.speed[animal] = 1;
-    rig.engine["onFoot"].interact["look"]();
-    expect(hud().act?.verb, "the prompt at one that walks").not.toBe("Pet");
+    expect(offered().index, "what is offered once it walks").not.toBe(animal);
   });
 });
 
@@ -146,6 +173,7 @@ describe("given him on foot face to face with somebody in the street", () => {
   it("when he walks off while she speaks, then he is walking within half a second", () => {
     standBySomebody();
     rig.press("KeyE");
+    rig.run(0.1);
     expect(rig.engine["onFoot"].interact.busy, "control: he faces her").toBe(true);
     rig.hold("KeyS", 0.5);
     expect(rig.engine["onFoot"].interact.busy, "still held to the talk").toBe(false);

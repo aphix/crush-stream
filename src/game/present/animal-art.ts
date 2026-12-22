@@ -277,11 +277,12 @@ export class AnimalArt {
     TURNS[1] = this.tailShare[resident]! * TAIL_SWING[species]! * Math.sin(2 * Math.PI * TAIL_HZ[species]! * this.clock);
   }
 
-  /** Still: sitting, then after `LIE_AFTER_SECONDS` of rest (the crowd's `activityClock`) lying, unless a hand is on it; moving: standing. Eased toward it. */
+  /** Still: sitting, then after `LIE_AFTER_SECONDS` of rest (the crowd's `activityClock`) lying, unless a hand is on it, which it sits up for twice as fast; moving: standing. Eased toward it. */
   private easePosture(poses: CrowdPoses, resident: number, species: number): void {
-    const ease = this.ease;
+    const petted = this.clock < this.petUntil[resident]!;
+    const ease = petted ? this.ease * (2 - this.ease) : this.ease;
     const still = poses.speed[resident]! < STILL_SPEED;
-    const lying = still && this.clock >= this.petUntil[resident]! && poses.activityClock[resident]! >= LIE_AFTER_SECONDS[species]!;
+    const lying = still && !petted && poses.activityClock[resident]! >= LIE_AFTER_SECONDS[species]!;
     this.sit[resident] = this.sit[resident]! + ((still && !lying ? 1 : 0) - this.sit[resident]!) * ease;
     this.lie[resident] = this.lie[resident]! + ((lying ? 1 : 0) - this.lie[resident]!) * ease;
   }
