@@ -25,16 +25,20 @@ const LINES_OF_MOOD: readonly (readonly string[])[] = MOOD_WORDS.map((word) => L
 const GUN_LINE = "Whoa. Put that away.";
 const GUN_PLEA = "Please, just take what you want.";
 const TROUBLE_LINES = ["I saw what you did.", "Stay away from me."] as const;
+const CUP_LINE = "Is that from the Grind?";
+/** One line in this many is about the cup in his hand. */
+const CUP_EVERY = 4;
 const GOODBYE = "I've really got to go.";
 
-/** What decides what resident `resident` says: her mood (`MOOD`), a gun in his hand, somebody he hurt lately, and the worry or news on her mind (null: none). */
-export type SpeechFacts = { resident: number; mood: number; gun: boolean; trouble: boolean; thought: string | null };
+/** What decides what resident `resident` says: her mood (`MOOD`), a gun or a cup in his hand, somebody he hurt lately, and the worry or news on her mind (null: none). */
+export type SpeechFacts = { resident: number; mood: number; gun: boolean; cup: boolean; trouble: boolean; thought: string | null };
 
 /** Her `turn`th line (0 the first) of one chat: the gun, then what he did, then what is on her mind, then her mood's two, then goodbye. Picked by her number and the turn, so asking twice says the same. */
 export function speechLine(facts: SpeechFacts, turn: number): string {
   const { resident, mood, thought } = facts;
   if (facts.gun) return mood === MOOD.afraid || mood === MOOD.worried ? GUN_PLEA : GUN_LINE;
   if (facts.trouble) return TROUBLE_LINES[(resident + turn) % TROUBLE_LINES.length]!;
+  if (facts.cup && (resident + turn) % CUP_EVERY === 0) return CUP_LINE;
   if (thought !== null && turn === 0) return thought;
   const lines = LINES_OF_MOOD[mood]!;
   const spoken = thought === null ? turn : turn - 1;

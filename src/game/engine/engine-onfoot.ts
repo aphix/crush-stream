@@ -87,6 +87,8 @@ interface OnFootHost {
   propKnocked(index: number): boolean;
   /** The open world's people, for him to talk to. */
   people(): PeopleHere;
+  /** The cup in his hand falls to the ground from there. */
+  dropCup(): void;
   /** The hook is in hand with a cable out or a first end held: D-pad right reels. */
   cableOut(): boolean;
 }
@@ -255,6 +257,7 @@ export class OnFootDirector {
   /** The law has him (open world, host and solo): his walker is led where it takes him and nothing he presses acts until it sets him down (`deliver`). */
   arrest(): void {
     if (!this.flow.active) return;
+    this.interact.dropCup();
     // A guest still waiting for a seat gives it up once the host's answer is in (`settle`).
     if (!this.ride.waiting) this.giveUpSeat();
     this.flow.arrest();
@@ -517,6 +520,7 @@ export class OnFootDirector {
     this.arms.frame(wallDt);
     if (!this.armed()) this.interact.release();
     this.host.ragdolls.walker.holdGun(this.armed() && this.arms.heldOut());
+    this.host.ragdolls.walker.holdCup(this.armed() ? this.interact.coffee.grip() : 0);
     this.settle(wallDt);
     if (!flow.active) {
       this.ride.follow();

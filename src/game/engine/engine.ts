@@ -43,6 +43,7 @@ import { AudioFeed, FIBREGLASS } from "./engine-audio-feed.ts";
 import { AudioEffects } from "./engine-audio-effects.ts";
 import { FootstepFeed } from "./engine-audio-steps.ts";
 import { coursePlace, DEFAULT_PLACE, hourOfDay, UiCues } from "./engine-audio-cues.ts";
+import { Cups } from "../present/hand-items.ts";
 import { ShotFx } from "../present/shot-fx.ts";
 import { gunModel } from "../present/weapon-models.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
@@ -155,6 +156,8 @@ const _ownMotion: BodyMotion = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, heading:
 const NOBODY_SEATED = new SeatTable();
 const _hand = new THREE.Vector3();
 const _gunRest = new THREE.Vector3();
+/** Where a cup stands in the right hand, in the forearm's rest frame (m): against the palm, on the body's side of the fingers. */
+const CUP_HAND = new THREE.Vector3(0.195, 0.8, 0.02);
 const _gunAim = new LookRay();
 const _bn = new THREE.Vector3();
 const _bp = new THREE.Vector3();
@@ -298,6 +301,8 @@ export class CrashEngine extends EngineGarage {
   private readonly handGun = new THREE.Mesh(gunModel("pistol").geometry, tagMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.3 }), MAT.GUN_STEEL));
   /** The one source of the held gun's mesh and lengths per weapon (`HandGuns`). */
   private readonly handGuns = new HandGuns(this.handGun, this.playerShots.muzzles);
+  /** The coffee cup in the player's hand, and the ones he dropped. */
+  private readonly cups = new Cups();
   /** The guns in the other players' hands, and their shots' flashes and tracers. */
   private readonly remoteGuns = new RemoteGuns(
     this.handGun.material,
@@ -425,6 +430,10 @@ export class CrashEngine extends EngineGarage {
       props: () => this.race.props,
       propKnocked: (index) => this.race.propKnocked(index),
       people: () => this.openWorld,
+      dropCup: () => {
+        if (!this.ownCupHand(_hand)) this.ragdolls.pickMesh.partPoint(WALKER_SLOT, 5, CUP_HAND, _hand);
+        this.cups.drop(_hand);
+      },
       cableOut: () => {
         const tether = this.tether.hud();
         return tether !== null && (tether.count > 0 || tether.pending);
@@ -510,7 +519,7 @@ export class CrashEngine extends EngineGarage {
     });
     this.impactLight = new THREE.PointLight(0xffc27a, 0, 22, 2);
     this.scene.add(this.impactLight);
-    this.scene.add(this.playerShots.group, this.handGun);
+    this.scene.add(this.playerShots.group, this.handGun, this.cups.group);
     this.scene.add(this.remoteGuns.group);
     this.handGun.visible = false;
     // Four body lamps per car plus at most one lit siren; a phone links the lean pool (`lampPoolFor`). Fixed here, before the programs
@@ -1069,6 +1078,7 @@ export class CrashEngine extends EngineGarage {
     this.lampLights.dispose();
     this.audio.dispose();
     this.playerShots.dispose();
+    this.cups.dispose();
     this.remoteGuns.dispose();
     this.daylight?.dispose();
     this.envMap?.dispose();
@@ -1332,6 +1342,23 @@ export class CrashEngine extends EngineGarage {
     this.handGuns.pose(arms.weapon, _hand, _gunAim);
   }
 
+  /** Where the cup stands in his right hand as he is drawn, his figure's or his walker's, into `out`; false while neither shows it. */
+  private ownCupHand(out: THREE.Vector3): boolean {
+    if (this.onFoot.interact.figure() !== null) return this.onFoot.footView !== "first" && this.openWorld.ownFigurePoint(5, CUP_HAND, out);
+    this.ragdolls.pickMesh.partPoint(WALKER_SLOT, 5, CUP_HAND, out);
+    return true;
+  }
+
+  /** Once a frame, after his body and his figure are posed: the cup in his hand, and those that fall. */
+  private poseCup(dt: number): void {
+    if (!this.showOpenWorld) this.cups.clear();
+    this.cups.update(dt);
+    const { coffee } = this.onFoot.interact;
+    const shown = coffee.held && this.onFoot.armed() && this.ownCupHand(_hand);
+    this.cups.held.visible = shown;
+    if (shown) this.cups.pose(_hand, this.onFoot.interact.figure()?.yaw ?? this.ragdolls.walker.facing, coffee.tilt());
+  }
+
   /** A shot is fired at (x, y, z): the gun in the player's hand is laid straight at it (`HandGuns.layOn`) and `out` is its tip, where the shot and its tracer start; false while no gun is in his hand. */
   private layGun(x: number, y: number, z: number, out: { x: number; y: number; z: number }): boolean {
     if (!this.gunPosed) return false;
@@ -1558,6 +1585,7 @@ export class CrashEngine extends EngineGarage {
     lapPart(PART.camera);
     this.openWorld.mindsSetting = this.minds;
     this.openWorld.frame(wallDt);
+    this.poseCup(wallDt);
     this.tether.frame(wallDt);
     this.remoteGuns.dt = wallDt;
     this.remoteGuns.eyeX = this.camera.position.x;

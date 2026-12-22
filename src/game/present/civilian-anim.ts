@@ -45,6 +45,8 @@ export type ActivityPose = {
   gazeYaw: number;
   gazePitch: number;
   gazeTorso: number;
+  /** A cup in the +x hand: 0 none, to 1 as the hand closes on it, to 2 at the mouth; any at all keeps a clip's main limbs on the other side. */
+  cup: number;
 };
 
 const ACTIVITY_NAMES = Object.keys(ACTIVITY) as ActivityName[];
@@ -285,7 +287,7 @@ function fillBase(pose: ActivityPose): void {
 
 /** Which of the two mirrorings (0: main limbs on -x, 1: on +x) a clip runs in: her right for a right-sided clip, toward a partner it reacts to, else her handedness. */
 function mirrorIndexOf(pose: ActivityPose, side: number): number {
-  if (side === CLIP_SIDE.right) return MAIN_ON_MINUS_X;
+  if (side === CLIP_SIDE.right || pose.cup > 0) return MAIN_ON_MINUS_X;
   if (side === CLIP_SIDE.partner && pose.hasPartner && Math.abs(pose.bearing) > BEARING_DEAD_ZONE) return pose.bearing > 0 ? 1 : 0;
   return (pose.variant & HANDEDNESS_BIT) === 0 ? 1 : 0;
 }
@@ -632,6 +634,28 @@ function restHands(): void {
   }
 }
 
+/** The +x hand's fingertips with a cup (m): how far over the waist and ahead she holds it, clear over a table, and how high over her feet, how far ahead and out they are with its rim at her lips. Tuned by eye. */
+const CUP_HELD = { over: 0.28, ahead: 0.33, out: 0.2 } as const;
+const CUP_AT_LIPS = { up: 1.64, ahead: 0.19, out: 0.07 } as const;
+const CUP_SIDE = 1;
+
+function holdCup(pose: ActivityPose): void {
+  const held = Math.min(1, pose.cup);
+  if (held <= NEGLIGIBLE_WEIGHT) return;
+  const raised = Math.max(0, pose.cup - 1);
+  const arm = armChannel(CUP_SIDE, 0);
+  const drop = channels[CHANNEL.pelvisDrop]!;
+  const over = HIP_Y + CUP_HELD.over;
+  const reaching = channels[arm + ARM.hand]!;
+  // A hand already on its way somewhere eases over from there; an idle one eases by its reach alone.
+  const share = reaching > NEGLIGIBLE_WEIGHT ? held : 1;
+  channels[arm + ARM.handY] = channels[arm + ARM.handY]! + share * (over + raised * (CUP_AT_LIPS.up - over) - drop - channels[arm + ARM.handY]!);
+  channels[arm + ARM.handZ] = channels[arm + ARM.handZ]! + share * (CUP_HELD.ahead + raised * (CUP_AT_LIPS.ahead - CUP_HELD.ahead) - channels[arm + ARM.handZ]!);
+  channels[arm + ARM.handOut] = channels[arm + ARM.handOut]! + share * (CUP_HELD.out + raised * (CUP_AT_LIPS.out - CUP_HELD.out) - channels[arm + ARM.handOut]!);
+  channels[arm + ARM.hand] = Math.max(reaching, held);
+  channels[arm + ARM.roll] = channels[arm + ARM.roll]! * (1 - held);
+}
+
 /** The head turned toward her partner by the `lookAtPartner` channel's share. */
 function lookAtPartner(pose: ActivityPose): void {
   if (!pose.hasPartner) return;
@@ -676,6 +700,7 @@ export function poseActivity(sink: PoseSink, slot: number, pose: ActivityPose, s
   }
   reachForDoor(pose);
   restHands();
+  holdCup(pose);
   solveHands();
   if (!pose.gazed) lookAtPartner(pose);
   smoothing?.apply(civilian, pose.activity, pose.speed > WALKING_ABOVE ? 1 : 0, channels);

@@ -45,8 +45,8 @@ function lookHash(look: DriverLook): number {
   return (Math.imul(h, 31) + (look.tie ?? -1)) | 0;
 }
 
-/** This machine's own player drawn as a figure of the crowd in his walker's place: his spot, facing, stride and pace, the ground under his feet, the seat or counter top (world y), and his clip with its second and the seconds it has `left`. */
-export type FigurePose = { x: number; z: number; yaw: number; stride: number; speed: number; feetY: number; surfaceY: number; activity: number; clock: number; left: number };
+/** This machine's own player drawn as a figure of the crowd in his walker's place: his spot, facing, stride and pace, the ground under his feet, the seat or counter top (world y), his clip with its second and the seconds it has `left`, and how he holds a cup (`CrowdPoses.cup`). */
+export type FigurePose = { x: number; z: number; yaw: number; stride: number; speed: number; feetY: number; surfaceY: number; activity: number; clock: number; left: number; cup: number };
 
 /** What a guest's own walker is told (`obey`): the engine's ports to knock it, to stagger it and to drag it. */
 type OwnWalkerPorts = { knockWalker(vx: number, vy: number, vz: number): boolean; staggerWalker(dirX: number, dirZ: number): void; dragWalker(t: BodyMotion): void };
@@ -124,6 +124,7 @@ export class OpenWorldPlayers {
     poses.activity[car] = figure.activity;
     poses.activityClock[car] = figure.clock;
     poses.activityLeft[car] = figure.left;
+    poses.cup[car] = figure.cup;
   }
 
   /** Host: guest `car`'s walker as his machine sent it, heard at wall second `now`. */

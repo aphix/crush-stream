@@ -1,4 +1,5 @@
 import { tickAt } from "../ai/civilians/civilian-clock.ts";
+import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { moodOf, residentFirstName } from "../ai/civilians/civilian-mood.ts";
 import type { FootHud } from "../hud/hud-store.ts";
 import { FACE_HEIGHT_M } from "../present/civilian-gaze-constants.ts";
@@ -6,7 +7,7 @@ import { speechLine } from "../present/speech-lines.ts";
 import type { OpenWorldDirector } from "./engine-openworld.ts";
 
 /** The open world's people as this machine draws them, and what its player did to them. */
-export type PeopleHere = Pick<OpenWorldDirector, "city" | "personSpot" | "pet" | "sinceHurt" | "wallBetween" | "gaze" | "minds">;
+export type PeopleHere = Pick<OpenWorldDirector, "city" | "personSpot" | "pet" | "isClosed" | "sinceHurt" | "wallBetween" | "gaze" | "minds">;
 
 /** A line stays up this long (s): the longest is read in about three. Tuned by feel. */
 const SAID_S = 3.5;
@@ -38,8 +39,8 @@ export class OnFootTalk {
     this.said = null;
   }
 
-  /** Resident `resident` turns to him at (x, z) and says her next line; `gun`: he has one in his hand. */
-  speak(people: PeopleHere, resident: number, x: number, z: number, gun: boolean): void {
+  /** Resident `resident` turns to him at (x, z) and says her next line; `gun`, `cup`: he has one in his hand. */
+  speak(people: PeopleHere, resident: number, x: number, z: number, gun: boolean, cup: boolean): void {
     const crowd = people.city;
     if (crowd === null) return;
     this.turn = resident === this.resident && this.sinceSpoke < CHAT_S ? this.turn + 1 : 0;
@@ -49,12 +50,23 @@ export class OnFootTalk {
       resident,
       mood: moodOf(crowd.state, resident, tickAt(crowd.crowdSeconds)),
       gun,
+      cup,
       trouble: people.sinceHurt < TROUBLE_S,
       thought: people.minds?.minds.aloud(resident) ?? null,
     };
-    this.said = { name: residentFirstName(crowd.state, resident), line: speechLine(facts, this.turn) };
-    this.saidLeft = SAID_S;
     // After her thought, whose own look (a passing car) would else turn her away from him.
+    this.tell(people, crowd, resident, speechLine(facts, this.turn), x, z);
+  }
+
+  /** Resident `resident` turns to him at (x, z) and says `line`. */
+  tell(people: PeopleHere, crowd: CivilianCrowd, resident: number, line: string, x: number, z: number): void {
+    this.said = { name: residentFirstName(crowd.state, resident), line };
+    this.saidLeft = SAID_S;
+    this.face(people, crowd, resident, x, z);
+  }
+
+  /** Resident `resident` turns to him at (x, z). */
+  face(people: PeopleHere, crowd: CivilianCrowd, resident: number, x: number, z: number): void {
     people.gaze?.gaze.attend(resident, x, crowd.poses.feetY[resident]! + FACE_HEIGHT_M, z, LOOK_S, LOOK_URGENCY);
   }
 }

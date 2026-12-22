@@ -1,0 +1,180 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { detCos, detSin } from "../kernel/physics-core.js";
+import { activeGround } from "../world/ground.ts";
+import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
+
+const LINK = "#scene=openworld&seed=beef";
+const SHOP = "Daily Grind Coffee";
+/** In its hours (6 to 15), and after them. */
+const OPEN_HOUR = 9;
+const SHUT_HOUR = 20;
+/** Seconds the shop is given, a try at a time, for its clerk to come in. */
+const TRIES = 20;
+const TRY_S = 3;
+/** Longer than a sip takes (s). */
+const SIP_S = 1.3;
+const SIPS = 5;
+
+// One engine for the file: a second `CrashEngine` in the same process never resolves `ready`.
+let rig: OnFootRig;
+
+const city = () => rig.engine["openWorld"].city!;
+const interact = () => rig.engine["onFoot"].interact;
+const hud = () => rig.engine["onFoot"].hud()!;
+const cups = () => rig.engine["cups"];
+
+/** What the prompt says this instant. */
+function prompt(): string | undefined {
+  interact()["look"]();
+  return hud().act?.text;
+}
+
+/** He stands half a metre back from the middle of the shop's customers' line, facing the counter. */
+function standAtCounter(): void {
+  const { places } = city().state.map;
+  const [x, z, yaw, top] = places.find((place) => place.name === SHOP)!.counter!;
+  rig.standAt(x! - 0.5 * detSin(yaw!), z! - 0.5 * detCos(yaw!), yaw!, top!);
+}
+
+/** The shop is open, its clerk is in and he stands at the counter. */
+function standServed(): void {
+  for (let tried = 0; tried < TRIES; tried++) {
+    standAtCounter();
+    if (prompt() === "Buy a coffee") return;
+    rig.run(TRY_S);
+  }
+  throw new Error(`nobody served at ${SHOP}: the prompt says ${prompt()}`);
+}
+
+function fire(): void {
+  rig.engine["onFoot"].arms.press();
+  rig.engine["onFoot"].arms.release();
+}
+
+/** He stands by his car with a full cup, his hand closed on it. */
+function withCup(): void {
+  rig.getOut();
+  interact().coffee.take();
+  rig.run(1);
+}
+
+beforeAll(async () => {
+  rig = await OnFootRig.boot(LINK);
+  rig.run(0.5);
+  expect(rig.engine["openWorld"].setHour(OPEN_HOUR), "the clock is set").toBe(true);
+  rig.run(TRY_S);
+});
+beforeEach(() => {
+  rig.freshAtWheel();
+  interact().coffee.drop();
+});
+afterAll(() => rig.dispose());
+
+describe("given him on foot at the counter of a coffee shop", () => {
+  it("when E is pressed in its hours with a clerk in, then he is handed a cup in the clerk's words and is on his feet again; five sips on it is empty and the next press drops it", () => {
+    standServed();
+    rig.press("KeyE");
+    let said: string | undefined;
+    for (let frame = 0; frame < 7 / FRAME && !(interact().coffee.held && !interact().busy); frame++) {
+      rig.run(FRAME);
+      said = hud().said?.line ?? said;
+    }
+    expect(interact().coffee.held, "a cup in his hand").toBe(true);
+    expect(said, "the clerk").toBe("Here you go. On the house.");
+    expect(interact().figure(), "his own body is drawn again").toBeNull();
+    const punched = vi.spyOn(rig.walker(), "punch");
+    for (let sip = 0; sip < SIPS; sip++) {
+      fire();
+      rig.run(SIP_S);
+      expect(interact().coffee.held, `after sip ${sip + 1}`).toBe(true);
+    }
+    fire();
+    expect(interact().coffee.held, "the empty cup, fire pressed once more").toBe(false);
+    expect(punched, "punches meanwhile").not.toHaveBeenCalled();
+    punched.mockRestore();
+  });
+
+  it("when nobody stands at the clerks' spots, then nobody is serving and a press gives nothing", () => {
+    standServed();
+    city().poses.shown.fill(0);
+    expect(prompt(), "the prompt").toBe("Nobody is serving");
+    city().poses.shown.fill(0);
+    rig.press("KeyE");
+    expect(interact().busy, "he does something").toBe(false);
+  });
+});
+
+describe("given him on foot with a full cup in his hand", () => {
+  it("when he stands, then the cup is drawn ahead of him at his waist or over it; when he sips, it goes up to his face and down again", () => {
+    withCup();
+    const cup = cups().held;
+    const floor = activeGround().heightAt(rig.torso().x, rig.torso().z, rig.torso().y);
+    const { x, z } = rig.torso();
+    const { facing } = rig.walker();
+    expect(cup.visible, "drawn").toBe(true);
+    const held = cup.position.y - floor;
+    expect(held, "how high he holds it (m)").toBeGreaterThan(0.9);
+    expect(held, "how high he holds it (m)").toBeLessThan(1.3);
+    expect((cup.position.x - x) * detSin(facing) + (cup.position.z - z) * detCos(facing), "how far ahead of him (m)").toBeGreaterThan(0.2);
+    fire();
+    let highest = 0;
+    for (let frame = 0; frame < SIP_S / FRAME; frame++) {
+      rig.run(FRAME);
+      highest = Math.max(highest, cup.position.y - floor);
+    }
+    expect(highest, "how high the sip takes it (m)").toBeGreaterThan(1.4);
+    rig.run(0.5);
+    expect(cup.position.y - floor, "back down (m)").toBeCloseTo(held, 1);
+  });
+
+  it("when nothing else is in reach, then E drops it and it lies on the ground", () => {
+    withCup();
+    city().poses.shown.fill(0);
+    expect(prompt(), "the prompt").toBe("Drop the cup");
+    city().poses.shown.fill(0);
+    const dropped = cups()["next"];
+    rig.press("KeyE");
+    expect(interact().coffee.held, "in his hand").toBe(false);
+    rig.run(1);
+    expect(cups()["next"] - dropped, "cups on the ground more").toBe(1);
+    expect(cups().held.visible, "drawn in his hand").toBe(false);
+  });
+
+  it("when he takes the pistol, then the cup falls and the pistol is in his hand", () => {
+    withCup();
+    const dropped = cups()["next"];
+    rig.press("Digit2");
+    rig.run(0.1);
+    expect(interact().coffee.held, "the cup").toBe(false);
+    expect(cups()["next"] - dropped, "cups on the ground more").toBe(1);
+    expect(rig.engine["onFoot"].arms.weapon, "his weapon").toBe("pistol");
+  });
+
+  it("when he drives and gets out again, then it is not seen at the wheel and is in his hand again after", () => {
+    withCup();
+    rig.getIn();
+    rig.run(0.5);
+    expect(cups().held.visible, "drawn at the wheel").toBe(false);
+    rig.getOut();
+    rig.run(0.5);
+    expect(cups().held.visible, "drawn in his hand").toBe(true);
+  });
+
+  it("when a car knocks him down, then it falls out of his hand", () => {
+    withCup();
+    rig.walker().struck();
+    rig.run(2 * FRAME);
+    expect(interact().coffee.held, "in his hand").toBe(false);
+  });
+});
+
+describe("given him at the counter after the shop's hours", () => {
+  it("when he looks at it, then the prompt says it is closed and a press gives nothing", () => {
+    expect(rig.engine["openWorld"].setHour(SHUT_HOUR), "the clock is set").toBe(true);
+    rig.run(1);
+    standAtCounter();
+    expect(prompt(), "the prompt").toBe("Closed");
+    rig.press("KeyE");
+    expect(interact().busy, "he does something").toBe(false);
+  });
+});

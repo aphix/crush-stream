@@ -134,6 +134,24 @@ describe("given him on foot before a cat or dog at rest", () => {
     expect(rig.walker().loco.speed, "his speed (m/s)").toBeGreaterThan(0.5);
   });
 
+  it("when another animal is nearer to him but to the side of the one he looks at, then the one he looks at is offered", () => {
+    const animal = standByAnimal();
+    const { interact } = rig.engine["onFoot"];
+    const { poses } = city();
+    const at = rig.torso();
+    const other = Array.from({ length: poses.count }, (_, civilian) => civilian).find((civilian) => civilian !== animal && poses.look[civilian]! >>> LOOK.speciesShift !== SPECIES.person)!;
+    const aside = rig.walker().facing + 0.6;
+    poses.shown[other] = 1;
+    poses.speed[other] = 0;
+    poses.feetY[other] = poses.feetY[animal]!;
+    poses.x[other] = at.x + 0.5 * detSin(aside);
+    poses.z[other] = at.z + 0.5 * detCos(aside);
+    interact["kind"] = "none";
+    expect(offered().index, "the one he looks at, a metre off").toBe(animal);
+    poses.speed[animal] = 1;
+    expect(offered().index, "control: the nearer one can be petted").toBe(other);
+  });
+
   it("when it walks, then it is not offered", () => {
     const animal = standByAnimal();
     expect(offered().index, "control: it is the one offered").toBe(animal);

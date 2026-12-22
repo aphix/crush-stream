@@ -142,12 +142,12 @@ export class OnFootRig {
     this.run(0.2);
   }
 
-  /** He is out of his car and stands at (x, z) facing `yaw`, wherever that is on the course. */
-  standAt(x: number, z: number, yaw: number): void {
+  /** He is out of his car and stands at (x, z) facing `yaw`, wherever that is on the course: on the highest floor under `under` (m). */
+  standAt(x: number, z: number, yaw: number, under = Infinity): void {
     if (this.phase() !== "onFoot") this.getOut();
     const ragdolls = this.engine["ragdolls"];
     ragdolls.stopWalker();
-    ragdolls.startWalker(new THREE.Vector3(x, activeGround().heightAt(x, z), z), yaw, { cop: false, look: driverLook(1, 0) });
+    ragdolls.startWalker(new THREE.Vector3(x, activeGround().heightAt(x, z, under), z), yaw, { cop: false, look: driverLook(1, 0) });
     this.run(0.3);
   }
 

@@ -100,6 +100,8 @@ type CrowdArt = {
   steady?: number;
   /** Dresses a row in place of its look word: set by the players' art; art that dresses by look word leaves it. */
   dressOf?: ((row: number, out: DriverLook) => void) | null;
+  /** Where a point of a row's part was last posed (`CivilianArt.partPoint`); art that poses no bodies leaves it. */
+  partPoint?(row: number, part: number, rest: THREE.Vector3, out: THREE.Vector3): boolean;
   update(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number, held?: Uint8Array | null): void;
   dispose(): void;
 };
@@ -438,6 +440,17 @@ export class OpenWorldDirector {
     out.x = poses.x[civilian]!;
     out.z = poses.z[civilian]!;
     return true;
+  }
+
+  /** The point `rest` of part `part` of this machine's own player as his figure is drawn, into `out`; false while none is. */
+  ownFigurePoint(part: number, rest: THREE.Vector3, out: THREE.Vector3): boolean {
+    const own = this.ports.ownCarIndex();
+    return own >= 0 && this.playersArt?.partPoint?.(own, part, rest, out) === true;
+  }
+
+  /** Whether place `place` is shut now: a wreck, or outside its hours. */
+  isClosed(place: number): boolean {
+    return this.closedPlaces?.[place] === 1;
   }
 
   /** This machine's own player at (x, z) pets animal `civilian` for `seconds` (0: lets it be), and it likes it or not: drawing only. */

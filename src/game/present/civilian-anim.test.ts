@@ -97,6 +97,20 @@ describe("given a civilian sitting down on seats of each height the interiors pu
     }
   });
 
+  it("when he sits at a café table with a cup, then it is held over the tabletop and a sip brings it to his face; petting, it stays in that hand and the other one pets", () => {
+    const seat = { surface: 0.47 };
+    const held = handTip(clipAt("sit", 0.5, { ...seat, cup: 1 }), PLUS_X);
+    expect(held.y, "the hand with the cup over the floor (m): the top is at 0.74").toBeGreaterThan(0.8);
+    expect(held.z, "and ahead of his hips").toBeGreaterThan(0.25);
+    const body = clipAt("sit", 0.5, { ...seat, cup: 2 });
+    const sipping = handTip(body, PLUS_X);
+    const face = pointOn(body, 1, new THREE.Vector3(0, 0, 0));
+    expect(sipping.distanceTo(face), "the hand from the middle of his head at a sip (m)").toBeLessThan(0.28);
+    expect(sipping.z, "in front of his face, not in it").toBeGreaterThan(face.z + 0.1);
+    const petting = clipAt("kneel", 2, { cup: 1 });
+    expect(handTip(petting, MINUS_X).y, "the petting hand is the lower one").toBeLessThan(handTip(petting, PLUS_X).y - 0.1);
+  });
+
   it("when she sits down, then the pelvis sinks while the feet stay where they are", () => {
     const standing = clipAt("sitDown", 0.2, { surface: 0.46 });
     const halfway = clipAt("sitDown", 0.6, { surface: 0.46 });

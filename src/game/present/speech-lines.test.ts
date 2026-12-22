@@ -5,7 +5,7 @@ import { type SpeechFacts, speechLine } from "./speech-lines.ts";
 /** The longest line the prompt shows on one row of a phone (characters). */
 const LONGEST = 60;
 const RESIDENT = 41;
-const calm: SpeechFacts = { resident: RESIDENT, mood: MOOD.fine, gun: false, trouble: false, thought: null };
+const calm: SpeechFacts = { resident: RESIDENT, mood: MOOD.fine, gun: false, cup: false, trouble: false, thought: null };
 
 describe("given a resident he talks to", () => {
   it("when each mood speaks twice, then it has two different lines that fit the prompt, and the third turn is goodbye", () => {
@@ -27,6 +27,12 @@ describe("given a resident he talks to", () => {
   it("when he has just hurt somebody, then she says so, in other words the second time", () => {
     const said = [0, 1].map((turn) => speechLine({ ...calm, trouble: true, thought: "I'm starving." }, turn)).sort();
     expect(said).toEqual(["I saw what you did.", "Stay away from me."]);
+  });
+
+  it("when he holds a cup, then one resident in four asks about it at once, and the others speak as ever", () => {
+    const asked = [0, 1, 2, 3, 4, 5, 6, 7].filter((resident) => speechLine({ ...calm, resident, cup: true }, 0) === "Is that from the Grind?");
+    expect(asked, "who asks").toHaveLength(2);
+    expect(speechLine({ ...calm, cup: true, gun: true }, 3), "a gun comes first").toBe("Whoa. Put that away.");
   });
 
   it("when something is on her mind, then that comes first, her mood's two lines after it and goodbye last", () => {

@@ -106,6 +106,14 @@ export class CivilianArt {
     return this.slotOf[civilian]!;
   }
 
+  /** Where the point `rest` of part `part` of civilian `civilian` was last posed, into `out`; false when no dummy draws them. */
+  partPoint(civilian: number, part: number, rest: THREE.Vector3, out: THREE.Vector3): boolean {
+    const slot = this.slotOf[civilian]!;
+    if (slot === NO_SLOT) return false;
+    this.meshOf(slot).partPoint(this.indexIn(slot), part, rest, out);
+    return true;
+  }
+
   /** Draw the crowd as seen from (`eyeX`, `eyeZ`) by the players `sight` stands for, `wallDt` s after the last frame: once a frame, after the crowd's step. `held` (per civilian, 1: a physical body in the dummies' world stands for her) draws none of them here. */
   update(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number, held: Uint8Array | null = null): void {
     const count = Math.min(poses.count, this.capacity);

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { ACTIVITY, ACTIVITY_OPEN_ENDED } from "../ai/civilians/civilian-activity.ts";
+import { ACTIVITY, ACTIVITY_OPEN_ENDED, ACTIVITY_SECONDS } from "../ai/civilians/civilian-activity.ts";
 import { CAR_DOOR } from "../ai/civilians/civilian-car-door.ts";
 import { PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { CHEST_HEIGHT, LOOK, STRIDE_RADIANS_PER_METRE } from "../ai/civilians/civilian-crowd-constants.ts";
@@ -16,6 +16,7 @@ import { activeGround, NO_FLOOR } from "../world/ground.ts";
 import { SEAT, streetSeats } from "../world/openworld/street-seats.ts";
 import type { Placed } from "../world/placements.ts";
 import type { OnFootArms, WeaponId } from "./engine-onfoot-arms.ts";
+import { COUNTER_REACH, OnFootCoffee } from "./engine-onfoot-coffee.ts";
 import type { OnFootSteer } from "./engine-onfoot-steer.ts";
 import { OnFootTalk, type PeopleHere } from "./engine-onfoot-talk.ts";
 import type { FigurePose } from "./openworld-players.ts";
@@ -27,16 +28,21 @@ type InteractHost = {
   props(): readonly Placed[];
   propKnocked(index: number): boolean;
   people(): PeopleHere;
+  /** The cup in his hand falls to the ground from there. */
+  dropCup(): void;
 };
 
-type TargetKind = "none" | "seat" | "person" | "animal";
+type TargetKind = "none" | "seat" | "person" | "animal" | "counter";
 /** `talk` and `approach` are his own body's; in the others his figure is drawn in its place: a seat's from `stepIn` to `stepOut`, else a clip and getting up from it. */
 type Doing = "free" | "talk" | "approach" | "stepIn" | "sitDown" | "seated" | "rise" | "stepOut" | "clip" | "straighten";
 
 /** How often (Hz) he looks for something to act on: quick enough to read as at once, tuned by feel. */
 const FIND_HZ = 5;
-/** Another target must be this much (m) nearer than the one shown to take the prompt, and the one shown keeps it this far past its reach. Tuned by feel. */
+/** The one shown keeps the prompt this far (m) past its reach. Tuned by feel. */
 const KEEP_M = 0.35;
+/** What he faces most squarely is the target, the nearer of two alike: a metre counts as this much (rad) off his facing, and another must be this much (rad) better than the one shown to take the prompt. Tuned by feel. */
+const OFF_PER_M = 0.3;
+const KEEP_RAD = 0.3;
 /** A seat is offered this far (m) from the spot in front of it, and to somebody no farther than this (m) behind that spot. Tuned by feel. */
 const SEAT_REACH = 1.4;
 const SEAT_BEHIND = 0.3;
@@ -72,6 +78,21 @@ const CAT_REFUSES_EVERY = 3;
 const KNEEL_BLEND_S = 0.7;
 const KNEEL_DROP = 0.4;
 const STRAIGHTEN_RATE = 1.4;
+/** The `buy` clip's length (s), when the cup is in his other hand, and how fast he breaks it off (s). */
+const BUY_S = ACTIVITY_SECONDS.buy;
+const HANDED_S = 2.85;
+const BUY_BLEND_S = 0.35;
+/** A cup this faintly held keeps the hand it goes to free of the clip's main limbs (`ActivityPose.cup`). */
+const HAND_KEPT = 1e-5;
+const SERVED = "Here you go. On the house.";
+const HAS_ONE = "You've got one already.";
+/** What the control does with a cup in his hand and nothing in reach. */
+const DROP = { verb: "Drop", text: "Drop the cup" } as const;
+const COUNTER_WORDS = {
+  open: { verb: "Buy", text: "Buy a coffee" },
+  shut: { verb: "Closed", text: "Closed" },
+  unattended: { verb: "Wait", text: "Nobody is serving" },
+} as const;
 /** He stands at the spot within this far (m) and this far (rad) off its heading; past this long (s) something is in his way and he gives up. Tuned by feel. */
 const AT_SPOT = 0.12;
 const FACED = 0.2;
@@ -96,6 +117,7 @@ const _spot = { x: 0, z: 0 };
  */
 export class OnFootInteract {
   readonly talk = new OnFootTalk();
+  readonly coffee = new OnFootCoffee();
   private readonly host: InteractHost;
   private readonly steer: OnFootSteer;
   private readonly arms: OnFootArms;
@@ -122,7 +144,7 @@ export class OnFootInteract {
   private heldFor = 0;
   /** How far down onto the seat he is (0 to 1). */
   private sunk = 0;
-  private readonly pose: FigurePose = { x: 0, z: 0, yaw: 0, stride: 0, speed: 0, feetY: 0, surfaceY: 0, activity: ACTIVITY.none, clock: 0, left: ACTIVITY_OPEN_ENDED };
+  private readonly pose: FigurePose = { x: 0, z: 0, yaw: 0, stride: 0, speed: 0, feetY: 0, surfaceY: 0, activity: ACTIVITY.none, clock: 0, left: ACTIVITY_OPEN_ENDED, cup: 0 };
 
   constructor(host: InteractHost, steer: OnFootSteer, arms: OnFootArms) {
     this.host = host;
@@ -140,12 +162,23 @@ export class OnFootInteract {
     return this.doing === "free" || this.doing === "talk" || this.doing === "approach" ? null : this.pose;
   }
 
-  /** Fire goes down: spent while he sits or gets up off his knee; on his feet it ends what he does and the weapon has it. */
+  /** Fire goes down: a sip while he holds a cup (an empty one is dropped); spent while he sits or gets up off his knee; on his feet it ends what he does and the weapon has it. */
   use(): boolean {
+    if (this.coffee.held && (this.doing === "seated" || this.figure() === null)) {
+      if (!this.coffee.sip()) this.dropCup();
+      return true;
+    }
     if (this.doing === "clip") this.leave();
     if (this.figure() !== null) return true;
     this.finish();
     return false;
+  }
+
+  /** The cup leaves his hand, if one is in it. */
+  dropCup(): void {
+    if (!this.coffee.held) return;
+    this.host.dropCup();
+    this.coffee.drop();
   }
 
   /** How far (m) sitting or kneeling has brought his torso down. */
@@ -164,17 +197,22 @@ export class OnFootInteract {
     if (this.kind === "seat") this.goSit(this.index * SEAT.FLOATS);
     else if (this.kind === "person") this.speak();
     else if (this.kind === "animal") this.goPet();
+    else if (this.kind === "counter") this.goBuy();
+    else this.dropCup();
   }
 
   /** What the control does now, for the prompt and the touch button; `onPad`: the pad's button does it too. */
   act(onPad: boolean): FootHud["act"] {
     if (this.doing === "seated") return { verb: "Stand", text: "Stand up", onPad };
-    return (this.doing === "free" || this.doing === "talk") && this.words !== null ? { verb: this.words.verb, text: this.words.text, onPad } : null;
+    const words = this.words ?? (this.coffee.held ? DROP : null);
+    return (this.doing === "free" || this.doing === "talk") && words !== null ? { verb: words.verb, text: words.text, onPad } : null;
   }
 
   /** One frame on foot: looks round while he is free, else carries the action on. True while his walk controls are not his. */
   hold(dt: number): boolean {
     this.talk.frame(dt);
+    this.coffee.frame(dt);
+    if (this.host.ragdolls.walker.state !== "stand" || this.arms.weapon !== "fists") this.dropCup();
     if (this.doing === "free") {
       this.sinceLook += dt;
       if (this.sinceLook >= 1 / FIND_HZ) this.look();
@@ -186,13 +224,15 @@ export class OnFootInteract {
     }
     if (this.walkAsked(dt) || this.arms.aiming || this.arms.weapon !== this.weapon) this.leave();
     this.carryOn(dt);
+    this.pose.cup = this.coffee.held ? this.coffee.grip() : this.pose.activity === ACTIVITY.buy ? HAND_KEPT : 0;
     return this.busy;
   }
 
-  /** He is not on foot in the open world any more: whatever he was doing is over, and nobody speaks to him. */
+  /** He is not on foot in the open world any more: whatever he was doing is over, and nobody speaks to him. His cup waits for him to get out of his car, but not in another scene. */
   release(): void {
     this.finish();
     this.talk.hush();
+    if (this.host.people().city === null) this.coffee.drop();
   }
 
   /** What he was doing is over this instant, his own body drawn again. */
@@ -214,8 +254,12 @@ export class OnFootInteract {
       this.pose.activity = ACTIVITY.sitDown;
       this.doing = "rise";
     } else if (this.doing === "clip") {
-      this.pose.left = KNEEL_BLEND_S;
       this.doing = "straighten";
+      if (this.pose.activity === ACTIVITY.buy) {
+        this.pose.left = Math.min(this.pose.left, BUY_BLEND_S);
+        return;
+      }
+      this.pose.left = KNEEL_BLEND_S;
       this.host.people().pet(this.index, 0, this.pose.x, this.pose.z, false);
     }
   }
@@ -244,6 +288,10 @@ export class OnFootInteract {
     if (this.doing === "free") return;
     walker.command = 0;
     walker.heading = pose.yaw;
+    if (this.doing === "clip" && pose.activity === ACTIVITY.buy) {
+      this.buying(dt);
+      return;
+    }
     if (this.doing === "clip") {
       pose.clock += dt;
       this.turnTo(this.firstYaw + STROKE * detSin(2 * Math.PI * STROKE_HZ * pose.clock), dt);
@@ -284,11 +332,43 @@ export class OnFootInteract {
     }
   }
 
+  /** The clip at the counter: the cup is in his hand when it comes to that, and the clerk says so. */
+  private buying(dt: number): void {
+    const { pose } = this;
+    pose.clock += dt;
+    pose.left = BUY_S - pose.clock;
+    if (!this.coffee.held && pose.clock >= HANDED_S) {
+      this.coffee.take();
+      this.clerkSays(SERVED);
+    }
+    if (pose.left <= 0) this.finish();
+  }
+
+  /** Whoever serves turns to him, and says `line` if there is one. */
+  private clerkSays(line: string | null): void {
+    const people = this.host.people();
+    if (people.city === null || this.coffee.clerk < 0 || !this.host.ragdolls.walkerTorso(_torso)) return;
+    if (line === null) this.talk.face(people, people.city, this.coffee.clerk, _torso.x, _torso.z);
+    else this.talk.tell(people, people.city, this.coffee.clerk, line, _torso.x, _torso.z);
+  }
+
+  /** He steps up to the counter for a cup: it costs nothing, there is no money in the game. */
+  private goBuy(): void {
+    const { coffee } = this;
+    if (coffee.service !== "open") return;
+    if (coffee.held) {
+      this.clerkSays(HAS_ONE);
+      return;
+    }
+    this.arms.putAway();
+    this.goTo(coffee.x, coffee.z, coffee.yaw);
+  }
+
   /** She says her line; standing still he turns to her, walking he hears it as he goes. */
   private speak(): void {
     const { weapon } = this.arms;
     if (!this.host.ragdolls.walkerTorso(_torso)) return;
-    this.talk.speak(this.host.people(), this.index, _torso.x, _torso.z, weapon !== "fists" && weapon !== "hook");
+    this.talk.speak(this.host.people(), this.index, _torso.x, _torso.z, weapon !== "fists" && weapon !== "hook", this.coffee.held);
     if (this.steer.wantsToWalk()) return;
     this.doing = "talk";
     this.begin();
@@ -376,6 +456,14 @@ export class OnFootInteract {
     pose.clock = 0;
     pose.left = ACTIVITY_OPEN_ENDED;
     ragdolls.showWalker(false);
+    if (this.kind === "counter") {
+      pose.surfaceY = this.coffee.top;
+      pose.activity = ACTIVITY.buy;
+      pose.left = BUY_S;
+      this.doing = "clip";
+      this.clerkSays(null);
+      return;
+    }
     if (this.kind === "animal") {
       pose.activity = ACTIVITY.kneel;
       this.doing = "clip";
@@ -437,7 +525,7 @@ export class OnFootInteract {
     pose.z = seats[seat + SEAT.standZ]! + (seats[seat + SEAT.hipZ]! - seats[seat + SEAT.standZ]!) * this.sunk;
   }
 
-  /** The nearest thing he can act on becomes the target; the one he has is kept until another is `KEEP_M` nearer. */
+  /** The thing he can act on that he faces most squarely becomes the target; the one he has is kept until another is clearly better (`offer`). */
   private look(): void {
     const { ragdolls } = this.host;
     this.sinceLook = 0;
@@ -445,10 +533,19 @@ export class OnFootInteract {
     this.bestIndex = -1;
     this.bestScore = Infinity;
     if (ragdolls.walker.state === "stand" && ragdolls.walkerTorso(_torso)) {
+      const gap = this.coffee.look(this.host.people(), _torso, ragdolls.walker.facing);
+      // Its whole length is before him, so the clerk behind it, whom he may face more squarely than its middle, does not take the prompt.
+      if (gap < Infinity) this.offer("counter", this.coffee.shop, gap, COUNTER_REACH, 0);
       this.lookAtSeats();
       this.lookAtPeople();
     }
-    if (this.bestKind === this.kind && this.bestIndex === this.index) return;
+    this.settle();
+  }
+
+  /** The target is the best thing found. */
+  private settle(): void {
+    // A counter's words change while it stays the target: its clerk comes, its hours end.
+    if (this.bestKind === this.kind && this.bestIndex === this.index && this.kind !== "counter") return;
     this.kind = this.bestKind;
     this.index = this.bestIndex;
     this.words = this.wordsOf(this.kind);
@@ -456,17 +553,25 @@ export class OnFootInteract {
 
   private wordsOf(kind: TargetKind): { verb: string; text: string } | null {
     if (kind === "seat") return { verb: "Sit", text: "Sit" };
+    if (kind === "counter") return COUNTER_WORDS[this.coffee.service];
     if (kind === "animal") return { verb: "Pet", text: this.speciesOf(this.index) === SPECIES.dog ? "Pet the dog" : "Pet the cat" };
     const { city } = this.host.people();
     return kind === "person" && city !== null ? { verb: "Talk", text: `Talk to ${residentFirstName(city.state, this.index)}` } : null;
   }
 
-  private offer(kind: TargetKind, index: number, gap: number, reach: number): void {
-    const kept = kind === this.kind && index === this.index ? KEEP_M : 0;
-    if (gap > reach + kept || gap - kept >= this.bestScore) return;
+  /** Something `gap` m away and `off` rad off his facing, within `reach` m. */
+  private offer(kind: TargetKind, index: number, gap: number, reach: number, off: number): void {
+    const kept = kind === this.kind && index === this.index;
+    const score = off + OFF_PER_M * gap - (kept ? KEEP_RAD : 0);
+    if (gap > (kept ? reach + KEEP_M : reach) || score >= this.bestScore) return;
     this.bestKind = kind;
     this.bestIndex = index;
-    this.bestScore = gap - kept;
+    this.bestScore = score;
+  }
+
+  /** How far (rad) off his facing the way (dx, dz) is. */
+  private offFacing(dx: number, dz: number): number {
+    return Math.abs(wrapAngle(detAtan2(dx, dz) - this.host.ragdolls.walker.facing));
   }
 
   private lookAtPeople(): void {
@@ -486,13 +591,14 @@ export class OnFootInteract {
       const dz = _spot.z - _torso.z;
       const gap = hypot2(dx, dz);
       const chest = poses.feetY[civilian]! + CHEST_HEIGHT;
-      const kept = this.kind !== "seat" && this.index === civilian;
+      const kept = (this.kind === "person" || this.kind === "animal") && this.index === civilian;
       const arc = animal ? (kept ? KEPT_ANIMAL_ARC : ANIMAL_ARC) : kept ? KEPT_ARC : PERSON_ARC;
       if (gap > far || Math.abs(chest - _torso.y) > SAME_FLOOR || dx * aside + dz * ahead < arc * gap) continue;
       if (animal && Math.abs(poses.feetY[civilian]! - this.feetY()) > ANIMAL_FLOOR) continue;
       if (people.wallBetween(_torso.x, _torso.y, _torso.z, _spot.x, chest, _spot.z)) continue;
-      if (animal) this.offer("animal", civilian, gap, ANIMAL_REACH);
-      else this.offer("person", civilian, gap, PERSON_REACH);
+      const off = this.offFacing(dx, dz);
+      if (animal) this.offer("animal", civilian, gap, ANIMAL_REACH, off);
+      else this.offer("person", civilian, gap, PERSON_REACH, off);
     }
   }
 
@@ -526,7 +632,7 @@ export class OnFootInteract {
       if (dx * outX + dz * outZ < -SEAT_BEHIND * hypot2(outX, outZ)) continue;
       const prop = seats[row + SEAT.prop]!;
       if (prop >= 0 && this.host.propKnocked(prop)) continue;
-      this.offer("seat", row / SEAT.FLOATS, gap, SEAT_REACH);
+      this.offer("seat", row / SEAT.FLOATS, gap, SEAT_REACH, this.offFacing(seats[row + SEAT.hipX]! - _torso.x, seats[row + SEAT.hipZ]! - _torso.z));
     }
   }
 }

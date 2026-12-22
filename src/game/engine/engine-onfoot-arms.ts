@@ -228,6 +228,11 @@ export class OnFootArms {
     this.host.changed();
   }
 
+  /** The weapon in his hand is put away: he needs the hand. */
+  putAway(): void {
+    if (this.weapon !== "fists") this.take("fists");
+  }
+
   private take(weapon: WeaponId): void {
     this.weapon = weapon;
     if (weapon !== "fists") this.lastOut = weapon;

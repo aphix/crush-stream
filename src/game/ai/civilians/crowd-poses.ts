@@ -18,6 +18,8 @@ export type CrowdPoses = {
   activityLeft: Float32Array;
   /** World y of the seat top she sits on, or the counter top she buys at (m). */
   surfaceY: Float32Array;
+  /** How a player's figure holds a cup (`OnFootCoffee.grip`): 0 none, 1 in the hand, 2 at the mouth. No resident holds one. */
+  cup: Float32Array;
   /** The civilian (an index into these rows) a bump, fight or talk is with, -1 for none. */
   partner: Int32Array;
   /** World y her feet stand on (m): the floor, a stoop step. */
@@ -46,5 +48,6 @@ export function createCrowdPoses(capacity: number): CrowdPoses {
     onSpur: new Uint8Array(capacity),
     lying: new Uint8Array(capacity),
     surfaceY: new Float32Array(capacity),
+    cup: new Float32Array(capacity),
   };
 }

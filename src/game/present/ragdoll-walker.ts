@@ -39,6 +39,12 @@ const PUNCH_STRENGTH = 4;
 /** A gun held out toward its target: his right shoulder and elbow targets (rad) are the thrown punch's, held. A better arm pose replaces `heldArm` and these. */
 const HELD_ARM = -1.45;
 const HELD_ELBOW = -0.1;
+/** A cup held level ahead of him, and at his lips with his head turned to it (rad): the same arm's targets. Tuned by eye. */
+const CUP_ARM = -0.25;
+const CUP_ELBOW = -1.4;
+const SIP_ARM = -1.4;
+const SIP_ELBOW = -2.05;
+const SIP_LOOK = 0.4;
 /** The balance fades as he tips: full up to this tilt cosine (18°) and gone at the other (50°). */
 const BALANCE_FULL = 0.95;
 const BALANCE_GONE = 0.64;
@@ -140,6 +146,8 @@ export class Walker {
   private punchFor = PUNCH_SECONDS;
   /** A gun is in his hand: his right arm is held out (`heldArm`). Set each frame by whoever decides his weapon. */
   private gunHeld = false;
+  /** How he holds a cup (`OnFootCoffee.grip`): 0 none, 1 in his hand, 2 at his lips. Set each frame. */
+  private cup = 0;
   private forcing = false;
   private readonly reference = new Float64Array(4);
   private readonly next = new Float64Array(4);
@@ -197,6 +205,7 @@ export class Walker {
     this.strength = 1;
     this.punchFor = PUNCH_SECONDS;
     this.gunHeld = false;
+    this.cup = 0;
     this.downFor = this.getUpFor = this.stageFor = this.asking = 0;
     this.sinceStruck = Infinity;
   }
@@ -240,6 +249,11 @@ export class Walker {
   /** Whether a gun is in his hand this frame: his right arm is held out toward the target. */
   holdGun(held: boolean): void {
     this.gunHeld = held;
+  }
+
+  /** How he holds a cup this frame (`cup`). */
+  holdCup(grip: number): void {
+    this.cup = grip;
   }
 
   /** A car struck him (`RagdollSystem.knockWalker` has launched the bodies): he goes limp, and is not struck again for a moment. */
@@ -417,12 +431,19 @@ export class Walker {
     this.gait.rates[GAIT.ELBOW_R] = 0;
   }
 
-  /** The right arm's targets over the gait's while a gun is held, as the punch's thrown pose; a punch in flight takes them over (`punchArm`). Their rates are zeroed so the motors do not lead a target that jumps. */
+  /** The right arm's targets over the gait's while a gun or a cup is held (a gun: the punch's thrown pose); a punch in flight takes them over (`punchArm`). Their rates are zeroed so the motors do not lead a target that jumps. */
   private heldArm(): void {
-    if (!this.gunHeld) return;
+    if (!this.gunHeld && this.cup === 0) return;
     const targets = this.gait.targets;
-    targets[GAIT.ARM_R] = HELD_ARM;
-    targets[GAIT.ELBOW_R] = HELD_ELBOW;
+    if (this.gunHeld) {
+      targets[GAIT.ARM_R] = HELD_ARM;
+      targets[GAIT.ELBOW_R] = HELD_ELBOW;
+    } else {
+      const raised = Math.max(0, this.cup - 1);
+      targets[GAIT.ARM_R] = CUP_ARM + raised * (SIP_ARM - CUP_ARM);
+      targets[GAIT.ELBOW_R] = CUP_ELBOW + raised * (SIP_ELBOW - CUP_ELBOW);
+      targets[GAIT.NECK_TURN] = targets[GAIT.NECK_TURN]! + raised * SIP_LOOK;
+    }
     this.gait.rates[GAIT.ARM_R] = 0;
     this.gait.rates[GAIT.ELBOW_R] = 0;
   }
@@ -618,7 +639,7 @@ export class Walker {
     for (let i = 0; i < MOTORS.length; i++) {
       const row = MOTORS[i]!;
       const target = row.target < 0 ? 0 : targets[row.target]!;
-      const armDriven = walking && (this.punchFor < PUNCH_SECONDS || this.gunHeld) && (row.target === GAIT.ARM_R || row.target === GAIT.ELBOW_R);
+      const armDriven = walking && (this.punchFor < PUNCH_SECONDS || this.gunHeld || this.cup > 0) && (row.target === GAIT.ARM_R || row.target === GAIT.ELBOW_R);
       const share = (row.arm ? limb * grip : limb) * (armDriven ? PUNCH_STRENGTH : 1);
       const stiffness = walking ? row.walkStiffness : row.stiffness;
       const damping = walking ? row.walkDamping : row.damping;
