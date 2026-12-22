@@ -135,7 +135,7 @@ export abstract class RagdollPool {
    * scene's own (`setSolids`, no track).
    */
   protected course: { ground: Ground; track: Track | null; placed: readonly Placed[] } | null = null;
-  /** The course's `courseSolids` (built at its first throw), or the scene's own. */
+  /** The course's `courseSolids` (`listSolids`), or the scene's own. */
   protected solids: readonly Solid[] | null = null;
   protected readonly mesh: DummyMesh;
   /** The HUD's Rig and Particles views of the dummies (`set`). */
@@ -653,10 +653,16 @@ export abstract class RagdollPool {
     if (this.statics.length === 0) this.statics.push(...groundColliders(this.R!, this.world!, FIXED_GROUPS, null, this.poles, cx, cz, y, half));
   }
 
+  /** Lists the course's solids if no patch has yet: the city's 9 ms are spent as it is built, not in the frame a player gets out of his car. Nothing off a course. */
+  listSolids(): void {
+    const c = this.course;
+    if (c !== null && c.track !== null) this.solids ??= courseSolids(c.track, c.placed);
+  }
+
   /** The course's or the scene's ground, walls and solids `half` m around (`cx`, `cz`) at height `y` (`groundColliders`): a dummy's patch, or knocked props'. */
   protected patchAt(cx: number, cz: number, y: number, half: number): Collider[] {
     const c = this.course!;
-    if (c.track) this.solids ??= courseSolids(c.track, c.placed);
+    this.listSolids();
     const solids = this.broken.size === 0 ? this.solids! : this.solids!.filter((solid) => solid.post === undefined || !this.broken.has(solid.post));
     return groundColliders(this.R!, this.world!, FIXED_GROUPS, { track: c.track, solids }, this.poles, cx, cz, y, half);
   }

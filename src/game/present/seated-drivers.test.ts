@@ -14,6 +14,7 @@ import { BONES_ATTRIBUTE, LEFT_LEG, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUT
 import { seatedGeometry } from "./dummy-skin.ts";
 import { JOINTS, PARTS } from "./ragdoll-body.ts";
 import { RagdollSystem } from "./engine-ragdoll.ts";
+import { DummyMesh } from "./ragdoll-mesh.ts";
 import { SeatedDrivers } from "./seated-drivers.ts";
 
 const uniform = (_car: number, cop: boolean): boolean => cop;
@@ -225,6 +226,16 @@ describe("given the seated driver's drawn figure", () => {
 });
 
 describe("given the seated drivers' batch and one car", () => {
+  test("when the hook's sight line is cast through its driver, then it passes his drawn body", () => {
+    const { mesh } = seated(CAR_STYLES.sedan).drivers;
+    const chest = mesh.partPoint(0, 0, new THREE.Vector3(...PARTS[0].c), new THREE.Vector3());
+    const line = new THREE.Raycaster(chest.clone().setX(chest.x + 3), new THREE.Vector3(-1, 0, 0));
+    const onHisBody: THREE.Intersection[] = [];
+    DummyMesh.prototype.raycast.call(mesh, line, onHisBody);
+    expect(onHisBody.length, "control: the line goes through his body").toBeGreaterThan(0);
+    expect(line.intersectObject(mesh), "hits on his body").toHaveLength(0);
+  });
+
   test("when its driver is in, then one slot is drawn; thrown, past the mid cut (his glass cut) or past the far cut, then none", () => {
     const car = new DeformableCar(paint(), new THREE.Scene(), null, "sedan");
     car.spawn(0, 0, 0);

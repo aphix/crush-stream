@@ -1,8 +1,10 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import "../kernel/rapier-node.test-util.ts";
-import { FRAME_HZ } from "../kernel/constants.ts";
+import { FRAME_HZ, GRAVITY } from "../kernel/constants.ts";
 import { ROLE } from "../present/dummy-rig.ts";
+import { PARTS } from "../present/ragdoll-body.ts";
+import { DummyMesh } from "../present/ragdoll-mesh.ts";
 import { SHOWCASE_EYE, SHOWCASE_GALLERY, SHOWCASE_THROWN, THROWN_KINDS, THROWN_PER_KIND } from "../present/showcase-art.ts";
 import { PREFABS } from "../world/catalog.ts";
 import { PREFAB } from "../world/constants.ts";
@@ -171,6 +173,45 @@ describe("given a crate thrown at what the set holds", () => {
     const farthest = Math.max(...path.map((p) => p.z));
     expect({ past: farthest > rock.z, still: speed < 0.5 }, `its middle got to z ${farthest.toFixed(2)}, the rock's middle is at ${rock.z}`).toEqual({ past: false, still: true });
   });
+});
+
+describe("given the far block's rows of the city's people", () => {
+  /** How near (m) a prop leaving at `from` at `v` m/s flies past `target` in its first second. */
+  function nearest(from: THREE.Vector3, v: THREE.Vector3, target: THREE.Vector3): number {
+    const at = new THREE.Vector3();
+    let near = Infinity;
+    for (let t = 0; t < 1; t += 1e-3) {
+      at.copy(from).addScaledVector(v, t);
+      at.y -= (GRAVITY * t * t) / 2;
+      near = Math.min(near, at.distanceTo(target));
+    }
+    return near;
+  }
+
+  const rows = [
+    { row: 0, body: "near body" },
+    { row: 1, body: "street body" },
+  ] as const;
+  for (const { row, body } of rows) {
+    it(`when a cone is thrown at a person drawn with her ${body}, then it is lobbed at her, not at what is behind her`, () => {
+      settle();
+      const crowd = art().far["crowds"][row]!;
+      const chest = new THREE.Vector3();
+      expect(crowd.partPoint(0, 0, new THREE.Vector3(...PARTS[0].c), chest), "control: she is drawn").toBe(true);
+      // From low in front of her, so a ray that passed her would rise over the rows behind.
+      const eye = new THREE.Vector3(chest.x, 0.4, chest.z - 2.5);
+      lookFrom(eye.toArray(), chest.toArray());
+      const met: THREE.Intersection[] = [];
+      for (const mesh of crowd.dummies) DummyMesh.prototype.raycast.call(mesh, new THREE.Raycaster(eye, chest.clone().sub(eye).normalize()), met);
+      met.sort((a, b) => a.distance - b.distance);
+      expect(met.length, "control: the cursor's ray goes through her body").toBeGreaterThan(0);
+      const thrown = vi.spyOn(ragdolls(), "throwProp");
+      throwAt(chest, "Digit1");
+      const left = thrown.mock.calls[0];
+      thrown.mockRestore();
+      expect(left === undefined ? Infinity : nearest(left[1], left[2], met[0]!.point), "metres the lob passes her by").toBeLessThan(0.05);
+    });
+  }
 });
 
 describe("given the showcase's keys 8 and 9", () => {

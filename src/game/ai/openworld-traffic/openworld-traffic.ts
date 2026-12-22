@@ -133,7 +133,7 @@ export class OpenWorldTraffic {
     this.driver.people = people;
   }
 
-  /** The bodies on foot the crowd steps round (`CivilianCrowd.walkers`: the players, standing or lying, and the foot cops): every car stops for one in its lane as for a person, and none is put on one; null: none are known. */
+  /** The bodies on foot the crowd steps round (`CivilianCrowd.walkers`: the players, standing or lying, the foot cops and the medics): every car stops for one in its lane as for a person, and none is put on one; null: none are known. */
   setWalkers(walkers: WalkerField | null): void {
     this.driver.walkers = walkers;
     this.context.walkers = walkers;

@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { buildFixtureMap } from "../ai/civilians/civilian-graph.test-util.ts";
 import { FRAME_SECONDS } from "../ai/civilians/civilian-crowd.test-util.ts";
+import { AMBULANCE } from "../ai/openworld-traffic/ambulance.ts";
 import type { OpenWorldTraffic } from "../ai/openworld-traffic/openworld-traffic.ts";
 import { PERSON_GAP } from "../ai/openworld-traffic/traffic-constants.ts";
 import { FakeField, STEP_SECONDS, HOLD } from "../ai/openworld-traffic/traffic-world.test-util.ts";
+import { must } from "../kernel/must.test-util.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { BODY_POSTURE, makeFootRecord } from "../net/body-codec.ts";
 import { OpenWorldDirector, type OpenWorldPorts } from "./engine-openworld.ts";
@@ -67,7 +69,7 @@ function laneWorld() {
   function past(spot: { x: number; z: number; dirX: number; dirZ: number }): number {
     return (body.group.position.x - spot.x) * spot.dirX + (body.group.position.z - spot.z) * spot.dirZ;
   }
-  return { director, body, walker, run, ahead, past };
+  return { director, traffic, body, walker, run, ahead, past };
 }
 
 describe("given a car of the traffic under way on its lane and a player on foot ahead of it", () => {
@@ -109,6 +111,25 @@ describe("given a car of the traffic under way on its lane and a player on foot 
       expect(past(spot), "metres past him: clear of him").toBeLessThan(-(PERSON_GAP - 1));
     });
   }
+
+  it("when the ambulance's crew kneel by someone run down in its lane, then the car stops short of them and waits, and goes by once the ambulance has loaded", () => {
+    const { director, traffic, body, run, ahead, past } = laneWorld();
+    run(UNDER_WAY_S);
+    const spot = ahead();
+    const ambulance = traffic["ambulance"];
+    ambulance.sceneX = spot.x;
+    ambulance.sceneZ = spot.z;
+    ambulance.state = AMBULANCE.loading;
+    run(WAIT_S);
+    const medics = director["medics"];
+    must(medics, "the medics");
+    expect(Array.from(medics.poses.shown), "control: both medics kneel there").toEqual([1, 1]);
+    expect(body.speed, "it waits for the crew").toBeLessThan(0.3);
+    expect(past(spot), "metres past the one run down: clear of the crew").toBeLessThan(-(PERSON_GAP - 1));
+    ambulance.state = AMBULANCE.idle;
+    run(WAIT_S);
+    expect(past(spot), "metres past the spot once they have gone").toBeGreaterThan(0);
+  });
 
   it("when the host's walker steps out 3 m ahead of the car at cruise, then the car cannot stop: its nose reaches him faster than the run-down rows' 5 m/s throw needs", () => {
     const { body, walker, run, ahead } = laneWorld();

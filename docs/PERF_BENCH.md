@@ -158,7 +158,7 @@ Host-side picks and scans, node probes on the real open-world map (allocation by
 | the look and gun wall test (`placeMet`) | 9.9 us, 20.5 KB a call | 3.1 us, 0.3 B |
 | a shot at a car (`pickCar`, `RayNearest`) | 0.37 ms, 271 KB | 0.15 ms, 22 KB |
 | a shot at a dummy (`pickDoll`, `DummyMesh.nearestHit`) | 3.6 ms, 1381 KB | 1.4 ms, 587 KB (first shot) |
-| a shot through one standing man, skinning only the bone groups the ray passes near (`PickGroups`) | 0.49 ms, 20 KB a shot (warm) | 0.15 ms, 16 KB a shot (warm); the first shot on a mesh builds the group table once |
+| a shot through one standing man, skinning only the bone groups the ray passes near (`PickGroups`) | 0.49 ms, 20 KB a shot (warm) | 0.15 ms, 16 KB a shot (warm); the group table is made once a body geometry, with the open world's crowd (`DummyMesh.warmPicks`), not by the first shot |
 
 ### The loop in one page: what a step starts from, the wake lock, the per-second page state
 

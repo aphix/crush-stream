@@ -77,7 +77,7 @@ export type TrafficContext = {
   snaps: AiCar[];
   /** The id of the first pool car: a car before it is a player's. */
   first: number;
-  /** The players on foot and the foot cops (`OpenWorldTraffic.setWalkers`); null: none are known. */
+  /** The players on foot, the foot cops and the medics (`OpenWorldTraffic.setWalkers`); null: none are known. */
   walkers: WalkerField | null;
 };
 
