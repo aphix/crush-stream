@@ -12,6 +12,8 @@ const BEHIND = 0.09;
 const FACE_EPS = 0.005;
 /** The body's skin beside the cover faces its way by at least this (cosine): an inner panel does not. */
 const FACING = 0.3;
+/** Skin that faces right away from the cover counts as this much further (m) from it than it is, and skin turned less as much less: an inner panel gives way to the outer one beside it, not to skin a hand's breadth off. */
+const TURNED_AWAY = 0.06;
 
 /**
  * A style's bumper cover tied to its body's drawn skin: each of its `places` (`shellGrid`) to the skin triangle nearest it at rest (`verts`, `weights`, and `offsets` from
@@ -70,7 +72,7 @@ function skinBeside(index: ArrayLike<number>, skin: Float32Array, box: THREE.Box
   return out;
 }
 
-/** Each place's nearest skin triangle that faces its way (`normals`), or the nearest of any where none does. */
+/** Each place's nearest skin triangle, one that does not face its way (`normals`) counted further off (`TURNED_AWAY`). */
 function tieToSkin(places: Float64Array, normals: Float64Array, index: ArrayLike<number>, beside: readonly SkinFace[]): Pick<CoverRide, "verts" | "weights" | "offsets"> {
   const [verts, weights, offsets] = [new Int32Array(places.length), new Float32Array(places.length), new Float32Array(places.length)];
   const [p, n, q, near, bary] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
@@ -81,7 +83,7 @@ function tieToSkin(places: Float64Array, normals: Float64Array, index: ArrayLike
     let bestScore = Infinity;
     for (let k = 0; k < beside.length; k++) {
       const { tri, normal } = beside[k]!;
-      const score = tri.closestPointToPoint(p, q).distanceTo(p) + (normal.dot(n) < FACING ? 1 : 0);
+      const score = tri.closestPointToPoint(p, q).distanceTo(p) + (TURNED_AWAY * Math.max(0, FACING - normal.dot(n))) / (1 + FACING);
       if (score >= bestScore) continue;
       bestScore = score;
       best = k;

@@ -53,8 +53,9 @@ const RIDE = 4 * 3 + 3;
 const _ride = new Float64Array(RIDE);
 /** A wheel or the body's ride (m, rad) this near where a guest's car was last skinned leaves its tyre hold as it is: half the step the hold reads a wheel to. */
 const RIDE_STILL = 5e-4;
-/** How a bumper hangs is told to its cover's skin in steps this fine (m, and in unit rotation components). */
+/** How far a bumper hangs off its pose is told to its cover's skin in steps this fine (m, and in unit rotation components). */
 const HANG_STEP = 5e-4;
+const _hung = new THREE.Matrix4();
 
 /** A wreck rests this long (s) before it sleeps: a toppling pile pauses on the way over, and a monster settling on a bank creeps to its pose for most of a second after it first slows under `REST_SPEED`. */
 export const WRECK_REST_S = 1;
@@ -907,12 +908,13 @@ export class DeformableCar extends CarParts {
     return this.deform.skinBaked && !this.bumperParts[i]!.detached && this.coverSkins[i] !== this.skinSerial;
   }
 
-  /** Rounded to `HANG_STEP`: a wreck that rolls on its springs over a low bumper moves nothing under it until the bumper has moved. */
+  /** Its pose, to which the cover is laid, as it is; how it hangs off that pose rounded to `HANG_STEP`: a wreck that rolls on its springs over a low bumper moves nothing under it until the bumper has moved. */
   protected override noteHang(p: DetachPart): void {
+    const i = p === this.bumperParts[0] ? 0 : 1;
     p.object.updateMatrix();
-    const from = p.object.matrix.elements;
-    const to = this.coverHangs[p === this.bumperParts[0] ? 0 : 1].elements;
-    for (let k = 0; k < to.length; k++) to[k] = Math.round(from[k]! / HANG_STEP) * HANG_STEP;
+    const off = _hung.copy(this.coverPoses[i]).invert().multiply(p.object.matrix).elements;
+    for (let k = 0; k < off.length; k++) off[k] = Math.round(off[k]! / HANG_STEP) * HANG_STEP;
+    this.coverHangs[i].multiplyMatrices(this.coverPoses[i], _hung);
   }
 
   protected override skinTorn(p: DetachPart): void {

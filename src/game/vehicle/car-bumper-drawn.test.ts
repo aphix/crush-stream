@@ -4,7 +4,7 @@ import { runWall } from "../contact/crash-scenarios.test-util.ts";
 import { newWorld, stepWorld } from "../engine/world-step.ts";
 import { QUIET_HZ } from "../kernel/constants.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
-import { coverOf, coverReading, hiddenOf, trianglesOf } from "./bumper-cover.test-util.ts";
+import { coverOf, coverReading, gapToSkin, hiddenOf, solidFaces, trianglesOf } from "./bumper-cover.test-util.ts";
 import { BUMPER_COVERS } from "./bumper-covers.ts";
 import { darkFace } from "./bumper-dark.test-util.ts";
 import { fitCover } from "./bumper-fit.test-util.ts";
@@ -43,6 +43,13 @@ const DROP_X = 6;
 const DROP_S = 4;
 /** Frames a wreck is driven with its dents as they were. */
 const DRIVEN_FRAMES = 10;
+/** The most (m) further than the nearest skin there is that a place of a cover may be tied, and that the skin two neighbouring places are tied to may stand apart past the places themselves (the hatchback's rear, 46 mm). */
+const TIED_M = 0.06;
+const FEET_APART_M = 0.05;
+/** The body's triangles within this far (m) of a cover are the skin it may be tied to. */
+const SKIN_NEAR_M = 0.09;
+/** A bumper's place as the skin under its cover is told it, and as it stands: apart by rounding alone (m, and in unit rotation components). */
+const SAME_PLACE = 1e-6;
 /** The baked file's unit: tenths of a millimetre. */
 const UNITS = 1e4;
 
@@ -207,4 +214,53 @@ describe("given a car whose bumper or nose carries a dark intake, band or valanc
       expect(darkFace(id, front), `${id} ${end}: cm² drawn dark`).toBeGreaterThanOrEqual(DARK_KEPT * before);
     });
   }
+});
+
+/** Each place of `car`'s front or rear cover at rest, how far (m) from it the skin it is tied to stands, and where on that skin (`foot`). */
+function tiesOf(car: DeformableCar, front: boolean): { place: THREE.Vector3; foot: THREE.Vector3; far: number }[] {
+  const { verts, weights, offsets } = car["coverRides"][front ? 0 : 1]!;
+  const rest = car.deform.restSkin;
+  return Array.from({ length: verts.length / 3 }, (_, i) => {
+    const foot = new THREE.Vector3();
+    for (let k = i * 3; k < i * 3 + 3; k++) foot.addScaledVector(new THREE.Vector3().fromArray(rest, verts[k]!), weights[k]!);
+    const off = new THREE.Vector3().fromArray(offsets, i * 3);
+    return { place: off.clone().add(foot), foot, far: off.length() };
+  });
+}
+
+describe("given each style's bumper covers tied to the skin round them", () => {
+  for (const [id, front] of ENDS) {
+    const end = front ? "front" : "rear";
+    it(`when the ${id}'s ${end} cover is read at rest, then no place of it is tied to skin more than ${TIED_M * 1000} mm further off than the nearest, nor two neighbours to skin ${FEET_APART_M * 1000} mm further apart than they stand`, () => {
+      const car = new DeformableCar(paint(), new THREE.Scene(), null, id);
+      const ties = tiesOf(car, front);
+      const round = new THREE.Box3().setFromPoints(ties.map((t) => t.place)).expandByScalar(SKIN_NEAR_M);
+      const skin = solidFaces(trianglesOf(car.body.geometry, new THREE.Matrix4())).filter((tri) => round.intersectsTriangle(tri));
+      expect(Math.max(...ties.map((t) => t.far - gapToSkin(skin, t.place))), `${id} ${end}: how much further off than the nearest skin a place is tied (m)`).toBeLessThanOrEqual(TIED_M);
+      const { rows } = BUMPER_COVERS[id][end];
+      const apart = ties.flatMap((t, i) => [i % rows < rows - 1 ? ties[i + 1] : undefined, ties[i + rows]].flatMap((next) => (next ? [t.foot.distanceTo(next.foot) - t.place.distanceTo(next.place)] : [])));
+      expect(Math.max(...apart), `${id} ${end}: how much further apart than two neighbours their skin stands (m)`).toBeLessThanOrEqual(FEET_APART_M);
+    });
+  }
+});
+
+describe("given each style's car after a light hit on its nose, its rear bumper on its seat", () => {
+  it("when the skin under that bumper's cover is told where it is, then that is where it stands, not a step of half a millimetre near it", () => {
+    let read = 0;
+    let offStep = 0;
+    for (const id of CAR_STYLE_IDS) {
+      const car = new DeformableCar(paint(), new THREE.Scene(), null, id);
+      runWall(LIGHT_KPH, 1, "front", { car });
+      car.updateSkin();
+      const part = car["bumperParts"][1];
+      if (part.detached || part.hingeT > 0) continue;
+      read++;
+      part.object.updateMatrix();
+      const [stands, told] = [part.object.matrix.elements, car["coverHangs"][1].elements];
+      expect(Math.max(...stands.map((v, k) => Math.abs(v - told[k]!))), `${id}: its rear bumper's place against what its skin is told`).toBeLessThan(SAME_PLACE);
+      offStep = Math.max(offStep, ...stands.map((v) => Math.abs(v - Math.round(v / 5e-4) * 5e-4)));
+    }
+    expect(read, "the control: rear bumpers read on their seats").toBeGreaterThan(0);
+    expect(offStep, "the control: how far one stands off a step of half a millimetre").toBeGreaterThan(10 * SAME_PLACE);
+  });
 });
