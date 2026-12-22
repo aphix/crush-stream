@@ -49,10 +49,12 @@ export type ContactBox = {
   openEnds: boolean;
   /** Whether the plan shape is a circle of radius `hx` (a palm, a lamp post) rather than a box (`partContact`, on a `fixed` box). */
   round: boolean;
+  /** World height (m) of a solid's top a leaning body may pass over (the fleet's slab); `Infinity` where the striker has none, or `strikeCar` is told it (`topY`). */
+  top: number;
 };
 
 export function makeBox(): ContactBox {
-  return { x: 0, y: 0, z: 0, hx: 0, hy: 0, hz: 0, yaw: 0, vx: 0, vz: 0, kg: Infinity, hardness: 1, fixed: false, openEnds: false, round: false };
+  return { x: 0, y: 0, z: 0, hx: 0, hy: 0, hz: 0, yaw: 0, vx: 0, vz: 0, kg: Infinity, hardness: 1, fixed: false, openEnds: false, round: false, top: Infinity };
 }
 
 /**
@@ -77,6 +79,7 @@ export function solidFace(out: ContactBox, nx: number, nz: number, fx: number, f
   out.fixed = true;
   out.openEnds = false;
   out.round = false;
+  out.top = Infinity;
   return out;
 }
 
@@ -85,7 +88,7 @@ const _n = new THREE.Vector3();
 
 /**
  * |x| (m, frame) of the body's edge on side `side` that a striker from `bottom` to `top` m over the car's ground meets: the plan box's where those
- * heights cross the body's widest section (or the car leans past `LEVEL`: the plan alone), else that narrower section's outermost node and its
+ * heights cross the body's widest section (or the car leans, `leans`: the plan alone), else that narrower section's outermost node and its
  * reach (a ram above the shoulder meets the greenhouse); -Infinity where no body stands at those heights.
  */
 export function bodyEdge(car: DeformableCar, side: -1 | 1, bottom: number, top: number): number {
@@ -118,8 +121,12 @@ function clearOfBody(car: DeformableCar, box: ContactBox, outline: CageOutline, 
   return !(xLo <= xHi) || Math.min(sa, sb) + Math.min(za, zb) > box.hx || Math.max(sa, sb) + Math.max(za, zb) < -box.hx;
 }
 
-/** The body's points across a face's span, as the last `outlineAcross` or `cageAcross` read them: `along` the box's travel and `side` across it from its centre (m), and the cage `vertex` each is. */
-const across = { along: new Float64Array(CAGE_VERTICES), side: new Float64Array(CAGE_VERTICES), vertex: new Int32Array(CAGE_VERTICES) };
+/** Points a body has across a face's span at the most, a guess with room (`roomAcross` grows it): its vertices and, for a leaning one, four cuts a triangle. */
+const ACROSS_POINTS = 4096;
+/** The body's points across a face's span, as the last `outlineAcross`, or `cageAcross` and `cutAcross`, read them: `along` the box's travel and `side` across it from its centre (m), and the cage `vertex` each of `cageAcross`'s is. */
+const across = { along: new Float64Array(ACROSS_POINTS), side: new Float64Array(ACROSS_POINTS), vertex: new Int32Array(ACROSS_POINTS) };
+/** Every cage vertex the last `cageAcross` posed (a torn-off panel's left out): its side and along as `across`'s, and its world height (m). */
+const posed = { at: new Float64Array(3 * CAGE_VERTICES) };
 
 function roomAcross(count: number): void {
   if (across.along.length >= count) return;
@@ -167,9 +174,9 @@ const turned = new Float64Array(6);
 /**
  * The cage's vertices across the box's face, into `across`, as the body is drawn: at the car's whole orientation, the cage lifted. The heading's flat axes (`rightFlat`, `fwdFlat`) put a car on its side
  * or roof, or tumbling, a car's height from where its vertices are (a monster tail 0.85-1.0 m into the arena wall read 0.1-0.5 m clear: derby side-wedge launch, east ramp). A torn-off or shattered
- * panel's vertices are no part of the body. Returns their count.
+ * panel's vertices are no part of the body, and one at or over `topY` (world, m) passes over the solid. Returns their count.
  */
-function cageAcross(car: DeformableCar, box: ContactBox): number {
+function cageAcross(car: DeformableCar, box: ContactBox, topY: number): number {
   const fx = detSin(box.yaw);
   const fz = detCos(box.yaw);
   const rx = fz;
@@ -179,6 +186,9 @@ function cageAcross(car: DeformableCar, box: ContactBox): number {
   const r00 = 1 - 2 * (q.y * q.y + q.z * q.z);
   const r01 = 2 * (q.x * q.y - q.z * q.w);
   const r02 = 2 * (q.x * q.z + q.y * q.w);
+  const r10 = 2 * (q.x * q.y + q.z * q.w);
+  const r11 = 1 - 2 * (q.x * q.x + q.z * q.z);
+  const r12 = 2 * (q.y * q.z - q.x * q.w);
   const r20 = 2 * (q.x * q.z - q.y * q.w);
   const r21 = 2 * (q.y * q.z + q.x * q.w);
   const r22 = 1 - 2 * (q.x * q.x + q.y * q.y);
@@ -192,6 +202,8 @@ function cageAcross(car: DeformableCar, box: ContactBox): number {
   const { pos, panelOn } = car.cage.fields;
   const { vertexCount, vertexGroup } = car.cage.style;
   roomAcross(vertexCount);
+  if (posed.at.length < 3 * vertexCount) posed.at = new Float64Array(3 * vertexCount);
+  const at = posed.at;
   const ox = p.x - box.x;
   const oz = p.z - box.z;
   let count = 0;
@@ -204,26 +216,64 @@ function cageAcross(car: DeformableCar, box: ContactBox): number {
     const wx = ox + r00 * x + r01 * y + r02 * z;
     const wz = oz + r20 * x + r21 * y + r22 * z;
     const side = wx * rx + wz * rz;
-    if (Math.abs(side) > box.hx) continue;
+    const along = wx * fx + wz * fz;
+    const height = p.y + r10 * x + r11 * y + r12 * z;
+    at[k * 3] = side;
+    at[k * 3 + 1] = along;
+    at[k * 3 + 2] = height;
+    if (Math.abs(side) > box.hx || height >= topY) continue;
     across.vertex[count] = k;
     across.side[count] = side;
-    across.along[count++] = wx * fx + wz * fz;
+    across.along[count++] = along;
   }
   return count;
 }
 
 /**
+ * Where the cage's edges cross the two ends of the box's span, after the `count` vertices `cageAcross` left in `across`: a lamp post or a trunk stands between the vertices of a bumper (at most 12) or
+ * a flank and meets the triangle between them, whose deepest point in the span is a vertex in it or such a crossing. One at or over `topY` passes over the solid. Returns the points' count.
+ */
+function cutAcross(car: DeformableCar, box: ContactBox, count: number, topY: number): number {
+  const { panelOn } = car.cage.fields;
+  const { tris, triGroup, triCount, panelCount } = car.cage.style;
+  roomAcross(count + 4 * triCount);
+  const at = posed.at;
+  let n = count;
+  for (let t = 0; t < triCount; t++) {
+    const g = triGroup[t]!;
+    // The interior (the group past the panels) is no part of the body's surface.
+    if (g > panelCount || (g > 0 && panelOn[g - 1] === 0)) continue;
+    for (let e = 0; e < 3; e++) {
+      const a = tris[t * 3 + e]! * 3;
+      const b = tris[t * 3 + ((e + 1) % 3)]! * 3;
+      const sideA = at[a]!;
+      const sideB = at[b]!;
+      for (let sign = -1; sign <= 1; sign += 2) {
+        const end = sign * box.hx;
+        if ((sideA < end) === (sideB < end)) continue;
+        const f = (end - sideA) / (sideB - sideA);
+        if (at[a + 2]! + (at[b + 2]! - at[a + 2]!) * f >= topY) continue;
+        across.side[n] = end;
+        across.along[n++] = at[a + 1]! + (at[b + 1]! - at[a + 1]!) * f;
+      }
+    }
+  }
+  return n;
+}
+
+/**
  * How far the box's leading face (its +z end) has pushed into the car's body along its travel (m, ≤ 0 clear: the gap), the contact
  * point in `point`: the depth-weighted centre of the body's points across the face's span (the patch's pressure centre); before any
- * is in, the nearest ones'. The points are the cage's outline nodes, or, where the car leans (`leans`), its vertices as `faceDepth` reads them.
+ * is in, the nearest ones'. The points are the cage's outline nodes, or, where the car leans (`leans`), the drawn body's under `topY`
+ * (world, m): its vertices as `faceDepth` reads them and its edges cut at the span's ends.
  */
-function faceOverlap(car: DeformableCar, box: ContactBox, point: THREE.Vector3): number {
+function faceOverlap(car: DeformableCar, box: ContactBox, point: THREE.Vector3, topY: number): number {
   const fx = detSin(box.yaw);
   const fz = detCos(box.yaw);
   const rx = fz;
   const rz = -fx;
   const p = car.group.position;
-  const points = leans(car) ? cageAcross(car, box) : outlineAcross(car, box);
+  const points = leans(car) ? cutAcross(car, box, cageAcross(car, box, topY), topY) : outlineAcross(car, box);
   let best = -Infinity;
   let w = 0;
   let latSum = 0;
@@ -277,7 +327,7 @@ export function faceDepth(car: DeformableCar, box: ContactBox): number {
   const rz = -fx;
   const p = car.group.position;
   const q = car.group.quaternion;
-  const points = cageAcross(car, box);
+  const points = cageAcross(car, box, Infinity);
   const centreSide = (p.x - box.x) * rx + (p.z - box.z) * rz;
   // The end the car's centre is beyond (0: it stands over the span, no end to leave round).
   const endSign = box.openEnds && Math.abs(centreSide) > box.hx ? Math.sign(centreSide) : 0;
@@ -602,7 +652,7 @@ export function strikeCar(car: DeformableCar, box: ContactBox, dt: number, crush
   const closing = (box.vx - car.velocity.x) * fx + (box.vz - car.velocity.z) * fz;
   // A wreck only resting on a fixed solid (a kept dent against the wall) is no contact; a moving striker (press plate, piston) pushes however slowly it closes.
   const resting = box.fixed && closing <= CRASH.grazeMps;
-  const overlap = faceOverlap(car, box, _p);
+  const overlap = faceOverlap(car, box, _p, Math.min(topY, box.top));
   const near = overlap > -Math.max(0, closing) * dt;
   _n.set(fx, 0, fz);
   bodyHit.touching = near;

@@ -24,9 +24,10 @@ export const HULL_STRIDE = 11;
 
 /** The largest `|y|` of the car's forward and right vectors (2.9 degrees) at which it is still read as its plan box. */
 export const LEVEL = 0.05;
-/** Whether `car` leans past `LEVEL`: its plan box and outline no longer say where its body stands. */
+/** Whether `car` leans past `LEVEL` or lies on its roof: its plan box and outline no longer say where its body stands (flat on its roof its forward and right are level too, and its outline is mirrored). */
 export function leans(car: DeformableCar): boolean {
-  return Math.abs(car.forward.y) > LEVEL || Math.abs(car.right.y) > LEVEL;
+  const { x, z } = car.group.quaternion;
+  return Math.abs(car.forward.y) > LEVEL || Math.abs(car.right.y) > LEVEL || 1 - 2 * (x * x + z * z) < 0;
 }
 /** The most a car's velocity changes over a step (m/s²): a position error of half that times the step squared per car. Measured across classes in `world-step-hull.test.ts`: the worst is 56 (a muscle car braking to a stop). */
 export const ACCEL_BOUND = 60;
