@@ -59,6 +59,17 @@ const GLASS_PROBE = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
 /** Each style's decimated rest caster (body + flush parts), shared by its cars and drawn by `PartBatch.casters`; never disposed. */
 const casterByStyle = new WeakMap<BodyStyle, THREE.BufferGeometry>();
 
+/**
+ * The rest box of each mesh the crush skins, kept apart from its `boundingBox`: a ray skips a mesh whose `boundingBox` it misses, and a dent stands out of
+ * the rest box, so whoever writes a skin drops the `boundingBox`. What the sim measures of an attached part reads this one.
+ */
+export const REST_BOX = new WeakMap<THREE.BufferGeometry, THREE.Box3>();
+
+function keepRestBox(geometry: THREE.BufferGeometry): void {
+  geometry.computeBoundingBox();
+  REST_BOX.set(geometry, geometry.boundingBox!.clone());
+}
+
 /** The meshes the contour smoothing draws round: a car's body, bonnet, boot lid and door skins. */
 export type ShellName = "body" | "hood" | "trunk" | "doorL" | "doorR";
 export const SHELLS: readonly ShellName[] = ["body", "hood", "trunk", "doorL", "doorR"];
@@ -181,7 +192,7 @@ function doorSpec(door: BodyStyle["door"]): HingeSpec {
 
 /** A shut, latched swing on hinge `spec`. */
 function newSwing(spec: HingeSpec): DoorHinge {
-  return { theta: 0, omega: 0, latched: true, load: 0, mirrorFold: 0, spec };
+  return { theta: 0, omega: 0, latched: true, load: 0, mirrorFold: 0, clipAngle: 0, spec };
 }
 
 /** Both ends struck within this (s) is a squeeze (`noteContactEnd`). */
@@ -200,6 +211,8 @@ export interface DoorHinge {
   load: number;
   /** The door mirror's fold about its base: its `rotation.y` (rad). */
   mirrorFold: number;
+  /** The angle (rad) a civilian's clip last set it to (`setClipDoor`): standing there it is no news to a peer, who plays the clip himself. */
+  clipAngle: number;
   readonly spec: HingeSpec;
 }
 
@@ -651,8 +664,8 @@ export abstract class CarCore {
     this.doorLSkin = this.deform.bindPoints(this.doorLRest, this.doorLOrigin);
     this.doorRSkin = this.deform.bindPoints(this.doorRRest, this.doorROrigin);
     this.doorCardFaces = [doorCardFace(this.style, -1, this.doorLRest), doorCardFace(this.style, 1, this.doorRRest)];
-    // The ground lift a hinged door's pose takes (`posePart`) reads its rest box, not the dent its skin writes.
-    for (const mesh of [this.doorMeshL, this.doorMeshR]) mesh.geometry.computeBoundingBox();
+    // The ground lift a hinged door's pose takes (`posePart`), the lid's half width (`lidProfile`) and the dummies' world (`partBox`) read the rest box, not the dent the skin writes.
+    for (const mesh of [this.doorMeshL, this.doorMeshR, this.trunk, this.hood]) keepRestBox(mesh.geometry);
     this.flushCasters.push(this.hood, this.trunk, this.doorMeshL, this.doorMeshR);
     if (this.style.details) for (const mesh of [this.body, this.hood, this.trunk, this.doorMeshL, this.doorMeshR]) ensureRestFrame(mesh, this.group);
     for (const material of new Set([this.bodyMat, doorMat])) applyDetailMap(material, this.style);
@@ -749,6 +762,7 @@ export abstract class CarCore {
     const pos = geo.getAttribute("position") as THREE.BufferAttribute;
     (pos.array as Float32Array).set(rest);
     pos.needsUpdate = true;
+    geo.boundingBox = null;
     if (normals) this.paintNormals(geo, normals);
     else computeNormalsFast(geo);
   }
@@ -894,6 +908,7 @@ export abstract class CarCore {
         skin,
       };
       this.glassPanes.push(pane);
+      if (skin) keepRestBox(mesh.geometry);
       if (privacy !== undefined && privacy !== false) privacyPane(mesh.geometry, privacy === "matte");
     };
     const glassMat = glassMaterial("fresh");
@@ -924,6 +939,7 @@ export abstract class CarCore {
         if (at) mesh.position.copy(at);
         parent.add(mesh);
         if (!follow) return;
+        keepRestBox(geometry);
         const rest = this.copyRest(geometry);
         const origin = at ? parent.position.clone().add(at) : new THREE.Vector3();
         this.trims.push({

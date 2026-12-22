@@ -110,8 +110,9 @@ carries the peer's own meter (a sixth byte), so every browser shows any viewed c
 75: a stoop sitter whose stay is over 4.2 s walks from the door to her seat in its first 0.95 s and back to the door in its last 0.95 s, her sitting down and getting up moved inward by as much, where she was at the seat throughout; and someone standing at a rowhome's door (looking on, calling, talking, arguing, loitering) stands on its landing, 0.9 m up and held on the stone (`Stoops.keepOn`), where she stood at street height inside it, and someone who flinches on a rowhome door's spur, or fights on its stoop, stands on the tread under her; people standing at a rowhome's door spread 0.35 m either way of it, not 0.8 m; a passer who flinches beside a stoop stays clear of its steps; and a car's hit on a civilian or a foot cop is tested and thrown from the height they are drawn at; no byte of the wire moved. A peer on 74 would place them up to 1 m from where the host's shots and cars meet them.
 76: people at the doors of the two places on rowhomes' roofs (the pigeon coop, the rooftop deck) stand on and walk down the house's stoop as at the house's own door (0.9 m up, spread 0.35 m), where they were at street height and pushed out past its foot, with no byte of the wire moved; a peer on 75 would place them up to 2.2 m out and 0.9 m below where the host's shots and cars meet them.
 77: someone standing at a stoop's door, or flinching on its steps, whom a neighbour's push takes past the stone's side gives way down the steps until she is a body's width (0.6 m) from the neighbour, so a third person at one side of a door stands on the step below, where she was held on the landing inside the second; no byte of the wire moved. A peer on 76 would place her up to 0.64 m from where the host's shots and cars meet her.
+78: a snapshot car's `marked` bit means it stands otherwise than as built (`carriesWreck`): crashed, load-crushed, scratched, or with a pane, lamp, door, lid, panel or mirror off its rest, and its wreck section rides then. No byte of the layout moved; a peer on 77 as host would never tell of a door swung, a window shot out or a mirror knocked off an otherwise whole car.
 */
-export const NET_VERSION = 77;
+export const NET_VERSION = 78;
 
 /** m/s per wire step of a car's wheelspin: 255 steps reach 63.75 m/s, past every class's unboosted top (muscle 59.7 m/s); a spin beyond reads as the max, where the dial is on the redline anyway. */
 const SPIN_STEP = 0.25;
@@ -188,7 +189,7 @@ export interface CarFrame {
   meter: number;
   /** m/s the driven wheels' tread runs ahead of the body (`drive.spinSpeed`); the gauge's gear and revs and the drawn wheelspin read it on a client. */
   spin: number;
-  /** A face carries a load crush (`StreamedDeformation.loadCrushed`) or the paint carries scratch strokes: such a car is not `crashed` but its wreck section rides, and a client that holds a dent or scratches clears them when this reads false. */
+  /** The car stands otherwise than as built (`carriesWreck`): its wreck section rides, and a client that holds damage, a missing part or an open door repairs its car when this reads false. */
   marked: boolean;
   /** The wreck section (deform + parts) rides with this frame. */
   wreck: boolean;

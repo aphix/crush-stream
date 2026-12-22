@@ -47,6 +47,8 @@ const TAU = 0.06;
 const A_MAX = 80;
 const JUMP = 100;
 const RAD = Math.PI / 180;
+/** Numbers in a `LoadTransfer.state` block. */
+export const LOAD_STATE = 18;
 /** Damping ratio of the body's squat, dive and lean on its springs: near critical, so it settles onto a load over a few tenths of a second without ringing. */
 const LOAD_ZETA = 0.7;
 
@@ -94,6 +96,11 @@ export class LoadTransfer {
   }
 
   reset(): void {
+    this.px = 0;
+    this.pz = 0;
+    this.vx = 0;
+    this.vz = 0;
+    this.dir = 0;
     this.seen = 0;
     this.ax = 0;
     this.az = 0;
@@ -168,6 +175,43 @@ export class LoadTransfer {
     this.target[1] = p + r;
     this.target[2] = -p - r;
     this.target[3] = -p + r;
+  }
+
+  /** What one slice leaves for the next, `LOAD_STATE` doubles into `buf` at `o`, or with `write` from it. */
+  state(buf: Float64Array, o: number, write: boolean): void {
+    if (write) {
+      this.target.set(buf.subarray(o, o + 4));
+      this.px = buf[o + 4]!;
+      this.pz = buf[o + 5]!;
+      this.vx = buf[o + 6]!;
+      this.vz = buf[o + 7]!;
+      this.ax = buf[o + 8]!;
+      this.az = buf[o + 9]!;
+      this.seen = buf[o + 10]!;
+      this.gear = buf[o + 11]!;
+      this.age = buf[o + 12]!;
+      this.dir = buf[o + 13]!;
+      this.squat = buf[o + 14]!;
+      this.squatRate = buf[o + 15]!;
+      this.lean = buf[o + 16]!;
+      this.leanRate = buf[o + 17]!;
+      return;
+    }
+    buf.set(this.target, o);
+    buf[o + 4] = this.px;
+    buf[o + 5] = this.pz;
+    buf[o + 6] = this.vx;
+    buf[o + 7] = this.vz;
+    buf[o + 8] = this.ax;
+    buf[o + 9] = this.az;
+    buf[o + 10] = this.seen;
+    buf[o + 11] = this.gear;
+    buf[o + 12] = this.age;
+    buf[o + 13] = this.dir;
+    buf[o + 14] = this.squat;
+    buf[o + 15] = this.squatRate;
+    buf[o + 16] = this.lean;
+    buf[o + 17] = this.leanRate;
   }
 
   /** The gauge's gear (`carGear`) of this slice's driven-wheel speed (the body's plus the spin): a change while the wheels are down starts a kick (not on a spawn or a landing). */

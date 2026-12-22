@@ -251,8 +251,8 @@ crash it recorded. What it takes, each found by the replay straying from the liv
   alike. Part tearing runs in the fixed step (`Car.stepBreakage`), never per rendered frame, so a replay drawn at another
   rate than the live sim ran does not diverge (`vehicle/render-cadence.test.ts`).
 
-What is left: a car whose parts were disturbed but which is not a wreck (a door a sideswipe left ajar) starts the clip with
-closed doors (its net state rides no wreck section); and the engine-to-engine caveat of netplay, below.
+A car whose parts, panes or lamps were disturbed but which is not a wreck (a door a sideswipe left ajar) carries its section too
+(`carriesWreck`), without solver state. What is left: the engine-to-engine caveat of netplay, below.
 
 **Cost.** `ClipSim` on the race head-on clip (4 cars, 1728 steps): 82.3 us a step. A clip is smaller than before, as it
 holds one full keyframe and not three to fifteen: a start-of-race pile-up of 16 cars was 851 KB (1 wreck-filled keyframe per

@@ -469,6 +469,8 @@ describe("given a resident who walks out of a rowhome's door, sits down on its t
   const BACK_AT_DOOR_M = 0.25;
   /** Climbing at `PACE` her root rises up to 44 mm a frame on a riser, and her walk's own bob is on top. */
   const HOMECOMING_FRAME_MM = 50;
+  /** Between two treads both feet are off them for a few frames: there is no stairs gait. */
+  const CLIMB_FLOAT_MM = 90;
   const HEADING_RAD = 0.01;
   const arriveAt = SEAT_OUT / PACE;
   const sitsAt = arriveAt + ACTIVITY_SECONDS.sitDown;
@@ -488,7 +490,7 @@ describe("given a resident who walks out of a rowhome's door, sits down on its t
     };
     const hip = new THREE.Vector3();
     const chest = new THREE.Vector3();
-    const frames: { at: number; activity: number; feetY: number; spotX: number; spotZ: number; yaw: number; walkY: number; hips: number; chestY: number; x: number; z: number; lowestFoot: number; deepestFoot: number; seatGapMm: number }[] = [];
+    const frames: { at: number; activity: number; feetY: number; spotX: number; spotZ: number; yaw: number; walkY: number; hips: number; chestY: number; x: number; z: number; lowestFoot: number; deepestFoot: number; float: number; seatGapMm: number }[] = [];
     for (let frame = 0; from + frame * FRAME_S <= until; frame++) {
       const at = from + frame * FRAME_S;
       crowd.step(at, [], true);
@@ -498,17 +500,20 @@ describe("given a resident who walks out of a rowhome's door, sits down on its t
       const posed = posedOf({ mesh, slot: 0 });
       let lowestFoot = Infinity;
       let deepestFoot = 0;
+      const soles = [Infinity, Infinity];
       for (let vertex = 0; vertex < posed.drawn.length; vertex++) {
         const bone = bones[vertex * 4 + 2]! < 0.5 ? bones[vertex * 4]! : bones[vertex * 4 + 1]!;
         if (posed.drawn[vertex] === 0 || (bone !== 10 && bone !== 11)) continue;
         lowestFoot = Math.min(lowestFoot, posed.position[vertex * 3 + 1]!);
-        deepestFoot = Math.min(deepestFoot, posed.position[vertex * 3 + 1]! - treadAt(posed.position[vertex * 3]!, posed.position[vertex * 3 + 2]!, NO_EASE));
+        const over = posed.position[vertex * 3 + 1]! - treadAt(posed.position[vertex * 3]!, posed.position[vertex * 3 + 2]!, NO_EASE);
+        deepestFoot = Math.min(deepestFoot, over);
+        soles[bone - 10] = Math.min(soles[bone - 10]!, over);
       }
       mesh.partPoint(0, 0, hip.set(0, 0.84, 0), hip);
       mesh.partPoint(0, 0, chest.set(0, CHEST_HEIGHT, 0), chest);
       const activity = crowd.poses.activity[person]!;
       const seatGapMm = activity === ACTIVITY.sitSteps && frame % 6 === 0 ? surfaceContact({ mesh, slot: 0 }, posed, (x, z) => treadAt(x, z, NO_EASE)).seatGapMm : NaN;
-      frames.push({ at, activity, feetY: crowd.poses.feetY[person]!, spotX: crowd.poses.x[person]!, spotZ: crowd.poses.z[person]!, yaw: crowd.poses.yaw[person]!, walkY: treadAt(crowd.poses.x[person]!, crowd.poses.z[person]!, 0.14), hips: hip.y, x: hip.x, z: hip.z, chestY: chest.y, lowestFoot, deepestFoot, seatGapMm });
+      frames.push({ at, activity, feetY: crowd.poses.feetY[person]!, spotX: crowd.poses.x[person]!, spotZ: crowd.poses.z[person]!, yaw: crowd.poses.yaw[person]!, walkY: treadAt(crowd.poses.x[person]!, crowd.poses.z[person]!, 0.14), hips: hip.y, x: hip.x, z: hip.z, chestY: chest.y, lowestFoot, deepestFoot, float: Math.min(...soles), seatGapMm });
     }
     return frames;
   }
@@ -654,5 +659,17 @@ describe("given a resident who walks out of a rowhome's door, sits down on its t
     const frames = drawFrames(crowd, person, stoops, foot - 1, foot + STOOP.run / PACE);
     expect(frames.some((frame) => frame.feetY > STOOP.rise), "she climbs").toBe(true);
     for (let at = 1; at < frames.length; at++) expect(Math.abs(frames[at]!.hips - frames[at - 1]!.hips) * MM, `hips change at ${frames[at]!.at.toFixed(3)} s (mm)`).toBeLessThanOrEqual(HOMECOMING_FRAME_MM);
+  });
+
+  it("when she comes home up the steps, then no part of a shoe is inside a step, and the lower of her soles is never far over the tread under it", () => {
+    const stoops = new Stoops([HOUSE], [EDGE.from]);
+    const { crowd, person } = leaving(stoops, true);
+    const foot = (EDGE.length - STOOP.run) / PACE;
+    const frames = drawFrames(crowd, person, stoops, foot - 0.6, foot + STOOP.run / PACE);
+    expect(frames.some((frame) => frame.feetY > STOOP.sill - STOOP.rise / 2), "she reaches the landing").toBe(true);
+    for (const frame of frames) {
+      expect(frame.deepestFoot * MM, `deepest shoe vertex in the steps at ${frame.at.toFixed(3)} s (mm)`).toBeGreaterThanOrEqual(-SOLE_MM);
+      expect(frame.float * MM, `her lower sole over its tread at ${frame.at.toFixed(3)} s (mm)`).toBeLessThanOrEqual(CLIMB_FLOAT_MM);
+    }
   });
 });

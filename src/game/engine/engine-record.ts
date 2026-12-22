@@ -46,7 +46,7 @@ import {
 } from "../match/highlights.ts";
 import { THROW_HOLD_SIM } from "../match/phase.ts";
 import { ensureFrames, makeSnapshot, readSnapshot, Reader, snapshotMaxBytes, writeSnapshot, Writer, type NetLayout, type Snapshot } from "../net/codec.ts";
-import { carLayout, readCarPose } from "../net/car-pose.ts";
+import { carLayout, carriesWreck, readCarPose } from "../net/car-pose.ts";
 import { REEL_BUDGET } from "../net/reel-codec.ts";
 
 /**
@@ -612,9 +612,8 @@ export class CrashRecorder {
     for (let i = 0; i < s.count; i++) {
       const car = this.cars[i]!;
       const f = s.cars[i]!;
-      // As the netplay host: a falling fake or a vaporized car carries no wreck. A car with a part torn off carries one, wreck or not, and so does one with a dent under the crash's depth
-      // (`SPRING_YIELD`): its load crush is solver state a replay would otherwise restore as none. A car with scratched paint and nothing else carries the section for its strokes alone.
-      f.wreck = keyframeSolver(car) || (car.scratches.count > 0 && !car.falling && !car.vaporized);
+      // As the netplay host: a falling fake or a vaporized car carries no wreck.
+      f.wreck = carriesWreck(car) && !car.falling && !car.vaporized;
       if (!f.wreck) continue;
       car.deform.readNetState(f.deform);
       car.readPartNetState(f.parts);

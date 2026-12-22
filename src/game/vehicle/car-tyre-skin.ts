@@ -341,6 +341,10 @@ export class TyreSkin {
   private readonly dirty: Uint8Array;
   /** `dirty`'s bytes a `DIRTY_WORD` at a time (the bytes past the last point stay zero): a word with none dirty is passed in one read. */
   private readonly dirtyWords: Uint32Array;
+  /** How far (m, and in unit rotation components) a wheel may move from where the lift last read it before it is found again: more for a car drawn small, 0 for one drawn large. */
+  drift = 0;
+  /** The furthest (m, and in unit rotation components) a wheel stands from where the lift last read it, let pass as within `drift`; 0 when none does. */
+  ignored = 0;
   /** Per wheel, its axle and hub as this hold read them; `heldAt` takes them when the lift is found again. */
   private readonly wheelNow = new Float64Array(4 * HELD_ELEMENTS.length).fill(NaN);
   /** Per wheel, its matrix in the mesh's frame while it was last on the car: where a torn-off wheel's fading hold stands (`leaveShare`). */
@@ -415,6 +419,7 @@ export class TyreSkin {
   rewritten(): void {
     this.skinRewritten = true;
     this.owed = false;
+    this.ignored = 0;
   }
 
   /** The kernel the sag pass runs in once it is loaded; null: the JS below, which is its reference. */
@@ -548,6 +553,7 @@ export class TyreSkin {
     matrixIn(group, this.mesh, _mesh).invert();
     let wheelMoved = false;
     let fadeMoved = false;
+    this.ignored = 0;
     // Bit w: wheel w's hold has ended (gone and left its seat).
     let out = 0;
     for (let w = 0; w < wheels.length; w++) {
@@ -574,6 +580,7 @@ export class TyreSkin {
     // A skin rewritten under wheels a grid step from where the last lift read them (a held reset re-seats them by a hair) is held where that lift read them: it draws the same body.
     if (rewritten && wheelMoved && !fadeMoved && poseWithin(this.wheelNow, this.heldAt, WHEEL_STEP * 1.5)) {
       this.wheelNow.set(this.heldAt);
+      this.ignored = 0;
       wheelMoved = false;
     }
     wheelMoved ||= fadeMoved;
@@ -595,7 +602,7 @@ export class TyreSkin {
       return;
     }
     if (defer && !fresh && !overFound && !partsMoved) {
-      this.heldAt.set(this.wheelNow);
+      this.readWheels();
       this.owed = true;
       this.owedOut = out;
       this.owedWheels = wheels.length;
@@ -603,11 +610,17 @@ export class TyreSkin {
     }
     this.owed = false;
     // A skin rewritten under wheels within the slack (a held reset) is held where the drawn lift read them: it draws the same body.
-    if (!rewritten || wheelMoved) this.heldAt.set(this.wheelNow);
+    if (!rewritten || wheelMoved) this.readWheels();
     const reset = !fresh && this.held;
     if (reset) pos.set(this.written);
     if (fresh || partsMoved) this.findPartFloor(pos, this.partsShown > 0 ? this.partSamples(under) : 0);
     this.layLift(attr, pos, fresh, reset, wheels.length, out);
+  }
+
+  /** The lift is found again from the wheels as they stand now. */
+  private readWheels(): void {
+    this.heldAt.set(this.wheelNow);
+    this.ignored = 0;
   }
 
   /** Lays on the mesh the lift a deferred hold noted. */
@@ -1113,14 +1126,16 @@ export class TyreSkin {
     return false;
   }
 
-  /** Records wheel `w`'s axle and hub (`e`, null for a wheel gone, NaN) to `WHEEL_STEP` in `wheelNow`; true when they differ (or came or went) from the hold that last read them (`heldAt`). */
+  /** Records wheel `w`'s axle and hub (`e`, null for a wheel gone, NaN) to `WHEEL_STEP` in `wheelNow`; true when they differ (or came or went) from the hold that last read them (`heldAt`); a move within `drift` is only kept in `ignored`. */
   private noteWheel(w: number, e: ArrayLike<number> | null): boolean {
     let moved = false;
     for (let k = 0; k < HELD_ELEMENTS.length; k++) {
       const v = e ? onGrid(e[HELD_ELEMENTS[k]!]!, WHEEL_STEP) : NaN;
       const at = w * HELD_ELEMENTS.length + k;
       const was = this.heldAt[at]!;
-      if (v !== was && !(Number.isNaN(v) && Number.isNaN(was))) moved = true;
+      const off = Math.abs(v - was);
+      if (Number.isNaN(v) !== Number.isNaN(was) || off > this.drift) moved = true;
+      else if (off > this.ignored) this.ignored = off;
       this.wheelNow[at] = v;
     }
     return moved;

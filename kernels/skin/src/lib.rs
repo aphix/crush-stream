@@ -2,7 +2,7 @@
 // The same operations in the same order as the JS (f64 arithmetic, f32 stores), so the output is bit-identical to
 // it. Raw exports, no wasm-bindgen and no allocator: JS owns the layout. `src/game/deform/skin-kernel.ts` carves
 // the tables out of pages it grows (8-byte aligned, for the f64 views) and passes the addresses in. The wrinkle's
-// `sin` and `exp` are V8's own `Math.sin` / `Math.exp` (imported), so they cannot drift.
+// `sin` and `exp` are the JS skin's own `detSin` / `Math.exp` (imported), so they cannot drift.
 // Build: `npm run build:kernel`. The committed `skin-kernel.wasm` is what the deploy box serves (it has no cargo).
 
 // The tyre hold's plan grid and sag pass (car-tyre-skin.ts).
@@ -231,7 +231,7 @@ pub unsafe extern "C" fn normals(pos: *const f32, idx: *const u32, tri_count: us
     }
 }
 
-// V8's own Math.sin / Math.exp.
+// The JS skin's own detSin / Math.exp.
 #[link(wasm_import_module = "m")]
 extern "C" {
     #[link_name = "sin"]

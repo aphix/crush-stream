@@ -12,6 +12,7 @@ import { carLayout } from "../net/car-pose.ts";
 import { ensureFrames, makeSnapshot } from "../net/codec.ts";
 import { FLIGHT } from "../vehicle/car-flight.ts";
 import { PART_STATE } from "../vehicle/part-state.ts";
+import { assertSameNumbers } from "../vehicle/test-support.ts";
 
 /**
  * A dent is permanent (owner, flag 8JSS-CGEY): a nose-crushed wreck that is shoved, thawed, woken or restored from a keyframe draws the
@@ -100,6 +101,25 @@ function restoreInto(src: DeformableCar, dst: DeformableCar): void {
   dst.partState(parts, true);
   dst.flight(fl, 0, true);
 }
+
+describe("given a hatchback wreck and a car restored from its keyframe before any new bake", () => {
+  it("when an arch flare tears off both, then the body skin it is cut from and its loose shape are the wreck's to the bit", () => {
+    const car = wreck("hatchback", "hatch");
+    const copy = makeCar("hatch");
+    restoreInto(car, copy);
+    const [live, restored] = [car, copy].map((c) => {
+      const skin = c.body.geometry.clone();
+      c.deform.readBakedSkin(skin);
+      const arch = c["parts"].find((p) => p.name === "archRL")!;
+      expect(arch.detached, "the arch is still on").toBe(false);
+      c["detachPart"](arch, 0);
+      const { shape, object } = arch;
+      return { skin: skin.getAttribute("position").array, shape: [...object.position.toArray(), ...object.quaternion.toArray(), shape.count, ...shape.centre.toArray(), ...shape.half.toArray(), ...shape.points] };
+    });
+    assertSameNumbers(restored!.skin, live!.skin, "the baked skin");
+    assertSameNumbers(restored!.shape, live!.shape, "the torn arch");
+  });
+});
 
 for (const [style, cls] of STYLES) {
   describe(`given a ${style} 1.5 s after a 50 km/h nose hit, frozen`, () => {

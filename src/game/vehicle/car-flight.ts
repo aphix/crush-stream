@@ -1,7 +1,8 @@
 import { HIT_SIZE } from "../world/surfaces.ts";
 import { BORNE_STATE } from "./car-surfaces.ts";
+import { RIDE_STATE } from "./car-suspension.ts";
 
-/** Where a `DeformableCar.flight` block holds each part: spin (3), pitch, yaw, roll (3), orientation quaternion (4), velocity (3), position (3), contact-end clocks (2), reach, squeeze flag, drift, the weight borne on it by cars that stepped after it (`BORNE_STATE`: `CarSurfaces.borneState`), what its wheels touch (`FLIGHT_CONTACT`: each wheel's contact, the wheels down, airborne, hard touch, yielding), a wreck's hub rise (`hubRise`, 5), its yaw inverse inertia (`invYaw`), its rest timer (`restS`: at `WRECK_REST_S` it sleeps), the handbrake's grip and whether the boost was on (`drive.ebrakeK`, `drive.boostK`), the driven wheels' spin (`drive.spinSpeed`), where a sleeping wreck fell asleep (`sleepX`, `sleepZ`), and each drawn wheel's turn and rate about its axle (`wheelSpin`, `wheelRate`, 4 each). */
+/** Where a `DeformableCar.flight` block holds each part: spin (3), pitch, yaw, roll (3), orientation quaternion (4), velocity (3), position (3), contact-end clocks (2), reach, squeeze flag, drift, the weight borne on it by cars that stepped after it (`BORNE_STATE`: `CarSurfaces.borneState`), what its wheels touch (`FLIGHT_CONTACT`: each wheel's contact, the wheels down, airborne, hard touch, yielding), a wreck's hub rise (`hubRise`, 5), its yaw inverse inertia (`invYaw`), its rest timer (`restS`), the handbrake's grip and whether the boost was on (`drive.ebrakeK`, `drive.boostK`), the driven wheels' spin (`drive.spinSpeed`), where a sleeping wreck fell asleep (`sleepX`, `sleepZ`), and each drawn wheel's turn and rate about its axle (`wheelSpin`, `wheelRate`, 4 each). */
 export const FLIGHT_EULER = 3;
 export const FLIGHT_QUATERNION = 6;
 export const FLIGHT_VELOCITY = 10;
@@ -23,4 +24,8 @@ export const FLIGHT_SLEEP = FLIGHT_SPIN + 1;
 /** Each drawn wheel's turn about its axle (`wheelSpin`, 4), then its rate (`wheelRate`, 4): a popped wheel leaves at its drawn turn (`dropWheel`). */
 export const FLIGHT_WHEEL_SPIN = FLIGHT_SLEEP + 2;
 export const FLIGHT_WHEEL_RATE = FLIGHT_WHEEL_SPIN + 4;
-export const FLIGHT = FLIGHT_WHEEL_RATE + 4;
+/** Whether the car is asleep: a rested wreck still rising out of the ground is not (`restOrSleep`), so the rest timer does not say. */
+export const FLIGHT_ASLEEP = FLIGHT_WHEEL_RATE + 4;
+/** The body's ride on its springs (`Suspension.state`), which a part tears off from. */
+export const FLIGHT_RIDE = FLIGHT_ASLEEP + 1;
+export const FLIGHT = FLIGHT_RIDE + RIDE_STATE;

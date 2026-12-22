@@ -381,12 +381,13 @@ export abstract class DeformState extends DeformHit {
     );
   }
 
-  impulseAt(worldPoint: THREE.Vector3, worldNormal: THREE.Vector3, closing: number): void {
+  /** A hit's own kick on the masses near `worldPoint`, closing at `closing` m/s along `worldNormal`; the lower the hit over the car's origin (its height `originY`), the more it lifts the tail. */
+  impulseAt(worldPoint: THREE.Vector3, worldNormal: THREE.Vector3, closing: number, originY: number): void {
     if (!this.massActive) return;
     this.thaw();
     const seed = THREE.MathUtils.clamp(Math.abs(closing) * 0.0025 * this.squash, 0.01, 0.08);
     const kick = Math.abs(closing) * 0.45;
-    const lift = Math.max(0.22, 0.82 - worldPoint.y) * Math.abs(closing) * 0.55;
+    const lift = Math.max(0.22, 0.82 - (worldPoint.y - originY)) * Math.abs(closing) * 0.55;
     const passFront = this.frontTransfer();
     for (const m of this.masses) {
       const zone = this.impactWeight(m);
@@ -533,6 +534,7 @@ export abstract class DeformState extends DeformHit {
       arr[r + 2] = cageAxis(co, 16, u, v, w);
     }
     attr.needsUpdate = true;
+    geometry.boundingBox = null;
     if (normals) computeNormalsFast(geometry);
   }
 
@@ -585,6 +587,7 @@ export abstract class DeformState extends DeformHit {
       arr[r + 2] = pz - origin.z;
     }
     attr.needsUpdate = true;
+    geometry.boundingBox = null;
     computeNormalsFast(geometry);
   }
 
@@ -690,6 +693,18 @@ export abstract class DeformState extends DeformHit {
     this.skinOwed = false;
     this.skin(geometry);
     return true;
+  }
+
+  /** The skin as the sim last baked it (never baked: the rest skin), with the normals of its own triangles, into `out`: what the sim reads of the body's shape. The drawn mesh, and what it is owed, stay. */
+  readBakedSkin(out: THREE.BufferGeometry): void {
+    if (!this.skinBaked) {
+      ((out.getAttribute("position") as THREE.BufferAttribute).array as Float32Array).set(this.restPos);
+      computeNormalsFast(out);
+      return;
+    }
+    const drawnThisFrame = this.skinnedThisFrame;
+    this.skin(out);
+    this.skinnedThisFrame = drawnThisFrame;
   }
 
   /** The rest skin back in the mesh, with `normals` (the drawn rest normals, `bakeRestNormals`) as its normals, else the sim's own. */

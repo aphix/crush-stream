@@ -64,7 +64,7 @@ the `available` of `OnFootHost`). He gets back into his own car only: the one he
 - A race's pause (Esc, Start) and a minigame's own keys stay theirs; R and the other seat keys do nothing on foot, as ever.
 
 **Netplay.** The walker is local presentation: a peer sees the car, parked on its brakes on the host and coasting there while a client's input is idle,
-and never a walker. The walker itself rides no message, no snapshot or keyframe carries a dummy or a door, and the race recorder and the
+and never a walker. The walker itself rides no message, no snapshot or keyframe carries a dummy, and the race recorder and the
 reel keep recording the car's inputs as today. The dummies' world is per browser; `ragdolls.update`'s `authority` still gates only the glass. The law's arrest of him on foot (below) is the host's decision for every player on foot, its own or a guest's: the host's chase and arrest of a player reach every peer as events of the crowd's log, and the arrested player's own machine leads him through custody.
 
 In the open world the HUD's reset is R's: he is back in his car, repaired, on the road nearest to him (`resetIntoCar`, on foot and at the wheel alike), and does nothing while he climbs in or out, is in custody, rides as a passenger, or stands on foot with another player at the wheel of his car.

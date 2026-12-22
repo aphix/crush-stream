@@ -4,13 +4,13 @@ import type { DeformableCar } from "../vehicle/car.ts";
 import { cameThroughTop, FF_CLOSING, FF_CX, FF_CZ, FF_FD, FF_FNX, FF_FNZ, FF_FW, FF_FX, FF_FZ, FF_GAP, FF_NX, FF_NZ, FF_PEN, FF_SIZE, FOOT_FX, FOOT_FZ, FOOT_HL, FOOT_HW, FOOT_MX, FOOT_MZ, FOOT_RX, FOOT_RZ, FOOT_SIZE, FOOT_X, FOOT_Z, footFace, PR_BASE, PR_COS, PR_ENDS, PR_GU, PR_GW, PR_HARD, PR_HX, PR_HZ, PR_ID, PR_KNOCK_V, PR_MASS, PR_R, PR_SIN, PR_TOP, PR_VX, PR_VZ, PR_WALL, PR_X, PR_YAW, PR_Z, sideFace } from "../world/prism.ts";
 import { ENTRY_WINDOW, SOLID_AT_REST } from "../world/constants.ts";
 import { ROOT_GIVES, type PostField } from "../world/posts.ts";
-import { C_ARG, C_DEPTH, C_NX, C_NY, C_NZ, HIT_SIZE, KNOCK, P_STRIDE, PROP, pointContact, PQ_BODY, PQ_SIZE, PQ_VX, PQ_VY, PQ_VZ, PQ_X, PQ_Y, PQ_Z, prismCut, RIG, WALL, type Surface } from "../world/surfaces.ts";
+import { C_ARG, C_DEPTH, C_NX, C_NY, C_NZ, HIT_SIZE, KNOCK, P_STRIDE, PROP, pointContact, PQ_BODY, PQ_SIZE, PQ_VX, PQ_VY, PQ_VZ, PQ_X, PQ_Y, PQ_Z, prismCut, RIG, sideOf, WALL, type Surface } from "../world/surfaces.ts";
 import { bodyHit, type ContactBox, makeBox, partContact, solidFace, strikeCar } from "./external-contact.ts";
 import { PUSH_SPEED } from "../deform/push-budget.ts";
 import { HIT_AHEAD, impulseCar, markApproach, wallBounce } from "./pair-contact.ts";
 import { BELLY_ABSENT, POINT_X, POINT_Y, POINT_Z, WALL_CRUSH } from "../vehicle/car-air-body.ts";
 import { loadPoints } from "../vehicle/car-air-points.ts";
-import { cageLift, centreY } from "../vehicle/car-cage-rig.ts";
+import { cageLift, centreInto, centreY } from "../vehicle/car-cage-rig.ts";
 import type { CageFields } from "../vehicle/car-cage.ts";
 import { rigidPress } from "../vehicle/paint-scrapes.ts";
 
@@ -498,7 +498,14 @@ export function propContact(car: DeformableCar, i: number, solids: Surface, knoc
   const count = solids.prismsNear(pos.x, pos.z, _span.reach + DOOR_REACH + _span.ahead);
   solids.prismsVisited += count;
   const list = solids.nearList;
-  for (let n = 0; n < count; n++) solidContact(car, i, solids, list[n]!, knocked, hits, dt);
+  // Each prism counts the masses on its own face; the next slice's structure step asks whether any prism of the slice held some (`world-step.ts` zeroes the count before the pass), so the order the prisms are listed in decides nothing.
+  const d = car.deform;
+  let onFaces = d.faceContacts;
+  for (let n = 0; n < count; n++) {
+    solidContact(car, i, solids, list[n]!, knocked, hits, dt);
+    onFaces = Math.max(onFaces, d.faceContacts);
+  }
+  d.faceContacts = onFaces;
 }
 
 /** Fastest a side pushes a body point out (m/s): a point that came down deep in a wedge slides out, never teleports (a step's push stays under 1 cm); it ends this far (m) outside, so the push leaves nothing on its plane. */
@@ -518,12 +525,12 @@ function sloped(s: Surface, k: number): boolean {
   return s.p[k * P_STRIDE + PR_GU] !== 0 || s.p[k * P_STRIDE + PR_GW] !== 0;
 }
 
-/** Car-local body point (`lx`, `ly`, `lz`) of `car`, as the body is posed, asked of the one query with its own velocity; a side of a ramp it is in is kept if it is the deepest. */
+/** Car-local body point (`lx`, `ly`, `lz`) of `car`, as the body is posed, asked of the one query with its own velocity (about the centre `_pcom`); a side of a ramp it is in is kept if it is the deepest. */
 function askPoint(car: DeformableCar, s: Surface, lx: number, ly: number, lz: number): void {
   const q = car.group.quaternion;
   const pos = car.group.position;
   _pw.set(lx, ly, lz).applyQuaternion(q).add(pos);
-  _pr.subVectors(_pw, pos).sub(_pcom.set(0, centreY(car), 0).applyQuaternion(q));
+  _pr.subVectors(_pw, pos).sub(_pcom);
   _pv.crossVectors(car.angular, _pr).add(car.velocity);
   _pq[PQ_X] = _pw.x;
   _pq[PQ_Y] = _pw.y;
@@ -534,7 +541,7 @@ function askPoint(car: DeformableCar, s: Surface, lx: number, ly: number, lz: nu
   _pq[PQ_BODY] = 1;
   pointContact(_pq, car.slot, _pout);
   const depth = _pout[C_DEPTH]!;
-  if (_pout[C_NY] !== 0 || !(depth > _side.depth)) return;
+  if (_pout[C_NY] !== 0 || !(depth > _side.depth) || !sideOf(s, _pout)) return;
   const patch = _pout[C_ARG]!;
   if (!sloped(s, patch)) return;
   _side.depth = depth;
@@ -557,6 +564,7 @@ export function sideContact(car: DeformableCar, s: Surface, hits: PropHits, dt: 
   _side.depth = 0;
   const bellyFrom = loadPoints(car);
   const pointEnd = bellyFrom + car.frame.belly.length;
+  centreInto(car, _pcom).applyQuaternion(car.group.quaternion);
   for (let k = 0; k < pointEnd; k++) {
     if (k >= bellyFrom && BELLY_ABSENT[k - bellyFrom] === 1) continue;
     askPoint(car, s, POINT_X[k]!, POINT_Y[k]!, POINT_Z[k]!);

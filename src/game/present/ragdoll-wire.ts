@@ -166,13 +166,15 @@ export interface PartHit {
 /** Told of each hit the sim applied (`applyHit`), its push in the car's frame: the reel's record. */
 export type PartHeard = (car: number, part: number, energy: number, push: THREE.Vector3) => void;
 
-/** The sim applies `hit` (`DeformableCar.hitPart`), its push turned into the car's frame, and `heard` is told. */
+/** The sim applies `hit` (`DeformableCar.hitPart`), its push turned into the car's frame, and `heard` is told: as float32, which the reel stores them as, so a replay applies the same bits. */
 export function applyHit(hit: PartHit, cars: readonly DeformableCar[], heard: PartHeard | null): void {
   const car = cars[hit.car];
   if (!car) return;
   _push.set(hit.x, hit.y, hit.z).applyQuaternion(_inverse.copy(car.group.quaternion).invert());
-  car.hitPart(hit.part, hit.energy, _push);
-  heard?.(hit.car, hit.part, hit.energy, _push);
+  _push.set(Math.fround(_push.x), Math.fround(_push.y), Math.fround(_push.z));
+  const energy = Math.fround(hit.energy);
+  car.hitPart(hit.part, energy, _push);
+  heard?.(hit.car, hit.part, energy, _push);
 }
 
 export interface ResultMessage {
