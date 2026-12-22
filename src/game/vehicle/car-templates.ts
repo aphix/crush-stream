@@ -5,9 +5,9 @@ import { makeDoorGeometry } from "./car-door-mesh.ts";
 import { withFrontBand, withHoodBulge, withRearFittings } from "./car-fittings-mesh.ts";
 import { makeRearGlass, makeRearSideGlass, makeSideGlass, makeWindshield, windshieldPoint } from "./car-glass.ts";
 import { makeLightBar, withPushBar } from "./car-materials.ts";
-import { makeBumperGeometry, makeHoodGeometry, makeTrunkGeometry } from "./car-mesh.ts";
+import { makeBumperShell, makeShellInlay } from "./car-bumper-shell.ts";
+import { makeHoodGeometry, makeTrunkGeometry } from "./car-mesh.ts";
 import { drawnStyle, type BodyStyle } from "./car-variants.ts";
-import { withSeamCover } from "./part-variants.ts";
 
 /**
  * The geometries a car draws that are a pure function of its style. A style builds each once (`ownGeometry`) and every car gets its own
@@ -20,11 +20,10 @@ export const STYLE_PRODUCTS = ["body", "hood", "trunkLid", "doorLeft", "doorRigh
 export type StyleProduct = (typeof STYLE_PRODUCTS)[number];
 
 function bumperGeometry(front: boolean, style: BodyStyle): THREE.BufferGeometry {
-  const fascia = makeBumperGeometry(front, style);
+  const fascia = makeBumperShell(front, style);
   // A push bar is merged into the front bumper: it follows the bumper's masses and tears off with it (its flying box is the bumper's as drawn); the cage carries its box.
   const barred = front && style.pushBar ? withPushBar(fascia) : fascia;
-  const drawn = front ? withFrontBand(barred, style) : withRearFittings(fascia, style);
-  const out = withSeamCover(drawn, style, front);
+  const out = front ? withFrontBand(barred, style, makeShellInlay) : withRearFittings(fascia, style, makeShellInlay);
   // The bar's vertices follow the fascia's in every merge after it: the range the bar's fold moves (`DeformableCar.foldBar`), and the face it folds onto.
   if (barred !== fascia) out.userData.bar = { from: fascia.getAttribute("position").count, to: barred.getAttribute("position").count, face: fascia.boundingBox!.max.z };
   return out;

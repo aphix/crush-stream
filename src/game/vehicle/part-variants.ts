@@ -9,7 +9,8 @@ import { carTone } from "./car-tones.ts";
 import { CAR_STYLE_IDS, CAR_STYLES, drawnStyle, type BodyStyle } from "./car-variants.ts";
 import { GRILLE_SEAT, MIRROR_REACH, MIRROR_ROOT, PART_KIND, partGeometry, PLATE_RISE, type PartKind } from "./part-geometry.ts";
 import { makeChassisGeometry } from "./car-chassis-mesh.ts";
-import { glassX, makeBumperGeometry, makeHoodGeometry, makeTrunkGeometry } from "./car-mesh.ts";
+import { makeBumperShell } from "./car-bumper-shell.ts";
+import { glassX, makeHoodGeometry, makeTrunkGeometry } from "./car-mesh.ts";
 import { bootPivot } from "./hinge-spec.ts";
 import { LampDrape, type Patch, type SkinPoint, type SkinSheet } from "./lamp-drape.ts";
 import { DRIVER_SIDE, FITTING_ATTRIBUTE, FITTING_TONE } from "./constants.ts";
@@ -718,7 +719,7 @@ export function lampSeatAt(style: BodyStyle, kind: LampKind, side: number): THRE
 
 /**
  * `style`'s own `which` lamp met on its skin (car frame, right side): head and tail on the body, the share landing on the hood or boot lid
- * apart (that lid carries it); front and rear on that bumper's fascia and its seam cover (and the body, `onBody`). `side` -1 meets it on the left skin mirrored onto the right: the left
+ * apart (that lid carries it); front and rear on that bumper's cover (and the body, `onBody`). `side` -1 meets it on the left skin mirrored onto the right: the left
  * half's triangles are not the right's mirror (a quad split on one diagonal mirrors onto the other), and round a corner they part by cm.
  */
 function builtLamp(style: BodyStyle, which: keyof LampShapes, side = 1): BuiltLamp {
@@ -733,9 +734,8 @@ function builtLamp(style: BodyStyle, which: keyof LampShapes, side = 1): BuiltLa
   const bumper = which === "front" || which === "rear";
   const seat = style.bumpers[front ? "front" : "rear"].seat;
   const shape = style.lamps.shapes![which]!;
-  const cover = bumper ? seamCover(style, front) : null;
   const sources: SkinSource[] = bumper
-    ? [...[makeBumperGeometry(front, style), ...(cover ? [cover] : [])].map((geo) => ({ geo, offset: new THREE.Vector3(0, seat.y, front ? seat.z : -seat.z), lid: false, mirror })), ...(shape.onBody ? [body] : [])]
+    ? [{ geo: makeBumperShell(front, style), offset: new THREE.Vector3(0, seat.y, front ? seat.z : -seat.z), lid: false, mirror }, ...(shape.onBody ? [body] : [])]
     : [{ geo: front ? makeHoodGeometry(style) : makeTrunkGeometry(style), offset: new THREE.Vector3(0, ...(front ? style.hood.origin : bootPivot(style.boot))), lid: true, mirror }, body];
   const skin = new LampSkin(sources, zEnd, front ? 1 : -1, `${style.id} ${which} lamp${mirror ? " (left)" : ""}`);
   const lift = bumper ? bandLift(shape, style.bumpers[front ? "front" : "rear"]) : 0;
