@@ -734,7 +734,6 @@ export class DeformableCar extends CarParts {
       this.smoothDrawnSkin();
       if (this.panelsFollow) this.poseOpenShells();
     } else if (heldRewrote && this.nearView) this.roundHeldShells();
-    this.coverFitted.fill(0);
     if (this.panelsFollow) this.followGlass();
     if (this.panelsFollow && this.deform.skinnedThisFrame && this.deform.skinBaked) this.followCovers();
     if (this.hullHelper?.visible) this.updateHullHelper();
@@ -757,7 +756,6 @@ export class DeformableCar extends CarParts {
     this.smoothDrawnSkin();
     if (this.panelsFollow) {
       this.poseOpenShells();
-      this.coverFitted.fill(0);
       this.followCovers();
     }
   }
@@ -795,29 +793,43 @@ export class DeformableCar extends CarParts {
 
   protected override fitCover(p: DetachPart, drawn: boolean): void {
     const i = p === this.bumperParts[0] ? 0 : 1;
-    this.coverPoses[i]!.copy(p.object.matrix);
-    this.coverFitted[i] = 1;
-    if (!this.deform.skinBaked) return;
-    let geometry = this.body.geometry;
-    if (!drawn) {
-      geometry = tornSkinFor(geometry);
-      this.deform.readBakedSkin(geometry);
+    if (!this.coverPoses[i]!.equals(p.object.matrix)) {
+      this.coverPoses[i]!.copy(p.object.matrix);
+      this.coverLaid[i] = -1;
     }
-    this.layCover(i, geometry.getAttribute("position").array as Float32Array);
+    if (!this.deform.skinBaked) return;
+    if (drawn) {
+      this.layCover(i);
+      return;
+    }
+    const baked = tornSkinFor(this.body.geometry);
+    this.deform.readBakedSkin(baked);
+    this.writeCover(i, baked.getAttribute("position").array as Float32Array);
+    this.coverLaid[i] = -1;
+  }
+
+  /** The skin the drawn covers ride. */
+  private coverSkin(): THREE.BufferAttribute {
+    return this.body.geometry.getAttribute("position") as THREE.BufferAttribute;
+  }
+
+  /** Bumper `i`'s cover on the drawn skin, unless it lies on that very skin in this pose already: a driving wreck poses its bumpers on every frame, its dents as they were. */
+  private layCover(i: number): void {
+    const skin = this.coverSkin();
+    if (this.coverLaid[i] === skin.version) return;
+    this.coverLaid[i] = skin.version;
+    this.writeCover(i, skin.array as Float32Array);
   }
 
   /** Bumper `i`'s cover on `skin`, and with the front one its push bar. */
-  private layCover(i: number, skin: Float32Array): void {
+  private writeCover(i: number, skin: Float32Array): void {
     const ahead = rideCover(this.bumperMeshes[i]!.geometry, this.coverRides[i]!, skin, this.coverPoses[i]!);
     if (i === 0) this.standBar(ahead);
   }
 
-  /** The skin was just written: each bumper on the car whose pose did not lay its cover on it already (`fitCover`) is laid on it now, as last posed. */
+  /** The skin was just written: the cover of each bumper on the car is laid on it, as last posed (`layCover`). */
   private followCovers(): void {
-    const skin = this.body.geometry.getAttribute("position").array as Float32Array;
-    for (let i = 0; i < 2; i++) {
-      if (this.coverFitted[i] === 0 && !this.bumperParts[i]!.detached) this.layCover(i, skin);
-    }
+    for (let i = 0; i < 2; i++) if (!this.bumperParts[i]!.detached) this.layCover(i);
   }
 
   protected override skinTorn(p: DetachPart): void {
@@ -1060,11 +1072,12 @@ export class DeformableCar extends CarParts {
     return k === 1 && !this.hoodOff() ? (this.hoodTyres?.unheldSerial() ?? -1) : -1;
   }
 
-  /** The meshes the crush skin writes (`updateSkin`): the body, the lids, the door skins, the light bar and the skinned panes. */
+  /** The meshes the crush skin writes (`updateSkin`): the body, the lids, the door skins, the light bar, the skinned panes and the bumpers, whose covers ride the body's (`rideCover`). */
   skinGeometries(): THREE.BufferGeometry[] {
     const geometries = [this.body.geometry, this.hood.geometry, this.trunk.geometry, this.doorMeshL.geometry, this.doorMeshR.geometry];
     if (this.lightBar) geometries.push(this.lightBar.geometry);
     for (const pane of this.glassPanes) if (pane.skin) geometries.push(pane.mesh.geometry);
+    for (const mesh of this.bumperMeshes) geometries.push(mesh.geometry);
     return geometries;
   }
 
@@ -1210,7 +1223,6 @@ export class DeformableCar extends CarParts {
     this.smoothDrawnSkin();
     if (!this.panelsFollow) return;
     this.poseOpenShells();
-    this.coverFitted.fill(0);
     this.followGlass();
     if (this.deform.skinBaked) this.followCovers();
   }

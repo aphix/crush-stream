@@ -156,9 +156,8 @@ function lowestClearance(o: THREE.Object3D, below = -Infinity, clearAbove = Infi
 function bumperHalfWidth(group: THREE.Object3D): number {
   const mesh = group.children.find((o): o is THREE.Mesh => o instanceof THREE.Mesh);
   if (!mesh) return 1;
-  const g = mesh.geometry;
-  if (!g.boundingBox) g.computeBoundingBox();
-  return Math.max(-g.boundingBox!.min.x, g.boundingBox!.max.x);
+  const { min, max } = REST_BOX.get(mesh.geometry)!;
+  return Math.max(-min.x, max.x);
 }
 
 const _bumpW = new THREE.Vector3();
@@ -583,23 +582,33 @@ export abstract class CarParts extends CarGlass {
     }
     const bar = this.drawnBar;
     if (bar === null) return;
-    const mesh = bar.mesh;
-    const restL = this.deform.massRest("bumperFL");
-    const restR = this.deform.massRest("bumperFR");
-    const left = restL.z - fl.z;
-    const right = restR.z - fr.z;
+    const left = this.deform.massRest("bumperFL").z - fl.z;
+    const right = this.deform.massRest("bumperFR").z - fr.z;
     if (left === bar.crush[0] && right === bar.crush[1]) return;
     bar.crush[0] = left;
     bar.crush[1] = right;
-    const attr = mesh.geometry.getAttribute("position") as THREE.BufferAttribute;
+    this.placeBar();
+  }
+
+  /** Every point of the drawn push bar from its rest reach, its crush and its face's place at once: never from where it stood, so it stands the same however many frames were drawn before. */
+  private placeBar(): void {
+    const bar = this.drawnBar!;
+    const geometry = bar.mesh.geometry;
+    const attr = geometry.getAttribute("position") as THREE.BufferAttribute;
     const arr = attr.array as Float32Array;
+    const restL = this.deform.massRest("bumperFL").x;
+    const across = this.deform.massRest("bumperFR").x - restL;
+    const left = bar.crush[0]!;
+    const right = bar.crush[1]!;
     // shortcut: the folded tubes keep their rest normals; recompute them if a folded bar reads wrong in the light.
     for (let v = bar.from; v < bar.to; v++) {
-      const t = THREE.MathUtils.clamp((arr[v * 3]! - restL.x) / (restR.x - restL.x), 0, 1);
+      const t = THREE.MathUtils.clamp((arr[v * 3]! - restL) / across, 0, 1);
       const z = bar.restZ[v - bar.from]!;
       arr[v * 3 + 2] = bar.ahead + z - ((PUSH_BAR_REACH - Math.max(PUSH_BAR_DRAWN_MIN, barReach(PUSH_BAR_REACH, left + (right - left) * t))) * Math.max(0, z - bar.face)) / PUSH_BAR_REACH;
     }
     attr.needsUpdate = true;
+    geometry.boundingBox = null;
+    geometry.boundingSphere = null;
   }
 
   /** The drawn push bar back at its rest reach (`resetVisual`), its folds forgotten; a held reset leaves a torn bumper's bar as it lies. */
@@ -610,6 +619,8 @@ export abstract class CarParts extends CarGlass {
     const arr = attr.array as Float32Array;
     for (let v = bar.from; v < bar.to; v++) arr[v * 3 + 2] = bar.restZ[v - bar.from]!;
     attr.needsUpdate = true;
+    bar.mesh.geometry.boundingBox = null;
+    bar.mesh.geometry.boundingSphere = null;
     bar.crush.fill(NaN);
     bar.ahead = 0;
   }
@@ -617,12 +628,10 @@ export abstract class CarParts extends CarGlass {
   /** The drawn push bar moved with its bumper's face, which the cover laid on a dented skin (`rideCover`) puts `ahead` (m) of its rest place: its fold is read from the face. */
   protected standBar(ahead: number): void {
     const bar = this.drawnBar;
+    // Not folded since it was built or reset (`crush` NaN): the pose that folds it reads `ahead` then.
     if (!bar || ahead === bar.ahead) return;
-    const attr = bar.mesh.geometry.getAttribute("position") as THREE.BufferAttribute;
-    const arr = attr.array as Float32Array;
-    for (let v = bar.from; v < bar.to; v++) arr[v * 3 + 2] = arr[v * 3 + 2]! + ahead - bar.ahead;
-    attr.needsUpdate = true;
     bar.ahead = ahead;
+    if (!Number.isNaN(bar.crush[0]!)) this.placeBar();
   }
 
   /**

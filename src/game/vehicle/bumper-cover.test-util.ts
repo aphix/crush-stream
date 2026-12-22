@@ -156,8 +156,6 @@ export interface CoverReading extends Hidden {
   /** The furthest (mm) a point of the cover stands from both the skin and the bumper it was styled on: a fin. */
   stray: number;
   strayAt: string;
-  /** The sharpest inward fold (degrees) between two faces side by side along the cover, whose plan only ever turns outward: a lump. */
-  dent: number;
 }
 
 /** The cover's faces (not its push bar's) as triangles; its rim's returns run inward and are told by their normals. */
@@ -203,26 +201,6 @@ function strayOf(cover: Triangles, against: Triangles): { stray: number; strayAt
     strayAt = placeName(p);
   }
   return { stray: worst * 1000, strayAt };
-}
-
-function dentOf(cover: Triangles): number {
-  const edges = new Map<string, THREE.Triangle>();
-  const key = (v: THREE.Vector3): string => v.toArray().map((c) => c.toFixed(5)).join();
-  const [n, m, along] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
-  let worst = 0;
-  for (const tri of faces(cover)) {
-    if (tri.getArea() < 1e-6) continue;
-    for (const [a, b] of [[tri.a, tri.b], [tri.b, tri.c], [tri.c, tri.a]] as const) {
-      const other = edges.get(key(b) + key(a));
-      edges.set(key(a) + key(b), tri);
-      if (!other || Math.abs(along.subVectors(b, a).normalize().y) < 0.7) continue;
-      const turn = THREE.MathUtils.radToDeg(tri.getNormal(n).angleTo(other.getNormal(m)));
-      // Folded inward: the other face's middle stands in front of this one. A rim's return is a fold of its own.
-      const inward = n.dot(other.getMidpoint(along).sub(a)) > 0;
-      if (inward && turn < 60) worst = Math.max(worst, turn);
-    }
-  }
-  return worst;
 }
 
 /** One end's drawn triangles in the car's frame: its bumper's own cover and black inlay (push bar, pipes and hitch left out), and the skin round it. */
@@ -271,5 +249,5 @@ export function coverReading(style: BodyStyle, front: boolean): CoverReading {
   const skin = [...trianglesOf(freshGeometry(style, "body"), lifted(0, 0)), ...trianglesOf(freshGeometry(style, "hood"), lifted(...drawn.hood.origin)), ...trianglesOf(freshGeometry(style, "trunkLid"), lifted(...bootPivot(drawn.boot)))];
   const end: End = { ...coverOf(freshGeometry(style, front ? "bumperFront" : "bumperRear"), seated, style, front), skin };
   const styled = trianglesOf(makeBumperGeometry(front, style), seated);
-  return { ...hiddenOf(end, front), ...strayOf(end.cover, [...skin, ...styled]), dent: dentOf(end.cover) };
+  return { ...hiddenOf(end, front), ...strayOf(end.cover, [...skin, ...styled]) };
 }
