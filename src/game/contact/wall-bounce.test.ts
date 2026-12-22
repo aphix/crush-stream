@@ -209,6 +209,29 @@ describe("given a sedan leaning 17 degrees, on either side and on its roof, a wa
   }
 });
 
+describe("given a sedan struck on its tail at bumper height on roads 0 m, 10 m and -2 m high", () => {
+  /** The upward speed (m/s) of each of its masses once the hit has armed. */
+  function rises(road: number): number[] {
+    const car = makeCar();
+    launch(car, 0, 0, 0, 0, 0);
+    car.group.position.y = road;
+    car.group.updateMatrixWorld(true);
+    car.deform.bindKinematic(car.group, car.velocity, car.angular);
+    car.applyImpact(new THREE.Vector3(0, road + 0.48, -2.2), new THREE.Vector3(0, 0, 1), 15, 15);
+    return car.deform.masses.map((m) => m.vel.y);
+  }
+
+  // mutation: sed -i 's/0.82 - (worldPoint.y - originY)/0.82 - worldPoint.y/' src/game/deform/deform-state.ts
+  it("when the hit arms, then its parts leave upward at the same speeds on all three", () => {
+    const level = rises(0);
+    expect(Math.max(...level), "control: the hit lifts a part of the tail (m/s)").toBeGreaterThan(0.01);
+    for (const road of [10, -2]) {
+      const worst = Math.max(...rises(road).map((v, k) => Math.abs(v - level[k]!)));
+      expect(worst, `on the road at ${road} m a part leaves ${worst.toFixed(4)} m/s off the one at 0 m`).toBeLessThan(1e-9);
+    }
+  });
+});
+
 /** How far (m) the one body point a ramp's side meets stands in it: a tail a few cm in the back face, under the ramp's top. */
 const SIDE_POINT_IN = 0.02;
 
