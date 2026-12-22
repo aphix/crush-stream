@@ -21,6 +21,11 @@ const FAR_SHARE = 0.25;
 /** Jacket and shirt cloth end at the shirt collar's top, at most this far over it and this far under it (m). */
 const OVER_COLLAR = 0.001;
 const UNDER_COLLAR = 0.01;
+/** At every bearing of that half of his neck (degrees from the first on) the cloth reaches at least this high (m): the shirt V stands before the front, and behind the collar covers down to 1.451. */
+const CLOTH_REACH = [
+  { side: "in front of", from: 0, least: 1.43 },
+  { side: "behind", from: 180, least: 1.45 },
+] as const;
 /** Her scoop's side, from here to here (degrees from her +x: nearer the shoulder's top its edge turns back along the strap, two edges at one bearing), runs at least this far out (m). */
 const SCOOP_SIDE = [36, 48] as const;
 const SCOOP_WIDE = 0.09;
@@ -84,8 +89,8 @@ describe("given the groove that ends a crew neck's rib", () => {
 
 describe("given a man in a shirt collar", () => {
   const testCases = [
-    { it: "when he stands in a suit, then no jacket shows over his white collar and it reaches up to it", cop: false },
-    { it: "when a cop stands in his uniform, then no shirt shows over his collar and it reaches up to it", cop: true },
+    { it: "when he stands in a suit, then no jacket shows over his white collar and it reaches up under it all round", cop: false },
+    { it: "when a cop stands in his uniform, then no shirt shows over his collar and it reaches up under it all round", cop: true },
   ] as const;
 
   for (const testCase of testCases) {
@@ -95,9 +100,15 @@ describe("given a man in a shirt collar", () => {
       expect(collared.length, "vertices of the collar").toBeGreaterThan(0);
       const collarTop = Math.max(...collared.map(({ at }) => at.y));
       const figure = figureIn("rest", testCase.cop, look);
-      const cloth = highestCloth(neckColumns(figure, BEARING_STEP), neckShaderOf(litFragment(figure.mesh)), scoopOf(figure));
+      const [shader, scoop] = [neckShaderOf(litFragment(figure.mesh)), scoopOf(figure)];
+      const ends = neckColumns(figure, BEARING_STEP).map((column) => ({ bearing: column.bearing, top: highestCloth([column], shader, scoop) }));
+      const cloth = Math.max(...ends.map(({ top }) => top));
       expect(cloth - collarTop, "the highest cloth over the collar's top (m)").toBeLessThan(OVER_COLLAR);
       expect(collarTop - cloth, "the highest cloth under the collar's top (m): no gap of skin").toBeLessThan(UNDER_COLLAR);
+      for (const { side, from, least } of CLOTH_REACH) {
+        const lowest = ends.filter(({ bearing }) => bearing >= from && bearing < from + 180).reduce((a, b) => (b.top < a.top ? b : a));
+        expect(lowest.top, `the lowest the cloth ends ${side} his neck (m), at ${lowest.bearing} degrees round it`).toBeGreaterThan(least);
+      }
     });
   }
 });
