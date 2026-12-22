@@ -286,7 +286,7 @@ export function solveRows(n: number): void {
       _tn.copy(_vp).divideScalar(-slide);
       reach(c, _tn, _tn, q, false);
       _fd.copy(FRA[c]!).addScaledVector(_tn, slide * _s[S_REACH]!);
-      // A wreck's dragged tyre (a dead drivetrain, locked) rubs at Coulomb μ `CRASH.muSlide` times the grip of the surface under it, as a live car's sliding tyre does (`applyDrive`).
+      // A wreck's dragged tyre (a dead drivetrain, locked) rubs at Coulomb μ `CRASH.muSlide` times the grip of the surface under it; the class's tyre (`TYRE_GRIP`), which a live car's slide takes too (`applyDrive`), is not read.
       const mu = TYRE[c] && body.wreck && parked ? CRASH.muSlide * GRIP[c]! : MU[c]!;
       // A contact's give-backs over the passes can leave what it carries a rounding error below zero (-2.6e-18): its bound is then nil,
       // not negative, or the bound turned the held grip around and a grip of 0 against it divided by 0 (NaN through a stack of sedans).

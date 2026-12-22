@@ -215,6 +215,8 @@ export class DeformableCar extends CarParts {
     this.crashed = true;
     this.deform.drivetrainAlive = false;
     this.kills++;
+    // Asleep under its brake it was held by it: a dead one lies on dragged tyres, which a steep bank pulls away.
+    this.wake();
   }
 
   /** Upright at (x, z) facing `yaw`, moving at `speed` along `dir` (`forward` or `fwdFlat`, read after the basis refresh). */
