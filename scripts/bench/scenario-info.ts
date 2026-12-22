@@ -47,7 +47,7 @@ export const SCENARIO_INFO: Record<string, ScenarioInfo> = {
   },
   "wreck-stopped-apart": {
     about: "the same 8 wrecks standing 40 m apart, drivetrain alive, brake held: the one variable vs wreck-driving-apart is driving vs stopped",
-    sizes: "the relock on a standing wreck whose drivetrain is alive (holdWakes, sleepOnWreck)",
+    sizes: "the relock and the sleep of a standing wreck whose drivetrain is alive, its brake held",
     lone: true,
     warmS: 2,
     windowS: 12,

@@ -6,7 +6,7 @@ import { activeGround } from "../world/ground.ts";
 import { CarParts } from "./car-parts.ts";
 import { type DetachPart, END_WINDOW, type PartNetState, REARM_QUIET_S, SHELLS, type ShellName } from "./car-core.ts";
 import { HUBS, REST_SPEED, _s, S_LIFTING } from "./car-air-body.ts";
-import { FLIGHT_ASLEEP, FLIGHT_BORNE, FLIGHT_CONTACT, FLIGHT_DOWN, FLIGHT_DRIFT, FLIGHT_END_AGO, FLIGHT_END_REACH, FLIGHT_END_SQUEEZE, FLIGHT_EULER, FLIGHT_INV_YAW, FLIGHT_POSITION, FLIGHT_QUATERNION, FLIGHT_RAMPS, FLIGHT_REST, FLIGHT_RIDE, FLIGHT_SLEEP, FLIGHT_SPIN, FLIGHT_VELOCITY, FLIGHT_WHEEL_RATE, FLIGHT_WHEEL_SPIN } from "./car-flight.ts";
+import { FLIGHT_ASLEEP, FLIGHT_BORNE, FLIGHT_BRAKES, FLIGHT_CONTACT, FLIGHT_DOWN, FLIGHT_DRIFT, FLIGHT_END_AGO, FLIGHT_END_REACH, FLIGHT_END_SQUEEZE, FLIGHT_EULER, FLIGHT_INV_YAW, FLIGHT_POSITION, FLIGHT_QUATERNION, FLIGHT_RAMPS, FLIGHT_REST, FLIGHT_RIDE, FLIGHT_SLEEP, FLIGHT_SPIN, FLIGHT_VELOCITY, FLIGHT_WHEEL_RATE, FLIGHT_WHEEL_SPIN } from "./car-flight.ts";
 import { onWreckTop, readContact } from "./car-air-points.ts";
 import { stepFree, wreckCentre, wreckInvI } from "./car-air.ts";
 import { bodyLift, Suspension, UPRIGHT_UP_Y, tyresUnderSkin } from "./car-suspension.ts";
@@ -418,6 +418,8 @@ export class DeformableCar extends CarParts {
       this.sleepX = buf[o + FLIGHT_SLEEP]!;
       this.sleepZ = buf[o + FLIGHT_SLEEP + 1]!;
       this.suspension.state(this.group, buf, o + FLIGHT_RIDE, true);
+      this.drive.brake = buf[o + FLIGHT_BRAKES]!;
+      this.drive.ebrake = buf[o + FLIGHT_BRAKES + 1] !== 0;
       return;
     }
     this.angular.toArray(buf, o);
@@ -445,6 +447,8 @@ export class DeformableCar extends CarParts {
     buf.set(this.wheelRate, o + FLIGHT_WHEEL_RATE);
     buf[o + FLIGHT_ASLEEP] = this.asleep ? 1 : 0;
     this.suspension.state(this.group, buf, o + FLIGHT_RIDE, false);
+    buf[o + FLIGHT_BRAKES] = this.drive.brake;
+    buf[o + FLIGHT_BRAKES + 1] = this.drive.ebrake ? 1 : 0;
   }
 
   /**

@@ -112,14 +112,14 @@ describe("given the scenarios", () => {
     expect(wreck!).toMatch(/frozen-state breaches\s+0\s+0/);
   });
 
-  it("when 8 wrecks stand still with the brake held, then none ever sleeps (the held brake restarts every rest timer each slice), and with epi.holdWakes every one sleeps from the first slice of the window", async () => {
+  it("when 8 wrecks have stood still for 3 s with the brake held, then every one sleeps from the first slice of the window, epicenter off or on", async () => {
     const out = mkdtempSync(path.join(tmpdir(), "bench-"));
     const lines: string[] = [];
-    const code = await main(["run", "wreck-stopped-apart", "--arm", "today:", "--arm", "hold:epi.holdWakes=1", "--warm", "3", "--window", "1", "--order", "abba", "--max-load", "1000", "--out", out], (l: string) => lines.push(l));
+    const code = await main(["run", "wreck-stopped-apart", "--arm", "off:epi.on=0", "--arm", "on:epi.on=1", "--warm", "3", "--window", "1", "--order", "abba", "--max-load", "1000", "--out", out], (l: string) => lines.push(l));
     expect(code).toBe(0);
     const text = lines.join("\n");
-    expect(text, "no wreck slept today, every one did with the knob").toMatch(/asleepCarSlices\/s\s+0\s+\d{3}/);
-    expect(text, "the awake wreck slices of today are the asleep ones of the knob").toMatch(/wreckCarSlices\/s\s+\d{3}\s+0/);
+    expect(text, "asleep in both arms").toMatch(/asleepCarSlices\/s\s+\d{3}\s+\d{3}/);
+    expect(text, "awake in neither").toMatch(/wreckCarSlices\/s\s+0\s+0/);
   });
 
   it("when a pile of wrecks is pushed in every slice, then epicenter on and off drift apart no further than 2.5 times what the sim does to a 1 micrometre nudge with every knob off (the pile is chaotic: whole against whole nudged 1 um is centimetres)", async () => {

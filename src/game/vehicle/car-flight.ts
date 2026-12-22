@@ -28,4 +28,6 @@ export const FLIGHT_WHEEL_RATE = FLIGHT_WHEEL_SPIN + 4;
 export const FLIGHT_ASLEEP = FLIGHT_WHEEL_RATE + 4;
 /** The body's ride on its springs (`Suspension.state`), which a part tears off from. */
 export const FLIGHT_RIDE = FLIGHT_ASLEEP + 1;
-export const FLIGHT = FLIGHT_RIDE + RIDE_STATE;
+/** The brake and the handbrake held in the last step (`drive.brake`, `drive.ebrake`): letting them go wakes a sleeping wreck (`applyDrive`). */
+export const FLIGHT_BRAKES = FLIGHT_RIDE + RIDE_STATE;
+export const FLIGHT = FLIGHT_BRAKES + 2;
