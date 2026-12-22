@@ -101,11 +101,11 @@ const _hit = new Float64Array(FF_SIZE);
 /**
  * The car this slice, as every solid meets it (`measure`): its body's lowest and highest points (m) and its vertical speed (`fall`, m/s), whether it was a wreck as the slice began (`wreck`), its footprint (`footprint`'s plan
  * box: the middle's offset (`cx` along right, `cz` along forward) from the origin, half width `hw`, half length `hl`, the far
- * corner's reach from the origin), how far past a solid's reach a hard-driving car is still asked about (`markApproach`), and the
+ * corner's reach from the origin), its centre of mass (`mx`, `mz`, world) as it stood with its origin at `atX`, `atZ`, how far past a solid's reach a hard-driving car is still asked about (`markApproach`), and the
  * plane of the wall piece whose hold face it was last held on (`braked`, the face's unit normal and its offset): the pieces of one
  * wall hold a car once.
  */
-const _span = { low: 0, high: 0, fall: 0, wreck: false, cx: 0, cz: 0, hw: 0, hl: 0, mx: 0, mz: 0, reach: 0, ahead: 0, braked: false, nx: 0, nz: 0, off: 0 };
+const _span = { low: 0, high: 0, fall: 0, wreck: false, cx: 0, cz: 0, hw: 0, hl: 0, mx: 0, mz: 0, atX: 0, atZ: 0, reach: 0, ahead: 0, braked: false, nx: 0, nz: 0, off: 0 };
 
 /** Two wall faces are one wall's: normals within 5° (cos), planes within this many metres of each other. */
 const SAME_WALL_COS = 0.996;
@@ -133,6 +133,8 @@ function footprint(car: DeformableCar): void {
   _plan[2] = Math.min(_plan[2]!, _tilt[2]!);
   _plan[3] = Math.max(_plan[3]!, _tilt[3]!);
   const pos = car.group.position;
+  _span.atX = pos.x;
+  _span.atZ = pos.z;
   const d = car.deform;
   let mass = 0;
   let cx = 0;
@@ -375,8 +377,9 @@ function solidContact(car: DeformableCar, i: number, s: Surface, k: number, knoc
   _foot[FOOT_FZ] = car.fwdFlat.z;
   _foot[FOOT_HW] = _span.hw;
   _foot[FOOT_HL] = _span.hl;
-  _foot[FOOT_MX] = _span.mx;
-  _foot[FOOT_MZ] = _span.mz;
+  // The centre of mass goes with the car: a solid met earlier this slice may have pushed it past this one's middle, and this one pushes to the side it is on now.
+  _foot[FOOT_MX] = _span.mx + (pos.x - _span.atX);
+  _foot[FOOT_MZ] = _span.mz + (pos.z - _span.atZ);
   if (role !== KNOCK) partContact(car, prismBox(_solid, s, k), dt);
   const touched = footFace(P, o, _foot, v.x, v.z, dt, _hit);
   if (touched) s.prismTouches++;
