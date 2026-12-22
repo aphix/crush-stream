@@ -512,14 +512,14 @@ function loopSign(loop: readonly SkinPoint[]): number {
   return area.dot(normal) >= 0 ? 1 : -1;
 }
 
-/** Rows of points along `line` (densified), each `[out, up]` off its line point: out across the line (away from a closed loop's inside) and met on the skin again, so a bezel's foot hugs a curving corner; then up along the skin normal. Stitched into quads. */
-function lampRibbon(skin: LampSkin, line: readonly SkinPoint[], closed: boolean, rows: readonly (readonly [number, number])[]): Patch {
+/** Rows of points along the closed `line`, each `[out, up]` off its line point: out across the line (away from the loop's inside) and met on the skin again, so a bezel's foot hugs a curving corner; then up along the skin normal. Stitched into quads. */
+function lampRibbon(skin: LampSkin, line: readonly SkinPoint[], rows: readonly (readonly [number, number])[]): Patch {
   const n = line.length;
-  const sign = closed ? loopSign(line) : 1;
+  const sign = loopSign(line);
   const points: SkinPoint[] = [];
   for (let i = 0; i < n; i++) {
     const s = line[i]!;
-    const beside = closed ? [line[(i + n - 1) % n]!, line[(i + 1) % n]!] : [line[Math.max(0, i - 1)]!, line[Math.min(n - 1, i + 1)]!];
+    const beside = [line[(i + n - 1) % n]!, line[(i + 1) % n]!];
     // At a shut line the rim ends square to its own panel's run, not turned toward the other panel's.
     const [prev, next] = beside.map((other) => (other.lid === s.lid ? other : s)) as [SkinPoint, SkinPoint];
     const out = new THREE.Vector3().crossVectors(next.p.clone().sub(prev.p), s.n).normalize().multiplyScalar(sign);
@@ -533,7 +533,7 @@ function lampRibbon(skin: LampSkin, line: readonly SkinPoint[], closed: boolean,
   }
   const r = rows.length;
   const index: number[] = [];
-  for (let i = 0; i < (closed ? n : n - 1); i++) {
+  for (let i = 0; i < n; i++) {
     const j = (i + 1) % n;
     // A lid opens away from the body: nothing is stretched across its shut line.
     if (line[i]!.lid !== line[j]!.lid) continue;
@@ -633,12 +633,12 @@ function buildShape(shape: LampShape, skin: LampSkin, tone: (geo: THREE.BufferGe
     const rimTone = shape.bezel === "chrome" ? "chrome" : "dark";
     for (const [i, l] of loops.entries()) {
       const rim = drapes[i]!.rim(l);
-      pieces.push([lampRibbon(skin, rim, true, lip.slice(0, 2)), 0, rimTone, LAMP_LAYER.bezel], [lampRibbon(skin, rim, true, lip.slice(1)), 0, rimTone, LAMP_LAYER.foot]);
+      pieces.push([lampRibbon(skin, rim, lip.slice(0, 2)), 0, rimTone, LAMP_LAYER.bezel], [lampRibbon(skin, rim, lip.slice(1)), 0, rimTone, LAMP_LAYER.foot]);
     }
   }
   const body: THREE.BufferGeometry[] = [];
   const lid: THREE.BufferGeometry[] = [];
-  for (const [patch, up, t, glows] of pieces) {
+  for (const [patch, up, t, layer, glows] of pieces) {
     const [b, l] = patchGeometry(patch, up);
     for (const [share, geo] of [[body, b], [lid, l]] as const) {
       geo.userData.lampLayers = new Array<number>(geo.getAttribute("position").count).fill(layer);
