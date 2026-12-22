@@ -41,8 +41,9 @@ no hitching ([`DESIGN_PILLARS.md`](DESIGN_PILLARS.md)).
   countdown or the sandbox's first seconds. After boot a warm-up draws only the meshes whose material gained a program.
 - Both car finish states warm whatever the tier (`EngineWarm.eachFinish`): plain paint for both outputs, the finish (it
   draws only at `high` and `ultra`) for the HDR target alone, so it has no canvas twin. A tier switch that changes the
-  finish queues the same warm-up, which finds every program linked and drawn and skips its draws. When a switch only
-  compiled them, its first frame drew 6 new programs and took 162–194 ms (`check:programs`, headless ANGLE/GL).
+  finish queues that warm-up for the meshes in car paint alone (`EngineWarm.warmFinish`), which finds every program linked and
+  drawn and skips its draws, but for paint made since the last warm-up. Looking up the whole scene's programs instead took
+  15-20 ms after every step of Auto (node, the open world with 24 cars). When a switch only compiled them, its first frame drew 6 new programs and took 162–194 ms (`check:programs`, headless ANGLE/GL).
 - A scratched car's bumpers draw in trims of their own (`ownTrim`), which key and compile the finish by their own state
   (`asFinishOf`): the shared trim they were cloned from is switched by no draw once every bumper of its colour is a copy, so a
   copy keyed by it kept the finish of the tier it was made at (a finish program for the canvas after a step down, a bare

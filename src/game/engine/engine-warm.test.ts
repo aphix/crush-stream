@@ -43,6 +43,8 @@ describe("given the engine warming its programs before the loop starts", () => {
   let fire: (type: string) => void;
   const drawnDebugViews = new Set<string>();
   const compiledPasses = new Set<string>();
+  /** Per pass of the game scene's compiles, what was linked: the scene, or meshes of it. */
+  const compiledRoots: THREE.Object3D[] = [];
   const drawnPasses = new Set<string>();
   const drawnMaterials = new Set<THREE.Material>();
   /** Instanced meshes the main scene's draws issued an instance of (three issues no draw for none). */
@@ -73,7 +75,10 @@ describe("given the engine warming its programs before the loop starts", () => {
     // Links for real (three's compile); its async poll is skipped, as the stand-in context has no KHR_parallel_shader_compile and three warns.
     const compile = engine["renderer"].compile.bind(engine["renderer"]);
     const compileAsync = async (scene: THREE.Object3D, camera: THREE.Camera, target?: THREE.Scene | null): Promise<THREE.Object3D> => {
-      if (scene === engine["scene"]) compiledPasses.add(pass());
+      if (scene === engine["scene"] || target === engine["scene"]) {
+        compiledPasses.add(pass());
+        compiledRoots.push(scene);
+      }
       compile(scene, camera, target);
       return scene;
     };
@@ -146,6 +151,31 @@ describe("given the engine warming its programs before the loop starts", () => {
     await engine.warmsIdle();
     expect([...compiledPasses].sort().join()).toBe(FINISH_PASSES);
     expect(paintKey().includes(FINISH_KEY_MARK), `key ${paintKey()}`).toBeTruthy();
+  });
+
+  it("when the tier steps from High to Low in play, then only the meshes in car paint are linked for it; when a course's art is queued in the same turn, then the whole scene is", async () => {
+    engine.setFxTier("high");
+    await engine.warmsIdle();
+    const painted = new Set<THREE.Object3D>();
+    let meshes = 0;
+    engine["scene"].traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      meshes++;
+      if ([o.material].flat().some((m: THREE.Material) => m.userData.carFinish !== undefined)) painted.add(o);
+    });
+    expect(painted.size, "control: meshes in car paint").toBeGreaterThan(0);
+    expect(meshes, "control: the scene holds others too").toBeGreaterThan(painted.size);
+    compiledRoots.length = 0;
+    engine.setFxTier("low");
+    await engine.warmsIdle();
+    expect(compiledRoots.length, "a pass a finish state and output").toBe(FINISH_PASSES.split(",").length);
+    for (const root of compiledRoots) expect(root.children.length === painted.size && root.children.every((mesh) => painted.has(mesh)), "exactly the painted meshes are linked").toBe(true);
+    expect([...painted].filter((mesh) => mesh.parent === null).length, "meshes taken off their cars").toBe(0);
+    compiledRoots.length = 0;
+    engine.setFxTier("high");
+    engine["queueWarm"]();
+    await engine.warmsIdle();
+    expect(compiledRoots.length > 0 && compiledRoots.every((root) => root === engine["scene"]), "with a scene's warm-up in the same turn, the whole scene").toBe(true);
   });
 
   it("when every car is scratched at High and the tier steps down to Minimal and back up, then the scratch and each step's first frame link nothing, and no finish program is linked for the canvas", async () => {

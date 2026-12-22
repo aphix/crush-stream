@@ -413,6 +413,15 @@ export function applyCarFinish(root: THREE.Object3D, enabled: boolean | Readonly
   return changed;
 }
 
+/** Every mesh under `root` wearing a material that can draw the finish, on or off: all that a switch of the finish changes. */
+export function finishMeshes(root: THREE.Object3D): THREE.Mesh[] {
+  const meshes: THREE.Mesh[] = [];
+  root.traverse((object) => {
+    if (object instanceof THREE.Mesh && [object.material].flat().some((material: THREE.Material) => isCarFinishState(material.userData.carFinish))) meshes.push(object);
+  });
+  return meshes;
+}
+
 /** Every material under `root` drawing the finish now: `applyCarFinish(root, set)` puts these states back. */
 export function finishedMaterials(root: THREE.Object3D): Set<THREE.Material> {
   const on = new Set<THREE.Material>();
