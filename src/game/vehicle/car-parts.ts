@@ -22,7 +22,7 @@ import type { DeformableCar } from "./car.ts";
 import { rigidCentre } from "./car-air.ts";
 import { CarGlass } from "./car-glass-break.ts";
 import { GLASS_NAMES } from "./car-glass.ts";
-import { BUMPER_TEAR_MPS, type DetachPart, DOOR_AJAR, DOOR_DAMP, type DoorHinge, type GlassName, type GlassPane, type GlassPart, HIT_DOOR, HIT_HOOD, HIT_LID, HIT_MIRROR, HIT_PANEL, LATCH_CATCH_RATE, LATCH_POP_MPS, LATCH_REACH_M, LID_LATCH_CRUSH_M, type Lamp, type LooseBody, MIRROR_BREAK_J, type PartNetState } from "./car-core.ts";
+import { BUMPER_TEAR_MPS, type DetachPart, DOOR_AJAR, DOOR_DAMP, type DoorHinge, type GlassName, type GlassPane, type GlassPart, HIT_DOOR, HIT_HOOD, HIT_LID, HIT_MIRROR, HIT_PANEL, LATCH_CATCH_RATE, LATCH_POP_MPS, LATCH_REACH_M, LID_LATCH_CRUSH_M, type Lamp, type LooseBody, MIRROR_BREAK_J, type PartNetState, REST_BOX } from "./car-core.ts";
 import type { GlowKind } from "./lamp-lights.ts";
 import {
   DOOR_ACC_MAX,
@@ -101,7 +101,7 @@ function growByTransformed(box: THREE.Box3, local: THREE.Box3, m: THREE.Matrix4)
 }
 
 /**
- * Grows `box` by what `o` and its descendants draw, at their world matrices as they stand: a visible mesh's geometry, a part seat's `drawn`
+ * Grows `box` by what `o` and its descendants draw, at their world matrices as they stand: a visible mesh's geometry (a skinned one's at rest, `REST_BOX`), a part seat's `drawn`
  * part. A part seat's `geometry` is the platform part the sim measures, not where the style draws its own (`Box3.setFromObject` read it: a
  * pickup's bumper box reached 4.2 m off the bumper, and the bumper was lifted 2.6 m to clear the road under that phantom).
  */
@@ -109,8 +109,12 @@ export function growDrawn(o: THREE.Object3D, box: THREE.Box3, frame: THREE.Matri
   if (!o.visible) return;
   const geometry = o instanceof PartSeat ? o.drawn : o instanceof THREE.Mesh ? (o.geometry as THREE.BufferGeometry) : null;
   if (geometry !== null) {
-    if (geometry.boundingBox === null) geometry.computeBoundingBox();
-    growByTransformed(box, geometry.boundingBox!, frame ? _rel.multiplyMatrices(frame, o.matrixWorld) : o.matrixWorld);
+    let own = REST_BOX.get(geometry);
+    if (own === undefined) {
+      if (geometry.boundingBox === null) geometry.computeBoundingBox();
+      own = geometry.boundingBox!;
+    }
+    growByTransformed(box, own, frame ? _rel.multiplyMatrices(frame, o.matrixWorld) : o.matrixWorld);
   }
   for (let i = 0; i < o.children.length; i++) growDrawn(o.children[i]!, box, frame);
 }
@@ -749,9 +753,8 @@ export abstract class CarParts extends CarGlass {
     out.hingeZ = hingeZ;
     out.edgeY = hingeY + s.length * (s.uy * c - s.uz * sn);
     out.edgeZ = hingeZ + s.length * (s.uy * sn + s.uz * c);
-    const geometry = (this.lidPart.object as THREE.Mesh).geometry as THREE.BufferGeometry;
-    if (geometry.boundingBox === null) geometry.computeBoundingBox();
-    out.halfWidth = Math.max(-geometry.boundingBox!.min.x, geometry.boundingBox!.max.x);
+    const { min, max } = REST_BOX.get(this.trunk.geometry)!;
+    out.halfWidth = Math.max(-min.x, max.x);
     return out;
   }
 

@@ -569,6 +569,7 @@ export abstract class DeformState extends DeformHit {
       arr[r + 2] = cageAxis(co, 16, u, v, w);
     }
     attr.needsUpdate = true;
+    geometry.boundingBox = null;
     if (normals) computeNormalsFast(geometry);
   }
 
@@ -621,6 +622,7 @@ export abstract class DeformState extends DeformHit {
       arr[r + 2] = pz - origin.z;
     }
     attr.needsUpdate = true;
+    geometry.boundingBox = null;
     computeNormalsFast(geometry);
   }
 

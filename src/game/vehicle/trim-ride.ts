@@ -43,5 +43,6 @@ export function rideSkin(geometry: THREE.BufferGeometry, ride: SkinRide, skin: F
     arr[r + 2] = skin[v + 2]! + offset[r + 2]! - origin.z;
   }
   attr.needsUpdate = true;
+  geometry.boundingBox = null;
   computeNormalsFast(geometry);
 }

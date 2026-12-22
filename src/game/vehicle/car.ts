@@ -774,11 +774,9 @@ export class DeformableCar extends CarParts {
       for (const g of this.glassPanes) {
         if (g.mesh.parent !== this.trunk || !g.skin || !g.restVerts) continue;
         this.deform.skinPanel(g.mesh.geometry, g.restVerts, g.skin, _zero);
-        g.mesh.geometry.computeBoundingBox();
       }
     } else if (p === this.lightBarPart) this.skinLightBar();
     else return;
-    (p.object as THREE.Mesh).geometry.computeBoundingBox();
     this.poseLidFittings();
   }
 
