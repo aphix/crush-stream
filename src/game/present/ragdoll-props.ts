@@ -14,7 +14,7 @@ import { knocksDown } from "../scenes/figure-strike.ts";
 import { PropReach } from "./ragdoll-prop-reach.ts";
 
 /** What the props' world needs of their drawing: where one is placed, and all back on their spots. */
-export type PropDraw = Pick<PropTumble, "place" | "reset"> & Partial<Pick<PropTumble, "leanOf">>;
+export type PropDraw = Pick<PropTumble, "place" | "reset"> & Partial<Pick<PropTumble, "lean" | "leanOf">>;
 
 /** A knocked-out prop as the capture trace has it: its placement index and prefab, its middle (m) and its velocity (m/s). */
 export type PropTrace = { index: number; prefab: string; x: number; y: number; z: number; vx: number; vy: number; vz: number };
@@ -248,6 +248,8 @@ export class PropBodies {
   private world: World | null = null;
   private placed: readonly Placed[] = [];
   private draw: PropDraw | null = null;
+  /** Where the props that lie as another world left them (`lay`) go once they are out here. */
+  private readonly laid = new Map<number, Float32Array>();
   /** The standing bodies are in the world. */
   private built = false;
   /** Per placement (null: not knockable): its body, its footprint colliders (one per piece of its prefab's collider), its own shape's colliders. */
@@ -329,6 +331,7 @@ export class PropBodies {
   /** A scene's placements (`placed`), drawn by `draw` (null headless): every prop stands, none built yet. */
   set(placed: readonly Placed[], draw: PropDraw | null): void {
     this.unbuild();
+    this.laid.clear();
     this.count = 0;
     const n = placed.length;
     this.placed = placed;
@@ -377,6 +380,7 @@ export class PropBodies {
 
   /** Every prop back standing on its spot (a new run). */
   clear(): void {
+    this.laid.clear();
     for (let k = 0; k < this.count; k++) this.stand(this.out[k]!);
     this.count = 0;
     this.state.fill(STAND);
@@ -427,6 +431,12 @@ export class PropBodies {
     this.held[i] = 0;
     if (this.state[i] === STAND) this.state[i] = DUE;
     if (this.built) this.fly(i);
+  }
+
+  /** Prop or broken post `i` lies where `pose` (its foot x, y, z in m, then its turn) has it, knocked there in another world: once its world is here. */
+  lay(i: number, pose: Float32Array): void {
+    this.laid.set(i, pose);
+    this.knock(i, -1, 0, 0, 0);
   }
 
   /**
@@ -903,7 +913,24 @@ export class PropBodies {
     this.sweep[i] = this.speed[i]! + hypot3(w.x, w.y, w.z) * this.reach[i]!;
     this.regroup(i, this.by[i]!);
     const o = i * 7;
+    const pose = this.laid.get(i);
+    if (pose !== undefined) this.layDown(i, body, pose);
     this.cover(i, this.cur[o]!, this.cur[o + 1]!, this.cur[o + 2]!, vx, vz);
+  }
+
+  /** Prop `i`, just out, is put where `pose` has it and still. */
+  private layDown(i: number, body: RigidBody, pose: Float32Array): void {
+    this.laid.delete(i);
+    _q.fromArray(pose, 3);
+    body.setTranslation(_b.copy(Y).applyQuaternion(_q).multiplyScalar(this.half[i]!).add(_p.fromArray(pose)), true);
+    body.setRotation(_q, true);
+    _v.x = _v.y = _v.z = 0;
+    body.setLinvel(_v, true);
+    body.setAngvel(_v, true);
+    readPose(body, this.cur, i * 7);
+    this.prev.set(this.cur.subarray(i * 7, i * 7 + 7), i * 7);
+    this.speed[i] = 0;
+    this.sweep[i] = 0;
   }
 
   /**

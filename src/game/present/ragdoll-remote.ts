@@ -102,7 +102,9 @@ export class RagdollRemote {
     this.worker.terminate();
   }
 
+  /** A new course: a new run too, so no answer from the old one places a prop on it. */
   setCourse(json: TrackJson, arm: SceneryArm): void {
+    this.reset();
     this.send({ type: "course", json, arm });
   }
 

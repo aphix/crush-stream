@@ -186,9 +186,8 @@ export interface ResultMessage {
   alpha: number;
   lastSlot: number;
   purses: Float32Array;
-  /** Knocked props placed this frame (`PROP_FLOATS` each), after the reset if `propsReset`. */
+  /** Knocked props placed this frame (`PROP_FLOATS` each). */
   props: Float32Array;
-  propsReset: boolean;
   spawned: { id: number; slot: number }[];
   hits: PartHit[];
   /** Per car, nonzero when a dummy, purse thing or knocked prop may reach it within `FIT_AHEAD` frames (the cars the main thread sends cages of); `WANT_PARTS` when a knocked prop or awake carton may. */

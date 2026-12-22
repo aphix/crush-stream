@@ -69,6 +69,8 @@ function turnToElevation(velocity: THREE.Vector3, elevation: number): void {
 
 /** The throwing layer: launching drivers, figures and passengers, the walker, knocked props, which world a run uses, and the mirror of the worker's answer. `RagdollSystem` adds the frame and camera on top. */
 export abstract class RagdollThrower extends RagdollStepper {
+  /** The props the run has knocked in the worker's world, each with the pose it was drawn in last (foot, turn; NaN before the first): what `takeOver` lays out here. */
+  protected readonly away = new Map<number, Float32Array>();
   /** The ball a camera's sweep moves (`sightClear`), made at the first sweep and again for another radius. */
   private sightBall: Shape | null = null;
   private sightRadius = 0;
@@ -95,7 +97,7 @@ export abstract class RagdollThrower extends RagdollStepper {
    */
   ejectWalker(e: Ejection, cars: readonly DeformableCar[]): number {
     if (!this.R || !this.world) return -1;
-    if (this.mode === "remote") this.reset();
+    if (this.mode === "remote") this.takeOver();
     this.mode = "inline";
     const t = this.ejectThrow(e, cars, false, NO_RELEASE_SCALE);
     // A walker's joints are the ones `attach` sets, not a thrown driver's loosened and braced ones.
@@ -212,11 +214,11 @@ export abstract class RagdollThrower extends RagdollStepper {
 
   /**
    * A dummy in `dress` stands with his feet at `at` facing `yaw`, held up and walked by the walker of his pool slot (`slot`: the player's, or a free one), leaving at `v` m/s; his slot, or -1 while Rapier is still loading.
-   * He lives in this thread's world, so a run the worker holds is begun again here, and a bounded ground gets its fixed colliders wide enough for everyone after him.
+   * He lives in this thread's world, so a run the worker holds is taken over here (`takeOver`), and a bounded ground gets its fixed colliders wide enough for everyone after him.
    */
   startWalker(at: THREE.Vector3, yaw: number, dress: { cop: boolean; look: DriverLook }, slot = WALKER_SLOT, v: THREE.Vector3 = NO_MOTION): number {
     if (!this.R || !this.world) return -1;
-    if (this.mode === "remote") this.reset();
+    if (this.mode === "remote") this.takeOver();
     this.mode = "inline";
     const c = this.course;
     if (c === null || activeGround() !== c.ground) this.buildStatics(at.x, at.z, at.y, STATICS_HALF);
@@ -400,6 +402,7 @@ export abstract class RagdollThrower extends RagdollStepper {
     this.course = { ground: track.ground(), track, placed };
     this.solids = null;
     this.broken.clear();
+    this.away.clear();
     // Patches of the old ground are not shared on; their dolls still take them out when they go.
     this.patches.length = 0;
     this.setFlights(placed);
@@ -419,6 +422,7 @@ export abstract class RagdollThrower extends RagdollStepper {
     this.course = { ground, track: null, placed };
     this.solids = solids;
     this.broken.clear();
+    this.away.clear();
     this.setFlights(placed);
     this.freeScenePatch();
     this.props.set(placed, props);
@@ -471,6 +475,7 @@ export abstract class RagdollThrower extends RagdollStepper {
       leanZ = _leant.y;
     }
     if (this.mode === "remote") {
+      if (!this.away.has(i)) this.away.set(i, new Float32Array(PROP_FLOATS - 1).fill(NaN));
       this.remote!.knock(i, car, vx, vy, vz, at, leanX, leanZ);
       return;
     }
@@ -488,6 +493,32 @@ export abstract class RagdollThrower extends RagdollStepper {
     if (this.mode === "remote") return false;
     this.wake();
     return this.props.throwFrom(i, at, v.x, v.y, v.z);
+  }
+
+  /**
+   * This thread's world takes a run over from the worker's (he gets out on foot, the worker failed): the worker's dummies are gone, but the sim has its props down and its posts leaning still, so they
+   * lie and lean here as they were drawn last. One knocked and not yet drawn falls where it stood.
+   */
+  private takeOver(): void {
+    const away = [...this.away];
+    const leans: [number, number, number][] = [];
+    const placed = this.course?.placed ?? [];
+    for (let i = 0; i < placed.length; i++) {
+      if (!this.props.isPost(i) || this.away.has(i)) continue;
+      this.tumble?.leanOf?.(i, _leant.set(0, 0));
+      if (_leant.x !== 0 || _leant.y !== 0) leans.push([i, _leant.x, _leant.y]);
+    }
+    this.reset();
+    for (const [i, x, z] of leans) this.tumble?.lean?.(i, x, z, true);
+    for (const [i, pose] of away) {
+      if (this.props.isPost(i)) this.breakPost(i);
+      if (Number.isNaN(pose[0]!)) {
+        this.props.knock(i, -1, 0, 0, 0);
+        continue;
+      }
+      this.tumble?.place(i, _p.fromArray(pose), _q.fromArray(pose, 3));
+      this.props.lay(i, pose);
+    }
   }
 
   /** Every prop of the scene back on its spot, the dummies as they are. */
@@ -671,11 +702,13 @@ export abstract class RagdollThrower extends RagdollStepper {
     this.mesh.visible = live > 0;
     this.purses?.importPoses(r.purses);
     this.purses?.pose(this.alpha);
-    if (r.propsReset) this.tumble?.reset();
     this.ropeReport.command = r.ropeCommand;
     this.ropeReport.floats.set(r.ropes);
     if (r.thuds !== null) for (let k = 0; k < r.thuds.length; k += BODY_HIT_FLOATS) this.logBodyHit(r.thuds[k]!, r.thuds[k + 1]!, r.thuds[k + 2]!, r.thuds[k + 3]!, r.thuds[k + 4]!);
-    for (let k = 0; k < r.props.length; k += PROP_FLOATS) this.tumble?.place(r.props[k]!, _p.fromArray(r.props, k + 1), _q.fromArray(r.props, k + 4));
+    for (let k = 0; k < r.props.length; k += PROP_FLOATS) {
+      this.tumble?.place(r.props[k]!, _p.fromArray(r.props, k + 1), _q.fromArray(r.props, k + 4));
+      this.away.get(r.props[k]!)?.set(r.props.subarray(k + 1, k + PROP_FLOATS));
+    }
     for (const ms of r.stepMs) this.stepMs[this.steps++ % STEP_LOG] = ms;
     this.remoteSize.colliders = r.colliders;
     this.remoteSize.bodies = r.bodies;
@@ -696,6 +729,6 @@ export abstract class RagdollThrower extends RagdollStepper {
     console.error("Crush Stream ragdoll worker failed", err);
     this.remote?.dispose();
     this.remote = null;
-    if (this.mode === "remote") this.reset();
+    if (this.mode === "remote") this.takeOver();
   }
 }

@@ -4,6 +4,9 @@ import "../kernel/rapier-node.test-util.ts";
 import { makeCar } from "../contact/crash-scenarios.test-util.ts";
 import { loadedRagdolls } from "./ragdoll-throws.test-util.ts";
 import { RagdollRemote } from "./ragdoll-remote.ts";
+import { SCENERY_ARM } from "../world/constants.ts";
+import { square } from "../world/track.test-util.ts";
+import { parseTrack } from "../world/track-schema.ts";
 import { LAG, type FromWorker, type ResultMessage, type ToWorker } from "./ragdoll-wire.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 
@@ -38,7 +41,7 @@ class ScriptedWorker {
 
 /** The answer to frame `seq` of epoch 0: nothing out but a strike of the windshield of car 0 and a dummy still out. */
 function answer(seq: number, hits: ResultMessage["hits"]): ResultMessage {
-  return { type: "result", seq, epoch: 0, dolls: new Float32Array(0), alpha: 0, lastSlot: 0, purses: new Float32Array(0), props: new Float32Array(0), propsReset: false, spawned: [], hits, wanted: new Uint8Array(32), active: true, stepMs: new Float64Array(0), colliders: 0, bodies: 0, ropes: new Float32Array(0), ropeCommand: 0, thuds: new Float32Array(0) };
+  return { type: "result", seq, epoch: 0, dolls: new Float32Array(0), alpha: 0, lastSlot: 0, purses: new Float32Array(0), props: new Float32Array(0), spawned: [], hits, wanted: new Uint8Array(32), active: true, stepMs: new Float64Array(0), colliders: 0, bodies: 0, ropes: new Float32Array(0), ropeCommand: 0, thuds: new Float32Array(0) };
 }
 
 /** Frames posted until the strike in frame 1's answer shows on the car, the answer arriving `arrive` posts after frame 1; -1: not before the sim must have it. */
@@ -99,6 +102,22 @@ describe("given the dummies' world has something out and its answer to a frame t
     remote.dispose();
   });
 });
+
+describe("given the worker still answering for the course before", () => {
+  it("when a new course is set, then the old answer is dropped, and one of the new run is drawn", () => {
+    Object.assign(globalThis, { Worker: ScriptedWorker });
+    const remote = RagdollRemote.open(() => expect.fail("the worker failed"))!;
+    const worker = ScriptedWorker.last;
+    worker.say({ type: "ready" });
+    remote.setCourse(parseTrack(square({})), SCENERY_ARM.on);
+    worker.say(answer(1, []));
+    expect(remote.drain().length, "answers of the old course").toBe(0);
+    worker.say({ ...answer(2, []), epoch: 1 });
+    expect(remote.drain().length, "answers of the new one").toBe(1);
+    remote.dispose();
+  });
+});
+
 /** The same scripted strike (the dummies' world reports the windshield of car 0 struck in its first frame) in the main thread's own world: the glass after each frame. */
 async function inlineGlassAfterFrame(frames: number): Promise<{ glass: number[]; digest: string }> {
   Reflect.deleteProperty(globalThis, "Worker");

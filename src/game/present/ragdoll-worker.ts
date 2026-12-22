@@ -16,15 +16,13 @@ import { DOLL_FLOATS, type FromWorker, type ResultMessage, type ToWorker, unpack
 /** The props' draw here: where each knocked prop was placed since the last answer. */
 class PropRecorder {
   private placed: number[] = [];
-  /** Every prop went back on its spot since the last answer (the places before it are void). */
-  restored = false;
 
   place(index: number, base: THREE.Vector3, q: THREE.Quaternion): void {
     this.placed.push(index, base.x, base.y, base.z, q.x, q.y, q.z, q.w);
   }
 
+  /** Every prop went back on its spot: the places before are void. The main thread puts its own drawing back as it asks for the reset. */
   reset(): void {
-    this.restored = true;
     this.placed.length = 0;
   }
 
@@ -64,7 +62,6 @@ function answer(world: RagdollSystem, seq: number): void {
     lastSlot,
     purses,
     props,
-    propsReset: recorder.restored,
     spawned: [...spawned],
     hits: world.takeStrikes(),
     wanted: world.wanted.slice(),
@@ -77,7 +74,6 @@ function answer(world: RagdollSystem, seq: number): void {
     thuds: world.takeBodyHits(),
   };
   spawned.length = 0;
-  recorder.restored = false;
   post(result, [dolls.buffer, purses.buffer, props.buffer, result.wanted.buffer, stepMs.buffer, result.ropes.buffer]);
 }
 

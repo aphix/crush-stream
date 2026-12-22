@@ -70,6 +70,7 @@ export class RagdollSystem extends RagdollThrower {
     this.statics.length = 0;
     this.freeScenePatch();
     this.broken.clear();
+    this.away.clear();
   }
 
   /** A phone in the open world keeps the standing props in the world only near a moving body (`PropReach`); anywhere else every one is in. */
