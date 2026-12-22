@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { hypot2 } from "../kernel/physics-core.js";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { RESET_HOLD } from "../hud/reset-hold.ts";
@@ -39,6 +39,7 @@ describe("given the real engine in the open world, its player on foot with an em
   // One engine for the file: a second `CrashEngine` in the same process never resolves `ready`.
   let rig: OnFootRig;
   let home: THREE.Vector3;
+  let realClock: () => void;
   const world = () => rig.engine["openWorld"];
   const table = () => rig.engine["desk"].table;
 
@@ -86,6 +87,8 @@ describe("given the real engine in the open world, its player on foot with an em
     home = rig.cars()[0]!.group.position.clone();
   });
   beforeEach(() => {
+    // The ask for the wheel is limited to one a second of the clock, and the rows share the engine that remembers the last one: every row's clock runs with its frames.
+    realClock = rig.clockByFrames();
     // His own car is set at rest where it began, repaired: an earlier row's crash must not jam its door.
     rig.place(0, home.x, home.z);
     rig.engine["onFoot"].reset();
@@ -96,6 +99,7 @@ describe("given the real engine in the open world, its player on foot with an em
     rig.sit(0);
     rig.run(0.2);
   });
+  afterEach(() => realClock());
   afterAll(() => rig.dispose());
 
   /** Every control that resets his car, one after another with no sim step in between: the HUD's button, R tapped, R held, the solver switched and switched back. */
@@ -319,8 +323,6 @@ describe("given the real engine in the open world, its player on foot with an em
     rideAlongside(car);
     car.driverOut = "windshield";
     rig.engine["desk"].driverEjected(target);
-    // The ask for the wheel is limited to one a second of the wall clock, and an earlier row asked: on a fast run that second is not over yet.
-    rig.engine["desk"]["wheelAskedAt"] = -Infinity;
     const from = car.group.position.clone();
     rig.hold("KeyW", 3);
     expect(table().driverOf(target), "the wheel is his").toBe(HOST);

@@ -1,6 +1,7 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { allocatedBytes, untilQuiet } from "../kernel/alloc-sample.test-util.ts";
 import { writeRace } from "../net/codec.ts";
+import { ACT } from "../net/act-codec.ts";
 import { packSeats, SEATS_NOTICE } from "../net/seats-codec.ts";
 import { SeatTable } from "../scenes/seat-table.ts";
 import { RESET_HOLD } from "../hud/reset-hold.ts";
@@ -192,6 +193,42 @@ describe("given the real engine as a guest who rode in another player's car and 
     expect(rig.phase(), "he is on foot").toBe("onFoot");
     expect(rig.walker().state, "on his feet").toBe("stand");
     expect(rig.engine["seat"].mode, "his seat has no wheel").toBe("follow");
+  });
+});
+
+describe("given the real engine as a guest passenger in a car with nobody at its wheel, the clock running with the frames", () => {
+  /** The frames the throttle is held for, and the frames in the second between two asks for the wheel (a sum of frame times may need one frame more to reach it). */
+  const HELD_FRAMES = 150;
+  const GAP_FRAMES = 60;
+  let realClock: () => void;
+
+  beforeEach(() => {
+    realClock = rig.clockByFrames();
+  });
+  afterEach(() => realClock());
+
+  it("when he holds the throttle for two and a half seconds and the host does not answer, then he asks it for the wheel three times, a second apart", () => {
+    hear(packSeats(tableWith([[GUEST_CAR, TAKEN_CAR, 1]]), SEATS_NOTICE.none));
+    rig.run(0.3);
+    const sent = vi.spyOn(rig.engine["net"], "sendAct").mockImplementation(() => {});
+    const askedAt: number[] = [];
+    rig.engine["keys"].add("KeyW");
+    try {
+      for (let frame = 0; frame < HELD_FRAMES; frame++) {
+        const before = sent.mock.calls.length;
+        rig.run(FRAME);
+        if (sent.mock.calls.length > before) askedAt.push(frame);
+      }
+      expect(sent.mock.calls.every(([kind, car]) => kind === ACT.getIn && car === TAKEN_CAR), "each asks for the wheel of the car he is in").toBe(true);
+    } finally {
+      rig.engine["keys"].delete("KeyW");
+      sent.mockRestore();
+    }
+    expect(askedAt.length, "asks sent").toBe(3);
+    for (let ask = 1; ask < askedAt.length; ask++) {
+      const gap = askedAt[ask]! - askedAt[ask - 1]!;
+      expect(gap === GAP_FRAMES || gap === GAP_FRAMES + 1, `frames between ask ${ask} and the next: ${gap}`).toBe(true);
+    }
   });
 });
 

@@ -1,4 +1,4 @@
-import { expect } from "vitest";
+import { expect, vi } from "vitest";
 import * as THREE from "three";
 import "../kernel/rapier-node.test-util.ts";
 import { detAtan2, hypot2 } from "../kernel/physics-core.js";
@@ -44,6 +44,8 @@ const _spot = new THREE.Vector3();
 /** The real engine, headless, with the Rapier world of its dummies in, and the moves a player makes on foot. One per test file: a second `CrashEngine` in a process never resolves `ready`. */
 export class OnFootRig {
   readonly engine: CrashEngine;
+  /** Where `clockByFrames` left the clock (ms): it goes on from there, so it never runs back between two rows. */
+  private wallMs = 0;
 
   private constructor(engine: CrashEngine) {
     this.engine = engine;
@@ -61,6 +63,24 @@ export class OnFootRig {
 
   run(seconds: number): void {
     this.engine.advance(seconds, { frameDt: FRAME });
+  }
+
+  /**
+   * `performance.now` runs with the engine's frames from here, a frame's time a frame, so what the engine times by it (the second between two asks for the wheel)
+   * does not depend on how fast the machine runs the row. Call what it returns to give the real clock back.
+   */
+  clockByFrames(): () => void {
+    this.wallMs = Math.max(performance.now(), this.wallMs);
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => this.wallMs);
+    const frame = this.engine["frame"].bind(this.engine);
+    this.engine["frame"] = (now) => {
+      this.wallMs += FRAME * 1000;
+      frame(now);
+    };
+    return () => {
+      Reflect.deleteProperty(this.engine, "frame");
+      clock.mockRestore();
+    };
   }
 
   press(code: string): void {
