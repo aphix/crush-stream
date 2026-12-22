@@ -331,6 +331,9 @@ type LampTone = LampShape["lens"];
 
 /** Lamp build (m): how far proud of the skin the lens, cells and inlays (strips, rounds) stand, each layer 2.5 mm over the one under it (2 mm and under z-fights at chase range); the bezel lip's width, its default crest over the lens and how deep its foot sinks into the skin; the segments round a round. */
 const LAMP_SHAPE = { lens: 0.003, cell: 0.0055, inlay: 0.008, bezel: 0.008, recess: 0.006, sink: 0.001, segments: 16 } as const;
+/** The skin may stand this far (m) before the straight run of a bezel's foot between two rim points; past it the rim takes another point there, halving at most `FOOT_HALVES` times. */
+const FOOT_SAG = 0.0005;
+const FOOT_HALVES = 4;
 /** Skin turned from a rim's by more than this (cosine) is the panel past a fold. */
 const SAME_PANEL = 0.94;
 /** Skin kept (m) round a lamp's met points for meeting the points between them: a ray there only needs the skin near the lamp. */
@@ -512,6 +515,41 @@ function loopSign(loop: readonly SkinPoint[]): number {
   return area.dot(normal) >= 0 ? 1 : -1;
 }
 
+/** Which way out of the closed `line` its point `i` faces across the skin, one long; `sign` is the line's `loopSign`. */
+function outOf(line: readonly SkinPoint[], i: number, sign: number): THREE.Vector3 {
+  const n = line.length;
+  const s = line[i]!;
+  // At a shut line the rim ends square to its own panel's run, not turned toward the other panel's.
+  const [prev, next] = [line[(i + n - 1) % n]!, line[(i + 1) % n]!].map((other) => (other.lid === s.lid ? other : s)) as [SkinPoint, SkinPoint];
+  return new THREE.Vector3().crossVectors(next.p.clone().sub(prev.p), s.n).normalize().multiplyScalar(sign);
+}
+
+/** `rim` with points added on its own straight runs where the skin `reach` (m) outside it rises through a foot laid straight there: the foot crosses folds the rim does not. */
+function rimForFoot(skin: LampSkin, rim: readonly SkinPoint[], reach: number): SkinPoint[] {
+  const sign = loopSign(rim);
+  const feet = rim.map((s, i) => skin.onto(s.p.clone().addScaledVector(outOf(rim, i, sign), reach), s.n, s.lid));
+  const out: SkinPoint[] = [];
+  const split = (a: SkinPoint, b: SkinPoint, footA: SkinPoint, footB: SkinPoint, halves: number): void => {
+    const straight = footA.p.clone().lerp(footB.p, 0.5);
+    const n = footA.n.clone().add(footB.n).normalize();
+    const met = skin.onto(straight, n, a.lid);
+    const rise = met.p.clone().sub(straight).dot(n);
+    // A rise past the bezel's own reach is another panel, not this one's fold.
+    if (halves === 0 || rise <= FOOT_SAG || rise > reach) return;
+    const miter = (a.miter ?? a.n).clone().lerp(b.miter ?? b.n, 0.5);
+    const middle: SkinPoint = { p: a.p.clone().lerp(b.p, 0.5), n: a.n.clone().add(b.n).normalize(), miter, lid: a.lid };
+    split(a, middle, footA, met, halves - 1);
+    out.push(middle);
+    split(middle, b, met, footB, halves - 1);
+  };
+  for (const [i, a] of rim.entries()) {
+    const j = (i + 1) % rim.length;
+    out.push(a);
+    if (rim[j]!.lid === a.lid) split(a, rim[j]!, feet[i]!, feet[j]!, FOOT_HALVES);
+  }
+  return out;
+}
+
 /** Rows of points along the closed `line`, each `[out, up]` off its line point: out across the line (away from the loop's inside) and met on the skin again, so a bezel's foot hugs a curving corner; then up along the skin normal. Stitched into quads. */
 function lampRibbon(skin: LampSkin, line: readonly SkinPoint[], rows: readonly (readonly [number, number])[]): Patch {
   const n = line.length;
@@ -519,10 +557,7 @@ function lampRibbon(skin: LampSkin, line: readonly SkinPoint[], rows: readonly (
   const points: SkinPoint[] = [];
   for (let i = 0; i < n; i++) {
     const s = line[i]!;
-    const beside = [line[(i + n - 1) % n]!, line[(i + 1) % n]!];
-    // At a shut line the rim ends square to its own panel's run, not turned toward the other panel's.
-    const [prev, next] = beside.map((other) => (other.lid === s.lid ? other : s)) as [SkinPoint, SkinPoint];
-    const out = new THREE.Vector3().crossVectors(next.p.clone().sub(prev.p), s.n).normalize().multiplyScalar(sign);
+    const out = outOf(line, i, sign);
     for (const [o, up] of rows) {
       const q = s.p.clone().addScaledVector(out, o);
       const at = o === 0 ? s : skin.onto(q, s.n, s.lid);
@@ -632,7 +667,7 @@ function buildShape(shape: LampShape, skin: LampSkin, tone: (geo: THREE.BufferGe
     const lip = [[0, LAMP_SHAPE.lens + lift], [LAMP_SHAPE.bezel / 2, LAMP_SHAPE.lens + (shape.recess ?? LAMP_SHAPE.recess) + lift], [LAMP_SHAPE.bezel, lift - LAMP_SHAPE.sink]] as const;
     const rimTone = shape.bezel === "chrome" ? "chrome" : "dark";
     for (const [i, l] of loops.entries()) {
-      const rim = drapes[i]!.rim(l);
+      const rim = rimForFoot(skin, drapes[i]!.rim(l), LAMP_SHAPE.bezel);
       pieces.push([lampRibbon(skin, rim, lip.slice(0, 2)), 0, rimTone, LAMP_LAYER.bezel], [lampRibbon(skin, rim, lip.slice(1)), 0, rimTone, LAMP_LAYER.foot]);
     }
   }

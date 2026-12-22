@@ -50,6 +50,8 @@ const NO_AREA = 1e-8;
 const BEFORE = 1e-5;
 /** Skin deeper than this (m) behind the outline's own span is the car's inside seen through a shut line, not what the lamp lies on. */
 const GAP_DEEP = 0.025;
+/** A slit no wider than about this (m) between two outer facets: what shows in it that deep behind them is the car's inside too, however near the outline's span runs. */
+const SLIT = 0.001;
 /** A rim point this near (m) the line between its neighbours, the skin turning less than `RIM_TURN` over it, is dropped. */
 const RIM_STRAIGHT = 0.0002;
 const RIM_TURN = 0.08;
@@ -218,6 +220,18 @@ function shownOver(outline: Outline, flat: FlatFacet, others: readonly FlatFacet
   return pieces;
 }
 
+/** Whether `flat` at `p` is seen through a slit: a facet within `SLIT` of there stands `GAP_DEEP` before it. */
+function inSlit(flat: FlatFacet, p: THREE.Vector2, others: readonly FlatFacet[]): boolean {
+  const near = new THREE.Box2(p.clone().subScalar(SLIT), p.clone().addScalar(SLIT));
+  const square = [near.min, new THREE.Vector2(near.max.x, near.min.y), near.max, new THREE.Vector2(near.min.x, near.max.y)];
+  const depth = depthAt(flat, p);
+  return others.some((other) => {
+    if (other === flat || !other.box.intersectsBox(near)) return false;
+    const shared = over(square, other.at);
+    return Math.abs(areaOf(shared)) > NO_AREA && depthAt(other, middleOf(shared)) - depth > GAP_DEEP;
+  });
+}
+
 /** Whether the rim's `q` adds nothing between `p` and `r`: on their line, on one panel, the skin hardly turning, and still on their line a lens's height up (it cracked open where only the miter bends). */
 function isStraight(p: SkinPoint, q: SkinPoint, r: SkinPoint): boolean {
   if (p.lid !== q.lid || q.lid !== r.lid || p.n.distanceTo(r.n) > RIM_TURN) return false;
@@ -266,7 +280,7 @@ export class LampDrape {
     const outline = points.map(({ p }) => eye.flat(p));
     const span = eye.span(points.map(({ p }) => p));
     const flats = eye.flatFacets(this.facets, new THREE.Box2().setFromPoints(outline));
-    return { outline, flats, isOutside: (flat: FlatFacet, p: THREE.Vector2): boolean => depthAt(flat, p) > span(p) - GAP_DEEP };
+    return { outline, flats, isOutside: (flat: FlatFacet, p: THREE.Vector2): boolean => depthAt(flat, p) > span(p) - GAP_DEEP && !inSlit(flat, p, flats) };
   }
 
   /** The skin inside the closed outline through `points`, cut from its triangles. */
