@@ -227,7 +227,7 @@ function DiscButtons({ engine, bail }: Pick<HudProps, "engine"> & { bail: boolea
 /**
  * The right thumb, above the drive dial's corner. Its control is the layout's `right`: the pedal strip (Pedals, Tilt), a Brake pad with a Boost button over
  * automatic gas (Easy), or the Disc's Handbrake and Boost beside the dial's slot. The bottom row's height is the dial's box (80 px wide) in every scene, dial or
- * not, so the control above stands at one height. `mirror` puts the cluster at the left edge. Fingers go to `onThumb` (gas and brake, 0..1; the caller writes the pad from them).
+ * not, so the control above stands at one height; only on foot with no dial, on a phone on its side, is it as low as Run. `mirror` puts the cluster at the left edge. Fingers go to `onThumb` (gas and brake, 0..1; the caller writes the pad from them).
  */
 export function TouchPedals({ engine, layout, canDrive, driving, mirror, bail, dial, gasOn, foot, tether, onThumb, onArm }: Pick<HudProps, "engine"> & {
   layout: SchemeLayout;

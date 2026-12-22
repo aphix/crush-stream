@@ -822,7 +822,7 @@ const CARS = z
 
 /**
  * The parts of a `RaceSnapshot` that size what `RaceSession.restore` builds: a lap count far above any
- * race the host can set up (engine-race clamps to 9) and at most a full field. The rest is applied as is.
+ * race the host can set up (`MAX_LAPS`) and at most a full field. The rest is applied as is.
  */
 const RACE_SNAP = z.looseObject({
   laps: z.number().int().min(1).max(99),
