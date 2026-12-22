@@ -6,7 +6,7 @@ import { punchGap } from "../ai/civilians/civilian-contact.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { dressOfLook } from "../present/civilian-dress.ts";
 import type { DriverLook } from "../present/driver-look.ts";
-import type { SightField } from "../present/openworld-sight.ts";
+import type { CrowdSight } from "../present/civilian-art.ts";
 import { blankStrike, type FigureStrike } from "../scenes/figure-strike.ts";
 import { PlaceFootprints } from "../world/openworld/place-footprints.ts";
 import type { Place } from "../world/openworld/walk-graph.ts";
@@ -23,6 +23,8 @@ const FIRST_BODY_SLOT = 4;
 /** A civilian within this far (m) of an eye takes a body (a car coming at 13 m/s meets her in two seconds from the camera behind it, and a body wants a few ticks to stand), and one that has one keeps it out to `KEEP_RADIUS`, so a civilian on the edge does not flicker between drawn and body. */
 export const NEAR_RADIUS = 28;
 export const KEEP_RADIUS = 36;
+/** A civilian this far (m) across the view is looked for when a body is chosen for her. */
+const BODY_SIGHT_RADIUS = 1;
 /** Bodies are chosen this often (s). */
 const SELECT_SECONDS = 0.25;
 /** A body lagging more than this far (m) behind the crowd's spot for her (blocked by a car, a wall) is let go: she is drawn at her spot again. */
@@ -278,7 +280,7 @@ export class OpenWorldBodies {
   }
 
   /** One step of \`dt\` s at crowd second \`seconds\`, after the crowd's: the bodies are steered to their civilians' spots, and the nearest civilians to (eyeX, eyeZ) that `sight` sees (null: all) are given bodies. */
-  step(poses: CrowdPoses, eyeX: number, eyeZ: number, seconds: number, dt: number, sight: Pick<SightField, "seen"> | null = null): void {
+  step(poses: CrowdPoses, eyeX: number, eyeZ: number, seconds: number, dt: number, sight: CrowdSight | null = null): void {
     this.seconds = seconds;
     for (let body = 0; body < this.size; body++) if (this.resident[body]! !== NOBODY) this.tend(body, poses, eyeX, eyeZ, dt);
     this.sinceSelect += dt;
@@ -372,13 +374,18 @@ export class OpenWorldBodies {
   }
 
   /** The nearest eligible civilians this machine's eye sees, without a body, take the free ones, nearest first, while there are any. */
-  private fill(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: Pick<SightField, "seen"> | null): void {
+  private fill(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: CrowdSight | null): void {
+    if (sight !== null) sight.probe.radius = BODY_SIGHT_RADIUS;
     for (let taken = this.count(); taken < this.size; taken++) {
       let nearest = NOBODY;
       let nearestDistance = NEAR_RADIUS;
       for (let civilian = 0; civilian < this.held.length; civilian++) {
         if (this.bodyOf[civilian]! !== NOBODY || !this.eligible(poses, civilian, eyeX, eyeZ, nearestDistance)) continue;
-        if (sight !== null && !sight.seen(poses.x[civilian]!, poses.z[civilian]!, 1)) continue;
+        if (sight !== null) {
+          sight.probe.x = poses.x[civilian]!;
+          sight.probe.z = poses.z[civilian]!;
+          if (!sight.seenAtProbe()) continue;
+        }
         nearestDistance = hypot2(poses.x[civilian]! - eyeX, poses.z[civilian]! - eyeZ);
         nearest = civilian;
       }

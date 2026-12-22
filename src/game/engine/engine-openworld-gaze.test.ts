@@ -3,6 +3,7 @@ import { FRAME_HZ } from "../kernel/constants.ts";
 import { buildFixtureMap } from "../ai/civilians/civilian-graph.test-util.ts";
 import { LookRay } from "../ai/civilians/civilian-look.ts";
 import { createCrowdPoses } from "../ai/civilians/crowd-poses.ts";
+import { IN_SIGHT } from "../present/civilian-art.test-util.ts";
 import type { CrowdGaze } from "../present/civilian-gaze.ts";
 import { STIMULUS } from "../present/civilian-gaze-constants.ts";
 import { OpenWorldGaze } from "./engine-openworld-gaze.ts";
@@ -110,7 +111,7 @@ describe("given the foot cops drawn by an art of their own beside the crowd's", 
     const run = (seconds: number): void => {
       for (let frame = 0; frame < Math.round(seconds * FRAME_HZ); frame++) {
         gaze.frame(crowd, STREET_X, 0, 1 / FRAME_HZ, null);
-        drawn.update(cops, STREET_X, 0, { seen: () => true }, 1 / FRAME_HZ);
+        drawn.update(cops, STREET_X, 0, IN_SIGHT, 1 / FRAME_HZ);
       }
     };
     return { gaze, art, cops, run };

@@ -221,15 +221,6 @@ export class SightField {
     return this.someEyeSees();
   }
 
-  /** `seen` of the `count` things at (`xs[i]`, `zs[i]`), each of `radius` m, into `out[i]` (1 seen, 0 not): the whole crowd in one call. */
-  seenMany(xs: ArrayLike<number>, zs: ArrayLike<number>, count: number, radius: number, out: Uint8Array): void {
-    const everything = !this.enabled || this.eyeCount === 0;
-    for (let thing = 0; thing < count; thing++) {
-      if (!everything) this.askAbout(xs[thing]!, zs[thing]!, radius, THING_TOP_M);
-      out[thing] = everything || this.someEyeSees() ? 1 : 0;
-    }
-  }
-
   /** `seen`, and the id's clock: its first look starts its grace, a sighting restarts it. */
   observe(id: number, x: number, z: number, radius: number): boolean {
     return this.recordSighting(id, this.seen(x, z, radius));

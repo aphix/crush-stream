@@ -209,6 +209,8 @@ export class AnimalArt {
     }
     for (let at = 0; at < this.kinds.length; at++) this.kinds[at]!.drawn = 0;
     const count = Math.min(poses.count, this.unseenSeconds.length);
+    const probe = sight.probe;
+    probe.radius = SIGHT_RADIUS;
     for (let resident = 0; resident < count; resident++) {
       const species = poses.look[resident]! >>> LOOK.speciesShift;
       const dx = poses.x[resident]! - eyeX;
@@ -220,7 +222,9 @@ export class AnimalArt {
         this.cacheOn[resident] = 0;
         continue;
       }
-      const unseen = sight.seen(poses.x[resident]!, poses.z[resident]!, SIGHT_RADIUS) ? 0 : Math.min(HIDE_GRACE, this.unseenSeconds[resident]! + wallDt);
+      probe.x = poses.x[resident]!;
+      probe.z = poses.z[resident]!;
+      const unseen = sight.seenAtProbe() ? 0 : Math.min(HIDE_GRACE, this.unseenSeconds[resident]! + wallDt);
       this.unseenSeconds[resident] = unseen;
       if (unseen >= HIDE_GRACE) continue;
       this.easePosture(poses, resident, species);

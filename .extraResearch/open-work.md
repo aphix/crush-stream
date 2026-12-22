@@ -59,11 +59,7 @@ Still open, each a lane of its own:
   computed once a pass (today: spin for two, hub height for the third, `standsOnHubs` once a held hub); `REST_SPIN` is a third
   copy of `REST_SPEED`'s value (one constant in `kernel/constants.ts`); the monster at 38 and 40 km/h ends with its front
   hubs inside the slab, on `main` too (todo rows); the derby lift-off judged by how far the escape moved the car, not by its
-  top speed; then drawing and tests only: the hold's re-round of the normals limited to what the hold rewrote; a guest's
-  car's interior fitted after `adoptHubPlaces` (one frame late today); a civilian or cop drawn as a figure is named by a
-  guest at speed 0 (`engine-openworld-named.ts` `personAt`); the office meeting-room chairs no aisle reaches (nothing walks
-  to them); a medic is never named by a guest's hook; medics are not seen by traffic; `LooseBatch`'s rows were never seen red
-  (before it merges).
+  top speed; medics are not seen by traffic; `LooseBatch`'s rows were never seen red (before it merges).
 - **Not looked at:** a shot at a dummy's first-use cost (`pickDoll` builds 0.6 MB of tables on a mesh's first shot; no row
   bounds a warm shot); 21 of 22 open-world engine test files boot phone-class (60 residents, 1 cruiser, 3 bodies), so arrest
   rides with the cops' own cars are exercised by one file only; Needle's worker path in a production build, never run in a
@@ -80,16 +76,14 @@ Before a port, check the commit's premise still holds (`git merge-base --is-ance
 for code `main` had and removed).
 
 - **Fixes to port, with their rows:** e3df9c357 (a lying wreck's turn rule and level weighting; the squeeze-seat part is on
-  `main`), after HubRules (the same code). 6e78dd888 (`clusterRule` cuts to 4 hard, `deform-rig.ts`) and d498838af belong to
-  the skin stack's lane. ed1e8b655 was tried and taken out (section 1).
+  `main`), after HubRules (the same code). 6e78dd888 (`clusterRule` cuts to 4 hard, `deform-rig.ts`) belongs to the skin
+  stack's lane. ed1e8b655 was tried and taken out (section 1).
 - **For the owner's ruling, not ported (they change how the game plays):** c851270b7 (`DRIVE.gripBleed`: full lock at speed
   sheds speed: a handling change, and the owner calls the cars nailed); 8b916af11 (Survival's hunters PIT a player up to
   30 m/s in place of 20: its own commit records `survival.test`'s schedule row going red on seed 1).
 - **Not on `main`, though listed here before as a missing row:** 7687209a9 with 912f2ab09 (each class crashes at its own kerb
   mass, and the lid rams scale with it). `ClassStats.crashMass` is 1 for every class today, and `car-rows-crush.test.ts` pins a
   sedan and a monster sharing a head-on evenly: the rows come only with the law, a simulation change.
-- **Cost cuts to port (bit-equal or dropped):** fb1624283 (`sampleGround` called twice, `deform-solve.ts`); d498838af
-  (`setNearView` re-skins any crashed car, `car.ts`).
 - **The skin stack** (ten commits of 10-30/31: fd5d0ae8c, 8939ab1f7, 73dd1661a, 1681f8cb5, fdcd9af75, c945e7924, 1fc490df0,
   6497a092d, 3560a129f, eb0fca73d): CageWasm, which it waited on, is on `main`; `npm run build:kernel`, `test:parity` green, digests re-derived. A dry
   run on `main` (2026-11-25): not one of the ten picks cleanly; the conflicts are in source, not only in pins

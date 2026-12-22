@@ -3,7 +3,8 @@ import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { DOWNED_LIFE_SECONDS } from "../ai/civilians/civilian-crowd-constants.ts";
 import { createCrowdPoses, type CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import type { FigureStrike } from "../scenes/figure-strike.ts";
-import type { SightField } from "../present/openworld-sight.ts";
+import { sightWhere } from "../present/civilian-art.test-util.ts";
+import type { CrowdSight } from "../present/civilian-art.ts";
 import type { Place } from "../world/openworld/walk-graph.ts";
 import { BODY_COUNT, OpenWorldBodies } from "./openworld-bodies.ts";
 import { FakeBodyHost } from "./openworld-bodies.test-util.ts";
@@ -32,7 +33,7 @@ function walker(poses: ReturnType<typeof createCrowdPoses>, civilian: number, x:
   poses.feetY[civilian] = 0;
 }
 
-function world(places: readonly Place[] = [], sight: Pick<SightField, "seen"> | null = null) {
+function world(places: readonly Place[] = [], sight: CrowdSight | null = null) {
   const host = new FakeBodyHost();
   const poses = createCrowdPoses(CAPACITY);
   const bodies = new OpenWorldBodies(host, places, CAPACITY, SIZE);
@@ -123,7 +124,7 @@ describe("given civilians around an eye, and a pool with room for three bodies",
 
   it("when the nearest civilian stands behind a building the eye cannot see past, then she has no body and the next nearest have; when she steps into view, then within 0.25 s she has one; and when she steps back out of view, then she keeps it", () => {
     const box = { hidden: true };
-    const sight = { seen: (x: number, z: number): boolean => !(box.hidden && x >= 2 && x <= 4 && z >= -1 && z <= 1) };
+    const sight = sightWhere((x, z) => !(box.hidden && x >= 2 && x <= 4 && z >= -1 && z <= 1));
     const { poses, bodies, run } = world([], sight);
     walker(poses, 0, 3, 0);
     walker(poses, 1, 6, 0);

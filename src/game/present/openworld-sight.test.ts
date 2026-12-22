@@ -272,20 +272,19 @@ describe("given the zero-boxing forms of the queries, over a street camera and a
     }
   });
 
-  it("when a crowd is asked in one call, then each is seen as it is asked alone, and a building hides those behind it", () => {
-    const seen = new Uint8Array(at.length);
-    field.seenMany(at.map((place) => place.x), at.map((place) => place.z), at.length, PERSON_M, seen);
-    for (const [index, place] of at.entries()) expect(seen[index], `seen at (${place.x}, ${place.z}) with the crowd`).toBe(field.seen(place.x, place.z, PERSON_M) ? 1 : 0);
-    expect(seen[0], "in front of the building").toBe(1);
-    expect(seen[1], "behind the building").toBe(0);
-  });
-
-  it("when the field is off, then a crowd asked in one call is all seen", () => {
+  it("when a crowd is asked about through the probe one after another, then a building hides those behind it, and with the field off all are seen", () => {
     const off = fieldSeenBy([street]);
     off.enabled = false;
-    const seen = new Uint8Array(2);
-    off.seenMany([0, 0], [15, 50], 2, PERSON_M, seen);
-    expect(seen[0]! + seen[1]!, "seen with the field off").toBe(2);
+    const crowdSeenBy = (asked: SightField) => {
+      asked.probe.radius = PERSON_M;
+      return at.slice(0, 2).map((place) => {
+        asked.probe.x = place.x;
+        asked.probe.z = place.z;
+        return asked.seenAtProbe();
+      });
+    };
+    expect(crowdSeenBy(field), "in front of the building, then behind it").toEqual([true, false]);
+    expect(crowdSeenBy(off), "the same two with the field off").toEqual([true, true]);
   });
 
   it("when the probe is aimed at a place and a player's car stands near it, then it is near, and not once the radius is short of the car", () => {

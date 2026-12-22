@@ -379,6 +379,7 @@ export class OpenWorldDirector {
     this.named = new NamedThings({
       crowd: () => this.crowd?.poses ?? null,
       cops: () => this.law?.copPoses ?? null,
+      medics: () => this.medics?.poses ?? null,
       bodies: () => this.bodies,
       shared: () => this.shared,
       ownCar: () => ports.ownCarIndex(),
@@ -1089,9 +1090,9 @@ export class OpenWorldDirector {
     return this.named.place(kind, id, ox, oy, oz, out);
   }
 
-  /** The person the hook's reticle lit, as a guest names her in the fire: civilian `civilian` or the dummy in pool slot `slot`, hit at (x, y, z) (`NamedThings.nameHook`). */
-  nameHook(civilian: number, slot: number, x: number, y: number, z: number, out: Named): void {
-    this.named.nameHook(civilian, slot, x, y, z, out);
+  /** The person the hook's reticle lit, as a guest names her in the fire: person `met` (`hookMet`'s number) or the dummy in pool slot `slot`, hit at (x, y, z) (`NamedThings.nameHook`). */
+  nameHook(met: number, slot: number, x: number, y: number, z: number, out: Named): void {
+    this.named.nameHook(met, slot, x, y, z, out);
   }
 
   /**

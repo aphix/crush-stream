@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { createCrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { pooledCar } from "../contact/crash-scenarios.test-util.ts";
-import { NAMED } from "../net/act-codec.ts";
+import { FOOT_COP_COUNT } from "../ai/openworld-crime/crime-constants.ts";
+import { Named, NAMED } from "../net/act-codec.ts";
 import { addBodyRecord, BODY_KIND, BODY_POSTURE, makeBodyFrame } from "../net/body-codec.ts";
 import { NamedThings, type Placed } from "./engine-openworld-named.ts";
 import { DRAWN, OpenWorldShared } from "./openworld-shared.ts";
-import { personOf } from "./people-index.ts";
+import { MEDICS_COUNT, personOf } from "./people-index.ts";
 
 const car = pooledCar(0);
 const crowd = createCrowdPoses(1);
@@ -14,6 +15,7 @@ const world = { empty: false, playerSpeed: 0 };
 const things = new NamedThings({
   crowd: () => crowd,
   cops: () => null,
+  medics: () => null,
   bodies: () => null,
   shared: () => null,
   ownCar: () => 0,
@@ -74,6 +76,57 @@ describe("given a car standing at the origin and a guest naming a point on it", 
   });
 });
 
+describe("given a guest and his host with a civilian, a foot cop and a kneeling medic out on the same spots, the medic 1 cm further on on the host", () => {
+  const PEOPLE = 3;
+  const CIVILIAN_AT = 2;
+  const COP_AT = 1;
+  const MEDIC_AT = 1;
+  const CHEST_M = 1.2;
+  const machine = (medicX: number) => {
+    const civilians = createCrowdPoses(PEOPLE);
+    const cops = createCrowdPoses(FOOT_COP_COUNT);
+    const medics = createCrowdPoses(MEDICS_COUNT);
+    for (const [table, row, x] of [[civilians, CIVILIAN_AT, 4], [cops, COP_AT, 8], [medics, MEDIC_AT, medicX]] as const) {
+      table.shown[row] = 1;
+      table.x[row] = x;
+    }
+    return new NamedThings({
+      crowd: () => civilians,
+      cops: () => cops,
+      medics: () => medics,
+      bodies: () => null,
+      shared: () => null,
+      ownCar: () => 0,
+      ownFoot: () => false,
+      playerPlace: () => false,
+      cars: () => [],
+      carEmpty: () => false,
+      playerSpeed: () => 0,
+      doll: { ...picks, slot: -1 },
+      car: { ...picks, car: -1 },
+      person: { along: Infinity, index: -1 },
+      cop: { along: Infinity, index: -1 },
+    });
+  };
+  const guest = machine(12);
+  const host = machine(12.01);
+  const cases = [
+    { who: "the civilian", met: CIVILIAN_AT, guestX: 4, hostX: 4 },
+    { who: "the foot cop", met: PEOPLE + COP_AT, guestX: 8, hostX: 8 },
+    { who: "the medic", met: PEOPLE + FOOT_COP_COUNT + MEDIC_AT, guestX: 12, hostX: 12.01 },
+  ];
+  for (const testCase of cases) {
+    it(`when the guest's hook reticle lights ${testCase.who}, then his fire names a person, and the host finds that same person at that spot on her`, () => {
+      const named = new Named();
+      guest.nameHook(testCase.met, -1, testCase.guestX + 0.1, CHEST_M, 0, named);
+      expect(named.kind, "the name's kind").not.toBe(NAMED.nothing);
+      expect(host.place(named.kind, named.id, named.x, named.y, named.z, placed), "the host finds the person named").toBe(true);
+      expect(placed.x, "where the hook is turned to (m)").toBeCloseTo(testCase.hostX + 0.1, 4);
+      expect(placed.y, "how high on her (m)").toBeCloseTo(CHEST_M, 4);
+    });
+  }
+});
+
 describe("given a guest on foot another guest names, whose own records say he stands still", () => {
   it("when the host has seen him move at 7 m/s, then the point carries 7 m/s, not the 0 his record reports", () => {
     world.playerSpeed = 7;
@@ -95,6 +148,7 @@ describe("given the host's own people as it draws them: only the players pass th
   const hostThings = new NamedThings({
     crowd: () => civilians,
     cops: () => null,
+    medics: () => null,
     bodies: () => null,
     shared: () => shared,
     ownCar: () => 0,

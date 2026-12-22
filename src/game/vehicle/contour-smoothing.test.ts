@@ -1,7 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import * as THREE from "three";
 import { runWall } from "../contact/crash-scenarios.test-util.ts";
+import { computeNormalsFast } from "../deform/fast-normals.ts";
+import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { DeformableCar } from "./car.ts";
 import { bakeRestNormals, CONTOUR_SMOOTHING, DEFAULT_CONTOUR_STRENGTH, passesFor, SMOOTHING_TIER, smoothNormals } from "./normal-smooth.ts";
 import { takeTierWork, timeTierWork } from "../kernel/tier-work.ts";
@@ -335,6 +337,63 @@ describe(`given a sedan built round and then crushed by a ${GENTLE_KPH} km/h wal
   it("when the crashed car is reset, then it is drawn with the intact car's normals again", () => {
     crushed.resetVisual();
     expect(largestGap(shellsOf(crushed).map(normalsOf), shellsOf(intact).map(normalsOf))).toBe(0);
+  });
+});
+
+describe(`given a sedan crushed by a ${GENTLE_KPH} km/h wall hit and drawn round, its front wheel then riding up and down with no skin written`, () => {
+  const RIDE_M = [0.004, 0.003, -0.005, 0.002] as const;
+  /** A frame in which the front left wheel has moved up by `rise` m and the crash writes no skin. */
+  function rideFrame(car: DeformableCar, rise: number): void {
+    car.deform.skinnedThisFrame = false;
+    car.wheels[0]!.position.y += rise;
+    car.group.updateMatrixWorld(true);
+    car.updateSkin();
+  }
+  function gentlyCrushed(strength: number): DeformableCar {
+    const car = intactCar("sedan", strength);
+    CONTOUR_SMOOTHING.value = strength;
+    car.deform.setMode("shape");
+    runWall(GENTLE_KPH, 1, "front", { car });
+    car.flushDeferredSkin();
+    car.updateSkin();
+    return car;
+  }
+  afterEach(() => {
+    CONTOUR_SMOOTHING.value = 1;
+  });
+
+  for (const strength of [DEFAULT_CONTOUR_STRENGTH, 1]) {
+    it(`when four such frames are drawn at Car contour ${strength}, then on each the body's normals are those of the whole body drawn round from its raw normals, to the bit`, () => {
+      const car = gentlyCrushed(strength);
+      const normals = car.body.geometry.getAttribute("normal");
+      const drawnFrames: number[] = [];
+      for (const [frame, rise] of RIDE_M.entries()) {
+        const versionBefore = normals.version;
+        rideFrame(car, rise);
+        if (normals.version !== versionBefore) drawnFrames.push(frame);
+        const whole = car.body.geometry.clone();
+        computeNormalsFast(whole);
+        smoothNormals(whole, car.deform.restSkin, strength, car["drawnRest"]("body"));
+        expect(firstMismatch(normals.array, whole.getAttribute("normal").array), `frame ${frame}`).toBeUndefined();
+      }
+      expect(drawnFrames, "the control: every frame's hold redrew normals").toEqual([0, 1, 2, 3]);
+    });
+  }
+
+  it("when the first such frame has been drawn, then the next ones leave the normals at the far end of the body alone", () => {
+    const car = gentlyCrushed(DEFAULT_CONTOUR_STRENGTH);
+    rideFrame(car, RIDE_M[0]);
+    const position = car.body.geometry.getAttribute("position");
+    const normals = car.body.geometry.getAttribute("normal").array;
+    let rearmost = 0;
+    for (let v = 1; v < position.count; v++) if (position.getZ(v) < position.getZ(rearmost)) rearmost = v;
+    expect(car.wheels[0]!.position.z, "the control: the wheel that rides is a front one").toBeGreaterThan(0);
+    const MARK = 9;
+    normals[rearmost * 3] = MARK;
+    const before = Float32Array.from(normals);
+    rideFrame(car, RIDE_M[1]);
+    expect(firstMismatch(normals, before), "the control: normals round the wheel were redrawn").toBeDefined();
+    expect(normals[rearmost * 3], "the rearmost point's normal, marked").toBe(MARK);
   });
 });
 

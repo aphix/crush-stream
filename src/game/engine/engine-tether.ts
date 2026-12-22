@@ -57,8 +57,8 @@ interface TetherHost extends SightHost {
   hostCables(): number;
   /** Sends act `kind` to the host with the sight line it was made along; a hook fire names what its reticle lit. */
   sendAct(kind: number, arg: number, eye: Triple, dir: Triple, name?: Named | null): void;
-  /** The person the reticle lit, into `out` (`OpenWorldDirector.nameHook`): civilian `civilian` or the dummy in pool slot `slot`, hit at (x, y, z); nothing when neither is a person. */
-  nameHook(civilian: number, slot: number, x: number, y: number, z: number, out: Named): void;
+  /** The person the reticle lit, into `out` (`OpenWorldDirector.nameHook`): person `met` (`personMet`'s number) or the dummy in pool slot `slot`, hit at (x, y, z); nothing when neither is a person. */
+  nameHook(met: number, slot: number, x: number, y: number, z: number, out: Named): void;
   /** The drawn civilian with no body whose chest the sight line passes nearer than `reach` m, into `out` (index -1: none). `remote`: the ray is another actor's, so buildings are the crowd's footprints and not the host's streamed rooms. */
   personMet(ray: LookRay, reach: number, out: Meeting, remote: boolean): Meeting;
   /** A body stood now for drawn civilian `civilian` by an actor whose eye is at (eyeX, eyeZ): its dummy slot, -1 when she can have none. */
@@ -313,7 +313,7 @@ export class TetherDirector {
     this.sendAct(on ? ACT.hookReelOn : ACT.hookReelOff);
   }
 
-  /** The person this machine's reticle lit (a drawn civilian, or a dummy that is a person), named for the host. */
+  /** The person this machine's reticle lit (a drawn one, or a dummy that is a person), named for the host. */
   private litPerson(): Named {
     const aim = this.mine;
     const slot = aim.car === RAPIER && thingKind(aim.thing) === THING.doll ? thingIndex(aim.thing) : -1;

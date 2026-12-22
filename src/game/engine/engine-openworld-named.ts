@@ -10,7 +10,7 @@ import type { DeformableCar } from "../vehicle/car.ts";
 import { activeGround } from "../world/ground.ts";
 import type { OpenWorldBodies } from "./openworld-bodies.ts";
 import { DRAWN, type OpenWorldShared } from "./openworld-shared.ts";
-import { idOf, kindOf, personOf } from "./people-index.ts";
+import { idOf, kindOf, MEDICS_COUNT, personOf } from "./people-index.ts";
 
 /** The oldest honest view a guest aims by: the interpolation delay, a 15 Hz foot message and 0.15 s of link, plus the act's own 0.15 s flight. */
 const NAMED_AGE_S = 0.5;
@@ -67,6 +67,7 @@ type Pick = { along: number; x: number; y: number; z: number };
 type NamedWorld = {
   crowd(): CrowdPoses | null;
   cops(): CrowdPoses | null;
+  medics(): CrowdPoses | null;
   bodies(): OpenWorldBodies | null;
   shared(): OpenWorldShared | null;
   ownCar(): number;
@@ -102,13 +103,14 @@ export class NamedThings {
       _spot.speed = hypot2(_motion.vx, _motion.vz);
       return true;
     }
+    // Only the host's `place` reads a speed, and the only figures the host draws from records are players, whose speed it takes from its own sight of them.
     _spot.speed = 0;
     const drawn = this.world.shared();
     if (drawn !== null && drawn.drawnAt(person, _spot) !== DRAWN.none) return true;
     const kind = kindOf(person, table.count);
     const id = idOf(person, table.count);
     if (kind === BODY_KIND.player) return this.playerAt(id);
-    const rows = kind === BODY_KIND.civilian ? table : this.world.cops();
+    const rows = kind === BODY_KIND.civilian ? table : kind === BODY_KIND.cop ? this.world.cops() : this.world.medics();
     if (rows === null || rows.shown[id] === 0) return false;
     _spot.x = rows.x[id]!;
     _spot.z = rows.z[id]!;
@@ -138,13 +140,13 @@ export class NamedThings {
     const table = this.world.crowd();
     if (table === null || person < 0 || !this.personAt(person)) return;
     const kind = kindOf(person, table.count);
-    const named = kind === BODY_KIND.civilian ? NAMED.civilian : kind === BODY_KIND.cop ? NAMED.cop : kind === BODY_KIND.player ? NAMED.player : NAMED.nothing;
+    const named = kind === BODY_KIND.civilian ? NAMED.civilian : kind === BODY_KIND.player ? NAMED.player : NAMED.cop;
     const dx = x - _spot.x;
     const dy = y - activeGround().heightAt(_spot.x, _spot.z);
     const dz = z - _spot.z;
     if (!namedFits(named, dx, dy, dz)) return;
     out.kind = named;
-    out.id = idOf(person, table.count);
+    out.id = named === NAMED.cop ? person - personOf(BODY_KIND.cop, 0, table.count) : idOf(person, table.count);
     out.x = dx;
     out.y = dy;
     out.z = dz;
@@ -179,10 +181,12 @@ export class NamedThings {
     out.z = _v.z;
   }
 
-  /** The hook's reticle lit civilian `civilian` (-1: none) or the dummy in pool slot `slot` (-1: none) at (x, y, z): the person named, nothing when it is neither. */
-  nameHook(civilian: number, slot: number, x: number, y: number, z: number, out: Named): void {
+  /** The hook's reticle lit person `met` (`hookMet`'s number: a civilian, then the cops, then the medics; -1: none) or the dummy in pool slot `slot` (-1: none) at (x, y, z): the person named, nothing when it is neither. */
+  nameHook(met: number, slot: number, x: number, y: number, z: number, out: Named): void {
     out.kind = NAMED.nothing;
-    this.namePerson(civilian >= 0 ? civilian : (this.world.bodies()?.personOfSlot(slot) ?? -1), x, y, z, out);
+    const people = this.world.crowd()?.count ?? 0;
+    const lit = met >= people ? personOf(BODY_KIND.cop, met - people, people) : met;
+    this.namePerson(lit >= 0 ? lit : (this.world.bodies()?.personOfSlot(slot) ?? -1), x, y, z, out);
   }
 
   /** The world point of named thing (`kind`, `id`) plus its offset (ox, oy, oz) as this machine has it now, and the thing's own speed, into `out`; false when it is not there (no such index, not shown), or a car's offset lies outside that car's own box. */
@@ -202,7 +206,7 @@ export class NamedThings {
     }
     const table = world.crowd();
     if (table === null) return false;
-    const person = kind === NAMED.civilian && id < table.count ? id : kind === NAMED.cop && id < FOOT_COP_COUNT ? personOf(BODY_KIND.cop, id, table.count) : kind === NAMED.player && id < MAX_CARS ? personOf(BODY_KIND.player, id, table.count) : -1;
+    const person = kind === NAMED.civilian && id < table.count ? id : kind === NAMED.cop && id < FOOT_COP_COUNT + MEDICS_COUNT ? personOf(BODY_KIND.cop, id, table.count) : kind === NAMED.player && id < MAX_CARS ? personOf(BODY_KIND.player, id, table.count) : -1;
     if (person < 0 || !this.personAt(person)) return false;
     out.x = _spot.x + ox;
     out.y = activeGround().heightAt(_spot.x, _spot.z) + oy;

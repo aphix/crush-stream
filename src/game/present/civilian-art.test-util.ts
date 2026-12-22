@@ -4,13 +4,21 @@ import { createCrowdPoses, type CrowdPoses } from "../ai/civilians/crowd-poses.t
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { mulberry32 } from "../world/placements.ts";
 import type { CrowdSight } from "./civilian-art.ts";
+import { SightField } from "./openworld-sight.ts";
 import { LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 
 const LOOK_STEP = 0x9e3779b1;
 /** The look word's two species bits (person 0, cat 1, dog 2). */
 const SPECIES_BITS = 3;
+
+/** A sight field that sees what stands where `sees` says. */
+export function sightWhere(sees: (x: number, z: number) => boolean): CrowdSight {
+  const probe = { x: 0, z: 0, radius: 0, yaw: 0, halfDepth: 0, halfWidth: 0, top: 0 };
+  return { probe, seenAtProbe: () => sees(probe.x, probe.z) };
+}
+
 /** A sight field that sees everyone, and the length of the frame (s) the art is told passed. */
-export const IN_SIGHT: CrowdSight = { seen: () => true };
+export const IN_SIGHT: CrowdSight = new SightField([], 0);
 export const FRAME_SECONDS = 1 / FRAME_HZ;
 
 /** A crowd of `count` shown civilians at the origin, standing still, each in its own look (every one a person: the species bits are cleared). */
