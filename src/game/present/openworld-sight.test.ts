@@ -149,12 +149,13 @@ describe("given players' cars and claimed ids", () => {
 
   it("when an owner gives its ids back and claims again, then it gets the same ids with fresh clocks, and the field never runs out however often it does", () => {
     const owners = new SightField([], IDS);
-    owners.update([], 0, []);
+    owners.update([], []);
     const cars = owners.claim(4);
     const interiors = owners.claim(4);
     const traffic = owners.claim(6);
     owners.observe(traffic, 0, 0, PERSON_M);
-    owners.update([], 5, []);
+    owners.now = 5;
+    owners.update([], []);
     for (let rebuild = 0; rebuild < IDS; rebuild++) {
       owners.release(traffic, 6);
       expect(owners.claim(6), "the traffic's ids after a rebuild").toBe(traffic);
