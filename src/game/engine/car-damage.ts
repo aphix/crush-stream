@@ -17,7 +17,7 @@ export class CarDamage {
   private squash = 0;
   private buckle = 0;
   private mode: DeformMode = "lattice";
-  /** The drawn body and bonnet as they stood when read (`readDrawn`), the tyre hold included. */
+  /** The body's and the bonnet's skins as they stood when read (`readDrawn`), the tyre hold included, nothing sunk under a panel. */
   private drawnBody: Float32Array | null = null;
   private drawnHood: Float32Array | null = null;
 
@@ -35,16 +35,18 @@ export class CarDamage {
     // A skin the LoD deferred is written first (`updateSkin` skips it), and a tyre hold a finisher no camera saw still owes is laid: the podium keeps this frame.
     car.setHoldDeferred(false);
     car.flushDeferredSkin();
-    const { body, hood } = car.lookMeshes();
-    this.drawnBody = copyOf(body.geometry.getAttribute("position").array as Float32Array, this.drawnBody);
-    this.drawnHood = copyOf(hood.geometry.getAttribute("position").array as Float32Array, this.drawnHood);
+    car.readSkins((body, hood) => {
+      this.drawnBody = copyOf(body.geometry.getAttribute("position").array as Float32Array, this.drawnBody);
+      this.drawnHood = copyOf(hood.geometry.getAttribute("position").array as Float32Array, this.drawnHood);
+    });
   }
 
   /** The drawn body and bonnet `readDrawn` kept, on `car` (a car of the same body): it is drawn as it finished, not re-held over its own wheels. */
   drawOn(car: DeformableCar): void {
-    const { body, hood } = car.lookMeshes();
-    drawInto(body, this.drawnBody);
-    drawInto(hood, this.drawnHood);
+    car.wearSkins((body, hood) => {
+      drawInto(body, this.drawnBody);
+      drawInto(hood, this.drawnHood);
+    });
   }
 
   /**

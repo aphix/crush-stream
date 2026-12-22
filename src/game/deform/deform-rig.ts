@@ -246,6 +246,8 @@ export abstract class DeformRig {
   dirty = false;
   /** True after this frame's skin() — panels skip computeVertexNormals otherwise. */
   skinnedThisFrame = false;
+  /** Counts the writes of the drawn mesh's skin (`skin`, `restoreRest`), not a bake read into another mesh. */
+  skinWrites = 0;
   /** Owner's per-frame LoD verdict: the car is off-screen or tiny, so skip the vertex skin (the cage/shape solve still runs). */
   skinDeferred = false;
   /** A skin was skipped since the mesh was last written — `flushSkin` before the car is seen. */

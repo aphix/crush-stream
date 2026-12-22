@@ -291,6 +291,8 @@ export class TyreSkin {
   private liftedBeforeCount = 0;
   private readonly near: Int32Array;
   private nearCount = 0;
+  /** Counts the holds that moved the drawn mesh off what its writer left there, or back onto it. */
+  relifts = 0;
   /** How many lifts rewrote the normals since they were last drawn round here. */
   private lays = 0;
   private readonly round = new HeldRound();
@@ -610,6 +612,7 @@ export class TyreSkin {
     this.keepLifted();
     if (!moved) return;
     attr.needsUpdate = true;
+    this.relifts++;
     computeNormalsNear(this.mesh.geometry, this.near, this.nearCount);
     this.lays++;
     this.normalsRewritten = true;

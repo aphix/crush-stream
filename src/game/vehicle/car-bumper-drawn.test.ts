@@ -193,7 +193,7 @@ describe("given a police car whose nose a light hit pushed in 5 cm", () => {
     }
     expect(car.partWrites - posed, "the control: the bumper was posed on every frame").toBe(DRIVEN_FRAMES);
     expect(cover.version - laid, "covers laid while the dents stood still").toBe(0);
-    car.body.geometry.getAttribute("position").needsUpdate = true;
+    car.deform.skinWrites++;
     car["posePart"](part);
     car["posePart"](part);
     expect(cover.version - laid, "writes of the cover after the skin's (the cover, and the push bar on it if its face moved)").toBe(1);

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
+import { runWall } from "../contact/crash-scenarios.test-util.ts";
+import { rideCover } from "../vehicle/bumper-ride.ts";
 import { DeformableCar } from "../vehicle/car.ts";
 import { FINE_HZ } from "../kernel/constants.ts";
 import { fleetStyle } from "../scenes/fleet.ts";
@@ -32,13 +34,18 @@ function skinGap(a: Float32Array, b: Float32Array): number {
   return gap;
 }
 
+/** The donor wreck's crash: its nose struck at 14 m/s. */
+function crashHard(donor: DeformableCar): void {
+  donor.applyImpact(new THREE.Vector3(0, 0.5, donor.cage.fields.planBox[3]!), new THREE.Vector3(0, 0, -1), 18, 14);
+  for (let i = 0; i < 30; i++) donor.step(1 / FINE_HZ);
+}
+
 /** A host over a bare scene: real cars (fleet bodies), a donor wreck (shoved further by `shove`) standing in for racer 0's car as the race ended, its damage read as the race's end reads it (`FinalDamage.take`: the net state and the drawn body), and the fountain jets. */
-function hostOver(scene: THREE.Scene, shove?: (donor: DeformableCar) => void) {
+function hostOver(scene: THREE.Scene, shove?: (donor: DeformableCar) => void, crash: (donor: DeformableCar) => void = crashHard) {
   const make = (id: number): DeformableCar => new DeformableCar({ body: 0x808080, accent: 0, name: `c${id}` }, scene, null, fleetStyle(id));
   const donor = make(0);
   donor.spawnFacing(0, 0, 0, 0);
-  donor.applyImpact(new THREE.Vector3(0, 0.5, donor.cage.fields.planBox[3]!), new THREE.Vector3(0, 0, -1), 18, 14);
-  for (let i = 0; i < 30; i++) donor.step(1 / FINE_HZ);
+  crash(donor);
   shove?.(donor);
   donor.updateSkin();
   const damage = new CarDamage();
@@ -54,7 +61,7 @@ function hostOver(scene: THREE.Scene, shove?: (donor: DeformableCar) => void) {
     scene,
     jet: (x, y, z, _in, _run, _power, color) => void jets.push({ x, y, z, color }),
   };
-  return { host, donor, jets, make };
+  return { host, donor, jets, make, damage };
 }
 
 describe("given the podium raised over a course with three racers, the winner's car a wreck", () => {
@@ -213,5 +220,52 @@ describe("given a wreck whose rear left hub the crash shoved off its rest seat",
     expect(Math.abs(wheel.position.z - shoved.z), `the wheel is at z ${wheel.position.z}, its hub at ${shoved.z}`).toBeLessThanOrEqual(SEAT_TOLERANCE_M);
     const kept = car.deform.massLocal("hubFR");
     expect(Math.abs(car["wheels"][1]!.position.x - kept.x), "the front right wheel is on its hub").toBeLessThanOrEqual(SEAT_TOLERANCE_M);
+  });
+});
+
+/** How far (m) the finisher's front wheels stood up into its arches at the line, and how far off that must put a cover for the row to tell the two skins apart. */
+const WHEELS_UP_M = 0.12;
+const APART_M = 0.001;
+
+/** `car`'s front or rear cover as it is laid on `skin`. */
+function coverOn(car: DeformableCar, end: 0 | 1, skin: Float32Array): Float32Array {
+  const laid = car["bumperMeshes"][end]!.geometry.clone();
+  rideCover(laid, car["coverRides"][end]!, skin, car["coverPoses"][end]);
+  return laid.getAttribute("position").array as Float32Array;
+}
+
+/** The body's own skin, nothing of it sunk. */
+function ownSkinOf(car: DeformableCar): Float32Array {
+  let own: Float32Array = new Float32Array(0);
+  car.readSkins((body) => {
+    own = Float32Array.from(body.geometry.getAttribute("position").array);
+  });
+  return own;
+}
+
+describe("given a winner whose nose took a light hit and whose front wheels stood high in their arches at the finish", () => {
+  it("when it stands on the podium, then each bumper cover lies on the skin it finished with, not on the one held off its wheels as they stand on the block", () => {
+    const raised = (donor: DeformableCar): void => {
+      for (const wheel of [0, 1]) donor.wheels[wheel]!.position.y += WHEELS_UP_M;
+    };
+    const { host, donor, make, damage } = hostOver(new THREE.Scene(), raised, (car) => void runWall(10, 0.4, "front", { car }));
+    const finished = ownSkinOf(donor);
+    const director = new PodiumDirector(host);
+    director.raise(PLACES, "race", "Test Oval");
+    for (let f = 0; f < 3; f++) {
+      director.time[NOW] = f / 60;
+      director.frame();
+    }
+    const winner = director.cars()[0]!;
+    const onBlock = make(0);
+    onBlock.spawnFacing(0, 0, 0, 0);
+    damage.lay(onBlock);
+    onBlock.updateSkin();
+    expect(skinGap(coverOn(winner, 0, finished), coverOn(winner, 0, ownSkinOf(onBlock))), "the control: how far the two skins put the front cover apart (m)").toBeGreaterThan(APART_M);
+    for (const end of [0, 1] as const) {
+      expect(winner["bumperParts"][end].detached, "the control: the bumper is on").toBe(false);
+      const drawn = winner["bumperMeshes"][end]!.geometry.getAttribute("position").array;
+      expect(firstMismatch(drawn, coverOn(winner, end, finished)), `cover ${end} against one laid on the skin it finished with`).toBeUndefined();
+    }
   });
 });
