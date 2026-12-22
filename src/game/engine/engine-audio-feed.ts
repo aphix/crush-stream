@@ -70,8 +70,8 @@ const _scrape: ScrapeEvent = { id: 0, speed: 0, force: 0, x: 0, y: 0, z: 0, a: "
 
 /** A contact reads this far (m) toward the car's middle line before it asks what is there: it lies on a surface, and a bumper's box ends at it. */
 const INWARD_M = 0.12;
-/** A wall's contact is given at the car's origin height: the part is read at this height (m) over the ground in the car's own rest frame (where a bumper and a door stand), whatever the class lift or the car's tilt. */
-const WALL_CONTACT_UP_M = 0.5;
+/** A wall's contact is given at the car's origin height: the part is read at this height (m) over the ground in the car's own rest frame (where a door and every style's two bumpers stand: the coupe's front reaches 0.498, the pickup's rear down to 0.42), whatever the class lift or the car's tilt. */
+const WALL_CONTACT_UP_M = 0.45;
 /** The catalog roles of the metal a car's own parts can be: a chrome bumper. */
 const METAL_ROLES: ReadonlySet<string> = new Set(["metal", "cast-metal", "sheet-metal", "chrome"]);
 

@@ -73,6 +73,9 @@ function keepRestBox(geometry: THREE.BufferGeometry): void {
   REST_BOX.set(geometry, geometry.boundingBox!.clone());
 }
 
+/** A bumper's material is read at least this far (m) in from its face: a contact lies pressed into it, and the pickup's front cover is 13 cm deep. */
+const BUMPER_DEEP = 0.2;
+
 /** The meshes the contour smoothing draws round: a car's body, bonnet, boot lid and door skins. */
 export type ShellName = "body" | "hood" | "trunk" | "doorL" | "doorR";
 export const SHELLS: readonly ShellName[] = ["body", "hood", "trunk", "doorL", "doorR"];
@@ -827,7 +830,10 @@ export abstract class CarCore {
     g.position.set(0, spec.seat.y, front ? spec.seat.z : -spec.seat.z);
     if (spec.detailed) ensureRestFrame(mesh, this.group);
     keepRestBox(mesh.geometry);
-    this.bumperBoxes.push(new THREE.Box3().copy(mesh.geometry.boundingBox ?? new THREE.Box3()).translate(g.position));
+    const box = new THREE.Box3().copy(mesh.geometry.boundingBox ?? new THREE.Box3()).translate(g.position);
+    if (front) box.min.z = Math.min(box.min.z, box.max.z - BUMPER_DEEP);
+    else box.max.z = Math.max(box.max.z, box.min.z + BUMPER_DEEP);
+    this.bumperBoxes.push(box);
     this.bumperMaterials.push(bumperMaterialId(spec.trim));
     if (front) {
       const grille = this.partSeats[PART_KIND.grille]!;
