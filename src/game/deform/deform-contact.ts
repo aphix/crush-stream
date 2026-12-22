@@ -479,6 +479,12 @@ export abstract class DeformContact extends DeformState {
     if (all > 1e-6) {
       velocity.x += px / all;
       velocity.z += pz / all;
+      // `velocity` is the lifted centre's, not the masses' mean: the turn given moves it by the lift's share.
+      const lift = this.liftOffset;
+      if (lift.x !== 0 || lift.z !== 0) {
+        velocity.x += field * lift.z;
+        velocity.z -= field * lift.x;
+      }
     }
     if (inertia > MIN_INERTIA) angular.y += dw * share;
     return taken;

@@ -170,6 +170,27 @@ describe("given a wreck at rest between two slabs, its right flank's parts pushe
   });
 });
 
+/** How deep (m) the car's left-most corner stands in the first wall, and how far right of the car's middle the second one stands: the first wall's push carries the car past it. */
+const PUSHED = 0.3;
+const SECOND_AT = 0.1;
+
+describe("given a level sedan at rest, yawed 45 degrees to two long walls, a corner 0.3 m in the first and the second, a thin one, 0.1 m right of its middle", () => {
+  it("when it meets both in one slice, then the second pushes it on to the right, where the first has put its centre, not back through the first", () => {
+    const car = makeCar("sedan");
+    // Square to the walls the car's own flank axis would clear the second one by its footprint's middle; at 45 degrees only the wall's axis can win.
+    pose(car, [45, 0, 0]);
+    const plan = car.cage.fields.planBox;
+    const corner = (plan[0]! + plan[2]!) * Math.SQRT1_2;
+    const wall = (index: number, x: number, hx: number): PropCollider => ({ index, prefab: null, body: "solid", x, z: 0, yaw: 0, kind: "box", r: 20, hx, hz: 20, mass: 0, base: 0, top: 4.4, ends: 3 });
+    const met: { id: number; nx: number }[] = [];
+    const hits: PropHits = { knock: () => {}, fx: () => {}, wall: (id, _car, _closing, _x, _z, nx) => void met.push({ id, nx }) };
+    propContact(car, 0, solidsOf([], [wall(0, corner + PUSHED - 0.5, 0.5), wall(1, SECOND_AT, 0.04)]), new Uint8Array(2), hits, 1 / FINE_HZ);
+    expect(met.map((m) => m.id), "control: the first wall is met first").toEqual([0, 1]);
+    expect(met[0]!.nx, "control: the first wall pushes right").toBe(1);
+    expect(met[1]!.nx, "the second pushes right too").toBe(1);
+  });
+});
+
 describe("given an intact sedan leaning 30 degrees, yawed 45 degrees to a long thin wall that stands between its origin and its centre of mass", () => {
   it("when it is met, then the wall pushes it to the side its centre of mass is on, not its origin", () => {
     const car = makeCar("sedan");
