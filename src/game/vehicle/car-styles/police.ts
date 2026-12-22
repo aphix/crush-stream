@@ -72,6 +72,9 @@ const POLICE_LAMP_SHAPES = {
   },
 } as const;
 
+/** The front cover's lower corner ahead of the arch: the fit's hung 7 cm out by itself, holding the long chord back to the arch off the fender. */
+const POLICE_FRONT_FOOT = [[7, 8, 0.684, 1.875], [7, 9, 0.672, 1.87]] as const;
+
 /** The sedan as a black-and-white cruiser: livery, roof light bar, push bar and its own grille and lamp details. */
 export const POLICE: BodyStyle = {
   ...SEDAN,
@@ -93,7 +96,7 @@ export const POLICE: BodyStyle = {
    * tail face in its recess (y 0.6-0.745).
    */
   bumpers: {
-    front: { ...SEDAN.bumpers.front, trim: "black", top: [[0, 0.45], [0.62, 0.45]], edge: [[1.9, 0.45], [1.7, 0.45], [1.69, 0.32], [1.67, 0.22]] },
+    front: { ...SEDAN.bumpers.front, trim: "black", top: [[0, 0.45], [0.62, 0.45]], edge: [[1.9, 0.45], [1.7, 0.45], [1.69, 0.32], [1.67, 0.22]], foot: POLICE_FRONT_FOOT },
     rear: { ...SEDAN.bumpers.rear, trim: "black", top: [[0, 0.63], [0.6, 0.63]], edge: [[-1.95, 0.63], [-1.76, 0.63], [-1.7, 0.46], [-1.69, 0.32]], band: undefined, plate: 0.67 },
   },
   /** The cruiser's two small round tips under the black bumper, one each side (rear iso: |x| ~0.5; inboard 0.4 on the sedan body's narrower tail floor). */

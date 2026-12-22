@@ -191,6 +191,8 @@ export const SEDAN: BodyStyle = {
       trim: "body",
       top: [[0, 0.545], [0.42, 0.558], [0.52, 0.555], [0.62, 0.559]],
       edge: [[1.7, 0.568], [1.69, 0.45], [1.683, 0.42], [1.69, 0.32], [1.67, 0.22]],
+      // The lowest point of the end by the arch, 1 cm off the fender (the fit's stood 1.7).
+      foot: [[11, 9, 0.742, 1.67]],
     },
     rear: {
       ...PLATFORM_HARDPOINTS.bumpers.rear,
