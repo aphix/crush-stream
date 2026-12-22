@@ -278,7 +278,7 @@ export abstract class CarParts extends CarGlass {
   /** Each mirror's box on its rest seat in the car's frame (`mirrorRestBox`), built when first asked. */
   private readonly mirrorRestBoxes: THREE.Box3[] = [];
   /** The drawn push bar: its front bumper part, the bar's vertex range in that bumper's mesh (`bumperGeometry`'s `bar`), their rest z, its bumper's face, and the corner crushes it was last folded at; null without a bar. */
-  private drawnBar?: { part: DetachPart; mesh: THREE.Mesh; from: number; to: number; face: number; restZ: Float32Array; crush: Float64Array } | null;
+  private drawnBar?: { part: DetachPart; mesh: THREE.Mesh; from: number; to: number; face: number; restZ: Float32Array; crush: Float64Array; ahead: number } | null;
   /**
    * Per loose body (a part by its slot, then a popped wheel by its hub, `LOOSE_BODIES`): the slices of the step `stepWorld` last ran in which a stir woke it from sleep (bit i: slice i; `stepLoose`).
    * A replay without the car that stirred it wakes it there (`wakeBody`); the recorder keeps it (`HighlightClip.partStirs`). `stepWorld` clears it each step.
@@ -515,23 +515,29 @@ export abstract class CarParts extends CarGlass {
 
     if (p.hinge === "two-point") {
       if (p.bumper) {
-        const fl = this.deform.massLocal(p.name === BUMPER_F ? "bumperFL" : "bumperRL");
-        const fr = this.deform.massLocal(p.name === BUMPER_F ? "bumperFR" : "bumperRR");
-        p.object.position.set((fl.x + fr.x) * 0.5, (fl.y + fr.y) * 0.5, (fl.z + fr.z) * 0.5);
+        const front = p.name === BUMPER_F;
+        const fl = this.deform.massLocal(front ? "bumperFL" : "bumperRL");
+        const fr = this.deform.massLocal(front ? "bumperFR" : "bumperRR");
+        const restL = this.deform.massRest(front ? "bumperFL" : "bumperRL");
+        const restR = this.deform.massRest(front ? "bumperFR" : "bumperRR");
+        // Its seat plus how far its corners' masses moved: the masses stand up to 18 cm off the seat at rest (the monster's front 17.5 cm over it, the sedan's rear 15 cm under).
+        p.object.position.x += (fl.x - restL.x + fr.x - restR.x) * 0.5;
+        p.object.position.y += (fl.y - restL.y + fr.y - restR.y) * 0.5;
+        p.object.position.z += (fl.z - restL.z + fr.z - restR.z) * 0.5;
         // It turns with the line of its two corners: a corner hit carries its end in with that corner. A rigid cover reaches past its
         // corner seats, so it turns by the corners' gap over its own width: its ends move as far as their corners, not further.
-        p.object.rotation.y = detAtan2(fl.z - fr.z, 2 * bumperHalfWidth(p.object));
-        const front = p.name === BUMPER_F;
+        p.object.rotation.y = detAtan2(fl.z - restL.z - (fr.z - restR.z), 2 * bumperHalfWidth(p.object));
         if (front) this.foldBar(p, fl, fr);
-        const seatZ = (front ? this.style.bumpers.front : this.style.bumpers.rear).seat.z;
         // Squashed by the more-pushed corner: a hit on either corner squashes it alike (it read the left corner alone).
-        const span = Math.max(Math.abs(fl.z - (front ? seatZ : -seatZ)), Math.abs(fr.z - (front ? seatZ : -seatZ)));
+        const span = Math.max(Math.abs(fl.z - restL.z), Math.abs(fr.z - restR.z));
         p.object.scale.set(1 + t * 0.04, Math.max(0.45, 1 - t * 0.28), Math.max(0.18, 1 - span * 0.45));
         // Hangs by the corner that took less: rolls about it, the struck end drops.
         const left = this.deform.sensorCompression(p.attachL);
         const right = this.deform.sensorCompression(p.attachR);
         const asym = THREE.MathUtils.clamp((left - right) / Math.max(left, right, 0.05), -1, 1);
         const roll = t * BUMPER_ROLL * asym + (asym < 0 ? -1 : 1) * this.flapAngle(p);
+        p.object.updateMatrix();
+        this.fitCover(p, onRoad);
         this.hangBumper(p, roll, (asym < 0 ? -0.6 : 0.6) * p.object.scale.x);
       } else {
         const side = p.name === "mirrorL" ? -1 : 1;
@@ -573,7 +579,7 @@ export abstract class CarParts extends CarGlass {
       const mesh = p.object.children[0] as THREE.Mesh;
       const bar = mesh.geometry.userData.bar as { from: number; to: number; face: number } | undefined;
       const pos = mesh.geometry.getAttribute("position").array;
-      this.drawnBar = bar ? { ...bar, part: p, mesh, restZ: Float32Array.from({ length: bar.to - bar.from }, (_, k) => pos[(bar.from + k) * 3 + 2]!), crush: new Float64Array(2).fill(NaN) } : null;
+      this.drawnBar = bar ? { ...bar, part: p, mesh, restZ: Float32Array.from({ length: bar.to - bar.from }, (_, k) => pos[(bar.from + k) * 3 + 2]!), crush: new Float64Array(2).fill(NaN), ahead: 0 } : null;
     }
     const bar = this.drawnBar;
     if (bar === null) return;
@@ -591,7 +597,7 @@ export abstract class CarParts extends CarGlass {
     for (let v = bar.from; v < bar.to; v++) {
       const t = THREE.MathUtils.clamp((arr[v * 3]! - restL.x) / (restR.x - restL.x), 0, 1);
       const z = bar.restZ[v - bar.from]!;
-      arr[v * 3 + 2] = z - ((PUSH_BAR_REACH - Math.max(PUSH_BAR_DRAWN_MIN, barReach(PUSH_BAR_REACH, left + (right - left) * t))) * Math.max(0, z - bar.face)) / PUSH_BAR_REACH;
+      arr[v * 3 + 2] = bar.ahead + z - ((PUSH_BAR_REACH - Math.max(PUSH_BAR_DRAWN_MIN, barReach(PUSH_BAR_REACH, left + (right - left) * t))) * Math.max(0, z - bar.face)) / PUSH_BAR_REACH;
     }
     attr.needsUpdate = true;
   }
@@ -605,6 +611,18 @@ export abstract class CarParts extends CarGlass {
     for (let v = bar.from; v < bar.to; v++) arr[v * 3 + 2] = bar.restZ[v - bar.from]!;
     attr.needsUpdate = true;
     bar.crush.fill(NaN);
+    bar.ahead = 0;
+  }
+
+  /** The drawn push bar moved with its bumper's face, which the cover laid on a dented skin (`rideCover`) puts `ahead` (m) of its rest place: its fold is read from the face. */
+  protected standBar(ahead: number): void {
+    const bar = this.drawnBar;
+    if (!bar || ahead === bar.ahead) return;
+    const attr = bar.mesh.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const arr = attr.array as Float32Array;
+    for (let v = bar.from; v < bar.to; v++) arr[v * 3 + 2] = arr[v * 3 + 2]! + ahead - bar.ahead;
+    attr.needsUpdate = true;
+    bar.ahead = ahead;
   }
 
   /**
@@ -1562,6 +1580,9 @@ export abstract class CarParts extends CarGlass {
     this.deform.readBakedSkin(skin);
     poseShell(p.region!, (p.object as THREE.Mesh).geometry, skin, p.hingeT, detSin(this.deform.crushElapsed * SHELL_FLUTTER_RATE));
   }
+
+  /** `p`, a bumper on the car posed but not yet hung: its cover laid over the skin round it (`DeformableCar`), the drawn one, or for one leaving the car (`drawn` false) the sim's last bake. */
+  protected fitCover(_p: DetachPart, _drawn: boolean): void {}
 
   /** The skin of a lid or light bar just torn off, as the sim's last bake has it (`DeformableCar`): its loose shape is measured off it. */
   protected skinTorn(_p: DetachPart): void {}

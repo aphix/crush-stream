@@ -8,11 +8,11 @@ import { armSolids, Surface } from "../world/surfaces.ts";
 import { DeformableCar } from "./car.ts";
 import type { DetachPart, LooseBody } from "./car-core.ts";
 import { carFrame } from "./car-rig.ts";
-import { CAR_STYLES } from "./car-variants.ts";
+import { CAR_STYLE_IDS, CAR_STYLES } from "./car-variants.ts";
 import { crownY } from "./car-cage-rig.ts";
 import { SKIN } from "./car-surfaces.ts";
 import { MU_BODY, RESTITUTION, invInertia } from "./car-air-body.ts";
-import { AIR_DENSITY, boxShape, newLooseShape, partMass, PLATE_CN_BROADSIDE, stepLoose } from "./loose-step.ts";
+import { AIR_DENSITY, boxShape, newLooseShape, partMass, PLATE_CN_BROADSIDE, PLATE_CN_SLOPE, SHEET_LIFTOFF_CF, stepLoose } from "./loose-step.ts";
 import { corner, highest, LIES_FLAT, lowest, plateUp, RESTS } from "./loose-step.test-util.ts";
 import { assertSameDigest, paint } from "./test-support.ts";
 import { HULL_TOL, insideHull } from "./loose-hull.test-util.ts";
@@ -90,13 +90,21 @@ function lot(withB: boolean): Lot {
   return { w, cars, part };
 }
 
+/** The world run `seconds` through the engine's step (`stepWorld`), `beforeStep` heard before each. */
+function run(l: Lot, seconds: number, beforeStep?: () => void): void {
+  for (let t = 0; t < seconds; t += H) {
+    beforeStep?.();
+    stepWorld(l.w, H);
+  }
+}
+
 /** The part with its object at (x, y, z), its axes the world's, moving at `vel`, then the world run `seconds` through the engine's step (`stepWorld`: the cars move its loose parts). */
 function throwPart(l: Lot, x: number, y: number, z: number, vel: THREE.Vector3, seconds: number, yaw = 0): void {
   l.part.object.position.set(x, y, z);
   l.part.object.quaternion.setFromAxisAngle(UP, yaw);
   l.part.angular.set(0, 0, 0);
   l.part.velocity.copy(vel);
-  for (let t = 0; t < seconds; t += H) stepWorld(l.w, H);
+  run(l, seconds);
 }
 
 /** Its plan speed (m/s). */
@@ -117,28 +125,56 @@ const STRAIGHT = 1e-3;
 /** Where the bumper lies while the parked cars settle on their springs: out of B's reach, which wakes a sleeper and settles it through the speculative gap it slept in. */
 const SETTLE_X = -20;
 
-/** The parked cars settled, then the bumper let down on the road at `SLIDE_X` and left to lie, then sliding at `SLIDE_V`, run twice its stopping time; the part after it. */
-function slide(withB: boolean): DetachPart {
+/** The wind's k (1/m) on `part` as it lies, sliding along +z: v' = -(μ g + k v²). Its force stands along the plate's normal (`blow`): its share along the slide drags, its share upward takes weight off the friction, so a face that leans back slides further than a square one. */
+function windOn(part: DetachPart): number {
+  // The plate the part flies as: its box's two extents across its facing, which a deep bumper cover's are not its two longest.
+  const [a, b] = part.shape.half.toArray().filter((_, axis) => axis !== part.shape.plate);
+  const n = new THREE.Vector3().setComponent(part.shape.plate, 1).applyQuaternion(part.object.quaternion);
+  const cn = -Math.sign(n.z) * Math.min(PLATE_CN_SLOPE * Math.abs(n.z), PLATE_CN_BROADSIDE) + SHEET_LIFTOFF_CF * n.y;
+  return ((0.5 * AIR_DENSITY * 4 * a! * b!) / partMass(part, "sedan")) * (-cn * n.z - MU_BODY * cn * n.y);
+}
+
+/** A slide: the part after it, and the distance (m) its friction and the wind give it, stepped from `SLIDE_V` with the part lying at each step as it was seen to lie. `from`: the x it was let go at. */
+interface Slide {
+  part: DetachPart;
+  from: number;
+  stop: number;
+  winds: number[];
+}
+
+/** The parked cars settled, then the bumper let down on the road at `SLIDE_X` and left to come to rest, then sliding at `SLIDE_V` as it rests (upright, a rounded cover topples and tumbles on instead), run twice its stopping time. */
+function slide(withB: boolean): Slide {
   const l = lot(withB);
   throwPart(l, SETTLE_X, 0.3, 0, new THREE.Vector3(), 1);
   throwPart(l, SLIDE_X, 0.3, 0, new THREE.Vector3(), 1);
-  const o = l.part.object.position;
-  throwPart(l, o.x, o.y, 0, new THREE.Vector3(0, 0, SLIDE_V), (2 * SLIDE_V) / (MU_BODY * GRAVITY));
-  return l.part;
+  const { object, velocity, angular } = l.part;
+  // Toppling left it turned a hair off its line: laid square across it as it rests, only its pitch kept, and left to settle there.
+  object.quaternion.set(object.quaternion.x, 0, 0, object.quaternion.w).normalize();
+  object.position.set(SLIDE_X, object.position.y, 0);
+  l.part.shape.asleep = false;
+  run(l, 1);
+  expect(velocity.length() + angular.length(), "the control: the bumper is at rest before it slides").toBe(0);
+  const from = object.position.x;
+  object.position.z = 0;
+  velocity.set(0, 0, SLIDE_V);
+  const winds: number[] = [];
+  let [v, stop] = [SLIDE_V, 0];
+  run(l, (2 * SLIDE_V) / (MU_BODY * GRAVITY), () => {
+    if (v === 0) return;
+    const k = windOn(l.part);
+    winds.push(k);
+    v = Math.max(0, v - H * (MU_BODY * GRAVITY + k * v * v));
+    stop += v * H;
+  });
+  return { part: l.part, from, stop, winds };
 }
 
-/**
- * That it stopped, straight along its line, in the distance its slide friction and the wind on its broad face (square to its slide) give to within
- * one step's travel: v' = -(μ g + k v²), k = ½ρ C_N A / m (`blow`), so d = ln(1 + k v²/(μ g)) / 2k (g: the sim's own gravity, the weight its friction presses with).
- */
-function assertSlideStop(part: DetachPart): void {
+/** That it stopped, straight along its line, in the distance its slide friction and the wind give (`Slide.stop`; g: the sim's own gravity, the weight its friction presses with) to within one step's travel. */
+function assertSlideStop({ part, from, stop, winds }: Slide): void {
   const travelled = part.object.position.z;
-  const [, mid, big] = part.shape.half.toArray().sort((a, b) => a - b);
-  const k = (0.5 * AIR_DENSITY * PLATE_CN_BROADSIDE * 4 * mid! * big!) / partMass(part, "sedan");
-  const stop = Math.log(1 + (k * SLIDE_V ** 2) / (MU_BODY * GRAVITY)) / (2 * k);
   expect(planSpeed(part), "plan speed after twice its stopping time").toBe(0);
-  expect(Math.abs(travelled - stop), `slid ${travelled.toFixed(3)} m; at μ ${MU_BODY} and the wind's k ${k.toFixed(4)}/m: ${stop.toFixed(3)} m ± one step's ${(SLIDE_V * H).toFixed(3)} m`).toBeLessThanOrEqual(SLIDE_V * H);
-  expect(Math.abs(part.object.position.x - SLIDE_X), `it slides straight along its line (${part.object.position.x - SLIDE_X} m off)`).toBeLessThan(STRAIGHT);
+  expect(Math.abs(travelled - stop), `slid ${travelled.toFixed(3)} m; at μ ${MU_BODY} and the wind's k from ${winds[0]!.toFixed(4)} to ${winds[winds.length - 1]!.toFixed(4)}/m (${Math.min(...winds).toFixed(4)} to ${Math.max(...winds).toFixed(4)}): ${stop.toFixed(3)} m ± one step's ${(SLIDE_V * H).toFixed(3)} m`).toBeLessThanOrEqual(SLIDE_V * H);
+  expect(Math.abs(part.object.position.x - from), `it slides straight along its line (${part.object.position.x - from} m off)`).toBeLessThan(STRAIGHT);
 }
 
 describe("given a front bumper torn off a parked car, sliding along the road at 8 m/s", () => {
@@ -149,8 +185,40 @@ describe("given a front bumper torn off a parked car, sliding along the road at 
   it("when it slides past the flank of a second car parked beside it, then it stops in the distance its slide friction gives at its speed, the same as on open road", () => {
     const beside = slide(true);
     assertSlideStop(beside);
-    expect(beside.object.position.z, "distance beside the parked car vs on open road").toBe(slide(false).object.position.z);
+    expect(beside.part.object.position.z, "distance beside the parked car vs on open road").toBe(slide(false).part.object.position.z);
   });
+});
+
+/** How near (m) each contact point's exact mirror image must stand to another's place: a tenth of a millimetre. */
+const TWIN_M = 1e-4;
+
+describe("given every style's every part torn off", () => {
+  for (const id of CAR_STYLE_IDS) {
+    it(`when the contact points of the ${id}'s parts about the car's middle plane are chosen, then each has its exact mirror image among them, so the part rests level and slides straight`, () => {
+      const names = new DeformableCar(paint(), new THREE.Scene(), null, id)["parts"].map((p) => p.name);
+      const read: string[] = [];
+      for (const name of names) {
+        const car = new DeformableCar(paint(), new THREE.Scene(), null, id);
+        const part = car["parts"].find((p) => p.name === name)!;
+        car["detachPart"](part, 0, new THREE.Vector3());
+        boxShape(part.shape, part.object);
+        const { points, centre, count, box } = part.shape;
+        if (box || Math.abs(centre.x) > TWIN_M) continue;
+        read.push(name);
+        let worst = 0;
+        let at = "";
+        for (let k = 0; k < count; k++) {
+          const [x, y, z] = [-points[k * 3]! - 2 * centre.x, points[k * 3 + 1]!, points[k * 3 + 2]!];
+          let near = Infinity;
+          for (let j = 0; j < count; j++) near = Math.min(near, Math.hypot(points[j * 3]! - x, points[j * 3 + 1]! - y, points[j * 3 + 2]! - z));
+          if (near > worst) [worst, at] = [near, `${(-x).toFixed(3)}, ${y.toFixed(3)}, ${z.toFixed(3)}`];
+        }
+        expect(worst, `${id} ${name}: the point at ${at} (from its middle) has its nearest twin ${(worst * 1000).toFixed(1)} mm off`).toBeLessThan(TWIN_M);
+      }
+      expect(read, "the control: the front bumper is among the parts read").toContain("bumperF");
+      expect(read, "the control: the rear bumper is among the parts read").toContain("bumperR");
+    });
+  }
 });
 
 /** A mirror image is among the support points if one stands this near (m): two centimetres, as far as a drawn corner may be from the shell's own points. */

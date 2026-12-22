@@ -20,6 +20,7 @@ import { topSamples } from "./part-samples.ts";
 import { smoothingNow } from "./normal-smooth.ts";
 import { DOOR_GLASS_SEAT, makeBodyGlassTrim, makeDoorBeltTrim, makeDoorChromeStrips, makeRearGlass, paneHeader, privacyPane } from "./car-glass.ts";
 import { bindToSkin, type SkinRide } from "./trim-ride.ts";
+import { coverRideOf, type CoverRide } from "./bumper-ride.ts";
 import { applyDetailMap, ensureRestFrame } from "./car-detail-map.ts";
 import {
   LIGHT_BAR_FOOT,
@@ -543,6 +544,10 @@ export abstract class CarCore {
   protected readonly bumperMaterials: MaterialId[] = [];
   /** The [front, rear] bumper parts, also listed in `parts`. */
   protected bumperParts!: readonly [DetachPart, DetachPart];
+  /** Each bumper's cover on the body's skin (`rideCover`), its group's pose in the car's frame when it was last laid there, and whether this frame's pose laid it. */
+  protected coverRides!: readonly CoverRide[];
+  protected readonly coverPoses: readonly [THREE.Matrix4, THREE.Matrix4] = [new THREE.Matrix4(), new THREE.Matrix4()];
+  protected readonly coverFitted = new Uint8Array(2);
   protected hood: THREE.Mesh;
   protected trunk: THREE.Mesh;
   protected doorL: THREE.Group;
@@ -763,6 +768,19 @@ export abstract class CarCore {
   /** A shell's baked rest normals while the car draws round (`smoothedWith` above 0), else null: the sim's own. */
   protected drawnRest(name: ShellName): Float32Array | null {
     return this.smoothedWith > 0 ? this.bakedRest[name] : null;
+  }
+
+  /** `p`, a bumper back at its seat: its cover follows from there. */
+  private seatCover(p: DetachPart): void {
+    p.object.updateMatrix();
+    this.coverPoses[p === this.bumperParts[0] ? 0 : 1].copy(p.object.matrix);
+  }
+
+  /** `p`, a bumper back at its seat (`resetVisual`): its cover as built. */
+  protected restCover(p: DetachPart): void {
+    const i = p === this.bumperParts[0] ? 0 : 1;
+    this.restoreRest(this.bumperMeshes[i]!.geometry, this.coverRides[i]!.rest);
+    this.seatCover(p);
   }
 
   /** The shell's rest skin back in `geo`, its normals the drawn rest ones (`normals`) or, with none, computed. */
@@ -1023,6 +1041,8 @@ export abstract class CarCore {
     this.bumperParts = [add(BUMPER_F, this.bumperF, "bumperFront", 1, 2, "two-point", 0.42), add("bumperR", this.bumperR, "bumperRear", 16, 17, "two-point", 0.4)];
     this.bumperParts[0].bare = bumperBare(this.style, this.body.geometry, true);
     this.bumperParts[1].bare = bumperBare(this.style, this.body.geometry, false);
+    this.coverRides = this.bumperMeshes.map((mesh, i) => coverRideOf(this.style, i === 0, mesh.geometry, this.body.geometry, this.deform.restSkin));
+    for (const p of this.bumperParts) this.seatCover(p);
     this.hoodPart = add(LID.hood, this.hood, "bonnet", 3, 3, "cowl", 0.5, newSwing(hoodSpec(this.hoodRest)));
     this.lidPart = add(LID.trunk, this.trunk, "boot", 18, 18, "tail", 0.48, newSwing(lidSpec(this.style.boot)));
     for (const f of this.lampFittings) if (f.share) f.share.lid = f.kind === "hood" ? this.hoodPart : this.lidPart;

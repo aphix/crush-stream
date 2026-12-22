@@ -174,8 +174,6 @@ interface LampShape {
   rounds?: readonly { at: LampPoint; side?: boolean; r: number; tone: LampTone }[];
   /** Bumper lamps only: also met on the body skin, the outermost hit winning, where a wrapped fascia corner is held inside the body. */
   onBody?: boolean;
-  /** The lens and cells' longest fill edge (m) before it is split onto the skin: shorter where a lens wraps a corner tighter than its chords. */
-  fill?: number;
 }
 
 /** Exhaust tips under the rear bumper: one at `x`, or two at ±`x`, centred at height `y`; `size` [w, h] (m) of the round (oval) or rectangular tip. */
@@ -230,11 +228,13 @@ interface BumperSpec {
   /** What the bumper is drawn in: the body's paint colour, chrome or black; absent, the car's accent trim. */
   trim?: "body" | "chrome" | "black";
   /**
-   * Its seam (drawn only, both or neither): the bumper wraps its corner up to it as the visible skin (`withSeamCover`) and tears off with it.
+   * Its seam (drawn only, both or neither): the bumper's cover (`bumper-covers.ts`) ends on it, and tears off with it; absent, it ends at its fascia's top and its wrap's end.
    * `top` its top edge on the end face, [x, y] from inboard out to the corner; `edge` on round the corner and down the side, [z, y], to its foot.
    */
   top?: readonly (readonly [number, number])[];
   edge?: readonly (readonly [number, number])[];
+  /** Points of the drawn cover the fit alone leaves standing out, set by hand: [ring, row, |x|, |z|] (m, car frame; `fitCover`'s rings from the middle out, rows from the top). */
+  foot?: readonly (readonly [ring: number, row: number, x: number, z: number])[];
   /** A rear bumper's number plate centre height (m, car frame); absent, `PLATE_RISE` over the seat. */
   plate?: number;
   /** A rear plate's seating (drawn only): its rear face `out` (m, as `fascia`'s) behind the seat and its `color` (sRGB); absent, the platform plate's (0.09, cream). */
@@ -243,8 +243,6 @@ interface BumperSpec {
   band?: readonly [bottom: number, top: number];
   /** With `band` on a lofted-end bumper (`wrap.end`): the inlay stops at the last ring whose face point stands within this |x| (m), so the corners stay body colour; absent, it runs the bumper's whole width. */
   bandHalfWidth?: number;
-  /** Drawn only: the fascia and wrap the drawn bumper is lofted from in place of the two above (the contact cage keeps those), so its ends tuck clear of the body side. */
-  drawn?: { fascia?: BumperSpec["fascia"]; tuck?: number; stand?: number };
   /** A rear bumper drawn without the platform plate (its reference shows none): its tail trim is its rear bumper lamps alone. */
   plateless?: boolean;
 }

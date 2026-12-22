@@ -180,7 +180,12 @@ describe("given every body style fitted with its own lamps", () => {
           c.applyMatrix4(m);
           n.transformDirection(m);
           ray.set(q.copy(c).addScaledVector(n, 0.6), n.clone().negate());
-          const hit = ray.intersectObjects(exterior, false)[0];
+          let hit = ray.intersectObjects(exterior, false)[0];
+          // At a shut line the slanted ray passes the lamp's edge and lands on the panel past the gap, under the lamp: nothing hides it, and the lamp's own panel is read along the lamp's axis.
+          if (hit && hit.object !== car.body && hit.distance > 0.6) {
+            ray.set(q.copy(c).addScaledVector(axis, 0.6), axis.clone().negate());
+            hit = ray.intersectObjects(exterior, false)[0];
+          }
           expect(hit?.object, `${name} probe ${t} at ${c.toArray().map((e) => e.toFixed(3))} meets ${hit ? hit.object.name || hit.object.parent?.name || "a part" : "nothing"}`).toBe(car.body);
           const off = 0.6 - hit.distance;
           expect(Math.abs(off), `${name} probe ${t}: skin ${(off * 100).toFixed(1)} cm off the lamp`).toBeLessThan(0.02);
@@ -194,7 +199,10 @@ describe("given every body style fitted with its own lamps", () => {
 });
 
 describe("given the hatchback's tail lamps, whose outer lens wraps the tail corner's roll", () => {
-  it("when every lens triangle over the corner is probed along its normal, then the body skin never stands more than 2 mm in front of it (under the bezel's crest)", () => {
+  /** A lamp vertex's layer in `userData.lampLayers`. */
+  const [LENS, STRIP, CREST, FOOT] = [1, 3, 4, 5];
+
+  it("when every lens, strip and bezel crest triangle over the corner is probed along its normal, then the body skin never stands more than 2 mm in front of it", () => {
     const car = new DeformableCar(paint(), new THREE.Scene(), null, "hatchback");
     assignClass(car, STYLE_CLASS.hatchback);
     car.group.updateMatrixWorld(true);
@@ -204,13 +212,17 @@ describe("given the hatchback's tail lamps, whose outer lens wraps the tail corn
     // Barycentric samples: the centroid, the edge midpoints and three points near the corners.
     const samples = [[1 / 3, 1 / 3], [0.5, 0.5], [0, 0.5], [0.5, 0], [0.7, 0.15], [0.15, 0.7], [0.15, 0.15]];
     let probed = 0;
+    const read = new Map<number, number>();
     for (const l of car.lamps.filter((x) => x.kind === "tail")) {
       l.seat.updateWorldMatrix(true, false);
       const g = drawnLamp(car.style, l.kind, l.side).geometry;
-      const [pos, ix] = [g.getAttribute("position"), g.getIndex()!];
+      const [pos, ix, layers] = [g.getAttribute("position"), g.getIndex()!, g.userData.lampLayers as number[]];
       let worst = 0;
       let where = "";
       for (let t = 0; t < ix.count / 3; t++) {
+        const layer = layers[ix.getX(3 * t)]!;
+        // The bezel's foot runs down into the skin, a wall whose own normal says nothing of its depth: the next row reads it.
+        if (layer === FOOT) continue;
         a.fromBufferAttribute(pos, ix.getX(3 * t)).applyMatrix4(l.seat.matrixWorld);
         b.fromBufferAttribute(pos, ix.getX(3 * t + 1)).applyMatrix4(l.seat.matrixWorld);
         c.fromBufferAttribute(pos, ix.getX(3 * t + 2)).applyMatrix4(l.seat.matrixWorld);
@@ -224,12 +236,48 @@ describe("given the hatchback's tail lamps, whose outer lens wraps the tail corn
           // Only the skin under the lens (facing its way, within 15 mm): a bezel's wall or a far face across the corner is not a poke.
           if (!hit || hit.face!.normal.dot(n) < 0.5 || 0.3 - hit.distance > 0.015) continue;
           probed++;
+          read.set(layer, (read.get(layer) ?? 0) + 1);
           if (0.3 - hit.distance > worst) [worst, where] = [0.3 - hit.distance, p.toArray().map((e) => e.toFixed(3)).join(",")];
         }
       }
       expect(worst, `tail ${l.side < 0 ? "L" : "R"}: the skin stands ${(worst * 1000).toFixed(1)} mm in front of the lens at ${where}`).toBeLessThanOrEqual(0.002);
     }
     expect(probed, `the control: ${probed} samples met the skin over the corner`).toBeGreaterThan(200);
+    // The lamp's one cell is on the gate, not over the corner.
+    for (const [layer, name] of [[LENS, "lens"], [STRIP, "strip"], [CREST, "bezel crest"]] as const) expect(read.get(layer) ?? 0, `the control: ${name} samples read`).toBeGreaterThan(0);
+  });
+
+  it("when the lower edge of each bezel's foot is met from behind along the lamp's axis, then every point of it lies under the body skin: no gap opens under a bezel", () => {
+    const car = new DeformableCar(paint(), new THREE.Scene(), null, "hatchback");
+    assignClass(car, STYLE_CLASS.hatchback);
+    car.group.updateMatrixWorld(true);
+    const ray = new THREE.Raycaster();
+    const axis = new THREE.Vector3();
+    const open: string[] = [];
+    let read = 0;
+    for (const l of car.lamps.filter((x) => x.kind === "tail")) {
+      l.seat.updateWorldMatrix(true, false);
+      axis.setFromMatrixColumn(l.seat.matrixWorld, 2).normalize();
+      const g = drawnLamp(car.style, l.kind, l.side).geometry;
+      const [pos, ix, layers] = [g.getAttribute("position"), g.getIndex()!, g.userData.lampLayers as number[]];
+      const placeOf = (i: number): string => [pos.getX(i), pos.getY(i), pos.getZ(i)].map((v) => Math.round(v * 1e5)).join();
+      // The foot hangs from the crest: its lower edge is what of it the crest does not share.
+      const crest = new Set(Array.from({ length: pos.count }, (_, i) => i).filter((i) => layers[i] === CREST).map(placeOf));
+      const isLower = (i: number): boolean => layers[i] === FOOT && !crest.has(placeOf(i));
+      for (let k = 0; k < ix.count; k++) {
+        const [i, j] = [ix.getX(k), ix.getX(k % 3 === 2 ? k - 2 : k + 1)];
+        if (!isLower(i) || !isLower(j)) continue;
+        for (const share of [0, 0.25, 0.5, 0.75, 1]) {
+          const p = new THREE.Vector3().fromBufferAttribute(pos, i).lerp(new THREE.Vector3().fromBufferAttribute(pos, j), share).applyMatrix4(l.seat.matrixWorld);
+          ray.set(p.clone().addScaledVector(axis, 1), axis.clone().negate());
+          const under = 1 - (ray.intersectObject(car.body, false)[0]?.distance ?? Infinity);
+          read++;
+          if (under < -1e-5) open.push(`tail ${l.side < 0 ? "L" : "R"} at ${p.toArray().map((v) => v.toFixed(3))}: ${(-under * 1000).toFixed(1)} mm over the skin`);
+        }
+      }
+    }
+    expect(read, "points of the feet's lower edges read").toBeGreaterThan(100);
+    expect(open.slice(0, 5).join("; "), `${open.length} of ${read} points of a bezel's foot stand over the skin`).toBe("");
   });
 
   it("when its outer lens is followed round the corner onto the quarter, then it drops to the reference's side-view lamp height (y .63 or lower) with its front edge at z -1.60", () => {
@@ -586,8 +634,8 @@ describe("given the lamp batch and one car of each style", () => {
         batch.dispose();
       }
     }
-    expect(lids, `${lids} lids carry lamp shares`).toBeGreaterThanOrEqual(4);
-
+    // The hatchback's gate, the sedan's boot lid and the wagon's hood; the pickup's head lamps end under its hood.
+    expect(lids, `${lids} lids carry lamp shares`).toBe(3);
   });
 });
 

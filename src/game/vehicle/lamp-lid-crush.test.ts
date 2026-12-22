@@ -54,14 +54,17 @@ function drawnGeometry(car: DeformableCar, fitting: LidFitting): THREE.BufferGeo
 }
 
 /** The farthest (m) any drawn vertex of `fitting`, at its seat's pose, stands from its lid's current skin. */
-function farthestOffLidSkin(car: DeformableCar, fitting: LidFitting): number {
-  fitting.seat.updateMatrix();
-  const drawn = drawnGeometry(car, fitting).getAttribute("position");
-  const skin = fitting.lid.geometry.getAttribute("position");
-  const index = fitting.lid.geometry.getIndex()!;
+const farthestOffLidSkin = (car: DeformableCar, fitting: LidFitting): number => farthestOff(fitting.seat, drawnGeometry(car, fitting), fitting.lid.geometry);
+
+/** The farthest (m) any vertex of `lamp`, at `seat`'s pose, stands from `panel`'s current skin. */
+function farthestOff(seat: THREE.Object3D, lamp: THREE.BufferGeometry, panel: THREE.BufferGeometry): number {
+  seat.updateMatrix();
+  const drawn = lamp.getAttribute("position");
+  const skin = panel.getAttribute("position");
+  const index = panel.getIndex()!;
   let farthest = 0;
   for (let i = 0; i < drawn.count; i++) {
-    vertex.fromBufferAttribute(drawn, i).applyMatrix4(fitting.seat.matrix);
+    vertex.fromBufferAttribute(drawn, i).applyMatrix4(seat.matrix);
     let closest = Infinity;
     for (let t = 0; t < index.count; t += 3) {
       triangle.a.fromBufferAttribute(skin, index.getX(t));
@@ -84,8 +87,8 @@ function skinTravel(skin: THREE.BufferGeometry, rest: Float32Array): number {
 const styles = CAR_STYLE_IDS.filter((id) => lidFittings(spawnedCar(id)).length > 0);
 
 describe("given the styles whose hood or boot lid carries a lamp fitting", () => {
-  it("when every car style is built, then only the hatchback, pickup, sedan and wagon carry a lamp fitting on a hood or boot lid", () => {
-    expect(firstMismatch([...styles].sort(), ["hatchback", "pickup", "sedan", "wagon"])).toBeUndefined();
+  it("when every car style is built, then only the hatchback, sedan and wagon carry a lamp fitting on a hood or boot lid", () => {
+    expect(firstMismatch([...styles].sort(), ["hatchback", "sedan", "wagon"])).toBeUndefined();
   });
 
   for (const id of styles) {
@@ -110,4 +113,33 @@ describe("given the styles whose hood or boot lid carries a lamp fitting", () =>
       });
     }
   }
+});
+/** The pickup's right head lamp: its seat, its drawn geometry, and how far (m) it stands off the body. */
+function pickupHead(car: DeformableCar) {
+  const { seat } = car.lamps.find((lamp) => lamp.kind === "head" && lamp.side === 1)!;
+  const { geometry } = drawnLamp(car.style, "head", 1);
+  return { seat, geometry, offBody: farthestOff(seat, geometry, car.body.geometry) };
+}
+
+describe("given the pickup, whose head lamps end under its hood's front edge", () => {
+  it("when its hood is opened, then no part of a head lamp rises with it: the hood carries none and the lamp stays where it sat on the body", () => {
+    const [shut, open] = [spawnedCar("pickup"), spawnedCar("pickup")];
+    open.showPose("open");
+    open.updateSkin();
+    const [before, after] = [pickupHead(shut), pickupHead(open)];
+    expect(open["hood"].rotation.x, "the hood stands open").not.toBeCloseTo(shut["hood"].rotation.x, 2);
+    expect(open.lampFittings.filter((fitting) => fitting.kind === "hood"), "lamp shares on the hood").toHaveLength(0);
+    expect(after.geometry.getIndex()!.count, "the head lamp's corners").toBeGreaterThan(100);
+    expect(after.seat.position.distanceTo(before.seat.position), "how far the lamp moved (m)").toBeLessThan(1e-6);
+  });
+
+  it("when its front is crushed, then its head lamp stands as far off the dented body as it did at rest", () => {
+    const rest = spawnedCar("pickup");
+    const car = spawnedCar("pickup");
+    crushEnd(car, "front");
+    const [before, after] = [pickupHead(rest), pickupHead(car)];
+    const travel = after.seat.position.distanceTo(before.seat.position);
+    expect(travel, "the lamp's place on the body moved (m): the crush must dent it").toBeGreaterThan(LID_MOVED_MIN_M);
+    expect(after.offBody - before.offBody, "how much farther the lamp stands off the body than at rest (m)").toBeLessThanOrEqual(DRIFT_OFF_LID_M);
+  });
 });

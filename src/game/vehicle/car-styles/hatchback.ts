@@ -10,29 +10,21 @@ const HATCHBACK_LAMP_SHAPES = {
     lens: "lit",
     bezel: "black",
     recess: 0.01,
-    fill: 0.035,
     // The reference's amber: the lens's run along the fender behind its corner.
     cells: [{ loop: { side: true, points: [[1.605, 0.497], [1.5, 0.497], [1.5, 0.6], [1.6, 0.6]] }, tone: "amber" }],
     // The reference's reflector split: a grey bar across the lens a little under its middle.
     strips: [{ line: { points: [[0.41, 0.535], [0.665, 0.535]] }, width: 0.01, tone: "smoked" }],
   },
-  // A slim band split at the gate's outline (inboard of x .43) and at the infill's step wall (x .621 → .635 up the band): the outer lens falls
-  // down the wall, then wraps the corner onto the quarter, dropping to the quarter's lamp height (y .62) as the reference's side view.
+  // A slim band split at the gate's outline (inboard of x .43). Outboard of it one lens crosses the step from the infill to the quarter (the infill's
+  // outer edge, x .628 at y .74 to .641 at y .82) and wraps the corner, dropping to the quarter's lamp height (y .62) as the reference's side view.
   tail: {
     loops: [
       {
         points: [
-          [0.445, 0.74, -1.9], [0.6, 0.74, -1.9], [0.6154, 0.74, -1.9], [0.617, 0.76, -1.9],
-          [0.619, 0.78, -1.9], [0.621, 0.8, -1.9], [0.6244, 0.815, -1.9], [0.6254, 0.82, -1.9], [0.6, 0.815, -1.9], [0.445, 0.785, -1.9],
-        ],
-      },
-      {
-        points: [
-          [0.6243, 0.74, -1.9], [0.665, 0.74, -1.9],
+          [0.445, 0.74, -1.9], [0.6, 0.74, -1.9], [0.665, 0.74, -1.9],
           [0.85, 0.74, -1.67], [0.85, 0.68, -1.667], [0.85, 0.64, -1.66], [0.85, 0.62, -1.635], [0.85, 0.62, -1.61], [0.85, 0.635, -1.597],
           [0.85, 0.75, -1.592], [0.85, 0.8, -1.585], [0.85, 0.82, -1.63],
-          [0.665, 0.815, -1.9], [0.638, 0.82, -1.9], [0.6347, 0.82, -1.9], [0.6337, 0.815, -1.9], [0.6303, 0.8, -1.9], [0.6283, 0.78, -1.9],
-          [0.6263, 0.76, -1.9],
+          [0.665, 0.815, -1.9], [0.6, 0.815, -1.9], [0.445, 0.785, -1.9],
         ],
       },
       { points: [[0.27, 0.75], [0.42, 0.742], [0.42, 0.79], [0.27, 0.79]] },
@@ -40,12 +32,11 @@ const HATCHBACK_LAMP_SHAPES = {
     lens: "lit",
     bezel: "black",
     recess: 0.01,
-    // The outer lens's 5 cm fill chords cut 6 mm inside the tail corner's roll (the skin showed through as a notch): 3.5 cm ones follow it.
-    fill: 0.035,
     strips: [
       { line: { points: [[0.28, 0.775], [0.41, 0.772]] }, width: 0.02, tone: "lit" },
-      { line: { points: [[0.455, 0.772], [0.59, 0.8], [0.616, 0.8]] }, width: 0.02, tone: "lit" },
-      { line: { points: [[0.634, 0.8], [0.66, 0.8]] }, width: 0.02, tone: "lit" },
+      { line: { points: [[0.455, 0.772], [0.59, 0.8], [0.606, 0.8]] }, width: 0.02, tone: "lit" },
+      // The dark divider between the two lenses, along the infill's outer edge.
+      { line: { points: [[0.618, 0.742], [0.626, 0.8], [0.6275, 0.813]] }, width: 0.014, tone: "black" },
     ],
     cells: [
       { loop: { points: [[0.27, 0.75], [0.35, 0.746], [0.35, 0.78], [0.27, 0.78]] }, tone: "clear" },
@@ -61,6 +52,7 @@ const HATCHBACK_LAMP_SHAPES = {
   rear: {
     loops: [{ points: [[0.475, 0.297], [0.645, 0.297], [0.645, 0.333], [0.475, 0.333]] }],
     lens: "black",
+    onBody: true,
     cells: [{ loop: { points: [[0.48, 0.3], [0.64, 0.3], [0.64, 0.33], [0.48, 0.33]] }, tone: "red" }],
   },
 } as const;
@@ -98,15 +90,11 @@ export const HATCHBACK: BodyStyle = {
       span: 0.66,
       // The lower lip turns the corners on lofted ends and runs back to the arch at an even stand-off, its black the fascia's own rows.
       wrap: { from: 0.4, back: 0.3, end: { corner: 0.26, stand: 0.008 } },
-      // Drawn, 1 cm lower at the top and its foot 1 cm up, off the boot lid's edge and the tail panel, its ends 2 cm inside the body side (the cage keeps the full lip).
-      drawn: {
-        fascia: [[0.14, -0.07], [0.14, 0.02], [0.132, 0.062], [0.075, 0.08], [0.027, 0.074], [-0.018, 0.062], [-0.075, 0.064], [-0.105, 0.088], [-0.14, 0.075], [-0.14, -0.07]],
-        stand: -0.02,
-      },
       band: [0.26, 0.335],
       trim: "body",
-      top: [[0, 0.555], [0.4, 0.56], [0.64, 0.57]],
-      edge: [[-1.69, 0.565], [-1.66, 0.5], [-1.44, 0.5], [-1.48, 0.4], [-1.5, 0.3]],
+      // Closed up to the lid's edge across the middle, and just under the infill's lower edge beside it.
+      top: [[0, 0.572], [0.4, 0.572], [0.5, 0.559], [0.64, 0.559]],
+      edge: [[-1.69, 0.559], [-1.62, 0.5], [-1.44, 0.5], [-1.48, 0.4], [-1.5, 0.3]],
       plateless: true,
     },
   },

@@ -7,11 +7,12 @@ import { carFrame } from "./car-rig.ts";
 import { CAR_STYLES, CAR_STYLE_IDS, FLEET_STYLE_IDS, drawnStyle, type BodyStyle, type CarStyleId } from "./car-variants.ts";
 import { PLATFORM_CAMERA, PLATFORM_HARDPOINTS, pullHandle, st } from "./car-styles/platform.ts";
 import { CREASE_DEGREES, ROCKER, cantX, cantY, deckTopY, doorAperture, drawnSideX, glassTopY, glassX, lerp, makeBumperGeometry, makeHoodGeometry, makeTrunkGeometry, roofAt, roofTopY, sampleSlice, sectionPoints, shoulderDrop, sideX, tailgateHalf } from "./car-mesh.ts";
+import { makeBumperShell, makeShellInlay } from "./car-bumper-shell.ts";
 import { drawnRoofTopY } from "./car-roof-end.ts";
 import { aPillarTopZ, aPostRearZ, bPillarBand, beltX, beltY, doorGlassFrontZ, floorY, pillarBands, REAR_GLASS_BOW, rockerAt, sideBowZ, tubWall } from "./car-lines.ts";
 import { doorSkinStand, doorSkinZ, drawnDoorCard, makeDoorGeometry, mirrorSeatX } from "./car-door-mesh.ts";
 import { GRILLE_SEAT, MIRROR_REACH, MIRROR_ROOT, PART_KIND, partGeometry, type PartSeat } from "./part-geometry.ts";
-import { drawnLamp, drawnPart, GRILLE_BACKING, lampRest, lampSeatAt, withSeamCover } from "./part-variants.ts";
+import { drawnLamp, drawnPart, GRILLE_BACKING, lampRest, lampSeatAt } from "./part-variants.ts";
 import { RAIL_LIP, RAIL_PROUD, gatePosts, makeGreenhouseFrame, makeRoofGeometry } from "./car-greenhouse-mesh.ts";
 import { makeChassisGeometry, withGateSurround } from "./car-chassis-mesh.ts";
 import { gateLip, gateSpoiler, makeRoofFittings, withFrontBand, withHoodBulge, withRearFittings } from "./car-fittings-mesh.ts";
@@ -19,6 +20,8 @@ import { DOOR_GLASS_SEAT, domeFall, glassCorners, makeBodyGlassTrim, makeRearGla
 import { windshieldEdge } from "./windshield-edge.test-util.ts";
 import { archLipGeometry, makeWellLiners } from "./car-well-mesh.ts";
 import { LIGHT_BAR_FOOT, PAINT_COLOR_TONE, PAINTED_ATTRIBUTE, PUSH_BAR_REACH, TRIM_BLACK, TRIM_CHROME, TRIM_FINISH, bumperMaterial, makeLightBar, toned, trimMaterial } from "./car-materials.ts";
+import { BUMPER_COVERS } from "./bumper-covers.ts";
+import { freshGeometry } from "./car-templates.ts";
 import { boxShape, newLooseShape, partMass, stepLoose } from "./loose-step.ts";
 import { HULL_TOL, insideHull } from "./loose-hull.test-util.ts";
 import { armSolids, Surface } from "../world/surfaces.ts";
@@ -40,10 +43,16 @@ import { CLASSES, STYLE_CLASS } from "./vehicle-classes.ts";
 import { must } from "../kernel/must.test-util.ts";
 
 const PAINT = { body: 0xc5c8ce, accent: 0x9aa0a8, name: "Titanium" };
-/** The sedan's rear seam cover, both sides: a band from the seam to the fascia's top, kept inside the car's triangle budget. */
-const SEAM_COVER_TRIANGLES = 160;
-/** A seam cover vertex stands at most this far (m) off the body skin: its 6 mm lift plus a chord's sag across a corner. */
-const SEAM_COVER_OFF = 0.015;
+/** The sedan's rear bumper mesh, its fittings and all: what it drew before its cover was one piece, inside the car's triangle budget. */
+const REAR_BUMPER_TRIANGLES = 708;
+/** A cover's lip along its seam stands at most this far (m) off the body skin. */
+const SEAM_LIP_OFF = 0.015;
+/**
+ * These points of the covers' end rings (their rows from the top) stand up to this far (m) off it instead. Where they stand now, at most 1.0 cm² of body shows through a cover;
+ * tucked to 1.0 cm the body came through beside them: 12.5 cm² on the sedan's rear, 20.8 on the police's rear, 6.3 on its front, 2.3 on the hatchback's rear. The wagon's was moved with them.
+ */
+const ARCH_FOOT_OFF = 0.02;
+const ARCH_FOOT: Readonly<Record<string, readonly number[]>> = { "sedan rear": [8, 9], "police rear": [8, 9], "police front": [7, 8], "hatchback rear": [1, 2, 3, 4], "wagon front": [2] };
 const scene = new THREE.Scene();
 const cars: Record<CarStyleId, DeformableCar> = {
   sedan: new DeformableCar(PAINT, scene, null, "sedan"),
@@ -3869,12 +3878,16 @@ describe("given a body style's mirrors, grille, badges and lamps", () => {
     const sedan = CAR_STYLES.sedan;
     const meet = (front: boolean, x: number, y: number): number => {
       const { seat } = sedan.bumpers[front ? "front" : "rear"];
-      const fascia = new THREE.Mesh(makeBumperGeometry(front, sedan).translate(0, seat.y, front ? seat.z : -seat.z));
+      const fascia = new THREE.Mesh(makeBumperShell(front, sedan).translate(0, seat.y, front ? seat.z : -seat.z));
       return new THREE.Raycaster(new THREE.Vector3(x, y, front ? 5 : -5), new THREE.Vector3(0, 0, front ? -1 : 1)).intersectObject(fascia, false)[0]!.point.z;
     };
     const near = (geo: THREE.BufferGeometry, offset: THREE.Vector3, at: THREE.Vector3): boolean => {
-      const pos = geo.getAttribute("position");
-      return Array.from({ length: pos.count }, (_, i) => i).some((i) => new THREE.Vector3().fromBufferAttribute(pos, i).add(offset).distanceTo(at) < 0.015);
+      const [pos, index, local] = [geo.getAttribute("position"), geo.getIndex()!, at.clone().sub(offset)];
+      const [tri, closest] = [new THREE.Triangle(), new THREE.Vector3()];
+      return Array.from({ length: index.count / 3 }, (_, t) => t * 3).some((t) => {
+        tri.setFromAttributeAndIndices(pos, index.getX(t), index.getX(t + 1), index.getX(t + 2));
+        return tri.closestPointToPoint(local, closest).distanceTo(local) < 0.015;
+      });
     };
     const { front, rear } = sedan.bumpers;
     const grille = drawnPart(PART_KIND.grille, sedan).geometry;
@@ -3888,25 +3901,69 @@ describe("given a body style's mirrors, grille, badges and lamps", () => {
     expect(plate.boundingBox!.max.x - plate.boundingBox!.min.x, `the platform tail trim is the plate alone, ${(plate.boundingBox!.max.x - plate.boundingBox!.min.x).toFixed(2)} m wide`).toBeLessThan(0.4);
   });
 
-  it("when a bumper lamp is met on the body too, then its lens stands proud of the body skin where the fascia's wrapped corner is held inside it", () => {
-    // The row's fascia wraps plainly: its corner held inside the body, which a lofted end (`wrap.end`) stands off.
-    const stock = CAR_STYLES.sedan;
-    const sedan: BodyStyle = { ...stock, bumpers: { ...stock.bumpers, front: { ...stock.bumpers.front, wrap: { ...stock.bumpers.front.wrap!, end: undefined } } } };
-    const { seat } = sedan.bumpers.front;
-    const shapes = sedan.lamps.shapes!;
-    const off: BodyStyle = { ...sedan, lamps: { ...sedan.lamps, shapes: { ...shapes, front: { ...shapes.front!, onBody: undefined } } } };
-    const meetZ = (geo: THREE.BufferGeometry): number =>
-      new THREE.Raycaster(new THREE.Vector3(0.62, 0.3, 5), new THREE.Vector3(0, 0, -1)).intersectObject(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })), false)[0]?.point.z ?? -Infinity;
-    const skin = meetZ(makeChassisGeometry(sedan));
-    const [lens, buried] = [sedan, off].map((style) => meetZ(drawnPart(PART_KIND.grille, style).geometry.clone().translate(0, seat.y + GRILLE_SEAT.y, seat.z + GRILLE_SEAT.z)));
-    expect(lens! > skin + 0.001 && buried! < skin, `the fog pod's lens at z ${lens!.toFixed(4)} (without the field ${buried!.toFixed(4)}), the body skin at ${skin.toFixed(4)}`).toBeTruthy();
+  it("when every style's bumper lamps are measured against the bumper's cover, then each lens stands 0.5 to 6 mm out from the face it lies on, the cover's or its band inlay's, and none lies on or behind the body skin", () => {
+    const LENS = 1;
+    const ray = new THREE.Raycaster();
+    const [tri, middle, n] = [new THREE.Triangle(), new THREE.Vector3(), new THREE.Vector3()];
+    const [wrong, read]: [string[], string[]] = [[], []];
+    const [face, closest] = [new THREE.Triangle(), new THREE.Vector3()];
+    /** How far (m) `p` stands from the nearest point of `geo`'s surface. */
+    const nearestTo = (geo: THREE.BufferGeometry, p: THREE.Vector3): number => {
+      const [at, corners] = [geo.getAttribute("position"), geo.getIndex()!];
+      let least = Infinity;
+      for (let t = 0; t < corners.count; t += 3) {
+        face.setFromAttributeAndIndices(at, corners.getX(t), corners.getX(t + 1), corners.getX(t + 2));
+        least = Math.min(least, face.closestPointToPoint(p, closest).distanceTo(p));
+      }
+      return least;
+    };
+    for (const id of CAR_STYLE_IDS) {
+      const style = CAR_STYLES[id];
+      const body = new THREE.Mesh(makeChassisGeometry(style), new THREE.MeshBasicMaterial());
+      for (const end of ["front", "rear"] as const) {
+        const shape = style.lamps.shapes?.[end];
+        if (!shape) continue;
+        const front = end === "front";
+        const { seat } = style.bumpers[end];
+        const shell = makeBumperShell(front, style);
+        const drawn = front ? withFrontBand(shell, style, makeShellInlay) : withRearFittings(shell, style, makeShellInlay);
+        const cover = new THREE.Mesh(drawn.translate(0, seat.y, front ? seat.z : -seat.z), new THREE.MeshBasicMaterial());
+        const geo = drawnPart(front ? PART_KIND.grille : PART_KIND.tailTrim, style).geometry;
+        const seated = geo.clone().translate(0, seat.y + (front ? GRILLE_SEAT.y : 0), front ? seat.z + GRILLE_SEAT.z : -seat.z);
+        const [pos, index, layers] = [seated.getAttribute("position"), seated.getIndex()!, geo.userData.lampLayers as number[]];
+        let lenses = 0;
+        for (let t = 0; t < index.count; t += 3) {
+          if (layers[index.getX(t)] !== LENS) continue;
+          tri.setFromAttributeAndIndices(pos, index.getX(t), index.getX(t + 1), index.getX(t + 2));
+          // A sliver's normal says nothing of where it faces.
+          if (tri.getArea() < 1e-6) continue;
+          lenses++;
+          tri.getMidpoint(middle);
+          tri.getNormal(n);
+          ray.set(middle.clone().addScaledVector(n, 0.05), n.clone().negate());
+          const off = (ray.intersectObject(cover, false)[0]?.distance ?? Infinity) - 0.05;
+          const skin = (ray.intersectObject(body, false)[0]?.distance ?? Infinity) - 0.05;
+          // How far out it stands is read to the cover's nearest point: a lens folded over a ridge faces past it, and its ray lands on the ridge's far side.
+          const nearest = off <= 0.006 ? off : nearestTo(cover.geometry, middle);
+          if (off < 0.0005 || nearest > 0.006 || skin < 0.0005) wrong.push(`${id} ${end} at ${middle.toArray().map((v) => v.toFixed(3))}: ${(off * 1000).toFixed(1)} mm off the cover along its normal, ${(nearest * 1000).toFixed(1)} from its nearest point, ${(skin * 1000).toFixed(1)} off the skin`);
+        }
+        if (lenses > 0) read.push(`${id} ${end}`);
+      }
+    }
+    expect(read, "bumpers whose lenses were read").toContain("sedan front");
+    expect(read.length, `${read.join(", ")}: bumpers whose lenses were read`).toBeGreaterThanOrEqual(8);
+    // The first of each bumper.
+    const first = wrong.filter((line, i) => wrong.findIndex((other) => other.split(" at ")[0] === line.split(" at ")[0]) === i);
+    expect(first.join("; "), `${wrong.length} lens triangles off the cover's face: ${[...new Set(wrong.map((line) => line.split(" at ")[0]))].join(", ")}`).toBe("");
   });
 
-  it("when the hatchback's and the SUV's bumper lamps are met from outside, then each lens, cell and strip is drawn in front of the body and the fascia, where the nose or tail corner stands proud of the bumper too", () => {
+  it("when the hatchback's and the SUV's bumper lamps are met from outside, then each lens, cell and strip is drawn in front of the body and the bumper's cover", () => {
     const mid = (pts: readonly (readonly number[])[]): [number, number] => [pts.reduce((s, p) => s + p[0]!, 0) / pts.length, pts.reduce((s, p) => s + p[1]!, 0) / pts.length];
     const ray = new THREE.Raycaster();
     const hidden: string[] = [];
-    let proud = 0;
+    /** Points still met when the lamps are sunk 2 cm into the car: the control reads that none is. */
+    let sunk = 0;
+    let read = 0;
     for (const id of ["hatchback", "wagon"] as const) {
       const style = CAR_STYLES[id];
       for (const front of [true, false]) {
@@ -3916,7 +3973,7 @@ describe("given a body style's mirrors, grille, badges and lamps", () => {
         const z = front ? seat.z : -seat.z;
         const fitting = new THREE.Mesh(drawnPart(front ? PART_KIND.grille : PART_KIND.tailTrim, style).geometry);
         fitting.position.set(0, seat.y + (front ? GRILLE_SEAT.y : 0), z + (front ? GRILLE_SEAT.z : 0));
-        const fascia = new THREE.Mesh(makeBumperGeometry(front, style));
+        const fascia = new THREE.Mesh(makeBumperShell(front, style));
         fascia.position.set(0, seat.y, z);
         const body = new THREE.Mesh(makeChassisGeometry(style));
         for (const m of [fitting, fascia, body]) m.updateMatrixWorld(true);
@@ -3928,12 +3985,18 @@ describe("given a body style's mirrors, grille, badges and lamps", () => {
         for (const [x, y] of at) {
           ray.set(new THREE.Vector3(x, y, front ? 5 : -5), new THREE.Vector3(0, 0, front ? -1 : 1));
           if (ray.intersectObjects([fitting, fascia, body], false)[0]?.object !== fitting) hidden.push(`${id} ${front ? "front" : "rear"} ${x.toFixed(3)},${y.toFixed(3)}`);
-          if (ray.intersectObjects([fascia, body], false)[0]?.object === body) proud++;
+          read++;
+          fitting.position.z -= front ? 0.02 : -0.02;
+          fitting.updateMatrixWorld(true);
+          if (ray.intersectObjects([fitting, fascia, body], false)[0]?.object === fitting) sunk++;
+          fitting.position.z += front ? 0.02 : -0.02;
+          fitting.updateMatrixWorld(true);
         }
       }
     }
     expect(hidden.join(" "), "bumper lamp points the body or the fascia hides").toBe("");
-    expect(proud, `the control: the body stands proud of the fascia at ${proud} of them`).toBeGreaterThanOrEqual(3);
+    expect(read, "lamp points read").toBeGreaterThanOrEqual(8);
+    expect(sunk, `the control: of ${read} points, those still met with the lamps sunk 2 cm`).toBe(0);
   });
 
   it("when a rear bumper is plateless, then its tail trim is its bumper lamps alone, with no platform plate in it", () => {
@@ -3970,9 +4033,17 @@ describe("given a body style's mirrors, grille, badges and lamps", () => {
     const y0 = sedan.bumpers.front.seat.y + GRILLE_SEAT.y;
     const grille = drawnPart(PART_KIND.grille, sedan).geometry;
     const pos = grille.getAttribute("position");
-    const intake = Array.from({ length: pos.count }, (_, i) => i).filter((i) => Math.abs(pos.getX(i)) < 0.4 && pos.getY(i) + y0 > 0.23 && pos.getY(i) + y0 < 0.27);
-    const filled = intake.filter((i) => tone(grille, i) === key).length;
-    expect(filled, `${filled} of ${intake.length} intake vertices in the grille backing's tone (the rest its bezel lip)`).toBeGreaterThan(intake.length / 2);
+    const index = grille.getIndex()!;
+    const tri = new THREE.Triangle();
+    let [filled, whole] = [0, 0];
+    for (let t = 0; t < index.count; t += 3) {
+      tri.setFromAttributeAndIndices(pos, index.getX(t), index.getX(t + 1), index.getX(t + 2));
+      const middle = tri.getMidpoint(new THREE.Vector3());
+      if (Math.abs(middle.x) >= 0.4 || middle.y + y0 <= 0.23 || middle.y + y0 >= 0.27) continue;
+      whole += tri.getArea();
+      if (tone(grille, index.getX(t)) === key) filled += tri.getArea();
+    }
+    expect(filled, `${(filled * 1e4).toFixed(0)} of the intake's ${(whole * 1e4).toFixed(0)} cm² in the grille backing's tone (the rest its bezel lip)`).toBeGreaterThan(whole / 2);
   });
 
   it("when the wagon's corner intake is read above its lower intake, then its dark recess starts no further inboard than x .59, as the reference's narrow recess", () => {
@@ -4033,15 +4104,13 @@ describe("given a body style's mirrors, grille, badges and lamps", () => {
     expect(drawnShare, "the lid's row draws its own share").toBe(drawnLamp(car.style, "boot", lid.share!.lamp!.side).geometry.getIndex()!.count);
   });
 
-  it("when a bumper carries its seam, then it is the skin up to the seam on the end face and round the corner on both sides (rays from outside meet it 2 cm under the seam and the body 2 cm over), and a bumper without one draws as before", () => {
+  it("when a bumper carries its seam, then it is the skin up to the seam on the end face and round the corner on both sides (rays from outside meet it 2 cm under the seam and the body 2 cm over), and a bumper without one ends at its fascia's top", () => {
     const style = CAR_STYLES.sedan;
     const { seat, top, edge } = style.bumpers.rear;
     must(top && edge, "the control: the sedan's rear bumper carries its seam");
-    const fascia = withRearFittings(makeBumperGeometry(false, style), style);
-    const drawn = withSeamCover(fascia, style, false);
-    expect(drawn, "the control: the seam cover is merged in").not.toBe(fascia);
-    const cover = (drawn.index!.count - fascia.index!.count) / 3;
-    expect(cover, `the cover bills ${cover} triangles, over ${SEAM_COVER_TRIANGLES}: a band down to the fascia, not the skin it hides`).toBeLessThanOrEqual(SEAM_COVER_TRIANGLES);
+    const drawn = freshGeometry(style, "bumperRear");
+    const triangles = drawn.index!.count / 3;
+    expect(triangles, `the rear bumper bills ${triangles} triangles`).toBeLessThanOrEqual(REAR_BUMPER_TRIANGLES);
     const both = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
     const bumper = new THREE.Mesh(drawn, both);
     bumper.position.set(0, seat.y, -seat.z);
@@ -4067,77 +4136,48 @@ describe("given a body style's mirrors, grille, badges and lamps", () => {
         }
       }
     }
-    const plain = makeBumperGeometry(true, CAR_STYLES.coupe);
-    expect(withSeamCover(plain, CAR_STYLES.coupe, true), "a bumper with no seam is drawn as it was").toBe(plain);
+    const { seat: low, fascia: section } = CAR_STYLES.coupe.bumpers.front;
+    const bar = freshGeometry(CAR_STYLES.coupe, "bumperFront");
+    bar.computeBoundingBox();
+    expect(Math.abs(bar.boundingBox!.max.y + low.y - (low.y + section[0]![0])), "a bumper with no seam: its top against its fascia's (m)").toBeLessThan(0.02);
   });
 
-  it("when a style's bumpers carry their seams, then every seam cover vertex lies on the body skin (no fold of the band stands off an edge)", () => {
+  it("when a style's bumpers carry their seams, then every point of their covers' lips along the seam's run beside the car lies on the body skin (no fold of the cover stands off an edge)", () => {
     const both = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
     const ray = new THREE.Raycaster();
-    const [p, n] = [new THREE.Vector3(), new THREE.Vector3()];
-    for (const id of CAR_STYLE_IDS) {
-      const style = CAR_STYLES[id];
-      const body = new THREE.Mesh(makeChassisGeometry(style), both);
-      for (const front of [true, false]) {
-        const { seat } = style.bumpers[front ? "front" : "rear"];
-        const fascia = front ? makeBumperGeometry(true, style) : withRearFittings(makeBumperGeometry(false, style), style);
-        const drawn = withSeamCover(fascia, style, front);
-        if (drawn === fascia) continue;
-        const [pos, nrm] = [drawn.getAttribute("position"), drawn.getAttribute("normal")];
-        let off = 0;
-        for (let i = fascia.getAttribute("position").count; i < pos.count; i++) {
-          p.fromBufferAttribute(pos, i).add(new THREE.Vector3(0, seat.y, front ? seat.z : -seat.z));
-          n.fromBufferAttribute(nrm, i).normalize();
-          ray.set(p.clone().addScaledVector(n, 0.05), n.clone().negate());
-          const hit = ray.intersectObject(body, false)[0];
-          off = Math.max(off, hit ? Math.abs(hit.distance - 0.05) : Infinity);
-        }
-        expect(off, `${id} ${front ? "front" : "rear"}: a cover vertex ${(off * 100).toFixed(1)} cm off the skin`).toBeLessThan(SEAM_COVER_OFF);
-      }
-    }
-  });
-
-  it("when a style's seam cover is sampled over its panel, then at most 11% of the samples lie under the body skin: its chords follow the skin's turns, so the body does not cut through the band in windows", () => {
-    const both = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
-    const ray = new THREE.Raycaster();
-    const [a, b, c, n, p] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
-    const read = new THREE.Vector3();
+    const [p, near, tri] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Triangle()];
     let covers = 0;
+    const wrong: string[] = [];
     for (const id of CAR_STYLE_IDS) {
       const style = CAR_STYLES[id];
       const body = new THREE.Mesh(makeChassisGeometry(style), both);
+      const [skin, index] = [body.geometry.getAttribute("position"), body.geometry.index!];
       for (const front of [true, false]) {
-        const { seat } = style.bumpers[front ? "front" : "rear"];
-        const fascia = front ? makeBumperGeometry(true, style) : withRearFittings(makeBumperGeometry(false, style), style);
-        const drawn = withSeamCover(fascia, style, front);
-        if (drawn === fascia) continue;
+        // The coupe's, pickup's and monster's are bars with no seam: their ends stood 3 to 11 cm off the body before they had covers, and nothing says they lie on it.
+        if (!style.bumpers[front ? "front" : "rear"].edge) continue;
         covers++;
-        const [index, pos, nrm, fit] = [drawn.getIndex()!, drawn.getAttribute("position"), drawn.getAttribute("normal"), drawn.getAttribute(FITTING_ATTRIBUTE)];
-        const lift = new THREE.Vector3(0, seat.y, front ? seat.z : -seat.z);
-        let samples = 0;
-        let under = 0;
-        // The panel's triangles only (the roll strips along the seam sink into the skin by design), six points over each, met along the normal from 30 cm out.
-        for (let t = fascia.getIndex()!.count; t < index.count; t += 3) {
-          const [i, j, k] = [index.getX(t), index.getX(t + 1), index.getX(t + 2)];
-          if (fit.getX(i) > 0) continue;
-          a.fromBufferAttribute(pos, i).add(lift);
-          b.fromBufferAttribute(pos, j).add(lift);
-          c.fromBufferAttribute(pos, k).add(lift);
-          n.fromBufferAttribute(nrm, i).add(read.fromBufferAttribute(nrm, j)).add(read.fromBufferAttribute(nrm, k)).normalize();
-          for (const [u, v] of [[1 / 3, 1 / 3], [0.5, 0.25], [0.25, 0.5], [0.15, 0.15], [0.7, 0.15], [0.15, 0.7]] as const) {
-            p.copy(a).addScaledVector(read.subVectors(b, a), u).addScaledVector(read.subVectors(c, a), v);
-            ray.set(p.clone().addScaledVector(n, 0.3), n.clone().negate());
-            const hit = ray.intersectObject(body, false)[0];
-            if (hit === undefined) continue;
-            samples++;
-            if (hit.distance < 0.3) under++;
+        const { rows, points } = BUMPER_COVERS[id][front ? "front" : "rear"];
+        // The last ring before the rim's return, from its lip down to its foot's lip: the cover's end beside the arch.
+        const ring = points.length / 3 / rows - 2;
+        for (let row = 1; row + 1 < rows; row++) {
+          const [x, y, out] = [0, 1, 2].map((k) => points[(ring * rows + row) * 3 + k]! / 1e4) as [number, number, number];
+          p.set(x, y, front ? out : -out);
+          ray.set(p.clone().setX(x + 0.1), new THREE.Vector3(-1, 0, 0));
+          // Under the sill and past the arch's cut no skin stands beside it.
+          if (!ray.intersectObject(body, false)[0]) continue;
+          // The gap is to the nearest skin: read level, a point beside the sill's underside is 3.7 cm off a skin it stands 1.8 from.
+          let gap = Infinity;
+          for (let t = 0; t < index.count; t += 3) {
+            tri.setFromAttributeAndIndices(skin, index.getX(t), index.getX(t + 1), index.getX(t + 2));
+            gap = Math.min(gap, tri.closestPointToPoint(p, near).distanceTo(p));
           }
+          const end = `${id} ${front ? "front" : "rear"}`;
+          if (gap >= (ARCH_FOOT[end]?.includes(row) ? ARCH_FOOT_OFF : SEAM_LIP_OFF)) wrong.push(`${end} ring ${ring} row ${row}: ${(gap * 100).toFixed(1)} cm off the skin at ${x}, ${y}, ${out}`);
         }
-        expect(samples, `${id} ${front ? "front" : "rear"}: samples met on the skin`).toBeGreaterThan(300);
-        expect(under / samples, `${id} ${front ? "front" : "rear"}: ${under} of ${samples} cover samples under the skin`).toBeLessThan(0.11);
       }
     }
-    expect(covers, "the control: the six seam covers (sedan, hatchback, wagon, both ends) were read").toBe(6);
+    expect(wrong, wrong.join("; ")).toHaveLength(0);
+    expect(covers, "the control: the eight covers with a seam (sedan, hatchback, wagon, police, both ends) were read").toBe(8);
   });
 
   it("when a bumper carrying its seam is torn off, then its loose box (its flying shape and mass) holds every vertex it draws, the seam cover's too", () => {
