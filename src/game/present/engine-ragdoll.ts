@@ -69,7 +69,7 @@ export class RagdollSystem extends RagdollThrower {
     for (const c of this.statics) this.world?.removeCollider(c, false);
     this.statics.length = 0;
     this.freeScenePatch();
-    this.broken.clear();
+    this.tiles.broken.clear();
     this.away.clear();
   }
 
@@ -95,7 +95,6 @@ export class RagdollSystem extends RagdollThrower {
       this.updateRemote(dt, cars);
       return;
     }
-    this.followWalkerGround();
     this.applyStruck(cars);
     this.stepWorld(dt, cars, authority, sandbox, barrier, this.live > 0 || this.props.count > 0 || this.boxes.count > 0 ? recordLoose(cars, this.wanted) : NO_LOOSE);
     const hits = this.proxies.strikes;

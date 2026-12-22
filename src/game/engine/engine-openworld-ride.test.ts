@@ -21,7 +21,7 @@ const SHUT_RAD = 0.02;
 const HELD_CREEP_M = 0.5;
 const DROVE_OFF_M = 3;
 const BESIDE_DOOR_M = 1.5;
-/** How far (m) out from his own car's door a parked car is set, and how far behind that door's line: the rig sets cars facing across the street, and from the start place the corner's bollards (at -71.1, -29.6) stand 3.4 m ahead of a car set level with his door, so two seconds of driving stopped on them at 2.2 m. Set back, the car has the street's width ahead. */
+/** How far (m) out from his own car's door a parked car is set, and how far behind that door's line: the rig sets cars facing across the street, and from the start place the corner's posts stand a few metres ahead of a car set level with his door (bollards 3.4 m ahead, when this was set: two seconds of driving stopped on them at 2.2 m). Set back, the car has the street's width ahead. */
 const SIDE_M = 5;
 const BEHIND_M = 4;
 /** How far (m) out from his driver's door a neighbour stands in a room's line of cars: inside the door's 2.6 m clearance, its body clear of his. */

@@ -7,6 +7,7 @@ import { mulberry32 } from "../world/placements.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
 import { MAT, type MaterialId } from "../kernel/material-ids.ts";
 import { AIR_ANGULAR, AIR_LINEAR, blendPose, readPose } from "./ragdoll-body.ts";
+import { GroundHold, type GroundTiles } from "./ragdoll-ground.ts";
 
 /**
  * A woman driver's purse (cosmetic, like the dummies: `RagdollSystem` owns the world and steps it). When she is thrown
@@ -150,6 +151,8 @@ export class Purses {
   /** Per built set: the purse then each item, disabled until used. */
   private readonly bodies: RigidBody[][] = [];
   private readonly colliders: Collider[][] = [];
+  /** The ground laid under each body in use: they come to rest far from her. */
+  private readonly under: GroundHold[][] = [];
   /** Per set: the bodies in use (bit 0 the purse, bit 1 + j item j), the ones lying on the ground, sim seconds since the launch, the car it left, the throw's random stream. */
   private readonly on: Uint16Array;
   private readonly down: Uint16Array;
@@ -164,16 +167,21 @@ export class Purses {
   private readonly world: World;
   private readonly groups: (car: number) => number;
   private readonly grace: number;
+  private readonly tiles: GroundTiles;
+  private readonly holdGround: (hold: GroundHold, x: number, z: number) => void;
 
   /**
    * Room for `capacity` sets, `sets` of them built (`build` adds one). `groups(car)`: the collision groups of a prop that ignores
    * car `car` (-1: none ignored); they are held for `grace` sim seconds after a launch (it starts beside its own car).
+   * `tiles`: the dummies' ground, laid round (x, z) by `holdGround(hold, x, z)`.
    */
-  constructor(R: Rapier, world: World, capacity: number, sets: number, groups: (car: number) => number, grace: number) {
+  constructor(R: Rapier, world: World, capacity: number, sets: number, groups: (car: number) => number, grace: number, tiles: GroundTiles, holdGround: (hold: GroundHold, x: number, z: number) => void) {
     this.R = R;
     this.world = world;
     this.groups = groups;
     this.grace = grace;
+    this.tiles = tiles;
+    this.holdGround = holdGround;
     this.mesh = new PropMesh(capacity);
     this.on = new Uint16Array(capacity);
     this.down = new Uint16Array(capacity);
@@ -213,6 +221,17 @@ export class Purses {
     }
     this.bodies.push(bodies);
     this.colliders.push(colliders);
+    this.under.push(bodies.map(() => new GroundHold()));
+  }
+
+  /** Before a frame's steps: the ground is in the world under every body in use. */
+  takeGround(): void {
+    for (let s = 0; s < this.sets; s++) {
+      for (let b = 0; b < BODIES; b++) {
+        const o = (s * BODIES + b) * 7;
+        if (this.on[s]! & (1 << b)) this.holdGround(this.under[s]![b]!, this.cur[o]!, this.cur[o + 2]!);
+      }
+    }
   }
 
   /** Is set `s` out? */
@@ -281,6 +300,7 @@ export class Purses {
   clear(s: number): void {
     if (!this.on[s]) return;
     for (const b of this.bodies[s]!) disable(b);
+    for (const hold of this.under[s]!) this.tiles.drop(hold);
     for (let i = 0; i < PIECES; i++) this.mesh.hide(s * PIECES + i);
     this.on[s] = 0;
     this.car[s] = -1;

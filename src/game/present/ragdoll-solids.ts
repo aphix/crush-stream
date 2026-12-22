@@ -15,10 +15,10 @@ import type { FloorBox } from "./walker-floor.ts";
 
 /**
  * A fixed solid of a course that a thrown dummy hits (the cosmetic Rapier world's static colliders). `x`, `z`, `r`: its
- * centre and bounding radius in plan (the reach test); `make`: its collider. Built once per course and shared by every throw. `post`: the placement of the post it is a piece of,
- * which is gone once that post is broken.
+ * centre and bounding radius in plan (which tiles of ground it touches); `make`: its collider. Built once per course and shared by every throw. `post`: the placement of the post it is a piece of,
+ * which is gone once that post is broken. `floor`: a bridge deck, gripped as the ground is.
  */
-export type Solid = { x: number; z: number; r: number; make: (R: Rapier) => ColliderDesc | null; post?: number };
+export type Solid = { x: number; z: number; r: number; make: (R: Rapier) => ColliderDesc | null; post?: number; floor?: true };
 
 /** Longest beam (m) a tunnel roof or a deck is cut into: bends and crests stay within a few cm of the drawn shell. */
 const BEAM = 8;
@@ -120,7 +120,7 @@ function structures(track: Track, out: Solid[]): void {
         world(p, ka, la[j + 1]!, levelAt(p, ka, la[j + 1]!), p1);
         world(p, kb, lb[j]!, levelAt(p, kb, lb[j]!), p2);
         world(p, kb, lb[j + 1]!, levelAt(p, kb, lb[j + 1]!), p3);
-        out.push(slab(p0, p1, p2, p3, DECK_THICK, ref));
+        out.push({ ...slab(p0, p1, p2, p3, DECK_THICK, ref), floor: true });
       }
     }
     for (const [ka, kb] of stretches(p, secs, p.tunnel)) {
@@ -259,10 +259,10 @@ function treadSolids(flight: Flight, out: Solid[]): void {
   }
 }
 
-/** Friction of a streamed box: the walls' and props' (`groundColliders`' `add`). */
+/** Friction of a streamed box: the walls' and props' (`solidInto`). */
 const BOX_FRICTION = 0.9;
 
-/** `boxes` as fixed cuboids in `world`, colliding with what a course's walls do (`FIXED_GROUPS`); each is its own collider with no body, so removing them (`removeBoxColliders`) leaves nothing behind. */
+/** `boxes` as fixed cuboids in `world`, colliding with what a course's walls do (`FIXED_GROUPS`); each is its own collider with no body, so removing them (`removeColliders`) leaves nothing behind. */
 export function boxColliders(R: Rapier, world: World, boxes: readonly FloorBox[]): Collider[] {
   const made: Collider[] = [];
   for (let i = 0; i < boxes.length; i++) {
@@ -276,8 +276,8 @@ export function boxColliders(R: Rapier, world: World, boxes: readonly FloorBox[]
   return made;
 }
 
-/** The colliders `boxColliders` made, out of `world`; what lies on them is woken so it falls. */
-export function removeBoxColliders(world: World, colliders: Collider[]): void {
+/** `colliders` out of `world`, the list emptied; what lies on them is woken so it falls. */
+export function removeColliders(world: World, colliders: Collider[]): void {
   for (let i = 0; i < colliders.length; i++) world.removeCollider(colliders[i]!, true);
   colliders.length = 0;
 }
