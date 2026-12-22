@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sessionText } from "./session-text.ts";
+import { lostRoomText, sessionText } from "./session-text.ts";
 import type { NetStatus } from "./net-ports.ts";
 
 const guestInPrivateRoom: NetStatus = {
@@ -20,6 +20,7 @@ const guestInPrivateRoom: NetStatus = {
   bytesPerSec: 1024,
   problem: null,
   relayError: null,
+  cityKept: false,
 };
 
 const testCases = [
@@ -48,6 +49,11 @@ describe("given a session's status", () => {
       expect(sessionText({ ...guestInPrivateRoom, ...testCase.change }), "chip text").toBe(testCase.expected);
     });
   }
+
+  it("when the host is gone and the city goes on as the guest's, then the line over the game says so, and there is none in a room", () => {
+    expect(lostRoomText({ ...guestInPrivateRoom, role: "off", cityKept: true }), "out of the room").toBe("Lost the host: the city goes on without the room");
+    expect(lostRoomText(guestInPrivateRoom), "in the room").toBeNull();
+  });
 
   it("when the lobby counts down, then the screen-reader line leaves the seconds out so only a state change announces", () => {
     const lobby = { ...guestInPrivateRoom, public: "race", lobby: 9 } as const;

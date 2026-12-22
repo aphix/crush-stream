@@ -11,7 +11,7 @@ import { AMBULANCE_COLOUR } from "./traffic-constants.ts";
 import { FLEE_FAR_METRES, FLEE_NOTICE_METRES, FLEE_REPLAN_METRES } from "./traffic-constants.ts";
 import { TrafficDriver } from "./traffic-driver.ts";
 import { residentBody, residentColour } from "./traffic-look.ts";
-import { heldByHuman, spotUnseen, STANDING, type TrafficCar, type TrafficContext, type TrafficPorts } from "./traffic-ports.ts";
+import { heldByHuman, spotBlocked, spotUnseen, STANDING, type TrafficCar, type TrafficContext, type TrafficPorts } from "./traffic-ports.ts";
 import { RoutePlanner, TripRoute } from "./trip-route.ts";
 
 /** A car taking a trip other than the ambient traffic's: its own driver may replace traffic's. */
@@ -396,7 +396,7 @@ export class MoverFleet {
       return;
     }
     if (this.chaser[slot]! >= 0) this.tendChased(slot);
-    if (this.seconds > this.dueAt[slot]! && this.unseenAndFar(slot, car)) this.standInSpace(slot);
+    if (this.seconds > this.dueAt[slot]! && this.unseenAndFar(slot, car) && !spotBlocked(this.context, this.spot[slot]!)) this.standInSpace(slot);
     else if (!this.driver.arrived(id, this.routes[slot]!, speed)) return;
     this.park(slot);
   }
@@ -444,7 +444,7 @@ export class MoverFleet {
     return DWELL_SECONDS.least + hash01(slot * SEED_STEP + this.trips[slot]!, TRAFFIC_SEED) * (DWELL_SECONDS.most - DWELL_SECONDS.least);
   }
 
-  /** A free space picked from a seeded start (not the one at `from`, and `MIN_TRIP_METRES` off it when `from` is given); when `unseen`, one no eye sees. -1 when none. */
+  /** A free space picked from a seeded start (not the one at `from`, and `MIN_TRIP_METRES` off it when `from` is given), clear of the players' cars and bodies; when `unseen`, one no eye sees. -1 when none. */
   private chooseSpot(slot: number, from: number, unseen: boolean): number {
     const { spots, taken } = this.context;
     const start = Math.floor(hash01(slot * SEED_STEP + this.trips[slot]! + this.passes, TRAFFIC_SEED) * spots.count);
@@ -452,7 +452,7 @@ export class MoverFleet {
       const spot = (start + step) % spots.count;
       if (spots.stays[spot] === 1 || taken[spot] === 1) continue;
       if (from >= 0 && hypot2(spots.x[spot]! - spots.x[from]!, spots.z[spot]! - spots.z[from]!) < MIN_TRIP_METRES) continue;
-      if (unseen && !spotUnseen(this.context, spot)) continue;
+      if (unseen ? !spotUnseen(this.context, spot) : spotBlocked(this.context, spot)) continue;
       return spot;
     }
     return -1;

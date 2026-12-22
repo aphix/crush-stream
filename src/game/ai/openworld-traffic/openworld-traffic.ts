@@ -21,7 +21,7 @@ import { RedLightWatch } from "./red-light-watch.ts";
 import { EVERYDAY_BODIES, FEED_SECONDS, TRAFFIC_SEED } from "./traffic-constants.ts";
 import { TrafficDriver } from "./traffic-driver.ts";
 import { lightPhase } from "./traffic-lights.ts";
-import { CARLESS, heldByHuman, RESIDENT_CAPACITY, STANDING, type TrafficCar, type TrafficContext, type TrafficPorts } from "./traffic-ports.ts";
+import { CARLESS, heldByHuman, RESIDENT_CAPACITY, spotBlocked, STANDING, type TrafficCar, type TrafficContext, type TrafficPorts } from "./traffic-ports.ts";
 import type { CommuterFeed, PeopleField, TrafficSight, WalkerField } from "./traffic-sight.ts";
 
 export type { DrivenCar } from "./mover-fleet.ts";
@@ -115,6 +115,8 @@ export class OpenWorldTraffic {
       sightBase,
       probe: sightBase + this.total,
       snaps: Array.from({ length: MAX_CARS }, (_, id) => ({ ...blankAiCar(id), alive: false })),
+      first,
+      walkers: null,
     };
     // A masked space is held for good: the movers, the residents and the kerb all pass it by as they do a taken one.
     this.maskedSpaces = maskSeatSpaces(spots, spawnSeats(openWorldGeometry(LAYOUT)), this.context.taken);
@@ -131,9 +133,10 @@ export class OpenWorldTraffic {
     this.driver.people = people;
   }
 
-  /** The bodies on foot the crowd steps round (`CivilianCrowd.walkers`: the players, standing or lying, and the foot cops): every car stops for one in its lane as for a person; null: none are known. */
+  /** The bodies on foot the crowd steps round (`CivilianCrowd.walkers`: the players, standing or lying, and the foot cops): every car stops for one in its lane as for a person, and none is put on one; null: none are known. */
   setWalkers(walkers: WalkerField | null): void {
     this.driver.walkers = walkers;
+    this.context.walkers = walkers;
   }
 
   /** The phase and stage junction `junction` shows at crowd time `seconds` (`lightPhase`). */
@@ -491,7 +494,7 @@ export class OpenWorldTraffic {
   /** The society's residents: those parked get their space, those newly on a drive leg get a car sent from their space to one near where they are going. */
   private readFeed(): void {
     const feed = this.feed!;
-    const { residentSpot } = this.context;
+    const { residentSpot, standing } = this.context;
     for (let index = 0; index < feed.parked.count; index++) {
       const resident = feed.parked.resident[index]!;
       if (resident >= 0 && resident < RESIDENT_CAPACITY && residentSpot[resident] === -1) residentSpot[resident] = this.claimFor(resident, feed.parked.place[index]!);
@@ -503,6 +506,8 @@ export class OpenWorldTraffic {
       if (residentSpot[resident] === -1) residentSpot[resident] = this.claimFor(resident, feed.legs.fromPlace[index]!);
       const from = residentSpot[resident]!;
       if (from < 0) continue;
+      // A car of hers that stands there drives off; a new one is not put in a player's.
+      if (standing[from] === STANDING.none && spotBlocked(this.context, from)) continue;
       const to = this.spotFor(resident, feed.legs.toPlace[index]!, from);
       if (to < 0 || this.spawnDrivenCar(resident, from, to, { dueSeconds: due }) === null) continue;
       this.legKey[resident] = due;

@@ -104,7 +104,8 @@ export interface NetGame {
    * `lobby`: the Havana free-drive lobby (no setup menu, no rules, no hunters) instead of the setup menu.
    */
   enterRace(survival: boolean, lobby?: boolean): void;
-  exitRace(): void;
+  /** Race mode ends and the scene is the fleet's. `roomLeft`: this player leaves the room, so a city he is in stays up for him alone. */
+  exitRace(roomLeft?: boolean): void;
   startRace(): void;
   /** Host: network peers' cars and names. A race seats them at its next start, a derby at its next match. */
   setSeats(seats: ReadonlyMap<number, string>): void;
@@ -216,4 +217,6 @@ export interface NetStatus {
   problem: "version" | "host-lost" | "host-paused" | "no-host" | null;
   /** Why the relay refused this peer (room full, host seat taken, …), null while fine. */
   relayError: string | null;
+  /** The host was gone moments ago (`CITY_KEPT_NOTICE_MS`): this player is out of the room and the city goes on as his. */
+  cityKept: boolean;
 }

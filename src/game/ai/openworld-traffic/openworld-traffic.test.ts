@@ -523,6 +523,14 @@ describe("given a resident's car leased for a drive whose rider is due at the fa
     expect(field.cars[car.index]!.speed, "standing").toBeLessThan(0.01);
   });
 
+  it("when a player's car stands in its space at that second, then the car is not put in it", () => {
+    const { field, traffic, clock, car, to } = dueCar({ x: FAR, z: FAR });
+    const spots = traffic.parkingSpots;
+    field.cars[0]!.stand(spots.x[to]!, spots.z[to]!, spots.yaw[to]!);
+    runSeconds(field, traffic, clock, DUE_SECONDS + 1);
+    expect(car.arrived, "stood in its space").toBe(false);
+  });
+
   it("when a player's car is near it at that second, then the car is not moved: it drives on and parks when it gets there", () => {
     const { field, traffic, clock, car } = dueCar(FAR_AWAY);
     field.cars[0]!.stand(HOME.x, HOME.z + 10, 0);
@@ -705,6 +713,93 @@ describe("given the player's car crossing a junction's stop bar", () => {
     runSeconds(field, traffic, clock, 420);
     expect(traffic.counts().driving + runs.length, "cars drove at all").toBeGreaterThan(0);
     expect(runs, "cars that ran a red").toEqual([]);
+  });
+});
+
+describe("given traffic that starts with a player already parked or on foot in a parking space", () => {
+  /** A pool car standing in space `spot`, -1 for none. */
+  function poolCarIn(field: FakeField, traffic: OpenWorldTraffic, spot: number): number {
+    const { x, z } = traffic.parkingSpots;
+    return field.cars.findIndex((car, id) => id > 0 && !car.stored && hypot2(car.group.position.x - x[spot]!, car.group.position.z - z[spot]!) < SPOT_REACH);
+  }
+
+  /** The nearest space to (x, z), and at least `beyond` m from it, where a car stands for good. */
+  function stayingSpace(traffic: OpenWorldTraffic, x: number, z: number, beyond = 0): number {
+    const spots = traffic.parkingSpots;
+    const away = (spot: number): number => hypot2(spots.x[spot]! - x, spots.z[spot]! - z);
+    let best = -1;
+    for (let spot = 0; spot < spots.count; spot++) if (spots.stays[spot] === 1 && traffic.claimedSpots[spot] === 0 && away(spot) >= beyond && (best < 0 || away(spot) < away(best))) best = spot;
+    return best;
+  }
+
+  /** The player's car stands in space `spot`. */
+  function park(field: FakeField, traffic: OpenWorldTraffic, spot: number): void {
+    const spots = traffic.parkingSpots;
+    field.cars[0]!.stand(spots.x[spot]!, spots.z[spot]!, spots.yaw[spot]!);
+  }
+
+  it("when his car is in a space where a car stands for good, then no kerb car is put in it, and others stand in the street", () => {
+    const field = new FakeField();
+    const traffic = makeTraffic(field, { movers: 0, kerb: 6 });
+    const own = stayingSpace(traffic, KERB_HOME.x, KERB_HOME.z);
+    park(field, traffic, own);
+    runSeconds(field, traffic, new Clock(), 1);
+    expect(poolCarIn(field, traffic, own), "a car put in his").toBe(-1);
+    expect(traffic.counts().kerb, "kerb cars standing").toBeGreaterThan(0);
+  });
+
+  /** The kerb car standing 2 s after traffic starts in a space 12 m or more from the player's car, with a body on foot in that space or not. */
+  function kerbCarOver(onFoot: boolean): number {
+    const field = new FakeField();
+    const traffic = makeTraffic(field, { movers: 0, kerb: 12 });
+    const own = stayingSpace(traffic, KERB_HOME.x, KERB_HOME.z);
+    park(field, traffic, own);
+    const { x, z } = traffic.parkingSpots;
+    const other = stayingSpace(traffic, x[own]!, z[own]!, 12);
+    traffic.setWalkers({ count: onFoot ? 1 : 0, x: Float32Array.of(x[other]!), z: Float32Array.of(z[other]!) });
+    runSeconds(field, traffic, new Clock(), 2);
+    return poolCarIn(field, traffic, other);
+  }
+
+  it("when he is on foot in such a space, then no kerb car is put on him, though one stands there when he is not", () => {
+    expect(kerbCarOver(false), "control: the space gets a car").toBeGreaterThan(0);
+    expect(kerbCarOver(true), "a car put on him").toBe(-1);
+  });
+
+  it("when his car is in the space a car that drives would start from, then that car starts from another", () => {
+    const free = quietField();
+    const picked = makeTraffic(free, { movers: 1, kerb: 0 });
+    runSeconds(free, picked, new Clock(), 0.5);
+    const start = picked.parkingSpots.x.findIndex((_, spot) => poolCarIn(free, picked, spot) === 1);
+    expect(start, "control: it starts from a space").toBeGreaterThanOrEqual(0);
+    const field = new FakeField();
+    const traffic = makeTraffic(field, { movers: 1, kerb: 0 });
+    park(field, traffic, start);
+    runSeconds(field, traffic, new Clock(), 0.5);
+    expect(field.cars[1]!.stored, "it is on the street").toBe(false);
+    expect(poolCarIn(field, traffic, start), "a car put in his").toBe(-1);
+  });
+
+  it("when his car is in the space of a resident who is on a drive, then her car is not put in it, and she drives off once his is gone", () => {
+    const RESIDENT = 7;
+    const field = new FakeField();
+    const feed = emptyFeed(8);
+    const traffic = makeTraffic(field, { movers: 2, kerb: 0 }, feed, [homeAt(KERB_HOME.x, KERB_HOME.z), homeAt(WORK.x, WORK.z)]);
+    const clock = new Clock();
+    const hers = residentSpotAt(traffic.parkingSpots, KERB_HOME.x, KERB_HOME.z, RESIDENT);
+    park(field, traffic, hers);
+    feed.legs.count = 1;
+    feed.legs.resident[0] = RESIDENT;
+    feed.legs.fromPlace[0] = 0;
+    feed.legs.toPlace[0] = 1;
+    feed.legs.arriveSeconds[0] = MOST_SECONDS;
+    runSeconds(field, traffic, clock, 2);
+    expect(traffic["context"].residentSpot[RESIDENT], "control: that space is hers").toBe(hers);
+    expect(traffic["movers"].hasTripFor(RESIDENT), "she drives while he stands there").toBe(false);
+    expect(poolCarIn(field, traffic, hers), "a car put in his").toBe(-1);
+    field.cars[0]!.stand(FAR, FAR, 0);
+    runSeconds(field, traffic, clock, 2);
+    expect(traffic["movers"].hasTripFor(RESIDENT), "she drives once he is gone").toBe(true);
   });
 });
 

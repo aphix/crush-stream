@@ -77,7 +77,7 @@ export function OnlineEntry({ engine, race }: { engine: RefObject<CrashEngine | 
   const leave = (): void => {
     const e = engine.current;
     if (!e) return;
-    const followUp = leaveFollowUp(e.net.role, race !== null);
+    const followUp = leaveFollowUp(e.net.role, race !== null, e.showOpenWorld);
     e.net.leave();
     if (followUp === "close-race") e.toggleRace();
     else if (followUp === "quit-race") e.raceCommand({ type: "quit" });

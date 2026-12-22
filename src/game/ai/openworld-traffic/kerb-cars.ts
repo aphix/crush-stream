@@ -6,7 +6,7 @@ import { rightX, rightZ } from "../../world/openworld/openworld-roads.ts";
 import type { CarStyleId } from "../../vehicle/car-variants.ts";
 import { BOOKKEEPING_SECONDS, KERB_EVICT_MARGIN, KERB_JITTER_SIDE, KERB_JITTER_YAW, KERB_KEEP, KERB_REACH, PRIME_PASSES, SIGHT_RADIUS, TOW_SECONDS, TRAFFIC_SEED } from "./traffic-constants.ts";
 import { residentBody, residentColour } from "./traffic-look.ts";
-import { heldByHuman, RESIDENT_CAPACITY, spotUnseen, STANDING, type TrafficContext } from "./traffic-ports.ts";
+import { heldByHuman, RESIDENT_CAPACITY, spotBlocked, spotUnseen, STANDING, type TrafficContext } from "./traffic-ports.ts";
 import type { ParkedResidentCars } from "./traffic-sight.ts";
 
 /** Kerb cars placed per bookkeeping pass at most: the nearest first. */
@@ -234,12 +234,12 @@ export class KerbCars {
     return this.wantedSpot;
   }
 
-  /** Space `spot` (for resident `resident`, -1 for none) is the wanted one if it is empty (and, for a car that stands for good, not held by the start formation's mask: `taken` is 1 there), nearer a player than the best so far, and unseen (unless it is the first passes). */
+  /** Space `spot` (for resident `resident`, -1 for none) is the wanted one if it is empty (and, for a car that stands for good, not held by the start formation's mask: `taken` is 1 there), nearer a player than the best so far, and unseen (in the first passes only clear of the players' cars and bodies). */
   private consider(spot: number, resident: number, prime: boolean): void {
     const { spots, standing, taken } = this.context;
     if (spot < 0 || standing[spot] !== STANDING.none || (resident < 0 && taken[spot] === 1)) return;
     const distance = this.distanceToEyes(spots.x[spot]!, spots.z[spot]!);
-    if (distance >= this.wantedDistance || (!prime && !spotUnseen(this.context, spot))) return;
+    if (distance >= this.wantedDistance || (prime ? spotBlocked(this.context, spot) : !spotUnseen(this.context, spot))) return;
     this.wantedDistance = distance;
     this.wantedSpot = spot;
     this.wantedResident = resident;

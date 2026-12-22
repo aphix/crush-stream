@@ -8,7 +8,7 @@ import { INPUT_BYTES, type Reel } from "../match/highlights.ts";
 import * as codec from "./codec.ts";
 import { NetPlay } from "./net-play.ts";
 import { carLayout } from "./car-pose.ts";
-import type { HostRoom, NetStatus, NetTx } from "./net-ports.ts";
+import type { CrowdLink, HostRoom, NetStatus, NetTx } from "./net-ports.ts";
 import { publicRoomName } from "./matchmaking.ts";
 import { Hub, FRAME_MS, RELAY_MSG_MAX } from "./net-hub.test-util.ts";
 import { packReel } from "./reel-codec.ts";
@@ -629,6 +629,54 @@ for (const testCase of hostModeCases) {
     });
   });
 }
+
+describe("given a guest in its host's open-world city", () => {
+  /** The city's crowd as a guest has it: up, and asked nothing. */
+  const CITY: CrowdLink = { seed: 0, crowdTime: () => 0, eventLog: () => new Float64Array(0), hear: () => {}, writeBodies: () => {}, hearBodies: () => {}, writeFoot: () => false, hearFoot: () => {} };
+  function inTheCity() {
+    const guest = guestInHostMode("race");
+    Object.assign(guest.s.cg, { crowdLink: () => CITY });
+    return guest;
+  }
+
+  it("when the host closes the room, then within 4 s the guest has left it too, once, keeping the city he is in", () => {
+    const { s, exits } = inTheCity();
+    const exit = vi.spyOn(s.cg, "exitRace");
+    s.host.leave();
+    s.step(4 * FRAMES_PER_SECOND, { host: false });
+    expect(s.client.status().role, "his part in a room").toBe("off");
+    expect(exits(), "times he left the host's race mode").toBe(1);
+    expect(exit, "as one who leaves the room").toHaveBeenCalledWith(true);
+  });
+
+  it("when the host's snapshots go on for 0.8 s after its last race message and then stop, then the guest leaves the room keeping the city, and is told so for 8 s", () => {
+    const { s, exits } = inTheCity();
+    const exit = vi.spyOn(s.cg, "exitRace");
+    s.step(0.8 * FRAMES_PER_SECOND);
+    expect(s.client.status().cityKept, "told while the host is there").toBe(false);
+    s.step(4 * FRAMES_PER_SECOND, { host: false });
+    expect(s.client.status().role, "his part in a room").toBe("off");
+    expect(exits(), "times he left the host's race mode").toBe(1);
+    expect(exit, "as one who leaves the room").toHaveBeenCalledWith(true);
+    expect(s.client.status().cityKept, "told he lost the host").toBe(true);
+    s.advance(8000);
+    expect(s.client.status().cityKept, "still told 8 s later").toBe(false);
+  });
+
+  it("when the guest leaves by himself, then he is told of no lost host", () => {
+    const { s } = inTheCity();
+    s.client.leave();
+    expect(s.client.status().role, "his part in a room").toBe("off");
+    expect(s.client.status().cityKept, "told he lost the host").toBe(false);
+  });
+
+  it("when a host who is still there stops running the city for 4 s, then the guest leaves the city and stays in the room", () => {
+    const { s, exits } = inTheCity();
+    s.step(4 * FRAMES_PER_SECOND);
+    expect(s.client.status().role, "his part in the room").toBe("client");
+    expect(exits(), "times he left the host's race mode").toBe(1);
+  });
+});
 
 describe("given a guest following its host", () => {
   it("when the host's race state carries a Survival run, then the guest enters Survival; when it carries a race, then it enters a race", () => {

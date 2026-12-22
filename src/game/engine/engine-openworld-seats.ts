@@ -327,6 +327,15 @@ export class OpenWorldSeats {
     }
   }
 
+  /** This guest has left the room and keeps car 0: nobody else sits anywhere, and he is at its wheel, or (`seated` false) on foot with the wheel free. */
+  leaveRoom(seated: boolean): void {
+    this.reset();
+    const self = 0;
+    this.known[self] = 1;
+    this.lastDriven[self] = self;
+    if (seated) this.table.sit(self, self, SEAT_DRIVER);
+  }
+
   /** Everyone is gone (the open world was left or began again). */
   private reset(): void {
     this.swings.clear();
