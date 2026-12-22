@@ -28,6 +28,8 @@ const TURNED = 0.9;
 const WATCH_HZ = 5;
 /** A guest's hands reach this far (m) as the host sees him: the prompt's 1.3 m and what a sprint covers in the oldest honest view of him (7 m/s x 0.25 s). */
 const GRAB_M = 3.1;
+/** A guest is given one no sooner than this (s) after his last: every hand-over sends the whole table to everybody. */
+const GRAB_AGAIN_S = 0.25;
 /** He lets go of it no farther from him than this (m): his arms, `SET_AHEAD`, and the same view of him. */
 const LET_GO_M = 3.5;
 
@@ -107,6 +109,8 @@ export class OpenWorldLoads {
   /** Per player, whether his body's arms are out. */
   private readonly laden = new Uint8Array(MAX_CARS);
   private readonly carries = new Uint8Array(MAX_CARS);
+  /** Host: per player, for how long (s) he is given no load. */
+  private readonly grabWait = new Float32Array(MAX_CARS);
   private watchIn = 0;
 
   constructor(host: LoadsHost) {
@@ -170,13 +174,14 @@ export class OpenWorldLoads {
   }
 
   private hearGrab(actor: number, { kind, id }: Named): void {
+    if (this.grabWait[actor]! > 0 || !this.host.upright(actor)) return;
     const { props } = this.host.race;
     if (kind !== NAMED.prop || id >= props.length || !isLoad(props[id]!.prefab) || !this.host.actorPlace(actor, _place)) return;
     this.fit();
     if (!this.host.race.propKnocked(id)) _spot.set(props[id]!.x, props[id]!.y, props[id]!.z);
     else if (!this.host.ragdolls.propAt(id, _spot, _v)) return;
     if (hypot2(_spot.x - _place.x, _spot.z - _place.z) > GRAB_M || Math.abs(_spot.y - _place.y) > GRAB_M || this.walled(_spot.x, _place.y, _spot.z)) return;
-    this.grab(actor, id);
+    if (this.grab(actor, id)) this.grabWait[actor] = GRAB_AGAIN_S;
   }
 
   private hearLetGo(actor: number, act: Act): void {
@@ -208,15 +213,16 @@ export class OpenWorldLoads {
     _dir.z = detCos(yaw);
   }
 
-  /** Authority: load `index` is `actor`'s now, unless somebody has it or his hands are full: the first to ask has it. */
-  private grab(actor: number, index: number): void {
+  /** Authority: load `index` is `actor`'s now, unless somebody has it or his hands are full: the first to ask has it. Whether he was given it. */
+  private grab(actor: number, index: number): boolean {
     const { race } = this.host;
     const { moved } = race;
     const known = moved.find(index);
-    if (moved.heldBy(actor) >= 0 || (known >= 0 && moved.who[known]! < MAX_CARS)) return;
+    if (moved.heldBy(actor) >= 0 || (known >= 0 && moved.who[known]! < MAX_CARS)) return false;
     race.takeProp(index);
     moved.who[known >= 0 ? known : moved.add(index)] = actor;
     race.tellMoved();
+    return true;
   }
 
   /** Authority: row `row` leaves its holder's hands. */
@@ -347,6 +353,7 @@ export class OpenWorldLoads {
     const { race } = this.host;
     const { moved } = race;
     const own = this.host.own();
+    for (let car = 0; car < MAX_CARS; car++) this.grabWait[car] = Math.max(0, this.grabWait[car]! - dt);
     for (let row = moved.count - 1; row >= 0; row--) {
       const index = moved.prop[row]!;
       if (index >= race.props.length || !race.propKnocked(index)) {

@@ -150,6 +150,7 @@ describe("given a host and two guests by a litter bin", () => {
 
   const refusals: { it: string; index: number; stage: (r: Staged) => void }[] = [
     { it: "he is 5 m from it", index: BIN, stage: (r) => void (r.people[GUEST]!.z = -5) },
+    { it: "he lies on the ground", index: BIN, stage: (r) => void (r.people[GUEST]!.up = false) },
     { it: "a wall is between", index: BIN, stage: (r) => void (r.wall.up = true) },
     { it: "it is a bench", index: BENCH, stage: () => {} },
     { it: "the street has no such thing", index: 900, stage: () => {} },
@@ -250,6 +251,22 @@ describe("given a guest with a litter bin in his hands", () => {
     r.talk();
     r.run(FRAME);
     expect(r.guest.bodies.get(BIN)?.at.z, "where it lies on his machine (m)").toBeCloseTo(3, 2);
+  });
+
+  it("when he lets go and reaches again and again within one frame, then he is given it once more, and again only a quarter second later", () => {
+    const r = room();
+    r.guestHolds();
+    const before = r.host.told.times;
+    for (let again = 0; again < 20; again++) {
+      r.guest.loads.left(BIN, LET_GO.drop, AHEAD, 0, new THREE.Vector3());
+      r.guest.loads.ask(BIN);
+      r.talk();
+    }
+    expect(r.host.told.times - before, "times the table was told: let go, given, let go").toBe(3);
+    r.run(0.3);
+    r.guest.loads.ask(BIN);
+    r.talk();
+    expect(r.guest.loads.given(), "in his hands").toBe(BIN);
   });
 
   it("when he falls, is seated or goes silent, then the host lets it fall from his hands and it is anybody's", () => {
