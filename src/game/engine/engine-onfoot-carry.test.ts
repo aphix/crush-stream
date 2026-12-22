@@ -1,6 +1,8 @@
 import * as THREE from "three";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
+import { ACT } from "../net/act-codec.ts";
+import { MOVED } from "../net/moved-props.ts";
 import { driverLook } from "../present/driver-look.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
 import type { PrefabId } from "../world/catalog.ts";
@@ -8,6 +10,7 @@ import { PREFAB } from "../world/constants.ts";
 import { activeGround } from "../world/ground.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
 import { doorSpot } from "./onfoot-doors.ts";
+import { LET_GO } from "./openworld-loads.ts";
 
 const LINK = "#scene=openworld&seed=beef";
 /** He stands this far (m) from the bin, on each side of it in turn until he is offered it. */
@@ -134,15 +137,43 @@ describe("given him on foot before a litter bin", () => {
     expect(prompt(), "the prompt at one that was moved").toBe("Pick up the bin");
   });
 
-  it("when he is a guest in a room, then he is not offered it", () => {
-    standByBin();
-    const host = rig.engine["onFoot"]["host"];
-    const { guest } = host;
-    host.guest = () => true;
+  it("when he is a guest in a room, then E asks the host for it, his hands lift once the host's table has it in them, and E again says he puts it down", () => {
+    const index = standByBin();
+    const net = rig.engine["net"];
+    const race = rig.engine["race"];
+    const { moved } = race;
+    const own = rig.engine["ownCar"]();
+    const sent = vi.spyOn(net, "sendAct").mockImplementation(() => {});
+    const { role } = net;
     try {
-      expect(prompt(), "the prompt").not.toBe("Pick up the bin");
+      Object.defineProperty(net, "role", { value: "client", configurable: true, writable: true });
+      rig.press("KeyE");
+      rig.run(2 * FRAME);
+      expect([sent.mock.calls[0]![0], sent.mock.calls[0]![4]!.id], "what he asked, and for which").toEqual([ACT.grab, index]);
+      expect(interact().carry.index, "in his hands before the answer").toBe(-1);
+      race.takeProp(index);
+      moved.who[moved.add(index)] = own;
+      rig.run(LIFT_S);
+      expect(interact().carry.index, "in his hands").toBe(index);
+      expect(propFromHim(index).up, "its middle over the ground (m)").toBeGreaterThan(0.8);
+      rig.press("KeyE");
+      rig.run(LIFT_S);
+      expect(sent.mock.calls.slice(1).map(([kind, arg]) => [kind, arg]), "what he told the host").toEqual([[ACT.letGo, LET_GO.stand]]);
+      expect(interact().carry.index, "in his hands").toBe(-1);
     } finally {
-      host.guest = guest;
+      Object.defineProperty(net, "role", { value: role, configurable: true, writable: true });
+      sent.mockRestore();
+    }
+  });
+
+  it("when another player has it in his hands, then he is not offered it", () => {
+    const index = standByBin();
+    const taken = vi.spyOn(rig.engine["loads"], "taken").mockImplementation((asked) => asked === index);
+    try {
+      prompt();
+      expect(interact()["kind"] === "prop" && interact()["index"] === index, "offered that bin").toBe(false);
+    } finally {
+      taken.mockRestore();
     }
   });
 
@@ -161,6 +192,24 @@ describe("given him on foot with a litter bin in his hands", () => {
     carrying();
     expect(rig.engine["race"].propsSerial, "what the host sends its props on").toBeGreaterThan(told);
   });
+
+  for (const { how, act } of [
+    { how: "his car is brought to him with R", act: () => rig.press("KeyR") },
+    { how: "he is arrested", act: () => rig.engine["openWorld"]["ports"].law!.footArrest.busted(0) },
+  ]) {
+    it(`when ${how}, then it falls to the ground out of his hands, and a room hears that nobody holds it`, () => {
+      const index = carrying();
+      act();
+      // Long enough to fall and lie still.
+      rig.run(4);
+      const at = new THREE.Vector3();
+      expect(rig.engine["ragdolls"].propAt(index, at, new THREE.Vector3()), "it is off its spot").toBe(true);
+      expect(at.y - activeGround().heightAt(at.x, at.z), "its middle over the ground (m)").toBeLessThan(0.6);
+      expect(interact().carry.index, "in his hands").toBe(-1);
+      const { moved } = rig.engine["race"];
+      expect(moved.who[moved.find(index)], "who has it, by the host's table").toBe(MOVED.rest);
+    });
+  }
 
   it("when he walks with the sprint key down, then he goes no faster than a walk and it stays in his hands", () => {
     const index = carrying();

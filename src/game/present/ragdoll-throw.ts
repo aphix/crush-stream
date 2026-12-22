@@ -501,14 +501,19 @@ export abstract class RagdollThrower extends RagdollStepper {
   }
 
   /** Knockable prop `i` is in a walker's hands this frame (`PropBodies.hold`): this thread's world only, where the walkers are. False while it cannot be held. */
-  holdProp(i: number, at: THREE.Vector3, yaw: number, share: number): boolean {
+  holdProp(i: number, at: THREE.Vector3, turn: THREE.Quaternion, share: number): boolean {
     this.pick();
     if (this.mode === "remote") return false;
     this.wake();
-    return this.props.hold(i, at, yaw, share);
+    return this.props.hold(i, at, turn, share);
   }
 
-  /** The hands of the walker in `slot` let go of prop `i` at `v` m/s. */
+  /** Prop `i`'s middle and turn into `pose` while it lies still off its spot (`PropBodies.rests`). */
+  propRests(i: number, pose: Float32Array): boolean {
+    return this.props.rests(i, pose);
+  }
+
+  /** The hands of the walker in `slot` (-1: nobody's) let go of prop `i` at `v` m/s. */
   letGoProp(i: number, slot: number, v: THREE.Vector3): void {
     this.props.letGo(i, slot, v.x, v.y, v.z);
   }

@@ -89,6 +89,11 @@ interface OnFootHost {
   people(): PeopleHere;
   /** Prop `index` leaves its spot in his hands. */
   takeProp(index: number): void;
+  /** He lets go of load `index`; a guest reaches for one; the one the host has in his hands (-1: none); whether another player has it (`OpenWorldLoads`). */
+  loadLeft(index: number, how: number, at: THREE.Vector3, yaw: number, v: THREE.Vector3): void;
+  askLoad(index: number): void;
+  givenLoad(): number;
+  loadTaken(index: number): boolean;
   /** The cup in his hand falls to the ground from there. */
   dropCup(): void;
   /** He takes a sip: the others in a room see it. */

@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { GRAVITY } from "../kernel/constants.ts";
 import { MAT } from "../kernel/material-ids.ts";
+import { detCos, detSin } from "../kernel/physics-core.js";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
@@ -23,6 +24,19 @@ const LITTER_TURN = 2.4;
 /** The middle of the right palm and of the left, in their forearms' rest frames (m): past the forearm's box, half way down the drawn hand. */
 export const RIGHT_PALM = new THREE.Vector3(0.24, 0.715, 0);
 export const LEFT_PALM = new THREE.Vector3(-0.24, 0.715, 0);
+/** A load's middle from the middle of the two palms on it (m): ahead of them, and under them, so they grip it over its middle. */
+const PALM_AHEAD = 0.02;
+const PALM_DOWN = 0.08;
+
+/** Where a load between the palms at `left` and `right` of somebody facing `yaw` has its middle, into `out`. */
+export function betweenPalms(left: THREE.Vector3, right: THREE.Vector3, yaw: number, out: THREE.Vector3): THREE.Vector3 {
+  out.addVectors(left, right).multiplyScalar(0.5);
+  out.x += PALM_AHEAD * detSin(yaw);
+  out.y -= PALM_DOWN;
+  out.z += PALM_AHEAD * detCos(yaw);
+  return out;
+}
+
 /** Where a cup's middle is in the right hand (as `RIGHT_PALM`): its side against the palm. */
 export const CUP_IN_HAND = new THREE.Vector3(RIGHT_PALM.x - 0.055, RIGHT_PALM.y, RIGHT_PALM.z);
 

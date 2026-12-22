@@ -26,8 +26,13 @@ import type { FigurePose } from "./openworld-players.ts";
 
 /** What interacting needs of the on-foot director and the engine. */
 type InteractHost = CarryHost & {
-  /** Whether this machine is a guest in a room: what stands where is the host's. */
+  /** Whether this machine is a guest in a room: who holds a bin is the host's to say. */
   guest(): boolean;
+  /** Guest: he reaches for load `index`; and the one the host has in his hands (-1: none). */
+  askLoad(index: number): void;
+  givenLoad(): number;
+  /** Whether load `index` is in another player's hands. */
+  loadTaken(index: number): boolean;
   people(): PeopleHere;
   /** The cup in his hand falls to the ground from there. */
   dropCup(): void;
@@ -237,13 +242,24 @@ export class OnFootInteract {
     else this.dropCup();
   }
 
-  /** The bin or news box he faces comes up into both his hands. */
+  /** The bin or news box he faces comes up into both his hands: a guest's once the host has given it to him. */
   private lift(): void {
     this.arms.putAway();
     this.dropCup();
     this.finish();
     this.sinceLook = Infinity;
-    this.carry.take(this.index);
+    if (this.host.guest()) this.host.askLoad(this.index);
+    else this.carry.take(this.index);
+  }
+
+  /** Guest: his hands have what the host says they have. */
+  private followHost(): void {
+    const given = this.host.givenLoad();
+    if (this.carry.index < 0 && given >= 0) {
+      this.dropCup();
+      this.finish();
+      this.carry.take(given);
+    } else if (this.carry.index >= 0 && !this.carry.lowering && this.carry.index !== given) this.carry.lose();
   }
 
   /** What the control does now, for the prompt and the touch button; `onPad`: the pad's button does it too. */
@@ -259,6 +275,7 @@ export class OnFootInteract {
     this.talk.frame(dt);
     this.coffee.frame(dt);
     const upright = this.host.ragdolls.walker.state === "stand";
+    if (this.host.guest()) this.followHost();
     if (!upright || this.arms.weapon !== "fists") this.dropCup();
     if (this.carry.index >= 0) {
       if (!upright) this.carry.drop();
@@ -497,7 +514,7 @@ export class OnFootInteract {
       if (gap < Infinity) this.offer("counter", this.coffee.shop, gap, COUNTER_REACH, 0);
       this.lookAtSeats();
       this.lookAtPeople();
-      if (!this.host.guest()) this.lookAtProps();
+      this.lookAtProps();
     }
     this.settle();
   }
@@ -568,7 +585,7 @@ export class OnFootInteract {
     const feet = this.feetY();
     for (let at = 0; at < loads.length; at++) {
       const index = loads[at]!;
-      if (!this.carry.spot(index, _prop)) continue;
+      if (this.host.loadTaken(index) || !this.carry.spot(index, _prop)) continue;
       const dx = _prop.x - _torso.x;
       const dz = _prop.z - _torso.z;
       const gap = hypot2(dx, dz);

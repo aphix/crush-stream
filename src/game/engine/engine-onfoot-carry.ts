@@ -1,27 +1,16 @@
 import * as THREE from "three";
 import { detCos, detSin } from "../kernel/physics-core.js";
 import type { RagdollSystem } from "../present/engine-ragdoll.ts";
-import { LEFT_PALM, RIGHT_PALM } from "../present/hand-items.ts";
+import { betweenPalms, LEFT_PALM, RIGHT_PALM } from "../present/hand-items.ts";
 import { WALKER_SLOT } from "../present/ragdoll-pool.ts";
 import { smoothstep } from "../present/walker-math.ts";
-import type { PrefabId } from "../world/catalog.ts";
-import { PREFAB } from "../world/constants.ts";
 import type { Placed } from "../world/placements.ts";
+import { isLoad, LET_GO, loadText, throwOf } from "./openworld-loads.ts";
 
-/** What two hands can lift: what the prompt calls it, and how fast (m/s) it leaves a throw, the lighter the faster, each a third or more past what its mass takes to knock a standing man down (`knocksDown`). A bench and a bike rack are too much for one man. Tuned by feel. */
-const LOADS = new Map<PrefabId, { text: string; speed: number }>([
-  [PREFAB.litterBin, { text: "Pick up the bin", speed: 8 }],
-  [PREFAB.newsBox, { text: "Pick up the news box", speed: 5.5 }],
-]);
-/** Thrown, it also goes up this fast (m/s). Tuned by feel. */
-const THROW_UP = 2;
 /** It comes up into his hands over this long (s). Tuned by feel. */
 const LIFT_S = 0.4;
 /** It goes down from his hands to the ground over this long (s). Tuned by feel. */
 const LOWER_S = 0.3;
-/** Its middle from the middle of his two palms (m): ahead of them, and under them, so he grips it over its middle. */
-const PALM_AHEAD = 0.02;
-const PALM_DOWN = 0.08;
 /** He sets it down upright this far (m) ahead of him, clear of his feet, and this far (m) over the ground, to settle on it. */
 const SET_AHEAD = 0.7;
 const SET_OVER = 0.02;
@@ -29,9 +18,13 @@ const SET_OVER = 0.02;
 const ROOM_RADIUS = 0.25;
 const ROOM_AHEAD = SET_AHEAD + 0.05;
 
+const UP = new THREE.Vector3(0, 1, 0);
 const _at = new THREE.Vector3();
-const _other = new THREE.Vector3();
+const _left = new THREE.Vector3();
+const _right = new THREE.Vector3();
 const _v = new THREE.Vector3();
+const _still = new THREE.Vector3();
+const _turn = new THREE.Quaternion();
 
 export type CarryHost = {
   ragdolls: RagdollSystem;
@@ -39,6 +32,8 @@ export type CarryHost = {
   props(): readonly Placed[];
   propKnocked(index: number): boolean;
   takeProp(index: number): void;
+  /** He lets go of load `index` (`LET_GO`), its middle at `at`, facing `yaw`, at `v` m/s: the others in a room see it. */
+  loadLeft(index: number, how: number, at: THREE.Vector3, yaw: number, v: THREE.Vector3): void;
 };
 
 /** The bin or news box in his two hands, and those he could take. */
@@ -63,7 +58,7 @@ export class OnFootCarry {
     const placed = this.host.props();
     if (this.loadsOf !== placed) {
       this.loadsOf = placed;
-      this.loads = Array.from(placed.keys()).filter((index) => LOADS.has(placed[index]!.prefab));
+      this.loads = Array.from(placed.keys()).filter((index) => isLoad(placed[index]!.prefab));
     }
     return this.loads;
   }
@@ -77,7 +72,7 @@ export class OnFootCarry {
   }
 
   textOf(index: number): string {
-    return LOADS.get(this.host.props()[index]!.prefab)!.text;
+    return loadText(this.host.props()[index]!.prefab);
   }
 
   take(index: number): void {
@@ -87,6 +82,11 @@ export class OnFootCarry {
     this.lowering = false;
   }
 
+  /** The host has given it to somebody else, or let it fall: it is not in his hands. */
+  lose(): void {
+    this.index = -1;
+  }
+
   /** Once a frame, after his body is posed: it is where his hands are, or on its way down from them. A run started over puts it back on its spot, out of them. */
   pose(dt: number): void {
     if (this.index < 0) return;
@@ -94,25 +94,20 @@ export class OnFootCarry {
     this.heldFor += dt;
     const { facing } = ragdolls.walker;
     const hands = ragdolls.pickMesh;
-    hands.partPoint(WALKER_SLOT, 3, LEFT_PALM, _at);
-    hands.partPoint(WALKER_SLOT, 5, RIGHT_PALM, _other);
-    _at.add(_other).multiplyScalar(0.5);
-    _at.x += PALM_AHEAD * detSin(facing);
-    _at.y -= PALM_DOWN;
-    _at.z += PALM_AHEAD * detCos(facing);
+    hands.partPoint(WALKER_SLOT, 3, LEFT_PALM, _left);
+    hands.partPoint(WALKER_SLOT, 5, RIGHT_PALM, _right);
+    betweenPalms(_left, _right, facing, _at);
     if (this.lowering) {
       this.lowerFor += dt;
       _at.lerp(this.ground, smoothstep(Math.min(1, this.lowerFor / LOWER_S)));
     }
-    if (!this.host.propKnocked(this.index) || !ragdolls.holdProp(this.index, _at, facing, smoothstep(Math.min(1, this.heldFor / LIFT_S)))) this.index = -1;
+    if (!this.host.propKnocked(this.index) || !ragdolls.holdProp(this.index, _at, _turn.setFromAxisAngle(UP, facing), smoothstep(Math.min(1, this.heldFor / LIFT_S)))) this.index = -1;
     else if (this.lowering && this.lowerFor >= LOWER_S) this.drop();
   }
 
   /** It flies out ahead of him. */
   throwIt(): void {
-    const { speed } = LOADS.get(this.host.props()[this.index]!.prefab)!;
-    const { facing } = this.host.ragdolls.walker;
-    this.letGo(speed * detSin(facing), THROW_UP, speed * detCos(facing));
+    this.letGo(LET_GO.throw, throwOf(this.host.props()[this.index]!.prefab, this.host.ragdolls.walker.facing, _v));
   }
 
   /** Whether nothing solid (a car, a post, a tree, a bench) stands in its way to the ground at `floor` m before him at `torso`, at its own height or at his chest's. */
@@ -136,23 +131,27 @@ export class OnFootCarry {
     this.ground.set(x, floor + SET_OVER + this.host.ragdolls.propHalfHeight(this.index), z);
     this.lowerFor = 0;
     this.lowering = true;
+    this.host.loadLeft(this.index, LET_GO.stand, this.ground, this.host.ragdolls.walker.facing, _still);
   }
 
   /** One on its way down stands there now. */
   land(): void {
     if (this.index < 0 || !this.lowering) return;
-    this.host.ragdolls.holdProp(this.index, this.ground, this.host.ragdolls.walker.facing, 1);
+    this.host.ragdolls.holdProp(this.index, this.ground, _turn.setFromAxisAngle(UP, this.host.ragdolls.walker.facing), 1);
     this.drop();
   }
 
   /** It falls from where his hands have it. */
   drop(): void {
-    this.letGo(0, 0, 0);
+    this.letGo(LET_GO.drop, _still);
   }
 
-  private letGo(vx: number, vy: number, vz: number): void {
+  /** One on its way down was let go of when that began. */
+  private letGo(how: number, v: THREE.Vector3): void {
     if (this.index < 0) return;
-    this.host.ragdolls.letGoProp(this.index, WALKER_SLOT, _v.set(vx, vy, vz));
+    const { ragdolls } = this.host;
+    if (!this.lowering && ragdolls.propAt(this.index, _at, _left)) this.host.loadLeft(this.index, how, _at, ragdolls.walker.facing, v);
+    ragdolls.letGoProp(this.index, WALKER_SLOT, v);
     this.index = -1;
   }
 }

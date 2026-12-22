@@ -218,7 +218,7 @@ describe("given a bodies message a peer tampered with", () => {
     { it: "a hidden count of 25", data: withByte(HIDDEN_COUNT_AT, HIDDEN_MAX + 1) },
     { it: "a civilian struck", data: withByte(FIRST_RECORD_AT + STATE_AT, BODY_FLAG.struck) },
     { it: "a player a pose record", data: withByte(PLAYER_RECORD_AT + STATE_AT, BODY_FLAG.pose) },
-    { it: "a player's arms slot of 7", data: withByte(PLAYER_ARMS_AT, WEAPON_SLOTS) },
+    { it: "a player's arms slot of 6", data: withByte(PLAYER_ARMS_AT, WEAPON_SLOTS) },
     { it: "a player who does what nobody can", data: withByte(PLAYER_RECORD_AT + ACTIVITY_AT, DOING.buy + 1) },
     { it: "a player who sits with no seat after his arms", data: withByte(PLAYER_RECORD_AT + ACTIVITY_AT, DOING.sit) },
     { it: "a player that holds a first end with no point after his arms", data: withByte(PLAYER_RECORD_AT + STATE_AT, PLAYER_FLAG.holds | BODY_FLAG.struck | BODY_POSTURE.down) },
@@ -303,8 +303,8 @@ describe("given a foot message", () => {
     expect(shotsOfArms(packArms(3, SHOT_COUNT_MASK + 1)), "one shot past the counter's range").toBe(0);
   });
 
-  it("when a foot message names arms slot 7 (past the arms' list), then it is refused", () => {
-    expect(readFoot(withFootByte(FOOT_ARMS_AT, WEAPON_SLOTS), new Reader(), makeFootRecord()), "an arms slot of 7").toBe(false);
+  it("when a foot message names arms slot 6 (past the arms' list), then it is refused", () => {
+    expect(readFoot(withFootByte(FOOT_ARMS_AT, WEAPON_SLOTS), new Reader(), makeFootRecord()), "an arms slot of 6").toBe(false);
     expect(readFoot(withFootByte(FOOT_ARMS_AT, WEAPON_SLOTS - 1), new Reader(), makeFootRecord()), "the last arms slot").toBe(true);
   });
 

@@ -11,8 +11,8 @@ export const POSTURE_MASK = 3;
 export const BODY_FLAG = { roped: 4, pinned: 8, thrown: 16, struck: 32, pose: 64 } as const;
 /** A player's record alone carries these: a blow staggered him (the blow's bearing rides the record's activity clock, which nothing else reads on a player; the bit is a civilian's `pinned`, which nothing reads on a guest), and he holds a first hook end (the one bit no other kind uses: `thrown` is read on every kind). */
 export const PLAYER_FLAG = { staggered: 8, holds: 128 } as const;
-/** The slots of the arms: the weapons (fists, pistol, shotgun, rifle, hook: `WEAPON_ORDER` of `engine-onfoot-arms.ts`), then a cup, whose sips step the shot counter, and a load in both hands: a player's record naming a slot past them is refused. */
-export const WEAPON_SLOTS = 7;
+/** The slots of the arms: the weapons (fists, pistol, shotgun, rifle, hook: `WEAPON_ORDER` of `engine-onfoot-arms.ts`), then a cup, whose sips step the shot counter: a player's record naming a slot past them is refused. */
+export const WEAPON_SLOTS = 6;
 export const CUP_SLOT = 5;
 /** What a player on foot does that others see: `claim` a seat he is on his way to or up from, `sit` on it, `pet` an animal, `buy` at a counter. A record or a `MSG.foot` naming one past them is refused. */
 export const DOING = { none: 0, claim: 1, sit: 2, pet: 3, buy: 4 } as const;

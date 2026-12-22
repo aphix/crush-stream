@@ -15,6 +15,7 @@ import { RagdollSystem } from "./engine-ragdoll.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { allocatedBytes, COMPILE_WAIT_S, untilQuiet } from "../kernel/alloc-sample.test-util.ts";
 
+const UPRIGHT = new THREE.Quaternion();
 const _q = new THREE.Quaternion();
 const _a = new THREE.Vector3();
 
@@ -246,7 +247,7 @@ describe("given a litter bin standing on a course's infield that somebody lifts"
     for (let f = 0; f < 2 * FRAME_HZ; f++) {
       sys.update(FRAME, [], true, false, null);
       hands.set(60, 1, 60 + 1.5 * f * FRAME);
-      expect(sys.holdProp(0, hands, 0, 1), "held").toBe(true);
+      expect(sys.holdProp(0, hands, UPRIGHT, 1), "held").toBe(true);
       sys.propAt(0, at, v);
       farthest = Math.max(farthest, at.distanceTo(hands));
     }

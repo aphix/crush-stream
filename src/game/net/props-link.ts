@@ -1,5 +1,6 @@
 import { readCourseKey, type CourseKey } from "./course-key.ts";
 import { MSG, type Reader, type Writer } from "./codec.ts";
+import { type MovedProps, readMovedProps } from "./moved-props.ts";
 import type { NetGame, NetRace } from "./net-ports.ts";
 
 /** The seconds after a guest joined through which every keyframe carries the props again: its reliable channel can open after it is seated. */
@@ -7,7 +8,7 @@ const JOIN_S = 10;
 /** Most messages a guest holds before their draw time comes; each tells the whole state, so the oldest goes first. */
 const MAX_HELD = 16;
 
-/** The host's props at host clock `time` (s) as `MSG.props`: the course's id, then which of its props are off their spots and which posts lean (`writeCourseKey`). */
+/** The host's props at host clock `time` (s) as `MSG.props`: the course's id, then which of its props are off their spots, which posts lean (`writeCourseKey`) and where its bins are (`MovedProps`). */
 export function writeProps(w: Writer, race: Pick<NetRace, "courseId" | "writeProps">, time: number): void {
   w.off = 0;
   w.u8(MSG.props);
@@ -39,7 +40,7 @@ export class PropsOutbox {
   }
 }
 
-type Heard = { time: number; course: string; key: CourseKey };
+type Heard = { time: number; course: string; key: CourseKey; moved: MovedProps };
 
 /**
  * The host's props as a guest has heard of them: each message waits for the guest's draw time, as a thrown driver does (`EjectQueue`), so a post falls as the car drawn here reaches it. The newest one due
@@ -63,9 +64,10 @@ export class PropsQueue {
     if (!Number.isFinite(time)) throw new RangeError("props clock");
     const course = r.str();
     const key = readCourseKey(r);
+    const moved = readMovedProps(r);
     if (r.off !== r.length) throw new RangeError("props length");
     if (this.held.length === MAX_HELD) this.held.shift();
-    this.held.push({ time, course, key });
+    this.held.push({ time, course, key, moved });
   }
 
   /** The guest draws host clock `rt` (s): its props stand, lean and lie as the host's did then. */
@@ -82,9 +84,9 @@ export class PropsQueue {
     }
     if (this.applied) return;
     this.applied = true;
-    if (race.hearProps(this.newest.key)) return;
+    if (race.hearProps(this.newest.key, this.newest.moved)) return;
     // A prop off its spot here stands again there: the host reset his.
     game.clearScene();
-    race.hearProps(this.newest.key);
+    race.hearProps(this.newest.key, this.newest.moved);
   }
 }
