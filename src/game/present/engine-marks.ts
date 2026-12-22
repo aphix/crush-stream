@@ -131,8 +131,9 @@ type WheelFx = {
   readonly channel: Uint8Array;
   /** `SURFACE_IDS` index under a grounded tyre (`pointContact`), 255 for none (airborne, a bare hub, a hidden car). */
   readonly surface: Uint8Array;
-  /** Wheel contact (x, z) and velocity (x, z) per slot. */
+  /** Wheel contact (x, y: the surface under the wheel, z) and velocity (x, z) per slot. */
   readonly px: Float32Array;
+  readonly py: Float32Array;
   readonly pz: Float32Array;
   readonly vx: Float32Array;
   readonly vz: Float32Array;
@@ -195,6 +196,7 @@ export class SkidMarks {
       channel: new Uint8Array(slots),
       surface: new Uint8Array(slots).fill(255),
       px: new Float32Array(slots),
+      py: new Float32Array(slots),
       pz: new Float32Array(slots),
       vx: new Float32Array(slots),
       vz: new Float32Array(slots),
@@ -386,6 +388,7 @@ export class SkidMarks {
         else this.joinedWidth[s] = 0;
         if (slip > MARK_SLIP) any = true;
         w.px[s] = x;
+        w.py[s] = _hit[C_H]!;
         w.pz[s] = z;
         w.vx[s] = vx;
         w.vz[s] = vz;

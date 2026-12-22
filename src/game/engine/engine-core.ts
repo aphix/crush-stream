@@ -3,6 +3,7 @@ import { KonamiCode } from "./konami.ts";
 import { generalizeFields } from "../kernel/scalar.ts";
 import { DeformableCar } from "../vehicle/car.ts";
 import type { CarPaint } from "../vehicle/car-core.ts";
+import { FLIPPED_UP_Y } from "../vehicle/constants.ts";
 import { applyCarFinish, finishForTier } from "../vehicle/car-finish.ts";
 import { WheelBatch } from "../vehicle/wheel-batch.ts";
 import { COMPACTOR, CompactorRig } from "../scenes/compactor.ts";
@@ -39,7 +40,7 @@ import { BARRIER_HALF } from "../contact/sat.ts";
 import type { AutoFx, DeviceClass } from "../present/auto-fx.ts";
 import type { DetailGovernor } from "../present/detail-governor.ts";
 import type { PlayerQuality } from "../present/player-quality.ts";
-import { DebrisSystem, SparkSystem, GlassDotSystem, TireSmokeSystem } from "../present/engine-fx.ts";
+import { bornFloor, DebrisSystem, SparkSystem, GlassDotSystem, TireSmokeSystem } from "../present/engine-fx.ts";
 import type { Fountains } from "./engine-fountains.ts";
 import type { GameAudio, UiName } from "../present/game-audio.ts";
 import { FIBREGLASS, type AudioFeed } from "./engine-audio-feed.ts";
@@ -91,6 +92,8 @@ const _n = new THREE.Vector3();
 const _fxAt = new THREE.Vector3();
 /** How far over the car's origin (m) a wall hit's sparks, debris and smoke start: the bumper's height, where they started while the contact was recorded 0.4 m over the ground. */
 const WALL_FX_UP = 0.4;
+/** A wreck whose origin is this far (m) over the road under its engine does not stand on the road (`puffEngine`): a car's bonnet is higher, a slope's rise from origin to engine lower. */
+const OFF_ROAD_M = 0.5;
 /** The masses a wreck's engine smoke rises from (`puffEngine`). */
 const ENGINE_MASSES = ["engineL", "engineR"] as const;
 /**
@@ -816,7 +819,7 @@ export abstract class EngineCore {
     const rigScene = this.rigScene;
     this.cine.impact(contact, normal, impulse, crashCam ?? (!rigScene && this.autoSlomo && this.clock.userTimeScale == null && this.seat.mode === "global" && !this.view.userFramed), this.crashSight(), this.clock.hold, source);
     this.impactLight.position.copy(contact);
-    this.impactLight.position.y = 0.8;
+    this.impactLight.position.y = Math.max(bornFloor(contact, 0.8), contact.y);
     this.impactLightLife = 0.35;
     // A wall hit's contact is the car's own origin (the crash cam's point); its effects start at the bumper.
     _fxAt.copy(contact);
@@ -939,7 +942,7 @@ export abstract class EngineCore {
   protected puffDeadEngine(car: DeformableCar): void {
     const m = car.deform.massWorld("engineL");
     _v.copy(m);
-    _v.y = Math.max(0.35, m.y);
+    _v.y = Math.max(bornFloor(m, 0.35), m.y);
     if (this.witness.sees(_v, FX_REACH.smoke)) this.smoke.wisp(_v, car.velocity);
   }
 
@@ -950,7 +953,9 @@ export abstract class EngineCore {
     for (let k = 0; k < ENGINE_MASSES.length; k++) {
       const m = car.deform.massWorld(ENGINE_MASSES[k]!);
       _v.copy(m);
-      _v.y = 0.12;
+      const ground = bornFloor(m, 0);
+      // A wreck on its wheels billows from the road under its engine; one on its roof or side, on another car or in the air, from the engine itself.
+      if (car.group.matrixWorld.elements[5]! >= FLIPPED_UP_Y && car.group.position.y - ground < OFF_ROAD_M) _v.y = ground + 0.12;
       if (this.witness.sees(_v, FX_REACH.smoke)) this.smoke.plume(_v, car.velocity, n);
     }
   }

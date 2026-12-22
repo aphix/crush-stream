@@ -38,5 +38,5 @@ export function makeCar(): TestCar {
 
 /** The marks' wheel slots of two cars: four a car, no hub scraping. */
 export function makeWheels() {
-  return { scrape: new Uint8Array(8), surface: new Uint8Array(8).fill(255), px: new Float32Array(8), pz: new Float32Array(8), vx: new Float32Array(8), vz: new Float32Array(8) };
+  return { scrape: new Uint8Array(8), surface: new Uint8Array(8).fill(255), px: new Float32Array(8), py: new Float32Array(8), pz: new Float32Array(8), vx: new Float32Array(8), vz: new Float32Array(8) };
 }

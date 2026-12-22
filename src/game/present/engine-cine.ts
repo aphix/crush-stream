@@ -804,7 +804,7 @@ export class Cinematics {
         this.smokeAcc[s] = 0;
         continue;
       }
-      _v.set(w.px[s]!, 0.14, w.pz[s]!);
+      _v.set(w.px[s]!, w.py[s]! + 0.14, w.pz[s]!);
       if (!this.fx.witness.sees(_v, FX_REACH.smoke)) {
         this.smokeAcc[s] = 0;
         this.sparkAcc[s] = 0;
@@ -824,7 +824,7 @@ export class Cinematics {
       const count = this.sparkAcc[s]! | 0;
       this.sparkAcc[s]! -= count;
       _side.set(w.vx[s]!, 0, w.vz[s]!).normalize();
-      _v.y = 0.05;
+      _v.y = w.py[s]! + 0.05;
       this.fx.sparks.poof(_v, _side, count, 0);
     }
   }

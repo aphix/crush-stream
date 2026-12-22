@@ -4,6 +4,7 @@ import { GRAVITY } from "../kernel/constants.ts";
 import { store3f } from "../kernel/store.ts";
 import { BASIS_SIZE, cameraBasis, float32Of, writeBillboard } from "./fx-matrix.ts";
 import { landOn } from "../vehicle/loose-step.ts";
+import { activeGround } from "../world/ground.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
 import { MAT } from "../kernel/material-ids.ts";
 
@@ -18,9 +19,17 @@ const FX_GROUND_MU = 0.6;
 /** FX particles rest no lower than this (m) above what they land on. */
 const FX_FLOOR = 0.04;
 
+/** How far (m) the bit `landBit` last landed stands over what is under it, Infinity over nothing. A typed slot, so no double is boxed to hand it on. */
+const _over = new Float64Array(1);
+
 /** An FX bit of radius `r` meets the world (`landOn`: the ground, the scene's prisms and the cars' tops, no car's own: -1). */
 function landBit(pos: THREE.Vector3, vel: THREE.Vector3, r: number, dt: number): void {
-  landOn(pos, vel, Math.max(r, FX_FLOOR), FX_GROUND_MU, dt, -1);
+  _over[0] = landOn(pos, vel, Math.max(r, FX_FLOOR), FX_GROUND_MU, dt, -1);
+}
+
+/** `lift` m over the ground under `at`: the lowest an effect thrown there is born; -Infinity past the disc's rim, where there is no ground. */
+export function bornFloor(at: THREE.Vector3, lift: number): number {
+  return activeGround().heightAt(at.x, at.z, at.y) + lift;
 }
 
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -300,7 +309,7 @@ class DotPoints {
     this.step(dt);
   }
 
-  /** A subclass's per-dot row (`hooked`): called with the ring slot `i` of a surviving dot and the packed row `live` it was just written to. */
+  /** A subclass's per-dot row (`hooked`): called with the ring slot `i` of a surviving dot and the packed row `live` it was just written to, right after that dot's own `landBit` (`_over` is its). */
   protected packExtra(_i: number, _live: number): void {}
 
   /**
@@ -419,7 +428,9 @@ export class SparkSystem extends DotPoints {
     p[o + 1] = y;
     p[o + 2] = z;
     p[o + 3] = x - this.vx[i]! * STREAK_S;
-    p[o + 4] = Math.max(0.02, y - this.vy[i]! * STREAK_S);
+    const tail = y - this.vy[i]! * STREAK_S;
+    // Only a rising spark's tail hangs under it, where what it flies over may be.
+    p[o + 4] = tail < y ? Math.max(y - _over[0]! + 0.02, tail) : tail;
     p[o + 5] = z - this.vz[i]! * STREAK_S;
     const hot = Math.min(1, this.life[i]! * 4) * 3.2;
     c[o] = hot;
@@ -455,6 +466,7 @@ export class SparkSystem extends DotPoints {
   poof(origin: THREE.Vector3, normal: THREE.Vector3, count: number, heard: number): void {
     this.hear(origin, heard);
     const n = Math.min(this.n, Math.max(0, Math.floor(count)));
+    const low = Math.max(bornFloor(origin, 0.08), origin.y);
     for (let i = 0; i < n; i++) {
       const k = this.claim();
       const ox = (Math.random() - 0.5) * 2;
@@ -462,7 +474,7 @@ export class SparkSystem extends DotPoints {
       const oz = (Math.random() - 0.5) * 2;
       const mag = hypot3(ox, oy, oz) || 1;
       this.pos[k * 3] = origin.x + (Math.random() - 0.5) * 0.22;
-      this.pos[k * 3 + 1] = Math.max(0.08, origin.y) + Math.random() * 0.12;
+      this.pos[k * 3 + 1] = low + Math.random() * 0.12;
       this.pos[k * 3 + 2] = origin.z + (Math.random() - 0.5) * 0.22;
       const speed = 1.4 + Math.random() * 3.2;
       this.vx[k] = (ox / mag) * speed - normal.x * 0.6;
@@ -493,10 +505,11 @@ export class GlassDotSystem extends DotPoints {
 
   burst(origin: THREE.Vector3, inherit: THREE.Vector3, count: number): void {
     const n = Math.min(this.n, Math.floor(count));
+    const low = Math.max(bornFloor(origin, 0.12), origin.y);
     for (let i = 0; i < n; i++) {
       const k = this.claim();
       this.pos[k * 3] = origin.x + (Math.random() - 0.5) * 0.55;
-      this.pos[k * 3 + 1] = Math.max(0.12, origin.y) + (Math.random() - 0.2) * 0.28;
+      this.pos[k * 3 + 1] = low + (Math.random() - 0.2) * 0.28;
       this.pos[k * 3 + 2] = origin.z + (Math.random() - 0.5) * 0.4;
       this.vx[k] = inherit.x * 0.85 + (Math.random() - 0.5) * 5.5;
       this.vy[k] = inherit.y * 0.55 + 1.4 + Math.random() * 3.6;
@@ -513,11 +526,12 @@ export class GlassDotSystem extends DotPoints {
    */
   shatter(origin: THREE.Vector3, q: THREE.Quaternion, half: THREE.Vector3, inherit: THREE.Vector3, count: number): void {
     const n = Math.min(this.n, Math.floor(count));
+    const floor = bornFloor(origin, 0.12);
     for (let i = 0; i < n; i++) {
       const k = this.claim();
       _pv.set((Math.random() * 2 - 1) * half.x, (Math.random() * 2 - 1) * half.y, (Math.random() * 2 - 1) * half.z).applyQuaternion(q);
       this.pos[k * 3] = origin.x + _pv.x;
-      this.pos[k * 3 + 1] = Math.max(0.12, origin.y + _pv.y);
+      this.pos[k * 3 + 1] = Math.max(floor, origin.y + _pv.y);
       this.pos[k * 3 + 2] = origin.z + _pv.z;
       this.vx[k] = inherit.x + _pv.x * 3;
       this.vy[k] = inherit.y + _pv.y * 3 + 1.5;
@@ -593,9 +607,9 @@ export class TireSmokeSystem {
     this.mesh.count = 0;
   }
 
-  /** Tyre smoke: thin, low-rising, short-lived wisps; `tint` colours it (dust on dirt, turf on grass), white when omitted. */
+  /** Tyre smoke: thin, low-rising, short-lived wisps, born at `origin` (over the road the wheel stands on already); `tint` colours it (dust on dirt, turf on grass), white when omitted. */
   emitAt(origin: THREE.Vector3, inherit: THREE.Vector3, count: number, tint?: THREE.Color): void {
-    this.spawn(origin, inherit, count, 0.7, 1.13, 0.3, tint, 0.08, 0.73);
+    this.spawn(origin, inherit, count, 0.7, 1.13, 0.3, tint, -Infinity, 0.73);
   }
 
   plume(origin: THREE.Vector3, inherit: THREE.Vector3, count: number): void {
@@ -623,6 +637,7 @@ export class TireSmokeSystem {
     }
   }
 
+  /** `count` puffs at `origin`, none born lower than `floor` m over the ground there (`bornFloor`); -Infinity: no floor, and no ground is read. */
   private spawn(
     origin: THREE.Vector3,
     inherit: THREE.Vector3,
@@ -635,11 +650,12 @@ export class TireSmokeSystem {
     lifeSpread = 1.1,
   ): void {
     const n = Math.min(this.n, Math.max(0, Math.floor(count)));
+    const low = floor === -Infinity ? origin.y : Math.max(bornFloor(origin, floor), origin.y);
     for (let i = 0; i < n; i++) {
       const k = this.cursor;
       this.cursor = (this.cursor + 1) % this.n;
       this.px[k] = origin.x + (Math.random() - 0.5) * 0.35;
-      this.py[k] = Math.max(floor, origin.y);
+      this.py[k] = low;
       this.pz[k] = origin.z + (Math.random() - 0.5) * 0.35;
       this.vx[k] = inherit.x * 0.04 + (Math.random() - 0.5) * 0.22;
       this.vy[k] = rise + Math.random() * 0.7;
