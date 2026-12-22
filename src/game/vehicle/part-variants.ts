@@ -336,8 +336,8 @@ type LampLoop = LampShape["loops"][number];
 type LampPoint = LampLoop["points"][number];
 type LampTone = LampShape["lens"];
 
-/** Lamp build (m): how far proud of the skin the lens, cells and inlays (strips, rounds) stand, each layer 2.5 mm over the one under it (2 mm and under z-fights at chase range); the bezel lip's width, its default crest over the lens and how deep its foot sinks into the skin; the segments round a round. A bumper lamp's bezel is one slope: from `lap` in over its lens's edge and `crest` above it, out to `foot` over the cover; a crest under the lap hides the lens's edge from a slant too. */
-const LAMP_SHAPE = { lens: 0.003, cell: 0.0055, inlay: 0.008, bezel: 0.008, recess: 0.006, sink: 0.001, lap: 0.004, crest: 0.003, foot: 0.0015, segments: 16 } as const;
+/** Lamp build (m): how far proud of the skin the lens, cells and inlays (strips, rounds) stand, each layer 2.5 mm over the one under it (2 mm and under z-fights at chase range); the bezel lip's width, its default crest over the lens and how deep its foot sinks into the skin; the segments round a round. A bumper lamp's bezel is a wall and a slope: up from `wall` over the lens, `lap` in from its edge, to `crest` over it, then out to `foot` over the cover. Without the wall an eye on a slant looks in under the crest and past the lens's edge to the cover; a foot 2 mm or less off the cover z-fights with it. */
+const LAMP_SHAPE = { lens: 0.003, cell: 0.0055, inlay: 0.008, bezel: 0.008, recess: 0.006, sink: 0.001, lap: 0.004, wall: 0.0005, crest: 0.003, foot: 0.0022, segments: 16 } as const;
 /** Skin turned from a rim's by more than this (cosine) is the panel past a fold. */
 const SAME_PANEL = 0.94;
 /** Skin kept (m) round a lamp's met points for meeting the points between them: a ray there only needs the skin near the lamp. */
@@ -542,7 +542,7 @@ function clearRidges(skin: LampSkin, line: readonly SkinPoint[], points: readonl
   for (const [i, lift] of lifts.entries()) outer(i).p.addScaledVector(outer(i).n, lift);
 }
 
-/** Rows of points along the closed `line`, each `[out, up]` off its line point: out across the line (away from the loop's inside) and met on the skin again, so a bezel's foot hugs a curving corner; then up along the skin normal. Stitched into quads. `foot`: the outer row is kept that far (m) over the skin between its points too (`clearRidges`). */
+/** Rows of points along the closed `line`, each `[out, up]` off its line point: out across the line (away from the loop's inside) and met on the skin again, so a bezel's foot hugs a curving corner; then up along the skin normal. Stitched into quads that face out, a wall (two rows the same way out) into the loop. `foot`: the outer row is kept that far (m) over the skin between its points too (`clearRidges`). */
 function lampRibbon(skin: LampSkin, line: readonly SkinPoint[], rows: readonly (readonly [number, number])[], foot: number | null = null): Patch {
   const n = line.length;
   const sign = loopSign(line);
@@ -563,14 +563,21 @@ function lampRibbon(skin: LampSkin, line: readonly SkinPoint[], rows: readonly (
   }
   const r = rows.length;
   if (foot !== null) clearRidges(skin, line, points, r, foot);
-  const index: number[] = [];
+  const [index, walls]: [number[], number[]] = [[], []];
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n;
     // A lid opens away from the body: nothing is stretched across its shut line.
     if (line[i]!.lid !== line[j]!.lid) continue;
-    for (let k = 0; k < r - 1; k++) index.push(i * r + k, j * r + k, i * r + k + 1, i * r + k + 1, j * r + k, j * r + k + 1);
+    for (let k = 0; k < r - 1; k++) {
+      // A wall stands along the skin's normal, which cannot tell its two faces apart (`facingOut`): the loop's own way round does.
+      const isWall = rows[k]![0] === rows[k + 1]![0];
+      const [a, b] = isWall && sign > 0 ? [j, i] : [i, j];
+      (isWall ? walls : index).push(a * r + k, b * r + k, a * r + k + 1, a * r + k + 1, b * r + k, b * r + k + 1);
+    }
   }
-  return facingOut({ points, index });
+  const patch = facingOut({ points, index });
+  patch.index.push(...walls);
+  return patch;
 }
 
 /** The outline of a disc of radius `r` on the skin at `c`. */
@@ -745,7 +752,7 @@ function buildShape(shape: LampShape, skin: LampSkin, tone: (geo: THREE.BufferGe
     const rimTone = shape.bezel === "chrome" ? "chrome" : "dark";
     for (const [i, l] of loops.entries()) {
       const rim = drapes[i]!.rim(l);
-      if (bumper) pieces.push([lampRibbon(skin, rim, [[-LAMP_SHAPE.lap, LAMP_SHAPE.lens + LAMP_SHAPE.crest + lift], [LAMP_SHAPE.bezel, lift + LAMP_SHAPE.foot]], lift + LAMP_SHAPE.foot), 0, rimTone, LAMP_LAYER.bezel]);
+      if (bumper) pieces.push([lampRibbon(skin, rim, [[-LAMP_SHAPE.lap, LAMP_SHAPE.lens + LAMP_SHAPE.wall + lift], [-LAMP_SHAPE.lap, LAMP_SHAPE.lens + LAMP_SHAPE.crest + lift], [LAMP_SHAPE.bezel, lift + LAMP_SHAPE.foot]], lift + LAMP_SHAPE.foot), 0, rimTone, LAMP_LAYER.bezel]);
       else pieces.push([lampRibbon(skin, rim, lip.slice(0, 2)), 0, rimTone, LAMP_LAYER.bezel], [lampRibbon(skin, rim, lip.slice(1)), 0, rimTone, LAMP_LAYER.foot]);
     }
   }
