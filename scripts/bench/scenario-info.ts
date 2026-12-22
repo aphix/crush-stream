@@ -61,7 +61,7 @@ export const SCENARIO_INFO: Record<string, ScenarioInfo> = {
   },
   "wreck-pile-pushed": {
     about: "the same 8 dead wrecks thrown together 3.0 m apart (2 columns of 4, a 1.4 m overlap): the pair pass pushes them apart in every slice, so every wreck is touched every slice",
-    sizes: "correctness: a wreck that is pushed every slice must stay on the whole path (the arms are bit-identical); the freeze/thaw thrash",
+    sizes: "correctness: a wreck that is pushed every slice must stay on the whole path (the arms agree to rounding); the freeze/thaw thrash",
     lone: true,
     warmS: 2,
     windowS: 4,

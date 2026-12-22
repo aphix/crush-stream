@@ -3,10 +3,12 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { CONTACT_REACH, LONE_MARGIN } from "../../src/game/engine/world-step.ts";
-import { EPICENTER_KNOBS } from "../../src/game/deform/epicenter.ts";
-import { armSequence, DEFAULT_ARMS, main, parseArm, summarize, table } from "./bench.mjs";
+import { EPICENTER, EPICENTER_KNOBS, epicenterValues, loadEpicenter } from "../../src/game/deform/epicenter.ts";
+import { WORK } from "../../src/game/engine/sim-phases.ts";
+import { armSequence, DEFAULT_ARMS, divergence, main, parseArm, summarize, table } from "./bench.mjs";
 import { SCENARIO_INFO } from "./scenario-info.ts";
 import { SCENARIOS } from "./scenarios.ts";
+import { traceRow } from "./sim.ts";
 import { compareSlices } from "./slice-log.ts";
 import { firstMismatch } from "../../src/game/kernel/compare-arrays.test-util.ts";
 
@@ -83,9 +85,34 @@ describe("given the runs of one scenario", () => {
   });
 });
 
+/** Seconds the pushed pile is run, and the sim seconds between two rows of its trace. */
+const PILE_SECONDS = 1.75;
+const PILE_TRACE_S = 1 / 24;
+
+/** The pushed pile staged with epicenter off, then run with it at `on`, every mass of car 2 first moved `nudge` m: its trace, the thaws it made and the farthest (m) a wreck was pushed. */
+async function pushedPile(on: number, nudge: number) {
+  EPICENTER.on = 0;
+  const sim = await SCENARIOS["wreck-pile-pushed"]!.build();
+  EPICENTER.on = on;
+  if (nudge !== 0) sim.cars[2]!.deform.translateMasses(nudge, 0, 0, 0);
+  const from = sim.cars.map((car) => car.group.position.clone());
+  const { work } = sim.world.phases;
+  const thawed = work[WORK.thaws]!;
+  const rows = [traceRow(sim)];
+  for (let k = 0; k < Math.round(PILE_SECONDS / PILE_TRACE_S); k++) {
+    sim.run(PILE_TRACE_S);
+    rows.push(traceRow(sim));
+  }
+  return {
+    trace: { cars: sim.cars.length, masses: sim.cars.map((car) => car.deform.masses.length), rows },
+    thaws: work[WORK.thaws]! - thawed,
+    pushed: Math.max(...sim.cars.map((car, i) => car.group.position.distanceTo(from[i]!))),
+  };
+}
+
 describe("given the scenarios", () => {
   it("when the info and the builders are listed, then every scenario has both, and the convoy rows sit inside the lone reach", () => {
-    const names = "city city-race dam-spine dam-spine-race derby-8-s3 derby-8-s8 fleet-ramps havana-race intact-alone intact-alone-race intact-convoy intact-convoy-mixed intact-convoy-race mall national-mall-race present-asleep present-stopped sideswipe-15-race sideswipe-30-race strip strip-crash wreck-dead-apart wreck-dead-piled wreck-driving-apart wreck-driving-apart-race wreck-pile-pushed wreck-stopped-apart";
+    const names = "city city-race dam-spine dam-spine-race derby-8-s3 derby-8-s8 figure-8-race fleet-ramps havana-race intact-alone intact-alone-race intact-convoy intact-convoy-mixed intact-convoy-race mall national-mall-race present-asleep present-stopped sideswipe-15-race sideswipe-30-race strip strip-crash wreck-dead-apart wreck-dead-piled wreck-driving-apart wreck-driving-apart-race wreck-pile-pushed wreck-stopped-apart";
     expect(Object.keys(SCENARIO_INFO).sort().join(" ")).toBe(names);
     expect(Object.keys(SCENARIOS).sort().join(" ")).toBe(names);
     expect(CONTACT_REACH + LONE_MARGIN, "the reach the convoy rows' text names").toBe(6.3);
@@ -119,19 +146,25 @@ describe("given the scenarios", () => {
     expect(code).toBe(0);
     const text = lines.join("\n");
     expect(text, "asleep in both arms").toMatch(/asleepCarSlices\/s\s+\d{3}\s+\d{3}/);
-    expect(text, "awake in neither").toMatch(/wreckCarSlices\/s\s+0\s+0/);
+    expect(text, "awake in neither: the table leaves out a counter that is 0 in both arms").not.toMatch(/wreckCarSlices\/s/);
   });
 
-  it("when a pile of wrecks is pushed in every slice, then epicenter on and off drift apart no further than 2.5 times what the sim does to a 1 micrometre nudge with every knob off (the pile is chaotic: whole against whole nudged 1 um is centimetres)", async () => {
-    const out = mkdtempSync(path.join(tmpdir(), "bench-"));
-    const lines: string[] = [];
-    const arms = ["--arm", "off:", "--arm", "on:epi.on=1", "--arm", "nudge1um:nudge=1e-6", "--arm", "nudge10um:nudge=1e-5"];
-    const code = await main(["run", "wreck-pile-pushed", ...arms, "--warm", "0.25", "--window", "1.5", "--trace", "0.0416667", "--order", "abba", "--max-load", "1000", "--out", out], (l: string) => lines.push(l));
-    expect(code).toBe(0);
-    const worst = lines.join("\n").match(/worst over the run: body ([0-9.]+) cm/g)!.map((l) => Number(l.replace(/[^0-9.]/g, "").replace(/^0*/, "") || 0));
-    const [on, nudge1, nudge10] = worst as [number, number, number];
-    expect(nudge1, `a 1 um nudge moved a body ${nudge1} cm: the pile is not the chaotic row it was`).toBeGreaterThan(1);
-    expect(on, `epicenter on drifted ${on} cm from whole; a 1 um nudge (${nudge1} cm, 10 um: ${nudge10} cm) allows ${2.5 * nudge1}`).toBeLessThanOrEqual(2.5 * nudge1);
+  it("when a pile of wrecks is pushed in every slice, then epicenter on and off drift apart no further than 2.5 times what the sim does to a 1 micrometre nudge with epicenter off, bodies and masses", async () => {
+    const atLoad = epicenterValues();
+    try {
+      const off = await pushedPile(0, 0);
+      const on = await pushedPile(1, 0);
+      const nudged = await pushedPile(0, 1e-6);
+      expect(off.pushed, "control: metres the pile pushed a wreck").toBeGreaterThan(1);
+      expect(on.thaws, "control: thaws with epicenter on").toBeGreaterThan(0);
+      for (const what of ["body", "hull"] as const) {
+        const worst = (arm: typeof off): number => Math.max(...divergence(off, arm).map((row) => row[what]));
+        expect(worst(nudged), `control: ${what}, metres the nudge moved it`).toBeGreaterThan(0);
+        expect(worst(on), `${what}: metres epicenter on is off whole; the nudge moved it ${worst(nudged)}`).toBeLessThanOrEqual(2.5 * worst(nudged));
+      }
+    } finally {
+      loadEpicenter(atLoad);
+    }
   });
 });
 

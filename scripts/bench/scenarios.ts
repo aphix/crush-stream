@@ -83,7 +83,7 @@ function sideswipe(speed: number): Sim {
 
 /**
  * `n` cars crashed head-on in pairs in the isolated zone, every knob off, until all have crashed and rolled `AFTER_CRASH_S` on: the wrecks, still in the zone. The staging runs with the lone-car cut
- * off (it builds the same wrecks for every arm and every build of the cut: a different lone rule moved which slice a hit lands on by a hair, and a pushed pile amplifies a millimetre); `lone` is the
+ * off (it builds the same wrecks for every arm and every build of the cut: a different lone rule moved which slice a hit lands on by a hair); `lone` is the
  * row's own setting, applied once the wrecks stand.
  */
 function stageWrecks(n: number, cls: (i: number) => VehicleClassId, lone: boolean): Sim {
