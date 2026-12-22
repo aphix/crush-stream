@@ -21,8 +21,8 @@ export interface OnFootDesk {
   takeNotice(): number;
   /** His reset (R) seats him at the wheel of his car again; the car, -1 for none. */
   respawnMine(): number;
-  /** Whether his reset finds a wheel for him: nobody drives car `last`, the one he last drove, or nobody drives his own. */
-  wheelFree(last: number): boolean;
+  /** The car a guest's host will seat him in when he resets, `last` being the one he last drove; -1 for none. */
+  wheelFor(last: number): number;
   /** He is seated at the wheel of his own car, the one he picks; the car he drives, -1 for none. */
   takeOwn(): number;
   /** His trip ended (a reset, a failed climb): the door he swung is let go. */

@@ -197,12 +197,18 @@ export class OpenWorldSeats {
 
   /** Actor `actor`'s reset (R): he sits at the wheel of the car he last drove if it is free, else of his own; the car to put back, -1 for none (he is a passenger, or another player has that wheel). */
   respawned(actor: number): number {
+    const car = this.freeWheel(actor, this.lastDriven[actor]!);
+    if (car >= 0) this.table.sit(actor, car, SEAT_DRIVER);
+    return car;
+  }
+
+  /** The car whose wheel a reset gives actor `actor`: the one he sits at, else `last`, the car he last drove, if nobody drives it, else his own if nobody drives that; -1 for none, and in a passenger's seat. */
+  private freeWheel(actor: number, last: number): number {
     const seated = this.table.carOf(actor);
     if (seated >= 0) return this.table.seatOf(actor) === SEAT_DRIVER ? seated : NO_CAR;
-    const last = this.lastDriven[actor]!;
-    const car = last !== NO_CAR && this.ports.cars()[last] !== undefined && this.table.sit(actor, last, SEAT_DRIVER) ? last : actor;
-    if (car === actor && (this.ports.cars()[car] === undefined || !this.table.sit(actor, car, SEAT_DRIVER))) return NO_CAR;
-    return car;
+    const cars = this.ports.cars();
+    if (cars[last] !== undefined && this.table.driverOf(last) < 0) return last;
+    return cars[actor] !== undefined && this.table.driverOf(actor) < 0 ? actor : NO_CAR;
   }
 
   /** This machine's player's trip ended without its climb (a reset, a climb that could not start): the door he swung is let go. */
@@ -215,9 +221,9 @@ export class OpenWorldSeats {
     return this.ports.guest() ? NO_CAR : this.respawned(this.ports.self());
   }
 
-  /** Whether a reset of this machine's player, on foot, finds him a wheel (`respawned`): that of car `last`, the one he last drove, or of his own is free. Read off the table, so a guest can tell too. */
-  wheelFree(last: number): boolean {
-    return this.table.driverOf(last) < 0 || this.table.driverOf(this.ports.self()) < 0;
+  /** The car a guest's host will seat him in when he resets (`respawned`), read off his copy of the table; `last`: the car he last drove. -1 for none. */
+  wheelFor(last: number): number {
+    return this.freeWheel(this.ports.self(), last);
   }
 
   /** This machine's player picked another car for his own: he sits at its wheel, out of any other seat (left where he sits when another player has that wheel); the car he drives, -1 for none. Host and solo. */

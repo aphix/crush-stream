@@ -206,10 +206,11 @@ export class OnFootDirector {
     const desk = this.host.desk();
     const left = desk?.myCar() ?? -1;
     const driven = (pickedOwn ? desk?.takeOwn() : desk?.respawnMine()) ?? -1;
-    const car = driven >= 0 ? driven : this.host.drivenCar();
-    // Another player has the wheel of every car that is his: there is none to put him in. A guest is seated by his host, so he reads its table first.
-    if (driven < 0 && (this.host.runsCars() || desk?.wheelFree(car) === false)) return;
-    if (driven >= 0) this.host.adopt(driven);
+    // A guest is seated by his host, so he reads off its table which car that will be.
+    const car = this.host.runsCars() ? driven : (desk?.wheelFor(this.host.drivenCar()) ?? -1);
+    // Another player has the wheel of every car that is his: there is none to put him in.
+    if (car < 0) return;
+    this.host.adopt(car);
     const body = this.host.cars()[left >= 0 ? left : car]!;
     const walking = ragdolls.walkerTorso(_torso);
     const from = walking ? _torso : body.group.position;
