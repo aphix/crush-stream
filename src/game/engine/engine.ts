@@ -409,6 +409,7 @@ export class CrashEngine extends EngineGarage {
       adopt: (index) => {
         if (this.race.adoptCar(index)) this.adoptedCar = index;
       },
+      drivenCar: () => this.drivenCar(),
       desk: () => (this.showOpenWorld ? this.desk : null),
       sitDown: (seat) => this.riders.sitDown(this.ownCar(), seat),
       mouseCaptured: () => this.mouseLook.on,

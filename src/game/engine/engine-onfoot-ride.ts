@@ -54,8 +54,10 @@ const _pick: DoorPick = { car: -1, side: DRIVER_SIDE, speed: 0 };
 export class OnFootRide {
   /** The door of the trip in hand, as its x sign. */
   side = DRIVER_SIDE;
-  /** The trip in hand is a passenger's: not the driver's seat. */
+  /** The climb in hand is a passenger's: not the driver's seat. Over once he is out (`gotOut`) or seated. */
   passenger = false;
+  /** He is on foot out of a car he rode in as a passenger: that car is another player's, not the one he left as its driver. */
+  rode = false;
   /** Why the last ask was refused. */
   refusal: OnFootRefusal | null = null;
   private readonly host: RideHost;
@@ -137,10 +139,18 @@ export class OnFootRide {
     return desk !== null && desk.mySeat() > SEAT_DRIVER;
   }
 
+  /** His climb out is over, or the law cut it short: a passenger is one no more, and the car he rode in stays another's. */
+  gotOut(): void {
+    if (!this.passenger) return;
+    this.passenger = false;
+    this.rode = true;
+  }
+
   /** The trip is over or begun anew: nothing waits and the seat is read afresh. */
   reset(): void {
     this.asked = "none";
     this.passenger = false;
+    this.rode = false;
     this.key = NOT_SET;
   }
 

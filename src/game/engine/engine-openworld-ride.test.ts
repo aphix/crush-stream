@@ -4,6 +4,8 @@ import { hypot2 } from "../kernel/physics-core.js";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { RESET_HOLD } from "../hud/reset-hold.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
+import { PAD_BUTTON } from "../vehicle/gamepad.ts";
+import { nearestRoad } from "./engine-headless.test-util.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
 import { doorSpot } from "./onfoot-doors.ts";
 
@@ -26,6 +28,9 @@ const BEHIND_M = 4;
 const NEIGHBOUR_OUT_M = 1.5;
 /** How far (m) up the street from his start his car is put, so that a reset to the start would show. */
 const AWAY_FROM_START_M = 30;
+/** How far (m) up the street his own car is left while he rides elsewhere, and the farthest (m) a reset may put it from a spot on a road: seven steps of 6 m along it. */
+const LEFT_AWAY_M = 150;
+const SEARCH_REACH_M = 42;
 /** The player's own actor, and another player's. */
 const HOST = 0;
 const OTHER = 1;
@@ -140,6 +145,75 @@ describe("given the real engine in the open world, its player on foot with an em
     expect(rig.phase(), "he is in the car").toBe("inCar");
     expect(rig.engine["seat"].mode, "his seat has no wheel").toBe("follow");
     expect(rig.engine["seat"].carIndex, "the car his view is on").toBe(0);
+  });
+
+  /** He rode beside another player in a parked car and got out of it, his own car far up the street; the car he rode in. */
+  function outOfARide(): number {
+    const target = parkedCar();
+    otherDrives(target);
+    rideAlongside(rig.cars()[target]!);
+    rig.press("Enter");
+    rig.run(1);
+    expect(rig.phase(), "control: he is out").toBe("onFoot");
+    expect(rig.engine["seat"].carIndex, "control: his view is on the car he rode in").toBe(target);
+    rig.place(0, home.x + LEFT_AWAY_M, home.z);
+    return target;
+  }
+
+  /** He is at the wheel of his own car, and the view, the keys and the seat table agree; car `ridden` still has its driver and its place. */
+  function expectAtHisOwnWheel(ridden: number, where: THREE.Vector3): void {
+    expect(rig.phase(), "he is in a car").toBe("inCar");
+    expect(rig.engine["ragdolls"].walker.active, "his walker is out").toBe(false);
+    expect(table().carOf(HOST), "the car the table has him in").toBe(0);
+    expect(table().seatOf(HOST), "at its wheel").toBe(0);
+    expect(rig.engine["seat"].carIndex, "the car his view is on").toBe(0);
+    expect(rig.engine["seat"].mode, "he drives").toBe("drive");
+    expect(rig.engine["race"].self, "the car his pedals drive").toBe(0);
+    expect(table().driverOf(ridden), "who drives the car he rode in").toBe(OTHER);
+    expect(rig.cars()[ridden]!.group.position.distanceTo(where), "how far the car he rode in moved (m)").toBe(0);
+  }
+
+  const resets = [
+    { control: "the HUD's Reset", press: () => rig.engine.playerReset() },
+    { control: "R", press: () => rig.press("KeyR") },
+    { control: "D-pad down", press: () => void (rig.engine.touch.tapped |= 1 << PAD_BUTTON.down) },
+  ];
+  for (const { control, press } of resets) {
+    it(`when he has got out of another player's car and uses ${control}, then he is at the wheel of his own car on the road by where he stood, at rest, and the other player's car has not moved`, () => {
+      const target = outOfARide();
+      const where = rig.cars()[target]!.group.position.clone();
+      const stood = rig.torso();
+      const own = rig.cars()[0]!;
+      press();
+      rig.engine["pollInput"](FRAME);
+      rig.engine["pollInput"](FRAME);
+      expectAtHisOwnWheel(target, where);
+      const { x, z } = own.group.position;
+      const reach = nearestRoad(rig.engine, stood.x, stood.z).distance + SEARCH_REACH_M;
+      expect(hypot2(x - stood.x, z - stood.z), "how far his car is from where he stood (m)").toBeLessThanOrEqual(reach);
+      expect(nearestRoad(rig.engine, x, z).distance, "off the road's centre line (m)").toBeLessThan(1);
+      expect(own.velocity.length(), "at rest").toBe(0);
+    });
+  }
+
+  it("when a scene reset ends his walk after a ride, then he is at the wheel of his own car where it stands, his view on it and not on the car he rode in", () => {
+    const target = outOfARide();
+    const where = rig.cars()[target]!.group.position.clone();
+    const own = rig.cars()[0]!.group.position.clone();
+    rig.engine["ragdolls"].stopWalker();
+    rig.engine["onFoot"].reset();
+    expectAtHisOwnWheel(target, where);
+    expect(rig.cars()[0]!.group.position.distanceTo(own), "how far his own car moved (m)").toBe(0);
+  });
+
+  it("when he has got out of another player's car and its driver leaves it too, then the car is still not taken for one he left as its driver", () => {
+    const target = outOfARide();
+    table().leave(OTHER);
+    rig.run(FRAME);
+    expect(rig.phase(), "control: he is on foot").toBe("onFoot");
+    expect(table().driverOf(target), "control: nobody is at its wheel").toBe(-1);
+    expect(rig.away(), "the car he left as its driver").toBe(-1);
+    expect(rig.engine["awayCar"](), "the car held on its brakes for him").toBe(-1);
   });
 
   it("when he walks to the passenger door of an empty parked car and presses Enter, then that door (not the driver's) swings, he ends in the driver's seat and drives", () => {

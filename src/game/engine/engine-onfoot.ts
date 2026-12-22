@@ -53,6 +53,8 @@ interface OnFootHost {
   respawn(): void;
   /** He sits in car `index` now, the one he drives from here: this browser's own car (`RaceDirector.adoptCar`) and the seat's. */
   adopt(index: number): void;
+  /** The car this browser's player drives or last drove (`CrashEngine.drivenCar`): not one he only rode in. */
+  drivenCar(): number;
   /** The seats of the open world, null in every other scene: who sits where, and asking for a seat or to leave one. */
   desk(): OnFootDesk | null;
   /** Player (this browser's actor) `actor` sat down in seat `seat`, beside his door: the figure drawn in the car slides from it to his own. */
@@ -145,10 +147,10 @@ export class OnFootDirector {
     return this.cam.view;
   }
 
-  /** In the open world the reset control (R, D-pad down, Respawn; a tap or a hold) puts him in a fresh car near where he is (`resetIntoCar`), on foot or at the wheel; not in or after a ride in another's car, nor at a guest's wheel (his host does it for him). */
+  /** In the open world the reset control (R, D-pad down, Respawn; a tap or a hold) puts him in a fresh car near where he is (`resetIntoCar`), on foot or at the wheel; not in a passenger's seat, nor at a guest's wheel (his host does it for him). */
   get resetsToCar(): boolean {
     if (!this.host.openWorld()) return false;
-    if (this.flow.phase === "onFoot") return !this.ride.passenger;
+    if (this.flow.phase === "onFoot") return true;
     return this.flow.phase === "inCar" && !this.host.guest() && (this.host.desk()?.mySeat() ?? SEAT_DRIVER) <= SEAT_DRIVER;
   }
 
@@ -204,7 +206,7 @@ export class OnFootDirector {
     const desk = this.host.desk();
     const left = desk?.myCar() ?? -1;
     const driven = (pickedOwn ? desk?.takeOwn() : desk?.respawnMine()) ?? -1;
-    const car = driven >= 0 ? driven : this.flow.car;
+    const car = driven >= 0 ? driven : this.host.drivenCar();
     // Another player has the wheel of every car that is his: there is none to put him in. A guest is seated by his host, so he reads its table first.
     if (driven < 0 && (this.host.runsCars() || desk?.wheelFree(car) === false)) return;
     if (driven >= 0) this.host.adopt(driven);
@@ -238,6 +240,7 @@ export class OnFootDirector {
   arrest(): void {
     if (!this.flow.active) return;
     this.flow.arrest();
+    this.ride.gotOut();
     this.refusal = null;
     if (this.host.ragdolls.walkerTorso(_torso)) this.lead(_torso.x, _torso.z);
   }
@@ -283,9 +286,9 @@ export class OnFootDirector {
     return this.flow.active;
   }
 
-  /** The index of the car he drove and left, which he may get back into, while he is out or climbing in or out; -1 while he is in a seat, and on a passenger's trip (that car is another's). */
+  /** The index of the car he drove and left, which he may get back into, while he is out or climbing in or out; -1 while he is in a seat, and on a passenger's trip and the walk after it (that car is another's). */
   get away(): number {
-    return this.flow.active && !this.ride.passenger ? this.flow.car : -1;
+    return this.flow.active && !this.ride.passenger && !this.ride.rode ? this.flow.car : -1;
   }
 
   /**
@@ -300,12 +303,15 @@ export class OnFootDirector {
       this.backAtWheel();
       return;
     }
-    if (!this.ride.passenger) desk?.respawnMine();
+    const wheel = (this.ride.passenger ? -1 : desk?.respawnMine()) ?? -1;
+    // After a ride the view is still on the car he rode in: it goes with him to the wheel he is given.
+    const rode = this.ride.rode;
     this.flow.reset();
     this.endView();
     this.refusal = null;
     this.reach = false;
     this.ride.reset();
+    if (rode && wheel >= 0) this.ride.take(wheel, SEAT_DRIVER);
   }
 
   /** His climb out was cut short: he stands on foot at the door he was leaving by, his walker started. False where no walker can be started. */
@@ -316,6 +322,7 @@ export class OnFootDirector {
     doorSpot(car, _spot, this.ride.side);
     if (this.host.ragdolls.startWalker(_spot, detAtan2(_forward.x, _forward.z), { cop: false, look: this.host.look() }) < 0) return false;
     this.flow.released();
+    this.ride.gotOut();
     this.refusal = null;
     this.reach = false;
     this.cam.unframe();
@@ -453,6 +460,7 @@ export class OnFootDirector {
     ragdolls.walker.command = 0;
     if (ragdolls.walkerTorso(_torso)) ragdolls.walker.heading = detAtan2(car.group.position.x - _torso.x, car.group.position.z - _torso.z);
     this.ride.passenger = this.ride.seatedAsPassenger();
+    this.ride.rode = false;
     // A car that is not the one he left: the seat and the engine follow him to it now, so the one he left is empty from here.
     if (this.ride.passenger) seat.focus(this.flow.car);
     else {
@@ -518,6 +526,7 @@ export class OnFootDirector {
 
   private finish(step: OnFootStep, car: number): void {
     if (step === "seated") this.seated(car);
+    else if (step === "standing") this.ride.gotOut();
   }
 
   /** In the seat: he leaves the pool and the wheel of car `index`, the one he left, is in his hands. */

@@ -36,11 +36,16 @@ function hear(data: Uint8Array): void {
   rig.engine["net"]["clientReceive"](HOST_ID, data);
 }
 
-/** R tapped, then R held to its end, with no sim step in between (a tap acts on its release). */
-function tapAndHoldReset(): void {
+/** R tapped, with no sim step in between (a tap acts on its release). */
+function tapReset(): void {
   rig.press("KeyR");
   rig.engine["pollInput"](FRAME);
   rig.engine["pollInput"](FRAME);
+}
+
+/** R tapped, then R held to its end. */
+function tapAndHoldReset(): void {
+  tapReset();
   rig.engine["keys"].add("KeyR");
   rig.engine["pollInput"](RESET_HOLD);
   rig.engine["keys"].delete("KeyR");
@@ -126,9 +131,7 @@ describe("given the real engine as a guest in a room of the open world, in car 1
       expect(rig.engine["desk"].table.driverOf(GUEST_CAR), "who drives the car").toBe(OTHER);
       expect(tapped.mock.calls.length + held.mock.calls.length, "resets asked of the host").toBe(0);
       hear(packSeats(tableWith([]), SEATS_NOTICE.none));
-      rig.press("KeyR");
-      rig.engine["pollInput"](FRAME);
-      rig.engine["pollInput"](FRAME);
+      tapReset();
       expect(tapped, "asked once the wheel is free").toHaveBeenCalledTimes(1);
       hear(packSeats(tableWith([[GUEST_CAR, GUEST_CAR, 0]]), SEATS_NOTICE.none));
       rig.run(0.3);
@@ -140,6 +143,55 @@ describe("given the real engine as a guest in a room of the open world, in car 1
       tapped.mockRestore();
       held.mockRestore();
     }
+  });
+});
+
+describe("given the real engine as a guest who rode in another player's car and got out of it", () => {
+  /** He sat beside actor 3 in car 2, asked to get out, and the host let him: he stands on foot. */
+  function gotOutOfTheRide(): void {
+    hear(packSeats(tableWith([[GUEST_CAR, TAKEN_CAR, 1], [OTHER, TAKEN_CAR, 0]]), SEATS_NOTICE.none));
+    rig.run(0.3);
+    rig.press("Enter");
+    hear(packSeats(tableWith([[OTHER, TAKEN_CAR, 0]]), SEATS_NOTICE.none));
+    rig.run(CLIMB_S);
+    expect(rig.phase(), "control: he is out").toBe("onFoot");
+    expect(rig.engine["seat"].carIndex, "control: his view is on the car he rode in").toBe(TAKEN_CAR);
+  }
+
+  it("when he presses R, then he asks the host once and is in drive mode on his own car, and stays so once the host has seated him; the other player keeps his", () => {
+    gotOutOfTheRide();
+    const asked = vi.spyOn(rig.engine["net"], "requestRespawn");
+    try {
+      tapReset();
+      expect(asked, "resets asked of the host").toHaveBeenCalledTimes(1);
+    } finally {
+      asked.mockRestore();
+    }
+    for (const when of ["at once", "once the host has seated him"]) {
+      expect(rig.phase(), `${when}: he is in a car`).toBe("inCar");
+      expect(rig.engine["ragdolls"].walker.active, `${when}: his walker is out`).toBe(false);
+      expect(rig.engine["seat"].carIndex, `${when}: the car his view is on`).toBe(GUEST_CAR);
+      expect(rig.engine["seat"].mode, `${when}: he drives it`).toBe("drive");
+      expect(rig.engine["drivenCar"](), `${when}: the car his pedals drive`).toBe(GUEST_CAR);
+      expect(rig.engine["desk"].table.driverOf(TAKEN_CAR), `${when}: who drives the car he rode in`).toBe(OTHER);
+      hear(packSeats(tableWith([[OTHER, TAKEN_CAR, 0], [GUEST_CAR, GUEST_CAR, 0]]), SEATS_NOTICE.none));
+      rig.run(0.3);
+    }
+  });
+
+  it("when another player has the wheel of his own car and the car he rode in has none at its wheel, then R leaves him on foot and asks nothing", () => {
+    gotOutOfTheRide();
+    hear(packSeats(tableWith([[OTHER, GUEST_CAR, 0]]), SEATS_NOTICE.none));
+    const asked = vi.spyOn(rig.engine["net"], "requestRespawn");
+    try {
+      tapReset();
+      expect(asked, "resets asked of the host").toHaveBeenCalledTimes(0);
+    } finally {
+      asked.mockRestore();
+    }
+    expect(rig.phase(), "he is on foot").toBe("onFoot");
+    expect(rig.walker().state, "on his feet").toBe("stand");
+    expect(rig.engine["seat"].mode, "his seat has no wheel").toBe("follow");
   });
 });
 
