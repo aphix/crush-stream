@@ -45,6 +45,11 @@ const _scrapeRest = new THREE.Vector3();
 const _scrapeNormal = new THREE.Vector3();
 const _scrapeSlide = new THREE.Vector3();
 const _scrapeBand = new THREE.Vector2();
+/** Numbers of a car's ride (`rideMoved`): each wheel's position, the class body's height, pitch and roll. */
+const RIDE = 4 * 3 + 3;
+const _ride = new Float64Array(RIDE);
+/** A wheel or the body's ride (m, rad) this near where a guest's car was last skinned leaves its tyre hold as it is: half the step the hold reads a wheel to. */
+const RIDE_STILL = 5e-4;
 
 /** A wreck rests this long (s) before it sleeps: a toppling pile pauses on the way over, and a monster settling on a bank creeps to its pose for most of a second after it first slows under `REST_SPEED`. */
 export const WRECK_REST_S = 1;
@@ -180,6 +185,9 @@ export class DeformableCar extends CarParts {
   /** The hood's crease line and edges (`creaseStations`), and the hinge value its skin was last written with its ridge at (`skinHood`): a skin written at another is stale. */
   private readonly hoodStations = new Float64Array(CREASE_STRIDE);
   private hoodRidgeAt = 0;
+  /** Netplay client: the ride the skin was last drawn over (`drawNetSkin`), and the frames it has waited to be drawn again. */
+  private readonly drawnRide = new Float64Array(RIDE).fill(NaN);
+  private skinWait = 0;
   private classBody: THREE.Object3D | null = null;
 
   spawn(x: number, z: number, speed: number): void {
@@ -695,7 +703,7 @@ export class DeformableCar extends CarParts {
     if (this.deform.stepCrushSlice(h)) this.fitCage();
   }
 
-  /** Per rendered frame: the mesh follows the solve (skin, lamps, panels, glass, interior); nothing here changes the sim. `skinWritten`: the body's skin was just written, by a guest's net state (`takeNetState`), and the rest follows it. */
+  /** Per rendered frame: the mesh follows the solve (skin, lamps, panels, glass, interior); nothing here changes the sim. `skinWritten`: the body's skin was just written, by a guest (`drawNetSkin`), and the rest follows it. */
   updateSkin(skinWritten = false): void {
     if (this.vaporized || this.falling) return;
     this.followContourStrength();
@@ -832,6 +840,7 @@ export class DeformableCar extends CarParts {
   /** The skins were rewritten outside `updateSkin` (a reset, a net or replay state): the tyre holds start their next hold from them. */
   private skinRewritten(): void {
     this.hoodRidgeAt = 0;
+    this.drawnRide.fill(NaN);
     this.bodyTyres?.rewritten();
     this.hoodTyres?.rewritten();
   }
@@ -984,7 +993,8 @@ export class DeformableCar extends CarParts {
 
   /** The car put in a state read off a car (`readNetState`), its skins written whatever the LoD says: a keyframe's restore, a carried damage. */
   writeNetState(deform: DeformNetState, parts: PartNetState): void {
-    if (this.takeNetState(deform, parts, false)) {
+    this.takeNetState(deform, parts, false);
+    if (this.deform.skinnedThisFrame) {
       this.poseLamps();
       this.skinPanels();
       this.smoothDrawnSkin();
@@ -996,12 +1006,12 @@ export class DeformableCar extends CarParts {
 
   /**
    * Netplay client: take the host's deform and part state with no physics, breakage, launch or FX,
-   * so the skin, hulls, parts, lamps and glass match the host's. Set the pose first. Whether the body's skin was
-   * written: a `deferred` one waits as the host's does, and what follows the skin is the frame's (`netFrame`).
+   * so the hulls, parts, lamps and glass match the host's. Set the pose first. `owe`: the skin waits for its turn
+   * (`drawNetSkin`): written here without its tyre hold, it would drop onto the wheels and rise again.
    */
-  takeNetState(deform: DeformNetState, parts: PartNetState, deferred = this.deform.skinDeferred): boolean {
-    this.deform.writeNetState(deform, this.group, this.body.geometry, this.drawnRest("body"), deferred);
-    if (!this.deform.skinOwed) this.skinRewritten();
+  takeNetState(deform: DeformNetState, parts: PartNetState, owe = true): void {
+    this.deform.writeNetState(deform, this.group, this.body.geometry, this.drawnRest("body"), owe);
+    if (!owe || !this.deform.skinBaked) this.skinRewritten();
     this.restoreWear();
     for (let i = 0; i < this.parts.length; i++) {
       const p = this.parts[i]!;
@@ -1077,17 +1087,45 @@ export class DeformableCar extends CarParts {
       }
     }
 
+    if (owe && this.deform.skinBaked && !this.hoodPart.detached && this.hoodPart.hingeT !== this.hoodRidgeAt) this.deform.skinOwed = true;
     this.scratches.load(parts.scrapes, parts.scrapeCount);
-    return this.deform.skinnedThisFrame;
   }
 
-  /** Netplay client, every frame: wheels spin and ride their hubs as `afterContacts` does on the host, then the skins and parts follow as the host's do (`updateSkin`); the torn parts fly in the client's own world (the wheels' poses come on the wire). `skinWritten`: what `takeNetState` answered this frame. */
-  netFrame(dt: number, skinWritten = false): void {
+  /** Netplay client, every frame: wheels spin and ride their hubs as `afterContacts` does on the host; the torn parts fly in the client's own world (the wheels' poses come on the wire). */
+  netFrame(dt: number): void {
     this.nudgeWheels(dt, false);
     this.ride(dt);
-    this.updateSkin(skinWritten);
     this.flutterParts(dt);
     this.stepLooseParts(dt, this.slot, this.surfaces, false);
+  }
+
+  /** Netplay client, once a frame: the frames this car has waited to be drawn again (`drawNetSkin`), its skin owed or its wheels moved under the hold; 0 when it need not be, or the LoD says not now. */
+  waitForSkin(): number {
+    const due = !this.vaporized && !this.falling && (this.deform.skinOwed || (this.panelsFollow && this.rideMoved(false)));
+    this.skinWait = due ? this.skinWait + 1 : 0;
+    return this.deform.skinDeferred || this.holdDeferred ? 0 : this.skinWait;
+  }
+
+  /** Netplay client: the car's skin drawn as the host draws his (`updateSkin`: skin, hold, smooth, parts). Until its turn it keeps its last one, held as it was. */
+  drawNetSkin(): void {
+    this.skinWait = 0;
+    const owed = this.deform.skinOwed;
+    if (owed) this.deform.flushSent(this.body.geometry);
+    this.updateSkin(owed);
+    this.rideMoved(true);
+  }
+
+  /** Whether the wheels or the body's ride stand off where the skin was last drawn over them (`drawnRide`); `drawn`: it is drawn over them now. */
+  private rideMoved(drawn: boolean): boolean {
+    for (let i = 0; i < 4; i++) this.wheels[i]!.position.toArray(_ride, i * 3);
+    const body = this.classBodyObject();
+    _ride[RIDE - 3] = body === null ? 0 : body.position.y;
+    _ride[RIDE - 2] = body === null ? 0 : body.rotation.x;
+    _ride[RIDE - 1] = body === null ? 0 : body.rotation.z;
+    let moved = false;
+    for (let k = 0; k < RIDE && !moved; k++) moved = !(Math.abs(_ride[k]! - this.drawnRide[k]!) <= RIDE_STILL);
+    if (drawn) this.drawnRide.set(_ride);
+    return moved;
   }
 
   /** The torn parts and popped wheels are not drawn: a car shown with no world for them to fall in (the podium's) is missing them, rather than trailed by them hanging where they came off. `resetVisual` brings them back. */

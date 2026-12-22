@@ -371,7 +371,7 @@ export abstract class NetPlayClient {
     // A playing reel owns the cars; snapshots keep arriving for when it ends.
     // The host's world `INTERP_DELAY` behind this client's estimate of the host clock.
     const rt = this.now() / 1000 - this.offset - INTERP_DELAY;
-    if (!this.game.reelPlaying()) this.drawnGen = drawSnapshots(this.ring, this.ringOrder, this.applied, cars, rt, wallDt, this.game, this.drawnGen);
+    if (!this.game.reelPlaying()) this.drawnGen = drawSnapshots(this.ring, this.ringOrder, this.applied, cars, rt, wallDt, this.game, this.drawnGen, this.game.seat.mode === "global" ? -1 : this.game.seat.carIndex);
     this.ejects.due(rt, this.game);
 
     if (this.car < 0 || this.car >= cars.length || this.hostId === null) return;

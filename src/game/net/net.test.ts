@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { todoRow } from "../kernel/todo-row.test-util.ts";
 import { idleDrive } from "../vehicle/car-drive.ts";
 import { DerbyMatch } from "../match/derby.ts";
@@ -52,15 +52,20 @@ const DENT_WIRE_STEPS = 7;
 
 /** `host`'s snapshot at host time `time` (s) after a trip through the wire, its wreck section on it as `NetPlay.hostFrame` puts it. */
 function sent(host: DeformableCar, time: number): Snapshot {
+  return sentAll(host, 1, time);
+}
+
+/** `sent` with `count` cars, every one of them as `host` stands. */
+function sentAll(host: DeformableCar, count: number, time: number): Snapshot {
   const layout = carLayout(host);
   const out = makeSnapshot();
-  ensureFrames(out, 1, layout);
-  out.count = 1;
+  ensureFrames(out, count, layout);
+  out.count = count;
   out.time = time;
-  const f = out.cars[0]!;
-  readCarPose(host, f);
-  f.wreck = f.marked;
-  if (f.wreck) {
+  for (const f of out.cars) {
+    readCarPose(host, f);
+    f.wreck = f.marked;
+    if (!f.wreck) continue;
     host.deform.readNetState(f.deform);
     host.readPartNetState(f.parts);
   }
@@ -84,9 +89,10 @@ function apply(client: DeformableCar, g: CarFrame): DeformableCar {
   client.group.rotation.set(g.pitch, g.yaw, g.roll, "YXZ");
   client.crashed = g.crashed;
   client.refreshBasis();
-  const skinWritten = client.takeNetState(g.deform, g.parts);
+  client.takeNetState(g.deform, g.parts);
   client.deform.adoptHubPlaces();
-  client.netFrame(1 / FRAME_HZ, skinWritten);
+  client.netFrame(1 / FRAME_HZ);
+  client.drawNetSkin();
   return client;
 }
 
@@ -720,18 +726,52 @@ describe("given a host sedan whose nose hit a wall at 50 km/h, and a client that
     expect(farthest(client, host, held), "the farthest of them on the client (m)").toBeLessThan(0.001);
   });
 
-  it("when no camera sees the client's car as its wreck arrives, then its body is not written or held, and the flush before it is seen draws it held as the host's", () => {
+  it("when no camera sees the client's car as its wreck arrives, then its body is not written or held, and the first frame it is seen in draws it held as the host's", () => {
     const { host, held } = heldWreck();
     const client = makeCar();
     client.deform.skinDeferred = true;
     client.setHoldDeferred(true);
     const drawn = client.body.geometry.getAttribute("position").array;
-    drawSnapshots([sent(host, 5)], [1], [], [client], 5, 1 / FRAME_HZ, NO_GAME, -1);
+    const ring = [sent(host, 5)];
+    const applied: number[] = [];
+    drawSnapshots(ring, [1], applied, [client], 5, 1 / FRAME_HZ, NO_GAME, -1);
     expect(client.crashed, "the wreck has arrived").toBe(true);
     expect(firstMismatch(drawn, client.deform.restSkin), "the unseen body, still as it stood").toBeUndefined();
+    client.deform.skinDeferred = false;
     client.setHoldDeferred(false);
-    client.flushDeferredSkin();
+    drawSnapshots(ring, [1], applied, [client], 5, 1 / FRAME_HZ, NO_GAME, -1);
     assertSameNumbers(simSkin(client), simSkin(host), "skin vertices within 2 mm", 0.002);
     expect(farthest(client, host, held), "the farthest held vertex on the client (m)").toBeLessThan(0.002);
+  });
+
+  it("when ten such wrecks land in one frame, then at most four are drawn anew a frame, the followed one first, and all within three; one that waits keeps its last skin, hold and all; and the same state sent again draws none", () => {
+    const { host } = heldWreck();
+    const harder = makeCar();
+    runWall(60, 1, "front", { car: harder, after: 4 });
+    const clients = Array.from({ length: 10 }, () => makeCar());
+    const FOLLOWED = 7;
+    const applied: number[] = [];
+    let order = 0;
+    const turns = clients.map((car) => vi.spyOn(car, "drawNetSkin"));
+    const land = (car: DeformableCar): Snapshot => sentAll(car, clients.length, 5 + ++order);
+    /** Draws one frame of `snapshot`; the cars whose skin it wrote, in list order. */
+    const frame = (snapshot: Snapshot): number[] => {
+      for (const turn of turns) turn.mockClear();
+      const before = clients.map((car) => ({ writes: car.unheldSerial(0), drawn: Float32Array.from(car.body.geometry.getAttribute("position").array) }));
+      drawSnapshots([snapshot], [order], applied, clients, snapshot.time, 1 / FRAME_HZ, NO_GAME, -1, FOLLOWED);
+      const drawn = clients.map((_car, i) => turns[i]!.mock.calls.length > 0);
+      expect(drawn.filter(Boolean).length, "cars drawn anew in one frame").toBeLessThanOrEqual(4);
+      for (const [i, car] of clients.entries()) if (!drawn[i]) expect(firstMismatch(car.body.geometry.getAttribute("position").array, before[i]!.drawn), `car ${i}, waiting, keeps the skin it showed`).toBeUndefined();
+      return clients.flatMap((car, i) => (car.unheldSerial(0) > before[i]!.writes ? [i] : []));
+    };
+    for (const car of [host, harder]) {
+      const landing = land(car);
+      const skinned = [frame(landing), frame(landing), frame(landing)];
+      expect(skinned[0], "cars skinned in the first frame").toHaveLength(4);
+      expect(skinned[0]!.includes(FOLLOWED), "the followed car among them").toBe(true);
+      expect(new Set(skinned.flat()).size, "cars skinned within three frames").toBe(clients.length);
+      for (let f = 0; f < 2 * FRAME_HZ; f++) drawSnapshots([landing], [order], applied, clients, landing.time, 1 / FRAME_HZ, NO_GAME, -1, FOLLOWED);
+    }
+    expect(frame(land(harder)), "cars skinned for a state they show already").toHaveLength(0);
   });
 });

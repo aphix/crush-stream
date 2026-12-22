@@ -1424,7 +1424,7 @@ export class CrashEngine extends EngineGarage {
       this.stepEdge();
       lapPart(PART.rest);
       this.scheduleSkins(cars);
-      // A client skins its cars as it draws the host's snapshots (`netFrame`, on the LoD set above); the reel's replay (a client's too) skins its own cars, the hidden ones wait.
+      // A client skins its cars as it draws the host's snapshots (`drawNetSkin`, a few a frame, on the LoD set above); the reel's replay (a client's too) skins its own cars, the hidden ones wait.
       if (reelDt !== null || !this.net.client) {
         for (let i = 0; i < cars.length; i++) {
           const car = cars[i]!;
@@ -1642,9 +1642,11 @@ export class CrashEngine extends EngineGarage {
     this.aimCover(false);
     const cars = this.live();
     let followed: DeformableCar | null | undefined;
+    // A guest's owed skins take their turns as it draws the host's snapshots (`drawSnapshots`): flushed here, a pile-up's would all land in one frame.
+    const turns = this.net.client && !this.highlights.playing;
     for (let i = 0; i < cars.length; i++) {
       const car = cars[i]!;
-      const owed = car.deform.skinOwed;
+      const owed = car.deform.skinOwed && !turns;
       if (!owed && !car.holdOwed && !car.partsOwed) continue;
       if (followed === undefined) followed = this.followedCar();
       const stride = car === followed ? 1 : this.skinStride(car);
