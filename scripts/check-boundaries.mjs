@@ -97,6 +97,7 @@ const HOT = {
   "src/game/engine/skin-hold.ts": ["holdHidden", "holdDrift", "holdWaits"],
   "src/game/engine/engine-hand-gun.ts": ["model", "pose", "layOn", "layOnRow", "keepLay", "place", "toward"],
   "src/game/engine/ray-nearest.ts": ["find", "visit", "mesh", "triangles", "offer"],
+  "src/game/engine/tether-sight.ts": ["gather", "carOf"],
   "src/game/present/ragdoll-mesh.ts": ["nearestHit", "crosses", "skinSlot", "posedFrom", "reached", "eyes"],
   "src/game/engine/engine-core.ts": ["puffEngine", "fleetClosing", "contactEta"],
   "src/game/engine/engine-scenes.ts": ["stepDerby", "stackLookY"],

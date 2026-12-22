@@ -52,6 +52,13 @@ export class Aim {
 }
 
 const _point = new THREE.Vector3();
+const nearestFirst = (a: THREE.Intersection, b: THREE.Intersection): number => a.distance - b.distance;
+
+/** The car index of `object` when it is a car's own group, else `WORLD`. */
+function carOf(object: THREE.Object3D, cars: readonly DeformableCar[]): number {
+  const index: unknown = object.userData.carIndex;
+  return typeof index === "number" && cars[index]?.group === object ? index : WORLD;
+}
 
 /** Whether `object` is drawn in a building facade's material. */
 function isFacade(object: THREE.Object3D): boolean {
@@ -86,14 +93,16 @@ export class SightCaster {
     this.raycaster.camera = this.host.camera;
     this.raycaster.near = NEAR_CLIP_M;
     this.raycaster.far = SIGHT_M;
-    const movers = this.host.movers();
+    const hits: THREE.Intersection[] = [];
+    this.gather(this.host.scene, this.host.movers(), cars, hits);
+    hits.sort(nearestFirst);
     let found = false;
     // The person test's own wall: the first surface it cannot see through (a facade with a built room behind it, its glass and its shell's openings aside).
     let opaque = Infinity;
     let facadeAt = -1;
     let roomBehind = false;
-    for (const hit of this.raycaster.intersectObject(this.host.scene, true)) {
-      const mark = this.markOf(hit, movers, cars);
+    for (const hit of hits) {
+      const mark = this.markOf(hit, cars);
       if (mark === undefined || (this.skipCar >= 0 && mark.car === this.skipCar)) continue;
       if (!found) {
         found = true;
@@ -128,18 +137,23 @@ export class SightCaster {
     return found;
   }
 
-  /** What `hit` is a surface of: a car, a thing of the dummies' world, or the static world; undefined where the sight line passes through (not drawn, not a mesh, a mover, a dummy not out or the tether's own art). */
-  private markOf(hit: THREE.Intersection, movers: readonly THREE.Object3D[], cars: readonly DeformableCar[]): Mark | undefined {
+  /** Every hit of the sight line on the meshes under `object`, unsorted, into `hits`. What it passes whole (what is not drawn, a mover, the tether's own art) is left out here, its triangles never tested. */
+  private gather(object: THREE.Object3D, movers: readonly THREE.Object3D[], cars: readonly DeformableCar[], hits: THREE.Intersection[]): void {
+    if (object === this.ignored || movers.includes(object)) return;
+    if (!object.visible && !(this.remote && carOf(object, cars) !== WORLD)) return;
+    if (object instanceof THREE.Mesh && object.layers.test(this.raycaster.layers)) object.raycast(this.raycaster, hits);
+    const children = object.children;
+    for (let at = 0; at < children.length; at++) this.gather(children[at]!, movers, cars, hits);
+  }
+
+  /** What `hit` is a surface of: a car, a thing of the dummies' world, or the static world; undefined where the sight line passes through (not a mesh, a figure found by her chest, a dummy not out). */
+  private markOf(hit: THREE.Intersection, cars: readonly DeformableCar[]): Mark | undefined {
     const object = hit.object;
     if (!(object instanceof THREE.Mesh)) return undefined;
-    let car = WORLD;
     for (let o: THREE.Object3D | null = object; o; o = o.parent) {
-      const index: unknown = o.userData.carIndex;
-      const isCar = typeof index === "number" && cars[index]?.group === o;
-      if ((!o.visible && !(this.remote && isCar)) || o === this.ignored || movers.includes(o)) return undefined;
-      if (isCar) car = index;
+      const car = carOf(o, cars);
+      if (car !== WORLD) return { car, thing: 0 };
     }
-    if (car !== WORLD) return { car, thing: 0 };
     // A far figure of the crowd is no surface of the world: the sight line passes her, and the person test hooks her by her chest (a hit on her front had hooked the air where she stood). A cat or a dog is not hooked at all: the sight line passes them too.
     if (object.name === CIVILIAN_FIGURES_NAME || object.name === ANIMAL_MESH_NAMES.cat || object.name === ANIMAL_MESH_NAMES.dog) return undefined;
     // Only the pool's mesh is drawn by slot: a crowd, guard or seated driver drawn on another `DummyMesh` is no dummy of that world, and the sight line passes her.
