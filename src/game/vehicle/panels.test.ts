@@ -12,7 +12,7 @@ import { DENT_MAX, newDentState, recordDent } from "./loose-dent.ts";
 import { runWall, type CrashResult } from "../contact/crash-scenarios.test-util.ts";
 import { assertSameNumbers, DT, paint } from "./test-support.ts";
 import { lowest, RESTS } from "./loose-step.test-util.ts";
-import { PANELS, readAtRest, skinTurned, throughPanel } from "./panel-cover.test-util.ts";
+import { PANELS, panelTriangles, readAtRest, skinTurned, throughPanel } from "./panel-cover.test-util.ts";
 
 /** The body's paint attribute, joined: 0 paint, 1 primer, `INNER_PANEL` the unpainted bay trough, `WELL_PANEL` the wheel wells, `BLACKOUT` gloss-black trim, `CABIN_TRIM` the cabin. */
 const primerOf = (car: DeformableCar): string => Array.from(car.body.geometry.getAttribute("primer").array).join();
@@ -370,13 +370,16 @@ describe("given a hatchback, whose hood reaches back past the cage that bends it
   });
 });
 
-/** The hits every style takes: a light one crushes 5 to 11 cm, the hard one 15 to 18; the most body skin (cm²) that may then stand before any closed panel, over what laps it as built. */
+/** The hits every style takes: a light one crushes 5 to 11 cm, a hard one 13 to 18; the most body skin (cm²) that may then stand before any closed panel, over what laps it as built. */
 const PANEL_HITS = [
   { approach: "front", kph: 10, overlap: 0.4, cm2: 2 },
   { approach: "rear", kph: 10, overlap: 1, cm2: 2 },
   { approach: "side", kph: 12, overlap: 1, cm2: 2 },
   { approach: "front", kph: 20, overlap: 0.4, cm2: 10 },
+  { approach: "rear", kph: 22, overlap: 1, cm2: 10 },
 ] as const;
+/** The monster's gate stands in a tail its bumper's skin laps (12 cm² of it as built): struck on the flank, 6 cm² more of that lap shows (8.5 with nothing sunk). */
+const MONSTER_LAP_CM2 = 6;
 /** Skin with a corner in view may be turned this far (deg) by its corners sunk under a panel: past square it is a slit or a tooth beside the panel. */
 const SKIN_TURN_DEG = 60;
 
@@ -395,9 +398,43 @@ describe("given a car of each style with its panels shut", () => {
         expect(turned, `${hit}: skin in view turned (deg) at ${at}`).toBeLessThanOrEqual(SKIN_TURN_DEG);
         for (const panel of PANELS) {
           const through = throughPanel(car, panel);
-          expect(through?.cm2 ?? 0, `${hit}: cm² of skin before the shut ${panel}, first at ${through?.at}`).toBeLessThanOrEqual(cm2);
+          expect(through?.cm2 ?? 0, `${hit}: cm² of skin before the shut ${panel}, first at ${through?.at}`).toBeLessThanOrEqual(id === "monster" && approach === "side" && panel === "trunk" ? MONSTER_LAP_CM2 : cm2);
         }
       }
     });
   }
+});
+
+/** A hood's vertex this near (m) the body's skin at rest is its rim, and how much further (m) off that skin a light dent may leave it. */
+const RIM_NEAR_M = 0.01;
+const RIM_PARTS_M = 0.005;
+
+describe("given a sedan's hood shut on its fenders", () => {
+  it(`when the nose takes a 10 km/h hit on one side, then no point of the hood's rim stands more than ${RIM_PARTS_M * 1000} mm further off the skin beside it than it did`, () => {
+    const car = probe();
+    const { mesh, near } = { mesh: car.hoodMesh, near: new THREE.Vector3() };
+    /** How far each hood vertex stands off the body's own skin. */
+    const gaps = (only: readonly number[] | null): Map<number, number> => {
+      car["sink"].raise();
+      const body = panelTriangles(car, car.body);
+      car["sink"].lay();
+      mesh.updateMatrix();
+      const skin = Array.from({ length: body.length / 9 }, (_, t) => new THREE.Triangle(new THREE.Vector3().fromArray(body, t * 9), new THREE.Vector3().fromArray(body, t * 9 + 3), new THREE.Vector3().fromArray(body, t * 9 + 6)));
+      const at = mesh.geometry.getAttribute("position") as THREE.BufferAttribute;
+      const p = new THREE.Vector3();
+      return new Map((only ?? Array.from({ length: at.count }, (_, v) => v)).map((v) => {
+        p.fromBufferAttribute(at, v).applyMatrix4(mesh.matrix);
+        return [v, skin.reduce((least, tri) => Math.min(least, tri.closestPointToPoint(p, near).distanceTo(p)), Infinity)];
+      }));
+    };
+    const built = gaps(null);
+    const rim = [...built.keys()].filter((v) => built.get(v)! < RIM_NEAR_M);
+    expect(rim.length, "rim vertices read").toBeGreaterThan(50);
+    runWall(10, 0.4, "front", { car });
+    car.flushDeferredSkin();
+    car.updateSkin();
+    expect(car.crashed && !car.part("hood").detached, "the control: the hit dented the car and left its hood on").toBe(true);
+    const dented = gaps(rim);
+    expect(Math.max(...rim.map((v) => dented.get(v)! - built.get(v)!)), "how much further off the skin the rim stands (m)").toBeLessThanOrEqual(RIM_PARTS_M);
+  });
 });

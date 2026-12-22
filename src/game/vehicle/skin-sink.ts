@@ -4,7 +4,7 @@ import type { PanelTies, RimRide, SinkRows } from "./panel-ties.ts";
 
 /** A lid or door swung further than this (rad) stands open: the skin under it is seen. */
 const STANDS_OPEN = 0.05;
-/** The furthest (m) a vertex is sunk. What would have to go further is not under its panel any more: it stays where it is. */
+/** The furthest (m) a vertex is sunk. A point that stands further before its panel's face is not under it any more: it sinks nothing. */
 const DEEPEST_M = 0.04;
 /** A panel's face turned from a vertex's way in past this (cosine) has folded over and says nothing of what is under it. */
 const FOLDED_COS = 0.5;
@@ -190,15 +190,14 @@ export class SkinSink {
       const long = Math.sqrt(nx * nx + ny * ny + nz * nz);
       const under = (ax - e[0]! * x - e[4]! * y - e[8]! * z - e[12]!) * nx + (ay - e[1]! * x - e[5]! * y - e[9]! * z - e[13]!) * ny + (az - e[2]! * x - e[6]! * y - e[10]! * z - e[14]!) * nz;
       // Short of its gap by this much, times the face's length of normal.
-      const short = (gap[h]! * long - under) * share[h]!;
-      if (short <= 0) continue;
+      const short = gap[h]! * long - under;
+      if (short <= 0 || short > DEEPEST_M * long) continue;
       for (let q = r; q < r + 3; q++) {
         const place = corners[q]!;
         if (place < 0) continue;
         const along = nx * ways[place * 3]! + ny * ways[place * 3 + 1]! + nz * ways[place * 3 + 2]!;
         if (along < FOLDED_COS * long) continue;
-        const by = short / along;
-        if (by <= DEEPEST_M && by > deep[place]!) deep[place] = by;
+        deep[place] = Math.max(deep[place]!, Math.min(DEEPEST_M, (short * share[h]!) / along));
       }
     }
   }

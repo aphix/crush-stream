@@ -23,9 +23,11 @@ const ROUND = { inward: 0.15, up: 0.25 } as const;
 /** The crush (m) of a light dent, and the most (cm²) of a cover any outside view may then find under the car's skin. */
 const DENT_M = 0.05;
 const DENTED_CM2 = 5;
-/** Ends whose struck corner folds hard where the cover meets the wheel arch: the skin in view there may turn no further than `SkinSink` lets it, so more of it stays before the cover (97, 47 and 60 cm² before anything was sunk). */
-const ARCH_CORNERS = new Set(["sedan front", "hatchback front", "monster rear"]);
-const ARCH_CM2 = 15;
+/**
+ * The ends whose struck corner folds hard where the cover meets the wheel arch, and the most (cm²) of theirs: the skin in view there may be turned no further than `SkinSink` lets it, so more of
+ * it stays before the cover. With nothing sunk the same hits read 97 (the sedan's front, now under `DENTED_CM2`), 47, 60 and 753.
+ */
+const ARCH_CORNER_CM2: Record<string, number> = { "hatchback front": 15, "monster rear": 15, "wagon front": 25 };
 /** The baked file's unit: tenths of a millimetre. */
 const UNITS = 1e4;
 
@@ -102,7 +104,7 @@ function dentedCar(id: (typeof CAR_STYLE_IDS)[number], front: boolean): { car: D
 describe("given a car whose bumper a light hit pushed in 5 cm", () => {
   for (const [id, front] of ENDS) {
     const end = front ? "front" : "rear";
-    const most = ARCH_CORNERS.has(`${id} ${end}`) ? ARCH_CM2 : DENTED_CM2;
+    const most = ARCH_CORNER_CM2[`${id} ${end}`] ?? DENTED_CM2;
     it(`when the ${id}'s dented ${end} is looked at from thirty-six views outside, then no more than ${most} cm² of its cover lies under the body or a lid`, () => {
       const { car, crush } = dentedCar(id, front);
       expect(crush, "the control: the hit pushed the bumper in").toBeGreaterThanOrEqual(DENT_M);

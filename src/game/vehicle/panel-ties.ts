@@ -10,10 +10,17 @@ const HUGS_COS = 0.3;
 const LEVEL_M = 0.001;
 /** Over a dent a hidden point stands this far (m) under its panel's face, or as near as it rested. */
 const UNDER_M = 0.003;
-/** A skin vertex is hidden when its panel also covers the skin this far (m) round it: nearer the panel's edge than that, it shows. */
+/** A skin vertex is hidden when its panel also covers the skin this far (m) from it every way: nearer the panel's edge than that, it shows. */
 const EDGE_M = 0.006;
 /** Skin with a corner in view is held under the panel's edge at points this far apart (m) at most: two surfaces cross where an edge of one passes through the other. */
 const HELD_EVERY_M = 0.06;
+/** Where a panel's face is asked for skin behind it, by its weights of the face's second and third corners: its middle, and two thirds of the way from there to each corner. */
+const READ_AT = [[1 / 3, 1 / 3], [1 / 9, 1 / 9], [7 / 9, 1 / 9], [1 / 9, 7 / 9]] as const;
+/**
+ * A boot lid's or gate's faces are asked at points this far apart (m) at most: its end is cut into slivers that only just reach over the skin, and unread the monster's gate let 104 cm² of
+ * tail through. Read so, a hood's turned-in edge counts as its outside too, and the skin beside it is sunk the wrong way (the wagon's let 76 cm² through).
+ */
+const READ_EVERY_M = 0.03;
 /** A held point whose hidden corners carry less than this share of it is not sunk by them: they would go far to move it little. */
 const CARRIED_MIN = 0.25;
 /** A skin triangle under this (m²) at rest is no face anyone sees turn. */
@@ -26,12 +33,13 @@ const CAGE_FROM_M = 0.3;
 /** A gate's frame and spoiler dent with its glass (`userData.surround`): the panel under them keeps to the cage this near (m) to them. */
 const FRAME_FADE_M = 0.15;
 
-/** A panel as it is built: its mesh, its rest positions in the mesh's own frame, the car-frame place of that frame, and whether its rim rides the skin (a panel skinned as the body is needs none). */
+/** A panel as it is built: its mesh, its rest positions in the mesh's own frame, the car-frame place of that frame, whether its rim rides the skin (a panel skinned as the body is needs none), and whether its end is cut into slivers (`READ_EVERY_M`). */
 interface PanelBuild {
   geometry: THREE.BufferGeometry;
   rest: Float32Array;
   origin: THREE.Vector3;
   rides: boolean;
+  slivers: boolean;
 }
 
 /**
@@ -164,23 +172,31 @@ class Faces {
       const face = near[k]!;
       if (only !== null && only[face] === 0) continue;
       const f = face * FACE;
-      const [nx, ny, nz] = [at[f + NORMAL]!, at[f + NORMAL + 1]!, at[f + NORMAL + 2]!];
-      const px = x - at[f]!;
-      const py = y - at[f + 1]!;
-      const pz = z - at[f + 2]!;
-      const d = side * (nx * px + ny * py + nz * pz);
-      if (d < -LEVEL_M || d >= this.off || (way !== null && nx * way[from]! + ny * way[from + 1]! + nz * way[from + 2]! < HUGS_COS)) continue;
-      const b = px * at[f + SIDE_B]! + py * at[f + SIDE_B + 1]! + pz * at[f + SIDE_B + 2]!;
-      const c = px * at[f + SIDE_C]! + py * at[f + SIDE_C + 1]! + pz * at[f + SIDE_C + 2]!;
-      const v = (at[f + CC]! * b - at[f + BC]! * c) * at[f + OVER_DET]!;
-      const w = (at[f + BB]! * c - at[f + BC]! * b) * at[f + OVER_DET]!;
-      if (v < 0 || w < 0 || v + w > 1) continue;
-      this.off = d;
-      this.v = v;
-      this.w = w;
-      best = face;
+      if (way !== null && at[f + NORMAL]! * way[from]! + at[f + NORMAL + 1]! * way[from + 1]! + at[f + NORMAL + 2]! * way[from + 2]! < HUGS_COS) continue;
+      const d = this.behind(face, x, y, z, side);
+      if (d < this.off) {
+        this.off = d;
+        best = face;
+      }
     }
+    if (best >= 0) this.behind(best, x, y, z, side);
     return best;
+  }
+
+  /** How far (m) behind (`side` -1) or before (1) `face` (x, y, z) lies, and into `v` and `w` its weights there; Infinity outside the face's outline or on its other side by more than `LEVEL_M`. */
+  behind(face: number, x: number, y: number, z: number, side: 1 | -1): number {
+    const { at } = this;
+    const f = face * FACE;
+    const px = x - at[f]!;
+    const py = y - at[f + 1]!;
+    const pz = z - at[f + 2]!;
+    const d = side * (at[f + NORMAL]! * px + at[f + NORMAL + 1]! * py + at[f + NORMAL + 2]! * pz);
+    if (d < -LEVEL_M) return Infinity;
+    const b = px * at[f + SIDE_B]! + py * at[f + SIDE_B + 1]! + pz * at[f + SIDE_B + 2]!;
+    const c = px * at[f + SIDE_C]! + py * at[f + SIDE_C + 1]! + pz * at[f + SIDE_C + 2]!;
+    this.v = (at[f + CC]! * b - at[f + BC]! * c) * at[f + OVER_DET]!;
+    this.w = (at[f + BB]! * c - at[f + BC]! * b) * at[f + OVER_DET]!;
+    return this.v < 0 || this.w < 0 || this.v + this.w > 1 ? Infinity : d;
   }
 
   /** Runs along the edges of the faces `only` marks (null: all), at points at most `HELD_EVERY_M` apart, each once: `visit` is told the point, its face, which of that face's edges it is on and its share of the way along it, and answers whether it is done with. */
@@ -206,16 +222,29 @@ class Faces {
   }
 }
 
-/** Whether the faces of `panel` that `shown` marks cover the skin all round (x, y, z), `EDGE_M` off it along `face` over it. */
-function coveredRound(panel: Faces, shown: Uint8Array, face: number, x: number, y: number, z: number): boolean {
-  const f = face * FACE;
-  const { at } = panel;
-  const long = EDGE_M / Math.sqrt(at[f + BB]!);
-  const [ux, uy, uz] = [at[f + SIDE_B]! * long, at[f + SIDE_B + 1]! * long, at[f + SIDE_B + 2]! * long];
-  const [nx, ny, nz] = [at[f + NORMAL]!, at[f + NORMAL + 1]!, at[f + NORMAL + 2]!];
-  const [vx, vy, vz] = [ny * uz - nz * uy, nz * ux - nx * uz, nx * uy - ny * ux];
-  const covers = (px: number, py: number, pz: number): boolean => panel.nearest(px, py, pz, -1, null, 0, shown) >= 0;
-  return covers(x + ux, y + uy, z + uz) && covers(x - ux, y - uy, z - uz) && covers(x + vx, y + vy, z + vz) && covers(x - vx, y - vy, z - vz);
+/** Whether the faces of `panel` that `shown` marks also cover the skin `EDGE_M` along both sides of its triangle `c` lies in, from that corner (x, y, z) of it: along the skin, for a panel folded over the skin's own edge covers it on both sides of the fold and has nothing straight above it. */
+function coversSides(panel: Faces, shown: Uint8Array, beside: Faces, c: number, x: number, y: number, z: number): boolean {
+  const f = Math.floor(c / 3) * FACE;
+  const cornerAt = (k: number, a: number): number => beside.at[f + a]! + (k === 0 ? 0 : beside.at[f + k * 3 + a]!);
+  for (let turn = 1; turn < 3; turn++) {
+    const k = (c + turn) % 3;
+    const [dx, dy, dz] = [cornerAt(k, 0) - x, cornerAt(k, 1) - y, cornerAt(k, 2) - z];
+    const on = Math.min(1, EDGE_M / Math.sqrt(dx * dx + dy * dy + dz * dz));
+    if (panel.nearest(x + dx * on, y + dy * on, z + dz * on, -1, null, 0, shown) < 0) return false;
+  }
+  return true;
+}
+
+/** Into `way` the way out of `panel` at (x, y, z), `depth` (m) behind the nearest face it lies under: that face's normal, or midway where another stands as near (a fold). */
+function wayOut(panel: Faces, shown: Uint8Array, x: number, y: number, z: number, depth: number, way: THREE.Vector3): THREE.Vector3 {
+  way.set(0, 0, 0);
+  for (const face of panel.near(x, y, z) ?? []) {
+    if (shown[face] === 0 || Math.abs(panel.behind(face, x, y, z, -1) - depth) > LEVEL_M) continue;
+    way.x += panel.at[face * FACE + NORMAL]!;
+    way.y += panel.at[face * FACE + NORMAL + 1]!;
+    way.z += panel.at[face * FACE + NORMAL + 2]!;
+  }
+  return way.normalize();
 }
 
 /** The rows of a panel under construction: the skin's places it hides, by their offsets, and the points held. */
@@ -261,25 +290,21 @@ class RowBuild {
   }
 }
 
-/** Which of `panel`'s faces are its outside: skin turned their way lies behind them, at their middle or toward a corner. A skirt or an inner pan has none. */
-function outsideOf(panel: Faces, beside: Faces): Uint8Array {
-  const shown = new Uint8Array(panel.count);
-  for (let face = 0; face < panel.count; face++) {
+/** Which of `panel`'s faces are its outside: skin turned their way lies behind them at a point read. A skirt or an inner pan has none. `slivers`: read every `READ_EVERY_M`, not at `READ_AT`. */
+function outsideOf(panel: Faces, beside: Faces, slivers: boolean): Uint8Array {
+  const { at } = panel;
+  return Uint8Array.from({ length: panel.count }, (_, face) => {
     const f = face * FACE;
-    for (let k = 0; k < 4 && shown[face] === 0; k++) {
-      // Its middle, then two thirds of the way from there to each corner.
-      const v = k === 0 ? 1 / 3 : k === 2 ? 7 / 9 : 1 / 9;
-      const w = k === 0 ? 1 / 3 : k === 3 ? 7 / 9 : 1 / 9;
-      const at = (c: number): number => panel.at[f + c]! + panel.at[f + SIDE_B + c]! * v + panel.at[f + SIDE_C + c]! * w;
-      if (beside.nearest(at(0), at(1), at(2), 1, panel.at, f + NORMAL, null) >= 0) shown[face] = 1;
-    }
-  }
-  return shown;
+    const steps = Math.ceil(Math.sqrt(Math.max(at[f + BB]!, at[f + CC]!)) / READ_EVERY_M);
+    const reads = slivers ? Array.from({ length: steps * steps }, (_v, k) => [((k % steps) + 1 / 3) / steps, (Math.floor(k / steps) + 1 / 3) / steps] as const) : READ_AT;
+    const on = (a: number, v: number, w: number): number => at[f + a]! + at[f + SIDE_B + a]! * v + at[f + SIDE_C + a]! * w;
+    return reads.some(([v, w]) => v + w <= 1 && beside.nearest(on(0, v, w), on(1, v, w), on(2, v, w), 1, at, f + NORMAL, null) >= 0) ? 1 : 0;
+  });
 }
 
 /** One panel's rows over the body's faces `beside` it. */
-function rowsOf(panel: Faces, beside: Faces): SinkRows {
-  const shown = outsideOf(panel, beside);
+function rowsOf(panel: Faces, beside: Faces, slivers: boolean): SinkRows {
+  const shown = outsideOf(panel, beside, slivers);
   const edges: { verts: readonly [number, number, number]; share: number; face: number; depth: number }[] = [];
   beside.along(null, (x, y, z, face, edge, share) => {
     const over = panel.nearest(x, y, z, -1, beside.at, face * FACE + NORMAL, shown);
@@ -289,17 +314,23 @@ function rowsOf(panel: Faces, beside: Faces): SinkRows {
     return true;
   });
   const rows = new RowBuild();
-  for (let c = 0; c < beside.corners.length; c++) {
-    const at = beside.corners[c]!;
-    if (rows.hidden.has(at)) continue;
-    const f = Math.floor(c / 3) * FACE;
-    const k = c % 3;
+  /** Every triangle's corner at each of the skin's places. */
+  const around = new Map<number, number[]>();
+  for (const [c, at] of beside.corners.entries()) {
+    const held = around.get(at);
+    if (held) held.push(c);
+    else around.set(at, [c]);
+  }
+  const way = new THREE.Vector3();
+  for (const [at, corners] of around) {
+    const f = Math.floor(corners[0]! / 3) * FACE;
+    const k = corners[0]! % 3;
     const [x, y, z] = [0, 1, 2].map((a) => beside.at[f + a]! + (k === 0 ? 0 : beside.at[f + k * 3 + a]!)) as [number, number, number];
     const over = panel.nearest(x, y, z, -1, null, 0, shown);
     const depth = panel.off;
-    if (over < 0 || !coveredRound(panel, shown, over, x, y, z)) continue;
+    if (over < 0 || !corners.every((c) => coversSides(panel, shown, beside, c, x, y, z))) continue;
     rows.hidden.set(at, rows.hidden.size);
-    rows.ways.push(panel.at[over * FACE + NORMAL]!, panel.at[over * FACE + NORMAL + 1]!, panel.at[over * FACE + NORMAL + 2]!);
+    rows.ways.push(...wayOut(panel, shown, x, y, z, depth, way).toArray());
     rows.add([at, at, at], [1, 0, 0], panel, over, depth);
   }
   // Skin with a corner in view and one hidden runs out under the panel's edge: it is held there, on the panel's edges and on its own.
@@ -413,7 +444,7 @@ export function panelTiesOf(style: BodyStyle, panels: readonly PanelBuild[], bod
   const made = panels.map((panel, k) => {
     const box = new THREE.Box3().setFromArray(panel.rest).translate(panel.origin).expandByScalar(HIDES_M);
     const beside = new Faces(index, skin, zero, box, first);
-    const rows = rowsOf(new Faces(panel.geometry.getIndex()!.array, panel.rest, panel.origin, null, null), beside);
+    const rows = rowsOf(new Faces(panel.geometry.getIndex()!.array, panel.rest, panel.origin, null, null), beside, panel.slivers);
     for (const at of rows.hidden) by[at / 3] = by[at / 3]! | (1 << k);
     return { rows, rim: panel.rides ? rimOf(panel, beside) : null };
   });
