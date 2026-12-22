@@ -180,7 +180,12 @@ describe("given every body style fitted with its own lamps", () => {
           c.applyMatrix4(m);
           n.transformDirection(m);
           ray.set(q.copy(c).addScaledVector(n, 0.6), n.clone().negate());
-          const hit = ray.intersectObjects(exterior, false)[0];
+          let hit = ray.intersectObjects(exterior, false)[0];
+          // At a shut line the slanted ray passes the lamp's edge and lands on the panel past the gap, under the lamp: nothing hides it, and the lamp's own panel is read along the lamp's axis.
+          if (hit && hit.object !== car.body && hit.distance > 0.6) {
+            ray.set(q.copy(c).addScaledVector(axis, 0.6), axis.clone().negate());
+            hit = ray.intersectObjects(exterior, false)[0];
+          }
           expect(hit?.object, `${name} probe ${t} at ${c.toArray().map((e) => e.toFixed(3))} meets ${hit ? hit.object.name || hit.object.parent?.name || "a part" : "nothing"}`).toBe(car.body);
           const off = 0.6 - hit.distance;
           expect(Math.abs(off), `${name} probe ${t}: skin ${(off * 100).toFixed(1)} cm off the lamp`).toBeLessThan(0.02);

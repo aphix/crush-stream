@@ -232,7 +232,7 @@ export class LampDrape {
   private readonly facets: Facet[];
   private readonly toward: THREE.Vector3;
 
-  /** `outlines`: everything the lamp draws, met on the skin: it faces between them, each counted once however many points it has. */
+  /** `outlines`: the lamp's lenses and cells, met on the skin: it faces between them, each counted once however many points it has. */
   constructor(sheets: readonly SkinSheet[], outlines: readonly (readonly SkinPoint[])[]) {
     this.toward = new THREE.Vector3();
     for (const points of outlines) {

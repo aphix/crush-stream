@@ -648,7 +648,7 @@ function buildShape(shape: LampShape, skin: LampSkin, tone: (geo: THREE.BufferGe
   const [loops, cells, strips] = [shape.loops.map(meet), (shape.cells ?? []).map((c) => meet(c.loop)), (shape.strips ?? []).map((s) => meet(s.line))];
   const rounds = (shape.rounds ?? []).map((r) => skin.at(r.at, r.side));
   skin.narrow([...loops.flat(), ...cells.flat(), ...strips.flat(), ...rounds]);
-  const drape = new LampDrape(skin.sheets(), [...loops, ...cells, ...strips]);
+  const drape = new LampDrape(skin.sheets(), [...loops, ...cells]);
   // Strips and rounds clear the cells under them; on a lamp with none they stand over the lens alone (a sheet has no walls, so a taller one floats over the skin).
   const inlay = (shape.cells?.length ? LAMP_SHAPE.inlay : LAMP_SHAPE.cell) + lift;
   const pieces: Piece[] = [

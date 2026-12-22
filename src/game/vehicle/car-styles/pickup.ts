@@ -64,13 +64,15 @@ const PICKUP_LAMP_SHAPES = {
   },
   tail: {
     loops: [
-      { points: [[0.6, 0.73], [0.66, 0.73], [0.66, 1.13], [0.6, 1.13]] },
-      { side: true, points: [[-2.155, 0.73], [-2.065, 0.73], [-2.065, 1.13], [-2.155, 1.13]] },
+      // One lens round the corner: a rear and a side one both covered the corner's patch, in one plane.
+      { points: [[0.6, 0.73], [0.66, 0.73], [0.95, 0.73, -2.065], [0.95, 1.13, -2.065], [0.66, 1.13], [0.6, 1.13]] },
     ],
     lens: "lit",
     bezel: "black",
     recess: 0.01,
     cells: [{ loop: { points: [[0.6, 0.87], [0.66, 0.87], [0.66, 0.95], [0.6, 0.95]] }, tone: "clear" }],
+    // The dark divider where the rear face turns into the corner.
+    strips: [{ line: { points: [[0.655, 0.735], [0.655, 1.125]] }, width: 0.01, tone: "black" }],
   },
   front: {
     // Its bumper lamps sit in the black valance under the chrome bar.

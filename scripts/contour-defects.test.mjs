@@ -21,6 +21,8 @@ describe("given a triangle that shares an edge's line with the polygon clipping 
 const gapPlaces = {};
 const zfightPlaces = {};
 const clipPlaces = {};
+/** Each style's parts whose triangles the harness compared, by name. */
+const partsRead = {};
 
 /**
  * The place of `list` made of exactly `parts` within 6 cm of `at` on each axis, or undefined. A row's control names a place its fixed car still has, so a list that was not read fails it
@@ -54,6 +56,7 @@ describe("given each style's drawn exterior measured by the contour harness", ()
       gapPlaces[id] = defects.gaps;
       zfightPlaces[id] = defects.zfight;
       clipPlaces[id] = defects.clips;
+      partsRead[id] = defects.read;
     }
   });
 
@@ -105,9 +108,10 @@ describe("given each style's drawn exterior measured by the contour harness", ()
     const stacked = (id, over, under) => zfightPlaces[id].filter((place) => place.parts.includes(over) && place.parts.includes(under)).map((place) => `${id}: ${over} + ${under} ${place.areaCm2} cm² at ${place.at}`);
     const found = Object.keys(zfightPlaces).flatMap((id) => stacked(id, "rear bumper", "tailTrim"));
     expect(Object.keys(zfightPlaces).length, "styles measured").toBe(7);
-    expect(placeOf(zfightPlaces.wagon, ["tailTrim"], [0.564, 0.497, -2.045]), "the wagon's tail trim place, so tail trims were read").toBeDefined();
+    for (const id of Object.keys(zfightPlaces)) expect(partsRead[id], `${id}: its rear bumper and tail trim were compared`).toEqual(expect.arrayContaining(["rear bumper", "tailTrim"]));
+    expect(placeOf(zfightPlaces.wagon, ["body", "grille"], [0.048, 0.691, 2.024]), "the wagon's body + grille place, so the lists were read").toBeDefined();
     expect(found, "rear bumper + tail trim places").toHaveLength(0);
-    expect(placeOf(zfightPlaces.pickup, ["rear bumper", "lamp unit 3"], [0.655, 1.057, -2.159]), "the pickup's rear bumper + lamp place, so its list was read").toBeDefined();
+    expect(partsRead.pickup, "the pickup's front bumper and grille were compared").toEqual(expect.arrayContaining(["front bumper", "grille"]));
     expect(stacked("pickup", "front bumper", "grille"), "pickup front bumper + grille places: its front lamps stand the band inlay's height out").toHaveLength(0);
   });
 
@@ -127,14 +131,14 @@ describe("given each style's drawn exterior measured by the contour harness", ()
   it("when the wagon's nose and tail are measured, then no z-fighting place anywhere on it is over 100 cm²: its clamshell skin stands clear of the body it wraps and each tail lamp's lens, cells and corner wrap are drawn once", () => {
     const over = zfightPlaces.wagon.filter((place) => place.areaCm2 > 100).map((place) => `${place.parts.join(" + ")} ${place.areaCm2} cm² at ${place.at}`);
     expect(placeOf(zfightPlaces.wagon, ["lamp unit 1", "body", "hood"], [0.542, 0.843, 1.923]), "the nose's hood + body + lamp place, so the clamshell was read").toBeDefined();
-    expect(placeOf(zfightPlaces.wagon, ["lamp unit 2", "lamp unit 4"], [-0.434, 0.91, -2.114]), "the tail lamp's two units' place, so the tail was read").toBeDefined();
+    expect(partsRead.wagon, "the tail lamp's two units, on the body and on the gate, were compared").toEqual(expect.arrayContaining(["lamp unit 2", "lamp unit 4"]));
     expect(over, "wagon places over 100 cm²").toHaveLength(0);
   });
 
-  it("when each style's bumper ends are measured, then no end has more coplanar z-fight area than this (cm², this harness, which leaves the exhaust tips out: sedan front 36 rear 2, hatchback 2 and 2, wagon 0 and 0, coupe 3 and 0, pickup 2 and 38, police 45 and 0, monster 0; before the seam covers followed the skin the sedan read 62 and 26, the hatchback 37 and 3): graze is never bought with z-fight", () => {
-    const bounds = { sedan: [36, 2], hatchback: [2, 2], wagon: [0, 0], coupe: [3, 0], pickup: [2, 38], police: [45, 0], monster: [0, 0] };
+  it("when each style's bumper ends are measured, then no end has more coplanar z-fight area than this (cm², this harness, which leaves the exhaust tips out: police front 39, every other end 0; before the bumpers were one cover the sedan read 36 and 2, the pickup 2 and 38): graze is never bought with z-fight", () => {
+    const bounds = { sedan: [0, 0], hatchback: [0, 0], wagon: [0, 0], coupe: [0, 0], pickup: [0, 0], police: [39, 0], monster: [0, 0] };
     const area = (id, end) => zfightPlaces[id].filter((place) => place.parts.includes(`${end} bumper`)).reduce((sum, place) => sum + place.areaCm2, 0);
-    expect(area("pickup", "rear"), "the pickup's rear bumper + lamp z-fight (37 cm²), so the list was read").toBeGreaterThan(30);
+    expect(area("police", "front"), "the police car's push bar on its bumper (38.8 cm²), so the lists were read").toBeGreaterThan(30);
     for (const [id, [front, rear]] of Object.entries(bounds)) {
       expect(area(id, "front"), `${id} front bumper z-fight (cm²)`).toBeLessThanOrEqual(front);
       expect(area(id, "rear"), `${id} rear bumper z-fight (cm²)`).toBeLessThanOrEqual(rear);

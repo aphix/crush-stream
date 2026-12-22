@@ -15,7 +15,7 @@ import { GRILLE_SEAT, MIRROR_REACH, MIRROR_ROOT, PART_KIND, partGeometry, type P
 import { drawnLamp, drawnPart, GRILLE_BACKING, lampRest, lampSeatAt, withSeamCover } from "./part-variants.ts";
 import { RAIL_LIP, RAIL_PROUD, gatePosts, makeGreenhouseFrame, makeRoofGeometry } from "./car-greenhouse-mesh.ts";
 import { makeChassisGeometry, withGateSurround } from "./car-chassis-mesh.ts";
-import { gateLip, gateSpoiler, makeRoofFittings, withFrontBand, withHoodBulge, withRearFittings } from "./car-fittings-mesh.ts";
+import { BAND_PROUD, gateLip, gateSpoiler, makeRoofFittings, withFrontBand, withHoodBulge, withRearFittings } from "./car-fittings-mesh.ts";
 import { DOOR_GLASS_SEAT, domeFall, glassCorners, makeBodyGlassTrim, makeRearGlass, makeRearSideGlass, makeSideGlass, makeWindshield, rearGlassInset, windshieldPoint, windshieldSideX } from "./car-glass.ts";
 import { windshieldEdge } from "./windshield-edge.test-util.ts";
 import { archLipGeometry, makeWellLiners } from "./car-well-mesh.ts";
@@ -3893,7 +3893,7 @@ describe("given a body style's mirrors, grille, badges and lamps", () => {
     expect(plate.boundingBox!.max.x - plate.boundingBox!.min.x, `the platform tail trim is the plate alone, ${(plate.boundingBox!.max.x - plate.boundingBox!.min.x).toFixed(2)} m wide`).toBeLessThan(0.4);
   });
 
-  it("when every style's bumper lamps are measured against the bumper's cover, then each lens stands 0.5 to 6 mm out from the cover's own face, over any band inlay on it, and none lies on or behind the body skin", () => {
+  it("when every style's bumper lamps are measured against the bumper's cover, then each lens stands 0.5 to 6 mm out from the face it lies on, the cover's or its band inlay's, and none lies on or behind the body skin", () => {
     const LENS = 1;
     const ray = new THREE.Raycaster();
     const [tri, middle, n] = [new THREE.Triangle(), new THREE.Vector3(), new THREE.Vector3()];
@@ -3920,23 +3920,27 @@ describe("given a body style's mirrors, grille, badges and lamps", () => {
           tri.getMidpoint(middle);
           tri.getNormal(n);
           ray.set(middle.clone().addScaledVector(n, 0.05), n.clone().negate());
-          const off = (ray.intersectObject(cover, false)[0]?.distance ?? Infinity) - 0.05;
+          const { band } = style.bumpers[end];
+          const inlay = band && middle.y > band[0] && middle.y < band[1] ? BAND_PROUD : 0;
+          const off = (ray.intersectObject(cover, false)[0]?.distance ?? Infinity) - 0.05 - inlay;
           const skin = (ray.intersectObject(body, false)[0]?.distance ?? Infinity) - 0.05;
-          if (off < 0.0005 || off > 0.00605 || skin < 0.0005) wrong.push(`${id} ${end} at ${middle.toArray().map((v) => v.toFixed(3))}: ${(off * 1000).toFixed(1)} mm off the cover, ${(skin * 1000).toFixed(1)} off the skin`);
+          if (off < 0.0005 || off > 0.006 || skin < 0.0005) wrong.push(`${id} ${end} at ${middle.toArray().map((v) => v.toFixed(3))}: ${(off * 1000).toFixed(1)} mm off the cover, ${(skin * 1000).toFixed(1)} off the skin`);
         }
         if (lenses > 0) read.push(`${id} ${end}`);
       }
     }
     expect(read, "bumpers whose lenses were read").toContain("sedan front");
     expect(read.length, `${read.join(", ")}: bumpers whose lenses were read`).toBeGreaterThanOrEqual(8);
-    expect(wrong.slice(0, 5).join("; "), `${wrong.length} lens triangles off the cover's face`).toBe("");
+    expect(wrong.slice(0, 5).join("; "), `${wrong.length} lens triangles off the cover's face: ${[...new Set(wrong.map((line) => line.split(" at ")[0]))].join(", ")}`).toBe("");
   });
 
-  it("when the hatchback's and the SUV's bumper lamps are met from outside, then each lens, cell and strip is drawn in front of the body and the fascia, where the nose or tail corner stands proud of the bumper too", () => {
+  it("when the hatchback's and the SUV's bumper lamps are met from outside, then each lens, cell and strip is drawn in front of the body and the bumper's cover", () => {
     const mid = (pts: readonly (readonly number[])[]): [number, number] => [pts.reduce((s, p) => s + p[0]!, 0) / pts.length, pts.reduce((s, p) => s + p[1]!, 0) / pts.length];
     const ray = new THREE.Raycaster();
     const hidden: string[] = [];
-    let proud = 0;
+    /** Points still met when the lamps are sunk 2 cm into the car: the control reads that none is. */
+    let sunk = 0;
+    let read = 0;
     for (const id of ["hatchback", "wagon"] as const) {
       const style = CAR_STYLES[id];
       for (const front of [true, false]) {
@@ -3958,12 +3962,18 @@ describe("given a body style's mirrors, grille, badges and lamps", () => {
         for (const [x, y] of at) {
           ray.set(new THREE.Vector3(x, y, front ? 5 : -5), new THREE.Vector3(0, 0, front ? -1 : 1));
           if (ray.intersectObjects([fitting, fascia, body], false)[0]?.object !== fitting) hidden.push(`${id} ${front ? "front" : "rear"} ${x.toFixed(3)},${y.toFixed(3)}`);
-          if (ray.intersectObjects([fascia, body], false)[0]?.object === body) proud++;
+          read++;
+          fitting.position.z -= front ? 0.02 : -0.02;
+          fitting.updateMatrixWorld(true);
+          if (ray.intersectObjects([fitting, fascia, body], false)[0]?.object === fitting) sunk++;
+          fitting.position.z += front ? 0.02 : -0.02;
+          fitting.updateMatrixWorld(true);
         }
       }
     }
     expect(hidden.join(" "), "bumper lamp points the body or the fascia hides").toBe("");
-    expect(proud, `the control: the body stands proud of the fascia at ${proud} of them`).toBeGreaterThanOrEqual(3);
+    expect(read, "lamp points read").toBeGreaterThanOrEqual(8);
+    expect(sunk, `the control: of ${read} points, those still met with the lamps sunk 2 cm`).toBe(0);
   });
 
   it("when a rear bumper is plateless, then its tail trim is its bumper lamps alone, with no platform plate in it", () => {
