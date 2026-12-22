@@ -478,7 +478,7 @@ two agree. With one human there is no team (`RaceHud.team` is null) and every ru
   `CAMPAIGN_SNAP`: bounded arrays, every campaign entry has its row); a guest enters Survival when the snapshot says so
   (`NetGame.enterRace(survival)`).
 - **Host leaves:** no migration. A guest that hears no race or derby message for `RACE_GONE_MS` (3.5 s: past two lost keyframes, the race state's slowest rate) leaves race mode (Survival and campaign with
-  it) and is back in the fleet; the event ends with the host. In the open world, when the host is gone (closed, crashed or cut off: nothing at all heard from it for `HOST_QUIET_MS`, not only out of the city), the guest leaves the room instead and
+  it) and is back in the fleet; the event ends with the host. A host heard again after `HOST_QUIET_MS` (1 s) or more of silence gets at least `HOST_BACK_MS` (1.5 s) to send his next race state first, since his snapshots are back before it. In the open world, when the host is gone (closed, crashed or cut off: nothing at all heard from it for `HOST_QUIET_MS`, not only out of the city), the guest leaves the room instead and
   the city goes on as his ("Leaving the room" above): he is out of the room for good, so a host who comes back finds him only when he joins again.
 
 ## Derby mode
