@@ -25,8 +25,8 @@ import { FINE_HZ } from "../kernel/constants.ts";
 
 /** Numbers per car in a trace: x, y, z, vx, vy, vz, crush, wreck flag, how many times the car was put on a spot (`DeformableCar.placements`) and had its engine killed from outside the crash sim (`kills`), whether the epicenter freeze held it, and where its loose bodies lie and how large they are (`looseSum`). */
 const STATE = 12;
-/** A replay skins its cars after every this many steps: not the frames the recording ended on, which no clip carries, so nothing sim may lean on them. */
-const REPLAY_SKIN_STEPS = 4;
+/** A replay skins its cars after every this many steps: no live frame has 7 (a 1/60 s one has 4 at speed), so its skins fall on other steps than the recording's, which no clip carries. */
+const REPLAY_SKIN_STEPS = 7;
 
 /** A crash recorded: the clip, the world's cars, and every car's state at the start of every recorder step. */
 export interface Recording {
@@ -47,13 +47,19 @@ function crush(car: DeformableCar): number {
   return sum;
 }
 
-/** The car's torn parts and popped wheels in one length (m): where each lies, and its shape's middle and half size, summed. */
+/** The car's torn parts and popped wheels in one number: where each lies and how it is turned, and its shape's middle, half size and support points, each term with a weight of its own so no two errors cancel by sign. */
 function looseSum(car: DeformableCar): number {
   let sum = 0;
-  for (const body of [...car["parts"].filter((p) => p.detached), ...car["looseWheels"].filter((w) => w.loose)]) {
-    const { position } = body.object;
-    const { centre, half } = body.shape;
-    sum += position.x + position.y + position.z + centre.x + centre.y + centre.z + half.x + half.y + half.z;
+  let weight = 0;
+  const add = (values: Iterable<number>): void => {
+    for (const value of values) sum += ++weight * value;
+  };
+  for (const { object, shape } of [...car["parts"].filter((p) => p.detached), ...car["looseWheels"].filter((w) => w.loose)]) {
+    add(object.position.toArray());
+    add(object.quaternion.toArray());
+    add(shape.centre.toArray());
+    add(shape.half.toArray());
+    add(shape.points.subarray(0, 3 * shape.count));
   }
   return sum;
 }
@@ -240,7 +246,7 @@ export interface Agreement {
   pose: Spread;
   vel: Spread;
   crush: Spread;
-  /** How far the torn parts' and popped wheels' places and shapes stray (m, `looseSum`). */
+  /** How far the torn parts' and popped wheels' places, turns and shapes stray (`looseSum`: a weighted sum, only its zero means anything). */
   loose: Spread;
   /** Car-steps with a wreck state the replay's lacks, or the other way about. */
   wreckMismatch: number;
