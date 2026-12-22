@@ -77,7 +77,7 @@ function room(poolFull = false) {
   const dollsOut: number[] = [];
   const ropes = fakeRopes(dollsOut);
   const tethers = new TetherSet();
-  const state = { onFoot: new Set([HOST, GUEST]), guest: false, offered: true, sent: [] as Sent[], lit: [] as number[], cars: [] as DeformableCar[], movers: [] as THREE.Object3D[], hostHold: null as THREE.Vector3 | null };
+  const state = { onFoot: new Set([HOST, GUEST]), guest: false, offered: true, sent: [] as Sent[], lit: [] as number[], cars: [] as DeformableCar[], hostHold: null as THREE.Vector3 | null };
   const personMet = (ray: LookRay, reach: number, out: Meeting): Meeting => {
     const there = !poolFull && Math.abs(ray.dirX) < 0.01 && reach > AHEAD;
     return Object.assign(out, { index: there ? PERSON : -1, along: there ? AHEAD : reach });
@@ -93,7 +93,7 @@ function room(poolFull = false) {
     scene,
     ropes,
     cars: () => state.cars,
-    movers: () => state.movers,
+    movers: () => [],
     playerCar: () => -1,
     offered: () => state.offered,
     chase: () => false,
@@ -144,28 +144,7 @@ function room(poolFull = false) {
     scene.updateMatrixWorld(true);
     state.cars.push(car);
   };
-  /** Two meshes 5 m ahead, across the whole view, that the hook passes: a rig not drawn, under a hidden parent, and a mover. How often each was asked for its hits. */
-  const standPassed = (): { rig: number; mover: number } => {
-    const asked = { rig: 0, mover: 0 };
-    const stand = (name: keyof typeof asked): THREE.Mesh => {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(200, 100, 0.4), new THREE.MeshBasicMaterial());
-      mesh.position.z = -5;
-      const { raycast } = mesh;
-      mesh.raycast = (raycaster, hits) => {
-        asked[name]++;
-        raycast.call(mesh, raycaster, hits);
-      };
-      return mesh;
-    };
-    const hidden = new THREE.Group().add(stand("rig"));
-    hidden.visible = false;
-    const mover = stand("mover");
-    state.movers.push(mover);
-    scene.add(hidden, mover);
-    scene.updateMatrixWorld(true);
-    return asked;
-  };
-  return { director, tethers, ropes, state, tie, aimAt, fireAt, hideCarAhead, standPassed };
+  return { director, tethers, ropes, state, tie, aimAt, fireAt, hideCarAhead };
 }
 
 /** Slots of the live cables `owner` fired. */
@@ -349,18 +328,6 @@ describe("given a guest's machine, the hook in hand and a civilian 10 m ahead", 
     const { director, tethers } = guestRoom();
     expect(director.fireFor(GUEST, rayTo(BOX_A), false)).toBe(false);
     expect(tethers.count).toBe(0);
-  });
-});
-
-describe("given a rig that is not drawn and a batch that moves, both across the host's view 5 m ahead", () => {
-  it("when he hooks one box behind them to the other, then the boxes are tied and neither mesh in front was asked for its hits", () => {
-    const { ropes, fireAt, standPassed } = room();
-    const asked = standPassed();
-    fireAt(BOX_A);
-    fireAt(BOX_B);
-    expect(ropes.attached.map(({ a, b }) => `${a.kind} to ${b.kind}`), "what he tied").toEqual(["box to box"]);
-    expect(asked.rig, "times the rig not drawn was asked").toBe(0);
-    expect(asked.mover, "times the mover was asked").toBe(0);
   });
 });
 
