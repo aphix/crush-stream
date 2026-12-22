@@ -12,7 +12,7 @@ import { CAR_STYLES } from "./car-variants.ts";
 import { crownY } from "./car-cage-rig.ts";
 import { SKIN } from "./car-surfaces.ts";
 import { MU_BODY, RESTITUTION, invInertia } from "./car-air-body.ts";
-import { AIR_DENSITY, boxShape, newLooseShape, partMass, PLATE_CN_BROADSIDE, stepLoose } from "./loose-step.ts";
+import { AIR_DENSITY, boxShape, newLooseShape, partMass, PLATE_CN_BROADSIDE, PLATE_CN_SLOPE, SHEET_LIFTOFF_CF, stepLoose } from "./loose-step.ts";
 import { corner, highest, LIES_FLAT, lowest, plateUp, RESTS } from "./loose-step.test-util.ts";
 import { assertSameDigest, paint } from "./test-support.ts";
 import { HULL_TOL, insideHull } from "./loose-hull.test-util.ts";
@@ -129,15 +129,19 @@ function slide(withB: boolean): DetachPart {
 
 /**
  * That it stopped, straight along its line, in the distance its slide friction and the wind on its broad face (square to its slide) give to within
- * one step's travel: v' = -(μ g + k v²), k = ½ρ C_N A / m (`blow`), so d = ln(1 + k v²/(μ g)) / 2k (g: the sim's own gravity, the weight its friction presses with).
+ * one step's travel: v' = -(μ g + k v²), so d = ln(1 + k v²/(μ g)) / 2k (g: the sim's own gravity, the weight its friction presses with). The wind's force stands along the plate's
+ * normal as the part lies (`blow`): its share along the slide drags, its share upward takes weight off the friction, so a face that leans back slides further than a square one.
  */
 function assertSlideStop(part: DetachPart): void {
   const travelled = part.object.position.z;
-  const [, mid, big] = part.shape.half.toArray().sort((a, b) => a - b);
-  const k = (0.5 * AIR_DENSITY * PLATE_CN_BROADSIDE * 4 * mid! * big!) / partMass(part, "sedan");
+  // The plate the part flies as: its box's two extents across its facing, which a deep bumper cover's are not its two longest.
+  const [a, b] = part.shape.half.toArray().filter((_, axis) => axis !== part.shape.plate);
+  const n = new THREE.Vector3().setComponent(part.shape.plate, 1).applyQuaternion(part.object.quaternion);
+  const cn = -Math.sign(n.z) * Math.min(PLATE_CN_SLOPE * Math.abs(n.z), PLATE_CN_BROADSIDE) + SHEET_LIFTOFF_CF * n.y;
+  const k = ((0.5 * AIR_DENSITY * 4 * a! * b!) / partMass(part, "sedan")) * (-cn * n.z - MU_BODY * cn * n.y);
   const stop = Math.log(1 + (k * SLIDE_V ** 2) / (MU_BODY * GRAVITY)) / (2 * k);
   expect(planSpeed(part), "plan speed after twice its stopping time").toBe(0);
-  expect(Math.abs(travelled - stop), `slid ${travelled.toFixed(3)} m; at μ ${MU_BODY} and the wind's k ${k.toFixed(4)}/m: ${stop.toFixed(3)} m ± one step's ${(SLIDE_V * H).toFixed(3)} m`).toBeLessThanOrEqual(SLIDE_V * H);
+  expect(Math.abs(travelled - stop), `slid ${travelled.toFixed(3)} m; at μ ${MU_BODY} and the wind's k ${k.toFixed(4)}/m on a face whose normal is ${n.toArray().map((v) => v.toFixed(2)).join(", ")}: ${stop.toFixed(3)} m ± one step's ${(SLIDE_V * H).toFixed(3)} m`).toBeLessThanOrEqual(SLIDE_V * H);
   expect(Math.abs(part.object.position.x - SLIDE_X), `it slides straight along its line (${part.object.position.x - SLIDE_X} m off)`).toBeLessThan(STRAIGHT);
 }
 
