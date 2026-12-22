@@ -393,13 +393,13 @@ export const AIR_DENSITY = 1.225;
 /** A flat plate's normal-force coefficient broadside to the wind: Hoerner's square plate (Fluid-Dynamic Drag, 1965, fig. 29). */
 export const PLATE_CN_BROADSIDE = 1.17;
 /** Its rise per unit sin α below stall: a low-aspect-ratio plate's lift slope (πA/2 for A ≈ 1.3), meeting the broadside value at sin α 0.585 (36°), Hoerner's square plate's stall. */
-const PLATE_CN_SLOPE = 2;
+export const PLATE_CN_SLOPE = 2;
 /** The centre of pressure stands this share of the chord ahead of the plate's middle up to `CP_QUARTER_TO` incidence, then moves linearly to the middle at `CP_MIDDLE_FROM` (Holmes, English and Letchford, flat plates as wind-borne debris, after Tachikawa 1983). */
 const CP_QUARTER = 0.25;
 const CP_QUARTER_TO = (20 * Math.PI) / 180;
 const CP_MIDDLE_FROM = (60 * Math.PI) / 180;
 /** A sheet lying on what it slides on takes this uplift coefficient on its plan area from the wind over its top: Wang and Letchford's sheet flight-initiation tests (ICWE 2003) for the Wills, Lee and Wyatt threshold model. */
-const SHEET_LIFTOFF_CF = 0.15;
+export const SHEET_LIFTOFF_CF = 0.15;
 
 /** Part masses (kg) from a 2011 Honda Accord's teardown (NHTSA mass-reduction study, DOT HS 811 666): hood 17.9, front door 29.5, front fender 3.7 (an arch flare is its fender). A trunk lid's is its car's (`HingeSpec.kg`). */
 const HOOD_KG = 17.9;

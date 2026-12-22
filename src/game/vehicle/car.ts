@@ -26,6 +26,8 @@ import { HUB_PIN_MAX, HUB_PULL_STEP } from "../deform/constants.ts";
 import { passesFor, smoothingNow, smoothNormals } from "./normal-smooth.ts";
 import { SCRATCH_MIN_SLIP } from "./paint-scrapes.ts";
 import { rideSkin } from "./trim-ride.ts";
+import { rideCover } from "./bumper-ride.ts";
+import { tornSkinFor } from "./car-panels.ts";
 import { computeNormalsFast } from "../deform/fast-normals.ts";
 import { CREASE_STRIDE, creaseStations, raiseRidge, ridgeHeight } from "./lid-fold.ts";
 import { keepsSleeping, settleIntact } from "./car-rest.ts";
@@ -327,6 +329,7 @@ export class DeformableCar extends CarParts {
       p.object.quaternion.copy(p.restQuat);
       p.object.rotation.set(0, 0, 0);
       p.object.scale.copy(p.restScale);
+      if (p.bumper) this.restCover(p);
       p.object.visible = true;
       p.velocity.set(0, 0, 0);
       p.angular.set(0, 0, 0);
@@ -731,7 +734,9 @@ export class DeformableCar extends CarParts {
       this.smoothDrawnSkin();
       if (this.panelsFollow) this.poseOpenShells();
     } else if (heldRewrote && this.nearView) this.roundHeldShells();
+    this.coverFitted.fill(0);
     if (this.panelsFollow) this.followGlass();
+    if (this.panelsFollow && this.deform.skinnedThisFrame && this.deform.skinBaked) this.followCovers();
     if (this.hullHelper?.visible) this.updateHullHelper();
     this.settleCasters();
   }
@@ -750,7 +755,11 @@ export class DeformableCar extends CarParts {
       this.holdSkinOffTyres(true);
     }
     this.smoothDrawnSkin();
-    if (this.panelsFollow) this.poseOpenShells();
+    if (this.panelsFollow) {
+      this.poseOpenShells();
+      this.coverFitted.fill(0);
+      this.followCovers();
+    }
   }
 
   /** The engine's LoD verdict: only a car skinned every frame (near or big on screen) is drawn round; one coming into that range is re-skinned once so it arrives smoothed. */
@@ -782,6 +791,33 @@ export class DeformableCar extends CarParts {
     if (this.holdDeferred) return;
     if (this.holdIgnored > this.holdDrift) this.holdSkinOffTyres(false);
     this.layOwedHold();
+  }
+
+  protected override fitCover(p: DetachPart, drawn: boolean): void {
+    const i = p === this.bumperParts[0] ? 0 : 1;
+    this.coverPoses[i]!.copy(p.object.matrix);
+    this.coverFitted[i] = 1;
+    if (!this.deform.skinBaked) return;
+    let geometry = this.body.geometry;
+    if (!drawn) {
+      geometry = tornSkinFor(geometry);
+      this.deform.readBakedSkin(geometry);
+    }
+    this.layCover(i, geometry.getAttribute("position").array as Float32Array);
+  }
+
+  /** Bumper `i`'s cover on `skin`, and with the front one its push bar. */
+  private layCover(i: number, skin: Float32Array): void {
+    const ahead = rideCover(this.bumperMeshes[i]!.geometry, this.coverRides[i]!, skin, this.coverPoses[i]!);
+    if (i === 0) this.standBar(ahead);
+  }
+
+  /** The skin was just written: each bumper on the car whose pose did not lay its cover on it already (`fitCover`) is laid on it now, as last posed. */
+  private followCovers(): void {
+    const skin = this.body.geometry.getAttribute("position").array as Float32Array;
+    for (let i = 0; i < 2; i++) {
+      if (this.coverFitted[i] === 0 && !this.bumperParts[i]!.detached) this.layCover(i, skin);
+    }
   }
 
   protected override skinTorn(p: DetachPart): void {
@@ -1174,7 +1210,9 @@ export class DeformableCar extends CarParts {
     this.smoothDrawnSkin();
     if (!this.panelsFollow) return;
     this.poseOpenShells();
+    this.coverFitted.fill(0);
     this.followGlass();
+    if (this.deform.skinBaked) this.followCovers();
   }
 
   /** Whether the wheels or the body's ride stand off where the skin was last drawn over them (`drawnRide`) by more than its hold lets pass (`holdDrift`); `drawn`: it is drawn over them now. */
