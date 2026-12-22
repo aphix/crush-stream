@@ -96,6 +96,18 @@ describe("given a wreck with a dead engine on flat ground and on a road 10 m up"
       });
     }
 
+    it(`when its crushed engine lies 0.1 m over ${road}, then its thin smoke is born 0.35 m over the road`, () => {
+      const wisps: number[] = [];
+      vi.spyOn(engine["witness"], "sees").mockReturnValue(true);
+      vi.spyOn(engine["smoke"], "wisp").mockImplementation((at) => void wisps.push(at.y));
+      const car = standCar(height);
+      car.disable();
+      car.deform.massWorld("engineL").y = height + 0.1;
+      engine["puffDeadEngine"](car);
+      expect(wisps, "wisps").toHaveLength(1);
+      expect(wisps[0], "height over the world's zero (m)").toBeCloseTo(height + 0.35, 5);
+    });
+
     it(`when two cars meet 0.5 m over ${road}, then the hit's flash stands 0.8 m over the road`, () => {
       standCar(height);
       engine["beginCinematic"](new THREE.Vector3(SPOT.x, height + 0.5, SPOT.z), new THREE.Vector3(1, 0, 0), 12, false, CAR_HIT);
