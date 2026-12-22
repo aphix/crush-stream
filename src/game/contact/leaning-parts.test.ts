@@ -1,0 +1,129 @@
+import * as THREE from "three";
+import { describe, expect, it } from "vitest";
+import type { DeformableCar } from "../vehicle/car.ts";
+import { DEG, makeCar } from "../vehicle/ground-probe.test-util.ts";
+import { type ContactBox, makeBox, partContact, partContactPair } from "./external-contact.ts";
+
+/** How far (rad) the right door stands open, and how far (m) outside the body a striker or a wall meets it. */
+const OPEN = 55 / DEG;
+const CLEAR_OF_BODY = 0.2;
+/** Half a square striker's width and height, and half its length (m); its speed (m/s) and mass (kg). */
+const HALF = 0.25;
+const HALF_LONG = 0.3;
+const STRIKER_MPS = 2;
+const STRIKER_KG = 300;
+/** Seconds a slice, and the most slices the striker runs past the car. */
+const SLICE_S = 0.002;
+const SLICES = 3000;
+
+/** A sedan with its right door open, heading +z and rolled `rollDeg` degrees, 5 m up. */
+function openSedan(rollDeg: number): DeformableCar {
+  const car = makeCar("sedan");
+  car.spawnFacing(0, 0, 0, 0);
+  car.group.quaternion.setFromAxisAngle(new THREE.Vector3(0, 0, 1), rollDeg / DEG);
+  car.group.position.y = 5;
+  car.group.updateMatrixWorld(true);
+  car.refreshBasis();
+  car.setDoorOpen(1, OPEN);
+  return car;
+}
+
+/** `box` with its middle at the car-frame point (`x`, `y`, `z`) of `car`. */
+function placed(car: DeformableCar, box: ContactBox, x: number, y: number, z: number): ContactBox {
+  const at = car.group.localToWorld(new THREE.Vector3(x, y, z));
+  box.x = at.x;
+  box.y = at.y;
+  box.z = at.z;
+  return box;
+}
+
+/** A square striker run along `car`'s right flank, front to rear, at the door's height: how far (rad) it has pushed the door when it first meets it (NaN: it never does), and where (m along the car) it then is. */
+function sweptDoor(car: DeformableCar): { door: number; along: number } {
+  const edge = car.cage.fields.planBox[1]!;
+  const box = makeBox();
+  box.hx = HALF;
+  box.hy = HALF;
+  box.hz = HALF_LONG;
+  box.vz = -STRIKER_MPS;
+  box.kg = STRIKER_KG;
+  for (let n = 0; n < SLICES; n++) {
+    const along = 3 - n * STRIKER_MPS * SLICE_S;
+    placed(car, box, edge + CLEAR_OF_BODY + HALF, car.style.door.hingeY, along);
+    if (partContact(car, box, SLICE_S).touched) return { door: car.doorHinge(1).theta, along };
+  }
+  return { door: NaN, along: NaN };
+}
+
+describe("given a sedan with its right door open and a square striker that runs along its flank at the door's height", () => {
+  const level = sweptDoor(openSedan(0));
+
+  for (const [rollDeg, lies] of [[180, "on its roof"], [90, "on its left side"], [-90, "on its right side"]] as const) {
+    it(`when the car lies ${lies}, then the striker meets the door where it does with the car level, and pushes it as far`, () => {
+      expect(level.along, "control: the level car's door is met").toBeGreaterThan(-2);
+      const lying = sweptDoor(openSedan(rollDeg));
+      expect(lying.along, "where the striker meets it (m along the car)").toBeCloseTo(level.along, 6);
+      expect(lying.door, "how far the door stands open then (rad)").toBeCloseTo(level.door, 6);
+    });
+  }
+
+  it("when the car leans 45 degrees and the striker passes over its roof line, out of the door's reach, then no door is met", () => {
+    const car = openSedan(45);
+    const box = makeBox();
+    box.hx = HALF;
+    box.hy = HALF;
+    box.hz = HALF_LONG;
+    box.vz = -STRIKER_MPS;
+    box.kg = STRIKER_KG;
+    const d = car.style.door;
+    // Turned 45 degrees to the car the square reaches HALF * sqrt 2 toward the door: it stands 5 cm clear of the door's top.
+    const y = d.hingeY + d.halfHeight + HALF * Math.SQRT2 + 0.05;
+    let touched = false;
+    for (let along = 3; along > -3; along -= STRIKER_MPS * SLICE_S) touched ||= partContact(car, placed(car, box, d.hingeX + 0.5, y, along), SLICE_S).touched;
+    expect(touched).toBe(false);
+  });
+});
+
+describe("given a level sedan with its right door open and another sedan on its roof that slides past it", () => {
+  it("when the overturned one reaches the door, then it pushes the door", () => {
+    const parked = openSedan(0);
+    const slider = makeCar("sedan");
+    const flank = parked.cage.fields.planBox[1]! + CLEAR_OF_BODY;
+    // Rolled over, its roof stands on the ground the parked car's wheels do: its origin is a roof's height up.
+    let crown = 0;
+    for (let k = 0; k < slider.cage.style.vertexCount; k++) crown = Math.max(crown, slider.cage.fields.pos[k * 3 + 1]!);
+    slider.spawnFacing(0, 0, 0, 0);
+    slider.group.quaternion.setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI);
+    slider.velocity.set(0, 0, -STRIKER_MPS);
+    let pushed = 0;
+    for (let z = 6; z > -6 && pushed === 0; z -= STRIKER_MPS * SLICE_S) {
+      slider.group.position.set(flank + slider.cage.fields.planBox[1]!, 5 + crown, z);
+      slider.group.updateMatrixWorld(true);
+      slider.refreshBasis();
+      partContactPair(parked, slider, SLICE_S);
+      pushed = OPEN - parked.doorHinge(1).theta;
+    }
+    expect(pushed, "how far the door was pushed (rad)").toBeGreaterThan(0);
+  });
+});
+
+describe("given a sedan with its right door open into a wall", () => {
+  /** How far (rad) the door stands open once a wall `CLEAR_OF_BODY` m off the car's right flank has shut it, the car rolled `rollDeg` degrees. */
+  function shutTo(rollDeg: number): number {
+    const car = openSedan(rollDeg);
+    const wall = makeBox();
+    wall.hx = 0.5;
+    wall.hy = 4;
+    wall.hz = 5;
+    wall.fixed = true;
+    placed(car, wall, car.cage.fields.planBox[1]! + CLEAR_OF_BODY + wall.hx, 0, 0);
+    partContact(car, wall, 10);
+    return car.doorAngle(1);
+  }
+
+  it("when the car lies on its roof, then the wall shuts the door as far as it does with the car level", () => {
+    const level = shutTo(0);
+    expect(level, "control: the wall shuts the level car's door part way (rad)").toBeLessThan(OPEN - 0.1);
+    expect(level, "control: it does not shut it whole (rad)").toBeGreaterThan(0.02);
+    expect(shutTo(180)).toBeCloseTo(level, 6);
+  });
+});

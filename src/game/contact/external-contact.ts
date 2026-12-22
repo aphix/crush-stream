@@ -6,7 +6,10 @@ import { bodyContact, BODY_HARD, BODY_I, BODY_M, BODY_SIZE, BODY_VX, BODY_VZ, BO
 import { FACE_ROW, type FaceSpan } from "../deform/deform-contact.ts";
 import { ARM_CLOSING, SOLID_MU } from "./constants.ts";
 import { CRASH } from "../deform/physics-util.ts";
-import { bodyEdge, faceOverlap, pressure } from "./body-face.ts";
+import { bodyEdge, bodySpan, faceOverlap, pressure } from "./body-face.ts";
+import { leans } from "./hull-gap.ts";
+import { readSection, section, sectionWithin } from "./leaning-frame.ts";
+import type { LidProfile } from "../vehicle/car-parts.ts";
 import { _lane, hitDoor, hitLid, hitMirror, hitPanel, partHit, shutDoorsOnSolid, SIDES } from "./door-contact.ts";
 
 /**
@@ -457,12 +460,36 @@ export function strikeCar(car: DeformableCar, box: ContactBox, dt: number, crush
   return taken;
 }
 
-/** A car's body as a striker: its cage's plan box and height span (level about its origin), heading, velocity and mass. */
+/** A leaning striker's lowest and highest points (world, m) and its plan box at its tilt (`bodySpan`). */
+const _tall = { low: 0, high: 0 };
+const _tilted = new Float64Array(4);
+
+/** A car's body as a striker: its cage's plan box and height span (level about its origin; a leaning car's as its drawn body stands, `bodySpan`), heading, velocity and mass. */
 function carBox(car: DeformableCar, out: ContactBox): ContactBox {
+  const leaning = leans(car);
+  if (leaning) bodySpan(car, _tall, _tilted);
   const p = car.group.position;
-  const plan = car.cage.fields.planBox;
+  const plan = leaning ? _tilted : car.cage.fields.planBox;
   const midX = (plan[0]! + plan[1]!) / 2;
   const midZ = (plan[2]! + plan[3]!) / 2;
+  if (leaning) {
+    out.y = (_tall.low + _tall.high) / 2;
+    out.hy = (_tall.high - _tall.low) / 2;
+  } else levelHeights(car, out);
+  out.x = p.x + car.rightFlat.x * midX + car.fwdFlat.x * midZ;
+  out.z = p.z + car.rightFlat.z * midX + car.fwdFlat.z * midZ;
+  out.hx = (plan[1]! - plan[0]!) / 2;
+  out.hz = (plan[3]! - plan[2]!) / 2;
+  out.yaw = detAtan2(car.fwdFlat.x, car.fwdFlat.z);
+  out.vx = car.velocity.x;
+  out.vz = car.velocity.z;
+  out.kg = car.deform.totalMass;
+  out.hardness = 1;
+  return out;
+}
+
+/** The height (`y`) and half height (`hy`) of a level car's body, from its cage's lowest vertex to its highest, into `out`. */
+function levelHeights(car: DeformableCar, out: ContactBox): void {
   const cage = car.cage;
   const pos = cage.fields.pos;
   let low = Infinity;
@@ -473,18 +500,8 @@ function carBox(car: DeformableCar, out: ContactBox): ContactBox {
     if (y > high) high = y;
   }
   const lift = cageLift(car);
-  out.x = p.x + car.rightFlat.x * midX + car.fwdFlat.x * midZ;
-  out.y = p.y + lift + (low + high) / 2;
-  out.z = p.z + car.rightFlat.z * midX + car.fwdFlat.z * midZ;
-  out.hx = (plan[1]! - plan[0]!) / 2;
+  out.y = car.group.position.y + lift + (low + high) / 2;
   out.hy = (high - low) / 2;
-  out.hz = (plan[3]! - plan[2]!) / 2;
-  out.yaw = detAtan2(car.fwdFlat.x, car.fwdFlat.z);
-  out.vx = car.velocity.x;
-  out.vz = car.velocity.z;
-  out.kg = car.deform.totalMass;
-  out.hardness = 1;
-  return out;
 }
 
 /** cos 15°: how far off the car's axis a striker may run and still sweep a door/mirror lane. */
@@ -492,7 +509,8 @@ const PARALLEL = 0.966;
 
 /**
  * Door and mirror colliders of `car` against `box`, both sides: only a striker's travel along the car moves a door or mirror (a
- * shut door struck square is body crush). A `fixed` solid shuts doors instead (`shutDoorsOnSolid`). The caller takes `du` off the striker along (`nx`, `nz`).
+ * shut door struck square is body crush). A `fixed` solid shuts doors instead (`shutDoorsOnSolid`); a car that leans is swept in its own axes (`sweepLeaning`).
+ * The caller takes `du` off the striker along (`nx`, `nz`).
  */
 export function partContact(car: DeformableCar, box: ContactBox, dt: number): typeof partHit {
   partHit.touched = false;
@@ -501,6 +519,7 @@ export function partContact(car: DeformableCar, box: ContactBox, dt: number): ty
     shutDoorsOnSolid(car, box, dt);
     return partHit;
   }
+  if (leans(car)) return sweepLeaning(car, box);
   const ax = car.rightFlat;
   const az = car.fwdFlat;
   const p = car.group.position;
@@ -545,6 +564,48 @@ export function partContact(car: DeformableCar, box: ContactBox, dt: number): ty
   partHit.du = u0 - lane.u;
   partHit.nx = az.x * lane.dir;
   partHit.nz = az.z * lane.dir;
+  return partHit;
+}
+
+const _lidAt: LidProfile = { hingeY: 0, hingeZ: 0, edgeY: 0, edgeZ: 0, halfWidth: 0 };
+
+/**
+ * `partContact` for a car that leans or lies over: the striker's box as the car's own axes see it (`readSection`), each side's lane as wide as the box is at the doors' heights and the
+ * lid's at the lid's (`sectionWithin`). On the heading's level axes every height of a car on its roof was read upside down and its left door looked for on its right.
+ */
+function sweepLeaning(car: DeformableCar, box: ContactBox): typeof partHit {
+  const f = car.forward;
+  const along = (box.vx - car.velocity.x) * f.x + (box.vz - car.velocity.z) * f.z;
+  if (Math.abs(along) < 0.05 || Math.abs(detSin(box.yaw) * f.x + detCos(box.yaw) * f.z) < PARALLEL) return partHit;
+  readSection(car, box);
+  const lane = _lane;
+  lane.dir = along > 0 ? 1 : -1;
+  lane.face = lane.dir > 0 ? section.front : section.back;
+  lane.length = section.front - section.back;
+  lane.bottom = section.low;
+  lane.top = section.high;
+  lane.kg = box.kg;
+  const u0 = Math.abs(along);
+  lane.u = u0;
+  const d = car.style.door;
+  if (sectionWithin(d.hingeY - d.halfHeight, d.hingeY + d.halfHeight)) {
+    for (let q = 0; q < SIDES.length; q++) {
+      const side = SIDES[q]!;
+      const near = side > 0 ? section.x0 : -section.x1;
+      const far = side > 0 ? section.x1 : -section.x0;
+      if (far <= 0 || near > d.hingeX + d.length || near < bodyEdge(car, side, lane.bottom, lane.top)) continue;
+      lane.inner = near;
+      lane.width = far - near;
+      hitMirror(car, side, lane);
+      hitDoor(car, side, lane);
+      hitPanel(car, side, lane);
+    }
+  }
+  const lid = car.lidProfile(_lidAt);
+  if (sectionWithin(Math.min(lid.hingeY, lid.edgeY), Math.max(lid.hingeY, lid.edgeY))) hitLid(car, lane, (section.x0 + section.x1) / 2, (section.x1 - section.x0) / 2);
+  partHit.du = u0 - lane.u;
+  partHit.nx = car.fwdFlat.x * lane.dir;
+  partHit.nz = car.fwdFlat.z * lane.dir;
   return partHit;
 }
 
