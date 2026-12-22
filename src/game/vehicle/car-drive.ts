@@ -1,4 +1,3 @@
-import { EPICENTER } from "../deform/epicenter.ts";
 import * as THREE from "three";
 import type { DeformableCar } from "./car.ts";
 import type { CarFrame } from "./car-rig.ts";
@@ -270,10 +269,15 @@ export function applyDrive(car: DeformableCar, input: DriveInput, dt: number, to
   const tyreShare = standingBite(car);
   if (tyreShare === 0) return idleDriveState(d);
   // A pedal wakes a sleeping wreck only where it acts: the clip records the outputs (`idleDriveState` zeroes a dead or wheel-less car's), so a wake on the raw input would be one the replay never sees.
-  // `EPICENTER.holdWakes`: a brake held on a wreck at rest acts on nothing (there is no speed to take off), so it neither wakes the wreck nor restarts its rest timer: without this a
-  // braked wreck that stands still never sleeps (the timer is reset by every slice's pedal: 914 resets a second for 8 wrecks in the bench).
+  // A brake held on a wreck at rest, its wheel straight, acts on nothing (there is no speed to take off): it neither wakes the wreck nor restarts its rest timer, or a crashed traffic
+  // car or cop, which holds its brake for good, would never sleep. The brake let go wakes it: what held it on a slope is gone.
   // An intact car awake has no rest timer to restart (its own is `settleIntact`'s, which a held brake must not reset every step).
-  if ((car.asleep || car.deform.massActive) && (throttle !== 0 || brake !== 0 || input.ebrake) && !(EPICENTER.holdWakes === 1 && throttle === 0 && car.deform.massActive && !car.moving)) car.wake();
+  if (car.asleep || car.deform.massActive) {
+    const braked = brake !== 0 || input.ebrake;
+    const holdsStill = car.deform.massActive && command === 0 && !car.moving;
+    const letGo = !braked && (d.brake !== 0 || d.ebrake);
+    if (throttle !== 0 || letGo || (braked && !holdsStill)) car.wake();
+  }
   const k = CLASSES[carClass(car)];
   const realism = HANDLING.realism;
   // assists() reads only realism, so it reruns when that changes: called out of line, it boxed realism per step.

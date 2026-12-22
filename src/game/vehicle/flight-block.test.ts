@@ -176,6 +176,22 @@ describe("given a wreck at rest and a twin rebuilt from its flight block", () =>
   });
 });
 
+describe("given a running wreck asleep on the road with its brake held, or its handbrake, and its twin from its flight block", () => {
+  for (const [name, held] of [["brake", { ...IDLE, brake: 1 }], ["handbrake", { ...IDLE, ebrake: true }]] as const) {
+    it(`when both let the ${name} go in the next slice, then both are awake after it: the twin knows it was held`, () => {
+      const car = wreckUntil((c) => c.asleep);
+      expect(car.deform.drivetrainAlive, "control: its engine runs").toBe(true);
+      applyDrive(car, held, SLICE_S);
+      expect(car.asleep, `control: the held ${name} leaves it asleep`).toBe(true);
+      const twin = twinFromFlightBlock(car);
+      twin.deform.armMasses(twin.group, twin.velocity, twin.angular);
+      twin.asleep = true;
+      for (const c of [car, twin]) applyDrive(c, IDLE, SLICE_S);
+      expect([car.asleep, twin.asleep], "asleep: the car, its twin").toEqual([false, false]);
+    });
+  }
+});
+
 /** Where the car's flight block says it fell asleep: `sleepX`, `sleepZ`. */
 function sleepSpot(car: DeformableCar): number[] {
   const block = new Float64Array(FLIGHT);

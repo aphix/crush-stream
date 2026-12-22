@@ -679,7 +679,7 @@ export class StreamedDeformation extends DeformSolve {
   /** The solver arrays and vectors outside the scalar fields, `masses`, `beams` and `clusters` (the cage corners and the sensors' positions too: the next step's contacts read them before the structure step moves them) that one step leaves for the next to read (built with the car: a recorder's steady state allocates nothing). `massPos`: where the last skin bake had each mass, which the next step's `SKIN_DRIFT` test reads (left out, a restored wreck baked or kept a bake the live one did not). `keptTurn`: the wreck's kept turn (`keptSpin`), which its `yawRate` and so its doors' swing drive read (left out, a restored wreck's open door swung 1e-11 rad off and slowed the next striker differently). `clusterXf`, `netImpact`: the bake's cluster maps and roof imprint, which a panel torn before the next bake is cut from; the net state has them as float32. */
   private readonly simTables = {
     vecs: [this.impactLocal, this.impactInward, this.bodyC, this.bodyRestC, this.frameUp, ...this.cages.flatMap((c) => c.corners), ...this.sensors.map((x) => x.pos), ...this.skinRest],
-    arrays: [this.endEbs2, this.floorPost, this.hubStand, this.massPos, this.keptTurn, this.clusterXf, this.netImpact],
+    arrays: [this.endEbs2, this.floorPost, this.massPos, this.keptTurn, this.clusterXf, this.netImpact],
   };
 
   private simBlocks(): { vecs: THREE.Vector3[]; arrays: Float64Array[] } {

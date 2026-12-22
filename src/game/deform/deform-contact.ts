@@ -8,7 +8,6 @@ import {
   hypot2,
 } from "./physics-util.ts";
 import { DeformState, PLANT_QUIET } from "./deform-state.ts";
-import type { MassName } from "../kernel/rig-spec.ts";
 import { BodyFit } from "./body-fit.ts";
 import { detSin, detCos } from "../kernel/physics-core.js";
 import { CONTACT_REF_SLICE, MIN_IMPACT_ZONE, MIN_INERTIA, MIN_MASS_SUM, REST_SPIN, SQUASH_REACH } from "./constants.ts";
@@ -307,13 +306,11 @@ export abstract class DeformContact extends DeformState {
     this.prevYaw = group.rotation.y;
   }
 
-  /** Every mass's place in the frame `_toLocal` inverts, and where a hub stands in it (`hubStand`). */
+  /** Every mass's place in the frame `_toLocal` inverts. */
   private readLocals(): void {
     for (let mi = 0; mi < this.masses.length; mi++) {
       const m = this.masses[mi]!;
       m.local.copy(m.world).applyMatrix4(_toLocal);
-      this.hubStand[mi * 2] = m.local.x;
-      this.hubStand[mi * 2 + 1] = m.local.z;
     }
   }
 
@@ -568,13 +565,6 @@ export abstract class DeformContact extends DeformState {
   /** The crash window is closed and nothing squeezes the wreck: a face's push now moves it whole (`moveWhole`), its dent is kept. */
   get settled(): boolean {
     return !this.crushing && !this.bidirectional && !this.deepCrush;
-  }
-
-  /** How far (m, car frame, plan) the hub `name` stands from its pin (rest + shove) as the last `followGroup` read it: 0 for a popped hub. */
-  hubStandOff(name: MassName): number {
-    const m = this.masses.find((n) => n.name === name)!;
-    if (m.popped) return 0;
-    return hypot2(this.hubStand[m.index * 2]! - (m.rest.x + m.shoveX), this.hubStand[m.index * 2 + 1]! - (m.rest.z + m.shoveZ));
   }
 
   /** The planted hubs' world is their own, and the frame's seat step (`followGroup`) carries them (`moveWhole` leaves them to it: moved by both they walked off their pins by the whole hold), while the wreck is at rest: a wreck still turning (`REST_SPIN`) is in flight, and its hubs are the flight's. */

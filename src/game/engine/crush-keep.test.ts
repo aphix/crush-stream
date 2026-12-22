@@ -1,3 +1,4 @@
+import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { FREEWHEEL, launch, makeWorld, runWall, tickWorld, type CrashWorld } from "../contact/crash-scenarios.test-util.ts";
 import { makeBox, solidFace, strikeCar } from "../contact/external-contact.ts";
@@ -48,6 +49,17 @@ function wreck(style: CarStyleId, cls: VehicleClassId): DeformableCar {
   runWall(50, 1, "front", { car });
   expect(car.deform.frozen, `${style}: the wreck did not freeze`).toBeTruthy();
   return car;
+}
+
+const _hubAt = new THREE.Vector3();
+
+/** How far (m, car frame, plan) the hub `name` of `car` stands in the world from its pin (rest + shove): 0 for a popped hub. */
+function hubOffPin(car: DeformableCar, name: (typeof HUB_NAMES)[number]): number {
+  const hub = car.deform.masses.find((m) => m.name === name)!;
+  if (hub.popped) return 0;
+  car.group.updateMatrixWorld(true);
+  car.group.worldToLocal(_hubAt.copy(hub.world));
+  return Math.hypot(_hubAt.x - (hub.rest.x + hub.shoveX), _hubAt.z - (hub.rest.z + hub.shoveZ));
 }
 
 /** Mean inward travel (m) of the skin's front band, from a bake of the masses as they stand now. */
@@ -222,7 +234,7 @@ for (const [style, cls] of STYLES) {
         let worst = 0;
         for (let t = 0; t < 3; t += 1 / FRAME_HZ) {
           tickWorld(w);
-          for (const name of HUB_NAMES) worst = Math.max(worst, car.deform.hubStandOff(name));
+          for (const name of HUB_NAMES) worst = Math.max(worst, hubOffPin(car, name));
         }
         expect(worst, `${style} ${way}: a hub stood ${(worst * 1000).toFixed(0)} mm off its pin`).toBeLessThanOrEqual(HUB_STAND_MAX);
       }
