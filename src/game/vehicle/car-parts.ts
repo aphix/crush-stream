@@ -515,17 +515,21 @@ export abstract class CarParts extends CarGlass {
 
     if (p.hinge === "two-point") {
       if (p.bumper) {
-        const fl = this.deform.massLocal(p.name === BUMPER_F ? "bumperFL" : "bumperRL");
-        const fr = this.deform.massLocal(p.name === BUMPER_F ? "bumperFR" : "bumperRR");
-        p.object.position.set((fl.x + fr.x) * 0.5, (fl.y + fr.y) * 0.5, (fl.z + fr.z) * 0.5);
+        const front = p.name === BUMPER_F;
+        const fl = this.deform.massLocal(front ? "bumperFL" : "bumperRL");
+        const fr = this.deform.massLocal(front ? "bumperFR" : "bumperRR");
+        const restL = this.deform.massRest(front ? "bumperFL" : "bumperRL");
+        const restR = this.deform.massRest(front ? "bumperFR" : "bumperRR");
+        // Its seat plus how far its corners' masses moved: the masses stand up to 18 cm off the seat at rest (the monster's front 17.5 cm over it, the sedan's rear 15 cm under).
+        p.object.position.x += (fl.x - restL.x + fr.x - restR.x) * 0.5;
+        p.object.position.y += (fl.y - restL.y + fr.y - restR.y) * 0.5;
+        p.object.position.z += (fl.z - restL.z + fr.z - restR.z) * 0.5;
         // It turns with the line of its two corners: a corner hit carries its end in with that corner. A rigid cover reaches past its
         // corner seats, so it turns by the corners' gap over its own width: its ends move as far as their corners, not further.
-        p.object.rotation.y = detAtan2(fl.z - fr.z, 2 * bumperHalfWidth(p.object));
-        const front = p.name === BUMPER_F;
+        p.object.rotation.y = detAtan2(fl.z - restL.z - (fr.z - restR.z), 2 * bumperHalfWidth(p.object));
         if (front) this.foldBar(p, fl, fr);
-        const seatZ = (front ? this.style.bumpers.front : this.style.bumpers.rear).seat.z;
         // Squashed by the more-pushed corner: a hit on either corner squashes it alike (it read the left corner alone).
-        const span = Math.max(Math.abs(fl.z - (front ? seatZ : -seatZ)), Math.abs(fr.z - (front ? seatZ : -seatZ)));
+        const span = Math.max(Math.abs(fl.z - restL.z), Math.abs(fr.z - restR.z));
         p.object.scale.set(1 + t * 0.04, Math.max(0.45, 1 - t * 0.28), Math.max(0.18, 1 - span * 0.45));
         // Hangs by the corner that took less: rolls about it, the struck end drops.
         const left = this.deform.sensorCompression(p.attachL);
