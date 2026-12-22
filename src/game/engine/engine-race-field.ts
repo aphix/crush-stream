@@ -837,6 +837,8 @@ export abstract class RaceField {
   protected lobbyScene(): void {
     for (let i = 0; i < this.host.live().length; i++) this.placeLobby(i);
     this.resetProps();
+    // Not in `resetProps`: a highlight clip calls that, and hands go on holding what they hold.
+    this.moved.count = 0;
   }
 
   /** The field parked for the menu: on the race's grid, or (the Survival menu) abreast on the Survival course's start like the run's. */
@@ -906,6 +908,7 @@ export abstract class RaceField {
     }
     this.art = null;
     this.track = null;
+    this.moved.count = 0;
     this.placed = [];
     this.colliders = [];
     this.walls = [];

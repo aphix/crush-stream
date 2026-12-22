@@ -3,6 +3,8 @@ import { hypot2 } from "../kernel/physics-core.js";
 import type { HighlightClip } from "../match/highlights.ts";
 import { Reader, Writer } from "../net/codec.ts";
 import { LEAN_ROW, MAX_LEANS, readCourseKey } from "../net/course-key.ts";
+import { MovedProps } from "../net/moved-props.ts";
+import { PREFAB } from "../world/constants.ts";
 import { OPENWORLD_ID } from "../world/openworld/openworld-course.ts";
 import { propColliders, type PropCollider } from "../world/placements.ts";
 import { makeWorld, type World } from "../world/race-world.test-util.ts";
@@ -76,6 +78,42 @@ describe("given a guest's oval whose lamp post is off its spot or leans", () => 
     expect(w.race.hearProps(upright), "it is broken here, standing there").toBe(false);
     expect(w.race.propKnocked(lamp.index), "nothing changed").toBe(true);
     expect(w.race.hearProps(broken), "as it is here").toBe(true);
+  });
+});
+
+describe("given a guest's open world and a host's message that two bins are off their spots, one of them in the table of moved ones", () => {
+  /** The message heard: its two bins, and the props that flew off here. */
+  function heard() {
+    const w = makeWorld();
+    w.race.showLobby(OPENWORLD_ID);
+    const flown: number[] = [];
+    w.onKnock = (index) => void flown.push(index);
+    const [held, struck] = [...w.race["placed"].entries()].filter(([, prop]) => prop.prefab === PREFAB.litterBin).map(([index]) => index);
+    const knocked = bitOf(w, held!);
+    knocked[struck! >> 3]! |= 1 << (struck! & 7);
+    const moved = new MovedProps();
+    moved.who[moved.add(held!)] = 2;
+    expect(w.race.hearProps({ knocked, leans: new Float32Array(0) }, moved), "heard with nothing to clear").toBe(true);
+    return { w, held: held!, struck: struck!, flown };
+  }
+
+  it("when it is heard, then both are off their spots, only the one not in the table topples, and the table says whose hands have the other", () => {
+    const { w, held, struck, flown } = heard();
+    expect([w.race.propKnocked(held), w.race.propKnocked(struck)], "off their spots").toEqual([true, true]);
+    expect(flown.length, "props that flew").toBe(1);
+    expect(flown[0], "the one that flew").toBe(struck);
+    expect(w.race.moved.heldBy(2), "the row player 2 holds").toBe(0);
+  });
+
+  it("when a highlight clip puts the props back, then the table is kept; when the lobby is reset or another course is loaded, then it is empty", () => {
+    const { w } = heard();
+    w.race.resetProps();
+    expect(w.race.moved.count, "rows after a clip").toBe(1);
+    w.race.reset();
+    expect(w.race.moved.count, "rows after a reset").toBe(0);
+    w.race.moved.add(3);
+    w.race.showLobby("oval");
+    expect(w.race.moved.count, "rows on another course").toBe(0);
   });
 });
 
