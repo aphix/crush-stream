@@ -6,7 +6,7 @@ import { residentFirstName } from "../ai/civilians/civilian-mood.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import type { AnimalArt } from "../present/animal-art.ts";
-import { STIMULUS } from "../present/civilian-gaze.ts";
+import { wrapAngle } from "../present/walker-math.ts";
 import { activeGround } from "../world/ground.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
 
@@ -19,6 +19,16 @@ const TRIES = 5;
 const TRY_S = 2;
 /** How far (m) ahead of somebody he is put, facing her: she may walk up to a metre nearer before he presses. */
 const AHEAD_M = 1.6;
+/** To the side of her path he is this far (m) off it and this far ahead of her when he is offered her, having stood up for this long (s): still ahead of her a second later, if she walks. */
+const ASIDE_M = 1.1;
+const TO_COME_M = 1.2;
+const STOOD_UP_S = 0.3;
+/** The thing on her other side is this far (rad) off the way she faces. */
+const OTHER_SIDE_RAD = 1;
+/** A look is on a thing within this (rad), 5 degrees. */
+const ON_IT_RAD = 0.09;
+/** Farther from her than anybody notices him (m). */
+const UNSEEN_M = 14;
 
 // One engine for the file: a second `CrashEngine` in the same process never resolves `ready`.
 let rig: OnFootRig;
@@ -58,6 +68,39 @@ function standBySomebody(): number {
     rig.run(TRY_S);
   }
   throw new Error("nobody in the street could be spoken to");
+}
+
+/** He stands to the side of the path of somebody who is with nobody, facing her, and is offered to talk to her: her row in the crowd, and which side of her he is on (1: her +x). */
+function standBeside(): { she: number; side: number } {
+  const { poses } = city();
+  for (let tried = 0; tried < TRIES; tried++) {
+    for (const she of peopleOut()) {
+      if (poses.partner[she]! >= 0) continue;
+      for (const side of [1, -1]) {
+        const yaw = poses.yaw[she]!;
+        const ahead = TO_COME_M + STOOD_UP_S * poses.speed[she]!;
+        const x = poses.x[she]! + ahead * detSin(yaw) + side * ASIDE_M * detCos(yaw);
+        const z = poses.z[she]! + ahead * detCos(yaw) - side * ASIDE_M * detSin(yaw);
+        rig.standAt(x, z, yaw + Math.PI + side * Math.atan2(ASIDE_M, TO_COME_M));
+        const now = offered();
+        if (now.verb === "Talk" && now.index === she) return { she, side };
+      }
+    }
+    rig.run(TRY_S);
+  }
+  throw new Error("nobody in the street could be stood beside");
+}
+
+/** Where she looks, off the way she faces (rad): the turns of her torso, head and eyes as they are drawn. */
+function lookTurn(she: number): number {
+  const { torsoTwist, headYaw, eyeYaw } = rig.engine["openWorld"].gaze!.gaze;
+  return torsoTwist[she]! + headYaw[she]! + eyeYaw[she]!;
+}
+
+/** The way from her to (x, z), off the way she faces (rad). */
+function bearingFrom(she: number, x: number, z: number): number {
+  const { poses } = city();
+  return wrapAngle(Math.atan2(x - poses.x[she]!, z - poses.z[she]!) - poses.yaw[she]!);
 }
 
 /** The first cat or dog at rest out on the street's own level, a metre ahead of him as he faces it; its row in the crowd. */
@@ -170,7 +213,7 @@ describe("given him on foot before a cat or dog at rest", () => {
 });
 
 describe("given him on foot face to face with somebody in the street", () => {
-  it("when E is pressed, then the prompt named her, she speaks by name and turns to him, and the city's own record of her does not change", () => {
+  it("when E is pressed, then the prompt named her, she speaks by name, and the city's own record of her does not change", () => {
     const she = standBySomebody();
     const { state } = city();
     const name = residentFirstName(state, she);
@@ -183,8 +226,38 @@ describe("given him on foot face to face with somebody in the street", () => {
     expect(hud().said?.line.length, "her line's length").toBeGreaterThan(0);
     expect(firstMismatch(row(), before), "her row in the city").toBeUndefined();
     expect(firstMismatch(city().eventLog(), log), "the city's log").toBeUndefined();
-    rig.run(0.6);
-    expect(rig.engine["openWorld"].gaze!.gaze.lookKind[she], "she looks at what the talk asked of her").toBe(STIMULUS.attend);
+  });
+
+  it("when he speaks to somebody who is looking at something on her other side, then she turns her head from it to him, and faces ahead again when the look is over and he has gone", () => {
+    const world = rig.engine["openWorld"];
+    const { minds } = world;
+    // Her own passing thoughts turn her head too.
+    world.minds = null;
+    try {
+      const { she, side } = standBeside();
+      const { poses } = city();
+      const { gaze } = world.gaze!;
+      const away = poses.yaw[she]! - side * OTHER_SIDE_RAD;
+      gaze.attend(she, poses.x[she]! + 8 * detSin(away), poses.feetY[she]! + 1.5, poses.z[she]! + 8 * detCos(away), 20, 0.9);
+      rig.run(0.25);
+      expect(lookTurn(she) * side, "control: she looks the other way (rad)").toBeLessThan(-0.4);
+      expect(offered().index, "control: still the one offered").toBe(she);
+      rig.press("KeyE");
+      rig.run(0.5);
+      const { x, z } = rig.torso();
+      expect(Math.abs(wrapAngle(lookTurn(she) - bearingFrom(she, x, z))), "her look off him (rad)").toBeLessThan(ON_IT_RAD);
+      expect((gaze.headYaw[she]! + gaze.torsoTwist[she]!) * side, "her head's own turn to his side, not her eyes' alone (rad)").toBeGreaterThan(0.3);
+      const behind = poses.yaw[she]! + Math.PI;
+      rig.standAt(poses.x[she]! + UNSEEN_M * detSin(behind), poses.z[she]! + UNSEEN_M * detCos(behind), behind);
+      let ahead = Infinity;
+      for (let frame = 0; frame < 4 / FRAME; frame++) {
+        rig.run(FRAME);
+        ahead = Math.min(ahead, Math.abs(lookTurn(she)));
+      }
+      expect(ahead, "the nearest her look came to straight ahead (rad)").toBeLessThan(ON_IT_RAD);
+    } finally {
+      world.minds = minds;
+    }
   });
 
   it("when E is pressed again, then she says her next line; left alone the words go", () => {
