@@ -11,7 +11,7 @@ const PLAYERS_AT = 0;
 const COPS_AT = MAX_CARS;
 const MEDICS_AT = MAX_CARS + FOOT_COP_COUNT;
 
-/** The one index of every person: civilian `c` is `c`, the player of car `k` is `capacity + k`, foot cop `k` is `capacity + MAX_CARS + k` and medic `k` is `capacity + MAX_CARS + FOOT_COP_COUNT + k`. */
+/** The one index of every person: civilian `c` is `c`, the player of car `k` is `capacity + k`, foot cop `k` is `capacity + MAX_CARS + k` and medic `k` is `capacity + MAX_CARS + FOOT_COP_COUNT + k`: a cop's number past the last cop is a medic's. */
 export function personOf(kind: number, id: number, capacity: number): number {
   if (kind === BODY_KIND.civilian) return id;
   if (kind === BODY_KIND.player) return capacity + PLAYERS_AT + id;
