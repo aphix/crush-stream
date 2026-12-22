@@ -384,3 +384,38 @@ describe("given a camera over a wall 30 m off", () => {
     expect(Math.abs(y - EYE_Y) < 0.05, `hooked at ${y.toFixed(2)} m`).toBeTruthy();
   });
 });
+
+describe("given a cable tied to a lamp post as a fixed point, another tied to a wall, and a first end held on the post", () => {
+  /** The post's plan spot and its head's height, and a second fixed point well away from it. */
+  const POST = { x: 4, z: -AHEAD, top: 4.6 };
+  const FAR = { x: 30, y: 1, z: -AHEAD };
+
+  function tied() {
+    const { director, tethers } = rig(new THREE.Scene());
+    const cable = (x: number, y: number, z: number): number => {
+      const slot = tethers.open(0);
+      tethers.setEnd(slot, 0, WORLD, FAR.x, FAR.y, FAR.z + 5);
+      tethers.setEnd(slot, 1, WORLD, x, y, z);
+      tethers.fit(slot, []);
+      return slot;
+    };
+    const onPost = cable(POST.x + 0.1, 2, POST.z);
+    const onWall = cable(FAR.x, FAR.y, FAR.z);
+    const hold = director["holds"][0]!;
+    Object.assign(hold, { held: true, car: WORLD, thing: 0 });
+    hold.world.set(POST.x, 1, POST.z + 0.1);
+    return { director, tethers, onPost, onWall, hold };
+  }
+
+  it("when the post breaks, then its cable and the held end are let go and the wall's cable stays", () => {
+    const { director, tethers, onPost, onWall, hold } = tied();
+    director.postBroke(POST.x, POST.z, POST.top);
+    expect([tethers.isAlive(onPost), hold.held, tethers.isAlive(onWall)], "the post's cable, the held end, the wall's cable").toEqual([false, false, true]);
+  });
+
+  it("when another post 5 m off breaks, then nothing is let go", () => {
+    const { director, tethers, onPost, onWall, hold } = tied();
+    director.postBroke(POST.x + 5, POST.z, POST.top);
+    expect([tethers.isAlive(onPost), hold.held, tethers.isAlive(onWall)], "the post's cable, the held end, the wall's cable").toEqual([true, true, true]);
+  });
+});

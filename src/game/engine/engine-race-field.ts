@@ -9,7 +9,7 @@ import { activeGround, NO_FLOOR, setGround } from "../world/ground.ts";
 import type { PropHits } from "../contact/prop-contact.ts";
 import { Campaign } from "../match/campaign.ts";
 import { placeCourse, propColliders, solidsOf, type Placed, type PropCollider } from "../world/placements.ts";
-import { SIGNAL_POST_STYLE } from "../world/posts.ts";
+import { postOf, SIGNAL_POST_STYLE } from "../world/posts.ts";
 import { armSolids, Surface } from "../world/surfaces.ts";
 import { wallColliders } from "../world/track-sections.ts";
 import { RaceBrain } from "../ai/race-ai.ts";
@@ -27,7 +27,7 @@ import type { TrackArt } from "../present/track-art.ts";
 import type { ViewDistance } from "../present/player-quality.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import type { FigureStrike } from "../scenes/figure-strike.ts";
-import { raceSight, sightLine, type Sight } from "../present/spectate-cam.ts";
+import { raceSight, sightLine, sightPosts, type Sight } from "../present/spectate-cam.ts";
 import { parseTrack, type TrackJson } from "../world/track-schema.ts";
 import { SCENERY_ARM, type SceneryArm } from "../world/constants.ts";
 import { Track, blankPoint, blankProjection, pointOn } from "../world/track.ts";
@@ -219,9 +219,13 @@ export abstract class RaceField {
   });
   /** A wall or solid prop hit car `i` closing at `closing` m/s at (x, z): the recorder, or a highlight replay while one runs. */
   onWallHit: (i: number, closing: number, x: number, z: number) => void = (i, closing, x, z) => this.recorder.wallHit(i, closing, x, z);
+  /** A post broke or stood up again since the course's sight (shared by every race on it) was last read. */
+  private sightStale = false;
+
   /** The course's walls and props as the shared rule meets them (`courseContact`): the recorder and the art hear a knock, a solid hit is a wall hit. */
   protected readonly propHits: PropHits = {
     knock: (index, car, vx, vy, vz, at) => {
+      this.sightStale = true;
       this.recorder.knock(index, car);
       this.host.knockProp(index, car, vx, vy, vz, at);
       this.host.heard(car, hypot2(vx, vz) * KNOCK_HEARD, 0, 0, index, true);
@@ -394,7 +398,7 @@ export abstract class RaceField {
   courseObstacles(): Obstacles | null {
     if (!this.track) return null;
     if (this.obstaclesOf !== this.colliders) {
-      this.obstacles = new Obstacles(this.colliders);
+      this.obstacles = new Obstacles(this.colliders, this.knocked);
       this.obstaclesOf = this.colliders;
     }
     return this.obstacles;
@@ -402,7 +406,17 @@ export abstract class RaceField {
 
   /** The loaded course's solids for the spectator cams' sight lines (built once per course); null off a race. */
   courseSight(): Sight | null {
-    return this.track ? raceSight(this.track, this.placed) : null;
+    if (!this.track) return null;
+    const sight = raceSight(this.track, this.placed);
+    if (this.sightStale) sightPosts(sight, this.colliders, this.knocked);
+    this.sightStale = false;
+    return sight;
+  }
+
+  /** Where placement `index` stands (m, plan) and how high its top is (m, world), null when it is no post. */
+  postAt(index: number): { x: number; z: number; top: number } | null {
+    const p = this.placed[index];
+    return p === undefined || postOf(p.prefab, p.style) === undefined ? null : { x: p.x, z: p.z, top: p.y + PREFABS[p.prefab].size[1] * p.sy };
   }
 
   /** The loaded course's bounds (m); null off a race. */
@@ -494,7 +508,7 @@ export abstract class RaceField {
     this.session = new RaceSession(tr, ordered, { laps: this.rules.laps, noReset: sv ? true : this.rules.noReset, survival: sv ? SURVIVAL : undefined });
     this.brain = new RaceBrain(tr, racers);
     this.brain.guarded = this.policeFrom;
-    this.police = sv ? new HunterBrain(tr, this.colliders, racers, this.policeFrom, pcount, this.seed) : pcount > 0 ? new PoliceBrain(tr, this.brain, this.policeFrom, pcount, this.seed, Uint8Array.from(this.entrants, (e) => (e.kind === "remote" ? 1 : 0))) : null;
+    this.police = sv ? new HunterBrain(tr, this.colliders, racers, this.policeFrom, pcount, this.seed, this.knocked) : pcount > 0 ? new PoliceBrain(tr, this.brain, this.policeFrom, pcount, this.seed, Uint8Array.from(this.entrants, (e) => (e.kind === "remote" ? 1 : 0))) : null;
     const n = this.policeFrom + pcount;
     while (this.snaps.length < n) this.snaps.push(blankAiCar(this.snaps.length));
     while (this.poses.length < racers) this.poses.push({ x: 0, z: 0, yaw: 0, vx: 0, vz: 0, alive: true });
@@ -567,6 +581,7 @@ export abstract class RaceField {
   resetProps(): void {
     this.knocked.fill(0);
     this.solids.standPosts();
+    this.sightStale = true;
   }
 
   /** The traffic signals drawn on the course's signal poles go where their poles do: `move(head, by, broken)`, a head for every pole in the course's order. */
@@ -601,6 +616,7 @@ export abstract class RaceField {
     for (let i = 0; i < this.knocked.length; i++) {
       if (!((bits[i >> 3] ?? 0) & (1 << (i & 7))) || this.knocked[i]) continue;
       this.knocked[i] = 1;
+      this.sightStale = true;
       const post = this.solids.posts?.slotOf(i) ?? -1;
       if (post >= 0) this.solids.fellPost(post);
       this.host.knockProp(i, -1, 0, 0, 0);
@@ -746,6 +762,7 @@ export abstract class RaceField {
     this.solids = solidsOf(this.walls, this.colliders);
     armSolids(this.solids);
     this.knocked = new Uint8Array(this.placed.length);
+    this.sightStale = true;
     // The race's own sky and fog stand before its art lights the scene (`WorldStage.look` recolours them, so they must not be the sandbox's, kept whole for `exit`); the time of day recolours them after.
     const env = tr.json.environment;
     const sky = new THREE.Color(env.sky);

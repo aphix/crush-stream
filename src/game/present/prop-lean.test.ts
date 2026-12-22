@@ -79,11 +79,13 @@ describe("given two acorn lamps drawn, one of them struck", () => {
     tumble.place(0, new THREE.Vector3(20, 0.2, -7), lying);
     const dead = meshes[3]!;
     expect(shows(head!, 0), "its lit head").toBe(false);
+    expect(Array.from(post!.userData.knockOf as Int32Array), "what a hook may take: the broken post, not the standing one").toEqual([0, -1]);
     expect(shows(pool!, 0), "its pool").toBe(false);
     expect(drawnAt(dead, 0, ACORN_LAMP.globeCentre).distanceTo(drawnAt(post!, 0, ACORN_LAMP.globeCentre)), "the dark head on its post (m)").toBeLessThan(1e-5);
     expect(drawnAt(post!, 0, ACORN_LAMP.height).distanceTo(drawnAt(post!, 0, 0)), "it lies at its real length (m)").toBeCloseTo(ACORN_LAMP.height, 4);
     expect([shows(head!, 1), shows(pool!, 1), shows(dead, 1)], "the other lamp: lit, its pool, no dark head").toEqual([true, true, false]);
     tumble.reset();
+    expect(Array.from(post!.userData.knockOf as Int32Array), "a standing post stays put").toEqual([-1, -1]);
     expect([shows(head!, 0), shows(pool!, 0)], "lit again").toEqual([true, true]);
     expect(drawnAt(post!, 0, ACORN_LAMP.height).distanceTo(new THREE.Vector3(LAMP.x, LAMP.y + ACORN_LAMP.height, LAMP.z)), "standing again (m)").toBeLessThan(1e-5);
   });

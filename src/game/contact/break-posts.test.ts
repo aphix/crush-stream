@@ -123,16 +123,17 @@ describe("given a post hit harder than it can take", () => {
     expect(driveAt(LAMP, [7], 2).breaks, "breaks 2 m up").toBe(1);
   });
 
-  it("when the posts are stood up again, then the broken one stops a car as it did whole", () => {
+  it("when the posts are stood up again, then the broken one leans at a hit and stops the car as it did whole", () => {
     const { solids } = driveAt(LAMP, [15]);
     const car = makeCar("shape");
     const world = makeWorld([car], false, false, null);
     world.world.collide = (c, i, h) => propContact(c, i, solids, new Uint8Array(1), { knock: () => {}, fx: () => {}, wall: () => {} }, h);
     solids.standPosts();
     expect(solids.posts!.lean(0), "lean (rad)").toBe(0);
-    launch(car, 0, 0, 0, 0, 3);
+    launch(car, 0, 0, 0, 0, 8);
     armSolids(solids);
     for (let f = 0; f < RUN_S * FRAME_HZ; f++) tickWorld(world);
     expect(car.group.position.z, "the car's middle (m)").toBeLessThan(AHEAD);
+    expect(solids.posts!.lean(0), "its lean at the new hit (rad)").toBeCloseTo(driveAt(LAMP, [8]).lean, 5);
   });
 });

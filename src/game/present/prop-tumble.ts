@@ -68,6 +68,8 @@ export class PropTumble {
   /** Per group of `meshes`: what each part is of a lamp (`PrefabPart.light`), null for a prefab with no light; and its dark heads, made when the first lamp of it breaks. */
   private readonly lights: (readonly PrefabPart["light"][] | null)[] = [];
   private readonly deadHeads = new Map<number, THREE.InstancedMesh>();
+  /** Per group: the placement a hook may take by instance slot, -1 for what stays put: a knockable prop, a post once it is broken (`mesh.userData.knockOf`). */
+  private readonly knockOf: Int32Array[] = [];
   private readonly sways = new Map<number, Sway>();
   /** How many of `sways` still move. */
   private swaying = 0;
@@ -116,6 +118,7 @@ export class PropTumble {
       let built = parts.get(partsKey);
       if (!built) parts.set(partsKey, (built = prefabParts(id, mats, style)));
       const knockOf = Int32Array.from(list, (idx) => (PREFABS[id].body === "knock" ? idx : -1));
+      this.knockOf.push(knockOf);
       const group = this.meshes.length;
       this.lights.push(built.some((part) => part.light !== undefined) ? built.map((part) => part.light) : null);
       this.meshes.push(
@@ -142,7 +145,10 @@ export class PropTumble {
     const p = this.placed[index]!;
     const first = this.moved[index] !== FLOWN;
     this.moved[index] = FLOWN;
-    if (first) this.endSway(index);
+    if (first) {
+      this.endSway(index);
+      this.knockOf[this.cell[index]!]![this.slot[index]!] = index;
+    }
     const m = this.m4.compose(base, q, this.sc.set(p.sx, p.sy, p.sz));
     if (this.lights[this.cell[index]!] === null) this.grow(this.write(index, m), m);
     else this.placeLamp(index, m, first);
@@ -234,6 +240,7 @@ export class PropTumble {
     for (let slot = 0; slot < dead.count; slot++) dead.setMatrixAt(slot, _rest);
     dead.geometry.computeBoundingSphere();
     dead.boundingSphere = lit.boundingSphere!.clone();
+    dead.userData.knockOf = this.knockOf[group]!;
     this.add(dead, id, null, false);
     this.deadHeads.set(group, dead);
     return dead;
@@ -269,6 +276,7 @@ export class PropTumble {
       const was = this.moved[i]!;
       if (!was) continue;
       this.moved[i] = 0;
+      if (PREFABS[this.placed[i]!.prefab].body !== "knock") this.knockOf[this.cell[i]!]![this.slot[i]!] = -1;
       const meshes = this.write(i, restMatrix(this.placed[i]!, this.poses[i]!, this.m4));
       if (was !== HIDDEN) for (let k = 0; k < meshes.length; k++) meshes[k]!.computeBoundingSphere();
       for (let k = 0; k < this.followers.length; k++) this.followers[k]!(i, null, false);

@@ -915,7 +915,11 @@ export class CrashEngine extends EngineGarage {
         const at = struck.group.position;
         this.audioFeed.wall(struck, impulse, knocked ? at.x : x, at.y, knocked ? at.z : z, propSoundMat(MATERIALS[this.race.heardMaterial(index, x, z, knocked)]![0]));
       },
-      knockProp: (index, car, vx, vy, vz, at) => this.ragdolls.knockProp(index, car, vx, vy, vz, at),
+      knockProp: (index, car, vx, vy, vz, at) => {
+        this.ragdolls.knockProp(index, car, vx, vy, vz, at);
+        const post = this.race.postAt(index);
+        if (post !== null) this.tether.postBroke(post.x, post.z, post.top);
+      },
       buildArt: (track, placed, drawn, arm) => {
         this.queueWarm();
         const art = new TrackArt(track, placed, this.stage, thinScenery(drawn, sceneryShare(track.id, this.cine.tier, this.deviceClass === "desktop"), this.drawsFar(track.id)), reliefForTier(this.cine.tier, this.cine.marks.phone), this.deviceClass !== "desktop");

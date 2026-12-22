@@ -238,14 +238,14 @@ export class HunterBrain extends CopBrain {
   private row = 0;
   private readonly at = { x: 0, z: 0, yaw: 0 };
 
-  /** `racers` cars (ids 0 …) are hunted; the units follow them from `first`. */
-  constructor(track: Track, colliders: readonly PropCollider[], racers: number, first: number, count: number, seed: number) {
+  /** `racers` cars (ids 0 …) are hunted; the units follow them from `first`. `gone`: the course's props off their spots (`Obstacles`). */
+  constructor(track: Track, colliders: readonly PropCollider[], racers: number, first: number, count: number, seed: number, gone?: Uint8Array) {
     super(track, first, count, seed);
     const spec = track.survival;
     if (!spec) throw new Error(`${track.id} has no survival anchors`);
     this.racers = racers;
     this.formation = spec.formation;
-    this.obstacles = new Obstacles(colliders);
+    this.obstacles = new Obstacles(colliders, gone);
     this.state = new Uint8Array(count);
     this.settled = new Uint8Array(count);
     this.aim = new Int16Array(count).fill(-1);
