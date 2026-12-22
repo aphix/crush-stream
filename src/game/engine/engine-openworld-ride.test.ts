@@ -43,13 +43,18 @@ describe("given the real engine in the open world, its player on foot with an em
   const world = () => rig.engine["openWorld"];
   const table = () => rig.engine["desk"].table;
 
-  /** An empty car the traffic has let go of for good, set at rest beside car `by`, the one he drives: each row gets a fresh one, whatever earlier rows did to the cars. */
+  /** The cars rows have stood beside his: put away before each row, or the next row's would stand inside one an earlier row left on that spot. */
+  const usedCars = new Set<number>();
+
+  /** An empty car the traffic has let go of for good, set at rest beside car `by`, the one he drives: repaired and alone there, whatever earlier rows did to the cars. */
   function parkedCar(by = 0): number {
     const own = rig.cars()[by]!;
     for (let index = 1; index < rig.cars().length; index++) {
       if (!world().canEnter(index) || table().takenMask(index) !== 0) continue;
       world().adopt(index);
+      usedCars.add(index);
       const spot = rig.beside(own, SIDE_M, -BEHIND_M);
+      rig.cars()[index]!.stored = false;
       rig.place(index, spot.x, spot.z);
       return index;
     }
@@ -97,6 +102,7 @@ describe("given the real engine in the open world, its player on foot with an em
     table().leave(OTHER);
     rig.engine["desk"]["lastDriven"][HOST] = HOST;
     rig.sit(0);
+    for (const index of usedCars) rig.engine["storeTrafficCar"](rig.cars()[index]!, index);
     rig.run(0.2);
   });
   afterEach(() => realClock());
