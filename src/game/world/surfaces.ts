@@ -1795,6 +1795,11 @@ function answer(q: Float64Array, out: Float64Array): void {
   out[C_AUX] = 1;
 }
 
+/** Whether the last point query's answer `out` is a side of one of `s`'s own patches. `C_ARG` numbers the patch in the surface that answered, and the static ground, the armed solids and the car tops all answer one query. */
+export function sideOf(s: Surface, out: Float64Array): boolean {
+  return out[C_H] === NONE && live.side === s;
+}
+
 /** The plan velocity (m/s: x into `v[0]`, z into `v[1]`) of the patch that gave the last point query's answer `out`: a moving prism's (`movePrism`: a press plate, the slab), else 0. A car's top or flank moves with its car, which `C_OWNER` names. */
 export function answerPlanVelocity(out: Float64Array, v: Float64Array): void {
   const side = out[C_H] === NONE;
@@ -2123,7 +2128,7 @@ function endsNear(s: Surface, i: number, q: Float64Array, skip: number): boolean
     const len = P[o + D_LEN]!;
     const along = (dx * P[o + D_EX]! + dz * P[o + D_EZ]!) / len;
     const lat = (dx * P[o + D_EZ]! - dz * P[o + D_EX]!) / len;
-    const side = P[o + D_HALF]! + (lat > 0 ? P[o + D_RUNR]! : P[o + D_RUNL]!);
+    const side = P[o + D_HALF]! + (lat > 0 ? P[o + D_RUNL]! : P[o + D_RUNR]!);
     return along < r || along > len - r || Math.abs(Math.abs(lat) - side) < r;
   }
   const rad2 = P[o + P_RAD2]!;

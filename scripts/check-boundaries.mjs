@@ -121,7 +121,7 @@ const HOT = {
   "src/game/contact/cage-outline.ts": ["sampleField", "worldBand", "bandsMeet"],
   "src/game/contact/pair-contact.ts": ["resolveCarPair", "impulseCar", "pushCar", "scrapePair", "pointVelocity", "exchangePair", "loadPair"],
   "src/game/contact/prop-contact.ts": ["propContact", "solidContact", "sideContact", "measure", "coplanar"],
-  "src/game/contact/external-contact.ts": ["partContactPair", "partContact", "faceOverlap", "shiftVelocities", "carRow", "takeRow", "moveAsOneBody", "exchange"],
+  "src/game/contact/external-contact.ts": ["partContactPair", "partContact", "outlineAcross", "cageAcross", "cutAcross", "faceOverlap", "faceDepth", "shiftVelocities", "carRow", "takeRow", "moveAsOneBody", "exchange"],
   "src/game/vehicle/car-drive.ts": ["applyDrive", "input"],
   "src/game/vehicle/car-rest.ts": ["keepsSleeping", "settleIntact", "restHold", "driveAtRest"],
   "src/game/vehicle/drive-input.ts": ["readIntent", "shapeDrive"],

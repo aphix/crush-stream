@@ -381,12 +381,13 @@ export abstract class DeformState extends DeformHit {
     );
   }
 
-  impulseAt(worldPoint: THREE.Vector3, worldNormal: THREE.Vector3, closing: number): void {
+  /** A hit's own kick on the masses near `worldPoint`, closing at `closing` m/s along `worldNormal`; the lower the hit over the car's origin (its height `originY`), the more it lifts the tail. */
+  impulseAt(worldPoint: THREE.Vector3, worldNormal: THREE.Vector3, closing: number, originY: number): void {
     if (!this.massActive) return;
     this.thaw();
     const seed = THREE.MathUtils.clamp(Math.abs(closing) * 0.0025 * this.squash, 0.01, 0.08);
     const kick = Math.abs(closing) * 0.45;
-    const lift = Math.max(0.22, 0.82 - worldPoint.y) * Math.abs(closing) * 0.55;
+    const lift = Math.max(0.22, 0.82 - (worldPoint.y - originY)) * Math.abs(closing) * 0.55;
     const passFront = this.frontTransfer();
     for (const m of this.masses) {
       const zone = this.impactWeight(m);

@@ -370,7 +370,7 @@ export class DeformableCar extends CarParts {
       this.setPaintRoughness(rough);
     }
     this.deform.markMotion();
-    this.deform.impulseAt(worldPoint, _in, impulse);
+    this.deform.impulseAt(worldPoint, _in, impulse, this.group.position.y);
     this.deform.takeMotion(this.velocity, this.angular);
     return true;
   }

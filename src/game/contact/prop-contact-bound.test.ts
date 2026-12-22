@@ -6,6 +6,7 @@ import { VEHICLE_CLASS_IDS } from "../vehicle/vehicle-classes.ts";
 import { centreY } from "../vehicle/car-cage-rig.ts";
 import { propContact, type PropHits } from "./prop-contact.ts";
 import { FINE_HZ } from "../kernel/constants.ts";
+import type { DeformableCar } from "../vehicle/car.ts";
 
 /** [yaw, pitch, roll] in degrees: level, nose down, on its side, on its roof, tumbling. */
 const POSES = [
@@ -99,6 +100,38 @@ describe("given a wreck with one of its masses flung 5 m out of the body", () =>
     const [bound, reach = NaN] = queriedRadii(car);
     expect(reach).toBeGreaterThan(5);
     expect(bound).toBeGreaterThanOrEqual(reach);
+  });
+});
+
+describe("given a wreck at rest between two slabs, a mass of its left flank 1 cm in the one, only its drawn right flank in the other", () => {
+  /** The car and the two slabs: `held` has masses on its face, `bare` none. */
+  function between(): { car: DeformableCar; held: PropCollider; bare: PropCollider } {
+    const car = makeCar("sedan");
+    pose(car, POSES[0]);
+    car.crashed = true;
+    car.deform.armMasses(car.group, car.velocity, car.angular);
+    const masses = car.deform.masses.filter((m) => m.dynamic && !m.hub);
+    const left = Math.min(...masses.map((m) => m.world.x - m.radius * 0.5));
+    const right = Math.max(...masses.map((m) => m.world.x + m.radius * 0.5));
+    const drawnRight = car.group.position.x + car.cage.fields.planBox[1]!;
+    expect(drawnRight - right, "control: how far the drawn flank stands past the masses (m)").toBeGreaterThan(0.05);
+    const slab = (index: number, x: number): PropCollider => ({ index, prefab: null, body: "solid", x, z: 0, yaw: 0, kind: "box", r: 3.1, hx: 0.5, hz: 3, mass: 0, base: 0, top: 3, ends: 3 });
+    return { car, held: slab(0, left + 0.01 - 0.5), bare: slab(1, (right + drawnRight) / 2 + 0.5) };
+  }
+
+  /** How many masses the wreck counts on a face after one pass over `pick`'s slabs in their order. */
+  function counted(pick: (held: PropCollider, bare: PropCollider) => PropCollider[]): number {
+    const { car, held, bare } = between();
+    car.deform.faceContacts = 0;
+    propContact(car, 0, solidsOf([], pick(held, bare)), new Uint8Array(2), NO_HITS, 1 / FINE_HZ);
+    return car.deform.faceContacts;
+  }
+
+  it("when it meets them in either order, then it counts the masses on the first slab both times", () => {
+    expect(counted((_held, bare) => [bare]), "control: the second slab alone holds none").toBe(0);
+    expect(counted((held) => [held]), "control: the first slab alone holds some").toBeGreaterThan(0);
+    expect(counted((held, bare) => [held, bare]), "the holding slab listed first").toBeGreaterThan(0);
+    expect(counted((held, bare) => [bare, held]), "the holding slab listed last").toBeGreaterThan(0);
   });
 });
 
