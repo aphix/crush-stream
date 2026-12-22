@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { FINE_HZ } from "../kernel/constants.ts";
 import { generalizeFields } from "../kernel/scalar.ts";
+import { DentPicture, type DentShell, dentShells, FACES, SIDE, TEXEL } from "../present/paint-dents.ts";
+import { SCRATCH_TIER } from "../present/paint-scratch.ts";
 import { fleetClass, fleetStyle } from "../scenes/fleet.ts";
 import { DeformableCar } from "../vehicle/car.ts";
 import { STOCK_PAINT } from "../vehicle/constants.ts";
@@ -27,10 +29,23 @@ export function crashWarmWanted(): boolean {
   return typeof process === "undefined" || process.env.CRASH_WARM !== "off";
 }
 
+/** Draws the dents of each of `cars` once, as the boot's tier draws them, onto a mask no paint samples. Returns whether any was drawn. */
+function warmDents(cars: readonly DeformableCar[], shells: readonly (readonly DentShell[])[]): boolean {
+  const picture = new DentPicture();
+  const mask = new Uint8Array(SIDE * SIDE * TEXEL);
+  for (const [i, car] of cars.entries()) {
+    picture.start(car, shells[i]!, SCRATCH_TIER.value > 1.5);
+    picture.lay(Infinity);
+    picture.blurFaces(Infinity, true);
+    for (let face = 0; face < FACES; face++) picture.shade(mask, face);
+  }
+  return mask.some((texel) => texel > 0);
+}
+
 /**
- * Crashes a pile of fleet cars on a scratch scene during boot, so V8 compiles and types the crash path (stepping, breakage, skin) before the first real crash.
+ * Crashes a pile of fleet cars on a scratch scene during boot, so V8 compiles and types the crash path (stepping, breakage, skin, the dents' paint) before the first real crash.
  * Cold, that crash's one step cost 40-50 ms. The cars are built as the engine builds a race's, since feedback only carries over between the same object shapes.
- * Returns whether every car crashed (else it no longer warms what it is for).
+ * Returns whether every car crashed and dents were drawn (else it no longer warms what it is for).
  */
 export function warmCrashPath(): boolean {
   const scene = new THREE.Scene();
@@ -43,6 +58,7 @@ export function warmCrashPath(): boolean {
     car.spawnFacing(x, z, yaw, speed);
     return car;
   });
+  const shells = cars.map(dentShells);
   const world = newWorld(cars, null, new EjectionWatch());
   world.lone = true;
   const h = 1 / FINE_HZ;
@@ -52,6 +68,7 @@ export function warmCrashPath(): boolean {
     if (step % STEPS_PER_FRAME === STEPS_PER_FRAME - 1) for (const car of cars) car.updateSkin();
   }
   const crashed = cars.every((car) => car.crashed && car.deform.massActive);
+  const dented = warmDents(cars, shells);
   for (const car of cars) car.dispose();
-  return crashed;
+  return crashed && dented;
 }

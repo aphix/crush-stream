@@ -93,15 +93,9 @@ export type Carried = {
   mark: Uint8Array;
 };
 
-/** The carried set's buffers for a skin of `vertices` vertices and `points` welded points, over the hold's tables `tables`. */
-export function newCarried(vertices: number, points: number, tables: Omit<Carried, "restInside" | "at" | "n" | "admitted" | "admitOk" | "scratch" | "cap" | "moved" | "movedN" | "touched" | "touchedN" | "mark" | "downStart" | "downTo">): Carried {
-  const { start, to } = tables;
-  const downStart = new Int32Array(points + 2);
-  for (let e = 0; e < to.length; e++) downStart[to[e]! + 2]!++;
-  for (let q = 0; q < points; q++) downStart[q + 2]! += downStart[q + 1]!;
-  const downTo = new Int32Array(to.length);
-  for (let p = 0; p < points; p++) for (let e = start[p]!; e < start[p + 1]!; e++) downTo[downStart[to[e]! + 1]!++] = p;
-  return { downStart: downStart.subarray(0, points + 1), downTo, restInside: new Uint8Array(vertices), at: [], n: new Int32Array(4), admitted: new Float64Array(4 * ADMIT_KEY), admitOk: new Uint8Array(4), scratch: new Int32Array(vertices), cap: new Float64Array(points), moved: new Int32Array(vertices), movedN: 0, touched: new Int32Array(points), touchedN: 0, mark: new Uint8Array(points), ...tables };
+/** The carried set's buffers for a skin of `vertices` vertices, over the hold's tables `tables`: only what one hold leaves for the next is this car's own. */
+export function newCarried(vertices: number, tables: Omit<Carried, "restInside" | "at" | "n" | "admitted" | "admitOk" | "moved" | "movedN" | "touchedN">): Carried {
+  return { restInside: new Uint8Array(vertices), at: [], n: new Int32Array(4), admitted: new Float64Array(4 * ADMIT_KEY), admitOk: new Uint8Array(4), moved: new Int32Array(vertices), movedN: 0, touchedN: 0, ...tables };
 }
 
 /** Lists into `c.moved` the vertices written `CARRIED_MIN` off their rest, ascending; how many. */

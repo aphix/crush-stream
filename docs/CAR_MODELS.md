@@ -295,8 +295,11 @@ see it; each axle's shock shafts slide into the frame's shock bodies, so the pai
   guest's net state does not, so the held skin's G differed by up to 255 round the wheels. That skin is what every viewer already
   has (the host's and replay's sim, a guest's wreck section, the podium's `CarDamage`), so dents need no wire, keyframe or
   `REPLAY`/`NET` bump. `PaintScratches.frame` redraws a crashed or
-  load-crushed car's G when its skin's position versions move, at most every `DENT_REBUILD_S` (0.25 s) and one car a frame (the
-  cars take turns), laying each triangle with a vertex past `DENT_MIN` on every box face its corners map to that it faces
+  load-crushed car's G when its skin's position versions move, at most every `DENT_REBUILD_S` (0.25 s), one car at a time: the
+  followed car whenever it is due, else the nearest the camera for how long it has waited. A draw (`DentPicture`, `paint-dents.ts`) reads the skins once, as it begins, and
+  a frame gives it `DENT_WORK`, counted in work and not in time: triangles are laid, then faces shown, each whole, so a hard
+  crush's dents come face by face over a few frames, never half drawn, and a hit meanwhile is drawn after it. A still
+  (`headless-frame.mjs`) takes each draw whole. It lays each triangle with a vertex past `DENT_MIN` on every box face its corners map to that it faces
   (`DENT_FACING`) and, off the roof, lies in the near half of (`DENT_NEAR`: a crushed nose's inner walls are not the tail's paint),
   grown 0.75 texel so neighbours and box edges close, as depth, the sink interpolated across it, max-combined. Each texel that
   moved then takes G from its depth and its bend: `DENT_FLOOR` (0.4) as it nears `DENT_FULL` (8 cm) deep, plus a crease over the
@@ -305,7 +308,7 @@ see it; each axle's shock shafts slide into the frame's shock bodies, so the pai
   never its crest too, never a crinkle and never a texel step (a 50 km/h nose crush draws at most 8 a face; paint that never
   moved stays 0). The blurs run separably, in buffers pooled once per `PaintScratches`, over the dented rects only, a face's
   edge texels standing in past it. Only the old and new rects' rows upload, and R is untouched. Each
-  shell's rest vertices are placed on the mask once a car (`RestPlaces`, 15 floats a vertex, ~0.28 MB a dented sedan). A repaired
+  shell's rest vertices are placed on the mask once a style (`RestPlaces`, 15 floats a vertex, ~0.28 MB a sedan). A repaired
   car (`panelsFollow` false) clears its G the next frame. The paint draws G under the real crush, never instead of it: at every
   tier but `off` a dent dulls the paint and clear coat (`DENT_ROUGHNESS`, `DENT_COAT_ROUGHNESS`, full at `DENT_FLOOR`) and a
   crease's trough takes a near-black grime tint (`DENT_FOLD_TINT`, `DENT_FOLD_DARK`); at `high` and `ultra` (`SCRATCH_TIER` 2)

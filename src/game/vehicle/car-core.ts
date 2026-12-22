@@ -15,6 +15,8 @@ import { carFrame, type CarFrame } from "./car-rig.ts";
 import { cageLift, centreLift } from "./car-cage-rig.ts";
 import { doorCardFace, doorSkinZ, drawnDoorCard, mirrorSeatX } from "./car-door-mesh.ts";
 import { ownGeometry, restNormalsOf } from "./car-templates.ts";
+import { skinShape } from "./car-tyre-skin-edges.ts";
+import { topSamples } from "./part-samples.ts";
 import { smoothingNow } from "./normal-smooth.ts";
 import { DOOR_GLASS_SEAT, makeBodyGlassTrim, makeDoorBeltTrim, makeDoorChromeStrips, makeRearGlass, paneHeader, privacyPane } from "./car-glass.ts";
 import { bindToSkin, type SkinRide } from "./trim-ride.ts";
@@ -716,6 +718,10 @@ export abstract class CarCore {
     const strength = smoothingNow();
     this.bakeRestNormals(strength);
     if (strength > 0) this.paintRestNormals(SHELLS);
+    // The tables the tyre hold reads, made with the style's first car so that no frame of a crash makes them.
+    skinShape(this.deform.restSkin, this.body.geometry);
+    skinShape(this.hoodRest, this.hood.geometry);
+    for (const seat of this.partSeats) if (seat.kind === PART_KIND.interior || seat.kind === PART_KIND.engineBay) topSamples(seat.drawn);
   }
 
   private copyRest(geo: THREE.BufferGeometry): Float32Array {

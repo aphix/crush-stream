@@ -11,7 +11,8 @@ import { withSeamCover } from "./part-variants.ts";
 
 /**
  * The geometries a car draws that are a pure function of its style. A style builds each once (`ownGeometry`) and every car gets its own
- * copy: the skin writes positions and normals, `restoreRest` and the panels read the index and `userData`. A template is never drawn or
+ * copy: the skin writes positions and normals, `restoreRest` and the panels read the index and `userData`. Only the index's array is the
+ * style's own, shared: nothing writes it, and the tables of a mesh at rest are kept by it (`neighboursOf`, `skinShape`). A template is never drawn or
  * uploaded, so it owns no GPU buffer and leaves with its style (a WeakMap); a car frees only its copy (`DeformableCar.dispose`).
  */
 export const STYLE_PRODUCTS = ["body", "hood", "trunkLid", "doorLeft", "doorRight", "bumperFront", "bumperRear", "windshield", "rearGlass", "doorGlassLeft", "doorGlassRight", "quarterGlassLeft", "quarterGlassRight", "policeLightBar"] as const;
@@ -108,10 +109,12 @@ function templateOf(style: BodyStyle, product: StyleProduct): Template {
   return template;
 }
 
-/** A copy of `product` of `style` to own: its own attribute and index arrays, groups, bounds and `userData`, equal to `freshGeometry`'s. */
+/** A copy of `product` of `style` to own: its own attribute arrays, groups, bounds and `userData`, equal to `freshGeometry`'s, over the style's index array (its own attribute, so its own GPU buffer). */
 export function ownGeometry(style: BodyStyle, product: StyleProduct): THREE.BufferGeometry {
   const template = templateOf(style, product);
   const own = template.geometry.clone();
+  const { index } = template.geometry;
+  if (index !== null) own.setIndex(new THREE.BufferAttribute(index.array, 1));
   own.userData = structuredClone(template.userData);
   return own;
 }

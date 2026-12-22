@@ -15,7 +15,8 @@ import { bootEngine, runSeconds, stubBrowser } from "../engine/engine-headless.t
 import "../kernel/rapier-node.test-util.ts";
 import { setGround } from "../world/ground.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
-import { applyScratch, blurFace, CREASE_FAR, CREASE_NEAR, DENT_FLOOR, DENT_REBUILD_S, DENT_SETTLE_S, PaintScratches, SCRATCH_TIER } from "./paint-scratch.ts";
+import { blurFace, CREASE_FAR, CREASE_NEAR, DENT_FLOOR, restPlacesOf } from "./paint-dents.ts";
+import { applyScratch, DENT_REBUILD_S, DENT_SETTLE_S, DENT_WORK, PaintScratches, SCRATCH_TIER } from "./paint-scratch.ts";
 import { channelTexels, cloneOfFinished, sampledScratch, scraped, stubGpu, UNPACK_ROW_LENGTH, wearOf, wearTexels } from "./paint-scratch.test-util.ts";
 import { must } from "../kernel/must.test-util.ts";
 import { makeCar, runWall } from "../contact/crash-scenarios.test-util.ts";
@@ -254,7 +255,7 @@ describe("given a sedan whose nose hit a wall at 50 km/h, a sedan that never cra
   });
 
   it(`when the masks are drawn, then each face draws at most ${CREASE_RIDGES_MAX} crease ridges, and every texel shaded lies on skin that moved`, () => {
-    const depths = view["depths"];
+    const depths = view["picture"]["depths"];
     const data = wearTexels(crushed);
     const shaded = Array.from({ length: CAR_SPRAY.w * CAR_SPRAY.h }, (_, i) => i).filter((i) => data[i * 4 + 1]! > 0);
     expect(shaded.length, "the control: the nose is shaded").toBeGreaterThan(0);
@@ -265,8 +266,8 @@ describe("given a sedan whose nose hit a wall at 50 km/h, a sedan that never cra
   });
 
   it("when the masks are drawn, then every dented texel's two crease blurs equal, bit for bit, the whole face blurred tap by tap with its edge texels standing in past it", () => {
-    const depths = view["depths"];
-    const { near, far } = view["blurs"];
+    const depths = view["picture"]["depths"];
+    const { near, far } = view["picture"]["blurs"];
     let dented = 0;
     for (let face = 0; face < CAR_SPRAY.faces.length; face++) {
       for (const [sigma, blur, name] of [[CREASE_NEAR, near, "near"], [CREASE_FAR, far, "far"]] as const) {
@@ -489,6 +490,127 @@ describe("given a sedan whose nose hit a wall at 50 km/h, a sedan that never cra
     view.frame(cars, 1 / FRAME_HZ);
     expect(wearOf(crushed.lookMeshes().bodyPaint).image.width, "the repaired car's mask").toBe(1);
     expect(old.some((v) => v > 0), "its old mask, back in the pool").toBe(false);
+  });
+});
+
+/** Frames at 60 Hz until no dent draw of `view` is under way, `each` after every one; how many. */
+function framesToDrawn(view: PaintScratches, car: DeformableCar, each: () => void = () => {}): number {
+  const MOST = 600;
+  for (let frames = 1; frames <= MOST; frames++) {
+    view.frame([car], 1 / FRAME_HZ);
+    each();
+    if (view["drawing"] === null) return frames;
+  }
+  throw new Error(`the dent draw is not done after ${MOST} frames`);
+}
+
+const hasMask = (car: DeformableCar): boolean => wearOf(car.lookMeshes().bodyPaint).image.width > 1;
+
+describe("given sedans whose noses hit a wall at 50 km/h alike, their dents drawn a little a frame", () => {
+  /** Little enough that every face takes a frame of its own and the laying several. */
+  const LITTLE = DENT_WORK / 20;
+  const FACE_IDS = CAR_SPRAY.faces.map((_, face) => face);
+  beforeAll(() => void (SCRATCH_TIER.value = 2));
+  afterAll(() => void (SCRATCH_TIER.value = 1));
+
+  it("when one's dents are drawn over several frames, then each face goes from bare to what a draw in one frame gives it, bit for bit, with nothing shown in between", () => {
+    const [whole, spread] = [crushedSedan(), crushedSedan()];
+    for (const car of [whole, spread]) applyScratch(car);
+    expect(framesToDrawn(new PaintScratches(), whole), "control: with no limit the draw is whole in its frame").toBe(1);
+    const want = FACE_IDS.map((face) => dentsOn(whole, face));
+    const half: string[] = [];
+    let frame = 0;
+    const frames = framesToDrawn(new PaintScratches(LITTLE), spread, () => {
+      frame++;
+      if (!hasMask(spread)) return;
+      for (const face of FACE_IDS) {
+        const got = dentsOn(spread, face);
+        if (got.some((g) => g > 0) && firstMismatch(got, want[face]!) !== undefined) half.push(`face ${face} at frame ${frame}`);
+      }
+    });
+    expect(frames, "frames the draw took").toBeGreaterThan(3);
+    expect(half.join(", "), "faces shown half drawn").toBe("");
+    for (const face of FACE_IDS) expect(firstMismatch(dentsOn(spread, face), want[face]!), `face ${face} once drawn`).toBeUndefined();
+  });
+
+  it("when its tail is hit while its nose's dents are being drawn, then the tail's dents are drawn too", () => {
+    const car = crushedSedan();
+    applyScratch(car);
+    const view = new PaintScratches(LITTLE);
+    view.frame([car], 1 / FRAME_HZ);
+    expect(view["drawing"], "control: the nose's draw is under way").not.toBe(null);
+    const rest = car.deform.restSkin;
+    const written = car["bodyTyres"]!["written"];
+    for (let i = 2; i < rest.length; i += 3) if (rest[i]! < -1.5) written[i] = rest[i]! + 0.1;
+    skinWritten(car);
+    framesToDrawn(view, car);
+    expect(Math.max(...dentsOn(car, SPRAY_FACE.back)), "control: the first draw is of the skin before the hit").toBe(0);
+    for (let frame = 0; frame < DENT_REBUILD_S * FRAME_HZ + 1; frame++) view.frame([car], 1 / FRAME_HZ);
+    framesToDrawn(view, car);
+    expect(Math.max(...dentsOn(car, SPRAY_FACE.back)), "the tail").toBeGreaterThan(0);
+  });
+
+  it("when it is repaired while its dents are being drawn, then the draw is dropped and it samples no mask", () => {
+    const car = crushedSedan();
+    applyScratch(car);
+    const view = new PaintScratches(LITTLE);
+    while (!hasMask(car)) view.frame([car], 1 / FRAME_HZ);
+    expect(view["drawing"], "control: a face is shown and the draw goes on").not.toBe(null);
+    car.spawnFacing(0, 0, 0, 0);
+    view.frame([car], 1 / FRAME_HZ);
+    expect(view["drawing"], "the draw").toBe(null);
+    expect(hasMask(car), "a mask").toBe(false);
+  });
+
+  it("when it is disposed while its triangles are being laid, then the draw is dropped and no mask is made for it", () => {
+    const car = crushedSedan();
+    applyScratch(car);
+    const view = new PaintScratches(LITTLE);
+    view.frame([car], 1 / FRAME_HZ);
+    expect(view["picture"].laying, "control: its triangles are being laid").toBe(true);
+    car.dispose();
+    for (let frame = 0; frame < FRAME_HZ; frame++) view.frame([], 1 / FRAME_HZ);
+    expect(view["drawing"], "the draw").toBe(null);
+    expect(view["made"].length, "masks made").toBe(0);
+  });
+
+  it("when the followed car is due again beside one 40 m off that was never drawn, then the followed one is drawn first and the other next", () => {
+    const [own, other] = [crushedSedan(), crushedSedan()];
+    for (const car of [own, other]) applyScratch(car);
+    other.group.position.x = own.group.position.x + 40;
+    const view = new PaintScratches();
+    view.frame([own], 1 / FRAME_HZ);
+    expect(hasMask(own), "control: its first draw").toBe(true);
+    skinWritten(own);
+    view.frame([other, own], DENT_REBUILD_S, own.group.position, own);
+    expect(hasMask(other), "the other in the followed one's frame").toBe(false);
+    view.frame([other, own], 1 / FRAME_HZ, own.group.position, own);
+    expect(hasMask(other), "the other a frame later").toBe(true);
+  });
+
+  it("when two are due at once and the farther is listed first, then the one nearer the eye is drawn first and the other next", () => {
+    const [far, near] = [crushedSedan(), crushedSedan()];
+    for (const car of [far, near]) applyScratch(car);
+    far.group.position.x = near.group.position.x + 40;
+    const view = new PaintScratches();
+    view.frame([far, near], 1 / FRAME_HZ, near.group.position);
+    expect([hasMask(far), hasMask(near)], "after a frame: the far, the near").toEqual([false, true]);
+    view.frame([far, near], 1 / FRAME_HZ, near.group.position);
+    expect(hasMask(far), "the far one a frame later").toBe(true);
+  });
+});
+
+describe("given two shells of one style, the second first dressed when it was already dented", () => {
+  it("when each one's places on the mask are asked for, then the second's are its own; a third as the first has the first's", () => {
+    const index = Uint16Array.of(0, 1, 2);
+    const shell = (z: number): THREE.BufferGeometry =>
+      new THREE.BufferGeometry()
+        .setIndex(new THREE.BufferAttribute(index, 1))
+        .setAttribute("sprayPos", new THREE.BufferAttribute(Float32Array.of(-0.9, 0.5, z, -0.9, 0.9, z, -0.9, 0.5, z + 0.4), 3))
+        .setAttribute("sprayNrm", new THREE.BufferAttribute(Float32Array.of(-1, 0, 0, -1, 0, 0, -1, 0, 0), 3));
+    const first = restPlacesOf(shell(0));
+    expect(firstMismatch(restPlacesOf(shell(1)).at, first.at), "the dented one's places against the first's").not.toBeUndefined();
+    expect(restPlacesOf(shell(0)), "one like the first").toBe(first);
   });
 });
 

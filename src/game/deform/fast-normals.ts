@@ -58,7 +58,7 @@ export function computeNormalsFast(geometry: THREE.BufferGeometry): void {
 }
 
 /** Per index array: each vertex's triangles (the slot of their first corner) in ascending order, and a scratch mark per vertex and list for one pass. */
-interface Incidence {
+export interface Incidence {
   start: Int32Array;
   tris: Int32Array;
   vertexMark: Uint8Array;
@@ -66,7 +66,8 @@ interface Incidence {
 }
 const incidences = new WeakMap<ArrayLike<number>, Incidence>();
 
-function incidenceOf(idx: ArrayLike<number>, vertices: number): Incidence {
+/** `idx`'s incidence over `vertices` vertices, built once per index array. */
+export function incidenceOf(idx: ArrayLike<number>, vertices: number): Incidence {
   const known = incidences.get(idx);
   if (known) return known;
   const start = new Int32Array(vertices + 1);
