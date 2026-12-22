@@ -221,6 +221,37 @@ describe("given a guest with a litter bin in his hands", () => {
     expect(r.guest.loads.given(), "after it").toBe(BIN);
   });
 
+  it("when he puts it down and another picks it up before he hears of either, then the other's throw leaves his hands on this one's machine too", () => {
+    const r = room();
+    r.guestHolds();
+    r.guest.loads.left(BIN, LET_GO.stand, AHEAD, 0, new THREE.Vector3());
+    r.other.loads.ask(BIN);
+    r.talk();
+    r.other.loads.take(BIN);
+    r.run(0.5);
+    expect(r.host.moved.heldBy(OTHER), "control: the other has it").toBe(0);
+    r.other.loads.left(BIN, LET_GO.throw, AHEAD, 0, new THREE.Vector3(0, 2, 8));
+    r.talk();
+    r.run(0.1);
+    expect(r.guest.flights.length, "times it was let go of on the first one's machine").toBe(1);
+  });
+
+  it("when the props are reset while he holds it and it is knocked over later, then the host tells where it came to rest", () => {
+    const r = room();
+    r.guestHolds();
+    r.host.knocked.clear();
+    r.host.bodies.clear();
+    r.run(FRAME);
+    r.host.knocked.add(BIN);
+    r.host.bodies.set(BIN, { at: new THREE.Vector3(0, 0.3, 3), still: true });
+    r.run(0.5);
+    expect(r.host.moved.find(BIN), "its row in the host's table").toBe(0);
+    r.guest.bodies.clear();
+    r.talk();
+    r.run(FRAME);
+    expect(r.guest.bodies.get(BIN)?.at.z, "where it lies on his machine (m)").toBeCloseTo(3, 2);
+  });
+
   it("when he falls, is seated or goes silent, then the host lets it fall from his hands and it is anybody's", () => {
     const r = room();
     r.guestHolds();

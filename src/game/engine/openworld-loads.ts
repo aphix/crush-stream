@@ -274,6 +274,8 @@ export class OpenWorldLoads {
       const who = moved.who[row]!;
       if (who >= MAX_CARS) this.loose(row, index, dt);
       else {
+        // His own release and the next one's grab can come in one message: the mark would eat that one's release.
+        if (this.letGo[index] !== 1 + moved.releases[row]!) this.letGo[index] = 0;
         this.released[index] = moved.releases[row]!;
         this.last[index] = who;
         if (who !== own) this.inHands(index, who, dt);
@@ -316,7 +318,7 @@ export class OpenWorldLoads {
         this.state[index] = FREE;
       } else this.slide(index);
       this.released[index] = releases;
-    } else if (this.state[index] === FREE && moved.who[row] === MOVED.rest && this.astray(index)) this.slide(index);
+    } else if (this.state[index] !== SLIDING && moved.who[row] === MOVED.rest && this.astray(index)) this.slide(index);
     if (this.state[index] !== SLIDING) return;
     this.clock[index] = this.clock[index]! + dt;
     const share = Math.min(1, this.clock[index]! / SLIDE_S);
@@ -360,7 +362,7 @@ export class OpenWorldLoads {
     this.watchIn = 1 / WATCH_HZ;
     for (let at = 0; at < this.liftable.length; at++) {
       const index = this.liftable[at]!;
-      if (race.propKnocked(index) && this.state[index] === FREE && this.host.ragdolls.propRests(index, _pose)) this.rests(index);
+      if (race.propKnocked(index) && this.host.ragdolls.propRests(index, _pose)) this.rests(index);
     }
   }
 
