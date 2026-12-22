@@ -12,7 +12,7 @@ import { interiorSolids, planInterior, vestibuleSolids, type InteriorSolid } fro
 import { FACADE_GLOW, FACADE_DARK_AT, FACADE_DARK_MAX, FACADE_OPEN_AT, FACADE_OPEN_MAX, FACADE_OPEN_SLOT_FLOATS } from "../facades.ts";
 import { HIDE_GRACE, SIGHT_ID_CAPACITY, SightField, type SightPlayer } from "../openworld-sight.ts";
 import type { Place } from "../../world/openworld/walk-graph.ts";
-import { BAKE_CORNERS_PER_FRAME, CLOSED_GLOW, DOOR_SWING_SECONDS, FIRST_ENVELOPE_CORNERS, INTERIOR_FAR, INTERIOR_LINGER, INTERIOR_NEAR, OPEN_FADE_SECONDS, SHELL_FAR, SHELL_NEAR, SHOPFRONT_ROOMS } from "./interior-constants.ts";
+import { BAKE_CORNERS_PER_FRAME, CLOSED_GLOW, DOOR_SWING_SECONDS, FIRST_ENVELOPE_CORNERS, INTERIOR_FAR, INTERIOR_LINGER, INTERIOR_NEAR, OPEN_FADE_SECONDS, PIECES_STEP_CORNERS, SHELL_FAR, SHELL_NEAR, SHOPFRONT_ROOMS } from "./interior-constants.ts";
 import { InteriorSet } from "./interior-art.ts";
 import type { DoorOpeners } from "./interior-doors.ts";
 
@@ -423,14 +423,15 @@ describe("given a coffee shop whose room is wanted and not yet built", () => {
     set.dispose();
   });
 
-  it("when a shop of another plan stands behind it, then no frame of either's building goes over its work: the second's envelope waits for a frame that can take it", () => {
+  it("when the frame that furnishes it has less work left than the envelope of a shop of another plan behind it takes, then that envelope is begun in a later frame", () => {
     const [behind, front] = copies(coffee, 2);
     const set = new InteriorSet({ ...map, places: [{ ...behind!, storeys: coffee.storeys - 1 }, front!] });
-    for (let frame = 1; set.stats().details < 2 && frame <= SETTLE_FRAMES; frame++) {
-      settle(set, front!.doorX, front!.doorZ, openers(), 1);
-      expect(set["left"], `frame ${frame}: work left of the frame's`).toBeGreaterThanOrEqual(0);
-    }
-    expect(set.stats().details, "control: both furnished").toBe(2);
+    for (let frame = 0; set.stats().details === 0 && frame < SETTLE_FRAMES; frame++) settle(set, front!.doorX, front!.doorZ, openers(), 1);
+    expect(set["work"] !== null, "the second's envelope begun in the frame that furnished the first").toBe(false);
+    expect(set["left"], "control: work left of that frame's, enough for a step of pieces").toBeGreaterThanOrEqual(PIECES_STEP_CORNERS);
+    expect(set["left"], "control: and too little for the envelope").toBeLessThan(FIRST_ENVELOPE_CORNERS);
+    settle(set, front!.doorX, front!.doorZ, openers());
+    expect(set.stats().details, "both furnished").toBe(2);
     set.dispose();
   });
 
