@@ -307,6 +307,16 @@ describe("given the design's rises", () => {
   });
 });
 
+/** The floor's own height (m) at a point, between its grid's nodes, whatever solid stands there: behind a box that stands against the wall the ground answers the box's top, which is no rise. */
+function floorAt(x: number, z: number): number {
+  const nodes = 2 * gridHalf + 1;
+  const i = Math.max(0, Math.min(nodes - 2, Math.floor(x + gridHalf)));
+  const j = Math.max(0, Math.min(nodes - 2, Math.floor(z + gridHalf)));
+  const [u, w] = [x + gridHalf - i, z + gridHalf - j];
+  const at = (di: number, dj: number): number => ground.heights[(j + dj) * nodes + i + di]!;
+  return (at(0, 0) * (1 - u) + at(1, 0) * u) * (1 - w) + (at(0, 1) * (1 - u) + at(1, 1) * u) * w;
+}
+
 describe("given each prop of the arena", () => {
   it("when the floor under and around its box is read, then it is level, so the prop stands on flat ground and never beside a ramp", () => {
     for (const prop of props) {
@@ -314,7 +324,7 @@ describe("given each prop of the arena", () => {
       const heights: number[] = [];
       for (let x = prop.x - reach; x <= prop.x + reach; x += SAMPLE_STEP) {
         for (let z = prop.z - reach; z <= prop.z + reach; z += SAMPLE_STEP) {
-          if (isWithin(prop, x, z, LEVEL_MARGIN)) heights.push(ground.heightAt(x, z, 0));
+          if (isWithin(prop, x, z, LEVEL_MARGIN)) heights.push(floorAt(x, z));
         }
       }
       expect(Math.max(...heights) - Math.min(...heights), `the ${prop.kind} at (${prop.x}, ${prop.z}) has a rise within ${LEVEL_MARGIN} m of it`).toBeLessThan(LEVEL);
