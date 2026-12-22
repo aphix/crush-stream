@@ -20,34 +20,79 @@ export function readAxes(car: DeformableCar): void {
   axes[8] = 1 - 2 * (x * x + y * y);
 }
 
+/** The box being read: its middle from the car's origin, then its half sides across, up and along as world vectors (x, y, z each, m). */
+const solid = new Float64Array(12);
+
+/** `box`, level at its yaw, into `solid` for a car whose origin is at `p`. */
+function levelSolid(box: ContactBox, p: { x: number; y: number; z: number }): void {
+  const c = detCos(box.yaw);
+  const s = detSin(box.yaw);
+  solid.fill(0);
+  solid[0] = box.x - p.x;
+  solid[1] = box.y - p.y;
+  solid[2] = box.z - p.z;
+  solid[3] = box.hx * c;
+  solid[5] = -box.hx * s;
+  solid[7] = box.hy;
+  solid[9] = box.hz * s;
+  solid[11] = box.hz * c;
+}
+
+/** `striker`'s body into `solid` as it is tilted: `box` holds its half sides and its middle's height over its origin, read as if it stood level (`carBox`). */
+function tiltedSolid(striker: DeformableCar, box: ContactBox, p: { x: number; y: number; z: number }): void {
+  readAxes(striker);
+  const plan = striker.cage.fields.planBox;
+  const at = striker.group.position;
+  const midX = (plan[0]! + plan[1]!) / 2;
+  const midY = box.y - at.y;
+  const midZ = (plan[2]! + plan[3]!) / 2;
+  solid[0] = at.x - p.x + midX * axes[0]! + midY * axes[3]! + midZ * axes[6]!;
+  solid[1] = at.y - p.y + midX * axes[1]! + midY * axes[4]! + midZ * axes[7]!;
+  solid[2] = at.z - p.z + midX * axes[2]! + midY * axes[5]! + midZ * axes[8]!;
+  for (let i = 0; i < 3; i++) {
+    solid[3 + i] = box.hx * axes[i]!;
+    solid[6 + i] = box.hy * axes[3 + i]!;
+    solid[9 + i] = box.hz * axes[6 + i]!;
+  }
+}
+
 const CORNERS = 8;
 const cornerX = new Float64Array(CORNERS);
 const cornerY = new Float64Array(CORNERS);
 
-/** A box as a leaning car sees it (m, the car's own frame, its body's lift off the heights): its span along the car and up it (`readSection`), and across it at the heights last asked (`sectionWithin`). */
+/** A box as a leaning car sees it (m, the car's own frame, its body's lift off the heights): its span along the car, up it and across it (`readSection`), then across it at the heights last asked (`sectionWithin`). */
 export const section = { back: 0, front: 0, low: 0, high: 0, x0: 0, x1: 0 };
 
-/** `box`'s eight corners in `car`'s own frame, for `sectionWithin`, and its span along and up the car into `section`. */
-export function readSection(car: DeformableCar, box: ContactBox): void {
-  readAxes(car);
+/**
+ * `box`'s eight corners in `car`'s own frame, for `sectionWithin`, and its span on the car's axes into `section`. With `striker`, the car whose body `box` is, the corners are that body's
+ * as it is tilted: two cars side by side on a bank stand as far apart as on the flat, where a level box round the tilted one reached 12 cm further at 10 degrees.
+ */
+export function readSection(car: DeformableCar, box: ContactBox, striker: DeformableCar | null): void {
   const p = car.group.position;
+  if (striker === null) levelSolid(box, p);
+  else tiltedSolid(striker, box, p);
+  readAxes(car);
   const lift = cageLift(car);
-  const c = detCos(box.yaw);
-  const s = detSin(box.yaw);
+  section.x0 = Infinity;
+  section.x1 = -Infinity;
   section.back = Infinity;
   section.front = -Infinity;
   section.low = Infinity;
   section.high = -Infinity;
   for (let k = 0; k < CORNERS; k++) {
-    const u = (k & 1) === 0 ? -box.hx : box.hx;
-    const w = (k & 4) === 0 ? -box.hz : box.hz;
-    const x = box.x - p.x + u * c + w * s;
-    const y = box.y - p.y + ((k & 2) === 0 ? -box.hy : box.hy);
-    const z = box.z - p.z - u * s + w * c;
+    const u = (k & 1) === 0 ? -1 : 1;
+    const v = (k & 2) === 0 ? -1 : 1;
+    const w = (k & 4) === 0 ? -1 : 1;
+    const x = solid[0]! + u * solid[3]! + v * solid[6]! + w * solid[9]!;
+    const y = solid[1]! + u * solid[4]! + v * solid[7]! + w * solid[10]!;
+    const z = solid[2]! + u * solid[5]! + v * solid[8]! + w * solid[11]!;
+    const across = x * axes[0]! + y * axes[1]! + z * axes[2]!;
     const up = x * axes[3]! + y * axes[4]! + z * axes[5]! - lift;
     const along = x * axes[6]! + y * axes[7]! + z * axes[8]!;
-    cornerX[k] = x * axes[0]! + y * axes[1]! + z * axes[2]!;
+    cornerX[k] = across;
     cornerY[k] = up;
+    section.x0 = Math.min(section.x0, across);
+    section.x1 = Math.max(section.x1, across);
     section.back = Math.min(section.back, along);
     section.front = Math.max(section.front, along);
     section.low = Math.min(section.low, up);

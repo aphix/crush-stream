@@ -142,7 +142,7 @@ const HOT = {
   "src/game/contact/prop-contact.ts": ["propContact", "solidContact", "sideContact", "measure", "coplanar", "payKnock", "breakPost", "payPost"],
   "src/game/world/posts.ts": ["blowGain", "breaksAt", "hitOf", "costOf", "bend", "leans", "slotOf"],
   "src/game/net/course-key.ts": ["writeCourseKey"],
-  "src/game/contact/leaning-frame.ts": ["readAxes", "readSection", "sectionWithin"],
+  "src/game/contact/leaning-frame.ts": ["readAxes", "levelSolid", "tiltedSolid", "readSection", "sectionWithin"],
   "src/game/contact/door-contact.ts": ["leaningDoorMeetsSolid"],
   "src/game/contact/body-face.ts": ["bodySpan", "outlineAcross", "cageAcross", "cutAcross", "faceOverlap", "faceDepth"],
   "src/game/contact/external-contact.ts": ["partContactPair", "partContact", "sweepLeaning", "shiftVelocities", "carRow", "takeRow", "moveAsOneBody", "exchange"],

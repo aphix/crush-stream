@@ -89,6 +89,41 @@ describe("given a sedan with its right door open and a square striker that runs 
   });
 });
 
+/** How far (m) inside and outside the reach of its mirror another car passes. */
+const NEAR_MISS = 0.02;
+
+describe("given two sedans side by side on the same ground, one passing the other at 2 m/s", () => {
+  /** Whether the passing car meets anything of the other when its flank runs `gap` m off the other's body, both pitched and rolled (degrees) as their ground is. */
+  function meets(gap: number, pitchDeg: number, rollDeg: number): boolean {
+    const [still, passing] = [makeCar("sedan"), makeCar("sedan")];
+    for (const car of [still, passing]) {
+      car.spawnFacing(0, 0, 0, 0);
+      car.group.quaternion.setFromEuler(new THREE.Euler(pitchDeg / DEG, 0, rollDeg / DEG, "YXZ"));
+      car.group.updateMatrixWorld(true);
+      car.refreshBasis();
+    }
+    passing.velocity.copy(passing.forward).multiplyScalar(-STRIKER_MPS);
+    const plan = still.cage.fields.planBox;
+    const beside = plan[1]! - plan[0]! + gap;
+    let touched = false;
+    for (let along = 6; along > -6; along -= STRIKER_MPS * SLICE_S) {
+      passing.group.position.set(beside, 0, along).applyQuaternion(still.group.quaternion);
+      passing.group.updateMatrixWorld(true);
+      touched ||= partContactPair(still, passing, SLICE_S);
+    }
+    return touched;
+  }
+
+  for (const [title, pitchDeg, rollDeg] of [["level ground", 0, 0], ["a 12 degree bank", 0, 12], ["a 12 degree climb", -12, 0]] as const) {
+    it(`when they are on ${title}, then the mirror is met 2 cm inside its reach and not 2 cm outside it`, () => {
+      const car = makeCar("sedan");
+      const reach = car.mirrorBaseX + car.style.door.mirrorReach - car.cage.fields.planBox[1]!;
+      expect(meets(reach - NEAR_MISS, pitchDeg, rollDeg), "2 cm inside").toBe(true);
+      expect(meets(reach + NEAR_MISS, pitchDeg, rollDeg), "2 cm outside").toBe(false);
+    });
+  }
+});
+
 describe("given a level sedan with its right door open and another sedan on its roof that slides past it", () => {
   it("when the overturned one reaches the door, then it pushes the door", () => {
     const parked = openSedan(0);
