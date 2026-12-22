@@ -3,8 +3,9 @@ import { allocatedBytes, untilQuiet } from "../kernel/alloc-sample.test-util.ts"
 import { writeRace } from "../net/codec.ts";
 import { packSeats, SEATS_NOTICE } from "../net/seats-codec.ts";
 import { SeatTable } from "../scenes/seat-table.ts";
+import { RESET_HOLD } from "../hud/reset-hold.ts";
 import { OPENWORLD_ID } from "../world/openworld/openworld-course.ts";
-import { OnFootRig } from "./engine-onfoot.test-util.ts";
+import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
 
 const LINK = "#scene=openworld&seed=beef";
 const SETTLE_S = 3;
@@ -17,6 +18,8 @@ const CLIMB_S = 1.2;
 /** A course of the lobby that is not the open world. */
 const OTHER_COURSE = "havana";
 const REFUSAL_TEXT = "Walk up to a car's door";
+/** Another guest of the room. */
+const OTHER = 3;
 
 // One engine for the file: a second `CrashEngine` in the same process never resolves `ready`.
 let rig: OnFootRig;
@@ -31,6 +34,17 @@ function tableWith(entries: readonly (readonly [actor: number, car: number, seat
 /** The host's message reaches this guest. */
 function hear(data: Uint8Array): void {
   rig.engine["net"]["clientReceive"](HOST_ID, data);
+}
+
+/** R tapped, then R held to its end, with no sim step in between (a tap acts on its release). */
+function tapAndHoldReset(): void {
+  rig.press("KeyR");
+  rig.engine["pollInput"](FRAME);
+  rig.engine["pollInput"](FRAME);
+  rig.engine["keys"].add("KeyR");
+  rig.engine["pollInput"](RESET_HOLD);
+  rig.engine["keys"].delete("KeyR");
+  rig.engine["pollInput"](FRAME);
 }
 
 /** The host's race keyframe of its open-world lobby. */
@@ -91,6 +105,42 @@ describe("given the real engine as a guest in a room of the open world, in car 1
     expect(rig.engine["onFoot"].hud()?.refusal, "the refusal text shows").toBe(REFUSAL_TEXT);
   });
 
+  it("when another player drives the car he left and he presses R, then he stays on foot where he stands and asks the host for nothing; once that wheel is free, R asks once and he is at it", () => {
+    hear(packSeats(tableWith([[GUEST_CAR, GUEST_CAR, 0]]), SEATS_NOTICE.none));
+    rig.run(0.2);
+    rig.press("Enter");
+    hear(packSeats(tableWith([]), SEATS_NOTICE.none));
+    rig.run(CLIMB_S);
+    expect(rig.phase(), "control: he is out").toBe("onFoot");
+    const net = rig.engine["net"];
+    const tapped = vi.spyOn(net, "requestRespawn");
+    const held = vi.spyOn(net, "requestHoldReset");
+    try {
+      hear(packSeats(tableWith([[OTHER, GUEST_CAR, 0]]), SEATS_NOTICE.none));
+      const stood = rig.torso();
+      tapAndHoldReset();
+      expect(rig.phase(), "he is on foot").toBe("onFoot");
+      expect(rig.walker().state, "on his feet").toBe("stand");
+      expect(rig.torso().distanceTo(stood), "how far he moved (m)").toBe(0);
+      expect(rig.engine["seat"].mode, "his seat has no wheel").toBe("follow");
+      expect(rig.engine["desk"].table.driverOf(GUEST_CAR), "who drives the car").toBe(OTHER);
+      expect(tapped.mock.calls.length + held.mock.calls.length, "resets asked of the host").toBe(0);
+      hear(packSeats(tableWith([]), SEATS_NOTICE.none));
+      rig.press("KeyR");
+      rig.engine["pollInput"](FRAME);
+      rig.engine["pollInput"](FRAME);
+      expect(tapped, "asked once the wheel is free").toHaveBeenCalledTimes(1);
+      hear(packSeats(tableWith([[GUEST_CAR, GUEST_CAR, 0]]), SEATS_NOTICE.none));
+      rig.run(0.3);
+      expect(rig.phase(), "he is in a car").toBe("inCar");
+      expect(rig.engine["ragdolls"].walker.active, "nobody of his is on the street").toBe(false);
+      expect(rig.engine["seat"].carIndex, "his car").toBe(GUEST_CAR);
+      expect(rig.engine["seat"].mode, "he drives it").toBe("drive");
+    } finally {
+      tapped.mockRestore();
+      held.mockRestore();
+    }
+  });
 });
 
 describe("given the real engine as a guest passenger whose walker cannot be started", () => {

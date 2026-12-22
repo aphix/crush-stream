@@ -215,6 +215,11 @@ export class OpenWorldSeats {
     return this.ports.guest() ? NO_CAR : this.respawned(this.ports.self());
   }
 
+  /** Whether a reset of this machine's player, on foot, finds him a wheel (`respawned`): that of car `last`, the one he last drove, or of his own is free. Read off the table, so a guest can tell too. */
+  wheelFree(last: number): boolean {
+    return this.table.driverOf(last) < 0 || this.table.driverOf(this.ports.self()) < 0;
+  }
+
   /** This machine's player picked another car for his own: he sits at its wheel, out of any other seat (left where he sits when another player has that wheel); the car he drives, -1 for none. Host and solo. */
   takeOwn(): number {
     const self = this.ports.self();
