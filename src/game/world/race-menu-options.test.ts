@@ -54,6 +54,40 @@ describe("given the setup card with watch, police, no reset, 5 laps, 4 AI cars, 
   });
 });
 
+describe("given the setup card and a player who has not touched the laps", () => {
+  it("when he picks the figure-8 and then another course, then the figure-8 offers 5 laps and the other 3 again", () => {
+    inRaceMode((w) => {
+      w.race.command({ type: "options", options: { trackId: "figure-8" } });
+      expect(optionsOf(w).laps, "the figure-8's laps").toBe(5);
+      w.race.command({ type: "options", options: { trackId: "city" } });
+      expect(optionsOf(w).laps, "the city's laps").toBe(3);
+    });
+  });
+
+  it("when he asks for 12 laps and then for 99, then he gets 12 and the most there are, 20", () => {
+    inRaceMode((w) => {
+      w.race.command({ type: "options", options: { laps: 12 } });
+      expect(optionsOf(w).laps, "his count").toBe(12);
+      w.race.command({ type: "options", options: { laps: 99 } });
+      expect(optionsOf(w).laps, "past the end").toBe(20);
+    });
+  });
+
+  it("when a campaign comes to the figure-8, then that round runs 5 laps, and the count he picked if he picked one", () => {
+    const roundLaps = (options: Partial<RaceOptions>): number => {
+      let laps = 0;
+      inRaceMode((w) => {
+        w.race.command({ type: "options", options: { ...options, campaign: ["figure-8", "oval"] } });
+        w.race.command({ type: "campaign" });
+        laps = w.race.hud().laps;
+      });
+      return laps;
+    };
+    expect(roundLaps({}), "untouched").toBe(5);
+    expect(roundLaps({ laps: 2 }), "picked").toBe(2);
+  });
+});
+
 describe("given the setup card", () => {
   it("when it first opens, then the campaign has every course in the campaign's own order", () => {
     expect(DEFAULT_RACE_OPTIONS.campaign.join()).toBe(CAMPAIGN.join());

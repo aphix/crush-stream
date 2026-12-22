@@ -38,7 +38,7 @@ import { AI_DIFFICULTIES } from "@/game/ai/constants";
 import { missedCheckpointText, type ResetInput } from "@/game/hud/reset-prompt";
 import { courseTap, selectAll } from "@/game/hud/setup-patch";
 import { LEAVE_MS, nextFlashUntil, rowsUnmoved, STANDING_LI, standingsVisible, withLeavers, type StandingSlot } from "@/game/hud/standings-motion";
-import type { CarStatus, RaceCommand, RaceHud, RaceHudRow, RaceOptions } from "@/game/match/types";
+import { MAX_LAPS, type CarStatus, type RaceCommand, type RaceHud, type RaceHudRow, type RaceOptions } from "@/game/match/types";
 import { fmtGap, fmtTime } from "@/game/hud/race-clock";
 import { cn } from "@/lib/utils";
 
@@ -608,7 +608,7 @@ function SetupMenu({ race, pad, onCommand, audio }: { race: RaceHud; pad: boolea
           <div className="mt-3 grid grid-cols-1 gap-1.5 phone-landscape:mt-0">
             <DriverRows />
             <Choice label="You" off="Drive" on="Watch" value={o.spectate} onSet={(spectate) => options({ spectate })} />
-            <Stepper label="Laps" value={o.laps} min={1} max={5} step={1} shown={String(o.laps)} onSet={(laps) => options({ laps })} />
+            <Stepper label="Laps" value={o.laps} min={1} max={MAX_LAPS} step={1} shown={String(o.laps)} onSet={(laps) => options({ laps })} />
             <Stepper label="AI cars" value={o.aiCount} min={1} max={15} step={1} shown={String(o.aiCount)} onSet={(aiCount) => options({ aiCount })} />
             <Stepper
               label="Max aggression"

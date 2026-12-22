@@ -15,7 +15,7 @@ import { applyAiDrive, InputFade } from "../ai/input-fade.ts";
 import { copyDrive } from "../ai/race-ai.ts";
 import { AI_DIFFICULTIES, COOL_DOWN_THROTTLE } from "../ai/constants.ts";
 import { DRAFT, RaceSession } from "../match/session.ts";
-import { cleanName, RACE_MODES, TIMES_OF_DAY, type Entrant, type RaceCommand, type RacePhase, type RaceSnapshot } from "../match/types.ts";
+import { cleanName, courseLaps, MAX_LAPS, RACE_MODES, TIMES_OF_DAY, type Entrant, type RaceCommand, type RacePhase, type RaceSnapshot } from "../match/types.ts";
 import type { Cand, Wreck } from "../match/auto-watch.ts";
 import { RaceHudLayer } from "./engine-race-hud.ts";
 import { LawnGuard } from "../scenes/lawn-guard.ts";
@@ -226,14 +226,16 @@ export class RaceDirector extends RaceHudLayer {
     switch (cmd.type) {
       case "options": {
         const o = { ...this.options, ...cmd.options };
-        // The menu offers 1–5; the rules (and a host or test) take any count the track format allows.
-        o.laps = clamp(Math.round(o.laps), 1, 9);
         o.aiCount = clamp(Math.round(o.aiCount), 1, MAX_CARS - 1);
         o.aggression = clamp(o.aggression, 0, 1);
         if (!AI_DIFFICULTIES.includes(o.aiDifficulty)) o.aiDifficulty = this.options.aiDifficulty;
         if (!RACE_MODES.includes(o.mode)) o.mode = this.options.mode;
         if (!TIMES_OF_DAY.includes(o.timeOfDay)) o.timeOfDay = this.options.timeOfDay;
         if (!this.courses.some((c) => c.id === o.trackId)) o.trackId = this.options.trackId;
+        if (cmd.options.laps !== undefined) {
+          o.laps = clamp(Math.round(o.laps), 1, MAX_LAPS);
+          this.lapsPicked = o.laps !== courseLaps(o.trackId);
+        } else if (!this.lapsPicked) o.laps = courseLaps(o.trackId);
         // The campaign's pick keeps the caller's order; unknown and repeated ids drop. Empty stays: the menu has nothing ticked yet.
         if (cmd.options.campaign) o.campaign = cmd.options.campaign.filter((id, i, all) => this.courses.some((c) => c.id === id) && all.indexOf(id) === i);
         const moved = o.trackId !== this.options.trackId || o.aiCount !== this.options.aiCount || o.spectate !== this.options.spectate;
