@@ -16,6 +16,8 @@ export interface OnFootDesk {
   /** The car and door he may get in at from `torso`, into `out`. */
   pick(torso: THREE.Vector3, out: DoorPick): boolean;
   askIn(car: number): number;
+  /** A guest takes back his last ask to get in: whatever seat the host gave him for it is free again. */
+  cancelIn(): void;
   askOut(): number;
   /** Why the host refused the last ask (`SEATS_NOTICE`), 0 for it did not; read once. */
   takeNotice(): number;
@@ -90,6 +92,8 @@ export class OnFootRide {
       this.passenger = false;
       return "begin";
     }
+    // An answer to an older ask, come after he gave up on it, is not this one's.
+    desk.takeNotice();
     let result: number;
     if (step === "exitStarted") {
       const seat = desk.mySeat();
@@ -116,6 +120,8 @@ export class OnFootRide {
     const notice = desk.takeNotice();
     this.askedFor += wallDt;
     if (notice !== SEATS_NOTICE.none || this.askedFor > ASK_WAIT_SECONDS) {
+      // No answer, or a refusal that may be an older ask's: the host may still seat him for this one, so it is taken back (acts reach the host in the order sent).
+      if (this.asked === "enterStarted") desk.cancelIn();
       this.refusal = REFUSAL_OF[notice] ?? "noCarInReach";
       this.asked = "none";
       return "refused";

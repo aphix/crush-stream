@@ -262,6 +262,12 @@ export class OpenWorldSeats {
     return this.refuse(this.getIn(this.ports.self(), car));
   }
 
+  /** A guest takes back his last `askIn`: a get-out naming no door, which frees the seat the host gave him for it, if any, while he is still on foot (`getOut`). The host reads no eye off it. */
+  cancelIn(): void {
+    this.ports.place(this.ports.self(), _place);
+    this.ports.sendAct(ACT.getOut, exitDoorArg(0), _place, _up);
+  }
+
   /** This machine's player asks to get out of his seat: carried out here by the host and solo. A guest sends the host the door he will climb out by (`exitDoorArg`), and is refused here when his own machine finds no door with room, unless he is still on foot (`getOut`). */
   askOut(): number {
     if (this.ports.guest()) {

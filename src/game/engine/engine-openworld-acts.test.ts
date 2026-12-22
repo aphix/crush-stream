@@ -3,6 +3,7 @@ import { LookRay } from "../ai/civilians/civilian-look.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { hypot3 } from "../kernel/physics-core.js";
 import { ACT, Act, NAMED } from "../net/act-codec.ts";
+import { SEATS_NOTICE } from "../net/seats-codec.ts";
 import { WEAPONS } from "./engine-onfoot-arms.ts";
 import { OpenWorldActs, PlayerBlows } from "./engine-openworld-acts.ts";
 import type { ActorPlace } from "./engine-openworld-law.ts";
@@ -308,6 +309,15 @@ describe("given a host that hears a guest's acts while the guest stands on foot 
     expect([r.punches.length, r.shots.length], "carried out").toEqual([0, 0]);
     r.acts.hear(GUEST, actAt(ACT.shot, PISTOL_SLOT, 0));
     expect(r.shots.length, "the pistol shot").toBe(1);
+  });
+
+  it("when a guest who sits nowhere asks to get out, then nobody is got out and he is told of no refusal; one who has a seat is got out of it", () => {
+    const r = rig();
+    expect(r.acts.hear(GUEST, actAt(ACT.getOut, 0, 0)), "the notice to one with no seat").toBe(SEATS_NOTICE.none);
+    expect(r.getOuts, "got out").toHaveLength(0);
+    r.seated.set(GUEST, 0);
+    expect(r.acts.hear(GUEST, actAt(ACT.getOut, 0, 0)), "the notice to one with a seat").toBe(SEATS_NOTICE.none);
+    expect(r.getOuts, "got out of his seat").toHaveLength(1);
   });
 
   it("when the direction is not a unit vector, then nothing is carried out", () => {

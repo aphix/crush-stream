@@ -142,6 +142,22 @@ describe("given a host and two guests in a room of the open world, and a parked 
     expect(r.tables[2]!.holderOf(PARKED, 1), "his own seat stays").toBe(2);
   });
 
+  it("when a guest asks to get in and takes the ask back before the host has answered, then the host gives him the seat and frees it again: he sits nowhere on any machine and still stands at the door", () => {
+    const r = room();
+    r.tables[0]!.leave(1);
+    const spot = doorSpot(r.worlds[0]!.live()[PARKED]!, new THREE.Vector3(), DRIVER_SIDE);
+    const eye = { x: spot.x, y: spot.y + TORSO_UP, z: spot.z };
+    r.places.set(1, { ...eye, heading: 0, velocityX: 0, velocityZ: 0 });
+    r.guests[0]!.sendAct(ACT.getIn, PARKED, eye, { x: 0, y: 1, z: 0 });
+    r.guests[0]!.sendAct(ACT.getOut, exitDoorArg(0), eye, { x: 0, y: 1, z: 0 });
+    r.step(15);
+    expect(r.seats.lastDrivenBy(1), "control: the host did seat him at its wheel").toBe(PARKED);
+    expect(r.tables[0]!.driverOf(PARKED), "who is at its wheel").toBe(-1);
+    expect(r.tables[0]!.carOf(1), "the car he sits in").toBe(-1);
+    expect(agree(r), "the guests' copies").toBe(true);
+    expect(r.seats.mayEnter(1, PARKED), "he may get in again").toBe(true);
+  });
+
   it("when a guest far from every door asks to get in, then he is refused: nothing changes on any machine", () => {
     const r = room();
     r.tables[0]!.leave(1);

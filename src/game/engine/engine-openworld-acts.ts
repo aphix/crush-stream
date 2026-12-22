@@ -162,11 +162,11 @@ export class OpenWorldActs {
     for (let actor = 0; actor < MAX_ACTORS; actor++) this.streams[actor] = (Math.imul(actor, STREAM_STEP) + 1) >>> 0;
   }
 
-  /** A guest's act reached the host: carried out when it could be real, else refused and nothing happens. The `SEATS_NOTICE` a refused get-in or get-out tells the guest (0 for anything else). */
+  /** A guest's act reached the host: carried out when it could be real, else refused and nothing happens. The `SEATS_NOTICE` a refused get-in or get-out tells the guest (0 for anything else, and for a get-out from one who has no seat: his ask taken back had freed nothing). */
   hear(actor: number, act: Act): number {
     if (actor < 0 || actor >= MAX_ACTORS) return SEATS_NOTICE.none;
     if (act.kind === ACT.getIn) return this.hearGetIn(actor, act);
-    if (act.kind === ACT.getOut) return this.ports.seatedCar(actor) < 0 ? SEATS_NOTICE.noCar : this.ports.getOut(actor, exitDoorOf(act.arg));
+    if (act.kind === ACT.getOut) return this.ports.seatedCar(actor) < 0 ? SEATS_NOTICE.none : this.ports.getOut(actor, exitDoorOf(act.arg));
     if (act.kind === ACT.hookFire) return this.hearHookFire(actor, act);
     if (act.kind === ACT.hookCut) {
       this.ports.hookCut(actor);
