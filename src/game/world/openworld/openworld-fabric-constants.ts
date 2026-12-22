@@ -55,11 +55,11 @@ export const KIT_SLIDE = 4;
 /** A street sign's pole stands this far (m) off both property lines of a block corner: 0.6 m in from each curb, so its blades (reach 0.45 m) stay over the sidewalk. */
 export const CORNER_POCKET = 3;
 
-/** At the two block corners of an intersection that have no street sign: brown iron bollards round the corner's curb, each this far (m) past the two property lines (out of the crossings' landings, 1.5 m out), and a storm drain grate in the gutter. */
+/** At the two block corners of an intersection that have no street sign: brown iron bollards round the corner's curb, each this far (m) past the two property lines, and a storm drain grate in the gutter. A walker keeps up to `LATERAL_MAX` (1 m) to either side of the walking lines 1.5 m out, and a body meeting a post head on stops at it: each stands 1.6 m or more from them. */
 export const BOLLARD_SPOTS: readonly (readonly [number, number])[] = [
-  [3.3, 2.2],
+  [3.2, -0.1],
   [3.1, 3.1],
-  [2.2, 3.3],
+  [-0.1, 3.2],
 ];
 /** A storm drain grate lies in the gutter, this far (m) from the corner along the long face, and its middle this far (m) past the curb so its 0.6 m width lies 0.05 m to 0.65 m out. */
 export const DRAIN_FROM_CORNER = 2.5;

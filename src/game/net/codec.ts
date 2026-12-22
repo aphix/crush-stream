@@ -113,8 +113,9 @@ carries the peer's own meter (a sixth byte), so every browser shows any viewed c
 78: a snapshot car's `marked` bit means it stands otherwise than as built (`carriesWreck`): crashed, load-crushed, scratched, or with a pane, lamp, door, lid, panel or mirror off its rest, and its wreck section rides then. No byte of the layout moved; a peer on 77 as host would never tell of a door swung, a window shot out or a mirror knocked off an otherwise whole car.
 79: a post (a lamp, a signal, a hydrant, a parking meter, a street or bus stop sign, a bollard) leans and breaks under a car, and `MSG.props` (18) tells every guest which of the course's props are knocked off their spots and which posts lean; a peer on 78 would see the host's cars drive through posts that stand on his screen, and be stopped on foot by posts the host no longer has; and the open world's resting cats and dogs lie in six staggered spots at a door, so an older peer would draw them where the host does not hit them.
 80: `MSG.foot` and a player's record in `MSG.bodies` say what he does on foot (on his way to a street seat, on it, petting an animal, buying at a counter) and at which, the host's says of a player that he hurt somebody lately, the arms byte has one more slot, a cup, a guest's hands reach for and let go of a bin (`MSG.act` 8 and 9), and `MSG.props` ends with the bins and news boxes off their spots: in whose hands, flying or at rest where; and the host answers each get-in and get-out with the act's number (`MSG.seats`); a peer on 79 would refuse them all.
+81: the bollards at the open world's block corners stand at the curb out of the walking lines (`BOLLARD_SPOTS`), up to 2.3 m from where they stood; no byte of the wire moved, but a car driven over the corner meets them elsewhere on a peer on 80.
 */
-export const NET_VERSION = 80;
+export const NET_VERSION = 81;
 
 /** m/s per wire step of a car's wheelspin: 255 steps reach 63.75 m/s, past every class's unboosted top (muscle 59.7 m/s); a spin beyond reads as the max, where the dial is on the redline anyway. */
 const SPIN_STEP = 0.25;
