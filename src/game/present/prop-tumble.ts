@@ -136,6 +136,7 @@ export class PropTumble {
           }
           mesh.computeBoundingSphere();
           mesh.userData.knockOf = knockOf;
+          mesh.userData.leans = postOf(id, first.style) !== undefined;
           add(mesh, id, part.shared ? part.material : null, part.shadow !== false && first.far !== true);
           return mesh;
         }),

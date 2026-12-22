@@ -4,8 +4,11 @@ import { attribute, float, vec4 } from "three/tsl";
 import { MeshBasicNodeMaterial, NodeFrame, type Node } from "three/webgpu";
 import { stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { MAT } from "../kernel/material-ids.ts";
+import { PREFAB } from "../world/constants.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
 import { instanceScale } from "../vehicle/node-parts.ts";
+import { plainMaterials } from "./prefab-materials.test-util.ts";
+import { PropTumble } from "./prop-tumble.ts";
 import { budgetedVelocity, dropsPreviousFrame, sceneOutputs } from "./velocity-nodes.ts";
 import { afterDrawNodes, buildShader, uniformBuffers, upscalerRenderer, vertexAttributes } from "./wgsl-build.test-util.ts";
 
@@ -93,6 +96,16 @@ describe("given a prop mesh whose placements a knock may or may not move", () =>
     const mesh = prop([-1, 7, -1]);
     expect(dropsPreviousFrame(mesh), "dropped").toBe(false);
     expect(attributesOf(mesh, 3, true), "attributes").toBe(attributesOf(mesh, 3, false));
+  });
+
+  it("when the course's lamps and trees stand, then the lamps keep last frame's matrices, for a car may lean or break one after their shader is built, and the trees drop them", () => {
+    const dropped = (prefab: typeof PREFAB.acornLamp | typeof PREFAB.tree): boolean[] => {
+      const meshes: THREE.InstancedMesh[] = [];
+      new PropTumble([{ prefab, x: 0, y: 0, z: 0, yaw: 0, sx: 1, sy: 1, sz: 1 }], plainMaterials(new THREE.MeshBasicMaterial()), (mesh) => meshes.push(mesh));
+      return meshes.map(dropsPreviousFrame);
+    };
+    expect(dropped(PREFAB.acornLamp), "the lamp's post, head and pool").toEqual([false, false, false]);
+    expect(dropped(PREFAB.tree)[0], "the tree").toBe(true);
   });
 });
 

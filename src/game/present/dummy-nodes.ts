@@ -1,6 +1,6 @@
 import * as THREE from "three";
-import { abs, attribute, clamp, cross, dFdx, dFdy, dot, exp, float, floor, instanceIndex, int, ivec2, length, max, min, mix, normalGeometry, normalize, normalViewGeometry, normalView, pow, positionGeometry, positionLocal, positionPrevious, positionView, positionViewDirection, select, smoothstep, step, texture, varying, vec2, vec3, vec4 } from "three/tsl";
-import type { Node, NodeMaterial } from "three/webgpu";
+import { abs, attribute, clamp, cross, dFdx, dFdy, dot, exp, float, floor, fwidth, instanceIndex, int, ivec2, length, max, min, mix, normalGeometry, normalize, normalViewGeometry, normalView, pow, positionGeometry, positionLocal, positionPrevious, positionView, positionViewDirection, select, smoothstep, sqrt, step, texture, varying, vec2, vec3, vec4 } from "three/tsl";
+import { VarNode, type Node, type NodeMaterial } from "three/webgpu";
 import { MATERIAL_STRENGTH } from "../vehicle/material-class.ts";
 import { asNode, carLookOf, followed, perturbedNormal, type Rgb, type Scalar } from "../vehicle/car-look-stack.ts";
 import { DECAL_FACE_AT, DECAL_FLAT, DECAL_H, DECAL_HALF_X, DECAL_HALF_Z, DECAL_NO_PAINT, DECAL_RAISE_STEP, DECAL_W, DECAL_Y, FABRIC, FABRIC_CONTRAST, FABRIC_ENV, FABRIC_MAP, FABRIC_RELIEF, FABRIC_ROUGHNESS, FABRIC_TILE } from "./dummy-cloth.ts";
@@ -105,17 +105,32 @@ function skinnedFrom(row: RowReader, slot: Int): Skinned {
   return { position: asNode(position, "vec3"), normal: asNode(normal, "vec3") };
 }
 
+/** `neckPower` of the GLSL. */
+function neckPowerOf(scoop: Vec4): Int {
+  return asNode(int(scoop.w.add(0.5)).shiftRight(16).bitAnd(15), "int");
+}
+
+/** How far rest point `p` is from the upright axis of the neck's cone. */
+function fromNeckAxis(p: Rgb): Scalar {
+  const ahead = p.z.sub(DOLL_LOOK.neckAxisZ);
+  return asNode(sqrt(p.x.mul(p.x).add(ahead.mul(ahead))), "float");
+}
+
+/** `dollNeckline`: skin above this height over rest point `p`, cloth below. */
+function necklineOver(scoop: Vec4, p: Rgb): Scalar {
+  const { roundNeck, backNeckline } = DOLL_LOOK;
+  const power = neckPowerOf(scoop);
+  const curve = mix(scoop.x, scoop.y, pow(abs(p.x).div(max(scoop.z, 0.001)), float(power)));
+  return asNode(select(power.equal(roundNeck), scoop.x.add(fromNeckAxis(p)), select(p.z.greaterThan(0), curve, max(curve, backNeckline))), "float");
+}
+
 /** A body region's colour and the garment it picked: the slot's cuts put the rest point in bare skin, the top, the trousers or the shoes. */
 type Cut = { colour: Rgb; pick: Int };
 
 function cutOf(row: RowReader, slot: Int, p: Rgb, region: Vec4): Cut {
-  const { pick, scoopFrontZ, backNeckline } = DOLL_LOOK;
+  const { pick } = DOLL_LOOK;
   const cuts = row(CUTS_AT, slot);
-  const scoop = row(CUTS_AT + 1, slot);
-  const across = abs(p.x).div(max(scoop.z, 0.001));
-  const curve = float(asNode(int(scoop.w.add(0.5)).shiftRight(16).bitAnd(15), "int"));
-  const neckline = mix(scoop.x, scoop.y, pow(across, curve));
-  const scooped = p.y.greaterThan(select(p.z.greaterThan(scoopFrontZ), neckline, max(neckline, backNeckline)));
+  const scooped = p.y.greaterThan(necklineOver(row(CUTS_AT + 1, slot), p));
   const torso = asNode(select(p.y.lessThan(cuts.z), int(pick.PANTS), select(scooped, int(pick.BARE), int(pick.TOP))), "int");
   const arm = asNode(select(p.y.lessThan(cuts.x), int(pick.BARE), int(pick.TOP)), "int");
   const leg = asNode(select(p.y.lessThan(cuts.y), int(pick.BARE), int(pick.PANTS)), "int");
@@ -205,6 +220,23 @@ function frayOf(row: RowReader, v: DollVaryings, cut: Cut, roleHere: Int, pointY
   return asNode(edge.mul(step(fray.from, cutY)).mul(step(-fray.below, above)).mul(step(above, fray.above)), "float");
 }
 
+/** The groove under a crew neck's rib (`dollHem`, `dollGrooveAt`): its colour gain, its height, and how much of the way down the cloth a pixel spans. */
+type Rib = { gain: Scalar; height: Scalar; spread: Scalar };
+
+function ribOf(row: RowReader, v: DollVaryings, cut: Cut, onBody: Scalar, p: Rgb, n: Rgb): Rib {
+  const { pick, roundNeck, neckAxisZ, ribGroove } = DOLL_LOOK;
+  const scoop = row(CUTS_AT + 1, v.slot);
+  const outward = n.x.mul(p.x).add(n.z.mul(p.z.sub(neckAxisZ))).div(max(fromNeckAxis(p), 0.001));
+  const across = outward.sub(n.y);
+  const hem = necklineOver(scoop, p).sub(p.y).div(sqrt(max(float(2).sub(across.mul(across)), 0.01)));
+  const ribbed = step(0.5, onBody).mul(select(cut.pick.equal(pick.TOP).and(neckPowerOf(scoop).equal(roundNeck)), float(1), float(0))).mul(step(0.001, scoop.z));
+  const off = asNode(hem.sub(scoop.z), "float");
+  const spread = new VarNode<"float", Scalar>(fwidth(off));
+  const wide = max(ribGroove.half, spread);
+  const groove = ribbed.mul(float(ribGroove.half).div(wide)).mul(float(1).sub(smoothstep(0.5, 1, abs(off).div(wide))));
+  return { gain: asNode(mix(float(1), float(ribGroove.shade), groove), "float"), height: asNode(groove.mul(ribGroove.sink), "float"), spread };
+}
+
 /** The outfit's decal at the rest point on the body itself: its colour gain, height, and the painted palette role. */
 type Decal = { gain: Scalar; height: Scalar; paint: Scalar; colour: Rgb; alpha: Scalar; on: Scalar; onCloth: Scalar };
 
@@ -288,22 +320,25 @@ function dollShading(dolls: THREE.Texture, viewHidden: { value: number }): DollS
   const { fabric, roleHere, kit } = fabricOf(v, row, cut);
   const weave = weaveOf(fabric, point, asNode(normal, "vec3"));
   const decal = decalOf(v, kit, point, asNode(normal, "vec3"), onBody, cut, row);
+  const rib = ribOf(row, v, cut, onBody, point, asNode(normal, "vec3"));
   const fray = frayOf(row, v, cut, roleHere, point.y).mul(smoothstep(0.45, 0.7, weave.thread));
   const body = mix(v.colour, cut.colour, onBody).mul(weave.colourGain);
-  const frayed = mix(body, vec3(...DOLL_LOOK.fray.thread), fray).mul(decal.gain);
+  const frayed = mix(body, vec3(...DOLL_LOOK.fray.thread), fray).mul(rib.gain).mul(decal.gain);
   const painted = select(decal.paint.lessThan(DECAL_NO_PAINT - 0.5), mix(frayed, decal.colour, decal.alpha.mul(decal.on)), frayed);
   const cloth = asNode(painted, "vec3");
   const printedHeight = printOver(row, v, cloth).height;
   // The blood tint depends on the colour the shade is given, so it is made when the shade is and read after it.
   const held: { blood: Rgb } = { blood: vec3(0) };
   const shade = (colour: Rgb): Rgb => {
+    // Worked out here, before the branches that read it: a screen derivative is undefined where a quad's lanes part.
+    rib.spread.toStack();
     const skin = skinOver(printOver(row, v, colour.mul(cloth)).colour, fabric);
     held.blood = skin.blood;
     return skin.colour;
   };
   return {
     shade,
-    height: asNode(weave.height.add(decal.height).add(printedHeight), "float"),
+    height: asNode(weave.height.add(rib.height).add(decal.height).add(printedHeight), "float"),
     roughness: asNode(select(floatTable(DOLL_LOOK.roleRoughness, roleHere).greaterThanEqual(0), floatTable(DOLL_LOOK.roleRoughness, roleHere), floatTable(FABRIC_ROUGHNESS, atMost(fabric, FABRIC.NONE))), "float"),
     metalness: floatTable(DOLL_LOOK.roleMetal, roleHere),
     env: asNode(select(floatTable(DOLL_LOOK.roleEnv, roleHere).greaterThanEqual(0), floatTable(DOLL_LOOK.roleEnv, roleHere), floatTable(FABRIC_ENV, atMost(fabric, FABRIC.NONE))), "float"),

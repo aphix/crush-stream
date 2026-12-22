@@ -11,7 +11,7 @@ import { MAX_STOREYS, MIN_STOREYS } from "../world/openworld/interior-kinds.ts";
 import { PARK_LAMP } from "../world/openworld/openworld-park.ts";
 import { PARK_KINDS, SKIN_PREFIX, STREET_KINDS } from "../world/openworld/openworld-tree-style.ts";
 import type { Placed } from "../world/placements.ts";
-import { POSE_FLOATS } from "./animal-figure.ts";
+import { INSTANCE_FLOATS } from "./animal-figure.ts";
 import { FACADE_OPEN_AT, FACADE_OPEN_SLOT_FLOATS } from "./facades.ts";
 import type { PrefabMaterials } from "./prefab-pieces.ts";
 import { makePrefabMaterials, prefabParts, raceTextures } from "./prefabs.ts";
@@ -149,7 +149,7 @@ describe("given the showcase's set built", () => {
     ];
     for (const { species, name, coats } of cases) {
       const figures = art().far["animals"].figuresOf(species);
-      const shares = (at: number): number[] => Array.from({ length: figures.mesh.count }, (_, instance) => figures.poses[instance * POSE_FLOATS + at]!);
+      const shares = (at: number): number[] => Array.from({ length: figures.mesh.count }, (_, instance) => figures.poses[instance * INSTANCE_FLOATS + at]!);
       expect(figures.mesh.count, `${name} drawn`).toBe(coats + 2);
       expect(shares(SIT_AT).filter((share) => share > SETTLED).length, `${name} sitting`).toBe(1);
       expect(shares(LIE_AT).filter((share) => share > SETTLED).length, `${name} lying`).toBe(1);

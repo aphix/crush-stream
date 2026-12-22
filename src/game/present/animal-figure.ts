@@ -302,7 +302,7 @@ export const ANIMAL_TURNS = "animalTurns";
 export const TURN_FLOATS = 2;
 /** Per instance, the body's pitch (rad) and lift (m) the drawing was given (`AnimalArt` eases them): floats. */
 export const LIFT_FLOATS = 2;
-export const POSE_FLOATS = 4;
+const POSE_FLOATS = 4;
 /** The paws' contact heights (front left, front right, hind left, hind right) a figure stands on, over its own origin (m). */
 export const GROUND_FLOATS = 4;
 export const COLOUR_FLOATS = 3;

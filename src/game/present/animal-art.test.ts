@@ -4,7 +4,7 @@ import { SPECIES, SPECIES_SPEED } from "../ai/civilians/civilian-constants.ts";
 import { CAT_COAT, DOWNED_LIFE_SECONDS, LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import { createCrowdPoses, type CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { AnimalArt } from "./animal-art.ts";
-import { ANIMAL_RIG, ANIMAL_SHAPES, animalGeometry, PART, ROLE } from "./animal-figure.ts";
+import { ANIMAL_RIG, ANIMAL_SHAPES, ANIMAL_TURNS, animalGeometry, PART, ROLE } from "./animal-figure.ts";
 import { animalPoint, type AnimalPose, drawnAnimal, drawnSoles, drawnVertices, legGap, strideAt } from "./animal-figure.test-util.ts";
 import { DOOR, STOOP } from "../world/openworld/openworld-facade-solids.ts";
 import { Stoops } from "../world/openworld/openworld-stoops.ts";
@@ -487,6 +487,22 @@ describe("given a cat and a dog lying at rest that somebody pets", () => {
       expect(poseOf(art, species).lie, `species ${species}: lying again`).toBeGreaterThan(0.99);
       expect(Math.abs(art.figuresOf(species).turns[0]!), `species ${species}: looking ahead again (rad)`).toBeLessThan(0.01);
     }
+  });
+
+  it("when the second of two cats is the one petted, then the second instance's head and tail turn and the first's stay", () => {
+    const poses = createCrowdPoses(2);
+    for (const cat of [0, 1]) {
+      poses.shown[cat] = 1;
+      poses.look[cat] = lookWord(SPECIES.cat, CAT_COAT.orange);
+      poses.x[cat] = 5 * cat;
+    }
+    const art = new AnimalArt(2);
+    art.petted(1, 3, 5 + HAND.x, HAND.z, true);
+    frames(art, poses, Math.round(1.1 / FRAME_SECONDS));
+    const turns = art.figuresOf(SPECIES.cat).mesh.geometry.getAttribute(ANIMAL_TURNS);
+    expect(turns.getX(1), "the petted one's head (rad)").toBeGreaterThan(0.3);
+    expect(Math.abs(turns.getY(1)), "its tail (rad)").toBeGreaterThan(0.05);
+    expect([turns.getX(0), turns.getY(0)], "the other's head and tail").toEqual([0, 0]);
   });
 
   it("when a cat does not like it, then it turns its head the other way and its tail is still", () => {

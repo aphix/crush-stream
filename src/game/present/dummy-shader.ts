@@ -359,8 +359,10 @@ export function dollInputsOf(material: THREE.Material): DollInputs | undefined {
 /** The tables and cut-offs of the GLSL above that its node graph reads, so the two cannot drift. */
 export const DOLL_LOOK = {
   pick: PICK,
-  scoopFrontZ: 0,
+  roundNeck: ROUND_NECK,
+  neckAxisZ: NECK_AXIS_Z,
   backNeckline: BACK_NECKLINE,
+  ribGroove: { half: RIB_GROOVE_HALF, sink: RIB_GROOVE_SINK, shade: RIB_GROOVE_SHADE },
   neckSkinFrom: NECK_SKIN_FROM,
   fray: { above: FRAY_ABOVE, below: FRAY_BELOW, from: FRAY_FROM, thread: FRAY_THREAD },
   bumpSlope: BUMP_SLOPE,

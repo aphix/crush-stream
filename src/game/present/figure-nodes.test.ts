@@ -1,23 +1,31 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
-import { MeshStandardNodeMaterial, NodeMaterial } from "three/webgpu";
+import { diffuseColor, instanceIndex, normalLocal, positionLocal, positionView } from "three/tsl";
+import { MeshStandardNodeMaterial, NodeFrame, NodeMaterial, type Node } from "three/webgpu";
 import "../kernel/rapier-node.test-util.ts";
 import { element, stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { must } from "../kernel/must.test-util.ts";
-import { carLookOf } from "../vehicle/car-look-stack.ts";
+import { carLookOf, type Rgb } from "../vehicle/car-look-stack.ts";
 import { compileHooks } from "../vehicle/car-detail-map.test-util.ts";
 import { applyNodePatches } from "../vehicle/material-seam.ts";
-import { ANIMAL_GROUND, ANIMAL_LEG_ANGLE, ANIMAL_LEG_STRETCH, ANIMAL_LIFT, ANIMAL_SHAPES, animalFigures, animalFootOf, animalShapeOf } from "./animal-figure.ts";
+import { ANIMAL_GROUND, ANIMAL_LEG_ANGLE, ANIMAL_LEG_STRETCH, ANIMAL_LIFT, ANIMAL_SHAPES, ANIMAL_TURNS, animalFigures, type AnimalFigures, animalFootOf, animalShapeOf, PART } from "./animal-figure.ts";
+import { drawnVertices } from "./animal-figure.test-util.ts";
 import { civilianFigures } from "./civilian-figure.ts";
+import { type DriverLook, driverLook, OUTFIT } from "./driver-look.ts";
+import { DECAL_FLAT, FABRIC_MAP } from "./dummy-cloth.ts";
+import { litFragment, neckColumns, neckShaderOf, scoopOf } from "./dummy-neckline.test-util.ts";
+import { figureIn } from "./dummy-posed.test-util.ts";
+import { DOLL_LOOK } from "./dummy-shader.ts";
 import { applyMarkMap, SkidMarks, type MarkRenderer } from "./engine-marks.ts";
+import { nodesUnder, type NodeValue, valueOf } from "./node-graph.test-util.ts";
 import { provideNodePatches } from "./node-patches.ts";
-import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, SHOULDER_JOINTS } from "./dummy-rig.ts";
+import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, BONES_ATTRIBUTE, KINDS_ATTRIBUTE, PALETTE_AT, PRINT_ATTRIBUTE, ROLE, ROW_TEXELS, SHOULDER_JOINTS } from "./dummy-rig.ts";
 import { DummyMesh } from "./ragdoll-mesh.ts";
 import { loadedRagdolls } from "./ragdoll-throws.test-util.ts";
 import { nodeFormOf } from "./shader-port.ts";
-import { buildShader, litScene, shaderRenderer, textureReads, uniformBuffers, vertexAttributes } from "./wgsl-build.test-util.ts";
+import { branchedImplicitReads, buildShader, litScene, shaderRenderer, textureReads, uniformBuffers, upscalerRenderer, vertexAttributes } from "./wgsl-build.test-util.ts";
 
 stubBrowser();
 
@@ -42,6 +50,24 @@ function layersOf(node: NodeMaterial): Record<string, number> {
   for (const [key, value] of Object.entries(carLookOf(node))) if (Array.isArray(value) && value.length > 0) layers[key] = value.length;
   return layers;
 }
+
+/** What `mesh`'s node graph has made of each of `lists` once its layers have run, as a build of it ran them. */
+function builtGraphs(mesh: THREE.Mesh<THREE.BufferGeometry, THREE.Material>, lists: readonly ("positions" | "normalLocals" | "mapColours" | "normals")[]): Node[] {
+  const node = patched(mesh.material);
+  const look = carLookOf(node);
+  const made: Rgb[] = [];
+  // Layers run from the highest rank down: this one is last.
+  for (const [at, list] of lists.entries()) look.add(look[list], -1, (value: Rgb) => (made[at] = value));
+  buildShader(shaderRenderer(element()), mesh, node);
+  return made;
+}
+
+/** The attribute a node reads, undefined for any other node. */
+function attributeRead(node: Node): string | undefined {
+  return node.type === "AttributeNode" ? String(Reflect.get(node, "_attributeName")) : undefined;
+}
+
+const vectorOf = (value: NodeValue): THREE.Vector3 => new THREE.Vector3().fromArray(value as readonly number[] as number[]);
 
 /** `value`, or a failure naming what was missing. */
 function present<T>(value: T | null | undefined, what: string): T {
@@ -148,7 +174,7 @@ describe("given the far civilians, the cats and dogs and the purses on the WebGP
     expect(vertexAttributes(buildShader(shaderRenderer(element()), mesh, node)), "attributes").toBe(11);
   });
 
-  it("when a cat's and a dog's node materials are built, then each poses its legs and body, they share one program key, and each reads its own shape; ten vertex inputs (position, normal, rig, pose, coat, accent, and the ground, lift, leg angles and leg stretches; the instance matrix is read by instance_index, not a location)", () => {
+  it("when a cat's and a dog's node materials are built, then each poses its legs and body, they share one program key, and each reads its own shape; eleven vertex inputs (position, normal, rig, pose, coat, accent, and the ground, lift, leg angles, leg stretches and turns; the instance matrix is read by instance_index, not a location)", () => {
     const cats = animalFigures(SPECIES.cat, 16);
     const dogs = animalFigures(SPECIES.dog, 16);
     const node = patched(cats.mesh.material);
@@ -156,10 +182,10 @@ describe("given the far civilians, the cats and dogs and the purses on the WebGP
     expect([layers.positions, layers.normalLocals, layers.colours]).toEqual([1, 1, 1]);
     expect(cats.mesh.material.customProgramCacheKey(), "one program for both").toBe(dogs.mesh.material.customProgramCacheKey());
     expect(animalShapeOf(cats.mesh.material)!.z, "the cat's leg").not.toBe(animalShapeOf(dogs.mesh.material)!.z);
-    expect(vertexAttributes(buildShader(shaderRenderer(element()), cats.mesh, node)), "attributes").toBe(10);
+    expect(vertexAttributes(buildShader(shaderRenderer(element()), cats.mesh, node)), "attributes").toBe(11);
   });
 
-  it("when a cat's and a dog's shaders are built, then each binds no more vertex buffers than WebGPU allows a pipeline: its seven per-instance attributes share one", () => {
+  it("when a cat's and a dog's shaders are built, then each binds no more vertex buffers than WebGPU allows a pipeline: its eight per-instance attributes share one", () => {
     for (const species of [SPECIES.cat, SPECIES.dog]) {
       const { mesh } = animalFigures(species, 20);
       const shader = buildShader(shaderRenderer(element()), mesh, patched(mesh.material));
@@ -167,13 +193,14 @@ describe("given the far civilians, the cats and dogs and the purses on the WebGP
     }
   });
 
-  it("when a cat's lit node shader is built, then it reads each paw-ground, lift, leg-angle and leg-stretch attribute and the foot uniform, which holds the leg's half width", () => {
+  it("when a cat's lit node shader is built, then it reads each paw-ground, lift, leg-angle, leg-stretch and turn attribute and the foot uniform, which holds the leg's half width and the body's half length", () => {
     const { mesh } = animalFigures(SPECIES.cat, 16);
     const renderer = shaderRenderer(element());
     // Lit: an unlit build drops nodes nothing reads.
     const { vertex } = buildShader(renderer, mesh, patched(mesh.material), litScene(renderer));
-    for (const name of [ANIMAL_GROUND, ANIMAL_LIFT, ANIMAL_LEG_ANGLE, ANIMAL_LEG_STRETCH]) expect(vertex, name).toContain(name);
+    for (const name of [ANIMAL_GROUND, ANIMAL_LIFT, ANIMAL_LEG_ANGLE, ANIMAL_LEG_STRETCH, ANIMAL_TURNS]) expect(vertex, name).toContain(name);
     expect(animalFootOf(mesh.material)!.x, "the foot uniform: the leg's half width").toBe(ANIMAL_SHAPES[SPECIES.cat]!.legHalf);
+    expect(animalFootOf(mesh.material)!.y, "the foot uniform: how far off the head and the tail are rooted").toBe(ANIMAL_SHAPES[SPECIES.cat]!.bodyLength / 2);
   });
 
   it("when a purse's node material is built, then a piece of another shape collapses before the instance matrix, the shadow pass carries the same collapse, and it reads thirteen vertex attributes (nine in the shadow pass): its geometry's four and the instance matrix, colour and scale", async () => {
@@ -183,6 +210,169 @@ describe("given the far civilians, the cats and dogs and the purses on the WebGP
     const shader = buildShader(shaderRenderer(element()), purses.mesh, shadowMaterial(purses.mesh.material));
     expect(vertexAttributes(shader), "shadow attributes").toBe(9);
     expect(vertexAttributes(buildShader(shaderRenderer(element()), purses.mesh, node)), "attributes").toBe(13);
+  });
+});
+
+/** One animal of `species` half way between standing, sitting and lying, pitched and lifted, its head turned one way and its tail the other. */
+function turnedAnimal(species: number): AnimalFigures {
+  const figures = animalFigures(species, 1);
+  figures.matrices.set(new THREE.Matrix4().elements);
+  figures.poses.set([0, 0, 0.6, 0.2]);
+  figures.lifts.set([0.15, 0.04]);
+  figures.turns.set([0.7, -0.5]);
+  return figures;
+}
+
+/** The head's and tail's vertices of `figures` as its node graph places them, beside where the shader's arithmetic does, and how far the graph's normal is from the way the placed surface faces (m, unit). */
+function turnedParts(figures: AnimalFigures, species: number): { part: number; moved: number; off: number; normalOff: number }[] {
+  const { mesh } = figures;
+  const [position, normal] = builtGraphs(mesh, ["positions", "normalLocals"]);
+  const frame = new NodeFrame();
+  frame.material = mesh.material;
+  for (const node of [...nodesUnder(position!), ...nodesUnder(normal!)]) if (node.type === "UniformNode") node.update(frame);
+  const { geometry } = mesh;
+  const floats = (name: string, vertex: number): number[] => {
+    const held = geometry.getAttribute(name);
+    const row = held instanceof THREE.InterleavedBufferAttribute ? 0 : vertex;
+    return Array.from({ length: held.itemSize }, (_, lane) => held.getComponent(row, lane));
+  };
+  const read = (graph: Node, vertex: number, point: THREE.Vector3): THREE.Vector3 =>
+    vectorOf(
+      valueOf(graph, (node) => {
+        if (node === positionLocal || node === normalLocal) return point.toArray();
+        const name = attributeRead(node);
+        return name === undefined ? undefined : floats(name, vertex);
+      }),
+    );
+  const found: { part: number; moved: number; off: number; normalOff: number }[] = [];
+  drawnVertices(figures, species, (part, _role, vertex, drawn) => {
+    if (part !== PART.head && part !== PART.tail) return;
+    const rest = new THREE.Vector3().fromArray(floats("position", vertex));
+    const out = new THREE.Vector3().fromArray(floats("normal", vertex));
+    const placed = read(position!, vertex, rest);
+    // The head and the tail are carried rigidly: a point a metre out along the normal is placed a metre out along the turned one.
+    const facing = read(position!, vertex, rest.clone().add(out)).sub(placed);
+    found.push({ part, moved: Math.abs(placed.x - rest.x), off: placed.distanceTo(drawn), normalOff: read(normal!, vertex, out).distanceTo(facing) });
+  });
+  return found;
+}
+
+describe("given a cat and a dog whose heads and tails are turned", () => {
+  for (const [name, species] of [["cat", SPECIES.cat], ["dog", SPECIES.dog]] as const) {
+    it(`when the ${name}'s node graph is worked out, then each vertex of its head and tail stands where the shader's arithmetic puts it, its normal turned with it`, () => {
+      const parts = turnedParts(turnedAnimal(species), species);
+      for (const part of [PART.head, PART.tail]) {
+        const own = parts.filter((vertex) => vertex.part === part);
+        expect(own.length, `vertices of part ${part}`).toBeGreaterThan(0);
+        expect(Math.max(...own.map(({ moved }) => moved)), `control: part ${part} is turned to a side (m)`).toBeGreaterThan(0.02);
+        expect(Math.max(...own.map(({ off }) => off)), `part ${part}: the furthest a vertex is off (m)`).toBeLessThan(1e-5);
+        expect(Math.max(...own.map(({ normalOff }) => normalOff)), `part ${part}: the furthest a normal is off`).toBeLessThan(1e-5);
+      }
+    });
+  }
+
+  it("when the upscaler's scene pass draws a cat, then last frame's position is its posed one: a turned head is not motion", () => {
+    const { mesh } = turnedAnimal(SPECIES.cat);
+    const { vertex } = buildShader(upscalerRenderer(), mesh, patched(mesh.material));
+    expect(vertex, "the previous position's own pose").toMatch(/positionPrevious = vec3<f32>\(/);
+  });
+});
+
+/** The neck is read every this many degrees round, through pixels this wide (m), or so wide that the groove is gone. */
+const NECK_STEP = 30;
+const NEAR_PIXEL = 0.001;
+const NO_GROOVE_PIXEL = 1e9;
+/** What every texture but the pose's reads: a decal's flat texel that paints nothing, a print with no ink. */
+const PLAIN_TEXEL = [DECAL_FLAT / 255, DECAL_FLAT / 255, 1, 0] as const;
+/** The middle of a weave: its thread neither lightens nor darkens. */
+const WEAVE_MIDDLE = [0.5, 0.5, 0.5, 0.5] as const;
+
+/** The neck of a man or woman dressed as `look`: every point of its surface read, and what the dummies' node graph makes of one through pixels `spread` m wide. */
+function neckGraph(look: DriverLook) {
+  const figure = figureIn("rest", false, look);
+  const { mesh, slot } = figure;
+  const rows = mesh["rows"];
+  const [colour, normal] = builtGraphs(mesh, ["mapColours", "normals"]);
+  const slope = nodesUnder(normal!).find((node) => node.type === "MathNode" && Reflect.get(node, "method") === "dFdx" && Reflect.get(node, "aNode") !== positionView);
+  const height = Reflect.get(present(slope, "the bump's slope"), "aNode") as Node;
+  type Point = { rest: THREE.Vector3; normal: THREE.Vector3 };
+  const read = (graph: Node, point: Point, spread: number): NodeValue => {
+    const attributes: Record<string, readonly number[]> = { position: point.rest.toArray(), normal: point.normal.toArray(), [BONES_ATTRIBUTE]: [0, 0, 0, 1], [KINDS_ATTRIBUTE]: [ROLE.SHIRT, 0, 0, 0], [PRINT_ATTRIBUTE]: [0, 0, 0, 0] };
+    return valueOf(graph, (node, work) => {
+      if (node === diffuseColor) return [1, 1, 1, 1];
+      if (node === instanceIndex) return slot;
+      if (node.type === "MathNode" && Reflect.get(node, "method") === "fwidth") return spread;
+      if (node.type === "TextureNode") {
+        const map: unknown = Reflect.get(node, "value");
+        if (map !== mesh["dolls"]) return map === FABRIC_MAP ? WEAVE_MIDDLE : PLAIN_TEXEL;
+        const [texel, row] = work(Reflect.get(node, "uvNode") as Node) as readonly number[];
+        const at = (row! * ROW_TEXELS + texel!) * 4;
+        return Array.from(rows.subarray(at, at + 4));
+      }
+      const name = attributeRead(node);
+      return name === undefined ? undefined : present(attributes[name], `the attribute ${name}`);
+    });
+  };
+  const palette = (role: number): THREE.Vector3 => new THREE.Vector3().fromArray(rows, (slot * ROW_TEXELS + PALETTE_AT + role) * 4);
+  return {
+    points: neckColumns(figure, NECK_STEP).flatMap(({ sections }) => sections.flat()),
+    shader: neckShaderOf(litFragment(mesh)),
+    scoop: scoopOf(figure),
+    skin: palette(ROLE.SKIN),
+    shirt: palette(ROLE.SHIRT),
+    colourAt: (point: Point) => vectorOf(read(colour!, point, NEAR_PIXEL)),
+    grooveHeightAt: (point: Point) => Number(read(height, point, NEAR_PIXEL)) - Number(read(height, point, NO_GROOVE_PIXEL)),
+  };
+}
+
+const MAN: DriverLook = { ...driverLook(1, 0), woman: false };
+
+describe("given the necklines the dummies' cloth is cut by, worked out from their node graph", () => {
+  const testCases = [
+    { it: "when a man wears a T-shirt, then skin ends and cloth begins where the GLSL cuts them, and its rib's groove is as dark", woman: false, outfit: "TEE", ribbed: true },
+    { it: "when a man wears a suit, then skin ends and cloth begins where the GLSL cuts them, with no groove", woman: false, outfit: "SUIT", ribbed: false },
+    { it: "when a woman wears her scoop-necked top, then skin ends and cloth begins where the GLSL cuts them, with no groove", woman: true, outfit: "TOP", ribbed: false },
+  ] as const;
+
+  for (const testCase of testCases) {
+    it(testCase.it, () => {
+      const { points, shader, scoop, skin, shirt, colourAt } = neckGraph({ ...MAN, woman: testCase.woman, outfit: OUTFIT[testCase.outfit] });
+      let [cloth, deepest, worst] = [0, 0, 0];
+      for (const point of points) {
+        const bare = point.rest.y > shader.neckline(scoop, point.rest);
+        const groove = bare || !testCase.ribbed ? 0 : shader.groove(shader.hem(scoop, point.rest, point.normal) - scoop.z, NEAR_PIXEL);
+        const expected = bare ? skin : shirt.clone().multiplyScalar(1 - (1 - DOLL_LOOK.ribGroove.shade) * groove);
+        if (!bare) cloth++;
+        deepest = Math.max(deepest, groove);
+        worst = Math.max(worst, colourAt(point).distanceTo(expected));
+      }
+      expect(skin.distanceTo(shirt), "control: skin and shirt are of two colours").toBeGreaterThan(0.05);
+      expect([cloth > 0, cloth < points.length], "control: both cloth and skin are read").toEqual([true, true]);
+      expect(deepest > 0.9, "control: the groove's middle is read").toBe(testCase.ribbed);
+      expect(worst, "the furthest a point's colour is off").toBeLessThan(1e-5);
+    });
+  }
+
+  it("when a man wears a T-shirt, then the groove is sunk in the bump's height as the GLSL sinks it", () => {
+    const { points, shader, scoop, grooveHeightAt } = neckGraph({ ...MAN, outfit: OUTFIT.TEE });
+    let [lowest, worst] = [0, 0];
+    for (const point of points) {
+      const bare = point.rest.y > shader.neckline(scoop, point.rest);
+      const expected = bare ? 0 : DOLL_LOOK.ribGroove.sink * shader.groove(shader.hem(scoop, point.rest, point.normal) - scoop.z, NEAR_PIXEL);
+      const sunk = grooveHeightAt(point);
+      lowest = Math.min(lowest, sunk);
+      worst = Math.max(worst, Math.abs(sunk - expected));
+    }
+    expect(lowest, "the groove's lowest (m)").toBeLessThan(0.9 * DOLL_LOOK.ribGroove.sink);
+    expect(worst, "the furthest a height is off (m)").toBeLessThan(1e-9);
+  });
+
+  it("when the lit shader is built, then how far down the cloth a pixel spans is read once, outside every branch", () => {
+    const mesh = new DummyMesh(2);
+    const renderer = shaderRenderer(element());
+    const { fragment } = buildShader(renderer, mesh, patched(mesh.material), litScene(renderer));
+    expect(fragment.match(/\bfwidth\(/g), "reads of it").toHaveLength(1);
+    expect(branchedImplicitReads(fragment).filter((line) => line.includes("fwidth(")), "reads of it in a branch").toEqual([]);
   });
 });
 

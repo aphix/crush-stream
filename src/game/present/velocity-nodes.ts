@@ -19,10 +19,10 @@ const MATRIX_LOCATIONS = 4;
 const MATRIX_BYTES = 64;
 const UNIFORM_BINDING_BYTES = 65536;
 
-/** A prop mesh (`PropTumble`) none of whose instances a knock can move: its matrices stay as built, so last frame's are this frame's and need neither a copy nor a buffer. */
+/** A prop mesh (`PropTumble`) none of whose instances a knock can move nor a car lean or break: its matrices stay as built, so last frame's are this frame's and need neither a copy nor a buffer. Asked once, as its shader is built. */
 function neverTumbles(object: THREE.InstancedMesh): boolean {
-  const knockOf: unknown = object.userData.knockOf;
-  return knockOf instanceof Int32Array && !knockOf.some((index) => index >= 0);
+  const { knockOf, leans }: Record<string, unknown> = object.userData;
+  return leans !== true && knockOf instanceof Int32Array && !knockOf.some((index) => index >= 0);
 }
 
 /**
