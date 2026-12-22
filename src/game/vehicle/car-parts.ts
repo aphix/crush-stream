@@ -278,7 +278,7 @@ export abstract class CarParts extends CarGlass {
   /** Each mirror's box on its rest seat in the car's frame (`mirrorRestBox`), built when first asked. */
   private readonly mirrorRestBoxes: THREE.Box3[] = [];
   /** The drawn push bar: its front bumper part, the bar's vertex range in that bumper's mesh (`bumperGeometry`'s `bar`), their rest z, its bumper's face, and the corner crushes it was last folded at; null without a bar. */
-  private drawnBar?: { part: DetachPart; mesh: THREE.Mesh; from: number; to: number; face: number; restZ: Float32Array; crush: Float64Array } | null;
+  private drawnBar?: { part: DetachPart; mesh: THREE.Mesh; from: number; to: number; face: number; restZ: Float32Array; crush: Float64Array; ahead: number } | null;
   /**
    * Per loose body (a part by its slot, then a popped wheel by its hub, `LOOSE_BODIES`): the slices of the step `stepWorld` last ran in which a stir woke it from sleep (bit i: slice i; `stepLoose`).
    * A replay without the car that stirred it wakes it there (`wakeBody`); the recorder keeps it (`HighlightClip.partStirs`). `stepWorld` clears it each step.
@@ -579,7 +579,7 @@ export abstract class CarParts extends CarGlass {
       const mesh = p.object.children[0] as THREE.Mesh;
       const bar = mesh.geometry.userData.bar as { from: number; to: number; face: number } | undefined;
       const pos = mesh.geometry.getAttribute("position").array;
-      this.drawnBar = bar ? { ...bar, part: p, mesh, restZ: Float32Array.from({ length: bar.to - bar.from }, (_, k) => pos[(bar.from + k) * 3 + 2]!), crush: new Float64Array(2).fill(NaN) } : null;
+      this.drawnBar = bar ? { ...bar, part: p, mesh, restZ: Float32Array.from({ length: bar.to - bar.from }, (_, k) => pos[(bar.from + k) * 3 + 2]!), crush: new Float64Array(2).fill(NaN), ahead: 0 } : null;
     }
     const bar = this.drawnBar;
     if (bar === null) return;
@@ -597,7 +597,7 @@ export abstract class CarParts extends CarGlass {
     for (let v = bar.from; v < bar.to; v++) {
       const t = THREE.MathUtils.clamp((arr[v * 3]! - restL.x) / (restR.x - restL.x), 0, 1);
       const z = bar.restZ[v - bar.from]!;
-      arr[v * 3 + 2] = z - ((PUSH_BAR_REACH - Math.max(PUSH_BAR_DRAWN_MIN, barReach(PUSH_BAR_REACH, left + (right - left) * t))) * Math.max(0, z - bar.face)) / PUSH_BAR_REACH;
+      arr[v * 3 + 2] = bar.ahead + z - ((PUSH_BAR_REACH - Math.max(PUSH_BAR_DRAWN_MIN, barReach(PUSH_BAR_REACH, left + (right - left) * t))) * Math.max(0, z - bar.face)) / PUSH_BAR_REACH;
     }
     attr.needsUpdate = true;
   }
@@ -611,6 +611,18 @@ export abstract class CarParts extends CarGlass {
     for (let v = bar.from; v < bar.to; v++) arr[v * 3 + 2] = bar.restZ[v - bar.from]!;
     attr.needsUpdate = true;
     bar.crush.fill(NaN);
+    bar.ahead = 0;
+  }
+
+  /** The drawn push bar moved with its bumper's face, which the cover laid on a dented skin (`rideCover`) puts `ahead` (m) of its rest place: its fold is read from the face. */
+  protected standBar(ahead: number): void {
+    const bar = this.drawnBar;
+    if (!bar || ahead === bar.ahead) return;
+    const attr = bar.mesh.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const arr = attr.array as Float32Array;
+    for (let v = bar.from; v < bar.to; v++) arr[v * 3 + 2] = arr[v * 3 + 2]! + ahead - bar.ahead;
+    attr.needsUpdate = true;
+    bar.ahead = ahead;
   }
 
   /**

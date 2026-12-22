@@ -803,14 +803,20 @@ export class DeformableCar extends CarParts {
       geometry = tornSkinFor(geometry);
       this.deform.readBakedSkin(geometry);
     }
-    rideCover(this.bumperMeshes[i]!.geometry, this.coverRides[i]!, geometry.getAttribute("position").array as Float32Array, this.coverPoses[i]!);
+    this.layCover(i, geometry.getAttribute("position").array as Float32Array);
+  }
+
+  /** Bumper `i`'s cover on `skin`, and with the front one its push bar. */
+  private layCover(i: number, skin: Float32Array): void {
+    const ahead = rideCover(this.bumperMeshes[i]!.geometry, this.coverRides[i]!, skin, this.coverPoses[i]!);
+    if (i === 0) this.standBar(ahead);
   }
 
   /** The skin was just written: each bumper on the car whose pose did not lay its cover on it already (`fitCover`) is laid on it now, as last posed. */
   private followCovers(): void {
     const skin = this.body.geometry.getAttribute("position").array as Float32Array;
     for (let i = 0; i < 2; i++) {
-      if (this.coverFitted[i] === 0 && !this.bumperParts[i]!.detached) rideCover(this.bumperMeshes[i]!.geometry, this.coverRides[i]!, skin, this.coverPoses[i]!);
+      if (this.coverFitted[i] === 0 && !this.bumperParts[i]!.detached) this.layCover(i, skin);
     }
   }
 
@@ -1204,7 +1210,9 @@ export class DeformableCar extends CarParts {
     this.smoothDrawnSkin();
     if (!this.panelsFollow) return;
     this.poseOpenShells();
+    this.coverFitted.fill(0);
     this.followGlass();
+    if (this.deform.skinBaked) this.followCovers();
   }
 
   /** Whether the wheels or the body's ride stand off where the skin was last drawn over them (`drawnRide`) by more than its hold lets pass (`holdDrift`); `drawn`: it is drawn over them now. */

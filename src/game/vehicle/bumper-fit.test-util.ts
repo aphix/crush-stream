@@ -43,7 +43,7 @@ const FIT_SAMPLES = 6;
 /** Where neither skin nor reference is met, a row stands at most this far (m) in from the row over it. */
 const TUCK_LEAST = 0.06;
 /** Past the end's own ease a row falls in from the row over it by its section's own fall and this much (m), so the lowest row runs in one line. */
-const FALL_SLACK = 0.005;
+const FALL_SLACK = 0.008;
 /** The share of a ring's own lift, one line up its height, that its vertices on bare skin ask for in place of the skin's every turn: the section's ribs and lip run on round the corner. */
 const RING_LIFT = 0.7;
 /** The straight face's rings reach at least this share of the way to the corner. */
@@ -307,7 +307,9 @@ function placeGrid(spec: Bumper, plan: Plan, outline: Outline): Grid {
   for (let ring = 0; ring < rings; ring++) {
     for (let row = 0; row < rows; row++) {
       const height = spec.seat.y + spec.fascia[row]![0];
-      const u = ring <= FACE_RINGS ? (straight * ring) / FACE_RINGS : ringAt(plan, straight, readLine(outline.end, 1, height), (ring - FACE_RINGS) / past);
+      // The lip runs to the seam's rear corner, which stands over the fascia's own top; a row under it to the end at its height.
+      const to = row <= 1 ? outline.end[0]![0] : readLine(outline.end, 1, height);
+      const u = ring <= FACE_RINGS ? (straight * ring) / FACE_RINGS : ringAt(plan, straight, to, (ring - FACE_RINGS) / past);
       const seam = readLine(outline.top, 0, u);
       const at = ring * rows + row;
       grid.u[at] = u;
@@ -477,8 +479,8 @@ function raiseTriangle(tri: readonly number[], { rings, rows, u, y, d }: Grid, p
   d[tri[2]!]! += (worst * gc) / square;
 }
 
-/** The rim's returns: the first and last rows, and a ring past the end, straight in along the path's rays to under the skin. */
-function returnRim(grid: Grid, skin: Skin): Grid {
+/** The rim's returns: the first and last rows, and a ring past the end, straight in along the path's rays to under the skin; over the end face the top one runs in to `ledge` (NaN: none). */
+function returnRim(grid: Grid, skin: Skin, plan: Plan, ledge: number): Grid {
   const { rings, rows, u, y, d } = grid;
   const inward = (at: number): number => {
     const under = skin.at(u[at]!, y[at]!);
@@ -488,6 +490,7 @@ function returnRim(grid: Grid, skin: Skin): Grid {
     const [first, last] = [ring * rows, ring * rows + rows - 1];
     // A return leaves from its lip's own height and place, so it stands square to the skin.
     for (const [rim, lip] of [[first, first + 1], [last, last - 1]] as const) [u[rim], y[rim], d[rim]] = [u[lip]!, y[lip]!, inward(lip)];
+    if (u[first]! <= plan.x + (CORNER * QUARTER) / 2 && ledge < d[first]!) d[first] = ledge;
   }
   const out: Grid = { rings: rings + 1, rows, u: new Float64Array((rings + 1) * rows), y: new Float64Array((rings + 1) * rows), d: new Float64Array((rings + 1) * rows) };
   for (const name of ["u", "y", "d"] as const) out[name].set(grid[name]);
@@ -528,7 +531,9 @@ export function fitCover(front: boolean, style: BodyStyle): FittedCover {
   snapToSeam(grid, outline.top);
   spreadShoulder(grid, spec);
   relaxGrid(grid, spec, askedOf(grid, spec, plan, skin, reference), plan, skin);
-  const whole = returnRim(grid, skin);
+  // Where the contact cage's tail is open to the cargo floor (`cageTailCut`), the cage bumper's top is a ledge inside it: the drawn one has it too, or a load would rest on nothing drawn.
+  const ledge = !front && style.cageTailCut === true ? CORNER + fascia[0]![1] - Math.max(...fascia.map(([, reach]) => reach)) : NaN;
+  const whole = returnRim(grid, skin, plan, ledge);
   const points: number[] = [];
   for (let at = 0; at < whole.d.length; at++) {
     const [x, out] = planPoint(plan, whole.u[at]!, whole.d[at]!);
