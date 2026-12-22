@@ -39,9 +39,9 @@ export function useLiveRooms(active: boolean, expanded: boolean): OpenRoom[] | n
   return useMemo(() => (list ? openRooms(list, null) : list), [list]);
 }
 
-/** This browser's netplay session, re-read twice a second. */
+/** This browser's netplay session, read on mount (an entry that comes back mid-session never shows its offline buttons) and twice a second. */
 export function useNetStatus(engine: RefObject<CrashEngine | null>): NetStatus | null {
-  const [status, setStatus] = useState<NetStatus | null>(null);
+  const [status, setStatus] = useState<NetStatus | null>(() => engine.current?.net.status() ?? null);
   useEffect(() => {
     const id = window.setInterval(() => {
       const e = engine.current;

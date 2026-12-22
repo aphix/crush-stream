@@ -385,11 +385,6 @@ export class RaceDirector extends RaceHudLayer {
     return this.police instanceof PoliceBrain ? this.police.stats : null;
   }
 
-  /** This Survival run's pack stats (null outside Survival). */
-  get hunterStats(): Readonly<HunterBrain["stats"]> | null {
-    return this.police instanceof HunterBrain ? this.police.stats : null;
-  }
-
   /** A network peer's latest input for car `carId` (slot kind "remote"); held until the next one arrives. */
   setRemoteInput(carId: number, input: DriveInput): void {
     const r = this.remote[carId];
@@ -425,6 +420,11 @@ export class RaceDirector extends RaceHudLayer {
   private seatsChanged(): boolean {
     for (const id of this.seats.keys()) if (this.entrants[id]?.kind !== "remote") return true;
     return this.entrants.some((e) => e.kind === "remote" && !this.seats.has(e.id));
+  }
+
+  /** Netplay's mark of the race or Survival run that is on (`NetRace.matchOn`). */
+  get matchOn(): object | null {
+    return this.session;
   }
 
   /** The rules phase (null outside a race), without a snapshot. */
