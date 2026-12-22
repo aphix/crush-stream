@@ -74,13 +74,15 @@ describe("given a guest's oval whose lamp post is off its spot or leans", () => 
   });
 });
 
-describe("given an oval race in which one racer has leaned a lamp post and, seconds later, another breaks it on the way into a head-on", () => {
-  /** Frames after which the first car is driven at the lamp (the start's countdown is over), and then the second: past the clip's pre-roll, so its first keyframe holds the lean. */
+describe("given an oval race in which a racer has leaned a lamp post and, seconds later, breaks it at the same speed on the way into a head-on", () => {
+  /** Frames after which the car is driven at the lamp (the start's countdown is over), and then again: past the clip's pre-roll, so its first keyframe holds the lean. */
   const LEAN_FRAME = 5 * 60;
   const BREAK_FRAME = LEAN_FRAME + 5 * 60;
-  /** How far (m) before the lamp each starts, and its speed (m/s): the first leans it, the second would only lean one that stood upright. */
+  /** The frames run after that: the crash's cluster is over and its clip kept, whatever clip was kept before it. */
+  const CRASH_FRAMES = 6 * 60;
+  /** How far (m) before the lamp the car starts both times, and its speed (m/s): one hit leans it, the same again would only lean one that stood upright. */
   const RUN_UP = 4;
-  const SPEED = 8;
+  const SPEED = 9;
   /** The car met beyond the lamp: how far (m), and how fast (m/s) it comes. */
   const BEYOND = 9;
   const ONCOMING = 22;
@@ -93,6 +95,7 @@ describe("given an oval race in which one racer has leaned a lamp post and, seco
     let slot = -1;
     let index = -1;
     let leant = 0;
+    let crashAt = Infinity;
     const heading = { x: 0, z: 0, tx: 0, tz: 0 };
     const spot = (car: number, along: number, turned: boolean, speed: number): void => w.cars[car]!.spawnFacing(heading.x + heading.tx * along, heading.z + heading.tz * along, Math.atan2(heading.tx, heading.tz) + (turned ? Math.PI : 0), speed);
     const recs = recordField(w, {
@@ -112,16 +115,17 @@ describe("given an oval race in which one racer has leaned a lamp post and, seco
         if (frame !== BREAK_FRAME) return;
         leant = w.race["solids"].posts!.lean(slot);
         w.race.recorder.ledger.clear();
-        spot(0, -60, true, 0);
-        spot(1, -RUN_UP, false, SPEED);
+        crashAt = w.race.recorder.now;
+        spot(0, -RUN_UP, false, SPEED);
         spot(2, BEYOND, true, ONCOMING);
       },
-      done: () => frame > BREAK_FRAME && w.race.recorder.ledger.kept.length > 0,
-      maxFrames: BREAK_FRAME + 20 * 60,
+      done: () => frame >= BREAK_FRAME + CRASH_FRAMES,
+      maxFrames: BREAK_FRAME + CRASH_FRAMES,
     });
-    expect(leant, "control: the first car leaned it (rad)").toBeGreaterThan(0.1);
-    expect(w.race.propKnocked(index), "control: the second broke it").toBe(true);
-    const rec = recs.find((r) => r.clip.cars.some((c) => c.slot === 1))!;
+    expect(leant, "control: the first hit leaned it (rad)").toBeGreaterThan(0.2);
+    expect(w.race.propKnocked(index), "control: the second hit broke it").toBe(true);
+    const rec = recs.find((r) => r.clip.cars.some((c) => c.slot === 0) && r.clip.t0 <= crashAt && r.clip.t0 + r.clip.firstImpact >= crashAt)!;
+    expect(rec, `control: a clip of the crash among those kept (from ${recs.map((r) => r.clip.t0.toFixed(1)).join(", ")} s, the crash at ${crashAt.toFixed(1)} s)`).toBeDefined();
     const posts = w.race["solids"].posts!;
     let atStart = -1;
     const restored = rec.scene.leans!;
