@@ -90,6 +90,8 @@ export type World = {
   onKnock: ((index: number, car: number, vx: number, vy: number, vz: number) => void) | null;
   /** The car its player left on foot (`RaceHost.afoot`), -1 while he is in it. */
   away: number;
+  /** This browser is a room's guest (`RaceHost.runsCars` false). */
+  guest: boolean;
   /** `frame` skins every car; false for a run that reads no skin (what the sim does never depends on it). */
   skin: boolean;
 };
@@ -172,6 +174,7 @@ export function makeWorld(survivalCourse?: unknown): World {
     },
     heardMeter: () => null,
     afoot: (i) => w.away === i,
+    runsCars: () => !w.guest,
     throwPassenger: () => {},
     throwFigure: (strike) => void w.figures.push({ ...strike }),
   }, survivalCourse);
@@ -179,7 +182,7 @@ export function makeWorld(survivalCourse?: unknown): World {
   const step = newWorld(liveBuf);
   step.ejection = new EjectionWatch();
   step.collide = (car, i, h) => race.collide(car, i, h);
-  const w: World = { cars, live, race, camera, leaves: 0, seat, onPairContact: null, step, dress, clears: 0, watchCams: 0, ejections: [], figures: [], onKnock: null, away: -1, skin: true };
+  const w: World = { cars, live, race, camera, leaves: 0, seat, onPairContact: null, step, dress, clears: 0, watchCams: 0, ejections: [], figures: [], onKnock: null, away: -1, guest: false, skin: true };
   step.pairHit = (a, b, hit) => {
     race.pairHit(a, b, hit);
     w.onPairContact?.(a, b);

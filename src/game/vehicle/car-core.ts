@@ -544,10 +544,11 @@ export abstract class CarCore {
   protected readonly bumperMaterials: MaterialId[] = [];
   /** The [front, rear] bumper parts, also listed in `parts`. */
   protected bumperParts!: readonly [DetachPart, DetachPart];
-  /** Each bumper's cover on the body's skin (`rideCover`), its group's pose in the car's frame as last posed, and the version of the skin (`coverSkin`) it was last laid on in that pose (-1: none). */
+  /** Each bumper's cover on the body's skin (`rideCover`), its group's pose in the car's frame before it hangs, how it hangs there in still air (`noteHang`), and the version of the drawn skin it was last laid on. */
   protected coverRides!: readonly CoverRide[];
   protected readonly coverPoses: readonly [THREE.Matrix4, THREE.Matrix4] = [new THREE.Matrix4(), new THREE.Matrix4()];
-  protected readonly coverLaid = new Float64Array(2).fill(-1);
+  protected readonly coverHangs: readonly [THREE.Matrix4, THREE.Matrix4] = [new THREE.Matrix4(), new THREE.Matrix4()];
+  protected readonly coverSkins = new Int32Array(2).fill(-1);
   protected hood: THREE.Mesh;
   protected trunk: THREE.Mesh;
   protected doorL: THREE.Group;
@@ -775,7 +776,8 @@ export abstract class CarCore {
     const i = p === this.bumperParts[0] ? 0 : 1;
     p.object.updateMatrix();
     this.coverPoses[i].copy(p.object.matrix);
-    this.coverLaid[i] = -1;
+    this.coverHangs[i].copy(p.object.matrix);
+    this.coverSkins[i] = -1;
   }
 
   /** `p`, a bumper back at its seat (`resetVisual`): its cover as built. */

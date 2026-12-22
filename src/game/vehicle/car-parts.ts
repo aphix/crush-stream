@@ -534,10 +534,21 @@ export abstract class CarParts extends CarGlass {
         const left = this.deform.sensorCompression(p.attachL);
         const right = this.deform.sensorCompression(p.attachR);
         const asym = THREE.MathUtils.clamp((left - right) / Math.max(left, right, 0.05), -1, 1);
-        const roll = t * BUMPER_ROLL * asym + (asym < 0 ? -1 : 1) * this.flapAngle(p);
+        const roll = t * BUMPER_ROLL * asym;
+        const flap = (asym < 0 ? -1 : 1) * this.flapAngle(p);
+        const px = (asym < 0 ? -0.6 : 0.6) * p.object.scale.x;
         p.object.updateMatrix();
         this.fitCover(p, onRoad);
-        this.hangBumper(p, roll, (asym < 0 ? -0.6 : 0.6) * p.object.scale.x);
+        if (onRoad && flap !== 0) {
+          const x = p.object.position.x;
+          const y = p.object.position.y;
+          this.hangBumper(p, roll, px);
+          this.noteHang(p);
+          p.object.position.x = x;
+          p.object.position.y = y;
+        }
+        this.hangBumper(p, roll + flap, px);
+        if (flap === 0) this.noteHang(p);
       } else {
         const side = p.name === "mirrorL" ? -1 : 1;
         p.object.rotation.z += side * t * 1.4;
@@ -1592,6 +1603,9 @@ export abstract class CarParts extends CarGlass {
 
   /** `p`, a bumper on the car posed but not yet hung: its cover laid over the skin round it (`DeformableCar`), the drawn one, or for one leaving the car (`drawn` false) the sim's last bake. */
   protected fitCover(_p: DetachPart, _drawn: boolean): void {}
+
+  /** `p`, a bumper hung as it would in still air: the skin under it is sunk for that (`DeformableCar`), not for each beat of the wind. */
+  protected noteHang(_p: DetachPart): void {}
 
   /** The skin of a lid or light bar just torn off, as the sim's last bake has it (`DeformableCar`): its loose shape is measured off it. */
   protected skinTorn(_p: DetachPart): void {}

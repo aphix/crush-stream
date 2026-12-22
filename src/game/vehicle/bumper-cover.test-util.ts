@@ -99,10 +99,10 @@ function fillTriangle(c: Float64Array, area: number, depth: Float64Array, width:
   }
 }
 
-/** Whether every pixel within `INSIDE` of (x, y) shows the cover: the pixel lies well inside its outline. */
-function wellInside(cover: Float64Array, width: number, height: number, x: number, y: number): boolean {
-  if (x < INSIDE || y < INSIDE || x >= width - INSIDE || y >= height - INSIDE) return false;
-  for (let j = -INSIDE; j <= INSIDE; j++) for (let i = -INSIDE; i <= INSIDE; i++) if (cover[(y + j) * width + x + i] === -Infinity) return false;
+/** Whether every pixel within `inside` of (x, y) shows the cover: the pixel lies well inside its outline. */
+function wellInside(cover: Float64Array, width: number, height: number, x: number, y: number, inside: number): boolean {
+  if (x < inside || y < inside || x >= width - inside || y >= height - inside) return false;
+  for (let j = -inside; j <= inside; j++) for (let i = -inside; i <= inside; i++) if (cover[(y + j) * width + x + i] === -Infinity) return false;
   return true;
 }
 
@@ -121,8 +121,8 @@ function topEdge(cover: Triangles): (x: number) => number {
 
 const placeName = (p: THREE.Vector3): string => p.toArray().map((v) => v.toFixed(3)).join(",");
 
-/** The area (cm²) and first place where `over` is met before `cover` though `cover` lies close behind it, well inside its own outline, seen along `toEye`. */
-function hiddenIn(cover: Triangles, over: Triangles, toEye: THREE.Vector3): { cm2: number; at: THREE.Vector3 | null } {
+/** The area (cm²) and first place where `over` is met before `cover` though `cover` lies close behind it, at least `inside` pixels in from its own outline, seen along `toEye`. `overTop`: what stands over the cover's top edge counts too. */
+export function hiddenIn(cover: Triangles, over: Triangles, toEye: THREE.Vector3, { overTop = false, inside = INSIDE } = {}): { cm2: number; at: THREE.Vector3 | null } {
   const view = viewOf(cover, toEye);
   const [own, front] = [depthOf(cover, view, true), depthOf(over, view, false)];
   const top = topEdge(cover);
@@ -133,9 +133,9 @@ function hiddenIn(cover: Triangles, over: Triangles, toEye: THREE.Vector3): { cm
     for (let x = 0; x < view.width; x++) {
       const i = y * view.width + x;
       const gap = front[i]! - own[i]!;
-      if (!(gap >= 0 && gap <= BEHIND) || !wellInside(own, view.width, view.height, x, y)) continue;
+      if (!(gap >= 0 && gap <= BEHIND) || !wellInside(own, view.width, view.height, x, y, inside)) continue;
       met.copy(view.right).multiplyScalar(view.left + x * PIXEL).addScaledVector(view.up, view.bottom + y * PIXEL).addScaledVector(toEye, front[i]!);
-      if (met.y > top(met.x) - EDGE) continue;
+      if (!overTop && met.y > top(met.x) - EDGE) continue;
       pixels++;
       at ??= met.clone();
     }

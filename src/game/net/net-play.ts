@@ -37,9 +37,9 @@ import { OPENWORLD_ID } from "../world/openworld/openworld-course.ts";
 import { ROOM_MAX } from "../../lib/multiplayer/rooms.ts";
 import { fetchRooms, findMatch, matchStage, publicMeta, publicRoomName, WEAK_AI, WEAK_DERBY_FIELD, type MatchDeps } from "./matchmaking.ts";
 import {
-  BETWEEN_ROUNDS_S, CITY_KEPT_NOTICE_MS, DEFAULT_MIN_PLAYERS,
+  BETWEEN_ROUNDS_S, DEFAULT_MIN_PLAYERS,
   HELLO_EVERY, HOLD_EVERY_MS, INPUT_STALE_MS, KEYFRAME_EVERY, LOBBY_S,
-  PUBLIC_DERBY_FIELD, RACE_EVERY, REDUNDANT, REFUSED, RESULTS_HOLD, SEND_HZ, SLOT_GRACE_MS,
+  PUBLIC_DERBY_FIELD, RACE_EVERY, REDUNDANT, REFUSED, RESULTS_HOLD, ROOM_NOTICE_MS, SEND_HZ, SLOT_GRACE_MS,
 } from "./net-constants.ts";
 
 /** The name a player who typed none carries (`RaceDirector.playerName`): the roster shows such a player as "Host" or "Player N" instead. */
@@ -74,6 +74,8 @@ export class NetPlay extends NetPlayClient {
   tx: NetTx = NET_TX.bc;
   /** The running public search's token: a newer search, or `leave`, cancels it. */
   private finder = 0;
+  /** `now()` when the player's own search found the relay out of reach. */
+  private unreachableAt = -Infinity;
   private derbyField = PUBLIC_DERBY_FIELD;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly random: () => number;
@@ -173,24 +175,53 @@ export class NetPlay extends NetPlayClient {
   /**
    * Play online: join the best open public room of `kind`, else host one
    * (`findMatch` decides, with this device's `hostFit`). Resolves when the search is over; `status().finding`
-   * is true until it joins or hosts. A newer search or `leave` cancels this one. The player starts it, so the
-   * session's dead rooms are forgotten.
+   * is true until it joins or hosts. `leave` cancels it. With the relay out of reach it ends and the player stays
+   * where he is (`status().unreachable`). The player starts it, so the session's dead rooms are forgotten.
+   * `autoNext`: his Auto next choice, for a campaign it hosts.
    */
-  async publicMatch(kind: PublicKind): Promise<void> {
+  async publicMatch(kind: PublicKind, autoNext = true): Promise<void> {
+    // The button is up until the next status poll: a second tap must not restart the search or leave the room just found.
+    if (this.finding || this.role !== "off") return;
     this.dead = { rooms: [], unanswered: 0 };
-    await this.search(kind);
+    this.unreachableAt = -Infinity;
+    await this.search(kind, autoNext);
+  }
+
+  /** The game of the scene the player is in; a race where the scene has none. */
+  private kindInPlay(): PublicKind {
+    const race = this.game.race();
+    if (race === null) return this.game.derbyPhase() === null ? "race" : "derby";
+    if (race.courseId === OPENWORLD_ID) return "openworld";
+    return race.survival ? "survival" : "race";
   }
 
   /** One `findMatch` that never joins a dead room: the player's search, or the one a dead room sends its guest on. */
-  protected async search(kind: PublicKind): Promise<void> {
+  protected async search(kind: PublicKind, autoNext = true): Promise<void> {
     const id = ++this.finder;
+    const pressedIn = this.kindInPlay();
+    const pressedDuring = this.game.race()?.matchOn ?? null;
+    // Out of any room, what he began since the press wins over the room: he chose something else.
+    const movedOn = (): boolean => {
+      if (this.role !== "off") return false;
+      const match = this.game.race()?.matchOn ?? null;
+      return this.kindInPlay() !== pressedIn || (match !== null && match !== pressedDuring);
+    };
     // `start` leaves first, which cancels searches: the one deciding takes its token back.
     const claim = (): void => {
       this.finder = id;
       this.finding = false;
     };
     const deps: MatchDeps = {
-      list: () => fetchRooms(kind),
+      list: async () => {
+        const rooms = await fetchRooms(kind);
+        // Only for a player in no room: a guest whose host died is out of his game, and hosting is what goes on with it.
+        if (rooms === null && this.role === "off" && this.finder === id) {
+          this.finder++;
+          this.finding = false;
+          this.unreachableAt = this.now();
+        }
+        return rooms;
+      },
       sleep: this.sleep,
       random: this.random,
       now: this.now,
@@ -200,11 +231,12 @@ export class NetPlay extends NetPlayClient {
       },
       host: (weak) => {
         this.publicHost(kind, weak);
+        this.setAutoNext(autoNext);
         claim();
         return this.room;
       },
       alone: () => this.slots.size === 0,
-      live: () => this.finder === id,
+      live: () => this.finder === id && !movedOn(),
     };
     this.finding = true;
     try {
@@ -225,6 +257,8 @@ export class NetPlay extends NetPlayClient {
     this.host(publicRoomName(kind, Math.random().toString(36).slice(2, 8).toUpperCase()), NET_TX.rtc);
     this.publicKind = kind;
     this.showLobbyFor(kind);
+    // The setup menu's pick; `hostRoom` sets the form's over it. An empty playlist never starts.
+    if (kind === "campaign") this.setPlaylist(this.game.race()?.options.campaign ?? []);
     this.derbyField = weak ? WEAK_DERBY_FIELD : PUBLIC_DERBY_FIELD;
     // The weak device's smaller field is the room's own rules; the player's options stay as they were.
     if (weak && (kind === "race" || kind === "campaign")) this.game.race()?.command({ type: "program", options: { aiCount: WEAK_AI } });
@@ -492,7 +526,8 @@ export class NetPlay extends NetPlayClient {
       finding: this.finding,
       problem: !client ? null : this.refused ? "version" : this.hostLost ? "host-lost" : this.hostHeld ? "host-paused" : this.noHost() ? "no-host" : null,
       relayError: this.transport?.error ?? null,
-      cityKept: this.role === "off" && this.now() - this.cityKeptAt < CITY_KEPT_NOTICE_MS,
+      cityKept: this.role === "off" && this.now() - this.cityKeptAt < ROOM_NOTICE_MS,
+      unreachable: this.role === "off" && this.now() - this.unreachableAt < ROOM_NOTICE_MS,
     };
   }
 
