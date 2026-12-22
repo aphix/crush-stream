@@ -397,8 +397,8 @@ export class CrashEngine extends EngineGarage {
       const drawn = this.drawnCars();
       this.wheels.sync(drawn, this.glOrNull);
       this.lampBatch.night = this.stage.night;
-      this.lampBatch.sync(drawn);
-      this.partBatch.sync(drawn);
+      this.lampBatch.sync(drawn, this.cine.post.motionFrame);
+      this.partBatch.sync(drawn, this.cine.post.motionFrame);
       // In the garage the standing dummy beside the car is the driver, and the showcase's cars show their empty cabins: no one sits in the car there. A car its player left on foot has nobody in it either.
       this.seated.sync(this.showGarage || this.showShowcase ? [] : drawn, driverLook, uniform, this.awayCar(), this.parkedEmpty, this.riders);
       this.coverBatch.sync(drawn);

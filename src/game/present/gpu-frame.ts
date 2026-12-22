@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { Upscaler } from "@pmndrs/upscaler";
 import type { WebGPURenderer } from "three/webgpu";
+import { NO_MOTION } from "../vehicle/seat-motion.ts";
 
 /** The smallest share of the canvas (per side) the scene is drawn at: Scale's 0.25 floor on Auto's largest canvas (1.5) is 0.17. */
 const MIN_FRACTION = 0.1;
@@ -93,6 +94,7 @@ export class GpuFrame {
   private builtScene: THREE.Scene | null = null;
   private builtCamera: THREE.Camera | null = null;
   private upscaled = false;
+  private drawn = 0;
   private fraction = 1;
   private kind: PostKind = "none";
   private compiling: Promise<void> = Promise.resolve();
@@ -116,7 +118,13 @@ export class GpuFrame {
   }
 
   draw(scene: THREE.Scene, camera: THREE.Camera): void {
+    this.drawn++;
     this.pickFor(scene, camera).pipeline.render();
+  }
+
+  /** The number of the frame being drawn, the same in every render of the scene it makes (the shadow pass's too), for what keeps last frame's data for the upscaler; `NO_MOTION` when drawing native, which reads none. */
+  get motionFrame(): number {
+    return this.upscaled ? this.drawn : NO_MOTION;
   }
 
   /** The drawing pipeline's upscaler: null when drawing native or before the first draw. */

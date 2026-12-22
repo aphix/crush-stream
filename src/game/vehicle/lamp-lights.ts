@@ -5,6 +5,7 @@ import { store3f } from "../kernel/store.ts";
 import { lampEmissiveMap, makeLampUnit, type LampKind } from "./car-materials.ts";
 import { brakeLampUnit, lampBatchGeometries, lensLights, sideMarkerUnit } from "./part-variants.ts";
 import { SeatDraw } from "./seat-draw.ts";
+import { NO_MOTION } from "./seat-motion.ts";
 import type { BodyStyle } from "./car-variants.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
 
@@ -835,10 +836,10 @@ export class LampBatch {
     this.meshes = [this.draw.mesh];
   }
 
-  /** Pack the shown lamps of `cars` (the cars' own world matrices must be current). A seat off layer 0 (distance detail) is hidden. */
-  sync(cars: readonly LampCar[]): void {
+  /** Pack the shown lamps of `cars` (the cars' own world matrices must be current). A seat off layer 0 (distance detail) is hidden. `frame`: as `SeatDraw.begin`. */
+  sync(cars: readonly LampCar[], frame = NO_MOTION): void {
     this.n.fill(0);
-    this.draw.begin();
+    this.draw.begin(frame);
     for (const car of cars) {
       for (const l of car.lamps) {
         if (!seatShown(l.seat)) continue;

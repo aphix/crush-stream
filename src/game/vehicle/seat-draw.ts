@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { PAINTED_ATTRIBUTE } from "./car-materials.ts";
 import { NodePatch, patchMaterial } from "./material-seam.ts";
+import { NO_MOTION, SeatMotion } from "./seat-motion.ts";
 
 /** Texels per seat in a `SeatDraw`'s seat texture: its world matrix's four columns, its colour, its glow. */
 export const SEAT_TEXELS = 6;
@@ -32,6 +33,8 @@ export class SeatDraw {
   private readonly data: Float32Array;
   /** The seats' matrices and looks; it uploads only on a sync that changed them (a resting field uploads nothing). */
   readonly texture: THREE.DataTexture;
+  /** Last drawn frame's seats, made when the WebGPU renderer's upscaler first asks (`begin`'s frame, or the graph of its pass); null on WebGL for good. */
+  private motion: SeatMotion | null = null;
   /** Whether this sync wrote seat data the texture does not hold yet. */
   private dirty = false;
   /** Variant per seat, packed this sync and as the geometry holds them. */
@@ -56,7 +59,7 @@ export class SeatDraw {
     this.built = new Int32Array(capacity);
     this.attributes = ["position", "normal", "uv", "color", ...(look === "tint" ? [PAINTED_ATTRIBUTE] : [])];
     this.pending = new Float64Array(this.attributes.length + 2).fill(Infinity);
-    this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), seatMaterial(material, this.texture, look));
+    this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), seatMaterial(material, this.texture, look, this.lastTexture));
     // Seats span the pad and move every frame; a stale bound would cull live ones.
     this.mesh.frustumCulled = false;
     // At the scene root with an identity transform: three need not compose its matrices every frame.
@@ -67,10 +70,18 @@ export class SeatDraw {
     this.grow(1, 3);
   }
 
-  /** Start a sync: no seats packed. */
-  begin(): void {
+  /** Start a sync: no seats packed. `frame`: the number of the upscaled WebGPU frame being drawn (`GpuFrame.motionFrame`), whose velocity pass reads where each seat stood in the one before. */
+  begin(frame = NO_MOTION): void {
     this.count = 0;
+    if (frame !== NO_MOTION) this.motion ??= this.follow();
+    this.motion?.begin(frame);
   }
+
+  private follow(): SeatMotion {
+    return new SeatMotion(this.data, SEAT_TEXTURE_WIDTH, SEAT_TEXELS * 4);
+  }
+
+  private readonly lastTexture = (): THREE.DataTexture => (this.motion ??= this.follow()).texture;
 
   /** Pack a seat drawing `variant` at world `matrix` in `color` (and `glow`); false once the draw is full. */
   put(variant: number, matrix: THREE.Matrix4, color: THREE.Color, glow?: THREE.Color): boolean {
@@ -87,6 +98,7 @@ export class SeatDraw {
       this.store(at + 21, glow.g);
       this.store(at + 22, glow.b);
     }
+    this.motion?.hold(row, matrix, this.packed[row] !== variant);
     this.packed[row] = variant;
     this.count = row + 1;
     return true;
@@ -99,6 +111,7 @@ export class SeatDraw {
     for (let i = 0; same && i < n; i++) same = this.packed[i] === this.built[i];
     if (!same) this.rebuild(n);
     this.mesh.visible = this.mesh.geometry.drawRange.count > 0;
+    this.motion?.end(n, this.dirty);
     if (!this.dirty) return;
     this.dirty = false;
     const t = this.texture;
@@ -145,7 +158,7 @@ export class SeatDraw {
   /** `material` (cached) drawing this draw's seats where they stand, in its own look: a flat pass swaps it in for the draw's. */
   seated(material: THREE.Material): THREE.Material {
     let m = this.flat.get(material);
-    if (m === undefined) this.flat.set(material, (m = seatMaterial(material, this.texture, "none")));
+    if (m === undefined) this.flat.set(material, (m = seatMaterial(material, this.texture, "none", this.lastTexture)));
     return m;
   }
 
@@ -230,6 +243,7 @@ export class SeatDraw {
     (this.mesh.material as THREE.Material).dispose();
     for (const m of this.flat.values()) m.dispose();
     this.texture.dispose();
+    this.motion?.texture.dispose();
   }
 }
 
@@ -240,8 +254,8 @@ function upload(attr: THREE.BufferAttribute, from: number, to: number): void {
   attr.needsUpdate = true;
 }
 
-/** The seat texture and look a seat draw's material wears, and the material it copies: what the WebGPU graph (`vehicle/seat-nodes.ts`) reads per material. */
-type SeatState = { readonly base: THREE.Material; readonly texture: THREE.DataTexture; readonly look: SeatLook };
+/** The seat texture and look a seat draw's material wears, the texture of last frame's seats (made when first asked for), and the material it copies: what the WebGPU graph (`vehicle/seat-nodes.ts`) reads per material. */
+export type SeatState = { readonly base: THREE.Material; readonly texture: THREE.DataTexture; readonly look: SeatLook; readonly lastTexture: () => THREE.DataTexture };
 
 const seatStates = new WeakMap<THREE.Material, SeatState>();
 
@@ -252,10 +266,10 @@ export function seatStateOf(material: THREE.Material | null): SeatState | undefi
 /** The WebGPU half of `seatMaterial`: each vertex placed by its seat's matrix and look read from the seat texture. */
 export const SEAT_NODE_PATCH = new NodePatch("seat-draw");
 
-/** A copy of `base` (its compile hook and key chained) whose vertices sit at their seat's world matrix from `texture`, in the seat's `look`. */
-function seatMaterial(base: THREE.Material, texture: THREE.DataTexture, look: SeatLook): THREE.Material {
+/** A copy of `base` (its compile hook and key chained) whose vertices sit at their seat's world matrix from `texture`, in the seat's `look`; the upscaler's velocity pass reads `lastTexture` too. */
+function seatMaterial(base: THREE.Material, texture: THREE.DataTexture, look: SeatLook, lastTexture: () => THREE.DataTexture): THREE.Material {
   const m = base.clone();
-  seatStates.set(m, { base, texture, look });
+  seatStates.set(m, { base, texture, look, lastTexture });
   return patchMaterial(m, {
     glsl: (shader, renderer) => {
       base.onBeforeCompile.call(m, shader, renderer);

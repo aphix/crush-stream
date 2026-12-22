@@ -147,6 +147,7 @@ const HOT = {
   "src/game/contact/external-contact.ts": ["partContactPair", "partContact", "shiftVelocities", "carRow", "takeRow", "moveAsOneBody", "exchange"],
   "src/game/vehicle/car-drive.ts": ["applyDrive", "input"],
   "src/game/vehicle/car-rest.ts": ["keepsSleeping", "settleIntact", "restHold", "driveAtRest"],
+  "src/game/vehicle/seat-motion.ts": ["begin", "hold", "end"],
   "src/game/vehicle/drive-input.ts": ["readIntent", "shapeDrive"],
   "src/game/match/derby.ts": ["step", "think", "consumeBoosts", "snapshotAiCar", "leader"],
   "src/game/match/session.ts": ["step", "stepCar", "gates", "reroute", "measure", "stretch", "drafting", "busting", "settle", "deadline"],

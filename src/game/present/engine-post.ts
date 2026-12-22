@@ -5,6 +5,7 @@ import { BOOST_ZOOM_CAP, BOOST_ZOOM_FULL_RADIUS } from "./boost-zoom.ts";
 import { GlErrors } from "./gl-errors.ts";
 import { glRendererOf, type GameRenderer } from "./game-renderer.ts";
 import { notYetOnWebGpu } from "../kernel/renderer-kind.ts";
+import { NO_MOTION } from "../vehicle/seat-motion.ts";
 import type { GpuFrame, PostKind } from "./gpu-frame.ts";
 
 /**
@@ -414,6 +415,11 @@ export class PostFX {
   /** On the WebGPU frame: whether the scene is drawn at `fraction` of the canvas per side and upscaled to it; the WebGL path has no upscaler and ignores it. A switch only picks the pipeline that draws. */
   setRender(upscaled: boolean, fraction: number): void {
     this.frame?.setRender(upscaled, fraction);
+  }
+
+  /** The number of the upscaled WebGPU frame being drawn (`GpuFrame.motionFrame`); `NO_MOTION` on WebGL. */
+  get motionFrame(): number {
+    return this.frame?.motionFrame ?? NO_MOTION;
   }
 
   /** On the WebGPU frame: puts the renderer's target and outputs back to the canvas's before anything else draws this frame (see `GpuFrame.clean`). */

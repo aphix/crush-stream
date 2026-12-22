@@ -6,6 +6,7 @@ import { drawnDoorCard } from "./car-door-mesh.ts";
 import { PART_KIND, PART_KINDS, PART_PER_CAR, partGeometry } from "./part-geometry.ts";
 import { partBatchGeometries } from "./part-variants.ts";
 import { SeatDraw } from "./seat-draw.ts";
+import { NO_MOTION } from "./seat-motion.ts";
 
 /** A caster's stand-in until its style's first car syncs: the program links at the warm, before any car of the style draws. */
 const NO_CASTER = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute([], 3));
@@ -74,12 +75,12 @@ export class PartBatch {
     this.looseWarm.visible = false;
   }
 
-  /** Pack the shown seats of `cars` (world matrices must be current). */
-  sync(cars: readonly DeformableCar[]): void {
+  /** Pack the shown seats of `cars` (world matrices must be current). `frame`: as `SeatDraw.begin`. */
+  sync(cars: readonly DeformableCar[], frame = NO_MOTION): void {
     const counts = this.counts;
     counts.fill(0);
     this.moved.fill(0);
-    this.styled.begin();
+    this.styled.begin(frame);
     const casterCounts = this.casterCounts;
     casterCounts.fill(0);
     this.castersMoved.fill(0);

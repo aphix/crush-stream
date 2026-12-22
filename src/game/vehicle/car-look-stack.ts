@@ -66,6 +66,8 @@ export class CarLook {
   private patches = 0;
   private readonly memos = new Map<string, unknown>();
   readonly positions: Layer<Mapper<Rgb>>[] = [];
+  /** Where last frame put the vertex, from its place at rest: from a patch that keeps last frame's data (the seats' matrices). */
+  readonly lastPositions: Layer<Mapper<Rgb>>[] = [];
   readonly normalLocals: Layer<Mapper<Rgb>>[] = [];
   readonly opacities: Layer<Mapper<Scalar>>[] = [];
   readonly mapColours: Layer<Mapper<Rgb>>[] = [];
@@ -109,11 +111,11 @@ export class CarLook {
     if (node instanceof MeshPhysicalNodeMaterial && this.coatNormals.length > 0) node.clearcoatNormalNode = fold(this.coatNormals, normalBeforeLayers());
   }
 
-  /** Moves the vertex as the layers say, and last frame's position to the same place: three moves that one by the mesh's own matrices only, so a layer's shift would read as this frame's motion. */
+  /** Moves the vertex as the layers say, and last frame's position by `lastPositions` or, with none, to the same place: three moves that one by the mesh's own matrices only, so a layer's shift would read as this frame's motion. */
   runPosition(builder: NodeBuilder): void {
     if (this.positions.length > 0) {
       positionLocal.assign(fold(this.positions, positionLocal));
-      if (wantsLastFrame(builder)) positionPrevious.assign(positionLocal);
+      if (wantsLastFrame(builder)) positionPrevious.assign(this.lastPositions.length > 0 ? fold(this.lastPositions, positionPrevious) : positionLocal);
     }
     if (this.normalLocals.length > 0) normalLocal.assign(fold(this.normalLocals, normalLocal));
   }

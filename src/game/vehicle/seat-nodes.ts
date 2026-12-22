@@ -4,7 +4,7 @@ import type { Node, NodeMaterial, TextureNode } from "three/webgpu";
 import { PAINTED_ATTRIBUTE } from "./car-materials.ts";
 import { applyNodePatches } from "./material-seam.ts";
 import { carLookOf, type Rgb, vertexFloat } from "./car-look-stack.ts";
-import { SEAT_ATTRIBUTE, SEAT_NODE_PATCH, SEAT_TEXELS, SEAT_TEXTURE_WIDTH, seatStateOf } from "./seat-draw.ts";
+import { SEAT_ATTRIBUTE, SEAT_NODE_PATCH, SEAT_TEXELS, SEAT_TEXTURE_WIDTH, type SeatState, seatStateOf } from "./seat-draw.ts";
 
 /** The WebGPU graph of a seat draw (`seat-draw.ts`): each vertex placed by its seat's matrix, and painted or lit in the seat's colour and glow, all read from the seat texture. */
 
@@ -14,11 +14,15 @@ const COLUMNS = 4;
 const COLOUR_TEXEL = 4;
 const GLOW_TEXEL = 5;
 
-/** The seat texture of the draw being drawn: each seat draw has its own, and three shares one shader between the draws that agree on its key. */
-function seatTexels(source: THREE.Material): (index: number) => Vec4 {
+/** This frame's seat texture, and last frame's. */
+const nowOf = (state: SeatState): THREE.DataTexture => state.texture;
+const lastOf = (state: SeatState): THREE.DataTexture => state.lastTexture();
+
+/** The seat texture `of` the draw being drawn: each seat draw has its own, and three shares one shader between the draws that agree on its key. */
+function seatTexels(source: THREE.Material, of: (state: SeatState) => THREE.DataTexture): (index: number) => Vec4 {
   const state = seatStateOf(source);
   if (state === undefined) throw new Error("a seat material without its seat texture");
-  const map: TextureNode = texture(state.texture);
+  const map: TextureNode = texture(of(state));
   const seat = int(vertexFloat(SEAT_ATTRIBUTE));
   let bound = false;
   return (index) => {
@@ -27,7 +31,8 @@ function seatTexels(source: THREE.Material): (index: number) => Vec4 {
     if (!bound) {
       bound = true;
       texel.onObjectUpdate(({ material }) => {
-        map.value = seatStateOf(material)?.texture ?? map.value;
+        const drawn = seatStateOf(material);
+        if (drawn !== undefined) map.value = of(drawn);
       });
     }
     return texel;
@@ -55,9 +60,10 @@ function seatNodes(node: NodeMaterial, source: THREE.Material): void {
   applyNodePatches(state.base, node);
   const look = carLookOf(node);
   const rank = look.beginPatch();
-  const texels = seatTexels(source);
+  const texels = seatTexels(source, nowOf);
   const seat = placed(texels);
   look.add(look.positions, rank, seat.position);
+  look.add(look.lastPositions, rank, (point) => placed(seatTexels(source, lastOf)).position(point));
   look.add(look.normalLocals, rank, seat.normal);
   if (state.look === "lamp") {
     const colour = varying(texels(COLOUR_TEXEL).rgb);
