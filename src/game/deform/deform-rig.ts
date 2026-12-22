@@ -356,8 +356,8 @@ export abstract class DeformRig {
   protected massCornerX = NaN;
   /** Per mass index, x/z (car frame) of where a hub stood at the last `followGroup`: a planted hub's world, not its pin in `local` (`settleHubStand`); `hubStandOff` reads it. */
   protected readonly hubStand = new Float64Array(MASS_SPECS.length * 2);
-  /** `yawMomentum`'s held angular momentum: [0] clampLocal's, [1] separateAlong's, [2] stepShapeMatch's, [3] the slide drag's (`stepMassSlice`, `dragGround`). */
-  protected readonly spinHeld = new Float64Array(4);
+  /** `yawMomentum`'s held angular momentum: [0] clampLocal's, [1] separateAlong's, [2] stepShapeMatch's and the engine block's (`stepMassSlice`). */
+  protected readonly spinHeld = new Float64Array(3);
   protected readonly strokeOut = new Float64Array(1);
   /** The current hit's block travel is its EBS energy's outright (`updateDrivetrain`): a re-armed hit's, or a tyre's side hit's (it lands on the running gear, under the nose's crush). */
   protected energyTravel = false;

@@ -842,16 +842,13 @@ export abstract class DeformSolve extends DeformFreeze {
     }
 
     this.stepSuspension(dt);
-    // A car with its drivetrain running turns by applyDrive's tyres, not the wreck's; one with no drivetrain turns on its own spin.
-    const rigid = this.drivetrainAlive;
-    if (!rigid) this.yawMomentum(3, false);
     this.sampleGround();
-    if (!rigid) this.yawMomentum(3, true);
     // The block's spacing is internal too: its position correction over a turning pair moved 680 of a flying wreck's 730 kg·m²/s.
     this.yawMomentum(2, false);
     this.holdEngineBlock();
     this.yawMomentum(2, true);
-    if (!live && !this.bidirectional) this.rideBody(rigid);
+    // A car with its drivetrain running turns by applyDrive's tyres, not the wreck's; one with no drivetrain turns on its own spin.
+    if (!live && !this.bidirectional) this.rideBody(this.drivetrainAlive);
     if (this.foldsCabin()) this.foldCabin(dt);
     else if (this.bidirectional && this.deepCrush) this.nudgeLatticeRails(dt);
   }
