@@ -6,6 +6,7 @@ import type { FootArrestPorts } from "../ai/openworld-crime/offence-source.ts";
 import { must } from "../kernel/must.test-util.ts";
 import { planBlocks } from "../world/openworld/openworld-blocks.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
+import type { DeformableCar } from "../vehicle/car.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
 import { BLEND_SECONDS } from "../present/walker-camera.ts";
 import { wrapAngle } from "../present/walker-math.ts";
@@ -227,7 +228,8 @@ describe("given the real engine on the open world, the player on foot on the par
       expectOwnCarDelivered();
     });
 
-    it("when he is arrested half way into the seat beside another player, whose car is pulling away too fast to step out of, then the seat is free at once and he is set down as a man who sits nowhere, his own car brought to him", () => {
+    /** He is half way into the seat beside another player at the wheel of a car by his own; that car. */
+    function climbHalfIn(): DeformableCar {
       const { table } = rig.engine["desk"];
       const ridden = rig.cars()[RIDDEN]!;
       const spot = rig.beside(car(), BESIDE_M, -BEHIND_M);
@@ -241,6 +243,35 @@ describe("given the real engine on the open world, the player on foot on the par
       rig.run(HALF_WAY_S);
       expect(rig.phase(), "control: he is climbing in").toBe("entering");
       expect(table.holderOf(RIDDEN, 1), "control: the seat is his already").toBe(0);
+      return ridden;
+    }
+
+    it("when he is half way into the seat of a car, then the host's law no longer has him on foot, while a punch still finds him by its door; a guest's machine goes on having him on foot until he sits", () => {
+      const ports = rig.engine["openWorld"]["ports"];
+      const body = rig.engine["openWorld"]["law"]?.["scene"].foot.players[0]?.body;
+      must(body, "the open world has its law");
+      rig.getOut();
+      rig.run(0.2);
+      expect(body.present, "control: on the street the law has him on foot").toBe(true);
+      rig.getIn();
+      climbHalfIn();
+      expect(body.present, "the law has him on foot").toBe(false);
+      expect(ports.actorPlace(0, { x: 0, y: 0, z: 0, heading: 0, velocityX: 0, velocityZ: 0 }), "he has a place on the street").toBe(true);
+      expect(ports.seated?.(0), "the host: he has a seat").toBe(true);
+      const net = rig.engine["net"];
+      const was = Object.getOwnPropertyDescriptor(net, "role");
+      Object.defineProperty(net, "role", { value: "client", configurable: true, writable: true });
+      try {
+        expect(ports.seated?.(0), "a guest's machine").toBe(false);
+      } finally {
+        if (was === undefined) Reflect.deleteProperty(net, "role");
+        else Object.defineProperty(net, "role", was);
+      }
+    });
+
+    it("when he is arrested half way into the seat beside another player, whose car is pulling away too fast to step out of, then the seat is free at once and he is set down as a man who sits nowhere, his own car brought to him", () => {
+      const { table } = rig.engine["desk"];
+      const ridden = climbHalfIn();
       ridden.velocity.set(0, 0, TOO_FAST_MPS);
       law().busted(0);
       ridden.velocity.set(0, 0, 0);

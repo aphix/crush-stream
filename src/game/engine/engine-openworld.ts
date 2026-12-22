@@ -164,6 +164,8 @@ export type OpenWorldPorts = {
   foot(out: FootBody): boolean;
   /** Writes where actor `actor` (a car index; the host's own player and each guest's) stands on foot and which way he faces, the way a walker is shared; false while he is in a car or is not known on this machine. */
   actorPlace(actor: number, out: ActorPlace): boolean;
+  /** Host: whether actor `actor` has a seat in a car, which one climbing in has while his walker is still on the street (`actorPlace`): the law lets go of him there and then. False on a client, which must hear the host's arrest of him all through the climb. Absent: nobody has one. */
+  seated?(actor: number): boolean;
   /** The actor (car index) this browser's player is. */
   ownActor(): number;
   /** The host puts the car actor `actor` last drove fresh on the road nearest (x, z), facing `yaw` (`RaceField.placeNear`), or leaves it where it is while someone sits at its wheel; false where the caller must send the actor's start car back instead. */
@@ -1236,7 +1238,7 @@ export class OpenWorldDirector {
   private makeLaw(map: OpenWorldMap, crowd: CivilianCrowd, seed: number, gaze: OpenWorldGaze): OpenWorldLaw | null {
     const extra = this.ports.law;
     if (extra === undefined) return null;
-    return new OpenWorldLaw(map, crowd, { shared: () => this.shared, now: () => this.ports.now(), threw: (person, slot) => this.shared?.threw(person, slot), makeArt: (capacity) => gaze.follow(this.ports.makeArt(capacity), capacity), throwFigure: (strike, look) => this.ports.throwFigure(strike, look), anyoneNear: (x, z) => this.culling.anyoneNear(x, z, this.ray.eyeX, this.ray.eyeZ), traffic: () => this.traffic, solids: () => extra.solids(), playerBusted: (carIndex, seconds) => extra.playerBusted(carIndex, seconds), sirens: (carIndex, on) => extra.sirens(carIndex, on), lineOfSight: extra.lineOfSight, actorPlace: (actor, out) => this.ports.actorPlace(actor, out), ownActor: () => this.ports.ownActor(), placeCarNear: (actor, x, z, yaw) => this.ports.placeCarNear(actor, x, z, yaw), footArrest: extra.footArrest, cars: () => this.ports.cars() }, seed);
+    return new OpenWorldLaw(map, crowd, { shared: () => this.shared, now: () => this.ports.now(), threw: (person, slot) => this.shared?.threw(person, slot), makeArt: (capacity) => gaze.follow(this.ports.makeArt(capacity), capacity), throwFigure: (strike, look) => this.ports.throwFigure(strike, look), anyoneNear: (x, z) => this.culling.anyoneNear(x, z, this.ray.eyeX, this.ray.eyeZ), traffic: () => this.traffic, solids: () => extra.solids(), playerBusted: (carIndex, seconds) => extra.playerBusted(carIndex, seconds), sirens: (carIndex, on) => extra.sirens(carIndex, on), lineOfSight: extra.lineOfSight, actorPlace: (actor, out) => this.ports.seated?.(actor) !== true && this.ports.actorPlace(actor, out), ownActor: () => this.ports.ownActor(), placeCarNear: (actor, x, z, yaw) => this.ports.placeCarNear(actor, x, z, yaw), footArrest: extra.footArrest, cars: () => this.ports.cars() }, seed);
   }
 
   /** The Auto camera over this crowd: its cars (the traffic's drivers), its foot cops and the viewers' own cars left out. */

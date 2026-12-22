@@ -656,6 +656,7 @@ export class CrashEngine extends EngineGarage {
       strikeWalker: (dirX, dirZ) => this.strikeOwnWalker(dirX, dirZ),
       staggerWalker: (dirX, dirZ) => this.staggerOwnWalker(dirX, dirZ),
       actorPlace: (actor, out) => this.actorPlace(actor, out),
+      seated: (actor) => !this.net.client && this.desk.table.carOf(actor) >= 0,
       strikeActor: (victim, dirX, dirZ, knockedOut) => this.strikeActor(victim, dirX, dirZ, knockedOut),
       punchProp: (x, z, dirX, dirZ) => this.race.punchProp(x, z, dirX, dirZ),
       pickDoll: (actor, ray, range, out) => this.pickDoll(actor, ray, range, out),
