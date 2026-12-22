@@ -267,7 +267,7 @@ export interface GlassPane {
   state: GlassState;
   parts: GlassPart[];
   skin: "glassFront" | "glassRear" | null;
-  /** `paneHeader`: its top edge at rest, which a roof pressed past it breaks. */
+  /** `paneHeader`: a side pane's top edge at rest, which a roof pressed past it breaks. */
   header: Float64Array;
 }
 

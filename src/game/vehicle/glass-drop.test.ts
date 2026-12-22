@@ -45,16 +45,12 @@ describe("given a sedan dropped onto its roof from 2 m", () => {
 const SIDE_PANES = ["doorL", "doorR", "quarterL", "quarterR"] as const;
 const STEP = 1 / FINE_HZ;
 
-/** A `id` whose roof went `depth` m down, under a level belly that left its imprint or (`belly` false) with none, after one step of what that breaks. */
-function pressedCar(id: CarStyleId, depth: number, belly = true): DeformableCar {
+/** A `id` whose roof a level belly pressed `depth` m down, its imprint `press` m under the crown (default `flattenRoof`'s), the left door open or shut, after one step of what that breaks. */
+function pressedCar(id: CarStyleId, depth: number, { press, doorOpen = false }: { press?: number; doorOpen?: boolean } = {}): DeformableCar {
   const car = buildCar(id, STYLE_CLASS[id]);
   car.spawnFacing(0, 0, 0, 0);
-  if (belly) flattenRoof(car, depth);
-  else {
-    car.deform.crush[FACE_TOP] = depth;
-    car.deform.bakeLoadCrush();
-    car.deform.skinLoaded();
-  }
+  if (doorOpen) car.setDoorOpen(-1, 1);
+  flattenRoof(car, depth, 0, 0, press);
   car.crashed = true;
   car.stepBreakage(STEP);
   return car;
@@ -76,36 +72,20 @@ describe("given a car whose roof another car's belly presses flat", () => {
     });
   }
 
-  // The styles whose rear frame still reads under 3 cm out of true with the roof this far down.
-  for (const id of ["sedan", "wagon", "coupe"] as const) {
-    it(`when the ${id}'s roof is 20 cm down, then its rear window has burst`, () => {
-      expect(stateOf(pressedCar(id, 0.2), "rear")).toBe("shattered");
-    });
-  }
+  it("when a belly has cut the sedan's roof flat 20 cm under its crown and sunk it only 2 cm, then its side windows have burst: the cut stands under them", () => {
+    const car = pressedCar("sedan", 0.02, { press: 0.2 });
+    for (const name of SIDE_PANES) expect(stateOf(car, name), name).toBe("shattered");
+  });
 
-  // Their roof's rear edge goes down with the pane: it is still in its frame, within 3 mm.
-  for (const id of ["wagon", "hatchback"] as const) {
-    it(`when the ${id}'s roof is sunk 10 cm with no belly's imprint on it, then its side windows have burst and its rear window holds, still seated in its frame`, () => {
-      const car = pressedCar(id, 0.1, false);
-      expect(stateOf(car, "doorL"), "the control: the roof broke the side glass").toBe("shattered");
-      expect(stateOf(car, "rear")).toBe("intact");
-    });
-  }
-
-  it("when the wagon's liftgate stands open as its roof is pressed 20 cm down, then the glass in the gate holds: it is out of the roof's way", () => {
-    const car = buildCar("wagon", STYLE_CLASS.wagon);
-    car.spawnFacing(0, 0, 0, 0);
-    car.setLidOpen(1);
-    flattenRoof(car, 0.2);
-    car.crashed = true;
-    car.stepBreakage(STEP);
-    expect(stateOf(car, "doorL"), "the control: the roof broke the side glass").toBe("shattered");
-    expect(stateOf(car, "rear")).toBe("intact");
+  it("when the sedan's left door stands open as its roof is pressed 8 cm down, then the glass in that door holds and the shut one's has burst", () => {
+    const car = pressedCar("sedan", 0.08, { doorOpen: true });
+    expect(stateOf(car, "doorR"), "the shut door's").toBe("shattered");
+    expect(stateOf(car, "doorL"), "the open door's").toBe("intact");
   });
 });
 
 describe("given a coupe standing on the pad", () => {
-  it("when another coupe is set down on its roof, then the roof takes the belly's shape and every side and rear window bursts", () => {
+  it("when another coupe is set down on its roof, then the roof takes the belly's shape, every side window bursts and the rear one, a panel of the cage, holds", () => {
     const [under, upper] = [buildCar("coupe", STYLE_CLASS.coupe), buildCar("coupe", STYLE_CLASS.coupe)];
     under.spawnFacing(0, 0, 0, 0);
     upper.spawnFacing(40, 0, 0, 0);
@@ -115,6 +95,7 @@ describe("given a coupe standing on the pad", () => {
     placeDrop([under, upper], 1, 0.02);
     for (let f = 0; f < 2 * FRAME_HZ; f++) tickWorld(world, 1 / FRAME_HZ);
     expect(under.deform.imprint[0], "the roof took the belly's shape").toBeLessThan(IMPRINT_NONE);
-    for (const name of [...SIDE_PANES, "rear"]) expect(stateOf(under, name), name).toBe("shattered");
+    for (const name of SIDE_PANES) expect(stateOf(under, name), name).toBe("shattered");
+    expect(stateOf(under, "rear"), "rear").toBe("intact");
   });
 });

@@ -34,8 +34,6 @@ export const PLANT_QUIET = 0.2;
 const SKIN_DRIFT = 0.002;
 
 const _panelCo = new Float64Array(24);
-const _edge = new THREE.Vector3();
-const _carOrigin = new THREE.Vector3();
 
 /**
  * The trilinear cage map as a polynomial in (u, v, w): 8 coefficients per axis at `out[o + axis * 8]`
@@ -691,22 +689,18 @@ export abstract class DeformState extends DeformHit {
     return cage ? this.strain.aperture(cage) : 0;
   }
 
-  /**
-   * How far (m) a load has brought the roof's skin down past a pane's top edge `header` (rest points, x, y, z each); 0 under a roof no load crushed. A side pane (`cage` null)
-   * stands at rest under a roof that sinks or is cut flat by a belly's imprint. A rear one rides the lattice of `cage` down with the roof's rear edge (within 3 cm of it at the
-   * deepest crush, where its frame's distortion has not burst it): only the imprint, which moves no lattice corner, passes it.
-   */
-  roofPast(header: Float64Array, cage: BodyPartName | null): number {
+  /** How far (m) a load has brought the roof's skin down, sunk or cut flat by a belly's imprint, past a side pane's top edge `header` (rest points, x, y, z each), which stands at rest; 0 under a roof no load crushed. */
+  roofPast(header: Float64Array): number {
     const crushed = this.crushBaked[FACE_TOP]!;
     if (crushed === 0) return 0;
     const cut = this.netImpact;
     let past = 0;
     for (let i = 0; i < header.length; i += 3) {
-      _edge.set(header[i]!, header[i + 1]!, header[i + 2]!);
-      let sunk = 0;
-      if (cage === null) sunk = crushed * SKIN_STRAIN * faceFollow(this.rig.faceBands, FACE_TOP, _edge.x, _edge.y, _edge.z);
-      else this.panelPoint(cage, _edge, _carOrigin, _edge);
-      past = Math.max(past, sunk, _edge.y - (cut[9]! + cut[10]! * _edge.x + cut[11]! * _edge.z));
+      const x = header[i]!;
+      const y = header[i + 1]!;
+      const z = header[i + 2]!;
+      const sunk = crushed * SKIN_STRAIN * faceFollow(this.rig.faceBands, FACE_TOP, x, y, z);
+      past = Math.max(past, sunk, y - (cut[9]! + cut[10]! * x + cut[11]! * z));
     }
     return past;
   }
