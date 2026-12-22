@@ -326,9 +326,9 @@ describe("given the real engine as a guest on foot who has asked for the seat be
     });
   });
 
-  /** The host answers nothing for longer than he waits (3 s): he has given up and stands on foot. */
-  function noAnswer(): void {
-    rig.run(3.2);
+  /** The host answers nothing for longer than he waits (3 s), `waited` s of it gone already: he has given up and stands on foot. */
+  function noAnswer(waited = 0): void {
+    rig.run(3.2 - waited);
     expect(rig.phase(), "he is on foot").toBe("onFoot");
     expect(rig.walker().state, "on his feet").toBe("stand");
   }
@@ -346,12 +346,14 @@ describe("given the real engine as a guest on foot who has asked for the seat be
     askedForTheSeat((getOuts, getIns) => {
       rig.run(2.5);
       expect(getOuts(), "still waiting: get-outs sent").toBe(0);
-      noAnswer();
+      noAnswer(2.5);
       expect(getOuts(), "get-outs sent").toBe(1);
       const sent = vi.mocked(rig.engine["net"].sendAct).mock.calls.at(-1)!;
       expect(sent[0], "the act: a get-out").toBe(ACT.getOut);
       expect(sent[1], "naming no door").toBe(0);
       expect(rig.engine["onFoot"].hud()?.refusal, "the refusal text shows").toBe(REFUSAL_TEXT);
+      rig.run(1.5);
+      expect(rig.engine["onFoot"].hud()?.refusal, "a second and a half on, it still shows").toBe(REFUSAL_TEXT);
       rig.press("Enter");
       expect(getIns(), "get-ins sent").toBe(2);
       expectSeated();
