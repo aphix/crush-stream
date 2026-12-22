@@ -8,6 +8,8 @@ export class HeldRound {
   private version = -1;
   private passes = 0;
   private restNormals: Float32Array | null = null;
+  /** The hold's reach was too wide to draw alone: it stays so until the skin is written again, so it is not listed again each frame. */
+  private wide = false;
 
   /** `lays`: how often the hold rewrote the normals since the last draw, the last time near the `n` `changed` vertices. Any other writer since (the version says so) has the whole shell drawn. */
   draw(geometry: THREE.BufferGeometry, rest: ArrayLike<number>, strength: number, restNormals: Float32Array | null, lays: number, changed: ArrayLike<number>, n: number): void {
@@ -15,7 +17,9 @@ export class HeldRound {
     const passes = passesFor(strength);
     const holdsOnly = normals.version === this.version + lays && passes === this.passes && restNormals === this.restNormals;
     if (holdsOnly && lays === 0) return;
-    if (!holdsOnly || lays > 1 || !smoothNormalsNear(geometry, rest, strength, restNormals, changed, n)) {
+    const alone = holdsOnly && lays === 1 && !this.wide;
+    if (!alone || !smoothNormalsNear(geometry, rest, strength, restNormals, changed, n)) {
+      this.wide = alone || (holdsOnly && this.wide);
       computeNormalsFast(geometry);
       smoothNormals(geometry, rest, strength, restNormals);
     }
