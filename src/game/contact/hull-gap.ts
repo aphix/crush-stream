@@ -24,6 +24,10 @@ export const HULL_STRIDE = 11;
 
 /** The largest `|y|` of the car's forward and right vectors (2.9 degrees) at which it is still read as its plan box. */
 export const LEVEL = 0.05;
+/** Whether `car` leans past `LEVEL`: its plan box and outline no longer say where its body stands. */
+export function leans(car: DeformableCar): boolean {
+  return Math.abs(car.forward.y) > LEVEL || Math.abs(car.right.y) > LEVEL;
+}
 /** The most a car's velocity changes over a step (m/s²): a position error of half that times the step squared per car. Measured across classes in `world-step-hull.test.ts`: the worst is 56 (a muscle car braking to a stop). */
 export const ACCEL_BOUND = 60;
 /** What the speeds do not say a step may move a hull by (m): the ride's pitch and the contact passes' capped pushes. */
@@ -33,7 +37,7 @@ const HULL_SLACK = 0.02;
 export function readHull(car: DeformableCar, out: Float64Array, o: number): boolean {
   if (car.deform.massActive || car.crashed || car.vaporized || car.falling || car.airborne || (car.asleep && !car.restSleep) || car.restsOn !== null) return false;
   if (!car.hingesLatched || car.hasLoosePart()) return false;
-  if (Math.abs(car.forward.y) > LEVEL || Math.abs(car.right.y) > LEVEL) return false;
+  if (leans(car)) return false;
   const plan = car.cage.fields.planBox;
   const midX = (plan[0]! + plan[1]!) / 2;
   const midZ = (plan[2]! + plan[3]!) / 2;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { launch, makeCar, relaunchDamaged, runWall } from "./crash-scenarios.test-util.ts";
-import { faceDepth, faceExit, makeBox, solidFace, type ContactBox } from "./external-contact.ts";
+import { bodyHit, faceDepth, faceExit, makeBox, solidFace, strikeCar, type ContactBox } from "./external-contact.ts";
 import { wallBounce } from "./pair-contact.ts";
 import { FINE_HZ, QUIET_HZ } from "../kernel/constants.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
@@ -182,6 +182,31 @@ describe(`given an undamaged sedan turning on the spot at ${TURN_RAD_S} rad/s, i
     expect(depth > MASS_IN && closingBefore < 0 && !faceExit.atEnd, `the door is ${depth.toFixed(3)} m through the face, closing at ${(-closingBefore).toFixed(2)} m/s`).toBeTruthy();
     expect(closingAfter, `the door's deepest vertex still closes on the face at ${(-closingAfter).toFixed(2)} m/s (${(-closingBefore).toFixed(2)} before the slice)`).toBeGreaterThanOrEqual(SWEEP_LEFT * closingBefore);
   });
+});
+
+describe("given a sedan leaning 17 degrees, on either side and on its roof, a wall's face through its middle", () => {
+  const poses = [
+    { name: "leaning 17 degrees", roll: 0.3 },
+    { name: "on one side", roll: Math.PI / 2 },
+    { name: "on its other side", roll: -Math.PI / 2 },
+    { name: "on its roof", roll: Math.PI },
+  ];
+  for (const { name, roll } of poses) {
+    // mutation: sed -i 's/leans(car) ? cageAcross(car, box) : outlineAcross(car, box)/outlineAcross(car, box)/' src/game/contact/external-contact.ts
+    it(`when the wall strikes it ${name} from the left and from the right, then the strike reads it as deep in the wall as its drawn body is`, () => {
+      const car = makeCar();
+      launch(car, 0, 0, 0, 0, 0);
+      car.group.rotation.set(0, 0, roll, "YXZ");
+      car.group.updateMatrixWorld(true);
+      car.refreshBasis();
+      for (const nx of [1, -1]) {
+        const face = solidFace(makeBox(), nx, 0, 0, 0, 0, 0, 5, 3);
+        const drawn = faceDepth(car, face);
+        strikeCar(car, face, H, false);
+        expect(bodyHit.depth, `wall facing ${nx > 0 ? "+x" : "-x"}: the drawn body is ${drawn.toFixed(3)} m in, the strike reads ${bodyHit.depth.toFixed(3)} m`).toBeCloseTo(drawn, 9);
+      }
+    });
+  }
 });
 
 /** How far (m) the one body point a ramp's side meets stands in it: a tail a few cm in the back face, under the ramp's top. */
