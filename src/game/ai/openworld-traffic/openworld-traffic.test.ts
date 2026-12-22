@@ -794,8 +794,9 @@ describe("given traffic that starts with a player already parked or on foot in a
     feed.legs.toPlace[0] = 1;
     feed.legs.arriveSeconds[0] = MOST_SECONDS;
     runSeconds(field, traffic, clock, 2);
-    expect(traffic["context"].residentSpot[RESIDENT], "control: that space is hers").toBe(hers);
+    // First: a car of hers that has set out holds no space.
     expect(traffic["movers"].hasTripFor(RESIDENT), "she drives while he stands there").toBe(false);
+    expect(traffic["context"].residentSpot[RESIDENT], "control: that space is hers").toBe(hers);
     expect(poolCarIn(field, traffic, hers), "a car put in his").toBe(-1);
     field.cars[0]!.stand(FAR, FAR, 0);
     runSeconds(field, traffic, clock, 2);
