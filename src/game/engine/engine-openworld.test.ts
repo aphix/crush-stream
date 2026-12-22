@@ -972,7 +972,7 @@ describe("given a client that has heard nothing yet, and then the host's crowd m
     const x = poses.x[near]!;
     const z = poses.z[near]!;
     leave(harness);
-    expect([harness.crowd().poses.shown[near], harness.crowd().poses.x[near], harness.crowd().poses.z[near]], "drawn, x, z just after").toEqual([1, x, z]);
+    expect(firstMismatch([harness.crowd().poses.shown[near], harness.crowd().poses.x[near], harness.crowd().poses.z[near]], [1, x, z]), "drawn, x, z just after").toBeUndefined();
     harness.frame();
     expect(harness.crowd().poses.shown[near], "still drawn a step on").toBe(1);
     expect(hypot2(harness.crowd().poses.x[near]! - x, harness.crowd().poses.z[near]! - z), "metres from there a step on").toBeLessThan(0.3);
@@ -1007,7 +1007,7 @@ describe("given a client that has heard nothing yet, and then the host's crowd m
     expect(kept.poses.count, "the phone's population").toBeLessThan(POPULATION[POPULATION_TIER.desktop]);
     expect(harness.director.crowdTime(), "its clock (s)").toBe(seconds);
     expect(kept["advancedThrough"], "the tick its people have lived to").toBe(tickAt(seconds));
-    expect(Array.from(harness.director.eventLog()), "its log").toEqual(events);
+    expect(firstMismatch(harness.director.eventLog(), events), "its log").toBeUndefined();
     expect(harness.director["traffic"], "traffic").not.toBeNull();
     for (let frame = 1; frame <= 5; frame++) harness.frame();
     expect(harness.crowd(), "the crowd five frames on").toBe(kept);

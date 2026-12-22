@@ -44,7 +44,7 @@ function seat(actor: number, car: number, at: number): void {
   table.sit(actor, car, at);
 }
 
-/** This machine is a guest at the wheel of car 1, cars 1 and 2 at the city's start, drawing the host's city: that city's crowd. */
+/** This machine is a guest at the wheel of car 1, cars 0 to 2 at the city's start, drawing the host's city: that city's crowd. */
 function follow(): CivilianCrowd {
   const { engine } = rig;
   Object.assign(engine["net"], { role: "client", hostId: HOST_ID, car: GUEST_CAR });
@@ -57,7 +57,8 @@ function follow(): CivilianCrowd {
   engine["seat"].mode = "drive";
   seat(GUEST_CAR, GUEST_CAR, 0);
   rig.run(SETTLE_S);
-  for (const car of [GUEST_CAR, TAKEN_CAR]) engine["race"].resetLobbyCar(car);
+  // Car 0 too: the one kept by the row before stands where that row left it, and would block this one's doors.
+  for (const car of [0, GUEST_CAR, TAKEN_CAR]) engine["race"].resetLobbyCar(car);
   expect(director["traffic"], "control: a guest runs no traffic").toBeNull();
   return director.city!;
 }
