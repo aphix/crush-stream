@@ -11,7 +11,6 @@ import { buildRoadNetwork, type RoadNetwork } from "../../world/openworld/openwo
 import type { Place } from "../../world/openworld/walk-graph.ts";
 import { blankAiCar, type AiCar } from "../derby-ai.ts";
 import { AMBULANCE, AmbulanceService } from "./ambulance.ts";
-import { BodySwaps } from "./body-swaps.ts";
 import { KerbCars } from "./kerb-cars.ts";
 import { LEASE, MoverFleet, type DrivenCar } from "./mover-fleet.ts";
 import { carPoseAtSpot, type ResidentCarPose } from "./traffic-look.ts";
@@ -106,7 +105,6 @@ export class OpenWorldTraffic {
       residentSpot: new Int32Array(RESIDENT_CAPACITY).fill(-1),
       ports,
       sight,
-      swaps: new BodySwaps(),
       humans: new Uint8Array(MAX_CARS),
       movers,
       sightBase,
@@ -437,7 +435,7 @@ export class OpenWorldTraffic {
     this.watchSignals(seconds);
   }
 
-  /** Every pool car but the patrol cruisers (the last `patrol` of the movers) wears its slot's everyday body, a seeded pick of `EVERYDAY_BODIES` by slot number whatever it wore before (an earlier run's swaps included), so a seed always starts the same fleet; a car already wearing it is not rebuilt. `ports` is passed in: the constructor calls this before `context` exists. */
+  /** Every pool car but the patrol cruisers (the last `patrol` of the movers) wears its slot's everyday body, a seeded pick of `EVERYDAY_BODIES` by slot number whatever it wore before (another scene's), so a seed always starts the same fleet; a car already wearing it is not rebuilt, and none is once traffic runs. `ports` is passed in: the constructor calls this before `context` exists. */
   private wearEverydayBodies(ports: TrafficPorts): void {
     for (let id = this.first; id < this.first + this.total; id++) {
       const body = this.everydayBody(id);

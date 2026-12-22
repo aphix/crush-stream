@@ -4,7 +4,6 @@ import { HEADING_DX, HEADING_DZ, rightX, rightZ, type RoadNetwork } from "../../
 import type { ParkingSpots } from "../../world/openworld/openworld-parking.ts";
 import type { AiCar } from "../derby-ai.ts";
 import { SIGHT_RADIUS, SPAWN_CLEAR } from "./traffic-constants.ts";
-import type { BodySwaps } from "./body-swaps.ts";
 import type { TrafficSight, WalkerField } from "./traffic-sight.ts";
 
 /** What traffic reads of a car of the field (a `DeformableCar` has all of it). */
@@ -38,7 +37,7 @@ export type TrafficPorts = {
   putAway(id: number): void;
   /** Car `id` is simulated again (a car put away is not): called when traffic lets go of the pool for good, so a scene that reuses the car finds it running. */
   release(id: number): void;
-  /** Car `id` is rebuilt as a car of body `style` (and that body's class), unless it is one already. */
+  /** Car `id` is rebuilt as a car of body `style` (and that body's class), unless it is one already: new meshes, materials and buffers, so only as traffic starts. */
   setBody(id: number, style: CarStyleId): void;
   /** Cars `from` to `from + count - 1` wear the police look (a light bar); a count of 0 gives every car its own look back. */
   markPolice(from: number, count: number): void;
@@ -67,7 +66,6 @@ export type TrafficContext = {
   residentSpot: Int32Array;
   ports: TrafficPorts;
   sight: TrafficSight;
-  swaps: BodySwaps;
   /** Per engine car id, 1 once the player took the car for good (`OpenWorldTraffic.takeCar`): traffic never drives, stores or paints it again. */
   humans: Uint8Array;
   /** Cars that drive (the mover pool's size), the first sight id traffic claimed (movers, then kerb cars) and the one it tests spaces with. */

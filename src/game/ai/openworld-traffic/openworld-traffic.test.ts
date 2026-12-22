@@ -506,6 +506,50 @@ describe("given residents whose cars show at the kerb and drive off, over a minu
     expect(field.rebuilt.length - base, "cars rebuilt for a body").toBe(0);
   });
 
+  it("when the spare cars of the pool wear other bodies and one of his stands for good at a space no eye sees, then that one becomes his car and none is rebuilt", () => {
+    const field = new FakeField();
+    const feed = parkedFeed(0);
+    const traffic = makeTraffic(field, { movers: 0, kerb: 24 }, feed, [homeAt(KERB_HOME.x, KERB_HOME.z)]);
+    field.cars[0]!.stand(KERB_HOME.x, KERB_HOME.z + 30, 0);
+    const clock = new Clock();
+    runSeconds(field, traffic, clock, 5);
+    const pool = field.cars.slice(1);
+    const spare = pool.filter((car) => car.stored);
+    expect(spare.length, "control: spare cars").toBeGreaterThan(0);
+    expect(spare.length, "control: cars standing").toBeLessThan(pool.length);
+    const [resident] = residents;
+    const his = residentBody(resident!);
+    for (const car of pool) car.style = { id: car.stored ? "coupe" : his };
+    const base = field.rebuilt.length;
+    feed.parked.resident[0] = resident!;
+    feed.parked.place[0] = 0;
+    feed.parked.count = 1;
+    runSeconds(field, traffic, clock, 1);
+    const spot = residentSpace(traffic, resident!);
+    expect(spot, "his space").toBeGreaterThanOrEqual(0);
+    const { x, z } = traffic.parkingSpots;
+    const stands = pool.find((car) => !car.stored && hypot2(car.group.position.x - x[spot]!, car.group.position.z - z[spot]!) < 1);
+    expect(stands?.style.id, "the body of the car at his space").toBe(his);
+    expect(field.rebuilt.length - base, "cars rebuilt").toBe(0);
+  });
+
+  it("when no pool car wears his body and no eye sees his space, then his car stands there as it is: none is rebuilt once traffic runs", () => {
+    const field = new FakeField();
+    const feed = parkedFeed(1);
+    const traffic = makeTraffic(field, { movers: 2, kerb: 4 }, feed, [homeAt(KERB_HOME.x, KERB_HOME.z)]);
+    for (const car of field.cars.slice(1)) car.style = { id: "coupe" };
+    const base = field.rebuilt.length;
+    field.cars[0]!.stand(KERB_HOME.x, KERB_HOME.z + 40, 0);
+    const clock = new Clock();
+    runSeconds(field, traffic, clock, 3);
+    const from = residentSpace(traffic, residents[0]!);
+    expect(from, "his car has a space").toBeGreaterThanOrEqual(0);
+    expect(traffic.counts().kerb, "kerb cars stand").toBeGreaterThan(0);
+    expect(traffic.spawnDrivenCar(residents[0]!, from, traffic.nearestSpot(WORK.x, WORK.z)), "he drives off").not.toBeNull();
+    runSeconds(field, traffic, clock, 1);
+    expect(field.rebuilt.length - base, "cars rebuilt").toBe(0);
+  });
+
   it("when no pool car wears his body and every space is seen, then his car stands there as it is: nothing is rebuilt where an eye is", () => {
     const field = new FakeField();
     const feed = emptyFeed(8);

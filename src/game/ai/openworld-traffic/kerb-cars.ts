@@ -187,8 +187,8 @@ export class KerbCars {
     this.vacate(slot);
   }
 
-  /** Puts away the shown car that stands for good, past `limit` m from the players and unseen for the grace, that wears `body` (null: any) before the farthest one; false when there is none. */
-  private evictFarthest(limit: number, body: CarStyleId | null): boolean {
+  /** The slot of the shown car that stands for good, past `limit` m from the players and unseen for the grace: one that wears `body` (null: any) before the farthest one; -1 when there is none. */
+  private farthestUnseen(limit: number, body: CarStyleId | null): number {
     const { ports, sight } = this.context;
     let farthest = -1;
     let farthestDistance = limit;
@@ -205,9 +205,15 @@ export class KerbCars {
       farthestMatches = matches;
       farthest = slot;
     }
-    if (farthest < 0) return false;
-    ports.putAway(this.first + farthest);
-    this.vacate(farthest);
+    return farthest;
+  }
+
+  /** Puts away the car `farthestUnseen` finds; false when there is none. */
+  private evictFarthest(limit: number, body: CarStyleId | null): boolean {
+    const slot = this.farthestUnseen(limit, body);
+    if (slot < 0) return false;
+    this.context.ports.putAway(this.first + slot);
+    this.vacate(slot);
     return true;
   }
 
@@ -249,7 +255,15 @@ export class KerbCars {
     return resident >= 0 && resident < RESIDENT_CAPACITY ? this.context.residentSpot[resident]! : -1;
   }
 
-  /** Stands a pooled car in `spot`, nudged a little off true so a row of them does not look stamped; false when the pool is all out. */
+  /** Whether slot `slot`'s car wears `body` (null: any does). */
+  private wears(slot: number, body: CarStyleId | null): boolean {
+    return body === null || this.context.ports.cars()[this.first + slot]!.style.id === body;
+  }
+
+  /**
+   * Stands a pooled car in `spot`, nudged a little off true so a row of them does not look stamped; false when the pool is all out. A resident's car is one that wears his body: a spare one, else one standing for good
+   * that no eye sees; with neither, a spare one as it is. None is rebuilt: that is a frame of 20 ms and more.
+   */
   private show(spot: number): boolean {
     const { ports, spots, standing, sight } = this.context;
     const body = this.wantedResident < 0 ? null : residentBody(this.wantedResident);
@@ -257,15 +271,18 @@ export class KerbCars {
     for (let candidate = 0; candidate < this.size; candidate++) {
       if (this.spotOfSlot[candidate]! >= 0 || heldByHuman(this.context, this.first + candidate)) continue;
       if (slot < 0) slot = candidate;
-      if (body === null || ports.cars()[this.first + candidate]!.style.id === body) {
+      if (this.wears(candidate, body)) {
         slot = candidate;
         break;
       }
     }
     if (slot < 0) return false;
-    if (body !== null && ports.cars()[this.first + slot]!.style.id !== body && this.context.swaps.allows(this.seconds) && spotUnseen(this.context, spot)) {
-      this.context.swaps.note(this.seconds);
-      ports.setBody(this.first + slot, body);
+    if (!this.wears(slot, body)) {
+      const elsewhere = this.farthestUnseen(0, body);
+      if (elsewhere >= 0 && this.wears(elsewhere, body)) {
+        this.vacate(elsewhere);
+        slot = elsewhere;
+      }
     }
     const heading = spots.heading[spot]!;
     const side = (hash01(spot, TRAFFIC_SEED) - 0.5) * 2 * KERB_JITTER_SIDE;
