@@ -1,12 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { admitCarried, capAtRest, carryLift, DIRTY_WORD, findCaps, newCarried, ROW_KEEP, type Carried } from "./tyre-carried.ts";
 
+/** The hold's working room (`HoldRoom`) for `points` points, and the edges down to each: `downTo` lists them, point `p`'s from `downStart[p]`. */
+function room(points: number, downStart: Int32Array, downTo: Int32Array) {
+  return { downStart, downTo, scratch: new Int32Array(points), cap: new Float64Array(points), touched: new Int32Array(points), mark: new Uint8Array(points) };
+}
+
 /** Four welded points: point 0 is dirty with a 0.5 lift, and its one upward edge (to point 1, written 1 m over it and resting 0.1 m over it) drops 0.09. */
 function fourPoints(): Carried {
   const dirtyBytes = new ArrayBuffer(DIRTY_WORD);
   const dirty = new Uint8Array(dirtyBytes);
   dirty[0] = 1;
-  const c = newCarried(4, 4, {
+  const c = newCarried(4, {
+    ...room(4, Int32Array.of(0, 0, 1, 1, 1), Int32Array.of(0)),
     written: Float32Array.of(0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0),
     rest: Float32Array.of(0, 0, 0, 0, 0.1, 0, 0, 0, 0, 0, 0, 0),
     liftable: new Uint8Array(4),
@@ -61,7 +67,8 @@ function column(points: readonly (readonly [number, number, number])[]): Carried
   const heldAt = new Float64Array(6);
   heldAt.set([1, 0, 0, 0, TYRE_TOP - TYRE.r - GAP, 0]);
   const dirty = new Uint8Array(dirtyBytes);
-  const c = newCarried(n, n, {
+  const c = newCarried(n, {
+    ...room(n, Int32Array.from({ length: n + 1 }, (_, k) => Math.max(0, k - 1)), Int32Array.from({ length: n - 1 }, (_, k) => k)),
     written: Float32Array.from(points.flatMap(([, w]) => [0, w, 0])),
     rest: Float32Array.from(points.flatMap(([r]) => [0, r, 0])),
     liftable: new Uint8Array(n),
@@ -110,7 +117,8 @@ describe("given a column whose base holds its own lift right on the tyre's top a
 /** One vertex written 0.35 m over a hub that stands at the origin with its axle along x (a tyre of `TYRE`): the crush carries it onto the tyre, so the wheel's set is that one vertex. */
 function oneCrushedVertex(): Carried {
   const dirtyBytes = new ArrayBuffer(DIRTY_WORD);
-  const c = newCarried(1, 1, {
+  const c = newCarried(1, {
+    ...room(1, Int32Array.of(0, 0), new Int32Array(0)),
     written: Float32Array.of(0, 0.35, 0),
     rest: Float32Array.of(0, 0.2, 0),
     liftable: new Uint8Array(1),
