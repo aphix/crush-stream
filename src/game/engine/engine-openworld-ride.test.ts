@@ -43,9 +43,9 @@ describe("given the real engine in the open world, its player on foot with an em
   const world = () => rig.engine["openWorld"];
   const table = () => rig.engine["desk"].table;
 
-  /** An empty car the traffic has let go of for good, set at rest beside his own car: each row gets a fresh one, whatever earlier rows did to the cars. */
-  function parkedCar(): number {
-    const own = rig.cars()[0]!;
+  /** An empty car the traffic has let go of for good, set at rest beside car `by`, the one he drives: each row gets a fresh one, whatever earlier rows did to the cars. */
+  function parkedCar(by = 0): number {
+    const own = rig.cars()[by]!;
     for (let index = 1; index < rig.cars().length; index++) {
       if (!world().canEnter(index) || table().takenMask(index) !== 0) continue;
       world().adopt(index);
@@ -151,28 +151,49 @@ describe("given the real engine in the open world, its player on foot with an em
     expect(rig.engine["seat"].carIndex, "the car his view is on").toBe(0);
   });
 
-  /** He rode beside another player in a parked car and got out of it, his own car far up the street; the car he rode in. */
-  function outOfARide(): number {
-    const target = parkedCar();
+  /** He takes the wheel of a parked car, which then stands where his own did; his own is far up the street. The car he took. */
+  function drivesAnother(): number {
+    const taken = parkedCar();
+    rideAlongside(rig.cars()[taken]!);
+    expect(table().driverOf(taken), "control: he is at its wheel").toBe(HOST);
+    rig.place(0, home.x + LEFT_AWAY_M + AWAY_FROM_START_M, home.z);
+    rig.place(taken, home.x, home.z);
+    rig.run(0.2);
+    return taken;
+  }
+
+  /** He left car `left`, the one he drove, rode beside another player in a parked car and got out of it, `left` now far up the street; the car he rode in. */
+  function outOfARide(left = 0): number {
+    const target = parkedCar(left);
     otherDrives(target);
     rideAlongside(rig.cars()[target]!);
     rig.press("Enter");
     rig.run(1);
     expect(rig.phase(), "control: he is out").toBe("onFoot");
     expect(rig.engine["seat"].carIndex, "control: his view is on the car he rode in").toBe(target);
-    rig.place(0, home.x + LEFT_AWAY_M, home.z);
+    rig.place(left, home.x + LEFT_AWAY_M, home.z);
     return target;
   }
 
-  /** He is at the wheel of his own car, and the view, the keys and the seat table agree; car `ridden` still has its driver and its place. */
-  function expectAtHisOwnWheel(ridden: number, where: THREE.Vector3): void {
+  /** Car `index` is at rest on the road by `stood`. */
+  function expectOnTheRoadBy(index: number, stood: THREE.Vector3): void {
+    const car = rig.cars()[index]!;
+    const { x, z } = car.group.position;
+    const reach = nearestRoad(rig.engine, stood.x, stood.z).distance + SEARCH_REACH_M;
+    expect(hypot2(x - stood.x, z - stood.z), "how far his car is from where he stood (m)").toBeLessThanOrEqual(reach);
+    expect(nearestRoad(rig.engine, x, z).distance, "off the road's centre line (m)").toBeLessThan(1);
+    expect(car.velocity.length(), "at rest").toBe(0);
+  }
+
+  /** He is at the wheel of car `his`, and the view, the keys and the seat table agree; car `ridden` still has its driver and its place. */
+  function expectAtHisWheel(ridden: number, where: THREE.Vector3, his = 0): void {
     expect(rig.phase(), "he is in a car").toBe("inCar");
     expect(rig.engine["ragdolls"].walker.active, "his walker is out").toBe(false);
-    expect(table().carOf(HOST), "the car the table has him in").toBe(0);
+    expect(table().carOf(HOST), "the car the table has him in").toBe(his);
     expect(table().seatOf(HOST), "at its wheel").toBe(0);
-    expect(rig.engine["seat"].carIndex, "the car his view is on").toBe(0);
+    expect(rig.engine["seat"].carIndex, "the car his view is on").toBe(his);
     expect(rig.engine["seat"].mode, "he drives").toBe("drive");
-    expect(rig.engine["race"].self, "the car his pedals drive").toBe(0);
+    expect(rig.engine["race"].self, "the car his pedals drive").toBe(his);
     expect(table().driverOf(ridden), "who drives the car he rode in").toBe(OTHER);
     expect(rig.cars()[ridden]!.group.position.distanceTo(where), "how far the car he rode in moved (m)").toBe(0);
   }
@@ -187,18 +208,45 @@ describe("given the real engine in the open world, its player on foot with an em
       const target = outOfARide();
       const where = rig.cars()[target]!.group.position.clone();
       const stood = rig.torso();
-      const own = rig.cars()[0]!;
       press();
       rig.engine["pollInput"](FRAME);
       rig.engine["pollInput"](FRAME);
-      expectAtHisOwnWheel(target, where);
-      const { x, z } = own.group.position;
-      const reach = nearestRoad(rig.engine, stood.x, stood.z).distance + SEARCH_REACH_M;
-      expect(hypot2(x - stood.x, z - stood.z), "how far his car is from where he stood (m)").toBeLessThanOrEqual(reach);
-      expect(nearestRoad(rig.engine, x, z).distance, "off the road's centre line (m)").toBeLessThan(1);
-      expect(own.velocity.length(), "at rest").toBe(0);
+      expectAtHisWheel(target, where);
+      expectOnTheRoadBy(0, stood);
     });
   }
+
+  it("when he last drove a car he took, rode beside another player, got out and presses R, then the car he took comes to him with him at its wheel, and his start car and the other player's stay where they are", () => {
+    const taken = drivesAnother();
+    const target = outOfARide(taken);
+    const where = rig.cars()[target]!.group.position.clone();
+    const start = rig.cars()[0]!.group.position.clone();
+    const stood = rig.torso();
+    rig.press("KeyR");
+    rig.engine["pollInput"](FRAME);
+    rig.engine["pollInput"](FRAME);
+    expectAtHisWheel(target, where, taken);
+    expectOnTheRoadBy(taken, stood);
+    expect(rig.cars()[0]!.group.position.distanceTo(start), "how far his start car moved (m)").toBe(0);
+  });
+
+  it("when he last drove a car he took, rode beside another player, got out and is arrested and set down, then the car he took comes to him, and his start car and the other player's stay where they are", () => {
+    const taken = drivesAnother();
+    const target = outOfARide(taken);
+    const where = rig.cars()[target]!.group.position.clone();
+    const start = rig.cars()[0]!.group.position.clone();
+    const stood = rig.torso();
+    rig.engine["onFoot"].arrest();
+    rig.engine["onFoot"].deliver(stood.x, stood.z, 0);
+    expectOnTheRoadBy(taken, stood);
+    expect(rig.cars()[0]!.group.position.distanceTo(start), "how far his start car moved (m)").toBe(0);
+    expect(rig.cars()[target]!.group.position.distanceTo(where), "how far the car he rode in moved (m)").toBe(0);
+    rig.run(0.2);
+    expect(rig.phase(), "on foot").toBe("onFoot");
+    expect(rig.away(), "the car he may get back into").toBe(taken);
+    expect(rig.engine["seat"].carIndex, "the car the seat is on").toBe(taken);
+    expect(table().driverOf(target), "who drives the car he rode in").toBe(OTHER);
+  });
 
   it("when a scene reset ends his walk after a ride, then he is at the wheel of his own car where it stands, his view on it and not on the car he rode in", () => {
     const target = outOfARide();
@@ -206,7 +254,7 @@ describe("given the real engine in the open world, its player on foot with an em
     const own = rig.cars()[0]!.group.position.clone();
     rig.engine["ragdolls"].stopWalker();
     rig.engine["onFoot"].reset();
-    expectAtHisOwnWheel(target, where);
+    expectAtHisWheel(target, where);
     expect(rig.cars()[0]!.group.position.distanceTo(own), "how far his own car moved (m)").toBe(0);
   });
 
