@@ -52,15 +52,15 @@ describe("given each class of car posed level, pitched, on its side, on its roof
   }
 });
 
-/** The height (m) at which the sparks start when a sedan, its origin at `y` and rolled `roll` degrees, runs its flank into a wall standing on `road`. */
-function sparkHeight(road: number, y: number, roll: number): number {
+/** The height (m) at which the sparks start when a sedan, its origin at `y` and rolled `roll` degrees, runs its flank into a wall `wallHeight` m tall standing on `road`. */
+function sparkHeight(road: number, y: number, roll: number, wallHeight = 4.4): number {
   const car = makeCar("sedan");
   pose(car, [0, 0, roll]);
   car.group.position.y = y;
   car.group.updateMatrixWorld(true);
   car.velocity.set(-3, 0, 0);
   const face = car.cage.fields.planBox[0]! + 0.03;
-  const wall: PropCollider = { index: 0, prefab: null, body: "solid", x: face - 0.2, z: 0, yaw: 0, kind: "box", r: 20, hx: 0.2, hz: 20, mass: 0, base: road, top: road + 4.4, ends: 3 };
+  const wall: PropCollider = { index: 0, prefab: null, body: "solid", x: face - 0.2, z: 0, yaw: 0, kind: "box", r: 20, hx: 0.2, hz: 20, mass: 0, base: road, top: road + wallHeight, ends: 3 };
   let height = NaN;
   const hits: PropHits = { knock: () => {}, fx: (at) => void (height = at.y), wall: () => {} };
   propContact(car, 0, solidsOf([], [wall]), new Uint8Array(1), hits, 1 / FINE_HZ);
@@ -75,6 +75,12 @@ describe("given a sedan running its flank into a wall at 3 m/s", () => {
   for (const { it: title, road, expectedHeight } of roads) {
     it(title, () => expect(sparkHeight(road, road, 0), "the sparks' height (m)").toBeCloseTo(expectedHeight, 6));
   }
+
+  it("when it hops into a 0.8 m wall with its origin 0.45 m up, then the hit sparks on the wall, not in the air over it", () => {
+    const height = sparkHeight(0, 0.45, 0, 0.8);
+    expect(height, "over the car's origin").toBeGreaterThan(0.45);
+    expect(height, "under the wall's top").toBeLessThan(0.8);
+  });
 
   it("when it lies on its roof with its origin 1.4 m up, then the hit sparks at its body, between the road and its origin", () => {
     const height = sparkHeight(0, 1.4, 180);

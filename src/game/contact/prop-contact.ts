@@ -344,8 +344,9 @@ function solidContact(car: DeformableCar, i: number, s: Surface, k: number, knoc
   const nz = _hit[FF_NZ]!;
   const closing = Math.max(0, -(v.x * nx + v.z * nz));
   if (role !== KNOCK) markApproach(car, -pen, closing);
-  // A car on its side or roof has its origin near its top: its hits spark at the body's middle.
-  _c.set(_hit[FF_CX]!, Math.min(car.group.position.y + FX_UP, (_span.low + _span.high) / 2), _hit[FF_CZ]!);
+  // No higher than the middle of what the two share: a hop meets a low wall near its top, and a car on its side or roof has its origin near its own.
+  const shared = (Math.max(_span.low, P[o + PR_BASE]!) + Math.min(_span.high, P[o + PR_TOP]!)) / 2;
+  _c.set(_hit[FF_CX]!, Math.min(car.group.position.y + FX_UP, shared), _hit[FF_CZ]!);
   _n.set(nx, 0, nz);
   // A knockable prop goes at a hit closing above its knock speed (0: any touch); a slower one meets it as a solid (a lamp post under its fold speed).
   const knocks = role === KNOCK && closing > P[o + PR_KNOCK_V]!;
