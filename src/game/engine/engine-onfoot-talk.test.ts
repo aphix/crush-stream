@@ -4,10 +4,10 @@ import { RESIDENT_INT_STRIDE, SPECIES } from "../ai/civilians/civilian-constants
 import { LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import { residentFirstName } from "../ai/civilians/civilian-mood.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
-import { detCos, detSin } from "../kernel/physics-core.js";
+import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { STIMULUS } from "../present/civilian-gaze.ts";
 import { activeGround } from "../world/ground.ts";
-import { OnFootRig } from "./engine-onfoot.test-util.ts";
+import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
 
 const LINK = "#scene=openworld&seed=beef";
 /** Seconds the crowd needs to have people out and the traffic its first cars. */
@@ -44,6 +44,18 @@ function standBySomebody(): number {
   throw new Error("nobody in the street could be spoken to");
 }
 
+/** The first cat or dog at rest out on the street's own level, a metre ahead of him as he faces it; its row in the crowd. */
+function standByAnimal(): number {
+  const { poses } = city();
+  for (let civilian = 0; civilian < poses.count; civilian++) {
+    if (poses.shown[civilian] === 0 || poses.look[civilian]! >>> LOOK.speciesShift === SPECIES.person || poses.speed[civilian] !== 0) continue;
+    const yaw = poses.yaw[civilian]!;
+    rig.standAt(poses.x[civilian]! + detSin(yaw), poses.z[civilian]! + detCos(yaw), yaw + Math.PI);
+    if (hud().act?.verb === "Pet") return civilian;
+  }
+  throw new Error("no cat or dog at rest could be petted");
+}
+
 /** His car, him at its wheel, is driven at people until it runs one down. */
 function runSomebodyDown(): void {
   const { poses } = city();
@@ -63,6 +75,45 @@ beforeAll(async () => {
 });
 beforeEach(() => rig.freshAtWheel());
 afterAll(() => rig.dispose());
+
+describe("given him on foot before a cat or dog at rest", () => {
+  const drawn = () => rig.engine["onFoot"].interact.figure();
+
+  it("when E is pressed, then he is drawn kneeling within reach of it for two seconds or more, and on his feet again within five", () => {
+    const animal = standByAnimal();
+    rig.press("KeyE");
+    let kneeling = 0;
+    let nearest = Infinity;
+    for (let frame = 0; frame < 5 / FRAME; frame++) {
+      rig.run(FRAME);
+      const figure = drawn();
+      if (figure?.activity !== ACTIVITY.kneel) continue;
+      kneeling += FRAME;
+      nearest = Math.min(nearest, hypot2(figure.x - city().poses.x[animal]!, figure.z - city().poses.z[animal]!));
+    }
+    expect(kneeling, "seconds drawn kneeling").toBeGreaterThan(2);
+    expect(nearest, "how far from its middle he kneels (m)").toBeLessThan(0.95);
+    expect(drawn(), "his figure 5 s on").toBeNull();
+    expect(rig.walker().state, "his walker").toBe("stand");
+  });
+
+  it("when he walks while he kneels, then he is up and walking within a second", () => {
+    standByAnimal();
+    rig.press("KeyE");
+    for (let frame = 0; frame < 3 / FRAME && drawn()?.activity !== ACTIVITY.kneel; frame++) rig.run(FRAME);
+    expect(drawn()?.activity, "control: kneeling").toBe(ACTIVITY.kneel);
+    rig.hold("KeyS", 1);
+    expect(drawn(), "his figure a second after S").toBeNull();
+    expect(rig.walker().loco.speed, "his speed (m/s)").toBeGreaterThan(0.5);
+  });
+
+  it("when it walks, then it is not offered", () => {
+    const animal = standByAnimal();
+    city().poses.speed[animal] = 1;
+    rig.engine["onFoot"].interact["look"]();
+    expect(hud().act?.verb, "the prompt at one that walks").not.toBe("Pet");
+  });
+});
 
 describe("given him on foot face to face with somebody in the street", () => {
   it("when E is pressed, then the prompt named her, she speaks by name and turns to him, and the city's own record of her does not change", () => {

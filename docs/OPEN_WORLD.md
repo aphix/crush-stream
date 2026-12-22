@@ -108,7 +108,8 @@ nose, tail, four legs with paws, about 170 triangles) built in code (`ANIMAL_SHA
 shader swings the legs in a trot (diagonal pairs together) by the stride (the crowd's walk phase rescaled to the species' stride),
 sits a still animal on its haunch (the body pitched about the front legs' tops until the haunch meets the ground, the hind legs
 tucked) and, after `LIE_AFTER_SECONDS` of rest, lays it down (legs stretched, belly on the ground), eased over `POSTURE_TAU`;
-`animalPoint` is the same arithmetic in TypeScript for the tests. One run down lies on its side where it was struck for
+`animalPoint` is the same arithmetic in TypeScript for the tests. One a player pets (`petted`, this machine's drawing only: the brain
+does not know) sits up, turns its head to the hand or, unwilling, away from it, and swings its tail (`animalTurns`). One run down lies on its side where it was struck for
 `DOWNED_LIFE_SECONDS`. No shadow (the depth pass would draw the unposed figure), as the far figures. Drawn within `FAR_DRAW` while
 the sight field has seen them within `HIDE_GRACE`; the people's art (`CivilianArt`) skips them.
 

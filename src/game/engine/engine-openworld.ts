@@ -104,12 +104,13 @@ type CrowdArt = {
   dispose(): void;
 };
 
-/** The crowd's cats and dogs: `update` once a frame after the crowd's step; `knocked` lays one run down where it was struck. */
+/** The crowd's cats and dogs: `update` once a frame after the crowd's step; `knocked` lays one run down where it was struck; `petted` puts a hand on one (`AnimalArt`). */
 type AnimalDrawing = {
   /** The stoops the animals' paws stand on beside the ground. */
   stoops: Stoops | null;
   update(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number): void;
   knocked(strike: FigureStrike, look: number): void;
+  petted(resident: number, seconds: number, x: number, z: number, liked: boolean): void;
   dispose(): void;
 };
 
@@ -437,6 +438,11 @@ export class OpenWorldDirector {
     out.x = poses.x[civilian]!;
     out.z = poses.z[civilian]!;
     return true;
+  }
+
+  /** This machine's own player at (x, z) pets animal `civilian` for `seconds` (0: lets it be), and it likes it or not: drawing only. */
+  pet(civilian: number, seconds: number, x: number, z: number, liked: boolean): void {
+    this.animals?.petted(civilian, seconds, x, z, liked);
   }
 
   eventLog(): Float64Array {

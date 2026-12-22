@@ -4,7 +4,7 @@ import { SPECIES, SPECIES_SPEED } from "../ai/civilians/civilian-constants.ts";
 import { CAT_COAT, DOWNED_LIFE_SECONDS, LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import { createCrowdPoses, type CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { AnimalArt } from "./animal-art.ts";
-import { ANIMAL_RIG, ANIMAL_SHAPES, animalGeometry, PART } from "./animal-figure.ts";
+import { ANIMAL_RIG, ANIMAL_SHAPES, animalGeometry, PART, ROLE } from "./animal-figure.ts";
 import { animalPoint, type AnimalPose, drawnAnimal, drawnSoles, drawnVertices, legGap, strideAt } from "./animal-figure.test-util.ts";
 import { DOOR, STOOP } from "../world/openworld/openworld-facade-solids.ts";
 import { Stoops } from "../world/openworld/openworld-stoops.ts";
@@ -418,6 +418,69 @@ describe("given a cat and a dog standing on the street that are drawn, a frame l
       const asked = soles.reduce((sum, sole) => sum + sole.y, 0) / soles.length + shape.leg + shape.bodyHalfHeight;
       expect(bodyHeight(figures, species) - asked, `species ${species}: how far its body stands from the height its paws ask (m)`).toBeGreaterThan(-0.2);
     }
+  });
+});
+
+describe("given a cat and a dog lying at rest that somebody pets", () => {
+  /** A hand to the animal's left (its +x) and ahead of it (m). */
+  const HAND = { x: 0.5, z: 0.6 } as const;
+
+  /** An animal of `species` at the origin facing +z, lying after a minute's rest. */
+  function lying(species: number): { art: AnimalArt; poses: CrowdPoses } {
+    const art = new AnimalArt(1);
+    const poses = streetPoses();
+    poses.shown.fill(0);
+    poses.shown[0] = 1;
+    poses.look[0] = lookWord(species, 0);
+    poses.x[0] = poses.z[0] = poses.yaw[0] = 0;
+    poses.activityClock[0] = 60;
+    frames(art, poses, SETTLE_FRAMES);
+    return { art, poses };
+  }
+
+  /** The tail's turns (rad) over the next `count` frames: the least and the most. */
+  function tailOver(art: AnimalArt, poses: CrowdPoses, species: number, count: number): { least: number; most: number } {
+    let least = Infinity;
+    let most = -Infinity;
+    for (let frame = 0; frame < count; frame++) {
+      frames(art, poses, 1);
+      least = Math.min(least, art.figuresOf(species).turns[1]!);
+      most = Math.max(most, art.figuresOf(species).turns[1]!);
+    }
+    return { least, most };
+  }
+
+  it("when the hand is liked, then within half a second it is sitting up, looks to the hand's side and its tail swings both ways; left alone it lies down again", () => {
+    for (const species of SPECIES_BOTH) {
+      const { art, poses } = lying(species);
+      expect(poseOf(art, species).lie, `species ${species}, control: lying`).toBeGreaterThan(0.99);
+      art.petted(0, 3, HAND.x, HAND.z, true);
+      frames(art, poses, Math.round(0.5 / FRAME_SECONDS));
+      expect(poseOf(art, species).sit, `species ${species}: sitting half a second on`).toBeGreaterThan(0.6);
+      const tail = tailOver(art, poses, species, Math.round(1.2 / FRAME_SECONDS));
+      expect(tail.most, `species ${species}: the tail to one side (rad)`).toBeGreaterThan(0.2);
+      expect(tail.least, `species ${species}: and to the other`).toBeLessThan(-0.2);
+      let head = 0;
+      let count = 0;
+      drawnVertices(art.figuresOf(species), species, (part, role, _vertex, point) => {
+        if (part !== PART.head || role !== ROLE.dark) return;
+        head += point.x;
+        count++;
+      });
+      expect(head / count, `species ${species}: its nose toward the hand's side (m)`).toBeGreaterThan(0.03);
+      frames(art, poses, Math.round(6 / FRAME_SECONDS));
+      expect(poseOf(art, species).lie, `species ${species}: lying again`).toBeGreaterThan(0.99);
+      expect(Math.abs(art.figuresOf(species).turns[0]!), `species ${species}: looking ahead again (rad)`).toBeLessThan(0.01);
+    }
+  });
+
+  it("when a cat does not like it, then it turns its head the other way and its tail is still", () => {
+    const { art, poses } = lying(SPECIES.cat);
+    art.petted(0, 3, HAND.x, HAND.z, false);
+    frames(art, poses, Math.round(1 / FRAME_SECONDS));
+    expect(art.figuresOf(SPECIES.cat).turns[0], "its head's turn from the hand (rad)").toBeLessThan(-0.5);
+    const tail = tailOver(art, poses, SPECIES.cat, Math.round(1 / FRAME_SECONDS));
+    expect(tail.most - tail.least, "how far its tail swings (rad)").toBeLessThan(0.02);
   });
 });
 

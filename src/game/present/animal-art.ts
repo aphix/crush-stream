@@ -6,7 +6,7 @@ import type { FigureStrike } from "../scenes/figure-strike.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
 import { heightInto, PQ_SIZE, PQ_X, PQ_Y, PQ_Z } from "../world/surfaces.ts";
 import type { Stoops } from "../world/openworld/openworld-stoops.ts";
-import { ANIMAL_SHAPES, animalFigures, animalBody, animalLegs, animalPlant, type AnimalFigures, COLOUR_FLOATS, GROUND_FLOATS, LEG_SWING, LIFT_FLOATS, MATRIX_FLOATS, PAW_HEIGHT, STRETCH_LEAST, STRETCH_MOST, POSE_FLOATS, STANCE, STANCE_FLOATS } from "./animal-figure.ts";
+import { ANIMAL_SHAPES, animalFigures, animalBody, animalLegs, animalPlant, type AnimalFigures, COLOUR_FLOATS, GROUND_FLOATS, LEG_SWING, LIFT_FLOATS, MATRIX_FLOATS, PAW_HEIGHT, STRETCH_LEAST, STRETCH_MOST, POSE_FLOATS, STANCE, STANCE_FLOATS, TURN_FLOATS } from "./animal-figure.ts";
 import { FAR_DRAW, FEET_Y, SIGHT_RADIUS } from "./civilian-art-constants.ts";
 import type { CrowdSight } from "./civilian-art.ts";
 import { HIDE_GRACE } from "./openworld-sight.ts";
@@ -18,6 +18,10 @@ const STILL_SPEED = 0.05;
 const LIE_AFTER_SECONDS: Readonly<Record<number, number>> = { [SPECIES.cat]: 8, [SPECIES.dog]: 20 };
 /** The time constant (s) a pose eases into sitting, lying or standing with: tuned by feel. */
 const POSTURE_TAU = 0.4;
+/** A petted animal turns its head at most this far (rad), and its tail swings this far (rad) this often (Hz): a dog wags, a cat swishes. Tuned by feel. */
+const HEAD_TURN = 1;
+const TAIL_SWING: Readonly<Record<number, number>> = { [SPECIES.cat]: 0.35, [SPECIES.dog]: 0.7 };
+const TAIL_HZ: Readonly<Record<number, number>> = { [SPECIES.cat]: 1, [SPECIES.dog]: 3 };
 /** Figures per species at once: the cast has five cats and a dog; room for a city that keeps more. */
 const ANIMAL_SLOTS = 16;
 /** Animals run down at once, lying where they were struck. */
@@ -33,6 +37,8 @@ const SPOT = new Float64Array(3);
 const AT_ANSWER = 0;
 const AT_X = 1;
 const AT_Z = 2;
+/** The head's and the tail's turn of the instance `write` places next. */
+const TURNS = new Float64Array(TURN_FLOATS);
 /** The body's pitch and lift the instance being written is given. */
 const LIFT = new Float64Array(LIFT_FLOATS);
 const STANCED = new Float64Array(STANCE_FLOATS);
@@ -112,6 +118,13 @@ export class AnimalArt {
   private readonly downedZ = new Float32Array(DOWNED_SLOTS);
   private readonly downedYaw = new Float32Array(DOWNED_SLOTS);
   private readonly downedUntil = new Float64Array(DOWNED_SLOTS);
+  /** Per resident, until when (this drawing's clock) a hand is on it, whose spot, and whether it likes it; its head's turn (rad) and its tail's share of the full swing as drawn. */
+  private readonly petUntil: Float64Array;
+  private readonly petX: Float32Array;
+  private readonly petZ: Float32Array;
+  private readonly petLiked: Uint8Array;
+  private readonly headTurn: Float32Array;
+  private readonly tailShare: Float32Array;
   private downedNext = 0;
   private clock = 0;
   /** This frame's share of the way a posture eases (`POSTURE_TAU`): a field, so `easePosture` is passed no boxed number. */
@@ -151,6 +164,12 @@ export class AnimalArt {
     this.cacheOut = new Float64Array(capacity * OUT_FLOATS);
     this.sit = new Float32Array(capacity);
     this.lie = new Float32Array(capacity);
+    this.petUntil = new Float64Array(capacity).fill(-Infinity);
+    this.petX = new Float32Array(capacity);
+    this.petZ = new Float32Array(capacity);
+    this.petLiked = new Uint8Array(capacity);
+    this.headTurn = new Float32Array(capacity);
+    this.tailShare = new Float32Array(capacity);
     this.downedUntil.fill(-Infinity);
   }
 
@@ -168,6 +187,14 @@ export class AnimalArt {
     this.downedZ[slot] = strike.z;
     this.downedYaw[slot] = Math.atan2(strike.vx, strike.vz);
     this.downedUntil[slot] = this.clock + DOWNED_LIFE_SECONDS;
+  }
+
+  /** Somebody at (x, z) pets animal `resident` for `seconds` (0: lets it be): it sits up; `liked`: it looks at them and its tail goes, else it turns its head away. */
+  petted(resident: number, seconds: number, x: number, z: number, liked: boolean): void {
+    this.petUntil[resident] = this.clock + seconds;
+    this.petX[resident] = x;
+    this.petZ[resident] = z;
+    this.petLiked[resident] = liked ? 1 : 0;
   }
 
   /** A frame: the animals of `poses` drawn as seen from (`eyeX`, `eyeZ`) by the players `sight` stands for, `wallDt` s after the last. */
@@ -197,6 +224,7 @@ export class AnimalArt {
       this.unseenSeconds[resident] = unseen;
       if (unseen >= HIDE_GRACE) continue;
       this.easePosture(poses, resident, species);
+      this.easeTurns(poses, resident, species);
       const kind = this.kindOf(species);
       if (kind.drawn >= ANIMAL_SLOTS) continue;
       const shape = ANIMAL_SHAPES[species]!;
@@ -230,11 +258,30 @@ export class AnimalArt {
     return this.kinds[species === SPECIES.cat ? 0 : 1]!;
   }
 
-  /** Still: sitting, then after `LIE_AFTER_SECONDS` of rest (the crowd's `activityClock`) lying; moving: standing. Eased toward it. */
+  /** `TURNS` for resident `resident`: its head toward whoever pets it (away, when it does not like it) and its tail's swing, eased in and out. */
+  private easeTurns(poses: CrowdPoses, resident: number, species: number): void {
+    const petted = this.clock < this.petUntil[resident]!;
+    const liked = this.petLiked[resident] === 1;
+    let turn = 0;
+    if (petted) {
+      const sin = Math.sin(poses.yaw[resident]!);
+      const cos = Math.cos(poses.yaw[resident]!);
+      const dx = this.petX[resident]! - poses.x[resident]!;
+      const dz = this.petZ[resident]! - poses.z[resident]!;
+      const across = dx * cos - dz * sin;
+      turn = liked ? Math.max(-HEAD_TURN, Math.min(HEAD_TURN, Math.atan2(across, dx * sin + dz * cos))) : across > 0 ? -HEAD_TURN : HEAD_TURN;
+    }
+    this.headTurn[resident] = this.headTurn[resident]! + (turn - this.headTurn[resident]!) * this.ease;
+    this.tailShare[resident] = this.tailShare[resident]! + ((petted && liked ? 1 : 0) - this.tailShare[resident]!) * this.ease;
+    TURNS[0] = this.headTurn[resident]!;
+    TURNS[1] = this.tailShare[resident]! * TAIL_SWING[species]! * Math.sin(2 * Math.PI * TAIL_HZ[species]! * this.clock);
+  }
+
+  /** Still: sitting, then after `LIE_AFTER_SECONDS` of rest (the crowd's `activityClock`) lying, unless a hand is on it; moving: standing. Eased toward it. */
   private easePosture(poses: CrowdPoses, resident: number, species: number): void {
     const ease = this.ease;
     const still = poses.speed[resident]! < STILL_SPEED;
-    const lying = still && poses.activityClock[resident]! >= LIE_AFTER_SECONDS[species]!;
+    const lying = still && this.clock >= this.petUntil[resident]! && poses.activityClock[resident]! >= LIE_AFTER_SECONDS[species]!;
     this.sit[resident] = this.sit[resident]! + ((still && !lying ? 1 : 0) - this.sit[resident]!) * ease;
     this.lie[resident] = this.lie[resident]! + ((lying ? 1 : 0) - this.lie[resident]!) * ease;
   }
@@ -261,6 +308,7 @@ export class AnimalArt {
       PLACE[AT.gait] = 0;
       PLACE[AT.sit] = 0;
       PLACE[AT.lie] = 1;
+      TURNS.fill(0);
       this.write(kind, (look & LOOK.hashMask) % kind.coatCount, true);
     }
   }
@@ -301,6 +349,7 @@ export class AnimalArt {
       kind.figures.legAngles[g + paw] = STANCED[STANCE.angle + paw]!;
       kind.figures.legStretches[g + paw] = STANCED[STANCE.stretch + paw]!;
     }
+    for (let at = 0; at < TURN_FLOATS; at++) kind.figures.turns[instance * TURN_FLOATS + at] = TURNS[at]!;
     const coat = coatAt * 2 * COLOUR_FLOATS;
     const c = instance * COLOUR_FLOATS;
     for (let channel = 0; channel < COLOUR_FLOATS; channel++) {

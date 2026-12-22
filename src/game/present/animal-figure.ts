@@ -57,6 +57,9 @@ const FACE_SCALE = 0.88;
 const SNOUT_SCALE = 0.7;
 /** The neck's width as a share of the head's. */
 const NECK_WIDTH = 0.7;
+/** The head's middle is this share of its half size over the body's top, and ahead of its front. */
+const HEAD_UP = 0.3;
+const HEAD_AHEAD = 0.6;
 /** A cat's ears splay outward by this (rad); a dog's ears hang from the head's top swung out by this. */
 const EAR_SPLAY = 0.22;
 const EAR_FLOP = 0.3;
@@ -76,6 +79,13 @@ const NOSE_COLOUR = 0x141414;
 /** How far the body pitches up when sitting (rad, about the front legs' tops): the underside of its rump, `legZ` + half the body behind them, comes down to the ground. */
 export function sitPitchOf(shape: AnimalShape): number {
   return Math.asin(shape.leg / (shape.legZ + shape.bodyLength / 2));
+}
+
+/** The middle of the head of a sitting animal of `shape`: how high (m) and how far ahead of the figure's origin. */
+export function sittingHead(shape: AnimalShape): { up: number; ahead: number } {
+  const head = _head.set(0, shape.leg + 2 * shape.bodyHalfHeight + shape.headHalf * HEAD_UP, shape.bodyLength / 2 + shape.headHalf * HEAD_AHEAD);
+  turnAboutX(head, -sitPitchOf(shape), shape.leg, shape.legZ);
+  return { up: head.y, ahead: head.z };
 }
 
 /** What the stance functions read and write, in one array so no number is boxed to cross a call: the body's pitch (rad, about x, `turnAboutX`'s way: negative lifts the nose), the lift of the whole figure (m), each leg's stretch (front left, front right, hind left, hind right), where each paw's middle stands (z in the figure's frame, m), each leg's angle (rad), `actual` (where each paw's middle really is, z, once its leg is held to its limits), and `swing` and `walk` (read: the legs' nominal swing and 1 walking to 0 resting). */
@@ -152,6 +162,7 @@ export function animalLegs(shape: AnimalShape, ground: ArrayLike<number>, out: F
 }
 
 const _out = new THREE.Vector3();
+const _head = new THREE.Vector3();
 
 /** About the x axis by `angle`, around (y, z) = (`pivotY`, `pivotZ`), in place. */
 export function turnAboutX(point: THREE.Vector3, angle: number, pivotY: number, pivotZ: number): void {
@@ -257,8 +268,8 @@ function animalVertices(shape: AnimalShape): Buffers {
   const bodyTop = bodyY + shape.bodyHalfHeight;
   const front = shape.bodyLength / 2;
   addBox(into, { x: 0, y: bodyY, z: 0, hx: shape.bodyHalfWidth, hy: shape.bodyHalfHeight, hz: front, ends: [RUMP_SCALE, 1], part: PART.body, role: ROLE.coat });
-  const headY = bodyTop + shape.headHalf * 0.3;
-  const headZ = front + shape.headHalf * 0.6;
+  const headY = bodyTop + shape.headHalf * HEAD_UP;
+  const headZ = front + shape.headHalf * HEAD_AHEAD;
   // The neck fills the corner where the head sits on the chest: from the chest's top down behind the head to its front.
   addBox(into, { x: 0, y: bodyTop - shape.headHalf * 0.1, z: front + shape.headHalf * 0.1, hx: shape.headHalf * NECK_WIDTH, hy: shape.headHalf * 0.9, hz: shape.headHalf * 0.9, part: PART.head, role: ROLE.coat });
   addBox(into, { x: 0, y: headY, z: headZ, hx: shape.headHalf, hy: shape.headHalf, hz: shape.headHalf, ends: [1, shape.snout > 0 ? 1 : FACE_SCALE], part: PART.head, role: ROLE.coat });
@@ -285,6 +296,9 @@ const ANIMAL_GROUND = "animalGround";
 const ANIMAL_LIFT = "animalLift";
 const ANIMAL_LEG_ANGLE = "animalLegAngle";
 const ANIMAL_LEG_STRETCH = "animalLegStretch";
+const ANIMAL_TURNS = "animalTurns";
+/** Per instance, the head's turn on its neck and the tail's at its root (rad, about the body's own up, positive toward its +x). */
+export const TURN_FLOATS = 2;
 /** Per instance, the body's pitch (rad) and lift (m) the drawing was given (`AnimalArt` eases them): floats. */
 export const LIFT_FLOATS = 2;
 export const POSE_FLOATS = 4;
@@ -323,6 +337,9 @@ vec2 animalPlace(vec2 yz, vec2 pivot, float stretch, float legAngle, float bodyA
 }`;
 const ANIMAL_ANGLES = /* glsl */ `
 float animalPart = ${ANIMAL_RIG}.x;
+bool animalIsHead = abs(animalPart - ${PART.head}.0) < 0.5;
+float animalYaw = animalIsHead ? ${ANIMAL_TURNS}.x : abs(animalPart - ${PART.tail}.0) < 0.5 ? ${ANIMAL_TURNS}.y : 0.0;
+vec2 animalRoot = vec2(0.0, animalIsHead ? animalFoot.y : -animalFoot.y);
 float animalRest = max(${ANIMAL_POSE}.z, ${ANIMAL_POSE}.w);
 float animalFront = step(animalPart, ${PART.frontRight}.5);
 float animalLeg = step(${PART.frontLeft}.0 - 0.5, animalPart) * (animalByLeg(${ANIMAL_LEG_ANGLE}, animalPart)
@@ -341,19 +358,20 @@ function animalMaterial(shape: AnimalShape): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0 });
   const nose = new THREE.Color(NOSE_COLOUR);
   const shapeUniform = { value: new THREE.Vector4(sitPitchOf(shape), shape.leg - shape.legHalf, shape.leg, shape.legZ) };
-  const footUniform = { value: new THREE.Vector4(shape.legHalf, 0, 0, 0) };
+  const footUniform = { value: new THREE.Vector4(shape.legHalf, shape.bodyLength / 2, 0, 0) };
   material.onBeforeCompile = (shader) => {
     shader.uniforms.animalShape = shapeUniform;
     shader.uniforms.animalFoot = footUniform;
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
-        `#include <common>\nuniform vec4 animalShape;\nuniform vec4 animalFoot;\nattribute vec4 ${ANIMAL_RIG};\nattribute vec4 ${ANIMAL_GROUND};\nattribute vec2 ${ANIMAL_LIFT};\nattribute vec4 ${ANIMAL_LEG_ANGLE};\nattribute vec4 ${ANIMAL_LEG_STRETCH};\nattribute vec4 ${ANIMAL_POSE};\nattribute vec3 ${ANIMAL_COAT};\nattribute vec3 ${ANIMAL_ACCENT};\nvarying vec3 vAnimalColour;${ANIMAL_TURN}`,
+        `#include <common>\nuniform vec4 animalShape;\nuniform vec4 animalFoot;\nattribute vec4 ${ANIMAL_RIG};\nattribute vec4 ${ANIMAL_GROUND};\nattribute vec2 ${ANIMAL_LIFT};\nattribute vec4 ${ANIMAL_LEG_ANGLE};\nattribute vec4 ${ANIMAL_LEG_STRETCH};\nattribute vec2 ${ANIMAL_TURNS};\nattribute vec4 ${ANIMAL_POSE};\nattribute vec3 ${ANIMAL_COAT};\nattribute vec3 ${ANIMAL_ACCENT};\nvarying vec3 vAnimalColour;${ANIMAL_TURN}`,
       )
       .replace(
         "#include <beginnormal_vertex>",
         `${ANIMAL_ANGLES}
 #include <beginnormal_vertex>
+objectNormal.xz = animalTurn(objectNormal.xz, -animalYaw, vec2(0.0));
 objectNormal.yz = animalTurn(objectNormal.yz, animalLeg * (1.0 - animalPaw), vec2(0.0));
 objectNormal.yz = animalTurn(objectNormal.yz, animalBody * (1.0 - animalPaw), vec2(0.0));
 objectNormal.yz = animalTurn(objectNormal.yz, animalPitch * (1.0 - animalPaw), vec2(0.0));`,
@@ -361,6 +379,7 @@ objectNormal.yz = animalTurn(objectNormal.yz, animalPitch * (1.0 - animalPaw), v
       .replace(
         "#include <begin_vertex>",
         `#include <begin_vertex>
+transformed.xz = animalTurn(transformed.xz, -animalYaw, animalRoot);
 vec2 animalSpot = animalPlace(transformed.yz, ${ANIMAL_RIG}.zw, animalStretch, animalLeg, animalBody, ${ANIMAL_POSE}.w, animalPitch, animalShift, animalShape);
 vec2 animalToe = vec2(${PAW_HEIGHT.toFixed(3)} * 0.5, ${ANIMAL_RIG}.w + ${PAW_FORWARD.toFixed(3)} * animalFoot.x);
 vec2 animalEnd = animalPlace(vec2(${PAW_HEIGHT.toFixed(3)}, ${ANIMAL_RIG}.w), ${ANIMAL_RIG}.zw, animalStretch, animalLeg, animalBody, ${ANIMAL_POSE}.w, animalPitch, animalShift, animalShape);
@@ -388,6 +407,8 @@ export type AnimalFigures = {
   /** Per instance, each leg's angle (rad) and stretch (front left first). */
   legAngles: Float32Array;
   legStretches: Float32Array;
+  /** Per instance, the head's and the tail's turn (`TURN_FLOATS`). */
+  turns: Float32Array;
   uploads: readonly THREE.InstancedBufferAttribute[];
 };
 
@@ -411,8 +432,9 @@ export function animalFigures(species: number, capacity: number): AnimalFigures 
   const lifts = instanceBuffer(capacity, LIFT_FLOATS);
   const legAngles = instanceBuffer(capacity, GROUND_FLOATS);
   const legStretches = instanceBuffer(capacity, GROUND_FLOATS);
+  const turns = instanceBuffer(capacity, TURN_FLOATS);
   mesh.instanceMatrix = matrices.attribute;
-  geometry.setAttribute(ANIMAL_POSE, poses.attribute).setAttribute(ANIMAL_COAT, coats.attribute).setAttribute(ANIMAL_ACCENT, accents.attribute).setAttribute(ANIMAL_GROUND, grounds.attribute).setAttribute(ANIMAL_LIFT, lifts.attribute).setAttribute(ANIMAL_LEG_ANGLE, legAngles.attribute).setAttribute(ANIMAL_LEG_STRETCH, legStretches.attribute);
+  geometry.setAttribute(ANIMAL_POSE, poses.attribute).setAttribute(ANIMAL_COAT, coats.attribute).setAttribute(ANIMAL_ACCENT, accents.attribute).setAttribute(ANIMAL_GROUND, grounds.attribute).setAttribute(ANIMAL_LIFT, lifts.attribute).setAttribute(ANIMAL_LEG_ANGLE, legAngles.attribute).setAttribute(ANIMAL_LEG_STRETCH, legStretches.attribute).setAttribute(ANIMAL_TURNS, turns.attribute);
   mesh.name = species === SPECIES.cat ? ANIMAL_MESH_NAMES.cat : ANIMAL_MESH_NAMES.dog;
   mesh.frustumCulled = false;
   // The sun's depth pass would draw the unposed figure (a sitting cat's shadow standing): no shadow, as the far figures.
@@ -420,5 +442,5 @@ export function animalFigures(species: number, capacity: number): AnimalFigures 
   mesh.receiveShadow = true;
   mesh.count = 0;
   mesh.visible = false;
-  return { mesh, matrices: matrices.array, poses: poses.array, coats: coats.array, accents: accents.array, grounds: grounds.array, lifts: lifts.array, legAngles: legAngles.array, legStretches: legStretches.array, uploads: [matrices.attribute, poses.attribute, coats.attribute, accents.attribute, grounds.attribute, lifts.attribute, legAngles.attribute, legStretches.attribute] };
+  return { mesh, matrices: matrices.array, poses: poses.array, coats: coats.array, accents: accents.array, grounds: grounds.array, lifts: lifts.array, legAngles: legAngles.array, legStretches: legStretches.array, turns: turns.array, uploads: [matrices.attribute, poses.attribute, coats.attribute, accents.attribute, grounds.attribute, lifts.attribute, legAngles.attribute, legStretches.attribute, turns.attribute] };
 }
