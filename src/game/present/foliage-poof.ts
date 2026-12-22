@@ -6,7 +6,7 @@ import { PREFABS, type PrefabId } from "../world/catalog.ts";
 import { PREFAB } from "../world/constants.ts";
 import type { Placed } from "../world/placements.ts";
 import { SCENERY_ASSETS } from "../world/scenery-assets/index.ts";
-import { uploadRange } from "./engine-fx.ts";
+import { uploadRange } from "../vehicle/buffer-store.ts";
 import { painted } from "./prefab-pieces.ts";
 import { assetLeafTint, foliageTint } from "./prefabs-foliage.ts";
 import type { PropTumble } from "./prop-tumble.ts";

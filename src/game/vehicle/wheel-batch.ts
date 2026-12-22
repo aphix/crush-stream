@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { makeWheelGeometry, makeWheelGeometryFar, makeWheelMaterial, treadNormalMap, WHEEL_DESIGNS, type WheelDesign } from "./car-materials.ts";
 import type { DeformableCar } from "./car.ts";
+import { storeFloat, storeMatrix, uploadRange } from "./buffer-store.ts";
 import type { CarStyleId } from "./car-variants.ts";
 import { spokeSmear } from "./wheel-blur.ts";
 import { PLATFORM_TYRE } from "../kernel/rig-spec.ts";
@@ -42,6 +43,11 @@ class WheelLane {
   private readonly squash: THREE.InstancedBufferAttribute;
   private readonly capacity: number;
   private n = 0;
+  /** Whether a wheel packed since `begin` changed what each buffer holds: a buffer that stood still is not sent. */
+  private matricesMoved = false;
+  private blurMoved = false;
+  private squashMoved = false;
+  private tintsMoved = false;
 
   constructor(geo: THREE.BufferGeometry, capacity: number) {
     // Its own copy of the parts material (and shadow depth material): on the material the plain part meshes use,
@@ -67,6 +73,10 @@ class WheelLane {
 
   begin(): void {
     this.n = 0;
+    this.matricesMoved = false;
+    this.blurMoved = false;
+    this.squashMoved = false;
+    this.tintsMoved = false;
   }
 
   /** Whether another wheel fits. */
@@ -76,30 +86,31 @@ class WheelLane {
 
   /** `down` (y, z) the hub-frame down, `flatten` over the crown radius (0 unloaded), `bulge` across in mesh units. */
   add(world: THREE.Matrix4, smear: number, tint: THREE.Color, downY: number, downZ: number, flatten: number, bulge: number): void {
-    this.blur.setX(this.n, smear);
-    this.squash.setXYZW(this.n, downY, downZ, flatten, bulge);
-    this.mesh.setColorAt(this.n, tint);
-    this.mesh.setMatrixAt(this.n++, world);
+    const { squash } = this;
+    const tints = this.mesh.instanceColor!;
+    const s = this.n * 4;
+    const t = this.n * 3;
+    if (storeFloat(this.blur, this.n, smear)) this.blurMoved = true;
+    if (storeFloat(squash, s, downY)) this.squashMoved = true;
+    if (storeFloat(squash, s + 1, downZ)) this.squashMoved = true;
+    if (storeFloat(squash, s + 2, flatten)) this.squashMoved = true;
+    if (storeFloat(squash, s + 3, bulge)) this.squashMoved = true;
+    if (storeFloat(tints, t, tint.r)) this.tintsMoved = true;
+    if (storeFloat(tints, t + 1, tint.g)) this.tintsMoved = true;
+    if (storeFloat(tints, t + 2, tint.b)) this.tintsMoved = true;
+    if (storeMatrix(this.mesh, this.n++, world)) this.matricesMoved = true;
   }
 
   end(): void {
-    const n = this.n;
-    this.mesh.count = n;
-    this.mesh.visible = n > 0;
-    const attr = this.mesh.instanceMatrix;
-    attr.clearUpdateRanges();
-    attr.addUpdateRange(0, n * 16);
-    attr.needsUpdate = true;
-    this.blur.clearUpdateRanges();
-    this.blur.addUpdateRange(0, n);
-    this.blur.needsUpdate = true;
-    this.squash.clearUpdateRanges();
-    this.squash.addUpdateRange(0, n * 4);
-    this.squash.needsUpdate = true;
-    const tint = this.mesh.instanceColor!;
-    tint.clearUpdateRanges();
-    tint.addUpdateRange(0, n * 3);
-    tint.needsUpdate = true;
+    const { mesh, n } = this;
+    const resized = n !== mesh.count;
+    mesh.count = n;
+    mesh.visible = n > 0;
+    if (n === 0) return;
+    if (resized || this.matricesMoved) uploadRange(mesh.instanceMatrix, 0, n * 16);
+    if (resized || this.blurMoved) uploadRange(this.blur, 0, n);
+    if (resized || this.squashMoved) uploadRange(this.squash, 0, n * 4);
+    if (resized || this.tintsMoved) uploadRange(mesh.instanceColor!, 0, n * 3);
   }
 }
 
@@ -188,6 +199,7 @@ export class WheelBatch {
     for (const lane of this.near) lane.begin();
     this.far.begin();
     let shadows = 0;
+    let shadowsMoved = false;
     for (const car of cars) {
       const look = STYLE_WHEELS[car.style.id];
       const lane = this.isFar(car) ? this.far : this.near[WHEEL_DESIGNS.indexOf(look.design)]!;
@@ -224,16 +236,14 @@ export class WheelBatch {
           loaded ? flatten / (r * w.scale.y) : 0,
           (BULGE_PER_FLATTEN * flatten * PLATFORM_TYRE.halfW) / (halfW * w.scale.x),
         );
-        this.shadow.setMatrixAt(shadows++, world);
+        if (storeMatrix(this.shadow, shadows++, world)) shadowsMoved = true;
       }
     }
     for (const lane of this.near) lane.end();
     this.far.end();
+    const resized = shadows !== this.shadow.count;
     this.shadow.count = shadows;
-    const attr = this.shadow.instanceMatrix;
-    attr.clearUpdateRanges();
-    attr.addUpdateRange(0, shadows * 16);
-    attr.needsUpdate = true;
+    if (shadows > 0 && (resized || shadowsMoved)) uploadRange(this.shadow.instanceMatrix, 0, shadows * 16);
   }
 
   dispose(): void {

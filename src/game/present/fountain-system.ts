@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { GRAVITY } from "../kernel/constants.ts";
-import { makeDotTexture, uploadRange } from "./engine-fx.ts";
+import { uploadRange } from "../vehicle/buffer-store.ts";
+import { makeDotTexture } from "./engine-fx.ts";
 
 /** Jets a `FountainSystem` runs at once: a race's finish line at its fullest (2 sides x 4 rows) with room to spare for a podium's. */
 export const JET_SLOTS = 16;
