@@ -88,7 +88,7 @@ const walkOpenWorld = async (page) => {
   await evaluate(page, () => window.__crush.onFoot.interact.coffee.take());
   await settle(page, 500);
 };
-/** Out of the car with the hook in hand (as key 0 takes it) and one cable of his out, over his head from nothing to nothing. */
+/** Out of the car with the hook in hand (as key 0 takes it) and one cable of his out, from his own car to a point beside it. */
 const hookOpenWorld = async (page) => {
   await page.locator("[data-touch-control=onfoot]").tap();
   await settle(page, 2500);
