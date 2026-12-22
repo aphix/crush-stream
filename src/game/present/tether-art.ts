@@ -42,8 +42,9 @@ const _look = new THREE.Vector3();
 const _eye = new THREE.Vector3();
 const _turn = new THREE.Quaternion();
 
+/** A closed ring, its first point again at the end: a `LineLoop` would close it, but three's WebGPU renderer draws none. */
 function ringGeometry(): THREE.BufferGeometry {
-  const points = Array.from({ length: RING_SEGMENTS }, (_, i) => new THREE.Vector3(Math.cos((i / RING_SEGMENTS) * Math.PI * 2), Math.sin((i / RING_SEGMENTS) * Math.PI * 2), 0));
+  const points = Array.from({ length: RING_SEGMENTS + 1 }, (_, i) => new THREE.Vector3(Math.cos((i / RING_SEGMENTS) * Math.PI * 2), Math.sin((i / RING_SEGMENTS) * Math.PI * 2), 0));
   return new THREE.BufferGeometry().setFromPoints(points);
 }
 
@@ -58,9 +59,9 @@ function overlayMaterial(): THREE.LineBasicMaterial {
 export class TetherArt {
   readonly group = new THREE.Group();
   private readonly cables: THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial>[];
-  private readonly reticle: THREE.LineLoop<THREE.BufferGeometry, THREE.LineBasicMaterial>;
-  private readonly marker: THREE.LineLoop<THREE.BufferGeometry, THREE.LineBasicMaterial>;
-  private readonly holdMarker: THREE.LineLoop<THREE.BufferGeometry, THREE.LineBasicMaterial>;
+  private readonly reticle: THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial>;
+  private readonly marker: THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial>;
+  private readonly holdMarker: THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial>;
   /** The cable about to be made: from the held first end to the point the aim would hook. */
   private readonly preview: THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial>;
   private readonly ring = ringGeometry();
@@ -74,9 +75,9 @@ export class TetherArt {
       line.visible = false;
       return line;
     });
-    this.reticle = new THREE.LineLoop(this.ring, overlayMaterial());
-    this.marker = new THREE.LineLoop(this.ring, overlayMaterial());
-    this.holdMarker = new THREE.LineLoop(this.ring, overlayMaterial());
+    this.reticle = new THREE.Line(this.ring, overlayMaterial());
+    this.marker = new THREE.Line(this.ring, overlayMaterial());
+    this.holdMarker = new THREE.Line(this.ring, overlayMaterial());
     this.holdMarker.material.color.copy(CABLE_SLACK);
     for (const overlay of [this.reticle, this.marker, this.holdMarker]) {
       overlay.frustumCulled = false;
