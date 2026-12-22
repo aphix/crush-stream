@@ -60,8 +60,8 @@ export const PURSUIT_LONG = 14;
 
 /** A parked mover car pulls out after this many crowd seconds, seeded between the two. */
 export const DWELL_SECONDS = { least: 25, most: 90 } as const;
-/** Waiting to pull out until no car is within this far (m) behind in the lane. */
-export const PULL_OUT_CLEAR = 14;
+/** A car leaves its space when nobody reaches the lane beside it for `wanted` s, about what its swing takes; one that has waited `patience` s takes a gap of `least` s. */
+export const PULL_OUT_GAP = { wanted: 4, least: 1.5, patience: 20 } as const;
 /** A wreck, or a car on its roof, is towed away after this many seconds. */
 export const TOW_SECONDS = 8;
 /** Seconds a car at a junction waits for a blocked box before it goes anyway (honking). */
