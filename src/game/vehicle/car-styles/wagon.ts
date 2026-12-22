@@ -87,6 +87,8 @@ export const WAGON: BodyStyle = {
       trim: "body",
       top: [[0.4, 0.668], [0.62, 0.756], [0.66, 0.766]],
       edge: [[1.86, 0.766], [1.75, 0.756], [1.5, 0.74], [1.62, 0.6], [1.7, 0.42], [1.72, 0.36]],
+      // The lower intake and the corner intakes' recess are details over the cover.
+      detailed: true,
     },
     rear: {
       seat: { y: 0.54, z: 2.0555 },

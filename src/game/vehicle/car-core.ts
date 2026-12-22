@@ -810,13 +810,14 @@ export abstract class CarCore {
   private makeBumper(front: boolean, accent: number, body: number): THREE.Group {
     const g = new THREE.Group();
     const spec = front ? this.style.bumpers.front : this.style.bumpers.rear;
-    const mesh = new THREE.Mesh(ownGeometry(this.style, front ? "bumperFront" : "bumperRear"), bumperMaterial(spec.trim, accent, body));
+    const mesh = new THREE.Mesh(ownGeometry(this.style, front ? "bumperFront" : "bumperRear"), bumperMaterial(spec.trim, accent, body, spec.detailed ? this.style : undefined));
     this.bumperMeshes.push(mesh);
     mesh.castShadow = true;
     this.flushCasters.push(mesh);
     g.add(mesh);
     if (!front) g.add(this.partSeats[PART_KIND.tailTrim]!);
     g.position.set(0, spec.seat.y, front ? spec.seat.z : -spec.seat.z);
+    if (spec.detailed) ensureRestFrame(mesh, this.group);
     keepRestBox(mesh.geometry);
     this.bumperBoxes.push(new THREE.Box3().copy(mesh.geometry.boundingBox ?? new THREE.Box3()).translate(g.position));
     this.bumperMaterials.push(bumperMaterialId(spec.trim));

@@ -245,6 +245,8 @@ interface BumperSpec {
   band?: readonly [bottom: number, top: number];
   /** With `band` on a lofted-end bumper (`wrap.end`): the inlay stops at the last ring whose face point stands within this |x| (m), so the corners stay body colour; absent, it runs the bumper's whole width. */
   bandHalfWidth?: number;
+  /** Drawn only: its cover wears the style's `details` as the body paint does, for the ones that lie where the cover hides the skin (an intake); absent, it is plain trim. */
+  detailed?: boolean;
   /** A rear bumper drawn without the platform plate (its reference shows none): its tail trim is its rear bumper lamps alone. */
   plateless?: boolean;
 }

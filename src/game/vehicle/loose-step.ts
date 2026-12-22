@@ -187,7 +187,8 @@ export function boxShape(shape: LooseShape, object: THREE.Object3D): void {
   _box.makeEmpty();
   SHELL.n = 0;
   FACING.fill(0);
-  growBox(object, new THREE.Matrix4(), shape.shell);
+  // A crushed bumper is drawn at a scale of its own (`posePart`), and flies at it.
+  growBox(object, new THREE.Matrix4().makeScale(object.scale.x, object.scale.y, object.scale.z), shape.shell);
   if (_box.isEmpty()) _box.set(_size.set(-MIN_HALF, -MIN_HALF, -MIN_HALF), _geoBox.max.set(MIN_HALF, MIN_HALF, MIN_HALF));
   _box.getCenter(shape.centre);
   _box.getSize(_size).multiplyScalar(0.5);
@@ -259,6 +260,7 @@ function supportShape(shape: LooseShape): void {
   }
   pairLone(shape);
   completeTwins(shape);
+  reachOut(shape);
   let reach = 0;
   for (let k = 0; k < SHAPE_POINTS * 3; k += 3) reach = Math.max(reach, Math.sqrt(shape.points[k]! ** 2 + shape.points[k + 1]! ** 2 + shape.points[k + 2]! ** 2));
   shape.reach = reach;
@@ -355,6 +357,69 @@ function completeTwins(shape: LooseShape): void {
     if (slot < 0) continue;
     takeShellPoint(shape, slot, at);
   }
+}
+
+/** The ways `reachOut` looks: every direction of whole steps up to two along each axis, one of each, as unit vectors. */
+const WAYS = ((): Float64Array => {
+  const ways: number[] = [];
+  for (let x = -2; x <= 2; x++) {
+    for (let y = -2; y <= 2; y++) {
+      for (let z = -2; z <= 2; z++) {
+        if (x % 2 === 0 && y % 2 === 0 && z % 2 === 0) continue;
+        const long = Math.sqrt(x * x + y * y + z * z);
+        ways.push(x / long, y / long, z / long);
+      }
+    }
+  }
+  return Float64Array.from(ways);
+})();
+/** Per way of `WAYS`, the shell point farthest along it (`SHELL.xyz` index). */
+const FARTHEST = new Int32Array(WAYS.length / 3);
+
+/**
+ * The slots of `shape` that repeat another's point go to the drawn points that stand out farthest past all of them (`WAYS`), farthest first, until none stands out
+ * `CORNER_FILL`: the box's twenty ways miss a push bar's post or a wrapped end's tip, which then sinks into the road. On a part whose middle is its car's, a point goes in with its mirror image.
+ */
+function reachOut(shape: LooseShape): void {
+  const c = shape.centre;
+  for (let w = 0; w < FARTHEST.length; w++) FARTHEST[w] = shellFarthest(c, WAYS[w * 3]!, WAYS[w * 3 + 1]!, WAYS[w * 3 + 2]!);
+  for (let slot = repeatedSlot(shape); slot >= 0; slot = repeatedSlot(shape)) {
+    const at = farthestOut(shape);
+    if (at < 0) return;
+    const [x, y, z] = [shape.points[slot * 3]!, shape.points[slot * 3 + 1]!, shape.points[slot * 3 + 2]!];
+    takeShellPoint(shape, slot, at);
+    if (Math.abs(c.x) > MIRRORED || Math.abs(SHELL.xyz[at]!) <= MIRRORED) continue;
+    const twin = shellNearest(c, -SHELL.xyz[at]! - c.x, SHELL.xyz[at + 1]! - c.y, SHELL.xyz[at + 2]! - c.z);
+    const other = repeatedSlot(shape);
+    if (twin >= 0 && other >= 0) takeShellPoint(shape, other, twin);
+    // No slot is left for its image: a lone point would tip the part to one side.
+    else {
+      shape.points[slot * 3] = x;
+      shape.points[slot * 3 + 1] = y;
+      shape.points[slot * 3 + 2] = z;
+      return;
+    }
+  }
+}
+
+/** The `SHELL.xyz` index of the point in `FARTHEST` that stands out most past `shape`'s points along its way, -1 when none does by `CORNER_FILL`. */
+function farthestOut(shape: LooseShape): number {
+  const c = shape.centre;
+  let most = CORNER_FILL;
+  let at = -1;
+  for (let w = 0; w < FARTHEST.length; w++) {
+    const x = WAYS[w * 3]!;
+    const y = WAYS[w * 3 + 1]!;
+    const z = WAYS[w * 3 + 2]!;
+    const i = FARTHEST[w]!;
+    let past = Infinity;
+    const out = (SHELL.xyz[i]! - c.x) * x + (SHELL.xyz[i + 1]! - c.y) * y + (SHELL.xyz[i + 2]! - c.z) * z;
+    for (let k = 0; k < SHAPE_POINTS * 3; k += 3) past = Math.min(past, out - (shape.points[k]! * x + shape.points[k + 1]! * y + shape.points[k + 2]! * z));
+    if (past <= most) continue;
+    most = past;
+    at = i;
+  }
+  return at;
 }
 
 /** `shape` as a box of half extents `hx`, `hy`, `hz` about its `centre`: its eight corners and twelve edge middles, and the inverse inertia per unit mass of a solid box that size (a hood is a sheet: its spin about its own length is as easy as its tilt). */

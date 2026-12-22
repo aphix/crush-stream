@@ -19,7 +19,7 @@ import { DOOR_GLASS_SEAT, domeFall, glassCorners, makeBodyGlassTrim, makeRearGla
 import { windshieldEdge } from "./windshield-edge.test-util.ts";
 import { archLipGeometry, makeWellLiners } from "./car-well-mesh.ts";
 import { LIGHT_BAR_FOOT, PAINT_COLOR_TONE, PAINTED_ATTRIBUTE, PUSH_BAR_REACH, TRIM_BLACK, TRIM_CHROME, TRIM_FINISH, bumperMaterial, makeLightBar, toned, trimMaterial } from "./car-materials.ts";
-import { gapToSkin, solidFaces, trianglesOf } from "./bumper-cover.test-util.ts";
+import { faceGap, gapToSkin, solidFaces, trianglesOf } from "./bumper-cover.test-util.ts";
 import { BUMPER_COVERS } from "./bumper-covers.ts";
 import { freshGeometry } from "./car-templates.ts";
 import { boxShape, newLooseShape, partMass, stepLoose } from "./loose-step.ts";
@@ -52,7 +52,7 @@ const SEAM_LIP_OFF = 0.015;
  * tucked to 1.0 cm the body came through beside them: 12.5 cm² on the sedan's rear, 20.8 on the police's rear, 6.3 on its front, 2.3 on the hatchback's rear. The wagon's was moved with them.
  */
 const ARCH_FOOT_OFF = 0.02;
-const ARCH_FOOT: Readonly<Record<string, readonly number[]>> = { "sedan rear": [8, 9], "police rear": [8, 9], "police front": [7, 8], "hatchback rear": [1, 2, 3, 4], "wagon front": [2] };
+const ARCH_FOOT: Readonly<Record<string, readonly number[]>> = { "sedan rear": [8, 9], "police rear": [8, 9], "police front": [7, 8], "hatchback rear": [1, 2, 3, 4] };
 const scene = new THREE.Scene();
 const cars: Record<CarStyleId, DeformableCar> = {
   sedan: new DeformableCar(PAINT, scene, null, "sedan"),
@@ -135,7 +135,7 @@ function openRoofJoins(style: BodyStyle): string[] {
         tri.a.fromBufferAttribute(gp, gi.getX(t));
         tri.b.fromBufferAttribute(gp, gi.getX(t + 1));
         tri.c.fromBufferAttribute(gp, gi.getX(t + 2));
-        best = Math.min(best, tri.closestPointToPoint(at, closest).distanceTo(at));
+        best = Math.min(best, faceGap(tri, at, closest));
       }
     }
     return best;
@@ -183,7 +183,7 @@ function windshieldTopGaps(style: BodyStyle): { x: number; gap: number }[] {
       tri.a.fromBufferAttribute(pos, index.getX(t));
       tri.b.fromBufferAttribute(pos, index.getX(t + 1));
       tri.c.fromBufferAttribute(pos, index.getX(t + 2));
-      gap = Math.min(gap, tri.closestPointToPoint(p, closest).distanceTo(p));
+      gap = Math.min(gap, faceGap(tri, p, closest));
     }
     return { x: p.x, gap };
   });
@@ -1524,7 +1524,7 @@ describe("given a body style's underside, door aperture, mirror and pillar hardp
           let gap = Infinity;
           for (let f = 0; f < index.count; f += 3) {
             triangle.setFromAttributeAndIndices(pos, index.getX(f), index.getX(f + 1), index.getX(f + 2));
-            gap = Math.min(gap, triangle.closestPointToPoint(edge, closest).distanceTo(edge));
+            gap = Math.min(gap, faceGap(triangle, edge, closest));
           }
           if (gap > AT_EDGE) slits.push(`(${edge.toArray().map((v) => v.toFixed(3)).join(", ")}) ${(gap * 1000).toFixed(1)} mm`);
         }
@@ -4015,7 +4015,7 @@ describe("given a body style's mirrors, grille, badges and lamps", () => {
       let best = Infinity;
       for (let t = 0; t < index.count; t += 3) {
         tri.set(...([0, 1, 2].map((k) => new THREE.Vector3().fromBufferAttribute(pos, index.getX(t + k)).applyMatrix4(mesh.matrixWorld)) as [THREE.Vector3, THREE.Vector3, THREE.Vector3]));
-        best = Math.min(best, tri.closestPointToPoint(p, q).distanceTo(p));
+        best = Math.min(best, faceGap(tri, p, q));
       }
       return best;
     };
