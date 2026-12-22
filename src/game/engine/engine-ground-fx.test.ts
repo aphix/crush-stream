@@ -24,8 +24,6 @@ const ROADS = [
 ] as const;
 /** Open ground well away from the sandbox's barrier, lamp posts and balls. */
 const SPOT = { x: 90, z: 90 };
-/** The mark map's channel for torn turf (`SkidMarks.wheels.channel`). */
-const TURF_CHANNEL = 2;
 /** How far (m) a wheel moves between two frames: 18 m/s, a slide and no jump. */
 const STEP_M = 0.3;
 
@@ -190,7 +188,7 @@ describe("given a car sliding on flat ground and on a road 10 m up", () => {
     car.drive.lock = 1;
     slipFxHeights(car, () => void (car.group.position.z += STEP_M));
     const { surface, channel } = engine["cine"].marks.wheels;
-    expect([channel[0], channel[1], channel[2], channel[3]], "0 rubber, 2 turf").toEqual([TURF_CHANNEL, 0, 0, 0]);
+    expect([channel[0], channel[1], channel[2], channel[3]], "0 rubber, 2 turf").toEqual([2, 0, 0, 0]);
     expect(surface[0], "the surface its tyre voice and spatter read").toBe(SURFACE_IDS.indexOf("grass"));
   });
 

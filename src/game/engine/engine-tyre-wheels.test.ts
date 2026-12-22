@@ -121,9 +121,16 @@ const READ_FRAMES = 80;
 /** The speed (m/s) the car rolls straight ahead at: a tenth of a second of it stays on the disc. */
 const ROLL = 20;
 
-/** Car 0 rolling straight on a screen far faster than the sim: over the frames read, the farthest (m) the place a mark ends at and smoke is born at stood from its rear left wheel as drawn, the frames that place moved on, those that ran no sim step, and the slowest and fastest that wheel read (m/s). */
-function rolledOnFastScreen(): { off: number; moved: number; idle: number; slowest: number; fastest: number } {
+/** The time scales the rows run at: full speed, and a crash's slow motion (`IMPACT_SCALE`), in which the shortest frames are too short to read a wheel on. */
+const PLAYED = [
+  { at: "at full speed", scale: 1, unread: 0 },
+  { at: "in a crash's slow motion", scale: 0.032, unread: 20 },
+] as const;
+
+/** Car 0 rolling straight at time scale `scale` on a screen far faster than the sim: over the frames read, the farthest (m) the place a mark ends at and smoke is born at stood from its rear left wheel as drawn, the frames that place moved on, those that ran no sim step, and the slowest and fastest that wheel read (m/s). */
+function rolledOnFastScreen(scale: number): { off: number; moved: number; idle: number; slowest: number; fastest: number } {
   engine.setFxTier("high");
+  Object.assign(engine["clock"], { timeScale: scale, targetScale: scale, userTimeScale: scale });
   const car = engine["live"]()[0]!;
   car.spawnFacing(0, 30, 0, 0);
   const wheels = engine["cine"].marks.wheels;
@@ -147,21 +154,24 @@ function rolledOnFastScreen(): { off: number; moved: number; idle: number; slowe
     }
   } finally {
     render.mockRestore();
+    Object.assign(engine["clock"], { timeScale: 1, targetScale: 1, userTimeScale: null });
   }
   return read;
 }
 
 describe("given a car rolling on a screen that draws several frames to a sim step", () => {
-  it("when each frame is drawn, then a mark ends under the tyre as drawn, never a step ahead, and moves on with it every frame", () => {
-    const read = rolledOnFastScreen();
-    expect(read.idle, "control: frames that ran no sim step").toBeGreaterThan(READ_FRAMES / 4);
-    expect(read.off, "the mark's end off the drawn wheel (m)").toBeLessThan(0.002);
-    expect(read.moved, "frames the mark's end moved on").toBe(READ_FRAMES);
-  });
+  for (const { at, scale, unread } of PLAYED) {
+    it(`when each frame is drawn ${at}, then a mark ends under the tyre as drawn, never a step ahead, and moves on with it every frame long enough to read`, () => {
+      const read = rolledOnFastScreen(scale);
+      expect(read.idle, "control: frames that ran no sim step").toBeGreaterThan(READ_FRAMES / 4);
+      expect(read.off, "the mark's end off the drawn wheel (m)").toBeLessThan(0.002);
+      expect(read.moved, "frames the mark's end moved on").toBe(READ_FRAMES - unread);
+    });
 
-  it("when frames of uneven length are drawn, then the wheel reads the speed the car rolls at on every one of them", () => {
-    const read = rolledOnFastScreen();
-    expect(read.slowest, "the slowest it read (m/s)").toBeGreaterThan(ROLL - 2);
-    expect(read.fastest, "the fastest it read (m/s)").toBeLessThan(ROLL + 2);
-  });
+    it(`when frames of uneven length are drawn ${at}, then the wheel reads the speed the car rolls at on every one of them`, () => {
+      const read = rolledOnFastScreen(scale);
+      expect(read.slowest, "the slowest it read (m/s)").toBeGreaterThan(ROLL - 2);
+      expect(read.fastest, "the fastest it read (m/s)").toBeLessThan(ROLL + 2);
+    });
+  }
 });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
-import type { DeformableCar } from "../vehicle/car.ts";
+import { DeformableCar } from "../vehicle/car.ts";
+import { paint } from "../vehicle/test-support.ts";
 import { applyMarkMap, SkidMarks, type MarkRenderer } from "./engine-marks.ts";
 import { OFF_MENU, TRACKS } from "../world/tracks/index.ts";
 import { Track } from "../world/track.ts";
@@ -96,6 +97,42 @@ describe("given wheels sliding on a screen faster than the sim, a stamp laid on 
     }
     for (let frame = 0; frame < 2; frame++) marks.flush(renderer, WALL_DT, ...FOCUS);
     expect(drawn.quads, "stamp quads drawn once the last frames' are in").toBe(10 * slots);
+  });
+});
+
+/** The speed (m/s) the car rolls at. */
+const ROLL = 20;
+
+/** The speeds (m/s) a wheel read of a car rolling from (`at`, `at`), 0.5 rad off the axes, over frames of `frames` sim s: one for each frame that read it. */
+function rolledSpeeds(at: number, frames: readonly number[]): number[] {
+  const car = new DeformableCar(paint(), new THREE.Scene());
+  car.spawnFacing(at, at, 0.5, 0);
+  const marks = new SkidMarks(1);
+  const cars = [car];
+  const { vx, vz } = marks.wheels;
+  marks.update(cars, 1);
+  const speeds: number[] = [];
+  for (const dt of frames) {
+    car.group.position.addScaledVector(car.fwdFlat, ROLL * dt);
+    vx.fill(NaN);
+    marks.update(cars, dt);
+    if (!Number.isNaN(vx[0]!)) speeds.push(Math.sqrt(vx[0]! ** 2 + vz[0]! ** 2));
+  }
+  return speeds;
+}
+
+describe("given a car rolling at 20 m/s in the slow motion and hit-stop of a crash, on a fast screen", () => {
+  it("when frames too short to read its wheels are drawn between longer ones, then the time they took is not lost: the wheels read the speed it rolls at", () => {
+    const speeds = rolledSpeeds(0, [8e-6, 3.3e-5, 4e-6, 4e-6, 4e-6, 6e-5]);
+    expect(speeds, "frames that read its wheels").toHaveLength(3);
+    for (const speed of speeds) expect(speed, "the speed a wheel read (m/s)").toBeCloseTo(ROLL, 1);
+  });
+
+  it("when it is 900 m out on a course, then its wheels still read the speed it rolls at, not the rounding of their places", () => {
+    const speeds = rolledSpeeds(900, Array.from({ length: 50 }, () => 1.2e-5));
+    expect(speeds, "frames that read its wheels").toHaveLength(50);
+    expect(Math.min(...speeds), "the slowest a wheel read (m/s)").toBeCloseTo(ROLL, 1);
+    expect(Math.max(...speeds), "the fastest a wheel read (m/s)").toBeCloseTo(ROLL, 1);
   });
 });
 
