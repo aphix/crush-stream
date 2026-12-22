@@ -120,14 +120,17 @@ export class PropTumble {
       const knockOf = Int32Array.from(list, (idx) => (PREFABS[id].body === "knock" ? idx : -1));
       this.knockOf.push(knockOf);
       const group = this.meshes.length;
+      // Told here, not as its meshes are filled: a prefab that draws nothing (a signal's pole) has none, and would answer to the first group's first prop.
+      for (const [s, idx] of list.entries()) {
+        this.cell[idx] = group;
+        this.slot[idx] = s;
+      }
       this.lights.push(built.some((part) => part.light !== undefined) ? built.map((part) => part.light) : null);
       this.meshes.push(
         built.map((part, pi) => {
           const geometry = first.asset === undefined ? part.geometry : withAssetAttributes(part.geometry, placed, list);
           const mesh = new THREE.InstancedMesh(geometry, part.material, list.length);
           for (const [s, idx] of list.entries()) {
-            this.cell[idx] = group;
-            this.slot[idx] = s;
             mesh.setMatrixAt(s, restMatrix(placed[idx]!, this.poses[idx]!, this.m4));
             if (pi === 0 && tint(id, idx, col, style)) mesh.setColorAt(s, col);
           }
