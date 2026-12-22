@@ -5,7 +5,7 @@ import { ceilingOver, lookKind, PARTITION, ROOM_LOOK, STREET_SKIN, type Alcove, 
 import type { Piece } from "../prefab-pieces.ts";
 import { BAY } from "../../world/openworld/openworld-facade-solids.ts";
 import { brick } from "./interior-brick.ts";
-import { BAKE_CORNERS_PER_FRAME, PIECES_STEP_CORNERS, ROOM_CELL } from "./interior-constants.ts";
+import { BAKE_CORNERS_PER_FRAME, FIRST_ENVELOPE_CORNERS, PIECES_STEP_CORNERS, ROOM_CELL } from "./interior-constants.ts";
 import { hiddenFaces, solidBoxes, withoutHidden, type HiddenFaces, type SolidBoxes } from "./interior-hidden.ts";
 import { furnishingParts } from "./interior-kit.ts";
 
@@ -408,6 +408,9 @@ function hiddenOf(plan: InteriorPlan, shell: Piece[]): Hidden {
   }
   return hidden;
 }
+
+/** What `buildShell` takes of a frame's work: more the first time, when it finds the plan's hidden faces. */
+export const shellWork = (plan: InteriorPlan): number => (HIDDEN.has(plan) ? PIECES_STEP_CORNERS : FIRST_ENVELOPE_CORNERS);
 
 /** Furnishings whose pieces one step of `detailSteps` makes. */
 const FURNISHINGS_PER_STEP = 24;

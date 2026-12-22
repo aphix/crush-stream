@@ -1,6 +1,6 @@
 # Race mode
 
-Circuit racing on top of the crash sandbox: 2–16 racers plus NPC traffic, 1–5 laps from the menu, hidden checkpoint gates,
+Circuit racing on top of the crash sandbox: 2–16 racers plus NPC traffic, 1–20 laps from the menu (`MAX_LAPS`; unless picked, 5 on the figure-8 and 3 elsewhere), hidden checkpoint gates,
 designed shortcuts, respawn or no-reset elimination, AI racers with an aggression dial, an optional police chase, an arcade
 HUD with a focus view, controller-driven menus, and a campaign over every course. Scene picker **Race** or key **Z**.
 
@@ -537,7 +537,7 @@ self-crossing with neither level a deck, less than 4.5 m between levels, and a c
 | Field | Type / default | Meaning |
 |---|---|---|
 | `id`, `name`, `blurb` | string | `id` is `[a-z0-9-]+` |
-| `laps` | int 1–9 = 3 | default lap count |
+| `laps` | int 1–9 = 3 | default lap count, pinned to `courseLaps` (`match/types.ts`), which is what a race reads |
 | `road` | `{ width = 14, surface = "asphalt", runoff = [4, 4], runoffSurface = "grass", wall = [true, true], wallHeight = 1.1, raceMarks = true, dish? }` | node 0's defaults (`dish` omitted: 0). `raceMarks: false` leaves off the loop's race paint (the chequered start / finish band at node 0 and the red / white kerbs on its tight turns) on a course that is a street; the edge lines and centre dashes stay |
 | `nodes[]` | `{ x, z, y?, width?, bank = 0, dish?, surface?, runoff?, runoffSurface?, wall?, deck?, tunnel? }`, ≥ 4 | closed centripetal Catmull-Rom in driving order. Omitted fields inherit the previous node (bring `y` back down explicitly); `bank` (degrees, > 0 raises the right edge) does not. `dish` (m, 0–3, inherited) raises both edges that far over the centre on a parabola across the road, held over the runoff: a concave track; a bridge deck may not be dished. Flags hold from a node to the next: `wall` [left, right], `deck` (bridge span), `tunnel` (roofed, art only) |
 | `checkpoints[]` | `{ node, t = 0 }`, ≥ 3 | main gates in order; checkpoint 0 = node 0, t 0 |
@@ -688,7 +688,7 @@ at ~8 Hz (`engine.ts` `hudAcc`), never per frame.
 Standings (names are spectate buttons), start lights with 3·2·1·GO, WRONG WAY, respawn countdown, finish card, spectate
 bar, and one "Full menu" button (H). Full view adds the sandbox title, settings panel, drive card and dock. Modal menus:
 setup (Mode: Single race / Campaign, with Select all / Unselect all under Campaign, course cards, Name, Car, You: Drive / Watch,
-laps 1–5, AI cars 1–15, max aggression, respawn / no reset, Police Off / Chase, Start race or Start campaign, Back), pause (Resume, Restart, End race, Full menu / Race view, Quit to menu), dead, results
+laps 1–20, AI cars 1–15, max aggression, respawn / no reset, Police Off / Chase, Start race or Start campaign, Back), pause (Resume, Restart, End race, Full menu / Race view, Quit to menu), dead, results
 (Next course / Standings, Retry, Menu), campaign standings (Next round / champion, Menu). D-pad / left stick move focus
 spatially (350 ms then 120 ms repeat), ←/→ adjust, A confirms, B backs out, Start resumes. When the focused item unmounts (a
 deleted saved replay, a stepper that disables at its bound) focus moves to the item now nearest where it was (`nearestNav`),

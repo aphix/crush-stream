@@ -179,7 +179,7 @@ export abstract class RaceField {
   freeDrivers: FreeDrivers | null = null;
   menu: RaceMenu = null;
   options: RaceOptions = { ...DEFAULT_RACE_OPTIONS };
-  /** The player picked a lap count of his own: it stays when the course changes, and every round of a campaign runs it. */
+  /** The player picked a lap count of his own: it stays when the course changes, and every round of a campaign runs it. Setting the course's own count is no pick: it follows the course again. */
   protected lapsPicked = false;
   /** What a run reads: the user's `options`, or with a program (the bench, a weak public host) its rules laid over them; the user's own are never written. */
   rules: RaceOptions = this.options;
@@ -522,7 +522,10 @@ export abstract class RaceField {
     this.host.clear();
     const tr = this.load(trackId);
     // Quitting to the menu comes back to the course the player just raced; a campaign's rounds and a program's course are not the player's pick.
-    if (!this.survival && !this.campaign && this.rules === this.options) this.options.trackId = tr.id;
+    if (!this.survival && !this.campaign && this.rules === this.options) {
+      this.options.trackId = tr.id;
+      if (!this.lapsPicked) this.options.laps = courseLaps(tr.id);
+    }
     const sv = this.survival ? tr.survival : null;
     if (this.survival && !sv) throw new Error(`${tr.id} has no survival anchors`);
     const racers = this.entrants.length;
@@ -535,7 +538,8 @@ export abstract class RaceField {
     this.host.setCarCount(this.policeFrom + pcount);
     this.grid = [...grid];
     const ordered = this.grid.map((id) => this.entrants[id]!);
-    const laps = this.campaign && this.rules === this.options && !this.lapsPicked ? courseLaps(tr.id) : this.rules.laps;
+    // A program that names no laps (a weak public host's) leaves the count to the player or the course.
+    const laps = !this.lapsPicked && this.program?.laps === undefined ? courseLaps(tr.id) : this.rules.laps;
     this.session = new RaceSession(tr, ordered, { laps, noReset: sv ? true : this.rules.noReset, survival: sv ? SURVIVAL : undefined });
     this.brain = new RaceBrain(tr, racers);
     this.brain.guarded = this.policeFrom;
