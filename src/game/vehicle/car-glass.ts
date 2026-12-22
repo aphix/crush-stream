@@ -713,8 +713,8 @@ function cageSideSpan(style: BodyStyle, name: GlassName): SideSpan {
 }
 
 /** Points along the top edge of side or rear pane `name` where the roof frames it, in car space at rest (x, y, z each); none for the laminated windshield, which holds in a bent frame. */
-export function paneHeader(style: BodyStyle, name: GlassName): Float64Array {
-  if (name === "windshield") return new Float64Array(0);
-  if (name === "rear") return Float64Array.from([-1, 0, 1].flatMap((xn) => quadPoint(rearGlassQuad(style), xn, 1).toArray()));
-  return Float64Array.from([0, 1].flatMap((across) => sidePoint(name.endsWith("L") ? -1 : 1, style, cageSideSpan(style, name), across, 1).toArray()));
+export function paneHeader(style: BodyStyle, name: GlassName): Float32Array {
+  if (name === "windshield") return new Float32Array(0);
+  if (name === "rear") return Float32Array.from([-1, 0, 1].flatMap((xn) => quadPoint(rearGlassQuad(style), xn, 1).toArray()));
+  return Float32Array.from([0, 1].flatMap((across) => sidePoint(name.endsWith("L") ? -1 : 1, style, cageSideSpan(style, name), across, 1).toArray()));
 }

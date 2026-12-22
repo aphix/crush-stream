@@ -1336,7 +1336,7 @@ export abstract class CarParts extends CarGlass {
       const frame = g.skin ?? (g.parts.includes(DOOR_LEFT) ? DOOR_LEFT : DOOR_RIGHT);
       const laminated = g.skin === "glassFront";
       if (laminated && g.state === "intact" && this.deform.glassDistortion(frame) > GLASS_CRACK) this.crackGlass(g);
-      if (this.deform.shatterDistortion(frame) > (laminated ? GLASS_LAMINATED : GLASS_TEMPERED) || (this.deform.roofPast(g.header, g.skin) > GLASS_TEMPERED && this.paneFramed(g))) this.shatterGlass(g);
+      if (this.deform.shatterDistortion(frame) > (laminated ? GLASS_LAMINATED : GLASS_TEMPERED) || (this.deform.roofPast(g.header, g.skin, g.headerSkin) > GLASS_TEMPERED && this.paneFramed(g))) this.shatterGlass(g);
     }
 
     const ebs = this.deform.hitSpeedValue;

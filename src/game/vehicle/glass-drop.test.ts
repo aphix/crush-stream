@@ -44,11 +44,16 @@ describe("given a sedan dropped onto its roof from 2 m", () => {
 const SIDE_PANES = ["doorL", "doorR", "quarterL", "quarterR"] as const;
 const STEP = 1 / 240;
 
-/** A `id` whose roof a level belly pressed `depth` m down, after one step of what that breaks. */
-function pressedCar(id: CarStyleId, depth: number): DeformableCar {
+/** A `id` whose roof went `depth` m down, under a level belly that left its imprint or (`belly` false) with none, after one step of what that breaks. */
+function pressedCar(id: CarStyleId, depth: number, belly = true): DeformableCar {
   const car = buildCar(id, STYLE_CLASS[id]);
   car.spawnFacing(0, 0, 0, 0);
-  flattenRoof(car, depth);
+  if (belly) flattenRoof(car, depth);
+  else {
+    car.deform.crush[FACE_TOP] = depth;
+    car.deform.bakeLoadCrush();
+    car.deform.skinLoaded();
+  }
   car.crashed = true;
   car.stepBreakage(STEP);
   return car;
@@ -74,6 +79,15 @@ describe("given a car whose roof another car's belly presses flat", () => {
   for (const id of ["sedan", "wagon", "coupe"] as const) {
     it(`when the ${id}'s roof is 20 cm down, then its rear window has burst`, () => {
       expect(stateOf(pressedCar(id, 0.2), "rear")).toBe("shattered");
+    });
+  }
+
+  // Their roof's rear edge goes down with the pane: it is still in its frame, within 3 mm.
+  for (const id of ["wagon", "hatchback"] as const) {
+    it(`when the ${id}'s roof is sunk 10 cm with no belly's imprint on it, then its side windows have burst and its rear window holds, still seated in its frame`, () => {
+      const car = pressedCar(id, 0.1, false);
+      expect(stateOf(car, "doorL"), "the control: the roof broke the side glass").toBe("shattered");
+      expect(stateOf(car, "rear")).toBe("intact");
     });
   }
 

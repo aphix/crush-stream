@@ -585,7 +585,7 @@ export function makeLightBar(): THREE.BufferGeometry {
   );
 }
 
-/** The box round `makeLightBar`'s two lenses in bar space, from the housing's underside to the lenses' tops: the bar's cage panel. The housing stands 1 cm past it at most, lower. */
+/** The box round `makeLightBar`'s two lenses in bar space, from the housing's underside to the lenses' tops: the bar's cage panel. The housing stands past it, lower: 1 cm along x, 1.5 cm along z. */
 export function lightBarBox(): THREE.BufferGeometry {
   const [lensW, lensH, lensD] = LENS_SIZE;
   const bottom = HOUSING.y - HOUSING.height / 2;

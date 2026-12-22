@@ -223,11 +223,11 @@ see it; each axle's shock shafts slide into the frame's shock bodies, so the pai
 - **Folding seats:** under a sunk roof the seats, the bench and the wheel fold down onto their feet (`CarCabin.foldSeats`), each as far
   as keeps it under the roof as drawn: sunk with the roof's mass, or flattened by a belly (`imprintLow`). A roof that never sank costs nothing.
 - **Side and rear glass under a sunk roof:** a tempered pane bursts at 3 cm (`GLASS_TEMPERED`) of its frame's distortion, or once a load has brought
-  the roof's skin 3 cm down past the pane's top edge (`paneHeader`, `DeformState.roofPast`: the roof's crush there, less the pane's own drop, and the
-  belly's imprint plane). The frame's distortion alone missed the imprint, which cuts the skin and moves no cage corner: a wagon's rear pane stood
-  25 cm over a roof another wagon had pressed flat, a sedan's side panes 8-10 cm; and a sedan's rear pane 7 cm over the roof it had landed on.
-  A pane in a swung or torn door or gate is out of the frame.
-  The laminated windshield cracks and holds.
+  the roof's skin 3 cm down past the pane's top edge (`paneHeader`, `DeformState.roofPast`: a side pane's edge against the crown's crush, a rear pane's
+  against the body skin bound at the same points, and both against the belly's imprint plane). The frame's distortion alone missed the imprint, which
+  cuts the skin and moves no cage corner: a wagon's rear pane stood 25 cm over a roof another wagon had pressed flat, a sedan's side panes 8-10 cm;
+  and a sedan's rear pane 7 cm over the roof it had landed on. A wagon's and a hatchback's roof edge goes down with the rear pane, which holds until its
+  frame bends or a belly cuts past it. A pane in a swung or torn door or gate is out of the frame. The laminated windshield cracks and holds.
 - **Crush:** the cabin shell squeezes with the roof mass (a load's crush too, `CarCabin.squeezeUnderRoof`), so its dash never stands
   through a crushed roof. The bay rides the engine masses with its front no further out than the front bumper's masses (the
   nose); each crash bar rides its bumper's, its face on the bumper's seat. Neither rides its masses sideways past the wheels'
