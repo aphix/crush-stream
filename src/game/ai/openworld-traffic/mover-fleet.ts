@@ -333,7 +333,7 @@ export class MoverFleet {
       return;
     }
     const state = this.state[slot];
-    if (state !== MOVER.free) this.context.sight.observe(this.context.sightBase + slot, car.group.position.x, car.group.position.z, SIGHT_RADIUS);
+    if (state !== MOVER.free) this.context.sight.observe(this.context.sightBase + slot, car.group.position.x, car.group.position.z, SIGHT_RADIUS, this.seconds);
     if (state === MOVER.free) this.fill(slot, car, id);
     else if (state === MOVER.parked) this.tendParked(slot, car, passDt);
     else this.tendDriving(slot, car, passDt);
@@ -396,7 +396,7 @@ export class MoverFleet {
       return;
     }
     if (this.chaser[slot]! >= 0) this.tendChased(slot);
-    if (this.seconds > this.dueAt[slot]! && this.unseenAndFar(slot, car) && !spotBlocked(this.context, this.spot[slot]!)) this.standInSpace(slot);
+    if (this.seconds > this.dueAt[slot]! && this.unseenAndFar(slot, car) && !spotBlocked(this.context, this.spot[slot]!, id)) this.standInSpace(slot);
     else if (!this.driver.arrived(id, this.routes[slot]!, speed)) return;
     this.park(slot);
   }
@@ -444,7 +444,7 @@ export class MoverFleet {
     return DWELL_SECONDS.least + hash01(slot * SEED_STEP + this.trips[slot]!, TRAFFIC_SEED) * (DWELL_SECONDS.most - DWELL_SECONDS.least);
   }
 
-  /** A free space picked from a seeded start (not the one at `from`, and `MIN_TRIP_METRES` off it when `from` is given), clear of the players' cars and bodies; when `unseen`, one no eye sees. -1 when none. */
+  /** A free space picked from a seeded start (not the one at `from`, and `MIN_TRIP_METRES` off it when `from` is given), clear of cars and bodies; when `unseen`, one no eye sees. -1 when none. */
   private chooseSpot(slot: number, from: number, unseen: boolean): number {
     const { spots, taken } = this.context;
     const start = Math.floor(hash01(slot * SEED_STEP + this.trips[slot]! + this.passes, TRAFFIC_SEED) * spots.count);
@@ -543,7 +543,7 @@ export class MoverFleet {
   /** No eye sees the car and no player is near it. */
   private unseenAndFar(slot: number, car: TrafficCar): boolean {
     const { sight, sightBase } = this.context;
-    return !sight.near(car.group.position.x, car.group.position.z, KERB_KEEP) && sight.unseenFor(sightBase + slot) >= sight.hideGrace;
+    return !sight.near(car.group.position.x, car.group.position.z, KERB_KEEP) && sight.unseenFor(sightBase + slot, this.seconds) >= sight.hideGrace;
   }
 
   /** A resident's car left standing where its owner parked it: put away, the space still the resident's; the kerb stream shows it again when a player comes near. */

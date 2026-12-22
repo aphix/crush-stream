@@ -224,6 +224,29 @@ describe("given a resident whose car stands at the kerb near a player and then d
     expect(field.colours[car!.index], "the driven car's paint").toBe(residentColour(RESIDENT));
   });
 
+  it("when another's car has only begun to pull out of his space, then his is stood there once that one is clear of it, not on it", () => {
+    const field = new FakeField();
+    const feed = emptyFeed(8);
+    const traffic = makeTraffic(field, { movers: 1, kerb: 1 }, feed, [homeAt(KERB_HOME.x, KERB_HOME.z)]);
+    // Within a kerb car's reach, and within `SPAWN_CLEAR` (27 m): only the first passes may stand a car here, so all of this row runs inside them but its last second.
+    field.cars[0]!.stand(KERB_HOME.x + 45, KERB_HOME.z, 0);
+    const space = residentSpotAt(traffic.parkingSpots, KERB_HOME.x, KERB_HOME.z, RESIDENT);
+    const leaving = traffic.spawnDrivenCar(RESIDENT + 1, space, traffic.nearestSpot(HOME.x, HOME.z));
+    expect(leaving, "control: the other's car sets out from that space").not.toBeNull();
+    feed.parked.count = 1;
+    feed.parked.resident[0] = RESIDENT;
+    feed.parked.place[0] = 0;
+    const other = field.cars[leaving!.index]!;
+    const { x, z, yaw } = traffic.parkingSpots;
+    const clock = new Clock();
+    /** The other's car held `metres` on from the space for 2 s, longer than his car takes to be stood there. */
+    const holdOther = (metres: number): void => runSeconds(field, traffic, clock, 2, () => other.stand(x[space]! + detSin(yaw[space]!) * metres, z[space]! + detCos(yaw[space]!) * metres, yaw[space]!));
+    holdOther(2.3);
+    expect(carAt(field, traffic, space), "the car stood in the space while the other is half out of it").toBe(-1);
+    holdOther(12);
+    expect(carAt(field, traffic, space), "his car stands in the space once it is clear").toBeGreaterThan(0);
+  });
+
   it("when his car's pose and door are asked, then the pose is its space's and the door opens on the car that stands there", () => {
     const field = new FakeField();
     const feed = emptyFeed(8);
@@ -1008,6 +1031,20 @@ describe("given kerb cars standing near the local player", () => {
     field.cars[0]!.stand(spots.x[spot]!, spots.z[spot]!, spots.yaw[spot]!);
     expect(traffic.spotIsFree(spot), "the player's car is in it").toBe(false);
     expect(traffic.spotIsFree(own), "another space is free").toBe(true);
+  });
+
+  it("when a car of traffic's waits in the lane beside a kerb space, then the space is free; when it stands across the street there, it is not", () => {
+    const { field, traffic } = kerbWorld();
+    const { spot } = twoSpaces(traffic);
+    const spots = traffic.parkingSpots;
+    const yaw = spots.yaw[spot]!;
+    const car = field.cars[1]!;
+    car.stored = false;
+    const standBeside = (turn: number): void => car.stand(spots.x[spot]! + detCos(yaw) * 2.8, spots.z[spot]! - detSin(yaw) * 2.8, yaw + turn);
+    standBeside(0);
+    expect(traffic.spotIsFree(spot), "a queue in the lane, clear of the kerb").toBe(true);
+    standBeside(Math.PI / 2);
+    expect(traffic.spotIsFree(spot), "its nose or tail is in the space").toBe(false);
   });
 
   describe("given two residents of one place whose picks are one space", () => {
