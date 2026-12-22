@@ -4,7 +4,7 @@ import { CAR_DOOR, carDoorOpennessOf } from "../ai/civilians/civilian-car-door.t
 import { ARM, armChannel, CHANNEL, CHANNELS, EXPRESSIVE, LEG, legChannel, MIRROR_CHANNEL, MIRROR_SIGN, sideSign } from "./civilian-anim-channels.ts";
 import { CLIPS, type TrackSpec } from "./civilian-anim-clips.ts";
 import type { PoseSmoothing } from "./civilian-anim-smoothing.ts";
-import { FOREARM_LENGTH, HIP_X, HIP_Y, renderRig, setTorsoRotation, SHIN_LENGTH, SHOULDER_X, THIGH_LENGTH, UPPER_ARM_LENGTH, type PoseSink } from "./civilian-anim-rig.ts";
+import { FOREARM_LENGTH, HIP_X, HIP_Y, renderRig, setTorsoRotation, SHIN_LENGTH, SHOULDER_X, SIP, THIGH_LENGTH, UPPER_ARM_LENGTH, type PoseSink } from "./civilian-anim-rig.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
 import { STOOP } from "../world/openworld/openworld-facade-solids.ts";
 import type { Stoops } from "../world/openworld/openworld-stoops.ts";
@@ -634,26 +634,35 @@ function restHands(): void {
   }
 }
 
-/** The +x hand's fingertips with a cup (m): how far over the waist and ahead she holds it, clear over a table, and how high over her feet, how far ahead and out they are with its rim at her lips. Tuned by eye. */
-const CUP_HELD = { over: 0.28, ahead: 0.33, out: 0.2 } as const;
-const CUP_AT_LIPS = { up: 1.64, ahead: 0.19, out: 0.07 } as const;
+/** The +x hand's fingertips with a cup (m): how far over the waist, ahead and out she holds it, clear over a table. Tuned by eye. */
+const CUP_HELD = { over: 0.28, ahead: 0.38, out: 0.2 } as const;
 const CUP_SIDE = 1;
 
 function holdCup(pose: ActivityPose): void {
   const held = Math.min(1, pose.cup);
   if (held <= NEGLIGIBLE_WEIGHT) return;
-  const raised = Math.max(0, pose.cup - 1);
   const arm = armChannel(CUP_SIDE, 0);
-  const drop = channels[CHANNEL.pelvisDrop]!;
-  const over = HIP_Y + CUP_HELD.over;
+  const up = HIP_Y + CUP_HELD.over - channels[CHANNEL.pelvisDrop]!;
   const reaching = channels[arm + ARM.hand]!;
   // A hand already on its way somewhere eases over from there; an idle one eases by its reach alone.
   const share = reaching > NEGLIGIBLE_WEIGHT ? held : 1;
-  channels[arm + ARM.handY] = channels[arm + ARM.handY]! + share * (over + raised * (CUP_AT_LIPS.up - over) - drop - channels[arm + ARM.handY]!);
-  channels[arm + ARM.handZ] = channels[arm + ARM.handZ]! + share * (CUP_HELD.ahead + raised * (CUP_AT_LIPS.ahead - CUP_HELD.ahead) - channels[arm + ARM.handZ]!);
-  channels[arm + ARM.handOut] = channels[arm + ARM.handOut]! + share * (CUP_HELD.out + raised * (CUP_AT_LIPS.out - CUP_HELD.out) - channels[arm + ARM.handOut]!);
+  channels[arm + ARM.handY] = channels[arm + ARM.handY]! + share * (up - channels[arm + ARM.handY]!);
+  channels[arm + ARM.handZ] = channels[arm + ARM.handZ]! + share * (CUP_HELD.ahead - channels[arm + ARM.handZ]!);
+  channels[arm + ARM.handOut] = channels[arm + ARM.handOut]! + share * (CUP_HELD.out - channels[arm + ARM.handOut]!);
   channels[arm + ARM.hand] = Math.max(reaching, held);
   channels[arm + ARM.roll] = channels[arm + ARM.roll]! * (1 - held);
+}
+
+/** The arm on its way from where the cup is held (`solveHands`) to her lips. */
+function sip(pose: ActivityPose): void {
+  const raised = pose.cup - 1;
+  if (raised <= 0) return;
+  const arm = armChannel(CUP_SIDE, 0);
+  channels[arm + ARM.sweep] = channels[arm + ARM.sweep]! + raised * (SIP.sweep - channels[arm + ARM.sweep]!);
+  channels[arm + ARM.swing] = channels[arm + ARM.swing]! + raised * (SIP.swing - channels[arm + ARM.swing]!);
+  channels[arm + ARM.twist] = channels[arm + ARM.twist]! + raised * (SIP.twist - channels[arm + ARM.twist]!);
+  channels[arm + ARM.elbow] = channels[arm + ARM.elbow]! + raised * (SIP.elbow - channels[arm + ARM.elbow]!);
+  channels[arm + ARM.out] = channels[arm + ARM.out]! * (1 - raised);
 }
 
 /** The head turned toward her partner by the `lookAtPartner` channel's share. */
@@ -702,6 +711,7 @@ export function poseActivity(sink: PoseSink, slot: number, pose: ActivityPose, s
   restHands();
   holdCup(pose);
   solveHands();
+  sip(pose);
   if (!pose.gazed) lookAtPartner(pose);
   smoothing?.apply(civilian, pose.activity, pose.speed > WALKING_ABOVE ? 1 : 0, channels);
   renderRig(sink, slot, pose, channels);

@@ -5,6 +5,7 @@ import type { Collider, RigidBody, World } from "@dimforge/rapier3d-simd";
 import { launch, makeCar } from "../contact/crash-scenarios.test-util.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { PREFABS, type PrefabId } from "../world/catalog.ts";
+import { PREFAB } from "../world/constants.ts";
 import { setGround } from "../world/ground.ts";
 import { placeProps } from "../world/placements.ts";
 import { Track } from "../world/track.ts";
@@ -232,6 +233,33 @@ describe("given a prop on the middle of a course's road, 7 m from the wall's fac
     // The car's side is 0.86 m from its middle line; the crate is 0.5 m to its middle.
     expect(farthest, `it never reached the car (${farthest.toFixed(2)} m across)`).toBeGreaterThan(2);
     expect(farthest, `its middle got ${farthest.toFixed(2)} m across, into the car's side at ${(4 - 0.86).toFixed(2)} m`).toBeLessThan(4 - 0.86 - 0.35);
+  });
+});
+
+describe("given a litter bin standing on a course's infield that somebody lifts", () => {
+  it("when the hands carry it 3 m in 2 s, then it is where they are every frame; let go at 6 m/s, it flies on, falls and rests on the ground", async () => {
+    const sys = await system(course(PREFAB.litterBin, 60, 60));
+    const hands = new THREE.Vector3();
+    const at = new THREE.Vector3();
+    const v = new THREE.Vector3();
+    let farthest = 0;
+    for (let f = 0; f < 2 * FRAME_HZ; f++) {
+      sys.update(FRAME, [], true, false, null);
+      hands.set(60, 1, 60 + 1.5 * f * FRAME);
+      expect(sys.holdProp(0, hands, 0, 1), "held").toBe(true);
+      sys.propAt(0, at, v);
+      farthest = Math.max(farthest, at.distanceTo(hands));
+    }
+    expect(farthest, "the bin from the hands (m)").toBeLessThan(1e-3);
+    sys.letGoProp(0, 3, v.set(0, 2, 6));
+    let lowest = Infinity;
+    run(sys, 5, [], (p) => (lowest = Math.min(lowest, p.y)));
+    sys.propAt(0, at, v);
+    expect(at.z - hands.z, "how far it flew (m)").toBeGreaterThan(3);
+    expect(lowest, "its middle over the ground: never in it (m)").toBeGreaterThan(0.2);
+    expect(at.y, "and lying or standing on it (m)").toBeLessThan(0.5);
+    expect(v.length(), "at rest (m/s)").toBeLessThan(0.05);
+    sys.dispose();
   });
 });
 

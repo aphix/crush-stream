@@ -601,6 +601,13 @@ export abstract class RaceField {
     return this.knocked[i] === 1;
   }
 
+  /** Knockable prop `i` leaves its spot in a player's hands, marked as a car's hit marks one; one already off it stays so. */
+  takeProp(i: number): void {
+    if (this.knocked[i] === 1) return;
+    this.knocked[i] = 1;
+    this.recorder.knock(i, -1);
+  }
+
   /** The player's punch from (x, z) along (dirX, dirZ): the nearest standing knockable prop in reach and arc is knocked off its spot as a car's hit marks it, and flung along the blow. */
   punchProp(x: number, z: number, dirX: number, dirZ: number): void {
     let best = -1;

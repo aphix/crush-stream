@@ -41,6 +41,8 @@ export class OnFootSteer {
   private smoothAhead = 0;
   private smoothSide = 0;
   private intentSeeded = false;
+  /** His hands are full of something heavy: he walks, and neither runs nor sprints. */
+  laden = false;
   /** The heading he turns to for a shot (`faceToward`), and the seconds that turn still holds him. */
   private turnHeading = 0;
   private turnLeft = 0;
@@ -107,9 +109,11 @@ export class OnFootSteer {
 
   /** The speed (m/s) a push of `reach` (0 to 1) asks for: Boost sprints, the walk control holds a walk, else the push walks from a creep up to a run along the reader's curve. */
   private pace(intent: WalkIntent, reach: number): number {
+    const run = CREEP_SPEED + (RUN_SPEED - CREEP_SPEED) * Math.min(1, reach);
+    if (this.laden) return Math.min(WALK_SPEED, run);
     if (intent.sprint) return SPRINT_SPEED;
     if (intent.walk) return WALK_SPEED;
-    return CREEP_SPEED + (RUN_SPEED - CREEP_SPEED) * Math.min(1, reach);
+    return run;
   }
 
   /**

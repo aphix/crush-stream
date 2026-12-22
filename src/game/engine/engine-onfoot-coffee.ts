@@ -4,6 +4,7 @@ import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { StandSpot, standSpotAt } from "../ai/civilians/society-seats.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
+import { SIP } from "../present/civilian-anim-rig.ts";
 import { smoothstep } from "../present/walker-math.ts";
 import { CLERK_SPOTS, type OpenWorldMap } from "../world/openworld/walk-graph.ts";
 import type { PeopleHere } from "./engine-onfoot-talk.ts";
@@ -27,8 +28,6 @@ const SIP_DOWN = 0.4;
 const SIP_S = SIP_UP + SIP_HELD + SIP_DOWN;
 /** The hand closes round a new cup over this long (s). */
 const GRIP_S = 0.35;
-/** At the mouth the cup is tipped this far (rad). Tuned by eye. */
-const SIP_TILT = 0.7;
 
 const _spot = new StandSpot();
 
@@ -82,7 +81,7 @@ export class OnFootCoffee {
 
   /** How far (rad) the cup is tipped to his mouth. */
   tilt(): number {
-    return SIP_TILT * this.raised() ** 2;
+    return SIP.tilt * this.raised() ** 2;
   }
 
   private raised(): number {

@@ -19,6 +19,12 @@ const ON_ITS_SIDE = Math.PI / 2;
 /** Each dropped cup points this much (rad) round from the last. */
 const LITTER_TURN = 2.4;
 
+/** The middle of the right palm and of the left, in their forearms' rest frames (m): past the forearm's box, half way down the drawn hand. */
+export const RIGHT_PALM = new THREE.Vector3(0.24, 0.715, 0);
+export const LEFT_PALM = new THREE.Vector3(-0.24, 0.715, 0);
+/** Where a cup's middle is in the right hand (as `RIGHT_PALM`): its side against the palm. */
+export const CUP_IN_HAND = new THREE.Vector3(RIGHT_PALM.x - 0.055, RIGHT_PALM.y, RIGHT_PALM.z);
+
 const _euler = new THREE.Euler(0, 0, 0, "YXZ");
 const _turn = new THREE.Quaternion();
 const _at = new THREE.Vector3();

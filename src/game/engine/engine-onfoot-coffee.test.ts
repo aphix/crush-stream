@@ -1,5 +1,7 @@
+import * as THREE from "three";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { detCos, detSin } from "../kernel/physics-core.js";
+import { WALKER_SLOT } from "../present/ragdoll-pool.ts";
 import { activeGround } from "../world/ground.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
 
@@ -125,6 +127,26 @@ describe("given him on foot with a full cup in his hand", () => {
     expect(highest, "how high the sip takes it (m)").toBeGreaterThan(1.4);
     rig.run(0.5);
     expect(cup.position.y - floor, "back down (m)").toBeCloseTo(held, 1);
+  });
+
+  it("when he sips on his feet, then the rim comes within 6 cm of his lips", () => {
+    withCup();
+    const mouth = new THREE.Vector3();
+    let nearest = Infinity;
+    fire();
+    for (let frame = 0; frame < SIP_S / FRAME; frame++) {
+      rig.run(FRAME);
+      cups().held.updateMatrixWorld();
+      rig.engine["ragdolls"].pickMesh.partPoint(WALKER_SLOT, 1, new THREE.Vector3(0, 1.51, 0.12), mouth);
+      nearest = Math.min(nearest, cups().held.localToWorld(new THREE.Vector3(0, 0.067, -0.042)).distanceTo(mouth));
+    }
+    expect(nearest, "the rim from his mouth at its nearest (m)").toBeLessThan(0.06);
+  });
+
+  it("when he comes to the counter with it, then he is not offered another", () => {
+    standServed();
+    interact().coffee.take();
+    expect(prompt(), "the prompt").not.toBe("Buy a coffee");
   });
 
   it("when nothing else is in reach, then E drops it and it lies on the ground", () => {

@@ -3,9 +3,10 @@ import * as THREE from "three";
 import { ACTIVITY, ACTIVITY_OPEN_ENDED, ACTIVITY_SECONDS, ARREST, type ActivityName } from "../ai/civilians/civilian-activity.ts";
 import { carDoorOpenness } from "../ai/civilians/civilian-car-door.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
-import { FOREARM_LENGTH } from "./civilian-anim-rig.ts";
+import { FOREARM_LENGTH, SIP } from "./civilian-anim-rig.ts";
 import { ankle, type Capture, clipAt, elbow, facing, FOREARM, gap, handTip, HEAD, hip, leaning, MINUS_X, PLUS_X, pointOn, posed, SHIN, THIGH, TIGHT, TORSO, UPPER_ARM, WALKING } from "./civilian-anim.test-util.ts";
 import { HAND_LENGTH } from "./dummy-fit.ts";
+import { CUP_IN_HAND, Cups } from "./hand-items.ts";
 import { PARTS } from "./ragdoll-body.ts";
 
 const FRAME_SECONDS = 1 / FRAME_HZ;
@@ -102,13 +103,29 @@ describe("given a civilian sitting down on seats of each height the interiors pu
     const held = handTip(clipAt("sit", 0.5, { ...seat, cup: 1 }), PLUS_X);
     expect(held.y, "the hand with the cup over the floor (m): the top is at 0.74").toBeGreaterThan(0.8);
     expect(held.z, "and ahead of his hips").toBeGreaterThan(0.25);
-    const body = clipAt("sit", 0.5, { ...seat, cup: 2 });
-    const sipping = handTip(body, PLUS_X);
-    const face = pointOn(body, 1, new THREE.Vector3(0, 0, 0));
-    expect(sipping.distanceTo(face), "the hand from the middle of his head at a sip (m)").toBeLessThan(0.28);
-    expect(sipping.z, "in front of his face, not in it").toBeGreaterThan(face.z + 0.1);
+    const sipping = handTip(clipAt("sit", 0.5, { ...seat, cup: 2 }), PLUS_X);
+    expect(sipping.y - held.y, "how far a sip lifts the hand (m)").toBeGreaterThan(0.2);
     const petting = clipAt("kneel", 2, { cup: 1 });
     expect(handTip(petting, MINUS_X).y, "the petting hand is the lower one").toBeLessThan(handTip(petting, PLUS_X).y - 0.1);
+  });
+
+  it("when he sips, standing or at a café table, then the cup's rim is at his lips and his fingers are farther from his eyes than it is", () => {
+    const rim = new THREE.Vector3(0, 0.067, -0.042);
+    const headAt = (body: Capture, x: number, y: number, z: number): THREE.Vector3 => pointOn(body, HEAD, new THREE.Vector3(x - PARTS[HEAD].c[0], y - PARTS[HEAD].c[1], z - PARTS[HEAD].c[2]));
+    const [armX, armY, armZ] = PARTS[FOREARM[PLUS_X]].c;
+    const inForearm = CUP_IN_HAND.clone().sub(new THREE.Vector3(armX, armY, armZ));
+    for (const [name, body] of [["standing", posed({ cup: 2 })], ["seated", clipAt("sit", 0.5, { surface: 0.47, cup: 2 })]] as const) {
+      const cups = new Cups();
+      cups.pose(pointOn(body, FOREARM[PLUS_X], inForearm.clone()), 0, SIP.tilt);
+      cups.held.updateMatrixWorld();
+      const edge = cups.held.localToWorld(rim.clone());
+      expect(edge.distanceTo(headAt(body, 0, 1.51, 0.12)), `${name}: the rim from his mouth (m)`).toBeLessThan(0.04);
+      for (const side of [-1, 1]) {
+        const eye = headAt(body, side * 0.037, 1.61, 0.115);
+        expect(handTip(body, PLUS_X).distanceTo(eye), `${name}: his fingertips from the eye at ${side} (m), against the rim's`).toBeGreaterThan(edge.distanceTo(eye));
+      }
+      cups.dispose();
+    }
   });
 
   it("when she sits down, then the pelvis sinks while the feet stay where they are", () => {

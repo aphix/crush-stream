@@ -37,6 +37,9 @@ export const UPPER_ARM_LENGTH = SHOULDER_Y - ELBOW_JOINT[3];
 /** Elbow to fingertip (m). */
 export const FOREARM_LENGTH = ELBOW_JOINT[3] - (FOREARM_PART.c[1] - FOREARM_PART.h[1]) + HAND_PAST_FOREARM_BOX;
 
+/** The +x arm with a cup's rim at the lips (rad, an arm's channels) and how far the cup is tipped there, worked out from the body's own lengths: the cup against the palm, the hand below and beside the mouth, the fingers under the eyes. */
+export const SIP = { sweep: -0.212, swing: -0.808, twist: -0.484, elbow: -2.069, tilt: 0.6 } as const;
+
 /** One limb standing: where its joints and its parts' centres are (m, as `People` poses them). */
 type LimbGeometry = {
   upperPart: number;

@@ -9,30 +9,28 @@ import type { FootHud } from "../hud/hud-store.ts";
 import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { ANIMAL_SHAPES, sittingHead } from "../present/animal-figure.ts";
 import { HIP_Y } from "../present/civilian-anim-rig.ts";
-import type { RagdollSystem } from "../present/engine-ragdoll.ts";
 import { RUN_SPEED, WALK_SPEED } from "../present/walker-locomotion.ts";
 import { smoothstep, wrapAngle } from "../present/walker-math.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
 import { SEAT, streetSeats } from "../world/openworld/street-seats.ts";
 import type { Placed } from "../world/placements.ts";
 import type { OnFootArms, WeaponId } from "./engine-onfoot-arms.ts";
+import { type CarryHost, OnFootCarry, setDownSpot } from "./engine-onfoot-carry.ts";
 import { COUNTER_REACH, OnFootCoffee } from "./engine-onfoot-coffee.ts";
 import type { OnFootSteer } from "./engine-onfoot-steer.ts";
 import { OnFootTalk, type PeopleHere } from "./engine-onfoot-talk.ts";
 import type { FigurePose } from "./openworld-players.ts";
 
 /** What interacting needs of the on-foot director and the engine. */
-type InteractHost = {
-  ragdolls: RagdollSystem;
-  /** The course's placed props, and whether one is off its spot. */
-  props(): readonly Placed[];
-  propKnocked(index: number): boolean;
+type InteractHost = CarryHost & {
+  /** Whether this machine is a guest in a room: what stands where is the host's. */
+  guest(): boolean;
   people(): PeopleHere;
   /** The cup in his hand falls to the ground from there. */
   dropCup(): void;
 };
 
-type TargetKind = "none" | "seat" | "person" | "animal" | "counter";
+type TargetKind = "none" | "seat" | "person" | "animal" | "counter" | "prop";
 /** `talk` and `approach` are his own body's; in the others his figure is drawn in its place: a seat's from `stepIn` to `stepOut`, else a clip and getting up from it. */
 type Doing = "free" | "talk" | "approach" | "stepIn" | "sitDown" | "seated" | "rise" | "stepOut" | "clip" | "straighten";
 
@@ -65,6 +63,11 @@ const ANIMAL_REACH = 1.3;
 const ANIMAL_ARC = 0.26;
 const KEPT_ANIMAL_ARC = 0;
 const ANIMAL_FLOOR = 0.3;
+/** A bin or news box is lifted from this far (m) and wide of his facing (cosine, and the one shown's), its foot or middle this far (m) over or under the ground he stands on at most. Tuned by feel. */
+const PROP_REACH = 1.3;
+const PROP_ARC = 0.5;
+const KEPT_PROP_ARC = 0.25;
+const PROP_FLOOR = 0.8;
 /** Kneeling, his hand is this far (m) ahead of him (the `kneel` clip's), where its head should be; standing between these (m) from its head already he does not shuffle. Tuned by feel. */
 const PET_AHEAD = 0.45;
 const PET_NEAR = 0.35;
@@ -85,7 +88,7 @@ const BUY_BLEND_S = 0.35;
 /** A cup this faintly held keeps the hand it goes to free of the clip's main limbs (`ActivityPose.cup`). */
 const HAND_KEPT = 1e-5;
 const SERVED = "Here you go. On the house.";
-const HAS_ONE = "You've got one already.";
+const PUT_DOWN = { verb: "Put down", text: "Put it down" } as const;
 /** What the control does with a cup in his hand and nothing in reach. */
 const DROP = { verb: "Drop", text: "Drop the cup" } as const;
 const COUNTER_WORDS = {
@@ -110,6 +113,7 @@ const HELD_GRACE_S = 1;
 
 const _torso = new THREE.Vector3();
 const _spot = { x: 0, z: 0 };
+const _prop = new THREE.Vector3();
 
 /**
  * What the interact control does on foot in the open world: the nearest thing to act on, and the action under way. While he sits or kneels his walker stays where it is,
@@ -118,6 +122,7 @@ const _spot = { x: 0, z: 0 };
 export class OnFootInteract {
   readonly talk = new OnFootTalk();
   readonly coffee = new OnFootCoffee();
+  readonly carry: OnFootCarry;
   private readonly host: InteractHost;
   private readonly steer: OnFootSteer;
   private readonly arms: OnFootArms;
@@ -148,6 +153,7 @@ export class OnFootInteract {
 
   constructor(host: InteractHost, steer: OnFootSteer, arms: OnFootArms) {
     this.host = host;
+    this.carry = new OnFootCarry(host);
     this.steer = steer;
     this.arms = arms;
   }
@@ -162,8 +168,12 @@ export class OnFootInteract {
     return this.doing === "free" || this.doing === "talk" || this.doing === "approach" ? null : this.pose;
   }
 
-  /** Fire goes down: a sip while he holds a cup (an empty one is dropped); spent while he sits or gets up off his knee; on his feet it ends what he does and the weapon has it. */
+  /** Fire goes down: what fills his hands is thrown; a sip while he holds a cup (an empty one is dropped); spent while he sits or gets up off his knee; on his feet it ends what he does and the weapon has it. */
   use(): boolean {
+    if (this.carry.index >= 0) {
+      if (!this.carry.lowering) this.carry.throwIt();
+      return true;
+    }
     if (this.coffee.held && (this.doing === "seated" || this.figure() === null)) {
       if (!this.coffee.sip()) this.dropCup();
       return true;
@@ -172,6 +182,21 @@ export class OnFootInteract {
     if (this.figure() !== null) return true;
     this.finish();
     return false;
+  }
+
+  /** What he carries is stood on the ground before him, or falls where a wall leaves it no room. */
+  private putDown(): void {
+    if (this.carry.lowering) return;
+    const { ragdolls } = this.host;
+    if (ragdolls.walkerTorso(_torso)) {
+      setDownSpot(_torso, ragdolls.walker.facing, _spot);
+      const floor = activeGround().heightAt(_spot.x, _spot.z, _torso.y);
+      if (floor !== NO_FLOOR && Math.abs(floor - this.feetY()) < PROP_FLOOR && !this.host.people().wallBetween(_torso.x, _torso.y, _torso.z, _spot.x, _torso.y, _spot.z)) {
+        this.carry.setDown(_spot.x, floor, _spot.z);
+        return;
+      }
+    }
+    this.carry.drop();
   }
 
   /** The cup leaves his hand, if one is in it. */
@@ -189,6 +214,10 @@ export class OnFootInteract {
 
   /** The interact control goes down: the action under way ends, else the nearest thing is acted on. */
   press(): void {
+    if (this.carry.index >= 0) {
+      this.putDown();
+      return;
+    }
     if (this.doing === "free") this.look();
     else if (this.doing !== "talk") {
       this.leave();
@@ -198,12 +227,23 @@ export class OnFootInteract {
     else if (this.kind === "person") this.speak();
     else if (this.kind === "animal") this.goPet();
     else if (this.kind === "counter") this.goBuy();
+    else if (this.kind === "prop") this.lift();
     else this.dropCup();
+  }
+
+  /** The bin or news box he faces comes up into both his hands. */
+  private lift(): void {
+    this.arms.putAway();
+    this.dropCup();
+    this.finish();
+    this.sinceLook = Infinity;
+    this.carry.take(this.index);
   }
 
   /** What the control does now, for the prompt and the touch button; `onPad`: the pad's button does it too. */
   act(onPad: boolean): FootHud["act"] {
     if (this.doing === "seated") return { verb: "Stand", text: "Stand up", onPad };
+    if (this.carry.index >= 0) return { verb: PUT_DOWN.verb, text: PUT_DOWN.text, onPad };
     const words = this.words ?? (this.coffee.held ? DROP : null);
     return (this.doing === "free" || this.doing === "talk") && words !== null ? { verb: words.verb, text: words.text, onPad } : null;
   }
@@ -212,7 +252,13 @@ export class OnFootInteract {
   hold(dt: number): boolean {
     this.talk.frame(dt);
     this.coffee.frame(dt);
-    if (this.host.ragdolls.walker.state !== "stand" || this.arms.weapon !== "fists") this.dropCup();
+    const upright = this.host.ragdolls.walker.state === "stand";
+    if (!upright || this.arms.weapon !== "fists") this.dropCup();
+    if (this.carry.index >= 0) {
+      if (!upright) this.carry.drop();
+      else if (this.arms.weapon !== "fists") this.putDown();
+      return false;
+    }
     if (this.doing === "free") {
       this.sinceLook += dt;
       if (this.sinceLook >= 1 / FIND_HZ) this.look();
@@ -232,6 +278,10 @@ export class OnFootInteract {
   release(): void {
     this.finish();
     this.talk.hush();
+    if (this.carry.index >= 0) {
+      this.putDown();
+      this.carry.land();
+    }
     if (this.host.people().city === null) this.coffee.drop();
   }
 
@@ -356,10 +406,6 @@ export class OnFootInteract {
   private goBuy(): void {
     const { coffee } = this;
     if (coffee.service !== "open") return;
-    if (coffee.held) {
-      this.clerkSays(HAS_ONE);
-      return;
-    }
     this.arms.putAway();
     this.goTo(coffee.x, coffee.z, coffee.yaw);
   }
@@ -533,11 +579,12 @@ export class OnFootInteract {
     this.bestIndex = -1;
     this.bestScore = Infinity;
     if (ragdolls.walker.state === "stand" && ragdolls.walkerTorso(_torso)) {
-      const gap = this.coffee.look(this.host.people(), _torso, ragdolls.walker.facing);
+      const gap = this.coffee.held ? Infinity : this.coffee.look(this.host.people(), _torso, ragdolls.walker.facing);
       // Its whole length is before him, so the clerk behind it, whom he may face more squarely than its middle, does not take the prompt.
       if (gap < Infinity) this.offer("counter", this.coffee.shop, gap, COUNTER_REACH, 0);
       this.lookAtSeats();
       this.lookAtPeople();
+      if (!this.host.guest()) this.lookAtProps();
     }
     this.settle();
   }
@@ -554,6 +601,7 @@ export class OnFootInteract {
   private wordsOf(kind: TargetKind): { verb: string; text: string } | null {
     if (kind === "seat") return { verb: "Sit", text: "Sit" };
     if (kind === "counter") return COUNTER_WORDS[this.coffee.service];
+    if (kind === "prop") return { verb: "Pick up", text: this.carry.textOf(this.index) };
     if (kind === "animal") return { verb: "Pet", text: this.speciesOf(this.index) === SPECIES.dog ? "Pet the dog" : "Pet the cat" };
     const { city } = this.host.people();
     return kind === "person" && city !== null ? { verb: "Talk", text: `Talk to ${residentFirstName(city.state, this.index)}` } : null;
@@ -599,6 +647,23 @@ export class OnFootInteract {
       const off = this.offFacing(dx, dz);
       if (animal) this.offer("animal", civilian, gap, ANIMAL_REACH, off);
       else this.offer("person", civilian, gap, PERSON_REACH, off);
+    }
+  }
+
+  private lookAtProps(): void {
+    const loads = this.carry.liftable();
+    const feet = this.feetY();
+    for (let at = 0; at < loads.length; at++) {
+      const index = loads[at]!;
+      if (!this.carry.spot(index, _prop)) continue;
+      const dx = _prop.x - _torso.x;
+      const dz = _prop.z - _torso.z;
+      const gap = hypot2(dx, dz);
+      if (gap > PROP_REACH + KEEP_M || Math.abs(_prop.y - feet) > PROP_FLOOR) continue;
+      const off = this.offFacing(dx, dz);
+      const kept = this.kind === "prop" && this.index === index;
+      if (detCos(off) < (kept ? KEPT_PROP_ARC : PROP_ARC) || this.host.people().wallBetween(_torso.x, _torso.y, _torso.z, _prop.x, _torso.y, _prop.z)) continue;
+      this.offer("prop", index, gap, PROP_REACH, off);
     }
   }
 

@@ -104,6 +104,7 @@ const _n = new THREE.Vector3();
 const _v = { x: 0, y: 0, z: 0 };
 const _rot = { x: 0, y: 0, z: 0, w: 1 };
 const Y = new THREE.Vector3(0, 1, 0);
+const _held = new THREE.Vector3();
 /** The knockable props whose own shape is an upright cylinder about their middle: a tyre stack, and a wheel lying on its face. */
 const ROUND: ReadonlySet<string> = new Set([PREFAB.tyreStack, PREFAB.monsterWheel, PREFAB.carWheel]);
 
@@ -276,6 +277,9 @@ export class PropBodies {
   private patchZ = new Float64Array(0);
   private refs = new Uint16Array(0);
   private patchOf = new Int16Array(0);
+  /** The prop in somebody's hands (`hold`, -1: none), and its pose (as `cur`) when they closed on it. */
+  private inHand = -1;
+  private readonly liftedFrom = new Float32Array(7);
   /** Which standing bodies are in the world (`PropReach`). */
   private readonly gated = new PropReach();
   private gatingOn = false;
@@ -355,6 +359,7 @@ export class PropBodies {
 
   /** Every prop back standing on its spot (a new run). */
   clear(): void {
+    this.inHand = -1;
     for (let k = 0; k < this.count; k++) this.stand(this.out[k]!);
     this.count = 0;
     this.state.fill(STAND);
@@ -412,6 +417,54 @@ export class PropBodies {
     this.met[i] = 0;
     this.knock(i, -1, vx, vy, vz);
     return true;
+  }
+
+  /**
+   * Knockable prop `i` is in somebody's hands, meeting nothing: upright with its middle at `at`, turned `yaw`, `share` (0 to 1) of the way there from where it was taken.
+   * Called and drawn each frame, after the dummies are posed. False while its bodies are not built.
+   */
+  hold(i: number, at: THREE.Vector3, yaw: number, share: number): boolean {
+    if (!this.built || this.knockable[i] !== 1) return false;
+    const o = i * 7;
+    if (this.inHand !== i) {
+      if (this.state[i] !== OUT) this.knock(i, -1, 0, 0, 0);
+      readPose(this.bodies[i]!, this.liftedFrom, 0);
+      this.inHand = i;
+      this.bodies[i]!.setBodyType(this.R!.RigidBodyType.KinematicPositionBased, false);
+      this.regroup(i, -1);
+    }
+    const from = this.liftedFrom;
+    _held.set(from[0]!, from[1]!, from[2]!).lerp(at, share);
+    _q.set(from[3]!, from[4]!, from[5]!, from[6]!).slerp(_f.setFromAxisAngle(Y, yaw), share);
+    this.cur[o] = _held.x;
+    this.cur[o + 1] = _held.y;
+    this.cur[o + 2] = _held.z;
+    this.cur[o + 3] = _q.x;
+    this.cur[o + 4] = _q.y;
+    this.cur[o + 5] = _q.z;
+    this.cur[o + 6] = _q.w;
+    // Both poses are this one: it has no speed of its own, so it strikes nobody and falls asleep where the hands move it.
+    for (let k = o; k < o + 7; k++) this.prev[k] = this.cur[k]!;
+    const body = this.bodies[i]!;
+    body.setTranslation(_held, false);
+    body.setRotation(_q, false);
+    this.drawn[i] = 0;
+    this.draw?.place(i, _b.copy(Y).applyQuaternion(_q).multiplyScalar(-this.half[i]!).add(_held), _q);
+    return true;
+  }
+
+  /** The hands let go of prop `i` at (vx, vy, vz) m/s; it strikes the dummy in pool slot `slot`, whose they were, only once it has been clear of him (`strikeDolls`). */
+  letGo(i: number, slot: number, vx: number, vy: number, vz: number): void {
+    if (this.inHand !== i) return;
+    this.inHand = -1;
+    this.bodies[i]!.setBodyType(this.R!.RigidBodyType.Dynamic, true);
+    this.knock(i, -1, vx, vy, vz);
+    this.met[i] = 1 << slot;
+  }
+
+  /** Half the height (m) of prop `i` as it stands. */
+  halfHeight(i: number): number {
+    return this.half[i]!;
   }
 
   /**
@@ -782,6 +835,7 @@ export class PropBodies {
   }
 
   private unbuild(): void {
+    this.inHand = -1;
     this.freePatches();
     if (!this.built) return;
     for (let i = 0; i < this.bodies.length; i++) {
@@ -912,7 +966,7 @@ export class PropBodies {
   }
 
   private regroup(i: number, car: number): void {
-    const g = this.groups(car);
+    const g = i === this.inHand ? NONE : this.groups(car);
     for (const c of this.own[i]!) c.setCollisionGroups(g);
   }
 

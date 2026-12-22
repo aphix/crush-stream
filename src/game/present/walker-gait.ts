@@ -7,7 +7,7 @@ import { leanedQuaternion, smoothstep } from "./walker-math.ts";
 import { ankleFromPivot, FOOT_LENGTH, type FootRoll, HEEL, HOVER, soleBelowAnkle, stancePitch, swingPitch, TOE } from "./walker-rocker.ts";
 
 /** Index of each joint target the gait fills (rad): thigh swing (negative is forward), thigh roll (positive swings the foot toward +x), knee bend, arm swing, elbow bend, neck turn and nod, ankle (positive: toes down). */
-export const GAIT = { HIP_L: 0, HIP_R: 1, ROLL_L: 2, ROLL_R: 3, KNEE_L: 4, KNEE_R: 5, ARM_L: 6, ARM_R: 7, ELBOW_L: 8, ELBOW_R: 9, NECK_TURN: 10, NECK_NOD: 11, ANKLE_L: 12, ANKLE_R: 13, COUNT: 14 } as const;
+export const GAIT = { HIP_L: 0, HIP_R: 1, ROLL_L: 2, ROLL_R: 3, KNEE_L: 4, KNEE_R: 5, ARM_L: 6, ARM_R: 7, ELBOW_L: 8, ELBOW_R: 9, NECK_TURN: 10, NECK_NOD: 11, ANKLE_L: 12, ANKLE_R: 13, ARM_TURN_R: 14, ARM_ROLL_L: 15, ARM_ROLL_R: 16, COUNT: 17 } as const;
 
 /** The gait's numbers at standing, a walk, a run and a sprint, between which it blends linearly (natural-gait research: cadence 100-130 steps/min walking, 150-210 running; stance 60 % walking, 35-50 % running; knee 20° in walking stance, 40°+ running). */
 const SPEED_STOPS = [0, WALK_SPEED, RUN_SPEED, SPRINT_SPEED] as const;
