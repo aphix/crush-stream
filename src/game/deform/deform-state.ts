@@ -14,7 +14,7 @@ import { FACE_TOP } from "./load-crush.ts";
 import { RES_SLOTS, SKIN_COUNT_BITS, WINDSCREEN, SKIN_COUNT_MASK, SKIN_K, SKIN_LEVER_STEPS, type Beam, type MassNode, type PointSkin } from "./deform-rig.ts";
 import { CageStrain, maxCompression, sensorsByPart } from "./cage-measure.ts";
 import { detSin, detCos } from "../kernel/physics-core.js";
-import { CORNER_BLEND, CORNER_CENTRED, FAR_SIDE_DOT, MIN_IMPACT_ZONE, MIN_MASS_SUM, MIN_WEIGHT_SUM } from "./constants.ts";
+import { CORNER_BLEND, CORNER_CENTRED, FAR_SIDE_DOT, MIN_IMPACT_ZONE, MIN_WEIGHT_SUM } from "./constants.ts";
 
 /** Roof crush (m) from which the roof racks the windscreen's header: a roof landing (0.3 m and more) bends the frame the pane sits in, a nose hit's lag of the roof mass (0 baked crush) does not. */
 const ROOF_RACKS_SCREEN = 0.1;
@@ -25,21 +25,15 @@ const STROKE_SHORTFALL = 0.06;
 const POWER_HOLD = 0.1;
 /**
  * How long (s) after its last contact a hit can still pack the engine block: the springback of the crumple (a derby kill
- * measured up to 0.3 s after its last contact). Past it the block's drift in the frame is the frame's: a wreck whose frame
- * lies on the ground's plane (`measurePose`) turns about the ground while its masses stay, and across a crest the cabin 0.55 m up
- * read 0.1 m "back" and killed the engine of a car hit softly 30 s before.
+ * measured up to 0.3 s after its last contact). Past it the block's drift in the frame is the frame's, not the hit's.
  */
 const PACK_QUIET = 0.35;
-/** Quiet time (s) past which a wreck is planted: its frame moves from the cell onto its hubs (`measurePose`) and its hubs stop being clamped (`clampLocal`). */
+/** Quiet time (s) past which a wreck is planted: its hubs stop being clamped (`clampLocal`). */
 export const PLANT_QUIET = 0.2;
 /** How far (m) a body mass may stand off where the skin last baked it before the skin bakes again outside a crash window: a wreck its driver held on a wall crept 55 mm further into it with nothing baked, and the next bake (a thaw, a wake, a contact) drew the whole creep in one frame. */
 const SKIN_DRIFT = 0.002;
 
-const _a = new THREE.Vector3();
-const _b = new THREE.Vector3();
-const _c = new THREE.Vector3();
 const _panelCo = new Float64Array(24);
-const _mat = new THREE.Matrix4();
 
 /**
  * The trilinear cage map as a polynomial in (u, v, w): 8 coefficients per axis at `out[o + axis * 8]`
@@ -513,36 +507,6 @@ export abstract class DeformState extends DeformHit {
     this.particleHelper?.update();
   }
 
-  private anyMassMoving(): boolean {
-    // World COM velocity is rigid slide, not crumple. Overlapping clusters
-    // used to keep solving while the wreck translated, which walks the COM.
-    let mx = 0,
-      my = 0,
-      mz = 0,
-      msum = 0;
-    for (let i = 0, n = this.masses.length; i < n; i++) {
-      const m = this.masses[i]!;
-      if (!m.dynamic) continue;
-      mx += m.vel.x * m.mass;
-      my += m.vel.y * m.mass;
-      mz += m.vel.z * m.mass;
-      msum += m.mass;
-    }
-    if (msum < MIN_MASS_SUM) return false;
-    mx /= msum;
-    my /= msum;
-    mz /= msum;
-    for (let i = 0, n = this.masses.length; i < n; i++) {
-      const m = this.masses[i]!;
-      if (!m.dynamic || m.hub) continue;
-      const dx = m.vel.x - mx;
-      const dy = m.vel.y - my;
-      const dz = m.vel.z - mz;
-      if (dx * dx + dy * dy + dz * dz > 0.09) return true;
-    }
-    return false;
-  }
-
   /** Skins vertices `[from, to)` of `geometry` (default all) to the cage `name`; the rest are left as they are. `normals` false leaves the normals to the caller. */
   skinPanel(geometry: THREE.BufferGeometry, rest: Float32Array, name: BodyPartName, origin: THREE.Vector3, from = 0, to?: number, normals = true): void {
     const cage = this.cageByPart.get(name);
@@ -718,24 +682,6 @@ export abstract class DeformState extends DeformHit {
 
   sensorCompression(index: number): number {
     return this.sensors[index]?.compression ?? 0;
-  }
-
-  cageFrame(name: BodyPartName): { center: THREE.Vector3; quat: THREE.Quaternion; restCenter: THREE.Vector3 } | null {
-    const cage = this.cageByPart.get(name);
-    if (!cage) return null;
-    const center = new THREE.Vector3();
-    const restCenter = cage.center.clone();
-    for (const c of cage.corners) center.add(c);
-    center.multiplyScalar(0.125);
-    _a.copy(cage.corners[1]!).sub(cage.corners[0]!).normalize();
-    _b.copy(cage.corners[2]!).sub(cage.corners[0]!);
-    _c.copy(_a).cross(_b);
-    if (_c.lengthSq() < 1e-8) _c.copy(cage.corners[4]!).sub(cage.corners[0]!);
-    _c.normalize();
-    _b.copy(_c).cross(_a).normalize();
-    _mat.makeBasis(_a, _b, _c);
-    const quat = new THREE.Quaternion().setFromRotationMatrix(_mat);
-    return { center, quat, restCenter };
   }
 
   /** Write the current cage pose into the mesh if a skin is owed (or `force`). Returns true if it skinned. */

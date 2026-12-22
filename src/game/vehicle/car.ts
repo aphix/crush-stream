@@ -63,7 +63,7 @@ for (let i = 0; i < 4; i++) {
 }
 
 export class DeformableCar extends CarParts {
-  /** Derived each slice from the contacts: no wheel within its springs' reach of a surface and no hull point in one (flight); a body on its masses is in the air while they are (`aloft`). Drive and grip follow the wheels (`wheelsDown`), not this. */
+  /** Derived each slice from the contacts: no wheel within its springs' reach of a surface and no hull point in one (flight). Drive and grip follow the wheels (`wheelsDown`), not this. */
   airborne = false;
   /** A parked car's tyres grip the ground both ways (their wheels do not turn): set where a scene stands a car, cleared by any drive input. */
   parked = false;
@@ -466,8 +466,7 @@ export class DeformableCar extends CarParts {
     this.angular.set(0, this.angular.y, 0);
     this.speed = hypot2(this.velocity.x, this.velocity.z);
     this.deform.armMasses(this.group, this.velocity, this.angular);
-    // Landing, not aloft: marked aloft its masses handed it straight back to `stepFree` before they took the slice,
-    // and a stunt-course wreck hovered on its tyres (vy −5 m/s, its height still) for seconds.
+    // `stepStructure` retakes the part of the slice the flight already moved it.
     this.deform.unstep(this.flewDt);
   }
 

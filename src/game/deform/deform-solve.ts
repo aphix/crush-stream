@@ -842,24 +842,23 @@ export abstract class DeformSolve extends DeformFreeze {
     }
 
     this.stepSuspension(dt);
-    // A car with its drivetrain running turns by applyDrive's tyres, not the wreck's; one with no drivetrain turns on its own spin.
-    const rigid = this.drivetrainAlive;
-    if (!rigid) this.yawMomentum(3, false);
     this.sampleGround();
-    this.floorsFresh = true;
-    if (!rigid) this.yawMomentum(3, true);
     // The block's spacing is internal too: its position correction over a turning pair moved 680 of a flying wreck's 730 kg·m²/s.
     this.yawMomentum(2, false);
     this.holdEngineBlock();
     this.yawMomentum(2, true);
-    if (!live && !this.bidirectional) this.rideBody(rigid);
-    if (this.bidirectional && this.deepCrush) {
-      if (this.mode === "shape") this.foldCabin(dt);
-      else this.nudgeLatticeRails(dt);
-    }
+    // A car with its drivetrain running turns by applyDrive's tyres, not the wreck's; one with no drivetrain turns on its own spin.
+    if (!live && !this.bidirectional) this.rideBody(this.drivetrainAlive);
+    if (this.foldsCabin()) this.foldCabin(dt);
+    else if (this.bidirectional && this.deepCrush) this.nudgeLatticeRails(dt);
   }
 
-  /** A course's ground (hills, bridge decks; 0 on the flat pad) under every dynamic mass on its own layer, into `floorPost`.
+  /** Whether this slice folds the cell and the roof down over their floors (`foldCabin`). */
+  private foldsCabin(): boolean {
+    return this.mode === "shape" && this.bidirectional && this.deepCrush;
+  }
+
+  /** A course's ground (hills, bridge decks; 0 on the flat pad) under each attached hub (`standsOnHubs`), and under the cell and the roof in a slice that folds them, on its own layer, into `floorPost`; no other mass's floor is read.
    *  An attached hub's is what its tyre rests on, the highest ground within its radius: the read
    *  under it and one `treadFore` fore and aft along its heading, each lowered by the tyre's arc there. The centre alone
    *  read a wedge's gap floor 1.2 m down under a hub 2 cm short of its high end, holding the frame 0.25 m under its cell
@@ -875,15 +874,17 @@ export abstract class DeformSolve extends DeformFreeze {
     const treadDrop = r - Math.sqrt(r * r - treadFore * treadFore);
     const fx = detSin(this.prevYaw) * treadFore;
     const fz = detCos(this.prevYaw) * treadFore;
+    const folds = this.foldsCabin();
     for (let i = 0; i < this.masses.length; i++) {
       const m = this.masses[i]!;
-      if (!m.dynamic) continue;
+      const hub = m.hub && !m.popped;
+      if (!m.dynamic || !(hub || (folds && (m.name === "cell" || m.name === "roof")))) continue;
       const w = m.world;
       _pq[PQ_X] = w.x;
       _pq[PQ_Z] = w.z;
       _pq[PQ_Y] = w.y;
       let h = heightIn(ground, _pq);
-      if (m.hub && !m.popped && staticTop(ground, w.x - treadFore, w.x + treadFore, w.z - treadFore, w.z + treadFore) - treadDrop > h) {
+      if (hub && staticTop(ground, w.x - treadFore, w.x + treadFore, w.z - treadFore, w.z + treadFore) - treadDrop > h) {
         _pq[PQ_X] = w.x - fx;
         _pq[PQ_Z] = w.z - fz;
         const aft = heightIn(ground, _pq) - treadDrop;

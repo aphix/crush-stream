@@ -292,7 +292,7 @@ What exists after Stage 1, what it replaced and what it leaves. Sections 10.1-10
 
 - The race walls' and props' footprint contact (`WALL_PROBES`, `prop-contact.ts`), `wallBounce` and the SAT crush hulls; the slab's plan SAT and its `overSlab` height rule (and `FLIGHT_CLEAR`, the origin test for a body with no wheel contact).
 - `Suspension.bottomOut` (the underside's points through `heightAt`: Stage 2's hull contact); `car-parts.ts`' attached door lift and scrapes still read `heightAt` under the car's own pose.
-- The wrecks' own "in the air", still the second answer section 10.3 names for Stage 1: `aloft` and `LIFT_OFF` in `deform-contact.ts` `followGroup`, the hubs' floor `HUB_FLOOR` 0.28 against the tyre's radius 0.32 (`deform-solve.ts` `groundMasses`, `deform-state.ts`, `tyre-yaw.ts`) and the plane under the hubs (`measurePose`). They are computed from the masses, not from `wheelsAt`/`pressing`, and calibrated against the crash sweep and the wreck-slope runs, so they are left as they were; computing `aloft` from the same wheel contacts (and deleting `LIFT_OFF`) is the open part of Stage 1's list.
+- The wrecks' own "in the air", the second answer section 10.3 names for Stage 1, went with the wreck split (Stage 4 item 6): a wreck's pose and flight are its rigid body's, and the masses' `aloft`, `LIFT_OFF`, `HUB_FLOOR` and measured pose are gone. The ground under a wreck's hubs (`floorPost`) is read only to tell whether it stands on them (`standsOnHubs`) and where a deep crush folds the cabin to (`foldCabin`).
 - The stack's drawn-against-physics mismatch (10.6): the plate under a crushed roof is not the drawn hood and trunk (Stage 3).
 
 ### 11.6 Measured on the finished lane (`lane/uc1-wheels-wip`, merged with main 1d32ff09, REPLAY 49 / NET 19)

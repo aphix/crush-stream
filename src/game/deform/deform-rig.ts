@@ -22,8 +22,8 @@ import { PushBudget } from "./push-budget.ts";
 import { strongest } from "./skin-weights.ts";
 import { hypot3, hypot2, PART_FAMILY } from "../kernel/physics-core.js";
 
-/** Numbers a `simState` block spends on the rig’s scalar fields (`simScalarsOut`: 63 fields, one double each: nine are the epicenter freeze: `frozen`, `frozenReady`, `sinceThaw`, the cached centre and inertia; then the solids' hold of the slice, `solidHold`; the last five the hit's take-over, `armedAt` to `armedWear`). */
-export const SIM_SCALAR_NUMBERS = 63;
+/** Numbers a `simState` block spends on the rig’s scalar fields (`simScalarsOut`: 56 fields, one double each: nine are the epicenter freeze: `frozen`, `frozenReady`, `sinceThaw`, the cached centre and inertia; then the solids' hold of the slice, `solidHold`; the last five the hit's take-over, `armedAt` to `armedWear`). */
+export const SIM_SCALAR_NUMBERS = 56;
 
 export type DeformMode = "shape" | "lattice";
 
@@ -36,7 +36,7 @@ export type DeformMode = "shape" | "lattice";
  *  same threshold stays driveable from the rear well past 80 km/h. */
 export const ENGINE_KILL_TRAVEL = 0.15;
 /** A corner crushed to within this of its hub (m) takes the wheel on any real hit, however wide and from whichever end: the
- *  bumper has overrun the tyre (`clampMass`, `hubReach`). A face too slow for a hit (the press's plates) takes it by its shove (`shoveHub`). */
+ *  bumper has overrun the tyre (`clampMass`). A face too slow for a hit (the press's plates) takes it by its shove (`shoveHub`). */
 export const HUB_OVERRUN = 0.12;
 /** Sim time (s) a driven wreck's steer turn stays in its reported spin after `applyDrive` set it (`keptSpin`). */
 const DRIVE_TURN_HOLD = 1 / 30;
@@ -350,20 +350,14 @@ export abstract class DeformRig {
   protected hitSpeed = -0;
   /** Σ EBS² per struck end (`struckEnd`: front, rear, left, right). */
   protected readonly endEbs2 = new Float64Array(4);
-  /** Ground under each dynamic mass after its move (`sampleGround`). */
+  /** Ground under each attached hub, and under the cell and the roof while a deep crush folds them (`sampleGround`); any other mass's entry is stale. */
   protected readonly floorPost = new Float64Array(MASS_SPECS.length);
   protected readonly massCornerW = new Float64Array(MASS_SPECS.length);
   protected massCornerX = NaN;
-  /** Per mass index, x/z (car frame) of where a hub stood at the last `followGroup`: a planted hub's world, not its pin in `local` (`settleHubStand`); `measurePose` plants the frame on it. */
+  /** Per mass index, x/z (car frame) of where a hub stood at the last `followGroup`: a planted hub's world, not its pin in `local` (`settleHubStand`); `hubStandOff` reads it. */
   protected readonly hubStand = new Float64Array(MASS_SPECS.length * 2);
-  /** `floorPost` sampled since the masses last armed (`measurePose` reads the hubs' floors from it). */
-  protected floorsFresh = false;
-  /** `measurePose` output (pitch, yaw, roll, anchor world x/y/z and body x/z, floor, lowest hub, 1 when every hub is
-   *  on its ground, the ground that holds the body up, then the pitch and roll (rad) of the plane under its hubs, at any
-   *  lean (the frame lies on it once levelled; `stepSuspension` tilts its rest offsets by it); 1 when planted on level ground). */
-  protected readonly pose = new Float64Array(15);
-  /** `yawMomentum`'s held angular momentum: [0] clampLocal's, [1] separateAlong's, [2] stepShapeMatch's, [3] the slide drag's (`stepMassSlice`, `dragGround`). */
-  protected readonly spinHeld = new Float64Array(4);
+  /** `yawMomentum`'s held angular momentum: [0] clampLocal's, [1] separateAlong's, [2] stepShapeMatch's and the engine block's (`stepMassSlice`). */
+  protected readonly spinHeld = new Float64Array(3);
   protected readonly strokeOut = new Float64Array(1);
   /** The current hit's block travel is its EBS energy's outright (`updateDrivetrain`): a re-armed hit's, or a tyre's side hit's (it lands on the running gear, under the nose's crush). */
   protected energyTravel = false;
@@ -397,12 +391,6 @@ export abstract class DeformRig {
   /** The windscreen cage's twin the glass reads (`glassDistortion`): its corners hang on the cabin without the roof mass; the contact cage's (`cageByPart`) keep the windscreen's own rule. */
   protected readonly glassFrame: Cage;
   protected _totalMass = 1;
-
-  /** Crush (m) a hit's stroke must reach to overrun `hub`'s wheel and tear it off (`HUB_OVERRUN` short of the hub): the corner's rest distance to the hub. */
-  hubReach(hub: MassNode): number {
-    const corner = hub.rest.z > 0 ? (hub.rest.x < 0 ? this.at.bumperFL : this.at.bumperFR) : hub.rest.x < 0 ? this.at.bumperRL : this.at.bumperRR;
-    return Math.abs(corner.rest.z - hub.rest.z) - HUB_OVERRUN;
-  }
 
   /** A driven wreck's body and masses turned at `rate` rad/s this step (`applyDrive`): a position correction, so no spin of the body's shows it (`keptSpin`). */
   driveTurn(rate: number): void {
@@ -463,15 +451,6 @@ export abstract class DeformRig {
     return out;
   }
 
-  /** Share (0–1) of the read pitch/roll the frame takes, and the sim time it was last eased at (followGroup). */
-  protected lean = 1;
-  protected leanAt = -Infinity;
-  /** The body's middle is above its ground band (followGroup): no wheel holds it, its masses fly. */
-  aloft = false;
-  /** The frame's height at sim time `frameAt` (followGroup's last timed call) and its measured climb (m/s). */
-  protected frameY = 0;
-  protected frameAt = 0;
-  protected frameVy = 0;
   /** The slice's position corrections (pair pushes, mass-sphere shifts, wall translations): one net budget. */
   protected readonly push = new PushBudget();
   /** `elapsed` at the start of the world slice being stepped (`beginSlice`), the `push` window of everything in it; negative
@@ -718,14 +697,7 @@ export abstract class DeformRig {
     this.wrinkleAmp = -0;
     this.cornerLow = Infinity;
     this.prevYaw = 0;
-    this.lean = 1;
-    this.leanAt = -Infinity;
     this.keptTurn.fill(0);
-    this.aloft = false;
-    this.floorsFresh = false;
-    this.frameY = 0;
-    this.frameAt = 0;
-    this.frameVy = 0;
     this.push.reset();
     this.solidHold.fill(0);
     this.sliceAt = -1.5;
@@ -751,7 +723,7 @@ export abstract class DeformRig {
     this.imprint[2] = 0;
     this.loadDirty.fill(0);
     for (let i = 0; i < this.masses.length; i++) this.skinRest[i]!.copy(this.masses[i]!.rest);
-    for (const b of [this.endEbs2, this.cageCo, this.floorPost, this.hubStand, this.pose, this.spinHeld, this.strokeOut, this.massCornerW]) b.fill(0);
+    for (const b of [this.endEbs2, this.cageCo, this.floorPost, this.hubStand, this.spinHeld, this.strokeOut, this.massCornerW]) b.fill(0);
     for (const b of [this.goalX, this.goalY, this.goalZ, this.goalW, this.startX, this.startY, this.startZ, this.turnX, this.turnZ, this.impulseW, this.cloudTurn]) b.fill(0);
     for (const b of [this.massPos, this.clusterXf, this.netImpact]) b.fill(0);
     this.netImpact[9] = IMPRINT_NONE;
@@ -759,7 +731,7 @@ export abstract class DeformRig {
   }
 
   /**
-   * After `clampLocal`: where each hub stands in the frame, for the planted anchor (`measurePose`). A planted hub's `local`
+   * After `clampLocal`: where each hub stands in the frame (`hubStandOff`). A planted hub's `local`
    * is its pin (`rest` + shove), so `hubStand` keeps the point `followGroup` read it at (0.1–0.5 m off the pin).
    */
   protected settleHubStand(pinned: boolean): void {
@@ -1048,49 +1020,42 @@ export abstract class DeformRig {
     buf[o + 17] = this.crushing ? 1 : 0;
     buf[o + 18] = this.impulse;
     buf[o + 19] = this.hitSpeed;
-    buf[o + 20] = this.floorsFresh ? 1 : 0;
-    buf[o + 21] = this.energyTravel ? 1 : 0;
-    buf[o + 22] = this.lastPower;
-    buf[o + 23] = this.hitAt;
-    buf[o + 24] = this.wrinkleAmp;
-    buf[o + 25] = this.cornerLow;
-    buf[o + 26] = this._totalMass;
-    buf[o + 27] = this.prevYaw;
-    buf[o + 28] = this.lean;
-    buf[o + 29] = this.leanAt;
-    buf[o + 30] = this.aloft ? 1 : 0;
-    buf[o + 31] = this.frameY;
-    buf[o + 32] = this.frameAt;
-    buf[o + 33] = this.frameVy;
-    buf[o + 34] = this.push.x;
-    buf[o + 35] = this.push.at;
-    buf[o + 36] = this.overlapFrame ? 1 : 0;
-    buf[o + 37] = this.contactAt;
-    buf[o + 38] = this.shapeRan ? 1 : 0;
-    buf[o + 39] = this.shapeWasLive ? 1 : 0;
-    buf[o + 40] = this.bodyCos;
-    buf[o + 41] = this.bodySin;
-    buf[o + 42] = this.squash;
-    buf[o + 43] = this.buckle;
-    buf[o + 44] = this.netPopped;
-    buf[o + 45] = this.netFlags;
-    buf[o + 46] = this.push.z;
-    buf[o + 47] = this.frozen ? 1 : 0;
-    buf[o + 48] = this.frozenReady ? 1 : 0;
-    buf[o + 49] = this.sinceThaw;
-    buf[o + 50] = this.frozenCentre.x;
-    buf[o + 51] = this.frozenCentre.y;
-    buf[o + 52] = this.frozenCentre.z;
-    buf[o + 53] = this.frozenInvI.x;
-    buf[o + 54] = this.frozenInvI.y;
-    buf[o + 55] = this.frozenInvI.z;
-    buf[o + 56] = this.solidHold[0]!;
-    buf[o + 57] = this.solidHold[1]!;
-    buf[o + 58] = this.armedAt;
-    buf[o + 59] = this.armedEbs;
-    buf[o + 60] = this.armedEnd;
-    buf[o + 61] = this.armedEnd2;
-    buf[o + 62] = this.armedWear;
+    buf[o + 20] = this.energyTravel ? 1 : 0;
+    buf[o + 21] = this.lastPower;
+    buf[o + 22] = this.hitAt;
+    buf[o + 23] = this.wrinkleAmp;
+    buf[o + 24] = this.cornerLow;
+    buf[o + 25] = this._totalMass;
+    buf[o + 26] = this.prevYaw;
+    buf[o + 27] = this.push.x;
+    buf[o + 28] = this.push.at;
+    buf[o + 29] = this.overlapFrame ? 1 : 0;
+    buf[o + 30] = this.contactAt;
+    buf[o + 31] = this.shapeRan ? 1 : 0;
+    buf[o + 32] = this.shapeWasLive ? 1 : 0;
+    buf[o + 33] = this.bodyCos;
+    buf[o + 34] = this.bodySin;
+    buf[o + 35] = this.squash;
+    buf[o + 36] = this.buckle;
+    buf[o + 37] = this.netPopped;
+    buf[o + 38] = this.netFlags;
+    buf[o + 39] = this.push.z;
+    buf[o + 40] = this.frozen ? 1 : 0;
+    buf[o + 41] = this.frozenReady ? 1 : 0;
+    buf[o + 42] = this.sinceThaw;
+    buf[o + 43] = this.frozenCentre.x;
+    buf[o + 44] = this.frozenCentre.y;
+    buf[o + 45] = this.frozenCentre.z;
+    buf[o + 46] = this.frozenInvI.x;
+    buf[o + 47] = this.frozenInvI.y;
+    buf[o + 48] = this.frozenInvI.z;
+    buf[o + 49] = this.solidHold[0]!;
+    buf[o + 50] = this.solidHold[1]!;
+    buf[o + 51] = this.armedAt;
+    buf[o + 52] = this.armedEbs;
+    buf[o + 53] = this.armedEnd;
+    buf[o + 54] = this.armedEnd2;
+    buf[o + 55] = this.armedWear;
     return o + SIM_SCALAR_NUMBERS;
   }
 
@@ -1115,45 +1080,38 @@ export abstract class DeformRig {
     this.crushing = buf[o + 17]! !== 0;
     this.impulse = buf[o + 18]!;
     this.hitSpeed = buf[o + 19]!;
-    this.floorsFresh = buf[o + 20]! !== 0;
-    this.energyTravel = buf[o + 21]! !== 0;
-    this.lastPower = buf[o + 22]!;
-    this.hitAt = buf[o + 23]!;
-    this.wrinkleAmp = buf[o + 24]!;
-    this.cornerLow = buf[o + 25]!;
-    this._totalMass = buf[o + 26]!;
-    this.prevYaw = buf[o + 27]!;
-    this.lean = buf[o + 28]!;
-    this.leanAt = buf[o + 29]!;
-    this.aloft = buf[o + 30]! !== 0;
-    this.frameY = buf[o + 31]!;
-    this.frameAt = buf[o + 32]!;
-    this.frameVy = buf[o + 33]!;
-    this.push.x = buf[o + 34]!;
-    this.push.at = buf[o + 35]!;
-    this.overlapFrame = buf[o + 36]! !== 0;
-    this.contactAt = buf[o + 37]!;
-    this.shapeRan = buf[o + 38]! !== 0;
-    this.shapeWasLive = buf[o + 39]! !== 0;
-    this.bodyCos = buf[o + 40]!;
-    this.bodySin = buf[o + 41]!;
-    this.squash = buf[o + 42]!;
-    this.buckle = buf[o + 43]!;
-    this.netPopped = buf[o + 44]!;
-    this.netFlags = buf[o + 45]!;
-    this.push.z = buf[o + 46]!;
-    this.frozen = buf[o + 47]! !== 0;
-    this.frozenReady = buf[o + 48]! !== 0;
-    this.sinceThaw = buf[o + 49]!;
-    this.frozenCentre.set(buf[o + 50]!, buf[o + 51]!, buf[o + 52]!);
-    this.frozenInvI.set(buf[o + 53]!, buf[o + 54]!, buf[o + 55]!);
-    this.solidHold[0] = buf[o + 56]!;
-    this.solidHold[1] = buf[o + 57]!;
-    this.armedAt = buf[o + 58]!;
-    this.armedEbs = buf[o + 59]!;
-    this.armedEnd = buf[o + 60]!;
-    this.armedEnd2 = buf[o + 61]!;
-    this.armedWear = buf[o + 62]!;
+    this.energyTravel = buf[o + 20]! !== 0;
+    this.lastPower = buf[o + 21]!;
+    this.hitAt = buf[o + 22]!;
+    this.wrinkleAmp = buf[o + 23]!;
+    this.cornerLow = buf[o + 24]!;
+    this._totalMass = buf[o + 25]!;
+    this.prevYaw = buf[o + 26]!;
+    this.push.x = buf[o + 27]!;
+    this.push.at = buf[o + 28]!;
+    this.overlapFrame = buf[o + 29]! !== 0;
+    this.contactAt = buf[o + 30]!;
+    this.shapeRan = buf[o + 31]! !== 0;
+    this.shapeWasLive = buf[o + 32]! !== 0;
+    this.bodyCos = buf[o + 33]!;
+    this.bodySin = buf[o + 34]!;
+    this.squash = buf[o + 35]!;
+    this.buckle = buf[o + 36]!;
+    this.netPopped = buf[o + 37]!;
+    this.netFlags = buf[o + 38]!;
+    this.push.z = buf[o + 39]!;
+    this.frozen = buf[o + 40]! !== 0;
+    this.frozenReady = buf[o + 41]! !== 0;
+    this.sinceThaw = buf[o + 42]!;
+    this.frozenCentre.set(buf[o + 43]!, buf[o + 44]!, buf[o + 45]!);
+    this.frozenInvI.set(buf[o + 46]!, buf[o + 47]!, buf[o + 48]!);
+    this.solidHold[0] = buf[o + 49]!;
+    this.solidHold[1] = buf[o + 50]!;
+    this.armedAt = buf[o + 51]!;
+    this.armedEbs = buf[o + 52]!;
+    this.armedEnd = buf[o + 53]!;
+    this.armedEnd2 = buf[o + 54]!;
+    this.armedWear = buf[o + 55]!;
     return o + SIM_SCALAR_NUMBERS;
   }
 }

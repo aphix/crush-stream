@@ -342,11 +342,6 @@ export abstract class DeformHit extends DeformRig {
     return false;
   }
 
-  /** The masses were placed by hand (a test rig: `shapeCar`): the skin is owed from them, the same one re-solve path as `bakeLoadCrush`. */
-  markMassesMoved(): void {
-    this.loadDirty[0] = 1;
-  }
-
   /** `impulse` drives FX and glass; `ebs` (equivalent barrier speed, m/s) sizes the crush; `tyreSide`: a tyre met a solid's side (its block travel is its EBS energy's, `energyTravel`). */
   beginCrush(
     localPoint: THREE.Vector3,
@@ -389,12 +384,6 @@ export abstract class DeformHit extends DeformRig {
     for (const m of this.masses) m.dynamic = true;
     this.captureShapeRest();
     this.prevYaw = detAtan2(detSin(group.rotation.y), detCos(group.rotation.y));
-    this.leanAt = -Infinity;
-    this.aloft = false;
-    this.floorsFresh = false;
-    this.frameY = group.position.y;
-    this.frameAt = 0;
-    this.frameVy = worldVel.y;
     this.seatVelocity(group, worldVel, worldOmega);
     this.snapImpactToNearestMass();
     for (const s of this.sensors) {
@@ -478,7 +467,7 @@ export abstract class DeformHit extends DeformRig {
     this.hitAt = this.elapsed;
     this.cornerLow = Infinity;
     // Base = damage as `clampLocal` reads it: `local − rest` in the frame the next followGroup keeps. Both modes
-    // anchor on the held `local` (`measurePose`), so a quiet wreck's cell offset from its planted hubs (up to its
+    // keep the held `local`, so a quiet wreck's cell offset from its planted hubs (up to its
     // 0.12 m cap) stays in the frame when the touch ends the plant. A base taken cell-relative left that offset
     // in every mass's travel, and the first live clamp dragged the whole body back by it (0.1 m in one call,
     // derby seed 19 car 6 at 80.22 s).
@@ -566,15 +555,8 @@ export abstract class DeformHit extends DeformRig {
       m.dynamic = true;
     }
     this.prevYaw = detAtan2(detSin(group.rotation.y), detCos(group.rotation.y));
-    this.leanAt = -Infinity;
-    this.aloft = false;
-    // The first read lays the frame on the ground under its wheels: read with none (as the step after did), a quiet wreck
-    // landing on a slope took the world's level for a slice, 0.07 m up, and its masses were pulled after it.
+    // The clamp may ask whether the hubs stand on their floors (`standsOnHubs`) before the first structure step reads them.
     this.sampleGround();
-    this.floorsFresh = true;
-    this.frameY = group.position.y;
-    this.frameAt = this.elapsed;
-    this.frameVy = worldVel.y;
     this.seatVelocity(group, worldVel, worldOmega);
   }
 
@@ -611,7 +593,6 @@ export abstract class DeformHit extends DeformRig {
   unstep(h: number): void {
     this.thaw();
     for (const m of this.masses) m.world.addScaledVector(m.vel, -h);
-    this.frameY -= this.frameVy * h;
   }
 
   /**

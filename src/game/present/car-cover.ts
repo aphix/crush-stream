@@ -23,10 +23,9 @@ const HIDDEN = 2;
  * A hidden verdict stands only while the eye and the car stay put (`EYE_MOVE_M`, `CAR_MOVE_M`) and no cut came; a car without one, or past its test budget, counts visible.
  */
 export class CarCover {
-  /** Totals since construction, for the bench and probes: cars tested, sight-line samples taken, ms spent. */
+  /** Totals since construction: cars tested, sight-line samples taken. */
   tests = 0;
   samples = 0;
-  ms = 0;
   private kept = new Float64Array(0);
   private verdict = new Uint8Array(0);
   private budget = 0;
@@ -68,7 +67,6 @@ export class CarCover {
     if (state === HIDDEN && hypot3(eye[0]! - kept[k]!, eye[1]! - kept[k + 1]!, eye[2]! - kept[k + 2]!) < EYE_MOVE_M && hypot3(cx - kept[k + 3]!, cy - kept[k + 4]!, cz - kept[k + 5]!) < CAR_MOVE_M) return true;
     if (this.budget === 0) return false;
     this.budget--;
-    const t0 = performance.now();
     const hidden = this.test(sight, cx, cy, cz, radius);
     kept[k] = eye[0]!;
     kept[k + 1] = eye[1]!;
@@ -78,7 +76,6 @@ export class CarCover {
     kept[k + 5] = cz;
     kept[k + 6] = this.frame;
     this.verdict[i] = hidden ? HIDDEN : VISIBLE;
-    this.ms += performance.now() - t0;
     return hidden;
   }
 

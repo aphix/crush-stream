@@ -1233,8 +1233,7 @@ export class RaceBrain {
       const rival = o.id < this.racers;
       // A rival it contests the crossing with (`contests`) is neither passed round nor followed: the car goes for the crossing.
       const contest = rival && contests(self, o, this.risk[i]!, this.contestS[i]! * this.risk[i]!);
-      // A cop, a crawling or stopped racer and a dead car steer the lane choice but never slow the pass (`WreckPass` soft): they are passed at speed. Total speed, not `oAlong`: an oncoming or backing racer stays hard.
-      if (!contest && oAlong < CRAWL && driveAlong > oAlong + 0.3 && ahead < passLook) this.pass.note(ahead, lat + side, o.id >= this.guarded || !o.alive || (rival && hypot2(o.vx, o.vz) < CRAWL));
+      if (!contest && oAlong < CRAWL && driveAlong > oAlong + 0.3 && ahead < passLook) this.pass.note(ahead, lat + side);
       if (rival) this.pass.noteRival(o.id, ahead);
       // Rivals: fight or keep clear by mood (aggression, both cars' damage); traffic is only avoided. Only at racing pace, both
       // cars rolling on: two hungry cars that met slow or stopped brawled on a wall until both were out of the race.

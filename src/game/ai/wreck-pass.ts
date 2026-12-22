@@ -40,8 +40,6 @@ const TAKEN_WINDOW = 16;
 export class WreckPass {
   private readonly ahead = new Float64Array(MAX_OBSTACLES);
   private readonly lateral = new Float64Array(MAX_OBSTACLES);
-  /** 1 for an obstacle that only steers the lane choice (a dead or stopped cop, a dead car): it never caps the speed. */
-  private readonly soft = new Uint8Array(MAX_OBSTACLES);
   private count = 0;
   private readonly rivalLateral = new Float64Array(MAX_RIVALS);
   private rivals = 0;
@@ -66,8 +64,8 @@ export class WreckPass {
     this.commitFor[i] = 0;
   }
 
-  /** A stopped or crawling car `ahead` m on the nose (`PASS_TAIL` behind it still counts), `lateral` m from the road's centre line; `soft` ones (a dead or stopped cop, a dead car) are steered round at speed, never braked for. */
-  note(ahead: number, lateral: number, soft: boolean): void {
+  /** A stopped or crawling car `ahead` m on the nose (`PASS_TAIL` behind it still counts), `lateral` m from the road's centre line. */
+  note(ahead: number, lateral: number): void {
     if (ahead <= -PASS_TAIL) return;
     let slot = this.count;
     if (slot >= MAX_OBSTACLES) {
@@ -78,7 +76,6 @@ export class WreckPass {
     } else this.count++;
     this.ahead[slot] = ahead;
     this.lateral[slot] = lateral;
-    this.soft[slot] = soft ? 1 : 0;
   }
 
   /** A rival `ahead` m on the nose (negative: behind) that has committed to a lane, which then counts as taken for this car. */
