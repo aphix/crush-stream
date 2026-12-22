@@ -843,6 +843,21 @@ export class DeformableCar extends CarParts {
     this.sink.raise();
   }
 
+  /** The body's own skin, nothing of it sunk, and the bonnet's, for `read` to copy. */
+  readSkins(read: (body: THREE.Mesh, hood: THREE.Mesh) => void): void {
+    this.raiseSkin();
+    read(this.body, this.hood);
+    this.finishSkin();
+  }
+
+  /** The body's and the bonnet's skins written by `write` from what `readSkins` handed out of a car of the same body: this car's covers are laid on them, and its panels sink what they hide. */
+  wearSkins(write: (body: THREE.Mesh, hood: THREE.Mesh) => void): void {
+    this.raiseSkin();
+    write(this.body, this.hood);
+    this.deform.skinWrites++;
+    this.finishSkin();
+  }
+
   /** Counts the writes of the body's drawn skin: a dent's, a reset's, a state's off the wire, a tyre hold's lift. The mesh's version counts more: the sinking and the blend between two frames move it too. */
   get skinSerial(): number {
     return this.deform.skinWrites + (this.bodyTyres?.relifts ?? 0);
