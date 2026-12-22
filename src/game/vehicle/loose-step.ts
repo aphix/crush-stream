@@ -315,16 +315,20 @@ function shellNearest(c: { x: number; y: number; z: number }, x: number, y: numb
 /** A part whose middle stands this near (m) its car's middle plane is drawn the same either side of it. */
 const MIRRORED = 1e-4;
 
-/** Each point of `shape` whose mirror image stands only near another chosen point moves, twice `CORNER_FILL` at most, to the drawn mirror image of that point: the two are then a pair. */
+/** A point within half `CORNER_FILL` of the middle plane goes onto it, its own mirror image. Any other whose mirror image stands only near another chosen point moves, twice `CORNER_FILL` at most, to the drawn mirror image of that point: the two are then a pair. */
 function pairLone(shape: LooseShape): void {
   const c = shape.centre;
   if (Math.abs(c.x) > MIRRORED) return;
   for (let k = 0; k < SHAPE_POINTS; k++) {
+    if (Math.abs(shape.points[k * 3]! + c.x) <= CORNER_FILL / 2) {
+      shape.points[k * 3] = -c.x;
+      continue;
+    }
     const x = -shape.points[k * 3]! - 2 * c.x;
     const y = shape.points[k * 3 + 1]!;
     const z = shape.points[k * 3 + 2]!;
     const twin = supportNearest(shape, x, y, z);
-    if (twin < 0 || twin === k) continue;
+    if (twin < 0) continue;
     const [tx, ty, tz] = [shape.points[twin * 3]!, shape.points[twin * 3 + 1]!, shape.points[twin * 3 + 2]!];
     if ((tx - x) ** 2 + (ty - y) ** 2 + (tz - z) ** 2 < MIRRORED * MIRRORED) continue;
     const at = shellNearest(c, -tx - 2 * c.x, ty, tz);
@@ -345,9 +349,7 @@ function completeTwins(shape: LooseShape): void {
     const x = -shape.points[k * 3]! - 2 * c.x;
     const y = shape.points[k * 3 + 1]!;
     const z = shape.points[k * 3 + 2]!;
-    const twin = supportNearest(shape, x, y, z);
-    // On a part about the car's middle plane a point beside that plane is near its own image: that is no twin.
-    if (twin >= 0 && (twin !== k || Math.abs(c.x) > MIRRORED || Math.abs(x - shape.points[k * 3]!) < MIRRORED)) continue;
+    if (supportNearest(shape, x, y, z) >= 0) continue;
     const at = shellNearest(c, x, y, z);
     const slot = at < 0 ? -1 : repeatedSlot(shape);
     if (slot < 0) continue;

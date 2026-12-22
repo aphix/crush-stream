@@ -4077,6 +4077,7 @@ describe("given a body style's mirrors, grille, badges and lamps", () => {
     const both = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
     const ray = new THREE.Raycaster();
     let covers = 0;
+    const wrong: string[] = [];
     for (const id of CAR_STYLE_IDS) {
       const style = CAR_STYLES[id];
       const body = new THREE.Mesh(makeChassisGeometry(style), both);
@@ -4086,17 +4087,16 @@ describe("given a body style's mirrors, grille, badges and lamps", () => {
         const { rows, points } = BUMPER_COVERS[id][front ? "front" : "rear"];
         // The last ring before the rim's return, from its lip down to its foot's lip: the cover's end beside the arch.
         const ring = points.length / 3 / rows - 2;
-        let off = 0;
         for (let row = 1; row + 1 < rows; row++) {
           const [x, y, out] = [0, 1, 2].map((k) => points[(ring * rows + row) * 3 + k]! / 1e4) as [number, number, number];
           ray.set(new THREE.Vector3(x + 0.1, y, front ? out : -out), new THREE.Vector3(-1, 0, 0));
           const hit = ray.intersectObject(body, false)[0];
           // Under the sill and past the arch's cut no skin stands beside it.
-          if (hit) off = Math.max(off, hit.distance - 0.1);
+          if (hit && hit.distance - 0.1 >= SEAM_LIP_OFF) wrong.push(`${id} ${front ? "front" : "rear"} ring ${ring} row ${row}: ${((hit.distance - 0.1) * 100).toFixed(1)} cm off the skin at ${x}, ${y}, ${out}`);
         }
-        expect(off, `${id} ${front ? "front" : "rear"}: the cover's end ${(off * 100).toFixed(1)} cm off the skin`).toBeLessThan(SEAM_LIP_OFF);
       }
     }
+    expect(wrong, wrong.join("; ")).toHaveLength(0);
     expect(covers, "the control: the eight covers with a seam (sedan, hatchback, wagon, police, both ends) were read").toBe(8);
   });
 

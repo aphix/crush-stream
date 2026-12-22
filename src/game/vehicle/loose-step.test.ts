@@ -192,15 +192,19 @@ describe("given a front bumper torn off a parked car, sliding along the road at 
 /** How near (m) each contact point's exact mirror image must stand to another's place: a tenth of a millimetre. */
 const TWIN_M = 1e-4;
 
-describe("given every style's front and rear bumper torn off", () => {
+describe("given every style's every part torn off", () => {
   for (const id of CAR_STYLE_IDS) {
-    it(`when the ${id}'s contact points are chosen, then each has its exact mirror image about the car's middle plane among them, so the bumper rests level and slides straight`, () => {
-      for (const name of ["bumperF", "bumperR"]) {
+    it(`when the contact points of the ${id}'s parts about the car's middle plane are chosen, then each has its exact mirror image among them, so the part rests level and slides straight`, () => {
+      const names = new DeformableCar(paint(), new THREE.Scene(), null, id)["parts"].map((p) => p.name);
+      const read: string[] = [];
+      for (const name of names) {
         const car = new DeformableCar(paint(), new THREE.Scene(), null, id);
         const part = car["parts"].find((p) => p.name === name)!;
         car["detachPart"](part, 0, new THREE.Vector3());
         boxShape(part.shape, part.object);
-        const { points, centre, count } = part.shape;
+        const { points, centre, count, box } = part.shape;
+        if (box || Math.abs(centre.x) > TWIN_M) continue;
+        read.push(name);
         let worst = 0;
         let at = "";
         for (let k = 0; k < count; k++) {
@@ -211,6 +215,7 @@ describe("given every style's front and rear bumper torn off", () => {
         }
         expect(worst, `${id} ${name}: the point at ${at} (from its middle) has its nearest twin ${(worst * 1000).toFixed(1)} mm off`).toBeLessThan(TWIN_M);
       }
+      expect(read, "the control: both bumpers are among the parts read").toEqual(expect.arrayContaining(["bumperF", "bumperR"]));
     });
   }
 });
