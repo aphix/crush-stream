@@ -96,12 +96,13 @@ const hookOpenWorld = async (page) => {
     const crush = window.__crush;
     crush.onFoot.arms.key("Digit0");
     const { tethers } = crush.world;
-    const { x, z } = crush.camera.position;
+    const own = crush.seat.carIndex;
+    const { x, y, z } = crush.live()[own].group.position;
     const slot = tethers.open(crush.tether.host.actor());
-    // -1: a fixed point of the world (`WORLD`).
-    tethers.setEnd(slot, 0, -1, x, 30, z);
-    tethers.setEnd(slot, 1, -1, x + 5, 30, z);
-    tethers.fit(slot, []);
+    // From the middle of his own car to a fixed point of the world (-1, `WORLD`): a cable between two fixed points is let go at once.
+    tethers.setEnd(slot, 0, own, 0, 0, 0);
+    tethers.setEnd(slot, 1, -1, x + 5, y, z);
+    tethers.fit(slot, crush.live());
   });
   await settle(page, 700);
 };
