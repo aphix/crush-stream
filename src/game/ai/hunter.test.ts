@@ -8,16 +8,18 @@ import { snapshotAiCar } from "../match/derby.ts";
 import { aggression, BLOCKABLE, CALM_END, copsWanted, HUNT, RAM_AFTER, RAMP, RUN_UP, SETTLE } from "./hunter.ts";
 import { humanSlot } from "../match/survival.ts";
 import { ATTACK, attackTarget } from "./cop-brain.ts";
-import { Ground, setGround, STEP_UP } from "../world/ground.ts";
+import { setGround } from "../world/ground.ts";
 import type { PropCollider } from "../world/placements.ts";
-import { blankProjection, projectPath } from "../world/track.ts";
+import { blankProjection, projectPath, Track } from "../world/track.ts";
+import { parseTrack } from "../world/track-schema.ts";
+import { TRACKS } from "../world/tracks/index.ts";
 import { FINE_HZ, FRAME_HZ } from "../kernel/constants.ts";
 import { BEAT, FAR, rig, spec, track } from "./hunter-rig.test-util.ts";
 import { atFullAggression, onRamp } from "./ramp.test-util.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { turnRate } from "./race-ai.ts";
 import { assignClass, classStats } from "../vehicle/vehicle-classes.ts";
-import { SURFACE_IDS, SURFACES } from "../world/catalog.ts";
+import { SURFACES } from "../world/catalog.ts";
 
 // The rows below pin the pack at full aggression (the end of the ramp, today's pack from the green); the ramp's own rows call `onRamp`.
 atFullAggression();
@@ -34,23 +36,26 @@ describe("given the Survival schedule of how many cops are wanted as the heat go
   });
 });
 
-/** The height (m) of the gravel deck over the asphalt in the row below. */
-const DECK_Y = 6;
+/** How far (m) under a deck the ground below it is asked from: past the step a deck still holds a car over. */
+const UNDER_DECK = 3;
 
-describe("given an asphalt road under a gravel bridge deck", () => {
-  it("when a cop drives under it and then over it, then he plans with the grip of the road he is on each time", () => {
-    const ground = new Ground();
-    ground.addPlane(0, -100, 100, -100, 100, Infinity);
-    const gravel = SURFACE_IDS.indexOf("gravel");
-    ground.addDeck(0, DECK_Y, -20, 0, DECK_Y, 20, 8, 0, 0, 0, gravel, gravel, STEP_UP);
+describe("given the dam-spine course's bridge deck, over ground of another surface", () => {
+  it("when a cop drives under it and then over it, then he plans with the grip of the ground he is on each time", () => {
+    const course = new Track(TRACKS.find((json) => parseTrack(json).id === "dam-spine"));
+    const ground = course.ground();
+    const { path } = course;
+    const spots = Array.from(path.deck, (deck, k) => ({ deck, x: path.x[k]!, y: path.y[k]!, z: path.z[k]! }));
+    const at = spots.find((p) => p.deck === 1 && ground.surfaceAt(p.x, p.z, p.y) !== ground.surfaceAt(p.x, p.z, p.y - UNDER_DECK));
+    if (at === undefined) throw new Error("fixture: no deck stands over another surface");
+    const under = ground.heightAt(at.x, at.z, at.y - UNDER_DECK);
     const r = rig();
     const cop = r.cars[1]!;
     const read = vi.spyOn(track, "ground").mockReturnValue(ground);
     try {
-      for (const [y, surface] of [[0, "asphalt"], [DECK_Y, "gravel"]] as const) {
-        Object.assign(cop, { x: 0, y, z: 0 });
+      for (const [where, y] of [["under the deck", under], ["on the deck", at.y]] as const) {
+        Object.assign(cop, { x: at.x, y, z: at.z });
         r.brain.think(cop, r.cars, 1 / FRAME_HZ);
-        expect(r.brain["surf"], `${y} m up`).toBe(SURFACES[surface]);
+        expect(r.brain["surf"], where).toBe(SURFACES[ground.surfaceAt(at.x, at.z, y)]);
       }
     } finally {
       read.mockRestore();
