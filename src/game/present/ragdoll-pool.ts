@@ -299,7 +299,7 @@ export abstract class RagdollPool {
     this.loose.load(R, world);
     for (let s = 0; s < BASE_SLOTS; s++) this.buildDoll();
     // A child of the dummies' mesh, so the scene root keeps its one `ragdolls` child and the props draw only while a dummy is out.
-    this.mesh.add((this.purses = this.proxies.purses = new Purses(R, world, SLOTS, this.dolls.length, propGroups, GRACE)).mesh);
+    this.mesh.add((this.purses = this.proxies.purses = new Purses(R, world, SLOTS, this.dolls.length, propGroups, GRACE, this.tiles, (hold, x, z) => this.holdGround(hold, x, z))).mesh);
     this.props.load(R, world);
     this.boxes.load(R, world);
     this.ropes.load(R, world);
@@ -605,14 +605,25 @@ export abstract class RagdollPool {
     } else if (c.track === null) this.buildScenePatch();
   }
 
-  /** The body of `hold` is at (x, z): the active ground's tiles there are in the world (`GroundTiles`). None in a scene, whose ground stands whole. */
-  protected holdGround(hold: GroundHold, x: number, z: number): void {
+  /** Where the camera's last sweep from the player on foot ended (`sightClear`), once he is out and swept from: his ground reaches to it, so a wall between the two is in the world. */
+  protected readonly eye = { on: false, x: 0, z: 0 };
+
+  /** The ground under dummy `s`, before a frame's steps. */
+  protected holdDollGround(s: number, d: Doll): void {
+    const x = d.cur[0]!;
+    const z = d.cur[2]!;
+    if (s === WALKER_SLOT && this.eye.on) this.holdGround(d.under, x, z, this.eye.x, this.eye.z);
+    else this.holdGround(d.under, x, z);
+  }
+
+  /** The body of `hold` is at (x, z): the active ground's tiles there, and on to (eyeX, eyeZ), are in the world (`GroundTiles.hold`). None in a scene, whose ground stands whole. */
+  protected holdGround(hold: GroundHold, x: number, z: number, eyeX = x, eyeZ = z): void {
     const c = this.course;
     const ground = activeGround();
     const here = c !== null && ground === c.ground;
     if (here) this.listSolids();
     this.tiles.lay(ground, here && c.track !== null ? this.solids! : NO_SOLIDS);
-    if (!here || c.track !== null) this.tiles.hold(hold, x, z);
+    if (!here || c.track !== null) this.tiles.hold(hold, x, z, eyeX, eyeZ);
   }
 
   /** The scene's ground and solids (`setSolids`) in the world once, whoever stands on them. */
@@ -630,10 +641,12 @@ export abstract class RagdollPool {
     this.tiles.scene = null;
   }
 
-  /** Lists the course's solids if nobody has yet: the city's 9 ms are spent as it is built, not in the frame a player gets out of his car. Nothing off a course. */
+  /** Lists the course's solids and which tiles of ground each touches, if nobody has yet: the city's 9 ms are spent as it is built, not in the frame a player gets out of his car. Nothing off a course. */
   listSolids(): void {
     const c = this.course;
-    if (c !== null && c.track !== null) this.solids ??= courseSolids(c.track, c.placed);
+    if (c === null || c.track === null || this.solids !== null) return;
+    this.solids = courseSolids(c.track, c.placed);
+    this.tiles.lay(c.ground, this.solids);
   }
 
   /** Post `index` is broken: its colliders go from the world, and what leant on them is woken. */
@@ -665,6 +678,7 @@ export abstract class RagdollPool {
     d.live = false;
     for (const b of d.bodies) disable(b);
     this.tiles.drop(d.under);
+    if (s === WALKER_SLOT) this.eye.on = false;
     this.mesh.hide(s);
     this.purses?.clear(s);
     this.debug.hide(s);

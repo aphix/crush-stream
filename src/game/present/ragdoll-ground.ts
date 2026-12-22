@@ -242,14 +242,18 @@ export class GroundTiles {
     }
   }
 
-  /** The body of `hold` is at (x, z): the tiles round it are in the world, and the ones only it held before are not. */
-  hold(hold: GroundHold, x: number, z: number): void {
+  /** The body of `hold` is at (x, z), and the camera on him sees from (eyeX, eyeZ): the tiles round it and between the two are in the world, and the ones only it held before are not. */
+  hold(hold: GroundHold, x: number, z: number, eyeX = x, eyeZ = z): void {
     if (!this.terrain && this.touching.size === 0) return;
-    if (hold.laying === this.laying && x - LEAST >= hold.i0 * TILE && x + LEAST <= (hold.i1 + 1) * TILE && z - LEAST >= hold.j0 * TILE && z + LEAST <= (hold.j1 + 1) * TILE) return;
-    const i0 = tileOf(x - LAID);
-    const i1 = tileOf(x + LAID);
-    const j0 = tileOf(z - LAID);
-    const j1 = tileOf(z + LAID);
+    const x0 = Math.min(x, eyeX);
+    const x1 = Math.max(x, eyeX);
+    const z0 = Math.min(z, eyeZ);
+    const z1 = Math.max(z, eyeZ);
+    if (hold.laying === this.laying && x0 - LEAST >= hold.i0 * TILE && x1 + LEAST <= (hold.i1 + 1) * TILE && z0 - LEAST >= hold.j0 * TILE && z1 + LEAST <= (hold.j1 + 1) * TILE) return;
+    const i0 = tileOf(x0 - LAID);
+    const i1 = tileOf(x1 + LAID);
+    const j0 = tileOf(z0 - LAID);
+    const j1 = tileOf(z1 + LAID);
     for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) this.take(i, j);
     this.drop(hold);
     hold.laying = this.laying;

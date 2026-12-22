@@ -319,7 +319,10 @@ export abstract class RagdollThrower extends RagdollStepper {
       this.sightBall = new R.Ball(radius);
       this.sightRadius = radius;
     }
-    this.props.watch(x, z, x + dx * length, z + dz * length);
+    this.eye.on = this.dolls[WALKER_SLOT]?.live === true;
+    this.eye.x = x + dx * length;
+    this.eye.z = z + dz * length;
+    this.props.watch(x, z, this.eye.x, this.eye.z);
     _sightAt.x = x;
     _sightAt.y = y;
     _sightAt.z = z;

@@ -63,7 +63,8 @@ describe("given the player's walker standing where the ground beneath him was bu
         if (!built.has(collider.handle)) added++;
       });
       expect(added === 0, `${added} colliders were built`).toBe(testCase.expectedSame);
-      for (const [dx, dz] of [[-6, -6], [-6, 6], [6, -6], [6, 6]] as const) {
+      // Off the ground's 2 m grid: a ray down through one of its points may miss every triangle that meets there.
+      for (const [dx, dz] of [[-5.7, -5.3], [-5.7, 5.3], [5.7, -5.3], [5.7, 5.3]] as const) {
         const down = new (sys["R"]!.Ray)({ x: x + dx, y: 3, z: START + dz }, { x: 0, y: -1, z: 0 });
         expect(world.castRay(down, 6, true), `ground at ${dx}, ${dz} m from him`).not.toBeNull();
       }
