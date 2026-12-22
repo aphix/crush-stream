@@ -13,6 +13,8 @@ export const INTERIOR_LINGER = 3;
 export const BAKE_CORNERS_PER_FRAME = 5000;
 /** What an envelope's pieces, or one step of a furnishing's, take of that work: about as long as lighting this many corners. */
 export const PIECES_STEP_CORNERS = 1000;
+/** What an envelope's pieces take of it the first time its plan is built, its hidden faces found with them: 0.3 to 1.5 ms (node), up to about as long as lighting this many corners. */
+export const FIRST_ENVELOPE_CORNERS = 4000;
 /** An interior's solids are handed to the physics while its door is within this of the eye (m): a walker meets walls and furniture only near a player. */
 export const SOLIDS_NEAR = 25;
 /** A door opens while someone stands within this of its doorway's middle (m), swings full open or shut in this long (s), and is animated only within this of the eye (m): the envelopes' range, past which a doorway is too small to read. */

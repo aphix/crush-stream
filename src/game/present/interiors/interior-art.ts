@@ -8,7 +8,7 @@ import { FACADE_DARK_MAX, FACADE_GLOW, FACADE_OPEN_MAX, FACADE_OPEN_SLOT_FLOATS,
 import { FACE, type SightField } from "../openworld-sight.ts";
 import type { Piece } from "../prefab-pieces.ts";
 import { RoomBaker } from "./interior-bake.ts";
-import { buildShell, detailSteps } from "./interior-build.ts";
+import { buildShell, detailSteps, shellWork } from "./interior-build.ts";
 import { BAKE_CORNERS_PER_FRAME, CLOSED_GLOW, DAY_SKY_GAIN, GLASS_OPACITY, INTERIOR_FAR, INTERIOR_GLASS_NAME, INTERIOR_LINGER, INTERIOR_NEAR, LAMP_DAY, LAMP_ROOM_DAY, OPEN_FADE_SECONDS, PACK_START_VERTICES, PIECES_STEP_CORNERS, SHELL_FAR, SHELL_NEAR, SHOPFRONT_ROOMS, SOLIDS_NEAR, VESTIBULE_REACH } from "./interior-constants.ts";
 import { DoorSet, type DoorOpeners, type PinnedSpots } from "./interior-doors.ts";
 import { lightingOf, type RoomLight } from "./interior-light.ts";
@@ -231,7 +231,10 @@ export class InteriorSet {
         solidsChanged = true;
       }
     }
-    if (this.work === null && this.left >= PIECES_STEP_CORNERS && this.nextAt >= 0) this.advance(this.begin(this.entries[this.nextAt]!, this.nextDetail), false);
+    if (this.work === null && this.nextAt >= 0) {
+      const next = this.entries[this.nextAt]!;
+      if (this.left >= (this.nextDetail ? PIECES_STEP_CORNERS : shellWork(next.plan))) this.advance(this.begin(next, this.nextDetail), false);
+    }
     this.showBuiltThrough();
     this.showShutDark(openers.closed);
     if (solidsChanged) this.solidsListener?.(this.heldSolids());
@@ -353,7 +356,7 @@ export class InteriorSet {
     this.work = { entry, detail, making: null, next: PIECES_STEP_CORNERS, solid: [], glow: [], glass: [] };
     if (detail) this.work.making = detailSteps(entry.plan);
     else {
-      this.left -= PIECES_STEP_CORNERS;
+      this.left -= shellWork(entry.plan);
       Object.assign(this.work, buildShell(entry.plan));
       this.baker.begin(entry.light, this.work.solid, false);
     }
