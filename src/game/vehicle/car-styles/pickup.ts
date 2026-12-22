@@ -50,8 +50,9 @@ const DOOR_PULL = pullHandle(-0.17, -0.32, 0.995, 0.04, 0.8);
 const PICKUP_LAMP_SHAPES = {
   head: {
     loops: [
-      { points: [[0.415, 0.8625], [0.585, 0.8625], [0.585, 0.9625], [0.415, 0.9625]] },
-      { points: [[0.415, 0.7375], [0.585, 0.7375], [0.585, 0.8375], [0.415, 0.8375]] },
+      // The upper lamp and its bezel end under the shut hood's front edge (y 0.963).
+      { points: [[0.415, 0.8575], [0.585, 0.8575], [0.585, 0.9525], [0.415, 0.9525]] },
+      { points: [[0.415, 0.74], [0.585, 0.74], [0.585, 0.835], [0.415, 0.835]] },
     ],
     lens: "lit",
     bezel: "chrome",
@@ -75,6 +76,7 @@ const PICKUP_LAMP_SHAPES = {
     // Its bumper lamps sit in the black valance under the chrome bar.
     loops: [{ points: [[0.585, 0.44], [0.655, 0.44], [0.655, 0.5], [0.585, 0.5]] }],
     lens: "dark",
+    onBody: true,
   },
 } as const;
 

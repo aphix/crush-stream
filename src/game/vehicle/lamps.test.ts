@@ -586,8 +586,8 @@ describe("given the lamp batch and one car of each style", () => {
         batch.dispose();
       }
     }
-    expect(lids, `${lids} lids carry lamp shares`).toBeGreaterThanOrEqual(4);
-
+    // The hatchback's gate, the sedan's boot lid and the wagon's hood; the pickup's head lamps end under its hood.
+    expect(lids, `${lids} lids carry lamp shares`).toBe(3);
   });
 });
 

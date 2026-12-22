@@ -68,6 +68,7 @@ const POLICE_LAMP_SHAPES = {
   front: {
     loops: [{ points: [[0.52, 0.25], [0.66, 0.25], [0.66, 0.29], [0.52, 0.29]] }],
     lens: "dark",
+    onBody: true,
   },
 } as const;
 

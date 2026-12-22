@@ -3873,8 +3873,12 @@ describe("given a body style's mirrors, grille, badges and lamps", () => {
       return new THREE.Raycaster(new THREE.Vector3(x, y, front ? 5 : -5), new THREE.Vector3(0, 0, front ? -1 : 1)).intersectObject(fascia, false)[0]!.point.z;
     };
     const near = (geo: THREE.BufferGeometry, offset: THREE.Vector3, at: THREE.Vector3): boolean => {
-      const pos = geo.getAttribute("position");
-      return Array.from({ length: pos.count }, (_, i) => i).some((i) => new THREE.Vector3().fromBufferAttribute(pos, i).add(offset).distanceTo(at) < 0.015);
+      const [pos, index, local] = [geo.getAttribute("position"), geo.getIndex()!, at.clone().sub(offset)];
+      const [tri, closest] = [new THREE.Triangle(), new THREE.Vector3()];
+      return Array.from({ length: index.count / 3 }, (_, t) => t * 3).some((t) => {
+        tri.setFromAttributeAndIndices(pos, index.getX(t), index.getX(t + 1), index.getX(t + 2));
+        return tri.closestPointToPoint(local, closest).distanceTo(local) < 0.015;
+      });
     };
     const { front, rear } = sedan.bumpers;
     const grille = drawnPart(PART_KIND.grille, sedan).geometry;
@@ -3970,9 +3974,17 @@ describe("given a body style's mirrors, grille, badges and lamps", () => {
     const y0 = sedan.bumpers.front.seat.y + GRILLE_SEAT.y;
     const grille = drawnPart(PART_KIND.grille, sedan).geometry;
     const pos = grille.getAttribute("position");
-    const intake = Array.from({ length: pos.count }, (_, i) => i).filter((i) => Math.abs(pos.getX(i)) < 0.4 && pos.getY(i) + y0 > 0.23 && pos.getY(i) + y0 < 0.27);
-    const filled = intake.filter((i) => tone(grille, i) === key).length;
-    expect(filled, `${filled} of ${intake.length} intake vertices in the grille backing's tone (the rest its bezel lip)`).toBeGreaterThan(intake.length / 2);
+    const index = grille.getIndex()!;
+    const tri = new THREE.Triangle();
+    let [filled, whole] = [0, 0];
+    for (let t = 0; t < index.count; t += 3) {
+      tri.setFromAttributeAndIndices(pos, index.getX(t), index.getX(t + 1), index.getX(t + 2));
+      const middle = tri.getMidpoint(new THREE.Vector3());
+      if (Math.abs(middle.x) >= 0.4 || middle.y + y0 <= 0.23 || middle.y + y0 >= 0.27) continue;
+      whole += tri.getArea();
+      if (tone(grille, index.getX(t)) === key) filled += tri.getArea();
+    }
+    expect(filled, `${(filled * 1e4).toFixed(0)} of the intake's ${(whole * 1e4).toFixed(0)} cm² in the grille backing's tone (the rest its bezel lip)`).toBeGreaterThan(whole / 2);
   });
 
   it("when the wagon's corner intake is read above its lower intake, then its dark recess starts no further inboard than x .59, as the reference's narrow recess", () => {
