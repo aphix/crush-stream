@@ -57,10 +57,11 @@ function slipFxHeights(car: DeformableCar, move: () => void): { asked: number[];
   vi.spyOn(engine["witness"], "sees").mockImplementation((at) => heights.asked.push(at.y) > 0);
   vi.spyOn(cine.tyreSmoke, "emitAt").mockImplementation((at) => void heights.smoke.push(at.y));
   vi.spyOn(engine["sparks"], "poof").mockImplementation((at) => void heights.sparks.push(at.y));
-  cine.marks.forget();
-  cine.marks.update([car], FRAME);
+  // One array for both frames, as the game passes: another array is other cars, and the wheels' last places are forgotten.
+  const cars = [car];
+  cine.marks.update(cars, FRAME);
   move();
-  cine.marks.update([car], FRAME);
+  cine.marks.update(cars, FRAME);
   cine["emitSlipFx"](1, 1, 1);
   return heights;
 }
