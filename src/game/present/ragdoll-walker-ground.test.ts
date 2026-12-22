@@ -39,7 +39,8 @@ describe("given the player's walker starting where the run's dummies were in the
 });
 
 describe("given the player's walker standing where the ground beneath him was built", () => {
-  const START = 60;
+  // His ground is laid from 48 to 80 m: 10 m on he has 7 m of it left ahead, less than is laid round a body afresh (8) and more than he must have (6).
+  const START = 63;
   const cases: readonly { it: string; movedM: number; expectedSame: boolean }[] = [
     { it: "when he has walked 10 m from it, then the ground stays where it was built", movedM: 10, expectedSame: true },
     { it: "when he has walked 30 m from it, then the ground is built again round him there", movedM: 30, expectedSame: false },
