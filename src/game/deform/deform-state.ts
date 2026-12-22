@@ -25,12 +25,10 @@ const STROKE_SHORTFALL = 0.06;
 const POWER_HOLD = 0.1;
 /**
  * How long (s) after its last contact a hit can still pack the engine block: the springback of the crumple (a derby kill
- * measured up to 0.3 s after its last contact). Past it the block's drift in the frame is the frame's: a wreck whose frame
- * lies on the ground's plane (`measurePose`) turns about the ground while its masses stay, and across a crest the cabin 0.55 m up
- * read 0.1 m "back" and killed the engine of a car hit softly 30 s before.
+ * measured up to 0.3 s after its last contact). Past it the block's drift in the frame is the frame's, not the hit's.
  */
 const PACK_QUIET = 0.35;
-/** Quiet time (s) past which a wreck is planted: its frame moves from the cell onto its hubs (`measurePose`) and its hubs stop being clamped (`clampLocal`). */
+/** Quiet time (s) past which a wreck is planted: its hubs stop being clamped (`clampLocal`). */
 export const PLANT_QUIET = 0.2;
 /** How far (m) a body mass may stand off where the skin last baked it before the skin bakes again outside a crash window: a wreck its driver held on a wall crept 55 mm further into it with nothing baked, and the next bake (a thaw, a wake, a contact) drew the whole creep in one frame. */
 const SKIN_DRIFT = 0.002;

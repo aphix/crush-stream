@@ -846,7 +846,6 @@ export abstract class DeformSolve extends DeformFreeze {
     const rigid = this.drivetrainAlive;
     if (!rigid) this.yawMomentum(3, false);
     this.sampleGround();
-    this.floorsFresh = true;
     if (!rigid) this.yawMomentum(3, true);
     // The block's spacing is internal too: its position correction over a turning pair moved 680 of a flying wreck's 730 kg·m²/s.
     this.yawMomentum(2, false);

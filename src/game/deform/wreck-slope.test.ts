@@ -8,9 +8,7 @@ import { Track, blankPoint, pointOn } from "../world/track.ts";
 import { TRACKS } from "../world/tracks/index.ts";
 
 /**
- * A wrecked car comes to rest on the ground under its hubs. `measurePose` levelled a planted wreck to the world
- * (pitch and roll 0) after 0.35 s quiet, wherever it stood: on the stunt course's −21° descent a hit sedan sat level
- * with its tyres +72 / −34 cm off the road and its tail 48 cm under it. Bounds: 2° on the body against the intact
+ * A wrecked car comes to rest on the ground under its hubs, on a slope as on the flat. Bounds: 2° on the body against the intact
  * same-class car parked and settled at the same site (its springs lean it off the ground's plane by their own rule),
  * 2 cm on a tyre, 1 cm of underside in the ground (a loaded tyre squats that much and the road is drawn 1.5 cm over
  * the ground, so a gap inside it can't be seen).

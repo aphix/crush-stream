@@ -10,7 +10,7 @@ import {
 import { DeformState, PLANT_QUIET } from "./deform-state.ts";
 import type { MassName } from "../kernel/rig-spec.ts";
 import { BodyFit } from "./body-fit.ts";
-import { detSin, detCos, detAtan2, sinCosAt } from "../kernel/physics-core.js";
+import { detSin, detCos } from "../kernel/physics-core.js";
 import { CONTACT_REF_SLICE, MIN_IMPACT_ZONE, MIN_INERTIA, MIN_MASS_SUM, REST_SPIN, SQUASH_REACH } from "./constants.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { seatTilt, TILT_SEAT_QUIET, TILT_SEAT_TIME } from "./frame-tilt.ts";
@@ -43,13 +43,8 @@ export type FaceSpan = { x: number; z: number; rx: number; rz: number; hx: numbe
 const _a = new THREE.Vector3();
 /** followGroup's world→local: one invert per call, not one per mass (Object3D.worldToLocal). */
 const _toLocal = new THREE.Matrix4();
-/** Sim seconds the frame's tilt takes to level out on planting, or to come back on a new hit (followGroup):
- *  0.1 s, CR8's eased level-out (64 km/h head-on roof 0.61× its per-slice 3·v·h + 5 cm limit). */
-const LEVEL_TIME = 0.1;
 /** The masses' spin sums (`followGroup` resets and fills them). */
 const _fit = new BodyFit();
-/** `measurePose`'s angles in [pitch, _, roll, _, yaw, _], their [sin, cos] pairs out (`sinCosAt`: no boxed argument or result). */
-const _sc = new Float64Array(6);
 /** `moveRelative`'s per-mass mark: 1 for a mass that is not moving relative to the body this step (static, or settled to rest). */
 const _settled = { mark: new Uint8Array(64) };
 /** `rideCage`'s momentum (x, z) taken off the hubs a deep crush frees. */
@@ -63,7 +58,7 @@ function drivenCut(vn: number, refVn: number, push: number): number {
 }
 
 /**
- * Contact: pair collision, the structure step, following the group, pose measurement, stroke, pushes and the impact entry.
+ * Contact: pair collision, the structure step, following the group, stroke, pushes and the impact entry.
  */
 export abstract class DeformContact extends DeformState {
   /** Defined by a later layer. */
@@ -267,7 +262,6 @@ export abstract class DeformContact extends DeformState {
   followGroup(group: THREE.Object3D, velocityOut: THREE.Vector3, angularOut: THREE.Vector3, dt: number): void {
     this.bodyV = velocityOut;
     this.bodyW = angularOut;
-    this.measurePose();
     // The re-fit's drift (`settleDrift`) is measured from here, so the planted hubs' ride of the seat step (a translation of their share of the wreck) takes from the slice's net-translation budget like every other correction.
     this.driftFrom();
     const off = this.seatOffset(group);
@@ -384,104 +378,6 @@ export abstract class DeformContact extends DeformState {
     velocity.y += _motionNow[1]! - _marked[1]!;
     velocity.z += _motionNow[2]! - _marked[2]!;
     angular.y += _motionNow[3]! - _marked[3]!;
-  }
-
-  /** followGroup's measurements into `pose`: pitch, yaw, roll, the anchor's world x/y/z and body x/z, the
-   *  ground under the anchor and the lowest hub, what holds the body up, and the slope tilt. Its own method, with
-   *  no doubles in or out, so TurboFan inlines its `hypot2` and `Ground` calls: in followGroup they lost the
-   *  inlining budget to the matrix calls, and each call left out boxed its doubles (~20 KB per race frame). */
-  private measurePose(): void {
-    const cell = this.at.cell;
-    const engL = this.at.engineL;
-    const engR = this.at.engineR;
-    const axle = this.at.axleR;
-    // Heading: the engine mid → axleR axis in world, minus the same axis's angle in the body frame
-    // the masses were last clamped into (`local`), seen under the pitch and roll the frame is about to
-    // take (YXZ: world = yaw · pitch · roll · local). Reading it against a fixed +z assumed that axis
-    // never tilts in the body; an asymmetric crush holds it tilted there, so every call turned the
-    // frame by the tilt and clampLocal wrote the turn back into world — up to ~1 rad per frame at a
-    // dozen calls per frame (the "wreck spins on the spot" defect). Leaving the frame's own pitch and
-    // roll out did the same with the tilt's yaw coupling (dump16 replay: Khaki 11.7 → 7.3 rad/s).
-    const fx = (engL.world.x + engR.world.x) * 0.5 - axle.world.x;
-    const fy = (engL.world.y + engR.world.y) * 0.5 - axle.world.y;
-    const fz = (engL.world.z + engR.world.z) * 0.5 - axle.world.z;
-    const yawLen = hypot2(fx, fz);
-    // Pitch and roll stay absolute and clamped: they are re-read each call, never accumulated.
-    const plant = !this.bidirectional && this.quietTime() > PLANT_QUIET;
-    // A planted wreck levels out from 0.35 s quiet, to the ground plane under its hubs (the world's level on the
-    // flat), and a hit tilts it back, each eased over LEVEL_TIME of sim time. Either switch in one call swung every
-    // mass through the tilt: a stopped 64 km/h head-on's roof jumped 0.127 m in one slice (pitch −0.2 → 0), and a
-    // parked derby wreck nudged back into play 0.069 m (pitch 0 → −0.08, derby seed 1, c6 at 27.12 s). Levelled
-    // to the world's 0 on a slope, it sat 21° off a −21° road with its tail 48 cm under it.
-    const ease = (this.elapsed - this.leanAt) / LEVEL_TIME;
-    this.leanAt = this.elapsed;
-    this.lean += Math.max(-ease, Math.min(ease, (plant && this.quietTime() >= 0.35 ? 0 : 1) - this.lean));
-    const pitch = Math.max(-0.2, Math.min(0.22, detAtan2(-fy, Math.max(yawLen, 0.15)))) * this.lean;
-    const roll = Math.max(-0.5, Math.min(0.5, (engR.world.y - engL.world.y) * 0.55)) * this.lean;
-    const tilt = Number.isFinite(pitch + roll);
-    _sc[0] = tilt ? pitch : 0;
-    _sc[2] = tilt ? roll : 0;
-    sinCosAt(_sc, 0);
-    sinCosAt(_sc, 2);
-    const sp = _sc[0]!;
-    const cp = _sc[1]!;
-    const sr = _sc[2]!;
-    const cr = _sc[3]!;
-    const ax = (engL.local.x + engR.local.x) * 0.5 - axle.local.x;
-    const ay = (engL.local.y + engR.local.y) * 0.5 - axle.local.y;
-    const az = (engL.local.z + engR.local.z) * 0.5 - axle.local.z;
-    const bx = ax * cr - ay * sr;
-    const bz = (ax * sr + ay * cr) * sp + az * cp;
-    const yaw = yawLen > 0.15 && hypot2(bx, bz) > 0.15 ? detAtan2(fx, fz) - detAtan2(bx, bz) : this.prevYaw;
-    // Anchor: a planted wreck on its hubs, a live one on its cell — each at the world point where the
-    // last clamp held it in the body (`local`), under the rotation the masses are about to be clamped
-    // in. Anchoring on rest, or under a yaw-only frame, jumped the group (and every pinned hub) by the
-    // cell's up-to-cap offset or by tilt × height at each plant switch, inside one dt = 0 call. A hub's point is where it
-    // stood (`hubStand`), not its pin: a planted hub is never written back, so with the pins the anchor read each hub's
-    // standing offset (0.1–0.5 m) and the set changing when one popped re-anchored the wreck by their difference.
-    let wx = cell.world.x,
-      wy = cell.world.y,
-      wz = cell.world.z,
-      lx = cell.local.x,
-      lz = cell.local.z;
-    if (plant) {
-      let hubM = 0,
-        hx = 0,
-        hy = 0,
-        hz = 0,
-        hlx = 0,
-        hlz = 0;
-      for (let mi = 0; mi < this.masses.length; mi++) {
-        const m = this.masses[mi]!;
-        if (!m.hub || m.popped) continue;
-        hx += m.world.x * m.mass;
-        hy += m.world.y * m.mass;
-        hz += m.world.z * m.mass;
-        hlx += this.hubStand[mi * 2]! * m.mass;
-        hlz += this.hubStand[mi * 2 + 1]! * m.mass;
-        hubM += m.mass;
-      }
-      if (hubM > 1e-8) {
-        wx = hx / hubM;
-        wy = hy / hubM;
-        wz = hz / hubM;
-        lx = hlx / hubM;
-        lz = hlz / hubM;
-      }
-    }
-    const p = this.pose;
-    p[0] = pitch;
-    if (Number.isFinite(yaw)) {
-      _sc[4] = yaw;
-      sinCosAt(_sc, 4);
-      p[1] = detAtan2(_sc[4]!, _sc[5]!);
-    } else p[1] = this.prevYaw;
-    p[2] = roll;
-    p[3] = wx;
-    p[4] = wy;
-    p[5] = wz;
-    p[6] = lx;
-    p[7] = lz;
   }
 
   /** Move the whole wreck, including planted hubs, so a bowl clip is not undone next frame. */

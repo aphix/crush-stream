@@ -677,7 +677,7 @@ export class StreamedDeformation extends DeformSolve {
   /** The solver arrays and vectors outside the scalar fields, `masses`, `beams` and `clusters` (the cage corners and the sensors' positions too: the next step's contacts read them before the structure step moves them) that one step leaves for the next to read (built with the car: a recorder's steady state allocates nothing). `massPos`: where the last skin bake had each mass, which the next step's `SKIN_DRIFT` test reads (left out, a restored wreck baked or kept a bake the live one did not). `keptTurn`: the wreck's kept turn (`keptSpin`), which its `yawRate` and so its doors' swing drive read (left out, a restored wreck's open door swung 1e-11 rad off and slowed the next striker differently). */
   private readonly simTables = {
     vecs: [this.impactLocal, this.impactInward, this.bodyC, this.bodyRestC, this.frameUp, ...this.cages.flatMap((c) => c.corners), ...this.sensors.map((x) => x.pos), ...this.skinRest],
-    arrays: [this.endEbs2, this.floorPost, this.pose, this.hubStand, this.massPos, this.keptTurn],
+    arrays: [this.endEbs2, this.floorPost, this.hubStand, this.massPos, this.keptTurn],
   };
 
   private simBlocks(): { vecs: THREE.Vector3[]; arrays: Float64Array[] } {
@@ -700,9 +700,8 @@ export class StreamedDeformation extends DeformSolve {
    * read into `buf`, or with `write` restored from it. Every scalar field (crash clocks, crush, settle and plant
    * state; not the renderer's skin flags); the current hit (`impactLocal`, `impactInward`), the body frame
    * (`bodyC`, `bodyRestC`) and the body's up as the last structure step took it (`frameUp`: a wreck that rides its body takes no structure step, and what
-   * `hubsPlanted` reads of it is the live car's, not a rolled wreck's restored upright), each end's accumulated hit energy (`endEbs2`), the ground under each mass and the body pose
-   * the last step measured (`floorPost`, `pose`: the next step's hub plane and suspension tilt
-   * read them before they are measured again); each mass's world, local and velocity with its crush offsets, each
+   * `hubsPlanted` reads of it is the live car's, not a rolled wreck's restored upright), each end's accumulated hit energy (`endEbs2`), the ground the last step read under the hubs
+   * (`floorPost`: the next clamp reads it before it is read again); each mass's world, local and velocity with its crush offsets, each
    * beam's rest and set, each shape cluster's plastic rest (q0, cm0, AqqInv, plane normal, `planar`, Sp) and the fit's
    * carried `Rprev` and `rotQ`, and the skin's fit rest (`skinRest`: each mass's rest plus its kept sets). Restored from the net
    * state alone, a wreck in the middle of a hit lost its masses' motion (up to 31 m/s about their mean) and its clocks:
