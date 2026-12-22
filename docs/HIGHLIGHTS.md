@@ -41,8 +41,8 @@ step in which a car is put on a spot (a respawn, a police wake or put-away, a st
 killed from outside the crash sim (a guard's gunfire: `DeformableCar.disable` makes it a wreck with a dead drivetrain and counts `DeformableCar.kills`) takes one more at once, because the replay cannot drive a car there or re-run the kill. A clip keeps **the keyframe it starts at, with every
 car of the clip, and one more per later step that put some of its cars on a spot, with those cars alone** (`cutKey`).
 Nothing else is kept: the replay is the sim that recorded it (docs below), so a keyframe in between would correct nothing
-and cost a wreck's 21 KB solver state each. A wreck is 2619 doubles (21 KB) in the first keyframe (the clusters' fit state and skin fit, the masses,
-the arrays and scalars, the cage's refit history 388 doubles), and a car put on a spot is some 400 bytes.
+and cost a wreck's 23 KB solver state each. A wreck is 2837 doubles (23 KB) in the first keyframe (the clusters' fit state and skin fit, the masses,
+the arrays and scalars, the cage's refit history 408 doubles), and a car put on a spot is some 400 bytes.
 
 An impact is any contact (car–car, wall or prop) closing at `IMPACT_MIN` (12.5 m/s, 45 km/h) or more, whose pair had been
 apart for `REHIT_S` (0.35 s), so grinding never re-counts. 12.5 m/s is the speed at which a lone sedan head-on reaches `MIN_SCORE`: a slower bump could only join a cluster and lift its car count and score (owner 10-05: "multi car pileups are just slow bumps"). Measured on 192 races (city, oval with police, breaker-yard, dam-spine, seeds 1-48): the old 5 m/s floor kept 81 of 150 oval-police clips as 3+-car pile-ups, 34 of them (and 8 of 9 on the city) only through bumps under 12 m/s; 49 of 56 city "pile-up" titles had two cars hit (the title counted the bystanders in the shot). The title now counts the cars hit (`HighlightClip.hit`, ≥ 3 for "N-car pile-up").
@@ -199,8 +199,8 @@ crash it recorded. What it takes, each found by the replay straying from the liv
   (`hingePose`), never from what was drawn: drawing writes the mesh from the last bake and solves nothing (`engine/cage-draw-independence.test.ts`:
   a race with and without an extra `updateSkin()` on every car at every step is bit-identical). The fit is skipped while no mass or hub moved
   `REFIT_EPSILON` (1 cm), no cluster map or cage corner changed enough to move a vertex that far (`mapReach`, `coReach`), and no panel flag changed or panel tip moved `REFIT_EPSILON` (the pose of a torn-off or shattered pane is not read), so what a car stands on depends on that fit's history: a keyframe carries the cage's last-fit inputs as float32
-  (`CarCage.writeState`: 388 doubles, the fit reads exactly those floats), each cluster's skin fit (`skinRprev`, `skinRotQ`) and the
-  cage and baked flags, through `DeformableCar.solverState`. A wreck's solver state is 2619 doubles (21 KB) per keyframe, 598 of them these.
+  (`CarCage.writeState`: 408 doubles, the fit reads exactly those floats), each cluster's skin fit (`skinRprev`, `skinRotQ`) and the
+  cage and baked flags, through `DeformableCar.solverState`. A wreck's solver state is 2837 doubles (23 KB) per keyframe, 619 of them these.
 - **The course's memory** (9, 23). Each keyframe carries per car its wall contact history and road projection hint, and the
   race's knocked props and leaning posts (`RaceField.remember`, `knockTo`, `leanTo`): a replay starts from the course the live race had. From there its own cars lean and
   break the posts they meet; a post a car the clip leaves out leans during the clip stands as it did at the start (one it breaks is listed below).
