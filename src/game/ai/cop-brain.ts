@@ -332,7 +332,7 @@ export abstract class CopBrain {
   think(self: AiCar, cars: readonly AiCar[], dt: number): DriveInput {
     this.driven = false;
     const cls = this.cls[self.id]!;
-    this.surf = SURFACES[this.track.ground().surfaceAt(self.x, self.z)];
+    this.surf = SURFACES[this.track.ground().surfaceAtPoint(self)];
     this.turnMax = turnRate(cls, hypot2(self.vx, self.vz), this.surf);
     const out = this.drive(self, cars, dt);
     if (this.driven) {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { physicsSlice } from "../contact/sat.ts";
 import * as THREE from "three";
 import { DRIVE, idleDrive } from "../vehicle/car-drive.ts";
@@ -8,7 +8,7 @@ import { snapshotAiCar } from "../match/derby.ts";
 import { aggression, BLOCKABLE, CALM_END, copsWanted, HUNT, RAM_AFTER, RAMP, RUN_UP, SETTLE } from "./hunter.ts";
 import { humanSlot } from "../match/survival.ts";
 import { ATTACK, attackTarget } from "./cop-brain.ts";
-import { setGround } from "../world/ground.ts";
+import { Ground, setGround, STEP_UP } from "../world/ground.ts";
 import type { PropCollider } from "../world/placements.ts";
 import { blankProjection, projectPath } from "../world/track.ts";
 import { FINE_HZ, FRAME_HZ } from "../kernel/constants.ts";
@@ -17,7 +17,7 @@ import { atFullAggression, onRamp } from "./ramp.test-util.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { turnRate } from "./race-ai.ts";
 import { assignClass, classStats } from "../vehicle/vehicle-classes.ts";
-import { SURFACES } from "../world/catalog.ts";
+import { SURFACE_IDS, SURFACES } from "../world/catalog.ts";
 
 // The rows below pin the pack at full aggression (the end of the ramp, today's pack from the green); the ramp's own rows call `onRamp`.
 atFullAggression();
@@ -31,6 +31,30 @@ describe("given the Survival schedule of how many cops are wanted as the heat go
     expect(copsWanted(HUNT.every * 3 + 1, n)).toBe(n + 3);
     expect(copsWanted(10_000, n)).toBe(HUNT.cap);
     expect(copsWanted(-5, n), "before the green nothing is added").toBe(n);
+  });
+});
+
+/** The height (m) of the gravel deck over the asphalt in the row below. */
+const DECK_Y = 6;
+
+describe("given an asphalt road under a gravel bridge deck", () => {
+  it("when a cop drives under it and then over it, then he plans with the grip of the road he is on each time", () => {
+    const ground = new Ground();
+    ground.addPlane(0, -100, 100, -100, 100, Infinity);
+    const gravel = SURFACE_IDS.indexOf("gravel");
+    ground.addDeck(0, DECK_Y, -20, 0, DECK_Y, 20, 8, 0, 0, 0, gravel, gravel, STEP_UP);
+    const r = rig();
+    const cop = r.cars[1]!;
+    const read = vi.spyOn(track, "ground").mockReturnValue(ground);
+    try {
+      for (const [y, surface] of [[0, "asphalt"], [DECK_Y, "gravel"]] as const) {
+        Object.assign(cop, { x: 0, y, z: 0 });
+        r.brain.think(cop, r.cars, 1 / FRAME_HZ);
+        expect(r.brain["surf"], `${y} m up`).toBe(SURFACES[surface]);
+      }
+    } finally {
+      read.mockRestore();
+    }
   });
 });
 
