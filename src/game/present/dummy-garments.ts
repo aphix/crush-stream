@@ -455,8 +455,9 @@ function fade(wash: { x: number; y: number; halfX: number; halfY: number; peak: 
 /** A crew neck (the slot's scoop texel): the height (m, the man's rest) of the tip of the cone that cuts it, nothing, and its rib's width (m) down the cloth. On the man the ring stands 1.445 m up in front, 1.465 behind and 1.475 over the shoulders. */
 const CREW_TIP = 1.383;
 export const CREW_NECK = [CREW_TIP, 0, 0.018] as const;
-/** The same ring under a shirt's or a suit's own collar: no rib. */
-export const COLLARED_NECK = [CREW_TIP, 0, 0] as const;
+/** The same ring, wider and with no rib, under a suit's and a uniform's shirt collar: outside the collar's top, or cloth shows over it, and inside what the collar covers, or skin shows below it. */
+export const JACKET_NECK = [1.365, 0, 0] as const;
+export const UNIFORM_NECK = [1.37, 0, 0] as const;
 
 /**
  * The casual outfits' seams in the man's rest metres (the shorts wear the same over their own cut): the jeans' fly

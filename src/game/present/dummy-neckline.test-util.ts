@@ -138,6 +138,13 @@ export function neckRing(columns: readonly Column[], shader: NeckShader, scoop: 
   });
 }
 
+/** The highest cloth (m, as drawn) the neckline leaves on `columns`. */
+export function highestCloth(columns: readonly Column[], shader: NeckShader, scoop: Texel): number {
+  let highest = -Infinity;
+  for (const { sections } of columns) for (const section of sections) for (const { rest, at } of section) if (rest.y <= shader.neckline(scoop, rest)) highest = Math.max(highest, at.y);
+  return highest;
+}
+
 /** How many times round `ring` its drawn height turns from rising to falling or back, a wobble under `ignored` m not counted: 2 for one dip. */
 export function heightReversals(ring: readonly RingPoint[], ignored: number): number {
   const heights = ring.map(({ at }) => at.y);

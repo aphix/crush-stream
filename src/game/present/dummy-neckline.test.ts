@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { driverLook, OUTFIT, type DriverLook } from "./driver-look.ts";
-import { heightReversals, litFragment, neckColumns, neckRing, neckShaderOf, scoopOf } from "./dummy-neckline.test-util.ts";
+import { drawnRows } from "./dummy-pose.test-util.ts";
+import { heightReversals, highestCloth, litFragment, neckColumns, neckRing, neckShaderOf, scoopOf } from "./dummy-neckline.test-util.ts";
 import { figureIn, type PoseName } from "./dummy-posed.test-util.ts";
+import { ROLE } from "./dummy-rig.ts";
 
 const MAN: DriverLook = { ...driverLook(1, 0), woman: false };
 /** Neighbouring points of a neckline are this many degrees apart round the neck: 4 to 6 mm along it. */
@@ -13,6 +15,9 @@ const WOBBLE = 0.003;
 const RING_TURNS = 4;
 /** The rib is this wide all round (m). */
 const RIB = [0.012, 0.024] as const;
+/** Jacket and shirt cloth end at the shirt collar's top, at most this far over it and this far under it (m). */
+const OVER_COLLAR = 0.001;
+const UNDER_COLLAR = 0.01;
 /** Her scoop's edge in front of the shoulder's top, from here to here (degrees from her +x), runs at least this far out (m). */
 const SCOOP_SIDE = [24, 48] as const;
 const SCOOP_WIDE = 0.09;
@@ -56,6 +61,26 @@ describe("given a man in a crew neck", () => {
       expect(Math.min(...ribs), "the rib's narrowest (m)").toBeGreaterThan(RIB[0]);
       expect(Math.max(...ribs), "the rib's widest (m)").toBeLessThan(RIB[1]);
       expect(Math.max(...ring.map(({ grooves }) => grooves)), "grooves under the neckline").toBe(1);
+    });
+  }
+});
+
+describe("given a man in a shirt collar", () => {
+  const testCases = [
+    { it: "when he stands in a suit, then no jacket shows over his white collar and it reaches up to it", cop: false },
+    { it: "when a cop stands in his uniform, then no shirt shows over his collar and it reaches up to it", cop: true },
+  ] as const;
+
+  for (const testCase of testCases) {
+    it(testCase.it, () => {
+      const look = { ...MAN, outfit: OUTFIT.SUIT };
+      const collared = drawnRows(testCase.cop, look).rows.filter(({ wear, role }) => wear && role === ROLE.COLLAR);
+      expect(collared.length, "vertices of the collar").toBeGreaterThan(0);
+      const collarTop = Math.max(...collared.map(({ at }) => at.y));
+      const figure = figureIn("rest", testCase.cop, look);
+      const cloth = highestCloth(neckColumns(figure, BEARING_STEP), neckShaderOf(litFragment(figure.mesh)), scoopOf(figure));
+      expect(cloth - collarTop, "the highest cloth over the collar's top (m)").toBeLessThan(OVER_COLLAR);
+      expect(collarTop - cloth, "the highest cloth under the collar's top (m): no gap of skin").toBeLessThan(UNDER_COLLAR);
     });
   }
 });
