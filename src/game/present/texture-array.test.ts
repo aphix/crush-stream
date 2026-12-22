@@ -8,6 +8,7 @@ const LAYERS = 3;
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 /** A strip of `LAYERS` pictures of `EDGE` texels as a headless run decodes one: a bitmap that carries its bytes (`pixelsOf` reads them from `data`). */
@@ -17,6 +18,8 @@ function stripOf(): ImageBitmap {
 }
 
 async function loadedStrip(): Promise<THREE.DataArrayTexture> {
+  // Three's loader warns as it is made where the page has none (node); the strip's own load below never calls it.
+  vi.stubGlobal("createImageBitmap", async () => stripOf());
   vi.spyOn(THREE.ImageBitmapLoader.prototype, "loadAsync").mockResolvedValue(stripOf());
   return loadLayers({ url: "strip.webp", layers: LAYERS, colorSpace: THREE.SRGBColorSpace, anisotropy: 8 });
 }
