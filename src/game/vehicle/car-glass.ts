@@ -712,9 +712,10 @@ function cageSideSpan(style: BodyStyle, name: GlassName): SideSpan {
   return name.startsWith(PART_FAMILY.door) ? doorSpan(style) : quarterSpan(style, style.quarter);
 }
 
-/** Points along the top edge of side or rear pane `name` where the roof frames it, in car space at rest (x, y, z each); none for the laminated windshield, which holds in a bent frame. */
+/** The two ends of side pane `name`'s top edge, where the roof frames it, in car space at rest (x, y, z each); none for the windshield and the rear glass, which are panels of the cage and go by their frames alone. */
 export function paneHeader(style: BodyStyle, name: GlassName): Float64Array {
-  if (name === "windshield") return new Float64Array(0);
-  if (name === "rear") return Float64Array.from([-1, 0, 1].flatMap((xn) => quadPoint(rearGlassQuad(style), xn, 1).toArray()));
-  return Float64Array.from([0, 1].flatMap((across) => sidePoint(name.endsWith("L") ? -1 : 1, style, cageSideSpan(style, name), across, 1).toArray()));
+  if (name === "windshield" || name === "rear") return new Float64Array(0);
+  const out = new Float64Array(6);
+  for (let p = 0; p < 2; p++) sidePoint(name.endsWith("L") ? -1 : 1, style, cageSideSpan(style, name), p, 1).toArray(out, p * 3);
+  return out;
 }
