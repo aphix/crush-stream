@@ -92,8 +92,8 @@ export const POLICE: BodyStyle = {
    * tail face in its recess (y 0.6-0.745).
    */
   bumpers: {
-    front: { ...SEDAN.bumpers.front, trim: "black", top: undefined, edge: undefined },
-    rear: { ...SEDAN.bumpers.rear, trim: "black", top: undefined, edge: undefined, band: undefined, plate: 0.67 },
+    front: { ...SEDAN.bumpers.front, trim: "black", top: [[0, 0.45], [0.62, 0.45]], edge: [[1.9, 0.45], [1.7, 0.45], [1.69, 0.32], [1.67, 0.22]] },
+    rear: { ...SEDAN.bumpers.rear, trim: "black", top: [[0, 0.63], [0.6, 0.63]], edge: [[-1.95, 0.63], [-1.76, 0.63], [-1.7, 0.46], [-1.69, 0.32]], band: undefined, plate: 0.67 },
   },
   /** The cruiser's two small round tips under the black bumper, one each side (rear iso: |x| ~0.5; inboard 0.4 on the sedan body's narrower tail floor). */
   exhaust: { tips: 2, x: 0.4, y: 0.3, size: [0.1, 0.06], shape: "round" },

@@ -9,7 +9,8 @@ import { carTone } from "./car-tones.ts";
 import { CAR_STYLE_IDS, CAR_STYLES, drawnStyle, type BodyStyle } from "./car-variants.ts";
 import { GRILLE_SEAT, MIRROR_REACH, MIRROR_ROOT, PART_KIND, partGeometry, PLATE_RISE, type PartKind } from "./part-geometry.ts";
 import { makeChassisGeometry } from "./car-chassis-mesh.ts";
-import { glassX, makeBumperGeometry, makeHoodGeometry, makeTrunkGeometry } from "./car-mesh.ts";
+import { makeBumperShell } from "./car-bumper-shell.ts";
+import { glassX, makeHoodGeometry, makeTrunkGeometry } from "./car-mesh.ts";
 import { bootPivot } from "./hinge-spec.ts";
 import { DRIVER_SIDE, FITTING_ATTRIBUTE, FITTING_TONE } from "./constants.ts";
 import { BAND_PROUD } from "./car-fittings-mesh.ts";
@@ -772,7 +773,7 @@ function builtLamp(style: BodyStyle, which: keyof LampShapes, side = 1): BuiltLa
   const seat = style.bumpers[front ? "front" : "rear"].seat;
   const shape = style.lamps.shapes![which]!;
   const sources: SkinSource[] = bumper
-    ? [{ geo: makeBumperGeometry(front, style), offset: new THREE.Vector3(0, seat.y, front ? seat.z : -seat.z), lid: false, mirror }, ...(shape.onBody ? [body] : [])]
+    ? [{ geo: makeBumperShell(front, style), offset: new THREE.Vector3(0, seat.y, front ? seat.z : -seat.z), lid: false, mirror }, ...(shape.onBody ? [body] : [])]
     : [{ geo: front ? makeHoodGeometry(style) : makeTrunkGeometry(style), offset: new THREE.Vector3(0, ...(front ? style.hood.origin : bootPivot(style.boot))), lid: true, mirror }, body];
   const skin = new LampSkin(sources, zEnd, front ? 1 : -1, `${style.id} ${which} lamp${mirror ? " (left)" : ""}`);
   const lift = bumper ? bandLift(shape, style.bumpers[front ? "front" : "rear"]) : 0;
