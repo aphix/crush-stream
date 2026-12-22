@@ -544,10 +544,10 @@ export abstract class CarCore {
   protected readonly bumperMaterials: MaterialId[] = [];
   /** The [front, rear] bumper parts, also listed in `parts`. */
   protected bumperParts!: readonly [DetachPart, DetachPart];
-  /** Each bumper's cover on the body's skin (`rideCover`), its group's pose in the car's frame when it was last laid there, and whether this frame's pose laid it. */
+  /** Each bumper's cover on the body's skin (`rideCover`), its group's pose in the car's frame, and the version of the drawn skin it was last laid on. */
   protected coverRides!: readonly CoverRide[];
   protected readonly coverPoses: readonly [THREE.Matrix4, THREE.Matrix4] = [new THREE.Matrix4(), new THREE.Matrix4()];
-  protected readonly coverFitted = new Uint8Array(2);
+  protected readonly coverSkins = new Int32Array(2).fill(-1);
   protected hood: THREE.Mesh;
   protected trunk: THREE.Mesh;
   protected doorL: THREE.Group;

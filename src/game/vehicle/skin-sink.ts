@@ -2,22 +2,24 @@ import * as THREE from "three";
 import type { PanelTies, RimRide, SinkRows } from "./panel-ties.ts";
 
 /** A lid or door swung further than this (rad) stands open: the skin under it is seen. */
-const OPEN = 0.05;
-/** The furthest (m) one held point sinks a vertex. */
-const DEEPEST = 0.15;
+const STANDS_OPEN = 0.05;
+/** The furthest (m) a vertex is sunk. What would have to go further is not under its panel any more: it stays where it is. */
+const DEEPEST_M = 0.04;
+/** A panel's face turned from a vertex's way in past this (cosine) has folded over and says nothing of what is under it. */
+const FOLDED_COS = 0.5;
 /** Numbers a panel's pose is told by: whether it covers its skin, then its matrix's three rows. */
-const POSE = 1 + 12;
+const POSE_NUMBERS = 1 + 12;
 
 /** A panel on the car: its part (what swings it, and whether it is off), the object that part poses and its mesh there. */
-export interface SunkPanel {
+interface SunkPanel {
   part: { detached: boolean; swing: { theta: number } | null; object: THREE.Object3D };
   mesh: THREE.Mesh;
 }
 
 const _pose = new THREE.Matrix4();
 const _inverse = new THREE.Matrix4();
-/** Per skin vertex, 1 + its place among the ones sunk so far this pass; all 0 between passes. Grown to the largest body. */
-const WORK = { slot: new Int32Array(0) };
+/** How far (m) the panel being read sinks each place it hides. Grown to the most any panel hides. */
+const WORK = { deep: new Float64Array(0) };
 
 /** Writes `position`, a lid's vertices as its cage has them, where the skin `skin` carries its rim. Allocates nothing. */
 export function rideRim(position: Float32Array, rim: RimRide, skin: Float32Array): void {
@@ -45,7 +47,7 @@ export class SkinSink {
   private readonly ties: PanelTies;
   private readonly skin: THREE.BufferAttribute;
   private readonly panels: readonly SunkPanel[];
-  /** The vertices sunk (offsets), each where the skin has it and where it is drawn; made at the car's first dent. */
+  /** The vertices sunk (offsets) in the order they were, each where it stood before and where it was put; made at the car's first dent. */
   private at = new Int32Array(0);
   private own = new Float32Array(0);
   private sunk = new Float32Array(0);
@@ -59,8 +61,8 @@ export class SkinSink {
     this.ties = ties;
     this.skin = skin;
     this.panels = panels;
-    this.poses = new Float64Array(panels.length * POSE).fill(NaN);
-    if (WORK.slot.length < skin.count) WORK.slot = new Int32Array(skin.count);
+    this.poses = new Float64Array(panels.length * POSE_NUMBERS).fill(NaN);
+    for (const { hidden } of ties.rows) if (WORK.deep.length < hidden.length) WORK.deep = new Float64Array(hidden.length);
   }
 
   /** The skin itself back where it was sunk; a vertex written since stands as written. */
@@ -69,8 +71,10 @@ export class SkinSink {
     this.laid = false;
     const skin = this.skin.array as Float32Array;
     const { at, own, sunk } = this;
-    for (let i = 0, r = 0; i < this.count; i++, r += 3) {
+    // Last sunk first: a place under two panels was sunk twice.
+    for (let i = this.count - 1; i >= 0; i--) {
       const o = at[i]!;
+      const r = i * 3;
       if (skin[o] !== sunk[r] || skin[o + 1] !== sunk[r + 1] || skin[o + 2] !== sunk[r + 2]) continue;
       skin[o] = own[r]!;
       skin[o + 1] = own[r + 1]!;
@@ -97,17 +101,20 @@ export class SkinSink {
     const before = this.count;
     this.count = 0;
     if (this.at.length === 0) this.makeRoom();
-    for (let k = 0; k < this.panels.length; k++) if (this.poses[k * POSE] === 1) this.sinkUnder(k, skin);
-    this.spreadToCopies(skin);
+    for (let k = 0; k < this.panels.length; k++) {
+      if (this.poses[k * POSE_NUMBERS] === 0) continue;
+      this.readDepths(k, skin);
+      this.sinkPlaces(this.ties.rows[k]!, skin);
+    }
     if (before > 0 || this.count > 0) this.skin.needsUpdate = true;
     this.version = this.skin.version;
   }
 
   private makeRoom(): void {
-    const { hidden } = this.ties;
-    this.at = new Int32Array(hidden);
-    this.own = new Float32Array(hidden * 3);
-    this.sunk = new Float32Array(hidden * 3);
+    const { most } = this.ties;
+    this.at = new Int32Array(most);
+    this.own = new Float32Array(most * 3);
+    this.sunk = new Float32Array(most * 3);
   }
 
   /** Reads which panels cover their skin and where each stands in the car's frame; whether any changed. */
@@ -115,8 +122,8 @@ export class SkinSink {
     let moved = false;
     for (let k = 0; k < this.panels.length; k++) {
       const { part, mesh } = this.panels[k]!;
-      const p = k * POSE;
-      const covers = part.detached || (part.swing !== null && part.swing.theta > OPEN) ? 0 : 1;
+      const p = k * POSE_NUMBERS;
+      const covers = part.detached || (part.swing !== null && part.swing.theta > STANDS_OPEN) ? 0 : 1;
       if (this.poses[p] !== covers) moved = true;
       this.poses[p] = covers;
       if (covers === 0) continue;
@@ -133,13 +140,14 @@ export class SkinSink {
     return moved;
   }
 
-  /** Sinks what panel `k` keeps under it: each held point short of its gap goes in along the face over it, carried by its hidden corners. */
-  private sinkUnder(k: number, skin: Float32Array): void {
+  /** Into `WORK.deep`: how far panel `k` sinks each place it hides, the most any point held there is short of its gap along that place's way in; leaves the panel's pose in `_pose`. */
+  private readDepths(k: number, skin: Float32Array): void {
     const { part, mesh } = this.panels[k]!;
-    const { verts, weights, face, gap, sinks, share }: SinkRows = this.ties.rows[k]!;
+    const { hidden, ways, verts, weights, corners, share, face, gap }: SinkRows = this.ties.rows[k]!;
+    const { deep } = WORK;
+    deep.fill(0, 0, hidden.length);
     const at = mesh.geometry.getAttribute("position").array as Float32Array;
     poseOf(part.object, mesh);
-    const m = _pose.elements;
     const e = _inverse.copy(_pose).invert().elements;
     for (let h = 0, r = 0; h < gap.length; h++, r += 3) {
       const i = verts[r]!;
@@ -166,61 +174,53 @@ export class SkinSink {
       const nx = uy * vz - uz * vy;
       const ny = uz * vx - ux * vz;
       const nz = ux * vy - uy * vx;
-      const over = 1 / Math.max(1e-12, Math.sqrt(nx * nx + ny * ny + nz * nz));
-      const deep = ((ax - e[0]! * x - e[4]! * y - e[8]! * z - e[12]!) * nx + (ay - e[1]! * x - e[5]! * y - e[9]! * z - e[13]!) * ny + (az - e[2]! * x - e[6]! * y - e[10]! * z - e[14]!) * nz) * over;
-      const short = gap[h]! - deep;
+      const long = Math.sqrt(nx * nx + ny * ny + nz * nz);
+      const under = (ax - e[0]! * x - e[4]! * y - e[8]! * z - e[12]!) * nx + (ay - e[1]! * x - e[5]! * y - e[9]! * z - e[13]!) * ny + (az - e[2]! * x - e[6]! * y - e[10]! * z - e[14]!) * nz;
+      // Short of its gap by this much, times the face's length of normal.
+      const short = (gap[h]! * long - under) * share[h]!;
       if (short <= 0) continue;
-      const by = Math.min(DEEPEST, short * share[h]!) * over;
-      const dx = (m[0]! * nx + m[4]! * ny + m[8]! * nz) * by;
-      const dy = (m[1]! * nx + m[5]! * ny + m[9]! * nz) * by;
-      const dz = (m[2]! * nx + m[6]! * ny + m[10]! * nz) * by;
-      const bits = sinks[h]!;
-      if ((bits & 1) !== 0) this.push(skin, i, dx, dy, dz);
-      if ((bits & 2) !== 0) this.push(skin, j, dx, dy, dz);
-      if ((bits & 4) !== 0) this.push(skin, l, dx, dy, dz);
+      for (let q = r; q < r + 3; q++) {
+        const place = corners[q]!;
+        if (place < 0) continue;
+        const along = nx * ways[place * 3]! + ny * ways[place * 3 + 1]! + nz * ways[place * 3 + 2]!;
+        if (along < FOLDED_COS * long) continue;
+        const by = short / along;
+        if (by <= DEEPEST_M && by > deep[place]!) deep[place] = by;
+      }
     }
   }
 
-  /** The vertex at `o` moved in by (dx, dy, dz), its own place kept the first time. */
-  private push(skin: Float32Array, o: number, dx: number, dy: number, dz: number): void {
-    const { slot } = WORK;
-    if (slot[o / 3] === 0) {
-      const r = this.count * 3;
-      this.at[this.count++] = o;
-      slot[o / 3] = this.count;
-      this.own[r] = skin[o]!;
-      this.own[r + 1] = skin[o + 1]!;
-      this.own[r + 2] = skin[o + 2]!;
-    }
-    skin[o] = skin[o]! - dx;
-    skin[o + 1] = skin[o + 1]! - dy;
-    skin[o + 2] = skin[o + 2]! - dz;
-  }
-
-  /** Every vertex at a sunk place goes with the first of them, and each is noted as drawn. */
-  private spreadToCopies(skin: Float32Array): void {
-    const { at, own, sunk } = this;
+  /** Every vertex at the places of `rows` goes in as `WORK.deep` has it, and each is noted. */
+  private sinkPlaces(rows: SinkRows, skin: Float32Array): void {
+    const { hidden, ways } = rows;
     const { nextCopy } = this.ties;
-    const places = this.count;
-    for (let i = 0; i < places; i++) {
-      const o = at[i]!;
-      WORK.slot[o / 3] = 0;
-      const x = skin[o]!;
-      const y = skin[o + 1]!;
-      const z = skin[o + 2]!;
-      sunk[i * 3] = x;
-      sunk[i * 3 + 1] = y;
-      sunk[i * 3 + 2] = z;
-      for (let v = nextCopy[o / 3]!; v >= 0; v = nextCopy[v]!) {
+    const { at, own, sunk } = this;
+    const { deep } = WORK;
+    const m = _pose.elements;
+    for (let k = 0; k < hidden.length; k++) {
+      const by = deep[k]!;
+      if (by === 0) continue;
+      const wx = ways[k * 3]!;
+      const wy = ways[k * 3 + 1]!;
+      const wz = ways[k * 3 + 2]!;
+      const first = hidden[k]!;
+      const x = skin[first]! - (m[0]! * wx + m[4]! * wy + m[8]! * wz) * by;
+      const y = skin[first + 1]! - (m[1]! * wx + m[5]! * wy + m[9]! * wz) * by;
+      const z = skin[first + 2]! - (m[2]! * wx + m[6]! * wy + m[10]! * wz) * by;
+      for (let v = first / 3; v >= 0; v = nextCopy[v]!) {
+        const o = v * 3;
         const r = this.count * 3;
-        const c = v * 3;
-        at[this.count++] = c;
-        own[r] = skin[c]!;
-        own[r + 1] = skin[c + 1]!;
-        own[r + 2] = skin[c + 2]!;
-        sunk[r] = skin[c] = x;
-        sunk[r + 1] = skin[c + 1] = y;
-        sunk[r + 2] = skin[c + 2] = z;
+        at[this.count++] = o;
+        own[r] = skin[o]!;
+        own[r + 1] = skin[o + 1]!;
+        own[r + 2] = skin[o + 2]!;
+        skin[o] = x;
+        skin[o + 1] = y;
+        skin[o + 2] = z;
+        // As the skin holds them (singles): `raise` knows its own by them.
+        sunk[r] = skin[o]!;
+        sunk[r + 1] = skin[o + 1]!;
+        sunk[r + 2] = skin[o + 2]!;
       }
     }
   }

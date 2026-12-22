@@ -27,6 +27,8 @@ import { passesFor, smoothingNow, smoothNormals } from "./normal-smooth.ts";
 import { SCRATCH_MIN_SLIP } from "./paint-scrapes.ts";
 import { rideSkin } from "./trim-ride.ts";
 import { rideCover } from "./bumper-ride.ts";
+import { panelTiesOf } from "./panel-ties.ts";
+import { rideRim, SkinSink } from "./skin-sink.ts";
 import { tornSkinFor } from "./car-panels.ts";
 import { computeNormalsFast } from "../deform/fast-normals.ts";
 import { CREASE_STRIDE, creaseStations, raiseRidge, ridgeHeight } from "./lid-fold.ts";
@@ -109,6 +111,28 @@ export class DeformableCar extends CarParts {
   get hingesLatched(): boolean {
     return !this.swingFree();
   }
+  /** The panels on the body's skin (`panelTiesOf`), in this order: hood, boot lid, left and right door, front and rear bumper. The lids' rims ride it; what they all hide of it is drawn sunk under them. */
+  private readonly ties = panelTiesOf(
+    this.style,
+    [
+      { geometry: this.hood.geometry, rest: this.hoodRest, origin: this.hoodOrigin, rides: true },
+      { geometry: this.trunk.geometry, rest: this.trunkRest, origin: this.trunkOrigin, rides: true },
+      { geometry: this.doorMeshL.geometry, rest: this.doorLRest, origin: this.doorLOrigin, rides: false },
+      { geometry: this.doorMeshR.geometry, rest: this.doorRRest, origin: this.doorROrigin, rides: false },
+      { geometry: this.bumperMeshes[0]!.geometry, rest: this.coverRides[0]!.rest, origin: this.bumperParts[0].restPos, rides: false },
+      { geometry: this.bumperMeshes[1]!.geometry, rest: this.coverRides[1]!.rest, origin: this.bumperParts[1].restPos, rides: false },
+    ],
+    this.body.geometry,
+    this.deform.restSkin,
+  );
+  private readonly sink = new SkinSink(this.ties, this.body.geometry.getAttribute("position") as THREE.BufferAttribute, [
+    { part: this.hoodPart, mesh: this.hood },
+    { part: this.lidPart, mesh: this.trunk },
+    { part: this.doorParts[0]!, mesh: this.doorMeshL },
+    { part: this.doorParts[1]!, mesh: this.doorMeshR },
+    { part: this.bumperParts[0], mesh: this.bumperMeshes[0]! },
+    { part: this.bumperParts[1], mesh: this.bumperMeshes[1]! },
+  ]);
   private cageRig: CageRig | null = null;
   /** The car's contact shape: its drawn body (`CarCage`), fitted by `refitCage`. */
   get cage(): CarCage {
@@ -715,6 +739,7 @@ export class DeformableCar extends CarParts {
   /** Per rendered frame: the mesh follows the solve (skin, lamps, panels, glass, interior); nothing here changes the sim. `skinWritten`: the body's skin was just written, by a guest (`drawNetSkin`), and the rest follows it. */
   updateSkin(skinWritten = false): void {
     if (this.vaporized || this.falling) return;
+    this.sink.raise();
     this.followContourStrength();
     if (!skinWritten) {
       if (this.panelsFollow && !this.hoodPart.detached && this.hoodPart.hingeT !== this.hoodRidgeAt) this.deform.skinOwed = true;
@@ -734,11 +759,18 @@ export class DeformableCar extends CarParts {
       this.smoothDrawnSkin();
       if (this.panelsFollow) this.poseOpenShells();
     } else if (heldRewrote && this.nearView) this.roundHeldShells();
-    this.coverFitted.fill(0);
-    if (this.panelsFollow) this.followGlass();
-    if (this.panelsFollow && this.deform.skinnedThisFrame && this.deform.skinBaked) this.followCovers();
+    if (this.panelsFollow) {
+      this.followGlass();
+      this.followCovers();
+    }
+    this.sinkHiddenSkin();
     if (this.hullHelper?.visible) this.updateHullHelper();
     this.settleCasters();
+  }
+
+  /** Last of every write of the drawn skin: what the panels of a dented car hide of it goes in under them (`SkinSink`). Whoever reads or writes that skin raises it first. */
+  private sinkHiddenSkin(): void {
+    if (this.panelsFollow) this.sink.lay();
   }
 
   /** LoD catch-up once the camera has moved: write a deferred dent before this car is drawn. */
@@ -748,6 +780,7 @@ export class DeformableCar extends CarParts {
       this.settleHold();
       return;
     }
+    this.sink.raise();
     this.poseLamps();
     this.fitInterior();
     if (this.panelsFollow) {
@@ -757,9 +790,9 @@ export class DeformableCar extends CarParts {
     this.smoothDrawnSkin();
     if (this.panelsFollow) {
       this.poseOpenShells();
-      this.coverFitted.fill(0);
       this.followCovers();
     }
+    this.sinkHiddenSkin();
   }
 
   /** The engine's LoD verdict: only a car skinned every frame (near or big on screen) is drawn round; one coming into that range is re-skinned once so it arrives smoothed. */
@@ -789,34 +822,45 @@ export class DeformableCar extends CarParts {
   /** Lays on the meshes the lifts their holds noted, and finds them again where a wheel's move they let pass is over `holdDrift` now (a paused game's camera came near), unless no camera sees the car: before it is drawn. */
   settleHold(): void {
     if (this.holdDeferred) return;
+    this.sink.raise();
     if (this.holdIgnored > this.holdDrift) this.holdSkinOffTyres(false);
     this.layOwedHold();
+    if (this.panelsFollow) this.followCovers();
+    this.sinkHiddenSkin();
+  }
+
+  override settleParts(): void {
+    if (!this.partsOwed || this.unseen) return;
+    this.sink.raise();
+    super.settleParts();
+    this.sinkHiddenSkin();
   }
 
   protected override fitCover(p: DetachPart, drawn: boolean): void {
     const i = p === this.bumperParts[0] ? 0 : 1;
     this.coverPoses[i]!.copy(p.object.matrix);
-    this.coverFitted[i] = 1;
     if (!this.deform.skinBaked) return;
     let geometry = this.body.geometry;
     if (!drawn) {
       geometry = tornSkinFor(geometry);
       this.deform.readBakedSkin(geometry);
     }
-    this.layCover(i, geometry.getAttribute("position").array as Float32Array);
+    this.layCover(i, geometry.getAttribute("position") as THREE.BufferAttribute, drawn);
   }
 
-  /** Bumper `i`'s cover on `skin`, and with the front one its push bar. */
-  private layCover(i: number, skin: Float32Array): void {
-    const ahead = rideCover(this.bumperMeshes[i]!.geometry, this.coverRides[i]!, skin, this.coverPoses[i]!);
+  /** Bumper `i`'s cover on `skin` (the `drawn` one or the sim's bake), and with the front one its push bar. */
+  private layCover(i: number, skin: THREE.BufferAttribute, drawn: boolean): void {
+    const ahead = rideCover(this.bumperMeshes[i]!.geometry, this.coverRides[i]!, skin.array as Float32Array, this.coverPoses[i]!);
+    this.coverSkins[i] = drawn ? skin.version : -1;
     if (i === 0) this.standBar(ahead);
   }
 
-  /** The skin was just written: each bumper on the car whose pose did not lay its cover on it already (`fitCover`) is laid on it now, as last posed. */
+  /** Each bumper on the car whose cover was last laid on an older skin than the drawn one is laid on it now, as last posed: a tyre hold moves that skin too, so the cover is the same however long ago the skin was held. */
   private followCovers(): void {
-    const skin = this.body.geometry.getAttribute("position").array as Float32Array;
+    if (!this.deform.skinBaked) return;
+    const skin = this.body.geometry.getAttribute("position") as THREE.BufferAttribute;
     for (let i = 0; i < 2; i++) {
-      if (this.coverFitted[i] === 0 && !this.bumperParts[i]!.detached) this.layCover(i, skin);
+      if (this.coverSkins[i] !== skin.version && !this.bumperParts[i]!.detached) this.layCover(i, skin, true);
     }
   }
 
@@ -840,6 +884,7 @@ export class DeformableCar extends CarParts {
   }
 
   protected override layOwedHold(): void {
+    this.sink.raise();
     this.bodyTyres?.settle();
     if (!this.hoodOff()) this.hoodTyres?.settle();
     if (this.holdRewroteNormals() && this.nearView) this.roundHeldShells();
@@ -929,23 +974,29 @@ export class DeformableCar extends CarParts {
     if (this.skinFollows("doorR")) smoothNormals(this.doorMeshR.geometry, this.doorRRest, strength, this.drawnRest("doorR"));
   }
 
-  /** The bonnet on the body's lattice, buckled into its ridge at the crease line by the crush its hinge value holds (`ridgeHeight`); the cage's hood stands the same (`readCageLive`). `torn`: as the sim's own lattice has it, the loose part's shape. */
+  /** The bonnet on the body's lattice, its rim on the skin it is shut on (`rideRim`), buckled into its ridge at the crease line by the crush its hinge value holds (`ridgeHeight`); the cage's hood stands the same (`readCageLive`). `torn`: as the sim's own lattice has it, the loose part's shape. */
   private skinHood(torn = false): void {
     const spec = this.hoodPart.swing!.spec;
     this.hoodRidgeAt = this.hoodPart.hingeT;
     const height = ridgeHeight(spec, this.hoodRidgeAt);
-    this.deform.skinPanel(this.hood.geometry, this.hoodRest, "bonnet", this.hoodOrigin, 0, undefined, height <= 0, !torn);
-    if (height <= 0) return;
-    creaseStations(spec, this.hoodOrigin.z, this.hoodStations, 0);
-    raiseRidge((this.hood.geometry.getAttribute("position") as THREE.BufferAttribute).array as Float32Array, this.hoodRest, this.hoodOrigin.z, this.hoodStations, height);
+    const position = this.hood.geometry.getAttribute("position").array as Float32Array;
+    this.deform.skinPanel(this.hood.geometry, this.hoodRest, "bonnet", this.hoodOrigin, 0, undefined, false, !torn);
+    if (!torn) rideRim(position, this.ties.rims[0]!, this.body.geometry.getAttribute("position").array as Float32Array);
+    if (height > 0) {
+      creaseStations(spec, this.hoodOrigin.z, this.hoodStations, 0);
+      raiseRidge(position, this.hoodRest, this.hoodOrigin.z, this.hoodStations, height);
+    }
     computeNormalsFast(this.hood.geometry);
   }
 
+  /** The boot lid, hatch or tailgate as `skinHood` skins the bonnet; it does not buckle. */
   private skinTrunk(torn = false): void {
     // The gate's frame and spoiler (from `surround`) dent with the rear glass; the boot cage's ±15 % clamp would flatten them.
     const surround = this.trunk.geometry.userData.surround as number | undefined;
-    this.deform.skinPanel(this.trunk.geometry, this.trunkRest, "boot", this.trunkOrigin, 0, surround, true, !torn);
-    if (surround !== undefined) this.deform.skinPanel(this.trunk.geometry, this.trunkRest, "glassRear", this.trunkOrigin, surround);
+    this.deform.skinPanel(this.trunk.geometry, this.trunkRest, "boot", this.trunkOrigin, 0, surround, false, !torn);
+    if (surround !== undefined) this.deform.skinPanel(this.trunk.geometry, this.trunkRest, "glassRear", this.trunkOrigin, surround, undefined, false);
+    if (!torn) rideRim(this.trunk.geometry.getAttribute("position").array as Float32Array, this.ties.rims[1]!, this.body.geometry.getAttribute("position").array as Float32Array);
+    computeNormalsFast(this.trunk.geometry);
   }
 
   private skinLightBar(): void {
@@ -1071,6 +1122,7 @@ export class DeformableCar extends CarParts {
   /** The car put in a state read off a car (`readNetState`), its skins written whatever the LoD says: a keyframe's restore, a carried damage. */
   writeNetState(deform: DeformNetState, parts: PartNetState): void {
     this.takeNetState(deform, parts, false);
+    this.sink.raise();
     if (this.deform.skinnedThisFrame) {
       this.poseLamps();
       this.skinPanels();
@@ -1078,6 +1130,7 @@ export class DeformableCar extends CarParts {
     }
     this.followGlass();
     this.fitInterior();
+    this.sinkHiddenSkin();
     if (this.hullHelper?.visible) this.updateHullHelper();
   }
 
@@ -1087,6 +1140,7 @@ export class DeformableCar extends CarParts {
    * (`drawNetSkin`): written here without its tyre hold, it would drop onto the wheels and rise again.
    */
   takeNetState(deform: DeformNetState, parts: PartNetState, owe = true): void {
+    this.sink.raise();
     this.deform.writeNetState(deform, this.group, this.body.geometry, this.drawnRest("body"), owe);
     if (!owe || !this.deform.skinBaked) this.skinRewritten();
     this.restoreWear();
@@ -1164,6 +1218,7 @@ export class DeformableCar extends CarParts {
 
     if (owe && this.deform.skinBaked && !this.hoodPart.detached && this.hoodPart.hingeT !== this.hoodRidgeAt) this.deform.skinOwed = true;
     this.scratches.load(parts.scrapes, parts.scrapeCount);
+    this.sinkHiddenSkin();
   }
 
   /** Netplay client, every frame: wheels spin and ride their hubs as `afterContacts` does on the host; the torn parts fly in the client's own world (the wheels' poses come on the wire). */
@@ -1203,6 +1258,7 @@ export class DeformableCar extends CarParts {
       return;
     }
     this.deform.flushSent(this.body.geometry);
+    this.sink.raise();
     this.skinRewritten();
     this.poseLamps();
     this.fitInterior();
@@ -1210,9 +1266,9 @@ export class DeformableCar extends CarParts {
     this.smoothDrawnSkin();
     if (!this.panelsFollow) return;
     this.poseOpenShells();
-    this.coverFitted.fill(0);
     this.followGlass();
-    if (this.deform.skinBaked) this.followCovers();
+    this.followCovers();
+    this.sinkHiddenSkin();
   }
 
   /** Whether the wheels or the body's ride stand off where the skin was last drawn over them (`drawnRide`) by more than its hold lets pass (`holdDrift`); `drawn`: it is drawn over them now. */
