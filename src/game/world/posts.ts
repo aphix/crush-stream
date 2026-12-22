@@ -12,7 +12,7 @@ const SIGN_POST: PostStrength = { leanMps: 1.5, breakMps: 3, massKg: 15, hitMps:
 const LAMP_POST: PostStrength = { leanMps: 4, breakMps: 10, massKg: 90, hitMps: 8, costMps: 2.4 };
 
 /** Every post that breaks, by prefab: tuned for the player, a sign easily, a cast-iron bollard hardest. */
-export const POST_STRENGTH = {
+const POST_STRENGTH = {
   [PREFAB.streetSign]: SIGN_POST,
   [PREFAB.busStopSign]: SIGN_POST,
   [PREFAB.parkingMeter]: { leanMps: 1.8, breakMps: 3.5, massKg: 25, hitMps: 0, costMps: 0.6 },
@@ -24,7 +24,7 @@ export const POST_STRENGTH = {
 
 /** A traffic signal's pole, an invisible wall's placement of this `style` (its drawing is the signals' own). */
 export const SIGNAL_POST_STYLE = "signal-post";
-export const SIGNAL_POST: PostStrength = { leanMps: 4, breakMps: 11, massKg: 110, hitMps: 9, costMps: 2.8 };
+const SIGNAL_POST: PostStrength = { leanMps: 4, breakMps: 11, massKg: 110, hitMps: 9, costMps: 2.8 };
 
 /** What holds the post placed as `prefab` in `style`; undefined for a prop that is no post. */
 export function postOf(prefab: PrefabId, style?: string): PostStrength | undefined {
@@ -122,7 +122,7 @@ export class PostField {
 
   /** The speed (m/s) breaking post `slot` takes off a car that met it at `closing`. */
   costOf(slot: number, closing: number): number {
-    return Math.min(closing * COST_SHARE, this.strengths[slot]!.costMps);
+    return closing * COST_SHARE;
   }
 
   /**

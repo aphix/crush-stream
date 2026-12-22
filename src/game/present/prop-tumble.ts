@@ -4,6 +4,7 @@ import { PREFABS, type PrefabId } from "../world/catalog.ts";
 import type { Placed } from "../world/placements.ts";
 import { assetDrawGroupOf } from "../world/scenery-assets/draw-group.ts";
 import { type DrawnPose, painted, type PrefabMaterials, type PrefabPart, type Skin } from "./prefab-pieces.ts";
+import { FRAME_HZ } from "../kernel/constants.ts";
 import { MAT } from "../kernel/material-ids.ts";
 import { postOf } from "../world/posts.ts";
 import { leanTurn } from "./post-lean.ts";
@@ -25,7 +26,7 @@ const SWAY_RATE = 32;
 const SWAY_DAMPING = 0.6;
 const SWAY_STILL = 0.002;
 /** The longest step (s) the spring is taken in. */
-const SWAY_STEP = 1 / 120;
+const SWAY_STEP = 1 / (2 * FRAME_HZ);
 /** A broken lamp's head: its glass dark (sRGB hex). */
 const DEAD_GLASS = 0x1f2226;
 
