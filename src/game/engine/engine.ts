@@ -5,7 +5,7 @@ import { COUNT, countPart, lapPart, PART } from "../kernel/frame-parts.ts";
 import * as THREE from "three";
 import { DeformableCar } from "../vehicle/car.ts";
 import { hidingSight, sightLine, type Occluder } from "../present/spectate-cam.ts";
-import { holdHidden, holdWaits } from "./skin-hold.ts";
+import { holdDrift, holdHidden, holdWaits } from "./skin-hold.ts";
 import { EYE_HEIGHT } from "../ai/openworld-crime/crime-constants.ts";
 import { PISTON_ORBIT_RATE, PistonBank } from "../present/engine-pistons.ts";
 import { DoorRam } from "../present/engine-doors.ts";
@@ -143,6 +143,8 @@ const LOD_RADIUS = 3.5;
 /** Projected sphere radius (CSS px) below which a car skins every 2nd / every 4th frame. */
 const LOD_SMALL_PX = 40;
 const LOD_TINY_PX = 20;
+/** The stride a car whose sphere is drawn `px` pixels in radius is skinned at: 0 off-screen, else every Nth frame. */
+const skinStride = (px: number): number => (px === 0 ? 0 : px >= LOD_SMALL_PX ? 1 : px >= LOD_TINY_PX ? 2 : 4);
 const _lodCenter = new THREE.Vector3();
 const _v = new THREE.Vector3();
 const _footVelocity = new THREE.Vector3();
@@ -1624,12 +1626,13 @@ export class CrashEngine extends EngineGarage {
     const followed = this.followedCar();
     for (let i = 0; i < cars.length; i++) {
       const car = cars[i]!;
-      const stride = car === followed ? 1 : this.skinStride(car);
+      const px = car === followed ? Infinity : this.skinPixels(car);
+      const stride = skinStride(px);
       this.lodStride[i] = stride;
       car.setNearView(stride === 1);
       const skinDeferred = stride === 0 || (this.lodFrame + i) % stride !== 0;
       const hidden = car !== followed && holdHidden(this.cover, this.race, car, stride, i, LOD_RADIUS);
-      car.setHoldDeferred(hidden || (car !== followed && holdWaits(stride, skinDeferred)), hidden);
+      car.setHoldDeferred(hidden || (car !== followed && holdWaits(stride, skinDeferred)), hidden, stride === 0 ? 0 : holdDrift(LOD_RADIUS / px));
       car.deform.skinDeferred = skinDeferred;
     }
   }
@@ -1650,9 +1653,10 @@ export class CrashEngine extends EngineGarage {
       const owed = car.deform.skinOwed && !turns;
       if (!owed && !car.holdOwed && !car.partsOwed) continue;
       if (followed === undefined) followed = this.followedCar();
-      const stride = car === followed ? 1 : this.skinStride(car);
+      const px = car === followed ? Infinity : this.skinPixels(car);
+      const stride = skinStride(px);
       const hidden = car !== followed && holdHidden(this.cover, this.race, car, stride, i, LOD_RADIUS);
-      car.setHoldDeferred(hidden || (car !== followed && holdWaits(stride, car.deform.skinDeferred)), hidden);
+      car.setHoldDeferred(hidden || (car !== followed && holdWaits(stride, car.deform.skinDeferred)), hidden, stride === 0 ? 0 : holdDrift(LOD_RADIUS / px));
       if (owed) {
         car.setNearView(stride === 1);
         if (stride === 1 || (stride > 1 && this.lodStride[i] === 0)) car.flushDeferredSkin();
@@ -1669,15 +1673,14 @@ export class CrashEngine extends EngineGarage {
     this.cover.aim(e[12]!, e[13]!, e[14]!, -e[8]!, -e[9]!, -e[10]!, newFrame);
   }
 
-  /** 0 off-screen, else skin every Nth frame by projected size. Needs `witness.aim` this frame. */
-  private skinStride(car: DeformableCar): number {
+  /** The projected radius (CSS px) of the car's sphere: 0 off-screen, Infinity with the camera inside it. Needs `witness.aim` this frame. */
+  private skinPixels(car: DeformableCar): number {
     _lodCenter.set(car.group.position.x, car.group.position.y + 0.6, car.group.position.z);
     if (!this.witness.mayWitness(_lodCenter, LOD_RADIUS)) return 0;
     const d = _v.setFromMatrixPosition(this.camera.matrixWorld).distanceTo(_lodCenter);
-    if (d <= LOD_RADIUS) return 1;
+    if (d <= LOD_RADIUS) return Infinity;
     const halfHeightPx = (this.renderer.domElement.height / this.renderer.getPixelRatio()) * 0.5;
-    const px = (LOD_RADIUS / (d * detTan(THREE.MathUtils.degToRad(this.camera.fov * 0.5)))) * halfHeightPx;
-    return px >= LOD_SMALL_PX ? 1 : px >= LOD_TINY_PX ? 2 : 4;
+    return (LOD_RADIUS / (d * detTan(THREE.MathUtils.degToRad(this.camera.fov * 0.5)))) * halfHeightPx;
   }
 
   /** A guest's grid revs: its own car from its local pedal, the others from the host's race rows (`heardPedal`); idle off the grid. */

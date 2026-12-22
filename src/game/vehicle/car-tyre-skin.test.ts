@@ -20,6 +20,7 @@ import { FLANK_HIT, hiddenTwins, NOSE_HIT, TAIL_HIT } from "./hidden-twins.test-
 import { ROW_KEEP } from "./tyre-carried.ts";
 import { makeShell } from "./car-panels.ts";
 import { allocatedBytes } from "../kernel/alloc-sample.test-util.ts";
+import { holdDrift } from "../engine/skin-hold.ts";
 
 /** A car's tear hook, protected on the car: the hit that would tear the part is beside the point. */
 type Tearable = { detachPart(p: unknown, impulse: number): void; parts: readonly { name: string }[] };
@@ -519,6 +520,8 @@ const FRAMES = 150;
 /** A slalom: the steer swept through a full lock each second, so the front wheels turn under the skin every frame. */
 const SLALOM_HZ = 1;
 const MESHES = ["body", "hood"] as const;
+/** What a pixel covers (m) on a car about 30 m off in a 1080-line view. */
+const FAR_M_PER_PX = 0.026;
 
 type Pair = { fast: CrashWorld; full: CrashWorld; fastCar: DeformableCar; fullCar: DeformableCar };
 
@@ -582,6 +585,32 @@ describe("given a wreck whose skin is held over its tyres and the parts under it
     expect(fast.car.crashed, "the sedan was crashed").toBeTruthy();
     expect(seen.apart, `drawn ${(seen.apart * 1000).toFixed(2)} mm off the full hold`).toBeLessThanOrEqual(DRAWN_SLACK_M);
     expect(seen.skipped.hood, `the bonnet's hold skipped ${seen.skipped.hood} of ${FRAMES} frames`).toBeGreaterThan(FRAMES / 2);
+  });
+
+  it(`when the same sedan is drawn at ${FAR_M_PER_PX * 1000} mm a pixel, then its body and bonnet stand within half a pixel of the full hold's every frame, and its body's hold is found again in at most four fifths of the frames it is close up, though its front wheels sweep lock to lock each second`, () => {
+    const drives: DriveInput[] = [];
+    const pair = (): { w: CrashWorld; car: DeformableCar } => {
+      const car = buildCar("sedan", "sedan");
+      const hitter = buildCar("sedan", "sedan");
+      const w = makeWorld([car, hitter], false, false);
+      const drive: DriveInput = { throttle: 0.5, steer: 0, brake: 0, ebrake: false, boost: false };
+      drives.push(drive);
+      w.pedals.set(car, drive);
+      w.pedals.set(hitter, FREEWHEEL);
+      launch(car, 0, 0, 0, 0, 0);
+      launch(hitter, -5, 0, Math.PI / 2, 25 / 3.6, 0);
+      return { w, car };
+    };
+    const laidAt = (metresPerPixel: number): { apart: number; laid: number } => {
+      drives.length = 0;
+      const [fast, full] = [pair(), pair()];
+      fast.car.setHoldDeferred(false, false, holdDrift(metresPerPixel));
+      const seen = compare({ fast: fast.w, full: full.w, fastCar: fast.car, fullCar: full.car }, drives);
+      return { apart: seen.apart, laid: FRAMES - seen.skipped.body };
+    };
+    const [near, far] = [laidAt(0), laidAt(FAR_M_PER_PX)];
+    expect(far.apart * 1000, "the furthest a far car's drawn point stands off the full hold's (mm)").toBeLessThanOrEqual((FAR_M_PER_PX * 1000) / 2);
+    expect(far.laid, `frames the far body's hold was found again, against ${near.laid} close up`).toBeLessThanOrEqual(near.laid * 0.8);
   });
 
   it(`when a pickup meets another head-on at 50 km/h, then its drawn body and bonnet stand within ${DRAWN_SLACK_M * 1000} mm of the full hold's every frame through the crush and after`, () => {
