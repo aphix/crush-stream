@@ -8,7 +8,7 @@ import { INPUT_BYTES, type Reel } from "../match/highlights.ts";
 import * as codec from "./codec.ts";
 import { NetPlay } from "./net-play.ts";
 import { carLayout } from "./car-pose.ts";
-import type { HostRoom, NetStatus, NetTx } from "./net-ports.ts";
+import type { CrowdLink, HostRoom, NetStatus, NetTx } from "./net-ports.ts";
 import { publicRoomName } from "./matchmaking.ts";
 import { Hub, FRAME_MS, RELAY_MSG_MAX } from "./net-hub.test-util.ts";
 import { packReel } from "./reel-codec.ts";
@@ -629,6 +629,33 @@ for (const testCase of hostModeCases) {
     });
   });
 }
+
+describe("given a guest in its host's open-world city", () => {
+  /** The city's crowd as a guest has it: up, and asked nothing. */
+  const CITY: CrowdLink = { seed: 0, crowdTime: () => 0, eventLog: () => new Float64Array(0), hear: () => {}, writeBodies: () => {}, hearBodies: () => {}, writeFoot: () => false, hearFoot: () => {} };
+  function inTheCity() {
+    const guest = guestInHostMode("race");
+    Object.assign(guest.s.cg, { crowdLink: () => CITY });
+    return guest;
+  }
+
+  it("when the host closes the room, then within 4 s the guest has left it too, once, keeping the city he is in", () => {
+    const { s, exits } = inTheCity();
+    const exit = vi.spyOn(s.cg, "exitRace");
+    s.host.leave();
+    s.step(4 * FRAMES_PER_SECOND, { host: false });
+    expect(s.client.status().role, "his part in a room").toBe("off");
+    expect(exits(), "times he left the host's race mode").toBe(1);
+    expect(exit, "as one who leaves the room").toHaveBeenCalledWith(true);
+  });
+
+  it("when a host who is still there stops running the city for 4 s, then the guest leaves the city and stays in the room", () => {
+    const { s, exits } = inTheCity();
+    s.step(4 * FRAMES_PER_SECOND);
+    expect(s.client.status().role, "his part in the room").toBe("client");
+    expect(exits(), "times he left the host's race mode").toBe(1);
+  });
+});
 
 describe("given a guest following its host", () => {
   it("when the host's race state carries a Survival run, then the guest enters Survival; when it carries a race, then it enters a race", () => {

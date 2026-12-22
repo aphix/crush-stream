@@ -132,6 +132,7 @@ export abstract class NetPlayClient {
   /** Implemented by `NetPlay`: a client whose public room died searches for another, or hosts one. */
   protected abstract search(kind: PublicKind): Promise<void>;
   abstract publicHost(kind: PublicKind, weak?: boolean): void;
+  abstract leave(): void;
 
   protected layoutOf(car: DeformableCar): NetLayout {
     this.layout ??= carLayout(car);
@@ -337,6 +338,11 @@ export abstract class NetPlayClient {
       this.game.race()?.advanceClock(wallDt);
     }
     if (this.game.race() && this.heardHost && this.raceSilentFor * 1000 > RACE_GONE_MS) {
+      // No host is left to run the city he is in: he leaves the room, and it goes on as his.
+      if (this.hostId === null && this.game.crowdLink() !== null) {
+        this.leave();
+        return;
+      }
       this.game.exitRace();
       this.lobbyLeft = null;
       this.heardGate = null;
