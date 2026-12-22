@@ -34,6 +34,7 @@ import { drawnTriangles } from "../vehicle/drawn-body.test-util.ts";
 import { applyScratch, PaintScratches } from "../present/paint-scratch.ts";
 import { channelTexels, wearTexels } from "../present/paint-scratch.test-util.ts";
 import { drawSnapshots } from "./net-view.ts";
+import { NO_GAME, sentAll } from "./sent-snapshot.test-util.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { SCRAPE_MAX } from "../vehicle/paint-scrapes.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
@@ -54,29 +55,6 @@ const DENT_WIRE_STEPS = 7;
 function sent(host: DeformableCar, time: number): Snapshot {
   return sentAll(host, 1, time);
 }
-
-/** `sent` with `count` cars, every one of them as `host` stands. */
-function sentAll(host: DeformableCar, count: number, time: number): Snapshot {
-  const layout = carLayout(host);
-  const out = makeSnapshot();
-  ensureFrames(out, count, layout);
-  out.count = count;
-  out.time = time;
-  for (const f of out.cars) {
-    readCarPose(host, f);
-    f.wreck = f.marked;
-    if (!f.wreck) continue;
-    host.deform.readNetState(f.deform);
-    host.readPartNetState(f.parts);
-  }
-  const w = new Writer();
-  writeSnapshot(w, out, layout);
-  const got = makeSnapshot();
-  readSnapshot(new Reader().reset(w.done()), got, layout);
-  return got;
-}
-
-const NO_GAME = { setVaporized: () => {}, clearScene: () => {} };
 
 /** The host car's frame after a trip through the wire (`writeSnapshot` → `readSnapshot`). */
 function wire(host: DeformableCar): CarFrame {

@@ -10,7 +10,7 @@ const _angles = new THREE.Euler();
 const _from = new THREE.Quaternion();
 const _to = new THREE.Quaternion();
 /** Cars a guest skins and holds off their tyres in one frame, the rest on the next ones: a near wreck takes about 1.6 ms, and a pile-up's sections land together. */
-const SKINS_A_FRAME = 4;
+export const SKINS_A_FRAME = 4;
 const _waits = new Float64Array(MAX_NET_CARS);
 
 /** Draws the skins that are due (`waitForSkin`), at most `SKINS_A_FRAME`: car `followed` first, then the longest waiting. */

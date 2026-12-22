@@ -1142,6 +1142,27 @@ export class DeformableCar extends CarParts {
     this.rideMoved(true);
   }
 
+  /**
+   * Netplay client: this car's skin is owed and a camera has just come to see it: drawn now, not at its turn. `held`: whole, as at its turn;
+   * else (more of them than a frame may hold) without its tyre hold, which its next turn lays.
+   */
+  enterNetView(held: boolean): void {
+    this.deform.skinDeferred = false;
+    if (held) {
+      this.drawNetSkin();
+      return;
+    }
+    this.deform.flushSent(this.body.geometry);
+    this.skinRewritten();
+    this.poseLamps();
+    this.fitInterior();
+    if (this.panelsFollow) this.skinPanels();
+    this.smoothDrawnSkin();
+    if (!this.panelsFollow) return;
+    this.poseOpenShells();
+    this.followGlass();
+  }
+
   /** Whether the wheels or the body's ride stand off where the skin was last drawn over them (`drawnRide`); `drawn`: it is drawn over them now. */
   private rideMoved(drawn: boolean): boolean {
     for (let i = 0; i < 4; i++) this.wheels[i]!.position.toArray(_ride, i * 3);

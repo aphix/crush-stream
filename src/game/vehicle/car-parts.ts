@@ -463,6 +463,11 @@ export abstract class CarParts extends CarGlass {
     this.wait.unseen = unseen;
   }
 
+  /** Whether no camera saw this car as of the engine's last verdict. */
+  get unseen(): boolean {
+    return this.wait.unseen;
+  }
+
   /** Whether poses were left to `settleParts`. */
   get partsOwed(): boolean {
     return this.wait.owed;

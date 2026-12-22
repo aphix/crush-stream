@@ -123,6 +123,7 @@ import { applyDrive, carRuns, COAST, idleDrive, type DriveInput } from "../vehic
 import { applyAiDrive } from "../ai/input-fade.ts";
 import { makeDerbyArena, WinnerSpot } from "../scenes/derby-arena.ts";
 import { NetPlay } from "../net/net-play.ts";
+import { SKINS_A_FRAME } from "../net/net-view.ts";
 import { RaceDirector } from "./engine-race.ts";
 import { ReelDirector } from "./engine-highlights.ts";
 import { PodiumDirector } from "./engine-podium.ts";
@@ -1643,19 +1644,28 @@ export class CrashEngine extends EngineGarage {
     this.witness.aim(this.camera);
     this.aimCover(false);
     const cars = this.live();
-    let followed: DeformableCar | null | undefined;
+    const followed = this.followedCar();
+    const first = followed === null ? 0 : Math.max(0, cars.indexOf(followed));
     // A guest's owed skins take their turns as it draws the host's snapshots (`drawSnapshots`): flushed here, a pile-up's would all land in one frame.
+    // Only a car the camera has just come to see (a cut, a look back) is drawn here: the followed one and the next few whole, the rest without their tyre hold.
     const turns = this.net.client && !this.highlights.playing;
-    for (let i = 0; i < cars.length; i++) {
+    let whole = SKINS_A_FRAME;
+    for (let k = 0; k < cars.length; k++) {
+      const i = (first + k) % cars.length;
       const car = cars[i]!;
-      const owed = car.deform.skinOwed && !turns;
+      const owed = car.deform.skinOwed;
       if (!owed && !car.holdOwed && !car.partsOwed) continue;
-      if (followed === undefined) followed = this.followedCar();
       const px = car === followed ? Infinity : this.skinPixels(car);
       const stride = this.skinStride(px);
       const hidden = car !== followed && holdHidden(this.cover, this.race, car, stride, i, LOD_RADIUS);
+      const entered = car.unseen && !hidden;
       car.setHoldDeferred(hidden || (car !== followed && holdWaits(stride, car.deform.skinDeferred)), hidden, stride === 0 ? 0 : holdDrift(LOD_RADIUS / px));
-      if (owed) {
+      if (owed && turns) {
+        if (entered) {
+          car.setNearView(stride === 1);
+          car.enterNetView(whole-- > 0);
+        }
+      } else if (owed) {
         car.setNearView(stride === 1);
         if (stride === 1 || (stride > 1 && this.lodStride[i] === 0)) car.flushDeferredSkin();
         this.lodStride[i] = stride;

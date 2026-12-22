@@ -120,7 +120,8 @@ local − host time, relaxing 1 ms per snapshot). Position and velocity lerp and
 between the two snapshots around render time; a car placed between them (a respawn: over `TELEPORT_M`, 5 m, off where its
 speed took it, the bound the host's own `PoseBlend` uses) is drawn where it landed; the wreck section snaps, applied once from the
 newest snapshot at or before render time. The client's body is then skinned, held off its own drawn tyres, smoothed and its parts posed in the host's order and on the host's LoD
-(`drawNetSkin`, `updateSkin`), at most `SKINS_A_FRAME` (4) cars a frame: the followed car, then the longest waiting. A car whose skin is not due (the same bake sent
+(`drawNetSkin`, `updateSkin`), at most `SKINS_A_FRAME` (4) cars a frame: the followed car, then the longest waiting. A car the camera cuts or turns to is not left to wait
+(`flushVisibleSkins`, `enterNetView`): the followed one and up to three more are drawn whole before the frame is, any further ones without their tyre hold until their turn. A car whose skin is not due (the same bake sent
 again, no wheel moved by half a millimetre) costs a comparison; one that waits, off camera or for its turn, keeps its last skin whole, tyre hold included.
 Loose parts therefore move at the snapshot rate. Once snapshots stop changing the client sits
 exactly on the host's last state, which is what the consistency target needs.
