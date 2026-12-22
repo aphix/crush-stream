@@ -67,7 +67,7 @@ function attributeRead(node: Node): string | undefined {
   return node.type === "AttributeNode" ? String(Reflect.get(node, "_attributeName")) : undefined;
 }
 
-const vectorOf = (value: NodeValue): THREE.Vector3 => new THREE.Vector3().fromArray(value as readonly number[] as number[]);
+const vectorOf = (value: NodeValue): THREE.Vector3 => new THREE.Vector3().fromArray(value as readonly number[]);
 
 /** `value`, or a failure naming what was missing. */
 function present<T>(value: T | null | undefined, what: string): T {

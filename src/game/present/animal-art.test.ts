@@ -502,7 +502,7 @@ describe("given a cat and a dog lying at rest that somebody pets", () => {
     const turns = art.figuresOf(SPECIES.cat).mesh.geometry.getAttribute(ANIMAL_TURNS);
     expect(turns.getX(1), "the petted one's head (rad)").toBeGreaterThan(0.3);
     expect(Math.abs(turns.getY(1)), "its tail (rad)").toBeGreaterThan(0.05);
-    expect([turns.getX(0), turns.getY(0)], "the other's head and tail").toEqual([0, 0]);
+    expect(Math.abs(turns.getX(0)) + Math.abs(turns.getY(0)), "the other's head and tail (rad)").toBe(0);
   });
 
   it("when a cat does not like it, then it turns its head the other way and its tail is still", () => {
