@@ -235,6 +235,8 @@ interface BumperSpec {
    */
   top?: readonly (readonly [number, number])[];
   edge?: readonly (readonly [number, number])[];
+  /** Points of the drawn cover the fit alone leaves standing out, set by hand: [ring, row, |x|, |z|] (m, car frame; `fitCover`'s rings from the middle out, rows from the top). */
+  foot?: readonly (readonly [ring: number, row: number, x: number, z: number])[];
   /** A rear bumper's number plate centre height (m, car frame); absent, `PLATE_RISE` over the seat. */
   plate?: number;
   /** A rear plate's seating (drawn only): its rear face `out` (m, as `fascia`'s) behind the seat and its `color` (sRGB); absent, the platform plate's (0.09, cream). */

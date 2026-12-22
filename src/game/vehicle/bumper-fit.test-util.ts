@@ -480,6 +480,14 @@ function raiseTriangle(tri: readonly number[], { rings, rows, u, y, d }: Grid, p
   d[tri[2]!]! += (worst * gc) / square;
 }
 
+/** `spec`'s hand-set points (`foot`) in place of the fit's. */
+function setFoot({ rings, rows, u, d }: Grid, { foot }: Bumper, plan: Plan): void {
+  for (const [ring, row, x, z] of foot ?? []) {
+    if (ring >= rings || row < 1 || row > rows - 2) throw new Error(`a bumper's foot names ring ${ring}, row ${row}: its cover has ${rings} rings and rows 1 to ${rows - 2}`);
+    [u[ring * rows + row], d[ring * rows + row]] = planInverse(plan, x, z);
+  }
+}
+
 /** The rim's returns: the first and last rows, and a ring past the end, straight in along the path's rays to under the skin; over the end face the top one runs in to `ledge` (NaN: none). */
 function returnRim(grid: Grid, skin: Skin, plan: Plan, ledge: number): Grid {
   const { rings, rows, u, y, d } = grid;
@@ -532,6 +540,7 @@ export function fitCover(front: boolean, style: BodyStyle): FittedCover {
   snapToSeam(grid, outline.top);
   spreadShoulder(grid, spec, outline.end);
   relaxGrid(grid, spec, askedOf(grid, spec, plan, skin, reference), plan, skin);
+  setFoot(grid, spec, plan);
   // Where the contact cage's tail is open to the cargo floor (`cageTailCut`), the cage bumper's top is a ledge inside it: the drawn one has it too, or a load would rest on nothing drawn.
   const ledge = !front && style.cageTailCut === true ? CORNER + fascia[0]![1] - Math.max(...fascia.map(([, reach]) => reach)) : NaN;
   const whole = returnRim(grid, skin, plan, ledge);
