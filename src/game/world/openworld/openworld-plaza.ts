@@ -35,20 +35,31 @@ export const PLAZA_TOP = PLAZA.plinthHeight + DOG_HEIGHT;
 /** The ring's paved circle reaches to the back ring's outer face. */
 export const PLAZA_RADIUS = PLAZA.seatRadius + PLAZA.seatThickness / 2 + PLAZA.backThickness;
 
-/** One ring of `thickness` at `radius` to `height`: per quarter, segments between two openings on the axes. */
-function ring(radius: number, thickness: number, y0: number, height: number): Brick[] {
-  const gap = PLAZA.opening / radius;
-  const arc = Math.PI / 2 - gap;
-  const step = arc / PLAZA.segmentsPerArc;
-  const bricks: Brick[] = [];
+/** The arc (rad) one segment of a ring at `radius` takes: a quarter less the opening, cut evenly. */
+const segmentArc = (radius: number): number => (Math.PI / 2 - PLAZA.opening / radius) / PLAZA.segmentsPerArc;
+
+/** The middle (rad) of every segment of a ring at `radius`: per quarter, segments between two openings on the axes. */
+function segmentAngles(radius: number): number[] {
+  const angles: number[] = [];
   for (let quarter = 0; quarter < 4; quarter++) {
-    for (let segment = 0; segment < PLAZA.segmentsPerArc; segment++) {
-      const angle = (quarter * Math.PI) / 2 + gap / 2 + (segment + 0.5) * step;
-      // The brick's local x runs out from the middle (yaw turns local x to (cos yaw, -sin yaw)), its local z along the arc.
-      bricks.push({ hx: thickness / 2, hz: radius * detSin(step / 2) + SEGMENT_OVERLAP, x: radius * detCos(angle), z: -radius * detSin(angle), y0, y1: height, yaw: angle, stone: true });
-    }
+    for (let segment = 0; segment < PLAZA.segmentsPerArc; segment++) angles.push((quarter * Math.PI) / 2 + PLAZA.opening / radius / 2 + (segment + 0.5) * segmentArc(radius));
   }
-  return bricks;
+  return angles;
+}
+
+/** One ring of `thickness` at `radius` to `height`. */
+function ring(radius: number, thickness: number, y0: number, height: number): Brick[] {
+  const hz = radius * detSin(segmentArc(radius) / 2) + SEGMENT_OVERLAP;
+  // The brick's local x runs out from the middle (yaw turns local x to (cos yaw, -sin yaw)), its local z along the arc.
+  return segmentAngles(radius).map((angle) => ({ hx: thickness / 2, hz, x: radius * detCos(angle), z: -radius * detSin(angle), y0, y1: height, yaw: angle, stone: true }));
+}
+
+/** The seat ring's top (m). */
+export const PLAZA_SEAT = { height: PLAZA.seatHeight } as const;
+
+/** Where round the plaza (rad) each stone of the seat ring stands: one sitter a stone. */
+export function plazaSeatAngles(): number[] {
+  return segmentAngles(PLAZA.seatRadius);
 }
 
 /** The bronze dog (m): its body's half width and half length and height, its head's half side and its offset ahead, its muzzle and its tail's half sizes. */

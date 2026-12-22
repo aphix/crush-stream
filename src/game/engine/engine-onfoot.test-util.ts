@@ -5,7 +5,8 @@ import { detAtan2, hypot2 } from "../kernel/physics-core.js";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { tapOnFoot } from "../hud/touch-scheme.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
-import { setGround } from "../world/ground.ts";
+import { driverLook } from "../present/driver-look.ts";
+import { activeGround, setGround } from "../world/ground.ts";
 import type { Walker } from "../present/ragdoll-walker.ts";
 import type { CrashEngine } from "./engine.ts";
 import { bootEngine, pressKey, stubBrowser } from "./engine-headless.test-util.ts";
@@ -128,6 +129,26 @@ export class OnFootRig {
     table.leave(0);
     table.leave(table.driverOf(index));
     table.sit(0, index, 0);
+  }
+
+  /** A row's fresh start in the open world: nobody out, the player at the wheel of car 0. */
+  freshAtWheel(): void {
+    this.engine.pace.reset();
+    this.engine["keys"].clear();
+    this.engine["onFoot"].reset();
+    this.engine["ragdolls"].reset();
+    this.engine["race"].adoptCar(0);
+    this.sit(0);
+    this.run(0.2);
+  }
+
+  /** He is out of his car and stands at (x, z) facing `yaw`, wherever that is on the course. */
+  standAt(x: number, z: number, yaw: number): void {
+    this.getOut();
+    const ragdolls = this.engine["ragdolls"];
+    ragdolls.stopWalker();
+    ragdolls.startWalker(new THREE.Vector3(x, activeGround().heightAt(x, z), z), yaw, { cop: false, look: driverLook(1, 0) });
+    this.run(0.3);
   }
 
   /** Car `index` at rest at (x, z) facing +z, and drawn: a car an earlier row drove off the disc was vaporized and hidden, which `spawnFacing` alone does not undo. */

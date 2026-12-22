@@ -351,6 +351,11 @@ export abstract class RagdollThrower extends RagdollStepper {
     this.mesh.viewHidden.value = shown ? -1 : WALKER_SLOT;
   }
 
+  /** Whether the walker is drawn at all, shadow too: not while a figure of him is drawn in his place. */
+  showWalker(shown: boolean): void {
+    this.mesh.veil(WALKER_SLOT, !shown);
+  }
+
   /** His torso as drawn this frame (between the last two steps) into `out`; false while he is not out. */
   walkerTorso(out: THREE.Vector3, slot = WALKER_SLOT): boolean {
     const d = this.dolls[slot];

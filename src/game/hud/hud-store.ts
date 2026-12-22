@@ -81,6 +81,8 @@ export type FootHud = {
   arms: { slot: number; name: string } | null;
   /** The weapon wheel while it is open: its spokes' names and the one picked. */
   wheel: { pick: number; spokes: readonly string[] } | null;
+  /** What the interact control does now: the word on the touch button, the prompt's words, and whether the pad's button (and the touch one, the same bit) does it now and does not reel a cable; null when nothing is near. */
+  act: { verb: string; text: string; onPad: boolean } | null;
 };
 
 /** Police chasing the viewed car as the pursuit strip shows them (`RaceView.chase`): the open world's hold and countdown to a bust, the Survival strip's own. */

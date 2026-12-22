@@ -30,6 +30,8 @@ type ArmsHost = {
   /** Mouse capture as the `;` key drives it: whether it is on, and turning it on or off. */
   captured(): boolean;
   capture(on: boolean): void;
+  /** Fire goes to what he is doing or holds instead of the weapon: true when it was spent on that. */
+  use(): boolean;
   /** One shot of `gun`, all its rays. */
   shoot(gun: Gun): void;
   /** Fire with the hook in hand: one end is placed. */
@@ -249,7 +251,7 @@ export class OnFootArms {
 
   /** One shot of the weapon in hand. Fists: a punch, when the last one is done. */
   private fire(): void {
-    if (this.cooldown > 0) return;
+    if (this.cooldown > 0 || this.host.use()) return;
     if (this.weapon === "fists") {
       if (!this.host.punch()) return;
       this.cooldown = PLAYER_PUNCH_COOLDOWN;

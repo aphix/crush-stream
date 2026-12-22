@@ -422,6 +422,12 @@ export class CrashEngine extends EngineGarage {
       shootRay: (aim, gun) => this.acts.shootLocal(aim, gun),
       shotFired: (ray, far) => this.shotFired(ray, far),
       hook: () => this.tether.fire(),
+      props: () => this.race.props,
+      propKnocked: (index) => this.race.propKnocked(index),
+      cableOut: () => {
+        const tether = this.tether.hud();
+        return tether !== null && (tether.count > 0 || tether.pending);
+      },
       changed: () => this.emitHud(),
     });
     this.view.click = () => {
@@ -665,6 +671,7 @@ export class CrashEngine extends EngineGarage {
       shotSparks: (x, y, z, ray) => this.shotFx(_p.set(x, y, z), _n.set(-ray.dirX, -ray.dirY, -ray.dirZ)),
       shootProp: (ray, limit, vx, vz) => this.race.shootProp(ray, limit, vx, vz),
       propMet: (ray, limit) => this.race.propMet(ray, limit),
+      ownFigure: () => (this.onFoot.footView === "first" ? null : this.onFoot.interact.figure()),
       hookWallHits: (listener) => {
         const recorded = this.race.onWallHit;
         this.race.onWallHit = (i, closing, x, z) => {
@@ -1314,7 +1321,7 @@ export class CrashEngine extends EngineGarage {
   private poseHandGun(dt: number): void {
     const arms = this.onFoot.arms;
     this.openWorld.armsHeld(slotOfWeapon(arms.weapon));
-    const held = this.onFoot.armed() && arms.heldOut();
+    const held = this.onFoot.armed() && arms.heldOut() && this.onFoot.interact.figure() === null;
     this.gunPosed = held;
     this.handGuns.model(arms.weapon).visible = held;
     if (!held) return;

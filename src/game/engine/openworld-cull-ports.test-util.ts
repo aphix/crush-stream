@@ -58,5 +58,6 @@ export function idleOpenWorldPorts(): OpenWorldPorts {
     hookHold: () => false,
     tethers: () => IDLE_TETHERS,
     propMet: () => Infinity,
+    ownFigure: () => null,
   };
 }

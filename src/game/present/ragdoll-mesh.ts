@@ -328,6 +328,13 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     this.settleBust(s);
   }
 
+  /** Slot `s` casts no shadow and is not drawn while `veiled`, though it is still posed and picked. The slot's next dummy is drawn. */
+  veil(s: number, veiled: boolean): void {
+    if (((this.shown >> s) & 1) === 0) return;
+    this.setMatrixAt(s, veiled ? HIDDEN : IDENTITY);
+    this.instanceMatrix.needsUpdate = true;
+  }
+
   /** Point `rest` of the standing body (m), carried by slot `s`'s part `k` as posed now, in the world, into `out`. */
   partPoint(s: number, k: number, rest: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
     const at = (s * ROW_TEXELS + 2 * k) * 4;

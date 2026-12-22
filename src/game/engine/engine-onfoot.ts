@@ -20,9 +20,11 @@ import { OnFootRide, type OnFootDesk } from "./engine-onfoot-ride.ts";
 import { SEAT_KEYS } from "./engine-keys.ts";
 import { OnFootSteer } from "./engine-onfoot-steer.ts";
 import { OnFootArms, type Gun } from "./engine-onfoot-arms.ts";
+import { OnFootInteract } from "./engine-onfoot-interact.ts";
 import { LookRay } from "../ai/civilians/civilian-look.ts";
 import type { BodyMotion } from "../net/body-codec.ts";
 import type { BodyHost } from "./openworld-bodies.ts";
+import type { Placed } from "../world/placements.ts";
 import { dragOwnWalker, knockOwnWalker, STRIKE_COOLDOWN } from "./onfoot-shared.ts";
 
 /** What the director needs from the engine: the objects it acts on, and the questions only the engine can answer. */
@@ -79,6 +81,11 @@ interface OnFootHost {
   changed(): void;
   /** The ragdoll pool as the open world's bodies see it: the host's cable moves his lying walker through it. */
   bodyHost: BodyHost;
+  /** The course's placed props, and whether prop `index` is off its spot. */
+  props(): readonly Placed[];
+  propKnocked(index: number): boolean;
+  /** The hook is in hand with a cable out or a first end held: D-pad right reels. */
+  cableOut(): boolean;
 }
 
 /** The control that gets him out and in: F or Enter on the keyboard (F only in the open world; `SEAT_KEYS.onFoot`), Y (Triangle) on the pad. Neither drives, steers or switches a scene. */
@@ -91,6 +98,8 @@ const VIEW_BUTTON = 1 << PAD_BUTTON.back;
 const RACE_VIEW_BUTTON = 1 << PAD_BUTTON.east;
 /** The pad's reset (D-pad down, the touch Respawn): in the open world it puts him back in a fresh car (`resetsToCar`). */
 const RESET_BUTTON = 1 << PAD_BUTTON.down;
+/** The pad's and the touch strip's interact: D-pad right, GTA's own, which reels while a cable is out. */
+const INTERACT_BUTTON = 1 << PAD_BUTTON.right;
 const SWALLOWED_BUTTONS = BACK_BUTTON | RACE_VIEW_BUTTON | (1 << PAD_BUTTON.lb) | (1 << PAD_BUTTON.rb) | RESET_BUTTON;
 /** The touch strip's View and Weapon buttons raise B and RB; no pad is asked for them. */
 const TOUCH_VIEW_BUTTON = RACE_VIEW_BUTTON;
@@ -120,7 +129,7 @@ const _aimRay = new LookRay();
  */
 export class OnFootDirector {
   readonly flow = new OnFootFlow();
-  readonly arms = new OnFootArms({ armed: () => this.armed(), punch: () => this.punch(), land: () => this.landPunch(), captured: () => this.host.mouseCaptured(), capture: (on) => this.host.captureMouse(on), shoot: (gun) => this.shoot(gun), hook: () => this.host.hook(), changed: () => this.host.changed() });
+  readonly arms = new OnFootArms({ armed: () => this.armed(), punch: () => this.punch(), land: () => this.landPunch(), captured: () => this.host.mouseCaptured(), capture: (on) => this.host.captureMouse(on), use: () => this.interact.busy, shoot: (gun) => this.shoot(gun), hook: () => this.host.hook(), changed: () => this.host.changed() });
   private readonly host: OnFootHost;
   private readonly sense: OnFootSense = { car: -1, speed: 0, doorBlocked: false };
   private readonly speed = new Float64Array(1);
@@ -132,6 +141,8 @@ export class OnFootDirector {
   private reach = false;
   /** Steers the walker: the controls, the law's lead and a turn for a shot. */
   readonly steer: OnFootSteer;
+  /** What the interact control does (`OnFootInteract`). */
+  readonly interact: OnFootInteract;
   /** The seats side of his trip: the door, a passenger's seat, what he waits for the host to answer (`OnFootRide`). */
   private readonly ride: OnFootRide;
 
@@ -139,6 +150,7 @@ export class OnFootDirector {
     this.host = host;
     this.cam = new OnFootCamera(host);
     this.steer = new OnFootSteer(host, this.arms);
+    this.interact = new OnFootInteract(host, this.steer, this.arms);
     this.ride = new OnFootRide({ seat: host.seat, desk: () => host.desk(), adopt: (index) => host.adopt(index) });
   }
 
@@ -358,6 +370,10 @@ export class OnFootDirector {
   key(e: KeyboardEvent): boolean {
     if (!this.host.available()) return false;
     if (this.armed() && this.arms.key(e.code)) return true;
+    if (this.armed() && e.code === SEAT_KEYS.interact) {
+      this.interact.press();
+      return true;
+    }
     if (e.code === SEAT_KEYS.onFoot || (e.code === SEAT_KEYS.onFootOpenWorld && this.host.openWorld())) {
       e.preventDefault();
       this.press();
@@ -379,10 +395,12 @@ export class OnFootDirector {
     const touched = this.host.touch.held;
     if (this.armed() && (pressed & touched & TOUCH_WEAPON_BUTTON) !== 0) this.arms.cycle(1);
     if ((pressed & ON_FOOT_BUTTON) !== 0) this.press();
+    const interacts = this.armed() && (pressed & INTERACT_BUTTON) !== 0 && !this.host.cableOut();
+    if (interacts) this.interact.press();
     const racing = this.host.racing();
     if (this.flow.active && ((pressed & (racing ? RACE_VIEW_BUTTON : VIEW_BUTTON)) !== 0 || (!racing && (pressed & touched & TOUCH_VIEW_BUTTON) !== 0))) this.cycleView();
     const swallowed = (racing ? SWALLOWED_BUTTONS & ~BACK_BUTTON : SWALLOWED_BUTTONS) & (this.resetsToCar ? ~RESET_BUTTON : -1);
-    return (pressed & ON_FOOT_BUTTON) !== 0 || (this.flow.active && (pressed & swallowed) !== 0);
+    return interacts || (pressed & ON_FOOT_BUTTON) !== 0 || (this.flow.active && (pressed & swallowed) !== 0);
   }
 
   /** The control was pressed: judge it, ask the seats (the host's, for a guest) and carry out what they allow, remember what was refused. */
@@ -494,6 +512,7 @@ export class OnFootDirector {
     this.refusalLeft = Math.max(0, this.refusalLeft - wallDt);
     this.arms.pad(this.host.pad, this.host.touch, this.host.keys.has("Tab"), this.host.available());
     this.arms.frame(wallDt);
+    if (!this.armed()) this.interact.release();
     this.host.ragdolls.walker.holdGun(this.armed() && this.arms.heldOut());
     this.settle(wallDt);
     if (!flow.active) {
@@ -511,8 +530,8 @@ export class OnFootDirector {
       return;
     }
     if (flow.phase === "onFoot") {
-      if (this.host.available()) this.steer.walk(wallDt, this.armed());
-      else ragdolls.walker.command = 0;
+      if (!this.host.available()) ragdolls.walker.command = 0;
+      else if (!this.armed() || !this.interact.hold(wallDt)) this.steer.walk(wallDt, this.armed());
       this.runDown();
     } else ragdolls.walker.command = 0;
     const car = flow.car;
@@ -570,6 +589,7 @@ export class OnFootDirector {
   /** The camera on him (`OnFootCamera`), or drawing back round his car while he climbs in. True while it is his. */
   aim(wallDt: number): boolean {
     if (!this.flow.active || !this.host.ragdolls.walkerTorso(_torso)) return false;
+    _torso.y -= this.interact.eyeDrop();
     if (this.flow.phase === "entering") this.cam.drawBack(wallDt, _torso, this.host.cars()[this.flow.car]);
     else this.cam.aim(wallDt, _torso, this.arms.aiming, this.armed() && this.arms.heldOut());
     return true;
@@ -590,6 +610,7 @@ export class OnFootDirector {
       refusal: this.refusalText(),
       arms: this.arms.hud(),
       wheel: this.arms.wheelHud(),
+      act: this.armed() ? this.interact.act(!this.host.cableOut()) : null,
     };
   }
 

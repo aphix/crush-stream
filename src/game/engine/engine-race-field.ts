@@ -591,6 +591,11 @@ export abstract class RaceField {
     }
   }
 
+  /** The course's placed props: a new list for each course. */
+  get props(): readonly Placed[] {
+    return this.placed;
+  }
+
   /** Whether car contact has knocked placed prop `i` off its spot. */
   propKnocked(i: number): boolean {
     return this.knocked[i] === 1;

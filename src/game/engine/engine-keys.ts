@@ -9,6 +9,8 @@ export const SEAT_KEYS = {
   previousCar: "KeyQ",
   nextCar: "KeyE",
   reset: "KeyR",
+  /** On foot in the open world, act on the nearest thing (the pad's is D-pad right); at the wheel the key is `nextCar`. */
+  interact: "KeyE",
   /** Get out of the car, and into one: the walker's control (the pad's is Y). */
   onFoot: "Enter",
   /** GTA's get in / get out, also the walker's control in the open world (the quality key `KeyF` goes there). */

@@ -43,7 +43,7 @@ import type { CrowdLink } from "../net/net-ports.ts";
 import { BODY_KIND, clearBodyFrame, makeBodyFrame, PLAYER_FLAG, type BodyFrame, type BodyMotion, type FootRecord } from "../net/body-codec.ts";
 import { OpenWorldShared } from "./openworld-shared.ts";
 import { personOf } from "./people-index.ts";
-import { OpenWorldPlayers } from "./openworld-players.ts";
+import { type FigurePose, OpenWorldPlayers } from "./openworld-players.ts";
 import { writeCables } from "./openworld-cables.ts";
 import type { TetherSet } from "../contact/tether.ts";
 import type { SightPlayer } from "../present/openworld-sight.ts";
@@ -96,6 +96,8 @@ type CrowdArt = {
   stoops?: Stoops | null;
   /** Where the crowd looks: set once the crowd has it; art that draws no heads leaves it. */
   gaze?: CrowdGaze | null;
+  /** The row drawn exactly where it is put (-1: none): this machine's own player's, set by the players' art. */
+  steady?: number;
   /** Dresses a row in place of its look word: set by the players' art; art that dresses by look word leaves it. */
   dressOf?: ((row: number, out: DriverLook) => void) | null;
   update(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number, held?: Uint8Array | null): void;
@@ -238,6 +240,8 @@ export type OpenWorldPorts = {
   dragWalker(t: BodyMotion): void;
   /** Whether actor `actor` holds a first hook end on this machine (`TetherDirector.heldPoint`): where, into `out`; the host tells his machine so. */
   hookHold(actor: number, out: { x: number; y: number; z: number }): boolean;
+  /** This machine's own player as a figure drawn in his walker's place, null while the walker is drawn or his own eyes are the camera. */
+  ownFigure(): FigurePose | null;
   /** How far along the ray the nearest standing knockable prop nearer than `limit` m is, Infinity for none; nothing is knocked (`RaceField.propMet`). */
   propMet(ray: LookRay, limit: number): number;
 };
@@ -591,6 +595,7 @@ export class OpenWorldDirector {
     if (!this.mindsAuto && this.mindsSetting === null) this.mindsAuto = this.ports.mindsAuto?.() === true;
     this.minds?.frame(crowd, this.gaze?.gaze ?? null, this.mindsSetting ?? this.mindsAuto, wallDt);
     this.art!.update(crowd.poses, this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt, this.bodies?.held ?? null);
+    if (this.players !== null && this.playersArt !== null) this.standInOwn(this.players, this.playersArt);
     this.players?.refreshLooks(this.ports);
     this.playersArt?.update(this.players!.poses, this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt);
     this.animals?.update(crowd.poses, this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt);
@@ -605,6 +610,13 @@ export class OpenWorldDirector {
       this.lookAcc = 0;
       this.text = this.keepIfSame(this.autoWanted && this.auto !== null ? this.auto.text() : this.lookText(crowd));
     }
+  }
+
+  private standInOwn(players: OpenWorldPlayers, art: CrowdArt): void {
+    const figure = this.ports.ownFigure();
+    const own = this.ports.ownCarIndex();
+    art.steady = figure === null ? -1 : own;
+    if (figure !== null && own >= 0) players.standIn(own, figure);
   }
 
   /** What the eye rests on: the car its ray enters, unless a civilian or a building is nearer along it; a person's text ends with what she looks at and what she thinks. */

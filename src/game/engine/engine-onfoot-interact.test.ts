@@ -1,0 +1,204 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import * as THREE from "three";
+import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
+import { WORLD } from "../contact/tether.ts";
+import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
+import { WALKER_SLOT } from "../present/ragdoll-pool.ts";
+import { PAD_BUTTON } from "../vehicle/gamepad.ts";
+import { PREFAB } from "../world/constants.ts";
+import { SEAT, streetSeats } from "../world/openworld/street-seats.ts";
+import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
+
+const LINK = "#scene=openworld&seed=beef";
+/** Seconds the traffic needs to stand its first kerb cars. */
+const SETTLE_S = 3;
+/** The longest sitting down may take from the press (s): the walk to the seat and the clip. */
+const SIT_S = 3;
+/** How far (m) out in front of the seat he stands when he presses. */
+const FROM_SEAT_M = 0.8;
+
+// One engine for the file: a second `CrashEngine` in the same process never resolves `ready`.
+let rig: OnFootRig;
+
+const interact = () => rig.engine["onFoot"].interact;
+const act = () => rig.engine["onFoot"].hud()!.act;
+
+/** Fire pressed and let go. */
+function fire(): void {
+  rig.engine["onFoot"].arms.press();
+  rig.engine["onFoot"].arms.release();
+}
+
+/** The first of a bench's two seats in the park, as `streetSeats` has it. */
+function benchSeat(): Float64Array {
+  const placed = rig.engine["race"].props;
+  const seats = streetSeats(placed);
+  for (let row = 0; row < seats.length; row += SEAT.FLOATS) {
+    const prop = seats[row + SEAT.prop]!;
+    if (prop >= 0 && placed[prop]!.prefab === PREFAB.bench) return seats.subarray(row, row + SEAT.FLOATS);
+  }
+  throw new Error("the open world has no bench");
+}
+
+/** He stands on foot in front of a park bench, looking at it; the seat before him. */
+function standByBench(): Float64Array {
+  const seat = benchSeat();
+  const yaw = seat[SEAT.yaw]!;
+  rig.standAt(seat[SEAT.walkX]! + FROM_SEAT_M * detSin(yaw), seat[SEAT.walkZ]! + FROM_SEAT_M * detCos(yaw), yaw + Math.PI);
+  return seat;
+}
+
+/** Whether his walker is drawn (a hidden slot's matrix scales it to nothing). */
+function walkerDrawn(): boolean {
+  const matrix = new THREE.Matrix4();
+  rig.engine["ragdolls"].pickMesh.getMatrixAt(WALKER_SLOT, matrix);
+  return matrix.elements[0] !== 0;
+}
+
+/** His own row of the players' drawing: whether it is shown, what it does and where. */
+function drawnFigure(): { shown: boolean; activity: number; x: number; z: number } {
+  const own = rig.engine["ownCar"]();
+  const { poses } = rig.engine["openWorld"].playerArms!;
+  return { shown: poses.shown[own] === 1, activity: poses.activity[own]!, x: poses.x[own]!, z: poses.z[own]! };
+}
+
+beforeAll(async () => {
+  rig = await OnFootRig.boot(LINK);
+  rig.run(SETTLE_S);
+});
+beforeEach(() => rig.freshAtWheel());
+afterAll(() => rig.dispose());
+
+describe("given him on foot in front of a park bench", () => {
+  it("when E is pressed, then within 3 s he is drawn seated on it and his walker is not drawn, and W has him on his feet and walking within a second", () => {
+    const seat = standByBench();
+    rig.press("KeyE");
+    rig.run(SIT_S);
+    const seated = drawnFigure();
+    expect(seated.shown, "his figure is drawn").toBe(true);
+    expect(seated.activity, "what his figure does").toBe(ACTIVITY.sit);
+    expect(hypot2(seated.x - seat[SEAT.hipX]!, seated.z - seat[SEAT.hipZ]!), "his hips from the seat (m)").toBeLessThan(0.02);
+    expect(walkerDrawn(), "his walker drawn while he sits").toBe(false);
+    rig.hold("KeyW", 1);
+    expect(drawnFigure().shown, "his figure drawn once he is up").toBe(false);
+    expect(walkerDrawn(), "his walker drawn once he is up").toBe(true);
+    expect(rig.walker().loco.speed, "his speed a second after W (m/s)").toBeGreaterThan(0.8);
+  });
+
+  it("when he runs up to it with W still down as E is pressed, then he sits all the same; W let go and pressed again gets him up", () => {
+    standByBench();
+    rig.engine["keys"].add("KeyW");
+    rig.press("KeyE");
+    rig.run(0.4);
+    rig.engine["keys"].delete("KeyW");
+    rig.run(SIT_S);
+    expect(drawnFigure().activity, "seated").toBe(ACTIVITY.sit);
+    rig.hold("KeyW", 1);
+    expect(interact().busy, "still sitting after W").toBe(false);
+  });
+
+  it("when fire is pressed while he sits, then no punch is thrown; on his feet again it is", () => {
+    standByBench();
+    const punched = vi.spyOn(rig.walker(), "punch");
+    rig.press("KeyE");
+    rig.run(SIT_S);
+    fire();
+    expect(punched, "punches while seated").not.toHaveBeenCalled();
+    rig.press("KeyE");
+    rig.run(1);
+    fire();
+    expect(punched, "punches once up").toHaveBeenCalledTimes(1);
+    punched.mockRestore();
+  });
+
+  it("when his feet are followed from standing to seated, then neither slides more than a hand's width", () => {
+    standByBench();
+    rig.press("KeyE");
+    let from: { x: number; z: number } | null = null;
+    let slid = 0;
+    for (let frame = 0; frame < SIT_S / FRAME; frame++) {
+      rig.run(FRAME);
+      const figure = interact().figure();
+      if (figure === null || figure.activity !== ACTIVITY.sitDown) continue;
+      // The clip's feet: ahead of the hips by 0.3 m times the same easing that takes the hips back.
+      const eased = Math.max(0, Math.min(1, (figure.clock - 0.2) / 0.8));
+      const ahead = 0.3 * eased * eased * (3 - 2 * eased);
+      const foot = { x: figure.x + ahead * detSin(figure.yaw), z: figure.z + ahead * detCos(figure.yaw) };
+      from ??= foot;
+      slid = Math.max(slid, hypot2(foot.x - from.x, foot.z - from.z));
+    }
+    expect(from, "he sat down").not.toBeNull();
+    expect(slid, "the farthest his feet moved (m)").toBeLessThan(0.08);
+  });
+});
+
+describe("given him seated on a park bench", () => {
+  it("when a car runs over him, then he is a ragdoll, drawn, and no seated figure is left", () => {
+    const seat = standByBench();
+    rig.press("KeyE");
+    rig.run(SIT_S);
+    expect(drawnFigure().activity, "seated").toBe(ACTIVITY.sit);
+    const yaw = seat[SEAT.yaw]!;
+    const at = rig.torso();
+    const car = rig.cars()[0]!;
+    car.spawnFacing(at.x + 5 * detSin(yaw), at.z + 5 * detCos(yaw), yaw + Math.PI, 14);
+    car.group.updateMatrixWorld(true);
+    rig.run(0.6);
+    expect(rig.walker().state, "his walker's state").not.toBe("stand");
+    expect(drawnFigure().shown, "a seated figure left").toBe(false);
+    expect(walkerDrawn(), "the ragdoll drawn").toBe(true);
+  });
+});
+
+describe("given him at a bench with the hook in hand and a cable out", () => {
+  it("when D-pad right is pressed, then he does not sit and the pad's prompt is off; E still sits him", () => {
+    standByBench();
+    rig.press("Digit0");
+    const tethers = rig.engine["world"].tethers;
+    const slot = tethers.open(rig.engine["ownCar"]());
+    const car = rig.cars()[0]!.group.position;
+    tethers.setEnd(slot, 0, 0, 0, 0, 0);
+    tethers.setEnd(slot, 1, WORLD, car.x, car.y, car.z + 5);
+    tethers.fit(slot, rig.cars());
+    rig.run(0.3);
+    expect(tethers.count, "control: the cable is out").toBe(1);
+    expect(act()?.onPad, "the pad's button interacts").toBe(false);
+    rig.engine["onFoot"].padPress(1 << PAD_BUTTON.right);
+    expect(interact().busy, "D-pad right with a cable out").toBe(false);
+    rig.press("KeyE");
+    expect(interact().busy, "E with a cable out").toBe(true);
+    rig.engine.tether.cut();
+    interact().release();
+    rig.engine["onFoot"].padPress(1 << PAD_BUTTON.right);
+    expect(interact().busy, "D-pad right with none").toBe(true);
+  });
+});
+
+describe("given the interact control where it has nothing to do", () => {
+  it("when E is pressed at the wheel, then the next person is shown as before and nothing sits", () => {
+    const cycled = vi.spyOn(rig.engine["openWorld"], "cycleAuto").mockReturnValue(true);
+    rig.press("KeyE");
+    expect(cycled, "asked for the next person").toHaveBeenCalledWith(1);
+    expect(interact().busy, "an action begun at the wheel").toBe(false);
+    cycled.mockRestore();
+  });
+
+  it("when his bench has been knocked over, then no seat is offered; while it stands there is one", () => {
+    const seat = standByBench();
+    expect(act()?.text, "the prompt at a standing bench").toBe("Sit");
+    const knocked = rig.engine["race"]["knocked"];
+    const bench = seat[SEAT.prop]!;
+    knocked[bench] = 1;
+    rig.run(0.5);
+    expect(act()?.text, "the prompt at a bench knocked over").not.toBe("Sit");
+    knocked[bench] = 0;
+  });
+
+  it("when he stands behind the bench, then no seat is offered through its back", () => {
+    const seat = benchSeat();
+    const yaw = seat[SEAT.yaw]!;
+    rig.standAt(seat[SEAT.hipX]! - 0.7 * detSin(yaw), seat[SEAT.hipZ]! - 0.7 * detCos(yaw), yaw);
+    rig.run(0.3);
+    expect(act()?.text, "the prompt behind a bench").not.toBe("Sit");
+  });
+});

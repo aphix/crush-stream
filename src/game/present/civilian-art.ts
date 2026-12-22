@@ -53,6 +53,8 @@ export class CivilianArt {
   gaze: CrowdGaze | null = null;
   /** Dresses row `row` into `out` in place of her look word (the players' rows are dressed as their cars' drivers are); null: by the look word. */
   dressOf: ((row: number, out: DriverLook) => void) | null = null;
+  /** The row drawn exactly where it is put, with no low-pass (-1: none): `PoseSmoothing.steady`. */
+  steady = -1;
   private readonly slotCount: number;
   private readonly detailSlots: number;
   private readonly detailChunks: number;
@@ -228,6 +230,7 @@ export class CivilianArt {
   /** Each near civilian posed in her slot, dressed again first when her look changed. */
   private poseDummies(poses: CrowdPoses, selected: number, wallDt: number): void {
     this.smoothing.begin(this.stamp, wallDt);
+    this.smoothing.steady = this.steady;
     for (let k = 0; k < selected; k++) {
       const civilian = this.nearList[k]!;
       const slot = this.slotOf[civilian]!;
