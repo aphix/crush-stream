@@ -268,9 +268,7 @@ export interface GlassPane {
   parts: GlassPart[];
   skin: "glassFront" | "glassRear" | null;
   /** `paneHeader`: its top edge at rest, which a roof pressed past it breaks. */
-  header: Float32Array;
-  /** The rear pane's `header` bound to the body's skin round it (`bindPoints`); null for a pane that rides no lattice, or holds. */
-  headerSkin: PointSkin | null;
+  header: Float64Array;
 }
 
 /** Housing + lens on the body skin (never the bumper): breaks only from its own corner's crush. */
@@ -900,7 +898,6 @@ export abstract class CarCore {
       mesh.renderOrder = 2;
       parent.add(mesh);
       const privacy = name === "rear" ? style.privacyGlass?.rear : name.startsWith("quarter") ? style.privacyGlass?.quarter : undefined;
-      const header = paneHeader(this.style, name);
       const pane: GlassPane = {
         name,
         mesh,
@@ -911,8 +908,7 @@ export abstract class CarCore {
         state: "intact",
         parts,
         skin,
-        header,
-        headerSkin: skin === "glassRear" ? this.deform.bindPoints(header, new THREE.Vector3()) : null,
+        header: paneHeader(this.style, name),
       };
       this.glassPanes.push(pane);
       if (skin) keepRestBox(mesh.geometry);

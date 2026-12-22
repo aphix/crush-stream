@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { makeWorld, tickWorld } from "../contact/crash-scenarios.test-util.ts";
-import { FRAME_HZ } from "../kernel/constants.ts";
+import { FINE_HZ, FRAME_HZ } from "../kernel/constants.ts";
 import { FACE_TOP, IMPRINT_NONE } from "../deform/load-crush.ts";
 import { placeDrop } from "../scenes/stack-rig.ts";
 import type { DeformableCar } from "./car.ts";
@@ -14,11 +14,12 @@ import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 const DROP_S = 6;
 
 /**
- * Pins what a 2 m drop onto the roof does to a sedan's glass, each pane's peak frame distortion annotated as `evaluateBreakage` reads it
- * (0.03 m shatters a pane). The rear glass's frame reads 0.024 m only, but the roof goes down 7 cm past the pane's top edge, so it bursts too (`roofPast`).
+ * Pins what a 2 m drop onto the roof does to a sedan's glass, each pane's peak frame distortion read as `evaluateBreakage` reads it
+ * (0.03 m shatters a pane): the reference sedan (a fastback) keeps its rear glass, whose frame stands clear of the roof the drop crushes,
+ * while its windshield and side glass go. The platform sedan lost its rear glass too.
  */
 describe("given a sedan dropped onto its roof from 2 m", () => {
-  it("when it lands and settles, then every pane has shattered: none stands out over the crushed roof", (t) => {
+  it("when it lands and settles, then its windshield and side glass shatter and its rear glass holds", (t) => {
     const car = buildCar("sedan", "sedan");
     car.spawnFacing(0, 0, 0, 0);
     car.group.rotation.set(Math.PI, 0, 0, "YXZ");
@@ -37,12 +38,12 @@ describe("given a sedan dropped onto its roof from 2 m", () => {
     const states = car.glassPanes.map((g) => `${g.name} ${g.state}, peak ${(peak.get(g.name) ?? 0).toFixed(4)} m`).join("; ");
     t.annotate(states);
     const shattered = car.glassPanes.filter((g) => g.state === "shattered").map((g) => g.name).sort();
-    expect(firstMismatch(shattered, ["doorL", "doorR", "quarterL", "quarterR", "rear", "windshield"]), states).toBeUndefined();
+    expect(firstMismatch(shattered, ["doorL", "doorR", "quarterL", "quarterR", "windshield"]), states).toBeUndefined();
   });
 });
 
 const SIDE_PANES = ["doorL", "doorR", "quarterL", "quarterR"] as const;
-const STEP = 1 / 240;
+const STEP = 1 / FINE_HZ;
 
 /** A `id` whose roof went `depth` m down, under a level belly that left its imprint or (`belly` false) with none, after one step of what that breaks. */
 function pressedCar(id: CarStyleId, depth: number, belly = true): DeformableCar {
