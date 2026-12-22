@@ -45,9 +45,10 @@ describe("given the dam-spine course's bridge deck, over ground of another surfa
     const ground = course.ground();
     const { path } = course;
     const spots = Array.from(path.deck, (deck, k) => ({ deck, x: path.x[k]!, y: path.y[k]!, z: path.z[k]! }));
-    const at = spots.find((p) => p.deck === 1 && ground.surfaceAt(p.x, p.z, p.y) !== ground.surfaceAt(p.x, p.z, p.y - UNDER_DECK));
+    const below = (p: { x: number; y: number; z: number }): number => ground.heightAt(p.x, p.z, p.y - UNDER_DECK);
+    const at = spots.find((p) => p.deck === 1 && ground.surfaceAt(p.x, p.z) !== ground.surfaceAt(p.x, p.z, below(p)));
     if (at === undefined) throw new Error("fixture: no deck stands over another surface");
-    const under = ground.heightAt(at.x, at.z, at.y - UNDER_DECK);
+    const under = below(at);
     const r = rig();
     const cop = r.cars[1]!;
     const read = vi.spyOn(track, "ground").mockReturnValue(ground);
