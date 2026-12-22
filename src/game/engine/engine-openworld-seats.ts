@@ -195,7 +195,7 @@ export class OpenWorldSeats {
     if (actor >= 0) this.table.leave(actor);
   }
 
-  /** Actor `actor`'s reset (R): he sits at the wheel of the car he last drove if it is free, else of his own; the car to put back at its spawn, -1 for none. */
+  /** Actor `actor`'s reset (R): he sits at the wheel of the car he last drove if it is free, else of his own; the car to put back, -1 for none (he is a passenger, or another player has that wheel). */
   respawned(actor: number): number {
     const seated = this.table.carOf(actor);
     if (seated >= 0) return this.table.seatOf(actor) === SEAT_DRIVER ? seated : NO_CAR;

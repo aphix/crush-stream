@@ -145,7 +145,7 @@ export class OnFootDirector {
     return this.cam.view;
   }
 
-  /** In the open world the reset control (R, D-pad down, Respawn; a tap or a hold) puts him in a fresh car near where he is (`resetIntoCar`), on foot or at the wheel; not in or after a ride in another's car, nor at a guest's wheel (his host puts his car back at its spawn). */
+  /** In the open world the reset control (R, D-pad down, Respawn; a tap or a hold) puts him in a fresh car near where he is (`resetIntoCar`), on foot or at the wheel; not in or after a ride in another's car, nor at a guest's wheel (his host does it for him). */
   get resetsToCar(): boolean {
     if (!this.host.openWorld()) return false;
     if (this.flow.phase === "onFoot") return !this.ride.passenger;
@@ -204,6 +204,8 @@ export class OnFootDirector {
     const desk = this.host.desk();
     const left = desk?.myCar() ?? -1;
     const driven = (pickedOwn ? desk?.takeOwn() : desk?.respawnMine()) ?? -1;
+    // Another player has the wheel of every car that is his: there is none to put him in.
+    if (driven < 0 && this.host.runsCars()) return;
     const car = driven >= 0 ? driven : this.flow.car;
     if (driven >= 0) this.host.adopt(driven);
     const body = this.host.cars()[left >= 0 ? left : car]!;

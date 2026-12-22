@@ -346,9 +346,10 @@ export abstract class EngineScenes extends EngineMinigames {
   /** Stop the results reel or a solo view now, giving the cars back as they were. */
   protected abstract stopReel(): void;
 
+  /** In the open world a host's reset he may not make now (he climbs, is in custody, or rides as a passenger) does nothing: his own car may have another player at its wheel. */
   protected requestRespawn(): void {
     if (this.onFoot.resetsToCar) this.onFoot.resetIntoCar();
-    else this.respawnAtSpawn();
+    else if (!this.showOpenWorld || this.net.client) this.respawnAtSpawn();
   }
 
   /** The race's reset, or in a lobby (the open world's too) his car back at its spawn; a client asks the host. */
@@ -360,7 +361,7 @@ export abstract class EngineScenes extends EngineMinigames {
   protected requestHoldReset(): void {
     if (this.onFoot.resetsToCar) this.onFoot.resetIntoCar();
     else if (this.net.client) this.net.requestHoldReset();
-    else this.race.holdReset();
+    else if (!this.showOpenWorld) this.race.holdReset();
   }
 
   protected setRace(on: boolean, survival = false, lobby = false, menu = false): void {

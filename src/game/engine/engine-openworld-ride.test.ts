@@ -23,6 +23,8 @@ const SIDE_M = 5;
 const BEHIND_M = 4;
 /** How far (m) out from his driver's door a neighbour stands in a room's line of cars: inside the door's 2.6 m clearance, its body clear of his. */
 const NEIGHBOUR_OUT_M = 1.5;
+/** How far (m) up the street from his start his car is put, so that a reset to the start would show. */
+const AWAY_FROM_START_M = 30;
 /** The player's own actor, and another player's. */
 const HOST = 0;
 const OTHER = 1;
@@ -89,6 +91,51 @@ describe("given the real engine in the open world, its player on foot with an em
     rig.run(0.2);
   });
   afterAll(() => rig.dispose());
+
+  /** Every control that resets his car, one after another with no sim step in between: the HUD's button, R tapped, the solver switched and switched back. */
+  function pressEveryReset(): void {
+    rig.engine.playerReset();
+    rig.press("KeyR");
+    rig.engine["pollInput"](FRAME);
+    rig.engine["pollInput"](FRAME);
+    rig.engine.toggleDeformMode();
+    rig.engine.toggleDeformMode();
+  }
+
+  it("when another player has taken the wheel of the car he left and he resets on foot, twice over, then that car stays where it is with its driver and he stays on foot", () => {
+    rig.getOut();
+    expect(table().sit(OTHER, 0, 0), "control: the wheel was free").toBe(true);
+    const own = rig.cars()[0]!;
+    const where = own.group.position.clone();
+    const stood = rig.torso();
+    for (const press of ["first", "second"]) {
+      pressEveryReset();
+      expect(own.group.position.distanceTo(where), `${press} time: how far the car moved (m)`).toBe(0);
+      expect(table().driverOf(0), `${press} time: who drives it`).toBe(OTHER);
+      expect(table().carOf(HOST), `${press} time: the car he sits in`).toBe(-1);
+      expect(rig.phase(), `${press} time: he is on foot`).toBe("onFoot");
+      expect(rig.engine["ragdolls"].walker.active, `${press} time: his walker is out`).toBe(true);
+      expect(rig.torso().distanceTo(stood), `${press} time: how far he moved (m)`).toBe(0);
+      expect(rig.engine["seat"].mode, `${press} time: his seat has no wheel`).toBe("follow");
+    }
+  });
+
+  it("when he rides beside another player at the wheel of his own car and resets, then the car stays where it is with both of them in their seats", () => {
+    rig.place(0, home.x + AWAY_FROM_START_M, home.z);
+    table().leave(HOST);
+    table().sit(OTHER, 0, 0);
+    table().sit(HOST, 0, 1);
+    rig.engine["seat"].focus(0);
+    const own = rig.cars()[0]!;
+    const where = own.group.position.clone();
+    pressEveryReset();
+    expect(own.group.position.distanceTo(where), "how far the car moved (m)").toBe(0);
+    expect(table().driverOf(0), "who drives it").toBe(OTHER);
+    expect(table().holderOf(0, 1), "who sits beside").toBe(HOST);
+    expect(rig.phase(), "he is in the car").toBe("inCar");
+    expect(rig.engine["seat"].mode, "his seat has no wheel").toBe("follow");
+    expect(rig.engine["seat"].carIndex, "the car his view is on").toBe(0);
+  });
 
   it("when he walks to the passenger door of an empty parked car and presses Enter, then that door (not the driver's) swings, he ends in the driver's seat and drives", () => {
     const target = parkedCar();
