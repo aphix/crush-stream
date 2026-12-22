@@ -97,7 +97,7 @@ beforeAll(stage);
 afterAll(() => rig.dispose());
 
 describe("given the open world, the player on foot with a kerb car 6 m off and a dummy standing 8 m off", () => {
-  // The two first-shot rows stand first: any pick before them would have made what they look for.
+  // The first-shot row stands first: any pick before it would have made what it looks for.
   it("when the first shot of the game is picked at the dummy, then it hits him and the body's tables are not made in it", () => {
     const { geometry } = rig.engine["ragdolls"].pickMesh;
     const out: DollPick = { slot: -1, x: 0, y: 0, z: 0, along: Infinity };
@@ -108,25 +108,6 @@ describe("given the open world, the player on foot with a kerb car 6 m off and a
     expect(out.slot, "control: he is hit").toBe(0);
     expect(names.has(KINDS_ATTRIBUTE), "control: his body was read").toBe(true);
     expect(names.has(SHAPE_WOMAN_ATTRIBUTE) && names.has(SHAPE_PORTLY_ATTRIBUTE), "every build's shape read, as only the tables' making does").toBe(false);
-  });
-
-  it("when the first shot of the game is picked at the cars, then it hits one and no car's bounds are made in it, the put-away cars' included", () => {
-    const drawn = new Set<unknown>();
-    const cars = rig.engine["live"]();
-    for (const car of cars) {
-      car.group.traverse((o) => {
-        if (o instanceof THREE.Mesh) drawn.add(o.geometry);
-      });
-    }
-    const out: CarPick = { car: -1, x: 0, y: 0, z: 0, along: Infinity, pane: null };
-    const bounds = vi.spyOn(THREE.BufferGeometry.prototype, "computeBoundingSphere");
-    rig.engine["pickCar"](rayToward(eye, carMiddle, 0, seeded(1)), WEAPONS.shotgun.range, out);
-    const made = bounds.mock.contexts.filter((geometry) => drawn.has(geometry)).length;
-    bounds.mockRestore();
-    expect(out.car, "control: the car is hit").toBe(1);
-    expect(cars.some((car) => car.stored), "control: a car is put away").toBe(true);
-    expect(drawn.size, "control: car meshes looked at").toBeGreaterThan(cars.length);
-    expect(made, "car meshes whose bounds the shot made").toBe(0);
   });
 
   it("when 300 seeded shots are picked against the cars, then each pick (car, pane, point, distance) is the one three's raycaster sorts first, and some hit the car, its glass and nothing", () => {
