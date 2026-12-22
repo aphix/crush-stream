@@ -53,7 +53,7 @@ export class CityState {
   /** Per resident, the neuroticism `legPose`'s evading walk last read and the look word it is of (-1: none yet). */
   readonly jumpyLook: Float64Array;
   readonly jumpy: Float64Array;
-  /** A civilian run down is off the street from their knock's tick to their return (set at once by the event, never by an answer). */
+  /** A civilian run down is off the street from their knock's tick to their return (set at once by the event, never by an answer; cleared when the slot has a new person, on every machine). */
   readonly hiddenFromTick: Int32Array;
   readonly hiddenUntilTick: Int32Array;
   readonly closedUntilTick: Int32Array;
