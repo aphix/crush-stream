@@ -8,6 +8,7 @@ import { FRAME_HZ } from "../kernel/constants.ts";
 import { must } from "../kernel/must.test-util.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { DRIVER_CARS } from "../match/types.ts";
+import { makeFootRecord } from "../net/body-codec.ts";
 import { PAD_BUTTON } from "../vehicle/gamepad.ts";
 import { STYLE_CLASS } from "../vehicle/vehicle-classes.ts";
 import { activeGround, setGround } from "../world/ground.ts";
@@ -335,8 +336,11 @@ describe("given the open world, the player's car wrecked far from its start, and
     runSeconds(engine, 0.2);
     const slot = engine["live"]().length - 1;
     engine["openWorld"].adopt(slot);
-    wreckedFarAway(slot);
     const other = engine["live"]()[slot]!;
+    // Stood once in its own paint, so standing it again below dresses nothing: only the standing itself can set its solver.
+    const far = farRoadPoint();
+    engine["standTrafficCar"](other, far.x, far.z, far.across, null);
+    wreckedFarAway(slot);
     const was = engine["deformMode"];
     const now = was === "shape" ? "lattice" : "shape";
     const whole = engine["live"]().filter((car) => !car.deform.massActive);
@@ -428,6 +432,17 @@ describe("given the open world with a guest in the room, the host at the wheel o
     return { slot, ...wreckedFarAway(slot) };
   }
 
+  /** Runs `act` with the guest in the room's roster, as every guest is once his join is done. */
+  function withGuestInRoster(act: () => void): void {
+    const seats = engine["netSeats"];
+    engine["netSeats"] = new Map([[GUEST, "Zed"]]);
+    try {
+      act();
+    } finally {
+      engine["netSeats"] = seats;
+    }
+  }
+
   function expectHostAtHisWheel(): void {
     expect(engine["seat"].mode, "the host's seat").toBe("drive");
     expect(engine["seat"].carIndex, "the host's car").toBe(0);
@@ -449,16 +464,28 @@ describe("given the open world with a guest in the room, the host at the wheel o
     engine["desk"].table.leave(GUEST);
     const stands = farRoadPoint(GUEST_STANDS_M);
     const before = cityWithout([guest.slot]);
-    const place = vi.spyOn(engine["openWorld"], "playerPlace").mockImplementation((_actor, out) => {
-      Object.assign(out, { x: stands.x, y: 0, z: stands.z, heading: stands.across, velocityX: 0, velocityZ: 0 });
-      return true;
-    });
+    const foot = makeFootRecord();
+    Object.assign(foot, { seq: 1, x: stands.x, z: stands.z, heading: stands.across, crowdTime: before.clock });
+    engine["openWorld"].hearFoot(GUEST, foot);
     try {
       engine["net"]["game"].resetLobbyCar(GUEST);
     } finally {
-      place.mockRestore();
+      engine["openWorld"].hearFoot(GUEST, { ...foot, seq: 2, left: true });
     }
     expectRepairedNear(guest.slot, stands, guest.whole);
+    expect(engine["desk"].table.driverOf(guest.slot), "who drives it").toBe(GUEST);
+    expectHostAtHisWheel();
+    expectSameCity([guest.slot], before);
+  });
+
+  it("when the guest has just been thrown from his car and his reset reaches the host before his first place on foot, then that car is repaired on the road by where it lay and he is at its wheel", () => {
+    const guest = guestWrecked();
+    engine["live"]()[guest.slot]!.driverOut = "windshield";
+    engine["desk"].driverEjected(guest.slot);
+    expect(engine["desk"].table.carOf(GUEST), "control: he sits nowhere").toBe(-1);
+    const before = cityWithout([guest.slot]);
+    withGuestInRoster(() => engine["net"]["game"].resetLobbyCar(GUEST));
+    expectRepairedNear(guest.slot, guest, guest.whole);
     expect(engine["desk"].table.driverOf(guest.slot), "who drives it").toBe(GUEST);
     expectHostAtHisWheel();
     expectSameCity([guest.slot], before);
@@ -493,13 +520,7 @@ describe("given the open world with a guest in the room, the host at the wheel o
     const guest = guestWrecked();
     const { x, z } = engine["live"]()[0]!.group.position;
     const before = cityWithout([0, guest.slot]);
-    const seats = engine["netSeats"];
-    engine["netSeats"] = new Map([[GUEST, "Zed"]]);
-    try {
-      engine["net"]["game"].resetLobbyScene();
-    } finally {
-      engine["netSeats"] = seats;
-    }
+    withGuestInRoster(() => engine["net"]["game"].resetLobbyScene());
     expectFreshNear(0, { x, z }, engine["live"]()[0]!.glassPanes.map(() => "intact").join());
     expectRepairedNear(guest.slot, guest, guest.whole);
     expect(engine["desk"].table.driverOf(guest.slot), "who drives the guest's car").toBe(GUEST);
