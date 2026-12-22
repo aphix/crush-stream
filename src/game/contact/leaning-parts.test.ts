@@ -66,7 +66,7 @@ describe("given a sedan with its right door open and a square striker that runs 
     });
   }
 
-  it("when the car leans 45 degrees and the striker passes over its roof line, out of the door's reach, then no door is met", () => {
+  it("when the car leans 45 degrees and only a corner of the striker dips to the door's height, past the door's tip, then no door is met", () => {
     const car = openSedan(45);
     const box = makeBox();
     box.hx = HALF;
@@ -75,11 +75,17 @@ describe("given a sedan with its right door open and a square striker that runs 
     box.vz = -STRIKER_MPS;
     box.kg = STRIKER_KG;
     const d = car.style.door;
-    // Turned 45 degrees to the car the square reaches HALF * sqrt 2 toward the door: it stands 5 cm clear of the door's top.
-    const y = d.hingeY + d.halfHeight + HALF * Math.SQRT2 + 0.05;
-    let touched = false;
-    for (let along = 3; along > -3; along -= STRIKER_MPS * SLICE_S) touched ||= partContact(car, placed(car, box, d.hingeX + 0.5, y, along), SLICE_S).touched;
-    expect(touched).toBe(false);
+    // Turned 45 degrees to the car the square stands on a corner: 10 cm of it is at the door's height, 10 cm wide either side of its middle, which passes 15 cm outside the
+    // door's tip; its widest, 35 cm either side, is over the door.
+    const y = d.hingeY + d.halfHeight + HALF * Math.SQRT2 - 0.1;
+    const tip = d.hingeX + d.length * Math.sin(OPEN);
+    const meets = (x: number): boolean => {
+      let touched = false;
+      for (let along = 3; along > -3; along -= STRIKER_MPS * SLICE_S) touched ||= partContact(car, placed(car, box, x, y, along), SLICE_S).touched;
+      return touched;
+    };
+    expect(meets(tip + 0.15), "its middle 15 cm outside the door's tip").toBe(false);
+    expect(meets(tip), "control: its middle at the door's tip").toBe(true);
   });
 });
 
