@@ -4,6 +4,7 @@ import type { PrefabId } from "../world/catalog.ts";
 import { PREFAB } from "../world/constants.ts";
 import { setGround } from "../world/ground.ts";
 import { armSolids } from "../world/surfaces.ts";
+import { colliderGap, propColliders } from "../world/placements.ts";
 import { frame, makeWorld, type World } from "../world/race-world.test-util.ts";
 import { MSG, Reader, Writer } from "./codec.ts";
 import { FRAME_MS, Hub } from "./net-hub.test-util.ts";
@@ -50,21 +51,25 @@ function room() {
   return { hub, hw, gw, game, host, step, join };
 }
 
-/** How far (m) before the prop the car starts, and how far beyond it its way must be clear. */
+/** How far (m) before the prop the car starts, how far beyond it its way must be clear, and how near (m) a neighbour's edge may come to the way: half a car and a hand. */
 const RUN_UP = 4.5;
-const BEYOND = 6;
+const BEYOND = 1.5;
+const CLEAR = 1.2;
 
-/** Car 0 of `w` driven at `speed` m/s at a `prefab` with a clear way to it and past it: its index in the course. */
+/** Car 0 of `w` driven at `speed` m/s at a `prefab` that nothing stands beside, before or behind, its driver off the pedals: its index in the course. */
 function driveAt(w: World, prefab: PrefabId, speed: number): number {
-  const solids = w.race.courseObstacles()!;
+  const colliders = propColliders(w.race["placed"]);
   for (const [index, p] of w.race["placed"].entries()) {
     if (p.prefab !== prefab || w.race.propKnocked(index)) continue;
+    const near = colliders.filter((c) => c.index !== index && hypot2(c.x - p.x, c.z - p.z) < c.r + 2 * RUN_UP && c.base < p.y + 2);
     for (let turn = 0; turn < 8; turn++) {
       const yaw = (turn * Math.PI) / 4;
       const [dx, dz] = [detSin(yaw), detCos(yaw)];
       let clear = true;
-      for (let d = -RUN_UP - 2; clear && d <= BEYOND; d += 0.5) clear = Math.abs(d) < 2.5 || !solids.blocked(p.x + dx * d, p.z + dz * d);
+      for (let along = -RUN_UP - 2.5; clear && along <= BEYOND; along += 0.5) clear = near.every((c) => colliderGap(c, p.x + dx * along, p.z + dz * along) > CLEAR);
       if (!clear) continue;
+      // At the wheel: a lobby car nobody drives is held on its brakes.
+      Object.assign(w.seat, { mode: "drive", carIndex: 0 });
       w.live()[0]!.spawnFacing(p.x - dx * RUN_UP, p.z - dz * RUN_UP, yaw, speed);
       return index;
     }
@@ -93,7 +98,9 @@ describe("given a host and a guest in the open world", () => {
       const seen = knocksOf(s.gw);
       const index = driveAt(s.hw, prefab, 15);
       s.step(45);
-      expect(s.hw.race.propKnocked(index), "control: the host's is off its spot").toBe(true);
+      const car = s.hw.live()[0]!;
+      const spot = s.hw.race["placed"][index]!;
+      expect(s.hw.race.propKnocked(index), `control: the host's is off its spot (his car ${hypot2(car.group.position.x - spot.x, car.group.position.z - spot.z).toFixed(1)} m from it at ${car.speed.toFixed(1)} m/s)`).toBe(true);
       const mine = seen.filter((knock) => knock.index === index);
       expect(mine.length, "knocks on the guest's machine").toBe(1);
       expect(mine[0]!.car, "by the host's car").toBe(0);

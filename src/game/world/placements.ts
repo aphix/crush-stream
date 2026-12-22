@@ -394,6 +394,16 @@ function ellipseCircles(semiX: number, semiZ: number): number[] {
   return out;
 }
 
+/** How far (m) the point (x, z) lies outside collider `c` (0 on or inside it). */
+export function colliderGap(c: PropCollider, x: number, z: number): number {
+  const dx = x - c.x;
+  const dz = z - c.z;
+  if (c.kind === "circle") return Math.max(0, hypot2(dx, dz) - c.r);
+  const lx = dx * detCos(c.yaw) - dz * detSin(c.yaw);
+  const lz = dx * detSin(c.yaw) + dz * detCos(c.yaw);
+  return hypot2(Math.max(0, Math.abs(lx) - c.hx), Math.max(0, Math.abs(lz) - c.hz));
+}
+
 /**
  * Colliders of the solid / knock placements, scaled by each placement's sx / sy / sz: one per piece of the prefab's `collider`
  * union, all with the placement's `index` (a knock prop is knocked as one), each piece's offset turned by the placement's yaw

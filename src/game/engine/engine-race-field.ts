@@ -8,7 +8,7 @@ import { MAX_CARS } from "../scenes/fleet.ts";
 import { activeGround, NO_FLOOR, setGround } from "../world/ground.ts";
 import { postLift, propLift, type PropHits } from "../contact/prop-contact.ts";
 import { Campaign } from "../match/campaign.ts";
-import { placeCourse, propColliders, solidsOf, type Placed, type PropCollider } from "../world/placements.ts";
+import { colliderGap, placeCourse, propColliders, solidsOf, type Placed, type PropCollider } from "../world/placements.ts";
 import { postOf, SIGNAL_POST_STYLE } from "../world/posts.ts";
 import { type CourseKey, LEAN_ROW, writeCourseKey } from "../net/course-key.ts";
 import type { Writer } from "../net/codec.ts";
@@ -51,16 +51,6 @@ import { MAT, type MaterialId } from "../kernel/material-ids.ts";
 
 /** The name a clip gives a car that is no racer (traffic, and the cops past it: `entrants` has no row for them). */
 export const TRAFFIC_NAME = "Traffic";
-
-/** How far (m) the point (x, z) lies outside collider `c` (0 on or inside it). */
-function colliderGap(c: PropCollider, x: number, z: number): number {
-  const dx = x - c.x;
-  const dz = z - c.z;
-  if (c.kind === "circle") return Math.max(0, hypot2(dx, dz) - c.r);
-  const lx = dx * detCos(c.yaw) - dz * detSin(c.yaw);
-  const lz = dx * detSin(c.yaw) + dz * detCos(c.yaw);
-  return hypot2(Math.max(0, Math.abs(lx) - c.hx), Math.max(0, Math.abs(lz) - c.hz));
-}
 
 /** A knocked prop's speed (m/s) is about this share of the closing speed it took from the car. */
 const KNOCK_HEARD = 0.7;
