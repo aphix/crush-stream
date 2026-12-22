@@ -91,6 +91,8 @@ interface OnFootHost {
   takeProp(index: number): void;
   /** The cup in his hand falls to the ground from there. */
   dropCup(): void;
+  /** He takes a sip: the others in a room see it. */
+  sipped(): void;
   /** The hook is in hand with a cable out or a first end held: D-pad right reels. */
   cableOut(): boolean;
 }

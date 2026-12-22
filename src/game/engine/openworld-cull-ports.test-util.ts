@@ -56,6 +56,7 @@ export function idleOpenWorldPorts(): OpenWorldPorts {
     knockWalker: () => false,
     dragWalker: () => {},
     hookHold: () => false,
+    seats: () => new Float64Array(0),
     tethers: () => IDLE_TETHERS,
     propMet: () => Infinity,
     ownFigure: () => null,

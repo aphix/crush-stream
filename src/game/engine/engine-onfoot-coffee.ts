@@ -4,9 +4,8 @@ import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { StandSpot, standSpotAt } from "../ai/civilians/society-seats.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
-import { SIP } from "../present/civilian-anim-rig.ts";
-import { smoothstep } from "../present/walker-math.ts";
 import { CLERK_SPOTS, type OpenWorldMap } from "../world/openworld/walk-graph.ts";
+import { CupGrip } from "./cup-grip.ts";
 import type { PeopleHere } from "./engine-onfoot-talk.ts";
 
 /** What a counter has for him: a coffee, a shut shop, or nobody behind it. */
@@ -20,20 +19,13 @@ const COUNTER_ALONG = 1.2;
 export const SAME_FLOOR = 1.2;
 /** Somebody this near (m) a clerk's spot is serving: the crowd steps people that far apart. */
 const AT_WORK = 0.5;
-/** A cup is this many sips; one takes these seconds up, at the mouth and down again. Tuned by feel. */
+/** A cup is this many sips. Tuned by feel. */
 const SIPS = 5;
-const SIP_UP = 0.3;
-const SIP_HELD = 0.5;
-const SIP_DOWN = 0.4;
-const SIP_S = SIP_UP + SIP_HELD + SIP_DOWN;
-/** The hand closes round a new cup over this long (s). */
-const GRIP_S = 0.35;
 
 const _spot = new StandSpot();
 
 /** The cup in his hand, and the coffee counters he can buy it at. A clerk and an opening hour are the city's own: they are read, never written. */
-export class OnFootCoffee {
-  held = false;
+export class OnFootCoffee extends CupGrip {
   /** The counter last found (`look`): its place, what it has for him, who serves (-1: nobody), and the spot he stands at, facing it. */
   shop = -1;
   service: Service = "shut";
@@ -43,50 +35,22 @@ export class OnFootCoffee {
   yaw = 0;
   top = 0;
   private sips = 0;
-  private sipFor = SIP_S;
-  private heldFor = 0;
   private shopsOf: OpenWorldMap | null = null;
   private readonly shops: number[] = [];
 
-  frame(dt: number): void {
-    this.sipFor = Math.min(SIP_S, this.sipFor + dt);
-    this.heldFor += dt;
-  }
-
   /** A full cup is in his hand. */
-  take(): void {
-    this.held = true;
+  override take(): void {
+    super.take();
     this.sips = SIPS;
-    this.sipFor = SIP_S;
-    this.heldFor = 0;
-  }
-
-  drop(): void {
-    this.held = false;
   }
 
   /** He drinks, one sip at a time; false: the cup is empty. */
   sip(): boolean {
-    if (this.sipFor < SIP_S) return true;
+    if (this.sipping) return true;
     if (this.sips === 0) return false;
     this.sips--;
-    this.sipFor = 0;
+    this.raise();
     return true;
-  }
-
-  /** How he holds it, for his arm: 0 no cup, to 1 as his hand closes on it, to 2 at his mouth. */
-  grip(): number {
-    return this.held ? Math.min(1, this.heldFor / GRIP_S) + this.raised() : 0;
-  }
-
-  /** How far (rad) the cup is tipped to his mouth. */
-  tilt(): number {
-    return SIP.tilt * this.raised() ** 2;
-  }
-
-  private raised(): number {
-    const down = SIP_S - this.sipFor;
-    return smoothstep(Math.max(0, Math.min(1, this.sipFor / SIP_UP, down / SIP_DOWN)));
   }
 
   /** The counter in reach of `torso` as he faces `facing`, into the fields: how far (m) he is from its customers' line; Infinity: none. */

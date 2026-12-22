@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { GRAVITY } from "../kernel/constants.ts";
 import { MAT } from "../kernel/material-ids.ts";
+import { MAX_CARS } from "../scenes/fleet.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
 
@@ -53,10 +54,11 @@ function cupGeometry(): THREE.BufferGeometry {
 /** No ray meets a cup: the hook's sight line, a shot and a look pass it. */
 const passed = (): void => {};
 
-/** The cup in the player's hand and the ones he dropped: one geometry and one material. */
+/** The cup in the player's hand, those in the other players' and the dropped ones: one geometry and one material. */
 export class Cups {
   readonly group = new THREE.Group();
   readonly held: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+  readonly carried: THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   readonly dropped: THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   private next = 0;
   private readonly x = new Float64Array(LITTER_SLOTS);
@@ -76,11 +78,14 @@ export class Cups {
     this.dropped = new THREE.InstancedMesh(geometry, material, LITTER_SLOTS);
     this.dropped.count = 0;
     this.dropped.frustumCulled = false;
-    for (const mesh of [this.held, this.dropped]) {
+    this.carried = new THREE.InstancedMesh(geometry, material, MAX_CARS);
+    this.carried.visible = false;
+    this.carried.frustumCulled = false;
+    for (const mesh of [this.held, this.carried, this.dropped]) {
       mesh.castShadow = true;
       mesh.raycast = passed;
     }
-    this.group.add(this.held, this.dropped);
+    this.group.add(this.held, this.carried, this.dropped);
   }
 
   /** The held cup at `hand`, facing `yaw`, its rim tipped `tilt` rad back toward who holds it. */
@@ -88,6 +93,18 @@ export class Cups {
     this.held.position.copy(hand);
     this.held.rotation.x = -tilt;
     this.held.rotation.y = yaw;
+  }
+
+  /** The `at`th cup in another player's hand, as `pose` puts this player's. */
+  poseCarried(at: number, hand: THREE.Vector3, yaw: number, tilt: number): void {
+    this.carried.setMatrixAt(at, _matrix.compose(hand, _turn.setFromEuler(_euler.set(-tilt, yaw, 0, "YXZ")), ONE));
+  }
+
+  /** The first `count` of them are drawn. */
+  showCarried(count: number): void {
+    this.carried.visible = count > 0;
+    this.carried.count = count;
+    if (count > 0) this.carried.instanceMatrix.needsUpdate = true;
   }
 
   /** A cup falls from `from` and lies on its side where it lands. */
@@ -134,6 +151,7 @@ export class Cups {
     this.group.removeFromParent();
     this.held.geometry.dispose();
     this.held.material.dispose();
+    this.carried.dispose();
     this.dropped.dispose();
   }
 }

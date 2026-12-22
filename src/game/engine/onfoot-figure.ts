@@ -1,0 +1,215 @@
+import { ACTIVITY, ACTIVITY_OPEN_ENDED, ACTIVITY_SECONDS } from "../ai/civilians/civilian-activity.ts";
+import { CAR_DOOR } from "../ai/civilians/civilian-car-door.ts";
+import { STRIDE_RADIANS_PER_METRE } from "../ai/civilians/civilian-crowd-constants.ts";
+import { detAtan2, detSin, hypot2 } from "../kernel/physics-core.js";
+import { KNEEL_DROP } from "../present/civilian-anim-clips.ts";
+import { HIP_Y } from "../present/civilian-anim-rig.ts";
+import { RUN_SPEED, WALK_SPEED } from "../present/walker-locomotion.ts";
+import { smoothstep, wrapAngle } from "../present/walker-math.ts";
+import { SEAT } from "../world/openworld/street-seats.ts";
+import type { CupGrip } from "./cup-grip.ts";
+import type { FigurePose } from "./openworld-players.ts";
+
+/** A seat's are `stepIn` to `stepOut`; a clip is knelt or bought through, then he straightens. */
+type Phase = "none" | "stepIn" | "sitDown" | "seated" | "rise" | "stepOut" | "clip" | "straighten";
+
+/** He has turned to the seat within this far (rad). Tuned by feel. */
+export const FACED = 0.2;
+/** A step longer than this (m) is walked facing the way it goes; a shorter one is a shuffle. */
+export const SHUFFLE_M = 0.3;
+/** He turns this fast (rad/s), as a walker does at most. */
+const TURN_RATE = 8;
+/** The `sitDown` clip lowers him between these times (s); getting up runs it backwards this many times as fast, so he is on his feet in 0.5 s. */
+const SIT_FROM = 0.2;
+const SIT_TO = 1;
+const RISE_RATE = 1.6;
+/** The `kneel` clip takes this long (s) in and out; he gets up this many times as fast, so he is on his feet in 0.5 s. */
+const KNEEL_BLEND_S = 0.7;
+const STRAIGHTEN_RATE = 1.4;
+/** Kneeling, his hand strokes by this (rad of turn) this often (Hz). Tuned by feel. */
+const STROKE = 0.07;
+const STROKE_HZ = 1.2;
+/** The `buy` clip's length (s), and how fast he breaks it off (s). */
+const BUY_S = ACTIVITY_SECONDS.buy;
+const BUY_BLEND_S = 0.35;
+/** A cup this faintly held keeps the hand it goes to free of the clip's main limbs (`ActivityPose.cup`). */
+const HAND_KEPT = 1e-5;
+
+/** A player on foot drawn as a figure of the crowd while he sits, kneels or buys, from where his body stands and back to it: the same for this machine's own player and for everybody else's. */
+export class ActFigure {
+  readonly pose: FigurePose = { x: 0, z: 0, yaw: 0, stride: 0, speed: 0, feetY: 0, surfaceY: 0, activity: ACTIVITY.none, clock: 0, left: ACTIVITY_OPEN_ENDED, cup: 0 };
+  phase: Phase = "none";
+  /** Where his body stands, which he steps back to off a seat. */
+  homeX = 0;
+  homeZ = 0;
+  /** The way (rad) the animal under his hand is. */
+  private toward = 0;
+  /** How far down onto the seat he is (0 to 1). */
+  private sunk = 0;
+  private seats: Float64Array = new Float64Array(0);
+  /** Where the taken seat's row starts in `seats`. */
+  private seat = 0;
+
+  /** He is drawn as this figure. */
+  get active(): boolean {
+    return this.phase !== "none";
+  }
+
+  /** He stands at (x, z) facing `yaw`, his feet at `feetY`: then `sit`, `kneel` or `buy`. */
+  stand(x: number, z: number, yaw: number, feetY: number): void {
+    const { pose } = this;
+    pose.x = x;
+    pose.z = z;
+    pose.yaw = yaw;
+    pose.feetY = feetY;
+    pose.stride = 0;
+    pose.speed = 0;
+    pose.clock = 0;
+    pose.left = ACTIVITY_OPEN_ENDED;
+    this.sunk = 0;
+  }
+
+  /** He goes to sit on the seat whose row starts at `seat` in `seats`. */
+  sit(seats: Float64Array, seat: number): void {
+    this.seats = seats;
+    this.seat = seat;
+    this.pose.surfaceY = seats[seat + SEAT.top]!;
+    this.pose.activity = ACTIVITY.none;
+    this.phase = "stepIn";
+  }
+
+  /** He sits there already: somebody who has just come into the room sees no sitting down. */
+  settle(): void {
+    this.pose.yaw = this.seats[this.seat + SEAT.yaw]!;
+    this.sinkTo(SIT_TO);
+    this.takeSeat();
+  }
+
+  /** With his hand out along `yaw`. */
+  kneel(yaw: number): void {
+    this.toward = yaw;
+    this.pose.activity = ACTIVITY.kneel;
+    this.phase = "clip";
+  }
+
+  /** At a counter whose top is at `top` m. */
+  buy(top: number): void {
+    this.pose.surfaceY = top;
+    this.pose.activity = ACTIVITY.buy;
+    this.pose.left = BUY_S;
+    this.phase = "clip";
+  }
+
+  /** The way out: back up and off the seat, or up off his knee. */
+  leave(): void {
+    const { pose } = this;
+    if (this.phase === "stepIn") this.phase = "stepOut";
+    else if (this.phase === "sitDown" || this.phase === "seated") {
+      pose.clock = this.phase === "seated" ? SIT_TO : Math.min(pose.clock, SIT_TO);
+      pose.activity = ACTIVITY.sitDown;
+      this.phase = "rise";
+    } else if (this.phase === "clip") {
+      pose.left = pose.activity === ACTIVITY.buy ? Math.min(pose.left, BUY_BLEND_S) : KNEEL_BLEND_S;
+      this.phase = "straighten";
+    }
+  }
+
+  /** His right hand holds `cup`, or is free for the one he is handed. */
+  holdCup(cup: CupGrip): void {
+    this.pose.cup = cup.held ? cup.grip() : this.pose.activity === ACTIVITY.buy ? HAND_KEPT : 0;
+  }
+
+  /** It is over this instant: his own body is drawn. */
+  end(): void {
+    this.phase = "none";
+    this.pose.activity = ACTIVITY.none;
+    this.sunk = 0;
+  }
+
+  /** How far (m) sitting or kneeling has brought his torso down. */
+  drop(): number {
+    const { pose } = this;
+    if (pose.activity === ACTIVITY.kneel) return KNEEL_DROP * smoothstep(Math.max(0, Math.min(1, pose.clock / KNEEL_BLEND_S, pose.left / KNEEL_BLEND_S)));
+    return this.sunk * Math.max(0, HIP_Y + pose.feetY - pose.surfaceY - CAR_DOOR.hipOverSeat);
+  }
+
+  step(dt: number): void {
+    const { pose } = this;
+    if (this.phase === "clip" && pose.activity === ACTIVITY.buy) {
+      pose.clock += dt;
+      pose.left -= dt;
+      if (pose.left <= 0) this.end();
+    } else if (this.phase === "clip") {
+      pose.clock += dt;
+      this.turnTo(this.toward + STROKE * detSin(2 * Math.PI * STROKE_HZ * pose.clock), dt);
+    } else if (this.phase === "straighten") {
+      pose.left -= dt * STRAIGHTEN_RATE;
+      if (pose.left <= 0) this.end();
+    } else if (this.phase !== "none") this.stepSeat(dt);
+  }
+
+  private stepSeat(dt: number): void {
+    const { pose, seats, seat } = this;
+    const yaw = seats[seat + SEAT.yaw]!;
+    if (this.phase === "stepIn") {
+      const there = this.stepTo(seats[seat + SEAT.standX]!, seats[seat + SEAT.standZ]!, WALK_SPEED, yaw, dt);
+      if (!there || Math.abs(wrapAngle(yaw - pose.yaw)) > FACED) return;
+      this.phase = "sitDown";
+      pose.activity = ACTIVITY.sitDown;
+      pose.clock = 0;
+    } else if (this.phase === "sitDown") {
+      this.turnTo(yaw, dt);
+      pose.clock += dt;
+      this.sinkTo(pose.clock);
+      if (pose.clock >= SIT_TO) this.takeSeat();
+    } else if (this.phase === "seated") pose.clock += dt;
+    else if (this.phase === "rise") {
+      pose.clock -= dt * RISE_RATE;
+      this.sinkTo(pose.clock);
+      if (pose.clock > SIT_FROM) return;
+      this.phase = "stepOut";
+      pose.activity = ACTIVITY.none;
+      pose.clock = 0;
+    } else if (this.stepTo(this.homeX, this.homeZ, RUN_SPEED, pose.yaw, dt)) this.end();
+  }
+
+  private takeSeat(): void {
+    this.phase = "seated";
+    this.pose.activity = ACTIVITY.sit;
+    this.pose.clock = 0;
+  }
+
+  /** He steps toward (x, z), facing the way it goes until the last shuffle turns him to `yaw`; true once he is there. */
+  private stepTo(x: number, z: number, speed: number, yaw: number, dt: number): boolean {
+    const { pose } = this;
+    const dx = x - pose.x;
+    const dz = z - pose.z;
+    const gap = hypot2(dx, dz);
+    const step = speed * dt;
+    this.turnTo(gap > SHUFFLE_M ? detAtan2(dx, dz) : yaw, dt);
+    if (gap <= step) {
+      pose.x = x;
+      pose.z = z;
+      pose.speed = 0;
+      return true;
+    }
+    pose.x += (dx / gap) * step;
+    pose.z += (dz / gap) * step;
+    pose.speed = speed;
+    pose.stride += step * STRIDE_RADIANS_PER_METRE;
+    return false;
+  }
+
+  private turnTo(yaw: number, dt: number): void {
+    const most = TURN_RATE * dt;
+    this.pose.yaw = wrapAngle(this.pose.yaw + Math.max(-most, Math.min(most, wrapAngle(yaw - this.pose.yaw))));
+  }
+
+  /** His hips at the place the clip's second `clock` has them: they go back over the seat as they go down, on the clip's own easing, so his feet do not slide. */
+  private sinkTo(clock: number): void {
+    const { pose, seats, seat } = this;
+    this.sunk = smoothstep(Math.max(0, Math.min(1, (clock - SIT_FROM) / (SIT_TO - SIT_FROM))));
+    pose.x = seats[seat + SEAT.standX]! + (seats[seat + SEAT.hipX]! - seats[seat + SEAT.standX]!) * this.sunk;
+    pose.z = seats[seat + SEAT.standZ]! + (seats[seat + SEAT.hipZ]! - seats[seat + SEAT.standZ]!) * this.sunk;
+  }
+}

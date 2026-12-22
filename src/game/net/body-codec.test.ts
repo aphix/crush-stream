@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ACTIVITY, ACTIVITY_OPEN_ENDED } from "../ai/civilians/civilian-activity.ts";
 import { Reader, Writer } from "./codec.ts";
-import { addBodyRecord, addHidden, BODY_FLAG, BODY_FRAME_MAX, BODY_KIND, BODY_POSTURE, CABLE_END, clearBodyFrame, copyBodyFrame, HIDDEN_MAX, makeBodyFrame, makeFootRecord, packArms, PLAYER_FLAG, POSTURE_MASK, readBodyFrame, readFoot, SHOT_COUNT_MASK, shotsOfArms, weaponOfArms, WEAPON_SLOTS, writeBodyFrame, writeFoot, type BodyFrame, type FootRecord } from "./body-codec.ts";
+import { addBodyRecord, addHidden, BODY_FLAG, BODY_FRAME_MAX, BODY_KIND, BODY_POSTURE, CABLE_END, clearBodyFrame, copyBodyFrame, DOING, HIDDEN_MAX, makeBodyFrame, makeFootRecord, packArms, PLAYER_FLAG, POSTURE_MASK, readBodyFrame, readFoot, SHOT_COUNT_MASK, shotsOfArms, weaponOfArms, WEAPON_SLOTS, writeBodyFrame, writeFoot, type BodyFrame, type FootRecord } from "./body-codec.ts";
 import { allocatedBytes, untilQuiet } from "../kernel/alloc-sample.test-util.ts";
 
 const CIVILIAN = 17;
@@ -28,6 +28,8 @@ const HIDDEN_COUNT_AT = 102;
 const FRAME_BYTES = 105;
 /** Where a player record's arms byte is, in the sample's message. */
 const PLAYER_ARMS_AT = PLAYER_RECORD_AT + 20;
+/** Where a record's activity byte is in it. */
+const ACTIVITY_AT = 17;
 /** The actor who fired the sample frame's cable. */
 const CABLE_OWNER = 3;
 const STATE_AT = 3;
@@ -173,6 +175,24 @@ describe("given a frame of a standing pinned civilian, a struck player lying, a 
   });
 });
 
+describe("given a bodies message with a player who sits, holds a first hook end and has another record after his", () => {
+  it("when it is sent, read and copied, then what he does and at which seat, the point he holds and the record after his read back", () => {
+    const frame = makeBodyFrame();
+    const player = addBodyRecord(frame, BODY_KIND.player, PLAYER_CAR, BODY_POSTURE.stand | PLAYER_FLAG.holds);
+    frame.activity[player] = DOING.sit;
+    frame.target[player] = 300;
+    frame.holdAt.set([1.5, 2.5, -3.5], 3 * player);
+    addBodyRecord(frame, BODY_KIND.player, PLAYER_CAR + 1, BODY_POSTURE.stand);
+    const read = makeBodyFrame();
+    expect(readBodyFrame(sent(frame), new Reader(), read), "the message is taken").toBe(true);
+    const copy = makeBodyFrame();
+    copyBodyFrame(read, copy);
+    expect([copy.activity[0], copy.target[0]], "what he does, and where").toEqual([DOING.sit, 300]);
+    expect(copy.holdAt[2], "the point he holds, z (m)").toBeCloseTo(-3.5, 2);
+    expect([copy.id[1], copy.activity[1], copy.target[1]], "the next player: his car, doing nothing nowhere").toEqual([PLAYER_CAR + 1, DOING.none, 0]);
+  });
+});
+
 /** The sample's message with byte `at` set to `value`. */
 function withByte(at: number, value: number): Uint8Array {
   const data = sent(sampleFrame());
@@ -198,7 +218,9 @@ describe("given a bodies message a peer tampered with", () => {
     { it: "a hidden count of 25", data: withByte(HIDDEN_COUNT_AT, HIDDEN_MAX + 1) },
     { it: "a civilian struck", data: withByte(FIRST_RECORD_AT + STATE_AT, BODY_FLAG.struck) },
     { it: "a player a pose record", data: withByte(PLAYER_RECORD_AT + STATE_AT, BODY_FLAG.pose) },
-    { it: "a player's weapon slot of 5", data: withByte(PLAYER_ARMS_AT, WEAPON_SLOTS) },
+    { it: "a player's arms slot of 7", data: withByte(PLAYER_ARMS_AT, WEAPON_SLOTS) },
+    { it: "a player who does what nobody can", data: withByte(PLAYER_RECORD_AT + ACTIVITY_AT, DOING.buy + 1) },
+    { it: "a player who sits with no seat after his arms", data: withByte(PLAYER_RECORD_AT + ACTIVITY_AT, DOING.sit) },
     { it: "a player that holds a first end with no point after his arms", data: withByte(PLAYER_RECORD_AT + STATE_AT, PLAYER_FLAG.holds | BODY_FLAG.struck | BODY_POSTURE.down) },
     { it: "a pose record roped", data: withByte(FIRST_RECORD_AT + STATE_AT, BODY_FLAG.pose | BODY_FLAG.roped) },
     { it: "a thrown record standing", data: withByte(FIRST_RECORD_AT + STATE_AT, BODY_FLAG.thrown | BODY_POSTURE.stand) },
@@ -222,8 +244,9 @@ describe("given a bodies message a peer tampered with", () => {
 /** The foot message's layout the tampered rows poke at: the state byte's and the crowd time's offsets. */
 const FOOT_STATE_AT = 11;
 const FOOT_CROWD_TIME_AT = 3;
-const FOOT_LENGTH = 32;
+const FOOT_LENGTH = 35;
 const FOOT_ARMS_AT = 25;
+const FOOT_DOING_AT = 32;
 
 function footSample(): FootRecord {
   const foot = makeFootRecord();
@@ -280,9 +303,21 @@ describe("given a foot message", () => {
     expect(shotsOfArms(packArms(3, SHOT_COUNT_MASK + 1)), "one shot past the counter's range").toBe(0);
   });
 
-  it("when a foot message names weapon slot 5 (past the arms' list), then it is refused", () => {
-    expect(readFoot(withFootByte(FOOT_ARMS_AT, WEAPON_SLOTS), new Reader(), makeFootRecord()), "a weapon slot of 5").toBe(false);
-    expect(readFoot(withFootByte(FOOT_ARMS_AT, WEAPON_SLOTS - 1), new Reader(), makeFootRecord()), "the last weapon slot").toBe(true);
+  it("when a foot message names arms slot 7 (past the arms' list), then it is refused", () => {
+    expect(readFoot(withFootByte(FOOT_ARMS_AT, WEAPON_SLOTS), new Reader(), makeFootRecord()), "an arms slot of 7").toBe(false);
+    expect(readFoot(withFootByte(FOOT_ARMS_AT, WEAPON_SLOTS - 1), new Reader(), makeFootRecord()), "the last arms slot").toBe(true);
+  });
+
+  it("when he pets animal 700, then both read back; and a message with a thing nobody does is refused", () => {
+    const foot = footSample();
+    foot.doing = DOING.pet;
+    foot.target = 700;
+    const writer = new Writer(64);
+    writeFoot(writer, foot);
+    const into = makeFootRecord();
+    expect(readFoot(writer.done().slice(), new Reader(), into), "the message is taken").toBe(true);
+    expect([into.doing, into.target], "what he does, and to which").toEqual([DOING.pet, 700]);
+    expect(readFoot(withFootByte(FOOT_DOING_AT, DOING.buy + 1), new Reader(), makeFootRecord()), "a thing nobody does").toBe(false);
   });
 });
 

@@ -84,6 +84,10 @@ export type BodyHost = {
   drag(slot: number, vx: number, vy: number, vz: number): void;
   /** Every part of the body in `slot` moves by (dx, dy, dz) m. */
   shift(slot: number, dx: number, dy: number, dz: number): void;
+  /** The body in `slot` is not drawn while `veiled` (a figure is, in its place); the slot's next body is. */
+  veil(slot: number, veiled: boolean): void;
+  /** The body in `slot` holds a cup in its right hand (`Walker.holdCup`). */
+  holdCup(slot: number, grip: number): void;
   /** The ground's height (m) at (x, z). */
   groundAt(x: number, z: number): number;
 };
