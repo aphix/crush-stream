@@ -15,8 +15,8 @@ const LOWEST = 1.3;
 const WALK_STEP = 0.001;
 
 type Texel = { x: number; y: number; z: number; w: number };
-/** The fragment stage's neckline height over a rest point, and its distance down the cloth from the neckline, for a slot's scoop texel. */
-type NeckShader = { neckline: (scoop: Texel, p: THREE.Vector3) => number; hem: (scoop: Texel, p: THREE.Vector3, n: THREE.Vector3) => number };
+/** The fragment stage's neckline height over a rest point, and its distance down the cloth from the neckline, for a slot's scoop texel; and how deep the rib's groove is drawn `off` m from its middle where a pixel spans `spread` m. */
+type NeckShader = { neckline: (scoop: Texel, p: THREE.Vector3) => number; hem: (scoop: Texel, p: THREE.Vector3, n: THREE.Vector3) => number; groove: (off: number, spread: number) => number };
 /** A point of the body's surface: at rest, its rest normal, and where it is drawn. */
 type Sample = { rest: THREE.Vector3; normal: THREE.Vector3; at: THREE.Vector3 };
 /** The surface at one bearing round the neck (degrees, 0 at his +x, 90 in front): each triangle's section there, a run of samples. */
@@ -39,13 +39,15 @@ function bodyOf(fragment: string, name: string): string {
   return body.replace(/\b(?:float|int) (?=\w+ =)/g, "const ").replace(/\bint\(/g, "Math.trunc(").replace(/\bfloat\(/g, "Number(");
 }
 
-/** `fragment`'s own neckline and hem functions. */
+/** `fragment`'s own neckline, hem and groove functions. */
 export function neckShaderOf(fragment: string): NeckShader {
   const source = `const { abs, max, pow, sqrt } = Math;
     const mix = (from, to, share) => from + share * (to - from);
+    const smoothstep = (from, to, value) => { const t = Math.max(0, Math.min(1, (value - from) / (to - from))); return t * t * (3 - 2 * t); };
     const dollNeckline = (scoop, p) => { ${bodyOf(fragment, "dollNeckline")} };
     const dollHem = (scoop, p, n) => { ${bodyOf(fragment, "dollHem")} };
-    return { neckline: dollNeckline, hem: dollHem };`;
+    const dollGrooveAt = (off, spread) => { ${bodyOf(fragment, "dollGrooveAt")} };
+    return { neckline: dollNeckline, hem: dollHem, groove: dollGrooveAt };`;
   return new Function(source)() as NeckShader;
 }
 

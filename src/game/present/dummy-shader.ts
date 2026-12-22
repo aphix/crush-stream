@@ -204,6 +204,11 @@ float dollHem(vec4 scoop, vec3 p, vec3 n) {
   float across = outward - n.y;
   return (dollNeckline(scoop, p) - p.y) / sqrt(max(2.0 - across * across, 0.01));
 }
+// The rib's groove at off (m) from its middle, 1 at its deepest, where a pixel spans spread (m): one thinner than a pixel is a pixel wide and as much fainter, or it would come and go as he moves.
+float dollGrooveAt(float off, float spread) {
+  float wide = max(${glslFloat(RIB_GROOVE_HALF)}, spread);
+  return ${glslFloat(RIB_GROOVE_HALF)} / wide * (1.0 - smoothstep(0.5, 1.0, abs(off) / wide));
+}
 int dollPickFabric(int pick, int kit) { return pick == ${PICK.BARE} ? ${FABRIC.SKIN} : (kit >> (4 * (pick - 1))) & 15; }
 int dollRoleFabric(int role, int kit, int flags) {
   int fabric = DOLL_ROLE_FABRIC[role];
@@ -255,7 +260,8 @@ float dollFray = dollPick == ${PICK.PANTS} || dollRoleHere == ${ROLE.LEGS} ? 1.0
 dollFray *= step(${glslFloat(FRAY_FROM)}, dollCuts.y) * step(${glslFloat(-FRAY_BELOW)}, dollAbove) * step(dollAbove, ${glslFloat(FRAY_ABOVE)});
 dollCloth = mix(dollCloth, vec3(${FRAY_THREAD.map(glslFloat).join(", ")}), dollFray * smoothstep(0.45, 0.7, dollWeave.g));
 float dollRibbed = step(0.5, dollOnBody) * float(dollPick == ${PICK.TOP} && ((dollKit >> 16) & 15) == ${ROUND_NECK}) * step(0.001, dollScoop.z);
-float dollGroove = dollRibbed * (1.0 - smoothstep(0.5, 1.0, abs(dollHem(dollScoop, dollP, dollN) - dollScoop.z) / ${glslFloat(RIB_GROOVE_HALF)}));
+float dollHemOff = dollHem(dollScoop, dollP, dollN) - dollScoop.z;
+float dollGroove = dollRibbed * dollGrooveAt(dollHemOff, fwidth(dollHemOff));
 dollCloth *= mix(1.0, ${glslFloat(RIB_GROOVE_SHADE)}, dollGroove);
 dollHeight += dollGroove * ${glslFloat(RIB_GROOVE_SINK)};
 int dollDecalLayer = (dollKit >> 12) & 15;

@@ -15,6 +15,9 @@ const WOBBLE = 0.003;
 const RING_TURNS = 4;
 /** The rib is this wide all round (m). */
 const RIB = [0.012, 0.024] as const;
+/** Where a pixel spans this much (m: some 12 m off) the rib's 6 mm groove is thinner than it, and is drawn at this share of its depth. */
+const FAR_PIXEL = 0.012;
+const FAR_SHARE = 0.25;
 /** Jacket and shirt cloth end at the shirt collar's top, at most this far over it and this far under it (m). */
 const OVER_COLLAR = 0.001;
 const UNDER_COLLAR = 0.01;
@@ -63,6 +66,20 @@ describe("given a man in a crew neck", () => {
       expect(Math.max(...ring.map(({ grooves }) => grooves)), "grooves under the neckline").toBe(1);
     });
   }
+});
+
+describe("given the groove that ends a crew neck's rib", () => {
+  const { groove } = neckShaderOf(litFragment(figureIn("rest", false, { ...MAN, outfit: OUTFIT.TEE }).mesh));
+
+  it("when he is so far off that it is thinner than a pixel, then the darkest pixel across it is as dark wherever the pixels fall", () => {
+    const darkest = Array.from({ length: 10 }, (_, tenths) => Math.max(...[-2, -1, 0, 1].map((pixel) => groove((pixel + tenths / 10) * FAR_PIXEL, FAR_PIXEL))));
+    expect(Math.max(...darkest), "the groove's depth in its darkest pixel, at most").toBeCloseTo(FAR_SHARE, 5);
+    expect(Math.min(...darkest), "the groove's depth in its darkest pixel, at least").toBeCloseTo(FAR_SHARE, 5);
+  });
+
+  it("when he is near, then it is whole in its middle and gone 3 mm to each side", () => {
+    expect([-0.003, 0, 0.003].map((off) => groove(off, 0.001))).toEqual([0, 1, 0]);
+  });
 });
 
 describe("given a man in a shirt collar", () => {
