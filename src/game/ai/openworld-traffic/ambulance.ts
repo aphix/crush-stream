@@ -98,7 +98,7 @@ export class AmbulanceService {
       this.since = seconds;
       this.onLoaded?.(this.victim);
       if (!this.fleet.redirect(handle, this.farSpot(this.scene))) this.release(handle);
-    } else if (this.state === AMBULANCE.leaving && (handle.arrived || this.unseenAndFar(handle))) this.release(handle);
+    } else if (this.state === AMBULANCE.leaving && (handle.arrived || this.unseenAndFar(handle, seconds))) this.release(handle);
   }
 
   private release(handle: DrivenCar): void {
@@ -113,10 +113,10 @@ export class AmbulanceService {
     this.state = AMBULANCE.idle;
   }
 
-  private unseenAndFar(handle: DrivenCar): boolean {
+  private unseenAndFar(handle: DrivenCar, seconds: number): boolean {
     const { sight, sightBase } = this.context;
     const car = handle.car;
-    return !sight.near(car.group.position.x, car.group.position.z, AMBULANCE_DEPOT_METRES / 2) && sight.unseenFor(sightBase + handle.index - this.fleet.first) >= sight.hideGrace;
+    return !sight.near(car.group.position.x, car.group.position.z, AMBULANCE_DEPOT_METRES / 2) && sight.unseenFor(sightBase + handle.index - this.fleet.first, seconds) >= sight.hideGrace;
   }
 
   /** The free space farthest from space `from` and at least `AMBULANCE_DEPOT_METRES` from it, one no eye sees before one some eye does; -1 when there is none. */

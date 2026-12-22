@@ -4,10 +4,10 @@ export type TrafficSight = {
   readonly hideGrace: number;
   /** Reserves `count` consecutive ids for this caller; returns the first. */
   claim(count: number): number;
-  /** Whether any local eye sees a body of `radius` m at (x, z); stamps the id as seen when so. */
-  observe(id: number, x: number, z: number, radius: number): boolean;
-  /** Seconds since `id` was last seen (0 before it was ever observed). */
-  unseenFor(id: number): number;
+  /** Whether any local eye sees a body of `radius` m at (x, z); stamps the id as seen when so, at second `at` (default: the field's own wall clock). */
+  observe(id: number, x: number, z: number, radius: number, at?: number): boolean;
+  /** Seconds from when `id` was last seen to `at`, on the clock it was observed by (0 before it was ever observed). Traffic counts in crowd seconds: by the wall clock a slow machine put a car away at an earlier crowd second than a fast one. */
+  unseenFor(id: number, at?: number): number;
   reset(id: number): void;
   /** Gives back the ids `first` to `first + count - 1` of a claim, for the next claim to reuse. */
   release(first: number, count: number): void;

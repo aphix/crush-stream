@@ -4,7 +4,7 @@ import "../kernel/rapier-node.test-util.ts";
 import { CROWD_TIER_SCALE, POPULATION_TIER } from "../ai/civilians/civilian-crowd-constants.ts";
 import { EVERYDAY_BODIES } from "../ai/openworld-traffic/traffic-constants.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
-import { FRAME_HZ } from "../kernel/constants.ts";
+import { FRAME_HZ, QUIET_HZ } from "../kernel/constants.ts";
 import { must } from "../kernel/must.test-util.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { DRIVER_CARS } from "../match/types.ts";
@@ -92,6 +92,59 @@ describe("given the open world on a pinned seed that has run for different lengt
     expect(long.clock, "the clock right after the reset").toBe(short.clock);
     expect(firstMismatch(long.now, short.now), "the layout right after the reset").toBeUndefined();
     expect(firstMismatch(layout(), shortLater), "the layout three seconds after it").toBeUndefined();
+  });
+
+  it("when the clock is set to 17:00 a second in and parked cars pull out, then no car is stood on one leaving: every car nobody drives stands still and nothing sparks", () => {
+    reset();
+    runSeconds(engine, 1);
+    expect(engine["openWorld"].setHour(17), "control: the clock was set").toBe(true);
+    const traffic = engine["openWorld"]["traffic"];
+    must(traffic, "the city has traffic");
+    const showers = vi.spyOn(engine["sparks"], "hear");
+    let setOut = 0;
+    let fastest = 0;
+    try {
+      for (let frame = 0; frame < AFTER_RESET_S * FRAME_HZ; frame++) {
+        runSeconds(engine, 1 / FRAME_HZ);
+        setOut = Math.max(setOut, traffic.counts().driving);
+        for (const [id, car] of engine["live"]().entries()) if (!car.stored && traffic.drivenCarAt(id) === null) fastest = Math.max(fastest, car.velocity.length());
+      }
+      expect(setOut, "control: cars that set out").toBeGreaterThan(3);
+      expect(fastest, "the fastest a car nobody drives went (m/s)").toBeLessThan(0.02);
+      expect(showers, "spark showers").toHaveBeenCalledTimes(0);
+    } finally {
+      showers.mockRestore();
+    }
+  });
+
+  it("when one machine keeps up and another gives up three quarters of its sim time, then at the same city second the same cars stand in the same places", () => {
+    /** The cars at each whole second of the city's clock up to 6 s, in frames of `frameS` that each run two steps. */
+    const run = (frameS: number): string[] => {
+      reset();
+      const seconds: string[] = [];
+      while (seconds.length < 6) {
+        engine.advance(frameS, { frameDt: frameS });
+        if (engine["openWorld"].crowdTime() > seconds.length + 1 - 1e-6) seconds.push(layout().join("|"));
+      }
+      return seconds;
+    };
+    const two = 2 / QUIET_HZ;
+    const pace = engine.pace;
+    const now = Reflect.get(pace, "now");
+    let tick = 0;
+    try {
+      // A clock that hardly moves cuts no frame; one a second ahead of the deadline's ends each after its two steps.
+      Reflect.set(pace, "now", () => (tick += 0.001));
+      const fast = run(two);
+      Reflect.set(pace, "now", () => performance.now() + 1000);
+      const { lost } = pace;
+      const slow = run(4 * two);
+      expect(pace.lost - lost, "control: sim seconds the slow machine gave up").toBeGreaterThan(15);
+      expect(fast[5], "control: the traffic changed on the way").not.toBe(fast[2]);
+      expect(firstMismatch(slow, fast), "the cars, second by second").toBeUndefined();
+    } finally {
+      Reflect.set(pace, "now", now);
+    }
   });
 
   it("when a pool car wears another everyday body than its slot's before the reset, then the reset gives it its slot's body", () => {

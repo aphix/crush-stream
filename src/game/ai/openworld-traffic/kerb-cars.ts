@@ -112,7 +112,7 @@ export class KerbCars {
     for (let slot = 0; slot < this.size; slot++) {
       const car = ports.cars()[this.first + slot];
       if (this.spotOfSlot[slot]! < 0 || this.residentOfSlot[slot]! >= 0 || car === undefined || car.driverOut !== null || heldByHuman(this.context, this.first + slot)) continue;
-      const unseen = sight.unseenFor(this.context.sightBase + this.context.movers + slot) >= sight.hideGrace;
+      const unseen = sight.unseenFor(this.context.sightBase + this.context.movers + slot, this.seconds) >= sight.hideGrace;
       const distance = hypot2(car.group.position.x - eyeX, car.group.position.z - eyeZ);
       if (best >= 0 && (bestUnseen ? !unseen || distance <= bestDistance : !unseen && distance <= bestDistance)) continue;
       best = slot;
@@ -177,11 +177,11 @@ export class KerbCars {
     const x = car.group.position.x;
     const z = car.group.position.z;
     const sightId = this.context.sightBase + this.context.movers + slot;
-    sight.observe(sightId, x, z, SIGHT_RADIUS);
+    sight.observe(sightId, x, z, SIGHT_RADIUS, this.seconds);
     const wrecked = car.driverOut !== null || !car.deform.drivetrainAlive || car.group.matrixWorld.elements[5]! < FLIPPED_UP_Y;
     this.wreckedFor[slot] = wrecked ? this.wreckedFor[slot]! + passDt : 0;
     if (this.heldUntil[slot]! > this.seconds) return;
-    const gone = this.wreckedFor[slot]! > TOW_SECONDS || (!sight.near(x, z, KERB_KEEP) && sight.unseenFor(sightId) >= sight.hideGrace);
+    const gone = this.wreckedFor[slot]! > TOW_SECONDS || (!sight.near(x, z, KERB_KEEP) && sight.unseenFor(sightId, this.seconds) >= sight.hideGrace);
     if (!gone) return;
     ports.putAway(id);
     this.vacate(slot);
@@ -198,7 +198,7 @@ export class KerbCars {
       const car = ports.cars()[this.first + slot];
       if (car === undefined) continue;
       const distance = this.distanceToEyes(car.group.position.x, car.group.position.z);
-      if (distance <= limit || sight.unseenFor(this.context.sightBase + this.context.movers + slot) < sight.hideGrace) continue;
+      if (distance <= limit || sight.unseenFor(this.context.sightBase + this.context.movers + slot, this.seconds) < sight.hideGrace) continue;
       const matches = body !== null && car.style.id === body;
       if (farthest >= 0 && (farthestMatches ? !matches || distance <= farthestDistance : !matches && distance <= farthestDistance)) continue;
       farthestDistance = distance;
@@ -234,7 +234,7 @@ export class KerbCars {
     return this.wantedSpot;
   }
 
-  /** Space `spot` (for resident `resident`, -1 for none) is the wanted one if it is empty (and, for a car that stands for good, not held by the start formation's mask: `taken` is 1 there), nearer a player than the best so far, and unseen (in the first passes only clear of the players' cars and bodies). */
+  /** Space `spot` (for resident `resident`, -1 for none) is the wanted one if it is empty (and, for a car that stands for good, not held by the start formation's mask: `taken` is 1 there), nearer a player than the best so far, and unseen (in the first passes only clear of cars and bodies). */
   private consider(spot: number, resident: number, prime: boolean): void {
     const { spots, standing, taken } = this.context;
     if (spot < 0 || standing[spot] !== STANDING.none || (resident < 0 && taken[spot] === 1)) return;
