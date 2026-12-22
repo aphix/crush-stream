@@ -350,7 +350,7 @@ export abstract class DeformRig {
   protected hitSpeed = -0;
   /** Σ EBS² per struck end (`struckEnd`: front, rear, left, right). */
   protected readonly endEbs2 = new Float64Array(4);
-  /** Ground under each dynamic mass after its move (`sampleGround`). */
+  /** Ground under each attached hub, and under the cell and the roof while a deep crush folds them (`sampleGround`); any other mass's entry is stale. */
   protected readonly floorPost = new Float64Array(MASS_SPECS.length);
   protected readonly massCornerW = new Float64Array(MASS_SPECS.length);
   protected massCornerX = NaN;
