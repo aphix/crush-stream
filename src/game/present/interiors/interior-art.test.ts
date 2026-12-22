@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import * as THREE from "three";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { detCos, detSin } from "../../kernel/physics-core.js";
 import { createCrowdPoses, type CrowdPoses } from "../../ai/civilians/crowd-poses.ts";
 import { SPECIES } from "../../ai/civilians/civilian-constants.ts";
@@ -25,7 +25,7 @@ const house = map.places.find((place) => place.interior === "rowhome" && place.d
 const loneHouse = { ...map, places: [house] };
 const FRAME = 1 / FRAME_HZ;
 /** Frames enough for the budgeted builds to cover the whole map, for a door to swing, and for the hide grace to pass. */
-const SETTLE_FRAMES = 200;
+const SETTLE_FRAMES = 300;
 const SWING_FRAMES = Math.ceil(DOOR_SWING_SECONDS * FRAME_HZ) + 2;
 const GRACE_FRAMES = Math.round(HIDE_GRACE * FRAME_HZ);
 /** Frames for a building's windows to open, or to shut before its rooms are dropped. */
@@ -376,40 +376,31 @@ describe("given a coffee shop whose room is wanted and not yet built", () => {
     };
     let frames = 0;
     while (set.stats().details === 0 && frames < SETTLE_FRAMES) {
-      const drawn = set.stats().vertices;
+      const { vertices: drawn, shells } = set.stats();
       const before = shares.length;
       settle(set, coffee.doorX, coffee.doorZ, openers(), 1);
       frames++;
       expect(shares.length - before, `frame ${frames}: shares of light`).toBeLessThanOrEqual(1);
-      if (set["work"] !== null) expect(set.stats().vertices, `frame ${frames}: vertices drawn with a part under way`).toBe(drawn);
+      expect(set["left"], `frame ${frames}: work left of the frame's`).toBeGreaterThanOrEqual(0);
+      if (set.stats().shells === shells && set.stats().details === 0) expect(set.stats().vertices, `frame ${frames}: vertices drawn with no part finished`).toBe(drawn);
     }
     expect(set.stats().details, "furnished").toBe(1);
-    // An envelope and a furnishing of 18,000 corners and more: each begun, the furnishing's pieces made in steps, then lit 5,000 corners at a time.
-    expect(frames, "frames it took").toBeGreaterThan(5);
-    expect(frames, "frames it took").toBeLessThan(20);
+    // An envelope and a furnishing of 18,000 corners and more, at 5,000 corners' worth of work a frame: eight or nine.
+    expect(frames, "frames it took").toBeGreaterThan(6);
+    expect(frames, "frames it took").toBeLessThanOrEqual(9);
     expect(Math.max(...shares), "corners in the largest share").toBe(BAKE_CORNERS_PER_FRAME);
     set.dispose();
   });
 
-  it("when its furnishing is made, then no frame makes half of its pieces", () => {
+  it("when its furnishing is begun, then its pieces are made over more than one frame", () => {
     const set = new InteriorSet(lone);
-    while (!(set["work"]?.detail ?? false)) settle(set, coffee.doorX, coffee.doorZ, openers(), 1);
-    // Every piece is a geometry given its position once.
-    const spy = vi.spyOn(THREE.BufferGeometry.prototype, "setAttribute");
-    const positions = (): number => spy.mock.calls.filter(([name]) => name === "position").length;
-    const made: number[] = [];
-    try {
-      while (set["work"]?.making != null) {
-        const before = positions();
-        settle(set, coffee.doorX, coffee.doorZ, openers(), 1);
-        made.push(positions() - before);
-      }
-    } finally {
-      spy.mockRestore();
+    const making: boolean[] = [];
+    while (set.stats().details === 0 && making.length < SETTLE_FRAMES) {
+      settle(set, coffee.doorX, coffee.doorZ, openers(), 1);
+      making.push(set["work"]?.making != null);
     }
-    const all = made.reduce((sum, count) => sum + count, 0);
-    expect(all, "control: pieces made in all").toBeGreaterThan(100);
-    expect(Math.max(...made), `the most in one frame, of ${made.join(", ")}`).toBeLessThan(all / 2);
+    expect(set.stats().details, "control: furnished").toBe(1);
+    expect(making.filter(Boolean).length, "frames that ended with pieces still to make").toBeGreaterThan(0);
     set.dispose();
   });
 

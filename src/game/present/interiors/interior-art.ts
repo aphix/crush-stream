@@ -9,7 +9,7 @@ import { FACE, type SightField } from "../openworld-sight.ts";
 import type { Piece } from "../prefab-pieces.ts";
 import { RoomBaker } from "./interior-bake.ts";
 import { buildShell, detailSteps } from "./interior-build.ts";
-import { BAKE_CORNERS_PER_FRAME, CLOSED_GLOW, DAY_SKY_GAIN, GLASS_OPACITY, INTERIOR_FAR, INTERIOR_GLASS_NAME, INTERIOR_LINGER, INTERIOR_NEAR, LAMP_DAY, LAMP_ROOM_DAY, OPEN_FADE_SECONDS, PACK_START_VERTICES, SHELL_FAR, SHELL_NEAR, SHOPFRONT_ROOMS, SOLIDS_NEAR, VESTIBULE_REACH } from "./interior-constants.ts";
+import { BAKE_CORNERS_PER_FRAME, CLOSED_GLOW, DAY_SKY_GAIN, GLASS_OPACITY, INTERIOR_FAR, INTERIOR_GLASS_NAME, INTERIOR_LINGER, INTERIOR_NEAR, LAMP_DAY, LAMP_ROOM_DAY, OPEN_FADE_SECONDS, PACK_START_VERTICES, PIECES_STEP_CORNERS, SHELL_FAR, SHELL_NEAR, SHOPFRONT_ROOMS, SOLIDS_NEAR, VESTIBULE_REACH } from "./interior-constants.ts";
 import { DoorSet, type DoorOpeners, type PinnedSpots } from "./interior-doors.ts";
 import { lightingOf, type RoomLight } from "./interior-light.ts";
 import { NO_SLOT, PackedMesh } from "./interior-pack.ts";
@@ -60,8 +60,8 @@ type Entry = {
   solids: Solids;
 };
 
-/** A part of `entry`'s room under way: its envelope, or (`detail`) its furnishing, whose pieces are `making` until they are all made (null: they are). */
-type Work = { entry: Entry; detail: boolean; making: ReturnType<typeof detailSteps> | null; solid: Piece[]; glow: Piece[]; glass: Piece[] };
+/** A part of `entry`'s room under way: its envelope, or (`detail`) its furnishing, whose pieces are `making` until they are all made (null: they are), the next step taking `next` of a frame's work. */
+type Work = { entry: Entry; detail: boolean; making: ReturnType<typeof detailSteps> | null; next: number; solid: Piece[]; glow: Piece[]; glass: Piece[] };
 
 type SolidsListener = (solids: readonly InteriorSolid[]) => void;
 
@@ -124,9 +124,9 @@ export class InteriorSet {
   /** The first of the sight field's ids, one per entry, claimed at the first frame from `claimedFrom`, and given back to it on dispose. */
   private sightBase = NO_IDS;
   private claimedFrom: InteriorSight | null = null;
-  /** The one part being built, its pieces made and their light under way in `baker`; null when none is. `worked`: this frame has done its share of one. */
+  /** The one part being built, its pieces made and their light under way in `baker`; null when none is. `left`: what is left of this frame's work (`BAKE_CORNERS_PER_FRAME`). */
   private work: Work | null = null;
-  private worked = false;
+  private left = 0;
   /** The part to begin at the end of this frame: of those wanted, the one whose door is nearest the eye (`offer`); its entry's index, -1 for none, and whether it is the furnishing. */
   private nextAt = -1;
   private nextDetail = false;
@@ -211,7 +211,7 @@ export class InteriorSet {
     this.seconds[0] = dt;
     this.doors.update(eyeX, eyeZ, dt, openers);
     this.pickShopfronts(eyeX, eyeZ, sight);
-    this.worked = false;
+    this.left = BAKE_CORNERS_PER_FRAME;
     this.nextAt = -1;
     this.walker = openers.walker;
     let solidsChanged = false;
@@ -231,7 +231,7 @@ export class InteriorSet {
         solidsChanged = true;
       }
     }
-    if (this.work === null && !this.worked && this.nextAt >= 0) this.begin(this.entries[this.nextAt]!, this.nextDetail);
+    if (this.work === null && this.left >= PIECES_STEP_CORNERS && this.nextAt >= 0) this.advance(this.begin(this.entries[this.nextAt]!, this.nextDetail), false);
     this.showBuiltThrough();
     this.showShutDark(openers.closed);
     if (solidsChanged) this.solidsListener?.(this.heldSolids());
@@ -350,27 +350,37 @@ export class InteriorSet {
 
   /** Takes on `entry`'s envelope, its pieces made, or (`detail`) its furnishing, its pieces still to make (`make`); a part under way is given up. */
   private begin(entry: Entry, detail: boolean): Work {
-    this.work = { entry, detail, making: null, solid: [], glow: [], glass: [] };
+    this.work = { entry, detail, making: null, next: PIECES_STEP_CORNERS, solid: [], glow: [], glass: [] };
     if (detail) this.work.making = detailSteps(entry.plan);
     else {
+      this.left -= PIECES_STEP_CORNERS;
       Object.assign(this.work, buildShell(entry.plan));
       this.baker.begin(entry.light, this.work.solid, false);
     }
     return this.work;
   }
 
-  /** One step of `work`'s pieces, or (`whole`) every step left; true when they were all made before this call, or are now and `whole`: a frame that makes pieces lights none. */
+  /** The steps of `work`'s pieces that `left` covers, or (`whole`) every one; true once they are all made. */
   private make(work: Work, whole: boolean): boolean {
     while (work.making !== null) {
+      if (!whole && this.left < work.next) return false;
+      this.left -= work.next;
       const step = work.making.next();
       if (step.done === true) {
         work.making = null;
         Object.assign(work, step.value);
         this.baker.begin(work.entry.light, work.solid, true);
-      }
-      if (!whole) return false;
+      } else work.next = step.value;
     }
     return true;
+  }
+
+  /** A frame's work on `work`, as far as `left` goes, or (`whole`) all it takes: its pieces, then their light; true once it is whole. */
+  private advance(work: Work, whole: boolean): boolean {
+    if (!this.make(work, whole)) return false;
+    const lit = this.baker.step(whole ? Infinity : this.left);
+    this.left -= this.baker.lit;
+    return lit;
   }
 
   /** Entry `at`'s envelope or (`detail`) its furnishing wants to be begun: the nearest door's is, and a room's furnishing after its envelope. */
@@ -381,8 +391,8 @@ export class InteriorSet {
   }
 
   /**
-   * Entry `at`'s envelope or (`detail`) its furnishing once it is ready to pack, null until then. One part is under way at a time and each frame does one step of it: its pieces (`make`), then `BAKE_CORNERS_PER_FRAME` of their
-   * light a frame. It is offered while `wanted`, and given up if the room is hidden before it is done. A room the player's walker stands in is not waited for: both its parts are whole the same frame, since the physics
+   * Entry `at`'s envelope or (`detail`) its furnishing once it is ready to pack, null until then. One part is under way at a time, and a frame does `BAKE_CORNERS_PER_FRAME` of work on it (`advance`), beginning the next with what one leaves.
+   * It is offered while `wanted`, and given up if the room is hidden before it is done. A room the player's walker stands in is not waited for: both its parts are whole the same frame, since the physics
    * holds its furniture as soon as its envelope stands.
    */
   private ready(at: number, detail: boolean, wanted: boolean, view: View): Work | null {
@@ -398,9 +408,7 @@ export class InteriorSet {
       return null;
     }
     const work = (mine ? this.work : null) ?? this.begin(entry, detail);
-    this.worked = true;
-    if (!this.make(work, inside)) return null;
-    if (!this.baker.step(inside ? Infinity : BAKE_CORNERS_PER_FRAME)) return null;
+    if (!this.advance(work, inside)) return null;
     this.work = null;
     return work;
   }

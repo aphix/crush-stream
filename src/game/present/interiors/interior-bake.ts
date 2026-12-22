@@ -14,6 +14,8 @@ const SLOT_SHIFT = 20;
  * those take its answer. The table of answers is one slot a hash, the last one kept: a corner that misses is lit afresh, to the same bits.
  */
 export class RoomBaker {
+  /** Corners the last `step` lit. */
+  lit = 0;
   /** Four floats a corner (lamp r, g, b and daylight), piece by piece as `PackedMesh.add` packs them: whole once `step` has said so. Kept for the next part. */
   light = new Float32Array(0);
   private room: RoomLight | null = null;
@@ -45,13 +47,13 @@ export class RoomBaker {
 
   /** Lights at most `corners` more; true once every corner is. */
   step(corners: number): boolean {
-    let left = corners;
+    this.lit = 0;
     while (this.piece < this.pieces.length) {
       const geometry = this.pieces[this.piece]![0];
       const count = cornersOf(geometry);
-      const to = Math.min(count, this.corner + left);
+      const to = Math.min(count, this.corner + corners - this.lit);
       this.lightCorners(geometry, to);
-      left -= to - this.corner;
+      this.lit += to - this.corner;
       this.corner = to;
       if (to < count) return false;
       this.before += count;

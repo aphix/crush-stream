@@ -9,8 +9,10 @@ export const SHELL_NEAR = 110;
 export const SHELL_FAR = 130;
 /** How long an interior must stay out of range before it is dropped (s), so walking along a street does not build and drop one at a boundary. */
 export const INTERIOR_LINGER = 3;
-/** Corners of a room part lit in one frame (an envelope has 2,500 to 6,000, a furnishing 9,000 to 30,000): a furnished room stands within twenty frames of being wanted, behind its painted windows until then. */
+/** The work a frame gives to rooms, in corners lit (an envelope has 2,500 to 6,000, a furnishing 9,000 to 30,000): a shop alone stands furnished within nine frames of being wanted, behind its painted windows until then. */
 export const BAKE_CORNERS_PER_FRAME = 5000;
+/** What an envelope's pieces, or one step of a furnishing's, take of that work: about as long as lighting this many corners. */
+export const PIECES_STEP_CORNERS = 1000;
 /** An interior's solids are handed to the physics while its door is within this of the eye (m): a walker meets walls and furniture only near a player. */
 export const SOLIDS_NEAR = 25;
 /** A door opens while someone stands within this of its doorway's middle (m), swings full open or shut in this long (s), and is animated only within this of the eye (m): the envelopes' range, past which a doorway is too small to read. */
