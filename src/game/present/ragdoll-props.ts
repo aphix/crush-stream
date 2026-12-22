@@ -107,6 +107,10 @@ const _n = new THREE.Vector3();
 const _v = { x: 0, y: 0, z: 0 };
 const _rot = { x: 0, y: 0, z: 0, w: 1 };
 const Y = new THREE.Vector3(0, 1, 0);
+
+/** Where hands have a prop: its middle, its turn, and how far (0 to 1) it is on its way there from where it was taken. */
+export type HeldPose = { at: THREE.Vector3; turn: THREE.Quaternion; share: number };
+
 const _held = new THREE.Vector3();
 const _lin = new Float64Array(3);
 /** The knockable props whose own shape is an upright cylinder about their middle: a tyre stack, and a wheel lying on its face. */
@@ -467,11 +471,8 @@ export class PropBodies {
     return true;
   }
 
-  /**
-   * Knockable prop `i` is in somebody's hands, meeting nothing: its middle at `at`, turned `turn`, `share` (0 to 1) of the way there from where it was taken.
-   * Called and drawn each frame, after the dummies are posed. False while its bodies are not built.
-   */
-  hold(i: number, at: THREE.Vector3, turn: THREE.Quaternion, share: number): boolean {
+  /** Knockable prop `i` is in somebody's hands, meeting nothing, as `held` says. Called and drawn each frame, after the dummies are posed. False while its bodies are not built. */
+  hold(i: number, held: HeldPose): boolean {
     if (!this.built || this.knockable[i] !== 1) return false;
     const o = i * 7;
     const from = this.liftedFrom;
@@ -482,8 +483,8 @@ export class PropBodies {
       this.bodies[i]!.setBodyType(this.R!.RigidBodyType.KinematicPositionBased, false);
       this.regroup(i, -1);
     }
-    _held.set(from[o]!, from[o + 1]!, from[o + 2]!).lerp(at, share);
-    _q.set(from[o + 3]!, from[o + 4]!, from[o + 5]!, from[o + 6]!).slerp(turn, share);
+    _held.set(from[o]!, from[o + 1]!, from[o + 2]!).lerp(held.at, held.share);
+    _q.set(from[o + 3]!, from[o + 4]!, from[o + 5]!, from[o + 6]!).slerp(held.turn, held.share);
     this.cur[o] = _held.x;
     this.cur[o + 1] = _held.y;
     this.cur[o + 2] = _held.z;
@@ -733,11 +734,17 @@ export class PropBodies {
     return false;
   }
 
-  /** Prop `i`'s middle after the last step into `p`, and its velocity into `v`; false while it is not knocked out. */
-  centre(i: number, p: THREE.Vector3, v: THREE.Vector3): boolean {
+  /** Prop `i`'s middle after the last step into `p`; false while it is not knocked out. */
+  middle(i: number, p: THREE.Vector3): boolean {
     if (this.state[i] !== OUT) return false;
     const o = i * 7;
     p.set(this.cur[o]!, this.cur[o + 1]!, this.cur[o + 2]!);
+    return true;
+  }
+
+  /** As `middle`, and its velocity into `v`. */
+  centre(i: number, p: THREE.Vector3, v: THREE.Vector3): boolean {
+    if (!this.middle(i, p)) return false;
     readLinvel(this.bodies[i]!, _lin, 0);
     v.fromArray(_lin);
     return true;

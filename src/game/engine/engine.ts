@@ -44,6 +44,7 @@ import { AudioEffects } from "./engine-audio-effects.ts";
 import { FootstepFeed } from "./engine-audio-steps.ts";
 import { coursePlace, DEFAULT_PLACE, hourOfDay, UiCues } from "./engine-audio-cues.ts";
 import { betweenPalms, CUP_IN_HAND, Cups, LEFT_PALM, RIGHT_PALM } from "../present/hand-items.ts";
+import type { HeldPose } from "../present/ragdoll-props.ts";
 import { ShotFx } from "../present/shot-fx.ts";
 import { gunModel } from "../present/weapon-models.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
@@ -1405,20 +1406,21 @@ export class CrashEngine extends EngineGarage {
     return true;
   }
 
-  /** Where a load between player `car`'s hands has its middle: his body's hands, his figure's, else ahead of where his record has him. */
-  private playerLoadHands(car: number, out: THREE.Vector3): boolean {
+  /** Where a load between player `car`'s hands has its middle: his body's hands, his figure's, else ahead of where his record has him; and it is turned as he is. */
+  private playerLoadHands(car: number, { at, turn }: HeldPose): boolean {
     const arms = this.openWorld.playerArms;
     if (arms === null || arms.armsSeen[car] === 0) return false;
     const place = arms.armsPlace[car]!;
+    turn.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, place.heading);
     const slot = this.openWorld.playerSlot(car);
     if (slot >= 0) {
       this.ragdolls.pickMesh.partPoint(slot, 3, LEFT_PALM, _hand);
       this.ragdolls.pickMesh.partPoint(slot, 5, RIGHT_PALM, _p);
     } else if (!this.openWorld.playerPoint(car, 3, LEFT_PALM, _hand) || !this.openWorld.playerPoint(car, 5, RIGHT_PALM, _p)) {
-      out.set(place.x + LOAD_AHEAD * detSin(place.heading), place.y, place.z + LOAD_AHEAD * detCos(place.heading));
+      at.set(place.x + LOAD_AHEAD * detSin(place.heading), place.y, place.z + LOAD_AHEAD * detCos(place.heading));
       return true;
     }
-    betweenPalms(_hand, _p, place.heading, out);
+    betweenPalms(_hand, _p, place.heading, at);
     return true;
   }
 

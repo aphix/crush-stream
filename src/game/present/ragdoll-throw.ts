@@ -9,7 +9,7 @@ import type { DriverLook } from "./driver-look.ts";
 import { VIP_LOOK } from "./dummy-dress.ts";
 import { guardDress, passengerThrow } from "./people.ts";
 import { FIGURE_KG, knocksDown, type FigureStrike } from "../scenes/figure-strike.ts";
-import type { PropDraw, PropTrace } from "./ragdoll-props.ts";
+import type { HeldPose, PropDraw, PropTrace } from "./ragdoll-props.ts";
 import { NO_RELEASE_SCALE, type ReleaseScale } from "./ragdoll-boxes.ts";
 import type { Shape } from "@dimforge/rapier3d-simd";
 import { BASE_SLOTS, SIGHT_GROUPS, SLOTS, thrownGroups } from "./ragdoll-config.ts";
@@ -501,11 +501,11 @@ export abstract class RagdollThrower extends RagdollStepper {
   }
 
   /** Knockable prop `i` is in a walker's hands this frame (`PropBodies.hold`): this thread's world only, where the walkers are. False while it cannot be held. */
-  holdProp(i: number, at: THREE.Vector3, turn: THREE.Quaternion, share: number): boolean {
+  holdProp(i: number, held: HeldPose): boolean {
     this.pick();
     if (this.mode === "remote") return false;
     this.wake();
-    return this.props.hold(i, at, turn, share);
+    return this.props.hold(i, held);
   }
 
   /** Prop `i`'s middle and turn into `pose` while it lies still off its spot (`PropBodies.rests`). */
@@ -562,6 +562,11 @@ export abstract class RagdollThrower extends RagdollStepper {
   /** Knocked prop `i`'s middle after the last step into `p`, and its velocity into `v`; false while it is not out. */
   propAt(i: number, p: THREE.Vector3, v: THREE.Vector3): boolean {
     return this.props.centre(i, p, v);
+  }
+
+  /** As `propAt`, without its velocity: nothing is read from Rapier, so it can be asked every frame. */
+  propMiddle(i: number, p: THREE.Vector3): boolean {
+    return this.props.middle(i, p);
   }
 
   /** What is out now, for the capture trace: each dummy (pool slot, his walker's state while its motors hold him up, sim s out, torso as last stepped and its velocity) and each knocked prop. */

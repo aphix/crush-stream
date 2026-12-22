@@ -3,6 +3,7 @@ import { detAtan2, detCos, detSin, hypot2, hypot3 } from "../kernel/physics-core
 import { ACT, NAMED, UNIT_SLACK, type Act, type Named } from "../net/act-codec.ts";
 import { MOVED, MOVED_POSE, type MovedProps } from "../net/moved-props.ts";
 import type { RagdollSystem } from "../present/engine-ragdoll.ts";
+import type { HeldPose } from "../present/ragdoll-props.ts";
 import { smoothstep } from "../present/walker-math.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import type { PrefabId } from "../world/catalog.ts";
@@ -45,7 +46,7 @@ const IN_HANDS = 1;
 const SLIDING = 2;
 
 type LoadsHost = {
-  ragdolls: Pick<RagdollSystem, "holdProp" | "letGoProp" | "propAt" | "propRests" | "propHalfHeight">;
+  ragdolls: Pick<RagdollSystem, "holdProp" | "letGoProp" | "propAt" | "propMiddle" | "propRests" | "propHalfHeight">;
   race: {
     readonly props: readonly Placed[];
     readonly moved: MovedProps;
@@ -62,8 +63,8 @@ type LoadsHost = {
   actorPlace(actor: number, out: ActorPlace): boolean;
   /** Whether player `car` was on his feet in the frame last read. */
   upright(car: number): boolean;
-  /** Where a load in player `car`'s hands has its middle as he is drawn, into `out`; false while nothing says where he is. */
-  handsOf(car: number, out: THREE.Vector3): boolean;
+  /** Where a load in player `car`'s hands has its middle as he is drawn, and its turn, into `out`; false while nothing says where he is. */
+  handsOf(car: number, out: HeldPose): boolean;
   yawOf(car: number): number;
   /** The pool slot of the body that stands for player `car` (-1: none), and that body's two arms held out or let hang. */
   slotOf(car: number): number;
@@ -77,6 +78,7 @@ const _at = new THREE.Vector3();
 const _spot = new THREE.Vector3();
 const _v = new THREE.Vector3();
 const _turn = new THREE.Quaternion();
+const _held: HeldPose = { at: new THREE.Vector3(), turn: new THREE.Quaternion(), share: 1 };
 const _pose = new Float32Array(MOVED_POSE);
 const _place: ActorPlace = { x: 0, y: 0, z: 0, heading: 0, velocityX: 0, velocityZ: 0 };
 const _dir = { x: 0, y: 0, z: 0 };
@@ -115,6 +117,8 @@ export class OpenWorldLoads {
   /** Host: per player, for how long (s) he is given no load. */
   private readonly grabWait = new Float32Array(MAX_CARS);
   private watchIn = 0;
+  /** The frame's seconds (a double handed across a call is boxed; a field is written in place). */
+  private dt = 0;
 
   constructor(host: LoadsHost) {
     this.host = host;
@@ -283,23 +287,24 @@ export class OpenWorldLoads {
 
   /** Once a drawn frame, after the players are posed. */
   frame(dt: number): void {
+    this.dt = dt;
     this.fit();
     const { race } = this.host;
     const { moved } = race;
-    if (!this.host.guest()) this.tend(dt);
+    if (!this.host.guest()) this.tend();
     this.carries.fill(0);
     const own = this.host.own();
     for (let row = 0; row < moved.count; row++) {
       const index = moved.prop[row]!;
       if (index >= race.props.length || !race.propKnocked(index)) continue;
       const who = moved.who[row]!;
-      if (who >= MAX_CARS) this.loose(row, index, dt);
+      if (who >= MAX_CARS) this.loose(row, index);
       else {
         // His own release and the next one's grab can come in one message: the mark would eat that one's release.
         if (this.letGo[index] !== 1 + moved.releases[row]!) this.letGo[index] = 0;
         this.released[index] = moved.releases[row]!;
         this.last[index] = who;
-        if (who !== own) this.inHands(index, who, dt);
+        if (who !== own) this.inHands(index, who);
       }
     }
     for (let car = 0; car < MAX_CARS; car++) {
@@ -311,29 +316,31 @@ export class OpenWorldLoads {
   }
 
   /** Load `index` is where player `car`'s hands are. */
-  private inHands(index: number, car: number, dt: number): void {
+  private inHands(index: number, car: number): void {
     this.carries[car] = 1;
     if (this.state[index] !== IN_HANDS) {
       if (this.state[index] === SLIDING) this.host.ragdolls.letGoProp(index, -1, _v.set(0, 0, 0));
       this.state[index] = IN_HANDS;
       this.clock[index] = 0;
     }
-    this.clock[index] = this.clock[index]! + dt;
-    if (this.host.handsOf(car, _at)) this.host.ragdolls.holdProp(index, _at, _turn.setFromAxisAngle(UP, this.host.yawOf(car)), smoothstep(Math.min(1, this.clock[index]! / LIFT_S)));
+    this.clock[index] = this.clock[index]! + this.dt;
+    _held.share = smoothstep(this.clock[index]! / LIFT_S);
+    if (this.host.handsOf(car, _held)) this.host.ragdolls.holdProp(index, _held);
   }
 
   /** Load `index` is in nobody's hands: a release is carried out once, and a guest's copy that came to rest elsewhere slides to where the host's lies. */
-  private loose(row: number, index: number, dt: number): void {
+  private loose(row: number, index: number): void {
     const { race, ragdolls } = this.host;
     const { moved } = race;
     const o = MOVED_POSE * row;
-    _at.fromArray(moved.pose, o);
-    _turn.fromArray(moved.pose, o + 3);
+    _held.at.fromArray(moved.pose, o);
+    _held.turn.fromArray(moved.pose, o + 3);
     const releases = moved.releases[row]!;
     if (this.released[index] !== releases) {
       if (this.letGo[index] !== 0) this.letGo[index] = 0;
       else if (moved.who[row] === MOVED.loose) {
-        if (!ragdolls.holdProp(index, _at, _turn, 1)) return;
+        _held.share = 1;
+        if (!ragdolls.holdProp(index, _held)) return;
         const holder = this.last[index]!;
         ragdolls.letGoProp(index, holder < 0 ? -1 : this.host.slotOf(holder), _v.fromArray(moved.vel, 3 * row));
         this.state[index] = FREE;
@@ -341,9 +348,9 @@ export class OpenWorldLoads {
       this.released[index] = releases;
     } else if (this.state[index] !== SLIDING && moved.who[row] === MOVED.rest && this.astray(index)) this.slide(index);
     if (this.state[index] !== SLIDING) return;
-    this.clock[index] = this.clock[index]! + dt;
-    const share = Math.min(1, this.clock[index]! / SLIDE_S);
-    if (!ragdolls.holdProp(index, _at, _turn, smoothstep(share)) || share < 1) return;
+    this.clock[index] = this.clock[index]! + this.dt;
+    _held.share = smoothstep(this.clock[index]! / SLIDE_S);
+    if (!ragdolls.holdProp(index, _held) || _held.share < 1) return;
     ragdolls.letGoProp(index, -1, _v.set(0, 0, 0));
     this.state[index] = FREE;
   }
@@ -353,18 +360,19 @@ export class OpenWorldLoads {
     const { ragdolls } = this.host;
     if (this.state[index] === IN_HANDS) ragdolls.letGoProp(index, -1, _v.set(0, 0, 0));
     this.state[index] = SLIDING;
-    this.clock[index] = ragdolls.propAt(index, _spot, _v) ? 0 : SLIDE_S;
+    this.clock[index] = ragdolls.propMiddle(index, _spot) ? 0 : SLIDE_S;
   }
 
-  /** Whether load `index` here is not where the table (`_at`) has it: not off its spot yet, or a guest's come to rest elsewhere. */
+  /** Whether load `index` here is not where the table (`_held`) has it: not off its spot yet, or a guest's come to rest elsewhere. */
   private astray(index: number): boolean {
     const { ragdolls } = this.host;
-    if (!ragdolls.propAt(index, _spot, _v)) return true;
-    return this.host.guest() && _spot.distanceTo(_at) > ASTRAY_M && ragdolls.propRests(index, _pose);
+    if (!ragdolls.propMiddle(index, _spot)) return true;
+    return this.host.guest() && _spot.distanceTo(_held.at) > ASTRAY_M && ragdolls.propRests(index, _pose);
   }
 
   /** Authority: a row whose load stands on its spot again goes; one whose holder fell, left or let go of it falls; and where each load at rest lies is told. */
-  private tend(dt: number): void {
+  private tend(): void {
+    const { dt } = this;
     const { race } = this.host;
     const { moved } = race;
     const own = this.host.own();
@@ -397,10 +405,11 @@ export class OpenWorldLoads {
     const row = known >= 0 ? known : moved.add(index);
     const o = MOVED_POSE * row;
     if (known >= 0 && moved.who[row] === MOVED.rest) {
-      const gap = hypot3(moved.pose[o]! - _pose[0]!, moved.pose[o + 1]! - _pose[1]!, moved.pose[o + 2]! - _pose[2]!);
+      let gapSquared = 0;
+      for (let axis = 0; axis < 3; axis++) gapSquared += (moved.pose[o + axis]! - _pose[axis]!) ** 2;
       let same = 0;
       for (let part = 3; part < MOVED_POSE; part++) same += moved.pose[o + part]! * _pose[part]!;
-      if (gap <= MOVED_M && Math.abs(same) >= TURNED) return;
+      if (gapSquared <= MOVED_M * MOVED_M && Math.abs(same) >= TURNED) return;
     }
     if (known < 0) this.released[index] = 0;
     moved.who[row] = MOVED.rest;

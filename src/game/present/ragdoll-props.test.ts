@@ -247,7 +247,7 @@ describe("given a litter bin standing on a course's infield that somebody lifts"
     for (let f = 0; f < 2 * FRAME_HZ; f++) {
       sys.update(FRAME, [], true, false, null);
       hands.set(60, 1, 60 + 1.5 * f * FRAME);
-      expect(sys.holdProp(0, hands, UPRIGHT, 1), "held").toBe(true);
+      expect(sys.holdProp(0, { at: hands, turn: UPRIGHT, share: 1 }), "held").toBe(true);
       sys.propAt(0, at, v);
       farthest = Math.max(farthest, at.distanceTo(hands));
     }

@@ -3,6 +3,7 @@ import { detCos, detSin } from "../kernel/physics-core.js";
 import type { RagdollSystem } from "../present/engine-ragdoll.ts";
 import { betweenPalms, LEFT_PALM, RIGHT_PALM } from "../present/hand-items.ts";
 import { WALKER_SLOT } from "../present/ragdoll-pool.ts";
+import type { HeldPose } from "../present/ragdoll-props.ts";
 import { smoothstep } from "../present/walker-math.ts";
 import type { Placed } from "../world/placements.ts";
 import { isLoad, LET_GO, LIFT_S, loadText, throwOf } from "./openworld-loads.ts";
@@ -22,7 +23,7 @@ const _left = new THREE.Vector3();
 const _right = new THREE.Vector3();
 const _v = new THREE.Vector3();
 const _still = new THREE.Vector3();
-const _turn = new THREE.Quaternion();
+const _held: HeldPose = { at: new THREE.Vector3(), turn: new THREE.Quaternion(), share: 1 };
 
 export type CarryHost = {
   ragdolls: RagdollSystem;
@@ -94,12 +95,14 @@ export class OnFootCarry {
     const hands = ragdolls.pickMesh;
     hands.partPoint(WALKER_SLOT, 3, LEFT_PALM, _left);
     hands.partPoint(WALKER_SLOT, 5, RIGHT_PALM, _right);
-    betweenPalms(_left, _right, facing, _at);
+    betweenPalms(_left, _right, facing, _held.at);
     if (this.lowering) {
       this.lowerFor += dt;
-      _at.lerp(this.ground, smoothstep(Math.min(1, this.lowerFor / LOWER_S)));
+      _held.at.lerp(this.ground, smoothstep(this.lowerFor / LOWER_S));
     }
-    if (!this.host.propKnocked(this.index) || !ragdolls.holdProp(this.index, _at, _turn.setFromAxisAngle(UP, facing), smoothstep(Math.min(1, this.heldFor / LIFT_S)))) this.index = -1;
+    _held.turn.setFromAxisAngle(UP, facing);
+    _held.share = smoothstep(this.heldFor / LIFT_S);
+    if (!this.host.propKnocked(this.index) || !ragdolls.holdProp(this.index, _held)) this.index = -1;
     else if (this.lowering && this.lowerFor >= LOWER_S) this.drop();
   }
 
@@ -135,7 +138,10 @@ export class OnFootCarry {
   /** One on its way down stands there now. */
   land(): void {
     if (this.index < 0 || !this.lowering) return;
-    this.host.ragdolls.holdProp(this.index, this.ground, _turn.setFromAxisAngle(UP, this.host.ragdolls.walker.facing), 1);
+    _held.at.copy(this.ground);
+    _held.turn.setFromAxisAngle(UP, this.host.ragdolls.walker.facing);
+    _held.share = 1;
+    this.host.ragdolls.holdProp(this.index, _held);
     this.drop();
   }
 

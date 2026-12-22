@@ -53,7 +53,7 @@ function machine(own: number, people: People, wall: { up: boolean }, physics: Ph
   const told = { times: 0 };
   const loads = new OpenWorldLoads({
     ragdolls: physics?.ragdolls ?? {
-      holdProp: (index, at, _turn, share) => {
+      holdProp: (index, { at, share }) => {
         const body = bodies.get(index);
         if (body === undefined) bodies.set(index, { at: at.clone(), still: false });
         else {
@@ -65,6 +65,11 @@ function machine(own: number, people: People, wall: { up: boolean }, physics: Ph
       propHalfHeight: () => BIN_HALF,
       letGoProp: (index, slot, v) => void flights.push({ index, slot, v: v.toArray() }),
       propAt: (index, out) => {
+        const body = bodies.get(index);
+        if (body !== undefined) out.copy(body.at);
+        return body !== undefined;
+      },
+      propMiddle: (index, out) => {
         const body = bodies.get(index);
         if (body !== undefined) out.copy(body.at);
         return body !== undefined;
@@ -94,7 +99,11 @@ function machine(own: number, people: People, wall: { up: boolean }, physics: Ph
       return true;
     },
     upright: (car) => people[car]!.up,
-    handsOf: (car, out) => out.set(people[car]!.x, HANDS_UP, people[car]!.z + HANDS_AHEAD) === out,
+    handsOf: (car, { at, turn }) => {
+      at.set(people[car]!.x, HANDS_UP, people[car]!.z + HANDS_AHEAD);
+      turn.identity();
+      return true;
+    },
     yawOf: () => 0,
     slotOf: (car) => 10 + car,
     holdLoad: (slot, held) => void (held ? laden.add(slot) : laden.delete(slot)),
