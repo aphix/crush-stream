@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { detAtan2, detCos, detSin, hypot2, hypot3 } from "../kernel/physics-core.js";
-import { ACT, NAMED, type Act, type Named } from "../net/act-codec.ts";
+import { ACT, NAMED, UNIT_SLACK, type Act, type Named } from "../net/act-codec.ts";
 import { MOVED, MOVED_POSE, type MovedProps } from "../net/moved-props.ts";
 import type { RagdollSystem } from "../present/engine-ragdoll.ts";
 import { smoothstep } from "../present/walker-math.ts";
@@ -18,7 +18,7 @@ const LOADS = new Map<PrefabId, { text: string; speed: number }>([
 /** Thrown, it also goes up this fast (m/s). Tuned by feel. */
 const THROW_UP = 2;
 /** It comes up into his hands over this long (s), and slides to where the host has it over this long (s). Tuned by feel. */
-const LIFT_S = 0.4;
+export const LIFT_S = 0.4;
 const SLIDE_S = 0.4;
 /** A guest's copy at rest farther than this (m) from the host's slides there; the host tells of one at rest that has moved this far (m), or turned over. */
 const ASTRAY_M = 0.5;
@@ -30,8 +30,6 @@ const WATCH_HZ = 5;
 const GRAB_M = 3.1;
 /** He lets go of it no farther from him than this (m): his arms, `SET_AHEAD`, and the same view of him. */
 const LET_GO_M = 3.5;
-/** A level direction from a peer is a unit one to within this. */
-const UNIT_SLACK = 0.05;
 
 /** How hands let go of a load: stood at a spot, thrown ahead, or dropped. The `arg` of `ACT.letGo`. */
 export const LET_GO = { stand: 0, throw: 1, drop: 2 } as const;

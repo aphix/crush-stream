@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import * as THREE from "three";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { WORLD } from "../contact/tether.ts";
+import { fieldOff } from "../kernel/compare-arrays.test-util.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { WALKER_SLOT } from "../present/ragdoll-pool.ts";
 import { PAD_BUTTON } from "../vehicle/gamepad.ts";
@@ -135,10 +136,10 @@ describe("given him on foot in front of a park bench", () => {
 
 describe("given a room whose other players see what he does", () => {
   /** What his record says he does, and at which seat. */
-  const said = (): number[] => {
+  const said = (): { doing: number; seat: number } => {
     const own = rig.engine["ownCar"]();
     const players = rig.engine["openWorld"].playerArms!;
-    return [players["saysDoing"][own]!, players["saysAt"][own]!];
+    return { doing: players["saysDoing"][own]!, seat: players["saysAt"][own]! };
   };
 
   it("when he goes to sit, sits and gets up, then his record says he claims the seat, sits on it, and then does nothing", () => {
@@ -146,12 +147,12 @@ describe("given a room whose other players see what he does", () => {
     const index = seat.byteOffset / seat.BYTES_PER_ELEMENT / SEAT.FLOATS;
     rig.press("KeyE");
     rig.run(2 * FRAME);
-    expect(said(), "on his way").toEqual([DOING.claim, index]);
+    expect(fieldOff(said(), { doing: DOING.claim, seat: index }), "on his way").toBeUndefined();
     rig.run(SIT_S);
-    expect(said(), "seated").toEqual([DOING.sit, index]);
+    expect(fieldOff(said(), { doing: DOING.sit, seat: index }), "seated").toBeUndefined();
     rig.press("KeyE");
     rig.run(1);
-    expect(said()[0], "on his feet").toBe(DOING.none);
+    expect(said().doing, "on his feet").toBe(DOING.none);
   });
 
   it("when another player takes the seat he is on his way to, then he stays on his feet, and that seat is not offered", () => {

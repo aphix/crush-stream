@@ -6,6 +6,9 @@ export const ACT = { punch: 0, shot: 1, hookFire: 2, hookCut: 3, hookReelOn: 4, 
 /** Act kinds this build knows: a kind from `ACT_KINDS` on is refused. */
 export const ACT_KINDS = 10;
 
+/** A direction the host reads from an act is a unit vector to within this. */
+export const UNIT_SLACK = 0.05;
+
 /** What a guest's own aim ray first met, as a shot or a hook fire names it: nothing (the world), or a civilian, a foot cop, a player (by car index) or a car; or the prop (its placement) his hands reach for. */
 export const NAMED = { nothing: 0, civilian: 1, cop: 2, player: 3, car: 4, prop: 5 } as const;
 

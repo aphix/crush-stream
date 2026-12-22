@@ -13,7 +13,7 @@ const METRES_PER_STEP = 1 / CENTIMETRES;
 /** A turn's part, -1 to 1, in a byte. */
 const TURN_STEPS = 127.5;
 /** A turn read from the wire is a unit one to within this: four parts, each half a step off. */
-const UNIT_SLACK = 0.05;
+const TURN_SLACK = 0.05;
 
 const _triple = new Float32Array(3);
 
@@ -116,7 +116,7 @@ export function readMovedProps(r: Reader): MovedProps {
       square += value * value;
     }
     const length = Math.sqrt(square);
-    if (Math.abs(length - 1) > UNIT_SLACK) throw new RangeError("a moved prop's turn");
+    if (Math.abs(length - 1) > TURN_SLACK) throw new RangeError("a moved prop's turn");
     for (let part = 3; part < MOVED_POSE; part++) out.pose[MOVED_POSE * row + part]! /= length;
   }
   out.count = count;

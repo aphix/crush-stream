@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { allocatedBytes, untilQuiet } from "../kernel/alloc-sample.test-util.ts";
+import { fieldOff } from "../kernel/compare-arrays.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { addBodyRecord, BODY_KIND, BODY_POSTURE, clearBodyFrame, CUP_SLOT, DOING, makeBodyFrame, packArms } from "../net/body-codec.ts";
 import { Cups } from "../present/hand-items.ts";
@@ -27,7 +28,7 @@ type Says = { doing?: number; target?: number; slot?: number; shots?: number };
 function watched() {
   const players = new OpenWorldPlayers(100);
   const frame = makeBodyFrame();
-  const pets: [number, number][] = [];
+  const pets: { animal: number; seconds: number }[] = [];
   const veiled = new Set<number>();
   const body = { slot: -1 };
   const doings = new OpenWorldDoings({
@@ -41,7 +42,7 @@ function watched() {
     crowdSeconds: () => 0,
     slotOf: () => body.slot,
     host: { torso: () => false, veil: (slot, on) => void (on ? veiled.add(slot) : veiled.delete(slot)), holdCup: () => {} },
-    pet: (civilian, seconds) => void pets.push([civilian, seconds]),
+    pet: (animal, seconds) => void pets.push({ animal, seconds }),
   });
   /** A frame in which his record says `says` (null: he is in a car). */
   const draw = (says: Says | null): void => {
@@ -89,7 +90,7 @@ describe("given another player whose record says he sits on a street seat", () =
     w.body.slot = BODY_SLOT;
     w.run(FRAME, {});
     w.run(2, SITS);
-    expect([...w.veiled], "bodies not drawn").toEqual([BODY_SLOT]);
+    expect(fieldOff({ count: w.veiled.size, his: w.veiled.has(BODY_SLOT) }, { count: 1, his: true }), "bodies not drawn").toBeUndefined();
     w.run(1.5, { doing: DOING.claim, target: 0 });
     expect(w.seen().shown, "his figure is gone").toBe(false);
     expect(w.veiled.size, "bodies not drawn").toBe(0);
@@ -134,10 +135,11 @@ describe("given another player who pets a dog", () => {
     const w = watched();
     w.run(1, { doing: DOING.pet, target: DOG });
     expect(w.seen().activity, "he kneels").toBe(ACTIVITY.kneel);
-    expect(w.pets, "asked of the dog").toEqual([[DOG, PET_S]]);
+    expect(w.pets.length, "times the dog was asked").toBe(1);
+    expect(fieldOff(w.pets[0]!, { animal: DOG, seconds: PET_S }), "asked of the dog").toBeUndefined();
     expect(w.doings.handOn(DOG), "a hand is on it").toBe(true);
     w.run(1, {});
-    expect(w.pets[1], "asked of the dog when he stopped").toEqual([DOG, 0]);
+    expect(fieldOff(w.pets[1]!, { animal: DOG, seconds: 0 }), "asked of the dog when he stopped").toBeUndefined();
     expect(w.doings.handOn(DOG), "a hand is on it").toBe(false);
     expect(w.seen().shown, "drawn as a figure").toBe(false);
   });

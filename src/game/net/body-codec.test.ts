@@ -3,6 +3,7 @@ import { ACTIVITY, ACTIVITY_OPEN_ENDED } from "../ai/civilians/civilian-activity
 import { Reader, Writer } from "./codec.ts";
 import { addBodyRecord, addHidden, BODY_FLAG, BODY_FRAME_MAX, BODY_KIND, BODY_POSTURE, CABLE_END, clearBodyFrame, copyBodyFrame, DID_HARM, DOING, HIDDEN_MAX, makeBodyFrame, makeFootRecord, packArms, PLAYER_FLAG, POSTURE_MASK, readBodyFrame, readFoot, SHOT_COUNT_MASK, shotsOfArms, weaponOfArms, WEAPON_SLOTS, writeBodyFrame, writeFoot, type BodyFrame, type FootRecord } from "./body-codec.ts";
 import { allocatedBytes, untilQuiet } from "../kernel/alloc-sample.test-util.ts";
+import { fieldOff } from "../kernel/compare-arrays.test-util.ts";
 
 const CIVILIAN = 17;
 const PLAYER_CAR = 3;
@@ -187,9 +188,9 @@ describe("given a bodies message with a player who sits, holds a first hook end 
     expect(readBodyFrame(sent(frame), new Reader(), read), "the message is taken").toBe(true);
     const copy = makeBodyFrame();
     copyBodyFrame(read, copy);
-    expect([copy.activity[0], copy.target[0]], "what he does, and where").toEqual([DOING.sit, 300]);
+    expect(fieldOff({ doing: copy.activity[0], seat: copy.target[0] }, { doing: DOING.sit, seat: 300 }), "what he does, and where").toBeUndefined();
     expect(copy.holdAt[2], "the point he holds, z (m)").toBeCloseTo(-3.5, 2);
-    expect([copy.id[1], copy.activity[1], copy.target[1]], "the next player: his car, doing nothing nowhere").toEqual([PLAYER_CAR + 1, DOING.none, 0]);
+    expect(fieldOff({ car: copy.id[1], doing: copy.activity[1], target: copy.target[1] }, { car: PLAYER_CAR + 1, doing: DOING.none, target: 0 }), "the next player").toBeUndefined();
   });
 });
 
@@ -203,7 +204,7 @@ describe("given a bodies message with a player who did harm and does nothing, an
     const bytes = sent(frame);
     const read = makeBodyFrame();
     expect(readBodyFrame(bytes, new Reader(), read), "the message is taken").toBe(true);
-    expect([bytes.length, read.activity[0], read.id[1]], "bytes; what he did; the next player's car").toEqual([plain, DID_HARM, PLAYER_CAR + 1]);
+    expect(fieldOff({ bytes: bytes.length, activity: read.activity[0], nextCar: read.id[1] }, { bytes: plain, activity: DID_HARM, nextCar: PLAYER_CAR + 1 }), "what was read").toBeUndefined();
   });
 });
 
@@ -330,7 +331,7 @@ describe("given a foot message", () => {
     writeFoot(writer, foot);
     const into = makeFootRecord();
     expect(readFoot(writer.done().slice(), new Reader(), into), "the message is taken").toBe(true);
-    expect([into.doing, into.target], "what he does, and to which").toEqual([DOING.pet, 700]);
+    expect(fieldOff({ doing: into.doing, animal: into.target }, { doing: DOING.pet, animal: 700 }), "what he does, and to which").toBeUndefined();
     expect(readFoot(withFootByte(FOOT_DOING_AT, DOING.buy + 1), new Reader(), makeFootRecord()), "a thing nobody does").toBe(false);
   });
 });

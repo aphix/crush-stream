@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { fieldOff } from "../kernel/compare-arrays.test-util.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { Reader, Writer } from "./codec.ts";
 import { MOVED, MOVED_POSE, MovedProps, readMovedProps } from "./moved-props.ts";
@@ -31,7 +32,7 @@ describe("given the host's table of a bin thrown and one in a player's hands", (
   it("when it is sent and read, then who has which, the releases, the place to a centimetre, the velocity and the turn to a degree read back", () => {
     const back = read(sent(table()));
     expect([back.count, back.prop[0], back.prop[1]], "rows and their placements").toEqual([2, 300, 7]);
-    expect([back.who[0], back.who[1], back.releases[0]], "holders; releases").toEqual([MOVED.loose, 2, 2]);
+    expect(fieldOff({ thrownBy: back.who[0], heldBy: back.who[1], releases: back.releases[0] }, { thrownBy: MOVED.loose, heldBy: 2, releases: 2 }), "who has which").toBeUndefined();
     expect(Math.hypot(back.pose[0]! - 12.34, back.pose[1]! - 1.1, back.pose[2]! + 56.78), "its place (m)").toBeLessThan(0.01);
     expect(Math.hypot(back.vel[0]! - 8, back.vel[1]! - 2, back.vel[2]! + 0.5), "its velocity (m/s)").toBeLessThan(0.01);
     const turn = 2 * Math.atan2(back.pose[4]!, back.pose[6]!);
@@ -64,7 +65,8 @@ describe("given a table with no row left", () => {
     moved.who[0] = 3;
     const { count } = moved;
     moved.add(1000);
-    expect([moved.count, moved.find(0), moved.find(1), moved.find(1000)], "rows; the held one's, the oldest one's and the new one's").toEqual([count, 0, -1, count - 1]);
+    const rows = { count: moved.count, held: moved.find(0), oldest: moved.find(1), added: moved.find(1000) };
+    expect(fieldOff(rows, { count, held: 0, oldest: -1, added: count - 1 }), "the rows").toBeUndefined();
     expect(moved.heldBy(3), "the row car 3's player holds").toBe(0);
   });
 });

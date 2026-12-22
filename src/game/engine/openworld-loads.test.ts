@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { allocatedBytes, untilQuiet } from "../kernel/alloc-sample.test-util.ts";
+import { fieldOff } from "../kernel/compare-arrays.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { ACT, Act } from "../net/act-codec.ts";
 import { Reader, Writer } from "../net/codec.ts";
@@ -139,11 +140,11 @@ describe("given a host and two guests by a litter bin", () => {
     r.other.loads.ask(BIN);
     r.talk();
     r.run(0.5);
-    expect([r.guest.loads.given(), r.other.loads.given()], "in the first's hands; in the second's").toEqual([BIN, -1]);
+    expect(fieldOff({ first: r.guest.loads.given(), second: r.other.loads.given() }, { first: BIN, second: -1 }), "in whose hands").toBeUndefined();
     expect([r.guest.loads.taken(BIN), r.other.loads.taken(BIN), r.host.loads.taken(BIN)], "another player's: to the first, the second, the host").toEqual([false, true, true]);
     for (const side of [r.host, r.other]) {
       expect(side.bodies.get(BIN)!.at.distanceTo(AHEAD), "from the first one's hands (m)").toBeLessThan(1e-6);
-      expect([...side.laden], "bodies with their arms out").toEqual([10 + GUEST]);
+      expect(fieldOff({ count: side.laden.size, his: side.laden.has(10 + GUEST) }, { count: 1, his: true }), "bodies with their arms out").toBeUndefined();
     }
   });
 
@@ -179,7 +180,8 @@ describe("given a guest with a litter bin in his hands", () => {
     r.run(1);
     for (const side of [r.host, r.other]) {
       expect(side.flights.length, "times it was let go of").toBe(1);
-      expect([side.flights[0]!.index, side.flights[0]!.slot], "which, and whose body it leaves").toEqual([BIN, 10 + GUEST]);
+      const { index, slot } = side.flights[0]!;
+      expect(fieldOff({ index, slot }, { index: BIN, slot: 10 + GUEST }), "which, and whose body it leaves").toBeUndefined();
       expect(side.flights[0]!.v, "its velocity (m/s)").toEqual([0, 2, 8]);
       expect(side.laden.size, "bodies with their arms out").toBe(0);
     }
@@ -271,7 +273,7 @@ describe("given a bin that came to rest away from its spot", () => {
     expect(r.host.told.times, "told while it lay still").toBe(before);
     r.host.knocked.clear();
     r.run(FRAME);
-    expect([r.host.moved.count, r.host.told.times], "rows; times told").toEqual([0, before + 1]);
+    expect(fieldOff({ rows: r.host.moved.count, told: r.host.told.times }, { rows: 0, told: before + 1 }), "after the reset").toBeUndefined();
   });
 });
 

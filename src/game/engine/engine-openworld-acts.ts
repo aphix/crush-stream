@@ -4,7 +4,7 @@ import { LookRay } from "../ai/civilians/civilian-look.ts";
 import { detAtan2, detCos, detSin, hypot2, hypot3 } from "../kernel/physics-core.js";
 import { wrapAngle } from "../present/walker-math.ts";
 import { exitDoorOf, SEATS_NOTICE } from "../net/seats-codec.ts";
-import { ACT, ACT_KINDS, NAMED, type Act, type Named } from "../net/act-codec.ts";
+import { ACT, ACT_KINDS, NAMED, UNIT_SLACK, type Act, type Named } from "../net/act-codec.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { gunAt, slotOfGun, STRAIGHT_UP, type Gun } from "./engine-onfoot-arms.ts";
 import type { ActorPlace } from "./engine-openworld-law.ts";
@@ -37,8 +37,6 @@ const MIN_TIP_TO_TARGET_M = 0.05;
 const NO_TURN_UNDERFOOT_M = 1;
 /** The gun lies on a target at any facing, so he turns to one only when it is farther than this (rad) off his facing: a quarter turn, behind him. */
 const FACE_TARGET_FROM_RAD = Math.PI / 2;
-/** A direction the host reads must be a unit vector to within this. */
-const UNIT_SLACK = 0.05;
 /** The level part of a punch's direction must be at least this long. */
 const LEVEL_PUNCH = 0.9;
 /** Two honest get-in acts from one actor come no closer than this (s): he cannot cross a car's door and ask again sooner. */

@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { fieldOff } from "../kernel/compare-arrays.test-util.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { ACT } from "../net/act-codec.ts";
 import { MOVED } from "../net/moved-props.ts";
@@ -149,7 +150,8 @@ describe("given him on foot before a litter bin", () => {
       Object.defineProperty(net, "role", { value: "client", configurable: true, writable: true });
       rig.press("KeyE");
       rig.run(2 * FRAME);
-      expect([sent.mock.calls[0]![0], sent.mock.calls[0]![4]!.id], "what he asked, and for which").toEqual([ACT.grab, index]);
+      const [asked, , , , named] = sent.mock.calls[0]!;
+      expect(fieldOff({ act: asked, prop: named?.id }, { act: ACT.grab, prop: index }), "what he asked, and for which").toBeUndefined();
       expect(interact().carry.index, "in his hands before the answer").toBe(-1);
       race.takeProp(index);
       moved.who[moved.add(index)] = own;
@@ -158,7 +160,8 @@ describe("given him on foot before a litter bin", () => {
       expect(propFromHim(index).up, "its middle over the ground (m)").toBeGreaterThan(0.8);
       rig.press("KeyE");
       rig.run(LIFT_S);
-      expect(sent.mock.calls.slice(1).map(([kind, arg]) => [kind, arg]), "what he told the host").toEqual([[ACT.letGo, LET_GO.stand]]);
+      const [act, how] = sent.mock.calls[1] ?? [];
+      expect(fieldOff({ acts: sent.mock.calls.length, act, how }, { acts: 2, act: ACT.letGo, how: LET_GO.stand }), "what he told the host").toBeUndefined();
       expect(interact().carry.index, "in his hands").toBe(-1);
     } finally {
       Object.defineProperty(net, "role", { value: role, configurable: true, writable: true });

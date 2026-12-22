@@ -5,10 +5,8 @@ import { betweenPalms, LEFT_PALM, RIGHT_PALM } from "../present/hand-items.ts";
 import { WALKER_SLOT } from "../present/ragdoll-pool.ts";
 import { smoothstep } from "../present/walker-math.ts";
 import type { Placed } from "../world/placements.ts";
-import { isLoad, LET_GO, loadText, throwOf } from "./openworld-loads.ts";
+import { isLoad, LET_GO, LIFT_S, loadText, throwOf } from "./openworld-loads.ts";
 
-/** It comes up into his hands over this long (s). Tuned by feel. */
-const LIFT_S = 0.4;
 /** It goes down from his hands to the ground over this long (s). Tuned by feel. */
 const LOWER_S = 0.3;
 /** He sets it down upright this far (m) ahead of him, clear of his feet, and this far (m) over the ground, to settle on it. */
