@@ -104,7 +104,8 @@ export interface NetGame {
    * `lobby`: the Havana free-drive lobby (no setup menu, no rules, no hunters) instead of the setup menu.
    */
   enterRace(survival: boolean, lobby?: boolean): void;
-  exitRace(): void;
+  /** Race mode ends and the scene is the fleet's. `roomLeft`: this player leaves the room, so a city he is in stays up for him alone. */
+  exitRace(roomLeft?: boolean): void;
   startRace(): void;
   /** Host: network peers' cars and names. A race seats them at its next start, a derby at its next match. */
   setSeats(seats: ReadonlyMap<number, string>): void;

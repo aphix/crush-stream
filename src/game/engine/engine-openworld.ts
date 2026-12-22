@@ -51,6 +51,7 @@ import type { SightPlayer } from "../present/openworld-sight.ts";
 import { OpenWorldLaw, type ActorPlace, type LawEnginePorts } from "./engine-openworld-law.ts";
 import { OpenWorldCulling, type OpenWorldCullPorts } from "./engine-openworld-cull.ts";
 import { type AutoOrbit, OpenWorldAuto } from "./engine-openworld-auto.ts";
+import { AMBULANCE } from "../ai/openworld-traffic/ambulance.ts";
 import { AmbulanceStages, newestCalled } from "./engine-openworld-ambulance.ts";
 import { OpenWorldClientDoors } from "./engine-openworld-door-clips.ts";
 import { OpenWorldCarDoors } from "./engine-openworld-cars.ts";
@@ -80,6 +81,8 @@ export type DollPick = { slot: number; x: number; y: number; z: number; along: n
 export type CarPick = { car: number; x: number; y: number; z: number; along: number; pane: GlassName | null };
 
 const NO_EVENTS = new Float64Array(0);
+/** Every kind of person a host's frame has records of, as `OpenWorldShared.bodyRecords` takes them. */
+const EVERY_KIND = (1 << BODY_KIND.civilian) | (1 << BODY_KIND.player) | (1 << BODY_KIND.cop) | (1 << BODY_KIND.medic);
 /** Where an actor's first hook end is, as `writeBodies` asks it. */
 const _hold = { x: 0, y: 0, z: 0 };
 /** The HUD hears of the clock once every five game minutes, so it does not publish every real second. */
@@ -306,6 +309,8 @@ export class OpenWorldDirector {
   private bodies: OpenWorldBodies | null = null;
   /** The host's people as this machine draws them: bodies that follow the frames of `MSG.bodies`, figures laid or stood at the host's places; null where there is no crowd. */
   private shared: OpenWorldShared | null = null;
+  /** The pose tables `shared` draws in, by `BODY_KIND`. */
+  private tables: (CrowdPoses | null)[] = [];
   /** The players on foot as the host has them (`MSG.foot`, `MSG.bodies`), their pose table and its art; null where there is no crowd. */
   private players: OpenWorldPlayers | null = null;
   /** What the other players on foot do, as this machine draws it. */
@@ -335,9 +340,11 @@ export class OpenWorldDirector {
   private crowdKey = 0;
   /** The crowd was made by this machine as host or solo (a client's follows the host's key and has no traffic of its own). */
   private crowdHosted = false;
+  /** The player's own scene seed when the crowd became his: while it stands the crowd's key does too, though a city kept from a room has its host's seed. */
+  private ownSeed = 0;
   /** The host's (or solo player's) crowd clock: the sim's seconds since the crowd was made. */
   private seconds = 0;
-  private readonly clock = new ClientCrowdClock();
+  private clock = new ClientCrowdClock();
   private heardKey = 0;
   private heardEvents: Float64Array = NO_EVENTS;
   private hasHeard = false;
@@ -503,6 +510,8 @@ export class OpenWorldDirector {
   }
 
   hear(seed: number, hostTime: number, crowdTime: number, events: Float64Array): void {
+    // Another host's clock starts elsewhere: read against the last one's, the city would run ahead or behind.
+    if (!this.hasHeard || seed !== this.heardKey) this.clock = new ClientCrowdClock();
     this.heardKey = seed;
     this.heardEvents = events;
     this.hasHeard = true;
@@ -599,7 +608,8 @@ export class OpenWorldDirector {
   /** A sim step of `dt` s: the host's and the solo player's crowd takes it. */
   step(dt: number): void {
     // The crowd of a scene just left lives until the next `frame` drops it: a step in between would grow its traffic's cars back into the new scene's field.
-    if (this.crowd === null || this.ports.isClient() || !this.ports.inOpenWorld()) return;
+    // A city a guest keeps on leaving is not his to step before `frame` has taken it over: its clock is the host's until then.
+    if (this.crowd === null || this.ports.isClient() || !this.crowdHosted || !this.ports.inOpenWorld()) return;
     this.seconds += dt;
     this.feedWalkers(this.crowd);
     this.crowd.step(this.seconds, this.ports.cars(), true);
@@ -642,6 +652,10 @@ export class OpenWorldDirector {
     }
     const client = this.ports.isClient();
     if (client && !this.hasHeard) return;
+    if (!client) {
+      this.hasHeard = false;
+      if (this.crowd !== null && !this.crowdHosted) this.takeOver(this.map, this.crowd);
+    }
     const key = client ? this.heardKey : this.hostKey();
     if (this.crowd === null || this.crowdKey !== key || this.crowdHosted === client) this.start(this.map, key, client);
     const crowd = this.crowd!;
@@ -652,7 +666,7 @@ export class OpenWorldDirector {
       this.seenFrame = this.shared !== null && this.shared.fresh(this.ports.now()) ? this.shared.frame : null;
       this.medics!.heard = this.seenFrame !== null;
       if (this.seenFrame !== null) this.shared!.poseRows(this.seenFrame, BODY_KIND.medic, this.medics!.poses, true, crowd.crowdSeconds, wallDt);
-      this.shared?.bodyRecords(this.seenFrame, (1 << BODY_KIND.civilian) | (1 << BODY_KIND.player) | (1 << BODY_KIND.cop) | (1 << BODY_KIND.medic), this.ports.ownCarIndex(), crowd.crowdSeconds, this.ray.eyeX, this.ray.eyeZ);
+      this.shared?.bodyRecords(this.seenFrame, EVERY_KIND, this.ports.ownCarIndex(), crowd.crowdSeconds, this.ray.eyeX, this.ray.eyeZ);
       this.players?.obey(this.seenFrame, this.ports.ownCarIndex(), crowd.crowdSeconds, this.ports);
       this.throwStruck(crowd);
       this.bodies?.step(crowd.poses, this.ray.eyeX, this.ray.eyeZ, crowd.crowdSeconds, wallDt, this.sight);
@@ -1228,11 +1242,49 @@ export class OpenWorldDirector {
     this.facades = null;
   }
 
-  /** The tier is this device's when the crowd starts and stays the crowd's while its seed does: an FX tier picked mid-run must not rebuild the city (its clock back to 0, its people and cops reset). */
+  /** The crowd's own key while the scene seed it became his at stands: neither an FX tier picked mid-run nor a kept host's seed may rebuild the city (its clock back to 0, its people and cops reset). */
   private hostKey(): number {
     const seed = this.ports.seed() & CROWD_SEED_MASK;
-    const tier = this.crowd !== null && this.crowdHosted && (this.crowdKey & CROWD_SEED_MASK) === seed ? Math.floor(this.crowdKey / CROWD_TIER_SCALE) : this.ports.tier();
-    return (tier * CROWD_TIER_SCALE + seed) >>> 0;
+    if (this.crowd !== null && this.crowdHosted && seed === this.ownSeed) return this.crowdKey;
+    return (this.ports.tier() * CROWD_TIER_SCALE + seed) >>> 0;
+  }
+
+  /** This guest is leaving his room and stays in the city: a crowd of his own from before it goes, since its traffic's cars were the host's meanwhile. */
+  leaveRoom(): void {
+    if (this.crowdHosted) this.stopCrowd();
+  }
+
+  /** The city `followed`, stepped by a host's clock until now, is this machine's own: its people, clock and events as they stand. One of another device tier is made again at this one's, at the same seed and second. */
+  private takeOver(map: OpenWorldMap, followed: CivilianCrowd): void {
+    const { crowdSeconds } = followed;
+    const seed = this.crowdKey & CROWD_SEED_MASK;
+    const key = (this.ports.tier() * CROWD_TIER_SCALE + seed) >>> 0;
+    const ambulance = this.stages.state;
+    if (key !== this.crowdKey) {
+      this.heardEvents = followed.eventLog();
+      this.start(map, key, true);
+      // As a guest: with authority the crimes the log already has would be raised again.
+      this.crowd!.step(crowdSeconds, this.ports.cars(), false);
+      this.crowd!.takeStrikes();
+    }
+    const crowd = this.crowd!;
+    this.crowdHosted = true;
+    this.ownSeed = this.ports.seed() & CROWD_SEED_MASK;
+    this.seconds = crowdSeconds;
+    this.clientDoors.release(this.ports.cars());
+    this.shared!.bodyRecords(null, EVERY_KIND, this.ports.ownCarIndex(), crowdSeconds, this.ray.eyeX, this.ray.eyeZ);
+    this.seenFrame = null;
+    this.medics!.heard = false;
+    this.startCars(map, crowd);
+    // Patrol cars are leased when the law is made.
+    this.law?.dispose();
+    this.law = this.makeLaw(map, crowd, seed, this.gaze!);
+    this.tables[BODY_KIND.cop] = this.law?.copPoses ?? null;
+    this.openers.others = this.law === null ? [this.medics!.poses] : [this.law.copPoses, this.medics!.poses];
+    // Read from the log, so the host's ambulance is noted as gone (`AmbulanceStages.note`) and this machine sends its own.
+    this.stages.hear(crowd.eventLog());
+    const victim = newestCalled(crowd.eventLog());
+    if ((ambulance === AMBULANCE.coming || ambulance === AMBULANCE.loading) && this.knockKnown[victim] === 1) this.traffic?.callAmbulance(this.knockX[victim]!, this.knockZ[victim]!, crowdSeconds, victim);
   }
 
   /** The signage is made on the first frame and shows names while the Track debug button is on. */
@@ -1251,6 +1303,7 @@ export class OpenWorldDirector {
     };
     this.crowdKey = key;
     this.crowdHosted = !client;
+    this.ownSeed = this.ports.seed() & CROWD_SEED_MASK;
     this.seconds = 0;
     this.stages.reset();
     this.sceneHeard = false;
@@ -1299,6 +1352,7 @@ export class OpenWorldDirector {
     this.playersArt = this.ports.makeArt(MAX_CARS);
     this.playersArt.dressOf = (row, out) => copyLook(this.ports.playerLook(row), out);
     const tables = [crowd.poses, this.players.poses, this.law?.copPoses ?? null, this.medics.poses];
+    this.tables = tables;
     this.shared = new OpenWorldShared(crowd.poses.count, {
       bodies: this.bodies,
       host: this.ports.bodies ?? null,
@@ -1329,16 +1383,22 @@ export class OpenWorldDirector {
       carPoseAtSpot(spots, spot, owner, groundUnderCars, pose);
       return true;
     });
-    if (client) return;
+    if (!client) this.startCars(map, this.crowd!);
+  }
+
+  /** The city's cars, which only the machine that runs them has: the traffic, the residents' drives it takes, its patrol cars and its ambulances. */
+  private startCars(map: OpenWorldMap, crowd: CivilianCrowd): void {
+    const host = this.ports.traffic;
+    if (host === undefined) return;
     const phone = this.ports.tier() === POPULATION_TIER.phone;
-    const capacity = this.crowd!.state.capacity;
+    const { capacity } = crowd.state;
     this.feed = {
       legs: { count: 0, resident: new Int32Array(capacity), fromPlace: new Int32Array(capacity), toPlace: new Int32Array(capacity), arriveSeconds: new Float64Array(capacity) },
       parked: { count: 0, resident: new Int32Array(capacity), place: new Int32Array(capacity) },
     };
     this.traffic = new OpenWorldTraffic(map.places, host, this.sight, phone ? { movers: MOVER_CARS.phone, kerb: KERB_CARS.phone, patrol: PATROL_CARS.phone, ambulance: AMBULANCE_CARS.phone } : { movers: MOVER_CARS.desktop, kerb: KERB_CARS.desktop, patrol: PATROL_CARS.desktop, ambulance: AMBULANCE_CARS.desktop }, this.feed);
-    this.traffic.setPeople(this.crowd!.poses);
-    this.traffic.setWalkers(this.crowd!.walkers);
+    this.traffic.setPeople(crowd.poses);
+    this.traffic.setWalkers(crowd.walkers);
     this.traffic.onAmbulanceLoaded((victim) => this.removeVictim(victim));
     host.setFreeDrivers(this.traffic);
   }

@@ -186,6 +186,13 @@ export class OpenWorldLoads {
     this.left(index, LET_GO.drop, _at, heading, _v.set(0, 0, 0));
   }
 
+  /** This guest leaves the room, player 0 from here on: the load in his hands stays in them; the others' fall, since nobody holds them up (`tend`). */
+  leaveRoom(): void {
+    const { moved } = this.host.race;
+    const row = moved.find(this.host.ownCarry());
+    if (row >= 0 && moved.who[row] === this.host.own()) moved.who[row] = 0;
+  }
+
   /** Host: `act` of player `actor` when it is about a load: carried out when it could be real. False for any other act. */
   hear(actor: number, act: Act): boolean {
     if (act.kind === ACT.grab) this.hearGrab(actor, act.named);

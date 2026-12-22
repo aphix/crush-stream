@@ -590,7 +590,7 @@ The light's direction is the part a look pays for (the shadow camera's axes, `fa
 | Programme (businesses, hours, sectors) and lots | `world/openworld/openworld-{programme,lots}.ts` |
 
 The director is made with the engine; the crowd is made on the first frame the open world's course is up and a map is known
-(`CrashEngine.startOpenWorld(map)`), rebuilt when the key changes (a new seed, a client's host's other tier; a host's own FX tier picked mid-run keeps the tier the crowd was made at, so Ultra never resets the city) and dropped, with its drawing, its
+(`CrashEngine.startOpenWorld(map)`), rebuilt when the key changes (a new seed, a client's host's other tier; a host's own FX tier picked mid-run keeps the tier the crowd was made at, so Ultra never resets the city; a guest who leaves his room keeps the crowd he followed, "Leaving the room" in [`MULTIPLAYER.md`](MULTIPLAYER.md)) and dropped, with its drawing, its
 wall hook and its worker, as the course is left.
 
 ## Law: cops and criminals (`ai/openworld-crime`)

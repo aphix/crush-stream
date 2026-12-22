@@ -205,8 +205,12 @@ export class CrashEngine extends EngineGarage {
     },
     resetLobbyCar: (i) => this.resetPeer(i),
     resetLobbyScene: () => (this.showOpenWorld ? this.resetRoomCars() : this.randomizeAndReset()),
-    exitRace: () => {
+    exitRace: (roomLeft = false) => {
       if (!this.race.active) return;
+      if (roomLeft && this.showOpenWorld) {
+        this.keepCity();
+        return;
+      }
       this.setRace(false);
       this.randomizeAndReset();
       this.emitHud();
@@ -1309,6 +1313,56 @@ export class CrashEngine extends EngineGarage {
   private resetRoomCars(): void {
     this.playerReset();
     for (const actor of this.netSeats.keys()) if (this.desk.table.seatOf(actor) === SEAT_DRIVER) this.resetPeer(actor);
+  }
+
+  /** This player leaves his open-world room and stays in the city: the open world is a solo scene again, the other players' cars gone with them. */
+  private keepCity(): void {
+    this.sceneId = "openworld";
+    if (this.net.client) this.keepOwnCar();
+    else this.sendPeersAway();
+    this.emitHud();
+  }
+
+  /** A guest leaves: the car he drives, sits in or last drove becomes car 0, the solo player's own, simulated from here on, and the host's others are out of play until the city's own traffic takes their slots. */
+  private keepOwnCar(): void {
+    const { cars } = this;
+    const kept = this.onFoot.keptCar;
+    const mine = kept < this.carCount && cars[kept] !== undefined ? kept : 0;
+    this.openWorld.leaveRoom();
+    this.loads.leaveRoom();
+    this.tether.cut();
+    // Both before the swap: a car is dressed by the slot it is in.
+    this.dropLooks();
+    this.race.takeOver(mine);
+    const own = cars[mine]!;
+    const first = cars[0]!;
+    cars[mine] = first;
+    cars[0] = own;
+    first.group.userData.carIndex = mine;
+    own.group.userData.carIndex = 0;
+    this.race.adoptCar(0);
+    this.adoptedCar = null;
+    this.onFoot.leaveRoom();
+    const { phase } = this.onFoot.flow;
+    this.desk.leaveRoom(phase === "inCar" || phase === "entering");
+    this.ensureCars(1);
+    this.ejection.reset();
+    this.restartCrash();
+  }
+
+  /** A host closes his room: each other player's seat is free and his cars, his own and the one he last drove, are put away; one the host sits in or left stays, and as its passenger he takes the wheel. */
+  private sendPeersAway(): void {
+    const { desk } = this;
+    for (let actor = 1; actor < MAX_CARS; actor++) {
+      const last = desk.lastDrivenBy(actor);
+      if (last < 0) continue;
+      desk.table.leave(actor);
+      for (const id of [actor, last]) {
+        const car = this.live()[id];
+        if (car && id !== desk.myCar() && id !== this.drivenCar() && id !== this.onFoot.flow.car) this.storeTrafficCar(car, id);
+      }
+    }
+    if (desk.mySeat() > SEAT_DRIVER) desk.getIn(this.ownCar(), desk.myCar());
   }
 
   /** A civilian's swing fells this player's walker, pushed along (dirX, dirZ). */

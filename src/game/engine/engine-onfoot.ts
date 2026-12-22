@@ -317,6 +317,28 @@ export class OnFootDirector {
     seat.mode = "drive";
   }
 
+  /** The car that is his when he leaves a room he was a guest in: the one he is climbing out of or into, else the one he sits in (as a passenger too), else the one he last drove. */
+  get keptCar(): number {
+    const { phase, car } = this.flow;
+    if (phase === "exiting" || phase === "entering") return car;
+    const seated = this.flow.active ? -1 : (this.host.desk()?.myCar() ?? -1);
+    return seated >= 0 ? seated : this.host.drivenCar();
+  }
+
+  /** He has left the room, car 0 now the one he keeps: his climb or walk goes on from it and no host's answer is waited for. The law that had him stays behind, so he stands free where it got to with him. */
+  leaveRoom(): void {
+    const { ragdolls, seat } = this.host;
+    const viewed = this.host.cars()[seat.carIndex] ?? this.host.cars()[0]!;
+    if (!this.flow.active && this.ride.seatedAsPassenger()) seat.mode = "drive";
+    this.ride.reset();
+    if (this.flow.active) this.flow.car = 0;
+    if (seat.carIndex >= 0) seat.carIndex = 0;
+    if (this.flow.phase !== "arrested") return;
+    const walking = ragdolls.walkerTorso(_torso);
+    const at = walking ? _torso : viewed.group.position;
+    this.deliver(at.x, at.z, walking ? ragdolls.walker.facing : viewed.yaw);
+  }
+
   /** View (V, T, C, the pad's B, the HUD's camera) on foot: follow, over his shoulder, his eyes, and round. Nothing while he climbs in or out. */
   cycleView(): void {
     if (this.flow.phase === "onFoot") this.cam.cycle();

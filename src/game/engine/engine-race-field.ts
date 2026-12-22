@@ -802,6 +802,7 @@ export abstract class RaceField {
   protected placeLobby(id: number): void {
     const car = this.host.live()[id];
     if (!car || !this.track || this.freeDrivers?.owns(id)) return;
+    car.stored = false;
     const slot = this.lobbySlot(id);
     car.group.visible = true;
     this.place(car, slot.x, slot.z, slot.yaw, slot.y);
@@ -814,6 +815,7 @@ export abstract class RaceField {
   placeNear(id: number, x: number, z: number, facing: number): boolean {
     const car = this.host.live()[id];
     if (!car || !this.track || !roadSpotNear(this.track, x, z, facing, this.colliders, (sx, sz) => this.carNear(id, sx, sz), this.nearSpot)) return false;
+    car.stored = false;
     car.group.visible = true;
     this.place(car, this.nearSpot.x, this.nearSpot.z, this.nearSpot.yaw, this.nearSpot.y);
     return true;
@@ -1109,12 +1111,21 @@ export abstract class RaceField {
    * the drawn body the damage had (`race-reset-skin.test.ts`). The contact window that opens runs the shape match, so a wreck's clusters rest on the dent laid (`rebaseShapeRest`): left
    * on the as-built rest the reset rebuilt, the window pulled the dent back out (a sedan's bumpers 1.8 mm a frame, drawn by the 2 mm skin rebake).
    */
-  private placeKeeping(car: DeformableCar, x: number, z: number, yaw: number, y: number): void {
+  private placeKeeping(car: DeformableCar, x: number, z: number, yaw: number, y: number, speed = 0): void {
     this.kept.read(car);
-    this.place(car, x, z, yaw, y, 0, true);
+    this.place(car, x, z, yaw, y, speed, true);
     this.kept.lay(car);
     if (car.deform.massActive) car.deform.rebaseShapeRest();
     car.deform.notifyContact();
+  }
+
+  /** Car `id`, only drawn here while a host ran it, is this machine's to simulate: upright where it is, its damage and its forward speed kept. */
+  takeOver(id: number): void {
+    const car = this.host.live()[id];
+    if (!car) return;
+    const { x, y, z } = car.group.position;
+    car.stored = false;
+    this.placeKeeping(car, x, z, car.yaw, y, Math.max(0, car.velocity.dot(car.forward)));
   }
 
   /** This browser's driver has car `i` (its own car, in drive mode, not spectating); otherwise the race AI or a peer does. */

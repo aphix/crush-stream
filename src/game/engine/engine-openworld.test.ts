@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { makeBodyFrame } from "../net/body-codec.ts";
+import { BODY_KIND, makeBodyFrame } from "../net/body-codec.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { describe, expect, it, vi } from "vitest";
 import { buildFixtureMap } from "../ai/civilians/civilian-graph.test-util.ts";
@@ -44,6 +44,7 @@ import { FakeField } from "../ai/openworld-traffic/traffic-world.test-util.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { WEAPONS } from "./engine-onfoot-arms.ts";
 import { COP_DOWN_SECONDS, FOOT_COP_COUNT } from "../ai/openworld-crime/crime-constants.ts";
+import { CrimeScene } from "../ai/openworld-crime/crime-scene.ts";
 
 const map = buildFixtureMap();
 const SEED = 5;
@@ -913,33 +914,158 @@ describe("given a client that has heard nothing yet, and then the host's crowd m
     expect(harness.director.link()?.seed, "key").toBe(SEED + 1);
   });
 
-  /** A client of `deviceTier` that followed a host's crowd of the desktop tier in this seed (`followed`), then left the room and drew a frame as a solo player. */
-  function leftTheRoom(deviceTier: number): { harness: Harness; followed: CivilianCrowd } {
-    const harness = hostWithMap(null, false, true);
+  const HOST_KEY = POPULATION_TIER.desktop * CROWD_TIER_SCALE + SEED;
+  /** The leaver's own scene seed: not the host's. */
+  const OWN_SEED = SEED + 7;
+
+  /** A client of `deviceTier`, its own scene seed another than the host's, that follows a desktop host's crowd 100 s in, with `events` in its log. */
+  function following(deviceTier: number, events: readonly number[] = []): Harness {
+    const harness = hostWithMap(null, true, true);
+    harness.seed = OWN_SEED;
     harness.tier = deviceTier;
     harness.client = true;
-    harness.director.hear(POPULATION_TIER.desktop * CROWD_TIER_SCALE + SEED, HOST_TIME, 0, new Float64Array(0));
+    harness.director.hear(HOST_KEY, HOST_TIME, HOST_DAY_SECONDS, Float64Array.from(events));
     harness.frame();
-    const followed = harness.crowd();
     expect(harness.director["traffic"], "control: a client has no traffic of its own").toBeNull();
-    harness.client = false;
-    harness.frame();
-    return { harness, followed };
+    return harness;
   }
 
-  it("when the client leaves the room with the host's own seed and tier, then it makes its own crowd with traffic in the same key, in place of the host's traffic-less one", () => {
-    const { harness, followed } = leftTheRoom(POPULATION_TIER.desktop);
-    expect(harness.crowd(), "a crowd of its own").not.toBe(followed);
-    expect(harness.director["traffic"], "its traffic").not.toBeNull();
-    expect(harness.director.link()?.seed, "the same key").toBe(POPULATION_TIER.desktop * CROWD_TIER_SCALE + SEED);
+  /** The client leaves its room and draws one frame as a solo player. */
+  function leave(harness: Harness): void {
+    harness.client = false;
+    harness.frame();
+  }
+
+  it("when the client leaves the room, then the crowd is the one it followed, at the second it was, with traffic and patrol cars beside it, and it stays that one until the player's own seed changes, whose crowd is his own", () => {
+    const harness = following(POPULATION_TIER.desktop);
+    const followed = harness.crowd();
+    const seconds = followed.crowdSeconds;
+    expect(harness.director["law"]!.patrolling, "control: a client's police have no cars").toBe(false);
+    leave(harness);
+    expect(harness.crowd(), "the crowd").toBe(followed);
+    expect(harness.director.crowdTime(), "its clock (s)").toBe(seconds);
+    expect(harness.director["traffic"], "traffic").not.toBeNull();
+    expect(harness.director["law"]!.patrolling, "the police have cars").toBe(true);
+    expect(harness.director["tables"][BODY_KIND.cop], "the cops drawn for the host's records are the new police's").toBe(harness.director["law"]!.copPoses);
+    for (let frame = 1; frame <= 30; frame++) {
+      harness.frame();
+      expect(harness.director.link()?.seed, `the key at frame ${frame}`).toBe(HOST_KEY);
+    }
+    expect(harness.crowd(), "the crowd a second on").toBe(followed);
+    expect(harness.director.crowdTime(), "its clock a second on (s)").toBeCloseTo(seconds + 30 * FRAME, 6);
+    harness.seed = OWN_SEED + 1;
+    harness.frame();
+    expect(harness.director.link()?.seed, "the key of the next scene").toBe(POPULATION_TIER.desktop * CROWD_TIER_SCALE + OWN_SEED + 1);
+    expect(harness.crowd(), "the next scene's crowd").not.toBe(followed);
   });
 
-  it("when the client's device is a phone and it leaves the room after following a desktop host's crowd in the same seed, then its solo crowd is the phone's population with traffic, not the host's", () => {
-    const { harness, followed } = leftTheRoom(POPULATION_TIER.phone);
+  it("when a person stands or walks near the player as he leaves, then she is drawn at the same place just after, and a step on she is no more than a step from it", () => {
+    const harness = following(POPULATION_TIER.desktop);
+    const { poses } = harness.crowd();
+    let near = -1;
+    for (let tries = 0; near < 0 && tries < 7200; tries++) {
+      harness.now += 0.5;
+      harness.frame();
+      near = poses.shown.findIndex((shown, person) => shown === 1 && poses.activity[person] === ACTIVITY.none);
+    }
+    expect(near, "control: a person is on the street").toBeGreaterThanOrEqual(0);
+    const x = poses.x[near]!;
+    const z = poses.z[near]!;
+    leave(harness);
+    expect([harness.crowd().poses.shown[near], harness.crowd().poses.x[near], harness.crowd().poses.z[near]], "drawn, x, z just after").toEqual([1, x, z]);
+    harness.frame();
+    expect(harness.crowd().poses.shown[near], "still drawn a step on").toBe(1);
+    expect(hypot2(harness.crowd().poses.x[near]! - x, harness.crowd().poses.z[near]! - z), "metres from there a step on").toBeLessThan(0.3);
+  });
+
+  it("when a shove of the host's room is in the log as he leaves, then his police do not come for him over it, and they hear of one he gives after", () => {
+    const shove = [EVENT_KIND.push, 0, HOST_DAY_SECONDS - 10, EVENT_KIND.walker, 0, HOST_DAY_SECONDS - 10];
+    const shoved = vi.spyOn(CrimeScene.prototype, "playerShoved").mockImplementation(() => {});
+    try {
+      const harness = following(POPULATION_TIER.desktop, shove);
+      leave(harness);
+      for (let frame = 0; frame < 5; frame++) harness.frame();
+      expect(shoved, "shoves answered from before he left").toHaveBeenCalledTimes(0);
+      const { crowdSeconds } = harness.crowd();
+      harness.crowd()["log"].logHostEvent(EVENT_KIND.push, 0, crowdSeconds);
+      harness.crowd()["log"].logHostEvent(EVENT_KIND.walker, 0, crowdSeconds);
+      harness.frame();
+      expect(shoved, "shoves answered once he gave one").toHaveBeenCalledTimes(1);
+    } finally {
+      shoved.mockRestore();
+    }
+  });
+
+  it("when a phone leaves a desktop host's room, then the crowd is made again at the phone's population in the host's seed, brought to the same second with the host's events in its log, and stays that one", () => {
+    const events = [EVENT_KIND.danger, 0, HOST_DAY_SECONDS / 2];
+    const harness = following(POPULATION_TIER.phone, events);
+    const followed = harness.crowd();
+    const seconds = followed.crowdSeconds;
     expect(followed.poses.count, "control: it followed the host's tier").toBeGreaterThanOrEqual(POPULATION[POPULATION_TIER.desktop]);
-    expect(harness.director.link()?.seed, "its own tier above the seed").toBe(POPULATION_TIER.phone * CROWD_TIER_SCALE + SEED);
-    expect(harness.crowd().poses.count, "the phone's population").toBeLessThan(POPULATION[POPULATION_TIER.desktop]);
-    expect(harness.director["traffic"], "its traffic").not.toBeNull();
+    leave(harness);
+    const kept = harness.crowd();
+    expect(kept.poses.count, "the phone's population").toBeLessThan(POPULATION[POPULATION_TIER.desktop]);
+    expect(harness.director.crowdTime(), "its clock (s)").toBe(seconds);
+    expect(kept["advancedThrough"], "the tick its people have lived to").toBe(tickAt(seconds));
+    expect(Array.from(harness.director.eventLog()), "its log").toEqual(events);
+    expect(harness.director["traffic"], "traffic").not.toBeNull();
+    for (let frame = 1; frame <= 5; frame++) harness.frame();
+    expect(harness.crowd(), "the crowd five frames on").toBe(kept);
+    expect(harness.director.link()?.seed, "its key").toBe(POPULATION_TIER.phone * CROWD_TIER_SCALE + SEED);
+  });
+
+  it("when the leaver joins another room, then nothing changes until its host is heard, and then the city and the clock are that host's", () => {
+    const harness = following(POPULATION_TIER.desktop);
+    leave(harness);
+    const kept = harness.crowd();
+    harness.client = true;
+    harness.frame();
+    expect(harness.crowd(), "the crowd before the new host is heard").toBe(kept);
+    const nextKey = POPULATION_TIER.desktop * CROWD_TIER_SCALE + SEED + 1;
+    // A machine whose clock started later than the last host's.
+    harness.director.hear(nextKey, HOST_TIME / 100, 30, new Float64Array(0));
+    harness.frame();
+    expect(harness.crowd(), "the crowd once he is heard").not.toBe(kept);
+    expect(harness.director.link()?.seed, "his key").toBe(nextKey);
+    expect(harness.director.crowdTime(), "his clock (s)").toBeCloseTo(30 - INTERP_DELAY, 9);
+    expect(harness.director["traffic"], "no traffic of the guest's own").toBeNull();
+  });
+
+  it("when the player leaves before he heard the host's city, then his own is made plainly: his seed, his tier, the clock at its start", () => {
+    const harness = hostWithMap();
+    harness.seed = OWN_SEED;
+    harness.client = true;
+    harness.frame();
+    leave(harness);
+    expect(harness.director.link()?.seed, "his own key").toBe(POPULATION_TIER.phone * CROWD_TIER_SCALE + OWN_SEED);
+    expect(harness.director.crowdTime(), "its clock (s)").toBe(0);
+  });
+
+  it("when a player with a city of his own leaves a room whose host he never heard, then his old crowd is dropped for a fresh one: its cars were the host's meanwhile", () => {
+    const harness = hostWithMap();
+    harness.frame();
+    const own = harness.crowd();
+    harness.client = true;
+    harness.frame();
+    harness.director.leaveRoom();
+    leave(harness);
+    expect(harness.crowd(), "the crowd").not.toBe(own);
+    expect(harness.director.link()?.seed, "his own key").toBe(POPULATION_TIER.phone * CROWD_TIER_SCALE + SEED);
+  });
+
+  it("when a host closes his room after his device's tier has changed, then his city stays: the same crowd and key, its clock running on", () => {
+    const harness = hostWithMap();
+    harness.room = true;
+    harness.frame();
+    harness.frame();
+    const crowd = harness.crowd();
+    const seconds = crowd.crowdSeconds;
+    harness.tier = POPULATION_TIER.desktop;
+    harness.room = false;
+    harness.frame();
+    expect(harness.crowd(), "the crowd").toBe(crowd);
+    expect(harness.director.link()?.seed, "its key").toBe(POPULATION_TIER.phone * CROWD_TIER_SCALE + SEED);
+    expect(harness.director.crowdTime(), "its clock (s)").toBeCloseTo(seconds + FRAME, 9);
   });
 
   it("when the host's log tells of a knock and a car is by, then the client throws the civilian and the sim's own step does nothing", () => {
@@ -1010,8 +1136,8 @@ describe("given a client hearing the host's ambulance through its event log", ()
   const STATE_STEP = 4;
 
   /** A client whose host ran a civilian down: the knock and the call are in the log it hears, its car is by, and its clock is past the knock, so the civilian is thrown where he lay. */
-  function knocked() {
-    const harness = hostWithMap();
+  function knocked(traffic = false) {
+    const harness = hostWithMap(null, false, traffic);
     harness.client = true;
     const host = newCrowd(map, POPULATION[0], SEED);
     for (let seconds = 1; seconds <= HOST_DAY_SECONDS; seconds++) host.step(seconds, [], true);
@@ -1085,6 +1211,25 @@ describe("given a client hearing the host's ambulance through its event log", ()
     expect(poses.shown[0], "a medic kneels").toBe(1);
     expect((poses.x[0]! + poses.x[1]!) / 2, "x they kneel round").toBeCloseTo(lay.x, 4);
     expect((poses.z[0]! + poses.z[1]!) / 2, "z they kneel round").toBeCloseTo(lay.z, 4);
+  });
+
+  it("when the client leaves the room while the host's ambulance is loading, then an ambulance of his own sets out for where the civilian lies, and the log has it in place of the host's", () => {
+    const world = knocked(true);
+    const lay = world.harness.thrown.find((strike) => strike.guard === world.resident)!;
+    heardStage(world, CALLED_CAR, AMBULANCE.coming);
+    heardStage(world, CALLED_CAR, AMBULANCE.loading);
+    world.harness.client = false;
+    world.harness.frame();
+    const scene = { x: NaN, z: NaN };
+    expect(world.harness.director["traffic"]!.ambulanceScene(scene), "an ambulance is out").toBe(true);
+    expect(scene.x, "x it is called to").toBeCloseTo(lay.x, 4);
+    expect(scene.z, "z it is called to").toBeCloseTo(lay.z, 4);
+    expect(world.harness.director.ambulanceState(), "its state").toBe(AMBULANCE.coming);
+    world.harness.frame();
+    const log = world.harness.director.eventLog();
+    let subject = -1;
+    for (let at = 0; at + EVENT_TRIPLE <= log.length; at += EVENT_TRIPLE) if (log[at] === EVENT_KIND.ambulanceStage) subject = log[at + 1]!;
+    expect(subject, "the newest stage in the log").toBe(world.harness.director.ambulanceCar() * STATE_STEP + AMBULANCE.coming);
   });
 
   it("when the Auto camera is up while the host's ambulance is loading, then the client follows the ambulance's car", () => {

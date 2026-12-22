@@ -727,7 +727,7 @@ export abstract class EngineScenes extends EngineMinigames {
     return this.stackEye;
   }
 
-  private restartCrash(): void {
+  protected restartCrash(): void {
     this.clock.phase = "approach";
     if (this.clock.userTimeScale != null) {
       this.clock.timeScale = this.clock.userTimeScale;
