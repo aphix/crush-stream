@@ -1151,8 +1151,18 @@ describe("given kerb cars standing near the local player", () => {
     expect(carAtSpace(field, traffic, own), "her own car, not another").toBe(hers);
   });
 
-  it("when no kerb car wears her body, then no clip is drawn, no car is brought and her claim has not moved", () => {
+  it("when no kerb car wears her body and nobody else is in the room, then a car of another body is brought and her clip is drawn", () => {
     const { field, traffic, clock } = kerbWorld();
+    runSeconds(field, traffic, clock, 4);
+    const { spot } = twoSpaces(traffic);
+    for (const car of field.cars.slice(1)) car.style = { id: "coupe" };
+    expect(clipSpaceAt(traffic, 7, spot), "the clip's space").toBe(spot);
+    expect(carAtSpace(field, traffic, spot), "a car was brought").toBeGreaterThan(0);
+  });
+
+  it("when no kerb car wears her body and a guest is in the room, then no clip is drawn, no car is brought and her claim has not moved", () => {
+    const { field, traffic, clock } = kerbWorld();
+    field.guest = true;
     runSeconds(field, traffic, clock, 4);
     const { spot, own } = twoSpaces(traffic);
     const RESIDENT = 7;
@@ -1163,8 +1173,9 @@ describe("given kerb cars standing near the local player", () => {
     expect(traffic["context"].residentSpot[RESIDENT], "her claim").toBe(own);
   });
 
-  it("when the car at her space, or at her claim, wears another body than hers, then no clip is drawn there", () => {
+  it("when the car at her space, or at her claim, wears another body than hers and a guest is in the room, then no clip is drawn there", () => {
     const { field, traffic, clock } = kerbWorld();
+    field.guest = true;
     runSeconds(field, traffic, clock, 4);
     const { spot, own } = twoSpaces(traffic);
     const RESIDENT = 7;
@@ -1185,6 +1196,7 @@ describe("given kerb cars standing near the local player", () => {
     expect(field.cars[taken]!.stored, "control: it stands").toBe(false);
     const { x, z } = field.cars[taken]!.group.position;
     field.seats.add(taken);
+    field.guest = true;
     expect(clipAt(traffic, RESIDENT, spot), "a clip").toBe(false);
     expect(field.cars[taken]!.group.position.x, "his car's x").toBe(x);
     expect(field.cars[taken]!.group.position.z, "his car's z").toBe(z);
@@ -1370,8 +1382,8 @@ describe("given nobody stepping a peer's seat", () => {
 describe("given a pool the engine built as the fleet's mix, a coupe and a monster truck among its bodies", () => {
   const fleet = { movers: 12, kerb: 10, patrol: 2, ambulance: 0 };
   const patrolIds = [11, 12];
-  /** Car `id`'s everyday body: dealt in turn over the movers (from car 1) and again over the kerb cars (those after the movers). */
-  const pick = (id: number): string => EVERYDAY_BODIES[(id - (id <= fleet.movers ? 1 : 1 + fleet.movers)) % EVERYDAY_BODIES.length]!;
+  /** Car `id`'s everyday body: dealt in turn by the car's number. */
+  const pick = (id: number): string => EVERYDAY_BODIES[id % EVERYDAY_BODIES.length]!;
 
   it("when traffic starts, then every mover and kerb car wears an everyday body (the patrol cruisers apart)", () => {
     const field = quietField();
@@ -1380,6 +1392,15 @@ describe("given a pool the engine built as the fleet's mix, a coupe and a monste
       if (patrolIds.includes(id)) continue;
       expect(EVERYDAY_BODIES, `car ${id} wears ${field.cars[id]!.style.id}`).toContain(field.cars[id]!.style.id);
     }
+  });
+
+  it("when traffic starts again on the same cars with car 1 now a player's, as when a guest takes the city over, then only a car that was a patrol cruiser may be rebuilt", () => {
+    const field = quietField();
+    makeTraffic(field, fleet).dispose();
+    field.seats.add(1);
+    const traffic = makeTraffic(field, fleet);
+    expect(traffic["first"], "control: the pool begins a car later").toBe(2);
+    expect(field.rebuilt.filter((id) => !patrolIds.includes(id)), "everyday cars rebuilt").toHaveLength(0);
   });
 
   it("when traffic starts with a phone's four kerb cars, then each everyday body is among them", () => {

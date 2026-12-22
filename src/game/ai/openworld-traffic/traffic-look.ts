@@ -11,7 +11,7 @@ export function residentBody(resident: number): CarStyleId {
 /** A resident's parked car as a standing pose reads it: where it stands, which way it faces, the ground there and its body. */
 export type ResidentCarPose = { x: number; z: number; yaw: number; groundY: number; bodyStyle: CarStyleId };
 
-/** Fills `out` with resident `resident`'s car standing in space `spot` (the ground there from `groundAt`). */
+/** Fills `out` with resident `resident`'s car, in his body, standing in space `spot` (the ground there from `groundAt`). */
 export function carPoseAtSpot(spots: ParkingSpots, spot: number, resident: number, groundAt: (x: number, z: number) => number, out: ResidentCarPose): void {
   out.x = spots.x[spot]!;
   out.z = spots.z[spot]!;

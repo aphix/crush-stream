@@ -1379,7 +1379,9 @@ export class OpenWorldDirector {
     this.kerb = spots;
     // The traffic builds the same table from the same layout, so its space numbers are these.
     this.crowd!.driverDoors = makeDriverDoors(map.places, this.crowd!.state, spots, groundUnderCars, (owner, pose, door) => {
-      const spot = this.traffic !== null ? this.traffic.clipSpot(owner, pose.x, pose.z, pose.yaw, this.ray.eyeX, this.ray.eyeZ) : clientCarSpot(this.ports.cars(), spots, owner, door, pose);
+      // The machine that runs the cars reads the one that stands for her, whose body may not be hers.
+      if (this.traffic !== null) return this.traffic.clipSpot(owner, pose.x, pose.z, pose.yaw, this.ray.eyeX, this.ray.eyeZ) >= 0 && this.traffic.carPoseOf(owner, pose);
+      const spot = clientCarSpot(this.ports.cars(), spots, owner, door, pose);
       if (spot < 0) return false;
       carPoseAtSpot(spots, spot, owner, groundUnderCars, pose);
       return true;

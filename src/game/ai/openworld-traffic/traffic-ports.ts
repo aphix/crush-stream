@@ -25,6 +25,8 @@ export type TrafficPorts = {
   ensureCars(count: number, bodyOf?: (id: number) => CarStyleId | null): void;
   /** A human drives car `id` (this browser's player, or a peer). */
   seated(id: number): boolean;
+  /** Whether another player is in the room, who draws the city himself and finds a resident's car by its body. */
+  hasGuest(): boolean;
   /** Stands car `id` on (x, z) facing `yaw`, repaired and at rest, drawn and simulated, in paint `colour` (sRGB; null: the car's own). */
   place(id: number, x: number, z: number, yaw: number, colour: number | null): void;
   /** Car `id`'s light bar flashes (a car with none ignores it). */

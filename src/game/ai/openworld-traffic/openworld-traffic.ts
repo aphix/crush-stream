@@ -208,11 +208,14 @@ export class OpenWorldTraffic {
     return this.ambulance.scene;
   }
 
-  /** Where resident `resident`'s parked car stands and which way it faces (the space's middle), the ground there and his car's body, into `out`; false when his car is not at a space. */
+  /** Where resident `resident`'s parked car stands and which way it faces (the space's middle), the ground there and the body of the car that stands there for him, into `out`; false when his car is not at a space. */
   carPoseOf(resident: number, out: ResidentCarPose): boolean {
     const spot = resident >= 0 && resident < RESIDENT_CAPACITY ? this.context.residentSpot[resident]! : -1;
     if (spot < 0) return false;
-    carPoseAtSpot(this.parkingSpots, spot, resident, this.context.ports.groundAt, out);
+    const { ports } = this.context;
+    carPoseAtSpot(this.parkingSpots, spot, resident, ports.groundAt, out);
+    const car = this.carIdOf(resident);
+    if (car >= 0) out.bodyStyle = ports.cars()[car]!.style.id;
     return true;
   }
 
@@ -227,7 +230,7 @@ export class OpenWorldTraffic {
   /**
    * The kerb space resident `resident`'s car stands in for a get-in or get-out clip drawn now, -1 when the clip is not drawn. (x, z, yaw) is the space the brain puts her car in: it is hers when her car stands there, or when nothing
    * visibly moves to make it so and a kerb car can be brought to it unseen (`KerbCars.bring`). Her claim may be another space (her pick was a car's when she parked): the clip is then at her claim (`clipAtClaim`).
-   * A car that stands for her in another body than hers gets none: a guest finds her car by its body (`clientCarSpot`), and the pose is that body's seat.
+   * With a guest in the room, a car that stands for her in another body than hers gets none (`clipFits`).
    */
   clipSpot(resident: number, x: number, z: number, yaw: number, eyeX: number, eyeZ: number): number {
     const { residentSpot, taken } = this.context;
@@ -236,7 +239,7 @@ export class OpenWorldTraffic {
     const own = residentSpot[resident]!;
     // The player took her car: no car of hers stands anywhere (and `CARLESS` is no space to move a claim from).
     if (own === CARLESS) return -1;
-    if (own === spot && this.carIdOf(resident) >= 0) return this.standsInHerBody(resident) ? spot : -1;
+    if (own === spot && this.carIdOf(resident) >= 0) return this.clipFits(resident) ? spot : -1;
     if (this.movers.hasTripFor(resident)) return -1;
     if (own === spot || (own === -1 ? taken[spot] !== 1 : this.claimMovable(own, spot))) {
       if (this.kerb.bring(spot, resident, eyeX, eyeZ, CLIP_HOLD_SECONDS)) {
@@ -252,14 +255,15 @@ export class OpenWorldTraffic {
 
   /** Her claimed space `own` when her pick `spot` is not hers to take: where her car stands, or, with a car standing at her pick (so it cannot be hers), where one is brought. */
   private clipAtClaim(resident: number, own: number, spot: number, eyeX: number, eyeZ: number): number {
-    if (this.carIdOf(resident) >= 0) return this.standsInHerBody(resident) ? own : -1;
+    if (this.carIdOf(resident) >= 0) return this.clipFits(resident) ? own : -1;
     if (this.context.standing[spot] === STANDING.none) return -1;
     return this.kerb.bring(own, resident, eyeX, eyeZ, CLIP_HOLD_SECONDS) ? own : -1;
   }
 
-  /** Whether the car that stands for `resident` (`carIdOf`) wears her body: the pool may have had none. */
-  private standsInHerBody(resident: number): boolean {
-    return this.context.ports.cars()[this.carIdOf(resident)]!.style.id === residentBody(resident);
+  /** Whether a clip may be drawn beside the car that stands for `resident` (`carIdOf`), which may wear another body than hers: always for a player alone; with a guest in the room only in hers, by which he finds it (`clientCarSpot`). */
+  private clipFits(resident: number): boolean {
+    const { ports } = this.context;
+    return !ports.hasGuest() || ports.cars()[this.carIdOf(resident)]!.style.id === residentBody(resident);
   }
 
   /** The resident whose claim holds `spot`, -1 when none does. */
@@ -450,10 +454,13 @@ export class OpenWorldTraffic {
     }
   }
 
-  /** Pool car `id`'s everyday body, `EVERYDAY_BODIES` dealt in turn over the movers and over the kerb cars, so a pool of four and more has every resident's; null for a patrol cruiser or a car outside the pool. */
+  /**
+   * Pool car `id`'s everyday body, `EVERYDAY_BODIES` dealt in turn, so four cars in a row have every resident's; null for a patrol cruiser or a car outside the pool. By the id alone: a guest who takes the city over starts
+   * the traffic again past more seats, and the cars he already has keep their bodies.
+   */
   private everydayBody(id: number): CarStyleId | null {
     if (id < this.first || id >= this.first + this.total || (id >= this.patrolFrom && id < this.patrolEnd)) return null;
-    return EVERYDAY_BODIES[(id - (id < this.patrolFrom ? this.first : this.patrolEnd)) % EVERYDAY_BODIES.length]!;
+    return EVERYDAY_BODIES[id % EVERYDAY_BODIES.length]!;
   }
 
   /** `everydayBody` as the `ensureCars` pick, made once: `step` makes no closure. */

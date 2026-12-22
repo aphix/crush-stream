@@ -242,7 +242,7 @@ const HOT = {
   "src/game/ai/openworld-crime/traffic-signals.ts": ["againstSignal", "nearestJunction"],
   "src/game/ai/openworld-traffic/traffic-driver.ts": ["think", "turnLimit", "signalLimit", "boxBlocked", "leadLimit", "gatherAhead", "personNearAhead", "walkerNear", "heldByPerson"],
   "src/game/ai/openworld-traffic/mover-fleet.ts": ["step", "inputOf", "tend", "tendParked", "tendDriving", "wayClear"],
-  "src/game/ai/openworld-traffic/openworld-traffic.ts": ["step", "drive", "inputOf", "refreshSnaps", "watchSignals", "clipSpot", "clipAtClaim", "holderOf", "claimMovable", "moveClaim"],
+  "src/game/ai/openworld-traffic/openworld-traffic.ts": ["step", "drive", "inputOf", "refreshSnaps", "watchSignals", "clipSpot", "clipAtClaim", "clipFits", "carPoseOf", "holderOf", "claimMovable", "moveClaim"],
   "src/game/ai/openworld-traffic/traffic-ports.ts": ["inSpace", "spotBlocked", "spotUnseen"],
   "src/game/ai/openworld-traffic/red-light-watch.ts": ["observe", "nearestJunction"],
   "src/game/ai/openworld-traffic/ambulance.ts": ["step"],

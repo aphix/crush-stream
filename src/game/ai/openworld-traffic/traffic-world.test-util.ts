@@ -134,6 +134,8 @@ export class FakeField {
   /** The paint (sRGB; null: the car's own) each car was last stood in. */
   readonly colours: (number | null)[] = [];
   readonly seats = new Set<number>([0]);
+  /** Another player is in the room. */
+  guest = false;
   readonly ports: TrafficPorts = {
     cars: () => this.cars,
     ensureCars: (count, bodyOf) => {
@@ -149,6 +151,7 @@ export class FakeField {
       this.rebuilt.push(id);
     },
     seated: (id) => this.seats.has(id),
+    hasGuest: () => this.guest,
     place: (id, x, z, yaw, colour) => {
       this.colours[id] = colour;
       const car = this.cars[id]!;
