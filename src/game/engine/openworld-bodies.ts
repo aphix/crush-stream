@@ -555,6 +555,7 @@ export class OpenWorldBodies {
     this.followed[body] = 0;
     this.classOf[body] = OWN_CLASS;
     this.recovering[body] = 1;
+    this.wayCount[body] = 0;
     this.downFor[body] = 0;
   }
 

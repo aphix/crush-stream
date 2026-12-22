@@ -335,6 +335,28 @@ describe("given a civilian a car runs down while her body stands for her", () =>
     expect(Math.hypot(poses.x[0]! - body.x, poses.z[0]! - body.z), "behind her at the end (m)").toBeLessThan(0.5);
   });
 
+  it("when a body that was running after her follows a host's record elsewhere and is then this machine's own again, then it runs to her spot, not along the way of before", () => {
+    const { host, poses, bodies, run } = world();
+    walker(poses, 0, 2, 0);
+    run(SETTLE_STEPS);
+    const body = host.bodies.get(bodies.slotOf(0))!;
+    host.stubborn = true;
+    body.standing = false;
+    for (let step = 0; step < Math.round(3 / STEP); step++) {
+      poses.z[0] = poses.z[0]! + 1.4 * STEP;
+      run(1);
+    }
+    body.standing = true;
+    body.z = -4;
+    bodies.aim(0, { x: body.x, y: 0, z: body.z, vx: 0, vy: 0, vz: 0, heading: 0, posture: 0 }, 1, 3.5);
+    bodies.unfollow(0);
+    poses.x[0] = -6;
+    poses.z[0] = -4;
+    poses.speed[0] = 0;
+    run(1);
+    expect(body.heading, "runs west to her, not north along the old way (rad)").toBeCloseTo(-Math.PI / 2, 3);
+  });
+
   it("when a body that fell stands again 14 m behind her spot, then it is kept; 16 m behind, it is let go", () => {
     for (const [behind, kept] of [[14, true], [16, false]] as const) {
       const { host, poses, bodies, run } = world();
