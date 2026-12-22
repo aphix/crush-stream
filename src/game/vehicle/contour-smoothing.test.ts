@@ -365,7 +365,7 @@ describe(`given a sedan crushed by a ${GENTLE_KPH} km/h wall hit and drawn round
   for (const strength of [DEFAULT_CONTOUR_STRENGTH, 1]) {
     it(`when four such frames are drawn at Car contour ${strength}, then on each the body's normals are those of the whole body drawn round from its raw normals, to the bit`, () => {
       const car = gentlyCrushed(strength);
-      const normals = car.body.geometry.getAttribute("normal");
+      const normals = car.body.geometry.getAttribute("normal") as THREE.BufferAttribute;
       const drawnFrames: number[] = [];
       for (const [frame, rise] of RIDE_M.entries()) {
         const versionBefore = normals.version;
