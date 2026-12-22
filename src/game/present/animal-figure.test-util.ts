@@ -5,6 +5,7 @@ import { createCrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import type { Stoops } from "../world/openworld/openworld-stoops.ts";
 import { AnimalArt } from "./animal-art.ts";
+import { IN_SIGHT } from "./civilian-art.test-util.ts";
 import { ANIMAL_RIG, ANIMAL_SHAPES, type AnimalFigures, animalGeometry, type AnimalShape, GROUND_FLOATS, LEG_SWING, LIE_FRONT_FOLD, LIE_HIND_FOLD, PART, PAW_HEIGHT, PAW_FORWARD, ROLE, SIT_HIND_FOLD, sitPitchOf, turnAboutX, STANCE, STANCE_FLOATS, animalBody, animalLegs, animalPlant, LIFT_FLOATS, TURN_FLOATS } from "./animal-figure.ts";
 
 /** The instance's pose: walk phase (rad), gait (0 still to 1 a full walk), sit and lie weights (0-1). */
@@ -124,7 +125,7 @@ export function drawnAnimal(species: number, x: number, z: number, yaw: number, 
   poses.feetY[0] = options.feetY ?? 0;
   const art = options.art ?? new AnimalArt(1);
   art.stoops = options.stoops ?? null;
-  for (let frame = 0; frame < (options.frames ?? 60); frame++) art.update(poses, 0, 0, { seen: () => true }, 1 / FRAME_HZ);
+  for (let frame = 0; frame < (options.frames ?? 60); frame++) art.update(poses, 0, 0, IN_SIGHT, 1 / FRAME_HZ);
   return art.figuresOf(species);
 }
 

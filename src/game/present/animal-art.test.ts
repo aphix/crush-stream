@@ -10,7 +10,7 @@ import { DOOR, STOOP } from "../world/openworld/openworld-facade-solids.ts";
 import { Stoops } from "../world/openworld/openworld-stoops.ts";
 import { Ground, setGround } from "../world/ground.ts";
 import { FEET_Y } from "./civilian-art-constants.ts";
-import { FRAME_SECONDS, IN_SIGHT } from "./civilian-art.test-util.ts";
+import { FRAME_SECONDS, IN_SIGHT, sightWhere } from "./civilian-art.test-util.ts";
 
 /** A person, a cat and a dog on the street, each at its own spot and facing. */
 const SPOTS = [
@@ -48,6 +48,20 @@ function streetPoses(): CrowdPoses {
 function frames(art: AnimalArt, poses: CrowdPoses, count: number): void {
   for (let frame = 0; frame < count; frame++) art.update(poses, 0, 0, IN_SIGHT, FRAME_SECONDS);
 }
+
+describe("given two cats, one behind a wall", () => {
+  it("when they are drawn, then only the one in view is: each is looked for where it stands", () => {
+    const poses = createCrowdPoses(2);
+    for (const [cat, x] of [5, 12].entries()) {
+      poses.shown[cat] = 1;
+      poses.look[cat] = lookWord(SPECIES.cat, CAT_COAT.orange);
+      poses.x[cat] = x;
+    }
+    const art = new AnimalArt(2);
+    art.update(poses, 0, 0, sightWhere((x) => x > 10), FRAME_SECONDS);
+    expect(art.figuresOf(SPECIES.cat).mesh.count, "cats drawn").toBe(1);
+  });
+});
 
 /** The first instance's pose of species `species` as the shader reads it. */
 function poseOf(art: AnimalArt, species: number): AnimalPose {

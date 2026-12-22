@@ -48,17 +48,20 @@ const peopleZ = Float64Array.from({ length: PEOPLE }, () => random() * 2 * SPREA
 const cars: LodCar[] = Array.from({ length: CARS }, () => ({ group: { position: { x: (random() - 0.5) * 2 * SPREAD_M, z: random() * 2 * SPREAD_M }, visible: true } }));
 let frames = 0;
 let seenPeople = 0;
-const peopleSeen = new Uint8Array(PEOPLE);
 const firstInterior = sight.claim(INTERIORS);
 
 /** One frame: the field reads the camera, every person is observed and every car judged. */
 function frame(): void {
   sight.update(eyes, frames++ / FRAME_HZ, players);
   seenPeople = 0;
-  sight.seenMany(peopleX, peopleZ, PEOPLE, PERSON_M, peopleSeen);
-  for (let person = 0; person < PEOPLE; person++) if (sight.recordSighting(firstPerson + person, peopleSeen[person] === 1)) seenPeople++;
-  lod.frame(cars, null, false);
   const probe = sight.probe;
+  probe.radius = PERSON_M;
+  for (let person = 0; person < PEOPLE; person++) {
+    probe.x = peopleX[person]!;
+    probe.z = peopleZ[person]!;
+    if (sight.observeAtProbe(firstPerson + person)) seenPeople++;
+  }
+  lod.frame(cars, null, false);
   for (let interior = 0; interior < INTERIORS; interior++) {
     const box = buildings[interior]!;
     probe.x = box.x;

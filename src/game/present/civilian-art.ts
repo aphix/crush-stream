@@ -14,7 +14,7 @@ import type { DriverLook } from "./driver-look.ts";
 import { HIDE_GRACE, type SightField } from "./openworld-sight.ts";
 
 /** What the crowd's drawing asks of the sight field: whether a person is in view. */
-export type CrowdSight = Pick<SightField, "seen">;
+export type CrowdSight = Pick<SightField, "probe" | "seenAtProbe">;
 import { DummyMesh } from "./ragdoll-mesh.ts";
 import { dummyGeometry, streetGeometry } from "./dummy-skin.ts";
 
@@ -143,6 +143,8 @@ export class CivilianArt {
 
   /** Every shown person within `FAR_DRAW` is asked of the sight field (an animal is the animals' art's); one unseen for `HIDE_GRACE` seconds is not drawn, and one out of range must be seen again to come back. */
   private refreshSight(poses: CrowdPoses, count: number, sight: CrowdSight, wallDt: number, held: Uint8Array | null): void {
+    const probe = sight.probe;
+    probe.radius = SIGHT_RADIUS;
     for (let civilian = 0; civilian < count; civilian++) {
       const dx = poses.x[civilian]! - this.eyeX;
       const dz = poses.z[civilian]! - this.eyeZ;
@@ -150,7 +152,9 @@ export class CivilianArt {
         this.unseenSeconds[civilian] = HIDE_GRACE;
         continue;
       }
-      const unseen = sight.seen(poses.x[civilian]!, poses.z[civilian]!, SIGHT_RADIUS) ? 0 : Math.min(HIDE_GRACE, this.unseenSeconds[civilian]! + wallDt);
+      probe.x = poses.x[civilian]!;
+      probe.z = poses.z[civilian]!;
+      const unseen = sight.seenAtProbe() ? 0 : Math.min(HIDE_GRACE, this.unseenSeconds[civilian]! + wallDt);
       this.unseenSeconds[civilian] = unseen;
       if (unseen < HIDE_GRACE) this.visibleStamp[civilian] = this.stamp;
     }

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { POLICE_HASH } from "../ai/civilians/civilian-crowd-constants.ts";
-import { CivilianArt, type CrowdSight } from "./civilian-art.ts";
+import { CivilianArt } from "./civilian-art.ts";
 import { FAR_DRAW, NEAR_DRAW, NEAR_SLOTS } from "./civilian-art-constants.ts";
-import { drawCalls, emptyPoses, FRAME_SECONDS, IN_SIGHT, posesAlongStreet, posesScattered } from "./civilian-art.test-util.ts";
+import { drawCalls, emptyPoses, FRAME_SECONDS, IN_SIGHT, posesAlongStreet, posesScattered, sightWhere } from "./civilian-art.test-util.ts";
 import { ROLE } from "./dummy-rig.ts";
 import { dummyGeometry } from "./dummy-skin.ts";
 import { HIDE_GRACE } from "./openworld-sight.ts";
@@ -17,12 +17,10 @@ describe("given a street of civilians and a sight field that can stop seeing the
   const poses = posesAlongStreet(distances);
   let visible = true;
   let asked = 0;
-  const sight: CrowdSight = {
-    seen: () => {
-      asked++;
-      return visible;
-    },
-  };
+  const sight = sightWhere(() => {
+    asked++;
+    return visible;
+  });
   const art = new CivilianArt(2, distances.length);
   /** Two frames of this length keep the unseen inside the grace, a third takes it out. */
   const STEP = HIDE_GRACE * 0.45;
@@ -54,11 +52,20 @@ describe("given a street of civilians and a sight field that can stop seeing the
   });
 });
 
+describe("given a civilian 5 m off behind a wall and one 20 m off in the open", () => {
+  it("when they are drawn, then the one in the open is and the one behind the wall is not: each is looked for where she stands", () => {
+    const art = new CivilianArt(2, 2);
+    art.update(posesAlongStreet([5, 20]), 0, 0, sightWhere((x) => x > 10), FRAME_SECONDS);
+    expect(art.slotOfCivilian(0), "behind the wall: no dummy").toBe(-1);
+    expect(art.slotOfCivilian(1), "in the open: a dummy").toBeGreaterThanOrEqual(0);
+  });
+});
+
 describe("given a crowd no one has seen yet", () => {
   it("when it is drawn, then nothing is, until a first sight of it", () => {
     const art = new CivilianArt(2, 2);
     const poses = posesAlongStreet([5, 80]);
-    art.update(poses, 0, 0, { seen: () => false }, FRAME_SECONDS);
+    art.update(poses, 0, 0, sightWhere(() => false), FRAME_SECONDS);
     expect([art.nearDrawn, art.farDrawn], "dummies and figures unseen").toEqual([0, 0]);
     art.update(poses, 0, 0, IN_SIGHT, FRAME_SECONDS);
     expect([art.nearDrawn, art.farDrawn], "dummies and figures seen").toEqual([1, 1]);
@@ -67,7 +74,7 @@ describe("given a crowd no one has seen yet", () => {
   it("when nobody near it is drawn, then no dummy mesh is left for the sun's shadow pass or the view to draw empty, and once one is seen its mesh is drawn", () => {
     const art = new CivilianArt(2, 2);
     const poses = posesAlongStreet([5, 80]);
-    art.update(poses, 0, 0, { seen: () => false }, FRAME_SECONDS);
+    art.update(poses, 0, 0, sightWhere(() => false), FRAME_SECONDS);
     expect(art.dummies.map((mesh) => mesh.visible).join(","), "dummy meshes drawn, unseen").toBe("false");
     art.update(poses, 0, 0, IN_SIGHT, FRAME_SECONDS);
     expect(art.dummies.map((mesh) => mesh.visible).join(","), "dummy meshes drawn, seen").toBe("true");

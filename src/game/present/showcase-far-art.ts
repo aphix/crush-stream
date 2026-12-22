@@ -49,7 +49,8 @@ const SETTLE_SECONDS = 10;
  */
 const FITTED_VARIANTS = [400, 164800, 401, 164801, 402, 164802, 403, 164803] as const;
 
-const EVERYTHING_SEEN = { seen: () => true };
+/** A sight field no eye has been read into: everything is seen. */
+const EVERYTHING_SEEN = new SightField([], 0);
 const NO_FACADES = new Float32Array(0);
 
 /** A gun's own frame (barrel down -y, top +z) turned so the barrel points along +x and the top is up: its side to an eye looking down +z. */
