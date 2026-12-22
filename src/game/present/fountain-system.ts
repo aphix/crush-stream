@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { GRAVITY } from "../kernel/constants.ts";
-import { makeDotTexture, uploadRange } from "./engine-fx.ts";
+import { uploadRange } from "../vehicle/buffer-store.ts";
 import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
+import { makeDotTexture } from "./engine-fx.ts";
 
 /** The WebGPU half of the sparks' flight (`present/fountain-nodes.ts`). */
 export const FOUNTAIN_NODE_PATCH = new NodePatch("spark-flight");

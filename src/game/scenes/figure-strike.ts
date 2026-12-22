@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { hypot2, hypot3 } from "../kernel/physics-core.js";
 import { clamp } from "../kernel/scalar.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
+import type { LooseBody } from "../vehicle/car-core.ts";
 import { LOOSE_BODIES } from "../vehicle/part-state.ts";
 
 /** A standing figure's mass (kg): the dummy's (`TOTAL_MASS`), which this layer cannot import; a test pins them equal. */
@@ -11,6 +12,10 @@ const KNOCK_DV = 1;
 /** A figure's body for a striker to meet: a post of this radius (m: his arms' reach) and this height (m) over the ground. */
 const BODY_RADIUS = 0.3;
 const BODY_HEIGHT = 1.8;
+/** A car's plan box reaches no further than this (m) from its origin (a truck's far corner is under 5): only a car nearer than it is tested against a figure. */
+const CAR_REACH = 6.5;
+/** `CAR_REACH` squared, compared with a squared plan distance: no root per car per figure per step. */
+export const CAR_REACH_SQUARED = CAR_REACH * CAR_REACH;
 /**
  * How his launch takes the car's motion (`fell`): its horizontal velocity, a lift of `LIFT_PER_MPS` per m/s of its speed up to
  * `LIFT_MAX` (m/s), a kick away from the car's centre line of `KICK_PER_MPS` per m/s up to `KICK_MAX` (the car goes on at speed
@@ -105,19 +110,60 @@ export function runsDown(car: DeformableCar, x: number, z: number, groundY: numb
   return knocksDown(car.deform.totalMass, _v.x * nx + _v.z * nz);
 }
 
-/**
- * Does a loose body of `car` (a torn part, a popped wheel) knock down a figure standing with his feet at (x, groundY, z)? Its box (a
- * wheel's disk's) grown by his body's radius holds his axis at its middle's height, and it knocks him down (`knocksDown`) at its mass,
- * with its velocity along the line from the box to him. An asleep one strikes nobody.
- */
-export function looseRunsDown(car: DeformableCar, x: number, z: number, groundY: number): boolean {
+/** `body`'s middle in the world, into `out`. */
+function looseMiddle(body: LooseBody, out: THREE.Vector3): void {
+  out.copy(body.shape.centre).applyQuaternion(body.object.quaternion).add(body.object.position);
+}
+
+/** How near (m, in plan) `body`'s middle must be to a figure's axis to touch him, whatever its turn. */
+function looseReach(body: LooseBody): number {
+  const { half } = body.shape;
+  return hypot3(half.x, half.y, half.z) + BODY_RADIUS;
+}
+
+/** A flying body's note (`noteFlying`): its middle (x, z) and its reach to a figure, m. */
+const FLYING_X = 0;
+const FLYING_Z = 1;
+const FLYING_REACH = 2;
+const FLYING_FLOATS = 3;
+/** The numbers the notes of one car's flying bodies take at most. */
+export const FLYING_NOTES = LOOSE_BODIES * FLYING_FLOATS;
+
+/** Notes `car`'s awake loose bodies into `out` (`FLYING_NOTES` numbers) for `flyingNear` to ask of many figures; how many there are. */
+export function noteFlying(car: DeformableCar, out: Float64Array): number {
+  let count = 0;
   for (let b = 0; b < LOOSE_BODIES; b++) {
     const body = car.looseBody(b);
     if (body === null || body.shape.asleep) continue;
-    const { half, centre } = body.shape;
+    looseMiddle(body, _at);
+    const o = count * FLYING_FLOATS;
+    out[o + FLYING_X] = _at.x;
+    out[o + FLYING_Z] = _at.z;
+    out[o + FLYING_REACH] = looseReach(body);
+    count++;
+  }
+  return count;
+}
+
+/** Whether one of the `count` bodies in `notes` (`noteFlying`) is near enough in plan to touch a figure at (x, z): asked before his ground is read. */
+export function flyingNear(notes: Float64Array, count: number, x: number, z: number): boolean {
+  for (let o = 0; o < count * FLYING_FLOATS; o += FLYING_FLOATS) if (hypot2(notes[o + FLYING_X]! - x, notes[o + FLYING_Z]! - z) <= notes[o + FLYING_REACH]!) return true;
+  return false;
+}
+
+/**
+ * Does a loose body of `car` (a torn part, a popped wheel) knock down a figure standing with his feet at (x, groundY, z)? Its box (a
+ * wheel's disk's) grown by his body's radius holds his axis at its middle's height, and it knocks him down (`knocksDown`) at its mass,
+ * with its velocity along the line from the box to him. An asleep one strikes nobody. Asked of the loose bodies from slot `first` on.
+ */
+function looseRunsDown(car: DeformableCar, x: number, z: number, groundY: number, first: number): boolean {
+  for (let b = first; b < LOOSE_BODIES; b++) {
+    const body = car.looseBody(b);
+    if (body === null || body.shape.asleep) continue;
+    const { half } = body.shape;
     const q = body.object.quaternion;
-    _at.copy(centre).applyQuaternion(q).add(body.object.position);
-    if (hypot2(_at.x - x, _at.z - z) > hypot3(half.x, half.y, half.z) + BODY_RADIUS) continue;
+    looseMiddle(body, _at);
+    if (hypot2(_at.x - x, _at.z - z) > looseReach(body)) continue;
     _d.set(x, clamp(_at.y, groundY, groundY + BODY_HEIGHT), z).sub(_at).applyQuaternion(_inv.copy(q).invert());
     if (Math.abs(_d.x) > half.x + BODY_RADIUS || Math.abs(_d.y) > half.y + BODY_RADIUS || Math.abs(_d.z) > half.z + BODY_RADIUS) continue;
     _n.set(_d.x - clamp(_d.x, -half.x, half.x), _d.y - clamp(_d.y, -half.y, half.y), _d.z - clamp(_d.z, -half.z, half.z));
@@ -128,6 +174,26 @@ export function looseRunsDown(car: DeformableCar, x: number, z: number, groundY:
     if (length > 0 && knocksDown(car.looseKg(b), body.velocity.dot(_n) / length)) return true;
   }
   return false;
+}
+
+/** What of a car knocks a standing figure down (`runDownBy`). */
+export const RUN_DOWN = { no: 0, byCar: 1, byPart: 2 } as const;
+
+/**
+ * What of `car` knocks down a figure standing with his feet at (x, groundY, z): the car (`runsDown`), else a loose body of it from slot
+ * `firstLoose` on (`PART_SLOTS`: its wheels only; `LOOSE_BODIES`: none), else nothing. Every figure that only stands is judged by this.
+ */
+export function runDownBy(car: DeformableCar, x: number, z: number, groundY: number, firstLoose = 0): number {
+  const dx = car.group.position.x - x;
+  const dz = car.group.position.z - z;
+  if (dx * dx + dz * dz <= CAR_REACH_SQUARED && runsDown(car, x, z, groundY)) return RUN_DOWN.byCar;
+  return looseRunsDown(car, x, z, groundY, firstLoose) ? RUN_DOWN.byPart : RUN_DOWN.no;
+}
+
+/** `out` as the launch of the figure `by` knocked down (`runDownBy`'s answer): the car's (`fell`), or none of his own for its loose part to strike (`stood`). */
+export function thrownBy(by: number, car: DeformableCar, carIndex: number, guard: number, x: number, groundY: number, z: number, faceX: number, faceZ: number, out: FigureStrike): FigureStrike {
+  if (by === RUN_DOWN.byPart) return stood(carIndex, guard, x, groundY, z, faceX, faceZ, out);
+  return fell(car, carIndex, guard, x, groundY, z, faceX, faceZ, out);
 }
 
 /**

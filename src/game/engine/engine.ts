@@ -207,8 +207,12 @@ export class CrashEngine extends EngineGarage {
     },
     resetLobbyCar: (i) => this.resetPeer(i),
     resetLobbyScene: () => (this.showOpenWorld ? this.resetRoomCars() : this.randomizeAndReset()),
-    exitRace: () => {
+    exitRace: (roomLeft = false) => {
       if (!this.race.active) return;
+      if (roomLeft && this.showOpenWorld) {
+        this.keepCity();
+        return;
+      }
       this.setRace(false);
       this.randomizeAndReset();
       this.emitHud();
@@ -1335,6 +1339,56 @@ export class CrashEngine extends EngineGarage {
     for (const actor of this.netSeats.keys()) if (this.desk.table.seatOf(actor) === SEAT_DRIVER) this.resetPeer(actor);
   }
 
+  /** This player leaves his open-world room and stays in the city: the open world is a solo scene again, the other players' cars gone with them. */
+  private keepCity(): void {
+    this.sceneId = "openworld";
+    if (this.net.client) this.keepOwnCar();
+    else this.sendPeersAway();
+    this.emitHud();
+  }
+
+  /** A guest leaves: the car he drives, sits in or last drove becomes car 0, the solo player's own, simulated from here on, and the host's others are out of play until the city's own traffic takes their slots. */
+  private keepOwnCar(): void {
+    const { cars } = this;
+    const kept = this.onFoot.keptCar;
+    const mine = kept < this.carCount && cars[kept] !== undefined ? kept : 0;
+    this.openWorld.leaveRoom();
+    this.loads.leaveRoom();
+    this.tether.cut();
+    // Both before the swap: a car is dressed by the slot it is in.
+    this.dropLooks();
+    this.race.takeOver(mine);
+    const own = cars[mine]!;
+    const first = cars[0]!;
+    cars[mine] = first;
+    cars[0] = own;
+    first.group.userData.carIndex = mine;
+    own.group.userData.carIndex = 0;
+    this.race.adoptCar(0);
+    this.adoptedCar = null;
+    this.onFoot.leaveRoom();
+    const { phase } = this.onFoot.flow;
+    this.desk.leaveRoom(phase === "inCar" || phase === "entering");
+    this.ensureCars(1);
+    this.ejection.reset();
+    this.restartCrash();
+  }
+
+  /** A host closes his room: each other player's seat is free and his cars, his own and the one he last drove, are put away; one the host sits in or left stays, and as its passenger he takes the wheel. */
+  private sendPeersAway(): void {
+    const { desk } = this;
+    for (let actor = 1; actor < MAX_CARS; actor++) {
+      const last = desk.lastDrivenBy(actor);
+      if (last < 0) continue;
+      desk.table.leave(actor);
+      for (const id of [actor, last]) {
+        const car = this.live()[id];
+        if (car && id !== desk.myCar() && id !== this.drivenCar() && id !== this.onFoot.flow.car) this.storeTrafficCar(car, id);
+      }
+    }
+    if (desk.mySeat() > SEAT_DRIVER) desk.getIn(this.ownCar(), desk.myCar());
+  }
+
   /** A civilian's swing fells this player's walker, pushed along (dirX, dirZ). */
   private strikeOwnWalker(dirX: number, dirZ: number): void {
     if (!this.ragdolls.walkerTorso(_p)) return;
@@ -1536,12 +1590,13 @@ export class CrashEngine extends EngineGarage {
     // A pause stops the director's frame below, so the wheel is dropped here.
     if (!this.onFootOffered()) this.onFoot.arms.shutWheel();
     const stepping = this.playing && !held && !this.ragdolls.waiting;
+    let simDt = 0;
+    let reelDt: number | null = null;
     if (stepping) {
       this.elapsedWall += wallDt;
-      const reelDt = this.highlights.frame(now / 1000);
+      reelDt = this.highlights.frame(now / 1000);
       this.reelFrame(reelDt !== null);
       const cars = this.live();
-      let simDt: number;
       if (reelDt !== null) simDt = reelDt;
       else {
         // A netplay client mirrors the host's phase and slow-mo (`net.frame`) instead of running its own.
@@ -1645,16 +1700,8 @@ export class CrashEngine extends EngineGarage {
       if (this.trace.due(wallDt, this.captureTrace)) this.trace.sample(this.traceSetup(), cars, this.traceClock());
       this.stepDerby(simDt);
       this.seat.step(simDt);
-      // The wheel pass reads the cars the audio hears: the reel's own while it plays (its wheel slots follow the clip's order), and nothing while it stands still.
-      const wheelCars = reelDt === null ? cars : this.highlights.cars();
-      if (reelDt !== null && reelDt <= MIN_SIM_DT) this.cine.marks.forget();
-      // The cars' positions moved over the slices the pacer stepped, not the frame's `simDt`: a reel and a client's mirror move over `simDt`.
-      const wheelDt = reelDt === null && !this.net.client ? this.pace.stepped : simDt;
-      this.cine.update(wallDt, simDt, cars, this.followedCar(), this.seat.mode === "drive", this.fxDensity, this.net.client, this.boostZoom ? this.watchedCar() : null, wheelCars, this.audioOn, wheelDt);
+      this.cine.update(wallDt, simDt, cars, this.followedCar(), this.seat.mode === "drive", this.net.client, this.boostZoom ? this.watchedCar() : null);
       lapPart(PART.fx);
-      // Live play only: a reel's cars keep the spatter they had (replays don't record it).
-      if (reelDt === null) this.paintScratches.spatter(cars, this.cine.marks.wheels, simDt);
-      lapPart(PART.paint);
       if (this.derbyMode) {
         const boosts = this.derby.consumeBoosts();
         for (let k = 0; k < boosts.length; k++) this.takedownBoost(boosts[k]!);
@@ -1665,6 +1712,7 @@ export class CrashEngine extends EngineGarage {
     this.net.frame(wallDt);
     // The reel's replay presents its own steps through the same blend (`ClipSim.present`, before the skins above): the world's pace has no step to show.
     if (!this.highlights.playing) this.blend.present(this.live(), this.pace.alpha);
+    if (stepping) this.wheelFrame(wallDt, simDt, reelDt);
     if (this.race.active) {
       lapPart(PART.rest);
       this.race.frame(this.playing && !held ? wallDt : 0, this.highlights.people);
@@ -1748,6 +1796,23 @@ export class CrashEngine extends EngineGarage {
       lapPart(PART.hud);
     }
     this.workMs = performance.now() - t0;
+  }
+
+  /**
+   * The wheel pass, after `blend.present`: a mark laid at the sim's own wheel stands up to a step ahead of the drawn tyre. It reads the cars the audio hears (a reel's in the
+   * clip's order while it plays, nothing while it stands still), and what a reel's and a guest's cars moved over is the frame's `simDt`.
+   */
+  private wheelFrame(wallDt: number, simDt: number, reelDt: number | null): void {
+    lapPart(PART.rest);
+    const replaying = this.highlights.playing;
+    const cars = replaying ? this.highlights.cars() : this.live();
+    if (reelDt !== null && reelDt <= MIN_SIM_DT) this.cine.marks.forget();
+    const paced = reelDt === null && !this.net.client;
+    this.cine.wheelFrame(wallDt, simDt, cars, paced ? this.pace.drawn : simDt, this.net.client && !replaying, !paced || this.pace.steps > 0, this.fxDensity, this.audioOn);
+    lapPart(PART.fx);
+    // A reel's cars keep the spatter they had: replays don't record it.
+    if (!replaying) this.paintScratches.spatter(cars, this.cine.marks.wheels, simDt);
+    lapPart(PART.paint);
   }
 
   /**

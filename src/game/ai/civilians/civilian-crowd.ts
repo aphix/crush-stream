@@ -1,8 +1,7 @@
 import { detAtan2, detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
-import { blankStrike, fell, felled, looseRunsDown, runsDown, stood, type FigureStrike } from "../../scenes/figure-strike.ts";
+import { blankStrike, CAR_REACH_SQUARED, felled, FLYING_NOTES, flyingNear, noteFlying, RUN_DOWN, runDownBy, thrownBy, type FigureStrike } from "../../scenes/figure-strike.ts";
 import { LOOSE_BODIES } from "../../vehicle/part-state.ts";
 import type { DeformableCar } from "../../vehicle/car.ts";
-import { CAR_REACH } from "../../scenes/lawn-guard.ts";
 import type { OpenWorldMap } from "../../world/openworld/walk-graph.ts";
 import { tickAt } from "./civilian-clock.ts";
 import { ACTIVITY, ACTIVITY_SECONDS } from "./civilian-activity.ts";
@@ -46,17 +45,7 @@ import type { Stoops } from "../../world/openworld/openworld-stoops.ts";
 /** Changes the crowd's poses after its own placing: the poses, the crowd time, whether this crowd is the host's. */
 type CrowdOverlay = (poses: CrowdPoses, crowdSeconds: number, authority: boolean) => void;
 
-/** `CAR_REACH` squared: a civilian within it of a car is tested for a hit (compared squared, no root per car per civilian per frame). */
-const CAR_REACH_SQUARED = CAR_REACH * CAR_REACH;
 const NO_STRIKES: readonly FigureStrike[] = [];
-
-function hasLooseBody(car: DeformableCar): boolean {
-  for (let slot = 0; slot < LOOSE_BODIES; slot++) {
-    const body = car.looseBody(slot);
-    if (body !== null && !body.shape.asleep) return true;
-  }
-  return false;
-}
 
 /**
  * The drawn crowd on the main thread: the brain's civilians (`CivilianRemote`) placed on their legs at the sim's crowd time, the cars' hits on them and the buildings' wrecks as host events, and the host's events heard on a client.
@@ -105,6 +94,8 @@ export class CivilianCrowd {
   /** The crowd second of the step before this one: where the blows `findPunches` looks for begin. */
   private blowsFrom = 0;
   private readonly blow = new CivilianBlow();
+  /** The flying bodies of the car `findHits` is at. */
+  private readonly flying = new Float64Array(FLYING_NOTES);
 
   constructor(map: OpenWorldMap, seed: number, playableResidents: number, remote: CivilianRemote, signals = false) {
     remote.init(seed, map, playableResidents, signals);
@@ -448,7 +439,7 @@ export class CivilianCrowd {
       const carX = car.group.position.x;
       const carZ = car.group.position.z;
       const carSpeed = hypot2(car.velocity.x, car.velocity.z);
-      const loose = hasLooseBody(car);
+      const flying = noteFlying(car, this.flying);
       const coming = carSpeed >= DANGER_MIN_SPEED;
       for (let resident = 0; resident < state.capacity; resident++) {
         if (shown[resident] === 0) continue;
@@ -459,10 +450,11 @@ export class CivilianCrowd {
         const apartX = carX - spotX;
         const apartZ = carZ - spotZ;
         const near = apartX * apartX + apartZ * apartZ <= CAR_REACH_SQUARED;
-        if (!near && !loose) continue;
+        const partNear = flying > 0 && flyingNear(this.flying, flying, spotX, spotZ);
+        if (!near && !partNear) continue;
         const spotY = groundUnder(this.poses, resident, spotX, spotZ);
-        if (near && runsDown(car, spotX, spotZ, spotY)) this.knockDown(resident, seconds, fell(car, carIndex, resident, spotX, spotY, spotZ, detSin(yaw[resident]!), detCos(yaw[resident]!), blankStrike()));
-        else if (loose && looseRunsDown(car, spotX, spotZ, spotY)) this.knockDown(resident, seconds, stood(carIndex, resident, spotX, spotY, spotZ, detSin(yaw[resident]!), detCos(yaw[resident]!), blankStrike()));
+        const by = runDownBy(car, spotX, spotZ, spotY, partNear ? 0 : LOOSE_BODIES);
+        if (by !== RUN_DOWN.no) this.knockDown(resident, seconds, thrownBy(by, car, carIndex, resident, spotX, spotY, spotZ, detSin(yaw[resident]!), detCos(yaw[resident]!), blankStrike()));
         else if (!animal && near && carSpeed >= CAR_NUDGE_SPEED && carGap(car, spotX, spotZ) < CAR_NUDGE_GAP) this.raiseBearingPush(resident, carX, carZ, seconds, EVENT_KIND.car);
       }
     }

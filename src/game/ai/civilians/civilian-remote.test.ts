@@ -2,13 +2,13 @@ import { afterEach, describe, expect, it } from "vitest";
 import { PageWorker } from "../../engine/page-worker.test-util.ts";
 import { firstMismatch } from "../../kernel/compare-arrays.test-util.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
-import { EVENT_KIND } from "./civilian-constants.ts";
+import { DECISION_HZ, EVENT_KIND, NEVER_TICK, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { buildFixtureMap, placeNamed } from "./civilian-graph.test-util.ts";
 import { CivilianRemote } from "./civilian-remote.ts";
-import { answerDigest, stateDigest } from "./civilian-run.test-util.ts";
+import { answerDigest, stateDigest, tickOfHour } from "./civilian-run.test-util.ts";
 import { queueEvents } from "./civilian-events.ts";
 import { computeTick } from "./civilian-tick.ts";
-import { answerBuffers, type FromCivilianWorker, type TickAnswer, type ToCivilianWorker } from "./civilian-wire.ts";
+import { answerBuffers, applyAnswer, type FromCivilianWorker, type TickAnswer, type ToCivilianWorker } from "./civilian-wire.ts";
 import { createCityState } from "./society.ts";
 
 const map = buildFixtureMap();
@@ -159,6 +159,30 @@ function workersAnswers(last: number): TickAnswer[] {
   }
   return answers;
 }
+
+describe("given the same city on two machines, one stepping each game day's first tick and one taking that step's answer", () => {
+  it("when everyone is knocked down an hour before each of thirty days, then both keep the same people off the street for the same ticks, and someone born or moved into a dead one's place is on it at once", () => {
+    const stepped = createCityState(SEED, map, RESIDENTS);
+    const answered = createCityState(SEED, map, RESIDENTS);
+    let cameIn = 0;
+    for (let day = 1; day <= 30; day++) {
+      const tick = tickOfHour(stepped, day, 0);
+      const struck = (tick - TICKS_PER_GAME_HOUR) / DECISION_HZ;
+      const knocks = Array.from({ length: stepped.capacity }, (_, resident) => [EVENT_KIND.knock, resident, struck]).flat();
+      for (const state of [stepped, answered]) {
+        state.nextTick = tick;
+        queueEvents(state, tick, knocks);
+      }
+      const before = stepped.ints.slice();
+      applyAnswer(answered, computeTick(stepped, tick));
+      for (let resident = 0; resident < stepped.capacity; resident++) if (before[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.alive] === 1 && stepped.hiddenUntilTick[resident] === NEVER_TICK) cameIn++;
+      expect(firstMismatch(answered.hiddenFromTick, stepped.hiddenFromTick), `day ${day}: the tick each is off the street from`).toBeUndefined();
+      expect(firstMismatch(answered.hiddenUntilTick, stepped.hiddenUntilTick), `day ${day}: the tick each is back`).toBeUndefined();
+    }
+    expect(cameIn, "control: people who came into a place whose last one was just knocked down").toBeGreaterThan(0);
+    expect(stateDigest(answered), "control: the rows of both cities").toBe(stateDigest(stepped));
+  });
+});
 
 describe("given the main thread asks for a tick before the worker has answered it", () => {
   it("when the worker's answers come afterwards, then the tick was computed by the main thread to the same bytes, and the late answers are dropped", () => {

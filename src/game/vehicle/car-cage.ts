@@ -79,12 +79,12 @@ export const CAGE_HELD_VERTICES = Math.max(...BUILD_COUNTS.map((c) => 2 * c.stat
 export const CAGE_KEPT_VERTICES = Math.max(...BUILD_COUNTS.map((c) => c.kept));
 /** Room for a style's bed wheel tubs past its decimated hull (`CageSource.tubs`, kept whole): the most any style's cage build carries. */
 export const CAGE_TUB_VERTICES = Math.max(...CAR_STYLE_IDS.map((id) => wellHumpGeometry(CAR_STYLES[id], "cage")?.getAttribute("position").count ?? 0));
-/** A part decimated on a budget of its own (`CageSource.apart`: a bumper or a door standing on the body), its held points within it: its vertex target. */
+/** A part decimated on a budget of its own (`CageSource.apart`: a bumper, a door or a light bar standing on the body), its held points within it: its vertex target. */
 const PART_VERTICES = 12;
 /** Room for the parts decimated apart past the hull: the two bumpers and the two doors. */
 export const CAGE_PART_VERTICES = 4 * PART_VERTICES;
-/** Room for a push bar's box, a part apart of its own (`pushBarBox`, its eight corners all held): the cruiser's. */
-export const CAGE_BAR_VERTICES = 8;
+/** Room for a cruiser's two boxes, each a part apart of its own with its eight corners: its light bar's (`lightBarBox`) and its push bar's (`pushBarBox`). */
+export const CAGE_BAR_VERTICES = 16;
 /** The interior's vertex target: what shows through a gone pane (the dash, the headliner, the seats), a few boxes. */
 const INTERIOR_VERTICES = 32;
 
@@ -132,7 +132,7 @@ export interface CageSource {
   readonly panelCount: number;
   /** Per source vertex: 1 where the decimation may never collapse it (a bumper's face points, a door's slab corners: `cagePanelsOf`). */
   readonly held: Uint8Array;
-  /** Ranges of `rest`, its tail, each decimated alone to `PART_VERTICES` and appended past the hull: a part on the body (a bumper, a door) costs the hull none of its budget. */
+  /** Ranges of `rest`, its tail, each decimated alone to `PART_VERTICES` and appended past the hull: a part on the body (a bumper, a door, a light bar) costs the hull none of its budget. */
   readonly apart: readonly { readonly from: number; readonly count: number }[];
   /** Per panel, the origin its mesh is skinned about (`skinPanel`'s), x, y, z. */
   readonly panelOrigin: Float64Array;

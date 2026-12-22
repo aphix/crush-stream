@@ -73,9 +73,10 @@ describe("given a car sliding on the ground", () => {
     const bytes = untilQuiet(() => {
       const from = next;
       next += 2000;
+      // The whole run counts: V8 inlines `scrape` into it, and the profiler, which sees no frame of an inlined function, would read 0 whatever it allocates.
       return allocatedBytes(() => {
         for (let call = from; call < next; call++) run(call);
-      }, { fn: "scrape", file: "hit-sound.ts" }) / 4000;
+      }) / 4000;
     }, SCRAPE_BOUND_B);
     expect(bytes, "bytes a scrape call").toBeLessThanOrEqual(SCRAPE_BOUND_B);
   });

@@ -4,7 +4,9 @@ import "../kernel/rapier-node.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { CAR_HIT } from "../present/hit-foot.ts";
+import { SURFACE_IDS } from "../world/catalog.ts";
 import { Ground, setGround } from "../world/ground.ts";
+import { C_SURF } from "../world/surfaces.ts";
 import type { CrashEngine } from "./engine.ts";
 import { bootEngine, stubBrowser } from "./engine-headless.test-util.ts";
 
@@ -38,7 +40,7 @@ afterEach(() => {
 });
 afterAll(() => engine.dispose());
 
-/** Car 0 at rest on the road at `height`, its origin `over` m above it, rolled by `roll` rad. */
+/** Car 0 at rest on the road at `height`, its origin `over` m above it, rolled by `roll` rad, its wheels' contact as a slice there would leave it. */
 function standCar(height: number, over = 0, roll = 0): DeformableCar {
   setGround(height === 0 ? null : new RaisedRoad());
   const car = engine["live"]()[0]!;
@@ -47,6 +49,7 @@ function standCar(height: number, over = 0, roll = 0): DeformableCar {
   car.group.rotation.set(0, 0, roll);
   car.group.updateMatrixWorld(true);
   car.refreshBasis();
+  car.restoreContact();
   return car;
 }
 
@@ -162,10 +165,44 @@ describe("given a car sliding on flat ground and on a road 10 m up", () => {
       car.disable();
       const hub = car.deform.masses.find((mass) => mass.name === "hubFL")!;
       hub.popped = true;
-      hub.world.y = height + 0.1;
-      const { sparks } = slipFxHeights(car, () => void (hub.world.x += STEP_M));
+      hub.local.y = 0.1;
+      const { sparks } = slipFxHeights(car, () => void (hub.local.x += STEP_M));
       expect(sparks, "showers off the hub").toHaveLength(1);
       expect(sparks[0], "height over the world's zero (m)").toBeCloseTo(height + 0.05, 5);
     });
   }
+
+  it("when its locked wheels hang 12 cm over the road, past what their springs reach, then they grip nothing and leave no smoke and no surface to squeal on", () => {
+    const car = standCar(0, 0.12);
+    expect(car.wheelsDown, "control: the sim has no wheel down").toBe(0);
+    car.drive.lock = 1;
+    const { smoke } = slipFxHeights(car, () => void (car.group.position.z += STEP_M));
+    const { surface } = engine["cine"].marks.wheels;
+    expect([surface[0], surface[1], surface[2], surface[3]], "what its wheels stand on (255: nothing)").toEqual([255, 255, 255, 255]);
+    expect(smoke, "wheels that smoke").toHaveLength(0);
+  });
+
+  it("when the sim holds its front left tyre on grass with asphalt under the hub, then that wheel tears turf and the other three leave rubber", () => {
+    const car = standCar(0);
+    car.wheelHit[C_SURF] = SURFACE_IDS.indexOf("grass");
+    car.drive.lock = 1;
+    slipFxHeights(car, () => void (car.group.position.z += STEP_M));
+    const { surface, channel } = engine["cine"].marks.wheels;
+    expect([channel[0], channel[1], channel[2], channel[3]], "0 rubber, 2 turf").toEqual([2, 0, 0, 0]);
+    expect(surface[0], "the surface its tyre voice and spatter read").toBe(SURFACE_IDS.indexOf("grass"));
+  });
+
+  it("when this machine is a guest and only mirrors the car, then its wheels read the ground they are drawn on, not a contact nobody stepped", () => {
+    const net = engine["net"];
+    const role = net.role;
+    Object.defineProperty(net, "role", { value: "client", configurable: true, writable: true });
+    try {
+      standCar(0).wheelsDown = 0;
+      engine["wheelFrame"](FRAME, FRAME, null);
+      const { surface } = engine["cine"].marks.wheels;
+      expect([surface[0], surface[1], surface[2], surface[3]], "what its wheels stand on (0: asphalt, 255: nothing)").toEqual([0, 0, 0, 0]);
+    } finally {
+      Object.defineProperty(net, "role", { value: role, configurable: true, writable: true });
+    }
+  });
 });

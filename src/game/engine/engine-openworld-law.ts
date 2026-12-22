@@ -87,13 +87,15 @@ export class OpenWorldLaw {
   /** Per actor, the way he last moved (a unit vector): which way he faces while he stands still. */
   private readonly facingX = new Float64Array(PLAYER_ACTORS);
   private readonly facingZ = new Float64Array(PLAYER_ACTORS).fill(1);
-  private shoveSeconds = -Infinity;
+  private shoveSeconds: number;
   /** The crowd second of the last overlay: the stride of a drawn cop advances by the time since. */
   private lastOverlay = 0;
 
   constructor(map: OpenWorldMap, crowd: CivilianCrowd, ports: LawEnginePorts, seed: number) {
     this.crowd = crowd;
     this.ports = ports;
+    // A law made over a city already under way answers no shove from before it.
+    this.shoveSeconds = crowd.crowdSeconds;
     const traffic = ports.traffic();
     this.rides = traffic === null ? new ArrestRides(() => ports.cars()) : null;
     this.scene = new CrimeScene(

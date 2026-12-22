@@ -3,6 +3,7 @@ import { hypot3, round4, snapshotPoints } from "../deform/physics-util.ts";
 import { GRAVITY } from "../kernel/constants.ts";
 import { store3f } from "../kernel/store.ts";
 import { BASIS_SIZE, cameraBasis, float32Of, writeBillboard } from "./fx-matrix.ts";
+import { uploadRange } from "../vehicle/buffer-store.ts";
 import { landOn } from "../vehicle/loose-step.ts";
 import { activeGround } from "../world/ground.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
@@ -36,29 +37,6 @@ const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 
 /** Floats per instance matrix (a 4x4). */
 const MATRIX_FLOATS = 16;
-
-/** Each attribute's one reused update range: `addUpdateRange` builds a new one per call, so a running pool would allocate every frame. */
-const UPLOAD_RANGES = new WeakMap<THREE.BufferAttribute, { start: number; count: number }>();
-
-/**
- * Upload `floats` floats of `attr` from float `start` at its next draw. A range still waiting (the pool was not drawn since: three clears
- * a range once it sends it) grows to cover both, so a frame that is never drawn loses none of its writes.
- */
-export function uploadRange(attr: THREE.BufferAttribute, start: number, floats: number): void {
-  let range = UPLOAD_RANGES.get(attr);
-  if (!range) UPLOAD_RANGES.set(attr, (range = { start: 0, count: 0 }));
-  if (attr.updateRanges.length === 1 && attr.updateRanges[0] === range) {
-    const end = Math.max(range.start + range.count, start + floats);
-    range.start = Math.min(range.start, start);
-    range.count = end - range.start;
-  } else {
-    attr.clearUpdateRanges();
-    range.start = start;
-    range.count = floats;
-    attr.updateRanges[0] = range;
-  }
-  attr.needsUpdate = true;
-}
 
 /** Upload only the first `floats` floats of `attr` this frame: a pool packs what it draws at the front. */
 function uploadFront(attr: THREE.BufferAttribute, floats: number): void {

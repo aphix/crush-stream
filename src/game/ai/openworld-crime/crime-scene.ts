@@ -1,7 +1,7 @@
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
-import { blankStrike, fell, felled, runsDown, stood, type FigureStrike } from "../../scenes/figure-strike.ts";
-import { CAR_REACH } from "../../scenes/lawn-guard.ts";
+import { blankStrike, CAR_REACH_SQUARED, fell, felled, FLYING_NOTES, flyingNear, noteFlying, RUN_DOWN, runDownBy, stood, thrownBy, type FigureStrike } from "../../scenes/figure-strike.ts";
 import type { DeformableCar } from "../../vehicle/car.ts";
+import { LOOSE_BODIES } from "../../vehicle/part-state.ts";
 import { activeGround } from "../../world/ground.ts";
 import type { Stoops } from "../../world/openworld/openworld-stoops.ts";
 import type { OpenWorldMap } from "../../world/openworld/walk-graph.ts";
@@ -58,6 +58,8 @@ export class CrimeScene {
   private readonly copDownAt = new Float64Array(FOOT_COP_COUNT).fill(-1);
   private readonly copDownDue = new Float64Array(FOOT_COP_COUNT).fill(-1);
   private readonly copBlows = new Uint8Array(FOOT_COP_COUNT);
+  /** The flying bodies of the car `findCopHits` is at. */
+  private readonly flying = new Float64Array(FLYING_NOTES);
   /** Per resident: the crowd second of the latest hook release heard or found, and one waiting for this peer's clock (-1 none). */
   private readonly sparedAt: Float64Array;
   private readonly sparedDue: Float64Array;
@@ -203,28 +205,25 @@ export class CrimeScene {
     return out;
   }
 
-  /** The host's hit test, the crowd's own (`runsDown` within `CAR_REACH`) on each drawn cop: a hit throws him and is the host's event. */
+  /** The host's hit test, the crowd's own (`runDownBy`) on each drawn cop: a car or a loose part of one that hits him throws him and is the host's event. */
   private findCopHits(cars: readonly DeformableCar[], seconds: number): void {
     const poses = this.copPoses;
-    for (let cop = 0; cop < FOOT_COP_COUNT; cop++) {
-      if (poses.shown[cop] === 0) continue;
-      const x = poses.x[cop]!;
-      const z = poses.z[cop]!;
-      for (let carIndex = 0; carIndex < cars.length; carIndex++) {
-        const car = cars[carIndex]!;
-        if (hypot2(car.group.position.x - x, car.group.position.z - z) > CAR_REACH) continue;
+    for (let carIndex = 0; carIndex < cars.length; carIndex++) {
+      const car = cars[carIndex]!;
+      const flying = noteFlying(car, this.flying);
+      for (let cop = 0; cop < FOOT_COP_COUNT; cop++) {
+        if (poses.shown[cop] === 0) continue;
+        const x = poses.x[cop]!;
+        const z = poses.z[cop]!;
+        const apartX = car.group.position.x - x;
+        const apartZ = car.group.position.z - z;
+        const partNear = flying > 0 && flyingNear(this.flying, flying, x, z);
+        if (!partNear && apartX * apartX + apartZ * apartZ > CAR_REACH_SQUARED) continue;
         const groundY = this.copGround(cop);
-        if (!runsDown(car, x, z, groundY)) continue;
-        this.runCopDown(cop, car, carIndex, groundY, seconds);
-        break;
+        const by = runDownBy(car, x, z, groundY, partNear ? 0 : LOOSE_BODIES);
+        if (by !== RUN_DOWN.no) this.downCop(cop, thrownBy(by, car, carIndex, cop, x, groundY, z, detSin(poses.yaw[cop]!), detCos(poses.yaw[cop]!), blankStrike()), seconds);
       }
     }
-  }
-
-  /** Car `carIndex` ran cop `cop` down where he was drawn: thrown by it, down in the law, hidden, and the host's event raised. */
-  private runCopDown(cop: number, car: DeformableCar, carIndex: number, groundY: number, seconds: number): void {
-    const poses = this.copPoses;
-    this.downCop(cop, fell(car, carIndex, cop, poses.x[cop]!, groundY, poses.z[cop]!, detSin(poses.yaw[cop]!), detCos(poses.yaw[cop]!), blankStrike()), seconds);
   }
 
   /** Cop `cop` is down at crowd second `seconds`, thrown by `strike`: down in the law, hidden, and the host's event raised. */

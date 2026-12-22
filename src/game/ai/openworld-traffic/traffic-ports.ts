@@ -1,11 +1,11 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import type { CarStyleId } from "../../vehicle/car-variants.ts";
-import type { RoadNetwork } from "../../world/openworld/openworld-roads.ts";
+import { HEADING_DX, HEADING_DZ, rightX, rightZ, type RoadNetwork } from "../../world/openworld/openworld-roads.ts";
 import type { ParkingSpots } from "../../world/openworld/openworld-parking.ts";
 import type { AiCar } from "../derby-ai.ts";
 import { SIGHT_RADIUS, SPAWN_CLEAR } from "./traffic-constants.ts";
 import type { BodySwaps } from "./body-swaps.ts";
-import type { TrafficSight } from "./traffic-sight.ts";
+import type { TrafficSight, WalkerField } from "./traffic-sight.ts";
 
 /** What traffic reads of a car of the field (a `DeformableCar` has all of it). */
 export type TrafficCar = {
@@ -75,9 +75,38 @@ export type TrafficContext = {
   sightBase: number;
   probe: number;
   snaps: AiCar[];
+  /** The id of the first pool car: a car before it is a player's. */
+  first: number;
+  /** The players on foot and the foot cops (`OpenWorldTraffic.setWalkers`); null: none are known. */
+  walkers: WalkerField | null;
 };
 
-/** Whether space `spot` is a place a car may appear: no player's car within `SPAWN_CLEAR` m of it and no eye sees it. */
+/** How far (m) from a space's middle, along it and across it, a player's car standing any way round, or a body on foot, may touch the car put there. */
+const CAR_IN_SPACE = { along: 5, across: 3.5 } as const;
+const BODY_IN_SPACE = { along: 3, across: 1.6 } as const;
+
+function inSpace(spots: ParkingSpots, spot: number, x: number, z: number, reach: { along: number; across: number }): boolean {
+  const heading = spots.heading[spot]!;
+  const dx = x - spots.x[spot]!;
+  const dz = z - spots.z[spot]!;
+  return Math.abs(dx * HEADING_DX[heading]! + dz * HEADING_DZ[heading]!) <= reach.along && Math.abs(dx * rightX(heading) + dz * rightZ(heading)) <= reach.across;
+}
+
+/** Whether a car put in space `spot` would stand in a player's car (driven, or left there) or on a body on foot. */
+export function spotBlocked(context: TrafficContext, spot: number): boolean {
+  const { first, ports, spots, walkers } = context;
+  const cars = ports.cars();
+  for (let id = 0; id < cars.length; id++) {
+    const car = cars[id]!;
+    if (car.stored || (id >= first && !heldByHuman(context, id))) continue;
+    if (inSpace(spots, spot, car.group.position.x, car.group.position.z, CAR_IN_SPACE)) return true;
+  }
+  if (walkers === null) return false;
+  for (let index = 0; index < walkers.count; index++) if (inSpace(spots, spot, walkers.x[index]!, walkers.z[index]!, BODY_IN_SPACE)) return true;
+  return false;
+}
+
+/** Whether space `spot` is a place a car may appear: no player's car driven within `SPAWN_CLEAR` m of it, nothing of theirs in it (`spotBlocked`) and no eye sees it. */
 export function spotUnseen(context: TrafficContext, spot: number): boolean {
   const { spots, sight } = context;
   const x = spots.x[spot]!;
@@ -86,5 +115,5 @@ export function spotUnseen(context: TrafficContext, spot: number): boolean {
     const car = context.snaps[index]!;
     if (context.ports.seated(car.id) && hypot2(car.x - x, car.z - z) < SPAWN_CLEAR) return false;
   }
-  return !sight.observe(context.probe, x, z, SIGHT_RADIUS);
+  return !spotBlocked(context, spot) && !sight.observe(context.probe, x, z, SIGHT_RADIUS);
 }

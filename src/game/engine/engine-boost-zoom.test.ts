@@ -39,7 +39,7 @@ describe("given the real engine and two live cars cruising at the zoom's full sp
   const strengthAfter = (seconds: number, play: Play): number => {
     setCars(play);
     const followed = play.watch === null ? null : engine["live"]()[play.watch]!;
-    for (let f = 0; f < Math.round(seconds * FRAME_HZ); f++) engine["cine"].update(FRAME, 0, [], followed, play.driving, 1, false, play.toggle ? followed : null);
+    for (let f = 0; f < Math.round(seconds * FRAME_HZ); f++) engine["cine"].update(FRAME, 0, [], followed, play.driving, false, play.toggle ? followed : null);
     return engine["cine"].post.radial;
   };
 

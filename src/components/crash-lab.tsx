@@ -10,6 +10,7 @@ import { runBenchPage } from "@/components/bench-run";
 import { drawsWithWebGpuAfter, lossesAfterFailedBoot } from "@/game/kernel/renderer-kind";
 import { EngineContext } from "@/components/engine-context";
 import { NowPlaying } from "@/components/now-playing";
+import { RoomNotice } from "@/components/room-notice";
 import { SubmissionToast } from "@/components/submission-toast";
 import { BuildLabel, UpdateNotice } from "@/components/update-notice";
 import { autoReloadAsked, isBenchPage } from "@/game/engine/bench-loop";
@@ -140,6 +141,7 @@ export function CrashLab() {
         <BuildLabel />
         <UpdateNotice newer={deployed} />
         <SubmissionToast />
+        {benchPage ? null : <RoomNotice engine={engineRef} />}
         <NowPlaying store={hudStore} />
       </main>
     </EngineContext.Provider>

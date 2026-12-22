@@ -197,7 +197,7 @@ The cabin is shared props, placed per car by its spec (`vehicle/interior.ts` `Ca
 | `ladderFrame`: rails, crossmembers, transfer case, steering box, shock bodies | 0 or 1 | `underbody: true` (the monster): in the class-lift body's space, under the floor (`CarUnderbody`) |
 | `axle`: tube, diff, knuckles, shock shafts, trailing links, driveshaft, tie rod | 0 or 2 | `underbody: true`: each pair of drawn wheels' hub midpoint, tilted and spanned to them every sync; hung in the class hub group (`assignClass`); a wheel that left the car leaves its end on its rest hub, raised along the world's up until the tube clears the ground by 8 cm (a wreck lying on that side) |
 
-Every plain prop kind is one `InstancedMesh` for the whole field (`PartBatch`, `PART_PER_CAR`): adding a car adds instances, never
+Every plain prop kind is one `InstancedMesh` for the whole field (`PartBatch`, `PART_PER_CAR`; it and `WheelBatch` send a buffer only when a float in it changed, `buffer-store.ts`): adding a car adds instances, never
 draws. At rest the interior costs six draws for the whole field (cabin, both door-card sides, front seats, rear bench, wheel) and the
 seated drivers one more; the bay and the crash bars draw only while exposed, the undercarriage (two draws) only while a monster is in
 the field. `CarDetail` takes the cabin, seats, wheel and bay at its far distance (by `INTERIOR_MESH`), the door cards and crash bars
@@ -222,6 +222,12 @@ see it; each axle's shock shafts slide into the frame's shock bodies, so the pai
   split on their low diagonal once the ends are bowed.
 - **Folding seats:** under a sunk roof the seats, the bench and the wheel fold down onto their feet (`CarCabin.foldSeats`), each as far
   as keeps it under the roof as drawn: sunk with the roof's mass, or flattened by a belly (`imprintLow`). A roof that never sank costs nothing.
+- **Side and rear glass under a sunk roof:** a tempered pane bursts at 3 cm (`GLASS_TEMPERED`) of its frame's distortion, or once a load has brought
+  the roof's skin 3 cm down past the pane's top edge (`paneHeader`, `DeformState.roofPast`: a side pane's edge against the crown's crush, a side or
+  rear pane's against the belly's imprint plane). The frame's distortion alone missed the imprint, which cuts the skin and moves no cage corner: a
+  wagon's rear pane stood 25 cm over a roof another wagon had pressed flat, a sedan's side panes 8-10 cm. With no imprint the roof's rear edge goes down
+  with the rear pane: at the deepest crush (0.45 m, a 2 m drop onto the roof) the sedan's pane edge has come 3 cm up out of the roof's and holds.
+  A pane in a swung or torn door or gate is out of the frame. The laminated windshield cracks and holds.
 - **Crush:** the cabin shell squeezes with the roof mass (a load's crush too, `CarCabin.squeezeUnderRoof`), so its dash never stands
   through a crushed roof. The bay rides the engine masses with its front no further out than the front bumper's masses (the
   nose); each crash bar rides its bumper's, its face on the bumper's seat. Neither rides its masses sideways past the wheels'

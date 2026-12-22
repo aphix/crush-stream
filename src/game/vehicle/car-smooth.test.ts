@@ -1802,7 +1802,8 @@ const CAGE_SOURCE_DIGEST_BY_STYLE = [
   { id: "pickup", digest: "dbfc6f328afbec4962d63544969a94c3431443d39f3b634b75f7fa2db6333680" },
   // The police's again for its push bar's box in the cage, skinned to its bumper's two masses (`pushBarBox`, a part apart of its own): 64de4e9e... -> d088c1af...; then with its front doors (the bar's part between the bumpers and the doors): d088c1af... -> 9c06e568....
   // The police's again with the sedan's rear shoulder cage (`rearHeaderRise`, `hood.cageCrown`, `cPillar.cageSail`): 9097740d... -> aff89a24....
-  { id: "police", digest: "29c4d5e9af384ea9c9c387a7ca506d5fcc6fcf48204488345518a822f0b0c3fb" },
+  // The police's again for its light bar, one box (24 rows in place of 144) at the source's tail (`lightBarBox`, `CageSource.apart`, REPLAY 279): only the per-point tables and the panels' order moved, its masses, lattice, interior and sill are byte-identical: 29c4d5e9... -> b69bb7ed....
+  { id: "police", digest: "b69bb7ed864f1e225155d73dbc3d991e8b3bba34fcc9632ed7eb4d212b1045c7" },
   // The monster re-pinned for its rear door glass ending at the reference's C-pillar (`quarter` -0.55); again for its windshield base at the side
   // plate's (`windshield.base` [1.0, .92] -> [1.05, .98]) and its door glass starting back at .60 (`aPillarFoot` .74 -> .6): the glass-front and A-post boxes moved.
   // Again for its roof's flatter crown and tighter edge roll (`roofSection` crown .75, blend .8), as the pickup's.

@@ -1,6 +1,7 @@
 import type { OpenWorldMap } from "../../world/openworld/walk-graph.ts";
 import { completeEvents } from "./civilian-events.ts";
-import { MAX_PATH_NODES, NEVER_TICK, NO_SEAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { HISTORY_FIELD, MAX_PATH_NODES, NEVER_TICK, NO_SEAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { EVENT_CODE } from "./civilian-names.ts";
 import { CityState, commitResident, measurePath, retractResident } from "./civilian-state.ts";
 import { releaseSeat } from "./society-seats.ts";
 
@@ -59,6 +60,13 @@ export function buildAnswer(state: CityState, tick: number): TickAnswer {
   return answer;
 }
 
+/** Whether `resident` was born or moved in at `tick`: the first line of every life after the start says so, and its log's ring never comes round to it within that tick (a home holds too few to die). */
+function cameAt(state: CityState, resident: number, tick: number): boolean {
+  const first = resident * RESIDENT_INT_STRIDE + RESIDENT_INT.history;
+  const code = state.ints[first + HISTORY_FIELD.code]!;
+  return state.ints[first + HISTORY_FIELD.tick] === tick && (code === EVENT_CODE.born || code === EVENT_CODE.arrived);
+}
+
 /** Applies an answer to a mirror state that has stepped every tick before it: the rows, paths, closings and fear it carries, and the tick's event bookkeeping. Cheap: copies, no search. */
 export function applyAnswer(state: CityState, answer: TickAnswer): void {
   if (answer.tick !== state.nextTick) throw new Error(`civilian answer for tick ${answer.tick} applied at tick ${state.nextTick}`);
@@ -77,7 +85,8 @@ export function applyAnswer(state: CityState, answer: TickAnswer): void {
     for (let step = 0; step < nodes; step++) state.pathNodes[resident * MAX_PATH_NODES + step] = answer.paths[pathAt + step]!;
     pathAt += nodes;
     if (nodes > 0) measurePath(state, resident);
-    if (state.ints[intBase + RESIDENT_INT.alive] === 0) {
+    // As the step does (`createResident`): the last one's hospital or jail is not hers, though the row never came dead.
+    if (cameAt(state, resident, answer.tick)) {
       state.hiddenFromTick[resident] = NEVER_TICK;
       state.hiddenUntilTick[resident] = NEVER_TICK;
     }

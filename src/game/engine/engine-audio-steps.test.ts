@@ -124,7 +124,10 @@ describe("given the surface under a landing foot", () => {
 describe("given the feed over a walking crowd", () => {
   it("when a frame is read with feet touching down, then it allocates within the frame bound", () => {
     const walkers = [new FakeWalker(), new FakeWalker()];
-    const { frame } = feedOf(walkers);
+    const feed = new FootstepFeed(4);
+    let steps = 0;
+    const counting: StepSink = { footstep: () => void steps++ };
+    const eye = new Float64Array(16);
     let next = 0;
     const bytes = untilQuiet(() => {
       const from = next;
@@ -132,10 +135,12 @@ describe("given the feed over a walking crowd", () => {
       return allocatedBytes(() => {
         for (let call = from; call < next; call++) {
           if (call % 8 === 0) walkers[call % 2]!.land(call % 3 === 0 ? 0 : 1);
-          frame();
+          feed.frame(walkers, counting, eye);
         }
-      }, { fn: "frame", file: "engine-audio-steps.ts" }) / CALLS;
+      }) / CALLS;
     }, FRAME_BOUND_B);
+    // The whole run counts: V8 inlines `frame` into it, and the profiler, which sees no frame of an inlined function, would read 0 whatever it allocates.
+    expect(steps, "footsteps heard").toBeGreaterThan(0);
     expect(bytes, "bytes a frame").toBeLessThanOrEqual(FRAME_BOUND_B);
   });
 });

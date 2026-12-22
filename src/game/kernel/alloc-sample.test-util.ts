@@ -4,7 +4,10 @@ import { detSin } from "./physics-core.js";
 /** Mean gap (B) between the sampling heap profiler's samples: a read of a few hundred KB is good to a few percent. */
 const SAMPLE_B = 64;
 
-/** The function whose callees' allocation a read keeps: its name and the end of its file's URL. */
+/**
+ * The function whose callees' allocation a read keeps: its name and the end of its file's URL. Only for a function too big for V8 to inline (over 460 bytes of
+ * bytecode): the profiler sees no frame of an inlined one, so the read is 0 whatever it allocates. Prove each use with an allocation put into the function.
+ */
 export interface Within {
   fn: string;
   file: string;

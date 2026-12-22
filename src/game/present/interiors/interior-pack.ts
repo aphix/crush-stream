@@ -1,6 +1,6 @@
 import { detCos, detSin } from "../../kernel/physics-core.js";
 import * as THREE from "three";
-import { uploadRange } from "../engine-fx.ts";
+import { uploadRange } from "../../vehicle/buffer-store.ts";
 import type { Piece } from "../prefab-pieces.ts";
 import { bakeCorner, type RoomLight } from "./interior-light.ts";
 

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { detAtan2, detSin, hypot2 } from "../kernel/physics-core.js";
-import { blankStrike, fell, looseRunsDown, runsDown, stood, type FigureStrike } from "../scenes/figure-strike.ts";
+import { blankStrike, RUN_DOWN, runDownBy, thrownBy, type FigureStrike } from "../scenes/figure-strike.ts";
 import { GUARD_AT_POST, GUARD_DOWN, GUARD_IN, GUARD_RUNNING_IN, GUARD_RUNNING_OUT, NO_TARGET, SHOT_RING, type LawnGuard } from "../scenes/lawn-guard.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { cageLift, crownY, keelY } from "../vehicle/car-cage-rig.ts";
@@ -414,7 +414,7 @@ type Phase = "in" | "walking" | "riding" | "thrown";
  * The VIP, once the course's secret is out (the Konami code: the guards stay in). When the player drives onto the grounds he
  * walks out of the nearest door to the car's passenger door; once the car waits for him there he gets in and rides in the
  * passenger seat, until the driver is thrown out of the car (`DeformableCar.driverOut`): then he is thrown with him
- * (`throwPassenger`, the dummies' world) and the ride is over. Any car moving fast enough over him on his walk (`runsDown`) throws
+ * (`throwPassenger`, the dummies' world) and the ride is over. Any car moving fast enough over him on his walk (`runDownBy`) throws
  * him too (`throwFigure`). Cosmetic only: the sim never knows he is there.
  */
 export class VipEscort {
@@ -533,16 +533,16 @@ export class VipEscort {
     this.people.stand(this.slot, this.x, this.ground.heightAt(this.x, this.z), this.z, this.yaw, this.stance, false);
   }
 
-  /** A car or a loose part of one that runs him down (`runsDown`, `looseRunsDown`) throws him, out of the place he stood, and ends his walk; whether one did. */
+  /** A car or a loose part of one that runs him down (`runDownBy`) throws him, out of the place he stood, and ends his walk; whether one did. */
   private runOver(cars: readonly DeformableCar[], throwFigure: (strike: FigureStrike) => void): boolean {
     const y = this.ground.heightAt(this.x, this.z);
     const faceX = Math.sin(this.yaw);
     const faceZ = Math.cos(this.yaw);
     for (let c = 0; c < cars.length; c++) {
       const car = cars[c]!;
-      if (runsDown(car, this.x, this.z, y)) throwFigure(fell(car, c, -1, this.x, y, this.z, faceX, faceZ, this.struck));
-      else if (looseRunsDown(car, this.x, this.z, y)) throwFigure(stood(c, -1, this.x, y, this.z, faceX, faceZ, this.struck));
-      else continue;
+      const by = runDownBy(car, this.x, this.z, y);
+      if (by === RUN_DOWN.no) continue;
+      throwFigure(thrownBy(by, car, c, -1, this.x, y, this.z, faceX, faceZ, this.struck));
       this.phase = "thrown";
       this.people.hide(this.slot);
       return true;

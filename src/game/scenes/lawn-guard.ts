@@ -4,7 +4,7 @@ import { activeGround } from "../world/ground.ts";
 import { mulberry32 } from "../world/placements.ts";
 import { insidePolygon } from "../world/terrain.ts";
 import type { GuardSpec } from "../world/track-schema.ts";
-import { blankStrike, fell, looseRunsDown, runsDown, stood, type FigureStrike } from "./figure-strike.ts";
+import { blankStrike, RUN_DOWN, runDownBy, thrownBy, type FigureStrike } from "./figure-strike.ts";
 
 /** Seconds from the alarm until the guards are out of the doors and firing (guessed: a few strides out of the porticos). */
 export const GUARD_DEPLOY_S = 2.5;
@@ -57,8 +57,6 @@ const STAGGER_S = 0.18;
 const PORTICO_DEPTH = 3;
 /** A guard this close (m) to where he is going is there. */
 const ARRIVE = 0.3;
-/** A car's plan box reaches no further than this (m) from its origin (a truck's far corner is under 5): the cars nearer than it are tested against a guard. */
-export const CAR_REACH = 6.5;
 
 /** No strikes pending (shared, never written). */
 const NONE: readonly FigureStrike[] = [];
@@ -68,7 +66,7 @@ const NONE: readonly FigureStrike[] = [];
  * to its posts, then once it is out (`GUARD_DEPLOY_S`) it fires on that car while it stays alive and within `RANGE`, a shot every
  * `FIRE_EVERY` s at full strength, `HIT_SHARE` of them hits; the hit drawn from `KILL_HITS_MIN`/`KILL_HITS_SPREAD` kills its engine (`DeformableCar.disable`, which
  * the recorder keys, so a replay holds the kill). A car, or a loose part of one, that meets a guard on the grounds and knocks him down runs him down
- * (`runsDown`, `looseRunsDown`): he is out of the squad until the next race (`GUARD_DOWN`, never the shooter, his gun gone from the rate), and the
+ * (`runDownBy`): he is out of the squad until the next race (`GUARD_DOWN`, never the shooter, his gun gone from the rate), and the
  * strike is queued for the ragdoll (`takeStrikes`); the car feels nothing. SIM state: `step` runs once per fixed step, after the
  * world, on a stream seeded per race, so the same steps give the same shots, runs and strikes. With `standDown` (the course's secret
  * is out: the VIP comes out instead) nobody fires and the squad stays in. The art reads the alarm, the target, the guards' places and
@@ -337,21 +335,17 @@ export class LawnGuard {
     this.faceZ[i] = dz / away;
   }
 
-  /** Is guard `i` run down by a car or a loose part of one (`runsDown`, `looseRunsDown`)? Then he is down, and the strike waits for `takeStrikes`. */
+  /** Is guard `i` run down by a car or a loose part of one (`runDownBy`)? Then he is down, and the strike waits for `takeStrikes`. */
   private runOver(cars: readonly DeformableCar[], i: number): void {
     const x = this.guardX[i]!;
     const z = this.guardZ[i]!;
     const y = activeGround().heightAt(x, z);
     for (let c = 0; c < cars.length; c++) {
       const car = cars[c]!;
-      if (hypot2(car.group.position.x - x, car.group.position.z - z) <= CAR_REACH && runsDown(car, x, z, y)) {
-        this.knockDown(i, fell(car, c, i, x, y, z, this.faceX[i]!, this.faceZ[i]!, blankStrike()));
-        return;
-      }
-      if (looseRunsDown(car, x, z, y)) {
-        this.knockDown(i, stood(c, i, x, y, z, this.faceX[i]!, this.faceZ[i]!, blankStrike()));
-        return;
-      }
+      const by = runDownBy(car, x, z, y);
+      if (by === RUN_DOWN.no) continue;
+      this.knockDown(i, thrownBy(by, car, c, i, x, y, z, this.faceX[i]!, this.faceZ[i]!, blankStrike()));
+      return;
     }
   }
 

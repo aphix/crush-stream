@@ -168,6 +168,15 @@ describe("given a host and two guests by a litter bin", () => {
     }
   });
 
+  it("when a guest with a bin in his hands leaves the room, then he holds it still, as the only player there is", () => {
+    const r = room();
+    r.guestHolds();
+    r.guest.carry.index = BIN;
+    expect(r.guest.moved.heldBy(GUEST), "control: the table's row of it").toBe(0);
+    r.guest.loads.leaveRoom();
+    expect(r.guest.moved.who[0], "whose hands the table has it in").toBe(HOST);
+  });
+
   const refusals: { it: string; index: number; stage: (r: Staged) => void }[] = [
     { it: "he is 5 m from it", index: BIN, stage: (r) => void (r.people[GUEST]!.z = -5) },
     { it: "he lies on the ground", index: BIN, stage: (r) => void (r.people[GUEST]!.up = false) },

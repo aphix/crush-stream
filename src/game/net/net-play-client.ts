@@ -38,7 +38,7 @@ import { ActOutbox } from "./act-link.ts";
 import { answeredAct, readSeats, SEATS_NOTICE } from "./seats-codec.ts";
 import { OPENWORLD_ID } from "../world/openworld/openworld-course.ts";
 import { Voice } from "./voice.ts";
-import { HELLO_EVERY, HOST_LOST_MS, HOST_WAIT_MS, INTERP_DELAY, MAX_DEAD_ROOMS, RACE_GONE_MS, REFUSED, RING, SEND_HZ } from "./net-constants.ts";
+import { HELLO_EVERY, HOST_BACK_MS, HOST_LOST_MS, HOST_QUIET_MS, HOST_WAIT_MS, INTERP_DELAY, MAX_DEAD_ROOMS, RACE_GONE_MS, REFUSED, RING, SEND_HZ } from "./net-constants.ts";
 
 /**
  * The client half of `NetPlay` and the state both halves share: a client draws every car from the host's
@@ -96,6 +96,8 @@ export abstract class NetPlayClient {
   protected helloAcc = HELLO_EVERY;
   /** Frame time (s, `wallDt` summed, each capped by the engine) since joining or the host's last message. */
   protected silentFor = 0;
+  /** `now()` when the host was gone and the city became this player's alone. */
+  protected cityKeptAt = -Infinity;
   /** Whether this peer has heard any host since it joined. */
   protected heardHost = false;
   /** The host this client follows: the sender of the first assign; every host message from anyone else is dropped. */
@@ -132,6 +134,7 @@ export abstract class NetPlayClient {
   /** Implemented by `NetPlay`: a client whose public room died searches for another, or hosts one. */
   protected abstract search(kind: PublicKind): Promise<void>;
   abstract publicHost(kind: PublicKind, weak?: boolean): void;
+  abstract leave(): void;
 
   protected layoutOf(car: DeformableCar): NetLayout {
     this.layout ??= carLayout(car);
@@ -171,8 +174,7 @@ export abstract class NetPlayClient {
     }
     // Only the host this client follows speaks for the room.
     if (from !== this.hostId) return;
-    this.hostAt = this.now();
-    this.silentFor = 0;
+    this.hearHost();
     this.hostHeld = type === MSG.hold;
     if (type === MSG.snapshot) this.takeSnapshot(data);
     else if (type === MSG.race) this.takeRace(data);
@@ -194,6 +196,13 @@ export abstract class NetPlayClient {
       const link = this.game.crowdLink();
       if (link !== null) this.bodyWire.take(data, this.r, link);
     } else if (type === MSG.seats) this.takeSeats(data);
+  }
+
+  /** The followed host was heard just now. After an outage its snapshots are back before its race state, which comes once a second: the mode waits for that. */
+  private hearHost(): void {
+    if (this.silentFor * 1000 > HOST_QUIET_MS) this.raceSilentFor = Math.min(this.raceSilentFor, (RACE_GONE_MS - HOST_BACK_MS) / 1000);
+    this.hostAt = this.now();
+    this.silentFor = 0;
   }
 
   /** The host's seat table (`MSG.seats`) over this machine's copy, and its answer to this guest's get-in or get-out when it carries one. */
@@ -222,8 +231,7 @@ export abstract class NetPlayClient {
     }
     const car = data[1]!;
     this.hostId = from;
-    this.hostAt = this.now();
-    this.silentFor = 0;
+    this.hearHost();
     this.heardHost = true;
     this.hostLost = false;
     if (car === this.car) return;
@@ -337,6 +345,12 @@ export abstract class NetPlayClient {
       this.game.race()?.advanceClock(wallDt);
     }
     if (this.game.race() && this.heardHost && this.raceSilentFor * 1000 > RACE_GONE_MS) {
+      // No host is left to run the city he is in: he leaves the room, and it goes on as his.
+      if (this.silentFor * 1000 > HOST_QUIET_MS && this.game.crowdLink() !== null) {
+        this.leave();
+        this.cityKeptAt = this.now();
+        return;
+      }
       this.game.exitRace();
       this.lobbyLeft = null;
       this.heardGate = null;

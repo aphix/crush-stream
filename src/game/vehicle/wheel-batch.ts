@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { makeWheelGeometry, makeWheelGeometryFar, makeWheelMaterial, treadNormalMap, TYRE_LOAD_ATTRIBUTE, WHEEL_DESIGNS, type WheelDesign } from "./car-materials.ts";
 import type { DeformableCar } from "./car.ts";
+import { storeFloat, storeMatrix, uploadRange } from "./buffer-store.ts";
 import type { CarStyleId } from "./car-variants.ts";
 import { spokeSmear } from "./wheel-blur.ts";
 import { PLATFORM_TYRE } from "../kernel/rig-spec.ts";
@@ -37,19 +38,20 @@ const TYRE_RATE = 250e3;
 /** The loaded sidewall's bulge across (m) per metre of flatten. */
 const BULGE_PER_FLATTEN = 0.75;
 
-/** Floats of one instance in the instance buffer: the spoke blur, then the squash. */
-const INSTANCE_FLOATS = 5;
+/** Floats of one instance in the tyre buffer: the spoke blur, then the squash. */
+const TYRE_FLOATS = 5;
 
 /** One instanced draw of one wheel geometry: the wheels at one distance rung. */
 class WheelLane {
   readonly mesh: THREE.InstancedMesh;
-  /** Per instance, in one buffer (one vertex slot): how smeared its spokes are drawn (`spokeSmear` of the turn since the last drawn frame). */
-  private readonly blur: THREE.InterleavedBufferAttribute;
-  /** Per instance: the hub-frame down (y, z), flatten over crown radius, and sidewall bulge in the mesh's own units (`makeWheelMaterial`). */
-  private readonly squash: THREE.InterleavedBufferAttribute;
-  private readonly instanceData: THREE.InstancedInterleavedBuffer;
+  /** Per instance, in one buffer (one vertex slot): how smeared its spokes are drawn (`spokeSmear` of the turn since the last drawn frame), then its squash: the hub-frame down (y, z), flatten over crown radius, and sidewall bulge in the mesh's own units (`makeWheelMaterial`). */
+  private readonly tyres: THREE.InstancedInterleavedBuffer;
   private readonly capacity: number;
   private n = 0;
+  /** Whether a wheel packed since `begin` changed what each buffer holds: a buffer that stood still is not sent. */
+  private matricesMoved = false;
+  private tyresMoved = false;
+  private tintsMoved = false;
 
   constructor(geo: THREE.BufferGeometry, capacity: number) {
     // Its own copy of the parts material (and shadow depth material): on the material the plain part meshes use,
@@ -58,12 +60,10 @@ class WheelLane {
     mat.normalMap = treadNormalMap();
     this.capacity = capacity;
     interleaveAttributes(geo);
-    this.instanceData = new THREE.InstancedInterleavedBuffer(new Float32Array(capacity * INSTANCE_FLOATS), INSTANCE_FLOATS, 1);
-    this.instanceData.setUsage(THREE.DynamicDrawUsage);
-    this.blur = new THREE.InterleavedBufferAttribute(this.instanceData, 1, 0);
-    geo.setAttribute("blur", this.blur);
-    this.squash = new THREE.InterleavedBufferAttribute(this.instanceData, 4, 1);
-    geo.setAttribute(TYRE_LOAD_ATTRIBUTE, this.squash);
+    this.tyres = new THREE.InstancedInterleavedBuffer(new Float32Array(capacity * TYRE_FLOATS), TYRE_FLOATS, 1);
+    this.tyres.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute("blur", new THREE.InterleavedBufferAttribute(this.tyres, 1, 0));
+    geo.setAttribute(TYRE_LOAD_ATTRIBUTE, new THREE.InterleavedBufferAttribute(this.tyres, 4, 1));
     this.mesh = new THREE.InstancedMesh(geo, mat, capacity);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     // Instances span the pad and move every frame; a stale bound would cull live wheels.
@@ -76,6 +76,9 @@ class WheelLane {
 
   begin(): void {
     this.n = 0;
+    this.matricesMoved = false;
+    this.tyresMoved = false;
+    this.tintsMoved = false;
   }
 
   /** Whether another wheel fits. */
@@ -85,27 +88,30 @@ class WheelLane {
 
   /** `down` (y, z) the hub-frame down, `flatten` over the crown radius (0 unloaded), `bulge` across in mesh units. */
   add(world: THREE.Matrix4, smear: number, tint: THREE.Color, downY: number, downZ: number, flatten: number, bulge: number): void {
-    this.blur.setX(this.n, smear);
-    this.squash.setXYZW(this.n, downY, downZ, flatten, bulge);
-    this.mesh.setColorAt(this.n, tint);
-    this.mesh.setMatrixAt(this.n++, world);
+    const { tyres } = this;
+    const tints = this.mesh.instanceColor!;
+    const s = this.n * TYRE_FLOATS;
+    const t = this.n * 3;
+    if (storeFloat(tyres, s, smear)) this.tyresMoved = true;
+    if (storeFloat(tyres, s + 1, downY)) this.tyresMoved = true;
+    if (storeFloat(tyres, s + 2, downZ)) this.tyresMoved = true;
+    if (storeFloat(tyres, s + 3, flatten)) this.tyresMoved = true;
+    if (storeFloat(tyres, s + 4, bulge)) this.tyresMoved = true;
+    if (storeFloat(tints, t, tint.r)) this.tintsMoved = true;
+    if (storeFloat(tints, t + 1, tint.g)) this.tintsMoved = true;
+    if (storeFloat(tints, t + 2, tint.b)) this.tintsMoved = true;
+    if (storeMatrix(this.mesh, this.n++, world)) this.matricesMoved = true;
   }
 
   end(): void {
-    const n = this.n;
-    this.mesh.count = n;
-    this.mesh.visible = n > 0;
-    const attr = this.mesh.instanceMatrix;
-    attr.clearUpdateRanges();
-    attr.addUpdateRange(0, n * 16);
-    attr.needsUpdate = true;
-    this.instanceData.clearUpdateRanges();
-    this.instanceData.addUpdateRange(0, n * INSTANCE_FLOATS);
-    this.instanceData.needsUpdate = true;
-    const tint = this.mesh.instanceColor!;
-    tint.clearUpdateRanges();
-    tint.addUpdateRange(0, n * 3);
-    tint.needsUpdate = true;
+    const { mesh, n } = this;
+    const resized = n !== mesh.count;
+    mesh.count = n;
+    mesh.visible = n > 0;
+    if (n === 0) return;
+    if (resized || this.matricesMoved) uploadRange(mesh.instanceMatrix, 0, n * 16);
+    if (resized || this.tyresMoved) uploadRange(this.tyres, 0, n * TYRE_FLOATS);
+    if (resized || this.tintsMoved) uploadRange(mesh.instanceColor!, 0, n * 3);
   }
 }
 
@@ -201,6 +207,7 @@ export class WheelBatch {
     for (const lane of this.near) lane.begin();
     this.far.begin();
     let shadows = 0;
+    let shadowsMoved = false;
     for (const car of cars) {
       const look = STYLE_WHEELS[car.style.id];
       const lane = this.isFar(car) ? this.far : this.near[WHEEL_DESIGNS.indexOf(look.design)]!;
@@ -237,16 +244,14 @@ export class WheelBatch {
           loaded ? flatten / (r * w.scale.y) : 0,
           (BULGE_PER_FLATTEN * flatten * PLATFORM_TYRE.halfW) / (halfW * w.scale.x),
         );
-        this.shadow.setMatrixAt(shadows++, world);
+        if (storeMatrix(this.shadow, shadows++, world)) shadowsMoved = true;
       }
     }
     for (const lane of this.near) lane.end();
     this.far.end();
+    const resized = shadows !== this.shadow.count;
     this.shadow.count = shadows;
-    const attr = this.shadow.instanceMatrix;
-    attr.clearUpdateRanges();
-    attr.addUpdateRange(0, shadows * 16);
-    attr.needsUpdate = true;
+    if (shadows > 0 && (resized || shadowsMoved)) uploadRange(this.shadow.instanceMatrix, 0, shadows * 16);
   }
 
   dispose(): void {

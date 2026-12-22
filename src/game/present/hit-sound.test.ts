@@ -16,6 +16,8 @@ vi.mock("./audio-render-remote.ts", async () => (await import("./hit-bank-stand-
 const CALLS = 4000;
 const HIT_BOUND_B = 128;
 const FRAME_BOUND_B = 16;
+/** Frames a hit in the frames' own read. */
+const HIT_EVERY = 64;
 
 describe("given the catalog's materials and the ground's surfaces", () => {
   const expected: Record<string, SoundMat> = { TYRE: "rubber", HAY: "hay", CRATE_WOOD: "wood", GLASS: "glass", DUMPSTER_STEEL: "steel", JERSEY_CONCRETE: "concrete", ROAD_MUD: "mud", TERRAIN_GRAVEL: "gravel", CONIFER_FOLIAGE: "foliage", ROCK: "stone", WATER: "water", ROAD_ASPHALT: "asphalt", PATCH_SAND: "sand", ROAD_GRASS: "grass", ROAD_DIRT: "dirt", CONE_BODY: "plastic", BUMPER_CHROME: "steel" };
@@ -93,8 +95,8 @@ describe("given a pile-up of twenty cars", () => {
 });
 
 describe("given the hit path after load", () => {
-  /** Bytes a call of `within` allocates over a driven run, once V8 has compiled it. */
-  function perCall(run: (sound: HitSound, ctx: FakeContext, call: number) => void, within: Within, bound: number): number {
+  /** Bytes a call of `within` (all of the run without it) allocates over a driven run, once V8 has compiled it. */
+  function perCall(run: (sound: HitSound, ctx: FakeContext, call: number) => void, bound: number, within?: Within): number {
     const ctx = new FakeContext(false);
     const sound = new HitSound(ctx, new FakeNode(false));
     while (!sound.bankReady) sound.frame(0, 0, 0, 0);
@@ -119,9 +121,17 @@ describe("given the hit path after load", () => {
     sound.frame(0.05, 0, 0, 0);
   };
 
+  /** Frames with a hit among them once in `HIT_EVERY`, whose voice they release: the hit's own bytes are then a small part of a frame's bound. */
+  const driveFrames = (sound: HitSound, ctx: FakeContext, call: number): void => {
+    ctx.currentTime = call * 0.05;
+    if (call % HIT_EVERY === 0) sound.hit(shared, 0, 0, 0);
+    sound.frame(0.05, 0, 0, 0);
+  };
+
   it("when hits and frames run on, then a hit costs only the boxed numbers it passes to the audio API, and a frame almost nothing", () => {
-    expect(perCall(drive, { fn: "hit", file: "hit-sound.ts" }, HIT_BOUND_B), "bytes a hit").toBeLessThanOrEqual(HIT_BOUND_B);
-    expect(perCall(drive, { fn: "frame", file: "hit-sound.ts" }, FRAME_BOUND_B), "bytes a frame").toBeLessThanOrEqual(FRAME_BOUND_B);
+    expect(perCall(drive, HIT_BOUND_B, { fn: "hit", file: "hit-sound.ts" }), "bytes a hit").toBeLessThanOrEqual(HIT_BOUND_B);
+    // The whole run counts: V8 inlines `frame` into it, and the profiler, which sees no frame of an inlined function, would read 0 whatever it allocates.
+    expect(perCall(driveFrames, FRAME_BOUND_B), "bytes a frame").toBeLessThanOrEqual(FRAME_BOUND_B);
   });
 });
 
