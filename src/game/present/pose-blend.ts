@@ -254,6 +254,7 @@ class CarBlend {
    */
   tracks(steps: number, now: number): void {
     const { placed, shown } = this;
+    if (shown && !placed) this.car.shownBlend = this;
     for (let i = 0; i < this.skin.length; i++) {
       const track = this.skin[i]!;
       track.take(steps);
@@ -274,6 +275,13 @@ class CarBlend {
       if (track.to > liveTo) liveTo = track.to;
     }
     this.liveTo = liveTo;
+  }
+
+  /** The skin and the attached parts as written, out of the blend on show: before the car reads or writes them itself while it is drawn (`DeformableCar.shownBlend`). They are drawn so until the frame ends. */
+  putBack(): void {
+    this.car.shownBlend = null;
+    for (let i = 0; i < this.skin.length; i++) this.skin[i]!.restore();
+    for (let i = 0; i < this.parts.length; i++) this.parts[i]!.restore();
   }
 
   begin(car: DeformableCar): void {
@@ -338,8 +346,7 @@ class CarBlend {
   }
 
   restore(): void {
-    for (let i = 0; i < this.skin.length; i++) this.skin[i]!.restore();
-    for (let i = 0; i < this.parts.length; i++) this.parts[i]!.restore();
+    this.putBack();
     if (!this.drawn) return;
     for (let i = 0; i < this.count; i++) if (this.skip[i] === 0) write(this.bodies[i]!, this.kept, i, this.orders[i]!);
     this.group!.updateWorldMatrix(false, false);

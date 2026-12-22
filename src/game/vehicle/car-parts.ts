@@ -102,22 +102,22 @@ function growByTransformed(box: THREE.Box3, local: THREE.Box3, m: THREE.Matrix4)
 }
 
 /**
- * Grows `box` by what `o` and its descendants draw, at their world matrices as they stand: a visible mesh's geometry (a skinned one's at rest, `REST_BOX`), a part seat's `drawn`
+ * Grows `box` by what `o` and its descendants draw, at their world matrices as they stand: a visible mesh's geometry (a skinned one's at rest, `REST_BOX`; `dented`: as it stands), a part seat's `drawn`
  * part. A part seat's `geometry` is the platform part the sim measures, not where the style draws its own (`Box3.setFromObject` read it: a
  * pickup's bumper box reached 4.2 m off the bumper, and the bumper was lifted 2.6 m to clear the road under that phantom).
  */
-export function growDrawn(o: THREE.Object3D, box: THREE.Box3, frame: THREE.Matrix4 | null = null): void {
+export function growDrawn(o: THREE.Object3D, box: THREE.Box3, frame: THREE.Matrix4 | null = null, dented = false): void {
   if (!o.visible) return;
   const geometry = o instanceof PartSeat ? o.drawn : o instanceof THREE.Mesh ? (o.geometry as THREE.BufferGeometry) : null;
   if (geometry !== null) {
-    let own = REST_BOX.get(geometry);
+    let own = dented ? undefined : REST_BOX.get(geometry);
     if (own === undefined) {
       if (geometry.boundingBox === null) geometry.computeBoundingBox();
       own = geometry.boundingBox!;
     }
     growByTransformed(box, own, frame ? _rel.multiplyMatrices(frame, o.matrixWorld) : o.matrixWorld);
   }
-  for (let i = 0; i < o.children.length; i++) growDrawn(o.children[i]!, box, frame);
+  for (let i = 0; i < o.children.length; i++) growDrawn(o.children[i]!, box, frame, dented);
 }
 
 /**
@@ -156,9 +156,8 @@ function lowestClearance(o: THREE.Object3D, below = -Infinity, clearAbove = Infi
 function bumperHalfWidth(group: THREE.Object3D): number {
   const mesh = group.children.find((o): o is THREE.Mesh => o instanceof THREE.Mesh);
   if (!mesh) return 1;
-  const g = mesh.geometry;
-  if (!g.boundingBox) g.computeBoundingBox();
-  return Math.max(-g.boundingBox!.min.x, g.boundingBox!.max.x);
+  const { min, max } = REST_BOX.get(mesh.geometry)!;
+  return Math.max(-min.x, max.x);
 }
 
 const _bumpW = new THREE.Vector3();
@@ -278,7 +277,7 @@ export abstract class CarParts extends CarGlass {
   /** Each mirror's box on its rest seat in the car's frame (`mirrorRestBox`), built when first asked. */
   private readonly mirrorRestBoxes: THREE.Box3[] = [];
   /** The drawn push bar: its front bumper part, the bar's vertex range in that bumper's mesh (`bumperGeometry`'s `bar`), their rest z, its bumper's face, and the corner crushes it was last folded at; null without a bar. */
-  private drawnBar?: { part: DetachPart; mesh: THREE.Mesh; from: number; to: number; face: number; restZ: Float32Array; crush: Float64Array } | null;
+  private drawnBar?: { part: DetachPart; mesh: THREE.Mesh; from: number; to: number; face: number; restZ: Float32Array; crush: Float64Array; ahead: number } | null;
   /**
    * Per loose body (a part by its slot, then a popped wheel by its hub, `LOOSE_BODIES`): the slices of the step `stepWorld` last ran in which a stir woke it from sleep (bit i: slice i; `stepLoose`).
    * A replay without the car that stirred it wakes it there (`wakeBody`); the recorder keeps it (`HighlightClip.partStirs`). `stepWorld` clears it each step.
@@ -477,9 +476,14 @@ export abstract class CarParts extends CarGlass {
   /** After the camera has moved: poses every part left unposed while no camera saw the car, if one does now, before it is drawn. */
   settleParts(): void {
     if (!this.wait.owed || this.wait.unseen) return;
-    this.poseOwed();
+    this.settleOwed();
     // The group is at the frame's blended pose here: the next frame's pose is read against the sim's own, so it is made again.
     this.poseSig = null;
+  }
+
+  /** `poseOwed` for whoever asks for a drawn part out of the frame's turn (a lamp, a pane, a shot, a keyframe), the skin finished again under what it posed (`DeformableCar`). */
+  protected settleOwed(): void {
+    this.poseOwed();
   }
 
   /** Poses the parts `posePart` left to `settleParts`. */
@@ -494,7 +498,7 @@ export abstract class CarParts extends CarGlass {
   }
 
   override snapshot(): Record<string, unknown> {
-    if (this.wait.owed) this.poseOwed();
+    if (this.wait.owed) this.settleOwed();
     return super.snapshot();
   }
 
@@ -515,24 +519,43 @@ export abstract class CarParts extends CarGlass {
 
     if (p.hinge === "two-point") {
       if (p.bumper) {
-        const fl = this.deform.massLocal(p.name === BUMPER_F ? "bumperFL" : "bumperRL");
-        const fr = this.deform.massLocal(p.name === BUMPER_F ? "bumperFR" : "bumperRR");
-        p.object.position.set((fl.x + fr.x) * 0.5, (fl.y + fr.y) * 0.5, (fl.z + fr.z) * 0.5);
+        const front = p.name === BUMPER_F;
+        const fl = this.deform.massLocal(front ? "bumperFL" : "bumperRL");
+        const fr = this.deform.massLocal(front ? "bumperFR" : "bumperRR");
+        const restL = this.deform.massRest(front ? "bumperFL" : "bumperRL");
+        const restR = this.deform.massRest(front ? "bumperFR" : "bumperRR");
+        // Its seat plus how far its corners' masses moved: the masses stand up to 18 cm off the seat at rest (the monster's front 17.5 cm over it, the sedan's rear 15 cm under).
+        p.object.position.x += (fl.x - restL.x + fr.x - restR.x) * 0.5;
+        p.object.position.y += (fl.y - restL.y + fr.y - restR.y) * 0.5;
+        p.object.position.z += (fl.z - restL.z + fr.z - restR.z) * 0.5;
         // It turns with the line of its two corners: a corner hit carries its end in with that corner. A rigid cover reaches past its
         // corner seats, so it turns by the corners' gap over its own width: its ends move as far as their corners, not further.
-        p.object.rotation.y = detAtan2(fl.z - fr.z, 2 * bumperHalfWidth(p.object));
-        const front = p.name === BUMPER_F;
+        p.object.rotation.y = detAtan2(fl.z - restL.z - (fr.z - restR.z), 2 * bumperHalfWidth(p.object));
         if (front) this.foldBar(p, fl, fr);
-        const seatZ = (front ? this.style.bumpers.front : this.style.bumpers.rear).seat.z;
         // Squashed by the more-pushed corner: a hit on either corner squashes it alike (it read the left corner alone).
-        const span = Math.max(Math.abs(fl.z - (front ? seatZ : -seatZ)), Math.abs(fr.z - (front ? seatZ : -seatZ)));
+        const span = Math.max(Math.abs(fl.z - restL.z), Math.abs(fr.z - restR.z));
         p.object.scale.set(1 + t * 0.04, Math.max(0.45, 1 - t * 0.28), Math.max(0.18, 1 - span * 0.45));
         // Hangs by the corner that took less: rolls about it, the struck end drops.
         const left = this.deform.sensorCompression(p.attachL);
         const right = this.deform.sensorCompression(p.attachR);
         const asym = THREE.MathUtils.clamp((left - right) / Math.max(left, right, 0.05), -1, 1);
-        const roll = t * BUMPER_ROLL * asym + (asym < 0 ? -1 : 1) * this.flapAngle(p);
-        this.hangBumper(p, roll, (asym < 0 ? -0.6 : 0.6) * p.object.scale.x);
+        const roll = t * BUMPER_ROLL * asym;
+        const flap = (asym < 0 ? -1 : 1) * this.flapAngle(p);
+        const px = (asym < 0 ? -0.6 : 0.6) * p.object.scale.x;
+        p.object.updateMatrix();
+        this.fitCover(p, onRoad);
+        // The ancestors' matrices do not change while a roll is searched (`hangBumper`): brought up to date once, each probe then poses the bumper alone.
+        p.object.parent?.updateWorldMatrix(true, false);
+        if (onRoad && flap !== 0) {
+          const x = p.object.position.x;
+          const y = p.object.position.y;
+          this.hangBumper(p, roll, px);
+          this.noteHang(p);
+          p.object.position.x = x;
+          p.object.position.y = y;
+        }
+        this.hangBumper(p, roll + flap, px);
+        if (flap === 0) this.noteHang(p);
       } else {
         const side = p.name === "mirrorL" ? -1 : 1;
         p.object.rotation.z += side * t * 1.4;
@@ -558,7 +581,7 @@ export abstract class CarParts extends CarGlass {
         } else {
           // The car moved over the road: a shell resting on it follows it, and one its drop now reaches comes to rest on it.
           const floor = this.shellFloor(p);
-          if (p.held || (floor !== null && shellReaches(p.region, this.body.geometry, p.posed, p.shellFlutter, floor))) this.bendShell(p, floor);
+          if (p.held || (floor !== null && shellReaches(p.region, this.shellSkin(), p.posed, p.shellFlutter, floor))) this.bendShell(p, floor);
         }
         const a = this.flapAngle(p);
         if (a > 0) flutterShell(p.region, p.object, a);
@@ -573,27 +596,38 @@ export abstract class CarParts extends CarGlass {
       const mesh = p.object.children[0] as THREE.Mesh;
       const bar = mesh.geometry.userData.bar as { from: number; to: number; face: number } | undefined;
       const pos = mesh.geometry.getAttribute("position").array;
-      this.drawnBar = bar ? { ...bar, part: p, mesh, restZ: Float32Array.from({ length: bar.to - bar.from }, (_, k) => pos[(bar.from + k) * 3 + 2]!), crush: new Float64Array(2).fill(NaN) } : null;
+      this.drawnBar = bar ? { ...bar, part: p, mesh, restZ: Float32Array.from({ length: bar.to - bar.from }, (_, k) => pos[(bar.from + k) * 3 + 2]!), crush: new Float64Array(2).fill(NaN), ahead: 0 } : null;
     }
     const bar = this.drawnBar;
     if (bar === null) return;
-    const mesh = bar.mesh;
-    const restL = this.deform.massRest("bumperFL");
-    const restR = this.deform.massRest("bumperFR");
-    const left = restL.z - fl.z;
-    const right = restR.z - fr.z;
+    const left = this.deform.massRest("bumperFL").z - fl.z;
+    const right = this.deform.massRest("bumperFR").z - fr.z;
     if (left === bar.crush[0] && right === bar.crush[1]) return;
     bar.crush[0] = left;
     bar.crush[1] = right;
-    const attr = mesh.geometry.getAttribute("position") as THREE.BufferAttribute;
+    this.placeBar();
+  }
+
+  /** Every point of the drawn push bar from its rest reach, its crush and its face's place at once: never from where it stood, so it stands the same however many frames were drawn before. */
+  private placeBar(): void {
+    const bar = this.drawnBar!;
+    const geometry = bar.mesh.geometry;
+    const attr = geometry.getAttribute("position") as THREE.BufferAttribute;
     const arr = attr.array as Float32Array;
+    const restL = this.deform.massRest("bumperFL").x;
+    const across = this.deform.massRest("bumperFR").x - restL;
+    const left = bar.crush[0]!;
+    const right = bar.crush[1]!;
     // shortcut: the folded tubes keep their rest normals; recompute them if a folded bar reads wrong in the light.
     for (let v = bar.from; v < bar.to; v++) {
-      const t = THREE.MathUtils.clamp((arr[v * 3]! - restL.x) / (restR.x - restL.x), 0, 1);
+      const t = THREE.MathUtils.clamp((arr[v * 3]! - restL) / across, 0, 1);
       const z = bar.restZ[v - bar.from]!;
-      arr[v * 3 + 2] = z - ((PUSH_BAR_REACH - Math.max(PUSH_BAR_DRAWN_MIN, barReach(PUSH_BAR_REACH, left + (right - left) * t))) * Math.max(0, z - bar.face)) / PUSH_BAR_REACH;
+      arr[v * 3 + 2] = bar.ahead + z - ((PUSH_BAR_REACH - Math.max(PUSH_BAR_DRAWN_MIN, barReach(PUSH_BAR_REACH, left + (right - left) * t))) * Math.max(0, z - bar.face)) / PUSH_BAR_REACH;
     }
     attr.needsUpdate = true;
+    this.coverWrites++;
+    geometry.boundingBox = null;
+    geometry.boundingSphere = null;
   }
 
   /** The drawn push bar back at its rest reach (`resetVisual`), its folds forgotten; a held reset leaves a torn bumper's bar as it lies. */
@@ -604,7 +638,19 @@ export abstract class CarParts extends CarGlass {
     const arr = attr.array as Float32Array;
     for (let v = bar.from; v < bar.to; v++) arr[v * 3 + 2] = bar.restZ[v - bar.from]!;
     attr.needsUpdate = true;
+    bar.mesh.geometry.boundingBox = null;
+    bar.mesh.geometry.boundingSphere = null;
     bar.crush.fill(NaN);
+    bar.ahead = 0;
+  }
+
+  /** The drawn push bar moved with its bumper's face, which the cover laid on a dented skin (`rideCover`) puts `ahead` (m) of its rest place: its fold is read from the face. */
+  protected standBar(ahead: number): void {
+    const bar = this.drawnBar;
+    // Not folded since it was built or reset (`crush` NaN): the pose that folds it reads `ahead` then.
+    if (!bar || ahead === bar.ahead) return;
+    bar.ahead = ahead;
+    if (!Number.isNaN(bar.crush[0]!)) this.placeBar();
   }
 
   /**
@@ -619,8 +665,6 @@ export abstract class CarParts extends CarGlass {
     const o = p.object;
     const x0 = o.position.x;
     const y0 = o.position.y - p.hingeT * BUMPER_SAG;
-    // The ancestors' matrices do not change while the roll is searched: brought up to date once, each probe then poses `o` alone.
-    o.parent?.updateWorldMatrix(true, false);
     if (!this.hungLow(o, x0, y0, px, roll) || this.group.matrixWorld.elements[5]! < UPRIGHT_UP_Y) return;
     this.poseLifted = true;
     const flat = this.hungLack(o, x0, y0, px, 0);
@@ -674,7 +718,8 @@ export abstract class CarParts extends CarGlass {
   /** Pose `o` (`poseHung`); true when its box stands `BUMPER_CLEAR` over the highest ground under it (or there is none), so no vertex can be low. */
   private hungClear(o: THREE.Object3D, x0: number, y0: number, px: number, r: number): boolean {
     this.poseHung(o, x0, y0, px, r);
-    growDrawn(o, _box.makeEmpty());
+    // A dented cover reaches past its rest box: read at rest, its low end hung 2 mm in the road.
+    growDrawn(o, _box.makeEmpty(), null, true);
     const high = groundUnderBox(_box);
     return high === NO_FLOOR || _box.min.y >= high + BUMPER_CLEAR;
   }
@@ -1198,13 +1243,13 @@ export abstract class CarParts extends CarGlass {
   /** Poses what was left owed and brings the meshes' world matrices up to date: a shot's ray meets the drawn parts, whoever sees the car. */
   poseNow(): void {
     if (!this.wait.owed) return;
-    this.poseOwed();
+    this.settleOwed();
     this.group.updateMatrixWorld(true);
   }
 
   /** A door pane rides its door's drawn pose: settled first, whoever sees the car (the ejection places a driver from it). */
   override glassWorld(name: GlassName, out: THREE.Vector3): THREE.Vector3 {
-    if (this.wait.owed) this.poseOwed();
+    if (this.wait.owed) this.settleOwed();
     return super.glassWorld(name, out);
   }
 
@@ -1212,19 +1257,19 @@ export abstract class CarParts extends CarGlass {
   override lampWorld(i: number, pos: THREE.Vector3, dir: THREE.Vector3, parentsCurrent = false): GlowKind | null {
     const kind = super.lampWorld(i, pos, dir, parentsCurrent);
     if (!this.wait.owed || (kind !== "red" && kind !== "blue")) return kind;
-    this.poseOwed();
+    this.settleOwed();
     return super.lampWorld(i, pos, dir, false);
   }
 
   /** Shards burst from the pane's drawn place, which rides its door: settled first. */
   protected override shatterGlass(g: GlassPane): void {
-    if (this.wait.owed) this.poseOwed();
+    if (this.wait.owed) this.settleOwed();
     super.shatterGlass(g);
   }
 
   /** Part `slot`'s drawn box in its own frame into `out`; returns its object, its world matrix current: the dummies' world's stand-in for it. */
   partBox(slot: number, out: THREE.Box3): THREE.Object3D {
-    if (this.wait.owed) this.poseOwed();
+    if (this.wait.owed) this.settleOwed();
     const o = this.parts[slot]!.object;
     o.updateWorldMatrix(true, true);
     growDrawn(o, out.makeEmpty(), _frame.copy(o.matrixWorld).invert());
@@ -1563,12 +1608,23 @@ export abstract class CarParts extends CarGlass {
     poseShell(p.region!, (p.object as THREE.Mesh).geometry, skin, p.hingeT, detSin(this.deform.crushElapsed * SHELL_FLUTTER_RATE));
   }
 
+  /** `p`, a bumper on the car posed but not yet hung: its cover laid over the skin round it (`DeformableCar`), the drawn one, or for one leaving the car (`drawn` false) the sim's last bake. */
+  protected fitCover(_p: DetachPart, _drawn: boolean): void {}
+
+  /** `p`, a bumper hung as it would in still air: the skin under it is sunk for that (`DeformableCar`), not for each beat of the wind. */
+  protected noteHang(_p: DetachPart): void {}
+
   /** The skin of a lid or light bar just torn off, as the sim's last bake has it (`DeformableCar`): its loose shape is measured off it. */
   protected skinTorn(_p: DetachPart): void {}
 
+  /** The body's drawn skin as a hinged shell is bent from it: nothing of it sunk under a panel (`DeformableCar`). */
+  protected shellSkin(): THREE.BufferGeometry {
+    return this.body.geometry;
+  }
+
   /** Bend the open shell to its last pose's hinge value and flutter, its drop held off `floor` (`poseShell`; null: free of the road). */
   private bendShell(p: DetachPart, floor: Float64Array | null): void {
-    p.held = poseShell(p.region!, (p.object as THREE.Mesh).geometry, this.body.geometry, p.posed, p.shellFlutter, floor);
+    p.held = poseShell(p.region!, (p.object as THREE.Mesh).geometry, this.shellSkin(), p.posed, p.shellFlutter, floor);
   }
 
   /**

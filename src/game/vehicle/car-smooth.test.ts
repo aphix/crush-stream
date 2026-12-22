@@ -402,20 +402,9 @@ describe("given every part whose hard edges are declared, as built for every bod
   }
 });
 
-/** Styles whose drawn bumper still shades a fold over the bumper crease smooth, with its owner and the reading: the owner's ticket turns them live. */
-const BUMPER_FOLDS_OPEN: Partial<Record<CarStyleId, string>> = {
-  sedan: "lamps lane: the seam cover's band, met on the skin across the bumper's side corner, welds front 5 folds of 70° and more",
-  wagon: "lamps lane: the seam cover's band, met on the skin across the bumper's side corner, welds front 2 folds of 70° and more",
-};
-
-describe("given every style's bumpers as its car wears them (the fascia with its fittings and seam cover merged in)", () => {
+describe("given every style's bumpers as its car wears them (the cover with its fittings merged in)", () => {
   for (const id of CAR_STYLE_IDS) {
-    const name = `when a ${id}'s drawn bumpers' edges are read against the bumper's ${CREASE_DEGREES.bumper}° crease, then no sharper edge shares its vertices: a fold the merge brought in shades as a crease, not a soft blob`;
-    if (BUMPER_FOLDS_OPEN[id] !== undefined) {
-      it.todo(`${name} (${BUMPER_FOLDS_OPEN[id]})`);
-      continue;
-    }
-    it(name, () => {
+    it(`when a ${id}'s drawn bumpers' edges are read against the bumper's ${CREASE_DEGREES.bumper}° crease, then no sharper edge shares its vertices: a fold the merge brought in shades as a crease, not a soft blob`, () => {
       const car = new DeformableCar(paint(), new THREE.Scene(), null, id);
       for (const end of ["bumperF", "bumperR"] as const) {
         const group: THREE.Object3D = car[end];

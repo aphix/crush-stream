@@ -21,7 +21,7 @@ import { FINE_HZ } from "../kernel/constants.ts";
  */
 const H = Math.fround(1 / FINE_HZ);
 const STEPS = 6 * FINE_HZ;
-const SPEED = 60 / 3.6;
+const SPEED = 55 / 3.6;
 /** The second car starts this far down the road (m) and this far off the first's line, so the two do not meet square. */
 const GAP = 40;
 const OFFSET = 0.8;

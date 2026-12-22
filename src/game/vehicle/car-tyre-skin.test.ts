@@ -1050,9 +1050,9 @@ const TEARING_KPH = 80;
 const WALL_RUN_IN_M = 6.2;
 const TEARING_STEPS = FINE_HZ;
 
-/** Every torn part of a sedan driven into a wall, its skin drawn once every `drawEvery` steps: the names, and how each lies and the shape it flies as. */
-function tornAtDrawRate(drawEvery: number): { names: string; flights: number[] } {
-  const car = buildCar("sedan", "sedan");
+/** Every torn part of a `style` (a sedan or its police car) driven into a wall, its skin drawn once every `drawEvery` steps: the names, and how each lies and the shape it flies as. */
+function tornAtDrawRate(drawEvery: number, style: "sedan" | "police"): { names: string; flights: number[] } {
+  const car = buildCar(style, "sedan");
   launch(car, WALL_RUN_IN_M, 0, -Math.PI / 2, -TEARING_KPH / 3.6, 0);
   const w = makeWorld([car], true, false, FREEWHEEL);
   const draw = car.updateSkin.bind(car);
@@ -1066,8 +1066,15 @@ function tornAtDrawRate(drawEvery: number): { names: string; flights: number[] }
 
 describe(`given a sedan driven into a wall at ${TEARING_KPH} km/h, tearing an arch flare off`, () => {
   it("when the crash is drawn at every step and at every fourth step, then the same parts tear, and each flies as the same shape to the same place", () => {
-    const [each, fourth] = [tornAtDrawRate(1), tornAtDrawRate(4)];
+    const [each, fourth] = [tornAtDrawRate(1, "sedan"), tornAtDrawRate(4, "sedan")];
     expect(each.names, "a panel cut from the body's skin tore").toContain("arch");
+    expect(fourth.names, "the parts torn").toBe(each.names);
+    assertSameNumbers(fourth.flights, each.flights, "the torn parts' poses and shapes");
+  });
+
+  it("when a police car's crash is drawn at every step and at every fourth step, then its front bumper tears with its push bar folded, and flies as the same shape to the same place", () => {
+    const [each, fourth] = [tornAtDrawRate(1, "police"), tornAtDrawRate(4, "police")];
+    expect(each.names, "the control: the bumper that carries the push bar tore").toContain("bumperF");
     expect(fourth.names, "the parts torn").toBe(each.names);
     assertSameNumbers(fourth.flights, each.flights, "the torn parts' poses and shapes");
   });

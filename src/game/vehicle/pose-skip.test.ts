@@ -94,6 +94,16 @@ function deepen(car: DeformableCar): void {
   car.deform.skinLoaded();
 }
 
+/** Where a car fresh from the same load, `deepened` or not, poses its front bumper on flat ground: at its seat plus how far its masses moved. Asked before a road is raised. */
+function freshPose(deepened: boolean): THREE.Vector3 {
+  const car = loadedCar();
+  if (deepened) {
+    deepen(car);
+    car.updateSkin();
+  }
+  return car["parts"].find((p) => p.name === BUMPER_F)!.object.position.clone();
+}
+
 /** A flat road at height `y`, under everything. */
 class RaisedRoad extends Ground {
   constructor(y: number) {
@@ -124,16 +134,17 @@ describe("given a cruiser a load crushed that leaves it no wreck", () => {
     expect(car.partWrites).toBe(before);
   });
 
-  it("when the load deepens and it is re-skinned, then the front bumper is posed on its masses", () => {
+  it("when the load deepens and it is re-skinned, then the front bumper is posed as far in as its masses moved", () => {
     const car = loadedCar();
     const bumper = car["parts"].find((p) => p.name === BUMPER_F)!;
+    const masses = (): number => (car.deform.massLocal("bumperFL").z + car.deform.massLocal("bumperFR").z) / 2;
+    const [from, massesFrom] = [bumper.object.position.z, masses()];
     deepen(car);
     const before = car.partWrites;
     car.updateSkin();
     expect(car.partWrites).toBeGreaterThan(before);
-    const fl = car.deform.massLocal("bumperFL");
-    const fr = car.deform.massLocal("bumperFR");
-    expect(Math.abs(bumper.object.position.z - (fl.z + fr.z) / 2)).toBeLessThan(1e-9);
+    expect(massesFrom - masses(), "control: the load pushed the masses in").toBeGreaterThan(1e-3);
+    expect(Math.abs(bumper.object.position.z - from - (masses() - massesFrom))).toBeLessThan(1e-9);
   });
 
   it("when the load deepens off-screen and its skin is flushed late, then its parts still stand on the masses", () => {
@@ -150,48 +161,40 @@ describe("given a cruiser a load crushed that leaves it no wreck", () => {
   it("when a raised road lifted its bumper and it drives on to flat ground, then the bumper is not left lifted", () => {
     const car = loadedCar();
     const bumper = car["parts"].find((p) => p.name === BUMPER_F)!;
-    const offMasses = (): number => {
-      const fl = car.deform.massLocal("bumperFL");
-      const fr = car.deform.massLocal("bumperFR");
-      return Math.abs(bumper.object.position.y - (fl.y + fr.y) / 2);
-    };
-    expect(offMasses(), "control: on flat ground it stands on its masses").toBeLessThan(1e-9);
+    const flat = freshPose(true).y;
+    const lifted = (): number => Math.abs(bumper.object.position.y - flat);
     setGround(new RaisedRoad(0.5));
     deepen(car); // the masses move, so the signature changes and the parts are posed over the raised road
     car.updateSkin();
-    expect(offMasses(), "control: the raised road lifted the bumper").toBeGreaterThan(0.01);
+    expect(lifted(), "control: the raised road lifted the bumper").toBeGreaterThan(0.01);
     setGround(null);
     for (let f = 0; f < 3; f++) {
       car.group.position.x += 1;
       car.group.updateMatrixWorld(true);
       car.updateSkin();
     }
-    expect(offMasses()).toBeLessThan(1e-9);
+    expect(lifted(), "off a fresh car's with the same load").toBeLessThan(1e-9);
   });
 
   it("when a raised road lifted its bumper and the car rises clear of it, the ground under its corners unchanged, then the bumper is not left lifted", () => {
     const car = loadedCar();
     const bumper = car["parts"].find((p) => p.name === BUMPER_F)!;
-    const offMasses = (): number => {
-      const fl = car.deform.massLocal("bumperFL");
-      const fr = car.deform.massLocal("bumperFR");
-      return Math.abs(bumper.object.position.y - (fl.y + fr.y) / 2);
-    };
-    expect(offMasses(), "control: on flat ground it stands on its masses").toBeLessThan(1e-9);
+    const flat = freshPose(true).y;
+    const lifted = (): number => Math.abs(bumper.object.position.y - flat);
     setGround(new RaisedRoad(0.5));
     deepen(car); // the masses move, so the signature changes and the parts are posed over the raised road
     car.updateSkin();
-    expect(offMasses(), "control: the raised road lifted the bumper").toBeGreaterThan(0.01);
+    expect(lifted(), "control: the raised road lifted the bumper").toBeGreaterThan(0.01);
     // The car rises 0.5 m with its masses unmoved: the corner ground still reads 0.5, so only the standing lift can re-pose it.
     car.group.position.y += 0.5;
     car.group.updateMatrixWorld(true);
     car.updateSkin();
-    const off = offMasses();
+    const off = lifted();
     setGround(null);
-    expect(off).toBeLessThan(1e-9);
+    expect(off, "off a fresh car's with the same load").toBeLessThan(1e-9);
   });
 
-  it("when the car is reset and the same load lands again, then the front bumper is posed on its masses again", () => {
+  it("when the car is reset and the same load lands again, then the front bumper is posed as a fresh car's with that load", () => {
     const car = loadedCar();
     const bumper = car["parts"].find((p) => p.name === BUMPER_F)!;
     car.resetVisual(); // the replay loop's respawn: ClipSim.spawn → spawnFacing → resetVisual
@@ -199,35 +202,31 @@ describe("given a cruiser a load crushed that leaves it no wreck", () => {
     car.deform.crush[FACE_NOSE] = LOAD_M;
     car.deform.bakeLoadCrush();
     car.deform.skinLoaded();
-    const fl = car.deform.massLocal("bumperFL");
-    const fr = car.deform.massLocal("bumperFR");
-    expect(Math.abs(bumper.object.position.z - (fl.z + fr.z) / 2), "control: the reset left the bumper at rest").toBeGreaterThan(1e-6);
+    const fresh = freshPose(false);
+    expect(bumper.object.position.distanceTo(fresh), "control: the reset left the bumper at rest").toBeGreaterThan(1e-6);
     const before = car.partWrites;
     car.updateSkin();
     expect(car.partWrites).toBeGreaterThan(before);
-    expect(Math.abs(bumper.object.position.z - (fl.z + fr.z) / 2)).toBeLessThan(1e-9);
+    expect(bumper.object.position.distanceTo(fresh)).toBeLessThan(1e-9);
   });
 
   it("when a car posed clear on flat ground drives on to a step under its nose with no new crush, then its bumper is re-posed and lifted", () => {
     const car = loadedCar();
     const bumper = car["parts"].find((p) => p.name === BUMPER_F)!;
-    const offMasses = (): number => {
-      const fl = car.deform.massLocal("bumperFL");
-      const fr = car.deform.massLocal("bumperFR");
-      return Math.abs(bumper.object.position.y - (fl.y + fr.y) / 2);
-    };
+    const flat = freshPose(false).y;
+    const lifted = (): number => Math.abs(bumper.object.position.y - flat);
     setGround(new NoseStep()); // the car stands at x = 0, clear of it
-    expect(offMasses(), "control: on flat ground the bumper stands on its masses").toBeLessThan(1e-9);
+    expect(lifted(), "control: on flat ground the bumper stands as a fresh car's").toBeLessThan(1e-9);
     const before = car.partWrites;
     car.group.position.x += 1; // still clear of the step (corners at x <= 1.88, the step from x = 3)
     car.group.updateMatrixWorld(true);
     car.updateSkin();
     expect(car.partWrites, "control: a pure move over clear ground poses nothing").toBe(before);
-    expect(offMasses(), "control: and the bumper still stands on its masses").toBeLessThan(1e-9);
+    expect(lifted(), "control: and the bumper still stands there").toBeLessThan(1e-9);
     car.group.position.x += 5; // the nose is now over the step (x = 6, corners at x >= 5.12)
     car.group.updateMatrixWorld(true);
     car.updateSkin();
     expect(car.partWrites, "the ground under its corners moved: the parts are posed").toBeGreaterThan(before);
-    expect(offMasses(), "and the step lifted the bumper").toBeGreaterThan(0.01);
+    expect(lifted(), "and the step lifted the bumper").toBeGreaterThan(0.01);
   });
 });

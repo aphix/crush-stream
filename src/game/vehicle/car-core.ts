@@ -5,7 +5,7 @@ import { StreamedDeformation } from "../deform/streamed-deform.ts";
 import type { PointSkin } from "../deform/deform-rig.ts";
 import type { BodyPartName } from "../kernel/rig-spec.ts";
 import type { MaterialId } from "../kernel/material-ids.ts";
-import { BUMPER_F, LAMP_SEAT, LID, LIGHT_BAR } from "./constants.ts";
+import { BUMPER_F, BUMPER_R, LAMP_SEAT, LID, LIGHT_BAR } from "./constants.ts";
 import { computeNormalsFast } from "../deform/fast-normals.ts";
 import { PaintScrapes, paintCover, STROKE_BYTES } from "./paint-scrapes.ts";
 import { hypot2, round4 } from "../deform/physics-util.ts";
@@ -20,6 +20,7 @@ import { topSamples } from "./part-samples.ts";
 import { smoothingNow } from "./normal-smooth.ts";
 import { DOOR_GLASS_SEAT, makeBodyGlassTrim, makeDoorBeltTrim, makeDoorChromeStrips, makeRearGlass, paneHeader, privacyPane } from "./car-glass.ts";
 import { bindToSkin, type SkinRide } from "./trim-ride.ts";
+import { coverRideOf, type CoverRide } from "./bumper-ride.ts";
 import { applyDetailMap, ensureRestFrame } from "./car-detail-map.ts";
 import {
   LIGHT_BAR_FOOT,
@@ -71,6 +72,9 @@ function keepRestBox(geometry: THREE.BufferGeometry): void {
   geometry.computeBoundingBox();
   REST_BOX.set(geometry, geometry.boundingBox!.clone());
 }
+
+/** A bumper's material is read at least this far (m) in from its face: a contact lies pressed into it, and the pickup's front cover is 13 cm deep. */
+const BUMPER_DEEP = 0.2;
 
 /** The meshes the contour smoothing draws round: a car's body, bonnet, boot lid and door skins. */
 export type ShellName = "body" | "hood" | "trunk" | "doorL" | "doorR";
@@ -382,6 +386,8 @@ export interface LooseShape {
    * each rested on a corner its shell does not fill (12-73 cm off anything drawn).
    */
   readonly shell: boolean;
+  /** A bumper: it flies at the size it was crushed to, and its spare points stand where its drawn shape does (`supportShape`). */
+  readonly bumper: boolean;
   readonly invI: THREE.Vector3;
   /** The farthest a point is from `centre` (m): the body's bounding radius. */
   reach: number;
@@ -543,6 +549,15 @@ export abstract class CarCore {
   protected readonly bumperMaterials: MaterialId[] = [];
   /** The [front, rear] bumper parts, also listed in `parts`. */
   protected bumperParts!: readonly [DetachPart, DetachPart];
+  /** Each bumper's cover on the body's skin (`rideCover`), its group's pose in the car's frame before it hangs, how it hangs there in still air (`noteHang`), and the write of the drawn skin it was last laid on (`DeformableCar.skinSerial`). */
+  protected coverRides!: readonly CoverRide[];
+  protected readonly coverPoses: readonly [THREE.Matrix4, THREE.Matrix4] = [new THREE.Matrix4(), new THREE.Matrix4()];
+  protected readonly coverHangs: readonly [THREE.Matrix4, THREE.Matrix4] = [new THREE.Matrix4(), new THREE.Matrix4()];
+  protected readonly coverSkins = new Int32Array(2).fill(-1);
+  /** Counts the writes of a cover's mesh: laid on the skin, or the push bar on it moved. */
+  protected coverWrites = 0;
+  /** What draws this car between two of its skin's writes and has its picture in the meshes now (`PoseBlend`): it puts back what was written there. */
+  shownBlend: { putBack(): void } | null = null;
   protected hood: THREE.Mesh;
   protected trunk: THREE.Mesh;
   protected doorL: THREE.Group;
@@ -765,12 +780,29 @@ export abstract class CarCore {
     return this.smoothedWith > 0 ? this.bakedRest[name] : null;
   }
 
+  /** `p`, a bumper back at its seat: its cover follows from there. */
+  private seatCover(p: DetachPart): void {
+    const i = p === this.bumperParts[0] ? 0 : 1;
+    p.object.updateMatrix();
+    this.coverPoses[i].copy(p.object.matrix);
+    this.coverHangs[i].copy(p.object.matrix);
+    this.coverSkins[i] = -1;
+  }
+
+  /** `p`, a bumper back at its seat (`resetVisual`): its cover as built. */
+  protected restCover(p: DetachPart): void {
+    const i = p === this.bumperParts[0] ? 0 : 1;
+    this.restoreRest(this.bumperMeshes[i]!.geometry, this.coverRides[i]!.rest);
+    this.seatCover(p);
+  }
+
   /** The shell's rest skin back in `geo`, its normals the drawn rest ones (`normals`) or, with none, computed. */
   protected restoreRest(geo: THREE.BufferGeometry, rest: Float32Array, normals: Float32Array | null = null): void {
     const pos = geo.getAttribute("position") as THREE.BufferAttribute;
     (pos.array as Float32Array).set(rest);
     pos.needsUpdate = true;
     geo.boundingBox = null;
+    geo.boundingSphere = null;
     if (normals) this.paintNormals(geo, normals);
     else computeNormalsFast(geo);
   }
@@ -789,15 +821,19 @@ export abstract class CarCore {
   private makeBumper(front: boolean, accent: number, body: number): THREE.Group {
     const g = new THREE.Group();
     const spec = front ? this.style.bumpers.front : this.style.bumpers.rear;
-    const mesh = new THREE.Mesh(ownGeometry(this.style, front ? "bumperFront" : "bumperRear"), bumperMaterial(spec.trim, accent, body));
+    const mesh = new THREE.Mesh(ownGeometry(this.style, front ? "bumperFront" : "bumperRear"), bumperMaterial(spec.trim, accent, body, spec.detailed ? this.style : undefined));
     this.bumperMeshes.push(mesh);
     mesh.castShadow = true;
     this.flushCasters.push(mesh);
     g.add(mesh);
     if (!front) g.add(this.partSeats[PART_KIND.tailTrim]!);
     g.position.set(0, spec.seat.y, front ? spec.seat.z : -spec.seat.z);
-    mesh.geometry.computeBoundingBox();
-    this.bumperBoxes.push(new THREE.Box3().copy(mesh.geometry.boundingBox ?? new THREE.Box3()).translate(g.position));
+    if (spec.detailed) ensureRestFrame(mesh, this.group);
+    keepRestBox(mesh.geometry);
+    const box = new THREE.Box3().copy(mesh.geometry.boundingBox ?? new THREE.Box3()).translate(g.position);
+    if (front) box.min.z = Math.min(box.min.z, box.max.z - BUMPER_DEEP);
+    else box.max.z = Math.max(box.max.z, box.min.z + BUMPER_DEEP);
+    this.bumperBoxes.push(box);
     this.bumperMaterials.push(bumperMaterialId(spec.trim));
     if (front) {
       const grille = this.partSeats[PART_KIND.grille]!;
@@ -1015,14 +1051,16 @@ export abstract class CarCore {
         dent: newDentState(),
         // Every torn part may fly as its drawn shell's own points where its box leaves a corner empty (`boxShape`; ticket B, the owner's:
         // a curved panel's box corners stood 12-73 cm off anything drawn), but the mirrors and the light bar, which fly as their boxes.
-        shape: newLooseShape(!name.startsWith(PART_FAMILY.mirror) && name !== LIGHT_BAR),
+        shape: newLooseShape(!name.startsWith(PART_FAMILY.mirror) && name !== LIGHT_BAR, name === BUMPER_F || name === BUMPER_R),
       };
       this.parts.push(p);
       return p;
     };
-    this.bumperParts = [add(BUMPER_F, this.bumperF, "bumperFront", 1, 2, "two-point", 0.42), add("bumperR", this.bumperR, "bumperRear", 16, 17, "two-point", 0.4)];
+    this.bumperParts = [add(BUMPER_F, this.bumperF, "bumperFront", 1, 2, "two-point", 0.42), add(BUMPER_R, this.bumperR, "bumperRear", 16, 17, "two-point", 0.4)];
     this.bumperParts[0].bare = bumperBare(this.style, this.body.geometry, true);
     this.bumperParts[1].bare = bumperBare(this.style, this.body.geometry, false);
+    this.coverRides = this.bumperMeshes.map((mesh, i) => coverRideOf(this.style, i === 0, mesh.geometry, this.body.geometry, this.deform.restSkin));
+    for (const p of this.bumperParts) this.seatCover(p);
     this.hoodPart = add(LID.hood, this.hood, "bonnet", 3, 3, "cowl", 0.5, newSwing(hoodSpec(this.hoodRest)));
     this.lidPart = add(LID.trunk, this.trunk, "boot", 18, 18, "tail", 0.48, newSwing(lidSpec(this.style.boot)));
     for (const f of this.lampFittings) if (f.share) f.share.lid = f.kind === "hood" ? this.hoodPart : this.lidPart;

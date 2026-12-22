@@ -14,14 +14,25 @@ function skinMeshes(car: DeformableCar): THREE.Mesh[] {
   return out;
 }
 
-/** Each skin mesh's positions as they stand now: take them on the intact car, then measure a crash against them. */
-export function snapshotRest(car: DeformableCar): Map<THREE.Mesh, Float32Array> {
-  return new Map(skinMeshes(car).map((m) => [m, Float32Array.from(m.geometry.getAttribute("position").array as Float32Array)]));
+/** `mesh`'s positions as drawn, in its car's own frame: a crushed bumper's group is squashed along the car, and its cover's own numbers are longer by as much. */
+function drawnPositions(car: DeformableCar, mesh: THREE.Mesh): Float64Array {
+  car.group.updateWorldMatrix(true, false);
+  mesh.updateWorldMatrix(true, false);
+  const toCar = car.group.matrixWorld.clone().invert().multiply(mesh.matrixWorld);
+  const from = mesh.geometry.getAttribute("position");
+  const out = new Float64Array(from.count * 3);
+  const p = new THREE.Vector3();
+  for (let v = 0; v < from.count; v++) p.fromBufferAttribute(from, v).applyMatrix4(toCar).toArray(out, v * 3);
+  return out;
 }
 
-/** The longest drawn triangle edge of `geometry` over the same edge in `reference` (edges of at least `MIN_EDGE_M` there). */
-function worstEdgeRatio(geometry: THREE.BufferGeometry, reference: ArrayLike<number>): number {
-  const pos = geometry.getAttribute("position").array as Float32Array;
+/** Each skin mesh's positions as drawn now (`drawnPositions`): take them on the intact car, then measure a crash against them. */
+export function snapshotRest(car: DeformableCar): Map<THREE.Mesh, Float64Array> {
+  return new Map(skinMeshes(car).map((m) => [m, drawnPositions(car, m)]));
+}
+
+/** The longest triangle edge of `geometry`, its vertices at `pos`, over the same edge in `reference` (edges of at least `MIN_EDGE_M` there). */
+function worstEdgeRatio(geometry: THREE.BufferGeometry, pos: ArrayLike<number>, reference: ArrayLike<number>): number {
   const index = geometry.getIndex()!.array;
   let worst = 0;
   for (let t = 0; t < index.length; t++) {
@@ -35,16 +46,16 @@ function worstEdgeRatio(geometry: THREE.BufferGeometry, reference: ArrayLike<num
 }
 
 /** How many times longer than at rest the car's worst drawn skin edge is, over every visible skin mesh in `rest` (`snapshotRest`). */
-export function worstSkinStretch(car: DeformableCar, rest: Map<THREE.Mesh, Float32Array>): number {
+export function worstSkinStretch(car: DeformableCar, rest: Map<THREE.Mesh, Float64Array>): number {
   let worst = 0;
-  for (const [mesh, positions] of rest) if (mesh.visible) worst = Math.max(worst, worstEdgeRatio(mesh.geometry, positions));
+  for (const [mesh, positions] of rest) if (mesh.visible) worst = Math.max(worst, worstEdgeRatio(mesh.geometry, drawnPositions(car, mesh), positions));
   return worst;
 }
 
 /** How many times longer than the crush wrote it the body's worst drawn edge is: what the tyre hold did to the skin the sim made. */
 export function worstHoldStretch(car: DeformableCar): number {
   const written = car["bodyTyres"]!["written"];
-  return worstEdgeRatio(car.body.geometry, written);
+  return worstEdgeRatio(car.body.geometry, car.body.geometry.getAttribute("position").array, written);
 }
 
 /** How far (m) over a tyre's top the hold may stand a point it lifts: its gap (car-tyre-skin.ts `TYRE_GAP`, the most it asks) and a rounding slack. */

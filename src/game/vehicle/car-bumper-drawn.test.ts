@@ -1,12 +1,50 @@
 import { describe, expect, it } from "vitest";
+import * as THREE from "three";
+import { runWall } from "../contact/crash-scenarios.test-util.ts";
+import { newWorld, stepWorld } from "../engine/world-step.ts";
+import { QUIET_HZ } from "../kernel/constants.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
-import { makeBumperGeometry, makeCageBumperGeometry } from "./car-mesh.ts";
-import { CAR_STYLE_IDS, CAR_STYLES, type BodyStyle } from "./car-variants.ts";
+import { coverOf, coverReading, hiddenOf, trianglesOf } from "./bumper-cover.test-util.ts";
+import { BUMPER_COVERS } from "./bumper-covers.ts";
+import { darkFace } from "./bumper-dark.test-util.ts";
+import { fitCover } from "./bumper-fit.test-util.ts";
+import { makeBumperShell } from "./car-bumper-shell.ts";
+import { makeBumperGeometry } from "./car-mesh.ts";
+import { DeformableCar } from "./car.ts";
+import { lowest, RESTS } from "./loose-step.test-util.ts";
+import { paint } from "./test-support.ts";
+import { CAR_STYLE_IDS, CAR_STYLES } from "./car-variants.ts";
 
-/** `style` with the `end` bumper's drawn twin taken away: the bumper the cage reads. */
-function withoutTwin(style: BodyStyle, end: "front" | "rear"): BodyStyle {
-  return { ...style, bumpers: { ...style.bumpers, [end]: { ...style.bumpers[end], drawn: undefined } } };
-}
+/** The most of a cover (cm²) any outside view may find under the car's skin, or of its inlay under the cover. */
+const HIDDEN_CM2 = 1;
+/** The furthest (mm) a cover may stand from both the skin and the bumper it is styled on: its corners stand clear of the body's own turn, under the sill where no skin is. */
+const STRAY_MM = 65;
+/** How far (m) a bumper may move apart from the skin round it after a light hit on the car's other end, and that hit's speed (km/h). */
+const APART_M = 0.005;
+const LIGHT_KPH = 10;
+/** The skin round a bumper: the body's vertices from this far (m) inside its seat out to the car's end, up to this far over it. */
+const ROUND = { inward: 0.15, up: 0.25 } as const;
+/** The crush (m) of a light dent, and the most (cm²) of a cover any outside view may then find under the car's skin. */
+const DENT_M = 0.05;
+const DENTED_CM2 = 5;
+/**
+ * The ends whose struck corner folds hard where the cover meets the wheel arch, and the most (cm²) of theirs (they read 11.75, 6.75 and 22.75): the skin in view there may be turned no further than `SkinSink` lets it, so more of
+ * it stays before the cover. With nothing sunk the same hits read 97 (the sedan's front, now under `DENTED_CM2`), 47, 60 and 753.
+ */
+const ARCH_CORNER_CM2: Record<string, number> = { "hatchback front": 13, "monster rear": 8, "wagon front": 25 };
+/** The dark (cm², `darkFace`) each end showed before the covers, at 944f85646; an end that showed under 100 has only shut lines. */
+const DARK_BEFORE: readonly (readonly [id: (typeof CAR_STYLE_IDS)[number], front: boolean, cm2: number])[] = [["sedan", false, 2056], ["hatchback", true, 607], ["hatchback", false, 890], ["wagon", true, 1342], ["wagon", false, 924], ["pickup", true, 1176], ["police", true, 2729], ["police", false, 4243], ["monster", true, 3306], ["monster", false, 3312]];
+/** The least share of it an end keeps: a ray row more or less at a band's edge is a sixth of the thinnest. */
+const DARK_KEPT = 0.8;
+/** Landing dents push a torn bumper's drawn skin in and out by up to 5 cm where it meets no contact point: its lowest drawn point may stand this far (m) under the road. The deepest reads 34 mm (the police's rear), the next 27 (the coupe's front). */
+const SINKS = 0.04;
+/** A torn bumper is dropped this far (m) beside its car and left this long (s). */
+const DROP_X = 6;
+const DROP_S = 4;
+/** Frames a wreck is driven with its dents as they were. */
+const DRIVEN_FRAMES = 10;
+/** The baked file's unit: tenths of a millimetre. */
+const UNITS = 1e4;
 
 /** Every style's bumper ends: [style id, front]. */
 const ENDS = CAR_STYLE_IDS.flatMap((id) => ([true, false] as const).map((front) => [id, front] as const));
@@ -15,17 +53,158 @@ describe("given each style's bumper ends, drawn and as the contact cage reads th
   for (const [id, front] of ENDS) {
     const end = front ? "front" : "rear";
     const style = CAR_STYLES[id];
-    it(`when the ${id}'s ${end} bumper is built for the cage, then it is the bumper built from the style without its drawn twin, to the bit`, () => {
-      const cage = makeCageBumperGeometry(front, style).getAttribute("position");
-      const plain = makeBumperGeometry(front, withoutTwin(style, end)).getAttribute("position");
-      expect(firstMismatch(cage.array, plain.array), `${id} ${end}: the cage bumper's first differing coordinate`).toBeUndefined();
+
+    it(`when the ${id}'s ${end} bumper is looked at from thirty-six views outside, then no more than ${HIDDEN_CM2} cm² of it lies under the body or a lid, nor of its black inlay under its own cover, and none of it stands off as a fin`, () => {
+      const read = coverReading(style, front);
+      expect(read.skin, `${id} ${end}: cm² of cover under the skin, seen from ${read.view} at ${read.at}`).toBeLessThanOrEqual(HIDDEN_CM2);
+      expect(read.inlay, `${id} ${end}: cm² of inlay under the cover, seen from ${read.inlayAt}`).toBeLessThanOrEqual(HIDDEN_CM2);
+      expect(read.stray, `${id} ${end}: mm off the skin and the styled bumper at ${read.strayAt}`).toBeLessThan(STRAY_MM);
     });
-    it(`when the ${id}'s ${end} bumper is built for drawing, then it differs from the cage's exactly where the style names a drawn twin, with the same triangles`, () => {
-      const drawn = makeBumperGeometry(front, style);
-      const cage = makeCageBumperGeometry(front, style);
-      expect(drawn.getIndex()!.count, `${id} ${end}: triangle indices`).toBe(cage.getIndex()!.count);
-      const same = firstMismatch(drawn.getAttribute("position").array, cage.getAttribute("position").array) === undefined;
-      expect(same, `${id} ${end}: drawn equals cage (a twin must move something, none must move nothing)`).toBe(style.bumpers[end].drawn === undefined);
+
+    it(`when the ${id}'s ${end} cover is fitted again, then the baked file holds it point for point (scripts/bake-bumper-covers.mjs writes it)`, () => {
+      const { rows, points } = fitCover(front, style);
+      const baked = BUMPER_COVERS[id][end];
+      expect(baked.rows, `${id} ${end}: rows`).toBe(rows);
+      expect(firstMismatch(baked.points, points.map((v) => Math.round(v * UNITS))), `${id} ${end}: the baked file's first stale number`).toBeUndefined();
+    });
+
+    it(`when the ${id}'s ${end} bumper is built for the cage, then its seam moves nothing in it: the cage reads the fascia, never the drawn cover`, () => {
+      const cage = makeBumperGeometry(front, style).getAttribute("position").array;
+      const seamless = { ...style, bumpers: { ...style.bumpers, [end]: { ...style.bumpers[end], top: undefined, edge: undefined } } };
+      expect(firstMismatch(cage, makeBumperGeometry(front, seamless).getAttribute("position").array), `${id} ${end}: the cage bumper's first coordinate the seam moved`).toBeUndefined();
+      expect(firstMismatch(cage, makeBumperShell(front, style).getAttribute("position").array), `${id} ${end}: the control: the drawn cover is another shape`).toBeDefined();
+    });
+  }
+});
+
+describe("given a car driven into a wall at 10 km/h", () => {
+  for (const [id, front] of ENDS) {
+    const [hit, far] = front ? (["rear", "front"] as const) : (["front", "rear"] as const);
+    it(`when a ${id}'s ${hit} takes the hit, then its ${far} bumper has moved no more than the skin round it`, () => {
+      const car = new DeformableCar(paint(), new THREE.Scene(), null, id);
+      runWall(LIGHT_KPH, 1, hit, { car });
+      car.updateSkin();
+      expect(car.crashed, "the control: the hit crashed the car, so its bumpers are posed").toBe(true);
+      const part = car["bumperParts"][front ? 0 : 1];
+      const { seat } = CAR_STYLES[id].bumpers[far];
+      const [rest, skin] = [car.deform.restSkin, car.body.geometry.getAttribute("position").array];
+      const moved = new THREE.Vector3();
+      let round = 0;
+      for (let v = 0; v < rest.length; v += 3) {
+        if ((front ? rest[v + 2]! : -rest[v + 2]!) < seat.z - ROUND.inward || rest[v + 1]! > seat.y + ROUND.up) continue;
+        moved.x += skin[v]! - rest[v]!;
+        moved.y += skin[v + 1]! - rest[v + 1]!;
+        moved.z += skin[v + 2]! - rest[v + 2]!;
+        round++;
+      }
+      expect(round, "the control: skin vertices round the bumper").toBeGreaterThan(20);
+      moved.divideScalar(round);
+      const off = part.object.position.clone().sub(part.restPos).sub(moved);
+      expect(off.length(), `${id} ${far}: apart from its skin by ${off.toArray().map((v) => (v * 1000).toFixed(1)).join(", ")} mm (the skin moved ${moved.toArray().map((v) => (v * 1000).toFixed(1)).join(", ")})`).toBeLessThan(APART_M);
+    });
+  }
+});
+
+/** A car's front corner or rear driven into a wall, 2 km/h faster each time, until that bumper's masses stand `DENT_M` in; and how far (m) they do. */
+function dentedCar(id: (typeof CAR_STYLE_IDS)[number], front: boolean): { car: DeformableCar; crush: number } {
+  const names = front ? (["bumperFL", "bumperFR"] as const) : (["bumperRL", "bumperRR"] as const);
+  for (let kph = 6; ; kph += 2) {
+    const car = new DeformableCar(paint(), new THREE.Scene(), null, id);
+    runWall(kph, front ? 0.4 : 1, front ? "front" : "rear", { car });
+    const crush = Math.max(...names.map((name) => (front ? 1 : -1) * (car.deform.massRest(name).z - car.deform.massLocal(name).z)));
+    if (crush >= DENT_M || kph >= 40) return { car, crush };
+  }
+}
+
+describe("given a car whose bumper a light hit pushed in 5 cm", () => {
+  for (const [id, front] of ENDS) {
+    const end = front ? "front" : "rear";
+    const most = ARCH_CORNER_CM2[`${id} ${end}`] ?? DENTED_CM2;
+    it(`when the ${id}'s dented ${end} is looked at from thirty-six views outside, then no more than ${most} cm² of its cover lies under the body or a lid`, () => {
+      const { car, crush } = dentedCar(id, front);
+      expect(crush, "the control: the hit pushed the bumper in").toBeGreaterThanOrEqual(DENT_M);
+      car.flushDeferredSkin();
+      car.updateSkin();
+      car.group.updateMatrixWorld(true);
+      const inverse = car.group.matrixWorld.clone().invert();
+      const look = car.lookMeshes();
+      const mesh = look.bumpers[front ? 0 : 1]!;
+      const own = (m: THREE.Mesh): THREE.Matrix4 => inverse.clone().multiply(m.matrixWorld);
+      const skin = [look.body, look.hood, look.trunk].flatMap((m) => trianglesOf(m.geometry, own(m)));
+      const read = hiddenOf({ ...coverOf(mesh.geometry, own(mesh), CAR_STYLES[id], front), skin }, front);
+      expect(read.skin, `${id} ${end}: cm² of cover under the skin at ${(crush * 100).toFixed(1)} cm of crush, seen from ${read.view} at ${read.at}`).toBeLessThanOrEqual(most);
+    });
+  }
+});
+
+/** Every vertex `object` draws, in the world. */
+function drawnPoints(object: THREE.Object3D): THREE.Vector3[] {
+  object.updateMatrixWorld(true);
+  const out: THREE.Vector3[] = [];
+  object.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    const pos = (o.geometry as THREE.BufferGeometry).getAttribute("position");
+    for (let v = 0; v < pos.count; v++) out.push(new THREE.Vector3().fromBufferAttribute(pos, v).applyMatrix4(o.matrixWorld));
+  });
+  return out;
+}
+
+describe("given a bumper torn off a car a light hit pushed in 5 cm there", () => {
+  for (const [id, front] of ENDS) {
+    const end = front ? "front" : "rear";
+    it(`when the ${id}'s dented ${end} bumper is torn off and dropped, then it flies as its drawn shell, not its box, and comes to rest with a drawn point on the road`, () => {
+      const { car, crush } = dentedCar(id, front);
+      expect(crush, "the control: the hit pushed the bumper in").toBeGreaterThanOrEqual(DENT_M);
+      const part = car["bumperParts"][front ? 0 : 1];
+      expect(part.detached, "the control: the hit left the bumper on").toBe(false);
+      car["detachPart"](part, 0, new THREE.Vector3());
+      const { shape, object } = part;
+      expect(shape.box, `${id} ${end}: flies as its box`).toBe(false);
+      const drawn = drawnPoints(object).map((p) => object.worldToLocal(p).multiply(object.scale));
+      for (let k = 0; k < shape.count; k++) {
+        const at = new THREE.Vector3().fromArray(shape.points, k * 3).add(shape.centre);
+        // A point beside the middle plane is moved onto it (`pairLone`), a centimetre at most.
+        const off = Math.min(...drawn.map((p) => (at.x === 0 ? Math.hypot(p.y - at.y, p.z - at.z) + Math.max(0, Math.abs(p.x) - RESTS) : p.distanceTo(at))));
+        expect(off, `${id} ${end}: contact point ${k} at ${at.toArray().map((v) => v.toFixed(3)).join(", ")} (m) from the nearest drawn one`).toBeLessThan(1e-4);
+      }
+      object.position.set(car.group.position.x + DROP_X, 1, car.group.position.z);
+      part.velocity.set(0, 0, 0);
+      const world = newWorld([car]);
+      for (let t = 0; t < DROP_S; t += 1 / QUIET_HZ) stepWorld(world, 1 / QUIET_HZ);
+      const low = Math.min(...drawnPoints(object).map((p) => p.y));
+      expect(Math.abs(lowest(part)), `${id} ${end}: its lowest contact point over the road (m)`).toBeLessThanOrEqual(RESTS);
+      expect(low, `${id} ${end}: its lowest drawn point hovers over the road (m)`).toBeLessThanOrEqual(RESTS);
+      expect(low, `${id} ${end}: its lowest drawn point stands in the road (m)`).toBeGreaterThanOrEqual(-SINKS);
+    });
+  }
+});
+
+describe("given a police car whose nose a light hit pushed in 5 cm", () => {
+  it(`when it is driven ${DRIVEN_FRAMES} frames with its dents as they were, then its front cover is laid no more; when its skin is written again, then it is laid once`, () => {
+    const { car } = dentedCar("police", true);
+    car.updateSkin();
+    const part = car["bumperParts"][0];
+    const cover = car["bumperMeshes"][0]!.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const [laid, posed] = [cover.version, car.partWrites];
+    for (let frame = 0; frame < DRIVEN_FRAMES; frame++) {
+      car.group.position.x += 0.3;
+      car.group.updateMatrixWorld(true);
+      car["posePart"](part);
+    }
+    expect(car.partWrites - posed, "the control: the bumper was posed on every frame").toBe(DRIVEN_FRAMES);
+    expect(cover.version - laid, "covers laid while the dents stood still").toBe(0);
+    car.deform.skinWrites++;
+    car["posePart"](part);
+    car["posePart"](part);
+    expect(cover.version - laid, "writes of the cover after the skin's (the cover, and the push bar on it if its face moved)").toBe(1);
+  });
+});
+
+describe("given a car whose bumper or nose carries a dark intake, band or valance", () => {
+  for (const [id, front, before] of DARK_BEFORE) {
+    const end = front ? "front" : "rear";
+    it(`when the ${id}'s ${end} is looked at from straight ahead, then it shows at least ${DARK_KEPT * 100} % of the dark it showed before its cover (${before} cm²)`, () => {
+      expect(darkFace(id, front), `${id} ${end}: cm² drawn dark`).toBeGreaterThanOrEqual(DARK_KEPT * before);
     });
   }
 });

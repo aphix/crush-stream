@@ -79,9 +79,9 @@ export function landOn(pos: THREE.Vector3, vel: THREE.Vector3, floor: number, mu
 /** The body's own points, as many as its shape can hold: a box's eight corners and twelve edge middles (or its shell's points farthest along those twenty ways), a wheel's two rims. */
 export const SHAPE_POINTS = 20;
 
-/** A shape for a body of at most `SHAPE_POINTS` points, empty until `boxShape` or `wheelShape` fills it; `shell`: it may fly as its drawn shell's own points (`LooseShape.shell`). */
-export function newLooseShape(shell = false): LooseShape {
-  return { points: new Float64Array(3 * SHAPE_POINTS), count: 0, centre: new THREE.Vector3(), half: new THREE.Vector3(), plate: 0, box: false, shell, invI: new THREE.Vector3(), reach: 0, asleep: false, sleepX: 0, sleepZ: 0, airborne: false, restFor: 0 };
+/** A shape for a body of at most `SHAPE_POINTS` points, empty until `boxShape` or `wheelShape` fills it; `shell`: it may fly as its drawn shell's own points (`LooseShape.shell`), `bumper`: it is one (`LooseShape.bumper`). */
+export function newLooseShape(shell = false, bumper = false): LooseShape {
+  return { points: new Float64Array(3 * SHAPE_POINTS), count: 0, centre: new THREE.Vector3(), half: new THREE.Vector3(), plate: 0, box: false, shell, bumper, invI: new THREE.Vector3(), reach: 0, asleep: false, sleepX: 0, sleepZ: 0, airborne: false, restFor: 0 };
 }
 
 /** `shape` as `newLooseShape` made it: not measured, awake, no sleep place. A body back on its car (`resetVisual`) flies afresh when next torn, as a new car's would. */
@@ -178,6 +178,8 @@ function shellOf(geo: THREE.BufferGeometry, m: THREE.Matrix4): void {
   for (let c = 0; c < 8; c++) shellPush(_p.set(c & 1 ? b.max.x : b.min.x, c & 2 ? b.max.y : b.min.y, c & 4 ? b.max.z : b.min.z).applyMatrix4(m));
 }
 
+const crushedSize = (scale: number): number => Math.round(scale * 1e4) / 1e4;
+
 /**
  * `shape` as `object` drawn, in its own frame: its bounding box (`halfBox`), or, for a shape that may (`LooseShape.shell`) and whose shell does
  * not fill every corner of that box, its shell's own points (`supportShape`). Measured once per part, when it first flies (`stepLoose`), and
@@ -187,7 +189,10 @@ export function boxShape(shape: LooseShape, object: THREE.Object3D): void {
   _box.makeEmpty();
   SHELL.n = 0;
   FACING.fill(0);
-  growBox(object, new THREE.Matrix4(), shape.shell);
+  const frame = new THREE.Matrix4();
+  // A crushed bumper is drawn at a scale of its own (`posePart`), and flies at it: to a ten-thousandth, so a client, whose masses were rounded for the wire, measures its host's.
+  if (shape.bumper) frame.makeScale(crushedSize(object.scale.x), crushedSize(object.scale.y), crushedSize(object.scale.z));
+  growBox(object, frame, shape.shell);
   if (_box.isEmpty()) _box.set(_size.set(-MIN_HALF, -MIN_HALF, -MIN_HALF), _geoBox.max.set(MIN_HALF, MIN_HALF, MIN_HALF));
   _box.getCenter(shape.centre);
   _box.getSize(_size).multiplyScalar(0.5);
@@ -257,7 +262,9 @@ function supportShape(shape: LooseShape): void {
     shape.points[k * 3 + 1] = SHELL.xyz[at + 1]! - c.y;
     shape.points[k * 3 + 2] = SHELL.xyz[at + 2]! - c.z;
   }
+  if (shape.bumper) pairLone(shape);
   completeTwins(shape);
+  if (shape.bumper) reachOut(shape);
   let reach = 0;
   for (let k = 0; k < SHAPE_POINTS * 3; k += 3) reach = Math.max(reach, Math.sqrt(shape.points[k]! ** 2 + shape.points[k + 1]! ** 2 + shape.points[k + 2]! ** 2));
   shape.reach = reach;
@@ -266,12 +273,25 @@ function supportShape(shape: LooseShape): void {
 
 const CORNER_FILL_SQ = CORNER_FILL * CORNER_FILL;
 
-/** Whether a point of `shape` (about its middle) stands within `CORNER_FILL` of (`x`, `y`, `z`). */
-function supportNear(shape: LooseShape, x: number, y: number, z: number): boolean {
-  for (let k = 0; k < SHAPE_POINTS * 3; k += 3) {
-    if ((shape.points[k]! - x) ** 2 + (shape.points[k + 1]! - y) ** 2 + (shape.points[k + 2]! - z) ** 2 <= CORNER_FILL_SQ) return true;
+/** The slot of `shape`'s point (about its middle) nearest (`x`, `y`, `z`) within `CORNER_FILL`, -1 for none. */
+function supportNearest(shape: LooseShape, x: number, y: number, z: number): number {
+  let near = CORNER_FILL_SQ;
+  let slot = -1;
+  for (let k = 0; k < SHAPE_POINTS; k++) {
+    const off = (shape.points[k * 3]! - x) ** 2 + (shape.points[k * 3 + 1]! - y) ** 2 + (shape.points[k * 3 + 2]! - z) ** 2;
+    if (off > near) continue;
+    near = off;
+    slot = k;
   }
-  return false;
+  return slot;
+}
+
+/** Slot `k` of `shape` takes the shell point `at` (`SHELL.xyz`). */
+function takeShellPoint(shape: LooseShape, k: number, at: number): void {
+  const c = shape.centre;
+  shape.points[k * 3] = SHELL.xyz[at]! - c.x;
+  shape.points[k * 3 + 1] = SHELL.xyz[at + 1]! - c.y;
+  shape.points[k * 3 + 2] = SHELL.xyz[at + 2]! - c.z;
 }
 
 /** The last slot of `shape` whose point an earlier slot holds as well (the farthest point along two ways is one), -1 where none repeats. */
@@ -298,11 +318,36 @@ function shellNearest(c: { x: number; y: number; z: number }, x: number, y: numb
   return at;
 }
 
+/** A part whose middle stands this near (m) its car's middle plane is drawn the same either side of it. */
+const MIRRORED = 1e-4;
+
+/** A point within half `CORNER_FILL` of the middle plane goes onto it, its own mirror image. Any other whose mirror image stands only near another chosen point moves, twice `CORNER_FILL` at most, to the drawn mirror image of that point: the two are then a pair. */
+function pairLone(shape: LooseShape): void {
+  const c = shape.centre;
+  if (Math.abs(c.x) > MIRRORED) return;
+  for (let k = 0; k < SHAPE_POINTS; k++) {
+    if (Math.abs(shape.points[k * 3]! + c.x) <= CORNER_FILL / 2) {
+      shape.points[k * 3] = -c.x;
+      continue;
+    }
+    const x = -shape.points[k * 3]! - 2 * c.x;
+    const y = shape.points[k * 3 + 1]!;
+    const z = shape.points[k * 3 + 2]!;
+    const twin = supportNearest(shape, x, y, z);
+    if (twin < 0) continue;
+    const [tx, ty, tz] = [shape.points[twin * 3]!, shape.points[twin * 3 + 1]!, shape.points[twin * 3 + 2]!];
+    if ((tx - x) ** 2 + (ty - y) ** 2 + (tz - z) ** 2 < MIRRORED * MIRRORED) continue;
+    const at = shellNearest(c, -tx - 2 * c.x, ty, tz);
+    if (at >= 0) takeShellPoint(shape, k, at);
+  }
+}
+
 /**
  * A shell drawn the same either side of its car's middle plane (a bumper) is supported the same either side. The farthest point along a way
  * can tie between a pair of mirror images (a bumper's two lower front ends) and one slot takes one of them, which left the part on a lone
  * front point that tipped it forward end over end as it slid. A drawn mirror image of a chosen point that no chosen point stands at goes in
- * a slot another repeats.
+ * a slot another repeats. On a part whose middle is its car's, an image a chosen point only stands near (a cover's lip beside its rim's return, 12 mm)
+ * is no twin: `pairLone` has made those exact first, or the part rests twisted and curves as it slides.
  */
 function completeTwins(shape: LooseShape): void {
   const c = shape.centre;
@@ -310,14 +355,75 @@ function completeTwins(shape: LooseShape): void {
     const x = -shape.points[k * 3]! - 2 * c.x;
     const y = shape.points[k * 3 + 1]!;
     const z = shape.points[k * 3 + 2]!;
-    if (supportNear(shape, x, y, z)) continue;
+    if (supportNearest(shape, x, y, z) >= 0) continue;
     const at = shellNearest(c, x, y, z);
     const slot = at < 0 ? -1 : repeatedSlot(shape);
     if (slot < 0) continue;
-    shape.points[slot * 3] = SHELL.xyz[at]! - c.x;
-    shape.points[slot * 3 + 1] = SHELL.xyz[at + 1]! - c.y;
-    shape.points[slot * 3 + 2] = SHELL.xyz[at + 2]! - c.z;
+    takeShellPoint(shape, slot, at);
   }
+}
+
+/** The ways `reachOut` looks: every direction of whole steps up to two along each axis, one of each, as unit vectors. */
+const WAYS = ((): Float64Array => {
+  const ways: number[] = [];
+  for (let x = -2; x <= 2; x++) {
+    for (let y = -2; y <= 2; y++) {
+      for (let z = -2; z <= 2; z++) {
+        if (x % 2 === 0 && y % 2 === 0 && z % 2 === 0) continue;
+        const long = Math.sqrt(x * x + y * y + z * z);
+        ways.push(x / long, y / long, z / long);
+      }
+    }
+  }
+  return Float64Array.from(ways);
+})();
+/** Per way of `WAYS`, the shell point farthest along it (`SHELL.xyz` index). */
+const FARTHEST = new Int32Array(WAYS.length / 3);
+
+/**
+ * The slots of `shape` that repeat another's point go to the drawn points that stand out farthest past all of them (`WAYS`), farthest first, until none stands out
+ * `CORNER_FILL`: the box's twenty ways miss a push bar's post or a wrapped end's tip, which then sinks into the road. On a part whose middle is its car's, a point goes in with its mirror image.
+ */
+function reachOut(shape: LooseShape): void {
+  const c = shape.centre;
+  for (let w = 0; w < FARTHEST.length; w++) FARTHEST[w] = shellFarthest(c, WAYS[w * 3]!, WAYS[w * 3 + 1]!, WAYS[w * 3 + 2]!);
+  for (let slot = repeatedSlot(shape); slot >= 0; slot = repeatedSlot(shape)) {
+    const at = farthestOut(shape);
+    if (at < 0) return;
+    const [x, y, z] = [shape.points[slot * 3]!, shape.points[slot * 3 + 1]!, shape.points[slot * 3 + 2]!];
+    takeShellPoint(shape, slot, at);
+    if (Math.abs(c.x) > MIRRORED || Math.abs(SHELL.xyz[at]!) <= MIRRORED) continue;
+    const twin = shellNearest(c, -SHELL.xyz[at]! - c.x, SHELL.xyz[at + 1]! - c.y, SHELL.xyz[at + 2]! - c.z);
+    const other = repeatedSlot(shape);
+    if (twin >= 0 && other >= 0) takeShellPoint(shape, other, twin);
+    // No slot is left for its image: a lone point would tip the part to one side.
+    else {
+      shape.points[slot * 3] = x;
+      shape.points[slot * 3 + 1] = y;
+      shape.points[slot * 3 + 2] = z;
+      return;
+    }
+  }
+}
+
+/** The `SHELL.xyz` index of the point in `FARTHEST` that stands out most past `shape`'s points along its way, -1 when none does by `CORNER_FILL`. */
+function farthestOut(shape: LooseShape): number {
+  const c = shape.centre;
+  let most = CORNER_FILL;
+  let at = -1;
+  for (let w = 0; w < FARTHEST.length; w++) {
+    const x = WAYS[w * 3]!;
+    const y = WAYS[w * 3 + 1]!;
+    const z = WAYS[w * 3 + 2]!;
+    const i = FARTHEST[w]!;
+    let past = Infinity;
+    const out = (SHELL.xyz[i]! - c.x) * x + (SHELL.xyz[i + 1]! - c.y) * y + (SHELL.xyz[i + 2]! - c.z) * z;
+    for (let k = 0; k < SHAPE_POINTS * 3; k += 3) past = Math.min(past, out - (shape.points[k]! * x + shape.points[k + 1]! * y + shape.points[k + 2]! * z));
+    if (past <= most) continue;
+    most = past;
+    at = i;
+  }
+  return at;
 }
 
 /** `shape` as a box of half extents `hx`, `hy`, `hz` about its `centre`: its eight corners and twelve edge middles, and the inverse inertia per unit mass of a solid box that size (a hood is a sheet: its spin about its own length is as easy as its tilt). */
@@ -393,13 +499,13 @@ export const AIR_DENSITY = 1.225;
 /** A flat plate's normal-force coefficient broadside to the wind: Hoerner's square plate (Fluid-Dynamic Drag, 1965, fig. 29). */
 export const PLATE_CN_BROADSIDE = 1.17;
 /** Its rise per unit sin α below stall: a low-aspect-ratio plate's lift slope (πA/2 for A ≈ 1.3), meeting the broadside value at sin α 0.585 (36°), Hoerner's square plate's stall. */
-const PLATE_CN_SLOPE = 2;
+export const PLATE_CN_SLOPE = 2;
 /** The centre of pressure stands this share of the chord ahead of the plate's middle up to `CP_QUARTER_TO` incidence, then moves linearly to the middle at `CP_MIDDLE_FROM` (Holmes, English and Letchford, flat plates as wind-borne debris, after Tachikawa 1983). */
 const CP_QUARTER = 0.25;
 const CP_QUARTER_TO = (20 * Math.PI) / 180;
 const CP_MIDDLE_FROM = (60 * Math.PI) / 180;
 /** A sheet lying on what it slides on takes this uplift coefficient on its plan area from the wind over its top: Wang and Letchford's sheet flight-initiation tests (ICWE 2003) for the Wills, Lee and Wyatt threshold model. */
-const SHEET_LIFTOFF_CF = 0.15;
+export const SHEET_LIFTOFF_CF = 0.15;
 
 /** Part masses (kg) from a 2011 Honda Accord's teardown (NHTSA mass-reduction study, DOT HS 811 666): hood 17.9, front door 29.5, front fender 3.7 (an arch flare is its fender). A trunk lid's is its car's (`HingeSpec.kg`). */
 const HOOD_KG = 17.9;
@@ -522,7 +628,9 @@ export function stepLoose(p: LooseBody, dt: number, owner: number, dent?: DentSt
   // A side it is in (a car's flank, a wall) holds nothing up: only rows on a face flatter than the friction cone count as resting points.
   let held = 0;
   for (let c = 0; c < n; c++) if (N[c]!.y >= HOLDING_NY) held++;
-  shape.restFor = slow && held >= 2 ? shape.restFor + dt : 0;
+  // A bumper's bowed foot can stand on its middle alone, propped by its ends against the car it lies in: two such props hold it as a second foot does.
+  const propped = shape.bumper && held === 1 && n >= 3;
+  shape.restFor = slow && (held >= 2 || propped) ? shape.restFor + dt : 0;
   // Resting on three points or more at no more than `REST_SPEED`, or on two for `TWO_POINT_REST_S`: at rest.
   if (slow && (held >= 3 || shape.restFor >= TWO_POINT_REST_S)) {
     v.set(0, 0, 0);

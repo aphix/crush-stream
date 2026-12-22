@@ -1,0 +1,58 @@
+import * as THREE from "three";
+import { beforeAll, describe, expect, it } from "vitest";
+import { carPieces } from "./lib/drawn-shapes.mjs";
+import { lampFaults, lampUnits } from "./lib/lamp-cover.mjs";
+import { stubBrowser } from "../src/game/engine/engine-headless.test-util.ts";
+import { CAR_STYLE_IDS } from "../src/game/vehicle/car-variants.ts";
+
+/** The most (cm²) of a panel, or of a lamp's own lower layer, that may show through one lamp in any view. */
+const MOST_CM2 = 0.5;
+const POSES = [
+  { name: "as built", pose: null },
+  { name: "with its doors and lids open", pose: "open" },
+  { name: "stripped of its bumpers, doors and lids", pose: "stripped" },
+];
+
+const THROUGH = ["skinOverLens", "skinOverCell", "skinOverInlay", "skinOverBezel", "lensOverCell", "underOverInlay", "lensOverBezel", "hole", "floats"];
+
+/** A flat sheet `size` (m) square facing back, its middle at x 0.5, y 0.6 and `z`, as a piece of a car. */
+function sheet(piece, size, z, layer) {
+  const geometry = new THREE.PlaneGeometry(size, size).rotateY(Math.PI).translate(0.5, 0.6, z);
+  if (layer !== undefined) geometry.userData.lampLayers = new Array(4).fill(layer);
+  return { piece, geometry, matrix: new THREE.Matrix4(), ...(layer === undefined ? {} : { lamp: "tail r" }) };
+}
+
+const faultsOn = (pieces) => lampFaults(pieces)[0].faults;
+
+describe("given a flat lamp 10 cm square on a flat panel", () => {
+  it("when a 4 cm square of the panel stands 2 mm before the lens, then its 16 cm² are read as skin over the lens, and none of them with the panel behind it", () => {
+    const [body, lens] = [sheet("body", 0.4, -2), sheet("lamp unit 1", 0.1, -2.003, 1)];
+    expect(faultsOn([body, lens]).skinOverLens.cm2, "the panel behind the lens (cm²)").toBe(0);
+    expect(faultsOn([body, lens, sheet("trunk", 0.04, -2.005)]).skinOverLens.cm2, "the square before the lens (cm²)").toBeGreaterThan(15);
+  });
+
+  it("when its lens stands 12 mm off the panel, then its middle is read as floating", () => {
+    expect(faultsOn([sheet("body", 0.4, -2), sheet("lamp unit 1", 0.1, -2.012, 1)]).floats.cm2, "floating lens (cm²)").toBeGreaterThan(80);
+  });
+
+  it("when a cell lies 2 mm behind the lens it belongs over, then it is read as hidden by the lens", () => {
+    const cell = sheet("lamp unit 1", 0.05, -2.001, 2);
+    expect(faultsOn([sheet("body", 0.4, -2), sheet("lamp unit 1", 0.1, -2.003, 1), cell]).lensOverCell.cm2, "the cell under the lens (cm²)").toBeGreaterThan(15);
+  });
+});
+
+describe("given every car style's lamps where they sit", () => {
+  beforeAll(() => stubBrowser());
+
+  for (const id of CAR_STYLE_IDS) {
+    for (const { name, pose } of POSES) {
+      it(`when the ${id} is looked at ${name}, then no head or tail lamp, lid share, marker or high brake lamp shows over ${MOST_CM2} cm² of panel or of its own lower layers through it, or a hole, from any side`, () => {
+        const pieces = carPieces(id, pose, true);
+        const lamps = lampFaults(pieces.filter(({ piece, lamp }) => lamp !== undefined || !piece.startsWith("part ")));
+        const shown = lamps.flatMap((lamp) => THROUGH.filter((fault) => !(lamp.faults[fault].cm2 <= MOST_CM2)).map((fault) => `${lamp.name}: ${fault} ${lamp.faults[fault].cm2.toFixed(2)} cm² at ${lamp.faults[fault].at}`));
+        expect(lampUnits(pieces).filter(({ name: unit }) => / (head|tail) /.test(unit)).length, "head and tail lamps read").toBe(4);
+        expect(shown.join("; "), `${id} ${name}`).toBe("");
+      });
+    }
+  }
+});

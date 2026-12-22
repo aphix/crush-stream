@@ -126,7 +126,7 @@ The trunk lid, hatch, SUV liftgate and pickup/monster drop gate (part slot 3, `L
   past `HOOD_CRUSH_ON` (0.10 m) over `HOOD_CRUSH_RANGE` (0.6 m), so `HOOD_CRUSH_RANGE · hingeT` is the length the crash took off its chord; sheet steel
   keeps its length, so `share` (0.25) of that buckles the hood out of its plane: a V on its crease line (`crease` 0.5, the middle) of height
   `½·√(L² − (L − share·range·hingeT)²)` over the lattice skin (`ridgeHeight`, L the chord from its hinge edge to its free edge), straight lines to its two edges.
-  `DeformableCar.skinHood` writes it on the bonnet's skin after `skinPanel`, and the cage's hood panel (`CageLive.panelRidge`, `skinCage`) stands the same
+  `DeformableCar.skinHood` writes it on the bonnet's skin after `skinPanel` and the ride of its rim on the body's skin (`rideRim`, CAR_MODELS.md), and the cage's hood panel (`CageLive.panelRidge`, `skinCage`) stands the same
   height on the same lattice, so the surface other cars stand on is the buckled hood. No whole-lid turn or lift: the hood's crash pose is its fold, and
   the swing past its jam (the catch, a hand's opening) turns it about the cowl. The boot lid keeps its rigid jam (it has no `fold`). A 56 km/h wall folds the
   hood 13 cm over the line between its ends (its rear third turning up 16°, its front third down 25° from rest), 20 km/h none (under its yield).

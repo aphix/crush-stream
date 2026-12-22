@@ -2,7 +2,8 @@
  * The showcase's drawn shapes as files, with no GL. Every distinct kind is built by the game's own builders in node and written as `<kind>.obj` in world space (y up), with a
  * `manifest.json` (kind, group, triangles, bounds):
  *   - every placed prefab once per look (a tree per species, a building per facade style), from the gallery's and the far block's placements;
- *   - every car style as built, opened and stripped, whole, and as built per part (body, hood, trunk, doors, bumpers, glass, trim parts), with each lamp unit and wheel design;
+ *   - every car style as built, opened and stripped, whole, and as built per part (body, hood, trunk, doors, bumpers, glass, trim parts), with each lamp unit and wheel design; in each pose also
+ *     the lamps in place by end and layer (`car-<style>-<pose>-lamps-<front|rear>-<lens|cell|inlay|bezel|foot>`) and the panels they lie on (`car-<style>-<pose>-skin-<panel>`);
  *   - every look a person wears, hung on the CPU as the vertex shader hangs it, standing; each look also posed as the game draws it (`POSED`: both stride extremes of a run, sat, kneeling,
  *     aiming, and as a seated driver), its hung rest point skinned through the part poses; the seated and street bodies and the far figure;
  *   - the rest of the set as `ShowcaseArt` builds it (facade kit, shop signs, traffic lights, guns, each enterable building's rooms streamed in), one instance a kind.
@@ -47,6 +48,8 @@ const { figureIn, posedOf } = await from("src/game/present/dummy-posed.test-util
 const { CAR_STYLE_IDS, CAR_STYLES } = await from("src/game/vehicle/car-variants.ts");
 const { makeWheelGeometry, WHEEL_DESIGNS } = await from("src/game/vehicle/car-materials.ts");
 const { drawnLamp } = await from("src/game/vehicle/part-variants.ts");
+
+const { lampTriangles, LAMP_LAYERS, LAMP_SKINS } = await from("scripts/lib/lamp-cover.mjs");
 
 /** Frames the eye stands at each enterable building's door, so its rooms are built. */
 const ROOM_FRAMES = 150;
@@ -95,8 +98,12 @@ for (const p of [...SHOWCASE_GALLERY, ...showcaseFar().placed]) {
 // Cars: each style whole in its three poses, and as built per part; the lamp units and wheel designs the batches draw.
 for (const id of CAR_STYLE_IDS) {
   for (const [poseName, pose] of CAR_POSES) {
-    for (const { piece, geometry, matrix, seated } of carPieces(id, pose, true)) {
+    const pieces = carPieces(id, pose, true);
+    // Each lamp where it sits, by layer, and the panels it lies on: what shows through a lens is one of these.
+    for (const { end, layer, triangles } of lampTriangles(pieces)) file("car-part", `car-${id}-${poseName}-lamps-${end}-${LAMP_LAYERS[layer]}`, triangles);
+    for (const { piece, geometry, matrix, seated } of pieces) {
       const triangles = trianglesOf(geometry, matrix);
+      if (LAMP_SKINS.has(piece)) file("car-part", `car-${id}-${poseName}-skin-${piece}`, triangles);
       file("car", `car-${id}-${poseName}`, triangles);
       // The wheels and lamp units are kinds of their own below: seated here only so the whole car is the one a player sees.
       if (pose === null && seated !== true) file("car-part", `car-${id}-part-${piece}`, triangles);

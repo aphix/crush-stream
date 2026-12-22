@@ -53,6 +53,7 @@ export const GLASS_ATTRIBUTE = "glassTone";
 /** `GLASS_ATTRIBUTE` y of a matte privacy pane (`privacyGlass` "matte"): over 1, so the privacy shade reads it as 1. */
 export const MATTE_PRIVACY = 2;
 export const BUMPER_F = "bumperF";
+export const BUMPER_R = "bumperR";
 /** The name of a car's head or tail lamp seat (`Object3D.name`): `addLamps` names it, the distance cut finds it. */
 export const LAMP_SEAT = "lampSeat";
 /** The name of the six small part seats (`Object3D.name`): `CarDetail`'s mid cut finds them. */

@@ -5,7 +5,8 @@ import { MAT, type MaterialId } from "../kernel/material-ids.ts";
 import { VOICES } from "../present/audio-mix.ts";
 import { DeformableCar } from "../vehicle/car.ts";
 import { cageLift } from "../vehicle/car-cage-rig.ts";
-import { CAR_STYLES } from "../vehicle/car-variants.ts";
+import { bumperMaterialId } from "../vehicle/car-materials.ts";
+import { CAR_STYLES, CAR_STYLE_IDS } from "../vehicle/car-variants.ts";
 import { paint } from "../vehicle/test-support.ts";
 import { assignClass, STYLE_CLASS } from "../vehicle/vehicle-classes.ts";
 import type { HitEvent, SoundMat } from "../present/hit-sound.ts";
@@ -317,6 +318,33 @@ describe("given a contact on one part of a car", () => {
     frame();
     expect([sink.scrapes[0]!.a, sink.scrapes[0]!.b]).toEqual(["fibreglass", "concrete"]);
   });
+});
+
+/** A wall's contact lies up to this far (m) in from a bumper's face: at it, or the car pressed into it. */
+const PRESSED_M = 0.05;
+
+describe("given a real car of every style", () => {
+  for (const id of CAR_STYLE_IDS) {
+    it(`when a ${id}'s nose or tail meets a wall, at its face or pressed ${PRESSED_M * 100} cm in, then the part read is its bumper`, () => {
+      const car = new DeformableCar(paint(), new THREE.Scene(), null, id);
+      assignClass(car, STYLE_CLASS[id]);
+      car.group.updateMatrixWorld(true);
+      const read: MaterialId[] = [];
+      const surfaceAt = car.surfaceAt.bind(car);
+      car.surfaceAt = (rest) => {
+        const part = surfaceAt(rest);
+        read.push(part);
+        return part;
+      };
+      const { front, rear } = CAR_STYLES[id].bumpers;
+      const [nose, tail] = [car["bumperBoxes"][0]!.max.z, car["bumperBoxes"][1]!.min.z];
+      const { feed } = setup();
+      for (const [spec, face] of [[front, nose], [front, nose - PRESSED_M], [rear, tail], [rear, tail + PRESSED_M]] as const) {
+        feed.wall(car, 12, 0, 0, face, "concrete");
+        expect(read.pop(), `${id}: the part a wall meets at z ${face.toFixed(3)}`).toBe(bumperMaterialId(spec.trim));
+      }
+    });
+  }
 });
 
 describe("given a real muscle car", () => {

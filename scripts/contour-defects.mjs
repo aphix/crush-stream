@@ -580,7 +580,9 @@ export function defectsOf(stage, style, lift, rearBumper, belt, probe) {
     const { p: _p, heights: _h, points: _q, tris: _t, partIdx: _i, ...rest } = x;
     return rest;
   };
-  return { gaps: edges.map(strip), zfight: zf.map(strip), clips, suggest, flags: [...edges.map((e) => ({ p: e.p.toArray(), level: e.level, colour: "gap" })), ...zf.map((z) => ({ p: z.p.toArray(), level: z.level, colour: "zfight" }))], skipped: skip.map((f) => f.name) };
+  // The parts that had triangles to compare.
+  const read = [...new Set(s.part)].map((pi) => s.names[pi]);
+  return { gaps: edges.map(strip), zfight: zf.map(strip), clips, read, suggest, flags: [...edges.map((e) => ({ p: e.p.toArray(), level: e.level, colour: "gap" })), ...zf.map((z) => ({ p: z.p.toArray(), level: z.level, colour: "zfight" }))], skipped: skip.map((f) => f.name) };
 }
 
 /** A crossing shorter than this (m) is a corner touching, not a seam you see. */

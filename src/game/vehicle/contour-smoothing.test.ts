@@ -363,7 +363,7 @@ describe(`given a sedan crushed by a ${GENTLE_KPH} km/h wall hit and drawn round
   });
 
   for (const strength of [DEFAULT_CONTOUR_STRENGTH, 1]) {
-    it(`when four such frames are drawn at Car contour ${strength}, then on each the body's normals are those of the whole body drawn round from its raw normals, to the bit`, () => {
+    it(`when four such frames are drawn at Car contour ${strength}, then on each the body's normals are those of its whole skin, nothing sunk under a panel, drawn round from its raw normals, to the bit`, () => {
       const car = gentlyCrushed(strength);
       const normals = car.body.geometry.getAttribute("normal") as THREE.BufferAttribute;
       const drawnFrames: number[] = [];
@@ -371,7 +371,10 @@ describe(`given a sedan crushed by a ${GENTLE_KPH} km/h wall hit and drawn round
         const versionBefore = normals.version;
         rideFrame(car, rise);
         if (normals.version !== versionBefore) drawnFrames.push(frame);
+        // What a panel hides is sunk with the dent's own normals kept: the skin beside it in view is shaded as the dent, not as the sinking.
+        car["sink"].raise();
         const whole = car.body.geometry.clone();
+        car["sink"].lay(false);
         computeNormalsFast(whole);
         smoothNormals(whole, car.deform.restSkin, strength, car["drawnRest"]("body"));
         expect(firstMismatch(normals.array, whole.getAttribute("normal").array), `frame ${frame}`).toBeUndefined();

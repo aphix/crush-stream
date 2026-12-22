@@ -270,3 +270,16 @@ describe("given a car paint material carrying a style's detail map", () => {
     expect(compileHooks(material).uniforms.detailMap?.value, "a tier round trip keeps the atlas").toBe(baked);
   });
 });
+
+describe("given the wagon's atlas, whose lower intake spans the car's middle", () => {
+  it("when the texels either side of x = 0 are read in the front tile, then those past the middle are the mirror image of those before it, so no filter draws a line down the intake", () => {
+    const { uniforms } = compileHooks(detailPaint(CAR_STYLES.wagon));
+    const { data, width, height } = (uniforms.detailMap!.value as THREE.DataTexture).image as { data: Uint8Array; width: number; height: number };
+    const tile = (uniforms.detailTiles!.value as THREE.Vector4[])[2]!;
+    const middle = Math.round(tile.x * width);
+    const row = Math.floor((tile.y + 0.4 * tile.w) * height) * width;
+    const cavity = (texel: number): number => data[4 * (row + texel) + 1]!;
+    expect(cavity(middle), "the control: the intake is dark at the middle (0..255)").toBeGreaterThan(200);
+    for (let g = 0; g < 8; g++) expect(cavity(middle - 1 - g), `cavity ${g + 1} texels past the middle`).toBe(cavity(middle + g));
+  });
+});

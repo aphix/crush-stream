@@ -11,7 +11,7 @@ import { bootEngine, stubBrowser } from "./engine-headless.test-util.ts";
 const FRAME = 1 / FRAME_HZ;
 /** A five-car Fleet that noses cars into each other at 20-32 m/s: four of them end with a front row crushed back inside a front tyre. */
 const FLEET = "#scene=fleet&cars=5&smin=20&smax=32&real=0.25&squash=0.32&buckle=0.45&seed=bc52ca&deform=shape&loop=0&slomo=0";
-/** The measured worst after the fix is 3.0 over rest (a crush's own fold); before it, 13.2. */
+/** The measured worst is 3.7 over rest (a fold of the hatchback's body; its torn front cover reads 3.5); before the tyre hold's fix, 13.2. */
 const MAX_OVER_REST = 4;
 /** The measured worst after the fix is 2.6 over the written skin; before it, 15. */
 const MAX_OVER_WRITTEN = 3;

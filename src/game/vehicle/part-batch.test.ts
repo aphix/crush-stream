@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "vitest";
 import * as THREE from "three";
 import { DETAIL_LEVELS } from "../present/car-detail.ts";
 import { DeformableCar } from "./car.ts";
+import { faceGap } from "./bumper-cover.test-util.ts";
 import { BUMPER_F, DRIVER_SIDE } from "./constants.ts";
 import { CAR_STYLES, CAR_STYLE_IDS, drawnStyle } from "./car-variants.ts";
 import { windshieldBaseY } from "./car-glass.ts";
@@ -159,7 +160,7 @@ describe("given one car of each style, its windshield whole and then shattered",
       let [best, off] = [Infinity, 0];
       for (let t = 0; t < index.count; t += 3) {
         tri.setFromAttributeAndIndices(glass, index.getX(t), index.getX(t + 1), index.getX(t + 2));
-        const d = tri.closestPointToPoint(p, q).distanceTo(p);
+        const d = faceGap(tri, p, q);
         if (d >= best) continue;
         tri.getNormal(n);
         if (n.z < 0) n.negate();
@@ -412,7 +413,7 @@ describe("given cars in batches, one that loses a door or its front bumper", () 
 
   test("when the torn bumper is dented at its grille, then only the grille's own mesh moves, within the dent's reach of the contact", () => {
     const { car } = stage();
-    // The cop's bumper carries no seam cover, so its grille is the top the dent meets from above.
+    // The cop's cover ends under his grille, so his grille is the top the dent meets from above.
     const only = car(10, "police");
     const bumper = only["parts"].find((p) => p.name === BUMPER_F)!;
     only["detachPart"](bumper, 0, SHOVE);

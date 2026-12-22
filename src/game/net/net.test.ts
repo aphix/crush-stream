@@ -39,6 +39,7 @@ import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { SCRAPE_MAX } from "../vehicle/paint-scrapes.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { VEHICLE_CLASS_IDS } from "../vehicle/vehicle-classes.ts";
+import { makeShell, poseShell } from "../vehicle/car-panels.ts";
 
 const L: NetLayout = { masses: 20, clusters: 16, sensors: 21, parts: 8, wheels: 4 };
 
@@ -797,5 +798,49 @@ describe("given a host sedan whose nose hit a wall at 50 km/h, and a client that
       for (let f = 0; f < 2 * FRAME_HZ; f++) drawSnapshots([landing], [order], applied, clients, landing.time, 1 / FRAME_HZ, NO_GAME, -1, FOLLOWED);
     }
     expect(frame(land(harder)), "cars skinned for a state they show already").toHaveLength(0);
+  });
+});
+
+describe("given a host wagon whose nose took a light hit on one side, its arch flares hinged, and a client that draws it", () => {
+  const ARCHES = ["archFL", "archFR", "archRL", "archRR"] as const;
+  const arch = (car: DeformableCar, name: (typeof ARCHES)[number]) => car["parts"].find((p) => p.name === name)!;
+  /** The client's skin is the host's within this (m): the wire's quantization. */
+  const WIRE_M = 0.002;
+
+  it("when a flare is bent again between two skins, as one the road held is every frame, then its shell stands on the skin as the host has it, not on what is sunk under the bumper cover, and that skin is sunk again", () => {
+    const host = buildCar("wagon", "suv");
+    runWall(10, 0.4, "front", { car: host });
+    for (const name of ARCHES) {
+      arch(host, name).hingeT = 0.6;
+      host["posePart"](arch(host, name));
+    }
+    host.updateSkin();
+    const client = buildCar("wagon", "suv");
+    const applied: number[] = [];
+    const snapshot = sent(host, 5);
+    const draw = (): number => drawSnapshots([snapshot], [1], applied, [client], 5, 1 / FRAME_HZ, NO_GAME, -1);
+    for (let f = 0; f < 2 * FRAME_HZ; f++) draw();
+    const drawn = client.body.geometry.getAttribute("position").array;
+    const shown = Float32Array.from(drawn);
+    for (const name of ARCHES) arch(client, name).held = true;
+    draw();
+    expect(firstMismatch(drawn, shown), "the client's body, drawn as before").toBeUndefined();
+    host["sink"].raise();
+    const skin = host.body.geometry.getAttribute("position").array;
+    let deepest = 0;
+    let off = 0;
+    for (const name of ARCHES) {
+      const mine = arch(client, name);
+      const { verts } = mine.region!;
+      const want = makeShell(mine.region!, host.body.geometry);
+      poseShell(mine.region!, want, host.body.geometry, mine.posed, mine.shellFlutter);
+      const [is, should] = [(mine.object as THREE.Mesh).geometry.getAttribute("position").array, want.getAttribute("position").array];
+      for (let k = 0; k < verts.length; k++) {
+        deepest = Math.max(deepest, gapAt(drawn, skin, verts[k]! * 3));
+        off = Math.max(off, gapAt(is, should, k * 3));
+      }
+    }
+    expect(deepest, "the control: how deep the skin under a flare is sunk (m)").toBeGreaterThan(2 * WIRE_M);
+    expect(off, "how far a flare's shell stands off the host's (m)").toBeLessThan(WIRE_M);
   });
 });

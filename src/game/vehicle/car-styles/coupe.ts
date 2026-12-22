@@ -33,7 +33,7 @@ const COUPE_LAMP_SHAPES = {
     lens: "red",
     bezel: "chrome",
     recess: 0.015,
-    cells: [{ loop: { points: [[0, 0.58], [0.26, 0.58], [0.26, 0.77], [0, 0.77]] }, tone: "dark" }],
+    cells: [{ loop: { points: [[0, 0.576], [0.26, 0.576], [0.26, 0.774], [0, 0.774]] }, tone: "dark" }],
     strips: [
       { line: { points: [[0.373, 0.59], [0.373, 0.76]] }, width: 0.004, tone: "dark" },
       { line: { points: [[0.487, 0.59], [0.487, 0.76]] }, width: 0.004, tone: "dark" },

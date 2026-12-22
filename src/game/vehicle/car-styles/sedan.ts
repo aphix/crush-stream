@@ -77,8 +77,6 @@ const SEDAN_LAMP_SHAPES = {
     // The reference's tail lens is deep red; only its LED strip glows (the strip below stays `lit`). A slim strip: 10 cm at the corner,
     // its bottom edge rising to a 2 cm point at each end (rear iso, side).
     lens: "red",
-    // Fill edges 3 cm at most: one long sliver of the lens across the tail cap's crease (|x| .60) stood 1 mm over its neighbour.
-    fill: 0.03,
     bezel: "chrome",
     strips: [
       {
@@ -190,11 +188,11 @@ export const SEDAN: BodyStyle = {
       ],
       span: 0.74,
       wrap: { from: 0.33, back: 0.242, end: { corner: 0.2, stand: 0.004 } },
-      // Drawn, the ends 2 cm inside the body side (the cage keeps the full lip); the police's nose is this one.
-      drawn: { stand: -0.02 },
       trim: "body",
       top: [[0, 0.545], [0.42, 0.558], [0.52, 0.555], [0.62, 0.559]],
       edge: [[1.7, 0.568], [1.69, 0.45], [1.683, 0.42], [1.69, 0.32], [1.67, 0.22]],
+      // The lowest point of the end by the arch, 1 cm off the fender (the fit's stood 1.7).
+      foot: [[11, 9, 0.742, 1.67]],
     },
     rear: {
       ...PLATFORM_HARDPOINTS.bumpers.rear,

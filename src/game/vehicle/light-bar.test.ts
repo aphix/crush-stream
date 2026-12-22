@@ -5,7 +5,7 @@ import type { DetachPart } from "./car-core.ts";
 import { LIGHT_BAR_FOOT, LIGHT_BAR_LENS, LIGHT_BAR_PLAN, makeLightBar, withPushBar } from "./car-materials.ts";
 import { makeBumperGeometry } from "./car-mesh.ts";
 import { withRearFittings } from "./car-fittings-mesh.ts";
-import { withSeamCover } from "./part-variants.ts";
+import { makeBumperShell, makeShellInlay } from "./car-bumper-shell.ts";
 import { CAR_STYLES } from "./car-variants.ts";
 import { BAR_FOLD, hingePose } from "./part-pose.ts";
 import { runWall } from "../contact/crash-scenarios.test-util.ts";
@@ -247,7 +247,7 @@ describe("given the light bar and the push bar as the reference cruiser wears th
     expect(moved, "the bumper's own vertices moved").toBe(0);
   });
 
-  it("when a police and a sedan are built, then the police's front bumper mesh carries its push bar and the sedan's is its bare fascia with its seam cover, and each rear bumper is its own fascia (the sedan's with its cover)", () => {
+  it("when a police and a sedan are built, then the police's front bumper mesh carries its push bar and the sedan's is its bare cover, and each rear bumper is its own cover with its own fittings", () => {
     const scene = new THREE.Scene();
     const [police, sedan] = (["police", "sedan"] as const).map((id) => new DeformableCar(paint(), scene, null, id));
     const box = (car: DeformableCar, i: 0 | 1): THREE.Box3 => {
@@ -259,14 +259,13 @@ describe("given the light bar and the push bar as the reference cruiser wears th
       geo.computeBoundingBox();
       return geo.boundingBox!;
     };
-    const bare = geoBox(makeBumperGeometry(true, CAR_STYLES.sedan));
-    const covered = geoBox(withSeamCover(makeBumperGeometry(true, CAR_STYLES.sedan), CAR_STYLES.sedan, true));
+    const bare = geoBox(makeBumperShell(true, CAR_STYLES.police));
+    const covered = geoBox(makeBumperShell(true, CAR_STYLES.sedan));
     const [cop, plain] = [box(police!, 0), box(sedan!, 0)];
-    expect(plain.equals(covered), `sedan front bumper face ${plain.max.z}, top ${plain.max.y}: its fascia's with its seam cover`).toBeTruthy();
+    expect(plain.equals(covered), `sedan front bumper face ${plain.max.z}, top ${plain.max.y}: its cover's`).toBeTruthy();
     expect(cop.max.z - bare.max.z > 0.08 && cop.max.y - bare.max.y > 0.15, `police front bumper face ${cop.max.z} (bare fascia ${bare.max.z}), top ${cop.max.y} (bare fascia ${bare.max.y})`).toBeTruthy();
     const [copRear, plainRear] = [box(police!, 1), box(sedan!, 1)];
-    const copFascia = geoBox(withRearFittings(makeBumperGeometry(false, CAR_STYLES.police), CAR_STYLES.police));
-    const sedanDrawn = geoBox(withSeamCover(withRearFittings(makeBumperGeometry(false, CAR_STYLES.sedan), CAR_STYLES.sedan), CAR_STYLES.sedan, false));
-    expect(copRear.equals(copFascia) && plainRear.equals(sedanDrawn), "each rear bumper is its own fascia, the sedan's with its seam cover").toBeTruthy();
+    const [copDrawn, sedanDrawn] = [CAR_STYLES.police, CAR_STYLES.sedan].map((style) => geoBox(withRearFittings(makeBumperShell(false, style), style, makeShellInlay)));
+    expect(copRear.equals(copDrawn!) && plainRear.equals(sedanDrawn!), "each rear bumper is its own cover with its own fittings").toBeTruthy();
   });
 });
