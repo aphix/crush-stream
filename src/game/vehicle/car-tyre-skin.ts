@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { computeNormalsNear } from "../deform/fast-normals.ts";
+import { HeldRound } from "./held-round.ts";
 import { skinKernel, type SkinKernel } from "../deform/skin-kernel.ts";
 import type { SagSkin } from "../deform/tyre-sag-kernel.ts";
 import { hypot2, hypot3 } from "../kernel/physics-core.js";
@@ -361,6 +362,10 @@ export class TyreSkin {
   private liftedBefore: Int32Array;
   private liftedBeforeCount = 0;
   private readonly near: Int32Array;
+  private nearCount = 0;
+  /** How many lifts rewrote the normals since they were last drawn round here. */
+  private lays = 0;
+  private readonly round = new HeldRound();
 
   /** Whether a vertex beside a tyre's end leaves by the tyre's side (the body paint) rather than over its top (a bonnet's chords need the top). */
   private readonly pushSide: boolean;
@@ -654,14 +659,23 @@ export class TyreSkin {
     this.liftSaggingSkin(pos, wheelCount, out);
     this.levelLift(pos);
     const held = this.applyLift(pos);
-    const changed = this.changedSince(reset);
     const wasHeld = this.held;
     this.held = held;
     // Unheld, the positions are the writer's (fresh) or as they stood: its normals still match.
-    if (!held && (fresh || !wasHeld)) return;
+    const moved = held || (!fresh && wasHeld);
+    if (moved) this.nearCount = this.listChanged(reset);
+    this.keepLifted();
+    if (!moved) return;
     attr.needsUpdate = true;
-    computeNormalsNear(this.mesh.geometry, this.near, changed);
+    computeNormalsNear(this.mesh.geometry, this.near, this.nearCount);
+    this.lays++;
     this.normalsRewritten = true;
+  }
+
+  /** The mesh drawn round again after lifts with no skin written, its vertices at rest at `restNormals`. */
+  drawRound(strength: number, restNormals: Float32Array | null): void {
+    this.round.draw(this.mesh.geometry, this.rest, strength, restNormals, this.lays, this.near, this.nearCount);
+    this.lays = 0;
   }
 
   /** Lifts the triangles over each standing tyre that sag into it (`liftSaggingTriangles`), carrying and capping the lifts after each read, until none does or `SAG_PASSES`. */
@@ -763,16 +777,20 @@ export class TyreSkin {
     return held;
   }
 
-  /** Lists in `near` the vertices whose positions may differ from those the normals were last made for: this hold's lifted ones, and the last hold's when `reset` put the written skin back under them; returns how many. This hold's become the last's. */
-  private changedSince(reset: boolean): number {
+  /** Lists in `near` the vertices whose positions may differ from those the normals were last made for: this hold's lifted ones, and the last hold's when `reset` put the written skin back under them; returns how many. */
+  private listChanged(reset: boolean): number {
     let n = 0;
     for (let k = 0; k < this.liftedCount; k++) this.near[n++] = this.lifted[k]!;
     if (reset) for (let k = 0; k < this.liftedBeforeCount; k++) this.near[n++] = this.liftedBefore[k]!;
+    return n;
+  }
+
+  /** This hold's lifted vertices become the last hold's. */
+  private keepLifted(): void {
     const before = this.liftedBefore;
     this.liftedBefore = this.lifted;
     this.lifted = before;
     this.liftedBeforeCount = this.liftedCount;
-    return n;
   }
 
   /** Reads the poses of the shown parts of `under` in the mesh's frame to `WHEEL_STEP` (`partsShown` of them); true when any differs from `partPoseAt`, or one came or went, and then keeps them there. */
