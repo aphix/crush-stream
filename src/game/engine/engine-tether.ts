@@ -65,6 +65,8 @@ interface TetherHost extends SightHost {
   standPerson(civilian: number, eyeX: number, eyeZ: number, actor: number): number;
   /** The dummy in pool slot `slot` is held as a first end: whatever stands it keeps it until the second fire. */
   holdDoll(slot: number): void;
+  /** Placed prop `index` is tied to a cable: it is off its spot from now on. */
+  propTied(index: number): void;
 }
 
 /** One actor's first end, held while the second fire is awaited. */
@@ -531,6 +533,10 @@ export class TetherDirector {
     }
     this.commands[slot] = command;
     this.reelSent[slot] = false;
+    for (let end = 0; end < 2; end++) {
+      const thing = tethers.thing(slot, end);
+      if (tethers.endCar(slot, end) === RAPIER && thingKind(thing) === THING.prop) this.host.propTied(thingIndex(thing));
+    }
   }
 
   /** End `end` of cable `slot` as the dummies' world is told it. */

@@ -8,7 +8,7 @@ import { DeformableCar } from "../vehicle/car.ts";
 import { PRIMER_ATTRIBUTE } from "../vehicle/constants.ts";
 import { paint } from "../vehicle/test-support.ts";
 import { sprayCovers, wearCarLook } from "./car-look.ts";
-import { SprayBitmap } from "./spray.ts";
+import { BARE_SPRAY, SprayBitmap } from "./spray.ts";
 import { CAR_SPRAY_DEPTH_BAND, carSprayDepthTexture, type RestTriangles } from "./spray-depth.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 
@@ -160,6 +160,24 @@ describe("given a police car sprayed all over", () => {
     const hit = firstHit(ray, police.all, f.p, AXES[face]!);
     return hit !== undefined && Math.abs(RAY_START - hit.distance) < SURFACE_HIT;
   }
+});
+
+describe("given a car painted a colour, as traffic stands one", () => {
+  it("when it wears no spray, then no depth map is made for it; when it is dented and then sprayed, then it has its style's own, read from its doors and lids at rest", () => {
+    const depthOf = (car: DeformableCar): THREE.DataTexture => compileHooks(car.lookMeshes().bodyPaint).uniforms.sprayDepth!.value as THREE.DataTexture;
+    // A style of its own: the maps are kept per style object, and the other rows of this file make some.
+    const car = new DeformableCar(paint(), new THREE.Scene(), null, "wagon");
+    const whole = car.lookMeshes().hood.geometry.getAttribute("position").array.slice();
+    wearCarLook(car, { ...NO_CAR_PICK, body: 0x2244cc }, null);
+    expect(depthOf(car), "painted: nothing made").toBe(BARE_SPRAY);
+    const hood = car.lookMeshes().hood.geometry.getAttribute("position");
+    for (let v = 0; v < hood.count; v++) hood.setY(v, hood.getY(v) - 0.3);
+    wearCarLook(car, NO_CAR_PICK, new SprayBitmap(CAR_SPRAY));
+    const dented = depthOf(car);
+    expect(dented, "sprayed: its style's map").not.toBe(BARE_SPRAY);
+    hood.array.set(whole);
+    expect(firstMismatch(dented.image.data as Uint8Array, carSprayDepthTexture(sprayCovers(car)).image.data as Uint8Array), "first byte that is not the undented car's").toBeUndefined();
+  });
 });
 
 describe("given the spray depth map each car style's covers make", () => {

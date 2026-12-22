@@ -1,8 +1,13 @@
 import * as THREE from "three";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { LookRay } from "../ai/civilians/civilian-look.ts";
 import { allocatedBytes, untilQuiet } from "../kernel/alloc-sample.test-util.ts";
+import { must } from "../kernel/must.test-util.ts";
+import { CivilianArt } from "../present/civilian-art.ts";
+import { FRAME_SECONDS, IN_SIGHT, posesAlongStreet } from "../present/civilian-art.test-util.ts";
 import { driverLook } from "../present/driver-look.ts";
+import { KINDS_ATTRIBUTE, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE } from "../present/dummy-rig.ts";
+import { DummyMesh } from "../present/ragdoll-mesh.ts";
 import { WALKER_SLOT } from "../present/ragdoll-pool.ts";
 import { activeGround } from "../world/ground.ts";
 import { WEAPONS } from "./engine-onfoot-arms.ts";
@@ -12,7 +17,7 @@ import type { CarPick, DollPick } from "./engine-openworld.ts";
 /** Seeded rays aimed at points scattered round the target: through its middle, its edges and the air beside it. */
 const RAYS = 300;
 const SCATTER_M = { car: 2.6, doll: 0.9 };
-/** Car shots a read makes, and the read's bound: three's own raycast made about 270 KB a shot, a shot read raw about 10 KB (its wheels and lamps stay three's). */
+/** Shots a read makes, and the read's bound: three's own raycast made about 270 KB a shot at a car, a shot read raw about 10 KB (its wheels and lamps stay three's); a warm shot through one standing man about 16 KB. */
 const SHOTS = 20;
 const SHOT_BOUND_BYTES = 32 * 1024;
 
@@ -92,6 +97,19 @@ beforeAll(stage);
 afterAll(() => rig.dispose());
 
 describe("given the open world, the player on foot with a kerb car 6 m off and a dummy standing 8 m off", () => {
+  // The first-shot row stands first: any pick before it would have made what it looks for.
+  it("when the first shot of the game is picked at the dummy, then it hits him and the body's tables are not made in it", () => {
+    const { geometry } = rig.engine["ragdolls"].pickMesh;
+    const out: DollPick = { slot: -1, x: 0, y: 0, z: 0, along: Infinity };
+    const reads = vi.spyOn(geometry, "getAttribute");
+    rig.engine["pickDoll"](rig.engine["drivenCar"](), rayToward(eye, dollMiddle, 0, seeded(1)), WEAPONS.pistol.range, out);
+    const names = new Set(reads.mock.calls.map(([name]) => name));
+    reads.mockRestore();
+    expect(out.slot, "control: he is hit").toBe(0);
+    expect(names.has(KINDS_ATTRIBUTE), "control: his body was read").toBe(true);
+    expect(names.has(SHAPE_WOMAN_ATTRIBUTE) && names.has(SHAPE_PORTLY_ATTRIBUTE), "every build's shape read, as only the tables' making does").toBe(false);
+  });
+
   it("when 300 seeded shots are picked against the cars, then each pick (car, pane, point, distance) is the one three's raycaster sorts first, and some hit the car, its glass and nothing", () => {
     const next = seeded(7);
     const seen = { car: 0, glass: 0, none: 0 };
@@ -128,6 +146,19 @@ describe("given the open world, the player on foot with a kerb car 6 m off and a
     expect(seen.hit && seen.none, `control: hits and misses ${JSON.stringify(seen)}`).toBeGreaterThan(0);
   });
 
+  it("when the hook's sight line is cast through a civilian the city draws, then it passes her drawn body: she is found by her chest", () => {
+    const art = rig.engine["openWorld"]["ports"].makeArt(1);
+    must(art instanceof CivilianArt, "the city's own art");
+    art.update(posesAlongStreet([5]), 0, 0, IN_SIGHT, FRAME_SECONDS);
+    const line = new THREE.Raycaster(new THREE.Vector3(5, 1.2, 3), new THREE.Vector3(0, 0, -1));
+    const onHerBody: THREE.Intersection[] = [];
+    for (const mesh of art.dummies) DummyMesh.prototype.raycast.call(mesh, line, onHerBody);
+    const met = line.intersectObjects([...art.dummies]);
+    art.dispose();
+    expect(onHerBody.length, "control: the line goes through her body").toBeGreaterThan(0);
+    expect(met, "hits on her body").toHaveLength(0);
+  });
+
   it("when 20 shots are picked at the car's middle, then all of them together allocate under 32 KB a shot", () => {
     const ray = rayToward(eye, carMiddle, 0, seeded(1));
     const out: CarPick = { car: -1, x: 0, y: 0, z: 0, along: Infinity, pane: null };
@@ -137,5 +168,21 @@ describe("given the open world, the player on foot with a kerb car 6 m off and a
     const bytes = untilQuiet(() => allocatedBytes(shoot), SHOT_BOUND_BYTES * SHOTS);
     expect(out.car, "control: the car is hit").toBe(1);
     expect(bytes / SHOTS, "bytes a shot").toBeLessThanOrEqual(SHOT_BOUND_BYTES);
+  });
+
+  it("when 20 warm shots are picked at the dummy's middle, then all of them together allocate under 32 KB a shot and no array buffer", () => {
+    const ray = rayToward(eye, dollMiddle, 0, seeded(1));
+    const out: DollPick = { slot: -1, x: 0, y: 0, z: 0, along: Infinity };
+    const shoot = (): void => {
+      for (let shot = 0; shot < SHOTS; shot++) rig.engine["pickDoll"](rig.engine["drivenCar"](), ray, WEAPONS.pistol.range, out);
+    };
+    const bytes = untilQuiet(() => allocatedBytes(shoot), SHOT_BOUND_BYTES * SHOTS);
+    // The heap profiler does not see a typed array's own memory, which is off the heap.
+    const buffersBefore = process.memoryUsage().arrayBuffers;
+    shoot();
+    const buffers = process.memoryUsage().arrayBuffers - buffersBefore;
+    expect(out.slot, "control: he is hit").toBe(0);
+    expect(bytes / SHOTS, "heap bytes a shot").toBeLessThanOrEqual(SHOT_BOUND_BYTES);
+    expect(buffers, "array buffer bytes").toBeLessThanOrEqual(0);
   });
 });

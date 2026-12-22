@@ -1,11 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { buildFixtureMap } from "../ai/civilians/civilian-graph.test-util.ts";
+import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
+import { carDoorSpot, type DoorSpot } from "../ai/civilians/civilian-car-door.ts";
+import { RESIDENT_INT, RESIDENT_INT_STRIDE } from "../ai/civilians/civilian-constants.ts";
 import { FRAME_SECONDS } from "../ai/civilians/civilian-crowd.test-util.ts";
+import { AMBULANCE } from "../ai/openworld-traffic/ambulance.ts";
 import type { OpenWorldTraffic } from "../ai/openworld-traffic/openworld-traffic.ts";
-import { PERSON_GAP } from "../ai/openworld-traffic/traffic-constants.ts";
+import { EVERYDAY_BODIES, PERSON_GAP } from "../ai/openworld-traffic/traffic-constants.ts";
+import { residentBody } from "../ai/openworld-traffic/traffic-look.ts";
 import { FakeField, STEP_SECONDS, HOLD } from "../ai/openworld-traffic/traffic-world.test-util.ts";
+import { must } from "../kernel/must.test-util.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { BODY_POSTURE, makeFootRecord } from "../net/body-codec.ts";
+import { CAR_STYLES } from "../vehicle/car-variants.ts";
+import { residentSpotAt } from "../world/openworld/openworld-parking.ts";
 import { OpenWorldDirector, type OpenWorldPorts } from "./engine-openworld.ts";
 import { idleOpenWorldPorts } from "./openworld-cull-ports.test-util.ts";
 
@@ -67,8 +75,61 @@ function laneWorld() {
   function past(spot: { x: number; z: number; dirX: number; dirZ: number }): number {
     return (body.group.position.x - spot.x) * spot.dirX + (body.group.position.z - spot.z) * spot.dirZ;
   }
-  return { director, body, walker, run, ahead, past };
+  return { director, traffic, field, body, walker, run, ahead, past };
 }
+
+describe("given a resident getting into the car that stands for her, which wears another body than hers", () => {
+  const RESIDENT = 7;
+  const hers = CAR_STYLES[residentBody(RESIDENT)].seats.front;
+  /** A body whose front seat, and so whose door, is elsewhere than in hers. */
+  const other = EVERYDAY_BODIES.find((body) => Math.abs(CAR_STYLES[body].seats.front[2] - hers[2]) > 0.1)!;
+  const blankSpot = (): DoorSpot => ({ x: 0, z: 0, yaw: 0, feetY: 0, surfaceY: 0 });
+
+  /** That car standing in the space the brain puts hers in at some door; asks for her clip's spot, null when it is not drawn. */
+  function atHerCar() {
+    const { director, traffic, field } = laneWorld();
+    const crowd = director["crowd"];
+    must(crowd, "the crowd");
+    const { driverDoors } = crowd;
+    must(driverDoors, "the driver's doors");
+    const spots = traffic.parkingSpots;
+    const place = map.places.findIndex((at) => residentSpotAt(spots, at.doorX, at.doorZ, RESIDENT) >= 0);
+    const { doorX, doorZ } = map.places[place]!;
+    const spot = residentSpotAt(spots, doorX, doorZ, RESIDENT);
+    const row = RESIDENT * RESIDENT_INT_STRIDE;
+    crowd.state.ints[row + RESIDENT_INT.carOwner] = RESIDENT;
+    crowd.state.ints[row + RESIDENT_INT.carPlace] = place;
+    const kerb = traffic["kerb"];
+    kerb["standIn"](0, spot);
+    traffic["context"].residentSpot[RESIDENT] = spot;
+    traffic["context"].taken[spot] = 1;
+    field.cars[kerb.carAt(spot)]!.style = { id: other };
+    const ask = (): DoorSpot | null => {
+      const out = blankSpot();
+      return driverDoors(RESIDENT, ACTIVITY.carIn, out) ? out : null;
+    };
+    return { field, spots, spot, ask };
+  }
+
+  it("when the player is alone, then her clip is drawn at that car's own driver's door, not where hers would have it", () => {
+    const { spots, spot, ask } = atHerCar();
+    const door = ask();
+    must(door, "her clip's spot");
+    const want = blankSpot();
+    const inHers = blankSpot();
+    carDoorSpot(spots.x[spot]!, spots.z[spot]!, spots.yaw[spot]!, 0, CAR_STYLES[other].seats.front, want);
+    carDoorSpot(spots.x[spot]!, spots.z[spot]!, spots.yaw[spot]!, 0, hers, inHers);
+    expect(hypot2(want.x - inHers.x, want.z - inHers.z), "control: the two doors are apart (m)").toBeGreaterThan(0.1);
+    expect(hypot2(door.x - want.x, door.z - want.z), "from that car's door (m)").toBeLessThan(1e-3);
+  });
+
+  it("when a guest is in the room, who could not tell the car is hers, then no clip is drawn", () => {
+    const { field, ask } = atHerCar();
+    expect(ask(), "control: drawn while the player is alone").not.toBe(null);
+    field.guest = true;
+    expect(ask(), "her clip's spot").toBe(null);
+  });
+});
 
 describe("given a car of the traffic under way on its lane and a player on foot ahead of it", () => {
   it("when nobody is on foot, then the car goes by the spot (control)", () => {
@@ -109,6 +170,25 @@ describe("given a car of the traffic under way on its lane and a player on foot 
       expect(past(spot), "metres past him: clear of him").toBeLessThan(-(PERSON_GAP - 1));
     });
   }
+
+  it("when the ambulance's crew kneel by someone run down in its lane, then the car stops short of them and waits, and goes by once the ambulance has loaded", () => {
+    const { director, traffic, body, run, ahead, past } = laneWorld();
+    run(UNDER_WAY_S);
+    const spot = ahead();
+    const ambulance = traffic["ambulance"];
+    ambulance.sceneX = spot.x;
+    ambulance.sceneZ = spot.z;
+    ambulance.state = AMBULANCE.loading;
+    run(WAIT_S);
+    const medics = director["medics"];
+    must(medics, "the medics");
+    expect(Array.from(medics.poses.shown), "control: both medics kneel there").toEqual([1, 1]);
+    expect(body.speed, "it waits for the crew").toBeLessThan(0.3);
+    expect(past(spot), "metres past the one run down: clear of the crew").toBeLessThan(-(PERSON_GAP - 1));
+    ambulance.state = AMBULANCE.idle;
+    run(WAIT_S);
+    expect(past(spot), "metres past the spot once they have gone").toBeGreaterThan(0);
+  });
 
   it("when the host's walker steps out 3 m ahead of the car at cruise, then the car cannot stop: its nose reaches him faster than the run-down rows' 5 m/s throw needs", () => {
     const { body, walker, run, ahead } = laneWorld();

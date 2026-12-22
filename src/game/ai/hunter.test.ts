@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { physicsSlice } from "../contact/sat.ts";
 import * as THREE from "three";
 import { DRIVE, idleDrive } from "../vehicle/car-drive.ts";
@@ -10,7 +10,9 @@ import { humanSlot } from "../match/survival.ts";
 import { ATTACK, attackTarget } from "./cop-brain.ts";
 import { setGround } from "../world/ground.ts";
 import type { PropCollider } from "../world/placements.ts";
-import { blankProjection, projectPath } from "../world/track.ts";
+import { blankProjection, projectPath, Track } from "../world/track.ts";
+import { parseTrack } from "../world/track-schema.ts";
+import { TRACKS } from "../world/tracks/index.ts";
 import { FINE_HZ, FRAME_HZ } from "../kernel/constants.ts";
 import { BEAT, FAR, rig, spec, track } from "./hunter-rig.test-util.ts";
 import { atFullAggression, onRamp } from "./ramp.test-util.ts";
@@ -31,6 +33,34 @@ describe("given the Survival schedule of how many cops are wanted as the heat go
     expect(copsWanted(HUNT.every * 3 + 1, n)).toBe(n + 3);
     expect(copsWanted(10_000, n)).toBe(HUNT.cap);
     expect(copsWanted(-5, n), "before the green nothing is added").toBe(n);
+  });
+});
+
+/** How far (m) under a deck the ground below it is asked from: past the step a deck still holds a car over. */
+const UNDER_DECK = 3;
+
+describe("given the dam-spine course's bridge deck, over ground of another surface", () => {
+  it("when a cop drives under it and then over it, then he plans with the grip of the ground he is on each time", () => {
+    const course = new Track(TRACKS.find((json) => parseTrack(json).id === "dam-spine"));
+    const ground = course.ground();
+    const { path } = course;
+    const spots = Array.from(path.deck, (deck, k) => ({ deck, x: path.x[k]!, y: path.y[k]!, z: path.z[k]! }));
+    const below = (p: { x: number; y: number; z: number }): number => ground.heightAt(p.x, p.z, p.y - UNDER_DECK);
+    const at = spots.find((p) => p.deck === 1 && ground.surfaceAt(p.x, p.z) !== ground.surfaceAt(p.x, p.z, below(p)));
+    if (at === undefined) throw new Error("fixture: no deck stands over another surface");
+    const under = below(at);
+    const r = rig();
+    const cop = r.cars[1]!;
+    const read = vi.spyOn(track, "ground").mockReturnValue(ground);
+    try {
+      for (const [where, y] of [["under the deck", under], ["on the deck", at.y]] as const) {
+        Object.assign(cop, { x: at.x, y, z: at.z });
+        r.brain.think(cop, r.cars, 1 / FRAME_HZ);
+        expect(r.brain["surf"], where).toBe(SURFACES[ground.surfaceAt(at.x, at.z, y)]);
+      }
+    } finally {
+      read.mockRestore();
+    }
   });
 });
 

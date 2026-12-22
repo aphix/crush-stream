@@ -17,8 +17,12 @@ export class RagdollBodyHost {
     this.ragdolls = ragdolls;
   }
 
+  /** Called as the open world's crowd is made, where players walk and have guns: the pool's pick tables and the city's solids are made with it, not in the frame that first needs them. */
   setCapacity(slots: number): void {
-    this.ragdolls().setCapacity(Math.max(BASE_SLOTS, slots));
+    const ragdolls = this.ragdolls();
+    ragdolls.setCapacity(Math.max(BASE_SLOTS, slots));
+    ragdolls.pickMesh.warmPicks();
+    ragdolls.listSolids();
   }
 
   freeSlot(from: number): number {

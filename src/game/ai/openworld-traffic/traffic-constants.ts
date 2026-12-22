@@ -60,8 +60,8 @@ export const PURSUIT_LONG = 14;
 
 /** A parked mover car pulls out after this many crowd seconds, seeded between the two. */
 export const DWELL_SECONDS = { least: 25, most: 90 } as const;
-/** Waiting to pull out until no car is within this far (m) behind in the lane. */
-export const PULL_OUT_CLEAR = 14;
+/** A car leaves its space when nobody reaches the lane beside it for `wanted` s, about what its swing takes; one that has waited `patience` s takes a gap of `least` s. */
+export const PULL_OUT_GAP = { wanted: 4, least: 1.5, patience: 20 } as const;
 /** A wreck, or a car on its roof, is towed away after this many seconds. */
 export const TOW_SECONDS = 8;
 /** Seconds a car at a junction waits for a blocked box before it goes anyway (honking). */
@@ -141,9 +141,6 @@ export const AMBULANCE_COLOUR = 0xf4f4f2;
 export const AMBULANCE_LOAD_SECONDS = 18;
 /** An ambulance sets out from, and drives off to, a space at least this far (m) from the scene: it arrives along the streets, from the edge of the district. */
 export const AMBULANCE_DEPOT_METRES = 120;
-
-/** Rebuilding a car to give it another body (new meshes, materials and buffers for the collector) is asked at most this often (s), and only for a space no eye sees. */
-export const BODY_SWAP_SECONDS = 30;
 
 /** A driver chased by a patrol car (the game's evasive driving, `RaceBrain`'s: gas on, the lane a car width clear of the chaser): it notices the chaser within this far (m), and from then runs until the chase ends. */
 export const FLEE_NOTICE_METRES = 80;

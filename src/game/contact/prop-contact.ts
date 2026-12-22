@@ -6,6 +6,7 @@ import { ENTRY_WINDOW, SOLID_AT_REST } from "../world/constants.ts";
 import { ROOT_GIVES, type PostField } from "../world/posts.ts";
 import { C_ARG, C_DEPTH, C_NX, C_NY, C_NZ, HIT_SIZE, KNOCK, P_STRIDE, PROP, pointContact, PQ_BODY, PQ_SIZE, PQ_VX, PQ_VY, PQ_VZ, PQ_X, PQ_Y, PQ_Z, prismCut, RIG, sideOf, WALL, type Surface } from "../world/surfaces.ts";
 import { bodyHit, type ContactBox, makeBox, partContact, solidFace, strikeCar } from "./external-contact.ts";
+import { bodySpan } from "./body-face.ts";
 import { leans } from "./hull-gap.ts";
 import { PUSH_SPEED } from "../deform/push-budget.ts";
 import { HIT_AHEAD, impulseCar, markApproach, wallBounce } from "./pair-contact.ts";
@@ -27,66 +28,6 @@ export type PropHits = {
   wall(index: number, i: number, closing: number, x: number, z: number, nx: number, nz: number): void;
 };
 
-/**
- * The world heights (m) of the lowest and highest points of `car`'s drawn body (its cage's vertices, class lift on) as the group's own
- * quaternion tilts it, never a slice stale: a level car's keel and crown, a nose-down one's front-bottom and rear-top points. And its plan box
- * (`tilted`: x min, x max, z min, z max on the heading's right and forward axes, as `cage.fields.planBox` is) with the body stood at that tilt:
- * a wreck rolled onto its side has its roof a car's height out beside its plan box, in a wall a body-frame plan box says it is clear of.
- */
-function bodySpan(car: DeformableCar, out: { low: number; high: number }, tilted: Float64Array): void {
-  const { x, y, z, w } = car.group.quaternion;
-  const rightY = 2 * (x * y + w * z);
-  const upY = 1 - 2 * (x * x + z * z);
-  const fwdY = 2 * (y * z - w * x);
-  const r00 = 1 - 2 * (y * y + z * z);
-  const r01 = 2 * (x * y - z * w);
-  const r02 = 2 * (x * z + y * w);
-  const r20 = 2 * (x * z - y * w);
-  const r21 = 2 * (y * z + x * w);
-  const r22 = 1 - 2 * (x * x + y * y);
-  const rt = car.rightFlat;
-  const fw = car.fwdFlat;
-  const ax = rt.x * r00 + rt.z * r20;
-  const ay = rt.x * r01 + rt.z * r21;
-  const az = rt.x * r02 + rt.z * r22;
-  const bx = fw.x * r00 + fw.z * r20;
-  const by = fw.x * r01 + fw.z * r21;
-  const bz = fw.x * r02 + fw.z * r22;
-  const cage = car.cage;
-  const pos = cage.fields.pos;
-  const { panelOn } = cage.fields;
-  const { vertexGroup } = cage.style;
-  const lift = cageLift(car);
-  let low = Infinity;
-  let high = -Infinity;
-  let x0 = Infinity;
-  let x1 = -Infinity;
-  let z0 = Infinity;
-  let z1 = -Infinity;
-  for (let k = 0; k < cage.style.vertexCount; k++) {
-    const px = pos[k * 3]!;
-    const py = pos[k * 3 + 1]! + lift;
-    const pz = pos[k * 3 + 2]!;
-    const h = rightY * px + upY * py + fwdY * pz;
-    if (h < low) low = h;
-    if (h > high) high = h;
-    const g = vertexGroup[k]!;
-    if (g > 0 && panelOn[g - 1] === 0) continue;
-    const lx = ax * px + ay * py + az * pz;
-    const lz = bx * px + by * py + bz * pz;
-    if (lx < x0) x0 = lx;
-    if (lx > x1) x1 = lx;
-    if (lz < z0) z0 = lz;
-    if (lz > z1) z1 = lz;
-  }
-  out.low = car.group.position.y + low;
-  out.high = car.group.position.y + high;
-  tilted[0] = x0;
-  tilted[1] = x1;
-  tilted[2] = z0;
-  tilted[3] = z1;
-}
-
 const _c = new THREE.Vector3();
 /** How far (m) over the car's origin a hit's sparks and debris start (`PropHits.fx`). */
 const FX_UP = 0.5;
@@ -101,11 +42,11 @@ const _hit = new Float64Array(FF_SIZE);
 /**
  * The car this slice, as every solid meets it (`measure`): its body's lowest and highest points (m) and its vertical speed (`fall`, m/s), whether it was a wreck as the slice began (`wreck`), its footprint (`footprint`'s plan
  * box: the middle's offset (`cx` along right, `cz` along forward) from the origin, half width `hw`, half length `hl`, the far
- * corner's reach from the origin), how far past a solid's reach a hard-driving car is still asked about (`markApproach`), and the
+ * corner's reach from the origin), its centre of mass (`mx`, `mz`, world) as it stood with its origin at `atX`, `atZ`, how far past a solid's reach a hard-driving car is still asked about (`markApproach`), and the
  * plane of the wall piece whose hold face it was last held on (`braked`, the face's unit normal and its offset): the pieces of one
  * wall hold a car once.
  */
-const _span = { low: 0, high: 0, fall: 0, wreck: false, cx: 0, cz: 0, hw: 0, hl: 0, mx: 0, mz: 0, reach: 0, ahead: 0, braked: false, nx: 0, nz: 0, off: 0 };
+const _span = { low: 0, high: 0, fall: 0, wreck: false, cx: 0, cz: 0, hw: 0, hl: 0, mx: 0, mz: 0, atX: 0, atZ: 0, reach: 0, ahead: 0, braked: false, nx: 0, nz: 0, off: 0 };
 
 /** Two wall faces are one wall's: normals within 5° (cos), planes within this many metres of each other. */
 const SAME_WALL_COS = 0.996;
@@ -124,7 +65,7 @@ const _tilt = new Float64Array(4);
  * wreck, its masses as a face meets them (the body is baked a slice behind them). A car that leans (`leans`) has the drawn body for its plan box,
  * as the strike reads it: the untilted box stands past a nose-up car (a monster climbing 20 degrees: 0.66 m), and a whole car in a wall by that
  * box alone bounced off it uncrashed (`wallBounce`, `WALL_HOLD`). Also `_span.mx`/`mz`, the centre of mass: a wreck's masses'
- * centroid, else the point `centreY` up the car's own axis, which is off the origin in plan once the car leans.
+ * centroid with its lift (`liftOffset`), else the point `centreY` up the car's own axis, which is off the origin in plan once the car leans.
  */
 function footprint(car: DeformableCar): void {
   _plan.set(leans(car) ? _tilt : car.cage.fields.planBox);
@@ -133,6 +74,8 @@ function footprint(car: DeformableCar): void {
   _plan[2] = Math.min(_plan[2]!, _tilt[2]!);
   _plan[3] = Math.max(_plan[3]!, _tilt[3]!);
   const pos = car.group.position;
+  _span.atX = pos.x;
+  _span.atZ = pos.z;
   const d = car.deform;
   let mass = 0;
   let cx = 0;
@@ -159,8 +102,8 @@ function footprint(car: DeformableCar): void {
     }
   }
   if (mass > 1e-8) {
-    _span.mx = cx / mass;
-    _span.mz = cz / mass;
+    _span.mx = cx / mass + d.liftOffset.x;
+    _span.mz = cz / mass + d.liftOffset.z;
     return;
   }
   // An intact car's centre of mass stands `centreY` up its own axis from the origin on the ground under it: off the origin in plan once it leans.
@@ -375,8 +318,9 @@ function solidContact(car: DeformableCar, i: number, s: Surface, k: number, knoc
   _foot[FOOT_FZ] = car.fwdFlat.z;
   _foot[FOOT_HW] = _span.hw;
   _foot[FOOT_HL] = _span.hl;
-  _foot[FOOT_MX] = _span.mx;
-  _foot[FOOT_MZ] = _span.mz;
+  // The centre of mass goes with the car: a solid met earlier this slice may have pushed it past this one's middle, and this one pushes to the side it is on now.
+  _foot[FOOT_MX] = _span.mx + (pos.x - _span.atX);
+  _foot[FOOT_MZ] = _span.mz + (pos.z - _span.atZ);
   if (role !== KNOCK) partContact(car, prismBox(_solid, s, k), dt);
   const touched = footFace(P, o, _foot, v.x, v.z, dt, _hit);
   if (touched) s.prismTouches++;

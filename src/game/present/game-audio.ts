@@ -64,6 +64,13 @@ function fillNoise(data: Float32Array): void {
   }
 }
 
+/** The gunshots' decaying noise burst. */
+function shotNoise(context: AudioContext): AudioBuffer {
+  const noise = context.createBuffer(1, Math.round(context.sampleRate * SHOT.noiseS), context.sampleRate);
+  fillNoise(noise.getChannelData(0));
+  return noise;
+}
+
 /** A bus as the mix sets it: its gain follows a target. */
 type GainBus = { gain: Pick<AudioParam, "setTargetAtTime"> };
 
@@ -108,7 +115,7 @@ export class GameAudio {
   /** The wheel state the skid marks read each frame (`SkidMarks.wheels`): what the tyre voices follow. */
   private readonly wheels: SkidMarks["wheels"];
   private music: MusicPlayer | null = null;
-  /** The gunshots' decaying noise burst, filled once per context. */
+  /** `shotNoise`, filled with the graph so the first shot does not. */
   private noise: AudioBuffer | null = null;
   private on = false;
   private station: StationId = DEFAULT_STATION;
@@ -220,6 +227,7 @@ export class GameAudio {
     musicBus.connect(master);
 
     this.context = context;
+    this.noise = shotNoise(context);
     this.listener = listener;
     this.master = master;
     this.engineBus = engineBus;
@@ -385,10 +393,10 @@ export class GameAudio {
   /** A gunshot: one short noise burst through a band-pass. */
   shot(kind: keyof typeof SHOT.hz): void {
     const context = this.context;
-    if (!context || !this.hitBus) return;
+    if (!context || !this.noise || !this.hitBus) return;
     const t = context.currentTime;
     const noise = context.createBufferSource();
-    noise.buffer = this.noiseBuffer(context);
+    noise.buffer = this.noise;
     const gain = context.createGain();
     gain.gain.setValueAtTime(0.001, t);
     gain.gain.exponentialRampToValueAtTime(SHOT.gain, t + SHOT.attackS);
@@ -401,14 +409,6 @@ export class GameAudio {
   /** A foot touched down on step bank `bank` (an index of `STEP_BANKS`) at root speed `speed` m/s, at (x, y, z): a footstep on the World bus. */
   footstep(bank: number, speed: number, x: number, y: number, z: number): void {
     this.steps?.step(bank, speed, x, y, z);
-  }
-
-  private noiseBuffer(context: AudioContext): AudioBuffer {
-    if (!this.noise) {
-      this.noise = context.createBuffer(1, Math.round(context.sampleRate * SHOT.noiseS), context.sampleRate);
-      fillNoise(this.noise.getChannelData(0));
-    }
-    return this.noise;
   }
 
   dispose(): void {

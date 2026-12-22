@@ -311,7 +311,7 @@ describe("given the ragdoll world after throws on a course, the corkscrew and th
     const track = stunt();
     const sys = await system(track.ground(), track);
     const peaks: number[] = [];
-    // A course throw builds its patch (heightfield, walls, solids) and a second dummy another; a despawn removes its own.
+    // A course throw lays its ground (terrain, walls, solids), which a second dummy there shares; the last despawn takes it out.
     for (const [ground, at] of [[track.ground(), [-150, -80]], [new Corkscrew(new THREE.Scene()), [0, -30]], [new FleetRamps(new THREE.Scene()), [0, 0]]] as const) {
       setGround(ground);
       // The course's standing props are bodies while its ground is the active one, and go with it.

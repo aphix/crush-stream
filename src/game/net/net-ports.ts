@@ -142,6 +142,10 @@ export interface NetGame {
   launchEjection(e: Ejection): void;
   /** Host: car `i`'s boost meter as its driver keeps it (0-1), null for a car with no nitrous; each snapshot carries it. */
   meterOf(i: number): number | null;
+  /** Host: nobody is in car `i` and a player may take it (the open world's); each snapshot carries it. */
+  carEmpty(i: number): boolean;
+  /** Client: what the host's newest snapshot says of car `i` (`carEmpty`). */
+  hearCarEmpty(i: number, empty: boolean): void;
   /** This browser's player's look: what its `MSG.look` carries. */
   playerLook(): LookData;
   /** Car `i` wears another player's look (`MSG.look`), or (null) its own paint and drawn driver again. */

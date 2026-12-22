@@ -40,6 +40,8 @@ function fakeRopes(dollsOut: number[]) {
     torsoAt,
     /** Slots the director said it holds as a first end. */
     held: [] as number[],
+    /** Props the director said are tied to a cable. */
+    tied: [] as number[],
     ropeAttach: (slot: number, a: RopeEnd, b: RopeEnd): number => attached.push({ slot, a, b }),
     ropeCut: () => {},
     ropeReel: () => {},
@@ -65,7 +67,7 @@ function rig(scene: THREE.Scene, dollsOut: number[] = [0], chase = false, person
     dollsOut.push(PERSON_SLOT);
     return PERSON_SLOT;
   };
-  const director = new TetherDirector({ tethers, camera, scene, ropes, cars: () => [], movers: () => [], playerCar: () => -1, offered: () => true, chase: () => chase, afoot: () => true, self: () => -1, actor: () => 0, actorSlot: () => -1, actorAfoot: () => false, guest: () => false, hostHolds: () => false, hostHoldAt: () => false, hostCables: () => 0, sendAct: () => {}, nameHook: () => {}, personMet, standPerson, holdDoll: (slot: number) => void ropes.held.push(slot) });
+  const director = new TetherDirector({ tethers, camera, scene, ropes, cars: () => [], movers: () => [], playerCar: () => -1, offered: () => true, chase: () => chase, afoot: () => true, self: () => -1, actor: () => 0, actorSlot: () => -1, actorAfoot: () => false, guest: () => false, hostHolds: () => false, hostHoldAt: () => false, hostCables: () => 0, sendAct: () => {}, nameHook: () => {}, personMet, standPerson, holdDoll: (slot: number) => void ropes.held.push(slot), propTied: (index: number) => void ropes.tied.push(index) });
   const aimAt = (point: THREE.Vector3): void => {
     camera.lookAt(point);
     scene.updateMatrixWorld(true);
@@ -321,7 +323,7 @@ describe("given a cable tied to a dummy, and the dummies' world's report of its 
 });
 
 describe("given the free camera over a mesh of two instances, the first of which is a knockable prop", () => {
-  it("when it fires at the knockable instance, then the rope's end is that prop's placement; at the other, the end is the world", () => {
+  it("when it fires at the knockable instance, then the rope's end is that prop's placement, and the prop is off its spot once it is tied, not when it is only held; at the other, the end is the world and no prop moves", () => {
     const scene = new THREE.Scene();
     const props = cubes(scene, "props");
     props.userData.knockOf = Int32Array.of(KNOCKABLE, -1);
@@ -330,8 +332,10 @@ describe("given the free camera over a mesh of two instances, the first of which
     const knock = rig(scene);
     knock.aimAt(new THREE.Vector3(-3, EYE_Y, -AHEAD));
     knock.fire();
+    expect(knock.ropes.tied, "held, not tied yet: props off their spots").toHaveLength(0);
     knock.aimAt(new THREE.Vector3(0, EYE_Y, -WALL_AHEAD));
     knock.fire();
+    expect(knock.ropes.tied.join(), "tied: props off their spots").toBe(String(KNOCKABLE));
     const end = firstEnd(knock.ropes);
     expect(end.kind).toBe("prop");
     expect("id" in end ? end.id : -1, "the prop's placement").toBe(KNOCKABLE);
@@ -342,6 +346,7 @@ describe("given the free camera over a mesh of two instances, the first of which
     plain.fire();
     expect(plain.director["holds"][0]!.car, "a prop that cannot be knocked is a point of the world").toBe(WORLD);
     expect(plain.ropes.attached.length, "no rope for a point of the world and a point of the world").toBe(0);
+    expect(plain.ropes.tied, "props off their spots").toHaveLength(0);
   });
 });
 

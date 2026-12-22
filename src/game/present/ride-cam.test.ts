@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { FRAME_HZ, GRAVITY } from "../kernel/constants.ts";
 import { FLAT_GROUND, Ground } from "../world/ground.ts";
 import type { Doll } from "./ragdoll-body.ts";
+import { GroundHold } from "./ragdoll-ground.ts";
 import { RideAlong } from "./ragdoll-ride.ts";
 import { MINIGAME_AIM_LEAD, RideCam } from "./ride-cam.ts";
 import { inside, occluder, type Occluder, type Sight } from "./spectate-cam.ts";
@@ -468,7 +469,7 @@ function dollAt(head: THREE.Vector3, velocity: THREE.Vector3): Doll {
   const pose = new Float32Array(14);
   pose.set([head.x, head.y, head.z, 0, 0, 0, 1], 7);
   return {
-    bodies: [], joints: [], loose: false, braced: false, live: true, age: 0, life: 10, still: 0, patch: null, car: -1, rides: true, prev: pose, cur: pose, ground: false, settled: false, calm: 0, speed: 0, driven: false, ropes: 0,
+    bodies: [], joints: [], loose: false, braced: false, live: true, age: 0, life: 10, still: 0, under: new GroundHold(), car: -1, rides: true, prev: pose, cur: pose, ground: false, settled: false, calm: 0, speed: 0, driven: false, ropes: 0,
     vel: new Float32Array([velocity.x, velocity.y, velocity.z]),
     apart: -1,
     early: false,

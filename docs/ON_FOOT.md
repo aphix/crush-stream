@@ -67,14 +67,13 @@ the `available` of `OnFootHost`). He gets back into his own car only: the one he
 and never a walker. The walker itself rides no message, no snapshot or keyframe carries a dummy, and the race recorder and the
 reel keep recording the car's inputs as today. The dummies' world is per browser; `ragdolls.update`'s `authority` still gates only the glass. The law's arrest of him on foot (below) is the host's decision for every player on foot, its own or a guest's: the host's chase and arrest of a player reach every peer as events of the crowd's log, and the arrested player's own machine leads him through custody.
 
-In the open world the HUD's reset is R's: he is back in his car, repaired, on the road nearest to him (`resetIntoCar`, on foot and at the wheel alike), and does nothing while he climbs in or out, is in custody, rides as a passenger, or stands on foot with another player at the wheel of his car.
+In the open world the HUD's reset is R's, a guest's too (`playerReset`): he is back in his car, repaired, on the road nearest to him (`resetIntoCar`, on foot and at the wheel alike), and does nothing while he climbs in or out, is in custody or rides as a passenger. On foot with other players at the wheel of every car that is his (the one he last drove and the one he started in), he gets a parked car nobody uses (`KerbCars.spareCar`), or with none left one a player took and left that no player in the room last drove (`OpenWorldTraffic.spareCar`), repaired, on the road nearest to him, and it is his from then on; theirs stay where they are. A guest keeps his feet until the host's seat table has him at that wheel (`OnFootRide.wheelGiven`).
 A scene reset (the HUD's reset elsewhere, a scene change, a race starting, a loop reset) empties the dummy world and puts him back in the seat; the loop's own
 reset waits while he is out. A race that takes his car from him (he is put to spectating, his car is put away) ends the trip where it stands.
 
 **His world.** He lives in this browser's dummies' Rapier world, never the worker's: starting him begins the run again there (a worker holding the
-run's thrown drivers would not step him). A track's ground reaches 48 m round the patch built for him, so the patch is built again round him once
-he is 24 m from its middle (`RagdollThrower.followWalkerGround`); a bounded scene (the derby, the Fleet disc) builds its fixed colliders for the
-whole scene at his first step.
+run's thrown drivers would not step him). Terrain and a track's solids are laid in tiles round him as he goes (`GroundTiles`); a bounded
+scene (the Fleet disc, the derby's walls) builds its fixed colliders for the whole scene at his first step.
 
 ## The state machine
 
@@ -299,8 +298,8 @@ A car has two doors and up to four seats (`car-seats.ts`: a front row on every s
   prompt's own words), gone 2.5 s later; red against a HUD read without the refusal.
 - `ragdoll-walker-car.test.ts`: a car driven through the spot where his walker stands, and again where nobody does; the car's position, velocity and
   every mass match bit for bit (`assertSameNumbers`). Red against a walker that shoves a car it is near.
-- `ragdoll-walker-ground.test.ts`: starting the walker puts a run the worker held into this thread's world (red without the pin), and his ground patch
-  is built again only once he is 24 m from its middle (red when it is rebuilt at 10 m).
+- `ragdoll-walker-ground.test.ts`: starting the walker puts a run the worker held into this thread's world (red without the pin), and his ground
+  is built on only once he has less than 6 m of it on a side (red when it is rebuilt at 10 m).
 - `onfoot-doors.test.ts` (own car's reach; room on any ground, not the disc's radius), `seated-drivers.test.ts` (the car left on foot has no driver
   drawn), `drive-keys.test.ts`, and the lane's rows: `onfoot-flow`, `engine-walk-input`, `ragdoll-walker`, `ragdoll-walker-getup`, `ragdoll-hit`,
   `ragdoll-mesh-pick`, `showcase-walks`.

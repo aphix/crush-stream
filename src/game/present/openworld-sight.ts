@@ -221,9 +221,9 @@ export class SightField {
     return this.someEyeSees();
   }
 
-  /** `seen`, and the id's clock: its first look starts its grace, a sighting restarts it. */
-  observe(id: number, x: number, z: number, radius: number): boolean {
-    return this.recordSighting(id, this.seen(x, z, radius));
+  /** `seen`, and the id's clock: its first look starts its grace, a sighting restarts it. `at`: the second it is on the caller's own clock, which it then asks `unseenFor` by. */
+  observe(id: number, x: number, z: number, radius: number, at = this.now): boolean {
+    return this.recordSighting(id, this.seen(x, z, radius), at);
   }
 
   /** `observe` of the probe's `x`, `z` and `radius`. */
@@ -263,15 +263,15 @@ export class SightField {
   }
 
   /** The id's clock takes a verdict of its owner's own (`seenThroughFace` of one face or two): its first verdict starts its grace, a sighting restarts it. One call per id a frame. */
-  recordSighting(id: number, seen: boolean): boolean {
-    if (seen || this.lastSeen[id]! === NEVER_SEEN) this.lastSeen[id] = this.now;
+  recordSighting(id: number, seen: boolean, at = this.now): boolean {
+    if (seen || this.lastSeen[id]! === NEVER_SEEN) this.lastSeen[id] = at;
     return seen;
   }
 
-  /** Seconds since the id was last seen (0 while seen, and for an id never observed). */
-  unseenFor(id: number): number {
-    const at = this.lastSeen[id]!;
-    return at === NEVER_SEEN ? 0 : this.now - at;
+  /** Seconds from when the id was last seen to `at` (0 while seen, and for an id never observed). */
+  unseenFor(id: number, at = this.now): number {
+    const seenAt = this.lastSeen[id]!;
+    return seenAt === NEVER_SEEN ? 0 : at - seenAt;
   }
 
   /** The id is reused: its clock starts over. */

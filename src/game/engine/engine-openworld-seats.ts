@@ -46,6 +46,8 @@ type SeatPorts = {
   guest(): boolean;
   /** Car `car` has nobody in it that a player may take (`OpenWorldDirector.canEnter`): host and solo only. */
   canTake(car: number): boolean;
+  /** A car nobody uses for a player on foot at (x, z), none that is `kept`; -1 for none (`OpenWorldDirector.spareCar`): host and solo only. */
+  spare(x: number, z: number, kept: (car: number) => boolean): number;
   /** A player took car `car` for good: the traffic never drives it again. */
   taken(car: number): void;
   /** The throttle this machine's player holds (0 to 1). */
@@ -70,6 +72,8 @@ export class OpenWorldSeats {
   /** Per actor, 1 once the roster has seated him. */
   private readonly known = new Uint8Array(MAX_ACTORS);
   private wasActive = false;
+  /** Per actor, 1 when the seat he has is one his reset gave him, not a get-in: a get-in he takes back late does not free it (`getOut`). */
+  private readonly byReset = new Uint8Array(MAX_ACTORS);
   private noticeHeard: number = SEATS_NOTICE.none;
   /** A guest's act the host's answer is waited for, by its number (-1: none). */
   private askedAct = -1;
@@ -159,6 +163,7 @@ export class OpenWorldSeats {
     if (_speed[0]! > ENTER_MAX_SPEED) return SEATS_NOTICE.tooFast;
     const seat = fillSeat(seatRows(body.style), this.table.takenMask(car), side);
     if (seat < 0 || !this.table.sit(actor, car, seat)) return SEATS_NOTICE.noCar;
+    this.byReset[actor] = 0;
     if (seat === SEAT_DRIVER) this.drives(actor, car, body);
     this.swings.open(actor, car, side, false);
     return SEATS_NOTICE.none;
@@ -181,11 +186,13 @@ export class OpenWorldSeats {
   }
 
   /** Player `actor` gets out of his seat by the door `exitSideOf` names (his own side's, or the far front door when his own has no room; `wanted`: the one door a guest named), which swings open for him. 0, or the `SEATS_NOTICE` that says why not.
-   * One still on foot, whose climb in the law cut short, only gives up the seat: neither the car's speed nor a blocked door keeps him in it. */
+   * One still on foot, whose climb in the law cut short, only gives up the seat: neither the car's speed nor a blocked door keeps him in it.
+   * A guest's that names no door takes back a get-in (`cancelIn`): his reset, on a channel of its own, can have come first and seated him, and that seat he keeps. */
   getOut(actor: number, wanted = 0): number {
     const index = this.table.carOf(actor);
     const body = this.ports.cars()[index];
     if (body === undefined) return SEATS_NOTICE.noCar;
+    if (wanted === 0 && actor !== this.ports.self() && this.byReset[actor] === 1) return SEATS_NOTICE.none;
     const onFoot = this.ports.place(actor, _place);
     if (!onFoot && body.velocity.length() > EXIT_MAX_SPEED) return SEATS_NOTICE.tooFast;
     const side = this.exitSideOf(actor, wanted);
@@ -202,10 +209,28 @@ export class OpenWorldSeats {
     if (actor >= 0) this.table.leave(actor);
   }
 
-  /** Actor `actor`'s reset (R): he sits at the wheel of the car he last drove if it is free, else of his own; the car to put back, -1 for none (he is a passenger, or another player has that wheel). */
-  respawned(actor: number): number {
-    const car = this.freeWheel(actor, this.lastDriven[actor]!);
-    if (car >= 0 && this.table.sit(actor, car, SEAT_DRIVER)) this.lastDriven[actor] = car;
+  /** Actor `actor`'s reset (R): he sits at the wheel of the car he last drove if it is free, else of his own, else (`spare`, and he is on foot) of a car nobody uses, put by him; the car to put back, -1 for none (he is a passenger, or there is no such car). */
+  respawned(actor: number, spare = false): number {
+    // A guest still on foot has not climbed into the passenger's seat he is given: it is a get-in's he gave up on.
+    if (actor !== this.ports.self() && this.table.seatOf(actor) > SEAT_DRIVER && this.ports.place(actor, _place)) this.table.leave(actor);
+    const free = this.freeWheel(actor, this.lastDriven[actor]!);
+    const car = free < 0 && spare ? this.takeSpare(actor) : free;
+    if (car >= 0 && this.table.sit(actor, car, SEAT_DRIVER)) {
+      this.lastDriven[actor] = car;
+      this.byReset[actor] = 1;
+    }
+    return car;
+  }
+
+  /** Others drive every car of actor `actor`, who is on foot: he sits at the wheel of one nobody uses, his from now on; the car, -1 when there is none or he has a seat. */
+  private takeSpare(actor: number): number {
+    if (this.table.carOf(actor) >= 0 || !this.ports.place(actor, _place)) return NO_CAR;
+    // The car a player in the room last drove is his to come back to.
+    const car = this.ports.spare(_place.x, _place.z, (id) => this.lastDriven.includes(id));
+    const body = this.ports.cars()[car];
+    if (body === undefined || !this.table.sit(actor, car, SEAT_DRIVER)) return NO_CAR;
+    this.drives(actor, car, body);
+    body.stored = false;
     return car;
   }
 
@@ -224,8 +249,8 @@ export class OpenWorldSeats {
   }
 
   /** This machine's player's reset (R): the host and solo seat him at the wheel of his car again; a guest asks the host by his reset request, so nothing here. */
-  respawnMine(): number {
-    return this.ports.guest() ? NO_CAR : this.respawned(this.ports.self());
+  respawnMine(spare = false): number {
+    return this.ports.guest() ? NO_CAR : this.respawned(this.ports.self(), spare);
   }
 
   /** The car actor `actor` last sat at the wheel of, -1 for none (he is not in the room). Host and solo: a guest's machine does not keep it. */

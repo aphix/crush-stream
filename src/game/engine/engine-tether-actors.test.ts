@@ -116,6 +116,7 @@ function room(poolFull = false) {
     personMet,
     standPerson,
     holdDoll: () => {},
+    propTied: () => {},
     nameHook: (civilian) => void state.lit.push(civilian),
   });
   const aimAt = (point: THREE.Vector3): void => {

@@ -1028,6 +1028,8 @@ function stepFreeBody(car: DeformableCar, dt: number): boolean {
     if (BPATCH[a] === BPATCH[b]) {
       if (!(BPATCH[a]! >= 0) || a < panFrom || b < panFrom) continue;
       if (wreckTop(BPATCH[a]!)) continue;
+      // A belly that faces the sky rests on nothing: its normal points into the road, and such rows against the points' upward ones threw a truck on its roof 120 m up from under a sedan's.
+      if (!(_up.y > 0)) continue;
       pen = ridgeCross(BX[a]!, BY[a]!, BZ[a]!, BX[b]!, BY[b]!, BZ[b]!, car.slot, BPATCH[a]!);
       if (!(pen > -SPECULATIVE_GAP && pen > BRISE[a]! && pen > BRISE[b]!)) continue;
       EDGE_HIT[C_NX] = _up.x;

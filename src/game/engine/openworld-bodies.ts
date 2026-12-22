@@ -31,6 +31,11 @@ const SELECT_SECONDS = 0.25;
 const LEASH = SNAP_M;
 /** A body that fell or stumbled may be this far (m) behind her spot and still run back to it. */
 const REJOIN_LEASH = 15;
+/** The way her spot went while a body was behind it: a point every this far (m), at most so many (past a corner the way is longer than `REJOIN_LEASH`). */
+const WAY_STEP = 1;
+const WAY_MOST = 24;
+/** A body has come to a point of that way within this far (m) of it: less than cuts the corner of a house she walks 0.5 m from. */
+const WAY_REACH = 0.5;
 /** A body down (a bump, a car's nudge the crowd did not judge a knockdown) is asked to get up after this long (s), and let go if it is not up by `RELEASE_DOWN`. */
 const GET_UP_AFTER = 1.5;
 const RELEASE_DOWN = 8;
@@ -146,6 +151,9 @@ export class OpenWorldBodies {
   private readonly downFor: Float64Array;
   /** 1 for a body that fell or stumbled and has not yet rejoined her spot. */
   private readonly recovering: Uint8Array;
+  /** Per body, the points (x, z) her spot went by since it fell behind, `WAY_MOST` a body, the next one first, and how many are left. */
+  private readonly way: Float64Array;
+  private readonly wayCount: Uint8Array;
   private readonly struckAt: Float64Array;
   /** Per body, the crowd second the hook's pin on it ends (`stand`). */
   private readonly hookedUntil: Float64Array;
@@ -168,6 +176,8 @@ export class OpenWorldBodies {
     this.slot = new Int32Array(size).fill(NOBODY);
     this.downFor = new Float64Array(size);
     this.recovering = new Uint8Array(size);
+    this.way = new Float64Array(size * WAY_MOST * 2);
+    this.wayCount = new Uint8Array(size);
     this.followed = new Uint8Array(size);
     this.cap = new Float32Array(size);
     this.classOf = new Uint8Array(size).fill(OWN_CLASS);
@@ -334,19 +344,23 @@ export class OpenWorldBodies {
       this.host.steer(slot, poses.yaw[civilian]!, 0);
       return;
     }
+    const spotX = poses.x[civilian]!;
+    const spotZ = poses.z[civilian]!;
     if (!this.host.standing(slot)) {
       this.recovering[body] = 1;
+      this.noteWay(body, spotX, spotZ);
       this.downFor[body] = this.downFor[body]! + dt;
       if (this.downFor[body]! > RELEASE_DOWN && !kept) return this.release(body);
       if (this.downFor[body]! > GET_UP_AFTER) this.host.getUp(slot);
       return;
     }
     this.downFor[body] = 0;
-    const dx = poses.x[civilian]! - _torso.x;
-    const dz = poses.z[civilian]! - _torso.z;
-    const lag = hypot2(dx, dz);
+    const lag = hypot2(spotX - _torso.x, spotZ - _torso.z);
+    const trailing = this.wayLeft(body, _torso.x, _torso.z);
     if (!this.host.steady(slot)) this.recovering[body] = 1;
-    else if (lag <= LEASH) this.recovering[body] = 0;
+    else if (lag <= LEASH && !trailing) this.recovering[body] = 0;
+    if (this.recovering[body] === 1) this.noteWay(body, spotX, spotZ);
+    else this.wayCount[body] = 0;
     if (lag > (this.recovering[body] === 1 ? REJOIN_LEASH : LEASH) && !kept) return this.release(body);
     const yaw = poses.yaw[civilian]!;
     const pace = poses.speed[civilian]!;
@@ -356,9 +370,40 @@ export class OpenWorldBodies {
     }
     // Pulled from the walker's path, not the torso: the torso's step sway fed back through the pull swings her facing a few times a second.
     this.host.path(slot, _path);
-    const vx = detSin(yaw) * pace + CATCH_UP * (poses.x[civilian]! - _path.x);
-    const vz = detCos(yaw) * pace + CATCH_UP * (poses.z[civilian]! - _path.z);
+    if (trailing) {
+      // Straight at her spot would be into the house whose corner she has turned.
+      const next = 2 * body * WAY_MOST;
+      this.host.steer(slot, detAtan2(this.way[next]! - _path.x, this.way[next + 1]! - _path.z), FASTEST);
+      return;
+    }
+    const vx = detSin(yaw) * pace + CATCH_UP * (spotX - _path.x);
+    const vz = detCos(yaw) * pace + CATCH_UP * (spotZ - _path.z);
     this.host.steer(slot, detAtan2(vx, vz), Math.min(FASTEST, hypot2(vx, vz)));
+  }
+
+  /** Her spot is at (x, z): the way body `body` is to follow to it goes by there. */
+  private noteWay(body: number, x: number, z: number): void {
+    const count = this.wayCount[body]!;
+    if (count === WAY_MOST) return;
+    const next = 2 * (body * WAY_MOST + count);
+    if (count > 0 && hypot2(x - this.way[next - 2]!, z - this.way[next - 1]!) < WAY_STEP) return;
+    this.way[next] = x;
+    this.way[next + 1] = z;
+    this.wayCount[body] = count + 1;
+  }
+
+  /** The points of her way that body `body`, at (x, z), has come to or gone past are dropped; whether it is still behind the last of them, which her spot is within `WAY_STEP` of. */
+  private wayLeft(body: number, x: number, z: number): boolean {
+    const { way } = this;
+    const first = 2 * body * WAY_MOST;
+    let count = this.wayCount[body]!;
+    for (; count > 1; count--) {
+      const gap = hypot2(way[first]! - x, way[first + 1]! - z);
+      if (gap >= WAY_REACH && hypot2(way[first + 2]! - x, way[first + 3]! - z) >= gap) break;
+      way.copyWithin(first, first + 2, first + 2 * count);
+    }
+    this.wayCount[body] = count;
+    return count > 1;
   }
 
   /** Whether civilian `civilian` may have a body: a person (a body is a human dummy) shown, within `radius` of the eye, and, unless `hooked`, walking or standing about, on the street (not on a stoop) and not in a building. The hook (`hooked`) takes her wherever she is drawn and whatever she does: a counter, a seat, a stoop, a room, an arrest. */
@@ -434,6 +479,7 @@ export class OpenWorldBodies {
     this.slot[body] = slot;
     this.downFor[body] = 0;
     this.recovering[body] = 0;
+    this.wayCount[body] = 0;
     this.hookedUntil[body] = -Infinity;
     this.struckAt[body] = -Infinity;
     this.followed[body] = 0;
@@ -509,6 +555,7 @@ export class OpenWorldBodies {
     this.followed[body] = 0;
     this.classOf[body] = OWN_CLASS;
     this.recovering[body] = 1;
+    this.wayCount[body] = 0;
     this.downFor[body] = 0;
   }
 

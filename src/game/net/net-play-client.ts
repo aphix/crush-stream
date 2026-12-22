@@ -390,6 +390,7 @@ export abstract class NetPlayClient {
       const f = latest.cars[i]!;
       this.game.matchCar(i, CAR_STYLE_IDS[f.style]!, VEHICLE_CLASS_IDS[f.cls]!);
       if (this.game.cars()[i] !== was) this.applied[i] = 0;
+      this.game.hearCarEmpty(i, f.empty);
     }
     const cars = this.game.cars();
     // A playing reel owns the cars; snapshots keep arriving for when it ends.

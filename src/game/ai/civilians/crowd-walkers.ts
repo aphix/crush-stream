@@ -1,6 +1,6 @@
 import { WALKER_CAPACITY } from "./civilian-crowd-constants.ts";
 
-/** The bodies on foot the crowd makes room for, refilled by the engine before each crowd step: players, who can shove a civilian, and bodies that give no way but never shove (the law's foot cops). */
+/** The bodies on foot the crowd makes room for, refilled by the engine before each crowd step: players, who can shove a civilian, and bodies that give no way but never shove (the law's foot cops, the ambulance's medics). */
 export class CrowdWalkers {
   count = 0;
   readonly x = new Float32Array(WALKER_CAPACITY);

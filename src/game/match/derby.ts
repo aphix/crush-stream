@@ -338,7 +338,7 @@ type CrushMass = {
 
 /** What `snapshotAiCar` reads of a `DeformableCar`. The car is passed whole: a number handed to a call V8 does not inline is boxed on the heap. */
 type SnapCar = {
-  readonly group: { readonly position: { readonly x: number; readonly z: number } };
+  readonly group: { readonly position: { readonly x: number; readonly y: number; readonly z: number } };
   readonly yaw: number;
   readonly velocity: { readonly x: number; readonly z: number };
   readonly crashed: boolean;
@@ -361,6 +361,7 @@ export function snapshotAiCar(out: AiCar, id: number, car: SnapCar, drivetrainAl
   const masses = car.deform.masses;
   out.id = id;
   out.x = car.group.position.x;
+  out.y = car.group.position.y;
   out.z = car.group.position.z;
   out.yaw = car.yaw;
   out.vx = car.velocity.x;

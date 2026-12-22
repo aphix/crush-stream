@@ -78,6 +78,7 @@ function openWorldLobby(movers: number, patrol: number): { w: World; traffic: Op
       car.group.visible = false;
       car.spawnFacing(4000 + id * 12, 4000, 0, 0);
     },
+    hasGuest: () => false,
     markPolice: () => {},
     sirens: () => {},
     openDoor: () => {},

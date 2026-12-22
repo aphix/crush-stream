@@ -4,8 +4,8 @@ import type { DoorSpot } from "../civilians/civilian-car-door.ts";
 import { HOME_CARS, MAX_PATROL_CARS, PATROL_SLOTS, PATROL_START_DISTANCE } from "./crime-constants.ts";
 import type { CarDriver } from "./patrol-cars.ts";
 
-/** A car the traffic leased: its engine index and the driver slot the traffic applies when it is set (null: its own trip driver). */
-export type LeasedCar = { readonly index: number; readonly arrived: boolean; driver: CarDriver | null };
+/** A car the traffic leased: its engine index, the driver slot the traffic applies when it is set (null: its own trip driver) and whether it is on a call, so it leaves a kerb without waiting for a gap. */
+export type LeasedCar = { readonly index: number; readonly arrived: boolean; driver: CarDriver | null; onCall: boolean };
 
 /** What the law uses of the open world's traffic (`OpenWorldTraffic` has all of it). */
 export type TrafficApi = {
@@ -86,6 +86,7 @@ export class TrafficPatrolPorts {
   }
 
   setSirens(handle: number, on: boolean): void {
+    this.leased[handle]!.onCall = on;
     this.sirens(this.leased[handle]!.index, on);
   }
 

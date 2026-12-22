@@ -12,6 +12,7 @@ import type { PropTumble } from "./prop-tumble.ts";
 import { postOf } from "../world/posts.ts";
 import { knocksDown } from "../scenes/figure-strike.ts";
 import { PropReach } from "./ragdoll-prop-reach.ts";
+import { BOX, GroundHold, type GroundTiles } from "./ragdoll-ground.ts";
 
 /** What the props' world needs of their drawing: where one is placed, and all back on their spots. */
 export type PropDraw = Pick<PropTumble, "place" | "reset"> & Partial<Pick<PropTumble, "lean" | "leanOf">>;
@@ -23,8 +24,8 @@ export type PropTrace = { index: number; prefab: string; x: number; y: number; z
  * The knockable props (cones, crates, tyre stacks, hay bales) as bodies in the dummies' world (cosmetic, like the purses:
  * `RagdollSystem` owns the world and steps it). A standing one is a fixed body on its spot whose collider is the footprint
  * a car meets (`propColliders`), so a dummy meets it as a car does. Knocked (`knock`), it turns dynamic in its own shape,
- * flies off at the knock's velocity, tumbles, lands and comes to rest on a ground patch under it (`patch`, shared by the
- * props it covers), and is drawn where it is (`PropTumble.place`). A knock before Rapier is in, or while the props' ground
+ * flies off at the knock's velocity, tumbles, lands and comes to rest on the ground laid under it (`GroundTiles`, the
+ * dummies' too), and is drawn where it is (`PropTumble.place`). A knock before Rapier is in, or while the props' ground
  * is not the active one, waits and flies once it is (`here`). Its standing bodies are built on the first step on their
  * ground and go when the ground does. A post (`world/posts.ts`) stands as one of the course's solids, with no body here until it breaks: then it has one, in its
  * own drawn shape at its real length, from the pose it stood at.
@@ -34,16 +35,6 @@ export type PropTrace = { index: number; prefab: string; x: number; y: number; z
 const STAND = 0;
 const DUE = 1;
 const OUT = 2;
-/**
- * A knocked prop's ground patch (`patch`): its half side (m), and how far (m) down the knock it is centred. A prop this
- * far (m) inside its patch's edge has its ground and walls; past it, it moves to a patch that covers it. 32 m across: a
- * knock by a car at 10 m/s comes to rest 12-13 m on, inside the one patch; Rapier's broad phase grows with the static
- * colliders (City, 32 cars: 555 in the world against 1129 with a dummy's 96 m, 0.041 ms a step's broad phase against 0.073).
- */
-const PATCH_HALF = 16;
-const PATCH_AHEAD = 7;
-const PATCH_EDGE = 8;
-const COVER = PATCH_HALF - PATCH_EDGE;
 /** Friction of a knocked prop's own shape. */
 const FRICTION = 0.8;
 /**
@@ -94,8 +85,6 @@ const SQUEEZE = -0.1;
 const CARRIED_MPS = 2;
 /** The highest (m over the car's box's middle) a prop still over the car's plan counts as riding it: a bus's roof. */
 const CARRY_TOP = 4;
-/** A static box in a patch's `patchBoxes`: centre (3), rotation (4), half extents (3). */
-const BOX = 10;
 /** Floats per car in `press`'s car boxes: the lower box's centre height and forward offset in the car's frame, half extents (3). */
 export const CAR_BOX = 5;
 
@@ -170,6 +159,7 @@ const _turn = new Float64Array(4);
 const _box = new Float64Array(4);
 const _rotated = new Float64Array(3);
 const _way = new Float64Array(3);
+const _carWay = new Float64Array(3);
 
 /**
  * Is `_rotated`, a point in a box's frame, within the reach `_box[3]` of the box (half extents `_box[0..2]`)? Then `_way`
@@ -230,23 +220,6 @@ function rotate(inverse: boolean): void {
   _rotated[2] = z + qw * tz + (qx * ty - qy * tx);
 }
 
-/** The cuboids among `colliders`, `BOX` floats each (centre, rotation, half extents); reading them allocates, once per patch. */
-function boxesOf(R: Rapier, colliders: readonly Collider[]): Float64Array {
-  let n = 0;
-  for (const c of colliders) if (c.shapeType() === R.ShapeType.Cuboid) n++;
-  const out = new Float64Array(n * BOX);
-  let b = 0;
-  for (const c of colliders) {
-    if (c.shapeType() !== R.ShapeType.Cuboid) continue;
-    const t = c.translation();
-    const q = c.rotation();
-    const h = c.halfExtents();
-    out.set([t.x, t.y, t.z, q.x, q.y, q.z, q.w, h.x, h.y, h.z], b);
-    b += BOX;
-  }
-  return out;
-}
-
 export class PropBodies {
   /** Knocked props flying or lying: `out[0 … count)`, placement indices. */
   count = 0;
@@ -296,13 +269,8 @@ export class PropBodies {
   /** Per placement: the car that has been carrying it (-1: none) and for how long (sim s). */
   private carryBy = new Int16Array(0);
   private carry = new Float32Array(0);
-  /** Ground patches, one slot per placement at most: colliders (null: free slot), their static boxes (`BOX` floats each, read once when built), centre, how many props stand on it; each prop's slot (-1: none). */
-  private patches: (Collider[] | null)[] = [];
-  private patchBoxes: Float64Array[] = [];
-  private patchX = new Float64Array(0);
-  private patchZ = new Float64Array(0);
-  private refs = new Uint16Array(0);
-  private patchOf = new Int16Array(0);
+  /** The ground laid under each prop that has flown this run, by placement. */
+  private readonly under = new Map<number, GroundHold>();
   /** Per placement: 1 while it is in somebody's hands (`hold`), and its pose (as `cur`) when they closed on it. */
   private inHand = new Uint8Array(0);
   private liftedFrom = new Float32Array(0);
@@ -314,21 +282,23 @@ export class PropBodies {
   private readonly grace: number;
   private readonly bumperLo: number;
   private readonly bumperHi: number;
-  private readonly patch: (cx: number, cz: number, y: number, half: number) => Collider[];
+  private readonly tiles: GroundTiles;
+  private readonly holdGround: (hold: GroundHold, x: number, z: number) => void;
 
   /**
    * `groups(car)`: a knocked prop's collision groups, ignoring car `car` (-1: none) for `grace` sim s after its knock (it
    * starts in the car that knocked it) or while a car squeezing it covers it (`press`); `footGroups`: a standing one's.
-   * `bumperLo`/`bumperHi`: the band (m above the ground) a car's front meets a prop over. `patch(cx, cz, y, half)`: the
-   * ground, walls and solids of the props' scene `half` m around (cx, cz) at height `y`.
+   * `bumperLo`/`bumperHi`: the band (m above the ground) a car's front meets a prop over. `tiles`: the ground, walls and solids of the
+   * props' scene, laid round (x, z) by `holdGround(hold, x, z)`.
    */
-  constructor(groups: (car: number) => number, footGroups: number, grace: number, bumperLo: number, bumperHi: number, patch: (cx: number, cz: number, y: number, half: number) => Collider[]) {
+  constructor(groups: (car: number) => number, footGroups: number, grace: number, bumperLo: number, bumperHi: number, tiles: GroundTiles, holdGround: (hold: GroundHold, x: number, z: number) => void) {
     this.groups = groups;
     this.footGroups = footGroups;
     this.grace = grace;
     this.bumperLo = bumperLo;
     this.bumperHi = bumperHi;
-    this.patch = patch;
+    this.tiles = tiles;
+    this.holdGround = holdGround;
   }
 
   /** Rapier is in. */
@@ -374,11 +344,6 @@ export class PropBodies {
     this.reach = new Float32Array(n);
     this.carryBy = new Int16Array(n).fill(-1);
     this.carry = new Float32Array(n);
-    this.patches = Array.from({ length: n }, () => null);
-    this.patchX = new Float64Array(n);
-    this.patchZ = new Float64Array(n);
-    this.refs = new Uint16Array(n);
-    this.patchOf = new Int16Array(n).fill(-1);
     for (let i = 0; i < n; i++) {
       const p = placed[i]!;
       const [w, h, d] = PREFABS[p.prefab].size;
@@ -397,7 +362,7 @@ export class PropBodies {
     this.count = 0;
     this.state.fill(STAND);
     if (this.built) this.gated.restore(this);
-    this.freePatches();
+    this.dropGround();
     this.draw?.reset();
   }
 
@@ -423,11 +388,6 @@ export class PropBodies {
   /** Whether placement `i` is a post: one of the course's solids until it breaks. */
   isPost(i: number): boolean {
     return this.posts[i] === 1;
-  }
-
-  /** `each` ground patch's colliders in the world (`patch`). */
-  eachPatch(each: (colliders: Collider[]) => void): void {
-    for (const colliders of this.patches) if (colliders !== null) each(colliders);
   }
 
   /** Knockable prop or broken post `i` (`at`, `leanX`, `leanZ`: `RagdollThrower.knockProp`) knocked by car `car` (-1: none) at (vx, vy, vz) m/s: it flies now, or once its world is here; one already out takes the new velocity where it is. */
@@ -524,7 +484,7 @@ export class PropBodies {
   }
 
   /**
-   * Grace, rest and patches, once a frame after its steps (`dt` sim s; `step`: the world's step between the last two
+   * Grace, rest and ground, once a frame after its steps (`dt` sim s; `step`: the world's step between the last two
    * captures). A prop's motion is its pose over the last step (`prev` to `cur`; Rapier's velocity getters allocate): at
    * rest for `REST_FOR` it goes to sleep.
    */
@@ -559,7 +519,7 @@ export class PropBodies {
       const spin = (2 * hypot3(ex, ey, ez)) / step;
       this.sweep[i] = this.speed[i]! + spin * this.reach[i]!;
       this.still[i] = this.speed[i]! < REST_SPEED && spin < REST_SPIN ? this.still[i]! + dt : 0;
-      this.cover(i, c[o]!, c[o + 1]!, c[o + 2]!, vx, vz);
+      this.holdGround(this.under.get(i)!, c[o]!, c[o + 2]!);
       if (this.still[i]! < REST_FOR) continue;
       // `cur` is its pose now: nothing steps between the capture and here.
       body.sleep();
@@ -570,7 +530,7 @@ export class PropBodies {
   /**
    * Car `car`'s lower box this frame, before its steps (its pose `at`/`turn`; the box from `boxes`, `CAR_BOX` floats per
    * car: its centre's height and its offset forward in the car's frame, then its half extents): a knocked prop within its
-   * reach of the box and of a static box of its patch, the ways out of the two opposing (`SQUEEZE`), or swallowed by it (its middle
+   * reach of the box and of a static box round it, the ways out of the two opposing (`SQUEEZE`), or swallowed by it (its middle
    * inside the box where it stood a frame's travel, `vel`·`dt`, back and inside it now, the ground within its reach: the box reaches
    * `UNDER` the car, so the ground closes it below, and the box carries it along), lets the car by while
    * the box covers it (`held`, `covers`); one that lets the car by already is marked covered. The box is kinematic, so it
@@ -622,35 +582,44 @@ export class PropBodies {
           continue;
         }
       }
-      const s = this.patchOf[i]!;
-      if (s < 0) continue;
       // The car's way out, in the world.
       _in.set(_way);
       rotate(false);
-      const cx = _rotated[0]!;
-      const cy = _rotated[1]!;
-      const cz = _rotated[2]!;
-      const statics = this.patchBoxes[s]!;
-      for (let b = 0; b < statics.length; b += BOX) {
-        _turn[0] = statics[b + 3]!;
-        _turn[1] = statics[b + 4]!;
-        _turn[2] = statics[b + 5]!;
-        _turn[3] = statics[b + 6]!;
-        _in[0] = c[o]! - statics[b]!;
-        _in[1] = c[o + 1]! - statics[b + 1]!;
-        _in[2] = c[o + 2]! - statics[b + 2]!;
-        rotate(true);
-        _box[0] = statics[b + 7]!;
-        _box[1] = statics[b + 8]!;
-        _box[2] = statics[b + 9]!;
-        if (!wayOut()) continue;
-        _in.set(_way);
-        rotate(false);
-        if (_rotated[0]! * cx + _rotated[1]! * cy + _rotated[2]! * cz >= SQUEEZE) continue;
-        this.letBy(i, car);
-        break;
+      _carWay.set(_rotated);
+      const hold = this.under.get(i)!;
+      let statics = this.tiles.boxes(hold, 0);
+      for (let nth = 1; statics !== null; nth++) {
+        if (this.squeezed(i, statics)) {
+          this.letBy(i, car);
+          break;
+        }
+        statics = this.tiles.boxes(hold, nth);
       }
     }
+  }
+
+  /** Whether one of the boxes `statics` within prop `i`'s reach pushes it back against a car's way out (`_carWay`). */
+  private squeezed(i: number, statics: Float64Array): boolean {
+    const c = this.cur;
+    const o = i * 7;
+    for (let b = 0; b < statics.length; b += BOX) {
+      _turn[0] = statics[b + 3]!;
+      _turn[1] = statics[b + 4]!;
+      _turn[2] = statics[b + 5]!;
+      _turn[3] = statics[b + 6]!;
+      _in[0] = c[o]! - statics[b]!;
+      _in[1] = c[o + 1]! - statics[b + 1]!;
+      _in[2] = c[o + 2]! - statics[b + 2]!;
+      rotate(true);
+      _box[0] = statics[b + 7]!;
+      _box[1] = statics[b + 8]!;
+      _box[2] = statics[b + 9]!;
+      if (!wayOut()) continue;
+      _in.set(_way);
+      rotate(false);
+      if (_rotated[0]! * _carWay[0]! + _rotated[1]! * _carWay[1]! + _rotated[2]! * _carWay[2]! < SQUEEZE) return true;
+    }
+    return false;
   }
 
   /**
@@ -850,7 +819,7 @@ export class PropBodies {
     }
   }
 
-  /** Every body and patch out of the world. */
+  /** Every body and the ground under them out of the world. */
   dispose(): void {
     this.unbuild();
   }
@@ -894,7 +863,7 @@ export class PropBodies {
 
   private unbuild(): void {
     this.inHand.fill(0);
-    this.freePatches();
+    this.dropGround();
     if (!this.built) return;
     for (let i = 0; i < this.bodies.length; i++) {
       const body = this.bodies[i];
@@ -980,7 +949,9 @@ export class PropBodies {
     const o = i * 7;
     const pose = this.laid.get(i);
     if (pose !== undefined) this.layDown(i, body, pose);
-    this.cover(i, this.cur[o]!, this.cur[o + 1]!, this.cur[o + 2]!, vx, vz);
+    let hold = this.under.get(i);
+    if (hold === undefined) this.under.set(i, (hold = new GroundHold()));
+    this.holdGround(hold, this.cur[o]!, this.cur[o + 2]!);
   }
 
   /** Prop `i`, just out, is put where `pose` has it and still. */
@@ -1066,47 +1037,8 @@ export class PropBodies {
     for (const c of this.own[i]!) c.setCollisionGroups(g);
   }
 
-  /** Prop `i` at (x, y, z) moving (vx, vz) in plan keeps a patch that covers it: its own, another's, or a new one down its way. */
-  private cover(i: number, x: number, y: number, z: number, vx: number, vz: number): void {
-    const s = this.patchOf[i]!;
-    if (s >= 0 && (x - this.patchX[s]!) ** 2 + (z - this.patchZ[s]!) ** 2 < COVER * COVER) return;
-    if (s >= 0) this.unref(s);
-    let free = -1;
-    for (let k = 0; k < this.patches.length; k++) {
-      if (!this.patches[k]) {
-        if (free < 0) free = k;
-        continue;
-      }
-      if ((x - this.patchX[k]!) ** 2 + (z - this.patchZ[k]!) ** 2 >= COVER * COVER) continue;
-      this.refs[k]!++;
-      this.patchOf[i] = k;
-      return;
-    }
-    const speed = hypot2(vx, vz);
-    const cx = x + (speed > 0.5 ? (vx / speed) * PATCH_AHEAD : 0);
-    const cz = z + (speed > 0.5 ? (vz / speed) * PATCH_AHEAD : 0);
-    this.patches[free] = this.patch(cx, cz, y, PATCH_HALF);
-    this.patchBoxes[free] = boxesOf(this.R!, this.patches[free]!);
-    this.patchX[free] = cx;
-    this.patchZ[free] = cz;
-    this.refs[free] = 1;
-    this.patchOf[i] = free;
-  }
-
-  private unref(s: number): void {
-    if (--this.refs[s]! > 0) return;
-    for (const c of this.patches[s]!) this.world!.removeCollider(c, false);
-    this.patches[s] = null;
-  }
-
-  private freePatches(): void {
-    for (let s = 0; s < this.patches.length; s++) {
-      const cols = this.patches[s];
-      if (!cols) continue;
-      for (const c of cols) this.world!.removeCollider(c, false);
-      this.patches[s] = null;
-      this.refs[s] = 0;
-    }
-    this.patchOf.fill(-1);
+  private dropGround(): void {
+    for (const hold of this.under.values()) this.tiles.drop(hold);
+    this.under.clear();
   }
 }

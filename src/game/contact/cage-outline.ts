@@ -1,7 +1,7 @@
 import type { DeformableCar } from "../vehicle/car.ts";
 import type { CarCage, CageFields, CageStyle } from "../vehicle/car-cage.ts";
 import { CAGE_STEP, SAMPLE, sampleAt } from "../vehicle/car-cage.ts";
-import { CLASSES, carClass } from "../vehicle/vehicle-classes.ts";
+import { cageLift } from "../vehicle/car-cage-rig.ts";
 
 /**
  * How far (m) a covered node stands inside the outline's true edge: `planFieldOf` lays the outline midway between a covered node
@@ -204,14 +204,14 @@ function bandAround(fields: CageFields, style: CageStyle, i: number, j: number, 
 const _band = new Float64Array(2);
 
 /**
- * The world heights (`_band[0]` lowest, `_band[1]` highest, m) the box over `car`'s cage (its plan box, its height range, the class
- * lift on) spans as the car's group tilts it. Reads the group's world matrix (fresh after `refreshBasis`/`syncPose`).
+ * The world heights (`_band[0]` lowest, `_band[1]` highest, m) the box over `car`'s cage (its plan box, its height range, the drawn
+ * body's lift on: `cageLift`) spans as the car's group tilts it. Reads the group's world matrix (fresh after `refreshBasis`/`syncPose`).
  */
 function worldBand(car: DeformableCar): void {
   const e = car.group.matrixWorld.elements;
   const o = outlineOf(car);
   const box = car.cage.fields.planBox;
-  const lift = CLASSES[carClass(car)].lift;
+  const lift = cageLift(car);
   let lo = e[13]!;
   let hi = e[13]!;
   for (let axis = 0; axis < 3; axis++) {

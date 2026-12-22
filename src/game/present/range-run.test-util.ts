@@ -113,10 +113,10 @@ function preSlowmo(c: PhaseClock, car: DeformableCar, barrier: JerseyBarrier, wa
 
 type Doll = RagdollSystem["dolls"][number];
 
-/** How many contacts his parts have with the terrain's colliders (`statics`, his own `patch`), and with anything else but themselves. */
+/** How many contacts his parts have with the range's ground (`statics`), and with anything else but themselves. */
 function contacts(sys: RagdollSystem, d: Doll): { ground: number; foreign: number } {
   const world = sys["world"]!;
-  const terrain = new Set([...sys["statics"], ...(d.patch?.colliders ?? [])].map((c) => c.handle));
+  const terrain = new Set(sys["statics"].map((c) => c.handle));
   const own = new Set(d.bodies.map((b) => b.collider(0).handle));
   const n = { ground: 0, foreign: 0 };
   for (const b of d.bodies) {

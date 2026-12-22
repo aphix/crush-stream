@@ -4,7 +4,11 @@ import "../kernel/rapier-node.test-util.ts";
 import { driverLook } from "./driver-look.ts";
 import type { RagdollSystem } from "./engine-ragdoll.ts";
 import { WALKER_SLOT } from "./ragdoll-pool.ts";
-import { flatSystem } from "./ragdoll-throws.test-util.ts";
+import { flatSystem, loadedRagdolls } from "./ragdoll-throws.test-util.ts";
+import { activeGround, setGround } from "../world/ground.ts";
+import { Track } from "../world/track.ts";
+import { parseTrack } from "../world/track-schema.ts";
+import { square } from "../world/track.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 
 const FRAME = 1 / FRAME_HZ;
@@ -35,16 +39,36 @@ describe("given the player's walker starting where the run's dummies were in the
 });
 
 describe("given the player's walker standing where the ground beneath him was built", () => {
-  const cases: readonly { it: string; movedM: number; expectedPatchX: number }[] = [
-    { it: "when he has walked 10 m from it, then the ground stays where it was built (it reaches 48 m round it)", movedM: 10, expectedPatchX: 0 },
-    { it: "when he has walked 30 m from it, then the ground is built again round him there", movedM: 30, expectedPatchX: 30 },
+  // His ground is laid from 48 to 80 m: 10 m on he has 7 m of it left ahead, less than is laid round a body afresh (8) and more than he must have (6).
+  const START = 63;
+  const cases: readonly { it: string; movedM: number; expectedSame: boolean }[] = [
+    { it: "when he has walked 10 m from it, then the ground stays where it was built", movedM: 10, expectedSame: true },
+    { it: "when he has walked 30 m from it, then the ground is built again round him there", movedM: 30, expectedSame: false },
   ];
   for (const testCase of cases) {
     it(testCase.it, async () => {
-      const sys = await standing(null);
-      sys["dolls"][WALKER]!.cur[0] = testCase.movedM;
+      const sys = await loadedRagdolls();
+      system = sys;
+      const track = new Track(parseTrack(square()));
+      setGround(track.ground());
+      sys.setCourse(track, [], null);
+      sys.startWalker(new THREE.Vector3(START, activeGround().heightAt(START, START), START), 0, { cop: false, look: driverLook(0, 0) });
+      const world = sys["world"]!;
+      const built = new Set<number>();
+      world.forEachCollider((collider) => built.add(collider.handle));
+      const x = START + testCase.movedM;
+      sys["dolls"][WALKER]!.cur[0] = x;
       sys.update(FRAME, [], true, false, null);
-      expect(sys["groundAt"][WALKER * 2]).toBe(testCase.expectedPatchX);
+      let added = 0;
+      world.forEachCollider((collider) => {
+        if (!built.has(collider.handle)) added++;
+      });
+      expect(added === 0, `${added} colliders were built`).toBe(testCase.expectedSame);
+      // Off the ground's 2 m grid: a ray down through one of its points may miss every triangle that meets there.
+      for (const [dx, dz] of [[-5.7, -5.3], [-5.7, 5.3], [5.7, -5.3], [5.7, 5.3]] as const) {
+        const down = new (sys["R"]!.Ray)({ x: x + dx, y: 3, z: START + dz }, { x: 0, y: -1, z: 0 });
+        expect(world.castRay(down, 6, true), `ground at ${dx}, ${dz} m from him`).not.toBeNull();
+      }
     });
   }
 });

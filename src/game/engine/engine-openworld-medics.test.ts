@@ -1,7 +1,10 @@
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { describe, expect, it } from "vitest";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
+import { PLAYER_ACTORS } from "../ai/civilians/civilian-constants.ts";
 import { createCrowdPoses } from "../ai/civilians/crowd-poses.ts";
+import { CrowdWalkers } from "../ai/civilians/crowd-walkers.ts";
+import { FOOT_COP_COUNT } from "../ai/openworld-crime/crime-constants.ts";
 import { AMBULANCE } from "../ai/openworld-traffic/ambulance.ts";
 import { FRAME_DT } from "./bench-frame.ts";
 import { MEDICS, OpenWorldMedics, placeMedics } from "./engine-openworld-medics.ts";
@@ -48,6 +51,28 @@ describe("given someone run down and an ambulance called for them", () => {
     medics.frame(AMBULANCE.loading, 0, 0, sight, FRAME_DT);
     expect((medics.poses.x[0]! + medics.poses.x[1]!) / 2, "x of the scene they kneel at").toBeCloseTo(DOWN.x, 5);
     expect(medics.poses.z[0], "z of the scene they kneel at").toBeCloseTo(DOWN.z, 5);
+  });
+});
+
+describe("given a full room on foot, every foot cop out and both medics kneeling at a scene", () => {
+  it("when the bodies on foot are listed, then both medics are among them where they are drawn, and neither is once the ambulance leaves", () => {
+    const medics = new OpenWorldMedics({ update() {}, dispose() {} });
+    const sight = {} as Parameters<OpenWorldMedics["frame"]>[3];
+    const others = PLAYER_ACTORS + FOOT_COP_COUNT;
+    const onFoot = new CrowdWalkers();
+    for (let other = 0; other < others; other++) onFoot.addBody(0, 0, 0, 0);
+    medics.setScene(DOWN.x, DOWN.z);
+    medics.frame(AMBULANCE.loading, 0, 0, sight, FRAME_DT);
+    medics.feed(onFoot);
+    expect(onFoot.count, "bodies on foot").toBe(others + MEDICS.count);
+    for (let medic = 0; medic < MEDICS.count; medic++) {
+      expect(onFoot.x[others + medic], `medic ${medic}'s x`).toBe(medics.poses.x[medic]);
+      expect(onFoot.z[others + medic], `medic ${medic}'s z`).toBe(medics.poses.z[medic]);
+    }
+    onFoot.clear();
+    medics.frame(AMBULANCE.leaving, 0, 0, sight, FRAME_DT);
+    medics.feed(onFoot);
+    expect(onFoot.count, "medics on foot once the ambulance leaves").toBe(0);
   });
 });
 

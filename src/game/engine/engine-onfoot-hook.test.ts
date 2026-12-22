@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
-import { WORLD } from "../contact/tether.ts";
+import { RAPIER, THING, thingCode, WORLD } from "../contact/tether.ts";
 import { detCos, detSin, hypot2, hypot3 } from "../kernel/physics-core.js";
 import { driverLook } from "../present/driver-look.ts";
+import { PREFAB } from "../world/constants.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
 
 const LINK = "#scene=openworld&seed=beef";
@@ -69,6 +70,29 @@ describe("given the real engine in the open world, its player on foot", () => {
     rig.getIn();
     rig.run(FRAME);
     expect(tethers.count, "at the wheel").toBe(0);
+  });
+
+  it("when a cable is tied between a standing bin and the ground, then the bin is off its spot for the rules and the host's guests are told; the other bins stand", () => {
+    rig.getOut();
+    const race = rig.engine["race"];
+    const bins = race.props.flatMap((p, index) => (p.prefab === PREFAB.litterBin && !race.propKnocked(index) ? [index] : []));
+    expect(bins.length, "control: standing bins").toBeGreaterThan(1);
+    const [index, ...others] = bins;
+    const bin = race.props[index!]!;
+    const { tether } = rig.engine;
+    const tethers = rig.engine["world"].tethers;
+    const told = race.propsSerial;
+    const slot = tethers.open(rig.engine["seat"].carIndex);
+    tethers.setEnd(slot, 0, RAPIER, bin.x, bin.y + 0.5, bin.z, thingCode(THING.prop, index!));
+    tethers.setEnd(slot, 1, WORLD, bin.x + 3, bin.y, bin.z);
+    tether["tie"](slot);
+    try {
+      expect(race.propKnocked(index!), "off its spot").toBe(true);
+      expect(race.propsSerial, "what the host sends its props on").toBeGreaterThan(told);
+      expect(others.filter((other) => race.propKnocked(other)), "other bins off their spots").toHaveLength(0);
+    } finally {
+      tether.cut();
+    }
   });
 
   it("when he hooks a man standing 4 m ahead and then the ground 6 m to his side, then the cable's end stays on the man, and reeling drags him at least 2 m", () => {

@@ -4,10 +4,10 @@ export type TrafficSight = {
   readonly hideGrace: number;
   /** Reserves `count` consecutive ids for this caller; returns the first. */
   claim(count: number): number;
-  /** Whether any local eye sees a body of `radius` m at (x, z); stamps the id as seen when so. */
-  observe(id: number, x: number, z: number, radius: number): boolean;
-  /** Seconds since `id` was last seen (0 before it was ever observed). */
-  unseenFor(id: number): number;
+  /** Whether any local eye sees a body of `radius` m at (x, z); stamps the id as seen when so, at second `at` (default: the field's own wall clock). */
+  observe(id: number, x: number, z: number, radius: number, at?: number): boolean;
+  /** Seconds from when `id` was last seen to `at`, on the clock it was observed by (0 before it was ever observed). Traffic counts in crowd seconds: by the wall clock a slow machine put a car away at an earlier crowd second than a fast one. */
+  unseenFor(id: number, at?: number): number;
   reset(id: number): void;
   /** Gives back the ids `first` to `first + count - 1` of a claim, for the next claim to reuse. */
   release(first: number, count: number): void;
@@ -27,5 +27,5 @@ export type CommuterFeed = { legs: DriveLegs; parked: ParkedResidentCars };
 /** The people on the streets, as the crowd draws them (`CrowdPoses` is one): a car stops for any shown one on its way. */
 export type PeopleField = { readonly count: number; readonly x: Float32Array; readonly z: Float32Array; readonly shown: Uint8Array };
 
-/** The bodies on foot the crowd makes room for (`CrowdWalkers` is one: the players, standing or lying, and the foot cops), each of the first `count` there: a car stops for one on its way as for a person. */
+/** The bodies on foot the crowd makes room for (`CrowdWalkers` is one: the players, standing or lying, the foot cops and the medics), each of the first `count` there: a car stops for one on its way as for a person. */
 export type WalkerField = { readonly count: number; readonly x: Float32Array; readonly z: Float32Array };

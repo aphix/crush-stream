@@ -7,6 +7,9 @@ const TRIANGLE_CORNERS = 3;
 const FACES = 6;
 const BOUND_FLOATS = 6;
 const POINT_FLOATS = 3;
+/** Where a box's underside and top stand in its bounds. */
+const LOW_Y = 2;
+const HIGH_Y = 3;
 /** A box hides what lies inside it only from this size (m) on every side: a thinner plate or rod is a surface. */
 const SOLID_MIN_M = 0.02;
 /** A corner is on its box's bound within this (m). */
@@ -115,6 +118,20 @@ function near(bounds: Float64Array, a: number, other: Float64Array, b: number): 
   return true;
 }
 
+/** Boxes in the order of their undersides, and per place in it the highest top up to there: the neighbours of a box lie between two places, and a room's storeys part most of the rest. */
+type Stack = { order: Int32Array; topSoFar: Float64Array };
+
+function stackOf({ count, bounds }: SolidBoxes): Stack {
+  const order = Int32Array.from({ length: count }, (_, box) => box).sort((a, b) => bounds[a * BOUND_FLOATS + LOW_Y]! - bounds[b * BOUND_FLOATS + LOW_Y]!);
+  const topSoFar = new Float64Array(count);
+  let top = -Infinity;
+  for (let place = 0; place < count; place++) {
+    top = Math.max(top, bounds[order[place]! * BOUND_FLOATS + HIGH_Y]!);
+    topSoFar[place] = top;
+  }
+  return { order, topSoFar };
+}
+
 /** The index that makes `geometry` draw only the corners flagged in `keep` (a triangle's three, in order): its own index cut to them, or, for a geometry with none, the numbers of those corners. */
 function indexKeeping(geometry: THREE.BufferGeometry, keep: Uint8Array): THREE.BufferAttribute {
   let kept = 0;
@@ -139,12 +156,20 @@ export type HiddenFaces = { piece: Int32Array; index: THREE.BufferAttribute[] };
 export function hiddenFaces(pieces: readonly Piece[], own: SolidBoxes, others: SolidBoxes | null = null): HiddenFaces {
   const nearby = new Int32Array(own.count + (others?.count ?? 0));
   const flags = new Map<number, Uint8Array>();
+  const { order, topSoFar } = stackOf(own);
   for (let box = 0; box < own.count; box++) {
     const [geometry] = pieces[own.piece[box]!]!;
     const position = geometry.getAttribute("position").array;
     const index = geometry.index === null ? null : geometry.index.array;
     let candidates = 0;
-    for (let other = 0; other < own.count; other++) if (other !== box && near(own.bounds, box * BOUND_FLOATS, own.bounds, other * BOUND_FLOATS)) nearby[candidates++] = other;
+    const low = own.bounds[box * BOUND_FLOATS + LOW_Y]!;
+    const high = own.bounds[box * BOUND_FLOATS + HIGH_Y]!;
+    let place = 0;
+    while (low > topSoFar[place]! + PROBE_M) place++;
+    for (; place < own.count && own.bounds[order[place]! * BOUND_FLOATS + LOW_Y]! <= high + PROBE_M; place++) {
+      const other = order[place]!;
+      if (other !== box && near(own.bounds, box * BOUND_FLOATS, own.bounds, other * BOUND_FLOATS)) nearby[candidates++] = other;
+    }
     if (others !== null) for (let other = 0; other < others.count; other++) if (near(own.bounds, box * BOUND_FLOATS, others.bounds, other * BOUND_FLOATS)) nearby[candidates++] = own.count + other;
     if (candidates === 0) continue;
     let keep = flags.get(own.piece[box]!);

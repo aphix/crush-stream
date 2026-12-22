@@ -56,6 +56,7 @@ function room() {
     self: () => 0,
     guest: () => false,
     canTake: (car) => car === PARKED,
+    spare: () => -1,
     taken: () => {},
     gas: () => 0,
     now: () => now / 1000,
@@ -135,6 +136,26 @@ describe("given a host and two guests in a room of the open world, and a parked 
     gw.seat.sample(new Set(["KeyW"]), null);
     r.step(90);
     expect(r.worlds[0]!.live()[PARKED]!.group.position.distanceTo(from), "the host's car drove (m)").toBeGreaterThan(DROVE_M);
+  });
+
+  it("when the host's parked car has nobody in it and then somebody waits at its wheel, then every guest hears each of that car, and of no other", () => {
+    const r = room();
+    let parkedEmpty = true;
+    r.host["game"].carEmpty = (car) => car === PARKED && parkedEmpty;
+    const heard = r.guests.map((guest) => {
+      const empty: boolean[] = [];
+      guest["game"].hearCarEmpty = (car, on) => void (empty[car] = on);
+      return empty;
+    });
+    const cars = r.worlds[0]!.live().length;
+    for (const state of [true, false]) {
+      parkedEmpty = state;
+      r.step(15);
+      for (const [guest, empty] of heard.entries()) {
+        expect(empty.length, `guest ${guest + 1}: cars heard of`).toBe(cars);
+        for (const [car, on] of empty.entries()) expect(on, `guest ${guest + 1}: nobody in car ${car}`).toBe(car === PARKED && state);
+      }
+    }
   });
 
   it("when guest 2 gets in beside him and then guest 1 leaves the room, then the other two machines see guest 1's seat free", () => {

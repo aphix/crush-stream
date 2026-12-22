@@ -23,7 +23,6 @@ import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { DOLL_CAR, DOLL_FLOATS, DOLL_HEADER, DOLL_LIVE, DOLL_RIDES, DOLL_SETTLED, DOLL_STILL, DOLL_VELOCITY, PROP_FLOATS, packBoxes, type ResultMessage, type RopeEnd, type RopeMessage } from "./ragdoll-wire.ts";
 import { LIFE, seatedCom, STEP_LOG, type Throw, WALKER_SLOT } from "./ragdoll-pool.ts";
 import { BODY_HIT_FLOATS, RagdollStepper } from "./ragdoll-step.ts";
-import { STATICS_HALF, WALKER_FOLLOW } from "./ragdoll-ground.ts";
 
 /** A dummy out as the capture trace has it: pool slot, his walker's state (null: thrown limp, no motors), sim s out, torso (m) and its velocity (m/s). */
 export type DummyTrace = { slot: number; state: string | null; age: number; x: number; y: number; z: number; vx: number; vy: number; vz: number };
@@ -102,7 +101,6 @@ export abstract class RagdollThrower extends RagdollStepper {
     const t = this.ejectThrow(e, cars, false, NO_RELEASE_SCALE);
     // A walker's joints are the ones `attach` sets, not a thrown driver's loosened and braced ones.
     t.loose = false;
-    t.walks = true;
     const placed = this.spawn(t, WALKER_SLOT, Infinity);
     if (placed < 0) return placed;
     this.walkers[placed]!.attach(this.R, this.world, this.dolls[placed]!, detAtan2(e.dir.x, e.dir.z));
@@ -144,7 +142,6 @@ export abstract class RagdollThrower extends RagdollStepper {
     t.rides = rides;
     t.loose = true;
     t.seated = e.exit !== "windshield";
-    t.walks = false;
     this.driverThrows[e.car] = { ...t, p: t.p.clone(), q: t.q.clone(), v: t.v.clone(), w: t.w.clone() };
     this.onExit(_c, _cq, car.velocity);
     return t;
@@ -182,7 +179,6 @@ export abstract class RagdollThrower extends RagdollStepper {
     t.age = 0;
     t.cop = dress.cop;
     t.look = dress.look;
-    t.walks = false;
     t.life = life;
     this.pick();
     if (this.mode === "remote") this.launchRemote(t, cars);
@@ -214,17 +210,15 @@ export abstract class RagdollThrower extends RagdollStepper {
 
   /**
    * A dummy in `dress` stands with his feet at `at` facing `yaw`, held up and walked by the walker of his pool slot (`slot`: the player's, or a free one), leaving at `v` m/s; his slot, or -1 while Rapier is still loading.
-   * He lives in this thread's world, so a run the worker holds is taken over here (`takeOver`), and a bounded ground gets its fixed colliders wide enough for everyone after him.
+   * He lives in this thread's world, so a run the worker holds is taken over here (`takeOver`).
    */
   startWalker(at: THREE.Vector3, yaw: number, dress: { cop: boolean; look: DriverLook }, slot = WALKER_SLOT, v: THREE.Vector3 = NO_MOTION): number {
     if (!this.R || !this.world) return -1;
     if (this.mode === "remote") this.takeOver();
     this.mode = "inline";
-    const c = this.course;
-    if (c === null || activeGround() !== c.ground) this.buildStatics(at.x, at.z, at.y, STATICS_HALF);
     _p.set(at.x, at.y + PARTS[0].c[1], at.z);
     _q.setFromAxisAngle(Y, yaw);
-    const placed = this.place(_p, _q, v, NO_MOTION, Infinity, slot, dress, true);
+    const placed = this.place(_p, _q, v, NO_MOTION, Infinity, slot, dress);
     if (placed < 0) return placed;
     this.walkers[placed]!.attach(this.R, this.world, this.dolls[placed]!, yaw);
     return placed;
@@ -240,19 +234,6 @@ export abstract class RagdollThrower extends RagdollStepper {
   /** The walker in `slot` leaves the pool: the slot is free for a throw again. */
   stopWalker(slot = WALKER_SLOT): void {
     if (this.walkers[slot]!.active) this.despawn(slot);
-  }
-
-  /** A walker who has walked `WALKER_FOLLOW` m from the middle of the ground patch he stands on takes another round him (a heightfield 96 m across reaches no further than 48 m): one a walker near him stands on, else a new one. A scene's one patch is under every walker. */
-  protected followWalkerGround(): void {
-    if (!this.R || !this.world) return;
-    const c = this.course;
-    if (c !== null && activeGround() === c.ground && c.track === null) return;
-    for (let s = 0; s < this.dolls.length; s++) {
-      const d = this.dolls[s]!;
-      if (!d.live || !d.driven) continue;
-      if (hypot2(d.cur[0]! - this.groundAt[s * 2]!, d.cur[2]! - this.groundAt[s * 2 + 1]!) < WALKER_FOLLOW) continue;
-      this.standOn(s, d, d.cur[0]!, d.cur[2]!, d.cur[1]!, WALKER_FOLLOW);
-    }
   }
 
   /** A push of `speed` m/s along `direction` lands on the world `point` of the dummy the walker in `slot` is (`strikeAt`), and he goes limp: a ragdoll that reacts to where it landed. */
@@ -338,7 +319,10 @@ export abstract class RagdollThrower extends RagdollStepper {
       this.sightBall = new R.Ball(radius);
       this.sightRadius = radius;
     }
-    this.props.watch(x, z, x + dx * length, z + dz * length);
+    this.eye.on = this.dolls[WALKER_SLOT]?.live === true;
+    this.eye.x = x + dx * length;
+    this.eye.z = z + dz * length;
+    this.props.watch(x, z, this.eye.x, this.eye.z);
     _sightAt.x = x;
     _sightAt.y = y;
     _sightAt.z = z;
@@ -406,10 +390,8 @@ export abstract class RagdollThrower extends RagdollStepper {
   setCourse(track: Track, placed: readonly Placed[], props: PropDraw | null, arm: SceneryArm = SCENERY_ARM.on): void {
     this.course = { ground: track.ground(), track, placed };
     this.solids = null;
-    this.broken.clear();
+    this.tiles.broken.clear();
     this.away.clear();
-    // Patches of the old ground are not shared on; their dolls still take them out when they go.
-    this.patches.length = 0;
     this.setFlights(placed);
     this.freeScenePatch();
     this.props.set(placed, props);
@@ -426,7 +408,7 @@ export abstract class RagdollThrower extends RagdollStepper {
   setSolids(ground: Ground, solids: readonly Solid[], placed: readonly Placed[], props: PropDraw | null): void {
     this.course = { ground, track: null, placed };
     this.solids = solids;
-    this.broken.clear();
+    this.tiles.broken.clear();
     this.away.clear();
     this.setFlights(placed);
     this.freeScenePatch();

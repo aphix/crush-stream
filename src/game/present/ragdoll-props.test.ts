@@ -347,8 +347,10 @@ describe("given a crate knocked over in a course's infield, lying asleep where i
 
 describe("given a cone lying asleep against the foot of a course's road wall, where a car's bumper knocked it", () => {
   // Knocked across the road at the wall 7 m off (car 0's bumper, 12 m/s), it comes to rest lying against the wall's face.
-  // A car then drives along the road from 12 m back to 15 m past it with its wall side (its cage's plan box, local +x) 0.1 m off the
-  // wall's face: its box sweeps along the wall's foot, over the cone.
+  // A car then drives along the road from `BACK` m back to 15 m past it with its wall side (its cage's plan box, local +x) 0.1 m off the
+  // wall's face: its box sweeps along the wall's foot, over the cone. From 11.85 or 11.9 m back a frame ends with its nose just into the cone, at either
+  // speed, and shoves it; from 11.7 or 12 m the next frame would squeeze it against the wall at once, and it lets the car by where it lies.
+  const BACK = 11.9;
   const scrapeCases = [
     { it: "when a car scrapes along the wall at 17 m/s, then the cone is shoved along and never goes into the wall", speed: 17 },
     { it: "when a car scrapes along the wall at 20 m/s, then the cone is shoved along and never goes into the wall", speed: 20 },
@@ -367,8 +369,8 @@ describe("given a cone lying asleep against the foot of a course's road wall, wh
       const along = (lay.x - ROAD.x) * ROAD.along.x + (lay.z - ROAD.z) * ROAD.along.z;
       const car = makeCar();
       const line = WALL_OFF - car.cage.fields.planBox[1]! - 0.1;
-      const x = ROAD.x + ROAD.left.x * line + ROAD.along.x * (along - 12);
-      const z = ROAD.z + ROAD.left.z * line + ROAD.along.z * (along - 12);
+      const x = ROAD.x + ROAD.left.x * line + ROAD.along.x * (along - BACK);
+      const z = ROAD.z + ROAD.left.z * line + ROAD.along.z * (along - BACK);
       let deepest = lying;
       drive(sys, car, x, z, ROAD.along.x, ROAD.along.z, testCase.speed, 27 / testCase.speed, (frame) => {
         frame();

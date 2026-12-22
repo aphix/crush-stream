@@ -2,8 +2,34 @@ import { describe, expect, it } from "vitest";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { driverLook } from "../present/driver-look.ts";
 import { ORBS_AT, ROW_TEXELS } from "../present/dummy-rig.ts";
-import { flatSystem } from "../present/ragdoll-throws.test-util.ts";
+import { flatSystem, loadedRagdolls } from "../present/ragdoll-throws.test-util.ts";
+import { PREFAB } from "../world/constants.ts";
+import { setGround } from "../world/ground.ts";
+import { placeProps } from "../world/placements.ts";
+import { square } from "../world/track.test-util.ts";
+import { parseTrack } from "../world/track-schema.ts";
+import { Track } from "../world/track.ts";
 import { RagdollBodyHost } from "./ragdoll-body-host.ts";
+
+describe("given a course that is up, its crowd being made", () => {
+  it("when the pool is sized for the crowd's bodies, then the course's solids are listed there and then, and the first one to stand on it uses that list", async () => {
+    const track = new Track(parseTrack(square({ props: [{ prefab: PREFAB.acornLamp, x: 60, z: 60, yaw: 0, scale: 1 }] })));
+    const sys = await loadedRagdolls();
+    setGround(track.ground());
+    try {
+      sys.setCourse(track, placeProps(track), null);
+      const host = new RagdollBodyHost(() => sys);
+      host.setCapacity(8);
+      const listed = sys["solids"];
+      expect(listed?.length ?? 0, "solids listed with the crowd").toBeGreaterThan(0);
+      expect(host.start(58, track.ground().heightAt(58, 60), 60, 0, driverLook(1, 0), 0, 0, 0), "control: a body stood on the course").toBe(0);
+      expect(sys["solids"], "the list the body's ground was built from").toBe(listed);
+    } finally {
+      sys.dispose();
+      setGround(null);
+    }
+  });
+});
 
 describe("given a civilian's body standing on the ragdoll pool", () => {
   it("when its civilian looks 0.3 rad to her +x with her eyes and 0.1 down, then the pool's dummy in its slot carries that eye turn", async () => {

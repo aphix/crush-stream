@@ -13,13 +13,14 @@ import { UPRIGHT_UP_Y } from "./car-suspension.ts";
 import type { MassName } from "../kernel/rig-spec.ts";
 import { flutterShell, makeShell, poseShell, recentre, setPrimer, shellBox, shellReaches, tornSkinFor } from "./car-panels.ts";
 import { setBare } from "./interior.ts";
-import { carClass, CLASSES } from "./vehicle-classes.ts";
+import { carClass } from "./vehicle-classes.ts";
 import { applyDents } from "./loose-dent.ts";
 import { doorCardDent } from "./car-door-mesh.ts";
 import { boxShape, fitWheelShape, partMass, stepLoose } from "./loose-step.ts";
 import type { TopMet } from "./car-air-body.ts";
 import type { DeformableCar } from "./car.ts";
 import { rigidCentre } from "./car-air.ts";
+import { cageLift } from "./car-cage-rig.ts";
 import { CarGlass } from "./car-glass-break.ts";
 import { GLASS_NAMES } from "./car-glass.ts";
 import { BUMPER_TEAR_MPS, type DetachPart, DOOR_AJAR, DOOR_DAMP, type DoorHinge, type GlassName, type GlassPane, type GlassPart, HIT_DOOR, HIT_HOOD, HIT_LID, HIT_MIRROR, HIT_PANEL, LATCH_CATCH_RATE, LATCH_POP_MPS, LATCH_REACH_M, LID_LATCH_CRUSH_M, type Lamp, type LooseBody, MIRROR_BREAK_J, type PartNetState, REST_BOX } from "./car-core.ts";
@@ -1408,8 +1409,7 @@ export abstract class CarParts extends CarGlass {
    * on how often and where the car is drawn, and the replay of a crash drew at other times than the live sim did.
    */
   private scrapes(p: DetachPart): boolean {
-    const lift = CLASSES[carClass(this)].lift; // the drawn body rides on the class's lift (`Car.ride`); the panel with it
-    shellBox(p.region!, this.deform.restSkin, p.hingeT, this.group.position, this.group.quaternion, lift, _box).getCenter(_doorW);
+    shellBox(p.region!, this.deform.restSkin, p.hingeT, this.group.position, this.group.quaternion, cageLift(this), _box).getCenter(_doorW);
     const g = activeGround().heightAt(_doorW.x, _doorW.z, _doorW.y);
     return g !== NO_FLOOR && _box.min.y < g;
   }
@@ -1437,12 +1437,15 @@ export abstract class CarParts extends CarGlass {
     const q = this.group.quaternion;
     if (1 - 2 * (q.x * q.x + q.z * q.z) >= UPRIGHT_UP_Y) return false;
     const box = this.mirrorRestBox(i);
+    const lift = cageLift(this);
     let low = Infinity;
     for (let corner = 0; corner < 8; corner++) {
-      _c.set(corner & 1 ? box.max.x : box.min.x, corner & 2 ? box.max.y : box.min.y, corner & 4 ? box.max.z : box.min.z).applyQuaternion(q).add(this.group.position);
+      _c.set(corner & 1 ? box.max.x : box.min.x, (corner & 2 ? box.max.y : box.min.y) + lift, corner & 4 ? box.max.z : box.min.z).applyQuaternion(q).add(this.group.position);
       low = Math.min(low, _c.y);
     }
-    box.getCenter(_c).applyQuaternion(q).add(this.group.position);
+    box.getCenter(_c);
+    _c.y += lift;
+    _c.applyQuaternion(q).add(this.group.position);
     const g = activeGround().heightAt(_c.x, _c.z, _c.y);
     return g !== NO_FLOOR && low < g;
   }

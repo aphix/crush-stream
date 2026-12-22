@@ -16,6 +16,8 @@ import { SWING_FOR, SWING_STEER, tailSwing } from "./tail-swing.ts";
 export type AiCar = {
   id: number;
   x: number;
+  /** Its height (m): which level of a crossing it is on. `Infinity` where none was read: the top one. */
+  y: number;
   z: number;
   yaw: number;
   vx: number;
@@ -34,7 +36,7 @@ export type AiCar = {
 };
 
 export function blankAiCar(id: number): AiCar {
-  return { id, x: 0, z: 0, yaw: 0, vx: 0, vz: 0, alive: true, damage: 0, front: 0, rear: 0, idle: 0, crashed: false };
+  return { id, x: 0, y: Infinity, z: 0, yaw: 0, vx: 0, vz: 0, alive: true, damage: 0, front: 0, rear: 0, idle: 0, crashed: false };
 }
 
 /**

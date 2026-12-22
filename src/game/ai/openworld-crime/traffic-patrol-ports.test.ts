@@ -12,8 +12,8 @@ const TRAFFIC_RESIDENT = 9;
 function fakeTraffic() {
   const calls: string[] = [];
   const occupied = new Set<number>();
-  const leased: LeasedCar = { index: PATROL_CAR_INDEX, arrived: false, driver: null };
-  const driven: LeasedCar = { index: TRAFFIC_CAR_INDEX, arrived: false, driver: null };
+  const leased: LeasedCar = { index: PATROL_CAR_INDEX, arrived: false, driver: null, onCall: false };
+  const driven: LeasedCar = { index: TRAFFIC_CAR_INDEX, arrived: false, driver: null, onCall: false };
   const sirens = (carIndex: number, on: boolean): void => void calls.push(`sirens ${carIndex} ${on}`);
   const traffic: TrafficApi = {
     parkingSpots: { count: 5, x: [0, 40, PATROL_START_DISTANCE, 200, 300], z: [0, 0, 0, 0, 0] },
@@ -75,6 +75,7 @@ describe("the patrol cars' cars come from the traffic's pool", () => {
     ports.setSirens(slot, true);
     expect(leased.driver, "the traffic applies this driver").toBe(driver);
     expect(calls.at(-1), "the light bar of the leased car").toBe(`sirens ${PATROL_CAR_INDEX} true`);
+    expect(leased.onCall, "the traffic lets it leave a kerb at once").toBe(true);
     expect(ports.snap(slot), "the car as the cops see it").toBe(traffic.snaps[PATROL_CAR_INDEX]);
     ports.release(slot);
     expect(calls.at(-1)).toBe("despawn");

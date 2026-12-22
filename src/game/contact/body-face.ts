@@ -11,6 +11,66 @@ import { leans } from "./hull-gap.ts";
 /** Where a car's body stands against a striker's face (`ContactBox`): its width at the striker's heights, how deep the face is in it and where, and how a body deep in the face leaves. */
 
 /**
+ * The world heights (m) of the lowest and highest points of `car`'s drawn body (its cage's vertices, class lift on) as the group's own
+ * quaternion tilts it, never a slice stale: a level car's keel and crown, a nose-down one's front-bottom and rear-top points. And its plan box
+ * (`tilted`: x min, x max, z min, z max on the heading's right and forward axes, as `cage.fields.planBox` is) with the body stood at that tilt:
+ * a wreck rolled onto its side has its roof a car's height out beside its plan box, in a wall a body-frame plan box says it is clear of.
+ */
+export function bodySpan(car: DeformableCar, out: { low: number; high: number }, tilted: Float64Array): void {
+  const { x, y, z, w } = car.group.quaternion;
+  const rightY = 2 * (x * y + w * z);
+  const upY = 1 - 2 * (x * x + z * z);
+  const fwdY = 2 * (y * z - w * x);
+  const r00 = 1 - 2 * (y * y + z * z);
+  const r01 = 2 * (x * y - z * w);
+  const r02 = 2 * (x * z + y * w);
+  const r20 = 2 * (x * z - y * w);
+  const r21 = 2 * (y * z + x * w);
+  const r22 = 1 - 2 * (x * x + y * y);
+  const rt = car.rightFlat;
+  const fw = car.fwdFlat;
+  const ax = rt.x * r00 + rt.z * r20;
+  const ay = rt.x * r01 + rt.z * r21;
+  const az = rt.x * r02 + rt.z * r22;
+  const bx = fw.x * r00 + fw.z * r20;
+  const by = fw.x * r01 + fw.z * r21;
+  const bz = fw.x * r02 + fw.z * r22;
+  const cage = car.cage;
+  const pos = cage.fields.pos;
+  const { panelOn } = cage.fields;
+  const { vertexGroup } = cage.style;
+  const lift = cageLift(car);
+  let low = Infinity;
+  let high = -Infinity;
+  let x0 = Infinity;
+  let x1 = -Infinity;
+  let z0 = Infinity;
+  let z1 = -Infinity;
+  for (let k = 0; k < cage.style.vertexCount; k++) {
+    const px = pos[k * 3]!;
+    const py = pos[k * 3 + 1]! + lift;
+    const pz = pos[k * 3 + 2]!;
+    const h = rightY * px + upY * py + fwdY * pz;
+    if (h < low) low = h;
+    if (h > high) high = h;
+    const g = vertexGroup[k]!;
+    if (g > 0 && panelOn[g - 1] === 0) continue;
+    const lx = ax * px + ay * py + az * pz;
+    const lz = bx * px + by * py + bz * pz;
+    if (lx < x0) x0 = lx;
+    if (lx > x1) x1 = lx;
+    if (lz < z0) z0 = lz;
+    if (lz > z1) z1 = lz;
+  }
+  out.low = car.group.position.y + low;
+  out.high = car.group.position.y + high;
+  tilted[0] = x0;
+  tilted[1] = x1;
+  tilted[2] = z0;
+  tilted[3] = z1;
+}
+
+/**
  * |x| (m, frame) of the body's edge on side `side` that a striker from `bottom` to `top` m over the car's ground meets: the plan box's where those
  * heights cross the body's widest section (or the car leans, `leans`: the plan alone), else that narrower section's outermost node and its
  * reach (a ram above the shoulder meets the greenhouse); -Infinity where no body stands at those heights.

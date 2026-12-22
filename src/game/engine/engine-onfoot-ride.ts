@@ -21,8 +21,8 @@ export interface OnFootDesk {
   askOut(): number;
   /** The host's answer to the last ask (`SEATS_NOTICE`), 0 for none yet; read once. */
   takeNotice(): number;
-  /** His reset (R) seats him at the wheel of his car again; the car, -1 for none. */
-  respawnMine(): number;
+  /** His reset (R) seats him at the wheel of his car again, or (`spare`) of one nobody uses while others drive his; the car, -1 for none. */
+  respawnMine(spare?: boolean): number;
   /** Whether another player is at the wheel of car `car`. */
   drivenByOther(car: number): boolean;
   /** The car a guest's host will seat him in when he resets, `last` being the one he last drove; -1 for none. */
@@ -71,6 +71,8 @@ export class OnFootRide {
   private askedFor = 0;
   /** He gave up waiting to be let out, and the host may yet let him. */
   private outLate = false;
+  /** A guest on foot whose cars others drive has asked his host for one: the wheel the table next has him at is his. */
+  private wheelDue = false;
   private key = NOT_SET;
 
   constructor(host: RideHost) {
@@ -126,6 +128,7 @@ export class OnFootRide {
     const step = this.asked;
     if (notice === SEATS_NOTICE.granted && this.answered(desk)) {
       this.asked = "none";
+      this.wheelDue = false;
       return step;
     }
     if (notice === SEATS_NOTICE.none) {
@@ -156,6 +159,18 @@ export class OnFootRide {
     return this.asked !== "none";
   }
 
+  /** A guest on foot asked his host for a car: he keeps his feet until the table has him at its wheel (`wheelGiven`). */
+  awaitWheel(): void {
+    this.wheelDue = true;
+  }
+
+  /** The host has given him the car he asked for: true once. A wheel the table has him at that he did not ask for (he was thrown out, and the host has not heard) is none. */
+  wheelGiven(): boolean {
+    if (!this.wheelDue || this.waiting || this.host.desk()?.mySeat() !== SEAT_DRIVER) return false;
+    this.wheelDue = false;
+    return true;
+  }
+
   /** Whether the seat he gets in at is a passenger's: read once the table has seated him. */
   seatedAsPassenger(): boolean {
     const desk = this.host.desk();
@@ -173,6 +188,7 @@ export class OnFootRide {
   reset(): void {
     this.asked = "none";
     this.outLate = false;
+    this.wheelDue = false;
     this.passenger = false;
     this.rode = false;
     this.key = NOT_SET;

@@ -1,10 +1,9 @@
-import { hypot2 } from "../../kernel/physics-core.js";
+import { detSin, hypot2 } from "../../kernel/physics-core.js";
 import type { CarStyleId } from "../../vehicle/car-variants.ts";
 import { HEADING_DX, HEADING_DZ, rightX, rightZ, type RoadNetwork } from "../../world/openworld/openworld-roads.ts";
 import type { ParkingSpots } from "../../world/openworld/openworld-parking.ts";
 import type { AiCar } from "../derby-ai.ts";
 import { SIGHT_RADIUS, SPAWN_CLEAR } from "./traffic-constants.ts";
-import type { BodySwaps } from "./body-swaps.ts";
 import type { TrafficSight, WalkerField } from "./traffic-sight.ts";
 
 /** What traffic reads of a car of the field (a `DeformableCar` has all of it). */
@@ -26,6 +25,8 @@ export type TrafficPorts = {
   ensureCars(count: number, bodyOf?: (id: number) => CarStyleId | null): void;
   /** A human drives car `id` (this browser's player, or a peer). */
   seated(id: number): boolean;
+  /** Whether another player is in the room, who draws the city himself and finds a resident's car by its body. */
+  hasGuest(): boolean;
   /** Stands car `id` on (x, z) facing `yaw`, repaired and at rest, drawn and simulated, in paint `colour` (sRGB; null: the car's own). */
   place(id: number, x: number, z: number, yaw: number, colour: number | null): void;
   /** Car `id`'s light bar flashes (a car with none ignores it). */
@@ -38,7 +39,7 @@ export type TrafficPorts = {
   putAway(id: number): void;
   /** Car `id` is simulated again (a car put away is not): called when traffic lets go of the pool for good, so a scene that reuses the car finds it running. */
   release(id: number): void;
-  /** Car `id` is rebuilt as a car of body `style` (and that body's class), unless it is one already. */
+  /** Car `id` is rebuilt as a car of body `style` (and that body's class), unless it is one already: new meshes, materials and buffers, so only as traffic starts. */
   setBody(id: number, style: CarStyleId): void;
   /** Cars `from` to `from + count - 1` wear the police look (a light bar); a count of 0 gives every car its own look back. */
   markPolice(from: number, count: number): void;
@@ -67,7 +68,6 @@ export type TrafficContext = {
   residentSpot: Int32Array;
   ports: TrafficPorts;
   sight: TrafficSight;
-  swaps: BodySwaps;
   /** Per engine car id, 1 once the player took the car for good (`OpenWorldTraffic.takeCar`): traffic never drives, stores or paints it again. */
   humans: Uint8Array;
   /** Cars that drive (the mover pool's size), the first sight id traffic claimed (movers, then kerb cars) and the one it tests spaces with. */
@@ -77,13 +77,17 @@ export type TrafficContext = {
   snaps: AiCar[];
   /** The id of the first pool car: a car before it is a player's. */
   first: number;
-  /** The players on foot and the foot cops (`OpenWorldTraffic.setWalkers`); null: none are known. */
+  /** The players on foot, the foot cops and the medics (`OpenWorldTraffic.setWalkers`); null: none are known. */
   walkers: WalkerField | null;
 };
 
-/** How far (m) from a space's middle, along it and across it, a player's car standing any way round, or a body on foot, may touch the car put there. */
+/** How far (m) from a space's middle, along it and across it, a car standing any way round, or a body on foot, may touch the car put there. */
 const CAR_IN_SPACE = { along: 5, across: 3.5 } as const;
 const BODY_IN_SPACE = { along: 3, across: 1.6 } as const;
+/** The same of a car of traffic's in line with the street: one queueing or passing in the lane beside the space (2.7 m across and more) is clear of it. */
+const LINED_CAR_IN_SPACE = { along: 5, across: 2.5 } as const;
+/** A car whose heading is more than this (the sine) off the street's stands across it. */
+const TURNED = 0.3;
 
 function inSpace(spots: ParkingSpots, spot: number, x: number, z: number, reach: { along: number; across: number }): boolean {
   const heading = spots.heading[spot]!;
@@ -92,21 +96,22 @@ function inSpace(spots: ParkingSpots, spot: number, x: number, z: number, reach:
   return Math.abs(dx * HEADING_DX[heading]! + dz * HEADING_DZ[heading]!) <= reach.along && Math.abs(dx * rightX(heading) + dz * rightZ(heading)) <= reach.across;
 }
 
-/** Whether a car put in space `spot` would stand in a player's car (driven, or left there) or on a body on foot. */
-export function spotBlocked(context: TrafficContext, spot: number): boolean {
+/** Whether a car put in space `spot` would stand in another car (a player's, driven or left there; one of traffic's, such as the last one there still pulling out; never `own`, the car to be put there) or on a body on foot. */
+export function spotBlocked(context: TrafficContext, spot: number, own = -1): boolean {
   const { first, ports, spots, walkers } = context;
   const cars = ports.cars();
   for (let id = 0; id < cars.length; id++) {
     const car = cars[id]!;
-    if (car.stored || (id >= first && !heldByHuman(context, id))) continue;
-    if (inSpace(spots, spot, car.group.position.x, car.group.position.z, CAR_IN_SPACE)) return true;
+    const { x, z } = car.group.position;
+    if (car.stored || id === own || !inSpace(spots, spot, x, z, CAR_IN_SPACE)) continue;
+    if (id < first || heldByHuman(context, id) || Math.abs(detSin(car.yaw - spots.yaw[spot]!)) > TURNED || inSpace(spots, spot, x, z, LINED_CAR_IN_SPACE)) return true;
   }
   if (walkers === null) return false;
   for (let index = 0; index < walkers.count; index++) if (inSpace(spots, spot, walkers.x[index]!, walkers.z[index]!, BODY_IN_SPACE)) return true;
   return false;
 }
 
-/** Whether space `spot` is a place a car may appear: no player's car driven within `SPAWN_CLEAR` m of it, nothing of theirs in it (`spotBlocked`) and no eye sees it. */
+/** Whether space `spot` is a place a car may appear: no player's car driven within `SPAWN_CLEAR` m of it, nothing in it (`spotBlocked`) and no eye sees it. */
 export function spotUnseen(context: TrafficContext, spot: number): boolean {
   const { spots, sight } = context;
   const x = spots.x[spot]!;

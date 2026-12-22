@@ -98,12 +98,25 @@ type PickGroups = {
   orbB: Float32Array;
   /** This pick's answer per group: 1 when the ray passes within reach. */
   hit: Uint8Array;
+  /** What a pick skins a slot's vertices into, and which of them the slot draws: read only inside the pick that wrote them. */
+  points: Float32Array;
+  drawn: Uint8Array;
 };
 
+const PICK_GROUPS = new WeakMap<THREE.BufferGeometry, PickGroups>();
+
+/** `geometry`'s pick tables, made once and shared by every mesh that draws it. */
 function pickGroupsOf(geometry: THREE.BufferGeometry): PickGroups {
+  let groups = PICK_GROUPS.get(geometry);
+  if (groups === undefined) PICK_GROUPS.set(geometry, (groups = makePickGroups(geometry)));
+  return groups;
+}
+
+function makePickGroups(geometry: THREE.BufferGeometry): PickGroups {
   const { ofVertex, a, b } = bonePairs(floatsOf(geometry, BONES_ATTRIBUTE, VEC4));
   const spans = triangleGroups(geometry.index!, ofVertex, a, b);
-  return { ofVertex, ...spans, a, b, ...restBalls(geometry, ofVertex, a.length), hit: new Uint8Array(a.length) };
+  const count = ofVertex.length;
+  return { ofVertex, ...spans, a, b, ...restBalls(geometry, ofVertex, a.length), hit: new Uint8Array(a.length), points: new Float32Array(count * 3), drawn: new Uint8Array(count) };
 }
 
 /** Each vertex's group: one per bone pair it blends between. */
@@ -199,10 +212,6 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
   private readonly sprayAtlas: THREE.DataTexture;
   /** The slot whose head and torso the camera does not see (-1: none): a first-person eye stands in that dummy. Its shadow keeps them. */
   readonly viewHidden = { value: -1 };
-  /** What a pick skins a slot's vertices into, and which of them the slot draws (made at the first pick). */
-  private pickPoints: Float32Array | null = null;
-  private pickDrawn: Uint8Array | null = null;
-  private pickGroups: PickGroups | null = null;
   /** Per slot, its seat table (`seatTableOf`), made when first asked after it was dressed. */
   readonly seatTables: Float32Array;
   private readonly rowBits: Int32Array;
@@ -368,6 +377,11 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     seatTablesOf(this.geometry);
   }
 
+  /** Makes this body geometry's pick tables now, so the first shot does not: called where a scene's bodies can be shot, since a mesh nobody shoots needs none. */
+  warmPicks(): void {
+    pickGroupsOf(this.geometry);
+  }
+
   /** Where slot `s`'s seat table starts in `seatTables` (made now if it was not since it was dressed): what a stoop sitter's hips must stand over and clear. */
   seatAt(s: number): number {
     this.makeSeatTable(s);
@@ -400,10 +414,7 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
 
   /** Slot `s`'s vertices as posed now into the pick's points, and whether the slot draws each (one it does not keeps the point before it): only the groups `ray` (the mesh's frame) passes within reach of, and the vertices of triangles that span groups. */
   private skinSlot(s: number, ray: THREE.Ray): PickGroups {
-    const count = this.geometry.getAttribute("position").count;
-    const points = (this.pickPoints ??= new Float32Array(count * 3));
-    const drawn = (this.pickDrawn ??= new Uint8Array(count));
-    const groups = (this.pickGroups ??= pickGroupsOf(this.geometry));
+    const groups = pickGroupsOf(this.geometry);
     this.reached(s, ray, groups);
     const flags = this.flagsOf(s);
     const name = shapeOf(flags);
@@ -411,11 +422,14 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     const shape = floatsOf(this.geometry, name, size);
     const kinds = floatsOf(this.geometry, KINDS_ATTRIBUTE, VEC4);
     const bones = floatsOf(this.geometry, BONES_ATTRIBUTE, VEC4);
-    const { ofVertex, always, hit } = groups;
-    for (let i = 0; i < count; i++) {
+    const { ofVertex, always, hit, points, drawn } = groups;
+    for (let i = 0; i < drawn.length; i++) {
       if (hit[ofVertex[i]!] === 0 && always[i] === 0) continue;
       drawn[i] = this.posedFrom(s, i, flags, shape, size, kinds, bones, _o) ? 1 : 0;
-      _o.toArray(points, 3 * i);
+      // Stored here, not by `_o.toArray`: its store serves every kind of array, so it boxes each double (48 B a vertex, 175 KB a shot).
+      points[3 * i] = _o.x;
+      points[3 * i + 1] = _o.y;
+      points[3 * i + 2] = _o.z;
     }
     return groups;
   }
@@ -447,9 +461,7 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     const cull = this.material.side !== THREE.DoubleSide;
     for (let s = 0; s < this.count; s++) {
       if (((this.shown >> s) & 1) === 0 || !this.crosses(s, _local)) continue;
-      const { ofTriangle, hit } = this.skinSlot(s, _local);
-      const points = this.pickPoints!;
-      const drawn = this.pickDrawn!;
+      const { ofTriangle, hit, points, drawn } = this.skinSlot(s, _local);
       for (let t = 0; t < index.count; t += 3) {
         const g = ofTriangle[t / 3]!;
         const a = index.getX(t);
@@ -478,9 +490,7 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     const cull = this.material.side !== THREE.DoubleSide;
     for (let s = 0; s < this.count; s++) {
       if (s === skip || ((this.shown >> s) & 1) === 0 || !this.crosses(s, _local)) continue;
-      const { ofTriangle, hit } = this.skinSlot(s, _local);
-      const points = this.pickPoints!;
-      const drawn = this.pickDrawn!;
+      const { ofTriangle, hit, points, drawn } = this.skinSlot(s, _local);
       for (let t = 0; t < index.count; t += 3) {
         const g = ofTriangle[t / 3]!;
         if (g >= 0 && hit[g] === 0) continue;

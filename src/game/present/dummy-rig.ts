@@ -137,6 +137,8 @@ export type Shell = { x: number; sides: number; kinds: number; bone: number; shi
   fine?: boolean;
   /** Drawn on the near body only: the coarse loft leaves it out, since its few millimetres of standing proud are a ring of coarse chords wider than the garment they sit on. */
   nearOnly?: boolean;
+  /** The sides (rising) the coarse loft keeps, for a shape its evenly spaced ones miss: hair open over a face. */
+  coarseSides?: readonly number[];
   /** Each vertex is skinned between the torso and the thigh of its side by the weight the skin under it has (`hipShare`), not to the one `bone`: a garment hung over the hips (a jacket's skirt, a holster off the belt) moves with the skin it covers. */
   skinned?: "hips";
   /** Bands whose top ring is at or under this height (m) are left open at the front (and the back with `ventBack`): a jacket's front opening, so no edge spans the two legs. */

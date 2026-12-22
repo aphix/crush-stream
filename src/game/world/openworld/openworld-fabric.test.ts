@@ -15,6 +15,7 @@ import { buildOpenWorldMap } from "./openworld-map.ts";
 import { allFaces, assetIndex, cornersOf, fabricCourse, inStrip, onFace, roadDepth } from "./openworld-fabric.test-util.ts";
 import { sidesOf, type BlockSide } from "./openworld-sides.ts";
 import { PLACE_KIND } from "./walk-graph.ts";
+import { LATERAL_MAX } from "../../ai/civilians/civilian-constants.ts";
 
 const { lots, course, track, graph, everything } = fabricCourse();
 const geometry = lots.geometry;
@@ -37,13 +38,13 @@ const LOOP_CORNER_REACH = 12;
 
 type Leg = { ax: number; az: number; bx: number; bz: number };
 
-/** The crossing edges of the walk graph, each once. */
-function crossingLegs(): Leg[] {
+/** The edges of the walk graph, each once; `crossings`: those over a road alone. */
+function walkLegs(crossings: boolean): Leg[] {
   const legs: Leg[] = [];
   for (let node = 0; node < graph.nodeX.length; node++) {
     for (let edge = graph.edgeStart[node]!; edge < graph.edgeStart[node + 1]!; edge++) {
       const other = graph.edgeTo[edge]!;
-      if (graph.edgeCrossing[edge] === 1 && other > node) legs.push({ ax: graph.nodeX[node]!, az: graph.nodeZ[node]!, bx: graph.nodeX[other]!, bz: graph.nodeZ[other]! });
+      if ((!crossings || graph.edgeCrossing[edge] === 1) && other > node) legs.push({ ax: graph.nodeX[node]!, az: graph.nodeZ[node]!, bx: graph.nodeX[other]!, bz: graph.nodeZ[other]! });
     }
   }
   return legs;
@@ -63,7 +64,7 @@ function standingOn(piece: FurniturePiece, side: BlockSide, from: number, to: nu
 
 describe("given the street's marked crossings", () => {
   const decals = everything.filter((prop) => prop.asset === assetIndex(ASSET.crosswalk));
-  const legs = crossingLegs();
+  const legs = walkLegs(true);
   const segments = (geometry.rows + 1) * geometry.columns + (geometry.columns + 1) * geometry.rows;
 
   it("when every placed crosswalk is read, then each lies on a crossing of the walk graph and the crossings' decals cover the carriageway", () => {
@@ -262,17 +263,17 @@ describe("given the street furniture's drawing", () => {
 describe("given the block corners without a street sign", () => {
   const bollards = course.props.filter((prop) => prop.prefab === PREFAB.bollard);
   const drains = course.props.filter((prop) => prop.asset === ASSET.drain);
-  const legs = crossingLegs();
-  /** A bollard's radius and a walker's shoulder room (m): the most a bollard may near a crossing's line. */
-  const BOLLARD_CLEAR = 0.6;
+  const legs = walkLegs(false);
+  /** The most a bollard may near a walking line (m): its radius, half a walker's body, and as far as a walker keeps to the side of the line. */
+  const BOLLARD_CLEAR = LATERAL_MAX + 0.4;
   /** Corners of the playable blocks that are no loop corner, half of them signed. */
   const unsigned = lots.blocks.length * 2 - 2;
 
-  it("when the corners are read, then three bollards stand round each one's curb on the sidewalk, clear of the crossings' landings", () => {
+  it("when the corners are read, then three bollards stand round each one's curb on the sidewalk, clear of everybody who walks the sidewalks and the crossings", () => {
     expect(bollards.length, "bollards").toBe(unsigned * BOLLARD_SPOTS.length);
     for (const bollard of bollards) {
       expect(roadDepth(track, bollard.x, bollard.z), `the bollard at ${bollard.x.toFixed(1)}, ${bollard.z.toFixed(1)} off the road (m)`).toBeLessThan(-PREFABS[PREFAB.bollard].size[0] / 2);
-      expect(Math.min(...legs.map((leg) => distanceToLeg(bollard.x, bollard.z, leg))), `the bollard at ${bollard.x.toFixed(1)}, ${bollard.z.toFixed(1)} from a crossing's line (m)`).toBeGreaterThan(BOLLARD_CLEAR);
+      expect(Math.min(...legs.map((leg) => distanceToLeg(bollard.x, bollard.z, leg))), `the bollard at ${bollard.x.toFixed(1)}, ${bollard.z.toFixed(1)} from a walking line (m)`).toBeGreaterThan(BOLLARD_CLEAR);
     }
   });
 

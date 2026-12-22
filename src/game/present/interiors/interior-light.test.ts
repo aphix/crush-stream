@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { bakeCorner, type RoomLight } from "./interior-light.ts";
 
 /** A room 10 m deep and 6 m wide, one level, floor at 0 and ceiling at 3. */
-const room = (parts: Partial<RoomLight>): RoomLight => ({ ambient: 0.05, fixtures: new Float32Array(0), fixtureCount: 0, panes: new Float32Array(0), paneCount: 0, boxes: new Float32Array(0), boxCount: 0, levels: Float32Array.of(0, 3), levelCount: 1, halfDepth: 5, halfWidth: 3, ...parts });
+const room = (parts: Partial<RoomLight>): RoomLight => ({ ambient: 0.05, fixtures: new Float32Array(0), fixtureCount: 0, panes: new Float32Array(0), paneCount: 0, boxes: new Float32Array(0), boxFrom: Int32Array.of(0, 0), lastWall: Int32Array.of(-1), levels: Float32Array.of(0, 3), levelCount: 1, halfDepth: 5, halfWidth: 3, ...parts });
 const LAMP = { fixtures: Float32Array.of(0, 2.65, 0, 10, 10, 10, 0), fixtureCount: 1 };
 const WINDOW = { panes: Float32Array.of(5, 1.5, 0, -1, 0, 4, 0), paneCount: 1 };
 /** Lamp light (the sum of r, g, b) and daylight at a corner. */
@@ -27,7 +27,7 @@ describe("given a room 10 m deep and 6 m wide with one ceiling lamp at its middl
   });
 
   it("when a wall stands between a corner and the lamp, then that corner gets the ambient only", () => {
-    const walled = room({ ...LAMP, boxes: Float32Array.of(-2.1, 0, -3, -1.9, 3, 3, 0), boxCount: 1 });
+    const walled = room({ ...LAMP, boxes: Float32Array.of(-2.1, 0, -3, -1.9, 3, 3), boxFrom: Int32Array.of(0, 1) });
     expect(baked(walled, -4, 0, 0, 1).lamp).toBeCloseTo(baked(room({}), -4, 0, 0, 1).lamp, 6);
     expect(baked(room(LAMP), -4, 0, 0, 1).lamp, "control: with no wall the lamp reaches it").toBeGreaterThan(1.5 * baked(room({}), -4, 0, 0, 1).lamp);
   });

@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { BASS_BRANCH, BUS_FULL, busGain, BUTTERWORTH_4TH_Q_DB, DEFAULT_VOLUMES, DUCK, duckGain, engineBusGain, musicGain, TRIM_SLIDER, VOICES, type Volumes } from "./audio-mix.ts";
+import { SkidMarks } from "./engine-marks.ts";
 import { GameAudio, masterChain, type AmbientScene, type UiName } from "./game-audio.ts";
 import type { HitEvent } from "./hit-sound.ts";
 
@@ -68,6 +69,62 @@ function unlockedWithAllBuses() {
 
 /** A hit of `impulse` at the listener (the camera stands at the origin), or `away` m along x. */
 const hit = (impulse: number, away = 0): HitEvent => ({ impulse, x: away, y: 0, z: 0, a: "steel", b: "steel" });
+
+/**
+ * An audio context that answers every call, so the real `unlock` runs under Node: the buffers made in it, and the ones its sources were given to play.
+ * No engine voices (`?voices=0`), so no worklet is asked for.
+ */
+function stubAudioPage() {
+  const made: unknown[] = [];
+  const played: unknown[] = [];
+  const node: object = new Proxy(function () {}, { get: (_target, key) => (key === Symbol.toPrimitive ? () => 0 : node), apply: () => node });
+  const source: object = new Proxy(function () {}, {
+    get: () => node,
+    set: (_target, key, value) => {
+      if (key === "buffer") played.push(value);
+      return true;
+    },
+  });
+  const createBuffer = (channels: number, length: number, sampleRate: number) => {
+    const data = Array.from({ length: channels }, () => new Float32Array(length));
+    const buffer = { length, sampleRate, duration: length / sampleRate, getChannelData: (channel: number) => data[channel], copyToChannel() {} };
+    made.push(buffer);
+    return buffer;
+  };
+  const context = new Proxy({ createBuffer, createBufferSource: () => source, sampleRate: 48000, currentTime: 0 }, { get: (own, key) => Reflect.get(own, key) ?? node });
+  class StubPlayer {
+    addEventListener(): void {}
+    removeEventListener(): void {}
+    removeAttribute(): void {}
+    pause(): void {}
+    load(): void {}
+  }
+  const AudioContext = function (): object {
+    return context;
+  };
+  vi.stubGlobal("window", { AudioContext, location: { search: "?voices=0" } });
+  vi.stubGlobal("document", { visibilityState: "visible", addEventListener() {}, removeEventListener() {} });
+  vi.stubGlobal("Audio", StubPlayer);
+  return { made, played };
+}
+
+describe("given the audio unlocked by the player's first press", () => {
+  afterEach(() => void vi.unstubAllGlobals());
+
+  it("when he fires his first shot, then it plays a noise made at the unlock: no buffer is made in the shot", () => {
+    const { made, played } = stubAudioPage();
+    const audio = new GameAudio(new THREE.PerspectiveCamera(), false, new SkidMarks(1).wheels);
+    audio.unlock();
+    const before = made.length;
+    const earlier = played.length;
+    audio.shot("pistol");
+    const after = made.length;
+    audio.dispose();
+    expect(played.length - earlier, "sources given a buffer by the shot").toBe(1);
+    expect(made.includes(played[earlier]), "it is one of the buffers made").toBe(true);
+    expect(after - before, "buffers made in the shot").toBe(0);
+  });
+});
 
 describe("given the audio on, with a music player", () => {
   const testCases = [

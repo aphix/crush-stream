@@ -1,13 +1,14 @@
 import * as THREE from "three";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { DOOR_OPEN_MAX, HINGE_TEAR_J, MIRROR_BREAK_J, MIRROR_FOLD_MAX } from "../vehicle/car-core.ts";
-import { CLASSES, carClass } from "../vehicle/vehicle-classes.ts";
+import { cageLift } from "../vehicle/car-cage-rig.ts";
 import type { LidProfile } from "../vehicle/car-parts.ts";
 import type { BodyStyle } from "../vehicle/car-variants.ts";
 import { MIRROR_REACH } from "../vehicle/part-geometry.ts";
 import { PANEL_BEND_NM, swingImpulse } from "../vehicle/car-wear.ts";
 import { detAcos, detSin, detCos, hypot2 } from "../kernel/physics-core.js";
 import type { ContactBox } from "./external-contact.ts";
+import { axes, liesOver, readAxes } from "./leaning-frame.ts";
 
 /** The sideways kick (m/s) a broken mirror leaves with, away from its side of the car. */
 const MIRROR_PUSH_X = 0.8;
@@ -262,8 +263,39 @@ const DOOR_HALVINGS = 6;
 /** An open door narrower than this (rad) is a door shut. */
 const DOOR_SHUT = 0.02;
 
-/** Whether door `side`, open `angle` rad, has a point of its plan line inside the fixed solid `box` (its heights taken as read). */
+/** Whether the plan offset (`dx`, `dz`) from the solid `box`'s middle is inside it, a door's skin out: `c`, `n` are its yaw's cosine and sine. */
+function inPlan(box: ContactBox, c: number, n: number, dx: number, dz: number): boolean {
+  return box.round ? dx * dx + dz * dz < (box.hx + DOOR_SKIN) * (box.hx + DOOR_SKIN) : Math.abs(dx * c - dz * n) < box.hx + DOOR_SKIN && Math.abs(dx * n + dz * c) < box.hz + DOOR_SKIN;
+}
+
+/** Heights up a leaning car's door it is asked at beyond its lower edge: a door lying flat is a plate, and a lamp post must not fit between two rows of points. */
+const DOOR_ROWS = 6;
+
+/** `doorMeetsSolid` for a car that leans: the door's points stand where the car's tilt puts them, in height too. */
+function leaningDoorMeetsSolid(car: DeformableCar, side: -1 | 1, angle: number, box: ContactBox): boolean {
+  readAxes(car);
+  const p = car.group.position;
+  const d = car.style.door;
+  const c = detCos(box.yaw);
+  const n = detSin(box.yaw);
+  const foot = d.hingeY - d.halfHeight + cageLift(car);
+  for (let k = 1; k <= DOOR_SAMPLES; k++) {
+    const point = doorPointAt(d, (d.length * k) / DOOR_SAMPLES, angle);
+    const lx = side * point.across;
+    const lz = point.along;
+    for (let row = 0; row <= DOOR_ROWS; row++) {
+      const ly = foot + (2 * d.halfHeight * row) / DOOR_ROWS;
+      const y = p.y + lx * axes[1]! + ly * axes[4]! + lz * axes[7]!;
+      if (Math.abs(y - box.y) > box.hy) continue;
+      if (inPlan(box, c, n, p.x + lx * axes[0]! + ly * axes[3]! + lz * axes[6]! - box.x, p.z + lx * axes[2]! + ly * axes[5]! + lz * axes[8]! - box.z)) return true;
+    }
+  }
+  return false;
+}
+
+/** Whether door `side`, open `angle` rad, has a point of its plan line inside the fixed solid `box` (its heights taken as read; a leaning car's door is asked at its own, `leaningDoorMeetsSolid`). */
 function doorMeetsSolid(car: DeformableCar, side: -1 | 1, angle: number, box: ContactBox): boolean {
+  if (liesOver(car)) return leaningDoorMeetsSolid(car, side, angle, box);
   const p = car.group.position;
   const d = car.style.door;
   const c = detCos(box.yaw);
@@ -273,8 +305,7 @@ function doorMeetsSolid(car: DeformableCar, side: -1 | 1, angle: number, box: Co
     const lx = side * point.across;
     const dx = p.x + car.rightFlat.x * lx + car.fwdFlat.x * point.along - box.x;
     const dz = p.z + car.rightFlat.z * lx + car.fwdFlat.z * point.along - box.z;
-    const meets = box.round ? dx * dx + dz * dz < (box.hx + DOOR_SKIN) * (box.hx + DOOR_SKIN) : Math.abs(dx * c - dz * n) < box.hx + DOOR_SKIN && Math.abs(dx * n + dz * c) < box.hz + DOOR_SKIN;
-    if (meets) return true;
+    if (inPlan(box, c, n, dx, dz)) return true;
   }
   return false;
 }
@@ -303,8 +334,8 @@ function angleClearingSolid(car: DeformableCar, side: -1 | 1, angle: number, box
  * A door the solid stands against even shut is the body's to hold.
  */
 export function shutDoorsOnSolid(car: DeformableCar, box: ContactBox, dt: number): void {
-  const groundY = car.group.position.y + CLASSES[carClass(car)].lift;
-  if (!doorInHeights(car.style.door, box.y - box.hy - groundY, box.y + box.hy - groundY)) return;
+  const groundY = car.group.position.y + cageLift(car);
+  if (!liesOver(car) && !doorInHeights(car.style.door, box.y - box.hy - groundY, box.y + box.hy - groundY)) return;
   for (let q = 0; q < SIDES.length; q++) {
     const side = SIDES[q]!;
     const angle = car.doorAngle(side);

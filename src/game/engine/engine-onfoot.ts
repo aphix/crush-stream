@@ -229,24 +229,36 @@ export class OnFootDirector {
    * `pickedOwn`: he has just picked his own car anew, so that one is brought to him whatever car he drove.
    */
   resetIntoCar(pickedOwn = false): void {
-    const { ragdolls, seat } = this.host;
+    const { ragdolls } = this.host;
     const desk = this.host.desk();
     const left = desk?.myCar() ?? -1;
-    const driven = (pickedOwn ? desk?.takeOwn() : desk?.respawnMine()) ?? -1;
+    const driven = (pickedOwn ? desk?.takeOwn() : desk?.respawnMine(true)) ?? -1;
     // A guest is seated by his host, so he reads off its table which car that will be.
     const car = this.host.runsCars() ? driven : (desk?.wheelFor(this.host.drivenCar()) ?? -1);
-    // Another player has the wheel of every car that is his: there is none to put him in.
-    if (car < 0) return;
+    if (car < 0) {
+      // Others drive every car that is his: the host gives a guest one nobody uses, and only the host knows which.
+      if (!this.host.runsCars() && left < 0) {
+        this.ride.awaitWheel();
+        this.host.respawn();
+      }
+      return;
+    }
     this.host.adopt(car);
     const body = this.host.cars()[left >= 0 ? left : car]!;
     const walking = ragdolls.walkerTorso(_torso);
     const from = walking ? _torso : body.group.position;
     const placed = this.host.runsCars() && this.host.freshCarNear(car, from.x, from.z, walking ? ragdolls.walker.facing : body.yaw);
+    this.sitAtWheel(car);
+    if (!placed) this.host.respawn();
+  }
+
+  /** The trip on foot is over: he is at the wheel of car `car`, with no walker on the street. */
+  private sitAtWheel(car: number): void {
+    const { ragdolls, seat } = this.host;
     ragdolls.stopWalker();
     this.reset();
     seat.focus(car);
     seat.mode = "drive";
-    if (!placed) this.host.respawn();
   }
 
   /**
@@ -619,8 +631,22 @@ export class OnFootDirector {
     this.ride.reset();
   }
 
+  /** The host has put a guest who asked for a car at the wheel of one: he sits there, or gives it up when the law has him by now. */
+  private takeGivenWheel(): void {
+    const car = this.host.desk()?.myCar() ?? -1;
+    if (this.flow.phase === "arrested") this.giveUpSeat();
+    else {
+      this.host.adopt(car);
+      this.sitAtWheel(car);
+    }
+  }
+
   /** A guest waits for the host: begins what its answer allows, or shows why it was refused. In custody he begins nothing and gives up a seat the answer gave him. */
   private settle(wallDt: number): void {
+    if (this.ride.wheelGiven()) {
+      this.takeGivenWheel();
+      return;
+    }
     const step = this.ride.settle(wallDt);
     if (step === "none") return;
     if (this.flow.phase === "arrested") this.giveUpSeat();
