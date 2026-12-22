@@ -3900,6 +3900,17 @@ describe("given a body style's mirrors, grille, badges and lamps", () => {
     const ray = new THREE.Raycaster();
     const [tri, middle, n] = [new THREE.Triangle(), new THREE.Vector3(), new THREE.Vector3()];
     const [wrong, read]: [string[], string[]] = [[], []];
+    const [face, closest] = [new THREE.Triangle(), new THREE.Vector3()];
+    /** How far (m) `p` stands from the nearest point of `geo`'s surface. */
+    const nearestTo = (geo: THREE.BufferGeometry, p: THREE.Vector3): number => {
+      const [at, corners] = [geo.getAttribute("position"), geo.getIndex()!];
+      let least = Infinity;
+      for (let t = 0; t < corners.count; t += 3) {
+        face.setFromAttributeAndIndices(at, corners.getX(t), corners.getX(t + 1), corners.getX(t + 2));
+        least = Math.min(least, face.closestPointToPoint(p, closest).distanceTo(p));
+      }
+      return least;
+    };
     for (const id of CAR_STYLE_IDS) {
       const style = CAR_STYLES[id];
       const body = new THREE.Mesh(makeChassisGeometry(style), new THREE.MeshBasicMaterial());
@@ -3926,7 +3937,9 @@ describe("given a body style's mirrors, grille, badges and lamps", () => {
           ray.set(middle.clone().addScaledVector(n, 0.05), n.clone().negate());
           const off = (ray.intersectObject(cover, false)[0]?.distance ?? Infinity) - 0.05;
           const skin = (ray.intersectObject(body, false)[0]?.distance ?? Infinity) - 0.05;
-          if (off < 0.0005 || off > 0.006 || skin < 0.0005) wrong.push(`${id} ${end} at ${middle.toArray().map((v) => v.toFixed(3))}: ${(off * 1000).toFixed(1)} mm off the cover, ${(skin * 1000).toFixed(1)} off the skin`);
+          // How far out it stands is read to the cover's nearest point: a lens folded over a ridge faces past it, and its ray lands on the ridge's far side.
+          const nearest = off <= 0.006 ? off : nearestTo(cover.geometry, middle);
+          if (off < 0.0005 || nearest > 0.006 || skin < 0.0005) wrong.push(`${id} ${end} at ${middle.toArray().map((v) => v.toFixed(3))}: ${(off * 1000).toFixed(1)} mm off the cover along its normal, ${(nearest * 1000).toFixed(1)} from its nearest point, ${(skin * 1000).toFixed(1)} off the skin`);
         }
         if (lenses > 0) read.push(`${id} ${end}`);
       }
