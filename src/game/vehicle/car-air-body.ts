@@ -118,6 +118,8 @@ export const N = Array.from({ length: CONTACTS }, () => new THREE.Vector3());
 /** Per contact: the direction its impulse and its lift go: up for a tyre on a face it can climb, else the face's normal. */
 export const DIR = Array.from({ length: CONTACTS }, () => UP);
 export const TYRE = Array.from({ length: CONTACTS }, () => false);
+/** Per tyre row: the grip (`C_GRIP`, 1 dry asphalt) of what its tread stands on, which a wreck's dragged tyre rubs by; 1 on a side face, which has no ground's grip. */
+export const GRIP = new Float64Array(CONTACTS);
 export const SOFT = Array.from({ length: CONTACTS }, () => false);
 /** Per contact: a wreck's hub floor, which its masses hold where they stand: the lift puts the body up out of it however deep the crush drove it. */
 export const HUB = Array.from({ length: CONTACTS }, () => false);

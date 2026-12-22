@@ -264,6 +264,8 @@ sideways grip, every lost wheel scrapes the body for 0.5 m/s², and the handbrak
 A dented car under power drives on its tyres: the sliding-wreck ground drag (`groundMasses`, `bleedAfterSlide`) only slows
 a coasting or dead wreck.
 
+**A dead wreck's tyres.** With its drivetrain dead a wreck's wheels are dragged, not rolled: each tyre rubs in every direction at `CRASH.muSlide` times the grip of the surface under it (`car-air.ts`, `GRIP`), so it slides twice as far on grass as on asphalt and keeps its spin as much longer. Its body's metal rubs at `MU_BODY` on every surface. A live car's tyres take the surface's grip in `applyDrive`, not here.
+
 **No fuel cut.** A side hit leaves the drive whole: the side-hit fuel cut-off (gas and boost zero for 3 s past a 10 g side hit) was removed at the owner's call, since a sideswipe on a race wall lost the gas for the whole 3 s.
 
 **Tyres in a hit's contact window.** A crashed car in contact slides on its tyres: the sideways speed `applyDrive` takes off per second is the sliding friction of a locked tyre, `CRASH.muSlide · FRICTION_G` times the axles' mean grip, for every car. The arcade grip (`grip`) is several times that and cancelled a side hit's exchange as the contact made it: a struck car at rest lost nearly all of the t-bone's sideways speed and never took the pair's common speed. After the last contact the arcade grip comes back over the contact window (`CONTACT_WINDOW` in `deform/constants.ts`, `DeformSolve.settledShare`), blended by the time since the contact, never switched in one slice (masterclass 23:34, "fade them in or out over some parameter, even if that parameter is time"; a switch at the window's close climbed the whole of it in one slice). `vehicle/crash-window-grip.test.ts`.
