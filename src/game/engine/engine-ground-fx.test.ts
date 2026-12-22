@@ -1,0 +1,171 @@
+import * as THREE from "three";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import "../kernel/rapier-node.test-util.ts";
+import { FRAME_HZ } from "../kernel/constants.ts";
+import type { DeformableCar } from "../vehicle/car.ts";
+import { CAR_HIT } from "../present/hit-foot.ts";
+import { Ground, setGround } from "../world/ground.ts";
+import type { CrashEngine } from "./engine.ts";
+import { bootEngine, stubBrowser } from "./engine-headless.test-util.ts";
+
+const FRAME = 1 / FRAME_HZ;
+const ROAD_HEIGHT = 10;
+class RaisedRoad extends Ground {
+  constructor() {
+    super();
+    this.addPlane(ROAD_HEIGHT, -1e4, 1e4, -1e4, 1e4, Infinity);
+  }
+}
+const ROADS = [
+  { road: "flat ground", height: 0 },
+  { road: "a road 10 m up", height: ROAD_HEIGHT },
+] as const;
+/** Open ground well away from the sandbox's barrier, lamp posts and balls. */
+const SPOT = { x: 90, z: 90 };
+/** How far (m) a wheel moves between two frames: 18 m/s, a slide and no jump. */
+const STEP_M = 0.3;
+
+// One engine for the file: a second `CrashEngine` in the same process never resolves `ready`.
+let engine: CrashEngine;
+beforeAll(async () => {
+  stubBrowser();
+  engine = await bootEngine();
+  engine.setFxTier("high");
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  setGround(null);
+});
+afterAll(() => engine.dispose());
+
+/** Car 0 at rest on the road at `height`, its origin `over` m above it, rolled by `roll` rad. */
+function standCar(height: number, over = 0, roll = 0): DeformableCar {
+  setGround(height === 0 ? null : new RaisedRoad());
+  const car = engine["live"]()[0]!;
+  car.spawnFacing(SPOT.x, SPOT.z, 0, 0);
+  car.group.position.y = height + over;
+  car.group.rotation.set(0, 0, roll);
+  car.group.updateMatrixWorld(true);
+  car.refreshBasis();
+  return car;
+}
+
+/** The heights (m) at which the sight test is asked and the tyre smoke and hub sparks are born over one wheel pass in which `move` carries the wheels on. */
+function slipFxHeights(car: DeformableCar, move: () => void): { asked: number[]; smoke: number[]; sparks: number[] } {
+  const heights = { asked: [] as number[], smoke: [] as number[], sparks: [] as number[] };
+  const cine = engine["cine"];
+  vi.spyOn(engine["witness"], "sees").mockImplementation((at) => heights.asked.push(at.y) > 0);
+  vi.spyOn(cine.tyreSmoke, "emitAt").mockImplementation((at) => void heights.smoke.push(at.y));
+  vi.spyOn(engine["sparks"], "poof").mockImplementation((at) => void heights.sparks.push(at.y));
+  // One array for both frames, as the game passes: another array is other cars, and the wheels' last places are forgotten.
+  const cars = [car];
+  cine.marks.update(cars, FRAME);
+  move();
+  cine.marks.update(cars, FRAME);
+  cine["emitSlipFx"](1, 1, 1);
+  return heights;
+}
+
+/** The heights (m) one puff of `car`'s engine smoke is born at, one a mass of its engine, and those masses' own. */
+function plumeHeights(car: DeformableCar): { plume: number[]; engine: number[] } {
+  const plume: number[] = [];
+  vi.spyOn(engine["witness"], "sees").mockReturnValue(true);
+  vi.spyOn(engine["smoke"], "plume").mockImplementation((at) => void plume.push(at.y));
+  car.disable();
+  engine["puffEngine"](car);
+  return { plume, engine: [car.deform.massWorld("engineL").y, car.deform.massWorld("engineR").y] };
+}
+
+describe("given a wreck with a dead engine on flat ground and on a road 10 m up", () => {
+  for (const { road, height } of ROADS) {
+    it(`when it smokes on its wheels on ${road}, then the plume is born 0.12 m over the road`, () => {
+      const { plume } = plumeHeights(standCar(height));
+      expect(plume, "one plume a side of the engine").toHaveLength(2);
+      for (const y of plume) expect(y, "height over the world's zero (m)").toBeCloseTo(height + 0.12, 5);
+    });
+
+    const poses = [
+      { it: `when it smokes on its roof on ${road}, then the plume is born at its engine`, over: 1.3, roll: Math.PI },
+      { it: `when it smokes standing on another car on ${road}, then the plume is born at its engine`, over: 1.3, roll: 0 },
+    ];
+    for (const pose of poses) {
+      it(pose.it, () => {
+        const heights = plumeHeights(standCar(height, pose.over, pose.roll));
+        expect(heights.plume, "one plume a side of the engine").toHaveLength(2);
+        for (const [side, y] of heights.plume.entries()) expect(y, `side ${side}, the engine's height (m)`).toBeCloseTo(heights.engine[side]!, 5);
+      });
+    }
+
+    it(`when its crushed engine lies 0.1 m over ${road}, then its thin smoke is born 0.35 m over the road`, () => {
+      const wisps: number[] = [];
+      vi.spyOn(engine["witness"], "sees").mockReturnValue(true);
+      vi.spyOn(engine["smoke"], "wisp").mockImplementation((at) => void wisps.push(at.y));
+      const car = standCar(height);
+      car.disable();
+      car.deform.massWorld("engineL").y = height + 0.1;
+      engine["puffDeadEngine"](car);
+      expect(wisps, "wisps").toHaveLength(1);
+      expect(wisps[0], "height over the world's zero (m)").toBeCloseTo(height + 0.35, 5);
+    });
+
+    it(`when two cars meet 0.5 m over ${road}, then the hit's flash stands 0.8 m over the road`, () => {
+      standCar(height);
+      engine["beginCinematic"](new THREE.Vector3(SPOT.x, height + 0.5, SPOT.z), new THREE.Vector3(1, 0, 0), 12, false, CAR_HIT);
+      expect(engine["impactLight"].position.y, "height over the world's zero (m)").toBeCloseTo(height + 0.8, 5);
+    });
+  }
+});
+
+describe("given the game with its sound on", () => {
+  /** The sim's rate that times a landing, as the last frame handed it to the contact feed, the drive camera and the tyres. */
+  function landingRates(): { feed: number; camera: number; tyres: number | undefined } {
+    const feed = vi.spyOn(engine["audioFeed"], "frame");
+    const audio = vi.spyOn(engine["audio"], "frame").mockImplementation(() => {});
+    engine.advance(FRAME, { frameDt: FRAME });
+    return { feed: feed.mock.calls.at(-1)![1], camera: engine["view"].drive.land.rate, tyres: audio.mock.calls.at(-1)![8] };
+  }
+  const clocks = [
+    { it: "when it runs at a tenth of the speed, then a landing is timed at that rate by the feed, the camera and the tyres", playing: true, expectedRate: 0.1 },
+    { it: "when it is paused, then a landing's clock stands still for all three", playing: false, expectedRate: 0 },
+  ] as const;
+  for (const clock of clocks) {
+    it(clock.it, () => {
+      Object.assign(engine["clock"], { timeScale: 0.1, targetScale: 0.1, userTimeScale: 0.1 });
+      engine.audioOn = true;
+      engine.playing = clock.playing;
+      try {
+        const rates = landingRates();
+        expect(rates.feed, "the feed's rate").toBeCloseTo(clock.expectedRate, 6);
+        expect(rates.camera, "the camera's rate").toBe(rates.feed);
+        expect(rates.tyres, "the tyres' rate").toBe(rates.feed);
+      } finally {
+        engine.audioOn = false;
+        engine.playing = true;
+        Object.assign(engine["clock"], { timeScale: 1, targetScale: 1, userTimeScale: null });
+      }
+    });
+  }
+});
+
+describe("given a car sliding on flat ground and on a road 10 m up", () => {
+  for (const { road, height } of ROADS) {
+    it(`when its four wheels lock on ${road}, then each wheel's smoke is born 0.14 m over the road and the camera is asked about that same place`, () => {
+      const car = standCar(height);
+      car.drive.lock = 1;
+      const { asked, smoke } = slipFxHeights(car, () => void (car.group.position.z += STEP_M));
+      expect(smoke, "wheels that smoke").toHaveLength(4);
+      for (const y of [...smoke, ...asked]) expect(y, "height over the world's zero (m)").toBeCloseTo(height + 0.14, 5);
+    });
+
+    it(`when a bare hub scrapes along ${road}, then its sparks are born 0.05 m over the road`, () => {
+      const car = standCar(height);
+      car.disable();
+      const hub = car.deform.masses.find((mass) => mass.name === "hubFL")!;
+      hub.popped = true;
+      hub.world.y = height + 0.1;
+      const { sparks } = slipFxHeights(car, () => void (hub.world.x += STEP_M));
+      expect(sparks, "showers off the hub").toHaveLength(1);
+      expect(sparks[0], "height over the world's zero (m)").toBeCloseTo(height + 0.05, 5);
+    });
+  }
+});

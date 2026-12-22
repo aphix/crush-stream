@@ -1,7 +1,11 @@
 import * as THREE from "three";
 import { beforeEach, describe, expect, it } from "vitest";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
-import type { DeformableCar } from "../vehicle/car.ts";
+import { AudioFeed } from "../engine/engine-audio-feed.ts";
+import { FRAME_HZ } from "../kernel/constants.ts";
+import { DeformableCar } from "../vehicle/car.ts";
+import { paint } from "../vehicle/test-support.ts";
+import { DriveCam } from "./drive-cam.ts";
 import { SURFACE_IDS } from "../world/catalog.ts";
 import { ROAD, SCRUB, TYRE } from "./audio-mix.ts";
 import type { SkidMarks } from "./engine-marks.ts";
@@ -88,6 +92,7 @@ function wheelsOf(cars: readonly (readonly Wheel[])[]): Wheels {
     channel: new Uint8Array(slots),
     surface: new Uint8Array(slots).fill(255),
     px: new Float32Array(slots),
+    py: new Float32Array(slots),
     pz: new Float32Array(slots),
     vx: new Float32Array(slots),
     vz: new Float32Array(slots),
@@ -562,6 +567,53 @@ function heardAtRates(...rates: number[]) {
     wobbleHz: aimedAt(v["wobble"]!.frequency),
   };
 }
+
+/** How many landings the drive camera, the tyres and the contact feed each report of one jump at time rate `rate`: `airS` sim s falling at 8 m/s, then 0.05 sim s on the nose before the rear wheels are down. */
+function landingsHeard(rate: number, airS: number): { camera: number; thuds: number; feed: number } {
+  const heard = { camera: 0, thuds: 0, feed: 0 };
+  const car = new DeformableCar(paint(), new THREE.Scene());
+  const cars = [car];
+  const wheels = wheelsOf([ASPHALT]);
+  const camera = new THREE.PerspectiveCamera();
+  const drive = new DriveCam();
+  drive.land.rate = rate;
+  const tyres = heardBy(cars, wheels);
+  tyres["thud"] = () => void heard.thuds++;
+  const feed = new AudioFeed({ hit: (event) => void (heard.feed += event.a === "rubber" ? 1 : 0), scrape: () => {} }, () => cars);
+  const run = (simS: number, airborne: boolean, wheelsDown: number): void => {
+    car.airborne = airborne;
+    car.wheelsDown = wheelsDown;
+    for (let f = 0; f < Math.round((simS * FRAME_HZ) / rate); f++) {
+      drive.update(camera, car, "third", 1 / FRAME_HZ, 0, 0);
+      if (drive.landFall > 0) heard.camera++;
+      drive.landFall = 0;
+      tyres.frame(1 / FRAME_HZ, cars, car, false, camera, wheels, true, rate);
+      feed.frame(1 / FRAME_HZ, rate, null, 0, 0, 0);
+    }
+  };
+  run(0.1, false, 15);
+  car.velocity.y = -8;
+  run(airS, true, 0);
+  run(0.05, false, 3);
+  run(0.1, false, 15);
+  return heard;
+}
+
+describe("given one jump watched by the drive camera, the tyres and the contact feed", () => {
+  const jumps = [
+    { it: "when it is flown at normal speed, then each reports one landing", rate: 1, airS: 0.5, expectedLandings: 1 },
+    { it: "when it is flown at a tenth of the speed, its rear wheels half a real second behind its nose, then each still reports one landing", rate: 0.1, airS: 0.5, expectedLandings: 1 },
+    { it: "when it is a 0.1 s hop at a tenth of the speed, a real second long, then none reports a landing", rate: 0.1, airS: 0.1, expectedLandings: 0 },
+  ] as const;
+  for (const jump of jumps) {
+    it(jump.it, () => {
+      const heard = landingsHeard(jump.rate, jump.airS);
+      expect(heard.camera, "the camera's landings").toBe(jump.expectedLandings);
+      expect(heard.thuds, "the tyres' thuds").toBe(jump.expectedLandings);
+      expect(heard.feed, "the contact feed's landings").toBe(jump.expectedLandings);
+    });
+  }
+});
 
 describe("given the game runs in slow time", () => {
   it("when the time rate is 0.5, then every tyre loop plays at half its speed and the squeal, the scrub and the wobble sit at half their pitch", () => {
