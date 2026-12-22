@@ -149,6 +149,7 @@ describe("given another player who pets a dog", () => {
     expect(fieldOff(w.pets[0]!, { animal: DOG, seconds: PET_S }), "asked of the dog").toBeUndefined();
     expect(w.doings.handOn(DOG), "a hand is on it").toBe(true);
     w.run(1, {});
+    expect(w.pets.length, "times the dog was asked, the last when he stopped").toBe(2);
     expect(fieldOff(w.pets[1]!, { animal: DOG, seconds: 0 }), "asked of the dog when he stopped").toBeUndefined();
     expect(w.doings.handOn(DOG), "a hand is on it").toBe(false);
     expect(w.seen().shown, "drawn as a figure").toBe(false);
