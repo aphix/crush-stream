@@ -96,6 +96,7 @@ function apartFolds(geo: THREE.BufferGeometry): THREE.BufferGeometry {
   geo.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
   geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
   geo.setIndex(index);
+  geo.deleteAttribute("normal");
   geo.computeVertexNormals();
   return geo;
 }
@@ -116,5 +117,5 @@ export function makeShellInlay(front: boolean, style: BodyStyle, lines: readonly
   const geo = sheet(front, style, first, last, rings);
   const [pos, normal] = [geo.getAttribute("position") as THREE.BufferAttribute, geo.getAttribute("normal")];
   for (let v = 0; v < pos.count; v++) pos.setXYZ(v, pos.getX(v) + normal.getX(v) * proud, pos.getY(v) + normal.getY(v) * proud, pos.getZ(v) + normal.getZ(v) * proud);
-  return geo;
+  return apartFolds(splitCreases(geo, CREASE_DEGREES.bumper));
 }

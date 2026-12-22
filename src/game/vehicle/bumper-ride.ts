@@ -10,6 +10,8 @@ const STAND = 0.003;
 const INLAY_NEAR = 0.006;
 /** Skin this far (m) behind the cover, or nearer, is what it hides; deeper is the car's inside. */
 const BEHIND = 0.09;
+/** A cover vertex within this far (m) of its furthest reach along the car is its face, which a push bar stands ahead of. */
+const FACE_EPS = 0.005;
 /** The body's skin beside the cover faces its way by at least this (cosine): an inner panel does not. */
 const FACING = 0.3;
 /** A lift along two slightly different normals falls short by their angle: made this much longer. */
@@ -31,6 +33,9 @@ export interface CoverRide {
   pointPlace: Int32Array;
   pointApart: Float32Array;
   rest: Float32Array;
+  /** The `points` on the cover's face at rest, and how far along the car (m, the bumper's frame) it reaches there. */
+  facePoints: Int32Array;
+  face: number;
 }
 
 /** One body triangle beside the cover: its first index, itself and its unit normal. */
@@ -186,12 +191,18 @@ export function coverRideOf(style: BodyStyle, front: boolean, geometry: THREE.Bu
   readNormals(faces, places, faceNormals, normals);
   const index = body.getIndex()!.array;
   const beside = skinBeside(index, skin, new THREE.Box3().setFromArray(places));
+  const rest = Float32Array.from(geometry.getAttribute("position").array);
+  const on = pointsOn(geometry, places, new THREE.Vector3(0, seat.y, front ? seat.z : -seat.z));
+  const s = front ? 1 : -1;
+  const face = on.points.reduce((most, v) => Math.max(most, s * rest[v + 2]!), -Infinity);
   const ride: CoverRide = {
     ...tieToSkin(places, normals, index, beside),
     faces,
     ...skinHidden(places, faces, faceNormals, index, skin, beside),
-    ...pointsOn(geometry, places, new THREE.Vector3(0, seat.y, front ? seat.z : -seat.z)),
-    rest: Float32Array.from(geometry.getAttribute("position").array),
+    ...on,
+    rest,
+    facePoints: on.points.filter((v) => s * rest[v + 2]! > face - FACE_EPS),
+    face: s * face,
   };
   RIDES.set(style, { ...RIDES.get(style), [end]: ride });
   if (WORK.at.length < places.length) for (const name of ["at", "normals"] as const) WORK[name] = new Float64Array(places.length);
@@ -200,9 +211,9 @@ export function coverRideOf(style: BodyStyle, front: boolean, geometry: THREE.Bu
   return ride;
 }
 
-/** Writes `geometry`'s cover where the body's skin `skin` has carried it, lifted clear of every vertex it hides, in the frame of its bumper as posed (`pose`: its group in the car's). Allocates nothing. */
-export function rideCover(geometry: THREE.BufferGeometry, ride: CoverRide, skin: Float32Array, pose: THREE.Matrix4): void {
-  const { verts, weights, offsets, faces, hidden, hiddenFace, hiddenDepth, points, pointPlace, pointApart } = ride;
+/** Writes `geometry`'s cover where the body's skin `skin` has carried it, lifted clear of every skin vertex it hides, in the frame of its bumper as posed (`pose`: its group in the car's). How far (m) its face stands ahead of its rest place there. Allocates nothing. */
+export function rideCover(geometry: THREE.BufferGeometry, ride: CoverRide, skin: Float32Array, pose: THREE.Matrix4): number {
+  const { verts, weights, offsets, faces, hidden, hiddenFace, hiddenDepth, points, pointPlace, pointApart, facePoints, face } = ride;
   const { at, normals, lifts, faceNormals } = WORK;
   for (let i = 0; i < verts.length; i += 3) {
     const a = verts[i]!;
@@ -240,4 +251,8 @@ export function rideCover(geometry: THREE.BufferGeometry, ride: CoverRide, skin:
   }
   geometry.getAttribute("position").needsUpdate = true;
   computeNormalsFast(geometry);
+  const s = face < 0 ? -1 : 1;
+  let reach = -Infinity;
+  for (let i = 0; i < facePoints.length; i++) reach = Math.max(reach, s * arr[facePoints[i]! + 2]!);
+  return reach - s * face;
 }

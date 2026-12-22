@@ -91,12 +91,15 @@ function lot(withB: boolean): Lot {
 }
 
 /** The part with its object at (x, y, z), its axes the world's, moving at `vel`, then the world run `seconds` through the engine's step (`stepWorld`: the cars move its loose parts). */
-function throwPart(l: Lot, x: number, y: number, z: number, vel: THREE.Vector3, seconds: number, yaw = 0): void {
+function throwPart(l: Lot, x: number, y: number, z: number, vel: THREE.Vector3, seconds: number, yaw = 0, beforeStep?: () => void): void {
   l.part.object.position.set(x, y, z);
   l.part.object.quaternion.setFromAxisAngle(UP, yaw);
   l.part.angular.set(0, 0, 0);
   l.part.velocity.copy(vel);
-  for (let t = 0; t < seconds; t += H) stepWorld(l.w, H);
+  for (let t = 0; t < seconds; t += H) {
+    beforeStep?.();
+    stepWorld(l.w, H);
+  }
 }
 
 /** Its plan speed (m/s). */
@@ -117,31 +120,45 @@ const STRAIGHT = 1e-3;
 /** Where the bumper lies while the parked cars settle on their springs: out of B's reach, which wakes a sleeper and settles it through the speculative gap it slept in. */
 const SETTLE_X = -20;
 
-/** The parked cars settled, then the bumper let down on the road at `SLIDE_X` and left to lie, then sliding at `SLIDE_V`, run twice its stopping time; the part after it. */
-function slide(withB: boolean): DetachPart {
-  const l = lot(withB);
-  throwPart(l, SETTLE_X, 0.3, 0, new THREE.Vector3(), 1);
-  throwPart(l, SLIDE_X, 0.3, 0, new THREE.Vector3(), 1);
-  const o = l.part.object.position;
-  throwPart(l, o.x, o.y, 0, new THREE.Vector3(0, 0, SLIDE_V), (2 * SLIDE_V) / (MU_BODY * GRAVITY));
-  return l.part;
-}
-
-/**
- * That it stopped, straight along its line, in the distance its slide friction and the wind on its broad face (square to its slide) give to within
- * one step's travel: v' = -(μ g + k v²), so d = ln(1 + k v²/(μ g)) / 2k (g: the sim's own gravity, the weight its friction presses with). The wind's force stands along the plate's
- * normal as the part lies (`blow`): its share along the slide drags, its share upward takes weight off the friction, so a face that leans back slides further than a square one.
- */
-function assertSlideStop(part: DetachPart): void {
-  const travelled = part.object.position.z;
+/** The wind's k (1/m) on `part` as it lies, sliding along +z: v' = -(μ g + k v²). Its force stands along the plate's normal (`blow`): its share along the slide drags, its share upward takes weight off the friction, so a face that leans back slides further than a square one. */
+function windOn(part: DetachPart): number {
   // The plate the part flies as: its box's two extents across its facing, which a deep bumper cover's are not its two longest.
   const [a, b] = part.shape.half.toArray().filter((_, axis) => axis !== part.shape.plate);
   const n = new THREE.Vector3().setComponent(part.shape.plate, 1).applyQuaternion(part.object.quaternion);
   const cn = -Math.sign(n.z) * Math.min(PLATE_CN_SLOPE * Math.abs(n.z), PLATE_CN_BROADSIDE) + SHEET_LIFTOFF_CF * n.y;
-  const k = ((0.5 * AIR_DENSITY * 4 * a! * b!) / partMass(part, "sedan")) * (-cn * n.z - MU_BODY * cn * n.y);
-  const stop = Math.log(1 + (k * SLIDE_V ** 2) / (MU_BODY * GRAVITY)) / (2 * k);
+  return ((0.5 * AIR_DENSITY * 4 * a! * b!) / partMass(part, "sedan")) * (-cn * n.z - MU_BODY * cn * n.y);
+}
+
+/** A slide: the part after it, and the distance (m) its friction and the wind give it, stepped from `SLIDE_V` with the part lying at each step as it was seen to lie (it lands upright and topples as it slides). */
+interface Slide {
+  part: DetachPart;
+  stop: number;
+  winds: number[];
+}
+
+/** The parked cars settled, then the bumper let down on the road at `SLIDE_X` and left to lie, then sliding at `SLIDE_V`, run twice its stopping time. */
+function slide(withB: boolean): Slide {
+  const l = lot(withB);
+  throwPart(l, SETTLE_X, 0.3, 0, new THREE.Vector3(), 1);
+  throwPart(l, SLIDE_X, 0.3, 0, new THREE.Vector3(), 1);
+  const o = l.part.object.position;
+  const winds: number[] = [];
+  let [v, stop] = [SLIDE_V, 0];
+  throwPart(l, o.x, o.y, 0, new THREE.Vector3(0, 0, SLIDE_V), (2 * SLIDE_V) / (MU_BODY * GRAVITY), 0, () => {
+    if (v === 0) return;
+    const k = windOn(l.part);
+    winds.push(k);
+    v = Math.max(0, v - H * (MU_BODY * GRAVITY + k * v * v));
+    stop += v * H;
+  });
+  return { part: l.part, stop, winds };
+}
+
+/** That it stopped, straight along its line, in the distance its slide friction and the wind give (`Slide.stop`; g: the sim's own gravity, the weight its friction presses with) to within one step's travel. */
+function assertSlideStop({ part, stop, winds }: Slide): void {
+  const travelled = part.object.position.z;
   expect(planSpeed(part), "plan speed after twice its stopping time").toBe(0);
-  expect(Math.abs(travelled - stop), `slid ${travelled.toFixed(3)} m; at μ ${MU_BODY} and the wind's k ${k.toFixed(4)}/m on a face whose normal is ${n.toArray().map((v) => v.toFixed(2)).join(", ")}: ${stop.toFixed(3)} m ± one step's ${(SLIDE_V * H).toFixed(3)} m`).toBeLessThanOrEqual(SLIDE_V * H);
+  expect(Math.abs(travelled - stop), `slid ${travelled.toFixed(3)} m; at μ ${MU_BODY} and the wind's k from ${winds[0]!.toFixed(4)} to ${winds[winds.length - 1]!.toFixed(4)}/m (${Math.min(...winds).toFixed(4)} to ${Math.max(...winds).toFixed(4)}): ${stop.toFixed(3)} m ± one step's ${(SLIDE_V * H).toFixed(3)} m`).toBeLessThanOrEqual(SLIDE_V * H);
   expect(Math.abs(part.object.position.x - SLIDE_X), `it slides straight along its line (${part.object.position.x - SLIDE_X} m off)`).toBeLessThan(STRAIGHT);
 }
 
@@ -153,7 +170,7 @@ describe("given a front bumper torn off a parked car, sliding along the road at 
   it("when it slides past the flank of a second car parked beside it, then it stops in the distance its slide friction gives at its speed, the same as on open road", () => {
     const beside = slide(true);
     assertSlideStop(beside);
-    expect(beside.object.position.z, "distance beside the parked car vs on open road").toBe(slide(false).object.position.z);
+    expect(beside.part.object.position.z, "distance beside the parked car vs on open road").toBe(slide(false).part.object.position.z);
   });
 });
 
