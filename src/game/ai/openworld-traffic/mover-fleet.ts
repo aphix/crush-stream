@@ -1,12 +1,11 @@
-import { hypot2 } from "../../kernel/physics-core.js";
+import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { hash01 } from "../../kernel/scalar.ts";
 import type { DriveInput } from "../../vehicle/car-drive.ts";
 import type { AiCar } from "../derby-ai.ts";
 import type { CarStyleId } from "../../vehicle/car-variants.ts";
 import { FLIPPED_UP_Y } from "../../vehicle/constants.ts";
 import { carClass, classStats, type ClassStats } from "../../vehicle/vehicle-classes.ts";
-import { HEADING_DX, HEADING_DZ, rightX, rightZ } from "../../world/openworld/openworld-roads.ts";
-import { BOOKKEEPING_SECONDS, COMMUTER_HOLD_SECONDS, DWELL_SECONDS, KERB_KEEP, MIN_TRIP_METRES, PRIME_PASSES, PULL_OUT_CLEAR, SIGHT_RADIUS, STUCK_SECONDS, TOW_SECONDS, TRAFFIC_SEED } from "./traffic-constants.ts";
+import { BOOKKEEPING_SECONDS, COMMUTER_HOLD_SECONDS, DWELL_SECONDS, FOLLOW_GAP, KERB_KEEP, MIN_TRIP_METRES, PATH_REACH, PRIME_PASSES, PULL_OUT_GAP, SIGHT_RADIUS, STUCK_SECONDS, TOW_SECONDS, TRAFFIC_SEED } from "./traffic-constants.ts";
 import { AMBULANCE_COLOUR } from "./traffic-constants.ts";
 import { FLEE_FAR_METRES, FLEE_NOTICE_METRES, FLEE_REPLAN_METRES } from "./traffic-constants.ts";
 import { TrafficDriver } from "./traffic-driver.ts";
@@ -22,6 +21,8 @@ export class DrivenCar {
   readonly index: number;
   /** Set to drive the car yourself (applied through the AI wheel); null hands it back to traffic's driver. */
   driver: CarDriver | null = null;
+  /** Its siren is on: it leaves a kerb without waiting for a gap. */
+  onCall = false;
   /** The car has come to the space it was sent to and stands in it. */
   arrived = false;
   /** The car is not (or no longer) the owner's: not leased yet, towed, or a peer took its id. */
@@ -49,9 +50,7 @@ const NO_COLOUR = -1;
 const NO_RESIDENT = -1;
 /** Spaces tried when picking where a car goes: the whole list, from a seeded start. */
 const SEED_STEP = 97;
-/** A car crossing sideways of the lane within this far (m) of a spot's line is in the way of its pull-out. */
-const LANE_WIDTH = 3;
-/** A car slower than this (m/s) behind a spot does not hold up a pull-out. */
+/** A car slower than this (m/s) along the street does not hold up a pull-out. */
 const MOVING_SPEED = 1;
 /** A car this slow (m/s) while driving is standing. */
 const STANDING_SPEED = 0.5;
@@ -87,6 +86,8 @@ export class MoverFleet {
   private readonly readyAt: Float64Array;
   /** The crowd second a leased car's rider is due at his destination (Infinity: none): a car still on the road then, that no one sees, stands in its space. */
   private readonly dueAt: Float64Array;
+  /** The crowd second a car in its space was told to leave while it waits there for a gap (`wayClear`); -1 when it waits for none. */
+  private readonly waitsFrom: Float64Array;
   /** The engine id of the patrol car chasing a slot's car (-1: none), and whether the car has noticed it and runs. */
   private readonly chaser: Int16Array;
   private readonly fleeing: Uint8Array;
@@ -118,6 +119,7 @@ export class MoverFleet {
     this.resident = new Int32Array(size).fill(NO_RESIDENT);
     this.readyAt = new Float64Array(size);
     this.dueAt = new Float64Array(size).fill(Infinity);
+    this.waitsFrom = new Float64Array(size).fill(-1);
     this.chaser = new Int16Array(size).fill(-1);
     this.fleeing = new Uint8Array(size);
     this.colour = new Int32Array(size).fill(NO_COLOUR);
@@ -163,12 +165,16 @@ export class MoverFleet {
     for (let slot = 0; slot < this.size; slot++) this.tend(slot, passDt);
   }
 
-  /** What car `id` does for `dt` s when it is one of the fleet's on a trip; null leaves it to the engine's default (parked cars stand on their brakes). */
+  /** What car `id` does for `dt` s when it is one of the fleet's on a trip; null leaves it to the engine's default (parked cars, and one waiting to pull out, stand on their brakes). */
   inputOf(id: number, dt: number): DriveInput | null {
     const slot = id - this.first;
     if (slot < 0 || slot >= this.size || this.state[slot] !== MOVER.driving || heldByHuman(this.context, id)) return null;
     const snaps = this.context.snaps;
     const handle = this.handles[slot]!;
+    if (this.waitsFrom[slot]! >= 0) {
+      if (!handle.onCall && !this.wayClear(slot)) return null;
+      this.waitsFrom[slot] = -1;
+    }
     if (handle.driver !== null) return handle.driver(snaps[id]!, snaps, dt);
     return this.driver.think(snaps[id]!, this.routes[slot]!, this.classes[slot]!, snaps, this.seconds, dt, this.urgent[slot] === 1, this.fleeing[slot] === 1 ? snaps[this.chaser[slot]!]! : null);
   }
@@ -271,6 +277,7 @@ export class MoverFleet {
     this.classes[slot] = classStats(carClass(ports.cars()[id]!));
     const handle = this.handles[slot]!;
     handle.driver = null;
+    handle.onCall = kind === LEASE.ambulance;
     handle.lost = false;
     this.launch(slot, toSpot);
     this.dueAt[slot] = dueSeconds;
@@ -373,10 +380,6 @@ export class MoverFleet {
       return;
     }
     if (this.role[slot] !== ROLE.ambient) return;
-    if (!this.laneClear(slot)) {
-      this.readyAt[slot] = this.seconds + 1;
-      return;
-    }
     const destination = this.chooseSpot(slot, this.spot[slot]!, false);
     if (destination < 0 || !this.planner.plan(this.routes[slot]!, this.spot[slot]!, destination)) {
       this.readyAt[slot] = this.seconds + 5;
@@ -421,10 +424,11 @@ export class MoverFleet {
     this.readyAt[slot] = this.role[slot] === ROLE.ambient ? this.seconds + this.dwell(slot) : this.role[slot] === ROLE.commuter ? this.seconds + COMMUTER_HOLD_SECONDS : Infinity;
   }
 
-  /** The car leaves its space (if it stands in one) for the route planned into `destination`. */
+  /** The car leaves its space (if it stands in one) for the route planned into `destination`, once its way is clear. */
   private launch(slot: number, destination: number): void {
     const { taken, standing, residentSpot } = this.context;
     const from = this.spot[slot]!;
+    this.waitsFrom[slot] = this.seconds;
     if (from >= 0 && this.state[slot] === MOVER.parked) {
       taken[from] = 0;
       standing[from] = STANDING.none;
@@ -458,19 +462,25 @@ export class MoverFleet {
     return -1;
   }
 
-  /** No car moving up the lane behind the space within `PULL_OUT_CLEAR` m. */
-  private laneClear(slot: number): boolean {
-    const { spots, snaps } = this.context;
-    const spot = this.spot[slot]!;
-    const heading = spots.heading[spot]!;
+  /** Whether no car on the lane's line, from behind or oncoming, reaches the waiting car at its own speed within the gap it asks for (`PULL_OUT_GAP`). */
+  private wayClear(slot: number): boolean {
+    const { network, snaps } = this.context;
+    const id = this.first + slot;
+    const me = snaps[id]!;
+    // The street's own direction: a car that parked a few degrees off would look metres beside the lane 80 m away.
+    const dirX = Math.round(detSin(me.yaw));
+    const dirZ = Math.round(detCos(me.yaw));
+    const gap = this.seconds - this.waitsFrom[slot]! > PULL_OUT_GAP.patience ? PULL_OUT_GAP.least : PULL_OUT_GAP.wanted;
     for (let index = 0; index < snaps.length; index++) {
       const other = snaps[index]!;
-      if (other.id === this.first + slot || !other.alive || hypot2(other.vx, other.vz) < MOVING_SPEED) continue;
-      const dx = other.x - spots.x[spot]!;
-      const dz = other.z - spots.z[spot]!;
-      const along = dx * HEADING_DX[heading]! + dz * HEADING_DZ[heading]!;
-      const side = dx * rightX(heading) + dz * rightZ(heading);
-      if (along < 0 && along > -PULL_OUT_CLEAR && Math.abs(side) < LANE_WIDTH) return false;
+      if (other.id === id) continue;
+      const dx = other.x - me.x;
+      const dz = other.z - me.z;
+      const along = dx * dirX + dz * dirZ;
+      const speed = other.vx * dirX + other.vz * dirZ;
+      if (Math.abs(speed) < MOVING_SPEED || along * speed > 0) continue;
+      const offLane = dx * dirZ - dz * dirX - (network.parkingOffset - network.laneOffset);
+      if (Math.abs(offLane) <= PATH_REACH && Math.abs(along) - FOLLOW_GAP < gap * Math.abs(speed)) return false;
     }
     return true;
   }

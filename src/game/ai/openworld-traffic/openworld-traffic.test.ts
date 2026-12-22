@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
+import { must } from "../../kernel/must.test-util.ts";
 import { hash01 } from "../../kernel/scalar.ts";
 import { LAYOUT } from "../../world/openworld/openworld-constants.ts";
 import { openWorldGeometry } from "../../world/openworld/openworld-layout.ts";
@@ -16,7 +17,7 @@ import { residentBody, residentColour, type ResidentCarPose } from "./traffic-lo
 import { spotUnseen } from "./traffic-ports.ts";
 import { spawnSeats } from "../../world/openworld/openworld-spawn.ts";
 import { maskSeatSpaces } from "./spawn-mask.ts";
-import { Clock, CYCLE_SECONDS, emptyFeed, FakeField, HOLD, homeAt, makeTraffic, ProximitySight, runSeconds, STEP_SECONDS, stepField } from "./traffic-world.test-util.ts";
+import { Clock, CYCLE_SECONDS, emptyFeed, FakeField, HOLD, homeAt, KinematicCar, makeTraffic, ProximitySight, runSeconds, STEP_SECONDS, stepField } from "./traffic-world.test-util.ts";
 
 const FAR = 1500;
 const HOME = { x: -100, z: -45 };
@@ -559,6 +560,74 @@ describe("given a resident's car leased for a drive whose rider is due at the fa
     field.cars[0]!.stand(HOME.x, HOME.z + 10, 0);
     runSeconds(field, traffic, clock, DUE_SECONDS + 1);
     expect(car.arrived, "still on the road at the second").toBe(false);
+  });
+});
+
+describe("given a car told to leave its kerb space while the player's car drives down the street", () => {
+  /** The player's car starts `from` m along the street from the space, at `speed` m/s that way, `offLane` m past the lane's line. `every`: two cars take turns, one passing each `every` s, so the next is on its way as one passes. */
+  type Approach = { from: number; speed: number; offLane?: number; every?: number; siren?: boolean };
+
+  /** The second the car is out of its space, Infinity when it still stands there after `seconds`. */
+  function leftAt({ from, speed, offLane = 0, every = Infinity, siren = false }: Approach, seconds = 10): number {
+    const field = quietField();
+    if (every !== Infinity) {
+      field.cars.push(new KinematicCar());
+      field.seats.add(1);
+    }
+    const players = field.cars.slice();
+    const traffic = makeTraffic(field, { movers: 2, kerb: 0, patrol: 1 });
+    const clock = new Clock();
+    const { parkingSpots: spots } = traffic;
+    const { network } = traffic["context"];
+    const spot = traffic.nearestSpot(HOME.x, HOME.z);
+    const dirX = detSin(spots.yaw[spot]!);
+    const dirZ = detCos(spots.yaw[spot]!);
+    const across = network.parkingOffset - network.laneOffset + offLane;
+    const approach = (): void => {
+      for (const [turn, player] of players.entries()) {
+        const along = from + speed * (every === Infinity ? clock.seconds : (clock.seconds + turn * every) % (2 * every));
+        player.stand(spots.x[spot]! + dirX * along + dirZ * across, spots.z[spot]! + dirZ * along - dirX * across, spots.yaw[spot]!);
+        player.velocity.x = dirX * speed;
+        player.velocity.z = dirZ * speed;
+      }
+    };
+    approach();
+    const leased = traffic.spawnDrivenCar(-1, spot, traffic.nearestSpot(WORK.x, WORK.z), { urgent: siren });
+    must(leased, "a car was leased");
+    leased.onCall = siren;
+    const car = field.cars[leased.index]!;
+    let left = Infinity;
+    runSeconds(field, traffic, clock, seconds, () => {
+      approach();
+      if (left === Infinity && hypot2(car.group.position.x - spots.x[spot]!, car.group.position.z - spots.z[spot]!) > 0.1) left = clock.seconds;
+    });
+    return left;
+  }
+
+  it("when the player comes up its lane at 20 m/s from 80 m behind, then it waits until he is past; at 10 m/s there is time, and it goes at once", () => {
+    const left = leftAt({ from: -80, speed: 20 });
+    expect(left, "at 20 m/s: he passes at 4 s").toBeGreaterThan(4);
+    expect(left, "it goes once he is past").toBeLessThan(6);
+    expect(leftAt({ from: -80, speed: 10 }), "at 10 m/s").toBeLessThan(1);
+  });
+
+  it("when the player comes the other way on the street's centre line, then it waits until he is past; in his own lane he holds nobody up", () => {
+    const { laneOffset } = makeTraffic(quietField(), { movers: 0, kerb: 0 })["context"].network;
+    const left = leftAt({ from: 80, speed: -20, offLane: laneOffset });
+    expect(left, "on the centre line: he passes at 4 s").toBeGreaterThan(4);
+    expect(left, "it goes once he is past").toBeLessThan(6);
+    expect(leftAt({ from: 80, speed: -20, offLane: 2 * laneOffset }), "in the oncoming lane").toBeLessThan(1);
+  });
+
+  it("when cars come one after another with 2 s between them, then it waits 20 s for a longer gap and then takes one of those; with 0.7 s between them it takes none", () => {
+    const left = leftAt({ from: -100, speed: 20, every: 2.5 }, 30);
+    expect(left, "it waited for a longer gap").toBeGreaterThan(20);
+    expect(left, "it took a gap of over 1.5 s").toBeLessThan(24);
+    expect(leftAt({ from: -40, speed: 20, every: 1 }, 30), "no gap long enough").toBe(Infinity);
+  });
+
+  it("when its siren is on, then it goes at once whoever comes", () => {
+    expect(leftAt({ from: -80, speed: 20, siren: true })).toBeLessThan(1);
   });
 });
 
