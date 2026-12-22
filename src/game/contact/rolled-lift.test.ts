@@ -109,6 +109,7 @@ describe("given a car dropped onto a monster truck that lies on its roof", () =>
         const car = makeCar(cls);
         car.spawnFacing(0, 0, Math.PI / 2, 0);
         car.group.position.y += drawnSpan(truck).high + drop - drawnSpan(car).low;
+        const from = car.group.position.y;
         car.group.updateMatrixWorld(true);
         car.refreshBasis();
         const energy = (): number => [truck, car].reduce((sum, one) => sum + one.deform.totalMass * energyOf(one), 0);
@@ -119,7 +120,7 @@ describe("given a car dropped onto a monster truck that lies on its roof", () =>
           tickWorld(world, FRAME_S);
           most = Math.max(most, energy());
         }
-        expect(car.group.position.y, "control: it fell").toBeLessThan(drawnSpan(truck).high + drop);
+        expect(car.group.position.y, "control: it fell").toBeLessThan(from - drop / 2);
         expect(most / start, "the most energy over the start's").toBeLessThan(1 + READING);
       });
     }
