@@ -68,6 +68,7 @@ function tiltedSolid(striker: DeformableCar, box: ContactBox, p: { x: number; y:
   }
 }
 
+/** The corners of a box, and where each lies across the car and up it (m), as `readSection` last left them. */
 const CORNERS = 8;
 const cornerX = new Float64Array(CORNERS);
 const cornerY = new Float64Array(CORNERS);

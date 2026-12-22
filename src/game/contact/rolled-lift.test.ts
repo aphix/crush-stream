@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
+import { FRAME_HZ } from "../kernel/constants.ts";
 import { cageLift } from "../vehicle/car-cage-rig.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { makeCar } from "../vehicle/ground-probe.test-util.ts";
@@ -97,7 +98,7 @@ describe("given a monster truck at rest on its roof and a sedan that falls throu
 
 /** Seconds a dropped car is followed, a frame (s), and the share of the energy at the start its sum may read over it (the two bodies' centres shift as they crush). */
 const FOLLOWED_S = 2;
-const FRAME_S = 1 / 60;
+const FRAME_S = 1 / FRAME_HZ;
 const READING = 0.05;
 
 describe("given a car dropped onto a monster truck that lies on its roof", () => {
