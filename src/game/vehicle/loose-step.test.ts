@@ -178,11 +178,11 @@ function slide(withB: boolean, dentKph = 0): Slide {
 }
 
 /** That it stopped, straight along its line, in the distance its slide friction and the wind give (`Slide.stop`; g: the sim's own gravity, the weight its friction presses with) to within one step's travel. */
-function assertSlideStop({ part, from, stop, winds }: Slide, straight = STRAIGHT): void {
+function assertSlideStop({ part, from, stop, winds }: Slide): void {
   const travelled = part.object.position.z;
   expect(planSpeed(part), "plan speed after twice its stopping time").toBe(0);
   expect(Math.abs(travelled - stop), `slid ${travelled.toFixed(3)} m; at μ ${MU_BODY} and the wind's k from ${winds[0]!.toFixed(4)} to ${winds[winds.length - 1]!.toFixed(4)}/m (${Math.min(...winds).toFixed(4)} to ${Math.max(...winds).toFixed(4)}): ${stop.toFixed(3)} m ± one step's ${(SLIDE_V * H).toFixed(3)} m`).toBeLessThanOrEqual(SLIDE_V * H);
-  expect(Math.abs(part.object.position.x - from), `it slides straight along its line (${part.object.position.x - from} m off)`).toBeLessThan(straight);
+  expect(Math.abs(part.object.position.x - from), `it slides straight along its line (${part.object.position.x - from} m off)`).toBeLessThan(STRAIGHT);
 }
 
 describe("given a front bumper torn off a parked car, sliding along the road at 8 m/s", () => {
@@ -197,15 +197,14 @@ describe("given a front bumper torn off a parked car, sliding along the road at 
   });
 });
 
-/** A square wall hit (km/h) that dents the front bumper and leaves it on; the dent is not the same either side to the last bit, so the slide may drift this far (m). */
+/** A square wall hit (km/h) that dents the front bumper and leaves it on: the slide after it drifts 0.05 mm, under the undented one's bound. */
 const DENT_KPH = 20;
-const DENTED_STRAIGHT = 0.1;
 
 describe("given a front bumper dented by a wall, then torn off, sliding along the road at 8 m/s", () => {
   it("when it slides on open road, then it stops in the distance its slide friction gives at its speed, flying as its drawn shell", () => {
     const dented = slide(false, DENT_KPH);
     expect(dented.part.shape.box, "it flies as its box").toBe(false);
-    assertSlideStop(dented, DENTED_STRAIGHT);
+    assertSlideStop(dented);
   });
 });
 
@@ -404,8 +403,8 @@ describe("given a front bumper torn off a parked car, flying along the road at t
 const SUNK = 0.2;
 /** How long (s) the sunk bumper is run. */
 const SUNK_S = 1;
-/** The closing bounds the point the face pushes; the bumper turns about that point, so its middle may run this much (m) further in a step. */
-const TURN_SLACK = 1e-4;
+/** The face pushes several points at once and the solve leaves them within 1 % of the bound's speed (9.99 to 10.08 m/s of 10), so the bumper's origin, read here, may run this much (m) further in a step: it reads 15 µm. */
+const SOLVE_SLACK = 2e-5;
 /** The car beside it driven away from its door at this speed (m/s): the flank closes on the sunk bumper at it. */
 const DRIVE_AWAY = 8;
 
@@ -454,7 +453,7 @@ describe("given a front bumper lying 0.2 m inside the front door's face of a sec
     const most = DRIVE_AWAY * (1 + RESTITUTION) * H;
     expect(start, `the control: it starts ${start.toFixed(3)} m inside B`).toBeGreaterThan(HULL_TOL);
     expect(fastest, `its fastest along B's travel was ${fastest.toFixed(2)} m/s`).toBeGreaterThanOrEqual(DRIVE_AWAY);
-    expect(widest, `one step moved it ${widest.toFixed(4)} m, more than the ${most.toFixed(4)} m the closing with its bounce carries`).toBeLessThanOrEqual(most + TURN_SLACK);
+    expect(widest, `one step moved it ${widest.toFixed(4)} m, more than the ${most.toFixed(4)} m the closing with its bounce carries`).toBeLessThanOrEqual(most + SOLVE_SLACK);
     expect(deepest, `it was ${deepest.toFixed(3)} m inside B at its deepest (it started ${start.toFixed(3)} m in)`).toBeLessThanOrEqual(start + DRIVE_AWAY * H);
   });
 });

@@ -28,15 +28,15 @@ const ROUND = { inward: 0.15, up: 0.25 } as const;
 const DENT_M = 0.05;
 const DENTED_CM2 = 5;
 /**
- * The ends whose struck corner folds hard where the cover meets the wheel arch, and the most (cm²) of theirs: the skin in view there may be turned no further than `SkinSink` lets it, so more of
+ * The ends whose struck corner folds hard where the cover meets the wheel arch, and the most (cm²) of theirs (they read 11.75, 6.75 and 22.75): the skin in view there may be turned no further than `SkinSink` lets it, so more of
  * it stays before the cover. With nothing sunk the same hits read 97 (the sedan's front, now under `DENTED_CM2`), 47, 60 and 753.
  */
-const ARCH_CORNER_CM2: Record<string, number> = { "hatchback front": 15, "monster rear": 15, "wagon front": 25 };
+const ARCH_CORNER_CM2: Record<string, number> = { "hatchback front": 13, "monster rear": 8, "wagon front": 25 };
 /** The dark (cm², `darkFace`) each end showed before the covers, at 944f85646; an end that showed under 100 has only shut lines. */
 const DARK_BEFORE: readonly (readonly [id: (typeof CAR_STYLE_IDS)[number], front: boolean, cm2: number])[] = [["sedan", false, 2056], ["hatchback", true, 607], ["hatchback", false, 890], ["wagon", true, 1342], ["wagon", false, 924], ["pickup", true, 1176], ["police", true, 2729], ["police", false, 4243], ["monster", true, 3306], ["monster", false, 3312]];
 /** The least share of it an end keeps: a ray row more or less at a band's edge is a sixth of the thinnest. */
 const DARK_KEPT = 0.8;
-/** Landing dents push a torn bumper's drawn skin in and out by up to 5 cm where it meets no contact point: its lowest drawn point may stand this far (m) under the road. */
+/** Landing dents push a torn bumper's drawn skin in and out by up to 5 cm where it meets no contact point: its lowest drawn point may stand this far (m) under the road. The deepest reads 34 mm (the police's rear), the next 27 (the coupe's front). */
 const SINKS = 0.04;
 /** A torn bumper is dropped this far (m) beside its car and left this long (s). */
 const DROP_X = 6;
