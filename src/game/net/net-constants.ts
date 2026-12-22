@@ -40,6 +40,8 @@ export const INPUT_STALE_MS = 500;
 export const HOST_LOST_MS = 3000;
 /** Client: no word at all from the host this long (ms of its own frames) as the race state runs out (`RACE_GONE_MS`) means the host is gone, not only out of the city: a live one sends 30 snapshots a second in any mode. */
 export const HOST_QUIET_MS = 1000;
+/** Client: a host heard again after `HOST_QUIET_MS` or more has at least this long (ms) to send his race state before his race mode is judged over: past one keyframe (1 s) and a bit. */
+export const HOST_BACK_MS = 1500;
 /** How long (ms) a guest is told that his host is gone and the city goes on without the room. */
 export const CITY_KEPT_NOTICE_MS = 8000;
 /** Most events a crowd message carries (the newest): at 11 bytes each it stays near 5.6 KB. */

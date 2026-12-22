@@ -663,6 +663,32 @@ describe("given a guest in its host's open-world city", () => {
     expect(s.client.status().cityKept, "still told 8 s later").toBe(false);
   });
 
+  /** The host is silent from 0.2 s to 2.9 s after his last race message; then his snapshots are back. */
+  function backAfterOutage() {
+    const guest = inTheCity();
+    guest.s.step(6);
+    guest.s.step(81, { host: false });
+    return guest;
+  }
+
+  it("when the host's snapshots are back 2.9 s after his last race message and the next one comes at 4 s, then the guest never leaves the city", () => {
+    const { s, exits } = backAfterOutage();
+    s.step(33);
+    expect(exits(), "times he left the city before the race message came").toBe(0);
+    s.hub.sendAs(s.hostId(), s.clientId(), hostModeMessage("race"));
+    s.hub.flush();
+    s.step(FRAMES_PER_SECOND);
+    expect(exits(), "times he left it after").toBe(0);
+    expect(s.client.status().role, "his part in the room").toBe("client");
+  });
+
+  it("when the host's snapshots are back after the same outage and no race message follows, then the guest leaves the city within 2 s and stays in the room", () => {
+    const { s, exits } = backAfterOutage();
+    s.step(2 * FRAMES_PER_SECOND);
+    expect(exits(), "times he left the city").toBe(1);
+    expect(s.client.status().role, "his part in the room").toBe("client");
+  });
+
   it("when the guest leaves by himself, then he is told of no lost host", () => {
     const { s } = inTheCity();
     s.client.leave();
