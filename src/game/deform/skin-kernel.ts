@@ -1,8 +1,8 @@
 /**
  * The skin and normals loops of `StreamedDeformation.skin` in Rust -> WASM (`kernels/skin`, built by
  * `npm run build:kernel` into the committed `skin-kernel.wasm`). It runs on the main thread, no worker and no
- * `SharedArrayBuffer`, and produces the JS skin's exact bits (same operations in the same order, V8's own
- * `Math.sin` / `Math.exp` imported), so a car skinned by either leaves the same positions and normals. The JS
+ * `SharedArrayBuffer`, and produces the JS skin's exact bits (same operations in the same order, the JS skin's own
+ * `detSin` and `Math.exp` imported), so a car skinned by either leaves the same positions and normals. The JS
  * skin stays the reference and the fallback: until `loadSkinKernel` resolves, or when it fails, `skinKernel()` is
  * null and every car skins in JS.
  *
@@ -10,6 +10,7 @@
  * so cars of one style share one set (content-keyed: `skinKey`), a handful of 0.5 MB blocks for the page's life.
  */
 
+import { detSin } from "../kernel/physics-core.js";
 import { TyreSagArena, WASM_PAGE_BYTES, type TyreSagExports } from "./tyre-sag-kernel.ts";
 
 /** What `skin_shape` and `normals` read that never changes after a car is built. Copied into WASM memory once. */
@@ -219,7 +220,7 @@ export function skinKernel(): SkinKernel | null {
  */
 export async function loadSkinKernel(src: BufferSource | Response | PromiseLike<Response>): Promise<void> {
   if (loaded.kernel) return;
-  const imports = { m: { sin: Math.sin, exp: Math.exp } };
+  const imports = { m: { sin: detSin, exp: Math.exp } };
   let instance: WebAssembly.Instance;
   if (src instanceof ArrayBuffer || ArrayBuffer.isView(src)) {
     instance = (await WebAssembly.instantiate(src, imports)).instance;

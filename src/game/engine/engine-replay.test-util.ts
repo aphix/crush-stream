@@ -94,6 +94,7 @@ export function sweepSeeds(list: readonly number[]): void {
           expect(a.pose.max, `${strays}\npose`).toBe(0);
           expect(a.vel.max, `${strays}\nvel`).toBe(0);
           expect(a.crush.max, `${strays}\ncrush`).toBe(0);
+          expect(a.loose.max, `${strays}\nloose parts`).toBe(0);
           expect(a.wreckMismatch, `${strays}\nwreck`).toBe(0);
         }
         total.clips += recs.length;

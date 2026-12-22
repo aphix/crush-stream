@@ -11,18 +11,18 @@ import { hingePose, INTERIOR_MASSES, interiorPose, notePosed, posesFromOwnState,
 import { activeGround, groundTopOver, NO_FLOOR } from "../world/ground.ts";
 import { UPRIGHT_UP_Y } from "./car-suspension.ts";
 import type { MassName } from "../kernel/rig-spec.ts";
-import { flutterShell, makeShell, poseShell, recentre, setPrimer, shellBox, shellReaches } from "./car-panels.ts";
+import { flutterShell, makeShell, poseShell, recentre, setPrimer, shellBox, shellReaches, tornSkinFor } from "./car-panels.ts";
 import { setBare } from "./interior.ts";
 import { carClass, CLASSES } from "./vehicle-classes.ts";
 import { applyDents } from "./loose-dent.ts";
 import { doorCardDent } from "./car-door-mesh.ts";
-import { fitWheelShape, partMass, stepLoose } from "./loose-step.ts";
+import { boxShape, fitWheelShape, partMass, stepLoose } from "./loose-step.ts";
 import type { TopMet } from "./car-air-body.ts";
 import type { DeformableCar } from "./car.ts";
 import { rigidCentre } from "./car-air.ts";
 import { CarGlass } from "./car-glass-break.ts";
 import { GLASS_NAMES } from "./car-glass.ts";
-import { BUMPER_TEAR_MPS, type DetachPart, DOOR_AJAR, DOOR_DAMP, type DoorHinge, type GlassName, type GlassPane, type GlassPart, HIT_DOOR, HIT_HOOD, HIT_LID, HIT_MIRROR, HIT_PANEL, LATCH_CATCH_RATE, LATCH_POP_MPS, LATCH_REACH_M, LID_LATCH_CRUSH_M, type Lamp, type LooseBody, MIRROR_BREAK_J, type PartNetState } from "./car-core.ts";
+import { BUMPER_TEAR_MPS, type DetachPart, DOOR_AJAR, DOOR_DAMP, type DoorHinge, type GlassName, type GlassPane, type GlassPart, HIT_DOOR, HIT_HOOD, HIT_LID, HIT_MIRROR, HIT_PANEL, LATCH_CATCH_RATE, LATCH_POP_MPS, LATCH_REACH_M, LID_LATCH_CRUSH_M, type Lamp, type LooseBody, MIRROR_BREAK_J, type PartNetState, REST_BOX } from "./car-core.ts";
 import type { GlowKind } from "./lamp-lights.ts";
 import {
   DOOR_ACC_MAX,
@@ -101,7 +101,7 @@ function growByTransformed(box: THREE.Box3, local: THREE.Box3, m: THREE.Matrix4)
 }
 
 /**
- * Grows `box` by what `o` and its descendants draw, at their world matrices as they stand: a visible mesh's geometry, a part seat's `drawn`
+ * Grows `box` by what `o` and its descendants draw, at their world matrices as they stand: a visible mesh's geometry (a skinned one's at rest, `REST_BOX`), a part seat's `drawn`
  * part. A part seat's `geometry` is the platform part the sim measures, not where the style draws its own (`Box3.setFromObject` read it: a
  * pickup's bumper box reached 4.2 m off the bumper, and the bumper was lifted 2.6 m to clear the road under that phantom).
  */
@@ -109,8 +109,12 @@ export function growDrawn(o: THREE.Object3D, box: THREE.Box3, frame: THREE.Matri
   if (!o.visible) return;
   const geometry = o instanceof PartSeat ? o.drawn : o instanceof THREE.Mesh ? (o.geometry as THREE.BufferGeometry) : null;
   if (geometry !== null) {
-    if (geometry.boundingBox === null) geometry.computeBoundingBox();
-    growByTransformed(box, geometry.boundingBox!, frame ? _rel.multiplyMatrices(frame, o.matrixWorld) : o.matrixWorld);
+    let own = REST_BOX.get(geometry);
+    if (own === undefined) {
+      if (geometry.boundingBox === null) geometry.computeBoundingBox();
+      own = geometry.boundingBox!;
+    }
+    growByTransformed(box, own, frame ? _rel.multiplyMatrices(frame, o.matrixWorld) : o.matrixWorld);
   }
   for (let i = 0; i < o.children.length; i++) growDrawn(o.children[i]!, box, frame);
 }
@@ -225,6 +229,8 @@ const TOUCH_GAP = 0.15;
 const TOUCH_NOW = 0.03;
 /** A part hinged or swung no further than this (rad, or the hinge value) is still within a shadow texel of its rest (4.7 cm). */
 const FLUSH_HINGE = 0.02;
+/** How fast (rad per crash second) an open shell's flutter turns. */
+const SHELL_FLUTTER_RATE = 22;
 /** How fast (hinge value per s) a hinged part swings toward its target. */
 const HINGE_RATE = 3.2;
 /** A lid's crash hinge value runs on the tail's crush (the rear bumper cage's compression, m) from `LID_CRUSH_ON`, full `LID_CRUSH_RANGE` past it: its latch (ajar 0.2) springs at 0.2 m, past every lid car's 15 km/h rear wall and short of its 30 km/h one. */
@@ -747,9 +753,8 @@ export abstract class CarParts extends CarGlass {
     out.hingeZ = hingeZ;
     out.edgeY = hingeY + s.length * (s.uy * c - s.uz * sn);
     out.edgeZ = hingeZ + s.length * (s.uy * sn + s.uz * c);
-    const geometry = (this.lidPart.object as THREE.Mesh).geometry as THREE.BufferGeometry;
-    if (geometry.boundingBox === null) geometry.computeBoundingBox();
-    out.halfWidth = Math.max(-geometry.boundingBox!.min.x, geometry.boundingBox!.max.x);
+    const { min, max } = REST_BOX.get(this.trunk.geometry)!;
+    out.halfWidth = Math.max(-min.x, max.x);
     return out;
   }
 
@@ -1439,18 +1444,20 @@ export abstract class CarParts extends CarGlass {
     }
   }
 
-  /** Hand a part to the world where it tore, at the velocity its car had at its seat (the car's, ω × r on top); `push` is car-space m/s on top of that. */
+  /**
+   * Hand a part to the world where it tore, at the velocity its car had at its seat (the car's, ω × r on top); `push` is car-space m/s on top of that.
+   * Its start and loose shape are sim: read off the car's state now (the last bake, its hinge, the ride its springs' last slice left), never off what the last frame drew.
+   */
   protected detachPart(p: DetachPart, impulse: number, push?: THREE.Vector3): void {
     if (p.detached) return;
-    // What leaves is read off the drawn skins (a shell's loose shape and start are sim): a hidden car's owed tyre hold is laid first, so no camera changes them.
-    this.layOwedHold();
-    if (this.wait.owed) this.poseOwed();
-    // The part leaves in the pose its state gives now, not the last frame's (poses are written once a frame, `poseParts`; a door
-    // torn off by `swingHinges` finds none pending).
-    this.posePart(p, false);
+    const side = p.mirror ? this.mirrorParts.indexOf(p) : this.doorParts.indexOf(p);
+    const mate = side < 0 ? null : p.mirror ? this.doorParts[side]! : this.mirrorParts[side]!;
+    // The mirror before its door: the door's lift off the ground measures the mirror on it (`liftDoor`), and the mirror's pose does not read the door.
+    if (p.mirror) this.posePart(p, false);
+    if (mate !== null && !mate.detached) this.posePart(mate, false);
+    if (!p.mirror) this.posePart(p, false);
     p.detached = true;
-    p.shape.count = 0;
-    // ponytail: a torn door flies as its rest shell (its loose shape is sim and is read off the shell drawn, `boxShape`); flying dented moves the sim.
+    // ponytail: a torn door flies as its rest shell; flying dented moves the sim.
     if (p === this.doorParts[0]) this.restoreRest(this.doorMeshL.geometry, this.doorLRest, this.drawnRest("doorL"));
     else if (p === this.doorParts[1]) this.restoreRest(this.doorMeshR.geometry, this.doorRRest, this.drawnRest("doorR"));
     // Its sill and strips fly on the rest shell too, not at the dent they last stood on.
@@ -1459,7 +1466,10 @@ export abstract class CarParts extends CarGlass {
     this.group.updateMatrixWorld();
     const wpos = new THREE.Vector3();
     const wquat = new THREE.Quaternion();
-    if (p.region) this.openPanel(p);
+    if (p.region) {
+      this.openPanel(p);
+      this.cutShell(p);
+    } else this.skinTorn(p);
     if (p.bare) setBare(p.bare, this.body.geometry, true);
     p.object.getWorldPosition(wpos);
     p.object.getWorldQuaternion(wquat);
@@ -1472,6 +1482,7 @@ export abstract class CarParts extends CarGlass {
     this.world.add(p.object);
     // Loose, the part is the world's, not the car's: the distance detail's cuts (`CarDetail`) took its meshes off the camera while it was on the car.
     looseOnCamera(p.object);
+    boxShape(p.shape, p.object);
     if (p.region) this.trackShell(p);
     // Where the part sits about the body's centre of mass (a wreck's masses' centroid, else the box's): the car's spin carries it at ω × r, whatever else it is thrown with.
     _com.copy(rigidCentre(this)).applyQuaternion(this.group.quaternion).add(this.group.position);
@@ -1517,9 +1528,19 @@ export abstract class CarParts extends CarGlass {
   protected shellPose(p: DetachPart, onRoad = true): void {
     this.openPanel(p);
     p.posed = p.hingeT;
-    p.shellFlutter = detSin(this.deform.crushElapsed * 22);
+    p.shellFlutter = detSin(this.deform.crushElapsed * SHELL_FLUTTER_RATE);
     this.bendShell(p, onRoad ? this.shellFloor(p) : null);
   }
+
+  /** The shell of torn panel `p` as the sim's last bake has the body under it: no tyre hold, no smoothed normals, no frame's age. */
+  private cutShell(p: DetachPart): void {
+    const skin = tornSkinFor(this.body.geometry);
+    this.deform.readBakedSkin(skin);
+    poseShell(p.region!, (p.object as THREE.Mesh).geometry, skin, p.hingeT, detSin(this.deform.crushElapsed * SHELL_FLUTTER_RATE));
+  }
+
+  /** The skin of a lid or light bar just torn off, as the sim's last bake has it (`DeformableCar`): its loose shape is measured off it. */
+  protected skinTorn(_p: DetachPart): void {}
 
   /** Bend the open shell to its last pose's hinge value and flutter, its drop held off `floor` (`poseShell`; null: free of the road). */
   private bendShell(p: DetachPart, floor: Float64Array | null): void {
@@ -1553,7 +1574,7 @@ export abstract class CarParts extends CarGlass {
     if (this.liveShells.length > LIVE_SHELLS) this.liveShells.shift()!.object.visible = false;
   }
 
-  /** Lays on the drawn skins any tyre-hold lift a car no camera sees still owes (`DeformableCar`); before anything that is sim reads them. */
+  /** Lays on the drawn skins any tyre-hold lift a car no camera sees still owes (`DeformableCar`), before a shell is drawn on them. */
   protected layOwedHold(): void {}
 
   /** First hinge or tear: the panel's shell joins the car (in the body's own frame: class lift, suspension pose) and its patch of body turns to primer. */

@@ -23,8 +23,10 @@ import { FINE_HZ } from "../kernel/constants.ts";
  * step for step against what the live sim did. Not a test file itself.
  */
 
-/** Numbers per car in a trace: x, y, z, vx, vy, vz, crush, wreck flag, how many times the car was put on a spot (`DeformableCar.placements`) and had its engine killed from outside the crash sim (`kills`), and whether the epicenter freeze held it. */
-const STATE = 11;
+/** Numbers per car in a trace: x, y, z, vx, vy, vz, crush, wreck flag, how many times the car was put on a spot (`DeformableCar.placements`) and had its engine killed from outside the crash sim (`kills`), whether the epicenter freeze held it, and where its loose bodies lie and how large they are (`looseSum`). */
+const STATE = 12;
+/** A replay skins its cars after every this many steps: no live frame has 7 (a 1/60 s one has 4 at speed), so its skins fall on other steps than the recording's, which no clip carries. */
+const REPLAY_SKIN_STEPS = 7;
 
 /** A crash recorded: the clip, the world's cars, and every car's state at the start of every recorder step. */
 export interface Recording {
@@ -36,14 +38,29 @@ export interface Recording {
   trace: Float64Array[];
   /** The trace step the clip's step 0 is. */
   s0: number;
-  /** Recorder steps that ended a rendered frame: the engine skins its cars (`updateSkin`) right after them. */
-  frameEnd: boolean[];
 }
 
 /** Total crush (m): how far every mass of the car sits from its rest place, summed. */
 function crush(car: DeformableCar): number {
   let sum = 0;
   for (const m of car.deform.masses) sum += m.local.distanceTo(m.rest);
+  return sum;
+}
+
+/** The car's torn parts and popped wheels in one number: where each lies and how it is turned, and its shape's middle, half size and support points, each term with a weight of its own so no two errors cancel by sign. */
+function looseSum(car: DeformableCar): number {
+  let sum = 0;
+  let weight = 0;
+  const add = (values: Iterable<number>): void => {
+    for (const value of values) sum += ++weight * value;
+  };
+  for (const { object, shape } of [...car["parts"].filter((p) => p.detached), ...car["looseWheels"].filter((w) => w.loose)]) {
+    add(object.position.toArray());
+    add(object.quaternion.toArray());
+    add(shape.centre.toArray());
+    add(shape.half.toArray());
+    add(shape.points.subarray(0, 3 * shape.count));
+  }
   return sum;
 }
 
@@ -63,6 +80,7 @@ function capture(cars: readonly DeformableCar[], out: Float64Array): void {
     out[o + 8] = c.placements;
     out[o + 9] = c.kills;
     out[o + 10] = c.deform.frozen ? 1 : 0;
+    out[o + 11] = looseSum(c);
   }
 }
 
@@ -140,7 +158,6 @@ export function recordFlat(spawns: readonly Spawn[], seconds: number, derby: boo
   world.partMet = (own, top) => rec.partMet(own, top);
   const trace: Float64Array[] = [];
   const times = new Map<number, number>();
-  const frameEnd: boolean[] = [];
   const input: DriveInput = { throttle: 0, steer: 0, brake: 0, ebrake: false, boost: false };
   let acc = 0;
   let framesFiled = 0;
@@ -166,14 +183,13 @@ export function recordFlat(spawns: readonly Spawn[], seconds: number, derby: boo
       settleStep(cars, h, false);
       acc -= h;
     }
-    frameEnd[rec["step"] - 1] = true;
     for (const car of cars) car.updateSkin();
     if (untilClipped && rec.ledger.kept.length > 0 && rec.ledger.open.length === 0 && framesFiled++ > 0) break;
   }
   rec.end();
   const clip = latest ? rec.ledger.kept.reduce<HighlightClip | undefined>((a, b) => (a === undefined || b.t0 > a.t0 ? b : a), undefined) : rec.ledger.kept[0];
   if (!clip) throw new Error("the crash did not rank as a highlight");
-  return { clip, cars, scene: { dress, collide: () => {}, blend: new PoseBlend() }, trace, s0: clipStart(clip, times), frameEnd };
+  return { clip, cars, scene: { dress, collide: () => {}, blend: new PoseBlend() }, trace, s0: clipStart(clip, times) };
 }
 
 /** The race of `race-eject-reel.test.ts` (oval, `ai` AI drivers besides the player's car, which the AI drives too; seed 1) a second in; `place` puts the crash's cars on the road. `untilClipped` as `recordFlat`'s. */
@@ -187,7 +203,6 @@ export function recordRace(w: World, place: () => void, seconds: number, ai: num
   w.seat.mode = "follow";
   const trace: Float64Array[] = [];
   const times = new Map<number, number>();
-  const frameEnd: boolean[] = [];
   const rec = r.recorder;
   const startStep = rec.startStep.bind(rec);
   rec.startStep = (cars) => {
@@ -205,7 +220,6 @@ export function recordRace(w: World, place: () => void, seconds: number, ai: num
     let framesFiled = 0;
     for (let n = 0; n < Math.round(seconds / FRAME); n++) {
       frame(w, state);
-      frameEnd[rec["step"] - 1] = true;
       if (untilClipped && rec.ledger.kept.length > keptBefore && rec.ledger.open.length === 0 && framesFiled++ > 0) break;
     }
     rec.end();
@@ -215,7 +229,7 @@ export function recordRace(w: World, place: () => void, seconds: number, ai: num
   const clip = rec.ledger.kept[0];
   if (!clip) throw new Error("the crash did not rank as a highlight");
   const scene: ReplayScene = { dress: w.dress, collide: (car, slot, h) => r.courseHit(car, slot, h), restore: (slot, mem, at) => r.remember(slot, mem, at), knocks: (bits) => r.knockTo(bits), blend: new PoseBlend() };
-  return { clip, cars: w.cars, scene, trace, s0: clipStart(clip, times), frameEnd };
+  return { clip, cars: w.cars, scene, trace, s0: clipStart(clip, times) };
 }
 
 /** An error's spread over the steps and cars of a clip: its 95th percentile and its worst. */
@@ -232,6 +246,8 @@ export interface Agreement {
   pose: Spread;
   vel: Spread;
   crush: Spread;
+  /** How far the torn parts' and popped wheels' places, turns and shapes stray (`looseSum`: a weighted sum, only its zero means anything). */
+  loose: Spread;
   /** Car-steps with a wreck state the replay's lacks, or the other way about. */
   wreckMismatch: number;
 }
@@ -242,8 +258,8 @@ function spread(errors: number[]): Spread {
 }
 
 /**
- * `rec`'s clip re-simulated as the reel plays it at 1x (the engine skins its cars once per frame, after the same steps
- * the live sim's frames ended on: `updateSkin`), each step's end state against the live sim's state at the next step's
+ * `rec`'s clip re-simulated as a reel plays it, its cars skinned at other steps than the live sim's frames ended on
+ * (`REPLAY_SKIN_STEPS`), each step's end state against the live sim's state at the next step's
  * start. A car put on a spot at that boundary (a respawn, a police wake: the clip's later keyframes, or past the clip's
  * end) is skipped there: the live state read is already the placed one, and its next step is compared. `resetProps` clears the scene's props first.
  */
@@ -258,10 +274,11 @@ export function agreement(rec: Recording, resetProps: () => void = () => {}): Ag
   const pose: number[] = [];
   const vel: number[] = [];
   const crushes: number[] = [];
+  const looses: number[] = [];
   const replay = new Float64Array(rec.cars.length * STATE);
   while (!sim.done) {
     sim.advanceTo(sim.time + 1e-6);
-    if (rec.frameEnd[rec.s0 + sim.step - 1]) for (const car of cars) car.updateSkin();
+    if (sim.step % REPLAY_SKIN_STEPS === 0) for (const car of cars) car.updateSkin();
     const live = rec.trace[rec.s0 + sim.step];
     if (!live) break;
     capture(rec.cars, replay);
@@ -273,10 +290,11 @@ export function agreement(rec: Recording, resetProps: () => void = () => {}): Ag
       pose.push(Math.hypot(replay[o]! - live[o]!, replay[o + 1]! - live[o + 1]!, replay[o + 2]! - live[o + 2]!));
       vel.push(Math.hypot(replay[o + 3]! - live[o + 3]!, replay[o + 4]! - live[o + 4]!, replay[o + 5]! - live[o + 5]!));
       crushes.push(Math.abs(replay[o + 6]! - live[o + 6]!));
+      looses.push(Math.abs(replay[o + 11]! - live[o + 11]!));
       if (replay[o + 7] !== live[o + 7]) wreckMismatch++;
     }
   }
-  return { steps, wreckMismatch, pose: spread(pose), vel: spread(vel), crush: spread(crushes) };
+  return { steps, wreckMismatch, pose: spread(pose), vel: spread(vel), crush: spread(crushes), loose: spread(looses) };
 }
 
 /** A seeded race to record as the engine runs it (`recordField`). */
@@ -304,7 +322,6 @@ export function recordField(w: World, f: Field): Recording[] {
   w.seat.mode = "follow";
   const trace: Float64Array[] = [];
   const times = new Map<number, number>();
-  const frameEnd: boolean[] = [];
   const rec = r.recorder;
   const startStep = rec.startStep.bind(rec);
   rec.startStep = (cars) => {
@@ -321,7 +338,6 @@ export function recordField(w: World, f: Field): Recording[] {
     for (let n = 0; n < f.maxFrames && !f.done() && r.phase !== "finished"; n++) {
       f.before?.(n);
       frame(w, state);
-      frameEnd[rec["step"] - 1] = true;
     }
     rec.end();
   } finally {
@@ -334,6 +350,6 @@ export function recordField(w: World, f: Field): Recording[] {
     writeClip(wr, kept);
     expect(wr.off, "clipBytes is the exact size").toBe(clipBytes(kept));
     const clip = readClip(new Reader().reset(wr.done()), L);
-    return { clip, cars: w.cars, scene, trace, s0: clipStart(clip, times), frameEnd };
+    return { clip, cars: w.cars, scene, trace, s0: clipStart(clip, times) };
   });
 }

@@ -2,7 +2,7 @@ import { hypot2 } from "../kernel/physics-core.js";
 import { beforeAll, describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { type CrashWorld, FREEWHEEL, launch, makeWorld, runWall, tickWorld } from "../contact/crash-scenarios.test-util.ts";
-import { FRAME_HZ } from "../kernel/constants.ts";
+import { FINE_HZ, FRAME_HZ } from "../kernel/constants.ts";
 import type { DeformableCar } from "./car.ts";
 import type { DriveInput } from "./car-drive.ts";
 import { LID } from "./constants.ts";
@@ -16,7 +16,7 @@ import { tyreClearance } from "./tyre-clearance.test-util.ts";
 import { CLASSES, carClass } from "./vehicle-classes.ts";
 import { must } from "../kernel/must.test-util.ts";
 import { tyresTop, worstHoldOverRest } from "./skin-stretch.test-util.ts";
-import { hiddenTwins, NOSE_HIT } from "./hidden-twins.test-util.ts";
+import { FLANK_HIT, hiddenTwins, NOSE_HIT, TAIL_HIT } from "./hidden-twins.test-util.ts";
 import { ROW_KEEP } from "./tyre-carried.ts";
 import { makeShell } from "./car-panels.ts";
 import { allocatedBytes } from "../kernel/alloc-sample.test-util.ts";
@@ -953,12 +953,70 @@ describe("given a sedan wreck driven in a slalom whose tyre holds are deferred w
     assertSameNumbers(a.position.toArray(), b.position.toArray(), "where the bonnet starts");
   });
 
+  /** What a torn part flies with: its drawn points, where it starts and the shape the sim measured. */
+  const flight = (car: DeformableCar, name: string): { drawn: Float32Array; sim: number[] } => {
+    const { shape, object } = car["parts"].find((p) => p.name === name)!;
+    return { drawn: positionsOf((object as THREE.Mesh).geometry), sim: [...object.position.toArray(), ...object.quaternion.toArray(), shape.count, shape.plate, ...shape.centre.toArray(), ...shape.half.toArray(), ...shape.points] };
+  };
+  const skinDeferredTears = [
+    { it: "when a quarter panel is torn off a car no camera sees whose skin is owed, then its shell, start and loose shape are the drawn twin's bit for bit", part: "quarterL", strike: FLANK_HIT, style: "sedan", behindM: 0 },
+    { it: "when an arch flare is torn off a car no camera sees whose skin is owed, then its shell, start and loose shape are the drawn twin's bit for bit", part: "archFL", strike: NOSE_HIT, style: "sedan", behindM: 0 },
+    { it: "when the bonnet is torn off a car no camera sees whose skin is owed, then its skin, start and loose shape are the drawn twin's bit for bit", part: LID.hood, strike: NOSE_HIT, style: "sedan", behindM: 0 },
+    { it: "when a hatchback's gate is torn off a car no camera sees whose skin is owed, its glass 3 cm or more behind the drawn twin's, then its skin, start and loose shape, the glass in it, are the drawn twin's bit for bit", part: LID.trunk, strike: TAIL_HIT, style: "hatchback", behindM: 0.03 },
+  ] as const;
+  for (const testCase of skinDeferredTears) {
+    it(testCase.it, () => {
+      const drawnOf = (car: DeformableCar): Float32Array => {
+        const part = car["parts"].find((p) => p.name === testCase.part)!;
+        if (part.name === LID.trunk) return positionsOf(car.glassPanes.find((g) => g.name === "rear")!.mesh.geometry);
+        return positionsOf(part.region ? makeShell(part.region, car.body.geometry) : (part.object as THREE.Mesh).geometry);
+      };
+      const on = (car: DeformableCar): boolean => !car["parts"].find((p) => p.name === testCase.part)!.detached;
+      const twins = hiddenTwins((lazy, every) => lazy.deform.skinOwed && on(lazy) && on(every) && farthestApart(drawnOf(lazy), drawnOf(every)) > testCase.behindM, testCase.strike, true, testCase.style);
+      must(twins, "no frame came with the hidden car's skin owed and the part's skin behind the twin's");
+      const [every, lazy] = [twins.every.car, twins.lazy.car];
+      for (const car of [every, lazy]) car["detachPart"](car["parts"].find((p) => p.name === testCase.part)!, 0);
+      const [a, b] = [flight(lazy, testCase.part), flight(every, testCase.part)];
+      expect(b.sim[7], "points the sim measured").toBeGreaterThan(0);
+      assertSameNumbers(a.drawn, b.drawn, "the torn part's points");
+      assertSameNumbers(a.sim, b.sim, "its start and loose shape");
+    });
+  }
+
   it("when a car no camera sees is reset while its hold is owed and a quarter panel is then torn off, then the shell is the held twin's bit for bit", () => {
     const { every, lazy, side } = owedOverShutPanel();
     for (const car of [every, lazy]) car.resetVisual();
     expect(lazy.holdOwed, "the reset drops the owed hold").toBe(false);
     for (const car of [every, lazy]) car.ripPanel(side, new THREE.Vector3(side * 3, 1, 0));
     assertSameNumbers(shellOf(lazy, side), shellOf(every, side), "the torn shell");
+  });
+});
+
+/** The wall crash of the draw-rate row: its speed, how far before the wall it starts (m), and the steps it runs (1 s: the parts tear in the first quarter). */
+const TEARING_KPH = 80;
+const WALL_RUN_IN_M = 6.2;
+const TEARING_STEPS = FINE_HZ;
+
+/** Every torn part of a sedan driven into a wall, its skin drawn once every `drawEvery` steps: the names, and how each lies and the shape it flies as. */
+function tornAtDrawRate(drawEvery: number): { names: string; flights: number[] } {
+  const car = buildCar("sedan", "sedan");
+  launch(car, WALL_RUN_IN_M, 0, -Math.PI / 2, -TEARING_KPH / 3.6, 0);
+  const w = makeWorld([car], true, false, FREEWHEEL);
+  const draw = car.updateSkin.bind(car);
+  for (let step = 0; step < TEARING_STEPS; step++) {
+    car.updateSkin = step % drawEvery === 0 ? draw : () => undefined;
+    tickWorld(w, 1 / FINE_HZ);
+  }
+  const torn = car["parts"].filter((p) => p.detached);
+  return { names: torn.map((p) => p.name).join(), flights: torn.flatMap(({ object, shape }) => [...object.position.toArray(), ...object.quaternion.toArray(), ...shape.centre.toArray(), ...shape.points]) };
+}
+
+describe(`given a sedan driven into a wall at ${TEARING_KPH} km/h, tearing an arch flare off`, () => {
+  it("when the crash is drawn at every step and at every fourth step, then the same parts tear, and each flies as the same shape to the same place", () => {
+    const [each, fourth] = [tornAtDrawRate(1), tornAtDrawRate(4)];
+    expect(each.names, "a panel cut from the body's skin tore").toContain("arch");
+    expect(fourth.names, "the parts torn").toBe(each.names);
+    assertSameNumbers(fourth.flights, each.flights, "the torn parts' poses and shapes");
   });
 });
 

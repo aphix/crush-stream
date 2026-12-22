@@ -533,6 +533,7 @@ export abstract class DeformState extends DeformHit {
       arr[r + 2] = cageAxis(co, 16, u, v, w);
     }
     attr.needsUpdate = true;
+    geometry.boundingBox = null;
     if (normals) computeNormalsFast(geometry);
   }
 
@@ -585,6 +586,7 @@ export abstract class DeformState extends DeformHit {
       arr[r + 2] = pz - origin.z;
     }
     attr.needsUpdate = true;
+    geometry.boundingBox = null;
     computeNormalsFast(geometry);
   }
 
@@ -690,6 +692,18 @@ export abstract class DeformState extends DeformHit {
     this.skinOwed = false;
     this.skin(geometry);
     return true;
+  }
+
+  /** The skin as the sim last baked it (never baked: the rest skin), with the normals of its own triangles, into `out`: what the sim reads of the body's shape. The drawn mesh, and what it is owed, stay. */
+  readBakedSkin(out: THREE.BufferGeometry): void {
+    if (!this.skinBaked) {
+      ((out.getAttribute("position") as THREE.BufferAttribute).array as Float32Array).set(this.restPos);
+      computeNormalsFast(out);
+      return;
+    }
+    const drawnThisFrame = this.skinnedThisFrame;
+    this.skin(out);
+    this.skinnedThisFrame = drawnThisFrame;
   }
 
   /** The rest skin back in the mesh, with `normals` (the drawn rest normals, `bakeRestNormals`) as its normals, else the sim's own. */
