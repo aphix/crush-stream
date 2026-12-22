@@ -777,7 +777,7 @@ export class DeformableCar extends CarParts {
     if (!this.panelsFollow) return;
     const skin = this.body.geometry.getAttribute("position") as THREE.BufferAttribute;
     const laidOn = skin.version;
-    this.sink.lay(this.deform.skinDeferred && this.deform.skinOwed);
+    this.sink.lay(this.deform.skinOwed);
     // The sinking alone moved the version on: the covers lie on the skin itself, which is the same.
     for (let i = 0; i < 2; i++) if (this.coverSkins[i] === laidOn) this.coverSkins[i] = skin.version;
   }
