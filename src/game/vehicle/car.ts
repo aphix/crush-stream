@@ -1044,7 +1044,11 @@ export class DeformableCar extends CarParts {
       if (loose !== lw.loose) {
         // Back under the class hub group (assignClass), as resetVisual puts it.
         if (loose) this.world.add(w);
-        else this.hubParent().add(w);
+        else {
+          this.hubParent().add(w);
+          // It lay in the world at any turn: left flat, its upright axle has no tyre top for the hold to read.
+          w.rotation.set(0, 0, 0);
+        }
         lw.loose = loose;
         lw.velocity.set(0, 0, 0);
         lw.angular.set(0, 0, 0);

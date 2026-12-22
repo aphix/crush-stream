@@ -445,6 +445,10 @@ describe("given a client car that applies the host car's state from the wire", (
     apply(client, wire(host));
     client.readPartNetState(f.parts);
     expect(f.parts.wheelLoose, "the next wreck has all four wheels on").toBe(0);
+    const wheel = client.wheels[0]!;
+    expect(wheel.rotation.y, "the wheel put back stands square on its axle, not as it lay (y, rad)").toBe(0);
+    expect(wheel.rotation.z, "the wheel put back stands square on its axle, not as it lay (z, rad)").toBe(0);
+    expect(client.body.geometry.getAttribute("position").array.every(Number.isFinite), "the body held off it is drawn at finite places").toBe(true);
   });
 });
 
