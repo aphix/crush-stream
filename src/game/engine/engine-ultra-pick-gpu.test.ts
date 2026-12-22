@@ -40,12 +40,12 @@ describe("given a page drawing with WebGPU, and Ultra's images stood in for by t
   const sky = new THREE.Texture();
   const compiled: Compiled[] = [];
   const asphalt = new THREE.MeshStandardMaterial({ map: tagSurface(new THREE.CanvasTexture(element()), "asphalt", 4) });
+  const worn = (): Compiled => ({ sky: engine["scene"].environment === sky, photographs: asphalt.userData[ULTRA_REPEAT] !== undefined });
+  const pipeline = { render() {}, setFraction() {}, setPost() {}, reset() {}, dispose() {}, compile: async () => void compiled.push(worn()) };
+  const frame = new GpuFrame(() => pipeline);
   let engine: CrashEngine;
 
   beforeAll(async () => {
-    const worn = (): Compiled => ({ sky: engine["scene"].environment === sky, photographs: asphalt.userData[ULTRA_REPEAT] !== undefined });
-    const pipeline = { render() {}, setFraction() {}, setPost() {}, reset() {}, dispose() {}, compile: async () => void compiled.push(worn()) };
-    const frame = new GpuFrame(() => pipeline);
     engine = new CrashEngine(element(), new HudStore(), element(), { renderer: silentRenderer(), frame, adapterName: "stub", timed: false, onLost() {}, prefilter: (equirect) => equirect });
     await engine.ready;
     engine["scene"].add(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), asphalt));
@@ -69,5 +69,24 @@ describe("given a page drawing with WebGPU, and Ultra's images stood in for by t
     expect(engine["cine"].tier, "tier").toBe("high");
     expect(engine["scene"].environment, "environment").not.toBe(sky);
     expect(asphalt.map, "the surface's own map").not.toBeInstanceOf(THREE.CompressedTexture);
+  });
+
+  it("when the cars move between two upscaled frames, each drawn in a main and a shadow pass, then their lamps and their trim know where the first frame drew them", () => {
+    const moved = 2;
+    const scene = engine["scene"];
+    vi.spyOn(pipeline, "render").mockImplementation(() => {
+      scene.updateMatrixWorld();
+      for (let pass = 0; pass < 2; pass++) Reflect.apply(scene.onBeforeRender, scene, []);
+    });
+    frame.setRender(true, 0.5);
+    frame.draw(scene, engine["camera"]);
+    for (const car of engine["live"]()) car.group.position.x += moved;
+    frame.draw(scene, engine["camera"]);
+    /** The first seat's x: element 12 of its matrix, which starts the texture. */
+    const placeOf = (seats: THREE.DataTexture): number => seats.image.data![12]!;
+    for (const [name, draw] of [["lamps", engine["lampBatch"].draw], ["trim", engine["partBatch"].styled]] as const) {
+      expect(draw.count, `control: ${name} drawn`).toBeGreaterThan(0);
+      expect(placeOf(draw.texture) - placeOf(draw["lastTexture"]()), `${name}: moved since the frame before (m)`).toBeCloseTo(moved, 3);
+    }
   });
 });
