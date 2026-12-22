@@ -36,8 +36,6 @@ const SKIN_DRIFT = 0.002;
 const _panelCo = new Float64Array(24);
 const _edge = new THREE.Vector3();
 const _carOrigin = new THREE.Vector3();
-/** Where the body's skin stands at a rear pane's three header points (`roofPast`). */
-const _headerSkin = new Float32Array(9);
 
 /**
  * The trilinear cage map as a polynomial in (u, v, w): 8 coefficients per axis at `out[o + axis * 8]`
@@ -559,14 +557,7 @@ export abstract class DeformState extends DeformHit {
       return;
     }
     const attr = geometry.getAttribute("position") as THREE.BufferAttribute;
-    this.carryPoints(rest, skin, origin, attr.array as Float32Array);
-    attr.needsUpdate = true;
-    geometry.boundingBox = null;
-    computeNormalsFast(geometry);
-  }
-
-  /** `skinPoints`' points alone (shape mode), into `arr` in the mesh's frame. */
-  private carryPoints(rest: Float32Array, skin: PointSkin, origin: THREE.Vector3, arr: Float32Array): void {
+    const arr = attr.array as Float32Array;
     const X = this.clusterXf;
     const pos = this.massPos;
     const { sN, sXf, sW, rJ, rW, rC } = skin;
@@ -603,6 +594,9 @@ export abstract class DeformState extends DeformHit {
       arr[r + 1] = py - origin.y;
       arr[r + 2] = pz - origin.z;
     }
+    attr.needsUpdate = true;
+    geometry.boundingBox = null;
+    computeNormalsFast(geometry);
   }
 
   /**
@@ -698,25 +692,20 @@ export abstract class DeformState extends DeformHit {
   }
 
   /**
-   * How far (m) a load has brought the roof's skin down past a pane's top edge `header` (rest points, x, y, z each), sunk or cut flat by a belly's imprint; 0 under a
-   * roof no load crushed. A side pane (`cage` null) stands at rest under the crown's sink. A rear one rides the lattice of `cage`, against the skin bound at the same points
-   * (`skin`, `bindPoints`): the roof's rear edge goes down with the pane on some bodies, so the crown's sink would read a gap that is not there.
+   * How far (m) a load has brought the roof's skin down past a pane's top edge `header` (rest points, x, y, z each); 0 under a roof no load crushed. A side pane (`cage` null)
+   * stands at rest under a roof that sinks or is cut flat by a belly's imprint. A rear one rides the lattice of `cage` down with the roof's rear edge (within 3 cm of it at the
+   * deepest crush, where its frame's distortion has not burst it): only the imprint, which moves no lattice corner, passes it.
    */
-  roofPast(header: Float32Array, cage: BodyPartName | null, skin: PointSkin | null): number {
+  roofPast(header: Float64Array, cage: BodyPartName | null): number {
     const crushed = this.crushBaked[FACE_TOP]!;
     if (crushed === 0) return 0;
     const cut = this.netImpact;
-    const bound = skin !== null && this.mode === "shape";
-    if (bound) this.carryPoints(header, skin, _carOrigin, _headerSkin);
     let past = 0;
     for (let i = 0; i < header.length; i += 3) {
       _edge.set(header[i]!, header[i + 1]!, header[i + 2]!);
       let sunk = 0;
       if (cage === null) sunk = crushed * SKIN_STRAIN * faceFollow(this.rig.faceBands, FACE_TOP, _edge.x, _edge.y, _edge.z);
-      else {
-        this.panelPoint(cage, _edge, _carOrigin, _edge);
-        if (bound) sunk = _edge.y - _headerSkin[i + 1]!;
-      }
+      else this.panelPoint(cage, _edge, _carOrigin, _edge);
       past = Math.max(past, sunk, _edge.y - (cut[9]! + cut[10]! * _edge.x + cut[11]! * _edge.z));
     }
     return past;
