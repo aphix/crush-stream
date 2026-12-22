@@ -1,7 +1,7 @@
 import { detCos, detSin, hypot2, hypot3 } from "../kernel/physics-core.js";
 import * as THREE from "three";
 import type { Collider, ColliderDesc, RigidBody, World } from "@dimforge/rapier3d-simd";
-import type { Rapier } from "../kernel/rapier.ts";
+import { readLinvel, type Rapier } from "../kernel/rapier.ts";
 import { PREFABS } from "../world/catalog.ts";
 import { PREFAB } from "../world/constants.ts";
 import { activeGround } from "../world/ground.ts";
@@ -108,6 +108,7 @@ const _v = { x: 0, y: 0, z: 0 };
 const _rot = { x: 0, y: 0, z: 0, w: 1 };
 const Y = new THREE.Vector3(0, 1, 0);
 const _held = new THREE.Vector3();
+const _lin = new Float64Array(3);
 /** The knockable props whose own shape is an upright cylinder about their middle: a tyre stack, and a wheel lying on its face. */
 const ROUND: ReadonlySet<string> = new Set([PREFAB.tyreStack, PREFAB.monsterWheel, PREFAB.carWheel]);
 
@@ -737,8 +738,8 @@ export class PropBodies {
     if (this.state[i] !== OUT) return false;
     const o = i * 7;
     p.set(this.cur[o]!, this.cur[o + 1]!, this.cur[o + 2]!);
-    const u = this.bodies[i]!.linvel();
-    v.set(u.x, u.y, u.z);
+    readLinvel(this.bodies[i]!, _lin, 0);
+    v.fromArray(_lin);
     return true;
   }
 

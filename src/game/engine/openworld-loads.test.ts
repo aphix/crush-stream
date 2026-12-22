@@ -6,9 +6,15 @@ import { FRAME_HZ } from "../kernel/constants.ts";
 import { ACT, Act } from "../net/act-codec.ts";
 import { Reader, Writer } from "../net/codec.ts";
 import { MOVED, MovedProps, readMovedProps } from "../net/moved-props.ts";
+import type { RagdollSystem } from "../present/engine-ragdoll.ts";
+import { loadedRagdolls } from "../present/ragdoll-throws.test-util.ts";
 import type { PrefabId } from "../world/catalog.ts";
 import { PREFAB } from "../world/constants.ts";
-import type { Placed } from "../world/placements.ts";
+import { setGround } from "../world/ground.ts";
+import { type Placed, placeProps } from "../world/placements.ts";
+import { parseTrack } from "../world/track-schema.ts";
+import { square } from "../world/track.test-util.ts";
+import { Track } from "../world/track.ts";
 import { LET_GO, OpenWorldLoads } from "./openworld-loads.ts";
 
 const FRAME = 1 / FRAME_HZ;
@@ -30,9 +36,11 @@ type Body = { at: THREE.Vector3; still: boolean };
 type Flight = { index: number; slot: number; v: number[] };
 /** What a row may change of a room before a guest reaches. */
 type Staged = { people: People; wall: { up: boolean }; guestHolds(): void };
+/** Real props in the dummies' own world, in place of the stand-ins. */
+type Physics = { ragdolls: RagdollSystem; props: readonly Placed[] };
 
 /** One machine of a room: its table, its copies of the props, and what its loads asked of them. */
-function machine(own: number, people: People, wall: { up: boolean }) {
+function machine(own: number, people: People, wall: { up: boolean }, physics: Physics | null = null) {
   const moved = new MovedProps();
   const knocked = new Set<number>();
   const bodies = new Map<number, Body>();
@@ -42,7 +50,7 @@ function machine(own: number, people: People, wall: { up: boolean }) {
   const carry = { index: -1 };
   const told = { times: 0 };
   const loads = new OpenWorldLoads({
-    ragdolls: {
+    ragdolls: physics?.ragdolls ?? {
       holdProp: (index, at, _turn, share) => {
         const body = bodies.get(index);
         if (body === undefined) bodies.set(index, { at: at.clone(), still: false });
@@ -66,7 +74,7 @@ function machine(own: number, people: People, wall: { up: boolean }) {
       },
     },
     race: {
-      props: PROPS,
+      props: physics?.props ?? PROPS,
       moved,
       propKnocked: (index) => knocked.has(index),
       takeProp: (index) => void knocked.add(index),
@@ -247,10 +255,11 @@ describe("given a guest with a litter bin in his hands", () => {
     r.host.bodies.set(BIN, { at: new THREE.Vector3(0, 0.3, 3), still: true });
     r.run(0.5);
     expect(r.host.moved.find(BIN), "its row in the host's table").toBe(0);
-    r.guest.bodies.clear();
+    // On the other guest's machine it was in somebody else's hands when the props were reset.
+    r.other.bodies.clear();
     r.talk();
     r.run(FRAME);
-    expect(r.guest.bodies.get(BIN)?.at.z, "where it lies on his machine (m)").toBeCloseTo(3, 2);
+    expect(r.other.bodies.get(BIN)?.at.z, "where it lies on the other guest's machine (m)").toBeCloseTo(3, 2);
   });
 
   it("when he lets go and reaches again and again within one frame, then he is given it once more, and again only a quarter second later", () => {
@@ -326,7 +335,7 @@ describe("given a bin that came to rest away from its spot", () => {
 });
 
 describe("given a guest who carries a bin about", () => {
-  it("when 600 frames are drawn on the other machines, then they allocate under 8 KB", () => {
+  it("when 600 frames are drawn on the other machines, then the loads' own work, the physics aside, allocates under 8 KB", () => {
     const r = room();
     r.guestHolds();
     const frames = (): void => {
@@ -338,6 +347,46 @@ describe("given a guest who carries a bin about", () => {
     for (let warm = 0; warm < 200; warm++) frames();
     expect(untilQuiet(() => allocatedBytes(frames), 8192), "bytes").toBeLessThanOrEqual(8192);
     expect(r.host.moved.heldBy(GUEST), "control: he holds it throughout").toBe(0);
+  });
+});
+
+describe("given two bins that lie at rest in the dummies' real world", () => {
+  /** The host's machine once both are in his table. */
+  async function atRest() {
+    const spots = [60, 70].map((z) => ({ prefab: PREFAB.litterBin, x: 60, z, yaw: 0, scale: 1 }));
+    const track = new Track(parseTrack(square({ props: spots })));
+    const props = placeProps(track);
+    const ragdolls = await loadedRagdolls();
+    setGround(track.ground());
+    ragdolls.setCourse(track, props, null);
+    const step = (): void => ragdolls.update(FRAME, [], true, false, null);
+    step();
+    const host = machine(HOST, [{ x: 0, z: 0, up: true }], { up: false }, { ragdolls, props });
+    for (const [index, { prefab }] of props.entries()) {
+      if (prefab !== PREFAB.litterBin) continue;
+      host.knocked.add(index);
+      ragdolls.knockProp(index, -1, 0, 1, 2);
+    }
+    for (let f = 0; f < 10 * FRAME_HZ && host.moved.count < 2; f++) {
+      step();
+      host.loads.frame(FRAME);
+    }
+    return { host, ragdolls };
+  }
+
+  it("when 600 frames are drawn, then they allocate under 8 KB", async () => {
+    const { host, ragdolls } = await atRest();
+    try {
+      expect(host.moved.count, "control: bins at rest in the table").toBe(2);
+      const frames = (): void => {
+        for (let f = 0; f < 600; f++) host.loads.frame(FRAME);
+      };
+      for (let warm = 0; warm < 50; warm++) frames();
+      expect(untilQuiet(() => allocatedBytes(frames), 8192), "bytes").toBeLessThanOrEqual(8192);
+    } finally {
+      ragdolls.dispose();
+      setGround(null);
+    }
   });
 });
 
