@@ -726,11 +726,10 @@ export abstract class RaceField {
     return this.knocked[i] === 1;
   }
 
-  /** Knockable prop `i` leaves its spot in a player's hands, marked as a car's hit marks one; one already off it stays so. */
+  /** Knockable prop `i` leaves its spot in a player's hands, marked as a car's hit marks one; one already off it stays so. Who has it goes in `moved`, and `tellMoved` tells both. */
   takeProp(i: number): void {
     if (this.knocked[i] === 1) return;
     this.knocked[i] = 1;
-    this.propsSerial++;
     this.recorder.knock(i, -1);
   }
 
