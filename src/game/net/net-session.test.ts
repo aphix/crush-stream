@@ -644,10 +644,12 @@ describe("given a client whose scene is cleared when the host's clear count chan
     const s = session();
     s.step(10);
     expect(s.cg.clears, "joining a running scene clears nothing").toBe(0);
-    tear(s.cg.cars()[1]!);
+    const host = s.hg.cars()[1]!;
+    tear(host);
     s.step(10);
     expect(s.cg.clears, "a steady count leaves the client's scene alone").toBe(0);
     expect(torn(s.cg.cars()[1]!), "the torn part is still there before the host clears").toBe(1);
+    host.resetVisual();
     s.hg.gen = 1;
     s.step(10);
     expect(s.cg.clears, "one clear for one change").toBe(1);
@@ -714,8 +716,8 @@ describe("given a host car dented under the crash's depth (8 mm on its nose: no 
     s.step(20);
     expect(host.deform.loadCrushed(), "the host's dent is repaired").toBe(false);
     expect(guest.deform.loadCrushed(), "the guest's dent is cleared with it").toBe(false);
-    const back = apart(skin(guest), rest);
-    expect(back, `the guest's skin is the car's rest skin again (${back.toFixed(4)} m off)`).toBeLessThan(0.002);
+    const back = apart(guest.body.geometry.getAttribute("position").array, rest);
+    expect(back, `the guest's drawn skin is the car's rest skin again (${back.toFixed(4)} m off)`).toBeLessThan(0.002);
   });
 });
 
