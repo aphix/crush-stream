@@ -250,10 +250,11 @@ export class MoverFleet {
 
   /**
    * Leases a car for `resident` (-1: none) to drive from space `fromSpot` to `toSpot`: the resident's own parked car when it stands in `fromSpot`, else a free car or an ambient one parked
-   * out of the way, placed there. Null when no car is free or there is no way between the spaces.
+   * out of the way, placed there. One that wears `stood`, the body of the car it takes over from in `fromSpot`, is preferred, so a car in view does not change as it leaves; with none there (null) the resident's body.
+   * Null when no car is free or there is no way between the spaces.
    */
-  spawn(resident: number, fromSpot: number, toSpot: number, kind: LeaseKind, dueSeconds: number): DrivenCar | null {
-    const body = resident === NO_RESIDENT ? null : residentBody(resident);
+  spawn(resident: number, fromSpot: number, toSpot: number, kind: LeaseKind, dueSeconds: number, stood: CarStyleId | null): DrivenCar | null {
+    const body = stood ?? (resident === NO_RESIDENT ? null : residentBody(resident));
     const slot = this.slotFor(resident, fromSpot, kind, body);
     if (slot < 0) return null;
     const { ports, spots } = this.context;

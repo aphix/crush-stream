@@ -246,7 +246,7 @@ const HOT = {
   "src/game/ai/openworld-traffic/traffic-ports.ts": ["inSpace", "spotBlocked", "spotUnseen"],
   "src/game/ai/openworld-traffic/red-light-watch.ts": ["observe", "nearestJunction"],
   "src/game/ai/openworld-traffic/ambulance.ts": ["step"],
-  "src/game/ai/openworld-traffic/kerb-cars.ts": ["step", "tend", "findEyes", "nearestWanted", "consider", "distanceToEyes", "evictFarthest", "farthestUnseen", "wears", "bring", "farthestSpare"],
+  "src/game/ai/openworld-traffic/kerb-cars.ts": ["step", "tend", "findEyes", "nearestWanted", "consider", "distanceToEyes", "evictFarthest", "farthestUnseen", "wears", "pooledSlot", "standIn", "bring", "farthestSpare"],
   "src/game/ai/openworld-traffic/trip-route.ts": ["projectOnRoute", "pointAtArc"],
   "src/game/present/traffic-lights.ts": ["update", "paint"],
   "src/game/present/showcase-far-art.ts": ["frame"],

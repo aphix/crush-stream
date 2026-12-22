@@ -391,6 +391,45 @@ describe("given a coffee shop whose room is wanted and not yet built", () => {
     set.dispose();
   });
 
+  it("when shops farther off come first in the map, then the nearest is furnished first", () => {
+    const placed = copies(coffee, 3);
+    const set = new InteriorSet({ ...map, places: placed });
+    const nearest = placed[placed.length - 1]!;
+    for (let frame = 0; set.stats().details === 0 && frame < SETTLE_FRAMES; frame++) settle(set, nearest.doorX, nearest.doorZ, openers(), 1);
+    const furnished = set["entries"].filter((entry) => entry.detailBuilt).map((entry) => placed.length - 1 - placed.indexOf(entry.place));
+    expect(furnished, "the furnished, by how many shops are nearer").toEqual([0]);
+    set.dispose();
+  });
+
+  it("when the player's walker stands in his house with shops ahead of it in the map and one of them under way, then the house is whole the next frame, its solids with it", () => {
+    // Shops out in front of the house: within the furnished range of an eye at its door, past the 25 m their solids are held in.
+    const shops = [34, 28].map((out): Place => {
+      const door = fromDoor(out, house);
+      return { ...coffee, x: door.x + coffee.x - coffee.doorX, z: door.z + coffee.z - coffee.doorZ, doorX: door.x, doorZ: door.z };
+    });
+    const set = new InteriorSet({ ...map, places: [...shops, house] });
+    const heard = listen(set);
+    const who = openers();
+    const players: SightPlayer[] = [];
+    const sight = blind();
+    const frame = (): void => {
+      sight.now += FRAME;
+      sight.update([], players);
+      set.update(house.doorX, house.doorZ, FRAME, sight, who);
+    };
+    frame();
+    expect(set["work"]?.entry.business, "control: a shop is under way").toBe(true);
+    expect(last(heard), "control: no solids held").toBe(0);
+    who.walker = { x: house.x, z: house.z };
+    players.push({ group: { position: who.walker } });
+    frame();
+    const his = set["entries"].find((entry) => entry.place === house)!;
+    expect(his.shellBuilt, "his envelope").toBe(true);
+    expect(his.detailBuilt, "his furnishing").toBe(true);
+    expect(last(heard), "solids held").toBe(interiorSolids(house, planInterior(house)).length);
+    set.dispose();
+  });
+
   it("when the player looks away for the hide grace with its room under way, then it is given up, so another room can be begun", () => {
     const set = new InteriorSet(lone);
     set["baker"].step = () => false;

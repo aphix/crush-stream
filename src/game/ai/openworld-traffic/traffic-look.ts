@@ -3,7 +3,7 @@ import { residentSpotAt, type ParkingSpots } from "../../world/openworld/openwor
 import type { CarStyleId } from "../../vehicle/car-variants.ts";
 import { EVERYDAY_BODIES, RESIDENT_CAR_COLOURS, RESIDENT_CAR_SEED } from "./traffic-constants.ts";
 
-/** The body resident `resident`'s car wears: a pure pick of the everyday bodies, the same wherever the car stands (kerb or road), so it never changes under him. */
+/** The body resident `resident`'s car is to wear, a pure pick of the everyday bodies: a pool car that wears it stands for him where there is one, else one in another body (`KerbCars.show`). */
 export function residentBody(resident: number): CarStyleId {
   return EVERYDAY_BODIES[Math.floor(hash01(resident, RESIDENT_CAR_SEED) * EVERYDAY_BODIES.length)]!;
 }
