@@ -7,8 +7,13 @@ const STANDS_OPEN = 0.05;
 const DEEPEST_M = 0.04;
 /** A panel's face turned from a vertex's way in past this (cosine) has folded over and says nothing of what is under it. */
 const FOLDED_COS = 0.5;
-/** Numbers a panel's pose is told by: whether it covers its skin, then its matrix's three rows. */
-const POSE_NUMBERS = 1 + 12;
+/** Skin with a corner in view may be turned by its hidden corners' sinking until this (cosine squared) of its own way, 59°: turned past square to it, it would be seen as a slit beside the panel. */
+const TURN_COS2 = 0.265;
+/** A hidden corner that turns such skin further gives this share of its sinking back at a time, all of it once it is under `AT_HOME_M` (m). */
+const GIVEN_BACK = 0.3;
+const AT_HOME_M = 1e-4;
+/** Numbers a panel's pose is told by: whether it covers its skin, its mesh's version, then its matrix's three rows. */
+const POSE_NUMBERS = 2 + 12;
 
 /** A panel on the car: its part (what swings it, and whether it is off), the object that part poses and its mesh there. */
 interface SunkPanel {
@@ -18,8 +23,8 @@ interface SunkPanel {
 
 const _pose = new THREE.Matrix4();
 const _inverse = new THREE.Matrix4();
-/** How far (m) the panel being read sinks each place it hides. Grown to the most any panel hides. */
-const WORK = { deep: new Float64Array(0) };
+/** What one sinking works in: how far (m) the panel being read sinks each place it hides, and by offset where the skin stood before it. Grown to the largest car. */
+const WORK = { deep: new Float64Array(0), home: new Float32Array(0) };
 
 /** Writes `position`, a lid's vertices as its cage has them, where the skin `skin` carries its rim. Allocates nothing. */
 export function rideRim(position: Float32Array, rim: RimRide, skin: Float32Array): void {
@@ -63,6 +68,7 @@ export class SkinSink {
     this.panels = panels;
     this.poses = new Float64Array(panels.length * POSE_NUMBERS).fill(NaN);
     for (const { hidden } of ties.rows) if (WORK.deep.length < hidden.length) WORK.deep = new Float64Array(hidden.length);
+    if (WORK.home.length < skin.array.length) WORK.home = new Float32Array(skin.array.length);
   }
 
   /** The skin itself back where it was sunk; a vertex written since stands as written. */
@@ -71,10 +77,8 @@ export class SkinSink {
     this.laid = false;
     const skin = this.skin.array as Float32Array;
     const { at, own, sunk } = this;
-    // Last sunk first: a place under two panels was sunk twice.
-    for (let i = this.count - 1; i >= 0; i--) {
+    for (let i = 0, r = 0; i < this.count; i++, r += 3) {
       const o = at[i]!;
-      const r = i * 3;
       if (skin[o] !== sunk[r] || skin[o + 1] !== sunk[r + 1] || skin[o + 2] !== sunk[r + 2]) continue;
       skin[o] = own[r]!;
       skin[o + 1] = own[r + 1]!;
@@ -101,11 +105,14 @@ export class SkinSink {
     const before = this.count;
     this.count = 0;
     if (this.at.length === 0) this.makeRoom();
+    this.noteHome(skin);
     for (let k = 0; k < this.panels.length; k++) {
       if (this.poses[k * POSE_NUMBERS] === 0) continue;
       this.readDepths(k, skin);
-      this.sinkPlaces(this.ties.rows[k]!, skin);
+      this.press(this.ties.rows[k]!, skin);
     }
+    this.keepFaces(skin);
+    this.spread(skin);
     if (before > 0 || this.count > 0) this.skin.needsUpdate = true;
     this.version = this.skin.version;
   }
@@ -117,7 +124,7 @@ export class SkinSink {
     this.sunk = new Float32Array(most * 3);
   }
 
-  /** Reads which panels cover their skin and where each stands in the car's frame; whether any changed. */
+  /** Reads which panels cover their skin, where each stands in the car's frame and whether its mesh was written; whether any changed. */
   private readPoses(): boolean {
     let moved = false;
     for (let k = 0; k < this.panels.length; k++) {
@@ -127,11 +134,14 @@ export class SkinSink {
       if (this.poses[p] !== covers) moved = true;
       this.poses[p] = covers;
       if (covers === 0) continue;
+      const written = (mesh.geometry.getAttribute("position") as THREE.BufferAttribute).version;
+      if (this.poses[p + 1] !== written) moved = true;
+      this.poses[p + 1] = written;
       poseOf(part.object, mesh);
       const e = _pose.elements;
       for (let c = 0; c < 4; c++) {
         for (let r = 0; r < 3; r++) {
-          const at = p + 1 + c * 3 + r;
+          const at = p + 2 + c * 3 + r;
           if (this.poses[at] !== e[c * 4 + r]!) moved = true;
           this.poses[at] = e[c * 4 + r]!;
         }
@@ -190,40 +200,131 @@ export class SkinSink {
     }
   }
 
-  /** Every vertex at the places of `rows` goes in as `WORK.deep` has it, and each is noted. */
-  private sinkPlaces(rows: SinkRows, skin: Float32Array): void {
+  /** Into `WORK.home`: where every vertex this may move, and every corner it must keep the face of, stands now. */
+  private noteHome(skin: Float32Array): void {
+    const { places, edges } = this.ties;
+    const { home } = WORK;
+    for (let k = 0; k < places.length; k++) {
+      const o = places[k]!;
+      home[o] = skin[o]!;
+      home[o + 1] = skin[o + 1]!;
+      home[o + 2] = skin[o + 2]!;
+    }
+    for (let k = 0; k < edges.length; k++) {
+      const o = edges[k]!;
+      home[o] = skin[o]!;
+      home[o + 1] = skin[o + 1]!;
+      home[o + 2] = skin[o + 2]!;
+    }
+  }
+
+  /** The first vertex at each place of `rows` goes in as `WORK.deep` has it. */
+  private press(rows: SinkRows, skin: Float32Array): void {
     const { hidden, ways } = rows;
-    const { nextCopy } = this.ties;
-    const { at, own, sunk } = this;
     const { deep } = WORK;
     const m = _pose.elements;
-    for (let k = 0; k < hidden.length; k++) {
+    for (let k = 0, r = 0; k < hidden.length; k++, r += 3) {
       const by = deep[k]!;
       if (by === 0) continue;
-      const wx = ways[k * 3]!;
-      const wy = ways[k * 3 + 1]!;
-      const wz = ways[k * 3 + 2]!;
-      const first = hidden[k]!;
-      const x = skin[first]! - (m[0]! * wx + m[4]! * wy + m[8]! * wz) * by;
-      const y = skin[first + 1]! - (m[1]! * wx + m[5]! * wy + m[9]! * wz) * by;
-      const z = skin[first + 2]! - (m[2]! * wx + m[6]! * wy + m[10]! * wz) * by;
+      const wx = ways[r]!;
+      const wy = ways[r + 1]!;
+      const wz = ways[r + 2]!;
+      const o = hidden[k]!;
+      skin[o] = skin[o]! - (m[0]! * wx + m[4]! * wy + m[8]! * wz) * by;
+      skin[o + 1] = skin[o + 1]! - (m[1]! * wx + m[5]! * wy + m[9]! * wz) * by;
+      skin[o + 2] = skin[o + 2]! - (m[2]! * wx + m[6]! * wy + m[10]! * wz) * by;
+    }
+  }
+
+  /** Where the sinking turned skin with a corner in view too far off its own way, its hidden corners come back until it is not. */
+  private keepFaces(skin: Float32Array): void {
+    const { edges } = this.ties;
+    // A corner that comes back may turn a triangle already read: until a whole pass finds none. Every step brings a corner nearer home, so it ends.
+    for (let turning = true; turning; ) {
+      turning = false;
+      for (let t = 0; t < edges.length; t += 3) {
+        const a = edges[t]!;
+        const b = edges[t + 1]!;
+        const c = edges[t + 2]!;
+        if (!sunkAt(skin, a) && !sunkAt(skin, b) && !sunkAt(skin, c)) continue;
+        while (turned(skin, a, b, c)) {
+          giveBack(skin, a);
+          giveBack(skin, b);
+          giveBack(skin, c);
+          turning = true;
+        }
+      }
+    }
+  }
+
+  /** Every other vertex at a sunk place goes where its first went, and each is noted. */
+  private spread(skin: Float32Array): void {
+    const { places, nextCopy } = this.ties;
+    const { at, own, sunk } = this;
+    const { home } = WORK;
+    for (let k = 0; k < places.length; k++) {
+      const first = places[k]!;
+      if (!sunkAt(skin, first)) continue;
       for (let v = first / 3; v >= 0; v = nextCopy[v]!) {
         const o = v * 3;
         const r = this.count * 3;
+        const from = o === first ? home : skin;
         at[this.count++] = o;
-        own[r] = skin[o]!;
-        own[r + 1] = skin[o + 1]!;
-        own[r + 2] = skin[o + 2]!;
-        skin[o] = x;
-        skin[o + 1] = y;
-        skin[o + 2] = z;
-        // As the skin holds them (singles): `raise` knows its own by them.
+        own[r] = from[o]!;
+        own[r + 1] = from[o + 1]!;
+        own[r + 2] = from[o + 2]!;
+        skin[o] = skin[first]!;
+        skin[o + 1] = skin[first + 1]!;
+        skin[o + 2] = skin[first + 2]!;
         sunk[r] = skin[o]!;
         sunk[r + 1] = skin[o + 1]!;
         sunk[r + 2] = skin[o + 2]!;
       }
     }
   }
+}
+
+/** Whether the skin's vertex at `o` stands off where it was noted (`WORK.home`). */
+function sunkAt(skin: Float32Array, o: number): boolean {
+  const { home } = WORK;
+  return skin[o] !== home[o] || skin[o + 1] !== home[o + 1] || skin[o + 2] !== home[o + 2];
+}
+
+/** Whether the triangle at `a`, `b`, `c` faces further than `TURN_COS2` from how it did where it was noted. */
+function turned(skin: Float32Array, a: number, b: number, c: number): boolean {
+  const { home } = WORK;
+  const ux = home[b]! - home[a]!;
+  const uy = home[b + 1]! - home[a + 1]!;
+  const uz = home[b + 2]! - home[a + 2]!;
+  const vx = home[c]! - home[a]!;
+  const vy = home[c + 1]! - home[a + 1]!;
+  const vz = home[c + 2]! - home[a + 2]!;
+  const px = skin[b]! - skin[a]!;
+  const py = skin[b + 1]! - skin[a + 1]!;
+  const pz = skin[b + 2]! - skin[a + 2]!;
+  const qx = skin[c]! - skin[a]!;
+  const qy = skin[c + 1]! - skin[a + 1]!;
+  const qz = skin[c + 2]! - skin[a + 2]!;
+  const nx = uy * vz - uz * vy;
+  const ny = uz * vx - ux * vz;
+  const nz = ux * vy - uy * vx;
+  const mx = py * qz - pz * qy;
+  const my = pz * qx - px * qz;
+  const mz = px * qy - py * qx;
+  const dot = nx * mx + ny * my + nz * mz;
+  return dot < 0 || dot * dot < TURN_COS2 * (nx * nx + ny * ny + nz * nz) * (mx * mx + my * my + mz * mz);
+}
+
+/** The skin's vertex at `o` comes `GIVEN_BACK` of the way back to where it was noted, or all of it. */
+function giveBack(skin: Float32Array, o: number): void {
+  const { home } = WORK;
+  const x = skin[o]! - home[o]!;
+  const y = skin[o + 1]! - home[o + 1]!;
+  const z = skin[o + 2]! - home[o + 2]!;
+  const kept = x * x + y * y + z * z < AT_HOME_M * AT_HOME_M ? 0 : 1 - GIVEN_BACK;
+  skin[o] = home[o]! + x * kept;
+  skin[o + 1] = home[o + 1]! + y * kept;
+  skin[o + 2] = home[o + 2]! + z * kept;
 }
 
 /** Into `_pose`: `mesh`'s frame in the body's, `object` (the mesh itself or its parent) being what its part poses. */

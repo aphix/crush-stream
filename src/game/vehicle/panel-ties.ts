@@ -16,6 +16,8 @@ const EDGE_M = 0.006;
 const HELD_EVERY_M = 0.06;
 /** A held point whose hidden corners carry less than this share of it is not sunk by them: they would go far to move it little. */
 const CARRIED_MIN = 0.25;
+/** A skin triangle under this (m²) at rest is no face anyone sees turn. */
+const EDGE_FACE_MIN_M2 = 5e-5;
 /** The side (m) of the cells faces are looked up in. */
 const CELL_M = 0.1;
 /** A lid within this far (m) of the skin moves with that skin; from there to `CAGE_FROM_M` it goes over to its own cage's shape. */
@@ -57,12 +59,17 @@ export interface RimRide {
   add: Float32Array;
 }
 
-/** A style's panels on its body's skin. `nextCopy`: the next vertex at the same place as each skin vertex, -1 after the last. `most`: the most vertices the panels can sink, a vertex under two of them counted twice. */
+/**
+ * A style's panels on its body's skin. `places`: every place some panel hides, once (offsets of its first vertex); `nextCopy`: the next vertex at the same place as each skin vertex, -1 after the last;
+ * `most`: the vertices at all of them. `edges`: the skin's triangles (offsets, three each) with a hidden corner that no one panel hides whole: what is seen of them must keep its face.
+ */
 export interface PanelTies {
   rows: readonly SinkRows[];
   rims: readonly (RimRide | null)[];
+  places: Int32Array;
   nextCopy: Int32Array;
   most: number;
+  edges: Int32Array;
 }
 
 const TIES = new WeakMap<BodyStyle, PanelTies>();
@@ -254,17 +261,29 @@ class RowBuild {
   }
 }
 
+/** Which of `panel`'s faces are its outside: skin turned their way lies behind them, at their middle or toward a corner. A skirt or an inner pan has none. */
+function outsideOf(panel: Faces, beside: Faces): Uint8Array {
+  const shown = new Uint8Array(panel.count);
+  for (let face = 0; face < panel.count; face++) {
+    const f = face * FACE;
+    for (let k = 0; k < 4 && shown[face] === 0; k++) {
+      // Its middle, then two thirds of the way from there to each corner.
+      const v = k === 0 ? 1 / 3 : k === 2 ? 7 / 9 : 1 / 9;
+      const w = k === 0 ? 1 / 3 : k === 3 ? 7 / 9 : 1 / 9;
+      const at = (c: number): number => panel.at[f + c]! + panel.at[f + SIDE_B + c]! * v + panel.at[f + SIDE_C + c]! * w;
+      if (beside.nearest(at(0), at(1), at(2), 1, panel.at, f + NORMAL, null) >= 0) shown[face] = 1;
+    }
+  }
+  return shown;
+}
+
 /** One panel's rows over the body's faces `beside` it. */
 function rowsOf(panel: Faces, beside: Faces): SinkRows {
-  // The panel's outside is where skin turned its way lies behind it: a skirt or an inner pan has none.
-  const shown = new Uint8Array(panel.count);
-  const hugged = new Uint8Array(beside.count);
+  const shown = outsideOf(panel, beside);
   const edges: { verts: readonly [number, number, number]; share: number; face: number; depth: number }[] = [];
   beside.along(null, (x, y, z, face, edge, share) => {
-    const over = panel.nearest(x, y, z, -1, beside.at, face * FACE + NORMAL, null);
+    const over = panel.nearest(x, y, z, -1, beside.at, face * FACE + NORMAL, shown);
     if (over < 0) return false;
-    shown[over] = 1;
-    hugged[face] = 1;
     const [i, j] = [beside.corners[face * 3 + edge]!, beside.corners[face * 3 + ((edge + 1) % 3)]!];
     if (share > 0) edges.push({ verts: [i, j, i], share, face: over, depth: panel.off });
     return true;
@@ -285,7 +304,7 @@ function rowsOf(panel: Faces, beside: Faces): SinkRows {
   }
   // Skin with a corner in view and one hidden runs out under the panel's edge: it is held there, on the panel's edges and on its own.
   panel.along(shown, (x, y, z, face) => {
-    const under = beside.nearest(x, y, z, 1, panel.at, face * FACE + NORMAL, hugged);
+    const under = beside.nearest(x, y, z, 1, panel.at, face * FACE + NORMAL, null);
     if (under < 0) return false;
     const verts = beside.corners.slice(under * 3, under * 3 + 3);
     if (rows.wholly(verts)) return true;
@@ -304,37 +323,27 @@ const eased = (from: number, to: number, at: number): number => {
   return u * u * (3 - 2 * u);
 };
 
-/** The point of the skin's faces `beside` nearest `p`: the vertices and weights it is made of, into `on` its place, and how far off it is. Past `HIDES_M` the nearest vertex stands for it. */
+/** The point of the skin's faces `beside` nearest `p`, at most `CAGE_FROM_M` off: the vertices and weights it is made of (none: no skin so near), into `on` its place, and how far off it is. */
 function nearestSkin(p: THREE.Vector3, beside: Faces, on: THREE.Vector3): { verts: readonly number[]; weights: readonly number[]; far: number } {
   const [tri, q, bary] = [new THREE.Triangle(), new THREE.Vector3(), new THREE.Vector3()];
-  let far = HIDES_M;
-  let verts: readonly number[] = [];
-  let weights: readonly number[] = [];
-  for (const face of beside.near(p.x, p.y, p.z) ?? []) {
+  const { at } = beside;
+  let far = CAGE_FROM_M;
+  let nearest = -1;
+  for (let face = 0; face < beside.count; face++) {
     const f = face * FACE;
-    tri.a.fromArray(beside.at, f);
-    tri.b.fromArray(beside.at, f + SIDE_B).add(tri.a);
-    tri.c.fromArray(beside.at, f + SIDE_C).add(tri.a);
+    tri.a.fromArray(at, f);
+    // No point of a face is further from its first corner than its longer side from there.
+    if (tri.a.distanceTo(p) - Math.sqrt(Math.max(at[f + BB]!, at[f + CC]!)) >= far) continue;
+    tri.b.fromArray(at, f + SIDE_B).add(tri.a);
+    tri.c.fromArray(at, f + SIDE_C).add(tri.a);
     const d = tri.closestPointToPoint(p, q).distanceTo(p);
     if (d >= far) continue;
     far = d;
+    nearest = face;
     on.copy(q);
     tri.getBarycoord(q, bary);
-    verts = beside.corners.slice(face * 3, face * 3 + 3);
-    weights = bary.toArray();
   }
-  if (verts.length > 0) return { verts, weights, far };
-  far = CAGE_FROM_M;
-  for (let face = 0; face < beside.count; face++) {
-    const d = q.fromArray(beside.at, face * FACE).distanceTo(p);
-    if (d >= far) continue;
-    far = d;
-    on.copy(q);
-    const at = beside.corners[face * 3]!;
-    verts = [at, at, at];
-    weights = [1, 0, 0];
-  }
-  return { verts, weights, far };
+  return { verts: nearest < 0 ? [] : beside.corners.slice(nearest * 3, nearest * 3 + 3), weights: nearest < 0 ? [] : bary.toArray(), far };
 }
 
 /** The panel's rim on the skin's faces `beside` it: each vertex by the nearest point of them, less of it the further off. */
@@ -368,6 +377,20 @@ function rimOf({ geometry, rest, origin }: PanelBuild, beside: Faces): RimRide {
   return { verts: Int32Array.from(out.verts), keep: Float32Array.from(out.keep), skin: Int32Array.from(out.skin), weights: Float32Array.from(out.weights), add: Float32Array.from(out.add) };
 }
 
+/** The skin's triangles with a corner some panel hides that no one panel hides whole (`by`: a bit a panel at each place). */
+function edgesOf(index: ArrayLike<number>, skin: Float32Array, first: Int32Array, by: Uint8Array): Int32Array {
+  const edges: number[] = [];
+  const [tri, corners, places] = [new THREE.Triangle(), [0, 0, 0], new THREE.BufferAttribute(skin, 3)];
+  for (let t = 0; t < index.length; t += 3) {
+    for (let k = 0; k < 3; k++) corners[k] = first[index[t + k]!]!;
+    const [a, b, c] = corners.map((at) => by[at / 3]!) as [number, number, number];
+    if ((a | b | c) === 0 || (a & b & c) !== 0) continue;
+    tri.setFromAttributeAndIndices(places, corners[0]! / 3, corners[1]! / 3, corners[2]! / 3);
+    if (tri.getArea() >= EDGE_FACE_MIN_M2) edges.push(...corners);
+  }
+  return Int32Array.from(edges);
+}
+
 /** `style`'s panels, at rest, on its body's rest skin: built by the style's first car. */
 export function panelTiesOf(style: BodyStyle, panels: readonly PanelBuild[], body: THREE.BufferGeometry, skin: Float32Array): PanelTies {
   const known = TIES.get(style);
@@ -383,16 +406,25 @@ export function panelTiesOf(style: BodyStyle, panels: readonly PanelBuild[], bod
     last[place] = v;
     copies[place] = copies[place]! + 1;
   }
+  const index = body.getIndex()!.array;
   const zero = new THREE.Vector3();
-  let most = 0;
-  const made = panels.map((panel) => {
+  /** Which panels hide each vertex's place, a bit each. */
+  const by = new Uint8Array(first.length);
+  const made = panels.map((panel, k) => {
     const box = new THREE.Box3().setFromArray(panel.rest).translate(panel.origin).expandByScalar(HIDES_M);
-    const beside = new Faces(body.getIndex()!.array, skin, zero, box, first);
+    const beside = new Faces(index, skin, zero, box, first);
     const rows = rowsOf(new Faces(panel.geometry.getIndex()!.array, panel.rest, panel.origin, null, null), beside);
-    for (const at of rows.hidden) most += copies[at / 3]!;
+    for (const at of rows.hidden) by[at / 3] = by[at / 3]! | (1 << k);
     return { rows, rim: panel.rides ? rimOf(panel, beside) : null };
   });
-  const ties: PanelTies = { rows: made.map((m) => m.rows), rims: made.map((m) => m.rim), nextCopy, most };
+  const places: number[] = [];
+  let most = 0;
+  for (let v = 0; v < by.length; v++) {
+    if (by[v] === 0) continue;
+    places.push(v * 3);
+    most += copies[v]!;
+  }
+  const ties: PanelTies = { rows: made.map((m) => m.rows), rims: made.map((m) => m.rim), places: Int32Array.from(places), nextCopy, most, edges: edgesOf(index, skin, first, by) };
   TIES.set(style, ties);
   return ties;
 }

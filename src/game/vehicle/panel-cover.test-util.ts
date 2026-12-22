@@ -80,7 +80,7 @@ export function readAtRest(car: DeformableCar): void {
       face.getMidpoint(ray.origin);
       face.getNormal(ray.direction);
       return near.some((tri) => ray.intersectTriangle(tri.a, tri.b, tri.c, false, met) !== null && met.distanceTo(ray.origin) < BEFORE) ? 0 : 1;
-      });
+    });
     atRest.set(`${car.style.id} ${panel}`, { outer, car, laps: new Map() });
   }
 }
@@ -98,7 +98,8 @@ function standsBefore(car: DeformableCar, panel: PanelId, outer: Uint8Array, ins
 /** How much more of `panel`'s outside (cm²) the body's skin stands before than on the car as built (a cowl laps over a hood by design), from the worst eye, and where; null where the panel is off the car or stands open. */
 export function throughPanel(car: DeformableCar, panel: PanelId, inside?: number): { cm2: number; at: string } | null {
   const { part } = meshOf(car, panel);
-  if (part.detached || part.swing!.theta > SHUT) return null;
+  // A door jammed ajar by its hinge's crush stands open with its latch shut (`posePart`).
+  if (part.detached || Math.max(part.swing!.theta, part.hinge === "door" ? part.hingeT * part.swing!.spec.jam : 0) > SHUT) return null;
   const rest = atRest.get(`${car.style.id} ${panel}`)!;
   if (!rest.laps.has(inside)) rest.laps.set(inside, standsBefore(rest.car, panel, rest.outer, inside).map((r) => r.cm2));
   const laps = rest.laps.get(inside)!;

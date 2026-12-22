@@ -12,6 +12,7 @@ import { DENT_MAX, newDentState, recordDent } from "./loose-dent.ts";
 import { runWall, type CrashResult } from "../contact/crash-scenarios.test-util.ts";
 import { assertSameNumbers, DT, paint } from "./test-support.ts";
 import { lowest, RESTS } from "./loose-step.test-util.ts";
+import { PANELS, readAtRest, skinTurned, throughPanel } from "./panel-cover.test-util.ts";
 
 /** The body's paint attribute, joined: 0 paint, 1 primer, `INNER_PANEL` the unpainted bay trough, `WELL_PANEL` the wheel wells, `BLACKOUT` gloss-black trim, `CABIN_TRIM` the cabin. */
 const primerOf = (car: DeformableCar): string => Array.from(car.body.geometry.getAttribute("primer").array).join();
@@ -367,4 +368,36 @@ describe("given a hatchback, whose hood reaches back past the cage that bends it
     expect(car.crashed, "the control: the hit crashed the car, so its cage bends its hood").toBe(true);
     expect(built - length(), "hood length lost (m)").toBeLessThan(HOOD_KEEPS_M);
   });
+});
+
+/** The hits every style takes: a light one crushes 5 to 11 cm, the hard one 15 to 18; the most body skin (cm²) that may then stand before any closed panel, over what laps it as built. */
+const PANEL_HITS = [
+  { approach: "front", kph: 10, overlap: 0.4, cm2: 2 },
+  { approach: "rear", kph: 10, overlap: 1, cm2: 2 },
+  { approach: "side", kph: 12, overlap: 1, cm2: 2 },
+  { approach: "front", kph: 20, overlap: 0.4, cm2: 10 },
+] as const;
+/** Skin with a corner in view may be turned this far (deg) by its corners sunk under a panel: past square it is a slit or a tooth beside the panel. */
+const SKIN_TURN_DEG = 60;
+
+describe("given a car of each style with its panels shut", () => {
+  for (const id of CAR_STYLE_IDS) {
+    it(`when the ${id} is dented in front, behind and on its flank, then its body's skin stands before no closed panel, and no skin in view beside one is turned more than ${SKIN_TURN_DEG} deg`, () => {
+      readAtRest(probe(id));
+      for (const { approach, kph, overlap, cm2 } of PANEL_HITS) {
+        const car = probe(id);
+        runWall(kph, overlap, approach, { car });
+        car.flushDeferredSkin();
+        car.updateSkin();
+        const hit = `${id} ${approach} ${kph} km/h`;
+        const { turned, at, read } = skinTurned(car);
+        expect(read, `${hit}, the control: skin beside a panel drawn sunk under it`).toBeGreaterThan(0);
+        expect(turned, `${hit}: skin in view turned (deg) at ${at}`).toBeLessThanOrEqual(SKIN_TURN_DEG);
+        for (const panel of PANELS) {
+          const through = throughPanel(car, panel);
+          expect(through?.cm2 ?? 0, `${hit}: cm² of skin before the shut ${panel}, first at ${through?.at}`).toBeLessThanOrEqual(cm2);
+        }
+      }
+    });
+  }
 });
