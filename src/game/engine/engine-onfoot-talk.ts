@@ -7,7 +7,7 @@ import { speechLine } from "../present/speech-lines.ts";
 import type { OpenWorldDirector } from "./engine-openworld.ts";
 
 /** The open world's people as this machine draws them, and what its player did to them. */
-export type PeopleHere = Pick<OpenWorldDirector, "city" | "personSpot" | "pet" | "seatTaken" | "isClosed" | "sinceHurt" | "wallBetween" | "gaze" | "minds">;
+export type PeopleHere = Pick<OpenWorldDirector, "city" | "personSpot" | "pet" | "seatTaken" | "isClosed" | "didHarm" | "wallBetween" | "gaze" | "minds">;
 
 /** A line stays up this long (s): the longest is read in about three. Tuned by feel. */
 const SAID_S = 3.5;
@@ -16,8 +16,6 @@ const LOOK_S = 3;
 const LOOK_URGENCY = 0.95;
 /** Speaking to her again within this long (s) is the same chat: her next line. Tuned by feel. */
 const CHAT_S = 20;
-/** People speak of what he did for this long (s) after it. Tuned by feel. */
-const TROUBLE_S = 60;
 
 /** What residents say to the player: which line comes next, the head that turns to him, and the words on the screen. Drawing only: the city's rows are read, never written. */
 export class OnFootTalk {
@@ -51,7 +49,7 @@ export class OnFootTalk {
       mood: moodOf(crowd.state, resident, tickAt(crowd.crowdSeconds)),
       gun,
       cup,
-      trouble: people.sinceHurt < TROUBLE_S,
+      trouble: people.didHarm,
       thought: people.minds?.minds.aloud(resident) ?? null,
     };
     // After her thought, whose own look (a passing car) would else turn her away from him.

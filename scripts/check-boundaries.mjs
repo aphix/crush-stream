@@ -47,7 +47,7 @@ const HOT = {
   "src/game/vehicle/cage-kernel.ts": ["rasteriseInKernel", "planFieldInKernel"],
   "src/game/net/body-codec.ts": ["clearBodyFrame", "addBodyRecord", "addHidden", "writeBodyFrame", "readBodyFrame", "copyBodyFrame", "writeFoot", "readFoot", "recordBytes", "recordIsSound", "packArms", "weaponOfArms", "shotsOfArms"],
   "src/game/net/body-wire.ts": ["send", "take", "sendFoot", "takeFoot"],
-  "src/game/engine/openworld-players.ts": ["clearRows", "standIn", "hearFoot", "step", "strike", "stagger", "writeRecords", "feed", "away", "obey", "footOut", "sightOf", "refreshLooks", "lookHash", "placeOf", "setOwnWeapon", "noteShot", "noteSip", "says", "seatFree", "readArms", "holdAt", "seenSpeedOf"],
+  "src/game/engine/openworld-players.ts": ["clearRows", "standIn", "hearFoot", "step", "strike", "stagger", "writeRecords", "feed", "away", "obey", "footOut", "sightOf", "refreshLooks", "lookHash", "placeOf", "setOwnWeapon", "noteShot", "noteSip", "harm", "says", "seatFree", "readArms", "holdAt", "seenSpeedOf"],
   "src/game/engine/openworld-doings.ts": ["frame", "forget", "hold", "act", "begin", "letGo", "spotOf", "veil", "unveil", "fits", "takes", "handOn", "yawOf", "likesHand"],
   "src/game/engine/onfoot-figure.ts": ["stand", "sit", "settle", "kneel", "buy", "leave", "holdCup", "end", "drop", "step", "stepSeat", "takeSeat", "stepTo", "turnTo", "sinkTo"],
   "src/game/engine/cup-grip.ts": ["frame", "grip", "tilt", "raised"],

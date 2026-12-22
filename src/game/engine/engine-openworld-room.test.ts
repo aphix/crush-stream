@@ -135,7 +135,7 @@ function room({ bodies = false, guests = 1, law = false }: RoomOptions = {}) {
     const holding = new Set<number>();
     const motion: BodyMotion = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, heading: 0, posture: 0 };
     const tethers = new TetherSet();
-    const director = new OpenWorldDirector({
+    const director: OpenWorldDirector = new OpenWorldDirector({
       ...idleOpenWorldPorts(),
       // As the engine wires it: the sight field knows the other players on foot, so a knock beside a guest far from the host's eye still throws its ragdoll.
       cull: { ...idleCullPorts(), others: (out, from) => director.sightOthers(out, from) },
@@ -905,6 +905,20 @@ describe("given a host and two guests in an open-world room, the first guest bef
     r.guest.director.ownDoes(DOING.none, 0);
     r.step(FOOT_HEARD_FRAMES);
     expect(r.guest.director.seatTaken(0), "the first's machine, once he has left it").toBe(true);
+  });
+
+  it("when the host counts harm he did to somebody, then his own machine says so while he sits, a minute long, and the second guest's does not", () => {
+    const r = footRoom();
+    startWalking(r, 0);
+    r.step(15);
+    expect(r.guest.director.didHarm, "before").toBe(false);
+    r.guest.director.ownDoes(DOING.sit, 0);
+    r.host.director["players"]!.harm(GUEST_CAR, r.host.director.crowdTime());
+    r.step(SITS_FRAMES);
+    expect([r.guest.director.didHarm, r.second!.director.didHarm], "he did; the second did").toEqual([true, false]);
+    expect(drawnAs(r.second!, 0, 0).activity, "the second still sees him seated").toBe(ACTIVITY.sit);
+    r.step(60 * 30);
+    expect(r.guest.director.didHarm, "over a minute later").toBe(false);
   });
 
   it("when he takes a cup and sips, then both other machines have the cup in his hand and see the sip; and when he drops it, it is gone", () => {

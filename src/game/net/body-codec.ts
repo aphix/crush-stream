@@ -16,6 +16,8 @@ export const WEAPON_SLOTS = 6;
 export const CUP_SLOT = 5;
 /** What a player on foot does that others see: `claim` a seat he is on his way to or up from, `sit` on it, `pet` an animal, `buy` at a counter. A record or a `MSG.foot` naming one past them is refused. */
 export const DOING = { none: 0, claim: 1, sit: 2, pet: 3, buy: 4 } as const;
+/** The bit beside `DOING` in a player's record: he ran down, shot or knocked out somebody a while ago (`TROUBLE_S`), which his own machine cannot know of a guest. */
+export const DID_HARM = 128;
 /** A player's arms byte: the weapon in hand in bits 0-2, a shot counter that wraps in bits 3-7 (a peer draws one flash and tracer each time it changes). */
 const WEAPON_MASK = 7;
 const SHOT_SHIFT = 3;
@@ -95,7 +97,7 @@ export type BodyFrame = {
   readonly pos: Float32Array;
   readonly vel: Float32Array;
   readonly heading: Float32Array;
-  /** What a person of the crowd is at (`ACTIVITY`); of a player, what he does (`DOING`). */
+  /** What a person of the crowd is at (`ACTIVITY`); of a player, what he does (`DOING`) and whether he did harm (`DID_HARM`). */
   readonly activity: Uint8Array;
   readonly activityClock: Float32Array;
   readonly activityLeft: Float32Array;
@@ -206,7 +208,7 @@ export function writeBodyFrame(w: Writer, f: BodyFrame): void {
     if (f.kind[at] === BODY_KIND.player) {
       w.u8(f.arms[at]!);
       w.q16s(f.armsFar, 3, CENTIMETRES, 3 * at);
-      if (f.activity[at] !== DOING.none) w.u16(f.target[at]!);
+      if (doingOf(f.activity[at]!) !== DOING.none) w.u16(f.target[at]!);
       if ((f.state[at]! & PLAYER_FLAG.holds) !== 0) w.q16s(f.holdAt, 3, CENTIMETRES, 3 * at);
     }
   }
@@ -225,10 +227,15 @@ export function writeBodyFrame(w: Writer, f: BodyFrame): void {
   for (let at = 0; at < f.hidden; at++) w.u16(f.hiddenId[at]!);
 }
 
+/** What a player does (`DOING`) by his record's activity byte. */
+export function doingOf(activity: number): number {
+  return activity & ~DID_HARM;
+}
+
 /** Bytes of a record of `kind` in `state` at `activity`: a player's has his arms, while he does something its target and, while he holds a first end, where. */
 function recordBytes(kind: number, state: number, activity: number): number {
   if (kind !== BODY_KIND.player) return RECORD_BYTES;
-  return RECORD_BYTES + ARMS_BYTES + (activity !== DOING.none ? TARGET_BYTES : 0) + ((state & PLAYER_FLAG.holds) !== 0 ? HOLD_BYTES : 0);
+  return RECORD_BYTES + ARMS_BYTES + (doingOf(activity) !== DOING.none ? TARGET_BYTES : 0) + ((state & PLAYER_FLAG.holds) !== 0 ? HOLD_BYTES : 0);
 }
 
 /** Whether the record at `base`, whose bytes are all in `data`, has a kind, state bits, posture and (a player's) weapon slot that a host writes (the posture is a posture, the bits are the kind's, a pose record is none of thrown, roped, pinned or struck, a thrown one lies). */
@@ -238,7 +245,7 @@ function recordIsSound(data: Uint8Array, base: number): boolean {
   const state = data[base + RECORD_STATE_AT]!;
   const posture = state & POSTURE_MASK;
   if (posture > BODY_POSTURE.getUp || (state & ~STATE_MASK[kind]!) !== 0) return false;
-  if (kind === BODY_KIND.player && (weaponOfArms(data[base + RECORD_BYTES]!) >= WEAPON_SLOTS || data[base + RECORD_ACTIVITY_AT]! > DOING.buy)) return false;
+  if (kind === BODY_KIND.player && (weaponOfArms(data[base + RECORD_BYTES]!) >= WEAPON_SLOTS || doingOf(data[base + RECORD_ACTIVITY_AT]!) > DOING.buy)) return false;
   if ((state & BODY_FLAG.pose) !== 0 && (state & (BODY_FLAG.thrown | BODY_FLAG.roped | BODY_FLAG.pinned | BODY_FLAG.struck)) !== 0) return false;
   return (state & BODY_FLAG.thrown) === 0 || posture === BODY_POSTURE.down;
 }
@@ -292,7 +299,7 @@ export function readBodyFrame(data: Uint8Array, r: Reader, out: BodyFrame): bool
       out.arms[at] = r.u8();
       r.q16s(_triple, 3, METRES_PER_STEP);
       for (let axis = 0; axis < 3; axis++) out.armsFar[3 * at + axis] = _triple[axis]!;
-      if (out.activity[at] !== DOING.none) out.target[at] = r.u16();
+      if (doingOf(out.activity[at]!) !== DOING.none) out.target[at] = r.u16();
       if ((out.state[at]! & PLAYER_FLAG.holds) !== 0) {
         r.q16s(_triple, 3, METRES_PER_STEP);
         for (let axis = 0; axis < 3; axis++) out.holdAt[3 * at + axis] = _triple[axis]!;

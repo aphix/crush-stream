@@ -674,6 +674,12 @@ export class CrashEngine extends EngineGarage {
         return true;
       },
       ownActor: () => this.ownCar(),
+      driverOf: (car) => {
+        const own = this.ownCar();
+        if (car === this.drivenCar()) return own;
+        const driver = this.desk.table.driverOf(car);
+        return driver === own ? -1 : driver;
+      },
       placeCarNear: (actor, x, z, yaw) => {
         const car = this.desk.lastDrivenBy(actor);
         // A car another player drives stays with him, and so does one the released player already sits in.

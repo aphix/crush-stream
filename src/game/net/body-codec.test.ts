@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ACTIVITY, ACTIVITY_OPEN_ENDED } from "../ai/civilians/civilian-activity.ts";
 import { Reader, Writer } from "./codec.ts";
-import { addBodyRecord, addHidden, BODY_FLAG, BODY_FRAME_MAX, BODY_KIND, BODY_POSTURE, CABLE_END, clearBodyFrame, copyBodyFrame, DOING, HIDDEN_MAX, makeBodyFrame, makeFootRecord, packArms, PLAYER_FLAG, POSTURE_MASK, readBodyFrame, readFoot, SHOT_COUNT_MASK, shotsOfArms, weaponOfArms, WEAPON_SLOTS, writeBodyFrame, writeFoot, type BodyFrame, type FootRecord } from "./body-codec.ts";
+import { addBodyRecord, addHidden, BODY_FLAG, BODY_FRAME_MAX, BODY_KIND, BODY_POSTURE, CABLE_END, clearBodyFrame, copyBodyFrame, DID_HARM, DOING, HIDDEN_MAX, makeBodyFrame, makeFootRecord, packArms, PLAYER_FLAG, POSTURE_MASK, readBodyFrame, readFoot, SHOT_COUNT_MASK, shotsOfArms, weaponOfArms, WEAPON_SLOTS, writeBodyFrame, writeFoot, type BodyFrame, type FootRecord } from "./body-codec.ts";
 import { allocatedBytes, untilQuiet } from "../kernel/alloc-sample.test-util.ts";
 
 const CIVILIAN = 17;
@@ -190,6 +190,20 @@ describe("given a bodies message with a player who sits, holds a first hook end 
     expect([copy.activity[0], copy.target[0]], "what he does, and where").toEqual([DOING.sit, 300]);
     expect(copy.holdAt[2], "the point he holds, z (m)").toBeCloseTo(-3.5, 2);
     expect([copy.id[1], copy.activity[1], copy.target[1]], "the next player: his car, doing nothing nowhere").toEqual([PLAYER_CAR + 1, DOING.none, 0]);
+  });
+});
+
+describe("given a bodies message with a player who did harm and does nothing, and another after him", () => {
+  it("when it is sent and read, then his harm and the next player read back, with no bytes for a seat", () => {
+    const frame = makeBodyFrame();
+    addBodyRecord(frame, BODY_KIND.player, PLAYER_CAR, BODY_POSTURE.stand);
+    addBodyRecord(frame, BODY_KIND.player, PLAYER_CAR + 1, BODY_POSTURE.stand);
+    const plain = sent(frame).length;
+    frame.activity[0] = DID_HARM;
+    const bytes = sent(frame);
+    const read = makeBodyFrame();
+    expect(readBodyFrame(bytes, new Reader(), read), "the message is taken").toBe(true);
+    expect([bytes.length, read.activity[0], read.id[1]], "bytes; what he did; the next player's car").toEqual([plain, DID_HARM, PLAYER_CAR + 1]);
   });
 });
 

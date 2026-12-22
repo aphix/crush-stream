@@ -28,6 +28,7 @@ export function idleOpenWorldPorts(): OpenWorldPorts {
     foot: () => false,
     actorPlace: () => false,
     ownActor: () => 0,
+    driverOf: () => -1,
     placeCarNear: () => false,
     now: () => 0,
     eye: () => {},

@@ -310,10 +310,27 @@ describe("given him on foot face to face with somebody in the street", () => {
     expect(taken, "an empty car in the street").toBeGreaterThan(0);
     rig.engine["onFoot"]["host"].adopt(taken);
     rig.sit(taken);
-    world["hurtAt"] = -Infinity;
+    world["players"]!["harmUntil"].fill(-Infinity);
     runSomebodyDown(0);
-    expect(world.sinceHurt, "seconds since he hurt somebody, after his empty car did").toBe(Infinity);
+    expect(world.didHarm, "blamed for what his empty car did").toBe(false);
     runSomebodyDown(taken);
-    expect(world.sinceHurt, "seconds since he hurt somebody, after the car he drives did").toBeLessThan(5);
+    expect(world.didHarm, "blamed for what the car he drives did").toBe(true);
+  });
+
+  it("when the car another player drives runs somebody down, then it is that player's doing and not his", () => {
+    const FRIEND = 5;
+    const world = rig.engine["openWorld"];
+    const players = world["players"]!;
+    players["harmUntil"].fill(-Infinity);
+    const his = rig.cars().findIndex((car, index) => index > 0 && car.group.visible && world.canEnter(index));
+    expect(his, "an empty car in the street").toBeGreaterThan(0);
+    const driver = vi.spyOn(rig.engine["desk"].table, "driverOf").mockImplementation((car) => (car === his ? FRIEND : -1));
+    try {
+      runSomebodyDown(his);
+      expect(players.didHarm(FRIEND, world.crowdTime(), false, null), "the friend blamed").toBe(true);
+      expect(world.didHarm, "he himself blamed").toBe(false);
+    } finally {
+      driver.mockRestore();
+    }
   });
 });
