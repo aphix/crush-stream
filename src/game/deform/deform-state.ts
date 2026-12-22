@@ -159,6 +159,12 @@ export abstract class DeformState extends DeformHit {
     return this.massByName(name).local;
   }
 
+  /** Where mass `name` stood when the skin was last baked, into `out`; where it stands now on a car never baked. Between two bakes the masses creep under skin that stands still (`SKIN_DRIFT`). */
+  massBaked(name: MassName, out: THREE.Vector3): THREE.Vector3 {
+    const mass = this.massByName(name);
+    return this.skinBaked ? out.fromArray(this.massPos, this.masses.indexOf(mass) * 3) : out.copy(mass.local);
+  }
+
   /** The lowest height (m, car frame) the skin draws the roof's imprint at over |x| <= `halfX` and z from `z0` to `z1`; over any car's top (`IMPRINT_NONE`) with none. */
   imprintLow(halfX: number, z0: number, z1: number): number {
     const alongZ = this.netImpact[11]!;

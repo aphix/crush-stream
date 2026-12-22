@@ -254,6 +254,8 @@ function lidSwings(p: DetachPart): boolean {
 /** The bumpers' masses `posePart` reads, and the signature of a pose being built (`poseInputsChanged`; a car has at most 20 attached parts). */
 const POSE_BUMPERS = ["bumperFL", "bumperFR", "bumperRL", "bumperRR"] as const;
 const _poseSig = new Float64Array(7 * 20 + 24);
+const _bakedL = new THREE.Vector3();
+const _bakedR = new THREE.Vector3();
 /** The ground-height signature slot of a plan corner with no ground under it (`poseInputsChanged`). */
 const POSE_NO_FLOOR = -1e6;
 /** An input moved less than this (m, rad or the unit of the value) from what the parts were last posed at is no change: a resting wreck's masses are re-derived through the frame's inverse each slice and differ by 1e-13. A nanometre moves no pixel; a slow creep is seen once it adds up, as the comparison is against the last pose, not the last slice. */
@@ -415,7 +417,7 @@ export abstract class CarParts extends CarGlass {
     }
     now[k++] = this.deform.impactInward.z;
     for (let m = 0; m < 4; m++) {
-      const l = this.deform.massLocal(POSE_BUMPERS[m]!);
+      const l = this.deform.massBaked(POSE_BUMPERS[m]!, _bakedL);
       now[k++] = l.x;
       now[k++] = l.y;
       now[k++] = l.z;
@@ -520,8 +522,9 @@ export abstract class CarParts extends CarGlass {
     if (p.hinge === "two-point") {
       if (p.bumper) {
         const front = p.name === BUMPER_F;
-        const fl = this.deform.massLocal(front ? "bumperFL" : "bumperRL");
-        const fr = this.deform.massLocal(front ? "bumperFR" : "bumperRR");
+        // On the car it stands on the masses as the skin under its cover was baked from them; one leaving the car is the sim's, and leaves from where they are.
+        const fl = onRoad ? this.deform.massBaked(front ? "bumperFL" : "bumperRL", _bakedL) : this.deform.massLocal(front ? "bumperFL" : "bumperRL");
+        const fr = onRoad ? this.deform.massBaked(front ? "bumperFR" : "bumperRR", _bakedR) : this.deform.massLocal(front ? "bumperFR" : "bumperRR");
         const restL = this.deform.massRest(front ? "bumperFL" : "bumperRL");
         const restR = this.deform.massRest(front ? "bumperFR" : "bumperRR");
         // Its seat plus how far its corners' masses moved: the masses stand up to 18 cm off the seat at rest (the monster's front 17.5 cm over it, the sedan's rear 15 cm under).
