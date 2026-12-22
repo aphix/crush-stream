@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { DetachPart } from "./car-core.ts";
 import type { PanelTies, RimRide, SinkRows } from "./panel-ties.ts";
 
 /** A lid or door swung further than this (rad) stands open: the skin under it is seen. */
@@ -15,10 +16,11 @@ const AT_HOME_M = 1e-4;
 /** Numbers a panel's pose is told by: whether it covers its skin, its mesh's version, then its matrix's three rows. */
 const POSE_NUMBERS = 2 + 12;
 
-/** A panel on the car: its part (what swings it, and whether it is off), the object that part poses and its mesh there. */
+/** A panel on the car: its part (what swings it, and whether it is off), its mesh, and where the mesh's frame stands in the body's: `pose`, or as the part poses it (null). */
 interface SunkPanel {
-  part: { detached: boolean; swing: { theta: number } | null; object: THREE.Object3D };
+  part: Pick<DetachPart, "detached" | "hinge" | "hingeT" | "swing" | "object">;
   mesh: THREE.Mesh;
+  pose: THREE.Matrix4 | null;
 }
 
 const _pose = new THREE.Matrix4();
@@ -128,16 +130,17 @@ export class SkinSink {
   private readPoses(): boolean {
     let moved = false;
     for (let k = 0; k < this.panels.length; k++) {
-      const { part, mesh } = this.panels[k]!;
+      const panel = this.panels[k]!;
+      const { part, mesh } = panel;
       const p = k * POSE_NUMBERS;
-      const covers = part.detached || (part.swing !== null && part.swing.theta > STANDS_OPEN) ? 0 : 1;
+      const covers = part.detached || openBy(part) > STANDS_OPEN ? 0 : 1;
       if (this.poses[p] !== covers) moved = true;
       this.poses[p] = covers;
       if (covers === 0) continue;
       const written = (mesh.geometry.getAttribute("position") as THREE.BufferAttribute).version;
       if (this.poses[p + 1] !== written) moved = true;
       this.poses[p + 1] = written;
-      poseOf(part.object, mesh);
+      poseOf(panel);
       const e = _pose.elements;
       for (let c = 0; c < 4; c++) {
         for (let r = 0; r < 3; r++) {
@@ -152,12 +155,12 @@ export class SkinSink {
 
   /** Into `WORK.deep`: how far panel `k` sinks each place it hides, the most any point held there is short of its gap along that place's way in; leaves the panel's pose in `_pose`. */
   private readDepths(k: number, skin: Float32Array): void {
-    const { part, mesh } = this.panels[k]!;
+    const panel = this.panels[k]!;
     const { hidden, ways, verts, weights, corners, share, face, gap }: SinkRows = this.ties.rows[k]!;
     const { deep } = WORK;
     deep.fill(0, 0, hidden.length);
-    const at = mesh.geometry.getAttribute("position").array as Float32Array;
-    poseOf(part.object, mesh);
+    const at = panel.mesh.geometry.getAttribute("position").array as Float32Array;
+    poseOf(panel);
     const e = _inverse.copy(_pose).invert().elements;
     for (let h = 0, r = 0; h < gap.length; h++, r += 3) {
       const i = verts[r]!;
@@ -327,11 +330,22 @@ function giveBack(skin: Float32Array, o: number): void {
   skin[o + 2] = home[o + 2]! + z * kept;
 }
 
-/** Into `_pose`: `mesh`'s frame in the body's, `object` (the mesh itself or its parent) being what its part poses. */
-function poseOf(object: THREE.Object3D, mesh: THREE.Mesh): void {
-  object.updateMatrix();
-  _pose.copy(object.matrix);
-  if (mesh === object) return;
+/** How far (rad) `part` stands open: its swing, or the crush its door's hinge jammed it ajar by (`posePart`). */
+function openBy(part: SunkPanel["part"]): number {
+  if (part.swing === null) return 0;
+  return part.hinge === "door" ? Math.max(part.hingeT * part.swing.spec.jam, part.swing.theta) : part.swing.theta;
+}
+
+/** Into `_pose`: `panel`'s mesh's frame in the body's. The mesh is what its part poses, or a child of it. */
+function poseOf(panel: SunkPanel): void {
+  const { pose, part, mesh } = panel;
+  if (pose !== null) {
+    _pose.copy(pose);
+    return;
+  }
+  part.object.updateMatrix();
+  _pose.copy(part.object.matrix);
+  if (mesh === part.object) return;
   mesh.updateMatrix();
   _pose.multiply(mesh.matrix);
 }

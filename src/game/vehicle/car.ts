@@ -53,6 +53,8 @@ const RIDE = 4 * 3 + 3;
 const _ride = new Float64Array(RIDE);
 /** A wheel or the body's ride (m, rad) this near where a guest's car was last skinned leaves its tyre hold as it is: half the step the hold reads a wheel to. */
 const RIDE_STILL = 5e-4;
+/** How a bumper hangs is told to its cover's skin in steps this fine (m, and in unit rotation components). */
+const HANG_STEP = 5e-4;
 
 /** A wreck rests this long (s) before it sleeps: a toppling pile pauses on the way over, and a monster settling on a bank creeps to its pose for most of a second after it first slows under `REST_SPEED`. */
 export const WRECK_REST_S = 1;
@@ -126,12 +128,12 @@ export class DeformableCar extends CarParts {
     this.deform.restSkin,
   );
   private readonly sink = new SkinSink(this.ties, this.body.geometry.getAttribute("position") as THREE.BufferAttribute, [
-    { part: this.hoodPart, mesh: this.hood },
-    { part: this.lidPart, mesh: this.trunk },
-    { part: this.doorParts[0]!, mesh: this.doorMeshL },
-    { part: this.doorParts[1]!, mesh: this.doorMeshR },
-    { part: this.bumperParts[0], mesh: this.bumperMeshes[0]! },
-    { part: this.bumperParts[1], mesh: this.bumperMeshes[1]! },
+    { part: this.hoodPart, mesh: this.hood, pose: null },
+    { part: this.lidPart, mesh: this.trunk, pose: null },
+    { part: this.doorParts[0]!, mesh: this.doorMeshL, pose: null },
+    { part: this.doorParts[1]!, mesh: this.doorMeshR, pose: null },
+    { part: this.bumperParts[0], mesh: this.bumperMeshes[0]!, pose: this.coverHangs[0] },
+    { part: this.bumperParts[1], mesh: this.bumperMeshes[1]!, pose: this.coverHangs[1] },
   ]);
   private cageRig: CageRig | null = null;
   /** The car's contact shape: its drawn body (`CarCage`), fitted by `refitCage`. */
@@ -767,9 +769,10 @@ export class DeformableCar extends CarParts {
     this.settleCasters();
   }
 
-  /** Last of every write of the drawn skin or of a panel over it: each bumper cover laid on it, then what the panels of a dented car hide of it sunk under them (`SkinSink`). Whoever reads or writes that skin raises it first. */
+  /** Last of every write of the drawn skin or of a panel over it: each bumper cover laid on it and hung, then what the panels of a dented car hide of it sunk under them (`SkinSink`). Whoever reads or writes that skin raises it first. */
   private finishSkin(): void {
-    this.followCovers();
+    // A bumper hangs by its cover's lowest point over the road: laid on another skin, it is hung again.
+    for (let i = 0; i < 2; i++) if (this.coverStale(i)) this.posePart(this.bumperParts[i]!);
     if (!this.panelsFollow) return;
     const skin = this.body.geometry.getAttribute("position") as THREE.BufferAttribute;
     const laidOn = skin.version;
@@ -839,10 +842,22 @@ export class DeformableCar extends CarParts {
 
   protected override fitCover(p: DetachPart, drawn: boolean): void {
     const i = p === this.bumperParts[0] ? 0 : 1;
-    this.coverPoses[i]!.copy(p.object.matrix);
-    // A drawn cover is laid once the skin it rides is finished (`finishSkin`); a torn one leaves from the sim's bake, now.
+    const pose = this.coverPoses[i]!;
+    if (!pose.equals(p.object.matrix)) {
+      pose.copy(p.object.matrix);
+      this.coverSkins[i] = -1;
+    }
+    if (drawn) {
+      if (!this.coverStale(i)) return;
+      const skin = this.body.geometry.getAttribute("position") as THREE.BufferAttribute;
+      this.sink.raise();
+      this.layCover(i, skin.array as Float32Array);
+      this.coverSkins[i] = skin.version;
+      return;
+    }
+    // A torn one leaves from the sim's bake.
     this.coverSkins[i] = -1;
-    if (drawn || !this.deform.skinBaked) return;
+    if (!this.deform.skinBaked) return;
     const geometry = tornSkinFor(this.body.geometry);
     this.deform.readBakedSkin(geometry);
     this.layCover(i, geometry.getAttribute("position").array as Float32Array);
@@ -854,15 +869,17 @@ export class DeformableCar extends CarParts {
     if (i === 0) this.standBar(ahead);
   }
 
-  /** Each bumper on the car whose cover was posed since, or last laid on an older skin than the drawn one, is laid on it now, as last posed: a tyre hold moves that skin too, so the cover is the same however long ago the skin was held. */
-  private followCovers(): void {
-    if (!this.deform.skinBaked) return;
-    const skin = this.body.geometry.getAttribute("position") as THREE.BufferAttribute;
-    for (let i = 0; i < 2; i++) {
-      if (this.coverSkins[i] === skin.version || this.bumperParts[i]!.detached) continue;
-      this.layCover(i, skin.array as Float32Array);
-      this.coverSkins[i] = skin.version;
-    }
+  /** Whether bumper `i` is on the car with its cover posed since it was laid, or laid on an older skin than the drawn one: a tyre hold moves that skin too, so the cover is the same however long ago the skin was held. */
+  private coverStale(i: number): boolean {
+    return this.deform.skinBaked && !this.bumperParts[i]!.detached && this.coverSkins[i] !== (this.body.geometry.getAttribute("position") as THREE.BufferAttribute).version;
+  }
+
+  /** Rounded to `HANG_STEP`: a wreck that rolls on its springs over a low bumper moves nothing under it until the bumper has moved. */
+  protected override noteHang(p: DetachPart): void {
+    p.object.updateMatrix();
+    const from = p.object.matrix.elements;
+    const to = this.coverHangs[p === this.bumperParts[0] ? 0 : 1].elements;
+    for (let k = 0; k < to.length; k++) to[k] = Math.round(from[k]! / HANG_STEP) * HANG_STEP;
   }
 
   protected override skinTorn(p: DetachPart): void {
