@@ -40,9 +40,9 @@ export const PRIMER_MATERIAL: readonly (readonly [code: number, id: MaterialId])
   [MATTE_BLACKOUT, MAT.CAR_MATTE_BLACKOUT],
   [CABIN_TRIM, MAT.CAR_CABIN_TRIM],
 ];
-/** A bumper's per-vertex trim attribute: 0 the bumper's own trim, `FITTING_TONE` black or chrome (its exhaust tips and tow hitch, drawn in its one mesh). */
+/** A bumper's per-vertex trim attribute: 0 the bumper's own trim, else the `FITTING_TONE` of what is drawn in its one mesh: exhaust tips and tow hitch in black and chrome, its lamps in the rest. */
 export const FITTING_ATTRIBUTE = "fitting";
-export const FITTING_TONE = { black: 1, chrome: 2 } as const;
+export const FITTING_TONE = { black: 1, chrome: 2, red: 3, amber: 4, clear: 5, dark: 6, cavity: 7 } as const;
 /** A fragment whose interpolated `FITTING_ATTRIBUTE` is over this draws as a fitting (`withFittings`), not the trim: no scratch shows there. */
 export const FITTED_OVER = FITTING_TONE.black - 0.5;
 /**
