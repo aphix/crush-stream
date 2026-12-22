@@ -57,6 +57,23 @@ describe("given the oval in play and one of its lamp posts", () => {
   });
 });
 
+describe("given a guest's oval whose lamp post is off its spot or leans", () => {
+  it("when the host's props are heard with that post standing upright, then he answers that his scene must be cleared first and changes nothing; with it as it is here, that all is done", () => {
+    const w = makeWorld();
+    w.race.showLobby("oval");
+    const lamp = loneLamp(w);
+    const upright = { knocked: new Uint8Array(bitOf(w, 0).length), leans: new Float32Array(0) };
+    const leaning = { ...upright, leans: Float32Array.of(lamp.index, 0.25, 0) };
+    const broken = { ...upright, knocked: bitOf(w, lamp.index) };
+    expect(w.race.hearProps(leaning), "a lean heard").toBe(true);
+    expect(w.race.hearProps(upright), "it leans here, not there").toBe(false);
+    expect(w.race.hearProps(broken), "broken since").toBe(true);
+    expect(w.race.hearProps(upright), "it is broken here, standing there").toBe(false);
+    expect(w.race.propKnocked(lamp.index), "nothing changed").toBe(true);
+    expect(w.race.hearProps(broken), "as it is here").toBe(true);
+  });
+});
+
 describe("given an oval race in which one racer has leaned a lamp post and, seconds later, another breaks it on the way into a head-on", () => {
   /** Frames after which the first car is driven at the lamp (the start's countdown is over), and then the second: past the clip's pre-roll, so its first keyframe holds the lean. */
   const LEAN_FRAME = 5 * 60;

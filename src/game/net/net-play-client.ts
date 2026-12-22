@@ -3,6 +3,7 @@ import { idleDrive } from "../vehicle/car-drive.ts";
 import { CAR_STYLE_IDS } from "../vehicle/car-variants.ts";
 import { HANDLING, VEHICLE_CLASS_IDS } from "../vehicle/vehicle-classes.ts";
 import { EjectQueue } from "./eject-queue.ts";
+import { PropsQueue } from "./props-link.ts";
 import {
   makeSnapshot,
   MAX_NET_CARS,
@@ -79,6 +80,8 @@ export abstract class NetPlayClient {
   private order = 0;
   private lastSeq = -1;
   private readonly ejects = new EjectQueue();
+  /** The host's props waiting for their draw time (`MSG.props`). */
+  private readonly propsIn = new PropsQueue();
   /** The open world's frames of people (`MSG.bodies`): the host's sent through it, a guest's heard through it. */
   protected readonly bodyWire = new BodyWire();
   private readonly reelIn = new ReelParts();
@@ -171,6 +174,7 @@ export abstract class NetPlayClient {
     else if (type === MSG.derby) this.takeDerby();
     else if (type === MSG.reelPart) this.takeReel(this.reelIn.take(data));
     else if (type === MSG.eject) this.ejects.take(this.r);
+    else if (type === MSG.props) this.propsIn.take(this.r);
     else if (type === MSG.look) {
       const heard = readLook(data);
       if (heard && heard.car !== this.car) this.game.wearLook(heard.car, heard.look);
@@ -237,6 +241,7 @@ export abstract class NetPlayClient {
     this.applied.length = 0;
     this.drawnGen = -1;
     this.ejects.clear();
+    this.propsIn.clear();
     this.bodyWire.forget();
   }
 
@@ -373,6 +378,7 @@ export abstract class NetPlayClient {
     const rt = this.now() / 1000 - this.offset - INTERP_DELAY;
     if (!this.game.reelPlaying()) this.drawnGen = drawSnapshots(this.ring, this.ringOrder, this.applied, cars, rt, wallDt, this.game, this.drawnGen);
     this.ejects.due(rt, this.game);
+    this.propsIn.due(rt, this.game);
 
     if (this.car < 0 || this.car >= cars.length || this.hostId === null) return;
     const seat = this.game.seat;

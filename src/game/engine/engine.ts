@@ -221,7 +221,10 @@ export class CrashEngine extends EngineGarage {
     startDerby: (field) => this.netDerbyMatch(true, field),
     setVaporized: (i, on) => this.setVaporized(i, on),
     clearGen: () => this.clearGen(),
-    clearScene: () => this.clearLocal(),
+    clearScene: () => {
+      this.clearLocal();
+      this.race.resetProps();
+    },
     playReel: (reel, startAt) => this.highlights.play(reel, startAt),
     reelPlaying: () => this.highlights.playing,
     launchEjection: (e) => {

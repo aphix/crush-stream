@@ -31,6 +31,7 @@ import { packCrowd } from "./crowd-codec.ts";
 import { ActInbox } from "./act-link.ts";
 import { packSeats } from "./seats-codec.ts";
 import { SeatsOutbox } from "./seats-link.ts";
+import { PropsOutbox, writeProps } from "./props-link.ts";
 import type { Act } from "./act-codec.ts";
 import { OPENWORLD_ID } from "../world/openworld/openworld-course.ts";
 import { ROOM_MAX } from "../../lib/multiplayer/rooms.ts";
@@ -106,6 +107,8 @@ export class NetPlay extends NetPlayClient {
   private readonly actsIn = new ActInbox();
   /** Host: tells when the seat table changed since its last message (`MSG.seats`). */
   private readonly seatsOut = new SeatsOutbox();
+  /** Host: tells when the course's props changed since their last message (`MSG.props`). */
+  private readonly propsOut = new PropsOutbox();
   /** The peer whose act `carriesOutAct` is carrying out: a refused one is answered to it alone. */
   private actFrom = "";
   private readonly carriesOutAct = (actor: number, act: Act): void => this.refuseAct(this.actFrom, this.game.hearAct(actor, act));
@@ -416,6 +419,7 @@ export class NetPlay extends NetPlayClient {
     this.slots.clear();
     this.actsIn.clear();
     this.seatsOut.reset();
+    this.propsOut.reset();
     this.meters.fill(-1);
     this.vetted.clear();
     this.looks.clear();
@@ -621,6 +625,7 @@ export class NetPlay extends NetPlayClient {
       this.syncSeats();
       this.rosterDirty = true;
       this.keyframeDue = true;
+      this.propsOut.joined(this.now() / 1000);
     }
     return car;
   }
@@ -647,6 +652,15 @@ export class NetPlay extends NetPlayClient {
     const table = this.game.seatTable();
     const data = table === null ? null : this.seatsOut.due(table, force);
     if (data !== null) t.send(data, undefined, true);
+  }
+
+  /** Host: the course's props go to every guest, reliably, when one was knocked, leaned or stood up (not while a reel plays: they are the reel's). */
+  private publishProps(t: NetTransport, race: NetRace | null, keyframe: boolean): void {
+    const now = this.now() / 1000;
+    if (race === null || this.game.reelPlaying() || !this.propsOut.due(race.propsSerial, now, keyframe)) return;
+    writeProps(this.w, race, now);
+    t.send(this.w.done(), undefined, true);
+    this.statBytes += this.w.off;
   }
 
   /** Host: the act of a guest was refused with `notice` (nonzero): the seat table goes to him alone, with the notice that tells him why. */
@@ -692,6 +706,7 @@ export class NetPlay extends NetPlayClient {
     const roster = left || this.rosterDirty || this.seq % KEYFRAME_EVERY === 0;
     if (roster) this.publishRoster(t);
     this.publishSeats(t, roster);
+    this.publishProps(t, race, roster);
     const cars = this.game.cars();
     if (cars.length === 0) return;
     const L = this.layoutOf(cars[0]!);

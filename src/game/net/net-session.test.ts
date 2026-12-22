@@ -82,6 +82,9 @@ function fakeGame(raceApplied?: number[], playerName = "") {
           this.clockRun += dt;
         },
         showLobby(_trackId: string): void {},
+        propsSerial: 0,
+        writeProps(): void {},
+        hearProps: (): boolean => true,
         courseId: "havana",
         survivalCourses: [{ id: "havana", name: "Havana" }],
         seatLobby(_self: number): void {},

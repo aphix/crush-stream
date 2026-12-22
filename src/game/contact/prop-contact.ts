@@ -313,6 +313,9 @@ function payKnock(car: DeformableCar, mass: number, closing: number, hits: PropH
 /** A broken post leaves a little slower than the car and close to the road, turning about where it was hit, not thrown over the street. */
 const POST_LIFT = 1;
 const POST_LIFT_SHARE = 0.1;
+/** How fast (m/s) a post broken by a car doing `speed` goes up, and a knocked prop. */
+export const postLift = (speed: number): number => POST_LIFT + speed * POST_LIFT_SHARE;
+export const propLift = (speed: number): number => 2 + speed * 0.25;
 /** How deep (m) the face is put in a corner that had not reached it yet (`payPost`). */
 const CORNER_BITE = 0.01;
 /** Post `slot` breaks at its base under car `i`: nothing of it is solid from here on, this slice's other pieces included, and it flies from where it was hit (`_c`). */
@@ -322,7 +325,7 @@ function breakPost(car: DeformableCar, i: number, s: Surface, slot: number, knoc
   const v = car.velocity;
   s.fellPost(slot);
   knocked[id] = 1;
-  hits.knock(id, i, v.x, POST_LIFT + hypot2(v.x, v.z) * POST_LIFT_SHARE, v.z, posts.over(slot, _c.y));
+  hits.knock(id, i, v.x, postLift(hypot2(v.x, v.z)), v.z, posts.over(slot, _c.y));
   if (closing > 2) hits.fx(_c, _n, closing * 0.4);
 }
 
@@ -407,7 +410,7 @@ function solidContact(car: DeformableCar, i: number, s: Surface, k: number, knoc
   const knocks = role === KNOCK && closing > P[o + PR_KNOCK_V]!;
   if (knocks) {
     knocked[id] = 1;
-    hits.knock(id, i, v.x * 1.1 - nx * 1.5, 2 + hypot2(v.x, v.z) * 0.25, v.z * 1.1 - nz * 1.5);
+    hits.knock(id, i, v.x * 1.1 - nx * 1.5, propLift(hypot2(v.x, v.z)), v.z * 1.1 - nz * 1.5);
     payKnock(car, P[o + PR_MASS]!, closing, hits);
     return;
   }
