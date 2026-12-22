@@ -378,11 +378,47 @@ describe("given a guest whose last car another player took, so that his reset sa
     expect(f.seats.respawned(1), "control: the first reset's car").toBe(1);
     expect(f.seats.lastDrivenBy(1), "the car he last drove").toBe(1);
     f.table.leave(2);
-    f.seats.getOut(1);
+    f.seats.getOut(1, DRIVER_SIDE);
     expect(f.table.carOf(1), "control: he is out").toBe(-1);
     expect(f.seats.respawned(1), "the second reset's car").toBe(1);
     expect(f.table.driverOf(1), "who drives his own car").toBe(1);
     expect(f.table.driverOf(PARKED_SEDAN), "who drives the other").toBe(-1);
+  });
+});
+
+describe("given a guest on foot who gave up on a get-in and pressed reset, his get-in and its take-back reaching the host late", () => {
+  it("when both arrive after the reset, then the get-in is refused, the take-back frees nothing and he stays at the wheel the reset gave him", () => {
+    const f = fixture();
+    walkUp(f, 1, PARKED_SEDAN, DRIVER_SIDE);
+    expect(f.seats.respawned(1, true), "the reset's car").toBe(1);
+    expect(f.seats.getIn(1, PARKED_SEDAN), "the late get-in").toBe(SEATS_NOTICE.noCar);
+    expect(f.seats.getOut(1), "the late take-back").toBe(SEATS_NOTICE.none);
+    expect(f.table.driverOf(1), "who drives his car").toBe(1);
+    expect(f.table.driverOf(PARKED_SEDAN), "who drives the one he asked for").toBe(-1);
+  });
+
+  it("when the get-in arrives first and gives him the seat beside the host, then the reset takes him from it to his own wheel, and the late take-back leaves him there", () => {
+    const f = fixture();
+    walkUp(f, 1, 0, PASSENGER_DOOR);
+    expect(f.seats.getIn(1, 0), "the get-in").toBe(SEATS_NOTICE.none);
+    expect(f.table.holderOf(0, 1), "control: he has the seat, still on foot").toBe(1);
+    expect(f.seats.respawned(1, true), "the reset's car").toBe(1);
+    expect(f.table.holderOf(0, 1), "the seat beside the host").toBe(-1);
+    expect(f.seats.getOut(1), "the late take-back").toBe(SEATS_NOTICE.none);
+    expect(f.table.driverOf(1), "who drives his car").toBe(1);
+  });
+
+  it("when he later gets out by a door, gets in another car and takes that back, then each frees his seat", () => {
+    const f = fixture();
+    walkUp(f, 1, 1, DRIVER_SIDE);
+    f.seats.respawned(1, true);
+    expect(f.seats.getOut(1, DRIVER_SIDE), "out by his door").toBe(SEATS_NOTICE.none);
+    expect(f.table.carOf(1), "out: the car he sits in").toBe(-1);
+    standAt(f, 1, PARKED_SEDAN, DRIVER_SIDE);
+    f.seats.getIn(1, PARKED_SEDAN);
+    expect(f.table.driverOf(PARKED_SEDAN), "control: he has the seat").toBe(1);
+    expect(f.seats.getOut(1), "the take-back").toBe(SEATS_NOTICE.none);
+    expect(f.table.carOf(1), "taken back: the car he sits in").toBe(-1);
   });
 });
 
