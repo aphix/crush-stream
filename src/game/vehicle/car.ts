@@ -824,10 +824,10 @@ export class DeformableCar extends CarParts {
     if (!this.panelsFollow || !this.deform.skinBaked) return;
     const strength = this.nearView ? smoothingNow() : 0;
     if (p === this.hoodPart) {
-      this.skinHood();
+      this.skinHood(true);
       smoothNormals(this.hood.geometry, this.hoodRest, strength, this.drawnRest("hood"));
     } else if (p === this.lidPart) {
-      this.skinTrunk();
+      this.skinTrunk(true);
       smoothNormals(this.trunk.geometry, this.trunkRest, strength, this.drawnRest("trunk"));
       // The pane a roof-hinged gate carries is part of its loose shape, shattered or not.
       for (const g of this.glassPanes) {
@@ -929,22 +929,22 @@ export class DeformableCar extends CarParts {
     if (this.skinFollows("doorR")) smoothNormals(this.doorMeshR.geometry, this.doorRRest, strength, this.drawnRest("doorR"));
   }
 
-  /** The bonnet on the body's lattice, buckled into its ridge at the crease line by the crush its hinge value holds (`ridgeHeight`); the cage's hood stands the same (`readCageLive`). */
-  private skinHood(): void {
+  /** The bonnet on the body's lattice, buckled into its ridge at the crease line by the crush its hinge value holds (`ridgeHeight`); the cage's hood stands the same (`readCageLive`). `torn`: as the sim's own lattice has it, the loose part's shape. */
+  private skinHood(torn = false): void {
     const spec = this.hoodPart.swing!.spec;
     this.hoodRidgeAt = this.hoodPart.hingeT;
     const height = ridgeHeight(spec, this.hoodRidgeAt);
-    this.deform.skinPanel(this.hood.geometry, this.hoodRest, "bonnet", this.hoodOrigin, 0, undefined, height <= 0);
+    this.deform.skinPanel(this.hood.geometry, this.hoodRest, "bonnet", this.hoodOrigin, 0, undefined, height <= 0, !torn);
     if (height <= 0) return;
     creaseStations(spec, this.hoodOrigin.z, this.hoodStations, 0);
     raiseRidge((this.hood.geometry.getAttribute("position") as THREE.BufferAttribute).array as Float32Array, this.hoodRest, this.hoodOrigin.z, this.hoodStations, height);
     computeNormalsFast(this.hood.geometry);
   }
 
-  private skinTrunk(): void {
+  private skinTrunk(torn = false): void {
     // The gate's frame and spoiler (from `surround`) dent with the rear glass; the boot cage's ±15 % clamp would flatten them.
     const surround = this.trunk.geometry.userData.surround as number | undefined;
-    this.deform.skinPanel(this.trunk.geometry, this.trunkRest, "boot", this.trunkOrigin, 0, surround);
+    this.deform.skinPanel(this.trunk.geometry, this.trunkRest, "boot", this.trunkOrigin, 0, surround, true, !torn);
     if (surround !== undefined) this.deform.skinPanel(this.trunk.geometry, this.trunkRest, "glassRear", this.trunkOrigin, surround);
   }
 

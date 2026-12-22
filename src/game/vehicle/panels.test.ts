@@ -350,3 +350,21 @@ describe("given every style's detachable panels as they read once they come off"
     }
   });
 });
+
+/** How much (m) of its length a hood may lose to a hit on the car's flank. */
+const HOOD_KEEPS_M = 0.01;
+
+describe("given a hatchback, whose hood reaches back past the cage that bends it", () => {
+  it(`when its flank is driven into a wall at 12 km/h, then its hood is as long as it was built, to ${HOOD_KEEPS_M * 100} cm: no strip of it is drawn in to where its cage ends`, () => {
+    const car = probe("hatchback");
+    const length = (): number => {
+      const box = new THREE.Box3().setFromArray(positions(car.hoodMesh));
+      return box.max.z - box.min.z;
+    };
+    const built = length();
+    runWall(12, 1, "side", { car });
+    car.updateSkin();
+    expect(car.crashed, "the control: the hit crashed the car, so its cage bends its hood").toBe(true);
+    expect(built - length(), "hood length lost (m)").toBeLessThan(HOOD_KEEPS_M);
+  });
+});
