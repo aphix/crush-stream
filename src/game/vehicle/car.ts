@@ -762,14 +762,21 @@ export class DeformableCar extends CarParts {
     this.setPartsUnseen(unseen);
   }
 
-  /** Whether a tyre hold's lift waits to be laid on a mesh (`settleHold`). */
+  /** Whether a tyre hold's lift waits to be laid on a mesh, or let a wheel's move pass that a nearer camera would see (`settleHold`). */
   get holdOwed(): boolean {
-    return this.bodyTyres?.owes === true || (this.hoodTyres?.owes === true && !this.hoodOff());
+    return this.holdIgnored > 0 || this.bodyTyres?.owes === true || (this.hoodTyres?.owes === true && !this.hoodOff());
   }
 
-  /** Lays on the meshes the lifts their holds noted, unless no camera sees the car: before it is drawn. */
+  /** The furthest a wheel stands from where a tyre hold last read it (`TyreSkin.ignored`). */
+  private get holdIgnored(): number {
+    return Math.max(this.bodyTyres?.ignored ?? 0, this.hoodOff() ? 0 : (this.hoodTyres?.ignored ?? 0));
+  }
+
+  /** Lays on the meshes the lifts their holds noted, and finds them again where a wheel's move they let pass is over `holdDrift` now (a paused game's camera came near), unless no camera sees the car: before it is drawn. */
   settleHold(): void {
-    if (!this.holdDeferred) this.layOwedHold();
+    if (this.holdDeferred) return;
+    if (this.holdIgnored > this.holdDrift) this.holdSkinOffTyres(false);
+    this.layOwedHold();
   }
 
   protected override skinTorn(p: DetachPart): void {
