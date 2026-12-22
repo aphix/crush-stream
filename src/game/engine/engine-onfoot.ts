@@ -268,7 +268,6 @@ export class OnFootDirector {
   arrest(): void {
     if (!this.flow.active) return;
     this.interact.dropCup();
-    this.interact.carry.drop();
     // A guest still waiting for a seat gives it up once the host's answer is in (`settle`).
     if (!this.ride.waiting) this.giveUpSeat();
     this.flow.arrest();

@@ -734,17 +734,11 @@ export class PropBodies {
     return false;
   }
 
-  /** Prop `i`'s middle after the last step into `p`; false while it is not knocked out. */
-  middle(i: number, p: THREE.Vector3): boolean {
+  /** Prop `i`'s middle after the last step into `p`, and its velocity into `v`; false while it is not knocked out. */
+  centre(i: number, p: THREE.Vector3, v: THREE.Vector3): boolean {
     if (this.state[i] !== OUT) return false;
     const o = i * 7;
     p.set(this.cur[o]!, this.cur[o + 1]!, this.cur[o + 2]!);
-    return true;
-  }
-
-  /** As `middle`, and its velocity into `v`. */
-  centre(i: number, p: THREE.Vector3, v: THREE.Vector3): boolean {
-    if (!this.middle(i, p)) return false;
     readLinvel(this.bodies[i]!, _lin, 0);
     v.fromArray(_lin);
     return true;

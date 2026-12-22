@@ -4,9 +4,11 @@ import { MAX_CARS } from "../scenes/fleet.ts";
 import { Reader, Writer } from "./codec.ts";
 import { MOVED, MOVED_POSE, MovedProps, readMovedProps } from "./moved-props.ts";
 
-/** Where a row's bytes are after the count: its holder, its turn. */
+/** Where the first row's bytes are, after the count: its start, its holder, its turn, its end. */
+const ROW_AT = 1;
 const WHO_AT = 3;
 const TURN_AT = 17;
+const ROW_END = 21;
 
 /** Placement 300 let go of a second time by a throw, and 7 in car 2's player's hands. */
 function table(): MovedProps {
@@ -45,17 +47,28 @@ describe("given the host's table of a bin thrown and one in a player's hands", (
     bytes[at] = value;
     return bytes;
   };
+  /** A full table's bytes with its first row once more at the end. */
+  const oneTooMany = (): Uint8Array => {
+    const moved = new MovedProps();
+    while (!moved.full) moved.add(moved.count);
+    const full = sent(moved);
+    return Uint8Array.of(moved.count + 1, ...full.subarray(ROW_AT), ...full.subarray(ROW_AT, ROW_END));
+  };
   const refused = [
-    { it: "names more rows than the table has", bytes: withByte(0, 65) },
-    { it: "names a holder no room seats", bytes: withByte(WHO_AT, MAX_CARS) },
-    { it: "has a turn that is none", bytes: withByte(TURN_AT, 255) },
-    { it: "is cut short", bytes: good.slice(0, -1) },
+    { it: "has a row more than the table", bytes: oneTooMany(), why: "too many moved props" },
+    { it: "names a holder no room seats", bytes: withByte(WHO_AT, MAX_CARS), why: "a moved prop's holder" },
+    { it: "has a turn that is none", bytes: withByte(TURN_AT, 255), why: "a moved prop's turn" },
   ];
-  for (const { it: what, bytes } of refused) {
-    it(`when the message ${what}, then it is refused`, () => {
+  for (const { it: what, bytes, why } of refused) {
+    it(`when the message ${what}, then it is refused for that`, () => {
       expect(() => read(bytes)).toThrow(RangeError);
+      expect(() => read(bytes)).toThrow(why);
     });
   }
+
+  it("when the message is cut short, then it is refused", () => {
+    expect(() => read(good.slice(0, -1))).toThrow(RangeError);
+  });
 });
 
 describe("given a table with no row left", () => {

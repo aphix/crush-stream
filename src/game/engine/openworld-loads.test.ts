@@ -69,11 +69,6 @@ function machine(own: number, people: People, wall: { up: boolean }, physics: Ph
         if (body !== undefined) out.copy(body.at);
         return body !== undefined;
       },
-      propMiddle: (index, out) => {
-        const body = bodies.get(index);
-        if (body !== undefined) out.copy(body.at);
-        return body !== undefined;
-      },
       propRests: (index, pose) => {
         const body = bodies.get(index);
         if (body?.still !== true) return false;
@@ -236,6 +231,18 @@ describe("given a guest with a litter bin in his hands", () => {
     expect(Math.hypot(r.host.moved.pose[0]! - AHEAD.x, r.host.moved.pose[2]! - AHEAD.z), "from his hands (m)").toBeLessThan(1e-3);
     expect(Array.from(r.host.moved.vel.subarray(0, 3)), "its velocity (m/s)").toEqual([0, 0, 0]);
   });
+
+  for (const [dirX, dirZ] of [[0, 0], [1, 1]] as const) {
+    it(`when he says he throws it along (${dirX}, ${dirZ}), which is no direction, then it falls from his hands at no speed`, () => {
+      const r = room();
+      r.guestHolds();
+      const act = new Act();
+      Object.assign(act, { kind: ACT.letGo, arg: LET_GO.throw, eyeX: AHEAD.x, eyeY: AHEAD.y, eyeZ: AHEAD.z, dirX, dirZ });
+      r.host.loads.hear(GUEST, act);
+      expect(r.host.moved.who[0], "control: it has left his hands").toBe(MOVED.loose);
+      expect(Array.from(r.host.moved.vel.subarray(0, 3)), "its velocity (m/s)").toEqual([0, 0, 0]);
+    });
+  }
 
   it("when he says he puts it down 2 m under the street, then it stands on the street", () => {
     const r = room();
