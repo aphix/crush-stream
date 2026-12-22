@@ -100,7 +100,7 @@ export class Stoops {
     }
   }
 
-  /** Someone standing at a stoop's door at (`xs[at]`, `zs[at]`) whom a push or a flinch took past the stone's side or through the house's face is held at that edge: past it she would drop to the street. Held at the side she gives way down the steps instead, until she is `gap` m from the neighbour who pushed her there. */
+  /** Someone standing at a stoop's door at (`xs[at]`, `zs[at]`) whom a push or a flinch took past the stone's side or through the house's face is held at that edge: past it she would drop to the street. Held at the side by a neighbour's push she gives way down the steps instead, until she is `gap` m from the neighbour (0: nobody pushed her). */
   keepOn(xs: Float32Array, zs: Float32Array, at: number, gap: number): void {
     const x = xs[at]!;
     const z = zs[at]!;
@@ -118,7 +118,7 @@ export class Stoops {
       const side = STOOP.width / 2 - EDGE_KEEP;
       const over = Math.max(-side, Math.min(side, across)) - across;
       let to = Math.max(0, out);
-      if (over !== 0) {
+      if (over !== 0 && gap > 0) {
         const beside = Math.max(0, gap - Math.abs(over));
         to += Math.sqrt(gap * gap - beside * beside);
         if (to > LANDING_FLAT && to < STEP_BELOW) to = STEP_BELOW;

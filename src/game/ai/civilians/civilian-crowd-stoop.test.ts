@@ -312,14 +312,30 @@ describe("given the city's own map, its residents standing out at a door by thei
     }
   });
 
+  /** The crowd at the middle of `person`'s flinch from the trouble she sees, as the jumpiest makes it: a step back of the whole `RECOIL_STEP_METRES`. */
+  function midFlinch(crowd: CivilianCrowd, person: number): void {
+    crowd.state.jumpyLook[person] = lookOf(crowd.state.seed, crowd.state.ints, person * RESIDENT_INT_STRIDE);
+    crowd.state.jumpy[person] = 1;
+    crowd.step(ARRIVES / DECISION_HZ + ACTIVITY_SECONDS.recoil / 2, [], true);
+    expect(crowd.poses.activity[person], "control: she is flinching").toBe(ACTIVITY.recoil);
+  }
+
   it("when she flinches back from trouble in the street, then she stays on the landing: not through the house's face and down to the street", () => {
     const { crowd, persons } = standing(home, PURPOSE.lookOn, [0]);
-    // The jumpiest step back the whole `RECOIL_STEP_METRES`; the calmest would not reach the house's face.
-    crowd.state.jumpyLook[persons[0]!] = lookOf(crowd.state.seed, crowd.state.ints, persons[0]! * RESIDENT_INT_STRIDE);
-    crowd.state.jumpy[persons[0]!] = 1;
-    crowd.step(ARRIVES / DECISION_HZ + ACTIVITY_SECONDS.recoil / 2, [], true);
-    expect(crowd.poses.activity[persons[0]!], "control: she is flinching").toBe(ACTIVITY.recoil);
+    midFlinch(crowd, persons[0]!);
     expect(crowd.poses.feetY[persons[0]!], "her feet (m)").toBeCloseTo(STOOP.sill, 3);
+  });
+
+  it("when she stands alone at the landing's side and flinches along the front past its edge, then she stays on the landing, no nearer the steps", () => {
+    const { crowd, persons } = standing(home, PURPOSE.lookOn, [LATERAL_MAX]);
+    const [person] = persons as [number];
+    seesTrouble(crowd, person, home.doorX - detSin(home.yaw) * HAZARD_OUT, home.doorZ - detCos(home.yaw) * HAZARD_OUT);
+    midFlinch(crowd, person);
+    const dx = crowd.poses.x[person]! - home.doorX;
+    const dz = crowd.poses.z[person]! - home.doorZ;
+    expect(dx * detSin(home.yaw) + dz * detCos(home.yaw), "control: she is held at the side (m across)").toBeCloseTo(0.65, 2);
+    expect(crowd.poses.feetY[person], "her feet (m)").toBeCloseTo(STOOP.sill, 3);
+    expect(Math.abs(dx * detCos(home.yaw) - dz * detSin(home.yaw)), "how far she moved toward the steps (m)").toBeLessThan(0.02);
   });
 
   /** Puts resident `person` of `crowd`, standing at her door, in a fight met `out` m out from the home's face on its door's line, with `partner` (-1: nobody). */
