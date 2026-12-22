@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
+import type { DeformableCar } from "../vehicle/car.ts";
 import { applyMarkMap, SkidMarks, type MarkRenderer } from "./engine-marks.ts";
 import { OFF_MENU, TRACKS } from "../world/tracks/index.ts";
 import { Track } from "../world/track.ts";
@@ -12,6 +13,8 @@ const MAP_SIZE = 64;
 const FOCUS = [0, 0] as const;
 /** A tyre's mark width (m), `TYRE_W` in engine-marks.ts. */
 const TYRE_W = 0.24;
+/** A wheel pass over no cars: it tells the map only whether a sim step ran. */
+const NO_CARS: readonly DeformableCar[] = [];
 /** The map sizes the FX tiers use (`MARK_RES` in engine-cine.ts). */
 const TIER_MAP_SIZES = [1024, 2048] as const;
 
@@ -67,6 +70,32 @@ describe("given the mark map with a wheel laying one stamp every frame", () => {
     expect(drawn.renders, "the first frame's stamp waits for the second").toBe(0);
     marks.flush(renderer, WALL_DT, ...FOCUS);
     expect(drawn.quads, "the second flush draws it").toBe(1);
+  });
+});
+
+describe("given wheels sliding on a screen faster than the sim, a stamp laid on every frame", () => {
+  it("when a sim step runs on every third of 60 frames, then the map is drawn once a step, 20 times, and no stamp is lost", () => {
+    const { marks, renderer, drawn } = settledMarks();
+    for (let frame = 0; frame < 60; frame++) {
+      marks.update(NO_CARS, WALL_DT, false, frame % 3 === 0);
+      layStamp(marks);
+      marks.flush(renderer, WALL_DT, ...FOCUS);
+    }
+    expect(drawn.renders, "render() calls into the mark map").toBe(20);
+    for (let frame = 0; frame < 2; frame++) marks.flush(renderer, WALL_DT, ...FOCUS);
+    expect(drawn.quads, "stamp quads drawn once the last frames' are in").toBe(60);
+  });
+
+  it("when every wheel of a pile-up slides and no step runs for 10 frames, then the map is drawn before its buffers overflow and no stamp is lost", () => {
+    const { marks, renderer, drawn } = settledMarks();
+    const slots = marks.wheels.slip.length;
+    for (let frame = 0; frame < 10; frame++) {
+      marks.update(NO_CARS, WALL_DT, false, false);
+      for (let slot = 0; slot < slots; slot++) marks["queue"](slot, frame, slot, frame + 1, slot, TYRE_W, 0, 1);
+      marks.flush(renderer, WALL_DT, ...FOCUS);
+    }
+    for (let frame = 0; frame < 2; frame++) marks.flush(renderer, WALL_DT, ...FOCUS);
+    expect(drawn.quads, "stamp quads drawn once the last frames' are in").toBe(10 * slots);
   });
 });
 

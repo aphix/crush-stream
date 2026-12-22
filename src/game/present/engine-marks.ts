@@ -115,8 +115,10 @@ export const MARK_SLIP = 0.04;
 const FADE_EVERY = 0.6;
 /** Fades that take a full-ink texel to 0 (one 8-bit step each): a map with no stamps for this many is empty, and its fade is skipped. */
 const FADES_TO_EMPTY = 255;
-/** Frames the stamps wait to go into the map in one draw (a wheel's mark is drawn at most this many frames late). */
+/** The stamps go into the map in one draw on this frame counted from one that ran a sim step: each draw rebuilds the map's mips, and a screen faster than the sim must not ask for more of them. */
 const DRAW_EVERY_FRAMES = 2;
+/** Frames of every wheel's stamp the buffers hold: a 240 Hz screen can wait two frames for a step and draws on the one after it, with one to spare. */
+const HELD_FRAMES = 4;
 /** Largest map texel (m): a 24 cm tyre is wider than its diagonal (14 cm), so a stamp covers a texel centre in every row it crosses (no dots). */
 const MARK_TEXEL = 0.1;
 /** The window moves in steps of this fraction of its size (a whole number of texels), wiping the band each step enters. */
@@ -163,7 +165,7 @@ export class SkidMarks {
   private readonly ink: Float32Array;
   private readonly stamp: THREE.Mesh;
   private readonly fade: THREE.Mesh;
-  /** Quads the stamp buffers hold: every wheel's stamp for `DRAW_EVERY_FRAMES` frames. */
+  /** Quads the stamp buffers hold: every wheel's stamp for `HELD_FRAMES` frames. */
   private readonly cap: number;
   private readonly maxCars: number;
   private readonly hasPrev: Uint8Array;
@@ -178,8 +180,10 @@ export class SkidMarks {
   /** Per car: launch spin held and eased out, so a boost launch lays two tapering stripes, not a 1 m dab. */
   private readonly spinHold: Float32Array;
   private quads = 0;
-  /** `flush` calls since the last draw that found stamps waiting. */
+  /** `flush` calls since the first with a sim step and stamps waiting; 0 until then. */
   private framesQueued = 0;
+  /** The cars moved by a sim step this frame; true too on a frame with no wheel pass (paused), so waiting stamps are not held back. */
+  private stepped = true;
   private fadeAcc = 0;
   /** Fades the map still needs before it holds no ink: 0 after a full wipe, `FADES_TO_EMPTY` after each stamp draw. */
   private fadesOwed = 0;
@@ -191,7 +195,7 @@ export class SkidMarks {
   constructor(maxCars: number) {
     const slots = maxCars * 4;
     this.maxCars = maxCars;
-    this.cap = slots * DRAW_EVERY_FRAMES;
+    this.cap = slots * HELD_FRAMES;
     this.wheels = {
       slip: new Float32Array(slots),
       scrape: new Uint8Array(slots),
@@ -314,9 +318,11 @@ export class SkidMarks {
    * Other `cars` than last time forget the wheel history: another car's last place is no slip.
    * What a wheel stands on is the contact the sim kept for it (`DeformableCar.wheelHit`, `wheelsDown`), the one its grip came from, so mark, smoke, spatter and squeal agree with the grip.
    * It is of the last slice's end, up to a slice's travel ahead of the drawn wheel: a mark changes surface that much early. `mirrored`: no slice ran on `cars` here (a guest's), so the ground under each wheel is asked.
+   * `stepped`: a sim step ran this frame (`flush` waits for one); always true of cars that are not stepped here.
    */
-  update(cars: readonly DeformableCar[], simDt: number, mirrored = false): void {
+  update(cars: readonly DeformableCar[], simDt: number, mirrored = false, stepped = true): void {
     const w = this.wheels;
+    this.stepped = stepped;
     if (simDt <= MIN_SIM_DT) return;
     if (cars !== this.of) {
       this.wipeWheels();
@@ -413,11 +419,12 @@ export class SkidMarks {
 
   /**
    * Draw the queued stamps and the periodic fade into the map; call once per frame before the main render, with the ground
-   * position the shot watches (`focusX`, `focusZ`), which the window follows. Stamps wait up to `DRAW_EVERY_FRAMES` calls and go in one
-   * `render()`: a fade, a wipe or a window step never waits.
+   * position the shot watches (`focusX`, `focusZ`), which the window follows. Stamps wait for a frame with a sim step and go in one
+   * `render()` on the next; a fade, a wipe, a window step or a buffer with no room for another frame never waits.
    */
   flush(renderer: MarkRenderer, wallDt: number, focusX: number, focusZ: number): void {
-    const rt = this.rt;
+    const { rt, stepped } = this;
+    this.stepped = true;
     if (!rt || !this.on) return;
     this.fadeAcc += wallDt;
     const due = this.fadeAcc >= FADE_EVERY;
@@ -430,7 +437,11 @@ export class SkidMarks {
     const moved = !this.needsClear && (rect.x !== fromX || rect.y !== fromZ);
     const wiped = this.needsClear || moved;
     if (!wiped && !fade && this.quads === 0) return;
-    if (!wiped && !fade && ++this.framesQueued < DRAW_EVERY_FRAMES) return;
+    const full = this.quads + this.wheels.slip.length > this.cap;
+    if (!wiped && !fade && !full) {
+      if (this.framesQueued === 0 && !stepped) return;
+      if (++this.framesQueued < DRAW_EVERY_FRAMES) return;
+    }
     this.framesQueued = 0;
     const prevTarget = renderer.getRenderTarget();
     const ac = renderer.autoClear;

@@ -709,14 +709,14 @@ export class Cinematics {
 
   /**
    * Once the cars stand where this frame draws them: tyre marks, smoke and hub sparks from the slip of the wheels of `cars` (the ones the tyre voices hear), which moved over `drawnDt` sim s since the last frame.
-   * `mirrored`: `SkidMarks.update`'s. `listening`: audio is on; at tier "off" the pass runs for the tyre voices alone, so with nobody listening that tier costs nothing here.
+   * `mirrored`, `stepped`: `SkidMarks.update`'s. `listening`: audio is on; at tier "off" the pass runs for the tyre voices alone, so with nobody listening that tier costs nothing here.
    */
-  wheelFrame(wallDt: number, simDt: number, cars: readonly DeformableCar[], drawnDt: number, mirrored: boolean, fxDensity: number, listening: boolean): void {
+  wheelFrame(wallDt: number, simDt: number, cars: readonly DeformableCar[], drawnDt: number, mirrored: boolean, stepped: boolean, fxDensity: number, listening: boolean): void {
     if (this.tierNow === "off" && !listening) {
       this.marks.forget();
       return;
     }
-    this.marks.update(cars, drawnDt, mirrored);
+    this.marks.update(cars, drawnDt, mirrored, stepped);
     if (this.tierNow === "off") return;
     if (this.marks.slipping) this.emitSlipFx(cars.length, wallDt, fxDensity);
     this.tyreSmoke.update(Math.max(simDt, wallDt * 0.6), this.view.camera);
