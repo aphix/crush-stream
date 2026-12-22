@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { DeformableCar } from "../vehicle/car.ts";
-import { CLASSES, carClass } from "../vehicle/vehicle-classes.ts";
+import { cageLift } from "../vehicle/car-cage-rig.ts";
 import { detSin, detCos, detAtan2 } from "../kernel/physics-core.js";
 import { bodyContact, BODY_HARD, BODY_I, BODY_M, BODY_SIZE, BODY_VX, BODY_VZ, BODY_W, BODY_X, BODY_Z, CT_DEPTH, CT_E, CT_JMAX, CT_MU, CT_NX, CT_NZ, CT_SIZE, CT_X, CT_Z, OUT_EBS_A, OUT_PUSH_A, OUT_SIZE } from "./body-contact.ts";
 import { FACE_ROW, type FaceSpan } from "../deform/deform-contact.ts";
@@ -464,7 +464,7 @@ function carBox(car: DeformableCar, out: ContactBox): ContactBox {
     if (y < low) low = y;
     if (y > high) high = y;
   }
-  const lift = CLASSES[carClass(car)].lift;
+  const lift = cageLift(car);
   out.x = p.x + car.rightFlat.x * midX + car.fwdFlat.x * midZ;
   out.y = p.y + lift + (low + high) / 2;
   out.z = p.z + car.rightFlat.z * midX + car.fwdFlat.z * midZ;
@@ -514,7 +514,7 @@ export function partContact(car: DeformableCar, box: ContactBox, dt: number): ty
   lane.face = lz + lane.dir * ez;
   lane.length = 2 * ez;
   // The doors, mirrors and panels stand at the style's own heights; a lifted class's body rides over them (`bodyEdge` reads the world's).
-  const lift = CLASSES[carClass(car)].lift;
+  const lift = cageLift(car);
   const bottom = box.y - box.hy - p.y;
   const top = box.y + box.hy - p.y;
   lane.bottom = bottom - lift;

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { DOOR_OPEN_MAX, HINGE_TEAR_J, MIRROR_BREAK_J, MIRROR_FOLD_MAX } from "../vehicle/car-core.ts";
-import { CLASSES, carClass } from "../vehicle/vehicle-classes.ts";
+import { cageLift } from "../vehicle/car-cage-rig.ts";
 import type { LidProfile } from "../vehicle/car-parts.ts";
 import type { BodyStyle } from "../vehicle/car-variants.ts";
 import { MIRROR_REACH } from "../vehicle/part-geometry.ts";
@@ -303,7 +303,7 @@ function angleClearingSolid(car: DeformableCar, side: -1 | 1, angle: number, box
  * A door the solid stands against even shut is the body's to hold.
  */
 export function shutDoorsOnSolid(car: DeformableCar, box: ContactBox, dt: number): void {
-  const groundY = car.group.position.y + CLASSES[carClass(car)].lift;
+  const groundY = car.group.position.y + cageLift(car);
   if (!doorInHeights(car.style.door, box.y - box.hy - groundY, box.y + box.hy - groundY)) return;
   for (let q = 0; q < SIDES.length; q++) {
     const side = SIDES[q]!;
