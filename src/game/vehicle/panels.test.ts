@@ -412,12 +412,12 @@ const RIM_PARTS_M = 0.005;
 describe("given a sedan's hood shut on its fenders", () => {
   it(`when the nose takes a 10 km/h hit on one side, then no point of the hood's rim stands more than ${RIM_PARTS_M * 1000} mm further off the skin beside it than it did`, () => {
     const car = probe();
-    const { mesh, near } = { mesh: car.hoodMesh, near: new THREE.Vector3() };
-    /** How far each hood vertex stands off the body's own skin. */
+    const mesh = car.hoodMesh;
+    const near = new THREE.Vector3();
+    /** How far each hood vertex stands off the body's own skin, nothing of it sunk. */
     const gaps = (only: readonly number[] | null): Map<number, number> => {
       car["sink"].raise();
       const body = panelTriangles(car, car.body);
-      car["sink"].lay();
       mesh.updateMatrix();
       const skin = Array.from({ length: body.length / 9 }, (_, t) => new THREE.Triangle(new THREE.Vector3().fromArray(body, t * 9), new THREE.Vector3().fromArray(body, t * 9 + 3), new THREE.Vector3().fromArray(body, t * 9 + 6)));
       const at = mesh.geometry.getAttribute("position") as THREE.BufferAttribute;
