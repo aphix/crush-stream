@@ -250,13 +250,14 @@ describe("given him on foot with a litter bin in his hands", () => {
     rig.standAt(door.x, door.z, Math.atan2(inward.x, inward.z));
     const index = takeLoad(PREFAB.litterBin);
     const at = new THREE.Vector3();
+    const inCar = new THREE.Vector3();
     const body = Math.max(-car.cage.fields.planBox[0]!, car.cage.fields.planBox[1]!);
     let nearest = Infinity;
     rig.press("Enter");
     for (let frame = 0; frame < 2.5 / FRAME; frame++) {
       rig.run(FRAME);
       rig.engine["ragdolls"].propAt(index, at, new THREE.Vector3());
-      nearest = Math.min(nearest, Math.abs(car.group.worldToLocal(at).x));
+      nearest = Math.min(nearest, Math.abs(car.group.worldToLocal(inCar.copy(at)).x));
     }
     expect(interact().carry.index, "in his hands").toBe(-1);
     expect(nearest, "its middle's nearest to the car's middle line (m), against the body's side and half the bin").toBeGreaterThan(body + BIN_HALF - 0.01);
