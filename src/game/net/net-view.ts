@@ -1,12 +1,27 @@
+import * as THREE from "three";
+import { TELEPORT_M } from "../kernel/constants.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { EXIT_PANES } from "../vehicle/car-core.ts";
 import { carriesWreck } from "./car-pose.ts";
-import type { Snapshot } from "./codec.ts";
+import type { CarFrame, Snapshot } from "./codec.ts";
 import type { NetGame } from "./net-ports.ts";
+
+const _angles = new THREE.Euler();
+const _from = new THREE.Quaternion();
+const _to = new THREE.Quaternion();
+
+/** Whether the car was placed (a respawn) between frames `from` and `to`, `gap` s apart: it is over `TELEPORT_M` off where its speed took it (snapshots lost at 60 m/s leave a longer gap than that by driving alone). */
+function wasPlaced(from: CarFrame, to: CarFrame, gap: number): boolean {
+  const dx = to.x - from.x - from.vx * gap;
+  const dy = to.y - from.y - from.vy * gap;
+  const dz = to.z - from.z - from.vz * gap;
+  return dx * dx + dy * dy + dz * dz > TELEPORT_M * TELEPORT_M;
+}
 
 /**
  * Client: every car as of render time `rt` (host clock, s) from the snapshot ring. Poses interpolate
- * between the newest snapshot at or before `rt` and the oldest after it (held at either end); each
+ * between the newest snapshot at or before `rt` and the oldest after it (held at either end; a car placed in between
+ * is the later one's whole); each
  * car's newest wreck section at or before `rt` is applied once. `ringOrder[k]` is slot k's receive
  * order (0 = empty); `applied[i]` the receive order of the wreck section car i last took.
  * `drawnGen` is the clear count of the snapshot drawn last (-1: none yet); when the one drawn now differs, the host
@@ -41,29 +56,25 @@ export function drawSnapshots(
   if (cleared) game.clearScene();
   for (let i = 0; i < cars.length && i < sa.count; i++) {
     const car = cars[i]!;
-    const fa = sa.cars[i]!;
-    const fb = i < sb.count ? sb.cars[i]! : fa;
+    const fb = i < sb.count ? sb.cars[i]! : sa.cars[i]!;
+    const fa = wasPlaced(sa.cars[i]!, fb, sb.time - sa.time) ? fb : sa.cars[i]!;
     if (cleared) applied[i] = orderA - 1;
     // A car that is whole on the host is repaired here.
     if (!fa.crashed && !fa.marked && carriesWreck(car)) {
       car.resetVisual();
       applied[i] = orderA;
     }
-    let dyaw = fb.yaw - fa.yaw;
-    if (dyaw > Math.PI) dyaw -= Math.PI * 2;
-    else if (dyaw < -Math.PI) dyaw += Math.PI * 2;
-    car.yaw = fa.yaw + dyaw * u;
-    car.pitch = fa.pitch + (fb.pitch - fa.pitch) * u;
-    let droll = fb.roll - fa.roll;
-    if (droll > Math.PI) droll -= Math.PI * 2;
-    else if (droll < -Math.PI) droll += Math.PI * 2;
-    car.roll = fa.roll + droll * u;
+    _from.setFromEuler(_angles.set(fa.pitch, fa.yaw, fa.roll, "YXZ"));
+    _to.setFromEuler(_angles.set(fb.pitch, fb.yaw, fb.roll, "YXZ"));
+    car.group.rotation.setFromQuaternion(_from.slerp(_to, u), "YXZ");
+    car.pitch = car.group.rotation.x;
+    car.yaw = car.group.rotation.y;
+    car.roll = car.group.rotation.z;
     car.group.position.set(
       fa.x + (fb.x - fa.x) * u,
       fa.y + (fb.y - fa.y) * u,
       fa.z + (fb.z - fa.z) * u,
     );
-    car.group.rotation.set(car.pitch, car.yaw, car.roll, "YXZ");
     car.velocity.set(
       fa.vx + (fb.vx - fa.vx) * u,
       fa.vy + (fb.vy - fa.vy) * u,

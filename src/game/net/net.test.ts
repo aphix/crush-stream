@@ -244,6 +244,53 @@ describe("given a host car whose driven wheels spin ahead of the body", () => {
   });
 });
 
+describe("given a client drawing a car between two of the host's snapshots, 33 ms apart", () => {
+  const GAP_S = 1 / 30;
+  const DEG = Math.PI / 180;
+
+  /** The car drawn `u` of the way from the host's pose `from` to its pose `to`, each sent over the wire. */
+  function drawnBetween(from: (host: DeformableCar) => void, to: (host: DeformableCar) => void, u: number): DeformableCar {
+    const host = makeCar();
+    const client = makeCar();
+    from(host);
+    const before = sent(host, 5);
+    to(host);
+    const after = sent(host, 5 + GAP_S);
+    drawSnapshots([before, after], [1, 2], [], [client], 5 + u * GAP_S, 1 / FRAME_HZ, NO_GAME, -1);
+    return client;
+  }
+
+  it("when the car pitches from 80 to 100 degrees, past nose-up, then half way it stands within 1 degree of the shortest turn between the two", () => {
+    const turned = (deg: number) => new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0.7, 0, "YXZ")).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), deg * DEG));
+    const stand = (deg: number) => (host: DeformableCar) => {
+      host.group.rotation.order = "YXZ";
+      host.group.quaternion.copy(turned(deg));
+    };
+    const client = drawnBetween(stand(80), stand(100), 0.5);
+    expect(client.group.quaternion.angleTo(turned(90)) / DEG, "off the slerp (degrees)").toBeLessThan(1);
+    expect(client.yaw, "the car's own yaw is the drawn one").toBe(client.group.rotation.y);
+  });
+
+  it("when the car is respawned 6 m or 300 m away, then every frame in between draws it at the spot it landed on, turned as it landed", () => {
+    for (const metres of [6, 300]) {
+      for (const u of [0.1, 0.5, 0.9]) {
+        const client = drawnBetween((host) => host.spawnFacing(0, 0, 0, 0), (host) => host.spawnFacing(metres, 0, 1, 0), u);
+        expect(client.group.position.x, `${metres} m, ${u} of the way: x`).toBeCloseTo(metres, 4);
+        expect(client.yaw, `${metres} m, ${u} of the way: yaw`).toBeCloseTo(1, 3);
+      }
+    }
+  });
+
+  it("when the car drives on at 60 m/s and the snapshots between are lost for 0.1 s, then half way it is drawn half way, not where it will be", () => {
+    const [host, client] = [makeCar(), makeCar()];
+    host.spawnFacing(0, 0, 0, 60);
+    const before = sent(host, 5);
+    host.group.position.z += 6;
+    drawSnapshots([before, sent(host, 5.1)], [1, 2], [], [client], 5.05, 1 / FRAME_HZ, NO_GAME, -1);
+    expect(client.group.position.z, "metres driven").toBeCloseTo(3, 3);
+  });
+});
+
 describe("given 32 cars wrecked as far as a snapshot can carry: every part and wheel loose, every paint stroke used", () => {
   it("when they are written, then the snapshot is exactly the most bytes a snapshot is allowed to hold (the recorder sizes its fixed buffers from it)", () => {
     const s = makeSnapshot();

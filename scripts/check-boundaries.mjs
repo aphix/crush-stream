@@ -48,7 +48,7 @@ const HOT = {
   "src/game/net/body-codec.ts": ["clearBodyFrame", "addBodyRecord", "addHidden", "writeBodyFrame", "readBodyFrame", "copyBodyFrame", "writeFoot", "readFoot", "recordBytes", "recordIsSound", "packArms", "weaponOfArms", "shotsOfArms"],
   "src/game/net/body-wire.ts": ["send", "take", "sendFoot", "takeFoot"],
   "src/game/net/car-pose.ts": ["carriesWreck", "readCarPose"],
-  "src/game/net/net-view.ts": ["drawSnapshots"],
+  "src/game/net/net-view.ts": ["drawSnapshots", "wasPlaced"],
   "src/game/engine/openworld-players.ts": ["clearRows", "hearFoot", "step", "strike", "stagger", "writeRecords", "feed", "away", "obey", "footOut", "sightOf", "refreshLooks", "lookHash", "placeOf", "setOwnWeapon", "noteShot", "readArms", "holdAt", "seenSpeedOf"],
   "src/game/engine/onfoot-shared.ts": ["knockOwnWalker", "dragOwnWalker"],
   "src/game/present/engine-ragdoll.ts": ["dollMotion", "dragDoll", "shiftDoll", "spawnOf", "removeDummy"],
