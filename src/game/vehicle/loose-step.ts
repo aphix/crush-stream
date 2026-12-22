@@ -79,9 +79,9 @@ export function landOn(pos: THREE.Vector3, vel: THREE.Vector3, floor: number, mu
 /** The body's own points, as many as its shape can hold: a box's eight corners and twelve edge middles (or its shell's points farthest along those twenty ways), a wheel's two rims. */
 export const SHAPE_POINTS = 20;
 
-/** A shape for a body of at most `SHAPE_POINTS` points, empty until `boxShape` or `wheelShape` fills it; `shell`: it may fly as its drawn shell's own points (`LooseShape.shell`). */
-export function newLooseShape(shell = false): LooseShape {
-  return { points: new Float64Array(3 * SHAPE_POINTS), count: 0, centre: new THREE.Vector3(), half: new THREE.Vector3(), plate: 0, box: false, shell, invI: new THREE.Vector3(), reach: 0, asleep: false, sleepX: 0, sleepZ: 0, airborne: false, restFor: 0 };
+/** A shape for a body of at most `SHAPE_POINTS` points, empty until `boxShape` or `wheelShape` fills it; `shell`: it may fly as its drawn shell's own points (`LooseShape.shell`), `bumper`: it is one (`LooseShape.bumper`). */
+export function newLooseShape(shell = false, bumper = false): LooseShape {
+  return { points: new Float64Array(3 * SHAPE_POINTS), count: 0, centre: new THREE.Vector3(), half: new THREE.Vector3(), plate: 0, box: false, shell, bumper, invI: new THREE.Vector3(), reach: 0, asleep: false, sleepX: 0, sleepZ: 0, airborne: false, restFor: 0 };
 }
 
 /** `shape` as `newLooseShape` made it: not measured, awake, no sleep place. A body back on its car (`resetVisual`) flies afresh when next torn, as a new car's would. */
@@ -178,6 +178,8 @@ function shellOf(geo: THREE.BufferGeometry, m: THREE.Matrix4): void {
   for (let c = 0; c < 8; c++) shellPush(_p.set(c & 1 ? b.max.x : b.min.x, c & 2 ? b.max.y : b.min.y, c & 4 ? b.max.z : b.min.z).applyMatrix4(m));
 }
 
+const crushedSize = (scale: number): number => Math.round(scale * 1e4) / 1e4;
+
 /**
  * `shape` as `object` drawn, in its own frame: its bounding box (`halfBox`), or, for a shape that may (`LooseShape.shell`) and whose shell does
  * not fill every corner of that box, its shell's own points (`supportShape`). Measured once per part, when it first flies (`stepLoose`), and
@@ -187,8 +189,10 @@ export function boxShape(shape: LooseShape, object: THREE.Object3D): void {
   _box.makeEmpty();
   SHELL.n = 0;
   FACING.fill(0);
-  // A crushed bumper is drawn at a scale of its own (`posePart`), and flies at it.
-  growBox(object, new THREE.Matrix4().makeScale(object.scale.x, object.scale.y, object.scale.z), shape.shell);
+  const frame = new THREE.Matrix4();
+  // A crushed bumper is drawn at a scale of its own (`posePart`), and flies at it: to a ten-thousandth, so a client, whose masses were rounded for the wire, measures its host's.
+  if (shape.bumper) frame.makeScale(crushedSize(object.scale.x), crushedSize(object.scale.y), crushedSize(object.scale.z));
+  growBox(object, frame, shape.shell);
   if (_box.isEmpty()) _box.set(_size.set(-MIN_HALF, -MIN_HALF, -MIN_HALF), _geoBox.max.set(MIN_HALF, MIN_HALF, MIN_HALF));
   _box.getCenter(shape.centre);
   _box.getSize(_size).multiplyScalar(0.5);
@@ -258,9 +262,9 @@ function supportShape(shape: LooseShape): void {
     shape.points[k * 3 + 1] = SHELL.xyz[at + 1]! - c.y;
     shape.points[k * 3 + 2] = SHELL.xyz[at + 2]! - c.z;
   }
-  pairLone(shape);
+  if (shape.bumper) pairLone(shape);
   completeTwins(shape);
-  reachOut(shape);
+  if (shape.bumper) reachOut(shape);
   let reach = 0;
   for (let k = 0; k < SHAPE_POINTS * 3; k += 3) reach = Math.max(reach, Math.sqrt(shape.points[k]! ** 2 + shape.points[k + 1]! ** 2 + shape.points[k + 2]! ** 2));
   shape.reach = reach;
@@ -624,7 +628,9 @@ export function stepLoose(p: LooseBody, dt: number, owner: number, dent?: DentSt
   // A side it is in (a car's flank, a wall) holds nothing up: only rows on a face flatter than the friction cone count as resting points.
   let held = 0;
   for (let c = 0; c < n; c++) if (N[c]!.y >= HOLDING_NY) held++;
-  shape.restFor = slow && held >= 2 ? shape.restFor + dt : 0;
+  // A bumper's bowed foot can stand on its middle alone, propped by its ends against the car it lies in: two such props hold it as a second foot does.
+  const propped = shape.bumper && held === 1 && n >= 3;
+  shape.restFor = slow && (held >= 2 || propped) ? shape.restFor + dt : 0;
   // Resting on three points or more at no more than `REST_SPEED`, or on two for `TWO_POINT_REST_S`: at rest.
   if (slow && (held >= 3 || shape.restFor >= TWO_POINT_REST_S)) {
     v.set(0, 0, 0);

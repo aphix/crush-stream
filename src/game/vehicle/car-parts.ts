@@ -102,22 +102,22 @@ function growByTransformed(box: THREE.Box3, local: THREE.Box3, m: THREE.Matrix4)
 }
 
 /**
- * Grows `box` by what `o` and its descendants draw, at their world matrices as they stand: a visible mesh's geometry (a skinned one's at rest, `REST_BOX`), a part seat's `drawn`
+ * Grows `box` by what `o` and its descendants draw, at their world matrices as they stand: a visible mesh's geometry (a skinned one's at rest, `REST_BOX`; `dented`: as it stands), a part seat's `drawn`
  * part. A part seat's `geometry` is the platform part the sim measures, not where the style draws its own (`Box3.setFromObject` read it: a
  * pickup's bumper box reached 4.2 m off the bumper, and the bumper was lifted 2.6 m to clear the road under that phantom).
  */
-export function growDrawn(o: THREE.Object3D, box: THREE.Box3, frame: THREE.Matrix4 | null = null): void {
+export function growDrawn(o: THREE.Object3D, box: THREE.Box3, frame: THREE.Matrix4 | null = null, dented = false): void {
   if (!o.visible) return;
   const geometry = o instanceof PartSeat ? o.drawn : o instanceof THREE.Mesh ? (o.geometry as THREE.BufferGeometry) : null;
   if (geometry !== null) {
-    let own = REST_BOX.get(geometry);
+    let own = dented ? undefined : REST_BOX.get(geometry);
     if (own === undefined) {
       if (geometry.boundingBox === null) geometry.computeBoundingBox();
       own = geometry.boundingBox!;
     }
     growByTransformed(box, own, frame ? _rel.multiplyMatrices(frame, o.matrixWorld) : o.matrixWorld);
   }
-  for (let i = 0; i < o.children.length; i++) growDrawn(o.children[i]!, box, frame);
+  for (let i = 0; i < o.children.length; i++) growDrawn(o.children[i]!, box, frame, dented);
 }
 
 /**
@@ -539,6 +539,8 @@ export abstract class CarParts extends CarGlass {
         const px = (asym < 0 ? -0.6 : 0.6) * p.object.scale.x;
         p.object.updateMatrix();
         this.fitCover(p, onRoad);
+        // The ancestors' matrices do not change while a roll is searched (`hangBumper`): brought up to date once, each probe then poses the bumper alone.
+        p.object.parent?.updateWorldMatrix(true, false);
         if (onRoad && flap !== 0) {
           const x = p.object.position.x;
           const y = p.object.position.y;
@@ -657,8 +659,6 @@ export abstract class CarParts extends CarGlass {
     const o = p.object;
     const x0 = o.position.x;
     const y0 = o.position.y - p.hingeT * BUMPER_SAG;
-    // The ancestors' matrices do not change while the roll is searched: brought up to date once, each probe then poses `o` alone.
-    o.parent?.updateWorldMatrix(true, false);
     if (!this.hungLow(o, x0, y0, px, roll) || this.group.matrixWorld.elements[5]! < UPRIGHT_UP_Y) return;
     this.poseLifted = true;
     const flat = this.hungLack(o, x0, y0, px, 0);
@@ -712,7 +712,8 @@ export abstract class CarParts extends CarGlass {
   /** Pose `o` (`poseHung`); true when its box stands `BUMPER_CLEAR` over the highest ground under it (or there is none), so no vertex can be low. */
   private hungClear(o: THREE.Object3D, x0: number, y0: number, px: number, r: number): boolean {
     this.poseHung(o, x0, y0, px, r);
-    growDrawn(o, _box.makeEmpty());
+    // A dented cover reaches past its rest box: read at rest, its low end hung 2 mm in the road.
+    growDrawn(o, _box.makeEmpty(), null, true);
     const high = groundUnderBox(_box);
     return high === NO_FLOOR || _box.min.y >= high + BUMPER_CLEAR;
   }
