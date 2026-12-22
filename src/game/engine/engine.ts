@@ -404,7 +404,7 @@ export class CrashEngine extends EngineGarage {
       guest: () => this.net.client,
       bodyHost: this.bodyHost,
       freshCarNear: (index, x, z, facing) => this.race.placeNear(index, x, z, facing),
-      respawn: () => this.requestRespawn(),
+      respawn: () => this.respawnAtSpawn(),
       adopt: (index) => {
         if (this.race.adoptCar(index)) this.adoptedCar = index;
       },

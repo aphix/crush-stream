@@ -348,7 +348,12 @@ export abstract class EngineScenes extends EngineMinigames {
 
   protected requestRespawn(): void {
     if (this.onFoot.resetsToCar) this.onFoot.resetIntoCar();
-    else if (this.net.client) this.net.requestRespawn();
+    else this.respawnAtSpawn();
+  }
+
+  /** The race's reset, or in a lobby (the open world's too) his car back at its spawn; a client asks the host. */
+  protected respawnAtSpawn(): void {
+    if (this.net.client) this.net.requestRespawn();
     else this.race.requestRespawn();
   }
 
