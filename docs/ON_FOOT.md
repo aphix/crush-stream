@@ -72,9 +72,8 @@ A scene reset (the HUD's reset elsewhere, a scene change, a race starting, a loo
 reset waits while he is out. A race that takes his car from him (he is put to spectating, his car is put away) ends the trip where it stands.
 
 **His world.** He lives in this browser's dummies' Rapier world, never the worker's: starting him begins the run again there (a worker holding the
-run's thrown drivers would not step him). A track's ground reaches 48 m round the patch built for him, so the patch is built again round him once
-he is 24 m from its middle (`RagdollThrower.followWalkerGround`); a bounded scene (the derby, the Fleet disc) builds its fixed colliders for the
-whole scene at his first step.
+run's thrown drivers would not step him). Terrain and a track's solids are laid in tiles round him as he goes (`GroundTiles`); a bounded
+scene (the Fleet disc, the derby's walls) builds its fixed colliders for the whole scene at his first step.
 
 ## The state machine
 
@@ -299,8 +298,8 @@ A car has two doors and up to four seats (`car-seats.ts`: a front row on every s
   prompt's own words), gone 2.5 s later; red against a HUD read without the refusal.
 - `ragdoll-walker-car.test.ts`: a car driven through the spot where his walker stands, and again where nobody does; the car's position, velocity and
   every mass match bit for bit (`assertSameNumbers`). Red against a walker that shoves a car it is near.
-- `ragdoll-walker-ground.test.ts`: starting the walker puts a run the worker held into this thread's world (red without the pin), and his ground patch
-  is built again only once he is 24 m from its middle (red when it is rebuilt at 10 m).
+- `ragdoll-walker-ground.test.ts`: starting the walker puts a run the worker held into this thread's world (red without the pin), and his ground
+  is built on only once he has less than 6 m of it on a side (red when it is rebuilt at 10 m).
 - `onfoot-doors.test.ts` (own car's reach; room on any ground, not the disc's radius), `seated-drivers.test.ts` (the car left on foot has no driver
   drawn), `drive-keys.test.ts`, and the lane's rows: `onfoot-flow`, `engine-walk-input`, `ragdoll-walker`, `ragdoll-walker-getup`, `ragdoll-hit`,
   `ragdoll-mesh-pick`, `showcase-walks`.

@@ -23,12 +23,12 @@ import { RagdollRemote, type PostTraffic } from "./ragdoll-remote.ts";
 import { Ropes } from "./ragdoll-ropes.ts";
 import { ROPE_FLOATS } from "./ragdoll-wire.ts";
 import { RideAlong } from "./ragdoll-ride.ts";
-import { AIR_ANGULAR, AIR_LINEAR, ARM, MASS, blendPose, type Doll, type GroundPatch, JOINTS, limp, PARTS, partDensity, readPose, SHOULDER_Y } from "./ragdoll-body.ts";
+import { AIR_ANGULAR, AIR_LINEAR, ARM, MASS, blendPose, type Doll, JOINTS, limp, PARTS, partDensity, readPose, SHOULDER_Y } from "./ragdoll-body.ts";
 import { brace, joinUp, loosen } from "./ragdoll-joints.ts";
 import { Walker } from "./ragdoll-walker.ts";
 import { Untangle } from "./ragdoll-untangle.ts";
-import { groundColliders, PATCH_AHEAD, PATCH_HALF, SCENE_HALF, terrainColliders, WALKER_FOLLOW, type Pole } from "./ragdoll-ground.ts";
-import { boxColliders, courseSolids, removeBoxColliders, type Solid } from "./ragdoll-solids.ts";
+import { boxesOf, groundColliders, GroundHold, GroundTiles, type Pole } from "./ragdoll-ground.ts";
+import { boxColliders, courseSolids, removeColliders, type Solid } from "./ragdoll-solids.ts";
 import type { FloorBox } from "./walker-floor.ts";
 import { NO_STAIRS, type StairField } from "../world/stairs.ts";
 import { hypot2, hypot3 } from "../kernel/physics-core.js";
@@ -101,8 +101,8 @@ export const RAGDOLLS_MESH_NAME = "ragdolls";
 export const ITERATIONS = 4;
 /** Rapier's internal solver passes per iteration (default 1): at the first touch of a 29 m/s throw one pass rose energy 75–325 J in a frame at 1/120 and 26–30 J (1 of 5 runs) at 1/480 and 1/960; two at most 0.6 J over 60 runs (60/144/240 Hz). */
 export const INTERNAL_PASSES = 2;
-/** A throw, placed: car (-1: none, `place`; else the one he ignores for `GRACE` s), torso point and orientation, linear and angular velocity (world), sim seconds waiting, a police driver, whether the ride-along may frame him, whether his purse flies too (unset: when his look is a woman's), arms hanging (a figure thrown standing) instead of raised, a look of his own (unset: his car's driver's), whether his limbs leave loose (`limp`: a driver thrown out of a car), and whether he is a walker (`startWalker`: he takes the ground patch another walker near him stands on, and is given another as he walks off it). */
-export type Throw = { car: number; p: THREE.Vector3; q: THREE.Quaternion; v: THREE.Vector3; w: THREE.Vector3; age: number; cop: boolean; rides: boolean; purse?: boolean; armsDown?: boolean; look?: DriverLook; loose?: boolean; seated?: boolean; life?: number; walks?: boolean };
+/** A throw, placed: car (-1: none, `place`; else the one he ignores for `GRACE` s), torso point and orientation, linear and angular velocity (world), sim seconds waiting, a police driver, whether the ride-along may frame him, whether his purse flies too (unset: when his look is a woman's), arms hanging (a figure thrown standing) instead of raised, a look of his own (unset: his car's driver's), and whether his limbs leave loose (`limp`: a driver thrown out of a car). */
+export type Throw = { car: number; p: THREE.Vector3; q: THREE.Quaternion; v: THREE.Vector3; w: THREE.Vector3; age: number; cop: boolean; rides: boolean; purse?: boolean; armsDown?: boolean; look?: DriverLook; loose?: boolean; seated?: boolean; life?: number };
 
 /** What a dummy sent to the worker looks like, applied (`mesh.dress`, `spray`, `Purses.paint`) once the worker says which slot he took. */
 type Dressing = { cop: boolean; look: DriverLook; spray: SprayBitmap | null; purse: boolean; car: number; seed: number };
@@ -120,6 +120,8 @@ export interface RagdollStats {
 
 /** Two colliders stand on one spot within this (m, plan): a float32 of the course's coordinates. */
 const SAME_SPOT = 1e-3;
+/** Off its course the ground carries nothing but itself. */
+const NO_SOLIDS: readonly Solid[] = [];
 
 /** How willingly a throw takes a dummy's slot: 0 a free one, 1 one a rope holds, 2 one a walker's motors hold up (`driven`). */
 function evictRank(d: Doll): number {
@@ -151,8 +153,10 @@ export abstract class RagdollPool {
   actorLookOf: (actor: number) => { person: PersonPick; personSpray: SprayBitmap } | null = () => null;
   protected readonly riderLooks = new Map<number, { seed: number; person: PersonPick | null; look: DriverLook }>();
   protected purses: Purses | null = null;
+  /** The course's terrain and solids in the world, under and round every dummy and knocked prop out (`holdGround`). */
+  protected readonly tiles = new GroundTiles();
   /** The course's or the scene's knockable props: standing fixed on their spots, knocked ones tumbling (`knockProp`); a car's front meets one over its lower box's height. */
-  protected readonly props = new PropBodies(knockedGroups, FIXED_GROUPS, GRACE, PROP_BAND_LOW, PROP_BAND_HIGH, (cx, cz, y, half) => this.patchAt(cx, cz, y, half));
+  protected readonly props = new PropBodies(knockedGroups, FIXED_GROUPS, GRACE, PROP_BAND_LOW, PROP_BAND_HIGH, this.tiles, (hold, x, z) => this.holdGround(hold, x, z));
   /** The range minigames' cardboard boxes (`setBoxes`): dynamic cuboids in this world, asleep until hit. */
   protected readonly boxes = new BoxPile();
   /** Parts stuck inside another collider, eased out (`Untangle`). */
@@ -252,10 +256,6 @@ export abstract class RagdollPool {
   /** One walker per slot: a dummy of the pool (`startWalker`) held up and walked by motors, in this world with the cars and the ground. The player on foot is the one in `WALKER_SLOT`. The base slots' exist from construction; a slot built later (`buildDoll`) brings its own. */
   private readonly walkerList: Walker[] = Array.from({ length: BASE_SLOTS }, () => new Walker());
   readonly walkers: readonly Walker[] = this.walkerList;
-  /** Per slot, the middle (x, z) of the ground a walker stands on, where `followWalkerGround` measures how far he has walked from it. */
-  protected readonly groundAt = new Float64Array(SLOTS * 2);
-  /** The ground patches in the world (`standOn`): dolls on the course's ground share one while they stand near its middle. */
-  protected readonly patches: GroundPatch[] = [];
 
   /**
    * `onThrow(car)`: a sandbox driver just left car `car` (the engine decides whether the camera follows).
@@ -294,6 +294,7 @@ export abstract class RagdollPool {
     world.numSolverIterations = ITERATIONS;
     world.integrationParameters.numInternalPgsIterations = INTERNAL_PASSES;
     this.untangle.load(R);
+    this.tiles.load(R, world);
     this.proxies.load(R, world);
     this.loose.load(R, world);
     for (let s = 0; s < BASE_SLOTS; s++) this.buildDoll();
@@ -320,7 +321,7 @@ export abstract class RagdollPool {
   /** The streamed boxes (`boxList`) as fixed colliders in this world, those of the list before out of it; none while Rapier is still loading (`load` builds them). */
   protected buildFixedBoxes(): void {
     if (!this.world || !this.R) return;
-    removeBoxColliders(this.world, this.boxBuilt);
+    removeColliders(this.world, this.boxBuilt);
     this.boxBuilt.push(...boxColliders(this.R, this.world, this.boxList));
     // A dummy asleep on a box that is gone would hang there: the world only reads the removal in a step, and it does not step while every dummy sleeps.
     for (const d of this.dolls) if (d.live) for (const b of d.bodies) b.wakeUp();
@@ -348,7 +349,7 @@ export abstract class RagdollPool {
       return body;
     });
     const joints = joinUp(R, world, bodies);
-    this.dolls.push({ bodies, joints, loose: false, braced: false, live: false, age: 0, life: LIFE, still: 0, patch: null, car: -1, rides: false, prev: new Float32Array(PARTS.length * 7), cur: new Float32Array(PARTS.length * 7), ground: false, settled: false, calm: 0, speed: 0, vel: new Float32Array(3), driven: false, ropes: 0, apart: -1, early: false, stepped: false });
+    this.dolls.push({ bodies, joints, loose: false, braced: false, live: false, age: 0, life: LIFE, still: 0, under: new GroundHold(), car: -1, rides: false, prev: new Float32Array(PARTS.length * 7), cur: new Float32Array(PARTS.length * 7), ground: false, settled: false, calm: 0, speed: 0, vel: new Float32Array(3), driven: false, ropes: 0, apart: -1, early: false, stepped: false });
     if (this.walkerList.length <= s) this.walkerList.push(new Walker());
     this.equipFloor(this.walkerList[s]!);
     this.purses?.build();
@@ -401,7 +402,7 @@ export abstract class RagdollPool {
    * he is a figure thrown standing, as `throwFigure` throws one: arms hanging, in that dress.
    * Nobody is thrown: no exit, no throw hook, no ride-along. Returns his slot; -1 while Rapier is still loading.
    */
-  place(p: THREE.Vector3, q: THREE.Quaternion, v: THREE.Vector3, w: THREE.Vector3, life: number, slot: number, dress?: { cop: boolean; look: DriverLook }, walks = false): number {
+  place(p: THREE.Vector3, q: THREE.Quaternion, v: THREE.Vector3, w: THREE.Vector3, life: number, slot: number, dress?: { cop: boolean; look: DriverLook }): number {
     if (!this.world) return -1;
     const t = dress ? this.figure : this.next;
     t.p.copy(p);
@@ -415,7 +416,6 @@ export abstract class RagdollPool {
     t.rides = false;
     t.loose = false;
     t.seated = false;
-    t.walks = walks;
     return this.spawn(t, slot, life);
   }
 
@@ -535,9 +535,8 @@ export abstract class RagdollPool {
     d.stepped = false;
     d.braced = t.loose === true;
     d.loose = t.loose === true;
-    // A thrown driver's patch is centred down his flight; a walker's, where he stands.
-    const speed = t.walks === true ? 0 : hypot2(t.v.x, t.v.z);
-    this.buildPatch(slot, d, t.p.x + (speed > 0.5 ? (t.v.x / speed) * PATCH_AHEAD : 0), t.p.z + (speed > 0.5 ? (t.v.z / speed) * PATCH_AHEAD : 0), t.p.y, t.walks === true);
+    this.buildGround();
+    this.holdGround(d.under, t.p.x, t.p.z);
     d.live = true;
     this.spawns[slot] = this.spawns[slot]! + 1;
     d.age = 0;
@@ -598,47 +597,29 @@ export abstract class RagdollPool {
     this.proxies.teleport = true;
   }
 
-  /** The ground under a throw (`groundColliders`): the active surface's solids (pad, disc and ramps, corkscrew) built once; on a course its heightfield patch (a walker's shared, a throw's his own: `standOn`); in a scene its one patch (`buildScenePatch`). */
-  protected buildPatch(slot: number, d: Doll, cx: number, cz: number, y: number, walks: boolean): void {
+  /** The ground that stands in the world whole, whoever is on it, for the first dummy out: a scene's (`buildScenePatch`), or off a course the active surface's pads, prisms and the sandbox's posts. */
+  private buildGround(): void {
     const c = this.course;
-    this.groundAt[slot * 2] = cx;
-    this.groundAt[slot * 2 + 1] = cz;
-    if (c === null || activeGround() !== c.ground) this.buildStatics(cx, cz, y, PATCH_HALF);
-    else if (c.track !== null) this.standOn(slot, d, cx, cz, y, walks ? WALKER_FOLLOW : -1);
-    else this.buildScenePatch();
+    if (c === null || activeGround() !== c.ground) {
+      if (this.statics.length === 0) this.statics.push(...groundColliders(this.R!, this.world!, NO_SOLIDS, this.poles));
+    } else if (c.track === null) this.buildScenePatch();
   }
 
-  /** Doll `d` of `slot` stands on the course's ground round (cx, cz): a patch of a doll near enough (`share` m, under 0 never), else a new one. Copies of one ground multiply every contact on it. */
-  protected standOn(slot: number, d: Doll, cx: number, cz: number, y: number, share: number): void {
-    this.leavePatch(d);
-    let patch: GroundPatch | null = null;
-    for (let k = 0; k < this.patches.length && patch === null; k++) if (hypot2(this.patches[k]!.x - cx, this.patches[k]!.z - cz) < share) patch = this.patches[k]!;
-    if (patch === null) {
-      const c = this.course;
-      const colliders = c !== null && activeGround() === c.ground ? this.patchAt(cx, cz, y, PATCH_HALF) : terrainColliders(this.R!, this.world!, cx, cz, y, PATCH_HALF);
-      patch = { x: cx, z: cz, colliders, refs: 0 };
-      this.patches.push(patch);
-    }
-    patch.refs++;
-    d.patch = patch;
-    this.groundAt[slot * 2] = patch.x;
-    this.groundAt[slot * 2 + 1] = patch.z;
-  }
-
-  /** Doll `d` steps off his patch; the last off takes it out of the world. */
-  protected leavePatch(d: Doll): void {
-    const patch = d.patch;
-    if (patch === null) return;
-    d.patch = null;
-    if (--patch.refs > 0) return;
-    for (let k = 0; k < patch.colliders.length; k++) this.world!.removeCollider(patch.colliders[k]!, false);
-    const at = this.patches.indexOf(patch);
-    if (at >= 0) this.patches.splice(at, 1);
+  /** The body of `hold` is at (x, z): the active ground's tiles there are in the world (`GroundTiles`). None in a scene, whose ground stands whole. */
+  protected holdGround(hold: GroundHold, x: number, z: number): void {
+    const c = this.course;
+    const ground = activeGround();
+    const here = c !== null && ground === c.ground;
+    if (here) this.listSolids();
+    this.tiles.lay(ground, here && c.track !== null ? this.solids! : NO_SOLIDS);
+    if (!here || c.track !== null) this.tiles.hold(hold, x, z);
   }
 
   /** The scene's ground and solids (`setSolids`) in the world once, whoever stands on them. */
   protected buildScenePatch(): void {
-    if (this.scenePatch.length === 0) this.scenePatch = this.patchAt(0, 0, 0, SCENE_HALF);
+    if (this.scenePatch.length > 0) return;
+    this.scenePatch = groundColliders(this.R!, this.world!, this.solids!.filter((solid) => solid.post === undefined || !this.tiles.broken.has(solid.post)), this.poles);
+    this.tiles.scene = boxesOf(this.R!, this.scenePatch);
   }
 
   /** The scene's patch out of the world (its solids changed, or the scene is left); the next dummy builds it again. */
@@ -646,41 +627,22 @@ export abstract class RagdollPool {
     if (this.scenePatch.length === 0) return;
     for (const c of this.scenePatch) this.world?.removeCollider(c, false);
     this.scenePatch = [];
+    this.tiles.scene = null;
   }
 
-  /** The run's fixed colliders off a course, built once round (`cx`, `cz`): the first dummy of the run builds them. */
-  protected buildStatics(cx: number, cz: number, y: number, half: number): void {
-    if (this.statics.length === 0) this.statics.push(...groundColliders(this.R!, this.world!, FIXED_GROUPS, null, this.poles, cx, cz, y, half));
-  }
-
-  /** Lists the course's solids if no patch has yet: the city's 9 ms are spent as it is built, not in the frame a player gets out of his car. Nothing off a course. */
+  /** Lists the course's solids if nobody has yet: the city's 9 ms are spent as it is built, not in the frame a player gets out of his car. Nothing off a course. */
   listSolids(): void {
     const c = this.course;
     if (c !== null && c.track !== null) this.solids ??= courseSolids(c.track, c.placed);
   }
 
-  /** The course's or the scene's ground, walls and solids `half` m around (`cx`, `cz`) at height `y` (`groundColliders`): a dummy's patch, or knocked props'. */
-  protected patchAt(cx: number, cz: number, y: number, half: number): Collider[] {
-    const c = this.course!;
-    this.listSolids();
-    const solids = this.broken.size === 0 ? this.solids! : this.solids!.filter((solid) => solid.post === undefined || !this.broken.has(solid.post));
-    return groundColliders(this.R!, this.world!, FIXED_GROUPS, { track: c.track, solids }, this.poles, cx, cz, y, half);
-  }
-
-  /** The posts of the course or scene broken this run, by placement: no patch built from here on has them. */
-  protected readonly broken = new Set<number>();
-
-  /** Post `index` is broken: its colliders go from every patch in the world, and what leant on them is woken. */
+  /** Post `index` is broken: its colliders go from the world, and what leant on them is woken. */
   protected breakPost(index: number): void {
-    if (this.broken.has(index)) return;
-    this.broken.add(index);
+    if (this.tiles.broken.has(index)) return;
+    this.tiles.broken.add(index);
     if (this.solids === null || this.world === null) return;
-    for (const solid of this.solids) {
-      if (solid.post !== index) continue;
-      for (const patch of this.patches) this.takeOut(patch.colliders, solid);
-      this.takeOut(this.scenePatch, solid);
-      this.props.eachPatch((colliders) => this.takeOut(colliders, solid));
-    }
+    this.tiles.breakPost(index);
+    if (this.scenePatch.length > 0) for (const solid of this.solids) if (solid.post === index) this.takeOut(this.scenePatch, solid);
   }
 
   /** The collider `solid` made, out of `colliders` and the world: the one standing on its very spot. */
@@ -702,7 +664,7 @@ export abstract class RagdollPool {
     if (d.live) this.live--;
     d.live = false;
     for (const b of d.bodies) disable(b);
-    this.leavePatch(d);
+    this.tiles.drop(d.under);
     this.mesh.hide(s);
     this.purses?.clear(s);
     this.debug.hide(s);

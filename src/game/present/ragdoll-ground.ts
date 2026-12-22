@@ -3,13 +3,9 @@ import type { Collider, ColliderDesc, World } from "@dimforge/rapier3d-simd";
 import type { Rapier } from "../kernel/rapier.ts";
 import { activeGround, type Ground } from "../world/ground.ts";
 import { GRID, P_AX, P_BX, P_CX, P_OX, P_OY, P_OZ, P_RAD2, P_STEP, P_STEPV, P_STRIDE, P_U0, P_V0, PRISM, Q_KIND, Q_NU, Q_NV, Q_SOLID, Q_STRIDE, type Surface } from "../world/surfaces.ts";
-import type { Track } from "../world/track.ts";
-import { DOLL_FLOOR_GROUPS, PROP_FLOOR_GROUPS } from "./ragdoll-config.ts";
-import { prismSolid, type Solid } from "./ragdoll-solids.ts";
-import { hypot2 } from "../kernel/physics-core.js";
+import { DOLL_FLOOR_GROUPS, FIXED_GROUPS, PROP_FLOOR_GROUPS } from "./ragdoll-config.ts";
+import { prismSolid, removeColliders, type Solid } from "./ragdoll-solids.ts";
 
-/** The course under a throw: `track` gives its ground (none for a scene's own solids, the Lab's), `solids` its walls and every other solid (`courseSolids`). */
-type Course = { track: Track | null; solids: readonly Solid[] };
 /** A sandbox lamp post (`LampPole`'s fields that matter here): a thin upright cylinder while it stands. */
 export type Pole = { group: { position: { x: number; z: number }; visible: boolean }; intact: boolean; radius: number };
 /** Half-thickness (m) of a flat solid's slab, and how far under its lowest node a tilted patch's prism reaches. */
@@ -17,26 +13,31 @@ const SLAB = 0.5;
 /** Sandbox lamp post height (m): the cinematic eye's occluder for it. */
 const POLE_H = 5.3;
 
-/** Course ground patch cell size (m). */
-const PATCH_CELL = 2;
-/** A dummy's patch around a throw (`groundColliders`' `half`): 96 m across. */
-export const PATCH_HALF = 48;
-/** The run's fixed colliders when the walker is the first on the ground (`startWalker`): wide enough that wherever he stands, every spot of a bounded arena has terrain under it. */
-export const STATICS_HALF = 2 * PATCH_HALF;
-/** Metres down a throw that the patch built for it is centred. */
-export const PATCH_AHEAD = 24;
-/** A walker's ground patch is taken again when he is this far (m) from its middle: half of what it reaches, so he is never near its edge. A walker who starts within this far of a patch another stands on takes that one (`RagdollPool.standOn`). */
-export const WALKER_FOLLOW = PATCH_HALF / 2;
+/** Terrain cell size (m). */
+const CELL = 2;
+/** Side (m) of a tile of ground (`GroundTiles`): whole cells, small enough that laying one costs no frame. */
+const TILE = 16;
+/** Ground is laid this far (m) round a body: two tiles a side hold it wherever he is. */
+const LAID = TILE / 2;
+/** Tiles are laid afresh once a body has less than this (m) of them on a side: more than the fastest throw flies in a frame, less than `LAID` so nobody on a seam lays and lifts them by turns. */
+const LEAST = 6;
+/** The ring of cells past a tile's edge dips this much (m) under its neighbour's: the edge has a next triangle, so a body sliding over the seam does not catch on it, and only one of the two tiles is touched. */
+const HEM = 0.2;
+/** Tiles are numbered by row and column in one integer: this many a row, the middle one at the origin. */
+const TILES_A_ROW = 65536;
 /** Half-size (m) of the sandbox's flat pad collider: past any spot a car reaches. */
 const FLAT_HALF = 1000;
-/** Half-size (m) a scene's one patch is built over (`groundColliders`' `half`): past every solid a scene has, which no throw out-ranges. */
-export const SCENE_HALF = FLAT_HALF;
+/** A static box among a prop's surroundings (`boxesOf`): centre (3), rotation (4), half extents (3). */
+export const BOX = 10;
 /**
  * The dummies' grip on the ground he lands on (pad, the range's sand, road, ramps, terrain; Max rule, over his own low `SLIDE`, which still holds
  * on cars, glass and props): clothing or skin sliding on asphalt, not a toy skating on it (owner, 2026-10-18). A sand of 3 spun a forearm planted
  * under the whole dummy about its own length at 160 rad/s in one step, its edge 6–11 cm into the ground.
  */
 const GROUND_GRIP = 0.6;
+
+/** A height (m) asked from under everything: the terrain itself, not a deck over it. */
+const UNDER_ALL = -1e9;
 
 const _q = new THREE.Quaternion();
 const _r = new THREE.Vector3();
@@ -100,22 +101,19 @@ function floorInto(R: Rapier, world: World, into: Collider[], desc: ColliderDesc
   into.push(world.createCollider(desc.setFriction(GROUND_GRIP).setFrictionCombineRule(R.CoefficientCombineRule.Max).setCollisionGroups(DOLL_FLOOR_GROUPS)));
 }
 
-/**
- * The active ground's terrain as one heightfield `half` m to a side around (`cx`, `cz`) at height `y`. Its vertices lie on the world's `PATCH_CELL` lattice,
- * so every patch (any size, anywhere) has the same triangles where they overlap, and what a body lands on does not hang on where its patch was centred.
- */
-function terrainInto(R: Rapier, world: World, into: Collider[], ground: Ground, cx: number, cz: number, y: number, half: number): void {
-  const n = Math.round((2 * half) / PATCH_CELL);
-  const size = n * PATCH_CELL;
-  const x0 = Math.round((cx - size / 2) / PATCH_CELL) * PATCH_CELL;
-  const z0 = Math.round((cz - size / 2) / PATCH_CELL) * PATCH_CELL;
+/** Tile (`i`, `j`) of `ground`'s terrain as one heightfield, its `HEM` round it. A bridge deck is not in it (`Solid.floor`): under one the terrain is the road. */
+function terrainInto(R: Rapier, world: World, into: Collider[], ground: Ground, i: number, j: number): void {
+  const n = TILE / CELL + 2;
+  const size = n * CELL;
+  const x0 = i * TILE - CELL;
+  const z0 = j * TILE - CELL;
   const heights = new Float32Array((n + 1) * (n + 1));
   for (let ix = 0; ix <= n; ix++) {
     for (let iz = 0; iz <= n; iz++) {
-      // A bridge deck counts only for a throw at its height: under it the heightfield is the road.
-      const h = ground.heightAt(x0 + ix * PATCH_CELL, z0 + iz * PATCH_CELL, y);
+      const h = ground.heightAt(x0 + ix * CELL, z0 + iz * CELL, UNDER_ALL);
+      const hem = ix === 0 || iz === 0 || ix === n || iz === n ? HEM : 0;
       // Rapier's heightfield: rows run along z, columns along x.
-      heights[iz + ix * (n + 1)] = Number.isFinite(h) ? h : -40;
+      heights[iz + ix * (n + 1)] = Number.isFinite(h) ? h - hem : -40;
     }
   }
   // Its triangles' inner edges are fixed (`FIX_INTERNAL_EDGES`): a body sliding over the seam between two never catches on
@@ -123,34 +121,25 @@ function terrainInto(R: Rapier, world: World, into: Collider[], ground: Ground, 
   floorInto(R, world, into, R.ColliderDesc.heightfield(n, n, heights, { x: size, y: 1, z: size }, R.HeightFieldFlags.FIX_INTERNAL_EDGES).setTranslation(x0 + size / 2, 0, z0 + size / 2));
 }
 
-/** The ground's terrain only, `half` m round (`cx`, `cz`) at height `y` (none where the active ground has no multi-cell solid patch): the patch that walks with the player on foot. */
-export function terrainColliders(R: Rapier, world: World, cx: number, cz: number, y: number, half: number): Collider[] {
-  const ground = activeGround();
-  const into: Collider[] = [];
-  for (let k = 0; k < ground.count; k++) {
-    if (ground.q[k * Q_STRIDE + Q_KIND] === PRISM || ground.q[k * Q_STRIDE + Q_SOLID] === 0 || oneCell(ground, k)) continue;
-    terrainInto(R, world, into, ground, cx, cz, y, half);
-    break;
-  }
-  return into;
+/** Whether `ground` has terrain: a solid patch of more than one cell. */
+function hasTerrain(ground: Ground): boolean {
+  for (let k = 0; k < ground.count; k++) if (ground.q[k * Q_STRIDE + Q_KIND] !== PRISM && ground.q[k * Q_STRIDE + Q_SOLID] !== 0 && !oneCell(ground, k)) return true;
+  return false;
 }
 
-/**
- * The ground under a throw at (`cx`, `cz`), `y` high: the active surface's own solids (`cellSolid` for its one-cell patches,
- * its `meshes`) and, where it has terrain (a multi-cell patch or a road deck), one heightfield patch of it `half` m to a side around the throw (its square, and the reach of the walls and solids built with it);
- * then the solids on it: the sandbox's standing `poles`, and on a `course` the road
- * walls, props, tunnels and decks near it. `groups`: the collision groups of the walls, poles and solids; the ground itself is
- * built twice (`floor`: `PROP_FLOOR_GROUPS`, `DOLL_FLOOR_GROUPS`).
- */
-export function groundColliders(R: Rapier, world: World, groups: number, course: Course | null, poles: readonly Pole[], cx: number, cz: number, y: number, half: number): Collider[] {
+/** `solid` in the world, into `into`: a wall, or (`Solid.floor`) a floor. */
+function solidInto(R: Rapier, world: World, into: Collider[], solid: Solid): void {
+  const desc = solid.make(R);
+  if (desc === null) return;
+  if (solid.floor === true) floorInto(R, world, into, desc);
+  else into.push(world.createCollider(desc.setFriction(0.9).setCollisionGroups(FIXED_GROUPS)));
+}
+
+/** The active ground's own solids but its terrain (`cellSolid` for its one-cell patches, its prisms and `meshes`), the sandbox's standing `poles`, and every one of `solids`: what stands in the world whole, whoever is in it. */
+export function groundColliders(R: Rapier, world: World, solids: readonly Solid[], poles: readonly Pole[]): Collider[] {
   const ground = activeGround();
   const into: Collider[] = [];
-  const place = (desc: ColliderDesc) => into.push(world.createCollider(desc.setCollisionGroups(groups)));
-  const add = (desc: ColliderDesc, friction = 0.9) => place(desc.setFriction(friction));
   const floor = (desc: ColliderDesc) => floorInto(R, world, into, desc);
-  const n = Math.round((2 * half) / PATCH_CELL);
-  const size = n * PATCH_CELL;
-  let terrain = false;
   for (let k = 0; k < ground.count; k++) {
     // A scene's own prisms (the fleet's ramps and slab, the press plates) as the cars meet them, where they stand now.
     if (ground.q[k * Q_STRIDE + Q_KIND] === PRISM) {
@@ -158,29 +147,164 @@ export function groundColliders(R: Rapier, world: World, groups: number, course:
       if (desc) floor(desc);
       continue;
     }
-    if (ground.q[k * Q_STRIDE + Q_SOLID] === 0) continue;
-    if (!oneCell(ground, k)) {
-      terrain = true;
-      continue;
-    }
+    if (ground.q[k * Q_STRIDE + Q_SOLID] === 0 || !oneCell(ground, k)) continue;
     const desc = cellSolid(R, ground, k);
     if (desc) floor(desc);
   }
   for (const m of ground.meshes) floor(R.ColliderDesc.trimesh(m.vertices, m.indices));
-  // A course's heightfield; a scene's own solids (the Lab's bench and floor, `setSolids`) carry its ground, edges sharp.
-  if (terrain && course?.track !== null) terrainInto(R, world, into, ground, cx, cz, y, half);
-  // Off a course every solid is built; on one, those near it.
-  const reach = course ? size / 2 : Infinity;
   for (const p of poles) {
     if (!p.intact || !p.group.visible) continue;
-    add(R.ColliderDesc.cylinder(POLE_H / 2, p.radius).setTranslation(p.group.position.x, POLE_H / 2, p.group.position.z));
+    into.push(world.createCollider(R.ColliderDesc.cylinder(POLE_H / 2, p.radius).setTranslation(p.group.position.x, POLE_H / 2, p.group.position.z).setFriction(0.9).setCollisionGroups(FIXED_GROUPS)));
   }
-  if (course) {
-    for (const s of course.solids) {
-      if (hypot2(s.x - cx, s.z - cz) > reach + s.r) continue;
-      const desc = s.make(R);
-      if (desc) add(desc);
+  for (const solid of solids) solidInto(R, world, into, solid);
+  return into;
+}
+
+/** The cuboids among `colliders`, `BOX` floats each (centre, rotation, half extents); reading them allocates. */
+export function boxesOf(R: Rapier, colliders: readonly Collider[]): Float64Array {
+  let n = 0;
+  for (const c of colliders) if (c.shapeType() === R.ShapeType.Cuboid) n++;
+  const out = new Float64Array(n * BOX);
+  let b = 0;
+  for (const c of colliders) {
+    if (c.shapeType() !== R.ShapeType.Cuboid) continue;
+    const t = c.translation();
+    const q = c.rotation();
+    const h = c.halfExtents();
+    out.set([t.x, t.y, t.z, q.x, q.y, q.z, q.w, h.x, h.y, h.z], b);
+    b += BOX;
+  }
+  return out;
+}
+
+/** The tiles laid under one body, columns `i0` to `i1` and rows `j0` to `j1`: none until `GroundTiles.hold`, and none of another `laying`'s. */
+export class GroundHold {
+  laying = -1;
+  i0 = 0;
+  i1 = -1;
+  j0 = 0;
+  j1 = -1;
+}
+
+/** A tile in the world: its terrain, which solids touch it, their static boxes once a car has asked for them, and how many bodies hold it. */
+type Tile = { floor: Collider[]; solids: readonly number[]; boxes: Float64Array | null; refs: number };
+const NO_INDICES: readonly number[] = [];
+
+const tileKey = (i: number, j: number): number => (i + TILES_A_ROW / 2) * TILES_A_ROW + j + TILES_A_ROW / 2;
+const tileOf = (at: number): number => Math.floor(at / TILE);
+
+/**
+ * The ground of the dummies' world, in tiles that never lie over each other: a body holds the tiles round it, every other body there holds the same ones, and the last to leave takes
+ * them out. A solid that touches several tiles is in the world once. A scene's few solids stand whole instead (`RagdollPool.buildScenePatch`), and nobody holds anything there.
+ */
+export class GroundTiles {
+  /** The posts of the course or scene broken this run, by placement: no tile laid from here on has them. */
+  readonly broken = new Set<number>();
+  /** The static boxes of a scene that stands whole; null on a course and off one. */
+  scene: Float64Array | null = null;
+  private R: Rapier | null = null;
+  private world: World | null = null;
+  private ground: Ground | null = null;
+  private solids: readonly Solid[] | null = null;
+  private terrain = false;
+  private laying = 0;
+  private readonly tiles = new Map<number, Tile>();
+  /** Per tile, the solids (indices) that touch it. */
+  private readonly touching = new Map<number, number[]>();
+  /** Per solid, its colliders and how many tiles in the world it touches. */
+  private standing: Collider[][] = [];
+  private refs = new Uint16Array(0);
+
+  load(R: Rapier, world: World): void {
+    this.R = R;
+    this.world = world;
+  }
+
+  /** The tiles are of `ground` with `solids` on it from here on; those of another are gone from under everybody, who `hold` afresh. */
+  lay(ground: Ground, solids: readonly Solid[]): void {
+    if (ground === this.ground && solids === this.solids) return;
+    for (const key of [...this.tiles.keys()]) this.lift(key);
+    this.laying++;
+    this.ground = ground;
+    this.solids = solids;
+    this.terrain = hasTerrain(ground);
+    this.standing = solids.map(() => []);
+    this.refs = new Uint16Array(solids.length);
+    this.touching.clear();
+    for (const [at, { x, z, r }] of solids.entries()) {
+      for (let i = tileOf(x - r); i <= tileOf(x + r); i++) {
+        for (let j = tileOf(z - r); j <= tileOf(z + r); j++) {
+          const listed = this.touching.get(tileKey(i, j));
+          if (listed === undefined) this.touching.set(tileKey(i, j), [at]);
+          else listed.push(at);
+        }
+      }
     }
   }
-  return into;
+
+  /** The body of `hold` is at (x, z): the tiles round it are in the world, and the ones only it held before are not. */
+  hold(hold: GroundHold, x: number, z: number): void {
+    if (!this.terrain && this.touching.size === 0) return;
+    if (hold.laying === this.laying && x - LEAST >= hold.i0 * TILE && x + LEAST <= (hold.i1 + 1) * TILE && z - LEAST >= hold.j0 * TILE && z + LEAST <= (hold.j1 + 1) * TILE) return;
+    const i0 = tileOf(x - LAID);
+    const i1 = tileOf(x + LAID);
+    const j0 = tileOf(z - LAID);
+    const j1 = tileOf(z + LAID);
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) this.take(i, j);
+    this.drop(hold);
+    hold.laying = this.laying;
+    hold.i0 = i0;
+    hold.i1 = i1;
+    hold.j0 = j0;
+    hold.j1 = j1;
+  }
+
+  /** The body of `hold` is gone. */
+  drop(hold: GroundHold): void {
+    if (hold.laying === this.laying) {
+      for (let i = hold.i0; i <= hold.i1; i++) for (let j = hold.j0; j <= hold.j1; j++) if (--this.tiles.get(tileKey(i, j))!.refs === 0) this.lift(tileKey(i, j));
+    }
+    hold.laying = -1;
+  }
+
+  /** The static boxes (`boxesOf`) of the `nth` tile under `hold`, a scene's all as its first; null past the last. */
+  boxes(hold: GroundHold, nth: number): Float64Array | null {
+    if (this.scene !== null) return nth === 0 ? this.scene : null;
+    if (hold.laying !== this.laying) return null;
+    const columns = hold.i1 - hold.i0 + 1;
+    const j = hold.j0 + Math.floor(nth / columns);
+    if (j > hold.j1) return null;
+    const tile = this.tiles.get(tileKey(hold.i0 + (nth % columns), j))!;
+    return (tile.boxes ??= boxesOf(this.R!, tile.solids.flatMap((at) => this.standing[at]!)));
+  }
+
+  /** The pieces of post `index` are out of the world, and what leant on them is woken. */
+  breakPost(index: number): void {
+    for (let at = 0; at < this.standing.length; at++) {
+      if (this.solids![at]!.post === index) removeColliders(this.world!, this.standing[at]!);
+    }
+  }
+
+  private take(i: number, j: number): void {
+    const key = tileKey(i, j);
+    const kept = this.tiles.get(key);
+    if (kept !== undefined) {
+      kept.refs++;
+      return;
+    }
+    const tile: Tile = { floor: [], solids: this.touching.get(key) ?? NO_INDICES, boxes: null, refs: 1 };
+    if (this.terrain) terrainInto(this.R!, this.world!, tile.floor, this.ground!, i, j);
+    for (const at of tile.solids) {
+      const solid = this.solids![at]!;
+      if (this.refs[at]!++ === 0 && (solid.post === undefined || !this.broken.has(solid.post))) solidInto(this.R!, this.world!, this.standing[at]!, solid);
+    }
+    this.tiles.set(key, tile);
+  }
+
+  private lift(key: number): void {
+    const { floor, solids } = this.tiles.get(key)!;
+    this.tiles.delete(key);
+    removeColliders(this.world!, floor);
+    for (const at of solids) if (--this.refs[at]! === 0) removeColliders(this.world!, this.standing[at]!);
+  }
 }
