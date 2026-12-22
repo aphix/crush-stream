@@ -283,6 +283,8 @@ async function decodeBitmap(blob, options) {
 const bootAt = performance.now();
 const engine = new CrashEngine(canvas, new HudStore(), element());
 const three = engine.renderer;
+// A still has no next frame for the rest of a dent draw: each is whole in its own.
+engine.paintScratches.work = Infinity;
 const linkFailures = [];
 const builtinQuirk = [];
 const quirkPrograms = new Set();
