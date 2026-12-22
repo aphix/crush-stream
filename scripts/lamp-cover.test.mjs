@@ -61,6 +61,24 @@ describe("given every car style's lamps where they sit", () => {
   }
 });
 
+describe("given one lamp of two triangles that runs 20 cm across the car's middle, 3 to 1 to the right", () => {
+  it("when it is split into its sides, then each side has the lamp's area on that side and nothing past the middle", () => {
+    const geometry = new THREE.PlaneGeometry(0.2, 0.1).rotateY(Math.PI).translate(0.05, 0.6, -2);
+    geometry.userData.lampLayers = new Array(4).fill(1);
+    const units = lampUnits([{ piece: "bumper", geometry, matrix: new THREE.Matrix4() }]);
+    const read = units.map(({ side, layers }) => {
+      const at = layers[1];
+      let [area, past] = [0, 0];
+      for (let t = 0; t < at.length; t += 9) {
+        area += new THREE.Triangle(...[0, 3, 6].map((k) => new THREE.Vector3().fromArray(at, t + k))).getArea();
+        for (const k of [0, 3, 6]) past = Math.max(past, -side * at[t + k]);
+      }
+      return { side, cm2: Math.round(area * 1e4), past: past > 1e-9 };
+    }).sort((p, q) => p.side - q.side);
+    expect(read, "left, then right").toEqual([{ side: -1, cm2: 50, past: false }, { side: 1, cm2: 150, past: false }]);
+  });
+});
+
 describe("given a car whose end a hit pushed in 5 cm beside its lamps", () => {
   beforeAll(() => stubBrowser());
 

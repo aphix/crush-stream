@@ -312,9 +312,11 @@ function rearFittings(style: BodyStyle): THREE.BufferGeometry {
 /** `style`'s `front` or rear bumper lamps, both sides, in that bumper's own space, each vertex in its `FITTING_TONE`: drawn in the bumper's one mesh. Null for a style without. */
 export function bumperLamps(style: BodyStyle, front: boolean): THREE.BufferGeometry | null {
   const end = front ? "front" : "rear";
-  if (!style.lamps.shapes?.[end]) return null;
+  const shape = style.lamps.shapes?.[end];
+  if (!shape) return null;
   const { seat } = style.bumpers[end];
-  const lamps = bothSides(builtLamp(style, end).body).translate(0, -seat.y, front ? -seat.z : seat.z);
+  const sides = bothSides(builtLamp(style, end).body);
+  const lamps = (shape.loops.some((l) => l.across) ? mergeLayered([sides, builtLamp(style, end, 1, true).body], "bumper lamps") : sides).translate(0, -seat.y, front ? -seat.z : seat.z);
   // Their own faces' normals, as the bumper's are found again whenever it bends.
   lamps.computeVertexNormals();
   return lamps;
@@ -335,11 +337,7 @@ type LampPoint = LampLoop["points"][number];
 type LampTone = LampShape["lens"];
 
 /** Lamp build (m): how far proud of the skin the lens, cells and inlays (strips, rounds) stand, each layer 2.5 mm over the one under it (2 mm and under z-fights at chase range); the bezel lip's width, its default crest over the lens and how deep its foot sinks into the skin; the segments round a round. A bumper lamp's bezel is one slope: from `lap` in over its lens's edge and `crest` above it, out to `foot` over the cover; a crest under the lap hides the lens's edge from a slant too. */
-const LAMP_SHAPE = { lens: 0.003, cell: 0.0055, inlay: 0.008, bezel: 0.008, recess: 0.006, sink: 0.001, lap: 0.004, crest: 0.0018, foot: 0.0015, segments: 16 } as const;
-/** A bumper loop's point this near (m) the car's middle is set on it: its two halves are one lamp, with no bezel between them. */
-const MIDDLE_SNAP = 0.01;
-/** A rim point this near (m) the middle is on it. */
-const ON_MIDDLE = 1e-4;
+const LAMP_SHAPE = { lens: 0.003, cell: 0.0055, inlay: 0.008, bezel: 0.008, recess: 0.006, sink: 0.001, lap: 0.004, crest: 0.003, foot: 0.0015, segments: 16 } as const;
 /** Skin turned from a rim's by more than this (cosine) is the panel past a fold. */
 const SAME_PANEL = 0.94;
 /** Skin kept (m) round a lamp's met points for meeting the points between them: a ray there only needs the skin near the lamp. */
@@ -526,17 +524,13 @@ function loopSign(loop: readonly SkinPoint[]): number {
   return area.dot(normal) >= 0 ? 1 : -1;
 }
 
-const onMiddle = (s: SkinPoint): boolean => Math.abs(s.p.x) < ON_MIDDLE;
-/** Whether nothing runs along the rim from `a` to `b`: a lid opens away from the body, and at the car's middle the lamp's other half goes on. */
-const parted = (a: SkinPoint, b: SkinPoint): boolean => a.lid !== b.lid || (onMiddle(a) && onMiddle(b));
-
 /** Lifts the outer row of a ribbon's `points`, `rows` to a station along `line`, wherever the skin between two stations rises to it (a ridge of a bumper's cover), to stand `foot` over it. */
 function clearRidges(skin: LampSkin, line: readonly SkinPoint[], points: readonly SkinPoint[], rows: number, foot: number): void {
   const lifts = line.map(() => 0);
   const outer = (i: number): SkinPoint => points[i * rows + rows - 1]!;
   for (let i = 0; i < line.length; i++) {
     const j = (i + 1) % line.length;
-    if (parted(line[i]!, line[j]!)) continue;
+    if (line[i]!.lid !== line[j]!.lid) continue;
     const [a, b] = [outer(i), outer(j)];
     const n = a.n.clone().add(b.n).normalize();
     for (const t of [0.25, 0.5, 0.75]) {
@@ -556,10 +550,9 @@ function lampRibbon(skin: LampSkin, line: readonly SkinPoint[], rows: readonly (
   for (let i = 0; i < n; i++) {
     const s = line[i]!;
     const beside = [line[(i + n - 1) % n]!, line[(i + 1) % n]!];
-    // At a shut line the rim ends square to its own panel's run, not turned toward the other panel's; at the middle, on it.
-    const [prev, next] = beside.map((other) => (parted(s, other) ? s : other)) as [SkinPoint, SkinPoint];
+    // At a shut line the rim ends square to its own panel's run, not turned toward the other panel's.
+    const [prev, next] = beside.map((other) => (other.lid === s.lid ? other : s)) as [SkinPoint, SkinPoint];
     const out = new THREE.Vector3().crossVectors(next.p.clone().sub(prev.p), s.n).normalize().multiplyScalar(sign);
-    if (onMiddle(s)) out.setX(0).normalize();
     for (const [o, up] of rows) {
       const q = s.p.clone().addScaledVector(out, o);
       const at = o === 0 ? s : skin.onto(q, s.n, s.lid);
@@ -573,7 +566,8 @@ function lampRibbon(skin: LampSkin, line: readonly SkinPoint[], rows: readonly (
   const index: number[] = [];
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n;
-    if (parted(line[i]!, line[j]!)) continue;
+    // A lid opens away from the body: nothing is stretched across its shut line.
+    if (line[i]!.lid !== line[j]!.lid) continue;
     for (let k = 0; k < r - 1; k++) index.push(i * r + k, j * r + k, i * r + k + 1, i * r + k + 1, j * r + k, j * r + k + 1);
   }
   return facingOut({ points, index });
@@ -726,10 +720,7 @@ type Piece = [Patch, number, LampTone, LampLayer, glows?: boolean];
 
 /** `shape` met on `skin`: its lens loops filled, a bezel lip round each, its cells, strips and rounds, each in its tone (`tone`; `glows` for a lens that lights over its tone). */
 function buildShape(shape: LampShape, skin: LampSkin, tone: (geo: THREE.BufferGeometry, t: LampTone, glows?: boolean) => THREE.BufferGeometry, bumper = false, lift = 0): BuiltLamp {
-  const meet = (l: LampLoop) => l.points.map((p) => {
-    const s = skin.at(p, l.side);
-    return bumper && Math.abs(s.p.x) < MIDDLE_SNAP ? { ...s, p: s.p.clone().setX(0) } : s;
-  });
+  const meet = (l: LampLoop) => l.points.map((p) => skin.at(p, l.side));
   const [loops, cells, strips] = [shape.loops.map(meet), (shape.cells ?? []).map((c) => meet(c.loop)), (shape.strips ?? []).map((s) => meet(s.line))];
   const rounds = (shape.rounds ?? []).map((r) => skin.at(r.at, r.side));
   skin.narrow([...loops.flat(), ...cells.flat(), ...strips.flat(), ...rounds]);
@@ -786,6 +777,13 @@ function bandLift(shape: LampShape, bumper: BodyStyle["bumpers"]["front"]): numb
     : 0;
 }
 
+/** The lamps of `shape` built on one side and mirrored, or (`across`) those that run across the car's middle, each on its whole outline: the right half's points, then their mirror images back to the start. */
+function shareOf(shape: LampShape, across: boolean): LampShape {
+  if (!across) return { ...shape, loops: shape.loops.filter((l) => !l.across) };
+  const loops = shape.loops.filter((l) => l.across).map(({ points }) => ({ points: [...points, ...points.map(([x, y]) => [-x, y] as const).reverse()] }));
+  return { ...shape, loops, cells: [], strips: [], rounds: [] };
+}
+
 /** Each style's drawn body skin, its lamps as built (`builtLamp`, by which and side) and its lamp seats (`lampSeatAt`), once per style object. */
 const BODY_SKIN = new WeakMap<BodyStyle, THREE.BufferGeometry>();
 const BUILT = new WeakMap<BodyStyle, Map<string, BuiltLamp>>();
@@ -814,9 +812,10 @@ export function lampSeatAt(style: BodyStyle, kind: LampKind, side: number): THRE
  * `style`'s own `which` lamp met on its skin (car frame, right side): head and tail on the body, the share landing on the hood or boot lid
  * apart (that lid carries it); front and rear on that bumper's cover (and the body, `onBody`). `side` -1 meets it on the left skin mirrored onto the right: the left
  * half's triangles are not the right's mirror (a quad split on one diagonal mirrors onto the other), and round a corner they part by cm.
+ * `across`: the lamps across the car's middle alone, both halves in one; without it, all but those (`shareOf`).
  */
-function builtLamp(style: BodyStyle, which: keyof LampShapes, side = 1): BuiltLamp {
-  const id = `${which}${side}`;
+function builtLamp(style: BodyStyle, which: keyof LampShapes, side = 1, across = false): BuiltLamp {
+  const id = `${which}${side}${across ? " across" : ""}`;
   const cached = BUILT.get(style)?.get(id);
   if (cached) return cached;
   const front = which === "head" || which === "front";
@@ -832,7 +831,7 @@ function builtLamp(style: BodyStyle, which: keyof LampShapes, side = 1): BuiltLa
     : [{ geo: front ? makeHoodGeometry(style) : makeTrunkGeometry(style), offset: new THREE.Vector3(0, ...(front ? style.hood.origin : bootPivot(style.boot))), lid: true, mirror }, body];
   const skin = new LampSkin(sources, zEnd, front ? 1 : -1, `${style.id} ${which} lamp${mirror ? " (left)" : ""}`);
   const lift = bumper ? bandLift(shape, style.bumpers[front ? "front" : "rear"]) : 0;
-  const built = buildShape(shape, skin, (geo, t, glows) => (bumper ? bumperTone(geo, t) : lampTone(geo, t, kind, style.lamps.bulb, glows)), bumper, lift);
+  const built = buildShape(shareOf(shape, across), skin, (geo, t, glows) => (bumper ? bumperTone(geo, t) : lampTone(geo, t, kind, style.lamps.bulb, glows)), bumper, lift);
   if (!BUILT.has(style)) BUILT.set(style, new Map());
   BUILT.get(style)!.set(id, built);
   return built;
