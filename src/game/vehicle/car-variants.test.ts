@@ -20,6 +20,7 @@ import { DOOR_GLASS_SEAT, domeFall, glassCorners, makeBodyGlassTrim, makeRearGla
 import { windshieldEdge } from "./windshield-edge.test-util.ts";
 import { archLipGeometry, makeWellLiners } from "./car-well-mesh.ts";
 import { LIGHT_BAR_FOOT, PAINT_COLOR_TONE, PAINTED_ATTRIBUTE, PUSH_BAR_REACH, TRIM_BLACK, TRIM_CHROME, TRIM_FINISH, bumperMaterial, makeLightBar, toned, trimMaterial } from "./car-materials.ts";
+import { gapToSkin, solidFaces, trianglesOf } from "./bumper-cover.test-util.ts";
 import { BUMPER_COVERS } from "./bumper-covers.ts";
 import { freshGeometry } from "./car-templates.ts";
 import { boxShape, newLooseShape, partMass, stepLoose } from "./loose-step.ts";
@@ -4145,13 +4146,13 @@ describe("given a body style's mirrors, grille, badges and lamps", () => {
   it("when a style's bumpers carry their seams, then every point of their covers' lips along the seam's run beside the car lies on the body skin (no fold of the cover stands off an edge)", () => {
     const both = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
     const ray = new THREE.Raycaster();
-    const [p, near, tri] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Triangle()];
+    const p = new THREE.Vector3();
     let covers = 0;
     const wrong: string[] = [];
     for (const id of CAR_STYLE_IDS) {
       const style = CAR_STYLES[id];
       const body = new THREE.Mesh(makeChassisGeometry(style), both);
-      const [skin, index] = [body.geometry.getAttribute("position"), body.geometry.index!];
+      const skin = solidFaces(trianglesOf(body.geometry, new THREE.Matrix4()));
       for (const front of [true, false]) {
         // The coupe's, pickup's and monster's are bars with no seam: their ends stood 3 to 11 cm off the body before they had covers, and nothing says they lie on it.
         if (!style.bumpers[front ? "front" : "rear"].edge) continue;
@@ -4159,21 +4160,20 @@ describe("given a body style's mirrors, grille, badges and lamps", () => {
         const { rows, points } = BUMPER_COVERS[id][front ? "front" : "rear"];
         // The last ring before the rim's return, from its lip down to its foot's lip: the cover's end beside the arch.
         const ring = points.length / 3 / rows - 2;
+        const end = `${id} ${front ? "front" : "rear"}`;
+        let read = 0;
         for (let row = 1; row + 1 < rows; row++) {
           const [x, y, out] = [0, 1, 2].map((k) => points[(ring * rows + row) * 3 + k]! / 1e4) as [number, number, number];
           p.set(x, y, front ? out : -out);
           ray.set(p.clone().setX(x + 0.1), new THREE.Vector3(-1, 0, 0));
-          // Under the sill and past the arch's cut no skin stands beside it.
           if (!ray.intersectObject(body, false)[0]) continue;
+          read++;
           // The gap is to the nearest skin: read level, a point beside the sill's underside is 3.7 cm off a skin it stands 1.8 from.
-          let gap = Infinity;
-          for (let t = 0; t < index.count; t += 3) {
-            tri.setFromAttributeAndIndices(skin, index.getX(t), index.getX(t + 1), index.getX(t + 2));
-            gap = Math.min(gap, tri.closestPointToPoint(p, near).distanceTo(p));
-          }
-          const end = `${id} ${front ? "front" : "rear"}`;
-          if (gap >= (ARCH_FOOT[end]?.includes(row) ? ARCH_FOOT_OFF : SEAM_LIP_OFF)) wrong.push(`${end} ring ${ring} row ${row}: ${(gap * 100).toFixed(1)} cm off the skin at ${x}, ${y}, ${out}`);
+          const gap = gapToSkin(skin, p);
+          // Asked this way round, a gap that is no number is wrong too.
+          if (!(gap < (ARCH_FOOT[end]?.includes(row) ? ARCH_FOOT_OFF : SEAM_LIP_OFF))) wrong.push(`${end} ring ${ring} row ${row}: ${(gap * 100).toFixed(1)} cm off the skin at ${x}, ${y}, ${out}`);
         }
+        if (read !== rows - 2) wrong.push(`${end}: only ${read} of its end ring's ${rows - 2} points have skin beside them to be read against`);
       }
     }
     expect(wrong, wrong.join("; ")).toHaveLength(0);

@@ -147,7 +147,7 @@ describe("given each style's drawn exterior measured by the contour harness", ()
     }
   });
 
-  it("when the bumpers are measured against the body for crossings that graze it, then the sedan's two ends and the wagon's front are under 300 and 200 cm² of z-fight strip: the seam cover's chords follow the skin's turns, so the body does not cut through the band in shallow windows", () => {
+  it("when the bumpers are measured against the body for crossings that graze it, then the sedan's two ends and the wagon's front are under 300 and 200 cm² of z-fight strip: each bumper is one cover outside the skin, so the body does not cut through it in shallow windows", () => {
     const grazing = (id, end) => clipPlaces[id].filter((place) => place.parts[0] === `${end} bumper` && place.parts[1] === "body").reduce((sum, place) => sum + place.grazeCm2, 0);
     expect(clipPlaces.sedan.some((place) => place.parts[1] === "body" && place.seenCm > 100), "the sedan's seen bumper + body crossings, so the list was read").toBe(true);
     expect(grazing("sedan", "front"), "sedan front bumper + body graze (cm²)").toBeLessThan(300);
