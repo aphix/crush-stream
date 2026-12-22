@@ -1,0 +1,88 @@
+import * as THREE from "three";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import "../kernel/rapier-node.test-util.ts";
+import { FRAME_HZ } from "../kernel/constants.ts";
+import type { DeformableCar } from "../vehicle/car.ts";
+import { Ground, setGround } from "../world/ground.ts";
+import type { CrashEngine } from "./engine.ts";
+import { bootEngine, stubBrowser } from "./engine-headless.test-util.ts";
+
+const FRAME = 1 / FRAME_HZ;
+const ROAD_HEIGHT = 10;
+class RaisedRoad extends Ground {
+  constructor() {
+    super();
+    this.addPlane(ROAD_HEIGHT, -1e4, 1e4, -1e4, 1e4, Infinity);
+  }
+}
+const ROADS = [
+  { road: "flat ground", height: 0 },
+  { road: "a road 10 m up", height: ROAD_HEIGHT },
+] as const;
+/** Open ground well away from the sandbox's barrier, lamp posts and balls. */
+const SPOT = { x: 90, z: 90 };
+/** How far (m) a wheel moves between two frames: 18 m/s, a slide and no jump. */
+const STEP_M = 0.3;
+
+// One engine for the file: a second `CrashEngine` in the same process never resolves `ready`.
+let engine: CrashEngine;
+beforeAll(async () => {
+  stubBrowser();
+  engine = await bootEngine();
+  engine.setFxTier("high");
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  setGround(null);
+});
+afterAll(() => engine.dispose());
+
+/** Car 0 at rest on the road at `height`, its origin `over` m above it, rolled by `roll` rad. */
+function standCar(height: number, over = 0, roll = 0): DeformableCar {
+  setGround(height === 0 ? null : new RaisedRoad());
+  const car = engine["live"]()[0]!;
+  car.spawnFacing(SPOT.x, SPOT.z, 0, 0);
+  car.group.position.y = height + over;
+  car.group.rotation.set(0, 0, roll);
+  car.group.updateMatrixWorld(true);
+  car.refreshBasis();
+  return car;
+}
+
+/** The heights (m) at which the sight test is asked and the tyre smoke and hub sparks are born over one wheel pass in which `move` carries the wheels on. */
+function slipFxHeights(car: DeformableCar, move: () => void): { asked: number[]; smoke: number[]; sparks: number[] } {
+  const heights = { asked: [] as number[], smoke: [] as number[], sparks: [] as number[] };
+  const cine = engine["cine"];
+  vi.spyOn(engine["witness"], "sees").mockImplementation((at) => heights.asked.push(at.y) > 0);
+  vi.spyOn(cine.tyreSmoke, "emitAt").mockImplementation((at) => void heights.smoke.push(at.y));
+  vi.spyOn(engine["sparks"], "poof").mockImplementation((at) => void heights.sparks.push(at.y));
+  cine.marks.forget();
+  cine.marks.update([car], FRAME);
+  move();
+  cine.marks.update([car], FRAME);
+  cine["emitSlipFx"](1, 1, 1);
+  return heights;
+}
+
+describe("given a car sliding on flat ground and on a road 10 m up", () => {
+  for (const { road, height } of ROADS) {
+    it(`when its four wheels lock on ${road}, then each wheel's smoke is born 0.14 m over the road and the camera is asked about that same place`, () => {
+      const car = standCar(height);
+      car.drive.lock = 1;
+      const { asked, smoke } = slipFxHeights(car, () => void (car.group.position.z += STEP_M));
+      expect(smoke, "wheels that smoke").toHaveLength(4);
+      for (const y of [...smoke, ...asked]) expect(y, "height over the world's zero (m)").toBeCloseTo(height + 0.14, 5);
+    });
+
+    it(`when a bare hub scrapes along ${road}, then its sparks are born 0.05 m over the road`, () => {
+      const car = standCar(height);
+      car.disable();
+      const hub = car.deform.masses.find((mass) => mass.name === "hubFL")!;
+      hub.popped = true;
+      hub.world.y = height + 0.1;
+      const { sparks } = slipFxHeights(car, () => void (hub.world.x += STEP_M));
+      expect(sparks, "showers off the hub").toHaveLength(1);
+      expect(sparks[0], "height over the world's zero (m)").toBeCloseTo(height + 0.05, 5);
+    });
+  }
+});

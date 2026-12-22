@@ -88,6 +88,7 @@ function wheelsOf(cars: readonly (readonly Wheel[])[]): Wheels {
     channel: new Uint8Array(slots),
     surface: new Uint8Array(slots).fill(255),
     px: new Float32Array(slots),
+    py: new Float32Array(slots),
     pz: new Float32Array(slots),
     vx: new Float32Array(slots),
     vz: new Float32Array(slots),
