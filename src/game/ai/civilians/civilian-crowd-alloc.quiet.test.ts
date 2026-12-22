@@ -36,7 +36,9 @@ const CONTROL_VECTORS = 200;
  * 60.46 / 59.60; the middle ratio 1.014, doubled and rounded up.
  */
 const BOUND_RATIO = 2.1;
-const TIMED_FRAMES = 4000;
+/** The frames are timed in rounds, a yardstick after each: a box that slows down for a while slows both sides of the ratio. */
+const TIMED_ROUNDS = 20;
+const FRAMES_PER_ROUND = 200;
 /** The city's crowd is read at this game hour, after this many crowd seconds of stepping: its bars full, people walking in and out. */
 const CITY_EVENING_HOUR = 23;
 const CITY_WARM_SECONDS = 20;
@@ -106,12 +108,21 @@ describe("given a warmed crowd of 300 civilians among eight parked cars", () => 
   it(`when it steps, then a frame's step costs under ${BOUND_RATIO} yardsticks on average`, () => {
     untilQuiet(() => readKb(), BOUND_KB);
     startNextTick();
-    const start = performance.now();
-    stepWithinTick(TIMED_FRAMES);
-    const micros = ((performance.now() - start) * 1000) / TIMED_FRAMES;
-    const yardstick = yardstickMicros();
-    if (process.env["COST_PRINT"] === "1") process.stdout.write(`crowd step ${micros.toFixed(2)} us, yardstick ${yardstick.toFixed(2)} us, ratio ${(micros / yardstick).toFixed(3)}\n`);
-    expect(micros / yardstick, "mean yardsticks a frame").toBeLessThan(BOUND_RATIO);
+    let micros = 0;
+    let yardstick = 0;
+    const ratios: number[] = [];
+    for (let round = 0; round < TIMED_ROUNDS; round++) {
+      const start = performance.now();
+      stepWithinTick(FRAMES_PER_ROUND);
+      const step = ((performance.now() - start) * 1000) / FRAMES_PER_ROUND;
+      const beside = yardstickMicros();
+      micros += step / TIMED_ROUNDS;
+      yardstick += beside / TIMED_ROUNDS;
+      ratios.push(step / beside);
+    }
+    const spread = `rounds ${Math.min(...ratios).toFixed(3)} to ${Math.max(...ratios).toFixed(3)}`;
+    if (process.env["COST_PRINT"] === "1") process.stdout.write(`crowd step ${micros.toFixed(2)} us, yardstick ${yardstick.toFixed(2)} us, ratio ${(micros / yardstick).toFixed(3)}, ${spread}\n`);
+    expect(micros / yardstick, `mean yardsticks a frame (${spread})`).toBeLessThan(BOUND_RATIO);
   });
 });
 

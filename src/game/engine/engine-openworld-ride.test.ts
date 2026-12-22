@@ -89,6 +89,7 @@ describe("given the real engine in the open world, its player on foot with an em
   beforeEach(() => {
     // The ask for the wheel is limited to one a second of the clock, and the rows share the engine that remembers the last one: every row's clock runs with its frames.
     realClock = rig.clockByFrames();
+    rig.engine.pace.reset();
     // His own car is set at rest where it began, repaired: an earlier row's crash must not jam its door.
     rig.place(0, home.x, home.z);
     rig.engine["onFoot"].reset();

@@ -45,6 +45,7 @@ describe("given the real engine in the open world, its player out of his car wit
     rig.run(SETTLE_S);
   });
   beforeEach(() => {
+    rig.engine.pace.reset();
     rig.engine["onFoot"].reset();
     rig.engine["ragdolls"].reset();
     rig.engine["race"].adoptCar(0);

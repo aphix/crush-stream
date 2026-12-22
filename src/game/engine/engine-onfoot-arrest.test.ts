@@ -65,6 +65,7 @@ describe("given the real engine on the open world, the player on foot on the par
     rig.run(0.5);
   });
   beforeEach(() => {
+    rig.engine.pace.reset();
     rig.normalTime();
     rig.engine["onFoot"].reset();
     rig.engine["ragdolls"].reset();

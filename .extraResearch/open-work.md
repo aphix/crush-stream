@@ -30,8 +30,6 @@ reached `main` (with the planned way to bring each in). The landing itself is hi
 - **Stated costs of what is merged, for the owner:** the far clumps (SmallCuts), on a desktop at the full scenery share only:
   at most 30,000 triangles a course, no shadow, one draw a far kind on every race frame (dam-spine start: 206 to 209 draw
   calls, 250k to 280k triangles), about 58 ms more placement at a course's load.
-- **A red seed to pin:** `engine-onfoot-fleet.test.ts` boots with a random scene seed, as every `OnFootRig.boot()` file does:
-  the likely cause of its one red run. Plan: pin the seed in the test util and reset the pacer in `beforeEach`.
 
 ## 2. Open world and host/guest: what is open
 
@@ -56,20 +54,16 @@ Still open, each a lane of its own:
 - **A stacked car's belly 10 to 15 cm into the roof under it** (found by ContactRows at -0.6 m along a sedan's roof): the roof
   surface the sim reads (`CarSurfaces.sync`, `cage.fields.top` as last published) stands under the cage's top there. Plan: a
   lane prints, along that line, each sample's place in the patch box, the height the surface reads and `cage.fields.top`.
-- **The crowd-step timing row is fragile** (`ai/civilians/civilian-crowd-alloc.quiet.test.ts`, "a frame's step costs under 2.1
-  yardsticks on average"): it read 2.48 once and passed on a rerun; its yardstick is timed after the frames, not between
-  them. Plan: time the yardstick interleaved with the frames, and measure the step's own spread.
 - **Small leftovers from the reviews**, for one lane (the first four change the simulation, so they come with a REPLAY entry
   and a digest re-derivation): one "stands at rest" test for the frame's tilt, the planted hubs' ride and the hub hold,
   computed once a pass (today: spin for two, hub height for the third, `standsOnHubs` once a held hub); `REST_SPIN` is a third
   copy of `REST_SPEED`'s value (one constant in `kernel/constants.ts`); the monster at 38 and 40 km/h ends with its front
   hubs inside the slab, on `main` too (todo rows); the derby lift-off judged by how far the escape moved the car, not by its
   top speed; then drawing and tests only: the hold's re-round of the normals limited to what the hold rewrote; a guest's
-  car's interior fitted after `adoptHubPlaces` (one frame late today); the stand-spot walk row choosing seats by the venue
-  table; the doorway rows labelled as guards; a civilian or cop drawn as a figure is named by a guest at speed 0
-  (`engine-openworld-named.ts` `personAt`); `net/codec.ts`'s `MSG` comment omits `bodies` and `foot`; the office
-  meeting-room chairs no aisle reaches (nothing walks to them); a medic is never named by a guest's hook; medics are not seen
-  by traffic; `LooseBatch`'s rows were never seen red (before it merges).
+  car's interior fitted after `adoptHubPlaces` (one frame late today); a civilian or cop drawn as a figure is named by a
+  guest at speed 0 (`engine-openworld-named.ts` `personAt`); the office meeting-room chairs no aisle reaches (nothing walks
+  to them); a medic is never named by a guest's hook; medics are not seen by traffic; `LooseBatch`'s rows were never seen red
+  (before it merges).
 - **Not looked at:** a shot at a dummy's first-use cost (`pickDoll` builds 0.6 MB of tables on a mesh's first shot; no row
   bounds a warm shot); 21 of 22 open-world engine test files boot phone-class (60 residents, 1 cruiser, 3 bodies), so arrest
   rides with the cops' own cars are exercised by one file only; Needle's worker path in a production build, never run in a
@@ -91,13 +85,11 @@ for code `main` had and removed).
 - **For the owner's ruling, not ported (they change how the game plays):** c851270b7 (`DRIVE.gripBleed`: full lock at speed
   sheds speed: a handling change, and the owner calls the cars nailed); 8b916af11 (Survival's hunters PIT a player up to
   30 m/s in place of 20: its own commit records `survival.test`'s schedule row going red on seed 1).
+- **Not on `main`, though listed here before as a missing row:** 7687209a9 with 912f2ab09 (each class crashes at its own kerb
+  mass, and the lid rams scale with it). `ClassStats.crashMass` is 1 for every class today, and `car-rows-crush.test.ts` pins a
+  sedan and a monster sharing a head-on evenly: the rows come only with the law, a simulation change.
 - **Cost cuts to port (bit-equal or dropped):** fb1624283 (`sampleGround` called twice, `deform-solve.ts`); d498838af
   (`setNearView` re-skins any crashed car, `car.ts`).
-- **Rows to add for behaviour `main` already has:** f3f14ec91 (a second Rapier load shares the first); 2a25ed4bc (the high jump
-  fails loudly); f23f6436c (the top car drives off the owner's stack); 6011d0b79 (kept crumple settings); 36c351e68 (near and
-  far tyre uv samples); 7352a9a46 (a sleeping part stays asleep); 4a2cac08b (rest overlap, epicenter thaw); 7687209a9 (sedan
-  against truck head-on speed-change ratio); 912f2ab09 and 8046ada20 (class-mass-scaled lid pop and tail pair); 4e3f80389 (the
-  piston's far half).
 - **The skin stack** (ten commits of 10-30/31: fd5d0ae8c, 8939ab1f7, 73dd1661a, 1681f8cb5, fdcd9af75, c945e7924, 1fc490df0,
   6497a092d, 3560a129f, eb0fca73d): CageWasm, which it waited on, is on `main`; `npm run build:kernel`, `test:parity` green, digests re-derived. A dry
   run on `main` (2026-11-25): not one of the ten picks cleanly; the conflicts are in source, not only in pins

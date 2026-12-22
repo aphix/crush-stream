@@ -68,6 +68,7 @@ describe("given the real engine in the open world with the Auto camera on, the p
     rig.run(SETTLE_S);
   });
   beforeEach(() => {
+    rig.engine.pace.reset();
     view().locked = false;
     world().setAuto(false);
     rig.sit(0);

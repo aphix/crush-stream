@@ -91,6 +91,7 @@ beforeAll(async () => {
   rig.run(SETTLE_S);
 });
 beforeEach(() => {
+  rig.engine.pace.reset();
   rig.engine["onFoot"].reset();
   rig.engine["ragdolls"].reset();
   rig.engine["race"].adoptCar(0);

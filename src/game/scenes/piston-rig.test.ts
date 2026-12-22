@@ -7,6 +7,7 @@ import { regionCrushBands } from "../kernel/physics-core.js";
 import { firePiston, pistonLocality, PISTON_FAR, PISTON_STRUCK, type PistonShot, type PistonShotResult } from "./piston-rig.test-util.ts";
 import type { DeformMode } from "../deform/deform-rig.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
+import { mass } from "../vehicle/test-support.ts";
 import { QUIET_HZ } from "../kernel/constants.ts";
 import { must } from "../kernel/must.test-util.ts";
 
@@ -250,6 +251,19 @@ describe("given a parked car and any one piston firing the standard shot (1500 k
     for (const { a, b } of pairs) {
       expect(Math.abs(crushOf(shoot(a)) - crushOf(shoot(b))), `${a} ${f3(crushOf(shoot(a)))} vs ${b} ${f3(crushOf(shoot(b)))}`).toBeLessThan(0.005);
     }
+  });
+
+  it(`when the frontLeft piston fires, then the tank, the rear axle and the far rear bumper move along the hit, in the car's own frame, by no more than the ${LOCAL_TOL} m allowed what stays put, while the struck bumper goes in by at least 0.12 m`, () => {
+    const struck = shoot("frontLeft").struck[0]!;
+    const car = cars.get(`shape|frontLeft|${JSON.stringify(STANDARD)}`);
+    must(car, "the shot car");
+    const head = new PistonRig().head("frontLeft");
+    const moved = ["tank", "axleR", "bumperRR"].map((name) => {
+      const m = mass(car.deform, name);
+      return { name, along: (m.local.x - m.rest.x) * head.nx + (m.local.z - m.rest.z) * head.nz };
+    });
+    expect(struck.inward, `${struck.name} went in ${f3(struck.inward)} m`).toBeGreaterThanOrEqual(0.12);
+    for (const m of moved) expect(m.along, `${moved.map((each) => `${each.name} ${f3(each.along)}`).join(" ")} m along the hit: ${m.name}`).toBeLessThanOrEqual(LOCAL_TOL);
   });
 
   it(`when the left and right pistons fire 1500 kg at 50 km/h (the IIHS side-impact test), then each dents the door by ${IIHS_SIDE_CRUSH[0]}–${IIHS_SIDE_CRUSH[1]} m`, () => {
