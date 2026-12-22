@@ -448,11 +448,11 @@ export const BODIES = [
 /** How far (m) under its crown a roof is when the first belly on it leaves its imprint, as measured under a sedan set down from 2 cm. */
 const FIRST_PRESS_M = 0.055;
 
-/** `car`'s roof crushed `depth` m under a belly that left its plane on it, rising `alongX` and `alongZ` (m per m): the masses and the drawn body with it. */
-export function flattenRoof(car: DeformableCar, depth: number, alongX = 0, alongZ = 0): void {
+/** `car`'s roof crushed `depth` m under a belly that left its plane on it, `press` m under the crown and rising `alongX` and `alongZ` (m per m): the masses and the drawn body with it. */
+export function flattenRoof(car: DeformableCar, depth: number, alongX = 0, alongZ = 0, press = FIRST_PRESS_M): void {
   let crown = 0;
   for (const height of car.cage.style.pristine.top) if (height > crown) crown = height;
-  car.deform.imprint.set([crown - FIRST_PRESS_M, alongX, alongZ]);
+  car.deform.imprint.set([crown - press, alongX, alongZ]);
   car.deform.crush[FACE_TOP] = depth;
   car.deform.bakeLoadCrush();
   car.deform.skinLoaded();
