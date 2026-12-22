@@ -134,7 +134,7 @@ describe("given a draw on the WebGL renderer", () => {
       uploads.push(draw.texture.version - before);
     }
     expect(uploads, "uploads a sync").toEqual([1, 1, 0, 1]);
-    expect(draw.texture.updateRanges.map(({ start, count }) => `${start}+${count}`), "floats sent").toEqual([`0+${2 * SEAT_TEXELS * 4}`]);
+    expect(draw.texture.updateRanges.map(({ start, count }) => `${start}+${count}`).join(), "floats sent").toBe(`0+${2 * SEAT_TEXELS * 4}`);
     expect(draw.texture.image.data!.length, "floats held: sixteen seats' one row").toBe(SEAT_TEXTURE_WIDTH * 4);
     expect(draw["motion"], "last frame's rows").toBeNull();
   });

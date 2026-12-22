@@ -110,7 +110,8 @@ describe("given the WebGPU frame drawing a scene every frame", () => {
       frame.draw(scene, camera);
       return frame.motionFrame;
     });
-    expect(numbers).toEqual([1, 2, NO_MOTION, 4]);
+    expect(numbers[2], "the native one").toBe(NO_MOTION);
+    expect(numbers.filter((number) => number !== NO_MOTION).join(), "the upscaled ones").toBe("1,2,4");
   });
 
   it("when the fraction is asked past either end, then it is held to 0.1 and to 1", () => {

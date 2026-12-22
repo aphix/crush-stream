@@ -23,6 +23,8 @@ import { CAP_NODE_PATCH, FITTINGS_NODE_PATCH, GLASS_NODE_PATCH, glassMaterial, m
 import { DeformableCar } from "./car.ts";
 import { FULL_POOL, LampLights } from "./lamp-lights.ts";
 import { applyNodePatches, type NodePatch } from "./material-seam.ts";
+import { PART_KIND } from "./part-geometry.ts";
+import { partBatchGeometries } from "./part-variants.ts";
 import { SEAT_NODE_PATCH, SEAT_TEXTURE_WIDTH, SeatDraw } from "./seat-draw.ts";
 import { paint as testPaint } from "./test-support.ts";
 import { assignClass } from "./vehicle-classes.ts";
@@ -140,7 +142,9 @@ describe("given the seat draw in the upscaler's scene pass", () => {
   const POINT = [0.3, -0.4, 0.5] as const;
 
   function tinted(): { draw: SeatDraw; material: THREE.Material; node: MeshPhysicalNodeMaterial } {
-    const draw = new SeatDraw([new THREE.BoxGeometry(1, 1, 1)], trimMaterial(0xffffff, "satin"), 4, "tint");
+    const mirrors = partBatchGeometries(PART_KIND.mirrorL);
+    must(mirrors, "the mirrors have a style's variants");
+    const draw = new SeatDraw(mirrors, trimMaterial(0xffffff, "satin"), 4, "tint");
     const material = draw.mesh.material as THREE.Material;
     const node = new MeshPhysicalNodeMaterial();
     applyNodePatches(material, node);

@@ -3,8 +3,6 @@ import * as THREE from "three";
 /** The frame of a sync whose picture needs no motion: every WebGL frame, and a WebGPU frame drawn without the upscaler. */
 export const NO_MOTION = -1;
 
-const MATRIX_FLOATS = 16;
-
 /**
  * Last drawn frame's rows of a `SeatDraw`, for the upscaler's velocity pass. A scene render syncs the draw each time it is entered (the main pass, then the sun's shadow pass inside it), so the rows
  * move on by the drawn frame's number, not by the sync. A seat its row did not hold in the frame before (new, moved to another row, another part, or away for a frame) starts where it stands.
@@ -54,8 +52,7 @@ export class SeatMotion {
   hold(row: number, matrix: THREE.Matrix4, otherPart: boolean): void {
     if (this.frame === NO_MOTION || (!otherPart && this.held[row] === matrix)) return;
     this.held[row] = matrix;
-    const at = row * this.rowFloats;
-    for (let k = 0; k < MATRIX_FLOATS; k++) this.last[at + k] = this.now[at + k]!;
+    this.last.set(matrix.elements, row * this.rowFloats);
     this.texture.needsUpdate = true;
   }
 
