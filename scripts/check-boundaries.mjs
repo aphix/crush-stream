@@ -270,7 +270,7 @@ const HOT = {
   "src/game/world/stairs.ts": ["heightAt", "flightHeightAt"],
   "src/game/present/ragdoll-throw.ts": ["meetWalkers", "dollRoped", "holdProp", "propRests", "propAt"],
   "src/game/engine/ragdoll-body-host.ts": ["roped", "torso", "path", "steer", "look", "standing", "steady", "holds", "getUp", "groundAt", "motion", "drag", "shift", "veil", "holdCup"],
-  "src/game/engine/openworld-bodies.ts": ["step", "tend", "eligible", "aimNecks", "hookedSpots", "canStand", "farthestToRelease", "follow", "takeFor", "giveUpFor", "aim", "unfollow", "has", "torsoOf", "standing", "personOfSlot", "followedCount", "followedPerson", "writeHooked", "forget", "ropedPerson", "knockPerson", "playerOfSlot", "motionOf", "writeUnfree", "putRecord", "releasePerson", "seat", "copyLook", "copyMotion"],
+  "src/game/engine/openworld-bodies.ts": ["step", "tend", "noteWay", "wayLeft", "eligible", "aimNecks", "hookedSpots", "canStand", "farthestToRelease", "follow", "takeFor", "giveUpFor", "aim", "unfollow", "has", "torsoOf", "standing", "personOfSlot", "followedCount", "followedPerson", "writeHooked", "forget", "ropedPerson", "knockPerson", "playerOfSlot", "motionOf", "writeUnfree", "putRecord", "releasePerson", "seat", "copyLook", "copyMotion"],
   "src/game/world/openworld/place-footprints.ts": ["inside"],
   "src/game/present/ragdoll-walker.ts": ["stagger", "rootSpeedAlong", "holdGun", "holdCup", "holdLoad", "heldArm"],
   "src/game/present/ragdoll-loose.ts": ["topUnder"],

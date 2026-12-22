@@ -304,6 +304,37 @@ describe("given a civilian a car runs down while her body stands for her", () =>
     expect(bodies.held[0], "still held").toBe(1);
   });
 
+  it("when a body lies while her spot turns the corner of a house, then it runs after her round the corner, never into the house, and rejoins her", () => {
+    const { host, poses, bodies, run } = world([HOUSE]);
+    const halfX = HOUSE.depth / 2;
+    const halfZ = HOUSE.width / 2;
+    walker(poses, 0, -halfX - 1, -2);
+    run(SETTLE_STEPS);
+    const slot = bodies.slotOf(0);
+    const body = host.bodies.get(slot)!;
+    host.stubborn = true;
+    body.standing = false;
+    let inHouse = 0;
+    for (let step = 0; step < Math.round(16 / STEP); step++) {
+      // North past the house's corner, then east along its front.
+      if (poses.z[0]! < halfZ + 1) poses.z[0] = poses.z[0]! + 1.4 * STEP;
+      else {
+        poses.yaw[0] = Math.PI / 2;
+        poses.x[0] = poses.x[0]! + 1.4 * STEP;
+      }
+      if (step === Math.round(7 / STEP)) body.standing = true;
+      run(1);
+      if (Math.abs(body.x) < halfX && Math.abs(body.z) < halfZ) inHouse++;
+      if (step === Math.round(7 / STEP)) {
+        const clear = poses.x[0]! > -halfX && body.x < -halfX;
+        expect(clear, "the control: she is round the corner, her body is not").toBe(true);
+      }
+    }
+    expect(inHouse, "steps her body was steered through the house").toBe(0);
+    expect(host.stopped, "not let go").not.toContain(slot);
+    expect(Math.hypot(poses.x[0]! - body.x, poses.z[0]! - body.z), "behind her at the end (m)").toBeLessThan(0.5);
+  });
+
   it("when a body that fell stands again 14 m behind her spot, then it is kept; 16 m behind, it is let go", () => {
     for (const [behind, kept] of [[14, true], [16, false]] as const) {
       const { host, poses, bodies, run } = world();
