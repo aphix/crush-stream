@@ -4,6 +4,8 @@ import { launch, makeCar } from "../contact/crash-scenarios.test-util.ts";
 import { FINE_HZ } from "../kernel/constants.ts";
 import { arenaWorld } from "./derby-arena.test-util.ts";
 import { setGround } from "../world/ground.ts";
+import { FF_NX, FF_NZ, FF_SIZE, FOOT_FX, FOOT_FZ, FOOT_HL, FOOT_HW, FOOT_MX, FOOT_MZ, FOOT_RX, FOOT_RZ, FOOT_SIZE, FOOT_X, FOOT_Z, footFace } from "../world/prism.ts";
+import { P_STRIDE, PRISM, Q_KIND, Q_STRIDE } from "../world/surfaces.ts";
 import { plateauHeight } from "../world/terrain.ts";
 import { SUNK_CAR_DEPTH, MAX_CARS, layoutDerby } from "./fleet.ts";
 import { DERBY_ARENA } from "./constants.ts";
@@ -340,6 +342,45 @@ describe("given each prop of the arena", () => {
       const end = { x: piece.x + Math.sin(piece.yaw) * along, z: piece.z + Math.cos(piece.yaw) * along };
       expect(isWithin(next, end.x, end.z, 0), `wall piece ${index} ends in a gap`).toBeTruthy();
     }
+  });
+});
+
+/** A lying truck's footprint (m): half width and half length; how far past a box's middle toward the wall it lies, and its headings off the box's own (rad). */
+const LYING_HALF = { width: 0.75, length: 2.16 };
+const PAST_MIDDLE = [0.1, 0.5, 1.2];
+const LYING_TURNS = [0, 0.4, 0.8, 1.2, Math.PI / 2];
+
+describe("given a wreck at rest on a tyre stack, a container or a pad that stands flush against the ring wall, its middle past the box's toward the wall", () => {
+  it("when the box pushes it out by its side, then never toward the wall behind the box", () => {
+    const foot = new Float64Array(FOOT_SIZE);
+    const hit = new Float64Array(FF_SIZE);
+    const prisms = Array.from({ length: ground.count }, (_, patch) => patch).filter((patch) => ground.q[patch * Q_STRIDE + Q_KIND] === PRISM);
+    const misses = new Misses();
+    let read = 0;
+    for (const [id, box] of DERBY_BOXES.entries()) {
+      if (box.kind === DERBY_PROP.wall || box.kind === DERBY_PROP.rail) continue;
+      const reach = Math.hypot(box.x, box.z);
+      const [outX, outZ] = [box.x / reach, box.z / reach];
+      for (const past of PAST_MIDDLE) {
+        for (const turn of LYING_TURNS) {
+          const heading = box.yaw + turn;
+          foot[FOOT_X] = foot[FOOT_MX] = box.x + outX * past;
+          foot[FOOT_Z] = foot[FOOT_MZ] = box.z + outZ * past;
+          foot[FOOT_RX] = Math.cos(heading);
+          foot[FOOT_RZ] = -Math.sin(heading);
+          foot[FOOT_FX] = Math.sin(heading);
+          foot[FOOT_FZ] = Math.cos(heading);
+          foot[FOOT_HW] = LYING_HALF.width;
+          foot[FOOT_HL] = LYING_HALF.length;
+          must(footFace(ground.p, prisms[id]! * P_STRIDE, foot, 0, 0, SLICE_SECONDS, hit), `the wreck lies on ${box.kind} ${id}`);
+          const outward = hit[FF_NX]! * outX + hit[FF_NZ]! * outZ;
+          read++;
+          if (outward > 1e-9) misses.note(`${box.kind} ${id}, ${past} m past its middle, turned ${turn.toFixed(1)}: pushed ${outward.toFixed(2)} toward the wall`);
+        }
+      }
+    }
+    expect(read, "poses read").toBeGreaterThan(0);
+    expect(misses.count, misses.report("boxes that push a wreck toward the wall")).toBe(0);
   });
 });
 

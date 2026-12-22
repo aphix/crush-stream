@@ -50,6 +50,9 @@ function isSameSolid(first: Placement, second: Placement): boolean {
 
 const listedBoxes: readonly (Placement & { kind: string })[] = DERBY_BOXES.map(({ kind, x, z, yaw, hx, hz, height }) => ({ kind, x, z, base: 0, yaw, hx, hz, height }));
 
+/** What a car meets of a listed box: one flush against the wall (all but the wall itself and the K-rails) goes on 6 m behind its back (local -x), its inner face where it is drawn. */
+const colliders = listedBoxes.map((box) => (box.kind === DERBY_PROP.wall || box.kind === DERBY_PROP.rail ? box : { ...box, x: box.x - 3 * Math.cos(box.yaw), z: box.z + 3 * Math.sin(box.yaw), hx: box.hx + 3 }));
+
 /** What is drawn of a listed box: the wall's concrete foot (the glass above it is its own draw), every other box whole. */
 const drawnBoxes = [...DERBY_WALL_DRAWN.map(({ kind, x, z, yaw, hx, hz }) => ({ kind, x, z, base: 0, yaw, hx, hz, height: DERBY_ARENA.concreteHeight })), ...listedBoxes.filter((box) => box.kind !== DERBY_PROP.wall)];
 
@@ -134,11 +137,11 @@ describe("given the derby arena as built from its box list over the derby ground
     });
   }
 
-  it("when the prism patches of the ground built from the list are read, then each is sunk deep enough, each is a listed box and each box is a prism", () => {
+  it("when the prism patches of the ground built from the list are read, then each is sunk deep enough, each is a listed box (one flush against the wall 6 m deeper behind its back) and each box is a prism", () => {
     const prisms = prismPlacements();
     for (const prism of prisms) expect(prism.base, `prism at (${prism.x}, ${prism.z}) has base ${prism.base}, above ${DEEPEST_REACHED_BASE}`).toBeLessThanOrEqual(DEEPEST_REACHED_BASE);
     const { missing, extra } = leftOvers(
-      listedBoxes,
+      colliders,
       prisms.map((prism) => ({ ...prism, base: 0 })),
     );
     expect(extra, "prisms that are no listed box").toHaveLength(0);
