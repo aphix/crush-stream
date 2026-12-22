@@ -1,3 +1,4 @@
+import * as THREE from "three";
 import { afterEach, describe, expect, it, type TestContext, vi } from "vitest";
 import { DriverSeat, type DriveInput } from "../vehicle/car-drive.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
@@ -643,10 +644,12 @@ describe("given a client whose scene is cleared when the host's clear count chan
     const s = session();
     s.step(10);
     expect(s.cg.clears, "joining a running scene clears nothing").toBe(0);
-    tear(s.cg.cars()[1]!);
+    const host = s.hg.cars()[1]!;
+    tear(host);
     s.step(10);
     expect(s.cg.clears, "a steady count leaves the client's scene alone").toBe(0);
     expect(torn(s.cg.cars()[1]!), "the torn part is still there before the host clears").toBe(1);
+    host.resetVisual();
     s.hg.gen = 1;
     s.step(10);
     expect(s.cg.clears, "one clear for one change").toBe(1);
@@ -713,8 +716,69 @@ describe("given a host car dented under the crash's depth (8 mm on its nose: no 
     s.step(20);
     expect(host.deform.loadCrushed(), "the host's dent is repaired").toBe(false);
     expect(guest.deform.loadCrushed(), "the guest's dent is cleared with it").toBe(false);
-    const back = apart(skin(guest), rest);
-    expect(back, `the guest's skin is the car's rest skin again (${back.toFixed(4)} m off)`).toBeLessThan(0.002);
+    const back = apart(guest.body.geometry.getAttribute("position").array, rest);
+    expect(back, `the guest's drawn skin is the car's rest skin again (${back.toFixed(4)} m off)`).toBeLessThan(0.002);
+  });
+});
+
+/** What a player sees off its rest on `car`: its doors' angles (rad), its panes' states and whether each mirror is off. */
+function expectParts(car: DeformableCar, want: { doorL: number; doorR: number; glass: number; mirrorLOff: boolean; mirrorROff: boolean }, who: string): void {
+  expect(car.doorAngle(-1), `${who}: the left door (rad)`).toBeCloseTo(want.doorL, 3);
+  expect(car.doorAngle(1), `${who}: the right door (rad)`).toBeCloseTo(want.doorR, 3);
+  expect(car.glassBits(), `${who}: the panes`).toBe(want.glass);
+  expect(car.partOff("mirrorL"), `${who}: the left mirror off`).toBe(want.mirrorLOff);
+  expect(car.partOff("mirrorR"), `${who}: the right mirror off`).toBe(want.mirrorROff);
+}
+
+const AS_BUILT = { doorL: 0, doorR: 0, glass: 0, mirrorLOff: false, mirrorROff: false };
+
+describe("given a host car no crash ever touched and a guest drawing it", () => {
+  it("when its left door is swung open, that door's pane cracks and its right mirror is knocked off, then the guest's car has the same door, pane and mirror and no wreck, and is whole again once the host's is", () => {
+    const s = session();
+    const [host, guest] = [s.hg.cars()[0]!, s.cg.cars()[0]!];
+    host.setDoorOpen(-1, 1);
+    host.hitGlass("doorL");
+    host.breakMirror(1, new THREE.Vector3(1, 1, 0));
+    const broken = { doorL: 1, doorR: 0, glass: 1 << 4, mirrorLOff: false, mirrorROff: true };
+    expect(host.crashed || host.deform.loadCrushed(), "the control: the host car is no wreck and has no dent").toBe(false);
+    expectParts(host, broken, "host");
+    s.step(20);
+    expectParts(guest, broken, "guest");
+    expect(guest.crashed, "the guest draws no wreck").toBe(false);
+    host.resetVisual();
+    s.step(20);
+    expectParts(guest, AS_BUILT, "guest after the repair");
+  });
+
+  it("when a player swings its door open and shut, then each swing is sent and the shut door sends nothing", () => {
+    const s = session();
+    const host = s.hg.cars()[0]!;
+    const frame = s.host["out"].cars[0]!;
+    host.setDoorOpen(-1, 0.6);
+    s.step(1);
+    expect(frame.wreck, "the swing is sent").toBe(true);
+    s.step(20);
+    expect(s.cg.cars()[0]!.doorAngle(-1), "the guest's door (rad)").toBeCloseTo(0.6, 3);
+    host.setDoorOpen(-1, 0);
+    let sections = 0;
+    for (let sent = 0; sent < 40; sent++) {
+      s.step(1);
+      if (frame.wreck) sections++;
+    }
+    expect(sections, "sections of a car with its doors shut, a keyframe among them").toBe(0);
+    expectParts(s.cg.cars()[0]!, AS_BUILT, "guest");
+  });
+
+  it("when a civilian's clip holds its door on the host, then nothing is sent, and the guest's own clip holds the door on his car unrepaired", () => {
+    const s = session();
+    const [host, guest] = [s.hg.cars()[0]!, s.cg.cars()[0]!];
+    host.setClipDoor(1, 0.8);
+    s.step(20);
+    expect(s.host["out"].cars[0]!.marked, "the host car counts as whole").toBe(false);
+    expectParts(guest, AS_BUILT, "guest with no clip at the door");
+    guest.setClipDoor(1, 0.7);
+    s.step(20);
+    expectParts(guest, { ...AS_BUILT, doorR: 0.7 }, "guest with a clip at the door");
   });
 });
 

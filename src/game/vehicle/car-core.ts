@@ -192,7 +192,7 @@ function doorSpec(door: BodyStyle["door"]): HingeSpec {
 
 /** A shut, latched swing on hinge `spec`. */
 function newSwing(spec: HingeSpec): DoorHinge {
-  return { theta: 0, omega: 0, latched: true, load: 0, mirrorFold: 0, spec };
+  return { theta: 0, omega: 0, latched: true, load: 0, mirrorFold: 0, clipAngle: 0, spec };
 }
 
 /** Both ends struck within this (s) is a squeeze (`noteContactEnd`). */
@@ -211,6 +211,8 @@ export interface DoorHinge {
   load: number;
   /** The door mirror's fold about its base: its `rotation.y` (rad). */
   mirrorFold: number;
+  /** The angle (rad) a civilian's clip last set it to (`setClipDoor`): standing there it is no news to a peer, who plays the clip himself. */
+  clipAngle: number;
   readonly spec: HingeSpec;
 }
 

@@ -781,6 +781,13 @@ export abstract class CarParts extends CarGlass {
     this.setSwingOpen(this.doorParts[side < 0 ? 0 : 1]!, theta);
   }
 
+  /** `setDoorOpen` for a civilian's clip, which every peer plays and swings the door by himself (`partsOffRest`). */
+  setClipDoor(side: number, theta: number): void {
+    this.setDoorOpen(side, theta);
+    const swing = this.doorHinge(side);
+    swing.clipAngle = swing.theta;
+  }
+
   /** Unlatch the trunk lid and leave it at rest `theta` open (rad, up to its stop); 0 shuts and latches it. */
   setLidOpen(theta: number): void {
     this.setSwingOpen(this.lidPart, theta);
@@ -1730,6 +1737,19 @@ export abstract class CarParts extends CarGlass {
   /** A part is off the car (a torn mirror, panel or bumper): its net state rides a highlight keyframe even if the car is no wreck. */
   hasLoosePart(): boolean {
     for (let i = 0; i < this.parts.length; i++) if (this.parts[i]!.detached) return true;
+    return false;
+  }
+
+  /** Whether a pane, a lamp or a part stands otherwise than as built: broken, off, bent, folded or open. A door a clip holds open is as built (`setClipDoor`). */
+  partsOffRest(): boolean {
+    if (this.glassBits() !== 0) return true;
+    for (let i = 0; i < this.lamps.length; i++) if (!this.lamps[i]!.intact) return true;
+    for (let i = 0; i < this.parts.length; i++) {
+      const p = this.parts[i]!;
+      if (p.detached || p.hingeT !== 0) return true;
+      const swing = p.swing;
+      if (swing !== null && (swing.mirrorFold !== 0 || (!swing.latched && swing.theta !== swing.clipAngle))) return true;
+    }
     return false;
   }
 

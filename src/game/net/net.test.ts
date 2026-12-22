@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { todoRow } from "../kernel/todo-row.test-util.ts";
 import { idleDrive } from "../vehicle/car-drive.ts";
 import { DerbyMatch } from "../match/derby.ts";
@@ -50,37 +50,49 @@ const TYRE_CLEARANCE_M = 0.005;
 /** Steps of 255 a dent texel may differ between peers: the client's skin is the host's within 2 mm (the wire's quantization), 6.4 steps of `DENT_FULL`. */
 const DENT_WIRE_STEPS = 7;
 
-/** The host car's frame after a trip through the wire (`writeSnapshot` → `readSnapshot`). */
-function wire(host: DeformableCar): CarFrame {
-  const L = carLayout(host);
-  const out = makeSnapshot();
-  ensureFrames(out, 1, L);
-  out.count = 1;
-  const f = out.cars[0]!;
-  f.x = host.group.position.x;
-  f.y = host.group.position.y;
-  f.z = host.group.position.z;
-  f.pitch = host.group.rotation.x;
-  f.yaw = host.group.rotation.y;
-  f.roll = host.group.rotation.z;
-  f.crashed = host.crashed;
-  f.wreck = true;
-  host.deform.readNetState(f.deform);
-  host.readPartNetState(f.parts);
-  const w = new Writer();
-  writeSnapshot(w, out, L);
-  const got = makeSnapshot();
-  readSnapshot(new Reader().reset(w.done()), got, L);
-  return got.cars[0]!;
+/** `host`'s snapshot at host time `time` (s) after a trip through the wire, its wreck section on it as `NetPlay.hostFrame` puts it. */
+function sent(host: DeformableCar, time: number): Snapshot {
+  return sentAll(host, 1, time);
 }
 
-/** Applies a frame the way NetPlay does: pose first, then the wreck. */
+/** `sent` with `count` cars, every one of them as `host` stands. */
+function sentAll(host: DeformableCar, count: number, time: number): Snapshot {
+  const layout = carLayout(host);
+  const out = makeSnapshot();
+  ensureFrames(out, count, layout);
+  out.count = count;
+  out.time = time;
+  for (const f of out.cars) {
+    readCarPose(host, f);
+    f.wreck = f.marked;
+    if (!f.wreck) continue;
+    host.deform.readNetState(f.deform);
+    host.readPartNetState(f.parts);
+  }
+  const w = new Writer();
+  writeSnapshot(w, out, layout);
+  const got = makeSnapshot();
+  readSnapshot(new Reader().reset(w.done()), got, layout);
+  return got;
+}
+
+const NO_GAME = { setVaporized: () => {}, clearScene: () => {} };
+
+/** The host car's frame after a trip through the wire (`writeSnapshot` → `readSnapshot`). */
+function wire(host: DeformableCar): CarFrame {
+  return sent(host, 1).cars[0]!;
+}
+
+/** Applies a frame the way `drawSnapshots` does: pose first, then the wreck, then the frame's skins and parts. */
 function apply(client: DeformableCar, g: CarFrame): DeformableCar {
   client.group.position.set(g.x, g.y, g.z);
   client.group.rotation.set(g.pitch, g.yaw, g.roll, "YXZ");
   client.crashed = g.crashed;
   client.refreshBasis();
-  client.writeNetState(g.deform, g.parts);
+  client.takeNetState(g.deform, g.parts);
+  client.deform.adoptHubPlaces();
+  client.netFrame(1 / FRAME_HZ);
+  client.drawNetSkin();
   return client;
 }
 
@@ -238,6 +250,53 @@ describe("given a host car whose driven wheels spin ahead of the body", () => {
   });
 });
 
+describe("given a client drawing a car between two of the host's snapshots, 33 ms apart", () => {
+  const GAP_S = 1 / 30;
+  const DEG = Math.PI / 180;
+
+  /** The car drawn `u` of the way from the host's pose `from` to its pose `to`, each sent over the wire. */
+  function drawnBetween(from: (host: DeformableCar) => void, to: (host: DeformableCar) => void, u: number): DeformableCar {
+    const host = makeCar();
+    const client = makeCar();
+    from(host);
+    const before = sent(host, 5);
+    to(host);
+    const after = sent(host, 5 + GAP_S);
+    drawSnapshots([before, after], [1, 2], [], [client], 5 + u * GAP_S, 1 / FRAME_HZ, NO_GAME, -1);
+    return client;
+  }
+
+  it("when the car pitches from 80 to 100 degrees, past nose-up, then half way it stands within 1 degree of the shortest turn between the two", () => {
+    const turned = (deg: number) => new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0.7, 0, "YXZ")).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), deg * DEG));
+    const stand = (deg: number) => (host: DeformableCar) => {
+      host.group.rotation.order = "YXZ";
+      host.group.quaternion.copy(turned(deg));
+    };
+    const client = drawnBetween(stand(80), stand(100), 0.5);
+    expect(client.group.quaternion.angleTo(turned(90)) / DEG, "off the slerp (degrees)").toBeLessThan(1);
+    expect(client.yaw, "the car's own yaw is the drawn one").toBe(client.group.rotation.y);
+  });
+
+  it("when the car is respawned 6 m or 300 m away, then every frame in between draws it at the spot it landed on, turned as it landed", () => {
+    for (const metres of [6, 300]) {
+      for (const u of [0.1, 0.5, 0.9]) {
+        const client = drawnBetween((host) => host.spawnFacing(0, 0, 0, 0), (host) => host.spawnFacing(metres, 0, 1, 0), u);
+        expect(client.group.position.x, `${metres} m, ${u} of the way: x`).toBeCloseTo(metres, 4);
+        expect(client.yaw, `${metres} m, ${u} of the way: yaw`).toBeCloseTo(1, 3);
+      }
+    }
+  });
+
+  it("when the car drives on at 60 m/s and the snapshots between are lost for 0.1 s, then half way it is drawn half way, not where it will be", () => {
+    const [host, client] = [makeCar(), makeCar()];
+    host.spawnFacing(0, 0, 0, 60);
+    const before = sent(host, 5);
+    host.group.position.z += 6;
+    drawSnapshots([before, sent(host, 5.1)], [1, 2], [], [client], 5.05, 1 / FRAME_HZ, NO_GAME, -1);
+    expect(client.group.position.z, "metres driven").toBeCloseTo(3, 3);
+  });
+});
+
 describe("given 32 cars wrecked as far as a snapshot can carry: every part and wheel loose, every paint stroke used", () => {
   it("when they are written, then the snapshot is exactly the most bytes a snapshot is allowed to hold (the recorder sizes its fixed buffers from it)", () => {
     const s = makeSnapshot();
@@ -392,6 +451,10 @@ describe("given a client car that applies the host car's state from the wire", (
     apply(client, wire(host));
     client.readPartNetState(f.parts);
     expect(f.parts.wheelLoose, "the next wreck has all four wheels on").toBe(0);
+    const wheel = client.wheels[0]!;
+    expect(wheel.rotation.y, "the wheel put back stands square on its axle, not as it lay (y, rad)").toBe(0);
+    expect(wheel.rotation.z, "the wheel put back stands square on its axle, not as it lay (z, rad)").toBe(0);
+    expect(client.body.geometry.getAttribute("position").array.every(Number.isFinite), "the body held off it is drawn at finite places").toBe(true);
   });
 });
 
@@ -586,29 +649,8 @@ describe("given a host car whose paint a slide scratched, and nothing else: not 
     }
     host.scratches.slice(0.25);
     expect(host.scratches.count > 0 && !host.crashed && !host.deform.loadCrushed(), "the control: scratched only").toBeTruthy();
-    const layout = carLayout(host);
-    // The host's frame as `NetPlay.hostFrame` builds it: a crashed or marked car sends its wreck section.
-    const hostSnapshot = (time: number): Snapshot => {
-      const s = makeSnapshot();
-      ensureFrames(s, 1, layout);
-      s.count = 1;
-      s.time = time;
-      const f = s.cars[0]!;
-      readCarPose(host, f);
-      f.wreck = f.crashed || f.marked;
-      if (f.wreck) {
-        host.deform.readNetState(f.deform);
-        host.readPartNetState(f.parts);
-      }
-      const w = new Writer();
-      writeSnapshot(w, s, layout);
-      const got = makeSnapshot();
-      readSnapshot(new Reader().reset(w.done()), got, layout);
-      return got;
-    };
-    const game = { setVaporized: () => {}, clearScene: () => {} };
     const applied: number[] = [];
-    drawSnapshots([hostSnapshot(5)], [1], applied, [client], 5, 1 / FRAME_HZ, game, -1);
+    drawSnapshots([sent(host, 5)], [1], applied, [client], 5, 1 / FRAME_HZ, NO_GAME, -1);
     expect(client.scratches.count, "the client's stroke count").toBe(host.scratches.count);
     expect(firstMismatch(client.scratches.list, host.scratches.list), "the client's stroke bytes").toBeUndefined();
     // Each peer draws its own masks.
@@ -622,7 +664,7 @@ describe("given a host car whose paint a slide scratched, and nothing else: not 
     expect(firstMismatch(wearTexels(client), wearTexels(host)), "the client's wear mask").toBeUndefined();
     const clientMask = wearTexels(client);
     host.spawnFacing(0, 0, 0, 0);
-    drawSnapshots([hostSnapshot(6)], [2], applied, [client], 6, 1 / FRAME_HZ, game, -1);
+    drawSnapshots([sent(host, 6)], [2], applied, [client], 6, 1 / FRAME_HZ, NO_GAME, -1);
     expect(client.scratches.count, "repaired on the client").toBe(0);
     clientView.frame([client], 1 / FRAME_HZ);
     expect(wearTexels(client).length, "the repaired car samples no mask").toBeLessThan(clientMask.length);
@@ -630,8 +672,29 @@ describe("given a host car whose paint a slide scratched, and nothing else: not 
   });
 });
 
+/** A sedan at rest 4 s after its nose hit a wall at 50 km/h, drawn, and the float offsets of the body vertices its tyre hold moved by over 1 mm. */
+function heldWreck(): { host: DeformableCar; held: number[] } {
+  const host = makeCar();
+  runWall(50, 1, "front", { car: host, after: 4 });
+  host.updateSkin();
+  const drawn = host.body.geometry.getAttribute("position").array;
+  const written = simSkin(host);
+  const held: number[] = [];
+  for (let i = 0; i < drawn.length; i += 3) if (gapAt(drawn, written, i) > 0.001) held.push(i);
+  return { host, held };
+}
+
+/** How far (m) apart the points at float offset `i` of two position arrays are. */
+const gapAt = (a: ArrayLike<number>, b: ArrayLike<number>, i: number): number => Math.hypot(a[i]! - b[i]!, a[i + 1]! - b[i + 1]!, a[i + 2]! - b[i + 2]!);
+
+/** The most (m) the two cars' drawn bodies are apart at the float offsets `at`. */
+function farthest(a: DeformableCar, b: DeformableCar, at: readonly number[]): number {
+  const [pa, pb] = [a.body.geometry.getAttribute("position").array, b.body.geometry.getAttribute("position").array];
+  return at.reduce((most, i) => Math.max(most, gapAt(pa, pb, i)), 0);
+}
+
 describe("given a host sedan whose nose hit a wall at 50 km/h, and a client that applies its state from the wire", () => {
-  it("when each peer draws its own wear mask as it draws the car, the host's skin held over its tyres and the client's not, then the client's dents (G) are the host's within a few steps of 255: they need no wire of their own", () => {
+  it("when each peer draws its own wear mask as it draws the car, its skin held over its own tyres, then the client's dents (G) are the host's within a few steps of 255: they need no wire of their own", () => {
     const host = makeCar();
     runWall(50, 1, "front", { car: host, after: 1 });
     host.updateSkin();
@@ -640,6 +703,7 @@ describe("given a host sedan whose nose hit a wall at 50 km/h, and a client that
     const written = host["bodyTyres"]!["written"];
     const drawnBody = host.lookMeshes().body.geometry.getAttribute("position").array;
     expect(firstMismatch(drawnBody, written), "the control: the host draws its body held off its tyres, not as written").toBeDefined();
+    expect(firstMismatch(client.body.geometry.getAttribute("position").array, simSkin(client)), "the client draws its body held off its tyres too").toBeDefined();
     applyScratch(host);
     applyScratch(client);
     new PaintScratches().frame([host], 1 / FRAME_HZ);
@@ -650,5 +714,64 @@ describe("given a host sedan whose nose hit a wall at 50 km/h, and a client that
     expect(clientDents.length, "the client draws a mask").toBe(hostDents.length);
     const worst = hostDents.reduce((m, v, i) => Math.max(m, Math.abs(v - clientDents[i]!)), 0);
     expect(worst, "the most a texel's dent differs").toBeLessThanOrEqual(DENT_WIRE_STEPS);
+  });
+
+  it("when the client draws the host's snapshots for 2 s, then every body vertex the host holds off its tyres stands where the host has it within 1 mm", () => {
+    const { host, held } = heldWreck();
+    const client = makeCar();
+    const applied: number[] = [];
+    const snapshot = sent(host, 5);
+    for (let f = 0; f < 2 * FRAME_HZ; f++) drawSnapshots([snapshot], [1], applied, [client], 5, 1 / FRAME_HZ, NO_GAME, -1);
+    expect(held.length, "the control: body vertices the host's hold moved by over 1 mm").toBeGreaterThan(0);
+    expect(farthest(client, host, held), "the farthest of them on the client (m)").toBeLessThan(0.001);
+  });
+
+  it("when no camera sees the client's car as its wreck arrives, then its body is not written or held, and the first frame it is seen in draws it held as the host's", () => {
+    const { host, held } = heldWreck();
+    const client = makeCar();
+    client.deform.skinDeferred = true;
+    client.setHoldDeferred(true);
+    const drawn = client.body.geometry.getAttribute("position").array;
+    const ring = [sent(host, 5)];
+    const applied: number[] = [];
+    drawSnapshots(ring, [1], applied, [client], 5, 1 / FRAME_HZ, NO_GAME, -1);
+    expect(client.crashed, "the wreck has arrived").toBe(true);
+    expect(firstMismatch(drawn, client.deform.restSkin), "the unseen body, still as it stood").toBeUndefined();
+    client.deform.skinDeferred = false;
+    client.setHoldDeferred(false);
+    drawSnapshots(ring, [1], applied, [client], 5, 1 / FRAME_HZ, NO_GAME, -1);
+    assertSameNumbers(simSkin(client), simSkin(host), "skin vertices within 2 mm", 0.002);
+    expect(farthest(client, host, held), "the farthest held vertex on the client (m)").toBeLessThan(0.002);
+  });
+
+  it("when ten such wrecks land in one frame, then at most four are drawn anew a frame, the followed one first, and all within three; one that waits keeps its last skin, hold and all; and the same state sent again draws none", () => {
+    const { host } = heldWreck();
+    const harder = makeCar();
+    runWall(60, 1, "front", { car: harder, after: 4 });
+    const clients = Array.from({ length: 10 }, () => makeCar());
+    const FOLLOWED = 7;
+    const applied: number[] = [];
+    let order = 0;
+    const turns = clients.map((car) => vi.spyOn(car, "drawNetSkin"));
+    const land = (car: DeformableCar): Snapshot => sentAll(car, clients.length, 5 + ++order);
+    /** Draws one frame of `snapshot`; the cars whose skin it wrote, in list order. */
+    const frame = (snapshot: Snapshot): number[] => {
+      for (const turn of turns) turn.mockClear();
+      const before = clients.map((car) => ({ writes: car.unheldSerial(0), drawn: Float32Array.from(car.body.geometry.getAttribute("position").array) }));
+      drawSnapshots([snapshot], [order], applied, clients, snapshot.time, 1 / FRAME_HZ, NO_GAME, -1, FOLLOWED);
+      const drawn = clients.map((_car, i) => turns[i]!.mock.calls.length > 0);
+      expect(drawn.filter(Boolean).length, "cars drawn anew in one frame").toBeLessThanOrEqual(4);
+      for (const [i, car] of clients.entries()) if (!drawn[i]) expect(firstMismatch(car.body.geometry.getAttribute("position").array, before[i]!.drawn), `car ${i}, waiting, keeps the skin it showed`).toBeUndefined();
+      return clients.flatMap((car, i) => (car.unheldSerial(0) > before[i]!.writes ? [i] : []));
+    };
+    for (const car of [host, harder]) {
+      const landing = land(car);
+      const skinned = [frame(landing), frame(landing), frame(landing)];
+      expect(skinned[0], "cars skinned in the first frame").toHaveLength(4);
+      expect(skinned[0]!.includes(FOLLOWED), "the followed car among them").toBe(true);
+      expect(new Set(skinned.flat()).size, "cars skinned within three frames").toBe(clients.length);
+      for (let f = 0; f < 2 * FRAME_HZ; f++) drawSnapshots([landing], [order], applied, clients, landing.time, 1 / FRAME_HZ, NO_GAME, -1, FOLLOWED);
+    }
+    expect(frame(land(harder)), "cars skinned for a state they show already").toHaveLength(0);
   });
 });
