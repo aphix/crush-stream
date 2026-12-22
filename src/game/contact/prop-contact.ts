@@ -9,7 +9,7 @@ import { PUSH_SPEED } from "../deform/push-budget.ts";
 import { HIT_AHEAD, impulseCar, markApproach, wallBounce } from "./pair-contact.ts";
 import { BELLY_ABSENT, POINT_X, POINT_Y, POINT_Z, WALL_CRUSH } from "../vehicle/car-air-body.ts";
 import { loadPoints } from "../vehicle/car-air-points.ts";
-import { cageLift, centreY } from "../vehicle/car-cage-rig.ts";
+import { cageLift, centreInto, centreY } from "../vehicle/car-cage-rig.ts";
 import type { CageFields } from "../vehicle/car-cage.ts";
 import { rigidPress } from "../vehicle/paint-scrapes.ts";
 
@@ -447,12 +447,12 @@ function sloped(s: Surface, k: number): boolean {
   return s.p[k * P_STRIDE + PR_GU] !== 0 || s.p[k * P_STRIDE + PR_GW] !== 0;
 }
 
-/** Car-local body point (`lx`, `ly`, `lz`) of `car`, as the body is posed, asked of the one query with its own velocity; a side of a ramp it is in is kept if it is the deepest. */
+/** Car-local body point (`lx`, `ly`, `lz`) of `car`, as the body is posed, asked of the one query with its own velocity (about the centre `_pcom`); a side of a ramp it is in is kept if it is the deepest. */
 function askPoint(car: DeformableCar, s: Surface, lx: number, ly: number, lz: number): void {
   const q = car.group.quaternion;
   const pos = car.group.position;
   _pw.set(lx, ly, lz).applyQuaternion(q).add(pos);
-  _pr.subVectors(_pw, pos).sub(_pcom.set(0, centreY(car), 0).applyQuaternion(q));
+  _pr.subVectors(_pw, pos).sub(_pcom);
   _pv.crossVectors(car.angular, _pr).add(car.velocity);
   _pq[PQ_X] = _pw.x;
   _pq[PQ_Y] = _pw.y;
@@ -486,6 +486,7 @@ export function sideContact(car: DeformableCar, s: Surface, hits: PropHits, dt: 
   _side.depth = 0;
   const bellyFrom = loadPoints(car);
   const pointEnd = bellyFrom + car.frame.belly.length;
+  centreInto(car, _pcom).applyQuaternion(car.group.quaternion);
   for (let k = 0; k < pointEnd; k++) {
     if (k >= bellyFrom && BELLY_ABSENT[k - bellyFrom] === 1) continue;
     askPoint(car, s, POINT_X[k]!, POINT_Y[k]!, POINT_Z[k]!);

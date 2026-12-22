@@ -11,7 +11,7 @@ import { carClass } from "./vehicle-classes.ts";
 import { EPICENTER } from "../deform/epicenter.ts";
 import { G, POINT_X, POINT_Y, POINT_Z, BELLY_ABSENT, SEGS, CONTACTS, TOUCH, RESTITUTION, BOUNCE_V, WALL_CRUSH, CLIMB_NY, centreOfMass, _dq, _eul, UP, _up, _fd, YAW_HOLD, _x, _z, _vp, _tn, R, _lift, _s, S_J, S_JD, S_REACH, S_WEIGHT, S_PEN, S_POINT_REACH, S_LIFTING, N, DIR, TYRE, SOFT, HUB, SLOT, OWN, FOLLOW, SINK, PRESS, SHARE, ASK, ACC, FIRST, ROOM, DEMAND, SUMF, CLOSING, CUT, GAPV, SPECULATIVE_GAP, CLEAR_ROUND, PASSES, REST_PASSES, REST_SPEED, pushes, SOLVE_MOVE_G, GROUND_LIFT_V, LEFT, UNDER, HELD, RATIO, FRA, REST, DYN, RIMP, _lv, _lw, _vMove, _dvSolve, BX, BY, BZ, BRISE, BPATCH, UNREAD, MU, NOTED, CLOSE_FIRST, CRUSH_POINT, _crushPoint, _crushNormal, _crushBack, GIVEN, GIVEN_STRIDE, body, bindBody, moveBody, standAtCentre, placeBody, carrier, pointVel, give, reach, weightClosing, springPushes } from "./car-air-body.ts";
 import { readBelly, bodyContact, crossedPlanFromSide, readPoints, loadPoints, beginContacts, _e, wheelsAt, worldWheels, hardContactNear, landing, onWreckTop, readTyreSides, wreckShares, ROW_WHEEL } from "./car-air-points.ts";
-import { centreLift, centreY } from "./car-cage-rig.ts";
+import { centreLift, centreY, massCentroid } from "./car-cage-rig.ts";
 import { store3d } from "../kernel/store.ts";
 import { rigidPress, SCRATCH_MIN_SLIP } from "./paint-scrapes.ts";
 import { BORNE_STATE, type CarSurfaces } from "./car-surfaces.ts";
@@ -718,29 +718,18 @@ export function wreckCentre(car: Pick<DeformableCar, "deform" | "frame" | "group
     wreckInvI.copy(car.deform.frozenInvI);
     return _wreckCentre.copy(car.deform.frozenCentre);
   }
-  const ms = car.deform.masses;
-  let m = 0;
-  let cx = 0;
-  let cy = 0;
-  let cz = 0;
-  for (const n of ms) {
-    if (!n.dynamic) continue;
-    m += n.mass;
-    cx += n.local.x * n.mass;
-    cy += n.local.y * n.mass;
-    cz += n.local.z * n.mass;
-  }
+  const m = massCentroid(car, _wreckCentre);
   if (m < 1e-8) {
     wreckInvI.copy(car.frame.invI);
     return _wreckCentre.set(0, centreY(car), 0);
   }
-  cx /= m;
-  cz /= m;
+  const { x: cx, z: cz } = _wreckCentre;
   let inertia = 0;
-  for (const n of ms) if (n.dynamic) inertia += n.mass * ((n.local.x - cx) ** 2 + (n.local.z - cz) ** 2);
+  for (const n of car.deform.masses) if (n.dynamic) inertia += n.mass * ((n.local.x - cx) ** 2 + (n.local.z - cz) ** 2);
   const invI = car.frame.invI;
   wreckInvI.set(invI.x, inertia > 1e-9 ? m / inertia : invI.y, invI.z);
-  return _wreckCentre.set(cx, cy / m + centreLift(car), cz);
+  _wreckCentre.y += centreLift(car);
+  return _wreckCentre;
 }
 
 /**

@@ -6,7 +6,7 @@ import { carFrame, type CarFrame } from "./car-rig.ts";
 import { CAR_STYLES } from "./car-variants.ts";
 import { CarSurfaces } from "./car-surfaces.ts";
 import { CAGE_BAR_VERTICES, CAGE_HELD_VERTICES, CAGE_KEPT_VERTICES, CAGE_PART_VERTICES, CAGE_TUB_VERTICES, CAGE_VERTICES, SILL_CAPACITY } from "./car-cage.ts";
-import { centreY } from "./car-cage-rig.ts";
+import { centreInto } from "./car-cage-rig.ts";
 
 export const G = 9.6;
 /** Sizes the per-slice tables and the unbound body: every frame's belly and wheels share the sedan's layout. */
@@ -337,7 +337,7 @@ export function carrier(surf: CarSurfaces, n: number, own: number, mass: number)
     HELD[n] = null;
     return;
   }
-  ARM[n]!.copy(centreOfMass).add(R[n]!).sub(o.group.position).sub(_r.set(0, centreY(o), 0).applyQuaternion(o.group.quaternion));
+  ARM[n]!.copy(centreOfMass).add(R[n]!).sub(o.group.position).sub(centreInto(o, _r).applyQuaternion(o.group.quaternion));
   if (!o.rigid) {
     HELD[n] = null;
     if (!body.part) {
