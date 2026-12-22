@@ -96,6 +96,16 @@ describe("given another player whose record says he sits on a street seat", () =
     expect(w.veiled.size, "bodies not drawn").toBe(0);
   });
 
+  it("when his body is stood again in the same slot while he sits, then that body is not drawn either", () => {
+    const w = watched();
+    w.body.slot = BODY_SLOT;
+    w.run(2, SITS);
+    // What `DummyMesh.hide` does to a slot whose dummy goes.
+    w.veiled.delete(BODY_SLOT);
+    w.run(FRAME, SITS);
+    expect(w.veiled.has(BODY_SLOT), "the new body not drawn").toBe(true);
+  });
+
   it("when he has it or is on his way to it, then it is taken; when he does nothing, it is not", () => {
     const w = watched();
     for (const doing of [DOING.claim, DOING.sit]) {

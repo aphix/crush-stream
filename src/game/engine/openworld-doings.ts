@@ -214,10 +214,9 @@ export class OpenWorldDoings {
     _spot.z = place.z;
   }
 
-  /** The body his figure stands in for is not drawn. A slot's next body is. */
+  /** The body his figure stands in for is not drawn. Asked every frame: a body stood again in the same slot is drawn until it is. */
   private veil(car: number): void {
     const slot = this.world.slotOf(car);
-    if (slot === this.veiled[car]) return;
     this.veiled[car] = slot;
     if (slot >= 0) this.world.host?.veil(slot, true);
   }
