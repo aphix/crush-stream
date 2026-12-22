@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { loosePartsMaterial, partsMaterial, shadowOnlyMaterial } from "./car-materials.ts";
+import { storeMatrix, uploadRange } from "./buffer-store.ts";
 import type { DeformableCar } from "./car.ts";
 import { CAR_STYLE_IDS } from "./car-variants.ts";
 import { drawnDoorCard } from "./car-door-mesh.ts";
@@ -145,23 +146,7 @@ function publish(mesh: THREE.InstancedMesh, n: number, moved: boolean): void {
   mesh.visible = n > 0;
   if (n === mesh.count && !moved) return;
   mesh.count = n;
-  mesh.instanceMatrix.clearUpdateRanges();
-  mesh.instanceMatrix.addUpdateRange(0, n * 16);
-  mesh.instanceMatrix.needsUpdate = true;
-}
-
-/** Instance `i` of `mesh` set to `m` as the buffer stores it (float32); true when that changed it. */
-function storeMatrix(mesh: THREE.InstancedMesh, i: number, m: THREE.Matrix4): boolean {
-  const a = mesh.instanceMatrix.array as Float32Array;
-  const e = m.elements;
-  let changed = false;
-  for (let k = 0; k < 16; k++) {
-    const v = Math.fround(e[k]!);
-    if (a[i * 16 + k] === v) continue;
-    a[i * 16 + k] = v;
-    changed = true;
-  }
-  return changed;
+  if (n > 0) uploadRange(mesh.instanceMatrix, 0, n * 16);
 }
 
 /** One instanced part draw of `geo` for `capacity` instances. */

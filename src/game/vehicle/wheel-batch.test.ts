@@ -110,6 +110,52 @@ describe("given wheels drawn for a renderer's shadow pass", () => {
   });
 });
 
+describe("given a resting near car and far car whose wheels were drawn once", () => {
+  /** The near, far and shadow wheels of a drawn pair of cars, and how often each of their buffers was sent. */
+  function drawnPair() {
+    const { batch, car, draw, shadow } = stage();
+    const cars = [car(10), car(FAR_BEYOND + 20)];
+    draw(cars);
+    const lanes = [nearOf(batch, "sedan"), farOf(batch)];
+    const moving = (): string => [...lanes.map((lane) => lane.instanceMatrix.version), shadow.instanceMatrix.version].join();
+    const tints = (): string => lanes.map((lane) => lane.instanceColor!.version).join();
+    const tyres = (): string => lanes.flatMap((lane) => [lane.geometry.getAttribute("blur"), lane.geometry.getAttribute("tyreLoad")].map((attr) => (attr as THREE.BufferAttribute).version)).join();
+    return { cars, draw, lanes, moving, tints, tyres };
+  }
+
+  test("when they are drawn again with nothing moved, then none of their buffers is sent", () => {
+    const { cars, draw, lanes, moving, tints, tyres } = drawnPair();
+    expect(lanes.map((lane) => lane.count).join(), "control: wheels drawn near and far").toBe("4,4");
+    const before = [moving(), tints(), tyres()].join(" ");
+    draw(cars);
+    expect([moving(), tints(), tyres()].join(" "), "sends of the matrices, tints and tyre shapes").toBe(before);
+  });
+
+  test("when the cars move, then their wheels' places are sent and their tints are not; when the rims are repainted, then the tints are", () => {
+    const { cars, draw, lanes, moving, tints } = drawnPair();
+    const [placed, tinted] = [moving(), tints()];
+    for (const car of cars) car.group.position.x += 0.5;
+    draw(cars);
+    for (const [i, version] of moving().split(",").entries()) expect(Number(version), `draw ${i}'s places`).toBeGreaterThan(Number(placed.split(",")[i]));
+    expect(tints(), "sends of the tints").toBe(tinted);
+    for (const car of cars) for (const wheel of car.wheels) wheel.userData.rim = new THREE.Color(1, 0, 0);
+    draw(cars);
+    for (const [i, version] of tints().split(",").entries()) expect(Number(version), `draw ${i}'s tints`).toBeGreaterThan(Number(tinted.split(",")[i]));
+    expect(lanes[0]!.instanceColor!.getX(0), "the red it draws").toBe(1);
+  });
+
+  test("when the cars move on every frame, then each send reuses the same range object", () => {
+    const { cars, draw, lanes } = drawnPair();
+    const attr = lanes[0]!.instanceMatrix;
+    const range = attr.updateRanges[0];
+    attr.clearUpdateRanges();
+    for (const car of cars) car.group.position.x += 0.5;
+    draw(cars);
+    expect(attr.updateRanges.length, "ranges waiting").toBe(1);
+    expect(attr.updateRanges[0] === range, "the range sent before").toBe(true);
+  });
+});
+
 /** One car of style `id` alone in a batch that draws everything full, synced once. */
 function drawnAlone(id: CarStyleId) {
   const batch = new WheelBatch(4, () => false);

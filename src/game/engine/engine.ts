@@ -1512,12 +1512,13 @@ export class CrashEngine extends EngineGarage {
     // A pause stops the director's frame below, so the wheel is dropped here.
     if (!this.onFootOffered()) this.onFoot.arms.shutWheel();
     const stepping = this.playing && !held && !this.ragdolls.waiting;
+    let simDt = 0;
+    let reelDt: number | null = null;
     if (stepping) {
       this.elapsedWall += wallDt;
-      const reelDt = this.highlights.frame(now / 1000);
+      reelDt = this.highlights.frame(now / 1000);
       this.reelFrame(reelDt !== null);
       const cars = this.live();
-      let simDt: number;
       if (reelDt !== null) simDt = reelDt;
       else {
         // A netplay client mirrors the host's phase and slow-mo (`net.frame`) instead of running its own.
@@ -1621,16 +1622,8 @@ export class CrashEngine extends EngineGarage {
       if (this.trace.due(wallDt, this.captureTrace)) this.trace.sample(this.traceSetup(), cars, this.traceClock());
       this.stepDerby(simDt);
       this.seat.step(simDt);
-      // The wheel pass reads the cars the audio hears: the reel's own while it plays (its wheel slots follow the clip's order), and nothing while it stands still.
-      const wheelCars = reelDt === null ? cars : this.highlights.cars();
-      if (reelDt !== null && reelDt <= MIN_SIM_DT) this.cine.marks.forget();
-      // The cars' positions moved over the slices the pacer stepped, not the frame's `simDt`: a reel and a client's mirror move over `simDt`.
-      const wheelDt = reelDt === null && !this.net.client ? this.pace.stepped : simDt;
-      this.cine.update(wallDt, simDt, cars, this.followedCar(), this.seat.mode === "drive", this.fxDensity, this.net.client, this.boostZoom ? this.watchedCar() : null, wheelCars, this.audioOn, wheelDt);
+      this.cine.update(wallDt, simDt, cars, this.followedCar(), this.seat.mode === "drive", this.net.client, this.boostZoom ? this.watchedCar() : null);
       lapPart(PART.fx);
-      // Live play only: a reel's cars keep the spatter they had (replays don't record it).
-      if (reelDt === null) this.paintScratches.spatter(cars, this.cine.marks.wheels, simDt);
-      lapPart(PART.paint);
       if (this.derbyMode) {
         const boosts = this.derby.consumeBoosts();
         for (let k = 0; k < boosts.length; k++) this.takedownBoost(boosts[k]!);
@@ -1641,6 +1634,7 @@ export class CrashEngine extends EngineGarage {
     this.net.frame(wallDt);
     // The reel's replay presents its own steps through the same blend (`ClipSim.present`, before the skins above): the world's pace has no step to show.
     if (!this.highlights.playing) this.blend.present(this.live(), this.pace.alpha);
+    if (stepping) this.wheelFrame(wallDt, simDt, reelDt);
     if (this.race.active) {
       lapPart(PART.rest);
       this.race.frame(this.playing && !held ? wallDt : 0, this.highlights.people);
@@ -1724,6 +1718,23 @@ export class CrashEngine extends EngineGarage {
       lapPart(PART.hud);
     }
     this.workMs = performance.now() - t0;
+  }
+
+  /**
+   * The wheel pass, after `blend.present`: a mark laid at the sim's own wheel stands up to a step ahead of the drawn tyre. It reads the cars the audio hears (a reel's in the
+   * clip's order while it plays, nothing while it stands still), and what a reel's and a guest's cars moved over is the frame's `simDt`.
+   */
+  private wheelFrame(wallDt: number, simDt: number, reelDt: number | null): void {
+    lapPart(PART.rest);
+    const replaying = this.highlights.playing;
+    const cars = replaying ? this.highlights.cars() : this.live();
+    if (reelDt !== null && reelDt <= MIN_SIM_DT) this.cine.marks.forget();
+    const paced = reelDt === null && !this.net.client;
+    this.cine.wheelFrame(wallDt, simDt, cars, paced ? this.pace.drawn : simDt, this.net.client && !replaying, !paced || this.pace.steps > 0, this.fxDensity, this.audioOn);
+    lapPart(PART.fx);
+    // A reel's cars keep the spatter they had: replays don't record it.
+    if (!replaying) this.paintScratches.spatter(cars, this.cine.marks.wheels, simDt);
+    lapPart(PART.paint);
   }
 
   /**

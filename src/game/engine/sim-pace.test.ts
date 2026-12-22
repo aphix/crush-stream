@@ -477,6 +477,24 @@ describe("given frames shorter and longer than the coarse slice", () => {
     }
     expect(none, "frames that ran no slice").toBeGreaterThan(0);
   });
+
+  it("when frames of any length run, one of them too long to catch up with, then `drawn` is how far each moved the drawn time", () => {
+    const pace = new SimPacer();
+    pace.pin = true;
+    let simTime = 0;
+    let lastSlice = 0;
+    let drawnTime = 0;
+    for (const share of [0.25, 1, 0.4, 20, 0.25, 0.25]) {
+      pace.run(share / FRAME_HZ, 1, FAST, false, Infinity, (h) => {
+        simTime += h;
+        lastSlice = h;
+      });
+      const now = simTime + (pace.alpha - 1) * lastSlice;
+      expect(pace.drawn, `the frame of ${share} display frames (s)`).toBeCloseTo(now - drawnTime, 5);
+      drawnTime = now;
+    }
+    expect(pace.cut, "frames cut short").toBe(1);
+  });
 });
 
 describe("given the engine's pacer in a browser whose clock reads only in coarse ticks (privacy-hardened Firefox, Tor), so a step cannot be timed", () => {

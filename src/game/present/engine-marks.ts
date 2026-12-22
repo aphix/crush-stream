@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { DeformableCar } from "../vehicle/car.ts";
-import { C_GRIP, C_H, C_OWNER, C_SURF, HIT_SIZE, pointContact, PQ_MOUNT, PQ_SIZE, PQ_X, PQ_Y, PQ_Z, treadMount } from "../world/surfaces.ts";
+import { C_GRIP, C_H, C_OWNER, C_PY, C_SURF, HIT_SIZE, pointContact, PQ_MOUNT, PQ_SIZE, PQ_X, PQ_Y, PQ_Z, treadMount } from "../world/surfaces.ts";
 import { SURFACE_IDS, type SurfaceId } from "../world/catalog.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { PLATFORM_TYRE } from "../kernel/rig-spec.ts";
@@ -20,7 +20,7 @@ import { carClass, CLASSES, drivenAxles } from "../vehicle/vehicle-classes.ts";
  * B torn turf (grass).
  */
 
-/** Surface id → mark channel (0 rubber, 1 rut, 2 turf); the rest leave rubber. Read from the surface under the tyre (`pointContact`). */
+/** Surface id → mark channel (0 rubber, 1 rut, 2 turf); the rest leave rubber. Read from the surface under the tyre. */
 const CHANNEL: Partial<Record<SurfaceId, number>> = { dirt: 1, gravel: 1, sand: 1, mud: 1, grass: 2 };
 
 /** Sandbox mark rect: the 48 m ground disc. */
@@ -107,14 +107,18 @@ const SLIDE_FULL = 4.5;
 /** Handling's `drive.slide` counts any sideways creep; marks start at a real slide and are full at a drift. */
 const DRIVE_SLIDE_START = 0.25;
 const DRIVE_SLIDE_FULL = 0.8;
+/** A mirrored car's wheel stands on what is this near (m) under its tyre (guessed: about a sedan's droop and a hand more, for poses drawn between snapshots). */
+const MIRRORED_GAP = 0.14;
 /** A wheel whose slip is over this stamps a skid mark; the tyre voices (`markInk`) squeal from the same slip. */
 export const MARK_SLIP = 0.04;
 /** Subtract one 8-bit step from the whole map this often (s): a full-black mark is gone in ~2.5 min. */
 const FADE_EVERY = 0.6;
 /** Fades that take a full-ink texel to 0 (one 8-bit step each): a map with no stamps for this many is empty, and its fade is skipped. */
 const FADES_TO_EMPTY = 255;
-/** Frames the stamps wait to go into the map in one draw (a wheel's mark is drawn at most this many frames late). */
+/** The stamps go into the map in one draw on this frame counted from one that ran a sim step: each draw rebuilds the map's mips, and a screen faster than the sim must not ask for more of them. */
 const DRAW_EVERY_FRAMES = 2;
+/** Frames of every wheel's stamp the buffers hold: a 240 Hz screen can wait two frames for a step and draws on the one after it, with one to spare. */
+const HELD_FRAMES = 4;
 /** Largest map texel (m): a 24 cm tyre is wider than its diagonal (14 cm), so a stamp covers a texel centre in every row it crosses (no dots). */
 const MARK_TEXEL = 0.1;
 /** The window moves in steps of this fraction of its size (a whole number of texels), wiping the band each step enters. */
@@ -129,9 +133,9 @@ type WheelFx = {
   readonly scrape: Uint8Array;
   /** Surface channel under the wheel (0 rubber, 1 rut, 2 turf). */
   readonly channel: Uint8Array;
-  /** `SURFACE_IDS` index under a grounded tyre (`pointContact`), 255 for none (airborne, a bare hub, a hidden car). */
+  /** `SURFACE_IDS` index under a grounded tyre, 255 for none (airborne, a bare hub, a hidden car). */
   readonly surface: Uint8Array;
-  /** Wheel contact (x, y: the surface under the wheel, z) and velocity (x, z) per slot. */
+  /** The wheel as drawn (x, z), the surface under it (y) and its velocity (x, z) per slot. */
   readonly px: Float32Array;
   readonly py: Float32Array;
   readonly pz: Float32Array;
@@ -161,10 +165,14 @@ export class SkidMarks {
   private readonly ink: Float32Array;
   private readonly stamp: THREE.Mesh;
   private readonly fade: THREE.Mesh;
-  /** Quads the stamp buffers hold: every wheel's stamp for `DRAW_EVERY_FRAMES` frames. */
+  /** Quads the stamp buffers hold: every wheel's stamp for `HELD_FRAMES` frames. */
   private readonly cap: number;
   private readonly maxCars: number;
   private readonly hasPrev: Uint8Array;
+  /** Per wheel slot: where it was last read (x, z), as a double: a float's step 900 m out is a quarter of what a 20 m/s wheel moves between two reads in a crash's hit-stop. */
+  private readonly lastAt: Float64Array;
+  /** Sim seconds the wheels have moved over since they were last read: the frames too short to read (`MIN_SIM_DT`) and this one. */
+  private unread = 0;
   /** The cars `wheels` describes (slot = car index x 4 + wheel): the array the last wheel pass read, null when it holds nothing current. */
   private of: readonly DeformableCar[] | null = null;
   /** Per wheel slot: the end edge of its last stamp (left x, z, right x, z), where the next one starts while `joinedWidth` matches. */
@@ -176,8 +184,10 @@ export class SkidMarks {
   /** Per car: launch spin held and eased out, so a boost launch lays two tapering stripes, not a 1 m dab. */
   private readonly spinHold: Float32Array;
   private quads = 0;
-  /** `flush` calls since the last draw that found stamps waiting. */
+  /** `flush` calls since the first with a sim step and stamps waiting; 0 until then. */
   private framesQueued = 0;
+  /** The cars moved by a sim step this frame; true too on a frame with no wheel pass (paused), so waiting stamps are not held back. */
+  private stepped = true;
   private fadeAcc = 0;
   /** Fades the map still needs before it holds no ink: 0 after a full wipe, `FADES_TO_EMPTY` after each stamp draw. */
   private fadesOwed = 0;
@@ -189,7 +199,7 @@ export class SkidMarks {
   constructor(maxCars: number) {
     const slots = maxCars * 4;
     this.maxCars = maxCars;
-    this.cap = slots * DRAW_EVERY_FRAMES;
+    this.cap = slots * HELD_FRAMES;
     this.wheels = {
       slip: new Float32Array(slots),
       scrape: new Uint8Array(slots),
@@ -202,6 +212,7 @@ export class SkidMarks {
       vz: new Float32Array(slots),
     };
     this.hasPrev = new Uint8Array(slots);
+    this.lastAt = new Float64Array(slots * 2);
     this.edge = new Float32Array(slots * 4);
     this.joinedWidth = new Float32Array(slots);
     this.spinHold = new Float32Array(maxCars);
@@ -296,6 +307,7 @@ export class SkidMarks {
   private wipeWheels(): void {
     this.of = null;
     this.hasPrev.fill(0);
+    this.unread = 0;
     this.joinedWidth.fill(0);
     this.spinHold.fill(0);
     this.wheels.slip.fill(0);
@@ -310,10 +322,17 @@ export class SkidMarks {
    * handbrake turns) plus the rear wheels' own sideways speed (wrecks sliding with no driver). A wheel off
    * its hub marks nothing; the bare hub scraping low leaves a groove. Slide thresholds scale with grip.
    * Other `cars` than last time forget the wheel history: another car's last place is no slip.
+   * What a wheel stands on is the contact the sim kept for it (`DeformableCar.wheelHit`, `wheelsDown`), the one its grip came from, so mark, smoke, spatter and squeal agree with the grip.
+   * It is of the last slice's end, up to a slice's travel ahead of the drawn wheel: a mark changes surface that much early. `mirrored`: no slice ran on `cars` here (a guest's), so the ground under each wheel is asked.
+   * `stepped`: a sim step ran this frame (`flush` waits for one); always true of cars that are not stepped here.
    */
-  update(cars: readonly DeformableCar[], simDt: number): void {
+  update(cars: readonly DeformableCar[], simDt: number, mirrored = false, stepped = true): void {
     const w = this.wheels;
-    if (simDt <= MIN_SIM_DT) return;
+    this.stepped = stepped;
+    this.unread += simDt;
+    if (this.unread <= MIN_SIM_DT) return;
+    const movedFor = this.unread;
+    this.unread = 0;
     if (cars !== this.of) {
       this.wipeWheels();
       this.of = cars;
@@ -331,7 +350,7 @@ export class SkidMarks {
       // ~14 m/s (a visual cheat: Handling's own spin is gone by 7 m/s), so it lays long tapering stripes.
       const along = v.x * fx + v.z * fz;
       const launch = car.drive.throttle > 0.5 ? car.drive.boostK * ramp(14 - along, 0, 6) : 0;
-      const spin = (this.spinHold[c] = Math.max(car.drive.spin, launch, this.spinHold[c]! - simDt * 1.4));
+      const spin = (this.spinHold[c] = Math.max(car.drive.spin, launch, this.spinHold[c]! - movedFor * 1.4));
       const bodySlide = ramp(car.drive.slide, DRIVE_SLIDE_START, DRIVE_SLIDE_FULL);
       // The driven axles lay the launch stripes: a FWD car's fronts, a RWD car's rears, a 4WD car's all four.
       const driven = drivenAxles(CLASSES[carClass(car)]);
@@ -344,26 +363,24 @@ export class SkidMarks {
           w.surface[s] = 255;
           continue;
         }
-        // A popped hub's wheel may have left for the world (`dropWheel`): track the bare hub instead.
+        // A popped hub's wheel may have left for the world (`dropWheel`): track the bare hub instead, where the drawn body carries it.
         const popped = car.deform.massActive && car.deform.hubPopped(HUBS[k]!);
-        if (popped) _q.copy(car.deform.massWorld(HUBS[k]!));
-        else _q.copy(car.wheels[k]!.position).applyQuaternion(car.group.quaternion).add(car.group.position);
+        _q.copy(popped ? car.deform.massLocal(HUBS[k]!) : car.wheels[k]!.position).applyQuaternion(car.group.quaternion).add(car.group.position);
         const x = _q.x;
         const z = _q.z;
-        const vx = hadPrev ? (x - w.px[s]!) / simDt : 0;
-        const vz = hadPrev ? (z - w.pz[s]!) / simDt : 0;
+        const vx = hadPrev ? (x - this.lastAt[s * 2]!) / movedFor : 0;
+        const vz = hadPrev ? (z - this.lastAt[s * 2 + 1]!) / movedFor : 0;
         const jump = vx * vx + vz * vz > 80 * 80;
-        // Where the tyre's bottom stands on the store's surfaces, asked as the sim asks it (a wheel over a deck sees the deck, one on
-        // another car's roof is not on the mark map's floor, a prism's step is mounted by this tyre's own mount), whatever moves the car:
-        // its drive, a wreck's masses, a netplay pose.
-        _pq[PQ_X] = x;
-        _pq[PQ_Z] = z;
-        _pq[PQ_Y] = _q.y - tyreR;
-        _pq[PQ_MOUNT] = treadMount(car.wheels[k]!.scale.x * (tyreR / PLATFORM_TYRE.r));
-        pointContact(_pq, car.slot, _hit);
-        const gap = _q.y - tyreR - _hit[C_H]!;
-        const grounded = gap < 0.14 && _hit[C_OWNER]! < 0;
-        const grip = _hit[C_GRIP]!;
+        // The sim keeps no contact for a popped hub (`wheelsAt`), nor for a car it does not step.
+        const kept = !mirrored && !popped;
+        const hit = kept ? car.wheelHit : _hit;
+        const o = kept ? k * HIT_SIZE : 0;
+        if (!kept) groundUnder(car, k, tyreR);
+        const floor = kept ? hit[o + C_PY]! + hit[o + C_H]! : hit[o + C_H]!;
+        const gap = _q.y - tyreR - floor;
+        // Another car's roof is not the mark map's floor.
+        const grounded = hit[o + C_OWNER]! < 0 && (kept ? ((car.wheelsDown >> k) & 1) !== 0 : gap < MIRRORED_GAP);
+        const grip = hit[o + C_GRIP]!;
         const rear = k >= 2;
         let slip = 0;
         let scrape = 0;
@@ -381,14 +398,16 @@ export class SkidMarks {
         }
         w.slip[s] = slip;
         w.scrape[s] = scrape;
-        const ch = scrape ? 1 : (CHANNEL[SURFACE_IDS[_hit[C_SURF]!]!] ?? 0);
+        const ch = scrape ? 1 : (CHANNEL[SURFACE_IDS[hit[o + C_SURF]!]!] ?? 0);
         w.channel[s] = ch;
-        w.surface[s] = grounded && !popped ? _hit[C_SURF]! : 255;
+        w.surface[s] = grounded && !popped ? hit[o + C_SURF]! : 255;
         if (slip > MARK_SLIP && this.on) this.queue(s, w.px[s]!, w.pz[s]!, x, z, scrape ? GROOVE_W : TYRE_W, ch, Math.min(1, slip * 0.9));
         else this.joinedWidth[s] = 0;
         if (slip > MARK_SLIP) any = true;
+        this.lastAt[s * 2] = x;
+        this.lastAt[s * 2 + 1] = z;
         w.px[s] = x;
-        w.py[s] = _hit[C_H]!;
+        w.py[s] = floor;
         w.pz[s] = z;
         w.vx[s] = vx;
         w.vz[s] = vz;
@@ -411,11 +430,12 @@ export class SkidMarks {
 
   /**
    * Draw the queued stamps and the periodic fade into the map; call once per frame before the main render, with the ground
-   * position the shot watches (`focusX`, `focusZ`), which the window follows. Stamps wait up to `DRAW_EVERY_FRAMES` calls and go in one
-   * `render()`: a fade, a wipe or a window step never waits.
+   * position the shot watches (`focusX`, `focusZ`), which the window follows. Stamps wait for a frame with a sim step and go in one
+   * `render()` on the next; a fade, a wipe, a window step or a buffer with no room for another frame never waits.
    */
   flush(renderer: MarkRenderer, wallDt: number, focusX: number, focusZ: number): void {
-    const rt = this.rt;
+    const { rt, stepped } = this;
+    this.stepped = true;
     if (!rt || !this.on) return;
     this.fadeAcc += wallDt;
     const due = this.fadeAcc >= FADE_EVERY;
@@ -428,7 +448,11 @@ export class SkidMarks {
     const moved = !this.needsClear && (rect.x !== fromX || rect.y !== fromZ);
     const wiped = this.needsClear || moved;
     if (!wiped && !fade && this.quads === 0) return;
-    if (!wiped && !fade && ++this.framesQueued < DRAW_EVERY_FRAMES) return;
+    const full = this.quads + this.wheels.slip.length > this.cap;
+    if (!wiped && !fade && !full) {
+      if (this.framesQueued === 0 && !stepped) return;
+      if (++this.framesQueued < DRAW_EVERY_FRAMES) return;
+    }
     this.framesQueued = 0;
     const prevTarget = renderer.getRenderTarget();
     const ac = renderer.autoClear;
@@ -563,6 +587,15 @@ export class SkidMarks {
       ink[i + 3] = 0;
     }
   }
+}
+
+/** `_hit` ← what is under the bottom of wheel `k` of `car` standing at `_q`, asked as the sim asks it: a wheel over a deck sees the deck, and a prism's step is mounted by this tyre's own mount. */
+function groundUnder(car: DeformableCar, k: number, tyreR: number): void {
+  _pq[PQ_X] = _q.x;
+  _pq[PQ_Z] = _q.z;
+  _pq[PQ_Y] = _q.y - tyreR;
+  _pq[PQ_MOUNT] = treadMount(car.wheels[k]!.scale.x * (tyreR / PLATFORM_TYRE.r));
+  pointContact(_pq, car.slot, _hit);
 }
 
 /** Start of a window `w` m wide on one axis of a course from `min`, `extent` m long: the course's start when it fits, else on the step grid round `focus`. */
