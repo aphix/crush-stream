@@ -147,7 +147,7 @@ export type ToWorker =
   | { type: "course"; json: TrackJson; arm?: SceneryArm }
   | { type: "boxes"; boxes: Float64Array }
   | { type: "reset"; epoch: number }
-  | { type: "knock"; prop: number; car: number; vx: number; vy: number; vz: number }
+  | { type: "knock"; prop: number; car: number; vx: number; vy: number; vz: number; /** A post's: how high (m) over its foot it was hit (-1: unknown) and the lean (rad, plan) it broke from (`RagdollThrower.knockProp`). */ at: number; leanX: number; leanZ: number }
   | ThrowMessage
   | CageMessage
   | RopeMessage

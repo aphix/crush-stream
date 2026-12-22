@@ -22,7 +22,15 @@ const KINDS: readonly { name: string; placed: Placed }[] = [
   { name: "traffic signal pole", placed: SIGNAL },
 ];
 
-type Outcome = { car: DeformableCar; solids: Surface; breaks: number; lean: number; dent: number; thrown: number };
+type Outcome = { car: DeformableCar; solids: Surface; breaks: number; lean: number; dent: number; corner: number; thrown: number };
+
+/** How far back (m) the farthest-pushed point of the front corner on side `side` (1: +x) went from where it was in `before`. */
+function cornerPush(car: DeformableCar, before: ArrayLike<number>, side: -1 | 1): number {
+  const { pos } = car.cage.fields;
+  let most = 0;
+  for (let k = 0; k < pos.length; k += 3) if (side * before[k]! > 0.4 && before[k + 2]! > 1) most = Math.max(most, before[k + 2]! - pos[k + 2]!);
+  return most;
+}
 
 /** A sedan driven at `placed` at `speed` m/s, its wheels `high` m over the road, once per entry of `speeds` at the same post (a fresh car each). The last car's outcome, the breaks of all. */
 function driveAt(placed: Placed, speeds: readonly number[], high = 0): Outcome {
@@ -38,9 +46,10 @@ function driveAt(placed: Placed, speeds: readonly number[], high = 0): Outcome {
     car.group.position.y = high;
     car.deform.bindKinematic(car.group, car.velocity, car.angular);
     const nose = car.cage.fields.planBox[3]!;
+    const whole = car.cage.fields.pos.slice();
     armSolids(solids);
     for (let f = 0; f < RUN_S * FRAME_HZ; f++) tickWorld(world);
-    last = { car, solids, breaks, lean: solids.posts!.lean(0), dent: nose - car.cage.fields.planBox[3]!, thrown: world.ejections.length };
+    last = { car, solids, breaks, lean: solids.posts!.lean(0), dent: nose - car.cage.fields.planBox[3]!, corner: cornerPush(car, whole, 1) - cornerPush(car, whole, -1), thrown: world.ejections.length };
   }
   return last!;
 }
@@ -94,6 +103,12 @@ describe("given a post hit harder than it can take", () => {
     expect(dent, "nose dent (m)").toBeLessThan(0.4);
     expect(car.deform.drivetrainAlive, "its engine runs").toBe(true);
     expect(thrown, "drivers thrown").toBe(0);
+  });
+
+  it("when the lamp post meets a front corner at 15 m/s, then that corner is pushed in over 5 cm farther than the other", () => {
+    const { breaks, corner } = driveAt({ ...LAMP, x: 0.6 }, [15]);
+    expect(breaks, "breaks").toBe(1);
+    expect(corner, "how much farther the struck corner went (m)").toBeGreaterThan(0.05);
   });
 
   it("when a lamp post takes two hits it leans at, then the second breaks it", () => {

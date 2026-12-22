@@ -48,6 +48,7 @@ const UNTURNED = { x: 0, y: 0, z: 0, w: 1 };
 const BODY_TOUCH = 0.6;
 /** A body is not judged again for this long (s) after a meeting that knocked someone. */
 const BODY_AGAIN = 0.5;
+const _leant = new THREE.Vector2();
 const _meetPoint = new THREE.Vector3();
 const _meetDir = new THREE.Vector3();
 
@@ -398,6 +399,7 @@ export abstract class RagdollThrower extends RagdollStepper {
   setCourse(track: Track, placed: readonly Placed[], props: PropDraw | null, arm: SceneryArm = SCENERY_ARM.on): void {
     this.course = { ground: track.ground(), track, placed };
     this.solids = null;
+    this.broken.clear();
     // Patches of the old ground are not shared on; their dolls still take them out when they go.
     this.patches.length = 0;
     this.setFlights(placed);
@@ -416,6 +418,7 @@ export abstract class RagdollThrower extends RagdollStepper {
   setSolids(ground: Ground, solids: readonly Solid[], placed: readonly Placed[], props: PropDraw | null): void {
     this.course = { ground, track: null, placed };
     this.solids = solids;
+    this.broken.clear();
     this.setFlights(placed);
     this.freeScenePatch();
     this.props.set(placed, props);
@@ -456,15 +459,24 @@ export abstract class RagdollThrower extends RagdollStepper {
   /**
    * Knockable prop `i` of the course or scene knocked off its spot by car `car` (-1: none) at (vx, vy, vz) m/s: it flies,
    * tumbles and comes to rest in this world (cosmetic: nothing here reaches the sim); knocked before Rapier is in, once it is.
+   * A post broken off its base flies so too, turning about where it was hit (`at` m over its foot; -1: nobody knows, it topples) from the lean (`leanX`, `leanZ`; the drawn one unless given)
+   * it stood at, and its fixed colliders are gone.
    */
-  knockProp(i: number, car: number, vx: number, vy: number, vz: number): void {
+  knockProp(i: number, car: number, vx: number, vy: number, vz: number, at = -1, leanX = NaN, leanZ = NaN): void {
     this.pick();
+    if (Number.isNaN(leanX)) {
+      _leant.set(0, 0);
+      this.tumble?.leanOf?.(i, _leant);
+      leanX = _leant.x;
+      leanZ = _leant.y;
+    }
     if (this.mode === "remote") {
-      this.remote!.knock(i, car, vx, vy, vz);
+      this.remote!.knock(i, car, vx, vy, vz, at, leanX, leanZ);
       return;
     }
+    if (this.props.isPost(i)) this.breakPost(i);
     this.wake();
-    this.props.knock(i, car, vx, vy, vz);
+    this.props.knock(i, car, vx, vy, vz, at, leanX, leanZ);
   }
 
   /**

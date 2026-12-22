@@ -769,6 +769,7 @@ export class CrashEngine extends EngineGarage {
         makeLights: () => {
           const lights = new TrafficLightArt(buildRoadNetwork(openWorldGeometry(LAYOUT)));
           this.scene.add(lights.group);
+          this.race.followSignals((head, by, broken) => lights.move(head, by, broken));
           this.queueWarm();
           return {
             update: (seconds) => lights.update(seconds),
@@ -914,7 +915,7 @@ export class CrashEngine extends EngineGarage {
         const at = struck.group.position;
         this.audioFeed.wall(struck, impulse, knocked ? at.x : x, at.y, knocked ? at.z : z, propSoundMat(MATERIALS[this.race.heardMaterial(index, x, z, knocked)]![0]));
       },
-      knockProp: (index, car, vx, vy, vz) => this.ragdolls.knockProp(index, car, vx, vy, vz),
+      knockProp: (index, car, vx, vy, vz, at) => this.ragdolls.knockProp(index, car, vx, vy, vz, at),
       buildArt: (track, placed, drawn, arm) => {
         this.queueWarm();
         const art = new TrackArt(track, placed, this.stage, thinScenery(drawn, sceneryShare(track.id, this.cine.tier, this.deviceClass === "desktop"), this.drawsFar(track.id)), reliefForTier(this.cine.tier, this.cine.marks.phone), this.deviceClass !== "desktop");

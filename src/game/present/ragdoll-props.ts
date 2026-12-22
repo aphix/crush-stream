@@ -7,12 +7,14 @@ import { PREFAB } from "../world/constants.ts";
 import { activeGround } from "../world/ground.ts";
 import { propColliders, type Placed, type PropCollider } from "../world/placements.ts";
 import { AIR_ANGULAR, AIR_LINEAR, blendPose, type Doll, readPose } from "./ragdoll-body.ts";
+import { leanTurn } from "./post-lean.ts";
 import type { PropTumble } from "./prop-tumble.ts";
+import { postOf } from "../world/posts.ts";
 import { knocksDown } from "../scenes/figure-strike.ts";
 import { PropReach } from "./ragdoll-prop-reach.ts";
 
 /** What the props' world needs of their drawing: where one is placed, and all back on their spots. */
-export type PropDraw = Pick<PropTumble, "place" | "reset">;
+export type PropDraw = Pick<PropTumble, "place" | "reset"> & Partial<Pick<PropTumble, "leanOf">>;
 
 /** A knocked-out prop as the capture trace has it: its placement index and prefab, its middle (m) and its velocity (m/s). */
 export type PropTrace = { index: number; prefab: string; x: number; y: number; z: number; vx: number; vy: number; vz: number };
@@ -24,7 +26,8 @@ export type PropTrace = { index: number; prefab: string; x: number; y: number; z
  * flies off at the knock's velocity, tumbles, lands and comes to rest on a ground patch under it (`patch`, shared by the
  * props it covers), and is drawn where it is (`PropTumble.place`). A knock before Rapier is in, or while the props' ground
  * is not the active one, waits and flies once it is (`here`). Its standing bodies are built on the first step on their
- * ground and go when the ground does.
+ * ground and go when the ground does. A post (`world/posts.ts`) stands as one of the course's solids, with no body here until it breaks: then it has one, in its
+ * own drawn shape at its real length, from the pose it stood at.
  */
 
 /** Per placement: standing on its spot, knocked but not flying yet (no world, or not here), flying or lying where it fell. */
@@ -106,6 +109,18 @@ const _rot = { x: 0, y: 0, z: 0, w: 1 };
 const Y = new THREE.Vector3(0, 1, 0);
 /** The knockable props whose own shape is an upright cylinder about their middle: a tyre stack, and a wheel lying on its face. */
 const ROUND: ReadonlySet<string> = new Set([PREFAB.tyreStack, PREFAB.monsterWheel, PREFAB.carWheel]);
+
+/** A broken post nobody hit (a clip's props laid as a keyframe held them) topples off its base at this turn (rad/s). */
+const TOPPLE = 1.2;
+
+/** A post's own shapes about its middle (`hy` over its foot): every piece it is drawn in, each weighing by its length as a pole does. */
+function postShapes(R: Rapier, p: Placed, pieces: readonly PropCollider[], hy: number): ColliderDesc[] {
+  const length = pieces.reduce((sum, c) => sum + c.top - c.base, 0);
+  return pieces.map((c) => {
+    const area = c.kind === "circle" ? Math.PI * c.r * c.r : 4 * c.hx * c.hz;
+    return footprint(R, c, p, hy).setDensity(c.mass / (length * area));
+  });
+}
 
 /** A knockable prop's own shape about its middle (the middle of its size box), and the shape's volume (m³). Sizes are its prefab's art (`prefabs.ts`). */
 function shapes(R: Rapier, p: Placed): { descs: ColliderDesc[]; volume: number } {
@@ -247,6 +262,10 @@ export class PropBodies {
   private state = new Uint8Array(0);
   /** Per placement: 1 for a knockable prop, whose standing body `inWorld` makes and takes. */
   private knockable = new Uint8Array(0);
+  /** Per placement: 1 for a post, how high (m) over its foot it was hit (-1: unknown), and the lean (rad, plan) it broke from. */
+  private posts = new Uint8Array(0);
+  private hitAt = new Float32Array(0);
+  private leant = new Float32Array(0);
   private kick = new Float32Array(0);
   private by = new Int16Array(0);
   private held = new Uint8Array(0);
@@ -320,6 +339,9 @@ export class PropBodies {
     this.own = Array.from({ length: n }, () => []);
     this.state = new Uint8Array(n);
     this.knockable = Uint8Array.from(placed, (p) => (PREFABS[p.prefab].body === "knock" ? 1 : 0));
+    this.posts = Uint8Array.from(placed, (p) => (postOf(p.prefab, p.style) === undefined ? 0 : 1));
+    this.hitAt = new Float32Array(n).fill(-1);
+    this.leant = new Float32Array(n * 2);
     this.kick = new Float32Array(n * 3);
     this.by = new Int16Array(n);
     this.held = new Uint8Array(n);
@@ -382,9 +404,22 @@ export class PropBodies {
     for (let i = 0; i < this.placed.length; i++) if (this.state[i] === DUE) this.fly(i);
   }
 
-  /** Knockable prop `i` knocked by car `car` (-1: none) at (vx, vy, vz) m/s: it flies now, or once its world is here; one already out takes the new velocity where it is. */
-  knock(i: number, car: number, vx: number, vy: number, vz: number): void {
-    if (i < 0 || i >= this.placed.length || PREFABS[this.placed[i]!.prefab].body !== "knock") return;
+  /** Whether placement `i` is a post: one of the course's solids until it breaks. */
+  isPost(i: number): boolean {
+    return this.posts[i] === 1;
+  }
+
+  /** `each` ground patch's colliders in the world (`patch`). */
+  eachPatch(each: (colliders: Collider[]) => void): void {
+    for (const colliders of this.patches) if (colliders !== null) each(colliders);
+  }
+
+  /** Knockable prop or broken post `i` (`at`, `leanX`, `leanZ`: `RagdollThrower.knockProp`) knocked by car `car` (-1: none) at (vx, vy, vz) m/s: it flies now, or once its world is here; one already out takes the new velocity where it is. */
+  knock(i: number, car: number, vx: number, vy: number, vz: number, at = -1, leanX = 0, leanZ = 0): void {
+    if (this.knockable[i] !== 1 && this.posts[i] !== 1) return;
+    this.hitAt[i] = at;
+    this.leant[i * 2] = leanX;
+    this.leant[i * 2 + 1] = leanZ;
     this.kick[i * 3] = vx;
     this.kick[i * 3 + 1] = vy;
     this.kick[i * 3 + 2] = vz;
@@ -701,9 +736,9 @@ export class PropBodies {
     return NaN;
   }
 
-  /** Knockable prop `i` as a body a rope can tie: one still standing is knocked loose where it is (no velocity, no car's); null for a prop that is not knockable or whose world is not here. */
+  /** Knockable prop `i` as a body a rope can tie: one still standing is knocked loose where it is (no velocity, no car's); null for a prop that is not knockable (a post still standing is a solid) or whose world is not here. */
   take(i: number): RigidBody | null {
-    if (i < 0 || i >= this.placed.length || PREFABS[this.placed[i]!.prefab].body !== "knock") return null;
+    if (this.knockable[i] !== 1 && !(this.posts[i] === 1 && this.state[i] !== STAND)) return null;
     if (this.state[i] === STAND) this.knock(i, -1, 0, 0, 0);
     return this.state[i] === OUT ? this.bodies[i]! : null;
   }
@@ -759,12 +794,14 @@ export class PropBodies {
     const world = this.world!;
     const p = this.placed[i]!;
     const pieces = propColliders([p]);
+    const post = this.posts[i] === 1;
     const body = world.createRigidBody(R.RigidBodyDesc.fixed().setLinearDamping(AIR_LINEAR).setAngularDamping(AIR_ANGULAR).setSoftCcdPrediction(SOFT_CCD).setCcdEnabled(true));
     this.bodies[i] = body;
-    this.feet[i] = pieces.map((c) => world.createCollider(footprint(R, c, p, this.half[i]!).setCollisionGroups(this.footGroups), body));
-    const { descs, volume } = shapes(R, p);
-    this.own[i] = descs.map((d) => world.createCollider(d.setDensity(pieces[0]!.mass / volume).setFriction(FRICTION).setRestitution(0).setCollisionGroups(NONE), body));
-    this.stand(i);
+    this.feet[i] = (post ? [] : pieces).map((c) => world.createCollider(footprint(R, c, p, this.half[i]!).setCollisionGroups(this.footGroups), body));
+    const { descs, volume } = post ? { descs: postShapes(R, p, pieces, this.half[i]!), volume: 0 } : shapes(R, p);
+    this.own[i] = descs.map((d) => world.createCollider((post ? d : d.setDensity(pieces[0]!.mass / volume)).setFriction(FRICTION).setRestitution(0).setCollisionGroups(NONE), body));
+    if (post) this.seat(i, body);
+    else this.stand(i);
   }
 
   /** Standing prop `i` in the world (made) or out of it (taken): Rapier panics in a step after a body is disabled, so a far prop is taken out and made again. */
@@ -794,29 +831,39 @@ export class PropBodies {
     this.built = false;
   }
 
-  /** Prop `i` fixed on its spot, standing. */
+  /** Prop `i` fixed on its spot, standing; a post, a solid of the course again, has no body there. */
   private stand(i: number): void {
+    if (this.posts[i] === 1) {
+      this.inWorld(i, false);
+      return;
+    }
     const body = this.bodies[i];
     if (!body) return;
+    this.seat(i, body);
+    for (const f of this.feet[i]!) f.setCollisionGroups(this.footGroups);
+    for (const c of this.own[i]!) c.setCollisionGroups(NONE);
+  }
+
+  /** `body` as prop `i` stands, fixed, a post by the lean it had. */
+  private seat(i: number, body: RigidBody): void {
     const p = this.placed[i]!;
     body.setBodyType(this.R!.RigidBodyType.Fixed, false);
-    _v.x = p.x;
-    _v.y = p.y + this.half[i]!;
-    _v.z = p.z;
+    leanTurn(this.leant[i * 2]!, this.leant[i * 2 + 1]!, _f);
+    _p.set(0, this.half[i]!, 0).applyQuaternion(_f);
+    _v.x = p.x + _p.x;
+    _v.y = p.y + _p.y;
+    _v.z = p.z + _p.z;
     body.setTranslation(_v, false);
-    _q.setFromAxisAngle(Y, p.yaw);
+    _q.setFromAxisAngle(Y, p.yaw).premultiply(_f);
     _rot.x = _q.x;
     _rot.y = _q.y;
     _rot.z = _q.z;
     _rot.w = _q.w;
     body.setRotation(_rot, false);
-    for (const f of this.feet[i]!) f.setCollisionGroups(this.footGroups);
-    for (const c of this.own[i]!) c.setCollisionGroups(NONE);
   }
 
   /** Prop `i` flies from where it is at its knock's velocity (as a car's bumper drives it, `spin`), clear of the car that knocked it for `grace`. */
   private fly(i: number): void {
-    if (this.knockable[i] !== 1) return;
     this.inWorld(i, true);
     this.gated.wake(i);
     const body = this.bodies[i]!;
@@ -831,7 +878,8 @@ export class PropBodies {
       readPose(body, this.cur, i * 7);
       this.prev.set(this.cur.subarray(i * 7, i * 7 + 7), i * 7);
       _v.x = _v.y = _v.z = 0;
-      const keep = this.by[i]! >= 0 ? this.spin(body, i, vx, vy, vz) : 1;
+      const keep = this.by[i]! >= 0 || this.hitAt[i]! >= 0 ? this.spin(body, i, vx, vy, vz) : 1;
+      if (this.posts[i] === 1 && this.hitAt[i]! < 0) this.topple(i);
       body.setAngvel(_v, false);
       vx *= keep;
       vz *= keep;
@@ -873,7 +921,7 @@ export class PropBodies {
     const speed = hypot2(vx, vz);
     if (speed < 1e-6) return 1;
     const h = 2 * this.half[i]!;
-    const at = (Math.min(Math.max(this.bumperLo, 0), h) + Math.min(Math.max(this.bumperHi, 0), h)) / 2;
+    const at = this.hitAt[i]! >= 0 ? this.hitAt[i]! : (Math.min(Math.max(this.bumperLo, 0), h) + Math.min(Math.max(this.bumperHi, 0), h)) / 2;
     const o = i * 7;
     _q.set(this.cur[o + 3]!, this.cur[o + 4]!, this.cur[o + 5]!, this.cur[o + 6]!);
     const c = body.localCom();
@@ -909,6 +957,16 @@ export class PropBodies {
     _v.y = _p.y * turn;
     _v.z = _p.z * turn;
     return push / m / speed;
+  }
+
+  /** Into `_v` the turn of a post that goes over on its own: the way it leans, else the way its front faces. */
+  private topple(i: number): void {
+    const x = this.leant[i * 2]!;
+    const z = this.leant[i * 2 + 1]!;
+    const lean = hypot2(x, z);
+    const yaw = this.placed[i]!.yaw;
+    _v.x = TOPPLE * (lean > 0 ? z / lean : detCos(yaw));
+    _v.z = -TOPPLE * (lean > 0 ? x / lean : detSin(yaw));
   }
 
   private regroup(i: number, car: number): void {

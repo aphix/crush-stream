@@ -9,6 +9,7 @@ import { activeGround, NO_FLOOR, setGround } from "../world/ground.ts";
 import type { PropHits } from "../contact/prop-contact.ts";
 import { Campaign } from "../match/campaign.ts";
 import { placeCourse, propColliders, solidsOf, type Placed, type PropCollider } from "../world/placements.ts";
+import { SIGNAL_POST_STYLE } from "../world/posts.ts";
 import { armSolids, Surface } from "../world/surfaces.ts";
 import { wallColliders } from "../world/track-sections.ts";
 import { RaceBrain } from "../ai/race-ai.ts";
@@ -97,8 +98,8 @@ interface RaceHost {
   hit(i: number, closing: number): void;
   /** A course solid or knocked prop (`index` into `walls` or `placed`; `knocked`: a prop) hit car `car` at (x, z), closing at `impulse` m/s: audio hears it, resolving the material itself (headless: nothing). */
   heard(car: number, impulse: number, x: number, z: number, index: number, knocked: boolean): void;
-  /** Knockable prop `index` knocked off its spot by car `car` at (vx, vy, vz) m/s: drawn flying and tumbling (cosmetic; headless: nothing). */
-  knockProp(index: number, car: number, vx: number, vy: number, vz: number): void;
+  /** Knockable prop or broken post `index` knocked off its spot by car `car` at (vx, vy, vz) m/s, a post hit `at` m over its foot: drawn flying and tumbling (cosmetic; headless: nothing). */
+  knockProp(index: number, car: number, vx: number, vy: number, vz: number, at?: number): void;
   /** The course's art (null headless: rules, AI, contacts and physics run without it), and the dummies' world dressed under the same bench scenery `arm`. */
   buildArt(track: Track, placed: readonly Placed[], drawn: readonly Placed[], arm: SceneryArm): TrackArt | null;
   /** Whether the art built for course `trackId` will draw the far scenery clumps (a desktop at the full scenery share): the load lays them only then. */
@@ -220,11 +221,12 @@ export abstract class RaceField {
   onWallHit: (i: number, closing: number, x: number, z: number) => void = (i, closing, x, z) => this.recorder.wallHit(i, closing, x, z);
   /** The course's walls and props as the shared rule meets them (`courseContact`): the recorder and the art hear a knock, a solid hit is a wall hit. */
   protected readonly propHits: PropHits = {
-    knock: (index, car, vx, vy, vz) => {
+    knock: (index, car, vx, vy, vz, at) => {
       this.recorder.knock(index, car);
-      this.host.knockProp(index, car, vx, vy, vz);
+      this.host.knockProp(index, car, vx, vy, vz, at);
       this.host.heard(car, hypot2(vx, vz) * KNOCK_HEARD, 0, 0, index, true);
     },
+    lean: (index, x, z) => this.art?.props.lean(index, x, z),
     fx: (at, n, closing) => this.host.hitFx(at, n, closing),
     wall: (index, i, closing, x, z) => {
       this.onWallHit(i, closing, x, z);
@@ -542,7 +544,7 @@ export abstract class RaceField {
     this.markTime.fill(0);
     this.markProgress.fill(0);
     this.copTime.fill(-1);
-    this.knocked.fill(0);
+    this.resetProps();
     this.overFor = 0;
     this.ended.clear();
     this.menu = null;
@@ -564,11 +566,23 @@ export abstract class RaceField {
   /** Every knocked prop back on its spot for the rules (a race start, each highlight clip; the drawn ones go back with the scene's `clear`). */
   resetProps(): void {
     this.knocked.fill(0);
+    this.solids.standPosts();
   }
 
-  /** Every car through a bush or flower bed of the course puffs it; its leaves in the air age by `dt` s (`density`: the fx density). */
+  /** The traffic signals drawn on the course's signal poles go where their poles do: `move(head, by, broken)`, a head for every pole in the course's order. */
+  followSignals(move: (head: number, by: THREE.Matrix4 | null, broken: boolean) => void): void {
+    const heads = new Map<number, number>();
+    for (let index = 0; index < this.placed.length; index++) if (this.placed[index]!.style === SIGNAL_POST_STYLE) heads.set(index, heads.size);
+    this.art?.props.followers.push((index, by, broken) => {
+      const head = heads.get(index);
+      if (head !== undefined) move(head, by, broken);
+    });
+  }
+
+  /** The course's loose dressing, once a drawn frame: the posts that lean sway to rest. Every car through a bush or flower bed of the course puffs it; its leaves in the air age by `dt` s (`density`: the fx density). */
   foliageFrame(cars: readonly DeformableCar[], dt: number, density: number): void {
     this.art?.foliage.frame(cars, dt, density);
+    this.art?.props.frame(dt);
   }
 
   /**
@@ -587,6 +601,8 @@ export abstract class RaceField {
     for (let i = 0; i < this.knocked.length; i++) {
       if (!((bits[i >> 3] ?? 0) & (1 << (i & 7))) || this.knocked[i]) continue;
       this.knocked[i] = 1;
+      const post = this.solids.posts?.slotOf(i) ?? -1;
+      if (post >= 0) this.solids.fellPost(post);
       this.host.knockProp(i, -1, 0, 0, 0);
     }
   }

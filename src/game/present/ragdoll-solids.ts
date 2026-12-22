@@ -15,9 +15,10 @@ import type { FloorBox } from "./walker-floor.ts";
 
 /**
  * A fixed solid of a course that a thrown dummy hits (the cosmetic Rapier world's static colliders). `x`, `z`, `r`: its
- * centre and bounding radius in plan (the reach test); `make`: its collider. Built once per course and shared by every throw.
+ * centre and bounding radius in plan (the reach test); `make`: its collider. Built once per course and shared by every throw. `post`: the placement of the post it is a piece of,
+ * which is gone once that post is broken.
  */
-export type Solid = { x: number; z: number; r: number; make: (R: Rapier) => ColliderDesc | null };
+export type Solid = { x: number; z: number; r: number; make: (R: Rapier) => ColliderDesc | null; post?: number };
 
 /** Longest beam (m) a tunnel roof or a deck is cut into: bends and crests stay within a few cm of the drawn shell. */
 const BEAM = 8;
@@ -218,7 +219,10 @@ export function prismSolid(s: Surface, k: number): Solid | null {
 export function colliderSolids(s: Surface, out: Solid[]): Solid[] {
   for (let k = 0; k < s.count; k++) {
     const solid = prismSolid(s, k);
-    if (solid) out.push(solid);
+    if (!solid) continue;
+    const index = s.p[k * P_STRIDE + PR_ID]!;
+    if (s.posts !== null && s.p[k * P_STRIDE + PR_WALL] === PROP && s.posts.slotOf(index) >= 0) solid.post = index;
+    out.push(solid);
   }
   return out;
 }
