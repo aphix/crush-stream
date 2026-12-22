@@ -118,7 +118,8 @@ compression (Gaffer) is the upgrade if crash bursts saturate links.
 Interpolation: the client renders 100 ms behind its estimate of the host clock (smallest seen
 local − host time, relaxing 1 ms per snapshot). Position, angles (shortest arc) and velocity lerp
 between the two snapshots around render time; the wreck section snaps, applied once from the
-newest snapshot at or before render time, and is re-skinned on arrival (never deferred by LoD).
+newest snapshot at or before render time. The client's body is then skinned, held off its own drawn tyres, smoothed and its parts posed in the host's order and on the host's LoD
+(`DeformableCar.netFrame`, `updateSkin`): a car off camera or small on screen waits, and `flushVisibleSkins` writes and holds it before it is seen.
 Loose parts therefore move at the snapshot rate. Once snapshots stop changing the client sits
 exactly on the host's last state, which is what the consistency target needs.
 

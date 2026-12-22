@@ -96,13 +96,15 @@ export function drawSnapshots(
         continue;
       if (w < 0 || ringOrder[k]! > ringOrder[w]!) w = k;
     }
-    if (w >= 0 && !car.falling && !car.vaporized) {
+    if (car.falling || car.vaporized) continue;
+    let skinWritten = false;
+    if (w >= 0) {
       const f = ring[w]!.cars[i]!;
-      car.writeNetState(f.deform, f.parts);
+      skinWritten = car.takeNetState(f.deform, f.parts);
       car.deform.adoptHubPlaces();
       applied[i] = ringOrder[w]!;
     }
-    if (!car.falling && !car.vaporized) car.netFrame(wallDt);
+    car.netFrame(wallDt, skinWritten);
   }
   return sa.clearGen;
 }

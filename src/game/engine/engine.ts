@@ -1424,7 +1424,7 @@ export class CrashEngine extends EngineGarage {
       this.stepEdge();
       lapPart(PART.rest);
       this.scheduleSkins(cars);
-      // A client draws the host's skins; the reel's replay (a client's too) skins its own cars, the hidden ones wait.
+      // A client skins its cars as it draws the host's snapshots (`netFrame`, on the LoD set above); the reel's replay (a client's too) skins its own cars, the hidden ones wait.
       if (reelDt !== null || !this.net.client) {
         for (let i = 0; i < cars.length; i++) {
           const car = cars[i]!;

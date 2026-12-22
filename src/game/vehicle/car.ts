@@ -695,12 +695,14 @@ export class DeformableCar extends CarParts {
     if (this.deform.stepCrushSlice(h)) this.fitCage();
   }
 
-  /** Per rendered frame: the mesh follows the solve (skin, lamps, panels, glass, interior); nothing here changes the sim. */
-  updateSkin(): void {
+  /** Per rendered frame: the mesh follows the solve (skin, lamps, panels, glass, interior); nothing here changes the sim. `skinWritten`: the body's skin was just written, by a guest's net state (`takeNetState`), and the rest follows it. */
+  updateSkin(skinWritten = false): void {
     if (this.vaporized || this.falling) return;
     this.followContourStrength();
-    if (this.panelsFollow && !this.hoodPart.detached && this.hoodPart.hingeT !== this.hoodRidgeAt) this.deform.skinOwed = true;
-    this.deform.update(this.body.geometry);
+    if (!skinWritten) {
+      if (this.panelsFollow && !this.hoodPart.detached && this.hoodPart.hingeT !== this.hoodRidgeAt) this.deform.skinOwed = true;
+      this.deform.update(this.body.geometry);
+    }
     if (this.deform.skinnedThisFrame) this.poseLamps();
     // A load crushes the roof's skin with the masses at rest: the headliner follows it too. Before the panels: the bonnet's hold reads the shell and the bay.
     if (this.deform.massActive || this.deform.skinnedThisFrame) this.fitInterior();
@@ -960,7 +962,7 @@ export class DeformableCar extends CarParts {
     return [this.deform.restSkin, this.hoodRest, this.trunkRest, this.doorLRest, this.doorRRest];
   }
 
-  /** Painted shell `k`'s skin (`shellRests` order) before the drawn tyre hold, which a guest's net state never runs; null where nothing holds it: the drawn skin is that. */
+  /** Painted shell `k`'s skin (`shellRests` order) before the drawn tyre hold, which each peer lays over its own drawn wheels; null where nothing holds it: the drawn skin is that. */
   unheldSkin(k: number): Float32Array | null {
     if (k === 0) return this.bodyTyres?.unheld ?? null;
     return k === 1 && !this.hoodOff() ? (this.hoodTyres?.unheld ?? null) : null;
@@ -980,13 +982,26 @@ export class DeformableCar extends CarParts {
     return geometries;
   }
 
+  /** The car put in a state read off a car (`readNetState`), its skins written whatever the LoD says: a keyframe's restore, a carried damage. */
+  writeNetState(deform: DeformNetState, parts: PartNetState): void {
+    if (this.takeNetState(deform, parts, false)) {
+      this.poseLamps();
+      this.skinPanels();
+      this.smoothDrawnSkin();
+    }
+    this.followGlass();
+    this.fitInterior();
+    if (this.hullHelper?.visible) this.updateHullHelper();
+  }
+
   /**
    * Netplay client: take the host's deform and part state with no physics, breakage, launch or FX,
-   * so the skin, hulls, parts, lamps and glass match the host's. Set the pose first.
+   * so the skin, hulls, parts, lamps and glass match the host's. Set the pose first. Whether the body's skin was
+   * written: a `deferred` one waits as the host's does, and what follows the skin is the frame's (`netFrame`).
    */
-  writeNetState(deform: DeformNetState, parts: PartNetState): void {
-    this.deform.writeNetState(deform, this.group, this.body.geometry, this.drawnRest("body"));
-    this.skinRewritten();
+  takeNetState(deform: DeformNetState, parts: PartNetState, deferred = this.deform.skinDeferred): boolean {
+    this.deform.writeNetState(deform, this.group, this.body.geometry, this.drawnRest("body"), deferred);
+    if (!this.deform.skinOwed) this.skinRewritten();
     this.restoreWear();
     for (let i = 0; i < this.parts.length; i++) {
       const p = this.parts[i]!;
@@ -1020,7 +1035,7 @@ export class DeformableCar extends CarParts {
       }
     }
     // Mirrors pose on their door, which shares their swing: every swing is set before any pose.
-    for (const p of this.parts) if (!p.detached) this.posePart(p);
+    for (let i = 0; i < this.parts.length; i++) if (!this.parts[i]!.detached) this.posePart(this.parts[i]!);
 
     for (let i = 0; i < this.wheels.length; i++) {
       const w = this.wheels[i]!;
@@ -1058,21 +1073,15 @@ export class DeformableCar extends CarParts {
       }
     }
 
-    if (this.deform.skinnedThisFrame) {
-      this.poseLamps();
-      this.skinPanels();
-      this.smoothDrawnSkin();
-    }
-    this.followGlass();
-    this.fitInterior();
-    if (this.hullHelper?.visible) this.updateHullHelper();
     this.scratches.load(parts.scrapes, parts.scrapeCount);
+    return this.deform.skinnedThisFrame;
   }
 
-  /** Netplay client, every frame: wheels spin and ride their hubs as `afterContacts` does on the host; the torn parts fly in the client's own world (the wheels' poses come on the wire). */
-  netFrame(dt: number): void {
+  /** Netplay client, every frame: wheels spin and ride their hubs as `afterContacts` does on the host, then the skins and parts follow as the host's do (`updateSkin`); the torn parts fly in the client's own world (the wheels' poses come on the wire). `skinWritten`: what `takeNetState` answered this frame. */
+  netFrame(dt: number, skinWritten = false): void {
     this.nudgeWheels(dt, false);
     this.ride(dt);
+    this.updateSkin(skinWritten);
     this.flutterParts(dt);
     this.stepLooseParts(dt, this.slot, this.surfaces, false);
   }

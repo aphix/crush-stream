@@ -772,8 +772,9 @@ export class StreamedDeformation extends DeformSolve {
    * Netplay client: take the host's state and re-skin from it. No physics: the cages and skin are
    * solved from the baked inputs exactly as the host's last skin was, then `local` is set to the
    * host's current particles (the hulls) and `world` follows `group`. Allocation-free.
+   * `defer`: the mesh write is owed instead (`skinOwed`), as a skin the LoD defers is on the host.
    */
-  writeNetState(src: DeformNetState, group: THREE.Object3D, geometry: THREE.BufferGeometry, restNormals: Float32Array | null = null): void {
+  writeNetState(src: DeformNetState, group: THREE.Object3D, geometry: THREE.BufferGeometry, restNormals: Float32Array | null = null, defer = false): void {
     const f = src.flags;
     this.massActive = (f & 1) !== 0;
     this.drivetrainAlive = (f & 2) !== 0;
@@ -818,16 +819,17 @@ export class StreamedDeformation extends DeformSolve {
     for (let i = 0; i < src.skinPos.length && !baked; i++) baked = src.skinPos[i] !== 0;
     this.skinBaked = baked;
     this.cageDue = true;
+    this.skinnedThisFrame = false;
     if (baked) {
-      // Skinned now, LoD or not: a deferred flush would read the hubs after they move on below.
       this.solveCages();
       this.cageExact = true;
-      this.flushSkin(geometry, true);
+      // Skinned here, before the hubs move on below; a deferred one reads them where they are when it is drawn.
+      if (!defer) this.flushSkin(geometry, true);
     } else {
       this.restoreRest(geometry, restNormals);
       this.resetGlassFrame();
     }
-    this.skinOwed = false;
+    this.skinOwed = baked && defer;
     group.updateWorldMatrix(false, false);
     for (let i = 0, r = 0; i < this.masses.length; i++, r += 3) {
       const m = this.masses[i]!;
