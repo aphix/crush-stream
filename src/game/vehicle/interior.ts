@@ -266,6 +266,8 @@ export class CarCabin {
   private readonly style: BodyStyle;
   /** What folds under a sunk roof: the seats, and the wheel with them. */
   private readonly folding: readonly PartSeat[];
+  /** `folding`'s room under the roof, one row a seat (`seatRooms`: a style's cars share them). */
+  private readonly rooms: readonly SeatRoom[];
   /** The roof's sink (m) `folding` last folded for. */
   private foldedAt = 0;
   /** The bay's rear and front at rest (m, car z), and each of `under`'s z drift this frame. */
@@ -309,6 +311,8 @@ export class CarCabin {
     }
     this.style = style;
     this.folding = back ? [driver!, passenger!, wheel!, rear!] : [driver!, passenger!, wheel!];
+    this.rooms = seatRooms.get(style) ?? this.folding.map((folds) => seatRoom(folds, style));
+    seatRooms.set(style, this.rooms);
     let roofTop = roof + HEADLINER_DROP;
     for (let z = style.roofZ[0]; z <= style.roofZ[1]; z += 0.1) roofTop = Math.max(roofTop, roofAt(z, style).y);
     this.roofTop = roofTop;
@@ -406,19 +410,17 @@ export class CarCabin {
 
   /** How far (m, negative down) the roof has dropped: its mass, or the skin where a belly's imprint flattened it lower than the mass went. */
   private roofDrop(deform: StreamedDeformation): number {
-    const [z0, z1] = this.style.roofZ;
-    return Math.min(deform.massLocal("roof").y - this.roofRest, deform.imprintLow(REF_CABIN.halfX, z0, z1) - this.roofTop);
+    const roofZ = this.style.roofZ;
+    return Math.min(deform.massLocal("roof").y - this.roofRest, deform.imprintLow(REF_CABIN.halfX, roofZ[0], roofZ[1]) - this.roofTop);
   }
 
   /** Folds the seats and the wheel down onto their feet, each as far as keeps it under a roof that sank `sink` m. */
   private foldSeats(sink: number): void {
     if (sink === this.foldedAt) return;
     this.foldedAt = sink;
-    let rooms = seatRooms.get(this.style);
-    if (rooms === undefined) seatRooms.set(this.style, (rooms = this.folding.map((seat) => seatRoom(seat, this.style))));
     for (let k = 0; k < this.folding.length; k++) {
       const seat = this.folding[k]!;
-      const { y, foot, room, rise } = rooms[k]!;
+      const { y, foot, room, rise } = this.rooms[k]!;
       let share = 1;
       for (let i = 0; i < rise.length; i++) if (room[i]! + sink < share * rise[i]!) share = (room[i]! + sink) / rise[i]!;
       share = Math.max(FOLD_MIN, share);

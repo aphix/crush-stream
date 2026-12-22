@@ -74,7 +74,7 @@ const bellies = [
 for (const id of CAR_STYLE_IDS) {
   describe(`given a ${id} whose roof is packed down ${PACKED_M} m`, () => {
     for (const belly of bellies) {
-      it(`when ${belly.it} flattened it, then no seat, bench or steering wheel comes through the roof`, () => {
+      it(`when ${belly.it} flattened it, then no seat, bench or steering wheel comes over 2 cm through the roof`, () => {
         const car = wholeCar(id);
         flattenRoof(car, PACKED_M, belly.alongX, belly.alongZ);
         const { most, points } = seatsThroughRoof(car);
@@ -106,7 +106,7 @@ for (const id of CAR_STYLE_IDS) {
 
 describe("given a car that dropped onto its own roof", () => {
   for (const id of ["sedan", "hatchback"] as const) {
-    it(`when the ${id} has come to rest, then no seat, bench or steering wheel comes through the roof`, () => {
+    it(`when the ${id} has come to rest, then no seat, bench or steering wheel comes over 2 cm through the roof`, () => {
       const car = carInState("rolled", id, STYLE_CLASS[id]);
       car.flushDeferredSkin();
       car.updateSkin();
