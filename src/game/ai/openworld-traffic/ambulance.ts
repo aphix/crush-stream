@@ -56,7 +56,7 @@ export class AmbulanceService {
     if (scene < 0) return false;
     const depot = this.farSpot(scene);
     if (depot < 0) return false;
-    const handle = this.fleet.spawn(-1, depot, scene, LEASE.ambulance, Infinity);
+    const handle = this.fleet.spawn(-1, depot, scene, LEASE.ambulance, Infinity, null);
     if (handle === null) return false;
     this.handle = handle;
     this.scene = scene;

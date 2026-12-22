@@ -3,7 +3,7 @@ import { residentSpotAt, type ParkingSpots } from "../../world/openworld/openwor
 import type { CarStyleId } from "../../vehicle/car-variants.ts";
 import { EVERYDAY_BODIES, RESIDENT_CAR_COLOURS, RESIDENT_CAR_SEED } from "./traffic-constants.ts";
 
-/** The body resident `resident`'s car wears: a pure pick of the everyday bodies, the same wherever the car stands (kerb or road), so it never changes under him. */
+/** The body resident `resident`'s car is to wear, a pure pick of the everyday bodies: a pool car that wears it stands for him where there is one, else one in another body (`KerbCars.show`). */
 export function residentBody(resident: number): CarStyleId {
   return EVERYDAY_BODIES[Math.floor(hash01(resident, RESIDENT_CAR_SEED) * EVERYDAY_BODIES.length)]!;
 }
@@ -11,7 +11,7 @@ export function residentBody(resident: number): CarStyleId {
 /** A resident's parked car as a standing pose reads it: where it stands, which way it faces, the ground there and its body. */
 export type ResidentCarPose = { x: number; z: number; yaw: number; groundY: number; bodyStyle: CarStyleId };
 
-/** Fills `out` with resident `resident`'s car standing in space `spot` (the ground there from `groundAt`). */
+/** Fills `out` with resident `resident`'s car, in his body, standing in space `spot` (the ground there from `groundAt`). */
 export function carPoseAtSpot(spots: ParkingSpots, spot: number, resident: number, groundAt: (x: number, z: number) => number, out: ResidentCarPose): void {
   out.x = spots.x[spot]!;
   out.z = spots.z[spot]!;

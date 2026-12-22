@@ -6,8 +6,10 @@ import { drawnHalf } from "../../world/openworld/openworld-facade-solids.ts";
 import { PLACE_KIND, type OpenWorldMap, type Place } from "../../world/openworld/walk-graph.ts";
 import { FACADE_DARK_MAX, FACADE_GLOW, FACADE_OPEN_MAX, FACADE_OPEN_SLOT_FLOATS, setDarkFacades, setOpenFacades } from "../facades.ts";
 import { FACE, type SightField } from "../openworld-sight.ts";
+import type { Piece } from "../prefab-pieces.ts";
+import { RoomBaker } from "./interior-bake.ts";
 import { buildDetail, buildShell } from "./interior-build.ts";
-import { CLOSED_GLOW, DAY_SKY_GAIN, DETAIL_BUILDS_PER_FRAME, GLASS_OPACITY, INTERIOR_FAR, INTERIOR_GLASS_NAME, INTERIOR_LINGER, INTERIOR_NEAR, LAMP_DAY, LAMP_ROOM_DAY, OPEN_FADE_SECONDS, PACK_START_VERTICES, SHELL_BUILDS_PER_FRAME, SHELL_FAR, SHELL_NEAR, SHOPFRONT_ROOMS, SOLIDS_NEAR, VESTIBULE_REACH } from "./interior-constants.ts";
+import { BAKE_CORNERS_PER_FRAME, CLOSED_GLOW, DAY_SKY_GAIN, GLASS_OPACITY, INTERIOR_FAR, INTERIOR_GLASS_NAME, INTERIOR_LINGER, INTERIOR_NEAR, LAMP_DAY, LAMP_ROOM_DAY, OPEN_FADE_SECONDS, PACK_START_VERTICES, SHELL_FAR, SHELL_NEAR, SHOPFRONT_ROOMS, SOLIDS_NEAR, VESTIBULE_REACH } from "./interior-constants.ts";
 import { DoorSet, type DoorOpeners, type PinnedSpots } from "./interior-doors.ts";
 import { lightingOf, type RoomLight } from "./interior-light.ts";
 import { NO_SLOT, PackedMesh } from "./interior-pack.ts";
@@ -16,15 +18,18 @@ import { NO_SLOT, PackedMesh } from "./interior-pack.ts";
 const SOLIDS = { none: 0, vestibule: 1, full: 2 } as const;
 type Solids = (typeof SOLIDS)[keyof typeof SOLIDS];
 
-/** Whether one of the pinned spots lies within `place`'s footprint (its depth along its own x, its width along z, as `PlaceFootprints` reads it). */
-function holdsPinned(place: Place, pinned: PinnedSpots): boolean {
+/** Whether (x, z) lies within `place`'s footprint (its depth along its own x, its width along z, as `PlaceFootprints` reads it). */
+function inFootprint(place: Place, x: number, z: number): boolean {
   const cos = detCos(place.yaw);
   const sin = detSin(place.yaw);
-  for (let at = 0; at < pinned.count; at++) {
-    const dx = pinned.x[at]! - place.x;
-    const dz = pinned.z[at]! - place.z;
-    if (Math.abs(dx * cos - dz * sin) < place.depth / 2 && Math.abs(dx * sin + dz * cos) < place.width / 2) return true;
-  }
+  const dx = x - place.x;
+  const dz = z - place.z;
+  return Math.abs(dx * cos - dz * sin) < place.depth / 2 && Math.abs(dx * sin + dz * cos) < place.width / 2;
+}
+
+/** Whether one of the pinned spots lies within `place`'s footprint. */
+function holdsPinned(place: Place, pinned: PinnedSpots): boolean {
+  for (let at = 0; at < pinned.count; at++) if (inFootprint(place, pinned.x[at]!, pinned.z[at]!)) return true;
   return false;
 }
 
@@ -54,6 +59,9 @@ type Entry = {
   detailGlassSlot: number;
   solids: Solids;
 };
+
+/** A part of `entry`'s room under way: its envelope, or (`detail`) its furnishing. */
+type Work = { entry: Entry; detail: boolean; solid: Piece[]; glow: Piece[]; glass: Piece[] };
 
 type SolidsListener = (solids: readonly InteriorSolid[]) => void;
 
@@ -116,8 +124,15 @@ export class InteriorSet {
   /** The first of the sight field's ids, one per entry, claimed at the first frame from `claimedFrom`, and given back to it on dispose. */
   private sightBase = NO_IDS;
   private claimedFrom: InteriorSight | null = null;
-  private shellBuilds = 0;
-  private detailBuilds = 0;
+  /** The one part being built, its pieces made and their light under way in `baker`; null when none is. `worked`: this frame has done its share of one. */
+  private work: Work | null = null;
+  private worked = false;
+  /** The part to begin at the end of this frame: of those wanted, the one whose door is nearest the eye (`offer`); its entry's index, -1 for none, and whether it is the furnishing. */
+  private nextAt = -1;
+  private nextDetail = false;
+  /** The player's walker this frame, null while he sits in a car. */
+  private walker: DoorOpeners["walker"] = null;
+  private readonly baker = new RoomBaker();
   /** The x, z of every building whose room is built whole (its envelope and its rooms above), as the facade's shader takes them. */
   private readonly builtAt: Float32Array;
   /** The nearest businesses in view and the nearest built buildings the facade lists (entry indices, nearest first), filled each frame. */
@@ -196,8 +211,9 @@ export class InteriorSet {
     this.seconds[0] = dt;
     this.doors.update(eyeX, eyeZ, dt, openers);
     this.pickShopfronts(eyeX, eyeZ, sight);
-    this.shellBuilds = 0;
-    this.detailBuilds = 0;
+    this.worked = false;
+    this.nextAt = -1;
+    this.walker = openers.walker;
     let solidsChanged = false;
     for (let at = 0; at < this.entries.length; at++) {
       const entry = this.entries[at]!;
@@ -215,6 +231,7 @@ export class InteriorSet {
         solidsChanged = true;
       }
     }
+    if (this.work === null && !this.worked && this.nextAt >= 0) this.begin(this.entries[this.nextAt]!, this.nextDetail);
     this.showBuiltThrough();
     this.showShutDark(openers.closed);
     if (solidsChanged) this.solidsListener?.(this.heldSolids());
@@ -331,18 +348,55 @@ export class InteriorSet {
     for (let door = entry.firstDoor; door < entry.firstDoor + entry.doorCount; door++) this.doors.showVestibule(door, shown);
   }
 
-  /** The envelope: built when wanted within `SHELL_NEAR` (the frame's budget allowing), dropped when hidden or past `SHELL_FAR` for the linger; true when it changed. */
+  /** Makes the pieces of `entry`'s envelope or (`detail`) its furnishing and takes them on; a part under way is given up. */
+  private begin(entry: Entry, detail: boolean): Work {
+    this.work = { entry, detail, glow: [], ...(detail ? buildDetail(entry.plan) : buildShell(entry.plan)) };
+    this.baker.begin(entry.light, this.work.solid, detail);
+    return this.work;
+  }
+
+  /** Entry `at`'s envelope or (`detail`) its furnishing wants to be begun: the nearest door's is, and a room's furnishing after its envelope. */
+  private offer(at: number, detail: boolean): void {
+    if (this.nextAt >= 0 && this.distance[at]! >= this.distance[this.nextAt]!) return;
+    this.nextAt = at;
+    this.nextDetail = detail;
+  }
+
+  /**
+   * Entry `at`'s envelope or (`detail`) its furnishing once it is ready to pack, null until then. One part is under way at a time and each frame does one step of it: its pieces, then `BAKE_CORNERS_PER_FRAME` of their
+   * light a frame. It is offered while `wanted`, and given up if the room is hidden before it is done. A room the player's walker stands in is not waited for: both its parts are whole the same frame, since the physics
+   * holds its furniture as soon as its envelope stands.
+   */
+  private ready(at: number, detail: boolean, wanted: boolean, view: View): Work | null {
+    const entry = this.entries[at]!;
+    const mine = this.work !== null && this.work.entry === entry && this.work.detail === detail;
+    const inside = wanted && this.walker !== null && inFootprint(entry.place, this.walker.x, this.walker.z);
+    if (!mine && !inside) {
+      if (wanted) this.offer(at, detail);
+      return null;
+    }
+    if (view === VIEW.hidden) {
+      this.work = null;
+      return null;
+    }
+    const work = mine ? this.work : this.begin(entry, detail);
+    this.worked = true;
+    if (!this.baker.step(inside ? Infinity : BAKE_CORNERS_PER_FRAME)) return null;
+    this.work = null;
+    return work;
+  }
+
+  /** The envelope: built when wanted within `SHELL_NEAR` (`ready`), dropped when hidden or past `SHELL_FAR` for the linger; true when it changed. */
   private streamShell(entry: Entry, at: number, view: View): boolean {
     const distance = this.distance[at]!;
     if (!entry.shellBuilt) {
-      if (view !== VIEW.wanted || distance >= SHELL_NEAR || this.shellBuilds >= SHELL_BUILDS_PER_FRAME) return false;
-      const built = buildShell(entry.plan);
+      const built = this.ready(at, false, view === VIEW.wanted && distance < SHELL_NEAR, view);
+      if (built === null) return false;
       const { place } = entry;
-      entry.shellSlot = this.shells.add(built.solid, place.yaw, place.x, place.z, entry.light);
+      entry.shellSlot = this.shells.add(built.solid, place.yaw, place.x, place.z, this.baker.light);
       entry.shellGlassSlot = this.glass.add(built.glass, place.yaw, place.x, place.z);
       entry.shellBuilt = true;
       this.shellAway[at] = 0;
-      this.shellBuilds++;
       return true;
     }
     this.shellAway[at] = distance <= SHELL_FAR ? 0 : this.shellAway[at]! + this.seconds[0]!;
@@ -364,15 +418,14 @@ export class InteriorSet {
   private streamDetail(entry: Entry, at: number, view: View): boolean {
     const distance = this.distance[at]!;
     if (!entry.detailBuilt) {
-      if (view !== VIEW.wanted || distance >= INTERIOR_NEAR || this.detailBuilds >= DETAIL_BUILDS_PER_FRAME) return false;
-      const built = buildDetail(entry.plan);
+      const built = this.ready(at, true, view === VIEW.wanted && distance < INTERIOR_NEAR, view);
+      if (built === null) return false;
       const { place } = entry;
-      entry.detailSlot = this.details.add(built.solid, place.yaw, place.x, place.z, entry.light, true);
+      entry.detailSlot = this.details.add(built.solid, place.yaw, place.x, place.z, this.baker.light);
       entry.glowSlot = this.glows.add(built.glow, place.yaw, place.x, place.z);
       entry.detailGlassSlot = this.glass.add(built.glass, place.yaw, place.x, place.z);
       entry.detailBuilt = true;
       this.detailAway[at] = 0;
-      this.detailBuilds++;
       return true;
     }
     this.detailAway[at] = distance <= INTERIOR_FAR ? 0 : this.detailAway[at]! + this.seconds[0]!;

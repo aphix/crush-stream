@@ -59,6 +59,8 @@ const SEED = 12641919;
 const START_S = 8;
 /** Sim seconds a hand `--camera` framing gets to settle before the drawn frames (readme-shots' `at: 0.3`). */
 const FRAMING_S = 0.3;
+/** The same before a street of shops: their rooms are built one after another, some ten frames each, and their windows then open over half a second. */
+const STREET_FRAMING_S = 2.5;
 /** Sim seconds a `--view` gets to settle before the drawn frames: the chase springs' convergence. */
 const VIEW_S = 2;
 /** `--view`'s names for the seat's views. */
@@ -380,7 +382,7 @@ if (camera !== undefined) {
     engine["camera"].lookAt(x, y, z);
     engine.view.free.begun = false;
   } else Object.assign(engine.view, { userFramed: true, radius, pitch, angle });
-  engine.advance(FRAMING_S, { frameDt: FRAME });
+  engine.advance(engine.showOpenWorld || engine.showShowcase ? STREET_FRAMING_S : FRAMING_S, { frameDt: FRAME });
   await settle();
 }
 // `--no-fog` also reaches the far plane to the course's farthest bounds corner from the eye (the haze gone, the authored far, the Mall's 1800 m, would cut the far end off) and lifts the near plane with the eye's height, or the depth buffer's precision at 300 m+ shows the road's layers fighting.

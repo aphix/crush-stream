@@ -1,0 +1,45 @@
+import { describe, expect, it } from "vitest";
+import { planInterior, planKey } from "../../world/openworld/interior-plan.ts";
+import { layOutLots } from "../../world/openworld/openworld-lots.ts";
+import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
+import { RoomBaker } from "./interior-bake.ts";
+import { buildDetail, buildShell } from "./interior-build.ts";
+import { lightingOf } from "./interior-light.ts";
+import { cornersOf, LIGHT_FLOATS } from "./interior-pack.ts";
+
+const map = buildOpenWorldMap(layOutLots());
+/** An odd number of corners a step, so steps end inside pieces and inside triangles. */
+const STEP = 997;
+/** FNV-1a over the bytes of a room's baked light, by plan: its envelope's and its furnishing's, as made when every corner was lit by itself against every wall. */
+const DIGESTS = {
+  "bar:bar:11.2:15:4:2": { shell: 1254560685, detail: 2609584326 },
+  "coffee:coffee:5.6:15:4:2": { shell: 431054597, detail: 4280193210 },
+  "office:office:11.2:15:4:0": { shell: 1703227350, detail: 1872670633 },
+  "store:cornerstore:11.2:15:4:2": { shell: 506315858, detail: 1915573926 },
+  "rowhome:rowbrick:5.6:15:5:2": { shell: 1466990133, detail: 587204238 },
+} as const;
+
+function fnv(floats: Float32Array): number {
+  let hash = 2166136261;
+  for (const byte of new Uint8Array(floats.buffer)) hash = Math.imul(hash ^ byte, 16777619) >>> 0;
+  return hash;
+}
+
+describe("given one room of each kind, its envelope and its furnishing lit one after the other by one baker", () => {
+  const baker = new RoomBaker();
+  for (const [key, digests] of Object.entries(DIGESTS)) {
+    it(`when ${key} is lit ${STEP} corners at a time, then its light is bit for bit what lighting each corner by itself gave`, () => {
+      const plan = planInterior(map.places.find((place) => place.interior !== undefined && place.doorNode >= 0 && planKey(place) === key)!);
+      const room = lightingOf(plan);
+      for (const part of ["shell", "detail"] as const) {
+        const { solid } = part === "shell" ? buildShell(plan) : buildDetail(plan);
+        const corners = solid.reduce((sum, [geometry]) => sum + cornersOf(geometry), 0);
+        baker.begin(room, solid, part === "detail");
+        let steps = 1;
+        while (!baker.step(STEP)) steps++;
+        expect(steps, `${part}: steps for ${corners} corners`).toBe(Math.ceil(corners / STEP));
+        expect(fnv(baker.light.slice(0, corners * LIGHT_FLOATS)), `${part}: digest of its light`).toBe(digests[part]);
+      }
+    });
+  }
+});

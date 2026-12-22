@@ -12,9 +12,11 @@ export type RoomLight = {
   /** Centre x, y, z, inward normal x, z, area (m²), level, per window pane. */
   panes: Float32Array;
   paneCount: number;
-  /** minX, minY, minZ, maxX, maxY, maxZ, level, per wall that is not the ground floor's envelope. */
+  /** minX, minY, minZ, maxX, maxY, maxZ, per wall that is not the ground floor's envelope, level by level: level l's from `boxFrom[l]` up to `boxFrom[l + 1]`. */
   boxes: Float32Array;
-  boxCount: number;
+  boxFrom: Int32Array;
+  /** Per lamp or screen, the wall that last stood in its way, tried first for the next corner; -1 for none yet. */
+  lastWall: Int32Array;
   /** Floor y and ceiling y, per level. */
   levels: Float32Array;
   levelCount: number;
@@ -25,7 +27,9 @@ export type RoomLight = {
 
 const FIXTURE = 7;
 const PANE = 7;
-const BOX = 7;
+const BOX = 6;
+/** The order a wall is tried in, by axis: a wall stands the storey's whole height, so its height rules out least. */
+const TRIED = Uint8Array.of(0, 2, 1);
 const SCREEN_COLOUR = [0.55, 0.8, 1.0] as const;
 const SCREEN_POWER = 1.5;
 const DESK_SCREEN_POWER = 0.8;
@@ -42,34 +46,40 @@ function edge(distance: number): number {
   return 0.4 + 0.6 * t * t * (3 - 2 * t);
 }
 
-/** Whether a wall of `level` stands between the corner at p (`C`[0..2]) and the point p + l (`C`[6..8]). */
-function blocked(light: RoomLight, level: number): boolean {
-  const px = C[0]!;
-  const py = C[1]!;
-  const pz = C[2]!;
-  const lx = C[6]!;
-  const ly = C[7]!;
-  const lz = C[8]!;
-  for (let box = 0; box < light.boxCount; box++) {
-    const o = box * BOX;
-    if (light.boxes[o + 6] !== level) continue;
-    let near = 0.02;
-    let far = 0.98;
-    for (let axis = 0; axis < 3; axis++) {
-      const from = axis === 0 ? px : axis === 1 ? py : pz;
-      const along = axis === 0 ? lx : axis === 1 ? ly : lz;
-      const low = light.boxes[o + axis]!;
-      const high = light.boxes[o + 3 + axis]!;
-      if (Math.abs(along) < 1e-6) {
-        if (from < low || from > high) near = 2;
-        continue;
-      }
-      const a = (low - from) / along;
-      const b = (high - from) / along;
-      near = Math.max(near, Math.min(a, b));
-      far = Math.min(far, Math.max(a, b));
+/** Whether the wall `box` stands between the corner at p (`C`[0..2]) and the point p + l (`C`[6..8]). */
+function crosses(boxes: Float32Array, box: number): boolean {
+  let near = 0.02;
+  let far = 0.98;
+  for (let tried = 0; tried < 3; tried++) {
+    const axis = TRIED[tried]!;
+    const from = C[axis]!;
+    const along = C[6 + axis]!;
+    const toLow = boxes[box * BOX + axis]! - from;
+    const toHigh = boxes[box * BOX + 3 + axis]! - from;
+    // Both ends on one side of the wall: no division needed.
+    if ((toLow > 0 && toLow > along) || (toHigh < 0 && toHigh < along)) return false;
+    if (Math.abs(along) < 1e-6) {
+      if (toLow > 0 || toHigh < 0) return false;
+      continue;
     }
-    if (near <= far) return true;
+    const a = toLow / along;
+    const b = toHigh / along;
+    near = Math.max(near, Math.min(a, b));
+    far = Math.min(far, Math.max(a, b));
+    if (near > far) return false;
+  }
+  return true;
+}
+
+/** Whether a wall of `level` stands between the corner at p (`C`[0..2]) and fixture `fixture` at p + l (`C`[6..8]). */
+function blocked(light: RoomLight, level: number, fixture: number): boolean {
+  const last = light.lastWall[fixture]!;
+  if (last >= 0 && crosses(light.boxes, last)) return true;
+  const end = light.boxFrom[level + 1]!;
+  for (let box = light.boxFrom[level]!; box < end; box++) {
+    if (!crosses(light.boxes, box)) continue;
+    light.lastWall[fixture] = box;
+    return true;
   }
   return false;
 }
@@ -112,7 +122,7 @@ function bake(light: RoomLight, furniture: boolean, out: Float32Array, at: numbe
     C[6] = lx;
     C[7] = ly;
     C[8] = lz;
-    if (facing === 0 || blocked(light, level)) continue;
+    if (facing === 0 || blocked(light, level, f)) continue;
     const gain = (facing * (0.35 + 0.65 * Math.max(0, ly / d))) / (d2 + 0.36);
     r += light.fixtures[o + 3]! * gain;
     g += light.fixtures[o + 4]! * gain;
@@ -149,6 +159,7 @@ export function lightingOf(plan: InteriorPlan): RoomLight {
   const fixtures: number[] = [];
   const panes: number[] = [];
   const boxes: number[] = [];
+  const boxFrom = [0];
   const source = (x: number, y: number, z: number, colour: readonly [number, number, number], power: number, level: number): void => {
     fixtures.push(x, y, z, colour[0] * power, colour[1] * power, colour[2] * power, level);
   };
@@ -178,11 +189,14 @@ export function lightingOf(plan: InteriorPlan): RoomLight {
     }
     panes.push(cx, (p.y0 + p.y1) / 2, cz, nx, nz, length * (p.y1 - p.y0), p.level);
   }
-  for (const wall of plan.walls) {
-    if (wall.shell) continue;
-    for (const b of wallBoxes(wall, plan.floors[wall.level]!, ceilingOver(plan.floors, plan.topCeiling, wall.level))) {
-      boxes.push(plan.depth / 2 - b.deep1, b.y0, b.across0, plan.depth / 2 - b.deep0, b.y1, b.across1, wall.level);
+  for (let level = 0; level < plan.floors.length; level++) {
+    for (const wall of plan.walls) {
+      if (wall.shell || wall.level !== level) continue;
+      for (const b of wallBoxes(wall, plan.floors[level]!, ceilingOver(plan.floors, plan.topCeiling, level))) {
+        boxes.push(plan.depth / 2 - b.deep1, b.y0, b.across0, plan.depth / 2 - b.deep0, b.y1, b.across1);
+      }
     }
+    boxFrom.push(boxes.length / BOX);
   }
   const levels = plan.floors.flatMap((floor, level) => [floor, ceilingOver(plan.floors, plan.topCeiling, level)]);
   return {
@@ -192,7 +206,8 @@ export function lightingOf(plan: InteriorPlan): RoomLight {
     panes: Float32Array.from(panes),
     paneCount: panes.length / PANE,
     boxes: Float32Array.from(boxes),
-    boxCount: boxes.length / BOX,
+    boxFrom: Int32Array.from(boxFrom),
+    lastWall: new Int32Array(fixtures.length / FIXTURE).fill(-1),
     levels: Float32Array.from(levels),
     levelCount: plan.floors.length,
     halfDepth: plan.depth / 2 - SHELL_WALL,

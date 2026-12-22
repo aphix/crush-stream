@@ -89,29 +89,32 @@ export class KerbCars {
     this.vacate(slot);
   }
 
-  /** Stands a kerb car in empty `spot` as resident `resident`'s for a clip that starts now, held `hold` crowd seconds: a pooled car that stands nowhere, else a spare standing one (`farthestSpare`). False when the space is not empty, an eye sees it, or there is no such car. */
+  /**
+   * Stands a kerb car in empty `spot` as resident `resident`'s for a clip that starts now, held `hold` crowd seconds: a pooled car that stands nowhere, one of his body first, else a spare standing one (`farthestSpare`).
+   * With a guest in the room only one of his body will do. False when the space is not empty, an eye sees it, or there is no such car.
+   */
   bring(spot: number, resident: number, eyeX: number, eyeZ: number, hold: number): boolean {
     if (this.context.standing[spot] !== STANDING.none || !spotUnseen(this.context, spot)) return false;
+    const body = residentBody(resident);
+    const onlyHis = this.context.ports.hasGuest();
+    let slot = this.pooledSlot(body);
+    if (slot < 0 || (onlyHis && !this.wears(slot, body))) slot = this.farthestSpare(eyeX, eyeZ, onlyHis ? body : null);
+    if (slot < 0) return false;
     this.wantedResident = resident;
-    if (!this.show(spot)) {
-      const spare = this.farthestSpare(eyeX, eyeZ);
-      if (spare < 0) return false;
-      this.vacate(spare);
-      if (!this.show(spot)) return false;
-    }
-    this.heldUntil[this.slotOfSpot[spot]!] = this.seconds + hold;
+    this.standIn(slot, spot);
+    this.heldUntil[slot] = this.seconds + hold;
     return true;
   }
 
-  /** The standing car a clip may take: one that stands for good (no resident's), with nobody thrown from it and no human's; one no eye sees before one an eye sees, then the farthest from (eyeX, eyeZ). -1 when there is none. */
-  private farthestSpare(eyeX: number, eyeZ: number): number {
+  /** The standing car of body `body` (null: any) a clip may take: one that stands for good (no resident's), with nobody thrown from it and no human's; one no eye sees before one an eye sees, then the farthest from (eyeX, eyeZ). -1 when there is none. */
+  private farthestSpare(eyeX: number, eyeZ: number, body: CarStyleId | null): number {
     const { ports, sight } = this.context;
     let best = -1;
     let bestDistance = -1;
     let bestUnseen = false;
     for (let slot = 0; slot < this.size; slot++) {
       const car = ports.cars()[this.first + slot];
-      if (this.spotOfSlot[slot]! < 0 || this.residentOfSlot[slot]! >= 0 || car === undefined || car.driverOut !== null || heldByHuman(this.context, this.first + slot)) continue;
+      if (this.spotOfSlot[slot]! < 0 || this.residentOfSlot[slot]! >= 0 || car === undefined || car.driverOut !== null || heldByHuman(this.context, this.first + slot) || !this.wears(slot, body)) continue;
       const unseen = sight.unseenFor(this.context.sightBase + this.context.movers + slot, this.seconds) >= sight.hideGrace;
       const distance = hypot2(car.group.position.x - eyeX, car.group.position.z - eyeZ);
       if (best >= 0 && (bestUnseen ? !unseen || distance <= bestDistance : !unseen && distance <= bestDistance)) continue;
@@ -187,8 +190,8 @@ export class KerbCars {
     this.vacate(slot);
   }
 
-  /** Puts away the shown car that stands for good, past `limit` m from the players and unseen for the grace, that wears `body` (null: any) before the farthest one; false when there is none. */
-  private evictFarthest(limit: number, body: CarStyleId | null): boolean {
+  /** The slot of the shown car that stands for good, past `limit` m from the players and unseen for the grace: one that wears `body` (null: any) before the farthest one; -1 when there is none. */
+  private farthestUnseen(limit: number, body: CarStyleId | null): number {
     const { ports, sight } = this.context;
     let farthest = -1;
     let farthestDistance = limit;
@@ -205,9 +208,15 @@ export class KerbCars {
       farthestMatches = matches;
       farthest = slot;
     }
-    if (farthest < 0) return false;
-    ports.putAway(this.first + farthest);
-    this.vacate(farthest);
+    return farthest;
+  }
+
+  /** Puts away the car `farthestUnseen` finds; false when there is none. */
+  private evictFarthest(limit: number, body: CarStyleId | null): boolean {
+    const slot = this.farthestUnseen(limit, body);
+    if (slot < 0) return false;
+    this.context.ports.putAway(this.first + slot);
+    this.vacate(slot);
     return true;
   }
 
@@ -249,24 +258,42 @@ export class KerbCars {
     return resident >= 0 && resident < RESIDENT_CAPACITY ? this.context.residentSpot[resident]! : -1;
   }
 
-  /** Stands a pooled car in `spot`, nudged a little off true so a row of them does not look stamped; false when the pool is all out. */
+  /** Whether slot `slot`'s car wears `body` (null: any does). */
+  private wears(slot: number, body: CarStyleId | null): boolean {
+    return body === null || this.context.ports.cars()[this.first + slot]!.style.id === body;
+  }
+
+  /** The slot of a car that stands nowhere: the first that wears `body` (null: any), else the first of all; -1 when the pool is all out. */
+  private pooledSlot(body: CarStyleId | null): number {
+    let first = -1;
+    for (let slot = 0; slot < this.size; slot++) {
+      if (this.spotOfSlot[slot]! >= 0 || heldByHuman(this.context, this.first + slot)) continue;
+      if (this.wears(slot, body)) return slot;
+      if (first < 0) first = slot;
+    }
+    return first;
+  }
+
+  /**
+   * Stands a pooled car in `spot`; false when the pool is all out. A resident's car is one that wears his body: a spare one, else one standing for good that no eye sees; with neither, a spare one as it is, which gets
+   * no clip while a guest is in the room (`OpenWorldTraffic.clipFits`). None is rebuilt: that is a frame of 20 ms and more.
+   */
   private show(spot: number): boolean {
-    const { ports, spots, standing, sight } = this.context;
     const body = this.wantedResident < 0 ? null : residentBody(this.wantedResident);
-    let slot = -1;
-    for (let candidate = 0; candidate < this.size; candidate++) {
-      if (this.spotOfSlot[candidate]! >= 0 || heldByHuman(this.context, this.first + candidate)) continue;
-      if (slot < 0) slot = candidate;
-      if (body === null || ports.cars()[this.first + candidate]!.style.id === body) {
-        slot = candidate;
-        break;
-      }
-    }
+    let slot = this.pooledSlot(body);
     if (slot < 0) return false;
-    if (body !== null && ports.cars()[this.first + slot]!.style.id !== body && this.context.swaps.allows(this.seconds) && spotUnseen(this.context, spot)) {
-      this.context.swaps.note(this.seconds);
-      ports.setBody(this.first + slot, body);
+    if (!this.wears(slot, body)) {
+      const elsewhere = this.farthestUnseen(0, body);
+      if (elsewhere >= 0 && this.wears(elsewhere, body)) slot = elsewhere;
     }
+    this.standIn(slot, spot);
+    return true;
+  }
+
+  /** Stands slot `slot`'s car in `spot` as `wantedResident`'s, out of the space it stood in, nudged a little off true so a row of them does not look stamped. */
+  private standIn(slot: number, spot: number): void {
+    const { ports, spots, standing, sight } = this.context;
+    this.vacate(slot);
     const heading = spots.heading[spot]!;
     const side = (hash01(spot, TRAFFIC_SEED) - 0.5) * 2 * KERB_JITTER_SIDE;
     const turn = (hash01(spot, TRAFFIC_SEED + 1) - 0.5) * 2 * KERB_JITTER_YAW;
@@ -276,6 +303,5 @@ export class KerbCars {
     this.slotOfSpot[spot] = slot;
     this.residentOfSlot[slot] = this.wantedResident;
     standing[spot] = STANDING.kerb;
-    return true;
   }
 }

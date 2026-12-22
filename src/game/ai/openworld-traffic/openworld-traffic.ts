@@ -1,4 +1,3 @@
-import { hash01 } from "../../kernel/scalar.ts";
 import { CAR_STYLES, type CarStyleId } from "../../vehicle/car-variants.ts";
 import { carDoorSpot, type DoorSpot } from "../civilians/civilian-car-door.ts";
 import { MAX_CARS } from "../../scenes/fleet.ts";
@@ -11,13 +10,12 @@ import { buildRoadNetwork, type RoadNetwork } from "../../world/openworld/openwo
 import type { Place } from "../../world/openworld/walk-graph.ts";
 import { blankAiCar, type AiCar } from "../derby-ai.ts";
 import { AMBULANCE, AmbulanceService } from "./ambulance.ts";
-import { BodySwaps } from "./body-swaps.ts";
 import { KerbCars } from "./kerb-cars.ts";
 import { LEASE, MoverFleet, type DrivenCar } from "./mover-fleet.ts";
-import { carPoseAtSpot, type ResidentCarPose } from "./traffic-look.ts";
+import { carPoseAtSpot, residentBody, type ResidentCarPose } from "./traffic-look.ts";
 import { maskSeatSpaces } from "./spawn-mask.ts";
 import { RedLightWatch } from "./red-light-watch.ts";
-import { EVERYDAY_BODIES, FEED_SECONDS, TRAFFIC_SEED } from "./traffic-constants.ts";
+import { EVERYDAY_BODIES, FEED_SECONDS } from "./traffic-constants.ts";
 import { TrafficDriver } from "./traffic-driver.ts";
 import { lightPhase } from "./traffic-lights.ts";
 import { CARLESS, heldByHuman, RESIDENT_CAPACITY, spotBlocked, STANDING, type TrafficCar, type TrafficContext, type TrafficPorts } from "./traffic-ports.ts";
@@ -106,7 +104,6 @@ export class OpenWorldTraffic {
       residentSpot: new Int32Array(RESIDENT_CAPACITY).fill(-1),
       ports,
       sight,
-      swaps: new BodySwaps(),
       humans: new Uint8Array(MAX_CARS),
       movers,
       sightBase,
@@ -211,11 +208,14 @@ export class OpenWorldTraffic {
     return this.ambulance.scene;
   }
 
-  /** Where resident `resident`'s parked car stands and which way it faces (the space's middle), the ground there and his car's body, into `out`; false when his car is not at a space. */
+  /** Where resident `resident`'s parked car stands and which way it faces (the space's middle), the ground there and the body of the car that stands there for him, into `out`; false when his car is not at a space. */
   carPoseOf(resident: number, out: ResidentCarPose): boolean {
     const spot = resident >= 0 && resident < RESIDENT_CAPACITY ? this.context.residentSpot[resident]! : -1;
     if (spot < 0) return false;
-    carPoseAtSpot(this.parkingSpots, spot, resident, this.context.ports.groundAt, out);
+    const { ports } = this.context;
+    carPoseAtSpot(this.parkingSpots, spot, resident, ports.groundAt, out);
+    const car = this.carIdOf(resident);
+    if (car >= 0) out.bodyStyle = ports.cars()[car]!.style.id;
     return true;
   }
 
@@ -230,6 +230,7 @@ export class OpenWorldTraffic {
   /**
    * The kerb space resident `resident`'s car stands in for a get-in or get-out clip drawn now, -1 when the clip is not drawn. (x, z, yaw) is the space the brain puts her car in: it is hers when her car stands there, or when nothing
    * visibly moves to make it so and a kerb car can be brought to it unseen (`KerbCars.bring`). Her claim may be another space (her pick was a car's when she parked): the clip is then at her claim (`clipAtClaim`).
+   * With a guest in the room, a car that stands for her in another body than hers gets none (`clipFits`).
    */
   clipSpot(resident: number, x: number, z: number, yaw: number, eyeX: number, eyeZ: number): number {
     const { residentSpot, taken } = this.context;
@@ -238,7 +239,7 @@ export class OpenWorldTraffic {
     const own = residentSpot[resident]!;
     // The player took her car: no car of hers stands anywhere (and `CARLESS` is no space to move a claim from).
     if (own === CARLESS) return -1;
-    if (own === spot && this.carIdOf(resident) >= 0) return spot;
+    if (own === spot && this.carIdOf(resident) >= 0) return this.clipFits(resident) ? spot : -1;
     if (this.movers.hasTripFor(resident)) return -1;
     if (own === spot || (own === -1 ? taken[spot] !== 1 : this.claimMovable(own, spot))) {
       if (this.kerb.bring(spot, resident, eyeX, eyeZ, CLIP_HOLD_SECONDS)) {
@@ -254,9 +255,15 @@ export class OpenWorldTraffic {
 
   /** Her claimed space `own` when her pick `spot` is not hers to take: where her car stands, or, with a car standing at her pick (so it cannot be hers), where one is brought. */
   private clipAtClaim(resident: number, own: number, spot: number, eyeX: number, eyeZ: number): number {
-    if (this.carIdOf(resident) >= 0) return own;
+    if (this.carIdOf(resident) >= 0) return this.clipFits(resident) ? own : -1;
     if (this.context.standing[spot] === STANDING.none) return -1;
     return this.kerb.bring(own, resident, eyeX, eyeZ, CLIP_HOLD_SECONDS) ? own : -1;
+  }
+
+  /** Whether a clip may be drawn beside the car that stands for `resident` (`carIdOf`), which may wear another body than hers: always for a player alone; with a guest in the room only in hers, by which he finds it (`clientCarSpot`). */
+  private clipFits(resident: number): boolean {
+    const { ports } = this.context;
+    return !ports.hasGuest() || ports.cars()[this.carIdOf(resident)]!.style.id === residentBody(resident);
   }
 
   /** The resident whose claim holds `spot`, -1 when none does. */
@@ -332,9 +339,11 @@ export class OpenWorldTraffic {
   spawnDrivenCar(resident: number, fromSpot: number, toSpot: number, options?: { urgent?: boolean; ambulance?: boolean; dueSeconds?: number }): DrivenCar | null {
     const count = this.parkingSpots.count;
     if (fromSpot < 0 || fromSpot >= count || toSpot < 0 || toSpot >= count || fromSpot === toSpot) return null;
-    if (this.context.standing[fromSpot] === STANDING.kerb) this.kerb.clearSpot(fromSpot);
+    const kerbCar = this.kerb.carAt(fromSpot);
+    const stood = kerbCar < 0 ? null : this.context.ports.cars()[kerbCar]!.style.id;
+    if (kerbCar >= 0) this.kerb.clearSpot(fromSpot);
     const kind = options?.ambulance === true ? LEASE.ambulance : options?.urgent === true ? LEASE.patrol : LEASE.ambient;
-    return this.movers.spawn(resident, fromSpot, toSpot, kind, options?.dueSeconds ?? Infinity);
+    return this.movers.spawn(resident, fromSpot, toSpot, kind, options?.dueSeconds ?? Infinity, stood);
   }
 
   despawn(handle: DrivenCar): void {
@@ -437,7 +446,7 @@ export class OpenWorldTraffic {
     this.watchSignals(seconds);
   }
 
-  /** Every pool car but the patrol cruisers (the last `patrol` of the movers) wears its slot's everyday body, a seeded pick of `EVERYDAY_BODIES` by slot number whatever it wore before (an earlier run's swaps included), so a seed always starts the same fleet; a car already wearing it is not rebuilt. `ports` is passed in: the constructor calls this before `context` exists. */
+  /** Every pool car but the patrol cruisers (the last `patrol` of the movers) wears its slot's everyday body (`everydayBody`) whatever it wore before (another scene's), so every run starts the same fleet; a car already wearing it is not rebuilt, and none is once traffic runs. `ports` is passed in: the constructor calls this before `context` exists. */
   private wearEverydayBodies(ports: TrafficPorts): void {
     for (let id = this.first; id < this.first + this.total; id++) {
       const body = this.everydayBody(id);
@@ -445,10 +454,13 @@ export class OpenWorldTraffic {
     }
   }
 
-  /** Pool car `id`'s seeded everyday body; null for a patrol cruiser or a car outside the pool. */
+  /**
+   * Pool car `id`'s everyday body, `EVERYDAY_BODIES` dealt in turn, so four cars in a row have every resident's; null for a patrol cruiser or a car outside the pool. By the id alone: a guest who takes the city over starts
+   * the traffic again past more seats, and the cars he already has keep their bodies.
+   */
   private everydayBody(id: number): CarStyleId | null {
     if (id < this.first || id >= this.first + this.total || (id >= this.patrolFrom && id < this.patrolEnd)) return null;
-    return EVERYDAY_BODIES[Math.floor(hash01(id, TRAFFIC_SEED) * EVERYDAY_BODIES.length)]!;
+    return EVERYDAY_BODIES[id % EVERYDAY_BODIES.length]!;
   }
 
   /** `everydayBody` as the `ensureCars` pick, made once: `step` makes no closure. */

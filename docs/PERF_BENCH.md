@@ -160,6 +160,16 @@ Host-side picks and scans, node probes on the real open-world map (allocation by
 | a shot at a dummy (`pickDoll`, `DummyMesh.nearestHit`) | 3.6 ms, 1381 KB | 1.4 ms, 587 KB (first shot) |
 | a shot through one standing man, skinning only the bone groups the ray passes near (`PickGroups`) | 0.49 ms, 20 KB a shot (warm) | 0.15 ms, 16 KB a shot (warm); the group table is made once a body geometry, with the open world's crowd (`DummyMesh.warmPicks`), not by the first shot |
 
+The longest frames of a minute on foot in the open world at noon (node, the real engine, nothing drawn, 1/60 s frames alone on the box; two runs, middle frame 3 ms):
+
+| frame | before | after |
+|---|---|---|
+| a room furnished as he walks past its front, three a minute (its light is baked a share a frame, `RoomBaker`) | 35 to 56 ms | at most 14.1 ms; the light itself at most 2.1 ms a frame, what is left the room's pieces, first made for its plan |
+| the first car of a style painted a resident's colour (the spray's depth map is made for a spray only) | 50 to 63 ms | 10 to 14 ms |
+| a pool car given another body (none is now, once traffic runs) | 21 to 28 ms | none |
+
+Nothing else in the walk was over 16 ms. Standing at a kerb, one pair of frames in one of the two runs was (15.6 and 19.3 ms), cause not found.
+
 ### The loop in one page: what a step starts from, the wake lock, the per-second page state
 
 `driveLoop` (`bench-loop.ts`) runs every step of the cycle (each map, both arms) in the page the Benchmark entry opened: a page load drops fullscreen and releases a wake lock, and on a phone the screen timing out in the middle of a cycle (it did, at the National Mall) throttles the page. `WakeHold` (`bench-wake.ts`) asks for `navigator.wakeLock.request("screen")` before the first step, asks again whenever the page is shown (the browser drops the lock with a hidden page) and releases it when the loop ends; a browser without the API or one that refuses it holds nothing, logs the refusal, and the card says so. A reload onto a newer build (`auto=1`) is the loop's one navigation.
