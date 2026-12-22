@@ -153,7 +153,7 @@ function room() {
 const AHEAD = new THREE.Vector3(0, HANDS_UP, -1 + HANDS_AHEAD);
 
 describe("given a host and two guests by a litter bin", () => {
-  it("when both guests reach for it, then the first to be heard has it on every machine, the second is refused, and it is where the first one's hands are", () => {
+  it("when both guests reach for it, then the first to be heard has it on every machine, the second is refused, then and once it is in the first one's hands, and it is where those are", () => {
     const r = room();
     r.guest.loads.ask(BIN);
     expect(r.guest.loads.given(), "in his hands before the host has said so").toBe(-1);
@@ -161,6 +161,11 @@ describe("given a host and two guests by a litter bin", () => {
     r.talk();
     r.run(0.5);
     expect(fieldOff({ first: r.guest.loads.given(), second: r.other.loads.given() }, { first: BIN, second: -1 }), "in whose hands").toBeUndefined();
+    // Before a frame is drawn the bin has no place he could reach; now it has, and only its holder refuses him.
+    r.other.loads.ask(BIN);
+    r.talk();
+    r.run(0.5);
+    expect(fieldOff({ first: r.guest.loads.given(), second: r.other.loads.given() }, { first: BIN, second: -1 }), "in whose hands once the second has reached again").toBeUndefined();
     expect([r.guest.loads.taken(BIN), r.other.loads.taken(BIN), r.host.loads.taken(BIN)], "another player's: to the first, the second, the host").toEqual([false, true, true]);
     for (const side of [r.host, r.other]) {
       expect(side.bodies.get(BIN)!.at.distanceTo(AHEAD), "from the first one's hands (m)").toBeLessThan(1e-6);
