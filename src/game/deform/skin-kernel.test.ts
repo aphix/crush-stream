@@ -1,22 +1,25 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { describe, expect, it, vi } from "vitest";
 import { detSin } from "../kernel/physics-core.js";
 import { assertSameNumbers } from "../vehicle/test-support.ts";
+import { must } from "../kernel/must.test-util.ts";
 
 /** The wrinkle's argument (rad) stays under this, and is sampled this often. */
 const ARGUMENT_MAX = 46;
 const SAMPLES = 200_000;
 
-afterEach(() => vi.restoreAllMocks());
-
 describe("given the compiled skin as it is loaded", () => {
   it("when the sine it is handed is read over the wrinkle's arguments, then it is the JS skin's to the bit, the same in every browser", async () => {
-    // The setup file has loaded the kernel of this process: a fresh copy of the module loads its own.
-    vi.resetModules();
+    // The setup file has loaded this process's kernel, and a loaded module loads no second one: Node's loader makes another copy of the module for another query, a specifier no static import can name.
+    const own = new URL("./skin-kernel.ts?own-copy", import.meta.url).href;
+    const { loadSkinKernel, skinKernel } = (await import(own)) as typeof import("./skin-kernel.ts");
+    expect(skinKernel(), "the copy starts with no kernel").toBeNull();
     const instantiate = vi.spyOn(WebAssembly, "instantiate");
-    const { loadSkinKernelForTest } = await import("./skin-kernel.test-util.ts");
-    await loadSkinKernelForTest();
-    const sin = instantiate.mock.calls[0]![1]!.m!.sin as (x: number) => number;
+    await loadSkinKernel(readFileSync(new URL("./skin-kernel.wasm", import.meta.url)));
+    expect(skinKernel(), "the copy loaded its kernel").not.toBeNull();
+    const sin: unknown = instantiate.mock.calls[0]?.[1]?.m?.sin;
+    must(typeof sin === "function", "the kernel was handed no sine");
     const at = Array.from({ length: SAMPLES }, (_, i) => ARGUMENT_MAX * ((2 * i) / SAMPLES - 1));
-    assertSameNumbers(at.map((x) => sin(x)), at.map((x) => detSin(x)), "the wrinkle's sine");
+    assertSameNumbers(at.map((x) => Number(Reflect.apply(sin as (x: number) => number, null, [x]))), at.map((x) => detSin(x)), "the wrinkle's sine");
   });
 });
