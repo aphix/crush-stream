@@ -524,9 +524,9 @@ export class OpenWorldDirector {
     return this.traffic !== null && this.traffic.isEmptyCar(id);
   }
 
-  /** A parked car nobody uses, for a player at (x, z) whose own cars others drive; -1 for none. Host and solo only. */
-  spareCar(x: number, z: number): number {
-    return this.traffic?.spareCar(x, z) ?? -1;
+  /** A car nobody uses, for a player at (x, z) whose own cars others drive (`OpenWorldTraffic.spareCar`; `kept`: one some player last drove); -1 for none. Host and solo only. */
+  spareCar(x: number, z: number, kept: (id: number) => boolean): number {
+    return this.traffic?.spareCar(x, z, kept) ?? -1;
   }
 
   /** The player got into car `id` on foot: it leaves the traffic's pool for good. */

@@ -46,8 +46,8 @@ type SeatPorts = {
   guest(): boolean;
   /** Car `car` has nobody in it that a player may take (`OpenWorldDirector.canEnter`): host and solo only. */
   canTake(car: number): boolean;
-  /** A car nobody uses for a player on foot at (x, z), -1 for none (`OpenWorldDirector.spareCar`): host and solo only. */
-  spare(x: number, z: number): number;
+  /** A car nobody uses for a player on foot at (x, z), none that is `kept`; -1 for none (`OpenWorldDirector.spareCar`): host and solo only. */
+  spare(x: number, z: number, kept: (car: number) => boolean): number;
   /** A player took car `car` for good: the traffic never drives it again. */
   taken(car: number): void;
   /** The throttle this machine's player holds (0 to 1). */
@@ -225,7 +225,8 @@ export class OpenWorldSeats {
   /** Others drive every car of actor `actor`, who is on foot: he sits at the wheel of one nobody uses, his from now on; the car, -1 when there is none or he has a seat. */
   private takeSpare(actor: number): number {
     if (this.table.carOf(actor) >= 0 || !this.ports.place(actor, _place)) return NO_CAR;
-    const car = this.ports.spare(_place.x, _place.z);
+    // The car a player in the room last drove is his to come back to.
+    const car = this.ports.spare(_place.x, _place.z, (id) => this.lastDriven.includes(id));
     const body = this.ports.cars()[car];
     if (body === undefined || !this.table.sit(actor, car, SEAT_DRIVER)) return NO_CAR;
     this.drives(actor, car, body);

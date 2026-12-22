@@ -1,3 +1,4 @@
+import { hypot2 } from "../../kernel/physics-core.js";
 import { hash01 } from "../../kernel/scalar.ts";
 import { CAR_STYLES, type CarStyleId } from "../../vehicle/car-variants.ts";
 import { carDoorSpot, type DoorSpot } from "../civilians/civilian-car-door.ts";
@@ -419,9 +420,26 @@ export class OpenWorldTraffic {
     return owner;
   }
 
-  /** A parked car nobody uses, for a player at (x, z) who has none (`KerbCars.spareCar`); -1 for none. `takeCar` makes it his. */
-  spareCar(x: number, z: number): number {
-    return this.kerb.spareCar(x, z);
+  /** A parked car nobody uses, for a player at (x, z) who has none (`KerbCars.spareCar`), else one a player took and left; -1 for none. `takeCar` makes it his. `kept`: a car some player last drove, which stays his. */
+  spareCar(x: number, z: number, kept: (id: number) => boolean): number {
+    const parked = this.kerb.spareCar(x, z);
+    return parked >= 0 ? parked : this.leftCar(x, z, kept);
+  }
+
+  /** The pool car farthest from (x, z) that a player took, nobody sits in and is not `kept`; -1 for none. */
+  private leftCar(x: number, z: number, kept: (id: number) => boolean): number {
+    const { ports, humans } = this.context;
+    let farthest = -1;
+    let farthestDistance = -1;
+    for (let id = this.first; id < this.first + this.total; id++) {
+      const car = ports.cars()[id];
+      if (car === undefined || humans[id] !== 1 || ports.seated(id) || kept(id)) continue;
+      const distance = hypot2(car.group.position.x - x, car.group.position.z - z);
+      if (distance <= farthestDistance) continue;
+      farthest = id;
+      farthestDistance = distance;
+    }
+    return farthest;
   }
 
   /** A sim step at crowd time `seconds`: the cars' bookkeeping, the society's cars, and every car's crossing of a bar. */

@@ -252,13 +252,13 @@ describe("given the real engine as a guest who rode in another player's car and 
     }
   });
 
-  it("when another player has the wheel of his own car and the car he rode in has none at its wheel, then R leaves him on foot and asks nothing", () => {
+  it("when another player has the wheel of his own car and the car he rode in has none at its wheel, then R asks the host for a car once and he keeps his feet until it answers", () => {
     gotOutOfTheRide();
     hear(packSeats(tableWith([[OTHER, GUEST_CAR, 0]]), SEATS_NOTICE.none));
     const asked = vi.spyOn(rig.engine["net"], "requestRespawn");
     try {
       tapReset();
-      expect(asked, "resets asked of the host").toHaveBeenCalledTimes(0);
+      expect(asked, "resets asked of the host").toHaveBeenCalledTimes(1);
     } finally {
       asked.mockRestore();
     }

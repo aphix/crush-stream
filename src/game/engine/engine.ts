@@ -567,7 +567,7 @@ export class CrashEngine extends EngineGarage {
       self: () => this.ownCar(),
       guest: () => this.net.client,
       canTake: (car) => this.canTakeCar(car),
-      spare: (x, z) => this.openWorld.spareCar(x, z),
+      spare: (x, z, kept) => this.openWorld.spareCar(x, z, kept),
       taken: (car) => this.openWorld.adopt(car),
       gas: () => this.seat.intent.gas,
       now: () => performance.now() / 1000,

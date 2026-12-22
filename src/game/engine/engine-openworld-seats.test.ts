@@ -66,7 +66,7 @@ function fixture(): Fixture {
     self: () => state.self,
     guest: () => false,
     canTake: (car) => state.parked.has(car),
-    spare: () => state.spare,
+    spare: (_x, _z, kept) => (kept(state.spare) ? -1 : state.spare),
     taken: (car) => void taken.push(car),
     gas: () => state.gas,
     now: () => state.now,
@@ -455,10 +455,27 @@ describe("given a guest on foot whose last-driven car and own car others drive",
     expect(f.seats.respawned(1, true), "none spare").toBe(-1);
     expect(f.table.carOf(1), "he sits nowhere").toBe(-1);
     f.state.spare = PARKED_PICKUP;
+    // In the seat, not climbing in: he has no place on foot.
+    f.places.delete(1);
     f.table.sit(1, 0, 1);
     expect(f.seats.respawned(1, true), "riding beside the host").toBe(-1);
     expect(f.table.holderOf(0, 1), "his seat").toBe(1);
     expect(f.taken, "cars the traffic let go").toHaveLength(0);
+  });
+
+  it("when the only car left is the one another player last drove, then he is not given it; once that player drives another, he is", () => {
+    const f = carless();
+    f.state.spare = PARKED_PICKUP;
+    walkUp(f, 0, PARKED_PICKUP, DRIVER_SIDE);
+    f.seats.getIn(0, PARKED_PICKUP);
+    f.seats.getOut(0);
+    expect(f.seats.lastDrivenBy(0), "control: the car the host last drove").toBe(PARKED_PICKUP);
+    expect(f.seats.respawned(1, true), "the host may come back to it").toBe(-1);
+    expect(f.table.carOf(1), "he sits nowhere").toBe(-1);
+    walkUp(f, 0, 0, DRIVER_SIDE);
+    f.seats.getIn(0, 0);
+    expect(f.seats.respawned(1, true), "the host drives another").toBe(PARKED_PICKUP);
+    expect(f.table.driverOf(PARKED_PICKUP), "who drives it").toBe(1);
   });
 });
 
