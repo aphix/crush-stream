@@ -88,7 +88,24 @@ const walkOpenWorld = async (page) => {
   await evaluate(page, () => window.__crush.onFoot.interact.coffee.take());
   await settle(page, 500);
 };
-/** The same, and somebody has just said a long line to him. */
+/** Out of the car with the hook in hand (as key 0 takes it) and one cable of his out, over his head from nothing to nothing. */
+const hookOpenWorld = async (page) => {
+  await page.locator("[data-touch-control=onfoot]").tap();
+  await settle(page, 2500);
+  await evaluate(page, () => {
+    const crush = window.__crush;
+    crush.onFoot.arms.key("Digit0");
+    const { tethers } = crush.world;
+    const { x, z } = crush.camera.position;
+    const slot = tethers.open(crush.tether.host.actor());
+    // -1: a fixed point of the world (`WORLD`).
+    tethers.setEnd(slot, 0, -1, x, 30, z);
+    tethers.setEnd(slot, 1, -1, x + 5, 30, z);
+    tethers.fit(slot, []);
+  });
+  await settle(page, 700);
+};
+/** Out with a cup in his hand (`walkOpenWorld`), and somebody has just said a long line to him. */
 const hearSomebody = async (page) => {
   await walkOpenWorld(page);
   await evaluate(page, () => Object.assign(window.__crush.onFoot.interact.talk, { said: { name: "Bartholomew", line: "Did you see that? I'm getting out of here." }, saidLeft: 60 }));
@@ -132,6 +149,9 @@ const SCREENS = {
   "search-setup": { hash: "scene=race", sheet: true, setup: search, expect: ["leave-search"], absent: ["play-online"] },
   // On foot in the open world: Run in the bottom row, Fire, Weapon and In over it, Act beside Fire.
   "openworld-onfoot": { hash: "scene=openworld&seed=beef", driving: true, setup: walkOpenWorld, expect: ["steer", "run", "act", "fire", "weapon", "onfoot"], absent: ["boost", "handbrake"], onFoot: true },
+  // The hook's Reel and Cut, up while a cable is out: beside the column's Weapon button, off the pedal strip too.
+  "openworld-hook": { hash: "scene=openworld&seed=beef", setup: hookOpenWorld, expect: ["steer", "run", "fire", "weapon", "onfoot", "tether-reel", "tether-cut"], onFoot: true },
+  "openworld-hook-pedals": { hash: "scene=openworld&seed=beef", scheme: "pedals", setup: hookOpenWorld, expect: ["steer", "pedal-strip", "fire", "weapon", "onfoot", "tether-reel", "tether-cut"], onFoot: true },
   // Somebody's words stand 3.5 s: over no control, in the Disc's layout and beside the pedal strip. They are read, so the road under them is not counted.
   "openworld-said": { hash: "scene=openworld&seed=beef", setup: hearSomebody, onFoot: true, said: true },
   "openworld-said-pedals": { hash: "scene=openworld&seed=beef", scheme: "pedals", setup: hearSomebody, onFoot: true, said: true },

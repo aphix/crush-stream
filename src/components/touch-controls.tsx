@@ -267,6 +267,7 @@ function DriveControls({ state, engine }: HudProps) {
           dial={dial}
           gasOn={gasOn}
           foot={state.foot}
+          tether={<TetherTouch state={state} engine={engine} mirror={mirror} />}
           onThumb={(gas, brake) => {
             fingers.current = { gas, brake };
             setBraking(brake > 0);
@@ -276,7 +277,6 @@ function DriveControls({ state, engine }: HudProps) {
         />
       ) : null}
       <TopStrip state={state} engine={engine} />
-      <TetherTouch state={state} engine={engine} />
     </>
   );
 }

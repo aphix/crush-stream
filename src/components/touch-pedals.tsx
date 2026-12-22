@@ -118,7 +118,7 @@ function BoostHold({ engine, bail }: Pick<HudProps, "engine"> & { bail: boolean 
  * Out of the car, or back in once out: a tap, drawn only where the keyboard's Enter would act (`OnFootDirector.hud`). A refused tap's reason (the desktop prompt's
  * words) stands beside it, toward the screen's middle and over its upper half, clear of the disc, Easy's Auto gas light and the strip.
  */
-function OnFootTap({ engine, foot, mirror, className }: Pick<HudProps, "engine"> & { foot: FootHud | null; mirror: boolean; className: string }) {
+function OnFootTap({ engine, foot, mirror, className, tether = null }: Pick<HudProps, "engine"> & { foot: FootHud | null; mirror: boolean; className: string; tether?: ReactNode }) {
   if (foot === null) return null;
   const label = foot.out ? "Get back in the car (tap)" : "Get out and walk (tap)";
   return (
@@ -131,7 +131,7 @@ function OnFootTap({ engine, foot, mirror, className }: Pick<HudProps, "engine">
           {/* Out of the column's flow: it comes and goes, and no other button may move under a thumb. */}
           {foot.act?.onPad === true ? (
             <div className={cn("absolute top-0", mirror ? "left-full ml-2" : "right-full mr-2")}>
-              <PadButton engine={engine} button={PAD_BUTTON.right} name="act" label={foot.act.text} caption={foot.act.verb} showCaption className={SIZE.button}>
+              <PadButton engine={engine} button={PAD_BUTTON.right} name="act" label={foot.act.text} caption={foot.act.verb} showCaption className={className}>
                 <Hand />
               </PadButton>
             </div>
@@ -139,9 +139,12 @@ function OnFootTap({ engine, foot, mirror, className }: Pick<HudProps, "engine">
         </div>
       ) : null}
       {foot.arms !== null ? (
-        <PadButton engine={engine} button={PAD_BUTTON.rb} name="weapon" label="Next weapon" caption="Weapon" showCaption className={className}>
-          <Repeat />
-        </PadButton>
+        <div className="relative">
+          <PadButton engine={engine} button={PAD_BUTTON.rb} name="weapon" label="Next weapon" caption="Weapon" showCaption className={className}>
+            <Repeat />
+          </PadButton>
+          {tether}
+        </div>
       ) : null}
       <div className="relative">
         <Button
@@ -200,6 +203,9 @@ function BrakeAndBoost({ engine, bail, gasOn, foot, mirror, onBrake, onArm }: Pi
 /** Under 380 px the Disc's buttons drop to 48 px: the 128 px disc, both buttons and the dial's slot then fit 360 px side by side. */
 const DISC_BUTTON = cn(SIZE.button, "max-[380px]:size-12");
 
+/** On foot four of the Disc's buttons stand in one column: at the upright 56 px they end under the top strip on a phone on its side, at 64 px Fire stands on it. */
+const DISC_FOOT_BUTTON = "size-14 max-[380px]:size-12";
+
 /** The Disc's Out stands over Boost: past the dial's slot and its gap, as a 360 px row has no room for a third button. */
 const DIAL_ROOM_RIGHT = "mr-25";
 const DIAL_ROOM_LEFT = "ml-25";
@@ -223,7 +229,7 @@ function DiscButtons({ engine, bail }: Pick<HudProps, "engine"> & { bail: boolea
  * automatic gas (Easy), or the Disc's Handbrake and Boost beside the dial's slot. The bottom row's height is the dial's box (80 px wide) in every scene, dial or
  * not, so the control above stands at one height. `mirror` puts the cluster at the left edge. Fingers go to `onThumb` (gas and brake, 0..1; the caller writes the pad from them).
  */
-export function TouchPedals({ engine, layout, canDrive, driving, mirror, bail, dial, gasOn, foot, onThumb, onArm }: Pick<HudProps, "engine"> & {
+export function TouchPedals({ engine, layout, canDrive, driving, mirror, bail, dial, gasOn, foot, tether, onThumb, onArm }: Pick<HudProps, "engine"> & {
   layout: SchemeLayout;
   /** The seat is the player's to drive (or follows a car one touch would take the wheel of): the pedals are drawn. */
   canDrive: boolean;
@@ -238,24 +244,29 @@ export function TouchPedals({ engine, layout, canDrive, driving, mirror, bail, d
   gasOn: boolean;
   /** Where getting out (or back in) is offered: the Out / In tap is drawn. */
   foot: FootHud | null;
+  /** The hook's Reel and Cut (`TetherTouch`), which stand beside the on-foot column. */
+  tether: ReactNode;
   onThumb: (gas: number, brake: number) => void;
   onArm: () => void;
 }) {
   const disc = layout.right === "buttons";
+  // No dial to keep room for: the bottom row is then as tall as Run.
+  const footAlone = foot?.out === true && !dial;
+  const discButton = footAlone ? DISC_FOOT_BUTTON : DISC_BUTTON;
   return (
     <div role="group" aria-label="Pedals" className={cn("pointer-events-none absolute flex flex-col gap-2", disc ? "hud-bottom" : "thumb-bottom", mirror ? "items-start" : "items-end", thumbSideClass(mirror ? "left" : "right", disc))}>
       {canDrive && layout.right === "strip" ? (
         <div className={cn("flex items-start gap-2", mirror && "flex-row-reverse")}>
-          <OnFootTap engine={engine} foot={foot} mirror={mirror} className={SIZE.button} />
+          <OnFootTap engine={engine} foot={foot} mirror={mirror} className={SIZE.button} tether={tether} />
           <PedalStrip engine={engine} onThumb={onThumb} onArm={onArm} />
         </div>
       ) : null}
       {canDrive && layout.right === "brake" ? <BrakeAndBoost engine={engine} bail={bail} gasOn={gasOn} foot={foot} mirror={mirror} onBrake={(down) => onThumb(0, down ? 1 : 0)} onArm={onArm} /> : null}
-      {disc ? <OnFootTap engine={engine} foot={foot} mirror={mirror} className={cn(DISC_BUTTON, dial && (mirror ? DIAL_ROOM_LEFT : DIAL_ROOM_RIGHT))} /> : null}
-      <div className={cn("flex items-end gap-2", mirror && "flex-row-reverse", SIZE.slot, !disc && "phone-landscape:hidden")}>
+      {disc ? <OnFootTap engine={engine} foot={foot} mirror={mirror} className={cn(discButton, dial && (mirror ? DIAL_ROOM_LEFT : DIAL_ROOM_RIGHT))} tether={tether} /> : null}
+      <div className={cn("flex items-end gap-2", mirror && "flex-row-reverse", SIZE.slot, footAlone && "phone-landscape:min-h-0", !disc && "phone-landscape:hidden")}>
         {driving && disc ? <DiscButtons engine={engine} bail={bail} /> : null}
         {!driving && disc && foot?.out === true ? (
-          <PadButton engine={engine} button={PAD_BUTTON.south} name="run" label="Run (hold)" caption="Run" showCaption className={DISC_BUTTON}>
+          <PadButton engine={engine} button={PAD_BUTTON.south} name="run" label="Run (hold)" caption="Run" showCaption className={discButton}>
             <Footprints />
           </PadButton>
         ) : null}

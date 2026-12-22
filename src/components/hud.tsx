@@ -364,7 +364,8 @@ function PhoneHud({ hud, reset, raceCommand, tapReset, focus }: HudShell) {
             <OnlineEntry engine={engine} state={state} />
           </div>
         ) : null}
-        <GameClock minute={state.gameMinute} className="self-center" />
+        {/* Upright, the row's end is under the top strip's first button: the clock takes a line of its own, close enough to stay off the column below. */}
+        <GameClock minute={state.gameMinute} className="self-center portrait:-mt-1 portrait:w-full" />
       </div>
 
       {/* The scene's panels, one column under the cluster, stopping above the steering slider; the garage's panel docks itself to the bottom of it. */}
