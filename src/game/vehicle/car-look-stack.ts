@@ -1,5 +1,6 @@
-import { abs, attribute, cross, dFdx, dFdy, diffuseColor, dot, faceDirection, Fn, float, materialEmissive, materialMetalness, materialNormal, materialOpacity, materialRoughness, normalLocal, normalize, positionLocal, positionView, sign, subBuild, uniform, varying, vec2, vec3, vec4 } from "three/tsl";
-import { MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, type Node, type NodeMaterial } from "three/webgpu";
+import { abs, attribute, cross, dFdx, dFdy, diffuseColor, dot, faceDirection, Fn, float, materialEmissive, materialMetalness, materialNormal, materialOpacity, materialRoughness, normalLocal, normalize, positionLocal, positionPrevious, positionView, sign, subBuild, uniform, varying, vec2, vec3, vec4 } from "three/tsl";
+import { MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, type Node, type NodeBuilder, type NodeMaterial } from "three/webgpu";
+import { wantsLastFrame } from "./node-parts.ts";
 
 /**
  * How a car material's stack of patches composes on one node material. The GLSL hooks each splice text after the same three include
@@ -108,8 +109,12 @@ export class CarLook {
     if (node instanceof MeshPhysicalNodeMaterial && this.coatNormals.length > 0) node.clearcoatNormalNode = fold(this.coatNormals, normalBeforeLayers());
   }
 
-  runPosition(): void {
-    if (this.positions.length > 0) positionLocal.assign(fold(this.positions, positionLocal));
+  /** Moves the vertex as the layers say, and last frame's position to the same place: three moves that one by the mesh's own matrices only, so a layer's shift would read as this frame's motion. */
+  runPosition(builder: NodeBuilder): void {
+    if (this.positions.length > 0) {
+      positionLocal.assign(fold(this.positions, positionLocal));
+      if (wantsLastFrame(builder)) positionPrevious.assign(positionLocal);
+    }
     if (this.normalLocals.length > 0) normalLocal.assign(fold(this.normalLocals, normalLocal));
   }
 
@@ -157,7 +162,7 @@ export function carLookOf(node: NodeMaterial): CarLook {
   };
   const stockPosition = node.setupPosition.bind(node);
   node.setupPosition = (builder) => {
-    look.runPosition();
+    look.runPosition(builder);
     return stockPosition(builder);
   };
   const stockDiffuse = node.setupDiffuseColor.bind(node);

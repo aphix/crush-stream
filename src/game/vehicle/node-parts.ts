@@ -1,8 +1,16 @@
 import * as THREE from "three";
 import { length, materialReference, referenceAttribute, vec3, vec4 } from "three/tsl";
-import type { MaterialReferenceNode, Node } from "three/webgpu";
+import type { MaterialReferenceNode, Node, NodeBuilder } from "three/webgpu";
 import { once } from "../kernel/scalar.ts";
 import { hasNodePatches } from "./material-seam.ts";
+
+/** The node builder's question of whether the pass being built wants last frame's data (three's typings leave it out). */
+export const NEEDS_PREVIOUS = "needsPreviousData";
+
+/** Whether `builder` builds for a pass that writes velocity (the upscaler's scene pass), so last frame's position is read. */
+export function wantsLastFrame(builder: NodeBuilder): boolean {
+  return Reflect.apply(Reflect.get(builder, NEEDS_PREVIOUS), builder, []) === true;
+}
 
 const COLUMN_AXES = [new THREE.Vector4(1, 0, 0, 0), new THREE.Vector4(0, 1, 0, 0), new THREE.Vector4(0, 0, 1, 0)] as const;
 

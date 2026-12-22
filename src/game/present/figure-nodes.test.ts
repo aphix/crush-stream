@@ -25,7 +25,7 @@ import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMP
 import { DummyMesh } from "./ragdoll-mesh.ts";
 import { loadedRagdolls } from "./ragdoll-throws.test-util.ts";
 import { nodeFormOf } from "./shader-port.ts";
-import { branchedImplicitReads, buildShader, litScene, shaderRenderer, textureReads, uniformBuffers, upscalerRenderer, vertexAttributes } from "./wgsl-build.test-util.ts";
+import { branchedImplicitReads, buildShader, litScene, shaderRenderer, textureReads, uniformBuffers, upscalerRenderer, vertexAttributes, writesTo } from "./wgsl-build.test-util.ts";
 
 stubBrowser();
 
@@ -274,10 +274,10 @@ describe("given a cat and a dog whose heads and tails are turned", () => {
   it("when the upscaler's scene pass draws a cat, then last frame's position is its posed one: a turned head is not motion", () => {
     const { mesh } = turnedAnimal(SPECIES.cat);
     const { vertex } = buildShader(upscalerRenderer(), mesh, patched(mesh.material));
-    const written = (name: string): string[] => Array.from(vertex.matchAll(new RegExp(`varyings\\.${name} = (.+);`, "g")), ([, value]) => value!);
-    const [now, before] = [written("positionLocal"), written("positionPrevious")];
+    const [now, before] = [writesTo(vertex, "positionLocal"), writesTo(vertex, "positionPrevious")];
     expect([now.length, before.length], "each is written at rest, posed, then stood by its instance's matrix").toEqual([3, 3]);
-    expect(before[1], "last frame's pose is this frame's, written before the matrix").toBe(now[1]);
+    expect(before[1], "last frame's pose is this frame's").toBe("varyings.positionLocal");
+    expect(vertex.indexOf(`positionPrevious = ${before[1]!};`), "taken before the matrix moves this frame's").toBeLessThan(vertex.indexOf(`positionLocal = ${now[2]!};`));
     expect(now[1], "control: the pose, not the vertex at rest").not.toBe(now[0]);
     for (const stood of [now[2], before[2]]) expect(stood, "the instance's matrix, last").toContain("[ instanceIndex ]");
   });

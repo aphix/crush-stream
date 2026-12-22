@@ -162,6 +162,11 @@ export function vertexAttributes(shader: BuiltShader): number {
   return inputs.match(/@location\(/g)?.length ?? 0;
 }
 
+/** What a vertex stage writes to the varying `name`, in order. */
+export function writesTo(vertex: string, name: string): string[] {
+  return Array.from(vertex.matchAll(new RegExp(`varyings\\.${name} = (.+);`, "g")), ([, value]) => value!);
+}
+
 /** The uniform buffers one stage binds. */
 export function uniformBuffers(wgsl: string): number {
   return wgsl.match(/var<uniform>/g)?.length ?? 0;

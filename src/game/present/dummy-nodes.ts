@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { abs, attribute, clamp, cross, dFdx, dFdy, dot, exp, float, floor, fwidth, instanceIndex, int, ivec2, length, max, min, mix, normalGeometry, normalize, normalViewGeometry, normalView, pow, positionGeometry, positionLocal, positionPrevious, positionView, positionViewDirection, select, smoothstep, sqrt, step, texture, varying, vec2, vec3, vec4 } from "three/tsl";
+import { abs, attribute, clamp, cross, dFdx, dFdy, dot, exp, float, floor, fwidth, instanceIndex, int, ivec2, length, max, min, mix, normalGeometry, normalize, normalViewGeometry, normalView, pow, positionGeometry, positionLocal, positionView, positionViewDirection, select, smoothstep, sqrt, step, texture, varying, vec2, vec3, vec4 } from "three/tsl";
 import { VarNode, type Node, type NodeMaterial } from "three/webgpu";
 import { MATERIAL_STRENGTH } from "../vehicle/material-class.ts";
 import { asNode, carLookOf, followed, perturbedNormal, type Rgb, type Scalar } from "../vehicle/car-look-stack.ts";
@@ -362,11 +362,8 @@ function dollNodes(node: NodeMaterial, source: THREE.Material): void {
   const row: RowReader = (x, slot) => asNode(base.load(ivec2(x, slot)), "vec4");
   const skinned = look.once("doll-skin", () => skinnedFrom(row, asNode(int(instanceIndex), "int")));
   const shading = look.once("doll-shading", () => dollShading(inputs.dolls, inputs.viewHidden));
-  // Last frame's pose is not kept: the previous position is the skinned one, so the velocity pass sees the camera's motion alone on a dummy.
-  look.add(look.positions, rank, () => {
-    positionPrevious.assign(skinned.position);
-    return skinned.position;
-  });
+  // Last frame's pose is not kept: the stack puts last frame's position at the skinned one, so the velocity pass sees the camera's motion alone on a dummy.
+  look.add(look.positions, rank, () => skinned.position);
   look.add(look.normalLocals, rank, () => skinned.normal);
   look.add(look.mapColours, rank, shading.shade);
   look.add(look.roughnesses, rank, () => shading.roughness);

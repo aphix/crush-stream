@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { abs, attribute, cos, float, instanceColor, max, mix, positionGeometry, positionLocal, positionPrevious, select, sin, step, uniform, varying, vec2, vec3, vec4 } from "three/tsl";
+import { abs, attribute, cos, float, instanceColor, max, mix, positionGeometry, positionLocal, select, sin, step, uniform, varying, vec2, vec3, vec4 } from "three/tsl";
 import type { Node, NodeMaterial } from "three/webgpu";
 import { asNode, carLookOf, geometryVec3, type Rgb, type Scalar, vertexFloat } from "../vehicle/car-look-stack.ts";
 import { ANIMAL_ACCENT, ANIMAL_COAT, ANIMAL_GROUND, ANIMAL_LEG_ANGLE, ANIMAL_LEG_STRETCH, ANIMAL_LIFT, ANIMAL_NODE_PATCH, ANIMAL_POSE, ANIMAL_RIG, ANIMAL_TURNS, animalFootOf, animalShapeOf, LIE_FRONT_FOLD, LIE_HIND_FOLD, NOSE_COLOUR, PAW_FORWARD, PAW_HEIGHT, PART, ROLE, SIT_HIND_FOLD } from "./animal-figure.ts";
@@ -41,11 +41,7 @@ function civilianNodes(node: NodeMaterial): void {
   const turn = vec4(cos(gait.z.mul(head)), sin(gait.z.mul(head)), cos(gait.w.mul(head)), sin(gait.w.mul(head)));
   const neck = vec3(0, rig.z.mul(head), 0);
   const posed = swungFigure(positionGeometry, rig.z, neck, asNode(swing, "vec2"), asNode(turn, "vec4"));
-  // The previous position is the posed one: the velocity pass sees the camera's motion alone on a far figure.
-  look.add(look.positions, rank, () => {
-    positionPrevious.assign(posed);
-    return posed;
-  });
+  look.add(look.positions, rank, () => posed);
   look.add(look.normalLocals, rank, (normal) => swungFigure(normal, float(0), null, asNode(swing, "vec2"), asNode(turn, "vec4")));
   const role = varying(rig.x).setInterpolation(FLAT);
   const dark = vec3(FIGURE_DARK_LINEAR[0]!, FIGURE_DARK_LINEAR[1]!, FIGURE_DARK_LINEAR[2]!);
@@ -123,10 +119,7 @@ function animalNodes(node: NodeMaterial): void {
     const end = place(asNode(vec2(PAW_HEIGHT, rig.w), "vec2"), rigPivot);
     const flat = vec2(byLeg(ANIMAL_GROUND).add(PAW_HEIGHT * 0.5).add(yz.x.sub(toe.x)), end.y.add(foot.x.mul(PAW_FORWARD)).add(yz.y.sub(toe.y)));
     const placed = mix(spot, flat, paw.mul(walk));
-    const posed = vec3(xz.x, placed.x, placed.y);
-    // Without it the velocity pass reads the whole pose, a turned head's too, as this frame's motion.
-    positionPrevious.assign(posed);
-    return posed;
+    return vec3(xz.x, placed.x, placed.y);
   });
   const nose = new THREE.Color(NOSE_COLOUR);
   const role = varying(rig.y).setInterpolation(FLAT);

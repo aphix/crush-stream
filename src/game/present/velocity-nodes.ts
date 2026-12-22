@@ -3,13 +3,11 @@ import { cameraViewMatrix, Fn, modelViewMatrix, mrt, output, positionLocal, posi
 import { BlendMode, VelocityNode, type Node, type NodeBuilder, type NodeFrame, type WebGPURenderer } from "three/webgpu";
 import type MRTNode from "three/src/nodes/core/MRTNode.js";
 import { asNode } from "../vehicle/car-look-stack.ts";
-import { readsInstanceScale } from "../vehicle/node-parts.ts";
+import { NEEDS_PREVIOUS, readsInstanceScale, wantsLastFrame } from "../vehicle/node-parts.ts";
 import { SKY_DOME_NAME } from "./sky-dome.ts";
 
 /** The scene pass output the upscaler reads as its reactive mask. */
 export const REACTIVE_OUTPUT = "reactive";
-/** The node builder's question of whether the pass wants last frame's data (three's typings leave it out). */
-const NEEDS_PREVIOUS = "needsPreviousData";
 /** WebGPU's default `maxVertexAttributes` and `maxVertexBuffers`. */
 const MAX_VERTEX_ATTRIBUTES = 16;
 const MAX_VERTEX_BUFFERS = 8;
@@ -75,7 +73,7 @@ export function budgetedVelocity(): VelocityNode {
  * three's `positionPrevious` carries the instance and skin motion but not a material's own `positionNode`.
  */
 export function carryToPrevious(builder: NodeBuilder, shift: Node<"vec3">): void {
-  if (Reflect.apply(Reflect.get(builder, NEEDS_PREVIOUS), builder, []) === true) positionPrevious.addAssign(shift);
+  if (wantsLastFrame(builder)) positionPrevious.addAssign(shift);
 }
 
 /** What a material writes to the velocity target: its motion; a surface seen through weights it by its alpha (so it blends into the motion behind it), and an additive one writes none. */
