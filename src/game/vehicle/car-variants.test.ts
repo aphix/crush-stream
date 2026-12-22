@@ -46,6 +46,12 @@ const PAINT = { body: 0xc5c8ce, accent: 0x9aa0a8, name: "Titanium" };
 const REAR_BUMPER_TRIANGLES = 708;
 /** A cover's lip along its seam stands at most this far (m) off the body skin. */
 const SEAM_LIP_OFF = 0.015;
+/**
+ * These points of the covers' end rings (their rows from the top) stand up to this far (m) off it instead. Where they stand now, at most 1.0 cm² of body shows through a cover;
+ * tucked to 1.0 cm the body came through beside them: 12.5 cm² on the sedan's rear, 20.8 on the police's rear, 6.3 on its front, 2.3 on the hatchback's rear. The wagon's was moved with them.
+ */
+const ARCH_FOOT_OFF = 0.02;
+const ARCH_FOOT: Readonly<Record<string, readonly number[]>> = { "sedan rear": [8, 9], "police rear": [8, 9], "police front": [7, 8], "hatchback rear": [1, 2, 3, 4], "wagon front": [2] };
 const scene = new THREE.Scene();
 const cars: Record<CarStyleId, DeformableCar> = {
   sedan: new DeformableCar(PAINT, scene, null, "sedan"),
@@ -4076,27 +4082,38 @@ describe("given a body style's mirrors, grille, badges and lamps", () => {
   it("when a style's bumpers carry their seams, then every point of their covers' lips along the seam's run beside the car lies on the body skin (no fold of the cover stands off an edge)", () => {
     const both = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
     const ray = new THREE.Raycaster();
+    const [p, near, tri] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Triangle()];
     let covers = 0;
+    const wrong: string[] = [];
     for (const id of CAR_STYLE_IDS) {
       const style = CAR_STYLES[id];
       const body = new THREE.Mesh(makeChassisGeometry(style), both);
+      const [skin, index] = [body.geometry.getAttribute("position"), body.geometry.index!];
       for (const front of [true, false]) {
+        // The coupe's, pickup's and monster's are bars with no seam: their ends stood 3 to 11 cm off the body before they had covers, and nothing says they lie on it.
         if (!style.bumpers[front ? "front" : "rear"].edge) continue;
         covers++;
         const { rows, points } = BUMPER_COVERS[id][front ? "front" : "rear"];
         // The last ring before the rim's return, from its lip down to its foot's lip: the cover's end beside the arch.
         const ring = points.length / 3 / rows - 2;
-        let off = 0;
         for (let row = 1; row + 1 < rows; row++) {
           const [x, y, out] = [0, 1, 2].map((k) => points[(ring * rows + row) * 3 + k]! / 1e4) as [number, number, number];
-          ray.set(new THREE.Vector3(x + 0.1, y, front ? out : -out), new THREE.Vector3(-1, 0, 0));
-          const hit = ray.intersectObject(body, false)[0];
+          p.set(x, y, front ? out : -out);
+          ray.set(p.clone().setX(x + 0.1), new THREE.Vector3(-1, 0, 0));
           // Under the sill and past the arch's cut no skin stands beside it.
-          if (hit) off = Math.max(off, hit.distance - 0.1);
+          if (!ray.intersectObject(body, false)[0]) continue;
+          // The gap is to the nearest skin: read level, a point beside the sill's underside is 3.7 cm off a skin it stands 1.8 from.
+          let gap = Infinity;
+          for (let t = 0; t < index.count; t += 3) {
+            tri.setFromAttributeAndIndices(skin, index.getX(t), index.getX(t + 1), index.getX(t + 2));
+            gap = Math.min(gap, tri.closestPointToPoint(p, near).distanceTo(p));
+          }
+          const end = `${id} ${front ? "front" : "rear"}`;
+          if (gap >= (ARCH_FOOT[end]?.includes(row) ? ARCH_FOOT_OFF : SEAM_LIP_OFF)) wrong.push(`${end} ring ${ring} row ${row}: ${(gap * 100).toFixed(1)} cm off the skin at ${x}, ${y}, ${out}`);
         }
-        expect(off, `${id} ${front ? "front" : "rear"}: the cover's end ${(off * 100).toFixed(1)} cm off the skin`).toBeLessThan(SEAM_LIP_OFF);
       }
     }
+    expect(wrong, wrong.join("; ")).toHaveLength(0);
     expect(covers, "the control: the eight covers with a seam (sedan, hatchback, wagon, police, both ends) were read").toBe(8);
   });
 
