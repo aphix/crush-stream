@@ -1,6 +1,26 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { setGround } from "./ground.ts";
 import { makeWorld, type World } from "./race-world.test-util.ts";
+
+describe("given a race that has just started, before its first step", () => {
+  it("when the course's sight lines and the recorder's frames are looked for, then the load has made them all: the first step makes none", () => {
+    const w = makeWorld();
+    try {
+      w.race.enter();
+      w.race.command({ type: "start" });
+      const paths = vi.spyOn(w.race["track"]!, "paths");
+      expect(w.race.courseSight(), "the course's sight").not.toBe(null);
+      expect(paths.mock.calls.length, "reads of the course's roads to make it").toBe(0);
+      paths.mockRestore();
+      const { recorder } = w.race;
+      expect(recorder["keys"].length, "keyframes").toBeGreaterThan(0);
+      expect(recorder["pre"].cars.length, "snapshot frames for the field").toBeGreaterThanOrEqual(w.live().length);
+    } finally {
+      w.race.exit();
+      setGround(null);
+    }
+  });
+});
 
 /** A race start, a retry and the next race are scene resets like a sandbox one: the last run's debris, dummies and fx go first. */
 describe("given an entered race, where starting, retrying or moving to the next race resets the scene like a sandbox reset (the last run's debris, dummies and fx go first)", () => {

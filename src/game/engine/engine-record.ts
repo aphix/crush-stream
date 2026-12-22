@@ -331,11 +331,8 @@ export class CrashRecorder {
     this.on = false;
   }
 
-  /** Start of a fixed step, before any drive: every car's pose, and the keyframe when due. */
-  startStep(cars: readonly DeformableCar[]): void {
-    if (!this.on || cars.length === 0) return;
-    this.cars = cars;
-    const n = Math.min(cars.length, MAX_CARS);
+  /** The rings' keyframes and a snapshot frame for each of `cars` (one at least), sized for them: a race's first step makes none if it was called for its field before (`RaceField.start`). */
+  reserve(cars: readonly DeformableCar[]): void {
     const props = this.course ? this.course.knocks().length : 0;
     let L = this.layout;
     if (!L || props > this.props) {
@@ -348,9 +345,17 @@ export class CrashRecorder {
       L = this.layout = lay;
       this.keys = Array.from({ length: KEY_SLOTS }, () => new Writer(this.keyBytes(MAX_CARS)));
     }
+    ensureFrames(this.pre, Math.min(cars.length, MAX_CARS), L);
+  }
+
+  /** Start of a fixed step, before any drive: every car's pose, and the keyframe when due. */
+  startStep(cars: readonly DeformableCar[]): void {
+    if (!this.on || cars.length === 0) return;
+    this.cars = cars;
+    const n = Math.min(cars.length, MAX_CARS);
+    this.reserve(cars);
     const s = this.pre;
     const prev = s.count;
-    ensureFrames(s, n, L);
     s.count = n;
     s.time = this.time;
     let placed = 0;

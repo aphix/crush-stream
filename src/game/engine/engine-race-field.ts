@@ -601,6 +601,7 @@ export abstract class RaceField {
     }
     this.host.setPaused(false);
     this.recorder.begin(tr.id, HANDLING.realism, this.host.bleeds(), racers, (i) => this.entrants[i]?.name ?? TRAFFIC_NAME, this.look);
+    this.recorder.reserve(cars);
   }
 
   /** Every knocked prop back on its spot for the rules (a race start, each highlight clip; the drawn ones go back with the scene's `clear`). */
@@ -898,6 +899,8 @@ export abstract class RaceField {
     const b = tr.bounds;
     this.host.markBounds(b.minX, b.minZ, b.maxX, b.maxZ);
     this.seg.fill(-1);
+    // Made here, not by the first look a camera takes along it: about 10 ms in a race's first frame.
+    raceSight(tr, this.placed);
     return tr;
   }
 
