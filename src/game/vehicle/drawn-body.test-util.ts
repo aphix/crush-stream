@@ -445,6 +445,22 @@ export const BODIES = [
   { body: "monster pickup", style: "monster", cls: "monster" },
 ] as const satisfies readonly { body: string; style: CarStyleId; cls: VehicleClassId }[];
 
+/** How far (m) under its crown a roof is when the first belly on it leaves its imprint, as measured under a sedan set down from 2 cm. */
+const FIRST_PRESS_M = 0.055;
+
+/** `car`'s roof crushed `depth` m under a belly that left its plane on it, rising `alongX` and `alongZ` (m per m): the masses and the drawn body with it. */
+export function flattenRoof(car: DeformableCar, depth: number, alongX = 0, alongZ = 0): void {
+  let crown = 0;
+  for (const height of car.cage.style.pristine.top) if (height > crown) crown = height;
+  car.deform.imprint.set([crown - FIRST_PRESS_M, alongX, alongZ]);
+  car.deform.crush[FACE_TOP] = depth;
+  car.deform.bakeLoadCrush();
+  car.deform.skinLoaded();
+  car.flushDeferredSkin();
+  car.updateSkin();
+  car.group.updateMatrixWorld(true);
+}
+
 /** The states a body is held in: pristine, roof crushed by a load, after a head-on crash, after landing on its roof, in flight. */
 export const STATES = [
   { id: "untouched", text: "untouched" },

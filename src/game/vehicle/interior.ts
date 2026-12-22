@@ -126,6 +126,41 @@ function benchDepth(bench: THREE.BufferGeometry, [y, z]: readonly [number, numbe
   return depth;
 }
 
+/** A folded seat's top stays this far (m) under the roof line over it. */
+const SEAT_ROOF_GAP = 0.02;
+/** The least share of its height a seat folds to: a flat seat has no matrix to invert. */
+const FOLD_MIN = 0.05;
+
+/** A seat at rest as a fold reads it: where it stands (`y`), how far (m) each vertex may stand over the seat folded flat (`room`) and does stand (`rise`), and how far under `y` the fold's foot is. */
+interface SeatRoom {
+  readonly y: number;
+  readonly foot: number;
+  readonly room: Float64Array;
+  readonly rise: Float64Array;
+}
+
+const seatRooms = new WeakMap<BodyStyle, readonly SeatRoom[]>();
+
+/** `seat`'s room under `style`'s roof as `CarCabin` placed it: a vertex that rests nearer the roof than `SEAT_ROOF_GAP` keeps the gap it has, so a whole car's seats stand as built. */
+function seatRoom(seat: PartSeat, style: BodyStyle): SeatRoom {
+  const pos = seat.geometry.getAttribute("position");
+  const cos = detCos(seat.rotation.x);
+  const sin = detSin(seat.rotation.x);
+  let low = Infinity;
+  for (let i = 0; i < pos.count; i++) low = Math.min(low, pos.getY(i));
+  const { y, z } = seat.position;
+  const foot = cos * low;
+  const room = new Float64Array(pos.count);
+  const rise = new Float64Array(pos.count);
+  for (let i = 0; i < pos.count; i++) {
+    const deep = pos.getZ(i) * seat.scale.z;
+    const flat = y + foot - sin * deep;
+    rise[i] = cos * (pos.getY(i) - low);
+    room[i] = Math.max(rise[i]!, roofAt(z + sin * pos.getY(i) + cos * deep, style).y - SEAT_ROOF_GAP - flat);
+  }
+  return { y, foot, room, rise };
+}
+
 const _bay = new THREE.Vector3();
 const _mass = new THREE.Vector3();
 /** The four hubs' travel (x, z each, `DeformState.hubTravel`) this fit. */
@@ -226,6 +261,13 @@ export class CarCabin {
   private readonly shellSupport: Float32Array;
   private readonly shellXZ: readonly [x: number, z: number];
   private readonly roofRest: number;
+  /** The roof line's highest over the cabin (m, car space): how far an imprint has flattened the roof is read off it. */
+  private readonly roofTop: number;
+  private readonly style: BodyStyle;
+  /** What folds under a sunk roof: the seats, and the wheel with them. */
+  private readonly folding: readonly PartSeat[];
+  /** The roof's sink (m) `folding` last folded for. */
+  private foldedAt = 0;
   /** The bay's rear and front at rest (m, car z), and each of `under`'s z drift this frame. */
   private readonly bayZ: readonly [rear: number, front: number];
   private readonly driftZ = new Float64Array(3);
@@ -265,6 +307,11 @@ export class CarCabin {
       place(rear!, 0, back[0], back[1], 0, halfX / REF_CABIN.halfX, benchDepth(rear!.geometry, back, style));
       this.pose.add(rear!);
     }
+    this.style = style;
+    this.folding = back ? [driver!, passenger!, wheel!, rear!] : [driver!, passenger!, wheel!];
+    let roofTop = roof + HEADLINER_DROP;
+    for (let z = style.roofZ[0]; z <= style.roofZ[1]; z += 0.1) roofTop = Math.max(roofTop, roofAt(z, style).y);
+    this.roofTop = roofTop;
 
     const [zRear, zFront, troughFloor] = bayTub(style);
     // The bay and the crash bars stand between the wheels' inner faces: a narrow-track car's wheels stand inside its nose's sides.
@@ -345,16 +392,40 @@ export class CarCabin {
     for (let k = 0; k < this.under.length; k++) this.under[k]!.updateMatrix();
   }
 
-  /** The shell squeezes by the roof mass's drop to `roofY` (car space; null: at rest), a load's crush too: its dash and screen stand 0.3 m under the roof line, less than a 0.4 m crush. */
-  squeezeUnderRoof(roofY: number | null): void {
+  /** The shell squeezes and the seats fold by the roof's drop (`deform` null: at rest), a load's crush too: the dash and its screen stand 0.3 m under the roof line, less than a 0.4 m crush. */
+  squeezeUnderRoof(deform: StreamedDeformation | null): void {
     const [floor, top] = this.shellY;
-    // The pose already moved the shell by the cell's y; only the roof's further drop squeezes it.
-    const sink = roofY === null ? 0 : Math.min(0, roofY - this.roofRest - this.pose.position.y);
+    const sink = deform === null ? 0 : Math.min(0, this.roofDrop(deform) - this.pose.position.y);
     this.roofSink = sink;
+    this.foldSeats(sink);
     const sy = (top + sink - floor) / (REF_CABIN.roof - REF_CABIN.floor);
     this.shell.scale.y = sy;
     this.shell.position.set(this.shellXZ[0], floor - REF_CABIN.floor * sy, this.shellXZ[1]);
     this.shell.updateMatrix();
+  }
+
+  /** How far (m, negative down) the roof has dropped: its mass, or the skin where a belly's imprint flattened it lower than the mass went. */
+  private roofDrop(deform: StreamedDeformation): number {
+    const [z0, z1] = this.style.roofZ;
+    return Math.min(deform.massLocal("roof").y - this.roofRest, deform.imprintLow(REF_CABIN.halfX, z0, z1) - this.roofTop);
+  }
+
+  /** Folds the seats and the wheel down onto their feet, each as far as keeps it under a roof that sank `sink` m. */
+  private foldSeats(sink: number): void {
+    if (sink === this.foldedAt) return;
+    this.foldedAt = sink;
+    let rooms = seatRooms.get(this.style);
+    if (rooms === undefined) seatRooms.set(this.style, (rooms = this.folding.map((seat) => seatRoom(seat, this.style))));
+    for (let k = 0; k < this.folding.length; k++) {
+      const seat = this.folding[k]!;
+      const { y, foot, room, rise } = rooms[k]!;
+      let share = 1;
+      for (let i = 0; i < rise.length; i++) if (room[i]! + sink < share * rise[i]!) share = (room[i]! + sink) / rise[i]!;
+      share = Math.max(FOLD_MIN, share);
+      seat.scale.y = share;
+      seat.position.y = y + foot * (1 - share);
+      seat.updateMatrix();
+    }
   }
 
   /**

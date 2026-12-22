@@ -220,6 +220,8 @@ see it; each axle's shock shafts slide into the frame's shock bodies, so the pai
   headliner's chord (the rear's all the way, the front's at most 3.8 mm, so the windshield's top row stays within 5 mm of the roof),
   else the bow's arc over the straight headliner twists the strip's long triangle and tips the cap's normals. The roof loft's quads
   split on their low diagonal once the ends are bowed.
+- **Folding seats:** under a sunk roof the seats, the bench and the wheel fold down onto their feet (`CarCabin.foldSeats`), each as far
+  as keeps it under the roof as drawn: sunk with the roof's mass, or flattened by a belly (`imprintLow`). A roof that never sank costs nothing.
 - **Crush:** the cabin shell squeezes with the roof mass (a load's crush too, `CarCabin.squeezeUnderRoof`), so its dash never stands
   through a crushed roof. The bay rides the engine masses with its front no further out than the front bumper's masses (the
   nose); each crash bar rides its bumper's, its face on the bumper's seat. Neither rides its masses sideways past the wheels'
