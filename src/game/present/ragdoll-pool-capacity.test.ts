@@ -53,6 +53,18 @@ describe("given a ragdoll pool at its default capacity", () => {
     expect(sys.stats.bodies, "bodies in the world after the fifth").toBe(loaded);
     expect(sys.pickMesh["sprayAtlas"].image.height / PERSON_SPRAY.h, "bitmaps the spray atlas holds").toBe(BASE_SLOTS);
   });
+
+  it("when it is asked to load again after its load, twice at once, then it keeps the one world, its four slots and their bodies, and a dummy thrown then is out in it", async () => {
+    sys = await flatSystem();
+    const world = sys["world"];
+    const loaded = sys.stats.bodies;
+    await Promise.all([sys.preload(), sys.preload()]);
+    expect(world !== null && sys["world"] === world, "the world is the first load's").toBe(true);
+    expect(sys.builtSlots, "slots built").toBe(BASE_SLOTS);
+    expect(sys.stats.bodies, "bodies in the world").toBe(loaded);
+    expect(throwDummy(0), "the thrown dummy's slot").toBe(0);
+    expect(sys["live"], "dummies out").toBe(1);
+  });
 });
 
 describe("given a full pool of four whose oldest dummy a rope holds", () => {
