@@ -23,6 +23,7 @@ import { FINE_HZ } from "../kernel/constants.ts";
 import { FACE_NOSE } from "../deform/load-crush.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { must } from "../kernel/must.test-util.ts";
+import { OPENWORLD_ID } from "../world/openworld/openworld-course.ts";
 
 /** A player who picked nothing and sprayed nothing. */
 const bareLook = (): LookData => ({
@@ -61,6 +62,8 @@ function fakeGame(raceApplied?: number[], playerName = "") {
         options: { ...DEFAULT_RACE_OPTIONS },
         look: 0,
         phase: null as RacePhase | null,
+        /** The race that is on (`NetRace.matchOn`): a test puts a new object here as the player starts one. */
+        matchOn: null as object | null,
         survival: false,
         /** Every `command` the session sent; an `options` one also applies, as the director does. */
         commands: [] as RaceCommand[],
@@ -1117,6 +1120,48 @@ describe("given public matches played over a stubbed relay on a virtual clock", 
     expect(np.status().gate?.kind, "the game Go starts").toBe("campaign");
     expect(firstMismatch(np.status().gate?.playlist, ["city", "oval"]), "the playlist").toBeUndefined();
   });
+
+  it("when Auto next is off in this browser and Play online hosts a campaign, then the room waits for the host's Next", async () => {
+    const np = new NetPlay(fakeGame([]), { connect: new Hub().connect, ...virtual().opts });
+    open.push(np);
+    vi.spyOn(globalThis, "fetch").mockImplementation(listing([]));
+    await np.publicMatch("campaign", false);
+    expect(np.status().autoNext, "moves on by itself").toBe(false);
+  });
+
+  // A weak device's search: its first look finds nothing, and he does this before its second, which would find an open room.
+  const meanwhileCases = [
+    { it: "when he starts a race during his search, then the search ends and he is in no room", does: "starts a race", expectedRole: "off" },
+    { it: "when he enters the open world during his search, then the search ends and he is in no room", does: "enters the open world", expectedRole: "off" },
+    { it: "when he opens the derby during his search, then the search ends and he is in no room", does: "opens the derby", expectedRole: "off" },
+    { it: "when he stays in the race he pressed Play online in, then the search joins the room it finds", does: "stays in the race he was in", expectedRole: "client" },
+  ] as const;
+  for (const testCase of meanwhileCases) {
+    it(testCase.it, async () => {
+      const g = fakeGame([]);
+      g.fit = false;
+      g.race()!.matchOn = {};
+      let looks = 0;
+      vi.spyOn(globalThis, "fetch").mockImplementation(async () => listing(looks++ === 0 ? [] : [{ room: dead, players: 1 }])());
+      const v = virtual();
+      const sleep = async (ms: number): Promise<void> => {
+        v.t.now += ms;
+        if (testCase.does === "starts a race") g.race()!.matchOn = {};
+        else if (testCase.does === "enters the open world") g.race()!.courseId = OPENWORLD_ID;
+        else if (testCase.does === "opens the derby") {
+          g.raceOn = false;
+          Object.assign(g, { derbyPhase: () => "lobby" });
+        }
+      };
+      const np = new NetPlay(g, { connect: new Hub().connect, ...v.opts, sleep });
+      open.push(np);
+      await np.publicMatch("race");
+      expect(looks, "looks at the list").toBeGreaterThan(0);
+      expect(np.status().role, "his part in a room").toBe(testCase.expectedRole);
+      expect(np.status().finding, "still searching").toBe(false);
+      expect(g.lobbyEntered, "lobbies entered").toHaveLength(0);
+    });
+  }
 
   it("when Play online is pressed with the relay out of reach, then the player stays in his scene in no room, and is told so for 8 s", async () => {
     const v = virtual();

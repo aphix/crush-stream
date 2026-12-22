@@ -47,7 +47,7 @@ export function SessionDetails({ engine, status, onLeave }: { engine: RefObject<
           {status.role === "host" ? " (host)" : ""} · {status.snapHz.toFixed(0)} snapshots/s · {(status.bytesPerSec / 1024).toFixed(1)} KB/s
         </p>
         {status.gate ? <LobbyGate engine={engine} status={{ ...status, gate: status.gate }} /> : null}
-        {status.autoNext === null ? null : <AutoNextToggle />}
+        {status.autoNext === null ? null : <AutoNextToggle engine={engine} />}
         {status.nextIn === null ? null : <p className="font-display tabular-nums">Next round in {status.nextIn} s</p>}
         <ul className="space-y-0.5" aria-label="Connected peers">
           {status.peers.length === 0 ? <li className="text-subtle">{status.public ? "Waiting for players…" : "No peers yet"}</li> : null}

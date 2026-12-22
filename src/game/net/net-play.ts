@@ -177,18 +177,35 @@ export class NetPlay extends NetPlayClient {
    * (`findMatch` decides, with this device's `hostFit`). Resolves when the search is over; `status().finding`
    * is true until it joins or hosts. `leave` cancels it. With the relay out of reach it ends and the player stays
    * where he is (`status().unreachable`). The player starts it, so the session's dead rooms are forgotten.
+   * `autoNext`: his Auto next choice, for a campaign it hosts.
    */
-  async publicMatch(kind: PublicKind): Promise<void> {
+  async publicMatch(kind: PublicKind, autoNext = true): Promise<void> {
     // The button is up until the next status poll: a second tap must not restart the search or leave the room just found.
     if (this.finding || this.role !== "off") return;
     this.dead = { rooms: [], unanswered: 0 };
     this.unreachableAt = -Infinity;
-    await this.search(kind);
+    await this.search(kind, autoNext);
+  }
+
+  /** The game of the scene the player is in; a race where the scene has none. */
+  private kindInPlay(): PublicKind {
+    const race = this.game.race();
+    if (race === null) return this.game.derbyPhase() === null ? "race" : "derby";
+    if (race.courseId === OPENWORLD_ID) return "openworld";
+    return race.survival ? "survival" : "race";
   }
 
   /** One `findMatch` that never joins a dead room: the player's search, or the one a dead room sends its guest on. */
-  protected async search(kind: PublicKind): Promise<void> {
+  protected async search(kind: PublicKind, autoNext = true): Promise<void> {
     const id = ++this.finder;
+    const pressedIn = this.kindInPlay();
+    const pressedDuring = this.game.race()?.matchOn ?? null;
+    // Out of any room, what he began since the press wins over the room: he chose something else.
+    const movedOn = (): boolean => {
+      if (this.role !== "off") return false;
+      const match = this.game.race()?.matchOn ?? null;
+      return this.kindInPlay() !== pressedIn || (match !== null && match !== pressedDuring);
+    };
     // `start` leaves first, which cancels searches: the one deciding takes its token back.
     const claim = (): void => {
       this.finder = id;
@@ -214,11 +231,12 @@ export class NetPlay extends NetPlayClient {
       },
       host: (weak) => {
         this.publicHost(kind, weak);
+        this.setAutoNext(autoNext);
         claim();
         return this.room;
       },
       alone: () => this.slots.size === 0,
-      live: () => this.finder === id,
+      live: () => this.finder === id && !movedOn(),
     };
     this.finding = true;
     try {

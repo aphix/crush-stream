@@ -71,6 +71,16 @@ const refuseOut = async (page) => {
   await settle(page, 300);
 };
 
+/** A Play online search under way as the HUD reads it (`NetPlay.status`): a real one would end as fast as the relay answers. */
+const search = async (page) => {
+  await evaluate(page, () => Object.assign(window.__crush.net, { finding: true }));
+  await settle(page, 1200);
+};
+const followCar = async (page) => {
+  await evaluate(page, () => window.__crush.seat.focus(0));
+  await settle(page, 2500);
+};
+
 /** Out of the car in the open world with a cup in his hand, so Act is drawn wherever he stands ("Drop the cup"). */
 const walkOpenWorld = async (page) => {
   await page.locator("[data-touch-control=onfoot]").tap();
@@ -113,8 +123,13 @@ const SCREENS = {
   // The folded Board header (a 44 px strip, 11 rem wide) is the one thing a derby keeps on screen; upright it reaches into the zone's left edge.
   "derby-drive": { hash: "scene=derby&cars=14&seed=7", driving: true, roadAllowancePct: 2, setup: async (page) => { await settle(page, 14000); }, expect: ["fullscreen"], absent: ["prev", "next"] },
   // Nothing is watched (the whole field in view), one car in the scene, a derby field of fourteen: no Prev / Next, and no room kept for them.
-  "fleet-whole": { hash: "", absent: ["prev", "next"], expect: [] },
-  "garage-alone": { hash: "scene=garage", absent: ["prev", "next"], expect: [] },
+  "fleet-whole": { hash: "", absent: ["prev", "next"], expect: ["play-online"] },
+  "garage-alone": { hash: "scene=garage", absent: ["prev", "next"], expect: ["play-online"] },
+  // A Play online search is seen and can be ended everywhere: on the entry's chip, else on the line over the game (watching a car, racing).
+  "search-whole": { hash: "", setup: search, expect: ["leave-search"], absent: ["play-online"] },
+  "search-follow": { hash: "", setup: async (page) => { await followCar(page); await search(page); }, expect: ["leave-search", "prev", "next"], absent: ["play-online"] },
+  "search-race": { hash: "scene=race", setup: async (page) => { await driveRace(page); await search(page); }, expect: ["leave-search", "steer", "pause"] },
+  "search-setup": { hash: "scene=race", sheet: true, setup: search, expect: ["leave-search"], absent: ["play-online"] },
   // On foot in the open world: Run in the bottom row, Fire, Weapon and In over it, Act beside Fire.
   "openworld-onfoot": { hash: "scene=openworld&seed=beef", driving: true, setup: walkOpenWorld, expect: ["steer", "run", "act", "fire", "weapon", "onfoot"], absent: ["boost", "handbrake"], onFoot: true },
   // Somebody's words stand 3.5 s: over no control, in the Disc's layout and beside the pedal strip. They are read, so the road under them is not counted.
@@ -122,7 +137,7 @@ const SCREENS = {
   "openworld-said-pedals": { hash: "scene=openworld&seed=beef", scheme: "pedals", setup: hearSomebody, onFoot: true, said: true },
   "race-pause": { hash: "scene=race", sheet: true, setup: async (page) => { await startRace(page); await settle(page, 5000); await page.locator("[data-touch-control=pause]").tap(); await settle(page, 900); } },
   "race-results": { hash: "scene=race", sheet: true, setup: async (page) => { await startRace(page); await settle(page, 5000); await evaluate(page, () => window.__crush.raceCommand({ type: "end" })); await settle(page, 2500); } },
-  "race-setup": { hash: "scene=race", sheet: true },
+  "race-setup": { hash: "scene=race", sheet: true, expect: ["play-online"] },
   "garage": { hash: "scene=garage", sheet: true },
   "home": { hash: "", sheet: true, setup: async (page) => { await page.getByRole("button", { name: /^menu$/i }).first().tap(); await settle(page, 700); } },
 };
@@ -279,8 +294,8 @@ async function checkScreen(browser, device, name, screen) {
     if (screen.driving) {
       const limit = ROAD_MAX_COVERED_PCT[device.orientation] + (screen.roadAllowancePct ?? 0);
       if (probe.roadCoveredPct > limit) fail(context, `the road zone is ${probe.roadCoveredPct}% covered (limit ${limit}%)`);
-      for (const expected of screen.expect) if (!probe.names.includes(expected)) fail(context, `control "${expected}" is missing`);
     }
+    for (const expected of screen.expect ?? []) if (!probe.names.includes(expected)) fail(context, `control "${expected}" is missing`);
     for (const unwanted of screen.absent ?? []) if (probe.names.includes(unwanted)) fail(context, `control "${unwanted}" is drawn where it means nothing`);
     if (screen.edgeGuard) {
       const [vw] = probe.viewport;

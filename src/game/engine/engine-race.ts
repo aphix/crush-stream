@@ -420,6 +420,11 @@ export class RaceDirector extends RaceHudLayer {
     return this.entrants.some((e) => e.kind === "remote" && !this.seats.has(e.id));
   }
 
+  /** Netplay's mark of the race or Survival run that is on (`NetRace.matchOn`). */
+  get matchOn(): object | null {
+    return this.session;
+  }
+
   /** The rules phase (null outside a race), without a snapshot. */
   get phase(): RacePhase | null {
     return this.session ? this.session.phase : null;

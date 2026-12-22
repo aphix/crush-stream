@@ -22,6 +22,8 @@ export interface NetRace {
   survival: boolean;
   /** The rules phase, null outside a race. */
   readonly phase: RacePhase | null;
+  /** The race or Survival run that is on or just over, a new object for each start; null before one. */
+  readonly matchOn: object | null;
   /** The course the director shows. */
   readonly courseId: string;
   /** The courses Survival is played on (the lobby is on one of them). */

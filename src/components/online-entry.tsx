@@ -54,9 +54,6 @@ export function OnlineEntry({ engine, state }: Pick<HudProps, "engine" | "state"
   const rooms = useLiveRooms(!online && open && tab === "join", true);
   const [autoNext] = useAutoNext();
 
-  // Whichever way this browser came to host (the form, Play online, a retried link), the saved choice is the room's.
-  useEffect(() => engine.current?.net.setAutoNext(autoNext), [engine, status?.role, autoNext]);
-
   // `?net=host&room=CODE` opens the panel with the password filled in (hosting takes a click); `?net=join` joins on load (use-deep-link-join.ts).
   useEffect(() => {
     const link = netDeepLink(window.location.search);
@@ -125,7 +122,10 @@ export function OnlineEntry({ engine, state }: Pick<HudProps, "engine" | "state"
   const panelOpen = open && (hasSession || !online);
 
   const entry = (
-    <div ref={anchor} className="pointer-events-auto relative w-fit max-w-[calc(100vw-1rem)]">
+    // Watching a car, a phone on its side has no room for it: Prev and Next stand where it would end.
+    <div ref={anchor} data-online-entry className={cn("pointer-events-auto relative w-fit max-w-[calc(100vw-1rem)]", !hasSession && race === null && state.seat !== "global" && "phone-landscape:hidden")}>
+      {/* Mounted before its words, or a screen reader says nothing. A search is spoken by `RoomNotice`, which is there when this is not. */}
+      <span className="sr-only" role="status" aria-live="polite">{hasSession ? sessionText(status, false) : ""}</span>
       {online ? (
         <div className="hud-panel flex items-center gap-1 py-1 pl-1 pr-1 pointer-coarse:p-0">
           <button
@@ -143,12 +143,9 @@ export function OnlineEntry({ engine, state }: Pick<HudProps, "engine" | "state"
             </p>
             {hasSession ? coarse ? <ChevronRight className="shrink-0" /> : open ? <ChevronUp className="shrink-0" /> : <ChevronDown className="shrink-0" /> : null}
           </button>
-          <span className="sr-only" role="status" aria-live="polite">
-            {sessionText(status, false)}
-          </span>
           {/* A search has no sheet to leave from, so its chip has Leave on a phone too. */}
           {coarse && hasSession ? null : (
-            <Button variant="ghost" size="sm" className={cn(TAP, "shrink-0 px-2 pointer-coarse:min-w-11")} onMouseDown={keepFocus} onClick={leave} aria-label="Leave online match">
+            <Button variant="ghost" size="sm" className={cn(TAP, "shrink-0 px-2 pointer-coarse:min-w-11")} onMouseDown={keepFocus} onClick={leave} aria-label="Leave online match" data-touch-control={hasSession ? undefined : "leave-search"}>
               <LogOut />
               <span className="hidden sm:inline">Leave</span>
             </Button>
@@ -156,7 +153,7 @@ export function OnlineEntry({ engine, state }: Pick<HudProps, "engine" | "state"
         </div>
       ) : (
         <div className="flex items-center gap-1">
-          <PlayOnline engine={engine} kind={publicKindOf(state)} className={cn(TAP, "px-3")} onPlay={() => setOpen(false)} />
+          <PlayOnline engine={engine} kind={publicKindOf(state)} autoNext={autoNext} className={cn(TAP, "px-3")} onPlay={() => setOpen(false)} />
           <Button variant="secondary" size="sm" className={cn(TAP, "gap-1.5 px-3 pointer-coarse:min-w-11")} onMouseDown={keepFocus} onClick={() => setOpen(!open)} aria-expanded={open} aria-label="Online: host or join a room">
             <Globe />
             {coarse ? null : "Online"}
