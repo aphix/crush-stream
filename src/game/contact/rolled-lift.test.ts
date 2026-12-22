@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import { cageLift } from "../vehicle/car-cage-rig.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { makeCar } from "../vehicle/ground-probe.test-util.ts";
+import { energyOf } from "../vehicle/energy.test-util.ts";
 import { bandsMeet } from "./cage-outline.ts";
+import { makeWorld, tickWorld } from "./crash-scenarios.test-util.ts";
 
 /** `car` at the origin, heading +z, rolled `roll` rad about its heading, its origin `y` m up. */
 function rolled(car: DeformableCar, roll: number, y: number): void {
@@ -64,6 +66,63 @@ describe("given a monster truck lying on its roof and a level sedan", () => {
       expect(bandsMeet(truck, sedan), `the sedan's roof ${into} m into the truck's lowest point`).toBe(meets);
     }
   });
+});
+
+/** How fast (m/s) the sedan falls past the truck, the step (m) between the heights it is stood at, and the slice (s) each is stepped for. */
+const FALLING = 7;
+const HEIGHT_STEP = 0.01;
+const SLICE_S = 0.002;
+
+describe("given a monster truck at rest on its roof and a sedan that falls through its place, roof to belly", () => {
+  it("when the truck is stepped with the sedan at any height from the road to a metre up, then it is not thrown: it leaves no step at a metre a second", () => {
+    const truck = makeCar("monster");
+    const sedan = makeCar("sedan");
+    const thrown: string[] = [];
+    for (let up = 0; up < 1; up += HEIGHT_STEP) {
+      rolled(truck, Math.PI, 0);
+      rolled(truck, Math.PI, -drawnSpan(truck).low);
+      truck.velocity.set(0, 0, 0);
+      truck.angular.set(0, 0, 0);
+      sedan.spawnFacing(0, 0, Math.PI / 2, 0);
+      sedan.group.position.y = up;
+      sedan.group.updateMatrixWorld(true);
+      sedan.refreshBasis();
+      sedan.velocity.set(0, -FALLING, 0);
+      tickWorld(makeWorld([truck, sedan], false, false), SLICE_S);
+      if (truck.velocity.length() > 1) thrown.push(`sedan ${up.toFixed(2)} m up: truck at ${truck.velocity.length().toFixed(1)} m/s`);
+    }
+    expect(thrown).toEqual([]);
+  });
+});
+
+/** Seconds a dropped car is followed, a frame (s), and the share of the energy at the start its sum may read over it (the two bodies' centres shift as they crush). */
+const FOLLOWED_S = 2;
+const FRAME_S = 1 / 60;
+const READING = 0.05;
+
+describe("given a car dropped onto a monster truck that lies on its roof", () => {
+  for (const cls of ["sedan", "monster"] as const) {
+    for (const drop of [0.5, 2]) {
+      it(`when a ${cls} falls on it from ${drop} m, then the two never have more energy than the fall brought`, () => {
+        const truck = truckOnRoof(0);
+        const car = makeCar(cls);
+        car.spawnFacing(0, 0, Math.PI / 2, 0);
+        car.group.position.y += drawnSpan(truck).high + drop - drawnSpan(car).low;
+        car.group.updateMatrixWorld(true);
+        car.refreshBasis();
+        const energy = (): number => [truck, car].reduce((sum, one) => sum + one.deform.totalMass * energyOf(one), 0);
+        const world = makeWorld([truck, car], false, false);
+        const start = energy();
+        let most = start;
+        for (let f = 0; f < FOLLOWED_S / FRAME_S; f++) {
+          tickWorld(world, FRAME_S);
+          most = Math.max(most, energy());
+        }
+        expect(car.group.position.y, "control: it fell").toBeLessThan(drawnSpan(truck).high + drop);
+        expect(most / start, "the most energy over the start's").toBeLessThan(1 + READING);
+      });
+    }
+  }
 });
 
 describe("given a monster truck lying on its roof on the road, a quarter panel folded open", () => {
