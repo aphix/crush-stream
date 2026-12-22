@@ -36,6 +36,7 @@ import { legPose } from "./civilian-leg.ts";
 import { noteNeuroticism } from "./civilian-temperament.ts";
 import type { CityState } from "./civilian-state.ts";
 import { STOOP_SEAT_OUT, STOOP_SEAT_SPREAD } from "../../world/openworld/interior-kinds.ts";
+import { hasStoop } from "../../world/openworld/openworld-facade-solids.ts";
 import { SEAT_STRIDE } from "../../world/openworld/walk-graph.ts";
 import { buyLaneSpot, StandSpot, standSpotAt } from "./society-seats.ts";
 import { AISLE_WALK, leftSpotAt, planRoom, ROOM, ROOM_END, WALK, walkAisle, walkOutTicks } from "./society-aisle.ts";
@@ -125,7 +126,7 @@ function buildDoorFacings(state: CityState): Float64Array {
 function standAtDoor(state: CityState, resident: number, place: number, out: ActivityReading): void {
   const entry = state.map.places[place]!;
   const facing = DOOR_FACINGS.get(state.map) ?? buildDoorFacings(state);
-  const lateral = (state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.lateral]! / LATERAL_MAX) * (entry.stoopSeats === undefined ? DOOR_SPREAD : STOOP_DOOR_SPREAD);
+  const lateral = (state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.lateral]! / LATERAL_MAX) * (hasStoop(entry) ? STOOP_DOOR_SPREAD : DOOR_SPREAD);
   out.placed = true;
   out.x = entry.doorX + facing[place * 3]! * lateral;
   out.z = entry.doorZ + facing[place * 3 + 1]! * lateral;

@@ -2,11 +2,12 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { FRAME_HZ } from "../../kernel/constants.ts";
 import { detAtan2, detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
-import { DOOR, type Frontage, homeFrontages, STOOP, stoopStepRange } from "../../world/openworld/openworld-facade-solids.ts";
+import { DOOR, type Frontage, hasStoop, homeFrontages, STOOP, stoopStepRange } from "../../world/openworld/openworld-facade-solids.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { Stoops } from "../../world/openworld/openworld-stoops.ts";
 import { type Place, PLACE_KIND } from "../../world/openworld/walk-graph.ts";
+import { PLACE_NAMES } from "./civilian-cast.ts";
 import { ACTIVITY, ACTIVITY_SECONDS, isSittingOrRising } from "./civilian-activity.ts";
 import { chestMet, LookRay, residentMet } from "./civilian-look.ts";
 import { BODY_GAP, CHEST_HEIGHT } from "./civilian-crowd-constants.ts";
@@ -268,8 +269,10 @@ describe("given a resident the law draws on a rowhome's landing or on the sidewa
 
 describe("given the city's own map, its residents standing out at a door by their rows", () => {
   const city = buildOpenWorldMap(layOutLots());
-  const homes = city.places.filter((place) => (place.stoopSeats ?? 0) > 0 && place.doorNode >= 0);
-  const home = homes[0]!;
+  const stooped = city.places.filter((place) => place.doorNode >= 0 && hasStoop(place));
+  const home = stooped.find((place) => place.kind === PLACE_KIND.home)!;
+  /** The pigeon coop and the rooftop deck, on two rowhomes' roofs: each is entered by its house's own door. */
+  const roofPlaces = [PLACE_NAMES.salCoop, PLACE_NAMES.okaforDeck].map((name) => city.places.find((place) => place.name === name)!);
   const shop = city.places.find((place) => place.kind === PLACE_KIND.shop && place.doorNode >= 0)!;
   const ARRIVES = 2;
   const HAZARD_OUT = 10;
@@ -279,7 +282,7 @@ describe("given the city's own map, its residents standing out at a door by thei
   /** Residents out at `place`'s door for `purpose`, one for each of `laterals`, the hazard they look at `HAZARD_OUT` m out in the street. */
   function standing(place: Place, purpose: number, laterals: readonly number[]): { crowd: CivilianCrowd; persons: number[] } {
     const crowd = newCrowd(city);
-    crowd.stoops = new Stoops(homeFrontages(homes), homes.map((other) => other.doorNode));
+    crowd.stoops = new Stoops(homeFrontages(stooped), stooped.map((other) => other.doorNode));
     const persons = people(crowd, laterals.length, true);
     const { ints, floats } = crowd.state;
     for (const [at, person] of persons.entries()) {
@@ -359,9 +362,9 @@ describe("given the city's own map, its residents standing out at a door by thei
     expect(crowd.poses.feetY[persons[0]!], "her feet (m)").toBeCloseTo(STEP_3.top, 3);
   });
 
-  /** People talking at the home's door, one for each of `laterals`, two seconds in: each is drawn on the landing. */
-  function talkingOnLanding(laterals: readonly number[]): { crowd: CivilianCrowd; persons: number[] } {
-    const stood = standing(home, PURPOSE.stoopTalk, laterals);
+  /** People talking at the door of `place` (the home's), one for each of `laterals`, two seconds in: each is drawn on the landing. */
+  function talkingOnLanding(laterals: readonly number[], place = home): { crowd: CivilianCrowd; persons: number[] } {
+    const stood = standing(place, PURPOSE.stoopTalk, laterals);
     const { crowd, persons } = stood;
     crowd.step(ARRIVES / DECISION_HZ + 2, [], true);
     for (const person of persons) {
@@ -376,6 +379,15 @@ describe("given the city's own map, its residents standing out at a door by thei
     const [first, second] = persons as [number, number];
     const { x, z } = crowd.poses;
     expect(hypot2(x[first]! - x[second]!, z[first]! - z[second]!), "the gap between them (m)").toBeGreaterThanOrEqual(BODY_GAP - RESIDUAL);
+  });
+
+  it("when two stand at one side of the door of a place on a rowhome's roof, then both are on the house's landing, a body's width from each other", () => {
+    for (const place of roofPlaces) {
+      const { crowd, persons } = talkingOnLanding([LATERAL_MAX, 0.9 * LATERAL_MAX], place);
+      const [first, second] = persons as [number, number];
+      const { x, z } = crowd.poses;
+      expect(hypot2(x[first]! - x[second]!, z[first]! - z[second]!), `${place.name}: the gap between them (m)`).toBeGreaterThanOrEqual(BODY_GAP - RESIDUAL);
+    }
   });
 
   it("when three stand at one side of the landing, more than fit beside each other there, then none is pushed off its side", () => {

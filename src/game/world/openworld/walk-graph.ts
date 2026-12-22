@@ -69,6 +69,8 @@ export type Place = {
   seats?: Float32Array;
   /** How many of the leading seats are on the stoop (a home's front steps); the rest are indoors. */
   stoopSeats?: number;
+  /** It is on a rowhome's roof: its door is the house's own, at the top of the house's stoop. */
+  onRowhomeRoof?: boolean;
   /** Two spots, `COUNTER_STRIDE` floats each: where a customer stands to buy, then where the clerk stands. */
   counter?: Float32Array;
   /** With a counter: its buying lanes, then customers' standing spots, then clerks' (`counterStandSpots` counts), as world x, z pairs. */
@@ -105,6 +107,7 @@ export function placeRecord(place: Place, doorNode: number): Place {
     interior: place.interior,
     seats: place.seats,
     stoopSeats: place.stoopSeats,
+    onRowhomeRoof: place.onRowhomeRoof,
     counter: place.counter,
     aisle: place.aisle,
     standRoom: place.standRoom,

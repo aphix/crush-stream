@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ARREST } from "../ai/civilians/civilian-activity.ts";
+import { PLACE_NAMES } from "../ai/civilians/civilian-cast.ts";
 import { CASE_PHASE, SUBJECT_MODE } from "../ai/openworld-crime/case-table.ts";
 import { detCos, detSin } from "../kernel/physics-core.js";
 import { hasStoop, homeFrontages, STOOP } from "../world/openworld/openworld-facade-solids.ts";
@@ -27,6 +28,11 @@ describe("given the open world's director started on the real map", () => {
     expect(doors.filter(hasStoop).length, "rowhomes with a door").toBeGreaterThan(10);
     expect(doors.filter((place) => !hasStoop(place)).length, "places with a door and no stoop").toBeGreaterThan(10);
     for (const place of doors) expect(stoops!.leadsToDoor(place.doorNode, place.doorNode), place.name).toBe(hasStoop(place));
+    // On two rowhomes' roofs: their doors are the houses' own.
+    for (const name of [PLACE_NAMES.salCoop, PLACE_NAMES.okaforDeck]) {
+      const { doorNode } = doors.find((place) => place.name === name)!;
+      expect(stoops!.leadsToDoor(doorNode, doorNode), name).toBe(true);
+    }
   });
 });
 

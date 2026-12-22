@@ -205,7 +205,7 @@ function laySidePlaces(layout: Layout, plan: BlockPlan, blockIndex: number): voi
     if (spot.where === "roof") {
       layout.links.push({ place: layout.places.length, block: blockIndex, side: first.face });
       const door = homeDoorPoint(first.x, first.frontZ, first.yaw, first.house.z1 - first.house.z0);
-      layout.places.push({ ...common, doorNode: -1, doorX: door.x, doorZ: door.z, x: first.x, z: (first.house.z0 + first.house.z1) / 2, depth: first.house.z1 - first.house.z0 });
+      layout.places.push({ ...common, doorNode: -1, doorX: door.x, doorZ: door.z, x: first.x, z: (first.house.z0 + first.house.z1) / 2, depth: first.house.z1 - first.house.z0, onRowhomeRoof: true });
       continue;
     }
     const gateZ = first.inward === 1 ? first.yard.z1 : first.yard.z0;
