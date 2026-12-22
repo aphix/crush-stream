@@ -139,7 +139,7 @@ export class PostField {
    * A slice of contact took the blow from `before` to `after` m/s along the unit (`dirX`, `dirZ`): what it took over the post's lean speed leans it that way. The slices of one hit add up to the
    * whole of what it had over that speed, however many they are. Whether it leaned.
    */
-  push(slot: number, before: number, after: number, dirX: number, dirZ: number): boolean {
+  bend(slot: number, before: number, after: number, dirX: number, dirZ: number): boolean {
     const { leanMps, breakMps } = this.strengths[slot]!;
     const took = Math.max(0, before - leanMps) - Math.max(0, after - leanMps);
     if (took <= 0) return false;
