@@ -349,7 +349,8 @@ describe("given the real engine as a guest on foot who has asked for the seat be
       noAnswer();
       expect(getOuts(), "get-outs sent").toBe(1);
       const sent = vi.mocked(rig.engine["net"].sendAct).mock.calls.at(-1)!;
-      expect([sent[0], sent[1]], "the act: a get-out, no door").toEqual([ACT.getOut, 0]);
+      expect(sent[0], "the act: a get-out").toBe(ACT.getOut);
+      expect(sent[1], "naming no door").toBe(0);
       expect(rig.engine["onFoot"].hud()?.refusal, "the refusal text shows").toBe(REFUSAL_TEXT);
       rig.press("Enter");
       expect(getIns(), "get-ins sent").toBe(2);
