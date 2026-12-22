@@ -335,8 +335,11 @@ describe("given the open world, the player's car wrecked far from its start, and
     runSeconds(engine, 0.2);
     const slot = engine["live"]().length - 1;
     engine["openWorld"].adopt(slot);
-    wreckedFarAway(slot);
     const other = engine["live"]()[slot]!;
+    // Stood once in its own paint, so standing it again below dresses nothing: only the standing itself can set its solver.
+    const far = farRoadPoint();
+    engine["standTrafficCar"](other, far.x, far.z, far.across, null);
+    wreckedFarAway(slot);
     const was = engine["deformMode"];
     const now = was === "shape" ? "lattice" : "shape";
     const whole = engine["live"]().filter((car) => !car.deform.massActive);
