@@ -85,8 +85,13 @@ const _dir = { x: 0, y: 0, z: 0 };
 const _named: Named = { kind: NAMED.prop, id: 0, x: 0, y: 0, z: 0 };
 
 /** Whether two hands can lift a `prefab`. */
-export function isLoad(prefab: PrefabId): boolean {
+function isLoad(prefab: PrefabId): boolean {
   return LOADS.has(prefab);
+}
+
+/** The loads among `placed`, by index. A function of its own: a closure's captures are allocated on every entry of the function that holds it, made or not. */
+export function loadsAmong(placed: readonly Placed[]): readonly number[] {
+  return Array.from(placed.keys()).filter((index) => isLoad(placed[index]!.prefab));
 }
 
 export function loadText(prefab: PrefabId): string {
@@ -275,9 +280,12 @@ export class OpenWorldLoads {
   /** The columns are the course's. */
   private fit(): void {
     const { props } = this.host.race;
-    if (props === this.placed) return;
+    if (props !== this.placed) this.refit(props);
+  }
+
+  private refit(props: readonly Placed[]): void {
     this.placed = props;
-    this.liftable = Array.from(props.keys()).filter((index) => isLoad(props[index]!.prefab));
+    this.liftable = loadsAmong(props);
     this.state = new Uint8Array(props.length);
     this.clock = new Float32Array(props.length);
     this.released = new Uint8Array(props.length);

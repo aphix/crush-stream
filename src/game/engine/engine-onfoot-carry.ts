@@ -6,7 +6,7 @@ import { WALKER_SLOT } from "../present/ragdoll-pool.ts";
 import type { HeldPose } from "../present/ragdoll-props.ts";
 import { smoothstep } from "../present/walker-math.ts";
 import type { Placed } from "../world/placements.ts";
-import { isLoad, LET_GO, LIFT_S, loadText, throwOf } from "./openworld-loads.ts";
+import { LET_GO, LIFT_S, loadsAmong, loadText, throwOf } from "./openworld-loads.ts";
 
 /** It goes down from his hands to the ground over this long (s). Tuned by feel. */
 const LOWER_S = 0.3;
@@ -57,7 +57,7 @@ export class OnFootCarry {
     const placed = this.host.props();
     if (this.loadsOf !== placed) {
       this.loadsOf = placed;
-      this.loads = Array.from(placed.keys()).filter((index) => isLoad(placed[index]!.prefab));
+      this.loads = loadsAmong(placed);
     }
     return this.loads;
   }
