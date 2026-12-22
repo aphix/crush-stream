@@ -79,12 +79,14 @@ describe("given each style's drawn exterior measured by the contour harness", ()
       wagon: [["glass rear / body", "body / boot lid", "body / body"], [0.634, 1.077, -1.996]],
       coupe: [["glass rear / boot lid"], [0.426, 0.951, -1.499]],
       pickup: [["glass rear / body", "body / body", "body / glass rear"], [0.694, 1.206, -0.56]],
-      hatchback: [["rear bumper / body"], [0.753, 0.359, -1.53]],
+      // None is left on its rear glass: its quarter glass's place.
+      hatchback: [["glass quarterR / body"], [0.638, 1.168, -0.992]],
       monster: [["glass rear / body"], [-0.074, 2.307, -0.715]],
     };
     const found = [];
     for (const [id, most] of Object.entries(bound)) {
       expect(placeOf(gapPlaces[id], ...known[id]), `${id}: its known rear glass place, so the list was read`).toBeDefined();
+      expect(partsRead[id], `${id}: its rear glass was compared`).toContain("glass rear");
       for (const place of gapPlaces[id].filter((p) => p.parts.some((part) => part.includes("glass rear")))) if (place.mm > most) found.push(`${id}: ${place.kind} ${place.mm} mm at ${place.at}`);
     }
     expect(found, "rear glass places over their bounds").toHaveLength(0);
