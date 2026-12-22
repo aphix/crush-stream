@@ -240,10 +240,18 @@ export class OnFootDirector {
   /** The law has him (open world, host and solo): his walker is led where it takes him and nothing he presses acts until it sets him down (`deliver`). */
   arrest(): void {
     if (!this.flow.active) return;
+    // A guest still waiting for a seat gives it up once the host's answer is in (`settle`).
+    if (!this.ride.waiting) this.giveUpSeat();
     this.flow.arrest();
     this.ride.gotOut();
     this.refusal = null;
     if (this.host.ragdolls.walkerTorso(_torso)) this.lead(_torso.x, _torso.z);
+  }
+
+  /** A climb in has seated him while he is still on the street, and the law has him: the seat is free again. */
+  private giveUpSeat(): void {
+    const desk = this.host.desk();
+    if (desk !== null && desk.myCar() >= 0) desk.askOut();
   }
 
   /** His cop leads him to (x, z): his walker walks there until a patrol car takes him. */
@@ -550,11 +558,13 @@ export class OnFootDirector {
     this.ride.reset();
   }
 
-  /** A guest waits for the host: begins what its answer allows, or shows why it was refused. */
+  /** A guest waits for the host: begins what its answer allows, or shows why it was refused. In custody he begins nothing and gives up a seat the answer gave him. */
   private settle(wallDt: number): void {
     const step = this.ride.settle(wallDt);
-    if (step === "refused") this.refuseFor(this.ride.refusal);
-    else if (step !== "none") this.begin(step, this.ride.car);
+    if (step === "none") return;
+    if (this.flow.phase === "arrested") this.giveUpSeat();
+    else if (step === "refused") this.refuseFor(this.ride.refusal);
+    else this.begin(step, this.ride.car);
   }
 
   /** The camera on him (`OnFootCamera`), or drawing back round his car while he climbs in. True while it is his. */

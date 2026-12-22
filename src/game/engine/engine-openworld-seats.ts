@@ -176,16 +176,19 @@ export class OpenWorldSeats {
     body.driverOut = null;
   }
 
-  /** Player `actor` gets out of his seat by the door `exitSideOf` names (his own side's, or the far front door when his own has no room; `wanted`: the one door a guest named), which swings open for him. 0, or the `SEATS_NOTICE` that says why not. */
+  /** Player `actor` gets out of his seat by the door `exitSideOf` names (his own side's, or the far front door when his own has no room; `wanted`: the one door a guest named), which swings open for him. 0, or the `SEATS_NOTICE` that says why not.
+   * One still on foot, whose climb in the law cut short, only gives up the seat: neither the car's speed nor a blocked door keeps him in it. */
   getOut(actor: number, wanted = 0): number {
     const index = this.table.carOf(actor);
     const body = this.ports.cars()[index];
     if (body === undefined) return SEATS_NOTICE.noCar;
-    if (body.velocity.length() > EXIT_MAX_SPEED) return SEATS_NOTICE.tooFast;
+    const onFoot = this.ports.place(actor, _place);
+    if (!onFoot && body.velocity.length() > EXIT_MAX_SPEED) return SEATS_NOTICE.tooFast;
     const side = this.exitSideOf(actor, wanted);
-    if (side === 0) return SEATS_NOTICE.doorBlocked;
+    if (!onFoot && side === 0) return SEATS_NOTICE.doorBlocked;
     this.table.leave(actor);
-    this.swings.open(actor, index, side, true);
+    if (side === 0) this.swings.release(actor);
+    else this.swings.open(actor, index, side, true);
     return SEATS_NOTICE.none;
   }
 
@@ -254,13 +257,13 @@ export class OpenWorldSeats {
     return this.refuse(this.getIn(this.ports.self(), car));
   }
 
-  /** This machine's player asks to get out of his seat: carried out here by the host and solo. A guest sends the host the door he will climb out by (`exitDoorArg`), and is refused here when his own machine finds no door with room. */
+  /** This machine's player asks to get out of his seat: carried out here by the host and solo. A guest sends the host the door he will climb out by (`exitDoorArg`), and is refused here when his own machine finds no door with room, unless he is still on foot (`getOut`). */
   askOut(): number {
     if (this.ports.guest()) {
       const body = this.ports.cars()[this.myCar()];
       if (body === undefined) return this.refuse(SEATS_NOTICE.noCar);
       const side = this.myExitSide();
-      if (side === 0) return this.refuse(SEATS_NOTICE.doorBlocked);
+      if (side === 0 && !this.ports.place(this.ports.self(), _place)) return this.refuse(SEATS_NOTICE.doorBlocked);
       this.ports.sendAct(ACT.getOut, exitDoorArg(side), body.group.position, _up);
       return ASK.sent;
     }

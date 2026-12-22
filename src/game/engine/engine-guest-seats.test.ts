@@ -274,6 +274,58 @@ describe("given the real engine as a guest on foot, and what the host's seat tab
   });
 });
 
+describe("given the real engine as a guest on foot who has asked for the seat beside another player in his own car", () => {
+  const BESIDE = [[OTHER, GUEST_CAR, 0], [GUEST_CAR, GUEST_CAR, 1]] as const;
+
+  /** Runs `act` once his ask is on its way to the host; the get-outs he sends the host are counted by what it is handed. */
+  function askedForTheSeat(act: (getOuts: () => number) => void): void {
+    outOnFoot(GUEST_CAR);
+    hear(packSeats(tableWith([[OTHER, GUEST_CAR, 0]]), SEATS_NOTICE.none));
+    rig.walkToDoor(rig.cars()[GUEST_CAR]!);
+    const sent = vi.spyOn(rig.engine["net"], "sendAct").mockImplementation(() => {});
+    const count = (wanted: number): number => sent.mock.calls.filter(([kind]) => kind === wanted).length;
+    try {
+      rig.press("Enter");
+      expect(count(ACT.getIn), "control: he asked to get in").toBe(1);
+      act(() => count(ACT.getOut));
+    } finally {
+      sent.mockRestore();
+    }
+  }
+
+  /** The host has freed the seat: he is in custody on the street, sits nowhere and asks for nothing more. */
+  function expectSeatGivenUp(getOuts: () => number): void {
+    expect(getOuts(), "get-outs sent").toBe(1);
+    hear(packSeats(tableWith([[OTHER, GUEST_CAR, 0]]), SEATS_NOTICE.none));
+    rig.run(0.5);
+    expect(getOuts(), "half a second on: get-outs sent").toBe(1);
+    expect(rig.phase(), "he is in custody").toBe("arrested");
+    expect(rig.engine["ragdolls"].walker.active, "his walker is out").toBe(true);
+    expect(rig.engine["desk"].table.carOf(GUEST_CAR), "the car he sits in").toBe(-1);
+  }
+
+  it("when he is arrested half way into the seat, then he tells the host once that he gives it up, and is in custody on foot", () => {
+    askedForTheSeat((getOuts) => {
+      hear(packSeats(tableWith(BESIDE), SEATS_NOTICE.none));
+      rig.run(3 * FRAME);
+      expect(rig.phase(), "control: he is climbing in").toBe("entering");
+      rig.engine["onFoot"].arrest();
+      expectSeatGivenUp(getOuts);
+    });
+  });
+
+  it("when he is arrested before the host has answered and the answer then seats him, then he stays in custody and tells the host once that he gives the seat up", () => {
+    askedForTheSeat((getOuts) => {
+      rig.engine["onFoot"].arrest();
+      rig.run(3 * FRAME);
+      expect(getOuts(), "no answer yet: get-outs sent").toBe(0);
+      hear(packSeats(tableWith(BESIDE), SEATS_NOTICE.none));
+      rig.run(3 * FRAME);
+      expectSeatGivenUp(getOuts);
+    });
+  });
+});
+
 describe("given the real engine as a guest passenger in a car with nobody at its wheel, the clock running with the frames", () => {
   /** The frames the throttle is held for, and the frames in the second between two asks for the wheel (a sum of frame times may need one frame more to reach it). */
   const HELD_FRAMES = 150;

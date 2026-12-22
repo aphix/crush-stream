@@ -6,6 +6,7 @@ import type { FootArrestPorts } from "../ai/openworld-crime/offence-source.ts";
 import { must } from "../kernel/must.test-util.ts";
 import { planBlocks } from "../world/openworld/openworld-blocks.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
+import { DRIVER_SIDE } from "../vehicle/constants.ts";
 import { BLEND_SECONDS } from "../present/walker-camera.ts";
 import { wrapAngle } from "../present/walker-math.ts";
 import { nearestRoad } from "./engine-headless.test-util.ts";
@@ -29,8 +30,12 @@ const PATROL_CAR_OFFSET_M = 60;
 const OTHER = 3;
 const RIDDEN = 2;
 const RIDDEN_OFFSET_M = 20;
-/** Well inside the climb out of a car, which takes 0.8 s. */
-const HALF_OUT_S = 0.3;
+/** Well inside the climb out of a car, which takes 0.8 s, and the climb in, 0.6 s. */
+const HALF_WAY_S = 0.3;
+/** The car he climbs into stands this far (m) out from his own car's driver's door, and this far behind it, its passenger door facing him; and a speed (m/s) at which nobody may step out of a car. */
+const BESIDE_M = 5;
+const BEHIND_M = 4;
+const TOO_FAST_MPS = 8;
 /** The car he left is on the road within this far of the station's door (m): `roadSpotNear`'s reach and a road's width. */
 const KERB_WITHIN_M = 60;
 
@@ -212,10 +217,34 @@ describe("given the real engine on the open world, the player on foot on the par
     it("when he is arrested half way out of another player's car and set down, then his own car is brought to him, repaired, and the other player's stays where it is", () => {
       rideAlong();
       rig.press("Enter");
-      rig.run(HALF_OUT_S);
+      rig.run(HALF_WAY_S);
       expect(rig.phase(), "control: he is climbing out").toBe("exiting");
       law().busted(0);
       expectOwnCarDelivered();
+    });
+
+    it("when he is arrested half way into the seat beside another player, whose car is pulling away too fast to step out of, then the seat is free at once and he is set down as a man who sits nowhere, his own car brought to him", () => {
+      const { table } = rig.engine["desk"];
+      const ridden = rig.cars()[RIDDEN]!;
+      const spot = rig.beside(car(), BESIDE_M, -BEHIND_M);
+      rig.engine["openWorld"].adopt(RIDDEN);
+      ridden.stored = false;
+      rig.place(RIDDEN, spot.x, spot.z);
+      table.sit(OTHER, RIDDEN, 0);
+      rig.getOut();
+      rig.walkToDoor(ridden, -DRIVER_SIDE);
+      rig.press("Enter");
+      rig.run(HALF_WAY_S);
+      expect(rig.phase(), "control: he is climbing in").toBe("entering");
+      expect(table.holderOf(RIDDEN, 1), "control: the seat is his already").toBe(0);
+      ridden.velocity.set(0, 0, TOO_FAST_MPS);
+      law().busted(0);
+      ridden.velocity.set(0, 0, 0);
+      expect(table.holderOf(RIDDEN, 1), "the seat").toBe(-1);
+      expect(table.carOf(0), "the car he sits in").toBe(-1);
+      car().crashed = true;
+      expectOwnCarDelivered();
+      expect(table.carOf(0), "set down: the car he sits in").toBe(-1);
     });
 
     it("when he is arrested after riding beside another player at the wheel of his own car, then he is set down at the station and the car stays where it is with that player at its wheel", () => {
