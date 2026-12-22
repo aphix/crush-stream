@@ -1021,7 +1021,7 @@ describe("given a sedan's skin with one point lifted 0.2 m over a tyre and a NaN
     const { start, to, rep } = skin["neighbours"];
     const lift = skin["lift"];
     const raised = 0;
-    const bad = must(to[start[raised]!], "a point beside the raised one");
+    const bad = to[start[raised]!]!;
     lift[raised] = 0.2;
     lift[bad] = NaN;
     skin["levelLift"](car.deform.restSkin);
