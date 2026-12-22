@@ -31,6 +31,8 @@ type InteractHost = CarryHost & {
   /** Guest: he reaches for load `index`; and the one the host has in his hands (-1: none). */
   askLoad(index: number): void;
   givenLoad(): number;
+  /** Guest: one the host gave him that he can no longer take falls. */
+  giveBackLoad(): void;
   /** Whether load `index` is in another player's hands. */
   loadTaken(index: number): boolean;
   people(): PeopleHere;
@@ -313,7 +315,7 @@ export class OnFootInteract {
       this.putDown();
       // His hands take it the rest of the way down while he still stands at the car's door.
       if (!this.host.ragdolls.walker.active) this.carry.land();
-    }
+    } else if (this.host.guest()) this.host.giveBackLoad();
     if (this.host.people().city === null) this.coffee.drop();
   }
 

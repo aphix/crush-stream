@@ -81,7 +81,7 @@ const HOT = {
   "src/game/engine/engine-onfoot-talk.ts": ["frame"],
   "src/game/engine/engine-onfoot-coffee.ts": ["look", "clerkOf"],
   "src/game/engine/engine-onfoot-carry.ts": ["pose", "spot", "drop", "letGo", "lose"],
-  "src/game/engine/openworld-loads.ts": ["frame", "inHands", "loose", "slide", "astray", "tend", "rests", "fall", "release", "given", "taken"],
+  "src/game/engine/openworld-loads.ts": ["frame", "inHands", "loose", "slide", "astray", "tend", "rests", "fall", "release", "given", "giveBack", "taken"],
   "src/game/net/moved-props.ts": ["find", "heldBy", "add", "remove"],
   "src/game/present/ragdoll-props.ts": ["hold", "rests", "centre"],
   "src/game/present/hand-items.ts": ["betweenPalms", "pose", "poseCarried", "showCarried", "update", "place"],

@@ -189,6 +189,36 @@ describe("given him on foot before a litter bin", () => {
   });
 });
 
+describe("given a guest in a room who reached for a bin and is arrested before the host answers", () => {
+  it("when the host gives it to him, then he says once that he lets go of it before him, and it never comes into his hands", () => {
+    const index = standByBin();
+    const net = rig.engine["net"];
+    const race = rig.engine["race"];
+    const sent = vi.spyOn(net, "sendAct").mockImplementation(() => {});
+    const { role } = net;
+    try {
+      Object.defineProperty(net, "role", { value: "client", configurable: true, writable: true });
+      rig.press("KeyE");
+      rig.run(2 * FRAME);
+      rig.engine["onFoot"].arrest();
+      race.takeProp(index);
+      race.moved.who[race.moved.add(index)] = rig.engine["ownCar"]();
+      const { x, z } = rig.torso();
+      sent.mockClear();
+      rig.run(0.5);
+      const said = sent.mock.calls.filter(([kind]) => kind === ACT.letGo);
+      expect(said.length, "times he said it").toBe(1);
+      const [, how, at] = said[0]!;
+      expect(how, "how").toBe(LET_GO.drop);
+      expect(hypot2(at.x - x, at.z - z), "from him (m)").toBeLessThan(1);
+      expect(interact().carry.index, "in his hands").toBe(-1);
+    } finally {
+      Object.defineProperty(net, "role", { value: role, configurable: true, writable: true });
+      sent.mockRestore();
+    }
+  });
+});
+
 describe("given him on foot with a litter bin in his hands", () => {
   it("when it was still on its spot, then a room's guests are told that a prop has moved", () => {
     const told = rig.engine["race"].propsSerial;

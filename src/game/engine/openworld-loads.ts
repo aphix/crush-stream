@@ -29,6 +29,8 @@ const TURNED = 0.9;
 const WATCH_HZ = 5;
 /** A guest's hands reach this far (m) as the host sees him: the prompt's 1.3 m and what a sprint covers in the oldest honest view of him (7 m/s x 0.25 s). */
 const GRAB_M = 3.1;
+/** One given back falls this far (m) ahead of him. */
+const GIVEN_BACK_AHEAD = 0.45;
 /** A guest is given one no sooner than this (s) after his last: every hand-over sends the whole table to everybody. */
 const GRAB_AGAIN_S = 0.25;
 /** He lets go of it no farther from him than this (m): his arms, `SET_AHEAD`, and the same view of him. */
@@ -164,6 +166,15 @@ export class OpenWorldLoads {
     if (row < 0 || moved.who[row] !== this.host.own()) return;
     this.release(row, how, at, yaw, v);
     this.released[index] = moved.releases[row]!;
+  }
+
+  /** Guest: the load the host has in his hands, which are no longer his to use (the law has him), falls before him. */
+  giveBack(): void {
+    const index = this.given();
+    if (index < 0 || !this.host.actorPlace(this.host.own(), _place)) return;
+    const { heading } = _place;
+    _at.set(_place.x + GIVEN_BACK_AHEAD * detSin(heading), _place.y, _place.z + GIVEN_BACK_AHEAD * detCos(heading));
+    this.left(index, LET_GO.drop, _at, heading, _v.set(0, 0, 0));
   }
 
   /** Host: `act` of player `actor` when it is about a load: carried out when it could be real. False for any other act. */

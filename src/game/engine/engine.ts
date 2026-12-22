@@ -444,6 +444,7 @@ export class CrashEngine extends EngineGarage {
       loadLeft: (index, how, at, yaw, v) => this.loads.left(index, how, at, yaw, v),
       askLoad: (index) => this.loads.ask(index),
       givenLoad: () => this.loads.given(),
+      giveBackLoad: () => this.loads.giveBack(),
       loadTaken: (index) => this.loads.taken(index),
       dropCup: () => {
         if (!this.ownCupHand(_hand)) this.ragdolls.pickMesh.partPoint(WALKER_SLOT, 5, CUP_IN_HAND, _hand);
