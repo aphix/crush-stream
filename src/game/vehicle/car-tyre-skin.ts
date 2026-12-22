@@ -689,7 +689,7 @@ export class TyreSkin {
     return Number.isNaN(fade) ? 0 : Math.min(1, Math.max(0, fade));
   }
 
-  /** Raises each point's lift to at least its neighbours' less `LEVEL_SLOPE` of written edge, until none is short (lifts only rise, so it ends): the skin between a held row and its neighbours stays a slope. */
+  /** Raises each point's lift to at least its neighbours' less `LEVEL_SLOPE` of written edge, until none is short (lifts only rise, so it ends; a NaN one is never queued nor passed on, or it would not): the skin between a held row and its neighbours stays a slope. */
   private levelLift(pos: Float32Array): void {
     const { start, to, rep } = this.neighbours;
     const { lift, levelQueue: queue, levelQueued: queued } = this;
@@ -697,7 +697,7 @@ export class TyreSkin {
     let head = 0;
     let size = 0;
     for (let p = 0; p < points; p++) {
-      if (lift[p]! <= REST_SLACK) continue;
+      if (!(lift[p]! > REST_SLACK)) continue;
       queue[size++] = p;
       queued[p] = 1;
     }
@@ -714,7 +714,7 @@ export class TyreSkin {
         if (from <= lift[q]!) continue;
         const b = rep[q]! * 3;
         const carried = from - LEVEL_SLOPE * hypot3(pos[a]! - pos[b]!, pos[a + 1]! - pos[b + 1]!, pos[a + 2]! - pos[b + 2]!);
-        if (carried <= lift[q]!) continue;
+        if (!(carried > lift[q]!)) continue;
         lift[q] = carried;
         if (queued[q] === 1) continue;
         queued[q] = 1;
