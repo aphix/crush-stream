@@ -239,6 +239,7 @@ forModes("given a car spawned far from the map's origin and hit on its nose at 5
     for (const p of loose) {
       // Its lowest point, not its origin: this nose is crushed so far that the bonnet's sheet lies 2.9 m from its hinge line, and the origin dips under the road as the sheet tumbles on it.
       const low = lowest(car["parts"].find((part) => part.name === p.name)!);
+      expect(low, `${p.name}'s shape was measured (a part with none has no lowest point)`).toBeLessThan(Infinity);
       expect(low, `${p.name} fell through the map: its lowest point is at y=${low}`).toBeGreaterThan(-0.05);
       // Left at its rest-local coordinates it would sit near the origin, ~140 m from the car spawned at (80, 120).
       const off = Math.hypot(p.pos.x - at.x, p.pos.z - at.z);
