@@ -28,7 +28,7 @@ import { detAtan2, hypot2, hypot3 } from "../kernel/physics-core.js";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { SPECIES } from "../ai/civilians/civilian-constants.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
-import { BODY_KIND, BODY_POSTURE, SHOT_COUNT_MASK } from "../net/body-codec.ts";
+import { BODY_KIND, BODY_POSTURE, CUP_SLOT, DOING, SHOT_COUNT_MASK } from "../net/body-codec.ts";
 import { launch } from "../contact/crash-scenarios.test-util.ts";
 import { personOf } from "./people-index.ts";
 import { FakeBodyHost } from "./openworld-bodies.test-util.ts";
@@ -87,6 +87,9 @@ const hooked: Meeting = { index: -1, along: 0 };
 /** Where the host's hook has a first end held, as the room's fake ports answer. */
 const HELD_AT = { x: 31.5, y: 1.2, z: -12.25 };
 
+/** One street seat (`SEAT`) half a metre behind where the rows below have the first guest stand (`FOOT_AT`), facing him. */
+const SEATS = Float64Array.of(100, 99.2, 0, 0.48, 100, 99.5, 100, 100, -1);
+
 /** The walker on `path` at crowd second `crowdSeconds` into `out`; false for none. */
 function walkerAt(path: FootPath | null, crowdSeconds: number, out: BodyMotion): boolean {
   if (path === null) return false;
@@ -132,7 +135,7 @@ function room({ bodies = false, guests = 1, law = false }: RoomOptions = {}) {
     const holding = new Set<number>();
     const motion: BodyMotion = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, heading: 0, posture: 0 };
     const tethers = new TetherSet();
-    const director = new OpenWorldDirector({
+    const director: OpenWorldDirector = new OpenWorldDirector({
       ...idleOpenWorldPorts(),
       // As the engine wires it: the sight field knows the other players on foot, so a knock beside a guest far from the host's eye still throws its ragdoll.
       cull: { ...idleCullPorts(), others: (out, from) => director.sightOthers(out, from) },
@@ -181,6 +184,7 @@ function room({ bodies = false, guests = 1, law = false }: RoomOptions = {}) {
         Object.assign(out, HELD_AT);
         return true;
       },
+      seats: () => SEATS,
       dragWalker: (t) => void drags.push({ x: t.x, z: t.z }),
       now: () => now / 1000,
       throwFigure: (strike) => thrown.push(strike) - 1,
@@ -852,6 +856,87 @@ function stepsUntil(r: { step(n: number): void }, draw: () => void, done: () => 
   }
   return steps;
 }
+
+describe("given a host and two guests in an open-world room, the first guest before a street seat", () => {
+  /** Net frames (1/30 s) that sitting down, or getting up again, takes on every machine. */
+  const SITS_FRAMES = 75;
+  /** What side `side` draws the first guest do and how far (m) he is from (x, z). */
+  const drawnAs = (side: Side, x: number, z: number) => {
+    const poses = playersOf(side);
+    return { activity: poses.activity[GUEST_CAR]!, gap: hypot2(poses.x[GUEST_CAR]! - x, poses.z[GUEST_CAR]! - z), figure: side.director.playerArms!.figured[GUEST_CAR] === 1 };
+  };
+
+  it("when his machine says he sits on it, then the host and the second guest each draw him seated there and the seat taken; and when he gets up, he is drawn on his feet where he stands and the seat is free", () => {
+    const r = footRoom();
+    startWalking(r, 0);
+    r.step(15);
+    r.guest.director.ownDoes(DOING.claim, 0);
+    r.step(FOOT_HEARD_FRAMES);
+    for (const side of [r.host, r.second!]) expect(side.director.seatTaken(0), "taken while he is on his way").toBe(true);
+    r.guest.director.ownDoes(DOING.sit, 0);
+    r.step(SITS_FRAMES);
+    for (const side of [r.host, r.second!]) {
+      const seen = drawnAs(side, SEATS[0]!, SEATS[1]!);
+      expect(seen.activity, "seated").toBe(ACTIVITY.sit);
+      expect(seen.gap, "his hips from the seat (m)").toBeLessThan(0.01);
+    }
+    expect(r.guest.director.seatTaken(0), "his own machine does not tell him it is another's").toBe(false);
+    r.guest.director.ownDoes(DOING.none, 0);
+    r.step(SITS_FRAMES);
+    for (const side of [r.host, r.second!]) {
+      const seen = drawnAs(side, FOOT_AT.x, FOOT_AT.z);
+      expect([seen.figure, side.director.seatTaken(0)], "still a figure; the seat still taken").toEqual([false, false]);
+      expect(seen.gap, "from where he stands (m)").toBeLessThan(DRAWN_GAP_M);
+    }
+  });
+
+  it("when both guests say they sit on it, then it is the first one's on every machine, and the second's once the first has got up", () => {
+    const r = footRoom();
+    startWalking(r, 0);
+    r.second!.walk.path = { x0: FOOT_AT.x + 1, z0: FOOT_AT.z, vx: 0, vz: 0, t0: r.second!.director.crowdTime(), posture: BODY_POSTURE.stand };
+    r.step(15);
+    r.guest.director.ownDoes(DOING.claim, 0);
+    r.step(FOOT_HEARD_FRAMES);
+    r.second!.director.ownDoes(DOING.sit, 0);
+    r.step(SITS_FRAMES);
+    expect(r.second!.director.seatTaken(0), "the second's machine: it is another's").toBe(true);
+    expect(r.guest.director.seatTaken(0), "the first's machine").toBe(false);
+    expect(r.host.director.playerArms!.figured[2], "the host draws the second seated").toBe(0);
+    r.guest.director.ownDoes(DOING.none, 0);
+    r.step(FOOT_HEARD_FRAMES);
+    expect(r.guest.director.seatTaken(0), "the first's machine, once he has left it").toBe(true);
+  });
+
+  it("when the host counts harm he did to somebody, then his own machine says so while he sits, a minute long, and the second guest's does not", () => {
+    const r = footRoom();
+    startWalking(r, 0);
+    r.step(15);
+    expect(r.guest.director.didHarm, "before").toBe(false);
+    r.guest.director.ownDoes(DOING.sit, 0);
+    r.host.director["players"]!.harm(GUEST_CAR, r.host.director.crowdTime());
+    r.step(SITS_FRAMES);
+    expect([r.guest.director.didHarm, r.second!.director.didHarm], "he did; the second did").toEqual([true, false]);
+    expect(drawnAs(r.second!, 0, 0).activity, "the second still sees him seated").toBe(ACTIVITY.sit);
+    r.step(60 * 30);
+    expect(r.guest.director.didHarm, "over a minute later").toBe(false);
+  });
+
+  it("when he takes a cup and sips, then both other machines have the cup in his hand and see the sip; and when he drops it, it is gone", () => {
+    const r = footRoom();
+    startWalking(r, 0);
+    r.step(15);
+    r.guest.director.armsHeld(CUP_SLOT);
+    r.step(FOOT_HEARD_FRAMES);
+    const cups = [r.host, r.second!].map((side) => side.director.playerDoings!.cupOf(GUEST_CAR));
+    for (const cup of cups) expect([cup.held, cup.sipping], "held; drinking").toEqual([true, false]);
+    r.guest.director.sipMade();
+    r.step(FOOT_HEARD_FRAMES);
+    for (const cup of cups) expect(cup.sipping, "drinking").toBe(true);
+    r.guest.director.armsHeld(0);
+    r.step(FOOT_HEARD_FRAMES);
+    for (const cup of cups) expect(cup.held, "held").toBe(false);
+  });
+});
 
 describe("given a host and two guests in an open-world room, all on foot, each drawing the others' guns", () => {
   it("when the host takes the shotgun, then within 3 net frames the first guest draws a shotgun in his hand; and when he fires, then within 3 more it flashes once and one tracer runs from his gun's tip to the far end, heard 15 m off but not 200 m off", () => {

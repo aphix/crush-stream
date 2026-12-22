@@ -47,7 +47,7 @@ describe("given the owner's front piston shot into the parked sedan at a tenth o
     engine["applyShare"](decodeShare(LINK), false);
     engine.reset();
     engine.setTimeScale(TIME_SCALE);
-    Object.assign(engine, { followedCar: () => null, skinStride: () => stride });
+    Object.assign(engine, { followedCar: () => null, skinPixels: () => Infinity, skinStride: () => stride });
     const car = engine["live"]()[0]!;
     const drawn = car.body.geometry.getAttribute("position").array;
     const last = Float32Array.from(drawn);

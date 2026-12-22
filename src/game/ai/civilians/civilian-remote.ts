@@ -3,16 +3,15 @@ import { PLAN_LEAD_TICKS } from "./civilian-constants.ts";
 import { queueEvents } from "./civilian-events.ts";
 import type { CityState } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
-import { answerBuffers, applyAnswer, type FromCivilianWorker, type TickAnswer, type ToCivilianWorker } from "./civilian-wire.ts";
+import { applyAnswer, type FromCivilianWorker, type TickAnswer, type ToCivilianWorker } from "./civilian-wire.ts";
 import { openWorldSignals } from "./civilian-signals.ts";
 import { createCityState } from "./society.ts";
 
-/** What the main thread posted to the worker and heard from it so far, in messages and the bytes of the typed arrays handed over, and the answers that came after the main thread had computed the tick itself. */
+/** Messages and bytes posted to the worker, messages heard from it, and the answers that came after the main thread had computed the tick itself. */
 interface CivilianTraffic {
   postedMessages: number;
   postedBytes: number;
   heardMessages: number;
-  heardBytes: number;
   lateAnswers: number;
 }
 
@@ -58,7 +57,7 @@ export class CivilianRemote {
   }
 
   /** The brain with its worker, or computing in the main thread alone where the browser has none (or it would not start: logged). Its traffic counts into `traffic`. */
-  static open(onFail: (err: Error) => void, traffic: CivilianTraffic = { postedMessages: 0, postedBytes: 0, heardMessages: 0, heardBytes: 0, lateAnswers: 0 }): CivilianRemote {
+  static open(onFail: (err: Error) => void, traffic: CivilianTraffic = { postedMessages: 0, postedBytes: 0, heardMessages: 0, lateAnswers: 0 }): CivilianRemote {
     if (typeof Worker === "undefined") return new CivilianRemote(null, onFail, traffic);
     try {
       return new CivilianRemote(new Worker(new URL("./civilian-worker.ts", import.meta.url), { type: "module" }), onFail, traffic);
@@ -139,7 +138,6 @@ export class CivilianRemote {
       this.fail(new Error(message.message));
       return;
     }
-    this.traffic.heardBytes += answerBuffers(message.answer).reduce((bytes, buffer) => bytes + buffer.byteLength, 0);
     if (message.answer.tick < this.state.nextTick) this.traffic.lateAnswers++;
     else this.heard.set(message.answer.tick, message.answer);
   }

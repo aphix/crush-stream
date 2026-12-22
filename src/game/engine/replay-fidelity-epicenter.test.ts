@@ -40,6 +40,7 @@ function replays(name: string, spawns: Spawn[]): void {
   expect(a.pose.max, `${name}: a car strays from the live sim (m): pose`).toBe(0);
   expect(a.vel.max, `${name}: a car strays from the live sim (m/s): vel`).toBe(0);
   expect(a.crush.max, `${name}: a car strays from the live sim (m): crush`).toBe(0);
+  expect(a.loose.max, `${name}: a torn part strays from the live sim`).toBe(0);
 }
 
 describe("given a derby crash recorded with the epicenter activation on", () => {
@@ -86,6 +87,7 @@ describe("given a clip whose first keyframe finds a wreck frozen (the activation
     expect(a.pose.max, "a car strays from the live sim (m): pose").toBe(0);
     expect(a.vel.max, "a car strays from the live sim (m/s): vel").toBe(0);
     expect(a.crush.max, "a car strays from the live sim (m): crush").toBe(0);
+    expect(a.loose.max, "a torn part strays from the live sim").toBe(0);
   });
 
   it("when that wreck drives on frozen at 36 m/s (sideswiped 1.5 s in, its drivetrain alive) into a parked car, then the replay from that keyframe matches the live sim at every step, to the bit", () => {
@@ -108,5 +110,6 @@ describe("given a clip whose first keyframe finds a wreck frozen (the activation
     expect(a.pose.max, "a car strays from the live sim (m): pose").toBe(0);
     expect(a.vel.max, "a car strays from the live sim (m/s): vel").toBe(0);
     expect(a.crush.max, "a car strays from the live sim (m): crush").toBe(0);
+    expect(a.loose.max, "a torn part strays from the live sim").toBe(0);
   });
 });

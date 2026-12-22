@@ -4,13 +4,13 @@ import { CAR_DOOR, carDoorOpennessOf } from "../ai/civilians/civilian-car-door.t
 import { ARM, armChannel, CHANNEL, CHANNELS, EXPRESSIVE, LEG, legChannel, MIRROR_CHANNEL, MIRROR_SIGN, sideSign } from "./civilian-anim-channels.ts";
 import { CLIPS, type TrackSpec } from "./civilian-anim-clips.ts";
 import type { PoseSmoothing } from "./civilian-anim-smoothing.ts";
-import { FOREARM_LENGTH, HIP_X, HIP_Y, renderRig, setTorsoRotation, SHIN_LENGTH, SHOULDER_X, THIGH_LENGTH, UPPER_ARM_LENGTH, type PoseSink } from "./civilian-anim-rig.ts";
+import { FOREARM_LENGTH, HIP_X, HIP_Y, renderRig, setTorsoRotation, SHIN_LENGTH, SHOULDER_X, SIP, THIGH_LENGTH, UPPER_ARM_LENGTH, type PoseSink } from "./civilian-anim-rig.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
 import { STOOP } from "../world/openworld/openworld-facade-solids.ts";
 import type { Stoops } from "../world/openworld/openworld-stoops.ts";
 import { WALK_SPEED } from "./walker-locomotion.ts";
-import { POSE_ARM_OUT } from "./civilian-art-constants.ts";
-import { HEAD_YAW_LIMIT, PITCH_LIMIT } from "./civilian-gaze-constants.ts";
+import { POSE_ARM_OUT, POSE_FOOT_FOLLOW } from "./civilian-art-constants.ts";
+import { HEAD_YAW_LIMIT, PITCH_LIMIT, TORSO_YAW_LIMIT } from "./civilian-gaze-constants.ts";
 import { LEVEL_THIGHS, readSeat, SEAT_DEPTH, SEAT_PITCH, SEAT_REAR, SEAT_SWING, seatQuery } from "./dummy-seat.ts";
 import { blankStance, walkStance, type Stance } from "./people.ts";
 import { ANKLE_Y, PARTS, SHOULDER_Y } from "./ragdoll-body.ts";
@@ -45,6 +45,8 @@ export type ActivityPose = {
   gazeYaw: number;
   gazePitch: number;
   gazeTorso: number;
+  /** A cup in the +x hand: 0 none, to 1 as the hand closes on it, to 2 at the mouth; any at all keeps a clip's main limbs on the other side. */
+  cup: number;
 };
 
 const ACTIVITY_NAMES = Object.keys(ACTIVITY) as ActivityName[];
@@ -206,7 +208,7 @@ const RECOIL_AMPLITUDE = { calm: 0.7, jumpy: 1.3 } as const;
  * frame must allocate nothing, so doubles go through these slots and the functions take indices and objects: the two-bone solve's reach and answer, a door point's height,
  * the door's openness and the reach's weight, and the pace and the amplitude of the person.
  */
-const scratch = new Float64Array(16);
+const scratch = new Float64Array(17);
 const SOLVE_UPPER = 0;
 const SOLVE_LOWER = 1;
 const SOLVE_FORWARD = 2;
@@ -224,6 +226,8 @@ const RISER_SHIFT = 13;
 /** 1 while her seat is a stoop tread whose table the hips follow: her root stands on the tread, so no floor under the hips is added to it. */
 const ON_STOOP_SEAT = 14;
 const SEATED_HIP = 15;
+/** How far (0 to 1) she is walking up a stoop's steps (`readClimb`). */
+const CLIMB = 16;
 
 const channels = new Float64Array(CHANNELS);
 const torsoInverse = new THREE.Quaternion();
@@ -285,7 +289,7 @@ function fillBase(pose: ActivityPose): void {
 
 /** Which of the two mirrorings (0: main limbs on -x, 1: on +x) a clip runs in: her right for a right-sided clip, toward a partner it reacts to, else her handedness. */
 function mirrorIndexOf(pose: ActivityPose, side: number): number {
-  if (side === CLIP_SIDE.right) return MAIN_ON_MINUS_X;
+  if (side === CLIP_SIDE.right || pose.cup > 0) return MAIN_ON_MINUS_X;
   if (side === CLIP_SIDE.partner && pose.hasPartner && Math.abs(pose.bearing) > BEARING_DEAD_ZONE) return pose.bearing > 0 ? 1 : 0;
   return (pose.variant & HANDEDNESS_BIT) === 0 ? 1 : 0;
 }
@@ -453,8 +457,40 @@ const SEATED_HEEL_MARGIN_M = 0.02;
 const SEATED_EASE_M = 0.09;
 /** How far (m) a shoe's toe stands ahead of its ankle: the foot part's far end. */
 const TOE_AHEAD = PARTS[10].c[2] + PARTS[10].h[2];
+/** Going up, a foot looks this much (m) past its toe for the next tread, half a riser's ease: it is on top of the step when the toe gets to the riser. */
+const CLIMB_TOE_M = 0.07;
+/** She is going up where the steps rise between this far (m) behind her and this far ahead: a stride's reach of either foot. Behind stays short of `DOOR_DEPTH`, past which the house's inside reads as the street. */
+const CLIMB_BEHIND_M = 0.28;
+const CLIMB_AHEAD_M = 0.65;
+/** A rise of this much (m) over that reach counts as climbing in full. */
+const CLIMB_FULL_M = STOOP.rise / 2;
 /** A rise under this (m) is not worth a solve. */
 const NEGLIGIBLE_RISE = 1e-4;
+
+/** `scratch[CLIMB]` for a walker on a stoop's spur: 0 going down, on the flat or standing. Going down is left to the plain walk: its foot held level and longer on the tread behind floats over the one below. */
+function readClimb(pose: ActivityPose): void {
+  scratch[CLIMB] = 0;
+  if (pose.stoops === null) return;
+  const sine = Math.sin(pose.yaw);
+  const cosine = Math.cos(pose.yaw);
+  footX[ANKLE_AT] = pose.x;
+  footZ[ANKLE_AT] = pose.z;
+  footX[TOE_AT] = pose.x + sine * CLIMB_AHEAD_M;
+  footZ[TOE_AT] = pose.z + cosine * CLIMB_AHEAD_M;
+  footX[HEEL_AT] = pose.x - sine * CLIMB_BEHIND_M;
+  footZ[HEEL_AT] = pose.z - cosine * CLIMB_BEHIND_M;
+  for (let sample = 0; sample <= HEEL_AT; sample++) pose.stoops.liftFeet(footX, footZ, footY, sample);
+  const rise = Math.max(footY[ANKLE_AT]!, footY[TOE_AT]!) - Math.min(footY[ANKLE_AT]!, footY[HEEL_AT]!);
+  scratch[CLIMB] = Math.min(1, rise / CLIMB_FULL_M) * Math.min(1, pose.speed / LEG_FLOOR_ABOVE);
+}
+
+/** Going up, each foot is held level on its tread: following its bent shin, as on the flat, it would tip its toe into the step. */
+function levelClimbingFeet(): void {
+  for (let side = 0; side < 2; side++) {
+    const leg = legChannel(side, 0);
+    channels[leg + LEG.turnedOver] = channels[leg + LEG.turnedOver]! - scratch[CLIMB]! * POSE_FOOT_FOLLOW * (channels[leg + LEG.swing]! + channels[leg + LEG.knee]!);
+  }
+}
 
 /**
  * On a stoop's spur, each leg's ankle (where the walk put it) stands on the tread under it: the stoops give that tread's height, and the leg is solved again to reach the ankle that much higher (or lower)
@@ -473,6 +509,7 @@ function plantOnTreads(pose: ActivityPose, seated = false): void {
   const sine = Math.sin(pose.yaw);
   const cosine = Math.cos(pose.yaw);
   const heelBehind = seated ? HEEL_BEHIND + SEATED_HEEL_MARGIN_M + SEATED_EASE_M / 2 : HEEL_BEHIND;
+  const toeAhead = seated ? TOE_AHEAD : TOE_AHEAD + scratch[CLIMB]! * CLIMB_TOE_M;
   for (let side = 0; side < 2; side++) {
     const leg = legChannel(side, 0);
     const upper = channels[leg + LEG.swing]!;
@@ -483,8 +520,8 @@ function plantOnTreads(pose: ActivityPose, seated = false): void {
     const across = sideSign(side) * HIP_X + channels[CHANNEL.pelvisSide]!;
     footX[0] = pose.x + cosine * across + sine * ahead;
     footZ[0] = pose.z - sine * across + cosine * ahead;
-    footX[TOE_AT] = footX[ANKLE_AT]! + sine * TOE_AHEAD;
-    footZ[TOE_AT] = footZ[ANKLE_AT]! + cosine * TOE_AHEAD;
+    footX[TOE_AT] = footX[ANKLE_AT]! + sine * toeAhead;
+    footZ[TOE_AT] = footZ[ANKLE_AT]! + cosine * toeAhead;
     footX[HEEL_AT] = footX[ANKLE_AT]! - sine * heelBehind;
     footZ[HEEL_AT] = footZ[ANKLE_AT]! - cosine * heelBehind;
     let highest = 0;
@@ -506,17 +543,22 @@ function plantOnTreads(pose: ActivityPose, seated = false): void {
   }
 }
 
-/** With `plant`, each leg reaches its ankle to the floor `footZ` ahead of the hip: the knee bends as the pelvis sinks, the feet stay put. */
+/** With `plant`, each leg reaches its ankle to the floor `footZ` ahead of the hip (higher as `turnedOver` stands the foot on its toes): the knee bends as the pelvis sinks, the feet stay put. */
 function solveLegs(): void {
-  const plant = channels[CHANNEL.plant]!;
+  const plant = Math.min(1, channels[CHANNEL.plant]!);
   if (plant <= NEGLIGIBLE_WEIGHT) return;
+  channels[CHANNEL.plant] = plant;
   const hipY = HIP_Y - channels[CHANNEL.pelvisDrop]!;
   for (let side = 0; side < 2; side++) {
     const leg = legChannel(side, 0);
     scratch[SOLVE_UPPER] = THIGH_LENGTH;
     scratch[SOLVE_LOWER] = SHIN_LENGTH;
     scratch[SOLVE_FORWARD] = channels[leg + LEG.footZ]! - channels[CHANNEL.pelvisForward]!;
-    scratch[SOLVE_DOWN] = hipY - ANKLE_Y - channels[CHANNEL.footRaise]!;
+    // A foot turns over only as it is planted: the leg lifts the ankle for the turn by `plant` too, so a turn ahead of it puts the toes through the floor.
+    const over = channels[leg + LEG.turnedOver]! * plant * plant;
+    channels[leg + LEG.turnedOver] = over;
+    // Past a quarter turn the sole is on top: the ankle's height is the toe's reach alone.
+    scratch[SOLVE_DOWN] = hipY - ANKLE_Y * Math.max(0, Math.cos(over)) - TOE_AHEAD * Math.sin(over) - channels[CHANNEL.footRaise]!;
     solveTwoBone();
     channels[leg + LEG.swing] = channels[leg + LEG.swing]! + plant * (scratch[SOLVE_LINE]! - scratch[SOLVE_OFFSET]! - channels[leg + LEG.swing]!);
     channels[leg + LEG.knee] = channels[leg + LEG.knee]! + plant * (scratch[SOLVE_BEND]! - channels[leg + LEG.knee]!);
@@ -602,6 +644,62 @@ function reachForDoor(pose: ActivityPose): void {
   }
 }
 
+/** Seated, her fingertips lie this far (m) down a level thigh from the hip, a little above the knee, less the steeper it is (her arms are too short for a bar stool's), this far over the bone (the cloth and half a hand) and this far out from the middle line; the forearm rolls this much (rad) to turn the palm down. Tuned by eye. */
+const LAP_ALONG = 0.38;
+const LAP_OVER = 0.1;
+const LAP_OUT = 0.11;
+const PALM_DOWN = 1.2;
+
+/** With `lap`, each hand reaches for the top of its own thigh as the legs have it, whatever the seat's height. */
+function restHands(): void {
+  const weight = channels[CHANNEL.lap]!;
+  if (weight <= NEGLIGIBLE_WEIGHT) return;
+  const hipY = HIP_Y - channels[CHANNEL.pelvisDrop]!;
+  for (let side = 0; side < 2; side++) {
+    const arm = armChannel(side, 0);
+    const thigh = channels[legChannel(side, 0) + LEG.swing]!;
+    const sine = Math.sin(thigh);
+    const cosine = Math.cos(thigh);
+    const along = -sine * LAP_ALONG;
+    channels[arm + ARM.handZ] = channels[CHANNEL.pelvisForward]! - sine * along + cosine * LAP_OVER;
+    channels[arm + ARM.handY] = hipY - cosine * along - sine * LAP_OVER;
+    channels[arm + ARM.handOut] = LAP_OUT;
+    channels[arm + ARM.hand] = Math.max(channels[arm + ARM.hand]!, weight);
+    channels[arm + ARM.roll] = -sideSign(side) * PALM_DOWN * weight;
+  }
+}
+
+/** The +x hand's fingertips with a cup (m): how far over the waist, ahead and out she holds it, clear over a table. Tuned by eye. */
+const CUP_HELD = { over: 0.28, ahead: 0.38, out: 0.2 } as const;
+const CUP_SIDE = 1;
+
+function holdCup(pose: ActivityPose): void {
+  const held = Math.min(1, pose.cup);
+  if (held <= NEGLIGIBLE_WEIGHT) return;
+  const arm = armChannel(CUP_SIDE, 0);
+  const up = HIP_Y + CUP_HELD.over - channels[CHANNEL.pelvisDrop]!;
+  const reaching = channels[arm + ARM.hand]!;
+  // A hand already on its way somewhere eases over from there; an idle one eases by its reach alone.
+  const share = reaching > NEGLIGIBLE_WEIGHT ? held : 1;
+  channels[arm + ARM.handY] = channels[arm + ARM.handY]! + share * (up - channels[arm + ARM.handY]!);
+  channels[arm + ARM.handZ] = channels[arm + ARM.handZ]! + share * (CUP_HELD.ahead - channels[arm + ARM.handZ]!);
+  channels[arm + ARM.handOut] = channels[arm + ARM.handOut]! + share * (CUP_HELD.out - channels[arm + ARM.handOut]!);
+  channels[arm + ARM.hand] = Math.max(reaching, held);
+  channels[arm + ARM.roll] = channels[arm + ARM.roll]! * (1 - held);
+}
+
+/** The arm on its way from where the cup is held (`solveHands`) to her lips. */
+function sip(pose: ActivityPose): void {
+  const raised = pose.cup - 1;
+  if (raised <= 0) return;
+  const arm = armChannel(CUP_SIDE, 0);
+  channels[arm + ARM.sweep] = channels[arm + ARM.sweep]! + raised * (SIP.sweep - channels[arm + ARM.sweep]!);
+  channels[arm + ARM.swing] = channels[arm + ARM.swing]! + raised * (SIP.swing - channels[arm + ARM.swing]!);
+  channels[arm + ARM.twist] = channels[arm + ARM.twist]! + raised * (SIP.twist - channels[arm + ARM.twist]!);
+  channels[arm + ARM.elbow] = channels[arm + ARM.elbow]! + raised * (SIP.elbow - channels[arm + ARM.elbow]!);
+  channels[arm + ARM.out] = channels[arm + ARM.out]! * (1 - raised);
+}
+
 /** The head turned toward her partner by the `lookAtPartner` channel's share. */
 function lookAtPartner(pose: ActivityPose): void {
   if (!pose.hasPartner) return;
@@ -609,10 +707,15 @@ function lookAtPartner(pose: ActivityPose): void {
   channels[CHANNEL.headYaw] = channels[CHANNEL.headYaw]! + channels[CHANNEL.lookAtPartner]! * turn;
 }
 
-/** Her gaze on top of the clip's head and torso (it looks at her partner itself), the head within its limits. */
+/** The clip's and the gaze's head turns together go no farther than this (rad): over her shoulder, not behind her. */
+const OVER_SHOULDER = Math.PI / 2;
+
+/** Her gaze on top of the clip's head and torso (it looks at her partner itself), the head within its limits; what the two head turns ask past the neck's is the torso's, inside the gaze's own torso limit. */
 function applyGaze(pose: ActivityPose): void {
-  channels[CHANNEL.torsoTwist] = channels[CHANNEL.torsoTwist]! + pose.gazeTorso;
-  channels[CHANNEL.headYaw] = Math.max(-HEAD_YAW_LIMIT, Math.min(HEAD_YAW_LIMIT, channels[CHANNEL.headYaw]! + pose.gazeYaw));
+  const turn = Math.max(-OVER_SHOULDER, Math.min(OVER_SHOULDER, channels[CHANNEL.headYaw]! + pose.gazeYaw));
+  const neck = Math.max(-HEAD_YAW_LIMIT, Math.min(HEAD_YAW_LIMIT, turn));
+  channels[CHANNEL.headYaw] = neck;
+  channels[CHANNEL.torsoTwist] = channels[CHANNEL.torsoTwist]! + Math.max(-TORSO_YAW_LIMIT, Math.min(TORSO_YAW_LIMIT, pose.gazeTorso + turn - neck));
   channels[CHANNEL.headPitch] = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, channels[CHANNEL.headPitch]! + pose.gazePitch));
 }
 
@@ -631,7 +734,11 @@ export function poseActivity(sink: PoseSink, slot: number, pose: ActivityPose, s
     scratch[ON_STOOP_SEAT] = 0;
   }
   seatPelvis(pose);
-  if (pose.onSpur) plantOnTreads(pose);
+  if (pose.onSpur) {
+    readClimb(pose);
+    plantOnTreads(pose);
+    levelClimbingFeet();
+  }
   if (pose.gazed) applyGaze(pose);
   solveLegs();
   const seated = channels[CHANNEL.seat]! > NEGLIGIBLE_WEIGHT;
@@ -640,7 +747,10 @@ export function poseActivity(sink: PoseSink, slot: number, pose: ActivityPose, s
     if (seated && seatAt >= 0) settleOnTread(pose, sink, seatAt);
   }
   reachForDoor(pose);
+  restHands();
+  holdCup(pose);
   solveHands();
+  sip(pose);
   if (!pose.gazed) lookAtPartner(pose);
   smoothing?.apply(civilian, pose.activity, pose.speed > WALKING_ABOVE ? 1 : 0, channels);
   renderRig(sink, slot, pose, channels);

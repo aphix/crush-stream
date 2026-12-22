@@ -51,6 +51,12 @@ describe("given the walker's key line", () => {
     for (const text of ["scroll or hold Tab weapons", "right button aim", "left click fire", "F get in at your car's driver door"]) expect(line, text).toContain(text);
   });
 
+  it("when he is on foot in the open world, then the line names the interact control: E on a keyboard, D-pad right on a pad", () => {
+    expect(footKeys(null, null, { slot: 0 }), "keyboard").toContain("E interact");
+    expect(footKeys("xbox", null, { slot: 0 }), "pad").toContain("D-pad → interact");
+    expect(footKeys(null, null), "in any other scene").not.toContain("interact");
+  });
+
   it("when he is armed on a pad, then the line names the wheel on LB (L1), aim on LT (L2) and fire on RT (R2), and no RB weapon step", () => {
     const xbox = footKeys("xbox", null, { slot: 0 });
     expect(xbox).toContain("hold LB weapon wheel · tap LB arm / put away · LT aim · RT fire");

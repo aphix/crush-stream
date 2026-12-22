@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { driverLook, JEANS, type DriverLook } from "./driver-look.ts";
+import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
+import { seatTableOf, SEAT_TABLE_SIZE } from "./dummy-seat.ts";
+import { driverLook, JEANS, OUTFIT, type DriverLook } from "./driver-look.ts";
 import { DummyMesh } from "./ragdoll-mesh.ts";
 import { JOINTS, PARTS } from "./ragdoll-body.ts";
 import { BODY_VERTICES, bodyIndex } from "./dummy-bodies.ts";
@@ -820,6 +822,28 @@ describe("given the people's shader and its shadow depth shader", () => {
       const exit = shader.vertexShader.indexOf("gl_Position = vec4(2.0, 2.0, 2.0, 1.0);");
       expect(exit, "the exit is in the vertex stage").toBeGreaterThan(0);
       expect(exit, "and comes before the body is skinned").toBeLessThan(shader.vertexShader.indexOf("dollSkin(dollP, dollN);"));
+    }
+  });
+});
+
+describe("given a dummy mesh dressed in every build, outfit, cap and police look", () => {
+  it("when each look's seat table is looked up, then it equals the table made fresh for that look: no two seats share a key", () => {
+    const mesh = new DummyMesh(1);
+    const rows = mesh["rows"];
+    for (const woman of [false, true]) {
+      for (const portly of [false, true]) {
+        for (let outfit = 0; outfit < Object.keys(OUTFIT).length; outfit++) {
+          for (const cop of [false, true]) {
+            for (const hat of [null, 0x112233]) {
+              mesh.dress(0, cop, { woman, portly, outfit, hat, shirt: 0xc0392b, pants: JEANS, hair: 0x3a2618, mustache: hat !== null });
+              const fresh = new Float32Array(SEAT_TABLE_SIZE);
+              seatTableOf(mesh.geometry, rows, 0, fresh, 0);
+              const at = mesh.seatAt(0);
+              expect(firstMismatch(Array.from(mesh.seatTables.subarray(at, at + SEAT_TABLE_SIZE)), Array.from(fresh), 0), `woman ${woman}, portly ${portly}, outfit ${outfit}, cop ${cop}, hat ${hat}`).toBeUndefined();
+            }
+          }
+        }
+      }
     }
   });
 });

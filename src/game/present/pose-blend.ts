@@ -1,8 +1,7 @@
 import * as THREE from "three";
+import { TELEPORT_M } from "../kernel/constants.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 
-/** A body that moved further than this (m) in one step was placed (a respawn), not driven: it is drawn where it landed. */
-const TELEPORT = 5;
 /** Floats per body: position (3), quaternion (4), Euler angles (3). */
 const N = 10;
 const noop = (): void => {};
@@ -296,14 +295,14 @@ class CarBlend {
     this.stepped = true;
   }
 
-  /** Body `i` is drawn as it stands: placed in the last step (> `TELEPORT`), or moved since it. */
+  /** Body `i` is drawn as it stands: placed in the last step (> `TELEPORT_M`), or moved since it. */
   private stays(i: number): boolean {
     const { from, to } = this;
     const k = i * N;
     const dx = to[k]! - from[k]!;
     const dy = to[k + 1]! - from[k + 1]!;
     const dz = to[k + 2]! - from[k + 2]!;
-    return !same(this.bodies[i]!, to, i) || dx * dx + dy * dy + dz * dz > TELEPORT * TELEPORT;
+    return !same(this.bodies[i]!, to, i) || dx * dx + dy * dy + dz * dz > TELEPORT_M * TELEPORT_M;
   }
 
   /**
@@ -359,7 +358,7 @@ class CarBlend {
  * the frame's time between that write and the one before it, on the steps counted between them (`SkinTrack`, `PartTrack`);
  * a frame that ran one step draws `alpha` of the way, as the bodies. `restore` puts the written skin and parts back.
  *
- * Per step: `begin` before it and `end` after it. A body that was placed (> `TELEPORT`) or moved since the step (a respawn
+ * Per step: `begin` before it and `end` after it. A body that was placed (> `TELEPORT_M`) or moved since the step (a respawn
  * between frames) is drawn as it stands, and a placed car's skin as written.
  */
 export class PoseBlend {

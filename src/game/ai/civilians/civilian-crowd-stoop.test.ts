@@ -1,12 +1,17 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { FRAME_HZ } from "../../kernel/constants.ts";
-import { detAtan2, detCos, detSin } from "../../kernel/physics-core.js";
-import { DOOR, type Frontage, STOOP, stoopStepRange } from "../../world/openworld/openworld-facade-solids.ts";
+import { detAtan2, detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
+import { DOOR, type Frontage, hasStoop, homeFrontages, STOOP, stoopStepRange } from "../../world/openworld/openworld-facade-solids.ts";
+import { layOutLots } from "../../world/openworld/openworld-lots.ts";
+import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { Stoops } from "../../world/openworld/openworld-stoops.ts";
+import { type Place, PLACE_KIND } from "../../world/openworld/walk-graph.ts";
+import { PLACE_NAMES } from "./civilian-cast.ts";
 import { ACTIVITY, ACTIVITY_SECONDS, isSittingOrRising } from "./civilian-activity.ts";
 import { chestMet, LookRay, residentMet } from "./civilian-look.ts";
-import { CHEST_HEIGHT } from "./civilian-crowd-constants.ts";
+import { BODY_GAP, CHEST_HEIGHT } from "./civilian-crowd-constants.ts";
+import { lookOf } from "./civilian-look-word.ts";
 import { PoseSmoothing } from "../../present/civilian-anim-smoothing.ts";
 import { poseCivilian } from "../../present/civilian-pose.ts";
 import { surfaceContact } from "../../present/dummy-posed-census.test-util.ts";
@@ -14,9 +19,9 @@ import { posedOf } from "../../present/dummy-posed.test-util.ts";
 import { BONES_ATTRIBUTE } from "../../present/dummy-rig.ts";
 import { DummyMesh } from "../../present/ragdoll-mesh.ts";
 import { pooledCar } from "../../contact/crash-scenarios.test-util.ts";
-import { EVENT_KIND, LATERAL_MAX, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE } from "./civilian-constants.ts";
+import { CENTIMETRES_PER_METRE, DECISION_HZ, EVENT_KIND, FLAG, LATERAL_MAX, NEVER_TICK, NO_BEARING, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { PACE, people, sendAlong, streetEdge } from "./civilian-crowd-contact.test-util.ts";
-import { FRAME_SECONDS, newCrowd } from "./civilian-crowd.test-util.ts";
+import { carAtWalker, FRAME_SECONDS, newCrowd } from "./civilian-crowd.test-util.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
 import { buildFixtureMap } from "./civilian-graph.test-util.ts";
 import { readActivity } from "./society-activity.ts";
@@ -37,6 +42,16 @@ function leaving(stoops: Stoops | null, coming = false): { crowd: CivilianCrowd;
   if (coming) sendAlong(crowd, person, EDGE, EDGE.to, EDGE.from);
   else sendAlong(crowd, person, EDGE, EDGE.from, EDGE.to);
   return { crowd, person };
+}
+
+/** The trouble resident `person` last saw is at (x, z), noticed at once. */
+function seesTrouble(crowd: CivilianCrowd, person: number, x: number, z: number): void {
+  const row = person * RESIDENT_INT_STRIDE;
+  const { ints } = crowd.state;
+  ints[row + RESIDENT_INT.alarmDelay] = 0;
+  ints[row + RESIDENT_INT.alarmVictim] = NO_PLACE;
+  ints[row + RESIDENT_INT.alarmX] = Math.round(x * CENTIMETRES_PER_METRE);
+  ints[row + RESIDENT_INT.alarmZ] = Math.round(z * CENTIMETRES_PER_METRE);
 }
 
 /** Her height `metres` out from her door: the crowd stepped to the second she is there. */
@@ -106,8 +121,40 @@ describe("given a resident who walks out of a rowhome's door along the way its s
   });
 });
 
+describe("given a resident who sees trouble in the street as she walks down her stoop", () => {
+  const ALARM_TICK = 1;
+  const HAZARD_AHEAD = 10;
+
+  /** Her feet's height, and the tread's under her, `metres` of her walk out from the door, flinching from what she saw at `ALARM_TICK`. */
+  function flinchingAt(doorNodes: readonly number[], metres: number): { feet: number; tread: number } {
+    const stoops = new Stoops([HOUSE], doorNodes);
+    const { crowd, person } = leaving(stoops);
+    seesTrouble(crowd, person, START.x + EDGE.dirX * HAZARD_AHEAD, START.z + EDGE.dirZ * HAZARD_AHEAD);
+    crowd.state.ints[person * RESIDENT_INT_STRIDE + RESIDENT_INT.alarmTick] = ALARM_TICK;
+    // Come from outside, she has no door clip at the start of her walk to hide the flinch.
+    crowd.state.ints[person * RESIDENT_INT_STRIDE + RESIDENT_INT.flags]! |= FLAG.fromOutside;
+    crowd.step(metres / PACE, [], true);
+    expect(crowd.poses.activity[person], "control: she is flinching").toBe(ACTIVITY.recoil);
+    const tread = new Float32Array(1);
+    stoops.liftFeet(Float32Array.of(crowd.poses.x[person]!), Float32Array.of(crowd.poses.z[person]!), tread, 0);
+    return { feet: crowd.poses.feetY[person]!, tread: tread[0]! };
+  }
+
+  it("when she flinches on the steps of her door's spur, then her feet are on the tread under her", () => {
+    const { feet, tread } = flinchingAt([EDGE.from], (STEP_3.near + STEP_3.far) / 2);
+    expect(tread, "control: she is over the steps (m)").toBeGreaterThan(STOOP.rise);
+    expect(feet, "her feet (m)").toBeCloseTo(tread, 5);
+  });
+
+  it("when she flinches on a walk that is not the door's spur, then she stays at the street's height", () => {
+    expect(flinchingAt([], (STEP_3.near + STEP_3.far) / 2).feet).toBe(0);
+  });
+});
+
 describe("given a rowhome whose stoop runs out across the sidewalk a resident walks", () => {
-  it("when she walks past it on the side of the lane nearest the houses, then she is drawn at least the stoop's run and 0.6 m out from the facade while level with it", () => {
+  const TROUBLE_AHEAD = 10;
+  /** Each step, 0.1 s apart, at which she is drawn level with the stoop as she walks past on the side of the lane nearest the houses: how far out from the facade, and what she is doing. `alarmed`: she sees trouble ahead just before she is level with its middle. */
+  function walkPast(alarmed: boolean): { out: number; activity: number }[] {
     const yaw = HOUSE_YAW + Math.PI / 2;
     const mid = EDGE.length / 2;
     const mx = START.x + EDGE.dirX * mid;
@@ -116,7 +163,11 @@ describe("given a rowhome whose stoop runs out across the sidewalk a resident wa
     const house: Frontage = { ...HOUSE, yaw, x: mx - 1.5 * EDGE.dirZ - DOOR.across * EDGE.dirX, z: mz + 1.5 * EDGE.dirX - DOOR.across * EDGE.dirZ };
     const { crowd, person } = leaving(new Stoops([house]));
     crowd.state.floats[person * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.lateral] = -LATERAL_MAX;
-    let level = 0;
+    if (alarmed) {
+      seesTrouble(crowd, person, mx + EDGE.dirX * TROUBLE_AHEAD, mz + EDGE.dirZ * TROUBLE_AHEAD);
+      crowd.state.ints[person * RESIDENT_INT_STRIDE + RESIDENT_INT.alarmTick] = Math.floor((mid / PACE) * DECISION_HZ);
+    }
+    const level: { out: number; activity: number }[] = [];
     for (let t = (mid - 1.5) / PACE; t <= (mid + 1.5) / PACE; t += 0.1) {
       crowd.step(t, [], true);
       const dx = crowd.poses.x[person]! - house.x;
@@ -124,10 +175,21 @@ describe("given a rowhome whose stoop runs out across the sidewalk a resident wa
       const out = dx * EDGE.dirZ - dz * EDGE.dirX;
       const across = dx * EDGE.dirX + dz * EDGE.dirZ - DOOR.across;
       if (Math.abs(across) > STOOP.width / 2) continue;
-      level++;
-      expect(out, `out from the facade, ${across.toFixed(2)} m across the door line`).toBeGreaterThanOrEqual(STOOP.run + 0.6 - 1e-4);
+      level.push({ out, activity: crowd.poses.activity[person]! });
     }
-    expect(level, "steps at which she was level with the stoop").toBeGreaterThan(3);
+    return level;
+  }
+
+  it("when she walks past it on the side of the lane nearest the houses, then she is drawn at least the stoop's run and 0.6 m out from the facade while level with it", () => {
+    const level = walkPast(false);
+    expect(level.length, "steps at which she was level with the stoop").toBeGreaterThan(3);
+    for (const { out } of level) expect(out, "out from the facade (m)").toBeGreaterThanOrEqual(STOOP.run + 0.6 - 1e-4);
+  });
+
+  it("when she flinches from trouble ahead while level with it, then she is still drawn at least the stoop's run and 0.6 m out from the facade", () => {
+    const flinching = walkPast(true).filter(({ activity }) => activity === ACTIVITY.recoil);
+    expect(flinching.length, "steps at which she was level with the stoop and flinching").toBeGreaterThan(3);
+    for (const { out } of flinching) expect(out, "out from the facade (m)").toBeGreaterThanOrEqual(STOOP.run + 0.6 - 1e-4);
   });
 
   it("when a point on a stoop's middle is kept out, then it lands the stoop's run and 0.6 m out from the facade on the same line across; a point 3 m to the side is not moved", () => {
@@ -205,6 +267,171 @@ describe("given a resident the law draws on a rowhome's landing or on the sidewa
   });
 });
 
+describe("given the city's own map, its residents standing out at a door by their rows", () => {
+  const city = buildOpenWorldMap(layOutLots());
+  const stooped = city.places.filter((place) => place.doorNode >= 0 && hasStoop(place));
+  const home = stooped.find((place) => place.kind === PLACE_KIND.home)!;
+  /** The pigeon coop and the rooftop deck, on two rowhomes' roofs: each is entered by its house's own door. */
+  const roofPlaces = [PLACE_NAMES.salCoop, PLACE_NAMES.okaforDeck].map((name) => city.places.find((place) => place.name === name)!);
+  const shop = city.places.find((place) => place.kind === PLACE_KIND.shop && place.doorNode >= 0)!;
+  const ARRIVES = 2;
+  const HAZARD_OUT = 10;
+  /** What the separation's passes may leave of a gap (m). */
+  const RESIDUAL = 0.005;
+
+  /** Residents out at `place`'s door for `purpose`, one for each of `laterals`, the hazard they look at `HAZARD_OUT` m out in the street. */
+  function standing(place: Place, purpose: number, laterals: readonly number[]): { crowd: CivilianCrowd; persons: number[] } {
+    const crowd = newCrowd(city);
+    crowd.stoops = new Stoops(homeFrontages(stooped), stooped.map((other) => other.doorNode));
+    const persons = people(crowd, laterals.length, true);
+    const { ints, floats } = crowd.state;
+    for (const [at, person] of persons.entries()) {
+      const row = person * RESIDENT_INT_STRIDE;
+      ints[row + RESIDENT_INT.pathCount] = 0;
+      ints[row + RESIDENT_INT.place] = city.places.indexOf(place);
+      ints[row + RESIDENT_INT.fromPlace] = city.places.indexOf(place);
+      ints[row + RESIDENT_INT.legPurpose] = purpose;
+      ints[row + RESIDENT_INT.companion] = NO_PLACE;
+      ints[row + RESIDENT_INT.departTick] = ARRIVES;
+      ints[row + RESIDENT_INT.arriveTick] = ARRIVES;
+      ints[row + RESIDENT_INT.nextDecisionTick] = NEVER_TICK;
+      seesTrouble(crowd, person, place.doorX + detCos(place.yaw) * HAZARD_OUT, place.doorZ - detSin(place.yaw) * HAZARD_OUT);
+      floats[person * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.lateral] = laterals[at]!;
+    }
+    return { crowd, persons };
+  }
+
+  it("when one stands at her rowhome's door and one at a shop's, then the first is on the landing and the second at the street's height", () => {
+    for (const purpose of [PURPOSE.stoopTalk, PURPOSE.lookOn]) {
+      for (const [place, height] of [[home, STOOP.sill], [shop, 0]] as const) {
+        const { crowd, persons } = standing(place, purpose, [0]);
+        crowd.step(ARRIVES / DECISION_HZ + 2, [], true);
+        expect(crowd.poses.shown[persons[0]!], `${place.name}, purpose ${purpose}: drawn`).toBe(1);
+        expect(crowd.poses.feetY[persons[0]!], `${place.name}, purpose ${purpose}: her feet (m)`).toBeCloseTo(height, 3);
+      }
+    }
+  });
+
+  /** The crowd at the middle of `person`'s flinch from the trouble she sees, as the jumpiest makes it: a step back of the whole `RECOIL_STEP_METRES`. */
+  function midFlinch(crowd: CivilianCrowd, person: number): void {
+    crowd.state.jumpyLook[person] = lookOf(crowd.state.seed, crowd.state.ints, person * RESIDENT_INT_STRIDE);
+    crowd.state.jumpy[person] = 1;
+    crowd.step(ARRIVES / DECISION_HZ + ACTIVITY_SECONDS.recoil / 2, [], true);
+    expect(crowd.poses.activity[person], "control: she is flinching").toBe(ACTIVITY.recoil);
+  }
+
+  it("when she flinches back from trouble in the street, then she stays on the landing: not through the house's face and down to the street", () => {
+    const { crowd, persons } = standing(home, PURPOSE.lookOn, [0]);
+    midFlinch(crowd, persons[0]!);
+    expect(crowd.poses.feetY[persons[0]!], "her feet (m)").toBeCloseTo(STOOP.sill, 3);
+  });
+
+  it("when she stands alone at the landing's side and flinches along the front past its edge, then she stays on the landing, no nearer the steps", () => {
+    const { crowd, persons } = standing(home, PURPOSE.lookOn, [LATERAL_MAX]);
+    const [person] = persons as [number];
+    seesTrouble(crowd, person, home.doorX - detSin(home.yaw) * HAZARD_OUT, home.doorZ - detCos(home.yaw) * HAZARD_OUT);
+    midFlinch(crowd, person);
+    const dx = crowd.poses.x[person]! - home.doorX;
+    const dz = crowd.poses.z[person]! - home.doorZ;
+    expect(dx * detSin(home.yaw) + dz * detCos(home.yaw), "control: she is held at the side (m across)").toBeCloseTo(0.65, 2);
+    expect(crowd.poses.feetY[person], "her feet (m)").toBeCloseTo(STOOP.sill, 3);
+    expect(Math.abs(dx * detCos(home.yaw) - dz * detSin(home.yaw)), "how far she moved toward the steps (m)").toBeLessThan(0.02);
+  });
+
+  /** Puts resident `person` of `crowd`, standing at her door, in a fight met `out` m out from the home's face on its door's line, with `partner` (-1: nobody). */
+  function putInFight(crowd: CivilianCrowd, person: number, partner: number, out: number): void {
+    const [front] = homeFrontages([home]) as [Frontage];
+    const row = person * RESIDENT_INT_STRIDE;
+    const { ints } = crowd.state;
+    ints[row + RESIDENT_INT.fightTick] = ARRIVES;
+    ints[row + RESIDENT_INT.fightPartner] = partner;
+    ints[row + RESIDENT_INT.fightBearing] = NO_BEARING;
+    ints[row + RESIDENT_INT.fightX] = Math.round((front.x + detCos(front.yaw) * out + detSin(front.yaw) * DOOR.across) * CENTIMETRES_PER_METRE);
+    ints[row + RESIDENT_INT.fightZ] = Math.round((front.z - detSin(front.yaw) * out + detCos(front.yaw) * DOOR.across) * CENTIMETRES_PER_METRE);
+  }
+
+  it("when two fight at the door, then both are on the landing, and the one a client hears knocked out is thrown from its height", () => {
+    const { crowd, persons } = standing(home, PURPOSE.fight, [0, 0]);
+    const [victim, striker] = persons as [number, number];
+    putInFight(crowd, victim, striker, 0);
+    putInFight(crowd, striker, victim, 0);
+    const at = ARRIVES / DECISION_HZ + 2;
+    crowd.step(at, [], false);
+    for (const person of persons) {
+      expect(crowd.poses.partner[person], "control: in the fight").toBe(person === victim ? striker : victim);
+      expect(crowd.poses.feetY[person], "a fighter's feet (m)").toBeCloseTo(STOOP.sill, 3);
+    }
+    crowd.takeStrikes();
+    crowd.hear(Float64Array.of(EVENT_KIND.knock, victim, at, EVENT_KIND.push, victim, at, EVENT_KIND.alongside, striker, at));
+    crowd.step(at + FRAME_SECONDS, [], false);
+    const strikes = crowd.takeStrikes();
+    expect(strikes.length, "one throw").toBe(1);
+    expect(strikes[0]!.guard, "the one knocked out").toBe(victim);
+    expect(strikes[0]!.y, "where she starts (m)").toBeCloseTo(STOOP.sill, 2);
+  });
+
+  it("when one fights on the third step, then she is on that step", () => {
+    const { crowd, persons } = standing(home, PURPOSE.fight, [0]);
+    putInFight(crowd, persons[0]!, -1, (STEP_3.near + STEP_3.far) / 2);
+    crowd.step(ARRIVES / DECISION_HZ + 2, [], true);
+    expect(crowd.poses.shown[persons[0]!], "drawn").toBe(1);
+    expect(crowd.poses.feetY[persons[0]!], "her feet (m)").toBeCloseTo(STEP_3.top, 3);
+  });
+
+  /** People talking at the door of `place`, one for each of `laterals`, two seconds in: each is drawn. */
+  function talkingAtDoor(laterals: readonly number[], place: Place): { crowd: CivilianCrowd; persons: number[] } {
+    const stood = standing(place, PURPOSE.stoopTalk, laterals);
+    stood.crowd.step(ARRIVES / DECISION_HZ + 2, [], true);
+    for (const person of stood.persons) expect(stood.crowd.poses.shown[person], "drawn").toBe(1);
+    return stood;
+  }
+
+  /** The same at the home's door or `place`'s, each on the landing. */
+  function talkingOnLanding(laterals: readonly number[], place = home): { crowd: CivilianCrowd; persons: number[] } {
+    const stood = talkingAtDoor(laterals, place);
+    for (const person of stood.persons) expect(stood.crowd.poses.feetY[person], "her feet (m)").toBeCloseTo(STOOP.sill, 3);
+    return stood;
+  }
+
+  it("when two stand at one side of the landing and are pushed apart, then both are on it, a body's width from each other", () => {
+    const { crowd, persons } = talkingOnLanding([LATERAL_MAX, 0.9 * LATERAL_MAX]);
+    const [first, second] = persons as [number, number];
+    const { x, z } = crowd.poses;
+    expect(hypot2(x[first]! - x[second]!, z[first]! - z[second]!), "the gap between them (m)").toBeGreaterThanOrEqual(BODY_GAP - RESIDUAL);
+  });
+
+  it("when two stand at one side of the door of a place on a rowhome's roof, then both are on the house's landing, a body's width from each other", () => {
+    for (const place of roofPlaces) {
+      const { crowd, persons } = talkingOnLanding([LATERAL_MAX, 0.9 * LATERAL_MAX], place);
+      const [first, second] = persons as [number, number];
+      const { x, z } = crowd.poses;
+      expect(hypot2(x[first]! - x[second]!, z[first]! - z[second]!), `${place.name}: the gap between them (m)`).toBeGreaterThanOrEqual(BODY_GAP - RESIDUAL);
+    }
+  });
+
+  it("when three stand at one side of the landing, more than fit beside each other there, then two are on it, the third on the step below, each a body's width from the others", () => {
+    const { crowd, persons } = talkingAtDoor([LATERAL_MAX, 0.9 * LATERAL_MAX, 0.8 * LATERAL_MAX], home);
+    const { x, z, feetY } = crowd.poses;
+    const heights = persons.map((person) => feetY[person]!).sort((a, b) => a - b);
+    for (const [at, height] of [STOOP.sill - STOOP.rise, STOOP.sill, STOOP.sill].entries()) expect(heights[at], `feet of the person ${at + 1} from the lowest (m)`).toBeCloseTo(height, 3);
+    for (const [first, second] of [[0, 1], [0, 2], [1, 2]] as const) {
+      const [a, b] = [persons[first]!, persons[second]!];
+      expect(hypot2(x[a]! - x[b]!, z[a]! - z[b]!), `the gap between ${first} and ${second} (m)`).toBeGreaterThanOrEqual(BODY_GAP - RESIDUAL);
+    }
+  });
+
+  it("when a car runs down one standing on the landing, then her throw starts at the sill's height", () => {
+    const { crowd, persons } = talkingOnLanding([0]);
+    const [person] = persons as [number];
+    const { car } = carAtWalker(crowd, person, 1, 14);
+    crowd.takeStrikes();
+    crowd.step(ARRIVES / DECISION_HZ + 2 + FRAME_SECONDS, [car], true);
+    const strike = crowd.takeStrikes().find((thrown) => thrown.guard === person);
+    expect(strike, "she is thrown").toBeDefined();
+    expect(strike!.y, "where she starts (m)").toBeCloseTo(STOOP.sill, 2);
+  });
+});
+
 describe("given a client that hears a knock of a resident walking out of a rowhome's door", () => {
   it("when it throws her from the car nearest, then she starts at the height she was drawn at on the landing", () => {
     const { crowd, person } = leaving(new Stoops([HOUSE], [EDGE.from]));
@@ -236,12 +463,62 @@ describe("given a resident who walks out of a rowhome's door, sits down on its t
   const SEAT_FROM_MM = -10;
   const SEAT_TO_MM = 15;
   const SHOT_RADIUS = 0.35;
+  const STAY_SECONDS = 12;
+  /** First drawn within a step of the door, and back within the drawn spot's lag of it. */
+  const NEAR_DOOR_M = 0.1;
+  const BACK_AT_DOOR_M = 0.25;
+  /** Climbing at `PACE` her root rises up to 44 mm a frame on a riser, and her walk's own bob is on top. */
+  const HOMECOMING_FRAME_MM = 50;
+  /** Between two treads both feet are off them for a few frames: there is no stairs gait. */
+  const CLIMB_FLOAT_MM = 90;
+  const HEADING_RAD = 0.01;
   const arriveAt = SEAT_OUT / PACE;
   const sitsAt = arriveAt + ACTIVITY_SECONDS.sitDown;
   const risesAt = sitsAt + SIT_SECONDS;
   const doneAt = risesAt + ACTIVITY_SECONDS.standUp;
 
-  /** The crowd stepped and drawn every 1/60 s as the engine does (`fillPoses`, separation, `liftWalkers`, then `poseCivilian` with its smoothing): she walks the spur, then the society sits her at the seat on the door's line. */
+  /** Resident `person` of the crowd, stepped and drawn every 1/60 s from second `from` to `until` as the engine does (`fillPoses`, separation, `liftWalkers`, then `poseCivilian` with its smoothing): a row for each frame she is shown. */
+  function drawFrames(crowd: CivilianCrowd, person: number, stoops: Stoops, from: number, until: number) {
+    const mesh = new DummyMesh(1);
+    mesh.dress(0, false, { woman: false, shirt: 0xc0392b, pants: 0x333840, hair: 0x3a2618, hat: null, mustache: false });
+    const bones = mesh.geometry.getAttribute(BONES_ATTRIBUTE).array as Float32Array;
+    const smoothing = new PoseSmoothing(crowd.poses.count);
+    const under = new Float32Array(1);
+    const treadAt = (x: number, z: number, ease: number): number => {
+      stoops.liftFeet(Float32Array.of(x), Float32Array.of(z), under, 0, ease);
+      return under[0]!;
+    };
+    const hip = new THREE.Vector3();
+    const chest = new THREE.Vector3();
+    const frames: { at: number; activity: number; feetY: number; spotX: number; spotZ: number; yaw: number; walkY: number; hips: number; chestY: number; x: number; z: number; lowestFoot: number; deepestFoot: number; float: number; seatGapMm: number }[] = [];
+    for (let frame = 0; from + frame * FRAME_S <= until; frame++) {
+      const at = from + frame * FRAME_S;
+      crowd.step(at, [], true);
+      if (crowd.poses.shown[person] !== 1) continue;
+      smoothing.begin(frame + 1, FRAME_S);
+      poseCivilian(mesh, 0, crowd.poses, person, smoothing, stoops);
+      const posed = posedOf({ mesh, slot: 0 });
+      let lowestFoot = Infinity;
+      let deepestFoot = 0;
+      const soles = [Infinity, Infinity];
+      for (let vertex = 0; vertex < posed.drawn.length; vertex++) {
+        const bone = bones[vertex * 4 + 2]! < 0.5 ? bones[vertex * 4]! : bones[vertex * 4 + 1]!;
+        if (posed.drawn[vertex] === 0 || (bone !== 10 && bone !== 11)) continue;
+        lowestFoot = Math.min(lowestFoot, posed.position[vertex * 3 + 1]!);
+        const over = posed.position[vertex * 3 + 1]! - treadAt(posed.position[vertex * 3]!, posed.position[vertex * 3 + 2]!, NO_EASE);
+        deepestFoot = Math.min(deepestFoot, over);
+        soles[bone - 10] = Math.min(soles[bone - 10]!, over);
+      }
+      mesh.partPoint(0, 0, hip.set(0, 0.84, 0), hip);
+      mesh.partPoint(0, 0, chest.set(0, CHEST_HEIGHT, 0), chest);
+      const activity = crowd.poses.activity[person]!;
+      const seatGapMm = activity === ACTIVITY.sitSteps && frame % 6 === 0 ? surfaceContact({ mesh, slot: 0 }, posed, (x, z) => treadAt(x, z, NO_EASE)).seatGapMm : NaN;
+      frames.push({ at, activity, feetY: crowd.poses.feetY[person]!, spotX: crowd.poses.x[person]!, spotZ: crowd.poses.z[person]!, yaw: crowd.poses.yaw[person]!, walkY: treadAt(crowd.poses.x[person]!, crowd.poses.z[person]!, 0.14), hips: hip.y, x: hip.x, z: hip.z, chestY: chest.y, lowestFoot, deepestFoot, float: Math.min(...soles), seatGapMm });
+    }
+    return frames;
+  }
+
+  /** She walks the spur, then the society sits her at the seat on the door's line, drawn as `drawFrames` does. */
   function followSitter() {
     const stoops = new Stoops([HOUSE], [EDGE.from]);
     const { crowd, person } = leaving(stoops);
@@ -263,40 +540,7 @@ describe("given a resident who walks out of a rowhome's door, sits down on its t
       out.sinceSeconds = seconds < sitsAt ? seconds - arriveAt : seconds < risesAt ? seconds - sitsAt : seconds - risesAt;
       out.leftSeconds = seconds < sitsAt ? sitsAt - seconds : seconds < risesAt ? risesAt - seconds : doneAt - seconds;
     };
-    const mesh = new DummyMesh(1);
-    mesh.dress(0, false, { woman: false, shirt: 0xc0392b, pants: 0x333840, hair: 0x3a2618, hat: null, mustache: false });
-    const bones = mesh.geometry.getAttribute(BONES_ATTRIBUTE).array as Float32Array;
-    const smoothing = new PoseSmoothing(crowd.poses.count);
-    const under = new Float32Array(1);
-    const treadAt = (x: number, z: number, ease: number): number => {
-      stoops.liftFeet(Float32Array.of(x), Float32Array.of(z), under, 0, ease);
-      return under[0]!;
-    };
-    const hip = new THREE.Vector3();
-    const chest = new THREE.Vector3();
-    const frames: { at: number; activity: number; feetY: number; walkY: number; hips: number; chestY: number; lowestFoot: number; deepestFoot: number; seatGapMm: number }[] = [];
-    for (let frame = 0; frame * FRAME_S <= doneAt; frame++) {
-      const at = frame * FRAME_S;
-      crowd.step(at, [], true);
-      if (crowd.poses.shown[person] !== 1) continue;
-      smoothing.begin(frame + 1, FRAME_S);
-      poseCivilian(mesh, 0, crowd.poses, person, smoothing, stoops);
-      const posed = posedOf({ mesh, slot: 0 });
-      let lowestFoot = Infinity;
-      let deepestFoot = 0;
-      for (let vertex = 0; vertex < posed.drawn.length; vertex++) {
-        const bone = bones[vertex * 4 + 2]! < 0.5 ? bones[vertex * 4]! : bones[vertex * 4 + 1]!;
-        if (posed.drawn[vertex] === 0 || (bone !== 10 && bone !== 11)) continue;
-        lowestFoot = Math.min(lowestFoot, posed.position[vertex * 3 + 1]!);
-        deepestFoot = Math.min(deepestFoot, posed.position[vertex * 3 + 1]! - treadAt(posed.position[vertex * 3]!, posed.position[vertex * 3 + 2]!, NO_EASE));
-      }
-      mesh.partPoint(0, 0, hip.set(0, 0.84, 0), hip);
-      mesh.partPoint(0, 0, chest.set(0, CHEST_HEIGHT, 0), chest);
-      const activity = crowd.poses.activity[person]!;
-      const seatGapMm = activity === ACTIVITY.sitSteps && frame % 6 === 0 ? surfaceContact({ mesh, slot: 0 }, posed, (x, z) => treadAt(x, z, NO_EASE)).seatGapMm : NaN;
-      frames.push({ at, activity, feetY: crowd.poses.feetY[person]!, walkY: treadAt(crowd.poses.x[person]!, crowd.poses.z[person]!, 0.14), hips: hip.y, chestY: chest.y, lowestFoot, deepestFoot, seatGapMm });
-    }
-    return { frames, crowd, person };
+    return { frames: drawFrames(crowd, person, stoops, 0, doneAt), crowd, person };
   }
 
   it("when she is drawn every 1/60 s through the whole sequence, then her root is on the tread under her spot, her root, feet and hips change by no more than a frame's worth, her seat rests on the tread when she sits, and no sitting foot is deeper in the steps than her walk was", () => {
@@ -331,5 +575,101 @@ describe("given a resident who walks out of a rowhome's door, sits down on its t
     expect(chestMet(crowd.poses, crowd.poses.count, null, ray(sat.chestY), SHOT_RADIUS, 10, meeting).index, "a shot at her drawn chest").toBe(person);
     expect(chestMet(crowd.poses, crowd.poses.count, null, ray(sat.chestY + 0.5), SHOT_RADIUS, 10, meeting).index, "a shot 0.5 m above it").toBe(-1);
     expect(residentMet(crowd.poses, ray(sat.chestY), 10).index, "the look panel at her drawn chest").toBe(person);
+  });
+
+  /** A resident of the city's own map told to sit out on her home's stoop seat `seat` (0.4 m to a side of the door's line) for `STAY_SECONDS`, by her rows alone: the society's reader places her. */
+  function sitsOut(seat: number) {
+    const city = buildOpenWorldMap(layOutLots());
+    const homes = city.places.filter((place) => (place.stoopSeats ?? 0) > 0);
+    const home = homes[0]!;
+    const stoops = new Stoops(homeFrontages(homes), homes.map((place) => place.doorNode));
+    const crowd = newCrowd(city);
+    crowd.stoops = stoops;
+    const [person] = people(crowd, 1, true) as [number];
+    const row = person * RESIDENT_INT_STRIDE;
+    const { ints } = crowd.state;
+    const arrives = 2;
+    ints[row + RESIDENT_INT.pathCount] = 0;
+    ints[row + RESIDENT_INT.place] = city.places.indexOf(home);
+    ints[row + RESIDENT_INT.fromPlace] = city.places.indexOf(home);
+    ints[row + RESIDENT_INT.legPurpose] = PURPOSE.stoopSit;
+    ints[row + RESIDENT_INT.seat] = seat;
+    ints[row + RESIDENT_INT.departTick] = arrives;
+    ints[row + RESIDENT_INT.arriveTick] = arrives;
+    ints[row + RESIDENT_INT.nextDecisionTick] = arrives + STAY_SECONDS * DECISION_HZ;
+    const from = arrives / DECISION_HZ;
+    return { home, frames: drawFrames(crowd, person, stoops, from, from + STAY_SECONDS - FRAME_S) };
+  }
+
+  it("when the society sits her out on a seat 0.4 m to either side of her door, then she comes from the door to it, and from the door to seated no frame moves her root, feet or hips by more than a frame's worth and no foot is deeper in the steps than the walk down the door's own line", () => {
+    const spurWalk = followSitter().frames.filter((frame) => frame.at < arriveAt);
+    const walkDepthMm = Math.min(...spurWalk.map((frame) => frame.deepestFoot)) * MM;
+    for (const seat of [0, 1]) {
+      const { home, frames } = sitsOut(seat);
+      const seated = frames.findIndex((frame) => frame.activity === ACTIVITY.sitSteps);
+      expect(seated, `seat ${seat}: the frame she is sat`).toBeGreaterThan(0);
+      expect(hypot2(frames[0]!.x - home.doorX, frames[0]!.z - home.doorZ), `seat ${seat}: how far from the door she is first drawn (m)`).toBeLessThan(NEAR_DOOR_M);
+      for (let at = 0; at <= seated; at++) {
+        const now = frames[at]!;
+        expect(now.deepestFoot * MM, `seat ${seat}: deepest foot vertex in the steps at ${now.at.toFixed(3)} s (mm)`).toBeGreaterThanOrEqual(walkDepthMm - SOLE_MM);
+        if (at === 0) continue;
+        const before = frames[at - 1]!;
+        expect(Math.abs(now.feetY - before.feetY) * MM, `seat ${seat}: root change at ${now.at.toFixed(3)} s (mm)`).toBeLessThanOrEqual(ONE_FRAME_MM);
+        expect(Math.abs(now.lowestFoot - before.lowestFoot) * MM, `seat ${seat}: foot change at ${now.at.toFixed(3)} s (mm)`).toBeLessThanOrEqual(ONE_FRAME_MM);
+        expect(Math.abs(now.hips - before.hips) * MM, `seat ${seat}: hips change at ${now.at.toFixed(3)} s (mm)`).toBeLessThanOrEqual(now.activity === ACTIVITY.sitDown ? SEAT_TRAVEL_FRAME_MM : ONE_FRAME_MM);
+        expect(hypot2(now.x - before.x, now.z - before.z) * MM, `seat ${seat}: hips' level travel at ${now.at.toFixed(3)} s (mm)`).toBeLessThanOrEqual(ONE_FRAME_MM);
+      }
+    }
+  });
+
+  it("when she walks between the door and either seat, both ways, then she faces the way she goes", () => {
+    for (const seat of [0, 1]) {
+      const { frames } = sitsOut(seat);
+      let read = 0;
+      for (let at = 1; at < frames.length; at++) {
+        const [now, before] = [frames[at]!, frames[at - 1]!];
+        const [dx, dz] = [now.spotX - before.spotX, now.spotZ - before.spotZ];
+        const metres = hypot2(dx, dz);
+        if (metres < 0.01 || now.yaw !== before.yaw) continue;
+        read++;
+        expect((dx * detSin(now.yaw) + dz * detCos(now.yaw)) / metres, `seat ${seat}: the share of her step at ${now.at.toFixed(3)} s along her facing`).toBeGreaterThan(detCos(HEADING_RAD));
+      }
+      expect(read, "steps read").toBeGreaterThan(60);
+    }
+  });
+
+  it("when her stay on either seat ends, then she has walked back to the door, where her next leg starts, and no frame of the whole stay moves her hips by more than a frame's worth", () => {
+    for (const seat of [0, 1]) {
+      const { home, frames } = sitsOut(seat);
+      const last = frames[frames.length - 1]!;
+      expect(frames.some((frame) => frame.activity === ACTIVITY.standUp), `seat ${seat}: she got up`).toBe(true);
+      expect(hypot2(last.x - home.doorX, last.z - home.doorZ), `seat ${seat}: how far from the door she is at the end (m)`).toBeLessThan(BACK_AT_DOOR_M);
+      for (let at = 1; at < frames.length; at++) {
+        const now = frames[at]!;
+        const rising = now.activity === ACTIVITY.sitDown || now.activity === ACTIVITY.standUp;
+        expect(Math.abs(now.hips - frames[at - 1]!.hips) * MM, `seat ${seat}: hips change at ${now.at.toFixed(3)} s (mm)`).toBeLessThanOrEqual(rising ? SEAT_TRAVEL_FRAME_MM : ONE_FRAME_MM);
+      }
+    }
+  });
+
+  it("when she comes home up the steps, then her hips rise by no more than a frame's worth: she is not on the first tread before she is drawn at it", () => {
+    const stoops = new Stoops([HOUSE], [EDGE.from]);
+    const { crowd, person } = leaving(stoops, true);
+    const foot = (EDGE.length - STOOP.run) / PACE;
+    const frames = drawFrames(crowd, person, stoops, foot - 1, foot + STOOP.run / PACE);
+    expect(frames.some((frame) => frame.feetY > STOOP.rise), "she climbs").toBe(true);
+    for (let at = 1; at < frames.length; at++) expect(Math.abs(frames[at]!.hips - frames[at - 1]!.hips) * MM, `hips change at ${frames[at]!.at.toFixed(3)} s (mm)`).toBeLessThanOrEqual(HOMECOMING_FRAME_MM);
+  });
+
+  it("when she comes home up the steps, then no part of a shoe is inside a step, and the lower of her soles is never far over the tread under it", () => {
+    const stoops = new Stoops([HOUSE], [EDGE.from]);
+    const { crowd, person } = leaving(stoops, true);
+    const foot = (EDGE.length - STOOP.run) / PACE;
+    const frames = drawFrames(crowd, person, stoops, foot - 0.6, foot + STOOP.run / PACE);
+    expect(frames.some((frame) => frame.feetY > STOOP.sill - STOOP.rise / 2), "she reaches the landing").toBe(true);
+    for (const frame of frames) {
+      expect(frame.deepestFoot * MM, `deepest shoe vertex in the steps at ${frame.at.toFixed(3)} s (mm)`).toBeGreaterThanOrEqual(-SOLE_MM);
+      expect(frame.float * MM, `her lower sole over its tread at ${frame.at.toFixed(3)} s (mm)`).toBeLessThanOrEqual(CLIMB_FLOAT_MM);
+    }
   });
 });

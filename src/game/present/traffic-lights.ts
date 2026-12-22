@@ -83,6 +83,8 @@ function plateGeometry(cell: number): THREE.PlaneGeometry {
   return geometry;
 }
 
+const _moved = new THREE.Matrix4();
+
 /** One signal head: the junction it serves and the approach it faces. */
 type Head = { junction: number; heading: number };
 
@@ -106,6 +108,11 @@ export class TrafficLightArt {
   private readonly headList: Head[] = [];
   private readonly shown: Int16Array;
   private readonly colour = new THREE.Color();
+  /** 1 for a head whose pole is broken: its lamps are dark whatever the phase. */
+  private readonly dark: Uint8Array;
+  /** Every mesh's instances as they stand, in `meshes`' order. */
+  private readonly rest: readonly Float32Array[];
+  private readonly meshes: readonly THREE.InstancedMesh[];
 
   constructor(network: RoadNetwork) {
     for (let junction = 0; junction < network.junctionCount; junction++) {
@@ -129,8 +136,31 @@ export class TrafficLightArt {
     this.noTurnSigns = new THREE.InstancedMesh(plateGeometry(1), signMaterial, this.heads);
     const back = new THREE.PlaneGeometry(REG_SIGN.width, REG_SIGN.height).rotateY(Math.PI);
     this.signBacks = new THREE.InstancedMesh(back, new THREE.MeshStandardMaterial({ color: SIGN_BACK_COLOUR, roughness: 0.8 }), this.heads * 2);
+    this.dark = new Uint8Array(this.heads);
     this.place(network);
-    this.group.add(this.poles, this.headMesh, this.lamps, this.speedSigns, this.noTurnSigns, this.signBacks);
+    this.meshes = [this.poles, this.headMesh, this.lamps, this.speedSigns, this.noTurnSigns, this.signBacks];
+    this.rest = this.meshes.map((mesh) => (mesh.instanceMatrix.array as Float32Array).slice());
+    this.group.add(...this.meshes);
+  }
+
+  /** Everything on the pole of head `head` (`signalPoleProps`' order) moved `by` from where it stood, null back there; `broken`: its lamps go dark. */
+  move(head: number, by: THREE.Matrix4 | null, broken: boolean): void {
+    for (let m = 0; m < this.meshes.length; m++) {
+      const mesh = this.meshes[m]!;
+      const each = mesh.count / this.heads;
+      for (let instance = head * each; instance < (head + 1) * each; instance++) {
+        _moved.fromArray(this.rest[m]!, instance * 16);
+        if (by !== null) _moved.premultiply(by);
+        mesh.setMatrixAt(instance, _moved);
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+      // Its bounds are read again only where three had made them.
+      if (mesh.boundingSphere !== null) mesh.computeBoundingSphere();
+    }
+    if (this.dark[head] === (broken ? 1 : 0)) return;
+    this.dark[head] = broken ? 1 : 0;
+    // Its junction's lamps are painted again at the next `update`.
+    this.shown[this.headList[head]!.junction] = NO_PHASE;
   }
 
   /** Lamps for crowd time `seconds`. */
@@ -206,8 +236,8 @@ export class TrafficLightArt {
       const head = this.headList[index]!;
       if (head.junction !== junction) continue;
       const through = phaseOfApproach(head.heading, false);
-      const state = lightState(junction, through, seconds);
-      const arrow = lightState(junction, through + 1, seconds);
+      const state = this.dark[index] === 1 ? null : lightState(junction, through, seconds);
+      const arrow = this.dark[index] === 1 ? null : lightState(junction, through + 1, seconds);
       this.setLamp(index, LAMP_RED, state === LIGHT.red ? LIT.red : OFF);
       this.setLamp(index, LAMP_YELLOW, state === LIGHT.yellow ? LIT.yellow : OFF);
       this.setLamp(index, LAMP_GREEN, state === LIGHT.green ? LIT.green : OFF);

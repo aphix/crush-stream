@@ -1,11 +1,12 @@
-import { expect } from "vitest";
+import { expect, vi } from "vitest";
 import * as THREE from "three";
 import "../kernel/rapier-node.test-util.ts";
 import { detAtan2, hypot2 } from "../kernel/physics-core.js";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { tapOnFoot } from "../hud/touch-scheme.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
-import { setGround } from "../world/ground.ts";
+import { driverLook } from "../present/driver-look.ts";
+import { activeGround, setGround } from "../world/ground.ts";
 import type { Walker } from "../present/ragdoll-walker.ts";
 import type { CrashEngine } from "./engine.ts";
 import { bootEngine, pressKey, stubBrowser } from "./engine-headless.test-util.ts";
@@ -25,7 +26,7 @@ const KEY_SHARE = 0.38;
 const RUN_UP_M = 5;
 const OUTWARD_M = 0.3;
 const HIT_MPS = 5;
-/** The scene seed (hex) a boot with no link takes: the fleet and the first reset of every derby and race the rig opens roll their layouts from it. */
+/** The scene seed (hex) a boot with no link takes; the rig pins its boot's seed, so the fleet, every reset and every derby it opens roll their layouts from it. */
 const DEFAULT_SEED = "1";
 /** How far out from his door he walks first (m), so the last stretch to it is clear of the car's body. */
 const APPROACH_M = 1.5;
@@ -44,23 +45,44 @@ const _spot = new THREE.Vector3();
 /** The real engine, headless, with the Rapier world of its dummies in, and the moves a player makes on foot. One per test file: a second `CrashEngine` in a process never resolves `ready`. */
 export class OnFootRig {
   readonly engine: CrashEngine;
+  /** Where `clockByFrames` left the clock (ms): it goes on from there, so it never runs back between two rows. */
+  private wallMs = 0;
 
   private constructor(engine: CrashEngine) {
     this.engine = engine;
   }
 
-  /** `hash`: the page's share link (`#scene=openworld&seed=beef`); none: the fleet at `DEFAULT_SEED`, so no file rolls a layout of its own each run (the engine rolls a random scene seed unless a link pins one). */
+  /** `hash`: the page's share link (`#scene=openworld&seed=beef`); none: the fleet at `DEFAULT_SEED`. The boot's seed stays pinned: a link holds it for the first reset only, and a derby or a reset after it would roll a random one. */
   static async boot(hash = `#scene=fleet&seed=${DEFAULT_SEED}`): Promise<OnFootRig> {
     stubBrowser();
     globalThis.location.hash = hash;
     const engine = await bootEngine({ pacer: true });
     engine.autoSlomo = false;
+    engine["pinnedSeed"] = engine["sceneSeed"];
     await engine["ragdolls"].preload();
     return new OnFootRig(engine);
   }
 
   run(seconds: number): void {
     this.engine.advance(seconds, { frameDt: FRAME });
+  }
+
+  /**
+   * `performance.now` runs with the engine's frames from here, a frame's time a frame, so what the engine times by it (the second between two asks for the wheel)
+   * does not depend on how fast the machine runs the row. Call what it returns to give the real clock back.
+   */
+  clockByFrames(): () => void {
+    this.wallMs = Math.max(performance.now(), this.wallMs);
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => this.wallMs);
+    const frame = this.engine["frame"].bind(this.engine);
+    this.engine["frame"] = (now) => {
+      this.wallMs += FRAME * 1000;
+      frame(now);
+    };
+    return () => {
+      Reflect.deleteProperty(this.engine, "frame");
+      clock.mockRestore();
+    };
   }
 
   press(code: string): void {
@@ -109,6 +131,26 @@ export class OnFootRig {
     table.sit(0, index, 0);
   }
 
+  /** A row's fresh start in the open world: nobody out, the player at the wheel of car 0. */
+  freshAtWheel(): void {
+    this.engine.pace.reset();
+    this.engine["keys"].clear();
+    this.engine["onFoot"].reset();
+    this.engine["ragdolls"].reset();
+    this.engine["race"].adoptCar(0);
+    this.sit(0);
+    this.run(0.2);
+  }
+
+  /** He is out of his car and stands at (x, z) facing `yaw`, wherever that is on the course: on the highest floor under `under` (m). */
+  standAt(x: number, z: number, yaw: number, under = Infinity): void {
+    if (this.phase() !== "onFoot") this.getOut();
+    const ragdolls = this.engine["ragdolls"];
+    ragdolls.stopWalker();
+    ragdolls.startWalker(new THREE.Vector3(x, activeGround().heightAt(x, z, under), z), yaw, { cop: false, look: driverLook(1, 0) });
+    this.run(0.3);
+  }
+
   /** Car `index` at rest at (x, z) facing +z, and drawn: a car an earlier row drove off the disc was vaporized and hidden, which `spawnFacing` alone does not undo. */
   place(index: number, x: number, z: number): void {
     const car = this.cars()[index]!;
@@ -122,10 +164,11 @@ export class OnFootRig {
    * each rolls the same crash. `normalTime` ends it.
    */
   stoppedInFleetLoop(seed: number): DeformableCar {
+    const pinned = this.engine["pinnedSeed"];
     this.engine.autoSlomo = true;
     this.engine["pinnedSeed"] = seed;
     this.engine.reset();
-    this.engine["pinnedSeed"] = null;
+    this.engine["pinnedSeed"] = pinned;
     this.sit(0);
     const car = this.cars()[0]!;
     for (let t = 0; t < LOOP_STOPS_WITHIN_S && car.velocity.length() > LOOP_STOPPED_MPS; t += LOOP_STEP_S) this.run(LOOP_STEP_S);

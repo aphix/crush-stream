@@ -35,6 +35,10 @@ type NameCell = { x: number; y: number };
 /** The atlas: each name's cell and the canvas size. */
 export type NameAtlas = { cells: ReadonlyMap<string, NameCell>; width: number; height: number };
 
+/** A sign's printed corners: two blades, two faces each, four corners a face. */
+const SIGN_VERTICES = 16;
+const _corner = new THREE.Vector3();
+
 /** One printed face: the name it carries, its middle, its outward normal and the direction its text runs (to a reader facing it, rightward), and its atlas rect [u0, v0, u1, v1] (v up). */
 type BladeFace = { name: string; x: number; y: number; z: number; normalX: number; normalZ: number; rightX: number; rightZ: number; uv: readonly [number, number, number, number] };
 
@@ -147,14 +151,17 @@ export class StreetNameBlades {
   readonly mesh: THREE.Mesh;
   private readonly texture: THREE.CanvasTexture;
   private readonly material: THREE.MeshStandardMaterial;
+  /** Each sign's faces as they stand, by its placement's index, and where in the mesh they are. */
+  private readonly rest: Float32Array;
+  private readonly at = new Map<number, number>();
 
   /** The names of `placed`'s street signs, null when it has none. */
   static of(placed: readonly Placed[]): StreetNameBlades | null {
     const signs = streetSignsOf(placed);
-    return signs.length === 0 ? null : new StreetNameBlades(signs);
+    return signs.length === 0 ? null : new StreetNameBlades(signs, placed);
   }
 
-  private constructor(signs: readonly StreetSign[]) {
+  private constructor(signs: readonly StreetSign[], placed: readonly Placed[]) {
     const atlas = nameAtlas(signs);
     const canvas = document.createElement("canvas");
     canvas.width = atlas.width;
@@ -165,6 +172,24 @@ export class StreetNameBlades {
     this.texture.anisotropy = ATLAS_ANISOTROPY;
     this.material = new THREE.MeshStandardMaterial({ map: this.texture, roughness: BLADE_ROUGHNESS, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
     this.mesh = new THREE.Mesh(facesGeometry(bladeFaces(signs, atlas)), this.material);
+    this.rest = (this.mesh.geometry.getAttribute("position").array as Float32Array).slice();
+    // `streetSignsOf` keeps the placements' order.
+    for (let index = 0; index < placed.length; index++) if (placed[index]!.prefab === PREFAB.streetSign && streetSignNames(placed[index]!.style) !== null) this.at.set(index, this.at.size);
+  }
+
+  /** The names on the sign placed at `index` go with it: moved `by` from where they stood, null back there. Another prop's index is ignored. */
+  move(index: number, by: THREE.Matrix4 | null): void {
+    const sign = this.at.get(index);
+    if (sign === undefined) return;
+    const position = this.mesh.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const first = sign * SIGN_VERTICES;
+    for (let v = first; v < first + SIGN_VERTICES; v++) {
+      _corner.fromArray(this.rest, v * 3);
+      if (by !== null) _corner.applyMatrix4(by);
+      position.setXYZ(v, _corner.x, _corner.y, _corner.z);
+    }
+    position.needsUpdate = true;
+    if (by !== null) this.mesh.geometry.boundingSphere?.expandByPoint(_corner);
   }
 
   dispose(): void {

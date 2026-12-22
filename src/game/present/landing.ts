@@ -12,6 +12,8 @@ export const LANDING = { minAir: 0.3, fall: 5, settleS: 0.3 };
  * not the speed at the last frame: the touchdown has already eaten most of that (the hull or the first tyres met the ground a frame before the four were down).
  */
 export class LandingWatch {
+  /** Sim seconds per second `step` is given: a flight and its touchdown are timed on the sim's clock, so slow motion and a pause change neither. 1 for a follower that steps by sim time. */
+  rate = 1;
   private airS = 0;
   /** The fastest fall (m/s, positive) of this flight; a landing is armed from the flight's end until the four wheels are down. */
   private peak = 0;
@@ -33,7 +35,7 @@ export class LandingWatch {
         this.peak = 0;
       }
       this.peak = Math.max(this.peak, -car.velocity.y);
-      this.airS += dt;
+      this.airS += dt * this.rate;
       this.settleS = 0;
       return 0;
     }
@@ -41,7 +43,7 @@ export class LandingWatch {
     this.airS = 0;
     let fall = 0;
     if (this.armed) {
-      this.settleS += dt;
+      this.settleS += dt * this.rate;
       if ((car.wheelsDown & 15) === 15) {
         fall = this.peak;
         this.armed = false;

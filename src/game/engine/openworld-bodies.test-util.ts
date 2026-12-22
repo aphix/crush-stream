@@ -152,6 +152,17 @@ export class FakeBodyHost {
     this.bodies.get(slot)!.standing = false;
   }
 
+  readonly veiled = new Set<number>();
+  veil(slot: number, veiled: boolean): void {
+    if (veiled) this.veiled.add(slot);
+    else this.veiled.delete(slot);
+  }
+
+  readonly grips = new Map<number, number>();
+  holdCup(slot: number, grip: number): void {
+    this.grips.set(slot, grip);
+  }
+
   groundAt(): number {
     return this.ground;
   }

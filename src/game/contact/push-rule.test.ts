@@ -4,7 +4,8 @@ import { FREEWHEEL, launch, makeCar, makeWorld, PARKED, runWall, tickWorld } fro
 import { outlineOf } from "./cage-outline.ts";
 import { BARRIER_HALF } from "./sat.ts";
 import { classCar } from "../vehicle/ejection.test-util.ts";
-import { carrier, centreOfMass, bindBody, N, OWN, pointVel, R } from "../vehicle/car-air-body.ts";
+import { wreckCentre } from "../vehicle/car-air.ts";
+import { carrier, centreOfMass, bindBody, N, OWN, pointVel, R, SURF_V } from "../vehicle/car-air-body.ts";
 import { layOnGround } from "../vehicle/car-air-points.ts";
 import { CarSurfaces } from "../vehicle/car-surfaces.ts";
 import { DT } from "../vehicle/test-support.ts";
@@ -108,6 +109,28 @@ function closingOnNose(noseSpeed: number, bodySpeed: number): number {
   carrier(surfaces, 0, 0, 1);
   return -pointVel(0, v, w, new THREE.Vector3()).dot(N[0]!);
 }
+
+describe("given an armed wreck spinning on the spot at 3 rad/s, a car's tyre on its top over its cabin", () => {
+  it("when the rigid step reads how the top moves under the tyre, then it is the wreck's spin about its masses' centre", () => {
+    const wreck = makeCar();
+    launch(wreck, 0, 0, 0, 0, 0);
+    wreck.crashed = true;
+    wreck.deform.armMasses(wreck.group, wreck.velocity, wreck.angular);
+    wreck.angular.set(0, 3, 0);
+    const surfaces = new CarSurfaces();
+    surfaces.cars = [wreck];
+    bindBody(makeCar().group, new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(1, 1, 1), -1, false, DT);
+    centreOfMass.set(0.4, 1.4, -0.3);
+    R[0]!.set(0, 0, 0);
+    N[0]!.set(0, 1, 0);
+    OWN[0] = 0;
+    carrier(surfaces, 0, 0, 1);
+    const centre = wreckCentre(wreck).clone();
+    expect(Math.hypot(centre.x, centre.z), "control: the masses' centre stands off the stock one in plan (m)").toBeGreaterThan(0.1);
+    const moves = new THREE.Vector3().crossVectors(wreck.angular, centreOfMass.clone().sub(wreck.group.position).sub(centre.applyQuaternion(wreck.group.quaternion)));
+    expect(SURF_V[0]!.distanceTo(moves), `the top moves at (${moves.x.toFixed(2)}, ${moves.z.toFixed(2)}) m/s, the step reads (${SURF_V[0]!.x.toFixed(2)}, ${SURF_V[0]!.z.toFixed(2)})`).toBeLessThan(1e-9);
+  });
+});
 
 /** Two cars nose to nose, each driving `eachSpeed` m/s at the other. */
 function headOn(eachSpeed: number): DeformableCar[] {

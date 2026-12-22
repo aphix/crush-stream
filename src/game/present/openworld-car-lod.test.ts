@@ -43,7 +43,8 @@ function openWorld(level = 0) {
     lod,
     run(cars: readonly LodCar[], seconds: number, options: { players?: readonly SightPlayer[]; followed?: LodCar | null; replaying?: boolean } = {}): void {
       for (const end = frames + Math.round(seconds / FRAME_S); frames < end; frames++) {
-        sight.update([street], frames * FRAME_S, options.players ?? [PLAYER_AT_ORIGIN]);
+        sight.now = frames * FRAME_S;
+        sight.update([street], options.players ?? [PLAYER_AT_ORIGIN]);
         lod.frame(cars, options.followed ?? null, options.replaying ?? false);
       }
     },

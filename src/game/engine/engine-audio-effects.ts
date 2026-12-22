@@ -95,7 +95,7 @@ const ID_DRAG = 2 << 20;
 const ID_SLIDE = 3 << 20;
 
 /** What the feed reads of the marks' wheel slots (`SkidMarks.wheels`): a bare hub's scrape, where it is and how it slides. */
-type HubWheels = Pick<SkidMarks["wheels"], "scrape" | "surface" | "px" | "pz" | "vx" | "vz">;
+type HubWheels = Pick<SkidMarks["wheels"], "scrape" | "surface" | "px" | "py" | "pz" | "vx" | "vz">;
 
 const _hit: HitEvent = { impulse: 0, x: 0, y: 0, z: 0, a: "fibreglass", b: "asphalt" };
 /** The effect and scrape being handed to the sink: reused, so no double is boxed to cross each call. */
@@ -469,7 +469,7 @@ export class AudioEffects {
       _scrape.speed = Math.sqrt(fastest);
       _scrape.force = HUB_FORCE;
       _scrape.x = wheels.px[hub]!;
-      _scrape.y = cars[c]!.group.position.y;
+      _scrape.y = wheels.py[hub]!;
       _scrape.z = wheels.pz[hub]!;
       _scrape.a = "steel";
       const id = wheels.surface[hub]!;

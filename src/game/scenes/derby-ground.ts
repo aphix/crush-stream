@@ -196,6 +196,18 @@ export const DERBY_BOXES: readonly DerbyBox[] = [
   ...railChicane(),
 ];
 
+/**
+ * The collider of a listed box. What stands flush against the ring wall (tyres, containers, pads) goes on `containmentDepth` m behind its drawn
+ * back, as the wall's own collider does: its back is no way out. A wreck on its side on a tyre stack, its middle past the stack's, was pushed out
+ * by that back into the wall for 3.5 s and ended 1 m through it (truck, east ramp's -z side, 30 degrees off square). A K-rail stands off the wall: a wreck can lie behind it.
+ */
+function colliderOf(b: DerbyBox): DerbyBox {
+  if (b.kind === DERBY_PROP.wall || b.kind === DERBY_PROP.rail) return b;
+  const back = containmentDepth / 2;
+  const reach = hypot2(b.x, b.z);
+  return { ...b, x: b.x + (b.x / reach) * back, z: b.z + (b.z / reach) * back, hx: b.hx + back };
+}
+
 /** A prism's plan box alone (centre, yaw, half extents): what `layoutDerby` blocks bearings with. */
 type SpawnBox = { x: number; z: number; yaw: number; hx: number; hz: number };
 
@@ -280,7 +292,10 @@ export class DerbyGround extends Ground {
       outside: { surface: FLOOR, hills: new Float64Array(0) },
       unbounded: true,
     });
-    for (const [id, b] of DERBY_BOXES.entries()) this.addPrism({ x: b.x, z: b.z, yaw: b.yaw, hx: b.hx, hz: b.hz, base: DERBY_PRISM_BASE, top: b.height, id });
+    for (const [id, listed] of DERBY_BOXES.entries()) {
+      const b = colliderOf(listed);
+      this.addPrism({ x: b.x, z: b.z, yaw: b.yaw, hx: b.hx, hz: b.hz, base: DERBY_PRISM_BASE, top: b.height, id });
+    }
     this.seal();
   }
 

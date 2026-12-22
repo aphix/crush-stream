@@ -406,6 +406,68 @@ describe("given a woman in a suit", () => {
   });
 });
 
+describe("given a man and a woman looking over their shoulder at the limit of a head turn", () => {
+  it("when the gaze is a quarter turn, then the head's skin crosses itself and the torso by under 25 mm on the woman and 18 on the man (48 and 24 with the head taking all of it)", () => {
+    for (const [name, look, mm] of [["woman", WOMAN, 25], ["man", TEE, 18]] as const) {
+      const rest = posedOf(figureIn("rest", false, look));
+      const restCensus = poseCensus(figureIn("rest", false, look), rest, rest);
+      const figure = figureAs({ gazed: true, gazeYaw: Math.PI / 2 }, false, look);
+      const posed = posedOf(figure);
+      const census = poseCensus(figure, { ...rest, index: posed.index }, posed);
+      for (const pair of Object.keys(census.pairs).filter((key) => key.includes("head"))) expect(census.pairs[pair]!.deepestMm - (restCensus.pairs[pair]?.deepestMm ?? 0), `${name}: ${pair} (mm)`).toBeLessThan(mm);
+    }
+  });
+});
+
+describe("given a man and a woman of either handedness working a car door's inner handle from the seat", () => {
+  const SEAT_TOP = 0.45;
+  /** Clip, seconds, the pair of parts and its bound (mm), between what it measures and the same crossing square to the car's nose (in the row's text): a few over on the man, 14 on the woman getting out. */
+  const REACHES = [
+    ["man", TEE, "carOut", 0.3, "torso~upperArmR", 35],
+    ["man", TEE, "carIn", 2.3, "torso~upperArmR", 35],
+    ["woman", WOMAN, "carOut", 0.5, "torso~torso", 22],
+    ["woman", WOMAN, "carIn", 2.2, "torso~torso", 22],
+  ] as const;
+
+  it("when the hand is on the handle, then the arm and chest fold into each other by under 35 mm on the man and 22 on the woman (square to the nose it was 60 and 59 on the man, 73 on the woman)", () => {
+    for (const [name, look, clip, clock, pair, mm] of REACHES) {
+      const restFigure = figureIn("rest", false, look);
+      const rest = posedOf(restFigure);
+      const restMm = poseCensus(restFigure, rest, rest).pairs[pair]?.deepestMm ?? 0;
+      for (const variant of [0, 1]) {
+        const figure = figureAs({ activity: ACTIVITY[clip], clock, surface: SEAT_TOP, variant }, false, look);
+        const posed = posedOf(figure);
+        const posedMm = poseCensus(figure, { ...rest, index: posed.index }, posed).pairs[pair]?.deepestMm ?? 0;
+        expect(posedMm - restMm, `${name}, handedness ${variant}: ${pair} at ${clock} s of ${clip} (mm)`).toBeLessThan(mm);
+      }
+    }
+  });
+});
+
+describe("given a man, a woman, a stout man and a policeman down on one knee", () => {
+  it("when the kneeling leg is read, then its foot stays out of its own shin, and its ankle's skin is not folded shut (with the foot flat under the shin they crossed by 10 to 20 mm, with 17 to 33 folded triangles)", () => {
+    for (const [name, cop, look, mm, folds] of [["man", false, TEE, 4, 5], ["woman", false, WOMAN, 7, 12], ["portly man", false, VIP_LOOK, 4, 5], ["cop", true, COP_LOOK, 4, 5]] as const) {
+      const restFigure = figureIn("rest", cop, look);
+      const rest = posedOf(restFigure);
+      const restMm = poseCensus(restFigure, rest, rest).pairs["footL~shinL"]?.deepestMm ?? 0;
+      const figure = figureIn("kneel", cop, look);
+      const posed = posedOf(figure);
+      const census = poseCensus(figure, { ...rest, index: posed.index }, posed);
+      expect((census.pairs["footL~shinL"]?.deepestMm ?? 0) - restMm, `${name}: foot into shin (mm)`).toBeLessThan(mm);
+      expect(census.joints.ankle.folded, `${name}: folded triangles at the ankles`).toBeLessThan(folds);
+    }
+  });
+
+  it("when they go down and when they are down, then neither shoe is under the floor by more than a few mm over what it measures: 50 mm on the man (44), 40 on the woman (35), 80 on the portly man (77), 46 on the cop (41) (it went 224 to 246 under while the hips sank faster than the legs bent)", () => {
+    for (const [name, cop, look, mm] of [["man", false, TEE, 50], ["woman", false, WOMAN, 40], ["portly man", false, VIP_LOOK, 80], ["cop", true, COP_LOOK, 46]] as const) {
+      for (const clock of [0.2, 0.3, 0.4, 0.5, 2]) {
+        const low = lowestShoe(figureAs({ activity: ACTIVITY.kneel, clock }, cop, look));
+        expect(low * 1000, `${name}: lowest shoe point at ${clock} s (mm)`).toBeGreaterThan(-mm);
+      }
+    }
+  });
+});
+
 describe("given a man, a woman, a stout man and a policeman hit in a fist fight and getting up from a seat", () => {
   const PARTNER_ON_PLUS_X = { hasPartner: true, bearing: 0.6 } as const;
   /** Each build's bounds (mm), a few over what it measures: head~torso and head~head at 0.1 s, upper arm into torso at 0.5 s. What is left: the portly man's head into itself, 15.9 mm. */

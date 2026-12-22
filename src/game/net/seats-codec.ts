@@ -1,10 +1,10 @@
 import { MSG } from "./codec.ts";
 import { MAX_ACTORS, SeatTable } from "../scenes/seat-table.ts";
 
-/** What the byte after the seats tells the peer it is sent to: nothing, or why the host did not carry out what he asked (he shows the on-foot refusal text for it). */
-export const SEATS_NOTICE = { none: 0, noCar: 1, tooFast: 2, doorBlocked: 3 } as const;
+/** What the byte after the seats tells the peer it is sent to: nothing, or the host's answer to his get-in or get-out: carried out (`granted`), or why not (he shows the on-foot refusal text for it). */
+export const SEATS_NOTICE = { none: 0, noCar: 1, tooFast: 2, doorBlocked: 3, granted: 4 } as const;
 /** Notice values this build knows. */
-const NOTICES = 4;
+const NOTICES = 5;
 
 /** The `arg` byte of a guest's get-out act: the door he will climb out by, 1 the door at x sign +1, 2 the one at -1 (0: he names none). */
 export function exitDoorArg(side: number): number {
@@ -16,16 +16,16 @@ export function exitDoorOf(arg: number): number {
   return arg === 1 ? 1 : arg === 2 ? -1 : 0;
 }
 
-/** Type byte, count byte, then per seated actor: actor, car, seat (row x 2 + side); then the notice byte. */
+/** Type byte, count byte, then per seated actor: actor, car, seat (row x 2 + side); then the notice byte and the number of the act it answers, u16 (0 with no notice). */
 const HEAD_BYTES = 2;
 const ENTRY_BYTES = 3;
-const NOTICE_BYTES = 1;
+const TAIL_BYTES = 3;
 
 const scratch = new SeatTable();
 
-/** `MSG.seats` for `table` with `notice` for the peer it goes to. */
-export function packSeats(table: SeatTable, notice: number): Uint8Array<ArrayBuffer> {
-  const out = new Uint8Array(HEAD_BYTES + table.count * ENTRY_BYTES + NOTICE_BYTES);
+/** `MSG.seats` for `table` with `notice` for the peer it goes to, the answer to his act numbered `act`. */
+export function packSeats(table: SeatTable, notice: number, act = 0): Uint8Array<ArrayBuffer> {
+  const out = new Uint8Array(HEAD_BYTES + table.count * ENTRY_BYTES + TAIL_BYTES);
   out[0] = MSG.seats;
   out[1] = table.count;
   let at = HEAD_BYTES;
@@ -37,7 +37,14 @@ export function packSeats(table: SeatTable, notice: number): Uint8Array<ArrayBuf
     out[at++] = table.seatOf(actor);
   }
   out[at] = notice;
+  out[at + 1] = act & 0xff;
+  out[at + 2] = act >> 8;
   return out;
+}
+
+/** The number of the act a `MSG.seats` that `readSeats` took answers. */
+export function answeredAct(data: Uint8Array): number {
+  return data[data.length - 2]! | (data[data.length - 1]! << 8);
 }
 
 /**
@@ -45,9 +52,10 @@ export function packSeats(table: SeatTable, notice: number): Uint8Array<ArrayBuf
  * an actor seated twice or a seat held twice (untrusted: whatever a peer sent).
  */
 export function readSeats(data: Uint8Array, into: SeatTable): number {
-  if (data.length < HEAD_BYTES + NOTICE_BYTES || data[0] !== MSG.seats) return -1;
+  if (data.length < HEAD_BYTES + TAIL_BYTES || data[0] !== MSG.seats) return -1;
   const count = data[1]!;
-  if (data.length !== HEAD_BYTES + count * ENTRY_BYTES + NOTICE_BYTES || data[data.length - 1]! >= NOTICES) return -1;
+  const notice = data[data.length - TAIL_BYTES]!;
+  if (data.length !== HEAD_BYTES + count * ENTRY_BYTES + TAIL_BYTES || notice >= NOTICES) return -1;
   scratch.clear();
   for (let entry = 0; entry < count; entry++) {
     const at = HEAD_BYTES + entry * ENTRY_BYTES;
@@ -58,5 +66,5 @@ export function readSeats(data: Uint8Array, into: SeatTable): number {
     const at = HEAD_BYTES + entry * ENTRY_BYTES;
     into.sit(data[at]!, data[at + 1]!, data[at + 2]!);
   }
-  return data[data.length - 1]!;
+  return notice;
 }

@@ -20,7 +20,7 @@ function entries(): number[][] {
 }
 
 function answerWith(thuds: Float32Array | null): ResultMessage {
-  return { type: "result", seq: 0, epoch: 0, dolls: new Float32Array(0), alpha: 0, lastSlot: 0, purses: new Float32Array(0), props: new Float32Array(0), propsReset: false, spawned: [], hits: [], wanted: new Uint8Array(32), active: false, stepMs: new Float64Array(0), colliders: 0, bodies: 0, ropes: new Float32Array(0), ropeCommand: 0, thuds };
+  return { type: "result", seq: 0, epoch: 0, dolls: new Float32Array(0), alpha: 0, lastSlot: 0, purses: new Float32Array(0), props: new Float32Array(0), spawned: [], hits: [], wanted: new Uint8Array(32), active: false, stepMs: new Float64Array(0), colliders: 0, bodies: 0, ropes: new Float32Array(0), ropeCommand: 0, thuds };
 }
 
 describe("given the log of body hits", () => {

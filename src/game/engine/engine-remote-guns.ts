@@ -88,7 +88,7 @@ export class RemoteGuns {
       }
       const place = arms.armsPlace[car]!;
       const weapon = weaponAt(arms.armsWeapon[car]!);
-      const held = weapon !== "fists" && place.posture === BODY_POSTURE.stand;
+      const held = weapon !== "fists" && place.posture === BODY_POSTURE.stand && arms.figured[car] === 0;
       this.raise(car, held);
       this.since[car] = this.since[car]! + this.dt;
       const shown = this.counted[car] === -1 ? 0 : (arms.armsShots[car]! - this.counted[car]!) & SHOT_COUNT_MASK;

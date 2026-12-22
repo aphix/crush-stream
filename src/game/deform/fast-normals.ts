@@ -57,14 +57,12 @@ export function computeNormalsFast(geometry: THREE.BufferGeometry): void {
   normalAttr.needsUpdate = true;
 }
 
-/** Per index array: each vertex's triangles (the slot of their first corner) in ascending order, and scratch marks and lists for one pass. */
+/** Per index array: each vertex's triangles (the slot of their first corner) in ascending order, and a scratch mark per vertex and list for one pass. */
 interface Incidence {
   start: Int32Array;
   tris: Int32Array;
   vertexMark: Uint8Array;
-  triangleMark: Uint8Array;
   verts: Int32Array;
-  triangles: Int32Array;
 }
 const incidences = new WeakMap<ArrayLike<number>, Incidence>();
 
@@ -78,7 +76,7 @@ function incidenceOf(idx: ArrayLike<number>, vertices: number): Incidence {
   const fill = start.slice(0, vertices);
   const tris = new Int32Array(slots);
   for (let t = 0; t < slots; t += 3) for (let k = 0; k < 3; k++) tris[fill[idx[t + k]!]!++] = t;
-  const inc = { start, tris, vertexMark: new Uint8Array(vertices), triangleMark: new Uint8Array(slots / 3), verts: new Int32Array(vertices), triangles: new Int32Array(slots / 3) };
+  const inc = { start, tris, vertexMark: new Uint8Array(vertices), verts: new Int32Array(vertices) };
   incidences.set(idx, inc);
   return inc;
 }
@@ -100,51 +98,49 @@ function markAround(idx: ArrayLike<number>, inc: Incidence, changed: ArrayLike<n
   return marked;
 }
 
-/** Every triangle of the `marked` vertices, listed in `inc.triangles` in ascending order (the full pass's): returns how many. */
-function trianglesOf(inc: Incidence, marked: number): number {
-  let n = 0;
-  for (let k = 0; k < marked; k++) {
-    const u = inc.verts[k]!;
-    for (let j = inc.start[u]!; j < inc.start[u + 1]!; j++) {
-      const t = inc.tris[j]!;
-      if (inc.triangleMark[t / 3] === 1) continue;
-      inc.triangleMark[t / 3] = 1;
-      inc.triangles[n++] = t;
-    }
+/** Vertex `u`'s normal from its triangles, summed in the full pass's order with its arithmetic: the full pass's to the bit. */
+function normalOf(pos: Float32Array, nor: Float32Array, idx: ArrayLike<number>, inc: Incidence, u: number): void {
+  const o = u * 3;
+  nor[o] = 0;
+  nor[o + 1] = 0;
+  nor[o + 2] = 0;
+  for (let j = inc.start[u]!, end = inc.start[u + 1]!; j < end; j++) {
+    const t = inc.tris[j]!;
+    const a = idx[t]! * 3;
+    const b = idx[t + 1]! * 3;
+    const c = idx[t + 2]! * 3;
+    const bx = pos[b]!;
+    const by = pos[b + 1]!;
+    const bz = pos[b + 2]!;
+    const cbx = pos[c]! - bx;
+    const cby = pos[c + 1]! - by;
+    const cbz = pos[c + 2]! - bz;
+    const abx = pos[a]! - bx;
+    const aby = pos[a + 1]! - by;
+    const abz = pos[a + 2]! - bz;
+    nor[o] += cby * abz - cbz * aby;
+    nor[o + 1] += cbz * abx - cbx * abz;
+    nor[o + 2] += cbx * aby - cby * abx;
   }
-  inc.triangles.subarray(0, n).sort();
-  return n;
+  const x = nor[o]!;
+  const y = nor[o + 1]!;
+  const z = nor[o + 2]!;
+  const inv = 1 / (Math.sqrt(x * x + y * y + z * z) || 1);
+  nor[o] = x * inv;
+  nor[o + 1] = y * inv;
+  nor[o + 2] = z * inv;
 }
 
-/** Adds triangle `t`'s area-weighted normal to those of its marked corners, with `computeNormalsFast`'s arithmetic. */
-function addFace(pos: Float32Array, nor: Float32Array, idx: ArrayLike<number>, t: number, mark: Uint8Array): void {
-  const ia = idx[t]!;
-  const ib = idx[t + 1]!;
-  const ic = idx[t + 2]!;
-  const a = ia * 3;
-  const b = ib * 3;
-  const c = ic * 3;
-  const bx = pos[b]!;
-  const by = pos[b + 1]!;
-  const bz = pos[b + 2]!;
-  const cbx = pos[c]! - bx;
-  const cby = pos[c + 1]! - by;
-  const cbz = pos[c + 2]! - bz;
-  const abx = pos[a]! - bx;
-  const aby = pos[a + 1]! - by;
-  const abz = pos[a + 2]! - bz;
-  const nx = cby * abz - cbz * aby;
-  const ny = cbz * abx - cbx * abz;
-  const nz = cbx * aby - cby * abx;
-  if (mark[ia] === 1) addTo(nor, a, nx, ny, nz);
-  if (mark[ib] === 1) addTo(nor, b, nx, ny, nz);
-  if (mark[ic] === 1) addTo(nor, c, nx, ny, nz);
-}
-
-function addTo(nor: Float32Array, o: number, nx: number, ny: number, nz: number): void {
-  nor[o] += nx;
-  nor[o + 1] += ny;
-  nor[o + 2] += nz;
+/** The normals of the first `n` vertices of `verts` alone, each the full pass's to the bit. The geometry must be indexed and have float normals. */
+export function computeNormalsOf(geometry: THREE.BufferGeometry, verts: ArrayLike<number>, n: number): void {
+  const posAttr = geometry.getAttribute("position") as THREE.BufferAttribute;
+  const normalAttr = geometry.getAttribute("normal") as THREE.BufferAttribute;
+  const pos = posAttr.array as Float32Array;
+  const nor = normalAttr.array as Float32Array;
+  const idx = geometry.index!.array;
+  const inc = incidenceOf(idx, posAttr.count);
+  for (let k = 0; k < n; k++) normalOf(pos, nor, idx, inc, verts[k]!);
+  normalAttr.needsUpdate = true;
 }
 
 /**
@@ -160,27 +156,10 @@ export function computeNormalsNear(geometry: THREE.BufferGeometry, changed: Arra
     computeNormalsFast(geometry);
     return;
   }
-  const pos = posAttr.array as Float32Array;
-  const nor = normalAttr.array;
-  const idx = index.array;
-  const inc = incidenceOf(idx, posAttr.count);
-  const marked = markAround(idx, inc, changed, n);
-  const triangles = trianglesOf(inc, marked);
-  for (let k = 0; k < marked; k++) nor.fill(0, inc.verts[k]! * 3, inc.verts[k]! * 3 + 3);
-  for (let k = 0; k < triangles; k++) addFace(pos, nor, idx, inc.triangles[k]!, inc.vertexMark);
-  for (let k = 0; k < marked; k++) {
-    const i = inc.verts[k]! * 3;
-    const x = nor[i]!;
-    const y = nor[i + 1]!;
-    const z = nor[i + 2]!;
-    const inv = 1 / (Math.sqrt(x * x + y * y + z * z) || 1);
-    nor[i] = x * inv;
-    nor[i + 1] = y * inv;
-    nor[i + 2] = z * inv;
-    inc.vertexMark[inc.verts[k]!] = 0;
-  }
-  for (let k = 0; k < triangles; k++) inc.triangleMark[inc.triangles[k]! / 3] = 0;
-  normalAttr.needsUpdate = true;
+  const inc = incidenceOf(index.array, posAttr.count);
+  const marked = markAround(index.array, inc, changed, n);
+  for (let k = 0; k < marked; k++) inc.vertexMark[inc.verts[k]!] = 0;
+  computeNormalsOf(geometry, inc.verts, marked);
 }
 
 /** A crash rewrites this geometry whole every skin pass (every vertex moves, so no update range helps): dynamic-draw hint on its position and normal, set before the first upload. */

@@ -40,7 +40,7 @@ function answerWith(liveSlot: number): ResultMessage {
     dolls[record + DOLL_HEADER + 7 * k + 6] = 1;
     dolls[record + DOLL_HEADER + 7 * (PARTS.length + k) + 6] = 1;
   }
-  return { type: "result", seq: 0, epoch: 0, dolls, alpha: 1, lastSlot: liveSlot, purses: new Float32Array(BASE_SLOTS * PURSE_BLOCK), props: new Float32Array(0), propsReset: false, spawned: [], hits: [], wanted: new Uint8Array(MAX_CARS), active: true, stepMs: new Float64Array(0), colliders: 0, bodies: 0, ropes: new Float32Array(0), ropeCommand: 0, thuds: new Float32Array(0) };
+  return { type: "result", seq: 0, epoch: 0, dolls, alpha: 1, lastSlot: liveSlot, purses: new Float32Array(BASE_SLOTS * PURSE_BLOCK), props: new Float32Array(0), spawned: [], hits: [], wanted: new Uint8Array(MAX_CARS), active: true, stepMs: new Float64Array(0), colliders: 0, bodies: 0, ropes: new Float32Array(0), ropeCommand: 0, thuds: new Float32Array(0) };
 }
 
 describe("given a ragdoll pool at its default capacity", () => {
@@ -52,6 +52,18 @@ describe("given a ragdoll pool at its default capacity", () => {
     expect(sys.builtSlots, "slots built after the fifth").toBe(BASE_SLOTS);
     expect(sys.stats.bodies, "bodies in the world after the fifth").toBe(loaded);
     expect(sys.pickMesh["sprayAtlas"].image.height / PERSON_SPRAY.h, "bitmaps the spray atlas holds").toBe(BASE_SLOTS);
+  });
+
+  it("when it is asked to load again after its load, twice at once, then it keeps the one world, its four slots and their bodies, and a dummy thrown then is out in it", async () => {
+    sys = await flatSystem();
+    const world = sys["world"];
+    const loaded = sys.stats.bodies;
+    await Promise.all([sys.preload(), sys.preload()]);
+    expect(world !== null && sys["world"] === world, "the world is the first load's").toBe(true);
+    expect(sys.builtSlots, "slots built").toBe(BASE_SLOTS);
+    expect(sys.stats.bodies, "bodies in the world").toBe(loaded);
+    expect(throwDummy(0), "the thrown dummy's slot").toBe(0);
+    expect(sys["live"], "dummies out").toBe(1);
   });
 });
 

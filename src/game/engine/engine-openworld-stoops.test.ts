@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ARREST } from "../ai/civilians/civilian-activity.ts";
+import { PLACE_NAMES } from "../ai/civilians/civilian-cast.ts";
 import { CASE_PHASE, SUBJECT_MODE } from "../ai/openworld-crime/case-table.ts";
 import { detCos, detSin } from "../kernel/physics-core.js";
 import { hasStoop, homeFrontages, STOOP } from "../world/openworld/openworld-facade-solids.ts";
@@ -17,16 +18,21 @@ import { writePoseRows } from "./openworld-shared.ts";
 const map = buildOpenWorldMap(layOutLots());
 
 describe("given the open world's director started on the real map", () => {
-  it("when it starts, then its crowd lifts the walk out of a rowhome's door and none out of another place's", () => {
+  it("when it starts, then its crowd lifts the walk out of every door on a rowhome's stoop, the two roof places' included, and none out of another door", () => {
     const director = new OpenWorldDirector(idleOpenWorldPorts());
     director.startOpenWorld(map);
     director.frame(FRAME_SECONDS);
     const stoops = director["crowd"]!.stoops;
     expect(stoops, "the crowd's stoops").not.toBeNull();
     const doors = map.places.filter((place) => place.doorNode >= 0);
-    expect(doors.filter(hasStoop).length, "rowhomes with a door").toBeGreaterThan(10);
+    expect(doors.filter(hasStoop).length, "doors on a stoop").toBeGreaterThan(10);
     expect(doors.filter((place) => !hasStoop(place)).length, "places with a door and no stoop").toBeGreaterThan(10);
     for (const place of doors) expect(stoops!.leadsToDoor(place.doorNode, place.doorNode), place.name).toBe(hasStoop(place));
+    // On two rowhomes' roofs: their doors are the houses' own.
+    for (const name of [PLACE_NAMES.salCoop, PLACE_NAMES.okaforDeck]) {
+      const { doorNode } = doors.find((place) => place.name === name)!;
+      expect(stoops!.leadsToDoor(doorNode, doorNode), name).toBe(true);
+    }
   });
 });
 

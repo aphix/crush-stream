@@ -12,9 +12,9 @@ import type { CarFrame } from "./car-rig.ts";
 import { PLATFORM_TYRE } from "../kernel/rig-spec.ts";
 import { CarSurfaces, REACH } from "./car-surfaces.ts";
 import { SAMPLE, sampleAt, type CageFields } from "./car-cage.ts";
-import { cageLift, centreLift, centreY } from "./car-cage-rig.ts";
+import { cageLift, centreInto, centreLift } from "./car-cage-rig.ts";
 import { HUB_POP_MPS } from "../deform/deform-solve.ts";
-import { POINT_X, POINT_Y, POINT_Z, BELLY_ABSENT, HUBS, TOUCH, RESTITUTION, BOUNCE_V, WALL_CRUSH, MU_BODY, CONTACT_HZ, HOLDING_NY, SIDE_ENTRY_SLICES, SIDE_ENTRY_SLACK, _r, centreOfMass, _dq, _eul, UP, _vp, R, _s, S_PEN, S_POINT_REACH, S_HELD_FROM, S_HELD_TO, SURF_V, N, DIR, TYRE, SOFT, SHARE, HUB, SLOT, OWN, FOLLOW, SINK, CLOSING, CUT, GAPV, SPECULATIVE_GAP, CLEAR_ROUND, UNDER, BX, BY, BZ, BRISE, BPATCH, UNREAD, LOCAL, HIT, PQ, MU, TYRE_SAMPLE_GAP, TYRE_ALONG_MAX, GROUND_LIFT_V, body, carrier, pointVel } from "./car-air-body.ts";
+import { POINT_X, POINT_Y, POINT_Z, BELLY_ABSENT, HUBS, TOUCH, RESTITUTION, BOUNCE_V, WALL_CRUSH, MU_BODY, CONTACT_HZ, HOLDING_NY, SIDE_ENTRY_SLICES, SIDE_ENTRY_SLACK, _r, centreOfMass, _dq, _eul, UP, _vp, R, _s, S_PEN, S_POINT_REACH, S_HELD_FROM, S_HELD_TO, SURF_V, N, DIR, TYRE, GRIP, SOFT, SHARE, HUB, SLOT, OWN, FOLLOW, SINK, CLOSING, CUT, GAPV, SPECULATIVE_GAP, CLEAR_ROUND, UNDER, BX, BY, BZ, BRISE, BPATCH, UNREAD, LOCAL, HIT, PQ, MU, TYRE_SAMPLE_GAP, TYRE_ALONG_MAX, GROUND_LIFT_V, body, carrier, pointVel } from "./car-air-body.ts";
 
 /** Belly point `i`'s reading at (`BX`, `BY`, `BZ`) for body `slot`: its contact in `HIT`, its rise in `BRISE` and its patch in `BPATCH`. With `travel2` (`pointContact`'s) the far answer is allowed: `C_H`, `C_OWNER` and `C_ARG` are all of `HIT` that is read then, and the return is true. */
 export function readBelly(i: number, slot: number, travel2 = NaN): boolean {
@@ -79,7 +79,7 @@ function partSurface(n: number, px: number, py: number, pz: number): void {
     out.set(SOLID_V[0]!, 0, SOLID_V[1]!);
     return;
   }
-  _arm.set(px, py, pz).sub(car.group.position).sub(_lift.set(0, centreY(car), 0).applyQuaternion(car.group.quaternion));
+  _arm.set(px, py, pz).sub(car.group.position).sub(centreInto(car, _lift).applyQuaternion(car.group.quaternion));
   out.crossVectors(car.angular, _arm).add(car.velocity);
 }
 
@@ -620,6 +620,7 @@ function tyreSampleRow(n: number, hx: number, hy: number, hz: number, a: number,
   bodyContact(n, TYRE_HIT, true);
   TYRE[n] = true;
   MU[n] = MU_TYRE;
+  GRIP[n] = 1;
   // The tyre is no face of the body: the face it presses takes no load crush (a yielding face let the tyre sink 28 cm into the slab).
   SLOT[n] = body.surf.slot(OWN[n]!, N[n]!, false, body.q, FOLLOW[n]!);
   const depth = TYRE_HIT[C_DEPTH]!;

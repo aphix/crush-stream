@@ -94,13 +94,11 @@ describe("given a sedan set down across another sedan's roof at different places
     },
   );
 
-  // A second cause, measured at -0.6 m after the drops from -1.2 m with the mid rows ridged (8c29fc177): the deepest sample is mid-line (sample 2 of 20, 4.5 cm
-  // from the line's end A), not at a line's end. Along the whole line the cage's top stands 37-147 mm over it while `ridgeCross` finds no rise (-Infinity from A
-  // to B and from A to every sample: no point between reads the roof's patch), A's rise -79 mm (clear of the surface the sim reads) and B's +37 mm: the sim's
-  // roof surface and the cage's top disagree there by over 10 cm.
+  // Another cause than the ridge: the belly lies in the side of the step the drops left behind the packed roof (its trough 0.78 m up, the edge behind it 1.04 m).
+  // The sim's surface is the cage's top to the millimetre there; a point deeper in it than its closing carried it this slice is held, not lifted (`solveRows`).
   todoRow(
     "when it is set down at -0.6 m after the drops from -1.2 m, then no line of its belly stands more than 2 mm into the roof",
-    "151 mm (100 mm in a sweep of 25 places and 147 mm after the six drops before it with the mid rows ridged): the roof surface the sim reads stands over 10 cm under the cage's top there, which `ridgeCross` cannot see (no sample between A and B is on the roof's patch): another cause than the ridge",
+    "98 mm: the belly lies in the side of the step behind the packed roof, two of the pan's own points 6 and 8 cm in it, and a point deeper than its closing carried it in is held there, not lifted out",
     () => {
       const depths = settledDepths([-1.2, -1.1, -1, -0.9, -0.8, -0.7, -0.6]);
       expect(depths[depths.length - 1]!, `${(depths[depths.length - 1]! * 1000).toFixed(0)} mm into the roof at -0.6 m`).toBeLessThanOrEqual(INTO_ROOF_MAX);

@@ -11,6 +11,9 @@ import { carFrame } from "./car-rig.ts";
 import { CAR_STYLES } from "./car-variants.ts";
 import { DT, paint } from "./test-support.ts";
 import { launch, makeCar, makeWorld, tickWorld } from "../contact/crash-scenarios.test-util.ts";
+import { wreckCentre } from "./car-air.ts";
+import { centreOfMass, R, SURF_V } from "./car-air-body.ts";
+import { newLooseShape, stepLoose } from "./loose-step.ts";
 
 const H = 1 / QUIET_HZ;
 const HUBS = ["hubFL", "hubFR", "hubRL", "hubRR"] as const;
@@ -231,6 +234,50 @@ describe("given two sedans meeting head-on at 56 km/h each, tearing parts off be
 /** Plan z (m, car frame) over the bonnet, and how far under its top a point is in the car (deeper than `SKIN`, the engine bay). */
 const BONNET_Z = 1.2;
 const UNDER_BONNET_M = 0.4;
+
+/** The spin (rad/s) of the wreck a plate lies on, the plate's half extents (m) and how far (m) its lowest corner is pressed under the bonnet's top. */
+const WRECK_SPIN = 3;
+const PLATE = { x: 0.1, y: 0.05, z: 0.1 };
+const PRESSED_M = 0.001;
+/** The solve moves the plate's middle a millimetre or two after it read the bonnet: that times the spin (m/s), with room. The stock centre is over 0.3 m/s off. */
+const READ_SLACK = 0.05;
+
+/** The highest `car`'s top stands under a plate's four corners at frame (0, `BONNET_Z`), asked with its tops armed (m). */
+function bonnetUnder(car: DeformableCar): number {
+  const q = new Float64Array(PQ_SIZE);
+  const hit = new Float64Array(HIT_SIZE);
+  let top = -Infinity;
+  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
+    q[PQ_X] = car.group.position.x + sx * PLATE.x;
+    q[PQ_Y] = 3;
+    q[PQ_Z] = car.group.position.z + BONNET_Z + sz * PLATE.z;
+    pointContact(q, -1, hit);
+    top = Math.max(top, hit[C_H]!);
+  }
+  return top;
+}
+
+describe(`given a loose plate lying on the bonnet of a wreck that spins on the spot at ${WRECK_SPIN} rad/s`, () => {
+  it("when it takes a step, then the bonnet moves under it as the wreck's spin about its masses' centre moves it", () => {
+    const { a, b } = lot();
+    a.crashed = true;
+    a.deform.armMasses(a.group, a.velocity, a.angular);
+    a.velocity.set(0, 0, 0);
+    a.angular.set(0, WRECK_SPIN, 0);
+    const object = new THREE.Mesh(new THREE.BoxGeometry(2 * PLATE.x, 2 * PLATE.y, 2 * PLATE.z));
+    const plate: LooseBody = { object, velocity: new THREE.Vector3(), angular: new THREE.Vector3(), radius: PLATE.x, shape: newLooseShape() };
+    armTops(a["surfaces"]!);
+    object.position.set(a.group.position.x, bonnetUnder(a) - PRESSED_M + PLATE.y, a.group.position.z + BONNET_Z);
+    stepLoose(plate, H, -1, undefined, undefined, 0, [a, b]);
+    armTops(null);
+    expect(plate.shape.airborne, "control: the plate touches the bonnet").toBe(false);
+    const centre = wreckCentre(a).clone();
+    expect(Math.hypot(centre.x, centre.z), "control: the masses' centre stands off the stock one in plan (m)").toBeGreaterThan(0.1);
+    const arm = R[0]!.clone().add(centreOfMass).sub(a.group.position).sub(centre.applyQuaternion(a.group.quaternion));
+    const moves = new THREE.Vector3().crossVectors(a.angular, arm);
+    expect(SURF_V[0]!.distanceTo(moves), `the bonnet moves at (${moves.x.toFixed(2)}, ${moves.z.toFixed(2)}) m/s, the plate reads (${SURF_V[0]!.x.toFixed(2)}, ${SURF_V[0]!.z.toFixed(2)})`).toBeLessThan(READ_SLACK);
+  });
+});
 
 describe("given a parked car, asked by insideHull's reading of its own surfaces", () => {
   it("when a point is in the cabin under every top, then it is inside; when it rests on the bonnet's top, then it is on it; and when it is well under the bonnet, then it is inside", () => {

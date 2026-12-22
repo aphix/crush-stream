@@ -100,7 +100,6 @@ describe("given a crashed car in flight, hit off-centre by a 14 m/s push so that
   // Σ m r × v (derby seed 8: a car shoved against a wall went 0.9 → 7.5 rad/s, shape matching alone adding 6400 kg·m²/s in 1.2 s).
   it("when 12 steps of contact are followed by 16 steps with no contact, then the car's own steps keep its angular momentum (no step moves over 1%, the total within 2%)", () => {
     const s = wreck({ pitch: 0, roll: 0, y: 1 }, { x: 0.62, speed: 14 });
-    s.d.aloft = true;
     for (let f = 0; f < 12; f++) {
       stepWreck(s, DT, () => {
         s.d.notifyContact();
@@ -156,7 +155,6 @@ describe("given a crashed car in flight beside a raised plateau (the high end of
   function rise(walls: boolean, depth: number): { frame: number; mass: number } {
     setGround(new Plateau(walls));
     const s = wreck({ pitch: 0, roll: 0, y: TOP - depth - (walls ? anchorHeight() : 0) });
-    s.d.aloft = true;
     const y0 = s.group.position.y;
     const before = s.d.masses.map((m) => m.world.y);
     stepWreck(s, DT);

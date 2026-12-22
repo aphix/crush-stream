@@ -118,6 +118,9 @@ export interface RagdollStats {
   bodies: number;
 }
 
+/** Two colliders stand on one spot within this (m, plan): a float32 of the course's coordinates. */
+const SAME_SPOT = 1e-3;
+
 /** How willingly a throw takes a dummy's slot: 0 a free one, 1 one a rope holds, 2 one a walker's motors hold up (`driven`). */
 function evictRank(d: Doll): number {
   return d.driven ? 2 : d.ropes > 0 ? 1 : 0;
@@ -654,7 +657,36 @@ export abstract class RagdollPool {
   protected patchAt(cx: number, cz: number, y: number, half: number): Collider[] {
     const c = this.course!;
     if (c.track) this.solids ??= courseSolids(c.track, c.placed);
-    return groundColliders(this.R!, this.world!, FIXED_GROUPS, { track: c.track, solids: this.solids! }, this.poles, cx, cz, y, half);
+    const solids = this.broken.size === 0 ? this.solids! : this.solids!.filter((solid) => solid.post === undefined || !this.broken.has(solid.post));
+    return groundColliders(this.R!, this.world!, FIXED_GROUPS, { track: c.track, solids }, this.poles, cx, cz, y, half);
+  }
+
+  /** The posts of the course or scene broken this run, by placement: no patch built from here on has them. */
+  protected readonly broken = new Set<number>();
+
+  /** Post `index` is broken: its colliders go from every patch in the world, and what leant on them is woken. */
+  protected breakPost(index: number): void {
+    if (this.broken.has(index)) return;
+    this.broken.add(index);
+    if (this.solids === null || this.world === null) return;
+    for (const solid of this.solids) {
+      if (solid.post !== index) continue;
+      for (const patch of this.patches) this.takeOut(patch.colliders, solid);
+      this.takeOut(this.scenePatch, solid);
+      this.props.eachPatch((colliders) => this.takeOut(colliders, solid));
+    }
+  }
+
+  /** The collider `solid` made, out of `colliders` and the world: the one standing on its very spot. */
+  private takeOut(colliders: Collider[], solid: Solid): void {
+    for (let k = colliders.length - 1; k >= 0; k--) {
+      const collider = colliders[k]!;
+      if (collider.shapeType() !== this.R!.ShapeType.Cylinder && collider.shapeType() !== this.R!.ShapeType.Cuboid) continue;
+      const at = collider.translation();
+      if (hypot2(at.x - solid.x, at.z - solid.z) > SAME_SPOT) continue;
+      this.world!.removeCollider(collider, true);
+      colliders.splice(k, 1);
+    }
   }
 
   protected despawn(s: number): void {

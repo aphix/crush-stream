@@ -3,6 +3,9 @@ import { CRASH } from "../deform/physics-util.ts";
 import { DEG, FRAME, frame, makeCar as probeCar, worldOf } from "./ground-probe.test-util.ts";
 import { makeCar, makeWorld, runWall, tickWorld } from "../contact/crash-scenarios.test-util.ts";
 import { Ground, setGround } from "../world/ground.ts";
+import { SURFACE_IDS, SURFACES, type SurfaceId } from "../world/catalog.ts";
+import { SURFACE } from "../world/constants.ts";
+import { GRAVITY } from "../kernel/constants.ts";
 import type { DeformableCar } from "./car.ts";
 
 /**
@@ -103,6 +106,67 @@ describe("given the wreck of a 64 km/h, 40 % overlap wall hit (a popped front hu
     for (let f = 0; f < 27; f++) tickWorld(w, FRAME);
     expect(car.deform.quietTime(), `quiet ${car.deform.quietTime().toFixed(2)} s: the setup no longer passes the quiet rule`).toBeGreaterThan(0.4);
     expect(Math.abs(momentum(car)), `L ${momentum(car).toFixed(0)} of ${l0.toFixed(0)} after the quiet rule`).toBeGreaterThan(0.2 * l0);
+  });
+});
+
+/** Level ground of one surface. */
+class Plain extends Ground {
+  constructor(surface: SurfaceId) {
+    super();
+    const e = 1e4;
+    this.addGrid({ nu: 2, nv: 2, step: 2 * e, stepV: 2 * e, u0: -e, v0: -e, heights: new Float32Array(4), ox: 0, oy: 0, oz: 0, reach: Infinity, surface: SURFACE_IDS.indexOf(surface) });
+  }
+}
+
+/** The speed (m/s) a dead wreck is sent sliding at, its spin (rad/s) in the spinning cases, and the seconds it is given to stop on grass. */
+const SLIDE_MPS = 15;
+const SLIDE_SPIN = 3;
+const SLIDE_SECONDS = 9;
+/** How far a slide's measure may stand off the ratio of the grips (a share of it): the turn a car makes on the way, and its crushed nose's reach to the ground. */
+const RATIO_SLACK = 0.15;
+
+/** The wreck of a 30 km/h wall hit, its four tyres on and its drivetrain dead, sent off at `SLIDE_MPS` turning at `spin` on level `surface`: how far (m) it slides to rest and the seconds until half its turn is gone. */
+function slideOn(surface: SurfaceId, spin: number): { metres: number; halfTurn: number } {
+  const car = makeCar();
+  runWall(30, 1, "front", { car, after: 2.5 });
+  expect(car.deform.massActive && car.deform.masses.every((m) => !m.popped), "fixture: a wreck on its four tyres").toBe(true);
+  car.deform.drivetrainAlive = false;
+  setGround(new Plain(surface));
+  spinUp(car, spin);
+  for (const m of car.deform.masses) m.vel.z += SLIDE_MPS;
+  car.velocity.z = SLIDE_MPS;
+  car.wake();
+  const l0 = momentum(car);
+  const from = car.group.position.clone();
+  const w = makeWorld([car], false, false);
+  let halfTurn = Infinity;
+  for (let f = 1; f <= SLIDE_SECONDS / FRAME; f++) {
+    tickWorld(w, FRAME);
+    if (halfTurn === Infinity && Math.abs(momentum(car)) < 0.5 * Math.abs(l0)) halfTurn = f * FRAME;
+  }
+  expect(car.velocity.length(), `${surface}: it has stopped (m/s)`).toBeLessThan(0.1);
+  return { metres: car.group.position.distanceTo(from), halfTurn };
+}
+
+describe("given a wreck with a dead drivetrain, its four tyres on, sent sliding at 15 m/s", () => {
+  afterEach(() => setGround(null));
+
+  /** How much less grass holds a tyre than asphalt. */
+  const ratio = SURFACES[SURFACE.asphalt].grip / SURFACES[SURFACE.grass].grip;
+
+  it("when it slides straight, then on asphalt it stops in the locked tyres' distance v² / 2μg, and on grass it goes as much farther as the grass grips less", () => {
+    const asphalt = slideOn(SURFACE.asphalt, 0).metres;
+    const grass = slideOn(SURFACE.grass, 0).metres;
+    const locked = SLIDE_MPS ** 2 / (2 * CRASH.muSlide * GRAVITY);
+    expect(Math.abs(asphalt / locked - 1), `asphalt: ${asphalt.toFixed(1)} m, locked tyres ${locked.toFixed(1)} m`).toBeLessThan(RATIO_SLACK);
+    expect(Math.abs(grass / asphalt / ratio - 1), `grass ${grass.toFixed(1)} m, asphalt ${asphalt.toFixed(1)} m; the grips say ${ratio} times`).toBeLessThan(RATIO_SLACK);
+  });
+
+  it("when it slides spinning at 3 rad/s, then on grass it goes farther and takes longer to lose half its turn than on asphalt, both by about the ratio of the grips", () => {
+    const asphalt = slideOn(SURFACE.asphalt, SLIDE_SPIN);
+    const grass = slideOn(SURFACE.grass, SLIDE_SPIN);
+    expect(Math.abs(grass.metres / asphalt.metres / ratio - 1), `grass ${grass.metres.toFixed(1)} m, asphalt ${asphalt.metres.toFixed(1)} m; the grips say ${ratio} times`).toBeLessThan(RATIO_SLACK);
+    expect(Math.abs(grass.halfTurn / asphalt.halfTurn / ratio - 1), `half the turn gone in ${grass.halfTurn.toFixed(2)} s on grass, ${asphalt.halfTurn.toFixed(2)} s on asphalt; the grips say ${ratio} times`).toBeLessThan(2 * RATIO_SLACK);
   });
 });
 

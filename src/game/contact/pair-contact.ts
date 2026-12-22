@@ -10,7 +10,8 @@ import { barReach } from "../deform/deform-rig.ts";
 import { PUSH_BAR_REACH } from "../vehicle/car-materials.ts";
 import { patch, satCars } from "./sat.ts";
 import { bandsMeet, OUTLINE_REACH } from "./cage-outline.ts";
-import { strikeCar, faceDepth, faceExit, carRow, takeRow, moveAsOneBody, bodyHit, type ContactBox } from "./external-contact.ts";
+import { faceDepth, faceExit } from "./body-face.ts";
+import { strikeCar, carRow, takeRow, moveAsOneBody, bodyHit, type ContactBox } from "./external-contact.ts";
 import { bodyContact, BODY_SIZE, BODY_VX, BODY_VZ, BODY_W, BODY_X, BODY_Z, CT_DEPTH, CT_E, CT_JMAX, CT_MU, CT_NX, CT_NZ, CT_SIZE, CT_X, CT_Z, OUT_EBS_A, OUT_EBS_B, OUT_PUSH_A, OUT_PUSH_B, OUT_SIZE } from "./body-contact.ts";
 import { ARM_CLOSING, PAIR_MU, SOLID_E } from "./constants.ts";
 import { SOLID_AT_REST } from "../world/constants.ts";
@@ -24,7 +25,6 @@ const _n = new THREE.Vector3();
 const _p = new THREE.Vector3();
 const _massPoint = new THREE.Vector3();
 const _aim = new THREE.Vector3();
-const _tn = new THREE.Vector3();
 const _dir = new THREE.Vector3();
 const _turnCentre = new THREE.Vector3();
 const _turnLever = new THREE.Vector3();
@@ -87,6 +87,9 @@ export function impulseCar(car: DeformableCar, nx: number, ny: number, nz: numbe
   car.velocity.z += nz * j * inv;
 }
 
+/** A sleeping wreck pushed farther (m) than this from where it fell asleep wakes: asleep it skips the step that keeps it on its ground, and a push is level, so on a bank it was left hanging or sunk. */
+const CARRIED_WAKE = 0.02;
+
 /**
  * Move `car` `amount` m along the unit (nx, ny, nz) to clear an overlap. A wreck's body moves the whole amount and its masses by their
  * share (`separateAlong`: the crumple zone's masses stay on the contact plane, so the leftover penetration is plastic crush in the body
@@ -100,6 +103,7 @@ export function pushCar(car: DeformableCar, nx: number, ny: number, nz: number, 
     car.group.position.z += nz * d;
     car.deform.separateAlong(nx, ny, nz, d);
     car.refreshBasis();
+    if (car.asleep && hypot2(car.group.position.x - car.sleepX, car.group.position.z - car.sleepZ) > CARRIED_WAKE) car.wake();
     return;
   }
   car.group.position.x += nx * amount;

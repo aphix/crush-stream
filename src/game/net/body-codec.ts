@@ -11,8 +11,13 @@ export const POSTURE_MASK = 3;
 export const BODY_FLAG = { roped: 4, pinned: 8, thrown: 16, struck: 32, pose: 64 } as const;
 /** A player's record alone carries these: a blow staggered him (the blow's bearing rides the record's activity clock, which nothing else reads on a player; the bit is a civilian's `pinned`, which nothing reads on a guest), and he holds a first hook end (the one bit no other kind uses: `thrown` is read on every kind). */
 export const PLAYER_FLAG = { staggered: 8, holds: 128 } as const;
-/** The weapon slots of the arms (fists, pistol, shotgun, rifle, hook: `WEAPON_ORDER` of `engine-onfoot-arms.ts`): a player's record naming a slot past them is refused. */
-export const WEAPON_SLOTS = 5;
+/** The slots of the arms: the weapons (fists, pistol, shotgun, rifle, hook: `WEAPON_ORDER` of `engine-onfoot-arms.ts`), then a cup, whose sips step the shot counter: a player's record naming a slot past them is refused. */
+export const WEAPON_SLOTS = 6;
+export const CUP_SLOT = 5;
+/** What a player on foot does that others see: `claim` a seat he is on his way to or up from, `sit` on it, `pet` an animal, `buy` at a counter. A record or a `MSG.foot` naming one past them is refused. */
+export const DOING = { none: 0, claim: 1, sit: 2, pet: 3, buy: 4 } as const;
+/** The bit beside `DOING` in a player's record: he ran down, shot or knocked out somebody a while ago (`TROUBLE_S`), which his own machine cannot know of a guest. */
+export const DID_HARM = 128;
 /** A player's arms byte: the weapon in hand in bits 0-2, a shot counter that wraps in bits 3-7 (a peer draws one flash and tracer each time it changes). */
 const WEAPON_MASK = 7;
 const SHOT_SHIFT = 3;
@@ -44,11 +49,12 @@ export const BODY_FRAME_MAX = 40;
 /** The most hidden civilians a frame carries: 16 held by the hook + 8 in the law's hands, the most that exist at once. */
 export const HIDDEN_MAX = 24;
 
-/** Bytes: the header (type, seq, crowd time, record count), a record, a cable end, a cable (two ends, length, strain, owner) and a hidden entry. A player's record has `ARMS_BYTES` more (arms byte, the far end of his latest shot) and `HOLD_BYTES` more while he holds a first hook end (where). */
+/** Bytes: the header (type, seq, crowd time, record count), a record, a cable end, a cable (two ends, length, strain, owner) and a hidden entry. A player's record has `ARMS_BYTES` more (arms byte, the far end of his latest shot), `TARGET_BYTES` more while he does something (`DOING`: at which seat, animal or place) and `HOLD_BYTES` more while he holds a first hook end (where). */
 const HEADER_BYTES = 12;
 const RECORD_BYTES = 20;
 const ARMS_BYTES = 7;
 const HOLD_BYTES = 6;
+const TARGET_BYTES = 2;
 const END_BYTES = 9;
 const CABLE_BYTES = 2 * END_BYTES + 4;
 const HIDDEN_BYTES = 2;
@@ -56,6 +62,7 @@ const HIDDEN_BYTES = 2;
 const CROWD_TIME_AT = 3;
 const COUNT_AT = 11;
 const RECORD_STATE_AT = 3;
+const RECORD_ACTIVITY_AT = 17;
 /** The smallest frame: the header and the cable and hidden counts. */
 const EMPTY_FRAME_BYTES = HEADER_BYTES + 2;
 /** A cable end's kind is at most a person's: `CABLE_END.person` plus the last kind. */
@@ -90,6 +97,7 @@ export type BodyFrame = {
   readonly pos: Float32Array;
   readonly vel: Float32Array;
   readonly heading: Float32Array;
+  /** What a person of the crowd is at (`ACTIVITY`); of a player, what he does (`DOING`) and whether he did harm (`DID_HARM`). */
   readonly activity: Uint8Array;
   readonly activityClock: Float32Array;
   readonly activityLeft: Float32Array;
@@ -97,6 +105,8 @@ export type BodyFrame = {
   readonly arms: Uint8Array;
   readonly armsFar: Float32Array;
   readonly holdAt: Float32Array;
+  /** A player's record only: the seat (its row), the animal or the place he does it at, 0 while he does nothing. */
+  readonly target: Uint16Array;
   cables: number;
   readonly endKind: Uint8Array;
   readonly endId: Uint16Array;
@@ -129,6 +139,7 @@ export function makeBodyFrame(): BodyFrame {
     arms: new Uint8Array(BODY_FRAME_MAX),
     armsFar: new Float32Array(3 * BODY_FRAME_MAX),
     holdAt: new Float32Array(3 * BODY_FRAME_MAX),
+    target: new Uint16Array(BODY_FRAME_MAX),
     cables: 0,
     endKind: new Uint8Array(2 * MAX_TETHERS),
     endId: new Uint16Array(2 * MAX_TETHERS),
@@ -163,6 +174,7 @@ export function addBodyRecord(out: BodyFrame, kind: number, id: number, state: n
     out.holdAt[3 * at + axis] = 0;
   }
   out.arms[at] = 0;
+  out.target[at] = 0;
   out.heading[at] = 0;
   out.activity[at] = 0;
   out.activityClock[at] = 0;
@@ -177,7 +189,7 @@ export function addHidden(out: BodyFrame, civilian: number): boolean {
   return true;
 }
 
-/** `f` as a `MSG.bodies` message: 12 + 20 x records (+ 7 a player's, + 6 more while he holds a first end) + 1 + 22 x cables + 1 + 2 x hidden bytes. */
+/** `f` as a `MSG.bodies` message: 12 + 20 x records (+ 7 a player's, + 2 more while he does something, + 6 more while he holds a first end) + 1 + 22 x cables + 1 + 2 x hidden bytes. */
 export function writeBodyFrame(w: Writer, f: BodyFrame): void {
   w.u8(MSG.bodies);
   w.u16(f.seq);
@@ -196,6 +208,7 @@ export function writeBodyFrame(w: Writer, f: BodyFrame): void {
     if (f.kind[at] === BODY_KIND.player) {
       w.u8(f.arms[at]!);
       w.q16s(f.armsFar, 3, CENTIMETRES, 3 * at);
+      if (doingOf(f.activity[at]!) !== DOING.none) w.u16(f.target[at]!);
       if ((f.state[at]! & PLAYER_FLAG.holds) !== 0) w.q16s(f.holdAt, 3, CENTIMETRES, 3 * at);
     }
   }
@@ -214,10 +227,15 @@ export function writeBodyFrame(w: Writer, f: BodyFrame): void {
   for (let at = 0; at < f.hidden; at++) w.u16(f.hiddenId[at]!);
 }
 
-/** Bytes of a record of `kind` in `state`: a player's has his arms and, while he holds a first end, where. */
-function recordBytes(kind: number, state: number): number {
+/** What a player does (`DOING`) by his record's activity byte. */
+export function doingOf(activity: number): number {
+  return activity & ~DID_HARM;
+}
+
+/** Bytes of a record of `kind` in `state` at `activity`: a player's has his arms, while he does something its target and, while he holds a first end, where. */
+function recordBytes(kind: number, state: number, activity: number): number {
   if (kind !== BODY_KIND.player) return RECORD_BYTES;
-  return RECORD_BYTES + ARMS_BYTES + ((state & PLAYER_FLAG.holds) !== 0 ? HOLD_BYTES : 0);
+  return RECORD_BYTES + ARMS_BYTES + (doingOf(activity) !== DOING.none ? TARGET_BYTES : 0) + ((state & PLAYER_FLAG.holds) !== 0 ? HOLD_BYTES : 0);
 }
 
 /** Whether the record at `base`, whose bytes are all in `data`, has a kind, state bits, posture and (a player's) weapon slot that a host writes (the posture is a posture, the bits are the kind's, a pose record is none of thrown, roped, pinned or struck, a thrown one lies). */
@@ -227,7 +245,7 @@ function recordIsSound(data: Uint8Array, base: number): boolean {
   const state = data[base + RECORD_STATE_AT]!;
   const posture = state & POSTURE_MASK;
   if (posture > BODY_POSTURE.getUp || (state & ~STATE_MASK[kind]!) !== 0) return false;
-  if (kind === BODY_KIND.player && weaponOfArms(data[base + RECORD_BYTES]!) >= WEAPON_SLOTS) return false;
+  if (kind === BODY_KIND.player && (weaponOfArms(data[base + RECORD_BYTES]!) >= WEAPON_SLOTS || doingOf(data[base + RECORD_ACTIVITY_AT]!) > DOING.buy)) return false;
   if ((state & BODY_FLAG.pose) !== 0 && (state & (BODY_FLAG.thrown | BODY_FLAG.roped | BODY_FLAG.pinned | BODY_FLAG.struck)) !== 0) return false;
   return (state & BODY_FLAG.thrown) === 0 || posture === BODY_POSTURE.down;
 }
@@ -240,7 +258,7 @@ export function readBodyFrame(data: Uint8Array, r: Reader, out: BodyFrame): bool
   let cablesAt = HEADER_BYTES;
   for (let at = 0; at < count; at++) {
     if (cablesAt + RECORD_BYTES > data.length) return false;
-    const size = recordBytes(data[cablesAt]!, data[cablesAt + RECORD_STATE_AT]!);
+    const size = recordBytes(data[cablesAt]!, data[cablesAt + RECORD_STATE_AT]!, data[cablesAt + RECORD_ACTIVITY_AT]!);
     if (cablesAt + size > data.length || !recordIsSound(data, cablesAt)) return false;
     cablesAt += size;
   }
@@ -281,6 +299,7 @@ export function readBodyFrame(data: Uint8Array, r: Reader, out: BodyFrame): bool
       out.arms[at] = r.u8();
       r.q16s(_triple, 3, METRES_PER_STEP);
       for (let axis = 0; axis < 3; axis++) out.armsFar[3 * at + axis] = _triple[axis]!;
+      if (doingOf(out.activity[at]!) !== DOING.none) out.target[at] = r.u16();
       if ((out.state[at]! & PLAYER_FLAG.holds) !== 0) {
         r.q16s(_triple, 3, METRES_PER_STEP);
         for (let axis = 0; axis < 3; axis++) out.holdAt[3 * at + axis] = _triple[axis]!;
@@ -325,6 +344,7 @@ export function copyBodyFrame(from: BodyFrame, to: BodyFrame): void {
     to.activityClock[at] = from.activityClock[at]!;
     to.activityLeft[at] = from.activityLeft[at]!;
     to.arms[at] = from.arms[at]!;
+    to.target[at] = from.target[at]!;
     for (let axis = 3 * at; axis < 3 * at + 3; axis++) {
       to.armsFar[axis] = from.armsFar[axis]!;
       to.holdAt[axis] = from.holdAt[axis]!;
@@ -345,21 +365,22 @@ export function copyBodyFrame(from: BodyFrame, to: BodyFrame): void {
 
 /** The state byte's bit that says a guest is back in a car: his walker is gone. */
 const FOOT_LEFT = 128;
-/** The foot message's length: type, seq u16, crowd time f64, state, torso i16x3, velocity i16x3, heading, arms byte, the far end of his latest shot i16x3. */
-const FOOT_BYTES = 32;
+/** The foot message's length: type, seq u16, crowd time f64, state, torso i16x3, velocity i16x3, heading, arms byte, the far end of his latest shot i16x3, what he does (`DOING`), its target u16. */
+const FOOT_BYTES = 35;
 const FOOT_STATE_AT = 11;
 const FOOT_TORSO_AT = 12;
 const FOOT_HEADING_AT = 24;
 const FOOT_ARMS_AT = 25;
+const FOOT_DOING_AT = 32;
 
 /** A guest's walker as his own machine has it (`MSG.foot`): where, how fast, which way and how, at his crowd second `crowdTime`; `left`: he is back in a car; `arms`: the arms byte (`packArms`) and (`farX`, `farY`, `farZ`) the far end of his latest shot (m). */
-export type FootRecord = BodyMotion & { seq: number; crowdTime: number; left: boolean; arms: number; farX: number; farY: number; farZ: number };
+export type FootRecord = BodyMotion & { seq: number; crowdTime: number; left: boolean; arms: number; farX: number; farY: number; farZ: number; /** `DOING`, and at which seat, animal or place. */ doing: number; target: number };
 
 export function makeFootRecord(): FootRecord {
-  return { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, heading: 0, posture: 0, seq: 0, crowdTime: 0, left: false, arms: 0, farX: 0, farY: 0, farZ: 0 };
+  return { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, heading: 0, posture: 0, seq: 0, crowdTime: 0, left: false, arms: 0, farX: 0, farY: 0, farZ: 0, doing: DOING.none, target: 0 };
 }
 
-/** `f` as a `MSG.foot` message (32 bytes). */
+/** `f` as a `MSG.foot` message (35 bytes). */
 export function writeFoot(w: Writer, f: FootRecord): void {
   w.u8(MSG.foot);
   w.u16(f.seq);
@@ -379,14 +400,16 @@ export function writeFoot(w: Writer, f: FootRecord): void {
   _triple[1] = f.farY;
   _triple[2] = f.farZ;
   w.q16s(_triple, 3, CENTIMETRES);
+  w.u8(f.doing);
+  w.u16(f.target);
 }
 
-/** Reads a `MSG.foot` message into `out`: false, with `out` untouched, for a bad length, type, posture, state bit, weapon slot or crowd time (untrusted: a peer's). */
+/** Reads a `MSG.foot` message into `out`: false, with `out` untouched, for a bad length, type, posture, state bit, weapon slot, doing or crowd time (untrusted: a peer's). */
 export function readFoot(data: Uint8Array, r: Reader, out: FootRecord): boolean {
   if (data.length !== FOOT_BYTES || data[0] !== MSG.foot) return false;
   const state = data[FOOT_STATE_AT]!;
   if ((state & POSTURE_MASK) > BODY_POSTURE.getUp || (state & ~(POSTURE_MASK | FOOT_LEFT)) !== 0) return false;
-  if (weaponOfArms(data[FOOT_ARMS_AT]!) >= WEAPON_SLOTS) return false;
+  if (weaponOfArms(data[FOOT_ARMS_AT]!) >= WEAPON_SLOTS || data[FOOT_DOING_AT]! > DOING.buy) return false;
   r.reset(data);
   r.off = 1;
   const seq = r.u16();
@@ -412,5 +435,7 @@ export function readFoot(data: Uint8Array, r: Reader, out: FootRecord): boolean 
   out.farX = _triple[0]!;
   out.farY = _triple[1]!;
   out.farZ = _triple[2]!;
+  out.doing = r.u8();
+  out.target = r.u16();
   return true;
 }

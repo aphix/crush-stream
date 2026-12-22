@@ -27,6 +27,7 @@ import {
   PURPOSE_LABELS,
   PURPOSE_LOG_TEXT,
   VISIT_BASE,
+  firstNameText,
   fullNameText,
   jobTitleText,
   packedNameText,
@@ -58,6 +59,10 @@ export function moodOf(state: CityState, resident: number, tick: number): number
   if (top !== -1) return NEED_MOODS[top]!;
   if (state.index.kindOf[place] === PLACE_KIND.hangout) return MOOD.happy;
   return state.index.kindOf[place] === PLACE_KIND.work ? MOOD.busy : MOOD.fine;
+}
+
+export function residentFirstName(state: CityState, resident: number): string {
+  return firstNameText(intAt(state, resident, RESIDENT_INT.gender), intAt(state, resident, RESIDENT_INT.firstName));
 }
 
 export function residentNameText(state: CityState, resident: number): string {

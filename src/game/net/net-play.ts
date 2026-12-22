@@ -29,9 +29,10 @@ import { readCarPose } from "./car-pose.ts";
 import { packRoster } from "./roster-codec.ts";
 import { packCrowd } from "./crowd-codec.ts";
 import { ActInbox } from "./act-link.ts";
-import { packSeats } from "./seats-codec.ts";
+import { packSeats, SEATS_NOTICE } from "./seats-codec.ts";
 import { SeatsOutbox } from "./seats-link.ts";
-import type { Act } from "./act-codec.ts";
+import { PropsOutbox, writeProps } from "./props-link.ts";
+import { ACT, type Act } from "./act-codec.ts";
 import { OPENWORLD_ID } from "../world/openworld/openworld-course.ts";
 import { ROOM_MAX } from "../../lib/multiplayer/rooms.ts";
 import { fetchRooms, findMatch, matchStage, publicMeta, publicRoomName, WEAK_AI, WEAK_DERBY_FIELD, type MatchDeps } from "./matchmaking.ts";
@@ -106,9 +107,11 @@ export class NetPlay extends NetPlayClient {
   private readonly actsIn = new ActInbox();
   /** Host: tells when the seat table changed since its last message (`MSG.seats`). */
   private readonly seatsOut = new SeatsOutbox();
-  /** The peer whose act `carriesOutAct` is carrying out: a refused one is answered to it alone. */
+  /** Host: tells when the course's props changed since their last message (`MSG.props`). */
+  private readonly propsOut = new PropsOutbox();
+  /** The peer whose act `carriesOutAct` is carrying out: a get-in or get-out is answered to it alone. */
   private actFrom = "";
-  private readonly carriesOutAct = (actor: number, act: Act): void => this.refuseAct(this.actFrom, this.game.hearAct(actor, act));
+  private readonly carriesOutAct = (actor: number, act: Act): void => this.answerAct(this.actFrom, act, this.game.hearAct(actor, act));
   /** Hidden host: the heartbeat timer telling guests it is only paused. */
   private holdTimer: ReturnType<typeof setInterval> | undefined;
   private readonly out = makeSnapshot();
@@ -346,7 +349,7 @@ export class NetPlay extends NetPlayClient {
     return kind === "survival" ? (race?.courseId ?? "") : "";
   }
 
-  /** Host, lobby: every car back at its spawn and repaired, every prop and piece of debris back (replicated to the guests through `clearGen`). */
+  /** Host, lobby: every car back at its spawn and repaired, every prop and piece of debris back (replicated to the guests through `clearGen`); in the open world the players' cars only. */
   resetScene(): void {
     if (this.role === "host" && this.lobbyOn) this.game.resetLobbyScene();
   }
@@ -416,6 +419,7 @@ export class NetPlay extends NetPlayClient {
     this.slots.clear();
     this.actsIn.clear();
     this.seatsOut.reset();
+    this.propsOut.reset();
     this.meters.fill(-1);
     this.vetted.clear();
     this.looks.clear();
@@ -621,6 +625,7 @@ export class NetPlay extends NetPlayClient {
       this.syncSeats();
       this.rosterDirty = true;
       this.keyframeDue = true;
+      this.propsOut.joined(this.now() / 1000);
     }
     return car;
   }
@@ -649,10 +654,20 @@ export class NetPlay extends NetPlayClient {
     if (data !== null) t.send(data, undefined, true);
   }
 
-  /** Host: the act of a guest was refused with `notice` (nonzero): the seat table goes to him alone, with the notice that tells him why. */
-  private refuseAct(peer: string, notice: number): void {
+  /** Host: the course's props go to every guest, reliably, when one was knocked, leaned or stood up (not while a reel plays: they are the reel's). */
+  private publishProps(t: NetTransport, race: NetRace | null, keyframe: boolean): void {
+    const now = this.now() / 1000;
+    if (race === null || this.game.reelPlaying() || !this.propsOut.due(race.propsSerial, now, keyframe)) return;
+    writeProps(this.w, race, now);
+    t.send(this.w.done(), undefined, true);
+    this.statBytes += this.w.off;
+  }
+
+  /** Host: a guest's get-in or get-out is answered, to him alone: the seat table as it now stands, whether `act` was carried out (`notice` 0) or why not, and its number, so he takes no answer for another's. */
+  private answerAct(peer: string, act: Act, notice: number): void {
     const table = this.game.seatTable();
-    if (notice !== 0 && table !== null) this.transport?.send(packSeats(table, notice), peer, true);
+    if (table === null || (act.kind !== ACT.getIn && act.kind !== ACT.getOut)) return;
+    this.transport?.send(packSeats(table, notice === SEATS_NOTICE.none ? SEATS_NOTICE.granted : notice, act.seq), peer, true);
   }
 
   /** A peer's input older than `INPUT_STALE_MS` (a stalled link, a hidden tab) turns idle: its car coasts instead of holding the last throttle. */
@@ -692,6 +707,7 @@ export class NetPlay extends NetPlayClient {
     const roster = left || this.rosterDirty || this.seq % KEYFRAME_EVERY === 0;
     if (roster) this.publishRoster(t);
     this.publishSeats(t, roster);
+    this.publishProps(t, race, roster);
     const cars = this.game.cars();
     if (cars.length === 0) return;
     const L = this.layoutOf(cars[0]!);
@@ -711,8 +727,8 @@ export class NetPlay extends NetPlayClient {
       const f = s.cars[i]!;
       readCarPose(car, f);
       f.meter = this.game.meterOf(i) ?? -1;
-      // A falling fake or a vaporized car shows no wreck: its mesh is frozen (falling) or hidden. A car dented under the crash's depth or scratched shows its marks (`marked`), no wreck.
-      if (!(car.crashed || f.marked) || car.falling || car.vaporized) {
+      // A falling fake or a vaporized car shows no wreck: its mesh is frozen (falling) or hidden.
+      if (!f.marked || car.falling || car.vaporized) {
         this.lastWreckLen[i] = 0;
         continue;
       }

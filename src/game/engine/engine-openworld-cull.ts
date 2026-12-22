@@ -32,8 +32,6 @@ export class OpenWorldCulling {
   private readonly cars: OpenWorldCarLod;
   private solidsKnown = false;
   private readonly players: SightPlayer[] = [];
-  /** The frames' wall seconds summed: the field's clock, so a stepped engine (a probe) and a paused game keep their grace like a running one. */
-  private seconds = 0;
 
   constructor(ports: OpenWorldCullPorts) {
     this.ports = ports;
@@ -47,8 +45,9 @@ export class OpenWorldCulling {
       return;
     }
     if (!this.solidsKnown) this.takeSolids();
-    this.seconds += wallDt;
-    this.sight.update(this.ports.eyes(), this.seconds, this.playersNow());
+    // The frames' wall seconds summed, so a stepped engine (a probe) and a paused game keep their grace like a running one.
+    this.sight.now += wallDt;
+    this.sight.update(this.ports.eyes(), this.playersNow());
     this.cars.frame(liveCars, this.ports.followed(), this.ports.replaying());
   }
 
@@ -62,7 +61,7 @@ export class OpenWorldCulling {
     this.cars.stop(liveCars);
     this.sight.clear();
     this.solidsKnown = false;
-    this.seconds = 0;
+    this.sight.now = 0;
   }
 
   /** Every player's car and, out of his car, the walker: what the host keeps simulating and drawn. */

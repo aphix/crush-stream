@@ -43,6 +43,8 @@ export class PoseSmoothing {
   private readonly drawnYaw: Float64Array;
   private readonly drawnSpeed: Float64Array;
   private readonly drawnPhase: Float64Array;
+  /** The civilian whose owner moves her every frame (-1: none): her spot, facing, pace and stride are drawn as given. */
+  steady = -1;
   private stamp = 0;
   private decay = 1;
   private frameSeconds = 0;
@@ -87,6 +89,7 @@ export class PoseSmoothing {
    * drawn spot moved a second, her stride phase on by those metres (at the stride length that pace takes, as the foot cops'), her facing turned at a limited rate. The first drawn frame, or a jump past `TELEPORT`, copies the brain's.
    */
   walk(civilian: number, pose: ActivityPose): void {
+    if (civilian === this.steady) return;
     const dx = pose.x - this.drawnX[civilian]!;
     const dz = pose.z - this.drawnZ[civilian]!;
     const gap = Math.sqrt(dx * dx + dz * dz);

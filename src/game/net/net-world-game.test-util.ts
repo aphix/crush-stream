@@ -44,7 +44,10 @@ export function worldGame(w: World, name: string, crowd: () => CrowdLink | null 
     },
     setVaporized: () => {},
     clearGen: () => log.gen,
-    clearScene: () => void log.cleared++,
+    clearScene: () => {
+      log.cleared++;
+      w.race.resetProps();
+    },
     playReel: () => {},
     reelPlaying: () => false,
     launchEjection: (_e: Ejection) => {},

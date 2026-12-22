@@ -6,6 +6,7 @@ import { TERRAIN_SPAN } from "./terrain-cells.ts";
 import { SURFACE } from "./constants.ts";
 import { exitFace, F_DEPTH, F_NX, F_NZ, F_SIZE, F_TIME, IN_SIDE, IN_TOP, PR_BASE, PR_COS, PR_ENDS, PR_GU, PR_GW, PR_HARD, PR_HX, PR_HZ, PR_ID, PR_KNOCK_V, PR_MASS, PR_R, PR_SIN, PR_TOP, PR_VX, PR_VZ, PR_WALL, PR_X, PR_YAW, PR_Z, topAt } from "./prism.ts"
 import { G, GQ, gqEnter, gqLeave } from "./ground-clock.ts";
+import type { PostField } from "./posts.ts";
 import { PLATFORM_TYRE } from "../kernel/rig-spec.ts";
 import { nonFinite } from "../kernel/scalar.ts";
 
@@ -328,6 +329,8 @@ export class Surface {
   rasterNx = 0;
   rasterNz = 0;
   rasterBuilt = false;
+  /** The raster was built with a broken post left out of it: built again once the posts stand. */
+  rasterShort = false;
   /** Patches whose box or drop changed after the raster was built (a slab top riding its car): read one by one, never rastered. */
   readonly moving: number[] = [];
   /** The patches changed since the last step's end (`Q_STIR`, `calm`), `nDyn` of them valid, in the order they first changed (`stirNear` reads only these). */
@@ -335,6 +338,8 @@ export class Surface {
   nDyn = 0;
   /** Static triangle-mesh solids the scene has that are not height fields (the corkscrew's channel walls): world-space vertices and indices. */
   readonly meshes: { vertices: Float32Array; indices: Uint32Array }[] = [];
+  /** The posts among the solids (`solidsOf`), null where a scene has none. */
+  posts: PostField | null = null;
   /** `prismsNear`'s answer: the patch indices, `count` of them valid. Rewritten by every call. */
   nearList = new Int32Array(64);
   /** Footprint queries made (`prismsNear` by `propContact`), the prisms they returned and the ones a car's footprint touched: counts the bench reads the difference of, free of timer noise. */
@@ -381,6 +386,21 @@ export class Surface {
     this.sealed = false;
     this.rasterBuilt = false;
     return i;
+  }
+
+  /** Post `slot` is broken off its spot: its prisms take the knocked prop's role, which every query passes over; `standing`: they are solid again. */
+  fellPost(slot: number, standing = false): void {
+    const posts = this.posts!;
+    const first = posts.firstPrism[slot]!;
+    for (let k = first; k < first + posts.prisms[slot]!; k++) this.p[k * P_STRIDE + PR_WALL] = standing ? PROP : KNOCK;
+  }
+
+  /** Every post whole, upright and solid on its spot again. */
+  standPosts(): void {
+    if (this.posts === null) return;
+    this.posts.stand();
+    for (let slot = 0; slot < this.posts.count; slot++) this.fellPost(slot, true);
+    if (this.rasterShort) this.rasterBuilt = false;
   }
 
   /** Whether a body that collides by shape (the ragdoll's world) meets patch `i`; false: it answers height queries only. */
@@ -822,16 +842,6 @@ export class Surface {
     this.box(i);
   }
 
-  /** Re-size the one-cell grid patch `i` to the rectangle [u0, u0 + w] × [v0, v0 + d] in its frame, boxed again (a slab top that crumples). */
-  setRect(i: number, u0: number, v0: number, w: number, d: number): void {
-    const o = i * P_STRIDE;
-    this.p[o + P_U0] = u0;
-    this.p[o + P_V0] = v0;
-    this.p[o + P_STEP] = w;
-    this.p[o + P_STEPV] = d;
-    this.box(i);
-  }
-
   /** Empty patch `i`'s box: it answers nothing until its frame is set again. Already empty after the seal is no change: nothing is stirred. */
   disable(i: number): void {
     if (this.sealed && !this.inPlay(i)) return;
@@ -852,12 +862,6 @@ export class Surface {
   own(i: number, owner: number): void {
     this.q[i * Q_STRIDE + Q_OWNER] = owner;
     this.unplain(i);
-  }
-
-  /** Patch `i`'s crush drop (m). */
-  setDrop(i: number, drop: number): void {
-    this.p[i * P_STRIDE + P_DROP] = drop;
-    this.moved(i);
   }
 
   /** Build the spatial index over the patches' boxes (a scene's static surfaces: once, at registration). Few patches are all tested. */
@@ -1074,10 +1078,9 @@ const PLAIN_BY_CELL = -2;
 /** A `Surface.plainCells` entry: the index cell lists patches besides the one always-tested plain grid (`plainOutside`): `find` reads that grid plain, then offers the cell's patches in list order, as `offerAll` does. */
 const PLAIN_LISTED = -3;
 
-/** What a query works out past the height: also the nearest node (a per-node surface's grip, `heightGrip`), or that and the slopes (`report`'s normal). */
+/** What a query works out: the height alone, or also the nearest node and the slopes (`report`'s surface, grip and normal). */
 const NEED_HEIGHT = 0;
-const NEED_GRIP = 1;
-const NEED_ALL = 2;
+const NEED_ALL = 1;
 
 /** Bilinear value of `f` in cell `c` at the cell fractions (`S_TU`, `S_TV`) into `S_BIL`: no double crosses the call, which would box it where it is not inlined. */
 function bil(f: Float32Array, c: number, nu: number): void {
@@ -1490,10 +1493,9 @@ function plainOffer(s: Surface, i: number, q: Float64Array): boolean {
 }
 
 /**
- * A best candidate `plainOffer` found on `w`: its nearest node and factor and, with `slopes`, its partials into the scratch as `offer`
- * sets them at `NEED_GRIP` / `NEED_ALL`.
+ * A best candidate `plainOffer` found on `w`: its nearest node, factor and partials into the scratch as `offer` sets them at `NEED_ALL`.
  */
-function plainRest(w: Surface, slopes: boolean): void {
+function plainRest(w: Surface): void {
   const i = _s[S_PATCH];
   const o = i * P_STRIDE;
   const nu = w.q[i * Q_STRIDE + Q_NU]!;
@@ -1505,7 +1507,6 @@ function plainRest(w: Surface, slopes: boolean): void {
   const tv = fv - cj;
   _s[S_NODE] = (cj + (tv >= 0.5 ? 1 : 0)) * nu + ci + (tu >= 0.5 ? 1 : 0);
   _s[S_AUX] = 1;
-  if (!slopes) return;
   if (GQ.on) cellCensus(w, i, (cj | 0) * nu + (ci | 0), nu);
   _s[S_TU] = tu;
   _s[S_TV] = tv;
@@ -1593,7 +1594,7 @@ function normalOf(out: Float64Array): void {
     out[C_NZ] = 0;
     return;
   }
-  if (_s[S_PFU] >= 0) plainRest(w, true);
+  if (_s[S_PFU] >= 0) plainRest(w);
   const P = w.p;
   const o = _s[S_PATCH] * P_STRIDE;
   out[C_H] = _s[S_BEST];
@@ -1646,15 +1647,6 @@ function bestSurf(w: Surface, qo: number, deck: boolean): number {
   if (deck) return _s[S_NODE] !== 0 ? w.q[qo + Q_SURF2]! : surf;
   if (surf < 0) return _s[S_NODE] >= 0 ? w.surfs[_s[S_PATCH]]![_s[S_NODE]]! : w.q[qo + Q_SURF2]!;
   return _s[S_NODE] < 0 ? w.q[qo + Q_SURF2]! : surf;
-}
-
-/** `contactIn`'s grip (`C_GRIP`) at what the last `heightIn` asked `grip` found, its normal never worked out; 0 where it found nothing. */
-export function heightGrip(): number {
-  const w = live.surf;
-  if (w === null) return 0;
-  if (_s[S_PFU] >= 0) plainRest(w, false);
-  const qo = _s[S_PATCH] * Q_STRIDE;
-  return w.p[_s[S_PATCH] * P_STRIDE + P_GRIP]! * GRIPS[bestSurf(w, qo, w.q[qo + Q_KIND] === DECK)]!;
 }
 
 /** The asked point of a query, in the typed array a caller passes: world x, z and the asking height y (no boxed doubles cross the call). */
@@ -1821,6 +1813,11 @@ function answer(q: Float64Array, out: Float64Array): void {
   out[C_OWNER] = side.q[qo + Q_OWNER]!;
   out[C_ARG] = _s[S_SPATCH]!;
   out[C_AUX] = 1;
+}
+
+/** Whether the last point query's answer `out` is a side of one of `s`'s own patches. `C_ARG` numbers the patch in the surface that answered, and the static ground, the armed solids and the car tops all answer one query. */
+export function sideOf(s: Surface, out: Float64Array): boolean {
+  return out[C_H] === NONE && live.side === s;
 }
 
 /** The plan velocity (m/s: x into `v[0]`, z into `v[1]`) of the patch that gave the last point query's answer `out`: a moving prism's (`movePrism`: a press plate, the slab), else 0. A car's top or flank moves with its car, which `C_OWNER` names. */
@@ -2051,15 +2048,15 @@ export function contactIn(s: Surface, q: Float64Array, out: Float64Array): void 
   if (t >= 0) gqLeave(G.contactIn, t);
 }
 
-/** `contactIn`'s height alone (`C_H`), its normal, grip and owner never worked out; with `grip`, `heightGrip` then reads the grip there. */
-export function heightIn(s: Surface, q: Float64Array, grip = false): number {
+/** `contactIn`'s height alone (`C_H`), its normal, grip and owner never worked out. */
+export function heightIn(s: Surface, q: Float64Array): number {
   const t = GQ.on ? gqEnter(G.heightIn) : -1;
-  const h = look(s, q, grip ? NEED_GRIP : NEED_HEIGHT);
+  const h = look(s, q, NEED_HEIGHT);
   if (t >= 0) gqLeave(G.heightIn, t);
   return h;
 }
 
-/** `heightIn` (no grip) written over `q[PQ_Y]`, not returned: a caller it is not inlined into boxes no double. */
+/** `heightIn` written over `q[PQ_Y]`, not returned: a caller it is not inlined into boxes no double. */
 export function heightInto(s: Surface, q: Float64Array): void {
   const t = GQ.on ? gqEnter(G.heightIn) : -1;
   q[PQ_Y] = look(s, q, NEED_HEIGHT);
@@ -2151,7 +2148,7 @@ function endsNear(s: Surface, i: number, q: Float64Array, skip: number): boolean
     const len = P[o + D_LEN]!;
     const along = (dx * P[o + D_EX]! + dz * P[o + D_EZ]!) / len;
     const lat = (dx * P[o + D_EZ]! - dz * P[o + D_EX]!) / len;
-    const side = P[o + D_HALF]! + (lat > 0 ? P[o + D_RUNR]! : P[o + D_RUNL]!);
+    const side = P[o + D_HALF]! + (lat > 0 ? P[o + D_RUNL]! : P[o + D_RUNR]!);
     return along < r || along > len - r || Math.abs(Math.abs(lat) - side) < r;
   }
   const rad2 = P[o + P_RAD2]!;
@@ -2515,6 +2512,7 @@ const NO_PATCHES: readonly number[] = [];
 function buildRaster(s: Surface): void {
   if (!s.sealed) s.seal();
   s.rasterBuilt = true;
+  s.rasterShort = s.posts !== null && s.posts.firstPrism.some((k) => s.p[k * P_STRIDE + PR_WALL] === KNOCK);
   s.raster = EMPTY64;
   s.rasterNx = 0;
   s.rasterNz = 0;

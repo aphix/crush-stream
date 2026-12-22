@@ -3,7 +3,7 @@ import * as THREE from "three";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { NO_FLOOR, type Ground } from "../world/ground.ts";
 import { GROUND_PAINT_PREFABS, PREFABS } from "../world/catalog.ts";
-import { propColliders, type Placed } from "../world/placements.ts";
+import { propColliders, type Placed, type PropCollider } from "../world/placements.ts";
 import { PATH_POINT } from "../world/path-grid.ts";
 import { blankPoint, blankProjection, pointOn, projectPath, type Track, type TrackPath } from "../world/track.ts";
 import { projectGrid, roadGrid, type RoadGrid } from "./road-grid.ts";
@@ -160,6 +160,14 @@ export function raceSight(track: Track, placed: readonly Placed[]): Sight {
   const sight: Sight = { ground, path, wallTop: track.json.road.wallHeight, rim: Infinity, occ, grid: roadGrid(path), feet: footprintsOf(occ) };
   raceSights.set(track, sight);
   return sight;
+}
+
+/** The posts among `colliders` (`propColliders` of the placements `sight` was made of, whose solids its `occ` starts with) hide what is behind them, but for the broken ones (`knocked`, by placement), which are parked as `boxHit` reads it. */
+export function sightPosts(sight: Sight, colliders: readonly PropCollider[], knocked: Uint8Array): void {
+  for (let k = 0; k < colliders.length; k++) {
+    const c = colliders[k]!;
+    if (c.post !== undefined) sight.occ[k]!.y0 = knocked[c.index] === 1 ? Infinity : c.base;
+  }
 }
 
 const _proj = blankProjection();

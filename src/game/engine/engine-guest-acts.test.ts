@@ -48,6 +48,7 @@ function backInCar(): void {
 }
 
 beforeEach(() => {
+  rig.engine.pace.reset();
   backInCar();
   clock.now += 10;
   rig.engine["acts"]["ports"].now = () => clock.now;

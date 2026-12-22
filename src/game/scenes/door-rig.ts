@@ -4,7 +4,8 @@ import { detAtan2, detCos, hypot3 } from "../kernel/physics-core.js";
 import { MIRROR_FOLD_MAX } from "../vehicle/car-core.ts";
 import { CLASSES, carClass } from "../vehicle/vehicle-classes.ts";
 import type { LidProfile } from "../vehicle/car-parts.ts";
-import { bodyEdge, strikeCar, makeBox, partContact } from "../contact/external-contact.ts";
+import { bodyEdge } from "../contact/body-face.ts";
+import { strikeCar, makeBox, partContact } from "../contact/external-contact.ts";
 import { KPH_PER_MS } from "../kernel/constants.ts";
 
 /**

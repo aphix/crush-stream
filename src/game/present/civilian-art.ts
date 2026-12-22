@@ -5,7 +5,6 @@ import { SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import { DETAIL_KEEP_M, DETAIL_NEAR_M, FAR_DRAW, FEET_Y, FIGURE_COLOUR_CACHE_FLOATS, FIGURE_FLOATS, FIGURE_GAIT, NEAR_DRAW, SIGHT_RADIUS, SLOT_KEEP_DISTANCE_SCALE, SLOTS_PER_DUMMY_MESH } from "./civilian-art-constants.ts";
 import type { CrowdGaze } from "./civilian-gaze.ts";
-import { HEAD_YAW_LIMIT } from "./civilian-gaze-constants.ts";
 import { dressOfLook, isPoliceLook, skinOfLook, writeLinearColour } from "./civilian-dress.ts";
 import { civilianFigures, type CivilianFigures, writeFigureMatrix } from "./civilian-figure.ts";
 import { WALK_SPEED } from "./walker-locomotion.ts";
@@ -15,7 +14,7 @@ import type { DriverLook } from "./driver-look.ts";
 import { HIDE_GRACE, type SightField } from "./openworld-sight.ts";
 
 /** What the crowd's drawing asks of the sight field: whether a person is in view. */
-export type CrowdSight = Pick<SightField, "seen">;
+export type CrowdSight = Pick<SightField, "probe" | "seenAtProbe">;
 import { DummyMesh } from "./ragdoll-mesh.ts";
 import { dummyGeometry, streetGeometry } from "./dummy-skin.ts";
 
@@ -28,6 +27,8 @@ const DETAIL_KEEP_SQUARED = DETAIL_KEEP_M * DETAIL_KEEP_M;
 const SHIRT_AT = 0;
 /** A far figure's gait amplitude is her brain's pace over a walk's, to this most (the near dummies' leg swing stops growing at the same 1.6). */
 const FIGURE_MAX_GAIT = 1.6;
+/** A far figure has no torso turn: her head takes the gaze's whole turn, to this most (rad). */
+const FIGURE_HEAD_YAW_LIMIT = Math.PI / 2;
 const TROUSERS_AT = FIGURE_FLOATS.COLOUR;
 const SKIN_AT = FIGURE_FLOATS.COLOUR * 2;
 
@@ -52,6 +53,8 @@ export class CivilianArt {
   gaze: CrowdGaze | null = null;
   /** Dresses row `row` into `out` in place of her look word (the players' rows are dressed as their cars' drivers are); null: by the look word. */
   dressOf: ((row: number, out: DriverLook) => void) | null = null;
+  /** The row drawn exactly where it is put, with no low-pass (-1: none): `PoseSmoothing.steady`. */
+  steady = -1;
   private readonly slotCount: number;
   private readonly detailSlots: number;
   private readonly detailChunks: number;
@@ -103,6 +106,14 @@ export class CivilianArt {
     return this.slotOf[civilian]!;
   }
 
+  /** Where the point `rest` of part `part` of civilian `civilian` was last posed, into `out`; false when no dummy draws them. */
+  partPoint(civilian: number, part: number, rest: THREE.Vector3, out: THREE.Vector3): boolean {
+    const slot = this.slotOf[civilian]!;
+    if (slot === NO_SLOT) return false;
+    this.meshOf(slot).partPoint(this.indexIn(slot), part, rest, out);
+    return true;
+  }
+
   /** Draw the crowd as seen from (`eyeX`, `eyeZ`) by the players `sight` stands for, `wallDt` s after the last frame: once a frame, after the crowd's step. `held` (per civilian, 1: a physical body in the dummies' world stands for her) draws none of them here. */
   update(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number, held: Uint8Array | null = null): void {
     const count = Math.min(poses.count, this.capacity);
@@ -132,6 +143,8 @@ export class CivilianArt {
 
   /** Every shown person within `FAR_DRAW` is asked of the sight field (an animal is the animals' art's); one unseen for `HIDE_GRACE` seconds is not drawn, and one out of range must be seen again to come back. */
   private refreshSight(poses: CrowdPoses, count: number, sight: CrowdSight, wallDt: number, held: Uint8Array | null): void {
+    const probe = sight.probe;
+    probe.radius = SIGHT_RADIUS;
     for (let civilian = 0; civilian < count; civilian++) {
       const dx = poses.x[civilian]! - this.eyeX;
       const dz = poses.z[civilian]! - this.eyeZ;
@@ -139,7 +152,9 @@ export class CivilianArt {
         this.unseenSeconds[civilian] = HIDE_GRACE;
         continue;
       }
-      const unseen = sight.seen(poses.x[civilian]!, poses.z[civilian]!, SIGHT_RADIUS) ? 0 : Math.min(HIDE_GRACE, this.unseenSeconds[civilian]! + wallDt);
+      probe.x = poses.x[civilian]!;
+      probe.z = poses.z[civilian]!;
+      const unseen = sight.seenAtProbe() ? 0 : Math.min(HIDE_GRACE, this.unseenSeconds[civilian]! + wallDt);
       this.unseenSeconds[civilian] = unseen;
       if (unseen < HIDE_GRACE) this.visibleStamp[civilian] = this.stamp;
     }
@@ -227,6 +242,7 @@ export class CivilianArt {
   /** Each near civilian posed in her slot, dressed again first when her look changed. */
   private poseDummies(poses: CrowdPoses, selected: number, wallDt: number): void {
     this.smoothing.begin(this.stamp, wallDt);
+    this.smoothing.steady = this.steady;
     for (let k = 0; k < selected; k++) {
       const civilian = this.nearList[k]!;
       const slot = this.slotOf[civilian]!;
@@ -281,7 +297,7 @@ export class CivilianArt {
     gaits[gaitAt + FIGURE_GAIT.PHASE] = poses.stride[civilian]!;
     gaits[gaitAt + FIGURE_GAIT.AMPLITUDE] = poses.lying[civilian] === 1 ? 0 : Math.min(FIGURE_MAX_GAIT, poses.speed[civilian]! / WALK_SPEED);
     const gaze = this.gaze;
-    gaits[gaitAt + FIGURE_GAIT.HEAD_YAW] = gaze === null ? 0 : Math.max(-HEAD_YAW_LIMIT, Math.min(HEAD_YAW_LIMIT, gaze.headYaw[civilian]! + gaze.torsoTwist[civilian]!));
+    gaits[gaitAt + FIGURE_GAIT.HEAD_YAW] = gaze === null ? 0 : Math.max(-FIGURE_HEAD_YAW_LIMIT, Math.min(FIGURE_HEAD_YAW_LIMIT, gaze.headYaw[civilian]! + gaze.torsoTwist[civilian]!));
     gaits[gaitAt + FIGURE_GAIT.HEAD_PITCH] = gaze === null ? 0 : gaze.headPitch[civilian]!;
   }
 }

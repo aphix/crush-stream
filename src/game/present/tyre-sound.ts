@@ -251,10 +251,11 @@ export class TyreSound {
   /**
    * One frame: the voices move to their cars (round `camera`, the listener, for the focus car when `firstPerson`); a landing of the focus car `priority` thuds at once; every `TICK_S`
    * each car's tyre levels are read from `wheels` (`read` false: the wheel state is not these cars', all fade out), the voices are handed to cars, and each voice is aimed. `rate` is the
-   * presented-time rate: in slow time the voices play slower and lower.
+   * presented-time rate: in slow time the voices play slower and lower. `simRate` is the sim's own (0 while it stands still, paused or waiting): a landing is timed by it.
    */
-  frame(dt: number, cars: readonly DeformableCar[], priority: DeformableCar | null, firstPerson: boolean, camera: THREE.Camera, wheels: SkidMarks["wheels"], read: boolean, rate = 1): void {
+  frame(dt: number, cars: readonly DeformableCar[], priority: DeformableCar | null, firstPerson: boolean, camera: THREE.Camera, wheels: SkidMarks["wheels"], read: boolean, rate = 1, simRate = rate): void {
     this.rate = slowRate(rate);
+    this.watch.rate = simRate;
     this.ear.set(camera.matrixWorld.elements);
     if (priority !== this.car) {
       this.car = priority;

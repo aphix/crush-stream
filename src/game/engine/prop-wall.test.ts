@@ -21,8 +21,9 @@ import { COARSE, FINE, parkedPair } from "./world-step-lone.test-util.ts";
  */
 
 const FRAME = 1 / FRAME_HZ;
-/** Seconds the driver backs out after the hit. */
+/** Seconds the driver backs out after the hit, and how far he turns the wheel in a car that has lost one of its own. */
 const RECOVER = 3;
+const LIMP_STEER = 0.5;
 /**
  * How far (m) off the near face a car must stand when its recovery ends to be out of the wall: seven times the 7 cm a slice carries a
  * car at most, so nothing of the wall reaches it. Read off the wall rather than the road driven: a car can end its recovery cornered
@@ -87,6 +88,11 @@ describe("given a panel of the Havana alley wall (0.44 m thick) and a car with o
   }
 });
 
+/** The way out of the wall the nose does not point: gas if the nose is off the wall (+x), reverse if it is on it. A car on three wheels or fewer pulls to one side, so its driver turns the nose off the wall as he goes. */
+function backOut(car: DeformableCar): DriveInput {
+  return { throttle: car.fwdFlat.x > 0 ? 1 : -1, steer: car.deform.wheelsOn < 4 ? Math.sign(car.fwdFlat.z) * LIMP_STEER : 0, brake: 0, ebrake: false, boost: false };
+}
+
 /**
  * One scripted hit: the car `dist` m off the wall's near face at `speed`, its heading `alpha` off the wall and its path `vdir` off it, `steer`, handbrake and boost held for `secs`.
  * `hz` > 0 steps the sim at that fixed rate (else the engine's `physicsSlice`).
@@ -113,8 +119,7 @@ function hit(w: World, cls: VehicleClassId, o: { dw: number; alpha: number; vdir
   for (let f = 0; f < (SECS + RECOVER) / FRAME; f++) {
     const t = f * FRAME;
     acc = Math.min(0.05, acc + FRAME);
-    // After the hit the driver backs out the way the nose does not point: gas if the nose is off the wall, reverse if it is on it.
-    const out: DriveInput = { throttle: car.fwdFlat.x > 0 ? 1 : -1, steer: 0, brake: 0, ebrake: false, boost: false };
+    const out = backOut(car);
     while (acc > 1e-5) {
       const h = hz > 0 ? Math.min(acc, 1 / hz) : Math.fround(physicsSlice(acc, sliceSpeed(world.cars)));
       applyDrive(car, t < SECS ? drive : out, h);
@@ -145,7 +150,7 @@ describe("given the Havana alley wall and a car swung into it with the handbrake
   ];
   for (const cls of VEHICLE_CLASS_IDS) {
     for (const pinned of [false, true]) {
-      it(`when ${pinned ? `a ${cls} pinned by a cop ramming from behind` : `a ${cls}`} is swung in each of the nine ways, then no corner ends more than 2 cm past the far face, under 5 cm of it is left in the wall, and a car that survives alone drives out of the wall`, () => {
+      it(`when ${pinned ? `a ${cls} pinned by a cop ramming from behind` : `a ${cls}`} is swung in each of the nine ways, then no corner ends more than 2 cm past the far face, under 5 cm of it is left in the wall, and a car that survives alone drives out of the wall, steering off it if it has lost a wheel`, () => {
         const w = alley();
         for (const c of CASES) {
           const r = hit(w, cls, c, pinned);
@@ -227,18 +232,22 @@ describe("given the Havana alley wall and a sedan driven into it at 40 m/s from 
   });
 });
 
-/** A sedan at 30 m/s on full gas glancing into the alley wall at `angle` (rad) off its face, on `after` from the crash on: its along-nose speed per frame and the crash's frame. */
-function sideswipe(angle: number, after: DriveInput): { speeds: number[]; contact: number } {
+/** The swipe's speed (m/s): it crashes the sedan and leaves its engine running (at 30 m/s and 15° the engine dies, and no gas reaches the wheels). */
+const SWIPE_MPS = 28;
+
+/** A sedan at `SWIPE_MPS` on full gas glancing into the alley wall at `angle` (rad) off its face, on `after` from the crash on: its along-nose speed and whether its engine runs, per frame, and the crash's frame. */
+function sideswipe(angle: number, after: DriveInput): { speeds: number[]; running: boolean[]; contact: number } {
   const w = alley();
   const car = pooled("sedan");
   const world = newWorld([car]);
   world.collide = (c, i, h) => w.race.courseHit(c, i, h);
   // Running +z along the wall, the nose turned `angle` toward it (−x).
   const yaw = -angle;
-  car.spawnFacing(NEAR + 3, WALL_Z[0] + 3, yaw, 30);
-  car.velocity.set(Math.sin(yaw) * 30, 0, Math.cos(yaw) * 30);
+  car.spawnFacing(NEAR + 3, WALL_Z[0] + 3, yaw, SWIPE_MPS);
+  car.velocity.set(Math.sin(yaw) * SWIPE_MPS, 0, Math.cos(yaw) * SWIPE_MPS);
   const gas: DriveInput = { throttle: 1, steer: 0, brake: 0, ebrake: false, boost: false };
   const speeds: number[] = [];
+  const running: boolean[] = [];
   let contact = -1;
   let acc = 0;
   for (let f = 0; f < 2 / FRAME; f++) {
@@ -252,17 +261,19 @@ function sideswipe(angle: number, after: DriveInput): { speeds: number[]; contac
     }
     if (contact < 0 && car.crashed) contact = f;
     speeds.push(car.velocity.x * car.fwdFlat.x + car.velocity.z * car.fwdFlat.z);
+    running.push(car.deform.drivetrainAlive);
   }
-  return { speeds, contact };
+  return { speeds, running, contact };
 }
 
-describe("given the Havana alley wall and a sedan at 30 m/s on full gas sideswiping it at 15°, hard enough to crash it", () => {
+describe("given the Havana alley wall and a sedan at 28 m/s on full gas sideswiping it at 15°, hard enough to crash it but not to kill its engine", () => {
   it("when the gas stays down through the contact, then within 0.3 s it pulls ahead of the same swipe with the gas lifted", () => {
     const gas = sideswipe(15 * D, { throttle: 1, steer: 0, brake: 0, ebrake: false, boost: false });
     const lifted = sideswipe(15 * D, { throttle: 0, steer: 0, brake: 0, ebrake: false, boost: false });
     expect(gas.contact, "the sedan crashed on the wall").toBeGreaterThanOrEqual(0);
     expect(lifted.contact, "the same frame of crash").toBe(gas.contact);
     const k = gas.contact + Math.round(0.3 / FRAME);
+    expect(gas.running[k]! && lifted.running[k]!, "control: the engine still runs 0.3 s after the crash, on the gas and lifted").toBe(true);
     expect(gas.speeds[k]! - lifted.speeds[k]!, `${gas.speeds[k]!.toFixed(2)} m/s on the gas vs ${lifted.speeds[k]!.toFixed(2)} m/s lifted, 0.3 s after the crash`).toBeGreaterThan(0.1);
   });
 });

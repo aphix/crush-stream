@@ -4,7 +4,7 @@ import { LookRay } from "../ai/civilians/civilian-look.ts";
 import { detAtan2, detCos, detSin, hypot2, hypot3 } from "../kernel/physics-core.js";
 import { wrapAngle } from "../present/walker-math.ts";
 import { exitDoorOf, SEATS_NOTICE } from "../net/seats-codec.ts";
-import { ACT, ACT_KINDS, NAMED, type Act, type Named } from "../net/act-codec.ts";
+import { ACT, ACT_KINDS, NAMED, UNIT_SLACK, type Act, type Named } from "../net/act-codec.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { gunAt, slotOfGun, STRAIGHT_UP, type Gun } from "./engine-onfoot-arms.ts";
 import type { ActorPlace } from "./engine-openworld-law.ts";
@@ -37,8 +37,6 @@ const MIN_TIP_TO_TARGET_M = 0.05;
 const NO_TURN_UNDERFOOT_M = 1;
 /** The gun lies on a target at any facing, so he turns to one only when it is farther than this (rad) off his facing: a quarter turn, behind him. */
 const FACE_TARGET_FROM_RAD = Math.PI / 2;
-/** A direction the host reads must be a unit vector to within this. */
-const UNIT_SLACK = 0.05;
 /** The level part of a punch's direction must be at least this long. */
 const LEVEL_PUNCH = 0.9;
 /** Two honest get-in acts from one actor come no closer than this (s): he cannot cross a car's door and ask again sooner. */
@@ -162,11 +160,11 @@ export class OpenWorldActs {
     for (let actor = 0; actor < MAX_ACTORS; actor++) this.streams[actor] = (Math.imul(actor, STREAM_STEP) + 1) >>> 0;
   }
 
-  /** A guest's act reached the host: carried out when it could be real, else refused and nothing happens. The `SEATS_NOTICE` a refused get-in or get-out tells the guest (0 for anything else). */
+  /** A guest's act reached the host: carried out when it could be real, else refused and nothing happens. The `SEATS_NOTICE` a refused get-in or get-out tells the guest (0 for anything else, and for a get-out from one who has no seat: his ask taken back had freed nothing). */
   hear(actor: number, act: Act): number {
     if (actor < 0 || actor >= MAX_ACTORS) return SEATS_NOTICE.none;
     if (act.kind === ACT.getIn) return this.hearGetIn(actor, act);
-    if (act.kind === ACT.getOut) return this.ports.seatedCar(actor) < 0 ? SEATS_NOTICE.noCar : this.ports.getOut(actor, exitDoorOf(act.arg));
+    if (act.kind === ACT.getOut) return this.ports.seatedCar(actor) < 0 ? SEATS_NOTICE.none : this.ports.getOut(actor, exitDoorOf(act.arg));
     if (act.kind === ACT.hookFire) return this.hearHookFire(actor, act);
     if (act.kind === ACT.hookCut) {
       this.ports.hookCut(actor);

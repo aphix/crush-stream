@@ -486,6 +486,35 @@ export function centreY(car: Pick<DeformableCar, "group" | "style" | "frame">): 
   return car.frame.comY + centreLift(car);
 }
 
+/** The centroid of a wreck's dynamic masses (frame coordinates, no lift) into `out`; their mass (kg; under 1e-8 `out` is not written). */
+export function massCentroid(car: Pick<DeformableCar, "deform">, out: THREE.Vector3): number {
+  let m = 0;
+  let cx = 0;
+  let cy = 0;
+  let cz = 0;
+  for (const n of car.deform.masses) {
+    if (!n.dynamic) continue;
+    m += n.mass;
+    cx += n.local.x * n.mass;
+    cy += n.local.y * n.mass;
+    cz += n.local.z * n.mass;
+  }
+  if (m >= 1e-8) out.set(cx / m, cy / m, cz / m);
+  return m;
+}
+
+/**
+ * The rigid centre of a car something rides or meets, in that car's frame, into `out`: what its `velocity` is the velocity of and its spin turns about. The centre `rigidCentre` returns is shared
+ * scratch the stepping body holds by reference, so a reader inside another body's step asks here.
+ */
+export function centreInto(car: Pick<DeformableCar, "deform" | "frame" | "group" | "style">, out: THREE.Vector3): THREE.Vector3 {
+  if (!car.deform.massActive) return out.set(0, centreY(car), 0);
+  if (car.deform.frozenReady) return out.copy(car.deform.frozenCentre);
+  if (massCentroid(car, out) < 1e-8) return out.set(0, centreY(car), 0);
+  out.y += centreLift(car);
+  return out;
+}
+
 /** The highest (`high`) or lowest node of a cage field (m), the nodes with no height skipped. */
 function extent(field: Float32Array, high: boolean): number {
   let best = high ? -Infinity : Infinity;

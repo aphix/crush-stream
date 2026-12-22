@@ -92,4 +92,26 @@ describe("given a walker run down by a car", () => {
     expect(doll.apart, "apart no more").toBe(-1);
     for (const [k, body] of doll.bodies.entries()) expect(body.collider(0).collisionGroups(), `part ${k}'s groups after ${IGNORES_CAR_S} s`).toBe(dollGroups(WALKER_SLOT));
   });
+
+  it(`when he had left his own car by a door before, and stands clear beside the car that strikes him, then he still collides with it only from ${IGNORES_CAR_S} s on`, async () => {
+    const sys = await flatSystem();
+    system = sys;
+    const car = makeCar();
+    launch(car, 2, 0, 0, 0, 0);
+    sys.startWalker(new THREE.Vector3(0, 0, 0), 0, { cop: false, look: driverLook(0, 0) });
+    const doll = sys["dolls"][WALKER_SLOT]!;
+    // As his throw out of a door leaves it: he gets up in the same dummy.
+    doll.early = true;
+    sys.update(FRAME, [car], true, true, null);
+    sys.knockWalker(fell(car, 0, -1, 0, 0, 0, 0, 1, blankStrike()));
+    let joined = NaN;
+    for (let f = 1; f <= Math.round((IGNORES_CAR_S + 0.1) * FRAME_HZ) && Number.isNaN(joined); f++) {
+      sys.update(FRAME, [car], true, true, null);
+      if (f === 1) expect(sys["proxies"].on[0], "the car is in the dummies' world").toBe(1);
+      if (doll.apart < 0) joined = f * FRAME;
+    }
+    expect(joined, "s until he collides with the car").toBeGreaterThan(IGNORES_CAR_S - FRAME / 2);
+    expect(joined, "s until he collides with the car").toBeLessThan(IGNORES_CAR_S + 2 * FRAME);
+    expect(doll.early, "may join a car before the wait is over").toBe(false);
+  });
 });

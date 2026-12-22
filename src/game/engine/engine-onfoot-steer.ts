@@ -24,6 +24,9 @@ const WALK_STOP = 0.01;
 const INTENT_SECONDS = 0.08;
 /** Firing at a target off his facing turns him to it, and holds him turning (not walking) this long (s): his facing turns at most 8 rad/s, so a half turn is done well inside it. */
 const FIRE_TURN_S = 0.6;
+/** Walking to a spot he slows by this much (m/s a metre left), to no less than this (m/s), so he stops on it. Tuned by feel. */
+const ARRIVE_RATE = 3;
+const ARRIVE_SPEED = 0.5;
 /** Led by the law he walks at `WALK_SPEED` (a hair over the cop's escort pace) to where his cop leads him, and stands once within this far (m) of it. */
 const LED_REACH = 0.5;
 
@@ -38,6 +41,8 @@ export class OnFootSteer {
   private smoothAhead = 0;
   private smoothSide = 0;
   private intentSeeded = false;
+  /** His hands are full of something heavy: he walks, and neither runs nor sprints. */
+  laden = false;
   /** The heading he turns to for a shot (`faceToward`), and the seconds that turn still holds him. */
   private turnHeading = 0;
   private turnLeft = 0;
@@ -82,11 +87,32 @@ export class OnFootSteer {
     walker.ask();
   }
 
+  /** He walks to (x, z) of his own accord, slowing onto it: true once he stands within `reach` m of it. */
+  walkOver(x: number, z: number, reach: number): boolean {
+    const { ragdolls } = this.host;
+    const walker = ragdolls.walker;
+    if (!ragdolls.walkerTorso(_torso)) return false;
+    const gap = hypot2(x - _torso.x, z - _torso.z);
+    walker.command = gap < reach ? 0 : Math.max(ARRIVE_SPEED, Math.min(WALK_SPEED, ARRIVE_RATE * gap));
+    if (gap < reach) return true;
+    walker.heading = detAtan2(x - _torso.x, z - _torso.z);
+    this.intentSeeded = false;
+    return false;
+  }
+
+  /** Whether the walk controls are pushed, on foot in the open world. */
+  wantsToWalk(): boolean {
+    const { keys, pad, touch } = this.host;
+    const intent = readWalkIntent(keys, pad, touch, this.intent, true);
+    return hypot2(intent.forward, intent.strafe) >= WALK_STOP;
+  }
+
   /** The speed (m/s) a push of `reach` (0 to 1) asks for: Boost sprints, the walk control holds a walk, else the push walks from a creep up to a run along the reader's curve. */
   private pace(intent: WalkIntent, reach: number): number {
+    const run = CREEP_SPEED + (RUN_SPEED - CREEP_SPEED) * Math.min(1, reach);
     if (intent.sprint) return SPRINT_SPEED;
     if (intent.walk) return WALK_SPEED;
-    return CREEP_SPEED + (RUN_SPEED - CREEP_SPEED) * Math.min(1, reach);
+    return run;
   }
 
   /**
@@ -132,7 +158,8 @@ export class OnFootSteer {
     const x = ahead * this.smoothAhead - side * this.smoothSide;
     const z = side * this.smoothAhead + ahead * this.smoothSide;
     walker.heading = detAtan2(x, z);
-    walker.command = this.pace(intent, reach);
+    const pace = this.pace(intent, reach);
+    walker.command = this.laden ? Math.min(WALK_SPEED, pace) : pace;
     walker.ask();
   }
 }

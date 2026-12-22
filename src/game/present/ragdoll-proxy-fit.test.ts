@@ -147,6 +147,31 @@ for (const b of BODIES.filter((body) => body.style === "pickup" || body.style ==
 }
 
 describe("given a dummy lying 3 m from a sedan whose cage refits every frame", () => {
+  it("when a collision shape of the car, turned and off the origin, is refitted to a tilted box, then it stands at that box's place and turn in the world at once, before any step", async () => {
+    const car = carInState("untouched", "sedan", "sedan");
+    car.group.position.set(0.5, 0, -0.3);
+    car.group.rotation.set(0, 0.7, 0, "YXZ");
+    car.group.updateMatrixWorld(true);
+    const ragdolls = await loadedRagdolls();
+    ragdolls.update(FRAME, [], true, true, null);
+    ragdolls["spawn"]({ car: 3, p: new THREE.Vector3(3, 1.2, 0), q: new THREE.Quaternion(), v: new THREE.Vector3(), w: new THREE.Vector3(), age: 0, cop: false, rides: true });
+    for (let f = 0; f < 3; f++) ragdolls.update(FRAME, [car], true, true, null);
+    const proxies = ragdolls["proxies"];
+    proxies.cull(0, [], true, FRAME);
+    const leaf = proxies["shapes"][1]!;
+    const centre = new THREE.Vector3(0.3, 1.2, 0.5);
+    const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), 0.4);
+    proxies["setCuboid"](0, leaf, Float64Array.of(...centre.toArray(), 0.2, 0.3, 0.4, ...turn.toArray()), 0);
+    const body = proxies.carBodies[0]!;
+    const { x, y, z, w } = body.rotation();
+    const bodyTurn = new THREE.Quaternion(x, y, z, w);
+    expect(2 * Math.asin(y), "control: the car is turned (rad)").toBeCloseTo(0.7, 3);
+    const place = centre.applyQuaternion(bodyTurn).add(body.translation());
+    const turned = bodyTurn.multiply(turn);
+    for (const axis of ["x", "y", "z"] as const) expect(leaf.translation()[axis], `its middle's ${axis} (m)`).toBeCloseTo(place[axis], 5);
+    for (const part of ["x", "y", "z", "w"] as const) expect(leaf.rotation()[part], `its turn's ${part}`).toBeCloseTo(turned[part], 5);
+  });
+
   it("when its collision shapes are resized 50 times, then each takes its fitted size and no physics-engine memory is left for garbage collection to free", async () => {
     const car = carInState("untouched", "sedan", "sedan");
     const ragdolls = await loadedRagdolls();

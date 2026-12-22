@@ -22,12 +22,13 @@ export const NOTICE_FLOOR = 0.2;
 const DEG = Math.PI / 180;
 /** reVC's ped runs its look IK once a frame at 30 fps (`PedIK.cpp`): its per-frame rates are per this many seconds. */
 const REVC_FPS = 30;
-/** Head yaw +-90 deg, pitch +-45 deg, torso yaw +-50 deg (reVC `PedIK.cpp:10-11`). */
-export const HEAD_YAW_LIMIT = 90 * DEG;
+/** The head turns from the torso this far (rad): past it the neck's skin folds through itself (48 mm at reVC's 90 deg). */
+export const HEAD_YAW_LIMIT = 1;
+/** Pitch +-45 deg, torso yaw +-50 deg (reVC `PedIK.cpp:10-11`). */
 export const PITCH_LIMIT = Math.PI / 4;
 export const TORSO_YAW_LIMIT = 50 * DEG;
-/** The torso helps past this head turn (rad): the near rig's comfortable head turn (`LOOK_LIMIT` in civilian-anim.ts). */
-export const TORSO_JOIN = 1.1;
+/** The torso helps past this head turn (rad): all the head can take. */
+export const TORSO_JOIN = HEAD_YAW_LIMIT;
 /** Top angular speeds (rad/s): reVC's 15 deg a frame of head yaw and 8 of pitch and torso. */
 export const HEAD_YAW_RATE = 15 * DEG * REVC_FPS;
 export const PITCH_RATE = 8 * DEG * REVC_FPS;

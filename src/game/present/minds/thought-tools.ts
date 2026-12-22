@@ -83,12 +83,21 @@ function quoted(text: string): string {
   return `Thinks "${text}"`;
 }
 
+const WORRIES: readonly string[] = Object.values(WORRY_LINES);
+const REMARKS: readonly string[] = Object.values(EVENT_KINDS).map((row) => `Did you see ${row.remark ?? "that"}?`);
+
+/** The thoughts somebody says to a stranger, a worry and news, as she says them; null for the rest. */
+export function thoughtAloud(tool: number, arg: number): string | null {
+  if (tool === THOUGHT.worry_about) return WORRIES[arg] ?? null;
+  return tool === THOUGHT.remark_on ? (REMARKS[arg] ?? null) : null;
+}
+
 /** The panel's line for every (tool, argument code), built once; `plans` lines by purpose. */
 const LINES: readonly (readonly string[])[] = [
   [quoted("Minding my own business.")],
   STIMULUS_IDS.map((_, kind) => quoted(`What's going on with ${LOOK_WORDS[kind]}?`)),
-  Object.values(WORRY_LINES).map(quoted),
-  Object.values(EVENT_KINDS).map((row) => quoted(`Did you see ${row.remark ?? "that"}?`)),
+  WORRIES.map(quoted),
+  REMARKS.map(quoted),
   Object.values(THINK_ABOUT).map((row) => quoted(row.line)),
 ];
 const PLANS_LINES: readonly string[] = PURPOSE_LABELS.map((label) => quoted(`Off for ${label}.`));

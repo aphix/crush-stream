@@ -10,6 +10,7 @@ import { FRAME_HZ, GRAVITY } from "../kernel/constants.ts";
 import { closedOn, DT, dummyGeom, forModes, mass, paint } from "../vehicle/test-support.ts";
 import { FREEWHEEL, launch, makeCar, makeWorld, PARKED, runPair, runWall, tickWorld } from "../contact/crash-scenarios.test-util.ts";
 import { classCar } from "../vehicle/ejection.test-util.ts";
+import { lowest } from "../vehicle/loose-step.test-util.ts";
 import { sliceSpeed } from "../contact/sat.ts";
 import { fleetStyle } from "../scenes/fleet.ts";
 import { DebrisSystem } from "../present/engine-fx.ts";
@@ -236,7 +237,10 @@ forModes("given a car spawned far from the map's origin and hit on its nose at 5
     expect(loose.length, "the 50/50 nose hit detached nothing").toBeGreaterThan(0);
     const at = car.group.position;
     for (const p of loose) {
-      expect(p.pos.y, `${p.name} fell through the map to y=${p.pos.y}`).toBeGreaterThan(-0.05);
+      // Its lowest point, not its origin: this nose is crushed so far that the bonnet's sheet lies 2.9 m from its hinge line, and the origin dips under the road as the sheet tumbles on it.
+      const low = lowest(car["parts"].find((part) => part.name === p.name)!);
+      expect(low, `${p.name}'s shape was measured (a part with none has no lowest point)`).toBeLessThan(Infinity);
+      expect(low, `${p.name} fell through the map: its lowest point is at y=${low}`).toBeGreaterThan(-0.05);
       // Left at its rest-local coordinates it would sit near the origin, ~140 m from the car spawned at (80, 120).
       const off = Math.hypot(p.pos.x - at.x, p.pos.z - at.z);
       expect(off, `${p.name} lies ${off.toFixed(1)} m from its car`).toBeLessThan(30);

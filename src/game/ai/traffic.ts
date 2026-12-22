@@ -106,8 +106,6 @@ export class TrafficBrain {
   private readonly planEdging = new Uint8Array(MAX_CARS);
   /** 1 while the car backs up for room to edge round (`EDGE_ROOM`). */
   private readonly planBacking = new Uint8Array(MAX_CARS);
-  /** 1 while a racer bears down on the car (head-on or from behind) and it holds to its own kerb. */
-  private readonly planYield = new Uint8Array(MAX_CARS);
   private readonly wedge = new Backoff(MAX_CARS);
   private readonly seg = new Int32Array(MAX_CARS);
   private readonly waited = new Float64Array(MAX_CARS);
@@ -351,7 +349,6 @@ export class TrafficBrain {
     this.planBacking[i] = edging && room - EDGE_GAP > BACK_ROOM && touch - EDGE_GAP < EDGE_ROOM && (this.planBacking[i] === 1 || stopped) ? 1 : 0;
     const kerbSide = Math.sign(slot.offset || 1);
     this.planEdging[i] = edging ? 1 : 0;
-    this.planYield[i] = yielding ? 1 : 0;
     this.planOffset[i] = edging ? (this.kerb[i] ? slot.offset + kerbSide * KERB_SHIFT : slot.offset - kerbSide * 3.6) : yielding ? slot.offset + kerbSide * KERB_SHIFT : slot.offset;
     // Crossing traffic stops us short of where the paths meet; the wait to edge round counts only a blocker in our lane.
     this.planGap[i] = Math.min(gap, cross);

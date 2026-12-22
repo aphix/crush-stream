@@ -10,6 +10,11 @@ export function carLayout(car: DeformableCar): NetLayout {
   return { ...car.deform.netSizes(), parts: p.parts, wheels: p.wheels };
 }
 
+/** Whether `car` stands otherwise than as built, so its wreck section is worth sending: crashed, load-crushed, scratched, or a part, pane or lamp off its rest. */
+export function carriesWreck(car: DeformableCar): boolean {
+  return car.crashed || car.deform.loadCrushed() || car.scratches.count > 0 || car.partsOffRest();
+}
+
 /** A car's pose, motion and body into `f`, wreck section off (`wreck` false): a snapshot's frame, a highlight keyframe. */
 export function readCarPose(car: DeformableCar, f: CarFrame): void {
   const g = car.group;
@@ -31,6 +36,6 @@ export function readCarPose(car: DeformableCar, f: CarFrame): void {
   f.style = CAR_STYLE_IDS.indexOf(car.style.id);
   f.cls = VEHICLE_CLASS_IDS.indexOf(carClass(car));
   f.spin = car.drive.spinSpeed;
-  f.marked = car.deform.loadCrushed() || car.scratches.count > 0;
+  f.marked = carriesWreck(car);
   f.wreck = false;
 }

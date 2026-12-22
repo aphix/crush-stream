@@ -1,5 +1,5 @@
 import { useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { Car, ChevronsUp, CircleParking, DoorOpen, OctagonX, Repeat, Target, Zap } from "lucide-react";
+import { Car, ChevronsUp, CircleParking, DoorOpen, Footprints, Hand, OctagonX, Repeat, Target, Zap } from "lucide-react";
 import type { HudProps } from "@/components/hud";
 import { Button } from "@/components/ui/button";
 import { PedalStrip } from "@/components/touch-strip";
@@ -124,9 +124,19 @@ function OnFootTap({ engine, foot, mirror, className }: Pick<HudProps, "engine">
   return (
     <div className="flex flex-col items-center gap-2">
       {foot.arms !== null ? (
-        <PadButton engine={engine} button={PAD_BUTTON.rt} name="fire" label="Fire (hold)" caption="Fire" showCaption className={className}>
-          <Target />
-        </PadButton>
+        <div className="relative">
+          <PadButton engine={engine} button={PAD_BUTTON.rt} name="fire" label="Fire (hold)" caption="Fire" showCaption className={className}>
+            <Target />
+          </PadButton>
+          {/* Out of the column's flow: it comes and goes, and no other button may move under a thumb. */}
+          {foot.act?.onPad === true ? (
+            <div className={cn("absolute top-0", mirror ? "left-full ml-2" : "right-full mr-2")}>
+              <PadButton engine={engine} button={PAD_BUTTON.right} name="act" label={foot.act.text} caption={foot.act.verb} showCaption className={SIZE.button}>
+                <Hand />
+              </PadButton>
+            </div>
+          ) : null}
+        </div>
       ) : null}
       {foot.arms !== null ? (
         <PadButton engine={engine} button={PAD_BUTTON.rb} name="weapon" label="Next weapon" caption="Weapon" showCaption className={className}>
@@ -244,6 +254,11 @@ export function TouchPedals({ engine, layout, canDrive, driving, mirror, bail, d
       {disc ? <OnFootTap engine={engine} foot={foot} mirror={mirror} className={cn(DISC_BUTTON, dial && (mirror ? DIAL_ROOM_LEFT : DIAL_ROOM_RIGHT))} /> : null}
       <div className={cn("flex items-end gap-2", mirror && "flex-row-reverse", SIZE.slot, !disc && "phone-landscape:hidden")}>
         {driving && disc ? <DiscButtons engine={engine} bail={bail} /> : null}
+        {!driving && disc && foot?.out === true ? (
+          <PadButton engine={engine} button={PAD_BUTTON.south} name="run" label="Run (hold)" caption="Run" showCaption className={DISC_BUTTON}>
+            <Footprints />
+          </PadButton>
+        ) : null}
         {dial ? <div className={SIZE.dial} aria-hidden /> : null}
       </div>
     </div>

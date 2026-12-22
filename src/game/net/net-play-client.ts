@@ -3,6 +3,7 @@ import { idleDrive } from "../vehicle/car-drive.ts";
 import { CAR_STYLE_IDS } from "../vehicle/car-variants.ts";
 import { HANDLING, VEHICLE_CLASS_IDS } from "../vehicle/vehicle-classes.ts";
 import { EjectQueue } from "./eject-queue.ts";
+import { PropsQueue } from "./props-link.ts";
 import {
   makeSnapshot,
   MAX_NET_CARS,
@@ -34,7 +35,7 @@ import { readCrowd } from "./crowd-codec.ts";
 import { BodyWire } from "./body-wire.ts";
 import type { Named } from "./act-codec.ts";
 import { ActOutbox } from "./act-link.ts";
-import { readSeats } from "./seats-codec.ts";
+import { answeredAct, readSeats, SEATS_NOTICE } from "./seats-codec.ts";
 import { OPENWORLD_ID } from "../world/openworld/openworld-course.ts";
 import { Voice } from "./voice.ts";
 import { HELLO_EVERY, HOST_LOST_MS, HOST_WAIT_MS, INTERP_DELAY, MAX_DEAD_ROOMS, RACE_GONE_MS, REFUSED, RING, SEND_HZ } from "./net-constants.ts";
@@ -61,6 +62,8 @@ export abstract class NetPlayClient {
   protected layout: NetLayout | null = null;
   protected readonly w = new Writer();
   private readonly actsOut = new ActOutbox();
+  /** The number of the act the last `sendAct` sent, which the host's answer to a get-in or get-out names; -1 when it sent none. */
+  lastAct = -1;
   protected readonly r = new Reader();
   protected sendAcc = 0;
   protected statSnaps = 0;
@@ -79,6 +82,8 @@ export abstract class NetPlayClient {
   private order = 0;
   private lastSeq = -1;
   private readonly ejects = new EjectQueue();
+  /** The host's props waiting for their draw time (`MSG.props`). */
+  private readonly propsIn = new PropsQueue();
   /** The open world's frames of people (`MSG.bodies`): the host's sent through it, a guest's heard through it. */
   protected readonly bodyWire = new BodyWire();
   private readonly reelIn = new ReelParts();
@@ -145,9 +150,12 @@ export abstract class NetPlayClient {
 
   /** Client: tell the host what this player did on foot (`MSG.act`, reliable); the host decides what it does. `name`: what a shot's or hook fire's own ray first met on this machine. Nothing is sent before a host has seated this peer, or for a value that is not finite or out of range. */
   sendAct(kind: number, arg: number, eye: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }, name: Named | null = null): void {
+    this.lastAct = -1;
     if (this.hostId === null || this.car < 0) return;
     const data = this.actsOut.pack(kind, arg, eye, dir, name);
-    if (data !== null) this.transport?.send(data, this.hostId, true);
+    if (data === null) return;
+    this.lastAct = this.actsOut.last;
+    this.transport?.send(data, this.hostId, true);
   }
 
   /** Joined a private room and heard no host in `HOST_WAIT_MS` of frames: a closed room, or a link to nobody. */
@@ -171,6 +179,7 @@ export abstract class NetPlayClient {
     else if (type === MSG.derby) this.takeDerby();
     else if (type === MSG.reelPart) this.takeReel(this.reelIn.take(data));
     else if (type === MSG.eject) this.ejects.take(this.r);
+    else if (type === MSG.props) this.propsIn.take(this.r);
     else if (type === MSG.look) {
       const heard = readLook(data);
       if (heard && heard.car !== this.car) this.game.wearLook(heard.car, heard.look);
@@ -187,11 +196,11 @@ export abstract class NetPlayClient {
     } else if (type === MSG.seats) this.takeSeats(data);
   }
 
-  /** The host's seat table (`MSG.seats`) over this machine's copy; its notice byte tells a refused guest why. */
+  /** The host's seat table (`MSG.seats`) over this machine's copy, and its answer to this guest's get-in or get-out when it carries one. */
   private takeSeats(data: Uint8Array): void {
     const table = this.game.seatTable();
     const notice = table === null ? -1 : readSeats(data, table);
-    if (notice >= 0) this.game.seatsHeard(notice);
+    if (notice > SEATS_NOTICE.none) this.game.seatsHeard(notice, answeredAct(data));
   }
 
   /** The host's highlight reel (`playHostReel`) once its last part is in, its start moved onto this browser's clock by the snapshot offset. */
@@ -237,6 +246,7 @@ export abstract class NetPlayClient {
     this.applied.length = 0;
     this.drawnGen = -1;
     this.ejects.clear();
+    this.propsIn.clear();
     this.bodyWire.forget();
   }
 
@@ -371,8 +381,9 @@ export abstract class NetPlayClient {
     // A playing reel owns the cars; snapshots keep arriving for when it ends.
     // The host's world `INTERP_DELAY` behind this client's estimate of the host clock.
     const rt = this.now() / 1000 - this.offset - INTERP_DELAY;
-    if (!this.game.reelPlaying()) this.drawnGen = drawSnapshots(this.ring, this.ringOrder, this.applied, cars, rt, wallDt, this.game, this.drawnGen);
+    if (!this.game.reelPlaying()) this.drawnGen = drawSnapshots(this.ring, this.ringOrder, this.applied, cars, rt, wallDt, this.game, this.drawnGen, this.game.seat.mode === "global" ? -1 : this.game.seat.carIndex);
     this.ejects.due(rt, this.game);
+    this.propsIn.due(rt, this.game);
 
     if (this.car < 0 || this.car >= cars.length || this.hostId === null) return;
     const seat = this.game.seat;

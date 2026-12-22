@@ -1,0 +1,231 @@
+import { hypot2 } from "../kernel/physics-core.js";
+import { BODY_POSTURE, CUP_SLOT, DOING } from "../net/body-codec.ts";
+import { MAX_CARS } from "../scenes/fleet.ts";
+import { activeGround, NO_FLOOR } from "../world/ground.ts";
+import { SEAT } from "../world/openworld/street-seats.ts";
+import { CupGrip } from "./cup-grip.ts";
+import { ActFigure } from "./onfoot-figure.ts";
+import type { BodyHost } from "./openworld-bodies.ts";
+import type { OpenWorldPlayers } from "./openworld-players.ts";
+
+/** A player claims a seat, an animal or a counter no farther than this (m) from where he stands: its own reach and what he walks in a stalled link's second. */
+const CLAIM_M = 4;
+/** One time in this many a cat wants none of a hand; it changes its mind this often (s). Tuned by feel. */
+const CAT_REFUSES_EVERY = 3;
+const CAT_MIND_S = 15;
+/** A doing and its target in one number: a target is a u16 on the wire. */
+const TARGETS = 65536;
+/** A pet lasts this long (s). Tuned by feel. */
+export const PET_S = 2.5;
+
+/** What drawing the others' doings needs of the open world. */
+type DoingsWorld = {
+  players: Pick<OpenWorldPlayers, "armsSeen" | "armsWeapon" | "armsShots" | "armsPlace" | "doing" | "doingAt" | "figured" | "standIn" | "poses">;
+  /** The street seats' rows (`streetSeats`), the same on every machine. */
+  seats(): Float64Array;
+  /** Where animal `civilian` is, into `out`; false for a person, a hidden one or a row the city does not have. */
+  animalAt(civilian: number, out: { x: number; z: number; dog: boolean }): boolean;
+  /** The counter of place `place` (x, z, yaw, top), undefined for a place with none. */
+  counterAt(place: number): ArrayLike<number> | undefined;
+  crowdSeconds(): number;
+  /** The pool slot of the body that stands for player `car`, -1 for none, and that body's world. */
+  slotOf(car: number): number;
+  host: Pick<BodyHost, "torso" | "veil" | "holdCup"> | null;
+  /** A hand is on animal `civilian` for `seconds` (0: it lets go) from (x, z), and it likes it or not. */
+  pet(civilian: number, seconds: number, x: number, z: number, liked: boolean): void;
+};
+
+const _spot = { x: 0, z: 0 };
+const _animal = { x: 0, z: 0, dog: false };
+
+/** Whether animal `civilian` likes a hand at crowd second `seconds`, the same on every machine: a dog always does, a cat two times in three. */
+export function likesHand(dog: boolean, civilian: number, seconds: number): boolean {
+  return dog || (civilian + Math.floor(seconds / CAT_MIND_S)) % CAT_REFUSES_EVERY !== 0;
+}
+
+/** What every other player on foot does, from his record: seated, petting or buying he is drawn as a figure in his body's place, and his hand holds his cup. */
+export class OpenWorldDoings {
+  private readonly world: DoingsWorld;
+  private readonly figures = Array.from({ length: MAX_CARS }, () => new ActFigure());
+  private readonly cups = Array.from({ length: MAX_CARS }, () => new CupGrip());
+  /** Per player: whether his record was here last frame, the doing and target his figure last began (-1: none since he did nothing), the animal under his hand (-1: none), the pool slot veiled for him (-1: none) and his sips so far. */
+  private readonly seen = new Uint8Array(MAX_CARS);
+  private readonly ran = new Int32Array(MAX_CARS).fill(-1);
+  private readonly petted = new Int32Array(MAX_CARS).fill(-1);
+  private readonly veiled = new Int16Array(MAX_CARS).fill(-1);
+  private readonly sips = new Uint8Array(MAX_CARS);
+  /** The frame's seconds (a double handed across a call is boxed; a field is written in place). */
+  private dt = 0;
+
+  constructor(world: DoingsWorld) {
+    this.world = world;
+  }
+
+  /** Whether `doing` at `target` is there to be done from (x, z): what a peer claims is not believed. */
+  fits(doing: number, target: number, x: number, z: number): boolean {
+    if (doing === DOING.none) return true;
+    if (doing === DOING.pet) return this.world.animalAt(target, _animal) && hypot2(_animal.x - x, _animal.z - z) <= CLAIM_M;
+    if (doing === DOING.buy) {
+      const counter = this.world.counterAt(target);
+      return counter !== undefined && hypot2(counter[0]! - x, counter[1]! - z) <= CLAIM_M;
+    }
+    const seats = this.world.seats();
+    const row = target * SEAT.FLOATS;
+    return row < seats.length && hypot2(seats[row + SEAT.hipX]! - x, seats[row + SEAT.hipZ]! - z) <= CLAIM_M;
+  }
+
+  /** Whether another player has seat `seat`, or is on his way to it. */
+  takes(seat: number): boolean {
+    const { armsSeen, doing, doingAt } = this.world.players;
+    for (let car = 0; car < MAX_CARS; car++) if (armsSeen[car] === 1 && (doing[car] === DOING.claim || doing[car] === DOING.sit) && doingAt[car] === seat) return true;
+    return false;
+  }
+
+  /** Whether another player's hand is on animal `civilian`. */
+  handOn(civilian: number): boolean {
+    for (let car = 0; car < MAX_CARS; car++) if (this.petted[car] === civilian) return true;
+    return false;
+  }
+
+  /** Player `car` is on foot in the frame last read. */
+  sees(car: number): boolean {
+    return this.world.players.armsSeen[car] === 1;
+  }
+
+  cupOf(car: number): CupGrip {
+    return this.cups[car]!;
+  }
+
+  /** The way player `car` faces as he is drawn (rad). */
+  yawOf(car: number): number {
+    const figure = this.figures[car]!;
+    return figure.active ? figure.pose.yaw : this.world.players.armsPlace[car]!.heading;
+  }
+
+  /** Once a frame, after the records are read (`readArms`) and before the players' art is posed. */
+  frame(dt: number): void {
+    this.dt = dt;
+    const { players } = this.world;
+    for (let car = 0; car < MAX_CARS; car++) {
+      if (players.armsSeen[car] === 0) {
+        if (this.seen[car] === 1) this.forget(car);
+        continue;
+      }
+      this.hold(car);
+      this.act(car);
+      this.seen[car] = 1;
+    }
+  }
+
+  /** He is in a car again, or gone: nothing of what he did is left. */
+  private forget(car: number): void {
+    this.seen[car] = 0;
+    this.ran[car] = -1;
+    this.cups[car]!.drop();
+    this.figures[car]!.end();
+    this.world.players.figured[car] = 0;
+    this.letGo(car);
+    this.unveil(car);
+  }
+
+  /** The cup in his hand, and the sips his counter shows. */
+  private hold(car: number): void {
+    const { players, host } = this.world;
+    const cup = this.cups[car]!;
+    const shots = players.armsShots[car]!;
+    const holds = players.armsWeapon[car] === CUP_SLOT;
+    if (holds && !cup.held) cup.take();
+    else if (holds && shots !== this.sips[car]) cup.raise();
+    this.sips[car] = shots;
+    const held = cup.held;
+    if (!holds) cup.drop();
+    if (!held) return;
+    cup.frame(this.dt);
+    const slot = this.world.slotOf(car);
+    if (slot >= 0) host?.holdCup(slot, cup.grip());
+  }
+
+  /** His figure begins what his record says he does, carries it on, and gets up once the record says another thing. */
+  private act(car: number): void {
+    const { players } = this.world;
+    const place = players.armsPlace[car]!;
+    const doing = place.posture === BODY_POSTURE.stand ? players.doing[car]! : DOING.none;
+    const now = doing === DOING.none || doing === DOING.claim ? -1 : doing * TARGETS + players.doingAt[car]!;
+    const figure = this.figures[car]!;
+    if (now < 0) this.ran[car] = -1;
+    if (!figure.active && now >= 0 && now !== this.ran[car]) this.begin(car, doing, players.doingAt[car]!, now);
+    if (figure.active) {
+      if (place.posture !== BODY_POSTURE.stand) figure.end();
+      else {
+        if (now < 0 || now !== this.ran[car]) {
+          this.letGo(car);
+          figure.leave();
+        }
+        this.spotOf(car);
+        figure.homeX = _spot.x;
+        figure.homeZ = _spot.z;
+        figure.dt = this.dt;
+        figure.step();
+      }
+    }
+    players.poses.cup[car] = this.cups[car]!.grip();
+    players.figured[car] = figure.active ? 1 : 0;
+    if (!figure.active) {
+      this.letGo(car);
+      this.unveil(car);
+      return;
+    }
+    figure.holdCup(this.cups[car]!);
+    players.standIn(car, figure.pose);
+    this.veil(car);
+  }
+
+  private begin(car: number, doing: number, target: number, now: number): void {
+    this.ran[car] = now;
+    const place = this.world.players.armsPlace[car]!;
+    if (!this.fits(doing, target, place.x, place.z)) return;
+    this.spotOf(car);
+    const ground = activeGround().heightAt(_spot.x, _spot.z, place.y);
+    const figure = this.figures[car]!;
+    figure.stand(_spot.x, _spot.z, place.heading, ground === NO_FLOOR ? 0 : ground);
+    if (doing === DOING.sit) {
+      figure.sit(this.world.seats(), target * SEAT.FLOATS);
+      if (this.seen[car] === 0) figure.settle();
+    } else if (doing === DOING.pet) {
+      figure.kneel(place.heading);
+      this.petted[car] = target;
+      this.world.pet(target, PET_S, _spot.x, _spot.z, likesHand(_animal.dog, target, this.world.crowdSeconds()));
+    } else figure.buy(this.world.counterAt(target)![3]!);
+  }
+
+  /** The animal under his hand is let be. */
+  private letGo(car: number): void {
+    if (this.petted[car]! < 0) return;
+    const animal = this.petted[car]!;
+    this.petted[car] = -1;
+    this.world.pet(animal, 0, 0, 0, false);
+  }
+
+  /** Where his body stands on this machine, else where his record has him, into `_spot`. */
+  private spotOf(car: number): void {
+    const slot = this.world.slotOf(car);
+    if (slot >= 0 && this.world.host?.torso(slot, _spot) === true) return;
+    const place = this.world.players.armsPlace[car]!;
+    _spot.x = place.x;
+    _spot.z = place.z;
+  }
+
+  /** The body his figure stands in for is not drawn. Asked every frame: a body stood again in the same slot is drawn until it is. */
+  private veil(car: number): void {
+    const slot = this.world.slotOf(car);
+    this.veiled[car] = slot;
+    if (slot >= 0) this.world.host?.veil(slot, true);
+  }
+
+  private unveil(car: number): void {
+    const slot = this.veiled[car]!;
+    if (slot < 0) return;
+    this.veiled[car] = -1;
+    if (this.world.slotOf(car) === slot) this.world.host?.veil(slot, false);
+  }
+}

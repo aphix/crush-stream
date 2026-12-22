@@ -118,16 +118,21 @@ function variantOf(x: number, z: number): number {
   return Math.imul(Math.round(x * 8) ^ Math.imul(Math.round(z * 8), 0x9e3779b1), 0x85ebca6b) >>> 0;
 }
 
-/** Whether `place` has a stoop and a bay: a home with a rowhome interior (the modern infill has neither). */
-export function hasStoop(place: Place): boolean {
+/** Whether `place` is a house with a stoop and a bay: a home with a rowhome interior (the modern infill has neither). */
+function isRowhome(place: Place): boolean {
   return place.kind === PLACE_KIND.home && place.interior === "rowhome";
+}
+
+/** Whether `place`'s door is at the top of a stoop: a rowhome's, or that of a place on a rowhome's roof, which is the house's own. */
+export function hasStoop(place: Place): boolean {
+  return place.onRowhomeRoof === true || isRowhome(place);
 }
 
 /** The frontages of the rowhomes among `places`: the caller passes only places inside the walls. */
 export function homeFrontages(places: readonly Place[]): Frontage[] {
   const frontages: Frontage[] = [];
   for (const place of places) {
-    if (!hasStoop(place)) continue;
+    if (!isRowhome(place)) continue;
     const face = drawnHalf(place.depth);
     frontages.push({ x: place.x + detCos(place.yaw) * face, z: place.z - detSin(place.yaw) * face, yaw: place.yaw, depth: place.depth, style: place.style, storeys: place.storeys, variant: variantOf(place.x, place.z) });
   }

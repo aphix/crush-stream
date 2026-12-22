@@ -20,6 +20,9 @@ export const QUIET_HZ = FINE_HZ / SLICES_PER_STEP;
 /** The display frame the engine's clock and the tests advance with. */
 export const FRAME_HZ = 60;
 
+/** A body drawn between two states that lie further apart than this (m) was placed (a respawn), not driven: it is drawn where it landed. */
+export const TELEPORT_M = 5;
+
 /** Cables alive at once; the oldest goes for one more. */
 export const MAX_TETHERS = 6;
 /** The winch's reeling speed (m/s), in the sim's cables and the dummies' world's ropes alike: a sedan 40 m out is within 4.5 m of its anchor in about 1.7 s (`tether.test.ts`). */

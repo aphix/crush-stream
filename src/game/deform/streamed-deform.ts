@@ -17,6 +17,8 @@ const _d = new THREE.Vector3();
 const _e = new THREE.Vector3();
 const _f = new THREE.Vector3();
 const _q = new THREE.Quaternion();
+/** The four hubs' current x, z and popped flag while `flushSent` skins from the baked ones. */
+const _hubsNow = new Float64Array(4 * 3);
 const _axis = new THREE.Vector3();
 /** `solveCagesFromShape`'s blended map of a turn-only corner, its warm start, and the rotation and stretch `m3Polar` splits it into. */
 const _blend = m3();
@@ -674,10 +676,10 @@ export class StreamedDeformation extends DeformSolve {
     this.skinnedThisFrame = true;
   }
 
-  /** The solver arrays and vectors outside the scalar fields, `masses`, `beams` and `clusters` (the cage corners and the sensors' positions too: the next step's contacts read them before the structure step moves them) that one step leaves for the next to read (built with the car: a recorder's steady state allocates nothing). `massPos`: where the last skin bake had each mass, which the next step's `SKIN_DRIFT` test reads (left out, a restored wreck baked or kept a bake the live one did not). `keptTurn`: the wreck's kept turn (`keptSpin`), which its `yawRate` and so its doors' swing drive read (left out, a restored wreck's open door swung 1e-11 rad off and slowed the next striker differently). */
+  /** The solver arrays and vectors outside the scalar fields, `masses`, `beams` and `clusters` (the cage corners and the sensors' positions too: the next step's contacts read them before the structure step moves them) that one step leaves for the next to read (built with the car: a recorder's steady state allocates nothing). `massPos`: where the last skin bake had each mass, which the next step's `SKIN_DRIFT` test reads (left out, a restored wreck baked or kept a bake the live one did not). `keptTurn`: the wreck's kept turn (`keptSpin`), which its `yawRate` and so its doors' swing drive read (left out, a restored wreck's open door swung 1e-11 rad off and slowed the next striker differently). `clusterXf`, `netImpact`: the bake's cluster maps and roof imprint, which a panel torn before the next bake is cut from; the net state has them as float32. */
   private readonly simTables = {
     vecs: [this.impactLocal, this.impactInward, this.bodyC, this.bodyRestC, this.frameUp, ...this.cages.flatMap((c) => c.corners), ...this.sensors.map((x) => x.pos), ...this.skinRest],
-    arrays: [this.endEbs2, this.floorPre, this.floorPost, this.gripPost, this.pose, this.hubStand, this.massPos, this.keptTurn],
+    arrays: [this.endEbs2, this.floorPost, this.massPos, this.keptTurn, this.clusterXf, this.netImpact],
   };
 
   private simBlocks(): { vecs: THREE.Vector3[]; arrays: Float64Array[] } {
@@ -700,9 +702,8 @@ export class StreamedDeformation extends DeformSolve {
    * read into `buf`, or with `write` restored from it. Every scalar field (crash clocks, crush, settle and plant
    * state; not the renderer's skin flags); the current hit (`impactLocal`, `impactInward`), the body frame
    * (`bodyC`, `bodyRestC`) and the body's up as the last structure step took it (`frameUp`: a wreck that rides its body takes no structure step, and what
-   * `hubsPlanted` reads of it is the live car's, not a rolled wreck's restored upright), each end's accumulated hit energy (`endEbs2`), the ground under each mass and the body pose
-   * the last step measured (`floorPre`, `floorPost`, `gripPost`, `pose`: the next step's hub plane and suspension tilt
-   * read them before they are measured again); each mass's world, local and velocity with its crush offsets, each
+   * `hubsPlanted` reads of it is the live car's, not a rolled wreck's restored upright), each end's accumulated hit energy (`endEbs2`), the ground the last step read under the hubs
+   * (`floorPost`: the next clamp reads it before it is read again); each mass's world, local and velocity with its crush offsets, each
    * beam's rest and set, each shape cluster's plastic rest (q0, cm0, AqqInv, plane normal, `planar`, Sp) and the fit's
    * carried `Rprev` and `rotQ`, and the skin's fit rest (`skinRest`: each mass's rest plus its kept sets). Restored from the net
    * state alone, a wreck in the middle of a hit lost its masses' motion (up to 31 m/s about their mean) and its clocks:
@@ -772,9 +773,11 @@ export class StreamedDeformation extends DeformSolve {
    * Netplay client: take the host's state and re-skin from it. No physics: the cages and skin are
    * solved from the baked inputs exactly as the host's last skin was, then `local` is set to the
    * host's current particles (the hulls) and `world` follows `group`. Allocation-free.
+   * `owe`: the mesh keeps what it shows and its write is owed (`flushSent`), or not even that when it shows this very bake.
    */
-  writeNetState(src: DeformNetState, group: THREE.Object3D, geometry: THREE.BufferGeometry, restNormals: Float32Array | null = null): void {
+  writeNetState(src: DeformNetState, group: THREE.Object3D, geometry: THREE.BufferGeometry, restNormals: Float32Array | null = null, owe = false): void {
     const f = src.flags;
+    const shown = owe && this.sameBake(src);
     this.massActive = (f & 1) !== 0;
     this.drivetrainAlive = (f & 2) !== 0;
     this.engineTravel = src.engineTravel;
@@ -818,16 +821,16 @@ export class StreamedDeformation extends DeformSolve {
     for (let i = 0; i < src.skinPos.length && !baked; i++) baked = src.skinPos[i] !== 0;
     this.skinBaked = baked;
     this.cageDue = true;
-    if (baked) {
-      // Skinned now, LoD or not: a deferred flush would read the hubs after they move on below.
-      this.solveCages();
-      this.cageExact = true;
-      this.flushSkin(geometry, true);
-    } else {
+    this.skinnedThisFrame = false;
+    if (!baked) {
       this.restoreRest(geometry, restNormals);
       this.resetGlassFrame();
+    } else if (!shown) {
+      this.solveCages();
+      this.cageExact = true;
+      if (owe) this.skinOwed = true;
+      else this.flushSkin(geometry, true);
     }
-    this.skinOwed = false;
     group.updateWorldMatrix(false, false);
     for (let i = 0, r = 0; i < this.masses.length; i++, r += 3) {
       const m = this.masses[i]!;
@@ -835,6 +838,39 @@ export class StreamedDeformation extends DeformSolve {
       m.popped = (src.popped & (1 << i)) !== 0;
       m.world.copy(m.local).applyMatrix4(group.matrixWorld);
       m.vel.set(0, 0, 0);
+    }
+  }
+
+  /** Whether `src` is the bake this car's skin was last solved from: a host sends every wreck again each second. */
+  private sameBake(src: DeformNetState): boolean {
+    if (!this.skinBaked || (src.flags & 28) !== this.netFlags || src.skinPopped !== this.netPopped) return false;
+    for (let i = 0; i < src.skinPos.length; i++) if (src.skinPos[i] !== this.massPos[i]) return false;
+    for (let i = 0; i < src.skinXf.length; i++) if (src.skinXf[i] !== this.clusterXf[i]) return false;
+    for (let i = 0; i < src.impact.length; i++) if (src.impact[i] !== this.netImpact[i]) return false;
+    for (let s = 0; s < this.sensors.length; s++) if (src.sensor[s] !== this.sensors[s]!.compression) return false;
+    return true;
+  }
+
+  /** Writes the skin `writeNetState` owed, its hubs where the host baked them: the masses have moved on to the host's current places. */
+  flushSent(geometry: THREE.BufferGeometry): void {
+    const { masses, massPos } = this;
+    for (let i = 0, o = 0; i < masses.length; i++) {
+      const m = masses[i]!;
+      if (!m.hub) continue;
+      _hubsNow[o++] = m.local.x;
+      _hubsNow[o++] = m.local.z;
+      _hubsNow[o++] = m.popped ? 1 : 0;
+      m.local.x = massPos[i * 3]!;
+      m.local.z = massPos[i * 3 + 2]!;
+      m.popped = (this.netPopped & (1 << i)) !== 0;
+    }
+    this.flushSkin(geometry, true);
+    for (let i = 0, o = 0; i < masses.length; i++) {
+      const m = masses[i]!;
+      if (!m.hub) continue;
+      m.local.x = _hubsNow[o++]!;
+      m.local.z = _hubsNow[o++]!;
+      m.popped = _hubsNow[o++] === 1;
     }
   }
 

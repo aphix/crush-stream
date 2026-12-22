@@ -3,13 +3,13 @@ import { blankStrike, fell, felled, looseRunsDown, runsDown, stood, type FigureS
 import { LOOSE_BODIES } from "../../vehicle/part-state.ts";
 import type { DeformableCar } from "../../vehicle/car.ts";
 import { CAR_REACH } from "../../scenes/lawn-guard.ts";
-import { activeGround } from "../../world/ground.ts";
 import type { OpenWorldMap } from "../../world/openworld/walk-graph.ts";
 import { tickAt } from "./civilian-clock.ts";
 import { ACTIVITY, ACTIVITY_SECONDS } from "./civilian-activity.ts";
 import { DECISION_HZ, EVENT_KIND, EVENT_TRIPLE, NEVER_TICK, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
 import { carGap, punchGap } from "./civilian-contact.ts";
 import {
+  BODY_GAP,
   BUMP_CLOSING_SPEED,
   BUMP_COOLDOWN_SECONDS,
   BUMP_DISTANCE,
@@ -295,6 +295,10 @@ export class CivilianCrowd {
       x[resident] = separation.drawX[resident]!;
       z[resident] = separation.drawZ[resident]!;
       if (this.placing.laneWalking[resident] === 1 && this.stoops !== null) this.stoops.keepOut(x, z, resident);
+      if (this.placing.doorStanding[resident] === 1 && this.stoops !== null) {
+        const pushed = x[resident] !== separation.brainX[resident] || z[resident] !== separation.brainZ[resident];
+        this.stoops.keepOn(x, z, resident, pushed ? BODY_GAP : 0);
+      }
     }
     this.noteContacts(seconds);
     this.writeActivity(seconds);
@@ -439,7 +443,6 @@ export class CivilianCrowd {
   private findHits(cars: readonly DeformableCar[], seconds: number): void {
     const state = this.remote.state;
     const { x, z, yaw, shown } = this.poses;
-    const ground = activeGround();
     for (let carIndex = 0; carIndex < cars.length; carIndex++) {
       const car = cars[carIndex]!;
       const carX = car.group.position.x;
@@ -457,7 +460,7 @@ export class CivilianCrowd {
         const apartZ = carZ - spotZ;
         const near = apartX * apartX + apartZ * apartZ <= CAR_REACH_SQUARED;
         if (!near && !loose) continue;
-        const spotY = ground.heightAt(spotX, spotZ);
+        const spotY = groundUnder(this.poses, resident, spotX, spotZ);
         if (near && runsDown(car, spotX, spotZ, spotY)) this.knockDown(resident, seconds, fell(car, carIndex, resident, spotX, spotY, spotZ, detSin(yaw[resident]!), detCos(yaw[resident]!), blankStrike()));
         else if (loose && looseRunsDown(car, spotX, spotZ, spotY)) this.knockDown(resident, seconds, stood(carIndex, resident, spotX, spotY, spotZ, detSin(yaw[resident]!), detCos(yaw[resident]!), blankStrike()));
         else if (!animal && near && carSpeed >= CAR_NUDGE_SPEED && carGap(car, spotX, spotZ) < CAR_NUDGE_GAP) this.raiseBearingPush(resident, carX, carZ, seconds, EVENT_KIND.car);

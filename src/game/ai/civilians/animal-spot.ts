@@ -9,13 +9,16 @@ import type { CrowdSeparation } from "./civilian-separation.ts";
 import type { CityState } from "./civilian-state.ts";
 import type { CrowdPoses } from "./crowd-poses.ts";
 
-/** An animal resting at a place lies this far (m) out from its door on the pavement, its place's animals `REST_SPREAD` m apart along the face in `REST_SLOTS` spots by number: tuned by feel. */
-const REST_OUT = 0.6;
-const REST_SPREAD = 0.7;
-const REST_SLOTS = 3;
-/** A resting animal faces the street turned by a whole step of this (rad) either way by its number, so a litter does not stare one way: tuned by feel. */
-const REST_TURN_STEP = 0.3;
-const REST_TURNS = 5;
+/**
+ * An animal resting at a place lies this far (m) out from its door on the pavement, every other one `REST_STAGGER` m farther out, each in the spot its own number gives it, `REST_SPREAD` m apart along the face:
+ * as many spots as the cast has animals (their numbers follow one another), so all of them at one door lie clear of each other. The row is no wider than the pavement between a rowhome's bay and its stoop's far side. Tuned by feel.
+ */
+const REST_OUT = 0.5;
+const REST_STAGGER = 0.25;
+const REST_SPREAD = 0.4;
+const REST_SLOTS = 6;
+/** Each spot's animal is turned this much (rad) more away from the row's middle than its neighbour, so a litter does not stare one way and no two heads meet: tuned by feel. */
+const REST_TURN_STEP = 0.12;
 /** The door's yaw in, its [sin, cos] out (`sinCosAt`: no boxed argument or result; `detSin`/`detCos` calls here boxed 34 KB over 300 frames of six resting animals). */
 const doorTrig = new Float64Array(2);
 
@@ -55,16 +58,19 @@ export function placeAnimal(state: CityState, resident: number, seconds: number,
     sinCosAt(doorTrig, 0);
     const normalX = doorTrig[1]!;
     const normalZ = -doorTrig[0]!;
-    const lateral = ((resident % REST_SLOTS) - (REST_SLOTS - 1) / 2) * REST_SPREAD;
+    const spot = resident % REST_SLOTS;
+    const fromMiddle = spot - (REST_SLOTS - 1) / 2;
+    const lateral = fromMiddle * REST_SPREAD;
+    const out = REST_OUT + (spot % 2) * REST_STAGGER;
     // Facing out along the door's normal (cos yaw, -sin yaw) is the place's yaw turned a quarter.
     poses.onSpur[resident] = 1;
-    poses.yaw[resident] = place.yaw + Math.PI / 2 + ((resident % REST_TURNS) - (REST_TURNS - 1) / 2) * REST_TURN_STEP;
+    poses.yaw[resident] = place.yaw + Math.PI / 2 + fromMiddle * REST_TURN_STEP;
     poses.speed[resident] = 0;
     poses.stride[resident] = 0;
     poses.activityClock[resident] = tick >= arriveTick ? seconds - arriveTick / DECISION_HZ : 0;
     separation.fixed[resident] = 1;
-    separation.brainX[resident] = place.doorX + normalX * REST_OUT + normalZ * lateral;
-    separation.brainZ[resident] = place.doorZ + normalZ * REST_OUT - normalX * lateral;
+    separation.brainX[resident] = place.doorX + normalX * out + normalZ * lateral;
+    separation.brainZ[resident] = place.doorZ + normalZ * out - normalX * lateral;
     separation.velocityX[resident] = 0;
     separation.velocityZ[resident] = 0;
   }

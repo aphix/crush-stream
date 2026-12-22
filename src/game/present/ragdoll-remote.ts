@@ -102,7 +102,9 @@ export class RagdollRemote {
     this.worker.terminate();
   }
 
+  /** A new course: a new run too, so no answer from the old one places a prop on it. */
   setCourse(json: TrackJson, arm: SceneryArm): void {
+    this.reset();
     this.send({ type: "course", json, arm });
   }
 
@@ -126,9 +128,9 @@ export class RagdollRemote {
     this.send({ type: "reset", epoch: this.epoch });
   }
 
-  knock(prop: number, car: number, vx: number, vy: number, vz: number): void {
+  knock(prop: number, car: number, vx: number, vy: number, vz: number, at = -1, leanX = 0, leanZ = 0): void {
     this.commanded = true;
-    this.send({ type: "knock", prop, car, vx, vy, vz });
+    this.send({ type: "knock", prop, car, vx, vy, vz, at, leanX, leanZ });
   }
 
   /** A tether command for the ropes in the world (`RagdollThrower.ropeAttach`): the world is answering every frame until they are gone. */

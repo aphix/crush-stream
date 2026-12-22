@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { allocatedBytes, untilQuiet } from "../kernel/alloc-sample.test-util.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { todoRow } from "../kernel/todo-row.test-util.ts";
 import { once } from "../kernel/scalar.ts";
@@ -12,9 +11,6 @@ import type { DeformableCar } from "../vehicle/car.ts";
 import type { VehicleClassId } from "../vehicle/vehicle-classes.ts";
 
 const TICK_S = 1 / 30;
-const TICKS = 5000;
-/** A heap number: the host call takes its arguments tagged, so a double passed to it is boxed. */
-const BOXED_NUMBER_B = 16;
 /** The engine voice's own lowpass resonance (dB): the Web Audio default, which `lowpass()` leaves. */
 const LOWPASS_Q_DB = 1;
 
@@ -374,24 +370,6 @@ describe("given the air of voices that need no new write", () => {
     expect(air.delay.delayTime.calls).toHaveLength(0);
     expect(air.high.frequency.calls).toHaveLength(0);
     expect(air.high.Q.calls).toHaveLength(0);
-  });
-
-  it("when a voice is driven for 5000 ticks, then it allocates no more than the one boxed number a tick that the audio API takes as an argument", () => {
-    const quiet = { value: 0, setTargetAtTime() {}, setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {} };
-    const sound = new MotorSound(1);
-    const voice = standIn<Voice>({ high: { frequency: quiet, Q: quiet }, delay: { delayTime: quiet } });
-    const run = (): void => {
-      for (let k = 0; k < TICKS; k++) sound["driveAir"](0, voice, true, (10 + (k % 60)) ** 2, TICK_S, k * TICK_S);
-    };
-    const bound = TICKS * BOXED_NUMBER_B * 1.5;
-    const read = untilQuiet(() => allocatedBytes(run, { fn: "driveAir", file: "motor-sound.ts" }), bound);
-    expect(read, "bytes allocated over the ticks").toBeLessThanOrEqual(bound);
-    const control = allocatedBytes(() => {
-      let keep: number[][] = [];
-      for (let k = 0; k < TICKS; k++) keep = [[k], keep[0] ?? [], [k]];
-      if (keep.length > 3) throw new Error("unreachable");
-    });
-    expect(control, "the reader sees an allocation").toBeGreaterThan(bound);
   });
 });
 

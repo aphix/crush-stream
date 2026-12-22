@@ -1,3 +1,4 @@
+import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { FREEWHEEL, launch, makeWorld, runWall, tickWorld, type CrashWorld } from "../contact/crash-scenarios.test-util.ts";
 import { makeBox, solidFace, strikeCar } from "../contact/external-contact.ts";
@@ -12,6 +13,7 @@ import { carLayout } from "../net/car-pose.ts";
 import { ensureFrames, makeSnapshot } from "../net/codec.ts";
 import { FLIGHT } from "../vehicle/car-flight.ts";
 import { PART_STATE } from "../vehicle/part-state.ts";
+import { assertSameNumbers } from "../vehicle/test-support.ts";
 
 /**
  * A dent is permanent (owner, flag 8JSS-CGEY): a nose-crushed wreck that is shoved, thawed, woken or restored from a keyframe draws the
@@ -47,6 +49,17 @@ function wreck(style: CarStyleId, cls: VehicleClassId): DeformableCar {
   runWall(50, 1, "front", { car });
   expect(car.deform.frozen, `${style}: the wreck did not freeze`).toBeTruthy();
   return car;
+}
+
+const _hubAt = new THREE.Vector3();
+
+/** How far (m, car frame, plan) the hub `name` of `car` stands in the world from its pin (rest + shove): 0 for a popped hub. */
+function hubOffPin(car: DeformableCar, name: (typeof HUB_NAMES)[number]): number {
+  const hub = car.deform.masses.find((m) => m.name === name)!;
+  if (hub.popped) return 0;
+  car.group.updateMatrixWorld(true);
+  car.group.worldToLocal(_hubAt.copy(hub.world));
+  return Math.hypot(_hubAt.x - (hub.rest.x + hub.shoveX), _hubAt.z - (hub.rest.z + hub.shoveZ));
 }
 
 /** Mean inward travel (m) of the skin's front band, from a bake of the masses as they stand now. */
@@ -100,6 +113,25 @@ function restoreInto(src: DeformableCar, dst: DeformableCar): void {
   dst.partState(parts, true);
   dst.flight(fl, 0, true);
 }
+
+describe("given a hatchback wreck and a car restored from its keyframe before any new bake", () => {
+  it("when an arch flare tears off both, then the body skin it is cut from and its loose shape are the wreck's to the bit", () => {
+    const car = wreck("hatchback", "hatch");
+    const copy = makeCar("hatch");
+    restoreInto(car, copy);
+    const [live, restored] = [car, copy].map((c) => {
+      const skin = c.body.geometry.clone();
+      c.deform.readBakedSkin(skin);
+      const arch = c["parts"].find((p) => p.name === "archRL")!;
+      expect(arch.detached, "the arch is still on").toBe(false);
+      c["detachPart"](arch, 0);
+      const { shape, object } = arch;
+      return { skin: skin.getAttribute("position").array, shape: [...object.position.toArray(), ...object.quaternion.toArray(), shape.count, ...shape.centre.toArray(), ...shape.half.toArray(), ...shape.points] };
+    });
+    assertSameNumbers(restored!.skin, live!.skin, "the baked skin");
+    assertSameNumbers(restored!.shape, live!.shape, "the torn arch");
+  });
+});
 
 for (const [style, cls] of STYLES) {
   describe(`given a ${style} 1.5 s after a 50 km/h nose hit, frozen`, () => {
@@ -202,7 +234,7 @@ for (const [style, cls] of STYLES) {
         let worst = 0;
         for (let t = 0; t < 3; t += 1 / FRAME_HZ) {
           tickWorld(w);
-          for (const name of HUB_NAMES) worst = Math.max(worst, car.deform.hubStandOff(name));
+          for (const name of HUB_NAMES) worst = Math.max(worst, hubOffPin(car, name));
         }
         expect(worst, `${style} ${way}: a hub stood ${(worst * 1000).toFixed(0)} mm off its pin`).toBeLessThanOrEqual(HUB_STAND_MAX);
       }

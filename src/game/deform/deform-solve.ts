@@ -1,6 +1,6 @@
 import * as THREE from "three";
-import { activeGround, NO_FLOOR, type Ground } from "../world/ground.ts";
-import { heightGrip, heightIn, PQ_SIZE, PQ_X, PQ_Y, PQ_Z, staticTop } from "../world/surfaces.ts";
+import { activeGround } from "../world/ground.ts";
+import { heightIn, PQ_SIZE, PQ_X, PQ_Y, PQ_Z, staticTop } from "../world/surfaces.ts";
 import {
   hypot2,
   hypot3,
@@ -63,17 +63,8 @@ const _stand = new THREE.Vector3();
 const _n = new THREE.Vector3();
 /** `clampMass`'s per-call doubles: [0] ix, [1] iz, [2] maxAway, [3] maxCrush, [4] stroke, [5..7] the body's centre (as arguments to the out-of-line call all five were boxed per mass). */
 const _clamp = new Float64Array(8);
-/** `sampleGround`'s query point, and the height and grip of its last `readGround` (no boxed doubles cross the call). */
+/** `sampleGround`'s query point. */
 const _pq = new Float64Array(PQ_SIZE);
-const _read = new Float64Array(2);
-const READ_H = 0;
-const READ_GRIP = 1;
-/** The ground under the query point `_pq` into `_read`: its height (`READ_H`) and, with `grip`, the grip there (`READ_GRIP`). */
-function readGround(ground: Ground, grip: boolean): void {
-  const h = heightIn(ground, _pq, grip);
-  _read[READ_H] = h;
-  if (grip && h !== NO_FLOOR) _read[READ_GRIP] = heightGrip();
-}
 
 /** Slice rate the shape-match pulls (goalAlpha, contact alpha) and the step cap were tuned at. */
 const SHAPE_REF_HZ = 240;
@@ -138,7 +129,6 @@ export abstract class DeformSolve extends DeformFreeze {
     _clamp[7] = body[2]!;
     const centre = this.quietTime() > CONTACT_HOLD && this.hitSpeed >= REARM_EBS ? body : undefined;
     for (let i = 0; i < this.masses.length; i++) this.clampMass(i, group, sideHit, pinned, squeeze, deep, centre);
-    this.settleHubStand(pinned);
     // A3: each mount caps its own side of the block, but the block is one casting; hold its rest
     // spacing in the frame the masses were just clamped into (T-bone struck car: engine gap error
     // 0.0106 m on 943ae5c). A squeeze keeps its per-mass caps (a held press: engineL sprang 444 → 363 mm).
@@ -393,7 +383,7 @@ export abstract class DeformSolve extends DeformFreeze {
     if (m.hub && !m.popped && pinned) {
       _stand.copy(m.world).applyMatrix4(_toCar);
       this.holdHubVelocity(m, group, _stand.x - m.rest.x, _stand.z - m.rest.z, m.local.x - m.rest.x, m.local.z - m.rest.z);
-      this.tetherHub(i, m, group);
+      this.tetherHub(m, group);
       return;
     }
     // A hub standing off its place (a wreck carried on another's top, tipped through `LYING_UP_Y`, its plant over with no contact to start it; a lying wreck whose suspension drew
@@ -461,7 +451,7 @@ export abstract class DeformSolve extends DeformFreeze {
    * another's top had them 0.84-1.07 m off, and the plant's end crossed that in one clamp (derby seed 4 c8 at 36.57 s: 6.5 cm of centroid). The part of the stretch past `HUB_PIN_MAX` is drawn back, by at most
    * `HUB_PULL_STEP` a clamp (a few of them a slice, inside the zip bound), so the tyre drags along with the body once it is that far from where it was planted.
    */
-  private tetherHub(i: number, m: MassNode, group: THREE.Object3D): void {
+  private tetherHub(m: MassNode, group: THREE.Object3D): void {
     _stand.copy(m.world).applyMatrix4(_toCar);
     const dx = _stand.x - m.local.x;
     const dz = _stand.z - m.local.z;
@@ -471,8 +461,6 @@ export abstract class DeformSolve extends DeformFreeze {
     _stand.x -= dx * k;
     _stand.z -= dz * k;
     m.world.copy(_stand).applyMatrix4(group.matrixWorld);
-    this.hubStand[i * 2] = _stand.x;
-    this.hubStand[i * 2 + 1] = _stand.z;
   }
 
   /** The engine block's z travel (`dz`) under a frontal hit: the mounts hold it (ENGINE_SLACK past earlier hits' set, `bz`) until
@@ -851,76 +839,59 @@ export abstract class DeformSolve extends DeformFreeze {
     }
 
     this.stepSuspension(dt);
-    this.sampleGround(this.floorPre, null);
-    // A car with its drivetrain running turns by applyDrive's tyres, not the wreck's; one with no drivetrain turns on its own spin.
-    const rigid = this.drivetrainAlive;
-    if (!rigid) this.yawMomentum(3, false);
-    this.sampleGround(this.floorPost, this.gripPost);
-    this.floorsFresh = true;
-    if (!rigid) this.yawMomentum(3, true);
+    this.sampleGround();
     // The block's spacing is internal too: its position correction over a turning pair moved 680 of a flying wreck's 730 kg·m²/s.
     this.yawMomentum(2, false);
     this.holdEngineBlock();
     this.yawMomentum(2, true);
-    if (!live && !this.bidirectional) this.rideBody(rigid);
-    if (this.bidirectional && this.deepCrush) {
-      if (this.mode === "shape") this.foldCabin(dt);
-      else this.nudgeLatticeRails(dt);
-    }
+    // A car with its drivetrain running turns by applyDrive's tyres, not the wreck's; one with no drivetrain turns on its own spin.
+    if (!live && !this.bidirectional) this.rideBody(this.drivetrainAlive);
+    if (this.foldsCabin()) this.foldCabin(dt);
+    else if (this.bidirectional && this.deepCrush) this.nudgeLatticeRails(dt);
   }
 
-  /** A course's ground (hills, bridge decks; 0 and grip 1 on the flat pad) under every dynamic mass on its own layer, and the
-   *  grip where there is ground. An attached hub's is what its tyre rests on, the highest ground within its radius: the read
+  /** Whether this slice folds the cell and the roof down over their floors (`foldCabin`). */
+  private foldsCabin(): boolean {
+    return this.mode === "shape" && this.bidirectional && this.deepCrush;
+  }
+
+  /** A course's ground (hills, bridge decks; 0 on the flat pad) under each attached hub (`standsOnHubs`), and under the cell and the roof in a slice that folds them, on its own layer, into `floorPost`; no other mass's floor is read.
+   *  An attached hub's is what its tyre rests on, the highest ground within its radius: the read
    *  under it and one `treadFore` fore and aft along its heading, each lowered by the tyre's arc there. The centre alone
    *  read a wedge's gap floor 1.2 m down under a hub 2 cm short of its high end, holding the frame 0.25 m under its cell
    *  until the anchor's read stepping onto the wedge snapped it up in one slice (19.7 m/s). The side points are read only
-   *  where `staticTop` within `treadFore` of the hub, lowered by `treadDrop`, is above the centre's read. The grip is read
-   *  once, at the read that wins. Every read names no tyre (`PQ_MOUNT` 0, a prism's step up to `STEP_MAX` is floor): the rig holds no
+   *  where `staticTop` within `treadFore` of the hub, lowered by `treadDrop`, is above the centre's read.
+   *  Every read names no tyre (`PQ_MOUNT` 0, a prism's step up to `STEP_MAX` is floor): the rig holds no
    *  wheel scale to give a hub's own mount. */
-  protected sampleGround(floor: Float64Array, grip: Float64Array | null): void {
+  protected sampleGround(): void {
     const ground = activeGround();
-    const withGrip = grip !== null;
     const r = this.rig.tyre.r;
     // How far (m, plan) fore and aft of a hub the tyre's rest is also read, and its arc's rise there: R − √(R² − d²).
     const treadFore = r;
     const treadDrop = r - Math.sqrt(r * r - treadFore * treadFore);
     const fx = detSin(this.prevYaw) * treadFore;
     const fz = detCos(this.prevYaw) * treadFore;
+    const folds = this.foldsCabin();
     for (let i = 0; i < this.masses.length; i++) {
       const m = this.masses[i]!;
-      if (!m.dynamic) continue;
+      const hub = m.hub && !m.popped;
+      if (!m.dynamic || !(hub || (folds && (m.name === "cell" || m.name === "roof")))) continue;
       const w = m.world;
       _pq[PQ_X] = w.x;
       _pq[PQ_Z] = w.z;
       _pq[PQ_Y] = w.y;
-      readGround(ground, withGrip);
-      let h = _read[READ_H]!;
-      // The highest of the three; on a tie the centre's, then the aft one's.
-      let side = 0;
-      if (m.hub && !m.popped && staticTop(ground, w.x - treadFore, w.x + treadFore, w.z - treadFore, w.z + treadFore) - treadDrop > h) {
+      let h = heightIn(ground, _pq);
+      if (hub && staticTop(ground, w.x - treadFore, w.x + treadFore, w.z - treadFore, w.z + treadFore) - treadDrop > h) {
         _pq[PQ_X] = w.x - fx;
         _pq[PQ_Z] = w.z - fz;
         const aft = heightIn(ground, _pq) - treadDrop;
         _pq[PQ_X] = w.x + fx;
         _pq[PQ_Z] = w.z + fz;
         const fore = heightIn(ground, _pq) - treadDrop;
-        if (aft > h) {
-          h = aft;
-          side = -1;
-        }
-        if (fore > h) {
-          h = fore;
-          side = 1;
-        }
+        if (aft > h) h = aft;
+        if (fore > h) h = fore;
       }
-      floor[i] = h;
-      if (!withGrip || h === NO_FLOOR) continue;
-      if (side !== 0) {
-        _pq[PQ_X] = w.x + side * fx;
-        _pq[PQ_Z] = w.z + side * fz;
-        readGround(ground, true);
-      }
-      grip[i] = _read[READ_GRIP]!;
+      this.floorPost[i] = h;
     }
   }
 

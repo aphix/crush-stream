@@ -6,7 +6,7 @@ import { MAX_CARS } from "../scenes/fleet.ts";
 import { glassCorners } from "../vehicle/car-glass.ts";
 import { LAG, type PartHit } from "./ragdoll-wire.ts";
 import { carClass, classStats } from "../vehicle/vehicle-classes.ts";
-import { disable, type Rapier } from "../kernel/rapier.ts";
+import { disable, readRotation, readTranslation, type Rapier } from "../kernel/rapier.ts";
 import { BARRIER_HALF } from "../contact/sat.ts";
 import { hypot3 } from "../kernel/physics-core.js";
 import { store3f, store4f } from "../kernel/store.ts";
@@ -71,6 +71,8 @@ const _c = new THREE.Vector3();
 const _out = new THREE.Vector3();
 const _v = { x: 0, y: 0, z: 0 };
 const _rot = { x: 0, y: 0, z: 0, w: 1 };
+/** A proxy body's pose read from Rapier: position xyz, rotation xyzw. */
+const _pose = new Float64Array(7);
 
 /**
  * The cars as the dummies' world sees them: kinematic proxies (`carBodies`, moved a step at a time by `move`) carrying the leaves and
@@ -363,8 +365,8 @@ export class CarProxies {
     this.fitted[i] = null;
   }
 
-  /** The cuboid at float offset `o` of `boxes` (`BOX_FLOATS` each) onto collider `c`: its size, its place and its turn on the car's body. */
-  private setCuboid(c: Collider, boxes: Float64Array, o: number): void {
+  /** The cuboid at float offset `o` of `boxes` (`BOX_FLOATS` each) onto collider `c` of car `i`'s proxy: its size, its place and its turn on the car's body, and in the world. */
+  private setCuboid(i: number, c: Collider, boxes: Float64Array, o: number): void {
     const he = this.cuboid!.halfExtents;
     he.x = boxes[o + 3]!;
     he.y = boxes[o + 4]!;
@@ -379,6 +381,17 @@ export class CarProxies {
     _rot.z = boxes[o + 8]!;
     _rot.w = boxes[o + 9]!;
     c.setRotationWrtParent(_rot);
+    // Placed on the body alone, the next step meets the new size where the old box stood: a hood's column up at the roof, a wall for one step.
+    const body = this.carBodies[i]!;
+    readTranslation(body, _pose, 0);
+    readRotation(body, _pose, 3);
+    _qb.fromArray(_pose, 3);
+    _c.fromArray(boxes, o).applyQuaternion(_qb);
+    _v.x = _c.x + _pose[0]!;
+    _v.y = _c.y + _pose[1]!;
+    _v.z = _c.z + _pose[2]!;
+    c.setTranslation(_v);
+    c.setRotation(_qb.multiply(_qx.fromArray(boxes, o + 6)));
   }
 
   /**
@@ -486,7 +499,7 @@ export class CarProxies {
     for (let k = 0; k < was; k++) {
       const c = this.shapes[i * PROXY_BOXES + k];
       if (!c) continue;
-      if (k < fitter.count) this.setCuboid(c, this.leafFits, leafO + k * BOX_FLOATS);
+      if (k < fitter.count) this.setCuboid(i, c, this.leafFits, leafO + k * BOX_FLOATS);
       else {
         this.world!.removeCollider(c, false);
         this.shapes[i * PROXY_BOXES + k] = null;

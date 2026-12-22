@@ -6,7 +6,7 @@ import { carFrame, type CarFrame } from "./car-rig.ts";
 import { CAR_STYLES } from "./car-variants.ts";
 import { CarSurfaces } from "./car-surfaces.ts";
 import { CAGE_BAR_VERTICES, CAGE_HELD_VERTICES, CAGE_KEPT_VERTICES, CAGE_PART_VERTICES, CAGE_TUB_VERTICES, CAGE_VERTICES, SILL_CAPACITY } from "./car-cage.ts";
-import { centreY } from "./car-cage-rig.ts";
+import { centreInto } from "./car-cage-rig.ts";
 
 export const G = 9.6;
 /** Sizes the per-slice tables and the unbound body: every frame's belly and wheels share the sedan's layout. */
@@ -118,6 +118,8 @@ export const N = Array.from({ length: CONTACTS }, () => new THREE.Vector3());
 /** Per contact: the direction its impulse and its lift go: up for a tyre on a face it can climb, else the face's normal. */
 export const DIR = Array.from({ length: CONTACTS }, () => UP);
 export const TYRE = Array.from({ length: CONTACTS }, () => false);
+/** Per tyre row: the grip (`C_GRIP`, 1 dry asphalt) of what its tread stands on, which a wreck's dragged tyre rubs by; 1 on a side face, which has no ground's grip. */
+export const GRIP = new Float64Array(CONTACTS);
 export const SOFT = Array.from({ length: CONTACTS }, () => false);
 /** Per contact: a wreck's hub floor, which its masses hold where they stand: the lift puts the body up out of it however deep the crush drove it. */
 export const HUB = Array.from({ length: CONTACTS }, () => false);
@@ -337,7 +339,7 @@ export function carrier(surf: CarSurfaces, n: number, own: number, mass: number)
     HELD[n] = null;
     return;
   }
-  ARM[n]!.copy(centreOfMass).add(R[n]!).sub(o.group.position).sub(_r.set(0, centreY(o), 0).applyQuaternion(o.group.quaternion));
+  ARM[n]!.copy(centreOfMass).add(R[n]!).sub(o.group.position).sub(centreInto(o, _r).applyQuaternion(o.group.quaternion));
   if (!o.rigid) {
     HELD[n] = null;
     if (!body.part) {

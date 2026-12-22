@@ -59,7 +59,7 @@ export type LawEnginePorts = {
   sirens(carIndex: number, on: boolean): void;
   /** The human's car was held slow by a patrol car for Survival's bust hold. */
   playerBusted(carIndex: number, seconds: number): void;
-  /** Where actor `actor` (a car index) stands on foot into `out`; false while he is in a car, or is not known on this machine. */
+  /** Where actor `actor` (a car index) stands on foot into `out`; false while he is in a car (on the host, from the moment he has a seat in one), or is not known on this machine. */
   actorPlace(actor: number, out: ActorPlace): boolean;
   /** The actor (car index) this machine's own player is. */
   ownActor(): number;

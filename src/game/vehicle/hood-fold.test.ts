@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import * as THREE from "three";
+import { RayNearest } from "../engine/ray-nearest.ts";
 import { buildCar, drawnField, TOP_P95_M, TOP_WORST_M, topGaps, topGapsOff, topParts } from "./drawn-body.test-util.ts";
 import { CAR_STYLE_IDS } from "./car-variants.ts";
 import { ridgeHeight } from "./lid-fold.ts";
@@ -9,6 +11,9 @@ import { hoodFoldAfterWall } from "./hood-fold.test-util.ts";
  * A crushed hood buckles: the length the crush takes off its chord folds it out of its plane into a ridge on its crease line, the rear half turned
  * up from its rest and the front half down from it, not the whole panel turned alike about its cowl.
  */
+
+/** The least a folded bonnet stands over its rest top (m) for a level shot between the two to be aimed at half that under the crest. */
+const CREST_UNDER_M = 0.02;
 
 /** Cases: a hit the hood's crush law does not yet answer (its yield, 0.10 m of crush), the 56 km/h wall (hinge value 0.31), then the last frame the hood stands at 166 km/h before it tears at 0.78. */
 const wallCases = [
@@ -40,6 +45,32 @@ describe("given a sedan that hit the wall at 56 km/h", () => {
     const gaps = topGaps(car, drawnField(car), topParts(car.style.id).hood);
     expect(gaps.cells, "hood cells read").toBeGreaterThan(100);
     expect(topGapsOff("hood", gaps)).toHaveLength(0);
+  });
+});
+
+describe("given a sedan that hit the wall at 56 km/h, its bonnet folded up past the height it had at rest", () => {
+  it("when a level shot meets the raised fold after the dummies' world has read the bonnet's box, then the shot hits the bonnet", () => {
+    const { car } = hoodFoldAfterWall(56);
+    const { hood, hoodPart, hoodRest } = { hood: car["hood"], hoodPart: car["hoodPart"], hoodRest: car["hoodRest"] };
+    car.partBox(car.partList.indexOf(hoodPart), new THREE.Box3());
+    const drawn = hood.geometry.getAttribute("position").array;
+    let crest = 0;
+    let restTop = -Infinity;
+    for (let i = 1; i < drawn.length; i += 3) {
+      if (drawn[i]! > drawn[crest * 3 + 1]!) crest = (i - 1) / 3;
+      restTop = Math.max(restTop, hoodRest[i]!);
+    }
+    const top = new THREE.Vector3().fromBufferAttribute(hood.geometry.getAttribute("position"), crest);
+    expect(top.y - restTop, "how far the fold stands over the bonnet's top at rest (m)").toBeGreaterThan(CREST_UNDER_M);
+    hood.position.set(0, 0, 0);
+    hood.quaternion.identity();
+    hood.removeFromParent();
+    hood.updateMatrixWorld(true);
+    const shot = new THREE.Raycaster(new THREE.Vector3(top.x * 0.9, top.y - CREST_UNDER_M / 2, top.z + 5), new THREE.Vector3(0, 0, -1));
+    const met = new RayNearest();
+    met.find(shot, [hood]);
+    expect(met.object, "what the shot hit").toBe(hood);
+    expect(shot.intersectObject(hood, false).length, "three's own ray, the click's and the hook's").toBeGreaterThan(0);
   });
 });
 

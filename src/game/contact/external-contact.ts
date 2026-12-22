@@ -1,14 +1,12 @@
 import * as THREE from "three";
 import type { DeformableCar } from "../vehicle/car.ts";
-import { cageLift } from "../vehicle/car-cage-rig.ts";
 import { CLASSES, carClass } from "../vehicle/vehicle-classes.ts";
 import { detSin, detCos, detAtan2 } from "../kernel/physics-core.js";
 import { bodyContact, BODY_HARD, BODY_I, BODY_M, BODY_SIZE, BODY_VX, BODY_VZ, BODY_W, BODY_X, BODY_Z, CT_DEPTH, CT_E, CT_JMAX, CT_MU, CT_NX, CT_NZ, CT_SIZE, CT_X, CT_Z, OUT_EBS_A, OUT_PUSH_A, OUT_SIZE } from "./body-contact.ts";
 import { FACE_ROW, type FaceSpan } from "../deform/deform-contact.ts";
 import { ARM_CLOSING, SOLID_MU } from "./constants.ts";
 import { CRASH } from "../deform/physics-util.ts";
-import { OUTLINE_REACH, outlineOf, type CageOutline } from "./cage-outline.ts";
-import { LEVEL } from "./hull-gap.ts";
+import { bodyEdge, faceOverlap, pressure } from "./body-face.ts";
 import { _lane, hitDoor, hitLid, hitMirror, hitPanel, partHit, shutDoorsOnSolid, SIDES } from "./door-contact.ts";
 
 /**
@@ -48,10 +46,12 @@ export type ContactBox = {
   openEnds: boolean;
   /** Whether the plan shape is a circle of radius `hx` (a palm, a lamp post) rather than a box (`partContact`, on a `fixed` box). */
   round: boolean;
+  /** World height (m) of a solid's top a leaning body may pass over (the fleet's slab); `Infinity` where the striker has none, or `strikeCar` is told it (`topY`). */
+  top: number;
 };
 
 export function makeBox(): ContactBox {
-  return { x: 0, y: 0, z: 0, hx: 0, hy: 0, hz: 0, yaw: 0, vx: 0, vz: 0, kg: Infinity, hardness: 1, fixed: false, openEnds: false, round: false };
+  return { x: 0, y: 0, z: 0, hx: 0, hy: 0, hz: 0, yaw: 0, vx: 0, vz: 0, kg: Infinity, hardness: 1, fixed: false, openEnds: false, round: false, top: Infinity };
 }
 
 /**
@@ -76,184 +76,12 @@ export function solidFace(out: ContactBox, nx: number, nz: number, fx: number, f
   out.fixed = true;
   out.openEnds = false;
   out.round = false;
+  out.top = Infinity;
   return out;
 }
 
 const _p = new THREE.Vector3();
 const _n = new THREE.Vector3();
-
-/**
- * |x| (m, frame) of the body's edge on side `side` that a striker from `bottom` to `top` m over the car's ground meets: the plan box's where those
- * heights cross the body's widest section (or the car leans past `LEVEL`: the plan alone), else that narrower section's outermost node and its
- * reach (a ram above the shoulder meets the greenhouse); -Infinity where no body stands at those heights.
- */
-export function bodyEdge(car: DeformableCar, side: -1 | 1, bottom: number, top: number): number {
-  const outline = outlineOf(car);
-  const plan = car.cage.fields.planBox;
-  const planEdge = side > 0 ? plan[1]! : -plan[0]!;
-  if (Math.abs(car.forward.y) > LEVEL || Math.abs(car.right.y) > LEVEL) return planEdge;
-  const lift = CLASSES[carClass(car)].lift;
-  const edge = outline.edgeAt(side, bottom - lift, top - lift);
-  return edge === (side > 0 ? outline.xHi : -outline.xLo) ? planEdge : edge + OUTLINE_REACH;
-}
-
-/** Outline nodes a gap from the face (the contact begins before the overlap) are as near as the nearest within this many metres. */
-const TIE_GAP = 0.02;
-/** Where the last `faceOverlap` found the face pushed: the depth-weighted centre of the car's outline nodes on it (plan). */
-const pressure = { x: 0, z: 0 };
-/**
- * Whether a striker is clear of the body's width at its heights, so it meets no outline node: the side offset is linear in x and z, so
- * the corners of that width over the outline's z span bound every node's.
- */
-function clearOfBody(car: DeformableCar, box: ContactBox, outline: CageOutline, s0: number, axr: number, azr: number): boolean {
-  const bottom = box.y - box.hy - car.group.position.y;
-  const top = box.y + box.hy - car.group.position.y;
-  const xHi = bodyEdge(car, 1, bottom, top);
-  const xLo = -bodyEdge(car, -1, bottom, top);
-  const sa = s0 + axr * xLo;
-  const sb = s0 + axr * xHi;
-  const za = azr * outline.zLo;
-  const zb = azr * outline.zHi;
-  return !(xLo <= xHi) || Math.min(sa, sb) + Math.min(za, zb) > box.hx || Math.max(sa, sb) + Math.max(za, zb) < -box.hx;
-}
-
-/**
- * How far the box's leading face (its +z end) has pushed into the car's cage outline along its travel (m, ≤ 0 clear: the gap), the
- * contact point in `point`: the depth-weighted centre of the outline nodes across the face's span (the patch's pressure centre); before
- * any node is in, the nearest nodes'.
- */
-function faceOverlap(car: DeformableCar, box: ContactBox, point: THREE.Vector3): number {
-  const fx = detSin(box.yaw);
-  const fz = detCos(box.yaw);
-  const rx = fz;
-  const rz = -fx;
-  const ax = car.rightFlat;
-  const az = car.fwdFlat;
-  const p = car.group.position;
-  const outline = outlineOf(car);
-  // The car's frame against the box's: a node at (x, z) is `along` the box's travel and `side` across it, from the box's centre.
-  const ox = p.x - box.x;
-  const oz = p.z - box.z;
-  const a0 = ox * fx + oz * fz;
-  const s0 = ox * rx + oz * rz;
-  const axf = ax.x * fx + ax.z * fz;
-  const azf = az.x * fx + az.z * fz;
-  const axr = ax.x * rx + ax.z * rz;
-  const azr = az.x * rx + az.z * rz;
-  let best = -Infinity;
-  let w = 0;
-  let latSum = 0;
-  const clear = clearOfBody(car, box, outline, s0, axr, azr);
-  for (let n = 0; n < (clear ? 0 : outline.count); n++) {
-    const x = outline.xs[n]!;
-    const z = outline.zs[n]!;
-    const side = s0 + axr * x + azr * z;
-    if (Math.abs(side) > box.hx) continue;
-    const along = a0 + axf * x + azf * z;
-    if (along < -box.hz) continue;
-    const depth = box.hz - along;
-    if (depth > best) best = depth;
-    if (depth > 0) {
-      w += depth;
-      latSum += depth * side;
-    }
-  }
-  let mean = 0;
-  if (w > 0) mean = latSum / w;
-  else if (best > -Infinity) {
-    // No node in yet: the nodes nearest the face, as near as the nearest within `TIE_GAP`.
-    let count = 0;
-    for (let n = 0; n < outline.count; n++) {
-      const side = s0 + axr * outline.xs[n]! + azr * outline.zs[n]!;
-      if (Math.abs(side) > box.hx) continue;
-      const along = a0 + axf * outline.xs[n]! + azf * outline.zs[n]!;
-      if (along < -box.hz || box.hz - along < best - TIE_GAP) continue;
-      latSum += side;
-      count++;
-    }
-    mean = latSum / count;
-  }
-  pressure.x = box.x + fx * box.hz + rx * mean;
-  pressure.z = box.z + fz * box.hz + rz * mean;
-  // The point rides at the car's own height (a solid stands where the car does: a monument on its embankment is 4 m up).
-  point.set(pressure.x, Math.min(box.y, p.y + 0.48), pressure.z);
-  return best;
-}
-
-/** What the last `faceDepth` found (reused): the unit normal (plan) the deepest vertex is out along, the face's or an open end's (`atEnd`), and that vertex's offset from the car's origin (world axes). */
-export const faceExit = { nx: 0, nz: 0, atEnd: false, offX: 0, offY: 0, offZ: 0 };
-
-/**
- * How far (m, ≤ 0 clear) the box's leading face has passed the deepest vertex of the car's cage across the face's span (the mesh's
- * triangles are convex combinations of them), and where that vertex leaves (`faceExit`): through the face, or, on a box with
- * `openEnds` whose span the car's centre lies beyond, round the end the centre is beyond (a body whose centre stands past an end got
- * in round it: a corner of it that came in round a rail's end read the rail's whole width as its depth through the face, and the
- * push-out shoved the car that far, 0.2-2.1 m on derby wrecks, for as long as the turn kept the corner in). A car whose centre stands
- * over the span drove in through the face, however near an end the vertex lies (a narrow post struck square: its end is as near as
- * its face, and the push-out sideways spun the car). A torn-off or shattered panel's vertices are no part of the body. The outline
- * nodes (`faceOverlap`) lose a thin tip (a fender's corner stood 15 cm beyond its nearest covered node).
- */
-export function faceDepth(car: DeformableCar, box: ContactBox): number {
-  const fx = detSin(box.yaw);
-  const fz = detCos(box.yaw);
-  const rx = fz;
-  const rz = -fx;
-  const p = car.group.position;
-  const q = car.group.quaternion;
-  // The drawn body stands at the car's whole orientation: the heading's flat axes (`rightFlat`, `fwdFlat`) put a car on its side or roof, or tumbling, a car's height from where its vertices are
-  // (a monster tail 0.85-1.0 m into the arena wall read 0.1-0.5 m clear: derby side-wedge launch, east ramp). Their horizontal rows of the rotation, the cage lifted as it is drawn.
-  const r00 = 1 - 2 * (q.y * q.y + q.z * q.z);
-  const r01 = 2 * (q.x * q.y - q.z * q.w);
-  const r02 = 2 * (q.x * q.z + q.y * q.w);
-  const r20 = 2 * (q.x * q.z - q.y * q.w);
-  const r21 = 2 * (q.y * q.z + q.x * q.w);
-  const r22 = 1 - 2 * (q.x * q.x + q.y * q.y);
-  const lift = cageLift(car);
-  const { pos, panelOn } = car.cage.fields;
-  const { vertexCount, vertexGroup } = car.cage.style;
-  const ox = p.x - box.x;
-  const oz = p.z - box.z;
-  const centreSide = ox * rx + oz * rz;
-  // The end the car's centre is beyond (0: it stands over the span, no end to leave round).
-  const endSign = box.openEnds && Math.abs(centreSide) > box.hx ? Math.sign(centreSide) : 0;
-  let best = -Infinity;
-  let bestAtEnd = false;
-  let deepest = 0;
-  let inside = false;
-  for (let k = 0; k < vertexCount; k++) {
-    const g = vertexGroup[k]!;
-    if (g > 0 && panelOn[g - 1] === 0) continue;
-    const x = pos[k * 3]!;
-    const y = pos[k * 3 + 1]! + lift;
-    const z = pos[k * 3 + 2]!;
-    const wx = ox + r00 * x + r01 * y + r02 * z;
-    const wz = oz + r20 * x + r21 * y + r22 * z;
-    const side = wx * rx + wz * rz;
-    if (Math.abs(side) > box.hx) continue;
-    const along = wx * fx + wz * fz;
-    if (along >= -box.hz) inside = true;
-    const throughFace = box.hz - along;
-    const endGap = box.hx - endSign * side;
-    const atEnd = endSign !== 0 && endGap < throughFace;
-    const depth = atEnd ? endGap : throughFace;
-    if (depth <= best) continue;
-    best = depth;
-    bestAtEnd = atEnd;
-    deepest = k;
-  }
-  faceExit.nx = bestAtEnd ? endSign * rx : fx;
-  faceExit.nz = bestAtEnd ? endSign * rz : fz;
-  faceExit.atEnd = bestAtEnd;
-  const dx = pos[deepest * 3]!;
-  const dy = pos[deepest * 3 + 1]! + lift;
-  const dz = pos[deepest * 3 + 2]!;
-  faceExit.offX = r00 * dx + r01 * dy + r02 * dz;
-  faceExit.offY = 2 * (q.x * q.y + q.z * q.w) * dx + (1 - 2 * (q.x * q.x + q.z * q.z)) * dy + 2 * (q.y * q.z - q.x * q.w) * dz;
-  faceExit.offZ = r20 * dx + r21 * dy + r22 * dz;
-  // A body with a point in the slab is as deep as its farthest point, however far past the back face (the pushed-through corner is
-  // what the push-out must bring back); one wholly beyond the back face is on the slab's other side, no contact of this face.
-  return inside ? best : -Infinity;
-}
 
 function shiftVelocities(car: DeformableCar, dx: number, dz: number): void {
   const masses = car.deform.masses;
@@ -545,7 +373,7 @@ export function strikeCar(car: DeformableCar, box: ContactBox, dt: number, crush
   const closing = (box.vx - car.velocity.x) * fx + (box.vz - car.velocity.z) * fz;
   // A wreck only resting on a fixed solid (a kept dent against the wall) is no contact; a moving striker (press plate, piston) pushes however slowly it closes.
   const resting = box.fixed && closing <= CRASH.grazeMps;
-  const overlap = faceOverlap(car, box, _p);
+  const overlap = faceOverlap(car, box, _p, Math.min(topY, box.top));
   const near = overlap > -Math.max(0, closing) * dt;
   _n.set(fx, 0, fz);
   bodyHit.touching = near;

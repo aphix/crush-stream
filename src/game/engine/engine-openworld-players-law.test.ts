@@ -33,7 +33,8 @@ function recordingArrest(heard: { calls: number }): FootArrestPorts {
 
 /** A solo host with two players on foot, the guest standing where the victim is drawn and a foot cop five metres from him; the crowd stepped once so its log can take a shove. `clearSpot`: whether a clear spot is found for a released player's car; `resets` takes each car sent back to its spawn. */
 function hostWithTwoOnFoot(heard: { calls: number }, clearSpot = true, resets: number[] = []) {
-  const places = { guestX: 0, guestZ: 0, guestVelocityX: 0 };
+  const places = { guestX: 0, guestZ: 0, guestVelocityX: 0, guestSeated: false };
+  const broughtTo: number[] = [];
   const director = new OpenWorldDirector({
     ...idleOpenWorldPorts(),
     makeArt: () => ({ update: () => {}, dispose: () => {} }),
@@ -45,7 +46,11 @@ function hostWithTwoOnFoot(heard: { calls: number }, clearSpot = true, resets: n
       out.velocityZ = 0;
       return actor <= GUEST;
     },
-    placeCarNear: () => clearSpot,
+    seated: (actor) => actor === GUEST && places.guestSeated,
+    placeCarNear: (actor) => {
+      broughtTo.push(actor);
+      return clearSpot;
+    },
     law: { solids: () => null, playerBusted: (car) => void resets.push(car), sirens: () => {}, lineOfSight: () => true, footArrest: recordingArrest(heard) },
   });
   director.startOpenWorld(map);
@@ -57,7 +62,7 @@ function hostWithTwoOnFoot(heard: { calls: number }, clearSpot = true, resets: n
   const scene = director["law"]!["scene"];
   scene.foot.walkers.place(0, places.guestX - COP_GAP_M, places.guestZ);
   director.step(FRAME_SECONDS);
-  return { director, crowd, scene, places };
+  return { director, crowd, scene, places, broughtTo };
 }
 
 /** The players the crowd's log names as chased (`footChase`) or arrested (`footArrest`), in the order it holds them. */
@@ -100,6 +105,22 @@ describe("given a solo host in the open world with its own player and a guest bo
     for (let frame = 0; frame < MAX_ARREST_FRAMES && playersNamed(crowd, EVENT_KIND.footArrest).length === 0; frame++) director.step(FRAME_SECONDS);
     expect(firstMismatch(playersNamed(crowd, EVENT_KIND.footArrest), [GUEST]), "the players the log names as arrested").toBeUndefined();
     expect(heard.calls, "calls to the host's own engine about its own player's arrest").toBe(0);
+  });
+
+  it("when the guest is given a seat in a car with the hold over half run, his walker still by its door, then the cops let him go: no arrest is told and no car is brought anywhere", () => {
+    const { director, crowd, scene, places, broughtTo } = hostWithTwoOnFoot({ calls: 0 });
+    guestShovesVictim(crowd);
+    const chase = strip();
+    for (let frame = 0; frame < MAX_ARREST_FRAMES && chase.hold <= 0.5; frame++) {
+      director.step(FRAME_SECONDS);
+      scene.footChaseOf(chase, GUEST);
+    }
+    expect(chase.hold, "control: the share of the hold that has run").toBeGreaterThan(0.5);
+    places.guestSeated = true;
+    for (let frame = 0; frame < MAX_ARREST_FRAMES; frame++) director.step(FRAME_SECONDS);
+    expect(playersNamed(crowd, EVENT_KIND.footArrest), "arrests told").toHaveLength(0);
+    expect(scene.footChaseOf(strip(), GUEST), "a chase of the guest").toBe(false);
+    expect(broughtTo, "players the law had a car brought to").toHaveLength(0);
   });
 
   it("when the guest keeps walking at 3 m/s with the cop behind him, then the hold never fills: the chase stays open and no arrest is told", () => {

@@ -30,11 +30,11 @@ export type AutoWorld = {
   peerName(carIndex: number): string | null;
 };
 
-/** Where the camera stands round a subject: its spot on the ground, the way it faces, how fast it moves, and the shot (m behind, over its feet, aimed over them). */
-export type AutoPose = { x: number; y: number; z: number; yaw: number; speed: number; back: number; height: number; aimUp: number };
+/** Where the camera stands round a subject: its spot on the ground, the way it faces, and the shot (m behind, over its feet, aimed over them). */
+export type AutoPose = { x: number; y: number; z: number; yaw: number; back: number; height: number; aimUp: number };
 
 export function newAutoPose(): AutoPose {
-  return { x: 0, y: 0, z: 0, yaw: 0, speed: 0, back: 0, height: 0, aimUp: 0 };
+  return { x: 0, y: 0, z: 0, yaw: 0, back: 0, height: 0, aimUp: 0 };
 }
 
 /**
@@ -171,7 +171,6 @@ export class OpenWorldScan {
     out.y = poses.feetY[index]!;
     out.z = poses.z[index]!;
     out.yaw = poses.yaw[index]!;
-    out.speed = poses.speed[index]!;
     out.back = PERSON_SHOT.back;
     out.height = PERSON_SHOT.height;
     out.aimUp = PERSON_SHOT.aimUp;
@@ -186,7 +185,6 @@ export class OpenWorldScan {
     out.y = car.group.position.y;
     out.z = car.group.position.z;
     out.yaw = detAtan2(car.fwdFlat.x, car.fwdFlat.z);
-    out.speed = hypot2(car.velocity.x, car.velocity.z);
     out.back = shot.dist;
     out.height = shot.height;
     out.aimUp = shot.aimUp;
@@ -201,7 +199,6 @@ export class OpenWorldScan {
     out.z = entry.z - detSin(entry.yaw) * (entry.depth / 2);
     out.y = 0;
     out.yaw = detAtan2(-detCos(entry.yaw), detSin(entry.yaw));
-    out.speed = 0;
     this.spotShot(out);
     return true;
   }
@@ -212,7 +209,6 @@ export class OpenWorldScan {
     out.z = crowd.state.ints[base + RESIDENT_INT.knockZ]! / CENTIMETRES_PER_METRE;
     out.y = 0;
     out.yaw = crowd.poses.yaw[resident]!;
-    out.speed = 0;
     this.spotShot(out);
     return true;
   }

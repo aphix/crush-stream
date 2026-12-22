@@ -53,6 +53,8 @@ type SeatPorts = {
   now(): number;
   /** A guest's way to the host: `NetPlay.sendAct`. */
   sendAct(kind: number, arg: number, eye: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }): void;
+  /** The number of the act `sendAct` last sent, -1 for none: the host's answer names it. */
+  lastAct(): number;
 };
 
 /**
@@ -69,6 +71,8 @@ export class OpenWorldSeats {
   private readonly known = new Uint8Array(MAX_ACTORS);
   private wasActive = false;
   private noticeHeard: number = SEATS_NOTICE.none;
+  /** A guest's act the host's answer is waited for, by its number (-1: none). */
+  private askedAct = -1;
   private wheelAskedAt = -Infinity;
 
   constructor(ports: SeatPorts) {
@@ -176,16 +180,19 @@ export class OpenWorldSeats {
     body.driverOut = null;
   }
 
-  /** Player `actor` gets out of his seat by the door `exitSideOf` names (his own side's, or the far front door when his own has no room; `wanted`: the one door a guest named), which swings open for him. 0, or the `SEATS_NOTICE` that says why not. */
+  /** Player `actor` gets out of his seat by the door `exitSideOf` names (his own side's, or the far front door when his own has no room; `wanted`: the one door a guest named), which swings open for him. 0, or the `SEATS_NOTICE` that says why not.
+   * One still on foot, whose climb in the law cut short, only gives up the seat: neither the car's speed nor a blocked door keeps him in it. */
   getOut(actor: number, wanted = 0): number {
     const index = this.table.carOf(actor);
     const body = this.ports.cars()[index];
     if (body === undefined) return SEATS_NOTICE.noCar;
-    if (body.velocity.length() > EXIT_MAX_SPEED) return SEATS_NOTICE.tooFast;
+    const onFoot = this.ports.place(actor, _place);
+    if (!onFoot && body.velocity.length() > EXIT_MAX_SPEED) return SEATS_NOTICE.tooFast;
     const side = this.exitSideOf(actor, wanted);
-    if (side === 0) return SEATS_NOTICE.doorBlocked;
+    if (!onFoot && side === 0) return SEATS_NOTICE.doorBlocked;
     this.table.leave(actor);
-    this.swings.open(actor, index, side, true);
+    if (side === 0) this.swings.release(actor);
+    else this.swings.open(actor, index, side, true);
     return SEATS_NOTICE.none;
   }
 
@@ -195,14 +202,20 @@ export class OpenWorldSeats {
     if (actor >= 0) this.table.leave(actor);
   }
 
-  /** Actor `actor`'s reset (R): he sits at the wheel of the car he last drove if it is free, else of his own; the car to put back at its spawn, -1 for none. */
+  /** Actor `actor`'s reset (R): he sits at the wheel of the car he last drove if it is free, else of his own; the car to put back, -1 for none (he is a passenger, or another player has that wheel). */
   respawned(actor: number): number {
+    const car = this.freeWheel(actor, this.lastDriven[actor]!);
+    if (car >= 0 && this.table.sit(actor, car, SEAT_DRIVER)) this.lastDriven[actor] = car;
+    return car;
+  }
+
+  /** The car whose wheel a reset gives actor `actor`: the one he sits at, else `last`, the car he last drove, if nobody drives it, else his own if nobody drives that; -1 for none, and in a passenger's seat. */
+  private freeWheel(actor: number, last: number): number {
     const seated = this.table.carOf(actor);
     if (seated >= 0) return this.table.seatOf(actor) === SEAT_DRIVER ? seated : NO_CAR;
-    const last = this.lastDriven[actor]!;
-    const car = last !== NO_CAR && this.ports.cars()[last] !== undefined && this.table.sit(actor, last, SEAT_DRIVER) ? last : actor;
-    if (car === actor && (this.ports.cars()[car] === undefined || !this.table.sit(actor, car, SEAT_DRIVER))) return NO_CAR;
-    return car;
+    const cars = this.ports.cars();
+    if (cars[last] !== undefined && this.table.driverOf(last) < 0) return last;
+    return cars[actor] !== undefined && this.table.driverOf(actor) < 0 ? actor : NO_CAR;
   }
 
   /** This machine's player's trip ended without its climb (a reset, a climb that could not start): the door he swung is let go. */
@@ -215,29 +228,65 @@ export class OpenWorldSeats {
     return this.ports.guest() ? NO_CAR : this.respawned(this.ports.self());
   }
 
-  /** This machine's player asks to get in car `car`: carried out here by the host and solo, sent to the host by a guest. */
-  askIn(car: number): number {
-    if (this.ports.guest()) {
-      const body = this.ports.cars()[car];
-      if (body === undefined) return this.refuse(SEATS_NOTICE.noCar);
-      const onFoot = this.ports.place(this.ports.self(), _place);
-      _eye.x = onFoot ? _place.x : body.group.position.x;
-      _eye.y = onFoot ? _place.y : body.group.position.y;
-      _eye.z = onFoot ? _place.z : body.group.position.z;
-      this.ports.sendAct(ACT.getIn, car, _eye, _up);
-      return ASK.sent;
-    }
-    return this.refuse(this.getIn(this.ports.self(), car));
+  /** The car actor `actor` last sat at the wheel of, -1 for none (he is not in the room). Host and solo: a guest's machine does not keep it. */
+  lastDrivenBy(actor: number): number {
+    return this.lastDriven[actor]!;
   }
 
-  /** This machine's player asks to get out of his seat: carried out here by the host and solo. A guest sends the host the door he will climb out by (`exitDoorArg`), and is refused here when his own machine finds no door with room. */
+  /** Whether a player other than `actor` (default this machine's) is at the wheel of car `car`. */
+  drivenByOther(car: number, actor = this.ports.self()): boolean {
+    const driver = this.table.driverOf(car);
+    return driver >= 0 && driver !== actor;
+  }
+
+  /** The car a guest's host will seat him in when he resets (`respawned`), read off his copy of the table; `last`: the car he last drove. -1 for none. */
+  wheelFor(last: number): number {
+    return this.freeWheel(this.ports.self(), last);
+  }
+
+  /** This machine's player picked another car for his own: he sits at its wheel, out of any other seat (left where he sits when another player has that wheel); the car he drives, -1 for none. Host and solo. */
+  takeOwn(): number {
+    const self = this.ports.self();
+    if (this.table.sit(self, self, SEAT_DRIVER)) this.lastDriven[self] = self;
+    return this.respawned(self);
+  }
+
+  /** This machine's player asks to get in car `car`: carried out here by the host and solo, sent to the host by a guest. */
+  askIn(car: number): number {
+    if (!this.ports.guest()) return this.refuse(this.getIn(this.ports.self(), car));
+    if (!this.sendIn(car)) return this.refuse(SEATS_NOTICE.noCar);
+    this.askedAct = this.ports.lastAct();
+    return ASK.sent;
+  }
+
+  /** A guest's get-in for car `car` goes to the host; false when there is no such car. */
+  private sendIn(car: number): boolean {
+    const body = this.ports.cars()[car];
+    if (body === undefined) return false;
+    const onFoot = this.ports.place(this.ports.self(), _place);
+    _eye.x = onFoot ? _place.x : body.group.position.x;
+    _eye.y = onFoot ? _place.y : body.group.position.y;
+    _eye.z = onFoot ? _place.z : body.group.position.z;
+    this.ports.sendAct(ACT.getIn, car, _eye, _up);
+    return true;
+  }
+
+  /** A guest takes back his last `askIn`: a get-out naming no door, which frees the seat the host gave him for it, if any, while he is still on foot (`getOut`). The host reads no eye off it. */
+  cancelIn(): void {
+    this.ports.place(this.ports.self(), _place);
+    this.ports.sendAct(ACT.getOut, exitDoorArg(0), _place, _up);
+    this.askedAct = -1;
+  }
+
+  /** This machine's player asks to get out of his seat: carried out here by the host and solo. A guest sends the host the door he will climb out by (`exitDoorArg`), and is refused here when his own machine finds no door with room, unless he is still on foot (`getOut`). */
   askOut(): number {
     if (this.ports.guest()) {
       const body = this.ports.cars()[this.myCar()];
       if (body === undefined) return this.refuse(SEATS_NOTICE.noCar);
       const side = this.myExitSide();
-      if (side === 0) return this.refuse(SEATS_NOTICE.doorBlocked);
+      if (side === 0 && !this.ports.place(this.ports.self(), _place)) return this.refuse(SEATS_NOTICE.doorBlocked);
       this.ports.sendAct(ACT.getOut, exitDoorArg(side), body.group.position, _up);
+      this.askedAct = this.ports.lastAct();
       return ASK.sent;
     }
     return this.refuse(this.getOut(this.ports.self()));
@@ -248,15 +297,17 @@ export class OpenWorldSeats {
     return notice === SEATS_NOTICE.none ? ASK.done : ASK.refused;
   }
 
-  /** The host's notice (`SEATS_NOTICE`) for the last thing this player asked: 0 for none; read once. */
+  /** The answer (`SEATS_NOTICE`) to the last thing this player asked: 0 for none yet; read once. */
   takeNotice(): number {
     const notice = this.noticeHeard;
     this.noticeHeard = SEATS_NOTICE.none;
     return notice;
   }
 
-  /** A guest's host refused what he asked: shown as the on-foot refusal for `notice`. */
-  heardNotice(notice: number): void {
+  /** A guest's host answered his act numbered `act` with `notice`: taken when it is the one he waits for, an older ask's is not. */
+  heardAnswer(notice: number, act: number): void {
+    if (act !== this.askedAct) return;
+    this.askedAct = -1;
     this.noticeHeard = notice;
   }
 
@@ -301,6 +352,8 @@ export class OpenWorldSeats {
     const now = this.ports.now();
     if (now - this.wheelAskedAt < WHEEL_ASK_GAP_S) return;
     this.wheelAskedAt = now;
-    this.askIn(car);
+    // Not `askIn`: a get-out he still waits on keeps its number.
+    if (this.ports.guest()) this.sendIn(car);
+    else this.getIn(this.ports.self(), car);
   }
 }

@@ -206,7 +206,6 @@ export class CrimeScene {
   /** The host's hit test, the crowd's own (`runsDown` within `CAR_REACH`) on each drawn cop: a hit throws him and is the host's event. */
   private findCopHits(cars: readonly DeformableCar[], seconds: number): void {
     const poses = this.copPoses;
-    const ground = activeGround();
     for (let cop = 0; cop < FOOT_COP_COUNT; cop++) {
       if (poses.shown[cop] === 0) continue;
       const x = poses.x[cop]!;
@@ -214,7 +213,7 @@ export class CrimeScene {
       for (let carIndex = 0; carIndex < cars.length; carIndex++) {
         const car = cars[carIndex]!;
         if (hypot2(car.group.position.x - x, car.group.position.z - z) > CAR_REACH) continue;
-        const groundY = ground.heightAt(x, z);
+        const groundY = this.copGround(cop);
         if (!runsDown(car, x, z, groundY)) continue;
         this.runCopDown(cop, car, carIndex, groundY, seconds);
         break;

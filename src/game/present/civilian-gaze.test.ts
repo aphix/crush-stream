@@ -1,3 +1,4 @@
+import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { ALARM_DELAY_MIN_SECONDS, SPECIES } from "../ai/civilians/civilian-constants.ts";
@@ -315,6 +316,51 @@ describe("given one person standing and something at her eye height 40 degrees t
     poseCivilian(mesh, 0, poses, 0, smoothing, null, gaze);
     expect(mesh["rows"][ORBS_AT * 4 + 3], "the eye turn in her row (rad)").toBeCloseTo(gaze.eyeYaw[0]!, 6);
     expect(mesh["rows"][ORBS_AT * 4 + 3], "toward the thing").toBeGreaterThan(0.3);
+  });
+});
+
+describe("given one person standing, or sitting on a chair with her idle glances, and something at her eye height 170 degrees round to either side", () => {
+  it("when she is asked to look at it for 9 s, then the drawn torso turns at most 50 degrees, no faster than its rate, and the head at most a radian from it", () => {
+    const [torso, head] = [new THREE.Quaternion(), new THREE.Quaternion()];
+    /** A part's texels in a slot's rows: its place, then its turn. */
+    const turnAt = (part: number): number => 8 * part + 4;
+    const yawOf = (turn: THREE.Quaternion): number => {
+      const ahead = new THREE.Vector3(0, 0, 1).applyQuaternion(turn);
+      return Math.atan2(ahead.x, ahead.z);
+    };
+    for (const [name, activity] of [["standing", ACTIVITY.none], ["sitting", ACTIVITY.sit]] as const) {
+      for (const side of [-1, 1]) {
+        const bearing = (side * 170 * Math.PI) / 180;
+        const poses = emptyPoses(1);
+        poses.look[0] = HEAD_MOVER;
+        poses.activity[0] = activity;
+        poses.activityLeft[0] = Infinity;
+        poses.surfaceY[0] = 0.45;
+        const gaze = new CrowdGaze(1);
+        const senses = blankSenses();
+        const mesh = new DummyMesh(1);
+        const smoothing = new PoseSmoothing(1);
+        gaze.attend(0, Math.sin(bearing) * 5, 1.6, Math.cos(bearing) * 5, 9, 1);
+        let [widest, neck, fastest, before] = [0, 0, 0, 0];
+        for (let frame = 0; frame < Math.round(9 / FRAME); frame++) {
+          poses.activityClock[0] = frame * FRAME;
+          gaze.update(poses, FRAME, senses);
+          smoothing.begin(1, FRAME);
+          poseCivilian(mesh, 0, poses, 0, smoothing, null, gaze);
+          torso.fromArray(mesh["rows"], turnAt(0));
+          head.fromArray(mesh["rows"], turnAt(1));
+          const twist = yawOf(torso);
+          widest = Math.max(widest, Math.abs(twist));
+          neck = Math.max(neck, Math.abs(yawOf(head.premultiply(torso.invert()))));
+          fastest = Math.max(fastest, Math.abs(twist - before) / FRAME);
+          before = twist;
+        }
+        expect(widest, `${name}, side ${side}: the drawn torso's turn (rad)`).toBeLessThanOrEqual(TORSO_YAW_LIMIT + 0.02);
+        expect(widest, `${name}, side ${side}: control: the torso helps`).toBeGreaterThan(TORSO_YAW_LIMIT - 0.1);
+        expect(neck, `${name}, side ${side}: the head's turn from the torso (rad)`).toBeLessThanOrEqual(HEAD_YAW_LIMIT + 0.05);
+        expect(fastest, `${name}, side ${side}: the torso's fastest turn (rad/s)`).toBeLessThanOrEqual(TORSO_RATE + 0.1);
+      }
+    }
   });
 });
 

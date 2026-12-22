@@ -191,8 +191,8 @@ export class DriveCam {
   ride = false;
   /** Reduced motion: every axis stays critically damped and a landing does not wobble the view. */
   reduceMotion = false;
-  /** The landing detector (`LANDING`) and the seconds left of a landing's wobble (`CHASE.landing`). */
-  private readonly land = new LandingWatch();
+  /** The landing detector (`LANDING`; the engine sets its `rate` before each frame's rig) and the wall seconds left of a landing's wobble (`CHASE.landing`). */
+  readonly land = new LandingWatch();
   private landS = 0;
   /** The fall speed (m/s) of the landing the last `update` saw, 0 once the engine has taken it (the pad's rumble reads the same landing as the camera). */
   landFall = 0;

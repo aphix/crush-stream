@@ -46,6 +46,7 @@ import { MinigamePanel } from "@/components/minigame-panel";
 import { GameClock } from "@/components/game-clock";
 import { Crosshair } from "@/components/crosshair";
 import { WeaponWheel } from "@/components/weapon-wheel";
+import { FootPrompt } from "@/components/foot-prompt";
 import { cn } from "@/lib/utils";
 
 export type HudProps = {
@@ -117,7 +118,7 @@ const CAMERA_KEYS: [string, string][] = [
   ["V", "Camera view (also C, T): chase, far, hood / trackside, wheel, orbit, auto, free fly"],
   ["Free fly · V", "Detached camera: W A S D · Space or PgUp up · Ctrl or PgDn down · Shift fast · wheel speed · drag look · V or Esc back"],
   ["Open world · Num + / Num −", "Skip the light to the next or the previous game hour, at once (this machine's light only: the crowd keeps its own hour)"],
-  ["Open world · on foot", "F or Y get in / out · Space or left-stick click walk slowly · scroll or hold Tab or LB: weapons · tap Tab or LB: arm / put away · right button or LT aim · left click or RT fire · V or Back view"],
+  ["Open world · on foot", "F or Y get in / out · Space or left-stick click walk slowly · scroll or hold Tab or LB: weapons · tap Tab or LB: arm / put away · right button or LT aim · left click or RT fire · E or D-pad → interact · V or Back view"],
   ["Open world · Auto camera · Q / E", "Previous or next person, foot cop or driver; drag or mouse look turns the view round them; Auto cuts on again 30 s after the last pick or turn"],
   ["Showcase · 1 to 9 · 0", "Throw a cone, crate, tyre stack, hay bale, muscle car bumper, monster truck wheel, car wheel, man or woman at the point under the cursor (the number pad too); 0 clears everything thrown"],
 ];
@@ -173,6 +174,7 @@ export function Hud({ store, engine, onlineShown }: Omit<HudProps, "state"> & { 
     <>
       <Crosshair arms={state.foot?.arms ?? null} mouseLook={state.mouseLook} />
       <WeaponWheel wheel={state.foot?.wheel ?? null} />
+      <FootPrompt foot={state.foot} button={touch ? null : state.pad !== null && state.padMapped ? "D-pad →" : "E"} pad={state.pad !== null && state.padMapped} />
       {touch ? <PhoneHud {...shell} /> : <DesktopHud {...shell} />}
     </>
   );
@@ -350,7 +352,7 @@ function PhoneHud({ hud, reset, raceCommand, tapReset, focus }: HudShell) {
         <Button variant="ghost" size="icon" className={cn(ZONE, "pointer-events-auto")} aria-label="Menu" title="Menu" onClick={() => setHomeOpen(true)}>
           <Menu />
         </Button>
-        <Button variant="ghost" size="icon" className={cn(ZONE, "pointer-events-auto", state.fleetView && glow && RESET_GLOW)} aria-label="Reset crash" title="Reset" onClick={() => engine.current?.reset()}>
+        <Button variant="ghost" size="icon" className={cn(ZONE, "pointer-events-auto", state.fleetView && glow && RESET_GLOW)} aria-label="Reset crash" title="Reset" onClick={() => engine.current?.playerReset()}>
           <RotateCcw />
         </Button>
         <Button variant="ghost" size="icon" className={cn(ZONE, "pointer-events-auto", minimal && "hidden")} aria-label={state.playing ? "Pause" : "Play"} title={state.playing ? "Pause" : "Play"} onClick={() => engine.current?.togglePlay()}>
@@ -629,7 +631,7 @@ function Dock(props: HudProps & { raceCommand: (cmd: RaceCommand) => void; setti
         {state.playing ? <Pause /> : <Play className="ml-0.5" />}
       </Button>
       <Button
-        onClick={() => engine.current?.reset()}
+        onClick={() => engine.current?.playerReset()}
         variant="secondary"
         // A race or derby restarts the whole match, so only the sandbox's reset (which does put a wreck right) hints.
         className={cn(BAR_BUTTON, state.fleetView && resetGlow(state) && RESET_GLOW)}

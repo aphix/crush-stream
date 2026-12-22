@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { computeNormalsNear } from "../deform/fast-normals.ts";
+import { HeldRound } from "./held-round.ts";
 import { skinKernel, type SkinKernel } from "../deform/skin-kernel.ts";
 import type { SagSkin } from "../deform/tyre-sag-kernel.ts";
 import { hypot2, hypot3 } from "../kernel/physics-core.js";
@@ -341,6 +342,10 @@ export class TyreSkin {
   private readonly dirty: Uint8Array;
   /** `dirty`'s bytes a `DIRTY_WORD` at a time (the bytes past the last point stay zero): a word with none dirty is passed in one read. */
   private readonly dirtyWords: Uint32Array;
+  /** How far (m, and in unit rotation components) a wheel may move from where the lift last read it before it is found again: more for a car drawn small, 0 for one drawn large. */
+  drift = 0;
+  /** The furthest (m, and in unit rotation components) a wheel stands from where the lift last read it, let pass as within `drift`; 0 when none does. */
+  ignored = 0;
   /** Per wheel, its axle and hub as this hold read them; `heldAt` takes them when the lift is found again. */
   private readonly wheelNow = new Float64Array(4 * HELD_ELEMENTS.length).fill(NaN);
   /** Per wheel, its matrix in the mesh's frame while it was last on the car: where a torn-off wheel's fading hold stands (`leaveShare`). */
@@ -357,6 +362,10 @@ export class TyreSkin {
   private liftedBefore: Int32Array;
   private liftedBeforeCount = 0;
   private readonly near: Int32Array;
+  private nearCount = 0;
+  /** How many lifts rewrote the normals since they were last drawn round here. */
+  private lays = 0;
+  private readonly round = new HeldRound();
 
   /** Whether a vertex beside a tyre's end leaves by the tyre's side (the body paint) rather than over its top (a bonnet's chords need the top). */
   private readonly pushSide: boolean;
@@ -415,6 +424,7 @@ export class TyreSkin {
   rewritten(): void {
     this.skinRewritten = true;
     this.owed = false;
+    this.ignored = 0;
   }
 
   /** The kernel the sag pass runs in once it is loaded; null: the JS below, which is its reference. */
@@ -548,6 +558,7 @@ export class TyreSkin {
     matrixIn(group, this.mesh, _mesh).invert();
     let wheelMoved = false;
     let fadeMoved = false;
+    this.ignored = 0;
     // Bit w: wheel w's hold has ended (gone and left its seat).
     let out = 0;
     for (let w = 0; w < wheels.length; w++) {
@@ -574,6 +585,7 @@ export class TyreSkin {
     // A skin rewritten under wheels a grid step from where the last lift read them (a held reset re-seats them by a hair) is held where that lift read them: it draws the same body.
     if (rewritten && wheelMoved && !fadeMoved && poseWithin(this.wheelNow, this.heldAt, WHEEL_STEP * 1.5)) {
       this.wheelNow.set(this.heldAt);
+      this.ignored = 0;
       wheelMoved = false;
     }
     wheelMoved ||= fadeMoved;
@@ -595,7 +607,7 @@ export class TyreSkin {
       return;
     }
     if (defer && !fresh && !overFound && !partsMoved) {
-      this.heldAt.set(this.wheelNow);
+      this.readWheels();
       this.owed = true;
       this.owedOut = out;
       this.owedWheels = wheels.length;
@@ -603,11 +615,17 @@ export class TyreSkin {
     }
     this.owed = false;
     // A skin rewritten under wheels within the slack (a held reset) is held where the drawn lift read them: it draws the same body.
-    if (!rewritten || wheelMoved) this.heldAt.set(this.wheelNow);
+    if (!rewritten || wheelMoved) this.readWheels();
     const reset = !fresh && this.held;
     if (reset) pos.set(this.written);
     if (fresh || partsMoved) this.findPartFloor(pos, this.partsShown > 0 ? this.partSamples(under) : 0);
     this.layLift(attr, pos, fresh, reset, wheels.length, out);
+  }
+
+  /** The lift is found again from the wheels as they stand now. */
+  private readWheels(): void {
+    this.heldAt.set(this.wheelNow);
+    this.ignored = 0;
   }
 
   /** Lays on the mesh the lift a deferred hold noted. */
@@ -641,14 +659,23 @@ export class TyreSkin {
     this.liftSaggingSkin(pos, wheelCount, out);
     this.levelLift(pos);
     const held = this.applyLift(pos);
-    const changed = this.changedSince(reset);
     const wasHeld = this.held;
     this.held = held;
     // Unheld, the positions are the writer's (fresh) or as they stood: its normals still match.
-    if (!held && (fresh || !wasHeld)) return;
+    const moved = held || (!fresh && wasHeld);
+    if (moved) this.nearCount = this.listChanged(reset);
+    this.keepLifted();
+    if (!moved) return;
     attr.needsUpdate = true;
-    computeNormalsNear(this.mesh.geometry, this.near, changed);
+    computeNormalsNear(this.mesh.geometry, this.near, this.nearCount);
+    this.lays++;
     this.normalsRewritten = true;
+  }
+
+  /** The mesh drawn round again after lifts with no skin written, its vertices at rest at `restNormals`. */
+  drawRound(strength: number, restNormals: Float32Array | null): void {
+    this.round.draw(this.mesh.geometry, this.rest, strength, restNormals, this.lays, this.near, this.nearCount);
+    this.lays = 0;
   }
 
   /** Lifts the triangles over each standing tyre that sag into it (`liftSaggingTriangles`), carrying and capping the lifts after each read, until none does or `SAG_PASSES`. */
@@ -689,7 +716,7 @@ export class TyreSkin {
     return Number.isNaN(fade) ? 0 : Math.min(1, Math.max(0, fade));
   }
 
-  /** Raises each point's lift to at least its neighbours' less `LEVEL_SLOPE` of written edge, until none is short (lifts only rise, so it ends): the skin between a held row and its neighbours stays a slope. */
+  /** Raises each point's lift to at least its neighbours' less `LEVEL_SLOPE` of written edge, until none is short (lifts only rise, so it ends; a NaN one is never queued nor passed on, or it would not): the skin between a held row and its neighbours stays a slope. */
   private levelLift(pos: Float32Array): void {
     const { start, to, rep } = this.neighbours;
     const { lift, levelQueue: queue, levelQueued: queued } = this;
@@ -697,7 +724,7 @@ export class TyreSkin {
     let head = 0;
     let size = 0;
     for (let p = 0; p < points; p++) {
-      if (lift[p]! <= REST_SLACK) continue;
+      if (!(lift[p]! > REST_SLACK)) continue;
       queue[size++] = p;
       queued[p] = 1;
     }
@@ -714,7 +741,7 @@ export class TyreSkin {
         if (from <= lift[q]!) continue;
         const b = rep[q]! * 3;
         const carried = from - LEVEL_SLOPE * hypot3(pos[a]! - pos[b]!, pos[a + 1]! - pos[b + 1]!, pos[a + 2]! - pos[b + 2]!);
-        if (carried <= lift[q]!) continue;
+        if (!(carried > lift[q]!)) continue;
         lift[q] = carried;
         if (queued[q] === 1) continue;
         queued[q] = 1;
@@ -750,16 +777,20 @@ export class TyreSkin {
     return held;
   }
 
-  /** Lists in `near` the vertices whose positions may differ from those the normals were last made for: this hold's lifted ones, and the last hold's when `reset` put the written skin back under them; returns how many. This hold's become the last's. */
-  private changedSince(reset: boolean): number {
+  /** Lists in `near` the vertices whose positions may differ from those the normals were last made for: this hold's lifted ones, and the last hold's when `reset` put the written skin back under them; returns how many. */
+  private listChanged(reset: boolean): number {
     let n = 0;
     for (let k = 0; k < this.liftedCount; k++) this.near[n++] = this.lifted[k]!;
     if (reset) for (let k = 0; k < this.liftedBeforeCount; k++) this.near[n++] = this.liftedBefore[k]!;
+    return n;
+  }
+
+  /** This hold's lifted vertices become the last hold's. */
+  private keepLifted(): void {
     const before = this.liftedBefore;
     this.liftedBefore = this.lifted;
     this.lifted = before;
     this.liftedBeforeCount = this.liftedCount;
-    return n;
   }
 
   /** Reads the poses of the shown parts of `under` in the mesh's frame to `WHEEL_STEP` (`partsShown` of them); true when any differs from `partPoseAt`, or one came or went, and then keeps them there. */
@@ -1113,14 +1144,16 @@ export class TyreSkin {
     return false;
   }
 
-  /** Records wheel `w`'s axle and hub (`e`, null for a wheel gone, NaN) to `WHEEL_STEP` in `wheelNow`; true when they differ (or came or went) from the hold that last read them (`heldAt`). */
+  /** Records wheel `w`'s axle and hub (`e`, null for a wheel gone, NaN) to `WHEEL_STEP` in `wheelNow`; true when they differ (or came or went) from the hold that last read them (`heldAt`); a move within `drift` is only kept in `ignored`. */
   private noteWheel(w: number, e: ArrayLike<number> | null): boolean {
     let moved = false;
     for (let k = 0; k < HELD_ELEMENTS.length; k++) {
       const v = e ? onGrid(e[HELD_ELEMENTS[k]!]!, WHEEL_STEP) : NaN;
       const at = w * HELD_ELEMENTS.length + k;
       const was = this.heldAt[at]!;
-      if (v !== was && !(Number.isNaN(v) && Number.isNaN(was))) moved = true;
+      const off = Math.abs(v - was);
+      if (Number.isNaN(v) !== Number.isNaN(was) || off > this.drift) moved = true;
+      else if (off > this.ignored) this.ignored = off;
       this.wheelNow[at] = v;
     }
     return moved;

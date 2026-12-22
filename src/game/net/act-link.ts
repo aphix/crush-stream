@@ -8,6 +8,11 @@ export class ActOutbox {
   private seq = 0;
   private readonly act = new Act();
 
+  /** The number of the act packed last. */
+  get last(): number {
+    return (this.seq - 1) & 0xffff;
+  }
+
   /** The next `MSG.act` for `kind` from `eye` along `dir` (unit), a shot's or a hook fire's with `name`, what its own ray first met (null: nothing); null when a value is not finite or out of range (nothing is sent, the number is not spent). */
   pack(kind: number, arg: number, eye: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }, name: Named | null = null): Uint8Array<ArrayBuffer> | null {
     const act = this.act;

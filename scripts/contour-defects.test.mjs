@@ -206,4 +206,29 @@ describe("given the cars' glass seams, tail pipes and arch lips measured by the 
       }
     }
   });
+
+  it("when each style's door glass belt row is read, then its sink fades linearly to nothing over the front 15 cm: 14 mm times the distance back from the front end over 0.15 m, to 0.2 mm", async () => {
+    const game = (path) => import(`../src/game/${path}`);
+    const { CAR_STYLES, CAR_STYLE_IDS, drawnStyle } = await game("vehicle/car-variants.ts");
+    const { makeSideGlass, DOOR_GLASS_SEAT } = await game("vehicle/car-glass.ts");
+    const { beltY } = await game("vehicle/car-lines.ts");
+    let fading = 0;
+    for (const id of CAR_STYLE_IDS) {
+      const style = drawnStyle(CAR_STYLES[id]);
+      if (style.door.mirror?.mount === "glass") continue;
+      for (const sign of [-1, 1]) {
+        const pos = makeSideGlass(sign, style).getAttribute("position");
+        const zs = [];
+        for (let i = 0; i < 7; i++) zs.push(pos.getZ(i) + style.door.hingeZ + DOOR_GLASS_SEAT.z);
+        const front = zs[6];
+        for (let i = 0; i < 7; i++) {
+          const sink = (beltY(zs[i], style) - (pos.getY(i) + style.door.hingeY + DOOR_GLASS_SEAT.y)) * 1000;
+          const want = 14 * Math.min(1, (front - zs[i]) / 0.15);
+          if (want > 0.5 && want < 13.5) fading++;
+          expect(Math.abs(sink - want), `${id} side ${sign} column ${i}: sink ${sink.toFixed(2)} mm, the fade wants ${want.toFixed(2)}`).toBeLessThan(0.2);
+        }
+      }
+    }
+    expect(fading, "columns read inside the fade, so a changed length is seen").toBeGreaterThan(5);
+  });
 });

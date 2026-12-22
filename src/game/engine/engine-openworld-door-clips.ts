@@ -18,9 +18,8 @@ const ANGLE_STEP_RAD = 0.005;
 const _spot = new THREE.Vector3();
 
 /**
- * The driver's doors of the cars that civilians get into and out of, swung on a client: a door is a part of a sim car, and the host's swing of it (`OpenWorldCarDoors`) is not in the snapshot of a car that is not
- * crashed, so a client's civilian reached for a door that stayed shut. Here the door is opened by the clip the client sees: the car whose driver door the civilian stands at, at the clip's angle
- * (`carDoorOpenness`, the same one that poses her hand), and shut once nobody is at it. Local drawing; nothing the sim reads.
+ * The driver's doors of the cars that civilians get into and out of, swung on a client: a door a clip swings (`setClipDoor`) is the one open door the host's snapshots leave out. Here it is opened by the clip
+ * the client sees: the car whose driver door the civilian stands at, at the clip's angle (`carDoorOpenness`, the same one that poses her hand), and shut once nobody is at it. Local drawing; nothing the sim reads.
  */
 export class OpenWorldClientDoors {
   private readonly set = new Float64Array(MAX_CARS);
@@ -39,7 +38,7 @@ export class OpenWorldClientDoors {
     for (let car = 0; car < known; car++) {
       const want = this.wanted[car]!;
       if (Math.abs(want - this.set[car]!) < ANGLE_STEP_RAD && !(want === 0 && this.set[car] !== 0)) continue;
-      cars[car]!.setDoorOpen(DRIVER_SIDE, want);
+      cars[car]!.setClipDoor(DRIVER_SIDE, want);
       this.set[car] = want;
     }
   }
@@ -65,7 +64,7 @@ export class OpenWorldClientDoors {
     const known = Math.min(cars.length, MAX_CARS);
     for (let car = 0; car < known; car++) {
       if (this.set[car] === 0) continue;
-      cars[car]!.setDoorOpen(DRIVER_SIDE, 0);
+      cars[car]!.setClipDoor(DRIVER_SIDE, 0);
       this.set[car] = 0;
     }
   }

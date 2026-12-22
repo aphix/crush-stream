@@ -118,7 +118,8 @@ export class SightField {
   private readonly playerX = new Float64Array(MAX_PLAYERS);
   private readonly playerZ = new Float64Array(MAX_PLAYERS);
 
-  private now = 0;
+  /** The clock (s): the caller sets it before `update`, since a number passed to a call that is not inlined is boxed. */
+  now = 0;
   private claimed = 0;
   /** Ranges given back below `claimed`, first come first reused: an owner rebuilt mid-session (the traffic on a new crowd key) takes ids again without running the field out. */
   private readonly freeRanges: { first: number; count: number }[] = [];
@@ -192,9 +193,8 @@ export class SightField {
     this.setSolids([]);
   }
 
-  /** Once a frame: every local eye's frustum and position, the players' cars, the clock (s). */
-  update(eyes: readonly THREE.Camera[], nowSeconds: number, players: readonly SightPlayer[]): void {
-    this.now = nowSeconds;
+  /** Once a frame, at the clock `now`: every local eye's frustum and position, and the players' cars. */
+  update(eyes: readonly THREE.Camera[], players: readonly SightPlayer[]): void {
     this.eyeCount = Math.min(eyes.length, MAX_EYES);
     for (let eye = 0; eye < this.eyeCount; eye++) this.readEye(eye, eyes[eye]!);
     this.playerCount = Math.min(players.length, MAX_PLAYERS);
@@ -219,15 +219,6 @@ export class SightField {
     if (!this.enabled || this.eyeCount === 0) return true;
     this.askAbout(this.probe.x, this.probe.z, this.probe.radius, THING_TOP_M);
     return this.someEyeSees();
-  }
-
-  /** `seen` of the `count` things at (`xs[i]`, `zs[i]`), each of `radius` m, into `out[i]` (1 seen, 0 not): the whole crowd in one call. */
-  seenMany(xs: ArrayLike<number>, zs: ArrayLike<number>, count: number, radius: number, out: Uint8Array): void {
-    const everything = !this.enabled || this.eyeCount === 0;
-    for (let thing = 0; thing < count; thing++) {
-      if (!everything) this.askAbout(xs[thing]!, zs[thing]!, radius, THING_TOP_M);
-      out[thing] = everything || this.someEyeSees() ? 1 : 0;
-    }
   }
 
   /** `seen`, and the id's clock: its first look starts its grace, a sighting restarts it. */

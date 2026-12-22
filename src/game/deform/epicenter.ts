@@ -29,8 +29,6 @@ export const EPICENTER = {
   thawHold: 0,
   /** Metres of crush a frozen car's resting contact may feed in one slice before it is let in (`feedOverlap`): under this the feed is dropped and counted (`crushDroppedUm`) and the wreck stays frozen; 0 lets in every feed over 10 um as today (each thaws the car). A resting pile feeds sub-millimetre crush every slice; the dropped total over a run is the bound to read. */
   feedMin: 0,
-  /** 1: a brake (or handbrake) held on a wreck that is at rest (`!moving`, no throttle) neither wakes it nor restarts its rest timer, so it falls asleep like an unbraked one (`applyDrive`). 0 is today: a held brake resets the timer every slice and a braked, standing wreck never sleeps. Not exact: a sleeping wreck skips the rigid step a braked one ran; it stands still either way. */
-  holdWakes: 0,
   /** 1: a wreck's body points (`readPoints`) are clear of the car tops when the tops of cars that are not wrecks are clear of them: a wreck takes no contact row from another wreck's top (that answer is dropped), so such a point was asked for nothing. The rows are the same ones; the points asked are fewer (a pile's wrecks no longer make each other's hulls ask). Exact: slice by slice, every physical field of 14 bench rows is bit for bit that of 0 (`bench.mjs run <row> --arm base: --arm x:epi.wreckTops=0 --slices`; the city race, the mall and the dam spine run 9-20 % cheaper per car-slice, same digests). Only `hardTouch`, a derived bit that nothing of a wreck reads (`contactHz` answers before it), can differ, and a keyframe carries it: a clip recorded with 0 replays under 1 with the same poses, velocities and crush at every step. Independent of `on`; 0 asks the points as before. */
   wreckTops: 1,
   /** 1: a cage point of a body (`readPoints`) that stands over the bound of the surfaces below it by what it can fall in the slice, the speculative gap and `CLEAR_ROUND`, judged from the body's axes (three products) instead of its arm (`armOf`'s rotation, its velocity and its boxes), is cleared as the point test would clear it: the same points are read, the cleared ones cost a third. Exact: the margin covers the two ways of rounding the height (`--verify`: least margin 1 um, no point the own test would not clear; 22 slice-by-slice comparisons identical). Independent of `on`; 0 clears each point by its own test as before. */
@@ -66,7 +64,6 @@ const ROWS: readonly [keyof typeof EPICENTER, string, number, number, number][] 
   ["frozenCheck", "Check frozen cars (debug)", 0, 1, 1],
   ["thawHold", "No refreeze after a thaw (s)", 0, 1, 0.05],
   ["feedMin", "Frozen car drops feeds under (m, 0 off)", 0, 0.005, 0.0001],
-  ["holdWakes", "Brake on a wreck at rest lets it sleep", 0, 1, 1],
   ["wreckTops", "Wreck points skip wreck tops", 0, 1, 1],
   ["preClear", "Clear high cage points from the axes", 0, 1, 1],
   ["storedSkip", "Do not step put-away cars", 0, 1, 1],

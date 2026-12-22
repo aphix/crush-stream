@@ -1,13 +1,18 @@
 import { afterEach, describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { DeformableCar } from "../vehicle/car.ts";
-import { G, TOUCH } from "../vehicle/car-air-body.ts";
+import { BELLY_ABSENT, G, POINT_X, POINT_Z, TOUCH } from "../vehicle/car-air-body.ts";
+import { loadPoints } from "../vehicle/car-air-points.ts";
+import { wreckCentre } from "../vehicle/car-air.ts";
 import { RAMP } from "./fleet-ramps.ts";
 import { approachSide, noseX, pair, run, scene, tornBonnetWreck, watch } from "./fleet-ramps.test-util.ts";
 import { sideContact } from "../contact/prop-contact.ts";
+import { RIG_BALL_FIRST, RigSolids } from "./rig-solids.ts";
 import { FRAME } from "../vehicle/ground-probe.test-util.ts";
 import { setGround } from "../world/ground.ts";
+import { armSolids } from "../world/surfaces.ts";
 import { paint } from "../vehicle/test-support.ts";
+import { FINE_HZ } from "../kernel/constants.ts";
 import { newWorld, stepWorld } from "../engine/world-step.ts";
 import { assignClass, CLASSES, VEHICLE_CLASS_IDS } from "../vehicle/vehicle-classes.ts";
 import { droop, SPRINGS } from "../vehicle/car-suspension.ts";
@@ -465,6 +470,91 @@ describe("given a car driven at walking pace into a ramp's side", () => {
       expect(r.roll, `monster 30° off the run, wall ${wall} m: worst roll ${r.roll.toFixed(0)}°, reached z ${r.z.toFixed(1)}`).toBeLessThanOrEqual(30);
     }
     t.annotate(rows.join("; "));
+  });
+});
+
+describe("given the fleet's ramps up and a wreck without wheels lying on its belly beside them", () => {
+  afterEach(() => {
+    setGround(null);
+    armSolids(null);
+  });
+
+  it("when a ramp ball stands under it, then the ball is not taken for a ramp: no side contact, and every speed of the wreck stays a number", () => {
+    const { ramps, w, car } = scene(false);
+    const rigs = new RigSolids();
+    armSolids(rigs);
+    car.spawnFacing(20, 0, 0, 0);
+    car.group.updateMatrixWorld(true);
+    car.crashed = true;
+    car.deform.armMasses(car.group, car.velocity, car.angular);
+    for (const m of car.deform.masses) if (m.hub) car.deform.popHub(m);
+    run(w, 1, () => {});
+    let contacts = 0;
+    const hits = { knock() {}, fx() {}, wall: () => void contacts++ };
+    w.collide = (c, _i, h) => sideContact(c, ramps, hits, h);
+    rigs.movePrism(RIG_BALL_FIRST, car.group.position.x + 0.2, car.group.position.z + 0.5, 0, 0, 0);
+    stepWorld(w, FRAME);
+    const speeds = [car.velocity, car.angular, ...car.deform.masses.map((m) => m.vel)];
+    expect(speeds.filter((v) => !Number.isFinite(v.x + v.y + v.z)), "speeds that are no number").toHaveLength(0);
+    expect(contacts, "contacts with a ramp's side").toBe(0);
+  });
+});
+
+/** The wreck's spin (rad/s), the direction (rad off its right, toward its nose) its front corner leads in, and the most (m) that corner stands in the wedge. */
+const SPIN = 3;
+const CORNER_AT = 0.35;
+const CORNER_IN = 0.002;
+
+/** `v`'s share along the plan unit (`x`, `z`). */
+const along = (v: THREE.Vector3, x: number, z: number): number => v.x * x + v.z * z;
+
+describe(`given a wreck spinning on the spot at ${SPIN} rad/s, its front corner alone just inside a wedge's high corner, by the flank and by the back`, () => {
+  afterEach(() => setGround(null));
+
+  it("when the wedge pushes it out, then it goes by the side that corner came in by, as the wreck's spin about its masses' centre moves it", () => {
+    const { ramps, car } = scene(false);
+    car.spawnFacing(20, 0, 0, 0);
+    car.group.updateMatrixWorld(true);
+    car.crashed = true;
+    car.deform.armMasses(car.group, car.velocity, car.angular);
+    car.velocity.set(0, 0, 0);
+    car.angular.set(0, SPIN, 0);
+    // The flank's way in (`ax`, `az`) and the back's way out (`-az`, `ax`): the wedge lies ahead along the one and behind along the other, clear of all of the car but the point farthest along the first.
+    const ax = Math.cos(CORNER_AT);
+    const az = Math.sin(CORNER_AT);
+    const bellyFrom = loadPoints(car);
+    let lead = -Infinity;
+    let next = -Infinity;
+    const corner = new THREE.Vector3();
+    for (let k = 0; k < bellyFrom + car.frame.belly.length; k++) {
+      if (k >= bellyFrom && BELLY_ABSENT[k - bellyFrom] === 1) continue;
+      const reach = POINT_X[k]! * ax + POINT_Z[k]! * az;
+      if (reach > lead + 1e-6) {
+        next = lead;
+        lead = reach;
+        corner.set(POINT_X[k]!, 0, POINT_Z[k]!);
+      } else if (reach < lead - 1e-6) next = Math.max(next, reach);
+    }
+    const flankIn = Math.min(CORNER_IN, (lead - next) / 2);
+    /** How much farther the corner moves into the flank than into the back, the wreck turning about `centre`. */
+    const slant = (centre: THREE.Vector3): number => {
+      const v = new THREE.Vector3().crossVectors(car.angular, corner.clone().sub(centre).setY(0));
+      return along(v, ax, az) / -along(v, -az, ax);
+    };
+    const own = slant(wreckCentre(car));
+    const stock = slant(car.frame.centre);
+    expect(own > 0 && stock > 0 && Math.abs(own / stock - 1) > 0.02, `control: the two centres turn the corner in at slants ${own.toFixed(3)} and ${stock.toFixed(3)}`).toBe(true);
+    // As deep in the two sides as puts the way in by the one centre through the flank and by the other through the back.
+    const between = Math.sqrt(own * stock);
+    const backIn = flankIn / between;
+    const u = RAMP.halfW - flankIn;
+    const w = backIn - RAMP.len / 2;
+    ramps.movePrism(ramps["wedges"][1]!, car.group.position.x + corner.x + ax * u - az * w, car.group.position.z + corner.z + az * u + ax * w, -CORNER_AT, 0, 0);
+    const out: THREE.Vector3[] = [];
+    sideContact(car, ramps, { knock() {}, fx() {}, wall: (_id, _car, _closing, _x, _z, nx, nz) => void out.push(new THREE.Vector3(nx, 0, nz)) }, 1 / FINE_HZ);
+    expect(out, "sides that pushed it").toHaveLength(1);
+    const [byX, byZ] = own > between ? [-ax, -az] : [-az, ax];
+    expect(along(out[0]!, byX, byZ), `pushed out along (${out[0]!.x.toFixed(2)}, ${out[0]!.z.toFixed(2)}), it came in by the side facing (${byX.toFixed(2)}, ${byZ.toFixed(2)})`).toBeCloseTo(1, 6);
   });
 });
 

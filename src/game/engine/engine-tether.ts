@@ -3,6 +3,7 @@ import { LookRay, type Meeting } from "../ai/civilians/civilian-look.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { rigidCentre } from "../vehicle/car-air.ts";
 import { detTan } from "../kernel/det-tan-core.js";
+import { hypot2 } from "../kernel/physics-core.js";
 import { MAX_TETHERS } from "../kernel/constants.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { RAPIER, THING, TETHER_RANGE, thingCode, thingIndex, thingKind, WORLD, type TetherSet } from "../contact/tether.ts";
@@ -56,8 +57,8 @@ interface TetherHost extends SightHost {
   hostCables(): number;
   /** Sends act `kind` to the host with the sight line it was made along; a hook fire names what its reticle lit. */
   sendAct(kind: number, arg: number, eye: Triple, dir: Triple, name?: Named | null): void;
-  /** The person the reticle lit, into `out` (`OpenWorldDirector.nameHook`): civilian `civilian` or the dummy in pool slot `slot`, hit at (x, y, z); nothing when neither is a person. */
-  nameHook(civilian: number, slot: number, x: number, y: number, z: number, out: Named): void;
+  /** The person the reticle lit, into `out` (`OpenWorldDirector.nameHook`): person `met` (`personMet`'s number) or the dummy in pool slot `slot`, hit at (x, y, z); nothing when neither is a person. */
+  nameHook(met: number, slot: number, x: number, y: number, z: number, out: Named): void;
   /** The drawn civilian with no body whose chest the sight line passes nearer than `reach` m, into `out` (index -1: none). `remote`: the ray is another actor's, so buildings are the crowd's footprints and not the host's streamed rooms. */
   personMet(ray: LookRay, reach: number, out: Meeting, remote: boolean): Meeting;
   /** A body stood now for drawn civilian `civilian` by an actor whose eye is at (eyeX, eyeZ): its dummy slot, -1 when she can have none. */
@@ -83,6 +84,15 @@ const _eye = new THREE.Vector3();
 const _point = new THREE.Vector3();
 const _origin = new THREE.Vector3();
 const _held = new THREE.Vector3();
+
+/** No cars: a fixed end's place needs none. */
+const NO_CARS: readonly DeformableCar[] = [];
+/** A hook point this near (m, plan) a post's middle, no higher than its head, is on it: the widest a signal's head or a sign's blade reaches. */
+const POST_REACH = 0.6;
+
+function onPost(at: THREE.Vector3, x: number, z: number, top: number): boolean {
+  return hypot2(at.x - x, at.z - z) < POST_REACH && at.y < top + POST_REACH;
+}
 
 /** `code`'s thing at `at` as the end of a rope. */
 function thingEnd(code: number, at: [number, number, number]): RopeEnd {
@@ -244,6 +254,25 @@ export class TetherDirector {
     return this.host.offered();
   }
 
+  /** The post at (x, z), `top` its head's height (m, world), broke: every cable and held first end hooked to it as a fixed point is let go, not left hanging in the air. */
+  postBroke(x: number, z: number, top: number): void {
+    const { tethers } = this.host;
+    for (let slot = 0; slot < MAX_TETHERS; slot++) {
+      if (!tethers.isAlive(slot)) continue;
+      for (let end = 0; end < 2; end++) {
+        if (tethers.endCar(slot, end) !== WORLD || !tethers.anchor(slot, end, NO_CARS, _point)) continue;
+        if (!onPost(_point, x, z, top)) continue;
+        this.untie(slot);
+        tethers.release(slot);
+        break;
+      }
+    }
+    for (let actor = 0; actor < MAX_CARS; actor++) {
+      const hold = this.holds[actor]!;
+      if (hold.held && hold.car === WORLD && hold.thing === 0 && onPost(hold.world, x, z, top)) hold.held = false;
+    }
+  }
+
   dispose(): void {
     this.art.dispose();
   }
@@ -284,7 +313,7 @@ export class TetherDirector {
     this.sendAct(on ? ACT.hookReelOn : ACT.hookReelOff);
   }
 
-  /** The person this machine's reticle lit (a drawn civilian, or a dummy that is a person), named for the host. */
+  /** The person this machine's reticle lit (a drawn one, or a dummy that is a person), named for the host. */
   private litPerson(): Named {
     const aim = this.mine;
     const slot = aim.car === RAPIER && thingKind(aim.thing) === THING.doll ? thingIndex(aim.thing) : -1;

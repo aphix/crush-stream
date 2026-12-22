@@ -70,6 +70,7 @@ function fixture(): Fixture {
     gas: () => state.gas,
     now: () => state.now,
     sendAct: (kind) => expect.fail(`a host sends no act (${kind})`),
+    lastAct: () => -1,
   });
   seats.frame(0);
   return { cars, places, taken, state, seats, table: seats.table };
@@ -262,6 +263,7 @@ describe("given players seated in a car", () => {
       gas: () => 0,
       now: () => 0,
       sendAct: (kind, arg, eye) => void sent.push({ kind, arg, x: eye.x }),
+      lastAct: () => sent.length - 1,
     });
     expect(guest.askIn(PARKED_SEDAN), "he waits for the host").toBe(ASK.sent);
     expect(sent.length, "one act").toBe(1);
@@ -364,6 +366,24 @@ describe("given a player on foot whose last-driven car is taken", () => {
   });
 });
 
+describe("given a guest whose last car another player took, so that his reset sat him in his own", () => {
+  it("when that car is free again and he gets out and resets once more, then he sits at the wheel of his own car, the one he last drove, and the other car stays empty", () => {
+    const f = fixture();
+    walkUp(f, 1, PARKED_SEDAN, DRIVER_SIDE);
+    f.seats.getIn(1, PARKED_SEDAN);
+    f.seats.getOut(1);
+    f.table.sit(2, PARKED_SEDAN, 0);
+    expect(f.seats.respawned(1), "control: the first reset's car").toBe(1);
+    expect(f.seats.lastDrivenBy(1), "the car he last drove").toBe(1);
+    f.table.leave(2);
+    f.seats.getOut(1);
+    expect(f.table.carOf(1), "control: he is out").toBe(-1);
+    expect(f.seats.respawned(1), "the second reset's car").toBe(1);
+    expect(f.table.driverOf(1), "who drives his own car").toBe(1);
+    expect(f.table.driverOf(PARKED_SEDAN), "who drives the other").toBe(-1);
+  });
+});
+
 describe("given the room's roster", () => {
   it("when a peer joins, then he sits in his own car; once he has got out he is not seated again; when he leaves, his seat is free", () => {
     const f = fixture();
@@ -448,6 +468,41 @@ describe("given a driver whose own door has a car parked against it", () => {
   });
 });
 
+describe("given a passenger whose climb in was cut short: seated in the table, still on foot by the door", () => {
+  function cutShort(): Fixture {
+    const f = fixture();
+    walkUp(f, 1, 0, PASSENGER_DOOR);
+    f.seats.getIn(1, 0);
+    expect(f.table.holderOf(0, 1), "control: the seat is his").toBe(1);
+    return f;
+  }
+
+  it("when the car is going too fast to step out of and he gives up his seat, then it is free; once he is in the car the same ask is refused", () => {
+    const f = cutShort();
+    f.cars[0]!.velocity.set(0, 0, 8);
+    const place = f.places.get(1)!;
+    f.places.delete(1);
+    expect(f.seats.getOut(1), "in the car").toBe(SEATS_NOTICE.tooFast);
+    expect(f.table.holderOf(0, 1), "he keeps the seat").toBe(1);
+    f.places.set(1, place);
+    expect(f.seats.getOut(1), "still on foot").toBe(SEATS_NOTICE.none);
+    expect(f.table.holderOf(0, 1), "the seat").toBe(-1);
+    expect(f.table.driverOf(0), "the driver stays").toBe(0);
+  });
+
+  it("when his door has no room and he gives up his seat, then it is free and the door is let shut", () => {
+    const f = cutShort();
+    const spot = doorSpot(f.cars[0]!, new THREE.Vector3(), PASSENGER_DOOR);
+    f.cars[1]!.group.position.set(spot.x, f.cars[1]!.group.position.y, spot.z);
+    f.cars[1]!.group.updateMatrixWorld(true);
+    expect(f.seats.exitSideOf(1), "control: no door has room").toBe(0);
+    expect(f.seats.getOut(1)).toBe(SEATS_NOTICE.none);
+    expect(f.table.holderOf(0, 1), "the seat").toBe(-1);
+    run(f, SWING_SHUT_S);
+    expect(f.cars[0]!.doorAngle(PASSENGER_DOOR), "the door").toBe(0);
+  });
+});
+
 describe("given two players' cars side by side as a room starts them, 4.5 m apart", () => {
   /** The gap (m) between two cars of a room's start row. */
   const ROW_GAP_M = 4.5;
@@ -470,13 +525,13 @@ describe("given two players' cars side by side as a room starts them, 4.5 m apar
 });
 
 describe("given a guest at the wheel of his own car", () => {
-  /** A guest's seats (actor 1, seated at the wheel of car 1) over `f`'s cars, and the acts it sends. */
-  function guestSeats(f: Fixture): { guest: OpenWorldSeats; sent: { kind: number; arg: number }[] } {
+  /** A guest's seats (actor 1, seated at the wheel of car 1, still on foot by it if `onFoot`) over `f`'s cars, and the acts it sends. */
+  function guestSeats(f: Fixture, onFoot = false): { guest: OpenWorldSeats; sent: { kind: number; arg: number }[] } {
     const sent: { kind: number; arg: number }[] = [];
     const guest = new OpenWorldSeats({
       cars: () => f.cars,
       poles: () => [],
-      place: () => false,
+      place: () => onFoot,
       active: () => true,
       peer: () => false,
       self: () => 1,
@@ -486,6 +541,7 @@ describe("given a guest at the wheel of his own car", () => {
       gas: () => 0,
       now: () => 0,
       sendAct: (kind, arg) => void sent.push({ kind, arg }),
+      lastAct: () => sent.length - 1,
     });
     guest.table.sit(1, 1, 0);
     return { guest, sent };
@@ -509,12 +565,27 @@ describe("given a guest at the wheel of his own car", () => {
     expect(exitDoorOf(sent[0]!.arg), "the door it names").toBe(PASSENGER_DOOR);
   });
 
-  it("when cars stand against both his doors, then he is refused on his own machine and nothing is sent", () => {
-    const f = fixture();
+  /** Cars stand against both doors of car 1. */
+  function blockBothDoors(f: Fixture): void {
     for (const [car, side] of [[2, DRIVER_SIDE], [3, PASSENGER_DOOR]] as const) {
       const spot = doorSpot(f.cars[1]!, new THREE.Vector3(), side);
       f.cars[car]!.group.position.set(spot.x, f.cars[car]!.group.position.y, spot.z);
     }
+  }
+
+  it("when cars stand against both his doors and he is still on foot, his climb in cut short, then the host is told all the same, with no door named", () => {
+    const f = fixture();
+    blockBothDoors(f);
+    const { guest, sent } = guestSeats(f, true);
+    expect(guest.askOut(), "he waits for the host").toBe(ASK.sent);
+    expect(sent.length, "one act").toBe(1);
+    expect(sent[0]!.kind, "a get-out").toBe(ACT.getOut);
+    expect(exitDoorOf(sent[0]!.arg), "no door").toBe(0);
+  });
+
+  it("when cars stand against both his doors, then he is refused on his own machine and nothing is sent", () => {
+    const f = fixture();
+    blockBothDoors(f);
     const { guest, sent } = guestSeats(f);
     expect(guest.askOut(), "refused").toBe(ASK.refused);
     expect(guest.takeNotice(), "for want of room").toBe(SEATS_NOTICE.doorBlocked);

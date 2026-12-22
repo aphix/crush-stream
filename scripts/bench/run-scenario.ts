@@ -22,6 +22,7 @@ import { startProfile, stopProfile } from "./prof.ts";
 import { startMatrixCensus } from "./matrix-census.ts";
 import { SCENARIO_INFO } from "./scenario-info.ts";
 import { SCENARIOS } from "./scenarios.ts";
+import { traceRow } from "./sim.ts";
 import { LoneCensus } from "./census.ts";
 import { FreezeRecorder } from "./freeze-record.ts";
 import { recordSlices } from "./slice-log.ts";
@@ -187,16 +188,7 @@ for (const [id, value] of Object.entries(armKnobs)) {
  */
 const traceDt = Number(process.env["BENCH_TRACE"] ?? 0);
 const trace: number[][] = [];
-const record = (): void => {
-  const row: number[] = [sim.t];
-  for (const car of sim.cars) {
-    const p = car.group.position;
-    const q = car.group.quaternion;
-    row.push(p.x, p.y, p.z, q.x, q.y, q.z, q.w, car.velocity.x, car.velocity.y, car.velocity.z);
-    for (const m of car.deform.masses) row.push(m.world.x, m.world.y, m.world.z);
-  }
-  trace.push(row);
-};
+const record = (): void => void trace.push(traceRow(sim));
 /**
  * The epicenter arms' monitor of the frozen wrecks: every `HUB_CHECK_S` of sim time a frozen wreck's hubs are read against their car-frame rest places (a hub stands a face's shove or a squeeze off it, never more than
  * `HUB_BOUND`; the wheels are drawn at their hubs' frame x and z): the worst distance and how many car-checks exceeded the bound go in the result (`hubsOff`), and the table flags them. A frozen wreck keeps whatever frame

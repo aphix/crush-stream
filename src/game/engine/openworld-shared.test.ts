@@ -5,6 +5,7 @@ import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { addBodyRecord, addHidden, BODY_FLAG, BODY_KIND, BODY_POSTURE, clearBodyFrame, makeBodyFrame, readBodyFrame, writeBodyFrame, type BodyFrame } from "../net/body-codec.ts";
 import { Reader, Writer } from "../net/codec.ts";
 import { INTERP_DELAY } from "../net/net-constants.ts";
+import { IN_SIGHT } from "../present/civilian-art.test-util.ts";
 import { personOf } from "./people-index.ts";
 import type { FigureStrike } from "../scenes/figure-strike.ts";
 import { TORSO_ABOVE_FEET } from "./body-follow.ts";
@@ -66,7 +67,7 @@ class Rig {
     this.shared.hear(this.frame, this.seconds);
     const guestSeconds = this.seconds - INTERP_DELAY;
     this.shared.bodyRecords(this.shared.fresh(this.seconds) ? this.shared.frame : null, CIVILIAN_KINDS, -1, guestSeconds, 0, this.eyeZ);
-    this.guestBodies.step(this.poses, 0, this.eyeZ, guestSeconds, STEP, { seen: () => true });
+    this.guestBodies.step(this.poses, 0, this.eyeZ, guestSeconds, STEP, IN_SIGHT);
     this.guestFake.advance(STEP);
   }
 

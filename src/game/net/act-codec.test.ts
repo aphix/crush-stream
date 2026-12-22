@@ -39,11 +39,11 @@ function packed(kind: number, seq = 7): Uint8Array<ArrayBuffer> {
 }
 
 describe("given a guest's act on foot", () => {
-  it("when an act of each kind is packed and read, then the host reads its kind, argument, eye to a centimetre and direction to 1/32767, in 17 bytes (26 for a shot and a hook fire, which carry a name)", () => {
+  it("when an act of each kind is packed and read, then the host reads its kind, argument, eye to a centimetre and direction to 1/32767, in 17 bytes (26 for a shot, a hook fire and a grab, which carry a name)", () => {
     for (const kind of Object.values(ACT)) {
       const data = packed(kind);
       const read = new Act();
-      expect(data.length, `kind ${kind}: bytes`).toBe(kind === ACT.shot || kind === ACT.hookFire ? ACT_BYTES + NAMED_BYTES : ACT_BYTES);
+      expect(data.length, `kind ${kind}: bytes`).toBe(kind === ACT.shot || kind === ACT.hookFire || kind === ACT.grab ? ACT_BYTES + NAMED_BYTES : ACT_BYTES);
       expect(data[0], `kind ${kind}: type byte`).toBe(MSG.act);
       expect(readAct(data, read), `kind ${kind}: read`).toBe(true);
       expect(read.kind, `kind ${kind}: kind`).toBe(kind);
@@ -61,7 +61,7 @@ describe("given a guest's act on foot", () => {
     { it: "when its eye is not a number, then nothing is packed", field: "eyeX", value: NaN },
     { it: "when its direction is infinite, then nothing is packed", field: "dirZ", value: Infinity },
     { it: "when its eye is past what 16 bits of centimetres hold, then nothing is packed", field: "eyeY", value: 400 },
-    { it: "when its kind is one this build does not know, then nothing is packed", field: "kind", value: 8 },
+    { it: "when its kind is one this build does not know, then nothing is packed", field: "kind", value: 10 },
   ] as const;
   for (const testCase of refusedValues) {
     it(testCase.it, () => {
@@ -78,7 +78,7 @@ describe("given a guest's act on foot", () => {
     const wrongType = good.slice();
     wrongType[0] = MSG.input;
     const unknownKind = good.slice();
-    unknownKind[3] = 8;
+    unknownKind[3] = 10;
     const oneLong = new Uint8Array(ACT_BYTES + 1);
     oneLong.set(good);
     expect(readAct(good, out), "control: the good message reads").toBe(true);
@@ -102,7 +102,7 @@ function namedShot(): Act {
 
 describe("given a shot or a hook fire that names what the guest's own ray first met", () => {
   it("when it is packed and read, then the host reads the kind, the index and the hit offset to a centimetre; and an act that carries no name reads as naming nothing", () => {
-    for (const kind of [ACT.shot, ACT.hookFire]) {
+    for (const kind of [ACT.shot, ACT.hookFire, ACT.grab]) {
       const act = namedShot();
       act.kind = kind;
       const read = new Act();
@@ -119,13 +119,13 @@ describe("given a shot or a hook fire that names what the guest's own ray first 
   it("when the name is no kind of ours, or its offset or index does not fit, then a name with an unknown kind on the wire refuses the act and one that cannot be packed is sent as nothing", () => {
     const good = packAct(namedShot())!;
     const unknown = good.slice();
-    unknown[ACT_BYTES] = NAMED.car + 1;
+    unknown[ACT_BYTES] = NAMED.prop + 1;
     expect(readAct(unknown, new Act()), "an unknown named kind on the wire").toBe(false);
     expect(readAct(good.subarray(0, ACT_BYTES), new Act()), "a shot with no name bytes").toBe(false);
     expect(readAct(good.subarray(0, ACT_BYTES + NAMED_BYTES - 1), new Act()), "a shot one byte short").toBe(false);
     for (const field of ["kind", "id", "x", "y"] as const) {
       const act = namedShot();
-      act.named[field] = field === "kind" ? NAMED.car + 1 : field === "id" ? 70000 : field === "x" ? NaN : 400;
+      act.named[field] = field === "kind" ? NAMED.prop + 1 : field === "id" ? 70000 : field === "x" ? NaN : 400;
       const read = new Act();
       expect(readAct(packAct(act)!, read), `${field}: the act itself still goes`).toBe(true);
       expect(read.named.kind, `${field}: named as nothing`).toBe(NAMED.nothing);

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { todoRow } from "../kernel/todo-row.test-util.ts";
 import * as THREE from "three";
 import { StreamedDeformation } from "./streamed-deform.ts";
@@ -11,6 +11,7 @@ import { newWorld, stepWorld } from "../engine/world-step.ts";
 import { FINE_HZ, FRAME_HZ } from "../kernel/constants.ts";
 import { HUB_PIN_MAX } from "./constants.ts";
 import { hypot2 } from "./physics-util.ts";
+import { Ground, setGround } from "../world/ground.ts";
 
 /**
  * `seatHubs` frees the wheels of a wreck that is about to plant at no more than HUB_SLIP m/s off the body. The body a
@@ -426,6 +427,94 @@ describe("given a wreck quiet past 0.2 s whose planted hub stands 6 cm off its p
 
   it("when another hub of the wreck is in the air, then the hold leaves this hub's speed alone: the wreck is in flight, not standing on its tyres", () => {
     expect(speedAfterHold("hubRL", 1, "hubRR")).toBeCloseTo(HUB_RUN, 6);
+  });
+});
+
+/** Rise per metre of x of the slope the wreck is carried up (20 degrees), and how far (m) it is carried: 7.3 m up, over three tyre radii off the floors read where it stood. */
+const SLOPE_RISE = 0.364;
+const CARRIED_M = 20;
+/** Half the side (m) of the test grounds. */
+const GROUND_HALF = 1e3;
+
+class Slope extends Ground {
+  constructor() {
+    super();
+    const low = -GROUND_HALF * SLOPE_RISE;
+    const high = GROUND_HALF * SLOPE_RISE;
+    this.addGrid({ nu: 2, nv: 2, step: 2 * GROUND_HALF, stepV: 2 * GROUND_HALF, u0: -GROUND_HALF, v0: -GROUND_HALF, heights: new Float32Array([low, high, low, high]), ox: 0, oy: 0, oz: 0, reach: Infinity });
+  }
+}
+
+describe("given a planted wreck on a 20 degree slope that loses its rear-right wheel and is then carried 20 m up the slope", () => {
+  afterEach(() => setGround(null));
+
+  /** The rear-left hub's speed (m/s) off its pin after the hold, one slice after the carry; the front-right hub is then `lifted` m over the ground. */
+  function speedAfterCarry(lifted: number): number {
+    setGround(new Slope());
+    const d = wreck();
+    const group = new THREE.Group();
+    group.updateMatrixWorld();
+    d.stepStructure(PLANT_QUIET + 0.05, new THREE.Quaternion());
+    d.popHub(d.masses.find((q) => q.name === "hubRR")!);
+    for (const q of d.masses) {
+      q.world.x += CARRIED_M;
+      q.world.y += CARRIED_M * SLOPE_RISE + (q.name === "hubFR" ? lifted : 0);
+    }
+    d.stepStructure(1 / FINE_HZ, new THREE.Quaternion());
+    d.ride(0, 0, 0);
+    const hub = d.masses.find((q) => q.name === "hubRL")!;
+    hub.vel.set(0, 0, HUB_RUN);
+    d["holdHubVelocity"](hub, group, 0, 0, 0, -HELD_OFF_M);
+    return hub.vel.z;
+  }
+
+  it("when its three wheels stand on the slope there, then it stands on its hubs: the hold takes a hub's speed away from its pin off", () => {
+    expect(speedAfterCarry(0)).toBeCloseTo(0, 6);
+  });
+
+  it("when one of the three hangs 5 m over the slope there, then it does not stand on its hubs: the hub keeps its speed", () => {
+    expect(speedAfterCarry(5)).toBeCloseTo(HUB_RUN, 6);
+  });
+});
+
+/** The raised ground's height (m): a floor left at 0 there would fold the cabin 6 cm further in one slice. */
+const RAISED_M = 4;
+
+class Raised extends Ground {
+  constructor() {
+    super();
+    this.addPlane(RAISED_M, -GROUND_HALF, GROUND_HALF, -GROUND_HALF, GROUND_HALF, Infinity);
+  }
+}
+
+describe("given a car squeezed past its wheels on ground 4 m up", () => {
+  afterEach(() => setGround(null));
+
+  /** How far (m) the cell and the roof sink in the first slice of the deep crush, the car standing `up` m high. */
+  function firstFold(up: number): number[] {
+    const d = new Seat(dummyGeom());
+    d.mode = "shape";
+    const group = new THREE.Group();
+    group.position.y = up;
+    group.updateMatrixWorld();
+    d.beginCrush(new THREE.Vector3(0, 0.36, 2.06), new THREE.Vector3(0, 0, -1), 0, 0, group, new THREE.Vector3(), new THREE.Vector3());
+    d.bidirectional = true;
+    d.deepCrush = true;
+    const cabin = d.masses.filter((q) => q.name === "cell" || q.name === "roof");
+    const before = cabin.map((q) => q.world.y);
+    d.stepStructure(1 / FINE_HZ, new THREE.Quaternion());
+    return cabin.map((q, k) => before[k]! - q.world.y);
+  }
+
+  it("when its cabin starts to fold, then in the first slice the cell and the roof sink as far as they do on ground at 0", () => {
+    const flat = firstFold(0);
+    setGround(new Raised());
+    const raised = firstFold(RAISED_M);
+    expect(flat).toHaveLength(2);
+    for (const [k, sunk] of flat.entries()) {
+      expect(sunk, "sunk on ground at 0 (m)").toBeGreaterThan(1e-4);
+      expect(raised[k], "sunk on the raised ground (m)").toBeCloseTo(sunk, 9);
+    }
   });
 });
 

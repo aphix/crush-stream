@@ -30,6 +30,18 @@ export interface SimLike {
   readonly drawn?: { frames: number; ms: number; slices: number; stepMs: number };
 }
 
+/** One row of a trace (`divergence` in `bench.mjs` reads it): the sim clock, then each car's pose (position, quaternion), velocity and every mass's world position. */
+export function traceRow(sim: SimLike): number[] {
+  const row: number[] = [sim.t];
+  for (const car of sim.cars) {
+    const p = car.group.position;
+    const q = car.group.quaternion;
+    row.push(p.x, p.y, p.z, q.x, q.y, q.z, q.w, car.velocity.x, car.velocity.y, car.velocity.z);
+    for (const m of car.deform.masses) row.push(m.world.x, m.world.y, m.world.z);
+  }
+  return row;
+}
+
 export class Sim implements SimLike {
   readonly cars: DeformableCar[];
   readonly world: World;

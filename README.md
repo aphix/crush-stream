@@ -130,7 +130,7 @@ run it through `scripts/with-app-env.mjs`. `npm run build` then `npm run preview
 
 | Command | What it does |
 |---|---|
-| `npm run test:app` | Vitest over the `src/game`, `src/lib/multiplayer`, `src/lib/submissions` and `src/lib/deploy` suites and every `scripts/**/*.test.mjs`; **the gate** |
+| `npm run test:app` | Vitest over the `src/game`, `src/lib/multiplayer`, `src/lib/submissions`, `src/lib/deploy` and `src/components` suites and every `scripts/**/*.test.ts` and `scripts/**/*.test.mjs`; **the gate** |
 | `npm test` | the same as `test:app` |
 | `npm run test:ai-long-run` | the full-sanity suite (`src/game/**/*.ai-long-run.ts`): long AI-driven runs that watch whole fields for stuck cars and false ejections; not part of the gate |
 | `npm run typecheck` | `tsc --noEmit` |
