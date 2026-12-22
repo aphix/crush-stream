@@ -10,6 +10,7 @@ import type { PropHits } from "../contact/prop-contact.ts";
 import { Campaign } from "../match/campaign.ts";
 import { placeCourse, propColliders, solidsOf, type Placed, type PropCollider } from "../world/placements.ts";
 import { postOf, SIGNAL_POST_STYLE } from "../world/posts.ts";
+import { LEAN_ROW } from "../net/course-key.ts";
 import { armSolids, Surface } from "../world/surfaces.ts";
 import { wallColliders } from "../world/track-sections.ts";
 import { RaceBrain } from "../ai/race-ai.ts";
@@ -216,6 +217,7 @@ export abstract class RaceField {
       out[0] = this.seg[i]!;
     },
     knocks: () => this.knocked,
+    posts: () => this.solids.posts,
   });
   /** A wall or solid prop hit car `i` closing at `closing` m/s at (x, z): the recorder, or a highlight replay while one runs. */
   onWallHit: (i: number, closing: number, x: number, z: number) => void = (i, closing, x, z) => this.recorder.wallHit(i, closing, x, z);
@@ -620,6 +622,19 @@ export abstract class RaceField {
       const post = this.solids.posts?.slotOf(i) ?? -1;
       if (post >= 0) this.solids.fellPost(post);
       this.host.knockProp(i, -1, 0, 0, 0);
+    }
+  }
+
+  /** The posts a keyframe held leaning (`LEAN_ROW` numbers each: prop, lean), leaning here as they did; what is no standing post of this course is passed over. */
+  leanTo(leans: Float32Array): void {
+    const { posts } = this.solids;
+    if (posts === null) return;
+    for (let at = 0; at < leans.length; at += LEAN_ROW) {
+      const index = leans[at]!;
+      const slot = posts.slotOf(index);
+      if (slot < 0 || this.knocked[index] === 1) continue;
+      posts.leanTo(slot, leans[at + 1]!, leans[at + 2]!);
+      this.art?.props.lean(index, leans[at + 1]!, leans[at + 2]!, true);
     }
   }
 

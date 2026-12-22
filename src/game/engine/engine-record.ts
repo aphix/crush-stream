@@ -9,6 +9,8 @@ import type { FigureStrike } from "../scenes/figure-strike.ts";
 import { SQUAD_SHOT, SQUAD_TARGET, squadStateLength, type LawnGuard, type SquadEvent } from "../scenes/lawn-guard.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { CAGES } from "../kernel/rig-spec.ts";
+import { courseKeyBytes, readCourseKey, writeCourseKey } from "../net/course-key.ts";
+import type { PostField } from "../world/posts.ts";
 import type { ContactHit } from "../scenes/engine-props.ts";
 import {
   clipScore,
@@ -94,6 +96,8 @@ interface CourseMemory {
   recall(i: number, out: Float64Array): void;
   /** One flag per placed prop: 1 knocked off its spot (the live array, not a copy). */
   knocks(): Uint8Array;
+  /** The course's posts, whose leans a keyframe holds; null where it has none. */
+  posts?(): PostField | null;
 }
 /** A car on no road segment, as a placement leaves one (and what a recorder with no course writes). */
 const NO_MEMORY = [-1];
@@ -168,7 +172,7 @@ export class CrashRecorder {
   private readonly looseViews: Uint8Array[] = [];
   /** The course's memory (null: a race on a flat field), and the bytes of knock flags one keyframe holds for its props. */
   private readonly course: CourseMemory | null;
-  private knockBytes = 0;
+  private props = 0;
   /** Scratch for one car's course memory (and its bytes). */
   private readonly mem = new Float64Array(MEMORY);
   private readonly memBytes = new Uint8Array(this.mem.buffer);
@@ -332,15 +336,15 @@ export class CrashRecorder {
     if (!this.on || cars.length === 0) return;
     this.cars = cars;
     const n = Math.min(cars.length, MAX_CARS);
-    const knockBytes = this.course ? (this.course.knocks().length + 7) >> 3 : 0;
+    const props = this.course ? this.course.knocks().length : 0;
     let L = this.layout;
-    if (!L || knockBytes > this.knockBytes) {
+    if (!L || props > this.props) {
       const lay = carLayout(cars[0]!);
       // The most any car's solver state takes, with the slack of one more panel in the cage's refit history (a light bar: `CarCage.stateSize`).
       this.sim = new Float64Array(cars.reduce((m, c) => Math.max(m, c.solverSize()), 0) + CAGE_PANEL_SLACK);
       this.simBytes = new Uint8Array(this.sim.buffer);
       this.simViews = [];
-      this.knockBytes = knockBytes;
+      this.props = props;
       L = this.layout = lay;
       this.keys = Array.from({ length: KEY_SLOTS }, () => new Writer(this.keyBytes(MAX_CARS)));
     }
@@ -594,12 +598,12 @@ export class CrashRecorder {
 
   /** Most bytes a keyframe of `n` cars takes: the snapshot, the prop flags, then per car its flight block, course memory, loose block and solver state. */
   private keyBytes(n: number): number {
-    return snapshotMaxBytes(n, this.layout!) + 2 + this.knockBytes + n * (FLIGHT * 8 + MEMORY * 8 + 2 + (this.sim.length + PART_STATE + LOOSE_STATE_MAX) * 8);
+    return snapshotMaxBytes(n, this.layout!) + courseKeyBytes(this.props) + n * (FLIGHT * 8 + MEMORY * 8 + 2 + (this.sim.length + PART_STATE + LOOSE_STATE_MAX) * 8);
   }
 
   /**
-   * The step-start snapshot (`pre`) with each wreck's deform and parts read now, then the course's knocked props (a u16
-   * byte count, one bit per prop), then per car its flight block (`FLIGHT` doubles, native like the sim's bytes), its
+   * The step-start snapshot (`pre`) with each wreck's deform and parts read now, then the course's knocked props and leaning posts
+   * (`writeCourseKey`), then per car its flight block (`FLIGHT` doubles, native like the sim's bytes), its
    * course memory (`MEMORY` doubles) and a u16 count of the numbers that follow: its loose block (the bodies of its torn parts and popped wheels, `CarParts.looseState`),
    * its solver state (`simState` for a wreck, none otherwise) and its parts' state.
    */
@@ -617,14 +621,7 @@ export class CrashRecorder {
     }
     w.off = 0;
     writeSnapshot(w, s, this.layout!);
-    const knocks = this.course?.knocks();
-    const nb = knocks ? (knocks.length + 7) >> 3 : 0;
-    w.u16(nb);
-    for (let b = 0; b < nb; b++) {
-      let v = 0;
-      for (let q = 0; q < 8 && b * 8 + q < knocks!.length; q++) v |= knocks![b * 8 + q]! << q;
-      w.u8(v);
-    }
+    writeCourseKey(w, this.course?.knocks() ?? null, this.course?.posts?.() ?? null);
     for (let i = 0; i < s.count; i++) {
       const car = this.cars[i]!;
       car.flight(this.fly, 0, false);
@@ -743,7 +740,7 @@ export class CrashRecorder {
   }
 
   /**
-   * Ring keyframe `bytes` (`encodeKey`) cut down to the cars `slots`: their snapshot, the course's knocked props, then
+   * Ring keyframe `bytes` (`encodeKey`) cut down to the cars `slots`: their snapshot, the course's section, then
    * each car's flight block, course memory and solver state.
    */
   private cutKey(bytes: Uint8Array, slots: number[]): Uint8Array {
@@ -752,9 +749,8 @@ export class CrashRecorder {
     const r = new Reader().reset(bytes);
     readSnapshot(r, all, L);
     const at = r.off;
-    const knockBytes = r.u16();
-    r.off += knockBytes;
-    const knocks = bytes.subarray(at, r.off);
+    readCourseKey(r);
+    const course = bytes.subarray(at, r.off);
     // Where each car's flight block, course memory and solver state start (`encodeKey`), found by walking them.
     const sec = [r.off];
     for (let i = 0; i < all.count; i++) {
@@ -763,12 +759,12 @@ export class CrashRecorder {
       r.off += words * 8;
       sec.push(r.off);
     }
-    let size = snapshotMaxBytes(slots.length, L) + knocks.length;
+    let size = snapshotMaxBytes(slots.length, L) + course.length;
     for (const i of slots) size += sec[i + 1]! - sec[i]!;
     const w = new Writer(size);
     writeSnapshot(w, { ...all, count: slots.length, cars: slots.map((i) => all.cars[i]!) }, L);
-    w.bytes.set(knocks, w.off);
-    w.off += knocks.length;
+    w.bytes.set(course, w.off);
+    w.off += course.length;
     for (const i of slots) {
       const body = bytes.subarray(sec[i]!, sec[i + 1]!);
       w.bytes.set(body, w.off);

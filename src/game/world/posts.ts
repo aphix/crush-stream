@@ -94,6 +94,16 @@ export class PostField {
     return Math.max(0, Math.min(this.tall[slot]!, height - this.foot[slot]!));
   }
 
+  leans(slot: number): boolean {
+    return this.leanX[slot] !== 0 || this.leanZ[slot] !== 0;
+  }
+
+  /** Post `slot` leans by the plan vector (`x`, `z`), rad, as a record says it did. */
+  leanTo(slot: number, x: number, z: number): void {
+    this.leanX[slot] = x;
+    this.leanZ[slot] = z;
+  }
+
   lean(slot: number): number {
     return hypot2(this.leanX[slot]!, this.leanZ[slot]!);
   }

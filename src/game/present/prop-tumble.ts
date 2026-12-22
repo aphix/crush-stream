@@ -161,13 +161,19 @@ export class PropTumble {
     return sway === undefined ? out.set(0, 0) : out.set(sway.x, sway.z);
   }
 
-  /** Post `index` leans by the plan vector (`x`, `z`), rad: drawn easing there over the next frames (`frame`). */
-  lean(index: number, x: number, z: number): void {
+  /** Post `index` leans by the plan vector (`x`, `z`), rad: drawn easing there over the next frames (`frame`), or `settled`, there at the next one. */
+  lean(index: number, x: number, z: number, settled = false): void {
     if (this.moved[index] === FLOWN) return;
     let sway = this.sways.get(index);
     if (sway === undefined) this.sways.set(index, (sway = { x: 0, z: 0, vx: 0, vz: 0, toX: 0, toZ: 0, still: true }));
     sway.toX = x;
     sway.toZ = z;
+    if (settled) {
+      sway.x = x;
+      sway.z = z;
+      sway.vx = 0;
+      sway.vz = 0;
+    }
     if (sway.still) this.swaying++;
     sway.still = false;
     this.moved[index] = LEANT;

@@ -8,6 +8,7 @@ import { HIT_PARTS } from "../vehicle/car-core.ts";
 import { blankStrike } from "../scenes/figure-strike.ts";
 import { blankEjection } from "../vehicle/ejection.ts";
 import { GUARD_DOWN, SQUAD_ALARM, SQUAD_DOWN, SQUAD_SHOT, SQUAD_TARGET, squadStateLength } from "../scenes/lawn-guard.ts";
+import { readCourseKey } from "./course-key.ts";
 import { makeSnapshot, MAX_NET_CARS, MSG, NET_VERSION, readEjection, readSnapshot, Reader, writeEjection, Writer, type NetLayout } from "./codec.ts";
 
 /**
@@ -908,9 +909,8 @@ export function readClip(r: Reader, L: NetLayout): HighlightClip {
     if (kr.u8() !== MSG.snapshot) throw new RangeError("clip key type");
     kr.off = 0;
     readSnapshot(kr, check, L);
-    // Then the knocked props (a u16 byte count and the bytes), and per car its flight block, course memory and solver state (`encodeKey`).
-    const knockBytes = kr.u16();
-    kr.off += knockBytes;
+    // Then the course's knocked props and leaning posts, and per car its flight block, course memory and solver state (`encodeKey`).
+    readCourseKey(kr);
     const here = keyCars[k]!.toString(2).split("1").length - 1;
     let j = 0;
     for (; j < here && kr.off + FLIGHT * 8 + MEMORY * 8 + 2 <= len; j++) {

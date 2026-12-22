@@ -1,0 +1,120 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { hypot2 } from "../kernel/physics-core.js";
+import { propColliders, type PropCollider } from "../world/placements.ts";
+import { makeWorld, type World } from "../world/race-world.test-util.ts";
+import { setGround } from "../world/ground.ts";
+import { armSolids } from "../world/surfaces.ts";
+import { blankPoint, blankProjection, pointOn, type Track } from "../world/track.ts";
+import { agreement, recordField } from "./replay-fidelity.test-util.ts";
+
+/** The lamp post of `w`'s course with the most room round it: nothing but the lamp takes a hit there. */
+function loneLamp(w: World): PropCollider {
+  const colliders = propColliders(w.race["placed"]);
+  const room = (c: PropCollider): number => Math.min(...colliders.filter((o) => o.index !== c.index).map((o) => hypot2(o.x - c.x, o.z - c.z) - o.r));
+  return colliders.filter((c) => c.prefab === "lamp").reduce((best, c) => (room(c) > room(best) ? c : best));
+}
+
+/** Prop `index`'s bit alone in a keyframe's knocked bits. */
+function bitOf(w: World, index: number): Uint8Array {
+  const bits = new Uint8Array((w.race["knocked"].length + 7) >> 3);
+  bits[index >> 3] = 1 << (index & 7);
+  return bits;
+}
+
+afterEach(() => {
+  setGround(null);
+  armSolids(null);
+});
+
+describe("given the oval in play and one of its lamp posts", () => {
+  it("when a record says the lamp is broken, then neither the drivers' way nor the cameras' sight has it; when the props are reset, then both have it again", () => {
+    const w = makeWorld();
+    w.race.showLobby("oval");
+    const lamp = loneLamp(w);
+    const at = propColliders(w.race["placed"]).findIndex((c) => c.index === lamp.index);
+    const has = (): boolean[] => [w.race.courseObstacles()!.blocked(lamp.x, lamp.z), w.race.courseSight()!.occ[at]!.y0 < lamp.top];
+    expect(has(), "standing: the way, the sight").toEqual([true, true]);
+    w.race.knockTo(bitOf(w, lamp.index));
+    expect(has(), "broken: the way, the sight").toEqual([false, false]);
+    w.race.resetProps();
+    expect(has(), "reset: the way, the sight").toEqual([true, true]);
+  });
+
+  it("when a record says it leans, then it leans so here, and the record of a broken post, of no post and of no prop at all leans nothing", () => {
+    const w = makeWorld();
+    w.race.showLobby("oval");
+    const lamp = loneLamp(w);
+    const posts = w.race["solids"].posts!;
+    const slot = posts.slotOf(lamp.index);
+    const other = posts.prop[slot === 0 ? 1 : 0]!;
+    const notPost = w.race["placed"].findIndex((_, index) => posts.slotOf(index) < 0);
+    w.race.knockTo(bitOf(w, other));
+    w.race.leanTo(Float32Array.of(lamp.index, 0.25, 0, other, 0.25, 0, notPost, 0.25, 0, 65535, 0.25, 0));
+    expect(posts.lean(slot), "its lean (rad)").toBeCloseTo(0.25, 6);
+    expect(Array.from({ length: posts.count }, (_, k) => k).filter((k) => posts.leans(k)).length, "posts that lean").toBe(1);
+    w.race.resetProps();
+    expect(posts.leans(slot), "leaning after a reset").toBe(false);
+  });
+});
+
+describe("given an oval race in which one racer has leaned a lamp post and, seconds later, another breaks it on the way into a head-on", () => {
+  /** Frames after which the first car is driven at the lamp (the start's countdown is over), and then the second: past the clip's pre-roll, so its first keyframe holds the lean. */
+  const LEAN_FRAME = 5 * 60;
+  const BREAK_FRAME = LEAN_FRAME + 5 * 60;
+  /** How far (m) before the lamp each starts, and its speed (m/s): the first leans it, the second would only lean one that stood upright. */
+  const RUN_UP = 4;
+  const SPEED = 8;
+  /** The car met beyond the lamp: how far (m), and how fast (m/s) it comes. */
+  const BEYOND = 9;
+  const ONCOMING = 22;
+
+  it("when the crash's clip is replayed, then the lamp leans and breaks there as it did and every car is where the live sim had it at every step", () => {
+    const w = makeWorld();
+    w.skin = false;
+    w.race.enter();
+    let frame = 0;
+    let slot = -1;
+    let index = -1;
+    let leant = 0;
+    const heading = { x: 0, z: 0, tx: 0, tz: 0 };
+    const spot = (car: number, along: number, turned: boolean, speed: number): void => w.cars[car]!.spawnFacing(heading.x + heading.tx * along, heading.z + heading.tz * along, Math.atan2(heading.tx, heading.tz) + (turned ? Math.PI : 0), speed);
+    const recs = recordField(w, {
+      options: { trackId: "oval", laps: 3, aiCount: 5, noReset: true, aggression: 0, police: false, spectate: true },
+      seed: 1,
+      before: () => {
+        frame++;
+        if (frame === LEAN_FRAME) {
+          const lamp = loneLamp(w);
+          const track: Track = w.race["track"]!;
+          const pt = pointOn(track.path, track.project(lamp.x, lamp.z, -1, blankProjection()).s, blankPoint());
+          Object.assign(heading, { x: lamp.x, z: lamp.z, tx: pt.tx, tz: pt.tz });
+          index = lamp.index;
+          slot = w.race["solids"].posts!.slotOf(index);
+          spot(0, -RUN_UP, false, SPEED);
+        }
+        if (frame !== BREAK_FRAME) return;
+        leant = w.race["solids"].posts!.lean(slot);
+        w.race.recorder.ledger.clear();
+        spot(0, -60, true, 0);
+        spot(1, -RUN_UP, false, SPEED);
+        spot(2, BEYOND, true, ONCOMING);
+      },
+      done: () => frame > BREAK_FRAME && w.race.recorder.ledger.kept.length > 0,
+      maxFrames: BREAK_FRAME + 20 * 60,
+    });
+    expect(leant, "control: the first car leaned it (rad)").toBeGreaterThan(0.1);
+    expect(w.race.propKnocked(index), "control: the second broke it").toBe(true);
+    const rec = recs.find((r) => r.clip.cars.some((c) => c.slot === 1))!;
+    const posts = w.race["solids"].posts!;
+    let atStart = -1;
+    const restored = rec.scene.leans!;
+    rec.scene.leans = (leans) => {
+      restored(leans);
+      atStart = posts.lean(slot);
+    };
+    const a = agreement(rec, () => w.race.resetProps());
+    expect(atStart, "its lean as the clip starts (rad)").toBe(leant);
+    expect(w.race.propKnocked(index), "broken in the replay").toBe(true);
+    expect([a.pose.max, a.vel.max, a.crush.max, a.wreckMismatch], "how far a car strays (m, m/s, m, wreck flags)").toEqual([0, 0, 0, 0]);
+  });
+});
