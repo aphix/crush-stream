@@ -129,7 +129,6 @@ export abstract class DeformSolve extends DeformFreeze {
     _clamp[7] = body[2]!;
     const centre = this.quietTime() > CONTACT_HOLD && this.hitSpeed >= REARM_EBS ? body : undefined;
     for (let i = 0; i < this.masses.length; i++) this.clampMass(i, group, sideHit, pinned, squeeze, deep, centre);
-    this.settleHubStand(pinned);
     // A3: each mount caps its own side of the block, but the block is one casting; hold its rest
     // spacing in the frame the masses were just clamped into (T-bone struck car: engine gap error
     // 0.0106 m on 943ae5c). A squeeze keeps its per-mass caps (a held press: engineL sprang 444 → 363 mm).
@@ -384,7 +383,7 @@ export abstract class DeformSolve extends DeformFreeze {
     if (m.hub && !m.popped && pinned) {
       _stand.copy(m.world).applyMatrix4(_toCar);
       this.holdHubVelocity(m, group, _stand.x - m.rest.x, _stand.z - m.rest.z, m.local.x - m.rest.x, m.local.z - m.rest.z);
-      this.tetherHub(i, m, group);
+      this.tetherHub(m, group);
       return;
     }
     // A hub standing off its place (a wreck carried on another's top, tipped through `LYING_UP_Y`, its plant over with no contact to start it; a lying wreck whose suspension drew
@@ -452,7 +451,7 @@ export abstract class DeformSolve extends DeformFreeze {
    * another's top had them 0.84-1.07 m off, and the plant's end crossed that in one clamp (derby seed 4 c8 at 36.57 s: 6.5 cm of centroid). The part of the stretch past `HUB_PIN_MAX` is drawn back, by at most
    * `HUB_PULL_STEP` a clamp (a few of them a slice, inside the zip bound), so the tyre drags along with the body once it is that far from where it was planted.
    */
-  private tetherHub(i: number, m: MassNode, group: THREE.Object3D): void {
+  private tetherHub(m: MassNode, group: THREE.Object3D): void {
     _stand.copy(m.world).applyMatrix4(_toCar);
     const dx = _stand.x - m.local.x;
     const dz = _stand.z - m.local.z;
@@ -462,8 +461,6 @@ export abstract class DeformSolve extends DeformFreeze {
     _stand.x -= dx * k;
     _stand.z -= dz * k;
     m.world.copy(_stand).applyMatrix4(group.matrixWorld);
-    this.hubStand[i * 2] = _stand.x;
-    this.hubStand[i * 2 + 1] = _stand.z;
   }
 
   /** The engine block's z travel (`dz`) under a frontal hit: the mounts hold it (ENGINE_SLACK past earlier hits' set, `bz`) until

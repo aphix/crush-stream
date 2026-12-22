@@ -354,8 +354,6 @@ export abstract class DeformRig {
   protected readonly floorPost = new Float64Array(MASS_SPECS.length);
   protected readonly massCornerW = new Float64Array(MASS_SPECS.length);
   protected massCornerX = NaN;
-  /** Per mass index, x/z (car frame) of where a hub stood at the last `followGroup`: a planted hub's world, not its pin in `local` (`settleHubStand`); `hubStandOff` reads it. */
-  protected readonly hubStand = new Float64Array(MASS_SPECS.length * 2);
   /** `yawMomentum`'s held angular momentum: [0] clampLocal's, [1] separateAlong's, [2] stepShapeMatch's and the engine block's (`stepMassSlice`). */
   protected readonly spinHeld = new Float64Array(3);
   protected readonly strokeOut = new Float64Array(1);
@@ -723,25 +721,11 @@ export abstract class DeformRig {
     this.imprint[2] = 0;
     this.loadDirty.fill(0);
     for (let i = 0; i < this.masses.length; i++) this.skinRest[i]!.copy(this.masses[i]!.rest);
-    for (const b of [this.endEbs2, this.cageCo, this.floorPost, this.hubStand, this.spinHeld, this.strokeOut, this.massCornerW]) b.fill(0);
+    for (const b of [this.endEbs2, this.cageCo, this.floorPost, this.spinHeld, this.strokeOut, this.massCornerW]) b.fill(0);
     for (const b of [this.goalX, this.goalY, this.goalZ, this.goalW, this.startX, this.startY, this.startZ, this.turnX, this.turnZ, this.impulseW, this.cloudTurn]) b.fill(0);
     for (const b of [this.massPos, this.clusterXf, this.netImpact]) b.fill(0);
     this.netImpact[9] = IMPRINT_NONE;
     this.goalView.fill(NaN);
-  }
-
-  /**
-   * After `clampLocal`: where each hub stands in the frame (`hubStandOff`). A planted hub's `local`
-   * is its pin (`rest` + shove), so `hubStand` keeps the point `followGroup` read it at (0.1–0.5 m off the pin).
-   */
-  protected settleHubStand(pinned: boolean): void {
-    for (let mi = 0; mi < this.masses.length; mi++) {
-      const m = this.masses[mi]!;
-      if (m.hub && !(pinned && !m.popped)) {
-        this.hubStand[mi * 2] = m.local.x;
-        this.hubStand[mi * 2 + 1] = m.local.z;
-      }
-    }
   }
 
   /** Each shape cluster's mass-weighted rest centroid: the centre its skin weights fall off from. */
