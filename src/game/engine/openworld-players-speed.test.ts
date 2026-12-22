@@ -25,11 +25,12 @@ function heard(players: OpenWorldPlayers, n: number, reportedVx: number): void {
 /** Records heard before a speed is seen: the host measures over a quarter second, four 15 Hz steps and one more. */
 const RECORDS_FOR_A_SPEED = 6;
 
-/** Whether the host's record says the guest standing at the origin is struck, a step after the `off` of a car parked far away reached him at a popped wheel's leave speed. */
-function struckBy(off: "wheel" | "doorL"): boolean {
+/** The host's record of the guest on his feet at the origin, moving at `vx` m/s, a step after the `off` of a car parked far away reached him at a popped wheel's leave speed: whether he is struck, and the velocity (x, z) it gives him. */
+function recordAfter(off: "wheel" | "doorL", vx = 0): { struck: boolean; vx: number; vz: number } {
   const players = new OpenWorldPlayers(CAPACITY);
   const foot = makeFootRecord();
   foot.y = 1;
+  foot.vx = vx;
   foot.posture = BODY_POSTURE.stand;
   players.hearFoot(GUEST, foot, 0);
   const { car, throwAt } = carWithLoose(40, 40, off);
@@ -39,16 +40,23 @@ function struckBy(off: "wheel" | "doorL"): boolean {
   const frame = makeBodyFrame();
   players.writeRecords(frame, HOST, null, 0, null);
   expect(frame.count, "control: records of players on foot").toBe(1);
-  return (frame.state[0]! & BODY_FLAG.struck) !== 0;
+  return { struck: (frame.state[0]! & BODY_FLAG.struck) !== 0, vx: frame.vel[0]!, vz: frame.vel[2]! };
 }
 
 describe("given a guest standing in the host's street", () => {
   it("when a wheel popped off a car of the host's reaches him, then the host's record strikes him: his own machine only draws that wheel", () => {
-    expect(struckBy("wheel"), "struck").toBe(true);
+    expect(recordAfter("wheel").struck, "struck").toBe(true);
+  });
+
+  it("when that wheel reaches him as he runs at 7 m/s, then he goes down with his running velocity, not stopped dead", () => {
+    const record = recordAfter("wheel", 7);
+    expect(record.struck, "control: struck").toBe(true);
+    expect(record.vx, "his velocity along his run (m/s)").toBe(7);
+    expect(record.vz, "his velocity across it (m/s)").toBe(0);
   });
 
   it("when a torn door reaches him, then the host's record does not strike him: his own machine's copy of the door does", () => {
-    expect(struckBy("doorL"), "struck").toBe(false);
+    expect(recordAfter("doorL").struck, "struck").toBe(false);
   });
 });
 

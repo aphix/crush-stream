@@ -6,7 +6,7 @@ import { addBodyRecord, BODY_FLAG, BODY_KIND, BODY_POSTURE, DID_HARM, DOING, doi
 import { BODIES_SILENT_S, HALF_SEQUENCE } from "../net/net-constants.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import type { SightPlayer } from "../present/openworld-sight.ts";
-import { blankStrike, RUN_DOWN, runDownBy, thrownBy } from "../scenes/figure-strike.ts";
+import { blankStrike, fell, RUN_DOWN, runDownBy } from "../scenes/figure-strike.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { PART_SLOTS } from "../vehicle/part-state.ts";
@@ -237,7 +237,7 @@ export class OpenWorldPlayers {
   /**
    * Host, once a simulation step: a player not heard for `BODIES_SILENT_S` is gone. Each other present player: the body of his that a cable holds is knocked if it stands, and a car of the host's that runs over
    * him, or a wheel popped off one (`runDownBy`), strikes his record for `STRUCK_HOLD_S` with its launch as the velocity. A torn part is not asked:
-   * his own machine flies its own copy of it, which strikes him there, but only draws the host's wheels.
+   * his own machine flies its own copy of it, which strikes him there, but only draws the host's wheels. A wheel leaves him the way he was going.
    */
   step(cars: readonly DeformableCar[], ownCar: number, crowdSeconds: number, now: number, bodies: OpenWorldBodies | null): void {
     for (let car = 0; car < MAX_CARS; car++) {
@@ -256,7 +256,12 @@ export class OpenWorldPlayers {
       for (let i = 0; i < cars.length; i++) {
         const by = runDownBy(cars[i]!, _place.x, _place.z, ground, PART_SLOTS);
         if (by === RUN_DOWN.no) continue;
-        thrownBy(by, cars[i]!, i, -1, _place.x, ground, _place.z, detSin(_place.heading), detCos(_place.heading), _strike);
+        if (by === RUN_DOWN.byPart) {
+          const own = this.motion[car]!;
+          this.strike(car, own.vx, own.vy, own.vz, crowdSeconds);
+          break;
+        }
+        fell(cars[i]!, i, -1, _place.x, ground, _place.z, detSin(_place.heading), detCos(_place.heading), _strike);
         this.strike(car, _strike.vx, _strike.vy, _strike.vz, crowdSeconds);
         break;
       }
