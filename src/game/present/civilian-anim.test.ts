@@ -55,6 +55,8 @@ describe("given a civilian sitting down on seats of each height the interiors pu
   const HIP_OVER_SEAT = 0.075;
   const ANKLE_HEIGHT = 0.08;
   const FIT = 0.005;
+  /** A café set's tabletop from a sitter's hips (m): its near edge ahead and its underside. */
+  const TABLE = { edge: 0.27, underside: 0.7 } as const;
 
   it.each(SEAT_TOPS)("when she has sat down on a %f m seat, then her hips rest on it and her feet are on the floor under her", (seat) => {
     const body = clipAt("sitDown", 1.2, { surface: seat });
@@ -71,6 +73,27 @@ describe("given a civilian sitting down on seats of each height the interiors pu
     for (const side of [MINUS_X, PLUS_X]) {
       expect(hip(sitting, side).distanceTo(hip(sat, side))).toBeLessThan(FIT);
       expect(ankle(sitting, side).distanceTo(ankle(sat, side))).toBeLessThan(FIT);
+    }
+  });
+
+  it.each(SEAT_TOPS)("when she sits on a %f m seat, then each hand lies on her own thigh above the knee, palm down, and passes under a café table's top", (seat) => {
+    const body = clipAt("sit", 0.5, { surface: seat });
+    for (const side of [MINUS_X, PLUS_X]) {
+      const from = hip(body, side);
+      const along = pointOn(body, THIGH[side]!, new THREE.Vector3(0, -PARTS[6].h[1], 0)).sub(from).normalize();
+      const tip = handTip(body, side).sub(from);
+      const down = tip.dot(along);
+      expect(down, `fingertip ${side} down the thigh (m)`).toBeGreaterThan(seat > 0.6 ? 0.12 : 0.3);
+      expect(down, `fingertip ${side} down the thigh (m)`).toBeLessThan(0.4);
+      tip.addScaledVector(along, -down);
+      expect(Math.sqrt(tip.y * tip.y + tip.z * tip.z), `fingertip ${side} over the bone (m)`).toBeCloseTo(0.1, 2);
+      expect(tip.y, `fingertip ${side} on top of the thigh`).toBeGreaterThan(0);
+      const palm = new THREE.Vector3(side === PLUS_X ? -1 : 1, 0, 0).applyQuaternion(body.turns[FOREARM[side]!]!);
+      expect(palm.y, `palm ${side} faces down`).toBeLessThan(-0.7);
+      const table = clipAt("sit", 0.5, { surface: 0.47 });
+      const arm = [elbow(table, side), handTip(table, side)] as const;
+      const atEdge = arm[0].lerp(arm[1], (TABLE.edge - arm[0].z) / (arm[1].z - arm[0].z)).y;
+      expect(atEdge + PARTS[3].h[0], `forearm ${side} under the tabletop at its edge (m)`).toBeLessThan(TABLE.underside);
     }
   });
 

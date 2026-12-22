@@ -154,6 +154,9 @@ function setLimbRotation(into: THREE.Quaternion, channels: Float64Array, first: 
   }
   setAboutX(step, channels, first + (isArm ? ARM.elbow : LEG.knee));
   lowerRotation.copy(into).multiply(step);
+  if (!isArm) return;
+  setAboutY(step, channels, first + ARM.roll);
+  lowerRotation.multiply(step);
 }
 
 function renderArm(sink: PoseSink, slot: number, channels: Float64Array, side: number): void {

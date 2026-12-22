@@ -607,6 +607,31 @@ function reachForDoor(pose: ActivityPose): void {
   }
 }
 
+/** Seated, her fingertips lie this far (m) down a level thigh from the hip, a little above the knee, less the steeper it is (her arms are too short for a bar stool's), this far over the bone (the cloth and half a hand) and this far out from the middle line; the forearm rolls this much (rad) to turn the palm down. Tuned by eye. */
+const LAP_ALONG = 0.38;
+const LAP_OVER = 0.1;
+const LAP_OUT = 0.11;
+const PALM_DOWN = 1.2;
+
+/** With `lap`, each hand reaches for the top of its own thigh as the legs have it, whatever the seat's height. */
+function restHands(): void {
+  const weight = channels[CHANNEL.lap]!;
+  if (weight <= NEGLIGIBLE_WEIGHT) return;
+  const hipY = HIP_Y - channels[CHANNEL.pelvisDrop]!;
+  for (let side = 0; side < 2; side++) {
+    const arm = armChannel(side, 0);
+    const thigh = channels[legChannel(side, 0) + LEG.swing]!;
+    const sine = Math.sin(thigh);
+    const cosine = Math.cos(thigh);
+    const along = -sine * LAP_ALONG;
+    channels[arm + ARM.handZ] = channels[CHANNEL.pelvisForward]! - sine * along + cosine * LAP_OVER;
+    channels[arm + ARM.handY] = hipY - cosine * along - sine * LAP_OVER;
+    channels[arm + ARM.handOut] = LAP_OUT;
+    channels[arm + ARM.hand] = Math.max(channels[arm + ARM.hand]!, weight);
+    channels[arm + ARM.roll] = -sideSign(side) * PALM_DOWN * weight;
+  }
+}
+
 /** The head turned toward her partner by the `lookAtPartner` channel's share. */
 function lookAtPartner(pose: ActivityPose): void {
   if (!pose.hasPartner) return;
@@ -650,6 +675,7 @@ export function poseActivity(sink: PoseSink, slot: number, pose: ActivityPose, s
     if (seated && seatAt >= 0) settleOnTread(pose, sink, seatAt);
   }
   reachForDoor(pose);
+  restHands();
   solveHands();
   if (!pose.gazed) lookAtPartner(pose);
   smoothing?.apply(civilian, pose.activity, pose.speed > WALKING_ABOVE ? 1 : 0, channels);
