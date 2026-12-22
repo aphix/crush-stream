@@ -421,15 +421,15 @@ describe("given a man and a woman looking over their shoulder at the limit of a 
 
 describe("given a man and a woman of either handedness working a car door's inner handle from the seat", () => {
   const SEAT_TOP = 0.45;
-  /** Clip, seconds, the pair of parts and its bound (mm), a few over what it measures; the same crossing square to the car's nose is in the row's text. */
+  /** Clip, seconds, the pair of parts and its bound (mm), between what it measures and the same crossing square to the car's nose (in the row's text): a few over on the man, 14 on the woman getting out. */
   const REACHES = [
     ["man", TEE, "carOut", 0.3, "torso~upperArmR", 35],
-    ["man", TEE, "carIn", 2.4, "torso~upperArmR", 35],
+    ["man", TEE, "carIn", 2.3, "torso~upperArmR", 35],
     ["woman", WOMAN, "carOut", 0.5, "torso~torso", 22],
     ["woman", WOMAN, "carIn", 2.2, "torso~torso", 22],
   ] as const;
 
-  it("when the hand is on the handle, then the arm and chest fold into each other by a few mm over what each measures (square to the nose it was 60 and 59 on the man, 73 on the woman)", () => {
+  it("when the hand is on the handle, then the arm and chest fold into each other by under 35 mm on the man and 22 on the woman (square to the nose it was 60 and 59 on the man, 73 on the woman)", () => {
     for (const [name, look, clip, clock, pair, mm] of REACHES) {
       const restFigure = figureIn("rest", false, look);
       const rest = posedOf(restFigure);
@@ -455,6 +455,15 @@ describe("given a man, a woman, a stout man and a policeman down on one knee", (
       const census = poseCensus(figure, { ...rest, index: posed.index }, posed);
       expect((census.pairs["footL~shinL"]?.deepestMm ?? 0) - restMm, `${name}: foot into shin (mm)`).toBeLessThan(mm);
       expect(census.joints.ankle.folded, `${name}: folded triangles at the ankles`).toBeLessThan(folds);
+    }
+  });
+
+  it("when they go down and when they are down, then neither shoe is more than 60 mm under the floor (it went 224 to 246 under while the hips sank faster than the legs bent)", () => {
+    for (const [name, cop, look] of [["man", false, TEE], ["woman", false, WOMAN], ["portly man", false, VIP_LOOK], ["cop", true, COP_LOOK]] as const) {
+      for (const clock of [0.2, 0.3, 0.4, 0.5, 2]) {
+        const low = lowestShoe(figureAs({ activity: ACTIVITY.kneel, clock }, cop, look));
+        expect(low * 1000, `${name}: lowest shoe point at ${clock} s (mm)`).toBeGreaterThan(-60);
+      }
     }
   });
 });
