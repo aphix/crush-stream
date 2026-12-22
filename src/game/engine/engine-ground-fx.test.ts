@@ -103,6 +103,37 @@ describe("given a wreck with a dead engine on flat ground and on a road 10 m up"
   }
 });
 
+describe("given the game with its sound on", () => {
+  /** The sim's rate that times a landing, as the last frame handed it to the contact feed, the drive camera and the tyres. */
+  function landingRates(): { feed: number; camera: number; tyres: number | undefined } {
+    const feed = vi.spyOn(engine["audioFeed"], "frame");
+    const audio = vi.spyOn(engine["audio"], "frame").mockImplementation(() => {});
+    engine.advance(FRAME, { frameDt: FRAME });
+    return { feed: feed.mock.calls.at(-1)![1], camera: engine["view"].drive.land.rate, tyres: audio.mock.calls.at(-1)![8] };
+  }
+  const clocks = [
+    { it: "when it runs at a tenth of the speed, then a landing is timed at that rate by the feed, the camera and the tyres", playing: true, expectedRate: 0.1 },
+    { it: "when it is paused, then a landing's clock stands still for all three", playing: false, expectedRate: 0 },
+  ] as const;
+  for (const clock of clocks) {
+    it(clock.it, () => {
+      Object.assign(engine["clock"], { timeScale: 0.1, targetScale: 0.1, userTimeScale: 0.1 });
+      engine.audioOn = true;
+      engine.playing = clock.playing;
+      try {
+        const rates = landingRates();
+        expect(rates.feed, "the feed's rate").toBeCloseTo(clock.expectedRate, 6);
+        expect(rates.camera, "the camera's rate").toBe(rates.feed);
+        expect(rates.tyres, "the tyres' rate").toBe(rates.feed);
+      } finally {
+        engine.audioOn = false;
+        engine.playing = true;
+        Object.assign(engine["clock"], { timeScale: 1, targetScale: 1, userTimeScale: null });
+      }
+    });
+  }
+});
+
 describe("given a car sliding on flat ground and on a road 10 m up", () => {
   for (const { road, height } of ROADS) {
     it(`when its four wheels lock on ${road}, then each wheel's smoke is born 0.14 m over the road and the camera is asked about that same place`, () => {
