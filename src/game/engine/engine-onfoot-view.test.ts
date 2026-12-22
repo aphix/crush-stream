@@ -68,6 +68,7 @@ describe("given the real engine in the fleet, its player at the wheel of car 0",
     rig.run(FRAME);
   });
   beforeEach(() => {
+    rig.engine.pace.reset();
     rig.normalTime();
     onFoot().reset();
     rig.engine["ragdolls"].reset();

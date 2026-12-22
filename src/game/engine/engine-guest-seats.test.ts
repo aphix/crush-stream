@@ -47,6 +47,7 @@ beforeAll(async () => {
   net["car"] = GUEST_CAR;
 });
 beforeEach(() => {
+  rig.engine.pace.reset();
   rig.engine["onFoot"].reset();
   rig.engine["ragdolls"].reset();
   rig.engine["desk"].table.clear();

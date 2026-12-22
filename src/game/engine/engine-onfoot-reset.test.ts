@@ -33,6 +33,7 @@ describe("given the real engine on the open world, the player's car on the park'
     rig.run(0.5);
   });
   beforeEach(() => {
+    rig.engine.pace.reset();
     rig.normalTime();
     rig.engine["onFoot"].reset();
     rig.engine["ragdolls"].reset();

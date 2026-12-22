@@ -16,11 +16,14 @@ const DRIVES_OFF_M = 2;
 describe("given the real engine in a derby, the player at the wheel of his car on the grid among the rivals", () => {
   // One engine for the file: a second `CrashEngine` in the same process never resolves `ready`.
   let rig: OnFootRig;
+  /** The scene seed the rig booted on, before the derby was opened. */
+  let bootSeed = -1;
   const derby = () => rig.engine["derby"];
 
   beforeAll(async () => {
     rig = await OnFootRig.boot();
     rig.engine["looping"] = false;
+    bootSeed = rig.engine["sceneSeed"];
     rig.engine.toggleDerby();
     rig.run(0.5);
     expect(rig.engine.derbyMode, "the derby is on").toBeTruthy();
@@ -31,6 +34,7 @@ describe("given the real engine in a derby, the player at the wheel of his car o
   afterAll(() => rig.dispose());
 
   it("when he gets out on the grid, is run down by a rival, and every rival's engine then dies, then his car is the last one alive and wins while he is still on foot, and he gets back in and drives", () => {
+    expect(rig.engine["sceneSeed"], "the seed the derby's field was rolled from is the boot's").toBe(bootSeed);
     const self = rig.engine["seat"].carIndex;
     const own = rig.cars()[self]!;
     const rival = rig.cars().find((_, i) => i !== self)!;

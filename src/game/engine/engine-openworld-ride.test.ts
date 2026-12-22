@@ -81,6 +81,7 @@ describe("given the real engine in the open world, its player on foot with an em
     home = rig.cars()[0]!.group.position.clone();
   });
   beforeEach(() => {
+    rig.engine.pace.reset();
     // His own car is set at rest where it began, repaired: an earlier row's crash must not jam its door.
     rig.place(0, home.x, home.z);
     rig.engine["onFoot"].reset();
