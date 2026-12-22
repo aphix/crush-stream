@@ -25,6 +25,8 @@ const DROVE_M = 3;
 const SHUT_FRAMES = 100;
 const OPEN_FRAMES = 12;
 const WIDE_RAD = 0.5;
+/** Far from every door, and still a place an act can carry (16 bits of centimetres). */
+const FAR_OFF = { x: 300, y: 1, z: 300 };
 
 const open: NetPlay[] = [];
 afterEach(() => {
@@ -168,9 +170,10 @@ describe("given a host and two guests in a room of the open world, and a parked 
   it("when a guest far from every door asks to get in, then he is refused: nothing changes on any machine", () => {
     const r = room();
     r.tables[0]!.leave(1);
-    r.places.set(1, { x: 5000, y: 1, z: 5000, heading: 0, velocityX: 0, velocityZ: 0 });
-    r.guests[0]!.sendAct(ACT.getIn, PARKED, { x: 5000, y: 1, z: 5000 }, { x: 0, y: 0, z: 1 });
+    r.places.set(1, { ...FAR_OFF, heading: 0, velocityX: 0, velocityZ: 0 });
+    r.guests[0]!.sendAct(ACT.getIn, PARKED, FAR_OFF, { x: 0, y: 0, z: 1 });
     r.step(15);
+    expect(r.answers[0]!.at(-1)?.notice, "what the host told him").toBe(SEATS_NOTICE.noCar);
     expect(r.tables[0]!.carOf(1), "he sits nowhere").toBe(-1);
     expect(r.tables[1]!.carOf(1), "nor on his machine").toBe(-1);
   });
@@ -181,10 +184,10 @@ describe("given a host and two guests in a room of the open world, and a parked 
     const asked: { notice: number; act: number }[] = [];
     asksAtDoor(r, 1, DRIVER_SIDE);
     asked.push({ notice: SEATS_NOTICE.granted, act: guest.lastAct });
-    r.places.set(1, { x: 5000, y: 1, z: 5000, heading: 0, velocityX: 0, velocityZ: 0 });
-    guest.sendAct(ACT.getIn, 0, { x: 5000, y: 1, z: 5000 }, { x: 0, y: 0, z: 1 });
+    r.places.set(1, { ...FAR_OFF, heading: 0, velocityX: 0, velocityZ: 0 });
+    guest.sendAct(ACT.getIn, 0, FAR_OFF, { x: 0, y: 0, z: 1 });
     asked.push({ notice: SEATS_NOTICE.noCar, act: guest.lastAct });
-    guest.sendAct(ACT.getOut, exitDoorArg(0), { x: 5000, y: 1, z: 5000 }, { x: 0, y: 0, z: 1 });
+    guest.sendAct(ACT.getOut, exitDoorArg(0), FAR_OFF, { x: 0, y: 0, z: 1 });
     asked.push({ notice: SEATS_NOTICE.granted, act: guest.lastAct });
     r.step(15);
     expect(r.answers[0]!.length, "answers he heard").toBe(asked.length);
