@@ -42,6 +42,8 @@
  * `--race-start` starts the race (a `scene=race` hash) before `--at`'s seconds run, as the race menu's Start does: the field on its course, racing.
  * `--teleport x,z,yaw` stands the hash's race car (car 0) at that spot, facing that yaw (rad, 0 = +z), before `--view` frames it: a shot of any part of any course (`scene=race&track=<id>`).
  * `--bench '?bench=city'` enters the bench page's scene as the card sets it up (`enterBenchScene`: its course, the bench race on its seed) instead of the derby, `--at` sim seconds before the drawn frames; `--parts n` then runs n frames of the bench's own frame loop and adds the JSON's `parts`: the cpu, sim and draw ms a frame and, as the card's `frameParts` and `frameCounts`, each named part's ms (mean, p95) and each counter's mean (docs/PERF_BENCH.md "Where the frame's time goes").
+ * `--clip <file>` plays a saved clip's text through the race menu's own Play and holds it at `--at`, the clip's own seconds, in the reel's shot unless `--free --camera` puts the eye.
+ * `--clip-any-version` drops the version check; `--clip-parts` first prints a JSON line of each loose dummy's parts against his car's roof.
  * `--hour <0 up to 24>` (open world, solo) skips the city's clock to that game hour after `--at`, people and light together, then settles a framing's seconds; `--phone` answers no fine pointer, so the engine takes the phone device class. Both are in the JSON.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -49,6 +51,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { inflateRawSync } from "node:zlib";
 import { detCos, detSin, hypot3 } from "../src/game/kernel/physics-core.js";
 import { makeCanvasElement } from "./headless-canvas.mjs";
 import { loadHeadlessGl, NO_CONTEXT, presentingFrames } from "./headless-gl.mjs";
@@ -69,6 +72,14 @@ const SEAT_VIEWS = { hood: "first", chase: "third", far: "far", dutch: "dutch" }
 const LANDING_VIEWS = ["side", "top", "iso", "rear-iso"];
 /** What the sim's pacer reads as its clock advances by on every read, so its time budget never depends on the host's speed. */
 const PACE_STEP_S = 0.001;
+/** The storage key `--clip`'s text is put under for the race menu's Play. */
+const CLIP_KEY = "headless";
+/** A saved clip's bytes before its deflated body: magic, versions, sim fingerprint. */
+const SAVED_HEADER = 11;
+/** Clip seconds: the replay's summed steps end this near the clip's length. */
+const CLIP_SLACK_S = 1e-6;
+/** Wall seconds a clip runs between looks at its clock: only a run's last frame draws. */
+const CLIP_RUN_S = 0.5;
 /** The yardstick shader's timed frames. */
 const YARDSTICK_FRAMES = 60;
 /** Its untimed first frames: they pay for compiling and paging in. */
@@ -121,6 +132,9 @@ const { values } = parseArgs({
     uploads: { type: "boolean" },
     bench: { type: "string" },
     parts: { type: "string" },
+    clip: { type: "string" },
+    "clip-any-version": { type: "boolean" },
+    "clip-parts": { type: "boolean" },
     hour: { type: "string" },
     phone: { type: "boolean" },
   },
@@ -135,6 +149,8 @@ if (!Number.isInteger(frames) || frames < 1) throw new Error(`--frames ${values.
 if (size === null) throw new Error(`--size ${values.size}: width x height, e.g. 1280x800`);
 if (!(atS >= 0)) throw new Error(`--at ${values.at}: sim seconds, 0 or more`);
 if (camera !== undefined && ((camera.length !== 3 && camera.length !== 6) || !camera.every(Number.isFinite))) throw new Error(`--camera ${values.camera}: radius,pitch,angle[,x,y,z], e.g. 2.4,0.12,2.1`);
+if (values.clip !== undefined && (values.hash !== undefined || values.bench !== undefined)) throw new Error("--clip brings its own scene: not with --hash or --bench");
+if (values.clip === undefined && (values["clip-any-version"] || values["clip-parts"])) throw new Error("--clip-any-version and --clip-parts need --clip <file>");
 if (values.hour !== undefined && !(Number(values.hour) >= 0 && Number(values.hour) < 24)) throw new Error(`--hour ${values.hour}: game hours, 0 up to 24`);
 const seatView = values.view === undefined ? undefined : SEAT_VIEWS[values.view];
 const landingView = LANDING_VIEWS.includes(values.view) ? JSON.parse(readFileSync(resolve(values["view-camera"] ?? ""), "utf8")) : null;
@@ -318,14 +334,23 @@ engine.fadeScenes = false;
 engine.pinnedSeed = SEED;
 let paceClock = 0;
 engine.pace.now = () => (paceClock += PACE_STEP_S);
-if (values.hash === undefined && values.bench === undefined) engine.toggleDerby();
+if (values.hash === undefined && values.bench === undefined && values.clip === undefined) engine.toggleDerby();
 if (values["race-start"]) engine.raceCommand({ type: "start" });
 if (values.bench !== undefined) {
   const { enterBenchScene } = await game("engine/bench-scene.ts");
   const { benchPlan } = await game("engine/engine-bench-plan.ts");
   enterBenchScene(engine, engine.benchParts(), benchPlan(values.bench));
 }
-engine.advance(atS, { frameDt: FRAME });
+if (values.clip === undefined) engine.advance(atS, { frameDt: FRAME });
+else {
+  const clip = await playSavedClip(readFileSync(resolve(values.clip), "utf8").trim(), values["clip-any-version"] === true);
+  await settle();
+  clip.advanceTo(atS);
+  if (values["clip-parts"]) {
+    const { dummyPlaces } = await game("present/ragdoll-roof.test-util.ts");
+    process.stdout.write(`${JSON.stringify({ clip: values.clip, at: atS, dummies: dummyPlaces(engine["ragdolls"], engine["live"]()) })}\n`);
+  }
+}
 await settle();
 if (values.hour !== undefined) {
   if (!engine["openWorld"].setHour(Number(values.hour))) throw new Error("--hour: needs the open world (--hash scene=openworld), solo, past its first frame");
@@ -505,6 +530,45 @@ const uploaded = values.uploads ? { uploadKBPerFrame: Math.round((uploads.bytes 
 const result = { root, tier, draw: values.draw ?? null, scale: values.scale ?? null, shadow: values.shadow ?? null, hash: values.hash ?? null, hour: values.hour === undefined ? null : Number(values.hour), phone: values.phone === true, camera: camera ?? null, view: values.view ?? null, viewCamera: values["view-camera"] ?? null, backdrop: values.backdrop ?? null, detail: detail === null ? null : engine.detail.level, farCars, paint: values.paint ?? null, size: `${w}x${h}`, frame: "engine", renderer, yardstickMs, readyMs, frameMs, ...counts, ...uploaded, linkFailures, builtinQuirk, notDrawn: [...notDrawn], glError, wheelsPx, png: out };
 process.stdout.write(`${JSON.stringify({ ...result, boostZoom, parts: partsCard })}\n`);
 process.exitCode = linkFailures.length > 0 || glError !== gl.NO_ERROR ? 1 : 0;
+
+async function underThisBuildsHeader(text) {
+  const { encodeSaved, readClip } = await game("net/reel-codec.ts");
+  const { Reader } = await game("net/codec.ts");
+  const { carLayout } = await game("net/car-pose.ts");
+  const body = new Uint8Array(inflateRawSync(Buffer.from(text, "base64").subarray(SAVED_HEADER)));
+  return encodeSaved(readClip(new Reader().reset(body), carLayout(engine["cars"][0])));
+}
+
+/** `--clip`: plays saved clip `text`; `advanceTo` runs it to a clip second and holds it there, whatever the engine is advanced by after. */
+async function playSavedClip(text, anyVersion) {
+  await engine["ragdolls"].preload();
+  const saved = anyVersion ? await underThisBuildsHeader(text) : text;
+  localStorage.getItem = (key) => (key === `crush.highlight.${CLIP_KEY}` ? saved : null);
+  if (!engine["race"].active) engine.toggleRace();
+  const reel = engine["highlights"];
+  reel.stepBudgetMs = Infinity;
+  await engine["playSaved"](CLIP_KEY);
+  if (reel["solo"] === null) throw new Error("--clip: it does not replay on this build (another build's needs --clip-any-version)");
+  reel["solo"].startAt = 0;
+  const { length } = reel["solo"].sim;
+  let until = 0;
+  let now = 0;
+  const short = () => reel["presentedAt"] < until - CLIP_SLACK_S;
+  const frame = reel.frame.bind(reel);
+  // The reel runs on the page's clock, which goes on through every load waited out here.
+  reel.frame = () => {
+    if (short()) now += FRAME;
+    return frame(now);
+  };
+  return {
+    advanceTo(clipS) {
+      if (clipS > length) throw new RangeError(`--at ${clipS}: the clip runs ${length.toFixed(3)} s`);
+      until = clipS;
+      do engine.advance(CLIP_RUN_S, { frameDt: FRAME });
+      while (short());
+    },
+  };
+}
 
 /**
  * `--parts n`: n frames of the bench's own frame loop (`frame`, a synthetic 60 Hz rAF) over the scene `--bench` entered, recorded as the card records them: the cpu mean,
