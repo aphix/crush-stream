@@ -40,7 +40,7 @@ const NECK_FUNCTION = /^(?:float|int) (dollNeckPower|dollScoopHeight|dollScoopSl
 const NECK_STATEMENT = /^(?:float doll(?:Down|HemOff|HemSpan|Over|Ribbed|Groove) = .*|if \(dollOver > 0\.0\) dollCutColour .*)$/gm;
 
 /** Scalar GLSL as JavaScript: its maths reads as it stands once the types are dropped. */
-const asScript = (glsl: string): string => glsl.replace(/\b(?:float|int) (?=\w+ =)/g, "const ").replace(/\bint\(/g, "Math.trunc(").replace(/\bfloat\(/g, "Number(");
+const asScript = (glsl: string): string => glsl.replace(/\b(?:float|int) (?=\w+ =)/g, "let ").replace(/\bint\(/g, "Math.trunc(").replace(/\bfloat\(/g, "Number(");
 
 /** `fragment`'s own neckline, hem and groove functions, and its statements for one pixel (cloth's colour 1, skin's 0). */
 export function neckShaderOf(fragment: string): NeckShader {

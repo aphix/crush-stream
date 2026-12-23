@@ -246,7 +246,7 @@ interface BumperSpec {
   bandHalfWidth?: number;
   /** Drawn only: its cover wears the style's `details` as the body paint does, for the ones that lie where the cover hides the skin (an intake); absent, it is plain trim. */
   detailed?: boolean;
-  /** A rear bumper drawn without the platform plate (its reference shows none): its tail trim is its rear bumper lamps alone. */
+  /** A rear bumper drawn without the platform plate (its reference shows none): its tail trim draws nothing. */
   plateless?: boolean;
 }
 

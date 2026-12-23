@@ -13,18 +13,20 @@ export interface CoverTie {
   along: Float32Array;
 }
 
+/** The point at float `at` of `values`. Not three's `fromArray`: one kind of array too many through it, and every caller in the game gets each number it reads boxed. */
+export const pointAt = (values: ArrayLike<number>, at: number): THREE.Vector3 => new THREE.Vector3(values[at]!, values[at + 1]!, values[at + 2]!);
+
 /** Ties the floats `points` of `at` (the car's frame, as `places`) each to the nearest face of the cover, the first of equals, so vertices at one point stay together. */
 export function tieToFaces(at: ArrayLike<number>, points: readonly number[], places: ArrayLike<number>, faces: ArrayLike<number>): CoverTie {
   const tris: { corner: number; tri: THREE.Triangle }[] = [];
   for (let f = 0; f < faces.length; f += 3) {
-    const [a, b, c] = [0, 1, 2].map((k) => new THREE.Vector3().fromArray(places, faces[f + k]! * 3)) as [THREE.Vector3, THREE.Vector3, THREE.Vector3];
-    const tri = new THREE.Triangle(a, b, c);
+    const tri = new THREE.Triangle(pointAt(places, faces[f]! * 3), pointAt(places, faces[f + 1]! * 3), pointAt(places, faces[f + 2]! * 3));
     if (tri.getArea() > SLIVER) tris.push({ corner: f, tri });
   }
   const [corners, along] = [new Int32Array(points.length * 3), new Float32Array(points.length * 3)];
   const [p, near, n, u, v] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   for (const [i, point] of points.entries()) {
-    p.fromArray(at, point);
+    p.set(at[point]!, at[point + 1]!, at[point + 2]!);
     let best = tris[0]!;
     let bestD = Infinity;
     for (const each of tris) {

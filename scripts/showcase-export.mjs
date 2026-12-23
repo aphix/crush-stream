@@ -21,6 +21,7 @@ import { cpus } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs, promisify } from "node:util";
+import { LAMP_LAYERS, LAMP_SKINS, lampTriangles, panelTriangles } from "../src/game/vehicle/lamp-cover.test-util.ts";
 
 const run = promisify(execFile);
 const { values } = parseArgs({ options: { out: { type: "string", default: ".bench/showcase-export" }, only: { type: "string" }, poses: { type: "string" }, root: { type: "string", default: "." }, sculta: { type: "string" }, size: { type: "string", default: "384" } } });
@@ -48,8 +49,6 @@ const { figureIn, posedOf } = await from("src/game/present/dummy-posed.test-util
 const { CAR_STYLE_IDS, CAR_STYLES } = await from("src/game/vehicle/car-variants.ts");
 const { makeWheelGeometry, WHEEL_DESIGNS } = await from("src/game/vehicle/car-materials.ts");
 const { drawnLamp } = await from("src/game/vehicle/part-variants.ts");
-
-const { lampTriangles, LAMP_LAYERS, LAMP_SKINS, panelTriangles } = await from("scripts/lib/lamp-cover.mjs");
 
 /** Frames the eye stands at each enterable building's door, so its rooms are built. */
 const ROOM_FRAMES = 150;
