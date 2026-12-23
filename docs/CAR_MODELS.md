@@ -290,7 +290,7 @@ see it; each axle's shock shafts slide into the frame's shock bodies, so the pai
   is patched once with the scratch seam (one `|scratch` program for every finish, its scuff in uniforms: painted and satin as the
   body's paint, black plastic whitening grey, chrome bright lines), sampling no wear; a car's first stroke gives each of its bumpers
   a copy of its trim of its own bound to the car's mask (same program, no compile) and its rest frame (`ensureRestFrame`), and a
-  look that swaps the trim gets a new copy. A torn bumper flies as the same mesh and keeps its marks.
+  look that swaps the trim gets a new copy. A torn bumper flies as the same mesh and keeps its marks. Its inside is drawn by `CoverBatch`, not by the bumper, whose meshes the sim measures.
 - **Dent relief:** the wear mask's G is drawn from how far each painted shell's skin (body, hood, trunk, door skins) has moved from
   its rest skin along its rest normal (`sprayNrm`), in or out (a crumpled panel buckles both ways), past `DENT_MIN` (3 cm: a 50
   km/h wall hit's untouched rear settles up to 2.7 cm). The skin is the one before the drawn tyre hold
