@@ -379,7 +379,8 @@ function rowsOf(panel: Faces, beside: Faces, slivers: boolean, part: boolean): S
     const under = beside.nearest(x, y, z, 1, panel.at, face * FACE + NORMAL, null);
     if (under < 0) return false;
     const verts = beside.corners.slice(under * 3, under * 3 + 3);
-    if (rows.wholly(verts)) return true;
+    // A grille's rim holds its corners 9 mm before its backing: only points between them keep the skin behind that.
+    if (!part && rows.wholly(verts)) return true;
     const [v, w, u] = [beside.v, beside.w, under * FACE];
     const [p, n] = [[x, y, z], face * FACE + NORMAL];
     const depth = p.reduce((sum, c, a) => sum + (c - beside.at[u + a]! - beside.at[u + SIDE_B + a]! * v - beside.at[u + SIDE_C + a]! * w) * panel.at[n + a]!, 0);
@@ -387,7 +388,7 @@ function rowsOf(panel: Faces, beside: Faces, slivers: boolean, part: boolean): S
     return true;
   });
   for (const { verts, weights, face, depth } of part ? nearestSkinOf(held) : held) rows.add(verts, weights, panel, face, depth);
-  for (const { verts, share, face, depth } of edges) if (!rows.wholly(verts)) rows.add(verts, [1 - share, share, 0], panel, face, depth);
+  for (const { verts, share, face, depth } of edges) if (part || !rows.wholly(verts)) rows.add(verts, [1 - share, share, 0], panel, face, depth);
   return rows.done();
 }
 
@@ -479,11 +480,11 @@ function asBuilt({ geometry, seat }: SkinPart, origin: THREE.Vector3): PartAsBui
   return { at, toSeat: pose.invert() };
 }
 
-/** The indices of a part's `geometry` without a lamp's feet, which stand in the skin by design. */
+/** The indices of a part's `geometry` without a lamp's bezel and its foot: the bezel's inner wall leans over the lens, and would hide the skin in view 3 cm beside the lamp. */
 function overSkin(geometry: THREE.BufferGeometry): ArrayLike<number> {
   const index = geometry.getIndex()!.array;
   const layers = geometry.userData.lampLayers as ArrayLike<number> | undefined;
-  return layers === undefined ? index : Array.from(index).filter((_, i) => layers[index[i - (i % 3)]!] !== LAMP_LAYER.foot);
+  return layers === undefined ? index : Array.from(index).filter((_, i) => layers[index[i - (i % 3)]!]! < LAMP_LAYER.bezel);
 }
 
 /** `style`'s panels and the parts on its body, at rest, on its body's rest skin: built by the style's first car. */
