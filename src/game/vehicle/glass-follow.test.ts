@@ -79,7 +79,10 @@ describe("given a sedan whose side a wall has dented at 12 km/h", () => {
   /** The dented car, its door pane that bent the most, and how far (m) a vertex of that went. */
   const bentDoorPane = () => {
     const car = crashed("sedan", "side", 12);
-    const bend = ({ mesh, restVerts }: Pane): number => mesh.geometry.getAttribute("position").array.reduce((most: number, at: number, i: number) => Math.max(most, Math.abs(at - restVerts[i]!)), 0);
+    const bend = ({ mesh, restVerts }: Pane): number => {
+      const now = mesh.geometry.getAttribute("position").array;
+      return restVerts.reduce((most, at, i) => Math.max(most, Math.abs(now[i]! - at)), 0);
+    };
     const pane = car.glassPanes.filter(({ paint }) => paint !== null && paint.door !== null).sort((a, b) => bend(b) - bend(a))[0]!;
     return { car, pane, bent: bend(pane), bend };
   };
