@@ -298,6 +298,7 @@ export class DeformableCar extends CarParts {
     this.skinRewritten();
     this.restoreRest(this.hood.geometry, this.hoodRest, this.drawnRest("hood"));
     this.restoreRest(this.trunk.geometry, this.trunkRest, this.drawnRest("trunk"));
+    this.posePlate(); // On a torn lid too: a held reset flattens its skin where it lies.
     this.restoreRest(this.doorMeshL.geometry, this.doorLRest, this.drawnRest("doorL"));
     this.restoreRest(this.doorMeshR.geometry, this.doorRRest, this.drawnRest("doorR"));
     this.resetTrims();
@@ -363,7 +364,6 @@ export class DeformableCar extends CarParts {
       p.object.rotation.set(0, 0, 0);
       p.object.scale.copy(p.restScale);
       if (p.bumper) this.restCover(p);
-      if (p === this.lidPart) this.posePlate();
       p.object.visible = true;
       p.velocity.set(0, 0, 0);
       p.angular.set(0, 0, 0);

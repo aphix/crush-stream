@@ -64,6 +64,9 @@ export interface Reading {
   stood: string[];
   faces: Int32Array;
   levels: Float64Array;
+  /** Per sample of a part read as let in: the way it looks, and the way the face it stood over does. */
+  ways: Float64Array;
+  looks: Float64Array;
 }
 
 interface FitOptions {
@@ -75,7 +78,7 @@ interface FitOptions {
   least?: number;
   /** Read only what stood within `FOOT_M` of the surface. */
   foot?: boolean;
-  /** The part (its triangles) is let into an opening of its surface, as a pane is: nearest it is the opening's own edge, which faces across it. It is read over the plane of the outermost face beside it that looks its way, which is away from this point, however its triangles are wound. A reading with `since` is read as that one was, over what looks as the face it stood by then does now. */
+  /** The part (its triangles) is let into an opening of its surface, as a pane is: nearest it is the opening's own edge, which faces across it. It is read over the plane of the outermost face beside it that looks its way, which is away from this point, however its triangles are wound. A reading with `since` is read as that one was, each sample's way turned as the face it stood by has turned since. */
   setIn?: THREE.Vector3 | null;
 }
 
@@ -212,17 +215,16 @@ function travelOf(p: THREE.Vector3, k: number, height: number, since: Reading, a
 
 function readSamples(part: Part, samples: Samples, on: readonly Faces[], over: readonly Faces[], since: Reading | null, setIn: THREE.Vector3 | null): Reading {
   const count = samples.of.length;
-  const reading: Reading = { out: nowhere(), in: nowhere(), float: Infinity, moved: nowhere(), read: 0, past: 0, hidden: 0, hiddenBy: "", collapsed: 0, setIn: since?.setIn ?? setIn !== null, samples, heights: new Float64Array(count).fill(NaN), normals: new Float64Array(count * 3), stood: new Array<string>(count).fill(""), faces: new Int32Array(count).fill(-1), levels: new Float64Array(count) };
+  const reading: Reading = { out: nowhere(), in: nowhere(), float: Infinity, moved: nowhere(), read: 0, past: 0, hidden: 0, hiddenBy: "", collapsed: 0, setIn: since?.setIn ?? setIn !== null, samples, heights: new Float64Array(count).fill(NaN), normals: new Float64Array(count * 3), stood: new Array<string>(count).fill(""), faces: new Int32Array(count).fill(-1), levels: new Float64Array(count), ways: since?.ways ?? (setIn === null ? new Float64Array(0) : waysOf(part, samples, setIn)), looks: new Float64Array(count * 3) };
   const all = [...on, ...over];
   const names = new Set(all.map((faces) => faces.name));
   const hiders = new Map<string, number>();
-  const [p, way] = [new THREE.Vector3(), new THREE.Vector3()];
-  const ways = since === null && setIn !== null ? waysOf(part, samples, setIn) : null;
-  /** The way sample `k` looks: its own as built, later that of the face it stood by; none for one that stood by none. */
+  const [p, way, was, is, turn] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Quaternion()];
   const wayAt = (k: number): THREE.Vector3 => {
-    if (ways !== null) return way.fromArray(ways, k * 3);
+    way.fromArray(reading.ways, k * 3);
     const stoodBy = all.find(({ name }) => name === since?.stood[k]);
-    return stoodBy === undefined ? way.set(0, 0, 0) : stoodBy.normalOf(since!.faces[k]!, way);
+    if (stoodBy !== undefined) way.applyQuaternion(turn.setFromUnitVectors(was.fromArray(since!.looks, k * 3), stoodBy.normalOf(since!.faces[k]!, is)));
+    return way;
   };
   let whole = 0;
   for (let k = 0; k < count; k++) {
@@ -241,6 +243,7 @@ function readSamples(part: Part, samples: Samples, on: readonly Faces[], over: r
     reading.stood[k] = stand.surface.name;
     reading.faces[k] = stand.face;
     reading.levels[k] = stand.surface.levelOver(stand.face, p);
+    stand.surface.normalOf(stand.face, is).toArray(reading.looks, k * 3);
     stand.normal.toArray(reading.normals, k * 3);
     if (cm > reading.out.cm) reading.out = spot;
     if (cm < reading.in.cm) reading.in = spot;

@@ -250,11 +250,15 @@ float dollScoopHem(vec4 scoop, vec3 p, vec3 n) {
 }
 // How far (m) down the cloth from the neckline's edge the rest point p is (under 0: up the skin). A crew neck's: its height under the cut, over how fast the two part along the body there, whose rest normal is n.
 float dollHem(vec4 scoop, vec3 p, vec3 n) {
-  if (dollNeckPower(scoop) != ${ROUND_NECK}) return dollScoopHem(scoop, p, n);
-  float ahead = p.z - ${glslFloat(NECK_AXIS_Z)};
-  float outward = (n.x * p.x + n.z * ahead) / max(sqrt(p.x * p.x + ahead * ahead), 0.001);
-  float across = outward - n.y;
-  return (dollNeckline(scoop, p) - p.y) / sqrt(max(2.0 - across * across, 0.01));
+  float down; // One way out: Windows' shader compiler warns of an early return's value on every page.
+  if (dollNeckPower(scoop) != ${ROUND_NECK}) down = dollScoopHem(scoop, p, n);
+  else {
+    float ahead = p.z - ${glslFloat(NECK_AXIS_Z)};
+    float outward = (n.x * p.x + n.z * ahead) / max(sqrt(p.x * p.x + ahead * ahead), 0.001);
+    float across = outward - n.y;
+    down = (dollNeckline(scoop, p) - p.y) / sqrt(max(2.0 - across * across, 0.01));
+  }
+  return down;
 }
 // The share (0 to a half) of a pixel spanning span (m), its middle down (m) from a scoop's edge, that lies over the edge. A crew neck's edge stays sharp.
 float dollOverEdge(vec4 scoop, float down, float span) {
