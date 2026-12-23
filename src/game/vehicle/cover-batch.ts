@@ -326,7 +326,7 @@ export class CoverBatch {
     this.insides.end(this.warm);
   }
 
-  /** A scene is emptied: no part of its cars stays registered, so the next field finds the whole room and no lane is made again in a match. */
+  /** A car was freed: no part stays registered (the living cars' come back at the next `sync`), so a later field finds the whole room and no lane is made again in a match. */
   clear(): void {
     this.paint.clear();
     this.glass.clear();
