@@ -35,7 +35,8 @@ const VALUE_CHARS = 60;
 const WITHIN_SPREAD = "within spread";
 const NO_SPREAD = "no base cell to judge by";
 const BASE_CELL = "base cell";
-const FPS_CUT = "base at refresh";
+/** Held settings the line above the table leaves out: they are named only where two cards differ in them. */
+const UNSHOWN = new Set(["page", "scenery", "strip"]);
 
 const LEGEND = [
   "A / B in every column. A cell is compared only when every setting its name does not state is the same on both sides.",
@@ -69,6 +70,20 @@ const afterSwitch = (hitch) => hitch.causes.includes("setting-switch");
 /** The scale a run's scene was drawn at. */
 const sceneScale = (settings) => settings.sceneScale ?? settings.pixelRatio;
 
+/** The page a run's canvas filled (CSS px), to a pixel or two: the canvas is the page times its ratio, floored. */
+const pageOf = ({ canvas, pixelRatio }) => canvas.split("x").map((pixels) => Math.round(pixels / pixelRatio)).join("x");
+
+/** Whether one page can fill both runs' canvases: floored at a ratio under 1, a canvas is that of several page sizes. */
+function samePage(...runs) {
+  return [0, 1].every((side) => {
+    const [a, b] = runs.map(({ canvas, pixelRatio }) => ({ pixels: Number(canvas.split("x")[side]), ratio: pixelRatio }));
+    return a.pixels / a.ratio < (b.pixels + 1) / b.ratio && b.pixels / b.ratio < (a.pixels + 1) / a.ratio;
+  });
+}
+
+/** The strip a run was benched on, without where its leader got to; null on another map. */
+const stripShape = ({ strip }) => (strip ? { spec: strip.spec, body: strip.body, racers: strip.racers } : null);
+
 /** What every cell of a card holds but the setting its own name says. */
 function heldSettings({ result }) {
   const { settings } = result;
@@ -83,7 +98,17 @@ function heldSettings({ result }) {
     time: settings.night ? "night" : "day",
     pace: "adaptive",
     epicenter: settings.epicenter ? "on" : "off",
+    page: pageOf(settings),
+    scenery: settings.scenery ?? "on",
+    strip: JSON.stringify(stripShape(result)),
   };
+}
+
+/** The held settings two cards differ in. The canvas is not one: it follows from the page, the scale and the renderer (WebGL shrinks it to the scale, WebGPU upscales into it). */
+function unequalSettings(a, b) {
+  const [heldA, heldB] = [a, b].map(heldSettings);
+  const differs = { canvas: () => false, page: () => !samePage(a.result.settings, b.result.settings) };
+  return Object.keys(heldA).filter((name) => (differs[name] ? differs[name]() : heldA[name] !== heldB[name]));
 }
 
 /** The held settings a cell's own name states: none for the window and the base cell. */
@@ -229,23 +254,26 @@ function median(sorted) {
   return sorted.length % 2 ? sorted[half] : (sorted[half - 1] + sorted[half]) / 2;
 }
 
-const NO_YARDSTICK = { spreads: COLUMNS.map(() => null), fpsCut: false };
+const NO_YARDSTICK = { spreads: COLUMNS.map(() => null), cuts: {} };
 
-/** The base cell's spread over both sides' readings (`base`), a column each, null where a side read it less than twice; `fpsCut`: a side's fps reached its refresh limit, so that column's is null too. */
+/** The base cell's spread over both sides' readings (`base`), a column each; null where there is none to judge by, with why in `cuts`, by field: a side's fps reached its refresh limit, or a side read the column less than twice. */
 function yardstickOf(base, refresh) {
-  const fpsCut = base.some(([fps], side) => refresh[side] !== null && fps.at(-1) >= AT_REFRESH * refresh[side]);
+  const cuts = {};
   const spreads = COLUMNS.map(({ field }, i) => {
     const readings = base.map((columns) => columns[i]);
-    if ((fpsCut && field === "fps") || readings.some((sorted) => sorted.length < 2)) return null;
-    return Math.max(...readings.map((sorted) => sorted.at(-1) / sorted[0]));
+    const fewest = Math.min(...readings.map((sorted) => sorted.length));
+    if (field === "fps" && readings.some((fps, side) => refresh[side] !== null && fps.at(-1) >= AT_REFRESH * refresh[side])) cuts.fps = "base at refresh";
+    else if (fewest < 2) cuts[field] = fewest === 1 ? "base read once" : "base not read";
+    else return Math.max(...readings.map((sorted) => sorted.at(-1) / sorted[0]));
+    return null;
   });
-  return { spreads, fpsCut };
+  return { spreads, cuts };
 }
 
-/** Why a column of `cell` is not called, by its field: the base cell's fps at the refresh limit, or a GPU reading without the upscaler on one side alone. */
-function cutsOf(cards, cell, { fpsCut }) {
+/** Why a column of `cell` is not called, by its field: the yardstick's own cuts, and a GPU reading without the upscaler on one side alone. */
+function cutsOf(cards, cell, { cuts }) {
   const without = SIDES.filter((_, i) => lacksUpscaler(cards[i], cell));
-  return { ...(fpsCut ? { fps: FPS_CUT } : {}), ...(without.length === 1 ? { gpuMs: `${without[0]} without the upscaler` } : {}) };
+  return without.length === 1 ? { ...cuts, gpuMs: `${without[0]} without the upscaler` } : cuts;
 }
 
 const changePct = (a, b) => (100 * (b - a)) / a;
@@ -254,7 +282,7 @@ const changePct = (a, b) => (100 * (b - a)) / a;
 function called(a, b, spreads, cuts) {
   if (spreads.every((spread) => spread === null)) return NO_SPREAD;
   const read = COLUMNS.map((column, i) => ({ ...column, spread: spreads[i], cut: cuts[column.field] })).filter(({ field }) => typeof a[field] === "number" && typeof b[field] === "number");
-  const judged = read.filter(({ spread, cut }) => spread !== null && cut === undefined);
+  const judged = read.filter(({ cut }) => cut === undefined);
   const differences = judged.flatMap(({ field, title, decimals, spread }) => {
     const [ours, theirs] = [a[field], b[field]];
     const share = ours === 0 ? "" : ` (${signed(changePct(ours, theirs), 0)} %)`;
@@ -267,9 +295,8 @@ function called(a, b, spreads, cuts) {
 /** B's readings of the base cell against A's, a column each: the medians' difference, and whether the two sides' readings overlap. */
 function baseAgainst(base, cuts) {
   return COLUMNS.map(({ field }, i) => {
+    if (cuts[field]) return `n/a (${cuts[field]})`;
     const [a, b] = base.map((columns) => columns[i]);
-    if (a.length < 2 || b.length < 2) return "n/a";
-    if (field === "gpuMs" && cuts.gpuMs) return `n/a (${cuts.gpuMs})`;
     return `${signed(changePct(median(a), median(b)), 0)} %, ${a[0] > b.at(-1) || b[0] > a.at(-1) ? "apart" : "overlap"}`;
   });
 }
@@ -284,7 +311,7 @@ function differing(a, b, path = "") {
 }
 
 /** A card's settings as one record, the ones the run really used over the page's own. Antialias comes first: WebGL and WebGPU runs differ in it, and it is part of what a draw costs. */
-const settingsOf = ({ loop, result }) => ({ antialias: result.settings.antialias, ...loop, build: result.build, ...result.settings, device: result.device });
+const settingsOf = ({ loop, result }) => ({ antialias: result.settings.antialias, ...loop, build: result.build, ...result.settings, strip: stripShape(result), device: result.device });
 
 /** How many of a hitch table's hitches its rows leave out: it keeps the longest. */
 const leftOut = (table) => table.count - rowsOf(table.rows).length;
@@ -320,7 +347,7 @@ function pairLines(step, cards, refresh) {
   const [a, b] = cards;
   const [heldA, heldB] = cards.map(heldSettings);
   const heldLine = (name) => `${name} ${heldA[name] === heldB[name] ? heldA[name] : `${heldA[name]} / ${heldB[name]}`}`;
-  const unequal = Object.keys(heldA).filter((name) => heldA[name] !== heldB[name]);
+  const unequal = unequalSettings(a, b);
   const base = cards.map(baseReadings);
   const yardstick = unequal.length ? NO_YARDSTICK : yardstickOf(base, refresh);
   const unlike = (cell) => unequal.filter((name) => !statedBy(cell).includes(name)).map(heldLine).join(", ");
@@ -338,7 +365,7 @@ function pairLines(step, cards, refresh) {
     "",
     `### ${step}: A ${a.id} ${a.renderer} / B ${b.id} ${b.renderer}`,
     "",
-    `Every cell but what its name says: ${Object.keys(heldA).map(heldLine).join(", ")}`,
+    `Every cell but what its name says: ${Object.keys(heldA).filter((name) => !UNSHOWN.has(name)).map(heldLine).join(", ")}`,
     `Settings that differ: ${differing(settingsOf(a), settingsOf(b)).join("; ") || "none"}`,
     "",
     ...tableHead(["Cell", ...titles, "B against A", "flags"]),

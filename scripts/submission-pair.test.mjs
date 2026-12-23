@@ -25,19 +25,24 @@ const PAGE = { visible: true, focused: true, fullscreen: true };
 const stat = (mean) => ({ mean, p50: mean, p95: 2 * mean });
 let receipts = 1000;
 
-/** A card as the loop posts it, on the wire: `cells` change or add blocks by name, `hitches` name their stretch, `hitchCount` is the log's whole count. */
-function card(session, { step = "city", loop = 1, renderer = "webgl", settings = {}, cells = {}, hitches = [], hitchCount = hitches.length, sweep = [], events = [], ownFrame = true, ...rest } = {}) {
+/** The settings of a run held at `scale` on a 2560x1600 page: WebGL shrinks its canvas to the scale, WebGPU keeps it and upscales. */
+const heldAt = (renderer, scale) => ({ sceneScale: scale, ...(renderer === "webgl" ? { pixelRatio: scale, canvas: `${Math.floor(2560 * scale)}x${Math.floor(1600 * scale)}` } : {}) });
+
+/** A card as the loop posts it, on the wire: `cells` change or add blocks by name, each A/B runs its arms `rounds` times over, `hitches` name their stretch, `hitchCount` is the log's whole count. */
+function card(session, { step = "city", loop = 1, renderer = "webgl", settings = {}, cells = {}, rounds = 1, hitches = [], hitchCount = hitches.length, sweep = [], events = [], ownFrame = true, ...rest } = {}) {
   const groups = {};
   const switches = [];
-  for (const name of new Set([...CELLS, ...Object.keys(cells)])) {
-    const [field, arm] = name.split(" ");
-    (groups[field] ??= {})[arm] = { ...BLOCK, ...cells[name] };
-    switches.push({ stretch: TITLES[field], arm, round: 1, settleS: SETTLE_S });
+  for (let round = 1; round <= rounds; round++) {
+    for (const name of new Set([...CELLS, ...Object.keys(cells)])) {
+      const [field, arm] = name.split(" ");
+      (groups[field] ??= {})[arm] = { ...BLOCK, ...cells[name] };
+      switches.push({ stretch: TITLES[field], arm, round, settleS: SETTLE_S });
+    }
   }
   const rows = (list) => list.map(({ stretch, ms, atS = 0, cpuMs = 0, drawMs = 0, causes = [] }) => ({ atS, phase: PAGE_PHASES.indexOf(stretch), ms, cpuMs, drawMs, causes }));
   const result = {
     renderer, build: "3e214dff", frames: 3000, fps: 100, fpsLow1: 60, wallS: 30, simSpreadPct: 5, frameMs: stat(10), cpuMs: stat(8), renderMs: stat(2), gpuMs: stat(3), detailPct: { "75 m": 100 },
-    settings: { fxTier: "minimal", sceneScale: 1, canvas: "2560x1600", antialias: true, quality: { draw: "auto", scale: "auto", shadow: "auto" }, skyPin: "procedural", night: false, epicenter: true, ...settings },
+    settings: { fxTier: "minimal", sceneScale: 1, pixelRatio: 1, canvas: "2560x1600", antialias: true, quality: { draw: "auto", scale: "auto", shadow: "auto" }, skyPin: "procedural", night: false, epicenter: true, ...settings },
     ...groups,
     switches,
     pageEvents: events.map((e) => ({ ...PAGE, ...e })),
@@ -76,17 +81,38 @@ describe("given a cell and a map that only one of the two runs has", () => {
 
 describe("given two runs of one map that held different settings", () => {
   const cells = { "abFxScale low@1": {} };
+  const EVERY = "window, window median, window 1 % low, abPace fine, abPace coarse, abFx minimal, abFx low, abDraw auto, abDraw max, abFxScale low@1, abShadow auto, abShadow max, base cell";
+  const strip = { spec: { length: 6000, props: [], traffic: null }, body: "sedan", racers: 16, leaderEndM: 3800 };
+  const short = { ...strip, spec: { ...strip.spec, length: 3000 } };
   const testCases = [
-    { it: "when A held the high tier and B the minimal one, then only the cells that name a tier are compared", settings: { fxTier: "high" }, compared: ["abFx low", "abFxScale low@1"], apart: "Not compared, tier high / minimal: window, window median, window 1 % low, abPace fine, abPace coarse, abDraw auto, abDraw max, abShadow auto, abShadow max, base cell" },
-    { it: "when A held half scale and B full scale, then only the cells that name a scale are compared", settings: { sceneScale: 0.5 }, compared: ["abFxScale low@1"], apart: "Not compared, scale 0.5 / 1: window, window median, window 1 % low, abPace fine, abPace coarse, abFx minimal, abFx low, abDraw auto, abDraw max, abShadow auto, abShadow max, base cell" },
+    { it: "when A's page was half as wide and as high, then no cell is compared, not even one that names its scale", a: { settings: { canvas: "1280x800" } }, compared: [], apart: `Not compared, page 1280x800 / 2560x1600: ${EVERY}` },
+    { it: "when A's page was half the size and B's canvas shrunk to the same pixels by half scale, then the page still tells them apart", a: { settings: { canvas: "1280x800" } }, b: { settings: { ...heldAt("webgl", 0.5), sceneScale: 1 } }, compared: [], apart: `Not compared, page 1280x800 / 2560x1600: ${EVERY}` },
+    { it: "when A's strip was twice as long, then no cell is compared", a: { strip }, b: { strip: short }, compared: [], apart: `Not compared, strip {"spec":{"length":6000,"props":[],"traffic":null},"body":"sedan","racers":16} / {"spec":{"length":3000,"props":[],"traffic":null},"body":"sedan","racers":16}: ${EVERY}` },
+    { it: "when A ran without the scenery and B from before there was a choice, then no cell is compared", a: { settings: { scenery: "off" } }, compared: [], apart: `Not compared, scenery off / on: ${EVERY}` },
+    { it: "when A held the high tier and B the minimal one, then only the cells that name a tier are compared", a: { settings: { fxTier: "high" } }, compared: ["abFx low", "abFxScale low@1"], apart: "Not compared, tier high / minimal: window, window median, window 1 % low, abPace fine, abPace coarse, abDraw auto, abDraw max, abShadow auto, abShadow max, base cell" },
+    { it: "when A held half scale and B full scale, then only the cells that name a scale are compared", a: { settings: heldAt("webgl", 0.5) }, compared: ["abFxScale low@1"], apart: "Not compared, scale 0.5 / 1: window, window median, window 1 % low, abPace fine, abPace coarse, abFx minimal, abFx low, abDraw auto, abDraw max, abShadow auto, abShadow max, base cell" },
   ];
   for (const testCase of testCases) {
     it(testCase.it, () => {
-      const lines = pairTables([card("one", { cells, settings: testCase.settings }), card("two", { cells })], ["one", "two"]);
+      const lines = pairTables([card("one", { cells, ...testCase.a }), card("two", { cells, ...testCase.b })], ["one", "two"]);
       expect(lines.filter((line) => line.startsWith("Not compared")).join("\n"), "the cells listed apart, with the setting that differs").toBe(testCase.apart);
       for (const name of testCase.compared) expect(rowOf(lines, name)[CALLED], `${name}: compared, and with no base cell in common no difference can be called`).toBe("no base cell to judge by");
       for (const name of ["window", "abDraw max"]) expect(rowOf(lines, name), `a row for ${name}`).toBeUndefined();
       expect(rowOf(lines, "B against A, medians")[2], "the base cells against each other").toBe("n/a");
+    });
+  }
+
+  it("when A's strip was twice as long, then the length is named among the settings that differ", () => {
+    const lines = pairTables([card("one", { strip }), card("two", { strip: short })], ["one", "two"]);
+    expect(lines.find((line) => line.startsWith("Settings that differ"))).toBe("Settings that differ: strip.spec.length 6000 / 3000");
+  });
+
+  for (const scale of [0.5, 0.33, 0.25]) {
+    it(`when WebGPU and WebGL both held scale ${scale} on one page, then every cell is compared, though only WebGL shrank its canvas`, () => {
+      const [a, b] = [["one", "webgpu"], ["two", "webgl"]].map(([session, renderer]) => card(session, { renderer, cells, settings: heldAt(renderer, scale) }));
+      const lines = pairTables([a, b], ["one", "two"]);
+      expect(lines.filter((line) => line.startsWith("Not compared")), "cells listed apart").toHaveLength(0);
+      for (const name of ["window", "abDraw max", "abFxScale low@1"]) expect(rowOf(lines, name)?.[1], `${name}'s fps`).toBe("100 / 100");
     });
   }
 });
@@ -157,6 +183,15 @@ describe("given run B with a hitch in its log and a low-tier cell scored from 7 
       expect(flags, "flags").toBe(expected.flags);
     });
   }
+
+  it("when the A/B runs its two arms twice over, 2.5 s each time, and the hitch falls in the first arm's second round, then it is out of that arm alone", () => {
+    const stray = { ...STRAY, atS: 9 };
+    const lines = pairTables([card("one", { cells: MOVED }), card("two", { rounds: 2, cells: { "abFx minimal": hitched(BLOCK, stray) }, hitches: [stray] })], ["one", "two"]);
+    expect(rowOf(lines, "abFx minimal")[1], "the first arm's fps").toBe("100 / 100");
+    expect(rowOf(lines, "abFx minimal")[FLAGS], "the first arm").toBe("1 hitch out of B (90 ms)");
+    expect(rowOf(lines, "abFx low")[1], "the second arm's fps").toBe("100 / 100");
+    expect(rowOf(lines, "abFx low")[FLAGS], "the second arm").toBe("");
+  });
 
   it("when a 2 s hang in the cell before it put it back, then a hitch 7.5 s in is still the cell before's", () => {
     const hitches = [{ stretch: "ab-fx", atS: 3, ms: 2000 }, { stretch: "ab-fx", atS: 7.5, ms: 90 }];
@@ -240,6 +275,14 @@ describe("given a base cell whose three readings on A differ in CPU ms, and a lo
     const lines = pairTables([card("one"), b], ["one", "two"]);
     expect(rowOf(lines, "abFx low")[CALLED]).toBe("**CPU ms +2.0 (+25 %)**; fps not called (base at refresh)");
     expect(rowOf(lines, "window 1 % low")[CALLED], "a row of fps alone").toBe("fps not called (base at refresh)");
+    expect(rowOf(lines, "B against A, medians")[1], "fps in the base cell's own line").toBe("n/a (base at refresh)");
+  });
+
+  it("when A's GPU was timed in one base reading alone, then no GPU ms is called, and the row says why", () => {
+    const untimed = { gpuMs: null };
+    const lines = pairTables([card("one", { cells: { "abDraw auto": untimed, "abShadow auto": untimed, "abFx low": { gpuMs: 1 } } }), card("two", { cells: { "abFx low": { gpuMs: 5 } } })], ["one", "two"]);
+    expect(rowOf(lines, "abFx low")[CALLED], "five times the GPU ms").toBe("within spread; GPU ms not called (base read once)");
+    expect(rowOf(lines, "B against A, medians")[4], "GPU ms in the base cell's own line").toBe("n/a (base read once)");
   });
 
   it("when one of A's base readings held a hitch of 3000 ms of CPU, then the spread is without it, and the difference is called", () => {
@@ -276,8 +319,7 @@ describe("given two runs whose three readings of the base cell differ", () => {
   }
 
   it("when only A's runs were drawn at half scale by WebGPU, then its GPU ms are not set against B's, with why, and its CPU ms are", () => {
-    const settings = { sceneScale: 0.5 };
-    const lines = pairTables([card("one", { renderer: "webgpu", settings }), card("two", { settings })], ["one", "two"]);
+    const lines = pairTables([card("one", { renderer: "webgpu", settings: heldAt("webgpu", 0.5) }), card("two", { settings: heldAt("webgl", 0.5) })], ["one", "two"]);
     expect(rowOf(lines, "B against A, medians")[4], "GPU ms").toBe("n/a (A without the upscaler)");
     expect(rowOf(lines, "B against A, medians")[2], "CPU ms").toBe("0 %, overlap");
   });
