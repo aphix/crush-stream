@@ -5,6 +5,8 @@ import { alternate } from "./bench-frame.ts";
 import { webglOf } from "./bench-renderer.ts";
 import { display, restoreFrame, rig, STEADY_MS, STEADY_SIM_MS, STRETCH } from "./bench-frame.test-util.ts";
 import { CAUSE_NAMES } from "./bench-hitch.ts";
+import { analyzeFrames, FrameRecord, NAME } from "./bench-frames.ts";
+import { PHASE, PHASE_COUNT, WORK, WORK_COUNT, WORK_NAMES } from "./sim-phases.ts";
 import { ArmBadge } from "./bench-badge.ts";
 import { frame, FRAME_CPU, FRAME_DRAW } from "./bench-frame.ts";
 import { COUNT, countPart, frameParts, lapPart, PART } from "../kernel/frame-parts.ts";
@@ -18,7 +20,10 @@ const SIM_TOLERANCE_MS = 1e-3;
 /** A block ends on the frame that carries its wall time past `blockS`: the float sum of the frames' times puts that frame within one of the exact count. */
 const FRAME_COUNT_SLACK = 1;
 
-afterEach(restoreFrame);
+afterEach(() => {
+  vi.restoreAllMocks();
+  restoreFrame();
+});
 
 /** A device that returned no timer queries: the blocks carry the arms' sums alone. */
 const NO_GPU_QUERIES = { n: 0, block: new Uint32Array(0), ms: new Float64Array(0) } as unknown as Parameters<typeof blocksOf>[1];
@@ -79,6 +84,100 @@ describe("given an A/B whose second arm opens with a decaying hang (400 ms, fall
     expect(table.rows[0]!.ms, "the hang's ms").toBe(450);
     expect(table.rows[0]!.phase, "its stretch").toBe(STRETCH);
     expect(table.rows[0]!.causes.includes(CAUSE_NAMES[0]), "the setting-switch cause").toBeTruthy();
+  });
+});
+
+/** What the engine takes of an ordinary frame and of the slow one (ms), and the gap the slow one makes: up to the next refresh. */
+const WORK_MS = 2;
+const SLOW_WORK_MS = 88;
+const SLOW_GAP_MS = 90;
+/** The slow frame's place: past the frames the hitch log needs for a median, before a settle watch can end. */
+const SLOW_FRAME = 45;
+const FRAMES_RUN = 60;
+/** Pair contacts in the slow frame; an ordinary one has one. */
+const SLOW_CONTACTS = 40;
+
+/** A page on one clock: the engine's work moves it, and the next frame comes at the first `STEADY_MS` refresh after that. Frame `slow` works long, adds a texture and meets `SLOW_CONTACTS` contacts. */
+function busyPage(slow: number) {
+  const { engine, parts, t, beat } = rig();
+  const clock = { ms: 0 };
+  const phases = { ms: new Float64Array(PHASE_COUNT), work: new Float64Array(WORK_COUNT) };
+  let frames = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => clock.ms);
+  beat.prev = beat.phaseStart = clock.ms;
+  Object.defineProperty(globalThis, "requestAnimationFrame", {
+    value: (callback: (stamp: number) => void) => void setImmediate(() => {
+      clock.ms = (Math.floor(clock.ms / STEADY_MS) + 1) * STEADY_MS;
+      callback(clock.ms);
+    }),
+    configurable: true,
+  });
+  engine.advance = () => {
+    const isSlow = frames++ === slow;
+    t.drawMs = isSlow ? SLOW_WORK_MS : WORK_MS;
+    clock.ms += t.drawMs;
+    if (isSlow) parts.renderer.info.memory.textures++;
+    phases.ms[PHASE.drive]! += 1;
+    phases.ms[PHASE.wreck]! += isSlow ? SLOW_WORK_MS : 0;
+    phases.work[WORK.pairContacts]! += isSlow ? SLOW_CONTACTS : 1;
+  };
+  return { engine, parts, t, beat, clock, phases };
+}
+
+describe("given a page whose engine works 2 ms a frame, and 88 ms in one frame that adds a texture", () => {
+  it("when the run enters its next stretch right after the slow frame, then the one hitch has that frame's ms, its cause and the stretch it ran in", async () => {
+    const { engine, parts, t, beat } = busyPage(SLOW_FRAME);
+    for (let n = 0; n < FRAMES_RUN; n++) {
+      await frame(engine, parts.renderer, t, beat);
+      if (n === SLOW_FRAME) beat.phase = STRETCH + 1;
+    }
+    const { count, rows } = beat.hitches.table();
+    expect(count, "hitches").toBe(1);
+    expect(rows[0]!.ms, "the gap").toBe(SLOW_GAP_MS);
+    expect(rows[0]!.cpuMs, "the engine's ms in it").toBe(SLOW_WORK_MS);
+    expect(rows[0]!.drawMs, "of which draw").toBe(SLOW_WORK_MS);
+    expect(rows[0]!.causes.join(), "what changed in it").toBe("gpu-resources");
+    expect(rows[0]!.phase, "its stretch").toBe(STRETCH);
+  });
+
+  it("when it falls inside a settle watch, then the switch's longest frame has the slow frame's place and its engine ms", async () => {
+    const { engine, parts, t, beat } = busyPage(SLOW_FRAME);
+    const { switches } = await alternate(engine, parts, t, beat, ui, "fx", [{ key: "a", set() {} }], 1);
+    expect(switches[0]!.longestMs, "the longest gap").toBe(SLOW_GAP_MS);
+    expect(switches[0]!.longestAt, "its place after the switch").toBe(SLOW_FRAME);
+    expect(switches[0]!.longestCpuMs, "the engine's ms in it").toBe(SLOW_WORK_MS);
+    expect(beat.hitches.table().rows[0]!.causes.join(), "its causes").toBe("setting-switch,gpu-resources");
+  });
+
+  it("when the window's frames are recorded, then the one spike has the slow frame's ms, contacts and phase", async () => {
+    const { engine, parts, t, beat, phases } = busyPage(SLOW_FRAME);
+    const rec = new FrameRecord(FRAMES_RUN, { row: beat.frame, pace: engine.pace, phases, parts: frameParts, traffic: parts.ragdoll.traffic, crashed: () => 0 });
+    rec.begin();
+    for (let n = 0; n < FRAMES_RUN; n++) {
+      await frame(engine, parts.renderer, t, beat);
+      rec.push();
+    }
+    const { spikes } = analyzeFrames(rec);
+    expect(spikes.count, "spikes").toBe(1);
+    expect(spikes.rows.data[spikes.rows.cols.indexOf(NAME.cpu)]![0], "the engine's ms in it").toBe(SLOW_WORK_MS);
+    const contacts = spikes.activity.cols.indexOf(WORK_NAMES[WORK.pairContacts]);
+    expect(spikes.activity.inSpikes[contacts], "contacts in the spike").toBe(SLOW_CONTACTS);
+    expect(spikes.activity.otherwise[contacts], "contacts elsewhere").toBe(1);
+    expect(spikes.dominantPhase[PHASE.wreck], "spikes whose largest phase is the wreck's").toBe(1);
+  });
+});
+
+describe("given an A/B's arm whose switch itself takes 400 ms", () => {
+  it("when the arm runs, then the one hitch is a setting switch, it is the first gap of the settle watch, and the arm is scored for as long as the one before it", async () => {
+    const { engine, parts, t, beat, clock } = busyPage(-1);
+    const { accs, switches } = await alternate(engine, parts, t, beat, ui, "fx", [{ key: "a", set() {} }, { key: "b", set: () => void (clock.ms += 400) }], 1);
+    const { count, rows } = beat.hitches.table();
+    expect(count, "hitches").toBe(1);
+    expect(rows[0]!.causes.join(), "its cause").toBe("setting-switch");
+    expect(switches[1]!.longestMs, "the switch's longest gap").toBeGreaterThanOrEqual(400);
+    expect(switches[1]!.longestAt, "its place after the switch").toBe(0);
+    expect(accs.get("b")!.frames, "frames scored").toBe(accs.get("a")!.frames);
+    expect(accs.get("b")!.wallS, "seconds scored").toBeCloseTo(accs.get("a")!.wallS, 6);
   });
 });
 

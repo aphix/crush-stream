@@ -97,8 +97,8 @@ const RESULT: BenchResult = {
   pageState: { stepOfPage: 2, keep: true, heapUsedMB: 118, heapLimitMB: 4096, ragdollHost: "remote" },
   phases: PHASES,
   longTasks: { count: 4, totalMs: 312.5, maxMs: 120.25 },
-  hitches: { factor: 3, minMs: 25, frames: 7200, count: 3, excessMs: 612, rows: [{ atS: 3.2, phase: 1, ms: 412, cpuMs: 380, simMs: 20, drawMs: 350, causes: ["focus"] }, { atS: 0.4, phase: 4, ms: 180, cpuMs: 150, simMs: 10, drawMs: 140, causes: ["setting-switch", "gpu-resources"] }, { atS: 7.7, phase: 4, ms: 60, cpuMs: 8, simMs: 4, drawMs: 3, causes: [] }] },
-  sweepHitches: { factor: 3, minMs: 25, frames: 2400, count: 9, excessMs: 2100, rows: [] },
+  hitches: { factor: 3, minMs: 25, frames: 7200, count: 3, excessMs: 612, ownFrame: true, rows: [{ atS: 3.2, phase: 1, ms: 412, cpuMs: 380, simMs: 20, drawMs: 350, causes: ["focus"] }, { atS: 0.4, phase: 4, ms: 180, cpuMs: 150, simMs: 10, drawMs: 140, causes: ["setting-switch", "gpu-resources"] }, { atS: 7.7, phase: 4, ms: 60, cpuMs: 8, simMs: 4, drawMs: 3, causes: [] }] },
+  sweepHitches: { factor: 3, minMs: 25, frames: 2400, count: 9, excessMs: 2100, ownFrame: true, rows: [] },
   switches: [{ stretch: "fx", arm: "minimal", round: 1, settled: true, frames: 62, settleS: 0.4, longestMs: 412, longestAt: 0, longestCpuMs: 380 }, { stretch: "fx", arm: "high", round: 1, settled: false, frames: 600, settleS: 6, longestMs: 90, longestAt: 3, longestCpuMs: 20 }],
   settings: {
     fxTier: "high",

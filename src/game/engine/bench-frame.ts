@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { epicenterOn } from "../deform/epicenter.ts";
 import { COUNT, countPart, endParts, frameParts, startParts } from "../kernel/frame-parts.ts";
 import { skinKernel } from "../deform/skin-kernel.ts";
+import { FRAME_HZ } from "../kernel/constants.ts";
 import { SKY_DRAWN, type SkyDrawn, type SkyMode } from "../present/sky-dome.ts";
 import type { GameRenderer } from "../present/game-renderer.ts";
 import { INITIAL_HUD } from "../hud/hud-store.ts";
@@ -59,7 +60,7 @@ interface LabRun {
 }
 
 /**
- * The loop's state between rAFs: the last stamp, so a frame's dt is the real interval wherever the caller picks the loop up, the
+ * The loop's state between rAFs: the last stamp, so a frame's gap is the real interval wherever the caller picks the loop up, the
  * last frame's readings (`FRAME`), the Lab bench's throws (null: a race), and the hitch recorder with what it reads each frame: the
  * stretch of the run (`PAGE_PHASES` index) and when it began, whether a switch's settle is being watched, and the counters whose change
  * in a frame names a cause (`readCauses`). `page` is set once the run's page watch exists.
@@ -83,9 +84,12 @@ export interface Beat {
 
 /** A beat for a run of `parts` (the Lab's sequence when `plan.lab` is set), the first stretch being `phase`. */
 export function newBeat(parts: BenchParts, prev: number, lab: BenchPlan["lab"], phase: number): Beat {
+  const frame = new Float64Array(FRAME.fields);
+  // No gap is measured before the first frame, and the engine runs no frame at all when it is handed 0 s.
+  frame[FRAME_DT] = 1 / FRAME_HZ;
   return {
     prev,
-    frame: new Float64Array(FRAME.fields),
+    frame,
     lab: lab ? { plan: lab, origin: 0, first: 0, segment: -1, preset: null, thrown: false, throws: 0 } : null,
     parts,
     hitches: new HitchLog(),
@@ -175,12 +179,12 @@ export function enterPhase(beat: Beat, page: PageWatch, phase: number): void {
   beat.phaseStart = performance.now();
 }
 
-/** One rAF: the Lab's throw when one is due, then the engine handed its measured wall time through `advance` (the loop's own `tickInner`), timed together. Writes the frame to `beat.frame` and the hitch log. */
+/**
+ * One frame and the gap it made: the Lab's throw when one is due, the engine handed the wall time of the gap before through `advance` (the loop's own `tickInner`), then the wait for the next rAF.
+ * Waiting last keeps a hang with its own frame's costs and causes, and a switch's `set` with the first frame of its settle. Writes the frame to `beat.frame` and the hitch log.
+ */
 export async function frame(engine: FrameEngine, renderer: GameRenderer, t: Tap, beat: Beat): Promise<void> {
-  const now = await nextFrame();
-  const intervalMs = now - beat.prev;
-  const dt = Math.min(FRAME_DT_CAP_S, intervalMs / 1000);
-  beat.prev = now;
+  const dt = beat.frame[FRAME_DT]!;
   t.collect();
   renderer.info.reset();
   t.simMs = t.drawMs = 0;
@@ -195,16 +199,19 @@ export async function frame(engine: FrameEngine, renderer: GameRenderer, t: Tap,
     endParts(f1);
   }
   readFrameCounts(beat);
-  beat.frame[FRAME.now] = now;
-  beat.frame[FRAME_DT] = dt;
-  beat.frame[FRAME_INTERVAL] = intervalMs;
+  beat.frame[FRAME.now] = beat.prev;
   beat.frame[FRAME_CPU] = f1 - f0;
   beat.frame[FRAME_SIM] = t.simMs;
   beat.frame[FRAME_DRAW] = t.drawMs;
   beat.frame[FRAME.atS] = (f1 - beat.phaseStart) / 1000;
-  beat.hitches.frame(beat.frame, beat.phase, readCauses(beat, t));
   beat.arm?.sync();
   beat.page?.tick(beat.frame, beat.phase, beat.wake?.held === true, beat.parts.sky.drawn, epicenterOn() ? 1 : 0);
+  const next = await nextFrame();
+  const intervalMs = next - beat.prev;
+  beat.prev = next;
+  beat.frame[FRAME_DT] = Math.min(FRAME_DT_CAP_S, intervalMs / 1000);
+  beat.frame[FRAME_INTERVAL] = intervalMs;
+  beat.hitches.frame(beat.frame, beat.phase, readCauses(beat, t));
 }
 
 /** One setting of an A/B: `set` flips it before its block. */

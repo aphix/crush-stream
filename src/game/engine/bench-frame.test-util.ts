@@ -3,7 +3,7 @@ import { newBeat, type Beat, type FrameEngine } from "./bench-frame.ts";
 import type { BenchParts, Tap } from "./bench-measure.ts";
 
 export const STEADY_MS = 6;
-/** The engine's ms in a steady frame; `advance` adds half of what a frame ran over `STEADY_MS`, so a hang costs the engine too. */
+/** The engine's ms in a steady frame; `advance` adds half of what the frame's own gap runs over `STEADY_MS`, so a hang costs the engine too. */
 export const STEADY_SIM_MS = 3;
 /** The stretch (`PAGE_PHASES` index) the rig's frames are logged under. */
 export const STRETCH = 4;
@@ -30,12 +30,16 @@ class Display {
   }
   next(): number {
     this.shown++;
-    this.clock += this.script(this.since);
+    this.clock += this.script(this.since++);
     return this.clock;
   }
-  /** The sim's cost weight of the frame being advanced (the one `next` just stamped). */
+  /** The gap the frame being advanced will make (ms). */
+  gap(): number {
+    return this.script(this.since);
+  }
+  /** The sim's cost weight of the frame being advanced. */
   weight(): number {
-    return this.cost(this.since++);
+    return this.cost(this.since);
   }
 }
 
@@ -58,7 +62,7 @@ export function rig(): { engine: FrameEngine; parts: BenchParts; t: Tap; beat: B
   const engine: FrameEngine = {
     pace: { steps: 1 },
     advance: (seconds) => {
-      t.simMs = (STEADY_SIM_MS + Math.max(0, seconds * 1000 - STEADY_MS) / 2) * display.weight();
+      t.simMs = (STEADY_SIM_MS + Math.max(0, display.gap() - STEADY_MS) / 2) * display.weight();
       t.simS += seconds;
     },
     reset() {},
