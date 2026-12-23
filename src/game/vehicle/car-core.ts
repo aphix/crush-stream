@@ -38,11 +38,12 @@ import {
   trimMaterial,
 } from "./car-materials.ts";
 import { carPartSeats, GRILLE_SEAT, MIRROR_REACH, PART_KIND, PartSeat } from "./part-geometry.ts";
-import { drawnLamp, drawnPart, LAMP_PROBE_REACH, lampRest, lampSeatAt } from "./part-variants.ts";
+import { drawnLamp, drawnPart, LAMP_PROBE_REACH } from "./part-variants.ts";
 import { bumperBare, CarCabin, CarUnderbody } from "./interior.ts";
 import type { CarCage } from "./car-cage.ts";
 import { CAR_STYLES, drawnStyle, type BodyStyle, type CarStyleId } from "./car-variants.ts";
 import { anchorOnSkin, poseOnSkin, type GlowKind, type SkinAnchor } from "./lamp-lights.ts";
+import { type LampHold, lampHoldOf, poseLampHeld } from "./lamp-hold.ts";
 import { castWithoutLamps, coverBox, showLamps } from "./bumper-lamps.ts";
 import { panelRegions, type PanelName, type PanelRegion } from "./car-panels.ts";
 import { newDentState, type DentState } from "./loose-dent.ts";
@@ -271,10 +272,14 @@ export interface GlassPane {
   look: GlassLook;
   tint: number;
   restPos: THREE.Vector3;
-  restVerts: Float32Array | null;
+  restVerts: Float32Array;
   state: GlassState;
   parts: GlassPart[];
   skin: "glassFront" | "glassRear" | null;
+  /** A door's pane is written as the door's paint is: its tables, its frame's place in the car, and which door. */
+  paint: { table: PointSkin; origin: THREE.Vector3; door: 0 | 1 } | null;
+  /** A quarter pane is set in the body: its rim rides the body's drawn skin (`ridePane`). */
+  rim: SkinRide | null;
   /** `paneHeader`: a side pane's top edge at rest, which a roof pressed past it breaks. */
   header: Float64Array;
 }
@@ -288,7 +293,7 @@ export interface Lamp {
   side: number;
   /** That corner's bumper-end and wing sensors. */
   sensors: number[];
-  anchor: SkinAnchor;
+  hold: LampHold;
   /** Its unit's variant in the lamp batch (`drawnLamp`): 0, the platform housing. */
   variant: number;
 }
@@ -800,7 +805,7 @@ export abstract class CarCore {
   }
 
   /** Bumper `i`'s rigid fitting (`CoverRide.fitting`): the front one's grille, the rear one's plate, which may hang on the boot lid (`FittingHold.onLid`). */
-  private fittingOf(i: number): PartSeat {
+  protected fittingOf(i: number): PartSeat {
     return this.partSeats[i === 0 ? PART_KIND.grille : PART_KIND.tailTrim]!;
   }
 
@@ -880,11 +885,10 @@ export abstract class CarCore {
     return g;
   }
 
-  /** Head lamps on the nose, tails on the tail panel (upright in its corners beside a tailgate), at `BodyStyle.lamps` seats met on the skin (`lampSeatAt`): flush on the skin with the bumper gone, each riding three skin vertices; a share on the hood or boot lid rides that lid. */
+  /** Head lamps on the nose, tails on the tail panel (upright in its corners beside a tailgate), at `BodyStyle.lamps` seats met on the skin (`lampSeatAt`): flush on the skin with the bumper gone, each on its spot of skin and turned by the skin all over its lens (`lampHoldOf`); a share on the hood or boot lid rides that lid. */
   private addLamps(): void {
     for (const kind of ["head", "tail"] as const) {
       const head = kind === "head";
-      lampRest(kind, this.style, _lampQ);
       for (const side of [-1, 1]) {
         this.lamps.push({
           seat: this.lampSeat(),
@@ -892,7 +896,7 @@ export abstract class CarCore {
           kind,
           side,
           sensors: head ? (side < 0 ? [1, 4] : [2, 5]) : side < 0 ? [16, 10] : [17, 11],
-          anchor: anchorOnSkin(this.body.geometry, lampSeatAt(this.style, kind, side), _lampQ),
+          hold: lampHoldOf(this.style, kind, side, this.body.geometry),
           variant: drawnLamp(this.style, kind, side).variant,
         });
       }
@@ -975,6 +979,9 @@ export abstract class CarCore {
     ) => {
       mesh.renderOrder = 2;
       parent.add(mesh);
+      const restVerts = this.copyRest(mesh.geometry);
+      const door = parent === this.doorL ? 0 : parent === this.doorR ? 1 : null;
+      const origin = parent.position.clone().add(mesh.position);
       const privacy = name === "rear" ? style.privacyGlass?.rear : name.startsWith("quarter") ? style.privacyGlass?.quarter : undefined;
       const pane: GlassPane = {
         name,
@@ -982,14 +989,16 @@ export abstract class CarCore {
         look: "fresh",
         tint: GLASS_COLOR,
         restPos: mesh.position.clone(),
-        restVerts: skin ? this.copyRest(mesh.geometry) : null,
+        restVerts,
         state: "intact",
         parts,
         skin,
+        paint: door === null ? null : { table: this.deform.bindPoints(restVerts, origin), origin, door },
+        rim: skin === null && door === null ? bindToSkin(restVerts, mesh.position, this.deform.restSkin) : null,
         header: paneHeader(this.style, name),
       };
       this.glassPanes.push(pane);
-      if (skin) keepRestBox(mesh.geometry);
+      keepRestBox(mesh.geometry);
       if (privacy !== undefined && privacy !== false) privacyPane(mesh.geometry, privacy === "matte");
     };
     const glassMat = glassMaterial("fresh");
@@ -1153,7 +1162,7 @@ export abstract class CarCore {
     g.state = "intact";
     g.mesh.visible = true;
     g.mesh.position.copy(g.restPos);
-    if (g.restVerts) this.restoreRest(g.mesh.geometry, g.restVerts);
+    this.restoreRest(g.mesh.geometry, g.restVerts);
     this.wearGlass(g, "clear");
   }
 
@@ -1191,7 +1200,7 @@ export abstract class CarCore {
   protected poseLamps(): void {
     const pos = (this.body.geometry.getAttribute("position") as THREE.BufferAttribute).array as Float32Array;
     for (const l of this.lamps) {
-      poseOnSkin(l.anchor, pos, l.seat.position, l.seat.quaternion);
+      poseLampHeld(l.hold, pos, l.seat.position, l.seat.quaternion);
       l.seat.updateMatrix();
     }
     for (const f of this.lampFittings) {

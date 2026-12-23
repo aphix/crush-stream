@@ -25,9 +25,11 @@ import { MAT, SCRATCH_CUT, TAKES_SCRATCH, type MaterialId } from "../kernel/mate
 import { HUB_PIN_MAX, HUB_PULL_STEP } from "../deform/constants.ts";
 import { passesFor, smoothingNow, smoothNormals } from "./normal-smooth.ts";
 import { SCRATCH_MIN_SLIP } from "./paint-scrapes.ts";
-import { rideSkin } from "./trim-ride.ts";
+import { SIDE_PANE_COLUMNS } from "./car-glass.ts";
+import { ridePane, rideSkin } from "./trim-ride.ts";
 import { rideCover } from "./bumper-ride.ts";
-import { panelTiesOf } from "./panel-ties.ts";
+import { panelTiesOf, type SkinPart } from "./panel-ties.ts";
+import { brakeLampUnit, drawnLamp, sideMarkerUnit } from "./part-variants.ts";
 import { rideRim, SkinSink } from "./skin-sink.ts";
 import { tornSkinFor } from "./car-panels.ts";
 import { computeNormalsFast } from "../deform/fast-normals.ts";
@@ -56,6 +58,9 @@ const RIDE_STILL = 5e-4;
 /** How far a bumper hangs off its pose is told to its cover's skin in steps this fine (m, and in unit rotation components). */
 const HANG_STEP = 5e-4;
 const _hung = new THREE.Matrix4();
+/** Where the boot lid and the front bumper stand among the panels on the body's skin (`ties`). */
+const LID_AT = 1;
+const BUMPERS_AT = 4;
 
 /** A wreck rests this long (s) before it sleeps: a toppling pile pauses on the way over, and a monster settling on a bank creeps to its pose for most of a second after it first slows under `REST_SPEED`. */
 export const WRECK_REST_S = 1;
@@ -114,7 +119,9 @@ export class DeformableCar extends CarParts {
   get hingesLatched(): boolean {
     return !this.swingFree();
   }
-  /** The panels on the body's skin (`panelTiesOf`), in this order: hood, boot lid, left and right door, front and rear bumper. The lids' rims ride it; what they all hide of it is drawn sunk under them. */
+  /** The parts that sit on the body's skin (`partsOnSkin`). */
+  private readonly onSkin = this.partsOnSkin();
+  /** The panels on the body's skin (`panelTiesOf`), in this order: hood, boot lid, left and right door, front and rear bumper, then the parts on it. The lids' rims ride it; what they all hide of it is drawn sunk under them. */
   private readonly ties = panelTiesOf(
     this.style,
     [
@@ -125,6 +132,7 @@ export class DeformableCar extends CarParts {
       { geometry: this.bumperMeshes[0]!.geometry, rest: this.coverRides[0]!.rest, origin: this.bumperParts[0].restPos, rides: false, slivers: false },
       { geometry: this.bumperMeshes[1]!.geometry, rest: this.coverRides[1]!.rest, origin: this.bumperParts[1].restPos, rides: false, slivers: false },
     ],
+    this.onSkin,
     this.body.geometry,
     this.deform.restSkin,
   );
@@ -135,8 +143,10 @@ export class DeformableCar extends CarParts {
     { part: this.doorParts[1]!, mesh: this.doorMeshR, pose: null },
     { part: this.bumperParts[0], mesh: this.bumperMeshes[0]!, pose: this.coverHangs[0] },
     { part: this.bumperParts[1], mesh: this.bumperMeshes[1]!, pose: this.coverHangs[1] },
-  ], this);
+  ], this.onSkin, this);
   private cageRig: CageRig | null = null;
+  /** The write of the drawn skin (`skinSerial`) the body's lamps stand on. */
+  private lampsAt = -1;
   /** The car's contact shape: its drawn body (`CarCage`), fitted by `refitCage`. */
   get cage(): CarCage {
     return (this.cageRig ??= new CageRig(this)).cage;
@@ -752,7 +762,6 @@ export class DeformableCar extends CarParts {
       if (this.panelsFollow && !this.hoodPart.detached && this.hoodPart.hingeT !== this.hoodRidgeAt) this.deform.skinOwed = true;
       this.deform.update(this.body.geometry);
     }
-    if (this.deform.skinnedThisFrame) this.poseLamps();
     // A load crushes the roof's skin with the masses at rest: the headliner follows it too. Before the panels: the bonnet's hold reads the shell and the bay.
     if (this.deform.massActive || this.deform.skinnedThisFrame) this.fitInterior();
     if (this.panelsFollow) {
@@ -766,14 +775,27 @@ export class DeformableCar extends CarParts {
       this.smoothDrawnSkin();
       if (this.panelsFollow) this.poseOpenShells();
     } else if (heldRewrote && this.nearView) this.roundHeldShells();
-    if (this.panelsFollow) this.followGlass();
+    if (this.panelsFollow) this.followParts();
     this.finishSkin();
     if (this.hullHelper?.visible) this.updateHullHelper();
     this.settleCasters();
   }
 
+  /** What the car binds to its body's skin: each bumper's grille or plate, the lamps, the side markers and a high brake lamp. A lid's lamps are left out: the lid already hides the skin under them. */
+  private partsOnSkin(): SkinPart[] {
+    const fittings = [0, 1].flatMap((i): SkinPart[] => {
+      const { fitting } = this.coverRides[i]!;
+      const seat = this.fittingOf(i);
+      return fitting === null ? [] : [{ geometry: seat.drawn, seat, on: fitting.onLid ? LID_AT : BUMPERS_AT + i }];
+    });
+    const lamps = this.lamps.map(({ seat, kind, side }): SkinPart => ({ geometry: drawnLamp(this.style, kind, side).geometry, seat, on: -1 }));
+    const markers = this.lampFittings.filter(({ lid }) => lid === null).map(({ seat, kind }): SkinPart => ({ geometry: kind === "brake" ? brakeLampUnit() : sideMarkerUnit(), seat, on: -1 }));
+    return [...fittings, ...lamps, ...markers];
+  }
+
   /** Last of every write of the drawn skin or of a panel over it: each bumper cover laid on it and hung, then what the panels of a dented car hide of it sunk under them (`SkinSink`). Whoever reads or writes that skin raises it first. */
   private finishSkin(): void {
+    this.seatLamps();
     // A bumper hangs by its cover's lowest point over the road: laid on another skin, it is hung again.
     for (let i = 0; i < 2; i++) if (this.coverStale(i)) this.posePart(this.bumperParts[i]!);
     if (!this.panelsFollow) return;
@@ -789,7 +811,6 @@ export class DeformableCar extends CarParts {
     }
     this.raiseSkin();
     this.deform.flushSkin(this.body.geometry);
-    this.poseLamps();
     this.fitInterior();
     if (this.panelsFollow) {
       this.skinPanels();
@@ -858,6 +879,13 @@ export class DeformableCar extends CarParts {
     write(this.body, this.hood);
     this.deform.skinWrites++;
     this.finishSkin();
+  }
+
+  /** The body's lamps on its drawn skin as it was last written, the tyres' hold on it included: a fender lifted off its tyre after its lamp was seated stood 5 cm over the lens. */
+  private seatLamps(): void {
+    if (this.lampsAt === this.skinSerial) return;
+    this.lampsAt = this.skinSerial;
+    this.poseLamps();
   }
 
   /** Counts the writes of the body's drawn skin: a dent's, a reset's, a state's off the wire, a tyre hold's lift. The mesh's version counts more: the sinking and the blend between two frames move it too. */
@@ -930,7 +958,7 @@ export class DeformableCar extends CarParts {
       smoothNormals(this.trunk.geometry, this.trunkRest, strength, this.drawnRest("trunk"));
       // The pane a roof-hinged gate carries is part of its loose shape, shattered or not.
       for (const g of this.glassPanes) {
-        if (g.mesh.parent !== this.trunk || !g.skin || !g.restVerts) continue;
+        if (g.mesh.parent !== this.trunk || !g.skin) continue;
         this.deform.skinPanel(g.mesh.geometry, g.restVerts, g.skin, _zero);
       }
     } else if (p === this.lightBarPart) this.skinLightBar();
@@ -1074,11 +1102,13 @@ export class DeformableCar extends CarParts {
     if (!this.doorParts[1]!.detached) this.deform.skinPoints(this.doorMeshR.geometry, this.doorRRest, this.doorRSkin, "doorRight", this.doorROrigin);
     this.seatDoorCards();
     if (this.lightBar && !this.lightBarPart!.detached) this.skinLightBar();
-    for (const g of this.glassPanes) {
-      if (!g.skin || !g.restVerts || g.state === "shattered") continue;
-      this.deform.skinPanel(g.mesh.geometry, g.restVerts, g.skin, _zero);
-    }
     const skin = this.body.geometry.getAttribute("position").array as Float32Array;
+    for (const g of this.glassPanes) {
+      if (g.state === "shattered") continue;
+      if (g.skin) this.deform.skinPanel(g.mesh.geometry, g.restVerts, g.skin, _zero);
+      else if (g.rim) ridePane(g.mesh.geometry, g.restVerts, g.rim, SIDE_PANE_COLUMNS, skin);
+      else if (g.paint && !this.doorParts[g.paint.door]!.detached) this.deform.skinPoints(g.mesh.geometry, g.restVerts, g.paint.table, g.parts[0]!, g.paint.origin);
+    }
     for (const t of this.trims) {
       if (t.door !== null && this.doorParts[t.door]!.detached) continue;
       if (t.ride) rideSkin(t.mesh.geometry, t.ride, skin, t.origin);
@@ -1167,11 +1197,11 @@ export class DeformableCar extends CarParts {
     return k === 1 && !this.hoodOff() ? (this.hoodTyres?.unheldSerial() ?? -1) : -1;
   }
 
-  /** The meshes the crush skin writes (`updateSkin`): the body, the lids, the door skins, the light bar, the skinned panes and the bumpers, whose covers ride the body's (`rideCover`). */
+  /** The meshes the crush skin writes (`updateSkin`): the body, the lids, the door skins, the light bar, the panes and the bumpers, whose covers ride the body's (`rideCover`). */
   skinGeometries(): THREE.BufferGeometry[] {
     const geometries = [this.body.geometry, this.hood.geometry, this.trunk.geometry, this.doorMeshL.geometry, this.doorMeshR.geometry];
     if (this.lightBar) geometries.push(this.lightBar.geometry);
-    for (const pane of this.glassPanes) if (pane.skin) geometries.push(pane.mesh.geometry);
+    for (const pane of this.glassPanes) geometries.push(pane.mesh.geometry);
     for (const mesh of this.bumperMeshes) geometries.push(mesh.geometry);
     return geometries;
   }
@@ -1181,11 +1211,10 @@ export class DeformableCar extends CarParts {
     this.takeNetState(deform, parts, false);
     this.raiseSkin();
     if (this.deform.skinnedThisFrame) {
-      this.poseLamps();
       this.skinPanels();
       this.smoothDrawnSkin();
     }
-    this.followGlass();
+    this.followParts();
     this.fitInterior();
     this.finishSkin();
     if (this.hullHelper?.visible) this.updateHullHelper();
@@ -1320,13 +1349,13 @@ export class DeformableCar extends CarParts {
     this.raiseSkin();
     this.deform.flushSent(this.body.geometry);
     this.skinRewritten();
-    this.poseLamps();
     this.fitInterior();
     if (this.panelsFollow) this.skinPanels();
     this.smoothDrawnSkin();
+    this.seatLamps();
     if (!this.panelsFollow) return;
     this.poseOpenShells();
-    this.followGlass();
+    this.followParts();
     this.finishSkin();
   }
 

@@ -104,7 +104,7 @@ const bumperLamps: Of = (car) => bumperShapes(car, "lamps").map(({ end, shape, p
 
 const bodyLamps: Of = (car) => car.lamps.map(({ seat, kind, side }) => {
   const lamp = `${kind} ${side > 0 ? "r" : "l"}`;
-  return { ...BLANK, kind: "lamp", part: `${lamp} lamp`, shape: { geometry: drawnLamp(car.style, kind, side).geometry, object: seat }, on: ["body"], over: ["hood", "boot lid", "front cover", "rear cover"], source: "Lamp.anchor", eyes: "lamp", lamp };
+  return { ...BLANK, kind: "lamp", part: `${lamp} lamp`, shape: { geometry: drawnLamp(car.style, kind, side).geometry, object: seat }, on: ["body"], over: ["hood", "boot lid", "front cover", "rear cover"], source: "Lamp.hold", eyes: "lamp", lamp };
 });
 
 const lampFittings: Of = (car) => car.lampFittings.map(({ seat, kind, lid, share }, at) => {
@@ -145,7 +145,7 @@ const paneHolder = (car: DeformableCar, parent: THREE.Object3D | null): { on: Su
 
 const glass: Of = (car) => car.glassPanes.map(({ name, mesh, parts }) => {
   const { on, rides } = paneHolder(car, mesh.parent);
-  return { ...BLANK, kind: "glass", part: `${name} glass`, shape: { geometry: mesh.geometry, object: mesh }, on: [on], source: rides === null ? `GlassPane.parts (${parts.join(", ")})` : "GlassPane.mesh.parent", foot: true, sheet: true, eyes: "facing", rides };
+  return { ...BLANK, kind: "glass", part: `${name} glass`, shape: { geometry: mesh.geometry, object: mesh }, on: [on], source: rides !== null ? "GlassPane.mesh.parent" : name.startsWith("quarter") ? "GlassPane.rim" : `GlassPane.parts (${parts.join(", ")})`, foot: true, sheet: true, eyes: "facing", rides };
 });
 
 const mirrors: Of = (car) => SIDES.map(([side, i, , , kind]) => {

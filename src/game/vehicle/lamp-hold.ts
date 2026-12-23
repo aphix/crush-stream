@@ -1,0 +1,231 @@
+import * as THREE from "three";
+import type { LampKind } from "./car-materials.ts";
+import type { BodyStyle } from "./car-variants.ts";
+import { type CoverTie, poseTied, tieToFaces } from "./cover-tie.ts";
+import { anchorOnSkin, poseOnSkin, type SkinAnchor } from "./lamp-lights.ts";
+import { drawnLamp, LAMP_LAYER, lampRest, lampSeatAt } from "./part-variants.ts";
+
+/** A lamp is held at this many of its lens's points, spread as far apart as they go. */
+const HOLDS = 16;
+/** Skin further (m) than this from the lens at rest holds none of it. */
+const REACH = 0.05;
+/** Steps a fit takes at most; it stops once a step turns the lamp less than `TURN_MIN` (rad), or the holds stand off by a thousandth of a millimetre together (`EVEN`, m⁴, as `uneven` reads it). */
+const STEPS = 16;
+const TURN_MIN = 1e-7;
+const EVEN = 1e-24;
+/** What a step is damped by at first, as a share of what it solves; and at most, past which no better turn is found. */
+const DAMPED = 1e-4;
+const DAMPED_MAX = 1e3;
+
+/**
+ * A body lamp held to the skin all over its lens. Its seat keeps to the spot of skin it was built on (`anchor`); the rigid lamp turns about it until its lens stands as evenly over the
+ * skin as it can, each hold read from the face that was under it. Shared by every car of the style.
+ */
+export interface LampHold {
+  tie: CoverTie;
+  anchor: SkinAnchor;
+  /** (Float32Arrays, as all three's `fromArray` is handed here: `pointAt` says why.) The holds as built, from the seat, and the way the lens faces at each (x, y, z each, in the car's axes). */
+  rest: Float32Array;
+  out: Float32Array;
+  /** The seat's turn as built. */
+  turn: THREE.Quaternion;
+}
+
+const HELD = new WeakMap<BodyStyle, Map<string, LampHold>>();
+/** Where the skin puts the holds now, and the normal equations of one step: the symmetric matrix (xx, xy, xz, yy, yz, zz), then the right side. */
+const PLACES = new Float32Array(HOLDS * 3);
+const EQUATIONS = new Float64Array(9);
+const _fit = new THREE.Quaternion();
+const _tried = new THREE.Quaternion();
+const _step = new THREE.Quaternion();
+const _facet = new THREE.Quaternion();
+const _rest = new THREE.Vector3();
+const _now = new THREE.Vector3();
+const _was = new THREE.Vector3();
+const _is = new THREE.Vector3();
+const _by = new THREE.Vector3();
+
+/** The lens's vertices of the drawn lamp `geometry` (all of one with no lens of its own) at `seat`, and the way they face together. */
+function lensOf(geometry: THREE.BufferGeometry, seat: THREE.Matrix4): { points: THREE.Vector3[]; ways: THREE.Vector3[]; out: THREE.Vector3 } {
+  const layers = geometry.userData.lampLayers as readonly number[] | undefined;
+  const [position, normal] = [geometry.getAttribute("position"), geometry.getAttribute("normal")];
+  const all = Array.from({ length: position.count }, (_, v) => v);
+  const lens = all.filter((v) => layers?.[v] === LAMP_LAYER.lens);
+  const own = lens.length > 0 ? lens : all;
+  const points = own.map((v) => new THREE.Vector3().fromBufferAttribute(position, v).applyMatrix4(seat));
+  const ways = own.map((v) => new THREE.Vector3().fromBufferAttribute(normal, v).transformDirection(seat));
+  return { points, ways, out: ways.reduce((sum, way) => sum.add(way), new THREE.Vector3()).normalize() };
+}
+
+/** `count` of `points` at most (their places in it), each the furthest from those before it, the first the furthest from their middle. */
+function spreadOut(points: readonly THREE.Vector3[], count: number): number[] {
+  const middle = new THREE.Box3().setFromPoints([...points]).getCenter(new THREE.Vector3());
+  const gaps = points.map((p) => p.distanceTo(middle));
+  const chosen: number[] = [];
+  while (chosen.length < count) {
+    const at = gaps.indexOf(Math.max(...gaps));
+    if (chosen.length > 0 && gaps[at]! < 1e-4) break;
+    for (const [i, p] of points.entries()) gaps[i] = chosen.length === 0 ? p.distanceTo(points[at]!) : Math.min(gaps[i]!, p.distanceTo(points[at]!));
+    chosen.push(at);
+  }
+  return chosen;
+}
+
+/** The faces of `skin` near the lens that look its way, three vertices each. */
+function facesUnder(skin: THREE.BufferGeometry, points: readonly THREE.Vector3[], out: THREE.Vector3): number[] {
+  const [positions, index] = [skin.getAttribute("position").array as Float32Array, skin.getIndex()!.array];
+  const near = new THREE.Box3().setFromPoints([...points]).expandByScalar(REACH);
+  const [tri, normal, faces]: [THREE.Triangle, THREE.Vector3, number[]] = [new THREE.Triangle(), new THREE.Vector3(), []];
+  for (let t = 0; t < index.length; t += 3) {
+    const [a, b, c] = [index[t]!, index[t + 1]!, index[t + 2]!];
+    tri.a.fromArray(positions, a * 3);
+    tri.b.fromArray(positions, b * 3);
+    tri.c.fromArray(positions, c * 3);
+    if (near.intersectsTriangle(tri) && tri.getNormal(normal).dot(out) > 0) faces.push(a, b, c);
+  }
+  return faces;
+}
+
+/** How `style`'s `kind` lamp on `side` is held to the body's skin `skin`, which stands as built. */
+export function lampHoldOf(style: BodyStyle, kind: LampKind, side: number, skin: THREE.BufferGeometry): LampHold {
+  const key = `${kind}${side}`;
+  const known = HELD.get(style)?.get(key);
+  if (known) return known;
+  const [origin, turn] = [lampSeatAt(style, kind, side), lampRest(kind, style, new THREE.Quaternion())];
+  const { points, ways, out } = lensOf(drawnLamp(style, kind, side).geometry, new THREE.Matrix4().compose(origin, turn, new THREE.Vector3(1, 1, 1)));
+  const holds = spreadOut(points, HOLDS);
+  const faces = facesUnder(skin, points, out);
+  if (faces.length === 0) throw new Error(`${style.id}: no skin under its ${key} lamp`);
+  const flat = (list: readonly THREE.Vector3[]): number[] => holds.flatMap((v) => list[v]!.toArray());
+  const hold: LampHold = {
+    tie: tieToFaces(flat(points), holds.map((_, i) => i * 3), skin.getAttribute("position").array, faces),
+    anchor: anchorOnSkin(skin, origin, turn),
+    rest: Float32Array.from(flat(points.map((p) => p.clone().sub(origin)))),
+    out: Float32Array.from(flat(ways)),
+    turn,
+  };
+  if (!HELD.has(style)) HELD.set(style, new Map());
+  HELD.get(style)!.set(key, hold);
+  return hold;
+}
+
+/** One step's turn from `EQUATIONS`, damped by `damp`, laid on `from` into `to`; how far (rad) it turns. */
+function turnBy(from: THREE.Quaternion, to: THREE.Quaternion, damp: number): number {
+  const e = EQUATIONS;
+  const extra = damp * (e[0]! + e[3]! + e[5]!) + 1e-30;
+  const xx = e[0]! + extra;
+  const yy = e[3]! + extra;
+  const zz = e[5]! + extra;
+  const xy = e[1]!;
+  const xz = e[2]!;
+  const yz = e[4]!;
+  const cx = yy * zz - yz * yz;
+  const cy = xz * yz - xy * zz;
+  const cz = xy * yz - xz * yy;
+  const over = 1 / (xx * cx + xy * cy + xz * cz);
+  const gx = e[6]!;
+  const gy = e[7]!;
+  const gz = e[8]!;
+  _by.set((cx * gx + cy * gy + cz * gz) * over, (cy * gx + (xx * zz - xz * xz) * gy + (xy * xz - xx * yz) * gz) * over, (cz * gx + (xy * xz - xx * yz) * gy + (xx * yy - xy * xy) * gz) * over);
+  // Half the turn as its tangent: past a right angle a step falls short, and the next makes it up.
+  to.copy(from).premultiply(_step.set(_by.x / 2, _by.y / 2, _by.z / 2, 1).normalize());
+  return _by.length();
+}
+
+/** Adds `w` times the square of (x, y, z) to the matrix of `EQUATIONS`. */
+function addSquare(w: number, { x, y, z }: THREE.Vector3): void {
+  const e = EQUATIONS;
+  e[0] = e[0]! + w * x * x;
+  e[1] = e[1]! + w * x * y;
+  e[2] = e[2]! + w * x * z;
+  e[3] = e[3]! + w * y * y;
+  e[4] = e[4]! + w * y * z;
+  e[5] = e[5]! + w * z * z;
+}
+
+/** Turns `_fit` until the holds lie nearest to their places, both about their own middles: the turn the skin under the lens took as a whole. */
+function turnWithSkin(rest: Float32Array): void {
+  const share = 3 / rest.length;
+  _was.set(0, 0, 0);
+  _is.set(0, 0, 0);
+  for (let i = 0; i < rest.length; i += 3) {
+    _was.add(_rest.fromArray(rest, i));
+    _is.add(_now.fromArray(PLACES, i));
+  }
+  _was.multiplyScalar(share);
+  _is.multiplyScalar(share);
+  _fit.identity();
+  for (let step = 0; step < STEPS; step++) {
+    const e = EQUATIONS.fill(0);
+    for (let i = 0; i < rest.length; i += 3) {
+      _rest.fromArray(rest, i).sub(_was).applyQuaternion(_fit);
+      _now.fromArray(PLACES, i).sub(_is);
+      const long = _rest.lengthSq();
+      addSquare(-1, _rest);
+      e[0] = e[0]! + long;
+      e[3] = e[3]! + long;
+      e[5] = e[5]! + long;
+      _by.crossVectors(_rest, _now);
+      e[6] = e[6]! + _by.x;
+      e[7] = e[7]! + _by.y;
+      e[8] = e[8]! + _by.z;
+    }
+    if (turnBy(_fit, _fit, 1e-9) < TURN_MIN) return;
+  }
+}
+
+/** How uneven the lamp turned by `turned` about its seat at `at` stands over the skin: the sum of each hold's fourth power (m⁴) of its height off its place, along the lens's own way out, so the worst leads. `solve`: with the next step's `EQUATIONS`. */
+function uneven({ rest, out }: LampHold, at: THREE.Vector3, turned: THREE.Quaternion, solve: boolean): number {
+  if (solve) EQUATIONS.fill(0);
+  let sum = 0;
+  for (let i = 0; i < rest.length; i += 3) {
+    _was.fromArray(out, i);
+    _rest.fromArray(rest, i);
+    const built = _rest.dot(_was);
+    _was.applyQuaternion(turned);
+    _now.fromArray(PLACES, i).sub(at).negate();
+    const off = built + _now.dot(_was);
+    sum += off * off * off * off;
+    if (!solve) continue;
+    _by.crossVectors(_was, _now);
+    addSquare(3 * off * off, _by);
+    const pull = -off * off * off;
+    EQUATIONS[6] = EQUATIONS[6]! + pull * _by.x;
+    EQUATIONS[7] = EQUATIONS[7]! + pull * _by.y;
+    EQUATIONS[8] = EQUATIONS[8]! + pull * _by.z;
+  }
+  return sum;
+}
+
+/** Turns `_fit` about the seat at `at` until no step makes the lens stand more evenly over the skin (Levenberg and Marquardt); how uneven it still stands. */
+function settle(hold: LampHold, at: THREE.Vector3): number {
+  let least = uneven(hold, at, _fit, true);
+  let damp = DAMPED;
+  for (let step = 0; step < STEPS && least > EVEN && damp < DAMPED_MAX; step++) {
+    const angle = turnBy(_fit, _tried, damp);
+    const tried = uneven(hold, at, _tried, false);
+    if (tried >= least) {
+      damp *= 10;
+      continue;
+    }
+    _fit.copy(_tried);
+    least = uneven(hold, at, _fit, true);
+    damp /= 10;
+    if (angle < TURN_MIN) break;
+  }
+  return least;
+}
+
+/** Seats the lamp `hold` holds on the body's skin `skin` as that is now. It starts from the turn the skin under the lens took, or from its seat's own face where that ends more even, so it never stands less even than on that face alone. Allocates nothing. */
+export function poseLampHeld(hold: LampHold, skin: ArrayLike<number>, outPos: THREE.Vector3, outQuat: THREE.Quaternion): void {
+  poseTied(hold.tie, skin, PLACES);
+  poseOnSkin(hold.anchor, skin, outPos, outQuat);
+  _facet.copy(hold.turn).conjugate().premultiply(outQuat);
+  turnWithSkin(hold.rest);
+  const least = settle(hold, outPos);
+  if (least > EVEN && uneven(hold, outPos, _facet, false) < least) {
+    _fit.copy(_facet);
+    settle(hold, outPos);
+  }
+  outQuat.copy(_fit).multiply(hold.turn);
+}
