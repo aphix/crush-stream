@@ -190,6 +190,8 @@ export async function standInRenderer(): Promise<{ renderer: WebGPURenderer; gpu
   const renderer = new WebGPURenderer({ canvas: element(), device: gpu });
   await renderer.init();
   if (!(renderer.backend instanceof WebGPUBackend)) throw new Error("three fell back from the stand-in device");
+  // three starts its own frame loop at the first render, on the page's `self`, which node has none of: this one asks for a frame and is never given it.
+  Reflect.get(renderer, "_animation").setContext({ requestAnimationFrame: () => 1, cancelAnimationFrame() {} });
   renderer.setRenderTarget(new RenderTarget(TARGET_PIXELS, TARGET_PIXELS));
   return { renderer, gpu };
 }
