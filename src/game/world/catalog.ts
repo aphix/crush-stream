@@ -480,8 +480,8 @@ function monumentSpec(bricks: readonly Brick[]): PrefabSpec {
   return { body: "solid", collider: bricks.map(brickCollider), foot: hypot2(hx, hz), size: [2 * hx, bricksTop(bricks), 2 * hz], mass: 0, material: MAT.MARBLE };
 }
 
-/** The muscle coupe's front bumper bar's depth (m): its bounds from front to back. */
-const MUSCLE_BUMPER_DEPTH = 0.24;
+/** The muscle coupe's front bumper (m): half its width and its depth front to back, how deep its face is, and |x| from which its ends sweep back to the arches. */
+const MUSCLE_BUMPER = { half: 0.732, depth: 0.24, face: 0.075, ends: 0.62 } as const;
 
 /** A parked car's spec: drawn only, its footprint its box's plan. */
 function parkedSpec({ wide, long, tall }: (typeof PARKED_CARS)[number]): PrefabSpec {
@@ -506,7 +506,18 @@ export const PREFABS: Record<PrefabId, PrefabSpec> = {
   // 30 kg: shuts a sprung hatch dropped 1 m on it (18 kg is the least) and costs a car 2.1 % (`KNOCK_CAR_MASS`); its drawn build, 9 mm softwood ply (4.95 kg/m², a 2440×1220 sheet is 14.74 kg) over 5.53 m² plus 0.03 m³ of pine posts, is ~43 kg, a 3 % cost.
   crate: { body: "knock", collider: [{ kind: "box", hx: 0.5, hz: 0.5 }], foot: Math.SQRT1_2, size: [1, 1, 1], mass: 30, material: MAT.CRATE_WOOD },
   // The muscle coupe's front bumper bar (`bumperFront`'s bounds), at `CLASSES.muscle.bumperKg[0]`.
-  [PREFAB.muscleBumper]: { body: "knock", collider: [{ kind: "box", hx: 0.732, hz: MUSCLE_BUMPER_DEPTH / 2 }], foot: 0.75, size: [1.464, 0.228, MUSCLE_BUMPER_DEPTH], mass: 27, material: MAT.BUMPER_CHROME },
+  [PREFAB.muscleBumper]: {
+    body: "knock",
+    // A U seen from above: its face, then its two ends.
+    collider: [
+      { kind: "box", hx: MUSCLE_BUMPER.ends, hz: MUSCLE_BUMPER.face / 2, z: (MUSCLE_BUMPER.depth - MUSCLE_BUMPER.face) / 2 },
+      ...[-1, 1].map((s): Collider => ({ kind: "box", hx: (MUSCLE_BUMPER.half - MUSCLE_BUMPER.ends) / 2, hz: MUSCLE_BUMPER.depth / 2, x: (s * (MUSCLE_BUMPER.half + MUSCLE_BUMPER.ends)) / 2 })),
+    ],
+    foot: 0.75,
+    size: [2 * MUSCLE_BUMPER.half, 0.228, MUSCLE_BUMPER.depth],
+    mass: 27,
+    material: MAT.BUMPER_CHROME,
+  },
   // Wheels lie on their face at a popped wheel's weight (`WHEEL_KG_PER_M3` of the disk): the sedan's tyre, and the monster's (radius and width x `wheelScale` 1.73).
   [PREFAB.monsterWheel]: { body: "knock", collider: [{ kind: "circle", r: 0.614 }], foot: 0.62, size: [1.228, 0.63, 1.228], mass: 184, material: MAT.TYRE },
   [PREFAB.carWheel]: { body: "knock", collider: [{ kind: "circle", r: 0.342 }], foot: 0.35, size: [0.684, 0.22, 0.684], mass: 20, material: MAT.TYRE },

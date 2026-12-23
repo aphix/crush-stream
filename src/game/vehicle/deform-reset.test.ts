@@ -12,11 +12,12 @@ import { BUMPER_F, CLASS_HUBS, CLASS_LIFT } from "./constants.ts";
  * Every field of a deform as plain data, nested and typed arrays included; −0, NaN and ±Infinity kept apart. The G / P
  * debug views (`helper`, `particleHelper`) are scene objects the view owns, and `kernelIn` / `kernelSet` are the WASM skin's
  * scratch and its style's placed tables (both built on the first skin, the scratch rewritten by each), not the deform's state.
+ * `skinWrites` counts how often the drawn skin was written and only ever rises: what is laid on the skin is keyed on it.
  */
 function fields(d: object): unknown {
   const num = (x: unknown) => (typeof x === "number" && (Object.is(x, -0) || !Number.isFinite(x)) ? String(Object.is(x, -0) ? "-0" : x) : x);
   const plain = (k: string, v: unknown) =>
-    k === "helper" || k === "particleHelper" || k === "kernelIn" || k === "kernelSet" ? undefined : ArrayBuffer.isView(v) ? Array.from(v as Float64Array, num) : v instanceof Map ? [...v] : num(v);
+    k === "helper" || k === "particleHelper" || k === "kernelIn" || k === "kernelSet" || k === "skinWrites" ? undefined : ArrayBuffer.isView(v) ? Array.from(v as Float64Array, num) : v instanceof Map ? [...v] : num(v);
   return JSON.parse(JSON.stringify(d, plain));
 }
 
@@ -38,8 +39,10 @@ describe("given two cars that have crashed head-on at 20 m/s each for 90 frames,
       for (const car of w.cars) car.updateSkin();
     }
     expect(a.crashed && a.deform.massActive, "the head-on never crashed the car").toBeTruthy();
+    const writes = a.deform.skinWrites;
     a.resetVisual();
     built.resetVisual();
+    expect(a.deform.skinWrites, "the reset counts as a write of the skin, so the covers are laid again").toBeGreaterThan(writes);
     assertSameDigest(fields(a.deform), fields(built.deform), "deform after reset");
   });
 });
