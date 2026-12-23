@@ -7,7 +7,7 @@ import { barReach } from "../deform/deform-rig.ts";
 import { PUSH_BAR_DRAWN_MIN, PUSH_BAR_REACH } from "./car-materials.ts";
 import { bootPivot, HOOD_CRUSH_ON, HOOD_CRUSH_RANGE, lidAccel } from "./hinge-spec.ts";
 import { cellIsOver, clearanceCellsOf } from "./clearance-cells.ts";
-import { hingePose, INTERIOR_MASSES, interiorPose, notePosed, posesFromOwnState, standsAsPosed } from "./part-pose.ts";
+import { hingePose, INTERIOR_MASSES, interiorPose, notePosed, POSE_EPSILON, posesFromOwnState, standsAsPosed } from "./part-pose.ts";
 import { activeGround, groundTopOver, NO_FLOOR } from "../world/ground.ts";
 import { UPRIGHT_UP_Y } from "./car-suspension.ts";
 import type { MassName } from "../kernel/rig-spec.ts";
@@ -260,8 +260,6 @@ const _bakedL = new THREE.Vector3();
 const _bakedR = new THREE.Vector3();
 /** The ground-height signature slot of a plan corner with no ground under it (`poseInputsChanged`). */
 const POSE_NO_FLOOR = -1e6;
-/** An input moved less than this (m, rad or the unit of the value) from what the parts were last posed at is no change: a resting wreck's masses are re-derived through the frame's inverse each slice and differ by 1e-13. A nanometre moves no pixel; a slow creep is seen once it adds up, as the comparison is against the last pose, not the last slice. */
-const POSE_EPSILON = 1e-9;
 const _hinge = new Float64Array(7);
 /** The road under an arch shell in its body's frame (`shellFloor`, `poseShell`'s `floor`), and the world point and normal it is read at. */
 const _floor = new Float64Array(4);
