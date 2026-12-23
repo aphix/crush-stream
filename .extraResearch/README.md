@@ -210,6 +210,7 @@ Treat model-written prose as leads, not facts; cite the listed sources.
 | `gta-v-on-foot-controls.md` | GTA V's on-foot keyboard, mouse and pad layout (the weapon wheel on hold-Tab / LB, scroll steps weapons, F / Y enters a car); the layout the on-foot controls copy (owner, 2026-11-27) |
 | `perplexity/2026-11-27-gta-v-on-foot-controls.md` | The lead behind `gta-v-on-foot-controls.md`; what is verified is quoted there (owner) |
 | `perplexity/2026-11-27-steam-controller-browser-gamepad.md` | How a Steam Controller reaches a browser's Gamepad API; see `gta-v-on-foot-controls.md` for what was checked (owner) |
+| `gta-6-reflections.md` | GTA 6's reflections: ray-traced at a low resolution against a simplified scene, screen-space reflections on top, 30 fps target; no published cost, so "cheap" is unproven. Read at the sources, no Perplexity answer behind it (owner, 2026-12-23) |
 
 ## Papers (`papers/`)
 
