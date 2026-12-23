@@ -133,6 +133,8 @@ export class PartSeat extends THREE.Object3D {
       this.looseMesh = new THREE.Mesh(geo, loosePartsMaterial());
       this.looseMesh.castShadow = false;
       this.looseMesh.receiveShadow = false;
+      // A plateless rear bumper's trim has no triangles: shown, it would cost a draw of nothing.
+      this.looseMesh.visible = geo.getAttribute("position").count > 0;
     }
     this.paintLoose(this.looseMesh.geometry);
     if (this.looseMesh.parent !== this) this.add(this.looseMesh);

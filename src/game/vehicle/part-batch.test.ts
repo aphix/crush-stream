@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { DETAIL_LEVELS } from "../present/car-detail.ts";
 import { DeformableCar } from "./car.ts";
 import { blankNearest, Faces, trianglesOf } from "../kernel/surface-faces.test-util.ts";
-import { BUMPER_F, DRIVER_SIDE } from "./constants.ts";
+import { BUMPER_F, BUMPER_R, DRIVER_SIDE } from "./constants.ts";
 import { CAR_STYLES, CAR_STYLE_IDS, drawnStyle } from "./car-variants.ts";
 import { windshieldBaseY } from "./car-glass.ts";
 import { applyDents, DENT_MIN_DV, recordDent } from "./loose-dent.ts";
@@ -398,6 +398,18 @@ describe("given cars in batches, one that loses a door or its front bumper", () 
     expect(batch.drawn(PART_KIND.grille)).toBe(CARS - 1);
     expect(cars[0]!.partSeats[PART_KIND.tailTrim]!.loose).toBe(false);
     expect(batch.drawn(PART_KIND.tailTrim)).toBe(CARS);
+  });
+
+  test("when a rear bumper is torn, then its trim's own mesh is shown with the plate on it and hidden on a plateless bumper, whose trim has no triangles", () => {
+    const { car } = stage();
+    for (const plateless of [true, false]) {
+      const id = CAR_STYLE_IDS.find((style) => (CAR_STYLES[style].bumpers.rear.plateless === true) === plateless)!;
+      const torn = car(10, id);
+      torn["detachPart"](torn["parts"].find((p) => p.name === BUMPER_R)!, 0, SHOVE);
+      const [trim] = looseMeshes(torn.partSeats[PART_KIND.tailTrim]!);
+      expect(trim!.geometry.getAttribute("position").count === 0, `control: the ${id}'s trim has no triangles`).toBe(plateless);
+      expect(trim!.visible, `the ${id}'s torn trim shown`).toBe(!plateless);
+    }
   });
 
   test("when the torn bumper is dented at its grille, then only the grille's own mesh moves, within the dent's reach of the contact", () => {
