@@ -4,11 +4,12 @@ import { runWall } from "../contact/crash-scenarios.test-util.ts";
 import { newWorld, stepWorld } from "../engine/world-step.ts";
 import { QUIET_HZ } from "../kernel/constants.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
-import { coverOf, coverReading, gapToSkin, hiddenOf, solidFaces, trianglesOf } from "./bumper-cover.test-util.ts";
+import { Faces, trianglesOf } from "../kernel/surface-faces.test-util.ts";
 import { BUMPER_COVERS } from "./bumper-covers.ts";
 import { darkFace } from "./bumper-dark.test-util.ts";
 import { fitCover } from "./bumper-fit.test-util.ts";
-import { movedOff, standsOf } from "./fitting-stand.test-util.ts";
+import { builtFit, CarFit } from "./fit-read.test-util.ts";
+import { HIDDEN_CM2 } from "./fit-table.test-util.ts";
 import { makeBumperShell } from "./car-bumper-shell.ts";
 import { makeBumperGeometry } from "./car-mesh.ts";
 import { DeformableCar } from "./car.ts";
@@ -17,8 +18,6 @@ import { lowest, RESTS } from "./loose-step.test-util.ts";
 import { paint } from "./test-support.ts";
 import { CAR_STYLE_IDS, CAR_STYLES } from "./car-variants.ts";
 
-/** The most of a cover (cm²) any outside view may find under the car's skin, or of its inlay under the cover. */
-const HIDDEN_CM2 = 1;
 /** The furthest (mm) a cover may stand from both the skin and the bumper it is styled on: its corners stand clear of the body's own turn, under the sill where no skin is. */
 const STRAY_MM = 65;
 /** How far (m) a bumper may move apart from the skin round it after a light hit on the car's other end, and that hit's speed (km/h). */
@@ -51,8 +50,6 @@ const DRIVEN_FRAMES = 10;
 /** The most (m) further than the nearest skin there is that a place of a cover may be tied, and that the skin two neighbouring places are tied to may stand apart past the places themselves (the hatchback's rear, 46 mm). */
 const TIED_M = 0.06;
 const FEET_APART_M = 0.05;
-/** The body's triangles within this far (m) of a cover are the skin it may be tied to. */
-const SKIN_NEAR_M = 0.09;
 /** A bumper's place as the skin under its cover is told it, and as it stands: apart by rounding alone (m, and in unit rotation components). */
 const SAME_PLACE = 1e-6;
 /** The baked file's unit: tenths of a millimetre. */
@@ -61,16 +58,34 @@ const UNITS = 1e4;
 /** Every style's bumper ends: [style id, front]. */
 const ENDS = CAR_STYLE_IDS.flatMap((id) => ([true, false] as const).map((front) => [id, front] as const));
 
+/** The furthest (mm) a point of the `id`'s drawn cover stands from both the skin round it and the bumper it was styled on, and where: a fin. */
+function strayOf(id: (typeof CAR_STYLE_IDS)[number], front: boolean): { mm: number; at: string } {
+  const { seat } = CAR_STYLES[id].bumpers[front ? "front" : "rear"];
+  const { part, on } = builtFit(id).shapes(front ? "front cover" : "rear cover");
+  const styled = trianglesOf(makeBumperGeometry(front, CAR_STYLES[id]), new THREE.Matrix4().makeTranslation(0, seat.y, front ? seat.z : -seat.z));
+  const against = new Faces("skin and styled bumper", [...on, ...styled]);
+  const p = new THREE.Vector3();
+  const gaps = Array.from({ length: part.length / 3 }, (_, k) => against.gapTo(p.fromArray(part, k * 3)));
+  const worst = gaps.indexOf(Math.max(...gaps));
+  return { mm: gaps[worst]! * 1000, at: part.slice(worst * 3, worst * 3 + 3).map((v) => v.toFixed(3)).join(",") };
+}
+
 describe("given each style's bumper ends, drawn and as the contact cage reads them", () => {
   for (const [id, front] of ENDS) {
     const end = front ? "front" : "rear";
     const style = CAR_STYLES[id];
 
     it(`when the ${id}'s ${end} bumper is looked at from thirty-six views outside, then no more than ${HIDDEN_CM2} cm² of it lies under the body or a lid, nor of its black inlay under its own cover, and none of it stands off as a fin`, () => {
-      const read = coverReading(style, front);
-      expect(read.skin, `${id} ${end}: cm² of cover under the skin, seen from ${read.view} at ${read.at}`).toBeLessThanOrEqual(HIDDEN_CM2);
-      expect(read.inlay, `${id} ${end}: cm² of inlay under the cover, seen from ${read.inlayAt}`).toBeLessThanOrEqual(HIDDEN_CM2);
-      expect(read.stray, `${id} ${end}: mm off the skin and the styled bumper at ${read.strayAt}`).toBeLessThan(STRAY_MM);
+      const fit = builtFit(id);
+      const covers = fit.held.filter(({ part }) => part === `${end} cover` || part === `${end} inlay`);
+      expect(covers.map(({ kind }) => kind), "the control: the cover was read").toContain("bumper cover");
+      for (const { part } of covers) {
+        const { note, through } = fit.rows(part)[0]!;
+        expect(note, `${id} ${part}: why it was not read`).toBe("");
+        expect(through!.cm2, `${id} ${part}: cm² of it under what it lies on, seen from ${through!.toEye.join()} at ${through!.at.join()}`).toBeLessThanOrEqual(HIDDEN_CM2);
+      }
+      const stray = strayOf(id, front);
+      expect(stray.mm, `${id} ${end}: mm off the skin and the styled bumper at ${stray.at}`).toBeLessThan(STRAY_MM);
     });
 
     it(`when the ${id}'s ${end} cover is fitted again, then the baked file holds it point for point (scripts/bake-bumper-covers.mjs writes it)`, () => {
@@ -135,16 +150,9 @@ describe("given a car whose bumper a light hit pushed in 5 cm", () => {
     it(`when the ${id}'s dented ${end} is looked at from thirty-six views outside, then no more than ${most} cm² of its cover lies under the body or a lid`, () => {
       const { car, crush } = dentedCar(id, front);
       expect(crush, "the control: the hit pushed the bumper in").toBeGreaterThanOrEqual(DENT_M);
-      car.flushDeferredSkin();
-      car.updateSkin();
-      car.group.updateMatrixWorld(true);
-      const inverse = car.group.matrixWorld.clone().invert();
-      const look = car.lookMeshes();
-      const mesh = look.bumpers[front ? 0 : 1]!;
-      const own = (m: THREE.Mesh): THREE.Matrix4 => inverse.clone().multiply(m.matrixWorld);
-      const skin = [look.body, look.hood, look.trunk].flatMap((m) => trianglesOf(m.geometry, own(m)));
-      const read = hiddenOf({ ...coverOf(mesh.geometry, own(mesh), CAR_STYLES[id], front), skin }, front);
-      expect(read.skin, `${id} ${end}: cm² of cover under the skin at ${(crush * 100).toFixed(1)} cm of crush, seen from ${read.view} at ${read.at}`).toBeLessThanOrEqual(most);
+      const { note, through } = new CarFit(id, "staged", car).rows(`${end} cover`)[0]!;
+      expect(note, `${id} ${end}: why its cover was not read`).toBe("");
+      expect(through!.cm2, `${id} ${end}: cm² of cover under the skin at ${(crush * 100).toFixed(1)} cm of crush, seen from ${through!.toEye.join()} at ${through!.at.join()}`).toBeLessThanOrEqual(most);
     });
   }
 });
@@ -157,15 +165,14 @@ describe("given a car whose bumper carries a grille or a plate", () => {
     it(`when a light hit has dented the ${id}'s ${front ? "front" : "rear"}, and a ${CORNER_KPH} km/h one its corner, then each corner of its ${what} stands within ${FITTING_M * 100} cm of as far over the cover or the body behind it as built`, () => {
       const i = front ? 0 : 1;
       const built = new DeformableCar(paint(), new THREE.Scene(), null, id);
-      const stands = standsOf(built, front);
       const cornered = new DeformableCar(paint(), new THREE.Scene(), null, id);
       runWall(CORNER_KPH, 0.4, front ? "front" : "rear", { car: cornered });
       for (const [hit, car] of [["light hit", dentedCar(id, front).car], ["corner hit", cornered]] as const) {
         expect(car["bumperParts"][i].detached, `the control: the ${hit} left the bumper on`).toBe(false);
-        const moved = movedOff(car, front, stands);
+        const corners = new CarFit(id, "staged", car).cornersOf(what);
         expect(car["fittingOf"](i).position.distanceTo(built["fittingOf"](i).position), "the control: it moved on its bumper (m)").toBeGreaterThan(1e-4);
-        const read = moved.map((m, k) => `${(m * 100).toFixed(1)} off the ${stands[k]!.on}`).join(", ");
-        expect(Math.max(...moved.map(Math.abs)), `${id} ${what}, ${hit}: its corners' travel off what they stand on (cm): ${read}`).toBeLessThan(FITTING_M);
+        const read = corners.moved.map((cm, k) => `${cm.toFixed(1)} off the ${corners.on[k]}`).join(", ");
+        expect(Math.max(...corners.moved.map(Math.abs)), `${id} ${what}, ${hit}: its corners' travel off what they stand on (cm): ${read}`).toBeLessThan(FITTING_M * 100);
       }
     });
   }
@@ -176,8 +183,7 @@ describe("given a car whose number plate is drawn on its boot lid, its tail push
     const built = (): DeformableCar => new DeformableCar(paint(), new THREE.Scene(), null, id);
 
     it(`when the ${id}'s lid is shut, then opened, then torn off, then each corner of its plate stays within ${FITTING_M * 100} cm of as far over the lid as built`, () => {
-      const stands = standsOf(built(), false);
-      expect(stands.map(({ on }) => on).join(), "the control: what the plate's corners stand on").toBe("lid,lid,lid,lid");
+      expect(builtFit(id).cornersOf("plate").on.join(), "the control: what the plate's corners stand on").toBe("boot lid,boot lid,boot lid,boot lid");
       const { car } = dentedCar(id, false);
       const lid = car["lidPart"];
       const states = [
@@ -187,9 +193,9 @@ describe("given a car whose number plate is drawn on its boot lid, its tail push
       ] as const;
       for (const [state, put, is] of states) {
         put();
-        const moved = movedOff(car, false, stands);
+        const corners = new CarFit(id, "staged", car).cornersOf("plate");
         expect(is(), `the control: the lid is ${state}`).toBe(true);
-        expect(Math.max(...moved.map(Math.abs)), `${id}, lid ${state}: its plate's corners' travel off the lid (cm): ${moved.map((m) => (m * 100).toFixed(1)).join(", ")}`).toBeLessThan(FITTING_M);
+        expect(Math.max(...corners.moved.map(Math.abs)), `${id}, lid ${state}: its plate's corners' travel off the lid (cm): ${corners.moved.map((cm) => cm.toFixed(1)).join(", ")}`).toBeLessThan(FITTING_M * 100);
       }
     });
 
@@ -311,9 +317,8 @@ describe("given each style's bumper covers tied to the skin round them", () => {
     it(`when the ${id}'s ${end} cover is read at rest, then no place of it is tied to skin more than ${TIED_M * 1000} mm further off than the nearest, nor two neighbours to skin ${FEET_APART_M * 1000} mm further apart than they stand`, () => {
       const car = new DeformableCar(paint(), new THREE.Scene(), null, id);
       const ties = tiesOf(car, front);
-      const round = new THREE.Box3().setFromPoints(ties.map((t) => t.place)).expandByScalar(SKIN_NEAR_M);
-      const skin = solidFaces(trianglesOf(car.body.geometry, new THREE.Matrix4())).filter((tri) => round.intersectsTriangle(tri));
-      expect(Math.max(...ties.map((t) => t.far - gapToSkin(skin, t.place))), `${id} ${end}: how much further off than the nearest skin a place is tied (m)`).toBeLessThanOrEqual(TIED_M);
+      const skin = new Faces("body", trianglesOf(car.body.geometry));
+      expect(Math.max(...ties.map((t) => t.far - skin.gapTo(t.place))), `${id} ${end}: how much further off than the nearest skin a place is tied (m)`).toBeLessThanOrEqual(TIED_M);
       const { rows } = BUMPER_COVERS[id][end];
       const apart = ties.flatMap((t, i) => [i % rows < rows - 1 ? ties[i + 1] : undefined, ties[i + rows]].flatMap((next) => (next ? [t.foot.distanceTo(next.foot) - t.place.distanceTo(next.place)] : [])));
       expect(Math.max(...apart), `${id} ${end}: how much further apart than two neighbours their skin stands (m)`).toBeLessThanOrEqual(FEET_APART_M);

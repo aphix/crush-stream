@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "vitest";
 import * as THREE from "three";
 import { DETAIL_LEVELS } from "../present/car-detail.ts";
 import { DeformableCar } from "./car.ts";
-import { faceGap } from "./bumper-cover.test-util.ts";
+import { blankNearest, Faces, trianglesOf } from "../kernel/surface-faces.test-util.ts";
 import { BUMPER_F, DRIVER_SIDE } from "./constants.ts";
 import { CAR_STYLES, CAR_STYLE_IDS, drawnStyle } from "./car-variants.ts";
 import { windshieldBaseY } from "./car-glass.ts";
@@ -151,24 +151,13 @@ describe("given one car of each style, its windshield whole and then shattered",
 
   /** Each vertex of `part`'s geometry against the glass `pane` draws (both in the pane's space): how far out of the glass it stands, nearest facet's side. */
   const offGlass = (part: THREE.BufferGeometry, pane: THREE.BufferGeometry): number[] => {
-    const [pos, glass, index] = [part.getAttribute("position"), pane.getAttribute("position"), pane.index!];
-    const tri = new THREE.Triangle();
-    const [p, q, n] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
-    const out: number[] = [];
-    for (let v = 0; v < pos.count; v++) {
-      p.fromBufferAttribute(pos, v);
-      let [best, off] = [Infinity, 0];
-      for (let t = 0; t < index.count; t += 3) {
-        tri.setFromAttributeAndIndices(glass, index.getX(t), index.getX(t + 1), index.getX(t + 2));
-        const d = faceGap(tri, p, q);
-        if (d >= best) continue;
-        tri.getNormal(n);
-        if (n.z < 0) n.negate();
-        [best, off] = [d, p.clone().sub(q).dot(n) >= 0 ? d : -d];
-      }
-      out.push(off);
-    }
-    return out;
+    const pos = part.getAttribute("position");
+    const glass = new Faces("windshield", trianglesOf(pane));
+    const [p, near] = [new THREE.Vector3(), blankNearest()];
+    return Array.from({ length: pos.count }, (_, v) => {
+      const { gap, square, normal } = glass.nearest(p.fromBufferAttribute(pos, v), near);
+      return (normal.z < 0 ? -square : square) >= 0 ? gap : -gap;
+    });
   };
 
   /**
