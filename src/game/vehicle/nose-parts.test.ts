@@ -95,12 +95,16 @@ describe("given a hatchback whose nose corner a wall has crushed, its crash bars
     const { car, cabin, fits } = fitted();
     car.deform.massLocal("bumperFL").z -= 0.02;
     expect(cabin.bars[0]!.showIf!(), "the control: the front bar is in view").toBe(true);
-    expect([cabin.fit(car.deform), cabin.fit(car.deform)], "whether a bar in view moved, on each of 2 frames").toEqual([true, false]);
+    const fit = (): boolean => cabin.fit(car.deform, car.skinSerial);
+    expect([fit(), fit()], "whether a bar in view moved, on each of 2 frames").toEqual([true, false]);
     expect(fits(), "after the mass moved, over 2 frames").toBe("1");
     const skin = car.body.geometry.getAttribute("position").array;
     skin[cabin["shells"][0]!.reads[0]! + 2]! -= 0.05;
-    cabin.fit(car.deform);
-    cabin.fit(car.deform);
+    fit();
+    expect(fits(), "before that write of the skin is counted: its corners are not read").toBe("");
+    car.deform.skinWrites++;
+    fit();
+    fit();
     expect(fits(), "after the skin moved, over 2 frames").toBe("1");
   });
 });
@@ -111,12 +115,12 @@ describe("given an undented hatchback, its skin well before its crash bar", () =
     const [bar] = car["cabin"].bars;
     /** The z (m) of the bar's left (-x) and right end. */
     const ends = (): number[] => [-1, 1].map((side) => new THREE.Vector3(side * CRASH_BAR_HALF, 0, 0).applyMatrix4(bar!.matrix).z);
-    car["cabin"].fit(car.deform);
+    car["cabin"].fit(car.deform, car.skinSerial);
     const before = ends();
     const [left, right] = [car.deform.massRest("bumperFL").x, car.deform.massRest("bumperFR").x];
     expect(left, "the control: that mass is the left one").toBeLessThan(right);
     car.deform.massLocal("bumperFL").z -= 0.1;
-    car["cabin"].fit(car.deform);
+    car["cabin"].fit(car.deform, car.skinSerial);
     const wentIn = ends().map((z, side) => before[side]! - z);
     expect(wentIn[0]! - wentIn[1]!, "how much further in the left end went (m)").toBeGreaterThan(0.05);
   });

@@ -333,7 +333,7 @@ export class DeformableCar extends CarParts {
     this.group.rotation.set(0, 0, 0);
     this.interior.scale.set(1, 1, 1);
     this.interior.position.set(0, 0, 0);
-    this.cabin.fit(null);
+    this.cabin.fit(null, 0);
     this.cabin.squeezeUnderRoof(null);
 
     this.endAgo.fill(9);

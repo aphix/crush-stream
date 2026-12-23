@@ -142,13 +142,12 @@ describe("given a police car being crushed off camera with its siren lit", () =>
   });
 });
 
-/** How hard (m/s) the undented car's nose is hit, how many frames of that crush are drawn, and how far (m) out of a dented nose its grille stands. */
-const NOSE_HIT_MPS = 8;
+/** How hard (m/s) a car's nose is hit (50 km/h), and how many frames of that crush are drawn. */
+const NOSE_HIT_MPS = 50 / 3.6;
 const NOSE_FRAMES = 12;
-const GRILLE_OUT_M = 0.003;
-/** The least (m) the nose must travel between two writes for a grille drawn at the wrong one to tell, and the most a right one is off. */
-const NOSE_TRAVEL_M = 0.005;
+/** The most (m) a part drawn right is off, and the least the nose must travel between two writes: half of that, by which a part drawn at the wrong one is off, is 20 times as much. */
 const SAME_PLACE_M = 1e-5;
+const NOSE_TRAVEL_M = 2 * 20 * SAME_PLACE_M;
 
 /** One write of a pose on the nose (the front bumper's place before it hangs, or the crash bar's), and the frame it came on. */
 interface NoseWrite {
@@ -161,7 +160,7 @@ interface NoseWrite {
 function noseWrite(car: DeformableCar, frame: number): NoseWrite {
   const write = { frame, position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), scale: new THREE.Vector3() };
   car["coverPoses"][0].decompose(write.position, write.quaternion, write.scale);
-  if (car.deform.skinBaked) write.position.z += GRILLE_OUT_M;
+  if (car.deform.skinBaked) write.position.z += car.style.grille!.dentedOut!;
   return write;
 }
 
@@ -193,25 +192,27 @@ function barWrite(car: DeformableCar, frame: number): NoseWrite {
   return { frame, position: position.clone(), quaternion: quaternion.clone(), scale: scale.clone() };
 }
 
-/** `car` struck on the nose and drawn half way through each step: every frame `off` of what `write` reads must be nothing, between its last two writes while drawn and at the last after. Returns how far (m) it went between two writes at most. */
+/** `car` drawn once as it stands (a new blend looks at every part then), struck on the nose and drawn half way through each step: every frame `off` of what `write` reads must be nothing, between its last two writes while drawn and at the last after. Returns how far (m) it went between two writes at most. */
 function drawCrush(car: DeformableCar, what: string, write: typeof noseWrite, off: typeof grilleOff): number {
   const stage = { car, world: newWorld([car]), blend: new PoseBlend() };
   let [last, now] = [write(car, 0), write(car, 0)];
-  let travel = 0;
-  car.applyImpact(car.group.position.clone().addScaledVector(car.forward, 2.05), car.forward.clone().negate(), NOSE_HIT_MPS, NOSE_HIT_MPS);
+  let [travel, offDrawn, offAfter] = [0, 0, 0];
   for (let f = 1; f <= NOSE_FRAMES; f++) {
+    if (f === 2) car.applyImpact(car.group.position.clone().addScaledVector(car.forward, 2.05), car.forward.clone().negate(), NOSE_HIT_MPS, NOSE_HIT_MPS);
     frame(stage, () => {
       // A frame that wrote nothing draws the last write.
       const t = now.frame === f ? (f - ALPHA - last.frame) / (f - last.frame) : 1;
-      expect(off(car, last, now, t), `frame ${f}: the drawn ${what} off its place between the two writes (m)`).toBeLessThan(SAME_PLACE_M);
+      offDrawn = Math.max(offDrawn, off(car, last, now, t));
     }, () => {
       const wrote = write(car, f);
       if (wrote.position.equals(now.position) && wrote.quaternion.equals(now.quaternion) && wrote.scale.equals(now.scale)) return;
       [last, now] = [now, wrote];
       travel = Math.max(travel, last.position.distanceTo(now.position));
     });
-    expect(off(car, last, now, 1), `frame ${f}: after the draw, the ${what} off the last write (m)`).toBeLessThan(SAME_PLACE_M);
+    offAfter = Math.max(offAfter, off(car, last, now, 1));
   }
+  expect(offDrawn, `at its worst, the drawn ${what} off its place between the two writes (m)`).toBeLessThan(SAME_PLACE_M);
+  expect(offAfter, `at its worst after a draw, the ${what} off the last write (m)`).toBeLessThan(SAME_PLACE_M);
   return travel;
 }
 
