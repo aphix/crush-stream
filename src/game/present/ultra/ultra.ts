@@ -10,6 +10,7 @@ import type { UltraHost } from "./load.ts";
  * Ultra's assets, all CC0 from Poly Haven (https://polyhaven.com/license), 1k, in `public/ultra/`:
  *  - sky.hdr: "Rural Asphalt Road" by Alexander Scholten, https://polyhaven.com/a/rural_asphalt_road. Radiance RGBE; the sun disc (peak
  *    luminance 87,000) clamped to 60, because the sun is the shadow-casting light: left in, the environment would light the shadowed side too.
+ *    Its meadow (every texel whose blue is under half its green) is grey of the same luminance: chrome on a city street mirrored a lawn.
  *  - asphalt-*: "Asphalt 01" by Dario Barresi and Charlotte Baglioni, https://polyhaven.com/a/asphalt_01
  *  - concrete-*: "Concrete Floor Worn 001" by Dimitrios Savva and Rico Cilliers, https://polyhaven.com/a/concrete_floor_worn_001
  *  - ground-*: "Gravelly Sand" by Dario Barresi, https://polyhaven.com/a/gravelly_sand
