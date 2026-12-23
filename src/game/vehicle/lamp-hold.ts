@@ -5,14 +5,14 @@ import { type CoverTie, poseTied, tieToFaces } from "./cover-tie.ts";
 import { anchorOnSkin, poseOnSkin, type SkinAnchor } from "./lamp-lights.ts";
 import { drawnLamp, LAMP_LAYER, lampRest, lampSeatAt } from "./part-variants.ts";
 
-/** A lamp is held at this many of its lens's points, spread as far apart as they go. */
-const HOLDS = 16;
+/** A lamp is held at this many of its lens's points, spread as far apart as they go: half as many miss the fold a sedan's head lens stands furthest off. */
+const HOLDS = 32;
 /** Skin further (m) than this from the lens at rest holds none of it. */
 const REACH = 0.05;
-/** Steps a fit takes at most; it stops once a step would turn the lamp less than `TURN_MIN` (rad: 5 µm at the end of a half-metre lens), whether or not that is an even better fit, or the holds stand off by a thousandth of a millimetre together (`EVEN`, m⁴, as `uneven` reads it). */
+/** Steps a fit takes at most; it stops once a step would turn the lamp less than `TURN_MIN` (rad: 5 µm at the end of a half-metre lens), whether or not that is an even better fit, or the holds stand off by a thousandth of a millimetre together (`EVEN`, m⁶, as `uneven` reads it). */
 const STEPS = 16;
 const TURN_MIN = 1e-5;
-const EVEN = 1e-24;
+const EVEN = 1e-36;
 /** What a step is damped by at first, as a share of what it solves; and at most, past which no better turn is found. */
 const DAMPED = 1e-4;
 const DAMPED_MAX = 1e3;
@@ -147,7 +147,7 @@ function addSquare(w: number, { x, y, z }: THREE.Vector3): void {
   e[5] = e[5]! + w * z * z;
 }
 
-/** Turns `_fit` until the holds lie nearest to their places, both about their own middles: the turn the skin under the lens took as a whole. */
+/** Turns `_fit` from where it is until the holds lie nearest to their places, both about their own middles: the turn the skin under the lens took as a whole. */
 function turnWithSkin(rest: Float32Array): void {
   const share = 3 / rest.length;
   _was.set(0, 0, 0);
@@ -158,7 +158,6 @@ function turnWithSkin(rest: Float32Array): void {
   }
   _was.multiplyScalar(share);
   _is.multiplyScalar(share);
-  _fit.identity();
   for (let step = 0; step < STEPS; step++) {
     const e = EQUATIONS.fill(0);
     for (let i = 0; i < rest.length; i += 3) {
@@ -178,7 +177,7 @@ function turnWithSkin(rest: Float32Array): void {
   }
 }
 
-/** How uneven the lamp turned by `turned` about its seat at `at` stands over the skin: the sum of each hold's fourth power (m⁴) of its height off its place, along the lens's own way out, so the worst leads. `solve`: with the next step's `EQUATIONS`, which tip the lamp and never spin it on its face: a flat lens spun stands no less even. */
+/** How uneven the lamp turned by `turned` about its seat at `at` stands over the skin: the sum of each hold's sixth power (m⁶) of its height off its place, along the lens's own way out, so the worst leads (by the fourth, one point stood out for the rest's sake). `solve`: with the next step's `EQUATIONS`, which tip the lamp and never spin it on its face: a flat lens spun stands no less even. */
 function uneven({ rest, out, face }: LampHold, at: THREE.Vector3, turned: THREE.Quaternion, solve: boolean): number {
   if (solve) EQUATIONS.fill(0);
   _face.copy(face).applyQuaternion(turned);
@@ -190,12 +189,13 @@ function uneven({ rest, out, face }: LampHold, at: THREE.Vector3, turned: THREE.
     _was.applyQuaternion(turned);
     _now.fromArray(PLACES, i).sub(at).negate();
     const off = built + _now.dot(_was);
-    sum += off * off * off * off;
+    const fourth = off * off * off * off;
+    sum += fourth * off * off;
     if (!solve) continue;
     _by.crossVectors(_was, _now);
     _by.addScaledVector(_face, -_by.dot(_face));
-    addSquare(3 * off * off, _by);
-    const pull = -off * off * off;
+    addSquare(5 * fourth, _by);
+    const pull = -fourth * off;
     EQUATIONS[6] = EQUATIONS[6]! + pull * _by.x;
     EQUATIONS[7] = EQUATIONS[7]! + pull * _by.y;
     EQUATIONS[8] = EQUATIONS[8]! + pull * _by.z;
@@ -236,6 +236,7 @@ export function poseLampHeld(hold: LampHold, skin: ArrayLike<number>, outPos: TH
   poseTied(hold.tie, skin, PLACES);
   poseOnSkin(hold.anchor, skin, outPos, outQuat);
   _facet.copy(hold.turn).conjugate().premultiply(outQuat);
+  _fit.copy(_facet);
   turnWithSkin(hold.rest);
   unspun(hold, _facet, _fit);
   const least = settle(hold, outPos);
