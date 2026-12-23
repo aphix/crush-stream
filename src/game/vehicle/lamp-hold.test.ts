@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
+import { runWall } from "../contact/crash-scenarios.test-util.ts";
 import { DeformableCar } from "./car.ts";
 import { CAR_STYLE_IDS, type CarStyleId } from "./car-variants.ts";
 import { poseTied, tieToFaces } from "./cover-tie.ts";
@@ -125,5 +126,65 @@ describe("given a pickup whose left front corner a wall has crushed at 20 km/h",
     const strays = points.map((p, i) => p.clone().applyMatrix4(seat).distanceTo(new THREE.Vector3().fromArray(places, i * 3)) * 100);
     expect(Math.max(...points.map((p) => p.length())), "the control: a point far enough from the seat to tell a spin (m)").toBeGreaterThan(0.2);
     expect(Math.max(...strays), "its furthest point from its spot of skin (cm)").toBeLessThanOrEqual(STRAY_CM);
+  });
+});
+
+/** The sedan's left rear wheel, and how far (m) it is raised: its tyre lifts the arch over it and no skin under a lamp. */
+const REAR_LEFT_WHEEL = 2;
+const RAISED_M = 0.06;
+
+/** `car`'s lamps by name, each with how often it is fitted from here on: a fit alone composes a seat. */
+function countFits(car: DeformableCar) {
+  return car.lamps.map((lamp) => {
+    const composed = vi.spyOn(lamp.seat, "updateMatrix");
+    return { lamp, name: `${lamp.kind} ${lamp.side}`, fits: () => composed.mock.calls.length };
+  });
+}
+
+/** The lamps of `car` that do not stand to the last bit where a fit on its skin as it is now puts them. */
+function offTheirFit(car: DeformableCar): string[] {
+  const [at, turn] = [new THREE.Vector3(), new THREE.Quaternion()];
+  const off: string[] = [];
+  car.readSkins(({ geometry }) => {
+    for (const { hold, seat, kind, side } of car.lamps) {
+      poseLampHeld(hold, geometry.getAttribute("position").array, at, turn);
+      if (!seat.position.equals(at) || !seat.quaternion.equals(turn)) off.push(`${kind} ${side}`);
+    }
+  });
+  return off;
+}
+
+describe("given a sedan whose nose a wall has crushed at 20 km/h, its lamps seated", () => {
+  const seated = (): DeformableCar => {
+    const car = carInFitState("sedan", "front hard");
+    car.flushDeferredSkin();
+    car.updateSkin();
+    return car;
+  };
+
+  it("when a rear wheel rises and its tyre lifts the skin of the arch, which no lamp is held to, then no lamp is fitted again and each stands where a fit would put it", () => {
+    const car = seated();
+    const lamps = countFits(car);
+    const written = car.skinSerial;
+    car.wheels[REAR_LEFT_WHEEL]!.position.y += RAISED_M;
+    car.updateSkin();
+    expect(car.skinSerial, "the control: the tyre lifted the drawn skin").toBeGreaterThan(written);
+    for (const { name, fits } of lamps) expect(fits(), `fits of the ${name} lamp`).toBe(0);
+    expect(offTheirFit(car), "lamps off their fit").toHaveLength(0);
+  });
+
+  it("when a second wall crushes its nose further, then both head lamps are fitted again and every lamp stands where a fit puts it", () => {
+    const car = seated();
+    const lamps = countFits(car);
+    const before = car.lamps.map(({ seat }) => seat.position.clone());
+    runWall(30, 1, "front", { car });
+    car.flushDeferredSkin();
+    car.updateSkin();
+    for (const [i, { lamp, name, fits }] of lamps.entries()) {
+      if (lamp.kind !== "head") continue;
+      expect(fits(), `fits of the ${name} lamp`).toBeGreaterThan(0);
+      expect(lamp.seat.position.distanceTo(before[i]!), `the control: the skin under the ${name} lamp went back (m)`).toBeGreaterThan(PLACE_M);
+    }
+    expect(offTheirFit(car), "lamps off their fit").toHaveLength(0);
   });
 });

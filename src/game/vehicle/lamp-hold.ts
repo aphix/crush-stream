@@ -31,6 +31,8 @@ export interface LampHold {
   face: THREE.Vector3;
   /** The seat's turn as built. */
   turn: THREE.Quaternion;
+  /** The first float of every skin vertex a fit reads (the holds' faces and the anchor's), each once: the lamp's seat depends on nothing else. */
+  reads: Int32Array;
 }
 
 const HELD = new WeakMap<BodyStyle, Map<string, LampHold>>();
@@ -99,10 +101,14 @@ export function lampHoldOf(style: BodyStyle, kind: LampKind, side: number, skin:
   const holds = spreadOut(points, HOLDS);
   const faces = facesUnder(skin, points, out);
   if (faces.length === 0) throw new Error(`${style.id}: no skin under its ${key} lamp`);
-  const flat = (list: readonly THREE.Vector3[]): number[] => holds.flatMap((v) => list[v]!.toArray());
+  // Not three's `toArray`: grown fresh arrays at a car's build slow its every per-frame caller.
+  const flat = (list: readonly THREE.Vector3[]): number[] => holds.flatMap((v) => [list[v]!.x, list[v]!.y, list[v]!.z]);
+  const tie = tieToFaces(flat(points), holds.map((_, i) => i * 3), skin.getAttribute("position").array, faces);
+  const anchor = anchorOnSkin(skin, origin, turn);
   const hold: LampHold = {
-    tie: tieToFaces(flat(points), holds.map((_, i) => i * 3), skin.getAttribute("position").array, faces),
-    anchor: anchorOnSkin(skin, origin, turn),
+    tie,
+    anchor,
+    reads: Int32Array.from(new Set([...anchor.verts.map((v) => v * 3), ...tie.corners])),
     rest: Float32Array.from(flat(points.map((p) => p.clone().sub(origin)))),
     out: Float32Array.from(flat(ways)),
     face: out,
@@ -111,6 +117,28 @@ export function lampHoldOf(style: BodyStyle, kind: LampKind, side: number, skin:
   if (!HELD.has(style)) HELD.set(style, new Map());
   HELD.get(style)!.set(key, hold);
   return hold;
+}
+
+/** What a lamp's last fit read of the skin (`skinMoved`): nothing yet, so the first look finds it moved. */
+export const unreadSkin = ({ reads }: LampHold): Float32Array => new Float32Array(reads.length * 3).fill(NaN);
+
+/** Whether `skin` stands anywhere else under the lamp `hold` holds than in `last`, which then takes it: where it does not, the fit would end on the same bits. Allocates nothing. */
+export function skinMoved({ reads }: LampHold, skin: ArrayLike<number>, last: Float32Array): boolean {
+  let same = 0;
+  while (same < reads.length) {
+    const v = reads[same]!;
+    const k = same * 3;
+    if (skin[v] !== last[k] || skin[v + 1] !== last[k + 1] || skin[v + 2] !== last[k + 2]) break;
+    same++;
+  }
+  if (same === reads.length) return false;
+  for (let i = same; i < reads.length; i++) {
+    const v = reads[i]!;
+    last[i * 3] = skin[v]!;
+    last[i * 3 + 1] = skin[v + 1]!;
+    last[i * 3 + 2] = skin[v + 2]!;
+  }
+  return true;
 }
 
 /** One step's turn from `EQUATIONS`, damped by `damp`, laid on `from` into `to`; how far (rad) it turns. */
