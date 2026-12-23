@@ -25,7 +25,8 @@ import { MAT, SCRATCH_CUT, TAKES_SCRATCH, type MaterialId } from "../kernel/mate
 import { HUB_PIN_MAX, HUB_PULL_STEP } from "../deform/constants.ts";
 import { passesFor, smoothingNow, smoothNormals } from "./normal-smooth.ts";
 import { SCRATCH_MIN_SLIP } from "./paint-scrapes.ts";
-import { rideSkin } from "./trim-ride.ts";
+import { SIDE_PANE_COLUMNS } from "./car-glass.ts";
+import { ridePane, rideSkin } from "./trim-ride.ts";
 import { rideCover } from "./bumper-ride.ts";
 import { panelTiesOf } from "./panel-ties.ts";
 import { rideRim, SkinSink } from "./skin-sink.ts";
@@ -1074,12 +1075,13 @@ export class DeformableCar extends CarParts {
     if (!this.doorParts[1]!.detached) this.deform.skinPoints(this.doorMeshR.geometry, this.doorRRest, this.doorRSkin, "doorRight", this.doorROrigin);
     this.seatDoorCards();
     if (this.lightBar && !this.lightBarPart!.detached) this.skinLightBar();
+    const skin = this.body.geometry.getAttribute("position").array as Float32Array;
     for (const g of this.glassPanes) {
       if (g.state === "shattered") continue;
       if (g.skin) this.deform.skinPanel(g.mesh.geometry, g.restVerts, g.skin, _zero);
-      else if (g.paint && (g.paint.door === null || !this.doorParts[g.paint.door]!.detached)) this.deform.skinPoints(g.mesh.geometry, g.restVerts, g.paint.table, g.parts[0]!, g.paint.origin);
+      else if (g.rim) ridePane(g.mesh.geometry, g.restVerts, g.rim, SIDE_PANE_COLUMNS, skin);
+      else if (g.paint && !this.doorParts[g.paint.door]!.detached) this.deform.skinPoints(g.mesh.geometry, g.restVerts, g.paint.table, g.parts[0]!, g.paint.origin);
     }
-    const skin = this.body.geometry.getAttribute("position").array as Float32Array;
     for (const t of this.trims) {
       if (t.door !== null && this.doorParts[t.door]!.detached) continue;
       if (t.ride) rideSkin(t.mesh.geometry, t.ride, skin, t.origin);

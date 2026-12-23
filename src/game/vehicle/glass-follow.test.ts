@@ -64,7 +64,7 @@ describe("given a car of each style hit on its side or its nose", () => {
       for (const [approach, kph] of hits) {
         const car = crashed(id, approach, kph);
         for (const pane of car.glassPanes) {
-          if (!pane.paint || pane.state === "shattered") continue;
+          if (pane.skin || pane.state === "shattered") continue;
           const { off, paint } = strayed(car, pane, built);
           dent = Math.max(dent, paint);
           expect(off, `${id} ${approach} ${kph} km/h, ${pane.name}: its rim off its paint (m)`).toBeLessThanOrEqual(FOLLOW_M);
@@ -83,7 +83,7 @@ describe("given a sedan whose side a wall has dented at 12 km/h", () => {
       const now = mesh.geometry.getAttribute("position").array;
       return restVerts.reduce((most, at, i) => Math.max(most, Math.abs(now[i]! - at)), 0);
     };
-    const pane = car.glassPanes.filter(({ paint }) => paint !== null && paint.door !== null).sort((a, b) => bend(b) - bend(a))[0]!;
+    const pane = car.glassPanes.filter(({ paint }) => paint !== null).sort((a, b) => bend(b) - bend(a))[0]!;
     return { car, pane, bent: bend(pane), bend };
   };
 

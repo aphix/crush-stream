@@ -31,6 +31,41 @@ export function bindToSkin(rest: Float32Array, origin: THREE.Vector3, skinRest: 
   return { vertex, offset };
 }
 
+const went = (now: Float32Array, rest: Float32Array, at: number): number => now[at]! - rest[at]!;
+
+/**
+ * Writes a side pane set in the body (car frame, `columns` long, rows belt to top) on the drawn skin `skin`: its rim goes with the vertices it rides, and what is inside
+ * goes with the rim, each point by how near it stands to each edge (Coons 1967), so the glass bends smoothly between its frame's sides.
+ */
+export function ridePane(geometry: THREE.BufferGeometry, rest: Float32Array, { vertex, offset }: SkinRide, columns: number, skin: Float32Array): void {
+  const attr = geometry.getAttribute("position") as THREE.BufferAttribute;
+  const arr = attr.array as Float32Array;
+  const uv = geometry.getAttribute("uv").array;
+  const row = columns + 1;
+  const top = vertex.length - row;
+  for (let i = 0; i < vertex.length; i++) {
+    const column = i % row;
+    if (i >= row && i < top && column > 0 && column < columns) continue;
+    for (let k = 0; k < 3; k++) arr[i * 3 + k] = skin[vertex[i]! * 3 + k]! + offset[i * 3 + k]!;
+  }
+  for (let i = row; i < top; i++) {
+    const column = i % row;
+    if (column === 0 || column === columns) continue;
+    const s = uv[i * 2]!;
+    const t = uv[i * 2 + 1]!;
+    for (let k = 0; k < 3; k++) {
+      const across = (1 - t) * went(arr, rest, column * 3 + k) + t * went(arr, rest, (top + column) * 3 + k);
+      const along = (1 - s) * went(arr, rest, (i - column) * 3 + k) + s * went(arr, rest, (i - column + columns) * 3 + k);
+      const belt = (1 - s) * went(arr, rest, k) + s * went(arr, rest, columns * 3 + k);
+      const roof = (1 - s) * went(arr, rest, top * 3 + k) + s * went(arr, rest, (top + columns) * 3 + k);
+      arr[i * 3 + k] = rest[i * 3 + k]! + across + along - (1 - t) * belt - t * roof;
+    }
+  }
+  attr.needsUpdate = true;
+  geometry.boundingBox = null;
+  computeNormalsFast(geometry);
+}
+
 /** Writes `geometry`'s points (its frame seated at car-frame `origin`) where the body's drawn vertices `skin` have carried the ones they ride. */
 export function rideSkin(geometry: THREE.BufferGeometry, ride: SkinRide, skin: Float32Array, origin: THREE.Vector3): void {
   const attr = geometry.getAttribute("position") as THREE.BufferAttribute;

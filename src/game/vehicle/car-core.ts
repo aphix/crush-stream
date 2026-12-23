@@ -276,8 +276,10 @@ export interface GlassPane {
   state: GlassState;
   parts: GlassPart[];
   skin: "glassFront" | "glassRear" | null;
-  /** A side pane (`skin` null) is written as the paint it is framed in: its tables, its frame's place in the car, and the door that carries it (null: the body). */
-  paint: { table: PointSkin; origin: THREE.Vector3; door: 0 | 1 | null } | null;
+  /** A door's pane is written as the door's paint is: its tables, its frame's place in the car, and which door. */
+  paint: { table: PointSkin; origin: THREE.Vector3; door: 0 | 1 } | null;
+  /** A quarter pane is set in the body: its rim rides the body's drawn skin (`ridePane`). */
+  rim: SkinRide | null;
   /** `paneHeader`: a side pane's top edge at rest, which a roof pressed past it breaks. */
   header: Float64Array;
 }
@@ -883,7 +885,7 @@ export abstract class CarCore {
     return g;
   }
 
-  /** Head lamps on the nose, tails on the tail panel (upright in its corners beside a tailgate), at `BodyStyle.lamps` seats met on the skin (`lampSeatAt`): flush on the skin with the bumper gone, each held to the skin all over its lens (`lampHoldOf`); a share on the hood or boot lid rides that lid. */
+  /** Head lamps on the nose, tails on the tail panel (upright in its corners beside a tailgate), at `BodyStyle.lamps` seats met on the skin (`lampSeatAt`): flush on the skin with the bumper gone, each on its spot of skin and turned by the skin all over its lens (`lampHoldOf`); a share on the hood or boot lid rides that lid. */
   private addLamps(): void {
     for (const kind of ["head", "tail"] as const) {
       const head = kind === "head";
@@ -979,7 +981,7 @@ export abstract class CarCore {
       parent.add(mesh);
       const restVerts = this.copyRest(mesh.geometry);
       const door = parent === this.doorL ? 0 : parent === this.doorR ? 1 : null;
-      const origin = door === null ? mesh.position.clone() : parent.position.clone().add(mesh.position);
+      const origin = parent.position.clone().add(mesh.position);
       const privacy = name === "rear" ? style.privacyGlass?.rear : name.startsWith("quarter") ? style.privacyGlass?.quarter : undefined;
       const pane: GlassPane = {
         name,
@@ -991,7 +993,8 @@ export abstract class CarCore {
         state: "intact",
         parts,
         skin,
-        paint: skin ? null : { table: this.deform.bindPoints(restVerts, origin), origin, door },
+        paint: door === null ? null : { table: this.deform.bindPoints(restVerts, origin), origin, door },
+        rim: skin === null && door === null ? bindToSkin(restVerts, mesh.position, this.deform.restSkin) : null,
         header: paneHeader(this.style, name),
       };
       this.glassPanes.push(pane);
