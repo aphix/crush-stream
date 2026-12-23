@@ -145,6 +145,8 @@ export class DeformableCar extends CarParts {
     { part: this.bumperParts[1], mesh: this.bumperMeshes[1]!, pose: this.coverHangs[1] },
   ], this.onSkin, this);
   private cageRig: CageRig | null = null;
+  /** The write of the drawn skin (`skinSerial`) the body's lamps stand on. */
+  private lampsAt = -1;
   /** The car's contact shape: its drawn body (`CarCage`), fitted by `refitCage`. */
   get cage(): CarCage {
     return (this.cageRig ??= new CageRig(this)).cage;
@@ -760,7 +762,6 @@ export class DeformableCar extends CarParts {
       if (this.panelsFollow && !this.hoodPart.detached && this.hoodPart.hingeT !== this.hoodRidgeAt) this.deform.skinOwed = true;
       this.deform.update(this.body.geometry);
     }
-    if (this.deform.skinnedThisFrame) this.poseLamps();
     // A load crushes the roof's skin with the masses at rest: the headliner follows it too. Before the panels: the bonnet's hold reads the shell and the bay.
     if (this.deform.massActive || this.deform.skinnedThisFrame) this.fitInterior();
     if (this.panelsFollow) {
@@ -794,6 +795,7 @@ export class DeformableCar extends CarParts {
 
   /** Last of every write of the drawn skin or of a panel over it: each bumper cover laid on it and hung, then what the panels of a dented car hide of it sunk under them (`SkinSink`). Whoever reads or writes that skin raises it first. */
   private finishSkin(): void {
+    this.seatLamps();
     // A bumper hangs by its cover's lowest point over the road: laid on another skin, it is hung again.
     for (let i = 0; i < 2; i++) if (this.coverStale(i)) this.posePart(this.bumperParts[i]!);
     if (!this.panelsFollow) return;
@@ -809,7 +811,6 @@ export class DeformableCar extends CarParts {
     }
     this.raiseSkin();
     this.deform.flushSkin(this.body.geometry);
-    this.poseLamps();
     this.fitInterior();
     if (this.panelsFollow) {
       this.skinPanels();
@@ -878,6 +879,13 @@ export class DeformableCar extends CarParts {
     write(this.body, this.hood);
     this.deform.skinWrites++;
     this.finishSkin();
+  }
+
+  /** The body's lamps on its drawn skin as it was last written, the tyres' hold on it included: a fender lifted off its tyre after its lamp was seated stood 5 cm over the lens. */
+  private seatLamps(): void {
+    if (this.lampsAt === this.skinSerial) return;
+    this.lampsAt = this.skinSerial;
+    this.poseLamps();
   }
 
   /** Counts the writes of the body's drawn skin: a dent's, a reset's, a state's off the wire, a tyre hold's lift. The mesh's version counts more: the sinking and the blend between two frames move it too. */
@@ -1203,7 +1211,6 @@ export class DeformableCar extends CarParts {
     this.takeNetState(deform, parts, false);
     this.raiseSkin();
     if (this.deform.skinnedThisFrame) {
-      this.poseLamps();
       this.skinPanels();
       this.smoothDrawnSkin();
     }
@@ -1342,10 +1349,10 @@ export class DeformableCar extends CarParts {
     this.raiseSkin();
     this.deform.flushSent(this.body.geometry);
     this.skinRewritten();
-    this.poseLamps();
     this.fitInterior();
     if (this.panelsFollow) this.skinPanels();
     this.smoothDrawnSkin();
+    this.seatLamps();
     if (!this.panelsFollow) return;
     this.poseOpenShells();
     this.followParts();

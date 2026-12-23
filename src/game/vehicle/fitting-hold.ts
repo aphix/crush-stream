@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { type CoverTie, moveBy, poseTied, tieToFaces } from "./cover-tie.ts";
+import { type CoverTie, moveBy, pointAt, poseTied, tieToFaces } from "./cover-tie.ts";
 import { anchorTo, poseOnSkin, type SkinAnchor } from "./lamp-lights.ts";
 
 /** A face smaller than this (m²) holds nothing: a sliver's normal swings with every dent. */
@@ -51,7 +51,7 @@ function facesOut({ index, positions, counts }: Holding, front: boolean): { face
   for (let t = 0; t < index.length; t += 3) {
     const [a, b, c] = [index[t]!, index[t + 1]!, index[t + 2]!];
     if (!counts(a) || !counts(b) || !counts(c)) continue;
-    const tri = new THREE.Triangle(new THREE.Vector3().fromArray(positions, a * 3), new THREE.Vector3().fromArray(positions, b * 3), new THREE.Vector3().fromArray(positions, c * 3));
+    const tri = new THREE.Triangle(pointAt(positions, a * 3), pointAt(positions, b * 3), pointAt(positions, c * 3));
     if (tri.getArea() < SMALL || tri.getNormal(normal).z * (front ? 1 : -1) < LOOKS_OUT) continue;
     faces.push(a, b, c);
     tris.push(tri);
