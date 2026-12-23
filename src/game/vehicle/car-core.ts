@@ -44,7 +44,7 @@ import { bumperBare, CarCabin, CarUnderbody } from "./interior.ts";
 import type { CarCage } from "./car-cage.ts";
 import { CAR_STYLES, drawnStyle, type BodyStyle, type CarStyleId } from "./car-variants.ts";
 import { anchorOnSkin, poseOnSkin, type GlowKind, type SkinAnchor } from "./lamp-lights.ts";
-import { type LampHold, lampHoldOf, poseLampHeld } from "./lamp-hold.ts";
+import { type LampHold, lampHoldOf, poseLampHeld, skinMoved, unreadSkin } from "./lamp-hold.ts";
 import { castWithoutLamps, coverBox, showLamps } from "./bumper-lamps.ts";
 import { panelRegions, type PanelName, type PanelRegion } from "./car-panels.ts";
 import { newDentState, type DentState } from "./loose-dent.ts";
@@ -295,6 +295,8 @@ export interface Lamp {
   /** That corner's bumper-end and wing sensors. */
   sensors: number[];
   hold: LampHold;
+  /** The skin its seat was last fitted on (`skinMoved`). */
+  fittedOn: Float32Array;
   /** Its unit's variant in the lamp batch (`drawnLamp`): 0, the platform housing. */
   variant: number;
 }
@@ -900,13 +902,15 @@ export abstract class CarCore {
     for (const kind of ["head", "tail"] as const) {
       const head = kind === "head";
       for (const side of [-1, 1]) {
+        const hold = lampHoldOf(this.style, kind, side, this.body.geometry);
         this.lamps.push({
           seat: this.lampSeat(),
           intact: true,
           kind,
           side,
           sensors: head ? (side < 0 ? [1, 4] : [2, 5]) : side < 0 ? [16, 10] : [17, 11],
-          hold: lampHoldOf(this.style, kind, side, this.body.geometry),
+          hold,
+          fittedOn: unreadSkin(hold),
           variant: drawnLamp(this.style, kind, side).variant,
         });
       }
@@ -1215,9 +1219,11 @@ export abstract class CarCore {
     this.poseLidFittings();
   }
 
+  /** Seats the body's lamps on its skin as that is now: a head or tail lamp only where the skin it is held to moved (a tyre's hold lifts the arch and mostly leaves the lamps' alone). Nothing else writes a seat. */
   protected poseLamps(): void {
     const pos = (this.body.geometry.getAttribute("position") as THREE.BufferAttribute).array as Float32Array;
     for (const l of this.lamps) {
+      if (!skinMoved(l.hold, pos, l.fittedOn)) continue;
       poseLampHeld(l.hold, pos, l.seat.position, l.seat.quaternion);
       l.seat.updateMatrix();
     }
