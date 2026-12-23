@@ -21,6 +21,22 @@ describe("given each style's car as built", () => {
   }
 });
 
+describe("given a hatchback whose tail a 22 km/h hit pushed in, and a police car whose front corner a 20 km/h one did", () => {
+  it("when the hatchback's rear cover is read, then the skin it has moved most from looks out of the car there, and is not the arch's inner wall", () => {
+    const { fit } = new CarFit("hatchback", "rear hard", carInFitState("hatchback", "rear hard")).rows("rear cover")[0]!;
+    const { cm, at, normal } = fit!.moved;
+    expect(cm, "the control: it has moved (cm)").not.toBe(0);
+    expect(normal[0]! * Math.sign(at[0]!), `how far that skin looks outboard, at ${at.join()}`).toBeGreaterThan(-0.5);
+  });
+
+  it("when the police car's push bar is read, folded onto its cover as it is built to, then that is no fault, and what the cover hides of it is told", () => {
+    const { fit, through, off } = new CarFit("police", "corner hard", carInFitState("police", "corner hard")).rows("push bar")[0]!;
+    expect(Math.abs(fit!.moved.cm), "the control: it has folded (cm)").toBeGreaterThan(2);
+    expect(off, "how far off it is told to be (cm)").toBe(0);
+    expect(through, "what of it the cover hides").not.toBeNull();
+  });
+});
+
 describe("given a far sedan whose front corner a 20 km/h hit pushed in, its dent owed to its skin until the camera comes near", () => {
   it("when it is read, then every part is where the game draws it that frame, not where it stood before", () => {
     const [late, laid] = [carInFitState("sedan", "corner hard"), carInFitState("sedan", "corner hard")];

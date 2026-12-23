@@ -107,6 +107,17 @@ describe("given a surface with an inner panel facing in, 8 cm behind it", () => 
   });
 });
 
+describe("given a panel 2 cm over a skin, with the back of an inner wall between them", () => {
+  it("when the panel is known to lie on the skin's outside, then it is read 2 cm over the skin, not 5 mm behind the wall that looks inward", () => {
+    const wall = trianglesOf(new THREE.PlaneGeometry(0.6, 0.6).rotateX(Math.PI / 2).translate(0, -0.005, 0));
+    const [panel, body] = [sheet(0.4, 0.4, 0, 0), [new Faces("body", [...sheet(0.6, 0.6, 0, -0.02), ...wall])]];
+    const read = readFit(panel, body, { shell: new THREE.Vector3(0, -1, 0) });
+    expect(read.out.cm, "out (cm)").toBeCloseTo(2, 4);
+    expect(read.in.cm, "in (cm)").toBe(0);
+    expect(readFit(panel, body).in.cm, "the control: told nothing, it is read behind the wall (cm)").toBeCloseTo(-0.5, 4);
+  });
+});
+
 describe("given a floor whose edge runs down beside a corner that stands off it", () => {
   it("when the faces that look out are asked for, then the corner is told the floor, though the edge's own face is nearer and looks aside", () => {
     const edge = trianglesOf(new THREE.PlaneGeometry(1, 1).rotateY(Math.PI / 2).translate(0.5, -0.5, 0));

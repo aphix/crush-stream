@@ -12,6 +12,8 @@ export const PAST_EDGE = 0.5;
 export const ON_IT_M = 1e-4;
 /** A face looks a given way when its normal is within 25 degrees (cosine) of it: a bevel round an opening does not look the way the skin beside it does. */
 const LOOKS_WAY = 0.9;
+/** A face looks against a part's outside when its normal is within 60 degrees (cosine) of straight against it. */
+const AGAINST = -0.5;
 /** Faces this near to equally far aside (m) of a point stand over one another there. */
 const STACKED_M = 0.001;
 /** Faces in a leaf of the search tree, and the numbers of a node: its box's low and high corner, its first face or right child, its count (0: a branch). */
@@ -104,12 +106,12 @@ export class Faces {
     return _box;
   }
 
-  /** Writes the face nearest `p` into `out`; `out.gap` is Infinity where this surface has none. */
-  nearest(p: THREE.Vector3, out: Nearest): Nearest {
+  /** Writes the face nearest `p` into `out`; `out.gap` is Infinity where this surface has none. `outside`: the way the part's outside looks at `p`; a face that looks against it is an inner wall, and holds nothing. */
+  nearest(p: THREE.Vector3, out: Nearest, outside: THREE.Vector3 | null = null): Nearest {
     out.face = -1;
     out.gap = Infinity;
     out.square = 0;
-    if (this.nodes.length > 0) this.search(0, p, out);
+    if (this.nodes.length > 0) this.search(0, p, out, outside);
     return out;
   }
 
@@ -148,22 +150,23 @@ export class Faces {
     return out;
   }
 
-  private search(node: number, p: THREE.Vector3, out: Nearest): void {
+  private search(node: number, p: THREE.Vector3, out: Nearest, outside: THREE.Vector3 | null): void {
     const { nodes, order } = this;
     const count = nodes[node + 7]!;
     if (count > 0) {
-      for (let k = nodes[node + 6]!; k < nodes[node + 6]! + count; k++) this.offer(order[k]!, p, out);
+      for (let k = nodes[node + 6]!; k < nodes[node + 6]! + count; k++) this.offer(order[k]!, p, out, outside);
       return;
     }
     const [left, right] = [node + NODE, nodes[node + 6]!];
     const toLeft = this.loadBox(left).distanceToPoint(p);
     const toRight = this.loadBox(right).distanceToPoint(p);
     const [first, second] = toLeft <= toRight ? [left, right] : [right, left];
-    if (Math.min(toLeft, toRight) <= out.gap + TIED_M) this.search(first, p, out);
-    if (Math.max(toLeft, toRight) <= out.gap + TIED_M) this.search(second, p, out);
+    if (Math.min(toLeft, toRight) <= out.gap + TIED_M) this.search(first, p, out, outside);
+    if (Math.max(toLeft, toRight) <= out.gap + TIED_M) this.search(second, p, out, outside);
   }
 
-  private offer(face: number, p: THREE.Vector3, out: Nearest): void {
+  private offer(face: number, p: THREE.Vector3, out: Nearest, outside: THREE.Vector3 | null): void {
+    if (outside !== null && _off.fromArray(this.normals, face * 3).dot(outside) < AGAINST) return;
     this.load(face);
     _tri.closestPointToPoint(p, _q);
     const gap = _q.distanceTo(p);

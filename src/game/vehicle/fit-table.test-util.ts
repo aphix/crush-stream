@@ -34,6 +34,8 @@ export interface Held {
   foot: boolean;
   /** A sheet let into an opening of its surface and drawn from both sides, wound either way. */
   sheet: boolean;
+  /** Built to fold onto its surface in a crash: its travel is no fault, only what of it that surface hides. */
+  folds: boolean;
   eyes: Eyes;
   /** The panel it moves with, and the one it is (which may stand open or be off). */
   rides: DetachPart | null;
@@ -49,7 +51,7 @@ const SIDES = [["left", 0, "doorL", PART_KIND.liningL, PART_KIND.mirrorL], ["rig
 /** An inlay's rows stand within this far (m) of its band's heights: the middle's crown and the inlay's own lift. */
 const BAND_SLACK = 0.03;
 
-const BLANK = { over: [] as SurfaceName[], foot: false, sheet: false, rides: null, self: null };
+const BLANK = { over: [] as SurfaceName[], foot: false, sheet: false, folds: false, rides: null, self: null };
 
 /** The pieces of a bumper's one mesh: its cover, its band's black inlay, its push bar, its lamps, and what keeps to the bumper's own pose (pipes, a hitch). */
 type BumperPiece = "cover" | "inlay" | "bar" | "lamps" | "pipes";
@@ -96,7 +98,7 @@ const covers: Of = (car) => bumperShapes(car, "cover").map(({ end, shape, part, 
 
 const inlays: Of = (car) => bumperShapes(car, "inlay").map(({ end, shape, part, ride }) => ({ ...BLANK, kind: "bumper inlay", part: `${end} inlay`, shape, on: [`${end} cover`], source: ride?.pointApart ? "coverRides.pointApart" : null, eyes: end, rides: part }));
 
-const pushBar: Of = (car) => bumperShapes(car, "bar").map(({ end, shape, part, ride }) => ({ ...BLANK, kind: "push bar", part: "push bar", shape, on: [`${end} cover`], source: ride?.facePoints ? "coverRides.facePoints" : null, foot: true, eyes: null, rides: part }));
+const pushBar: Of = (car) => bumperShapes(car, "bar").map(({ end, shape, part, ride }) => ({ ...BLANK, kind: "push bar", part: "push bar", shape, on: [`${end} cover`], source: ride?.facePoints ? "coverRides.facePoints" : null, foot: true, folds: true, eyes: end, rides: part }));
 
 const pipes: Of = (car) => bumperShapes(car, "pipes").map(({ end, shape, part }) => ({ ...BLANK, kind: "pipes and hitch", part: `${end} pipes`, shape, on: [], source: null, eyes: null, rides: part }));
 
