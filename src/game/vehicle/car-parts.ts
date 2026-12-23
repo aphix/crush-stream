@@ -565,7 +565,7 @@ export abstract class CarParts extends CarGlass {
         }
         this.hangBumper(p, roll + flap, px);
         if (flap === 0) this.noteHang(p);
-        if (onRoad) fitting?.standOn(this.coverPoses[front ? 0 : 1]!);
+        if (onRoad && fitting !== null) this.standGrille(fitting);
       } else {
         const side = p.name === "mirrorL" ? -1 : 1;
         p.object.rotation.z += side * t * 1.4;
@@ -1283,14 +1283,13 @@ export abstract class CarParts extends CarGlass {
     if (this.wait.owed) this.settleOwed();
     const p = this.parts[slot]!;
     const o = p.object;
-    const i = p === this.bumperParts[0] ? 0 : 1;
-    const fitting = p.bumper && !p.detached ? this.fittingOnBody(i) : null;
+    const fitting = p === this.bumperParts[0] && !p.detached ? this.fittingOnBody(0) : null;
     const stood = fitting?.stands ?? false;
     fitting?.standOn(null);
     o.updateWorldMatrix(true, true);
     growDrawn(o, out.makeEmpty(), _frame.copy(o.matrixWorld).invert());
     if (stood) {
-      fitting!.standOn(this.coverPoses[i]!);
+      this.standGrille(fitting!);
       fitting!.updateWorldMatrix(false, false);
     }
     return o;

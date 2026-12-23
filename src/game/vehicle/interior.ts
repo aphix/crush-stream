@@ -10,6 +10,7 @@ import { carFrame } from "./car-rig.ts";
 import type { BodyStyle } from "./car-variants.ts";
 import { BUMPER_F, DRIVER_SIDE, INNER_PANEL, LID, PRIMER_ATTRIBUTE } from "./constants.ts";
 import { AXLE_HALF_SPAN, CRASH_BAR_HALF, FRAME_RAIL_LENGTH, FRAME_RAIL_Z, REF_BAY, REF_CABIN, SEAT_RECLINE, WHEEL_AT, WHEEL_GRIP, WHEEL_TILT } from "./interior-geometry.ts";
+import { skinMoved, unreadSkin } from "./lamp-hold.ts";
 import { PART_KIND, type PartSeat } from "./part-geometry.ts";
 import { activeGround, groundTopOver, NO_FLOOR } from "../world/ground.ts";
 import { UPRIGHT_UP_Y } from "./car-suspension.ts";
@@ -241,6 +242,14 @@ function supportVertices(geometry: THREE.BufferGeometry): Float32Array {
   return out;
 }
 
+/** What a crash bar was last fitted from (its middle's x and z, its masses' slope, its half width; and the skin before it), and how it then stood. */
+interface BarFit {
+  from: Float64Array;
+  skin: Float32Array;
+  z: number;
+  turn: number;
+}
+
 /**
  * A car's interior kit and engine bay, all `PartBatch` seats of the shared props, placed by its style: the cabin shell, both front
  * seats, the rear bench (none on a regular cab), the wheel on the driver's side, the bay under the hood and a crash bar at each end.
@@ -279,6 +288,8 @@ export class CarCabin {
   /** The body, and what of its skin hides each bar as built. */
   private readonly body: THREE.Mesh | null;
   private readonly shells: readonly BarShell[];
+  /** The front and the rear bar's last fit. */
+  private readonly fits: readonly BarFit[];
   /** Each of `under`'s half width (m) and x scale as fitted at rest. */
   private readonly half: Float64Array;
   private readonly restScaleX: Float64Array;
@@ -346,6 +357,7 @@ export class CarCabin {
     group.add(this.pose, bay!, ...bars);
     this.body = body;
     this.shells = body === null ? [] : barShellsOf(style, body.geometry, bars);
+    this.fits = bars.map((_, i) => ({ from: new Float64Array(4).fill(NaN), skin: this.shells[i] ? unreadSkin(this.shells[i]) : new Float32Array(0), z: 0, turn: 0 }));
 
     this.under = [bay!, ...bars];
     this.rests = this.under.map((s) => s.position.clone());
@@ -379,8 +391,10 @@ export class CarCabin {
       seat.position.copy(this.rests[k]!);
       seat.scale.x = this.restScaleX[k]!;
       this.driftZ[k] = 0;
-      if (k > 0) seat.rotation.y = k === 1 ? 0 : Math.PI;
-      if (deform === null) continue;
+      if (deform === null) {
+        if (k > 0) seat.rotation.y = k === 1 ? 0 : Math.PI;
+        continue;
+      }
       const [l, lRest] = this.massRest[2 * k]!;
       const [r, rRest] = this.massRest[2 * k + 1]!;
       _bay.copy(deform.massLocal(l)).sub(lRest);
@@ -405,15 +419,36 @@ export class CarCabin {
     for (let k = 0; k < this.under.length; k++) this.under[k]!.updateMatrix();
   }
 
-  /** Turns crash bar `k` (1 the front one, 2 the rear), `half` (m) to each end, as its bumper's masses went (`slope`: their z over their x), and holds it inside the skin before it as that is now: the skin folds further than the masses do. */
+  /** Crash bar `k` (1 the front one, 2 the rear), `half` (m) to each end, its masses' z over their x now `slope`: fitted again only when one of those or the skin before it moved, since a dented car comes here every frame. */
   private poseBar(k: number, slope: number, half: number): void {
     const seat = this.under[k]!;
     const { x, z } = seat.position;
+    const last = this.fits[k - 1]!;
+    const { from } = last;
+    const moved = this.body !== null && skinMoved(this.shells[k - 1]!, this.body.geometry.getAttribute("position").array, last.skin);
+    if (moved || from[0] !== x || from[1] !== z || from[2] !== slope || from[3] !== half) {
+      from[0] = x;
+      from[1] = z;
+      from[2] = slope;
+      from[3] = half;
+      this.fitBar(k, last);
+    }
+    seat.position.z = last.z;
+    // Written, the angle is turned into a quaternion: only when it is another.
+    if (seat.rotation.y !== last.turn) seat.rotation.y = last.turn;
+  }
+
+  /** Turns bar `k` as its bumper's masses went and holds it inside the skin before it as that is now, for the skin folds further than the masses do. */
+  fitBar(k: number, fit: BarFit): void {
+    const x = fit.from[0]!;
+    const z = fit.from[1]!;
+    const slope = fit.from[2]!;
+    const half = fit.from[3]!;
     BAR_ENDS[0] = z - slope * half;
     BAR_ENDS[1] = z + slope * half;
-    if (this.body !== null) barInside(this.shells[k - 1]!, this.body.geometry.getAttribute("position").array, k === 1 ? 1 : -1, x, half);
-    seat.position.z = (BAR_ENDS[0]! + BAR_ENDS[1]!) / 2;
-    seat.rotation.y = (k === 1 ? 0 : Math.PI) + detAtan2(BAR_ENDS[0]! - BAR_ENDS[1]!, 2 * half);
+    if (this.body !== null) barInside(this.shells[k - 1]!, fit.skin, k === 1 ? 1 : -1, x, half);
+    fit.z = (BAR_ENDS[0]! + BAR_ENDS[1]!) / 2;
+    fit.turn = (k === 1 ? 0 : Math.PI) + detAtan2(BAR_ENDS[0]! - BAR_ENDS[1]!, 2 * half);
   }
 
   /** The shell squeezes and the seats fold by the roof's drop (`deform` null: at rest), a load's crush too: the dash and its screen stand 0.3 m under the roof line, less than a 0.4 m crush. */

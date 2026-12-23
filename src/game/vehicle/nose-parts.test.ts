@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import { growDrawn } from "./car-parts.ts";
 import { CAR_STYLE_IDS, type CarStyleId } from "./car-variants.ts";
@@ -19,7 +19,8 @@ const MOST: Record<CarStyleId, Record<Hit, readonly [bare: number, bar: number |
   police: { "corner hard": [238, null], beaten: [316, 6] },
   monster: { "corner hard": [5, null], beaten: [61, null] },
 };
-/** The same with the bumpers, lids, doors and light bar torn off after a light hit at each end: the front bar, the rear bar, the engine bay. */
+/** The same with the bumpers, lids, doors and light bar torn off after a light hit at each end: the front bar, the rear bar, the engine bay.
+ * The monster's 114: nothing hides its bar from below once the bumper is gone, and a corner hit turns it 5 degrees with its masses (10 and 1 cm back), which shows more of it from low before one corner and less from its side. */
 const TORN: Record<CarStyleId, readonly [front: number, rear: number, bay: number]> = {
   sedan: [7, 1, 35],
   hatchback: [7, 5, 107],
@@ -60,6 +61,48 @@ describe("given a car of each style after a hard corner hit, and after four hits
       }
     });
   }
+});
+
+describe("given a hatchback whose nose corner a wall has crushed, its crash bars fitted", () => {
+  const fitted = () => {
+    const car = carInFitState("hatchback", "corner hard");
+    car.flushDeferredSkin();
+    car.updateSkin();
+    const cabin = car["cabin"];
+    const spied = vi.spyOn(cabin, "fitBar");
+    /** The bars fitted since the last look: 1 the front one, 2 the rear. */
+    const fits = (): string => {
+      const which = spied.mock.calls.map(([k]) => k).join();
+      spied.mockClear();
+      return which;
+    };
+    return { car, cabin, fits };
+  };
+  const standing = ({ cabin }: ReturnType<typeof fitted>): string => cabin["under"].map(({ matrix }) => matrix.elements.join()).join(" ");
+
+  it("when frames pass in which neither its masses nor its skin moved, then no bar is fitted again and each stands to the last bit where a fit puts it", () => {
+    const wreck = fitted();
+    for (let frame = 0; frame < 5; frame++) wreck.car.updateSkin();
+    expect(wreck.fits(), "bars fitted over 5 frames").toBe("");
+    const stood = standing(wreck);
+    for (const { from } of wreck.cabin["fits"]) from.fill(NaN);
+    wreck.car.updateSkin();
+    expect(wreck.fits(), "the control: with nothing kept both are fitted").toBe("1,2");
+    expect(standing(wreck), "where a fit puts them").toBe(stood);
+  });
+
+  it("when a mass of its front bumper moves, or a corner of the skin before that bar, then the front bar alone is fitted, once", () => {
+    const { car, cabin, fits } = fitted();
+    car.deform.massLocal("bumperFL").z -= 0.02;
+    cabin.fit(car.deform);
+    cabin.fit(car.deform);
+    expect(fits(), "after the mass moved, over 2 frames").toBe("1");
+    const skin = car.body.geometry.getAttribute("position").array;
+    skin[cabin["shells"][0]!.reads[0]! + 2]! -= 0.05;
+    cabin.fit(car.deform);
+    cabin.fit(car.deform);
+    expect(fits(), "after the skin moved, over 2 frames").toBe("1");
+  });
 });
 
 describe("given a hatchback whose bumper hangs after four hits, its grille left on the nose", () => {

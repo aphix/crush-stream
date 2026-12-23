@@ -14,7 +14,7 @@ const FACE_HALF = 0.05;
  * its corners: with the bar inside every corner, none of it stands out. Shared by every car of the style.
  */
 export interface BarShell {
-  at: Int32Array;
+  reads: Int32Array;
   room: Float64Array;
 }
 
@@ -38,7 +38,7 @@ function shellBefore(body: THREE.BufferGeometry, seat: THREE.Object3D, way: numb
     if (Math.max(...corners.map((v) => way * (position.getZ(v) - z))) <= 0) continue;
     for (const v of corners) room.set(v * 3, Math.min(CLEAR, way * (position.getZ(v) - z)));
   }
-  return { at: Int32Array.from(room.keys()), room: Float64Array.from(room.values()) };
+  return { reads: Int32Array.from(room.keys()), room: Float64Array.from(room.values()) };
 }
 
 /** The skin before `style`'s front and rear bar `bars`, all as built. */
@@ -53,12 +53,11 @@ export function barShellsOf(style: BodyStyle, body: THREE.BufferGeometry, bars: 
 /** The z (m) of a bar's two ends, left and right, as `barInside` leaves them. */
 export const BAR_ENDS = new Float64Array(2);
 
-/** Moves the ends in `BAR_ENDS` of a bar at `x`, `half` (m) to each end, into the car (`way`: 1 at the front, -1 at the rear) until it is inside `skin` at every corner of `shell`. Allocates nothing. */
-export function barInside({ at, room }: BarShell, skin: ArrayLike<number>, way: number, x: number, half: number): void {
-  for (let i = 0; i < at.length; i++) {
-    const v = at[i]!;
-    const s = alongBar(skin[v]!, x, half);
-    const lack = room[i]! - way * (skin[v + 2]! - BAR_ENDS[0]! * (1 - s) - BAR_ENDS[1]! * s);
+/** Moves the ends in `BAR_ENDS` of a bar at `x`, `half` (m) to each end, into the car (`way`: 1 at the front, -1 at the rear) until it is inside every one of `corners`, where the shell's corners stand now (x, y, z each, `skinMoved`'s copy). Allocates nothing. */
+export function barInside({ room }: BarShell, corners: Float32Array, way: number, x: number, half: number): void {
+  for (let i = 0; i < room.length; i++) {
+    const s = alongBar(corners[i * 3]!, x, half);
+    const lack = room[i]! - way * (corners[i * 3 + 2]! - BAR_ENDS[0]! * (1 - s) - BAR_ENDS[1]! * s);
     if (lack <= 0) continue;
     // Each end only ever goes in, by its share of what is short: a corner once cleared stays so.
     const by = (way * lack) / ((1 - s) * (1 - s) + s * s);

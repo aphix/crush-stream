@@ -179,7 +179,7 @@ panel, and blacked-out pillars, are drawn dark by the paint's `primer` attribute
 no part adds a draw call. A bumper's lamps (fog lamps, intakes, reflectors: `lamps.shapes.front` and `.rear`) are the last triangles of its own mesh
 (`bumper-lamps.ts`), in lamp tones of the same attribute: each vertex is held to the cover face under it (`cover-tie.ts`), so they bend with a dent and tear off
 with the bumper; past the small-parts distance and in the shadow pass the draw range leaves them out. The grille and the number plate stay rigid seats, each of
-their four corners held by the face it stands over, the cover's or the body's (`fitting-hold.ts`); a plate whose four corners all stand nearest the boot lid (the sedan's, the police car's) hangs on the lid and opens and tears off with it. Every style's mirror, grille and tail trim is one variant in the part batch's one styled draw (`SeatDraw`):
+their four corners held by the face it stands over, the cover's or the body's (`fitting-hold.ts`); a plate whose four corners all stand nearest the boot lid (the sedan's, the police car's) hangs on the lid and opens and tears off with it. A grille with all four corners on the nose stays there when its bumper hangs, 3 mm out of the dented skin, and leaves only with a torn bumper (`PartSeat.standOn`; the hang, the torn shape and the dummies' boxes still read it on the bumper); one with a corner on the cover (the sedan's, the police car's) hangs with it. Every style's mirror, grille and tail trim is one variant in the part batch's one styled draw (`SeatDraw`):
 a seat draws its own variant and paints its body-colour share from its seat's tint, so styled parts stay at one draw for any fleet.
 The lamps are one draw too: each lamp seat carries its look (lit, running, braking, dark, broken) in the seat texture, so a brake
 tap or a broken lamp re-colours a seat without rebuilding the draw's geometry. A lamp's seat stands on a facet of the skin it shows on: a body lamp on the body's, a head's share on the hood, a tail's on the boot lid and a gate's high brake lamp on that lid's own, so each follows its panel's dent. No `BatchedMesh`: Firefox lacks WEBGL_multi_draw.
@@ -232,7 +232,7 @@ see it; each axle's shock shafts slide into the frame's shock bodies, so the pai
   rear panes burst this way settled 1-2 cm deeper and three times less repeatably (hatchback column). The laminated windshield cracks and holds.
 - **Crush:** the cabin shell squeezes with the roof mass (a load's crush too, `CarCabin.squeezeUnderRoof`), so its dash never stands
   through a crushed roof. The bay rides the engine masses with its front no further out than the front bumper's masses (the
-  nose); each crash bar rides its bumper's, its face on the bumper's seat. Neither rides its masses sideways past the wheels'
+  nose); each crash bar rides its bumper's, turned as they went, its face on the bumper's seat or as far in as keeps it inside the skin before it (`bar-hold.ts`). Neither rides its masses sideways past the wheels'
   inner faces (rest hub less tyre half-width).
 - **Door skins:** each door shell is skinned by the body paint's own rule (`DeformRig.bindPoints`: its parent masses and shape
   clusters, the cabin's D1 rule), so a struck door dents with its masses; its hinge pose turns it after. A torn door flies as its
