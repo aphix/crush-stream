@@ -111,25 +111,14 @@ for code `main` had and removed).
 
 ## 4. The drawn skin of a dented car: what is left (2026-12-22, `docs/CAR_MODELS.md`, "The skin of a dented car under its panels")
 
-- **A car settled in the middle of a slow-motion blend may show its body one step behind until its next skin write.** Read in
-  the code, not seen or measured. `settleHold` and `settleParts` (`src/game/vehicle/car.ts:830`, `:838`; called from
-  `src/game/engine/engine.ts:1859`) run after `PoseBlend` has drawn the body part way between its last two writes. When they sink
-  the skin under a panel again (`finishSkin`, `car.ts:774`) the attribute's version moves on, so `SkinTrack.restore`
-  (`src/game/present/pose-blend.ts:115`) takes the blend for a newer write and leaves it in. It needs a car whose tyre hold or
-  part poses were owed coming into view on such a frame, and the next skin write ends it. What was sunk is not affected:
-  `SkinSink.raise` puts it back from its own copy.
 - **Monster, far door over its sill.** A 40 km/h flank hit drops the far door, shut, over the sill, which then stands before
   541 cm² of it (542 before any skin was sunk). Letting the door's rim ride the skin as a lid's does left 492.
 - **Wagon, struck front arch corner.** 23 cm² of skin before the bumper cover after a light hit (753 with nothing sunk). Sinking it
-  further turns the skin in view beside it past 59°, seen as a slit. `car-bumper-drawn.test.ts` holds it to 25.
+  further turns the skin in view beside it past 59°, seen as a slit. `car-bumper-drawn.test.ts` holds it to 25. It is
+  not the cover's ties: tied by any of five rules it reads the same, as does the monster's rear cover (7 cm², held to 15).
 - **Torn doors, hoods, lids and arches sink into the road.** Measured undented, each part of the seven cars laid down six ways for
   3 s, its shape as torn against the road: doors up to 235 mm under it (pickup), hoods 109 (wagon), arches 84 (wagon), trunk lids
   55, quarters 45; the mirrors, which fly as their boxes, hover up to 142 mm (wagon). Cause: a part has 20 contact points, taken
   farthest along its box's 20 ways, and only 8 to 20 of them are different points. The bumpers' cure (`reachOut`,
   `src/game/vehicle/loose-step.ts`: the spare points go where the drawn shape stands out farthest) works on any part, but
   changes how each one lands, so for now it is held to bumpers (`LooseShape.bumper`).
-- **Hatchback, ends and underside of the front bumper cover.** Some of its places are tied to skin 225 to 253 mm away (rest places near
-  0.75, 0.40, 1.50 and 0.57, 0.28, 1.56 m) while their neighbours are tied to skin 5 mm away, so in a hard front hit the cover's edges there
-  are drawn up to 3.5 times their rest length (2.9 to 3.5 on the worst four; no other style's cover passes 2). `tieToSkin`
-  (`src/game/vehicle/bumper-ride.ts:84`) puts skin that does not face a place's way 1 m further off than it is, so it prefers any facing skin
-  within 1 m. Measured on the five-car Fleet pile of `skin-stretch.test.ts`, which holds it to 4.
