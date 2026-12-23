@@ -63,7 +63,8 @@ function restMatrix(object: THREE.Object3D, group: THREE.Object3D, out: THREE.Ma
   out.identity();
   for (let o: THREE.Object3D | null = object; o && o !== group; o = o.parent) {
     if (o.name === CLASS_LIFT) continue;
-    o.updateMatrix();
+    // A seat posed by its matrix alone (a dented door's card) would go back to its built place.
+    if (o.matrixAutoUpdate) o.updateMatrix();
     out.premultiply(o.matrix);
   }
   return out;

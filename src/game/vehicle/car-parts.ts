@@ -826,7 +826,7 @@ export abstract class CarParts extends CarGlass {
     return this.hoodPart.detached;
   }
 
-  /** Whether a door, mirror or quarter panel has left the car; a mirror rides off on its torn door. */
+  /** Whether a door, mirror or quarter panel has left the car; a torn door drops its mirror. */
   partOff(name: "doorL" | "doorR" | "mirrorL" | "mirrorR" | "quarterL" | "quarterR"): boolean {
     const i = name.endsWith("L") ? 0 : 1;
     if (name.startsWith(PART_FAMILY.quarter)) return this.quarterParts[i]!.detached;

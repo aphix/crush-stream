@@ -6,6 +6,7 @@ import { ensureRestFrame, REST_POSITION } from "../vehicle/car-detail-map.ts";
 import { compileHooks } from "../vehicle/car-detail-map.test-util.ts";
 import { DeformableCar } from "../vehicle/car.ts";
 import { PRIMER_ATTRIBUTE } from "../vehicle/constants.ts";
+import { PART_KIND } from "../vehicle/part-geometry.ts";
 import { paint } from "../vehicle/test-support.ts";
 import { sprayCovers, wearCarLook } from "./car-look.ts";
 import { BARE_SPRAY, SprayBitmap } from "./spray.ts";
@@ -177,6 +178,14 @@ describe("given a car painted a colour, as traffic stands one", () => {
     expect(dented, "sprayed: its style's map").not.toBe(BARE_SPRAY);
     hood.array.set(whole);
     expect(firstMismatch(dented.image.data as Uint8Array, carSprayDepthTexture(sprayCovers(car)).image.data as Uint8Array), "first byte that is not the undented car's").toBeUndefined();
+  });
+
+  it("when the first car of its style to be sprayed has a dented door, then the door's card stays where the dent put it", () => {
+    const car = new DeformableCar(paint(), new THREE.Scene(), null, "coupe");
+    const card = car.partSeats[PART_KIND.liningL]!;
+    card.matrix.setPosition(0.05, 0, 0);
+    sprayCovers(car);
+    expect(card.matrix.elements[12], "the card, pushed in by the dent (m)").toBe(0.05);
   });
 });
 
