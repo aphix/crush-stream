@@ -7,6 +7,7 @@ import { materialProperty } from "../vehicle/node-parts.ts";
 import { applyNodePatches, hasUnportedHook } from "../vehicle/material-seam.ts";
 import { GpuFrame, PostChains, type DeviceLoss, type FramePipeline, type GpuDevice, type PostDrive, type PostKind, type WebGpuBoot } from "./gpu-frame.ts";
 import { measureGpuCost } from "./gpu-cost.ts";
+import { sendAttributesOnChange, sendUniformsOnChange } from "./gpu-writes.ts";
 import { observeGameUpdates } from "./observer-seam.ts";
 import { provideNodePatches } from "./node-patches.ts";
 import { composeFrame } from "./post-nodes.ts";
@@ -142,6 +143,8 @@ export async function bootWebGpu(canvas: HTMLCanvasElement, gpu: GpuDevice): Pro
   provideNodePatches();
   installNodePatches(renderer.library);
   budgetVelocityAttributes(renderer);
+  sendAttributesOnChange(renderer);
+  sendUniformsOnChange(renderer);
   const frame = new GpuFrame((scene, camera, upscaled, fraction, kind, drive) => makeFramePipeline(renderer, scene, camera, upscaled, fraction, kind, drive));
   // `await window.__crushGpuCost(240)` reads the per-pass GPU and CPU table at the page's current Scale.
   Reflect.set(window, "__crushGpuCost", (frames = 120) => measureGpuCost(renderer, frame, frames));
