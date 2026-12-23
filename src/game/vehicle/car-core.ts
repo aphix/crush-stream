@@ -821,10 +821,10 @@ export abstract class CarCore {
     return this.partSeats[i === 0 ? PART_KIND.grille : PART_KIND.tailTrim]!;
   }
 
-  /** Bumper `i`'s fitting where all four of its corners are held to the body's skin (a grille on the nose, a plate on the tail): it stays there when its bumper hangs, and leaves with it when that tears off. Null for one on the lid, or with a corner on its bumper's cover (a sedan's grille, most of it in that cover). */
+  /** The front bumper's grille where all four of its corners are held to the nose's skin: it stays there when its bumper hangs, and leaves with it when that tears off. Null for one with a corner on the bumper's cover (a sedan's, most of it in that cover), and for a plate, which hangs with its bumper. */
   protected fittingOnBody(i: number): PartSeat | null {
     const hold = this.coverRides[i]!.fitting;
-    return hold !== null && !hold.onLid && hold.panel.points.length === 0 ? this.fittingOf(i) : null;
+    return i === 0 && hold !== null && hold.panel.points.length === 0 ? this.fittingOf(i) : null;
   }
 
   /** Bumper `i`'s fitting at its seat on it. */
