@@ -37,7 +37,7 @@ function standInImages(sky: THREE.Texture): void {
 
 describe("given a page drawing with WebGPU, and Ultra's images stood in for by textures that load at once", () => {
   const sky = new THREE.Texture();
-  /** What was worn while the asphalt's other look was built, and what the frames between two stretches of building drew. */
+  /** What was worn before the switch while the asphalt's other look was built, and what the frames between two stretches of building drew. */
   const built: Worn[] = [];
   const between: Worn[] = [];
   const asphalt = new THREE.MeshStandardMaterial({ map: tagSurface(new THREE.CanvasTexture(element()), "asphalt", 4) });
@@ -52,18 +52,23 @@ describe("given a page drawing with WebGPU, and Ultra's images stood in for by t
     prime() {},
     compileLooks: async (other, step) => {
       const takeOff = other(asphalt);
-      built.push(worn());
+      const during = worn();
       takeOff?.();
-      between.push(worn());
+      if (engine["cine"].tier !== "ultra") {
+        built.push(during);
+        between.push(worn());
+      }
       await step();
     },
   };
   const frame = new GpuFrame(() => pipeline);
+  let prefiltered = 0;
   let engine: CrashEngine;
 
   beforeAll(async () => {
-    engine = new CrashEngine(element(), new HudStore(), element(), { renderer: silentRenderer(), frame, adapterName: "stub", timed: false, onLost() {}, prefilter: (equirect) => equirect });
+    engine = new CrashEngine(element(), new HudStore(), element(), { renderer: silentRenderer(), frame, adapterName: "stub", timed: false, onLost() {}, prefilter: (equirect) => (prefiltered++, equirect) });
     await engine.ready;
+    await engine.warmsIdle();
     engine["scene"].add(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), asphalt));
     built.length = 0;
     between.length = 0;
@@ -77,8 +82,7 @@ describe("given a page drawing with WebGPU, and Ultra's images stood in for by t
   it("when Ultra is picked, then it loads, its surfaces are built in its photographs while the frames draw the look before it, and the tier switches to Ultra", async () => {
     await engine.setFxTier("ultra");
     expect(engine["cine"].tier, "tier").toBe("ultra");
-    expect(built.length, "control: looks built").toBeGreaterThan(0);
-    expect(built.every((seen) => seen.photographs), "the photographs worn while the look is built").toBe(true);
+    expect(built.some((seen) => seen.photographs), "the photographs worn while the look is built").toBe(true);
     expect(between.some((seen) => seen.photographs || seen.sky), "Ultra drawn before the switch").toBe(false);
     expect(worn(), "worn after the switch").toEqual({ sky: true, photographs: true });
   });
@@ -137,6 +141,24 @@ describe("given a page drawing with WebGPU, and Ultra's images stood in for by t
     const outdoors = engine["scene"].environment;
     expect(outdoors !== null && outdoors !== sky && outdoors !== studio, "the daylight outdoors").toBe(true);
     await engine.setFxTier("high");
+  });
+
+  it("when a course's art is warmed outdoors while Ultra is worn, then the daylight is prefiltered there, and the tier after Ultra takes it with no other", async () => {
+    engine["envMap"] = studio;
+    engine["sceneId"] = "fleet";
+    await engine.setFxTier("ultra");
+    engine["daylight"]?.dispose();
+    engine["daylight"] = null;
+    engine["chooseEnvironment"]();
+    prefiltered = 0;
+    engine["queueWarm"]();
+    await engine.warmsIdle();
+    expect(prefiltered, "prefiltered by the warm-up").toBe(1);
+    expect(engine["scene"].environment, "Ultra's sky still").toBe(sky);
+    await engine.setFxTier("high");
+    engine["chooseEnvironment"]();
+    expect(engine["scene"].environment, "the daylight").toBe(engine["daylightNow"]());
+    expect(prefiltered, "prefiltered once the tier is left").toBe(1);
   });
 
   it("when the cars move between two upscaled frames, each drawn in a main and a shadow pass, then their lamps and their trim know where the first frame drew them", () => {

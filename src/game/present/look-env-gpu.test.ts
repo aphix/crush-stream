@@ -1,11 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import * as THREE from "three";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 import { element, stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { PageWorker } from "../engine/page-worker.test-util.ts";
-import { loadHdrEnvGpu } from "./look-env-gpu.ts";
+import { standInRenderer } from "./gpu-device.test-util.ts";
+import { environmentPrefilter, loadHdrEnvGpu } from "./look-env-gpu.ts";
 import { STUDIO_ENV_URL } from "./look-env.ts";
 import { shaderRenderer } from "./wgsl-build.test-util.ts";
 
@@ -18,6 +19,28 @@ Object.assign(globalThis, {
 });
 
 const sha1 = (px: Uint16Array): string => createHash("sha1").update(px).digest("hex");
+
+/** A small equirect as the daylight's are made. */
+function equirect(): THREE.DataTexture {
+  const texture = new THREE.DataTexture(new Uint16Array(64 * 32 * 4), 64, 32, THREE.RGBAFormat, THREE.HalfFloatType);
+  texture.mapping = THREE.EquirectangularReflectionMapping;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+describe("given the WebGPU renderer's prefilter for the outdoor environments", () => {
+  it("when the day's and then the night's are prefiltered, then each is a texture of its own and the night's builds no shader", async () => {
+    const { renderer } = await standInRenderer();
+    const prefilter = environmentPrefilter(renderer);
+    const builds = vi.spyOn(Object(renderer.backend), "createNodeBuilder");
+    const day = prefilter(equirect());
+    expect(builds.mock.calls.length, "control: shaders built for the day's").toBeGreaterThan(0);
+    builds.mockClear();
+    const night = prefilter(equirect());
+    expect(night, "the night's").not.toBe(day);
+    expect(builds.mock.calls.length, "shaders built for the night's").toBe(0);
+  });
+});
 
 /** The file's pixels as `look-env.test.ts` reads them: HDRLoader's rows reversed (it stores them bottom first). */
 function uprightPixels(file: Buffer): string {

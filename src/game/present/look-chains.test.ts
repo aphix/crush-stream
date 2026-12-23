@@ -21,7 +21,7 @@ async function paintedCar(count = 1) {
     scene.add(panel);
   }
   const camera = new THREE.PerspectiveCamera();
-  const builds = vi.spyOn(Reflect.get(renderer, "backend"), "createNodeBuilder");
+  const builds = vi.spyOn(Object(renderer.backend), "createNodeBuilder");
   const draw = (): number => {
     builds.mockClear();
     drawNextFrame(renderer, scene, camera);

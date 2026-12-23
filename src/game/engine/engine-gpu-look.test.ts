@@ -19,7 +19,7 @@ const DEFAULT_SUN = "f2f5ff";
 
 /** A WebGPU renderer that draws and compiles nothing. */
 function silentRenderer(): WebGPURenderer {
-  const silent = { setSize() {}, setPixelRatio() {}, getDrawingBufferSize: (size: THREE.Vector2) => size.set(64, 64), getPixelRatio: () => 1, render() {}, resolveTimestampsAsync: () => Promise.resolve() };
+  const silent = { setSize() {}, setPixelRatio() {}, getDrawingBufferSize: (size: THREE.Vector2) => size.set(64, 64), getPixelRatio: () => 1, render() {}, resolveTimestampsAsync: () => Promise.resolve(), setAnimationLoop() {}, dispose() {} };
   return Object.assign(shaderRenderer(element()), silent);
 }
 

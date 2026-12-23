@@ -15,7 +15,7 @@ function skyOf(renderer: WebGPURenderer, name: string): THREE.Texture {
   Object.assign(target.texture, { isPMREMTexture: true, mipmaps: [{ width: EDGE, height: EDGE }] });
   renderer.initRenderTarget(target);
   const { backend } = renderer;
-  Reflect.apply(Reflect.get(backend, "get"), backend, [target.texture]).texture.texels = name;
+  Object(Reflect.apply(Reflect.get(backend, "get"), backend, [target.texture])).texture.texels = name;
   return target.texture;
 }
 
@@ -36,7 +36,7 @@ describe("given a lit surface drawn by WebGPU under the day's sky, standing stil
       return ["day", "night"].filter((name) => gpu.drawn[0]!.split("|").includes(name)).join();
     };
     expect(drawUnder(day), "control: lit by the day's sky").toBe("day");
-    const builds = vi.spyOn(Reflect.get(renderer, "backend"), "createNodeBuilder");
+    const builds = vi.spyOn(Object(renderer.backend), "createNodeBuilder");
     expect([night, day, night].map(drawUnder).join(" "), "the sky each frame is lit by").toBe("night day night");
     expect(builds, "shaders built").not.toHaveBeenCalled();
   });

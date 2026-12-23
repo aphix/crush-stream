@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { bool, pass, vec4 } from "three/tsl";
-import { NodeMaterial, PMREMGenerator, PointsNodeMaterial, RenderPipeline, WebGPUBackend, WebGPURenderer, type Node } from "three/webgpu";
+import { NodeMaterial, PointsNodeMaterial, RenderPipeline, WebGPUBackend, WebGPURenderer, type Node } from "three/webgpu";
 import { upscale, type UpscalerNode } from "@pmndrs/upscaler";
 import { notYetOnWebGpu } from "../kernel/renderer-kind.ts";
 import { materialProperty } from "../vehicle/node-parts.ts";
@@ -9,6 +9,7 @@ import { GpuFrame, PostChains, type DeviceLoss, type FramePipeline, type GpuDevi
 import { measureGpuCost } from "./gpu-cost.ts";
 import { sendAttributesOnChange, sendUniformsOnChange } from "./gpu-writes.ts";
 import { LookChains } from "./look-chains.ts";
+import { environmentPrefilter } from "./look-env-gpu.ts";
 import { observeGameUpdates } from "./observer-seam.ts";
 import { provideNodePatches } from "./node-patches.ts";
 import { composeFrame } from "./post-nodes.ts";
@@ -203,13 +204,5 @@ export async function bootWebGpu(canvas: HTMLCanvasElement, gpu: GpuDevice): Pro
   // three drops its timestamp queries when the device lacks `timestamp-query`, and every resolve then answers nothing.
   const timed = Reflect.get(renderer.backend, "trackTimestamp") === true;
   if (!timed) console.warn(`WebGPU: ${gpu.name} has no timestamp-query, so a frame's GPU time is not measured and Auto Scale judges the GPU from the frame interval`);
-  const prefilter = (equirect: THREE.Texture): THREE.Texture => {
-    const generator = new PMREMGenerator(renderer);
-    try {
-      return generator.fromEquirectangular(equirect).texture;
-    } finally {
-      generator.dispose();
-    }
-  };
-  return { renderer, frame, adapterName: gpu.name, timed, onLost: watchDeviceLoss(renderer), prefilter };
+  return { renderer, frame, adapterName: gpu.name, timed, onLost: watchDeviceLoss(renderer), prefilter: environmentPrefilter(renderer) };
 }

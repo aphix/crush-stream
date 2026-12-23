@@ -368,10 +368,10 @@ const toneGrid = once((): THREE.DataTexture => {
 /** Shared by every car's multi-tone static parts (interior, mirrors, trim; the wheels have their own copy): colour
  * comes from vertex colours and roughness/metalness from `toneGrid` via UV, so dozens of tiny meshes
  * collapse into a few draws that all reuse one program and one uniform upload. Never disposed. */
-export const partsMaterial = once(makePartsMaterial);
+export const partsMaterial = once(() => makePartsMaterial("car-parts"));
 
 /** A torn part's mesh wears its own copy: three re-selects the program on every instanced<->plain switch of one material. Never disposed. */
-export const loosePartsMaterial = once(makePartsMaterial);
+export const loosePartsMaterial = once(() => makePartsMaterial("torn-car-parts"));
 
 /** The sun-shadow casters' material (`PartBatch.casters`): no colour or depth in the camera's pass; front side, as the body casts. Never disposed. */
 export const shadowOnlyMaterial = once((): THREE.MeshBasicMaterial => {
@@ -380,12 +380,13 @@ export const shadowOnlyMaterial = once((): THREE.MeshBasicMaterial => {
   return m;
 });
 
-function makePartsMaterial(): THREE.MeshStandardMaterial {
+function makePartsMaterial(name: string): THREE.MeshStandardMaterial {
   const grid = toneGrid();
   const m = classed(
     capHighlights(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, roughnessMap: grid, metalnessMap: grid })),
     DRAW_CLASS.parts,
   );
+  m.name = name;
   m.userData.shared = true;
   return m;
 }

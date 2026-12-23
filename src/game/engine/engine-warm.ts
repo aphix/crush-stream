@@ -79,7 +79,7 @@ export abstract class EngineWarm extends EngineCore {
    * Link every program play can reach before the loop starts: a first-use link stalls its frame 50–800 ms.
    * Waits for the studio env (part of every lit program's key), then warms the scene (`warmScene`) with three
    * stand-ins added: cracked glass (a pane gains the crack map mid-crash, `car.ts`), linked on a hidden mesh
-   * that keeps the program alive; the torn-part material (`PartBatch.looseWarm`, a hidden mesh engine.ts adds
+   * that keeps the program alive; the torn-part material (`PartBatch.looseWarm`, hidden meshes engine.ts adds
    * to the scene); and the debug views (their helpers, and the thrown dummies' rig and particle
    * views, join the scene only while shown).
    * Night, wet and the lamp pool's lights only change uniforms: the light count is fixed.
@@ -128,6 +128,11 @@ export abstract class EngineWarm extends EngineCore {
    */
   private async warmScene(): Promise<void> {
     if (this.webgpu !== null) {
+      // While Ultra is worn no frame asks for the daylight, so leaving it prefiltered the sky in the frame of the switch. In other tiers the frames ask, once the stage has the hour's sun.
+      if (this.cine.ultra?.isWorn === true && !this.studioScene()) {
+        this.webgpu.frame.clean();
+        this.daylightNow();
+      }
       this.scene.unparkAll();
       // three's compile skips hidden objects; what hides itself while empty (the spark, glass and streak pools) would build its pipeline on the first crash.
       // Only at boot: no frame draws until `ready`, so nothing hidden shows meanwhile.

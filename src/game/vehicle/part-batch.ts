@@ -2,10 +2,10 @@ import * as THREE from "three";
 import { loosePartsMaterial, partsMaterial, shadowOnlyMaterial } from "./car-materials.ts";
 import { storeMatrix, uploadRange } from "./buffer-store.ts";
 import type { DeformableCar } from "./car.ts";
-import { CAR_STYLE_IDS } from "./car-variants.ts";
+import { CAR_STYLE_IDS, CAR_STYLES } from "./car-variants.ts";
 import { drawnDoorCard } from "./car-door-mesh.ts";
 import { PART_KIND, PART_KINDS, PART_PER_CAR, partGeometry } from "./part-geometry.ts";
-import { partBatchGeometries } from "./part-variants.ts";
+import { drawnPart, partBatchGeometries } from "./part-variants.ts";
 import { SeatDraw } from "./seat-draw.ts";
 import { NO_MOTION } from "./seat-motion.ts";
 
@@ -33,8 +33,8 @@ export class PartBatch {
   private readonly moved = new Uint8Array(PART_KINDS.length);
   /** The casters' own shadow depth material: on three's shared one, every instanced ↔ plain caster switch reselects the program. */
   private readonly casterDepth = new THREE.MeshDepthMaterial();
-  /** A hidden mesh in the torn-part material: the boot warm draws it, so a first tear links no program. */
-  readonly looseWarm = new THREE.Mesh(new THREE.PlaneGeometry(0, 0), loosePartsMaterial());
+  /** Hidden meshes in the torn-part material (`looseStandIns`): the boot warm draws them, so a first tear links no program. */
+  readonly looseWarm = looseStandIns();
   /** Per kind, its seats packed so far this sync. */
   private readonly counts = new Int32Array(PART_KINDS.length);
   /** Seats each kind holds: `cars` cars' worth (`PART_PER_CAR`). */
@@ -72,8 +72,6 @@ export class PartBatch {
       mesh.receiveShadow = false;
       return mesh;
     });
-    this.looseWarm.name = "warm-loose-part";
-    this.looseWarm.visible = false;
   }
 
   /** Pack the shown seats of `cars` (world matrices must be current). `frame`: as `SeatDraw.begin`. */
@@ -136,8 +134,25 @@ export class PartBatch {
     this.styled.dispose();
     for (const mesh of this.casters) mesh.dispose();
     this.casterDepth.dispose();
-    this.looseWarm.geometry.dispose();
   }
+}
+
+/** A hidden mesh for each set of vertex attributes a part can tear off with, in the shared geometry of one such part: WebGPU builds a shader for each set, and one of this size built mid-race held a frame for 143 ms. */
+function looseStandIns(): THREE.Group {
+  const standIns = new THREE.Group();
+  standIns.name = "warm-loose-parts";
+  standIns.visible = false;
+  const layouts = new Set<string>();
+  for (const geo of [drawnDoorCard(1), ...CAR_STYLE_IDS.flatMap((id) => PART_KINDS.map((kind) => drawnPart(kind, CAR_STYLES[id]).geometry))]) {
+    const layout = Object.keys(geo.attributes)
+      .sort()
+      .map((name) => `${name} ${geo.getAttribute(name).itemSize}`)
+      .join();
+    if (layouts.has(layout) || geo.getAttribute("position").count === 0) continue;
+    layouts.add(layout);
+    standIns.add(new THREE.Mesh(geo, loosePartsMaterial()));
+  }
+  return standIns;
 }
 
 /** Show `mesh`'s first `n` instances, uploading them only if their count or a matrix (`moved`) changed. */

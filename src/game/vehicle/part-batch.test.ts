@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { DETAIL_LEVELS } from "../present/car-detail.ts";
 import { DeformableCar } from "./car.ts";
 import { blankNearest, Faces, trianglesOf } from "../kernel/surface-faces.test-util.ts";
-import { BUMPER_F, BUMPER_R, DRIVER_SIDE } from "./constants.ts";
+import { BUMPER_F, DRIVER_SIDE } from "./constants.ts";
 import { CAR_STYLES, CAR_STYLE_IDS, drawnStyle } from "./car-variants.ts";
 import { windshieldBaseY } from "./car-glass.ts";
 import { applyDents, DENT_MIN_DV, recordDent } from "./loose-dent.ts";
@@ -400,13 +400,30 @@ describe("given cars in batches, one that loses a door or its front bumper", () 
     expect(batch.drawn(PART_KIND.tailTrim)).toBe(CARS);
   });
 
-  test("when a rear bumper is torn, then its trim's own mesh is shown with the plate on it and hidden on a plateless bumper, whose trim has no triangles", () => {
+  test("when any style's parts are torn off, then each one drawn has the vertex attributes of a stand-in the boot warmed the torn material on: WebGPU builds a shader for each set", () => {
+    const { batch, car } = stage();
+    const layoutOf = ({ geometry }: THREE.Mesh): string =>
+      Object.keys(geometry.attributes)
+        .sort()
+        .map((name) => `${name} ${geometry.getAttribute(name).itemSize}`)
+        .join();
+    const warmed = new Set(looseMeshes(batch.looseWarm).map(layoutOf));
+    for (const id of CAR_STYLE_IDS) {
+      for (const seat of car(10, id).partSeats) {
+        seat.loosen();
+        const [torn] = looseMeshes(seat);
+        if (torn!.visible) expect(warmed.has(layoutOf(torn!)), `the ${id}'s part of kind ${seat.kind} (${layoutOf(torn!)})`).toBe(true);
+      }
+    }
+  });
+
+  test("when a rear trim is torn off, then its own mesh is shown with a plate and hidden on a plateless bumper, whose trim has no triangles", () => {
     const { car } = stage();
     for (const plateless of [true, false]) {
       const id = CAR_STYLE_IDS.find((style) => (CAR_STYLES[style].bumpers.rear.plateless === true) === plateless)!;
-      const torn = car(10, id);
-      torn["detachPart"](torn["parts"].find((p) => p.name === BUMPER_R)!, 0, SHOVE);
-      const [trim] = looseMeshes(torn.partSeats[PART_KIND.tailTrim]!);
+      const seat = car(10, id).partSeats[PART_KIND.tailTrim]!;
+      seat.loosen();
+      const [trim] = looseMeshes(seat);
       expect(trim!.geometry.getAttribute("position").count === 0, `control: the ${id}'s trim has no triangles`).toBe(plateless);
       expect(trim!.visible, `the ${id}'s torn trim shown`).toBe(!plateless);
     }

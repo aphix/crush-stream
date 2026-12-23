@@ -1002,7 +1002,7 @@ export abstract class EngineCore {
   }
 
   /** Scenes that stand in a studio, not outdoors: they keep the studio environment. */
-  private studioScene(): boolean {
+  protected studioScene(): boolean {
     return this.sceneId === "garage" || this.sceneId === "showcase" || this.sceneId === "lab";
   }
 
@@ -1015,10 +1015,15 @@ export abstract class EngineCore {
     if (choice === this.envChoice) return;
     this.envChoice = choice;
     if (choice === -1) return;
-    const gpu = this.webgpu;
-    this.daylight ??= new DaylightEnv(gpu !== null ? (equirect) => gpu.prefilter(equirect) : webglPrefilter(glRenderer!));
-    this.scene.environment = choice === 0 ? this.envMap : this.daylight.get(look, this.stage.sunOffset);
+    this.scene.environment = choice === 0 ? this.envMap : this.daylightNow();
     this.scene.environmentIntensity = this.stage.envIntensity;
+  }
+
+  /** The outdoor environment of the time of day (`DaylightEnv`): the first ask of each prefilters it. */
+  protected daylightNow(): THREE.Texture {
+    const gpu = this.webgpu;
+    this.daylight ??= new DaylightEnv(gpu !== null ? (equirect) => gpu.prefilter(equirect) : webglPrefilter(glRendererOf(this.renderer)!));
+    return this.daylight.get(this.stage.envLook, this.stage.sunOffset);
   }
 
   protected buildWorld(): void {
