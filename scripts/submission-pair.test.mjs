@@ -86,6 +86,7 @@ describe("given two runs of one map that held different settings", () => {
       expect(lines.filter((line) => line.startsWith("Not compared")).join("\n"), "the cells listed apart, with the setting that differs").toBe(testCase.apart);
       for (const name of testCase.compared) expect(rowOf(lines, name)[CALLED], `${name}: compared, and with no base cell in common no difference can be called`).toBe("no base cell to judge by");
       for (const name of ["window", "abDraw max"]) expect(rowOf(lines, name), `a row for ${name}`).toBeUndefined();
+      expect(rowOf(lines, "B against A, medians")[2], "the base cells against each other").toBe("n/a");
     });
   }
 });
@@ -188,16 +189,19 @@ describe("given run B with hitches in its window and its replay", () => {
 
 describe("given a cell drawn at half scale", () => {
   const testCases = [
-    { it: "when only A drew with WebGPU, then A's upscaler is named and its GPU ms are without it", a: "webgpu", b: "webgl", expected: "upscaled A, GPU A without the upscaler" },
-    { it: "when both drew with WebGPU, then the two are alike, and both GPU ms are without the upscaler", a: "webgpu", b: "webgpu", expected: "GPU A+B without the upscaler" },
-    { it: "when both drew with WebGL, then nothing is said", a: "webgl", b: "webgl", expected: "" },
+    { it: "when only A drew with WebGPU, then A's upscaler is named, its GPU ms are without it, and their difference is not called, with why", a: "webgpu", b: "webgl", expected: "upscaled A, GPU A without the upscaler", called: "**CPU ms +2.0 (+25 %)**; GPU ms not called (A without the upscaler)" },
+    { it: "when only B drew with WebGPU, then the same holds of B", a: "webgl", b: "webgpu", expected: "upscaled B, GPU B without the upscaler", called: "**CPU ms +2.0 (+25 %)**; GPU ms not called (B without the upscaler)" },
+    { it: "when both drew with WebGPU, then the two are alike: both GPU ms are without the upscaler, and their difference is called", a: "webgpu", b: "webgpu", expected: "GPU A+B without the upscaler", called: "**CPU ms +2.0 (+25 %), GPU ms +3.00 (+100 %)**" },
+    { it: "when both drew with WebGL, then no upscaler is named and the difference is called", a: "webgl", b: "webgl", expected: "", called: "**CPU ms +2.0 (+25 %), GPU ms +3.00 (+100 %)**" },
   ];
   for (const testCase of testCases) {
     it(testCase.it, () => {
-      const cells = { "abFxScale low@0.5": {}, "abFxScale low@1": {} };
-      const lines = pairTables([card("one", { renderer: testCase.a, cells }), card("two", { renderer: testCase.b, cells })], ["one", "two"]);
+      const dearer = { cpuMs: 10, gpuMs: 6 };
+      const lines = pairTables([card("one", { renderer: testCase.a, cells: { "abFxScale low@0.5": {}, "abFxScale low@1": {} } }), card("two", { renderer: testCase.b, cells: { "abFxScale low@0.5": dearer, "abFxScale low@1": dearer } })], ["one", "two"]);
       expect(rowOf(lines, "abFxScale low@0.5")[FLAGS], "at half scale").toBe(testCase.expected);
+      expect(rowOf(lines, "abFxScale low@0.5")[CALLED], "B against A at half scale").toBe(testCase.called);
       expect(rowOf(lines, "abFxScale low@1")[FLAGS], "at full scale").toBe("");
+      expect(rowOf(lines, "abFxScale low@1")[CALLED], "B against A at full scale").toBe("**CPU ms +2.0 (+25 %), GPU ms +3.00 (+100 %)**");
     });
   }
 });
@@ -219,7 +223,15 @@ describe("given a base cell whose three readings on A differ in CPU ms, and a lo
   it("when A's pinned coarse pacer read 11 ms, then it is no reading of the base cell, whose spread it leaves alone", () => {
     const lines = pairTables([card("one", { cells: { "abPace coarse": { cpuMs: 11 }, "abDraw auto": { cpuMs: 8.4 } } }), card("two")], ["one", "two"]);
     expect(rowOf(lines, "A, read 3 times")[2], "the base cell's lowest, median and highest").toBe("8.0, 8.0, 8.4");
-    expect(rowOf(lines, "Spread, the wider side's")[2], "its spread").toBe("5 %");
+    expect(rowOf(lines, "Spread, the wider side's")[2], "its spread, highest over lowest").toBe("1.05x");
+  });
+
+  it("when the base moved by half and one cell costs 1.67 times as much on one side, another 1.43 times, then the first alone is called, whichever run is named first", () => {
+    const ones = [card("one", { cells: { "abDraw auto": { cpuMs: 12 } } }), card("two", { cells: { "abFx low": { cpuMs: 4.8 }, "abDraw max": { cpuMs: 5.6 } } })];
+    const [forward, swapped] = [["one", "two"], ["two", "one"]].map((sessions) => pairTables(ones, sessions));
+    expect(rowOf(forward, "abFx low")[CALLED], "the dearer run first").toBe("**CPU ms -3.2 (-40 %)**");
+    expect(rowOf(swapped, "abFx low")[CALLED], "the cheaper run first").toBe("**CPU ms +3.2 (+67 %)**");
+    for (const lines of [forward, swapped]) expect(rowOf(lines, "abDraw max")[CALLED], "the cell nearer than the base moved").toBe("within spread");
   });
 
   it("when every base reading of B is at its display's 240 Hz, then no fps is called, and the row says why, while its CPU ms are", () => {
@@ -246,6 +258,28 @@ describe("given a base cell whose three readings on A differ in CPU ms, and a lo
   it("when A's draw ms read 0, then the difference is called without a share", () => {
     const lines = pairTables([card("one", { cells: { "abFx low": { drawMs: 0 } } }), card("two")], ["one", "two"]);
     expect(rowOf(lines, "abFx low")[CALLED]).toBe("**draw ms +2.00**");
+  });
+});
+
+describe("given two runs whose three readings of the base cell differ", () => {
+  const readings = (field, values) => Object.fromEntries(["abFx minimal", "abDraw auto", "abShadow auto"].map((name, i) => [name, { [field]: values[i] }]));
+  const testCases = [
+    { it: "when every reading of B is under every one of A, then the two are apart, with the medians' difference", a: [3, 3.2, 3.5], b: [2.4, 2.9, 2.2], expected: "-25 %, apart" },
+    { it: "when every reading of B is over every one of A, then they are apart too", a: [2.4, 2.9, 2.2], b: [3, 3.2, 3.5], expected: "+33 %, apart" },
+    { it: "when B's highest reading is over A's lowest, then the two overlap", a: [3, 3.2, 3.5], b: [2.4, 3.1, 2.2], expected: "-25 %, overlap" },
+  ];
+  for (const testCase of testCases) {
+    it(testCase.it, () => {
+      const lines = pairTables([card("one", { cells: readings("drawMs", testCase.a) }), card("two", { cells: readings("drawMs", testCase.b) })], ["one", "two"]);
+      expect(rowOf(lines, "B against A, medians")[3], "draw ms").toBe(testCase.expected);
+    });
+  }
+
+  it("when only A's runs were drawn at half scale by WebGPU, then its GPU ms are not set against B's, with why, and its CPU ms are", () => {
+    const settings = { sceneScale: 0.5 };
+    const lines = pairTables([card("one", { renderer: "webgpu", settings }), card("two", { settings })], ["one", "two"]);
+    expect(rowOf(lines, "B against A, medians")[4], "GPU ms").toBe("n/a (A without the upscaler)");
+    expect(rowOf(lines, "B against A, medians")[2], "CPU ms").toBe("0 %, overlap");
   });
 });
 

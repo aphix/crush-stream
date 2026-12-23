@@ -35,12 +35,14 @@ const VALUE_CHARS = 60;
 const WITHIN_SPREAD = "within spread";
 const NO_SPREAD = "no base cell to judge by";
 const BASE_CELL = "base cell";
-const FPS_CUT = "fps not called (base at refresh)";
+const FPS_CUT = "base at refresh";
 
 const LEGEND = [
   "A / B in every column. A cell is compared only when every setting its name does not state is the same on both sides.",
-  "The spread is how far the same setting moved by itself during this run: the base cell, which every A/B but the pacer's has, is read up to six times while the race goes on (highest less lowest, in % of the median, the wider side's).",
-  "B against A calls a difference only when it is a larger share of A's number than that spread; the rest are within spread. Where the base cell reached the refresh limit its fps could not move, so fps is not called on that map.",
+  "The spread is how far the same setting moved by itself during this run: the base cell, which every A/B but the pacer's has, is read up to six times while the race goes on (highest over lowest, the wider side's).",
+  "B against A calls a difference only when the larger number is more times the smaller than that spread, whichever run is named first; the rest are within spread. Its percentage is B's change in % of A.",
+  "Not called: fps on a map whose base cell reached the refresh limit, where it could not move; GPU ms where one side's reading lacks the upscaler.",
+  "Under the base cell: the medians' difference, and apart when every reading of one side is above every reading of the other, else overlap.",
   "Hitches inside a cell are taken out of its numbers (out of): fps, CPU and draw ms, on an older card fps alone; never GPU ms, since the card has no GPU time for one frame.",
   "Flags: refresh = at the display's limit; focus = the page lost focus or left full screen while the cell was scored; unsteady = the sim's cost swung 20 % or more second to second; upscaled = drawn under scale 1 by one renderer's upscaler; hitch = hitches still in a number that moved the mean by over 1 % (every tier of a replay says so: the card does not tell which tier they fell in).",
 ];
@@ -188,6 +190,9 @@ function lostFocus({ blocks, events }, cell) {
 /** The scale a cell was drawn at: its own name's (`high@0.5`), else the run's. */
 const scaleOf = (card, cell) => Number(/@([\d.]+)$/.exec(cell)?.[1] ?? sceneScale(card.result.settings));
 
+/** WebGPU rebuilds a scale under 1 with an upscaler, whose passes its GPU timer does not time. */
+const lacksUpscaler = (card, cell) => card.renderer === "webgpu" && scaleOf(card, cell) < 1;
+
 function hitchFlags({ out, kept, movedPct }, side) {
   const [plural, max] = out?.length > 1 ? ["es", "max "] : ["", ""];
   return [
@@ -201,7 +206,7 @@ function flagsOf(cards, refresh, cell) {
     const sides = SIDES.filter((_, i) => holds(cards[i], refresh[i]));
     return sides.length ? [`${name} ${sides.join("+")}${tail}`] : [];
   };
-  const upscaled = (card) => card.renderer === "webgpu" && scaleOf(card, cell) < 1;
+  const upscaled = (card) => lacksUpscaler(card, cell);
   return [
     ...flag("refresh", (card, rate) => rate !== null && card.cells.get(cell).fps >= AT_REFRESH * rate),
     ...flag("focus", (card) => lostFocus(card, cell)),
@@ -232,21 +237,41 @@ function yardstickOf(base, refresh) {
   const spreads = COLUMNS.map(({ field }, i) => {
     const readings = base.map((columns) => columns[i]);
     if ((fpsCut && field === "fps") || readings.some((sorted) => sorted.length < 2)) return null;
-    return Math.max(...readings.map((sorted) => (100 * (sorted.at(-1) - sorted[0])) / median(sorted)));
+    return Math.max(...readings.map((sorted) => sorted.at(-1) / sorted[0]));
   });
   return { spreads, fpsCut };
 }
 
-/** What of B against A is a larger share of A's number than the base cell's spread, each with that share. */
-function called(a, b, { spreads, fpsCut }) {
-  const judged = COLUMNS.map((column, i) => ({ ...column, spread: spreads[i] })).filter(({ field, spread }) => spread !== null && typeof a[field] === "number" && typeof b[field] === "number");
+/** Why a column of `cell` is not called, by its field: the base cell's fps at the refresh limit, or a GPU reading without the upscaler on one side alone. */
+function cutsOf(cards, cell, { fpsCut }) {
+  const without = SIDES.filter((_, i) => lacksUpscaler(cards[i], cell));
+  return { ...(fpsCut ? { fps: FPS_CUT } : {}), ...(without.length === 1 ? { gpuMs: `${without[0]} without the upscaler` } : {}) };
+}
+
+const changePct = (a, b) => (100 * (b - a)) / a;
+
+/** Where A and B are further apart than the base cell's spread, the larger number over the smaller, each with B's change in % of A; then the columns `cuts` keeps from being called, with why. */
+function called(a, b, spreads, cuts) {
+  if (spreads.every((spread) => spread === null)) return NO_SPREAD;
+  const read = COLUMNS.map((column, i) => ({ ...column, spread: spreads[i], cut: cuts[column.field] })).filter(({ field }) => typeof a[field] === "number" && typeof b[field] === "number");
+  const judged = read.filter(({ spread, cut }) => spread !== null && cut === undefined);
   const differences = judged.flatMap(({ field, title, decimals, spread }) => {
-    const by = b[field] - a[field];
-    const sharePct = (100 * by) / a[field];
-    return Math.abs(sharePct) > spread ? [`${title} ${signed(by, decimals)}${a[field] === 0 ? "" : ` (${signed(sharePct, 0)} %)`}`] : [];
+    const [ours, theirs] = [a[field], b[field]];
+    const share = ours === 0 ? "" : ` (${signed(changePct(ours, theirs), 0)} %)`;
+    return Math.max(ours, theirs) / Math.min(ours, theirs) > spread ? [`${title} ${signed(theirs - ours, decimals)}${share}`] : [];
   });
   const said = differences.length ? [`**${differences.join(", ")}**`] : judged.length ? [WITHIN_SPREAD] : [];
-  return [...said, ...(fpsCut ? [FPS_CUT] : [])].join("; ") || NO_SPREAD;
+  return [...said, ...read.filter(({ cut }) => cut !== undefined).map(({ title, cut }) => `${title} not called (${cut})`)].join("; ");
+}
+
+/** B's readings of the base cell against A's, a column each: the medians' difference, and whether the two sides' readings overlap. */
+function baseAgainst(base, cuts) {
+  return COLUMNS.map(({ field }, i) => {
+    const [a, b] = base.map((columns) => columns[i]);
+    if (a.length < 2 || b.length < 2) return "n/a";
+    if (field === "gpuMs" && cuts.gpuMs) return `n/a (${cuts.gpuMs})`;
+    return `${signed(changePct(median(a), median(b)), 0)} %, ${a[0] > b.at(-1) || b[0] > a.at(-1) ? "apart" : "overlap"}`;
+  });
 }
 
 /** Every setting that differs between `a` and `b`, as `name A / B`. */
@@ -319,13 +344,14 @@ function pairLines(step, cards, refresh) {
     ...tableHead(["Cell", ...titles, "B against A", "flags"]),
     ...shared.map((cell) => {
       const [x, y] = cards.map((card) => card.cells.get(cell));
-      return tableRow([cell, ...COLUMNS.map(({ field, decimals }) => `${shown(x[field], decimals)} / ${shown(y[field], decimals)}`), called(x, y, yardstick), flagsOf(cards, refresh, cell)]);
+      return tableRow([cell, ...COLUMNS.map(({ field, decimals }) => `${shown(x[field], decimals)} / ${shown(y[field], decimals)}`), called(x, y, yardstick.spreads, cutsOf(cards, cell, yardstick)), flagsOf(cards, refresh, cell)]);
     }),
     ...apart,
     "",
     ...tableHead(["Base cell: lowest, median, highest", ...titles]),
     ...base.map((columns, i) => tableRow([`${SIDES[i]}, read ${columns[0].length} times`, ...columns.map((sorted, k) => (sorted.length ? [sorted[0], median(sorted), sorted.at(-1)].map((value) => shown(value, COLUMNS[k].decimals)).join(", ") : "n/a"))])),
-    tableRow(["Spread, the wider side's", ...yardstick.spreads.map((spread) => (spread === null ? "n/a" : `${shown(spread, 0)} %`))]),
+    tableRow(["B against A, medians", ...(unequal.length ? COLUMNS.map(() => "n/a") : baseAgainst(base, cutsOf(cards, BASE_CELL, yardstick)))]),
+    tableRow(["Spread, the wider side's", ...yardstick.spreads.map((spread) => (spread === null ? "n/a" : `${shown(spread, 2)}x`))]),
     "",
     ...hitchLines(cards),
   ];
