@@ -115,7 +115,7 @@ function panelsOf(car: DeformableCar): Panel[] {
   };
   const panels: Panel[] = [lid(car[LID.hood], car["hoodRest"], car["hoodOrigin"], "bonnet"), lid(car[LID.trunk], car["trunkRest"], car["trunkOrigin"], "boot")];
   for (const pane of car["glassPanes"]) {
-    if (pane.skin === null || pane.restVerts === null) continue;
+    if (pane.skin === null) continue;
     // A shattered laminated windshield holds its fragments on the interlayer: it stays a body. Burst tempered glass is gone.
     const holds = pane.skin === "glassFront";
     // A hatch's pane leaves with its gate.

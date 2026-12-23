@@ -766,7 +766,7 @@ export class DeformableCar extends CarParts {
       this.smoothDrawnSkin();
       if (this.panelsFollow) this.poseOpenShells();
     } else if (heldRewrote && this.nearView) this.roundHeldShells();
-    if (this.panelsFollow) this.followGlass();
+    if (this.panelsFollow) this.followParts();
     this.finishSkin();
     if (this.hullHelper?.visible) this.updateHullHelper();
     this.settleCasters();
@@ -930,7 +930,7 @@ export class DeformableCar extends CarParts {
       smoothNormals(this.trunk.geometry, this.trunkRest, strength, this.drawnRest("trunk"));
       // The pane a roof-hinged gate carries is part of its loose shape, shattered or not.
       for (const g of this.glassPanes) {
-        if (g.mesh.parent !== this.trunk || !g.skin || !g.restVerts) continue;
+        if (g.mesh.parent !== this.trunk || !g.skin) continue;
         this.deform.skinPanel(g.mesh.geometry, g.restVerts, g.skin, _zero);
       }
     } else if (p === this.lightBarPart) this.skinLightBar();
@@ -1075,8 +1075,9 @@ export class DeformableCar extends CarParts {
     this.seatDoorCards();
     if (this.lightBar && !this.lightBarPart!.detached) this.skinLightBar();
     for (const g of this.glassPanes) {
-      if (!g.skin || !g.restVerts || g.state === "shattered") continue;
-      this.deform.skinPanel(g.mesh.geometry, g.restVerts, g.skin, _zero);
+      if (g.state === "shattered") continue;
+      if (g.skin) this.deform.skinPanel(g.mesh.geometry, g.restVerts, g.skin, _zero);
+      else if (g.paint && (g.paint.door === null || !this.doorParts[g.paint.door]!.detached)) this.deform.skinPoints(g.mesh.geometry, g.restVerts, g.paint.table, g.parts[0]!, g.paint.origin);
     }
     const skin = this.body.geometry.getAttribute("position").array as Float32Array;
     for (const t of this.trims) {
@@ -1167,11 +1168,11 @@ export class DeformableCar extends CarParts {
     return k === 1 && !this.hoodOff() ? (this.hoodTyres?.unheldSerial() ?? -1) : -1;
   }
 
-  /** The meshes the crush skin writes (`updateSkin`): the body, the lids, the door skins, the light bar, the skinned panes and the bumpers, whose covers ride the body's (`rideCover`). */
+  /** The meshes the crush skin writes (`updateSkin`): the body, the lids, the door skins, the light bar, the panes and the bumpers, whose covers ride the body's (`rideCover`). */
   skinGeometries(): THREE.BufferGeometry[] {
     const geometries = [this.body.geometry, this.hood.geometry, this.trunk.geometry, this.doorMeshL.geometry, this.doorMeshR.geometry];
     if (this.lightBar) geometries.push(this.lightBar.geometry);
-    for (const pane of this.glassPanes) if (pane.skin) geometries.push(pane.mesh.geometry);
+    for (const pane of this.glassPanes) geometries.push(pane.mesh.geometry);
     for (const mesh of this.bumperMeshes) geometries.push(mesh.geometry);
     return geometries;
   }
@@ -1185,7 +1186,7 @@ export class DeformableCar extends CarParts {
       this.skinPanels();
       this.smoothDrawnSkin();
     }
-    this.followGlass();
+    this.followParts();
     this.fitInterior();
     this.finishSkin();
     if (this.hullHelper?.visible) this.updateHullHelper();
@@ -1326,7 +1327,7 @@ export class DeformableCar extends CarParts {
     this.smoothDrawnSkin();
     if (!this.panelsFollow) return;
     this.poseOpenShells();
-    this.followGlass();
+    this.followParts();
     this.finishSkin();
   }
 

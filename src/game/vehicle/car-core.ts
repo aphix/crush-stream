@@ -271,10 +271,12 @@ export interface GlassPane {
   look: GlassLook;
   tint: number;
   restPos: THREE.Vector3;
-  restVerts: Float32Array | null;
+  restVerts: Float32Array;
   state: GlassState;
   parts: GlassPart[];
   skin: "glassFront" | "glassRear" | null;
+  /** A side pane (`skin` null) is written as the paint it is framed in: its tables, its frame's place in the car, and the door that carries it (null: the body). */
+  paint: { table: PointSkin; origin: THREE.Vector3; door: 0 | 1 | null } | null;
   /** `paneHeader`: a side pane's top edge at rest, which a roof pressed past it breaks. */
   header: Float64Array;
 }
@@ -975,6 +977,9 @@ export abstract class CarCore {
     ) => {
       mesh.renderOrder = 2;
       parent.add(mesh);
+      const restVerts = this.copyRest(mesh.geometry);
+      const door = parent === this.doorL ? 0 : parent === this.doorR ? 1 : null;
+      const origin = door === null ? mesh.position.clone() : parent.position.clone().add(mesh.position);
       const privacy = name === "rear" ? style.privacyGlass?.rear : name.startsWith("quarter") ? style.privacyGlass?.quarter : undefined;
       const pane: GlassPane = {
         name,
@@ -982,14 +987,15 @@ export abstract class CarCore {
         look: "fresh",
         tint: GLASS_COLOR,
         restPos: mesh.position.clone(),
-        restVerts: skin ? this.copyRest(mesh.geometry) : null,
+        restVerts,
         state: "intact",
         parts,
         skin,
+        paint: skin ? null : { table: this.deform.bindPoints(restVerts, origin), origin, door },
         header: paneHeader(this.style, name),
       };
       this.glassPanes.push(pane);
-      if (skin) keepRestBox(mesh.geometry);
+      keepRestBox(mesh.geometry);
       if (privacy !== undefined && privacy !== false) privacyPane(mesh.geometry, privacy === "matte");
     };
     const glassMat = glassMaterial("fresh");
@@ -1153,7 +1159,7 @@ export abstract class CarCore {
     g.state = "intact";
     g.mesh.visible = true;
     g.mesh.position.copy(g.restPos);
-    if (g.restVerts) this.restoreRest(g.mesh.geometry, g.restVerts);
+    this.restoreRest(g.mesh.geometry, g.restVerts);
     this.wearGlass(g, "clear");
   }
 

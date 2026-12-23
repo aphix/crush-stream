@@ -1339,24 +1339,10 @@ export abstract class CarParts extends CarGlass {
     this.cabin.standOnGround();
   }
 
-  /** Once a frame on a crashed car (`updateSkin`, after the skin): the parts' poses a step left pending are written first, door glass rides its door. */
-  protected followGlass(): void {
+  /** Once a frame on a crashed car (`updateSkin`, after the skin): the parts' poses, those a step left pending first. */
+  protected followParts(): void {
     if (this.wait.owed && !this.wait.unseen) this.poseOwed();
     this.poseParts();
-    const inward = this.deform.impactInward;
-    for (let k = 0; k < this.glassPanes.length; k++) {
-      const g = this.glassPanes[k]!;
-      if (g.state === "shattered" || g.skin) continue;
-      const onDoor = g.parts.includes(DOOR_LEFT) || g.parts.includes(DOOR_RIGHT);
-      if (onDoor) continue;
-      let nearby = 0;
-      for (let q = 0; q < g.parts.length; q++) nearby = Math.max(nearby, this.deform.partCompression(g.parts[q]!));
-      g.mesh.position.copy(g.restPos);
-      if (nearby < 0.02) continue;
-      g.mesh.position.x += inward.x * nearby * 0.32;
-      g.mesh.position.y += inward.y * nearby * 0.12 - nearby * 0.08;
-      g.mesh.position.z += inward.z * nearby * 0.32;
-    }
   }
 
   /** Whether the current hit loads this part. Doors and the mirrors on them (C1/C3) take a hit only
@@ -1535,6 +1521,7 @@ export abstract class CarParts extends CarGlass {
     else if (p === this.doorParts[1]) this.restoreRest(this.doorMeshR.geometry, this.doorRRest, this.drawnRest("doorR"));
     // Its sill and strips fly on the rest shell too, not at the dent they last stood on.
     for (const t of this.trims) if (t.door !== null && this.doorParts[t.door] === p) this.restoreRest(t.mesh.geometry, t.rest);
+    for (const g of this.glassPanes) if (g.mesh.parent === p.object && g.paint) this.restoreRest(g.mesh.geometry, g.restVerts);
     this.seatDoorCards();
     this.group.updateMatrixWorld();
     const wpos = new THREE.Vector3();
