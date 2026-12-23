@@ -175,6 +175,52 @@ describe("given a car whose bumpers' insides a shared batch draws once they are 
     });
   }
 
+  test("when fields of cars that lost both bumpers come and go, the batch cleared after each, then the lane keeps the buffers it was made with", () => {
+    const { batch, car, draw } = stage(1);
+    const lane = batch["insides"];
+    const { geometry } = lane.mesh;
+    for (let field = 0; field < 3; field++) {
+      const probe = car(NEAR);
+      for (const name of ["bumperF", "bumperR"]) probe["detachPart"](partOf(probe, name), 0);
+      draw([probe]);
+      expect(insides(batch, probe).ends, `field ${field}: insides drawn`).toBe("true,true");
+      expect(lane.mesh.geometry === geometry, `field ${field}: the same buffers`).toBe(true);
+      probe.dispose();
+      batch.clear();
+      draw([]);
+      expect(lane.mesh.visible, "drawn with the field gone").toBe(false);
+    }
+  });
+
+  for (const style of CAR_STYLE_IDS) {
+    const hatch = style === "hatchback" || style === "wagon";
+    test(`when a ${style}'s rear window is broken and its boot shut, then its rear bumper's inside is ${hatch ? "drawn: the lid carries the window" : "not drawn: the window is the body's"}`, () => {
+      const { batch, car, draw } = stage();
+      const probe = car(NEAR, style);
+      const rear = probe.glassPanes[1]!;
+      expect(rear.name, "the second pane").toBe("rear");
+      draw([probe]);
+      expect(insides(batch, probe).ends, "the window whole").toBe("false,false");
+      probe.hitGlass("rear");
+      probe.hitGlass("rear");
+      expect(rear.state, "the control").toBe("shattered");
+      draw([probe]);
+      expect(insides(batch, probe).ends, "the window broken").toBe(`false,${hatch}`);
+    });
+  }
+
+  test("when a police car's front bumper folds on it, then its grille's backing is drawn with the cover's inside, where the grille stands", () => {
+    const { batch, car, draw } = stage();
+    const probe = car(NEAR, "police");
+    partOf(probe, "bumperF").folding = true;
+    draw([probe]);
+    const grille = probe.partSeats[PART_KIND.grille]!;
+    expect(grille.loose, "the control: on the car").toBe(false);
+    const lane = batch["insides"];
+    const backing = lane["covers"].find((c) => c.seen === lane["frame"] && c.source === grille.body().geometry);
+    expect(backing?.bone.matrixWorld.equals(grille.matrixWorld), "the backing drawn at the grille").toBe(true);
+  });
+
   test("when a front bumper torn off is dented once its inside is drawn, then the inside takes the moved vertex, its normal turned over", () => {
     const { batch, car, draw } = stage();
     const probe = car(NEAR);

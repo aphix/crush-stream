@@ -4,6 +4,7 @@ import "../kernel/rapier-node.test-util.ts";
 import { AI_EVERY_SLICE } from "../ai/constants.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { HudStore } from "../hud/hud-store.ts";
+import { BUMPER_F } from "../vehicle/constants.ts";
 import { TRACK_ID } from "../world/constants.ts";
 import { setGround } from "../world/ground.ts";
 import { CrashEngine } from "./engine.ts";
@@ -89,5 +90,16 @@ describe("given the real engine drawing a city race and then the derby", () => {
       return p === scene();
     };
     expect(covers.meshes.map(inGraph).join()).toBe("true,true,true");
+  });
+
+  it("when a scene is emptied after a car lost its bumper in it, then the cover draws hold no part of its cars", () => {
+    const covers = engine["coverBatch"];
+    const car = engine["live"]()[0]!;
+    car["detachPart"](car["parts"].find((p) => p.name === BUMPER_F)!, 0);
+    covers.sync([car]);
+    const held = (): number => [covers["paint"], covers["glass"], covers["insides"]].reduce((sum, lane) => sum + lane["covers"].length, 0);
+    expect(held(), "the control: parts held").toBeGreaterThan(0);
+    engine["clearLocal"]();
+    expect(held(), "parts held once it is emptied").toBe(0);
   });
 });

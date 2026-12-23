@@ -3,7 +3,7 @@ import { coverIndex } from "./bumper-lamps.ts";
 import { insideTone, makeGlassMaterial, makeInsideMaterial, makePaintMaterial, PRIVACY_SHADE } from "./car-materials.ts";
 import { CAR_INSIDES, GLASS_ATTRIBUTE } from "./constants.ts";
 import type { DeformableCar } from "./car.ts";
-import type { FlatBacking } from "./part-geometry.ts";
+import { type FlatBacking, PartSeat } from "./part-geometry.ts";
 
 /** A car's parts in the paint lane: its two doors, its hood and its boot lid. */
 const CLOSERS = 4;
@@ -38,6 +38,9 @@ interface Cover {
   /** Whether its indices stand in the index buffer's drawn run (`pack`). */
   packed: boolean;
 }
+
+/** The shape of an open sheet (`CarParts.openInside`), its car's own: a hanging grille is drawn from one all cars share, so its seat's own mesh stands for it. */
+export const insideShape = (sheet: THREE.Mesh | PartSeat): THREE.BufferGeometry => (sheet instanceof PartSeat ? sheet.body().geometry : sheet.geometry);
 
 /** What of `source` the insides draw: a bumper's cover, its lamps left out, or a grille's backing alone. */
 function insideOf(source: THREE.BufferGeometry): Pick<Cover, "vertices" | "index"> {
@@ -82,9 +85,13 @@ class CoverLane {
     this.frame++;
   }
 
-  /** Draw `part` this frame where it stands, in `color`: its material's own unless told (a privacy pane's darkened, a frit's black: its `GLASS_ATTRIBUTE`). */
-  add(part: THREE.Mesh, color = (part.material as THREE.MeshStandardMaterial).color): void {
-    const source = part.geometry;
+  /** Draw `part` this frame where it stands, in its material's colour (a privacy pane's darkened, a frit's black: its `GLASS_ATTRIBUTE`). */
+  add(part: THREE.Mesh): void {
+    this.put(part, part.geometry, (part.material as THREE.MeshStandardMaterial).color);
+  }
+
+  /** Draw `source` this frame where `part` stands, in `color`. */
+  put(part: THREE.Object3D, source: THREE.BufferGeometry, color: THREE.Color): void {
     const version = (source.attributes.position as THREE.BufferAttribute).version;
     let cover = this.bySource.get(source);
     if (cover === undefined) cover = this.register(source, version);
@@ -191,6 +198,20 @@ class CoverLane {
     to.needsUpdate = true;
   }
 
+  /** Empties the lane, its buffers kept: cars that are gone take up no room of the next field's. */
+  clear(): void {
+    for (const cover of this.covers) cover.bone.matrixWorld.copy(GONE);
+    this.forget();
+  }
+
+  private forget(): void {
+    this.covers = [];
+    this.bySource.clear();
+    this.vertexCount = SEED;
+    this.indexCount = SEED;
+    this.stale = true;
+  }
+
   /** Room for one more part: lay out again only the parts this frame drew (gone cars and cars back to full detail leave), growing if they still do not fit. */
   private makeRoom(vertices: number, indices: number): void {
     const kept = this.covers.filter((c) => c.seen === this.frame);
@@ -206,11 +227,7 @@ class CoverLane {
     this.mesh.geometry = this.makeGeometry();
     old.dispose();
     if (kept.length + 2 > this.bones.length) this.bind(this.bones.length * 2);
-    this.covers = [];
-    this.bySource.clear();
-    this.vertexCount = SEED;
-    this.indexCount = SEED;
-    this.stale = true;
+    this.forget();
     // In order: a part's new bone is never after its old one, so no copy lands on a bone still to be read.
     for (const c of kept) {
       const moved = this.register(c.source, c.version);
@@ -256,10 +273,10 @@ function cut(car: DeformableCar, part: THREE.Object3D): boolean {
   return false;
 }
 
-/** Whether the camera draws `mesh` itself: on its layer, under nothing hidden. */
-function drawn(mesh: THREE.Mesh): boolean {
-  if (!mesh.layers.isEnabled(0)) return false;
-  for (let p: THREE.Object3D | null = mesh; p !== null; p = p.parent) if (!p.visible) return false;
+/** Whether the camera draws `part` itself: on its layer, under nothing hidden. */
+function drawn(part: THREE.Object3D): boolean {
+  if (!part.layers.isEnabled(0)) return false;
+  for (let p: THREE.Object3D | null = part; p !== null; p = p.parent) if (!p.visible) return false;
   return true;
 }
 
@@ -301,12 +318,19 @@ export class CoverBatch {
       for (const pane of car.glassPanes) if (cut(car, pane.mesh)) this.glass.add(pane.mesh);
       for (let k = 0; k < CAR_INSIDES; k++) {
         const sheet = car.openInside(k);
-        if (sheet !== null && drawn(sheet)) this.insides.add(sheet, insideTone(sheet.material as THREE.Material));
+        if (sheet !== null && drawn(sheet)) this.insides.put(sheet, insideShape(sheet), insideTone(sheet instanceof PartSeat ? null : (sheet.material as THREE.Material)));
       }
     }
     this.paint.end(this.warm);
     this.glass.end(this.warm);
     this.insides.end(this.warm);
+  }
+
+  /** A scene is emptied: no part of its cars stays registered, so the next field finds the whole room and no lane is made again in a match. */
+  clear(): void {
+    this.paint.clear();
+    this.glass.clear();
+    this.insides.clear();
   }
 
   dispose(): void {
