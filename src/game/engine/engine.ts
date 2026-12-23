@@ -1062,20 +1062,15 @@ export class CrashEngine extends EngineGarage {
         if (!racer) return null;
         const type = { cls: carClass(racer), style: racer.style.id };
         if (reuse && reuse.group.userData.carIndex === id && reuse.style.id === type.style && carClass(reuse) === type.cls) return reuse;
-        if (reuse) this.discardPodiumCar(reuse);
+        if (reuse) this.freeCar(reuse);
         return this.buildCar(id, type);
       },
       dress: (car) => this.dressCar(car),
-      discard: (car) => this.discardPodiumCar(car),
+      discard: (car) => this.freeCar(car),
       damageOf: (id) => this.race.endedDamage(id),
       scene: this.scene,
       jet: (x, y, z, startIn, runFor, power, color) => this.fountains.jets.jet(x, y, z, startIn, runFor, power, color),
     });
-  }
-
-  private discardPodiumCar(car: DeformableCar): void {
-    this.scene.remove(car.group);
-    car.dispose();
   }
 
   /**
