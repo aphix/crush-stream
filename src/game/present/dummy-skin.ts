@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { BODY_VERTICES, bodyIndex } from "./dummy-bodies.ts";
-import { ankleShare, HAND_LENGTH, hipShare, KNEE_HALF_BAND, restFits, RIG_KNEE_Y } from "./dummy-fit.ts";
+import { ankleShare, hairShare, HAND_LENGTH, hipShare, KNEE_HALF_BAND, neckShare, restFits, RIG_KNEE_Y } from "./dummy-fit.ts";
 import { FACE_FRONT_FROM, FACE_FRONT_TO, FACE_HALF_WIDTH, FACE_SPAN, headAt, measureHead, RIM_AT } from "./dummy-head.ts";
 import { scalpHairline } from "./dummy-hair.ts";
 import { loft, type Lofted } from "./dummy-loft.ts";
@@ -137,6 +137,16 @@ function followHips(wear: Lofted, first: number, settle: number): void {
   }
 }
 
+/** The wear vertices from `first` on, hung about the neck (`Shell.skinned`), are skinned between the torso and the head by `share` of the vertex's height and its distance from the centre line. */
+function followNeck(wear: Lofted, first: number, share: (y: number, out: number) => number): void {
+  for (let v = first; v < wear.position.length / 3; v++) {
+    const [a, b, weight] = blendOf(TORSO, HEAD, share(wear.position[v * 3 + 1]!, Math.abs(wear.position[v * 3]!)));
+    wear.bones[v * 3] = a;
+    wear.bones[v * 3 + 1] = b;
+    wear.bones[v * 3 + 2] = weight;
+  }
+}
+
 /** The baked bodies, plus each build's wear lofted on after (one vertex order; three position attributes), and the wear's coarse index (`Lofted.coarse`). */
 function buildDummy(): { geometry: THREE.BufferGeometry; coarseWear: number[] } {
   const { man, woman, portly } = restFits();
@@ -148,6 +158,8 @@ function buildDummy(): { geometry: THREE.BufferGeometry; coarseWear: number[] } 
       const first = wear.position.length / 3;
       loft(shell, wear);
       if (shell.skinned === "hips") followHips(wear, first, hipSettle(man, fit));
+      else if (shell.skinned === "neck") followNeck(wear, first, neckShare);
+      else if (shell.skinned === "hair") followNeck(wear, first, hairShare);
     }
   }
   const count = BODY_VERTICES + wear.position.length / 3;
