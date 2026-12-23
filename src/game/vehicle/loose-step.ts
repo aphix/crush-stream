@@ -255,6 +255,15 @@ const PAST = 1e-3;
 const PASSED = { at: new Uint8Array(1024) };
 /** A face of the chosen points' hull (`faceOf`): its normal and how far (m) along it the face stands from the middle. */
 const FACE = new Float64Array(4);
+/** A point past a face by more than this (m) ends it: nearer, it lies on it. */
+const ON_FACE = 1e-6;
+/** The most faces the hull can have: every three of its points, looking either way. */
+const FACES = (SHAPE_POINTS * (SHAPE_POINTS - 1) * (SHAPE_POINTS - 2)) / 3;
+/**
+ * The faces of the chosen points' hull, kept as points are added (`growHull`): each one's `FACE`, whether the middle stands over it, its place in the order of its three points, and, once
+ * asked for, its farthest drawn point (`SHELL.xyz` index: -1 none, -2 not asked yet) and how far (m) past it that is.
+ */
+const HULL = { n: 0, face: new Float64Array(FACES * 4), resting: new Uint8Array(FACES), order: new Int32Array(FACES), at: new Int32Array(FACES), past: new Float64Array(FACES) };
 
 /**
  * `shape`'s points as its shell's own, where the part would rest. It rests on a face of its points' hull, and whatever is drawn past that face sinks into the road: so from the farthest drawn point
@@ -264,11 +273,15 @@ const FACE = new Float64Array(4);
 function supportShape(shape: LooseShape): void {
   if (PASSED.at.length < SHELL.n) PASSED.at = new Uint8Array(SHELL.xyz.length / 3);
   PASSED.at.fill(0, 0, SHELL.n);
+  HULL.n = 0;
   let n = 0;
+  let known = 0;
   for (let k = 0; k < 6; k++) n = takeShellPoint(shape, n, shellFarthest(shape.centre, k === 0 ? 1 : k === 1 ? -1 : 0, k === 2 ? 1 : k === 3 ? -1 : 0, k === 4 ? 1 : k === 5 ? -1 : 0));
   while (n < SHAPE_POINTS) {
-    let at = farthestPast(shape, n, true);
-    if (at < 0) at = farthestPast(shape, n, false);
+    growHull(shape.points, known, n);
+    known = n;
+    let at = farthestPast(shape.centre, true);
+    if (at < 0) at = farthestPast(shape.centre, false);
     if (at < 0) break;
     const taken = takeShellPoint(shape, n, at);
     // One slot left, and the point needs two with its mirror image: a lone one would tip the part to one side.
@@ -316,33 +329,81 @@ function shellNear(x: number, y: number, z: number): boolean {
   return false;
 }
 
-/** The `SHELL.xyz` index of the drawn point farthest past a face of the hull of `shape`'s first `n` points, of the faces its middle stands over alone (`resting`) or of all; -1 when none is past one by `PAST`. */
-function farthestPast(shape: LooseShape, n: number, resting: boolean): number {
-  const c = shape.centre;
-  let most = PAST;
-  let at = -1;
-  for (let i = 0; i < n; i++) {
-    for (let j = i + 1; j < n; j++) {
-      for (let k = j + 1; k < n; k++) {
+/** `HULL` of the first `known` points of `p` made that of its first `n`: a face an added point stands past is one no more, and any new one has an added point among its three. */
+function growHull(p: Float64Array, known: number, n: number): void {
+  let kept = 0;
+  for (let f = 0; f < HULL.n; f++) {
+    if (!allBehind(p, known, n, HULL.face, f * 4)) continue;
+    if (kept !== f) {
+      HULL.face.copyWithin(kept * 4, f * 4, f * 4 + 4);
+      HULL.resting[kept] = HULL.resting[f]!;
+      HULL.order[kept] = HULL.order[f]!;
+      HULL.at[kept] = HULL.at[f]!;
+      HULL.past[kept] = HULL.past[f]!;
+    }
+    kept++;
+  }
+  for (let k = Math.max(2, known); k < n; k++) {
+    for (let i = 0; i < k; i++) {
+      for (let j = i + 1; j < k; j++) {
         for (let side = -1; side <= 1; side += 2) {
-          if (!faceOf(shape.points, n, i * 3, j * 3, k * 3, side, resting)) continue;
-          const [x, y, z] = [FACE[0]!, FACE[1]!, FACE[2]!];
-          const off = FACE[3]! + c.x * x + c.y * y + c.z * z;
-          for (let v = 0; v < SHELL.n; v++) {
-            const past = SHELL.xyz[v * 3]! * x + SHELL.xyz[v * 3 + 1]! * y + SHELL.xyz[v * 3 + 2]! * z - off;
-            if (past <= most || PASSED.at[v] === 1) continue;
-            most = past;
-            at = v * 3;
-          }
+          if (!faceOf(p, n, i * 3, j * 3, k * 3, side)) continue;
+          HULL.face.set(FACE, kept * 4);
+          HULL.resting[kept] = footInside(p, i * 3, j * 3, side) && footInside(p, j * 3, k * 3, side) && footInside(p, k * 3, i * 3, side) ? 1 : 0;
+          HULL.order[kept] = ((i * SHAPE_POINTS + j) * SHAPE_POINTS + k) * 2 + (side > 0 ? 1 : 0);
+          HULL.at[kept] = -2;
+          kept++;
         }
       }
     }
   }
-  return at;
+  HULL.n = kept;
 }
 
-/** Whether the points at `a`, `b`, `c` of `p` are a face of the hull of its first `n`, looking `side` along their turn, and with `resting` one the middle stands over; into `FACE` that face. */
-function faceOf(p: Float64Array, n: number, a: number, b: number, c: number, side: number, resting: boolean): boolean {
+/** Whether none of the points `from` to `to` of `p` stands past the face at `f` of `faces`. */
+function allBehind(p: Float64Array, from: number, to: number, faces: Float64Array, f: number): boolean {
+  const x = faces[f]!;
+  const y = faces[f + 1]!;
+  const z = faces[f + 2]!;
+  const off = faces[f + 3]!;
+  for (let k = from * 3; k < to * 3; k += 3) if (x * p[k]! + y * p[k + 1]! + z * p[k + 2]! - off > ON_FACE) return false;
+  return true;
+}
+
+/** The `SHELL.xyz` index of the drawn point farthest past a face of `HULL`, about the middle `c`, of the faces that stands over alone (`resting`) or of all; of points as far, the first face's (`HULL.order`). -1 when none is past one by `PAST`. */
+function farthestPast(c: THREE.Vector3, resting: boolean): number {
+  let best = -1;
+  for (let f = 0; f < HULL.n; f++) {
+    if (resting && HULL.resting[f] === 0) continue;
+    // Not asked yet, or its farthest has been taken since.
+    if (HULL.at[f] === -2 || (HULL.at[f]! >= 0 && PASSED.at[HULL.at[f]! / 3] === 1)) farthestPastFace(c, f);
+    if (HULL.at[f] === -1) continue;
+    if (best >= 0 && (HULL.past[f]! < HULL.past[best]! || (HULL.past[f] === HULL.past[best] && HULL.order[f]! > HULL.order[best]!))) continue;
+    best = f;
+  }
+  return best < 0 ? -1 : HULL.at[best]!;
+}
+
+/** Into `HULL` the drawn point not yet taken that stands farthest past its face `f` (the first of those as far), -1 when none does by `PAST`. */
+function farthestPastFace(c: THREE.Vector3, f: number): void {
+  const x = HULL.face[f * 4]!;
+  const y = HULL.face[f * 4 + 1]!;
+  const z = HULL.face[f * 4 + 2]!;
+  const off = HULL.face[f * 4 + 3]! + c.x * x + c.y * y + c.z * z;
+  let most = PAST;
+  let at = -1;
+  for (let v = 0; v < SHELL.n; v++) {
+    const past = SHELL.xyz[v * 3]! * x + SHELL.xyz[v * 3 + 1]! * y + SHELL.xyz[v * 3 + 2]! * z - off;
+    if (past <= most || PASSED.at[v] === 1) continue;
+    most = past;
+    at = v * 3;
+  }
+  HULL.at[f] = at;
+  HULL.past[f] = most;
+}
+
+/** Whether the points at `a`, `b`, `c` of `p` are a face of the hull of its first `n`, looking `side` along their turn; into `FACE` that face. */
+function faceOf(p: Float64Array, n: number, a: number, b: number, c: number, side: number): boolean {
   const ux = p[b]! - p[a]!;
   const uy = p[b + 1]! - p[a + 1]!;
   const uz = p[b + 2]! - p[a + 2]!;
@@ -357,13 +418,11 @@ function faceOf(p: Float64Array, n: number, a: number, b: number, c: number, sid
   x /= long;
   y /= long;
   z /= long;
-  const off = x * p[a]! + y * p[a + 1]! + z * p[a + 2]!;
-  for (let k = 0; k < n * 3; k += 3) if (x * p[k]! + y * p[k + 1]! + z * p[k + 2]! - off > 1e-6) return false;
   FACE[0] = x;
   FACE[1] = y;
   FACE[2] = z;
-  FACE[3] = off;
-  return !resting || (footInside(p, a, b, side) && footInside(p, b, c, side) && footInside(p, c, a, side));
+  FACE[3] = x * p[a]! + y * p[a + 1]! + z * p[a + 2]!;
+  return allBehind(p, 0, n, FACE, 0);
 }
 
 /** Whether the middle's foot on the face in `FACE` stands on the inner side of its edge from the point at `a` to the one at `b`, or on it. */
