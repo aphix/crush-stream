@@ -84,7 +84,7 @@ export function holdFitting({ drawn, position, quaternion }: FittingSeat, front:
   const gap = (tris: readonly THREE.Triangle[], p: THREE.Vector3): number => tris.reduce((least, tri) => Math.min(least, tri.closestPointToPoint(p, near).distanceTo(p)), Infinity);
   const covered = corners.map((c, k) => gap(onCover.tris, c) <= gap(onBody.tris, inCar[k]!));
   const floats = (keep: boolean): number[] => [0, 1, 2, 3].filter((k) => covered[k] === keep).map((k) => k * 3);
-  const flat = (list: readonly THREE.Vector3[]): number[] => list.flatMap((c) => c.toArray());
+  const flat = (list: readonly THREE.Vector3[]): number[] => list.flatMap(({ x, y, z }) => [x, y, z]);
   if (lid !== null) {
     const onLid = facesOut(lid, front);
     const inLid = inCar.map((c) => c.clone().sub(lid.origin));

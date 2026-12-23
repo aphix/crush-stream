@@ -641,7 +641,7 @@ const areaOf = (tris: readonly THREE.Triangle[]): number => tris.reduce((sum, tr
 function outlineCorners(geo: THREE.BufferGeometry): Uint8Array {
   const [position, index] = [geo.getAttribute("position"), geo.getIndex()!];
   const at = (v: number): THREE.Vector3 => new THREE.Vector3().fromBufferAttribute(position, v);
-  const place = (v: number): string => at(v).toArray().map((c) => Math.round(c * 1e5)).join();
+  const place = (v: number): string => [position.getX(v), position.getY(v), position.getZ(v)].map((c) => Math.round(c * 1e5)).join();
   const edges = new Map<string, [number, number] | null>();
   for (let t = 0; t < index.count; t += 3) {
     for (let k = 0; k < 3; k++) {
