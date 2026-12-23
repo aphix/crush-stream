@@ -93,7 +93,7 @@ function swingInput(p: DetachPart): number {
   return p.hinge === "tail" || p.hinge === "cowl" ? p.swing!.theta : p.mirror ? p.swing!.mirrorFold : 0;
 }
 
-/** Whether `p`'s pose is a function of its hinge value and swing alone, with no road, car pose or skin read: the hood, the boot lid, a mirror, a panel at rest. */
+/** Whether `p`'s pose is a function of its hinge value and swing alone, with no road, car pose or skin read: the hood, the boot lid, a mirror (a dent in its door that moves it clears its memo: `CarParts.seatMirror`), a panel at rest. */
 export function posesFromOwnState(p: DetachPart): boolean {
   return p.hinge === "cowl" || p.hinge === "tail" || p.mirror || (p.region !== null && !p.folding && !p.open);
 }

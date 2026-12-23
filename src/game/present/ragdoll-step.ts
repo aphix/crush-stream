@@ -116,6 +116,17 @@ export abstract class RagdollStepper extends RagdollPool {
     else if (this.course!.track === null) this.buildScenePatch();
   }
 
+  /**
+   * A reel plays, and a car it does not draw is no body here: it is another clip's, left where that clip ended. The engine sets it every frame. Off anywhere else, where a car that is not
+   * drawn may still stand there (`OpenWorldCarLod` hides one no eye sees).
+   */
+  drawnOnly = false;
+
+  /** Whether `car` is a body the dummies, their purses and the knocked props can meet. */
+  private isBody(car: RagCar): boolean {
+    return !car.falling && !car.vaporized && (car.group.visible || !this.drawnOnly);
+  }
+
   /** The frame's physics and its draw, here: what `update` does in this thread and the world's worker does for each posted frame. `loose`: the frame's loose car bodies (`recordLoose`). */
   stepWorld(dt: number, cars: readonly RagCar[], authority: boolean, sandbox: boolean, barrier: THREE.Object3D | null, loose: Float64Array): void {
     this.authority = authority;
@@ -143,7 +154,7 @@ export abstract class RagdollStepper extends RagdollPool {
     this.proxies.teleport ||= this.slept;
     this.slept = dormant;
     for (let i = 0; i < MAX_CARS; i++) {
-      const alive = i < cars.length && !cars[i]!.falling && !cars[i]!.vaporized;
+      const alive = i < cars.length && this.isBody(cars[i]!);
       this.wanted[i] = alive ? this.near(i, cars[i]!, dt, FIT_AHEAD) : 0;
       // In the worker a car whose cage has not been sent has no proxy yet.
       const car = alive && (!this.hosted || cars[i]!.cage !== null) && this.near(i, cars[i]!, dt) !== 0 ? cars[i]! : null;
@@ -284,7 +295,7 @@ export abstract class RagdollStepper extends RagdollPool {
     if (barrier && this.props.touches(barrier.position, WAKE_NEAR + BARRIER_REACH, 0, 0)) return false;
     for (let i = 0; i < cars.length && i < MAX_CARS; i++) {
       const car = cars[i]!;
-      if (!car.falling && !car.vaporized && car.velocity.lengthSq() > WAKE_SPEED ** 2 && this.props.touches(car.group.position, this.proxies.reach[i]!, car.velocity.length(), dt)) return false;
+      if (this.isBody(car) && car.velocity.lengthSq() > WAKE_SPEED ** 2 && this.props.touches(car.group.position, this.proxies.reach[i]!, car.velocity.length(), dt)) return false;
     }
     return true;
   }
@@ -294,7 +305,7 @@ export abstract class RagdollStepper extends RagdollPool {
     if (barrier && barrier.position.distanceTo(p) < WAKE_NEAR + BARRIER_REACH) return true;
     for (let i = 0; i < cars.length; i++) {
       const car = cars[i]!;
-      if (!car.falling && !car.vaporized && car.velocity.lengthSq() > WAKE_SPEED ** 2 && car.group.position.distanceTo(p) < WAKE_NEAR) return true;
+      if (this.isBody(car) && car.velocity.lengthSq() > WAKE_SPEED ** 2 && car.group.position.distanceTo(p) < WAKE_NEAR) return true;
     }
     return false;
   }

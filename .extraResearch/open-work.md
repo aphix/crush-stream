@@ -113,12 +113,24 @@ for code `main` had and removed).
 
 - **Monster, far door over its sill.** A 40 km/h flank hit drops the far door, shut, over the sill, which then stands before
   541 cm² of it (542 before any skin was sunk). Letting the door's rim ride the skin as a lid's does left 492.
+  About half of that skin has no corner under the door, and it stands up to 9 cm before it: deeper sinking alone does not cure it. A deeper
+  limit (`DEEPEST_M`, `skin-sink.ts`) wants splitting in two, how far a vertex moves and when skin is no longer under a panel, the second
+  read inside the panel's outline and faded out, and the tyre, cover and guest rows read again.
+- **Wagon, front cover after a hard corner hit.** 186 cm² of skin before it, partly more than 4 cm out, partly with no corner hidden.
+- **Wagon, grille after a hard nose or corner hit.** 160 cm² of skin before it (525 with nothing sunk): 90 of its 308 held points stand
+  more than 4 cm short, 6 at most, and sink nothing.
+- **Sedan, struck head lamp after a hard nose hit.** 17 cm² of skin, 4 mm at most, before the lens (95 before the skin beside a
+  lamp was sunk, 216 with nothing sunk). The wing crumples and the rigid lens slides 7 cm back over skin that stood 3 to 8 cm behind its tip
+  as built, so no held point knows of it. Points held on whatever skin is under the lens now, found at each new skin, would cure it.
+- **Monster, tail lamp after a hard nose hit.** 24 cm² of skin before the right one, whatever is sunk beside it; the cause is not found.
+- **Lenses with a gap behind them.** A lens is rigid, so where a dent folds the skin under it one end stands off: over 8 mm off across 224 cm²
+  of the coupe's after a hard corner hit (205 before the skin beside a lamp was sunk), 101 of the pickup's (74), 65 of the monster's (17).
+- **Coupe, plate.** 17 cm² of what it hangs on before it after a front hit, sunk or not; the cause is not found.
+- **Coupe, far door after a flank hit.** At 22 km/h the skin stands before 30 cm² of the shut far door, against the 10 held for the
+  hits `panels.test.ts` reads. No row holds it.
 - **Wagon, struck front arch corner.** 23 cm² of skin before the bumper cover after a light hit (753 with nothing sunk). Sinking it
   further turns the skin in view beside it past 59°, seen as a slit. `car-bumper-drawn.test.ts` holds it to 25. It is
   not the cover's ties: tied by any of five rules it reads the same, as does the monster's rear cover (7 cm², held to 8).
-- **Torn doors, hoods, lids and arches sink into the road.** Measured undented, each part of the seven cars laid down six ways for
-  3 s, its shape as torn against the road: doors up to 235 mm under it (pickup), hoods 109 (wagon), arches 84 (wagon), trunk lids
-  55, quarters 45; the mirrors, which fly as their boxes, hover up to 142 mm (wagon). Cause: a part has 20 contact points, taken
-  farthest along its box's 20 ways, and only 8 to 20 of them are different points. The bumpers' cure (`reachOut`,
-  `src/game/vehicle/loose-step.ts`: the spare points go where the drawn shape stands out farthest) works on any part, but
-  changes how each one lands, so for now it is held to bumpers (`LooseShape.bumper`).
+- **Three torn doors tip up on their inner face.** Sliding at 31 m/s with the window side down, the wagon's, the pickup's and the monster's
+  doors catch the wind and tumble after 0.5 to 1 s (the pickup's and the monster's did before too; the wagon's sank 24 mm in the road
+  and slid on). On the outer face all fourteen slide flat (`torn-rest.test.ts`).

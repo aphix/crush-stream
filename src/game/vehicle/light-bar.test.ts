@@ -151,6 +151,20 @@ describe("given the police light bar on its base hinge", () => {
     expect(Math.abs(car.bar.object.rotation.x) > 0.05 && car.bar.object.rotation.z === 0 && car.bar.object.rotation.y === 0, "the bar did not turn about x alone").toBeTruthy();
   });
 
+  it("when a police car is hit on its side at 22 km/h, then its bar folds with its hinge edge within 3 cm of the roof skin at both feet, and its free edge lifts no more than its fold gives", () => {
+    const car = cop();
+    runWall(22, 1, "side", { car });
+    car.flushDeferredSkin();
+    expect(car.bar.detached, "the bar sheared off").toBe(false);
+    const turn = car.bar.object.rotation.x;
+    expect(Math.abs(turn), "the control: how far (rad) the bar folded").toBeGreaterThan(0.05);
+    const { hinge, free } = car.gaps();
+    // Tipped forward (+) it stands on its front edge, tipped back on its rear one.
+    const [stands, lifts] = turn > 0 ? [hinge, free] : [free, hinge];
+    expect(Math.max(...stands.map(Math.abs)), "m the hinge edge stands off the roof skin").toBeLessThanOrEqual(SEAT_M);
+    expect(Math.max(...lifts), "m the free edge stands over the roof skin").toBeLessThanOrEqual(SEAT_M + 2 * LIGHT_BAR_FOOT.z * Math.sin(Math.abs(turn)) + 0.005);
+  });
+
   it("when the roof sinks 0.2 m, then a load beside the bar and one just under its mounts' hold leave it on, and one just over, spread over a slice's rows, tears it, with its sirens dark", () => {
     const car = cop();
     runWall(30, 1, "front", { car });

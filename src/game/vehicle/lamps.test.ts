@@ -43,19 +43,21 @@ function lampLocal(car: DeformableCar, i: number): THREE.Vector3 {
   return car.group.worldToLocal(p);
 }
 
-/** Distance (m) from a car-space point to the nearest facet of the current body skin. */
+/** Distance (m) from a car-space point to the nearest facet of the current body skin, nothing of it sunk under a lamp. */
 function offSkin(car: DeformableCar, p: THREE.Vector3): number {
-  const pos = car.body.geometry.getAttribute("position");
-  const index = car.body.geometry.index!;
   const tri = new THREE.Triangle();
   const q = new THREE.Vector3();
   let best = Infinity;
-  for (let t = 0; t < index.count; t += 3) {
-    tri.a.fromBufferAttribute(pos, index.getX(t));
-    tri.b.fromBufferAttribute(pos, index.getX(t + 1));
-    tri.c.fromBufferAttribute(pos, index.getX(t + 2));
-    best = Math.min(best, tri.closestPointToPoint(p, q).distanceTo(p));
-  }
+  car.readSkins(({ geometry }) => {
+    const pos = geometry.getAttribute("position");
+    const index = geometry.index!;
+    for (let t = 0; t < index.count; t += 3) {
+      tri.a.fromBufferAttribute(pos, index.getX(t));
+      tri.b.fromBufferAttribute(pos, index.getX(t + 1));
+      tri.c.fromBufferAttribute(pos, index.getX(t + 2));
+      best = Math.min(best, tri.closestPointToPoint(p, q).distanceTo(p));
+    }
+  });
   return best;
 }
 

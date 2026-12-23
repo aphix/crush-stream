@@ -99,7 +99,7 @@ export const SCENARIO_INFO: Record<string, ScenarioInfo> = {
   },
   "present-asleep": {
     about: "8 dead wrecks standing apart (asleep within a second), a rendered frame every 1/60 sim-s drawing every car (`updateSkin`: skin, lamps, panels, glass, the parts' pose): what presentSkip is for",
-    sizes: "presentSkip: posePart and followGlass calls per drawn frame and us per drawn frame, `--arm ps0:epi.presentSkip=0` against the default; a still scene should pose nothing",
+    sizes: "presentSkip: posePart and followParts calls per drawn frame and us per drawn frame, `--arm ps0:epi.presentSkip=0` against the default; a still scene should pose nothing",
     lone: false,
     warmS: 3,
     windowS: 10,

@@ -398,7 +398,7 @@ function quarterSpan(style: BodyStyle, quarter = drawnQuarter(style)): SideSpan 
 export const SIDE_PANE_ROWS = 3;
 
 /** A side pane is this many columns long, rear to front: its belt edge is a polyline through the belt at their z. */
-const SIDE_PANE_COLUMNS = 6;
+export const SIDE_PANE_COLUMNS = 6;
 
 /** The quarter glass's belt edge, rear to front: the z of each of its columns (its sill is `beltY` there, straight between). */
 export function quarterSillZs(style: BodyStyle): number[] {

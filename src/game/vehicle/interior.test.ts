@@ -189,17 +189,24 @@ describe("given a field of one car of every style", () => {
 describe("given cars whose crash moves the engine bay, the crash bars and the cabin shell", () => {
   /** The kinds posed every frame (`PoseBlend`, `posePart`, `CarUnderbody.follow`): their seats keep three's own matrix update. */
   const LIVE: readonly number[] = [PART_KIND.mirrorL, PART_KIND.mirrorR, PART_KIND.axle];
+  /** The kinds a dent leans with the panel they sit on (`rideDoorCard`, `poseOnPane`): a shear, which no position, quaternion and scale hold, so it is written to the seat's matrix, the one the renderer reads. */
+  const LEANING: readonly number[] = [PART_KIND.liningL, PART_KIND.liningR, PART_KIND.wipers];
   const own = new THREE.Matrix4();
   const expected = new THREE.Matrix4();
+  const asBuilt = new THREE.Matrix4();
 
-  /** Each seat's flag, and for a static seat in the scene graph its world matrix against `parent × compose(position, quaternion, scale)`. */
-  const assertSeats = (car: DeformableCar, what: string): void => {
+  /** Each seat's flag, and for a static seat in the scene graph its world matrix against `parent × compose(position, quaternion, scale)`; on a `dented` car one that leans is read by its matrix, and stands as built by the other three. */
+  const assertSeats = (car: DeformableCar, what: string, dented = false): void => {
     car.group.updateMatrixWorld(true);
     for (const seat of car.partSeats) {
       const live = LIVE.includes(seat.kind);
       expect(seat.matrixAutoUpdate, `${what}: kind ${seat.kind} matrixAutoUpdate`).toBe(live);
       if (live || seat.parent === null) continue;
       own.compose(seat.position, seat.quaternion, seat.scale);
+      if (dented && LEANING.includes(seat.kind)) {
+        expect(own.equals(asBuilt), `${what}: kind ${seat.kind} is posed by its matrix alone`).toBe(true);
+        own.copy(seat.matrix);
+      }
       expected.multiplyMatrices(seat.parent.matrixWorld, own);
       let gap = 0;
       for (let k = 0; k < 16; k++) gap = Math.max(gap, Math.abs(seat.matrixWorld.elements[k]! - expected.elements[k]!));
@@ -235,7 +242,11 @@ describe("given cars whose crash moves the engine bay, the crash bars and the ca
       car.flushDeferredSkin();
       car.updateSkin();
       expect(moved(car, rest, kinds), `${state}: the control: the crash moved its seats of kinds ${kinds.join()}`).toBeGreaterThan(1e-3);
-      assertSeats(car, `${state} crashed`);
+      if (state === "loaded") {
+        const card = car.partSeats[PART_KIND.liningL]!.matrix.elements;
+        expect(Math.max(...card.map((v, k) => Math.abs(v - asBuilt.elements[k]!))), "the control: the load leaned the left door card").toBeGreaterThan(1e-4);
+      }
+      assertSeats(car, `${state} crashed`, true);
       car.resetVisual();
       assertSeats(car, `${state} refitted`);
     }

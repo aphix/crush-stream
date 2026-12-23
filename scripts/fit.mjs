@@ -30,7 +30,7 @@ const states = picked(FIT_STATES, values.state);
 const strange = styles.filter((id) => !CAR_STYLE_IDS.includes(id));
 if (strange.length > 0 || states.length === 0) throw new Error(`no style ${strange.join()} or no state ${values.state}: styles ${CAR_STYLE_IDS.join()}, states ${FIT_STATES.join()}`);
 
-const cmOf = ({ state, fit }) => (fit === null ? 0 : state === "built" ? fit.float : Math.abs(fit.moved.cm));
+const cmOf = ({ off }) => off;
 const cm2Of = ({ through }) => through?.fault ?? 0;
 const isUnread = ({ note }) => note.startsWith(UNREAD) || note.startsWith(UNCALIBRATED);
 const isOver = (row) => row.most !== null && cm2Of(row) > row.most;

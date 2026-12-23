@@ -311,16 +311,6 @@ export function doorCardFace(style: BodyStyle, sign: number, rest: ArrayLike<num
   return Int32Array.from(behind);
 }
 
-/** How far (m) the door skin has been pushed in from its rest at the card's `face` vertices, the deepest of them (0: none): the card is one rigid shape the batch draws, so it rides in by that much and stays under the skin. */
-export function doorCardDent(face: Int32Array, sign: number, rest: ArrayLike<number>, now: ArrayLike<number>): number {
-  let dent = 0;
-  for (let k = 0; k < face.length; k++) {
-    const i = face[k]! * 3;
-    dent = Math.max(dent, sign * (rest[i]! - now[i]!));
-  }
-  return dent;
-}
-
 /**
  * Door skin in hinge-local space (parent at the A-pillar hinge, the skin centred on the door cut). The outer face
  * follows the body side (`sideX`) at each height and station, its rows on the body ring's side rows so its facets

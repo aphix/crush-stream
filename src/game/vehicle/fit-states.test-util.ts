@@ -46,7 +46,7 @@ export function carInFitState(style: CarStyleId, state: FitState): DeformableCar
     return car;
   }
   for (const { approach, kph, overlap } of [FIT_HITS["corner light"], FIT_HITS["rear light"]]) runWall(kph, overlap, approach, { car });
-  // A mirror rides off on its door, and a peeled panel is a sheet of the body itself.
+  // A torn door drops its mirror itself, and a peeled panel is a sheet of the body itself.
   for (const part of car["parts"]) if (!part.mirror && part.region === null) car["detachPart"](part, 0, new THREE.Vector3());
   return car;
 }

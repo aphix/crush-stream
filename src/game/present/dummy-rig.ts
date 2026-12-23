@@ -139,8 +139,11 @@ export type Shell = { x: number; sides: number; kinds: number; bone: number; shi
   nearOnly?: boolean;
   /** The sides (rising) the coarse loft keeps, for a shape its evenly spaced ones miss: hair open over a face. */
   coarseSides?: readonly number[];
-  /** Each vertex is skinned between the torso and the thigh of its side by the weight the skin under it has (`hipShare`), not to the one `bone`: a garment hung over the hips (a jacket's skirt, a holster off the belt) moves with the skin it covers. */
-  skinned?: "hips";
+  /**
+   * Each vertex is skinned across a joint, not to the one `bone`. "hips": between the torso and the thigh of its side by the weight the skin under it has (`hipShare`), so a garment hung over the hips (a jacket's skirt, a holster off the belt) moves with the skin it covers.
+   * "neck": between the torso and the head as the neck's skin is (`neckShare`): a collar, and a man's tie and shirt front under it. "hair": the same for long hair (`hairShare`): it turns with the head and its ends stay on the shoulders.
+   */
+  skinned?: "hips" | "neck" | "hair";
   /** Bands whose top ring is at or under this height (m) are left open at the front (and the back with `ventBack`): a jacket's front opening, so no edge spans the two legs. */
   ventBelow?: number;
   ventBack?: boolean };

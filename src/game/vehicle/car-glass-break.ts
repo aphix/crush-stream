@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { CarCore, type GlassName, type GlassPane } from "./car-core.ts";
+import { CarCore, type GlassName, type GlassPane, REST_BOX } from "./car-core.ts";
 
 /**
  * A car's panes as events and queries: a pane cracks or shatters (its frame's distortion in `CarParts.evaluateBreakage`, a thrown
@@ -59,14 +59,13 @@ export abstract class CarGlass extends CarCore {
     return true;
   }
 
-  /** World centre of pane `name` on its current seat: a raked pane's bowed centre (`userData.centre`), else its rest shape's box centre. */
+  /** World centre of pane `name` on its current seat: a raked pane's bowed centre (`userData.centre`), else its rest shape's box centre: a dent bends the drawn pane, and a thrown driver's way out does not move with that. */
   glassWorld(name: GlassName, out: THREE.Vector3): THREE.Vector3 {
     const g = this.glassPanes.find((p) => p.name === name)!;
     const geo = g.mesh.geometry;
     g.mesh.updateWorldMatrix(true, false);
     const centre = geo.userData.centre as readonly [number, number, number] | undefined;
     if (centre) return out.fromArray(centre).applyMatrix4(g.mesh.matrixWorld);
-    if (!geo.boundingBox) geo.computeBoundingBox();
-    return geo.boundingBox!.getCenter(out).applyMatrix4(g.mesh.matrixWorld);
+    return REST_BOX.get(geo)!.getCenter(out).applyMatrix4(g.mesh.matrixWorld);
   }
 }

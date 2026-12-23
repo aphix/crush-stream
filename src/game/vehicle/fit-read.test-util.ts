@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { blankNearest, Faces, facesInView, type Triangles, trianglesOf } from "../kernel/surface-faces.test-util.ts";
 import { calibrate, readFit, type Reading, Uncalibrated, UnreadFit } from "../kernel/surface-fit.test-util.ts";
-import { type Shown, shownThrough } from "../kernel/surface-view.test-util.ts";
+import { PANEL_RULE, type Shown, shownThrough, type ThroughRule } from "../kernel/surface-view.test-util.ts";
 import type { DetachPart } from "./car-core.ts";
 import type { DeformableCar } from "./car.ts";
 import type { CarStyleId } from "./car-variants.ts";
@@ -20,6 +20,8 @@ const EDGE = 0.003;
 const BEFORE = 0.06;
 /** An axis is looked along when at least this share of the surface under a part faces its way. */
 const FACES_IT = 0.2;
+/** A push bar's tubes are a few pixels wide: only their very outline is left out. */
+const TUBE_RULE: ThroughRule = { ...PANEL_RULE, inside: 1 };
 /** A face that looks out of the car's end by more than this (cosine) is its nose or tail, an inner panel's or a return's is not; one under this (m²) tells no height, its normal swings with every dent. */
 const LOOKS_OUT = 0.3;
 const TELLS_M2 = 1e-5;
@@ -68,6 +70,8 @@ interface FitRow {
   /** Its reading: furthest out and in (cm), how far it floats, how far it has moved off or into its surface since built; null for a row of show-through alone. */
   fit: Pick<Reading, "out" | "in" | "float" | "moved" | "read" | "past" | "hidden" | "hiddenBy" | "collapsed" | "setIn"> | null;
   through: Through | null;
+  /** How far (cm) it is off its surface: floating as built, moved since; 0 for a part built to fold onto it. */
+  off: number;
   /** The most (cm²) a row lets show through it. */
   most: number | null;
 }
@@ -273,13 +277,29 @@ export class CarFit {
     const triangles = this.trianglesIn(held.shape, loose, this.laidFrame(held.rides));
     try {
       const since = this.state === "built" ? null : builtFit(this.style).readingOf(held.part);
-      const reading = since === null ? builtReading(triangles, on, over, held) : readFit(triangles, on, { over, since });
+      const reading = since === null ? builtReading(triangles, on, over, held) : readFit(triangles, on, { over, since, alike: true });
       this.readings.set(held.part, reading);
       return reading;
     } catch (error) {
       if (error instanceof Uncalibrated) this.readings.set(held.part, error);
       throw error;
     }
+  }
+
+  /** How far the vertices `held` still stands on (`Held.stands`) have moved off or into what they stood on as built. */
+  private edgeTravel(held: Held): Reading["moved"] {
+    const built = builtFit(this.style);
+    const was = built.held.find((one) => one.part === held.part)!;
+    const [rest, v] = [was.shape.geometry.getAttribute("position"), new THREE.Vector3()];
+    const edge = Array.from({ length: rest.count }, (_, k) => k).filter((k) => held.stands!(v.fromBufferAttribute(rest, k)));
+    const read = (fit: CarFit, own: Held, since?: Reading): Reading => {
+      const [on, over] = fit.surfacesOf(own);
+      const position = own.shape.geometry.getAttribute("position");
+      const matrix = fit.laidFrame(own.rides).clone().multiply(own.shape.object.matrixWorld);
+      const points = edge.flatMap((k) => v.fromBufferAttribute(position, k).applyMatrix4(matrix).toArray());
+      return readFit({ points }, on, { over, ...(since ? { since, alike: true } : {}) });
+    };
+    return read(this, held, read(built, was)).moved;
   }
 
   /** The reading of `part`; null for one this car has not. */
@@ -309,7 +329,7 @@ export class CarFit {
     const part = this.seenOf(held, loose);
     const over = this.drawnRound(held, loose);
     const top = held.eyes === "front" || held.eyes === "rear" ? topEdge(part) : null;
-    const shown = eyes.map((toEye) => shownThrough(part, over, toEye, { sheet: held.sheet, unless: top && ((met) => met.y > top(met.x) - EDGE) }));
+    const shown = eyes.map((toEye) => shownThrough(part, over, toEye, { sheet: held.sheet, rule: held.folds ? TUBE_RULE : PANEL_RULE, unless: top && ((met) => met.y > top(met.x) - EDGE) }));
     this.shown.set(held.part, shown);
     return shown;
   }
@@ -352,18 +372,20 @@ export class CarFit {
   rows(part: string): FitRow[] {
     const held = this.held.find((one) => one.part === part)!;
     const { style, state } = this;
-    const row: FitRow = { style, state, kind: held.kind, part, on: held.on.join(" and "), source: held.source, note: this.noteOn(held), fit: null, through: null, most: pinnedCm2(held, style, state) };
+    const row: FitRow = { style, state, kind: held.kind, part, on: held.on.join(" and "), source: held.source, note: this.noteOn(held), fit: null, through: null, off: 0, most: pinnedCm2(held, style, state) };
     if (row.note !== "") return [row];
     try {
-      const { out, in: into, float, moved, read, past, hidden, hiddenBy, collapsed, setIn } = this.read(held);
+      const { out, in: into, float, moved: whole, read, past, hidden, hiddenBy, collapsed, setIn } = this.read(held);
+      const moved = held.stands === null || state === "built" ? whole : this.edgeTravel(held);
       row.fit = { out, in: into, float, moved, read, past, hidden, hiddenBy, collapsed, setIn };
+      if (!held.folds) row.off = state === "built" ? float : Math.abs(moved.cm);
     } catch (error) {
       if (error instanceof UnreadFit) row.note = `${UNREAD}: ${error.message}`;
       else if (error instanceof Uncalibrated) row.note = `${UNCALIBRATED}: ${error.message}`;
       else throw error;
     }
     if (held.eyes === "lamp") {
-      const beside = { ...row, note: "", fit: null };
+      const beside = { ...row, note: "", fit: null, off: 0 };
       return [
         { ...row, through: this.lampThrough(held, LAMP_FAULTS.skin) },
         { ...beside, part: `${part}, its lens`, through: this.lampThrough(held, LAMP_FAULTS.lens) },

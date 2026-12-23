@@ -171,6 +171,8 @@ const PLATFORM_GRILLE_DEPTH = 0.06;
 /** The dark backing never stands within `BACKING_CLEAR` (m) of the body's nose plane, which its paint would z-fight; one that would is set `BACKING_PROUD` (m) in front of it (the coupe's stood 1 mm behind). */
 const BACKING_CLEAR = 0.002;
 const BACKING_PROUD = 0.003;
+/** Where the nose is met behind a grille's opening, in shares of its half width and half height from its centre. */
+const BACKING_MET_AT = [-0.9, 0, 0.9] as const;
 const GRILLE_IDS: FinishIds = { black: MAT.GRILLE_BLACK, chrome: MAT.GRILLE_CHROME, body: MAT.GRILLE_PAINTED };
 
 /** `geo` with a trivial index where it has none: merged variants are all indexed. */
@@ -232,6 +234,34 @@ function grilleBars(poly: readonly THREE.Vector2[], angle: number, count: number
   return bars;
 }
 
+/** How far out (m, as `face`) the body's nose stands behind the opening of `style`'s grille, `w` wide at its top, `bottom` at its foot and `h` tall; -Infinity where none does. */
+function noseBehind(style: BodyStyle, face: number, w: number, bottom: number, h: number): number {
+  const { y, lean = 0 } = style.grille!;
+  const toCar = new THREE.Matrix4().makeRotationX(-lean).setPosition(0, y, style.bumpers.front.seat.z + GRILLE_SEAT.z + face);
+  const inward = new THREE.Vector3(0, 0, -1).transformDirection(toCar);
+  const skin = new THREE.Mesh(bodySkin(style));
+  const ray = new THREE.Raycaster();
+  let out = -Infinity;
+  for (const up of BACKING_MET_AT) {
+    const half = (bottom + ((w - bottom) * (up + 1)) / 2) / 2;
+    for (const across of BACKING_MET_AT) {
+      ray.set(new THREE.Vector3(across * half, (up * h) / 2, LAMP_PROBE_REACH).applyMatrix4(toCar), inward);
+      const met = ray.intersectObject(skin, false)[0];
+      if (met) out = Math.max(out, face + LAMP_PROBE_REACH - met.distance);
+    }
+  }
+  return out;
+}
+
+/** Where the dark backing of `style`'s grille stands (m, as `face`): `backingSet` behind the face, or just before the nose where that stands further out, but always behind the bars, whose fronts stand at `bars`. */
+function backingAt(style: BodyStyle, face: number, bars: number, w: number, bottom: number, h: number): number {
+  const set = face - GRILLE.backingSet;
+  const end = lampEndZ("head", style) - style.bumpers.front.seat.z - GRILLE_SEAT.z;
+  if (Math.abs(set - end) < BACKING_CLEAR) return end + BACKING_PROUD;
+  const nose = noseBehind(style, face, w, bottom, h);
+  return nose > set ? Math.min(nose + BACKING_PROUD, bars - BACKING_CLEAR) : set;
+}
+
 /** `style.grille` in the grille seat's space (`GRILLE_SEAT` on the front bumper): a surround in its finish round a dark backing, its bars, slats or mesh in the finish, a chrome badge, a chrome bezel. */
 function styleGrille(style: BodyStyle): THREE.BufferGeometry {
   const g: GrilleSpec = style.grille!;
@@ -249,10 +279,9 @@ function styleGrille(style: BodyStyle): THREE.BufferGeometry {
   // Each crossing direction lies one weave deeper than the one before, so their faces never share a plane where the bars cross.
   const fill = angles.flatMap((a, k) => (fine ? grilleBars(inner, a, g.count, g.bar ?? GRILLE.meshBar, GRILLE.meshPitch, GRILLE.barDepth) : grilleBars(inner, a, g.count, g.bar ?? GRILLE.bar, GRILLE.pitch, GRILLE.barDepth)).map((bar) => bar.translate(0, 0, -k * GRILLE.weave)));
   const barZ = face - GRILLE.inset - GRILLE.barDepth / 2;
-  const nose = lampEndZ("head", style) - seat.z - GRILLE_SEAT.z;
-  const set = face - GRILLE.backingSet;
+  const backing = backingAt(style, face, face - GRILLE.inset - (angles.length - 1) * GRILLE.weave, w - 2 * GRILLE.rim, bottom - 2 * GRILLE.rim, h - 2 * GRILLE.rim);
   const parts = [
-    tonedAs(new THREE.ShapeGeometry(new THREE.Shape(inner)), MAT.GRILLE_BACKING).translate(0, 0, Math.abs(set - nose) < BACKING_CLEAR ? nose + BACKING_PROUD : set),
+    tonedAs(new THREE.ShapeGeometry(new THREE.Shape(inner)), MAT.GRILLE_BACKING).translate(0, 0, backing),
     finished(surround, GRILLE_IDS, g.rim ?? g.finish),
     ...fill.map((f) => finished(f.translate(0, 0, barZ), GRILLE_IDS, g.finish)),
   ];
@@ -710,7 +739,7 @@ interface BuiltLamp {
 }
 
 /** A lamp's layers, bottom to top (0: no lamp), and the foot a bezel's lip sinks into whatever lies beside it; each vertex of a drawn lamp names its own in `userData.lampLayers`, which the lamp-cover measure reads. */
-const LAMP_LAYER = { lens: 1, cell: 2, inlay: 3, bezel: 4, foot: 5 } as const;
+export const LAMP_LAYER = { lens: 1, cell: 2, inlay: 3, bezel: 4, foot: 5 } as const;
 type LampLayer = (typeof LAMP_LAYER)[keyof typeof LAMP_LAYER];
 
 /** `parts` merged as `mergeToned` does, their `userData.lampLayers` joined in the same order (a part without them: no lamp). */

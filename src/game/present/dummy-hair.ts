@@ -184,7 +184,7 @@ function longHair(fit: Fit, head: Head): Shell[] {
   const underHair: Take = (vertex) => fit.shoulderWeight[vertex]! < 1 && fit.hipWeight[vertex] === 0 && Math.abs(fit.tpose[vertex * 3]!) < UNDER_HAIR_X;
   const shell = (ys: readonly number[], kinds: number, capped: boolean): Shell => {
     const body = fitted(fit, underHair, ys.map((y) => ({ y, out: 0, role: ROLE.LOCKS })), { bone: HEAD, kinds, sides: HAIR_SIDES, axis: [0, HAIR_AXIS_Z] });
-    return { ...body, coarseSides: STREET_SIDES, rings: body.rings.map((ring): Ring => [ring[0], 1, 1, ring[3], ROLE.LOCKS, 1, ring[6]!.map((under, k) => longRadius(under, k, ring[0], head, capped)), ring[7]]) };
+    return { ...body, skinned: "hair", coarseSides: STREET_SIDES, rings: body.rings.map((ring): Ring => [ring[0], 1, 1, ring[3], ROLE.LOCKS, 1, ring[6]!.map((under, k) => longRadius(under, k, ring[0], head, capped)), ring[7]]) };
   };
   return [
     domed(shell(crownYs, BUILD.WOMAN | BARE, false), TOP_GAP + CROWN_THICK),

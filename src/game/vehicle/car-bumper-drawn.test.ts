@@ -264,7 +264,7 @@ describe("given a bumper torn off a car a light hit pushed in 5 cm there", () =>
       const drawn = drawnPoints(object).map((p) => object.worldToLocal(p).multiply(object.scale));
       for (let k = 0; k < shape.count; k++) {
         const at = new THREE.Vector3().fromArray(shape.points, k * 3).add(shape.centre);
-        // A point beside the middle plane is moved onto it (`pairLone`), a centimetre at most.
+        // A point beside the middle plane is moved onto it (`takeShellPoint`), a centimetre at most.
         const off = Math.min(...drawn.map((p) => (at.x === 0 ? Math.hypot(p.y - at.y, p.z - at.z) + Math.max(0, Math.abs(p.x) - RESTS) : p.distanceTo(at))));
         expect(off, `${id} ${end}: contact point ${k} at ${at.toArray().map((v) => v.toFixed(3)).join(", ")} (m) from the nearest drawn one`).toBeLessThan(1e-4);
       }

@@ -334,7 +334,8 @@ the shot. A peer at 45 Hz and one at 60 Hz therefore frame the same camera at th
   clip's start): the FX advance by the frame's sim time, which a hover has none of, so the sparks and debris of the
   watched clip left behind (18 sparks and 12 debris pieces after a Watch put back, measured) hung frozen over the point.
 - **Cars.** While the reel plays, the engine's own sim is paused. Every car but the clip's is hidden, and all of them
-  are restored when the reel stops. A clip car the record had put away (a Survival cop waiting off the course until it drops in: `RaceField.putAway`
+  are restored when the reel stops. A hidden car stands where the clip before left it, so the dummies' world takes it for gone while a reel plays
+  (`RagdollStepper.drawnOnly`): solid, it stopped a driver thrown in the next clip on the same corner and held him with his legs through his own roof. A clip car the record had put away (a Survival cop waiting off the course until it drops in: `RaceField.putAway`
   parks it at a spot `RaceDirector.stored` knows) is hidden where it waits, until the keyframe of its placement puts it on the road (`ClipSim.pose`,
   `ReplayScene.stored`); drawn, it floated 4 km out in the opener's sky for the first seconds. The shots, the sun's shadow box and the heading follow
   `ClipSim.subject`: the clip's focus once it is on the road, until then the first impact's other car.

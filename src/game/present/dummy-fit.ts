@@ -61,6 +61,14 @@ const NECK_FROM = 1.4;
 const NECK_TO = 1.48;
 const NECK_HALF_WIDTH = 0.07;
 const NECK_SLANT = 1.2;
+/** The head's share (0..1) of the neck's skin at height `y` (m) and distance `out` (m) from the centre line, the torso's the rest: a collar over it blends alike. */
+export const neckShare = (y: number, out: number): number => smooth(NECK_FROM, NECK_TO, y - NECK_SLANT * Math.max(0, out - NECK_HALF_WIDTH));
+/** Her long hair hangs outside that blend: its share climbs over a band a little lower and wider and on a gentler slant, so its ends lie still on her shoulders and its strands are not wrung as tight as the skin. */
+const HAIR_FROM = 1.39;
+const HAIR_TO = 1.49;
+const HAIR_SLANT = 0.5;
+/** The head's share (0..1) of her long hair at height `y` (m) and distance `out` (m) from the centre line, the torso's the rest. */
+export const hairShare = (y: number, out: number): number => smooth(HAIR_FROM, HAIR_TO, y - HAIR_SLANT * Math.max(0, out - NECK_HALF_WIDTH));
 /** The fingers (m above the fitted fingertip) curl toward the palm, `FINGER_CURL` rad at the tip: the reference's relaxed hands. */
 const FINGERS = 0.09;
 const FINGER_CURL = 0.9;
@@ -254,7 +262,7 @@ function fitBody(raw: Float32Array, width = 1): Fit {
     shoulderWeight[i] = shoulder;
     elbowWeight[i] = elbow;
     hipWeight[i] = hip;
-    neckWeight[i] = smooth(NECK_FROM, NECK_TO, y - NECK_SLANT * Math.max(0, out - NECK_HALF_WIDTH));
+    neckWeight[i] = neckShare(y, out);
     if (shoulder >= 1) fingertipY = Math.min(fingertipY, point.y);
   }
   return { tpose, rest, shoulderWeight, elbowWeight, hipWeight, neckWeight, fingertipY };

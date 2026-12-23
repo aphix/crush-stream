@@ -52,6 +52,7 @@ function tbone(cls: (typeof VEHICLE_CLASS_IDS)[number], sign: -1 | 1): { outside
   const w = makeWorld([striker, struck], false, false);
   const pace = new SimPacer();
   const seat = struck.partSeats[sign < 0 ? PART_KIND.liningL : PART_KIND.liningR]!;
+  const cardMiddle = new THREE.Box3().setFromBufferAttribute(drawnDoorCard(sign).getAttribute("position") as THREE.BufferAttribute).getCenter(new THREE.Vector3());
   let outside = -Infinity;
   let ride = 0;
   let at = 0;
@@ -59,7 +60,7 @@ function tbone(cls: (typeof VEHICLE_CLASS_IDS)[number], sign: -1 | 1): { outside
     tickWorld(w, 1 / FRAME_HZ, pace);
     if (f % LOOK_EVERY !== LOOK_EVERY - 1) continue;
     struck.updateSkin();
-    ride = Math.max(ride, Math.abs(seat.position.x));
+    ride = Math.max(ride, Math.abs(cardMiddle.clone().applyMatrix4(seat.matrix).x - cardMiddle.x));
     const now = cardOutside(struck, sign);
     if (now > outside) {
       outside = now;
