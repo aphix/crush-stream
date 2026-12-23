@@ -329,8 +329,8 @@ export const makeInsideMaterial = (): THREE.MeshStandardMaterial => classed(capH
 
 const PLASTIC_INSIDE = new THREE.Color(TRIM_BLACK);
 const STEEL_INSIDE = new THREE.Color(carTone(MAT.CRASH_BAR_STEEL)[0]);
-/** The colour inside a bumper whose outside wears `material`: bare steel behind chrome, black plastic behind any other. Shared: not to be written. */
-export const insideTone = (material: THREE.Material): THREE.Color => (material.userData.materialId === FINISH_MATERIAL.chrome ? STEEL_INSIDE : PLASTIC_INSIDE);
+/** The colour inside a bumper whose outside wears `material`: bare steel behind chrome, black plastic behind any other and behind a grille (null). Shared: not to be written. */
+export const insideTone = (material: THREE.Material | null): THREE.Color => (material?.userData.materialId === FINISH_MATERIAL.chrome ? STEEL_INSIDE : PLASTIC_INSIDE);
 
 /** Roughness/metalness lookup in 0.01 steps: texel (i, j) = roughness i/100 (G), metalness j/100 (B). */
 const TONE_STEPS = 100;

@@ -162,12 +162,8 @@ export class PartSeat extends THREE.Object3D {
     this.matrixWorld.multiplyMatrices(holder.matrixWorld, this.stand.matrix).multiply(this.matrix);
   }
 
-  /** The mesh a torn seat draws; null while attached. */
-  get looseBody(): THREE.Mesh | null {
-    return this.loose ? this.looseMesh : null;
-  }
-
-  loosen(): void {
+  /** The car's own mesh of it, made when first asked for: what it draws once torn off. */
+  body(): THREE.Mesh {
     if (this.looseMesh === null) {
       // A torn seat flies and collides as drawn (owner ruling); only an attached one is the platform's to the sim.
       const geo = this.drawn.clone();
@@ -176,8 +172,13 @@ export class PartSeat extends THREE.Object3D {
       this.looseMesh.castShadow = false;
       this.looseMesh.receiveShadow = false;
     }
-    this.paintLoose(this.looseMesh.geometry);
-    if (this.looseMesh.parent !== this) this.add(this.looseMesh);
+    return this.looseMesh;
+  }
+
+  loosen(): void {
+    const own = this.body();
+    this.paintLoose(own.geometry);
+    if (own.parent !== this) this.add(own);
   }
 
   /** The torn mesh has no instance colour: its `painted` vertices take the tint in their own colour. */

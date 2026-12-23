@@ -7,22 +7,33 @@ import { type Hollow, ON_CAR, onCarBacks, TORN_FROM, tornBacks, wheelBacks } fro
 
 /** The most (cm²) a part may be seen through from any one eye. */
 const SEEN_THROUGH = 5;
-/** Those with a gap of their own, off the car and on it: the most measured, rounded up. */
+/**
+ * Those with a gap of their own, by part and state: what each measured, rounded up; in any other state a part has the common limit.
+ * TODO-MEASURE: all were measured before the grilles and crash bars were held to the nose (round 25); `front light`, `rear light` and `beaten` are not measured yet.
+ */
 const KNOWN: Readonly<Record<string, number>> = {
   // A corner of the hood's turned edge.
-  "off, monster hood": 8,
-  "on, monster hood": 10,
+  "monster hood, torn whole": 7,
+  "monster hood, torn, corner hard": 8,
+  "monster hood, torn, rear hard": 7,
+  "monster hood, torn, side hard": 8,
+  "monster hood, on, open": 10,
   // A gap in the hatch's edge, seen from above.
-  "off, hatchback trunk": 17,
-  // A door bent by a hard side hit, low at its front edge.
-  "on, pickup doorL": 29,
-  // Snug bumpers, which draw no inside: into the hatchback's from above after a hard side hit, and behind the monster's, which stand clear of a lifted body, from low beside its wheels (the front's most after a side hit).
-  "on, hatchback bumperR": 50,
-  "on, monster bumperF": 184,
-  "on, monster bumperR": 37,
+  "hatchback trunk, torn whole": 17,
+  "hatchback trunk, torn, side hard": 13,
+  // Bent by the hit, low at its front edge.
+  "pickup doorL, on, side hard": 29,
+  // Snug bumpers, which draw no inside, on a lifted body they stand clear of: seen from low beside its wheels.
+  "monster bumperF, on, open": 18,
+  "monster bumperF, on, rear hard": 42,
+  "monster bumperR, on, open": 26,
+  "monster bumperR, on, corner hard": 37,
+  "monster bumperR, on, side hard": 31,
+  // The same, its flank pushed in past the bumper's end.
+  "monster bumperF, on, side hard": 184,
 };
 
-const limitOf = ({ style, state, part }: Hollow): number => KNOWN[`${state.startsWith("on,") ? "on" : "off"}, ${style} ${part}`] ?? SEEN_THROUGH;
+const limitOf = ({ style, state, part }: Hollow): number => KNOWN[`${style} ${part}, ${state}`] ?? SEEN_THROUGH;
 const told = (found: readonly Hollow[]): string[] => found.filter((one) => one.cm2 > limitOf(one)).map(({ part, cm2, of, at, toEye }) => `${part}: ${cm2.toFixed(0)} of ${of.toFixed(0)} cm² at ${at.map((v) => v.toFixed(2)).join()} from ${toEye.map((v) => v.toFixed(2)).join()}`);
 
 describe("given a 10 cm box looked at from above", () => {

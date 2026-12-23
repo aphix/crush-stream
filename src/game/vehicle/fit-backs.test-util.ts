@@ -6,7 +6,7 @@ import type { DetachPart } from "./car-core.ts";
 import type { DeformableCar } from "./car.ts";
 import type { CarStyleId } from "./car-variants.ts";
 import { CAR_INSIDES } from "./constants.ts";
-import { CoverBatch } from "./cover-batch.ts";
+import { CoverBatch, insideShape } from "./cover-batch.ts";
 import { drawnGeometry } from "./drawn-body.test-util.ts";
 import { carInFitState, type FitState } from "./fit-states.test-util.ts";
 import { PART_KIND, PartSeat } from "./part-geometry.ts";
@@ -15,7 +15,7 @@ import { STYLE_WHEELS } from "./wheel-batch.ts";
 /** What a car is torn apart from: as built, or after one of the hard hits. */
 export const TORN_FROM: readonly FitState[] = ["built", "corner hard", "rear hard", "side hard"];
 /** What a car's parts are read on it in; `stripped`: as built, its lids and doors torn off, so the bumpers are open to the bays. */
-export const ON_CAR = ["open", "front hard", "corner hard", "rear hard", "side hard", "stripped"] as const satisfies readonly (FitState | "stripped")[];
+export const ON_CAR = ["open", "front light", "front hard", "corner hard", "rear light", "rear hard", "side hard", "beaten", "stripped"] as const satisfies readonly (FitState | "stripped")[];
 
 /** The directions a loose part is looked at from: evenly over the whole sphere. */
 const ROUND = 32;
@@ -70,7 +70,7 @@ function insidesUnder(root: THREE.Object3D, batch: CoverBatch, car: DeformableCa
   if (!mesh.visible) return [];
   const { attributes, index, drawRange } = mesh.geometry;
   const own = Array.from({ length: CAR_INSIDES }, (_, k) => car.openInside(k)).flatMap((sheet) => {
-    for (let up: THREE.Object3D | null = sheet; up; up = up.parent) if (up === root) return [sheet!.geometry];
+    for (let up: THREE.Object3D | null = sheet; up; up = up.parent) if (up === root) return [insideShape(sheet!)];
     return [];
   });
   const spans = batch["insides"]["covers"].filter(({ source }) => own.includes(source)).map(({ vertexStart, vertices }) => [vertexStart, vertexStart + vertices] as const);
