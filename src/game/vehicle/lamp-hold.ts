@@ -24,9 +24,9 @@ const DAMPED_MAX = 1e3;
 export interface LampHold {
   tie: CoverTie;
   anchor: SkinAnchor;
-  /** The holds as built, from the seat, and the way the lens faces at each (x, y, z each, in the car's axes). */
-  rest: Float64Array;
-  out: Float64Array;
+  /** (Float32Arrays, as all three's `fromArray` is handed here: `pointAt` says why.) The holds as built, from the seat, and the way the lens faces at each (x, y, z each, in the car's axes). */
+  rest: Float32Array;
+  out: Float32Array;
   /** The seat's turn as built. */
   turn: THREE.Quaternion;
 }
@@ -73,7 +73,7 @@ function spreadOut(points: readonly THREE.Vector3[], count: number): number[] {
 
 /** The faces of `skin` near the lens that look its way, three vertices each. */
 function facesUnder(skin: THREE.BufferGeometry, points: readonly THREE.Vector3[], out: THREE.Vector3): number[] {
-  const [positions, index] = [skin.getAttribute("position").array, skin.getIndex()!.array];
+  const [positions, index] = [skin.getAttribute("position").array as Float32Array, skin.getIndex()!.array];
   const near = new THREE.Box3().setFromPoints([...points]).expandByScalar(REACH);
   const [tri, normal, faces]: [THREE.Triangle, THREE.Vector3, number[]] = [new THREE.Triangle(), new THREE.Vector3(), []];
   for (let t = 0; t < index.length; t += 3) {
@@ -100,8 +100,8 @@ export function lampHoldOf(style: BodyStyle, kind: LampKind, side: number, skin:
   const hold: LampHold = {
     tie: tieToFaces(flat(points), holds.map((_, i) => i * 3), skin.getAttribute("position").array, faces),
     anchor: anchorOnSkin(skin, origin, turn),
-    rest: Float64Array.from(flat(points.map((p) => p.clone().sub(origin)))),
-    out: Float64Array.from(flat(ways)),
+    rest: Float32Array.from(flat(points.map((p) => p.clone().sub(origin)))),
+    out: Float32Array.from(flat(ways)),
     turn,
   };
   if (!HELD.has(style)) HELD.set(style, new Map());
@@ -144,7 +144,7 @@ function addSquare(w: number, { x, y, z }: THREE.Vector3): void {
 }
 
 /** Turns `_fit` until the holds lie nearest to their places, both about their own middles: the turn the skin under the lens took as a whole. */
-function turnWithSkin(rest: Float64Array): void {
+function turnWithSkin(rest: Float32Array): void {
   const share = 3 / rest.length;
   _was.set(0, 0, 0);
   _is.set(0, 0, 0);
