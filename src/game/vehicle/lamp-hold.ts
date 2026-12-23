@@ -178,7 +178,7 @@ function turnWithSkin(rest: Float32Array): void {
   }
 }
 
-/** How uneven the lamp turned by `turned` about its seat at `at` stands over the skin: the sum of each hold's fourth power (m⁴) of its height off its place, along the lens's own way out, so the worst leads. `solve`: with the next step's `EQUATIONS`, which tip the lamp and never spin it on its face: a flat lens spun stands no less even, and the pickup's went round 40 degrees. */
+/** How uneven the lamp turned by `turned` about its seat at `at` stands over the skin: the sum of each hold's fourth power (m⁴) of its height off its place, along the lens's own way out, so the worst leads. `solve`: with the next step's `EQUATIONS`, which tip the lamp and never spin it on its face: a flat lens spun stands no less even. */
 function uneven({ rest, out, face }: LampHold, at: THREE.Vector3, turned: THREE.Quaternion, solve: boolean): number {
   if (solve) EQUATIONS.fill(0);
   _face.copy(face).applyQuaternion(turned);

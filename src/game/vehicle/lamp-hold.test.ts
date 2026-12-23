@@ -108,7 +108,7 @@ describe("given a car of each style hit on its nose, a corner, its tail or its s
   }
 });
 
-/** The furthest (cm) any point of the pickup's far head lamp may stand from the spot of skin it was built over. Spun on its flat lens its amber corner went 17. */
+/** The furthest (cm) any point of the pickup's far head lamp may stand from the spot of skin it was built over. */
 const STRAY_CM = 3;
 
 describe("given a pickup whose left front corner a wall has crushed at 20 km/h", () => {
