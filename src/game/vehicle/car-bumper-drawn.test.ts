@@ -171,6 +171,7 @@ describe("given a car whose bumper carries a grille or a plate", () => {
         expect(car["bumperParts"][i].detached, `the control: the ${hit} left the bumper on`).toBe(false);
         const corners = new CarFit(id, "staged", car).cornersOf(what);
         expect(car["fittingOf"](i).position.distanceTo(built["fittingOf"](i).position), "the control: it moved on its bumper (m)").toBeGreaterThan(1e-4);
+        expect(corners.on, "the control: what the game holds it by, never the hood over it").not.toContain("hood");
         const read = corners.moved.map((cm, k) => `${cm.toFixed(1)} off the ${corners.on[k]}`).join(", ");
         expect(Math.max(...corners.moved.map(Math.abs)), `${id} ${what}, ${hit}: its corners' travel off what they stand on (cm): ${read}`).toBeLessThan(FITTING_M * 100);
       }
