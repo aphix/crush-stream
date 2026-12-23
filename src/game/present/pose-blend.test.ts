@@ -238,6 +238,17 @@ describe("given a hatchback whose front bumper hangs after four hits, its crash 
   });
 });
 
+describe("given a hatchback with every part torn off, its crash bars bare", () => {
+  it("when its nose is struck and each frame of that is drawn half way through its step, then the bar is drawn between its last two places though no part is posed", () => {
+    const car = carInFitState("hatchback", "torn");
+    // The peeled panels too, which that state leaves on.
+    for (const part of car["parts"]) car["detachPart"](part, 0, new THREE.Vector3());
+    car.updateSkin();
+    expect(car["parts"].every((part) => part.detached), "the control: no part is left to pose").toBe(true);
+    expect(drawCrush(car, "bar", barWrite, barOff), "the control: how far the bar went between two writes (m)").toBeGreaterThan(NOSE_TRAVEL_M);
+  });
+});
+
 /** Where in the skin the places are that the hood hides and no other panel does. */
 function underHoodAlone(car: DeformableCar): number[] {
   const [hood, ...others] = car["ties"].rows;

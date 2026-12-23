@@ -121,7 +121,7 @@ for code `main` had and removed).
   the coupe's 112 of 1,043, the monster's 60 of 1,287 (all to be read again: a grille on a dented nose has since been set 3 mm out).
 - **Monster, front crash bar with its bumper torn off.** 113 cm² more than as built shows, 67 before the bar was turned with its bumper's masses (to be read
   again). The turn is right: the hit left the two masses 10 and 1 cm back, the bar turns 5 degrees with them, and nothing hides it from below once the bumper
-  is gone, so more of it is seen from low before one corner and less from its side.
+  is gone, so more of it is seen from low before one corner and less from its side. The rear bar with its bumper torn off went from 15 to 25 cm² (to be read again).
 - **Monster, far door over its sill.** A 40 km/h flank hit drops the far door, shut, over the sill, which then stands before
   541 cm² of it (542 before any skin was sunk). Letting the door's rim ride the skin as a lid's does left 492.
   About half of that skin has no corner under the door, and it stands up to 9 cm before it: deeper sinking alone does not cure it. A deeper

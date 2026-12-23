@@ -283,8 +283,9 @@ export class CarCabin {
   /** The bay's rear and front at rest (m, car z), and each of `under`'s z drift this frame. */
   private readonly bayZ: readonly [rear: number, front: number];
   private readonly driftZ = new Float64Array(3);
-  /** The front and the rear crash bar. */
+  /** The front and the rear crash bar, and how each last stood: x, y, z, turn and width (`barMoved`). */
   readonly bars: readonly PartSeat[];
+  private readonly stood = [new Float64Array(5), new Float64Array(5)] as const;
   /** How far (m) out the wheels' inner faces stand at rest, each side. */
   private readonly wellsIn: number;
   /** The body, and what of its skin hides each bar as built. */
@@ -384,8 +385,9 @@ export class CarCabin {
   /**
    * The bay rides the engine masses through a crush, its front no further out than the nose (the front bumper's masses), and each bar
    * its bumper's, turned as they went and inside the skin before it (`poseBar`), none sideways into a wheel: once a frame on a crashed car, at rest without (`deform` null). On a wreck each then rests on the ground under it.
+   * True when a bar in view stands elsewhere than after the last call.
    */
-  fit(deform: StreamedDeformation | null): void {
+  fit(deform: StreamedDeformation | null): boolean {
     // A wreck's wheels stand where its hubs travelled (`hubTravel`, as `Suspension` seats them): the bay and bars keep off those, narrowing where the hubs leave less room.
     if (deform?.massActive) for (let i = 0; i < 4; i++) deform.hubTravel(HUBS[i]!, _travel, i * 2);
     else _travel.fill(0);
@@ -420,8 +422,27 @@ export class CarCabin {
     bay.position.z = zRear + engine! - REF_BAY.rear * sz;
     if (deform !== null) for (let k = 0; k < this.under.length; k++) restOnGround(this.under[k]!);
     for (let k = 0; k < this.under.length; k++) this.under[k]!.updateMatrix();
-    // A bar in view is composed as it is drawn: `PoseBlend` moves it between two writes.
-    for (let k = 0; k < this.bars.length; k++) this.bars[k]!.matrixAutoUpdate = this.bars[k]!.showIf?.() === true;
+    let moved = false;
+    for (let k = 0; k < this.bars.length; k++) {
+      const bar = this.bars[k]!;
+      // A bar in view is composed as it is drawn: `PoseBlend` moves it between two writes. A reset comes here before its bumper is back: none is in view then.
+      bar.matrixAutoUpdate = deform !== null && bar.showIf?.() === true;
+      if (this.barMoved(k) && bar.matrixAutoUpdate) moved = true;
+    }
+    return moved;
+  }
+
+  /** Whether bar `k` of `bars` stands elsewhere than when last asked. */
+  private barMoved(k: number): boolean {
+    const { position, rotation, scale } = this.bars[k]!;
+    const at = this.stood[k]!;
+    if (at[0] === position.x && at[1] === position.y && at[2] === position.z && at[3] === rotation.y && at[4] === scale.x) return false;
+    at[0] = position.x;
+    at[1] = position.y;
+    at[2] = position.z;
+    at[3] = rotation.y;
+    at[4] = scale.x;
+    return true;
   }
 
   /** Crash bar `k` (1 the front one, 2 the rear), `half` (m) to each end, its masses' z over their x now `slope`: fitted again only when one of those or the skin before it moved, since a dented car comes here every frame. */
