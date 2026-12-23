@@ -94,8 +94,8 @@ describe("given a hatchback whose nose corner a wall has crushed, its crash bars
   it("when a mass of its front bumper moves, or a corner of the skin before that bar, then the front bar alone is fitted, once", () => {
     const { car, cabin, fits } = fitted();
     car.deform.massLocal("bumperFL").z -= 0.02;
-    cabin.fit(car.deform);
-    cabin.fit(car.deform);
+    expect(cabin.bars[0]!.showIf!(), "the control: the front bar is in view").toBe(true);
+    expect([cabin.fit(car.deform), cabin.fit(car.deform)], "whether a bar in view moved, on each of 2 frames").toEqual([true, false]);
     expect(fits(), "after the mass moved, over 2 frames").toBe("1");
     const skin = car.body.geometry.getAttribute("position").array;
     skin[cabin["shells"][0]!.reads[0]! + 2]! -= 0.05;

@@ -1341,7 +1341,7 @@ export abstract class CarParts extends CarGlass {
     interiorPose(l.x, r.x, cell.y - cellRest.y, cell.z - cellRest.z, _interior);
     this.interior.scale.x = _interior[0]!;
     this.interior.position.set(_interior[1]!, _interior[2]!, _interior[3]!);
-    this.cabin.fit(this.deform);
+    if (this.cabin.fit(this.deform)) this.partWrites++;
     this.underbody?.fit(this.deform);
     this.cabin.squeezeUnderRoof(this.deform);
     this.cabin.standOnGround();
@@ -1772,8 +1772,9 @@ export abstract class CarParts extends CarGlass {
 
   /** Object `i` of `partObjects` is still on the car (a torn one is a `freeObjects` body): a crash bar while no bumper hides it, the grille's stand while the front bumper is. */
   partOn(i: number): boolean {
-    const bar = this.cabin.bars[i - this.parts.length];
-    return bar === undefined ? !(this.parts[i] ?? this.bumperParts[0]).detached : bar.showIf!();
+    if (i < this.parts.length) return !this.parts[i]!.detached;
+    const k = i - this.parts.length;
+    return k < this.cabin.bars.length ? this.cabin.bars[k]!.showIf!() : !this.bumperParts[0].detached;
   }
 
   /** A popped hub's wheel leaves the car: a world object where its hub is, at the hub's velocity. */
