@@ -641,7 +641,7 @@ export abstract class CarCore {
     this.group.add(this.body);
     this.deform = new StreamedDeformation(bodyGeo, this.frame.rig);
 
-    this.cabin = new CarCabin(this.style, this.partSeats, this.group);
+    this.cabin = new CarCabin(this.style, this.partSeats, this.group, this.body);
     this.interior = this.cabin.pose;
 
     this.hood = new THREE.Mesh(ownGeometry(this.style, "hood"), this.bodyMat);
@@ -821,9 +821,16 @@ export abstract class CarCore {
     return this.partSeats[i === 0 ? PART_KIND.grille : PART_KIND.tailTrim]!;
   }
 
+  /** Bumper `i`'s fitting where all four of its corners are held to the body's skin (a grille on the nose, a plate on the tail): it stays there when its bumper hangs, and leaves with it when that tears off. Null for one on the lid, or with a corner on its bumper's cover (a sedan's grille, most of it in that cover). */
+  protected fittingOnBody(i: number): PartSeat | null {
+    const hold = this.coverRides[i]!.fitting;
+    return hold !== null && !hold.onLid && hold.panel.points.length === 0 ? this.fittingOf(i) : null;
+  }
+
   /** Bumper `i`'s fitting at its seat on it. */
   private seatFitting(i: number): void {
     const fitting = this.fittingOf(i);
+    fitting.standOn(null);
     fitting.position.set(0, i === 0 ? GRILLE_SEAT.y : 0, i === 0 ? GRILLE_SEAT.z : 0);
     fitting.quaternion.identity();
     fitting.updateMatrix();

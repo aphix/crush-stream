@@ -194,13 +194,13 @@ export class CarFit {
     return trianglesOf(geometry, frame.clone().multiply(object.matrixWorld), keep ?? null);
   }
 
-  /** From the world to where a part is read: a bumper that hangs by its hinge takes its cover, lamps and fitting down with it, so what rides it is read at the pose its cover was laid in. */
-  private laidFrame(rides: DetachPart | null): THREE.Matrix4 {
+  /** From the world to where a part is read: a bumper that hangs by its hinge takes its cover, lamps and fitting down with it, so what rides it is read at the pose its cover was laid in; a fitting that stays on the body (`PartSeat.standOn`) is read where it is. */
+  private laidFrame(rides: DetachPart | null, object: THREE.Object3D): THREE.Matrix4 {
+    if (object instanceof PartSeat && object.stands) return this.inverse;
     const i = this.car["bumperParts"].findIndex((part) => part === rides);
     const loose = this.loose(rides);
     if (i < 0 || loose !== null) return this.frame(loose);
-    const { object } = this.car["bumperParts"][i]!;
-    return this.car["coverPoses"][i]!.clone().multiply(object.matrixWorld.clone().invert());
+    return this.car["coverPoses"][i]!.clone().multiply(this.car["bumperParts"][i]!.object.matrixWorld.clone().invert());
   }
 
   /** Those of `names` that are on the car, or on the loose panel `loose`, now. */
@@ -216,7 +216,7 @@ export class CarFit {
     const known = this.faces.get(key);
     if (known) return known;
     const { shape, rides } = surfaceShape(this.car, name)!;
-    const triangles = this.trianglesIn(name === "body" ? { ...shape, geometry: this.skin } : shape, loose, this.laidFrame(rides));
+    const triangles = this.trianglesIn(name === "body" ? { ...shape, geometry: this.skin } : shape, loose, this.laidFrame(rides, shape.object));
     const made = new Faces(name, triangles, name === "body" ? bodyInView(this.style) : null);
     this.faces.set(key, made);
     return made;
@@ -273,7 +273,7 @@ export class CarFit {
   private cornersIn(part: string): { corners: THREE.Vector3[]; surfaces: Faces[] } {
     const held = this.held.find((one) => one.part === part)!;
     const { min, max } = new THREE.Box3().setFromBufferAttribute(held.shape.geometry.getAttribute("position") as THREE.BufferAttribute);
-    const matrix = this.laidFrame(held.rides).clone().multiply(held.shape.object.matrixWorld);
+    const matrix = this.laidFrame(held.rides, held.shape.object).clone().multiply(held.shape.object.matrixWorld);
     const corners = [0, 1, 2, 3].map((k) => new THREE.Vector3(k & 1 ? max.x : min.x, k & 2 ? max.y : min.y, (min.z + max.z) / 2).applyMatrix4(matrix));
     return { corners, surfaces: this.surfacesOf(held).flat().filter(({ name }) => HOLDS.includes(name)) };
   }
@@ -284,7 +284,7 @@ export class CarFit {
     if (known !== undefined) return known;
     const loose = this.loose(held.rides);
     const [on, over] = this.surfacesOf(held);
-    const triangles = this.trianglesIn(held.shape, loose, this.laidFrame(held.rides));
+    const triangles = this.trianglesIn(held.shape, loose, this.laidFrame(held.rides, held.shape.object));
     try {
       const since = this.state === "built" ? null : builtFit(this.style).readingOf(held.part);
       const reading = since === null ? builtReading(triangles, on, over, held) : readFit(triangles, on, { over, since, alike: true });
@@ -305,7 +305,7 @@ export class CarFit {
     const read = (fit: CarFit, own: Held, since?: Reading): Reading => {
       const [on, over] = fit.surfacesOf(own);
       const position = own.shape.geometry.getAttribute("position");
-      const matrix = fit.laidFrame(own.rides).clone().multiply(own.shape.object.matrixWorld);
+      const matrix = fit.laidFrame(own.rides, own.shape.object).clone().multiply(own.shape.object.matrixWorld);
       const points = edge.flatMap((k) => v.fromBufferAttribute(position, k).applyMatrix4(matrix).toArray());
       return readFit({ points }, on, { over, ...(since ? { since, alike: true } : {}) });
     };

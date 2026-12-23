@@ -525,6 +525,9 @@ export abstract class CarParts extends CarGlass {
     if (p.hinge === "two-point") {
       if (p.bumper) {
         const front = p.name === BUMPER_F;
+        // What finds where it hangs, and what tears it off, reads its fitting on it.
+        const fitting = this.fittingOnBody(front ? 0 : 1);
+        fitting?.standOn(null);
         // On the car it stands on the masses as the skin under its cover was baked from them; one leaving the car is the sim's, and leaves from where they are.
         const fl = onRoad ? this.deform.massBaked(front ? "bumperFL" : "bumperRL", _bakedL) : this.deform.massLocal(front ? "bumperFL" : "bumperRL");
         const fr = onRoad ? this.deform.massBaked(front ? "bumperFR" : "bumperRR", _bakedR) : this.deform.massLocal(front ? "bumperFR" : "bumperRR");
@@ -562,6 +565,7 @@ export abstract class CarParts extends CarGlass {
         }
         this.hangBumper(p, roll + flap, px);
         if (flap === 0) this.noteHang(p);
+        if (onRoad) fitting?.standOn(this.coverPoses[front ? 0 : 1]!);
       } else {
         const side = p.name === "mirrorL" ? -1 : 1;
         p.object.rotation.z += side * t * 1.4;
@@ -1274,12 +1278,21 @@ export abstract class CarParts extends CarGlass {
     super.shatterGlass(g);
   }
 
-  /** Part `slot`'s drawn box in its own frame into `out`; returns its object, its world matrix current: the dummies' world's stand-in for it. */
+  /** Part `slot`'s drawn box in its own frame into `out`, a bumper's with its fitting on it however it hangs; returns its object, its world matrix current: the dummies' world's stand-in for it. */
   partBox(slot: number, out: THREE.Box3): THREE.Object3D {
     if (this.wait.owed) this.settleOwed();
-    const o = this.parts[slot]!.object;
+    const p = this.parts[slot]!;
+    const o = p.object;
+    const i = p === this.bumperParts[0] ? 0 : 1;
+    const fitting = p.bumper && !p.detached ? this.fittingOnBody(i) : null;
+    const stood = fitting?.stands ?? false;
+    fitting?.standOn(null);
     o.updateWorldMatrix(true, true);
     growDrawn(o, out.makeEmpty(), _frame.copy(o.matrixWorld).invert());
+    if (stood) {
+      fitting!.standOn(this.coverPoses[i]!);
+      fitting!.updateWorldMatrix(false, false);
+    }
     return o;
   }
 

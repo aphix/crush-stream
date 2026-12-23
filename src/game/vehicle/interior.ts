@@ -3,6 +3,7 @@ import type { StreamedDeformation } from "../deform/streamed-deform.ts";
 import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import type { MassName } from "../kernel/rig-spec.ts";
 import type { DetachPart } from "./car-core.ts";
+import { BAR_ENDS, barInside, type BarShell, barShellsOf } from "./bar-hold.ts";
 import { beltX, floorY } from "./car-lines.ts";
 import { bayTub, roofAt, sampleSlice } from "./car-mesh.ts";
 import { carFrame } from "./car-rig.ts";
@@ -275,11 +276,15 @@ export class CarCabin {
   private readonly driftZ = new Float64Array(3);
   /** How far (m) out the wheels' inner faces stand at rest, each side. */
   private readonly wellsIn: number;
+  /** The body, and what of its skin hides each bar as built. */
+  private readonly body: THREE.Mesh | null;
+  private readonly shells: readonly BarShell[];
   /** Each of `under`'s half width (m) and x scale as fitted at rest. */
   private readonly half: Float64Array;
   private readonly restScaleX: Float64Array;
 
-  constructor(style: BodyStyle, seats: readonly PartSeat[], group: THREE.Object3D) {
+  /** `body`: the car's body, its skin at rest; without one nothing holds the bars in. */
+  constructor(style: BodyStyle, seats: readonly PartSeat[], group: THREE.Object3D, body: THREE.Mesh | null = null) {
     const of = (kind: number) => seats.filter((s) => s.kind === kind);
     const [cabin] = of(PART_KIND.interior);
     const [driver, passenger] = of(PART_KIND.seatFront);
@@ -339,6 +344,8 @@ export class CarCabin {
     bars[0]!.updateMatrix();
     bars[1]!.updateMatrix();
     group.add(this.pose, bay!, ...bars);
+    this.body = body;
+    this.shells = body === null ? [] : barShellsOf(style, body.geometry, bars);
 
     this.under = [bay!, ...bars];
     this.rests = this.under.map((s) => s.position.clone());
@@ -361,7 +368,7 @@ export class CarCabin {
 
   /**
    * The bay rides the engine masses through a crush, its front no further out than the nose (the front bumper's masses), and each bar
-   * its bumper's, none sideways into a wheel: once a frame on a crashed car, at rest without (`deform` null). On a wreck each then rests on the ground under it.
+   * its bumper's, turned as they went and inside the skin before it (`poseBar`), none sideways into a wheel: once a frame on a crashed car, at rest without (`deform` null). On a wreck each then rests on the ground under it.
    */
   fit(deform: StreamedDeformation | null): void {
     // A wreck's wheels stand where its hubs travelled (`hubTravel`, as `Suspension` seats them): the bay and bars keep off those, narrowing where the hubs leave less room.
@@ -372,6 +379,7 @@ export class CarCabin {
       seat.position.copy(this.rests[k]!);
       seat.scale.x = this.restScaleX[k]!;
       this.driftZ[k] = 0;
+      if (k > 0) seat.rotation.y = k === 1 ? 0 : Math.PI;
       if (deform === null) continue;
       const [l, lRest] = this.massRest[2 * k]!;
       const [r, rRest] = this.massRest[2 * k + 1]!;
@@ -385,6 +393,7 @@ export class CarCabin {
       seat.scale.x *= half / this.half[k]!;
       seat.position.x = THREE.MathUtils.clamp(seat.position.x, left + half, Math.max(left + half, right - half));
       this.driftZ[k] = _bay.z;
+      if (k > 0) this.poseBar(k, (deform.massLocal(r).z - rRest.z - deform.massLocal(l).z + lRest.z) / (rRest.x - lRest.x), half);
     }
     const [zRear, zFront] = this.bayZ;
     const [engine, nose] = this.driftZ;
@@ -394,6 +403,17 @@ export class CarCabin {
     bay.position.z = zRear + engine! - REF_BAY.rear * sz;
     if (deform !== null) for (let k = 0; k < this.under.length; k++) restOnGround(this.under[k]!);
     for (let k = 0; k < this.under.length; k++) this.under[k]!.updateMatrix();
+  }
+
+  /** Turns crash bar `k` (1 the front one, 2 the rear), `half` (m) to each end, as its bumper's masses went (`slope`: their z over their x), and holds it inside the skin before it as that is now: the skin folds further than the masses do. */
+  private poseBar(k: number, slope: number, half: number): void {
+    const seat = this.under[k]!;
+    const { x, z } = seat.position;
+    BAR_ENDS[0] = z - slope * half;
+    BAR_ENDS[1] = z + slope * half;
+    if (this.body !== null) barInside(this.shells[k - 1]!, this.body.geometry.getAttribute("position").array, k === 1 ? 1 : -1, x, half);
+    seat.position.z = (BAR_ENDS[0]! + BAR_ENDS[1]!) / 2;
+    seat.rotation.y = (k === 1 ? 0 : Math.PI) + detAtan2(BAR_ENDS[0]! - BAR_ENDS[1]!, 2 * half);
   }
 
   /** The shell squeezes and the seats fold by the roof's drop (`deform` null: at rest), a load's crush too: the dash and its screen stand 0.3 m under the roof line, less than a 0.4 m crush. */
