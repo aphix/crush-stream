@@ -63,7 +63,6 @@ const RIDERS: readonly [part: string, style: CarStyleId, state: FitState, most: 
   ["wipers", "coupe", "side light", RIDES_CM],
   ["right mirror", "coupe", "side light", RIDES_CM],
   ["right mirror", "sedan", "side light", RIDES_CM],
-  ["light bar", "police", "side hard", RIDES_CM],
 ];
 
 describe("given a car whose parts sit on panels a crash dents", () => {

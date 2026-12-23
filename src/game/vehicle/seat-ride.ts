@@ -1,7 +1,7 @@
 import * as THREE from "three";
 
 /**
- * Parts that sit on a panel a dent bends and are not bent with it: the door cards and the wipers (one rigid shape each to the batch) lean with it through their seats' matrices, the light bar goes where its roof does. Found when the panel's skin is written.
+ * Parts that sit on a panel a dent bends and are not bent with it: the door cards and the wipers (one rigid shape each to the batch) lean with it through their seats' matrices. Found when the panel's skin is written.
  */
 
 /** Where a door card stands for its door's dent: moved across the car by `RIDE[0]` + `RIDE[1]` · y + `RIDE[2]` · z (m, the door's frame). */
@@ -143,27 +143,4 @@ export function poseOnPane({ verts, rest, fromRest }: PaneRide, pane: ArrayLike<
   }
   frameOf(pane, verts[0], verts[1], verts[2], out);
   out.multiply(fromRest);
-}
-
-/** The roof under a light bar: its vertices (offsets) nearest the bar's left foot, middle and right foot, where they stand as built, and how far (m) either foot is from the middle. */
-export interface RoofRide {
-  readonly verts: readonly [number, number, number];
-  readonly rest: Float32Array;
-  readonly reach: number;
-}
-
-/** The roof of `skin` (as built) under a bar standing at `y`, `z` whose feet are `reach` either side of the middle. */
-export function rideOfRoof(skin: Float32Array, reach: number, y: number, z: number): RoofRide {
-  const verts = [nearestVertex(skin, -reach, y, z), nearestVertex(skin, 0, y, z), nearestVertex(skin, reach, y, z)] as const;
-  return { verts, rest: Float32Array.from(verts.flatMap((v) => [skin[v]!, skin[v + 1]!, skin[v + 2]!])), reach };
-}
-
-/** Moves a bar's points `at` (as built: `rest`), written by its cage, by `off`: how far (m) the roof stands from where that cage has it at the three places of `reach`, and between them in proportion. */
-export function followRoof(at: Float32Array, rest: Float32Array, reach: number, off: Float64Array): void {
-  for (let i = 0; i < at.length; i += 3) {
-    const t = Math.max(-1, Math.min(1, rest[i]! / reach));
-    const side = t < 0 ? 0 : 6;
-    const share = Math.abs(t);
-    for (let k = 0; k < 3; k++) at[i + k] = at[i + k]! + off[3 + k]! * (1 - share) + off[side + k]! * share;
-  }
 }

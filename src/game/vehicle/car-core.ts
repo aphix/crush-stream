@@ -20,7 +20,7 @@ import { topSamples } from "./part-samples.ts";
 import { smoothingNow } from "./normal-smooth.ts";
 import { DOOR_GLASS_SEAT, makeBodyGlassTrim, makeDoorBeltTrim, makeDoorChromeStrips, makeRearGlass, paneHeader, privacyPane } from "./car-glass.ts";
 import { bindToSkin, type SkinRide } from "./trim-ride.ts";
-import { nearestVertex, type PaneRide, poseOnPane, rideOfPane, rideOfRoof, type RoofRide } from "./seat-ride.ts";
+import { nearestVertex, type PaneRide, poseOnPane, rideOfPane } from "./seat-ride.ts";
 import { coverRideOf, type CoverRide } from "./bumper-ride.ts";
 import { poseHeld } from "./fitting-hold.ts";
 import { applyDetailMap, ensureRestFrame } from "./car-detail-map.ts";
@@ -594,8 +594,6 @@ export abstract class CarCore {
   protected readonly mirrorRides = [new THREE.Vector3(), new THREE.Vector3()] as const;
   /** The windshield under the wipers. */
   private wiperRide: PaneRide | null = null;
-  /** The roof under the light bar; null on a car without one. */
-  protected roofRide: RoofRide | null = null;
   /** The chrome trims that follow a crushed body (`CarCore.addGlass`), written with the panels (`skinPanels`). */
   protected readonly trims: TrimFollow[] = [];
   /** The cabin's pose, holding its shell, seats and wheel (`CarCabin`): `fitInterior` moves it with the crushed cell. */
@@ -665,7 +663,6 @@ export abstract class CarCore {
       this.lightBarOrigin.copy(this.lightBar.position);
       this.group.add(this.lightBar);
       this.lightBarRest = this.copyRest(this.lightBar.geometry);
-      this.roofRide = rideOfRoof(this.deform.restSkin, LIGHT_BAR_FOOT.x, this.lightBar.position.y + LIGHT_BAR_FOOT.sole, z);
     }
 
     const door = this.style.door;
