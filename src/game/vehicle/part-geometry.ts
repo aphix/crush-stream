@@ -119,17 +119,12 @@ export class PartSeat extends THREE.Object3D {
     this.geometry = partGeometry(kind);
     this.drawn = this.geometry;
     this.name = INTERIOR_KINDS.has(kind) ? INTERIOR_MESH : UNDERBODY_KINDS.has(kind) ? UNDERBODY_SEAT : SMALL_PART_SEAT;
-    // Each writer of a static seat's pose calls `updateMatrix`, but for the door cards' and the wipers', which write a dent's lean to the matrix itself (`seatDoorCards`, `seatWipers`); mirrors are posed every frame (`PoseBlend`, `posePart`), axles by `CarUnderbody.follow`.
+    // Each writer of a static seat's pose calls `updateMatrix`, but for the door cards' and the wipers', which write a dent's lean to the matrix itself (`seatDoorCards`, `seatWipers`); mirrors are posed every frame (`PoseBlend`, `posePart`), axles by `CarUnderbody.follow`, and a crash bar while it is in view (`CarCabin.fit`).
     this.matrixAutoUpdate = kind === PART_KIND.mirrorL || kind === PART_KIND.mirrorR || kind === PART_KIND.axle;
   }
 
   get loose(): boolean {
     return this.looseMesh?.parent === this;
-  }
-
-  /** Whether it is drawn off its panel (`standOn`). */
-  get stands(): boolean {
-    return this.stand !== null;
   }
 
   /** Draws it on `stand` however its panel hangs, or (null) on its panel again. Its place in the panel's frame stays as it is, for all that measures or tears off the panel with it. */

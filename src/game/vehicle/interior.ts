@@ -283,6 +283,8 @@ export class CarCabin {
   /** The bay's rear and front at rest (m, car z), and each of `under`'s z drift this frame. */
   private readonly bayZ: readonly [rear: number, front: number];
   private readonly driftZ = new Float64Array(3);
+  /** The front and the rear crash bar. */
+  readonly bars: readonly PartSeat[];
   /** How far (m) out the wheels' inner faces stand at rest, each side. */
   private readonly wellsIn: number;
   /** The body, and what of its skin hides each bar as built. */
@@ -359,6 +361,7 @@ export class CarCabin {
     this.shells = barShellsOf(style, body.geometry, bars);
     this.fits = this.shells.map((shell) => ({ from: new Float64Array(4).fill(NaN), skin: unreadSkin(shell), z: 0, turn: 0 }));
 
+    this.bars = bars;
     this.under = [bay!, ...bars];
     this.rests = this.under.map((s) => s.position.clone());
     this.restScaleX = Float64Array.from(this.under, (s) => s.scale.x);
@@ -417,6 +420,8 @@ export class CarCabin {
     bay.position.z = zRear + engine! - REF_BAY.rear * sz;
     if (deform !== null) for (let k = 0; k < this.under.length; k++) restOnGround(this.under[k]!);
     for (let k = 0; k < this.under.length; k++) this.under[k]!.updateMatrix();
+    // A bar in view is composed as it is drawn: `PoseBlend` moves it between two writes.
+    for (let k = 0; k < this.bars.length; k++) this.bars[k]!.matrixAutoUpdate = this.bars[k]!.showIf?.() === true;
   }
 
   /** Crash bar `k` (1 the front one, 2 the rear), `half` (m) to each end, its masses' z over their x now `slope`: fitted again only when one of those or the skin before it moved, since a dented car comes here every frame. */

@@ -113,16 +113,21 @@ for code `main` had and removed).
 
 - **After four hits in a row** (the fit tool's "beaten": nose hard, corner hard, nose light, flank light). The wagon's front cover has 139 cm² of skin before
   it by the struck arch and one point 10.6 cm in; the police car's left head lamp has a point 9.1 cm in and 60 cm² of skin over its cell. The causes are not found.
-- **Sedan's and police car's grille.** Half of each stands in the bumper's cover, so it hangs with the bumper and leaves 141 and 314 cm² of its opening bare
-  after those four hits. Held on the nose instead it left 1,269 and 727 bare.
+  The crash bar shows before the nose there: 34 cm² of the sedan's, 26 of the hatchback's (72 and 174 before it was held behind the skin; to be read again).
+- **Sedan's and police car's grille.** Half of each stands in the bumper's cover, so it hangs with the bumper: after those four hits 141 and 314 cm² of
+  its opening are bare, and of the police car's 954 cm² 213 already after one nose hit at 10 km/h and 236 after one at 20 km/h, as before the grilles were
+  held. Held on the nose instead the two left 1,269 and 727 bare after the four hits.
+- **Grilles that stay on the nose and leave part of their opening bare** after those four hits: the pickup's 208 of 1,444 cm² (91 after one hard corner hit),
+  the coupe's 112 of 1,043, the monster's 60 of 1,287 (all to be read again: a grille on a dented nose has since been set 3 mm out).
+- **Monster, front crash bar with its bumper torn off.** 113 cm² more than as built shows, 67 before the bar was turned with its bumper's masses (to be read
+  again). The turn is right: the hit left the two masses 10 and 1 cm back, the bar turns 5 degrees with them, and nothing hides it from below once the bumper
+  is gone, so more of it is seen from low before one corner and less from its side.
 - **Monster, far door over its sill.** A 40 km/h flank hit drops the far door, shut, over the sill, which then stands before
   541 cm² of it (542 before any skin was sunk). Letting the door's rim ride the skin as a lid's does left 492.
   About half of that skin has no corner under the door, and it stands up to 9 cm before it: deeper sinking alone does not cure it. A deeper
   limit (`DEEPEST_M`, `skin-sink.ts`) wants splitting in two, how far a vertex moves and when skin is no longer under a panel, the second
   read inside the panel's outline and faded out, and the tyre, cover and guest rows read again.
 - **Wagon, front cover after a hard corner hit.** 186 cm² of skin before it, partly more than 4 cm out, partly with no corner hidden.
-- **Wagon, grille after a hard nose or corner hit.** 160 cm² of skin before it (525 with nothing sunk): 90 of its 308 held points stand
-  more than 4 cm short, 6 at most, and sink nothing.
 - **Sedan, struck head lamp after a hard nose hit.** 17 cm² of skin, 4 mm at most, before the lens (95 before the skin beside a
   lamp was sunk, 216 with nothing sunk). The wing crumples and the rigid lens slides 7 cm back over skin that stood 3 to 8 cm behind its tip
   as built, so no held point knows of it. Points held on whatever skin is under the lens now, found at each new skin, would cure it.

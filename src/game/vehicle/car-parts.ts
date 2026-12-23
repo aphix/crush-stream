@@ -1764,15 +1764,16 @@ export abstract class CarParts extends CarGlass {
     return n;
   }
 
-  /** Every part's object, torn or not, in `parts` order, then the stand of a grille that stays on the nose: what `PoseBlend` draws between two poses while the part, or the front bumper, is on the car (`partOn`). */
+  /** Every part's object, torn or not, in `parts` order, then the crash bars and the stand of a grille that stays on the nose: what `PoseBlend` draws between two poses while it is on the car and in view (`partOn`). */
   partObjects(): THREE.Object3D[] {
-    const objects = this.parts.map((p) => p.object);
+    const objects = [...this.parts.map((p) => p.object), ...this.cabin.bars];
     return this.fittingOnBody(0) === null ? objects : [...objects, this.grilleStand];
   }
 
-  /** Object `i` of `partObjects` is still on the car (a torn one is a `freeObjects` body). */
+  /** Object `i` of `partObjects` is still on the car (a torn one is a `freeObjects` body): a crash bar while no bumper hides it, the grille's stand while the front bumper is. */
   partOn(i: number): boolean {
-    return !(this.parts[i] ?? this.bumperParts[0]).detached;
+    const bar = this.cabin.bars[i - this.parts.length];
+    return bar === undefined ? !(this.parts[i] ?? this.bumperParts[0]).detached : bar.showIf!();
   }
 
   /** A popped hub's wheel leaves the car: a world object where its hub is, at the hub's velocity. */

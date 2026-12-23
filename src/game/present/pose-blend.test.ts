@@ -7,6 +7,8 @@ import { QUIET_HZ } from "../kernel/constants.ts";
 import { applyDrive } from "../vehicle/car-drive.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { buildCar } from "../vehicle/drawn-body.test-util.ts";
+import { carInFitState } from "../vehicle/fit-states.test-util.ts";
+import { CRASH_BAR_HALF } from "../vehicle/interior-geometry.ts";
 import { STYLE_CLASS } from "../vehicle/vehicle-classes.ts";
 import { PoseBlend } from "./pose-blend.ts";
 
@@ -148,7 +150,7 @@ const GRILLE_OUT_M = 0.003;
 const NOSE_TRAVEL_M = 0.005;
 const SAME_PLACE_M = 1e-5;
 
-/** One write of the front bumper's place on the nose, before it hangs, and the frame it came on. */
+/** One write of a pose on the nose (the front bumper's place before it hangs, or the crash bar's), and the frame it came on. */
 interface NoseWrite {
   frame: number;
   position: THREE.Vector3;
@@ -163,13 +165,54 @@ function noseWrite(car: DeformableCar, frame: number): NoseWrite {
   return write;
 }
 
+/** The pose (car frame) `t` of the way from write `a` to write `b`. */
+const between = (a: NoseWrite, b: NoseWrite, t: number): THREE.Matrix4 =>
+  new THREE.Matrix4().compose(a.position.clone().lerp(b.position, t), a.quaternion.clone().slerp(b.quaternion, t), a.scale.clone().lerp(b.scale, t));
+
 /** How far (m) `car`'s grille is drawn from where it stands `t` of the way from write `a` to write `b`. */
 function grilleOff(car: DeformableCar, a: NoseWrite, b: NoseWrite, t: number): number {
   const grille = car["fittingOf"](0);
   car.group.updateMatrixWorld(true);
-  const stands = new THREE.Matrix4().compose(a.position.clone().lerp(b.position, t), a.quaternion.clone().slerp(b.quaternion, t), a.scale.clone().lerp(b.scale, t));
-  const at = new THREE.Vector3().setFromMatrixPosition(stands.premultiply(car["bumperParts"][0].object.parent!.matrixWorld).multiply(grille.matrix));
+  const at = new THREE.Vector3().setFromMatrixPosition(between(a, b, t).premultiply(car["bumperParts"][0].object.parent!.matrixWorld).multiply(grille.matrix));
   return at.distanceTo(new THREE.Vector3().setFromMatrixPosition(grille.matrixWorld));
+}
+
+/** The same of its front crash bar, at the end of it that is further off. */
+function barOff(car: DeformableCar, a: NoseWrite, b: NoseWrite, t: number): number {
+  car.group.updateMatrixWorld(true);
+  const stands = between(a, b, t).premultiply(car.group.matrixWorld);
+  const drawn = car["cabin"].bars[0]!.matrixWorld;
+  return Math.max(...[-1, 1].map((side) => {
+    const end = new THREE.Vector3(side * CRASH_BAR_HALF, 0, 0);
+    return end.clone().applyMatrix4(stands).distanceTo(end.applyMatrix4(drawn));
+  }));
+}
+
+function barWrite(car: DeformableCar, frame: number): NoseWrite {
+  const { position, quaternion, scale } = car["cabin"].bars[0]!;
+  return { frame, position: position.clone(), quaternion: quaternion.clone(), scale: scale.clone() };
+}
+
+/** `car` struck on the nose and drawn half way through each step: every frame `off` of what `write` reads must be nothing, between its last two writes while drawn and at the last after. Returns how far (m) it went between two writes at most. */
+function drawCrush(car: DeformableCar, what: string, write: typeof noseWrite, off: typeof grilleOff): number {
+  const stage = { car, world: newWorld([car]), blend: new PoseBlend() };
+  let [last, now] = [write(car, 0), write(car, 0)];
+  let travel = 0;
+  car.applyImpact(car.group.position.clone().addScaledVector(car.forward, 2.05), car.forward.clone().negate(), NOSE_HIT_MPS, NOSE_HIT_MPS);
+  for (let f = 1; f <= NOSE_FRAMES; f++) {
+    frame(stage, () => {
+      // A frame that wrote nothing draws the last write.
+      const t = now.frame === f ? (f - ALPHA - last.frame) / (f - last.frame) : 1;
+      expect(off(car, last, now, t), `frame ${f}: the drawn ${what} off its place between the two writes (m)`).toBeLessThan(SAME_PLACE_M);
+    }, () => {
+      const wrote = write(car, f);
+      if (wrote.position.equals(now.position) && wrote.quaternion.equals(now.quaternion) && wrote.scale.equals(now.scale)) return;
+      [last, now] = [now, wrote];
+      travel = Math.max(travel, last.position.distanceTo(now.position));
+    });
+    expect(off(car, last, now, 1), `frame ${f}: after the draw, the ${what} off the last write (m)`).toBeLessThan(SAME_PLACE_M);
+  }
+  return travel;
 }
 
 describe("given an undented hatchback whose nose is struck, its grille held on that nose", () => {
@@ -178,26 +221,20 @@ describe("given an undented hatchback whose nose is struck, its grille held on t
     car.spawnFacing(0, 0, 0, 0);
     car.group.updateMatrixWorld(true);
     car.updateSkin();
-    const stage = { car, world: newWorld([car]), blend: new PoseBlend() };
-    let [last, now] = [noseWrite(car, 0), noseWrite(car, 0)];
-    let travel = 0;
-    car.applyImpact(car.group.position.clone().addScaledVector(car.forward, 2.05), car.forward.clone().negate(), NOSE_HIT_MPS, NOSE_HIT_MPS);
-    for (let f = 1; f <= NOSE_FRAMES; f++) {
-      frame(stage, () => {
-        // A frame that wrote nothing draws the last write.
-        const t = now.frame === f ? (f - ALPHA - last.frame) / (f - last.frame) : 1;
-        expect(grilleOff(car, last, now, t), `frame ${f}: the drawn grille off its place between the two writes (m)`).toBeLessThan(SAME_PLACE_M);
-      }, () => {
-        const write = noseWrite(car, f);
-        if (write.position.equals(now.position) && write.quaternion.equals(now.quaternion) && write.scale.equals(now.scale)) return;
-        [last, now] = [now, write];
-        travel = Math.max(travel, last.position.distanceTo(now.position));
-      });
-      expect(car["bumperParts"][0].detached, "the control: the bumper is on the car").toBe(false);
-      expect(grilleOff(car, last, now, 1), `frame ${f}: after the draw, the grille off the last write (m)`).toBeLessThan(SAME_PLACE_M);
-    }
-    expect(car["fittingOf"](0).stands, "the control: the grille stands on the nose").toBe(true);
+    const travel = drawCrush(car, "grille", noseWrite, grilleOff);
+    expect(car["bumperParts"][0].detached, "the control: the bumper is on the car").toBe(false);
+    expect(car["fittingOf"](0)["stand"], "the control: the grille stands on the nose").not.toBeNull();
     expect(travel, "the control: how far the nose went between two writes (m)").toBeGreaterThan(NOSE_TRAVEL_M);
+  });
+});
+
+describe("given a hatchback whose front bumper hangs after four hits, its crash bar in view", () => {
+  it("when its nose is struck again and each frame of that is drawn half way through its step, then the bar is drawn as far between its last two places, and after the draw it stands at the last", () => {
+    const car = carInFitState("hatchback", "beaten");
+    car.updateSkin();
+    const [bar] = car["cabin"].bars;
+    expect(bar!.showIf!(), "the control: the bar is in view").toBe(true);
+    expect(drawCrush(car, "bar", barWrite, barOff), "the control: how far the bar went between two writes (m)").toBeGreaterThan(NOSE_TRAVEL_M);
   });
 });
 
