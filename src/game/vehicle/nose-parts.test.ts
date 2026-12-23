@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { CAR_STYLE_IDS, type CarStyleId } from "./car-variants.ts";
 import { CarFit } from "./fit-read.test-util.ts";
 import { carInFitState } from "./fit-states.test-util.ts";
+import { CRASH_BAR_HALF } from "./interior-geometry.ts";
 
 const HITS = ["corner hard", "beaten"] as const;
 type Hit = (typeof HITS)[number];
@@ -104,6 +105,23 @@ describe("given a hatchback whose nose corner a wall has crushed, its crash bars
   });
 });
 
+describe("given an undented hatchback, its skin well before its crash bar", () => {
+  it("when the left mass of its front bumper goes in alone, then the bar's left end goes in further than its right", () => {
+    const car = carInFitState("hatchback", "built");
+    const [bar] = car["cabin"].bars;
+    /** The z (m) of the bar's left (-x) and right end. */
+    const ends = (): number[] => [-1, 1].map((side) => new THREE.Vector3(side * CRASH_BAR_HALF, 0, 0).applyMatrix4(bar!.matrix).z);
+    car["cabin"].fit(car.deform);
+    const before = ends();
+    const [left, right] = [car.deform.massRest("bumperFL").x, car.deform.massRest("bumperFR").x];
+    expect(left, "the control: that mass is the left one").toBeLessThan(right);
+    car.deform.massLocal("bumperFL").z -= 0.1;
+    car["cabin"].fit(car.deform);
+    const wentIn = ends().map((z, side) => before[side]! - z);
+    expect(wentIn[0]! - wentIn[1]!, "how much further in the left end went (m)").toBeGreaterThan(0.05);
+  });
+});
+
 describe("given a hatchback whose bumper hangs after four hits, its grille left on the nose", () => {
   const hung = () => {
     const car = carInFitState("hatchback", "beaten");
@@ -120,7 +138,7 @@ describe("given a hatchback whose bumper hangs after four hits, its grille left 
     expect(offBumper({ car, bumper, grille }), "the control: it was drawn on the nose, off its bumper (m)").toBeGreaterThan(0.02);
     car["detachPart"](bumper, 0, new THREE.Vector3());
     bumper.object.updateMatrixWorld(true);
-    expect(grille.loose && !grille.stands, "loose, on its bumper").toBe(true);
+    expect(grille.loose && grille["stand"] === null, "loose, on its bumper").toBe(true);
     expect(offBumper({ car, bumper, grille }), "off its bumper (m)").toBeLessThan(1e-9);
   });
 });

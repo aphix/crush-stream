@@ -14,7 +14,7 @@ type Kind = (typeof KINDS)[number];
 const SHOWN_CM2: Record<CarStyleId, Record<Hit, readonly [grille: number, lamp: number, plate: number | null]>> = {
   sedan: { "corner light": [1, 1, 1], "corner hard": [1, 1, 1], "front hard": [1, 18, 1], "rear hard": [1, 1, 1] },
   hatchback: { "corner light": [1, 1, null], "corner hard": [1, 4, null], "front hard": [1, 3, null], "rear hard": [1, 1, null] },
-  wagon: { "corner light": [38, 1, null], "corner hard": [160, 1, null], "front hard": [160, 1, null], "rear hard": [1, 1, null] },
+  wagon: { "corner light": [1, 1, null], "corner hard": [1, 1, null], "front hard": [1, 1, null], "rear hard": [1, 1, null] },
   coupe: { "corner light": [1, 6, 1], "corner hard": [1, 9, 1], "front hard": [1, 1, 17], "rear hard": [1, 1, 1] },
   pickup: { "corner light": [1, 1, 1], "corner hard": [1, 3, 1], "front hard": [1, 1, 1], "rear hard": [1, 1, 1] },
   police: { "corner light": [1, 1, 1], "corner hard": [1, 1, 1], "front hard": [1, 1, 1], "rear hard": [1, 1, 1] },
