@@ -472,6 +472,8 @@ export abstract class EngineCore {
   /** Empties every system a run leaves behind (`clearTransients`). Add a new debris-like system here and to `Transients`. */
   protected clearLocal(): void {
     clearTransients({ cars: this.cars, poles: this.poles, debris: this.debris, sparks: this.sparks, fountains: this.fountains, glassDots: this.glassDots, smoke: this.smoke, ragdolls: this.ragdolls, rangeRun: this.rangeRun, foliage: this.race.foliage, cine: this.cine });
+    // Cars that are only hidden (the podium's) keep no room in the cover draws either.
+    this.coverBatch.clear();
     this.onFoot?.reset();
     this.tether?.cut();
   }
