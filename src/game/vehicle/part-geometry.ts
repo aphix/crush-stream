@@ -116,6 +116,8 @@ export class PartSeat extends THREE.Object3D {
   /** Drawn only while this holds too (`PartBatch`): the bay under a gone hood, a crash bar under a gone bumper. */
   showIf: (() => boolean) | null = null;
   private looseMesh: THREE.Mesh | null = null;
+  /** What stands where its panel would (the panel's parent's frame) if that did not hang: the seat is drawn on it, not on its panel (`standOn`). */
+  private stand: THREE.Object3D | null = null;
 
   constructor(kind: PartKind) {
     super();
@@ -129,6 +131,35 @@ export class PartSeat extends THREE.Object3D {
 
   get loose(): boolean {
     return this.looseMesh?.parent === this;
+  }
+
+  /** Whether it is drawn off its panel (`standOn`). */
+  get stands(): boolean {
+    return this.stand !== null;
+  }
+
+  /** Draws it on `stand` however its panel hangs, or (null) on its panel again. Its place in the panel's frame stays as it is, for all that measures or tears off the panel with it. */
+  standOn(stand: THREE.Object3D | null): void {
+    if (this.stand !== null && stand === null) this.matrixWorldNeedsUpdate = true;
+    this.stand = stand;
+  }
+
+  override updateMatrixWorld(force?: boolean): void {
+    super.updateMatrixWorld(force);
+    this.placeOnStand();
+  }
+
+  override updateWorldMatrix(updateParents: boolean, updateChildren: boolean, force?: boolean): void {
+    super.updateWorldMatrix(updateParents, updateChildren, force);
+    this.placeOnStand();
+  }
+
+  private placeOnStand(): void {
+    const holder = this.parent?.parent;
+    if (this.stand === null || !holder) return;
+    // Composed here: `PoseBlend` moves the stand between two writes for the frame it draws.
+    this.stand.updateMatrix();
+    this.matrixWorld.multiplyMatrices(holder.matrixWorld, this.stand.matrix).multiply(this.matrix);
   }
 
   /** The mesh a torn seat draws; null while attached. */

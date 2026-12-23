@@ -79,6 +79,8 @@ function keepRestBox(geometry: THREE.BufferGeometry): void {
 
 /** A bumper's material is read at least this far (m) in from its face: a contact lies pressed into it, and the pickup's front cover is 13 cm deep. */
 const BUMPER_DEEP = 0.2;
+/** A grille on a dented nose is drawn this far (m) out of it: a crumpled hatchback's skin, sunk as far as it goes, still stands 1.4 mm before a flat grille's end. */
+const GRILLE_OUT = 0.003;
 
 /** The meshes the contour smoothing draws round: a car's body, bonnet, boot lid and door skins. */
 export type ShellName = "body" | "hood" | "trunk" | "doorL" | "doorR";
@@ -562,6 +564,8 @@ export abstract class CarCore {
   /** Each bumper's cover on the body's skin (`rideCover`), its group's pose in the car's frame before it hangs, how it hangs there in still air (`noteHang`), and the write of the drawn skin it was last laid on (`DeformableCar.skinSerial`). */
   protected coverRides!: readonly CoverRide[];
   protected readonly coverPoses: readonly [THREE.Matrix4, THREE.Matrix4] = [new THREE.Matrix4(), new THREE.Matrix4()];
+  /** Where the front bumper stands before it hangs: what a grille on the nose is drawn on (`moveGrilleStand`). In no scene; `PoseBlend` draws it between two writes as it does the bumper. */
+  protected readonly grilleStand = new THREE.Object3D();
   protected readonly coverHangs: readonly [THREE.Matrix4, THREE.Matrix4] = [new THREE.Matrix4(), new THREE.Matrix4()];
   protected readonly coverSkins = new Int32Array(2).fill(-1);
   /** Counts the writes of a cover's mesh: laid on the skin, or the push bar on it moved. */
@@ -641,7 +645,7 @@ export abstract class CarCore {
     this.group.add(this.body);
     this.deform = new StreamedDeformation(bodyGeo, this.frame.rig);
 
-    this.cabin = new CarCabin(this.style, this.partSeats, this.group);
+    this.cabin = new CarCabin(this.style, this.partSeats, this.group, this.body);
     this.interior = this.cabin.pose;
 
     this.hood = new THREE.Mesh(ownGeometry(this.style, "hood"), this.bodyMat);
@@ -806,6 +810,8 @@ export abstract class CarCore {
     this.coverPoses[i].copy(p.object.matrix);
     this.coverHangs[i].copy(p.object.matrix);
     this.coverSkins[i] = -1;
+    // At rest too, where no grille stands on it: the next dent is drawn from here on.
+    if (i === 0) this.moveGrilleStand();
   }
 
   /** `p`, a bumper back at its seat (`resetVisual`): its cover as built. */
@@ -821,9 +827,25 @@ export abstract class CarCore {
     return this.partSeats[i === 0 ? PART_KIND.grille : PART_KIND.tailTrim]!;
   }
 
+  /** The front bumper's grille where all four of its corners are held to the nose's skin: it stays there when its bumper hangs, and leaves with it when that tears off. Null for one with a corner on the bumper's cover (a sedan's, most of it in that cover), and for a plate, which hangs with its bumper. */
+  protected fittingOnBody(i: number): PartSeat | null {
+    const hold = this.coverRides[i]!.fitting;
+    return i === 0 && hold !== null && hold.panel.points.length === 0 ? this.fittingOf(i) : null;
+  }
+
+  /** The front bumper is posed and does not hang yet: the grille's stand goes there, on a dented nose `GRILLE_OUT` before it. What tears off with the bumper stays without that. */
+  protected moveGrilleStand(): void {
+    const { position, quaternion, scale } = this.bumperParts[0].object;
+    this.grilleStand.position.copy(position);
+    if (this.deform.skinBaked) this.grilleStand.position.z += GRILLE_OUT;
+    this.grilleStand.quaternion.copy(quaternion);
+    this.grilleStand.scale.copy(scale);
+  }
+
   /** Bumper `i`'s fitting at its seat on it. */
   private seatFitting(i: number): void {
     const fitting = this.fittingOf(i);
+    fitting.standOn(null);
     fitting.position.set(0, i === 0 ? GRILLE_SEAT.y : 0, i === 0 ? GRILLE_SEAT.z : 0);
     fitting.quaternion.identity();
     fitting.updateMatrix();

@@ -120,11 +120,11 @@ export function lampHoldOf(style: BodyStyle, kind: LampKind, side: number, skin:
   return hold;
 }
 
-/** What a lamp's last fit read of the skin (`skinMoved`): nothing yet, so the first look finds it moved. */
-export const unreadSkin = ({ reads }: LampHold): Float32Array => new Float32Array(reads.length * 3).fill(NaN);
+/** What the last fit of a lamp or a crash bar read of the skin (`skinMoved`): nothing yet, so the first look finds it moved. */
+export const unreadSkin = ({ reads }: Pick<LampHold, "reads">): Float32Array => new Float32Array(reads.length * 3).fill(NaN);
 
-/** Whether `skin` stands anywhere else under the lamp `hold` holds than in `last`, which then takes it: where it does not, the fit would end on the same bits. Allocates nothing. */
-export function skinMoved({ reads }: LampHold, skin: ArrayLike<number>, last: Float32Array): boolean {
+/** Whether `skin` stands anywhere else under the lamp (or before the crash bar) `reads` holds than in `last`, which then takes it: where it does not, the fit would end on the same bits. Allocates nothing. */
+export function skinMoved({ reads }: Pick<LampHold, "reads">, skin: ArrayLike<number>, last: Float32Array): boolean {
   let same = 0;
   while (same < reads.length) {
     const v = reads[same]!;

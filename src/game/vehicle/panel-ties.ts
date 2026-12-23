@@ -54,6 +54,8 @@ export interface SkinPart {
   geometry: THREE.BufferGeometry;
   seat: THREE.Object3D;
   on: number;
+  /** The pose it stands on while its panel is on the car, however that hangs (`PartSeat.standOn`); null for one that goes with its panel, or has none. */
+  stands: THREE.Matrix4 | null;
 }
 
 /** A part's vertices as built, in the car's frame, and the way from there back into its seat's own. */

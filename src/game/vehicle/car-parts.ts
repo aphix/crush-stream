@@ -525,6 +525,9 @@ export abstract class CarParts extends CarGlass {
     if (p.hinge === "two-point") {
       if (p.bumper) {
         const front = p.name === BUMPER_F;
+        // What finds where it hangs, and what tears it off, reads its fitting on it.
+        const fitting = this.fittingOnBody(front ? 0 : 1);
+        fitting?.standOn(null);
         // On the car it stands on the masses as the skin under its cover was baked from them; one leaving the car is the sim's, and leaves from where they are.
         const fl = onRoad ? this.deform.massBaked(front ? "bumperFL" : "bumperRL", _bakedL) : this.deform.massLocal(front ? "bumperFL" : "bumperRL");
         const fr = onRoad ? this.deform.massBaked(front ? "bumperFR" : "bumperRR", _bakedR) : this.deform.massLocal(front ? "bumperFR" : "bumperRR");
@@ -550,6 +553,7 @@ export abstract class CarParts extends CarGlass {
         const px = (asym < 0 ? -0.6 : 0.6) * p.object.scale.x;
         p.object.updateMatrix();
         this.fitCover(p, onRoad);
+        if (onRoad && fitting !== null) this.moveGrilleStand();
         // The ancestors' matrices do not change while a roll is searched (`hangBumper`): brought up to date once, each probe then poses the bumper alone.
         p.object.parent?.updateWorldMatrix(true, false);
         if (onRoad && flap !== 0) {
@@ -562,6 +566,7 @@ export abstract class CarParts extends CarGlass {
         }
         this.hangBumper(p, roll + flap, px);
         if (flap === 0) this.noteHang(p);
+        if (onRoad) fitting?.standOn(this.grilleStand);
       } else {
         const side = p.name === "mirrorL" ? -1 : 1;
         p.object.rotation.z += side * t * 1.4;
@@ -1771,14 +1776,15 @@ export abstract class CarParts extends CarGlass {
     return n;
   }
 
-  /** Every part's object, torn or not, in `parts` order: what `PoseBlend` draws between two poses while the part is on the car (`partOn`). */
+  /** Every part's object, torn or not, in `parts` order, then the stand of a grille that stays on the nose: what `PoseBlend` draws between two poses while the part, or the front bumper, is on the car (`partOn`). */
   partObjects(): THREE.Object3D[] {
-    return this.parts.map((p) => p.object);
+    const objects = this.parts.map((p) => p.object);
+    return this.fittingOnBody(0) === null ? objects : [...objects, this.grilleStand];
   }
 
-  /** Part `i` of `partObjects` is still on the car (a torn one is a `freeObjects` body). */
+  /** Object `i` of `partObjects` is still on the car (a torn one is a `freeObjects` body). */
   partOn(i: number): boolean {
-    return !this.parts[i]!.detached;
+    return !(this.parts[i] ?? this.bumperParts[0]).detached;
   }
 
   /** A popped hub's wheel leaves the car: a world object where its hub is, at the hub's velocity. */

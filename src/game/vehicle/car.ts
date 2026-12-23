@@ -786,10 +786,10 @@ export class DeformableCar extends CarParts {
     const fittings = [0, 1].flatMap((i): SkinPart[] => {
       const { fitting } = this.coverRides[i]!;
       const seat = this.fittingOf(i);
-      return fitting === null ? [] : [{ geometry: seat.drawn, seat, on: fitting.onLid ? LID_AT : BUMPERS_AT + i }];
+      return fitting === null ? [] : [{ geometry: seat.drawn, seat, on: fitting.onLid ? LID_AT : BUMPERS_AT + i, stands: this.fittingOnBody(i) === null ? null : this.coverPoses[i]! }];
     });
-    const lamps = this.lamps.map(({ seat, kind, side }): SkinPart => ({ geometry: drawnLamp(this.style, kind, side).geometry, seat, on: -1 }));
-    const markers = this.lampFittings.filter(({ lid }) => lid === null).map(({ seat, kind }): SkinPart => ({ geometry: kind === "brake" ? brakeLampUnit() : sideMarkerUnit(), seat, on: -1 }));
+    const lamps = this.lamps.map(({ seat, kind, side }): SkinPart => ({ geometry: drawnLamp(this.style, kind, side).geometry, seat, on: -1, stands: null }));
+    const markers = this.lampFittings.filter(({ lid }) => lid === null).map(({ seat, kind }): SkinPart => ({ geometry: kind === "brake" ? brakeLampUnit() : sideMarkerUnit(), seat, on: -1, stands: null }));
     return [...fittings, ...lamps, ...markers];
   }
 
