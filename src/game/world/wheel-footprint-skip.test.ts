@@ -3,7 +3,7 @@ import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { GQ, G } from "./ground-clock.ts";
 import { Ground, setGround } from "./ground.ts";
 import { mulberry32 } from "./placements.ts";
-import { armSolids, BAKE, C_TOUCH, HIT_SIZE, Surface, wheelContact } from "./surfaces.ts";
+import { armSolids, armTops, BAKE, C_TOUCH, HIT_SIZE, Surface, wheelContact } from "./surfaces.ts";
 
 /**
  * A wheel's footprint (`wheelContact`) leaves a point unasked when the highest the static ground stands over the whole footprint puts it
@@ -43,6 +43,18 @@ function props(random: () => number): Surface {
   return solids;
 }
 
+/** Half the side (m) of the roof over the wheels, and its height (m): over every hub's reach. */
+const ROOF_HALF = 2 * SPAN;
+const ROOF_Y = 1.6;
+
+/** Another car's roof over the whole square, higher than any hub: its box is within every tyre's reach and it answers none. */
+function roof(): Surface {
+  const tops = new Surface();
+  tops.addGrid({ nu: 2, nv: 2, step: 2 * ROOF_HALF, stepV: 2 * ROOF_HALF, u0: -ROOF_HALF, v0: -ROOF_HALF, heights: new Float32Array(4).fill(ROOF_Y), ox: 0, oy: 0, oz: 0, reach: 0.25 });
+  tops.own(0, 0);
+  return tops;
+}
+
 /** The body's rotation (world x, y, z axes) turned `yaw` about up, then pitched `pitch` about its own x and rolled `roll` about its own z. */
 function axesOf(yaw: number, pitch: number, roll: number, out: Float64Array): void {
   const [cy, sy, cp, sp, cr, sr] = [Math.cos(yaw), Math.sin(yaw), Math.cos(pitch), Math.sin(pitch), Math.cos(roll), Math.sin(roll)];
@@ -80,7 +92,18 @@ function readAll(seed: number, bake: boolean, solids = false): { rows: number[][
 describe("given wheels over a patchwork of steps and edges", () => {
   afterEach(() => {
     armSolids(null);
+    armTops(null);
     setGround(null);
+  });
+
+  it("when another car's roof stands over the same wheels, too high for any to touch, then every contact entry is the same bit for bit as with every point asked, and the ground is asked at least a fifth fewer times", () => {
+    armTops(roof());
+    for (const seed of [1, 2, 3]) {
+      const skipped = readAll(seed, true);
+      const asked = readAll(seed, false);
+      for (let k = 0; k < HUBS; k++) expect(firstMismatch(skipped.rows[k], asked.rows[k]), `seed ${seed} wheel ${k}`).toBeUndefined();
+      expect(skipped.seeks, `seed ${seed}: seeks ${skipped.seeks} against ${asked.seeks}`).toBeLessThan(0.8 * asked.seeks);
+    }
   });
 
   it("when 1000 wheels are read with the footprint's skip and with every point asked, then every contact entry is the same bit for bit", () => {

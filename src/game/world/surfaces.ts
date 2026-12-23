@@ -3038,13 +3038,13 @@ function wheelContactRead(hub: Float64Array, axes: Float64Array, scale: number, 
   out[C_H] = NONE;
   _foot[FOOT_COS] = c;
   _foot[FOOT_SIN] = s;
-  // With no car top asked (`treadReach.tops` null: none within the tyre's reach), the static surface's and the solids' highest over the
+  // With no car top asked (`treadReach.count` 0: no box within the tyre's reach, or none that answers it), the static surface's and the solids' highest over the
   // footprint bounds every point's surface (a top's own height is not in the bound). A point it puts under the highest rise so far, less
   // the margin the arcs' pass reads a rise by (`ARC_RISE`; none with the rings' bottoms alone), is left unasked. Off the bake (`--verify`'s
   // live reference) every point is asked.
   _foot[FOOT_MARGIN] = n === FOOT ? ARC_RISE * scale : 0;
   _foot[FOOT_TOP] =
-    treadReach.tops !== null || (n === FOOT && !BAKE.on)
+    (treadReach.tops !== null && treadReach.count > 0) || (n === FOOT && !BAKE.on)
       ? Infinity
       : Math.max(live.statics === null ? NONE : staticTop(live.statics, x - r, x + r, z - r, z + r), solidTop(x - r, x + r, z - r, z + r));
   for (let k = 0; k < n; k++) tread(hub, axes, skip, k, out);
