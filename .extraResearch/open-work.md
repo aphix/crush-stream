@@ -111,6 +111,10 @@ for code `main` had and removed).
 
 ## 4. The drawn skin of a dented car: what is left (2026-12-22, `docs/CAR_MODELS.md`, "The skin of a dented car under its panels")
 
+- **After four hits in a row** (the fit tool's "beaten": nose hard, corner hard, nose light, flank light). The wagon's front cover has 139 cm² of skin before
+  it by the struck arch and one point 10.6 cm in; the police car's left head lamp has a point 9.1 cm in and 60 cm² of skin over its cell. The causes are not found.
+- **Sedan's and police car's grille.** Half of each stands in the bumper's cover, so it hangs with the bumper and leaves 141 and 314 cm² of its opening bare
+  after those four hits. Held on the nose instead it left 1,269 and 727 bare.
 - **Monster, far door over its sill.** A 40 km/h flank hit drops the far door, shut, over the sill, which then stands before
   541 cm² of it (542 before any skin was sunk). Letting the door's rim ride the skin as a lid's does left 492.
   About half of that skin has no corner under the door, and it stands up to 9 cm before it: deeper sinking alone does not cure it. A deeper
