@@ -154,6 +154,16 @@ describe("given the City's art built and the relief tier switched", () => {
     for (const [material, version] of before) expect(material.version, "no program relink").toBe(version);
   });
 
+  it("when the relief is switched, then each material's flat map is wrapped and filtered as its real one: WebGPU builds a material's shader again when they differ", async () => {
+    const sampling = ({ normalMap }: THREE.MeshStandardMaterial): string => [normalMap!.wrapS, normalMap!.wrapT, normalMap!.minFilter, normalMap!.magFilter].join();
+    const materials = [...versions(art).keys()];
+    setReliefTier(true);
+    await settle();
+    const real = materials.map(sampling);
+    setReliefTier(false);
+    for (const [at, material] of materials.entries()) expect(sampling(material), `material ${at}`).toBe(real[at]);
+  });
+
   it("when another owner has taken a material's normal map, then a relief switch leaves it", () => {
     const [ground] = versions(art).keys();
     const photograph = new THREE.Texture();

@@ -5,7 +5,7 @@ import type { GameRenderer } from "../game-renderer.ts";
 import { gainOf } from "../prefabs.ts";
 import { surfaceOf, type SurfaceRole, type SurfaceTag } from "./surface-tag.ts";
 import { DIFF_GAIN, envYaw, LOOK, SURFACE_METRES } from "./ultra-look.ts";
-import { patchUltraSurface, ULTRA_REPEAT, ULTRA_SAVED } from "./ultra-patch.ts";
+import { isDressed, patchUltraSurface, ULTRA_REPEAT, ULTRA_SAVED } from "./ultra-patch.ts";
 import type { UltraHost } from "./load.ts";
 
 /**
@@ -127,7 +127,7 @@ export class Ultra {
     return new Ultra(host, env, sets);
   }
 
-  /** Whether the scene wears Ultra's look (its sky is the environment), which on WebGPU it does from the pick's compile on, before the tier is Ultra's. */
+  /** Whether the scene wears Ultra's look (its sky is the environment). */
   get isWorn(): boolean {
     return this.worn;
   }
@@ -163,7 +163,8 @@ export class Ultra {
     stage.setUltraShadow(0);
     shadow.radius = before.radius;
 
-    this.host.queueWarm();
+    // WebGPU's warm-ups while Ultra was worn built the plain look beside it (`EngineWarm.warmScene`).
+    if (!this.gpu) this.host.queueWarm();
   }
 
   /**
@@ -186,6 +187,16 @@ export class Ultra {
     scene.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) for (const m of [(o as THREE.Mesh).material].flat()) this.undress(m);
     });
+  }
+
+  /** Dresses the surface `material`, or undresses it if it is dressed, and returns how to put it back; null for a material Ultra has no photograph for. */
+  flip(material: THREE.Material): (() => void) | null {
+    if (isDressed(material)) {
+      this.undress(material);
+      return () => this.dressMaterial(material);
+    }
+    this.dressMaterial(material);
+    return isDressed(material) ? () => this.undress(material) : null;
   }
 
   /** Swap the photographic set into every surface material in the scene that does not wear it yet (a course loaded while Ultra is worn). */

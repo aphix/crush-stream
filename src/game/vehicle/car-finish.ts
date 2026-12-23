@@ -438,6 +438,19 @@ export function applyCarFinish(root: THREE.Object3D, enabled: boolean | Readonly
   return changed;
 }
 
+/** Switches `material`'s finish to its other state, and returns how to put it back; null for a material that cannot draw the finish. */
+export function flipFinish(material: THREE.Material): (() => void) | null {
+  const state: unknown = material.userData.carFinish;
+  if (!isCarFinishState(state)) return null;
+  const { on } = state;
+  const set = (next: boolean): void => {
+    state.on = next;
+    material.needsUpdate = true;
+  };
+  set(!on);
+  return () => set(on);
+}
+
 /** Every mesh under `root` wearing a material that can draw the finish, on or off: all that a switch of the finish changes. */
 export function finishMeshes(root: THREE.Object3D): THREE.Mesh[] {
   const meshes: THREE.Mesh[] = [];

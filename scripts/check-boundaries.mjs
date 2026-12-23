@@ -68,6 +68,8 @@ const HOT = {
   "src/game/present/crash-cam-lead.ts": ["leadTarget"],
   "src/game/present/shot-fx.ts": ["update", "age", "fireFrom", "begin"],
   "src/game/present/engine-post.ts": ["drawOnWebGpu"],
+  "src/game/present/look-chains.ts": ["lookOf"],
+  "src/game/present/scene-environment.ts": ["follow"],
   "src/game/present/spectate-cam.ts": ["solidAt", "boundsOf", "gatherIn"],
   "src/game/present/shadow-proxy.ts": ["isOrthographic", "intersects", "stale", "rebuild"],
   "src/game/present/interiors/interior-doors.ts": ["update", "markOpeners", "touch"],

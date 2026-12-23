@@ -35,7 +35,7 @@ describe("given a page drawing the open world with WebGPU, whose first course's 
 
   beforeAll(async () => {
     globalThis.location.hash = "#scene=openworld&seed=beef";
-    const pipeline = { render() {}, setFraction() {}, setPost() {}, reset() {}, dispose() {}, compile: () => Promise.resolve() };
+    const pipeline = { render() {}, setFraction() {}, setPost() {}, reset() {}, dispose() {}, compile: () => Promise.resolve(), compileLooks: () => Promise.resolve() };
     engine = new CrashEngine(element(), new HudStore(), element(), { renderer: silentRenderer(), frame: new GpuFrame(() => pipeline), adapterName: "stub", timed: false, onLost() {}, prefilter: (equirect) => equirect });
     await engine.ready;
     engine.fadeScenes = false;
@@ -78,6 +78,7 @@ describe("given a page booting with WebGPU, whose spark, glass and streak pools 
       render() {},
       setFraction() {},
       setPost() {},
+      compileLooks: () => Promise.resolve(),
       reset() {},
       dispose() {},
       compile: () => {

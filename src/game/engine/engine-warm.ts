@@ -1,11 +1,11 @@
 import * as THREE from "three";
 import { getCrackMap, makeGlassMaterial } from "../vehicle/car-materials.ts";
-import { applyCarFinish, finishedMaterials, finishForTier, finishKeysOf, finishMeshes } from "../vehicle/car-finish.ts";
+import { applyCarFinish, finishedMaterials, finishForTier, finishKeysOf, finishMeshes, flipFinish } from "../vehicle/car-finish.ts";
 import { crashWarmWanted, warmCrashPath } from "./crash-warm.ts";
 import { loadSkinKernel, skinKernel } from "../deform/skin-kernel.ts";
 import { EngineCore } from "./engine-core.ts";
 import type { Ultra } from "../present/ultra/ultra.ts";
-import type { GpuFrame } from "../present/gpu-frame.ts";
+import type { OtherLook } from "../present/look-chains.ts";
 
 /** Ms between polls of a parallel link, three's `compileAsync` interval. */
 const LINK_POLL_MS = 10;
@@ -144,6 +144,9 @@ export abstract class EngineWarm extends EngineCore {
       } finally {
         for (const o of shown) o.visible = false;
       }
+      this.notePaint(finishMeshes(this.scene));
+      const { ultra } = this.cine;
+      await this.webgpu.frame.compileLooks(this.otherLook(ultra?.isWorn === true ? ultra : null), this.lookStep(() => !this.disposed));
       return;
     }
     const before = new Set(this.glRenderer.info.programs ?? []);
@@ -171,10 +174,10 @@ export abstract class EngineWarm extends EngineCore {
    * colour). The whole scene's, three times over, cost 15-20 ms on every step of the Auto tier.
    */
   private async warmFinish(): Promise<void> {
-    // WebGPU keeps no list of linked programs to read; its compile makes only the pipelines that are missing.
-    if (this.webgpu !== null) return this.warmScene();
     const fresh = finishMeshes(this.scene).filter((mesh) => [mesh.material].flat().some((m: THREE.Material) => finishKeysOf(m) !== this.warmedPaint.get(m)));
     if (fresh.length === 0) return;
+    // WebGPU keeps no list of linked programs to read; its compile makes only the pipelines that are missing.
+    if (this.webgpu !== null) return this.warmScene();
     const before = new Set(this.glRenderer.info.programs ?? []);
     // Listed, not added: `add` would take them off their cars.
     const painted = new THREE.Object3D();
@@ -193,6 +196,19 @@ export abstract class EngineWarm extends EngineCore {
     if (gained.size === 0) return;
     this.scene.unparkAll();
     this.drawWarm(gained);
+  }
+
+  /** WebGPU: the look a switch of FX tier would give a material: a car paint's finish on or off and, with `ultra`, a surface's photographs on or off. */
+  private otherLook(ultra: Ultra | null): OtherLook {
+    return (material) => ultra?.flip(material) ?? flipFinish(material);
+  }
+
+  /** WebGPU: what runs between two stretches of building looks: a frame is drawn (none is under the boot veil, where the page gets a turn), and it goes on while `going`. */
+  private lookStep(going: () => boolean): () => Promise<boolean> {
+    return async () => {
+      await (this.warming ? sleep(0) : this.framesPass(1));
+      return going();
+    };
   }
 
   /** The paint of `meshes` was linked as it is now. */
@@ -364,37 +380,18 @@ export abstract class EngineWarm extends EngineCore {
    * race, so a mesh added or a program key changed there (a car's first scratch) after its step went by is linked by a second pass over
    * the scene (`ULTRA_PASSES`); a pass that links nothing draws no frame, so the switch follows it. What changes after the last pass
    * the first Ultra frame links. Stops once `wanted` reads false, or once a context restore disposes `ultra` (the restore's pick loads another).
-   * On WebGPU it is the frame's compile of both kept pipelines over the worn scene (`warmUltraGpu`).
+   * On WebGPU each surface's dressed look is built beside the one the frames draw (`GpuFrame.compileLooks`), a few ms a frame.
    */
   protected async warmUltra(ultra: Ultra, wanted: () => boolean): Promise<void> {
     this.warmsInFlight++;
     const going = (): boolean => wanted() && this.cine.ultra === ultra && !this.disposed;
     try {
       if (this.webgpu === null) await this.warmUltraSteps(ultra, going);
-      else await this.warmUltraGpu(this.webgpu.frame, ultra, going);
+      else await this.webgpu.frame.compileLooks(this.otherLook(ultra), this.lookStep(going));
     } catch (err) {
       console.error("Crush Stream Ultra warm-up failed", err);
     } finally {
       this.warmEnded();
-    }
-  }
-
-  /**
-   * three builds a material's node graph from the live material across the awaits of its async compile, so the look cannot be taken off between the compile's steps as the GL warm-up does:
-   * Ultra is worn from here to the pick's switch (the frames meanwhile draw its look, on the tier's own post chain), and taken off again only if the pick is dropped.
-   */
-  private async warmUltraGpu(frame: GpuFrame, ultra: Ultra, going: () => boolean): Promise<void> {
-    const finished = finishedMaterials(this.scene);
-    this.scene.unparkAll();
-    ultra.wear(true);
-    applyCarFinish(this.scene, finishForTier("ultra"));
-    try {
-      await frame.compile(this.scene, this.camera);
-    } finally {
-      if (!going()) {
-        applyCarFinish(this.scene, finished);
-        ultra.wear(false);
-      }
     }
   }
 

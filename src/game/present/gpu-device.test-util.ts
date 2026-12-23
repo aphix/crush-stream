@@ -157,6 +157,10 @@ export class GpuStandIn {
     return {};
   }
 
+  createRenderPipelineAsync(): Promise<object> {
+    return Promise.resolve({});
+  }
+
   createShaderModule(): object {
     return {};
   }

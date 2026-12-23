@@ -33,19 +33,28 @@ const state = { on: false };
 const device = { desktop: true };
 const slots = new Map<string, Slot>();
 const flatArray = once((): THREE.DataArrayTexture => flatLayers([128, 128, 255, 255], THREE.NoColorSpace));
-/** Filtered like the tile maps it stands in for: WebGPU gives a nearest-filtered texture no sampler, and a shader built for one map must still read the other. */
-const flat = once((): THREE.DataTexture => {
+/** Filtered and wrapped as the tile maps it stands in for (`loadTile`): WebGPU keys a material's shader by both, so a flat map of other settings had the ground's shaders built again when the relief went off. */
+function flatTile(wrapT: THREE.Wrapping): THREE.DataTexture {
   const tex = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1);
   tex.colorSpace = THREE.NoColorSpace;
-  tex.minFilter = THREE.LinearFilter;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = wrapT;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
   tex.needsUpdate = true;
   return tex;
-});
+}
+const flatRepeated = once(() => flatTile(THREE.RepeatWrapping));
+const flatClamped = once(() => flatTile(THREE.ClampToEdgeWrapping));
+
+function flatFor(spec: ReliefSpec): THREE.Texture {
+  if (spec.layers) return flatArray();
+  return spec.clampV ? flatClamped() : flatRepeated();
+}
 
 function show(slot: Slot, apply: Apply): void {
   if (state.on && slot.real) apply(slot.real, 1);
-  else apply(slot.spec.layers ? flatArray() : flat(), 0);
+  else apply(flatFor(slot.spec), 0);
 }
 
 /** A tile as one 2D texture, its repeat and wrap set from its spec. */

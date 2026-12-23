@@ -2,19 +2,22 @@ import * as THREE from "three";
 import type { Upscaler } from "@pmndrs/upscaler";
 import type { WebGPURenderer } from "three/webgpu";
 import { NO_MOTION } from "../vehicle/seat-motion.ts";
+import type { OtherLook } from "./look-chains.ts";
 
 /** The smallest share of the canvas (per side) the scene is drawn at: Scale's 0.25 floor on Auto's largest canvas (1.5) is 0.17. */
 const MIN_FRACTION = 0.1;
 
 /**
  * What one drawn frame is on the WebGPU path: a pipeline that renders the scene (through the upscaler or not, then the post chain) to the canvas. `setFraction` resizes the scene pass of an upscaling
- * pipeline in place; `setPost` changes the post chain after the scene pass; `compile` makes what its scene pass draws; `reset` puts the renderer's target and outputs back to the canvas's.
+ * pipeline in place; `setPost` changes the post chain after the scene pass; `compile` makes what its scene pass draws and, the first time, every post chain; `compileLooks` makes the other look of what its
+ * scene pass has drawn (`LookChains.buildOthers`); `reset` puts the renderer's target and outputs back to the canvas's.
  */
 export type FramePipeline = {
   render(): void;
   setFraction(fraction: number): void;
   setPost(kind: PostKind): void;
   compile(): Promise<void>;
+  compileLooks(other: OtherLook, step: () => Promise<boolean>): Promise<void>;
   reset(): void;
   dispose(): void;
   upscaler?(): Upscaler | null;
@@ -112,7 +115,7 @@ export class GpuFrame {
     this.upscaledKept?.pipeline.setFraction(next);
   }
 
-  /** The post chain the next draw runs; only a changed kind rebuilds the chain after the scene pass. */
+  /** The post chain the next draw runs. */
   setPost(kind: PostKind): void {
     this.kind = kind;
   }
@@ -140,9 +143,12 @@ export class GpuFrame {
   /** Compiles what the scene pass of each pipeline draws, one pipeline after another and one call after another. Resolves when both are ready; a failed compile is logged, and the first draw makes what is left. */
   async compile(scene: THREE.Scene, camera: THREE.Camera): Promise<void> {
     this.build(scene, camera);
-    const turn = this.compiling;
-    this.compiling = this.compileBoth(turn);
-    await this.compiling;
+    await this.inTurn((pipeline) => pipeline.compile());
+  }
+
+  /** Makes ready the look a change of FX tier would give what each pipeline has drawn (`other` puts it on a material), a few ms at a time with `step` between, so the switch builds nothing. `step` answering false ends it. */
+  async compileLooks(other: OtherLook, step: () => Promise<boolean>): Promise<void> {
+    await this.inTurn((pipeline) => pipeline.compileLooks(other, step));
   }
 
   dispose(): void {
@@ -152,11 +158,17 @@ export class GpuFrame {
     this.upscaledKept = null;
   }
 
-  private async compileBoth(turn: Promise<void>): Promise<void> {
+  /** `work` on both pipelines once the compiles asked for before it are done. */
+  private inTurn(work: (pipeline: FramePipeline) => Promise<void>): Promise<void> {
+    this.compiling = this.workBoth(this.compiling, work);
+    return this.compiling;
+  }
+
+  private async workBoth(turn: Promise<void>, work: (pipeline: FramePipeline) => Promise<void>): Promise<void> {
     await turn;
     for (const kept of [this.native, this.upscaledKept]) {
       try {
-        await kept?.pipeline.compile();
+        if (kept !== null) await work(kept.pipeline);
       } catch (err) {
         console.error("Crush Stream pipeline compile failed", err);
       }

@@ -8,9 +8,11 @@ import { applyNodePatches, hasUnportedHook } from "../vehicle/material-seam.ts";
 import { GpuFrame, PostChains, type DeviceLoss, type FramePipeline, type GpuDevice, type PostDrive, type PostKind, type WebGpuBoot } from "./gpu-frame.ts";
 import { measureGpuCost } from "./gpu-cost.ts";
 import { sendAttributesOnChange, sendUniformsOnChange } from "./gpu-writes.ts";
+import { LookChains } from "./look-chains.ts";
 import { observeGameUpdates } from "./observer-seam.ts";
 import { provideNodePatches } from "./node-patches.ts";
 import { composeFrame } from "./post-nodes.ts";
+import { SceneEnvironment } from "./scene-environment.ts";
 import { nodeFormOf } from "./shader-port.ts";
 import { splitSlotNodes } from "./slot-nodes.ts";
 import { budgetedVelocity, budgetVelocityAttributes, REACTIVE_OUTPUT, sceneOutputs } from "./velocity-nodes.ts";
@@ -18,14 +20,43 @@ import { budgetedVelocity, budgetVelocityAttributes, REACTIVE_OUTPUT, sceneOutpu
 /** What the WebGL renderer is given (`makeRenderer`): the clear colour, ACES at the game's exposure, PCF shadows. */
 const CLEAR_COLOR = 0x12141a;
 const TONE_MAPPING_EXPOSURE = 1.45;
+/** Every post chain a tier can pick. */
+const POST_KINDS: readonly PostKind[] = ["none", "low", "high"];
+
+/** The renderer the frame's pipelines draw with, and what the game keeps beside it. */
+type FrameRenderer = { renderer: WebGPURenderer; looks: LookChains; environment: SceneEnvironment };
+
+/** Runs `compile` as a render inside another render (which the scene pass is, drawn by its pipeline's quad): three keeps a draw's buffers apart by that depth, so a compile outside made a set the frames never used. */
+function insideARender(renderer: WebGPURenderer, compile: () => Promise<void>): Promise<void> {
+  const DEPTH = "_callDepth";
+  const depth: number = Reflect.get(renderer, DEPTH);
+  Reflect.set(renderer, DEPTH, depth + 1);
+  try {
+    return compile();
+  } finally {
+    Reflect.set(renderer, DEPTH, depth);
+  }
+}
+
+/** A post chain on a render pipeline of its own, kept with it (`PostChains`): one pipeline given another chain's output builds its shader and the bloom's again. `toneMaps`: the pipeline tone maps, the chain does not. */
+function postChain(renderer: WebGPURenderer, chain: { output: Node<"vec4">; dispose(): void }, toneMaps: boolean): { output: RenderPipeline; dispose(): void } {
+  const output = new RenderPipeline(renderer, chain.output);
+  output.outputColorTransform = toneMaps;
+  return {
+    output,
+    dispose: () => {
+      output.dispose();
+      chain.dispose();
+    },
+  };
+}
 
 /**
  * One frame pipeline: the scene pass alone or, when `upscaled`, the scene drawn at `fraction` of the canvas per side and reconstructed to the canvas by the upscaler (the velocity it writes is
  * `budgetedVelocity`), then the post chain `kind` (`setPost`). The post chain takes bloom and the boost's taps from the render-resolution scene and everything else from the upscaled colour.
  * The scene pass, and so every material's pipeline compiled for it, outlives a change of post chain.
  */
-function makeFramePipeline(renderer: WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, upscaled: boolean, fraction: number, kind: PostKind, drive: PostDrive): FramePipeline {
-  const pipeline = new RenderPipeline(renderer);
+export function makeFramePipeline({ renderer, looks, environment }: FrameRenderer, scene: THREE.Scene, camera: THREE.Camera, upscaled: boolean, fraction: number, kind: PostKind, drive: PostDrive): FramePipeline {
   const scenePass = pass(scene, camera);
   const sceneColour = scenePass.getTextureNode("output");
   const disposers: (() => void)[] = [() => scenePass.dispose()];
@@ -40,34 +71,40 @@ function makeFramePipeline(renderer: WebGPURenderer, scene: THREE.Scene, camera:
     upscaler = reconstructed;
     colour = reconstructed;
   }
-  // Each kind's chain is built once and kept (`PostChains`): a tier switch mid-race swaps the output and builds nothing.
-  const chains = new PostChains((next) => (next === "none" ? { output: colour, dispose: () => {} } : composeFrame({ colour, scene: sceneColour, kind: next, drive }, renderer.toneMapping, renderer.outputColorSpace)));
-  const setPost = (next: PostKind): void => {
-    pipeline.outputColorTransform = next === "none";
-    pipeline.outputNode = chains.of(next);
-    pipeline.needsUpdate = true;
-  };
-  setPost(kind);
+  const chains = new PostChains((next) => postChain(renderer, next === "none" ? { output: colour, dispose: () => {} } : composeFrame({ colour, scene: sceneColour, kind: next, drive }, renderer.toneMapping, renderer.outputColorSpace), next === "none"));
+  let pipeline = chains.of(kind);
+  let primed = false;
   const reset = (): void => {
     renderer.setRenderTarget(null);
     renderer.setMRT(null);
   };
+  // A compile that yielded left its pass's target and MRT on the renderer (three's `_finishPreCompile`); the pipeline's quad draws to the canvas with one output.
+  const draw = (chain: RenderPipeline): void => {
+    reset();
+    environment.follow(scene);
+    chain.render();
+  };
   return {
-    // A compile that yielded left its pass's target and MRT on the renderer (three's `_finishPreCompile`); the pipeline's quad draws to the canvas with one output.
-    render: () => {
-      reset();
-      pipeline.render();
-    },
+    render: () => draw(pipeline),
     reset,
-    compile: () => scenePass.compileAsync(renderer),
-    setPost,
+    compile: async () => {
+      environment.follow(scene);
+      await insideARender(renderer, () => scenePass.compileAsync(renderer));
+      if (primed) return;
+      primed = true;
+      // Under the boot veil every chain draws once, as the GLSL chain's do (`PostFX.prime`): its shaders, targets and pipelines are made there, not in the frame a tier first picks it.
+      for (const next of POST_KINDS) draw(chains.of(next));
+    },
+    compileLooks: (other, step) => looks.buildOthers(scene, { target: scenePass.renderTarget, mrt: scenePass.getMRT() }, other, step),
+    setPost: (next) => {
+      pipeline = chains.of(next);
+    },
     upscaler: () => upscaler?.upscaler ?? null,
     // The pass resizes its targets on its next draw and the upscaler reconfigures to the new input size: no rebuild.
     setFraction: (next) => {
       if (upscaled) scenePass.setResolutionScale(next);
     },
     dispose: () => {
-      pipeline.dispose();
       chains.dispose();
       for (const dispose of disposers) dispose();
     },
@@ -145,7 +182,8 @@ export async function bootWebGpu(canvas: HTMLCanvasElement, gpu: GpuDevice): Pro
   budgetVelocityAttributes(renderer);
   sendAttributesOnChange(renderer);
   sendUniformsOnChange(renderer);
-  const frame = new GpuFrame((scene, camera, upscaled, fraction, kind, drive) => makeFramePipeline(renderer, scene, camera, upscaled, fraction, kind, drive));
+  const drawing = { renderer, looks: new LookChains(renderer), environment: new SceneEnvironment() };
+  const frame = new GpuFrame((scene, camera, upscaled, fraction, kind, drive) => makeFramePipeline(drawing, scene, camera, upscaled, fraction, kind, drive));
   // `await window.__crushGpuCost(240)` reads the per-pass GPU and CPU table at the page's current Scale.
   Reflect.set(window, "__crushGpuCost", (frames = 120) => measureGpuCost(renderer, frame, frames));
   // three drops its timestamp queries when the device lacks `timestamp-query`, and every resolve then answers nothing.

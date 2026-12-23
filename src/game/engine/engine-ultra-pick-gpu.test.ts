@@ -3,16 +3,15 @@ import * as THREE from "three";
 import type { WebGPURenderer } from "three/webgpu";
 import "../kernel/rapier-node.test-util.ts";
 import { HudStore } from "../hud/hud-store.ts";
-import { GpuFrame } from "../present/gpu-frame.ts";
+import { GpuFrame, type FramePipeline } from "../present/gpu-frame.ts";
 import { tagSurface } from "../present/ultra/surface-tag.ts";
 import { Ultra } from "../present/ultra/ultra.ts";
-import { ULTRA_REPEAT } from "../present/ultra/ultra-patch.ts";
 import { shaderRenderer } from "../present/wgsl-build.test-util.ts";
 import { CrashEngine } from "./engine.ts";
 import { element, stubBrowser } from "./engine-headless.test-util.ts";
 
-/** What the scene wore when the frame was asked to compile it. */
-type Compiled = { sky: boolean; photographs: boolean };
+/** What the scene wore at one moment of the pick. */
+type Worn = { sky: boolean; photographs: boolean };
 
 stubBrowser();
 
@@ -38,10 +37,26 @@ function standInImages(sky: THREE.Texture): void {
 
 describe("given a page drawing with WebGPU, and Ultra's images stood in for by textures that load at once", () => {
   const sky = new THREE.Texture();
-  const compiled: Compiled[] = [];
+  /** What was worn while the asphalt's other look was built, and what the frames between two stretches of building drew. */
+  const built: Worn[] = [];
+  const between: Worn[] = [];
   const asphalt = new THREE.MeshStandardMaterial({ map: tagSurface(new THREE.CanvasTexture(element()), "asphalt", 4) });
-  const worn = (): Compiled => ({ sky: engine["scene"].environment === sky, photographs: asphalt.userData[ULTRA_REPEAT] !== undefined });
-  const pipeline = { render() {}, setFraction() {}, setPost() {}, reset() {}, dispose() {}, compile: async () => void compiled.push(worn()) };
+  const worn = (): Worn => ({ sky: engine["scene"].environment === sky, photographs: asphalt.map instanceof THREE.CompressedTexture });
+  const pipeline: FramePipeline = {
+    render() {},
+    setFraction() {},
+    setPost() {},
+    reset() {},
+    dispose() {},
+    compile: () => Promise.resolve(),
+    compileLooks: async (other, step) => {
+      const takeOff = other(asphalt);
+      built.push(worn());
+      takeOff?.();
+      between.push(worn());
+      await step();
+    },
+  };
   const frame = new GpuFrame(() => pipeline);
   let engine: CrashEngine;
 
@@ -49,7 +64,8 @@ describe("given a page drawing with WebGPU, and Ultra's images stood in for by t
     engine = new CrashEngine(element(), new HudStore(), element(), { renderer: silentRenderer(), frame, adapterName: "stub", timed: false, onLost() {}, prefilter: (equirect) => equirect });
     await engine.ready;
     engine["scene"].add(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), asphalt));
-    compiled.length = 0;
+    built.length = 0;
+    between.length = 0;
   });
 
   // The config restores spies before each row, so the stand-in is made for each, not once.
@@ -57,11 +73,13 @@ describe("given a page drawing with WebGPU, and Ultra's images stood in for by t
 
   afterAll(() => vi.restoreAllMocks());
 
-  it("when Ultra is picked, then it loads, its look is compiled for the renderer, and the tier switches to Ultra", async () => {
+  it("when Ultra is picked, then it loads, its surfaces are built in its photographs while the frames draw the look before it, and the tier switches to Ultra", async () => {
     await engine.setFxTier("ultra");
     expect(engine["cine"].tier, "tier").toBe("ultra");
-    expect(compiled.some((seen) => seen.sky && seen.photographs), "a compile with the sky and the photographs worn").toBe(true);
-    expect(engine["scene"].environment, "environment").toBe(sky);
+    expect(built.length, "control: looks built").toBeGreaterThan(0);
+    expect(built.every((seen) => seen.photographs), "the photographs worn while the look is built").toBe(true);
+    expect(between.some((seen) => seen.photographs || seen.sky), "Ultra drawn before the switch").toBe(false);
+    expect(worn(), "worn after the switch").toEqual({ sky: true, photographs: true });
   });
 
   it("when another tier is picked, then Ultra is taken off: the surface has its own map and the sky is no longer the environment", async () => {
@@ -81,7 +99,7 @@ describe("given a page drawing with WebGPU, and Ultra's images stood in for by t
     engine["chooseEnvironment"]();
     expect(engine["scene"].environment, "control: the garage's studio before the pick").toBe(studio);
     let compiles = 0;
-    vi.spyOn(pipeline, "compile").mockImplementation(async () => {
+    vi.spyOn(pipeline, "compileLooks").mockImplementation(async () => {
       if (compiles++ > 0) return undefined;
       if (change === "the first frame is drawn") engine["envChoice"] = -2;
       else engine["sceneId"] = "fleet";
