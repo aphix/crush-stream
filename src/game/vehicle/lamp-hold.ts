@@ -9,9 +9,9 @@ import { drawnLamp, LAMP_LAYER, lampRest, lampSeatAt } from "./part-variants.ts"
 const HOLDS = 16;
 /** Skin further (m) than this from the lens at rest holds none of it. */
 const REACH = 0.05;
-/** Steps a fit takes at most; it stops once a step turns the lamp less than `TURN_MIN` (rad), or the holds stand off by a thousandth of a millimetre together (`EVEN`, m⁴, as `uneven` reads it). */
+/** Steps a fit takes at most; it stops once a step would turn the lamp less than `TURN_MIN` (rad: 5 µm at the end of a half-metre lens), whether or not that is an even better fit, or the holds stand off by a thousandth of a millimetre together (`EVEN`, m⁴, as `uneven` reads it). */
 const STEPS = 16;
-const TURN_MIN = 1e-7;
+const TURN_MIN = 1e-5;
 const EVEN = 1e-24;
 /** What a step is damped by at first, as a share of what it solves; and at most, past which no better turn is found. */
 const DAMPED = 1e-4;
@@ -204,14 +204,14 @@ function settle(hold: LampHold, at: THREE.Vector3): number {
   for (let step = 0; step < STEPS && least > EVEN && damp < DAMPED_MAX; step++) {
     const angle = turnBy(_fit, _tried, damp);
     const tried = uneven(hold, at, _tried, false);
-    if (tried >= least) {
-      damp *= 10;
-      continue;
+    const better = tried < least;
+    if (better) {
+      _fit.copy(_tried);
+      least = tried;
     }
-    _fit.copy(_tried);
-    least = uneven(hold, at, _fit, true);
-    damp /= 10;
     if (angle < TURN_MIN) break;
+    if (better) uneven(hold, at, _fit, true);
+    damp *= better ? 0.1 : 10;
   }
   return least;
 }
