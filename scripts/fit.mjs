@@ -3,12 +3,13 @@
  *
  *   node --disable-warning=ExperimentalWarning --import ./scripts/test-setup.mjs scripts/fit.mjs [--style sedan,wagon] [--part plate,cover] [--state open,torn] [--against <checkout>] [--json <file>] [--sheet <png> --sculta <binary>]
  */
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { thereBeside } from "./lib/fit-against.mjs";
 import { stubBrowser } from "../src/game/engine/engine-headless.test-util.ts";
 import { CAR_STYLE_IDS } from "../src/game/vehicle/car-variants.ts";
 import { builtFit, CarFit, UNCALIBRATED, UNREAD } from "../src/game/vehicle/fit-read.test-util.ts";
@@ -20,8 +21,6 @@ const { values } = parseArgs({
 
 /** Marks to look at, not limits: a part that has moved this far (cm) off or into its surface, or floats so far as built, or this much (cm²) more than as built showing through it. */
 const LOOK = { cm: 2, cm2: 5 };
-/** A figure this much apart from the other checkout's (cm, cm²) is better or worse, not the same. */
-const APART = { cm: 0.5, cm2: 1 };
 const SHEET_PLACES = 6;
 
 /** Those of `all` that `filter` (a comma list) names, by any part of their name. */
@@ -90,10 +89,11 @@ function besideOther(row, other) {
   if (other === undefined) return "| not drawn there";
   if (other.note === "no source") return "| no source there";
   if (other.note !== "") return `| ${other.note} there`;
-  const [cm, cm2] = [cmOf(row) - cmOf(other), cm2Of(row) - cm2Of(other)];
-  const verdict = cm > APART.cm || cm2 > APART.cm2 ? (cm < -APART.cm || cm2 < -APART.cm2 ? "mixed" : "worse") : cm < -APART.cm || cm2 < -APART.cm2 ? "better" : "same";
-  return `| ${figures(other)} ${verdict}`;
+  return `| ${figures(other)} ${thereBeside({ cm: cmOf(row), cm2: cm2Of(row) }, { cm: cmOf(other), cm2: cm2Of(other) })}`;
 }
+
+/** The short commit of a checkout, "-dirty" where it has changes of its own. */
+const commitOf = (checkout) => execFileSync("git", ["-C", checkout, "describe", "--always", "--dirty", "--exclude", "*"], { encoding: "utf8" }).trim();
 
 /** The list to choose work from: a line a kind of part, the most often off first: in how many cars and states it shows over `LOOK.cm2` more than as built, or has moved over `LOOK.cm` (as built: floats), and the worst of each. */
 function printKinds(read) {
@@ -113,6 +113,7 @@ function print({ rows, known, other }, against) {
   const there = against && new Map(against.rows.map((row) => [`${row.style} ${row.state} ${row.part}`, row]));
   const read = rows.filter((row) => row.note === "" || isUnread(row)).sort((a, b) => badness(b) - badness(a));
   const seen = new Set();
+  if (there) console.log(`here: ${commitOf(fileURLToPath(new URL("..", import.meta.url)))}, there: ${commitOf(values.against)} (${values.against}); the last word of a line is said of there`);
   console.log(`mark ${"style".padEnd(10)}${"state".padEnd(13)}${"part".padEnd(30)}${"out".padStart(6)} ${"in".padStart(6)} ${"moved".padStart(6)} ${"cm2 built>now"}  read${there ? " | there: the same" : ""} | where | sits on (source)`);
   for (const row of read) {
     const key = `${row.style} ${row.part}`;
