@@ -16,11 +16,13 @@ export interface FittingSeat {
 
 /**
  * A fitting held at its four corners, each by the face it stands over: the bumper's cover's or, for a grille on the nose or a plate on the tail, the body's. The part is rigid, so it takes the one place that shares a dent's twist
- * equally between the four. Shared by every car of the style.
+ * equally between the four. A plate whose four corners all stand nearest the boot lid belongs to the lid: it opens and tears off with it. Shared by every car of the style.
  */
 export interface FittingHold {
-  /** The corners over the cover (the bumper's frame), and those over the body's skin (the car's). */
-  cover: CoverTie;
+  /** Whether it hangs on the boot lid, not on its bumper. */
+  onLid: boolean;
+  /** The corners over the panel it hangs on (that panel's frame: the lid's, or the cover's in the bumper's), and those over the body's skin (the car's; none of a lid's). */
+  panel: CoverTie;
   body: CoverTie;
   anchor: SkinAnchor;
 }
@@ -30,6 +32,11 @@ interface Holding {
   index: ArrayLike<number>;
   positions: ArrayLike<number>;
   counts: (vertex: number) => boolean;
+}
+
+/** The boot lid at rest, in its own frame, which stands at `origin` in the car's. */
+export interface Lid extends Holding {
+  origin: THREE.Vector3;
 }
 
 /** The four corners (left, right, then those above them) and the three points `anchorTo` reads of them, as one pose finds them. */
@@ -65,8 +72,8 @@ function frameCorners(): void {
   for (let k = 0; k < 3; k++) FRAME[6 + k] = FRAME[k]! + FRAME[6 + k]! * per;
 }
 
-/** `fitting` held to what each of its corners stands over at rest: `cover` (the bumper's frame, `seated` in the car's) or `body`. Null for one that draws nothing. */
-export function holdFitting({ drawn, position, quaternion }: FittingSeat, front: boolean, cover: Holding, body: Holding, seated: THREE.Vector3): FittingHold | null {
+/** `fitting` held to what its corners stand over at rest: all four to `lid` where that is nearest to each, else each to `cover` (the bumper's frame, `seated` in the car's) or `body`. Null for one that draws nothing. */
+export function holdFitting({ drawn, position, quaternion }: FittingSeat, front: boolean, cover: Holding, body: Holding, lid: Lid | null, seated: THREE.Vector3): FittingHold | null {
   const shape = drawn.getAttribute("position") as THREE.BufferAttribute;
   if (shape.count === 0) return null;
   const { min, max } = new THREE.Box3().setFromBufferAttribute(shape).translate(position);
@@ -78,20 +85,31 @@ export function holdFitting({ drawn, position, quaternion }: FittingSeat, front:
   const covered = corners.map((c, k) => gap(onCover.tris, c) <= gap(onBody.tris, inCar[k]!));
   const floats = (keep: boolean): number[] => [0, 1, 2, 3].filter((k) => covered[k] === keep).map((k) => k * 3);
   const flat = (list: readonly THREE.Vector3[]): number[] => list.flatMap((c) => c.toArray());
+  if (lid !== null) {
+    const onLid = facesOut(lid, front);
+    const inLid = inCar.map((c) => c.clone().sub(lid.origin));
+    if (inLid.every((c, k) => gap(onLid.tris, c) < Math.min(gap(onCover.tris, corners[k]!), gap(onBody.tris, inCar[k]!)))) {
+      CORNERS.set(flat(inLid));
+      frameCorners();
+      const panel = tieToFaces(flat(inLid), [0, 3, 6, 9], lid.positions, onLid.faces);
+      return { onLid: true, panel, body: tieToFaces([], [], body.positions, onBody.faces), anchor: anchorTo(FRAME, [0, 1, 2], position.clone().add(seated).sub(lid.origin), quaternion) };
+    }
+  }
   CORNERS.set(flat(corners));
   frameCorners();
   return {
-    cover: tieToFaces(flat(corners), floats(true), cover.positions, onCover.faces),
+    onLid: false,
+    panel: tieToFaces(flat(corners), floats(true), cover.positions, onCover.faces),
     body: tieToFaces(flat(inCar), floats(false), body.positions, onBody.faces),
     anchor: anchorTo(FRAME, [0, 1, 2], position, quaternion),
   };
 }
 
-/** Where `hold` puts its fitting (the bumper's frame) with the cover's mesh at `cover`, laid at `pose` in the car's frame on the body's skin `skin`. Allocates nothing. */
-export function poseHeld(hold: FittingHold, cover: Float32Array, skin: Float32Array, pose: THREE.Matrix4, outPos: THREE.Vector3, outQuat: THREE.Quaternion): void {
+/** Where `hold` puts its fitting (its panel's frame) with that panel's mesh at `panel`, which stands at `pose` in the car's frame, and the body's skin at `skin`. Allocates nothing. */
+export function poseHeld(hold: FittingHold, panel: Float32Array, skin: Float32Array, pose: THREE.Matrix4, outPos: THREE.Vector3, outQuat: THREE.Quaternion): void {
   poseTied(hold.body, skin, CORNERS);
   moveBy(CORNERS, hold.body.points, _inverse.copy(pose).invert().elements);
-  poseTied(hold.cover, cover, CORNERS);
+  poseTied(hold.panel, panel, CORNERS);
   frameCorners();
   poseOnSkin(hold.anchor, FRAME, outPos, outQuat);
 }

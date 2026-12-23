@@ -3,7 +3,7 @@ import { computeNormalsFast } from "../deform/fast-normals.ts";
 import { shellGrid } from "./car-bumper-shell.ts";
 import type { BodyStyle } from "./car-variants.ts";
 import { type CoverTie, moveBy, poseTied, tieToFaces } from "./cover-tie.ts";
-import { type FittingHold, type FittingSeat, holdFitting } from "./fitting-hold.ts";
+import { type FittingHold, type FittingSeat, holdFitting, type Lid } from "./fitting-hold.ts";
 import { lampRange } from "./bumper-lamps.ts";
 import { FITTING_ATTRIBUTE, FITTING_TONE } from "./constants.ts";
 
@@ -145,8 +145,8 @@ function lampsOn(geometry: THREE.BufferGeometry, places: Float64Array, faces: In
   return tieToFaces(at, Array.from({ length: position.count - lamps.from }, (_, i) => (lamps.from + i) * 3), places, faces);
 }
 
-/** `style`'s `front` or rear cover (its drawn mesh `geometry`, at rest, its `fitting` at its seat) tied to its body's rest skin, built by the style's first car. */
-export function coverRideOf(style: BodyStyle, front: boolean, geometry: THREE.BufferGeometry, body: THREE.BufferGeometry, skin: Float32Array, fitting: FittingSeat): CoverRide {
+/** `style`'s `front` or rear cover (its drawn mesh `geometry`, at rest, its `fitting` at its seat, the boot's `lid` beside a rear one) tied to its body's rest skin, built by the style's first car. */
+export function coverRideOf(style: BodyStyle, front: boolean, geometry: THREE.BufferGeometry, body: THREE.BufferGeometry, skin: Float32Array, fitting: FittingSeat, lid: Lid | null): CoverRide {
   const end = front ? "front" : "rear";
   const known = RIDES.get(style)?.[end];
   if (known) return known;
@@ -164,7 +164,7 @@ export function coverRideOf(style: BodyStyle, front: boolean, geometry: THREE.Bu
     ...tieToSkin(places, normalsAt(faces, places), index, beside),
     ...on,
     lamps: lampsOn(geometry, places, faces, seated),
-    fitting: holdFitting(fitting, front, { index: geometry.getIndex()!.array, positions: rest, counts: (v) => covers.has(v) }, { index, positions: skin, counts: () => true }, seated),
+    fitting: holdFitting(fitting, front, { index: geometry.getIndex()!.array, positions: rest, counts: (v) => covers.has(v) }, { index, positions: skin, counts: () => true }, lid, seated),
     rest,
     facePoints: on.points.filter((v) => s * rest[v + 2]! > face - FACE_EPS),
     face: s * face,
