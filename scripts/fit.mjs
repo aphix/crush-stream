@@ -114,7 +114,7 @@ function print({ rows, known, other }, against) {
   const read = rows.filter((row) => row.note === "" || isUnread(row)).sort((a, b) => badness(b) - badness(a));
   const seen = new Set();
   if (there) console.log(`here: ${commitOf(fileURLToPath(new URL("..", import.meta.url)))}, there: ${commitOf(values.against)} (${values.against}); the last word of a line is said of there`);
-  console.log(`mark ${"style".padEnd(10)}${"state".padEnd(13)}${"part".padEnd(30)}${"out".padStart(6)} ${"in".padStart(6)} ${"moved".padStart(6)} ${"cm2 built>now"}  read${there ? " | there: the same" : ""} | where | sits on (source)`);
+  console.log(`mark ${"style".padEnd(10)}${"state".padEnd(13)}${"part".padEnd(30)}${"out".padStart(6)} ${"in".padStart(6)} ${"moved".padStart(6)} ${"cm2 built>now"}  read${there ? " | these four columns there, and what there is beside here" : ""} | where | sits on (source)`);
   for (const row of read) {
     const key = `${row.style} ${row.part}`;
     if (seen.has(key)) continue;
