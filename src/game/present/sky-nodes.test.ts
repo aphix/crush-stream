@@ -9,7 +9,7 @@ import { FAR_DEPTH, SkyDome } from "./sky-dome.ts";
 import { provideNodePatches } from "./node-patches.ts";
 import { nodeFormOf } from "./shader-port.ts";
 import { installNodePatches } from "./webgpu-boot.ts";
-import { buildAsDrawn, buildShader, refreshOnLaterFrame, shaderRenderer, textureReads, uniformBuffers, upscalerRenderer, vertexAttributes } from "./wgsl-build.test-util.ts";
+import { buildAsDrawn, buildShader, hashNumbers, refreshOnLaterFrame, shaderRenderer, textureReads, uniformBuffers, upscalerRenderer, vertexAttributes } from "./wgsl-build.test-util.ts";
 
 stubBrowser();
 provideNodePatches();
@@ -107,6 +107,15 @@ describe("given the sky dome on the WebGPU path", () => {
   it("when its fragment stage is built, then the procedural sky's hash is in it", () => {
     const { dome, material } = domeNodes();
     expect(buildShader(shaderRenderer(element()), dome.mesh, material).fragment).toContain(PCG_MULTIPLIER);
+  });
+
+  it("when its fragment stage is built, then it hashes with every number the GLSL does, so the clouds and stars stand in the same places", () => {
+    const { dome, material } = domeNodes();
+    const drawn = materialOf(dome.mesh);
+    must(drawn instanceof THREE.ShaderMaterial, "the dome is drawn by a ShaderMaterial");
+    const { all, missing } = hashNumbers(drawn.fragmentShader, buildShader(shaderRenderer(element()), dome.mesh, material).fragment);
+    expect(all.length, "numbers in the GLSL's hashes").toBeGreaterThanOrEqual(3);
+    expect(missing.join(), "hash numbers WebGPU lacks").toBe("");
   });
 
   it("when its fragment stage is built, then the picture's bearing is in it", () => {

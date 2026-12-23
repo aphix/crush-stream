@@ -4,6 +4,7 @@ import { MeshStandardNodeMaterial, NodeMaterial } from "three/webgpu";
 import { element, stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { MAT, type MaterialId } from "../kernel/material-ids.ts";
 import { must } from "../kernel/must.test-util.ts";
+import { compileHooks } from "../vehicle/car-detail-map.test-util.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
 import { applyNodePatches } from "../vehicle/material-seam.ts";
 import { GROUND_LEVEL } from "../scenes/constants.ts";
@@ -12,12 +13,12 @@ import { FountainSystem } from "./fountain-system.ts";
 import { dressPaving, layBrick } from "./ground-relief.ts";
 import { provideNodePatches } from "./node-patches.ts";
 import { LeafMaterial, leafDepth, NatureMaterial } from "./nature-look.ts";
-import { materialReferenceTo, readFor } from "./node-graph.test-util.ts";
+import { materialReferenceTo, readFor, valueOf } from "./node-graph.test-util.ts";
 import { makePrefabMaterials, raceTextures } from "./prefabs.ts";
 import { applyMacro, applyMottle } from "./track-mesh.ts";
 import { applyWaterLook } from "./water-look.ts";
 import { installNodePatches } from "./webgpu-boot.ts";
-import { branchedImplicitReads, buildShader, fixedLevelReads, litScene, shaderRenderer } from "./wgsl-build.test-util.ts";
+import { branchedImplicitReads, buildShader, fixedLevelReads, hashNumbers, litScene, shaderRenderer } from "./wgsl-build.test-util.ts";
 
 stubBrowser();
 
@@ -66,6 +67,46 @@ describe("given the nature and leaf materials on the WebGPU path", () => {
     second.color.set(0x336699);
     const reference = materialReferenceTo(patched(first).colorNode, "color");
     expect(readFor(reference, second), "the colour drawn").toBe(second.color);
+  });
+
+  it("when a leaf card and the bark are seen from behind, then the leaf's normal is turned back to the way it was modelled, and the bark's stays turned to the eye", () => {
+    const normal = patched(new LeafMaterial(new THREE.Texture())).setupNormal();
+    /** The normal's height at a fragment of class `id`, whose modelled normal is straight up and which three has turned over. */
+    const heightOf = (id: MaterialId): unknown => {
+      const lanes = valueOf(normal, (node) => {
+        if (node.type === "MaterialNode") return [0, -1, 0];
+        if (node.type === "FrontFacingNode") return false;
+        return "isShaderCallNodeInternal" in node ? id : undefined;
+      });
+      must(typeof lanes === "object", "a normal has three lanes");
+      return lanes[1];
+    };
+    expect(heightOf(MAT.CONIFER_FOLIAGE), "a leaf").toBe(1);
+    expect(heightOf(MAT.TREE_BARK), "bark").toBe(-1);
+  });
+});
+
+describe("given the materials whose colour comes from hashed noise, built for both renderers", () => {
+  it("when their shaders are written, then WebGPU hashes with every number WebGL does, so moss, dust, ground patches, bricks and caustics lie in the same places", () => {
+    const mottled = terrain(MAT.GENERIC);
+    applyMottle(mottled);
+    const strip = terrain(MAT.GENERIC);
+    applyMacro(strip);
+    const bricks = untagged(MAT.CONCRETE);
+    dressPaving(bricks);
+    layBrick(bricks);
+    const pool = new THREE.MeshStandardMaterial({ vertexColors: true });
+    applyWaterLook(pool);
+    const renderer = shaderRenderer(element());
+    installNodePatches(renderer.library);
+    const scene = litScene(renderer);
+    for (const [name, material] of Object.entries({ rock: tagMaterial(new NatureMaterial(), MAT.GENERIC), tree: tagMaterial(new LeafMaterial(), MAT.GENERIC), terrain: mottled, strip, bricks, pool })) {
+      const node = renderer.library.fromMaterial(material);
+      must(node instanceof NodeMaterial, "a node material");
+      const { all, missing } = hashNumbers(compileHooks(material).fragmentShader, buildShader(renderer, new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material), node, scene).fragment);
+      expect(all.length, `${name}: numbers in the GLSL's hashes`).toBeGreaterThanOrEqual(2);
+      expect(missing.join(), `${name}: hash numbers WebGPU lacks`).toBe("");
+    }
   });
 });
 

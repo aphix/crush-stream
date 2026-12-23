@@ -67,7 +67,7 @@ export const KIT_HOUSE_BACK = drawnHalf(LAYOUT.houseDepth);
 export const KIT_LOOK = { litShare: WINDOW_LIT_SHARE, seedHash: [0.0791, 0.1137], houseBack: KIT_HOUSE_BACK } as const;
 
 /** A house's seed from where it stands, then its windows light once the shared glow passes it (and only a share of houses light them). */
-const KIT_SEED = "fract(dot(instanceMatrix[3].xz, vec2(0.0791, 0.1137)))";
+const KIT_SEED = `fract(dot(instanceMatrix[3].xz, vec2(${KIT_LOOK.seedHash.join(", ")})))`;
 
 const KIT_HOUSE_POINT = "kitHouse";
 

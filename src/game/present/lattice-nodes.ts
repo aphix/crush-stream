@@ -15,12 +15,12 @@ const FIRST_MULTIPLIER = 0x85ebca6b;
 const SECOND_MULTIPLIER = 0xc2b2ae35;
 const HASH_SPAN = 4294967296;
 
-/** The 32-bit hash of lattice point (a, b) the GLSL noises share (`uint(a * 7919 + b) ^ salt`, then two multiply and xor-shift rounds); wraps as unsigned arithmetic does. */
-export function latticeBits(a: Node<"int">, b: Node<"int">, salt: number): Node<"uint"> {
+/** The 32-bit hash of lattice point (a, b) the GLSL noises share (`uint(a * 7919 + b) ^ salt`, then two multiply and xor-shift rounds); wraps as unsigned arithmetic does. `secondMultiplier`: the second round's, where a GLSL hash has its own. */
+export function latticeBits(a: Node<"int">, b: Node<"int">, salt: number, secondMultiplier = SECOND_MULTIPLIER): Node<"uint"> {
   const seeded = uint(a.mul(7919).add(b)).bitXor(uint(salt));
   const first = seeded.mul(uint(FIRST_MULTIPLIER));
   const mixed = first.bitXor(first.shiftRight(uint(13)));
-  const second = mixed.mul(uint(SECOND_MULTIPLIER));
+  const second = mixed.mul(uint(secondMultiplier));
   return second.bitXor(second.shiftRight(uint(16)));
 }
 

@@ -39,8 +39,9 @@ type CoatTerms = { direct: Node<"vec3">; indirect: Node<"vec3"> };
 function coatTermsOf(model: object): CoatTerms | null {
   const direct: unknown = "clearcoatSpecularDirect" in model ? model.clearcoatSpecularDirect : null;
   const indirect: unknown = "clearcoatSpecularIndirect" in model ? model.clearcoatSpecularIndirect : null;
-  const isVec3 = (value: unknown): value is Node<"vec3"> => typeof value === "object" && value !== null && "nodeType" in value && value.nodeType === "vec3";
-  return isVec3(direct) && isVec3(indirect) ? { direct, indirect } : null;
+  // Null where the material has no clear coat. The type is not asked: three leaves a variable's `nodeType` null until it builds.
+  const isTerm = (value: unknown): value is Node<"vec3"> => typeof value === "object" && value !== null && "isNode" in value;
+  return isTerm(direct) && isTerm(indirect) ? { direct, indirect } : null;
 }
 
 /** What a patch contributes after the lights and the environment are summed (`lights_fragment_end`): the reflected light and the clear coat's terms. */

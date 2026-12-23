@@ -65,12 +65,15 @@ if (uNatureLook > 0.5) {
 }
 diffuseColor.rgb *= natureShade;`;
 
+/** The second multiplier of the nature hash, not the ground hashes' (`0xc2b2ae35`): another one is another pattern, and dust lies where moss did. */
+export const NATURE_HASH_SECOND = 3266489917;
+
 const NATURE_NOISE = /* glsl */ `
 float natureHash(ivec2 p) {
   uint x = uint(p.x * 7919 + p.y) ^ 2654435769u;
   x *= 2246822507u;
   x ^= x >> 13u;
-  x *= 3266489917u;
+  x *= ${NATURE_HASH_SECOND}u;
   x ^= x >> 16u;
   return float(x) / 4294967296.0;
 }

@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { abs, attribute, diffuseColor, faceDirection, Fn, float, floor, fract, If, int, ivec2, max, min, mix, normalWorld, positionGeometry, positionWorld, pow, select, smoothstep, texture, varying, vec3, vec4 } from "three/tsl";
 import type { Node, NodeMaterial } from "three/webgpu";
 import { MAT } from "../kernel/material-ids.ts";
+import { asNode } from "../vehicle/car-look-stack.ts";
 import { MATERIAL_ATTRIBUTE } from "../vehicle/material-class.ts";
 import { materialProperty } from "../vehicle/node-parts.ts";
 import { followNumber, latticeBits, unitHash } from "./lattice-nodes.ts";
@@ -24,6 +25,7 @@ import {
   LEAF_DEPTH_NODE_PATCH,
   LEAF_NODE_PATCH,
   MOSS,
+  NATURE_HASH_SECOND,
   NATURE_LOOK,
   NATURE_NODE_PATCH,
   PATCH_CELL,
@@ -48,7 +50,7 @@ function natureNoise(p: Node<"vec2">): Node<"float"> {
   const local = fract(p);
   const f = local.mul(local).mul(float(3).sub(local.mul(2)));
   const cell = ivec2(floor(p));
-  const corner = (dx: number, dy: number) => unitHash(latticeBits(cell.x.add(dx), cell.y.add(dy), HASH_SALT));
+  const corner = (dx: number, dy: number) => unitHash(latticeBits(cell.x.add(dx), cell.y.add(dy), HASH_SALT, NATURE_HASH_SECOND));
   return mix(mix(corner(0, 0), corner(1, 0), f.x), mix(corner(0, 1), corner(1, 1), f.x), f.y);
 }
 
@@ -90,10 +92,6 @@ function leafClump(world: Node<"vec3">): Node<"float"> {
   return natureNoise(p.xz.add(p.y.mul(LEAF_SKEW))).mul(0.5).add(natureNoise(p.zy.mul(LEAF_SECOND_SCALE).add(LEAF_SECOND_OFFSET)).mul(0.5));
 }
 
-function isVec3(node: Node): node is Node<"vec3"> {
-  return node.nodeType === "vec3";
-}
-
 /** Leaves: the atlas colours leaf-class fragments only (bark and soil keep the material's own colour), their bent normal is the same on both faces, and they clump in light and dark. */
 function leafNodes(node: NodeMaterial, source: THREE.Material): void {
   if (source instanceof THREE.MeshStandardMaterial && source.map !== null) {
@@ -109,10 +107,8 @@ function leafNodes(node: NodeMaterial, source: THREE.Material): void {
     });
   };
   const stockNormal = node.setupNormal.bind(node);
-  node.setupNormal = () => {
-    const normal = stockNormal();
-    return isVec3(normal) ? select(isLeafFragment, normal.mul(faceDirection), normal) : normal;
-  };
+  // three turned the normal to the face seen; a leaf's is turned back. The normal stays out of the select: its derivatives have no value in a branch a quad's lanes split.
+  node.setupNormal = () => asNode(stockNormal(), "vec3").mul(select(isLeafFragment, faceDirection, float(1)));
 }
 
 /** The leaf shadow depth's cut: leaf-class fragments are dropped below the atlas's alpha test. */

@@ -14,8 +14,9 @@ import { scraped, wearOf } from "../present/paint-scratch.test-util.ts";
 import { SPRAY_NODE_PATCH, SprayBitmap } from "../present/spray.ts";
 import { installNodePatches } from "../present/webgpu-boot.ts";
 import { valueOf } from "../present/node-graph.test-util.ts";
-import { buildShader, shaderRenderer, textureReads, upscalerRenderer, writesTo } from "../present/wgsl-build.test-util.ts";
+import { buildShader, hashNumbers, litScene, shaderRenderer, textureReads, upscalerRenderer, writesTo } from "../present/wgsl-build.test-util.ts";
 import { fleetClass, fleetStyle } from "../scenes/fleet.ts";
+import { compileHooks } from "./car-detail-map.test-util.ts";
 import { DETAIL_NODE_PATCH } from "./car-detail-map.ts";
 import { applyCarFinish, FINISH_NODE_PATCHES } from "./car-finish.ts";
 import { carLookOf, type Rgb } from "./car-look-stack.ts";
@@ -92,6 +93,26 @@ describe("given a car's body paint, patched for the shared highlight cap, primer
     const { layers, shared } = layersOf(SCRATCH_NODE_PATCHES.paint, paint);
     expect([layers.normals, layers.coatNormals], "normal, clear coat normal").toEqual([1, 1]);
     expect(shared, "the wear terms").toContain("wear");
+  });
+
+  /** The paint's fragment stage as WebGPU draws it in a lit scene. */
+  function litPaint(): string {
+    const renderer = shaderRenderer(element());
+    installNodePatches(renderer.library);
+    const node = renderer.library.fromMaterial(paint);
+    must(node instanceof NodeMaterial, "a node material");
+    return buildShader(renderer, new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), paint), node, litScene(renderer)).fragment;
+  }
+
+  it("when its shader is written, then the candy film tints both of the clear coat's reflections, the lights' and the sky's", () => {
+    const fragment = litPaint();
+    for (const term of ["clearcoatSpecularDirect", "clearcoatSpecularIndirect"]) expect(fragment.includes(`${term} = ( ${term} * `), `${term} is tinted`).toBe(true);
+  });
+
+  it("when its shader is written, then WebGPU hashes with every number WebGL does, so a car's scratches and rivets lie in the same places", () => {
+    const { all, missing } = hashNumbers(compileHooks(paint).fragmentShader, litPaint());
+    expect(all.length, "numbers in the GLSL's hashes").toBeGreaterThanOrEqual(4);
+    expect(missing.join(), "hash numbers WebGPU lacks").toBe("");
   });
 
   it("when a sprayed copy of it is built, then the spray adds its colour layer", () => {
