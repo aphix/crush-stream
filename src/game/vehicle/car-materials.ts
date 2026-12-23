@@ -147,7 +147,7 @@ export const WHEEL_NODE_PATCH = new NodePatch("makeWheelMaterial");
  * crown radius, and the sidewall bulges `tyreLoad.w` across near the foot. Wraps `capHighlights`' compile hook.
  */
 export function makeWheelMaterial(): THREE.MeshStandardMaterial {
-  return patchMaterial(makePartsMaterial(), {
+  return patchMaterial(makePartsMaterial("car-wheels"), {
     glsl: (shader) => {
       shader.vertexShader = shader.vertexShader
         .replace("#include <common>", "#include <common>\nattribute float smear;\nattribute float blur;\nattribute float tyre;\nattribute vec4 tyreLoad;\nvarying float vSmear;")

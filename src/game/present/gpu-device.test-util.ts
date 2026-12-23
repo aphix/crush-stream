@@ -79,6 +79,15 @@ class GpuPass {
     this.draw();
   }
 
+  /** The draws a render bundle recorded (three makes a texture's mip levels in bundles). */
+  executeBundles(bundles: readonly GpuPass[]): void {
+    for (const bundle of bundles) this.draws.push(...bundle.draws);
+  }
+
+  finish(): this {
+    return this;
+  }
+
   setPipeline(): void {}
   setIndexBuffer(): void {}
   setViewport(): void {}
@@ -154,11 +163,15 @@ export class GpuStandIn {
   }
 
   createRenderPipeline(): object {
-    return {};
+    return { getBindGroupLayout: () => ({}) };
   }
 
   createRenderPipelineAsync(): Promise<object> {
-    return Promise.resolve({});
+    return Promise.resolve(this.createRenderPipeline());
+  }
+
+  createRenderBundleEncoder(): GpuPass {
+    return new GpuPass();
   }
 
   createShaderModule(): object {
