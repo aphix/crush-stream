@@ -1,18 +1,19 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { uniformArray } from "three/tsl";
+import { uniform, uniformArray } from "three/tsl";
 import { NodeMaterial } from "three/webgpu";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { uploadRange } from "../vehicle/buffer-store.ts";
 import { markSkinDynamic } from "../deform/fast-normals.ts";
 import { stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { drawNextFrame, standInRenderer } from "./gpu-device.test-util.ts";
-import { sendAttributesOnChange, sendTablesOnChange } from "./gpu-writes.ts";
+import { sendAttributesOnChange, sendUniformsOnChange } from "./gpu-writes.ts";
 
 stubBrowser();
 
 const SKIN = "skin";
-/** What three labels a uniform array's own buffer with. */
+/** What three labels a draw's own group of single uniforms with, and a uniform array's own buffer. */
+const OBJECT_GROUP = "_object_";
 const TABLE = "UniformBuffer_";
 
 const asText = (floats: Float32Array<ArrayBuffer>): string => Buffer.from(new Uint8Array(floats.buffer)).toString("base64");
@@ -44,7 +45,7 @@ describe("given a car body drawn by WebGPU whose skin is marked as one a crash r
     const { gpu, drive } = await drivenBody();
     for (let frame = 0; frame < 3; frame++) drive();
     expect(gpu.drawn.length, "frames drawn").toBe(3);
-    expect(gpu.sent("_object_").length, "sends of the body's place").toBeGreaterThanOrEqual(3);
+    expect(gpu.sent(OBJECT_GROUP).length, "sends of the body's place").toBeGreaterThanOrEqual(3);
     expect(gpu.sent(SKIN), "sends of its skin").toHaveLength(0);
   });
 
@@ -63,7 +64,7 @@ describe("given a car body drawn by WebGPU whose skin is marked as one a crash r
 /** Two cars whose paints read one table of spatter colours, drawn once by WebGPU. */
 async function spatteredCars() {
   const { renderer, gpu } = await standInRenderer();
-  sendTablesOnChange(renderer);
+  sendUniformsOnChange(renderer);
   const colours = [new THREE.Vector4(0.25, 0.5, 0.75, 1), new THREE.Vector4(1, 0, 0, 1)];
   const paint = new NodeMaterial();
   paint.colorNode = uniformArray<"vec4">(colours, "vec4").element(1);
@@ -108,5 +109,29 @@ describe("given two cars drawn by WebGPU whose paints read one table of colours"
     draw();
     expect(gpu.sent(TABLE).length, "sends to the car that is back").toBe(1);
     expect(drawnAsTheyStand(), "both cars in the new colour").toBe(2);
+  });
+});
+
+describe("given a mesh drawn by WebGPU whose paint multiplies three uniforms", () => {
+  it("when it moves and the first and the last of them change, then one write carries it all and the draw reads the new two and the old one between", async () => {
+    const { renderer, gpu } = await standInRenderer();
+    sendUniformsOnChange(renderer);
+    const [first, middle, last] = [0.3125, 0.4375, 0.5625].map((value) => uniform(new THREE.Vector4().setScalar(value)));
+    const paint = new NodeMaterial();
+    paint.colorNode = first!.mul(middle!).mul(last!);
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(), paint);
+    mesh.frustumCulled = false;
+    const scene = new THREE.Scene().add(mesh);
+    const camera = new THREE.PerspectiveCamera();
+    drawNextFrame(renderer, scene, camera);
+    gpu.forget();
+    mesh.position.x = 0.8125;
+    first!.value.setScalar(0.6875);
+    last!.value.setScalar(0.9375);
+    drawNextFrame(renderer, scene, camera);
+    expect(gpu.sent(OBJECT_GROUP).length, "writes of the draw's own uniforms").toBe(1);
+    const read = gpu.drawn.flatMap((held) => held.split("|")).flatMap((bytes) => Array.from(new Float32Array(Uint8Array.from(Buffer.from(bytes, "base64")).buffer)));
+    for (const value of [0.8125, 0.6875, 0.4375, 0.9375]) expect(read.includes(value), `the draw reads ${value}`).toBe(true);
+    for (const value of [0.3125, 0.5625]) expect(read.includes(value), `the draw still reads ${value}`).toBe(false);
   });
 });
