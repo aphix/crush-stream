@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
-import { growDrawn } from "./car-parts.ts";
 import { CAR_STYLE_IDS, type CarStyleId } from "./car-variants.ts";
 import { CarFit } from "./fit-read.test-util.ts";
 import { carInFitState } from "./fit-states.test-util.ts";
@@ -115,23 +114,10 @@ describe("given a hatchback whose bumper hangs after four hits, its grille left 
   const offBumper = ({ bumper, grille }: ReturnType<typeof hung>): number =>
     new THREE.Vector3().setFromMatrixPosition(grille.matrixWorld).distanceTo(new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().multiplyMatrices(bumper.object.matrixWorld, grille.matrix)));
 
-  it("when the dummies' world asks for the bumper's box, then it has the grille on the bumper, and the grille is drawn on the nose after", () => {
-    const { car, bumper, grille } = hung();
-    car.group.updateMatrixWorld(true);
-    expect(offBumper({ car, bumper, grille }), "the control: the grille is drawn off its bumper (m)").toBeGreaterThan(0.02);
-    const box = new THREE.Box3();
-    car.partBox(car.partList.indexOf(bumper), box);
-    expect(offBumper({ car, bumper, grille }), "after the box was read (m)").toBeGreaterThan(0.02);
-    grille.standOn(null);
-    bumper.object.updateWorldMatrix(true, true);
-    const carried = new THREE.Box3();
-    growDrawn(bumper.object, carried, bumper.object.matrixWorld.clone().invert());
-    expect([...box.min.toArray(), ...box.max.toArray()].join(), "the box with the grille on the bumper").toBe([...carried.min.toArray(), ...carried.max.toArray()].join());
-  });
-
   it("when the bumper tears off, then the grille flies on it", () => {
     const { car, bumper, grille } = hung();
-    expect(grille.stands, "the control: it stood on the nose").toBe(true);
+    car.group.updateMatrixWorld(true);
+    expect(offBumper({ car, bumper, grille }), "the control: it was drawn on the nose, off its bumper (m)").toBeGreaterThan(0.02);
     car["detachPart"](bumper, 0, new THREE.Vector3());
     bumper.object.updateMatrixWorld(true);
     expect(grille.loose && !grille.stands, "loose, on its bumper").toBe(true);

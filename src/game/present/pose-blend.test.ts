@@ -7,6 +7,7 @@ import { QUIET_HZ } from "../kernel/constants.ts";
 import { applyDrive } from "../vehicle/car-drive.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { buildCar } from "../vehicle/drawn-body.test-util.ts";
+import { STYLE_CLASS } from "../vehicle/vehicle-classes.ts";
 import { PoseBlend } from "./pose-blend.ts";
 
 const STEP_S = 1 / QUIET_HZ;
@@ -136,6 +137,67 @@ describe("given a police car being crushed off camera with its siren lit", () =>
     openHood(car);
     const wrong = under.flatMap((at) => [at, at + 1, at + 2]).filter((at) => bodyOf(car)[at] !== own[at]);
     expect(wrong, "skin numbers under the open hood that are not as written").toHaveLength(0);
+  });
+});
+
+/** How hard (m/s) the undented car's nose is hit, how many frames of that crush are drawn, and how far (m) out of a dented nose its grille stands. */
+const NOSE_HIT_MPS = 8;
+const NOSE_FRAMES = 12;
+const GRILLE_OUT_M = 0.003;
+/** The least (m) the nose must travel between two writes for a grille drawn at the wrong one to tell, and the most a right one is off. */
+const NOSE_TRAVEL_M = 0.005;
+const SAME_PLACE_M = 1e-5;
+
+/** One write of the front bumper's place on the nose, before it hangs, and the frame it came on. */
+interface NoseWrite {
+  frame: number;
+  position: THREE.Vector3;
+  quaternion: THREE.Quaternion;
+  scale: THREE.Vector3;
+}
+
+function noseWrite(car: DeformableCar, frame: number): NoseWrite {
+  const write = { frame, position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), scale: new THREE.Vector3() };
+  car["coverPoses"][0].decompose(write.position, write.quaternion, write.scale);
+  if (car.deform.skinBaked) write.position.z += GRILLE_OUT_M;
+  return write;
+}
+
+/** How far (m) `car`'s grille is drawn from where it stands `t` of the way from write `a` to write `b`. */
+function grilleOff(car: DeformableCar, a: NoseWrite, b: NoseWrite, t: number): number {
+  const grille = car["fittingOf"](0);
+  car.group.updateMatrixWorld(true);
+  const stands = new THREE.Matrix4().compose(a.position.clone().lerp(b.position, t), a.quaternion.clone().slerp(b.quaternion, t), a.scale.clone().lerp(b.scale, t));
+  const at = new THREE.Vector3().setFromMatrixPosition(stands.premultiply(car["bumperParts"][0].object.parent!.matrixWorld).multiply(grille.matrix));
+  return at.distanceTo(new THREE.Vector3().setFromMatrixPosition(grille.matrixWorld));
+}
+
+describe("given an undented hatchback whose nose is struck, its grille held on that nose", () => {
+  it("when each frame of the crush is drawn half way through its step, from the first dent on, then the grille is drawn as far between the nose's last two places as the bumper is, and after the draw it stands at the last", () => {
+    const car = buildCar("hatchback", STYLE_CLASS.hatchback);
+    car.spawnFacing(0, 0, 0, 0);
+    car.group.updateMatrixWorld(true);
+    car.updateSkin();
+    const stage = { car, world: newWorld([car]), blend: new PoseBlend() };
+    let [last, now] = [noseWrite(car, 0), noseWrite(car, 0)];
+    let travel = 0;
+    car.applyImpact(car.group.position.clone().addScaledVector(car.forward, 2.05), car.forward.clone().negate(), NOSE_HIT_MPS, NOSE_HIT_MPS);
+    for (let f = 1; f <= NOSE_FRAMES; f++) {
+      frame(stage, () => {
+        // A frame that wrote nothing draws the last write.
+        const t = now.frame === f ? (f - ALPHA - last.frame) / (f - last.frame) : 1;
+        expect(grilleOff(car, last, now, t), `frame ${f}: the drawn grille off its place between the two writes (m)`).toBeLessThan(SAME_PLACE_M);
+      }, () => {
+        const write = noseWrite(car, f);
+        if (write.position.equals(now.position) && write.quaternion.equals(now.quaternion) && write.scale.equals(now.scale)) return;
+        [last, now] = [now, write];
+        travel = Math.max(travel, last.position.distanceTo(now.position));
+      });
+      expect(car["bumperParts"][0].detached, "the control: the bumper is on the car").toBe(false);
+      expect(grilleOff(car, last, now, 1), `frame ${f}: after the draw, the grille off the last write (m)`).toBeLessThan(SAME_PLACE_M);
+    }
+    expect(car["fittingOf"](0).stands, "the control: the grille stands on the nose").toBe(true);
+    expect(travel, "the control: how far the nose went between two writes (m)").toBeGreaterThan(NOSE_TRAVEL_M);
   });
 });
 

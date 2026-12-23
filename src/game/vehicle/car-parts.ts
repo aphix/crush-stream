@@ -553,6 +553,7 @@ export abstract class CarParts extends CarGlass {
         const px = (asym < 0 ? -0.6 : 0.6) * p.object.scale.x;
         p.object.updateMatrix();
         this.fitCover(p, onRoad);
+        if (onRoad && fitting !== null) this.moveGrilleStand();
         // The ancestors' matrices do not change while a roll is searched (`hangBumper`): brought up to date once, each probe then poses the bumper alone.
         p.object.parent?.updateWorldMatrix(true, false);
         if (onRoad && flap !== 0) {
@@ -565,7 +566,7 @@ export abstract class CarParts extends CarGlass {
         }
         this.hangBumper(p, roll + flap, px);
         if (flap === 0) this.noteHang(p);
-        if (onRoad && fitting !== null) this.standGrille(fitting);
+        if (onRoad) fitting?.standOn(this.grilleStand);
       } else {
         const side = p.name === "mirrorL" ? -1 : 1;
         p.object.rotation.z += side * t * 1.4;
@@ -1290,20 +1291,12 @@ export abstract class CarParts extends CarGlass {
     super.shatterGlass(g);
   }
 
-  /** Part `slot`'s drawn box in its own frame into `out`, a bumper's with its fitting on it however it hangs; returns its object, its world matrix current: the dummies' world's stand-in for it. */
+  /** Part `slot`'s drawn box in its own frame into `out`; returns its object, its world matrix current: the dummies' world's stand-in for it. */
   partBox(slot: number, out: THREE.Box3): THREE.Object3D {
     if (this.wait.owed) this.settleOwed();
-    const p = this.parts[slot]!;
-    const o = p.object;
-    const fitting = p === this.bumperParts[0] && !p.detached ? this.fittingOnBody(0) : null;
-    const stood = fitting?.stands ?? false;
-    fitting?.standOn(null);
+    const o = this.parts[slot]!.object;
     o.updateWorldMatrix(true, true);
     growDrawn(o, out.makeEmpty(), _frame.copy(o.matrixWorld).invert());
-    if (stood) {
-      this.standGrille(fitting!);
-      fitting!.updateWorldMatrix(false, false);
-    }
     return o;
   }
 
@@ -1783,14 +1776,15 @@ export abstract class CarParts extends CarGlass {
     return n;
   }
 
-  /** Every part's object, torn or not, in `parts` order: what `PoseBlend` draws between two poses while the part is on the car (`partOn`). */
+  /** Every part's object, torn or not, in `parts` order, then the stand of a grille that stays on the nose: what `PoseBlend` draws between two poses while the part, or the front bumper, is on the car (`partOn`). */
   partObjects(): THREE.Object3D[] {
-    return this.parts.map((p) => p.object);
+    const objects = this.parts.map((p) => p.object);
+    return this.fittingOnBody(0) === null ? objects : [...objects, this.grilleStand];
   }
 
-  /** Part `i` of `partObjects` is still on the car (a torn one is a `freeObjects` body). */
+  /** Object `i` of `partObjects` is still on the car (a torn one is a `freeObjects` body). */
   partOn(i: number): boolean {
-    return !this.parts[i]!.detached;
+    return !(this.parts[i] ?? this.bumperParts[0]).detached;
   }
 
   /** A popped hub's wheel leaves the car: a world object where its hub is, at the hub's velocity. */

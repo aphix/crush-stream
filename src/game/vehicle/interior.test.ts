@@ -15,12 +15,16 @@ import { cabinGeometry, cageInterior, doorCardGeometry } from "./interior-geomet
 import { CarCabin, driverSeat } from "./interior.ts";
 import { PartBatch } from "./part-batch.ts";
 import { carPartSeats, PART_KIND, PART_KINDS, partGeometry, type PartSeat } from "./part-geometry.ts";
+import { ownGeometry } from "./car-templates.ts";
 import { paint } from "./test-support.ts";
 import { carInState } from "./drawn-body.test-util.ts";
 import { assignClass, CLASSES, STYLE_CLASS } from "./vehicle-classes.ts";
 import { must } from "../kernel/must.test-util.ts";
 
 const mm = (v: THREE.Vector3): string => v.toArray().map((x) => x.toFixed(3)).join();
+
+/** `style`'s body as a car builds it, on which its cabin holds the crash bars. */
+const bodyOf = (style: BodyStyle): THREE.Mesh => new THREE.Mesh(ownGeometry(style, "body"));
 
 /** A car whose private parts a row can tear and read. */
 class Probe extends DeformableCar {
@@ -36,7 +40,7 @@ describe("given a style with seats of its own", () => {
   const own: BodyStyle = { ...CAR_STYLES.sedan, seats: { front: [0.41, 0.47, -0.08], rear: [0.5, -0.5] } };
   const build = (style: BodyStyle) => {
     const seats = carPartSeats();
-    new CarCabin(style, seats, new THREE.Group());
+    new CarCabin(style, seats, new THREE.Group(), bodyOf(style));
     const of = (kind: number): PartSeat[] => seats.filter((s) => s.kind === kind);
     return { front: of(PART_KIND.seatFront), rear: of(PART_KIND.seatRear)[0]! };
   };
@@ -75,7 +79,7 @@ describe("given every style and the cage interior, with the driver on the car's 
       const seat = driverSeat(style);
       expect(seat.hip.x > 0.2 && seat.wheel.x > 0.2, `${id}: H-point x ${seat.hip.x.toFixed(2)}, wheel x ${seat.wheel.x.toFixed(2)}`).toBeTruthy();
       const seats = carPartSeats();
-      new CarCabin(style, seats, new THREE.Group());
+      new CarCabin(style, seats, new THREE.Group(), bodyOf(style));
       const driver = seats.find((s) => s.kind === PART_KIND.seatFront)!;
       const wheel = seats.find((s) => s.kind === PART_KIND.wheel)!;
       expect(driver.position.x > 0.2 && wheel.position.x > 0.2, `${id}: drawn driver's seat x ${driver.position.x.toFixed(2)}, wheel x ${wheel.position.x.toFixed(2)}`).toBeTruthy();
@@ -108,7 +112,7 @@ describe("given every style's seats", () => {
     for (const id of CAR_STYLE_IDS) {
       const style = CAR_STYLES[id];
       const seats = carPartSeats();
-      new CarCabin(style, seats, new THREE.Group());
+      new CarCabin(style, seats, new THREE.Group(), bodyOf(style));
       const front = seats.filter((s) => s.kind === PART_KIND.seatFront && s.parent !== null);
       const rear = seats.filter((s) => s.kind === PART_KIND.seatRear && s.parent !== null);
       expect(`${front.length} front, ${rear.length} rear`, id).toBe(`2 front, ${REAR_ROWS[id]} rear`);
@@ -133,7 +137,7 @@ describe("given every style's seats", () => {
     for (const id of CAR_STYLE_IDS) {
       const style = CAR_STYLES[id];
       const seats = carPartSeats();
-      new CarCabin(style, seats, new THREE.Group());
+      new CarCabin(style, seats, new THREE.Group(), bodyOf(style));
       const bay = seats.find((s) => s.kind === PART_KIND.engineBay)!;
       const under = placed(bay, () => true).filter((p) => p.y < floorY(p.z, style) - 1e-6);
       expect(under.length, `${id}: ${under.length} bay vertices under the floor pan, the lowest at y ${Math.min(...under.map((p) => p.y)).toFixed(3)}`).toBe(0);
@@ -659,7 +663,7 @@ describe("given every style's cabin as its glass shows it", () => {
     test(`when a ${id}'s cabin is built, then no point of its shell, seats, bench or wheel stands over the roof line or through the side glass, the windshield or the rear glass`, () => {
       const style = CAR_STYLES[id];
       const seats = carPartSeats();
-      new CarCabin(style, seats, new THREE.Group());
+      new CarCabin(style, seats, new THREE.Group(), bodyOf(style));
       const kinds = new Set<number>([PART_KIND.interior, PART_KIND.seatFront, PART_KIND.seatRear, PART_KIND.wheel]);
       const through: string[] = [];
       const [ws, wsTop, rg] = [style.windshield.base, style.windshieldTop, style.rearGlass];
