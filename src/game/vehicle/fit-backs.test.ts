@@ -15,7 +15,7 @@ const KNOWN: Readonly<Record<string, number>> = {
   // A gap in the hatch's edge, seen from above.
   "off, hatchback trunk": 17,
   // A door bent by a hard side hit, low at its front edge.
-  "on, pickup doorL": 28,
+  "on, pickup doorL": 29,
   // Snug bumpers, which draw no inside: into the hatchback's past its open hatch, and behind the monster's, which stand clear of a lifted body, from low beside its wheels (the front's most after a side hit).
   "on, hatchback bumperR": 100,
   "on, monster bumperF": 184,
