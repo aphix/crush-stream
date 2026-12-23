@@ -113,12 +113,12 @@ function worstOf(shown: readonly { now: Shown; built: number; toEye: THREE.Vecto
 }
 
 /** `part` as built on `on`, by the first way it can be calibrated: over the nearest face, or, for what stands in an opening (whose edge is nearest it), as let in; a sheet as let in first. */
-function builtReading(part: Triangles, on: readonly Faces[], over: readonly Faces[], { foot, sheet }: Held, shell: THREE.Vector3 | null): Reading {
+function builtReading(part: Triangles, on: readonly Faces[], over: readonly Faces[], { foot, sheet }: Held): Reading {
   let fault: unknown = null;
   for (const setIn of sheet ? [CABIN, null] : foot ? [null, CABIN] : [null]) {
     try {
-      const reading = readFit(part, on, { over, foot, setIn, shell });
-      calibrate(part, reading, (moved, since) => readFit(moved, on, { over, since, least: 0, shell }));
+      const reading = readFit(part, on, { over, foot, setIn });
+      calibrate(part, reading, (moved, since) => readFit(moved, on, { over, since, least: 0 }));
       return reading;
     } catch (error) {
       if (!(error instanceof Uncalibrated || error instanceof UnreadFit)) throw error;
@@ -275,16 +275,31 @@ export class CarFit {
     const loose = this.loose(held.rides);
     const [on, over] = this.surfacesOf(held);
     const triangles = this.trianglesIn(held.shape, loose, this.laidFrame(held.rides));
-    const shell = held.on.includes("body") ? CABIN : null;
     try {
       const since = this.state === "built" ? null : builtFit(this.style).readingOf(held.part);
-      const reading = since === null ? builtReading(triangles, on, over, held, shell) : readFit(triangles, on, { over, since, shell });
+      const reading = since === null ? builtReading(triangles, on, over, held) : readFit(triangles, on, { over, since, alike: true });
       this.readings.set(held.part, reading);
       return reading;
     } catch (error) {
       if (error instanceof Uncalibrated) this.readings.set(held.part, error);
       throw error;
     }
+  }
+
+  /** How far the vertices `held` still stands on (`Held.stands`) have moved off or into what they stood on as built. */
+  private edgeTravel(held: Held): Reading["moved"] {
+    const built = builtFit(this.style);
+    const was = built.held.find((one) => one.part === held.part)!;
+    const [rest, v] = [was.shape.geometry.getAttribute("position"), new THREE.Vector3()];
+    const edge = Array.from({ length: rest.count }, (_, k) => k).filter((k) => held.stands!(v.fromBufferAttribute(rest, k)));
+    const read = (fit: CarFit, own: Held, since?: Reading): Reading => {
+      const [on, over] = fit.surfacesOf(own);
+      const position = own.shape.geometry.getAttribute("position");
+      const matrix = fit.laidFrame(own.rides).clone().multiply(own.shape.object.matrixWorld);
+      const points = edge.flatMap((k) => v.fromBufferAttribute(position, k).applyMatrix4(matrix).toArray());
+      return readFit({ points }, on, { over, ...(since ? { since, alike: true } : {}) });
+    };
+    return read(this, held, read(built, was)).moved;
   }
 
   /** The reading of `part`; null for one this car has not. */
@@ -360,7 +375,8 @@ export class CarFit {
     const row: FitRow = { style, state, kind: held.kind, part, on: held.on.join(" and "), source: held.source, note: this.noteOn(held), fit: null, through: null, off: 0, most: pinnedCm2(held, style, state) };
     if (row.note !== "") return [row];
     try {
-      const { out, in: into, float, moved, read, past, hidden, hiddenBy, collapsed, setIn } = this.read(held);
+      const { out, in: into, float, moved: whole, read, past, hidden, hiddenBy, collapsed, setIn } = this.read(held);
+      const moved = held.stands === null || state === "built" ? whole : this.edgeTravel(held);
       row.fit = { out, in: into, float, moved, read, past, hidden, hiddenBy, collapsed, setIn };
       if (!held.folds) row.off = state === "built" ? float : Math.abs(moved.cm);
     } catch (error) {
