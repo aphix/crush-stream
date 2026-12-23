@@ -27,7 +27,8 @@ import { passesFor, smoothingNow, smoothNormals } from "./normal-smooth.ts";
 import { SCRATCH_MIN_SLIP } from "./paint-scrapes.ts";
 import { rideSkin } from "./trim-ride.ts";
 import { rideCover } from "./bumper-ride.ts";
-import { panelTiesOf } from "./panel-ties.ts";
+import { panelTiesOf, type SkinPart } from "./panel-ties.ts";
+import { brakeLampUnit, drawnLamp, sideMarkerUnit } from "./part-variants.ts";
 import { rideRim, SkinSink } from "./skin-sink.ts";
 import { tornSkinFor } from "./car-panels.ts";
 import { computeNormalsFast } from "../deform/fast-normals.ts";
@@ -56,6 +57,9 @@ const RIDE_STILL = 5e-4;
 /** How far a bumper hangs off its pose is told to its cover's skin in steps this fine (m, and in unit rotation components). */
 const HANG_STEP = 5e-4;
 const _hung = new THREE.Matrix4();
+/** Where the boot lid and the front bumper stand among the panels on the body's skin (`ties`). */
+const LID_AT = 1;
+const BUMPERS_AT = 4;
 
 /** A wreck rests this long (s) before it sleeps: a toppling pile pauses on the way over, and a monster settling on a bank creeps to its pose for most of a second after it first slows under `REST_SPEED`. */
 export const WRECK_REST_S = 1;
@@ -114,7 +118,9 @@ export class DeformableCar extends CarParts {
   get hingesLatched(): boolean {
     return !this.swingFree();
   }
-  /** The panels on the body's skin (`panelTiesOf`), in this order: hood, boot lid, left and right door, front and rear bumper. The lids' rims ride it; what they all hide of it is drawn sunk under them. */
+  /** The parts that sit on the body's skin (`partsOnSkin`). */
+  private readonly onSkin = this.partsOnSkin();
+  /** The panels on the body's skin (`panelTiesOf`), in this order: hood, boot lid, left and right door, front and rear bumper, then the parts on it. The lids' rims ride it; what they all hide of it is drawn sunk under them. */
   private readonly ties = panelTiesOf(
     this.style,
     [
@@ -125,6 +131,7 @@ export class DeformableCar extends CarParts {
       { geometry: this.bumperMeshes[0]!.geometry, rest: this.coverRides[0]!.rest, origin: this.bumperParts[0].restPos, rides: false, slivers: false },
       { geometry: this.bumperMeshes[1]!.geometry, rest: this.coverRides[1]!.rest, origin: this.bumperParts[1].restPos, rides: false, slivers: false },
     ],
+    this.onSkin,
     this.body.geometry,
     this.deform.restSkin,
   );
@@ -135,7 +142,7 @@ export class DeformableCar extends CarParts {
     { part: this.doorParts[1]!, mesh: this.doorMeshR, pose: null },
     { part: this.bumperParts[0], mesh: this.bumperMeshes[0]!, pose: this.coverHangs[0] },
     { part: this.bumperParts[1], mesh: this.bumperMeshes[1]!, pose: this.coverHangs[1] },
-  ], this);
+  ], this.onSkin, this);
   private cageRig: CageRig | null = null;
   /** The car's contact shape: its drawn body (`CarCage`), fitted by `refitCage`. */
   get cage(): CarCage {
@@ -770,6 +777,18 @@ export class DeformableCar extends CarParts {
     this.finishSkin();
     if (this.hullHelper?.visible) this.updateHullHelper();
     this.settleCasters();
+  }
+
+  /** What the car binds to its body's skin: each bumper's grille or plate, the lamps, the side markers and a high brake lamp. A lid's lamps are left out: the lid already hides the skin under them. */
+  private partsOnSkin(): SkinPart[] {
+    const fittings = [0, 1].flatMap((i): SkinPart[] => {
+      const { fitting } = this.coverRides[i]!;
+      const seat = this.fittingOf(i);
+      return fitting === null ? [] : [{ geometry: seat.drawn, seat, on: fitting.onLid ? LID_AT : BUMPERS_AT + i }];
+    });
+    const lamps = this.lamps.map(({ seat, kind, side }): SkinPart => ({ geometry: drawnLamp(this.style, kind, side).geometry, seat, on: -1 }));
+    const markers = this.lampFittings.filter(({ lid }) => lid === null).map(({ seat, kind }): SkinPart => ({ geometry: kind === "brake" ? brakeLampUnit() : sideMarkerUnit(), seat, on: -1 }));
+    return [...fittings, ...lamps, ...markers];
   }
 
   /** Last of every write of the drawn skin or of a panel over it: each bumper cover laid on it and hung, then what the panels of a dented car hide of it sunk under them (`SkinSink`). Whoever reads or writes that skin raises it first. */

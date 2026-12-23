@@ -800,7 +800,7 @@ export abstract class CarCore {
   }
 
   /** Bumper `i`'s rigid fitting (`CoverRide.fitting`): the front one's grille, the rear one's plate, which may hang on the boot lid (`FittingHold.onLid`). */
-  private fittingOf(i: number): PartSeat {
+  protected fittingOf(i: number): PartSeat {
     return this.partSeats[i === 0 ? PART_KIND.grille : PART_KIND.tailTrim]!;
   }
 

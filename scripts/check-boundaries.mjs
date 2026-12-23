@@ -124,7 +124,7 @@ const HOT = {
   "src/game/vehicle/fitting-hold.ts": ["poseHeld", "frameCorners"],
   "src/game/vehicle/cover-tie.ts": ["poseTied", "moveBy"],
   "src/game/vehicle/car-core.ts": ["poseFitting", "posePlate"],
-  "src/game/vehicle/skin-sink.ts": ["rideRim", "raise", "lay", "readPoses", "readDepths", "noteHome", "press", "keepFaces", "spread", "sunkAt", "turned", "giveBack", "openBy", "poseOf"],
+  "src/game/vehicle/skin-sink.ts": ["rideRim", "raise", "lay", "readPoses", "standing", "readDepths", "noteHome", "press", "keepFaces", "spread", "sunkAt", "turned", "giveBack", "openBy", "poseOf"],
   "src/game/vehicle/car.ts": ["raiseSkin", "settleOwed", "shellSkin", "fitCover", "layCover", "coverStale", "noteHang", "finishSkin", "syncPose", "stepBreakage", "updateSkin", "restPointOf", "surfaceAt", "cutAt", "scrape", "holdRewroteNormals", "roundHeldShells", "unheldSerial", "takeNetState", "netFrame", "waitForSkin", "drawNetSkin", "enterNetView", "rideMoved"],
   "src/game/vehicle/held-round.ts": ["draw"],
   "src/game/vehicle/normal-smooth.ts": ["roundRaw", "listAround", "smoothNormalsNear"],

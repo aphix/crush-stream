@@ -1,12 +1,12 @@
 import * as THREE from "three";
 import type { DetachPart } from "./car-core.ts";
-import type { PanelTies, RimRide, SinkRows } from "./panel-ties.ts";
+import type { PanelTies, RimRide, SinkRows, SkinPart } from "./panel-ties.ts";
 
 /** A lid or door swung further than this (rad) stands open: the skin under it is seen. */
 const STANDS_OPEN = 0.05;
 /** A point this little (m) short of its gap stands as it was built, to rounding: it sinks nothing. */
 const AS_BUILT_M = 1e-5;
-/** The furthest (m) a vertex is sunk. A point that stands further before its panel's face is not under it any more: it sinks nothing. */
+/** The furthest (m) a vertex is sunk, by all that hides it together. A point that stands further before its panel's face is not under it any more: it sinks nothing. */
 const DEEPEST_M = 0.04;
 /** A panel's face turned from a vertex's way in past this (cosine) has folded over and says nothing of what is under it. */
 const FOLDED_COS = 0.5;
@@ -55,13 +55,14 @@ export function rideRim(position: Float32Array, rim: RimRide, skin: Float32Array
 }
 
 /**
- * A dented car's body skin as drawn under its shut panels: what a panel hides is pushed in under it, so the skin of a dent never stands out through a hood, a lid, a door or a bumper.
+ * A dented car's body skin as drawn under its shut panels and the parts on it: what one hides is pushed in under it, so the skin of a dent never stands out through a hood, a lid, a door, a bumper, a grille, a plate or a lamp.
  * It is laid last, over the finished skin, and taken back (`raise`) before anything reads that skin or writes it again: a lamp, a cover, a tyre hold and the sim see the skin itself.
  */
 export class SkinSink {
   private readonly ties: PanelTies;
   private readonly skin: THREE.BufferAttribute;
   private readonly panels: readonly SunkPanel[];
+  private readonly parts: readonly SkinPart[];
   private readonly writes: SkinWrites;
   /** The vertices sunk (offsets) in the order they were, each where it stood before and where it was put; made at the car's first dent. */
   private at = new Int32Array(0);
@@ -74,10 +75,11 @@ export class SkinSink {
   private panelsAt = -1;
   private readonly poses: Float64Array;
 
-  constructor(ties: PanelTies, skin: THREE.BufferAttribute, panels: readonly SunkPanel[], writes: SkinWrites) {
+  constructor(ties: PanelTies, skin: THREE.BufferAttribute, panels: readonly SunkPanel[], parts: readonly SkinPart[], writes: SkinWrites) {
     this.ties = ties;
     this.skin = skin;
     this.panels = panels;
+    this.parts = parts;
     this.writes = writes;
     this.poses = new Float64Array(panels.length * POSE_NUMBERS).fill(NaN);
     for (const { hidden } of ties.rows) if (WORK.deep.length < hidden.length) WORK.deep = new Float64Array(hidden.length);
@@ -120,10 +122,12 @@ export class SkinSink {
     this.count = 0;
     if (this.at.length === 0) this.makeRoom();
     this.noteHome(skin);
-    for (let k = 0; k < this.panels.length; k++) {
-      if (this.poses[k * POSE_NUMBERS] === 0) continue;
-      this.readDepths(k, skin);
-      this.press(this.ties.rows[k]!, skin);
+    for (let k = 0; k < this.ties.rows.length; k++) {
+      const rows = this.ties.rows[k]!;
+      const at = rows.hidden.length === 0 ? null : this.standing(k);
+      if (at === null) continue;
+      this.readDepths(rows, at, skin);
+      this.press(rows, skin);
     }
     this.keepFaces(skin);
     this.spread(skin);
@@ -163,14 +167,34 @@ export class SkinSink {
     return moved;
   }
 
-  /** Into `WORK.deep`: how far panel `k` sinks each place it hides, the most any point held there is short of its gap along that place's way in; leaves the panel's pose in `_pose`. */
-  private readDepths(k: number, skin: Float32Array): void {
-    const panel = this.panels[k]!;
-    const { hidden, ways, verts, weights, corners, share, face, gap }: SinkRows = this.ties.rows[k]!;
+  /**
+   * The vertices of panel or part `k` as it stands now, their frame in the body's into `_pose`; null for one that covers nothing: open, or off the car. No part is asked whether it moved (`readPoses`):
+   * a lamp is posed only when the skin is written, a grille or a plate only with the panel it hangs on.
+   */
+  private standing(k: number): Float32Array | null {
+    if (k < this.panels.length) {
+      if (this.poses[k * POSE_NUMBERS] === 0) return null;
+      const panel = this.panels[k]!;
+      poseOf(panel);
+      return panel.mesh.geometry.getAttribute("position").array as Float32Array;
+    }
+    const { on, seat } = this.parts[k - this.panels.length]!;
+    const { at, toSeat } = this.ties.parts[k - this.panels.length]!;
+    if (on < 0) _pose.copy(seat.matrix);
+    else {
+      if (this.poses[on * POSE_NUMBERS] === 0) return null;
+      poseOf(this.panels[on]!);
+      _pose.multiply(seat.matrix);
+    }
+    _pose.multiply(toSeat);
+    return at;
+  }
+
+  /** Into `WORK.deep`: how far a panel whose vertices are `at`, in the frame `_pose`, sinks each place it hides, the most any point held there is short of its gap along that place's way in. */
+  private readDepths(rows: SinkRows, at: Float32Array, skin: Float32Array): void {
+    const { hidden, ways, verts, weights, corners, share, face, gap } = rows;
     const { deep } = WORK;
     deep.fill(0, 0, hidden.length);
-    const at = panel.mesh.geometry.getAttribute("position").array as Float32Array;
-    poseOf(panel);
     const e = _inverse.copy(_pose).invert().elements;
     for (let h = 0, r = 0; h < gap.length; h++, r += 3) {
       const i = verts[r]!;
@@ -230,10 +254,10 @@ export class SkinSink {
     }
   }
 
-  /** The first vertex at each place of `rows` goes in as `WORK.deep` has it. */
+  /** The first vertex at each place of `rows` goes in as `WORK.deep` has it, no further than `DEEPEST_M` from where it was noted. */
   private press(rows: SinkRows, skin: Float32Array): void {
     const { hidden, ways } = rows;
-    const { deep } = WORK;
+    const { deep, home } = WORK;
     const m = _pose.elements;
     for (let k = 0, r = 0; k < hidden.length; k++, r += 3) {
       const by = deep[k]!;
@@ -242,9 +266,13 @@ export class SkinSink {
       const wy = ways[r + 1]!;
       const wz = ways[r + 2]!;
       const o = hidden[k]!;
-      skin[o] = skin[o]! - (m[0]! * wx + m[4]! * wy + m[8]! * wz) * by;
-      skin[o + 1] = skin[o + 1]! - (m[1]! * wx + m[5]! * wy + m[9]! * wz) * by;
-      skin[o + 2] = skin[o + 2]! - (m[2]! * wx + m[6]! * wy + m[10]! * wz) * by;
+      const x = skin[o]! - (m[0]! * wx + m[4]! * wy + m[8]! * wz) * by - home[o]!;
+      const y = skin[o + 1]! - (m[1]! * wx + m[5]! * wy + m[9]! * wz) * by - home[o + 1]!;
+      const z = skin[o + 2]! - (m[2]! * wx + m[6]! * wy + m[10]! * wz) * by - home[o + 2]!;
+      const kept = Math.min(1, DEEPEST_M / Math.sqrt(x * x + y * y + z * z));
+      skin[o] = home[o]! + x * kept;
+      skin[o + 1] = home[o + 1]! + y * kept;
+      skin[o + 2] = home[o + 2]! + z * kept;
     }
   }
 

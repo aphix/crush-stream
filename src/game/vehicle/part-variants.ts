@@ -710,7 +710,7 @@ interface BuiltLamp {
 }
 
 /** A lamp's layers, bottom to top (0: no lamp), and the foot a bezel's lip sinks into whatever lies beside it; each vertex of a drawn lamp names its own in `userData.lampLayers`, which the lamp-cover measure reads. */
-const LAMP_LAYER = { lens: 1, cell: 2, inlay: 3, bezel: 4, foot: 5 } as const;
+export const LAMP_LAYER = { lens: 1, cell: 2, inlay: 3, bezel: 4, foot: 5 } as const;
 type LampLayer = (typeof LAMP_LAYER)[keyof typeof LAMP_LAYER];
 
 /** `parts` merged as `mergeToned` does, their `userData.lampLayers` joined in the same order (a part without them: no lamp). */
