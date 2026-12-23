@@ -224,6 +224,16 @@ describe("given a car whose number plate is drawn on its boot lid, its tail push
       expect(plate.position.distanceTo(rest.position), "off its built place (m)").toBeLessThan(1e-6);
       expect(plate.quaternion.angleTo(rest.quaternion), "turned off its built pose (rad)").toBeLessThan(1e-4);
     });
+
+    it(`when the ${id} is reset with its damage held and its lid torn off, then the plate stands on the flat lid where it was built`, () => {
+      const rest = built()["fittingOf"](1);
+      const { car } = dentedCar(id, false);
+      car["detachPart"](car["lidPart"], 0, new THREE.Vector3());
+      car.resetVisual(true);
+      const plate = car["fittingOf"](1);
+      expect(car["lidPart"].detached, "the control: the lid is still off").toBe(true);
+      expect(plate.position.distanceTo(rest.position), "off its built place on the lid (m)").toBeLessThan(1e-6);
+    });
   }
 });
 
