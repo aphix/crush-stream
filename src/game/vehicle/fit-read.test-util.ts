@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { Faces, facesInView, type Triangles, trianglesOf } from "../kernel/surface-faces.test-util.ts";
-import { calibrate, type Part, readFit, type Reading, Uncalibrated, UnreadFit } from "../kernel/surface-fit.test-util.ts";
+import { calibrate, readFit, type Reading, Uncalibrated, UnreadFit } from "../kernel/surface-fit.test-util.ts";
 import { type Shown, shownThrough } from "../kernel/surface-view.test-util.ts";
 import type { DetachPart } from "./car-core.ts";
 import type { DeformableCar } from "./car.ts";
@@ -34,9 +34,10 @@ const EYES: Record<Exclude<Eyes, "lamp" | "facing" | null>, readonly (readonly [
   doorR: [[90, 10], [90, 40], [60, 10], [120, 10]],
 };
 
-/** What shows through a part from its worst eye: how much now, how much from there as built, and how much of it is the part's fault (`FitRow.most` is a limit on that). */
+/** What shows through a part from its worst eye: how much now, how far (cm) it stands before the part, how much from there as built, and how much of it is the part's fault (`FitRow.most` is a limit on that). */
 interface Through {
   cm2: number;
+  by: number;
   built: number;
   fault: number;
   at: readonly number[];
@@ -57,7 +58,7 @@ interface FitRow {
   source: string | null;
   note: string;
   /** Its reading: furthest out and in (cm), how far it floats, how far it has moved off or into its surface since built; null for a row of show-through alone. */
-  fit: Pick<Reading, "out" | "in" | "float" | "moved" | "read" | "past" | "hidden" | "hiddenBy" | "collapsed"> | null;
+  fit: Pick<Reading, "out" | "in" | "float" | "moved" | "read" | "past" | "hidden" | "hiddenBy" | "collapsed" | "setIn"> | null;
   through: Through | null;
   /** The most (cm²) a row lets show through it. */
   most: number | null;
@@ -95,8 +96,23 @@ function axesOf({ normals, samples }: Reading): THREE.Vector3[] {
 
 /** The worst of `shown`, each beside what showed there as built. `whole`: all that shows is a fault, as through a part that covers its surface; else only what is more than as built. */
 function worstOf(shown: readonly { now: Shown; built: number; toEye: THREE.Vector3 }[], whole: boolean): Through {
-  const all = shown.map(({ now: { cm2, at }, built, toEye }) => ({ cm2, built, fault: whole ? cm2 : Math.max(0, cm2 - built), at: at?.toArray() ?? [], toEye: toEye.toArray() }));
+  const all = shown.map(({ now: { cm2, at, by }, built, toEye }) => ({ cm2, by, built, fault: whole ? cm2 : Math.max(0, cm2 - built), at: at?.toArray() ?? [], toEye: toEye.toArray() }));
   return all.reduce((most, one) => (one.fault > most.fault || (one.fault === most.fault && one.cm2 > most.cm2) ? one : most));
+}
+
+/** `part` as built on `on`, calibrated. One that stands on its surface and cannot be calibrated over the nearest face, that being the edge of the opening it is let into, is read as let in, and calibrated so. */
+function builtReading(part: Triangles, on: readonly Faces[], over: readonly Faces[], foot: boolean): Reading {
+  const read = (setIn: boolean): Reading => {
+    const reading = readFit(part, on, { over, foot, setIn });
+    calibrate(part, reading, (moved, since) => readFit(moved, on, { over, since, least: 0 }));
+    return reading;
+  };
+  try {
+    return read(false);
+  } catch (error) {
+    if (!foot || !(error instanceof Uncalibrated)) throw error;
+  }
+  return read(true);
 }
 
 /** A car read as it is drawn: every part of it that sits on something, over what the table says it sits on. */
@@ -204,21 +220,19 @@ export class CarFit {
   private read(held: Held): Reading {
     const known = this.readings.get(held.part);
     if (known instanceof Uncalibrated) throw known;
-    if (known) return known;
+    if (known !== undefined) return known;
     const loose = this.loose(held.rides);
     const [on, over] = [held.on, held.over].map((names) => this.there(names, loose).map((name) => this.facesOf(name, loose))) as [Faces[], Faces[]];
-    const triangles: Part = this.trianglesIn(held.shape, loose, this.laidFrame(held.rides));
-    const built = this.state === "built" ? null : builtFit(this.style).readingOf(held.part);
-    const reading = readFit(triangles, on, { over, foot: held.foot, ...(built ? { since: built } : {}) });
-    this.readings.set(held.part, reading);
-    if (this.state !== "built") return reading;
+    const triangles = this.trianglesIn(held.shape, loose, this.laidFrame(held.rides));
     try {
-      calibrate(triangles, reading, (moved, since) => readFit(moved, on, { over, since, least: 0 }));
+      const since = this.state === "built" ? null : builtFit(this.style).readingOf(held.part);
+      const reading = since === null ? builtReading(triangles, on, over, held.foot) : readFit(triangles, on, { over, since });
+      this.readings.set(held.part, reading);
+      return reading;
     } catch (error) {
       if (error instanceof Uncalibrated) this.readings.set(held.part, error);
       throw error;
     }
-    return reading;
   }
 
   /** The reading of `part`; null for one this car has not. */
@@ -297,8 +311,8 @@ export class CarFit {
     const row: FitRow = { style, state, kind: held.kind, part, on: held.on.join(" and "), source: held.source, note: this.noteOn(held), fit: null, through: null, most: pinnedCm2(held, style, state) };
     if (row.note !== "") return [row];
     try {
-      const { out, in: into, float, moved, read, past, hidden, hiddenBy, collapsed } = this.read(held);
-      row.fit = { out, in: into, float, moved, read, past, hidden, hiddenBy, collapsed };
+      const { out, in: into, float, moved, read, past, hidden, hiddenBy, collapsed, setIn } = this.read(held);
+      row.fit = { out, in: into, float, moved, read, past, hidden, hiddenBy, collapsed, setIn };
     } catch (error) {
       if (error instanceof UnreadFit) row.note = `${UNREAD}: ${error.message}`;
       else if (error instanceof Uncalibrated) row.note = `${UNCALIBRATED}: ${error.message}`;

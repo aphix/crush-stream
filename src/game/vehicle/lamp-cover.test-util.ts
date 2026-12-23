@@ -146,15 +146,21 @@ function eyesOn({ end, side }: LampUnit): THREE.Vector3[] {
 /** Points of the grid that `drawn` wholly rings: holes in it. */
 function holesIn({ depth }: Drawn, { width, height }: View): Uint8Array {
   const state = Uint8Array.from(depth, (z) => (z > -Infinity ? 1 : 0));
-  const queue = [0];
+  const queue = new Int32Array(state.length);
   state[0] = 2;
-  for (let point = queue.pop(); point !== undefined; point = queue.pop()) {
+  let left = 1;
+  const reach = (next: number): void => {
+    if (state[next] !== 0) return;
+    state[next] = 2;
+    queue[left++] = next;
+  };
+  while (left > 0) {
+    const point = queue[--left]!;
     const x = point % width;
-    for (const [next, on] of [[point - 1, x > 0], [point + 1, x < width - 1], [point - width, point >= width], [point + width, point < width * (height - 1)]] as const) {
-      if (!on || state[next] !== 0) continue;
-      state[next] = 2;
-      queue.push(next);
-    }
+    if (x > 0) reach(point - 1);
+    if (x < width - 1) reach(point + 1);
+    if (point >= width) reach(point - width);
+    if (point < width * (height - 1)) reach(point + width);
   }
   return state.map((one) => (one === 0 ? 1 : 0));
 }

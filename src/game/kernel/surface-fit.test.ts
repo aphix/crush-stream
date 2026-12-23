@@ -137,6 +137,29 @@ describe("given a sheet 2 cm over a floor that has a ledge", () => {
   });
 });
 
+describe("given a pane 40 cm square let 1 cm into an opening whose edges run 3 cm down round it", () => {
+  const pane = sheet(0.4, 0.4, 0, -0.01);
+  /** The surface round the opening at height `y`, and the opening's own edges, which face across it. */
+  const round = (y: number): Faces[] => {
+    const side = [...sheet(0.2, 0.8, -0.3, y, 4), ...sheet(0.2, 0.8, 0.3, y, 4), ...sheet(0.4, 0.2, 0, y).map((v, k) => (k % 3 === 2 ? v - 0.3 : v)), ...sheet(0.4, 0.2, 0, y).map((v, k) => (k % 3 === 2 ? v + 0.3 : v))];
+    const edges = [0, 1, 2, 3].flatMap((turn) => trianglesOf(new THREE.PlaneGeometry(0.4, 0.03).translate(0, y - 0.015, -0.2).rotateY((turn * Math.PI) / 2)));
+    return [new Faces("body", [...side, ...edges])];
+  };
+
+  it("when it is read along its own normal, then it stands 1 cm in, though the nearest faces to it are the edges, and it reads back a centimetre's move", () => {
+    const read = readFit(pane, round(0), { foot: true, setIn: true });
+    expect(read.in.cm, "in (cm)").toBeCloseTo(-1, 4);
+    expect(read.out.cm, "out (cm)").toBe(0);
+    expect(() => calibrate(pane, read, (moved, since) => readFit(moved, round(0), { since })), "calibrated").not.toThrow();
+    expect(readFit(pane, round(0), { foot: true }).out.cm, "the control: over the nearest faces it reads across the opening (cm)").toBeGreaterThan(1);
+  });
+
+  it("when the surface round it sinks 2 cm, then it has moved 2 cm out", () => {
+    const built = readFit(pane, round(0), { foot: true, setIn: true });
+    expect(readFit(pane, round(-0.02), { since: built }).moved.cm, "moved (cm)").toBeCloseTo(2, 4);
+  });
+});
+
 describe("given a measure about to be trusted", () => {
   it("when the part is moved 1 cm out and in, then this one reads it back, and one that reads the part where it was is refused", () => {
     const floor = [new Faces("floor", FLOOR)];

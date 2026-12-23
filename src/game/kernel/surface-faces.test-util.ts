@@ -10,6 +10,8 @@ const TIED_M = 1e-6;
 /** A point further than 60 degrees (cosine) off the normal of its nearest face stands past that face's edge, not over it; one this near (m) lies on it. */
 export const PAST_EDGE = 0.5;
 export const ON_IT_M = 1e-4;
+/** A face looks a given way when its normal is within 45 degrees (cosine) of it. */
+const LOOKS_WAY = 0.7;
 /** Faces in a leaf of the search tree, and the numbers of a node: its box's low and high corner, its first face or right child, its count (0: a branch). */
 const LEAF = 8;
 const NODE = 8;
@@ -100,31 +102,32 @@ export class Faces {
     return _box;
   }
 
-  /** Writes the face nearest `p` into `out`; `out.gap` is Infinity where this surface has none. */
-  nearest(p: THREE.Vector3, out: Nearest): Nearest {
+  /** Writes the face nearest `p` into `out`, of those that look `way` where one is given; `out.gap` is Infinity where this surface has none. */
+  nearest(p: THREE.Vector3, out: Nearest, way: THREE.Vector3 | null = null): Nearest {
     out.face = -1;
     out.gap = Infinity;
     out.square = 0;
-    if (this.nodes.length > 0) this.search(0, p, out);
+    if (this.nodes.length > 0) this.search(0, p, out, way);
     return out;
   }
 
-  private search(node: number, p: THREE.Vector3, out: Nearest): void {
+  private search(node: number, p: THREE.Vector3, out: Nearest, way: THREE.Vector3 | null): void {
     const { nodes, order } = this;
     const count = nodes[node + 7]!;
     if (count > 0) {
-      for (let k = nodes[node + 6]!; k < nodes[node + 6]! + count; k++) this.offer(order[k]!, p, out);
+      for (let k = nodes[node + 6]!; k < nodes[node + 6]! + count; k++) this.offer(order[k]!, p, out, way);
       return;
     }
     const [left, right] = [node + NODE, nodes[node + 6]!];
     const toLeft = this.loadBox(left).distanceToPoint(p);
     const toRight = this.loadBox(right).distanceToPoint(p);
     const [first, second] = toLeft <= toRight ? [left, right] : [right, left];
-    if (Math.min(toLeft, toRight) <= out.gap + TIED_M) this.search(first, p, out);
-    if (Math.max(toLeft, toRight) <= out.gap + TIED_M) this.search(second, p, out);
+    if (Math.min(toLeft, toRight) <= out.gap + TIED_M) this.search(first, p, out, way);
+    if (Math.max(toLeft, toRight) <= out.gap + TIED_M) this.search(second, p, out, way);
   }
 
-  private offer(face: number, p: THREE.Vector3, out: Nearest): void {
+  private offer(face: number, p: THREE.Vector3, out: Nearest, way: THREE.Vector3 | null): void {
+    if (way !== null && _off.fromArray(this.normals, face * 3).dot(way) < LOOKS_WAY) return;
     this.load(face);
     _tri.closestPointToPoint(p, _q);
     const gap = _q.distanceTo(p);
@@ -151,8 +154,8 @@ export class Faces {
     return this.nearest(p, _near).gap;
   }
 
-  /** The furthest face, no further than `reach` (m), that a ray from `from` along the unit `along` passes through, and how far off it is; `gap` is -1 for none. `outward`: only faces that look the ray's way. `skip`: a face not asked. */
-  furthest(from: THREE.Vector3, along: THREE.Vector3, reach: number, outward: boolean, skip = -1): { face: number; gap: number } {
+  /** The furthest face, no further than `reach` (m), that a ray from `from` along the unit `along` passes through, and how far off it is; `gap` is -1 for none. `outward`: only faces that look the ray's way. `skip`: a face not asked. `any`: the first one met will do. */
+  furthest(from: THREE.Vector3, along: THREE.Vector3, reach: number, outward: boolean, skip = -1, any = false): { face: number; gap: number } {
     const met = { face: -1, gap: -1 };
     _ray.set(from, along);
     const stack = this.nodes.length > 0 ? [0] : [];
@@ -167,7 +170,10 @@ export class Faces {
         this.load(face);
         if (_ray.intersectTriangle(_a, _b, _c, false, _q) === null) continue;
         const gap = _q.distanceTo(from);
-        if (gap <= reach && gap > met.gap) Object.assign(met, { face, gap });
+        if (gap > reach || gap <= met.gap) continue;
+        met.face = face;
+        met.gap = gap;
+        if (any) return met;
       }
     }
     return met;
@@ -192,7 +198,7 @@ export function facesInView(triangles: Triangles, over: Faces, reach: number, fa
     up.crossVectors(normal, across);
     for (const [x, y] of fan ? TILTS : TILTS.slice(0, 1)) {
       along.copy(normal).addScaledVector(across, x).addScaledVector(up, y).normalize();
-      if (over.furthest(middle, along, reach, false, own ? face : -1).gap < 0) return 1;
+      if (over.furthest(middle, along, reach, false, own ? face : -1, true).gap < 0) return 1;
     }
     return 0;
   });

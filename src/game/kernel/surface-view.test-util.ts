@@ -95,12 +95,19 @@ export function drawnIn(triangles: Triangles, view: View, frontOnly: boolean, no
 
 /** The pixels at least `inset` in from the outline of what `drawn` holds. */
 export function insideOf({ depth }: Drawn, { width, height }: View, inset: number): Uint8Array {
-  const inside = new Uint8Array(depth.length);
-  for (let y = inset; y < height - inset; y++) {
-    for (let x = inset; x < width - inset; x++) {
-      let whole = 1;
-      for (let j = -inset; j <= inset && whole === 1; j++) for (let i = -inset; i <= inset && whole === 1; i++) whole = depth[(y + j) * width + x + i] === -Infinity ? 0 : 1;
-      inside[y * width + x] = whole;
+  // A square is whole when each of its rows is: runs along the rows first, then runs of those down the columns.
+  const [rows, inside] = [new Uint8Array(depth.length), new Uint8Array(depth.length)];
+  const whole = 2 * inset + 1;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0, run = 0; x < width; x++) {
+      run = depth[y * width + x] === -Infinity ? 0 : run + 1;
+      if (run >= whole) rows[y * width + x - inset] = 1;
+    }
+  }
+  for (let x = 0; x < width; x++) {
+    for (let y = 0, run = 0; y < height; y++) {
+      run = rows[y * width + x] === 0 ? 0 : run + 1;
+      if (run >= whole) inside[(y - inset) * width + x] = 1;
     }
   }
   return inside;
@@ -113,20 +120,21 @@ export function comesThrough(under: Drawn, over: Drawn, pixel: number, { least, 
   return ahead >= least && ahead <= most && square >= facing && ahead * Math.sqrt(Math.max(0, 1 - square * square)) < beside;
 }
 
-/** What shows: its area (cm²) and the middle one of its pixels in reading order (null: none). */
+/** What shows: its area (cm²), the middle one of its pixels in reading order (null: none), and how far (cm) it stands before what it shows through, on average (0 where that was not asked). */
 export interface Shown {
   cm2: number;
   at: THREE.Vector3 | null;
+  by: number;
 }
 
-/** The pixels of `view` that `counts`, bar those whose place (`depthAt` there) is one of `unless`. */
-export function shownIn(view: View, depthAt: (pixel: number) => number, counts: (pixel: number) => boolean, unless: ((met: THREE.Vector3) => boolean) | null = null): Shown {
+/** The pixels of `view` that `counts`, bar those whose place (`depthAt` there) is one of `unless`. `aheadAt`: how far (m) what shows at a pixel stands before the part. */
+export function shownIn(view: View, depthAt: (pixel: number) => number, counts: (pixel: number) => boolean, unless: ((met: THREE.Vector3) => boolean) | null = null, aheadAt: (pixel: number) => number = () => 0): Shown {
   const met = new THREE.Vector3();
   const place = (pixel: number): THREE.Vector3 =>
     met.copy(view.right).multiplyScalar(view.left + (pixel % view.width) * view.grain).addScaledVector(view.up, view.bottom + Math.floor(pixel / view.width) * view.grain).addScaledVector(view.toEye, depthAt(pixel));
   const pixels: number[] = [];
   for (let pixel = 0; pixel < view.width * view.height; pixel++) if (counts(pixel) && !(unless !== null && unless(place(pixel)))) pixels.push(pixel);
-  return { cm2: pixels.length * view.grain * view.grain * 1e4, at: pixels.length === 0 ? null : place(pixels[pixels.length >> 1]!).clone() };
+  return { cm2: pixels.length * view.grain * view.grain * 1e4, at: pixels.length === 0 ? null : place(pixels[pixels.length >> 1]!).clone(), by: pixels.length === 0 ? 0 : (pixels.reduce((sum, pixel) => sum + aheadAt(pixel), 0) / pixels.length) * 100 };
 }
 
 /** The area where `over` is seen before `part` though the part lies close behind it, from the unit `toEye`. `unless`: places that do not count. */
@@ -134,5 +142,5 @@ export function shownThrough(part: Triangles, over: Triangles, toEye: THREE.Vect
   const view = viewOver(part, toEye, grain, grain);
   const [own, front] = [drawnIn(part, view, true), drawnIn(over, view, false)];
   const inside = insideOf(own, view, rule.inside);
-  return shownIn(view, (pixel) => front.depth[pixel]!, (pixel) => inside[pixel] === 1 && comesThrough(own, front, pixel, rule), unless);
+  return shownIn(view, (pixel) => front.depth[pixel]!, (pixel) => inside[pixel] === 1 && comesThrough(own, front, pixel, rule), unless, (pixel) => front.depth[pixel]! - own.depth[pixel]!);
 }

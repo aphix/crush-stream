@@ -77,9 +77,9 @@ const NOWHERE = { at: [], toEye: [0, 1, 0], text: "" };
 /** Where the figure that marks `row` was read. */
 function whereOf(row) {
   const { fit, through } = row;
-  if (through !== null && through.cm2 > 0 && cm2Of(row) / (row.most ?? LOOK.cm2) >= cmOf(row) / LOOK.cm) return { at: through.at, toEye: through.toEye, text: `shows at ${place(through.at)}` };
+  if (through !== null && through.cm2 > 0 && cm2Of(row) / (row.most ?? LOOK.cm2) >= cmOf(row) / LOOK.cm) return { at: through.at, toEye: through.toEye, text: `shows at ${place(through.at)}${through.by > 0 ? `, ${through.by.toFixed(1)} cm before it` : ""}` };
   const spot = fit === null ? null : row.state !== "built" ? fit.moved : fit.out.cm >= -fit.in.cm ? fit.out : fit.in;
-  return spot === null || spot.at.length === 0 ? NOWHERE : { at: spot.at, toEye: spot.normal, text: `${place(spot.at)} on ${spot.surface} face ${spot.face}${fit.hiddenBy === "" ? "" : `, ${(fit.hidden * 100).toFixed(0)} % of it under the ${fit.hiddenBy}`}` };
+  return spot === null || spot.at.length === 0 ? NOWHERE : { at: spot.at, toEye: spot.normal, text: `${place(spot.at)} on ${spot.surface} face ${spot.face}${fit.hiddenBy === "" ? "" : `, ${(fit.hidden * 100).toFixed(0)} % of it under the ${fit.hiddenBy}`}${fit.setIn ? ", let into it" : ""}` };
 }
 
 const figures = ({ fit, through }) => `${fit === null ? "     -      -      -" : `${fixed(fit.out.cm)} ${fixed(fit.in.cm)} ${fixed(fit.moved.cm)}`} ${through === null ? "           -" : `${through.built.toFixed(1).padStart(5)} >${through.cm2.toFixed(1).padStart(5)}`}`;
@@ -91,6 +91,19 @@ function besideOther(row, other) {
   const [cm, cm2] = [cmOf(row) - cmOf(other), cm2Of(row) - cm2Of(other)];
   const verdict = cm > APART.cm || cm2 > APART.cm2 ? (cm < -APART.cm || cm2 < -APART.cm2 ? "mixed" : "worse") : cm < -APART.cm || cm2 < -APART.cm2 ? "better" : "same";
   return `| ${figures(other)} ${verdict}`;
+}
+
+/** The list to choose work from: a line a kind of part, the most often off first: in how many cars and states it shows over `LOOK.cm2` more than as built, or has moved over `LOOK.cm` (as built: floats), and the worst of each. */
+function printKinds(read) {
+  const kinds = Map.groupBy(read, ({ kind, part }) => (part.endsWith("its layers") ? `${kind}, its layers` : kind));
+  const pairs = (rows) => new Set(rows.map(({ style, state }) => `${style} ${state}`)).size;
+  const worst = (rows, figure, unit) => {
+    const [row] = rows.toSorted((a, b) => figure(b) - figure(a));
+    return figure(row) < 0.05 ? "none" : `worst ${figure(row).toFixed(1)} ${unit} (${row.style}, ${row.state}, ${row.part.replace(", its layers", "")}: ${unit === "cm2" ? place(row.through.at) : place((row.state === "built" ? row.fit.out : row.fit.moved).at)})`;
+  };
+  const lines = [...kinds].map(([kind, rows]) => ({ kind, all: pairs(rows), shows: rows.filter((row) => cm2Of(row) > LOOK.cm2), moved: rows.filter((row) => cmOf(row) > LOOK.cm), rows }));
+  console.log(`\nby kind, of its cars and states: shows over ${LOOK.cm2} cm2 | moved over ${LOOK.cm} cm`);
+  for (const { kind, all, shows, moved, rows } of lines.toSorted((a, b) => pairs([...b.shows, ...b.moved]) - pairs([...a.shows, ...a.moved]))) console.log(`${kind.padEnd(18)}${String(pairs(shows)).padStart(3)} of ${String(all).padStart(2)}, ${worst(rows, cm2Of, "cm2")} | ${pairs(moved)}, ${worst(rows, cmOf, "cm")}`);
 }
 
 /** The table: each part of each style once, in its worst state. */
@@ -111,6 +124,7 @@ function print({ rows, known, other }, against) {
   for (const [note, group] of notes) if (note !== "no source") console.log(`not read, ${note}: ${[...new Set(group.map(({ part, state }) => `${part} (${state})`))].join(", ")}`);
   console.log(`no source: ${[...new Set([...(notes.get("no source") ?? []).map(({ part }) => part), ...known])].join(", ") || "none"}`);
   if (other.length > 0) console.log(`drawn, and in no line of the table: ${other.join(", ")}`);
+  printKinds(read);
   return read;
 }
 

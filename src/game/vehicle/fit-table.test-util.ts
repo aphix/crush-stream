@@ -111,8 +111,9 @@ const lampFittings: Of = (car) => car.lampFittings.map(({ seat, kind, lid, share
   const geometry = kind === "brake" ? brakeLampUnit() : kind === "marker" ? sideMarkerUnit() : drawnLamp(car.style, kind, side!).geometry;
   const rides = lid === null ? null : lid === car["hood"] ? car["hoodPart"] : car["lidPart"];
   const on: SurfaceName = lid === null ? "body" : lid === car["hood"] ? "hood" : "boot lid";
-  // On a fixed rear glass the anchor still names the nearest body face: that the lamp stands on the glass the data does not say.
-  return { ...BLANK, kind: "lamp", part: side === undefined ? `${kind} lamp ${at}` : `${lamp} lamp`, shape: { geometry, object: seat }, on: [on], over: lid === null ? ["hood", "boot lid", "rear glass"] : [], source: lid === null ? "LampFitting.anchor" : "LampFitting.lid", eyes: "lamp", rides, lamp };
+  // The car seats a high brake lamp on what it meets first from behind, the skin or a fixed rear glass; the anchor names the skin nearest it either way.
+  const probed = kind === "brake" && lid === null && paneHolder(car, car.glassPanes.find(({ name }) => name === "rear")!.mesh.parent).rides === null;
+  return { ...BLANK, kind: "lamp", part: side === undefined ? `${kind} lamp ${at}` : `${lamp} lamp`, shape: { geometry, object: seat }, on: probed ? ["body", "rear glass"] : [on], over: lid === null ? ["hood", "boot lid"] : [], source: probed ? "addLampFittings' probe" : lid === null ? "LampFitting.anchor" : "LampFitting.lid", eyes: "lamp", rides, lamp };
 });
 
 const fittings: Of = (car) => ENDS.flatMap(([end, i]) => {
