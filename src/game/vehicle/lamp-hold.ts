@@ -13,8 +13,9 @@ const REACH = 0.05;
 const STEPS = 16;
 const TURN_MIN = 1e-5;
 const EVEN = 1e-36;
-/** What a step is damped by at first, as a share of what it solves; and at most, past which no better turn is found. */
+/** What a step is damped by at first, as a share of what it solves; at least, for the equations hold nothing about the lens's face and only this keeps them solvable; and at most, past which no better turn is found. */
 const DAMPED = 1e-4;
+const DAMPED_MIN = 1e-9;
 const DAMPED_MAX = 1e3;
 
 /**
@@ -245,7 +246,7 @@ function settle(hold: LampHold, at: THREE.Vector3): number {
     }
     if (angle < TURN_MIN) break;
     if (better) uneven(hold, at, _fit, true);
-    damp *= better ? 0.1 : 10;
+    damp = better ? Math.max(DAMPED_MIN, damp * 0.1) : damp * 10;
   }
   return least;
 }
@@ -263,7 +264,8 @@ function unspun({ face }: LampHold, turned: THREE.Quaternion, skin: THREE.Quater
 export function poseLampHeld(hold: LampHold, skin: ArrayLike<number>, outPos: THREE.Vector3, outQuat: THREE.Quaternion): void {
   poseTied(hold.tie, skin, PLACES);
   poseOnSkin(hold.anchor, skin, outPos, outQuat);
-  _facet.copy(hold.turn).conjugate().premultiply(outQuat);
+  // Of length 1 even where the seat's facet is crushed to a line and has no turn of its own: the fit keeps the length it starts from.
+  _facet.copy(hold.turn).conjugate().premultiply(outQuat).normalize();
   _fit.copy(_facet);
   turnWithSkin(hold.rest);
   unspun(hold, _facet, _fit);
