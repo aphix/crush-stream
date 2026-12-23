@@ -7,6 +7,7 @@ import { CREASE_DEGREES, SHUT_RAMP, bayAt, cantX, cantY, glassTopY, makeBumperGe
 import { beltX, beltY } from "./car-lines.ts";
 import { makeChassisGeometry, sliceZs } from "./car-chassis-mesh.ts";
 import { PRIMER_ATTRIBUTE } from "./constants.ts";
+import { coverIndex } from "./bumper-lamps.ts";
 import { archLipGeometry, makeWellLiners, wellHumpGeometry } from "./car-well-mesh.ts";
 import { makeDoorGeometry } from "./car-door-mesh.ts";
 import { SAIL_SWEEP, gatePosts, makeGreenhouseFrame, makeRoofGeometry, postSection } from "./car-greenhouse-mesh.ts";
@@ -1583,7 +1584,8 @@ describe("given every body style's car built whole", () => {
         if (!(object instanceof THREE.Mesh)) return;
         for (let ancestor: THREE.Object3D | null = object; ancestor; ancestor = ancestor.parent) if (ancestor.name === "deform-rig" || !ancestor.visible) return;
         drawCalls++;
-        triangles += triangleCountOf(object.geometry);
+        // A bumper's lamps are left out, as they were while part seats drew them: the budget is the car's own shells, and the lamps go at the small-parts distance.
+        triangles += object.geometry.index ? coverIndex(object.geometry).length / 3 : triangleCountOf(object.geometry);
       });
       expect(drawCalls).toBe(testCase.drawCalls);
       expect(triangles, `${triangles} triangles against ${testCase.triangles * TRIANGLE_BUDGET}`).toBeLessThanOrEqual(testCase.triangles * TRIANGLE_BUDGET);

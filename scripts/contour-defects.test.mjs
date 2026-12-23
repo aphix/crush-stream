@@ -106,15 +106,16 @@ describe("given each style's drawn exterior measured by the contour harness", ()
     expect(over("wagon", 100), "wagon grille places").toHaveLength(0);
   });
 
-  it("when every style's z-fighting places are listed, then none is a rear bumper over its tail trim, and none is the pickup's front bumper over its grille and front lamps", () => {
+  it("when every style's z-fighting places are listed, then none is a rear bumper over its tail trim, and none is the pickup's front bumper over its grille", () => {
     const stacked = (id, over, under) => zfightPlaces[id].filter((place) => place.parts.includes(over) && place.parts.includes(under)).map((place) => `${id}: ${over} + ${under} ${place.areaCm2} cm² at ${place.at}`);
     const found = Object.keys(zfightPlaces).flatMap((id) => stacked(id, "rear bumper", "tailTrim"));
     expect(Object.keys(zfightPlaces).length, "styles measured").toBe(7);
-    for (const id of Object.keys(zfightPlaces)) expect(partsRead[id], `${id}: its rear bumper and tail trim were compared`).toEqual(expect.arrayContaining(["rear bumper", "tailTrim"]));
+    // The hatchback and the wagon show no plate on their bumpers: their tail trim draws nothing.
+    for (const id of Object.keys(zfightPlaces)) expect(partsRead[id], `${id}: its rear bumper and tail trim were compared`).toEqual(expect.arrayContaining(id === "hatchback" || id === "wagon" ? ["rear bumper"] : ["rear bumper", "tailTrim"]));
     expect(placeOf(zfightPlaces.wagon, ["body", "grille"], [0.048, 0.691, 2.024]), "the wagon's body + grille place, so the lists were read").toBeDefined();
     expect(found, "rear bumper + tail trim places").toHaveLength(0);
     expect(partsRead.pickup, "the pickup's front bumper and grille were compared").toEqual(expect.arrayContaining(["front bumper", "grille"]));
-    expect(stacked("pickup", "front bumper", "grille"), "pickup front bumper + grille places: its front lamps stand the band inlay's height out").toHaveLength(0);
+    expect(stacked("pickup", "front bumper", "grille"), "pickup front bumper + grille places").toHaveLength(0);
   });
 
   it("when the hatchback's and coupe's lamps are measured, then no lamp stacks its lens, cells and strips within 2 mm of one another over 5 cm²", () => {

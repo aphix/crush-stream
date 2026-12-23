@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { skinShape } from "./car-tyre-skin-edges.ts";
 import type { BodyStyle } from "./car-variants.ts";
+import { coverIndex } from "./bumper-lamps.ts";
 
 /** Skin this far (m) behind a panel, or nearer, is what the panel hides; deeper is a bay, a cabin or a well. */
 const HIDES_M = 0.07;
@@ -446,7 +447,7 @@ export function panelTiesOf(style: BodyStyle, panels: readonly PanelBuild[], bod
   const made = panels.map((panel, k) => {
     const box = new THREE.Box3().setFromArray(panel.rest).translate(panel.origin).expandByScalar(HIDES_M);
     const beside = new Faces(index, skin, zero, box, first);
-    const rows = rowsOf(new Faces(panel.geometry.getIndex()!.array, panel.rest, panel.origin, null, null), beside, panel.slivers);
+    const rows = rowsOf(new Faces(coverIndex(panel.geometry), panel.rest, panel.origin, null, null), beside, panel.slivers);
     for (const at of rows.hidden) by[at / 3] = by[at / 3]! | (1 << k);
     return { rows, rim: panel.rides ? rimOf(panel, beside) : null };
   });

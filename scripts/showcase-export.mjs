@@ -49,7 +49,7 @@ const { CAR_STYLE_IDS, CAR_STYLES } = await from("src/game/vehicle/car-variants.
 const { makeWheelGeometry, WHEEL_DESIGNS } = await from("src/game/vehicle/car-materials.ts");
 const { drawnLamp } = await from("src/game/vehicle/part-variants.ts");
 
-const { lampTriangles, LAMP_LAYERS, LAMP_SKINS } = await from("scripts/lib/lamp-cover.mjs");
+const { lampTriangles, LAMP_LAYERS, LAMP_SKINS, panelTriangles } = await from("scripts/lib/lamp-cover.mjs");
 
 /** Frames the eye stands at each enterable building's door, so its rooms are built. */
 const ROOM_FRAMES = 150;
@@ -103,7 +103,7 @@ for (const id of CAR_STYLE_IDS) {
     for (const { end, layer, triangles } of lampTriangles(pieces)) file("car-part", `car-${id}-${poseName}-lamps-${end}-${LAMP_LAYERS[layer]}`, triangles);
     for (const { piece, geometry, matrix, seated } of pieces) {
       const triangles = trianglesOf(geometry, matrix);
-      if (LAMP_SKINS.has(piece)) file("car-part", `car-${id}-${poseName}-skin-${piece}`, triangles);
+      if (LAMP_SKINS.has(piece)) file("car-part", `car-${id}-${poseName}-skin-${piece}`, panelTriangles({ geometry, matrix }));
       file("car", `car-${id}-${poseName}`, triangles);
       // The wheels and lamp units are kinds of their own below: seated here only so the whole car is the one a player sees.
       if (pose === null && seated !== true) file("car-part", `car-${id}-part-${piece}`, triangles);

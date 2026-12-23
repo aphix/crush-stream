@@ -66,6 +66,20 @@ describe("given a car and the farthest rung (small parts beyond 35 m, only the b
     });
   }
 
+  test("when it stands 60 m away, then its bumpers are drawn without the lamps in their meshes; back at 20 m they are drawn with them", () => {
+    const { camera, detail, car } = stage();
+    const probe = car(60);
+    const triangles = (): number[] => probe.lookMeshes().bumpers.map(({ geometry }) => Math.min(geometry.index!.count, geometry.drawRange.count) / 3);
+    const near = triangles();
+    detail.update([probe], camera, null, null);
+    const far = triangles();
+    expect(far.every((count, i) => count < near[i]!), `front and rear bumper triangles near ${near.join(", ")}, at 60 m ${far.join(", ")}`).toBe(true);
+    probe.spawn(0, 20, 0);
+    probe.group.updateMatrixWorld(true);
+    detail.update([probe], camera, null, null);
+    expect(triangles().join(), "back at 20 m").toBe(near.join());
+  });
+
   test("when it stands 60 m away, undamaged, then the camera still draws its hood, boot lid, doors and bumpers although they cast no shadow", () => {
     const { camera, detail, car } = stage();
     const probe = car(60);

@@ -176,7 +176,10 @@ Every drawn body also opens its boot and closes its wells, from the tables it al
 The roof parts are merged into the drawn body after its other parts (the body's skin crushes them with the roof); rails and
 panel, and blacked-out pillars, are drawn dark by the paint's `primer` attribute. Exhaust tips and the hitch are merged into the rear bumper
 (`withRearFittings`), so they tear off with it; their chrome and black come from the trim material's `fitting` attribute, so
-no part adds a draw call. Every style's mirror, grille and tail trim is one variant in the part batch's one styled draw (`SeatDraw`):
+no part adds a draw call. A bumper's lamps (fog lamps, intakes, reflectors: `lamps.shapes.front` and `.rear`) are the last triangles of its own mesh
+(`bumper-lamps.ts`), in lamp tones of the same attribute: each vertex is held to the cover face under it (`cover-tie.ts`), so they bend with a dent and tear off
+with the bumper; past the small-parts distance and in the shadow pass the draw range leaves them out. The grille and the number plate stay rigid seats, posed from three
+vertices of the cover (`anchorAcross`). Every style's mirror, grille and tail trim is one variant in the part batch's one styled draw (`SeatDraw`):
 a seat draws its own variant and paints its body-colour share from its seat's tint, so styled parts stay at one draw for any fleet.
 The lamps are one draw too: each lamp seat carries its look (lit, running, braking, dark, broken) in the seat texture, so a brake
 tap or a broken lamp re-colours a seat without rebuilding the draw's geometry. A lamp's seat stands on a facet of the skin it shows on: a body lamp on the body's, a head's share on the hood, a tail's on the boot lid and a gate's high brake lamp on that lid's own, so each follows its panel's dent. No `BatchedMesh`: Firefox lacks WEBGL_multi_draw.

@@ -3,6 +3,7 @@ import { CAR_SPRAY, sprayFace, sprayPlace } from "./spray-box.ts";
 import { takesScratch } from "./bare-metal.ts";
 import { restNormals, restPositions } from "./car-detail-map.ts";
 import { FITTED_OVER, FITTING_ATTRIBUTE, PRIMER_ATTRIBUTE } from "./constants.ts";
+import { lampRange } from "./bumper-lamps.ts";
 
 /** Strokes a car keeps (6 bytes each): a full list merges its two nearest strokes on one face to make room, so a new scrape always shows. */
 export const SCRAPE_MAX = 32;
@@ -431,7 +432,8 @@ export function paintCover(style: object, meshes: readonly THREE.Mesh[], group: 
     const primer = geo.getAttribute(PRIMER_ATTRIBUTE)?.array;
     const fitting = geo.getAttribute(FITTING_ATTRIBUTE)?.array;
     const index = geo.index;
-    const count = index ? index.count : pos.length / 3;
+    // A bumper's lamps are left out: the table reads the painted cover they lie on.
+    const count = lampRange(geo)?.start ?? (index ? index.count : pos.length / 3);
     for (let i = 0; i + 2 < count; i += 3) {
       let same = true;
       let face = -1;

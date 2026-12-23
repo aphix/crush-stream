@@ -39,11 +39,35 @@ function layersOf({ geometry, lamp }) {
   return Array.from({ length: corners / 3 }, (_, t) => (own ? own[index ? index.getX(t * 3) : t * 3] : lamp ? LENS : 0));
 }
 
+/** The triangles of panel `piece` without the lamps drawn in its mesh (a bumper's), 9 numbers each. */
+export function panelTriangles(piece) {
+  const all = trianglesOf(piece.geometry, piece.matrix);
+  if (piece.geometry.userData.lampLayers === undefined) return all;
+  return Float64Array.from(layersOf(piece).flatMap((layer, t) => (layer === 0 ? Array.from(all.subarray(t * 9, t * 9 + 9)) : [])));
+}
+
 /** The skin's normal under every corner `trianglesOf` lists, which a lamp's vertices carry as their own. */
 function normalsOf({ geometry, matrix }) {
   const normal = geometry.getAttribute("normal");
   const bare = new THREE.BufferGeometry().setAttribute("position", normal).setIndex(geometry.index);
   return trianglesOf(bare, matrix.clone().setPosition(0, 0, 0));
+}
+
+/** A triangle's `corners` and `normals` (9 numbers each), cut at the car's middle where it lies across it: [side, corners, normals] a part. A lamp that runs across a bumper is read a half at a time. */
+function halvesOf(corners, normals) {
+  const x = [corners[0], corners[3], corners[6]];
+  if (Math.min(...x) >= 0 || Math.max(...x) <= 0) return [[x[0] + x[1] + x[2] >= 0 ? 1 : -1, corners, normals]];
+  const right = x.map((value) => value > 0);
+  const alone = [0, 1, 2].find((k) => right[k] !== right[(k + 1) % 3] && right[k] !== right[(k + 2) % 3]);
+  const [a, b, c] = [alone, (alone + 1) % 3, (alone + 2) % 3];
+  const cut = (list, to) => [0, 1, 2].map((k) => list[a * 3 + k] + (x[a] / (x[a] - x[to])) * (list[to * 3 + k] - list[a * 3 + k]));
+  const parts = (list) => {
+    const [pa, pb, pc] = [a, b, c].map((k) => [...list.slice(k * 3, k * 3 + 3)]);
+    const [ab, ac] = [cut(list, b), cut(list, c)];
+    return [[...pa, ...ab, ...ac], [...ab, ...pb, ...pc], [...ab, ...pc, ...ac]];
+  };
+  const cutNormals = parts(normals);
+  return parts(corners).map((part, k) => [(k === 0) === right[a] ? 1 : -1, part, cutNormals[k]]);
 }
 
 /** The lamps of a car's `pieces` (`carPieces`, seated), in place: { name, end, side, face, layers, normals } with `layers[layer]` that layer's triangles and `normals[layer]` the skin's normals under them, 9 numbers each. `face`: where a boxed lamp looks. A fitting that carries both sides' lamps is two. */
@@ -56,12 +80,14 @@ export function lampUnits(pieces) {
     for (const [t, layer] of layersOf(piece).entries()) {
       if (layer === 0) continue;
       const at = t * 9;
-      const side = triangles[at] + triangles[at + 3] + triangles[at + 6] >= 0 ? 1 : -1;
-      const end = triangles[at + 2] >= 0 ? "front" : "rear";
-      const name = `${end} ${piece.lamp?.split(" ")[0] ?? "bumper"} ${side > 0 ? "r" : "l"}`;
-      if (!units.has(name)) units.set(name, { name, end, side, face, layers: LAMP_LAYERS.map(() => []), normals: LAMP_LAYERS.map(() => []) });
-      units.get(name).layers[layer].push(...triangles.subarray(at, at + 9));
-      units.get(name).normals[layer].push(...normals.subarray(at, at + 9));
+      const [corners, under] = [triangles.subarray(at, at + 9), normals.subarray(at, at + 9)];
+      const end = corners[2] >= 0 ? "front" : "rear";
+      for (const [side, part, partNormals] of halvesOf(corners, under)) {
+        const name = `${end} ${piece.lamp?.split(" ")[0] ?? "bumper"} ${side > 0 ? "r" : "l"}`;
+        if (!units.has(name)) units.set(name, { name, end, side, face, layers: LAMP_LAYERS.map(() => []), normals: LAMP_LAYERS.map(() => []) });
+        units.get(name).layers[layer].push(...part);
+        units.get(name).normals[layer].push(...partNormals);
+      }
     }
   }
   return [...units.values()];
@@ -256,7 +282,7 @@ function readable(unit) {
 
 /** Each lamp of a car's `pieces`: { name, faults } with every fault's worst view, { cm2, at, view: [turn, lift] }. */
 export function lampFaults(pieces) {
-  const skins = pieces.filter(({ piece }) => LAMP_SKINS.has(piece)).map(({ geometry, matrix }) => trianglesOf(geometry, matrix));
+  const skins = pieces.filter(({ piece }) => LAMP_SKINS.has(piece)).map(panelTriangles);
   return lampUnits(pieces).map(readable).map((unit) => {
     const all = unit.layers.flat();
     const skin = skinNear(skins, boundsOf(all).expandByScalar(2 * NEAR));

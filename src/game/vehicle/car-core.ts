@@ -41,7 +41,8 @@ import { drawnLamp, drawnPart, LAMP_PROBE_REACH, lampRest, lampSeatAt } from "./
 import { bumperBare, CarCabin, CarUnderbody } from "./interior.ts";
 import type { CarCage } from "./car-cage.ts";
 import { CAR_STYLES, drawnStyle, type BodyStyle, type CarStyleId } from "./car-variants.ts";
-import { anchorOnSkin, poseOnSkin, type GlowKind, type SkinAnchor } from "./lamp-lights.ts";
+import { anchorAcross, anchorOnSkin, poseOnSkin, type GlowKind, type SkinAnchor } from "./lamp-lights.ts";
+import { castWithoutLamps, coverBox, showLamps } from "./bumper-lamps.ts";
 import { panelRegions, type PanelName, type PanelRegion } from "./car-panels.ts";
 import { newDentState, type DentState } from "./loose-dent.ts";
 import { newLooseShape } from "./loose-step.ts";
@@ -554,6 +555,8 @@ export abstract class CarCore {
   protected readonly coverPoses: readonly [THREE.Matrix4, THREE.Matrix4] = [new THREE.Matrix4(), new THREE.Matrix4()];
   protected readonly coverHangs: readonly [THREE.Matrix4, THREE.Matrix4] = [new THREE.Matrix4(), new THREE.Matrix4()];
   protected readonly coverSkins = new Int32Array(2).fill(-1);
+  /** Where the front bumper's grille and the rear one's plate are held to their cover (null: none drawn): rigid parts that go with its dents. */
+  private fittingAnchors!: readonly (SkinAnchor | null)[];
   /** Counts the writes of a cover's mesh: laid on the skin, or the push bar on it moved. */
   protected coverWrites = 0;
   /** What draws this car between two of its skin's writes and has its picture in the meshes now (`PoseBlend`): it puts back what was written there. */
@@ -793,7 +796,35 @@ export abstract class CarCore {
   protected restCover(p: DetachPart): void {
     const i = p === this.bumperParts[0] ? 0 : 1;
     this.restoreRest(this.bumperMeshes[i]!.geometry, this.coverRides[i]!.rest);
+    this.seatFitting(i);
     this.seatCover(p);
+  }
+
+  /** Bumper `i`'s rigid fitting (`fittingAnchors`): the front one's grille, the rear one's plate. */
+  private fittingOf(i: number): PartSeat {
+    return this.partSeats[i === 0 ? PART_KIND.grille : PART_KIND.tailTrim]!;
+  }
+
+  /** Bumper `i`'s fitting at its seat on it. */
+  private seatFitting(i: number): void {
+    const fitting = this.fittingOf(i);
+    fitting.position.set(0, i === 0 ? GRILLE_SEAT.y : 0, i === 0 ? GRILLE_SEAT.z : 0);
+    fitting.quaternion.identity();
+    fitting.updateMatrix();
+  }
+
+  /** Bumper `i`'s cover was just laid: its fitting goes with it. */
+  protected poseFitting(i: number): void {
+    const anchor = this.fittingAnchors[i]!;
+    if (anchor === null) return;
+    const fitting = this.fittingOf(i);
+    poseOnSkin(anchor, this.bumperMeshes[i]!.geometry.getAttribute("position").array, fitting.position, fitting.quaternion);
+    fitting.updateMatrix();
+  }
+
+  /** The lamps in the bumpers' meshes drawn or not: a far car's go with its other small parts (`CarDetail`). */
+  showBumperLamps(on: boolean): void {
+    for (const mesh of this.bumperMeshes) showLamps(mesh, on);
   }
 
   /** The shell's rest skin back in `geo`, its normals the drawn rest ones (`normals`) or, with none, computed. */
@@ -824,23 +855,19 @@ export abstract class CarCore {
     const mesh = new THREE.Mesh(ownGeometry(this.style, front ? "bumperFront" : "bumperRear"), bumperMaterial(spec.trim, accent, body, spec.detailed ? this.style : undefined));
     this.bumperMeshes.push(mesh);
     mesh.castShadow = true;
+    castWithoutLamps(mesh);
     this.flushCasters.push(mesh);
     g.add(mesh);
-    if (!front) g.add(this.partSeats[PART_KIND.tailTrim]!);
+    g.add(this.fittingOf(front ? 0 : 1));
+    this.seatFitting(front ? 0 : 1);
     g.position.set(0, spec.seat.y, front ? spec.seat.z : -spec.seat.z);
     if (spec.detailed) ensureRestFrame(mesh, this.group);
     keepRestBox(mesh.geometry);
-    const box = new THREE.Box3().copy(mesh.geometry.boundingBox ?? new THREE.Box3()).translate(g.position);
+    const box = coverBox(mesh.geometry).translate(g.position);
     if (front) box.min.z = Math.min(box.min.z, box.max.z - BUMPER_DEEP);
     else box.max.z = Math.max(box.max.z, box.min.z + BUMPER_DEEP);
     this.bumperBoxes.push(box);
     this.bumperMaterials.push(bumperMaterialId(spec.trim));
-    if (front) {
-      const grille = this.partSeats[PART_KIND.grille]!;
-      grille.position.set(0, GRILLE_SEAT.y, GRILLE_SEAT.z);
-      grille.updateMatrix();
-      g.add(grille);
-    }
     return g;
   }
 
@@ -1060,6 +1087,10 @@ export abstract class CarCore {
     this.bumperParts[0].bare = bumperBare(this.style, this.body.geometry, true);
     this.bumperParts[1].bare = bumperBare(this.style, this.body.geometry, false);
     this.coverRides = this.bumperMeshes.map((mesh, i) => coverRideOf(this.style, i === 0, mesh.geometry, this.body.geometry, this.deform.restSkin));
+    this.fittingAnchors = this.coverRides.map(({ rest, points }, i) => {
+      const { drawn, position, quaternion } = this.fittingOf(i);
+      return anchorAcross(rest, points, new THREE.Box3().setFromBufferAttribute(drawn.getAttribute("position") as THREE.BufferAttribute).translate(position), position, quaternion);
+    });
     for (const p of this.bumperParts) this.seatCover(p);
     this.hoodPart = add(LID.hood, this.hood, "bonnet", 3, 3, "cowl", 0.5, newSwing(hoodSpec(this.hoodRest)));
     this.lidPart = add(LID.trunk, this.trunk, "boot", 18, 18, "tail", 0.48, newSwing(lidSpec(this.style.boot)));

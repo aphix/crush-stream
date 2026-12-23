@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { hypot3 } from "../kernel/physics-core.js";
 import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
+import { coverIndex } from "./bumper-lamps.ts";
 
 /** Triangles a style's one-sided shell is decimated to: every style's shadow stays within the flush-casters bar of its full shell's. */
 const CASTER_TRIANGLES = 1000;
@@ -25,8 +26,8 @@ await simplifier?.ready;
  */
 export function restShell(meshes: readonly THREE.Mesh[]): THREE.BufferGeometry {
   const parts = meshes.map((m) => {
-    const src = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry;
-    return new THREE.BufferGeometry().setAttribute("position", src.getAttribute("position").clone()).applyMatrix4(m.matrixWorld);
+    const src = new THREE.BufferGeometry().setAttribute("position", m.geometry.getAttribute("position").clone());
+    return (m.geometry.index ? src.setIndex(new THREE.BufferAttribute(coverIndex(m.geometry), 1)).toNonIndexed() : src).applyMatrix4(m.matrixWorld);
   });
   const merged = mergeGeometries(parts, false);
   for (const g of parts) g.dispose();

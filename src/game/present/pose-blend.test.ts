@@ -87,6 +87,7 @@ describe("given a dented car at rest, drawn half way through each step", () => {
     for (let f = 0; f < DRAWN_OUT; f++) frame(stage);
     expect(uploads([car.body.geometry]), "the control: the skin was written").toBeGreaterThan(before);
     expect(car["sink"]["count"], "the control: places sunk under its panels").toBeGreaterThan(0);
+    expect(car["coverRides"][0]!.lamps, "the control: its front cover carries lamps").not.toBeNull();
     const [body, cover, all] = [uploads([car.body.geometry]), uploads(covers), uploads(car.skinGeometries())];
     for (let f = 0; f < COUNTED; f++) frame(stage);
     expect(uploads([car.body.geometry]) - body, "writes of its body at rest").toBe(0);
