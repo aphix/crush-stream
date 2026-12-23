@@ -3,6 +3,7 @@
  * Pull what players sent from the game (benchmark cards, JSON captures, flagged replay clips) down from the server.
  *
  *   SUBMISSIONS_OWNER_TOKEN=<token> node scripts/fetch-submissions.mjs <app url> [--kind bench|capture|flag] [--limit 50] [--id XXXX-XXXX] [--out dir] [--phases] [--series] [--frames] [--ab]
+ *   node scripts/fetch-submissions.mjs --pair <loop session A> <loop session B> [--cycle 1] [--out dir]   two runs' saved cards side by side, map by map; no server, no token (with an app url it fetches first)
  *
  * `<app url>` is where the game is served, e.g. https://example.org/crush/ . Each submission is saved as `<out>/<receipt id>.json` (default
  * `.bench/submissions`, which git ignores); one already saved is not fetched again. The token is read from the environment only, so it
@@ -10,9 +11,10 @@
  * counts, long tasks and battery) under its line, for cards already saved too. `--frames` prints each card's frame stats in full: the percentiles and lows from every frame of its window, every listed spike with what the sim was doing in it, and the window in 200 ms buckets. `--series` prints the window's per-second phases and work counters, a row a second. `--ab` prints, for each loop cycle and map, the two cards the loop ran (epicenter off, then on) side by side. A flag's line ends with its FX tier, whether Auto picked it, any quality knob off Auto (draw distance, render scale, shadows) and the WebGL errors read since the page loaded; a bench card's line ends with the knobs off Auto. Exit 0 when every request went; 1 otherwise.
  */
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { pairTables, rowsOf, topShare } from "./submission-pair.mjs";
 
 /** The names of the sim's phases in the order the card's frame columns carry them (`PHASE_NAMES`). */
 const PHASE_NAMES = ["drive", "plan", "integrate", "wreck", "pairs", "structure", "course", "bake", "rules", "settle"];
@@ -140,13 +142,6 @@ export function seriesTable(one) {
   return lines;
 }
 
-/** A card's list of records: the wire's `{ keys, rows }` table (each record an array of values in the keys' order) as records, or a list a card from before the tables carries as it is. */
-export function rowsOf(table) {
-  if (Array.isArray(table)) return table;
-  if (!table || !Array.isArray(table.keys) || !Array.isArray(table.rows)) return [];
-  return table.rows.map((row) => Object.fromEntries(table.keys.map((key, k) => [key, key === "causes" && typeof row[k] === "string" ? row[k].split("+").filter(Boolean) : row[k]])));
-}
-
 /** `, epicenter ON` or `, epicenter off` for a card that says which arm it ran; empty for one from before the switch. */
 function armLabel(result) {
   const on = result.settings?.epicenter;
@@ -272,7 +267,7 @@ function focusCost(result) {
 }
 
 /** The FX tier the most window frames ran. */
-const topTier = (result) => Object.entries(result.tierPct ?? {}).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "?";
+const topTier = (result) => topShare(result.tierPct);
 
 /**
  * The off/on pairs of the bench loop in `ones` (submissions as `readOne` answers them: the card's loop settings are `submission.settings`): the loop runs every map twice, and
@@ -434,6 +429,12 @@ export async function fetchSubmissions(options) {
   return { saved, skipped };
 }
 
+/** Every submission saved in `out`. */
+async function savedSubmissions(out) {
+  const files = (await readdir(out)).filter((name) => RECEIPT.test(path.basename(name, ".json")));
+  return Promise.all(files.map(async (name) => JSON.parse(await readFile(path.join(out, name), "utf8"))));
+}
+
 function parseArgs(argv) {
   const args = { out: ".bench/submissions" };
   const positional = [];
@@ -447,18 +448,23 @@ function parseArgs(argv) {
     else if (a === "--ab") args.ab = true;
     else if (a === "--series") args.series = true;
     else if (a === "--frames") args.frames = true;
+    else if (a === "--pair") args.pair = [argv[++i], argv[++i]];
+    else if (a === "--cycle") args.cycle = Number(argv[++i]);
     else if (a.startsWith("--")) throw new Error(`unknown option ${a}`);
     else positional.push(a);
   }
-  if (positional.length !== 1) throw new Error("usage: fetch-submissions.mjs <app url> [--kind k] [--limit n] [--id receipt] [--out dir] [--phases] [--series] [--frames] [--ab]");
+  if (positional.length !== 1 && !(args.pair && positional.length === 0)) throw new Error("usage: fetch-submissions.mjs <app url> [--kind k] [--limit n] [--id receipt] [--out dir] [--phases] [--series] [--frames] [--ab], or [<app url>] --pair sessionA sessionB [--cycle n] [--out dir]");
   return { ...args, base: positional[0] };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const args = parseArgs(process.argv.slice(2));
-    const { saved, skipped } = await fetchSubmissions({ ...args, token: process.env.SUBMISSIONS_OWNER_TOKEN, log: console.log });
-    console.log(`${saved.length} saved, ${skipped.length} already in ${args.out}`);
+    if (args.base !== undefined) {
+      const { saved, skipped } = await fetchSubmissions({ ...args, token: process.env.SUBMISSIONS_OWNER_TOKEN, log: console.log });
+      console.log(`${saved.length} saved, ${skipped.length} already in ${args.out}`);
+    }
+    if (args.pair) for (const line of pairTables(await savedSubmissions(args.out), args.pair, args.cycle)) console.log(line);
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
