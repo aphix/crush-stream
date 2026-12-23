@@ -56,12 +56,14 @@ export interface Reading {
   /** Per sample its height (m, NaN: not read) and the surface's normal under it. */
   heights: Float64Array;
   normals: Float64Array;
+  /** Per sample the surface it stood over (empty: not read). */
+  stood: string[];
 }
 
 interface FitOptions {
   /** Surfaces that may lie over the ones the part sits on. */
   over?: readonly Faces[];
-  /** An earlier reading of the same part: its samples are read again. */
+  /** An earlier reading of the same part: its samples are read again, bar those whose surface is not given now. */
   since?: Reading;
   /** The least share that must be read. */
   least?: number;
@@ -163,12 +165,14 @@ function footOf(reading: Reading): Samples {
 
 function readSamples(part: Part, samples: Samples, on: readonly Faces[], over: readonly Faces[], since: Reading | null): Reading {
   const count = samples.of.length;
-  const reading: Reading = { out: nowhere(), in: nowhere(), float: Infinity, moved: nowhere(), read: 0, past: 0, hidden: 0, hiddenBy: "", collapsed: 0, samples, heights: new Float64Array(count).fill(NaN), normals: new Float64Array(count * 3) };
+  const reading: Reading = { out: nowhere(), in: nowhere(), float: Infinity, moved: nowhere(), read: 0, past: 0, hidden: 0, hiddenBy: "", collapsed: 0, samples, heights: new Float64Array(count).fill(NaN), normals: new Float64Array(count * 3), stood: new Array<string>(count).fill("") };
+  const names = new Set([...on, ...over].map((faces) => faces.name));
   const hiders = new Map<string, number>();
   const p = new THREE.Vector3();
   let whole = 0;
   for (let k = 0; k < count; k++) {
     const area = samples.area[k]!;
+    if (since !== null && since.stood[k] !== "" && !names.has(since.stood[k]!)) continue;
     whole += area;
     const stand = standOf(placeOf(part, samples, k, p), on, over);
     if (stand === null || Number.isNaN(stand.height)) {
@@ -179,6 +183,7 @@ function readSamples(part: Part, samples: Samples, on: readonly Faces[], over: r
     const spot: Spot = { cm, at: p.toArray(), surface: stand.surface, face: stand.face };
     reading.read += area;
     reading.heights[k] = stand.height;
+    reading.stood[k] = stand.surface;
     stand.normal.toArray(reading.normals, k * 3);
     if (cm > reading.out.cm) reading.out = spot;
     if (cm < reading.in.cm) reading.in = spot;

@@ -2,13 +2,12 @@ import * as THREE from "three";
 import { beforeAll, describe, expect, it } from "vitest";
 import { DENT, dentBeside } from "./lib/dent-beside.mjs";
 import { carPieces } from "./lib/drawn-shapes.mjs";
-import { lampFaults, lampUnits } from "./lib/lamp-cover.mjs";
 import { stubBrowser } from "../src/game/engine/engine-headless.test-util.ts";
 import { DeformableCar } from "../src/game/vehicle/car.ts";
 import { CAR_STYLE_IDS, CAR_STYLES } from "../src/game/vehicle/car-variants.ts";
+import { LAMP_CM2 } from "../src/game/vehicle/fit-table.test-util.ts";
+import { LAMP_FAULTS, lampFaults, lampUnits } from "../src/game/vehicle/lamp-cover.test-util.ts";
 
-/** The most (cm²) of a panel, or of a lamp's own lower layer, that may show through one lamp in any view. */
-const MOST_CM2 = 0.5;
 /** The same through a bumper lamp whose bumper a hit pushed in 5 cm. */
 const DENTED_CM2 = 5;
 const POSES = [
@@ -17,7 +16,7 @@ const POSES = [
   { name: "stripped of its bumpers, doors and lids", pose: "stripped" },
 ];
 
-const THROUGH = ["skinOverLens", "skinOverCell", "skinOverInlay", "skinOverBezel", "lensOverCell", "underOverInlay", "lensOverBezel", "hole", "floats"];
+const THROUGH = [...LAMP_FAULTS.skin, ...LAMP_FAULTS.own];
 
 /** A flat sheet `size` (m) square facing back, its middle at x 0.5, y 0.6 and `z`, as a piece of a car. */
 function sheet(piece, size, z, layer) {
@@ -27,6 +26,8 @@ function sheet(piece, size, z, layer) {
 }
 
 const faultsOn = (pieces) => lampFaults(pieces)[0].faults;
+/** The faults of `lamps` over `most` cm², each with its area and place. */
+const shownOver = (lamps, most) => lamps.flatMap(({ name, faults }) => THROUGH.filter((fault) => !(faults[fault].cm2 <= most)).map((fault) => `${name}: ${fault} ${faults[fault].cm2.toFixed(2)} cm² at ${faults[fault].at?.toArray().map((v) => v.toFixed(3))}`)).join("; ");
 
 describe("given a flat lamp 10 cm square on a flat panel", () => {
   it("when a 4 cm square of the panel stands 2 mm before the lens, then its 16 cm² are read as skin over the lens, and none of them with the panel behind it", () => {
@@ -50,12 +51,11 @@ describe("given every car style's lamps where they sit", () => {
 
   for (const id of CAR_STYLE_IDS) {
     for (const { name, pose } of POSES) {
-      it(`when the ${id} is looked at ${name}, then no head or tail lamp, lid share, marker or high brake lamp shows over ${MOST_CM2} cm² of panel or of its own lower layers through it, or a hole, from any side`, () => {
+      it(`when the ${id} is looked at ${name}, then no head or tail lamp, lid share, marker or high brake lamp shows over ${LAMP_CM2} cm² of panel or of its own lower layers through it, or a hole, from any side`, () => {
         const pieces = carPieces(id, pose, true);
         const lamps = lampFaults(pieces.filter(({ piece, lamp }) => lamp !== undefined || !piece.startsWith("part ")));
-        const shown = lamps.flatMap((lamp) => THROUGH.filter((fault) => !(lamp.faults[fault].cm2 <= MOST_CM2)).map((fault) => `${lamp.name}: ${fault} ${lamp.faults[fault].cm2.toFixed(2)} cm² at ${lamp.faults[fault].at}`));
         expect(lampUnits(pieces).filter(({ name: unit }) => / (head|tail) /.test(unit)).length, "head and tail lamps read").toBe(4);
-        expect(shown.join("; "), `${id} ${name}`).toBe("");
+        expect(shownOver(lamps, LAMP_CM2), `${id} ${name}`).toBe("");
       });
     }
   }
@@ -91,10 +91,9 @@ describe("given a car whose end a hit pushed in 5 cm beside its lamps", () => {
           moved = dentBeside(car, end).moved;
         });
         const lamps = lampFaults(pieces).filter(({ name }) => name.startsWith(`${end} bumper`));
-        const shown = lamps.flatMap((lamp) => THROUGH.filter((fault) => !(lamp.faults[fault].cm2 <= DENTED_CM2)).map((fault) => `${lamp.name}: ${fault} ${lamp.faults[fault].cm2.toFixed(2)} cm² at ${lamp.faults[fault].at}`));
         expect(moved, "the control: the skin was pushed in (m)").toBeGreaterThanOrEqual(DENT);
         expect(lamps.length, "bumper lamps read, one a side").toBe(2);
-        expect(shown.join("; "), `${id} ${end}`).toBe("");
+        expect(shownOver(lamps, DENTED_CM2), `${id} ${end}`).toBe("");
       });
     }
   }

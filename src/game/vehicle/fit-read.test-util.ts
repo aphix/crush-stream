@@ -1,0 +1,328 @@
+import * as THREE from "three";
+import { Faces, facesInView, type Triangles, trianglesOf } from "../kernel/surface-faces.test-util.ts";
+import { calibrate, type Part, readFit, type Reading, type Spot, UnreadFit } from "../kernel/surface-fit.test-util.ts";
+import { type Shown, shownThrough } from "../kernel/surface-view.test-util.ts";
+import type { DetachPart } from "./car-core.ts";
+import type { DeformableCar } from "./car.ts";
+import type { CarStyleId } from "./car-variants.ts";
+import { drawnGeometry } from "./drawn-body.test-util.ts";
+import { carInFitState, type FitState } from "./fit-states.test-util.ts";
+import { type Eyes, FIT_KINDS, type Held, NO_SURFACE, pinnedCm2, type Shape, type SurfaceName, surfaceShape } from "./fit-table.test-util.ts";
+import { LAMP_FAULTS, type LampReading, lampFaults, panelTriangles } from "./lamp-cover.test-util.ts";
+import { PART_KIND, PartSeat } from "./part-geometry.ts";
+
+/** A panel swung further than this (rad) stands open. */
+const SHUT = 0.02;
+/** Half the width (cm) a cover's top edge is read over, and how far (m) under it a surface must lie to be coming through it: a lid or panel over the edge overhangs it, as on a real car. */
+const SPAN = 150;
+const EDGE = 0.003;
+/** A panel's face with body skin this near (m) before it as built is a skirt or a jamb, never seen. */
+const BEFORE = 0.06;
+/** An axis is looked along when at least this share of the surface under a part faces its way. */
+const FACES_IT = 0.2;
+
+/** The outside eyes on a bumper, a panel or a lamp: degrees round from straight ahead of the car, and degrees up. */
+const AZIMUTHS = [-90, -65, -40, -20, 0, 20, 40, 65, 90];
+const ELEVATIONS = [-10, 0, 15, 30];
+const fan = (end: "front" | "rear"): [number, number][] => AZIMUTHS.flatMap((azimuth) => ELEVATIONS.map((elevation): [number, number] => [end === "front" ? azimuth : 180 - azimuth, elevation]));
+const EYES: Record<Exclude<Eyes, "lamp" | "facing" | null>, readonly (readonly [azimuth: number, elevation: number])[]> = {
+  front: fan("front"),
+  rear: fan("rear"),
+  hood: [[0, 85], [0, 45], [60, 45], [-60, 45], [0, 20]],
+  trunk: [[180, 85], [180, 45], [120, 45], [-120, 45], [180, 10]],
+  doorL: [[-90, 10], [-90, 40], [-60, 10], [-120, 10]],
+  doorR: [[90, 10], [90, 40], [60, 10], [120, 10]],
+};
+
+/** What shows through a part from its worst eye. */
+export interface Through {
+  cm2: number;
+  at: readonly number[];
+  toEye: readonly number[];
+}
+
+/** One part of one car in one state. `note`: why it was not read. */
+export interface FitRow {
+  style: CarStyleId;
+  state: FitState;
+  kind: string;
+  part: string;
+  on: string;
+  source: string | null;
+  note: string;
+  /** Its reading: furthest out and in (cm), how far it floats, how far it has moved off or into its surface since built; null for a row of show-through alone. */
+  fit: Pick<Reading, "out" | "in" | "float" | "moved" | "read" | "past" | "hidden" | "hiddenBy" | "collapsed"> | null;
+  through: Through | null;
+  /** The most (cm²) a row lets show through it. */
+  most: number | null;
+}
+
+/** The height of a part's top edge at each centimetre across the car. */
+function topEdge(part: Triangles): (x: number) => number {
+  const tops = new Float64Array(2 * SPAN + 1).fill(-Infinity);
+  for (let t = 0; t < part.length; t += 9) {
+    for (let k = 0; k < 3; k++) {
+      const [i, j] = [t + k * 3, t + ((k + 1) % 3) * 3];
+      const [x0, x1] = [part[i]! * 100 + SPAN, part[j]! * 100 + SPAN];
+      for (let x = Math.ceil(Math.min(x0, x1)); x <= Math.max(x0, x1); x++) tops[x] = Math.max(tops[x]!, THREE.MathUtils.lerp(part[i + 1]!, part[j + 1]!, x1 === x0 ? 0 : (x - x0) / (x1 - x0)));
+    }
+  }
+  return (x) => tops[Math.round(x * 100) + SPAN] ?? -Infinity;
+}
+
+/** Whether `part` hangs open by its hinge. A door jammed ajar by its hinge's crush does with its latch shut. */
+const swung = (part: DetachPart): boolean => part.swing !== null && Math.max(part.swing.theta, part.hinge === "door" ? part.hingeT * part.swing.spec.jam : 0) > SHUT;
+
+/** The axes the surface under a part faces along. */
+function axesOf({ normals, samples }: Reading): THREE.Vector3[] {
+  const shares = new Float64Array(6);
+  let whole = 0;
+  for (let k = 0; k < samples.area.length; k++) {
+    const n = [0, 1, 2].map((axis) => normals[k * 3 + axis]!);
+    const axis = n.map(Math.abs).indexOf(Math.max(...n.map(Math.abs)));
+    if (n[axis] === 0) continue;
+    shares[axis * 2 + (n[axis]! > 0 ? 0 : 1)]! += samples.area[k]!;
+    whole += samples.area[k]!;
+  }
+  return Array.from(shares.keys()).filter((k) => shares[k]! >= FACES_IT * whole).map((k) => new THREE.Vector3().setComponent(k >> 1, k % 2 === 0 ? 1 : -1));
+}
+
+const worstOf = (shown: readonly (Shown & { toEye: THREE.Vector3 })[]): Through => {
+  const worst = shown.reduce((most, one) => (one.cm2 > most.cm2 ? one : most));
+  return { cm2: worst.cm2, at: worst.at?.toArray() ?? [], toEye: worst.toEye.toArray() };
+};
+
+/** A car read as it is drawn: every part of it that sits on something, over what the table says it sits on. */
+export class CarFit {
+  readonly style: CarStyleId;
+  readonly state: FitState;
+  readonly held: readonly Held[];
+  private readonly car: DeformableCar;
+  /** The body's own skin: what the panels hide of it is drawn sunk under them, out of sight, and no part follows that. */
+  private readonly skin: THREE.BufferGeometry;
+  private readonly inverse: THREE.Matrix4;
+  private readonly faces = new Map<string, Faces>();
+  private readonly shown = new Map<string, Shown[]>();
+  private readonly readings = new Map<string, Reading>();
+
+  /** `car` is laid for a frame first, as the game lays it before it draws. */
+  constructor(style: CarStyleId, state: FitState, car: DeformableCar) {
+    this.style = style;
+    this.state = state;
+    this.car = car;
+    car.flushDeferredSkin();
+    car.updateSkin();
+    this.skin = new THREE.BufferGeometry();
+    car.readSkins(({ geometry }) => {
+      this.skin.setAttribute("position", geometry.getAttribute("position").clone()).setIndex(geometry.getIndex());
+    });
+    car.group.updateMatrixWorld(true);
+    for (const { object, detached } of car["parts"]) if (detached) object.updateMatrixWorld(true);
+    for (const { seat } of [...car.lamps, ...car.lampFittings]) seat.updateWorldMatrix(false, false, true);
+    this.inverse = car.group.matrixWorld.clone().invert();
+    this.held = FIT_KINDS.flatMap(({ of }) => of(car)).filter(({ shape }) => isShown(shape.object) && shape.geometry.getAttribute("position").count > 0);
+  }
+
+  /** The panel whose own frame a part is read in: one that hangs open or is off its car. */
+  private loose(rides: DetachPart | null): DetachPart | null {
+    return rides !== null && (rides.detached || swung(rides)) ? rides : null;
+  }
+
+  /** From the world to the car's frame, or, for what rides a loose panel, to where that panel sat as built. */
+  private frame(loose: DetachPart | null): THREE.Matrix4 {
+    if (loose === null) return this.inverse;
+    return new THREE.Matrix4().compose(loose.restPos, loose.restQuat, loose.restScale).multiply(loose.object.matrixWorld.clone().invert());
+  }
+
+  private trianglesIn({ geometry, object, keep }: Shape, loose: DetachPart | null): number[] {
+    return trianglesOf(geometry, this.frame(loose).clone().multiply(object.matrixWorld), keep ?? null);
+  }
+
+  /** Those of `names` that are on the car, or on the loose panel `loose`, now. */
+  private there(names: readonly SurfaceName[], loose: DetachPart | null): SurfaceName[] {
+    return names.filter((name) => {
+      const placed = surfaceShape(this.car, name);
+      return placed !== null && this.loose(placed.rides) === loose;
+    });
+  }
+
+  private facesOf(name: SurfaceName, loose: DetachPart | null): Faces {
+    const key = `${name} ${loose?.name ?? ""}`;
+    const known = this.faces.get(key);
+    if (known) return known;
+    const { shape } = surfaceShape(this.car, name)!;
+    const triangles = this.trianglesIn(name === "body" ? { ...shape, geometry: this.skin } : shape, loose);
+    const made = new Faces(name, triangles, name === "body" ? bodyInView(this.style) : null);
+    this.faces.set(key, made);
+    return made;
+  }
+
+  /** The body's skin whole, for the mask of what of it can be seen from outside. */
+  wholeBody(): number[] {
+    return this.trianglesIn({ ...surfaceShape(this.car, "body")!.shape, geometry: this.skin }, null);
+  }
+
+  /** `held`'s triangles, those built with skin before them left out of a panel: no eye meets them. */
+  private seenOf(held: Held, loose: DetachPart | null): number[] {
+    const all = this.trianglesIn(held.shape, loose);
+    const mask = panelInView(this.style, held);
+    return mask === null ? all : all.filter((_, k) => mask[Math.floor(k / 9)] === 1);
+  }
+
+  /** What is drawn of what `held` sits on and what may lie over that: the whole body mesh, its cabin side too. */
+  private drawnRound(held: Held, loose: DetachPart | null): number[] {
+    return this.there([...held.on, ...held.over], loose).flatMap((name) => {
+      const { geometry, object, keep } = surfaceShape(this.car, name)!.shape;
+      return this.trianglesIn(name === "body" || keep === undefined ? { geometry, object } : { geometry, object, keep }, loose);
+    });
+  }
+
+  /** The part's own triangles and those round it, in the frame it is read in. */
+  shapes(part: string): { part: number[]; on: number[] } {
+    const held = this.held.find((one) => one.part === part)!;
+    const loose = this.loose(held.rides);
+    return { part: this.trianglesIn(held.shape, loose), on: this.drawnRound(held, loose) };
+  }
+
+  private read(held: Held): Reading {
+    const loose = this.loose(held.rides);
+    const known = this.readings.get(held.part);
+    if (known) return known;
+    const [on, over] = [held.on, held.over].map((names) => this.there(names, loose).map((name) => this.facesOf(name, loose))) as [Faces[], Faces[]];
+    const triangles: Part = this.trianglesIn(held.shape, loose);
+    const built = this.state === "built" ? null : builtFit(this.style).readingOf(held.part);
+    const reading = readFit(triangles, on, { over, foot: held.foot, ...(built ? { since: built } : {}) });
+    if (this.state === "built") calibrate(triangles, reading, (moved, since) => readFit(moved, on, { over, since, least: 0 }));
+    this.readings.set(held.part, reading);
+    return reading;
+  }
+
+  /** The reading of `part`; null for one this car has not. */
+  readingOf(part: string): Reading | null {
+    const held = this.held.find((one) => one.part === part);
+    return held === undefined || held.on.length === 0 ? null : this.read(held);
+  }
+
+  /** What shows through `held`, an eye each. A part that lies on its surface hides all of it; of one that only stands there or is let in, what already lapped it as built is no fault. */
+  private through(held: Held, eyes: readonly THREE.Vector3[]): Through {
+    const own = this.shownFrom(held, eyes);
+    const built = held.foot && this.state !== "built" ? builtFit(this.style).shownFrom(builtFit(this.style).held.find((one) => one.part === held.part)!, eyes) : null;
+    return worstOf(own.map((shown, k) => ({ at: shown.at, cm2: Math.max(0, shown.cm2 - (built?.[k]!.cm2 ?? 0)), toEye: eyes[k]! })));
+  }
+
+  shownFrom(held: Held, eyes: readonly THREE.Vector3[]): Shown[] {
+    const known = this.shown.get(held.part);
+    if (known) return known;
+    const loose = this.loose(held.rides);
+    const part = this.seenOf(held, loose);
+    const over = this.drawnRound(held, loose);
+    const top = held.eyes === "front" || held.eyes === "rear" ? topEdge(part) : null;
+    const shown = eyes.map((toEye) => shownThrough(part, over, toEye, { unless: top && ((met) => met.y > top(met.x) - EDGE) }));
+    this.shown.set(held.part, shown);
+    return shown;
+  }
+
+  private eyesOn({ part, eyes }: Held): THREE.Vector3[] {
+    if (eyes === "facing") {
+      const built = builtFit(this.style).readingOf(part);
+      return built === null ? [] : axesOf(built);
+    }
+    if (eyes === null || eyes === "lamp") return [];
+    return EYES[eyes].map(([azimuth, elevation]) => {
+      const [a, e] = [THREE.MathUtils.degToRad(azimuth), THREE.MathUtils.degToRad(elevation)];
+      return new THREE.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e));
+    });
+  }
+
+  /** The faults of a lamp over every panel drawn, an open lid's where it hangs; on a torn panel over that alone. */
+  private lampOf({ shape, rides, lamp }: Held): LampReading[] {
+    const torn = rides?.detached ? rides : null;
+    const { hood, trunk, body, bumpers } = this.car.lookMeshes();
+    const panels = [[body, null], [hood, this.car["hoodPart"]], [trunk, this.car["lidPart"]], [bumpers[0]!, this.car["bumperParts"][0]], [bumpers[1]!, this.car["bumperParts"][1]]] as const;
+    const skins = panels.filter(([, part]) => (part?.detached ? part : null) === torn).map(([mesh]) => panelTriangles({ piece: "skin", geometry: mesh.geometry, matrix: this.frame(torn).clone().multiply(mesh.matrixWorld) }));
+    return lampFaults([{ piece: "lamp", geometry: shape.geometry, matrix: this.frame(torn).clone().multiply(shape.object.matrixWorld), ...(lamp === undefined ? {} : { lamp }) }], skins);
+  }
+
+  /** Why `held` cannot be read now; empty when it can. */
+  private noteOn(held: Held): string {
+    if (held.on.length === 0 || held.source === null) return "no source";
+    if (held.self?.detached) return "off the car";
+    if (held.self !== null && held.self === held.rides && swung(held.self)) return "open";
+    return this.there(held.on, this.loose(held.rides)).length === 0 ? "its surface is gone" : "";
+  }
+
+  /** The rows of `part`: its fit, and for a lamp its own layers beside it. */
+  rows(part: string): FitRow[] {
+    const held = this.held.find((one) => one.part === part)!;
+    const { style, state } = this;
+    const row: FitRow = { style, state, kind: held.kind, part, on: held.on.join(" and "), source: held.source, note: this.noteOn(held), fit: null, through: null, most: pinnedCm2(held, style, state) };
+    if (row.note !== "") return [row];
+    try {
+      const { out, in: into, float, moved, read, past, hidden, hiddenBy, collapsed } = this.read(held);
+      row.fit = { out, in: into, float, moved, read, past, hidden, hiddenBy, collapsed };
+    } catch (error) {
+      if (!(error instanceof UnreadFit)) throw error;
+      row.note = `unread: ${error.message}`;
+    }
+    if (held.eyes === "lamp") {
+      const readings = this.lampOf(held);
+      const over = (faults: readonly (keyof LampReading["faults"])[]): Through => worstOf(readings.flatMap((reading) => faults.map((fault) => reading.faults[fault])));
+      return [{ ...row, through: over(LAMP_FAULTS.skin) }, { ...row, part: `${part}, its layers`, on: "the lens over them", source: "userData.lampLayers", note: "", fit: null, through: over(LAMP_FAULTS.own) }];
+    }
+    const eyes = row.note === "" ? this.eyesOn(held) : [];
+    return [eyes.length === 0 ? row : { ...row, through: this.through(held, eyes) }];
+  }
+
+  /** Everything drawn on the car that no line of the table claims: those known to have no surface, and any other. */
+  unclaimed(): { known: string[]; other: string[] } {
+    const claimed = new Set<THREE.Object3D>([this.car.body, ...this.held.map(({ shape }) => shape.object)]);
+    const kinds = Object.entries(PART_KIND);
+    const [known, other]: [string[], string[]] = [[], []];
+    this.car.group.traverse((object) => {
+      if (claimed.has(object) || !isShown(object) || !((drawnGeometry(object)?.getAttribute("position")?.count ?? 0) > 0)) return;
+      for (let up: THREE.Object3D | null = object; up; up = up.parent) if (up.name === "deform-rig") return;
+      if (object instanceof PartSeat) (NO_SURFACE.includes(object.kind) ? known : other).push(kinds.find(([, kind]) => kind === object.kind)![0]);
+      else (object.name === "panel" ? known : other).push(object.name === "panel" ? "peeled body panel" : object.name || "unnamed mesh");
+    });
+    return { known, other };
+  }
+}
+
+function isShown(object: THREE.Object3D): boolean {
+  for (let up: THREE.Object3D | null = object; up; up = up.parent) if (!up.visible) return false;
+  return true;
+}
+
+const BUILT = new Map<CarStyleId, CarFit>();
+const BODY_IN_VIEW = new Map<CarStyleId, Uint8Array>();
+const PANEL_IN_VIEW = new Map<string, Uint8Array>();
+
+/** `style`'s car as built: every other state is read against it. */
+export function builtFit(style: CarStyleId): CarFit {
+  const known = BUILT.get(style);
+  if (known) return known;
+  const made = new CarFit(style, "built", carInFitState(style, "built"));
+  BUILT.set(style, made);
+  return made;
+}
+
+/** Which of the body's triangles can be seen from outside it: an inner panel behind the skin is no surface a part sits on. */
+function bodyInView(style: CarStyleId): Uint8Array {
+  const known = BODY_IN_VIEW.get(style);
+  if (known) return known;
+  const body = builtFit(style).wholeBody();
+  const made = facesInView(body, new Faces("body", body), Infinity, true);
+  BODY_IN_VIEW.set(style, made);
+  return made;
+}
+
+/** Which triangles of a hood, lid or door can be seen with it shut; null for another part. */
+function panelInView(style: CarStyleId, { part, eyes }: Held): Uint8Array | null {
+  if (eyes !== "hood" && eyes !== "trunk" && eyes !== "doorL" && eyes !== "doorR") return null;
+  const known = PANEL_IN_VIEW.get(`${style} ${part}`);
+  if (known) return known;
+  const shapes = builtFit(style).shapes(part);
+  const made = facesInView(shapes.part, new Faces("body", shapes.on), BEFORE, false);
+  PANEL_IN_VIEW.set(`${style} ${part}`, made);
+  return made;
+}

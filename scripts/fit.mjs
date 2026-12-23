@@ -1,0 +1,134 @@
+/**
+ * How every drawn part of every car sits on what the game binds it to, in every state (`src/game/vehicle/fit-table.test-util.ts`), worst first. No GL. Exit 1 when a part is over a limit a row holds, or could not be read.
+ *
+ *   node --disable-warning=ExperimentalWarning --import ./scripts/test-setup.mjs scripts/fit.mjs [--style sedan,wagon] [--part plate,cover] [--state open,torn] [--against <checkout>] [--json <file>] [--sheet <png> --sculta <binary>]
+ */
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { stubBrowser } from "../src/game/engine/engine-headless.test-util.ts";
+import { CAR_STYLE_IDS } from "../src/game/vehicle/car-variants.ts";
+import { builtFit, CarFit } from "../src/game/vehicle/fit-read.test-util.ts";
+import { carInFitState, FIT_STATES } from "../src/game/vehicle/fit-states.test-util.ts";
+
+const { values } = parseArgs({
+  options: { style: { type: "string" }, part: { type: "string" }, state: { type: "string" }, against: { type: "string" }, json: { type: "string" }, sheet: { type: "string" }, sculta: { type: "string", default: "sculta" } },
+});
+
+/** Marks to look at, not limits: a part that has moved this far (cm) off or into its surface, or floats so far as built, or this much (cm²) showing through it. */
+const LOOK = { cm: 2, cm2: 5 };
+/** A figure this much apart from the other checkout's (cm, cm²) is better or worse, not the same. */
+const APART = { cm: 0.5, cm2: 1 };
+const SHEET_PLACES = 6;
+
+/** Those of `all` that `filter` (a comma list) names, by any part of their name. */
+const picked = (all, filter) => (filter === undefined ? all : all.filter((name) => filter.split(",").some((word) => name.includes(word))));
+const styles = values.style === undefined ? CAR_STYLE_IDS : values.style.split(",");
+const states = picked(FIT_STATES, values.state);
+const strange = styles.filter((id) => !CAR_STYLE_IDS.includes(id));
+if (strange.length > 0 || states.length === 0) throw new Error(`no style ${strange.join()} or no state ${values.state}: styles ${CAR_STYLE_IDS.join()}, states ${FIT_STATES.join()}`);
+
+const cmOf = ({ state, fit }) => (fit === null ? 0 : state === "built" ? fit.float : Math.abs(fit.moved.cm));
+const cm2Of = ({ through }) => through?.cm2 ?? 0;
+const isUnread = ({ note }) => note.startsWith("unread");
+const isOver = (row) => row.most !== null && cm2Of(row) > row.most;
+const badness = (row) => (isOver(row) ? 1e6 : isUnread(row) ? 1e3 : 0) + Math.max(cmOf(row) / LOOK.cm, cm2Of(row) / (row.most ?? LOOK.cm2));
+
+function sweep() {
+  stubBrowser();
+  const rows = [];
+  const unclaimed = { known: new Set(), other: new Set() };
+  const words = values.part?.split(",");
+  for (const style of styles) {
+    for (const state of states) {
+      const fit = state === "built" ? builtFit(style) : new CarFit(style, state, carInFitState(style, state));
+      for (const { part, kind } of fit.held) if (words === undefined || words.some((word) => part.includes(word) || kind.includes(word))) rows.push(...fit.rows(part));
+      const left = fit.unclaimed();
+      for (const name of left.known) unclaimed.known.add(name);
+      for (const name of left.other) unclaimed.other.add(name);
+    }
+  }
+  return { rows, known: [...unclaimed.known], other: [...unclaimed.other] };
+}
+
+/** The same sweep with the other checkout's game under this checkout's measure, in a process of its own. */
+function sweepOf(checkout) {
+  const dir = mkdtempSync(join(tmpdir(), "fit-"));
+  const file = join(dir, "rows.json");
+  const filters = ["style", "part", "state"].flatMap((name) => (values[name] === undefined ? [] : [`--${name}`, values[name]]));
+  const here = (path) => fileURLToPath(new URL(path, import.meta.url));
+  const run = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", "--max-old-space-size=2048", "--import", here("lib/from-checkout.mjs"), "--import", here("test-setup.mjs"), here("fit.mjs"), ...filters, "--json", file], { env: { ...process.env, FIT_ROOT: resolve(checkout) }, encoding: "utf8", maxBuffer: 1 << 26 });
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch (error) {
+    throw new Error(`${checkout} could not be read (exit ${run.status}):\n${run.stderr.slice(-2000)}`, { cause: error });
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+}
+
+const fixed = (n) => n.toFixed(1).padStart(6);
+const place = (at) => at.map((v) => v.toFixed(3)).join(",");
+
+/** Where the figure that marks `row` was read. */
+function whereOf(row) {
+  const { fit, through } = row;
+  if (through !== null && through.cm2 / (row.most ?? LOOK.cm2) >= cmOf(row) / LOOK.cm && through.cm2 > 0) return { at: through.at, text: `shows at ${place(through.at)}` };
+  const spot = fit === null ? null : row.state !== "built" ? fit.moved : fit.out.cm >= -fit.in.cm ? fit.out : fit.in;
+  return spot === null || spot.at.length === 0 ? { at: [], text: "" } : { at: spot.at, text: `${place(spot.at)} on ${spot.surface} face ${spot.face}${fit.hiddenBy === "" ? "" : `, ${(fit.hidden * 100).toFixed(0)} % of it under the ${fit.hiddenBy}`}` };
+}
+
+const figures = ({ fit, through }) => `${fit === null ? "     -      -      -" : `${fixed(fit.out.cm)} ${fixed(fit.in.cm)} ${fixed(fit.moved.cm)}`} ${through === null ? "      -" : through.cm2.toFixed(1).padStart(7)}`;
+
+function besideOther(row, other) {
+  if (other === undefined) return "| not drawn there";
+  if (other.note === "no source") return "| no source there";
+  if (other.note !== "") return `| ${other.note} there`;
+  const [cm, cm2] = [cmOf(row) - cmOf(other), cm2Of(row) - cm2Of(other)];
+  const verdict = cm > APART.cm || cm2 > APART.cm2 ? (cm < -APART.cm || cm2 < -APART.cm2 ? "mixed" : "worse") : cm < -APART.cm || cm2 < -APART.cm2 ? "better" : "same";
+  return `| ${figures(other)} ${verdict}`;
+}
+
+/** The table: each part of each style once, in its worst state. */
+function print({ rows, known, other }, against) {
+  const there = against && new Map(against.rows.map((row) => [`${row.style} ${row.state} ${row.part}`, row]));
+  const read = rows.filter(({ note }) => note === "" || note.startsWith("unread")).sort((a, b) => badness(b) - badness(a));
+  const seen = new Set();
+  console.log(`mark ${"style".padEnd(10)}${"state".padEnd(13)}${"part".padEnd(30)}${"out".padStart(6)} ${"in".padStart(6)} ${"moved".padStart(6)} ${"cm2".padStart(7)}  read${there ? " | there: out, in, moved, cm2" : ""} | where | sits on (source)`);
+  for (const row of read) {
+    const key = `${row.style} ${row.part}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const mark = isOver(row) ? "OVER" : isUnread(row) ? "FAIL" : badness(row) > 1 ? "look" : "    ";
+    const share = row.fit === null ? "   -" : `${(row.fit.read * 100).toFixed(0).padStart(3)}%`;
+    console.log(`${mark} ${row.style.padEnd(10)}${row.state.padEnd(13)}${row.part.padEnd(30)}${figures(row)}  ${share} ${there ? `${besideOther(row, there.get(`${row.style} ${row.state} ${row.part}`))} ` : ""}| ${row.note || whereOf(row).text} | ${row.on} (${row.source})${row.most === null ? "" : `, at most ${row.most} cm2`}`);
+  }
+  const notes = Map.groupBy(rows.filter((row) => !read.includes(row)), ({ note }) => note);
+  for (const [note, group] of notes) if (note !== "no source") console.log(`not read, ${note}: ${[...new Set(group.map(({ part, state }) => `${part} (${state})`))].join(", ")}`);
+  console.log(`no source: ${[...new Set([...(notes.get("no source") ?? []).map(({ part }) => part), ...known])].join(", ") || "none"}`);
+  if (other.length > 0) console.log(`drawn, and in no line of the table: ${other.join(", ")}`);
+  return read;
+}
+
+const against = values.against === undefined ? null : sweepOf(values.against);
+const began = performance.now();
+const swept = sweep();
+if (values.json !== undefined) writeFileSync(values.json, JSON.stringify(swept));
+const read = print(swept, against);
+const [over, unread] = [read.filter(isOver), read.filter(isUnread)];
+console.log(`${styles.length} styles, ${states.length} states, ${read.length} readings in ${((performance.now() - began) / 1000).toFixed(0)} s, each part calibrated 1 cm out and in: ${over.length} over a limit, ${unread.length} unread, ${read.filter((row) => badness(row) > 1 && !isOver(row) && !isUnread(row)).length} to look at`);
+
+if (values.sheet !== undefined) {
+  const { drawSheet } = await import("./lib/fit-sheet.mjs");
+  const places = read.filter((row) => !isUnread(row) && whereOf(row).at.length > 0).slice(0, SHEET_PLACES).map((row) => {
+    const fit = new CarFit(row.style, row.state, carInFitState(row.style, row.state));
+    const part = row.part.replace(", its layers", "");
+    return { title: [`${row.style}, ${row.state}: ${row.part}`, `moved ${cmOf(row).toFixed(1)} cm, ${cm2Of(row).toFixed(1)} cm2 shown`], shapes: fit.shapes(part), spot: whereOf(row).at, toEye: row.through?.toEye ?? [0, 1, 0] };
+  });
+  await drawSheet(values.sculta.includes("/") ? resolve(values.sculta) : values.sculta, values.sheet, places);
+  console.log(values.sheet);
+}
+process.exit(over.length + unread.length > 0 ? 1 : 0);
