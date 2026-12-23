@@ -7,7 +7,7 @@ import { RagdollRemote } from "./ragdoll-remote.ts";
 import { SCENERY_ARM } from "../world/constants.ts";
 import { square } from "../world/track.test-util.ts";
 import { parseTrack } from "../world/track-schema.ts";
-import { LAG, type FromWorker, type ResultMessage, type ToWorker } from "./ragdoll-wire.ts";
+import { CAR_FLAGS, CAR_FLOATS, FLAG_VAPORIZED, LAG, type FromWorker, type ResultMessage, type ToWorker } from "./ragdoll-wire.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 
 const FRAME = 1 / FRAME_HZ;
@@ -99,6 +99,28 @@ describe("given the dummies' world has something out and its answer to a frame t
     expect(remote.behind(false), "a client's glass is the host's").toBe(false);
     worker.say(answer(1, []));
     expect(remote.behind(true), "answer is in").toBe(false);
+    remote.dispose();
+  });
+});
+
+describe("given a car that is drawn and one that is not, posted to the dummies' world in a worker", () => {
+  // mutation: sed -i 's/(drawnOnly \&\& !car.group.visible)/false/' src/game/present/ragdoll-remote.ts
+  it("when a reel plays, then only the one not drawn is posted as gone; when none plays, neither is", () => {
+    Object.assign(globalThis, { Worker: ScriptedWorker });
+    const remote = RagdollRemote.open(() => expect.fail("the worker failed"))!;
+    const worker = ScriptedWorker.last;
+    worker.say({ type: "ready" });
+    const cars = [makeCar(), makeCar()];
+    cars[1]!.group.visible = false;
+    remote.knock(0, -1, 0, 0, 0);
+    const gone = (drawnOnly: boolean): string => {
+      remote.post(FRAME, cars, false, false, 0, null, drawnOnly);
+      const frame = worker.posted[worker.posted.length - 1]!;
+      if (frame.type !== "frame") throw new Error(`the last message is a ${frame.type}, not a frame`);
+      return cars.map((_, i) => (frame.cars[i * CAR_FLOATS + CAR_FLAGS]! & FLAG_VAPORIZED) !== 0).join();
+    };
+    expect(gone(true), "a reel plays").toBe("false,true");
+    expect(gone(false), "no reel plays").toBe("false,false");
     remote.dispose();
   });
 });

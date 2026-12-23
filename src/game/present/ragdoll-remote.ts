@@ -186,9 +186,9 @@ export class RagdollRemote {
   /**
    * One frame of the world: the answers due (`LAG` frames old) are heard by the sim (`apply`: the panes and parts struck are struck on the
    * cars, `heard` told, the wanted cars set), the cages wanted are sent, and the cars as they stand now are posted. Nothing is posted while
-   * the world has nothing out and nothing was thrown or knocked.
+   * the world has nothing out and nothing was thrown or knocked. `drawnOnly`: a car that is not drawn is posted as gone (`RagdollStepper.drawnOnly`).
    */
-  post(dt: number, cars: readonly DeformableCar[], authority: boolean, sandbox: boolean, lookSeed: number, heard: PartHeard | null): void {
+  post(dt: number, cars: readonly DeformableCar[], authority: boolean, sandbox: boolean, lookSeed: number, heard: PartHeard | null, drawnOnly = false): void {
     const due = this.posted + 1 - LAG;
     while (this.lagged.length > 0 && this.lagged[0]!.seq <= due) this.apply(this.lagged.shift()!, cars, heard);
     if (this.failed || !this.active()) return;
@@ -201,7 +201,7 @@ export class RagdollRemote {
     const count = Math.min(cars.length, MAX_CARS);
     this.sendCages(cars, count);
     const block = new Float64Array(count * CAR_FLOATS);
-    for (let i = 0; i < count; i++) this.record(cars[i]!, block, i * CAR_FLOATS);
+    for (let i = 0; i < count; i++) this.record(cars[i]!, block, i * CAR_FLOATS, drawnOnly);
     const loose = recordLoose(cars, this.wanted);
     this.send({ type: "frame", seq, epoch: this.epoch, dt, authority, sandbox, lookSeed, count, cars: block, loose }, [block.buffer, loose.buffer]);
   }
@@ -283,11 +283,11 @@ export class RagdollRemote {
   }
 
   /** A car's record in a frame (`CAR_FLOATS` floats at `o`). */
-  private record(car: DeformableCar, block: Float64Array, o: number): void {
+  private record(car: DeformableCar, block: Float64Array, o: number, drawnOnly: boolean): void {
     store3d(block, o + CAR_POSITION, car.group.position);
     store4d(block, o + CAR_QUATERNION, car.group.quaternion);
     store3d(block, o + CAR_VELOCITY, car.velocity);
-    let flags = (car.falling ? FLAG_FALLING : 0) | (car.vaporized ? FLAG_VAPORIZED : 0);
+    let flags = (car.falling ? FLAG_FALLING : 0) | (car.vaporized || (drawnOnly && !car.group.visible) ? FLAG_VAPORIZED : 0);
     const lift = this.liftOf(car);
     if (lift !== null) {
       flags |= FLAG_LIFT;
