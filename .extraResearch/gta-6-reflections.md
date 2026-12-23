@@ -40,6 +40,14 @@ Personal accounts, not Rockstar's.
 - Released game: rays on smooth and rough surfaces, with some leftover noise on rough metal (2026-11-18: <https://www.digitalfoundry.net/reviews/grand-theft-auto-6-a-landmark-achievement-that-redefines-a-console-generation>).
 - With the cap off through a glitch, Series X ran at about 30 to 40 fps, 36 on average over the first hour (2026-11-23: <https://www.digitalfoundry.net/features/gta-6s-unlocked-frame-rate-glitch-tested-is-there-a-case-for-40fps>).
 
+## Seen by visual-effects artists in the pre-release trailer
+
+Corridor Crew, 2026-09-20, reflections from about 12:00: <https://www.youtube.com/watch?v=ULM2OIj5o0I>. They say themselves that they are not game developers.
+
+- A glass door shows a person who is not on screen, which screen-space reflections cannot do.
+- They put the bearable cost down to few rays, noise removal and reuse of the frames before.
+- A drinking glass bends the placemat behind it; a vase on the same table does not.
+- Their claim that only certain glass objects get ray-traced reflections does not hold for the released game: Digital Foundry's review above finds them on smooth and rough surfaces.
 ## Reported from the game's files, not confirmed
 
 - Reflection quality "Low" on all four consoles; quality of the scene the rays hit: Ultra on PS5 Pro, High on PS5 and Series X, Low on Series S (dataminer Tex2, by way of VideoCardz, 2026-11-29: <https://videocardz.com/newz/gta-vi-console-graphics-settings-revealed-ps5-pro-features-ultra-ray-tracing-bvh-quality>). Rockstar has not confirmed the table, and the dataminer deleted the posts (<https://retrobroker.com/en-US/us/blog/gta-6-console-datamine-breakdown>).
