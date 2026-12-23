@@ -1,11 +1,13 @@
 import * as THREE from "three";
 import { blankNearest, Faces, facesInView, type Triangles, trianglesOf } from "../kernel/surface-faces.test-util.ts";
 import { calibrate, readFit, type Reading, Uncalibrated, UnreadFit } from "../kernel/surface-fit.test-util.ts";
-import { PANEL_RULE, type Shown, shownThrough, type ThroughRule } from "../kernel/surface-view.test-util.ts";
+import { PANEL_GRAIN, PANEL_RULE, type Shown, shownThrough, type ThroughRule } from "../kernel/surface-view.test-util.ts";
 import type { DetachPart } from "./car-core.ts";
+import { INNER_PANEL, PRIMER_ATTRIBUTE } from "./constants.ts";
 import type { DeformableCar } from "./car.ts";
 import type { CarStyleId } from "./car-variants.ts";
 import { drawnGeometry } from "./drawn-body.test-util.ts";
+import { type Bare, bareOf, openingUnder, type Spot, standsBefore } from "./fit-inside.test-util.ts";
 import { carInFitState, type ReadState } from "./fit-states.test-util.ts";
 import { type Eyes, FIT_KINDS, type Held, NO_SURFACE, pinnedCm2, type Shape, type SurfaceName, surfaceShape } from "./fit-table.test-util.ts";
 import { type Fault, LAMP_FAULTS, type LampReading, lampFaults, panelTriangles } from "./lamp-cover.test-util.ts";
@@ -27,6 +29,10 @@ const LOOKS_OUT = 0.3;
 const TELLS_M2 = 1e-5;
 /** What the game may hold a grille or a plate by (`fitting-hold.ts`): never the hood, though its lip can be nearer. */
 const HOLDS: readonly string[] = ["body", "front cover", "rear cover", "boot lid"] satisfies SurfaceName[];
+/** The measure of what stands inside the shell is right when a part pushed this far (m) out of it shows this much (cm²); that of an opening when what fills it, dropped its own height, bares at least this share of it. */
+const PUSHED_M = 0.4;
+const PUSHED_CM2 = 50;
+const DROPPED_SHARE = 0.8;
 /** A point in every car's cabin (car frame, m): a pane or its trim looks away from it. */
 const CABIN = new THREE.Vector3(0, 0.9, 0);
 
@@ -216,6 +222,10 @@ export class CarFit {
     return made;
   }
 
+  bodyShape(): Shape {
+    return surfaceShape(this.car, "body")!.shape;
+  }
+
   /** The body's skin whole, for the mask of what of it can be seen from outside. */
   wholeBody(): number[] {
     return this.trianglesIn({ ...surfaceShape(this.car, "body")!.shape, geometry: this.skin }, null);
@@ -322,6 +332,70 @@ export class CarFit {
     return worstOf(this.lampOf(held).flatMap((reading, unit) => faults.map((fault) => ({ what: fault, now: reading.faults[fault], built: was[unit]?.faults[fault].cm2 ?? 0, toEye: reading.faults[fault].toEye }))), !held.foot);
   }
 
+  /** The triangles of surface `name` where it is drawn now, hung as its panel hangs; of the body its own skin, by the same numbers as built. */
+  private placed(name: SurfaceName): number[] {
+    const { shape } = surfaceShape(this.car, name)!;
+    return this.trianglesIn(name === "body" ? { ...shape, geometry: this.skin } : shape, null);
+  }
+
+  /** The outside of those of `names` that are on the car: of the body only the skin an eye outside meets, no inner panel. */
+  private shellOf(names: readonly SurfaceName[]): number[] {
+    return names.flatMap((name) => {
+      const all = this.placed(name);
+      if (name !== "body") return all;
+      const mask = outerSkin(this.style);
+      return all.filter((_, k) => mask[Math.floor(k / 9)] === 1);
+    });
+  }
+
+  /** What of `held`, a part inside the shell, is seen before what is there to hide it, from each of `eyes`; `out`: with it pushed so far (m) out of its end of the car. */
+  private insideFrom(held: Held, names: readonly SurfaceName[], eyes: readonly THREE.Vector3[], out = 0): Shown[] {
+    const inner = this.trianglesIn(held.shape, null, new THREE.Matrix4().makeTranslation(0, 0, held.eyes === "rear" ? -out : out).multiply(this.inverse));
+    const shell = this.shellOf(names);
+    return eyes.map((toEye) => standsBefore(inner, shell, toEye));
+  }
+
+  /** A part inside the shell that no eye should meet before it: more than as built, behind the same panels, is a fault. */
+  private insideThrough(held: Held): Through {
+    const built = builtFit(this.style);
+    const was = built.held.find((one) => one.part === held.part)!;
+    const names = this.there([...held.on, ...held.over], null);
+    const eyes = this.eyesOn(held);
+    const pushed = Math.max(...built.insideFrom(was, [...was.on, ...was.over], eyes, PUSHED_M).map(({ cm2 }) => cm2));
+    if (!(pushed > PUSHED_CM2)) throw new Uncalibrated(`pushed ${PUSHED_M} m out it shows ${pushed.toFixed(1)} cm2`);
+    const before = built.insideFrom(was, names, eyes);
+    return worstOf(this.insideFrom(held, names, eyes).map((now, k) => ({ now, built: before[k]!.cm2, toEye: eyes[k]! })), false);
+  }
+
+  /** The spots of skin `held` covers as built. */
+  private openingOf(held: Held): Spot[] {
+    const known = OPENINGS.get(this.style);
+    if (known) return known;
+    const skins = this.surfacesOf(held).flat().filter(({ name }) => HOLDS.includes(name)).map((faces) => faces.lookingOut(new THREE.Vector3(0, 0, 1), LOOKS_OUT, TELLS_M2));
+    const made = openingUnder(this.trianglesIn(held.shape, null), skins);
+    OPENINGS.set(this.style, made);
+    return made;
+  }
+
+  /** How much of the opening `held` fills is bare, with it where it is drawn; `drop`: with it so far (m) lower. */
+  private bareUnder(held: Held, drop = 0): Bare {
+    const built = builtFit(this.style);
+    const spots = built.openingOf(built.held.find((one) => one.part === held.part)!);
+    const skins = new Map([...new Set(spots.map(({ name }) => name))].map((name) => [name, this.placed(name)] as const));
+    return bareOf(this.trianglesIn(held.shape, null, new THREE.Matrix4().makeTranslation(0, -drop, 0).multiply(this.inverse)), spots, skins);
+  }
+
+  private openingThrough(held: Held): Through {
+    const built = builtFit(this.style);
+    const was = built.held.find((one) => one.part === held.part)!;
+    const { min, max } = new THREE.Box3().setFromBufferAttribute(was.shape.geometry.getAttribute("position") as THREE.BufferAttribute);
+    const whole = built.openingOf(was).length * PANEL_GRAIN * PANEL_GRAIN * 1e4;
+    const dropped = built.bareUnder(was, max.y - min.y).now.cm2;
+    if (!(whole > 0 && dropped >= DROPPED_SHARE * whole)) throw new Uncalibrated(`dropped its own height it bares ${dropped.toFixed(1)} of ${whole.toFixed(1)} cm2`);
+    const { now, toEye } = this.bareUnder(held);
+    return worstOf([{ now, built: built.bareUnder(was).now.cm2, toEye, what: `bare (of ${whole.toFixed(0)})` }], false);
+  }
+
   shownFrom(held: Held, eyes: readonly THREE.Vector3[]): Shown[] {
     const known = this.shown.get(held.part);
     if (known) return known;
@@ -360,9 +434,10 @@ export class CarFit {
     return made;
   }
 
-  /** Why `held` cannot be read now; empty when it can. */
+  /** Why `held` cannot be read now; empty when it can. As built every part is, drawn then or not. */
   private noteOn(held: Held): string {
     if (held.on.length === 0 || held.source === null) return "no source";
+    if (held.inside) return this.state === "built" || !(held.shape.object instanceof PartSeat) || held.shape.object.showIf?.() !== false ? "" : "not drawn, its panel shut";
     if (held.self?.detached) return "off the car";
     if (held.self !== null && held.self === held.rides && swung(held.self)) return "open";
     return this.there(held.on, this.loose(held.rides)).length === 0 ? "its surface is gone" : "";
@@ -374,6 +449,7 @@ export class CarFit {
     const { style, state } = this;
     const row: FitRow = { style, state, kind: held.kind, part, on: held.on.join(" and "), source: held.source, note: this.noteOn(held), fit: null, through: null, off: 0, most: pinnedCm2(held, style, state) };
     if (row.note !== "") return [row];
+    if (held.inside) return [this.told(row, () => this.insideThrough(held))];
     try {
       const { out, in: into, float, moved: whole, read, past, hidden, hiddenBy, collapsed, setIn } = this.read(held);
       const moved = held.stands === null || state === "built" ? whole : this.edgeTravel(held);
@@ -393,7 +469,19 @@ export class CarFit {
       ];
     }
     const eyes = row.note === "" ? this.eyesOn(held) : [];
-    return [eyes.length === 0 ? row : { ...row, through: this.through(held, eyes) }];
+    const whole = eyes.length === 0 ? row : { ...row, through: this.through(held, eyes) };
+    if (!held.fills || this.loose(held.rides) !== null) return [whole];
+    return [whole, this.told({ ...row, note: "", fit: null, off: 0, part: `${part}, its opening` }, () => this.openingThrough(held))];
+  }
+
+  /** `row` with what shows, or why that could not be told. */
+  private told(row: FitRow, through: () => Through): FitRow {
+    try {
+      return { ...row, through: through() };
+    } catch (error) {
+      if (!(error instanceof Uncalibrated)) throw error;
+      return { ...row, note: `${UNCALIBRATED}: ${error.message}` };
+    }
   }
 
   /** Everything drawn on the car that no line of the table claims: those known to have no surface, and any other. */
@@ -419,6 +507,9 @@ function isShown(object: THREE.Object3D): boolean {
 const BUILT = new Map<CarStyleId, CarFit>();
 const BODY_IN_VIEW = new Map<CarStyleId, Uint8Array>();
 const PANEL_IN_VIEW = new Map<string, Uint8Array>();
+const OUTER_SKIN = new Map<CarStyleId, Uint8Array>();
+/** Per style, the spots of skin its grille covers as built. */
+const OPENINGS = new Map<CarStyleId, Spot[]>();
 
 /** `style`'s car as built: every other state is read against it. */
 export function builtFit(style: CarStyleId): CarFit {
@@ -436,6 +527,18 @@ function bodyInView(style: CarStyleId): Uint8Array {
   const body = builtFit(style).wholeBody();
   const made = facesInView(body, new Faces("body", body), Infinity, true);
   BODY_IN_VIEW.set(style, made);
+  return made;
+}
+
+/** Of those, the ones that are its skin: an inner panel (the engine bay's walls, a wheel well) hides nothing behind it from outside. */
+function outerSkin(style: CarStyleId): Uint8Array {
+  const known = OUTER_SKIN.get(style);
+  if (known) return known;
+  const { geometry, keep } = builtFit(style).bodyShape();
+  const [index, primer] = [geometry.getIndex()!, geometry.getAttribute(PRIMER_ATTRIBUTE)];
+  const first = Array.from({ length: index.count / 3 }, (_, t) => index.getX(t * 3)).filter((v) => keep!(v));
+  const made = bodyInView(style).map((seen, face) => (seen === 1 && primer.getX(first[face]!) !== INNER_PANEL ? 1 : 0));
+  OUTER_SKIN.set(style, made);
   return made;
 }
 
