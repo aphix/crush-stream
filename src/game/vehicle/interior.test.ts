@@ -696,7 +696,7 @@ describe("given a pickup wreck whose front-right hub a crush carried 0.3 m inboa
     must(hub, "fixture: the front-right hub");
     hub.shoveX = -HUB_CARRIED_IN_M;
     car.deform.massActive = true;
-    car.cabin.fit(car.deform);
+    car.cabin.fit(car.deform, car.skinSerial);
     const face = car.frame.wheels[1]![0] - HUB_CARRIED_IN_M - car.frame.rig.tyre.halfW;
     const seats = car.partSeats.filter((s) => s.kind === PART_KIND.engineBay || (s.kind === PART_KIND.crashBar && s.position.z > 0));
     let reach = -Infinity;

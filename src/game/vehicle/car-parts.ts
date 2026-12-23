@@ -1341,11 +1341,14 @@ export abstract class CarParts extends CarGlass {
     h.omega += (way * swingImpulse(s.inertia, (2 * energy) / speed2, closing, k) * k) / s.inertia;
   }
 
+  /** Counts the writes of the body's drawn skin (`DeformableCar`). */
+  abstract get skinSerial(): number;
+
   protected fitInterior(): void {
     if (!this.deform.massActive) {
       this.interior.scale.set(1, 1, 1);
       this.interior.position.set(0, 0, 0);
-      this.cabin.fit(null);
+      this.cabin.fit(null, 0);
       this.underbody?.fit(null);
       this.cabin.squeezeUnderRoof(this.deform);
       return;
@@ -1357,7 +1360,7 @@ export abstract class CarParts extends CarGlass {
     interiorPose(l.x, r.x, cell.y - cellRest.y, cell.z - cellRest.z, _interior);
     this.interior.scale.x = _interior[0]!;
     this.interior.position.set(_interior[1]!, _interior[2]!, _interior[3]!);
-    if (this.cabin.fit(this.deform)) this.partWrites++;
+    if (this.cabin.fit(this.deform, this.skinSerial)) this.partWrites++;
     this.underbody?.fit(this.deform);
     this.cabin.squeezeUnderRoof(this.deform);
     this.cabin.standOnGround();
