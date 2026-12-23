@@ -12,8 +12,10 @@ const DEEPEST_M = 0.04;
 const FOLDED_COS = 0.5;
 /** Skin with a corner in view may be turned by its hidden corners' sinking until this (cosine squared) of its own way, 59°: turned past square to it, it would be seen as a slit beside the panel. */
 const TURN_COS2 = 0.265;
-/** A hidden corner that turns such skin further gives this share of its sinking back at a time, all of it once it is under `AT_HOME_M` (m). */
-const GIVEN_BACK = 0.3;
+/** Skin turned further is brought back to this (cosine squared, 58.5°), found in so many halvings: brought back in steps, a guest's skin jumped 3 mm off its host's over the rounding of the wire. */
+const BACK_TO_COS2 = 0.273;
+const HALVINGS = 8;
+/** A corner left sunk less than this (m) goes all the way back. */
 const AT_HOME_M = 1e-4;
 /** Numbers a panel's pose is told by: whether it covers its skin, then its matrix's three rows. */
 const POSE_NUMBERS = 1 + 12;
@@ -287,10 +289,11 @@ export class SkinSink {
         const b = edges[t + 1]!;
         const c = edges[t + 2]!;
         if (!sunkAt(skin, a) && !sunkAt(skin, b) && !sunkAt(skin, c)) continue;
-        while (turned(skin, a, b, c)) {
-          giveBack(skin, a);
-          giveBack(skin, b);
-          giveBack(skin, c);
+        while (turned(skin, a, b, c, 1, TURN_COS2)) {
+          const kept = keptShare(skin, a, b, c);
+          giveBack(skin, a, kept);
+          giveBack(skin, b, kept);
+          giveBack(skin, c, kept);
           turning = true;
         }
       }
@@ -330,8 +333,8 @@ function sunkAt(skin: Float32Array, o: number): boolean {
   return skin[o] !== home[o] || skin[o + 1] !== home[o + 1] || skin[o + 2] !== home[o + 2];
 }
 
-/** Whether the triangle at `a`, `b`, `c` faces further than `TURN_COS2` from how it did where it was noted. */
-function turned(skin: Float32Array, a: number, b: number, c: number): boolean {
+/** Whether the triangle at `a`, `b`, `c`, its corners at `share` of the way from where they were noted, faces further than `cos2` (cosine squared) from how it did there. */
+function turned(skin: Float32Array, a: number, b: number, c: number, share: number, cos2: number): boolean {
   const { home } = WORK;
   const ux = home[b]! - home[a]!;
   const uy = home[b + 1]! - home[a + 1]!;
@@ -339,12 +342,12 @@ function turned(skin: Float32Array, a: number, b: number, c: number): boolean {
   const vx = home[c]! - home[a]!;
   const vy = home[c + 1]! - home[a + 1]!;
   const vz = home[c + 2]! - home[a + 2]!;
-  const px = skin[b]! - skin[a]!;
-  const py = skin[b + 1]! - skin[a + 1]!;
-  const pz = skin[b + 2]! - skin[a + 2]!;
-  const qx = skin[c]! - skin[a]!;
-  const qy = skin[c + 1]! - skin[a + 1]!;
-  const qz = skin[c + 2]! - skin[a + 2]!;
+  const px = ux + (skin[b]! - skin[a]! - ux) * share;
+  const py = uy + (skin[b + 1]! - skin[a + 1]! - uy) * share;
+  const pz = uz + (skin[b + 2]! - skin[a + 2]! - uz) * share;
+  const qx = vx + (skin[c]! - skin[a]! - vx) * share;
+  const qy = vy + (skin[c + 1]! - skin[a + 1]! - vy) * share;
+  const qz = vz + (skin[c + 2]! - skin[a + 2]! - vz) * share;
   const nx = uy * vz - uz * vy;
   const ny = uz * vx - ux * vz;
   const nz = ux * vy - uy * vx;
@@ -352,16 +355,28 @@ function turned(skin: Float32Array, a: number, b: number, c: number): boolean {
   const my = pz * qx - px * qz;
   const mz = px * qy - py * qx;
   const dot = nx * mx + ny * my + nz * mz;
-  return dot < 0 || dot * dot < TURN_COS2 * (nx * nx + ny * ny + nz * nz) * (mx * mx + my * my + mz * mz);
+  return dot < 0 || dot * dot < cos2 * (nx * nx + ny * ny + nz * nz) * (mx * mx + my * my + mz * mz);
 }
 
-/** The skin's vertex at `o` comes `GIVEN_BACK` of the way back to where it was noted, or all of it. */
-function giveBack(skin: Float32Array, o: number): void {
+/** The most of its sinking the triangle at `a`, `b`, `c` keeps, to 1/256, turned no further than `BACK_TO_COS2`. Under 1, so `keepFaces` ends. */
+function keptShare(skin: Float32Array, a: number, b: number, c: number): number {
+  let low = 0;
+  let high = 1;
+  for (let k = 0; k < HALVINGS; k++) {
+    const half = (low + high) / 2;
+    if (turned(skin, a, b, c, half, BACK_TO_COS2)) high = half;
+    else low = half;
+  }
+  return low;
+}
+
+/** The skin's vertex at `o` keeps `share` of the way from where it was noted, or none of it. */
+function giveBack(skin: Float32Array, o: number, share: number): void {
   const { home } = WORK;
   const x = skin[o]! - home[o]!;
   const y = skin[o + 1]! - home[o + 1]!;
   const z = skin[o + 2]! - home[o + 2]!;
-  const kept = x * x + y * y + z * z < AT_HOME_M * AT_HOME_M ? 0 : 1 - GIVEN_BACK;
+  const kept = x * x + y * y + z * z < AT_HOME_M * AT_HOME_M ? 0 : share;
   skin[o] = home[o]! + x * kept;
   skin[o + 1] = home[o + 1]! + y * kept;
   skin[o + 2] = home[o + 2]! + z * kept;
