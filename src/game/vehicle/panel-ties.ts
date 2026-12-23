@@ -25,6 +25,8 @@ const READ_AT = [[1 / 3, 1 / 3], [1 / 9, 1 / 9], [7 / 9, 1 / 9], [1 / 9, 7 / 9]]
 const READ_EVERY_M = 0.03;
 /** A lamp's hundreds of small faces hold the skin at one point in each cell this wide (m), the one lying nearest it: the skin's own triangles are larger. */
 const PART_HELD_EVERY_M = 0.02;
+/** A flat part hides skin by the faces that look its way at least this squarely (cosine): the skin behind a grille's rim lies nearer the rim's sides, and would be pushed along the nose, not in. */
+const PART_FACES_COS = 0.7;
 /** A held point whose hidden corners carry less than this share of it is not sunk by them: they would go far to move it little. */
 const CARRIED_MIN = 0.25;
 /** A skin triangle under this (m²) at rest is no face anyone sees turn. */
@@ -480,11 +482,20 @@ function asBuilt({ geometry, seat }: SkinPart, origin: THREE.Vector3): PartAsBui
   return { at, toSeat: pose.invert() };
 }
 
-/** The indices of a part's `geometry` without a lamp's bezel and its foot: the bezel's inner wall leans over the lens, and would hide the skin in view 3 cm beside the lamp. */
+/** The indices of the faces a part's `geometry` hides skin by: a flat one's that look along its seat; a lamp's lens and all on it, but not its bezel, whose inner wall leans over skin in view 3 cm beside the lamp. */
 function overSkin(geometry: THREE.BufferGeometry): ArrayLike<number> {
   const index = geometry.getIndex()!.array;
   const layers = geometry.userData.lampLayers as ArrayLike<number> | undefined;
-  return layers === undefined ? index : Array.from(index).filter((_, i) => layers[index[i - (i % 3)]!]! < LAMP_LAYER.bezel);
+  const position = geometry.getAttribute("position");
+  const [tri, normal] = [new THREE.Triangle(), new THREE.Vector3()];
+  const hides = (t: number): boolean => {
+    if (layers !== undefined) return layers[index[t]!]! < LAMP_LAYER.bezel;
+    tri.setFromAttributeAndIndices(position, index[t]!, index[t + 1]!, index[t + 2]!);
+    return Math.abs(tri.getNormal(normal).z) >= PART_FACES_COS;
+  };
+  const faces: number[] = [];
+  for (let t = 0; t < index.length; t += 3) if (hides(t)) faces.push(index[t]!, index[t + 1]!, index[t + 2]!);
+  return faces;
 }
 
 /** `style`'s panels and the parts on its body, at rest, on its body's rest skin: built by the style's first car. */
