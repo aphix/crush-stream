@@ -300,7 +300,8 @@ const OFF_ROOF_S = 3;
 function roofDrop(l: Lot, at: number, rest: number, slide: number, yaw = 0): { onRoof: boolean; middle: THREE.Vector3; top: number; restSpeed: number; end: THREE.Vector3; endLow: number; endTop: number; endInside: number; roofY: number } {
   const b = l.cars[1]!;
   const roofY = b.group.position.y + crownY(b);
-  throwPart(l, at, roofY + DROP, b.group.position.z, new THREE.Vector3(), rest, yaw);
+  // By its middle: its origin is its seat on its car, 10 cm behind that.
+  throwPart(l, at - l.part.shape.centre.clone().applyAxisAngle(UP, yaw).x, roofY + DROP, b.group.position.z, new THREE.Vector3(), rest, yaw);
   const middle = l.part.shape.centre.clone().applyQuaternion(l.part.object.quaternion).add(l.part.object.position);
   const top = highest(l.part);
   const onRoof = Math.abs(middle.x - b.group.position.x) < b.frame.half.x && top >= roofY - SKIN;

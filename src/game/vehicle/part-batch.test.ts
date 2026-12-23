@@ -431,7 +431,7 @@ describe("given cars in batches, one that loses a door or its front bumper", () 
     assertSameNumbers(shared, sharedBefore, "the shared grille positions");
   });
 
-  test("when a torn door's dents capture its mirror's clone, the mirror tears off and is dented too, then after a reset the clone is the mirror seat's drawn shape", () => {
+  test("when a torn door and the mirror that left with it are both dented, then neither's dents capture the other's meshes, and after a reset the mirror's clone is its seat's drawn shape", () => {
     const { car } = stage();
     const only = car(10);
     const door = only["parts"].find((p) => p.name === "doorR")!;
@@ -439,17 +439,15 @@ describe("given cars in batches, one that loses a door or its front bumper", () 
     const seat = only.partSeats[PART_KIND.mirrorR]!;
     only["detachPart"](door, 0, SHOVE);
     door.object.quaternion.identity();
-    // Struck from the car's side, the door's contact is its mirror's outermost point.
     recordDent(door.dent, door.object, new THREE.Vector3(-1, 0, 0).multiplyScalar(HARD_BOUNCE));
     applyDents(door.dent, door.object);
     const clone = looseMeshes(seat)[0]!;
-    expect(door.dent.meshes!.includes(clone), "control: the door's dents captured the mirror's clone").toBe(true);
-    only["detachPart"](mirror, 0, SHOVE);
+    expect(mirror.detached, "the mirror left with its door").toBe(true);
+    expect(door.dent.meshes!.includes(clone), "the door's dents captured the mirror's clone").toBe(false);
     mirror.object.quaternion.identity();
     recordDent(mirror.dent, mirror.object, GRILLE_NORMAL.clone().multiplyScalar(HARD_BOUNCE));
     applyDents(mirror.dent, mirror.object);
     expect(firstMismatch(positions(clone.geometry), positions(seat.drawn)), "control: the clone is dented").toBeDefined();
-    expect(only["parts"].indexOf(door) < only["parts"].indexOf(mirror), "control: the door's dents are cleared before the mirror's").toBe(true);
     only.resetVisual();
     expect(firstMismatch(positions(clone.geometry), positions(seat.drawn)), "the clone after a reset").toBeUndefined();
   });
