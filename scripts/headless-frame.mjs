@@ -17,6 +17,7 @@
  * `--tear` tears the named parts (`DetachPart.name`: hood, bumperF, archFL, ...) off every car before the framing and hides them, to
  * show what is under them (the engine bay, the crash bars, the bare metal). `--open doorL,doorR,trunk,quarterL,quarterR` swings those
  * doors and the lid to their stops and peels those quarter panels as the Doors scene does, on every car, to show their inner faces.
+ * `--lay bumperF` tears that part off every car and lays it, its outside down, at 0,0,4, to show its inside.
  * `--state` poses the hash's cars (`showPose`); `--camera r,pitch,angle[,x,y,z]` in a free-eye scene (the showcase) sets the eye about
  * the point x,y,z (default the origin), looking at it. The showcase's own `cam=` (the owner's link, the same six numbers) in `--hash`
  * puts the eye there with no `--camera`, which wins when both are given.
@@ -114,6 +115,7 @@ const { values } = parseArgs({
     paint: { type: "string" },
     at: { type: "string", default: String(START_S) },
     tear: { type: "string" },
+    lay: { type: "string" },
     open: { type: "string" },
     state: { type: "string", default: "intact" },
     sirens: { type: "boolean" },
@@ -330,6 +332,8 @@ if (detail !== null) {
 }
 
 const FRAME = 1 / FRAME_HZ;
+/** Where `--lay` puts a part (m along the scene's z), clear of the car. */
+const LAID_Z = 4;
 engine.fadeScenes = false;
 engine.pinnedSeed = SEED;
 let paceClock = 0;
@@ -363,6 +367,24 @@ for (const name of values.tear?.split(",") ?? []) {
     if (!part) throw new Error(`--tear ${name}: no such part on the ${car.style.id}`);
     car["detachPart"](part, 0);
     part.object.visible = false;
+  }
+}
+if (values.lay !== undefined) {
+  const { Box3 } = await import("three");
+  for (const car of engine["live"]()) {
+    const part = car["parts"].find((p) => p.name === values.lay);
+    if (!part) throw new Error(`--lay ${values.lay}: no such part on the ${car.style.id}`);
+    car["detachPart"](part, 0);
+    const { object } = part;
+    // Its outside, which looks along z as built, down.
+    object.rotation.set(values.lay === "bumperR" ? -Math.PI / 2 : Math.PI / 2, 0, 0);
+    object.position.set(0, 0, LAID_Z);
+    object.updateMatrixWorld(true);
+    object.position.y = -new Box3().setFromObject(object).min.y;
+    part.velocity.set(0, 0, 0);
+    part.angular.set(0, 0, 0);
+    // At rest there, so the loose step leaves it as it lies.
+    Object.assign(part.shape, { asleep: true, sleepX: 0, sleepZ: LAID_Z });
   }
 }
 /** `--open`'s poses: a door or the lid at its stop (the swing clamps), a quarter panel peeled the Doors scene's way. */

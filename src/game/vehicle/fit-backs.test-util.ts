@@ -5,6 +5,7 @@ import { makeWheelGeometry, makeWheelGeometryFar } from "./car-materials.ts";
 import type { DetachPart } from "./car-core.ts";
 import type { DeformableCar } from "./car.ts";
 import type { CarStyleId } from "./car-variants.ts";
+import { CoverBatch } from "./cover-batch.ts";
 import { drawnGeometry } from "./drawn-body.test-util.ts";
 import { carInFitState, type FitState } from "./fit-states.test-util.ts";
 import { PART_KIND, PartSeat } from "./part-geometry.ts";
@@ -61,6 +62,29 @@ function drawnUnder(root: THREE.Object3D, frame: THREE.Matrix4, keep: (object: T
   return out;
 }
 
+/** The insides `batch` draws of `car`'s open bumpers, in `frame`: of those whose own mesh stands under `root`. Every world matrix is current. */
+function insidesUnder(root: THREE.Object3D, batch: CoverBatch, car: DeformableCar, frame: THREE.Matrix4): number[] {
+  batch.sync([car]);
+  const { mesh } = batch["insides"];
+  if (!mesh.visible) return [];
+  const { attributes, index, drawRange } = mesh.geometry;
+  const own = [0, 1].flatMap((end) => {
+    const cover = car.openBumper(end);
+    for (let up: THREE.Object3D | null = cover; up; up = up.parent) if (up === root) return [cover!.geometry];
+    return [];
+  });
+  const spans = batch["insides"]["covers"].filter(({ source }) => own.includes(source)).map(({ vertexStart, source }) => [vertexStart, vertexStart + source.getAttribute("position").count] as const);
+  const out: number[] = [];
+  const p = new THREE.Vector3();
+  for (let k = 0; k < drawRange.count; k++) {
+    const v = index!.getX(k);
+    if (!spans.some(([from, to]) => v >= from && v < to)) continue;
+    p.fromBufferAttribute(attributes.position!, v).applyMatrix4(mesh.skeleton.bones[attributes.skinIndex!.getX(v)]!.matrixWorld).applyMatrix4(frame);
+    out.push(p.x, p.y, p.z);
+  }
+  return out;
+}
+
 /** The worst of `eyes` on `part` among all that is `drawn`; null for a part nothing is drawn of. */
 function worst(part: Triangles, drawn: Triangles, eyes: readonly THREE.Vector3[]): Pick<Hollow, "cm2" | "of" | "at" | "toEye"> | null {
   if (part.length === 0) return null;
@@ -74,6 +98,7 @@ const isCard = (object: THREE.Object3D): boolean => object instanceof PartSeat &
 /** Every part of a `style` car torn off it after `from`, each alone, in its own frame; a door without its card too. */
 export function tornBacks(style: CarStyleId, from: FitState): Hollow[] {
   const car = carInFitState(style, from);
+  const batch = new CoverBatch(1);
   const out: Hollow[] = [];
   const state = from === "built" ? "torn whole" : `torn, ${from}`;
   for (const part of car["parts"]) {
@@ -84,12 +109,13 @@ export function tornBacks(style: CarStyleId, from: FitState): Hollow[] {
     const frame = object.matrixWorld.clone().invert();
     const read = (label: string, keep?: (object: THREE.Object3D) => boolean): void => {
       const own = drawnUnder(object, frame, keep);
-      const found = worst(own, own, sphere);
+      const found = worst(own, [...own, ...insidesUnder(object, batch, car, frame)], sphere);
       if (found !== null) out.push({ style, state, part: label, ...found });
     };
     read(name);
     if (part.hinge === "door") read(`${name}, no card`, (o) => !isCard(o));
   }
+  batch.dispose();
   car.dispose();
   return out;
 }
@@ -109,7 +135,8 @@ export function onCarBacks(style: CarStyleId, state: (typeof ON_CAR)[number]): H
   car.updateSkin();
   car.group.updateMatrixWorld(true);
   const frame = car.group.matrixWorld.clone().invert();
-  const drawn = drawnUnder(car.group, frame);
+  const batch = new CoverBatch(1);
+  const drawn = [...drawnUnder(car.group, frame), ...insidesUnder(car.group, batch, car, frame)];
   const wheel = makeWheelGeometry(STYLE_WHEELS[style].design);
   for (const { matrixWorld } of car.wheels) for (const v of trianglesOf(wheel, frame.clone().multiply(matrixWorld))) drawn.push(v);
   const out: Hollow[] = [];
@@ -120,6 +147,7 @@ export function onCarBacks(style: CarStyleId, state: (typeof ON_CAR)[number]): H
     if (found !== null) out.push({ style, state: `on, ${state}`, part: part.name, ...found });
   }
   wheel.dispose();
+  batch.dispose();
   car.dispose();
   return out;
 }

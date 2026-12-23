@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest";
 import * as THREE from "three";
 import { DETAIL_LEVELS } from "../present/car-detail.ts";
+import { coverIndex } from "./bumper-lamps.ts";
+import type { DeformableCar } from "./car.ts";
 import { CAR_STYLE_IDS } from "./car-variants.ts";
 import { CoverBatch } from "./cover-batch.ts";
 import { assertSameNumbers, stageBatch } from "./test-support.ts";
@@ -126,6 +128,62 @@ describe("given a far-cut car that has lost parts, drawn by a shared batch", () 
     pos.needsUpdate = true;
     draw([probe]);
     expect(drawnSomehow(pane, shown(batch, "glass")), "the cover's first vertex is the moved one, where it stands").toBeTruthy();
+  });
+});
+
+describe("given a car whose bumpers' insides a shared batch draws once they are open", () => {
+  /** The bumpers whose inside is drawn, front then rear, and the lane's triangles (its seed apart). */
+  const insides = (batch: CoverBatch, car: DeformableCar): { ends: string; triangles: number } => {
+    const lane = batch["insides"];
+    const seen = lane["covers"].filter((c) => c.seen === lane["frame"]).map((c) => c.source);
+    return { ends: car["bumperMeshes"].map(({ geometry }) => seen.includes(geometry)).join(), triangles: lane.mesh.visible ? lane.mesh.geometry.drawRange.count / 3 - 1 : 0 };
+  };
+  const partOf = (car: DeformableCar, name: string) => car["parts"].find((p) => p.name === name)!;
+
+  for (const style of CAR_STYLE_IDS) {
+    test(`when a ${style} stands whole, then no inside is drawn and nothing is sent; when its front bumper is torn off, then that one's cover is drawn from inside, a triangle for each of its own, its lamps left out`, () => {
+      const { batch, car, draw } = stage();
+      const probe = car(NEAR, style);
+      draw([probe]);
+      const whole = insides(batch, probe);
+      expect(`${whole.ends} ${whole.triangles}`, "whole: insides drawn, triangles").toBe("false,false 0");
+      probe["detachPart"](partOf(probe, "bumperF"), 0);
+      partOf(probe, "bumperF").object.updateMatrixWorld(true);
+      draw([probe]);
+      const torn = insides(batch, probe);
+      expect(torn.ends, "torn: insides drawn").toBe("true,false");
+      expect(torn.triangles, "torn: triangles").toBe(coverIndex(probe["bumperMeshes"][0]!.geometry).length / 3);
+    });
+  }
+
+  test("when a bumper folds on its car, or the lid over it is torn off, then its inside is drawn; when the car is as built again, then none is", () => {
+    const { batch, car, draw } = stage();
+    const probe = car(NEAR);
+    partOf(probe, "bumperF").folding = true;
+    draw([probe]);
+    expect(insides(batch, probe).ends, "the front one folding").toBe("true,false");
+    partOf(probe, "bumperF").folding = false;
+    probe["detachPart"](partOf(probe, "trunk"), 0);
+    draw([probe]);
+    expect(insides(batch, probe).ends, "the boot lid off").toBe("false,true");
+    probe.resetVisual();
+    draw([probe]);
+    expect(insides(batch, probe).ends, "as built again").toBe("false,false");
+  });
+
+  test("when a front bumper is torn off, then each triangle of its inside is one of its cover's turned over, its normals too", () => {
+    const { batch, car, draw } = stage();
+    const probe = car(NEAR);
+    probe["detachPart"](partOf(probe, "bumperF"), 0);
+    draw([probe]);
+    const cover = probe["bumperMeshes"][0]!.geometry;
+    const lane = batch["insides"];
+    const { vertexStart } = lane["covers"].find((c) => c.source === cover)!;
+    const [own, turned] = [coverIndex(cover), lane.mesh.geometry.index!.array];
+    const wrong = Array.from({ length: own.length / 3 }, (_, t) => t * 3).filter((k) => turned[3 + k] !== own[k]! + vertexStart || turned[4 + k] !== own[k + 2]! + vertexStart || turned[5 + k] !== own[k + 1]! + vertexStart);
+    expect(wrong.length, "triangles not their cover's turned over").toBe(0);
+    const [from, to] = [cover.getAttribute("normal").array, lane.mesh.geometry.getAttribute("normal").array];
+    expect(Array.from(from).filter((v, k) => to[vertexStart * 3 + k] !== -v).length, "normals not turned over").toBe(0);
   });
 });
 
