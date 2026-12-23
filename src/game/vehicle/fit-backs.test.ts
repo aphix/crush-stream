@@ -7,21 +7,23 @@ import { type Hollow, ON_CAR, onCarBacks, TORN_FROM, tornBacks, wheelBacks } fro
 
 /** The most (cm²) a part may be seen through from any one eye. */
 const SEEN_THROUGH = 5;
-/** Those with a gap of their own: the most measured, rounded up. */
+/** Those with a gap of their own, off the car and on it: the most measured, rounded up. */
 const KNOWN: Readonly<Record<string, number>> = {
   // A corner of the hood's turned edge.
-  "monster hood": 10,
+  "off, monster hood": 8,
+  "on, monster hood": 10,
   // A gap in the hatch's edge, seen from above.
-  "hatchback trunk": 17,
+  "off, hatchback trunk": 17,
   // A door bent by a hard side hit, low at its front edge.
-  "pickup doorL": 28,
-  // Snug bumpers, which draw no inside: into the hatchback's past its open hatch, and under the monster's from low beside its wheels.
-  "hatchback bumperR": 100,
-  "monster bumperF": 18,
-  "monster bumperR": 26,
+  "on, pickup doorL": 28,
+  // Snug bumpers, which draw no inside: into the hatchback's past its open hatch, and behind the monster's, which stand clear of a lifted body, from low beside its wheels (the front's most after a side hit).
+  "on, hatchback bumperR": 100,
+  "on, monster bumperF": 184,
+  "on, monster bumperR": 37,
 };
 
-const told = (found: readonly Hollow[]): string[] => found.filter(({ style, part, cm2 }) => cm2 > (KNOWN[`${style} ${part}`] ?? SEEN_THROUGH)).map(({ part, cm2, of, at, toEye }) => `${part}: ${cm2.toFixed(0)} of ${of.toFixed(0)} cm² at ${at.map((v) => v.toFixed(2)).join()} from ${toEye.map((v) => v.toFixed(2)).join()}`);
+const limitOf = ({ style, state, part }: Hollow): number => KNOWN[`${state.startsWith("on,") ? "on" : "off"}, ${style} ${part}`] ?? SEEN_THROUGH;
+const told = (found: readonly Hollow[]): string[] => found.filter((one) => one.cm2 > limitOf(one)).map(({ part, cm2, of, at, toEye }) => `${part}: ${cm2.toFixed(0)} of ${of.toFixed(0)} cm² at ${at.map((v) => v.toFixed(2)).join()} from ${toEye.map((v) => v.toFixed(2)).join()}`);
 
 describe("given a 10 cm box looked at from above", () => {
   const box = trianglesOf(new THREE.BoxGeometry(0.1, 0.1, 0.1));

@@ -94,6 +94,12 @@ const GEOMETRY = [
 
 export const partGeometry = (kind: PartKind): THREE.BufferGeometry => GEOMETRY[kind]();
 
+/** A drawn grille's flat backing, one sheet that faces out: its first vertices and indices (`userData.backing`). */
+export interface FlatBacking {
+  vertices: number;
+  indices: number;
+}
+
 /**
  * A bare transform the part batch draws in the mesh's place; its `.geometry` keeps `Box3.setFromObject` and `boxShape` measuring it as the
  * mesh was. A torn part draws as a child mesh of its seat instead (`loosen`); the clone is kept across `fasten`, so its dents persist.
@@ -123,6 +129,11 @@ export class PartSeat extends THREE.Object3D {
 
   get loose(): boolean {
     return this.looseMesh?.parent === this;
+  }
+
+  /** The mesh a torn seat draws; null while attached. */
+  get looseBody(): THREE.Mesh | null {
+    return this.loose ? this.looseMesh : null;
   }
 
   loosen(): void {

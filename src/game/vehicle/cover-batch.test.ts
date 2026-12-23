@@ -5,6 +5,8 @@ import { coverIndex } from "./bumper-lamps.ts";
 import type { DeformableCar } from "./car.ts";
 import { CAR_STYLE_IDS } from "./car-variants.ts";
 import { CoverBatch } from "./cover-batch.ts";
+import { type FlatBacking, PART_KIND } from "./part-geometry.ts";
+import { drawnPart } from "./part-variants.ts";
 import { assertSameNumbers, stageBatch } from "./test-support.ts";
 
 /** The batch's matrices are float32: a part a hundred metres out is stored within 1e-4 m. */
@@ -141,7 +143,7 @@ describe("given a car whose bumpers' insides a shared batch draws once they are 
   const partOf = (car: DeformableCar, name: string) => car["parts"].find((p) => p.name === name)!;
 
   for (const style of CAR_STYLE_IDS) {
-    test(`when a ${style} stands whole, then no inside is drawn and nothing is sent; when its front bumper is torn off, then that one's cover is drawn from inside, a triangle for each of its own, its lamps left out`, () => {
+    test(`when a ${style} stands whole, then no inside is drawn and nothing is sent; when its front bumper is torn off, then that one's cover is drawn from inside, a triangle for each of its own, its lamps left out, and its grille's backing`, () => {
       const { batch, car, draw } = stage();
       const probe = car(NEAR, style);
       draw([probe]);
@@ -152,7 +154,9 @@ describe("given a car whose bumpers' insides a shared batch draws once they are 
       draw([probe]);
       const torn = insides(batch, probe);
       expect(torn.ends, "torn: insides drawn").toBe("true,false");
-      expect(torn.triangles, "torn: triangles").toBe(coverIndex(probe["bumperMeshes"][0]!.geometry).length / 3);
+      const backing = drawnPart(PART_KIND.grille, probe.style).geometry.userData.backing as FlatBacking;
+      expect(backing.indices, "the control: a backing").toBeGreaterThan(0);
+      expect(torn.triangles, "torn: triangles").toBe((coverIndex(probe["bumperMeshes"][0]!.geometry).length + backing.indices) / 3);
     });
   }
 

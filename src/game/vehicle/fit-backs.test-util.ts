@@ -5,6 +5,7 @@ import { makeWheelGeometry, makeWheelGeometryFar } from "./car-materials.ts";
 import type { DetachPart } from "./car-core.ts";
 import type { DeformableCar } from "./car.ts";
 import type { CarStyleId } from "./car-variants.ts";
+import { CAR_INSIDES } from "./constants.ts";
 import { CoverBatch } from "./cover-batch.ts";
 import { drawnGeometry } from "./drawn-body.test-util.ts";
 import { carInFitState, type FitState } from "./fit-states.test-util.ts";
@@ -68,12 +69,11 @@ function insidesUnder(root: THREE.Object3D, batch: CoverBatch, car: DeformableCa
   const { mesh } = batch["insides"];
   if (!mesh.visible) return [];
   const { attributes, index, drawRange } = mesh.geometry;
-  const own = [0, 1].flatMap((end) => {
-    const cover = car.openBumper(end);
-    for (let up: THREE.Object3D | null = cover; up; up = up.parent) if (up === root) return [cover!.geometry];
+  const own = Array.from({ length: CAR_INSIDES }, (_, k) => car.openInside(k)).flatMap((sheet) => {
+    for (let up: THREE.Object3D | null = sheet; up; up = up.parent) if (up === root) return [sheet!.geometry];
     return [];
   });
-  const spans = batch["insides"]["covers"].filter(({ source }) => own.includes(source)).map(({ vertexStart, source }) => [vertexStart, vertexStart + source.getAttribute("position").count] as const);
+  const spans = batch["insides"]["covers"].filter(({ source }) => own.includes(source)).map(({ vertexStart, vertices }) => [vertexStart, vertexStart + vertices] as const);
   const out: number[] = [];
   const p = new THREE.Vector3();
   for (let k = 0; k < drawRange.count; k++) {

@@ -1,8 +1,9 @@
 import * as THREE from "three";
 import { coverIndex } from "./bumper-lamps.ts";
 import { insideTone, makeGlassMaterial, makeInsideMaterial, makePaintMaterial, PRIVACY_SHADE } from "./car-materials.ts";
-import { GLASS_ATTRIBUTE } from "./constants.ts";
+import { CAR_INSIDES, GLASS_ATTRIBUTE } from "./constants.ts";
 import type { DeformableCar } from "./car.ts";
+import type { FlatBacking } from "./part-geometry.ts";
 
 /** A car's parts in the paint lane: its two doors, its hood and its boot lid. */
 const CLOSERS = 4;
@@ -25,7 +26,8 @@ const SHAPE = ["position", "normal"] as const;
 /** One car part in a lane: where its vertices start, the bone that places it, the position version and colour last copied. */
 interface Cover {
   readonly source: THREE.BufferGeometry;
-  /** The source's indices drawn here. */
+  /** The source's vertices held here (its first), and its indices drawn. */
+  readonly vertices: number;
   readonly index: THREE.TypedArray;
   readonly bone: THREE.Bone;
   readonly vertexStart: number;
@@ -35,6 +37,13 @@ interface Cover {
   seen: number;
   /** Whether its indices stand in the index buffer's drawn run (`pack`). */
   packed: boolean;
+}
+
+/** What of `source` the insides draw: a bumper's cover, its lamps left out, or a grille's backing alone. */
+function insideOf(source: THREE.BufferGeometry): Pick<Cover, "vertices" | "index"> {
+  const backing = source.userData.backing as FlatBacking | undefined;
+  if (backing) return { vertices: backing.vertices, index: source.index!.array.subarray(0, backing.indices) };
+  return { vertices: source.attributes.position!.count, index: coverIndex(source) };
 }
 
 /**
@@ -54,7 +63,7 @@ class CoverLane {
   private frame = 0;
   /** The index buffer's drawn run no longer matches the covers seen this frame (`end` lays it out again). */
   private stale = true;
-  /** The lane draws its parts' other side: each triangle and normal turned over, a bumper's lamps left out. */
+  /** The lane draws its parts' other side (`insideOf`): each triangle and normal turned over. */
   private readonly inside: boolean;
 
   constructor(material: THREE.MeshStandardMaterial, parts: number, vertices: number, indices: number, inside = false) {
@@ -129,11 +138,10 @@ class CoverLane {
   }
 
   private register(source: THREE.BufferGeometry, version: number): Cover {
-    const vertices = source.attributes.position!.count;
-    const index = this.inside ? coverIndex(source) : source.index!.array;
+    const { vertices, index } = this.inside ? insideOf(source) : { vertices: source.attributes.position!.count, index: source.index!.array };
     const indices = index.length;
     if (this.vertexCount + vertices > this.maxVertices || this.indexCount + indices > this.maxIndices || this.covers.length + 1 >= this.bones.length) this.makeRoom(vertices, indices);
-    const cover: Cover = { source, index, bone: this.bones[this.covers.length + 1]!, vertexStart: this.vertexCount, version, color: new THREE.Color(-1, -1, -1), seen: this.frame, packed: false };
+    const cover: Cover = { source, vertices, index, bone: this.bones[this.covers.length + 1]!, vertexStart: this.vertexCount, version, color: new THREE.Color(-1, -1, -1), seen: this.frame, packed: false };
     const g = this.mesh.geometry;
     const skinIndex = g.attributes.skinIndex as THREE.BufferAttribute;
     const skinWeight = g.attributes.skinWeight as THREE.BufferAttribute;
@@ -158,7 +166,7 @@ class CoverLane {
     const g = this.mesh.geometry;
     for (const name of SHAPE) {
       const to = g.attributes[name] as THREE.BufferAttribute;
-      const from = cover.source.attributes[name]!.array;
+      const from = cover.source.attributes[name]!.array.subarray(0, cover.vertices * 3);
       const at = cover.vertexStart * 3;
       if (this.inside && name === "normal") for (let k = 0; k < from.length; k++) to.array[at + k] = -from[k]!;
       else (to.array as Float32Array).set(from, at);
@@ -170,7 +178,7 @@ class CoverLane {
   private paint(cover: Cover, color: THREE.Color): void {
     cover.color.copy(color);
     const to = this.mesh.geometry.attributes.color as THREE.BufferAttribute;
-    const vertices = cover.source.attributes.position!.count;
+    const { vertices } = cover;
     const tone = cover.source.attributes[GLASS_ATTRIBUTE];
     for (let i = 0; i < vertices; i++) {
       const lit = tone ? 1 - Math.max(tone.getX(i), Math.min(tone.getY(i), 1) * (1 - PRIVACY_SHADE)) : 1;
@@ -186,7 +194,7 @@ class CoverLane {
     let needVertices = SEED + vertices;
     let needIndices = SEED + indices;
     for (const c of kept) {
-      needVertices += c.source.attributes.position!.count;
+      needVertices += c.vertices;
       needIndices += c.index.length;
     }
     while (this.maxVertices < needVertices) this.maxVertices *= 2;
@@ -256,7 +264,7 @@ function drawn(mesh: THREE.Mesh): boolean {
  * The doors, lids and panes the distance detail has cut, drawn as two draws for the whole field so a cut car still reads closed: the body's
  * door cut is open to the sill, its bay and boot are open under their lids, and its greenhouse is glass. A torn door or lid or a shattered pane is not the car's to cover: its hole stays.
  *
- * A third draw is the insides of the field's open bumpers (`CarParts.openBumper`): a bumper's cover is one sheet drawn from outside, so one lying on its face, or hanging, was see-through.
+ * A third draw is the insides of the field's open bumpers and their grilles (`CarParts.openInside`): a bumper's cover is one sheet drawn from outside, so one lying on its face, or hanging, was see-through.
  * Here and not on the bumper: what hangs on a part is measured, dented and thrown with it, and the sim's shape of a bumper is its cover's.
  */
 export class CoverBatch {
@@ -288,9 +296,9 @@ export class CoverBatch {
     for (const car of cars) {
       for (const part of car.apertureParts) if (cut(car, part)) this.paint.add(part);
       for (const pane of car.glassPanes) if (cut(car, pane.mesh)) this.glass.add(pane.mesh);
-      for (let end = 0; end < 2; end++) {
-        const cover = car.openBumper(end);
-        if (cover !== null && drawn(cover)) this.insides.add(cover, insideTone(cover.material as THREE.Material));
+      for (let k = 0; k < CAR_INSIDES; k++) {
+        const sheet = car.openInside(k);
+        if (sheet !== null && drawn(sheet)) this.insides.add(sheet, insideTone(sheet.material as THREE.Material));
       }
     }
     this.paint.end(this.warm);
