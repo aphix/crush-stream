@@ -71,6 +71,55 @@ describe("given a page drawing with WebGPU, and Ultra's images stood in for by t
     expect(asphalt.map, "the surface's own map").not.toBeInstanceOf(THREE.CompressedTexture);
   });
 
+  const studio = new THREE.Texture();
+
+  /** Picks Ultra in the garage, `change` happening and a frame choosing its environment while the look compiles. */
+  async function pickWhile(change: "the first frame is drawn" | "the scene goes outdoors" | "the night comes" | "Low is picked"): Promise<void> {
+    engine["envMap"] = studio;
+    engine["sceneId"] = "garage";
+    engine["stage"].setNight(false);
+    engine["chooseEnvironment"]();
+    expect(engine["scene"].environment, "control: the garage's studio before the pick").toBe(studio);
+    let compiles = 0;
+    vi.spyOn(pipeline, "compile").mockImplementation(async () => {
+      if (compiles++ > 0) return undefined;
+      if (change === "the first frame is drawn") engine["envChoice"] = -2;
+      else engine["sceneId"] = "fleet";
+      if (change === "the night comes") engine["stage"].setNight(true);
+      if (change === "Low is picked") void engine.setFxTier("low");
+      engine["chooseEnvironment"]();
+      return undefined;
+    });
+    await engine.setFxTier("ultra");
+    expect(compiles, "control: compiles").toBeGreaterThan(0);
+    engine["chooseEnvironment"]();
+  }
+
+  for (const change of ["the first frame is drawn", "the scene goes outdoors", "the night comes"] as const) {
+    it(`when ${change} while Ultra's look is still being compiled, then the tier switches with Ultra's sky as the environment, and the scene's own is back once another tier is picked`, async () => {
+      await pickWhile(change);
+      expect(engine["cine"].tier, "tier").toBe("ultra");
+      expect(engine["scene"].environment, "Ultra's sky").toBe(sky);
+      await engine.setFxTier("high");
+      engine["sceneId"] = "garage";
+      engine["chooseEnvironment"]();
+      expect(engine["scene"].environment, "the garage's studio at the plain tier").toBe(studio);
+      engine["sceneId"] = "fleet";
+      engine["stage"].setNight(false);
+      engine["chooseEnvironment"]();
+      const outdoors = engine["scene"].environment;
+      expect(outdoors !== null && outdoors !== sky && outdoors !== studio, "the daylight outdoors").toBe(true);
+    });
+  }
+
+  it("when Low is picked while Ultra's look is still being compiled, then the tier stays Low, with the daylight and not Ultra's sky as the environment (guard)", async () => {
+    await pickWhile("Low is picked");
+    expect(engine["cine"].tier, "tier").toBe("low");
+    const outdoors = engine["scene"].environment;
+    expect(outdoors !== null && outdoors !== sky && outdoors !== studio, "the daylight outdoors").toBe(true);
+    await engine.setFxTier("high");
+  });
+
   it("when the cars move between two upscaled frames, each drawn in a main and a shadow pass, then their lamps and their trim know where the first frame drew them", () => {
     const moved = 2;
     const scene = engine["scene"];

@@ -993,7 +993,8 @@ export abstract class EngineCore {
     const stillWanted = (): boolean => !this.disposed;
     const env = this.webgpu !== null ? await loadStudioEnvGpu(this.webgpu, stillWanted) : glRenderer === null ? null : await loadHdrEnv(glRenderer, STUDIO_ENV_URL, stillWanted);
     if (!env) return;
-    this.scene.environment = env;
+    // Ultra's sky, worn already, stays: the studio's is chosen for its scenes once Ultra is off.
+    if (this.cine.ultra?.isWorn !== true) this.scene.environment = env;
     this.scene.environmentIntensity = this.stage.envIntensity;
     this.envMap?.dispose();
     this.envMap = env;
@@ -1005,12 +1006,12 @@ export abstract class EngineCore {
     return this.sceneId === "garage" || this.sceneId === "showcase" || this.sceneId === "lab";
   }
 
-  /** Once a frame (a compare of two small integers): the environment follows the scene and the time of day, outdoors the sky over the ground, in a studio scene the studio's, under Ultra its own. */
+  /** Once a frame (a compare of two small integers): the environment follows the scene and the time of day, outdoors the sky over the ground, in a studio scene the studio's, while Ultra is worn its own. */
   protected chooseEnvironment(): void {
     const glRenderer = glRendererOf(this.renderer);
     if (!this.envMap || (glRenderer === null && this.webgpu === null)) return;
     const look = this.stage.envLook;
-    const choice = this.cine.tier === "ultra" ? -1 : this.studioScene() ? 0 : 1 + TIMES_OF_DAY.indexOf(look);
+    const choice = this.cine.ultra?.isWorn === true ? -1 : this.studioScene() ? 0 : 1 + TIMES_OF_DAY.indexOf(look);
     if (choice === this.envChoice) return;
     this.envChoice = choice;
     if (choice === -1) return;

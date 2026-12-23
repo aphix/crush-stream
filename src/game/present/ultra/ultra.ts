@@ -127,6 +127,11 @@ export class Ultra {
     return new Ultra(host, env, sets);
   }
 
+  /** Whether the scene wears Ultra's look (its sky is the environment), which on WebGPU it does from the pick's compile on, before the tier is Ultra's. */
+  get isWorn(): boolean {
+    return this.worn;
+  }
+
   enable(): void {
     if (this.on) return;
     const { renderer, scene, stage } = this.host;

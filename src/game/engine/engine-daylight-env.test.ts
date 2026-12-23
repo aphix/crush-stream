@@ -5,6 +5,8 @@ import { HudStore } from "../hud/hud-store.ts";
 import { setGround } from "../world/ground.ts";
 import type { CrashEngine } from "./engine.ts";
 import { bootEngine, stubBrowser } from "./engine-headless.test-util.ts";
+import { servePublic } from "./page-files.test-util.ts";
+import { PageWorker } from "./page-worker.test-util.ts";
 
 describe("given the real engine with a studio environment loaded", () => {
   let engine: CrashEngine;
@@ -52,6 +54,26 @@ describe("given the real engine with a studio environment loaded", () => {
     engine["stage"].setNight(false);
     engine["chooseEnvironment"]();
     expect(engine["scene"].environment, "the day's, kept").toBe(day);
+  });
+
+  it("when the studio's file arrives while Ultra's sky is worn, then the sky stays, and the studio's is there for a studio scene once Ultra is off", async () => {
+    servePublic();
+    Object.assign(globalThis, { Worker: PageWorker });
+    const scene = engine["scene"];
+    const sky = new THREE.Texture();
+    const before = engine["envMap"];
+    scene.environment = sky;
+    Reflect.set(engine["cine"], "ultra", { isWorn: true });
+    try {
+      await engine["attachStudioEnv"]();
+      expect(engine["envMap"], "control: the file arrived").not.toBe(before);
+      expect(scene.environment, "Ultra's sky").toBe(sky);
+    } finally {
+      engine["cine"].ultra = null;
+    }
+    engine["sceneId"] = "garage";
+    engine["chooseEnvironment"]();
+    expect(scene.environment, "the garage's").toBe(engine["envMap"]);
   });
 
   it("when the frame is drawn by WebGPU, then the outdoor environment is prefiltered by its renderer, differs by night and day, and its strength follows the open world's hour", () => {
