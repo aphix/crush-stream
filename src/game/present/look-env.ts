@@ -30,7 +30,8 @@ export async function loadHdrEnv(renderer: THREE.WebGLRenderer, url: string = ST
 /** The file's bytes; null when the server answers an error or the network fails (`fetch` rejects with a TypeError). */
 async function download(url: string): Promise<ArrayBuffer | null> {
   try {
-    const res = await fetch(url);
+    // The file's name stays when its picture changes: ask the server each time, or an updated player keeps the old one from the browser's cache.
+    const res = await fetch(url, { cache: "no-cache" });
     return res.ok ? await res.arrayBuffer() : null;
   } catch (err) {
     if (err instanceof TypeError) return null;
