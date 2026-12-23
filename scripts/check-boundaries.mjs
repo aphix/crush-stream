@@ -125,7 +125,7 @@ const HOT = {
   "src/game/vehicle/cover-tie.ts": ["poseTied", "moveBy"],
   "src/game/vehicle/lamp-hold.ts": ["skinMoved", "poseLampHeld", "settle", "uneven", "turnWithSkin", "unspun", "addSquare", "turnBy"],
   "src/game/vehicle/trim-ride.ts": ["ridePane", "rideSkin"],
-  "src/game/vehicle/car-core.ts": ["poseFitting", "posePlate", "seatWipers"],
+  "src/game/vehicle/car-core.ts": ["moveGrilleStand", "poseFitting", "posePlate", "seatWipers"],
   "src/game/vehicle/skin-sink.ts": ["rideRim", "raise", "lay", "readPoses", "standing", "readDepths", "noteHome", "press", "keepFaces", "spread", "sunkAt", "turned", "keptShare", "giveBack", "openBy", "poseOf"],
   "src/game/vehicle/car.ts": ["raiseSkin", "settleOwed", "shellSkin", "fitCover", "layCover", "coverStale", "noteHang", "finishSkin", "seatLamps", "syncPose", "stepBreakage", "updateSkin", "restPointOf", "surfaceAt", "cutAt", "scrape", "holdRewroteNormals", "roundHeldShells", "unheldSerial", "takeNetState", "netFrame", "waitForSkin", "drawNetSkin", "enterNetView", "rideMoved"],
   "src/game/vehicle/seat-ride.ts": ["leanOf", "standUnder", "rideDoorCard", "frameOf", "poseOnPane"],

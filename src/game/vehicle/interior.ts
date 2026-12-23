@@ -286,7 +286,7 @@ export class CarCabin {
   /** How far (m) out the wheels' inner faces stand at rest, each side. */
   private readonly wellsIn: number;
   /** The body, and what of its skin hides each bar as built. */
-  private readonly body: THREE.Mesh | null;
+  private readonly body: THREE.Mesh;
   private readonly shells: readonly BarShell[];
   /** The front and the rear bar's last fit. */
   private readonly fits: readonly BarFit[];
@@ -294,8 +294,8 @@ export class CarCabin {
   private readonly half: Float64Array;
   private readonly restScaleX: Float64Array;
 
-  /** `body`: the car's body, its skin at rest; without one nothing holds the bars in. */
-  constructor(style: BodyStyle, seats: readonly PartSeat[], group: THREE.Object3D, body: THREE.Mesh | null = null) {
+  /** `body`: the car's body, its skin at rest: it holds the bars in. */
+  constructor(style: BodyStyle, seats: readonly PartSeat[], group: THREE.Object3D, body: THREE.Mesh) {
     const of = (kind: number) => seats.filter((s) => s.kind === kind);
     const [cabin] = of(PART_KIND.interior);
     const [driver, passenger] = of(PART_KIND.seatFront);
@@ -356,8 +356,8 @@ export class CarCabin {
     bars[1]!.updateMatrix();
     group.add(this.pose, bay!, ...bars);
     this.body = body;
-    this.shells = body === null ? [] : barShellsOf(style, body.geometry, bars);
-    this.fits = bars.map((_, i) => ({ from: new Float64Array(4).fill(NaN), skin: this.shells[i] ? unreadSkin(this.shells[i]) : new Float32Array(0), z: 0, turn: 0 }));
+    this.shells = barShellsOf(style, body.geometry, bars);
+    this.fits = this.shells.map((shell) => ({ from: new Float64Array(4).fill(NaN), skin: unreadSkin(shell), z: 0, turn: 0 }));
 
     this.under = [bay!, ...bars];
     this.rests = this.under.map((s) => s.position.clone());
@@ -425,7 +425,7 @@ export class CarCabin {
     const { x, z } = seat.position;
     const last = this.fits[k - 1]!;
     const { from } = last;
-    const moved = this.body !== null && skinMoved(this.shells[k - 1]!, this.body.geometry.getAttribute("position").array, last.skin);
+    const moved = skinMoved(this.shells[k - 1]!, this.body.geometry.getAttribute("position").array, last.skin);
     if (moved || from[0] !== x || from[1] !== z || from[2] !== slope || from[3] !== half) {
       from[0] = x;
       from[1] = z;
@@ -446,7 +446,7 @@ export class CarCabin {
     const half = fit.from[3]!;
     BAR_ENDS[0] = z - slope * half;
     BAR_ENDS[1] = z + slope * half;
-    if (this.body !== null) barInside(this.shells[k - 1]!, fit.skin, k === 1 ? 1 : -1, x, half);
+    barInside(this.shells[k - 1]!, fit.skin, k === 1 ? 1 : -1, x, half);
     fit.z = (BAR_ENDS[0]! + BAR_ENDS[1]!) / 2;
     fit.turn = (k === 1 ? 0 : Math.PI) + detAtan2(BAR_ENDS[0]! - BAR_ENDS[1]!, 2 * half);
   }

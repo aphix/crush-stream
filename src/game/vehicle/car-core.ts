@@ -564,8 +564,8 @@ export abstract class CarCore {
   /** Each bumper's cover on the body's skin (`rideCover`), its group's pose in the car's frame before it hangs, how it hangs there in still air (`noteHang`), and the write of the drawn skin it was last laid on (`DeformableCar.skinSerial`). */
   protected coverRides!: readonly CoverRide[];
   protected readonly coverPoses: readonly [THREE.Matrix4, THREE.Matrix4] = [new THREE.Matrix4(), new THREE.Matrix4()];
-  /** Where a grille on a dented nose stands (`standGrille`). */
-  private readonly grilleStand = new THREE.Matrix4();
+  /** Where the front bumper stands before it hangs: what a grille on the nose is drawn on (`moveGrilleStand`). In no scene; `PoseBlend` draws it between two writes as it does the bumper. */
+  protected readonly grilleStand = new THREE.Object3D();
   protected readonly coverHangs: readonly [THREE.Matrix4, THREE.Matrix4] = [new THREE.Matrix4(), new THREE.Matrix4()];
   protected readonly coverSkins = new Int32Array(2).fill(-1);
   /** Counts the writes of a cover's mesh: laid on the skin, or the push bar on it moved. */
@@ -810,6 +810,8 @@ export abstract class CarCore {
     this.coverPoses[i].copy(p.object.matrix);
     this.coverHangs[i].copy(p.object.matrix);
     this.coverSkins[i] = -1;
+    // At rest too, where no grille stands on it: the next dent is drawn from here on.
+    if (i === 0) this.moveGrilleStand();
   }
 
   /** `p`, a bumper back at its seat (`resetVisual`): its cover as built. */
@@ -831,10 +833,13 @@ export abstract class CarCore {
     return i === 0 && hold !== null && hold.panel.points.length === 0 ? this.fittingOf(i) : null;
   }
 
-  /** The front bumper was just posed: `grille` (`fittingOnBody`) is drawn on the nose, `GRILLE_OUT` before where the cover's own pose has it. What tears off with the bumper stays without that. */
-  protected standGrille(grille: PartSeat): void {
-    this.grilleStand.copy(this.coverPoses[0]).elements[14]! += GRILLE_OUT;
-    grille.standOn(this.grilleStand);
+  /** The front bumper is posed and does not hang yet: the grille's stand goes there, on a dented nose `GRILLE_OUT` before it. What tears off with the bumper stays without that. */
+  protected moveGrilleStand(): void {
+    const { position, quaternion, scale } = this.bumperParts[0].object;
+    this.grilleStand.position.copy(position);
+    if (this.deform.skinBaked) this.grilleStand.position.z += GRILLE_OUT;
+    this.grilleStand.quaternion.copy(quaternion);
+    this.grilleStand.scale.copy(scale);
   }
 
   /** Bumper `i`'s fitting at its seat on it. */
