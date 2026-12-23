@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
-import { diffuseColor, instanceIndex, normalLocal, positionLocal, positionView } from "three/tsl";
+import { diffuseColor, float, instanceIndex, normalLocal, positionLocal, positionView } from "three/tsl";
 import { MeshStandardNodeMaterial, NodeFrame, NodeMaterial, type Node } from "three/webgpu";
 import "../kernel/rapier-node.test-util.ts";
 import { element, stubBrowser } from "../engine/engine-headless.test-util.ts";
@@ -14,26 +14,27 @@ import { ANIMAL_GROUND, ANIMAL_LEG_ANGLE, ANIMAL_LEG_STRETCH, ANIMAL_LIFT, ANIMA
 import { drawnVertices } from "./animal-figure.test-util.ts";
 import { civilianFigures } from "./civilian-figure.ts";
 import { type DriverLook, driverLook, OUTFIT } from "./driver-look.ts";
-import { DECAL_FLAT, FABRIC_MAP } from "./dummy-cloth.ts";
+import { DECAL_FLAT, FABRIC, FABRIC_MAP, FABRIC_ROUGHNESS } from "./dummy-cloth.ts";
 import { litFragment, neckColumns, neckShaderOf, scoopOf } from "./dummy-neckline.test-util.ts";
-import { figureIn } from "./dummy-posed.test-util.ts";
+import { type Figure, figureIn } from "./dummy-posed.test-util.ts";
 import { DOLL_LOOK } from "./dummy-shader.ts";
 import { applyMarkMap, SkidMarks, type MarkRenderer } from "./engine-marks.ts";
 import { nodesUnder, type NodeValue, valueOf } from "./node-graph.test-util.ts";
 import { provideNodePatches } from "./node-patches.ts";
-import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, BONES_ATTRIBUTE, KINDS_ATTRIBUTE, PALETTE_AT, PRINT_ATTRIBUTE, ROLE, ROW_TEXELS, SHOULDER_JOINTS } from "./dummy-rig.ts";
+import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, BONES_ATTRIBUTE, KINDS_ATTRIBUTE, PALETTE_AT, PRINT_ATTRIBUTE, ROLE, ROW_TEXELS, SHAPE_WOMAN_ATTRIBUTE, SHOULDER_JOINTS } from "./dummy-rig.ts";
 import { DummyMesh } from "./ragdoll-mesh.ts";
 import { loadedRagdolls } from "./ragdoll-throws.test-util.ts";
 import { nodeFormOf } from "./shader-port.ts";
-import { branchedImplicitReads, buildShader, litScene, shaderRenderer, textureReads, uniformBuffers, upscalerRenderer, vertexAttributes, writesTo } from "./wgsl-build.test-util.ts";
+import { branchedImplicitReads, buildShader, interstage, litScene, shaderRenderer, textureReads, uniformBuffers, upscalerRenderer, vertexAttributes, writesTo } from "./wgsl-build.test-util.ts";
 
 stubBrowser();
 
 beforeAll(provideNodePatches);
 
-/** WebGPU's default `maxVertexAttributes`, and its uniform buffers a stage. */
+/** WebGPU's default `maxVertexAttributes`, and its uniform buffers and interstage locations a stage. */
 const VERTEX_ATTRIBUTE_LIMIT = 16;
 const UNIFORM_BUFFER_LIMIT = 12;
+const INTERSTAGE_LIMIT = 16;
 /** WebGPU's default `maxVertexBuffers`. */
 const VERTEX_BUFFER_LIMIT = 8;
 
@@ -147,6 +148,15 @@ describe("given the dummies' materials on the WebGPU path", () => {
     expect(shader.vertex, "pose fetch").toContain("textureLoad");
     expect(uniformBuffers(shader.vertex), "vertex uniform buffers").toBeLessThanOrEqual(UNIFORM_BUFFER_LIMIT);
     expect(uniformBuffers(shader.fragment), "fragment uniform buffers").toBeLessThanOrEqual(UNIFORM_BUFFER_LIMIT);
+  });
+
+  it("when the lit shader is built for the scene pass and for the upscaler's, then each stage passes at most 16 interstage locations (guard)", () => {
+    for (const renderer of [shaderRenderer(element()), upscalerRenderer()]) {
+      const mesh = new DummyMesh(2);
+      const { outputs, inputs } = interstage(buildShader(renderer, mesh, patched(mesh.material), litScene(renderer)));
+      expect(outputs, "vertex outputs").toBeLessThanOrEqual(INTERSTAGE_LIMIT);
+      expect(inputs, "fragment inputs").toBeLessThanOrEqual(INTERSTAGE_LIMIT);
+    }
   });
 
   it("when WebGL compiles the lit and the depth materials, then their program keys and GLSL are as they were before the seam (guard)", () => {
@@ -292,18 +302,27 @@ const PLAIN_TEXEL = [DECAL_FLAT / 255, DECAL_FLAT / 255, 1, 0] as const;
 /** The middle of a weave: its thread neither lightens nor darkens. */
 const WEAVE_MIDDLE = [0.5, 0.5, 0.5, 0.5] as const;
 
-/** The neck of a man or woman dressed as `look`: every point of its surface read, and what the dummies' node graph makes of one through pixels `spread` m wide. */
-function neckGraph(look: DriverLook) {
-  const figure = figureIn("rest", false, look);
-  const { mesh, slot } = figure;
+/** The surface of a woman's neck is read as low as her hem: this far (m) from its axis and above this height (m, the man's rest). */
+const SCOOP_REGION = { reach: 0.3, lowest: 1.24 };
+/** A point of the neck: at rest, the same with the height its neckline is read against, and its rest normal. */
+type NeckPoint = { rest: THREE.Vector3; neck: THREE.Vector3; normal: THREE.Vector3 };
+
+/** The varying of `graph` that carries the height the neckline is read against, second of the two floats in it. */
+function neckVarying(graph: Node): Node {
+  const found = nodesUnder(graph).find((node) => {
+    const inner: unknown = node.type === "VaryingNode" ? Reflect.get(node, "node") : null;
+    return typeof inner === "object" && inner !== null && (Reflect.get(inner, "nodes") as unknown[] | undefined)?.length === 2;
+  });
+  return present(found, "the neck height's varying");
+}
+
+/** Reads a dummies' node graph at a point of `figure`'s neck: `crossed` is what the vertex stage passed it (undefined: worked out as at a vertex, whose height on her is `hers`). */
+function neckReader({ mesh, slot }: Figure) {
   const rows = mesh["rows"];
-  const [colour, normal] = builtGraphs(mesh, ["mapColours", "normals"]);
-  const slope = nodesUnder(normal!).find((node) => node.type === "MathNode" && Reflect.get(node, "method") === "dFdx" && Reflect.get(node, "aNode") !== positionView);
-  const height = Reflect.get(present(slope, "the bump's slope"), "aNode") as Node;
-  type Point = { rest: THREE.Vector3; normal: THREE.Vector3 };
-  const read = (graph: Node, point: Point, spread: number): NodeValue => {
-    const attributes: Record<string, readonly number[]> = { position: point.rest.toArray(), normal: point.normal.toArray(), [BONES_ATTRIBUTE]: [0, 0, 0, 1], [KINDS_ATTRIBUTE]: [ROLE.SHIRT, 0, 0, 0], [PRINT_ATTRIBUTE]: [0, 0, 0, 0] };
+  return (graph: Node, point: { rest: THREE.Vector3; normal: THREE.Vector3; hers: number }, spread: number, crossed?: { node: Node; height: number }): NodeValue => {
+    const attributes: Record<string, readonly number[]> = { position: point.rest.toArray(), normal: point.normal.toArray(), [BONES_ATTRIBUTE]: [0, 0, 0, 1], [KINDS_ATTRIBUTE]: [ROLE.SHIRT, 0, 0, 0], [PRINT_ATTRIBUTE]: [0, 0, 0, 0], [SHAPE_WOMAN_ATTRIBUTE]: [0, point.hers, 0, 0] };
     return valueOf(graph, (node, work) => {
+      if (node === crossed?.node) return [0, crossed.height];
       if (node === diffuseColor) return [1, 1, 1, 1];
       if (node === instanceIndex) return slot;
       if (node.type === "MathNode" && Reflect.get(node, "method") === "fwidth") return spread;
@@ -318,15 +337,33 @@ function neckGraph(look: DriverLook) {
       return name === undefined ? undefined : present(attributes[name], `the attribute ${name}`);
     });
   };
-  const palette = (role: number): THREE.Vector3 => new THREE.Vector3().fromArray(rows, (slot * ROW_TEXELS + PALETTE_AT + role) * 4);
+}
+
+/** The neck of a man or woman dressed as `look`: every point of its surface read, what the GLSL draws at one through a pixel `NEAR_PIXEL` wide, and what the dummies' node graph makes of it. */
+function neckGraph(look: DriverLook) {
+  const figure = figureIn("rest", false, look);
+  const { mesh, slot } = figure;
+  const [colour, normal] = builtGraphs(mesh, ["mapColours", "normals"]);
+  const slope = nodesUnder(normal!).find((node) => node.type === "MathNode" && Reflect.get(node, "method") === "dFdx" && Reflect.get(node, "aNode") !== positionView);
+  const height = Reflect.get(present(slope, "the bump's slope"), "aNode") as Node;
+  const roughness = present(carLookOf(patched(mesh.material)).roughnesses[0], "the roughness layer").apply(float(1));
+  const [read, crossing] = [neckReader(figure), new Map([colour!, height, roughness].map((graph) => [graph, neckVarying(graph)] as const))];
+  const at = (graph: Node, { rest, neck, normal: facing }: NeckPoint, spread = NEAR_PIXEL): NodeValue => read(graph, { rest, normal: facing, hers: neck.y }, spread, { node: crossing.get(graph)!, height: neck.y });
+  const palette = (role: number): THREE.Vector3 => new THREE.Vector3().fromArray(mesh["rows"], (slot * ROW_TEXELS + PALETTE_AT + role) * 4);
+  const [shader, scoop] = [neckShaderOf(litFragment(mesh)), scoopOf(figure)];
   return {
-    points: neckColumns(figure, NECK_STEP).flatMap(({ sections }) => sections.flat()),
-    shader: neckShaderOf(litFragment(mesh)),
-    scoop: scoopOf(figure),
+    figure,
+    shader,
+    scoop,
+    points: neckColumns(figure, NECK_STEP, look.woman ? SCOOP_REGION : undefined).flatMap(({ sections }) => sections.flat()),
     skin: palette(ROLE.SKIN),
     shirt: palette(ROLE.SHIRT),
-    colourAt: (point: Point) => vectorOf(read(colour!, point, NEAR_PIXEL)),
-    grooveHeightAt: (point: Point) => Number(read(height, point, NEAR_PIXEL)) - Number(read(height, point, NO_GROOVE_PIXEL)),
+    drawnAt: ({ neck, normal: facing }: NeckPoint) => shader.pixel(scoop, neck, facing, NEAR_PIXEL),
+    colourAt: (point: NeckPoint) => vectorOf(at(colour!, point)),
+    roughnessAt: (point: NeckPoint) => Number(at(roughness, point)),
+    grooveHeightAt: (point: NeckPoint) => Number(at(height, point)) - Number(at(height, point, NO_GROOVE_PIXEL)),
+    /** The height the vertex stage passes for a vertex at `rest` whose height on her is `hers`. */
+    heightPassed: (rest: THREE.Vector3, hers: number) => (read(crossing.get(colour!)!, { rest, normal: rest, hers }, NEAR_PIXEL) as readonly number[])[1]!,
   };
 }
 
@@ -336,40 +373,64 @@ describe("given the necklines the dummies' cloth is cut by, worked out from thei
   const testCases = [
     { it: "when a man wears a T-shirt, then skin ends and cloth begins where the GLSL cuts them, and its rib's groove is as dark", woman: false, outfit: "TEE", ribbed: true },
     { it: "when a man wears a suit, then skin ends and cloth begins where the GLSL cuts them, with no groove", woman: false, outfit: "SUIT", ribbed: false },
-    { it: "when a woman wears her scoop-necked top, then skin ends and cloth begins where the GLSL cuts them, with no groove", woman: true, outfit: "TOP", ribbed: false },
+    { it: "when a woman wears her scoop-necked top, then skin turns to cloth over the pixel the GLSL turns it in, and her hem's groove is as dark", woman: true, outfit: "TOP", ribbed: true },
   ] as const;
 
   for (const testCase of testCases) {
     it(testCase.it, () => {
-      const { points, shader, scoop, skin, shirt, colourAt } = neckGraph({ ...MAN, woman: testCase.woman, outfit: OUTFIT[testCase.outfit] });
-      let [cloth, deepest, worst] = [0, 0, 0];
+      const { points, skin, shirt, drawnAt, colourAt } = neckGraph({ ...MAN, woman: testCase.woman, outfit: OUTFIT[testCase.outfit] });
+      let [cloth, mixed, deepest, worst] = [0, 0, 0, 0];
       for (const point of points) {
-        const bare = point.rest.y > shader.neckline(scoop, point.rest);
-        const groove = bare || !testCase.ribbed ? 0 : shader.groove(shader.hem(scoop, point.rest, point.normal) - scoop.z, NEAR_PIXEL);
-        const expected = bare ? skin : shirt.clone().multiplyScalar(1 - (1 - DOLL_LOOK.ribGroove.shade) * groove);
-        if (!bare) cloth++;
-        deepest = Math.max(deepest, groove);
+        const drawn = drawnAt(point);
+        const expected = skin.clone().lerp(shirt, drawn.cloth).multiplyScalar(1 - (1 - DOLL_LOOK.ribGroove.shade) * drawn.groove);
+        if (drawn.cloth >= 0.5) cloth++;
+        if (drawn.cloth % 1 !== 0) mixed++;
+        deepest = Math.max(deepest, drawn.groove);
         worst = Math.max(worst, colourAt(point).distanceTo(expected));
       }
       expect(skin.distanceTo(shirt), "control: skin and shirt are of two colours").toBeGreaterThan(0.05);
       expect([cloth > 0, cloth < points.length], "control: both cloth and skin are read").toEqual([true, true]);
       expect(deepest > 0.9, "control: the groove's middle is read").toBe(testCase.ribbed);
+      expect(mixed > 0, "control: pixels of both skin and cloth are read, on a scoop alone").toBe(testCase.woman);
       expect(worst, "the furthest a point's colour is off").toBeLessThan(1e-5);
     });
   }
 
-  it("when a man wears a T-shirt, then the groove is sunk in the bump's height as the GLSL sinks it", () => {
-    const { points, shader, scoop, grooveHeightAt } = neckGraph({ ...MAN, outfit: OUTFIT.TEE });
-    let [lowest, worst] = [0, 0];
-    for (const point of points) {
-      const bare = point.rest.y > shader.neckline(scoop, point.rest);
-      const expected = bare ? 0 : DOLL_LOOK.ribGroove.sink * shader.groove(shader.hem(scoop, point.rest, point.normal) - scoop.z, NEAR_PIXEL);
-      const sunk = grooveHeightAt(point);
-      lowest = Math.min(lowest, sunk);
-      worst = Math.max(worst, Math.abs(sunk - expected));
+  for (const [who, woman, outfit] of [["a man wears a T-shirt", false, "TEE"], ["a woman wears her scoop-necked top", true, "TOP"]] as const) {
+    it(`when ${who}, then the groove is sunk in the bump's height as the GLSL sinks it`, () => {
+      const { points, drawnAt, grooveHeightAt } = neckGraph({ ...MAN, woman, outfit: OUTFIT[outfit] });
+      let [lowest, worst] = [0, 0];
+      for (const point of points) {
+        const sunk = grooveHeightAt(point);
+        lowest = Math.min(lowest, sunk);
+        worst = Math.max(worst, Math.abs(sunk - DOLL_LOOK.ribGroove.sink * drawnAt(point).groove));
+      }
+      expect(lowest, "the groove's lowest (m)").toBeLessThan(0.9 * DOLL_LOOK.ribGroove.sink);
+      expect(worst, "the furthest a height is off (m)").toBeLessThan(1e-9);
+    });
+  }
+
+  it("when a woman wears her scoop-necked top, then the vertex stage passes the height the GLSL reads her neckline against", () => {
+    const { figure, shader, scoop, heightPassed } = neckGraph({ ...MAN, woman: true, outfit: OUTFIT.TOP });
+    const { geometry } = figure.mesh;
+    const [rest, hers] = [geometry.getAttribute("position"), geometry.getAttribute(SHAPE_WOMAN_ATTRIBUTE)];
+    let [moved, worst] = [0, 0];
+    for (let vertex = 0; vertex < rest.count; vertex++) {
+      const point = new THREE.Vector3().fromBufferAttribute(rest, vertex);
+      if (point.y < SCOOP_REGION.lowest || Math.hypot(point.x, point.z) > SCOOP_REGION.reach) continue;
+      const expected = shader.height(scoop, point, hers.getY(vertex));
+      moved = Math.max(moved, Math.abs(expected - point.y));
+      worst = Math.max(worst, Math.abs(heightPassed(point, hers.getY(vertex)) - expected));
     }
-    expect(lowest, "the groove's lowest (m)").toBeLessThan(0.9 * DOLL_LOOK.ribGroove.sink);
+    expect(moved, "control: the most her own height moves it (m)").toBeGreaterThan(0.001);
     expect(worst, "the furthest a height is off (m)").toBeLessThan(1e-9);
+  });
+
+  it("when a woman wears her scoop-necked top, then a pixel on its edge is as rough as its shares of skin and jersey", () => {
+    const { points, drawnAt, roughnessAt } = neckGraph({ ...MAN, woman: true, outfit: OUTFIT.TOP });
+    const [skin, jersey] = [FABRIC_ROUGHNESS[FABRIC.SKIN], FABRIC_ROUGHNESS[FABRIC.JERSEY]];
+    const off = points.map((point) => Math.abs(roughnessAt(point) - (skin + (jersey - skin) * drawnAt(point).cloth)));
+    expect(Math.max(...off), "the furthest a roughness is off").toBeLessThan(1e-5);
   });
 
   it("when the lit shader is built, then how far down the cloth a pixel spans is read once, outside every branch", () => {

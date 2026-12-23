@@ -105,7 +105,7 @@ function skinnedFrom(row: RowReader, slot: Int): Skinned {
   return { position: asNode(position, "vec3"), normal: asNode(normal, "vec3") };
 }
 
-/** `neckPower` of the GLSL. */
+/** `dollNeckPower`. */
 function neckPowerOf(scoop: Vec4): Int {
   return asNode(int(scoop.w.add(0.5)).shiftRight(16).bitAnd(15), "int");
 }
@@ -116,21 +116,65 @@ function fromNeckAxis(p: Rgb): Scalar {
   return asNode(sqrt(p.x.mul(p.x).add(ahead.mul(ahead))), "float");
 }
 
+/** How much of a scoop's dip is left `aside` m from her middle, before it is squared into the height. */
+function scoopDip(aside: Scalar): Scalar {
+  return asNode(max(float(1).sub(aside.mul(aside).div(DOLL_LOOK.scoopNeck.dipHalf ** 2)), 0), "float");
+}
+
+/** `dollScoopHeight`. */
+function scoopHeight(scoop: Vec4, aside: Scalar): Scalar {
+  const dip = scoopDip(aside);
+  return asNode(mix(scoop.x, scoop.y, pow(aside.div(max(scoop.z, 0.001)), float(neckPowerOf(scoop)))).sub(dip.mul(dip).mul(DOLL_LOOK.scoopNeck.dip)), "float");
+}
+
+/** `dollScoopSlope`. */
+function scoopSlope(scoop: Vec4, aside: Scalar): Scalar {
+  const { dip, dipHalf } = DOLL_LOOK.scoopNeck;
+  const power = float(neckPowerOf(scoop));
+  const wide = max(scoop.z, 0.001);
+  const climb = scoop.y.sub(scoop.x).mul(power).div(wide).mul(pow(aside.div(wide), power.sub(1)));
+  return asNode(climb.add(aside.mul(scoopDip(aside)).mul((4 * dip) / dipHalf ** 2)), "float");
+}
+
+/** `dollNeckHeight`: the height the neckline is read against at rest point `p`, whose height on her is `hers`. */
+function neckHeightOf(scoop: Vec4, p: Rgb, hers: Scalar): Scalar {
+  const { herLow, herChestGain, herAside, herUp } = DOLL_LOOK.scoopNeck;
+  const share = step(0, p.z).mul(float(1).sub(smoothstep(herAside[0], herAside[1], abs(p.x)))).mul(float(1).sub(smoothstep(herUp[0], herUp[1], p.y)));
+  return asNode(select(neckPowerOf(scoop).equal(DOLL_LOOK.roundNeck), p.y, mix(p.y, scoop.x.add(hers.sub(herLow).mul(herChestGain)), share)), "float");
+}
+
 /** `dollNeckline`: skin above this height over rest point `p`, cloth below. */
 function necklineOver(scoop: Vec4, p: Rgb): Scalar {
   const { roundNeck, backNeckline } = DOLL_LOOK;
-  const power = neckPowerOf(scoop);
-  const curve = mix(scoop.x, scoop.y, pow(abs(p.x).div(max(scoop.z, 0.001)), float(power)));
-  return asNode(select(power.equal(roundNeck), scoop.x.add(fromNeckAxis(p)), select(p.z.greaterThan(0), curve, max(curve, backNeckline))), "float");
+  const curve = scoopHeight(scoop, asNode(abs(p.x), "float"));
+  return asNode(select(neckPowerOf(scoop).equal(roundNeck), scoop.x.add(fromNeckAxis(p)), select(p.z.greaterThan(0), curve, max(curve, backNeckline))), "float");
+}
+
+/** `dollScoopHem`: how far (m) down the cloth from a scoop's edge rest point `p` is, whose rest normal is `n`. */
+function scoopHemOf(scoop: Vec4, p: Rgb, n: Rgb): Scalar {
+  const { reach, slopeReach } = DOLL_LOOK.scoopNeck;
+  const aside = asNode(abs(p.x), "float");
+  const side = select(p.x.lessThan(0), n.x.negate(), n.x);
+  const under = scoopHeight(scoop, aside).sub(p.y);
+  const slopeHere = scoopSlope(scoop, aside);
+  const acrossHere = side.mul(slopeHere).sub(n.y);
+  const partHere = sqrt(max(slopeHere.mul(slopeHere).add(1).sub(acrossHere.mul(acrossHere)), 0.01));
+  const inward = clamp(under.mul(0.5).div(partHere), -slopeReach, slopeReach).mul(slopeHere.sub(acrossHere.mul(side))).div(partHere);
+  const slope = scoopSlope(scoop, asNode(max(aside.sub(inward), 0), "float"));
+  const across = side.mul(slope).sub(n.y);
+  const curve = under.div(sqrt(max(slope.mul(slope).add(1).sub(across.mul(across)), 0.01)));
+  const base = float(DOLL_LOOK.backNeckline).sub(p.y).div(sqrt(max(float(1).sub(n.y.mul(n.y)), 0.01)));
+  const behind = p.z.negate().div(sqrt(max(float(1).sub(n.z.mul(n.z)), 0.01)));
+  return asNode(clamp(max(curve, min(base, behind)), -reach, reach), "float");
 }
 
 /** A body region's colour and the garment it picked: the slot's cuts put the rest point in bare skin, the top, the trousers or the shoes. */
 type Cut = { colour: Rgb; pick: Int };
 
-function cutOf(row: RowReader, slot: Int, p: Rgb, region: Vec4): Cut {
+function cutOf(row: RowReader, slot: Int, p: Rgb, neckHeight: Scalar, region: Vec4): Cut {
   const { pick } = DOLL_LOOK;
   const cuts = row(CUTS_AT, slot);
-  const scooped = p.y.greaterThan(necklineOver(row(CUTS_AT + 1, slot), p));
+  const scooped = neckHeight.greaterThan(necklineOver(row(CUTS_AT + 1, slot), p));
   const torso = asNode(select(p.y.lessThan(cuts.z), int(pick.PANTS), select(scooped, int(pick.BARE), int(pick.TOP))), "int");
   const arm = asNode(select(p.y.lessThan(cuts.x), int(pick.BARE), int(pick.TOP)), "int");
   const leg = asNode(select(p.y.lessThan(cuts.y), int(pick.BARE), int(pick.PANTS)), "int");
@@ -145,7 +189,7 @@ function cutOf(row: RowReader, slot: Int, p: Rgb, region: Vec4): Cut {
 }
 
 /** What the vertex stage hands the fragment. */
-type DollVaryings = { print: Vec4; role: Int; region: Vec4; colour: Rgb; slot: Int; hidden: Scalar };
+type DollVaryings = { print: Vec4; role: Int; region: Vec4; colour: Rgb; slot: Int; hidden: Scalar; neckHeight: Scalar };
 
 function vertexVaryings(row: RowReader, slot: Int): DollVaryings {
   const { onBodyMesh, neckSkinFrom, viewHiddenLastPart } = DOLL_LOOK;
@@ -157,18 +201,22 @@ function vertexVaryings(row: RowReader, slot: Int): DollVaryings {
   const flag = (condition: Node<"bool">): Scalar => asNode(select(condition, float(1), float(0)), "float");
   const region = bodyMesh.mul(vec4(flag(role.equal(ROLE.SHIRT).or(role.equal(ROLE.SKIN).and(positionGeometry.y.greaterThan(neckSkinFrom)))), flag(role.equal(ROLE.ARM)), flag(role.equal(ROLE.LEGS)), flag(role.equal(ROLE.SHOE))));
   const total = region.x.add(region.y).add(region.z).add(region.w);
-  const cut = cutOf(row, slot, positionGeometry, asNode(region, "vec4"));
+  const neckHeight = neckHeightOf(row(CUTS_AT + 1, slot), positionGeometry, attribute(SHAPE_WOMAN_ATTRIBUTE, "vec4").y);
+  const cut = cutOf(row, slot, positionGeometry, neckHeight, asNode(region, "vec4"));
   const bareColour = row(role.add(PALETTE_AT), slot).rgb;
   const hiddenA = select(int(bones.x.add(0.5)).lessThanEqual(viewHiddenLastPart), float(1).sub(bones.z), float(0));
   const hiddenB = select(int(bones.y.add(0.5)).lessThanEqual(viewHiddenLastPart), bones.z, float(0));
   const flat = THREE.InterpolationSamplingType.FLAT;
+  // Two floats in one varying: WebGPU passes at most 16 between the stages.
+  const smooth = varying(vec2(hiddenA.add(hiddenB), neckHeight));
   return {
     print: asNode(varying(vec4(print.xy, select(print.z.lessThan(-0.5), row(FLAGS_AT, slot).y, print.z), print.w)), "vec4"),
     role: asNode(varying(role.add(int(bodyMesh).mul(onBodyMesh))).setInterpolation(flat), "int"),
     region: asNode(varying(region).setInterpolation(THREE.InterpolationSamplingType.PERSPECTIVE, THREE.InterpolationSamplingMode.CENTROID), "vec4"),
     colour: asNode(varying(select(total.greaterThan(0), cut.colour, bareColour)), "vec3"),
     slot: asNode(varying(slot).setInterpolation(flat), "int"),
-    hidden: asNode(varying(hiddenA.add(hiddenB)), "float"),
+    hidden: smooth.x,
+    neckHeight: smooth.y,
   };
 }
 
@@ -220,21 +268,26 @@ function frayOf(row: RowReader, v: DollVaryings, cut: Cut, roleHere: Int, pointY
   return asNode(edge.mul(step(fray.from, cutY)).mul(step(-fray.below, above)).mul(step(above, fray.above)), "float");
 }
 
-/** The groove under a crew neck's rib (`dollHem`, `dollGrooveAt`): its colour gain, its height, and how much of the way down the cloth a pixel spans. */
-type Rib = { gain: Scalar; height: Scalar; spread: Scalar };
+/**
+ * The neckline's edge and the groove under its rib or hem (`dollHem`, `dollOverEdge`, `dollGrooveAt`): the groove's colour gain and height, how far (m) down the cloth from the edge the point is, how much of that way a pixel
+ * spans, and the share of the pixel that lies over a scoop's edge (0 for a crew neck).
+ */
+type Rib = { gain: Scalar; height: Scalar; down: Scalar; spread: Scalar; over: Scalar };
 
-function ribOf(row: RowReader, v: DollVaryings, cut: Cut, onBody: Scalar, p: Rgb, n: Rgb): Rib {
-  const { pick, roundNeck, neckAxisZ, ribGroove } = DOLL_LOOK;
-  const scoop = row(CUTS_AT + 1, v.slot);
+function ribOf(scoop: Vec4, v: DollVaryings, cut: Cut, onBody: Scalar, p: Rgb, n: Rgb): Rib {
+  const { pick, roundNeck, neckAxisZ, ribGroove, scoopNeck } = DOLL_LOOK;
+  const round = neckPowerOf(scoop).equal(roundNeck);
   const outward = n.x.mul(p.x).add(n.z.mul(p.z.sub(neckAxisZ))).div(max(fromNeckAxis(p), 0.001));
   const across = outward.sub(n.y);
-  const hem = necklineOver(scoop, p).sub(p.y).div(sqrt(max(float(2).sub(across.mul(across)), 0.01)));
-  const ribbed = step(0.5, onBody).mul(select(cut.pick.equal(pick.TOP).and(neckPowerOf(scoop).equal(roundNeck)), float(1), float(0))).mul(step(0.001, scoop.z));
-  const off = asNode(hem.sub(scoop.z), "float");
+  const crewHem = scoop.x.add(fromNeckAxis(p)).sub(p.y).div(sqrt(max(float(2).sub(across.mul(across)), 0.01)));
+  const down = asNode(select(round, crewHem, scoopHemOf(scoop, p, n)), "float");
+  const ribbed = step(0.5, onBody).mul(select(cut.pick.equal(pick.TOP), float(1), float(0))).mul(step(0.001, scoop.z));
+  const off = asNode(down.sub(select(round, scoop.z, float(scoopNeck.hem))), "float");
   const spread = new VarNode<"float", Scalar>(fwidth(off));
+  const over = asNode(select(round, float(0), max(float(0.5).sub(abs(down).div(max(spread, scoopNeck.leastSpan))), 0)).mul(v.region.x), "float");
   const wide = max(ribGroove.half, spread);
   const groove = ribbed.mul(float(ribGroove.half).div(wide)).mul(float(1).sub(smoothstep(0.5, 1, abs(off).div(wide))));
-  return { gain: asNode(mix(float(1), float(ribGroove.shade), groove), "float"), height: asNode(groove.mul(ribGroove.sink), "float"), spread };
+  return { gain: asNode(mix(float(1), float(ribGroove.shade), groove), "float"), height: asNode(groove.mul(ribGroove.sink), "float"), down, spread, over };
 }
 
 /** The outfit's decal at the rest point on the body itself: its colour gain, height, and the painted palette role. */
@@ -290,10 +343,10 @@ function printOver(row: RowReader, v: DollVaryings, colour: Rgb): { colour: Rgb;
   return { colour: asNode(mix(colour, ink.rgb, weight), "vec3"), height: asNode(select(v.print.z.lessThan(PRINT_CELL.BADGE - 0.5), relief, float(0)), "float") };
 }
 
-/** The skin's subsurface look on skin fragments: the colour, and the blood tint the lit shade takes. */
-function skinOver(colour: Rgb, fabric: Int): { colour: Rgb; blood: Rgb } {
+/** The skin's subsurface look on a fragment `skinShare` of which is skin: the colour, and the blood tint the lit shade takes. */
+function skinOver(colour: Rgb, skinShare: Scalar): { colour: Rgb; blood: Rgb } {
   const { skin } = DOLL_LOOK;
-  const sss = followed(SKIN_SSS).mul(select(fabric.equal(FABRIC.SKIN), float(1), float(0)));
+  const sss = followed(SKIN_SSS).mul(skinShare);
   const fresnel = sss.mul(float(1).sub(clamp(dot(normalize(normalViewGeometry), positionViewDirection), 0, 1)));
   const sublit = fresnel.mul(fresnel);
   const albedo = max(colour, 0);
@@ -315,14 +368,22 @@ function dollShading(dolls: THREE.Texture, viewHidden: { value: number }): DollS
   const v = vertexVaryings(row, asNode(int(instanceIndex), "int"));
   const point = positionGeometry;
   const normal = normalize(normalGeometry);
-  const cut = cutOf(row, v.slot, point, v.region);
+  const cut = cutOf(row, v.slot, point, v.neckHeight, v.region);
   const onBody = asNode(min(v.region.x.add(v.region.y).add(v.region.z).add(v.region.w), 1), "float");
   const { fabric, roleHere, kit } = fabricOf(v, row, cut);
   const weave = weaveOf(fabric, point, asNode(normal, "vec3"));
   const decal = decalOf(v, kit, point, asNode(normal, "vec3"), onBody, cut, row);
-  const rib = ribOf(row, v, cut, onBody, point, asNode(normal, "vec3"));
+  // Over a crew neck `neckHeight` is the rest point's own height (`neckHeightOf`), so it stands for both of the GLSL's (`dollNeckP`).
+  const rib = ribOf(row(CUTS_AT + 1, v.slot), v, cut, onBody, asNode(vec3(point.x, v.neckHeight, point.z), "vec3"), asNode(normal, "vec3"));
+  const isCloth = rib.down.greaterThan(0);
+  // What the pixel takes of the far side of a scoop's edge: skin's where its middle is cloth, cloth's where it is skin.
+  const bleed = select(rib.over.greaterThan(0), row(PALETTE_AT + ROLE.SHIRT, v.slot).rgb.sub(row(PALETTE_AT + ROLE.SKIN, v.slot).rgb).mul(rib.over).mul(select(isCloth, float(-1), float(1))), vec3(0));
+  const farFabric = asNode(select(isCloth, int(FABRIC.SKIN), kit.bitAnd(15)), "int");
+  const isSkin = (of: Int): Scalar => asNode(select(of.equal(FABRIC.SKIN), float(1), float(0)), "float");
+  /** A finish of the fragment's own fabric (`own`), mixed over a scoop's edge with the far side's, from the fabrics' `table`. */
+  const acrossEdge = (own: Scalar, table: readonly number[]): Scalar => asNode(mix(own, floatTable(table, farFabric), rib.over), "float");
   const fray = frayOf(row, v, cut, roleHere, point.y).mul(smoothstep(0.45, 0.7, weave.thread));
-  const body = mix(v.colour, cut.colour, onBody).mul(weave.colourGain);
+  const body = mix(v.colour, cut.colour.add(bleed), onBody).mul(weave.colourGain);
   const frayed = mix(body, vec3(...DOLL_LOOK.fray.thread), fray).mul(rib.gain).mul(decal.gain);
   const painted = select(decal.paint.lessThan(DECAL_NO_PAINT - 0.5), mix(frayed, decal.colour, decal.alpha.mul(decal.on)), frayed);
   const cloth = asNode(painted, "vec3");
@@ -332,16 +393,16 @@ function dollShading(dolls: THREE.Texture, viewHidden: { value: number }): DollS
   const shade = (colour: Rgb): Rgb => {
     // Worked out here, before the branches that read it: a screen derivative is undefined where a quad's lanes part.
     rib.spread.toStack();
-    const skin = skinOver(printOver(row, v, colour.mul(cloth)).colour, fabric);
+    const skin = skinOver(printOver(row, v, colour.mul(cloth)).colour, asNode(mix(isSkin(fabric), isSkin(farFabric), rib.over), "float"));
     held.blood = skin.blood;
     return skin.colour;
   };
   return {
     shade,
     height: asNode(weave.height.add(rib.height).add(decal.height).add(printedHeight), "float"),
-    roughness: asNode(select(floatTable(DOLL_LOOK.roleRoughness, roleHere).greaterThanEqual(0), floatTable(DOLL_LOOK.roleRoughness, roleHere), floatTable(FABRIC_ROUGHNESS, atMost(fabric, FABRIC.NONE))), "float"),
+    roughness: acrossEdge(asNode(select(floatTable(DOLL_LOOK.roleRoughness, roleHere).greaterThanEqual(0), floatTable(DOLL_LOOK.roleRoughness, roleHere), floatTable(FABRIC_ROUGHNESS, atMost(fabric, FABRIC.NONE))), "float"), FABRIC_ROUGHNESS),
     metalness: floatTable(DOLL_LOOK.roleMetal, roleHere),
-    env: asNode(select(floatTable(DOLL_LOOK.roleEnv, roleHere).greaterThanEqual(0), floatTable(DOLL_LOOK.roleEnv, roleHere), floatTable(FABRIC_ENV, atMost(fabric, FABRIC.NONE))), "float"),
+    env: acrossEdge(asNode(select(floatTable(DOLL_LOOK.roleEnv, roleHere).greaterThanEqual(0), floatTable(DOLL_LOOK.roleEnv, roleHere), floatTable(FABRIC_ENV, atMost(fabric, FABRIC.NONE))), "float"), FABRIC_ENV),
     blood: () => held.blood,
     hiddenInFirstPerson: v.slot.equal(int(followed(viewHidden))).and(v.hidden.greaterThan(0.5)),
   };

@@ -1,10 +1,11 @@
 import * as THREE from "three";
-import { abs, acos, clamp, clearcoat, clearcoatNormalView, clearcoatRoughness, cos, dFdx, dFdy, dot, exp, float, floor, fract, length, max, min, mix, normalGeometry, normalize, normalView, positionGeometry, positionViewDirection, pow, pow2, roughness, select, sign, sin, smoothstep, sqrt, varying, vec2, vec3 } from "three/tsl";
+import { abs, acos, clamp, clearcoat, clearcoatNormalView, clearcoatRoughness, cos, dFdx, dFdy, dot, exp, float, floor, fract, length, max, min, mix, normalGeometry, normalize, normalView, positionGeometry, positionViewDirection, pow, pow2, roughness, select, sign, sin, smoothstep, sqrt, step, varying, vec2, vec3 } from "three/tsl";
 import type { Node, NodeMaterial } from "three/webgpu";
 import { TAKES_SCRATCH } from "../kernel/material-ids.ts";
 import { SPATTER_ROUGHNESS } from "./bare-metal.ts";
 import { CANDY_FILM, CANDY_STRENGTH, CANDY_TIER } from "./car-candy.ts";
-import { CABIN_TONE, CAP_NODE_PATCH, FITTINGS_NODE_PATCH, GLASS_NODE_PATCH, MATTE_GLASS_ROUGHNESS, PAINT_COLOR_TONE, PAINT_ROUGHNESS_TONE, PRIMER_NODE_PATCH, PRIVACY_OPACITY, PRIVACY_SHADE, SMEAR_ATTRIBUTE, SMEAR_TONE, SPEC_AA_KAPPA, SPEC_AA_SIGMA2, TRIM_BLACK, TRIM_CHROME, TRIM_FINISH, TYRE_ATTRIBUTE, TYRE_LOAD_ATTRIBUTE, WHEEL_NODE_PATCH } from "./car-materials.ts";
+import { CABIN_TONE, CAP_NODE_PATCH, FITTINGS_NODE_PATCH, GLASS_NODE_PATCH, LAMP_FITTINGS, MATTE_GLASS_ROUGHNESS, PAINT_COLOR_TONE, PAINT_ROUGHNESS_TONE, PRIMER_NODE_PATCH, PRIVACY_OPACITY, PRIVACY_SHADE, SMEAR_ATTRIBUTE, SMEAR_TONE, SPEC_AA_KAPPA, SPEC_AA_SIGMA2, TRIM_BLACK, TRIM_CHROME, TRIM_FINISH, TYRE_ATTRIBUTE, TYRE_LOAD_ATTRIBUTE, WHEEL_NODE_PATCH } from "./car-materials.ts";
+import type { Tone } from "./car-tones.ts";
 import { type CarLook, carLookOf, followed, geometryFloat, geometryVec2, normalBeforeLayers, type Rgb, type Scalar, vertexFloat, vertexVec4 } from "./car-look-stack.ts";
 import { FITTED_OVER, FITTING_ATTRIBUTE, FITTING_TONE, GLASS_ATTRIBUTE, PRIMER_ATTRIBUTE, PRIMER_MATERIAL } from "./constants.ts";
 import { MATERIAL_STRENGTH } from "./material-class.ts";
@@ -305,6 +306,11 @@ function wheelNodes(node: NodeMaterial): void {
 
 // --- withFittings ---------------------------------------------------------------------------------------------------------
 
+/** `rest`, or at a vertex of a lamp tone what `pick` takes of that lamp's look (`lampPick` of the GLSL). */
+function lampPick<T>(fitting: Scalar, rest: T, pick: (isLamp: Node<"bool">, look: Tone, other: T) => T): T {
+  return LAMP_FITTINGS.reduce((other, [tone, look]) => pick(abs(fitting.sub(tone)).lessThan(0.5), look, other), rest);
+}
+
 function fittingNodes(node: NodeMaterial): void {
   const look = carLookOf(node);
   const rank = look.beginPatch();
@@ -312,9 +318,14 @@ function fittingNodes(node: NodeMaterial): void {
   const fitted = fitting.greaterThan(FITTED_OVER);
   const chrome = fitting.greaterThan(FITTING_TONE.chrome - 0.5);
   const { chrome: shine, plastic } = TRIM_FINISH;
-  look.add(look.colours, rank, (colour) => select(fitted, select(chrome, toneOf(TRIM_CHROME), toneOf(TRIM_BLACK)), colour));
-  look.add(look.roughnesses, rank, (value) => select(fitted, select(chrome, float(shine.roughness), float(plastic.roughness)), value));
-  look.add(look.metalnesses, rank, (value) => select(fitted, select(chrome, float(shine.metalness), float(plastic.metalness)), value));
+  const colourOf = lampPick<Rgb>(fitting, select(chrome, toneOf(TRIM_CHROME), toneOf(TRIM_BLACK)), (isLamp, [hex], other) => select(isLamp, toneOf(hex), other));
+  const roughnessOf = lampPick<Scalar>(fitting, select(chrome, float(shine.roughness), float(plastic.roughness)), (isLamp, [, rough], other) => select(isLamp, float(rough), other));
+  const metalnessOf = lampPick<Scalar>(fitting, select(chrome, float(shine.metalness), float(plastic.metalness)), (isLamp, [, , metal], other) => select(isLamp, float(metal), other));
+  look.add(look.colours, rank, (colour) => select(fitted, colourOf, colour));
+  look.add(look.roughnesses, rank, (value) => select(fitted, roughnessOf, value));
+  look.add(look.metalnesses, rank, (value) => select(fitted, metalnessOf, value));
+  // A lens is smooth: this layer runs after every later patch's and takes their grain and dents off. A mix, not a select: those read screen derivatives, which have no value in a branch a quad's lanes split.
+  look.add(look.normals, rank, (normal) => mix(normal, normalBeforeLayers(), step(FITTING_TONE.chrome + 0.5, fitting)));
 }
 
 // --- withGlassTone ----------------------------------------------------------------------------------------------------

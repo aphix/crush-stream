@@ -431,6 +431,7 @@ export const DOLL_LOOK = {
   neckAxisZ: NECK_AXIS_Z,
   backNeckline: BACK_NECKLINE,
   ribGroove: { half: RIB_GROOVE_HALF, sink: RIB_GROOVE_SINK, shade: RIB_GROOVE_SHADE },
+  scoopNeck: { hem: SCOOP_HEM, reach: SCOOP_REACH, slopeReach: SCOOP_SLOPE_REACH, herLow: HER_SCOOP_LOW, herChestGain: HER_CHEST_GAIN, herAside: HER_SCOOP_ASIDE, herUp: HER_SCOOP_UP, dip: SCOOP_DIP, dipHalf: SCOOP_DIP_HALF, leastSpan: LEAST_SPAN },
   neckSkinFrom: NECK_SKIN_FROM,
   fray: { above: FRAY_ABOVE, below: FRAY_BELOW, from: FRAY_FROM, thread: FRAY_THREAD },
   bumpSlope: BUMP_SLOPE,

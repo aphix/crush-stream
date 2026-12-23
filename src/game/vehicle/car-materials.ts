@@ -269,12 +269,12 @@ const FITTING_MATERIAL = [
 ] as const;
 
 /** Each lamp tone's look [sRGB, roughness, metalness], as its lamp's own material id draws it. */
-const LAMP_FITTINGS = FITTING_MATERIAL.filter(([tone]) => tone > FITTING_TONE.chrome).map(([tone, id]) => [tone, carTone(id)] as const);
+export const LAMP_FITTINGS = FITTING_MATERIAL.filter(([tone]) => tone > FITTING_TONE.chrome).map(([tone, id]) => [tone, carTone(id)] as const);
 
 /** GLSL: the value `of` a lamp tone gives, picked by `vFitting`; `rest` for black and chrome. */
 const lampPick = (rest: string, of: (tone: Tone) => string): string => LAMP_FITTINGS.reduce((other, [tone, look]) => `(abs(vFitting - ${glslFloat(tone)}) < 0.5 ? ${of(look)} : ${other})`, rest);
 
-/** The WebGPU half of `withFittings`: a fitting vertex's chrome or black tone and finish (`vehicle/car-nodes.ts`). */
+/** The WebGPU half of `withFittings`: a fitting vertex's tone and finish, and a lens's smooth normal (`vehicle/car-nodes.ts`). */
 export const FITTINGS_NODE_PATCH = new NodePatch("withFittings");
 
 /** Fittings drawn in the trim's one mesh: a `FITTING_ATTRIBUTE` vertex (0 on a mesh without one) of a `FITTING_TONE` takes that tone's colour and finish. Wraps `capHighlights`' compile hook. */

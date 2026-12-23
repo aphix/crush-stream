@@ -1,8 +1,10 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { vec3 } from "three/tsl";
-import { MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, NodeMaterial, TextureNode } from "three/webgpu";
+import { float, vec3 } from "three/tsl";
+import { MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, type Node, NodeMaterial, TextureNode } from "three/webgpu";
+import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
+import { MAT } from "../kernel/material-ids.ts";
 import { must } from "../kernel/must.test-util.ts";
 import "../kernel/rapier-node.test-util.ts";
 import { element, stubBrowser } from "../engine/engine-headless.test-util.ts";
@@ -13,7 +15,7 @@ import { applyScratch, PaintScratches, SCRATCH_NODE_PATCHES } from "../present/p
 import { scraped, wearOf } from "../present/paint-scratch.test-util.ts";
 import { SPRAY_NODE_PATCH, SprayBitmap } from "../present/spray.ts";
 import { installNodePatches } from "../present/webgpu-boot.ts";
-import { valueOf } from "../present/node-graph.test-util.ts";
+import { type NodeValue, valueOf } from "../present/node-graph.test-util.ts";
 import { buildShader, hashNumbers, litScene, shaderRenderer, textureReads, upscalerRenderer, writesTo } from "../present/wgsl-build.test-util.ts";
 import { fleetClass, fleetStyle } from "../scenes/fleet.ts";
 import { compileHooks } from "./car-detail-map.test-util.ts";
@@ -21,7 +23,9 @@ import { DETAIL_NODE_PATCH } from "./car-detail-map.ts";
 import { applyCarFinish, FINISH_NODE_PATCHES } from "./car-finish.ts";
 import { carLookOf, type Rgb } from "./car-look-stack.ts";
 import { CAP_NODE_PATCH, FITTINGS_NODE_PATCH, GLASS_NODE_PATCH, glassMaterial, makeWheelMaterial, PRIMER_NODE_PATCH, trimMaterial, WHEEL_NODE_PATCH } from "./car-materials.ts";
+import { carTone } from "./car-tones.ts";
 import { DeformableCar } from "./car.ts";
+import { FITTING_TONE } from "./constants.ts";
 import { FULL_POOL, LampLights } from "./lamp-lights.ts";
 import { applyNodePatches, type NodePatch } from "./material-seam.ts";
 import { PART_KIND } from "./part-geometry.ts";
@@ -44,6 +48,39 @@ function layersOf(patch: NodePatch, source: THREE.Material, physical = true): { 
   const layers: Counts = {};
   for (const [key, value] of Object.entries(look)) if (Array.isArray(value) && value.length > 0) layers[key] = value.length;
   return { layers, shared: Object.entries(look.shared).filter(([, term]) => term !== null).map(([key]) => key) };
+}
+
+/** The normal three gives a vertex before any patch bends it. */
+const REST_NORMAL = [0, 0, 1] as const;
+
+/** What `graph` works out to at a vertex whose fitting tone is `tone`. */
+function atFitting(graph: Node, tone: number): NodeValue {
+  return valueOf(graph, (node) => {
+    // The fitting attribute: the one attribute the graph reads, through a call the builder resolves.
+    if (node.type === "Node") return tone;
+    return node.type === "MaterialNode" ? REST_NORMAL : undefined;
+  });
+}
+
+/** A vertex of fitting tone `tone` as `material`'s fittings patch draws it on WebGPU: linear red, green and blue, roughness, metalness. */
+function fittingOnWebGpu(material: THREE.Material, tone: number): number[] {
+  const node = new MeshStandardNodeMaterial();
+  FITTINGS_NODE_PATCH.applyTo(node, material);
+  const { colours, roughnesses, metalnesses } = carLookOf(node);
+  const graphs = [colours[0]!.apply(vec3(1)), roughnesses[0]!.apply(float(1)), metalnesses[0]!.apply(float(1))];
+  return graphs.flatMap((graph) => atFitting(graph, tone)).map(Number);
+}
+
+/** The same as `material`'s GLSL draws it on WebGL. */
+function fittingOnWebGl(material: THREE.Material, tone: number): number[] {
+  const { fragmentShader } = compileHooks(material);
+  return ["diffuseColor.rgb", "roughnessFactor", "metalnessFactor"].flatMap((target) => {
+    const start = `if (vFitting > ${FITTING_TONE.black - 0.5}) ${target} = `;
+    const line = fragmentShader.split("\n").find((text) => text.startsWith(start));
+    must(line, `the fittings' ${target}`);
+    const value: unknown = new Function("vFitting", "abs", "vec3", `return ${line.slice(start.length)}`)(tone, Math.abs, (...rgb: number[]) => rgb);
+    return Array.isArray(value) ? value.map(Number) : [Number(value)];
+  });
 }
 
 let paint: THREE.Material;
@@ -180,6 +217,30 @@ describe("given the car's wheel, fittings, glass and seat-drawn materials", () =
   it("when WebGPU builds a fitted trim's node material, then a fitting vertex sets its colour, roughness and metalness", () => {
     const { layers } = layersOf(FITTINGS_NODE_PATCH, trimMaterial(0xffffff, "chrome"));
     expect([layers.colours, layers.roughnesses, layers.metalnesses], "colour, roughness, metalness").toEqual([1, 1, 1]);
+  });
+
+  for (const [name, id] of [["red", MAT.LAMP_LENS_RED], ["amber", MAT.LAMP_LENS_AMBER], ["clear", MAT.LAMP_LENS_CLEAR], ["dark", MAT.LAMP_HOUSING_DARK], ["cavity", MAT.LAMP_CAVITY]] as const) {
+    it(`when a bumper's mesh draws a ${name} lamp vertex, then WebGPU gives it that lamp's own colour, roughness and metalness`, () => {
+      const [hex, rough, metal] = carTone(id);
+      expect(firstMismatch(fittingOnWebGpu(trimMaterial(0xffffff), FITTING_TONE[name]), [...new THREE.Color(hex).toArray(), rough, metal]), `the ${name} lamp`).toBeUndefined();
+    });
+  }
+
+  it("when a bumper's mesh draws a vertex of any fitting tone, then WebGPU's colour, roughness and metalness are the ones WebGL's shader gives", () => {
+    for (const tone of Object.values(FITTING_TONE)) expect(firstMismatch(fittingOnWebGpu(trimMaterial(0xffffff), tone), fittingOnWebGl(trimMaterial(0xffffff), tone)), `tone ${tone}`).toBeUndefined();
+  });
+
+  it("when the finish and the wear have bent the normal of a bumper's trim, then a lamp's vertex has the smooth one back, and chrome, black and the trim itself keep the bent one", () => {
+    const node = new MeshStandardNodeMaterial();
+    applyNodePatches(bumper, node);
+    // Layers run from the latest patch to the first: the least rank has the last word.
+    const normals = [...carLookOf(node).normals].sort((a, b) => a.rank - b.rank);
+    expect(normals.length, "control: the finish bends it too").toBeGreaterThan(1);
+    const bent = [0.6, 0, 0.8] as const;
+    for (const tone of [0, ...Object.values(FITTING_TONE)]) {
+      const drawn = atFitting(normals[0]!.apply(vec3(...bent)), tone) as readonly number[];
+      expect(firstMismatch(drawn, tone > FITTING_TONE.chrome ? REST_NORMAL : bent, 1e-9), `tone ${tone}`).toBeUndefined();
+    }
   });
 
   it("when WebGPU builds the glass's node material, then its tones set opacity, colour and roughness", () => {
