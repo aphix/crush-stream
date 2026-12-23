@@ -55,6 +55,7 @@ function pipelineOn(renderer: WebGPURenderer): FramePipeline {
     },
     setFraction() {},
     setPost() {},
+    prime() {},
     compileLooks: () => Promise.resolve(),
     reset() {},
     dispose() {},

@@ -49,6 +49,7 @@ describe("given a page drawing with WebGPU, and Ultra's images stood in for by t
     reset() {},
     dispose() {},
     compile: () => Promise.resolve(),
+    prime() {},
     compileLooks: async (other, step) => {
       const takeOff = other(asphalt);
       built.push(worn());

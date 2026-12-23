@@ -38,6 +38,21 @@ function insideARender(renderer: WebGPURenderer, compile: () => Promise<void>): 
   }
 }
 
+/** Runs `start` with nothing in `scene` left out for being outside the camera's view: what a compile leaves out builds its shader in the frame that first sees it, and never got its other look (`LookChains`). */
+function allInView<T>(scene: THREE.Scene, start: () => T): T {
+  const culled: THREE.Object3D[] = [];
+  scene.traverse((object) => {
+    if (!object.frustumCulled) return;
+    object.frustumCulled = false;
+    culled.push(object);
+  });
+  try {
+    return start();
+  } finally {
+    for (const object of culled) object.frustumCulled = true;
+  }
+}
+
 /** A post chain on a render pipeline of its own, kept with it (`PostChains`): one pipeline given another chain's output builds its shader and the bloom's again. `toneMaps`: the pipeline tone maps, the chain does not. */
 function postChain(renderer: WebGPURenderer, chain: { output: Node<"vec4">; dispose(): void }, toneMaps: boolean): { output: RenderPipeline; dispose(): void } {
   const output = new RenderPipeline(renderer, chain.output);
@@ -73,7 +88,6 @@ export function makeFramePipeline({ renderer, looks, environment }: FrameRendere
   }
   const chains = new PostChains((next) => postChain(renderer, next === "none" ? { output: colour, dispose: () => {} } : composeFrame({ colour, scene: sceneColour, kind: next, drive }, renderer.toneMapping, renderer.outputColorSpace), next === "none"));
   let pipeline = chains.of(kind);
-  let primed = false;
   const reset = (): void => {
     renderer.setRenderTarget(null);
     renderer.setMRT(null);
@@ -89,10 +103,10 @@ export function makeFramePipeline({ renderer, looks, environment }: FrameRendere
     reset,
     compile: async () => {
       environment.follow(scene);
-      await insideARender(renderer, () => scenePass.compileAsync(renderer));
-      if (primed) return;
-      primed = true;
-      // Under the boot veil every chain draws once, as the GLSL chain's do (`PostFX.prime`): its shaders, targets and pipelines are made there, not in the frame a tier first picks it.
+      // three takes its list of draws before its first pause, so the scene is whole in view only until then.
+      await insideARender(renderer, () => allInView(scene, () => scenePass.compileAsync(renderer)));
+    },
+    prime: () => {
       for (const next of POST_KINDS) draw(chains.of(next));
     },
     compileLooks: (other, step) => looks.buildOthers(scene, { target: scenePass.renderTarget, mrt: scenePass.getMRT() }, other, step),

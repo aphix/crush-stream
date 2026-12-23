@@ -35,7 +35,7 @@ describe("given a page drawing the open world with WebGPU, whose first course's 
 
   beforeAll(async () => {
     globalThis.location.hash = "#scene=openworld&seed=beef";
-    const pipeline = { render() {}, setFraction() {}, setPost() {}, reset() {}, dispose() {}, compile: () => Promise.resolve(), compileLooks: () => Promise.resolve() };
+    const pipeline = { render() {}, setFraction() {}, setPost() {}, reset() {}, dispose() {}, compile: () => Promise.resolve(), prime() {}, compileLooks: () => Promise.resolve() };
     engine = new CrashEngine(element(), new HudStore(), element(), { renderer: silentRenderer(), frame: new GpuFrame(() => pipeline), adapterName: "stub", timed: false, onLost() {}, prefilter: (equirect) => equirect });
     await engine.ready;
     engine.fadeScenes = false;
@@ -68,16 +68,20 @@ describe("given a page drawing the open world with WebGPU, whose first course's 
 });
 
 describe("given a page booting with WebGPU, whose spark, glass and streak pools hide themselves while empty", () => {
-  it("when the boot warm-up compiles the scene, then those pools are shown to the compile, and hidden again after it", async () => {
+  it("when the boot warm-up compiles the scene, then those pools are shown to the compile, and hidden again when the post chains draw and after it", async () => {
     globalThis.location.hash = "#scene=openworld&seed=beef";
     /** The pools that hide themselves while empty: the sparks' dots and streaks, the glass dots. */
     const pools = (e: CrashEngine): THREE.Object3D[] => [e["sparks"]["points"], e["sparks"]["streaks"], e["glassDots"]["points"]];
     let atCompile: boolean[] = [];
+    const atPrime: boolean[] = [];
     let engine: CrashEngine | null = null;
     const pipeline = {
       render() {},
       setFraction() {},
       setPost() {},
+      prime: () => {
+        if (engine !== null) atPrime.push(...pools(engine).map((o) => o.visible));
+      },
       compileLooks: () => Promise.resolve(),
       reset() {},
       dispose() {},
@@ -91,6 +95,8 @@ describe("given a page booting with WebGPU, whose spark, glass and streak pools 
       await engine.ready;
       expect(atCompile.length, "control: the pools were read at the boot compile").toBe(3);
       expect(atCompile.every(Boolean), "each pool shown to the compile").toBe(true);
+      expect(atPrime.length, "control: the pools were read as both pipelines' post chains drew").toBe(6);
+      expect(atPrime.some(Boolean), "an empty pool drawn by them").toBe(false);
       expect(pools(engine).some((o) => o.visible), "hidden again after it").toBe(false);
     } finally {
       engine.dispose();

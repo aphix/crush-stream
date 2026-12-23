@@ -9,7 +9,7 @@ const MIN_FRACTION = 0.1;
 
 /**
  * What one drawn frame is on the WebGPU path: a pipeline that renders the scene (through the upscaler or not, then the post chain) to the canvas. `setFraction` resizes the scene pass of an upscaling
- * pipeline in place; `setPost` changes the post chain after the scene pass; `compile` makes what its scene pass draws and, the first time, every post chain; `compileLooks` makes the other look of what its
+ * pipeline in place; `setPost` changes the post chain after the scene pass; `compile` makes what its scene pass draws; `prime` draws every post chain once; `compileLooks` makes the other look of what its
  * scene pass has drawn (`LookChains.buildOthers`); `reset` puts the renderer's target and outputs back to the canvas's.
  */
 export type FramePipeline = {
@@ -17,6 +17,7 @@ export type FramePipeline = {
   setFraction(fraction: number): void;
   setPost(kind: PostKind): void;
   compile(): Promise<void>;
+  prime(): void;
   compileLooks(other: OtherLook, step: () => Promise<boolean>): Promise<void>;
   reset(): void;
   dispose(): void;
@@ -144,6 +145,11 @@ export class GpuFrame {
   async compile(scene: THREE.Scene, camera: THREE.Camera): Promise<void> {
     this.build(scene, camera);
     await this.inTurn((pipeline) => pipeline.compile());
+  }
+
+  /** Under the boot veil every post chain of both pipelines draws once, as the GLSL chain's do (`PostFX.prime`): its shaders, targets and pipelines are made there, not in the frame a tier first picks it. */
+  async prime(): Promise<void> {
+    await this.inTurn(async (pipeline) => pipeline.prime());
   }
 
   /** Makes ready the look a change of FX tier would give what each pipeline has drawn (`other` puts it on a material), a few ms at a time with `step` between, so the switch builds nothing. `step` answering false ends it. */

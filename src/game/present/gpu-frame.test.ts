@@ -39,6 +39,7 @@ function countingMaker(compile: (record: Built) => Promise<void> = () => Promise
         record.compiles++;
         await compile(record);
       },
+      prime() {},
       compileLooks: () => Promise.resolve(),
       reset: () => void record.resets++,
       dispose: () => void (record.disposed = true),

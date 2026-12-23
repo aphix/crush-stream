@@ -144,6 +144,8 @@ export abstract class EngineWarm extends EngineCore {
       } finally {
         for (const o of shown) o.visible = false;
       }
+      // After the empty pools are hidden again: WebGPU warns of a draw with no vertices.
+      if (this.warming) await this.webgpu.frame.prime();
       this.notePaint(finishMeshes(this.scene));
       const { ultra } = this.cine;
       await this.webgpu.frame.compileLooks(this.otherLook(ultra?.isWorn === true ? ultra : null), this.lookStep(() => !this.disposed));
