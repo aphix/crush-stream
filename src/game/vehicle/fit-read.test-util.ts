@@ -241,14 +241,22 @@ export class CarFit {
     return [facesOf(held.on), facesOf(held.over)];
   }
 
-  /** The four corners of `part`, a rigid fitting's box, at the middle of its depth, over what each stood on as built: it is held there, and what it spans may bow away between them. */
-  cornersOf(part: string): Reading {
+  /** The four corners of `part`, a rigid fitting's box, at the middle of its depth: how far (cm) each has moved off or into the one face it stood over as built, and what that is of. It is held there, and what it spans may bow away between them. */
+  cornersOf(part: string): { moved: number[]; on: string[] } {
+    const built = builtFit(this.style).cornersIn(part);
+    const { stood, faces } = readFit(built.part, built.on, { over: built.over });
+    const now = this.cornersIn(part);
+    const overFace = ({ part: { points }, on, over }: typeof now, k: number): number => [...on, ...over].find(({ name }) => name === stood[k])?.planeOver(faces[k]!, new THREE.Vector3().fromArray(points, k * 3)) ?? NaN;
+    return { moved: stood.map((_, k) => (overFace(now, k) - overFace(built, k)) * 100), on: stood };
+  }
+
+  private cornersIn(part: string): { part: { points: number[] }; on: Faces[]; over: Faces[] } {
     const held = this.held.find((one) => one.part === part)!;
     const { min, max } = new THREE.Box3().setFromBufferAttribute(held.shape.geometry.getAttribute("position") as THREE.BufferAttribute);
     const matrix = this.laidFrame(held.rides).clone().multiply(held.shape.object.matrixWorld);
     const points = [0, 1, 2, 3].flatMap((k) => new THREE.Vector3(k & 1 ? max.x : min.x, k & 2 ? max.y : min.y, (min.z + max.z) / 2).applyMatrix4(matrix).toArray());
     const [on, over] = this.surfacesOf(held);
-    return readFit({ points }, on, { over, ...(this.state === "built" ? {} : { since: builtFit(this.style).cornersOf(part) }) });
+    return { part: { points }, on, over };
   }
 
   private read(held: Held): Reading {

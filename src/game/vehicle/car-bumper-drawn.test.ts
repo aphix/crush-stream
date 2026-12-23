@@ -171,8 +171,8 @@ describe("given a car whose bumper carries a grille or a plate", () => {
         expect(car["bumperParts"][i].detached, `the control: the ${hit} left the bumper on`).toBe(false);
         const corners = new CarFit(id, "staged", car).cornersOf(what);
         expect(car["fittingOf"](i).position.distanceTo(built["fittingOf"](i).position), "the control: it moved on its bumper (m)").toBeGreaterThan(1e-4);
-        expect(corners.read, "the control: share of its corners read").toBe(1);
-        expect(Math.abs(corners.moved.cm), `${id} ${what}, ${hit}: a corner's travel off the ${corners.moved.surface} it stands on (cm), at ${corners.moved.at.join()}`).toBeLessThan(FITTING_M * 100);
+        const read = corners.moved.map((cm, k) => `${cm.toFixed(1)} off the ${corners.on[k]}`).join(", ");
+        expect(Math.max(...corners.moved.map(Math.abs)), `${id} ${what}, ${hit}: its corners' travel off what they stand on (cm): ${read}`).toBeLessThan(FITTING_M * 100);
       }
     });
   }
@@ -183,7 +183,7 @@ describe("given a car whose number plate is drawn on its boot lid, its tail push
     const built = (): DeformableCar => new DeformableCar(paint(), new THREE.Scene(), null, id);
 
     it(`when the ${id}'s lid is shut, then opened, then torn off, then each corner of its plate stays within ${FITTING_M * 100} cm of as far over the lid as built`, () => {
-      expect(builtFit(id).cornersOf("plate").stood.join(), "the control: what the plate's corners stand on").toBe("boot lid,boot lid,boot lid,boot lid");
+      expect(builtFit(id).cornersOf("plate").on.join(), "the control: what the plate's corners stand on").toBe("boot lid,boot lid,boot lid,boot lid");
       const { car } = dentedCar(id, false);
       const lid = car["lidPart"];
       const states = [
@@ -195,8 +195,7 @@ describe("given a car whose number plate is drawn on its boot lid, its tail push
         put();
         const corners = new CarFit(id, "staged", car).cornersOf("plate");
         expect(is(), `the control: the lid is ${state}`).toBe(true);
-        expect(corners.read, "the control: share of its corners read").toBe(1);
-        expect(Math.abs(corners.moved.cm), `${id}, lid ${state}: its plate's corner's travel off the lid (cm), at ${corners.moved.at.join()}`).toBeLessThan(FITTING_M * 100);
+        expect(Math.max(...corners.moved.map(Math.abs)), `${id}, lid ${state}: its plate's corners' travel off the lid (cm): ${corners.moved.map((cm) => cm.toFixed(1)).join(", ")}`).toBeLessThan(FITTING_M * 100);
       }
     });
 

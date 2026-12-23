@@ -156,6 +156,14 @@ describe("given a pane 40 cm square let 1 cm into an opening whose edges run 3 c
     expect(readFit(pane, round(0), { foot: true }).out.cm, "the control: over the nearest faces it reads across the opening (cm)").toBeGreaterThan(1);
   });
 
+  it("when a second skin lies 22 mm under the one round it, nearer to the pane once that is moved 1 cm in, then the pane is read against the outer one wherever it is moved", () => {
+    const body = [new Faces("body", [0, -0.022].flatMap((y) => Array.from(round(y)[0]!.triangles)))];
+    const read = readFit(pane, body, { foot: true, setIn });
+    expect(read.in.cm, "in (cm)").toBeCloseTo(-1, 4);
+    expect(read.out.cm, "out (cm)").toBe(0);
+    expect(() => calibrate(pane, read, (moved, since) => readFit(moved, body, { since })), "calibrated").not.toThrow();
+  });
+
   it("when a strip of the surface lies 5 mm over its middle, then it is seen there from outside, though the pane faces the other way", () => {
     expect(shownThrough(pane, sheet(0.1, 0.4, 0, -0.005), UP, { sheet: true }).cm2, "area shown (cm²)").toBeGreaterThan(300);
     expect(shownThrough(pane, sheet(0.1, 0.4, 0, -0.005), UP).cm2, "the control: drawn from its own side alone (cm²)").toBe(0);

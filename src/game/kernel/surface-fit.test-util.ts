@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { blankNearest, type Faces, ON_IT_M, PAST_EDGE, type Triangles } from "./surface-faces.test-util.ts";
+import { blankNearest, type Faces, type Nearest, ON_IT_M, PAST_EDGE, type Triangles } from "./surface-faces.test-util.ts";
 
 /** A part as drawn: its triangles, or bare points (x, y, z each). */
 export type Part = Triangles | { points: ArrayLike<number> };
@@ -75,7 +75,7 @@ interface FitOptions {
   least?: number;
   /** Read only what stood within `FOOT_M` of the surface. */
   foot?: boolean;
-  /** The part (its triangles) is let into an opening of its surface, as a pane is: nearest it is the opening's own edge, which faces across it. It is read over the plane of the nearest face that looks its way, which is away from this point, however its triangles are wound. A reading with `since` is read as that one was, over what looks as the face it stood by then does now. */
+  /** The part (its triangles) is let into an opening of its surface, as a pane is: nearest it is the opening's own edge, which faces across it. It is read over the plane of the outermost face beside it that looks its way, which is away from this point, however its triangles are wound. A reading with `since` is read as that one was, over what looks as the face it stood by then does now. */
   setIn?: THREE.Vector3 | null;
 }
 
@@ -173,16 +173,15 @@ interface Stand {
 
 /** How `p` stands over the nearest of `on`, or over what lies before it there; null past its edge. `way`: `p` is of a part let into the surface that looks so, and past its edge by design, up to `FOOT_M` aside. */
 function standOf(p: THREE.Vector3, way: THREE.Vector3 | null, on: readonly Faces[], over: readonly Faces[]): Stand | null {
+  const nearOn = (faces: Faces): Nearest => (way === null ? faces.nearest(p, blankNearest()) : faces.beside(p, way, FOOT_M, HIDES_M, blankNearest()));
   let own = on[0]!;
-  let near = own.nearest(p, blankNearest(), way);
+  let near = nearOn(own);
   for (const other of on.slice(1)) {
-    const next = other.nearest(p, blankNearest(), way);
+    const next = nearOn(other);
     if (next.gap < near.gap) [own, near] = [other, next];
   }
-  if (near.face < 0) return null;
-  const level = near.gap * near.square;
-  if (way === null ? near.gap > ON_IT_M && Math.abs(near.square) < PAST_EDGE : near.gap ** 2 - level ** 2 > FOOT_M ** 2) return null;
-  const stand: Stand = { height: way !== null ? level : near.square < 0 ? -near.gap : near.gap, surface: own, face: near.face, hiding: false, normal: near.normal };
+  if (near.face < 0 || (way === null && near.gap > ON_IT_M && Math.abs(near.square) < PAST_EDGE)) return null;
+  const stand: Stand = { height: way !== null ? near.gap * near.square : near.square < 0 ? -near.gap : near.gap, surface: own, face: near.face, hiding: false, normal: near.normal };
   let before = 0;
   for (const other of [...on, ...over]) {
     const { face, gap } = other.furthest(near.at, near.normal, HIDES_M, true, other === own ? near.face : -1);
