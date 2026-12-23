@@ -17,6 +17,7 @@
  * `--tear` tears the named parts (`DetachPart.name`: hood, bumperF, archFL, ...) off every car before the framing and hides them, to
  * show what is under them (the engine bay, the crash bars, the bare metal). `--open doorL,doorR,trunk,quarterL,quarterR` swings those
  * doors and the lid to their stops and peels those quarter panels as the Doors scene does, on every car, to show their inner faces.
+ * `--time sunset` (daytime, nighttime) lights a scene outside a race and the open world as a race at that time of day.
  * `--lay bumperF` tears that part off every car and lays it, its outside down, at 0,0,4, to show its inside.
  * `--state` poses the hash's cars (`showPose`); `--camera r,pitch,angle[,x,y,z]` in a free-eye scene (the showcase) sets the eye about
  * the point x,y,z (default the origin), looking at it. The showcase's own `cam=` (the owner's link, the same six numbers) in `--hash`
@@ -138,6 +139,7 @@ const { values } = parseArgs({
     "clip-any-version": { type: "boolean" },
     "clip-parts": { type: "boolean" },
     hour: { type: "string" },
+    time: { type: "string" },
     phone: { type: "boolean" },
   },
 });
@@ -360,6 +362,14 @@ if (values.hour !== undefined) {
   if (!engine["openWorld"].setHour(Number(values.hour))) throw new Error("--hour: needs the open world (--hash scene=openworld), solo, past its first frame");
   engine.advance(FRAMING_S, { frameDt: FRAME });
   await settle();
+}
+if (values.time !== undefined) {
+  const { TIMES_OF_DAY } = await game("match/types.ts");
+  if (!TIMES_OF_DAY.includes(values.time)) throw new Error(`--time ${values.time}: one of ${TIMES_OF_DAY.join(", ")}`);
+  const { stage } = engine;
+  stage.setTime(values.time);
+  // A race's director keeps the sun on its car; in any other scene it is put there once.
+  stage.sun.position.copy(stage.sunOffset);
 }
 for (const name of values.tear?.split(",") ?? []) {
   for (const car of engine["live"]()) {

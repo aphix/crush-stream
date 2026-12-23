@@ -13,9 +13,9 @@ const PART_INDICES = 1536;
 /** A pane's room (vertices, indices). */
 const PANE_VERTICES = 64;
 const PANE_INDICES = 256;
-/** A bumper's inside's room (vertices, indices). */
-const INSIDE_VERTICES = 768;
-const INSIDE_INDICES = 2304;
+/** An inside's room (vertices, indices): a third of the most any style's three take together (the sedan's 1,440 vertices, 1,170 triangles), so a whole field's fit and the lane never grows in a race. */
+const INSIDE_VERTICES = 512;
+const INSIDE_INDICES = 1200;
 /** The seed triangle's vertices and indices, at the front of every lane: always in the draw range, so the program links at boot. */
 const SEED = 3;
 /** A part's bone while nothing draws it: every vertex of the part collapses onto one point, so its triangles draw nothing. */
@@ -164,13 +164,16 @@ class CoverLane {
 
   private copyShape(cover: Cover): void {
     const g = this.mesh.geometry;
-    for (const name of SHAPE) {
+    const at = cover.vertexStart * 3;
+    const count = cover.vertices * 3;
+    for (let s = 0; s < SHAPE.length; s++) {
+      const name = SHAPE[s]!;
       const to = g.attributes[name] as THREE.BufferAttribute;
-      const from = cover.source.attributes[name]!.array.subarray(0, cover.vertices * 3);
-      const at = cover.vertexStart * 3;
-      if (this.inside && name === "normal") for (let k = 0; k < from.length; k++) to.array[at + k] = -from[k]!;
-      else (to.array as Float32Array).set(from, at);
-      to.addUpdateRange(at, from.length);
+      const from = cover.source.attributes[name]!.array;
+      const turn = this.inside && name === "normal" ? -1 : 1;
+      if (turn === 1 && from.length === count) (to.array as Float32Array).set(from, at);
+      else for (let k = 0; k < count; k++) to.array[at + k] = from[k]! * turn;
+      to.addUpdateRange(at, count);
       to.needsUpdate = true;
     }
   }
@@ -282,7 +285,7 @@ export class CoverBatch {
     this.paint = new CoverLane(makePaintMaterial(0xffffff), cars * CLOSERS, PART_VERTICES, PART_INDICES);
     this.glass = new CoverLane(makeGlassMaterial(), cars * 6, PANE_VERTICES, PANE_INDICES);
     this.glass.mesh.renderOrder = 2;
-    this.insides = new CoverLane(makeInsideMaterial(), cars, INSIDE_VERTICES, INSIDE_INDICES, true);
+    this.insides = new CoverLane(makeInsideMaterial(), cars * CAR_INSIDES, INSIDE_VERTICES, INSIDE_INDICES, true);
     this.insides.mesh.receiveShadow = true;
     this.meshes = [this.paint.mesh, this.glass.mesh, this.insides.mesh];
     this.group.add(...this.meshes);

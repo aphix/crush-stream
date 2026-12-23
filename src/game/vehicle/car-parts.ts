@@ -826,15 +826,16 @@ export abstract class CarParts extends CarGlass {
     return this.hoodPart.detached;
   }
 
-  /** The mesh of one-sided sheet `k` (`CAR_INSIDES`) while its inside can be looked at, else null: a bumper's cover torn off, folding on the car or with the lid over it gone; the backing of a grille that left on its bumper. */
+  /** The mesh of one-sided sheet `k` (`CAR_INSIDES`) while its inside can be looked at, else null: a bumper's cover torn off, folding on the car or with the lid over it gone (the rear one's also with its lid open: a hatch's opening reaches down to it); the backing of a grille that left on its bumper. */
   openInside(k: number): THREE.Mesh | null {
     if (k === 2) {
+      if (!this.bumperParts[0]!.detached) return null;
       const grille = this.fittingOf(0).looseBody;
       return grille?.geometry.userData.backing === undefined ? null : grille;
     }
     const p = this.bumperParts[k]!;
-    const lidOff = k === 0 ? this.hoodPart.detached : this.lidPart.detached;
-    return p.detached || p.folding || lidOff ? this.bumperMeshes[k]! : null;
+    const uncovered = k === 0 ? this.hoodPart.detached : this.lidPart.detached || lidSwings(this.lidPart);
+    return p.detached || p.folding || uncovered ? this.bumperMeshes[k]! : null;
   }
 
   /** Whether a door, mirror or quarter panel has left the car; a torn door drops its mirror. */
