@@ -3,6 +3,7 @@ import * as THREE from "three";
 import type { WebGPURenderer } from "three/webgpu";
 import "../kernel/rapier-node.test-util.ts";
 import { HudStore } from "../hud/hud-store.ts";
+import { endParts, frameParts, PART, startParts } from "../kernel/frame-parts.ts";
 import { GpuFrame, type FramePipeline } from "../present/gpu-frame.ts";
 import { tagSurface } from "../present/ultra/surface-tag.ts";
 import { Ultra } from "../present/ultra/ultra.ts";
@@ -159,6 +160,32 @@ describe("given a page drawing with WebGPU, and Ultra's images stood in for by t
     engine["chooseEnvironment"]();
     expect(engine["scene"].environment, "the daylight").toBe(engine["daylightNow"]());
     expect(prefiltered, "prefiltered once the tier is left").toBe(1);
+  });
+
+  it("when a frame draws the scene and, inside that, its shadow map, then the cars' batches are synced once, and the time in the shadow map is the shadow's", () => {
+    const scene = engine["scene"];
+    const syncs = [vi.spyOn(engine["wheels"], "sync"), vi.spyOn(engine["lampBatch"], "sync"), vi.spyOn(engine["partBatch"], "sync"), vi.spyOn(engine["seated"], "sync"), vi.spyOn(engine["coverBatch"], "sync")];
+    const pass = (seen: THREE.Camera, inside: () => void): void => {
+      Reflect.apply(scene.onBeforeRender, scene, [null, scene, seen]);
+      inside();
+      Reflect.apply(scene.onAfterRender, scene, [null, scene, seen]);
+    };
+    let now = 0;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+    const before = frameParts.ms.slice();
+    startParts(now);
+    try {
+      pass(engine["camera"], () => {
+        now += 3;
+        pass(engine["sun"].shadow.camera, () => (now += 5));
+      });
+    } finally {
+      endParts(now);
+      clock.mockRestore();
+    }
+    expect(syncs.map((sync) => sync.mock.calls.length).join(), "syncs of each batch").toBe("1,1,1,1,1");
+    expect(frameParts.ms[PART.main]! - before[PART.main]!, "ms in the main pass before its shadow map").toBeCloseTo(3, 5);
+    expect(frameParts.ms[PART.shadow]! - before[PART.shadow]!, "ms in the shadow map").toBeCloseTo(5, 5);
   });
 
   it("when the cars move between two upscaled frames, each drawn in a main and a shadow pass, then their lamps and their trim know where the first frame drew them", () => {

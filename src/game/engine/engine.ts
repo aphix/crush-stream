@@ -398,7 +398,12 @@ export class CrashEngine extends EngineGarage {
     const driverLook = (car: number) => this.ragdolls.carDriverLook(car);
     const uniform = (car: number, cop: boolean) => this.ragdolls.uniformOn(car, cop);
     // After the renderer's scene matrix update, before culling/upload: every render path draws current wheels, lamps, parts and seated drivers.
-    this.scene.onBeforeRender = () => {
+    this.scene.onBeforeRender = (_renderer, _scene, camera) => {
+      // WebGPU's shadow pass is a render of the scene inside the main one (WebGL's never comes here): what it draws was synced as the main one began.
+      if (camera === this.sun.shadow.camera) {
+        lapPart(PART.main);
+        return;
+      }
       lapPart(PART.matrices);
       const drawn = this.drawnCars();
       this.wheels.sync(drawn, this.glOrNull);
@@ -409,6 +414,9 @@ export class CrashEngine extends EngineGarage {
       this.seated.sync(this.showGarage || this.showShowcase ? [] : drawn, driverLook, uniform, this.awayCar(), this.parkedEmpty, this.riders);
       this.coverBatch.sync(drawn);
       lapPart(PART.batches);
+    };
+    this.scene.onAfterRender = (_renderer, _scene, camera) => {
+      if (camera === this.sun.shadow.camera) lapPart(PART.shadow);
     };
 
     this.debris = new DebrisSystem(this.scene);

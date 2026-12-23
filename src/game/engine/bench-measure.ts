@@ -210,7 +210,7 @@ export function tap(pace: Pick<SimPacer, "run" | "lost">, parts: BenchParts): Ta
       return ms;
     };
   }
-  // three calls `shadowMap.render` from every WebGL `renderer.render`: the post passes' blits and the mark map's scene go straight through, so only the main scene's pass is split from `main`. Wrapping this instance method (put back in `finish`) is the only way to tell the pass apart. WebGPU's shadow pass has no such hook, so its calls stay in `callsMain`.
+  // three calls `shadowMap.render` from every WebGL `renderer.render`: the post passes' blits and the mark map's scene go straight through, so only the main scene's pass is split from `main`. Wrapping this instance method (put back in `finish`) is the only way to tell the pass apart. WebGPU's shadow pass is timed by the scene's own hooks (engine.ts); its calls stay in `callsMain`.
   if (webgl !== null && shadowMap !== null && shadowRender !== null) {
     shadowMap.render = (lights, scene, camera): void => {
       if (!frameParts.on || scene !== parts.scene) {
