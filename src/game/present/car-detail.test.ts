@@ -80,6 +80,26 @@ describe("given a car and the farthest rung (small parts beyond 35 m, only the b
     expect(triangles().join(), "back at 20 m").toBe(near.join());
   });
 
+  for (const tornFirst of [true, false]) {
+    test(`when its front bumper is torn off ${tornFirst ? "beside the camera and the car then stands" : "while the car stands"} 60 m away, then the torn one is drawn with its lamps and the one still on the car without`, () => {
+      const { camera, detail, car } = stage();
+      const probe = car(tornFirst ? 20 : 60);
+      const triangles = (): number[] => probe.lookMeshes().bumpers.map(({ geometry }) => Math.min(geometry.index!.count, geometry.drawRange.count) / 3);
+      const [front, rear] = triangles();
+      const tear = (): void => probe["detachPart"](probe["bumperParts"][0], 5);
+      if (tornFirst) {
+        tear();
+        probe.group.position.z = 60;
+      }
+      detail.update([probe], camera, null, null);
+      expect(detail.isMid(probe), "the control: the car is cut").toBe(true);
+      if (!tornFirst) tear();
+      const [torn, on] = triangles();
+      expect(torn, "triangles of the torn bumper").toBe(front);
+      expect(on, "triangles of the bumper on the far car").toBeLessThan(rear!);
+    });
+  }
+
   test("when it stands 60 m away, undamaged, then the camera still draws its hood, boot lid, doors and bumpers although they cast no shadow", () => {
     const { camera, detail, car } = stage();
     const probe = car(60);
