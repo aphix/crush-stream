@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { Faces, facesInView, type Triangles, trianglesOf } from "../kernel/surface-faces.test-util.ts";
+import { blankNearest, Faces, facesInView, type Triangles, trianglesOf } from "../kernel/surface-faces.test-util.ts";
 import { calibrate, readFit, type Reading, Uncalibrated, UnreadFit } from "../kernel/surface-fit.test-util.ts";
 import { type Shown, shownThrough } from "../kernel/surface-view.test-util.ts";
 import type { DetachPart } from "./car-core.ts";
@@ -20,6 +20,9 @@ const EDGE = 0.003;
 const BEFORE = 0.06;
 /** An axis is looked along when at least this share of the surface under a part faces its way. */
 const FACES_IT = 0.2;
+/** A face that looks out of the car's end by more than this (cosine) is its nose or tail, an inner panel's or a return's is not; one under this (m²) tells no height, its normal swings with every dent. */
+const LOOKS_OUT = 0.3;
+const TELLS_M2 = 1e-5;
 /** A point in every car's cabin (car frame, m): a pane or its trim looks away from it. */
 const CABIN = new THREE.Vector3(0, 0.9, 0);
 
@@ -241,22 +244,22 @@ export class CarFit {
     return [facesOf(held.on), facesOf(held.over)];
   }
 
-  /** The four corners of `part`, a rigid fitting's box, at the middle of its depth: how far (cm) each has moved off or into the one face it stood over as built, and what that is of. It is held there, and what it spans may bow away between them. */
+  /** The four corners of `part`, a rigid fitting's box, at the middle of its depth: how far (cm) each has moved off or into the one face it stood by as built, the nearest that looks out of its end of the car, and what that is of. It is held there, and what it spans may bow away between them. */
   cornersOf(part: string): { moved: number[]; on: string[] } {
-    const built = builtFit(this.style).cornersIn(part);
-    const { stood, faces } = readFit(built.part, built.on, { over: built.over });
-    const now = this.cornersIn(part);
-    const overFace = ({ part: { points }, on, over }: typeof now, k: number): number => [...on, ...over].find(({ name }) => name === stood[k])?.planeOver(faces[k]!, new THREE.Vector3().fromArray(points, k * 3)) ?? NaN;
-    return { moved: stood.map((_, k) => (overFace(now, k) - overFace(built, k)) * 100), on: stood };
+    const [built, now] = [builtFit(this.style).cornersIn(part), this.cornersIn(part)];
+    const outward = built.surfaces.map((faces) => faces.lookingOut(new THREE.Vector3(0, 0, Math.sign(built.corners[0]!.z)), LOOKS_OUT, TELLS_M2));
+    const stood = built.corners.map((corner) => outward.map((faces) => ({ name: faces.name, ...faces.nearest(corner, blankNearest()) })).reduce((least, one) => (one.gap < least.gap ? one : least)));
+    // A surface that is gone tells no number, and no row passes on that.
+    const over = ({ corners, surfaces }: typeof now, k: number): number => surfaces.find(({ name }) => name === stood[k]!.name)?.planeOver(stood[k]!.face, corners[k]!) ?? NaN;
+    return { moved: stood.map((_, k) => (over(now, k) - over(built, k)) * 100), on: stood.map(({ name }) => name) };
   }
 
-  private cornersIn(part: string): { part: { points: number[] }; on: Faces[]; over: Faces[] } {
+  private cornersIn(part: string): { corners: THREE.Vector3[]; surfaces: Faces[] } {
     const held = this.held.find((one) => one.part === part)!;
     const { min, max } = new THREE.Box3().setFromBufferAttribute(held.shape.geometry.getAttribute("position") as THREE.BufferAttribute);
     const matrix = this.laidFrame(held.rides).clone().multiply(held.shape.object.matrixWorld);
-    const points = [0, 1, 2, 3].flatMap((k) => new THREE.Vector3(k & 1 ? max.x : min.x, k & 2 ? max.y : min.y, (min.z + max.z) / 2).applyMatrix4(matrix).toArray());
-    const [on, over] = this.surfacesOf(held);
-    return { part: { points }, on, over };
+    const corners = [0, 1, 2, 3].map((k) => new THREE.Vector3(k & 1 ? max.x : min.x, k & 2 ? max.y : min.y, (min.z + max.z) / 2).applyMatrix4(matrix));
+    return { corners, surfaces: this.surfacesOf(held).flat() };
   }
 
   private read(held: Held): Reading {

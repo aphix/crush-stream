@@ -177,6 +177,16 @@ export class Faces {
     out.normal.fromArray(this.normals, face * 3);
   }
 
+  /** This surface, its faces numbered as here, without those that look `way` by `least` (cosine) or less, or are under `area` (m²). */
+  lookingOut(way: THREE.Vector3, least: number, area: number): Faces {
+    const keep = new Uint8Array(this.triangles.length / 9);
+    for (const face of this.order) {
+      this.load(face);
+      if (_tri.getArea() >= area && this.normalOf(face, _off).dot(way) > least) keep[face] = 1;
+    }
+    return new Faces(this.name, this.triangles, keep);
+  }
+
   /** How far (m) `p` stands over the plane of face `face`, past its edge or not. */
   planeOver(face: number, p: THREE.Vector3): number {
     return _off.subVectors(p, _a.fromArray(this.triangles, face * 9)).dot(_c.fromArray(this.normals, face * 3));
