@@ -72,12 +72,14 @@ function sweepOf(checkout) {
 
 const fixed = (n) => n.toFixed(1).padStart(6);
 const place = (at) => at.map((v) => v.toFixed(3)).join(",");
+/** What shows and where; of a lamp the fault by its name in `lamp-cover.test-util.ts`: `floats` is its lens over 8 mm off the skin, the others name what stands over what. */
+const shownAt = ({ what, at, by }) => `${what || "shows"} at ${place(at)}${by > 0 ? `, ${by.toFixed(1)} cm ${what === "floats" ? "off the skin" : "before it"}` : ""}`;
 const NOWHERE = { at: [], toEye: [0, 1, 0], text: "" };
 
 /** Where the figure that marks `row` was read. */
 function whereOf(row) {
   const { fit, through } = row;
-  if (through !== null && through.cm2 > 0 && cm2Of(row) / (row.most ?? LOOK.cm2) >= cmOf(row) / LOOK.cm) return { at: through.at, toEye: through.toEye, text: `shows at ${place(through.at)}${through.by > 0 ? `, ${through.by.toFixed(1)} cm before it` : ""}` };
+  if (through !== null && through.cm2 > 0 && cm2Of(row) / (row.most ?? LOOK.cm2) >= cmOf(row) / LOOK.cm) return { at: through.at, toEye: through.toEye, text: shownAt(through) };
   const spot = fit === null ? null : row.state !== "built" ? fit.moved : fit.out.cm >= -fit.in.cm ? fit.out : fit.in;
   return spot === null || spot.at.length === 0 ? NOWHERE : { at: spot.at, toEye: spot.normal, text: `${place(spot.at)} on ${spot.surface} face ${spot.face}${fit.hiddenBy === "" ? "" : `, ${(fit.hidden * 100).toFixed(0)} % of it under the ${fit.hiddenBy}`}${fit.setIn ? ", let into it" : ""}` };
 }
@@ -95,11 +97,11 @@ function besideOther(row, other) {
 
 /** The list to choose work from: a line a kind of part, the most often off first: in how many cars and states it shows over `LOOK.cm2` more than as built, or has moved over `LOOK.cm` (as built: floats), and the worst of each. */
 function printKinds(read) {
-  const kinds = Map.groupBy(read, ({ kind, part }) => (part.endsWith("its layers") ? `${kind}, its layers` : kind));
+  const kinds = Map.groupBy(read, ({ kind, part }) => [kind, ...part.split(", ").slice(1)].join(", "));
   const pairs = (rows) => new Set(rows.map(({ style, state }) => `${style} ${state}`)).size;
   const worst = (rows, figure, unit) => {
     const [row] = rows.toSorted((a, b) => figure(b) - figure(a));
-    return figure(row) < 0.05 ? "none" : `worst ${figure(row).toFixed(1)} ${unit} (${row.style}, ${row.state}, ${row.part.replace(", its layers", "")}: ${unit === "cm2" ? place(row.through.at) : place((row.state === "built" ? row.fit.out : row.fit.moved).at)})`;
+    return figure(row) < 0.05 ? "none" : `worst ${figure(row).toFixed(1)} ${unit} (${row.style}, ${row.state}, ${row.part.split(", ")[0]}: ${unit === "cm2" ? shownAt(row.through) : place((row.state === "built" ? row.fit.out : row.fit.moved).at)})`;
   };
   const lines = [...kinds].map(([kind, rows]) => ({ kind, all: pairs(rows), shows: rows.filter((row) => cm2Of(row) > LOOK.cm2), moved: rows.filter((row) => cmOf(row) > LOOK.cm), rows }));
   console.log(`\nby kind, of its cars and states: shows over ${LOOK.cm2} cm2 | moved over ${LOOK.cm} cm`);
@@ -140,7 +142,7 @@ if (values.sheet !== undefined) {
   const { drawSheet } = await import("./lib/fit-sheet.mjs");
   const places = read.filter((row) => !isUnread(row) && whereOf(row).at.length > 0).slice(0, SHEET_PLACES).map((row) => {
     const fit = new CarFit(row.style, row.state, carInFitState(row.style, row.state));
-    const part = row.part.replace(", its layers", "");
+    const [part] = row.part.split(", ");
     return { title: [`${row.style}, ${row.state}: ${row.part}`, `moved ${cmOf(row).toFixed(1)} cm, ${cm2Of(row).toFixed(1)} cm2 shown`], shapes: fit.shapes(part), spot: whereOf(row).at, toEye: whereOf(row).toEye };
   });
   await drawSheet(values.sculta.includes("/") ? resolve(values.sculta) : values.sculta, values.sheet, places);

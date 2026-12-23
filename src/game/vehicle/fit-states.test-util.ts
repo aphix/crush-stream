@@ -29,6 +29,9 @@ export type FitState = "built" | "open" | FitHit | "torn";
 /** As built, with its doors and lids open, after each hit, and with its bumpers, lids, doors and light bar torn off after a light one at each end. */
 export const FIT_STATES: readonly FitState[] = ["built", "open", ...(Object.keys(FIT_HITS) as FitHit[]), "torn"];
 
+/** What a car is read in: one of the states, or `staged`, a row's own way of denting it. */
+export type ReadState = FitState | "staged";
+
 /** A `style` car in `state`, its skin not yet laid for a frame. */
 export function carInFitState(style: CarStyleId, state: FitState): DeformableCar {
   const car = new DeformableCar(paint(), new THREE.Scene(), null, style);

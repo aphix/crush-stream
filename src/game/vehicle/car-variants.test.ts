@@ -20,7 +20,7 @@ import { DOOR_GLASS_SEAT, domeFall, glassCorners, makeBodyGlassTrim, makeRearGla
 import { windshieldEdge } from "./windshield-edge.test-util.ts";
 import { archLipGeometry, makeWellLiners } from "./car-well-mesh.ts";
 import { LIGHT_BAR_FOOT, PAINT_COLOR_TONE, PAINTED_ATTRIBUTE, PUSH_BAR_REACH, TRIM_BLACK, TRIM_CHROME, TRIM_FINISH, bumperMaterial, makeLightBar, trimMaterial } from "./car-materials.ts";
-import { faceGap, gapToSkin, solidFaces, trianglesOf } from "./bumper-cover.test-util.ts";
+import { Faces, trianglesOf } from "../kernel/surface-faces.test-util.ts";
 import { BUMPER_COVERS } from "./bumper-covers.ts";
 import { freshGeometry } from "./car-templates.ts";
 import { boxShape, newLooseShape, partMass, stepLoose } from "./loose-step.ts";
@@ -122,38 +122,26 @@ function openRoofJoins(style: BodyStyle): string[] {
   const { base, wBase, wTop } = style.windshield;
   const up = new THREE.Vector3(0, 1, 0);
   const ray = new THREE.Raycaster();
-  const [p, n, from, closest] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
-  const tri = new THREE.Triangle();
+  const [p, n, from] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   const off: string[] = [];
   const geo = makeRoofGeometry(style, "drawn");
   const roof = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
   const posts = makeGreenhouseFrame(style, "drawn").filter((g) => g.name === "a");
-  const gapTo = (at: THREE.Vector3, geos: readonly THREE.BufferGeometry[]): number => {
-    let best = Infinity;
-    for (const g of geos) {
-      const [gp, gi] = [g.getAttribute("position") as THREE.BufferAttribute, g.getIndex()!];
-      for (let t = 0; t < gi.count; t += 3) {
-        tri.a.fromBufferAttribute(gp, gi.getX(t));
-        tri.b.fromBufferAttribute(gp, gi.getX(t + 1));
-        tri.c.fromBufferAttribute(gp, gi.getX(t + 2));
-        best = Math.min(best, faceGap(tri, at, closest));
-      }
-    }
-    return best;
-  };
+  const roofFaces = new Faces("roof", trianglesOf(geo));
+  const besideFaces = new Faces("roof and A-posts", [geo, ...posts].flatMap((g) => trianglesOf(g)));
   // The flat pane's outward normal (the bow and the dome's fall tilt the drawn pane's under a degree); its top row ends where a rounded corner's arc does.
   n.set(0, base[1] - style.windshieldTop[1], style.windshieldTop[0] - base[0]).normalize();
   const topEnd = windshieldSideX(style, 1) / (wTop / 2);
   for (let i = 0; i <= PANE_TOP_READS; i++) {
     p.copy(windshieldPoint(style, topEnd * ((2 * i) / PANE_TOP_READS - 1), 1));
     ray.set(from.copy(p).addScaledVector(n, 1e-4), n);
-    const gap = ray.intersectObject(roof, false).length > 0 ? 0 : gapTo(p, [geo]);
+    const gap = ray.intersectObject(roof, false).length > 0 ? 0 : roofFaces.gapTo(p);
     if (gap > ROOF_JOIN_M) off.push(`windshield top x ${p.x.toFixed(3)}: ${(gap * 1000).toFixed(1)} mm from the drawn roof, not tucked under it`);
   }
   for (const t of style.windshield.round === undefined ? PANE_EDGE_READS : [...PANE_EDGE_READS, ...PANE_ARC_READS]) {
     for (const side of [-1, 1]) {
       p.copy(windshieldPoint(style, (side * windshieldSideX(style, t)) / (lerp(wBase, wTop, t) / 2), t));
-      const gap = gapTo(p, [geo, ...posts]);
+      const gap = besideFaces.gapTo(p);
       if (gap > PANE_EDGE_STAND_M) off.push(`windshield side edge (${p.x.toFixed(3)}, ${p.y.toFixed(3)}, ${p.z.toFixed(3)}): ${(gap * 1000).toFixed(1)} mm from the A-post and roof`);
     }
   }
@@ -173,20 +161,11 @@ function openRoofJoins(style: BodyStyle): string[] {
 
 /** The closest distance (m) from each of `style`'s drawn windshield top-edge reads (`PANE_TOP_READS` + 1 across, as `openRoofJoins` reads them) to its drawn roof, tucked under it or not. */
 function windshieldTopGaps(style: BodyStyle): { x: number; gap: number }[] {
-  const roof = makeRoofGeometry(style, "drawn");
-  const [pos, index] = [roof.getAttribute("position") as THREE.BufferAttribute, roof.getIndex()!];
-  const [tri, closest] = [new THREE.Triangle(), new THREE.Vector3()];
+  const roof = new Faces("roof", trianglesOf(makeRoofGeometry(style, "drawn")));
   const topEnd = windshieldSideX(style, 1) / (style.windshield.wTop / 2);
   return Array.from({ length: PANE_TOP_READS + 1 }, (_, i) => {
     const p = windshieldPoint(style, topEnd * ((2 * i) / PANE_TOP_READS - 1), 1);
-    let gap = Infinity;
-    for (let t = 0; t < index.count; t += 3) {
-      tri.a.fromBufferAttribute(pos, index.getX(t));
-      tri.b.fromBufferAttribute(pos, index.getX(t + 1));
-      tri.c.fromBufferAttribute(pos, index.getX(t + 2));
-      gap = Math.min(gap, faceGap(tri, p, closest));
-    }
-    return { x: p.x, gap };
+    return { x: p.x, gap: roof.gapTo(p) };
   });
 }
 
@@ -1507,26 +1486,19 @@ describe("given a body style's underside, door aperture, mirror and pillar hardp
     /** A frame further than this (m) off the glass's edge leaves a slit beside it. */
     const AT_EDGE = 0.006;
     const STATIONS = 10;
-    const triangle = new THREE.Triangle();
-    const closest = new THREE.Vector3();
     const gates = CAR_STYLE_IDS.filter((id) => roofHinged(CAR_STYLES[id].boot));
     expect(gates, "the glass-carrying gates").toEqual(["hatchback", "wagon"]);
     for (const id of gates) {
       const style = drawnStyle(CAR_STYLES[id]);
       const gate = withGateSurround(makeTrunkGeometry(CAR_STYLES[id]), style);
       gate.translate(0, ...bootPivot(style.boot));
-      const pos = gate.getAttribute("position");
-      const index = gate.getIndex()!;
+      const frame = new Faces("gate", trianglesOf(gate));
       const { base, top } = style.rearGlass;
       const slits: string[] = [];
       for (const sign of [1, -1]) {
         for (let k = 0; k <= STATIONS; k++) {
           const edge = rearGlassInset(style, lerp(base[1], top[1], k / STATIONS), 0).multiply(new THREE.Vector3(sign, 1, 1));
-          let gap = Infinity;
-          for (let f = 0; f < index.count; f += 3) {
-            triangle.setFromAttributeAndIndices(pos, index.getX(f), index.getX(f + 1), index.getX(f + 2));
-            gap = Math.min(gap, faceGap(triangle, edge, closest));
-          }
+          const gap = frame.gapTo(edge);
           if (gap > AT_EDGE) slits.push(`(${edge.toArray().map((v) => v.toFixed(3)).join(", ")}) ${(gap * 1000).toFixed(1)} mm`);
         }
       }
@@ -4074,22 +4046,12 @@ describe("given a body style's mirrors, grille, badges and lamps", () => {
     const trunk = lid.seat.parent as THREE.Mesh;
     expect(trunk.parent && trunk.position.z === bootPivot(car.style.boot)[1], "riding the lid itself").toBeTruthy();
     car.group.updateMatrixWorld(true);
-    // Nearest distance (m) from a car-frame point to a mesh's surface.
-    const gap = (mesh: THREE.Mesh, p: THREE.Vector3): number => {
-      const [pos, index] = [mesh.geometry.getAttribute("position"), mesh.geometry.getIndex()!];
-      const [tri, q] = [new THREE.Triangle(), new THREE.Vector3()];
-      let best = Infinity;
-      for (let t = 0; t < index.count; t += 3) {
-        tri.set(...([0, 1, 2].map((k) => new THREE.Vector3().fromBufferAttribute(pos, index.getX(t + k)).applyMatrix4(mesh.matrixWorld)) as [THREE.Vector3, THREE.Vector3, THREE.Vector3]));
-        best = Math.min(best, faceGap(tri, p, q));
-      }
-      return best;
-    };
+    const lidFaces = new Faces("boot lid", trianglesOf(trunk.geometry, trunk.matrixWorld));
     // Every lid-share triangle, either side's, has a corner on the lid (lens and bezel stand at most 1.6 cm off it); the body's share is probed in lamps.test.
     for (const side of [-1, 1]) {
       const lidShare = drawnLamp(car.style, "boot", side).geometry;
       const [pos, index] = [lidShare.getAttribute("position"), lidShare.getIndex()!];
-      const off = Array.from({ length: pos.count }, (_, i) => gap(trunk, new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(trunk.matrixWorld)));
+      const off = Array.from({ length: pos.count }, (_, i) => lidFaces.gapTo(new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(trunk.matrixWorld)));
       let loose = 0;
       for (let t = 0; t < index.count; t += 3) if (Math.min(off[index.getX(t)]!, off[index.getX(t + 1)]!, off[index.getX(t + 2)]!) > 0.016) loose++;
       expect(index.count, `the lid carries side ${side}'s share`).toBeGreaterThan(0);
@@ -4155,7 +4117,7 @@ describe("given a body style's mirrors, grille, badges and lamps", () => {
     for (const id of CAR_STYLE_IDS) {
       const style = CAR_STYLES[id];
       const body = new THREE.Mesh(makeChassisGeometry(style), both);
-      const skin = solidFaces(trianglesOf(body.geometry, new THREE.Matrix4()));
+      const skin = new Faces("body", trianglesOf(body.geometry));
       for (const front of [true, false]) {
         // The coupe's, pickup's and monster's are bars with no seam: their ends stood 3 to 11 cm off the body before they had covers, and nothing says they lie on it.
         if (!style.bumpers[front ? "front" : "rear"].edge) continue;
@@ -4172,7 +4134,7 @@ describe("given a body style's mirrors, grille, badges and lamps", () => {
           if (!ray.intersectObject(body, false)[0]) continue;
           read++;
           // The gap is to the nearest skin: read level, a point beside the sill's underside is 3.7 cm off a skin it stands 1.8 from.
-          const gap = gapToSkin(skin, p);
+          const gap = skin.gapTo(p);
           // Asked this way round, a gap that is no number is wrong too.
           if (!(gap < (ARCH_FOOT[end]?.includes(row) ? ARCH_FOOT_OFF : SEAM_LIP_OFF))) wrong.push(`${end} ring ${ring} row ${row}: ${(gap * 100).toFixed(1)} cm off the skin at ${x}, ${y}, ${out}`);
         }

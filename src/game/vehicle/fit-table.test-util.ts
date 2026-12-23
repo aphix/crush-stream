@@ -3,7 +3,7 @@ import type { DetachPart } from "./car-core.ts";
 import type { DeformableCar } from "./car.ts";
 import type { CarStyleId } from "./car-variants.ts";
 import { CABIN_TRIM, FITTING_ATTRIBUTE, FITTING_TONE, PRIMER_ATTRIBUTE } from "./constants.ts";
-import type { FitState } from "./fit-states.test-util.ts";
+import type { ReadState } from "./fit-states.test-util.ts";
 import { PART_KIND, type PartKind } from "./part-geometry.ts";
 import { brakeLampUnit, drawnLamp, sideMarkerUnit } from "./part-variants.ts";
 
@@ -32,6 +32,8 @@ export interface Held {
   source: string | null;
   /** Only its foot touches its surface; a part that does not lies on it whole. */
   foot: boolean;
+  /** A sheet let into an opening of its surface and drawn from both sides, wound either way. */
+  sheet: boolean;
   eyes: Eyes;
   /** The panel it moves with, and the one it is (which may stand open or be off). */
   rides: DetachPart | null;
@@ -47,7 +49,7 @@ const SIDES = [["left", 0, "doorL", PART_KIND.liningL, PART_KIND.mirrorL], ["rig
 /** An inlay's rows stand within this far (m) of its band's heights: the middle's crown and the inlay's own lift. */
 const BAND_SLACK = 0.03;
 
-const BLANK = { over: [] as SurfaceName[], foot: false, rides: null, self: null };
+const BLANK = { over: [] as SurfaceName[], foot: false, sheet: false, rides: null, self: null };
 
 /** The pieces of a bumper's one mesh: its cover, its band's black inlay, its push bar, its lamps, and what keeps to the bumper's own pose (pipes, a hitch). */
 type BumperPiece = "cover" | "inlay" | "bar" | "lamps" | "pipes";
@@ -143,7 +145,7 @@ const paneHolder = (car: DeformableCar, parent: THREE.Object3D | null): { on: Su
 
 const glass: Of = (car) => car.glassPanes.map(({ name, mesh, parts }) => {
   const { on, rides } = paneHolder(car, mesh.parent);
-  return { ...BLANK, kind: "glass", part: `${name} glass`, shape: { geometry: mesh.geometry, object: mesh }, on: [on], source: rides === null ? `GlassPane.parts (${parts.join(", ")})` : "GlassPane.mesh.parent", foot: true, eyes: "facing", rides };
+  return { ...BLANK, kind: "glass", part: `${name} glass`, shape: { geometry: mesh.geometry, object: mesh }, on: [on], source: rides === null ? `GlassPane.parts (${parts.join(", ")})` : "GlassPane.mesh.parent", foot: true, sheet: true, eyes: "facing", rides };
 });
 
 const mirrors: Of = (car) => SIDES.map(([side, i, , , kind]) => {
@@ -225,15 +227,15 @@ export function surfaceShape(car: DeformableCar, name: SurfaceName): PlacedSurfa
 
 /** The most (cm²) that may show through a part, where a row holds it to that: over it `fit.mjs` fails. */
 export const HIDDEN_CM2 = 1;
-export const PANEL_LIGHT_CM2 = 2;
-export const PANEL_HARD_CM2 = 10;
+const PANEL_LIGHT_CM2 = 2;
+const PANEL_HARD_CM2 = 10;
 /** The monster's gate stands in a tail its bumper's skin laps (12 cm² of it as built): struck on the flank, more of that lap shows. */
-export const MONSTER_LAP_CM2 = 6;
+const MONSTER_LAP_CM2 = 6;
 export const LAMP_CM2 = 0.5;
 
 const PANELS: Record<string, true> = { hood: true, "boot lid": true, door: true };
 
-export function pinnedCm2({ kind, part }: Pick<Held, "kind" | "part">, style: CarStyleId, state: FitState): number | null {
+export function pinnedCm2({ kind, part }: Pick<Held, "kind" | "part">, style: CarStyleId, state: ReadState): number | null {
   if (kind === "lamp" && (state === "built" || state === "open")) return LAMP_CM2;
   if ((kind === "bumper cover" || kind === "bumper inlay") && state === "built") return HIDDEN_CM2;
   if (!PANELS[kind]) return null;

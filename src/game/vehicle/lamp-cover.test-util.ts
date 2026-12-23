@@ -39,10 +39,11 @@ export interface LampUnit {
 }
 
 const SKIN_FAULTS = ["skinOverLens", "skinOverCell", "skinOverInlay", "skinOverBezel"] as const;
-const OWN_FAULTS = ["lensOverCell", "underOverInlay", "lensOverBezel", "hole", "floats"] as const;
-type Fault = (typeof SKIN_FAULTS)[number] | (typeof OWN_FAULTS)[number];
-/** What may show through a lamp: the skin it lies on, or its own lower layers, a hole in it, or its lens off the skin. */
-export const LAMP_FAULTS = { skin: SKIN_FAULTS, own: OWN_FAULTS } as const;
+const OWN_FAULTS = ["lensOverCell", "underOverInlay", "lensOverBezel", "hole"] as const;
+const LENS_FAULTS = ["floats"] as const;
+export type Fault = (typeof SKIN_FAULTS)[number] | (typeof OWN_FAULTS)[number] | (typeof LENS_FAULTS)[number];
+/** What is wrong with a lamp: the skin it lies on shows through it, its own lower layers or a hole do, or its lens stands off the skin. */
+export const LAMP_FAULTS = { skin: SKIN_FAULTS, own: OWN_FAULTS, lens: LENS_FAULTS } as const;
 
 export interface LampReading {
   name: string;
@@ -182,11 +183,17 @@ function besideOf(depth: Float64Array, { width, height }: View): Float64Array {
   return along(along(depth, 1, width, width, height), width, height, 1, width);
 }
 
-/** What one eye sees of a lamp and the skin round it: how near it the nearest of them stands at a pixel, and whether each fault shows there. */
+/** Whether a fault shows at a pixel, and how far (m) what shows stands before what it hides, or the lens off the skin. */
+interface FaultAt {
+  shows: (pixel: number) => boolean;
+  by: (pixel: number) => number;
+}
+
+/** What one eye sees of a lamp and the skin round it: how near it the nearest of them stands at a pixel, and each fault there. */
 interface Seen {
   view: View;
   depthAt: (pixel: number) => number;
-  faults: Record<Fault, (pixel: number) => boolean>;
+  faults: Record<Fault, FaultAt>;
 }
 
 function seenFrom(unit: LampUnit, all: number[], skin: number[], toEye: THREE.Vector3): Seen {
@@ -197,20 +204,25 @@ function seenFrom(unit: LampUnit, all: number[], skin: number[], toEye: THREE.Ve
   const [inLens, inCell] = [insideOf(lens, view, LAMP_RULE.inside), insideOf(cell, view, LAMP_RULE.inside)];
   const holes = holesIn(drawnIn(all, view, false), view);
   const beside = besideOf(panels.depth, view);
-  const hides = (over: Drawn, under: Drawn, pixel: number): boolean => comesThrough(under, over, pixel, LAMP_RULE);
+  const hides = (over: Drawn, under: Drawn, inside: Uint8Array | null = null): FaultAt => ({
+    shows: (pixel) => (inside === null || inside[pixel] === 1) && comesThrough(under, over, pixel, LAMP_RULE),
+    by: (pixel) => over.depth[pixel]! - under.depth[pixel]!,
+  });
+  const [lensOver, cellOver] = [hides(lens, inlay), hides(cell, inlay)];
+  const offSkin = (pixel: number): number => (lens.depth[pixel]! - beside[pixel]!) * lens.facing[pixel]!;
   return {
     view,
     depthAt: (pixel) => layers.reduce((most, { depth }) => Math.max(most, depth[pixel]!), panels.depth[pixel]!),
     faults: {
-      skinOverLens: (pixel) => inLens[pixel] === 1 && hides(panels, lens, pixel),
-      skinOverCell: (pixel) => inCell[pixel] === 1 && hides(panels, cell, pixel),
-      skinOverInlay: (pixel) => hides(panels, inlay, pixel),
-      skinOverBezel: (pixel) => hides(panels, bezel, pixel),
-      lensOverCell: (pixel) => inCell[pixel] === 1 && hides(lens, cell, pixel),
-      underOverInlay: (pixel) => hides(lens, inlay, pixel) || hides(cell, inlay, pixel),
-      lensOverBezel: (pixel) => hides(lens, bezel, pixel),
-      hole: (pixel) => holes[pixel] === 1 && panels.facing[pixel]! >= LAMP_RULE.facing,
-      floats: (pixel) => unit.face === null && inLens[pixel] === 1 && lens.facing[pixel]! >= FLOAT_FACING && (lens.depth[pixel]! - beside[pixel]!) * lens.facing[pixel]! > FLOAT,
+      skinOverLens: hides(panels, lens, inLens),
+      skinOverCell: hides(panels, cell, inCell),
+      skinOverInlay: hides(panels, inlay),
+      skinOverBezel: hides(panels, bezel),
+      lensOverCell: hides(lens, cell, inCell),
+      underOverInlay: { shows: (pixel) => lensOver.shows(pixel) || cellOver.shows(pixel), by: (pixel) => Math.max(lensOver.by(pixel), cellOver.by(pixel)) },
+      lensOverBezel: hides(lens, bezel),
+      hole: { shows: (pixel) => holes[pixel] === 1 && panels.facing[pixel]! >= LAMP_RULE.facing, by: () => 0 },
+      floats: { shows: (pixel) => unit.face === null && inLens[pixel] === 1 && lens.facing[pixel]! >= FLOAT_FACING && offSkin(pixel) > FLOAT, by: offSkin },
     },
   };
 }
@@ -232,8 +244,8 @@ export function lampFaults(pieces: readonly Piece[], skins: readonly Triangles[]
     const worst: Partial<LampReading["faults"]> = {};
     for (const toEye of eyesOn(unit)) {
       const { view, depthAt, faults } = seenFrom(unit, all, skin, toEye);
-      for (const fault of [...SKIN_FAULTS, ...OWN_FAULTS]) {
-        const shown = shownIn(view, depthAt, faults[fault]);
+      for (const fault of [...SKIN_FAULTS, ...OWN_FAULTS, ...LENS_FAULTS]) {
+        const shown = shownIn(view, depthAt, faults[fault].shows, null, faults[fault].by);
         const known = worst[fault];
         if (known === undefined || shown.cm2 > known.cm2) worst[fault] = { ...shown, toEye };
       }

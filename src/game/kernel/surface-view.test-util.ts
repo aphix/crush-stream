@@ -137,10 +137,10 @@ export function shownIn(view: View, depthAt: (pixel: number) => number, counts: 
   return { cm2: pixels.length * view.grain * view.grain * 1e4, at: pixels.length === 0 ? null : place(pixels[pixels.length >> 1]!).clone(), by: pixels.length === 0 ? 0 : (pixels.reduce((sum, pixel) => sum + aheadAt(pixel), 0) / pixels.length) * 100 };
 }
 
-/** The area where `over` is seen before `part` though the part lies close behind it, from the unit `toEye`. `unless`: places that do not count. */
-export function shownThrough(part: Triangles, over: Triangles, toEye: THREE.Vector3, { rule = PANEL_RULE, grain = PANEL_GRAIN, unless = null }: { rule?: ThroughRule; grain?: number; unless?: ((met: THREE.Vector3) => boolean) | null } = {}): Shown {
+/** The area where `over` is seen before `part` though the part lies close behind it, from the unit `toEye`. `unless`: places that do not count. `sheet`: the part is drawn from both sides. */
+export function shownThrough(part: Triangles, over: Triangles, toEye: THREE.Vector3, { rule = PANEL_RULE, grain = PANEL_GRAIN, unless = null, sheet = false }: { rule?: ThroughRule; grain?: number; unless?: ((met: THREE.Vector3) => boolean) | null; sheet?: boolean } = {}): Shown {
   const view = viewOver(part, toEye, grain, grain);
-  const [own, front] = [drawnIn(part, view, true), drawnIn(over, view, false)];
+  const [own, front] = [drawnIn(part, view, !sheet), drawnIn(over, view, false)];
   const inside = insideOf(own, view, rule.inside);
   return shownIn(view, (pixel) => front.depth[pixel]!, (pixel) => inside[pixel] === 1 && comesThrough(own, front, pixel, rule), unless, (pixel) => front.depth[pixel]! - own.depth[pixel]!);
 }

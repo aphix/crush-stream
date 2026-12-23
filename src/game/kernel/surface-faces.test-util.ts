@@ -10,8 +10,8 @@ const TIED_M = 1e-6;
 /** A point further than 60 degrees (cosine) off the normal of its nearest face stands past that face's edge, not over it; one this near (m) lies on it. */
 export const PAST_EDGE = 0.5;
 export const ON_IT_M = 1e-4;
-/** A face looks a given way when its normal is within 45 degrees (cosine) of it. */
-const LOOKS_WAY = 0.7;
+/** A face looks a given way when its normal is within 25 degrees (cosine) of it: a bevel round an opening does not look the way the skin beside it does. */
+const LOOKS_WAY = 0.9;
 /** Faces in a leaf of the search tree, and the numbers of a node: its box's low and high corner, its first face or right child, its count (0: a branch). */
 const LEAF = 8;
 const NODE = 8;
@@ -147,6 +147,10 @@ export class Faces {
     const gap = _tri.closestPointToPoint(p, _q).distanceTo(p);
     const level = _off.subVectors(p, _a).dot(_c.fromArray(this.normals, face * 3));
     return gap > ON_IT_M && Math.abs(level) < gap * PAST_EDGE ? NaN : level;
+  }
+
+  normalOf(face: number, out: THREE.Vector3): THREE.Vector3 {
+    return out.fromArray(this.normals, face * 3);
   }
 
   /** How far (m) the nearest face stands from `p`. */

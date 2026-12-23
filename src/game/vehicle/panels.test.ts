@@ -12,7 +12,9 @@ import { DENT_MAX, newDentState, recordDent } from "./loose-dent.ts";
 import { runWall, type CrashResult } from "../contact/crash-scenarios.test-util.ts";
 import { assertSameNumbers, DT, paint } from "./test-support.ts";
 import { lowest, RESTS } from "./loose-step.test-util.ts";
-import { PANELS, panelTriangles, readAtRest, skinTurned, throughPanel } from "./panel-cover.test-util.ts";
+import { Faces, trianglesOf } from "../kernel/surface-faces.test-util.ts";
+import { CarFit } from "./fit-read.test-util.ts";
+import { carInFitState } from "./fit-states.test-util.ts";
 
 /** The body's paint attribute, joined: 0 paint, 1 primer, `INNER_PANEL` the unpainted bay trough, `WELL_PANEL` the wheel wells, `BLACKOUT` gloss-black trim, `CABIN_TRIM` the cabin. */
 const primerOf = (car: DeformableCar): string => Array.from(car.body.geometry.getAttribute("primer").array).join();
@@ -370,35 +372,53 @@ describe("given a hatchback, whose hood reaches back past the cage that bends it
   });
 });
 
-/** The hits every style takes: a light one crushes 5 to 11 cm, a hard one 13 to 18; the most body skin (cm²) that may then stand before any closed panel, over what laps it as built. */
-const PANEL_HITS = [
-  { approach: "front", kph: 10, overlap: 0.4, cm2: 2 },
-  { approach: "rear", kph: 10, overlap: 1, cm2: 2 },
-  { approach: "side", kph: 12, overlap: 1, cm2: 2 },
-  { approach: "front", kph: 20, overlap: 0.4, cm2: 10 },
-  { approach: "rear", kph: 22, overlap: 1, cm2: 10 },
-] as const;
-/** The monster's gate stands in a tail its bumper's skin laps (12 cm² of it as built): struck on the flank, 6 cm² more of that lap shows (8.5 with nothing sunk). */
-const MONSTER_LAP_CM2 = 6;
+/** The hits every style takes, and its closed panels: the most body skin that may then stand before any of them, over what laps it as built, is `pinnedCm2`'s. */
+const PANEL_HITS = ["corner light", "rear light", "side light", "corner hard", "rear hard"] as const;
+const PANELS = ["hood", "boot lid", "left door", "right door"] as const;
 /** Skin with a corner in view may be turned this far (deg) by its corners sunk under a panel: past square it is a slit or a tooth beside the panel. */
 const SKIN_TURN_DEG = 60;
+/** A skin triangle under this (m²) is no face anyone sees turn. */
+const FACE_MIN_M2 = 1e-4;
+
+/** Of the skin triangles that show at one corner and are sunk under a panel at another: how far (degrees) the one turned most is turned by it, where, and how many were read. */
+function skinTurned(car: DeformableCar): { turned: number; at: string; read: number } {
+  const [sink, ties] = [car["sink"], car["ties"]];
+  const drawn = positions(car.body);
+  const hidden = new Set<number>();
+  for (const rows of ties.rows) for (const at of rows.hidden) for (let v = at / 3; v >= 0; v = ties.nextCopy[v]!) hidden.add(v);
+  const sunk = Float32Array.from(drawn);
+  sink.raise();
+  const own = Float32Array.from(drawn);
+  sink.lay(false);
+  const index = car.body.geometry.getIndex()!.array;
+  const corner = (from: Float32Array, v: number): THREE.Vector3 => new THREE.Vector3().fromArray(from, v * 3);
+  const worst = { turned: 0, at: "", read: 0 };
+  for (let t = 0; t < index.length; t += 3) {
+    const corners = [index[t]!, index[t + 1]!, index[t + 2]!] as const;
+    if (corners.every((v) => hidden.has(v)) || !corners.some((v) => corner(own, v).distanceTo(corner(sunk, v)) > 0)) continue;
+    const [before, after] = [own, sunk].map((from) => new THREE.Triangle(corner(from, corners[0]), corner(from, corners[1]), corner(from, corners[2]))) as [THREE.Triangle, THREE.Triangle];
+    if (before.getArea() < FACE_MIN_M2) continue;
+    worst.read++;
+    const turned = THREE.MathUtils.radToDeg(before.getNormal(new THREE.Vector3()).angleTo(after.getNormal(new THREE.Vector3())));
+    if (turned > worst.turned) Object.assign(worst, { turned, at: before.getMidpoint(new THREE.Vector3()).toArray().map((v) => v.toFixed(3)).join(",") });
+  }
+  return worst;
+}
 
 describe("given a car of each style with its panels shut", () => {
   for (const id of CAR_STYLE_IDS) {
     it(`when the ${id} is dented in front, behind and on its flank, then its body's skin stands before no closed panel, and no skin in view beside one is turned more than ${SKIN_TURN_DEG} deg`, () => {
-      readAtRest(probe(id));
-      for (const { approach, kph, overlap, cm2 } of PANEL_HITS) {
-        const car = probe(id);
-        runWall(kph, overlap, approach, { car });
-        car.flushDeferredSkin();
-        car.updateSkin();
-        const hit = `${id} ${approach} ${kph} km/h`;
+      for (const state of PANEL_HITS) {
+        const car = carInFitState(id, state);
+        const fit = new CarFit(id, state, car);
+        const hit = `${id} ${state}`;
         const { turned, at, read } = skinTurned(car);
         expect(read, `${hit}, the control: skin beside a panel drawn sunk under it`).toBeGreaterThan(0);
         expect(turned, `${hit}: skin in view turned (deg) at ${at}`).toBeLessThanOrEqual(SKIN_TURN_DEG);
         for (const panel of PANELS) {
-          const through = throughPanel(car, panel);
-          expect(through?.cm2 ?? 0, `${hit}: cm² of skin before the shut ${panel}, first at ${through?.at}`).toBeLessThanOrEqual(id === "monster" && approach === "side" && panel === "trunk" ? MONSTER_LAP_CM2 : cm2);
+          const { note, through, most } = fit.rows(panel)[0]!;
+          expect(["", "open", "off the car"], `${hit}: why the ${panel} was not read`).toContain(note);
+          expect(through?.fault ?? 0, `${hit}: cm² of skin before the shut ${panel}, at ${through?.at.join()}`).toBeLessThanOrEqual(most!);
         }
       }
     });
@@ -413,19 +433,14 @@ describe("given a sedan's hood shut on its fenders", () => {
   it(`when the nose takes a 10 km/h hit on one side, then no point of the hood's rim stands more than ${RIM_PARTS_M * 1000} mm further off the skin beside it than it did`, () => {
     const car = probe();
     const mesh = car.hoodMesh;
-    const near = new THREE.Vector3();
     /** How far each hood vertex stands off the body's own skin, nothing of it sunk. */
     const gaps = (only: readonly number[] | null): Map<number, number> => {
       car["sink"].raise();
-      const body = panelTriangles(car, car.body);
+      const skin = new Faces("body", trianglesOf(car.body.geometry));
       mesh.updateMatrix();
-      const skin = Array.from({ length: body.length / 9 }, (_, t) => new THREE.Triangle(new THREE.Vector3().fromArray(body, t * 9), new THREE.Vector3().fromArray(body, t * 9 + 3), new THREE.Vector3().fromArray(body, t * 9 + 6)));
       const at = mesh.geometry.getAttribute("position") as THREE.BufferAttribute;
       const p = new THREE.Vector3();
-      return new Map((only ?? Array.from({ length: at.count }, (_, v) => v)).map((v) => {
-        p.fromBufferAttribute(at, v).applyMatrix4(mesh.matrix);
-        return [v, skin.reduce((least, tri) => Math.min(least, tri.closestPointToPoint(p, near).distanceTo(p)), Infinity)];
-      }));
+      return new Map((only ?? Array.from({ length: at.count }, (_, v) => v)).map((v) => [v, skin.gapTo(p.fromBufferAttribute(at, v).applyMatrix4(mesh.matrix))]));
     };
     const built = gaps(null);
     const rim = [...built.keys()].filter((v) => built.get(v)! < RIM_NEAR_M);

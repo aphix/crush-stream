@@ -16,7 +16,7 @@ const POSES = [
   { name: "stripped of its bumpers, doors and lids", pose: "stripped" },
 ];
 
-const THROUGH = [...LAMP_FAULTS.skin, ...LAMP_FAULTS.own];
+const THROUGH = Object.values(LAMP_FAULTS).flat();
 
 /** A flat sheet `size` (m) square facing back, its middle at x 0.5, y 0.6 and `z`, as a piece of a car. */
 function sheet(piece, size, z, layer) {

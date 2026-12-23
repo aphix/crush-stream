@@ -13,6 +13,8 @@ const HIDES_M = 0.1;
 const READ_LEAST = 0.5;
 /** Of a part that only stands on its surface, what lies within this far (m) of its nearest point there is its foot; of one let into it, what lies this near aside of its opening's edge. */
 const FOOT_M = 0.03;
+/** A part let into its surface looks the way all of it within this far (m) does: a bead's two slopes look where its crest does. */
+const BEAD_M = 0.01;
 /** The calibration's step (m), how near to it (a share of it) a sample must read, the least share of the part that must, and the surface's lean to the step for a sample to tell. */
 const STEP_M = 0.01;
 const STEP_OFF = 0.1;
@@ -73,8 +75,8 @@ interface FitOptions {
   least?: number;
   /** Read only what stood within `FOOT_M` of the surface. */
   foot?: boolean;
-  /** The part (its triangles) is let into an opening of its surface, as a pane is: nearest it is the opening's own edge, which faces across it. It is read along its own normal, over the plane of the nearest face that looks its way. A reading with `since` is read as that one was. */
-  setIn?: boolean;
+  /** The part (its triangles) is let into an opening of its surface, as a pane is: nearest it is the opening's own edge, which faces across it. It is read over the plane of the nearest face that looks its way, which is away from this point, however its triangles are wound. A reading with `since` is read as that one was, over what looks as the face it stood by then does now. */
+  setIn?: THREE.Vector3 | null;
 }
 
 /** Thrown where too little of a part has a surface beside it to be read against: no figure is better than one of a corner of it. */
@@ -133,14 +135,31 @@ function placeOf(part: Part, { of, weights }: Samples, k: number, out: THREE.Vec
   return out.set(mix(0), mix(1), mix(2));
 }
 
-/** The way the triangle of sample `k` looks; bare points look none. */
-function wayOf(part: Part, { of }: Samples, k: number, out: THREE.Vector3): THREE.Vector3 {
-  if ("points" in part) return out.set(0, 0, 0);
-  const tri = new THREE.Triangle();
-  tri.a.fromArray(part, of[k]! * 9);
-  tri.b.fromArray(part, of[k]! * 9 + 3);
-  tri.c.fromArray(part, of[k]! * 9 + 6);
-  return tri.getNormal(out);
+/** The way each sample of `part` looks, away from `middle` (3 numbers each); bare points look none. */
+function waysOf(part: Part, samples: Samples, middle: THREE.Vector3): Float64Array {
+  const count = samples.of.length;
+  const [places, looks, ways] = [new Float64Array(count * 3), new Float64Array(count * 3), new Float64Array(count * 3)];
+  if ("points" in part) return ways;
+  const [p, n, tri] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Triangle()];
+  for (let k = 0; k < count; k++) {
+    placeOf(part, samples, k, p).toArray(places, k * 3);
+    tri.a.fromArray(part, samples.of[k]! * 9);
+    tri.b.fromArray(part, samples.of[k]! * 9 + 3);
+    tri.c.fromArray(part, samples.of[k]! * 9 + 6);
+    tri.getNormal(n);
+    n.multiplyScalar(n.dot(p.sub(middle)) < 0 ? -samples.area[k]! : samples.area[k]!).toArray(looks, k * 3);
+  }
+  for (let k = 0; k < count; k++) {
+    n.set(0, 0, 0);
+    for (let j = 0; j < count * 3; j += 3) {
+      if ((places[j]! - places[k * 3]!) ** 2 + (places[j + 1]! - places[k * 3 + 1]!) ** 2 + (places[j + 2]! - places[k * 3 + 2]!) ** 2 > BEAD_M ** 2) continue;
+      n.x += looks[j]!;
+      n.y += looks[j + 1]!;
+      n.z += looks[j + 2]!;
+    }
+    n.normalize().toArray(ways, k * 3);
+  }
+  return ways;
 }
 
 /** One point over the surfaces: its height (m) over the outermost there, which one that is, and what it hides. */
@@ -192,19 +211,26 @@ function travelOf(p: THREE.Vector3, k: number, height: number, since: Reading, a
   return (Math.abs(same) < Math.abs(nearest) ? same : nearest) * 100;
 }
 
-function readSamples(part: Part, samples: Samples, on: readonly Faces[], over: readonly Faces[], since: Reading | null, setIn: boolean): Reading {
+function readSamples(part: Part, samples: Samples, on: readonly Faces[], over: readonly Faces[], since: Reading | null, setIn: THREE.Vector3 | null): Reading {
   const count = samples.of.length;
-  const reading: Reading = { out: nowhere(), in: nowhere(), float: Infinity, moved: nowhere(), read: 0, past: 0, hidden: 0, hiddenBy: "", collapsed: 0, setIn, samples, heights: new Float64Array(count).fill(NaN), normals: new Float64Array(count * 3), stood: new Array<string>(count).fill(""), faces: new Int32Array(count).fill(-1), levels: new Float64Array(count) };
+  const reading: Reading = { out: nowhere(), in: nowhere(), float: Infinity, moved: nowhere(), read: 0, past: 0, hidden: 0, hiddenBy: "", collapsed: 0, setIn: since?.setIn ?? setIn !== null, samples, heights: new Float64Array(count).fill(NaN), normals: new Float64Array(count * 3), stood: new Array<string>(count).fill(""), faces: new Int32Array(count).fill(-1), levels: new Float64Array(count) };
   const all = [...on, ...over];
   const names = new Set(all.map((faces) => faces.name));
   const hiders = new Map<string, number>();
   const [p, way] = [new THREE.Vector3(), new THREE.Vector3()];
+  const ways = since === null && setIn !== null ? waysOf(part, samples, setIn) : null;
+  /** The way sample `k` looks: its own as built, later that of the face it stood by; none for one that stood by none. */
+  const wayAt = (k: number): THREE.Vector3 => {
+    if (ways !== null) return way.fromArray(ways, k * 3);
+    const stoodBy = all.find(({ name }) => name === since?.stood[k]);
+    return stoodBy === undefined ? way.set(0, 0, 0) : stoodBy.normalOf(since!.faces[k]!, way);
+  };
   let whole = 0;
   for (let k = 0; k < count; k++) {
     const area = samples.area[k]!;
     if (since !== null && since.stood[k] !== "" && !names.has(since.stood[k]!)) continue;
     whole += area;
-    const stand = standOf(placeOf(part, samples, k, p), setIn ? wayOf(part, samples, k, way) : null, on, over);
+    const stand = standOf(placeOf(part, samples, k, p), reading.setIn ? wayAt(k) : null, on, over);
     if (stand === null || Number.isNaN(stand.height)) {
       if (stand === null) reading.past += area;
       continue;
@@ -232,7 +258,7 @@ function readSamples(part: Part, samples: Samples, on: readonly Faces[], over: r
 }
 
 /** How `part` sits on the nearest of `on`, sampled over its triangles. Throws `UnreadFit` where too little of it can be read. */
-export function readFit(part: Part, on: readonly Faces[], { over = [], since, least = READ_LEAST, foot = false, setIn = since?.setIn ?? false }: FitOptions = {}): Reading {
+export function readFit(part: Part, on: readonly Faces[], { over = [], since, least = READ_LEAST, foot = false, setIn = null }: FitOptions = {}): Reading {
   const laid = since === undefined ? samplesOver(part) : { samples: since.samples, collapsed: 0 };
   let reading = readSamples(part, laid.samples, on, over, since ?? null, setIn);
   if (foot && since === undefined) reading = readSamples(part, footOf(reading), on, over, null, setIn);

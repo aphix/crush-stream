@@ -138,7 +138,9 @@ describe("given a sheet 2 cm over a floor that has a ledge", () => {
 });
 
 describe("given a pane 40 cm square let 1 cm into an opening whose edges run 3 cm down round it", () => {
-  const pane = sheet(0.4, 0.4, 0, -0.01);
+  // Wound to face into the car, as the rear glass is.
+  const pane = trianglesOf(new THREE.PlaneGeometry(0.4, 0.4).rotateX(Math.PI / 2).translate(0, -0.01, 0));
+  const setIn = new THREE.Vector3(0, -1, 0);
   /** The surface round the opening at height `y`, and the opening's own edges, which face across it. */
   const round = (y: number): Faces[] => {
     const side = [...sheet(0.2, 0.8, -0.3, y, 4), ...sheet(0.2, 0.8, 0.3, y, 4), ...sheet(0.4, 0.2, 0, y).map((v, k) => (k % 3 === 2 ? v - 0.3 : v)), ...sheet(0.4, 0.2, 0, y).map((v, k) => (k % 3 === 2 ? v + 0.3 : v))];
@@ -146,16 +148,21 @@ describe("given a pane 40 cm square let 1 cm into an opening whose edges run 3 c
     return [new Faces("body", [...side, ...edges])];
   };
 
-  it("when it is read along its own normal, then it stands 1 cm in, though the nearest faces to it are the edges, and it reads back a centimetre's move", () => {
-    const read = readFit(pane, round(0), { foot: true, setIn: true });
+  it("when it is read as let in, then it stands 1 cm in, though the nearest faces to it are the edges and it is wound to face inward, and it reads back a centimetre's move", () => {
+    const read = readFit(pane, round(0), { foot: true, setIn });
     expect(read.in.cm, "in (cm)").toBeCloseTo(-1, 4);
     expect(read.out.cm, "out (cm)").toBe(0);
     expect(() => calibrate(pane, read, (moved, since) => readFit(moved, round(0), { since })), "calibrated").not.toThrow();
     expect(readFit(pane, round(0), { foot: true }).out.cm, "the control: over the nearest faces it reads across the opening (cm)").toBeGreaterThan(1);
   });
 
+  it("when a strip of the surface lies 5 mm over its middle, then it is seen there from outside, though the pane faces the other way", () => {
+    expect(shownThrough(pane, sheet(0.1, 0.4, 0, -0.005), UP, { sheet: true }).cm2, "area shown (cm²)").toBeGreaterThan(300);
+    expect(shownThrough(pane, sheet(0.1, 0.4, 0, -0.005), UP).cm2, "the control: drawn from its own side alone (cm²)").toBe(0);
+  });
+
   it("when the surface round it sinks 2 cm, then it has moved 2 cm out", () => {
-    const built = readFit(pane, round(0), { foot: true, setIn: true });
+    const built = readFit(pane, round(0), { foot: true, setIn });
     expect(readFit(pane, round(-0.02), { since: built }).moved.cm, "moved (cm)").toBeCloseTo(2, 4);
   });
 });
