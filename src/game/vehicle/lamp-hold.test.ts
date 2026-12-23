@@ -46,14 +46,14 @@ const HITS = ["corner hard", "front hard", "rear hard", "side light", "side hard
 const ONE = new THREE.Vector3(1, 1, 1);
 type Lamp = DeformableCar["lamps"][number];
 
-/** The points of `lamp`'s lens as built on `car`, the way it faces at each, and the skin under them. */
-function lensOf(car: DeformableCar, { kind, side }: Lamp) {
+/** The points of `lamp`'s lens (or of all its `glass` layers) as built on `car`, the way it faces at each, and the skin under them. */
+function lensOf(car: DeformableCar, { kind, side }: Lamp, glass: readonly number[] = [LAMP_LAYER.lens]) {
   const [at, turn] = [lampSeatAt(car.style, kind, side), lampRest(kind, car.style, new THREE.Quaternion())];
   const seat = new THREE.Matrix4().compose(at, turn, ONE);
   const { geometry } = drawnLamp(car.style, kind, side);
   const layers = geometry.userData.lampLayers as readonly number[] | undefined;
   const all = Array.from({ length: geometry.getAttribute("position").count }, (_, v) => v);
-  const lens = all.filter((v) => layers?.[v] === LAMP_LAYER.lens);
+  const lens = all.filter((v) => layers !== undefined && glass.includes(layers[v]!));
   const own = lens.length > 0 ? lens : all;
   const points = own.map((v) => new THREE.Vector3().fromBufferAttribute(geometry.getAttribute("position"), v));
   const ways = own.map((v) => new THREE.Vector3().fromBufferAttribute(geometry.getAttribute("normal"), v));
@@ -106,4 +106,24 @@ describe("given a car of each style hit on its nose, a corner, its tail or its s
       expect(bent, "the control: on one triangle a lens would stand further off (cm)").toBeGreaterThan(OFF_CM[id]);
     });
   }
+});
+
+/** The furthest (cm) any point of the pickup's far head lamp may stand from the spot of skin it was built over. Spun on its flat lens its amber corner went 17. */
+const STRAY_CM = 3;
+
+describe("given a pickup whose left front corner a wall has crushed at 20 km/h", () => {
+  it(`when its right head lamp is read, whose lens is flat and whose amber cell goes round the corner, then no point of either is over ${STRAY_CM} cm from the spot of skin it was built over: the lamp has not spun on its face`, () => {
+    const [built, car] = [carInFitState("pickup", "built"), carInFitState("pickup", "corner hard")];
+    const at = built.lamps.findIndex(({ kind, side }) => kind === "head" && side === 1);
+    const { points, tie } = lensOf(built, built.lamps[at]!, [LAMP_LAYER.lens, LAMP_LAYER.cell]);
+    car.flushDeferredSkin();
+    car.updateSkin();
+    const places = new Float32Array(points.length * 3);
+    car.readSkins(({ geometry }) => poseTied(tie, geometry.getAttribute("position").array, places));
+    const { position, quaternion } = car.lamps[at]!.seat;
+    const seat = new THREE.Matrix4().compose(position, quaternion, ONE);
+    const strays = points.map((p, i) => p.clone().applyMatrix4(seat).distanceTo(new THREE.Vector3().fromArray(places, i * 3)) * 100);
+    expect(Math.max(...points.map((p) => p.length())), "the control: a point far enough from the seat to tell a spin (m)").toBeGreaterThan(0.2);
+    expect(Math.max(...strays), "its furthest point from its spot of skin (cm)").toBeLessThanOrEqual(STRAY_CM);
+  });
 });

@@ -123,7 +123,7 @@ const HOT = {
   "src/game/vehicle/bumper-ride.ts": ["rideCover"],
   "src/game/vehicle/fitting-hold.ts": ["poseHeld", "frameCorners"],
   "src/game/vehicle/cover-tie.ts": ["poseTied", "moveBy"],
-  "src/game/vehicle/lamp-hold.ts": ["poseLampHeld", "settle", "uneven", "turnWithSkin", "addSquare", "turnBy"],
+  "src/game/vehicle/lamp-hold.ts": ["poseLampHeld", "settle", "uneven", "turnWithSkin", "unspun", "addSquare", "turnBy"],
   "src/game/vehicle/trim-ride.ts": ["ridePane", "rideSkin"],
   "src/game/vehicle/car-core.ts": ["poseFitting", "posePlate", "seatWipers"],
   "src/game/vehicle/skin-sink.ts": ["rideRim", "raise", "lay", "readPoses", "standing", "readDepths", "noteHome", "press", "keepFaces", "spread", "sunkAt", "turned", "keptShare", "giveBack", "openBy", "poseOf"],

@@ -27,6 +27,8 @@ export interface LampHold {
   /** (Float32Arrays, as all three's `fromArray` is handed here: `pointAt` says why.) The holds as built, from the seat, and the way the lens faces at each (x, y, z each, in the car's axes). */
   rest: Float32Array;
   out: Float32Array;
+  /** The way the lens faces as a whole. */
+  face: THREE.Vector3;
   /** The seat's turn as built. */
   turn: THREE.Quaternion;
 }
@@ -39,6 +41,7 @@ const _fit = new THREE.Quaternion();
 const _tried = new THREE.Quaternion();
 const _step = new THREE.Quaternion();
 const _facet = new THREE.Quaternion();
+const _face = new THREE.Vector3();
 const _rest = new THREE.Vector3();
 const _now = new THREE.Vector3();
 const _was = new THREE.Vector3();
@@ -102,6 +105,7 @@ export function lampHoldOf(style: BodyStyle, kind: LampKind, side: number, skin:
     anchor: anchorOnSkin(skin, origin, turn),
     rest: Float32Array.from(flat(points.map((p) => p.clone().sub(origin)))),
     out: Float32Array.from(flat(ways)),
+    face: out,
     turn,
   };
   if (!HELD.has(style)) HELD.set(style, new Map());
@@ -174,9 +178,10 @@ function turnWithSkin(rest: Float32Array): void {
   }
 }
 
-/** How uneven the lamp turned by `turned` about its seat at `at` stands over the skin: the sum of each hold's fourth power (m⁴) of its height off its place, along the lens's own way out, so the worst leads. `solve`: with the next step's `EQUATIONS`. */
-function uneven({ rest, out }: LampHold, at: THREE.Vector3, turned: THREE.Quaternion, solve: boolean): number {
+/** How uneven the lamp turned by `turned` about its seat at `at` stands over the skin: the sum of each hold's fourth power (m⁴) of its height off its place, along the lens's own way out, so the worst leads. `solve`: with the next step's `EQUATIONS`, which tip the lamp and never spin it on its face: a flat lens spun stands no less even, and the pickup's went round 40 degrees. */
+function uneven({ rest, out, face }: LampHold, at: THREE.Vector3, turned: THREE.Quaternion, solve: boolean): number {
   if (solve) EQUATIONS.fill(0);
+  _face.copy(face).applyQuaternion(turned);
   let sum = 0;
   for (let i = 0; i < rest.length; i += 3) {
     _was.fromArray(out, i);
@@ -188,6 +193,7 @@ function uneven({ rest, out }: LampHold, at: THREE.Vector3, turned: THREE.Quater
     sum += off * off * off * off;
     if (!solve) continue;
     _by.crossVectors(_was, _now);
+    _by.addScaledVector(_face, -_by.dot(_face));
     addSquare(3 * off * off, _by);
     const pull = -off * off * off;
     EQUATIONS[6] = EQUATIONS[6]! + pull * _by.x;
@@ -216,12 +222,22 @@ function settle(hold: LampHold, at: THREE.Vector3): number {
   return least;
 }
 
-/** Seats the lamp `hold` holds on the body's skin `skin` as that is now. It starts from the turn the skin under the lens took, or from its seat's own face where that ends more even, so it never stands less even than on that face alone. Allocates nothing. */
+/** Takes out of `turned` what it spins the lamp on its face past the turn `skin`: what is left tips it from there. */
+function unspun({ face }: LampHold, turned: THREE.Quaternion, skin: THREE.Quaternion): void {
+  _face.copy(face).applyQuaternion(skin);
+  _step.copy(skin).conjugate().premultiply(turned);
+  const spin = _step.x * _face.x + _step.y * _face.y + _step.z * _face.z;
+  _step.set(-_face.x * spin, -_face.y * spin, -_face.z * spin, _step.w).normalize();
+  turned.multiply(_tried.copy(skin).conjugate()).multiply(_step).multiply(skin);
+}
+
+/** Seats the lamp `hold` holds on the body's skin `skin` as that is now. It starts from the turn the skin under the lens took, or tipped as its seat's own face is where that ends more even. Allocates nothing. */
 export function poseLampHeld(hold: LampHold, skin: ArrayLike<number>, outPos: THREE.Vector3, outQuat: THREE.Quaternion): void {
   poseTied(hold.tie, skin, PLACES);
   poseOnSkin(hold.anchor, skin, outPos, outQuat);
   _facet.copy(hold.turn).conjugate().premultiply(outQuat);
   turnWithSkin(hold.rest);
+  unspun(hold, _facet, _fit);
   const least = settle(hold, outPos);
   if (least > EVEN && uneven(hold, outPos, _facet, false) < least) {
     _fit.copy(_facet);
