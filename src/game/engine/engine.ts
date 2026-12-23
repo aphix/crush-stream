@@ -1655,6 +1655,8 @@ export class CrashEngine extends EngineGarage {
       this.seated.mesh.timeScale = rate;
       // A clip's own hits ride its record (`ClipPartHit`): its replayed dummies' world strikes nothing.
       lapPart(PART.rest);
+      // A reel hides the cars of its other clips where those left them: they are no bodies to the clip on screen.
+      this.ragdolls.drawnOnly = reelDt !== null;
       this.ragdolls.gateProps(this.deviceClass !== "desktop" && this.showOpenWorld);
       this.ragdolls.update(simDt, cars, !this.net.client && reelDt === null, sandbox, this.barrierUp ? this.barrier.group : null);
       lapPart(PART.ragdoll);
