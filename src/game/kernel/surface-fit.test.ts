@@ -113,8 +113,9 @@ describe("given a post 30 cm tall whose foot stands on a sheet", () => {
     const built = readFit(post, [new Faces("floor", FLOOR)], { foot: true });
     expect(built.out.cm, "how far up the foot reaches (cm)").toBeLessThan(3.1);
     const after = readFit(post, [new Faces("floor", sheet(1, 1, 0, -0.04))], { since: built });
-    expect(after.moved.cm, "moved (cm)").toBeCloseTo(4, 6);
-    expect(after.float, "floats (cm)").toBeCloseTo(4, 6);
+    // Drawn positions are 32-bit: 0.3 m up they are 3e-6 cm apart, so half a micrometre is asked, not a tenth of that.
+    expect(after.moved.cm, "moved (cm)").toBeCloseTo(4, 4);
+    expect(after.float, "floats (cm)").toBeCloseTo(4, 4);
   });
 });
 
