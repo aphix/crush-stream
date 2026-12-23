@@ -160,7 +160,8 @@ interface NoseWrite {
 function noseWrite(car: DeformableCar, frame: number): NoseWrite {
   const write = { frame, position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), scale: new THREE.Vector3() };
   car["coverPoses"][0].decompose(write.position, write.quaternion, write.scale);
-  if (car.deform.skinBaked) write.position.z += car.style.grille!.dentedOut!;
+  // Its grille stands out as far as the bumper went back, at most so far.
+  write.position.z += Math.min(car.style.grille!.dentedOut!, Math.max(0, car["bumperParts"][0].restPos.z - write.position.z));
   return write;
 }
 

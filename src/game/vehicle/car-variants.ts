@@ -558,7 +558,7 @@ export interface BodyStyle {
    * `badge` of that radius at its centre, a chrome `bezel` framing its edge; in `finish` (body: the body's paint). Absent: the platform grille.
    */
   grille?: {
-    /** On a dented nose it is drawn this far (m) out: where skin sunk as far as it goes still stands before it. It bares more of its opening from the side, so only a style that needs it has one. */
+    /** On a dented nose it is drawn up to this far (m) out, as far as its bumper went back: where skin sunk as far as it goes still stands before it. It bares more of its opening from the side, so only a style that needs it has one. */
     dentedOut?: number;
     y: number;
     z?: number;

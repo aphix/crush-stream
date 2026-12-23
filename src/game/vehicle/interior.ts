@@ -12,6 +12,7 @@ import { BUMPER_F, DRIVER_SIDE, INNER_PANEL, LID, PRIMER_ATTRIBUTE } from "./con
 import { AXLE_HALF_SPAN, CRASH_BAR_HALF, FRAME_RAIL_LENGTH, FRAME_RAIL_Z, REF_BAY, REF_CABIN, SEAT_RECLINE, WHEEL_AT, WHEEL_GRIP, WHEEL_TILT } from "./interior-geometry.ts";
 import { skinMoved, unreadSkin } from "./lamp-hold.ts";
 import { PART_KIND, type PartSeat } from "./part-geometry.ts";
+import { samePose } from "./part-pose.ts";
 import { activeGround, groundTopOver, NO_FLOOR } from "../world/ground.ts";
 import { UPRIGHT_UP_Y } from "./car-suspension.ts";
 import { HUBS } from "./car-air-body.ts";
@@ -387,6 +388,7 @@ export class CarCabin {
   /**
    * The bay rides the engine masses through a crush, its front no further out than the nose (the front bumper's masses), and each bar
    * its bumper's, turned as they went and inside the skin before it (`poseBar`), none sideways into a wheel: once a frame on a crashed car, at rest without (`deform` null). On a wreck each then rests on the ground under it.
+   * A bar its bumper hides is neither held, turned nor lifted: it is on the first call after it came into view.
    * `skinSerial`: the count of the drawn skin's writes. True when a bar in view stands elsewhere than after the last call.
    */
   fit(deform: StreamedDeformation | null, skinSerial: number): boolean {
@@ -422,23 +424,29 @@ export class CarCabin {
     const sz = (zFront + Math.min(engine!, nose!) - zRear - engine!) / (REF_BAY.front - REF_BAY.rear);
     bay.scale.z = sz;
     bay.position.z = zRear + engine! - REF_BAY.rear * sz;
-    if (deform !== null) for (let k = 0; k < this.under.length; k++) restOnGround(this.under[k]!);
+    if (deform !== null) for (let k = 0; k < this.under.length; k++) if (k === 0 || this.under[k]!.showIf?.() === true) restOnGround(this.under[k]!);
     for (let k = 0; k < this.under.length; k++) this.under[k]!.updateMatrix();
     let moved = false;
     for (let k = 0; k < this.bars.length; k++) {
       const bar = this.bars[k]!;
       // A bar in view is composed as it is drawn: `PoseBlend` moves it between two writes. A reset comes here before its bumper is back: none is in view then.
       bar.matrixAutoUpdate = deform !== null && bar.showIf?.() === true;
-      if (this.barMoved(k) && bar.matrixAutoUpdate) moved = true;
+      if (bar.matrixAutoUpdate && this.barMoved(k)) moved = true;
     }
     return moved;
   }
 
-  /** Whether bar `k` of `bars` stands elsewhere than when last asked. */
+  /** Whether a bar has come into view since the last `fit` of a crashed car, which left it out. */
+  barWaits(): boolean {
+    for (let k = 0; k < this.bars.length; k++) if (this.bars[k]!.showIf?.() === true && !this.bars[k]!.matrixAutoUpdate) return true;
+    return false;
+  }
+
+  /** Whether bar `k` of `bars` stands elsewhere than when last asked (`samePose`). */
   private barMoved(k: number): boolean {
     const { position, rotation, scale } = this.bars[k]!;
     const at = this.stood[k]!;
-    if (at[0] === position.x && at[1] === position.y && at[2] === position.z && at[3] === rotation.y && at[4] === scale.x) return false;
+    if (samePose(at[0]!, position.x) && samePose(at[1]!, position.y) && samePose(at[2]!, position.z) && samePose(at[3]!, rotation.y) && samePose(at[4]!, scale.x)) return false;
     at[0] = position.x;
     at[1] = position.y;
     at[2] = position.z;
@@ -447,15 +455,16 @@ export class CarCabin {
     return true;
   }
 
-  /** Crash bar `k` (1 the front one, 2 the rear), `half` (m) to each end, its masses' z over their x now `slope`: fitted again only when one of those or the skin before it moved, that read only after another write of it (`skinSerial`), since a dented car comes here every frame. */
+  /** Crash bar `k` (1 the front one, 2 the rear), `half` (m) to each end, its masses' z over their x now `slope`: fitted again only when one of those or the skin before it moved, that read only after another write of it (`skinSerial`), since a dented car comes here every frame. Not while its bumper hides it. */
   private poseBar(k: number, slope: number, half: number, skinSerial: number): void {
     const seat = this.under[k]!;
+    if (seat.showIf?.() !== true) return;
     const { x, z } = seat.position;
     const last = this.fits[k - 1]!;
     const { from } = last;
     const moved = last.readAt !== skinSerial && skinMoved(this.shells[k - 1]!, this.body.geometry.getAttribute("position").array, last.skin);
     last.readAt = skinSerial;
-    if (moved || from[0] !== x || from[1] !== z || from[2] !== slope || from[3] !== half) {
+    if (moved || !samePose(from[0]!, x) || !samePose(from[1]!, z) || !samePose(from[2]!, slope) || !samePose(from[3]!, half)) {
       from[0] = x;
       from[1] = z;
       from[2] = slope;

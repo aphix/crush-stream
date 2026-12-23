@@ -831,11 +831,12 @@ export abstract class CarCore {
     return i === 0 && hold !== null && hold.panel.points.length === 0 ? this.fittingOf(i) : null;
   }
 
-  /** The front bumper is posed and does not hang yet: the grille's stand goes there, on a dented nose as far before it as its style says (`grille.dentedOut`). What tears off with the bumper stays without that. */
+  /** The front bumper is posed and does not hang yet: the grille's stand goes there, before it by as far as the bumper itself went back, at most what its style says (`grille.dentedOut`). What tears off with the bumper stays without that. */
   protected moveGrilleStand(): void {
-    const { position, quaternion, scale } = this.bumperParts[0].object;
+    const { object, restPos } = this.bumperParts[0];
+    const { position, quaternion, scale } = object;
     this.grilleStand.position.copy(position);
-    if (this.deform.skinBaked) this.grilleStand.position.z += this.style.grille?.dentedOut ?? 0;
+    this.grilleStand.position.z += Math.min(this.style.grille?.dentedOut ?? 0, Math.max(0, restPos.z - position.z));
     this.grilleStand.quaternion.copy(quaternion);
     this.grilleStand.scale.copy(scale);
   }
