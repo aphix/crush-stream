@@ -21,6 +21,7 @@ import { smoothingNow } from "./normal-smooth.ts";
 import { DOOR_GLASS_SEAT, makeBodyGlassTrim, makeDoorBeltTrim, makeDoorChromeStrips, makeRearGlass, paneHeader, privacyPane } from "./car-glass.ts";
 import { bindToSkin, type SkinRide } from "./trim-ride.ts";
 import { coverRideOf, type CoverRide } from "./bumper-ride.ts";
+import { poseHeld } from "./fitting-hold.ts";
 import { applyDetailMap, ensureRestFrame } from "./car-detail-map.ts";
 import {
   LIGHT_BAR_FOOT,
@@ -41,7 +42,7 @@ import { drawnLamp, drawnPart, LAMP_PROBE_REACH, lampRest, lampSeatAt } from "./
 import { bumperBare, CarCabin, CarUnderbody } from "./interior.ts";
 import type { CarCage } from "./car-cage.ts";
 import { CAR_STYLES, drawnStyle, type BodyStyle, type CarStyleId } from "./car-variants.ts";
-import { anchorAcross, anchorOnSkin, poseOnSkin, type GlowKind, type SkinAnchor } from "./lamp-lights.ts";
+import { anchorOnSkin, poseOnSkin, type GlowKind, type SkinAnchor } from "./lamp-lights.ts";
 import { castWithoutLamps, coverBox, showLamps } from "./bumper-lamps.ts";
 import { panelRegions, type PanelName, type PanelRegion } from "./car-panels.ts";
 import { newDentState, type DentState } from "./loose-dent.ts";
@@ -555,8 +556,6 @@ export abstract class CarCore {
   protected readonly coverPoses: readonly [THREE.Matrix4, THREE.Matrix4] = [new THREE.Matrix4(), new THREE.Matrix4()];
   protected readonly coverHangs: readonly [THREE.Matrix4, THREE.Matrix4] = [new THREE.Matrix4(), new THREE.Matrix4()];
   protected readonly coverSkins = new Int32Array(2).fill(-1);
-  /** Where the front bumper's grille and the rear one's plate are held to their cover (null: none drawn): rigid parts that go with its dents. */
-  private fittingAnchors!: readonly (SkinAnchor | null)[];
   /** Counts the writes of a cover's mesh: laid on the skin, or the push bar on it moved. */
   protected coverWrites = 0;
   /** What draws this car between two of its skin's writes and has its picture in the meshes now (`PoseBlend`): it puts back what was written there. */
@@ -800,7 +799,7 @@ export abstract class CarCore {
     this.seatCover(p);
   }
 
-  /** Bumper `i`'s rigid fitting (`fittingAnchors`): the front one's grille, the rear one's plate. */
+  /** Bumper `i`'s rigid fitting (`CoverRide.fitting`): the front one's grille, the rear one's plate. */
   private fittingOf(i: number): PartSeat {
     return this.partSeats[i === 0 ? PART_KIND.grille : PART_KIND.tailTrim]!;
   }
@@ -813,12 +812,12 @@ export abstract class CarCore {
     fitting.updateMatrix();
   }
 
-  /** Bumper `i`'s cover was just laid: its fitting goes with it. */
-  protected poseFitting(i: number): void {
-    const anchor = this.fittingAnchors[i]!;
-    if (anchor === null) return;
+  /** Bumper `i`'s cover was just laid on `skin`: its fitting goes with it and with the skin behind it. */
+  protected poseFitting(i: number, skin: Float32Array): void {
+    const hold = this.coverRides[i]!.fitting;
+    if (hold === null) return;
     const fitting = this.fittingOf(i);
-    poseOnSkin(anchor, this.bumperMeshes[i]!.geometry.getAttribute("position").array, fitting.position, fitting.quaternion);
+    poseHeld(hold, this.bumperMeshes[i]!.geometry.getAttribute("position").array as Float32Array, skin, this.coverPoses[i]!, fitting.position, fitting.quaternion);
     fitting.updateMatrix();
   }
 
@@ -1086,11 +1085,7 @@ export abstract class CarCore {
     this.bumperParts = [add(BUMPER_F, this.bumperF, "bumperFront", 1, 2, "two-point", 0.42), add(BUMPER_R, this.bumperR, "bumperRear", 16, 17, "two-point", 0.4)];
     this.bumperParts[0].bare = bumperBare(this.style, this.body.geometry, true);
     this.bumperParts[1].bare = bumperBare(this.style, this.body.geometry, false);
-    this.coverRides = this.bumperMeshes.map((mesh, i) => coverRideOf(this.style, i === 0, mesh.geometry, this.body.geometry, this.deform.restSkin));
-    this.fittingAnchors = this.coverRides.map(({ rest, points }, i) => {
-      const { drawn, position, quaternion } = this.fittingOf(i);
-      return anchorAcross(rest, points, new THREE.Box3().setFromBufferAttribute(drawn.getAttribute("position") as THREE.BufferAttribute).translate(position), position, quaternion);
-    });
+    this.coverRides = this.bumperMeshes.map((mesh, i) => coverRideOf(this.style, i === 0, mesh.geometry, this.body.geometry, this.deform.restSkin, this.fittingOf(i)));
     for (const p of this.bumperParts) this.seatCover(p);
     this.hoodPart = add(LID.hood, this.hood, "bonnet", 3, 3, "cowl", 0.5, newSwing(hoodSpec(this.hoodRest)));
     this.lidPart = add(LID.trunk, this.trunk, "boot", 18, 18, "tail", 0.48, newSwing(lidSpec(this.style.boot)));

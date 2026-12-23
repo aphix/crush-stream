@@ -134,38 +134,8 @@ export function anchorOnSkin(geo: THREE.BufferGeometry, origin: THREE.Vector3, r
   return anchorTo(pos, [index[best]!, index[best + 1]!, index[best + 2]!], origin, rest);
 }
 
-/** The third vertex a wide fitting is held by stands at least this far (m) off the line through the other two. */
-const ANCHOR_APART = 0.03;
-
-/**
- * Anchor a rigid fitting (a grille, a plate) at `origin` / `rest` to a cover's vertices at `pos`, of those beginning at the floats `points`: the nearest to its `box`'s left and right
- * middles, and the nearest to its middle off their line, so a dent under one corner does not swing the whole of it. Null for a fitting that draws nothing.
- */
-export function anchorAcross(pos: ArrayLike<number>, points: ArrayLike<number>, box: THREE.Box3, origin: THREE.Vector3, rest: THREE.Quaternion): SkinAnchor | null {
-  if (box.isEmpty()) return null;
-  const [p, foot] = [new THREE.Vector3(), new THREE.Vector3()];
-  const nearest = (to: THREE.Vector3, off: THREE.Line3 | null): number => {
-    let best = -1;
-    let bestD = Infinity;
-    for (let i = 0; i < points.length; i++) {
-      p.fromArray(pos, points[i]!);
-      const d = p.distanceToSquared(to);
-      if (d >= bestD || (off !== null && off.closestPointToPoint(p, false, foot).distanceTo(p) < ANCHOR_APART)) continue;
-      bestD = d;
-      best = points[i]!;
-    }
-    return best;
-  };
-  const middle = box.getCenter(new THREE.Vector3());
-  const [left, right] = [nearest(middle.clone().setX(box.min.x), null), nearest(middle.clone().setX(box.max.x), null)];
-  if (left === right) throw new Error("anchorAcross: the fitting's two sides meet the cover at one vertex");
-  const third = nearest(middle, new THREE.Line3(new THREE.Vector3().fromArray(pos, left), new THREE.Vector3().fromArray(pos, right)));
-  if (third < 0) throw new Error("anchorAcross: no cover vertex off the fitting's line");
-  return anchorTo(pos, [left / 3, right / 3, third / 3], origin, rest);
-}
-
 /** `origin` / `rest` held to the triangle of `pos`'s vertices `verts`. */
-function anchorTo(pos: ArrayLike<number>, verts: readonly [number, number, number], origin: THREE.Vector3, rest: THREE.Quaternion): SkinAnchor {
+export function anchorTo(pos: ArrayLike<number>, verts: readonly [number, number, number], origin: THREE.Vector3, rest: THREE.Quaternion): SkinAnchor {
   frameAt(pos, verts);
   THREE.Triangle.getBarycoord(origin, _a, _b, _c, _d);
   return {

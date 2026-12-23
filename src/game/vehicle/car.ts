@@ -900,7 +900,7 @@ export class DeformableCar extends CarParts {
   private layCover(i: number, skin: Float32Array): void {
     this.coverWrites++;
     const ahead = rideCover(this.bumperMeshes[i]!.geometry, this.coverRides[i]!, skin, this.coverPoses[i]!);
-    this.poseFitting(i);
+    this.poseFitting(i, skin);
     if (i === 0) this.standBar(ahead);
   }
 

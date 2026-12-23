@@ -2,7 +2,8 @@ import * as THREE from "three";
 import { computeNormalsFast } from "../deform/fast-normals.ts";
 import { shellGrid } from "./car-bumper-shell.ts";
 import type { BodyStyle } from "./car-variants.ts";
-import { type CoverTie, poseTied, tieToFaces } from "./cover-tie.ts";
+import { type CoverTie, moveBy, poseTied, tieToFaces } from "./cover-tie.ts";
+import { type FittingHold, type FittingSeat, holdFitting } from "./fitting-hold.ts";
 import { lampRange } from "./bumper-lamps.ts";
 import { FITTING_ATTRIBUTE, FITTING_TONE } from "./constants.ts";
 
@@ -30,6 +31,8 @@ export interface CoverRide {
   pointApart: Float32Array;
   /** The bumper's lamps, each vertex held to the cover's face under it; null on a bumper without. */
   lamps: CoverTie | null;
+  /** The bumper's grille or plate; null on a bumper that draws none. */
+  fitting: FittingHold | null;
   rest: Float32Array;
   /** The `points` on the cover's face at rest, and how far along the car (m, the bumper's frame) it reaches there. */
   facePoints: Int32Array;
@@ -142,21 +145,8 @@ function lampsOn(geometry: THREE.BufferGeometry, places: Float64Array, faces: In
   return tieToFaces(at, Array.from({ length: position.count - lamps.from }, (_, i) => (lamps.from + i) * 3), places, faces);
 }
 
-/** Moves the vertices of `arr` that begin at the floats `points` by the matrix elements `e`. */
-function moveBy(arr: Float32Array, points: Int32Array, e: readonly number[]): void {
-  for (let i = 0; i < points.length; i++) {
-    const v = points[i]!;
-    const x = arr[v]!;
-    const y = arr[v + 1]!;
-    const z = arr[v + 2]!;
-    arr[v] = e[0]! * x + e[4]! * y + e[8]! * z + e[12]!;
-    arr[v + 1] = e[1]! * x + e[5]! * y + e[9]! * z + e[13]!;
-    arr[v + 2] = e[2]! * x + e[6]! * y + e[10]! * z + e[14]!;
-  }
-}
-
-/** `style`'s `front` or rear cover (its drawn mesh `geometry`, at rest) tied to its body's rest skin, built by the style's first car. */
-export function coverRideOf(style: BodyStyle, front: boolean, geometry: THREE.BufferGeometry, body: THREE.BufferGeometry, skin: Float32Array): CoverRide {
+/** `style`'s `front` or rear cover (its drawn mesh `geometry`, at rest, its `fitting` at its seat) tied to its body's rest skin, built by the style's first car. */
+export function coverRideOf(style: BodyStyle, front: boolean, geometry: THREE.BufferGeometry, body: THREE.BufferGeometry, skin: Float32Array, fitting: FittingSeat): CoverRide {
   const end = front ? "front" : "rear";
   const known = RIDES.get(style)?.[end];
   if (known) return known;
@@ -168,11 +158,13 @@ export function coverRideOf(style: BodyStyle, front: boolean, geometry: THREE.Bu
   const seated = new THREE.Vector3(0, seat.y, front ? seat.z : -seat.z);
   const on = pointsOn(geometry, places, seated);
   const s = front ? 1 : -1;
+  const covers = new Set(Array.from(on.points, (v) => v / 3));
   const face = on.points.reduce((most, v) => Math.max(most, s * rest[v + 2]!), -Infinity);
   const ride: CoverRide = {
     ...tieToSkin(places, normalsAt(faces, places), index, beside),
     ...on,
     lamps: lampsOn(geometry, places, faces, seated),
+    fitting: holdFitting(fitting, front, { index: geometry.getIndex()!.array, positions: rest, counts: (v) => covers.has(v) }, { index, positions: skin, counts: () => true }, seated),
     rest,
     facePoints: on.points.filter((v) => s * rest[v + 2]! > face - FACE_EPS),
     face: s * face,

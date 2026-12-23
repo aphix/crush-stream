@@ -77,3 +77,16 @@ export function poseTied(tie: CoverTie, places: ArrayLike<number>, at: Float32Ar
     at[p + 2] = az + uz * s + vz * t + nz * height;
   }
 }
+
+/** Moves the vertices of `arr` that begin at the floats `points` by the matrix elements `e`. */
+export function moveBy(arr: Float32Array, points: Int32Array, e: readonly number[]): void {
+  for (let i = 0; i < points.length; i++) {
+    const v = points[i]!;
+    const x = arr[v]!;
+    const y = arr[v + 1]!;
+    const z = arr[v + 2]!;
+    arr[v] = e[0]! * x + e[4]! * y + e[8]! * z + e[12]!;
+    arr[v + 1] = e[1]! * x + e[5]! * y + e[9]! * z + e[13]!;
+    arr[v + 2] = e[2]! * x + e[6]! * y + e[10]! * z + e[14]!;
+  }
+}
