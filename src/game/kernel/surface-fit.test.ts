@@ -107,6 +107,26 @@ describe("given a surface with an inner panel facing in, 8 cm behind it", () => 
   });
 });
 
+describe("given a panel 2 cm over a skin, and a hit that brings the back of an inner wall between them", () => {
+  const panel = sheet(0.4, 0.4, 0, 0);
+  const wall = trianglesOf(new THREE.PlaneGeometry(0.6, 0.6).rotateX(Math.PI / 2).translate(0, -0.005, 0));
+  const built = readFit(panel, [new Faces("body", sheet(0.6, 0.6, 0, -0.02))]);
+
+  it("when the skin has sunk 4 cm, then the panel has moved 4 cm off the skin, and is not told to have sunk behind the wall", () => {
+    const body = [new Faces("body", [...sheet(0.6, 0.6, 0, -0.06), ...wall])];
+    const read = readFit(panel, body, { since: built, alike: true });
+    expect(read.moved.cm, "moved (cm)").toBeCloseTo(4, 4);
+    expect(read.in.cm, "in (cm)").toBe(0);
+    expect(readFit(panel, body, { since: built }).moved.cm, "the control: over whatever is nearest (cm)").toBeCloseTo(-2.5, 4);
+  });
+
+  it("when the skin is gone from under it and the next that looks its way is a floor 50 cm down, then it is not read, rather than read against the floor", () => {
+    const body = [new Faces("body", [...sheet(0.6, 0.6, 3, -0.02), ...wall, ...sheet(1, 1, 0, -0.5)])];
+    expect(() => readFit(panel, body, { since: built, alike: true })).toThrow(UnreadFit);
+    expect(() => readFit(panel, body, { since: built }), "the control: over whatever is nearest").not.toThrow();
+  });
+});
+
 describe("given a floor whose edge runs down beside a corner that stands off it", () => {
   it("when the faces that look out are asked for, then the corner is told the floor, though the edge's own face is nearer and looks aside", () => {
     const edge = trianglesOf(new THREE.PlaneGeometry(1, 1).rotateY(Math.PI / 2).translate(0.5, -0.5, 0));
