@@ -62,10 +62,17 @@ function hubOffPin(car: DeformableCar, name: (typeof HUB_NAMES)[number]): number
   return Math.hypot(_hubAt.x - (hub.rest.x + hub.shoveX), _hubAt.z - (hub.rest.z + hub.shoveZ));
 }
 
-/** Mean inward travel (m) of the skin's front band, from a bake of the masses as they stand now. */
+/** Mean inward travel (m) of the skin's front band, from a bake of the masses as they stand now, nothing of it sunk under a panel or a lamp. */
 function drawnNose(car: DeformableCar): number {
   car.deform.bakeSkin();
   car.deform.flushSkin(car.body.geometry, true);
+  return noseAsDrawn(car);
+}
+
+/** The same of the skin the car draws after its next bake, laid as every frame's is. */
+function noseAfterBake(car: DeformableCar): number {
+  car.deform.bakeSkin();
+  car.updateSkin();
   return noseAsDrawn(car);
 }
 
@@ -199,7 +206,7 @@ for (const [style, cls] of STYLES) {
         worst = Math.max(worst, Math.abs(now - last));
         last = now;
       }
-      worst = Math.max(worst, Math.abs(drawnNose(car) - last));
+      worst = Math.max(worst, Math.abs(noseAfterBake(car) - last));
       expect(worst, `${style}: the drawn nose jumped ${(worst * 1000).toFixed(1)} mm between frames`).toBeLessThanOrEqual(KEEP);
     });
 
