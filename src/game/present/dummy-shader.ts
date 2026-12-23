@@ -250,7 +250,7 @@ float dollScoopHem(vec4 scoop, vec3 p, vec3 n) {
 }
 // How far (m) down the cloth from the neckline's edge the rest point p is (under 0: up the skin). A crew neck's: its height under the cut, over how fast the two part along the body there, whose rest normal is n.
 float dollHem(vec4 scoop, vec3 p, vec3 n) {
-  float down; // One way out: Windows' shader compiler warns of an early return's value on every page.
+  float down = 0.0; // One way out: Windows' shader compiler warns of an early return's value on every page.
   if (dollNeckPower(scoop) != ${ROUND_NECK}) down = dollScoopHem(scoop, p, n);
   else {
     float ahead = p.z - ${glslFloat(NECK_AXIS_Z)};
