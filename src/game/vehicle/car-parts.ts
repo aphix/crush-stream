@@ -15,7 +15,8 @@ import { flutterShell, makeShell, poseShell, recentre, setPrimer, shellBox, shel
 import { setBare } from "./interior.ts";
 import { carClass } from "./vehicle-classes.ts";
 import { applyDents } from "./loose-dent.ts";
-import { doorCardDent } from "./car-door-mesh.ts";
+import { doorSkinZ } from "./car-door-mesh.ts";
+import { rideDoorCard } from "./seat-ride.ts";
 import { boxShape, fitWheelShape, partMass, stepLoose } from "./loose-step.ts";
 import type { TopMet } from "./car-air-body.ts";
 import type { DeformableCar } from "./car.ts";
@@ -514,7 +515,8 @@ export abstract class CarParts extends CarGlass {
     p.folding = t > foldAt(p);
     if (this.wait.defers(p, onRoad)) return;
     const fromOwnState = posesFromOwnState(p);
-    if (fromOwnState && standsAsPosed(p)) return;
+    // A drawn mirror stands on its door's dent too: one leaving the car is the sim's, and is posed again without.
+    if (fromOwnState && (onRoad || !p.mirror) && standsAsPosed(p)) return;
     this.partWrites++;
     p.object.position.copy(p.restPos);
     p.object.quaternion.copy(p.restQuat);
@@ -566,6 +568,7 @@ export abstract class CarParts extends CarGlass {
         p.object.rotation.y = p.swing!.mirrorFold;
         p.object.position.y -= t * 0.12;
         p.object.position.x += side * t * 0.18;
+        if (onRoad) p.object.position.add(this.mirrorRides[side < 0 ? 0 : 1]!);
       }
     } else if (p.hinge === "cowl" || p.hinge === "tail" || p.hinge === "bar") {
       hingePose(p, this.deform, _hinge, 0, true);
@@ -1490,17 +1493,34 @@ export abstract class CarParts extends CarGlass {
     lamp.intact = false;
   }
 
-  /** Each door card rides in with the dent its door's skin has taken (`doorCardDent`): the batch draws it as one rigid shape, which a dented skin otherwise leaves standing out through it. A torn or restored door's has none. */
+  /** Each door card rides in with the dent its door's skin has taken (`rideDoorCard`): the batch draws it as one rigid shape, which a dented skin otherwise leaves standing out through it. Its mirror goes with the skin at its foot. A torn or restored door's have none. */
   protected seatDoorCards(): void {
     for (const side of [0, 1] as const) {
       const sign = side === 0 ? -1 : 1;
       const mesh = side === 0 ? this.doorMeshL : this.doorMeshR;
-      const dent = this.doorParts[side]!.detached ? 0 : doorCardDent(this.doorCardFaces[side]!, sign, side === 0 ? this.doorLRest : this.doorRRest, mesh.geometry.getAttribute("position").array);
+      const rest = side === 0 ? this.doorLRest : this.doorRRest;
+      const now = this.doorParts[side]!.detached ? rest : mesh.geometry.getAttribute("position").array;
       const seat = this.partSeats[side === 0 ? PART_KIND.liningL : PART_KIND.liningR]!;
-      if (seat.position.x === -sign * dent) continue;
-      seat.position.x = -sign * dent;
-      seat.updateMatrix();
+      rideDoorCard(this.doorCardFaces[side]!, sign, rest, now, doorSkinZ(this.style), seat.matrix);
+      seat.matrixWorldNeedsUpdate = true;
+      this.seatMirror(side, rest, now);
     }
+  }
+
+  /** The mirror of door `side` where the skin at its foot has gone from `rest` to `now`: posed again when that moved. */
+  private seatMirror(side: 0 | 1, rest: ArrayLike<number>, now: ArrayLike<number>): void {
+    const ride = this.mirrorRides[side]!;
+    const at = this.mirrorFeet[side]!;
+    const x = now[at]! - rest[at]!;
+    const y = now[at + 1]! - rest[at + 1]!;
+    const z = now[at + 2]! - rest[at + 2]!;
+    if (ride.x === x && ride.y === y && ride.z === z) return;
+    ride.set(x, y, z);
+    const mirror = this.mirrorParts[side]!;
+    if (mirror.detached) return;
+    // What it was last posed from no longer tells its pose (`standsAsPosed`).
+    mirror.poseMemo[0] = NaN;
+    this.posePart(mirror);
   }
 
   /**

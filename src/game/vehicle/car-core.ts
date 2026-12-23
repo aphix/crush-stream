@@ -20,6 +20,7 @@ import { topSamples } from "./part-samples.ts";
 import { smoothingNow } from "./normal-smooth.ts";
 import { DOOR_GLASS_SEAT, makeBodyGlassTrim, makeDoorBeltTrim, makeDoorChromeStrips, makeRearGlass, paneHeader, privacyPane } from "./car-glass.ts";
 import { bindToSkin, type SkinRide } from "./trim-ride.ts";
+import { nearestVertex, type PaneRide, poseOnPane, rideOfPane, rideOfRoof, type RoofRide } from "./seat-ride.ts";
 import { coverRideOf, type CoverRide } from "./bumper-ride.ts";
 import { poseHeld } from "./fitting-hold.ts";
 import { applyDetailMap, ensureRestFrame } from "./car-detail-map.ts";
@@ -588,6 +589,13 @@ export abstract class CarCore {
   protected doorRSkin: PointSkin;
   /** The door skin's face vertices each door card stands behind (`doorCardFace`), left then right. */
   protected doorCardFaces: [Int32Array, Int32Array];
+  /** The door skin's vertex (offset) at each mirror's foot, and how far (m) a dent has carried it, left then right: the drawn mirror goes with it (`posePart`). */
+  protected readonly mirrorFeet: [number, number] = [0, 0];
+  protected readonly mirrorRides = [new THREE.Vector3(), new THREE.Vector3()] as const;
+  /** The windshield under the wipers. */
+  private wiperRide: PaneRide | null = null;
+  /** The roof under the light bar; null on a car without one. */
+  protected roofRide: RoofRide | null = null;
   /** The chrome trims that follow a crushed body (`CarCore.addGlass`), written with the panels (`skinPanels`). */
   protected readonly trims: TrimFollow[] = [];
   /** The cabin's pose, holding its shell, seats and wheel (`CarCabin`): `fitInterior` moves it with the crushed cell. */
@@ -657,6 +665,7 @@ export abstract class CarCore {
       this.lightBarOrigin.copy(this.lightBar.position);
       this.group.add(this.lightBar);
       this.lightBarRest = this.copyRest(this.lightBar.geometry);
+      this.roofRide = rideOfRoof(this.deform.restSkin, LIGHT_BAR_FOOT.x, this.lightBar.position.y + LIGHT_BAR_FOOT.sole, z);
     }
 
     const door = this.style.door;
@@ -714,6 +723,8 @@ export abstract class CarCore {
       seat.position.set(sign * seatX, door.mirrorY, -(door.mirrorZ ?? 0));
       seat.scale.x = door.mirrorReach / MIRROR_REACH;
       doorGroup.add(seat);
+      const side = sign < 0 ? 0 : 1;
+      this.mirrorFeet[side] = nearestVertex(side === 0 ? this.doorLRest : this.doorRRest, seat.position.x, seat.position.y, seat.position.z - doorSkinZ(this.style));
     }
     for (const seat of this.partSeats) ({ variant: seat.variant, geometry: seat.drawn } = drawnPart(seat.kind, drawnStyle(this.style)));
     const cap = new THREE.Box3().setFromBufferAttribute(this.mirrorR.drawn.getAttribute("position") as THREE.BufferAttribute);
@@ -722,7 +733,9 @@ export abstract class CarCore {
 
     this.addGlass();
     // The wipers ride the windshield pane (their geometry is in its car space): they go where it goes, and hide with it once it shatters.
-    this.glassPanes.find((g) => g.name === "windshield")!.mesh.add(this.partSeats[PART_KIND.wipers]!);
+    const windshield = this.glassPanes.find((g) => g.name === "windshield")!;
+    windshield.mesh.add(this.partSeats[PART_KIND.wipers]!);
+    this.wiperRide = rideOfPane(this.partSeats[PART_KIND.wipers]!.drawn, windshield.restVerts);
     this.registerParts();
     this.cabin.watch(this.parts);
     this.buildHullHelper();
@@ -1164,6 +1177,14 @@ export abstract class CarCore {
     g.mesh.position.copy(g.restPos);
     this.restoreRest(g.mesh.geometry, g.restVerts);
     this.wearGlass(g, "clear");
+    if (g.name === "windshield") this.seatWipers(g);
+  }
+
+  /** The wipers where their windshield `pane` has gone, leaning with it: called when it is written. */
+  protected seatWipers(pane: GlassPane): void {
+    const seat = this.partSeats[PART_KIND.wipers]!;
+    poseOnPane(this.wiperRide!, pane.mesh.geometry.getAttribute("position").array, seat.matrix);
+    seat.matrixWorldNeedsUpdate = true;
   }
 
   /** The followed chrome trims back at their built shape: a reset repairs the body they stand on, and only a skin pass moves them. */

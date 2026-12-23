@@ -27,6 +27,7 @@ import { passesFor, smoothingNow, smoothNormals } from "./normal-smooth.ts";
 import { SCRATCH_MIN_SLIP } from "./paint-scrapes.ts";
 import { SIDE_PANE_COLUMNS } from "./car-glass.ts";
 import { ridePane, rideSkin } from "./trim-ride.ts";
+import { followRoof } from "./seat-ride.ts";
 import { rideCover } from "./bumper-ride.ts";
 import { panelTiesOf, type SkinPart } from "./panel-ties.ts";
 import { brakeLampUnit, drawnLamp, sideMarkerUnit } from "./part-variants.ts";
@@ -43,6 +44,10 @@ const _r = new THREE.Vector3();
 const _n = new THREE.Vector3();
 const _v = new THREE.Vector3();
 const _in = new THREE.Vector3();
+/** The light bar's three places on the roof (`standBarOnRoof`): one as built, where its cage has it, and how far the roof stands from there at each. */
+const _roofAt = new THREE.Vector3();
+const _caged = new THREE.Vector3();
+const _roofOff = new Float64Array(9);
 const _zero = new THREE.Vector3();
 const _wantQuaternion = new THREE.Quaternion();
 const _restTurn = new THREE.Quaternion();
@@ -1087,6 +1092,22 @@ export class DeformableCar extends CarParts {
     this.deform.skinPanel(this.lightBar!.geometry, this.lightBarRest!, "roof", this.lightBarOrigin);
   }
 
+  /** The light bar, as its cage has it, moved onto the roof the body's `skin` draws under it. A bar leaving the car keeps to its cage: that shape is the sim's. */
+  private standBarOnRoof(skin: Float32Array): void {
+    const { verts, rest, reach } = this.roofRide!;
+    const from = this.lightBarOrigin;
+    for (let k = 0; k < 3; k++) {
+      const v = verts[k]!;
+      const r = k * 3;
+      _roofAt.set(rest[r]! - from.x, rest[r + 1]! - from.y, rest[r + 2]! - from.z);
+      this.deform.panelPoint("roof", _roofAt, from, _caged);
+      _roofOff[r] = skin[v]! - from.x - _caged.x;
+      _roofOff[r + 1] = skin[v + 1]! - from.y - _caged.y;
+      _roofOff[r + 2] = skin[v + 2]! - from.z - _caged.z;
+    }
+    followRoof(this.lightBar!.geometry.getAttribute("position").array as Float32Array, this.lightBarRest!, reach, _roofOff);
+  }
+
   /** Bonnet, boot lid, door skins, the police light bar, the skinned glass and the chrome trims follow the body skin; a door's hinge pose turns its skin after. */
   private skinPanels(): void {
     let hood = true;
@@ -1101,17 +1122,21 @@ export class DeformableCar extends CarParts {
     if (!this.doorParts[0]!.detached) this.deform.skinPoints(this.doorMeshL.geometry, this.doorLRest, this.doorLSkin, "doorLeft", this.doorLOrigin);
     if (!this.doorParts[1]!.detached) this.deform.skinPoints(this.doorMeshR.geometry, this.doorRRest, this.doorRSkin, "doorRight", this.doorROrigin);
     this.seatDoorCards();
-    if (this.lightBar && !this.lightBarPart!.detached) this.skinLightBar();
-    const skin = this.body.geometry.getAttribute("position").array as Float32Array;
+    const body = this.body.geometry.getAttribute("position").array as Float32Array;
+    if (this.lightBar && !this.lightBarPart!.detached) {
+      this.skinLightBar();
+      this.standBarOnRoof(body);
+    }
     for (const g of this.glassPanes) {
       if (g.state === "shattered") continue;
       if (g.skin) this.deform.skinPanel(g.mesh.geometry, g.restVerts, g.skin, _zero);
-      else if (g.rim) ridePane(g.mesh.geometry, g.restVerts, g.rim, SIDE_PANE_COLUMNS, skin);
+      else if (g.rim) ridePane(g.mesh.geometry, g.restVerts, g.rim, SIDE_PANE_COLUMNS, body);
       else if (g.paint && !this.doorParts[g.paint.door]!.detached) this.deform.skinPoints(g.mesh.geometry, g.restVerts, g.paint.table, g.parts[0]!, g.paint.origin);
+      if (g.name === "windshield") this.seatWipers(g);
     }
     for (const t of this.trims) {
       if (t.door !== null && this.doorParts[t.door]!.detached) continue;
-      if (t.ride) rideSkin(t.mesh.geometry, t.ride, skin, t.origin);
+      if (t.ride) rideSkin(t.mesh.geometry, t.ride, body, t.origin);
       else if (t.paint) this.deform.skinPoints(t.mesh.geometry, t.rest, t.paint, t.cage, t.origin);
       else this.deform.skinPanel(t.mesh.geometry, t.rest, t.cage, t.origin);
     }
