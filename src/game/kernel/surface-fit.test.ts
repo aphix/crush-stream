@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { Faces, facesInView, trianglesOf } from "./surface-faces.test-util.ts";
+import { blankNearest, Faces, facesInView, trianglesOf } from "./surface-faces.test-util.ts";
 import { calibrate, readFit, type Reading, UnreadFit } from "./surface-fit.test-util.ts";
 import { shownThrough } from "./surface-view.test-util.ts";
 
@@ -107,6 +107,18 @@ describe("given a surface with an inner panel facing in, 8 cm behind it", () => 
   });
 });
 
+describe("given a floor whose edge runs down beside a corner that stands off it", () => {
+  it("when the faces that look out are asked for, then the corner is told the floor, though the edge's own face is nearer and looks aside", () => {
+    const edge = trianglesOf(new THREE.PlaneGeometry(1, 1).rotateY(Math.PI / 2).translate(0.5, -0.5, 0));
+    const whole = new Faces("body", [...edge, ...FLOOR]);
+    const corner = new THREE.Vector3(0.52, -0.01, 0.1);
+    expect(whole.nearest(corner, blankNearest()).normal.x, "the control: the nearest face looks aside").toBeCloseTo(1, 6);
+    const near = whole.lookingOut(UP, 0.3, 1e-5).nearest(corner, blankNearest());
+    expect(near.normal.y, "the nearest that looks out").toBeCloseTo(1, 6);
+    expect(whole.planeOver(near.face, corner), "how far over its plane (m), by the number it has in the whole").toBeCloseTo(-0.01, 6);
+  });
+});
+
 describe("given a post 30 cm tall whose foot stands on a sheet", () => {
   it("when the sheet sinks 4 cm at the post, then its foot alone is read, and it has moved 4 cm out", () => {
     const post = trianglesOf(new THREE.BoxGeometry(0.1, 0.3, 0.1).translate(0, 0.15, 0));
@@ -154,6 +166,23 @@ describe("given a pane 40 cm square let 1 cm into an opening whose edges run 3 c
     expect(read.out.cm, "out (cm)").toBe(0);
     expect(() => calibrate(pane, read, (moved, since) => readFit(moved, round(0), { since })), "calibrated").not.toThrow();
     expect(readFit(pane, round(0), { foot: true }).out.cm, "the control: over the nearest faces it reads across the opening (cm)").toBeGreaterThan(1);
+  });
+
+  it("when a second skin lies 22 mm under the one round it, nearer to the pane once that is moved 1 cm in, then the pane is read against the outer one wherever it is moved", () => {
+    const body = [new Faces("body", [0, -0.022].flatMap((y) => Array.from(round(y)[0]!.triangles)))];
+    const read = readFit(pane, body, { foot: true, setIn });
+    expect(read.in.cm, "in (cm)").toBeCloseTo(-1, 4);
+    expect(read.out.cm, "out (cm)").toBe(0);
+    expect(() => calibrate(pane, read, (moved, since) => readFit(moved, body, { since })), "calibrated").not.toThrow();
+  });
+
+  it("when the face beside a narrow pane leans 20 degrees from it and one that leans 40 lies over that, then the pane reads back a move: read again it looks its own way, not the way of the face over it", () => {
+    const narrow = trianglesOf(new THREE.PlaneGeometry(0.1, 0.4).rotateX(-Math.PI / 2).translate(0, -0.01, 0));
+    const leaning = (degrees: number, y: number): number[] => trianglesOf(new THREE.PlaneGeometry(0.3, 0.5).rotateX(-Math.PI / 2).rotateZ(THREE.MathUtils.degToRad(-degrees)).translate(0, y, 0));
+    const body = [new Faces("body", [...leaning(20, 0), ...leaning(40, 0.03)])];
+    const read = readFit(narrow, body, { foot: true, setIn });
+    expect(read.hidden, "the control: share of it under the face that leans 40").toBeGreaterThan(0.5);
+    expect(() => calibrate(narrow, read, (moved, since) => readFit(moved, body, { since })), "calibrated").not.toThrow();
   });
 
   it("when a strip of the surface lies 5 mm over its middle, then it is seen there from outside, though the pane faces the other way", () => {

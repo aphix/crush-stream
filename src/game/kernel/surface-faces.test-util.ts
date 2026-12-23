@@ -12,6 +12,8 @@ export const PAST_EDGE = 0.5;
 export const ON_IT_M = 1e-4;
 /** A face looks a given way when its normal is within 25 degrees (cosine) of it: a bevel round an opening does not look the way the skin beside it does. */
 const LOOKS_WAY = 0.9;
+/** Faces this near to equally far aside (m) of a point stand over one another there. */
+const STACKED_M = 0.001;
 /** Faces in a leaf of the search tree, and the numbers of a node: its box's low and high corner, its first face or right child, its count (0: a branch). */
 const LEAF = 8;
 const NODE = 8;
@@ -102,32 +104,66 @@ export class Faces {
     return _box;
   }
 
-  /** Writes the face nearest `p` into `out`, of those that look `way` where one is given; `out.gap` is Infinity where this surface has none. */
-  nearest(p: THREE.Vector3, out: Nearest, way: THREE.Vector3 | null = null): Nearest {
+  /** Writes the face nearest `p` into `out`; `out.gap` is Infinity where this surface has none. */
+  nearest(p: THREE.Vector3, out: Nearest): Nearest {
     out.face = -1;
     out.gap = Infinity;
     out.square = 0;
-    if (this.nodes.length > 0) this.search(0, p, out, way);
+    if (this.nodes.length > 0) this.search(0, p, out);
     return out;
   }
 
-  private search(node: number, p: THREE.Vector3, out: Nearest, way: THREE.Vector3 | null): void {
+  /** Writes into `out` the face beside `p` that looks `way`: the least aside of the line through `p` along it, and of those that stand over one another there the outermost, so a move along `way` picks no other. None further than `aside` and `along` (m) counts. */
+  beside(p: THREE.Vector3, way: THREE.Vector3, aside: number, along: number, out: Nearest): Nearest {
+    out.face = -1;
+    out.gap = Infinity;
+    out.square = 0;
+    let [least, top] = [Infinity, -Infinity];
+    const reach = Math.sqrt(aside * aside + along * along);
+    const stack = this.nodes.length > 0 ? [0] : [];
+    for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
+      if (this.loadBox(node).distanceToPoint(p) > reach) continue;
+      const count = this.nodes[node + 7]!;
+      if (count === 0) stack.push(node + NODE, this.nodes[node + 6]!);
+      for (let k = this.nodes[node + 6]!; k < this.nodes[node + 6]! + count; k++) {
+        const face = this.order[k]!;
+        const square = _off.fromArray(this.normals, face * 3).dot(way);
+        if (square < LOOKS_WAY) continue;
+        this.load(face);
+        const toPlane = _q.subVectors(_a, p).dot(_off) / square;
+        _tri.closestPointToPoint(_off.copy(p).addScaledVector(way, toPlane), _q);
+        const off = _off.subVectors(_q, p);
+        const up = off.dot(way);
+        const side = Math.sqrt(Math.max(0, off.lengthSq() - up * up));
+        if (side > aside || Math.abs(up) > along || side > least + STACKED_M || (side >= least - STACKED_M && up <= top)) continue;
+        least = Math.min(least, side);
+        top = up;
+        out.face = face;
+        out.gap = off.length();
+        out.at.copy(_q);
+        out.normal.fromArray(this.normals, face * 3);
+        out.square = out.gap === 0 ? 1 : -off.dot(out.normal) / out.gap;
+      }
+    }
+    return out;
+  }
+
+  private search(node: number, p: THREE.Vector3, out: Nearest): void {
     const { nodes, order } = this;
     const count = nodes[node + 7]!;
     if (count > 0) {
-      for (let k = nodes[node + 6]!; k < nodes[node + 6]! + count; k++) this.offer(order[k]!, p, out, way);
+      for (let k = nodes[node + 6]!; k < nodes[node + 6]! + count; k++) this.offer(order[k]!, p, out);
       return;
     }
     const [left, right] = [node + NODE, nodes[node + 6]!];
     const toLeft = this.loadBox(left).distanceToPoint(p);
     const toRight = this.loadBox(right).distanceToPoint(p);
     const [first, second] = toLeft <= toRight ? [left, right] : [right, left];
-    if (Math.min(toLeft, toRight) <= out.gap + TIED_M) this.search(first, p, out, way);
-    if (Math.max(toLeft, toRight) <= out.gap + TIED_M) this.search(second, p, out, way);
+    if (Math.min(toLeft, toRight) <= out.gap + TIED_M) this.search(first, p, out);
+    if (Math.max(toLeft, toRight) <= out.gap + TIED_M) this.search(second, p, out);
   }
 
-  private offer(face: number, p: THREE.Vector3, out: Nearest, way: THREE.Vector3 | null): void {
-    if (way !== null && _off.fromArray(this.normals, face * 3).dot(way) < LOOKS_WAY) return;
+  private offer(face: number, p: THREE.Vector3, out: Nearest): void {
     this.load(face);
     _tri.closestPointToPoint(p, _q);
     const gap = _q.distanceTo(p);
@@ -141,11 +177,26 @@ export class Faces {
     out.normal.fromArray(this.normals, face * 3);
   }
 
+  /** This surface, its faces numbered as here, without those that look `way` by `least` (cosine) or less, or are under `area` (m²). */
+  lookingOut(way: THREE.Vector3, least: number, area: number): Faces {
+    const keep = new Uint8Array(this.triangles.length / 9);
+    for (const face of this.order) {
+      this.load(face);
+      if (_tri.getArea() >= area && this.normalOf(face, _off).dot(way) > least) keep[face] = 1;
+    }
+    return new Faces(this.name, this.triangles, keep);
+  }
+
+  /** How far (m) `p` stands over the plane of face `face`, past its edge or not. */
+  planeOver(face: number, p: THREE.Vector3): number {
+    return _off.subVectors(p, _a.fromArray(this.triangles, face * 9)).dot(_c.fromArray(this.normals, face * 3));
+  }
+
   /** How far (m) `p` stands over the one face `face`; NaN where it is past that face's edge. */
   levelOver(face: number, p: THREE.Vector3): number {
     this.load(face);
     const gap = _tri.closestPointToPoint(p, _q).distanceTo(p);
-    const level = _off.subVectors(p, _a).dot(_c.fromArray(this.normals, face * 3));
+    const level = this.planeOver(face, p);
     return gap > ON_IT_M && Math.abs(level) < gap * PAST_EDGE ? NaN : level;
   }
 

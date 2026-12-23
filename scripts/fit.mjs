@@ -41,10 +41,14 @@ function sweep() {
   const rows = [];
   const unclaimed = { known: new Set(), other: new Set() };
   const words = values.part?.split(",");
+  const isNamed = ({ part, kind }, word) => part.includes(word) || kind.includes(word);
+  // Of the other checkout (`FIT_ROOT`) a part it has not is told as not drawn there.
+  const unnamed = process.env.FIT_ROOT ? [] : (words ?? []).filter((word) => !styles.some((style) => builtFit(style).held.some((held) => isNamed(held, word))));
+  if (unnamed.length > 0) throw new Error(`no part or kind ${unnamed.join()} on ${styles.join()}`);
   for (const style of styles) {
     for (const state of states) {
       const fit = state === "built" ? builtFit(style) : new CarFit(style, state, carInFitState(style, state));
-      for (const { part, kind } of fit.held) if (words === undefined || words.some((word) => part.includes(word) || kind.includes(word))) rows.push(...fit.rows(part));
+      for (const held of fit.held) if (words === undefined || words.some((word) => isNamed(held, word))) rows.push(...fit.rows(held.part));
       const left = fit.unclaimed();
       for (const name of left.known) unclaimed.known.add(name);
       for (const name of left.other) unclaimed.other.add(name);

@@ -117,7 +117,7 @@ for code `main` had and removed).
   hits `panels.test.ts` reads. No row holds it.
 - **Wagon, struck front arch corner.** 23 cm² of skin before the bumper cover after a light hit (753 with nothing sunk). Sinking it
   further turns the skin in view beside it past 59°, seen as a slit. `car-bumper-drawn.test.ts` holds it to 25. It is
-  not the cover's ties: tied by any of five rules it reads the same, as does the monster's rear cover (7 cm², held to 15).
+  not the cover's ties: tied by any of five rules it reads the same, as does the monster's rear cover (7 cm², held to 8).
 - **Torn doors, hoods, lids and arches sink into the road.** Measured undented, each part of the seven cars laid down six ways for
   3 s, its shape as torn against the road: doors up to 235 mm under it (pickup), hoods 109 (wagon), arches 84 (wagon), trunk lids
   55, quarters 45; the mirrors, which fly as their boxes, hover up to 142 mm (wagon). Cause: a part has 20 contact points, taken
