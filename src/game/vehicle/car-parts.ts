@@ -44,6 +44,7 @@ import {
 } from "./car-wear.ts";
 import { LOOSE_BODIES, looseState, partState, PART_SLOTS } from "./part-state.ts";
 import { PART_KIND, PartSeat, looseOnCamera, partGeometry } from "./part-geometry.ts";
+import { showLamps } from "./bumper-lamps.ts";
 import { LIGHT_BAR_PLAN } from "./car-materials.ts";
 
 const _interior = new Float64Array(4);
@@ -1554,6 +1555,7 @@ export abstract class CarParts extends CarGlass {
     this.world.add(p.object);
     // Loose, the part is the world's, not the car's: the distance detail's cuts (`CarDetail`) took its meshes off the camera while it was on the car.
     looseOnCamera(p.object);
+    for (const mesh of this.bumperMeshes) if (mesh.parent === p.object) showLamps(mesh, true);
     boxShape(p.shape, p.object);
     if (p.region) this.trackShell(p);
     // Where the part sits about the body's centre of mass (a wreck's masses' centroid, else the box's): the car's spin carries it at ω × r, whatever else it is thrown with.

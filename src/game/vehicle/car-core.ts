@@ -65,13 +65,13 @@ const casterByStyle = new WeakMap<BodyStyle, THREE.BufferGeometry>();
 
 /**
  * The rest box of each mesh the crush skins, kept apart from its `boundingBox`: a ray skips a mesh whose `boundingBox` it misses, and a dent stands out of
- * the rest box, so whoever writes a skin drops the `boundingBox`. What the sim measures of an attached part reads this one.
+ * the rest box, so whoever writes a skin drops the `boundingBox`. What the sim measures of an attached part reads this one: a bumper's is its cover's alone, without the lamps on it.
  */
 export const REST_BOX = new WeakMap<THREE.BufferGeometry, THREE.Box3>();
 
 function keepRestBox(geometry: THREE.BufferGeometry): void {
   geometry.computeBoundingBox();
-  REST_BOX.set(geometry, geometry.boundingBox!.clone());
+  REST_BOX.set(geometry, coverBox(geometry));
 }
 
 /** A bumper's material is read at least this far (m) in from its face: a contact lies pressed into it, and the pickup's front cover is 13 cm deep. */
@@ -822,9 +822,9 @@ export abstract class CarCore {
     fitting.updateMatrix();
   }
 
-  /** The lamps in the bumpers' meshes drawn or not: a far car's go with its other small parts (`CarDetail`). */
+  /** The lamps in the meshes of the bumpers on the car drawn or not: a far car's go with its other small parts (`CarDetail`), a torn bumper's stay on it wherever its car is (`detachPart`). */
   showBumperLamps(on: boolean): void {
-    for (const mesh of this.bumperMeshes) showLamps(mesh, on);
+    for (let i = 0; i < 2; i++) if (!this.bumperParts[i]!.detached) showLamps(this.bumperMeshes[i]!, on);
   }
 
   /** The shell's rest skin back in `geo`, its normals the drawn rest ones (`normals`) or, with none, computed. */
