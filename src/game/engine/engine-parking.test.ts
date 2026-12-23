@@ -112,4 +112,17 @@ describe("given the real engine drawing a city race and then the derby", () => {
       await engine.warmsIdle();
     });
   }
+
+  it("when a scene is emptied while a car that is only hidden has lost its bumper, then the cover draws hold no part of it", () => {
+    const covers = engine["coverBatch"];
+    const car = engine["live"]()[0]!;
+    car["detachPart"](car["parts"].find((p) => p.name === BUMPER_F)!, 0);
+    covers.sync([car]);
+    const held = (): number => [covers["paint"], covers["glass"], covers["insides"]].reduce((sum, lane) => sum + lane["covers"].length, 0);
+    expect(held(), "the control: parts held").toBeGreaterThan(0);
+    car.group.visible = false;
+    engine["clearLocal"]();
+    car.group.visible = true;
+    expect(held(), "parts held once it is emptied").toBe(0);
+  });
 });
