@@ -109,10 +109,10 @@ describe("given a car's body paint, patched for the shared highlight cap, primer
     for (const term of ["clearcoatSpecularDirect", "clearcoatSpecularIndirect"]) expect(fragment.includes(`${term} = ( ${term} * `), `${term} is tinted`).toBe(true);
   });
 
-  it("when its shader is written, then WebGPU hashes with every number WebGL does, so a car's scratches and rivets lie in the same places", () => {
-    const { all, missing } = hashNumbers(compileHooks(paint).fragmentShader, litPaint());
+  it("when its shader is written, then WebGPU hashes with every number WebGL does, so a car's scratches and bare panels' tints lie in the same places", () => {
+    const { all, differing } = hashNumbers(compileHooks(paint).fragmentShader, litPaint());
     expect(all.length, "numbers in the GLSL's hashes").toBeGreaterThanOrEqual(4);
-    expect(missing.join(), "hash numbers WebGPU lacks").toBe("");
+    expect(differing.join(), "hash numbers that differ").toBe("");
   });
 
   it("when a sprayed copy of it is built, then the spray adds its colour layer", () => {

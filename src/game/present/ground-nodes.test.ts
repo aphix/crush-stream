@@ -103,9 +103,9 @@ describe("given the materials whose colour comes from hashed noise, built for bo
     for (const [name, material] of Object.entries({ rock: tagMaterial(new NatureMaterial(), MAT.GENERIC), tree: tagMaterial(new LeafMaterial(), MAT.GENERIC), terrain: mottled, strip, bricks, pool })) {
       const node = renderer.library.fromMaterial(material);
       must(node instanceof NodeMaterial, "a node material");
-      const { all, missing } = hashNumbers(compileHooks(material).fragmentShader, buildShader(renderer, new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material), node, scene).fragment);
+      const { all, differing } = hashNumbers(compileHooks(material).fragmentShader, buildShader(renderer, new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material), node, scene).fragment);
       expect(all.length, `${name}: numbers in the GLSL's hashes`).toBeGreaterThanOrEqual(2);
-      expect(missing.join(), `${name}: hash numbers WebGPU lacks`).toBe("");
+      expect(differing.join(), `${name}: hash numbers that differ`).toBe("");
     }
   });
 });

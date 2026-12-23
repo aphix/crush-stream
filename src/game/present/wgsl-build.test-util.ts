@@ -218,12 +218,20 @@ export function branchedImplicitReads(wgsl: string): string[] {
 const HASH_CODE = /\b\w*hash\w*\s*\([^)]*\)\s*\{[^}]*\}|\bfract\(\s*sin\([^;]*;/gi;
 const LITERAL = /(?<![\w.])(?:0x[0-9a-f]+|\d+(?:\.\d*)?(?:e[-+]?\d+)?)/gi;
 const literalsOf = (shader: string): Set<number> => new Set(Array.from(shader.matchAll(LITERAL), ([text]) => Number(text)));
+/** A number a shader multiplies or xors by; over `HASH_SCALE_FROM` only a hash does. */
+const SCALED_BY = /[*^]\s*(\d+(?:\.\d+)?)/g;
+const HASH_SCALE_FROM = 10_000;
 
-/** The numbers of a material's GLSL hashes, and those of them its WGSL nowhere has (a divisor may be written as its reciprocal). One number off is another noise: every patch, star and scratch it places stands somewhere else. */
-export function hashNumbers(glsl: string, wgsl: string): { all: number[]; missing: number[] } {
-  const all = [...literalsOf((glsl.match(HASH_CODE) ?? []).join("\n"))];
+/**
+ * The numbers of a material's GLSL hashes, and those that differ in its WGSL: a hash number it nowhere has (a divisor may be written as its reciprocal), and a hash's scale the GLSL has not, which shows a wrong
+ * number where a second hash of the same shader still has the right one. One number off is another noise: every patch, star and scratch it places stands somewhere else.
+ */
+export function hashNumbers(glsl: string, wgsl: string): { all: number[]; differing: number[] } {
+  const all = literalsOf((glsl.match(HASH_CODE) ?? []).join("\n"));
   const have = literalsOf(wgsl);
-  return { all, missing: all.filter((value) => !have.has(value) && !have.has(1 / value)) };
+  const missing = [...all].filter((value) => !have.has(value) && !have.has(1 / value));
+  const scales = new Set(Array.from(wgsl.matchAll(SCALED_BY), ([, text]) => Number(text)));
+  return { all: [...all], differing: [...missing, ...[...scales].filter((value) => value > HASH_SCALE_FROM && !all.has(value))] };
 }
 
 /** How many reads of a texture at a fixed mip level a stage makes (`.level()` in the graph). */

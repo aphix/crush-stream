@@ -113,9 +113,9 @@ describe("given the sky dome on the WebGPU path", () => {
     const { dome, material } = domeNodes();
     const drawn = materialOf(dome.mesh);
     must(drawn instanceof THREE.ShaderMaterial, "the dome is drawn by a ShaderMaterial");
-    const { all, missing } = hashNumbers(drawn.fragmentShader, buildShader(shaderRenderer(element()), dome.mesh, material).fragment);
+    const { all, differing } = hashNumbers(drawn.fragmentShader, buildShader(shaderRenderer(element()), dome.mesh, material).fragment);
     expect(all.length, "numbers in the GLSL's hashes").toBeGreaterThanOrEqual(3);
-    expect(missing.join(), "hash numbers WebGPU lacks").toBe("");
+    expect(differing.join(), "hash numbers that differ").toBe("");
   });
 
   it("when its fragment stage is built, then the picture's bearing is in it", () => {
