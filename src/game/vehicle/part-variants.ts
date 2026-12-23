@@ -542,6 +542,33 @@ function clearRidges(skin: LampSkin, line: readonly SkinPoint[], points: readonl
   for (const [i, lift] of lifts.entries()) outer(i).p.addScaledVector(outer(i).n, lift);
 }
 
+/** The closed `line` on the fewest of its own points that keep every other within `off` (m) of it (Douglas and Peucker 1973). */
+function fewestPoints(line: readonly SkinPoint[], off: number): SkinPoint[] {
+  const n = line.length;
+  const away = line.map(({ p }) => p.distanceToSquared(line[0]!.p));
+  const across = away.indexOf(Math.max(...away));
+  const kept = new Set([0, across]);
+  const [span, near] = [new THREE.Line3(), new THREE.Vector3()];
+  /** Keeps the point between `a` and `b` farthest from their chord where it stands over `off` off it, then looks on either side of it. */
+  const split = (a: number, b: number, most: number): void => {
+    span.set(line[a]!.p, line[b % n]!.p);
+    let at = -1;
+    for (let i = a + 1; i < b; i++) {
+      const d = span.closestPointToPoint(line[i]!.p, true, near).distanceTo(line[i]!.p);
+      if (d <= most) continue;
+      most = d;
+      at = i;
+    }
+    if (at < 0) return;
+    kept.add(at);
+    split(a, at, off);
+    split(at, b, off);
+  };
+  split(0, across, off);
+  split(across, n, off);
+  return line.filter((_, i) => kept.has(i));
+}
+
 /** Rows of points along the closed `line`, each `[out, up]` off its line point: out across the line (away from the loop's inside) and met on the skin again, so a bezel's foot hugs a curving corner; then up along the skin normal. Stitched into quads that face out. `foot`: the outer row is kept that far (m) over the skin between its points too (`clearRidges`). */
 function lampRibbon(skin: LampSkin, line: readonly SkinPoint[], rows: readonly (readonly [number, number])[], foot: number | null = null): Patch {
   const n = line.length;
@@ -626,6 +653,8 @@ function patchGeometry(patch: Patch, up: number): [THREE.BufferGeometry, THREE.B
 const THIN_OFF = 0.0003;
 const THIN_AREA = 0.03;
 const THIN_CORNER = 0.97;
+/** A bumper lamp's bezel runs along its rim on points this near (m) to it: its slope stands further than that over the lens and the cover. */
+const RIM_OFF = 0.0006;
 
 const cornersOf = (geo: THREE.BufferGeometry): THREE.Triangle[] => {
   const [position, index] = [geo.getAttribute("position"), geo.getIndex()!];
@@ -751,10 +780,11 @@ function buildShape(shape: LampShape, skin: LampSkin, tone: (geo: THREE.BufferGe
     for (const [i, l] of loops.entries()) {
       const rim = drapes[i]!.rim(l);
       if (bumper) {
+        const run = fewestPoints(rim, RIM_OFF);
         const crest = [-LAMP_SHAPE.lap, LAMP_SHAPE.lens + LAMP_SHAPE.crest + lift] as const;
-        pieces.push([lampRibbon(skin, rim, [crest, [LAMP_SHAPE.bezel, lift + LAMP_SHAPE.foot]], lift + LAMP_SHAPE.foot), 0, rimTone, LAMP_LAYER.bezel]);
+        pieces.push([lampRibbon(skin, run, [crest, [LAMP_SHAPE.bezel, lift + LAMP_SHAPE.foot]], lift + LAMP_SHAPE.foot), 0, rimTone, LAMP_LAYER.bezel]);
         // Apart from the slope, so each is thinned as far as its own shape lets it.
-        pieces.push([lampRibbon(skin, rim, [[-LAMP_SHAPE.lap, LAMP_SHAPE.lens + LAMP_SHAPE.wall + lift], crest]), 0, rimTone, LAMP_LAYER.bezel]);
+        pieces.push([lampRibbon(skin, run, [[-LAMP_SHAPE.lap, LAMP_SHAPE.lens + LAMP_SHAPE.wall + lift], crest]), 0, rimTone, LAMP_LAYER.bezel]);
       } else pieces.push([lampRibbon(skin, rim, lip.slice(0, 2)), 0, rimTone, LAMP_LAYER.bezel], [lampRibbon(skin, rim, lip.slice(1)), 0, rimTone, LAMP_LAYER.foot]);
     }
   }
