@@ -18,7 +18,7 @@ const INSIDE_VERTICES = 512;
 const INSIDE_INDICES = 1200;
 /** The seed triangle's vertices and indices, at the front of every lane: always in the draw range, so the program links at boot. */
 const SEED = 3;
-/** A part's bone while nothing draws it: every vertex of the part collapses onto one point, so its triangles draw nothing. */
+/** A part's bone while nothing draws it: every vertex of the part collapses onto one point, so its triangles draw nothing. Shared by all such bones: not to be written. */
 const GONE = new THREE.Matrix4().makeScale(0, 0, 0);
 /** What a part's shape is copied as: the rest of the lane's attributes are its own. */
 const SHAPE = ["position", "normal"] as const;
@@ -51,13 +51,16 @@ function insideOf(source: THREE.BufferGeometry): Pick<Cover, "vertices" | "index
 
 /**
  * Every cut part that wears one material, merged in one rigidly skinned mesh: one draw on any browser (Firefox has no multi-draw).
- * A part's vertices are copied in once, in its own frame, and again when its shape changes; each frame its bone takes the
- * part's world matrix, or collapses it while no car draws it there.
+ * A part's vertices are copied in once, in its own frame, and again when its shape changes. Its bone's world matrix IS the part's
+ * own (`GONE` while no car draws it there), so a part that moves costs no copy; nothing here may write through a bone.
  */
 class CoverLane {
   readonly mesh: THREE.SkinnedMesh;
   private covers: Cover[] = [];
   private readonly bySource = new Map<THREE.BufferGeometry, Cover>();
+  /** The covers in the order the last frame drew them, and how many this frame has drawn: a field that stays the same is drawn in the same order, so its parts need no lookup. */
+  private readonly order: Cover[] = [];
+  private drawn = 0;
   private bones: THREE.Bone[] = [];
   private maxVertices: number;
   private maxIndices: number;
@@ -83,6 +86,7 @@ class CoverLane {
 
   begin(): void {
     this.frame++;
+    this.drawn = 0;
   }
 
   /** Draw `part` this frame where it stands, in its material's colour (a privacy pane's darkened, a frit's black: its `GLASS_ATTRIBUTE`). */
@@ -93,15 +97,19 @@ class CoverLane {
   /** Draw `source` this frame where `part` stands, in `color`. */
   put(part: THREE.Object3D, source: THREE.BufferGeometry, color: THREE.Color): void {
     const version = (source.attributes.position as THREE.BufferAttribute).version;
-    let cover = this.bySource.get(source);
-    if (cover === undefined) cover = this.register(source, version);
-    else if (cover.version !== version) {
+    const turn = this.drawn++;
+    let cover = this.order[turn];
+    if (cover === undefined || cover.source !== source) {
+      cover = this.bySource.get(source) ?? this.register(source, version);
+      this.order[turn] = cover;
+    }
+    if (cover.version !== version) {
       this.copyShape(cover);
       cover.version = version;
     }
     if (!cover.color.equals(color)) this.paint(cover, color);
     cover.seen = this.frame;
-    cover.bone.matrixWorld.copy(part.matrixWorld);
+    cover.bone.matrixWorld = part.matrixWorld;
   }
 
   /** Collapse what this frame did not draw; the lane draws nothing while it covers nothing, unless `keep` (the warm draws it: every bone collapsed, nothing lands). The draw runs over the covers drawn this frame only. */
@@ -112,7 +120,7 @@ class CoverLane {
       const cover = this.covers[i]!;
       const seen = cover.seen === this.frame;
       if (seen) shown = true;
-      else cover.bone.matrixWorld.copy(GONE);
+      else cover.bone.matrixWorld = GONE;
       if (seen !== cover.packed) stale = true;
     }
     this.mesh.visible = shown;
@@ -200,12 +208,13 @@ class CoverLane {
 
   /** Empties the lane, its buffers kept: cars that are gone take up no room of the next field's. */
   clear(): void {
-    for (const cover of this.covers) cover.bone.matrixWorld.copy(GONE);
+    for (const cover of this.covers) cover.bone.matrixWorld = GONE;
     this.forget();
   }
 
   private forget(): void {
     this.covers = [];
+    this.order.length = 0;
     this.bySource.clear();
     this.vertexCount = SEED;
     this.indexCount = SEED;
@@ -228,10 +237,10 @@ class CoverLane {
     old.dispose();
     if (kept.length + 2 > this.bones.length) this.bind(this.bones.length * 2);
     this.forget();
-    // In order: a part's new bone is never after its old one, so no copy lands on a bone still to be read.
+    // In order: a part's new bone is never after its old one, so none is set that is still to be read.
     for (const c of kept) {
       const moved = this.register(c.source, c.version);
-      moved.bone.matrixWorld.copy(c.bone.matrixWorld);
+      moved.bone.matrixWorld = c.bone.matrixWorld;
       this.paint(moved, c.color);
     }
   }
@@ -254,7 +263,7 @@ class CoverLane {
     const old = this.mesh.skeleton;
     this.bones = Array.from({ length: count }, () => {
       const bone = new THREE.Bone();
-      bone.matrixWorld.copy(GONE);
+      bone.matrixWorld = GONE;
       return bone;
     });
     const boneInverses = Array.from({ length: count }, () => new THREE.Matrix4());
