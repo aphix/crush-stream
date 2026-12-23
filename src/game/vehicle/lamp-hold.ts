@@ -101,7 +101,8 @@ export function lampHoldOf(style: BodyStyle, kind: LampKind, side: number, skin:
   const holds = spreadOut(points, HOLDS);
   const faces = facesUnder(skin, points, out);
   if (faces.length === 0) throw new Error(`${style.id}: no skin under its ${key} lamp`);
-  const flat = (list: readonly THREE.Vector3[]): number[] => holds.flatMap((v) => list[v]!.toArray());
+  // Not three's `toArray`: grown fresh arrays at a car's build slow its every per-frame caller.
+  const flat = (list: readonly THREE.Vector3[]): number[] => holds.flatMap((v) => [list[v]!.x, list[v]!.y, list[v]!.z]);
   const tie = tieToFaces(flat(points), holds.map((_, i) => i * 3), skin.getAttribute("position").array, faces);
   const anchor = anchorOnSkin(skin, origin, turn);
   const hold: LampHold = {
