@@ -23,6 +23,8 @@ const FACES_IT = 0.2;
 /** A face that looks out of the car's end by more than this (cosine) is its nose or tail, an inner panel's or a return's is not; one under this (m²) tells no height, its normal swings with every dent. */
 const LOOKS_OUT = 0.3;
 const TELLS_M2 = 1e-5;
+/** What the game may hold a grille or a plate by (`fitting-hold.ts`): never the hood, though its lip can be nearer. */
+const HOLDS: readonly string[] = ["body", "front cover", "rear cover", "boot lid"] satisfies SurfaceName[];
 /** A point in every car's cabin (car frame, m): a pane or its trim looks away from it. */
 const CABIN = new THREE.Vector3(0, 0.9, 0);
 
@@ -259,7 +261,7 @@ export class CarFit {
     const { min, max } = new THREE.Box3().setFromBufferAttribute(held.shape.geometry.getAttribute("position") as THREE.BufferAttribute);
     const matrix = this.laidFrame(held.rides).clone().multiply(held.shape.object.matrixWorld);
     const corners = [0, 1, 2, 3].map((k) => new THREE.Vector3(k & 1 ? max.x : min.x, k & 2 ? max.y : min.y, (min.z + max.z) / 2).applyMatrix4(matrix));
-    return { corners, surfaces: this.surfacesOf(held).flat() };
+    return { corners, surfaces: this.surfacesOf(held).flat().filter(({ name }) => HOLDS.includes(name)) };
   }
 
   private read(held: Held): Reading {
