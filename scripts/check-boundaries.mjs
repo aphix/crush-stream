@@ -140,7 +140,7 @@ const HOT = {
   "src/game/vehicle/car-parts.ts": ["shellSkin", "standBar", "placeBar", "syncAttachedParts", "advanceFlap", "poseParts", "settleParts", "poseOwed", "followParts", "paneFramed", "evaluateBreakage", "stepLooseParts", "freeObjects", "partsOffRest", "seatMirror"],
   "src/game/vehicle/buffer-store.ts": ["storeFloat", "storeMatrix"],
   "src/game/vehicle/wheel-batch.ts": ["begin", "add", "end"],
-  "src/game/vehicle/interior.ts": ["foldSeats", "roofDrop", "poseBar", "fitBar"],
+  "src/game/vehicle/interior.ts": ["foldSeats", "roofDrop", "poseBar", "fitBar", "barMoved", "barWaits"],
   "src/game/vehicle/bar-hold.ts": ["barInside"],
   "src/game/vehicle/part-geometry.ts": ["standOn", "placeOnStand"],
   "src/game/vehicle/loose-step.ts": ["stepLoose", "landOn"],

@@ -196,7 +196,7 @@ export class CarFit {
 
   /** From the world to where a part is read: a bumper that hangs by its hinge takes its cover, lamps and fitting down with it, so what rides it is read at the pose its cover was laid in; a fitting that stays on the body (`PartSeat.standOn`) is read where it is. */
   private laidFrame(rides: DetachPart | null, object: THREE.Object3D): THREE.Matrix4 {
-    if (object instanceof PartSeat && object.stands) return this.inverse;
+    if (object instanceof PartSeat && object["stand"] !== null) return this.inverse;
     const i = this.car["bumperParts"].findIndex((part) => part === rides);
     const loose = this.loose(rides);
     if (i < 0 || loose !== null) return this.frame(loose);

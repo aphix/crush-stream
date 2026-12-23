@@ -333,7 +333,7 @@ export class DeformableCar extends CarParts {
     this.group.rotation.set(0, 0, 0);
     this.interior.scale.set(1, 1, 1);
     this.interior.position.set(0, 0, 0);
-    this.cabin.fit(null);
+    this.cabin.fit(null, 0);
     this.cabin.squeezeUnderRoof(null);
 
     this.endAgo.fill(9);
@@ -1305,6 +1305,8 @@ export class DeformableCar extends CarParts {
 
     if (owe && this.deform.skinBaked && !this.hoodPart.detached && this.hoodPart.hingeT !== this.hoodRidgeAt) this.deform.skinOwed = true;
     this.scratches.load(parts.scrapes, parts.scrapeCount);
+    // A bumper the host tore off or bent open bares its crash bar, and no skin need be owed that would fit it (`drawNetSkin`).
+    if (this.deform.massActive && this.cabin.barWaits()) this.fitInterior();
     this.finishSkin();
   }
 

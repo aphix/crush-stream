@@ -199,12 +199,12 @@ describe("given cars whose crash moves the engine bay, the crash bars and the ca
   const expected = new THREE.Matrix4();
   const asBuilt = new THREE.Matrix4();
 
-  /** Each seat's flag, and for a static seat in the scene graph its world matrix against `parent × compose(position, quaternion, scale)`; on a `dented` car one that leans is read by its matrix, and stands as built by the other three. */
+  /** Each seat's flag (a crash bar is live only on a crashed car, while it is in view), and for a seat that is not `LIVE`, in the scene graph, its world matrix against `parent × compose(position, quaternion, scale)`; on a `dented` car one that leans is read by its matrix, and stands as built by the other three. */
   const assertSeats = (car: DeformableCar, what: string, dented = false): void => {
     car.group.updateMatrixWorld(true);
     for (const seat of car.partSeats) {
       const live = LIVE.includes(seat.kind);
-      expect(seat.matrixAutoUpdate, `${what}: kind ${seat.kind} matrixAutoUpdate`).toBe(live);
+      expect(seat.matrixAutoUpdate, `${what}: kind ${seat.kind} matrixAutoUpdate`).toBe(live || (dented && seat.kind === PART_KIND.crashBar && seat.showIf!()));
       if (live || seat.parent === null) continue;
       own.compose(seat.position, seat.quaternion, seat.scale);
       if (dented && LEANING.includes(seat.kind)) {
@@ -229,7 +229,7 @@ describe("given cars whose crash moves the engine bay, the crash bars and the ca
     return far;
   };
 
-  test("when a car is crashed and refitted, then every static part seat stays out of the per-frame matrix update and its world matrix is its parent's times its own pose", () => {
+  test("when a car is crashed and refitted, then every static part seat, and a crash bar out of view, stays out of the per-frame matrix update and its world matrix is its parent's times its own pose", () => {
     const scene = new THREE.Scene();
     for (const id of CAR_STYLE_IDS) {
       const car = new DeformableCar(paint(), scene, null, id);
@@ -250,6 +250,7 @@ describe("given cars whose crash moves the engine bay, the crash bars and the ca
         const card = car.partSeats[PART_KIND.liningL]!.matrix.elements;
         expect(Math.max(...card.map((v, k) => Math.abs(v - asBuilt.elements[k]!))), "the control: the load leaned the left door card").toBeGreaterThan(1e-4);
       }
+      expect(car.cabin.bars.some((bar) => bar.showIf!()), `${state}: the control: whether a crash bar is in view`).toBe(state === "headon");
       assertSeats(car, `${state} crashed`, true);
       car.resetVisual();
       assertSeats(car, `${state} refitted`);
@@ -695,7 +696,7 @@ describe("given a pickup wreck whose front-right hub a crush carried 0.3 m inboa
     must(hub, "fixture: the front-right hub");
     hub.shoveX = -HUB_CARRIED_IN_M;
     car.deform.massActive = true;
-    car.cabin.fit(car.deform);
+    car.cabin.fit(car.deform, car.skinSerial);
     const face = car.frame.wheels[1]![0] - HUB_CARRIED_IN_M - car.frame.rig.tyre.halfW;
     const seats = car.partSeats.filter((s) => s.kind === PART_KIND.engineBay || (s.kind === PART_KIND.crashBar && s.position.z > 0));
     let reach = -Infinity;
