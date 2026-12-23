@@ -40,7 +40,11 @@ describe("given every part torn off a car, whose contact points are the drawn po
       expect(whole.size, `${id}: parts read undented`).toBeGreaterThanOrEqual(10);
       for (const hit of ["front", "rear"] as const) {
         const dented = tornPoints(made(hit), `${id} hit on its ${hit}`);
-        const moved = [...dented].filter(([name, points]) => firstMismatch(points, whole.get(name)!) !== undefined);
+        // One with no points undented (a flat tailgate fills its box) flies as its shell only for its dent.
+        const moved = [...dented].filter(([name, points]) => {
+          const before = whole.get(name);
+          return before === undefined || firstMismatch(points, before) !== undefined;
+        });
         expect(moved.length, `the control: parts the ${hit} hit dented, of ${dented.size} read`).toBeGreaterThan(0);
       }
     });
