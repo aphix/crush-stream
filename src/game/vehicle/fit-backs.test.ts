@@ -9,7 +9,6 @@ import { type Hollow, ON_CAR, onCarBacks, TORN_FROM, tornBacks, wheelBacks } fro
 const SEEN_THROUGH = 5;
 /**
  * Those with a gap of their own, by part and state: what each measured, rounded up; in any other state a part has the common limit.
- * TODO-MEASURE: all were measured before the grilles and crash bars were held to the nose (round 25); `front light`, `rear light` and `beaten` are not measured yet.
  */
 const KNOWN: Readonly<Record<string, number>> = {
   // A corner of the hood's turned edge.
@@ -23,12 +22,15 @@ const KNOWN: Readonly<Record<string, number>> = {
   "hatchback trunk, torn, side hard": 13,
   // Bent by the hit, low at its front edge.
   "pickup doorL, on, side hard": 29,
-  // Snug bumpers, which draw no inside, on a lifted body they stand clear of: seen from low beside its wheels.
+  // Snug bumpers, which draw no inside (the hinge of each at 0 in its state), on a lifted body they stand clear of: seen from low beside its wheels.
   "monster bumperF, on, open": 18,
   "monster bumperF, on, rear hard": 42,
-  "monster bumperR, on, open": 26,
+  "monster bumperR, on, front light": 28,
   "monster bumperR, on, corner hard": 37,
   "monster bumperR, on, side hard": 31,
+  "monster bumperR, on, beaten": 33,
+  // The same, from behind and above.
+  "monster bumperF, on, rear light": 19,
   // The same, its flank pushed in past the bumper's end.
   "monster bumperF, on, side hard": 184,
 };
