@@ -16,7 +16,8 @@ const KNOWN: Readonly<Record<string, number>> = {
   "off, hatchback trunk": 17,
   // A door bent by a hard side hit, low at its front edge.
   "on, pickup doorL": 29,
-  // Snug bumpers, which draw no inside: behind the monster's, which stand clear of a lifted body, from low beside its wheels (the front's most after a side hit).
+  // Snug bumpers, which draw no inside: into the hatchback's from above after a hard side hit, and behind the monster's, which stand clear of a lifted body, from low beside its wheels (the front's most after a side hit).
+  "on, hatchback bumperR": 50,
   "on, monster bumperF": 184,
   "on, monster bumperR": 37,
 };
