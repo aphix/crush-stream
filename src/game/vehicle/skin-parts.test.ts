@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { CAR_STYLE_IDS, type CarStyleId } from "./car-variants.ts";
-import { CarFit } from "./fit-read.test-util.ts";
+import { builtFit, CarFit } from "./fit-read.test-util.ts";
 import { carInFitState, type FitState } from "./fit-states.test-util.ts";
+import { HIDDEN_CM2 } from "./fit-table.test-util.ts";
 
 const NOSE_HITS: readonly FitState[] = ["corner light", "front hard"];
 /** The most (cm²) more than as built that may show before a part after such a hit, by its kind. */
@@ -39,5 +40,15 @@ describe("given a car of each style whose nose took a light corner hit, or a har
         }
       });
     }
+  }
+});
+
+describe("given a car of each style as built", () => {
+  for (const id of CAR_STYLE_IDS) {
+    it(`when the ${id}'s grille is looked at from straight ahead, then no skin shows between its bars`, () => {
+      const { through } = builtFit(id).rows("grille")[0]!;
+      expect(through, "the control: the grille is looked at").not.toBeNull();
+      expect(through!.cm2, `${id} grille as built: cm² of skin before it`).toBeLessThanOrEqual(HIDDEN_CM2);
+    });
   }
 });
