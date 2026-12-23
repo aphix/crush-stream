@@ -8,6 +8,7 @@ import { coverOf, coverReading, gapToSkin, hiddenOf, solidFaces, trianglesOf } f
 import { BUMPER_COVERS } from "./bumper-covers.ts";
 import { darkFace } from "./bumper-dark.test-util.ts";
 import { fitCover } from "./bumper-fit.test-util.ts";
+import { movedOff, standsOf } from "./fitting-stand.test-util.ts";
 import { makeBumperShell } from "./car-bumper-shell.ts";
 import { makeBumperGeometry } from "./car-mesh.ts";
 import { DeformableCar } from "./car.ts";
@@ -38,6 +39,9 @@ const DARK_BEFORE: readonly (readonly [id: (typeof CAR_STYLE_IDS)[number], front
 const DARK_KEPT = 0.8;
 /** Landing dents push a torn bumper's drawn skin in and out by up to 5 cm where it meets no contact point: its lowest drawn point may stand this far (m) under the road. The deepest reads 34 mm (the police's rear), the next 27 (the coupe's front). */
 const SINKS = 0.04;
+/** A corner hit at this speed (km/h) turns a bumper the most of those that leave it on; the most (m) a corner of its grille or plate may then come off, or sink into, what it stands on. */
+const CORNER_KPH = 24;
+const FITTING_M = 0.02;
 /** A torn bumper is dropped this far (m) beside its car and left this long (s). */
 const DROP_X = 6;
 const DROP_S = 4;
@@ -144,25 +148,24 @@ describe("given a car whose bumper a light hit pushed in 5 cm", () => {
   }
 });
 
-describe("given a car whose bumper carries a grille or a plate and a light hit pushed that bumper in 5 cm", () => {
-  /** How far (m) the middle of bumper `i`'s fitting stands off the nearest vertex of its cover. */
-  const standOff = (car: DeformableCar, i: number): number => {
-    const fitting = car["fittingOf"](i);
-    const middle = new THREE.Box3().setFromBufferAttribute(fitting.drawn.getAttribute("position") as THREE.BufferAttribute).getCenter(new THREE.Vector3()).applyMatrix4(fitting.matrix);
-    const position = car["bumperMeshes"][i]!.geometry.getAttribute("position");
-    const p = new THREE.Vector3();
-    let least = Infinity;
-    for (const v of car["coverRides"][i]!.points) least = Math.min(least, p.fromBufferAttribute(position, v / 3).distanceTo(middle));
-    return least;
-  };
-  for (const [id, front] of [["sedan", true], ["pickup", true], ["sedan", false], ["monster", false]] as const) {
-    it(`when the ${id}'s ${front ? "grille" : "plate"} is read before and after, then it moved with its cover and stands within 2 cm of as far off it as built`, () => {
+describe("given a car whose bumper carries a grille or a plate", () => {
+  for (const [id, front] of ENDS) {
+    // The hatchback's and the wagon's rear bumpers carry no plate.
+    if (!front && CAR_STYLES[id].bumpers.rear.plateless) continue;
+    const what = front ? "grille" : "plate";
+    it(`when a light hit has dented the ${id}'s ${front ? "front" : "rear"}, and a ${CORNER_KPH} km/h one its corner, then each corner of its ${what} stands within ${FITTING_M * 100} cm of as far over the cover or the body behind it as built`, () => {
       const i = front ? 0 : 1;
       const built = new DeformableCar(paint(), new THREE.Scene(), null, id);
-      const { car } = dentedCar(id, front);
-      car.updateSkin();
-      expect(car["fittingOf"](i).position.distanceTo(built["fittingOf"](i).position), "the control: it moved on its bumper (m)").toBeGreaterThan(1e-4);
-      expect(Math.abs(standOff(car, i) - standOff(built, i)), "nearer or further off its cover than built (m)").toBeLessThan(0.02);
+      const stands = standsOf(built, front);
+      const cornered = new DeformableCar(paint(), new THREE.Scene(), null, id);
+      runWall(CORNER_KPH, 0.4, front ? "front" : "rear", { car: cornered });
+      for (const [hit, car] of [["light hit", dentedCar(id, front).car], ["corner hit", cornered]] as const) {
+        expect(car["bumperParts"][i].detached, `the control: the ${hit} left the bumper on`).toBe(false);
+        const moved = movedOff(car, front, stands);
+        expect(car["fittingOf"](i).position.distanceTo(built["fittingOf"](i).position), "the control: it moved on its bumper (m)").toBeGreaterThan(1e-4);
+        const read = moved.map((m, k) => `${(m * 100).toFixed(1)} off the ${stands[k]!.on}`).join(", ");
+        expect(Math.max(...moved.map(Math.abs)), `${id} ${what}, ${hit}: its corners' travel off what they stand on (cm): ${read}`).toBeLessThan(FITTING_M);
+      }
     });
   }
 });
