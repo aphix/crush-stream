@@ -61,7 +61,7 @@ function grille(): THREE.BufferGeometry {
 /** The plate's centre over the rear bumper's seat (m) where the bumper sets no `plate` height. */
 export const PLATE_RISE = 0.03;
 /**
- * The number plate in rear-bumper space; the tail lamps sit on the body, a style's bumper lamps and diffuser join it (`part-variants.ts`).
+ * The number plate in rear-bumper space; the tail lamps sit on the body, a style's bumper lamps in the bumper's own mesh (`bumper-lamps.ts`).
  * The bumper's seat is 0.05 m inside the body's tail station, so the plate stands 8 cm behind the seat, 2 cm proud of the tail face.
  */
 function tailTrim(): THREE.BufferGeometry {
