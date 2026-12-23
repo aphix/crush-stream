@@ -113,19 +113,19 @@ export function comesThrough(under: Drawn, over: Drawn, pixel: number, { least, 
   return ahead >= least && ahead <= most && square >= facing && ahead * Math.sqrt(Math.max(0, 1 - square * square)) < beside;
 }
 
-/** What shows: its area (cm²) and the middle one of its pixels in reading order (null: none), as `depth` stands there. */
+/** What shows: its area (cm²) and the middle one of its pixels in reading order (null: none). */
 export interface Shown {
   cm2: number;
   at: THREE.Vector3 | null;
 }
 
-/** The pixels of `view` that `counts`, bar those whose place is one of `unless`. */
-export function shownIn(view: View, depth: Float64Array, counts: (pixel: number) => boolean, unless: ((met: THREE.Vector3) => boolean) | null = null): Shown {
+/** The pixels of `view` that `counts`, bar those whose place (`depthAt` there) is one of `unless`. */
+export function shownIn(view: View, depthAt: (pixel: number) => number, counts: (pixel: number) => boolean, unless: ((met: THREE.Vector3) => boolean) | null = null): Shown {
   const met = new THREE.Vector3();
   const place = (pixel: number): THREE.Vector3 =>
-    met.copy(view.right).multiplyScalar(view.left + (pixel % view.width) * view.grain).addScaledVector(view.up, view.bottom + Math.floor(pixel / view.width) * view.grain).addScaledVector(view.toEye, Math.max(depth[pixel]!, -1e3));
+    met.copy(view.right).multiplyScalar(view.left + (pixel % view.width) * view.grain).addScaledVector(view.up, view.bottom + Math.floor(pixel / view.width) * view.grain).addScaledVector(view.toEye, depthAt(pixel));
   const pixels: number[] = [];
-  for (let pixel = 0; pixel < depth.length; pixel++) if (counts(pixel) && !(unless !== null && unless(place(pixel)))) pixels.push(pixel);
+  for (let pixel = 0; pixel < view.width * view.height; pixel++) if (counts(pixel) && !(unless !== null && unless(place(pixel)))) pixels.push(pixel);
   return { cm2: pixels.length * view.grain * view.grain * 1e4, at: pixels.length === 0 ? null : place(pixels[pixels.length >> 1]!).clone() };
 }
 
@@ -134,5 +134,5 @@ export function shownThrough(part: Triangles, over: Triangles, toEye: THREE.Vect
   const view = viewOver(part, toEye, grain, grain);
   const [own, front] = [drawnIn(part, view, true), drawnIn(over, view, false)];
   const inside = insideOf(own, view, rule.inside);
-  return shownIn(view, front.depth, (pixel) => inside[pixel] === 1 && comesThrough(own, front, pixel, rule), unless);
+  return shownIn(view, (pixel) => front.depth[pixel]!, (pixel) => inside[pixel] === 1 && comesThrough(own, front, pixel, rule), unless);
 }

@@ -9,8 +9,8 @@ const MEASURE = /\/(surface-(faces|fit|view)|fit-(read|states|table)|lamp-cover)
 
 registerHooks({
   resolve(specifier, context, next) {
-    // Packages always come from this checkout: the other may have none installed, and two copies of three share no classes.
-    if (!/^(\.|\/|file:|node:|data:)/.test(specifier)) return next(specifier, { ...context, parentURL: `${own}package.json` });
+    // The other checkout's own files take their packages from this one: it may have none installed, and two copies of three share no classes.
+    if (context.parentURL?.startsWith(`${other}src/`) && !/^(\.|\/|file:|node:|data:)/.test(specifier)) return next(specifier, { ...context, parentURL: `${own}package.json` });
     const found = next(specifier, context);
     if (!found.url.startsWith(`${own}src/`) || MEASURE.test(found.url)) return found;
     const there = `${other}${found.url.slice(own.length)}`;

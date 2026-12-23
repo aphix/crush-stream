@@ -176,8 +176,14 @@ function besideOf(depth: Float64Array, { width, height }: View): Float64Array {
   return along(along(depth, 1, width, width, height), width, height, 1, width);
 }
 
-/** Whether each fault shows at a pixel of what `toEye` sees of `unit` and the `skin` round it; and how near the eye the nearest of it stands there. */
-function seenFrom(unit: LampUnit, all: number[], skin: number[], toEye: THREE.Vector3): { view: View; depth: Float64Array; faults: Record<Fault, (pixel: number) => boolean> } {
+/** What one eye sees of a lamp and the skin round it: how near it the nearest of them stands at a pixel, and whether each fault shows there. */
+interface Seen {
+  view: View;
+  depthAt: (pixel: number) => number;
+  faults: Record<Fault, (pixel: number) => boolean>;
+}
+
+function seenFrom(unit: LampUnit, all: number[], skin: number[], toEye: THREE.Vector3): Seen {
   const view = viewOver(all, toEye, GRAIN, MARGIN);
   const layers = unit.layers.map((triangles, layer) => drawnIn(triangles, view, true, unit.normals[layer]!));
   const [lens, cell, inlay, bezel] = [layers[LENS]!, layers[CELL]!, layers[INLAY]!, layers[BEZEL]!];
@@ -188,7 +194,7 @@ function seenFrom(unit: LampUnit, all: number[], skin: number[], toEye: THREE.Ve
   const hides = (over: Drawn, under: Drawn, pixel: number): boolean => comesThrough(under, over, pixel, LAMP_RULE);
   return {
     view,
-    depth: panels.depth.map((z, pixel) => layers.reduce((most, { depth }) => Math.max(most, depth[pixel]!), z)),
+    depthAt: (pixel) => layers.reduce((most, { depth }) => Math.max(most, depth[pixel]!), panels.depth[pixel]!),
     faults: {
       skinOverLens: (pixel) => inLens[pixel] === 1 && hides(panels, lens, pixel),
       skinOverCell: (pixel) => inCell[pixel] === 1 && hides(panels, cell, pixel),
@@ -219,9 +225,9 @@ export function lampFaults(pieces: readonly Piece[], skins: readonly Triangles[]
     const skin = skinNear(skins, new THREE.Box3().setFromArray(all).expandByScalar(2 * LAMP_RULE.most));
     const worst: Partial<LampReading["faults"]> = {};
     for (const toEye of eyesOn(unit)) {
-      const { view, depth, faults } = seenFrom(unit, all, skin, toEye);
+      const { view, depthAt, faults } = seenFrom(unit, all, skin, toEye);
       for (const fault of [...SKIN_FAULTS, ...OWN_FAULTS]) {
-        const shown = shownIn(view, depth, faults[fault]);
+        const shown = shownIn(view, depthAt, faults[fault]);
         const known = worst[fault];
         if (known === undefined || shown.cm2 > known.cm2) worst[fault] = { ...shown, toEye };
       }

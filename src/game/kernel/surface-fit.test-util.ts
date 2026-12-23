@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { blankNearest, type Faces, type Triangles } from "./surface-faces.test-util.ts";
+import { blankNearest, type Faces, ON_IT_M, PAST_EDGE, type Triangles } from "./surface-faces.test-util.ts";
 
 /** A part as drawn: its triangles, or bare points (x, y, z each). */
 export type Part = Triangles | { points: ArrayLike<number> };
@@ -7,27 +7,27 @@ export type Part = Triangles | { points: ArrayLike<number> };
 /** Samples stand this far apart (m) at most over a triangle, and two nearer than a tenth of a millimetre are one. */
 const GRAIN_M = 0.02;
 const SAME_M = 1e-4;
-/** A point further than 60 degrees off the normal of its nearest face stands past that surface's edge, not over it; one this near (m) lies on it. */
-const PAST_EDGE = 0.5;
-const ON_IT_M = 1e-4;
 /** A face within this far (m) before the one a part sits on, of the same surface or another, hides it. */
 const HIDES_M = 0.1;
 /** The least share of a part that must be read. */
 const READ_LEAST = 0.5;
 /** Of a part that only stands on its surface, what lies within this far (m) of its nearest point there is its foot. */
 const FOOT_M = 0.03;
-/** The calibration's step (m), how near to it (m) a sample must read, the least share that must, and the surface's lean to the step for a sample to tell. */
+/** The calibration's step (m), how near to it (a share of it) a sample must read, the least share of the part that must, and the surface's lean to the step for a sample to tell. */
 const STEP_M = 0.01;
-const STEP_OFF_M = 0.001;
+const STEP_OFF = 0.1;
 const STEP_SHARE = 0.5;
 const STEP_LEAN = 0.5;
+/** Two faces whose normals agree by less than this (cosine) look different ways. */
+const SAME_WAY = 0.9;
 
-/** Where a reading was taken: how far (cm), the part's point, the surface and its triangle. */
-export interface Spot {
+/** Where a reading was taken: how far (cm), the part's point, the surface and its triangle, and which way that looks. */
+interface Spot {
   cm: number;
   at: readonly number[];
   surface: string;
   face: number;
+  normal: readonly number[];
 }
 
 /** The samples of a part: the triangle (or point) each lies in, its weights of that triangle's second and third corner, and the area it stands for. */
@@ -42,7 +42,7 @@ export interface Reading {
   out: Spot;
   in: Spot;
   float: number;
-  /** The most any sample has moved out or in (signed) since the reading it was compared with. */
+  /** The most any sample has moved out or in (signed) since the reading it was compared with: over what is nearest it now or over the face it stood on then, whichever tells less. A dent turns a face, or brings another before it: that is no travel. */
   moved: Spot;
   /** Shares of the part: read, past the surface's edge, and over a surface that another one hides. */
   read: number;
@@ -56,8 +56,10 @@ export interface Reading {
   /** Per sample its height (m, NaN: not read) and the surface's normal under it. */
   heights: Float64Array;
   normals: Float64Array;
-  /** Per sample the surface it stood over (empty: not read). */
+  /** Per sample the surface it stood over (empty: not read), its face there, and the height (m) over that one face (NaN: past its edge). */
   stood: string[];
+  faces: Int32Array;
+  levels: Float64Array;
 }
 
 interface FitOptions {
@@ -73,8 +75,10 @@ interface FitOptions {
 
 /** Thrown where too little of a part has a surface beside it to be read against: no figure is better than one of a corner of it. */
 export class UnreadFit extends Error {}
+/** Thrown where a part moved a known way is not read as moved so: its figures are not to be trusted. */
+export class Uncalibrated extends Error {}
 
-const nowhere = (): Spot => ({ cm: 0, at: [], surface: "", face: -1 });
+const nowhere = (): Spot => ({ cm: 0, at: [], surface: "", face: -1, normal: [] });
 
 function samplesOver(part: Part): { samples: Samples; collapsed: number } {
   if ("points" in part) {
@@ -128,7 +132,7 @@ function placeOf(part: Part, { of, weights }: Samples, k: number, out: THREE.Vec
 /** One point over the surfaces: its height (m) over the outermost there, which one that is, and what it hides. */
 interface Stand {
   height: number;
-  surface: string;
+  surface: Faces;
   face: number;
   hiding: boolean;
   normal: THREE.Vector3;
@@ -143,13 +147,13 @@ function standOf(p: THREE.Vector3, on: readonly Faces[], over: readonly Faces[])
     if (next.gap < near.gap) [own, near] = [other, next];
   }
   if (near.face < 0 || (near.gap > ON_IT_M && Math.abs(near.square) < PAST_EDGE)) return null;
-  const stand: Stand = { height: near.square < 0 ? -near.gap : near.gap, surface: own.name, face: near.face, hiding: false, normal: near.normal };
+  const stand: Stand = { height: near.square < 0 ? -near.gap : near.gap, surface: own, face: near.face, hiding: false, normal: near.normal };
   let before = 0;
   for (const other of [...on, ...over]) {
     const { face, gap } = other.furthest(near.at, near.normal, HIDES_M, true, other === own ? near.face : -1);
     if (gap <= Math.max(before, ON_IT_M)) continue;
     before = gap;
-    Object.assign(stand, { surface: other.name, face, hiding: true });
+    Object.assign(stand, { surface: other, face, hiding: true });
   }
   stand.height -= before;
   return stand;
@@ -163,10 +167,20 @@ function footOf(reading: Reading): Samples {
   return { of: Int32Array.from(kept, (k) => samples.of[k]!), weights: Float64Array.from(kept.flatMap((k) => [samples.weights[k * 2]!, samples.weights[k * 2 + 1]!])), area: Float64Array.from(kept, (k) => samples.area[k]!) };
 }
 
+/** How far (cm) sample `k` at `p`, now `height` (m) over what is nearest it, has moved since `since`. */
+function travelOf(p: THREE.Vector3, k: number, height: number, since: Reading, all: readonly Faces[]): number {
+  if (since.stood[k] === "") return 0;
+  const nearest = height - since.heights[k]!;
+  const same = all.find(({ name }) => name === since.stood[k])!.levelOver(since.faces[k]!, p) - since.levels[k]!;
+  // Off its old face's edge (NaN) only the nearest tells.
+  return (Math.abs(same) < Math.abs(nearest) ? same : nearest) * 100;
+}
+
 function readSamples(part: Part, samples: Samples, on: readonly Faces[], over: readonly Faces[], since: Reading | null): Reading {
   const count = samples.of.length;
-  const reading: Reading = { out: nowhere(), in: nowhere(), float: Infinity, moved: nowhere(), read: 0, past: 0, hidden: 0, hiddenBy: "", collapsed: 0, samples, heights: new Float64Array(count).fill(NaN), normals: new Float64Array(count * 3), stood: new Array<string>(count).fill("") };
-  const names = new Set([...on, ...over].map((faces) => faces.name));
+  const reading: Reading = { out: nowhere(), in: nowhere(), float: Infinity, moved: nowhere(), read: 0, past: 0, hidden: 0, hiddenBy: "", collapsed: 0, samples, heights: new Float64Array(count).fill(NaN), normals: new Float64Array(count * 3), stood: new Array<string>(count).fill(""), faces: new Int32Array(count).fill(-1), levels: new Float64Array(count) };
+  const all = [...on, ...over];
+  const names = new Set(all.map((faces) => faces.name));
   const hiders = new Map<string, number>();
   const p = new THREE.Vector3();
   let whole = 0;
@@ -180,17 +194,19 @@ function readSamples(part: Part, samples: Samples, on: readonly Faces[], over: r
       continue;
     }
     const cm = stand.height * 100;
-    const spot: Spot = { cm, at: p.toArray(), surface: stand.surface, face: stand.face };
+    const spot: Spot = { cm, at: p.toArray(), surface: stand.surface.name, face: stand.face, normal: stand.normal.toArray() };
     reading.read += area;
     reading.heights[k] = stand.height;
-    reading.stood[k] = stand.surface;
+    reading.stood[k] = stand.surface.name;
+    reading.faces[k] = stand.face;
+    reading.levels[k] = stand.surface.levelOver(stand.face, p);
     stand.normal.toArray(reading.normals, k * 3);
     if (cm > reading.out.cm) reading.out = spot;
     if (cm < reading.in.cm) reading.in = spot;
     reading.float = Math.min(reading.float, Math.max(0, cm));
-    const moved = since === null ? 0 : cm - since.heights[k]! * 100;
+    const moved = since === null ? 0 : travelOf(p, k, stand.height, since, all);
     if (Math.abs(moved) > Math.abs(reading.moved.cm)) reading.moved = { ...spot, cm: moved };
-    if (stand.hiding) hiders.set(stand.surface, (hiders.get(stand.surface) ?? 0) + area);
+    if (stand.hiding) hiders.set(stand.surface.name, (hiders.get(stand.surface.name) ?? 0) + area);
   }
   reading.hiddenBy = [...hiders.keys()].join(" and ");
   for (const area of hiders.values()) reading.hidden += area / whole;
@@ -217,20 +233,33 @@ function shifted(part: Part, axis: number, metres: number): Part {
   return "points" in part ? { points: shift(part.points) } : shift(part);
 }
 
-/** Moves `part` 1 cm out and 1 cm in and throws unless `read` reads that back, each sample by its surface's lean to the move. */
+/** What of a part moved by `metres` along `axis` reads it: the share that does, and why the rest does not. */
+function readsBack(part: Part, still: Reading, axis: number, metres: number, read: (part: Part, since: Reading) => Reading): { share: number; why: string } {
+  const { heights, normals, samples, stood } = still;
+  const after = read(shifted(part, axis, metres), still);
+  const why = { "past its edge": 0, "over another surface": 0, "nearer a face turned another way": 0, "off for no reason known": 0 };
+  let [asked, right] = [0, 0];
+  for (let k = 0; k < heights.length; k++) {
+    const lean = normals[k * 3 + axis]!;
+    if (Number.isNaN(heights[k]!) || Math.abs(lean) < STEP_LEAN) continue;
+    const area = samples.area[k]!;
+    asked += area;
+    const turned = [0, 1, 2].reduce((sum, c) => sum + normals[k * 3 + c]! * after.normals[k * 3 + c]!, 0) < SAME_WAY;
+    if (Math.abs(after.heights[k]! - heights[k]! - lean * metres) < Math.abs(metres) * STEP_OFF) right += area;
+    else why[after.stood[k] === "" ? "past its edge" : after.stood[k] !== stood[k] ? "over another surface" : turned ? "nearer a face turned another way" : "off for no reason known"] += area;
+  }
+  return { share: right / asked || 0, why: Object.entries(why).filter(([, area]) => area > 0).map(([reason, area]) => `${((area / asked) * 100).toFixed(0)} % ${reason}`).join(", ") };
+}
+
+/** Moves `part` 1 cm out and 1 cm in and throws `Uncalibrated` unless `read` reads that back, each sample by its surface's lean to the move. */
 export function calibrate(part: Part, still: Reading, read: (part: Part, since: Reading) => Reading): void {
   const { heights, normals, samples } = still;
   const leans = [0, 1, 2].map((axis) => heights.reduce((sum, height, k) => (Number.isNaN(height) ? sum : sum + Math.abs(normals[k * 3 + axis]!) * samples.area[k]!), 0));
   const axis = leans.indexOf(Math.max(...leans));
   for (const metres of [STEP_M, -STEP_M]) {
-    const after = read(shifted(part, axis, metres), still);
-    let [asked, right] = [0, 0];
-    for (let k = 0; k < heights.length; k++) {
-      const lean = normals[k * 3 + axis]!;
-      if (Number.isNaN(heights[k]!) || Math.abs(lean) < STEP_LEAN) continue;
-      asked += samples.area[k]!;
-      if (Math.abs(after.heights[k]! - heights[k]! - lean * metres) < STEP_OFF_M) right += samples.area[k]!;
-    }
-    if (!(right > asked * STEP_SHARE)) throw new Error(`the measure is out: moved ${metres * 100} cm, ${((right / asked || 0) * 100).toFixed(0)} % of the part reads it`);
+    const { share, why } = readsBack(part, still, axis, metres, read);
+    if (share > STEP_SHARE) continue;
+    const small = readsBack(part, still, axis, metres / 10, read);
+    throw new Uncalibrated(`the measure is out: moved ${metres * 100} cm along ${"xyz"[axis]}, ${(share * 100).toFixed(0)} % of the part reads it (${why}); moved ${metres * 100} mm, ${(small.share * 100).toFixed(0)} % does`);
   }
 }

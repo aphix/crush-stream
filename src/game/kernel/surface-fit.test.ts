@@ -119,6 +119,24 @@ describe("given a post 30 cm tall whose foot stands on a sheet", () => {
   });
 });
 
+describe("given a sheet 2 cm over a floor that has a ledge", () => {
+  const part = sheet(0.2, 0.2, 0, 0.02);
+  /** The floor `aside` (m) to one side, its ledge at height `ledge`, wide enough to stand over the sheet. */
+  const floor = (aside: number, ledge: number): Faces[] => [new Faces("floor", [...sheet(0.3, 0.3, aside, 0), ...sheet(0.6, 0.6, 0, ledge)])];
+  const built = readFit(part, floor(0, -0.5));
+
+  it("when a dent brings the ledge 8 cm over the floor, then the sheet is read 6 cm under it, and has not moved", () => {
+    expect(built.out.cm, "the control: as built (cm)").toBeCloseTo(2, 4);
+    const under = readFit(part, floor(0, 0.08), { since: built });
+    expect(under.in.cm, "in (cm)").toBeCloseTo(-6, 4);
+    expect(under.moved.cm, "moved (cm)").toBeCloseTo(0, 4);
+  });
+
+  it("when the floor under it is gone and the ledge lies 6 cm lower, then it has moved 6 cm off", () => {
+    expect(readFit(part, floor(1, -0.06), { since: built }).moved.cm, "moved (cm)").toBeCloseTo(6, 4);
+  });
+});
+
 describe("given a measure about to be trusted", () => {
   it("when the part is moved 1 cm out and in, then this one reads it back, and one that reads the part where it was is refused", () => {
     const floor = [new Faces("floor", FLOOR)];

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { Faces, facesInView, type Triangles, trianglesOf } from "../kernel/surface-faces.test-util.ts";
-import { calibrate, type Part, readFit, type Reading, type Spot, UnreadFit } from "../kernel/surface-fit.test-util.ts";
+import { calibrate, type Part, readFit, type Reading, Uncalibrated, UnreadFit } from "../kernel/surface-fit.test-util.ts";
 import { type Shown, shownThrough } from "../kernel/surface-view.test-util.ts";
 import type { DetachPart } from "./car-core.ts";
 import type { DeformableCar } from "./car.ts";
@@ -34,15 +34,21 @@ const EYES: Record<Exclude<Eyes, "lamp" | "facing" | null>, readonly (readonly [
   doorR: [[90, 10], [90, 40], [60, 10], [120, 10]],
 };
 
-/** What shows through a part from its worst eye. */
-export interface Through {
+/** What shows through a part from its worst eye: how much now, how much from there as built, and how much of it is the part's fault (`FitRow.most` is a limit on that). */
+interface Through {
   cm2: number;
+  built: number;
+  fault: number;
   at: readonly number[];
   toEye: readonly number[];
 }
 
+/** The first word of a row's note where the part was there and could not be read. */
+export const UNREAD = "NOT READ";
+export const UNCALIBRATED = "NOT CALIBRATED";
+
 /** One part of one car in one state. `note`: why it was not read. */
-export interface FitRow {
+interface FitRow {
   style: CarStyleId;
   state: FitState;
   kind: string;
@@ -87,10 +93,11 @@ function axesOf({ normals, samples }: Reading): THREE.Vector3[] {
   return Array.from(shares.keys()).filter((k) => shares[k]! >= FACES_IT * whole).map((k) => new THREE.Vector3().setComponent(k >> 1, k % 2 === 0 ? 1 : -1));
 }
 
-const worstOf = (shown: readonly (Shown & { toEye: THREE.Vector3 })[]): Through => {
-  const worst = shown.reduce((most, one) => (one.cm2 > most.cm2 ? one : most));
-  return { cm2: worst.cm2, at: worst.at?.toArray() ?? [], toEye: worst.toEye.toArray() };
-};
+/** The worst of `shown`, each beside what showed there as built. `whole`: all that shows is a fault, as through a part that covers its surface; else only what is more than as built. */
+function worstOf(shown: readonly { now: Shown; built: number; toEye: THREE.Vector3 }[], whole: boolean): Through {
+  const all = shown.map(({ now: { cm2, at }, built, toEye }) => ({ cm2, built, fault: whole ? cm2 : Math.max(0, cm2 - built), at: at?.toArray() ?? [], toEye: toEye.toArray() }));
+  return all.reduce((most, one) => (one.fault > most.fault || (one.fault === most.fault && one.cm2 > most.cm2) ? one : most));
+}
 
 /** A car read as it is drawn: every part of it that sits on something, over what the table says it sits on. */
 export class CarFit {
@@ -103,7 +110,8 @@ export class CarFit {
   private readonly inverse: THREE.Matrix4;
   private readonly faces = new Map<string, Faces>();
   private readonly shown = new Map<string, Shown[]>();
-  private readonly readings = new Map<string, Reading>();
+  private readonly readings = new Map<string, Reading | Uncalibrated>();
+  private readonly lamps = new Map<string, LampReading[]>();
 
   /** `car` is laid for a frame first, as the game lays it before it draws. */
   constructor(style: CarStyleId, state: FitState, car: DeformableCar) {
@@ -134,8 +142,17 @@ export class CarFit {
     return new THREE.Matrix4().compose(loose.restPos, loose.restQuat, loose.restScale).multiply(loose.object.matrixWorld.clone().invert());
   }
 
-  private trianglesIn({ geometry, object, keep }: Shape, loose: DetachPart | null): number[] {
-    return trianglesOf(geometry, this.frame(loose).clone().multiply(object.matrixWorld), keep ?? null);
+  private trianglesIn({ geometry, object, keep }: Shape, loose: DetachPart | null, frame = this.frame(loose)): number[] {
+    return trianglesOf(geometry, frame.clone().multiply(object.matrixWorld), keep ?? null);
+  }
+
+  /** From the world to where a part is read: a bumper that hangs by its hinge takes its cover, lamps and fitting down with it, so what rides it is read at the pose its cover was laid in. */
+  private laidFrame(rides: DetachPart | null): THREE.Matrix4 {
+    const i = this.car["bumperParts"].findIndex((part) => part === rides);
+    const loose = this.loose(rides);
+    if (i < 0 || loose !== null) return this.frame(loose);
+    const { object } = this.car["bumperParts"][i]!;
+    return this.car["coverPoses"][i]!.clone().multiply(object.matrixWorld.clone().invert());
   }
 
   /** Those of `names` that are on the car, or on the loose panel `loose`, now. */
@@ -150,8 +167,8 @@ export class CarFit {
     const key = `${name} ${loose?.name ?? ""}`;
     const known = this.faces.get(key);
     if (known) return known;
-    const { shape } = surfaceShape(this.car, name)!;
-    const triangles = this.trianglesIn(name === "body" ? { ...shape, geometry: this.skin } : shape, loose);
+    const { shape, rides } = surfaceShape(this.car, name)!;
+    const triangles = this.trianglesIn(name === "body" ? { ...shape, geometry: this.skin } : shape, loose, this.laidFrame(rides));
     const made = new Faces(name, triangles, name === "body" ? bodyInView(this.style) : null);
     this.faces.set(key, made);
     return made;
@@ -185,15 +202,22 @@ export class CarFit {
   }
 
   private read(held: Held): Reading {
-    const loose = this.loose(held.rides);
     const known = this.readings.get(held.part);
+    if (known instanceof Uncalibrated) throw known;
     if (known) return known;
+    const loose = this.loose(held.rides);
     const [on, over] = [held.on, held.over].map((names) => this.there(names, loose).map((name) => this.facesOf(name, loose))) as [Faces[], Faces[]];
-    const triangles: Part = this.trianglesIn(held.shape, loose);
+    const triangles: Part = this.trianglesIn(held.shape, loose, this.laidFrame(held.rides));
     const built = this.state === "built" ? null : builtFit(this.style).readingOf(held.part);
     const reading = readFit(triangles, on, { over, foot: held.foot, ...(built ? { since: built } : {}) });
-    if (this.state === "built") calibrate(triangles, reading, (moved, since) => readFit(moved, on, { over, since, least: 0 }));
     this.readings.set(held.part, reading);
+    if (this.state !== "built") return reading;
+    try {
+      calibrate(triangles, reading, (moved, since) => readFit(moved, on, { over, since, least: 0 }));
+    } catch (error) {
+      if (error instanceof Uncalibrated) this.readings.set(held.part, error);
+      throw error;
+    }
     return reading;
   }
 
@@ -203,11 +227,22 @@ export class CarFit {
     return held === undefined || held.on.length === 0 ? null : this.read(held);
   }
 
-  /** What shows through `held`, an eye each. A part that lies on its surface hides all of it; of one that only stands there or is let in, what already lapped it as built is no fault. */
+  /** Whether all that shows through `held` is a fault: where a row holds a part that lies whole on its surface to a figure. Of any other, what already lapped it as built is none. */
+  private isWhole(held: Held): boolean {
+    return !held.foot && pinnedCm2(held, this.style, this.state) !== null;
+  }
+
   private through(held: Held, eyes: readonly THREE.Vector3[]): Through {
-    const own = this.shownFrom(held, eyes);
-    const built = held.foot && this.state !== "built" ? builtFit(this.style).shownFrom(builtFit(this.style).held.find((one) => one.part === held.part)!, eyes) : null;
-    return worstOf(own.map((shown, k) => ({ at: shown.at, cm2: Math.max(0, shown.cm2 - (built?.[k]!.cm2 ?? 0)), toEye: eyes[k]! })));
+    const built = builtFit(this.style);
+    const before = built.shownFrom(built.held.find((one) => one.part === held.part)!, eyes);
+    return worstOf(this.shownFrom(held, eyes).map((now, k) => ({ now, built: before[k]!.cm2, toEye: eyes[k]! })), this.isWhole(held));
+  }
+
+  /** What of `faults` shows through the lamp `held`, in its worst view, beside its worst as built. */
+  private lampThrough(held: Held, faults: readonly (keyof LampReading["faults"])[]): Through {
+    const built = builtFit(this.style);
+    const was = built.lampOf(built.held.find((one) => one.part === held.part)!);
+    return worstOf(this.lampOf(held).flatMap((reading, unit) => faults.map((fault) => ({ now: reading.faults[fault], built: was[unit]?.faults[fault].cm2 ?? 0, toEye: reading.faults[fault].toEye }))), this.isWhole(held));
   }
 
   shownFrom(held: Held, eyes: readonly THREE.Vector3[]): Shown[] {
@@ -235,12 +270,16 @@ export class CarFit {
   }
 
   /** The faults of a lamp over every panel drawn, an open lid's where it hangs; on a torn panel over that alone. */
-  private lampOf({ shape, rides, lamp }: Held): LampReading[] {
+  private lampOf({ part, shape, rides, lamp }: Held): LampReading[] {
+    const known = this.lamps.get(part);
+    if (known) return known;
     const torn = rides?.detached ? rides : null;
     const { hood, trunk, body, bumpers } = this.car.lookMeshes();
     const panels = [[body, null], [hood, this.car["hoodPart"]], [trunk, this.car["lidPart"]], [bumpers[0]!, this.car["bumperParts"][0]], [bumpers[1]!, this.car["bumperParts"][1]]] as const;
     const skins = panels.filter(([, part]) => (part?.detached ? part : null) === torn).map(([mesh]) => panelTriangles({ piece: "skin", geometry: mesh.geometry, matrix: this.frame(torn).clone().multiply(mesh.matrixWorld) }));
-    return lampFaults([{ piece: "lamp", geometry: shape.geometry, matrix: this.frame(torn).clone().multiply(shape.object.matrixWorld), ...(lamp === undefined ? {} : { lamp }) }], skins);
+    const made = lampFaults([{ piece: "lamp", geometry: shape.geometry, matrix: this.frame(torn).clone().multiply(shape.object.matrixWorld), ...(lamp === undefined ? {} : { lamp }) }], skins);
+    this.lamps.set(part, made);
+    return made;
   }
 
   /** Why `held` cannot be read now; empty when it can. */
@@ -261,14 +300,11 @@ export class CarFit {
       const { out, in: into, float, moved, read, past, hidden, hiddenBy, collapsed } = this.read(held);
       row.fit = { out, in: into, float, moved, read, past, hidden, hiddenBy, collapsed };
     } catch (error) {
-      if (!(error instanceof UnreadFit)) throw error;
-      row.note = `unread: ${error.message}`;
+      if (error instanceof UnreadFit) row.note = `${UNREAD}: ${error.message}`;
+      else if (error instanceof Uncalibrated) row.note = `${UNCALIBRATED}: ${error.message}`;
+      else throw error;
     }
-    if (held.eyes === "lamp") {
-      const readings = this.lampOf(held);
-      const over = (faults: readonly (keyof LampReading["faults"])[]): Through => worstOf(readings.flatMap((reading) => faults.map((fault) => reading.faults[fault])));
-      return [{ ...row, through: over(LAMP_FAULTS.skin) }, { ...row, part: `${part}, its layers`, on: "the lens over them", source: "userData.lampLayers", note: "", fit: null, through: over(LAMP_FAULTS.own) }];
-    }
+    if (held.eyes === "lamp") return [{ ...row, through: this.lampThrough(held, LAMP_FAULTS.skin) }, { ...row, part: `${part}, its layers`, on: "the lens over them", source: "userData.lampLayers", note: "", fit: null, through: this.lampThrough(held, LAMP_FAULTS.own) }];
     const eyes = row.note === "" ? this.eyesOn(held) : [];
     return [eyes.length === 0 ? row : { ...row, through: this.through(held, eyes) }];
   }
