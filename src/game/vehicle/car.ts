@@ -358,6 +358,7 @@ export class DeformableCar extends CarParts {
       p.object.rotation.set(0, 0, 0);
       p.object.scale.copy(p.restScale);
       if (p.bumper) this.restCover(p);
+      if (p === this.lidPart) this.posePlate();
       p.object.visible = true;
       p.velocity.set(0, 0, 0);
       p.angular.set(0, 0, 0);
@@ -1051,6 +1052,7 @@ export class DeformableCar extends CarParts {
     if (surround !== undefined) this.deform.skinPanel(this.trunk.geometry, this.trunkRest, "glassRear", this.trunkOrigin, surround, undefined, false);
     if (!torn) rideRim(this.trunk.geometry.getAttribute("position").array as Float32Array, this.ties.rims[1]!, this.body.geometry.getAttribute("position").array as Float32Array);
     computeNormalsFast(this.trunk.geometry);
+    this.posePlate();
   }
 
   private skinLightBar(): void {

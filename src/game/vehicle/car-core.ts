@@ -795,11 +795,11 @@ export abstract class CarCore {
   protected restCover(p: DetachPart): void {
     const i = p === this.bumperParts[0] ? 0 : 1;
     this.restoreRest(this.bumperMeshes[i]!.geometry, this.coverRides[i]!.rest);
-    this.seatFitting(i);
+    if (!this.coverRides[i]!.fitting?.onLid) this.seatFitting(i);
     this.seatCover(p);
   }
 
-  /** Bumper `i`'s rigid fitting (`CoverRide.fitting`): the front one's grille, the rear one's plate. */
+  /** Bumper `i`'s rigid fitting (`CoverRide.fitting`): the front one's grille, the rear one's plate, which may hang on the boot lid (`FittingHold.onLid`). */
   private fittingOf(i: number): PartSeat {
     return this.partSeats[i === 0 ? PART_KIND.grille : PART_KIND.tailTrim]!;
   }
@@ -815,10 +815,20 @@ export abstract class CarCore {
   /** Bumper `i`'s cover was just laid on `skin`: its fitting goes with it and with the skin behind it. */
   protected poseFitting(i: number, skin: Float32Array): void {
     const hold = this.coverRides[i]!.fitting;
-    if (hold === null) return;
+    if (hold === null || hold.onLid) return;
     const fitting = this.fittingOf(i);
     poseHeld(hold, this.bumperMeshes[i]!.geometry.getAttribute("position").array as Float32Array, skin, this.coverPoses[i]!, fitting.position, fitting.quaternion);
     fitting.updateMatrix();
+  }
+
+  /** The boot lid's skin was just written: a plate that hangs on it stands on that skin, in the lid's own frame. */
+  protected posePlate(): void {
+    const hold = this.coverRides[1]!.fitting;
+    if (hold === null || !hold.onLid) return;
+    const plate = this.fittingOf(1);
+    const lid = this.trunk.geometry.getAttribute("position").array as Float32Array;
+    poseHeld(hold, lid, lid, this.trunk.matrix, plate.position, plate.quaternion);
+    plate.updateMatrix();
   }
 
   /** The lamps in the meshes of the bumpers on the car drawn or not: a far car's go with its other small parts (`CarDetail`), a torn bumper's stay on it wherever its car is (`detachPart`). */
@@ -1085,7 +1095,10 @@ export abstract class CarCore {
     this.bumperParts = [add(BUMPER_F, this.bumperF, "bumperFront", 1, 2, "two-point", 0.42), add(BUMPER_R, this.bumperR, "bumperRear", 16, 17, "two-point", 0.4)];
     this.bumperParts[0].bare = bumperBare(this.style, this.body.geometry, true);
     this.bumperParts[1].bare = bumperBare(this.style, this.body.geometry, false);
-    this.coverRides = this.bumperMeshes.map((mesh, i) => coverRideOf(this.style, i === 0, mesh.geometry, this.body.geometry, this.deform.restSkin, this.fittingOf(i)));
+    const lid = { index: this.trunk.geometry.getIndex()!.array, positions: this.trunkRest, counts: () => true, origin: this.trunkOrigin };
+    this.coverRides = this.bumperMeshes.map((mesh, i) => coverRideOf(this.style, i === 0, mesh.geometry, this.body.geometry, this.deform.restSkin, this.fittingOf(i), i === 0 ? null : lid));
+    if (this.coverRides[1]!.fitting?.onLid) this.trunk.add(this.fittingOf(1));
+    this.posePlate();
     for (const p of this.bumperParts) this.seatCover(p);
     this.hoodPart = add(LID.hood, this.hood, "bonnet", 3, 3, "cowl", 0.5, newSwing(hoodSpec(this.hoodRest)));
     this.lidPart = add(LID.trunk, this.trunk, "boot", 18, 18, "tail", 0.48, newSwing(lidSpec(this.style.boot)));
