@@ -3,10 +3,11 @@ import { SHAPE_POINTS } from "./loose-step.ts";
 
 type Point = readonly [number, number, number];
 
-/** As `loose-step.ts` has them: a chosen point's least stand past a face (m), what counts as on it, the middle plane's reach, and how near its mirror image must be drawn. */
+/** As `loose-step.ts` has them: a chosen point's least stand past a face (m), what counts as on it, the middle plane's reach, how near a drawn point is a mirror image to the bit, and how near one must be drawn. */
 const PAST = 1e-3;
 const ON_FACE = 1e-6;
 const MIRRORED = 1e-4;
+const SAME_IMAGE = 1e-5;
 const CORNER_FILL = 0.02;
 
 /** `object`'s drawn points in its own frame, in the order and with the arithmetic `boxShape` reads them. */
@@ -44,6 +45,13 @@ function farthestAlong(drawn: readonly Point[], c: THREE.Vector3, w: Point): num
     [far, near, at] = [Math.max(far, along), off, i];
   }
   return at;
+}
+
+/** The first of `drawn` nearest (`x`, `y`, `z`), null when none is within `CORNER_FILL`. */
+function nearestDrawn(drawn: readonly Point[], x: number, y: number, z: number): Point | null {
+  const off = (d: Point): number => (d[0] - x) ** 2 + (d[1] - y) ** 2 + (d[2] - z) ** 2;
+  const nearest = drawn.reduce((a, b) => (off(b) < off(a) ? b : a));
+  return off(nearest) <= CORNER_FILL * CORNER_FILL ? nearest : null;
 }
 
 /** The normal and offset of the face through three points looking `side`, null when they stand in line or one of `points` stands past it. */
@@ -101,12 +109,13 @@ export function restPointsPlainly(drawn: readonly Point[], c: THREE.Vector3): nu
     taken.add(at);
     const x = drawn[at]![0];
     const [y, z] = [drawn[at]![1] - c.y, drawn[at]![2] - c.z];
-    const imaged = Math.abs(c.x) <= MIRRORED && drawn.some((d) => (d[0] + x) ** 2 + (d[1] - (y + c.y)) ** 2 + (d[2] - (z + c.z)) ** 2 <= CORNER_FILL * CORNER_FILL);
+    const twin = Math.abs(c.x) <= MIRRORED ? nearestDrawn(drawn, -x, y + c.y, z + c.z) : null;
     if (Math.abs(c.x) <= MIRRORED && Math.abs(x) <= CORNER_FILL / 2) put([-c.x, y, z]);
-    else if (!imaged) put([x - c.x, y, z]);
+    else if (twin === null) put([x - c.x, y, z]);
     else if (points.length + 2 <= SHAPE_POINTS) {
       put([x - c.x, y, z]);
-      put([-x - c.x, y, z]);
+      const [tx, ty, tz] = [twin[0], twin[1] - c.y, twin[2] - c.z];
+      put((tx + x) ** 2 + (ty - y) ** 2 + (tz - z) ** 2 > SAME_IMAGE * SAME_IMAGE ? [tx - c.x, ty, tz] : [-x - c.x, y, z]);
     }
   };
   for (const w of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const) take(farthestAlong(drawn, c, w));

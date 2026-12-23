@@ -249,6 +249,8 @@ function shellFarthest(c: { x: number; y: number; z: number }, bx: number, by: n
 
 /** A part whose middle stands this near (m) its car's middle plane is drawn the same either side of it. */
 const MIRRORED = 1e-4;
+/** A drawn point this near (m) another's mirror image is that image but for its rounding: the image itself is taken, so an undented part's points are paired to the bit. */
+const SAME_IMAGE = 1e-5;
 /** A chosen point stands past the faces of those before it by at least this (m). */
 const PAST = 1e-3;
 /** The shell points (`SHELL` order) taken already: one put onto the middle plane still stands past it. */
@@ -268,7 +270,7 @@ const HULL = { n: 0, face: new Float64Array(FACES * 4), resting: new Uint8Array(
 /**
  * `shape`'s points as its shell's own, where the part would rest. It rests on a face of its points' hull, and whatever is drawn past that face sinks into the road: so from the farthest drawn point
  * each way along its axes, the drawn point farthest past a face is added, again and again, until none is past one or the slots are full. Faces its middle stands over come first: it topples off any other.
- * On a part about its car's middle plane a point goes in with its mirror image, so it rests level and slides straight. Its box's inertia and plate stay.
+ * On a part about its car's middle plane a point goes in with the one drawn at its mirror image, so it rests level and slides straight. Its box's inertia and plate stay.
  */
 function supportShape(shape: LooseShape): void {
   if (PASSED.at.length < SHELL.n) PASSED.at = new Uint8Array(SHELL.xyz.length / 3);
@@ -298,7 +300,7 @@ function supportShape(shape: LooseShape): void {
   shape.box = false;
 }
 
-/** Puts the shell point `at` (`SHELL.xyz`) after `shape`'s first `n` points, on a part about its car's middle plane with its mirror image where one is drawn (within `CORNER_FILL`), a point nearer the plane than half that onto it; how many there are then. */
+/** Puts the shell point `at` (`SHELL.xyz`) after `shape`'s first `n` points, on a part about its car's middle plane with the point drawn nearest its mirror image (within `CORNER_FILL`; a dent is not the same either side, and an image nothing is drawn at stands off the part), a point nearer the plane than half that onto it; how many there are then. */
 function takeShellPoint(shape: LooseShape, n: number, at: number): number {
   const c = shape.centre;
   PASSED.at[at / 3] = 1;
@@ -307,8 +309,15 @@ function takeShellPoint(shape: LooseShape, n: number, at: number): number {
   const z = SHELL.xyz[at + 2]! - c.z;
   if (Math.abs(c.x) > MIRRORED) return putPoint(shape, n, x - c.x, y, z);
   if (Math.abs(x) <= CORNER_FILL / 2) return putPoint(shape, n, -c.x, y, z);
-  if (!shellNear(-x, y + c.y, z + c.z)) return putPoint(shape, n, x - c.x, y, z);
-  return n + 2 > SHAPE_POINTS ? n : putPoint(shape, putPoint(shape, n, x - c.x, y, z), -x - c.x, y, z);
+  const twin = shellNearest(-x, y + c.y, z + c.z);
+  if (twin < 0) return putPoint(shape, n, x - c.x, y, z);
+  if (n + 2 > SHAPE_POINTS) return n;
+  const both = putPoint(shape, n, x - c.x, y, z);
+  const tx = SHELL.xyz[twin]!;
+  const ty = SHELL.xyz[twin + 1]! - c.y;
+  const tz = SHELL.xyz[twin + 2]! - c.z;
+  const uneven = (tx + x) ** 2 + (ty - y) ** 2 + (tz - z) ** 2 > SAME_IMAGE * SAME_IMAGE;
+  return uneven ? putPoint(shape, both, tx - c.x, ty, tz) : putPoint(shape, both, -x - c.x, y, z);
 }
 
 /** Puts (`x`, `y`, `z`) after `shape`'s first `n` points unless it is one of them; how many there are then. */
@@ -321,12 +330,17 @@ function putPoint(shape: LooseShape, n: number, x: number, y: number, z: number)
   return n + 1;
 }
 
-/** Whether a shell point stands within `CORNER_FILL` of (`x`, `y`, `z`). */
-function shellNear(x: number, y: number, z: number): boolean {
+/** The `SHELL.xyz` index of the shell point nearest (`x`, `y`, `z`) within `CORNER_FILL` of it (the first of those as near), or -1. */
+function shellNearest(x: number, y: number, z: number): number {
+  let near = Infinity;
+  let at = -1;
   for (let i = 0; i < SHELL.n * 3; i += 3) {
-    if ((SHELL.xyz[i]! - x) ** 2 + (SHELL.xyz[i + 1]! - y) ** 2 + (SHELL.xyz[i + 2]! - z) ** 2 <= CORNER_FILL * CORNER_FILL) return true;
+    const off = (SHELL.xyz[i]! - x) ** 2 + (SHELL.xyz[i + 1]! - y) ** 2 + (SHELL.xyz[i + 2]! - z) ** 2;
+    if (off >= near || off > CORNER_FILL * CORNER_FILL) continue;
+    near = off;
+    at = i;
   }
-  return false;
+  return at;
 }
 
 /** `HULL` of the first `known` points of `p` made that of its first `n`: a face an added point stands past is one no more, and any new one has an added point among its three. */
