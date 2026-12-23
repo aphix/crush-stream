@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 import { wireCard } from "../src/game/engine/bench-card.ts";
+import { FRAME_DT_CAP_S } from "../src/game/engine/bench-frame.ts";
 import { PAGE_PHASES } from "../src/game/engine/engine-bench-report.ts";
 import { firstMismatch } from "../src/game/kernel/compare-arrays.test-util.ts";
 import { pairTables } from "./submission-pair.mjs";
@@ -14,10 +15,10 @@ const execFileAsync = promisify(execFile);
 const SCRIPT = fileURLToPath(new URL("fetch-submissions.mjs", import.meta.url));
 
 /** What the bench calls each A/B in the card's `switches`. */
-const TITLES = { abPace: "pacer", abFx: "fx", abSky: "sky", abDraw: "draw", abFxScale: "fx × scale" };
-/** The cells every card here has. Its base cell is read three times: `abPace coarse`, `abFx minimal`, `abDraw auto`. */
-const CELLS = ["abPace fine", "abPace coarse", "abFx minimal", "abFx low", "abDraw auto", "abDraw max"];
-const BLOCK = { fps: 100, wallS: 5, simSpreadPct: 5, cpuMs: 8, drawMs: 2, gpuMs: 3 };
+const TITLES = { abPace: "pacer", abFx: "fx", abSky: "sky", abDraw: "draw", abFxScale: "fx × scale", abShadow: "shadow" };
+/** The cells every card here has. Its base cell is read three times: `abFx minimal`, `abDraw auto`, `abShadow auto`. */
+const CELLS = ["abPace fine", "abPace coarse", "abFx minimal", "abFx low", "abDraw auto", "abDraw max", "abShadow auto", "abShadow max"];
+const BLOCK = { frames: 500, fps: 100, wallS: 5, simSpreadPct: 5, cpuMs: 8, drawMs: 2, gpuMs: 3 };
 /** Each switch settles for a second: an A/B's first cell is scored from 1 to 6 s into its stretch, its second from 7 to 12. */
 const SETTLE_S = 1;
 const PAGE = { visible: true, focused: true, fullscreen: true };
@@ -33,9 +34,9 @@ function card(session, { step = "city", loop = 1, renderer = "webgl", settings =
     (groups[field] ??= {})[arm] = { ...BLOCK, ...cells[name] };
     switches.push({ stretch: TITLES[field], arm, round: 1, settleS: SETTLE_S });
   }
-  const rows = (list) => list.map(({ stretch, ms, atS = 0, causes = [] }) => ({ atS, phase: PAGE_PHASES.indexOf(stretch), ms, causes }));
+  const rows = (list) => list.map(({ stretch, ms, atS = 0, cpuMs = 0, drawMs = 0, causes = [] }) => ({ atS, phase: PAGE_PHASES.indexOf(stretch), ms, cpuMs, drawMs, causes }));
   const result = {
-    renderer, build: "3e214dff", fps: 100, fpsLow1: 60, wallS: 30, simSpreadPct: 5, frameMs: stat(10), cpuMs: stat(8), renderMs: stat(2), gpuMs: stat(3), detailPct: { "75 m": 100 },
+    renderer, build: "3e214dff", frames: 3000, fps: 100, fpsLow1: 60, wallS: 30, simSpreadPct: 5, frameMs: stat(10), cpuMs: stat(8), renderMs: stat(2), gpuMs: stat(3), detailPct: { "75 m": 100 },
     settings: { fxTier: "minimal", sceneScale: 1, canvas: "2560x1600", antialias: true, quality: { draw: "auto", scale: "auto", shadow: "auto" }, skyPin: "procedural", night: false, epicenter: true, ...settings },
     ...groups,
     switches,
@@ -73,6 +74,22 @@ describe("given a cell and a map that only one of the two runs has", () => {
   });
 });
 
+describe("given two runs of one map that held different settings", () => {
+  const cells = { "abFxScale low@1": {} };
+  const testCases = [
+    { it: "when A held the high tier and B the minimal one, then only the cells that name a tier are compared", settings: { fxTier: "high" }, compared: ["abFx low", "abFxScale low@1"], apart: "Not compared, tier high / minimal: window, window median, window 1 % low, abPace fine, abPace coarse, abDraw auto, abDraw max, abShadow auto, abShadow max, base cell" },
+    { it: "when A held half scale and B full scale, then only the cells that name a scale are compared", settings: { sceneScale: 0.5 }, compared: ["abFxScale low@1"], apart: "Not compared, scale 0.5 / 1: window, window median, window 1 % low, abPace fine, abPace coarse, abFx minimal, abFx low, abDraw auto, abDraw max, abShadow auto, abShadow max, base cell" },
+  ];
+  for (const testCase of testCases) {
+    it(testCase.it, () => {
+      const lines = pairTables([card("one", { cells, settings: testCase.settings }), card("two", { cells })], ["one", "two"]);
+      expect(lines.filter((line) => line.startsWith("Not compared")).join("\n"), "the cells listed apart, with the setting that differs").toBe(testCase.apart);
+      for (const name of testCase.compared) expect(rowOf(lines, name)[CALLED], `${name}: compared, and with no base cell in common no difference can be called`).toBe("no base cell to judge by");
+      for (const name of ["window", "abDraw max"]) expect(rowOf(lines, name), `a row for ${name}`).toBeUndefined();
+    });
+  }
+});
+
 describe("given a loop that ran two cycles", () => {
   const ones = [card("one"), card("two"), card("one", { loop: 2, cells: { "abFx low": { fps: 50 } } }), card("two", { loop: 2 })];
 
@@ -97,9 +114,7 @@ describe("given run B with one thing to say of its low-tier cell, scored from 7 
     { it: "when the focus was back before it was scored, then nothing is said", cell: {}, card: { events: [{ phase: "ab-fx", atS: 6.2, focused: false }, { phase: "ab-fx", atS: 6.8 }] }, expected: "" },
     { it: "when its sim cost swung 20 % second to second, then it says so", cell: { simSpreadPct: 20 }, card: {}, expected: "unsteady B" },
     { it: "when its sim cost swung 19.9 %, then nothing is said", cell: { simSpreadPct: 19.9 }, card: {}, expected: "" },
-    { it: "when a 90 ms hitch fell in it, then it is named with the 1.6 % it moved the mean", cell: {}, card: { hitches: [{ stretch: "ab-fx", atS: 8, ms: 90 }] }, expected: "hitch B (1x, max 90 ms, 1.6 %)" },
-    { it: "when a 50 ms hitch moved its mean by 0.8 %, then nothing is said", cell: {}, card: { hitches: [{ stretch: "ab-fx", atS: 8, ms: 50 }] }, expected: "" },
-    { it: "when the hitch was in the settle time after the switch, then it is not the cell's", cell: {}, card: { hitches: [{ stretch: "ab-fx", atS: 7.05, ms: 90, causes: ["setting-switch"] }] }, expected: "" },
+    { it: "when an older card's 50 ms hitch in it moved its mean by 0.8 %, then only its being out of the fps is said", cell: {}, card: { ownFrame: false, hitches: [{ stretch: "ab-fx", atS: 8, ms: 50 }] }, expected: "1 hitch out of B's fps (50 ms)" },
   ];
   for (const testCase of testCases) {
     it(testCase.it, () => {
@@ -107,6 +122,68 @@ describe("given run B with one thing to say of its low-tier cell, scored from 7 
       expect(rowOf(lines, "abFx low")[FLAGS]).toBe(testCase.expected);
     });
   }
+});
+
+/** `cell` as the bench sums it with one frame more: one that took `cpuMs`, of which `drawMs`, and made a gap of `ms`. */
+function hitched(cell, { ms, cpuMs, drawMs }) {
+  const frames = cell.frames + 1;
+  const wallS = cell.wallS + Math.min(ms / 1000, FRAME_DT_CAP_S);
+  const mean = (field, own) => (cell[field] * cell.frames + own) / frames;
+  return { ...cell, frames, wallS, fps: frames / wallS, cpuMs: mean("cpuMs", cpuMs), drawMs: mean("drawMs", drawMs) };
+}
+/** A base cell that moved by 1 % between two of its readings, as in a real run: the card's rounding is less than that. */
+const MOVED = { "abDraw auto": { fps: 101, cpuMs: 8.08, drawMs: 2.02 } };
+const STRAY = { stretch: "ab-fx", atS: 8, ms: 90, cpuMs: 80, drawMs: 70 };
+const HANG = { stretch: "ab-fx", atS: 9, ms: 1276, cpuMs: 80, drawMs: 70 };
+
+describe("given run B with a hitch in its log and a low-tier cell scored from 7 to 12 s into its A/B, 500 frames in 5 s but for that hitch", () => {
+  const clean = { fps: "100 / 100", cpu: "8.0 / 8.0", draw: "2.00 / 2.00", called: "within spread" };
+  const testCases = [
+    { it: "when a 90 ms hitch fell in it, then its fps, CPU and draw ms read as they do without that frame, and the row says one is out", cell: hitched(BLOCK, STRAY), hitches: [STRAY], expected: { ...clean, flags: "1 hitch out of B (90 ms)" } },
+    { it: "when the hitch is an older card's, then its fps alone reads as without it, and the CPU and draw ms keep it and its flag", cell: hitched(BLOCK, STRAY), hitches: [STRAY], ownFrame: false, expected: { fps: "100 / 100", cpu: "8.0 / 8.1", draw: "2.00 / 2.14", called: "**CPU ms +0.1 (+2 %), draw ms +0.14 (+7 %)**", flags: "1 hitch out of B's fps (90 ms), hitch B (1x, max 90 ms, 1.6 %)" } },
+    { it: "when a gap of 1276 ms fell in it, then no more of it is taken out than the bench counted", cell: hitched(BLOCK, HANG), hitches: [HANG], expected: { ...clean, flags: "1 hitch out of B (1276 ms)" } },
+    { it: "when a setting switch hitched at its edge, then nothing is taken out", cell: BLOCK, hitches: [{ ...STRAY, atS: 7.09, causes: ["setting-switch"] }], expected: { ...clean, flags: "" } },
+    { it: "when the warm-up and the sweep before it hitched, then nothing is taken out", cell: BLOCK, hitches: [{ ...STRAY, stretch: "warm" }], sweep: [{ ...STRAY, stretch: "sweep" }], expected: { ...clean, flags: "" } },
+  ];
+  for (const { it: title, cell, expected, ...rest } of testCases) {
+    it(title, () => {
+      const lines = pairTables([card("one", { cells: MOVED }), card("two", { ...rest, cells: { "abFx low": cell } })], ["one", "two"]);
+      const [, fps, cpu, draw, , called, flags] = rowOf(lines, "abFx low");
+      expect(fps, "fps").toBe(expected.fps);
+      expect(cpu, "CPU ms").toBe(expected.cpu);
+      expect(draw, "draw ms").toBe(expected.draw);
+      expect(called, "B against A").toBe(expected.called);
+      expect(flags, "flags").toBe(expected.flags);
+    });
+  }
+
+  it("when a 2 s hang in the cell before it put it back, then a hitch 7.5 s in is still the cell before's", () => {
+    const hitches = [{ stretch: "ab-fx", atS: 3, ms: 2000 }, { stretch: "ab-fx", atS: 7.5, ms: 90 }];
+    const lines = pairTables([card("one"), card("two", { hitches })], ["one", "two"]);
+    expect(rowOf(lines, "abFx minimal")[FLAGS], "the cell before").toBe("2 hitches out of B (max 2000 ms)");
+    expect(rowOf(lines, "abFx low")[FLAGS], "the low-tier cell").toBe("");
+  });
+});
+
+describe("given run B with hitches in its window and its replay", () => {
+  const inWindow = { stretch: "window", atS: 9, ms: 400, cpuMs: 380, drawMs: 370 };
+  const inReplay = { stretch: "replay", atS: 9, ms: 317, cpuMs: 300, drawMs: 290 };
+  const tier = { fps: 100, wallS: 12, cpuMs: stat(8), renderMs: stat(2), gpuMs: 3 };
+
+  it("when five gaps of 400 ms fell in the window, then its means read as they do without them, and its 1 % low stays and is flagged", () => {
+    const cell = [1, 2, 3, 4, 5].reduce((sum) => hitched(sum, inWindow), { ...BLOCK, frames: 3000, wallS: 30 });
+    const b = card("two", { frames: cell.frames, fps: cell.fps, wallS: cell.wallS, cpuMs: stat(cell.cpuMs), renderMs: stat(cell.drawMs), hitches: Array(5).fill(inWindow) });
+    const lines = pairTables([card("one", { cells: MOVED }), b], ["one", "two"]);
+    expect(firstMismatch(rowOf(lines, "window"), ["window", "100 / 100", "8.0 / 8.0", "2.00 / 2.00", "3.00 / 3.00", "within spread", "5 hitches out of B (max 400 ms)"]), "the means").toBeUndefined();
+    expect(rowOf(lines, "window 1 % low")[1], "the 1 % low").toBe("60 / 60");
+    expect(rowOf(lines, "window 1 % low")[FLAGS], "the 1 % low's flag").toBe("hitch B (5x, max 400 ms, 6.4 %)");
+  });
+
+  it("when a hitch fell in the replay, then its tiers' numbers stay and each is flagged", () => {
+    const replay = { tiers: { minimal: tier, low: tier } };
+    const lines = pairTables([card("one", { replay }), card("two", { replay, hitches: [inReplay] })], ["one", "two"]);
+    for (const name of ["replay minimal", "replay low"]) expect(firstMismatch(rowOf(lines, name), [name, "100 / 100", "8.0 / 8.0", "2.00 / 2.00", "3.00 / 3.00", "within spread", "hitch B (1x, max 317 ms, 2.6 %)"]), name).toBeUndefined();
+  });
 });
 
 describe("given a cell drawn at half scale", () => {
@@ -125,17 +202,50 @@ describe("given a cell drawn at half scale", () => {
   }
 });
 
-describe("given a cell that costs B 2 ms of CPU more than A", () => {
-  const paired = (coarseCpuMs) => pairTables([card("one", { cells: { "abPace coarse": { cpuMs: coarseCpuMs } } }), card("two", { cells: { "abFx low": { cpuMs: 10 } } })], ["one", "two"]);
+describe("given a base cell whose three readings on A differ in CPU ms, and a low-tier cell that differs between A and B", () => {
+  const testCases = [
+    { it: "when the base read 8.0, 8.0 and 8.5 ms and B is 25 % dearer, then the difference is called, with its share of A's number", base: 8.5, a: 8, b: 10, expected: "**CPU ms +2.0 (+25 %)**" },
+    { it: "when the base read 8.0, 8.0 and 11.0 ms and B is 25 % dearer, then the same difference is within the spread", base: 11, a: 8, b: 10, expected: "within spread" },
+    { it: "when the cell costs five times the base and B is 2.5 % dearer, more ms than the base moved but a smaller share, then it is within the spread", base: 8.5, a: 40, b: 41, expected: "within spread" },
+    { it: "when the cell costs a fifth of the base and B is 25 % dearer, fewer ms than the base moved but a larger share, then it is called", base: 8.5, a: 1.6, b: 2, expected: "**CPU ms +0.4 (+25 %)**" },
+  ];
+  for (const testCase of testCases) {
+    it(testCase.it, () => {
+      const lines = pairTables([card("one", { cells: { "abDraw auto": { cpuMs: testCase.base }, "abFx low": { cpuMs: testCase.a } } }), card("two", { cells: { "abFx low": { cpuMs: testCase.b } } })], ["one", "two"]);
+      expect(rowOf(lines, "abFx low")[CALLED]).toBe(testCase.expected);
+    });
+  }
 
-  it("when A's base cell read 8.0, 8.0 and 8.5 ms, then the difference is called", () => {
-    const lines = paired(8.5);
-    expect(rowOf(lines, "abFx low")[CALLED]).toBe("**CPU ms +2.0**");
-    expect(rowOf(lines, "A, read 3 times")[2], "the base cell's lowest, median and highest").toBe("8.0, 8.0, 8.5");
+  it("when A's pinned coarse pacer read 11 ms, then it is no reading of the base cell, whose spread it leaves alone", () => {
+    const lines = pairTables([card("one", { cells: { "abPace coarse": { cpuMs: 11 }, "abDraw auto": { cpuMs: 8.4 } } }), card("two")], ["one", "two"]);
+    expect(rowOf(lines, "A, read 3 times")[2], "the base cell's lowest, median and highest").toBe("8.0, 8.0, 8.4");
+    expect(rowOf(lines, "Spread, the wider side's")[2], "its spread").toBe("5 %");
   });
 
-  it("when A's base cell read 8.0, 8.0 and 11.0 ms, then the same difference is within its spread", () => {
-    expect(rowOf(paired(11), "abFx low")[CALLED]).toBe("within spread");
+  it("when every base reading of B is at its display's 240 Hz, then no fps is called, and the row says why, while its CPU ms are", () => {
+    const atLimit = Object.fromEntries(CELLS.map((name) => [name, { fps: 240 }]));
+    const b = card("two", { fps: 240, frameMs: { mean: 4.2, p50: 4.2, p95: 4.3 }, cells: { ...atLimit, "abFx low": { fps: 150, cpuMs: 10 } } });
+    const lines = pairTables([card("one"), b], ["one", "two"]);
+    expect(rowOf(lines, "abFx low")[CALLED]).toBe("**CPU ms +2.0 (+25 %)**; fps not called (base at refresh)");
+    expect(rowOf(lines, "window 1 % low")[CALLED], "a row of fps alone").toBe("fps not called (base at refresh)");
+  });
+
+  it("when one of A's base readings held a hitch of 3000 ms of CPU, then the spread is without it, and the difference is called", () => {
+    const stray = { stretch: "ab-draw", atS: 5, ms: 3000, cpuMs: 3000, drawMs: 0 };
+    const lines = pairTables([card("one", { cells: { "abDraw auto": hitched(BLOCK, stray) }, hitches: [stray] }), card("two", { cells: { "abFx low": { cpuMs: 10 } } })], ["one", "two"]);
+    expect(rowOf(lines, "A, read 3 times")[2], "the base cell's lowest, median and highest").toBe("8.0, 8.0, 8.0");
+    expect(rowOf(lines, "abFx low")[CALLED]).toBe("**CPU ms +2.0 (+25 %)**");
+  });
+
+  it("when B's cell also held a hitch of 1000 ms of CPU, then the difference and its share are those without it", () => {
+    const stray = { ...STRAY, ms: 1000, cpuMs: 1000, drawMs: 0 };
+    const lines = pairTables([card("one", { cells: MOVED }), card("two", { cells: { "abFx low": hitched({ ...BLOCK, cpuMs: 10 }, stray) }, hitches: [stray] })], ["one", "two"]);
+    expect(rowOf(lines, "abFx low")[CALLED]).toBe("**CPU ms +2.0 (+25 %)**");
+  });
+
+  it("when A's draw ms read 0, then the difference is called without a share", () => {
+    const lines = pairTables([card("one", { cells: { "abFx low": { drawMs: 0 } } }), card("two")], ["one", "two"]);
+    expect(rowOf(lines, "abFx low")[CALLED]).toBe("**draw ms +2.00**");
   });
 });
 

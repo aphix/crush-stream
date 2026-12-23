@@ -36,7 +36,7 @@ const COLD_SIM_S = 2;
 /** Messages posted to the ragdoll worker in one frame that mean a throw or a cage went with it (a plain frame posts one). */
 const RAGDOLL_BURST = 3;
 /** The longest wall time one frame hands the engine (s): a hang is one frame of the card's numbers at most, whatever it took. */
-const FRAME_DT_CAP_S = 0.1;
+export const FRAME_DT_CAP_S = 0.1;
 
 /** One frame the bench ran, as the slots of `Beat.frame` (`FRAME`, owned by the hitch log that reads them). */
 export const FRAME_DT = FRAME.dt;

@@ -6,16 +6,16 @@ const WARM = "warm";
 const WINDOW = "window";
 const SKY = "ab-sky";
 const REPLAY = "replay";
-/** Each A/B's cells on the card (`field`), its stretch of the run, and its title in the card's `switches`. */
+/** Each A/B's cells on the card (`field`), its stretch of the run, its title in the card's `switches`, and the held settings (`heldSettings`) its cells' names state in the run's place. */
 const AB_GROUPS = [
-  { field: "abPace", stretch: "ab-pace", title: "pacer" },
-  { field: "abDetail", stretch: "ab-detail", title: "detail" },
-  { field: "abFx", stretch: "ab-fx", title: "fx" },
-  { field: "abSky", stretch: SKY, title: "sky" },
-  { field: "abDraw", stretch: "ab-draw", title: "draw" },
-  { field: "abFxScale", stretch: "ab-fx-scale", title: "fx × scale" },
-  { field: "abShadow", stretch: "ab-shadow", title: "shadow" },
-  { field: "abTime", stretch: "ab-time", title: "time" },
+  { field: "abPace", stretch: "ab-pace", title: "pacer", states: ["pace"] },
+  { field: "abDetail", stretch: "ab-detail", title: "detail", states: ["detail"] },
+  { field: "abFx", stretch: "ab-fx", title: "fx", states: ["tier"] },
+  { field: "abSky", stretch: SKY, title: "sky", states: ["sky"] },
+  { field: "abDraw", stretch: "ab-draw", title: "draw", states: ["draw"] },
+  { field: "abFxScale", stretch: "ab-fx-scale", title: "fx × scale", states: ["tier", "scale"] },
+  { field: "abShadow", stretch: "ab-shadow", title: "shadow", states: ["shadow"] },
+  { field: "abTime", stretch: "ab-time", title: "time", states: ["time"] },
 ];
 const COLUMNS = [{ field: "fps", title: "fps", decimals: 0 }, { field: "cpuMs", title: "CPU ms", decimals: 1 }, { field: "drawMs", title: "draw ms", decimals: 2 }, { field: "gpuMs", title: "GPU ms", decimals: 2 }];
 const SIDES = ["A", "B"];
@@ -27,14 +27,22 @@ const AT_REFRESH = 0.98;
 const STEADY_RATIO = 1.1;
 const UNSTEADY_PCT = 20;
 const HITCH_FLAG_PCT = 1;
-/** A hitch is stamped at a frame's end, the blocks are summed gaps with a hang capped at 100 ms: the two clocks part by a few frames. */
+/** The most the bench counts of one gap in a cell's `wallS` (its `FRAME_DT_CAP_S`); a settle time and a hitch's own ms are whole. */
+const GAP_CAP_MS = 100;
+/** A stretch's clock starts within a frame of its first gap, and a cell's rounds differ by a frame: the timetable is right to a few frames. */
 const CLOCK_SLACK_S = 0.1;
 const VALUE_CHARS = 60;
 const WITHIN_SPREAD = "within spread";
+const NO_SPREAD = "no base cell to judge by";
+const BASE_CELL = "base cell";
+const FPS_CUT = "fps not called (base at refresh)";
 
 const LEGEND = [
-  "A / B in every column. B against A: only the differences larger than the base cell's spread on that map (its highest less its lowest, the wider side's) are called; the rest are within spread.",
-  "Flags: refresh = at the display's limit; focus = the page lost focus or left full screen while the cell was scored; unsteady = the sim's cost swung 20 % or more second to second; upscaled = drawn under scale 1 by one renderer's upscaler; hitch = hitches that moved the cell's mean by over 1 %.",
+  "A / B in every column. A cell is compared only when every setting its name does not state is the same on both sides.",
+  "The spread is how far the same setting moved by itself during this run: the base cell, which every A/B but the pacer's has, is read up to six times while the race goes on (highest less lowest, in % of the median, the wider side's).",
+  "B against A calls a difference only when it is a larger share of A's number than that spread; the rest are within spread. Where the base cell reached the refresh limit its fps could not move, so fps is not called on that map.",
+  "Hitches inside a cell are taken out of its numbers (out of): fps, CPU and draw ms, on an older card fps alone; never GPU ms, since the card has no GPU time for one frame.",
+  "Flags: refresh = at the display's limit; focus = the page lost focus or left full screen while the cell was scored; unsteady = the sim's cost swung 20 % or more second to second; upscaled = drawn under scale 1 by one renderer's upscaler; hitch = hitches still in a number that moved the mean by over 1 % (every tier of a replay says so: the card does not tell which tier they fell in).",
 ];
 
 /** A card's list of records: the wire's `{ keys, rows }` table (each record an array of values in the keys' order) as records, or a list a card from before the tables carries as it is. */
@@ -52,6 +60,9 @@ const shown = (value, decimals) => (typeof value === "number" ? value.toFixed(de
 const tableRow = (cells) => `| ${cells.join(" | ")} |`;
 const tableHead = (titles) => [tableRow(titles), `|${titles.map(() => "---").join("|")}|`];
 const longest = (hitches) => Math.round(Math.max(...hitches.map((h) => h.ms)));
+const sum = (list, of) => list.reduce((total, one) => total + of(one), 0);
+const signed = (value, decimals) => `${value > 0 ? "+" : ""}${shown(value, decimals)}`;
+const afterSwitch = (hitch) => hitch.causes.includes("setting-switch");
 
 /** The scale a run's scene was drawn at. */
 const sceneScale = (settings) => settings.sceneScale ?? settings.pixelRatio;
@@ -73,29 +84,55 @@ function heldSettings({ result }) {
   };
 }
 
+/** The held settings a cell's own name states: none for the window and the base cell. */
+function statedBy(cell) {
+  const [field] = cell.split(" ");
+  return field === REPLAY ? ["tier"] : (AB_GROUPS.find((group) => group.field === field)?.states ?? []);
+}
+
+/** The hitches still in a number whose frames ran at `fps` for `wallS` seconds, and how far they moved the mean (%). */
+const stillIn = (hitches, { fps, wallS }) => ({ kept: hitches, movedPct: sum(hitches, (h) => h.ms - 1000 / fps) / (10 * wallS) });
+
+/** A scored cell without its hitches: their frames, and what the bench counted of their gaps. An older card's hitch rows hold the next frame's costs, so its CPU and draw ms keep theirs. */
+function withoutHitches(cell, hitches, ownFrame) {
+  if (hitches.length === 0) return cell;
+  const frames = cell.frames - hitches.length;
+  const fps = frames / (cell.wallS - sum(hitches, (h) => Math.min(h.ms, GAP_CAP_MS)) / 1000);
+  if (!ownFrame) return { ...cell, fps, out: hitches, ...stillIn(hitches, cell) };
+  const mean = (field) => (cell[field] * cell.frames - sum(hitches, (h) => h[field])) / frames;
+  return { ...cell, fps, cpuMs: mean("cpuMs"), drawMs: mean("drawMs"), out: hitches };
+}
+
 /** Every cell of a card by the name its row prints, as an A/B block carries its numbers. */
-function cellsOf(result) {
+function cellsOf(result, hitches) {
   const { frameMs, cpuMs, renderMs, gpuMs } = result;
+  const hitchesOf = (cell) => hitches.filter((h) => h.cell === cell);
+  const scored = (cell, block) => [cell, withoutHitches(block, hitchesOf(cell), result.hitches?.ownFrame)];
   const cells = new Map([
-    [WINDOW, { fps: result.fps, wallS: result.wallS, simSpreadPct: result.simSpreadPct, cpuMs: cpuMs.mean, drawMs: renderMs.mean, gpuMs: gpuMs?.mean }],
+    scored(WINDOW, { frames: result.frames, fps: result.fps, wallS: result.wallS, simSpreadPct: result.simSpreadPct, cpuMs: cpuMs.mean, drawMs: renderMs.mean, gpuMs: gpuMs?.mean }),
     ["window median", { fps: 1000 / frameMs.p50, cpuMs: cpuMs.p50, drawMs: renderMs.p50, gpuMs: gpuMs?.p50 }],
-    ["window 1 % low", { fps: result.fpsLow1 }],
+    // Without its hitches the low is a frame between the 95th and the 99th percentile, and the card lists none of those.
+    ["window 1 % low", { fps: result.fpsLow1, ...stillIn(hitchesOf(WINDOW), result) }],
   ]);
-  for (const { field } of AB_GROUPS) for (const [arm, block] of Object.entries(result[field] ?? {})) cells.set(`${field} ${arm}`, block);
-  for (const [tier, t] of Object.entries(result.replay?.tiers ?? {})) cells.set(`replay ${tier}`, { fps: t.fps, cpuMs: t.cpuMs.mean, drawMs: t.renderMs.mean, gpuMs: t.gpuMs });
+  for (const { field } of AB_GROUPS) for (const [arm, block] of Object.entries(result[field] ?? {})) cells.set(...scored(`${field} ${arm}`, block));
+  const inReplay = hitches.filter((h) => h.stretch === REPLAY);
+  for (const [tier, t] of Object.entries(result.replay?.tiers ?? {})) cells.set(`replay ${tier}`, { fps: t.fps, cpuMs: t.cpuMs.mean, drawMs: t.renderMs.mean, gpuMs: t.gpuMs, ...stillIn(inReplay, t) });
   return cells;
 }
 
 /** When each cell was scored, seconds into its stretch: an A/B is its switches in turn, each a settle and then a block. The replay's tiers have no times on the card, so each has the whole stretch. */
-function blocksOf(result) {
+function blocksOf(result, hitches) {
   const switches = rowsOf(result.switches);
   const blocks = [{ cell: WINDOW, stretch: WINDOW, from: 0, to: Infinity }];
   for (const { field, stretch, title } of AB_GROUPS) {
     const own = switches.filter((s) => s.stretch === title);
+    const hangs = hitches.filter((h) => h.stretch === stretch && !afterSwitch(h) && h.ms > GAP_CAP_MS);
     let end = 0;
     for (const { arm, settleS } of own) {
       const from = end + settleS;
       end = from + result[field][arm].wallS / own.filter((s) => s.arm === arm).length;
+      // What a hang ran past the cap is in no block's `wallS`, and puts every later one back.
+      while (hangs[0]?.startS < end) end += (hangs.shift().ms - GAP_CAP_MS) / 1000;
       blocks.push({ cell: `${field} ${arm}`, stretch, from, to: end });
     }
   }
@@ -105,18 +142,24 @@ function blocksOf(result) {
 
 /** The cell whose numbers a hitch is in. None after a switch (the log marks those frames), in the warm-up, in the replay, and past the last sky block, where the run's own sky is drawn again unmarked. */
 function cellOfHitch(hitch, blocks) {
-  if (hitch.causes.includes("setting-switch") || hitch.stretch === REPLAY) return undefined;
+  if (afterSwitch(hitch) || hitch.stretch === REPLAY) return undefined;
   const own = blocks.filter((b) => b.stretch === hitch.stretch);
-  if (hitch.stretch === SKY && hitch.atS > own.at(-1)?.to + CLOCK_SLACK_S) return undefined;
-  return own.findLast((b) => b.from <= hitch.atS + CLOCK_SLACK_S)?.cell;
+  if (hitch.stretch === SKY && hitch.startS > own.at(-1)?.to + CLOCK_SLACK_S) return undefined;
+  return own.findLast((b) => b.from <= hitch.startS + CLOCK_SLACK_S)?.cell;
+}
+
+/** A card's hitches, each with its stretch and when its gap began: `atS` is the end of the engine's work in the frame that made the gap, on an older card in the frame after it. */
+function hitchesOf({ hitches }) {
+  return rowsOf(hitches?.rows).map((h) => ({ ...h, stretch: STRETCHES[h.phase], startS: h.atS - (h.cpuMs + (hitches.ownFrame ? 0 : h.ms)) / 1000 }));
 }
 
 function readCard(one) {
   const { settings: loop, payload } = one.submission;
   const { result } = payload;
-  const blocks = blocksOf(result);
-  const hitches = rowsOf(result.hitches?.rows).map((h) => ({ ...h, stretch: STRETCHES[h.phase] }));
-  return { id: one.id, loop, result, renderer: result.renderer ?? "webgl", cells: cellsOf(result), blocks, hitches: hitches.map((h) => ({ ...h, cell: cellOfHitch(h, blocks) })), events: rowsOf(result.pageEvents) };
+  const logged = hitchesOf(result);
+  const blocks = blocksOf(result, logged);
+  const hitches = logged.map((h) => ({ ...h, cell: cellOfHitch(h, blocks) }));
+  return { id: one.id, loop, result, renderer: result.renderer ?? "webgl", cells: cellsOf(result, hitches), blocks, hitches, events: rowsOf(result.pageEvents) };
 }
 
 /** The cards of loop session `session` in its cycle `cycle`, by step; a step posted twice is its last card. */
@@ -145,11 +188,12 @@ function lostFocus({ blocks, events }, cell) {
 /** The scale a cell was drawn at: its own name's (`high@0.5`), else the run's. */
 const scaleOf = (card, cell) => Number(/@([\d.]+)$/.exec(cell)?.[1] ?? sceneScale(card.result.settings));
 
-function hitchFlag(card, side, cell) {
-  const { fps, wallS } = card.cells.get(cell);
-  const own = card.hitches.filter((h) => h.cell === cell);
-  const movedPct = own.reduce((sum, h) => sum + h.ms - 1000 / fps, 0) / (10 * wallS);
-  return movedPct > HITCH_FLAG_PCT ? [`hitch ${side} (${own.length}x, max ${longest(own)} ms, ${shown(movedPct, 1)} %)`] : [];
+function hitchFlags({ out, kept, movedPct }, side) {
+  const [plural, max] = out?.length > 1 ? ["es", "max "] : ["", ""];
+  return [
+    ...(out ? [`${out.length} hitch${plural} out of ${side}${kept ? "'s fps" : ""} (${max}${longest(out)} ms)`] : []),
+    ...(movedPct > HITCH_FLAG_PCT ? [`hitch ${side} (${kept.length}x, max ${longest(kept)} ms, ${shown(movedPct, 1)} %)`] : []),
+  ];
 }
 
 function flagsOf(cards, refresh, cell) {
@@ -164,14 +208,14 @@ function flagsOf(cards, refresh, cell) {
     ...flag("unsteady", (card) => card.cells.get(cell).simSpreadPct >= UNSTEADY_PCT),
     ...(cards[0].renderer === cards[1].renderer ? [] : flag("upscaled", upscaled)),
     ...flag("GPU", upscaled, " without the upscaler"),
-    ...cards.flatMap((card, i) => hitchFlag(card, SIDES[i], cell)),
+    ...cards.flatMap((card, i) => hitchFlags(card.cells.get(cell), SIDES[i])),
   ].join(", ");
 }
 
-/** The readings of the cell every A/B of a card holds in common, lowest first, a list a column. */
+/** The readings of the cell every A/B of a card but the pacer's (it pins the pacer) holds in common, lowest first, a list a column. */
 function baseReadings(card) {
   const held = heldSettings(card);
-  const names = ["abPace coarse", `abFx ${held.tier}`, `abSky ${held.sky}`, `abDraw ${held.draw}`, `abFxScale ${held.tier}@${held.scale}`, `abShadow ${held.shadow}`, `abTime ${held.time}`];
+  const names = [`abFx ${held.tier}`, `abSky ${held.sky}`, `abDraw ${held.draw}`, `abFxScale ${held.tier}@${held.scale}`, `abShadow ${held.shadow}`, `abTime ${held.time}`];
   return COLUMNS.map(({ field }) => names.map((name) => card.cells.get(name)?.[field]).filter((value) => typeof value === "number").sort((a, b) => a - b));
 }
 
@@ -180,15 +224,29 @@ function median(sorted) {
   return sorted.length % 2 ? sorted[half] : (sorted[half - 1] + sorted[half]) / 2;
 }
 
-/** What of B against A is larger than the base cell's spread, a column's `spread` being null where a side read it less than twice. */
-function called(a, b, spreads) {
-  if (spreads.every((spread) => spread === null)) return "no spread measured";
-  const differences = COLUMNS.flatMap(({ field, title, decimals }, i) => {
-    if (spreads[i] === null || typeof a[field] !== "number" || typeof b[field] !== "number") return [];
-    const by = b[field] - a[field];
-    return Math.abs(by) > spreads[i] ? [`${title} ${by > 0 ? "+" : ""}${shown(by, decimals)}`] : [];
+const NO_YARDSTICK = { spreads: COLUMNS.map(() => null), fpsCut: false };
+
+/** The base cell's spread over both sides' readings (`base`), a column each, null where a side read it less than twice; `fpsCut`: a side's fps reached its refresh limit, so that column's is null too. */
+function yardstickOf(base, refresh) {
+  const fpsCut = base.some(([fps], side) => refresh[side] !== null && fps.at(-1) >= AT_REFRESH * refresh[side]);
+  const spreads = COLUMNS.map(({ field }, i) => {
+    const readings = base.map((columns) => columns[i]);
+    if ((fpsCut && field === "fps") || readings.some((sorted) => sorted.length < 2)) return null;
+    return Math.max(...readings.map((sorted) => (100 * (sorted.at(-1) - sorted[0])) / median(sorted)));
   });
-  return differences.length ? `**${differences.join(", ")}**` : WITHIN_SPREAD;
+  return { spreads, fpsCut };
+}
+
+/** What of B against A is a larger share of A's number than the base cell's spread, each with that share. */
+function called(a, b, { spreads, fpsCut }) {
+  const judged = COLUMNS.map((column, i) => ({ ...column, spread: spreads[i] })).filter(({ field, spread }) => spread !== null && typeof a[field] === "number" && typeof b[field] === "number");
+  const differences = judged.flatMap(({ field, title, decimals, spread }) => {
+    const by = b[field] - a[field];
+    const sharePct = (100 * by) / a[field];
+    return Math.abs(sharePct) > spread ? [`${title} ${signed(by, decimals)}${a[field] === 0 ? "" : ` (${signed(sharePct, 0)} %)`}`] : [];
+  });
+  const said = differences.length ? [`**${differences.join(", ")}**`] : judged.length ? [WITHIN_SPREAD] : [];
+  return [...said, ...(fpsCut ? [FPS_CUT] : [])].join("; ") || NO_SPREAD;
 }
 
 /** Every setting that differs between `a` and `b`, as `name A / B`. */
@@ -227,7 +285,7 @@ function hitchLines(cards) {
       row(`${side} replay`, outside.filter((h) => h.stretch === REPLAY)),
       row(`${side} sweep before the warm-up`, rowsOf(sweep.rows)),
     );
-    notes.push(`${side}: ${result.hitches.count} hitches, ${leftOut(result.hitches)} not on the card; sweep ${sweep.count}, ${leftOut(sweep)} not on the card (a table keeps its longest).`);
+    notes.push(`${side}: ${result.hitches.count} hitches, ${leftOut(result.hitches)} not on the card; sweep ${sweep.count}, ${leftOut(sweep)} not on the card (a table keeps its longest: the others are still in the numbers of the cells they fell in).`);
     if (!result.hitches.ownFrame) notes.push(`${side} is an older card: the causes here, and the cpu, sim and draw ms on its hitch rows, are unreliable (they are the next frame's); setting-switch holds.`);
   }
   return [...lines, ...notes];
@@ -236,30 +294,38 @@ function hitchLines(cards) {
 function pairLines(step, cards, refresh) {
   const [a, b] = cards;
   const [heldA, heldB] = cards.map(heldSettings);
+  const heldLine = (name) => `${name} ${heldA[name] === heldB[name] ? heldA[name] : `${heldA[name]} / ${heldB[name]}`}`;
+  const unequal = Object.keys(heldA).filter((name) => heldA[name] !== heldB[name]);
   const base = cards.map(baseReadings);
-  const spreads = COLUMNS.map((_, i) => (base.every((columns) => columns[i].length > 1) ? Math.max(...base.map((columns) => columns[i].at(-1) - columns[i][0])) : null));
-  const shared = [...a.cells.keys()].filter((cell) => b.cells.has(cell));
-  const apart = cards.flatMap((card, i) => {
-    const alone = [...card.cells.keys()].filter((cell) => !shared.includes(cell));
-    return alone.length ? [`Only ${SIDES[i]} has: ${alone.join(", ")}`] : [];
-  });
+  const yardstick = unequal.length ? NO_YARDSTICK : yardstickOf(base, refresh);
+  const unlike = (cell) => unequal.filter((name) => !statedBy(cell).includes(name)).map(heldLine).join(", ");
+  const both = [...a.cells.keys()].filter((cell) => b.cells.has(cell));
+  const shared = both.filter((cell) => unlike(cell) === "");
+  const apart = [
+    ...[...Map.groupBy([...both, BASE_CELL], unlike)].filter(([settings]) => settings !== "").map(([settings, cells]) => `Not compared, ${settings}: ${cells.join(", ")}`),
+    ...cards.flatMap((card, i) => {
+      const alone = [...card.cells.keys()].filter((cell) => !cards[1 - i].cells.has(cell));
+      return alone.length ? [`Only ${SIDES[i]} has: ${alone.join(", ")}`] : [];
+    }),
+  ];
   const titles = COLUMNS.map((column) => column.title);
   return [
     "",
     `### ${step}: A ${a.id} ${a.renderer} / B ${b.id} ${b.renderer}`,
     "",
-    `Every cell but what its name says: ${Object.entries(heldA).map(([name, value]) => `${name} ${value === heldB[name] ? value : `${value} / ${heldB[name]}`}`).join(", ")}`,
+    `Every cell but what its name says: ${Object.keys(heldA).map(heldLine).join(", ")}`,
     `Settings that differ: ${differing(settingsOf(a), settingsOf(b)).join("; ") || "none"}`,
     "",
     ...tableHead(["Cell", ...titles, "B against A", "flags"]),
     ...shared.map((cell) => {
       const [x, y] = cards.map((card) => card.cells.get(cell));
-      return tableRow([cell, ...COLUMNS.map(({ field, decimals }) => `${shown(x[field], decimals)} / ${shown(y[field], decimals)}`), called(x, y, spreads), flagsOf(cards, refresh, cell)]);
+      return tableRow([cell, ...COLUMNS.map(({ field, decimals }) => `${shown(x[field], decimals)} / ${shown(y[field], decimals)}`), called(x, y, yardstick), flagsOf(cards, refresh, cell)]);
     }),
     ...apart,
     "",
     ...tableHead(["Base cell: lowest, median, highest", ...titles]),
     ...base.map((columns, i) => tableRow([`${SIDES[i]}, read ${columns[0].length} times`, ...columns.map((sorted, k) => (sorted.length ? [sorted[0], median(sorted), sorted.at(-1)].map((value) => shown(value, COLUMNS[k].decimals)).join(", ") : "n/a"))])),
+    tableRow(["Spread, the wider side's", ...yardstick.spreads.map((spread) => (spread === null ? "n/a" : `${shown(spread, 0)} %`))]),
     "",
     ...hitchLines(cards),
   ];
