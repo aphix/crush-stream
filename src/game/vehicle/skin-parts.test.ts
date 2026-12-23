@@ -9,25 +9,26 @@ type Hit = (typeof HITS)[number];
 const KINDS = ["grille", "lamp", "plate"] as const;
 type Kind = (typeof KINDS)[number];
 
-/** The most skin (cm²) that may show before a grille, a lamp and a plate after each hit, more than as built: the worst measured of each style, rounded up, 1 where none was. Null: the style has no such part. */
+/** The most skin (cm²) that may show before a grille, a lamp and a plate after each hit, more than as built: the worst measured of each style, rounded up, 1 where none was. Null: the style has no such part.
+ * The sedan's 18: a hard nose hit crumples the wing and slides the rigid lens 7 cm back over skin that was well behind it as built, which nothing ties to the lamp. */
 const SHOWN_CM2: Record<CarStyleId, Record<Hit, readonly [grille: number, lamp: number, plate: number | null]>> = {
-  sedan: { "corner light": [1, 1, 1], "corner hard": [1, 1, 1], "front hard": [1, 2, 1], "rear hard": [1, 45, 1] },
-  hatchback: { "corner light": [1, 96, null], "corner hard": [1, 173, null], "front hard": [1, 122, null], "rear hard": [1, 1, null] },
-  wagon: { "corner light": [38, 3, null], "corner hard": [160, 23, null], "front hard": [160, 24, null], "rear hard": [1, 2, null] },
-  coupe: { "corner light": [1, 16, 1], "corner hard": [1, 55, 1], "front hard": [1, 1, 17], "rear hard": [1, 1, 1] },
-  pickup: { "corner light": [1, 17, 1], "corner hard": [1, 61, 1], "front hard": [1, 1, 1], "rear hard": [1, 1, 1] },
-  police: { "corner light": [1, 1, 1], "corner hard": [1, 2, 1], "front hard": [1, 1, 1], "rear hard": [1, 1, 1] },
-  monster: { "corner light": [1, 92, 1], "corner hard": [1, 154, 1], "front hard": [1, 57, 1], "rear hard": [1, 1, 1] },
+  sedan: { "corner light": [1, 1, 1], "corner hard": [1, 1, 1], "front hard": [1, 18, 1], "rear hard": [1, 1, 1] },
+  hatchback: { "corner light": [1, 1, null], "corner hard": [1, 4, null], "front hard": [1, 3, null], "rear hard": [1, 1, null] },
+  wagon: { "corner light": [38, 1, null], "corner hard": [160, 1, null], "front hard": [160, 1, null], "rear hard": [1, 1, null] },
+  coupe: { "corner light": [1, 6, 1], "corner hard": [1, 9, 1], "front hard": [1, 1, 17], "rear hard": [1, 1, 1] },
+  pickup: { "corner light": [1, 1, 1], "corner hard": [1, 3, 1], "front hard": [1, 1, 1], "rear hard": [1, 1, 1] },
+  police: { "corner light": [1, 1, 1], "corner hard": [1, 1, 1], "front hard": [1, 1, 1], "rear hard": [1, 1, 1] },
+  monster: { "corner light": [1, 1, 1], "corner hard": [1, 1, 1], "front hard": [1, 25, 1], "rear hard": [1, 1, 1] },
 };
-/** Where each style shows more than that with nothing sunk: 77, 219, 576, 173, 25, 5 and 72 cm². No plate does: none was seen to need the sinking. */
+/** Where each style shows more than that with nothing sunk: 216, 182, 576, 164, 81, 32 and 140 cm². No plate does: none was seen to need the sinking. */
 const BARE: Record<CarStyleId, readonly [Hit, Kind]> = {
   sedan: ["front hard", "lamp"],
   hatchback: ["corner hard", "lamp"],
   wagon: ["corner light", "grille"],
   coupe: ["corner light", "lamp"],
-  pickup: ["front hard", "lamp"],
-  police: ["front hard", "lamp"],
-  monster: ["front hard", "lamp"],
+  pickup: ["corner hard", "lamp"],
+  police: ["corner hard", "lamp"],
+  monster: ["corner hard", "lamp"],
 };
 
 /** The `id` after `hit`, as drawn or with nothing of its skin sunk. */

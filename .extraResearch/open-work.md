@@ -119,9 +119,12 @@ for code `main` had and removed).
 - **Wagon, front cover after a hard corner hit.** 186 cm² of skin before it, partly more than 4 cm out, partly with no corner hidden.
 - **Wagon, grille after a hard nose or corner hit.** 160 cm² of skin before it (525 with nothing sunk): 90 of its 308 held points stand
   more than 4 cm short, 6 at most, and sink nothing.
-- **Hatchback and monster, struck head lamp.** 96 and 92 cm² of skin before the lens after a light corner hit, 173 and 154 after a hard
-  one. At the light hit it stands 3 mm before the hatchback's lens and no corner of it is under the lamp: sinking it would sink skin in
-  view beside the lamp. A finer skin behind the lens, or a lens let out that far, would cure it.
+- **Sedan, struck head lamp after a hard nose hit.** 17 cm² of skin, 4 mm at most, before the lens (95 before the skin beside a
+  lamp was sunk, 216 with nothing sunk). The wing crumples and the rigid lens slides 7 cm back over skin that stood 3 to 8 cm behind its tip
+  as built, so no held point knows of it. Points held on whatever skin is under the lens now, found at each new skin, would cure it.
+- **Monster, tail lamp after a hard nose hit.** 24 cm² of skin before the right one, whatever is sunk beside it; the cause is not found.
+- **Lenses with a gap behind them.** A lens is rigid, so where a dent folds the skin under it one end stands off: over 8 mm off across 224 cm²
+  of the coupe's after a hard corner hit (205 before the skin beside a lamp was sunk), 101 of the pickup's (74), 65 of the monster's (17).
 - **Coupe, plate.** 17 cm² of what it hangs on before it after a front hit, sunk or not; the cause is not found.
 - **Coupe, far door after a flank hit.** At 22 km/h the skin stands before 30 cm² of the shut far door, against the 10 held for the
   hits `panels.test.ts` reads. No row holds it.

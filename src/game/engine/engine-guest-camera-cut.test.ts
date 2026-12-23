@@ -20,6 +20,15 @@ const WIRE_M = 0.002;
 
 const drawnBody = (car: DeformableCar): ArrayLike<number> => car.body.geometry.getAttribute("position").array;
 
+/** A car's body skin with nothing of it sunk under its panels and lamps, as the skin a tyre hold starts from is. */
+function unsunkBody(car: DeformableCar): ArrayLike<number> {
+  let skin = new Float32Array(0);
+  car.readSkins((body) => {
+    skin = Float32Array.from(body.geometry.getAttribute("position").array);
+  });
+  return skin;
+}
+
 /** The most (m) any coordinate of two skins differs. */
 function apart(a: ArrayLike<number>, b: ArrayLike<number>): number {
   let most = 0;
@@ -78,7 +87,7 @@ describe("given the real engine as a guest in a room, six cars crashed behind it
     look(at, true);
     engine["flushVisibleSkins"]();
     const held = cars.map((car) => apart(drawnBody(car), drawnBody(host)) <= WIRE_M);
-    for (const [i, car] of cars.entries()) if (!held[i]) expect(apart(drawnBody(car), written), `car ${i}: crushed as the host's, before its hold (m)`).toBeLessThanOrEqual(WIRE_M);
+    for (const [i, car] of cars.entries()) if (!held[i]) expect(apart(unsunkBody(car), written), `car ${i}: crushed as the host's, before its hold (m)`).toBeLessThanOrEqual(WIRE_M);
     expect(held.filter(Boolean).length, "cars drawn whole in the cut's frame").toBe(WHOLE);
     expect(held[CUT_TO], "the car the camera cut to is one of them").toBe(true);
 

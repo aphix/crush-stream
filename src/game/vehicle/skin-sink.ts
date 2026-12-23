@@ -8,8 +8,8 @@ const STANDS_OPEN = 0.05;
 const AS_BUILT_M = 1e-5;
 /** The furthest (m) a vertex is sunk, by all that hides it together. A point that stands further before its panel's face is not under it any more: it sinks nothing. */
 const DEEPEST_M = 0.04;
-/** The same (m) for a place in view beside a lamp: the dent it adds there is lost in the one the lamp stands in. */
-const DEEPEST_BESIDE_M = 0.015;
+/** The same (m) for a place in view beside a lamp: 1.5 cm takes 1 to 3 cm² more off two lenses and opens the gap behind the sedan's by 13. */
+const DEEPEST_BESIDE_M = 0.01;
 /** A panel's face turned from a vertex's way in past this (cosine) has folded over and says nothing of what is under it. */
 const FOLDED_COS = 0.5;
 /** Skin with a corner in view may be turned by its corners' sinking until this (cosine squared) of its own way, 59°: turned past square to it, it would be seen as a slit beside the panel. */
