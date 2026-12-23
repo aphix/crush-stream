@@ -262,6 +262,7 @@ describe("given a winner whose nose took a light hit and whose front wheels stoo
     damage.lay(onBlock);
     onBlock.updateSkin();
     expect(skinGap(coverOn(winner, 0, finished), coverOn(winner, 0, ownSkinOf(onBlock))), "the control: how far the two skins put the front cover apart (m)").toBeGreaterThan(APART_M);
+    expect(winner["coverRides"][0]!.lamps, "the control: its front cover carries lamps, compared with it").not.toBeNull();
     for (const end of [0, 1] as const) {
       expect(winner["bumperParts"][end].detached, "the control: the bumper is on").toBe(false);
       const drawn = winner["bumperMeshes"][end]!.geometry.getAttribute("position").array;

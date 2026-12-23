@@ -3,6 +3,7 @@ import { drawnStyle, type BodyStyle } from "./car-variants.ts";
 import { makeBumperGeometry } from "./car-mesh.ts";
 import { freshGeometry } from "./car-templates.ts";
 import { FITTING_ATTRIBUTE, FITTING_TONE } from "./constants.ts";
+import { lampRange } from "./bumper-lamps.ts";
 import { bootPivot } from "./hinge-spec.ts";
 
 /** A pixel's side (m), how far behind the first surface the cover still counts as covered over (m), and how far in from its own outline a pixel must lie (pixels: 15 mm). */
@@ -224,11 +225,12 @@ export function coverOf(bumper: THREE.BufferGeometry, matrix: THREE.Matrix4, sty
   const tone = bumper.hasAttribute(FITTING_ATTRIBUTE) ? bumper.getAttribute(FITTING_ATTRIBUTE) : null;
   const barFrom = (bumper.userData.bar as { from: number } | undefined)?.from ?? Infinity;
   const pos = bumper.getAttribute("position");
+  const lampsFrom = lampRange(bumper)?.from ?? Infinity;
   // A pipe's black throat and the hitch's receiver are no inlay: they stand in a part of their own, off the band's heights.
   const banded = (v: number): boolean => band !== undefined && pos.getY(v) + seat.y > band[0] - BAND_SLACK && pos.getY(v) + seat.y < band[1] + BAND_SLACK;
   return {
     cover: trianglesOf(bumper, matrix, (v) => (tone?.getX(v) ?? 0) === 0 && v < barFrom),
-    inlay: trianglesOf(bumper, matrix, (v) => tone?.getX(v) === FITTING_TONE.black && banded(v)),
+    inlay: trianglesOf(bumper, matrix, (v) => tone?.getX(v) === FITTING_TONE.black && v < lampsFrom && banded(v)),
   };
 }
 

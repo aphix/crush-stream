@@ -2,6 +2,8 @@ import * as THREE from "three";
 import { computeNormalsFast } from "../deform/fast-normals.ts";
 import { shellGrid } from "./car-bumper-shell.ts";
 import type { BodyStyle } from "./car-variants.ts";
+import { type CoverTie, poseTied, tieToFaces } from "./cover-tie.ts";
+import { lampRange } from "./bumper-lamps.ts";
 import { FITTING_ATTRIBUTE, FITTING_TONE } from "./constants.ts";
 
 /** A band inlay's points lie this near (m) the cover's own. */
@@ -26,6 +28,8 @@ export interface CoverRide {
   points: Int32Array;
   pointPlace: Int32Array;
   pointApart: Float32Array;
+  /** The bumper's lamps, each vertex held to the cover's face under it; null on a bumper without. */
+  lamps: CoverTie | null;
   rest: Float32Array;
   /** The `points` on the cover's face at rest, and how far along the car (m, the bumper's frame) it reaches there. */
   facePoints: Int32Array;
@@ -105,9 +109,10 @@ function pointsOn(geometry: THREE.BufferGeometry, places: Float64Array, seat: TH
   const position = geometry.getAttribute("position");
   const tone = geometry.hasAttribute(FITTING_ATTRIBUTE) ? geometry.getAttribute(FITTING_ATTRIBUTE) : null;
   const bar = geometry.userData.bar as { from: number; to: number } | undefined;
+  const count = lampRange(geometry)?.from ?? position.count;
   const [points, pointPlace, pointApart]: [number[], number[], number[]] = [[], [], []];
   const [p, q] = [new THREE.Vector3(), new THREE.Vector3()];
-  for (let v = 0; v < position.count; v++) {
+  for (let v = 0; v < count; v++) {
     const own = tone?.getX(v) ?? 0;
     if ((own !== 0 && own !== FITTING_TONE.black) || (bar && v >= bar.from && v < bar.to)) continue;
     p.fromBufferAttribute(position, v).add(seat);
@@ -128,6 +133,28 @@ function pointsOn(geometry: THREE.BufferGeometry, places: Float64Array, seat: TH
   return { points: Int32Array.from(points), pointPlace: Int32Array.from(pointPlace), pointApart: Float32Array.from(pointApart) };
 }
 
+/** `geometry`'s lamps, its bumper seated at `seat`, tied to the cover's faces. */
+function lampsOn(geometry: THREE.BufferGeometry, places: Float64Array, faces: Int32Array, seat: THREE.Vector3): CoverTie | null {
+  const lamps = lampRange(geometry);
+  if (!lamps) return null;
+  const position = geometry.getAttribute("position");
+  const at = Float64Array.from(position.array, (value, i) => value + seat.getComponent(i % 3));
+  return tieToFaces(at, Array.from({ length: position.count - lamps.from }, (_, i) => (lamps.from + i) * 3), places, faces);
+}
+
+/** Moves the vertices of `arr` that begin at the floats `points` by the matrix elements `e`. */
+function moveBy(arr: Float32Array, points: Int32Array, e: readonly number[]): void {
+  for (let i = 0; i < points.length; i++) {
+    const v = points[i]!;
+    const x = arr[v]!;
+    const y = arr[v + 1]!;
+    const z = arr[v + 2]!;
+    arr[v] = e[0]! * x + e[4]! * y + e[8]! * z + e[12]!;
+    arr[v + 1] = e[1]! * x + e[5]! * y + e[9]! * z + e[13]!;
+    arr[v + 2] = e[2]! * x + e[6]! * y + e[10]! * z + e[14]!;
+  }
+}
+
 /** `style`'s `front` or rear cover (its drawn mesh `geometry`, at rest) tied to its body's rest skin, built by the style's first car. */
 export function coverRideOf(style: BodyStyle, front: boolean, geometry: THREE.BufferGeometry, body: THREE.BufferGeometry, skin: Float32Array): CoverRide {
   const end = front ? "front" : "rear";
@@ -138,12 +165,14 @@ export function coverRideOf(style: BodyStyle, front: boolean, geometry: THREE.Bu
   const index = body.getIndex()!.array;
   const beside = skinBeside(index, skin, new THREE.Box3().setFromArray(places));
   const rest = Float32Array.from(geometry.getAttribute("position").array);
-  const on = pointsOn(geometry, places, new THREE.Vector3(0, seat.y, front ? seat.z : -seat.z));
+  const seated = new THREE.Vector3(0, seat.y, front ? seat.z : -seat.z);
+  const on = pointsOn(geometry, places, seated);
   const s = front ? 1 : -1;
   const face = on.points.reduce((most, v) => Math.max(most, s * rest[v + 2]!), -Infinity);
   const ride: CoverRide = {
     ...tieToSkin(places, normalsAt(faces, places), index, beside),
     ...on,
+    lamps: lampsOn(geometry, places, faces, seated),
     rest,
     facePoints: on.points.filter((v) => s * rest[v + 2]! > face - FACE_EPS),
     face: s * face,
@@ -155,7 +184,7 @@ export function coverRideOf(style: BodyStyle, front: boolean, geometry: THREE.Bu
 
 /** Writes `geometry`'s cover where the body's skin `skin` has carried it, in the frame of its bumper as posed (`pose`: its group in the car's). How far (m) its face stands ahead of its rest place there. Allocates nothing. */
 export function rideCover(geometry: THREE.BufferGeometry, ride: CoverRide, skin: Float32Array, pose: THREE.Matrix4): number {
-  const { verts, weights, offsets, points, pointPlace, pointApart, facePoints, face } = ride;
+  const { verts, weights, offsets, points, pointPlace, pointApart, lamps, facePoints, face } = ride;
   const { at } = WORK;
   for (let i = 0; i < verts.length; i += 3) {
     const a = verts[i]!;
@@ -172,13 +201,15 @@ export function rideCover(geometry: THREE.BufferGeometry, ride: CoverRide, skin:
   const arr = (geometry.getAttribute("position") as THREE.BufferAttribute).array as Float32Array;
   for (let i = 0; i < points.length; i++) {
     const p = pointPlace[i]!;
-    const x = at[p]! + pointApart[i * 3]!;
-    const y = at[p + 1]! + pointApart[i * 3 + 1]!;
-    const z = at[p + 2]! + pointApart[i * 3 + 2]!;
     const v = points[i]!;
-    arr[v] = e[0]! * x + e[4]! * y + e[8]! * z + e[12]!;
-    arr[v + 1] = e[1]! * x + e[5]! * y + e[9]! * z + e[13]!;
-    arr[v + 2] = e[2]! * x + e[6]! * y + e[10]! * z + e[14]!;
+    arr[v] = at[p]! + pointApart[i * 3]!;
+    arr[v + 1] = at[p + 1]! + pointApart[i * 3 + 1]!;
+    arr[v + 2] = at[p + 2]! + pointApart[i * 3 + 2]!;
+  }
+  moveBy(arr, points, e);
+  if (lamps !== null) {
+    poseTied(lamps, at, arr);
+    moveBy(arr, lamps.points, e);
   }
   geometry.getAttribute("position").needsUpdate = true;
   // A torn bumper is measured by its box (`boxShape`): the rest one would have it fly as eight empty corners.

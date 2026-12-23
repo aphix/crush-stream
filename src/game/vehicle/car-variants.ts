@@ -146,9 +146,10 @@ interface RoofParts {
 
 /** A lamp point (m, car frame, right side; the left mirrors it): [x, y] met on the lamp's end face from outside (or, in a `side` loop, [z, y] met on the body side from outboard), or [x, y, z] on the skin as given. */
 type LampPoint = readonly [number, number] | readonly [number, number, number];
-/** Points round a closed outline (or along a strip's line) on the skin; `side`: side-view [z, y] points, a wrap round the corner. */
+/** Points round a closed outline (or along a strip's line) on the skin; `side`: side-view [z, y] points, a wrap round the corner. `across` (a bumper lamp's): its points are the right half of one lamp across the car's middle, first and last beside the middle, built once on the whole outline. */
 interface LampLoop {
   side?: boolean;
+  across?: boolean;
   points: readonly LampPoint[];
 }
 /** A lens tone: `lit` the kind's lit lens (head white, tail red); `black` the trim's matte black plastic (a valance or diffuser band); `cavity` the grille

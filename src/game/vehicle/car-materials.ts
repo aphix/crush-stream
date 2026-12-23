@@ -242,7 +242,21 @@ const GLOSS_BLACK = {
 };
 
 /** The material id of each `FITTING_TONE`: `withFittings` tags the trim material with it. */
-const FITTING_MATERIAL = [[FITTING_TONE.black, MAT.FITTING_BLACK], [FITTING_TONE.chrome, MAT.EXHAUST_TIP]] as const;
+const FITTING_MATERIAL = [
+  [FITTING_TONE.black, MAT.FITTING_BLACK],
+  [FITTING_TONE.chrome, MAT.EXHAUST_TIP],
+  [FITTING_TONE.red, MAT.LAMP_LENS_RED],
+  [FITTING_TONE.amber, MAT.LAMP_LENS_AMBER],
+  [FITTING_TONE.clear, MAT.LAMP_LENS_CLEAR],
+  [FITTING_TONE.dark, MAT.LAMP_HOUSING_DARK],
+  [FITTING_TONE.cavity, MAT.LAMP_CAVITY],
+] as const;
+
+/** Each lamp tone's look [sRGB, roughness, metalness], as its lamp's own material id draws it. */
+const LAMP_FITTINGS = FITTING_MATERIAL.filter(([tone]) => tone > FITTING_TONE.chrome).map(([tone, id]) => [tone, carTone(id)] as const);
+
+/** GLSL: the value `of` a lamp tone gives, picked by `vFitting`; `rest` for black and chrome. */
+const lampPick = (rest: string, of: (tone: Tone) => string): string => LAMP_FITTINGS.reduce((other, [tone, look]) => `(abs(vFitting - ${glslFloat(tone)}) < 0.5 ? ${of(look)} : ${other})`, rest);
 
 /** Fittings drawn in the trim's one mesh: a `FITTING_ATTRIBUTE` vertex (0 on a mesh without one) of a `FITTING_TONE` takes that tone's colour and finish. Wraps `capHighlights`' compile hook. */
 function withFittings<T extends THREE.MeshStandardMaterial>(m: T): T {
@@ -250,6 +264,9 @@ function withFittings<T extends THREE.MeshStandardMaterial>(m: T): T {
   const fitted = `vFitting > ${FITTED_OVER}`;
   const chrome = `vFitting > ${FITTING_TONE.chrome - 0.5}`;
   const { chrome: shine, plastic } = TRIM_FINISH;
+  const color = lampPick(`(${chrome} ? ${glslTone(TRIM_CHROME)} : ${glslTone(TRIM_BLACK)})`, ([hex]) => glslTone(hex));
+  const roughness = lampPick(`(${chrome} ? ${glslFloat(shine.roughness)} : ${glslFloat(plastic.roughness)})`, ([, rough]) => glslFloat(rough));
+  const metalness = lampPick(`(${chrome} ? ${glslFloat(shine.metalness)} : ${glslFloat(plastic.metalness)})`, ([, , metal]) => glslFloat(metal));
   m.onBeforeCompile = (shader, renderer) => {
     cap.call(m, shader, renderer);
     shader.vertexShader = shader.vertexShader
@@ -257,9 +274,12 @@ function withFittings<T extends THREE.MeshStandardMaterial>(m: T): T {
       .replace("#include <begin_vertex>", `#include <begin_vertex>\nvFitting = ${FITTING_ATTRIBUTE};`);
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", "#include <common>\nvarying float vFitting;")
-      .replace("#include <color_fragment>", `#include <color_fragment>\nif (${fitted}) diffuseColor.rgb = ${chrome} ? ${glslTone(TRIM_CHROME)} : ${glslTone(TRIM_BLACK)};`)
-      .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>\nif (${fitted}) roughnessFactor = ${chrome} ? ${shine.roughness} : ${plastic.roughness};`)
-      .replace("#include <metalnessmap_fragment>", `#include <metalnessmap_fragment>\nif (${fitted}) metalnessFactor = ${chrome} ? ${shine.metalness} : ${plastic.metalness};`);
+      // A lens is smooth: the finish's rubber grain, which bends the normal after this, is taken off it again before the light is read.
+      .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nvec3 fittingNormal = normal;")
+      .replace("#include <lights_physical_fragment>", `if (vFitting > ${FITTING_TONE.chrome + 0.5}) normal = fittingNormal;\n#include <lights_physical_fragment>`)
+      .replace("#include <color_fragment>", `#include <color_fragment>\nif (${fitted}) diffuseColor.rgb = ${color};`)
+      .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>\nif (${fitted}) roughnessFactor = ${roughness};`)
+      .replace("#include <metalnessmap_fragment>", `#include <metalnessmap_fragment>\nif (${fitted}) metalnessFactor = ${metalness};`);
   };
   m.customProgramCacheKey = () => "car-trim-fittings";
   m.userData.materialIds = FITTING_MATERIAL;

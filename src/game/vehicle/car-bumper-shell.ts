@@ -83,7 +83,7 @@ function sheet(front: boolean, style: BodyStyle, first: number, last: number, ri
 }
 
 /** `geo` with every fold over the bumper's crease that still shares its vertices (`splitCreases` leaves one shared where softer faces join its two sides round a corner) given vertices of its own on one side. */
-function apartFolds(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+export function apartFolds(geo: THREE.BufferGeometry): THREE.BufferGeometry {
   const [position, uv] = [Array.from(geo.getAttribute("position").array), Array.from(geo.getAttribute("uv").array)];
   const index = Array.from(geo.getIndex()!.array);
   const corner = (k: number): THREE.Vector3 => new THREE.Vector3().fromArray(position, index[k]! * 3);
