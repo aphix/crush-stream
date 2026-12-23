@@ -44,6 +44,13 @@ function lookOf(material: THREE.Material): number {
   return (finishOn(material) ? 1 : 0) + (isDressed(material) ? 2 : 0);
 }
 
+/** Every object of `scene`, a parked one too (`ParkingScene.traverse`). */
+function objectsIn(scene: THREE.Scene): ReadonlySet<THREE.Object3D> {
+  const objects = new Set<THREE.Object3D>();
+  scene.traverse((object) => objects.add(object));
+  return objects;
+}
+
 /** Main-thread ms of building before the page gets a frame, as three's own compile takes (`_compileYieldInterval`). */
 const STEP_MS = 8;
 
@@ -86,15 +93,18 @@ export class LookChains {
 
   /**
    * Builds the record of the `other` look of each draw of `scene` into `into`, while the frames go on drawing the look worn: the look is on only while its records are built, never across an await.
-   * A draw whose other look was built already and whose material has not changed since is passed over. `step` runs between two stretches of building and says whether to go on. Resolves when the pipelines are ready.
+   * A draw whose other look was built already and whose material has not changed since is passed over, and so is one whose object has left the scene:
+   * a thrown-away car's draws stay listed while a material they share lives, and building one would send its freed geometry to the GPU again, for good.
+   * `step` runs between two stretches of building and says whether to go on. Resolves when the pipelines are ready.
    */
   async buildOthers(scene: THREE.Scene, into: PassTarget, other: OtherLook, step: () => Promise<boolean>): Promise<void> {
     const pending: Promise<unknown>[] = [];
     let since = performance.now();
+    let present = objectsIn(scene);
     for (const [material, draws] of this.drawnByMaterial(scene, into.target)) {
       const before = material.version;
       const flipped = this.flips.get(material) ?? 0;
-      const missing = draws.filter(({ record }) => this.builtAt.get(record) !== before - flipped && this.nameOf(record) !== undefined);
+      const missing = draws.filter(({ record }) => present.has(record.object) && this.builtAt.get(record) !== before - flipped && this.nameOf(record) !== undefined);
       const takeOff = missing.length === 0 ? null : other(material);
       if (takeOff === null) continue;
       try {
@@ -106,6 +116,7 @@ export class LookChains {
       for (const { record } of missing) this.builtAt.set(record, before - flipped);
       if (performance.now() - since < STEP_MS) continue;
       if (!(await step())) break;
+      present = objectsIn(scene);
       since = performance.now();
     }
     await Promise.all(pending);

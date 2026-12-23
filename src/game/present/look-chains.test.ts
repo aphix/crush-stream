@@ -4,6 +4,7 @@ import { stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { applyCarFinish, applyFinish, finishOn, flipFinish } from "../vehicle/car-finish.ts";
 import { drawNextFrame, standInRenderer } from "./gpu-device.test-util.ts";
 import { LookChains } from "./look-chains.ts";
+import { ParkingScene } from "./parking-scene.ts";
 
 stubBrowser();
 
@@ -14,9 +15,9 @@ async function paintedCar(count = 1) {
   const shaderBuild = vi.spyOn(nodes, "getForRenderAsync");
   const looks = new LookChains(renderer);
   const paints = Array.from({ length: count }, () => applyFinish(new THREE.MeshStandardMaterial(), "paint"));
-  const scene = new THREE.Scene();
-  for (const paint of paints) {
-    const panel = new THREE.Mesh(new THREE.PlaneGeometry(), paint);
+  const scene = new ParkingScene();
+  const panels = paints.map((paint) => new THREE.Mesh(new THREE.PlaneGeometry(), paint));
+  for (const panel of panels) {
     panel.frustumCulled = false;
     scene.add(panel);
   }
@@ -28,7 +29,17 @@ async function paintedCar(count = 1) {
     return builds.mock.calls.length;
   };
   const into = { target: renderer.getRenderTarget()!, mrt: null };
-  return { renderer, gpu, looks, paints, scene, camera, into, draw, shaderBuild };
+  /** From this call on, which panels' geometry is made ready for the GPU, by their place in `panels`. */
+  const watchGeometry = (): (() => string) => {
+    const updates = vi.spyOn(Reflect.get(renderer, "_geometries"), "updateForRender");
+    return () => updates.mock.calls.map(([drawn]) => panels.findIndex((panel) => panel === Object(drawn).object)).join();
+  };
+  /** Panel `at` is thrown away as a car's is: out of the scene, its geometry freed, its paint kept for the cars that share it. */
+  const discard = (at: number): void => {
+    scene.remove(panels[at]!);
+    panels[at]!.geometry.dispose();
+  };
+  return { renderer, gpu, looks, paints, panels, scene, camera, into, draw, shaderBuild, watchGeometry, discard };
 }
 
 /** A clock on which every look at the time is 10 ms after the last, so each stretch of building is over after one material. */
@@ -104,6 +115,40 @@ describe("given two car paints whose finished look is built beside the plain one
     draw();
     await build();
     expect(asked.map((material) => paints.findIndex((paint) => paint === material)).join(), "the paint built after it changed").toBe("1");
+  });
+
+  it("when a car was thrown away before the warm-up, then its freed geometry is not sent again", async () => {
+    const { looks, scene, into, draw, watchGeometry, discard } = await paintedCar(2);
+    draw();
+    discard(0);
+    applyCarFinish(scene, true);
+    draw();
+    const updated = watchGeometry();
+    await looks.buildOthers(scene, into, flipFinish, () => Promise.resolve(true));
+    expect(updated(), "panels whose geometry was made ready").toBe("1");
+  });
+
+  it("when a car is thrown away between two stretches of the warm-up, then its freed geometry is not sent again", async () => {
+    const { looks, scene, into, draw, watchGeometry, discard } = await paintedCar(2);
+    draw();
+    stubSlowClock();
+    const updated = watchGeometry();
+    await looks.buildOthers(scene, into, flipFinish, async () => {
+      if (scene.children.length === 2) discard(1);
+      return true;
+    });
+    expect(updated(), "panels whose geometry was made ready").toBe("0");
+  });
+
+  it("when a car is hidden and parked out of the graph, then its other look is still built (guard)", async () => {
+    const { looks, panels, scene, into, draw, watchGeometry } = await paintedCar(2);
+    draw();
+    panels[1]!.visible = false;
+    scene.sync(true);
+    expect(panels[1]!.parent, "control: parked").toBeNull();
+    const updated = watchGeometry();
+    await looks.buildOthers(scene, into, flipFinish, () => Promise.resolve(true));
+    expect(updated(), "panels whose geometry was made ready").toBe("0,1");
   });
 
   it("when a step says to stop, then no further paint is built", async () => {
