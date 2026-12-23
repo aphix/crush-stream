@@ -310,8 +310,10 @@ type NeckPoint = { rest: THREE.Vector3; neck: THREE.Vector3; normal: THREE.Vecto
 /** The varying of `graph` that carries the height the neckline is read against, second of the two floats in it. */
 function neckVarying(graph: Node): Node {
   const found = nodesUnder(graph).find((node) => {
-    const inner: unknown = node.type === "VaryingNode" ? Reflect.get(node, "node") : null;
-    return typeof inner === "object" && inner !== null && (Reflect.get(inner, "nodes") as unknown[] | undefined)?.length === 2;
+    if (node.type !== "VaryingNode") return false;
+    // three keeps a varying's value inside a build of its own, for the vertex stage.
+    const value = nodesUnder(node).find(({ type }) => type !== "VaryingNode" && type !== "SubBuild");
+    return value?.type === "JoinNode" && (Reflect.get(value, "nodes") as readonly Node[]).length === 2;
   });
   return present(found, "the neck height's varying");
 }
