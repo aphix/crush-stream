@@ -52,6 +52,8 @@ function roof(): Surface {
   const tops = new Surface();
   tops.addGrid({ nu: 2, nv: 2, step: 2 * ROOF_HALF, stepV: 2 * ROOF_HALF, u0: -ROOF_HALF, v0: -ROOF_HALF, heights: new Float32Array(4).fill(ROOF_Y), ox: 0, oy: 0, oz: 0, reach: 0.25 });
   tops.own(0, 0);
+  // Unsealed, a surface lists no patch: no tyre would find a roof beside it.
+  tops.seal();
   return tops;
 }
 
@@ -97,7 +99,9 @@ describe("given wheels over a patchwork of steps and edges", () => {
   });
 
   it("when another car's roof stands over the same wheels, too high for any to touch, then every contact entry is the same bit for bit as with every point asked, and the ground is asked at least a fifth fewer times", () => {
-    armTops(roof());
+    const tops = roof();
+    armTops(tops);
+    expect(tops.nAlways, "control: the roofs a tyre finds beside it").toBe(1);
     for (const seed of [1, 2, 3]) {
       const skipped = readAll(seed, true);
       const asked = readAll(seed, false);
