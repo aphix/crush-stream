@@ -217,14 +217,14 @@ function collar(fit: Fit, kinds: number, shape: CollarShape): Shell {
   const neck = (i: number) => fit.shoulderWeight[i] === 0 && Math.abs(fit.rest[i * 3]!) <= COLLAR_MAX_X;
   const angles = Array.from({ length: TUBE_SIDES }, (_, k) => ((k + 0.5) * 2 * Math.PI) / TUBE_SIDES);
   const steps = shape.map(([drop, widen, front, behind]) => ({ y: COLLAR_AT - drop, at: COLLAR_AT, role: COLLAR, out: angles.map((angle) => widen * detCos(angle) ** 2 + (detSin(angle) > 0 ? front : behind) * detSin(angle) ** 2) }));
-  return fitted(fit, neck, steps, { bone: TORSO, kinds, sides: TUBE_SIDES });
+  return { ...fitted(fit, neck, steps, { bone: TORSO, kinds, sides: TUBE_SIDES }), skinned: "neck" };
 }
 
 /** The tie down the chest, each ring resting on the front-most body across its width (a portly chest rounds out either side of the middle). */
 function tie(fit: Fit, kinds: number): Shell {
   const corner = 1 / detCos(Math.PI / BOX_SIDES);
   const rings = TIE_OUTLINE.map(([y, halfWidth]): Ring => [y, halfWidth * corner, TIE_HALF_DEPTH * corner, frontOver(fit, [-halfWidth, 0, halfWidth], [y]) + TIE_OUT, TIE]);
-  return { x: 0, sides: BOX_SIDES, kinds, bone: TORSO, rings, bottom: 0 };
+  return { x: 0, sides: BOX_SIDES, kinds, bone: TORSO, skinned: "neck", rings, bottom: 0 };
 }
 
 /** Each leg's dress shoe lofted about the ankle's middle on the foot, under the hem of `trousered`'s hung trouser leg closing onto it from the shin. */
@@ -365,12 +365,12 @@ export function uniformWear(build: number, fit: Fit): Shell[] {
     const kinds = build | UNIFORM;
     shells.push(...dutyKit(hung, kinds), badge(hung, kinds), shoulderPatch(hung, kinds | POLICE), collar(hung, kinds, UNIFORM_COLLAR), blouse(hung, kinds), ...epaulettes(hung, kinds));
   }
-  // Her suit clings (no hang): the V sits on her own body.
+  // Her suit clings (no hang): the V sits on her own body, and with no collar over it stays on the torso (bent with the neck, her skin comes out over it as she looks up and round).
   if (build === BUILD.WOMAN) shells.push(shirtV(fit, build | SUITED, WOMAN_V_HEIGHTS, WOMAN_V_PROUD, WOMAN_V_SAMPLES));
   else {
     const hung = hangingFit(fit, SUIT_HANG);
     const kinds = build | SUITED;
-    shells.push(collar(hung, kinds, SUIT_COLLAR), tie(hung, kinds), ...jacketSkirt(hung, kinds, build === BUILD.PORTLY ? 0 : 1), openingPanel(hung, kinds), shirtV(hung, kinds), ...shirtCuffs(hung, kinds), ...dressShoes(fit, hung, build | DRESS_SHOES));
+    shells.push(collar(hung, kinds, SUIT_COLLAR), tie(hung, kinds), ...jacketSkirt(hung, kinds, build === BUILD.PORTLY ? 0 : 1), openingPanel(hung, kinds), { ...shirtV(hung, kinds), skinned: "neck" }, ...shirtCuffs(hung, kinds), ...dressShoes(fit, hung, build | DRESS_SHOES));
   }
   return shells;
 }
