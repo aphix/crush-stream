@@ -86,6 +86,13 @@ const NECK_AXIS_Z = -0.035;
 const RIB_GROOVE_HALF = 0.003;
 const RIB_GROOVE_SINK = -0.0003;
 const RIB_GROOVE_SHADE = 0.86;
+/** A scoop's hem ends in the same groove, this far (m) down the cloth from its edge: narrower than a crew neck's rib. */
+const SCOOP_HEM = 0.012;
+/** A scoop's distance to its edge is held within this (m): past it its estimate runs away and only the side counts. Its curve's slope is read up to the second (m) nearer the edge. */
+const SCOOP_REACH = 0.15;
+const SCOOP_SLOPE_REACH = 0.01;
+/** The least screen span (m) an edge is spread over: no division by a derivative of 0. */
+const LEAST_SPAN = 1e-6;
 /** The body's skin above this (m, the man's rest: under the neck, over every hand) takes the torso's cut too, so a neckline falling between a shirt row and the neck's skin row is cut sharp instead of blended along the triangle. */
 const NECK_SKIN_FROM = 1.3;
 /** Cut-offs fray (m) over this much above the leg's cut and drop threads this far below it; long trousers (cut under this) do not. */
@@ -131,9 +138,12 @@ const DOLL_CUTS = /* glsl */ `
 vec4 dollRow(int x, int slot) { return texelFetch(dolls, ivec2(x, slot), 0); }
 const int DOLL_PICK_ROLE[4] = int[4](${ROLE.SKIN}, ${ROLE.SHIRT}, ${ROLE.LEGS}, ${ROLE.SHOE});
 vec3 dollPicked(int slot, int pick) { return dollRow(${PALETTE_AT} + DOLL_PICK_ROLE[pick], slot).rgb; }
+int dollNeckPower(vec4 scoop) {
+  return (int(scoop.w + 0.5) >> 16) & 15;
+}
 // The height of the neckline over rest point p: skin above it, cloth below.
 float dollNeckline(vec4 scoop, vec3 p) {
-  int neckPower = (int(scoop.w + 0.5) >> 16) & 15;
+  int neckPower = dollNeckPower(scoop);
   float ahead = p.z - ${glslFloat(NECK_AXIS_Z)};
   if (neckPower == ${ROUND_NECK}) return scoop.x + sqrt(p.x * p.x + ahead * ahead);
   float curve = mix(scoop.x, scoop.y, pow(abs(p.x) / max(scoop.z, 0.001), float(neckPower)));
@@ -197,12 +207,35 @@ const int DOLL_ROLE_FABRIC[${ROLES}] = int[${ROLES}](${byRole(ROLE_FABRIC, FABRI
 const float DOLL_ROLE_ROUGHNESS[${ROLES}] = float[${ROLES}](${byRole(ROLE_ROUGHNESS, -1).map(glslFloat).join(", ")});
 const float DOLL_ROLE_METAL[${ROLES}] = float[${ROLES}](${byRole(ROLE_METAL, 0).map(glslFloat).join(", ")});
 const float DOLL_ROLE_ENV[${ROLES}] = float[${ROLES}](${byRole(ROLE_ENV, -1).map(glslFloat).join(", ")});
-// How far (m) down the cloth from a crew neck's edge the rest point p is: its height under the cut, over how fast the two part along the body there, whose rest normal is n.
+// The curve steepens within a hem's width, so its slope is read again halfway to the edge: read once, the hem pinches at the U's corners.
+float dollScoopHem(vec4 scoop, vec3 p, vec3 n) {
+  float neckPower = float(dollNeckPower(scoop));
+  float wide = max(scoop.z, 0.001);
+  float rise = scoop.y - scoop.x;
+  float side = p.x < 0.0 ? -n.x : n.x;
+  float under = scoop.x + rise * pow(abs(p.x) / wide, neckPower) - p.y;
+  float slopeHere = rise * neckPower / wide * pow(abs(p.x) / wide, neckPower - 1.0);
+  float acrossHere = side * slopeHere - n.y;
+  float partHere = sqrt(max(1.0 + slopeHere * slopeHere - acrossHere * acrossHere, 0.01));
+  float inward = clamp(0.5 * under / partHere, ${glslFloat(-SCOOP_SLOPE_REACH)}, ${glslFloat(SCOOP_SLOPE_REACH)}) * (slopeHere - acrossHere * side) / partHere;
+  float slope = rise * neckPower / wide * pow(max(abs(p.x) - inward, 0.0) / wide, neckPower - 1.0);
+  float across = side * slope - n.y;
+  float curve = under / sqrt(max(1.0 + slope * slope - across * across, 0.01));
+  float base = (${glslFloat(BACK_NECKLINE)} - p.y) / sqrt(max(1.0 - n.y * n.y, 0.01));
+  float behind = -p.z / sqrt(max(1.0 - n.z * n.z, 0.01));
+  return clamp(max(curve, min(base, behind)), ${glslFloat(-SCOOP_REACH)}, ${glslFloat(SCOOP_REACH)});
+}
+// How far (m) down the cloth from the neckline's edge the rest point p is (under 0: up the skin). A crew neck's: its height under the cut, over how fast the two part along the body there, whose rest normal is n.
 float dollHem(vec4 scoop, vec3 p, vec3 n) {
+  if (dollNeckPower(scoop) != ${ROUND_NECK}) return dollScoopHem(scoop, p, n);
   float ahead = p.z - ${glslFloat(NECK_AXIS_Z)};
   float outward = (n.x * p.x + n.z * ahead) / max(sqrt(p.x * p.x + ahead * ahead), 0.001);
   float across = outward - n.y;
   return (dollNeckline(scoop, p) - p.y) / sqrt(max(2.0 - across * across, 0.01));
+}
+// The share (0 to a half) of a pixel spanning span (m), its middle down (m) from a scoop's edge, that lies over the edge. A crew neck's edge stays sharp.
+float dollOverEdge(vec4 scoop, float down, float span) {
+  return dollNeckPower(scoop) == ${ROUND_NECK} ? 0.0 : max(0.5 - abs(down) / max(span, ${glslFloat(LEAST_SPAN)}), 0.0);
 }
 // The rib's groove at off (m) from its middle, 1 at its deepest, where a pixel spans spread (m): one thinner than a pixel is a pixel wide and as much fainter, or it would come and go as he moves.
 float dollGrooveAt(float off, float spread) {
@@ -237,11 +270,16 @@ vec3 dollP = vSprayP;
 vec3 dollN = normalize(vSprayN);
 int dollPick;
 vec3 dollCutColour = dollCut(vDollSlot, dollP, vDollRegion, dollPick);
-float dollOnBody = min(vDollRegion.x + vDollRegion.y + vDollRegion.z + vDollRegion.w, 1.0);
-vec3 dollCloth = mix(vDollColour, dollCutColour, dollOnBody);
 vec4 dollCuts = dollRow(${CUTS_AT}, vDollSlot);
 vec4 dollScoop = dollRow(${CUTS_AT + 1}, vDollSlot);
 int dollKit = int(dollScoop.w + 0.5);
+float dollDown = dollHem(dollScoop, dollP, dollN);
+float dollHemOff = dollDown - (dollNeckPower(dollScoop) == ${ROUND_NECK} ? dollScoop.z : ${glslFloat(SCOOP_HEM)});
+float dollHemSpan = fwidth(dollHemOff);
+float dollOver = vDollRegion.x * dollOverEdge(dollScoop, dollDown, dollHemSpan);
+if (dollOver > 0.0) dollCutColour += (dollDown > 0.0 ? -dollOver : dollOver) * (dollPicked(vDollSlot, ${PICK.TOP}) - dollPicked(vDollSlot, ${PICK.BARE}));
+float dollOnBody = min(vDollRegion.x + vDollRegion.y + vDollRegion.z + vDollRegion.w, 1.0);
+vec3 dollCloth = mix(vDollColour, dollCutColour, dollOnBody);
 int dollRoleHere = vDollRole & ${ON_BODY_MESH - 1};
 // Any region weight takes the pick's fabric: switching to the role's at 0.5 made a wrist's relief jump (an arm's role fabric is the top's) and glint.
 int dollFabric = dollOnBody > 0.0 ? dollPickFabric(dollPick, dollKit) : dollRoleFabric(dollRoleHere, dollKit, int(dollRow(${FLAGS_AT}, vDollSlot).x + 0.5));
@@ -259,9 +297,8 @@ float dollAbove = dollP.y - dollCuts.y;
 float dollFray = dollPick == ${PICK.PANTS} || dollRoleHere == ${ROLE.LEGS} ? 1.0 - smoothstep(0.0, ${glslFloat(FRAY_ABOVE)}, dollAbove) : (dollPick == ${PICK.BARE} && vDollRegion.z > 0.5 ? 1.0 - smoothstep(0.0, ${glslFloat(FRAY_BELOW)}, -dollAbove) : 0.0);
 dollFray *= step(${glslFloat(FRAY_FROM)}, dollCuts.y) * step(${glslFloat(-FRAY_BELOW)}, dollAbove) * step(dollAbove, ${glslFloat(FRAY_ABOVE)});
 dollCloth = mix(dollCloth, vec3(${FRAY_THREAD.map(glslFloat).join(", ")}), dollFray * smoothstep(0.45, 0.7, dollWeave.g));
-float dollRibbed = step(0.5, dollOnBody) * float(dollPick == ${PICK.TOP} && ((dollKit >> 16) & 15) == ${ROUND_NECK}) * step(0.001, dollScoop.z);
-float dollHemOff = dollHem(dollScoop, dollP, dollN) - dollScoop.z;
-float dollGroove = dollRibbed * dollGrooveAt(dollHemOff, fwidth(dollHemOff));
+float dollRibbed = step(0.5, dollOnBody) * float(dollPick == ${PICK.TOP}) * step(0.001, dollScoop.z);
+float dollGroove = dollRibbed * dollGrooveAt(dollHemOff, dollHemSpan);
 dollCloth *= mix(1.0, ${glslFloat(RIB_GROOVE_SHADE)}, dollGroove);
 dollHeight += dollGroove * ${glslFloat(RIB_GROOVE_SINK)};
 int dollDecalLayer = (dollKit >> 12) & 15;
@@ -281,7 +318,14 @@ if (dollPaint < ${glslFloat(DECAL_NO_PAINT - 0.5)}) dollCloth = mix(dollCloth, d
 diffuseColor.rgb *= dollCloth;
 float dollRoughness = DOLL_ROLE_ROUGHNESS[dollRoleHere] >= 0.0 ? DOLL_ROLE_ROUGHNESS[dollRoleHere] : DOLL_FABRIC_ROUGHNESS[min(dollFabric, ${FABRIC.NONE})];
 float dollMetalness = DOLL_ROLE_METAL[dollRoleHere];
-float dollEnv = DOLL_ROLE_ENV[dollRoleHere] >= 0.0 ? DOLL_ROLE_ENV[dollRoleHere] : DOLL_FABRIC_ENV[min(dollFabric, ${FABRIC.NONE})];`;
+float dollEnv = DOLL_ROLE_ENV[dollRoleHere] >= 0.0 ? DOLL_ROLE_ENV[dollRoleHere] : DOLL_FABRIC_ENV[min(dollFabric, ${FABRIC.NONE})];
+float dollSkin = float(dollFabric == ${FABRIC.SKIN});
+if (dollOver > 0.0) {
+  int dollOverFabric = dollPickFabric(dollDown > 0.0 ? ${PICK.BARE} : ${PICK.TOP}, dollKit);
+  dollRoughness = mix(dollRoughness, DOLL_FABRIC_ROUGHNESS[dollOverFabric], dollOver);
+  dollEnv = mix(dollEnv, DOLL_FABRIC_ENV[dollOverFabric], dollOver);
+  dollSkin = mix(dollSkin, float(dollOverFabric == ${FABRIC.SKIN}), dollOver);
+}`;
 
 /**
  * The print over a fragment: the atlas cell's texel at the vertex's (u, v), held inside the cell, over the cloth by its
@@ -317,7 +361,7 @@ const SKIN_DARK_LUMA_TO = 0.3;
 
 /** Skin fragments' albedo: deeper, more saturated and bloodied toward the edge, plus a rim; arithmetic on the view normal, no fetch. The print's varying is extrapolated at a silhouette sample, so its albedo can be negative there: clamped before the colour-to-luma ratio, which blew it up to a bright sparkle. Declares `skinBlood` (the tint with its edge share) for the shade after the lights. */
 const SKIN_FRAGMENT = /* glsl */ `
-float skinSss = uSkinSss * float(dollFabric == ${FABRIC.SKIN});
+float skinSss = uSkinSss * dollSkin;
 vec3 skinBlood = vec3(0.0);
 if (skinSss > 0.0) {
   float skinFresnel = skinSss * (1.0 - clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0.0, 1.0));

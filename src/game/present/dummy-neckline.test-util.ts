@@ -9,14 +9,17 @@ import type { DummyMesh } from "./ragdoll-mesh.ts";
 
 /** The neck's upright axis at rest is x 0, this z (m): inside every section of the neck and of the shoulders beside it. */
 const AXIS_Z = -0.04;
-/** The surface is read within this far of the axis (m) and above this height (m, the man's rest), a point every `WALK_STEP` m. */
-const REACH = 0.2;
-const LOWEST = 1.3;
+/** A crew neck's surface is read within `reach` m of the axis and above `lowest` m (the man's rest), a point every `WALK_STEP` m. */
+const CREW_REGION = { reach: 0.2, lowest: 1.3 };
 const WALK_STEP = 0.001;
+/** Halvings of a `WALK_STEP` that find an edge to a nanometre. */
+const EDGE_HALVINGS = 20;
 
 type Texel = { x: number; y: number; z: number; w: number };
 /** The fragment stage's neckline height over a rest point, and its distance down the cloth from the neckline, for a slot's scoop texel; and how deep the rib's groove is drawn `off` m from its middle where a pixel spans `spread` m. */
-type NeckShader = { neckline: (scoop: Texel, p: THREE.Vector3) => number; hem: (scoop: Texel, p: THREE.Vector3, n: THREE.Vector3) => number; groove: (off: number, spread: number) => number };
+type NeckShader = { neckline: (scoop: Texel, p: THREE.Vector3) => number; hem: (scoop: Texel, p: THREE.Vector3, n: THREE.Vector3) => number; groove: (off: number, spread: number) => number; pixel: (scoop: Texel, p: THREE.Vector3, n: THREE.Vector3, span: number) => NeckPixel };
+/** A pixel of the torso round the neck: the share of cloth's colour in it (the rest is skin's), and how deep the hem's groove is drawn (0 to 1). */
+type NeckPixel = { cloth: number; groove: number };
 /** A point of the body's surface: at rest, its rest normal, and where it is drawn. */
 type Sample = { rest: THREE.Vector3; normal: THREE.Vector3; at: THREE.Vector3 };
 /** The surface at one bearing round the neck (degrees, 0 at his +x, 90 in front): each triangle's section there, a run of samples. */
@@ -32,22 +35,33 @@ export function litFragment(mesh: DummyMesh): string {
   return shader.fragmentShader;
 }
 
-/** The body of the GLSL function `name` in `fragment` as JavaScript: its scalar maths reads as it stands once the types are dropped. */
-function bodyOf(fragment: string, name: string): string {
-  const body = new RegExp(`float ${name}\\([^)]*\\) \\{\\n([\\s\\S]*?)\\n\\}`).exec(fragment)?.[1];
-  must(body, `the fragment's ${name}`);
-  return body.replace(/\b(?:float|int) (?=\w+ =)/g, "const ").replace(/\bint\(/g, "Math.trunc(").replace(/\bfloat\(/g, "Number(");
-}
+/** The fragment's neck functions, and its statements that colour a pixel at the neckline and sink its groove. */
+const NECK_FUNCTION = /^(?:float|int) (dollNeckPower|dollNeckline|dollScoopHem|dollHem|dollOverEdge|dollGrooveAt)\(([^)]*)\) \{\n([\s\S]*?)\n\}/gm;
+const NECK_STATEMENT = /^(?:float doll(?:Down|HemOff|HemSpan|Over|Ribbed|Groove) = .*|if \(dollOver > 0\.0\) dollCutColour .*)$/gm;
 
-/** `fragment`'s own neckline, hem and groove functions. */
+/** Scalar GLSL as JavaScript: its maths reads as it stands once the types are dropped. */
+const asScript = (glsl: string): string => glsl.replace(/\b(?:float|int) (?=\w+ =)/g, "const ").replace(/\bint\(/g, "Math.trunc(").replace(/\bfloat\(/g, "Number(");
+
+/** `fragment`'s own neckline, hem and groove functions, and its statements for one pixel (cloth's colour 1, skin's 0). */
 export function neckShaderOf(fragment: string): NeckShader {
-  const source = `const { abs, max, pow, sqrt } = Math;
+  const functions = Array.from(fragment.matchAll(NECK_FUNCTION), ([, name, given, body]) => `const ${name} = (${given!.replace(/\b(?:vec[34]|float) /g, "")}) => { ${asScript(body!)} };`);
+  const statements = Array.from(fragment.matchAll(NECK_STATEMENT), ([statement]) => asScript(statement));
+  const source = `const { abs, max, min, pow, sqrt } = Math;
+    const clamp = (value, least, most) => min(max(value, least), most);
+    const step = (from, value) => Number(value >= from);
     const mix = (from, to, share) => from + share * (to - from);
-    const smoothstep = (from, to, value) => { const t = Math.max(0, Math.min(1, (value - from) / (to - from))); return t * t * (3 - 2 * t); };
-    const dollNeckline = (scoop, p) => { ${bodyOf(fragment, "dollNeckline")} };
-    const dollHem = (scoop, p, n) => { ${bodyOf(fragment, "dollHem")} };
-    const dollGrooveAt = (off, spread) => { ${bodyOf(fragment, "dollGrooveAt")} };
-    return { neckline: dollNeckline, hem: dollHem, groove: dollGrooveAt };`;
+    const smoothstep = (from, to, value) => { const t = clamp((value - from) / (to - from), 0, 1); return t * t * (3 - 2 * t); };
+    ${functions.join("\n")}
+    const pixel = (dollScoop, dollP, dollN, span) => {
+      const [vDollSlot, vDollRegion, dollOnBody, dollKit] = [0, { x: 1 }, 1, Math.trunc(dollScoop.w + 0.5)];
+      const fwidth = () => span;
+      const dollPicked = (slot, pick) => pick;
+      const dollPick = Number(dollP.y <= dollNeckline(dollScoop, dollP));
+      let dollCutColour = dollPick;
+      ${statements.join("\n")}
+      return { cloth: dollCutColour, groove: dollGroove };
+    };
+    return { neckline: dollNeckline, hem: dollHem, groove: dollGrooveAt, pixel };`;
   return new Function(source)() as NeckShader;
 }
 
@@ -84,12 +98,12 @@ function sectionEnds(rest: ArrayLike<number>, corners: readonly number[], cos: n
   return x * cos + (z - AXIS_Z) * sin < 0 ? null : [from, to];
 }
 
-/** The body's surface round the neck of `figure` as posed, a column every `step` degrees. */
-export function neckColumns(figure: Figure, step: number): Column[] {
+/** The body's surface round the neck of `figure` as posed, in `region`, a column every `step` degrees. */
+export function neckColumns(figure: Figure, step: number, { reach, lowest } = CREW_REGION): Column[] {
   const { geometry } = figure.mesh;
   const { position, index } = posedOf(figure);
   const [rest, normals, kinds] = [geometry.getAttribute("position").array, geometry.getAttribute("normal").array, geometry.getAttribute(KINDS_ATTRIBUTE)];
-  const takesCut = (v: number) => v < BODY_VERTICES && rest[v * 3 + 1]! > LOWEST && Math.hypot(rest[v * 3]!, rest[v * 3 + 2]! - AXIS_Z) < REACH && (kinds.getX(v) === ROLE.SHIRT || kinds.getX(v) === ROLE.SKIN);
+  const takesCut = (v: number) => v < BODY_VERTICES && rest[v * 3 + 1]! > lowest && Math.hypot(rest[v * 3]!, rest[v * 3 + 2]! - AXIS_Z) < reach && (kinds.getX(v) === ROLE.SHIRT || kinds.getX(v) === ROLE.SKIN);
   const triangles: number[][] = [];
   for (let t = 0; t < index.length; t += 3) {
     const corners = [index[t]!, index[t + 1]!, index[t + 2]!];
@@ -138,6 +152,28 @@ export function neckRing(columns: readonly Column[], shader: NeckShader, scoop: 
     const grooves = crossings(sections, ({ rest, normal }) => shader.hem(scoop, rest, normal) - scoop.z);
     return { bearing, at, turns: edges.length, rib: Math.min(...grooves.map((groove) => groove.distanceTo(at))), grooves: grooves.length };
   });
+}
+
+/** The points of `columns` on the neckline itself, each halved down to from the two samples it runs between: across the shoulder's top the neckline's height jumps, so no straight line finds it. */
+export function edgeSamples(columns: readonly Column[], shader: NeckShader, scoop: Texel): Sample[] {
+  const isCloth = ({ rest }: Sample) => rest.y <= shader.neckline(scoop, rest);
+  const halfway = (a: Sample, b: Sample): Sample => ({ rest: a.rest.clone().lerp(b.rest, 0.5), normal: a.normal.clone().lerp(b.normal, 0.5).normalize(), at: a.at.clone().lerp(b.at, 0.5) });
+  const found: Sample[] = [];
+  for (const { sections } of columns) {
+    for (const section of sections) {
+      for (let k = 1; k < section.length; k++) {
+        let [from, to] = [section[k - 1]!, section[k]!];
+        if (isCloth(from) === isCloth(to)) continue;
+        for (let halving = 0; halving < EDGE_HALVINGS; halving++) {
+          const middle = halfway(from, to);
+          if (isCloth(middle) === isCloth(from)) from = middle;
+          else to = middle;
+        }
+        found.push(to);
+      }
+    }
+  }
+  return found;
 }
 
 /** The highest cloth (m, as drawn) the neckline leaves on `columns`. */
