@@ -113,6 +113,16 @@ for code `main` had and removed).
 
 - **Monster, far door over its sill.** A 40 km/h flank hit drops the far door, shut, over the sill, which then stands before
   541 cm² of it (542 before any skin was sunk). Letting the door's rim ride the skin as a lid's does left 492.
+  About half of that skin has no corner under the door, and it stands up to 9 cm before it: deeper sinking alone does not cure it. A deeper
+  limit (`DEEPEST_M`, `skin-sink.ts`) wants splitting in two, how far a vertex moves and when skin is no longer under a panel, the second
+  read inside the panel's outline and faded out, and the tyre, cover and guest rows read again.
+- **Wagon, front cover after a hard corner hit.** 186 cm² of skin before it, partly more than 4 cm out, partly with no corner hidden.
+- **Wagon, grille after a hard nose or corner hit.** 160 cm² of skin before it (525 with nothing sunk): 90 of its 308 held points stand
+  more than 4 cm short, 6 at most, and sink nothing.
+- **Hatchback and monster, struck head lamp.** 96 and 92 cm² of skin before the lens after a light corner hit, 173 and 154 after a hard
+  one. At the light hit it stands 3 mm before the hatchback's lens and no corner of it is under the lamp: sinking it would sink skin in
+  view beside the lamp. A finer skin behind the lens, or a lens let out that far, would cure it.
+- **Coupe, plate.** 17 cm² of what it hangs on before it after a front hit, sunk or not; the cause is not found.
 - **Coupe, far door after a flank hit.** At 22 km/h the skin stands before 30 cm² of the shut far door, against the 10 held for the
   hits `panels.test.ts` reads. No row holds it.
 - **Wagon, struck front arch corner.** 23 cm² of skin before the bumper cover after a light hit (753 with nothing sunk). Sinking it
