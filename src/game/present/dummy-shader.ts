@@ -91,6 +91,15 @@ const SCOOP_HEM = 0.012;
 /** A scoop's distance to its edge is held within this (m): past it its estimate runs away and only the side counts. Its curve's slope is read up to the second (m) nearer the edge. */
 const SCOOP_REACH = 0.15;
 const SCOOP_SLOPE_REACH = 0.01;
+/** Round its lowest line a scoop is cut by her own rest height: the man's maps onto her chest unevenly, and a line level on him is lumpy on her. Hers there (m) is `HER_SCOOP_LOW`, and a metre of hers is `HER_CHEST_GAIN` of his (measured 5 cm off her middle). */
+const HER_SCOOP_LOW = 1.3005;
+const HER_CHEST_GAIN = 0.565;
+/** His height takes over between these: this far (m) out from her middle, and this high (m) up her skin. */
+const HER_SCOOP_ASIDE = [0.06, 0.09] as const;
+const HER_SCOOP_UP = [1.34, 1.38] as const;
+/** The scoop dips this far (m, the man's) at her middle and not at all this far out: her skin lies back between her breasts, so from above a level cut draws a peak there. */
+const SCOOP_DIP = 0.0055;
+const SCOOP_DIP_HALF = 0.07;
 /** The least screen span (m) an edge is spread over: no division by a derivative of 0. */
 const LEAST_SPAN = 1e-6;
 /** The body's skin above this (m, the man's rest: under the neck, over every hand) takes the torso's cut too, so a neckline falling between a shirt row and the neck's skin row is cut sharp instead of blended along the triangle. */
@@ -141,18 +150,34 @@ vec3 dollPicked(int slot, int pick) { return dollRow(${PALETTE_AT} + DOLL_PICK_R
 int dollNeckPower(vec4 scoop) {
   return (int(scoop.w + 0.5) >> 16) & 15;
 }
+// A scoop's height (m) and how fast it climbs, aside m from her middle.
+float dollScoopHeight(vec4 scoop, float aside) {
+  float dip = max(1.0 - aside * aside / ${glslFloat(SCOOP_DIP_HALF ** 2)}, 0.0);
+  return mix(scoop.x, scoop.y, pow(aside / max(scoop.z, 0.001), float(dollNeckPower(scoop)))) - ${glslFloat(SCOOP_DIP)} * dip * dip;
+}
+float dollScoopSlope(vec4 scoop, float aside) {
+  float power = float(dollNeckPower(scoop));
+  float wide = max(scoop.z, 0.001);
+  float dip = max(1.0 - aside * aside / ${glslFloat(SCOOP_DIP_HALF ** 2)}, 0.0);
+  return (scoop.y - scoop.x) * power / wide * pow(aside / wide, power - 1.0) + ${glslFloat((4 * SCOOP_DIP) / SCOOP_DIP_HALF ** 2)} * aside * dip;
+}
+// The height the neckline is read against at rest point p, whose height on her is hers.
+float dollNeckHeight(vec4 scoop, vec3 p, float hers) {
+  if (dollNeckPower(scoop) == ${ROUND_NECK}) return p.y;
+  float share = step(0.0, p.z) * (1.0 - smoothstep(${HER_SCOOP_ASIDE.map(glslFloat).join(", ")}, abs(p.x))) * (1.0 - smoothstep(${HER_SCOOP_UP.map(glslFloat).join(", ")}, p.y));
+  return mix(p.y, scoop.x + ${glslFloat(HER_CHEST_GAIN)} * (hers - ${glslFloat(HER_SCOOP_LOW)}), share);
+}
 // The height of the neckline over rest point p: skin above it, cloth below.
 float dollNeckline(vec4 scoop, vec3 p) {
-  int neckPower = dollNeckPower(scoop);
   float ahead = p.z - ${glslFloat(NECK_AXIS_Z)};
-  if (neckPower == ${ROUND_NECK}) return scoop.x + sqrt(p.x * p.x + ahead * ahead);
-  float curve = mix(scoop.x, scoop.y, pow(abs(p.x) / max(scoop.z, 0.001), float(neckPower)));
+  if (dollNeckPower(scoop) == ${ROUND_NECK}) return scoop.x + sqrt(p.x * p.x + ahead * ahead);
+  float curve = dollScoopHeight(scoop, abs(p.x));
   return p.z > 0.0 ? curve : max(curve, ${glslFloat(BACK_NECKLINE)});
 }
-vec3 dollCut(int slot, vec3 p, vec4 region, out int pick) {
+vec3 dollCut(int slot, vec3 p, float neckHeight, vec4 region, out int pick) {
   vec4 cuts = dollRow(${CUTS_AT}, slot);
   vec4 scoop = dollRow(${CUTS_AT + 1}, slot);
-  bool scooped = p.y > dollNeckline(scoop, p);
+  bool scooped = neckHeight > dollNeckline(scoop, p);
   ivec4 picks = ivec4(p.y < cuts.z ? ${PICK.PANTS} : (scooped ? ${PICK.BARE} : ${PICK.TOP}), p.y < cuts.x ? ${PICK.BARE} : ${PICK.TOP}, p.y < cuts.y ? ${PICK.BARE} : ${PICK.PANTS}, p.y < cuts.w ? ${PICK.SHOES} : ${PICK.BARE});
   int strongest = region.x >= max(region.y, max(region.z, region.w)) ? 0 : (region.y >= max(region.z, region.w) ? 1 : (region.z >= region.w ? 2 : 3));
   pick = region.x + region.y + region.z + region.w > 0.0 ? picks[strongest] : ${PICK.BARE}; // no region weight (a hand, a shell): never a garment picked by rest height alone
@@ -189,6 +214,7 @@ centroid varying vec4 vDollRegion;
 varying vec3 vDollColour;
 flat varying int vDollSlot;
 varying float vDollHidden;
+varying float vDollNeckHeight;
 uniform int uViewHidden;
 ${DOLL_CUTS}
 // A face print's (u, v) warped so each iris moves by the slot's eye turn (its orb texels' w), fading out toward the lids, which stay put.
@@ -209,16 +235,13 @@ const float DOLL_ROLE_METAL[${ROLES}] = float[${ROLES}](${byRole(ROLE_METAL, 0).
 const float DOLL_ROLE_ENV[${ROLES}] = float[${ROLES}](${byRole(ROLE_ENV, -1).map(glslFloat).join(", ")});
 // The curve steepens within a hem's width, so its slope is read again halfway to the edge: read once, the hem pinches at the U's corners.
 float dollScoopHem(vec4 scoop, vec3 p, vec3 n) {
-  float neckPower = float(dollNeckPower(scoop));
-  float wide = max(scoop.z, 0.001);
-  float rise = scoop.y - scoop.x;
   float side = p.x < 0.0 ? -n.x : n.x;
-  float under = scoop.x + rise * pow(abs(p.x) / wide, neckPower) - p.y;
-  float slopeHere = rise * neckPower / wide * pow(abs(p.x) / wide, neckPower - 1.0);
+  float under = dollScoopHeight(scoop, abs(p.x)) - p.y;
+  float slopeHere = dollScoopSlope(scoop, abs(p.x));
   float acrossHere = side * slopeHere - n.y;
   float partHere = sqrt(max(1.0 + slopeHere * slopeHere - acrossHere * acrossHere, 0.01));
   float inward = clamp(0.5 * under / partHere, ${glslFloat(-SCOOP_SLOPE_REACH)}, ${glslFloat(SCOOP_SLOPE_REACH)}) * (slopeHere - acrossHere * side) / partHere;
-  float slope = rise * neckPower / wide * pow(max(abs(p.x) - inward, 0.0) / wide, neckPower - 1.0);
+  float slope = dollScoopSlope(scoop, max(abs(p.x) - inward, 0.0));
   float across = side * slope - n.y;
   float curve = under / sqrt(max(1.0 + slope * slope - across * across, 0.01));
   float base = (${glslFloat(BACK_NECKLINE)} - p.y) / sqrt(max(1.0 - n.y * n.y, 0.01));
@@ -269,11 +292,12 @@ const CLOTH_FRAGMENT = /* glsl */ `
 vec3 dollP = vSprayP;
 vec3 dollN = normalize(vSprayN);
 int dollPick;
-vec3 dollCutColour = dollCut(vDollSlot, dollP, vDollRegion, dollPick);
 vec4 dollCuts = dollRow(${CUTS_AT}, vDollSlot);
 vec4 dollScoop = dollRow(${CUTS_AT + 1}, vDollSlot);
 int dollKit = int(dollScoop.w + 0.5);
-float dollDown = dollHem(dollScoop, dollP, dollN);
+vec3 dollNeckP = vec3(dollP.x, dollNeckPower(dollScoop) == ${ROUND_NECK} ? dollP.y : vDollNeckHeight, dollP.z);
+vec3 dollCutColour = dollCut(vDollSlot, dollP, dollNeckP.y, vDollRegion, dollPick);
+float dollDown = dollHem(dollScoop, dollNeckP, dollN);
 float dollHemOff = dollDown - (dollNeckPower(dollScoop) == ${ROUND_NECK} ? dollScoop.z : ${glslFloat(SCOOP_HEM)});
 float dollHemSpan = fwidth(dollHemOff);
 float dollOver = vDollRegion.x * dollOverEdge(dollScoop, dollDown, dollHemSpan);
@@ -405,7 +429,7 @@ export function applyDolls(material: THREE.Material, dolls: THREE.Texture, lit: 
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
-        `#include <common>\n${DOLL_COMMON}\n${DOLL_CUTS}\nattribute vec4 ${PRINT_ATTRIBUTE};\nvarying vec4 vPrint;\nflat varying int vDollRole;\ncentroid varying vec4 vDollRegion;\nvarying vec3 vDollColour;\nflat varying int vDollSlot;\nvarying float vDollHidden;`,
+        `#include <common>\n${DOLL_COMMON}\n${DOLL_CUTS}\nattribute vec4 ${PRINT_ATTRIBUTE};\nvarying vec4 vPrint;\nflat varying int vDollRole;\ncentroid varying vec4 vDollRegion;\nvarying vec3 vDollColour;\nflat varying int vDollSlot;\nvarying float vDollHidden;\nvarying float vDollNeckHeight;`,
       )
       .replace("#include <beginnormal_vertex>", `${HIDDEN_SLOT_EXIT}#include <beginnormal_vertex>\nvec3 dollP;\nvec3 dollN;\ndollSkin(dollP, dollN);\nobjectNormal = dollN;`)
       .replace(
@@ -417,7 +441,8 @@ float dollBodyMesh = bones.w;
 vDollRole = dollRole + ${ON_BODY_MESH} * int(dollBodyMesh);
 vDollRegion = dollBodyMesh * vec4(float(dollRole == ${ROLE.SHIRT} || (dollRole == ${ROLE.SKIN} && position.y > ${glslFloat(NECK_SKIN_FROM)})), float(dollRole == ${ROLE.ARM}), float(dollRole == ${ROLE.LEGS}), float(dollRole == ${ROLE.SHOE}));
 int dollVertexPick;
-vDollColour = vDollRegion.x + vDollRegion.y + vDollRegion.z + vDollRegion.w > 0.0 ? dollCut(gl_InstanceID, position, vDollRegion, dollVertexPick) : dollColour();
+vDollNeckHeight = dollNeckHeight(dollTexel(${CUTS_AT + 1}), position, ${SHAPE_WOMAN_ATTRIBUTE}.y);
+vDollColour = vDollRegion.x + vDollRegion.y + vDollRegion.z + vDollRegion.w > 0.0 ? dollCut(gl_InstanceID, position, vDollNeckHeight, vDollRegion, dollVertexPick) : dollColour();
 vDollSlot = gl_InstanceID;
 vDollHidden = (int(bones.x + 0.5) <= ${VIEW_HIDDEN_LAST_PART} ? 1.0 - bones.z : 0.0) + (int(bones.y + 0.5) <= ${VIEW_HIDDEN_LAST_PART} ? bones.z : 0.0);
 transformed = dollP;`,
