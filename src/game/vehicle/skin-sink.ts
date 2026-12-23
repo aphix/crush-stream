@@ -8,9 +8,11 @@ const STANDS_OPEN = 0.05;
 const AS_BUILT_M = 1e-5;
 /** The furthest (m) a vertex is sunk, by all that hides it together. A point that stands further before its panel's face is not under it any more: it sinks nothing. */
 const DEEPEST_M = 0.04;
+/** The same (m) for a place in view beside a lamp: the dent it adds there is lost in the one the lamp stands in. */
+const DEEPEST_BESIDE_M = 0.015;
 /** A panel's face turned from a vertex's way in past this (cosine) has folded over and says nothing of what is under it. */
 const FOLDED_COS = 0.5;
-/** Skin with a corner in view may be turned by its hidden corners' sinking until this (cosine squared) of its own way, 59°: turned past square to it, it would be seen as a slit beside the panel. */
+/** Skin with a corner in view may be turned by its corners' sinking until this (cosine squared) of its own way, 59°: turned past square to it, it would be seen as a slit beside the panel. */
 const TURN_COS2 = 0.265;
 /** Skin turned further is brought back to this (cosine squared, 58.5°), found in so many halvings: brought back in steps, a guest's skin jumped 3 mm off its host's over the rounding of the wire. */
 const BACK_TO_COS2 = 0.273;
@@ -192,9 +194,9 @@ export class SkinSink {
     return at;
   }
 
-  /** Into `WORK.deep`: how far a panel whose vertices are `at`, in the frame `_pose`, sinks each place it hides, the most any point held there is short of its gap along that place's way in. */
+  /** Into `WORK.deep`: how far a panel whose vertices are `at`, in the frame `_pose`, sinks each place, the most any point held there is short of its gap along that place's way in. */
   private readDepths(rows: SinkRows, at: Float32Array, skin: Float32Array): void {
-    const { hidden, ways, verts, weights, corners, share, face, gap } = rows;
+    const { hidden, own, ways, verts, weights, corners, share, face, gap } = rows;
     const { deep } = WORK;
     deep.fill(0, 0, hidden.length);
     const e = _inverse.copy(_pose).invert().elements;
@@ -233,7 +235,7 @@ export class SkinSink {
         if (place < 0) continue;
         const along = nx * ways[place * 3]! + ny * ways[place * 3 + 1]! + nz * ways[place * 3 + 2]!;
         if (along < FOLDED_COS * long) continue;
-        deep[place] = Math.max(deep[place]!, Math.min(DEEPEST_M, (short * share[h]!) / along));
+        deep[place] = Math.max(deep[place]!, Math.min(place < own ? DEEPEST_M : DEEPEST_BESIDE_M, (short * share[q]!) / along));
       }
     }
   }
@@ -278,7 +280,7 @@ export class SkinSink {
     }
   }
 
-  /** Where the sinking turned skin with a corner in view too far off its own way, its hidden corners come back until it is not. */
+  /** Where the sinking turned skin with a corner in view too far off its own way, its corners come back until it is not. */
   private keepFaces(skin: Float32Array): void {
     const { edges } = this.ties;
     // A corner that comes back may turn a triangle already read: until a whole pass finds none. Every step brings a corner nearer home, so it ends.
