@@ -3616,6 +3616,8 @@ describe("given a body style's mirrors, grille, badges and lamps", () => {
       expect(mirrorRestReading(own, i), `mirror ${i}: seat and rest box`).toBe(mirrorRestReading(plain, i));
       const [torn, platformTorn] = [tornMirror(own, i), tornMirror(plain, i)];
       expect(torn.reach !== platformTorn.reach || !torn.half.equals(platformTorn.half), `mirror ${i}: the torn mirror flies as the style's own, not the platform's`).toBeTruthy();
+      // It is drawn at its seat's scale, and flies at that to a ten-thousandth (`boxShape`).
+      const scale = own["mirrorParts"][i]!.object.scale.clone().multiplyScalar(1e4).round().divideScalar(1e4);
       const drawn = mirrorSeat(own, i).children.find((c): c is THREE.Mesh => c instanceof THREE.Mesh)!.geometry.getAttribute("position");
       const half = torn.half.clone().addScalar(1e-6);
       const [lo, hi] = [torn.centre.clone().sub(half), torn.centre.clone().add(half)];
@@ -3623,7 +3625,7 @@ describe("given a body style's mirrors, grille, badges and lamps", () => {
       let outside = 0;
       let farthest = 0;
       for (let v = 0; v < drawn.count; v++) {
-        p.fromBufferAttribute(drawn, v);
+        p.fromBufferAttribute(drawn, v).multiply(scale);
         const out = Math.max(lo.x - p.x, p.x - hi.x, lo.y - p.y, p.y - hi.y, lo.z - p.z, p.z - hi.z);
         if (out > 0) {
           outside++;

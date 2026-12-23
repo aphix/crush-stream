@@ -388,7 +388,7 @@ export interface LooseShape {
    * each rested on a corner its shell does not fill (12-73 cm off anything drawn).
    */
   readonly shell: boolean;
-  /** A bumper: it flies at the size it was crushed to, and its spare points stand where its drawn shape does (`supportShape`). */
+  /** A bumper: on one point of the road against its car it sleeps as on two (`stepLoose`). */
   readonly bumper: boolean;
   readonly invI: THREE.Vector3;
   /** The farthest a point is from `centre` (m): the body's bounding radius. */

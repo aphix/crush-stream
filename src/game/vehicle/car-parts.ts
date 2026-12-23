@@ -1523,12 +1523,13 @@ export abstract class CarParts extends CarGlass {
    */
   protected detachPart(p: DetachPart, impulse: number, push?: THREE.Vector3): void {
     if (p.detached) return;
-    const side = p.mirror ? this.mirrorParts.indexOf(p) : this.doorParts.indexOf(p);
-    const mate = side < 0 ? null : p.mirror ? this.doorParts[side]! : this.mirrorParts[side]!;
+    // A door's mirror breaks off it as it tears, a part of its own: left on, it is a post the door sliding on that face trips over, or sinks into the road.
+    const door = this.doorParts.indexOf(p);
+    if (door >= 0) this.detachPart(this.mirrorParts[door]!, impulse, push);
     // The mirror before its door: the door's lift off the ground measures the mirror on it (`liftDoor`), and the mirror's pose does not read the door.
-    if (p.mirror) this.posePart(p, false);
-    if (mate !== null && !mate.detached) this.posePart(mate, false);
-    if (!p.mirror) this.posePart(p, false);
+    this.posePart(p, false);
+    const under = p.mirror ? this.doorParts[this.mirrorParts.indexOf(p)]! : p;
+    if (under !== p && !under.detached) this.posePart(under, false);
     p.detached = true;
     // ponytail: a torn door flies as its rest shell; flying dented moves the sim.
     if (p === this.doorParts[0]) this.restoreRest(this.doorMeshL.geometry, this.doorLRest, this.drawnRest("doorL"));
