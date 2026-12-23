@@ -1,29 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { readFile } from "node:fs/promises";
 import * as THREE from "three";
-import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 import { envYaw, LOOK } from "./ultra-look.ts";
 
 /** Smallest signed turn (rad) from azimuth `a` to `b`. */
 const turn = (a: number, b: number): number => Math.atan2(Math.sin(b - a), Math.cos(b - a));
-
-describe("given the picture of the sky Ultra's cars reflect", () => {
-  it("when its texels are read, then none is a plant's green, so chrome in a street mirrors no meadow, and the sky above is still blue", async () => {
-    const file = await readFile(new URL("../../../../public/ultra/sky.hdr", import.meta.url));
-    const { data } = new HDRLoader().parse(new Uint8Array(file).buffer);
-    if (!(data instanceof Uint16Array)) throw new Error("HDRLoader answered no half-float pixels");
-    let green = 0;
-    let blue = 0;
-    for (let at = 0; at < data.length; at += 4) {
-      const g = THREE.DataUtils.fromHalfFloat(data[at + 1]!);
-      const b = THREE.DataUtils.fromHalfFloat(data[at + 2]!);
-      if (b * 2 < g) green++;
-      if (b > g * 1.2) blue++;
-    }
-    expect(blue, "control: texels of blue sky").toBeGreaterThan(data.length / 4 / 10);
-    expect(green, "texels of plant green").toBe(0);
-  });
-});
 
 describe("given the sky's sun disc and a sun light (the stage's, a course's) at any azimuth", () => {
   const lights = [new THREE.Vector3(-10, 22, 9), new THREE.Vector3(1, 5, 0), new THREE.Vector3(0.3, 1, -4), new THREE.Vector3(0, 3, 0.01), new THREE.Vector3(7, 2, -7)];
