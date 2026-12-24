@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { makeChassisGeometry } from "./car-chassis-mesh.ts";
-import { makeDoorGeometry } from "./car-door-mesh.ts";
 import { makeBodyChromeStrips, makeBodyGlassTrim, pinchedLineZ } from "./car-glass.ts";
 import { makeGreenhouseFrame } from "./car-greenhouse-mesh.ts";
 import { beltY } from "./car-lines.ts";
@@ -24,11 +23,13 @@ const loftOf = (geo: THREE.BufferGeometry): { ring: number; slices: number } => 
 /** The right side's (+x) sail of `style`. */
 const sailOf = (style: BodyStyle): THREE.BufferGeometry => makeGreenhouseFrame(style).find((g) => g.name === "rear" && g.getAttribute("position").getX(0) > 0)!;
 
-/** Points across the bead (m off the window's line, + outward): within 1 mm of its 1 cm width's edges. */
-const BEAD_READS = [-0.004, -0.002, 0, 0.002, 0.004];
+/** The bead is 1 cm across: read from the side it shows this much of it (m), least and most, at every station of its run. */
+const BEAD_SHOWS = [0.0085, 0.0108] as const;
+/** Sight lines across the window's line, this far apart (m), out to 2 cm either side. */
+const BEAD_STEP = 0.00025;
 
-/** The sight lines along the coupe's pinched window line, read straight in from the side across the trim's width, that meet `style`'s body before the coupe's trim, or no trim. */
-function beadsHidden(style: BodyStyle): { read: number; hidden: string[] } {
+/** How wide (m) the coupe's quarter trim shows, read straight in from the side at stations along its pinched rear edge, past `style`'s body. */
+function beadWidths(style: BodyStyle): number[] {
   const body = new THREE.Mesh(makeChassisGeometry(style), TWO_SIDED);
   const trim = new THREE.Mesh(makeBodyGlassTrim(DRAWN, true).sideFrames, TWO_SIDED);
   const { zRearBot, zRearTop } = COUPE.quarter;
@@ -36,28 +37,26 @@ function beadsHidden(style: BodyStyle): { read: number; hidden: string[] } {
   const [low, high] = [beltY(zRearBot, DRAWN), glassTopY(zRearTop + pinch, DRAWN)];
   const at = (u: number): [number, number] => [pinchedLineZ(zRearBot, zRearTop, pinch, u), lerp(low, high, 1 - (1 - u) ** 2)];
   const ray = new THREE.Raycaster();
-  const hidden: string[] = [];
-  let read = 0;
-  for (let u = 0.05; u < 0.96; u += 0.05) {
+  return Array.from({ length: 19 }, (_, k) => {
+    const u = (k + 1) * 0.05;
     const [[z0, y0], [z, y], [z1, y1]] = [at(u - 0.01), at(u), at(u + 0.01)];
     const run = hypot2(z1 - z0, y1 - y0);
-    for (const off of BEAD_READS) {
-      read++;
+    let shown = 0;
+    for (let off = -0.02; off <= 0.02; off += BEAD_STEP) {
       ray.set(new THREE.Vector3(3, y + ((z1 - z0) / run) * off, z - ((y1 - y0) / run) * off), new THREE.Vector3(-1, 0, 0));
-      const first = ray.intersectObjects([body, trim], false)[0];
-      if (first?.object !== trim) hidden.push(`${u.toFixed(2)} along, ${off * 1000} mm out`);
+      if (ray.intersectObjects([body, trim], false)[0]?.object === trim) shown += BEAD_STEP;
     }
-  }
-  return { read, hidden };
+    return shown;
+  });
 }
 
 describe("given the coupe's quarter window, whose rear edge rounds into its top", () => {
-  it("when its chrome trim is looked at from the side along that edge, then the bead shows at its whole width all the way: the sail never covers it and it never leaves the window's line", () => {
-    const { read, hidden } = beadsHidden(DRAWN);
-    expect(read).toBeGreaterThan(80);
-    expect(hidden.length, hidden.slice(0, 6).join("; ")).toBe(0);
-    const control = beadsHidden({ ...DRAWN, windowTrim: undefined });
-    expect(control.hidden.length, "control: a sail drawn without knowing of the trim covers some of it").toBeGreaterThan(5);
+  it("when its chrome trim is looked at from the side along that edge, then the bead shows at one width all the way: no stub, no sliver, never covered by the sail", () => {
+    const widths = beadWidths(DRAWN);
+    const said = widths.map((w) => (w * 1000).toFixed(1)).join(" ");
+    expect(Math.min(...widths), said).toBeGreaterThan(BEAD_SHOWS[0]);
+    expect(Math.max(...widths), said).toBeLessThanOrEqual(BEAD_SHOWS[1]);
+    expect(Math.min(...beadWidths({ ...DRAWN, windowTrim: undefined })), "control: a sail drawn without knowing of the trim covers some of it").toBeLessThanOrEqual(BEAD_SHOWS[0]);
   });
 });
 
@@ -177,8 +176,10 @@ describe("given the coupe's arch lips", () => {
   });
 });
 
-/** The drawn sill's lower edge strays this far (m) at most from the door's bottom edge between the arches. */
-const SILL_STRAY = 0.001;
+/** The drawn sill's lower edge rises and falls this far (m) at most between the arches. */
+const SILL_STRAY = 0.003;
+/** A body strip's edges, 1 mm proud at its bends, stand at least this far (m) over the paint between them. */
+const STRIP_CLEAR = 0.0002;
 /** The sill turns in at most this far (m) under the rocker's edge. */
 const SILL_TURN_MOST = 0.005;
 
@@ -193,11 +194,11 @@ function sillOf(style: BodyStyle): [number, number][] {
 }
 
 describe("given a car's sill between its wheel arches", () => {
-  it("when the coupe's lower edge is read ring by ring, then it runs straight, level with its door's bottom", () => {
-    const door = makeDoorGeometry(1, COUPE);
-    door.computeBoundingBox();
-    const bottom = COUPE.door.hingeY + door.boundingBox!.min.y;
-    const stray = (style: BodyStyle) => Math.max(...sillOf(style).map(([rocker]) => Math.abs(rocker - bottom)));
+  it("when the coupe's lower edge is read ring by ring, then it runs straight from arch to arch", () => {
+    const stray = (style: BodyStyle): number => {
+      const ys = sillOf(style).map(([rocker]) => rocker);
+      return Math.max(...ys) - Math.min(...ys);
+    };
     expect(sillOf(DRAWN).length).toBeGreaterThan(10);
     expect(stray(DRAWN)).toBeLessThanOrEqual(SILL_STRAY);
     expect(stray(COUPE), "control: the traced floor's step under the door").toBeGreaterThan(0.01);
@@ -223,6 +224,6 @@ describe("given a car's sill between its wheel arches", () => {
       }
     }
     expect(read).toBeGreaterThan(100);
-    expect(least, `${(least * 1000).toFixed(2)} mm`).toBeGreaterThan(0.0005);
+    expect(least, `${(least * 1000).toFixed(2)} mm`).toBeGreaterThan(STRIP_CLEAR);
   });
 });

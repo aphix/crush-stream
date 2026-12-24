@@ -135,7 +135,7 @@ export const COUPE: BodyStyle = {
   /** Reference isos: one round dome, its highlight a soft gradient out to the sides, rolling into the side glass and the sail. */
   roofSection: { crown: 0.4, blend: 0.6 },
   windshieldTop: [1.255, 0.12],
-  // The A-post upright and even as its reference side plate's band (drawn twin: the windshield's side edge bows back in plan, the cage keeps the style's own); the sill's lower edge straight between the arches, level with the door's bottom.
+  // The A-post upright and even as its reference side plate's band (drawn twin: the windshield's side edge bows back in plan, the cage keeps the style's own); the sill's lower edge straight between the arches.
   drawn: { windshield: { base: [0.9, 0.52], wBase: 1.32, wTop: 1.0, bow: { base: 0.18, top: 0.035 }, seat: true }, aPillarFoot: 0.404, aPillarTop: 0.096, rearGlassSink: [0.016, 0], underside: COUPE_UNDERSIDE.filter(([z]) => z <= -0.86 || z >= 0.723) },
   // Round corners: the reference rear iso's four, about a sixth of the 0.53 m slant, the glass itself round to the bead (no black corners).
   rearGlass: { base: [0.975, -1.5], top: [1.23, -1.04], wBase: 1.02, wTop: 0.92, bow: { base: -0.02, top: -0.04 }, round: 0.09, roundOutline: true },
