@@ -79,7 +79,8 @@ describe("given a page's bench query", () => {
     const program = plan.race?.type === "program" ? plan.race.options : null;
     if (!program) throw new Error("the strip bench is not a program race");
     expect(program.trackId, "program trackId").toBe("bench");
-    expect(program.laps, "program laps").toBe(1);
+    // Enough to outlast the extended page (`BENCH_LAPS_MIN`; bench-loop.test.ts checks that on every course).
+    expect(program.laps, "program laps").toBe(20);
     expect(program.aiCount, "program aiCount").toBe(15);
     expect(program.police, "program police").toBe(false);
     expect(program.aggression, "program aggression").toBe(0.5);
