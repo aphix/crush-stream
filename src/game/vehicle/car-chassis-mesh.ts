@@ -418,7 +418,8 @@ export function makeChassisGeometry(style: BodyStyle = SEDAN, source: BodySource
   if (lips) primer.set(lips.userData.tone as Float32Array, lipFrom);
   for (const g of parts) g.dispose();
   merged.computeVertexNormals();
-  shadeHollowEnds(merged, n, boot);
+  // A lid that folds down the tail (`cut.face`) keeps its corner's own shading: those styles' paint cover, which saved scratches read, hangs on these normals.
+  if (!cut.face) shadeHollowEnds(merged, n, boot);
   merged.computeBoundingBox();
   merged.computeBoundingSphere();
   merged.userData.tubs = tubs;

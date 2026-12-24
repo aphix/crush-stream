@@ -6,7 +6,7 @@ import { makeChassisGeometry } from "./car-chassis-mesh.ts";
 import { makeBodyChromeStrips, makeBodyGlassTrim, makeRearSideGlass, pinchedLineZ } from "./car-glass.ts";
 import { makeGreenhouseFrame } from "./car-greenhouse-mesh.ts";
 import { beltY } from "./car-lines.ts";
-import { glassTopY, lerp, makeTrunkGeometry, ROCKER } from "./car-mesh.ts";
+import { bootCut, bootCutAt, glassTopY, glassX, lerp, makeTrunkGeometry, ROCKER } from "./car-mesh.ts";
 import { CAR_STYLES, drawnStyle, type BodyStyle } from "./car-variants.ts";
 import { panelRegions } from "./car-panels.ts";
 import { archLipGeometry, loftSideX } from "./car-well-mesh.ts";
@@ -29,23 +29,28 @@ const BEAD_SHOWS = [0.009, 0.0108] as const;
 /** Sight lines across the window's line, this far apart (m), out to 2 cm either side. */
 const BEAD_STEP = 0.00025;
 
+/** The [z, y] `off` (m, + away from the glass) across the coupe's pinched window line, `u` of the way up it (0 belt, 1 top). */
+function acrossWindowLine(u: number, off: number): readonly [number, number] {
+  const { zRearBot, zRearTop } = COUPE.quarter;
+  const pinch = COUPE.cPillar!.pinch!;
+  const [low, high] = [beltY(zRearBot, DRAWN), glassTopY(zRearTop + pinch, DRAWN)];
+  const at = (share: number): [number, number] => [pinchedLineZ(zRearBot, zRearTop, pinch, share), lerp(low, high, 1 - (1 - share) ** 2)];
+  const [[z0, y0], [z, y], [z1, y1]] = [at(u - 0.01), at(u), at(u + 0.01)];
+  const run = hypot2(z1 - z0, y1 - y0);
+  return [z - ((y1 - y0) / run) * off, y + ((z1 - z0) / run) * off];
+}
+
 /** How wide (m) `trimmed`'s quarter trim shows, read straight in from the side at stations along the coupe's pinched rear edge, past `style`'s body. */
 function beadWidths(style: BodyStyle, trimmed = style): { shown: number; sliver: number }[] {
   const body = new THREE.Mesh(makeChassisGeometry(style), TWO_SIDED);
   const trim = new THREE.Mesh(makeBodyGlassTrim(trimmed, true).sideFrames, TWO_SIDED);
-  const { zRearBot, zRearTop } = COUPE.quarter;
-  const pinch = COUPE.cPillar!.pinch!;
-  const [low, high] = [beltY(zRearBot, DRAWN), glassTopY(zRearTop + pinch, DRAWN)];
-  const at = (u: number): [number, number] => [pinchedLineZ(zRearBot, zRearTop, pinch, u), lerp(low, high, 1 - (1 - u) ** 2)];
   const ray = new THREE.Raycaster();
   return Array.from({ length: 19 }, (_, k) => {
-    const u = (k + 1) * 0.05;
-    const [[z0, y0], [z, y], [z1, y1]] = [at(u - 0.01), at(u), at(u + 0.01)];
-    const run = hypot2(z1 - z0, y1 - y0);
     let shown = 0;
     let sliver = 0;
     for (let off = -0.02; off <= 0.02; off += BEAD_STEP) {
-      ray.set(new THREE.Vector3(3, y + ((z1 - z0) / run) * off, z - ((y1 - y0) / run) * off), new THREE.Vector3(-1, 0, 0));
+      const [z, y] = acrossWindowLine((k + 1) * 0.05, off);
+      ray.set(new THREE.Vector3(3, y, z), new THREE.Vector3(-1, 0, 0));
       const first = ray.intersectObjects([body, trim], false)[0];
       if (first?.object === trim) shown += BEAD_STEP;
       // Paint met before the bead, coming from the glass: a sliver of the sail inside it. The far side of the cabin lies past the car's middle.
@@ -67,33 +72,65 @@ describe("given the coupe's quarter window, whose rear edge rounds into its top"
   });
 });
 
-/** Where the slit behind the bead's top end is looked for (m): z and y ranges, a ray each `SLIT_STEP`, from eyes level with it, over it and ahead of it. */
-const SLIT = { z: [-0.72, -0.6], y: [1.15, 1.195] } as const;
+/** The front end of the bead's curve is read down columns this far apart (m), from the roof's edge to under the bead, over these z and y (m), by eyes level with it, over it and ahead of it. */
+const BEAD_TOP = { z: [-0.72, -0.6], y: [1.15, 1.195] } as const;
 const SLIT_STEP = 0.0015;
-const SLIT_EYES = [[2.2, 1.35, -1.5], [2.2, 1.9, -1.6], [3.2, 1.3, -0.9], [2.4, 1.4, 0.4]] as const;
+const EYES_OUTSIDE = [[2.2, 1.35, -1.5], [2.2, 1.9, -1.6], [3.2, 1.3, -0.9], [2.4, 1.4, 0.4]] as const;
+/** A sight line that meets nothing on this side of this x (m) has passed the quarter window. */
+const SEEN_PAST = 0.45;
 
-/** How many rays at the front end of `style`'s quarter window's curve pass into the cabin between the roof, the sail and, with `fitted`, the glass and its bead. */
-function slitRays(style: BodyStyle, fitted: boolean): number {
-  const parts = [new THREE.Mesh(makeChassisGeometry(style), new THREE.MeshBasicMaterial())];
-  if (fitted) parts.push(new THREE.Mesh(makeBodyGlassTrim(style, true).sideFrames, new THREE.MeshBasicMaterial()), new THREE.Mesh(makeRearSideGlass(1, style), TWO_SIDED));
+/** In how many of those columns, read down off the paint of the roof or the sail, glass or the cabin is met before `trimmed`'s bead. */
+function columnsPastBead(trimmed: BodyStyle): number {
+  const body = new THREE.Mesh(makeChassisGeometry(DRAWN), new THREE.MeshBasicMaterial());
+  const trim = new THREE.Mesh(makeBodyGlassTrim(trimmed, true).sideFrames, new THREE.MeshBasicMaterial());
+  const parts = [body, trim, new THREE.Mesh(makeRearSideGlass(1, DRAWN), TWO_SIDED)];
+  const ray = new THREE.Raycaster();
+  let past = 0;
+  for (const eye of EYES_OUTSIDE.map((at) => new THREE.Vector3(...at))) {
+    for (let z: number = BEAD_TOP.z[0]; z <= BEAD_TOP.z[1]; z += SLIT_STEP) {
+      for (let y: number = BEAD_TOP.y[1]; y >= BEAD_TOP.y[0]; y -= SLIT_STEP) {
+        ray.set(eye, new THREE.Vector3(glassX(z, y, DRAWN), y, z).sub(eye).normalize());
+        const first = ray.intersectObjects(parts, false)[0];
+        // The cabin's floor and far side are the body's too: past the window's plane they are seen through a hole.
+        if (first?.object === body && first.point.x > SEEN_PAST) continue;
+        if (first?.object !== trim) past++;
+        break;
+      }
+    }
+  }
+  return past;
+}
+
+/** Eyes that see the window from its inner side (m): the driver's head across the cabin and beside it, a passer-by's through the opposite window, high and level. */
+const EYES_INSIDE = [[-0.36, 1.05, -0.15], [0.36, 1.05, -0.15], [-2.2, 1.35, -0.6], [-2.2, 1.05, -0.9]] as const;
+
+/** How many sight lines from those eyes, a millimetre apart across the window's line, pass the coupe's quarter window: between its sail and, with `glazed`, its glass. */
+function linesSeenThrough(glazed: boolean): number {
+  const parts = [new THREE.Mesh(makeChassisGeometry(DRAWN), new THREE.MeshBasicMaterial())];
+  if (glazed) parts.push(new THREE.Mesh(makeRearSideGlass(1, DRAWN), TWO_SIDED));
   const ray = new THREE.Raycaster();
   let through = 0;
-  for (const [x, y, z] of SLIT_EYES) {
-    const eye = new THREE.Vector3(x, y, z);
-    for (let atZ = SLIT.z[0]; atZ <= SLIT.z[1]; atZ += SLIT_STEP) {
-      for (let atY = SLIT.y[0]; atY <= SLIT.y[1]; atY += SLIT_STEP) {
-        ray.set(eye, new THREE.Vector3(0.608, atY, atZ).sub(eye).normalize());
-        if ((ray.intersectObjects(parts, false)[0]?.point.x ?? 0) < 0.45) through++;
+  for (const eye of EYES_INSIDE.map((at) => new THREE.Vector3(...at))) {
+    for (let u = 0.06; u < 0.97; u += 0.04) {
+      for (let off = -0.015; off <= 0.01; off += 0.001) {
+        const [z, y] = acrossWindowLine(u, off);
+        ray.set(eye, new THREE.Vector3(glassX(z, y, DRAWN), y, z).sub(eye).normalize());
+        if (!ray.intersectObjects(parts, false).some((hit) => hit.point.x > SEEN_PAST)) through++;
       }
     }
   }
   return through;
 }
 
-describe("given the front end of that curve, where the glass, its bead, the sail and the roof's edge meet", () => {
-  it("when it is looked at from level, from over it and from ahead, then no ray passes between them into the cabin", () => {
-    expect(slitRays(DRAWN, true)).toBe(0);
-    expect(slitRays(DRAWN, false), "control: the window without its glass and bead").toBeGreaterThan(100);
+describe("given that curve's glass, its bead, the sail and the roof's edge", () => {
+  it("when its front end is looked at from level, from over it and from ahead, then coming down off the paint the bead is met first: no slit onto the glass or into the cabin beside it", () => {
+    expect(columnsPastBead(DRAWN)).toBe(0);
+    expect(columnsPastBead({ ...DRAWN, cPillar: { ...DRAWN.cPillar, pinch: COUPE.cPillar!.pinch! + 0.04 } }), "control: a bead that turns down 4 cm ahead of the sail's front end").toBeGreaterThan(20);
+  });
+
+  it("when it is looked at from inside, from the driver's head and through the opposite window, then the glass reaches in behind the sail: no see-through line beside it, which the bead, seen from outside only, would not hide", () => {
+    expect(linesSeenThrough(true)).toBe(0);
+    expect(linesSeenThrough(false), "control: the window without its glass").toBeGreaterThan(300);
   });
 });
 
@@ -210,6 +247,38 @@ describe("given the coupe's arch lips", () => {
     const [moved, plain] = [faces({ ...DRAWN }), faces({ ...DRAWN, arch: { ...DRAWN.arch, feet: undefined } })];
     expect(moved).toHaveLength(4);
     expect(firstMismatch(moved, plain)).toBeUndefined();
+  });
+});
+
+/** The normals (°) of the quarter's top at each closed ring beside `style`'s lined boot hollow against the open ring's next to it, in `body` as given. */
+function hollowEndTurns(style: BodyStyle, body: THREE.BufferGeometry): number[] {
+  const { ring, slices } = loftOf(body);
+  const cut = bootCut(style);
+  const open = (s: number): boolean => s >= 0 && s < slices && bootCutAt(pointOf(body, s * ring).z, cut).open > 0;
+  const normalOf = (v: number) => new THREE.Vector3().fromBufferAttribute(body.getAttribute("normal"), v);
+  return Array.from({ length: slices }, (_, s) => s)
+    .filter((s) => !open(s) && (open(s - 1) || open(s + 1)))
+    .flatMap((s) => [1, ring - 2].map((point) => THREE.MathUtils.radToDeg(normalOf(s * ring + point).angleTo(normalOf((open(s - 1) ? s - 1 : s + 1) * ring + point)))));
+}
+
+describe("given the quarter's top where a lid's hollow ends", () => {
+  it("when the coupe's shading there is read, then the closed ring shades as the open one beside it: no lit wedge at the lid's corner", () => {
+    const body = makeChassisGeometry(DRAWN);
+    const turns = hollowEndTurns(DRAWN, body);
+    expect(turns.length).toBeGreaterThanOrEqual(2);
+    expect(Math.max(...turns)).toBeLessThanOrEqual(0.1);
+    const plain = body.clone();
+    plain.computeVertexNormals();
+    expect(Math.max(...hollowEndTurns(DRAWN, plain)), "control: the shared normals, bent by the hollow's wall").toBeGreaterThan(20);
+  });
+
+  it("when the sedan's and the police car's are read, whose lids fold down the tail, then they are the shared normals still: their paint cover, which saved scratches read, hangs on them", () => {
+    for (const id of ["sedan", "police"] as const) {
+      const body = makeChassisGeometry(drawnStyle(CAR_STYLES[id]));
+      const plain = body.clone();
+      plain.computeVertexNormals();
+      expect(firstMismatch(body.getAttribute("normal").array, plain.getAttribute("normal").array), id).toBeUndefined();
+    }
   });
 });
 

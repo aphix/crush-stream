@@ -314,7 +314,7 @@ export interface PillarSpan {
   z?: readonly [number, number];
 }
 
-/** Drawn only: the windshield, the door glass's front edge and the roof's ends as the player sees them (`BodyStyle.drawn`, `drawnStyle`). */
+/** Drawn only: the windshield, the door glass's front edge, the roof's ends and the floor pan's line as the player sees them (`BodyStyle.drawn`, `drawnStyle`). `underside` shapes the doors' and arches' drawn shells, which fly when torn: giving a style one is a sim change (a REPLAY entry). */
 export type DrawnTwin = Partial<Pick<BodyStyle, "windshield" | "windshieldTop" | "rearGlassSink" | "aPillarFoot" | "aPillarTop" | "aPillarKnee" | "aPillarSailGlass" | "aPillarOneLoft" | "roofEnds" | "underside">>;
 
 export interface BodyStyle {

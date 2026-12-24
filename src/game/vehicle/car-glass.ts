@@ -407,20 +407,20 @@ export function pinchedLineZ(tipZ: number, cornerZ: number, pinch: number, u: nu
 
 /** The height shares of a pinched rear edge's rows: straight up to the middle of its curve, as the sail's edge is, then a quarter of the curve apart. */
 const PINCH_ROW_TS = [0, 0.5, 0.75, 1].map((u) => 1 - (1 - u) ** 2);
-/** The glass's line runs ahead of the sail's by up to this much (m) toward the front of its curve: the sail's edge is one chord from its ring at mid-curve to its front, up to 12 mm inside that line, and showed as a sliver of paint inside a bead laid on it. */
+/** The bead's line runs ahead of the glass's by up to this much (m) toward the front of its curve: the sail's edge is one chord from its ring at mid-curve to its front, up to 12 mm inside that line, and showed as a sliver of paint inside a bead laid on it. */
 const PINCH_CLEAR = 0.03;
 /** Its front corner stands this far (m) ahead of the sail's front end: further, and a slit opens between the bead, the sail's end and the roof's edge. */
 const PINCH_FRONT = 0.004;
 
-/** The quarter glass as drawn: `quarterSpan`, its rear edge on the pinched line where trim frames it (`trimmedPinch`). */
-function drawnQuarterSpan(style: BodyStyle): SideSpan {
+/** The quarter glass as drawn: `quarterSpan`, its rear edge on the pinched line where trim frames it (`trimmedPinch`). `clear` (m): the bead's own line, that far ahead of it; the pane takes none, or a see-through line opens behind it from inside. */
+function drawnQuarterSpan(style: BodyStyle, clear = 0): SideSpan {
   const span = quarterSpan(style);
   const pinch = trimmedPinch(style);
   if (pinch === 0) return span;
   const [tipZ, cornerZ] = [span.bot[0], span.top[0]];
   const z = (t: number) => {
     const u = 1 - Math.sqrt(1 - t);
-    return pinchedLineZ(tipZ, cornerZ, pinch, u) + (u < 1 ? u * u * PINCH_CLEAR : PINCH_FRONT);
+    return pinchedLineZ(tipZ, cornerZ, pinch, u) + (u < 1 ? u * u * clear : Math.min(clear, PINCH_FRONT));
   };
   return { bot: span.bot, top: [z(1), span.top[1]], rear: { z, ts: PINCH_ROW_TS } };
 }
@@ -715,7 +715,7 @@ export function makeBodyGlassTrim(style: BodyStyle, rearOnBody: boolean): BodyGl
     const door = sideFrameLoop(sign, style, doorSpan(style), [0, 0, 0]);
     // The door loop from its front belt corner round to its first point, the rear belt corner.
     const surround = [...door.slice((BELT_RUN - 1) * LOOP_POINT_FLOATS), ...door.slice(0, LOOP_POINT_FLOATS)];
-    return [ribbonGeometry(sideFrameLoop(sign, style, drawnQuarterSpan(style), [0, 0, 0]), sign < 0), ribbonGeometry(surround, sign < 0, "bare")];
+    return [ribbonGeometry(sideFrameLoop(sign, style, drawnQuarterSpan(style, PINCH_CLEAR), [0, 0, 0]), sign < 0), ribbonGeometry(surround, sign < 0, "bare")];
   });
   return {
     sideFrames: mergeToned(frames, "side window frames"),
