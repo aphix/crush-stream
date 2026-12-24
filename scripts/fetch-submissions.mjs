@@ -27,10 +27,11 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const f1 = (v) => v.toFixed(1);
 
-/** The quality knobs not on Auto, as `draw max, scale 2, shadows high`, read off a card's `settings.quality` or a flat submission's `drawDistance`/`renderScale`/`shadowQuality`; "" when all are Auto or absent. */
-function qualityLook(settings) {
+/** The quality knobs not on Auto, as `draw max, scale 2, shadows high`, read off a card's `settings.quality` or a flat submission's `drawDistance`/`renderScale`/`shadowQuality`, and `sun edge plain` for a desktop card at FX High whose sun shadows had the one-texel edge (`?sunedge=0`; a phone's always have it); "" when all are Auto or absent. */
+function qualityLook(settings, userAgent = "") {
   const q = settings?.quality;
   const knobs = [["draw", q?.draw ?? settings?.drawDistance], ["scale", q?.scale ?? settings?.renderScale], ["shadows", q?.shadow ?? settings?.shadowQuality]];
+  if (settings?.fxTier === "high" && settings.shadows?.radius === 1 && !TOUCH_DEVICE.test(userAgent)) knobs.push(["sun edge", "plain"]);
   return knobs.filter(([, value]) => typeof value === "string" && value !== "auto").map(([name, value]) => `${name} ${value}`).join(", ");
 }
 
@@ -287,7 +288,7 @@ export function abTable(ones) {
     const map = settings.step.endsWith(ARM) ? settings.step.slice(0, -ARM.length) : settings.step;
     if (result.run?.extended === false) {
       // A quick run is one arm of each map: its pair is the run of the other arm, on the same device and build, in the order the runs came.
-      const look = qualityLook(result.settings);
+      const look = qualityLook(result.settings, result.device?.userAgent);
       const queue = `quick ${result.build} ${(result.device?.userAgent ?? "").slice(0, 60)} ${map}${look ? ` ${look}` : ""}`;
       const lists = queues.get(queue) ?? { off: [], on: [] };
       lists[on ? "on" : "off"].push(result);
@@ -353,7 +354,7 @@ export function abTable(ones) {
       if (notes.length) lines.push(`    note epicenter ${arm}: ${notes.join("; ")}`);
     }
     if (topTier(pair.off) !== topTier(pair.on)) lines.push(`    FLAG the arms ran different FX tiers: off ${topTier(pair.off)}, on ${topTier(pair.on)}`);
-    const [offLook, onLook] = [qualityLook(pair.off.settings), qualityLook(pair.on.settings)];
+    const [offLook, onLook] = [pair.off, pair.on].map((result) => qualityLook(result.settings, result.device?.userAgent));
     if (offLook !== onLook) lines.push(`    FLAG the arms ran different quality knobs: off ${offLook || "auto"}, on ${onLook || "auto"}`);
   }
   return lines;
@@ -417,7 +418,8 @@ export async function fetchSubmissions(options) {
     const one = await get(`${api}?id=${receipt}`, token, fetchImpl, pause);
     await writeFile(file, `${JSON.stringify(one, null, 1)}\n`);
     saved.push(receipt);
-    const look = one.kind === "bench" ? qualityLook(one.submission?.payload?.result?.settings) || qualityLook(one.submission?.settings) : "";
+    const result = one.submission?.payload?.result;
+    const look = one.kind === "bench" ? qualityLook(result?.settings, result?.device?.userAgent) || qualityLook(one.submission?.settings) : "";
     log(`${receipt}  ${one.kind.padEnd(7)} ${one.receivedAt}  build ${one.sha}  ${file}${flagLook(one)}${look ? ` ${look}` : ""}`);
     seen.push(one);
     if (phases) for (const line of phaseTable(one)) log(line);

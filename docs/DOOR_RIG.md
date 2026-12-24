@@ -114,6 +114,13 @@ The trunk lid, hatch, SUV liftgate and pickup/monster drop gate (part slot 3, `L
 - **Re-latch:** shut (`shutLid`, or its own swing) under `slamJ` it latches, onto a crash jam too if the jam leaves its free edge within
   `LATCH_REACH_M` (5 cm); a harder slam wrenches it off. A hand's 50 N held on the free edge closes and latches a sedan's lid sprung by F;
   a fingertip's 10 N does not beat its torsion bars.
+- **Shut by what it meets (`shutLidOn`, `door-contact.ts`):** a wall, a solid prop, the ram or another car the open lid runs into shuts it just far
+  enough to clear, as a wall shuts an open door, on every path a door is met on (`partContact`). It closes no faster than the two do, so it latches or
+  is wrenched off by the same `slamJ`. It is never shut past its crash jam (the crushed tail holds the lid and the wall alike); where that jam stands in
+  the wall itself, a deck lid, which reaches less far back on its stop, is left to come up. A gate open on its stop is wrenched off by a wall the car
+  backs into at about 10 m/s or more. One that is on its way up does not latch: it is held down with its pop spring wound and comes up once there is
+  room, also after both cars have fallen asleep. Another car meets it with its own body at its own height (`underTop`): a drop gate comes to lie on the
+  hood behind it. A moving striker on a lid that hangs on its stop loads the strap instead (`hitLid`).
 - **Hood:** the same `DoorHinge` and law (`hoodSpec`, from the hood mesh's own rear and front edges): 16 kg on struts at `lift` 1.2,
   turning nose-up about its rear edge's top to `HOOD_OPEN` (32°, the owner's open-hood photos; the show pose's open hood is this swing).
   Its crash hinge value runs on the bonnet's crush as before; past its `ajar` 0.05 (its latch is at the nose) a front hit springs it:
@@ -148,7 +155,7 @@ The trunk lid, hatch, SUV liftgate and pickup/monster drop gate (part slot 3, `L
 - **Cage:** the collision cage takes a hood's and lid's crash pose only (`hingePose(..., false)`): a swing lives with the detachable
   parts, as a door's does, so host and client fit the same cage whatever the swing.
 
-Rows: `hinge-spec.test.ts`, `lid-swing.test.ts` (pop at 30 km/h but not 14 km/h on the rear wall, drop gate at exactly 90°, gates
+Rows: `hinge-spec.test.ts`, `wall-lid.test.ts` (a wall, a lamp post and another car shut an open lid), `lid-swing.test.ts` (pop at 30 km/h but not 14 km/h on the rear wall, drop gate at exactly 90°, gates
 on their stop, surge, re-latch and slam, stop tear, a hit on an open lid, the rear pane, the wind at highway and walking speed, the
 landing, a hand closing a sprung lid and hood, the G tear of a sprung lid and the stop tear of a sprung hood), `engine-replay-lid.test.ts` (a sprung
 and a torn lid replay bit-exact on a peer's cars), and the Doors-scene F/G rows in `door-rig.test.ts`.

@@ -264,7 +264,7 @@ sideways grip, every lost wheel scrapes the body for 0.5 m/s², and the handbrak
 A dented car under power drives on its tyres: the sliding-wreck ground drag (`groundMasses`, `bleedAfterSlide`) only slows
 a coasting or dead wreck.
 
-**A dead wreck's tyres.** With its drivetrain dead a wreck's wheels are dragged, not rolled: each tyre rubs in every direction at `CRASH.muSlide` times the grip of the surface under it (`car-air.ts`, `GRIP`), so it slides twice as far on grass as on asphalt and keeps its spin as much longer. Its body's metal rubs at `MU_BODY` on every surface. A live car's tyres take the surface's grip in `applyDrive`, not here.
+**Tyres that do not turn.** A dead wreck's wheels are dragged, not rolled, and a parked car's (`parked`: the car in the Doors, Piston, Press, Stack and Lab scenes, and at a mini game's start) are held: each tyre rubs in every direction at a friction times the grip of the surface under it (`car-air.ts`, `GRIP`), `CRASH.muSlide` (0.75) for the wreck's, `MU_TYRE` (0.9) for the undamaged parked car's. So a wreck slides twice as far on grass as on asphalt and keeps its spin as much longer, and a parked sedan stands on up to 35° of asphalt, 29° of dirt, 22° of grass and 20° of sand or mud, then slides. The metal of a body rubs at `MU_BODY` on every surface. The tyres of a car that is driven, or stands on its brakes, take the surface's grip in `applyDrive`, not here.
 
 **No fuel cut.** A side hit leaves the drive whole: the side-hit fuel cut-off (gas and boost zero for 3 s past a 10 g side hit) was removed at the owner's call, since a sideswipe on a race wall lost the gas for the whole 3 s.
 

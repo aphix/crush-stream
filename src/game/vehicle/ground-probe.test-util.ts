@@ -8,7 +8,8 @@ import { assignClass, CLASSES, type VehicleClassId } from "./vehicle-classes.ts"
 import { paint } from "./test-support.ts";
 import { physicsSlice, sliceSpeed } from "../contact/sat.ts";
 import { newWorld, stepWorld, type World } from "../engine/world-step.ts";
-import { setGround, type Ground } from "../world/ground.ts";
+import { SURFACE_IDS, type SurfaceId } from "../world/catalog.ts";
+import { Ground, setGround } from "../world/ground.ts";
 import { C_DEPTH, C_H, HIT_SIZE, pointContactSolids, PQ_BODY, PQ_SIZE, PQ_X, PQ_Y, PQ_Z } from "../world/surfaces.ts";
 import { blankPoint, blankProjection, pointOn, type Track } from "../world/track.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
@@ -22,6 +23,16 @@ import { PLATFORM_TYRE } from "../kernel/rig-spec.ts";
  */
 export const FRAME = 1 / FRAME_HZ;
 export const DEG = 180 / Math.PI;
+
+/** A bank of `surface` rising along +x at `deg` degrees. */
+export class Bank extends Ground {
+  constructor(deg: number, surface: SurfaceId) {
+    super();
+    const e = 1e4;
+    const rise = e * Math.tan(deg / DEG);
+    this.addGrid({ nu: 2, nv: 2, step: 2 * e, stepV: 2 * e, u0: -e, v0: -e, heights: new Float32Array([-rise, rise, -rise, rise]), ox: 0, oy: 0, oz: 0, reach: Infinity, surface: SURFACE_IDS.indexOf(surface) });
+  }
+}
 
 /** The platform tyre's tread as `TYRE_PROFILE` draws it (wheel-local, axle along x): crown and shoulders, [axle offset, radius]; a car's own tyre scales it (`fit`). */
 const TREAD_RINGS = [

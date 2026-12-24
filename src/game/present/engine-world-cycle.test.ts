@@ -6,10 +6,12 @@ import { stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { TIME_OF_DAY } from "../match/types.ts";
 import { LAMP_POOL } from "./constants.ts";
 import { SUN_HOP_METRES } from "./day-cycle.ts";
+import type { FxTier } from "./engine-post.ts";
 import { makeLamp, sunOffset, WorldStage } from "./engine-world.ts";
 import { FACADE_GLOW } from "./facades.ts";
 import { SHADOW_LEVELS } from "./player-quality.ts";
 import type { SkyDetail } from "./sky-dome.ts";
+import { LOOK } from "./ultra/ultra-look.ts";
 
 const HOURS_PER_DAY = 24;
 const MINUTES_PER_HOUR = 60;
@@ -252,6 +254,51 @@ describe("given the sun's shadow fit on a phone", () => {
     expect(`${edge(desktop)} ${edge(phone)}`, "Auto").toBe("1024 512");
     phone.setShadowLevel(SHADOW_LEVELS.high);
     expect(edge(phone), "High").toBe(2048);
+  });
+});
+
+describe("given the sun shadow's edge on each effects tier", () => {
+  /** How far (m) the shadow filter's taps spread on `stage`. */
+  function spreadOf(stage: WorldStage): number {
+    const { radius, mapSize, camera } = stage.sun.shadow;
+    return (radius * (camera.right - camera.left)) / mapSize.x;
+  }
+
+  function radiusAt(tier: FxTier, device: { phone?: boolean; hardSun?: boolean } = {}): number {
+    const { stage } = newStage();
+    Object.assign(stage, device);
+    stage.setShadowLevel(SHADOW_LEVELS.auto);
+    stage.setSkyTier(tier);
+    return stage.sun.shadow.radius;
+  }
+
+  it("when a desktop is on high, then at every Shadows level the edge spreads as many metres as Ultra's does at Auto, on the level's own map", () => {
+    const ultraSpread = (LOOK.shadow.radius * 2 * SHADOW_LEVELS.auto.half) / LOOK.shadow.mapSize;
+    const { stage } = newStage();
+    for (const name of ["auto", "high", "max"] as const) {
+      stage.setShadowLevel(SHADOW_LEVELS[name]);
+      stage.setSkyTier("high");
+      expect(spreadOf(stage), `${name}: metres`).toBeCloseTo(ultraSpread, 3);
+      expect(stage.sun.shadow.mapSize.x, `${name}: map edge`).toBe(SHADOW_LEVELS[name].map);
+    }
+  });
+
+  it("when a desktop is on low, minimal or off, or its page asks for the hard edge, then the edge is one texel", () => {
+    for (const tier of ["off", "minimal", "low"] as const) expect(radiusAt(tier), tier).toBe(1);
+    expect(radiusAt("high", { hardSun: true }), "high with the hard edge asked").toBe(1);
+  });
+
+  it("when a phone is on high, then its edge is one texel", () => {
+    expect(radiusAt("high", { phone: true })).toBe(1);
+  });
+
+  it("when Ultra has set its own edge, then its frames leave it alone and the first frame back on low takes one texel", () => {
+    const { stage } = newStage();
+    stage.sun.shadow.radius = LOOK.shadow.radius;
+    stage.setSkyTier("ultra");
+    expect(stage.sun.shadow.radius, "on Ultra").toBe(LOOK.shadow.radius);
+    stage.setSkyTier("low");
+    expect(stage.sun.shadow.radius, "back on low").toBe(1);
   });
 });
 
