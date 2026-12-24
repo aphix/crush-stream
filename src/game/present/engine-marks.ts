@@ -5,6 +5,7 @@ import { SURFACE_IDS, type SurfaceId } from "../world/catalog.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { PLATFORM_TYRE } from "../kernel/rig-spec.ts";
 import { MIN_SIM_DT } from "./constants.ts";
+import { uploadRange } from "../vehicle/buffer-store.ts";
 import { carClass, CLASSES, drivenAxles } from "../vehicle/vehicle-classes.ts";
 
 /**
@@ -473,10 +474,8 @@ export class SkidMarks {
     if (this.quads > 0) {
       this.fadesOwed = FADES_TO_EMPTY;
       this.geo.setDrawRange(0, this.quads * 6);
-      (this.geo.attributes.position as THREE.BufferAttribute).addUpdateRange(0, this.quads * 12);
-      (this.geo.attributes.aInk as THREE.BufferAttribute).addUpdateRange(0, this.quads * 16);
-      this.geo.attributes.position!.needsUpdate = true;
-      this.geo.attributes.aInk!.needsUpdate = true;
+      uploadRange(this.geo.attributes.position as THREE.BufferAttribute, 0, this.quads * 12);
+      uploadRange(this.geo.attributes.aInk as THREE.BufferAttribute, 0, this.quads * 16);
     }
     if (this.quads > 0 || fade) renderer.render(this.scene, this.camera);
     renderer.setRenderTarget(prevTarget);

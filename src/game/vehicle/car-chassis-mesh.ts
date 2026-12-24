@@ -135,7 +135,7 @@ export function sliceZs(style: BodyStyle, source: BodySource, bootOpen = source 
       if (mid >= split[0] && mid <= split[1]) stations.splice(k, 0, mid);
     }
   }
-  if (style.arch.feet) {
+  if (style.arch.feet === true) {
     const r = style.arch.radius;
     for (const wz of new Set(carFrame(style).wheels.map(([, , z]) => z))) {
       for (const out of [-1, 1]) {
@@ -292,16 +292,65 @@ function fenderShoulderHold(zs: readonly number[], ring: number, style: BodyStyl
   return span.slice(0, span.length / 2).flatMap((s) => [s * ring + top!, s * ring + ring - 1 - top!]);
 }
 
+/** Lifts a drawn ring's sill corners to `turn` (m) under its rocker (`sillTurn`), so the side ends in one edge. */
+function tuckSill(ring: Pt[], turn: number): void {
+  for (const [rocker, corner] of [[ROCKER, ROCKER + 1], [ring.length - 1 - ROCKER, ring.length - 2 - ROCKER]] as const) {
+    ring[corner]!.y = Math.max(ring[corner]!.y, ring[rocker]!.y - turn);
+  }
+}
+
+/** The ring inside an arch's leg lifts a side point to the arch when it stands this far (m) over the ring outside's. */
+const LEG_LIFT = 0.03;
+
+/**
+ * `arch.feet` `"points"`: on the ring outside each arch leg, the side's lower points that the ring inside lifts to the arch move along the
+ * side to the leg, so it drops straight to the rocker with no ring of its own (a pair of rings there shades as a line up the flank).
+ */
+function moveLegPoints(body: THREE.BufferGeometry, rings: readonly Pt[][], zs: readonly number[], style: BodyStyle, sectionAt: (z: number) => Pt[]): void {
+  const pos = body.getAttribute("position");
+  const n = rings[0]!.length;
+  for (const wz of new Set(carFrame(style).wheels.map(([, , z]) => z))) {
+    for (const out of [-1, 1]) {
+      const footZ = wz + out * (style.arch.radius + ARCH_FOOT);
+      const outside = out > 0 ? zs.findIndex((z) => z >= footZ) : zs.findIndex((z) => z > footZ) - 1;
+      const inside = outside - out;
+      const foot = sectionAt(footZ);
+      for (let i = ROCKER - 2; i <= ROCKER + 2; i++) {
+        for (const point of [i, n - 1 - i]) {
+          if (rings[inside]![point]!.y - rings[outside]![point]!.y > LEG_LIFT) pos.setXYZ(outside * n + point, foot[point]!.x, foot[point]!.y, footZ);
+        }
+      }
+    }
+  }
+}
+
+/** Shades the quarter's top at the closed ring either side of a lid's hollow (`boot`: how far each slice is open) as the open ring beside it, whose wall has its own vertices: there the wall's drop bent the shared normal and lit a wedge at the lid's corner. */
+function shadeHollowEnds(geo: THREE.BufferGeometry, ring: number, boot: readonly number[]): void {
+  const normal = geo.getAttribute("normal");
+  for (let s = 0; s < boot.length; s++) {
+    if (boot[s]! > 0) continue;
+    const open = [s - 1, s + 1].find((beside) => (boot[beside] ?? 0) > 0);
+    if (open === undefined) continue;
+    for (const point of [1, ring - 2]) {
+      const v = open * ring + point;
+      normal.setXYZ(s * ring + point, normal.getX(v), normal.getY(v), normal.getZ(v));
+    }
+  }
+}
+
 export function makeChassisGeometry(style: BodyStyle = SEDAN, source: BodySource = "drawn"): THREE.BufferGeometry {
   const zs = sliceZs(style, source);
   const sectionAt = (z: number) => {
     const ring = sectionPoints(sampleSlice(z, style.profile), style, source);
-    if (source === "drawn") recessShutLine(ring, z, style);
+    if (source === "cage") return ring;
+    recessShutLine(ring, z, style);
+    if (style.sillTurn !== undefined) tuckSill(ring, style.sillTurn);
     return ring;
   };
   const rings = zs.map((z) => (source === "cage" ? sectionAt(z) : insetRing(sectionAt(z), endRollInset(z, style.profile))));
   const n = rings[0]!.length;
   const body = loftFromRings(rings, zs, 0, 1, source === "cage");
+  if (source === "drawn" && style.arch.feet === "points") moveLegPoints(body, rings, zs, style, sectionAt);
   ensureOutwardNormals(body);
   if (source === "cage") {
     const hold = style.cageTailCut === true ? tailCutHold(zs, n, style) : [];
@@ -369,6 +418,8 @@ export function makeChassisGeometry(style: BodyStyle = SEDAN, source: BodySource
   if (lips) primer.set(lips.userData.tone as Float32Array, lipFrom);
   for (const g of parts) g.dispose();
   merged.computeVertexNormals();
+  // A lid that folds down the tail (`cut.face`) keeps its corner's own shading: those styles' paint cover, which saved scratches read, hangs on these normals.
+  if (!cut.face) shadeHollowEnds(merged, n, boot);
   merged.computeBoundingBox();
   merged.computeBoundingSphere();
   merged.userData.tubs = tubs;
