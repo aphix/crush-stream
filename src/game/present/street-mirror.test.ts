@@ -126,6 +126,42 @@ describe("given a car driving on a course whose street its paint mirrors", () =>
     expect(Reflect.get(Reflect.get(renderer, "_objects"), "_renderObjects").size, "draw records").toBe(0);
   });
 
+  it("when the tier drops to one that mirrors no street and comes back, then nothing is drawn or mirrored meanwhile, and the street is again within a round, from the copies it had", async () => {
+    const { renderer, scene, course, mirror, at, frame } = await street();
+    for (let k = 0; k < TWO_ROUNDS; k++) frame(0.5);
+    expect(STREET.amount.value, "control: mirrored").toBe(1);
+    const recorded = mirror["bundle"];
+    const draws = vi.spyOn(renderer, "render");
+    for (let k = 0; k < PARKED; k++) {
+      at.x += 0.5;
+      mirror.aim(course, at, false);
+      mirror.draw(renderer, scene);
+    }
+    expect(draws.mock.calls.length, "faces drawn meanwhile").toBe(0);
+    draws.mockRestore();
+    expect(STREET.amount.value, "mirrored meanwhile").toBe(0);
+    for (let k = 0; k < TWO_ROUNDS / 2; k++) frame(0.5);
+    expect(STREET.amount.value, "mirrored again").toBe(1);
+    expect(STREET.eye.value.x, "from where the car is now").toBeGreaterThan(at.x - TWO_ROUNDS / 4);
+    expect(mirror["bundle"], "the same copies").toBe(recorded);
+  });
+
+  it("when another course comes while the tier mirrors no street, then nothing of either is kept, and the new one is built once the tier is back", async () => {
+    const { renderer, scene, mirror, at } = await street();
+    const other = new THREE.Group().add(new THREE.Mesh(new THREE.BoxGeometry(6, 9, 6), new THREE.MeshStandardMaterial()));
+    scene.add(other);
+    const next = (shown: boolean): void => {
+      mirror.aim(other, at, shown);
+      mirror.draw(renderer, scene);
+    };
+    for (let k = 0; k < TWO_ROUNDS; k++) next(false);
+    await mirror.settled();
+    expect(mirror["built"], "built meanwhile").toBe(false);
+    expect(Reflect.get(Reflect.get(renderer, "_objects"), "_renderObjects").size, "draw records").toBe(0);
+    next(true);
+    await vi.waitFor(() => expect(mirror["built"]).toBe(true));
+  });
+
   it("when no car is watched for a moment, as between two clips of a reel, then the street stays as it was, without a new build", async () => {
     const { renderer, scene, course, mirror, frame } = await street();
     for (let k = 0; k < TWO_ROUNDS; k++) frame(0.5);

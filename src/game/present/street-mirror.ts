@@ -57,6 +57,8 @@ export class StreetMirror {
   private readonly ownLamps: Lamp[] = [];
   private readonly turn: Turn;
   private wanted: THREE.Object3D | null = null;
+  /** The FX tier now drawn mirrors the street. */
+  private shown = true;
   private readonly at = new THREE.Vector3();
   private course: THREE.Object3D | null = null;
   /** The course's copies have their shaders and are recorded: the cube can be drawn. */
@@ -77,9 +79,10 @@ export class StreetMirror {
     this.camera.matrixWorldAutoUpdate = false;
   }
 
-  /** The course to mirror and where its watched car stands, before each frame; null: nothing but the sky. */
-  aim(course: THREE.Object3D | null, at: THREE.Vector3 | null): void {
+  /** The course to mirror and where its watched car stands, before each frame; null: nothing but the sky. Not `shown`: the sky too, but a course that stands is kept for when it is shown again. */
+  aim(course: THREE.Object3D | null, at: THREE.Vector3 | null, shown = true): void {
     this.wanted = course;
+    this.shown = shown;
     // Between two clips of a reel no car is watched for a moment: the street stands where it was.
     if (at !== null) this.at.copy(at);
   }
@@ -97,7 +100,15 @@ export class StreetMirror {
   /** Before a frame of `scene` is drawn: at most one face of the cube. Leaves its own target on the renderer. */
   draw(renderer: WebGPURenderer, scene: THREE.Scene): void {
     this.follow(scene);
-    if (this.wanted !== this.course) this.stand(this.wanted, scene, renderer);
+    // Another course's copies are let go at once; its own are made when they are to be seen.
+    if (this.wanted !== this.course && (this.shown || this.course !== null)) this.stand(this.shown ? this.wanted : null, scene, renderer);
+    if (!this.shown) {
+      // Auto may step a tier down and up again in a race: the copies stay, or the way up would build them all anew.
+      STREET.amount.value = 0;
+      this.face = 0;
+      this.drawnAt = this.frame - REST;
+      return;
+    }
     if (!this.built || ++this.frame % EVERY !== 0) return;
     if (this.face === 0 && !this.begin(scene)) return;
     const pictures = this.pictures(renderer);
