@@ -27,14 +27,16 @@ const EAST = WALKER_BEARING_STEPS / 4;
 /** Crowd second everybody is staged at. */
 const STAGED = 1;
 
-/** Two people, `first` the lower id, staged in a crowd, and the crowd second at which they are set on each other. */
-type Meeting = { raiseAt: number; stage: (crowd: CivilianCrowd, first: number, second: number) => void; raise: (crowd: CivilianCrowd, first: number, second: number) => void };
+/** Two people, `first` the lower id, staged in a crowd, and the crowd second at which they are set on each other; `comeBack`: the seconds from the fight's start to its first blow, for whoever walked on. */
+type Meeting = { raiseAt: number; comeBack: number; stage: (crowd: CivilianCrowd, first: number, second: number) => void; raise: (crowd: CivilianCrowd, first: number, second: number) => void };
 type Ending = "time" | "knock-out" | "arrest";
 
 const eachOther: Meeting["raise"] = (crowd, first, second) => crowd.raisePair(EVENT_KIND.fight, first, second);
+const COME_BACK = FIGHT_BACK_TICKS / DECISION_HZ;
 
 const talkingAtADoor: Meeting = {
   raiseAt: 2,
+  comeBack: 0,
   stage: (crowd, first, second) => {
     for (const person of [first, second]) stageResident(crowd.state, person, { place: HOME, tick: tickAt(STAGED), nextDecision: 4000, purpose: PURPOSE.stoopTalk });
   },
@@ -43,6 +45,7 @@ const talkingAtADoor: Meeting = {
 
 const waitingAtAKerb: Meeting = {
   raiseAt: 2,
+  comeBack: COME_BACK,
   stage: (crowd, first, second) => {
     for (const person of [first, second]) {
       stageResident(crowd.state, person, { place: HOME, tick: tickAt(STAGED) });
@@ -54,6 +57,7 @@ const waitingAtAKerb: Meeting = {
 
 const passingInTheStreet: Meeting = {
   raiseAt: Math.round(LANE.length / 2 / PACE),
+  comeBack: COME_BACK,
   stage: (crowd, first, second) => {
     for (const person of [first, second]) stageResident(crowd.state, person, { place: HOME, tick: tickAt(STAGED) });
     sendAlong(crowd, first, LANE, LANE.from, LANE.to);
@@ -64,6 +68,7 @@ const passingInTheStreet: Meeting = {
 
 const passingADoor: Meeting = {
   raiseAt: 2,
+  comeBack: COME_BACK,
   stage: (crowd, first, second) => {
     talkingAtADoor.stage(crowd, first, second);
     sendResidentTo(crowd.state, second, tickAt(STAGED), BODEGA, NEED.food, 400);
@@ -118,7 +123,7 @@ function live(meeting: Meeting, ending: Ending) {
   const guest = newCrowd(map);
   const late = newCrowd(map);
   const begins = meeting.raiseAt + EVENT_LEAD_TICKS / DECISION_HZ;
-  const over = begins + (FIGHT_BACK_TICKS + FIGHT_TICKS) / DECISION_HZ;
+  const over = begins + meeting.comeBack + FIGHT_TICKS / DECISION_HZ;
   const first = firstOfPair(host, tickAt(begins), ending === "knock-out");
   const second = first + 1;
   for (const crowd of [host, guest, late]) {
@@ -131,7 +136,8 @@ function live(meeting: Meeting, ending: Ending) {
   for (let seconds = STAGED + FRAME; seconds <= over + 5; seconds += FRAME) {
     host.step(seconds, [], true);
     if (seconds === meeting.raiseAt) meeting.raise(host, first, second);
-    if (ending === "arrest" && seconds === begins + 1) host.raiseEvent(EVENT_KIND.bust, second);
+    // The other is let go `EVENT_LEAD_TICKS` after it, with a second of the fight's time to go.
+    if (ending === "arrest" && seconds === begins + meeting.comeBack + 1) host.raiseEvent(EVENT_KIND.bust, second);
     guest.hear(host.eventLog());
     guest.step(seconds, [], false);
     for (const track of tracks) track.look();
@@ -159,7 +165,7 @@ describe("given two people who come to blows, on the host's screen, on a guest's
     { it: "when two who pushed past each other fight until the time is up, then both come back for it and nobody jumps", meeting: passingInTheStreet, ending: "time" },
     // mutation: sed -i 's/^  const later = end - (tick - back);/  const later = end - tick;/' src/game/ai/civilians/society-reactions.ts
     { it: "when one of two who pushed past each other is knocked out, then nobody jumps", meeting: passingInTheStreet, ending: "knock-out" },
-    // mutation: sed -i 's/^  state.hiddenUntilTick\[resident\] = 0;/  void hidden;/' src/game/ai/civilians/civilian-aside.ts
+    // mutation: sed -i 's/^    endFight(state, resident);/    endFight(state, resident);\n    state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.asideTick] = 0;/' src/game/ai/civilians/society-reactions.ts
     { it: "when the police take one of two who pushed past each other and let the other go, then nobody jumps", meeting: passingInTheStreet, ending: "arrest" },
     // mutation: sed -i '/^  if (seen) setAside(state, resident, drawn.x, drawn.z, tick);/d' src/game/ai/civilians/society-reactions.ts
     { it: "when someone pushes past one who stands at a door, then she comes back to him, he steps out to her and nobody jumps", meeting: passingADoor, ending: "time" },
