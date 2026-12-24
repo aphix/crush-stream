@@ -16,7 +16,7 @@ import { composeFrame } from "./post-nodes.ts";
 import { SceneEnvironment } from "./scene-environment.ts";
 import { nodeFormOf } from "./shader-port.ts";
 import { splitSlotNodes } from "./slot-nodes.ts";
-import { renderUntoned, skipToneMapping } from "./untoned-nodes.ts";
+import { endUntoned, renderUntoned, skipToneMapping } from "./untoned-nodes.ts";
 import { budgetedVelocity, budgetVelocityAttributes, REACTIVE_OUTPUT, sceneOutputs } from "./velocity-nodes.ts";
 
 /** What the WebGL renderer is given (`makeRenderer`): the clear colour, ACES at the game's exposure, PCF shadows. */
@@ -97,6 +97,7 @@ export function makeFramePipeline({ renderer, looks, environment }: FrameRendere
   const draw = (chain: RenderPipeline): void => {
     reset();
     environment.follow(scene);
+    endUntoned();
     if (chain.outputColorTransform) renderUntoned(chain, scene, renderer.toneMappingExposure);
     else chain.render();
   };

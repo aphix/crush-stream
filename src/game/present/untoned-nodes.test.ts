@@ -20,7 +20,8 @@ const TOLERANCE = 0.5 / 255 / 12.92;
 /** A number only the inverse writes into a shader: its curve's. */
 const INVERSE_CONSTANT = "0.983729";
 const DAY_HORIZON = SKY_LOOKS[TIME_OF_DAY.day].horizon;
-const SHOWN = { "the day's horizon": DAY_HORIZON, "the day's zenith": SKY_LOOKS[TIME_OF_DAY.day].zenith, "sunset's horizon": SKY_LOOKS[TIME_OF_DAY.sunset].horizon, "the night's zenith": SKY_LOOKS[TIME_OF_DAY.night].zenith, "the sandbox's backdrop": "#12141a", white: "#ffffff", black: "#000000" };
+const SHOWN = { "the day's horizon": DAY_HORIZON, "the day's zenith": SKY_LOOKS[TIME_OF_DAY.day].zenith, "sunset's horizon": SKY_LOOKS[TIME_OF_DAY.sunset].horizon, "the night's zenith": SKY_LOOKS[TIME_OF_DAY.night].zenith, "the sandbox's backdrop": "#12141a", black: "#000000" };
+const WHITE = new THREE.Color("#ffffff");
 
 /** One of the two colour matrices of three's ACES, read from the GLSL it gives WebGL. */
 function acesMatrix(name: string): THREE.Matrix3 {
@@ -40,6 +41,9 @@ function toned(colour: THREE.Color): THREE.Color {
 
 /** How far apart two colours are in their farthest channel. */
 const apart = (a: THREE.Color, b: THREE.Color): number => Math.max(Math.abs(a.r - b.r), Math.abs(a.g - b.g), Math.abs(a.b - b.b));
+
+/** `colour`'s green as an 8-bit canvas shows it. */
+const greenOf = (colour: THREE.Color): number => (colour.getHex() >> 8) & 255;
 
 /** Runs `look` where the frame is drawn, by a chain that tone maps it whole. */
 function whileDrawing(scene: THREE.Scene, look: () => void): void {
@@ -83,9 +87,35 @@ describe("given a frame of the tiers with no post chain, which WebGPU's pipeline
 
   it("when nothing is done about it, then the day's horizon comes out over 30 of 255 too bright (control: the tone mapping does move a sky)", () => {
     const own = new THREE.Color(DAY_HORIZON);
-    const byte = (colour: THREE.Color): number => Number.parseInt(colour.getHexString().slice(0, 2), 16);
-    expect(byte(toned(own)) - byte(own)).toBeGreaterThan(30);
+    expect(greenOf(toned(own)) - greenOf(own)).toBeGreaterThan(30);
   });
+
+  it("when white is drawn by a material, as the clear colour and as the fog, then each comes out at 243 of 255: whiter would drown what it is averaged with", () => {
+    const scene = new THREE.Scene();
+    scene.background = WHITE.clone();
+    scene.fog = new THREE.FogExp2(WHITE.getHex(), 0.002);
+    const shown: number[] = [];
+    whileDrawing(scene, () => {
+      for (const written of [writtenFor(WHITE), scene.background as THREE.Color, scene.fog!.color]) shown.push(greenOf(toned(written)));
+    });
+    expect(shown.join()).toBe("243,243,243");
+  });
+
+  // `webgl` is what the canvas shows: it averages the shown colours, where the scene pass averages linear light.
+  const mixtures = [
+    { it: "a white sign covers one of a pixel's four samples before a dark wall", share: 0.25, behind: "#20242c", atMost: 205, webgl: 91 },
+    { it: "a white lamp is half lost in the night's haze", share: 0.5, behind: SKY_LOOKS[TIME_OF_DAY.night].mid, atMost: 230, webgl: 137 },
+  ] as const;
+  for (const testCase of mixtures) {
+    it(`when ${testCase.it}, then the pixel is at most ${testCase.atMost} of 255, darker than the white alone (WebGL: ${testCase.webgl})`, () => {
+      let mixed = 0;
+      whileDrawing(new THREE.Scene(), () => {
+        mixed = greenOf(toned(writtenFor(new THREE.Color(testCase.behind)).lerp(writtenFor(WHITE), testCase.share)));
+      });
+      expect(mixed, "the mixture").toBeLessThanOrEqual(testCase.atMost);
+      expect(mixed, "no darker than WebGL's").toBeGreaterThanOrEqual(testCase.webgl);
+    });
+  }
 });
 
 describe("given a frame of a tier with a post chain, which tone maps the sky as WebGL's composite does", () => {

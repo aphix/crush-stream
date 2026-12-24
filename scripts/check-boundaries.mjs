@@ -67,7 +67,7 @@ const HOT = {
   "src/game/present/ambient-dsp.ts": ["nextDraw"],
   "src/game/present/crash-cam-lead.ts": ["leadTarget"],
   "src/game/present/shot-fx.ts": ["update", "age", "fireFrom", "begin"],
-  "src/game/present/untoned-nodes.ts": ["uncurved", "untone", "renderUntoned"],
+  "src/game/present/untoned-nodes.ts": ["uncurved", "untone", "putBack", "endUntoned", "renderUntoned"],
   "src/game/present/engine-post.ts": ["drawOnWebGpu"],
   "src/game/present/look-chains.ts": ["lookOf"],
   "src/game/present/scene-environment.ts": ["follow"],

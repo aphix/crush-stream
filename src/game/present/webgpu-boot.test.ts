@@ -74,6 +74,28 @@ describe("given the WebGPU frame's pipeline once its scene is compiled", () => {
     expect(after.every((seen) => seen === own), `after each frame: ${after.join(", ")}`).toBe(true);
   });
 
+  const recoveries = [
+    { it: "a frame with no post chain", kind: "none", drawn: "inverted" },
+    { it: "a frame of the high tier", kind: "high", drawn: "own" },
+  ] as const;
+  for (const testCase of recoveries) {
+    it(`when a frame with no post chain fails midway and ${testCase.it} follows, then that one draws the haze ${testCase.drawn}, once, and the scene has its own colours back`, async () => {
+      const { frame, draws, colours } = await compiledFrame();
+      const own = colours();
+      frame.render();
+      const inverted = draws[0]!.colours;
+      vi.spyOn(RenderPipeline.prototype, "render").mockImplementationOnce(() => {
+        throw new Error("staged failure");
+      });
+      expect(() => frame.render()).toThrow("staged failure");
+      expect(colours(), "control: the failed frame left the scene inverted").toBe(inverted);
+      frame.setPost(testCase.kind);
+      frame.render();
+      expect(draws.at(-1)!.colours, "drawn with").toBe({ own, inverted }[testCase.drawn]);
+      expect(colours(), "after it").toBe(own);
+    });
+  }
+
   it("when the scene is compiled, then it is one render deep, as the scene pass is inside the pipeline's quad, and the renderer's depth is put back", async () => {
     const { compiles, depthOf } = await compiledFrame();
     expect(compiles.map(({ depth }) => depth).join(), "depth of the compile").toBe(String(depthOf() + 1));

@@ -9,6 +9,8 @@ const AFTER_CURVE = new THREE.Matrix3(1.60475, -0.53108, -0.07367, -0.10208, 1.1
 const CURVE = { a: 0.0245786, b: 0.000090537, c: 0.983729, d: 0.432951, e: 0.238081 } as const;
 /** three's ACES divides the exposure by this. */
 const EXPOSURE_UNIT = 0.6;
+/** The brightest a channel is shown (243 of 255): the curve is so flat above it that white's inverse, 10.6, drowns whatever MSAA, fog or a see-through surface averages it with. */
+const BRIGHTEST = 0.9;
 
 /** What brings an inverted colour to the scene's units in a frame the pipeline tone maps whole; 0 in every other. In the render's own group, so every draw reads it with no refresh. */
 const untoneScale = uniform(0).setGroup(renderGroup);
@@ -17,9 +19,9 @@ function transformed({ elements: m }: THREE.Matrix3, colour: Node<"vec3">): Node
   return vec3(m[0], m[1], m[2]).mul(colour.x).add(vec3(m[3], m[4], m[5]).mul(colour.y)).add(vec3(m[6], m[7], m[8]).mul(colour.z));
 }
 
-/** The scene colour the pipeline's tone mapping brings to `shown`, cut to what a canvas can show. */
+/** The scene colour the pipeline's tone mapping brings to `shown`, no brighter than `BRIGHTEST`. */
 function untonedNode(shown: Node<"vec3">): Node<"vec3"> {
-  const curved = transformed(AFTER_CURVE, clamp(shown, 0, 1));
+  const curved = transformed(AFTER_CURVE, clamp(shown, 0, BRIGHTEST));
   const square = curved.mul(-CURVE.c).add(1);
   const linear = curved.mul(-CURVE.d).add(CURVE.a);
   const constant = curved.mul(CURVE.e).add(CURVE.b);
@@ -33,9 +35,18 @@ function uncurved(value: number): number {
   return (Math.sqrt(linear * linear + 4 * square * (CURVE.b + CURVE.e * value)) - linear) / (2 * square);
 }
 
-/** `untonedNode` for a colour no fragment computes, written over `colour`; `own` keeps what it was. */
-function untone(colour: THREE.Color, own: THREE.Color): void {
-  own.copy(colour);
+/** A colour of the scene that a frame has written over, and what it was; none between frames, unless one threw. */
+type Overwritten = { colour: THREE.Color | null; readonly own: THREE.Color };
+const clearColour: Overwritten = { colour: null, own: new THREE.Color() };
+const fogColour: Overwritten = { colour: null, own: new THREE.Color() };
+
+/** `untonedNode` for a colour no fragment computes, written over `colour`. */
+function untone(colour: THREE.Color, into: Overwritten): void {
+  into.colour = colour;
+  into.own.copy(colour);
+  colour.r = Math.min(colour.r, BRIGHTEST);
+  colour.g = Math.min(colour.g, BRIGHTEST);
+  colour.b = Math.min(colour.b, BRIGHTEST);
   colour.applyMatrix3(AFTER_CURVE);
   colour.r = uncurved(colour.r);
   colour.g = uncurved(colour.g);
@@ -52,18 +63,23 @@ export function skipToneMapping(node: NodeMaterial): void {
   };
 }
 
-const ownBackground = new THREE.Color();
-const ownFog = new THREE.Color();
+function putBack(overwritten: Overwritten): void {
+  overwritten.colour?.copy(overwritten.own);
+  overwritten.colour = null;
+}
+
+/** Gives the scene its own colours back and the materials theirs. Before every frame too: one that threw never got to it. */
+export function endUntoned(): void {
+  putBack(clearColour);
+  putBack(fogColour);
+  untoneScale.value = 0;
+}
 
 /** Draws `scene` by `chain`, which tone maps the whole frame, so that what WebGL's plain tiers show untoned comes out as it is: the clear colour, the fog and every `skipToneMapping` material. */
 export function renderUntoned(chain: RenderPipeline, scene: THREE.Scene, exposure: number): void {
-  const { fog } = scene;
-  const background = scene.background instanceof THREE.Color ? scene.background : null;
   untoneScale.value = EXPOSURE_UNIT / exposure;
-  if (background !== null) untone(background, ownBackground);
-  if (fog !== null) untone(fog.color, ownFog);
+  if (scene.background instanceof THREE.Color) untone(scene.background, clearColour);
+  if (scene.fog !== null) untone(scene.fog.color, fogColour);
   chain.render();
-  if (background !== null) background.copy(ownBackground);
-  if (fog !== null) fog.color.copy(ownFog);
-  untoneScale.value = 0;
+  endUntoned();
 }
