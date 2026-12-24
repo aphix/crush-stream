@@ -7,7 +7,7 @@ import { makeBodyChromeStrips, makeBodyGlassTrim, pinchedLineZ } from "./car-gla
 import { makeGreenhouseFrame } from "./car-greenhouse-mesh.ts";
 import { beltY } from "./car-lines.ts";
 import { glassTopY, lerp, makeTrunkGeometry, ROCKER } from "./car-mesh.ts";
-import { CAR_STYLE_IDS, CAR_STYLES, drawnStyle, type BodyStyle } from "./car-variants.ts";
+import { CAR_STYLES, drawnStyle, type BodyStyle } from "./car-variants.ts";
 import { loftSideX } from "./car-well-mesh.ts";
 
 // How the car as built lines up: its window's trim, its lid's shut gap, its sail's foot, its sill and its chrome strips, undamaged.
@@ -157,11 +157,10 @@ describe("given a car's sill between its wheel arches", () => {
     expect(stray(COUPE), "control: the traced floor's step under the door").toBeGreaterThan(0.01);
   });
 
-  it("when every style's drawn sill is read, then it turns in within 5 mm under the rocker's edge: no strip of paint faces out under the side", () => {
-    for (const id of CAR_STYLE_IDS) {
-      const deepest = Math.max(...sillOf(drawnStyle(CAR_STYLES[id])).map(([rocker, corner]) => rocker - corner));
-      expect(deepest, id).toBeLessThanOrEqual(SILL_TURN_MOST);
-    }
+  it("when the coupe's drawn sill is read, then it turns in within 5 mm under the rocker's edge: no strip of paint faces out under the side", () => {
+    const deepest = (style: BodyStyle) => Math.max(...sillOf(style).map(([rocker, corner]) => rocker - corner));
+    expect(deepest(DRAWN)).toBeLessThanOrEqual(SILL_TURN_MOST);
+    expect(deepest({ ...DRAWN, sillTurn: undefined }), "control: the cage's turn").toBeGreaterThan(0.01);
   });
 
   it("when the coupe's body strips are read face by face, then each stands clear of the paint under it, to its ends", () => {

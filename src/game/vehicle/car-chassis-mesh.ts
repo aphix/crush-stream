@@ -292,13 +292,10 @@ function fenderShoulderHold(zs: readonly number[], ring: number, style: BodyStyl
   return span.slice(0, span.length / 2).flatMap((s) => [s * ring + top!, s * ring + ring - 1 - top!]);
 }
 
-/** The drawn sill turns in under the rocker this far (m) below it: the cage's turn, 18 mm down, faced out as a sliver of paint that mirrors the sky under a dark side. */
-const SILL_TURN = 0.004;
-
-/** Lifts a drawn ring's sill corners to `SILL_TURN` under its rocker, so the side ends in one edge. */
-function tuckSill(ring: Pt[]): void {
+/** Lifts a drawn ring's sill corners to `turn` (m) under its rocker (`sillTurn`), so the side ends in one edge. */
+function tuckSill(ring: Pt[], turn: number): void {
   for (const [rocker, corner] of [[ROCKER, ROCKER + 1], [ring.length - 1 - ROCKER, ring.length - 2 - ROCKER]] as const) {
-    ring[corner]!.y = Math.max(ring[corner]!.y, ring[rocker]!.y - SILL_TURN);
+    ring[corner]!.y = Math.max(ring[corner]!.y, ring[rocker]!.y - turn);
   }
 }
 
@@ -347,7 +344,7 @@ export function makeChassisGeometry(style: BodyStyle = SEDAN, source: BodySource
     const ring = sectionPoints(sampleSlice(z, style.profile), style, source);
     if (source === "cage") return ring;
     recessShutLine(ring, z, style);
-    tuckSill(ring);
+    if (style.sillTurn !== undefined) tuckSill(ring, style.sillTurn);
     return ring;
   };
   const rings = zs.map((z) => (source === "cage" ? sectionAt(z) : insetRing(sectionAt(z), endRollInset(z, style.profile))));

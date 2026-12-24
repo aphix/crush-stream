@@ -74,6 +74,7 @@ export const COUPE: BodyStyle = {
   shoulder: [[-2.054, 0.084], [-1.979, 0.083], [-1.899, 0.082], [-1.761, 0.084], [-1.662, 0.084], [-1.587, 0.086], [-1.49, 0.077], [-1.43, 0.073], [-1.359, 0.068], [-1.277, 0.063], [-1.216, 0.06], [-1.148, 0.056], [-1.088, 0.052], [-1.023, 0.049], [-0.49, 0.06], [-0.109, 0.055], [0.4, 0.1]],
   rocker: { y: 0.22 },
   underside: COUPE_UNDERSIDE,
+  sillTurn: 0.004,
   // Flush skin: the reference runs the fender into the door with only a thin shut line (front iso), not a lit 3 mm step.
   door: { hingeX: 0.74, hingeY: 0.555, hingeZ: 0.61, length: 1.1, halfHeight: 0.335, mirrorY: 0.325, mirrorZ: 0.3, mirrorReach: 0.105, mirrorHalfDepth: 0.08, aperture: [-0.49, 0.6], mirror: COUPE_MIRROR, hingeTop: 0.866, proud: 0, lowProud: 0.005, shutCrease: true },
   aPillarFoot: 0.5,

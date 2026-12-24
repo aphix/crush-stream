@@ -373,6 +373,8 @@ export interface BodyStyle {
   rocker: { y: number };
   /** The body side's widest line's drop under the profile belt (m) as [z, drop] stations, linear between them and held past the ends; absent: FEATURE_DROP (0.1). A smaller drop gives a higher, tighter crest: the roll above it keeps its out radius and still rises to the deck edge. Feeds the cage too. */
   shoulder?: readonly (readonly [number, number])[];
+  /** Drawn only: the sill turns in at most this far (m) under the rocker, so the side ends in one edge; absent, the cage's turn (18 mm), whose face looks out under the side. A torn arch or quarter panel flies as its drawn shell, so this moves it. */
+  sillTurn?: number;
   /** Floor pan height as [z, y] stations in ascending z (linear between, held past the ends); absent = flat at `dims.rideHeight`. The rocker rides up with it. */
   underside?: readonly (readonly [number, number])[];
   /**
