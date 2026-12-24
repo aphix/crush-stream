@@ -29,8 +29,8 @@ const ROUND = { inward: 0.15, up: 0.25 } as const;
 const DENT_M = 0.05;
 const DENTED_CM2 = 5;
 /**
- * The ends whose struck corner folds hard where the cover meets the wheel arch, and the most (cm²) of theirs (they read 11.75, 6.75 and 22.75): the skin in view there may be turned no further than `SkinSink` lets it, so more of
- * it stays before the cover. With nothing sunk the same hits read 97 (the sedan's front, now under `DENTED_CM2`), 47, 60 and 753.
+ * The ends whose struck corner folds hard where the cover meets the wheel arch, and the most (cm²) of theirs (they read 11.75, 6.75 and 22.75): the bumper hangs rolled there, over skin it did not hide as built, and
+ * not rolled each reads 0. With nothing sunk the same hits read 97 (the sedan's front, now under `DENTED_CM2`), 47, 60 and 753.
  */
 const ARCH_CORNER_CM2: Record<string, number> = { "hatchback front": 13, "monster rear": 8, "wagon front": 25 };
 /** The dark (cm², `darkFace`) each end showed before the covers, at 944f85646; an end that showed under 100 has only shut lines. */

@@ -2,8 +2,8 @@ import * as THREE from "three";
 import type { DetachPart } from "./car-core.ts";
 import type { PanelTies, RimRide, SinkRows, SkinPart } from "./panel-ties.ts";
 
-/** A lid or door swung further than this (rad) stands open: the skin under it is seen. */
-const STANDS_OPEN = 0.05;
+/** A lid or door swung further than this (rad) stands open: the skin under it is seen, and a door is lifted off the ground (`posePart`). */
+export const STANDS_OPEN = 0.05;
 /** A point this little (m) short of its gap stands as it was built, to rounding: it sinks nothing. */
 const AS_BUILT_M = 1e-5;
 /** The furthest (m) a vertex is sunk, by all that hides it together. A point that stands further before its panel's face is not under it any more: it sinks nothing. */
@@ -199,7 +199,7 @@ export class SkinSink {
 
   /** Into `WORK.deep`: how far a panel whose vertices are `at`, in the frame `_pose`, sinks each place, the most any point held there is short of its gap along that place's way in. */
   private readDepths(rows: SinkRows, at: Float32Array, skin: Float32Array): void {
-    const { hidden, own, ways, verts, weights, corners, share, face, gap } = rows;
+    const { hidden, own, lead, ways, verts, weights, corners, share, face, gap } = rows;
     const { deep } = WORK;
     deep.fill(0, 0, hidden.length);
     const e = _inverse.copy(_pose).invert().elements;
@@ -241,6 +241,10 @@ export class SkinSink {
         deep[place] = Math.max(deep[place]!, Math.min(place < own ? DEEPEST_M : DEEPEST_BESIDE_M, (short * share[q]!) / along));
       }
     }
+    if (lead === null) return;
+    // Each goes as far as the furthest it is in step with, whose first place is before it.
+    for (let k = 0; k < own; k++) deep[lead[k]!] = Math.max(deep[lead[k]!]!, deep[k]!);
+    for (let k = 0; k < own; k++) deep[k] = deep[lead[k]!]!;
   }
 
   /** Into `WORK.home`: where every vertex this may move, and every corner it must keep the face of, stands now. */

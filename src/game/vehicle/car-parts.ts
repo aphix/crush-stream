@@ -11,6 +11,7 @@ import { hingePose, INTERIOR_MASSES, interiorPose, notePosed, POSE_EPSILON, pose
 import { activeGround, groundTopOver, NO_FLOOR } from "../world/ground.ts";
 import { UPRIGHT_UP_Y } from "./car-suspension.ts";
 import type { MassName } from "../kernel/rig-spec.ts";
+import { STANDS_OPEN } from "./skin-sink.ts";
 import { flutterShell, makeShell, poseShell, recentre, setPrimer, shellBox, shellReaches, tornSkinFor } from "./car-panels.ts";
 import { setBare } from "./interior.ts";
 import { carClass } from "./vehicle-classes.ts";
@@ -579,10 +580,12 @@ export abstract class CarParts extends CarGlass {
       p.object.quaternion.set(_hinge[3]!, _hinge[4]!, _hinge[5]!, _hinge[6]!);
     } else if (p.hinge === "door") {
       const sign = p.name === "doorL" ? -1 : 1;
-      p.object.rotation.y = -sign * Math.max(t * p.swing!.spec.jam, p.swing!.theta);
+      const open = Math.max(t * p.swing!.spec.jam, p.swing!.theta);
+      p.object.rotation.y = -sign * open;
       p.object.position.x += sign * t * 0.06;
       p.object.updateWorldMatrix(true, true);
-      this.liftDoor(p.object);
+      // A shut door on the car is as low as the body round it: lifted, it was drawn 7 cm out of its opening on a wreck on its roof. One leaving the car is the sim's, and leaves from over the ground.
+      if (open > STANDS_OPEN || !onRoad) this.liftDoor(p.object);
     } else if (p.region) {
       if (p.folding) {
         if (!p.open || p.hingeT !== p.posed) this.shellPose(p, onRoad);

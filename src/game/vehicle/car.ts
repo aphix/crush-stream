@@ -125,12 +125,12 @@ export class DeformableCar extends CarParts {
   private readonly ties = panelTiesOf(
     this.style,
     [
-      { geometry: this.hood.geometry, rest: this.hoodRest, origin: this.hoodOrigin, rides: true, slivers: false },
-      { geometry: this.trunk.geometry, rest: this.trunkRest, origin: this.trunkOrigin, rides: true, slivers: true },
-      { geometry: this.doorMeshL.geometry, rest: this.doorLRest, origin: this.doorLOrigin, rides: false, slivers: false },
-      { geometry: this.doorMeshR.geometry, rest: this.doorRRest, origin: this.doorROrigin, rides: false, slivers: false },
-      { geometry: this.bumperMeshes[0]!.geometry, rest: this.coverRides[0]!.rest, origin: this.bumperParts[0].restPos, rides: false, slivers: false },
-      { geometry: this.bumperMeshes[1]!.geometry, rest: this.coverRides[1]!.rest, origin: this.bumperParts[1].restPos, rides: false, slivers: false },
+      { geometry: this.hood.geometry, rest: this.hoodRest, origin: this.hoodOrigin, rides: true, slivers: false, inStep: false },
+      { geometry: this.trunk.geometry, rest: this.trunkRest, origin: this.trunkOrigin, rides: true, slivers: true, inStep: false },
+      { geometry: this.doorMeshL.geometry, rest: this.doorLRest, origin: this.doorLOrigin, rides: false, slivers: false, inStep: true },
+      { geometry: this.doorMeshR.geometry, rest: this.doorRRest, origin: this.doorROrigin, rides: false, slivers: false, inStep: true },
+      { geometry: this.bumperMeshes[0]!.geometry, rest: this.coverRides[0]!.rest, origin: this.bumperParts[0].restPos, rides: false, slivers: false, inStep: false },
+      { geometry: this.bumperMeshes[1]!.geometry, rest: this.coverRides[1]!.rest, origin: this.bumperParts[1].restPos, rides: false, slivers: false, inStep: false },
     ],
     this.onSkin,
     this.body.geometry,
