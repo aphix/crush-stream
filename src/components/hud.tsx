@@ -89,7 +89,7 @@ const CAM_LABEL: Record<NonNullable<CrashHudState["cam"]>, string> = { third: "C
 
 const SCENE_KEYS: [string, string][] = [
   ["Space", "Pause / play"],
-  ["R", "Reset (on foot: hold)"],
+  ["R", "Reset (on foot in the open world: hold)"],
   ["L", "Loop"],
   ...SCENE_KEY_BINDINGS.map((binding): [string, string] => [binding.label, sceneLabel(binding.scene)]),
   ["H", "In a race: race view · full menu"],

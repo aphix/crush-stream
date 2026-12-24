@@ -3,6 +3,7 @@ import { allocatedBytes, untilQuiet } from "../kernel/alloc-sample.test-util.ts"
 import { writeRace } from "../net/codec.ts";
 import { ACT } from "../net/act-codec.ts";
 import { packSeats, SEATS_NOTICE } from "../net/seats-codec.ts";
+import { RESET_HOLD } from "../hud/reset-hold.ts";
 import { SeatTable } from "../scenes/seat-table.ts";
 import { OPENWORLD_ID } from "../world/openworld/openworld-course.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
@@ -140,7 +141,8 @@ describe("given the real engine as a guest in a room of the open world, in car 1
       hear(packSeats(tableWith([[OTHER, GUEST_CAR, 0]]), SEATS_NOTICE.none));
       const stood = rig.torso();
       rig.holdReset();
-      rig.holdReset();
+      // As long as the wheel's hold that keeps the damage.
+      rig.holdReset(RESET_HOLD);
       expect(rig.phase(), "he is on foot").toBe("onFoot");
       expect(rig.walker().state, "on his feet").toBe("stand");
       expect(rig.torso().distanceTo(stood), "how far he moved (m)").toBe(0);

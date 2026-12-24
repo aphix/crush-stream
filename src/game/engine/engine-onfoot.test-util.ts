@@ -98,11 +98,11 @@ export class OnFootRig {
     this.engine["keys"].delete(code);
   }
 
-  /** R pressed and held until it acts on foot, then let go, with no sim step in between. */
-  holdReset(): void {
+  /** R pressed and held for `seconds` (until it acts on foot), then let go, with no sim step in between. */
+  holdReset(seconds = FOOT_RESET_HOLD): void {
     pressKey(this.engine, "KeyR");
     this.engine["pollInput"](FRAME);
-    this.engine["pollInput"](FOOT_RESET_HOLD);
+    this.engine["pollInput"](seconds);
     this.engine["keys"].delete("KeyR");
     this.engine["pollInput"](FRAME);
   }
