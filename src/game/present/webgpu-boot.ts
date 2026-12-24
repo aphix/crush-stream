@@ -3,6 +3,7 @@ import { bool, pass, vec4 } from "three/tsl";
 import { NodeMaterial, PointsNodeMaterial, RenderPipeline, WebGPUBackend, WebGPURenderer, type Node } from "three/webgpu";
 import { upscale, type UpscalerNode } from "@pmndrs/upscaler";
 import { notYetOnWebGpu } from "../kernel/renderer-kind.ts";
+import { inTurn, type Turn } from "../kernel/scalar.ts";
 import { materialProperty } from "../vehicle/node-parts.ts";
 import { applyNodePatches, hasUnportedHook } from "../vehicle/material-seam.ts";
 import { GpuFrame, PostChains, type DeviceLoss, type FramePipeline, type GpuDevice, type PostDrive, type PostKind, type WebGpuBoot } from "./gpu-frame.ts";
@@ -25,7 +26,7 @@ const CLEAR_COLOR = 0x12141a;
 const TONE_MAPPING_EXPOSURE = 1.45;
 
 /** The renderer the frame's pipelines draw with, and what the game keeps beside it. */
-type FrameRenderer = { renderer: WebGPURenderer; looks: LookChains; environment: SceneEnvironment; mirror: StreetMirror };
+type FrameRenderer = { renderer: WebGPURenderer; looks: LookChains; environment: SceneEnvironment; mirror: StreetMirror; turn: Turn };
 
 /** Runs `compile` as a render inside another render (which the scene pass is, drawn by its pipeline's quad): three keeps a draw's buffers apart by that depth, so a compile outside made a set the frames never used. */
 function insideARender(renderer: WebGPURenderer, compile: () => Promise<void>): Promise<void> {
@@ -73,7 +74,7 @@ function postChain(renderer: WebGPURenderer, chain: { output: Node<"vec4">; disp
  * With `samples` the pass resolves its colour as it ends and keeps neither multisampled texture: nothing reads the scene's depth after a native pass.
  * The scene pass, and so every material's pipeline compiled for it, outlives a change of post chain.
  */
-export function makeFramePipeline({ renderer, looks, environment, mirror }: FrameRenderer, scene: THREE.Scene, camera: THREE.Camera, upscaled: boolean, fraction: number, samples: number, kind: PostKind, drive: PostDrive): FramePipeline {
+export function makeFramePipeline({ renderer, looks, environment, mirror, turn }: FrameRenderer, scene: THREE.Scene, camera: THREE.Camera, upscaled: boolean, fraction: number, samples: number, kind: PostKind, drive: PostDrive): FramePipeline {
   const scenePass = pass(scene, camera, { samples, storeMultisampledColorBuffer: false, storeMultisampledDepthBuffer: false });
   const sceneColour = scenePass.getTextureNode("output");
   const disposers: (() => void)[] = [() => scenePass.dispose()];
@@ -106,12 +107,13 @@ export function makeFramePipeline({ renderer, looks, environment, mirror }: Fram
   return {
     render: () => draw(pipeline),
     reset,
-    compile: async () => {
-      environment.follow(scene);
-      mirror.follow(scene);
-      // three takes its list of draws before its first pause, so the scene is whole in view only until then.
-      await insideARender(renderer, () => allInView(scene, () => scenePass.compileAsync(renderer)));
-    },
+    compile: () =>
+      turn(() => {
+        environment.follow(scene);
+        mirror.follow(scene);
+        // three takes its list of draws before its first pause, so the scene is whole in view only until then.
+        return insideARender(renderer, () => allInView(scene, () => scenePass.compileAsync(renderer)));
+      }),
     prime: (kinds) => {
       for (const next of kinds) draw(chains.of(next));
     },
@@ -204,7 +206,8 @@ export async function bootWebGpu(canvas: HTMLCanvasElement, gpu: GpuDevice): Pro
   budgetVelocityAttributes(renderer);
   sendAttributesOnChange(renderer);
   sendUniformsOnChange(renderer);
-  const drawing = { renderer, looks: new LookChains(renderer), environment: new SceneEnvironment(), mirror: new StreetMirror() };
+  const turn = inTurn();
+  const drawing = { renderer, looks: new LookChains(renderer), environment: new SceneEnvironment(), mirror: new StreetMirror(turn), turn };
   const frame = new GpuFrame((scene, camera, upscaled, fraction, samples, kind, drive) => makeFramePipeline(drawing, scene, camera, upscaled, fraction, samples, kind, drive));
   // `await window.__crushGpuCost(240)` reads the per-pass GPU and CPU table at the page's current Scale.
   Reflect.set(window, "__crushGpuCost", (frames = 120) => measureGpuCost(renderer, frame, frames));

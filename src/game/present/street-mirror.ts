@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { BundleGroup, type WebGPURenderer } from "three/webgpu";
+import { inTurn, type Turn } from "../kernel/scalar.ts";
 import { lendEnvironment } from "./scene-environment.ts";
 import { EYE_HEIGHT, STREET_NODE } from "../vehicle/street-node.ts";
 
@@ -35,6 +36,7 @@ export class StreetMirror {
   private bundle = new BundleGroup();
   private readonly looks = new Map<THREE.Material, THREE.Material>();
   private readonly lights = new Map<ReturnType<typeof lampOf>, ReturnType<typeof lampOf>>();
+  private readonly turn: Turn;
   private wanted: THREE.Object3D | null = null;
   private readonly at = new THREE.Vector3();
   private course: THREE.Object3D | null = null;
@@ -49,6 +51,11 @@ export class StreetMirror {
   private back: 0 | 1 = 0;
   private recorded = -1;
   private readonly clear = new THREE.Color();
+
+  /** `turn` runs this renderer's compiles one at a time: two at once share three's one record of the compile under way. */
+  constructor(turn: Turn = inTurn()) {
+    this.turn = turn;
+  }
 
   /** The course to mirror and where its watched car stands, before each frame; null: nothing but the sky. */
   aim(course: THREE.Object3D | null, at: THREE.Vector3 | null): void {
@@ -161,10 +168,14 @@ export class StreetMirror {
     }
     const bundle = new BundleGroup();
     this.bundle = bundle;
-    renderer.setRenderTarget(STREET_NODE.targets[this.back], 0);
-    renderer.compileAsync(this.stage, rig.children[0] as THREE.PerspectiveCamera).then(
+    const compile = async (): Promise<void> => {
+      // Another course came before its turn.
+      if (this.bundle !== bundle) return;
+      renderer.setRenderTarget(STREET_NODE.targets[this.back], 0);
+      await renderer.compileAsync(this.stage, rig.children[0] as THREE.PerspectiveCamera);
+    };
+    this.turn(compile).then(
       () => {
-        // Another course has come since.
         if (this.bundle !== bundle) return;
         bundle.add(...copies);
         this.stage.add(bundle);

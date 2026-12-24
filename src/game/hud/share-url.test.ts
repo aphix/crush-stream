@@ -235,6 +235,16 @@ describe("given the boost zoom setting in a share link (bzoom)", () => {
   });
 });
 
+describe("given the street reflections' setting in a share link (refl)", () => {
+  it("when they are on, the default, then nothing is written; when they are off, then refl=0 is, and it reads back off, while a junk value reads as on", () => {
+    expect(encodeShare({ ...DEFAULTS, refl: INITIAL_HUD.reflections })).toBe("");
+    const s: ShareState = { ...DEFAULTS, refl: false };
+    expect(encodeShare(s)).toBe("refl=0");
+    expect(decodeShare(`#${encodeShare(s)}`).refl).toBe(false);
+    expect(decodeShare("refl=maybe").refl).toBe(true);
+  });
+});
+
 describe("given a camera slider in a share link, keyed cam.<chase path>", () => {
   it("when one slider is off its default, then only its key is written, one at its default is dropped even when set explicitly, and the fragment reads back", () => {
     expect(encodeShare({ ...DEFAULTS, "cam.pos.lon": 9.5 })).toBe("cam.pos.lon=9.5");
