@@ -6,7 +6,11 @@ import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
 import { newCrowd } from "./civilian-crowd.test-util.ts";
 import { gameHourAtMinute, gameMinuteAt, secondsOfGameMinutes } from "./civilian-clock.ts";
-import { MINUTES_PER_GAME_DAY, MINUTES_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { MINUTES_PER_GAME_DAY, MINUTES_PER_GAME_HOUR, PURPOSE } from "./civilian-constants.ts";
+import { placeNamed } from "./civilian-graph.test-util.ts";
+import { PLACE_NAMES } from "./civilian-cast.ts";
+import { stageResident } from "./society.test-util.ts";
+import { StreetFights } from "./street-fights.ts";
 
 const RESIDENTS = 300;
 /** A decision tick is half a second: a read's frames all fall in one, so no frame advances the brain (that allocates, twice a second). */
@@ -48,6 +52,25 @@ describe("given 300 civilians on the city's own map late in the evening, many wa
     let walking = 0;
     for (let resident = 0; resident < crowd.poses.count; resident++) if (shown[resident] === 1 && speed[resident] !== 0) walking++;
     expect(walking, "civilians walking the streets").toBeGreaterThan(20);
+    expect(kb, "KB over the run").toBeLessThanOrEqual(BOUND_KB);
+  });
+
+  // mutation: sed -i 's/^    const { x, z, shown } = poses;/    const { x, z, shown } = { ...poses };/' src/game/ai/civilians/street-fights.ts
+  it("when two neighbours who may fight are looked for every frame for 300 frames (a game looks once a second), then the looks allocate nothing", () => {
+    const { state } = crowd;
+    const place = placeNamed(state.map, PLACE_NAMES.bodega);
+    at += 0.5;
+    for (const person of [state.cast.length, state.cast.length + 1]) stageResident(state, person, { place, tick: at * 2, nextDecision: at * 2 + 4000, purpose: PURPOSE.stoopTalk });
+    crowd.step(at, noCars, true);
+    const fights = new StreetFights(1, () => 1);
+    fights["playerCount"] = 1;
+    fights["playerX"][0] = state.map.places[place]!.doorX + 30;
+    fights["playerZ"][0] = state.map.places[place]!.doorZ;
+    let found = 0;
+    const kb = untilQuiet(() => allocatedBytes(() => {
+      for (let frame = 0; frame < MEASURED_FRAMES; frame++) if (fights["findPair"](crowd) >= 0) found++;
+    }) / 1024, BOUND_KB);
+    expect(found, "looks that found them").toBeGreaterThanOrEqual(MEASURED_FRAMES);
     expect(kb, "KB over the run").toBeLessThanOrEqual(BOUND_KB);
   });
 });

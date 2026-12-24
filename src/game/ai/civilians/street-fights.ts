@@ -48,7 +48,7 @@ export class StreetFights {
     if (this.quiet > 0) this.quiet--;
     if (this.quiet > 0) return;
     this.playerCount = this.onlookers(this.playerX, this.playerZ);
-    const pair = this.playerCount === 0 ? -1 : this.findPair(crowd);
+    const pair = this.findPair(crowd);
     if (pair < 0) return;
     crowd.raisePair(EVENT_KIND.fight, crowd.separation.pairFirst[pair]!, crowd.separation.pairSecond[pair]!);
     this.started++;

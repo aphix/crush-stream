@@ -314,6 +314,9 @@ walker is knocked down already (`findWalkerStrike`, the `strikeWalker` port), wi
 In 60 % of fights between two civilians, the starter's blow number 2, 3, 4 or 5 (one seeded draw, `STREAM.punch`, per victim and fight: `knockoutBlow`)
 knocks the other out: the host's `findPunches` fells her as a car's knock does (`knockDown` with the striker named: knock, push, then an `alongside` triple), the striker's fight ends (`releaseFightPartner`), and a client
 throws her along the blow from the drawn spots. She is then in hospital and walks home like anyone knocked down.
+Residents also come to blows with nobody pushing (`StreetFights`, `street-fights.ts`): on the host, `QUIET_SECONDS` to `QUIET_SECONDS + QUIET_SPAN_SECONDS` of play after the city's start or after the last such fight (a seeded draw, `STREAM.brawl`), a pair is looked for once a
+second in the separation's neighbour list and `EVENT_KIND.fight` raised between them, about one in four minutes in a street by day. They are two free grown-ups (`JOB_AGE`) standing within `FIGHTERS_REACH` of each other out at a door, most often neighbours talking or having a row, the nearest player `ONLOOKER_NEAREST` to `ONLOOKER_FARTHEST` m away;
+a pair with an angry one goes first, and there is none while the police are after a player. Only people who stay there until the fight begins are picked: a fight is set where its victim stood `EVENT_LEAD_TICKS` before, so a walker would be drawn back up the street. After dark few people stand at their doors, so fights are rarer then. A guest starts none: he hears the host's in the log, as any fight.
 
 A bust, knock or jaywalk arrest hides its resident from the event's tick for its whole window on every peer: the step that applies it never lets them back early, since a mirror
 that only applies the worker's answers never runs that step.
