@@ -267,15 +267,18 @@ describe("given a car whose bumpers' insides a shared batch draws once they are 
     }
   });
 
-  test("when a far car comes near, then goes and the batch is cleared, then the parts it drew keep their own places", () => {
+  test("when the batch is cleared while it draws a far car, then the car's parts keep their own places, and the next frame draws every one again", () => {
     const { batch, car, draw } = stage();
     const probe = car(FAR);
     draw([probe]);
     const places = (): number[] => probe.apertureParts.flatMap((part) => [...part.matrixWorld.elements]);
     const stood = places();
-    batch.sync([]);
     batch.clear();
-    assertSameNumbers(places(), stood, "the doors' and lids' world matrices", 0);
+    assertSameNumbers(places(), stood, "the doors' and lids' world matrices once cleared", 0);
+    batch.sync([probe]);
+    expect(shown(batch, "paint").length, "doors and lids drawn after the clear").toBe(CLOSERS);
+    batch.sync([]);
+    assertSameNumbers(places(), stood, "the doors' and lids' world matrices once the car is not drawn", 0);
   });
 
   test("when a front bumper torn off is dented once its inside is drawn, then the inside takes the moved vertex, its normal turned over", () => {
@@ -351,6 +354,8 @@ describe("given a shared batch of far-cut parts with room for one car", () => {
     const { batch, car, draw } = stage(1);
     for (let field = 0; field < 3; field++) {
       const cars = [car(FAR), car(FAR + 5), car(FAR + 10)];
+      draw(cars);
+      // Again: the first frame made room (the buffers laid out anew), the second draws the same parts from it.
       draw(cars);
       const painted = shown(batch, "paint");
       const glass = shown(batch, "glass");
