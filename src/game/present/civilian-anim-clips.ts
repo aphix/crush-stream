@@ -341,7 +341,7 @@ const SEAT_ASIDE = DRIVER_SIDE * CAR_DOOR.behindSeat;
 const TURN_TO_FRONT = DRIVER_SIDE * (Math.PI / 2);
 /** While the door swings and stands open she keeps this far (m) further back along the car than her spot: its rear edge sweeps past her there. */
 const BEHIND_DOOR = -DRIVER_SIDE * 0.16;
-/** Between the open door and the door post she goes this far turned (rad) from facing the car, her side to the door: 0.66 m is all there is between them. Upright, too: a lean takes her head through the window. */
+/** Between the open door and the door post she goes this far turned (rad) from facing the car, her side to the door: on the sedan 0.66 m is all there is between them. Upright, too: a lean takes her head through the window. */
 const ALONG_DOOR = DRIVER_SIDE * 1.1;
 /** She ducks her head (rad) under the roof's edge. */
 const DUCK_HEAD = 0.25;
