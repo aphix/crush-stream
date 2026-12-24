@@ -2,11 +2,13 @@ import { detAtan2, detCos, detSin, hypot2, sinCosAt } from "../../kernel/physics
 import { ACTIVITY, ACTIVITY_OPEN_ENDED, ACTIVITY_SECONDS } from "./civilian-activity.ts";
 import {
   ALARM_DELAY_STEPS_PER_SECOND,
+  ASIDE_SECONDS,
   CENTIMETRES_PER_METRE,
   DECISION_HZ,
   DOOR_SPREAD,
-  FIGHT_HALF_GAP,
+  FIGHT_BACK_TICKS,
   FIGHT_PLAYER,
+  FIGHT_TICKS,
   FLAG,
   KNOCKOUT_BLOW_SPAN,
   KNOCKOUT_MIN_BLOWS,
@@ -68,8 +70,6 @@ const FIGHT_SLOT_SECONDS = 0.6;
 const FIGHT_SLOTS = 4;
 const STARTER_SLOTS = [ACTIVITY.swing, ACTIVITY.block, ACTIVITY.swing, ACTIVITY.block] as const;
 const OTHER_SLOTS = [ACTIVITY.hit, ACTIVITY.swing, ACTIVITY.hit, ACTIVITY.swing] as const;
-/** Quarter turn: fighters face along the x axis. */
-const QUARTER_TURN = Math.PI / 2;
 const FULL_TURN = 2 * Math.PI;
 /** A swing lands half way through its clip. */
 const SWING_LAND_SECONDS = FIGHT_SLOT_SECONDS / 2;
@@ -150,28 +150,46 @@ function companionIsHere(state: CityState, resident: number): number {
   return hypot2(placeX[here]! - placeX[there]!, placeZ[here]! - placeZ[there]!) <= SITTER_CHAT_REACH ? companion : -1;
 }
 
-/** A fight's clips, `scratch.age` seconds into it. */
-function readFight(state: CityState, resident: number, out: ActivityReading): void {
+/** The tick `resident`'s fight is over: the end of her stay at the door, or of what holds her walk. */
+function fightEndTick(state: CityState, resident: number): number {
+  return intAt(state, resident, intAt(state, resident, RESIDENT_INT.pathCount) > 0 ? RESIDENT_INT.asideTick : RESIDENT_INT.nextDecisionTick);
+}
+
+/** A fight's clips from its first blow on, `FIGHT_TICKS` before its end; until then she comes back for it along her walk, or waits at her door for the one who does. `seconds` is `scratch.clock` as the caller was handed it. */
+function readFight(state: CityState, resident: number, seconds: number, out: ActivityReading): void {
   const partner = intAt(state, resident, RESIDENT_INT.fightPartner);
   const fighting = intAt(state, resident, RESIDENT_INT.fightTick) !== NEVER_TICK;
-  const civilianPair = partner >= 0;
-  const starter = !civilianPair || resident < partner;
-  const slot = Math.floor(scratch.age / FIGHT_SLOT_SECONDS) % FIGHT_SLOTS;
-  const inSlot = scratch.age % FIGHT_SLOT_SECONDS;
-  const side = starter ? -1 : 1;
+  const starter = partner < 0 || resident < partner;
+  const since = scratch.clock - (fightEndTick(state, resident) - FIGHT_TICKS) / DECISION_HZ;
+  const slot = Math.floor(since / FIGHT_SLOT_SECONDS) % FIGHT_SLOTS;
+  const inSlot = since % FIGHT_SLOT_SECONDS;
   out.placed = true;
   out.fixed = true;
-  const bearing = intAt(state, resident, RESIDENT_INT.fightBearing);
-  // A pair met on a walk stands at its own spots, each facing the other (`startFight`); a pair met at a door is split along x.
-  const split = civilianPair && bearing === NO_BEARING;
-  out.x = intAt(state, resident, RESIDENT_INT.fightX) / CENTIMETRES_PER_METRE + (split ? side * FIGHT_HALF_GAP : 0);
+  out.x = intAt(state, resident, RESIDENT_INT.fightX) / CENTIMETRES_PER_METRE;
   out.z = intAt(state, resident, RESIDENT_INT.fightZ) / CENTIMETRES_PER_METRE;
-  out.yaw = split ? -side * QUARTER_TURN : bearingYaw(bearing);
-  out.partner = civilianPair ? partner : -1;
-  outAtDoor(state.map.places[intAt(state, resident, RESIDENT_INT.place)]!.doorNode, out);
-  if (!fighting) {
+  out.yaw = bearingYaw(intAt(state, resident, RESIDENT_INT.fightBearing));
+  out.partner = partner >= 0 ? partner : -1;
+  if (intAt(state, resident, RESIDENT_INT.pathCount) === 0) outAtDoor(state.map.places[intAt(state, resident, RESIDENT_INT.place)]!.doorNode, out);
+  else {
+    const { pose } = state;
+    legPose(state, resident, seconds, pose);
+    out.fromNode = pose.from;
+    out.toNode = pose.to;
+    if (since < 0) {
+      out.x = pose.x;
+      out.z = pose.z;
+      const asideX = intAt(state, resident, RESIDENT_INT.asideX);
+      const asideZ = intAt(state, resident, RESIDENT_INT.asideZ);
+      if (pose.speed < 0) out.yaw = pose.yaw;
+      out.speed = pose.speed < 0 ? -pose.speed : (Math.sqrt(asideX * asideX + asideZ * asideZ) / CENTIMETRES_PER_METRE) * (DECISION_HZ / FIGHT_BACK_TICKS);
+      out.walked = out.speed * (since + FIGHT_BACK_TICKS / DECISION_HZ);
+      out.fixed = false;
+      return;
+    }
+  }
+  if (!fighting || since < 0) {
     out.code = ACTIVITY.idle;
-    out.sinceSeconds = scratch.age;
+    out.sinceSeconds = since + FIGHT_BACK_TICKS / DECISION_HZ;
     out.leftSeconds = ACTIVITY_OPEN_ENDED;
   } else {
     out.code = (starter ? STARTER_SLOTS : OTHER_SLOTS)[slot]!;
@@ -358,6 +376,15 @@ function readOutdoor(state: CityState, resident: number, purpose: number, place:
   out.code = talking ? ACTIVITY.talk : ACTIVITY.idle;
   out.sinceSeconds = scratch.age;
   out.leftSeconds = scratch.rest;
+}
+
+/** Someone at a place who comes from where a fight had her, or to it (`setAside`), is drawn on the way. */
+function stepAside(state: CityState, resident: number, out: ActivityReading): void {
+  const since = scratch.clock - intAt(state, resident, RESIDENT_INT.asideTick) / DECISION_HZ;
+  if (since >= ASIDE_SECONDS) return;
+  const share = (1 - Math.max(0, since) / ASIDE_SECONDS) / CENTIMETRES_PER_METRE;
+  out.x += share * intAt(state, resident, RESIDENT_INT.asideX);
+  out.z += share * intAt(state, resident, RESIDENT_INT.asideZ);
 }
 
 /** Where `spot` of the owner table of `place` is (a customer's standing spot or a clerk's), into `into`. */
@@ -599,6 +626,10 @@ export function readActivity(state: CityState, resident: number, seconds: number
   scratch.clock = seconds;
   scratch.tick = tick;
   const arriveTick = ints[base + RESIDENT_INT.arriveTick]!;
+  if (ints[base + RESIDENT_INT.pathCount]! > 0 && tick < ints[base + RESIDENT_INT.asideTick]!) {
+    readFight(state, resident, seconds, out);
+    return;
+  }
   if (ints[base + RESIDENT_INT.pathCount]! > 0 && tick >= ints[base + RESIDENT_INT.departTick]! && tick < arriveTick) {
     readWalk(state, resident, out);
     if (out.code === ACTIVITY.none) readFlinch(state, resident, seconds, out);
@@ -617,18 +648,20 @@ export function readActivity(state: CityState, resident: number, seconds: number
   scratch.age = seconds - arriveTick / DECISION_HZ;
   scratch.rest = nextTick / DECISION_HZ - seconds;
   const purpose = ints[base + RESIDENT_INT.legPurpose]!;
-  if (purpose === PURPOSE.fight) readFight(state, resident, out);
+  if (purpose === PURPOSE.fight) readFight(state, resident, seconds, out);
   else if (isOutdoorPurpose(purpose)) readOutdoor(state, resident, purpose, place, out);
   else readIndoors(state, resident, place, out);
+  stepAside(state, resident, out);
 }
 
-/** The latest moment a fighter who arrived at `arriveSeconds` lands a swing in (fromSeconds, toSeconds], or -1: the one who started (or turned on the player) swings every other slot. */
-function swingLandingIn(arriveSeconds: number, fromSeconds: number, toSeconds: number): number {
-  let slot = Math.floor((toSeconds - arriveSeconds - SWING_LAND_SECONDS) / FIGHT_SLOT_SECONDS);
+/** The latest moment a fighter whose fight is over at tick `endTick` lands a swing in (fromSeconds, toSeconds], or -1: the one who started (or turned on the player) swings every other slot. */
+function swingLandingIn(endTick: number, fromSeconds: number, toSeconds: number): number {
+  const blowsSeconds = (endTick - FIGHT_TICKS) / DECISION_HZ;
+  let slot = Math.floor((toSeconds - blowsSeconds - SWING_LAND_SECONDS) / FIGHT_SLOT_SECONDS);
   if (slot >= 0 && STARTER_SLOTS[slot % FIGHT_SLOTS] !== ACTIVITY.swing) slot--;
   if (slot < 0) return -1;
-  const landing = arriveSeconds + slot * FIGHT_SLOT_SECONDS + SWING_LAND_SECONDS;
-  return landing > fromSeconds ? landing : -1;
+  const landing = blowsSeconds + slot * FIGHT_SLOT_SECONDS + SWING_LAND_SECONDS;
+  return landing > fromSeconds && landing < endTick / DECISION_HZ ? landing : -1;
 }
 
 /**
@@ -639,9 +672,8 @@ export function findWalkerStrike(state: CityState, fromSeconds: number, toSecond
   const { ints } = state;
   for (let resident = 0; resident < state.capacity; resident++) {
     const base = resident * RESIDENT_INT_STRIDE;
-    if (ints[base + RESIDENT_INT.alive] === 0 || ints[base + RESIDENT_INT.fightPartner] !== FIGHT_PLAYER || ints[base + RESIDENT_INT.fightTick] === NEVER_TICK || ints[base + RESIDENT_INT.legPurpose] !== PURPOSE.fight) continue;
-    const landing = swingLandingIn(ints[base + RESIDENT_INT.arriveTick]! / DECISION_HZ, fromSeconds, toSeconds);
-    if (landing < 0 || landing >= ints[base + RESIDENT_INT.nextDecisionTick]! / DECISION_HZ) continue;
+    if (ints[base + RESIDENT_INT.alive] === 0 || ints[base + RESIDENT_INT.fightPartner] !== FIGHT_PLAYER || ints[base + RESIDENT_INT.fightTick] === NEVER_TICK) continue;
+    if (swingLandingIn(fightEndTick(state, resident), fromSeconds, toSeconds) < 0) continue;
     const towardX = walkerX - ints[base + RESIDENT_INT.fightX]! / CENTIMETRES_PER_METRE;
     const towardZ = walkerZ - ints[base + RESIDENT_INT.fightZ]! / CENTIMETRES_PER_METRE;
     const reach = hypot2(towardX, towardZ);
@@ -674,9 +706,9 @@ export function findCivilianBlow(state: CityState, firstResident: number, out: C
   for (let resident = firstResident; resident < state.capacity; resident++) {
     const base = resident * RESIDENT_INT_STRIDE;
     const partner = ints[base + RESIDENT_INT.fightPartner]!;
-    if (ints[base + RESIDENT_INT.alive] === 0 || partner < 0 || partner <= resident || ints[base + RESIDENT_INT.fightTick] === NEVER_TICK || ints[base + RESIDENT_INT.legPurpose] !== PURPOSE.fight) continue;
-    const landing = swingLandingIn(ints[base + RESIDENT_INT.arriveTick]! / DECISION_HZ, out.fromSeconds, out.toSeconds);
-    if (landing < 0 || landing >= ints[base + RESIDENT_INT.nextDecisionTick]! / DECISION_HZ) continue;
+    if (ints[base + RESIDENT_INT.alive] === 0 || partner < 0 || partner <= resident || ints[base + RESIDENT_INT.fightTick] === NEVER_TICK) continue;
+    const landing = swingLandingIn(fightEndTick(state, resident), out.fromSeconds, out.toSeconds);
+    if (landing < 0) continue;
     out.striker = resident;
     out.victim = partner;
     out.landing = landing;

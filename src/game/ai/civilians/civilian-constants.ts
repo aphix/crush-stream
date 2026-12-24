@@ -91,7 +91,7 @@ export const RESIDENT_INT = {
   crimePlace: 45,
   crimeVictim: 46,
   crimeNotBefore: 47,
-  /** The tick a fight began (NEVER_TICK for none), who the other fighter is (-1: none, or a player) and where it is, in centimetres. */
+  /** The tick a fight was taken up (NEVER_TICK for none; the first blow falls later when one of them comes back for it), who the other fighter is (-1: none, or a player) and where it is, in centimetres. */
   fightTick: 48,
   fightPartner: 49,
   fightX: 50,
@@ -117,7 +117,13 @@ export const RESIDENT_INT = {
   waitTicks2: 66,
   /** The seat or spot she held where her leg sets out from (`LEFT_LANE`: her buying lane; -1: none): she walks from it to the door before the leg departs. */
   leftSpot: 67,
-  history: 68,
+  /** A fight that holds her walk (`startFight`): how many ticks of it she goes back to where they met. */
+  fightBack: 68,
+  /** How far (cm) she is drawn from where her row has her, and the tick it is whole at: it is gone `ASIDE_SECONDS` later. On a walk she is held until that tick by a fight. */
+  asideX: 69,
+  asideZ: 70,
+  asideTick: 71,
+  history: 72,
 } as const;
 /** A row is a whole number of 64-byte cache lines (16 ints), so the hot fields at its start share one. */
 const ROW_ALIGN_INTS = 16;
@@ -360,7 +366,7 @@ export const HOUR_WEIGHTS = [
 export const CLOSED_HOURS_WEIGHT = 0.1;
 
 /** Salts of the draw streams (`residentDraws`): one per kind of choice, so adding a draw to one never moves another. */
-export const STREAM = { create: 1, day: 2, decision: 3, arrival: 4, birth: 5, clock: 6, week: 7, block: 8, seat: 9, crime: 10, fight: 11, trait: 12, alarm: 13, cross: 14, household: 15, punch: 16 } as const;
+export const STREAM = { create: 1, day: 2, decision: 3, arrival: 4, birth: 5, clock: 6, week: 7, block: 8, seat: 9, crime: 10, fight: 11, trait: 12, alarm: 13, cross: 14, household: 15, punch: 16, brawl: 17 } as const;
 /** Odd multipliers that scramble (seed, resident, salt, index) into a mulberry32 seed. */
 export const MIX_RESIDENT = 0x9e3779b9;
 export const MIX_SALT = 0x85ebca6b;
@@ -438,6 +444,12 @@ export const YOUNG_AGE_MAX = 25;
 export const FIGHT_CHANCE = 0.12;
 export const FIGHT_ANGRY_FACTOR = 4;
 export const FIGHT_TICKS = 16;
+/** Someone on a walk comes back for a fight in this many ticks before its blows begin: twice her pace over the `EVENT_LEAD_TICKS` she walked on. */
+export const FIGHT_BACK_TICKS = EVENT_LEAD_TICKS / 2;
+/** Nobody comes farther than this (m) sideways to a fight, or leaves it: the two have gone different ways. */
+export const FIGHT_CLOSE_METRES = 3;
+/** She comes from where a fight had her to where her walk or stay has her over this long (s). */
+export const ASIDE_SECONDS = 1.5;
 /** Two civilians fighting stand this far (m) either side of the fight's spot, facing each other. */
 export const FIGHT_HALF_GAP = 0.5;
 /** The share of fights that end with someone knocked out, and the blow that does it: one of this many, from this one on. */

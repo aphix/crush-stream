@@ -3,6 +3,7 @@ import { counterStandSpots } from "../../world/openworld/interior-aisle.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { dayOf } from "./civilian-clock.ts";
 import {
+  EVENT_LEAD_TICKS,
   FLAG,
   HOURS_PER_GAME_DAY,
   NEED_COUNT,
@@ -22,6 +23,7 @@ import { buildFixtureMap, type PlaceSpec } from "./civilian-graph.test-util.ts";
 import { decideResident } from "./civilian-plan.ts";
 import type { CityState } from "./civilian-state.ts";
 import { walkMetres } from "./society-cars.ts";
+import { isFighter } from "./society-reactions.ts";
 import { releaseSeat } from "./society-seats.ts";
 
 export const COFFEE_SHOP = "Perk Up Coffee";
@@ -148,6 +150,9 @@ export function stageResident(state: CityState, resident: number, stage: Stage):
     [RESIDENT_INT.fightTick]: NEVER_TICK,
     [RESIDENT_INT.fightPartner]: NO_PLACE,
     [RESIDENT_INT.fightBearing]: NO_BEARING,
+    [RESIDENT_INT.asideX]: 0,
+    [RESIDENT_INT.asideZ]: 0,
+    [RESIDENT_INT.asideTick]: 0,
     [RESIDENT_INT.moodEvent]: stage.moodEvent ?? 0,
     [RESIDENT_INT.moodTick]: stage.tick - 1,
     [RESIDENT_INT.decisionCount]: 0,
@@ -162,6 +167,13 @@ export function stageResident(state: CityState, resident: number, stage: Stage):
   if (floats[floatBase + RESIDENT_FLOAT.pace] === 0) floats[floatBase + RESIDENT_FLOAT.pace] = floats[floatBase + RESIDENT_FLOAT.speed] = SPECIES_SPEED[SPECIES.person];
   state.hiddenFromTick[resident] = NEVER_TICK;
   state.hiddenUntilTick[resident] = NEVER_TICK;
+}
+
+/** Whether `resident` is one who comes to blows and is out on foot from `tick` until well after a fight raised now begins. */
+export function walksToFight(state: CityState, resident: number, tick: number): boolean {
+  const base = resident * RESIDENT_INT_STRIDE;
+  if (!isFighter(state, resident, tick) || state.ints[base + RESIDENT_INT.driveLeaveTick] !== NEVER_TICK || state.ints[base + RESIDENT_INT.pathCount] === 0) return false;
+  return state.ints[base + RESIDENT_INT.departTick]! <= tick && state.ints[base + RESIDENT_INT.arriveTick]! > tick + 2 * EVENT_LEAD_TICKS;
 }
 
 /** Resident's decision at `tick` as the `count`th they have made (it draws from the stream of that count). */

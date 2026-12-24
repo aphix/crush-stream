@@ -1,7 +1,7 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import { describe, expect, it } from "vitest";
 import { ACTIVITY } from "./civilian-activity.ts";
-import { EVENT_KIND, EVENT_LEAD_TICKS, FIGHT_PLAYER, FLAG, JAYWALK_CUSTODY_TICKS, NEVER_TICK, NO_BEARING, RESIDENT_INT } from "./civilian-constants.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, FIGHT_PLAYER, FLAG, JAYWALK_CUSTODY_TICKS, NEVER_TICK, RESIDENT_INT } from "./civilian-constants.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { applyIndividualEvents, applyReactionEvents, queueEvents } from "./civilian-events.ts";
 import { historyLines, moodOf } from "./civilian-mood.ts";
@@ -129,6 +129,22 @@ describe("given a resident who has turned on the player standing east of them", 
   });
 });
 
+describe("given a resident who turned on the player and whom the police take for jaywalking a second later, the player where he was", () => {
+  // mutation: sed -i '/^  dropCarLeg(state, resident, struck);/{n;d}' src/game/ai/civilians/society-reactions.ts
+  it("when her hour in custody passes, then no swing of hers lands on him", () => {
+    const { cast, arrive, spotX, spotZ } = fightWithPlayer();
+    const { state, resident } = cast;
+    const taken = arrive + 1;
+    queueEvents(state, taken * DECISION_HZ, [EVENT_KIND.jaywalk, resident, taken]);
+    applyIndividualEvents(state, taken * DECISION_HZ);
+    expect(intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody, "control: she is in custody").toBe(FLAG.custody);
+    const strike = new WalkerStrike();
+    let landed = 0;
+    for (let tick = 0; tick < JAYWALK_CUSTODY_TICKS; tick++) if (findWalkerStrike(state, taken + tick / DECISION_HZ, taken + (tick + 1) / DECISION_HZ, spotX + 1, spotZ, strike)) landed++;
+    expect(landed, "swings that land on him").toBe(0);
+  });
+});
+
 describe("given two residents fighting each other with the player standing beside them", () => {
   it("when their swings come, then none lands on him", () => {
     const cast = newCast(NOON);
@@ -139,7 +155,7 @@ describe("given two residents fighting each other with the player standing besid
     const door = societyMap.places[HOME_A1]!;
     const arrive = (cast.tick + EVENT_LEAD_TICKS) / 2;
     expect(intAt(state, resident, RESIDENT_INT.fightPartner), "who they fight").toBe(neighbour);
-    expect(intAt(state, resident, RESIDENT_INT.fightBearing), "a bearing of a civilian pair").toBe(NO_BEARING);
+    expect(intAt(state, resident, RESIDENT_INT.fightBearing), "the way the one who starts it faces, at the other and not at him").toBe(EAST);
     expect(findWalkerStrike(state, arrive, arrive + 2, door.doorX, door.doorZ, new WalkerStrike()), "a swing on the player").toBe(false);
   });
 });

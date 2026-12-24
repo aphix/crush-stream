@@ -12,9 +12,10 @@ import type { SignSight } from "../present/openworld-signs.ts";
 import { dayGradeAt, makeDayGrade } from "../present/day-cycle.ts";
 import { PLACE_KIND, type OpenWorldMap, type Place } from "../world/openworld/walk-graph.ts";
 import { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
+import { StreetFights } from "../ai/civilians/street-fights.ts";
 import { ClientCrowdClock } from "../ai/civilians/crowd-clock.ts";
 import { gameHourAtMinute, gameMinuteAt, secondsOfGameMinutes, tickAt } from "../ai/civilians/civilian-clock.ts";
-import { MINUTES_PER_GAME_DAY, MINUTES_PER_GAME_HOUR, PLAYER_KO_BLOWS, PLAYER_KO_WINDOW, PLAYER_PUNCH_SPEED, SPECIES } from "../ai/civilians/civilian-constants.ts";
+import { MINUTES_PER_GAME_DAY, MINUTES_PER_GAME_HOUR, PLAYER_ACTORS, PLAYER_KO_BLOWS, PLAYER_KO_WINDOW, PLAYER_PUNCH_SPEED, SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { fillAwakeAtHomes } from "../ai/civilians/society-awake.ts";
 import { ImaginedHouseholds } from "../ai/civilians/society-households.ts";
 import { HomeLights } from "../present/facade-homes.ts";
@@ -85,6 +86,8 @@ const NO_EVENTS = new Float64Array(0);
 const EVERY_KIND = (1 << BODY_KIND.civilian) | (1 << BODY_KIND.player) | (1 << BODY_KIND.cop) | (1 << BODY_KIND.medic);
 /** Where an actor's first hook end is, as `writeBodies` asks it. */
 const _hold = { x: 0, y: 0, z: 0 };
+/** A player on foot, as `onlookers` asks for him. */
+const _onlooker: ActorPlace = { x: 0, y: 0, z: 0, heading: 0, velocityX: 0, velocityZ: 0 };
 /** The HUD hears of the clock once every five game minutes, so it does not publish every real second. */
 const CLOCK_STEP_MINUTES = 5;
 /** The pursuit strip prints seconds to a tenth and its meter moves in hundredths: finer changes are not a change. */
@@ -370,6 +373,8 @@ export class OpenWorldDirector {
   /** The map's places shut now (a wreck, or outside their hours), refilled each frame from the crowd's state for the interiors. */
   private closedPlaces: Uint8Array | null = null;
   private readonly walkerStrike = new WalkerStrike();
+  /** The fights residents start by themselves, made with the crowd; the host's and the solo player's only. */
+  private fights: StreetFights | null = null;
   /** Punches on other players. */
   private readonly blows: PlayerBlows;
   /** What a guest's aim ray met, and where the host finds it now. */
@@ -629,6 +634,7 @@ export class OpenWorldDirector {
     this.bodies?.step(this.crowd.poses, this.ray.eyeX, this.ray.eyeZ, this.seconds, dt, this.sight);
     this.players?.step(this.ports.cars(), this.ports.ownCarIndex(), this.seconds, this.ports.now(), this.bodies);
     this.landWalkerStrike(this.crowd, dt);
+    this.fights?.step(this.crowd);
     this.law?.throwTakedowns();
     this.releaseGotUp();
     if (this.traffic !== null && this.feed !== null) {
@@ -776,6 +782,7 @@ export class OpenWorldDirector {
     this.medics = null;
     this.openers.others = [];
     this.auto = null;
+    this.fights = null;
     this.crowd = null;
     this.text = null;
     this.bust = null;
@@ -788,6 +795,28 @@ export class OpenWorldDirector {
     this.law?.feedCops(crowd.walkers);
     this.players?.feed(this.seenFrame, crowd.walkers, this.ports.ownCarIndex(), crowd.crowdSeconds);
     this.medics?.feed(crowd.walkers);
+  }
+
+  /** Host: where each player is, on foot or at the wheel, into `x` and `z`; how many, 0 while the police are after one of them (`StreetFights`). */
+  private onlookers(x: Float64Array, z: Float64Array): number {
+    const { ports, law } = this;
+    let count = 0;
+    for (let actor = 0; actor < PLAYER_ACTORS; actor++) {
+      if (!ports.actorPlace(actor, _onlooker)) continue;
+      if (law?.footChaseOf(this.bustScratch, actor) === true) return 0;
+      x[count] = _onlooker.x;
+      z[count++] = _onlooker.z;
+    }
+    const cars = ports.cars();
+    for (let index = 0; index < cars.length; index++) {
+      const driver = ports.driverOf(index);
+      if (driver < 0 || ports.actorPlace(driver, _onlooker)) continue;
+      if (law?.chaseOf(index, this.bustScratch) === true) return 0;
+      const { position } = cars[index]!.group;
+      x[count] = position.x;
+      z[count++] = position.z;
+    }
+    return count;
   }
 
   /** A civilian the player shoved and who turned on him lands a swing while he is in reach: the walker's knockdown. The host's own walker only: a client's player is in none of the host's fights. */
@@ -1323,6 +1352,7 @@ export class OpenWorldDirector {
     this.knockZ = new Float32Array(this.crowd.state.capacity);
     this.knockKnown = new Uint8Array(this.crowd.state.capacity);
     this.auto = this.makeAuto(this.crowd, key & CROWD_SEED_MASK);
+    this.fights = new StreetFights(key & CROWD_SEED_MASK, (x, z) => this.onlookers(x, z));
     this.art = this.ports.makeArt(this.crowd.poses.count);
     this.animals = this.ports.makeAnimals?.(this.crowd.poses.count) ?? null;
     this.punches = new Uint8Array(this.crowd.poses.count);
