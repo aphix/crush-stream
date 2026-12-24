@@ -52,6 +52,19 @@ export function once<T>(make: () => T): () => T {
   return () => (value ??= make());
 }
 
+/** Runs a job, resolving with it. */
+export type Turn = (job: () => Promise<void>) => Promise<void>;
+
+/** Jobs one at a time, in the order they come; one that fails lets the next go on. */
+export function inTurn(): Turn {
+  let last = Promise.resolve();
+  return (job) => {
+    const done = last.then(job);
+    last = done.catch(() => undefined);
+    return done;
+  };
+}
+
 /**
  * Rewrites each own data field of `o` once, to another value and back, as it is built. V8 treats a field as constant (and folds its value into optimised code)
  * until the first time it is stored again, and that first store gives every object of the class a new hidden class mid-run, deoptimising each function that touched one.

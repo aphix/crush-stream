@@ -28,6 +28,8 @@ const BASE_SETTINGS = {
   night: { section: "playback", label: "Night", defaults: { night: D.night } },
   wet: { section: "playback", label: "Wet", defaults: { wet: D.wet } },
   bzoom: { section: "playback", label: "Boost zoom", defaults: { boostZoom: D.boostZoom } },
+  refl: { section: "playback", label: "Reflections", defaults: { reflections: D.reflections }, shown: (s) => s.webgpu },
+  puddle: { section: "playback", label: "Puddles", defaults: { puddles: D.puddles }, shown: (s) => s.webgpu },
   sky: { section: "playback", label: "Sky", defaults: { sky: D.sky } },
   fx: { section: "playback", label: "FX", defaults: { fxAuto: true } },
   cel: { section: "playback", label: "Cel look", defaults: { celLook: D.celLook } },

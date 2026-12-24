@@ -1,0 +1,43 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import * as THREE from "three";
+import { NodeMaterial } from "three/webgpu";
+import { element, stubBrowser } from "../engine/engine-headless.test-util.ts";
+import { must } from "../kernel/must.test-util.ts";
+import { type SurfaceId, SURFACES } from "../world/catalog.ts";
+import { SURFACE } from "../world/constants.ts";
+import { SURFACE_CONSTANTS, tagMaterial } from "../vehicle/material-class.ts";
+import { applyMarkMap } from "./engine-marks.ts";
+import { provideNodePatches } from "./node-patches.ts";
+import { installNodePatches } from "./webgpu-boot.ts";
+import { branchedImplicitReads, buildShader, litScene, shaderRenderer } from "./wgsl-build.test-util.ts";
+
+stubBrowser();
+
+beforeAll(provideNodePatches);
+
+/** The fragment stage of a course's ground of `surface`, as the WebGPU path builds it. */
+function groundShader(surface: SurfaceId): string {
+  const renderer = shaderRenderer(element());
+  installNodePatches(renderer.library);
+  const material = tagMaterial(new THREE.MeshStandardMaterial({ vertexColors: true }), SURFACES[surface].ribbon);
+  applyMarkMap(material);
+  const node = renderer.library.fromMaterial(material);
+  must(node instanceof NodeMaterial, "a node material");
+  return buildShader(renderer, new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material), node, litScene(renderer)).fragment;
+}
+
+/** The wave the puddles lie by, a pool every 6 m or so of road: nothing else on the ground is scaled so. */
+const POOL_WAVE = "v_positionWorld.xz * vec2<f32>( 0.16 )";
+
+describe("given a course's wet ground built for WebGPU", () => {
+  it("when it is asphalt, then water stands on it, and round the water it keeps the sheen its own look gives wet asphalt", () => {
+    const shader = groundShader(SURFACE.asphalt);
+    expect(shader).toContain(POOL_WAVE);
+    expect(shader, "the wet sheen's roughness").toContain(String(SURFACE_CONSTANTS.wetRoughness));
+    expect(branchedImplicitReads(shader), "reads in a branch").toEqual([]);
+  });
+
+  it("when it is grass, then no water stands on it", () => {
+    expect(groundShader(SURFACE.grass)).not.toContain(POOL_WAVE);
+  });
+});

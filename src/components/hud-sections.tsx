@@ -17,6 +17,8 @@ import {
   VibrateOff,
   Volume2,
   VolumeX,
+  Droplets,
+  Sparkles,
   Zap,
 } from "lucide-react";
 import type { HudProps } from "@/components/hud";
@@ -220,6 +222,21 @@ function PlaybackSection({ state, engine }: HudProps) {
           Boost zoom
         </Toggle>
       </div>
+      {state.webgpu ? (
+        <div className="flex items-center gap-2" title="What FX ultra draws on WebGPU">
+          <span className="hud-label w-12 shrink-0">Ultra</span>
+          <div className="grid flex-1 grid-cols-2 gap-1">
+            <Toggle on={state.reflections} changed={ch("refl")} label="Toggle street reflections on the cars" onClick={() => engine.current?.setReflections(!state.reflections)}>
+              <Sparkles />
+              Reflections
+            </Toggle>
+            <Toggle on={state.puddles} changed={ch("puddle")} label="Toggle puddles on wet pavement" onClick={() => engine.current?.setPuddles(!state.puddles)}>
+              <Droplets />
+              Puddles
+            </Toggle>
+          </div>
+        </div>
+      ) : null}
       <div className="flex items-center gap-2">
         <span className="hud-label relative w-12 shrink-0">
           FX

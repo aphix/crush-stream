@@ -11,7 +11,7 @@ import { PISTON_ORBIT_RATE, PistonBank } from "../present/engine-pistons.ts";
 import { DoorRam } from "../present/engine-doors.ts";
 import { sliceSpeed } from "../contact/sat.ts";
 import { PACE_BUDGET_MS, SimPacer } from "./sim-pace.ts";
-import { QUALITY_QUERY, SETTING_KEY } from "./constants.ts";
+import { QUALITY_QUERY, SETTING_KEY, SUN_EDGE_QUERY } from "./constants.ts";
 import { PoseBlend } from "../present/pose-blend.ts";
 import { INITIAL_HUD, type HudStore } from "../hud/hud-store.ts";
 import { easeTimeScale, PRE_IMPACT_LEAD, preImpact, stepPhase, struck } from "../match/phase.ts";
@@ -133,6 +133,7 @@ import { SKINS_A_FRAME } from "../net/net-view.ts";
 import { RaceDirector } from "./engine-race.ts";
 import { ReelDirector } from "./engine-highlights.ts";
 import { PodiumDirector } from "./engine-podium.ts";
+import { PUDDLES } from "../present/puddles.ts";
 import { TrackArt } from "../present/track-art.ts";
 import { reliefForTier } from "../present/surface-relief.ts";
 import { EngineGarage } from "./engine-garage.ts";
@@ -398,7 +399,12 @@ export class CrashEngine extends EngineGarage {
     const driverLook = (car: number) => this.ragdolls.carDriverLook(car);
     const uniform = (car: number, cop: boolean) => this.ragdolls.uniformOn(car, cop);
     // After the renderer's scene matrix update, before culling/upload: every render path draws current wheels, lamps, parts and seated drivers.
-    this.scene.onBeforeRender = () => {
+    this.scene.onBeforeRender = (_renderer, _scene, camera) => {
+      // WebGPU's shadow pass is a render of the scene inside the main one (WebGL's never comes here): what it draws was synced as the main one began.
+      if (camera === this.sun.shadow.camera) {
+        lapPart(PART.main);
+        return;
+      }
       lapPart(PART.matrices);
       const drawn = this.drawnCars();
       this.wheels.sync(drawn, this.glOrNull);
@@ -409,6 +415,9 @@ export class CrashEngine extends EngineGarage {
       this.seated.sync(this.showGarage || this.showShowcase ? [] : drawn, driverLook, uniform, this.awayCar(), this.parkedEmpty, this.riders);
       this.coverBatch.sync(drawn);
       lapPart(PART.batches);
+    };
+    this.scene.onAfterRender = (_renderer, _scene, camera) => {
+      if (camera === this.sun.shadow.camera) lapPart(PART.shadow);
     };
 
     this.debris = new DebrisSystem(this.scene);
@@ -520,6 +529,8 @@ export class CrashEngine extends EngineGarage {
     this.cine.marks.phone = !desktop;
     this.cine.post.phone = !desktop;
     this.stage.phone = !desktop;
+    // `?sunedge=hard` keeps desktop High's plain sun shadow edge for the session (bench A/B).
+    this.stage.hardSun = new URLSearchParams(window.location.search).get(SUN_EDGE_QUERY) === "hard";
     setReliefDevice(desktop);
     this.cine.setTier(fxParam === "ultra" ? "high" : (fxParam ?? INITIAL_HUD.fxTier));
     // `?sky=0|1|auto|on|off` pins the Sky setting for the session (bench A/B).
@@ -1018,7 +1029,7 @@ export class CrashEngine extends EngineGarage {
         else {
           // The look goes back when the art leaves, as WebGL's disposal does: the deferred disposal would recolour the next course's lit stage.
           art.release();
-          void this.afterWarm(() => art.dispose());
+          void this.webgpu.mirror.settled().then(() => this.afterWarm(() => art.dispose()));
         }
       },
       drawsFar: (trackId) => this.drawsFar(trackId),
@@ -1785,6 +1796,9 @@ export class CrashEngine extends EngineGarage {
     if (!this.skipDraw) {
       this.scene.sync(this.warmsInFlight === 0);
       lapPart(PART.scenery);
+      const ultra = this.cine.tier === "ultra";
+      PUDDLES.value = ultra && this.puddles ? 1 : 0;
+      this.webgpu?.mirror.aim(ultra && this.reflections ? this.race.courseGroup : null, this.watchedCar()?.group.position ?? null);
       this.cine.render(this.scene, this.camera, wallDt, this.markFocus());
       this.frameDrawn();
     }

@@ -771,6 +771,10 @@ export abstract class EngineCore {
   protected rumble = INITIAL_HUD.rumble;
   /** The boost zoom blur while the car the view follows, driven or watched, boosts (the HUD's Boost zoom setting). */
   protected boostZoom = INITIAL_HUD.boostZoom;
+  /** The user's Reflections setting: Ultra on WebGPU mirrors the street in the cars (`StreetMirror`). */
+  protected reflections = INITIAL_HUD.reflections;
+  /** The user's Puddles setting: Ultra on WebGPU stands water on wet pavement (`puddle-nodes.ts`). */
+  protected puddles = INITIAL_HUD.puddles;
   private readonly rumbleFx: Rumble = { weak: 0, strong: 0, ms: 0 };
   /** Seconds until the slide's buzz may play again: it waits out a hit's or a landing's longer effect, which a new effect would cut short. */
   private slideClock = 0;

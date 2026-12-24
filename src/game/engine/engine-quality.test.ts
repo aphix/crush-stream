@@ -22,7 +22,7 @@ const MAX_REACH = 2;
 /** The city's own far plane and fog density, from its environment (defaults 900 m and 0.0035 where the course leaves them out). */
 const COURSE = parseTrack(city).environment;
 
-describe("given the real engine on a page whose URL says ?draw=max&scale=1.5&shadow=high", () => {
+describe("given the real engine on a page whose URL says ?draw=max&scale=1.5&shadow=high&sunedge=hard", () => {
   // One engine for the file: a second `CrashEngine` in the same process never resolves `ready`.
   let engine: CrashEngine;
   let hud: HudStore;
@@ -35,7 +35,7 @@ describe("given the real engine on a page whose URL says ?draw=max&scale=1.5&sha
 
   beforeAll(async () => {
     stubBrowser();
-    Object.assign(globalThis, { location: { pathname: "/", search: "?draw=max&scale=1.5&shadow=high", hash: "", href: "http://x/", origin: "http://x" } });
+    Object.assign(globalThis, { location: { pathname: "/", search: "?draw=max&scale=1.5&shadow=high&sunedge=hard", hash: "", href: "http://x/", origin: "http://x" } });
     hud = new HudStore();
     engine = await bootEngine({ hud });
   });
@@ -95,5 +95,17 @@ describe("given the real engine on a page whose URL says ?draw=max&scale=1.5&sha
     expect(sunShadow(), "phone, auto, Ultra on: Ultra raises the map, the box stays the phone's").toBe("2048 18");
     stage.setUltraShadow(0);
     expect(sunShadow(), "phone, auto, Ultra off").toBe("512 18");
+  });
+
+  it("when a desktop draws FX high, then the sun's shadow keeps the one-texel edge the URL asked for, and is soft once the page does not ask", () => {
+    const stage = engine["stage"];
+    // As above: the test engine is a phone until the stage says desktop.
+    stage.phone = false;
+    engine.setFxTier("high");
+    runSeconds(engine, 0.1);
+    expect(engine["sun"].shadow.radius, "?sunedge=hard").toBe(1);
+    stage.hardSun = false;
+    runSeconds(engine, 0.1);
+    expect(engine["sun"].shadow.radius, "not asked").toBeGreaterThan(1);
   });
 });

@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import { RenderPipeline, type WebGPURenderer } from "three/webgpu";
+import { inTurn } from "../kernel/scalar.ts";
 import { stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { standInRenderer } from "./gpu-device.test-util.ts";
 import { PostDrive, type PostKind } from "./gpu-frame.ts";
 import { LookChains } from "./look-chains.ts";
 import { SceneEnvironment } from "./scene-environment.ts";
+import { StreetMirror } from "./street-mirror.ts";
 import { makeFramePipeline } from "./webgpu-boot.ts";
 
 stubBrowser();
@@ -23,7 +25,7 @@ function hazyScene(wall: THREE.Mesh): THREE.Scene {
 
 /** The native frame pipeline of `scene`, its pass drawn with `samples` of MSAA. */
 function nativePipeline(renderer: WebGPURenderer, scene: THREE.Scene, samples = 0) {
-  return makeFramePipeline({ renderer, looks: new LookChains(renderer), environment: new SceneEnvironment() }, scene, new THREE.PerspectiveCamera(), false, 1, samples, "none", new PostDrive());
+  return makeFramePipeline({ renderer, looks: new LookChains(renderer), environment: new SceneEnvironment(), mirror: new StreetMirror(), turn: inTurn() }, scene, new THREE.PerspectiveCamera(), false, 1, samples, "none", new PostDrive());
 }
 
 /** The native pipeline of a hazy scene with one wall, whose draws are noted and not made: which render pipeline each used, whether that one had to build its shader first, and the clear and fog colours it drew with. */
@@ -44,6 +46,17 @@ async function compiledFrame() {
   await frame.compile();
   return { frame, draws, compiles, wall, depthOf, colours };
 }
+
+describe("given a scene compiled again and again, as each warm-up does", () => {
+  it("when the compiles have ended, then three counts its nested draws as before the first: it files every draw by that count, and one off, the next frame would make all its records anew", async () => {
+    const { renderer } = await standInRenderer();
+    const depthOf = (): number => Reflect.get(renderer, "_callDepth");
+    const frame = nativePipeline(renderer, hazyScene(new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial())));
+    const before = depthOf();
+    for (let warm = 0; warm < 3; warm++) await frame.compile();
+    expect(depthOf()).toBe(before);
+  });
+});
 
 describe("given the WebGPU frame's pipeline once its scene is compiled", () => {
   it("when it is primed and the FX tiers' post chains are then drawn in turn, then none builds its shader again", async () => {

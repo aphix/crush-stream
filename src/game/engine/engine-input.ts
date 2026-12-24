@@ -503,6 +503,18 @@ export abstract class EngineInput extends EngineRigs {
     this.emitHud();
   }
 
+  /** The street mirrored in the cars on or off (Ultra on WebGPU draws it). */
+  setReflections(on: boolean): void {
+    this.reflections = on;
+    this.emitHud();
+  }
+
+  /** Puddles on wet pavement on or off (Ultra on WebGPU draws them). */
+  setPuddles(on: boolean): void {
+    this.puddles = on;
+    this.emitHud();
+  }
+
   /** The Debug slider `id` (`KNOBS`) to `value`, clamped to its range; the camera and the solver read it live, the HUD and the share URL follow. */
   setKnob(id: KnobId, value: number): void {
     const knob = KNOBS.find((k) => k.id === id);
@@ -688,6 +700,12 @@ export abstract class EngineInput extends EngineRigs {
         break;
       case "bzoom":
         this.setBoostZoom(D.boostZoom);
+        break;
+      case "refl":
+        this.setReflections(D.reflections);
+        break;
+      case "puddle":
+        this.setPuddles(D.puddles);
         break;
       case "cars":
         this.setCarCount(D.carCount);

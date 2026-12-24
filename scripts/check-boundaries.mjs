@@ -294,6 +294,8 @@ const HOT = {
   "src/game/world/openworld/place-footprints.ts": ["inside"],
   "src/game/present/ragdoll-walker.ts": ["stagger", "rootSpeedAlong", "holdGun", "holdCup", "holdLoad", "heldArm"],
   "src/game/present/ragdoll-loose.ts": ["topUnder"],
+  "src/game/present/street-mirror.ts": ["aim", "follow", "draw", "look", "begin", "light", "pictures"],
+  "src/game/vehicle/street-node.ts": ["show", "setSky"],
   "src/game/contact/tether.ts": ["solveTethers", "prepare", "holds", "wanted", "pull", "tensionAfter", "wear", "push", "pointVelocity", "inverseMassAt", "placeEnd", "anchor", "setDrawn"],
 };
 const KNOB_CONTEXTS = new Set(["kernel", "world", "deform", "vehicle", "contact", "scenes", "ai"]);

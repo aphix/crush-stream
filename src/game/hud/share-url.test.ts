@@ -235,6 +235,21 @@ describe("given the boost zoom setting in a share link (bzoom)", () => {
   });
 });
 
+describe("given what only Ultra on WebGPU draws, in a share link", () => {
+  for (const { it: name, key, field } of [
+    { it: "the street reflections", key: "refl", field: "reflections" },
+    { it: "the puddles", key: "puddle", field: "puddles" },
+  ] as const) {
+    it(`when ${name} are on, the default, then nothing is written; when they are off, then ${key}=0 is, and it reads back off, while a junk value reads as on`, () => {
+      expect(encodeShare({ ...DEFAULTS, [key]: INITIAL_HUD[field] })).toBe("");
+      const s: ShareState = { ...DEFAULTS, [key]: false };
+      expect(encodeShare(s)).toBe(`${key}=0`);
+      expect(decodeShare(`#${encodeShare(s)}`)[key]).toBe(false);
+      expect(decodeShare(`${key}=maybe`)[key]).toBe(true);
+    });
+  }
+});
+
 describe("given a camera slider in a share link, keyed cam.<chase path>", () => {
   it("when one slider is off its default, then only its key is written, one at its default is dropped even when set explicitly, and the fragment reads back", () => {
     expect(encodeShare({ ...DEFAULTS, "cam.pos.lon": 9.5 })).toBe("cam.pos.lon=9.5");

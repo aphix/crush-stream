@@ -4,6 +4,7 @@ import type { WebGPURenderer } from "three/webgpu";
 import "../kernel/rapier-node.test-util.ts";
 import { HudStore } from "../hud/hud-store.ts";
 import { GpuFrame } from "../present/gpu-frame.ts";
+import { StreetMirror } from "../present/street-mirror.ts";
 import { shaderRenderer } from "../present/wgsl-build.test-util.ts";
 import { setGround } from "../world/ground.ts";
 import { COURSE_LOOK } from "../world/openworld/openworld-constants.ts";
@@ -36,7 +37,7 @@ describe("given a page drawing the open world with WebGPU, whose first course's 
   beforeAll(async () => {
     globalThis.location.hash = "#scene=openworld&seed=beef";
     const pipeline = { render() {}, setFraction() {}, setPost() {}, reset() {}, dispose() {}, compile: () => Promise.resolve(), prime() {}, compileLooks: () => Promise.resolve() };
-    engine = new CrashEngine(element(), new HudStore(), element(), { renderer: silentRenderer(), frame: new GpuFrame(() => pipeline), adapterName: "stub", timed: false, onLost() {}, prefilter: (equirect) => equirect });
+    engine = new CrashEngine(element(), new HudStore(), element(), { renderer: silentRenderer(), frame: new GpuFrame(() => pipeline), mirror: new StreetMirror(), adapterName: "stub", timed: false, onLost() {}, prefilter: (equirect) => equirect });
     await engine.ready;
     engine.fadeScenes = false;
     await engine.warmsIdle();
@@ -90,7 +91,7 @@ describe("given a page booting with WebGPU, whose spark, glass and streak pools 
         return Promise.resolve();
       },
     };
-    engine = new CrashEngine(element(), new HudStore(), element(), { renderer: silentRenderer(), frame: new GpuFrame(() => pipeline), adapterName: "stub", timed: false, onLost() {}, prefilter: (equirect) => equirect });
+    engine = new CrashEngine(element(), new HudStore(), element(), { renderer: silentRenderer(), frame: new GpuFrame(() => pipeline), mirror: new StreetMirror(), adapterName: "stub", timed: false, onLost() {}, prefilter: (equirect) => equirect });
     try {
       await engine.ready;
       expect(atCompile.length, "control: the pools were read at the boot compile").toBe(3);

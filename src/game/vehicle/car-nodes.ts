@@ -9,6 +9,7 @@ import type { Tone } from "./car-tones.ts";
 import { type CarLook, carLookOf, followed, geometryFloat, geometryVec2, normalBeforeLayers, type Rgb, type Scalar, vertexFloat, vertexVec4 } from "./car-look-stack.ts";
 import { FITTED_OVER, FITTING_ATTRIBUTE, FITTING_TONE, GLASS_ATTRIBUTE, PRIMER_ATTRIBUTE, PRIMER_MATERIAL } from "./constants.ts";
 import { MATERIAL_STRENGTH } from "./material-class.ts";
+import { STREET } from "./street-node.ts";
 
 /**
  * The WebGPU graphs of the car materials' patches (`car-materials.ts`): each adds layers to its node material's stack (`car-look-stack.ts`)
@@ -262,6 +263,7 @@ function candyFilm(w: PrimerWeights, colour: Rgb, coat: { direct: Rgb; indirect:
 }
 
 function primerNodes(node: NodeMaterial): void {
+  node.envNode = STREET.onCars;
   const look = carLookOf(node);
   const rank = look.beginPatch();
   look.shared.primer = () => ({ candyW: primerWeights(look).candyW, creaseW: primerWeights(look).wear?.creaseW ?? float(0) });
@@ -312,6 +314,7 @@ function lampPick<T>(fitting: Scalar, rest: T, pick: (isLamp: Node<"bool">, look
 }
 
 function fittingNodes(node: NodeMaterial): void {
+  node.envNode = STREET.onCars;
   const look = carLookOf(node);
   const rank = look.beginPatch();
   const fitting = geometryFloat(FITTING_ATTRIBUTE);
@@ -331,6 +334,7 @@ function fittingNodes(node: NodeMaterial): void {
 // --- withGlassTone ----------------------------------------------------------------------------------------------------
 
 function glassNodes(node: NodeMaterial): void {
+  node.envNode = STREET.onCars;
   const look = carLookOf(node);
   const rank = look.beginPatch();
   const tone = geometryVec2(GLASS_ATTRIBUTE);
