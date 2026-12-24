@@ -104,7 +104,7 @@ function tuckOuterEnd(geo: THREE.BufferGeometry, loft: THREE.BufferGeometry, sid
     const [uy, uz] = [(y - wy) / r, (z - wz) / r];
     let skin = Infinity;
     for (let seek = LINER_SKIN.from; seek <= LINER_SKIN.to + 1e-9; seek += LINER_SKIN.step) {
-      const x = skinX(loft, side, y + uy * seek, z + uz * seek);
+      const x = loftSideX(loft, side, y + uy * seek, z + uz * seek);
       if (x > -Infinity) skin = Math.min(skin, x);
     }
     if (skin === Infinity) continue;
@@ -227,7 +227,7 @@ function lipSection(flare: number, width: number, stepped: boolean): (readonly [
  * The drawn loft's outermost side (m, |x|) on side `side` at height `y`, station `z`: off its own triangles between the two rings `z`
  * falls between (`loft`'s first ring × slices vertices, as `loftFromRings` lays them out). -Infinity where no side triangle spans (y, z).
  */
-function skinX(loft: THREE.BufferGeometry, side: number, y: number, z: number): number {
+export function loftSideX(loft: THREE.BufferGeometry, side: number, y: number, z: number): number {
   const { ring: n, slices } = loft.userData.loft as { ring: number; slices: number };
   const pos = loft.getAttribute("position");
   let s = 0;
@@ -243,11 +243,14 @@ function skinX(loft: THREE.BufferGeometry, side: number, y: number, z: number): 
     const x = pos.getX(a) + u * (pos.getX(b) - pos.getX(a)) + v * (pos.getX(c) - pos.getX(a));
     if (x * side > best) best = x * side;
   };
-  for (let i = 0; i < n; i++) {
-    const a = s * n + i;
-    const b = s * n + ((i + 1) % n);
-    tri(a, b, a + n);
-    tri(b, b + n, a + n);
+  // A ring's low points may stand at an arch's leg off its own station (`moveLegPoints`): the gaps either side are looked through too.
+  for (let gap = Math.max(s - 1, 0); gap <= Math.min(s + 1, slices - 2); gap++) {
+    for (let i = 0; i < n; i++) {
+      const a = gap * n + i;
+      const b = gap * n + ((i + 1) % n);
+      tri(a, b, a + n);
+      tri(b, b + n, a + n);
+    }
   }
   return best;
 }
@@ -333,7 +336,7 @@ export function archLipGeometry(style: BodyStyle, loft: THREE.BufferGeometry): T
       const overOpening = (y < wy ? Math.abs(z - wz) : hypot2(z - wz, (y - wy) / (style.arch.rise ?? 1))) <= style.arch.radius + LIP_OVER_SKIN;
       for (const [out, off, t] of section) {
         let skin = -Infinity;
-        for (let seek = Math.max(out, 0); skin === -Infinity && seek <= Math.max(out, 0) + LIP_SEEK; seek += 0.005) skin = skinX(loft, side, y + uy * seek, z + uz * seek);
+        for (let seek = Math.max(out, 0); skin === -Infinity && seek <= Math.max(out, 0) + LIP_SEEK; seek += 0.005) skin = loftSideX(loft, side, y + uy * seek, z + uz * seek);
         if (skin === -Infinity) throw new Error(`${style.id}: no body side under the arch lip at y ${y}, z ${z}`);
         positions.push(side * (skin + (end ? Math.min(off, 0) : off)), y + uy * out, z + uz * out);
         tone.push(overOpening ? t : 0);
