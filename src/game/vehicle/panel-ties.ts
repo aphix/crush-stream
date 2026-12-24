@@ -347,7 +347,10 @@ class RowBuild {
       }
     }
     const mean = way.map((_, place) => way.reduce((sum, one, k) => (lead[k] === place ? sum.add(one) : sum), new THREE.Vector3()).normalize());
-    for (const [place, first] of lead.entries()) mean[first]!.toArray(this.ways, place * 3);
+    for (const [place, first] of lead.entries()) {
+      const { x, y, z } = mean[first]!;
+      this.ways.splice(place * 3, 3, x, y, z);
+    }
     return lead;
   }
 
