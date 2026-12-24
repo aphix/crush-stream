@@ -41,6 +41,8 @@ export class SeatDraw {
   private room = { vertices: 0, indices: 0 };
   /** Per buffer (`attributes`, the seat rows, the index), where the writes three has not uploaded yet begin (an item, Infinity: none): a rebuild marks only the seats it moved, and a buffer resets when three's upload of it calls back. */
   private readonly pending: Float64Array;
+  /** One reused update range a texture row: `addUpdateRange` would build new ones every frame a seat moves. */
+  private readonly rowRanges: readonly { start: number; count: number }[];
   /** `seated` materials by their base. */
   private readonly flat = new Map<THREE.Material, THREE.Material>();
 
@@ -51,6 +53,7 @@ export class SeatDraw {
     const rows = Math.ceil((capacity * SEAT_TEXELS) / SEAT_TEXTURE_WIDTH);
     this.data = new Float32Array(SEAT_TEXTURE_WIDTH * rows * 4);
     this.texture = new THREE.DataTexture(this.data, SEAT_TEXTURE_WIDTH, rows, THREE.RGBAFormat, THREE.FloatType);
+    this.rowRanges = Array.from({ length: rows }, (_, r) => ({ start: r * SEAT_TEXTURE_WIDTH * 4, count: 0 }));
     this.packed = new Int32Array(capacity);
     this.built = new Int32Array(capacity);
     this.attributes = ["position", "normal", "uv", "color", ...(look === "tint" ? [PAINTED_ATTRIBUTE] : [])];
@@ -102,9 +105,12 @@ export class SeatDraw {
     this.dirty = false;
     const t = this.texture;
     const floats = n * SEAT_TEXELS * 4;
-    const row = SEAT_TEXTURE_WIDTH * 4;
     t.clearUpdateRanges();
-    for (let s = 0; s < floats; s += row) t.addUpdateRange(s, Math.min(row, floats - s));
+    for (let r = 0; r < this.rowRanges.length && this.rowRanges[r]!.start < floats; r++) {
+      const range = this.rowRanges[r]!;
+      range.count = Math.min(SEAT_TEXTURE_WIDTH * 4, floats - range.start);
+      t.updateRanges.push(range);
+    }
     t.needsUpdate = true;
   }
 

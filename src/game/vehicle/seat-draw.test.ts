@@ -85,3 +85,22 @@ describe("given a draw whose packed seats change from the middle", () => {
     expect(draw.triangles, "triangles billed").toBe(5);
   });
 });
+
+describe("given a draw of 200 seats, whose data fills one row of the seat texture and starts a second", () => {
+  it("when the seats move on every sync, then each upload is the rows in use, a range a row, and reuses the same range objects", () => {
+    const draw = new SeatDraw(VARIANTS, new THREE.MeshBasicMaterial(), 200, "none");
+    const move = (x: number): void => {
+      draw.begin();
+      for (let s = 0; s < 200; s++) draw.put(0, new THREE.Matrix4().makeTranslation(x, 0, 0), WHITE);
+      draw.end();
+    };
+    move(1);
+    const sent = [...draw.texture.updateRanges];
+    draw.texture.clearUpdateRanges();
+    move(2);
+    const { updateRanges } = draw.texture;
+    // A row holds 1024 texels of 4 floats, a seat 6 texels.
+    expect(updateRanges.map(({ start, count }) => `${start}+${count}`).join(), "the floats sent").toBe("0+4096,4096+704");
+    expect(updateRanges.every((range, r) => range === sent[r]), "the ranges sent before").toBe(true);
+  });
+});
