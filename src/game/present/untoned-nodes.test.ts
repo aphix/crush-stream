@@ -85,9 +85,10 @@ describe("given a frame of the tiers with no post chain, which WebGPU's pipeline
     });
   }
 
-  it("when nothing is done about it, then the day's horizon comes out over 30 of 255 too bright (control: the tone mapping does move a sky)", () => {
+  it("when nothing is done about it, then the day's horizon comes out over 30 of 255 too bright in red (control: the tone mapping does move a sky)", () => {
     const own = new THREE.Color(DAY_HORIZON);
-    expect(greenOf(toned(own)) - greenOf(own)).toBeGreaterThan(30);
+    const redOf = (colour: THREE.Color): number => colour.getHex() >> 16;
+    expect(redOf(toned(own)) - redOf(own)).toBeGreaterThan(30);
   });
 
   it("when white is drawn by a material, as the clear colour and as the fog, then each comes out at 243 of 255: whiter would drown what it is averaged with", () => {
