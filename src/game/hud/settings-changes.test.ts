@@ -90,6 +90,7 @@ describe("given the settings menu, where each setting is a group of HUD fields w
       rumble: false,
       boostZoom: false,
       reflections: false,
+      puddles: false,
       webgpu: true,
       carCount: 9,
       speedMin: 3,

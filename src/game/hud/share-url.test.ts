@@ -235,14 +235,19 @@ describe("given the boost zoom setting in a share link (bzoom)", () => {
   });
 });
 
-describe("given the street reflections' setting in a share link (refl)", () => {
-  it("when they are on, the default, then nothing is written; when they are off, then refl=0 is, and it reads back off, while a junk value reads as on", () => {
-    expect(encodeShare({ ...DEFAULTS, refl: INITIAL_HUD.reflections })).toBe("");
-    const s: ShareState = { ...DEFAULTS, refl: false };
-    expect(encodeShare(s)).toBe("refl=0");
-    expect(decodeShare(`#${encodeShare(s)}`).refl).toBe(false);
-    expect(decodeShare("refl=maybe").refl).toBe(true);
-  });
+describe("given what only Ultra on WebGPU draws, in a share link", () => {
+  for (const { it: name, key, field } of [
+    { it: "the street reflections", key: "refl", field: "reflections" },
+    { it: "the puddles", key: "puddle", field: "puddles" },
+  ] as const) {
+    it(`when ${name} are on, the default, then nothing is written; when they are off, then ${key}=0 is, and it reads back off, while a junk value reads as on`, () => {
+      expect(encodeShare({ ...DEFAULTS, [key]: INITIAL_HUD[field] })).toBe("");
+      const s: ShareState = { ...DEFAULTS, [key]: false };
+      expect(encodeShare(s)).toBe(`${key}=0`);
+      expect(decodeShare(`#${encodeShare(s)}`)[key]).toBe(false);
+      expect(decodeShare(`${key}=maybe`)[key]).toBe(true);
+    });
+  }
 });
 
 describe("given a camera slider in a share link, keyed cam.<chase path>", () => {

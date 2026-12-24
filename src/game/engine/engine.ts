@@ -133,6 +133,7 @@ import { SKINS_A_FRAME } from "../net/net-view.ts";
 import { RaceDirector } from "./engine-race.ts";
 import { ReelDirector } from "./engine-highlights.ts";
 import { PodiumDirector } from "./engine-podium.ts";
+import { PUDDLES } from "../present/puddles.ts";
 import { TrackArt } from "../present/track-art.ts";
 import { reliefForTier } from "../present/surface-relief.ts";
 import { EngineGarage } from "./engine-garage.ts";
@@ -1800,7 +1801,9 @@ export class CrashEngine extends EngineGarage {
     if (!this.skipDraw) {
       this.scene.sync(this.warmsInFlight === 0);
       lapPart(PART.scenery);
-      this.webgpu?.mirror.aim(this.reflections && this.cine.tier === "ultra" ? this.race.courseGroup : null, this.watchedCar()?.group.position ?? null);
+      const ultra = this.cine.tier === "ultra";
+      PUDDLES.value = ultra && this.puddles ? 1 : 0;
+      this.webgpu?.mirror.aim(ultra && this.reflections ? this.race.courseGroup : null, this.watchedCar()?.group.position ?? null);
       this.cine.render(this.scene, this.camera, wallDt, this.markFocus());
       this.frameDrawn();
     }

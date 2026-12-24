@@ -54,6 +54,7 @@ export abstract class EngineShare extends EngineReel {
       rumble: this.rumble,
       bzoom: this.boostZoom,
       refl: this.reflections,
+      puddle: this.puddles,
       // Automatic: the machine chose the tier (`AutoFx`), so the URL does not pin it.
       fx: this.autoFx.auto ? null : this.cine.tier,
       fxd: this.fxDensity,
@@ -170,6 +171,7 @@ export abstract class EngineShare extends EngineReel {
       if (differs("rumble")) this.setRumble(t.rumble);
       if (differs("bzoom")) this.setBoostZoom(t.bzoom);
       if (differs("refl")) this.setReflections(t.refl);
+      if (differs("puddle")) this.setPuddles(t.puddle);
       if (differs("fxd")) this.setFxDensity(t.fxd);
       if (differs("cel")) this.setCelLook(t.cel);
       if (differs("psky")) this.setProceduralSky(t.psky);

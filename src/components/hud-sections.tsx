@@ -17,6 +17,7 @@ import {
   VibrateOff,
   Volume2,
   VolumeX,
+  Droplets,
   Sparkles,
   Zap,
 } from "lucide-react";
@@ -228,6 +229,10 @@ function PlaybackSection({ state, engine }: HudProps) {
             <Toggle on={state.reflections} changed={ch("refl")} label="Toggle street reflections on the cars" onClick={() => engine.current?.setReflections(!state.reflections)}>
               <Sparkles />
               Reflections
+            </Toggle>
+            <Toggle on={state.puddles} changed={ch("puddle")} label="Toggle puddles on wet pavement" onClick={() => engine.current?.setPuddles(!state.puddles)}>
+              <Droplets />
+              Puddles
             </Toggle>
           </div>
         </div>

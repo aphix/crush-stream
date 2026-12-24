@@ -258,6 +258,8 @@ export type CrashHudState = {
   boostZoom: boolean;
   /** FX Ultra on WebGPU: paint, chrome and glass mirror the street round the car (a setting; on by default). */
   reflections: boolean;
+  /** FX Ultra on WebGPU, Wet on: puddles stand on the pavement (a setting; on by default). */
+  puddles: boolean;
   /** The frame is drawn by WebGPU: the settings of what only it draws are on screen. */
   webgpu: boolean;
   /** The player's car type (slot 0; every car in the Stack): a `DRIVER_CARS` id. */
@@ -420,6 +422,7 @@ export const INITIAL_HUD: CrashHudState = {
   rumble: true,
   boostZoom: true,
   reflections: true,
+  puddles: true,
   webgpu: false,
   playerCar: DRIVER_CARS[0]!.id,
   mouseLook: false,
