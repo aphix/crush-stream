@@ -13,8 +13,8 @@ import { wrapAngle } from "../present/walker-math.ts";
 import { nearestRoad } from "./engine-headless.test-util.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
 
-/** A tap of R acts on the release, a frame on (s). */
-const TAP_S = 0.3;
+/** Long enough after a reset for what it did to show (s). */
+const AFTER_RESET_S = 0.3;
 /** How far the law leads him (m), and the longest his walker takes to get there (s). */
 const LED_M = 5;
 const LED_WITHIN_S = 8;
@@ -92,8 +92,8 @@ describe("given the real engine on the open world, the player on foot on the par
   it("when the law has him, then no control of his acts: R does not put him in a car, and the walking keys do not move him", () => {
     const stood = busted();
     const where = car().group.position.clone();
-    rig.press("KeyR");
-    rig.run(TAP_S);
+    rig.holdReset();
+    rig.run(AFTER_RESET_S);
     rig.hold("KeyW", 1);
     expect(rig.phase(), "he is in custody").toBe("arrested");
     expect(rig.engine["ragdolls"].walker.active, "his walker is still out on the street").toBe(true);
@@ -128,13 +128,13 @@ describe("given the real engine on the open world, the player on foot on the par
     expect(eye.distanceTo(patrol().group.position), "the camera is by the patrol car").toBeLessThan(eye.distanceTo(car().group.position));
   });
 
-  it("when a patrol car has him and he presses R, then his car stays where it was left", () => {
+  it("when a patrol car has him and he holds R, then his car stays where it was left", () => {
     busted();
     const where = car().group.position.clone();
     law().taken(1);
     rig.run(0.3);
-    rig.press("KeyR");
-    rig.run(TAP_S);
+    rig.holdReset();
+    rig.run(AFTER_RESET_S);
     expect(rig.phase(), "still in custody").toBe("arrested");
     expect(car().group.position.distanceTo(where), "his car was not reset to its spawn").toBeLessThan(STAYS_M);
   });
