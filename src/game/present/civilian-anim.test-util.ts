@@ -44,10 +44,10 @@ export const posed = (changes: Partial<ActivityPose>, smoothing?: PoseSmoothing,
   return body;
 };
 
-/** Clip `name` at `clock` seconds with the time left in it a finite clip has. */
-export const clipAt = (name: ActivityName, clock: number, changes: Partial<ActivityPose> = {}): Capture => {
+/** Clip `name` at `clock` seconds with the time left in it a finite clip has; with `smoothing`, as the crowd draws it. */
+export const clipAt = (name: ActivityName, clock: number, changes: Partial<ActivityPose> = {}, smoothing?: PoseSmoothing): Capture => {
   const seconds = ACTIVITY_SECONDS[name];
-  return posed({ activity: ACTIVITY[name], clock, left: seconds > 0 ? seconds - clock : ACTIVITY_OPEN_ENDED, ...changes });
+  return posed({ activity: ACTIVITY[name], clock, left: seconds > 0 ? seconds - clock : ACTIVITY_OPEN_ENDED, ...changes }, smoothing);
 };
 
 export const pointOn = (body: Capture, part: number, local: THREE.Vector3): THREE.Vector3 => local.applyQuaternion(body.turns[part]!).add(body.centres[part]!);

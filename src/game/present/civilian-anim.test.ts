@@ -4,6 +4,7 @@ import { ACTIVITY, ACTIVITY_OPEN_ENDED, ACTIVITY_SECONDS, ARREST, type ActivityN
 import { carDoorOpenness } from "../ai/civilians/civilian-car-door.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { FOREARM_LENGTH, SIP } from "./civilian-anim-rig.ts";
+import { PoseSmoothing } from "./civilian-anim-smoothing.ts";
 import { ankle, type Capture, clipAt, elbow, facing, FOREARM, gap, handTip, HEAD, hip, leaning, MINUS_X, PLUS_X, pointOn, posed, SHIN, THIGH, TIGHT, TORSO, UPPER_ARM, WALKING } from "./civilian-anim.test-util.ts";
 import { HAND_LENGTH } from "./dummy-fit.ts";
 import { CUP_IN_HAND, Cups } from "./hand-items.ts";
@@ -437,10 +438,14 @@ describe("given an activity that starts or ends while she walks", () => {
     const seconds = Math.max(ACTIVITY_SECONDS[name] + 0.3, 4);
     let worstDistance = 0;
     let worstAngle = 0;
-    let before = clipAt(name, 0, WITH_PARTNER);
+    // As the crowd draws it: a clip that plants a walker's feet does so in one frame, which the smoothing eases.
+    const smoothing = new PoseSmoothing(1);
+    smoothing.begin(0, FRAME_SECONDS);
+    let before = clipAt(name, 0, WITH_PARTNER, smoothing);
     for (let frame = 1; frame * FRAME_SECONDS < seconds; frame++) {
       const clock = frame * FRAME_SECONDS;
-      const now = clipAt(name, clock, { ...WITH_PARTNER, stride: WALKING.stride + frame * 0.12 });
+      smoothing.begin(frame, FRAME_SECONDS);
+      const now = clipAt(name, clock, { ...WITH_PARTNER, stride: WALKING.stride + frame * 0.12 }, smoothing);
       const step = gap(before, now);
       worstDistance = Math.max(worstDistance, step.distance);
       worstAngle = Math.max(worstAngle, step.angle);

@@ -87,7 +87,7 @@ export class PoseSmoothing {
   /**
    * Civilian `civilian`'s brain pose (`pose`'s x, z, yaw, speed and stride) becomes what is drawn: her spot a low-pass of the brain's (never over `MAX_LAG` behind), her speed the metres that
    * drawn spot moved a second, her stride phase on by those metres (at the stride length that pace takes, as the foot cops'), her facing turned at a limited rate, `pose.turnLeft` what is left of the turn. The first drawn frame, or a jump past `TELEPORT`, copies the brain's.
-   * On a stoop's spur she sets off only as she comes to face her way: gliding backwards up the steps as she turns round took her feet through the next riser.
+   * On a stoop's steps she sets off only as she comes to face her way: gliding backwards up them as she turns round took her feet through the next riser. Not on the flat, where the law's suspects are marked `onSpur` too.
    */
   walk(civilian: number, pose: ActivityPose): void {
     pose.turnLeft = 0;
@@ -104,7 +104,7 @@ export class PoseSmoothing {
       return;
     }
     const off = pose.yaw - this.drawnYaw[civilian]!;
-    const facing = pose.onSpur ? Math.max(0, Math.cos(off)) : 1;
+    const facing = pose.onSpur && pose.y > 0 ? Math.max(0, Math.cos(off)) : 1;
     const left = gap * (1 - this.posShare * facing);
     const behind = Math.min(left, MAX_LAG);
     const share = 1 - behind / (gap + STILL_SPEED);

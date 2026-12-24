@@ -810,6 +810,7 @@ export function poseActivity(sink: PoseSink, slot: number, pose: ActivityPose, s
   solveHands();
   sip(pose);
   if (!pose.gazed) lookAtPartner(pose);
-  smoothing?.apply(civilian, pose.activity, pose.speed > WALKING_ABOVE ? 1 : 0, channels);
+  // Feet a clip plants have stopped walking: a clip begins in the walk's pose and plants them a frame later, which is eased as a stop is.
+  smoothing?.apply(civilian, pose.activity, pose.speed > WALKING_ABOVE && channels[CHANNEL.plant]! < 1 ? 1 : 0, channels);
   renderRig(sink, slot, pose, channels);
 }

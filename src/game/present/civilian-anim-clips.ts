@@ -206,8 +206,11 @@ const BLOCK: ClipSpec = {
   ],
 };
 
-/** `plant` so far past 1 (`solveLegs` caps it) that the feet are planted from the first frame of a clip's blend to the last: planted by the blend's own share, the hips sink faster than the legs bend and the shoes go through the floor. */
-const PLANTED_THROUGHOUT = 100;
+/**
+ * `plant` so far past 1 (`solveLegs` caps it) that the feet are planted from the first frame of a clip's blend to the last, however little of the clip that frame holds: planted by the blend's own share, the hips sink faster
+ * than the legs bend and the shoes go through the floor; let go while the clip still runs, a walker's feet jump to her stride in a frame (`PoseSmoothing` eases only what a change of clip does).
+ */
+const PLANTED_THROUGHOUT = 1e9;
 
 const HIT: ClipSpec = {
   blendIn: 0.04,

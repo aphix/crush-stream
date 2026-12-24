@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { ACTIVITY, ACTIVITY_OPEN_ENDED } from "../ai/civilians/civilian-activity.ts";
+import { ACTIVITY, ACTIVITY_OPEN_ENDED, ACTIVITY_SECONDS } from "../ai/civilians/civilian-activity.ts";
 import { STRIDE_RADIANS_PER_METRE } from "../ai/civilians/civilian-crowd-constants.ts";
 import { neuroticismOf } from "../ai/civilians/civilian-temperament.ts";
+import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { DOOR, type Frontage, stoopStepRange } from "../world/openworld/openworld-facade-solids.ts";
 import { Stoops } from "../world/openworld/openworld-stoops.ts";
@@ -252,14 +253,62 @@ describe("given a civilian whose brain walks east, then turns a corner to walk n
   });
 });
 
+describe("given a civilian punched as she walks on at 1.4 m/s", () => {
+  /** The furthest (m) either ankle moves against her body in one frame of `dt` s, walking for a second, struck at stride `phase` (never, with `struck` false), and walking on for a second. */
+  function furthestFootStep(dt: number, phase: number, struck: boolean): number {
+    const smoothing = new PoseSmoothing(1);
+    let furthest = 0;
+    let before: THREE.Vector3[] | null = null;
+    for (let frame = 0; frame * dt < 2 + ACTIVITY_SECONDS.hit; frame++) {
+      const since = frame * dt - 1;
+      const isHit = struck && since >= 0 && since < ACTIVITY_SECONDS.hit;
+      const pose: ActivityPose = { ...STANDING, z: frame * dt * WALK_SPEED, speed: WALK_SPEED, stride: phase + frame * dt * WALK_SPEED * STRIDE_RADIANS_PER_METRE };
+      if (isHit) Object.assign(pose, { activity: ACTIVITY.hit, clock: since, left: ACTIVITY_SECONDS.hit - since });
+      smoothing.begin(frame + 1, dt);
+      smoothing.walk(0, pose);
+      const body = posed(pose, smoothing);
+      const feet = [MINUS_X, PLUS_X].map((side) => ankle(body, side).sub(new THREE.Vector3(pose.x, 0, pose.z)));
+      if (before !== null) for (const side of [MINUS_X, PLUS_X]) furthest = Math.max(furthest, feet[side]!.distanceTo(before[side]!));
+      before = feet;
+    }
+    return furthest;
+  }
+
+  it.each([FRAME_HZ, FAST_DISPLAY_HZ])("when the flinch comes and goes at %i Hz, then neither foot moves over twice as far in a frame as in her walk (it jumped 260 mm in one as the flinch ended)", (hz) => {
+    for (let phase = 0; phase < 2 * Math.PI; phase += Math.PI / 6) {
+      const walking = furthestFootStep(1 / hz, phase, false);
+      expect(walking, "control: her feet move as she walks (m a frame)").toBeGreaterThan(0.5 / hz);
+      expect(furthestFootStep(1 / hz, phase, true), `struck at stride ${phase.toFixed(2)}: the furthest a foot moves in a frame (m)`).toBeLessThan(2 * walking);
+    }
+  });
+});
+
+describe("given a suspect the law leads along a flat street, marked as on a door's spur", () => {
+  it("when she turns a street corner, then she is drawn where one not so marked is: she does not pause to turn", () => {
+    const corner = (onSpur: boolean): number[] => {
+      const drawn: number[] = [];
+      const TURN_AT = 30;
+      drive(FRAME_SECONDS, 60, (frame, pose) => {
+        const [before, after] = [Math.min(frame, TURN_AT), Math.max(0, frame - TURN_AT)];
+        Object.assign(pose, { x: after * WALK_SPEED * FRAME_SECONDS, y: 0, z: before * WALK_SPEED * FRAME_SECONDS, yaw: after > 0 ? QUARTER_TURN : 0, speed: WALK_SPEED, onSpur });
+      }, (pose) => drawn.push(pose.x, pose.z));
+      return drawn;
+    };
+    expect(firstMismatch(corner(true), corner(false), 0), "the first coordinate that differs").toBeUndefined();
+  });
+});
+
 describe("given a civilian who stands on a stoop's steps facing the street and is set off up them, behind her", () => {
   const DT = FRAME_SECONDS;
   const PACE = 1.4;
   const STAND_FRAMES = 30;
+  /** The third step's top (m). */
+  const STEP_HEIGHT = 0.54;
 
   it("when she is drawn, then her spot stays where it is until she has turned half round, and she is never over MAX_LAG behind", () => {
     const brain = (frame: number, pose: ActivityPose): void => {
       const walked = Math.max(0, frame - STAND_FRAMES + 1);
+      pose.y = STEP_HEIGHT;
       pose.z = walked * PACE * DT;
       pose.yaw = walked === 0 ? Math.PI : 0;
       pose.speed = walked === 0 ? 0 : PACE;
