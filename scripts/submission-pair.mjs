@@ -67,8 +67,8 @@ const sum = (list, of) => list.reduce((total, one) => total + of(one), 0);
 const signed = (value, decimals) => `${value > 0 ? "+" : ""}${shown(value, decimals)}`;
 const afterSwitch = (hitch) => hitch.causes.includes("setting-switch");
 
-/** The scale a run's scene was drawn at. */
-const sceneScale = (settings) => settings.sceneScale ?? settings.pixelRatio;
+/** The scale a run's scene was drawn at, to two decimals: in a browser zoomed out to 90 % WebGL holds the page's raw 0.8955 and WebGPU 0.9. */
+const sceneScale = (settings) => Math.round((settings.sceneScale ?? settings.pixelRatio) * 100) / 100;
 
 /** The page a run's canvas filled (CSS px), to a pixel or two: the canvas is the page times its ratio, floored. */
 const pageOf = ({ canvas, pixelRatio }) => canvas.split("x").map((pixels) => Math.round(pixels / pixelRatio)).join("x");

@@ -115,6 +115,13 @@ describe("given two runs of one map that held different settings", () => {
       for (const name of ["window", "abDraw max", "abFxScale low@1"]) expect(rowOf(lines, name)?.[1], `${name}'s fps`).toBe("100 / 100");
     });
   }
+
+  it("when both ran in a browser zoomed out to about 90 %, then every cell is compared, though WebGL holds the page's raw ratio as its scale and WebGPU a rounded one", () => {
+    const zoomed = { pixelRatio: 0.8955223880597015, canvas: "2292x1432" };
+    const lines = pairTables([card("one", { renderer: "webgpu", settings: { ...zoomed, sceneScale: 0.9 } }), card("two", { settings: { ...zoomed, sceneScale: zoomed.pixelRatio } })], ["one", "two"]);
+    expect(lines.filter((line) => line.startsWith("Not compared")), "cells listed apart").toHaveLength(0);
+    expect(rowOf(lines, "window")?.[1], "the window's fps").toBe("100 / 100");
+  });
 });
 
 describe("given a loop that ran two cycles", () => {
