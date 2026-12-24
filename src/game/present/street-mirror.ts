@@ -38,6 +38,8 @@ export class StreetMirror {
   private readonly at = new THREE.Vector3();
   private course: THREE.Object3D | null = null;
   private parts = 0;
+  /** The course's copies have their shaders and are recorded: the cube can be drawn. */
+  private built = false;
   private frame = 0;
   private face = 0;
   /** Which of the node's two cubes is being drawn. */
@@ -59,9 +61,9 @@ export class StreetMirror {
   /** Before a frame of `scene` is drawn: at most one face of the cube. Leaves its own target on the renderer. */
   draw(renderer: WebGPURenderer, scene: THREE.Scene): void {
     this.follow(scene);
-    if (this.wanted !== this.course || (this.course !== null && this.course.children.length !== this.parts)) this.stand(this.wanted, scene);
-    if (this.course === null || ++this.frame % EVERY !== 0) return;
-    if (this.face === 0 && !this.begin(renderer, scene)) return;
+    if (this.wanted !== this.course || (this.course !== null && this.course.children.length !== this.parts)) this.stand(this.wanted, scene, renderer);
+    if (!this.built || ++this.frame % EVERY !== 0) return;
+    if (this.face === 0 && !this.begin(scene)) return;
     const alpha = renderer.getClearAlpha();
     renderer.getClearColor(this.clear as never);
     // Alpha 0 is where the cube holds nothing and the sky shows.
@@ -79,8 +81,8 @@ export class StreetMirror {
   }
 
   /** A new round of the six faces from where the car stands now; false when it has not moved and nothing it mirrors changed. */
-  private begin(renderer: WebGPURenderer, scene: THREE.Scene): boolean {
-    const { rig, stage, at } = this;
+  private begin(scene: THREE.Scene): boolean {
+    const { rig, at } = this;
     const pictures = this.pictures(scene);
     const eye = rig.position;
     const moved = Math.abs(at.x - eye.x) + Math.abs(at.y + EYE_HEIGHT - eye.y) + Math.abs(at.z - eye.z) >= STEP;
@@ -89,14 +91,16 @@ export class StreetMirror {
       this.recorded = pictures;
       this.bundle.needsUpdate = true;
     }
-    if (rig.coordinateSystem !== renderer.coordinateSystem) {
-      rig.coordinateSystem = renderer.coordinateSystem;
-      rig.updateCoordinateSystem();
-    }
     eye.set(at.x, at.y + EYE_HEIGHT, at.z);
     rig.updateMatrixWorld(true);
-    stage.fog = scene.fog;
-    lendEnvironment(scene, stage);
+    this.light(scene);
+    return true;
+  }
+
+  /** The stage in the haze, sky and lamps `scene` has now. */
+  private light(scene: THREE.Scene): void {
+    this.stage.fog = scene.fog;
+    lendEnvironment(scene, this.stage);
     for (const [light, own] of this.lights) {
       own.color.copy(light.color);
       own.intensity = light.intensity;
@@ -104,7 +108,6 @@ export class StreetMirror {
       if (light instanceof THREE.DirectionalLight && own instanceof THREE.DirectionalLight) own.target.position.copy(light.target.position);
       if (light instanceof THREE.HemisphereLight && own instanceof THREE.HemisphereLight) own.groundColor.copy(light.groundColor);
     }
-    return true;
   }
 
   /** Changes when a recorded draw no longer holds what its material shows: a picture that arrived, another sky. */
@@ -117,9 +120,13 @@ export class StreetMirror {
     return sum;
   }
 
-  /** Copies `course` onto the stage, nothing of it for null; the cube is not mirrored until its six faces show it. */
-  private stand(course: THREE.Object3D | null, scene: THREE.Scene): void {
+  /**
+   * Copies `course` onto the stage, nothing of it for null; the cube is not mirrored until its six faces show it. The copies' shaders are built between the next frames, then their draws
+   * recorded: three compiles nothing that is in a bundle, and the first draw would build them all in its frame.
+   */
+  private stand(course: THREE.Object3D | null, scene: THREE.Scene, renderer: WebGPURenderer): void {
     STREET_NODE.amount.value = 0;
+    this.built = false;
     this.face = 0;
     this.recorded = -1;
     this.course = course;
@@ -129,12 +136,13 @@ export class StreetMirror {
     for (const [source, look] of this.looks) if (look !== source) look.dispose();
     this.looks.clear();
     if (course === null) return;
-    this.bundle = new BundleGroup();
+    const copies: THREE.Mesh[] = [];
     course.updateMatrixWorld(true);
     course.traverseVisible((object) => {
-      if (object instanceof THREE.Mesh) this.copy(object);
+      const own = object instanceof THREE.Mesh ? this.copy(object) : null;
+      if (own !== null) copies.push(own);
     });
-    this.stage.add(this.bundle);
+    this.stage.add(...copies);
     scene.traverseVisible((object) => {
       if (!isLamp(object)) return;
       const own = lampOf(object);
@@ -142,15 +150,34 @@ export class StreetMirror {
       this.stage.add(own);
       if (own instanceof THREE.DirectionalLight) this.stage.add(own.target);
     });
+    this.light(scene);
+    const { rig } = this;
+    if (rig.coordinateSystem !== renderer.coordinateSystem) {
+      rig.coordinateSystem = renderer.coordinateSystem;
+      rig.updateCoordinateSystem();
+    }
+    const bundle = new BundleGroup();
+    this.bundle = bundle;
+    renderer.setRenderTarget(STREET_NODE.targets[this.back], 0);
+    renderer.compileAsync(this.stage, rig.children[0] as THREE.PerspectiveCamera).then(
+      () => {
+        // Another course has come since.
+        if (this.bundle !== bundle) return;
+        bundle.add(...copies);
+        this.stage.add(bundle);
+        this.built = true;
+      },
+      (err: unknown) => console.error("Crush Stream street reflections failed to build", err),
+    );
   }
 
-  /** `mesh` drawn again on the stage from its own geometry and instances. */
-  private copy(mesh: THREE.Mesh): void {
+  /** `mesh` to be drawn again from its own geometry and instances; null for one the cube leaves out. */
+  private copy(mesh: THREE.Mesh): THREE.Mesh | null {
     const { geometry, material } = mesh;
-    if (Array.isArray(material)) return;
+    if (Array.isArray(material)) return null;
     if (mesh instanceof THREE.InstancedMesh) {
       if (geometry.boundingSphere === null) geometry.computeBoundingSphere();
-      if (geometry.boundingSphere!.radius < SMALL) return;
+      if (geometry.boundingSphere!.radius < SMALL) return null;
     }
     let look = this.looks.get(material);
     if (look === undefined) this.looks.set(material, (look = mirrored(material)));
@@ -167,7 +194,7 @@ export class StreetMirror {
     own.matrixAutoUpdate = false;
     own.matrixWorldAutoUpdate = false;
     own.matrixWorld.copy(mesh.matrixWorld);
-    this.bundle.add(own);
+    return own;
   }
 }
 
