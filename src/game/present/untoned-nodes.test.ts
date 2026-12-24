@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import { vec3, vec4 } from "three/tsl";
 import { MeshBasicNodeMaterial, RenderPipeline } from "three/webgpu";
 import { element, stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { must } from "../kernel/must.test-util.ts";
 import { TIME_OF_DAY } from "../match/types.ts";
+import { drawNextFrame, standInRenderer } from "./gpu-device.test-util.ts";
 import { valueOf } from "./node-graph.test-util.ts";
 import { SKY_LOOKS } from "./sky-dome.ts";
 import { renderUntoned, skipToneMapping } from "./untoned-nodes.ts";
@@ -91,6 +92,29 @@ describe("given a frame of a tier with a post chain, which tone maps the sky as 
   it("when a material that skips tone mapping is drawn, then it writes its own colour", () => {
     const own = new THREE.Color(DAY_HORIZON);
     expect(apart(writtenFor(own), own)).toBeLessThan(TOLERANCE);
+  });
+});
+
+describe("given a shop's sign that WebGPU draws frame after frame with nothing about it changing", () => {
+  it("when the FX tier goes from one with a post chain to one without and back, then the draw reads the inverse's scale in that frame alone, and no shader is built after the first", async () => {
+    const { renderer, gpu } = await standInRenderer();
+    installNodePatches(renderer.library);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial({ toneMapped: false }));
+    sign.frustumCulled = false;
+    const scene = new THREE.Scene().add(sign);
+    const camera = new THREE.PerspectiveCamera();
+    const builds = vi.spyOn(Object(renderer.backend), "createNodeBuilder");
+    const chain = Object.assign(new RenderPipeline(renderer), { render: () => drawNextFrame(renderer, scene, camera) });
+    const scale = Math.fround(0.6 / EXPOSURE);
+    const readsScale = (): boolean => gpu.drawn.at(-1)!.split("|").some((held) => new Float32Array(Uint8Array.from(Buffer.from(held, "base64")).buffer).includes(scale));
+    const seen: boolean[] = [];
+    for (const plain of [false, false, true, false]) {
+      if (plain) renderUntoned(chain, scene, EXPOSURE);
+      else chain.render();
+      seen.push(readsScale());
+    }
+    expect(seen.join(), "the scale in each frame's draw").toBe("false,false,true,false");
+    expect(builds.mock.calls.length, "shaders built").toBe(1);
   });
 });
 
