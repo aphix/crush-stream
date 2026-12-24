@@ -908,17 +908,18 @@ export class DeformableCar extends CarParts {
     const pose = this.coverPoses[i]!;
     if (!pose.equals(p.object.matrix)) {
       pose.copy(p.object.matrix);
-      this.coverSkins[i] = -1;
+      this.forgetCover(i);
     }
     if (drawn) {
       if (!this.coverStale(i)) return;
       this.raiseSkin();
-      this.layCover(i, this.body.geometry.getAttribute("position").array as Float32Array);
+      const skin = this.body.geometry.getAttribute("position").array as Float32Array;
+      if (!this.coverLies(i, skin)) this.layCover(i, skin);
       this.coverSkins[i] = this.skinSerial;
       return;
     }
     // A torn one leaves from the sim's bake.
-    this.coverSkins[i] = -1;
+    this.forgetCover(i);
     if (!this.deform.skinBaked) return;
     const geometry = tornSkinFor(this.body.geometry);
     this.deform.readBakedSkin(geometry);

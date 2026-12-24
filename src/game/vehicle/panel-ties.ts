@@ -74,7 +74,7 @@ interface PartAsBuilt {
 /**
  * What one panel or part keeps of the body's skin under it. It sinks the skin's places `hidden` (offsets of each one's first vertex), each along `ways` (unit, out of the panel, in its
  * frame): it hides the first `own` of them, the rest stand in view beside it. A row holds one point: `weights` of the skin's vertices `verts` (offsets, three a row), at least `gap` (m) under the panel's `face` (offsets, three a row);
- * `corners`: which of `hidden` its vertices are (-1: none, it stays), and `share`: how far each goes to sink the point by one. `lead`: of each of its own places, the first of those it goes in step with (`IN_STEP_M`); null where each goes its own way.
+ * `corners`: which of `hidden` its vertices are (-1: none, it stays), and `share`: how far each goes to sink the point by one. `lead`: of each of its own places, the first of those it goes in step with (`IN_STEP_M`); null where each goes its own way. `reads`: `verts`, each once.
  */
 export interface SinkRows {
   hidden: Int32Array;
@@ -82,6 +82,7 @@ export interface SinkRows {
   lead: Int32Array | null;
   ways: Float32Array;
   verts: Int32Array;
+  reads: Int32Array;
   weights: Float32Array;
   corners: Int32Array;
   share: Float32Array;
@@ -364,6 +365,7 @@ class RowBuild {
       lead,
       ways: Float32Array.from(this.ways),
       verts: Int32Array.from(this.verts),
+      reads: Int32Array.from(new Set(this.verts)),
       weights: Float32Array.from(this.weights),
       corners: Int32Array.from(this.corners),
       share: Float32Array.from(this.share),
