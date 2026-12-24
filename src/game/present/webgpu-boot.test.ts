@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
-import { RenderPipeline } from "three/webgpu";
+import { RenderPipeline, type WebGPURenderer } from "three/webgpu";
 import { stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { standInRenderer } from "./gpu-device.test-util.ts";
 import { PostDrive, type PostKind } from "./gpu-frame.ts";
@@ -10,27 +10,45 @@ import { makeFramePipeline } from "./webgpu-boot.ts";
 
 stubBrowser();
 
-/** The native frame pipeline of a scene with one wall in it, whose draws are noted and not made: which render pipeline each used and whether that one had to build its shader first. */
+/** The day's haze, which the scene of these rows is cleared to and fogged with. */
+const HAZE = 0xadc3c9;
+
+/** A scene with `wall` in it, in the day's haze. */
+function hazyScene(wall: THREE.Mesh): THREE.Scene {
+  const scene = new THREE.Scene().add(wall);
+  scene.background = new THREE.Color(HAZE);
+  scene.fog = new THREE.FogExp2(HAZE, 0.002);
+  return scene;
+}
+
+/** The native frame pipeline of `scene`, its pass drawn with `samples` of MSAA. */
+function nativePipeline(renderer: WebGPURenderer, scene: THREE.Scene, samples = 0) {
+  return makeFramePipeline({ renderer, looks: new LookChains(renderer), environment: new SceneEnvironment() }, scene, new THREE.PerspectiveCamera(), false, 1, samples, "none", new PostDrive());
+}
+
+/** The native pipeline of a hazy scene with one wall, whose draws are noted and not made: which render pipeline each used, whether that one had to build its shader first, and the clear and fog colours it drew with. */
 async function compiledFrame() {
   const { renderer } = await standInRenderer();
-  const draws: { pipeline: RenderPipeline; builds: boolean }[] = [];
+  const wall = new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial());
+  const scene = hazyScene(wall);
+  const colours = (): string => `${(scene.background as THREE.Color).getHexString()} ${scene.fog!.color.getHexString()}`;
+  const draws: { pipeline: RenderPipeline; builds: boolean; colours: string }[] = [];
   vi.spyOn(RenderPipeline.prototype, "render").mockImplementation(function (this: RenderPipeline) {
-    draws.push({ pipeline: this, builds: this.needsUpdate });
+    draws.push({ pipeline: this, builds: this.needsUpdate, colours: colours() });
     this.needsUpdate = false;
   });
   const depthOf = (): number => Reflect.get(renderer, "_callDepth");
-  const wall = new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial());
   const compiles: { depth: number; culled: boolean }[] = [];
   vi.spyOn(renderer, "compileAsync").mockImplementation(async () => void compiles.push({ depth: depthOf(), culled: wall.frustumCulled }));
-  const frame = makeFramePipeline({ renderer, looks: new LookChains(renderer), environment: new SceneEnvironment() }, new THREE.Scene().add(wall), new THREE.PerspectiveCamera(), false, 1, "none", new PostDrive());
+  const frame = nativePipeline(renderer, scene);
   await frame.compile();
-  return { frame, draws, compiles, wall, depthOf };
+  return { frame, draws, compiles, wall, depthOf, colours };
 }
 
 describe("given the WebGPU frame's pipeline once its scene is compiled", () => {
   it("when it is primed and the FX tiers' post chains are then drawn in turn, then none builds its shader again", async () => {
     const { frame, draws } = await compiledFrame();
-    frame.prime();
+    frame.prime(["none", "low", "high"]);
     expect(draws.filter(({ builds }) => builds).length, "chains built by the priming").toBe(3);
     draws.length = 0;
     const kinds: PostKind[] = ["high", "low", "none", "high"];
@@ -40,6 +58,20 @@ describe("given the WebGPU frame's pipeline once its scene is compiled", () => {
     }
     expect(draws.map(({ builds }) => builds).join(), "chains built by the switches").toBe("false,false,false,false");
     expect(new Set(draws.map(({ pipeline }) => pipeline)).size, "pipelines drawn").toBe(3);
+  });
+
+  it("when each post chain draws, then the one with no post draws the haze as the tone mapping's inverse has it, the others as it is, and the scene has its own colours back after each", async () => {
+    const { frame, draws, colours } = await compiledFrame();
+    const own = colours();
+    const after: string[] = [];
+    for (const kind of ["none", "low", "high"] as const) {
+      frame.setPost(kind);
+      frame.render();
+      after.push(colours());
+    }
+    expect(own, "control: the scene's own").toBe("adc3c9 adc3c9");
+    expect(draws.map((draw) => (draw.colours === own ? "own" : "inverted")).join(), "drawn with").toBe("inverted,own,own");
+    expect(after.every((seen) => seen === own), `after each frame: ${after.join(", ")}`).toBe(true);
   });
 
   it("when the scene is compiled, then it is one render deep, as the scene pass is inside the pipeline's quad, and the renderer's depth is put back", async () => {
@@ -52,5 +84,33 @@ describe("given the WebGPU frame's pipeline once its scene is compiled", () => {
     const { compiles, wall } = await compiledFrame();
     expect(compiles.map(({ culled }) => culled).join(), "culled at the compile").toBe("false");
     expect(wall.frustumCulled, "culled by the frames").toBe(true);
+  });
+});
+
+describe("given the WebGPU frame's native scene pass, whose targets three makes at its compile", () => {
+  /** The textures three made on the GPU for a pass of `samples`, each its name and the samples of its texels, and what the pass keeps of its multisampled ones when it ends. */
+  async function targetsOf(samples: number) {
+    const { renderer, gpu } = await standInRenderer();
+    const made = vi.spyOn(gpu, "createTexture");
+    const kept: string[] = [];
+    const compileAsync = renderer.compileAsync.bind(renderer);
+    vi.spyOn(renderer, "compileAsync").mockImplementation((...asked) => {
+      const target = renderer.getRenderTarget()!;
+      kept.push(`colour ${target.storeMultisampledColorBuffer}, depth ${target.storeMultisampledDepthBuffer}, resolved colour ${target.resolveColorBuffer}`);
+      return compileAsync(...asked);
+    });
+    await nativePipeline(renderer, hazyScene(new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial())), samples).compile();
+    const textures = made.mock.calls.map(([descriptor]) => `${Reflect.get(descriptor, "label")} ${Reflect.get(descriptor, "sampleCount")}`).filter((name) => /^(output|depth)/.test(name));
+    return { textures: textures.join(", "), kept: kept.join() };
+  }
+
+  it("when it has 4 samples, then three makes a 4-sample colour and depth beside the one-sample colour the post chain reads, resolves into that as the pass ends and keeps neither of the others", async () => {
+    const { textures, kept } = await targetsOf(4);
+    expect(textures).toBe("output 1, output-msaa 4, depth 4");
+    expect(kept).toBe("colour false, depth false, resolved colour true");
+  });
+
+  it("when it has none, then three makes a one-sample colour and depth alone (guard)", async () => {
+    expect((await targetsOf(0)).textures).toBe("output 1, depth 1");
   });
 });
