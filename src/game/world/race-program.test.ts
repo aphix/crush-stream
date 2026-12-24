@@ -45,7 +45,7 @@ describe("given a player on the default race options, running the bench's own ra
       const hud = w.race.hud();
       expect(hud.phase, "the bench race is racing").toBe("racing");
       expect(hud.trackName).toBe("Harbour Streets");
-      expect(hud.laps).toBe(9);
+      expect(hud.laps, "the city bench's own (`BENCH_LAPS`)").toBe(60);
       expect(hud.field).toBe(16);
       assertDefaultOptions(w, "while the bench race runs");
     });
