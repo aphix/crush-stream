@@ -19,6 +19,7 @@ const DOOR_YAW = 1.3;
 /** A kerb a hand's breadth over the road and a seat top over it: what the port gives, kept apart so a swap shows. */
 const FEET_Y = 0.12;
 const SEAT_Y = 0.62;
+const FLOOR_Y = 0.47;
 /** Seconds into the clip the society reads. */
 const CLIP_CLOCK = 0.5;
 /** What the relaxation leaves of an overlap (m). */
@@ -47,6 +48,7 @@ function crowdWithDriver(code: number | null, port: boolean) {
       door.yaw = DOOR_YAW;
       door.feetY = FEET_Y;
       door.surfaceY = SEAT_Y;
+      door.floorY = FLOOR_Y;
       return true;
     };
   }
@@ -68,6 +70,7 @@ describe.each([ACTIVITY.carIn, ACTIVITY.carOut])("given a resident the society h
     expect(yaw[driver], "yaw").toBeCloseTo(DOOR_YAW, 5);
     expect(feetY[driver], "feet").toBeCloseTo(FEET_Y, 5);
     expect(surfaceY[driver], "seat top").toBeCloseTo(SEAT_Y, 5);
+    expect(crowd.poses.floorY[driver], "her soles in the car").toBeCloseTo(FLOOR_Y, 5);
     expect(activity[driver], "activity").toBe(code);
     expect(activityClock[driver], "clock").toBeCloseTo(CLIP_CLOCK, 5);
     expect(activityLeft[driver], "left").toBeGreaterThan(0);

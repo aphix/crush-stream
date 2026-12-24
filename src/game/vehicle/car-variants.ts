@@ -246,6 +246,8 @@ interface BumperSpec {
   bandHalfWidth?: number;
   /** Drawn only: its cover wears the style's `details` as the body paint does, for the ones that lie where the cover hides the skin (an intake); absent, it is plain trim. */
   detailed?: boolean;
+  /** Knocked loose it sags but does not roll about the corner it hangs by: over a wide body whose skin a roll would bare. */
+  level?: boolean;
   /** A rear bumper drawn without the platform plate (its reference shows none): its tail trim draws nothing. */
   plateless?: boolean;
 }

@@ -53,6 +53,8 @@ const SAME_WALL_COS = 0.996;
 const SAME_WALL_GAP = 0.25;
 /** How far (m) past its footprint a prism still touches a car's doors and mirrors, and the margin the reach adds. */
 const DOOR_REACH = 0.3;
+/** The same for its trunk lid off its latch: a wagon's raised gate and a pickup's level one reach 0.44 m past it. */
+const LID_REACH = 0.5;
 /** The mass (kg) of a car a knocked prop's momentum share is taken against: a sedan's. */
 const KNOCK_CAR_MASS = 1400;
 /** The footprint's plan box on the car's flat axes (x min, x max, z min, z max): `planBox` grown by the drawn body at the car's tilt (a leaning car's: that body alone) and by a wreck's masses (`footprint`). */
@@ -440,11 +442,12 @@ function scrapeSide(car: DeformableCar, s: Surface, k: number, closing: number):
  */
 export function propContact(car: DeformableCar, i: number, solids: Surface, knocked: Uint8Array, hits: PropHits, dt: number): void {
   const pos = car.group.position;
+  const partReach = car.lidAngle() > 0 ? LID_REACH : DOOR_REACH;
   solids.prismQueries++;
   // No prism within the bound is none within the reach: most slices of most cars end here without measuring the body.
-  if (solids.prismsNear(pos.x, pos.z, footprintBound(car) + DOOR_REACH + aheadOf(car)) === 0) return;
+  if (solids.prismsNear(pos.x, pos.z, footprintBound(car) + partReach + aheadOf(car)) === 0) return;
   measure(car);
-  const count = solids.prismsNear(pos.x, pos.z, _span.reach + DOOR_REACH + _span.ahead);
+  const count = solids.prismsNear(pos.x, pos.z, _span.reach + partReach + _span.ahead);
   solids.prismsVisited += count;
   const list = solids.nearList;
   // Each prism counts the masses on its own face; the next slice's structure step asks whether any prism of the slice held some (`world-step.ts` zeroes the count before the pass), so the order the prisms are listed in decides nothing.

@@ -57,6 +57,14 @@ describe("given the walker's key line", () => {
     expect(footKeys(null, null), "in any other scene").not.toContain("interact");
   });
 
+  // mutation: sed -i 's/, "hold D-pad ↓ back to your car"\]/]/; s/, "hold R back to your car"\]/]/' src/game/hud/drive-keys.ts
+  it("when he is on foot in the open world, then the line says to hold the reset control to be back at his car: R on a keyboard, D-pad down on a pad; in any other scene, where it does nothing on foot, it is not named", () => {
+    expect(footKeys(null, null, { slot: 0 }), "keyboard").toContain("hold R back to your car");
+    expect(footKeys("xbox", null, { slot: 0 }), "pad").toContain("hold D-pad ↓ back to your car");
+    expect(footKeys(null, null), "keyboard, in any other scene").not.toContain("back to your car");
+    expect(footKeys("xbox", null), "pad, in any other scene").not.toContain("back to your car");
+  });
+
   it("when he is armed on a pad, then the line names the wheel on LB (L1), aim on LT (L2) and fire on RT (R2), and no RB weapon step", () => {
     const xbox = footKeys("xbox", null, { slot: 0 });
     expect(xbox).toContain("hold LB weapon wheel · tap LB arm / put away · LT aim · RT fire");

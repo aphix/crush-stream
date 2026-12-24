@@ -198,7 +198,9 @@ describe("given the bench result of a phone running the city course (the results
     expect(lines.some((l) => /^GPU {7}no timer query/.test(l))).toBeTruthy();
     expect(lines.some((l) => l.endsWith("2.7 steps/frame, 1.56 ms/step, 212 ms per sim-second, 3.4 fine-slice cuts/sim-s"))).toBeTruthy();
     expect(lines.some((l) => l.startsWith("fx tier: high 97 %, minimal 3 % (auto)") && l.includes("radial blur, grain 0.03"))).toBeTruthy();
-    expect(lines.some((l) => l.includes("PCF 2048x2048, 223 casters") && l.includes("pixel ratio 1.5 of device 2.625, canvas 1373x618, no MSAA"))).toBeTruthy();
+    expect(lines.some((l) => l.includes("PCF 2048x2048, 223 casters   pixel ratio 1.5 of device 2.625, canvas 1373x618, no MSAA")), "a card from before the sun edge was recorded").toBeTruthy();
+    const edged = describeBench({ ...RESULT, settings: { ...RESULT.settings, shadows: { ...RESULT.settings.shadows, radius: 1.4933 } } });
+    expect(edged.some((l) => l.includes("PCF 2048x2048, 223 casters, edge 1.5 texels   pixel ratio")), "the sun edge").toBeTruthy();
     expect(lines.some((l) => l === "depth: 24 bits (drawing buffer), subpixel 8 bits, fragment highp 23 bits, range 2^127..2^127, camera near 0.1 far 180, log depth off, coplanar layer shows at 0.063 px of slope or 62 steps")).toBeTruthy();
     const noDepth = describeBench({ ...RESULT, settings: { ...RESULT.settings, depth: { ...RESULT.settings.depth, bits: 16, contextDepth: false, fragmentHighFloat: null, logarithmicDepthBuffer: true } } });
     expect(noDepth.some((l) => l === "depth: 16 bits (drawing buffer, none requested), subpixel 8 bits, fragment highp not supported, camera near 0.1 far 180, log depth on, coplanar layer shows at 0.063 px of slope or 62 steps")).toBeTruthy();

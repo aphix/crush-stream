@@ -26,6 +26,8 @@ const GRIP_MISS = 0.01;
 const HEAD_ROOM = 0.02;
 /** The least room (m) between a seated head's highest point (any build, cap or hair) and the drawn roof skin over it. */
 const ROOF_CLEAR = 0.03;
+/** The most (degrees) a seated driver's gaze may stand off the level. */
+const GAZE_OFF = 5;
 /** The head's part and bone (`PARTS` row 1). */
 const HEAD_BONE = 1;
 /** The seated drivers' draw holds every build's figure in its one index: a seated driver's triangle budget. */
@@ -89,6 +91,15 @@ describe("given every style's seated driver", () => {
       }
       const head = carried(style, 1, new THREE.Vector3(...PARTS[1]!.c).setY(PARTS[1]!.c[1] + PARTS[1]!.h[1]));
       expect(head.y, `crown ${head.y.toFixed(3)} under a roof at ${roofAt(head.z, style).y.toFixed(3)}`).toBeLessThanOrEqual(roofAt(head.z, style).y - HEAD_ROOM);
+    });
+
+    test(`when the ${id}'s driver sits, then his face is to the road, not to the roof, and his skull stays on his neck`, () => {
+      const at = (rest: THREE.Vector3, k: number) => carried(style, k, rest);
+      const middle = new THREE.Vector3(...PARTS[HEAD_BONE]!.c);
+      const gaze = at(middle.clone().setZ(1), HEAD_BONE).sub(at(middle, HEAD_BONE));
+      expect(Math.abs(THREE.MathUtils.radToDeg(Math.atan2(gaze.y, gaze.z))), "degrees his gaze is off the level").toBeLessThan(GAZE_OFF);
+      const base = () => new THREE.Vector3(0, 1.55, 0);
+      expect(at(base(), HEAD_BONE).distanceTo(at(base(), 0)), "the skull's base off the neck").toBeLessThan(1e-3);
     });
 
     test(`when the ${id}'s driver sits, then every build's crown, cap and hair stand at least ${ROOF_CLEAR * 100} cm under the drawn roof's inner face`, () => {

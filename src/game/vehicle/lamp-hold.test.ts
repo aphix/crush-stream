@@ -40,9 +40,9 @@ describe("given each style's head and tail lamps, each held to the body's skin a
  * The furthest (cm) any point of a head or tail lens may stand off the skin that was under it, out or in, after the hits below: the worst measured of each style, rounded up. A lens is rigid and a dent
  * folds what is under it: held by one triangle, as it was, the worst were 4.26, 1.44, 1.66, 3.56, 2.42, 1.81 and 1.70.
  */
-const OFF_CM: Record<CarStyleId, number> = { sedan: 4, hatchback: 1.4, wagon: 0.8, coupe: 2, pickup: 1.5, police: 0.6, monster: 1 };
+const OFF_CM: Record<CarStyleId, number> = { sedan: 3.8, hatchback: 0.9, wagon: 0.8, coupe: 1.9, pickup: 1.3, police: 0.6, monster: 0.8 };
 /** How much further (cm) off than on its seat's own triangle alone the worst point of a lens may stand. */
-const WORSE_CM = 0.2;
+const WORSE_CM = 0.1;
 const HITS = ["corner hard", "front hard", "rear hard", "side light", "side hard"] as const;
 const ONE = new THREE.Vector3(1, 1, 1);
 type Lamp = DeformableCar["lamps"][number];
