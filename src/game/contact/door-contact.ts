@@ -373,11 +373,14 @@ function angleClearing(car: DeformableCar, hung: Hung, angle: number, box: Conta
  */
 export function shutLidOn(car: DeformableCar, box: ContactBox, dt: number, striker: DeformableCar | null): void {
   const angle = car.lidAngle();
-  // Within a door's shut width of its jam it is as shut as it goes: a wreck at rest against a wall asks nothing until its lid has risen that far.
-  if (angle - car.lidJam() < DOOR_SHUT || (!box.fixed && car.lidHangsOnStop()) || !lidMeetsBox(car, angle, box, striker)) return;
-  const clearing = angleClearing(car, TRUNK_LID, angle, box, striker);
+  // At its jam it is as shut as it goes. Every rise from there is met at once: let rise a door's shut width first, a held lid sawed 2 cm up and down for good.
+  if (angle <= car.lidJam() || (!box.fixed && car.lidHangsOnStop()) || !lidMeetsBox(car, angle, box, striker)) return;
+  // No shutting clears a jam that stands in the wall itself: a deck lid, clear of it on its stop, is left to come up.
+  if (box.fixed && lidMeetsBox(car, car.lidJam(), box, striker) && !lidMeetsBox(car, car.lidHinge().spec.stop, box, striker)) return;
+  // To its jam at most, where the crushed tail holds it and the wall alike, and at the rate of that way: read to the clearing angle past it, a held lid's hair of travel was a slam that wrenched it off.
+  const to = Math.max(angleClearing(car, TRUNK_LID, angle, box, striker), car.lidJam());
   const closing = hypot2(car.velocity.x - box.vx, car.velocity.z - box.vz);
-  car.shutLid(clearing, Math.min((angle - clearing) / dt, closing / car.lidHinge().spec.length));
+  car.shutLid(to, Math.min((angle - to) / dt, closing / car.lidHinge().spec.length));
   partHit.touched = true;
 }
 

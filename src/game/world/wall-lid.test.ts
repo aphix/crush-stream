@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { solidsOf, type PropCollider } from "./placements.ts";
-import { launch, makeWorld, tickWorld } from "../contact/crash-scenarios.test-util.ts";
+import { type CrashWorld, launch, makeWorld, PARKED, tickWorld } from "../contact/crash-scenarios.test-util.ts";
 import { sampleField } from "../contact/cage-outline.ts";
 import { propContact, type PropHits } from "../contact/prop-contact.ts";
 import { physicsSlice, sliceSpeed } from "../contact/sat.ts";
@@ -59,10 +59,10 @@ function drawnRear(car: DeformableCar): number {
 }
 
 /**
- * `car` rolling backward for `seconds` at `speed`, its lid `open` (rad), toward `wall`: how deep (m) the lid was ever drawn past the wall's face while it hung on the car, until the
- * car's own tail was at the wall (from there on the tail crumples and holds the lid at its crash pose, open or shut before).
+ * `car` rolling backward for `seconds` at `speed`, its lid `open` (rad), toward `wall`: how deep (m) the lid was `ever` drawn past the wall's face while it hung on the car, until the
+ * car's own tail was at the wall (from there on the tail crumples and moves the lid with it), and how deep it is drawn at the `end` (negative: clear of it).
  */
-function rollBack(car: DeformableCar, speed: number, open: number, wall: PropCollider, seconds: number): number {
+function rollBack(car: DeformableCar, speed: number, open: number, wall: PropCollider, seconds: number): { ever: number; end: number } {
   const solids = solidsOf([wall], []);
   const face = wall.z + HALF_THICK;
   launch(car, 0, 0, 0, 0, -speed);
@@ -71,7 +71,7 @@ function rollBack(car: DeformableCar, speed: number, open: number, wall: PropCol
   const world = newWorld([car]);
   world.fine = 1 / FINE_HZ;
   world.collide = (c, i, h) => propContact(c, i, solids, new Uint8Array(0), NO_HITS, h);
-  let deepest = 0;
+  let ever = 0;
   let clear = true;
   for (let left = seconds; left > 1e-5; ) {
     const h = Math.fround(physicsSlice(Math.min(left, FRAME), sliceSpeed(world.cars)));
@@ -79,9 +79,26 @@ function rollBack(car: DeformableCar, speed: number, open: number, wall: PropCol
     settleStep(world.cars, h, false);
     left -= h;
     clear &&= car.group.position.z + tail > face;
-    if (clear && !car.lidOff()) deepest = Math.max(deepest, face - drawnRear(car));
+    if (clear && !car.lidOff()) ever = Math.max(ever, face - drawnRear(car));
   }
-  return deepest;
+  return { ever, end: face - drawnRear(car) };
+}
+
+/** `world` run for `seconds`, `each` after every frame. */
+function runFor(world: CrashWorld, seconds: number, each: () => void = () => {}): void {
+  for (let f = 0; f < Math.round(seconds * FRAME_HZ); f++) {
+    tickWorld(world, FRAME);
+    each();
+  }
+}
+
+/** A parked `id` a `by` drives into from behind at `speed`, both with a foot on the brake. */
+function rearEnd(id: CarStyleId, by: CarStyleId, speed: number): { car: DeformableCar; striker: DeformableCar; world: CrashWorld } {
+  const car = parkedStyle(id);
+  const striker = parkedStyle(by);
+  launch(striker, 0, car.cage.fields.planBox[2]! - 0.3 - striker.cage.fields.planBox[3]!, 0, 0, speed);
+  const world = makeWorld([car, striker], false, false, PARKED);
+  return { car, striker, world };
 }
 
 /** The styles whose lid on its stop stands behind the bumper, and those whose lid stands over the deck there. */
@@ -100,11 +117,11 @@ describe("given a car with its gate open on its stop, rolling backward at a wall
       it(`when a ${id} backs into it at ${speed} m/s, then the wall shuts the gate only as far as it must, the gate stays on and is never drawn into the wall`, () => {
         const car = parkedStyle(id);
         const { stop } = car.lidHinge().spec;
-        const deepest = rollBack(car, speed, stop, wallAt(-3.4), 2);
-        const note = `drawn up to ${deepest.toFixed(3)} m into the wall, ${car.lidOff() ? "torn off" : `${car.lidAngle().toFixed(2)} rad open of ${stop.toFixed(2)}`}`;
+        const { ever } = rollBack(car, speed, stop, wallAt(-3.4), 2);
+        const note = `drawn up to ${ever.toFixed(3)} m into the wall, ${car.lidOff() ? "torn off" : `${car.lidAngle().toFixed(2)} rad open of ${stop.toFixed(2)}`}`;
         expect(car.velocity.z, "control: the wall stopped it (m/s, back is negative)").toBeGreaterThan(-0.1);
         expect(car.lidOff(), note).toBe(false);
-        expect(deepest, note).toBeLessThanOrEqual(LID_IN);
+        expect(ever, note).toBeLessThanOrEqual(LID_IN);
       });
     }
 
@@ -114,6 +131,72 @@ describe("given a car with its gate open on its stop, rolling backward at a wall
       rollBack(car, 4, stop, wallAt(-3.4, 2 + HALF_LONG), 1);
       expect(car.group.position.z, "control: it rolled past the wall's face").toBeLessThan(-3);
       expect(car.lidHinge().theta).toBe(stop);
+    });
+  }
+});
+
+describe("given a car with its deck lid shut, backing into a wall fast enough to spring it", () => {
+  for (const id of DECK_LIDS) {
+    it(`when a ${id} hits the wall at 9 m/s, then its lid ends up on its stop, over the crushed deck, and not in the wall`, () => {
+      const car = parkedStyle(id);
+      const { end } = rollBack(car, 9, 0, wallAt(-2.7), 2);
+      expect(car.lidOff(), "torn off").toBe(false);
+      expect(car.lidHinge().theta, `${end.toFixed(3)} m into the wall, open (rad)`).toBe(car.lidHinge().spec.stop);
+      expect(end, "how deep it is drawn in the wall at the end (m)").toBeLessThanOrEqual(LID_IN);
+    });
+  }
+});
+
+describe("given a car rear-ended by another that stays against its tail and holds its sprung lid down", () => {
+  const cases = [
+    { id: "hatchback", by: "sedan", speed: 13 },
+    { id: "wagon", by: "sedan", speed: 13 },
+    { id: "wagon", by: "pickup", speed: 13 },
+    { id: "hatchback", by: "pickup", speed: 18 },
+    { id: "wagon", by: "sedan", speed: 18 },
+  ] as const;
+  for (const { id, by, speed } of cases) {
+    it(`when the ${by} that hit the ${id} at ${speed} m/s is taken away after a second, then the gate comes up to its stop`, () => {
+      const { car, world } = rearEnd(id, by, speed);
+      runFor(world, 1);
+      const h = car.lidHinge();
+      expect(car.lidOff(), "control: still on the car").toBe(false);
+      expect(car.lidAngle(), "control: held down (rad)").toBeLessThan(h.spec.stop / 2);
+      runFor(makeWorld([car], false, false, PARKED), 3);
+      expect(h.theta).toBe(h.spec.stop);
+    });
+  }
+
+  it("when a pickup that hit a sedan at 13 m/s stands against its crushed tail, then the deck lid is not up through the pickup's nose", () => {
+    const { car, world } = rearEnd("sedan", "pickup", 13);
+    runFor(world, 1);
+    expect(car.lidOff(), "control: still on the car").toBe(false);
+    expect(car.lidHinge().latched, "control: sprung").toBe(false);
+    expect(car.lidHangsOnStop(), `${car.lidAngle().toFixed(2)} rad open`).toBe(false);
+  });
+
+  const pairs = [
+    { id: "hatchback", speed: 9 },
+    { id: "sedan", speed: 13 },
+    { id: "pickup", speed: 13 },
+  ] as const;
+  for (const { id, speed } of pairs) {
+    it(`when a pickup has hit the ${id} at ${speed} m/s and both have fallen asleep against each other, then the held lid does not move, and it comes up to its stop once the pickup is gone`, () => {
+      const { car, striker, world } = rearEnd(id, "pickup", speed);
+      runFor(world, 8);
+      expect([car.asleep, striker.asleep], "control: asleep").toEqual([true, true]);
+      expect(car.lidOff(), "control: still on the car").toBe(false);
+      const h = car.lidHinge();
+      expect(car.lidAngle(), "control: held down (rad)").toBeLessThan(h.spec.stop / 2);
+      let low = Infinity;
+      let high = -Infinity;
+      runFor(world, 1, () => {
+        low = Math.min(low, car.lidAngle());
+        high = Math.max(high, car.lidAngle());
+      });
+      expect(high - low, `the lid's swing over a second (rad), from ${low.toFixed(4)}`).toBeLessThan(1e-3);
+      runFor(makeWorld([car], false, false, PARKED), 3);
+      expect(h.theta).toBe(h.spec.stop);
     });
   }
 });
