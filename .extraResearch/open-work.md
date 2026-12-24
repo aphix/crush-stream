@@ -100,12 +100,13 @@ for code `main` had and removed).
 - **Monster, front crash bar with its bumper torn off.** 113 cm² more than as built shows, 67 before the bar was turned with its bumper's masses.
   The turn is right: the hit left the two masses 10 and 1 cm back, the bar turns 5 degrees with them, and nothing hides it from below once the bumper
   is gone, so more of it is seen from low before one corner and less from its side. The rear bar with its bumper torn off went from 15 to 25 cm².
-- **Monster, far door over its sill.** A 40 km/h flank hit drops the far door, shut, over the sill, which then stands before
-  541 cm² of it (542 before any skin was sunk). Letting the door's rim ride the skin as a lid's does left 492.
-  About half of that skin has no corner under the door, and it stands up to 9 cm before it: deeper sinking alone does not cure it. A deeper
-  limit (`DEEPEST_M`, `skin-sink.ts`) wants splitting in two, how far a vertex moves and when skin is no longer under a panel, the second
-  read inside the panel's outline and faded out, and the tyre, cover and guest rows read again.
-- **Wagon, front cover after a hard corner hit.** 186 cm² of skin before it, partly more than 4 cm out, partly with no corner hidden.
+- **Splitting `DEEPEST_M` (`skin-sink.ts`) is not worth it.** Measured 2026-12-24, how far a vertex moves apart from when skin is no longer under a panel: the
+  monster's far door stayed at 541 to 547 cm² and the coupe's at 29, for neither fault was about depth (the monster's shut door was drawn 7 cm off its opening on a wreck
+  on its roof, the coupe's skin was let back out by slivers; both cured, `liftDoor` and `IN_STEP_M`). Moving skin up to 6 or 8 cm takes a third off the wagon's
+  front cover (184 to 130 cm² after the hard corner hit) and turns a third to three quarters more of the skin in view past 30°.
+- **Wagon, front cover.** 184 cm² of skin before it after a hard corner hit, 94 after a hard nose hit, 139 after four hits, 1 cm deep on average. All of it comes from the
+  bumper's hang: laid on the dent and not hung, the cover shows none. The hang moves the cover over skin that was never under it, so no held point knows of it. The
+  hatchback's (9), the police car's rear (10) and the wagon's rear (18) are the same. Points found under the hung cover at each new skin would cure it.
 - **Sedan, struck head lamp after a hard nose hit.** 17 cm² of skin, 4 mm at most, before the lens (95 before the skin beside a
   lamp was sunk, 216 with nothing sunk). The wing crumples and the rigid lens slides 7 cm back over skin that stood 3 to 8 cm behind its tip
   as built, so no held point knows of it. Points held on whatever skin is under the lens now, found at each new skin, would cure it.
@@ -113,8 +114,8 @@ for code `main` had and removed).
 - **Lenses with a gap behind them.** A lens is rigid, so where a dent folds the skin under it one end stands off: over 8 mm off across 224 cm²
   of the coupe's after a hard corner hit (205 before the skin beside a lamp was sunk), 101 of the pickup's (74), 65 of the monster's (17).
 - **Coupe, plate.** 17 cm² of what it hangs on before it after a front hit, sunk or not; the cause is not found.
-- **Coupe, far door after a flank hit.** At 22 km/h the skin stands before 30 cm² of the shut far door, against the 10 held for the
-  hits `panels.test.ts` reads. No row holds it.
+- **Hatchback and wagon, far door after a faster flank hit.** At 30 and 32 km/h 6.5 and 9 cm² of skin stand before the hatchback's shut far door, at 26 to 36 up to 7 before
+  the wagon's, 4 mm at most: skin with no corner under the door, which sinking cannot reach. The other five styles show none from 10 to 40 km/h. No row holds these speeds.
 - **Wagon, struck front arch corner.** 23 cm² of skin before the bumper cover after a light hit (753 with nothing sunk). Sinking it
   further turns the skin in view beside it past 59°, seen as a slit. `car-bumper-drawn.test.ts` holds it to 25. It is
   not the cover's ties: tied by any of five rules it reads the same, as does the monster's rear cover (7 cm², held to 8).

@@ -241,6 +241,7 @@ export class SkinSink {
         deep[place] = Math.max(deep[place]!, Math.min(place < own ? DEEPEST_M : DEEPEST_BESIDE_M, (short * share[q]!) / along));
       }
     }
+    if (lead === null) return;
     // Each goes as far as the furthest it is in step with, whose first place is before it.
     for (let k = 0; k < own; k++) deep[lead[k]!] = Math.max(deep[lead[k]!]!, deep[k]!);
     for (let k = 0; k < own; k++) deep[k] = deep[lead[k]!]!;
