@@ -241,7 +241,7 @@ describe("given him on foot with a litter bin in his hands", () => {
   });
 
   for (const { how, act } of [
-    { how: "his car is brought to him with R", act: () => rig.press("KeyR") },
+    { how: "his car is brought to him with R", act: () => rig.holdReset() },
     { how: "he is arrested", act: () => rig.engine["openWorld"]["ports"].law!.footArrest.busted(0) },
   ]) {
     it(`when ${how}, then it leaves his hands for the ground, and a room hears that nobody holds it`, () => {
