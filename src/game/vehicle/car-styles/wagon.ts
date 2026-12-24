@@ -107,6 +107,8 @@ export const WAGON: BodyStyle = {
       plateless: true,
       // The reference's black valance: the fascia's own rows from its foot over the lip's crest, so nothing chords under the crest.
       band: [0.43, 0.53],
+      // As the front: rolled 8 degrees by a hard hit behind, it bared 18 cm².
+      level: true,
     },
   },
   // The reference's mirror: a black pod tapering gently to its nose, standing clear over the belt on a slim neck, about 4 cm past the body side, 19 cm along it; its inner face clear of the foot's.

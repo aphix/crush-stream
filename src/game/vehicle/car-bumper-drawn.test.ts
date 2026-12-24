@@ -158,17 +158,19 @@ describe("given a car whose bumper a light hit pushed in 5 cm", () => {
   }
 });
 
-describe("given a wagon whose front corner a hard hit knocked its bumper loose at", () => {
-  // mutation: sed -i '/^      level: true,/d' src/game/vehicle/car-styles/wagon.ts
-  it(`when it is looked at from thirty-six views outside, then the bumper sags without a roll, and no more than ${DENTED_CM2} cm² of its cover lies under the body's skin`, () => {
-    const car = carInFitState("wagon", "corner hard");
-    const bumper = car["bumperParts"][0];
-    expect(bumper.hingeT > 0.2 && !bumper.detached, `the control: knocked loose and still on (hinge ${bumper.hingeT.toFixed(2)})`).toBe(true);
-    expect(Math.abs(bumper.object.rotation.z), "rolled (rad)").toBe(0);
-    const { note, through } = new CarFit("wagon", "corner hard", car).rows("front cover")[0]!;
-    expect(note, "why its cover was not read").toBe("");
-    expect(through!.cm2, `cm² of cover under the skin, seen from ${through!.toEye.join()} at ${through!.at.join()}`).toBeLessThanOrEqual(DENTED_CM2);
-  });
+describe("given a wagon a hard hit knocked a bumper loose on", () => {
+  for (const [end, hit] of [["front", "corner hard"], ["rear", "rear hard"]] as const) {
+    // mutation: sed -i '/^      level: true,/d' src/game/vehicle/car-styles/wagon.ts
+    it(`when its ${end} is looked at from thirty-six views outside, then the bumper sags without a roll, and no more than ${DENTED_CM2} cm² of its cover lies under the body's skin`, () => {
+      const car = carInFitState("wagon", hit);
+      const bumper = car["bumperParts"][end === "front" ? 0 : 1];
+      expect(bumper.hingeT > 0.2 && !bumper.detached, `the control: knocked loose and still on (hinge ${bumper.hingeT.toFixed(2)})`).toBe(true);
+      expect(Math.abs(bumper.object.rotation.z), "rolled (rad)").toBe(0);
+      const { note, through } = new CarFit("wagon", hit, car).rows(`${end} cover`)[0]!;
+      expect(note, "why its cover was not read").toBe("");
+      expect(through!.cm2, `cm² of cover under the skin, seen from ${through!.toEye.join()} at ${through!.at.join()}`).toBeLessThanOrEqual(DENTED_CM2);
+    });
+  }
 });
 
 describe("given a car whose bumper carries a grille or a plate", () => {

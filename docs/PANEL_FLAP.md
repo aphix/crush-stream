@@ -40,7 +40,7 @@ part lifts off its body and settles, it never folds into it). No random draw: sp
   on a 5° slope); a point whose body skin is already in the road keeps to the skin (a sedan wreck drew its flap 4.2 cm in the road). Drawn only:
   the held shell is re-posed as the car moves over the road, and torn off it leaves bent as its hinge alone bends it, the pose
   replays already throw (`detachPart` poses it free);
-- hanging bumper: its roll about the corner it hangs by grows by the flutter (a `level` one, the wagon's front, has no other roll).
+- hanging bumper: its roll about the corner it hangs by grows by the flutter (a `level` one, either of the wagon's, has no other roll).
   The bumper's box stays 4 cm (`BUMPER_CLEAR`) above the ground under it: a bumper hangs rolled about its corner up to
   `BUMPER_ROLL` = 0.6 rad, cut (by halving, `hangBumper`) to the roll at which its free end rests on the road (a sedan's bumper rides
   ~0.16 m up: a few degrees, where 34° put the end 0.4-0.6 m under the road in the flagged clips E5YE-TN78, PPP0-2DJK and YYR3-TWJ4),
