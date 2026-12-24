@@ -6,18 +6,19 @@ import { EYE_HEIGHT, STREET_NODE } from "../vehicle/street-node.ts";
 /** A face of the cube is drawn every so many frames. */
 const EVERY = 2;
 const FACES = 6;
-/** The cube is drawn again once its car has moved this far (m). */
+/** The cube is drawn again once its car has moved this far (m), and for a car standing still every so many frames: the light turns, pictures arrive. */
 const STEP = 0.3;
+const REST = 120;
 const NEAR = 0.4;
 const FAR = 350;
 /** A prop smaller than this (m, its bounding sphere's radius) is not mirrored: it is a pixel or two there, and cars knock those about. */
 const SMALL = 1.2;
 
-/** `source` as the cube draws it: its colours and picture alone, lit. A course's own materials read the tyre marks' picture, which is another texture every few frames, and a recorded draw keeps the textures it was made with. */
+/** `source` as the cube draws it: itself, but a ground its colours and picture alone. It reads the tyre marks' picture, which is another texture every few frames, and a recorded draw keeps the textures it was made with. */
 function mirrored(source: THREE.Material): THREE.Material {
-  if (!(source instanceof THREE.MeshStandardMaterial)) return source;
-  const { color, map, vertexColors, emissive, emissiveIntensity, emissiveMap, alphaTest, side, transparent, opacity, depthWrite, polygonOffset, polygonOffsetFactor, polygonOffsetUnits } = source;
-  return new THREE.MeshStandardMaterial({ color, map, vertexColors, emissive, emissiveIntensity, emissiveMap, alphaTest, side, transparent, opacity, depthWrite, polygonOffset, polygonOffsetFactor, polygonOffsetUnits, roughness: 1, metalness: 0 });
+  if (!(source instanceof THREE.MeshStandardMaterial) || source.userData.ground === undefined) return source;
+  const { color, map, vertexColors, side, depthWrite, polygonOffset, polygonOffsetFactor, polygonOffsetUnits } = source;
+  return new THREE.MeshStandardMaterial({ color, map, vertexColors, side, depthWrite, polygonOffset, polygonOffsetFactor, polygonOffsetUnits, roughness: 1, metalness: 0 });
 }
 
 function isLamp(object: THREE.Object3D): object is THREE.DirectionalLight | THREE.HemisphereLight | THREE.AmbientLight {
@@ -41,6 +42,8 @@ export class StreetMirror {
   /** The course's copies have their shaders and are recorded: the cube can be drawn. */
   private built = false;
   private frame = 0;
+  /** The frame the last round of faces began in. */
+  private drawnAt = -REST;
   private face = 0;
   /** Which of the node's two cubes is being drawn. */
   private back: 0 | 1 = 0;
@@ -64,6 +67,11 @@ export class StreetMirror {
     if (this.wanted !== this.course || (this.course !== null && this.course.children.length !== this.parts)) this.stand(this.wanted, scene, renderer);
     if (!this.built || ++this.frame % EVERY !== 0) return;
     if (this.face === 0 && !this.begin(scene)) return;
+    const pictures = this.pictures(renderer);
+    if (pictures !== this.recorded) {
+      this.recorded = pictures;
+      this.bundle.needsUpdate = true;
+    }
     const alpha = renderer.getClearAlpha();
     renderer.getClearColor(this.clear as never);
     // Alpha 0 is where the cube holds nothing and the sky shows.
@@ -80,17 +88,13 @@ export class StreetMirror {
     this.back = this.back === 0 ? 1 : 0;
   }
 
-  /** A new round of the six faces from where the car stands now; false when it has not moved and nothing it mirrors changed. */
+  /** A new round of the six faces from where the car stands now; false when it has not moved and the last is new enough. */
   private begin(scene: THREE.Scene): boolean {
     const { rig, at } = this;
-    const pictures = this.pictures(scene);
     const eye = rig.position;
     const moved = Math.abs(at.x - eye.x) + Math.abs(at.y + EYE_HEIGHT - eye.y) + Math.abs(at.z - eye.z) >= STEP;
-    if (!moved && pictures === this.recorded && STREET_NODE.amount.value === 1) return false;
-    if (pictures !== this.recorded) {
-      this.recorded = pictures;
-      this.bundle.needsUpdate = true;
-    }
+    if (!moved && this.frame - this.drawnAt < REST) return false;
+    this.drawnAt = this.frame;
     eye.set(at.x, at.y + EYE_HEIGHT, at.z);
     rig.updateMatrixWorld(true);
     this.light(scene);
@@ -110,13 +114,11 @@ export class StreetMirror {
     }
   }
 
-  /** Changes when a recorded draw no longer holds what its material shows: a picture that arrived, another sky. */
-  private pictures(scene: THREE.Scene): number {
-    let sum = scene.environment?.id ?? 0;
-    for (const look of this.looks.values()) {
-      if (!(look instanceof THREE.MeshStandardMaterial)) continue;
-      for (const map of [look.map, look.emissiveMap]) if (map !== null) sum = (sum * 31 + map.id * 7 + map.version + map.source.version) | 0;
-    }
+  /** Changes when a recorded draw may no longer hold what its material shows: a picture that arrived is a new texture on the GPU, a material marked for update has another shader. */
+  private pictures(renderer: WebGPURenderer): number {
+    const { textures, texturesSize } = renderer.info.memory;
+    let sum = textures + texturesSize;
+    for (const source of this.looks.keys()) sum += source.version;
     return sum;
   }
 
@@ -129,6 +131,7 @@ export class StreetMirror {
     this.built = false;
     this.face = 0;
     this.recorded = -1;
+    this.drawnAt = this.frame - REST;
     this.course = course;
     this.parts = course?.children.length ?? 0;
     this.stage.clear();
@@ -174,7 +177,7 @@ export class StreetMirror {
   /** `mesh` to be drawn again from its own geometry and instances; null for one the cube leaves out. */
   private copy(mesh: THREE.Mesh): THREE.Mesh | null {
     const { geometry, material } = mesh;
-    if (Array.isArray(material)) return null;
+    if (Array.isArray(material) || material.transparent) return null;
     if (mesh instanceof THREE.InstancedMesh) {
       if (geometry.boundingSphere === null) geometry.computeBoundingSphere();
       if (geometry.boundingSphere!.radius < SMALL) return null;
