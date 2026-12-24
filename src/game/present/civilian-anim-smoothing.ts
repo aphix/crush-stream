@@ -104,8 +104,7 @@ export class PoseSmoothing {
       return;
     }
     const off = pose.yaw - this.drawnYaw[civilian]!;
-    const onSteps = pose.onSpur ? 1 : 0;
-    const facing = 1 - onSteps * (1 - Math.max(0, Math.cos(off)));
+    const facing = pose.onSpur ? Math.max(0, Math.cos(off)) : 1;
     const left = gap * (1 - this.posShare * facing);
     const behind = Math.min(left, MAX_LAG);
     const share = 1 - behind / (gap + STILL_SPEED);
