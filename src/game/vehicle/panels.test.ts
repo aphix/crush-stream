@@ -373,7 +373,7 @@ describe("given a hatchback, whose hood reaches back past the cage that bends it
 });
 
 /** The hits every style takes, and its closed panels: the most body skin that may then stand before any of them, over what laps it as built, is `pinnedCm2`'s. */
-const PANEL_HITS = ["corner light", "rear light", "side light", "corner hard", "rear hard"] as const;
+const PANEL_HITS = ["corner light", "rear light", "side light", "corner hard", "rear hard", "side hard"] as const;
 const PANELS = ["hood", "boot lid", "left door", "right door"] as const;
 /** Skin with a corner in view may be turned this far (deg) by its corners sunk under a panel: past square it is a slit or a tooth beside the panel. */
 const SKIN_TURN_DEG = 60;

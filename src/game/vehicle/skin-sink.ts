@@ -199,7 +199,7 @@ export class SkinSink {
 
   /** Into `WORK.deep`: how far a panel whose vertices are `at`, in the frame `_pose`, sinks each place, the most any point held there is short of its gap along that place's way in. */
   private readDepths(rows: SinkRows, at: Float32Array, skin: Float32Array): void {
-    const { hidden, own, ways, verts, weights, corners, share, face, gap } = rows;
+    const { hidden, own, lead, ways, verts, weights, corners, share, face, gap } = rows;
     const { deep } = WORK;
     deep.fill(0, 0, hidden.length);
     const e = _inverse.copy(_pose).invert().elements;
@@ -241,6 +241,9 @@ export class SkinSink {
         deep[place] = Math.max(deep[place]!, Math.min(place < own ? DEEPEST_M : DEEPEST_BESIDE_M, (short * share[q]!) / along));
       }
     }
+    // Each goes as far as the furthest it is in step with, whose first place is before it.
+    for (let k = 0; k < own; k++) deep[lead[k]!] = Math.max(deep[lead[k]!]!, deep[k]!);
+    for (let k = 0; k < own; k++) deep[k] = deep[lead[k]!]!;
   }
 
   /** Into `WORK.home`: where every vertex this may move, and every corner it must keep the face of, stands now. */
