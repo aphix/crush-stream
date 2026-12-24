@@ -39,13 +39,18 @@ function comeToBlows({ driving = false, chased = false, guest = false }): boolea
   director.startOpenWorld(map);
   if (guest) director.hear(0, now, 1, new Float64Array(0));
   director.frame(FRAME_SECONDS);
-  const law = must(director["law"], "the law");
+  director.step(FRAME_SECONDS);
+  const law = director["law"];
+  const crowd = director.city;
+  const fights = director["fights"];
+  must(law, "the law");
+  must(crowd, "the city");
+  must(fights, "the fights");
   if (chased) law.chaseOf = law.footChaseOf = () => true;
-  const crowd = must(director.city, "the city");
   const resident = crowd.state.cast.length;
   const tick = tickAt(crowd.crowdSeconds);
   for (const person of [resident, resident + 1]) stageResident(crowd.state, person, { place: DOOR, tick, nextDecision: tick + 400, purpose: PURPOSE.stoopTalk });
-  must(director["fights"], "the fights")["quiet"] = 1;
+  fights["quiet"] = 1;
   for (let frame = 0; frame < WATCHED_SECONDS / FRAME_SECONDS; frame++) {
     now += FRAME_SECONDS;
     director.step(FRAME_SECONDS);
