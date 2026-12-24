@@ -92,6 +92,8 @@ export const WAGON: BodyStyle = {
       edge: [[1.86, 0.766], [1.75, 0.756], [1.5, 0.74], [1.62, 0.6], [1.7, 0.42], [1.72, 0.36]],
       // The lower intake and the corner intakes' recess are details over the cover.
       detailed: true,
+      // Rolled 10 degrees, as a hard corner hit left it, its cover bared 184 cm² of the skin at the arch.
+      level: true,
     },
     rear: {
       seat: { y: 0.54, z: 2.0555 },
@@ -105,6 +107,8 @@ export const WAGON: BodyStyle = {
       plateless: true,
       // The reference's black valance: the fascia's own rows from its foot over the lip's crest, so nothing chords under the crest.
       band: [0.43, 0.53],
+      // As the front: rolled 8 degrees by a hard hit behind, it bared 18 cm².
+      level: true,
     },
   },
   // The reference's mirror: a black pod tapering gently to its nose, standing clear over the belt on a slim neck, about 4 cm past the body side, 19 cm along it; its inner face clear of the foot's.

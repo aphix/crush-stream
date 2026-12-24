@@ -3,7 +3,7 @@ import { admitCarried, capAtRest, carryLift, DIRTY_WORD, findCaps, newCarried, R
 
 /** The hold's working room (`HoldRoom`) for `points` points, and the edges down to each: `downTo` lists them, point `p`'s from `downStart[p]`. */
 function room(points: number, downStart: Int32Array, downTo: Int32Array) {
-  return { downStart, downTo, scratch: new Int32Array(points), cap: new Float64Array(points), touched: new Int32Array(points), mark: new Uint8Array(points) };
+  return { downStart, downTo, scratch: new Int32Array(points), touched: new Int32Array(points), mark: new Uint8Array(points) };
 }
 
 /** Four welded points: point 0 is dirty with a 0.5 lift, and its one upward edge (to point 1, written 1 m over it and resting 0.1 m over it) drops 0.09. */
@@ -30,7 +30,8 @@ function fourPoints(): Carried {
     to: Int32Array.of(1),
     drop: Float32Array.of(0.09),
   });
-  c.cap.set([1, 0.2, 1, 1]);
+  // So point 1 may rise 0.2 m from where it was written.
+  c.tyreTop = 1.2;
   return c;
 }
 
@@ -114,8 +115,8 @@ describe("given a column whose base holds its own lift right on the tyre's top a
   });
 });
 
-/** One vertex written 0.35 m over a hub that stands at the origin with its axle along x (a tyre of `TYRE`): the crush carries it onto the tyre, so the wheel's set is that one vertex. */
-function oneCrushedVertex(): Carried {
+/** One vertex written 0.35 m over the origin, and a wheel whose hub stands there, `behind` m back, with its axle along x (a tyre of `TYRE`): at 0 the crush carries the vertex onto the tyre, so the wheel's set is that one vertex. */
+function oneCrushedVertex(behind = 0): Carried {
   const dirtyBytes = new ArrayBuffer(DIRTY_WORD);
   const c = newCarried(1, {
     ...room(1, Int32Array.of(0, 0), new Int32Array(0)),
@@ -123,7 +124,7 @@ function oneCrushedVertex(): Carried {
     rest: Float32Array.of(0, 0.2, 0),
     liftable: new Uint8Array(1),
     over: [new Float32Array(1).fill(NaN)],
-    wheelNow: Float64Array.of(1, 0, 0, 0, 0, 0),
+    wheelNow: Float64Array.of(1, 0, 0, 0, 0, -behind),
     heldAt: new Float64Array(6),
     ownLift: new Float32Array(1),
     lift: new Float32Array(1),
@@ -146,7 +147,7 @@ describe("given a wheel whose carried set was made from a crushed skin", () => {
     expect(admitCarried(c, TYRE, 1, 0, true, true), "the first set is new").toBe(1);
     expect(c.n[0], "the vertex is carried").toBe(1);
     // Were the set made again from no moved vertices it would be empty: a standing set was not made again.
-    c.movedN = 0;
+    c.movedN[0] = 0;
     expect(admitCarried(c, TYRE, 1, 0, true, false), "nothing changed").toBe(0);
     expect(c.n[0], "the set stands").toBe(1);
   });
@@ -157,6 +158,20 @@ describe("given a wheel whose carried set was made from a crushed skin", () => {
     c.wheelNow[5] = 1;
     expect(admitCarried(c, TYRE, 1, 0, true, false), "the set changed").toBe(1);
     expect(c.n[0], "no vertex is over it").toBe(0);
+  });
+
+  it("when its wheel creeps a metre up to a crushed vertex 4 cm at a time, then the vertex is not read far off, and at each place the set is one made there for the first time", () => {
+    const creeping = oneCrushedVertex(1);
+    admitCarried(creeping, TYRE, 1, 0, true, true);
+    expect(creeping.movedN[0], "vertices read with the wheel a metre off").toBe(0);
+    for (let cm = 96; cm >= 0; cm -= 4) {
+      creeping.wheelNow[5] = -cm / 100;
+      admitCarried(creeping, TYRE, 1, 0, true, false);
+      const fresh = oneCrushedVertex(cm / 100);
+      admitCarried(fresh, TYRE, 1, 0, true, true);
+      expect(creeping.n[0], `vertices carried with the wheel ${cm} cm off`).toBe(fresh.n[0]);
+    }
+    expect(creeping.n[0], "control: at the end the vertex is carried").toBe(1);
   });
 
   it("when the skin is written again with the vertex back at its rest, then the set is made again and is empty", () => {

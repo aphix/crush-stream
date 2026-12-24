@@ -164,7 +164,6 @@ type HoldRoom = {
   queue: Int32Array;
   queued: Uint8Array;
   seen: Uint8Array;
-  cap: Float64Array;
   touched: Int32Array;
   mark: Uint8Array;
   /** Per vertex. */
@@ -186,7 +185,6 @@ function holdRoom(vertices: number, points: number, triangles: number): HoldRoom
     queue: new Int32Array(points),
     queued: new Uint8Array(points),
     seen: new Uint8Array(points),
-    cap: new Float64Array(points),
     touched: new Int32Array(points),
     mark: new Uint8Array(points),
     scratch: new Int32Array(vertices),

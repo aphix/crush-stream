@@ -11,7 +11,7 @@ import type { CityState } from "./civilian-state.ts";
 import type { ActivityReading, readActivity } from "./society-activity.ts";
 import type { CrowdPoses } from "./crowd-poses.ts";
 
-/** Where the driver's door of resident `resident`'s car stands (the spot and facing of a person at it, her feet's height there and her seat top's), filled for activity `code` (`ACTIVITY.carIn` or `carOut`); false when she has no car to be at. */
+/** Where the driver's door of resident `resident`'s car stands (the spot and facing of a person at it, her feet's height there, her seat top's and her soles' on the cabin floor), filled for activity `code` (`ACTIVITY.carIn` or `carOut`); false when she has no car to be at. */
 export type DriverDoors = (resident: number, code: number, out: DoorSpot) => boolean;
 
 /** Fills the crowd's poses from the brain's rows at a crowd time: each resident's spot, facing, walk and what she is doing. */
@@ -20,7 +20,7 @@ export class CrowdPlacing {
   readonly laneWalking: Uint8Array;
   /** 1 for a resident standing at a stoop's door or flinching on its spur: the ones `Stoops.keepOn` holds on the stone. */
   readonly doorStanding: Uint8Array;
-  private readonly door: DoorSpot = { x: 0, z: 0, yaw: 0, feetY: 0, surfaceY: 0 };
+  private readonly door: DoorSpot = { x: 0, z: 0, yaw: 0, feetY: 0, surfaceY: 0, floorY: 0 };
   private readonly pose = new LegPose();
   private readonly reading: ActivityReading = { code: ACTIVITY.none, sinceSeconds: 0, leftSeconds: ACTIVITY_OPEN_ENDED, partner: NOT_A_CIVILIAN, surfaceY: 0, speed: 0, walked: 0, placed: false, fixed: false, fromNode: -1, toNode: -1, x: 0, z: 0, yaw: 0 };
 
@@ -62,6 +62,7 @@ export class CrowdPlacing {
         stride[resident] = 0;
         feetY[resident] = door.feetY;
         surfaceY[resident] = door.surfaceY;
+        poses.floorY[resident] = door.floorY;
       } else if (reading.placed) {
         brainX[resident] = reading.x;
         brainZ[resident] = reading.z;

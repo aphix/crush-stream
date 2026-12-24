@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildFixtureMap } from "../ai/civilians/civilian-graph.test-util.ts";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
-import { carDoorSpot, type DoorSpot } from "../ai/civilians/civilian-car-door.ts";
+import { CAR_DOOR, carDoorSpot, type DoorSpot } from "../ai/civilians/civilian-car-door.ts";
 import { RESIDENT_INT, RESIDENT_INT_STRIDE } from "../ai/civilians/civilian-constants.ts";
 import { FRAME_SECONDS } from "../ai/civilians/civilian-crowd.test-util.ts";
 import { AMBULANCE } from "../ai/openworld-traffic/ambulance.ts";
@@ -80,10 +80,10 @@ function laneWorld() {
 
 describe("given a resident getting into the car that stands for her, which wears another body than hers", () => {
   const RESIDENT = 7;
-  const hers = CAR_STYLES[residentBody(RESIDENT)].seats.front;
+  const hers = CAR_STYLES[residentBody(RESIDENT)];
   /** A body whose front seat, and so whose door, is elsewhere than in hers. */
-  const other = EVERYDAY_BODIES.find((body) => Math.abs(CAR_STYLES[body].seats.front[2] - hers[2]) > 0.1)!;
-  const blankSpot = (): DoorSpot => ({ x: 0, z: 0, yaw: 0, feetY: 0, surfaceY: 0 });
+  const other = EVERYDAY_BODIES.find((body) => Math.abs(CAR_STYLES[body].seats.front[2] - hers.seats.front[2]) > 0.1)!;
+  const blankSpot = (): DoorSpot => ({ x: 0, z: 0, yaw: 0, feetY: 0, surfaceY: 0, floorY: 0 });
 
   /** That car standing in the space the brain puts hers in at some door; asks for her clip's spot, null when it is not drawn. */
   function atHerCar() {
@@ -117,10 +117,11 @@ describe("given a resident getting into the car that stands for her, which wears
     must(door, "her clip's spot");
     const want = blankSpot();
     const inHers = blankSpot();
-    carDoorSpot(spots.x[spot]!, spots.z[spot]!, spots.yaw[spot]!, 0, CAR_STYLES[other].seats.front, want);
+    carDoorSpot(spots.x[spot]!, spots.z[spot]!, spots.yaw[spot]!, 0, CAR_STYLES[other], want);
     carDoorSpot(spots.x[spot]!, spots.z[spot]!, spots.yaw[spot]!, 0, hers, inHers);
     expect(hypot2(want.x - inHers.x, want.z - inHers.z), "control: the two doors are apart (m)").toBeGreaterThan(0.1);
     expect(hypot2(door.x - want.x, door.z - want.z), "from that car's door (m)").toBeLessThan(1e-3);
+    expect(door.floorY, "her soles' height on that car's own floor").toBeCloseTo(CAR_STYLES[other].tubs[0]![2] + CAR_DOOR.soleOverFloor, 5);
   });
 
   it("when a guest is in the room, who could not tell the car is hers, then no clip is drawn", () => {

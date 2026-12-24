@@ -277,7 +277,7 @@ export class TyreSkin {
   /** Per wheel, its axle and hub as this hold read them; `heldAt` takes them when the lift is found again. */
   private readonly wheelNow = new Float64Array(4 * HELD_ELEMENTS.length).fill(NaN);
   /** Per wheel, its matrix in the mesh's frame while it was last on the car: where a torn-off wheel's fading hold stands (`leaveShare`). */
-  private readonly seat = new Float64Array(4 * 16).fill(NaN);
+  private readonly seat = Array.from({ length: 4 }, () => new Float64Array(16).fill(NaN));
   /** Per wheel, the share of its hold it keeps (`leaveShare`): 1 on the car. */
   private readonly fade = new Float64Array(4).fill(1);
   /** Whether the skin as last written stands off its rest anywhere (`movedOffRest`): only then may anything under it stand through it. */
@@ -335,7 +335,7 @@ export class TyreSkin {
     this.liftedBefore = new Int32Array(rest.length / 3);
     this.near = new Int32Array((2 * rest.length) / 3);
     this.sagSkin = { serial: 0, weld: this.edges.weld, liftable: this.liftable, sagFree: this.sagFree, rest, lift: this.lift, dirty: this.dirty, overTris: this.overTris, overTrisN: this.overTrisN, sagRead: this.sagRead, heldAt: this.heldAt, restHub: this.restHub, restScale: this.overFor, sagTop: this.sagTop, fade: this.fade };
-    this.carried = newCarried(rest.length / 3, { downStart: shape.downStart, downTo: shape.downTo, scratch: room.scratch, cap: room.cap, touched: room.touched, mark: room.mark, written: this.written, rest, liftable: this.liftable, over: this.over, wheelNow: this.wheelNow, heldAt: this.heldAt, ownLift: this.ownLift, lift: this.lift, rep: this.neighbours.rep, push: this.push, pushDir: this.pushDir, dirty: this.dirty, dirtyWords: this.dirtyWords, start: this.edges.start, to: this.edges.to, drop: this.edges.drop });
+    this.carried = newCarried(rest.length / 3, { downStart: shape.downStart, downTo: shape.downTo, scratch: room.scratch, touched: room.touched, mark: room.mark, written: this.written, rest, liftable: this.liftable, over: this.over, wheelNow: this.wheelNow, heldAt: this.heldAt, ownLift: this.ownLift, lift: this.lift, rep: this.neighbours.rep, push: this.push, pushDir: this.pushDir, dirty: this.dirty, dirtyWords: this.dirtyWords, start: this.edges.start, to: this.edges.to, drop: this.edges.drop });
   }
 
   /** The skin as last written, before this hold lifted any of it; null until a hold has read one. */
@@ -507,7 +507,7 @@ export class TyreSkin {
     // Bit w: wheel w's hold has ended (gone and left its seat).
     let out = 0;
     for (let w = 0; w < wheels.length; w++) {
-      const seat = this.seat.subarray(w * 16, w * 16 + 16);
+      const seat = this.seat[w]!;
       let fade = 1;
       if ((gone >> w) & 1) {
         fade = this.leaveShare(group, wheels[w]!, seat);
@@ -590,13 +590,7 @@ export class TyreSkin {
     this.push.fill(0);
     for (let w = 0; w < wheelCount; w++) {
       if ((out >> w) & 1) continue;
-      const e = this.heldAt.subarray(w * HELD_ELEMENTS.length, (w + 1) * HELD_ELEMENTS.length);
-      const scale = hypot3(e[0]!, e[1]!, e[2]!);
-      for (let k = 0; k < 3; k++) {
-        _a[k] = e[k]! / scale;
-        _h[k] = e[3 + k]!;
-      }
-      this.needOver(pos, w, scale);
+      this.needOver(pos, w, this.readHeld(w));
     }
     this.ownLift.set(this.lift);
     carryLift(this.carried);
@@ -861,15 +855,22 @@ export class TyreSkin {
     return true;
   }
 
+  /** Wheel `w`'s hub and unit axle as the lift reads them (`heldAt`), into `_h` and `_a`; its scale. */
+  private readHeld(w: number): number {
+    const { heldAt } = this;
+    const o = w * HELD_ELEMENTS.length;
+    const scale = hypot3(heldAt[o]!, heldAt[o + 1]!, heldAt[o + 2]!);
+    for (let k = 0; k < 3; k++) {
+      _a[k] = heldAt[o + k]! / scale;
+      _h[k] = heldAt[o + 3 + k]!;
+    }
+    return scale;
+  }
+
   /** Wheel `w`'s tyre as the sag pass reads it, into `_h`, `_a` and `_sag`: its hub, unit axle and size at the last hold, and its hub and scale when `over` was found. */
   private readSagWheel(w: number): void {
-    const e = this.heldAt.subarray(w * HELD_ELEMENTS.length, (w + 1) * HELD_ELEMENTS.length);
-    const scale = hypot3(e[0]!, e[1]!, e[2]!);
-    for (let k = 0; k < 3; k++) {
-      _a[k] = e[k]! / scale;
-      _h[k] = e[3 + k]!;
-      _restHub[k] = this.restHub[w * 3 + k]!;
-    }
+    const scale = this.readHeld(w);
+    for (let k = 0; k < 3; k++) _restHub[k] = this.restHub[w * 3 + k]!;
     _sag.scale = scale;
     _sag.restScale = this.overFor[2]!;
     _sag.r = this.frame.rig.tyre.r * scale;

@@ -60,7 +60,6 @@ type TrimKind = { cage: BodyPartName; door: 0 | 1 | null; by: "cage" | "paint" |
 type TrimFollow = Pick<TrimKind, "cage" | "door"> & { mesh: THREE.Mesh; rest: Float32Array; origin: THREE.Vector3; paint: PointSkin | null; ride: SkinRide | null };
 const _inv = new THREE.Quaternion();
 const _lampQ = new THREE.Quaternion();
-const _pivot = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
 /** The brake lamp's probe meets the rear glass from either face: a cab's brake lamp sits on its back glass, which the body skin doesn't hold. */
 const GLASS_PROBE = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
@@ -310,11 +309,10 @@ export interface Lamp {
 interface LampFitting {
   seat: THREE.Object3D;
   kind: "brake" | "marker" | "hood" | "boot";
-  anchor: SkinAnchor;
-  /** The lid whose skin `anchor` is on, in the lid's own frame; null: the body's skin. */
+  /** What seats it: the one facet of the skin under a small one, or, for a share, the lid's skin all over its lens and what of that it was last fitted on (`skinMoved`). */
+  on: { anchor: SkinAnchor } | Pick<Lamp, "hold" | "fittedOn">;
+  /** The lid it lies on, in whose own frame it is seated; null: the body's skin. */
   lid: THREE.Mesh | null;
-  /** A share's drawn geometry is built about its lid's origin: this is where its anchor stands in that frame (null: the geometry is built about the seat). */
-  pivot: THREE.Vector3 | null;
   /** Its variant in the lamp batch (`drawnLamp`); 0 for the shared brake and marker units. */
   variant: number;
   /** A share's lamp on the body and its lid's part (set once the parts are registered); a hatch's high brake lamp on its gate has no lamp, only the lid; null on the other brake lamps and the markers. */
@@ -423,6 +421,23 @@ export interface LooseBody {
 
 /** A popped wheel: a loose body with the flag the car keeps of it and its tyre's width (m, at wheel scale 1), the disk it flies as. */
 export type LooseWheel = LooseBody & { loose: boolean; width: number };
+
+/** Seats what `hold` holds on `skin` as that is now, only where the skin under it moved since `fittedOn`. */
+function seatHeld(seat: THREE.Object3D, { hold, fittedOn }: Pick<Lamp, "hold" | "fittedOn">, skin: ArrayLike<number>): void {
+  if (!skinMoved(hold, skin, fittedOn)) return;
+  poseLampHeld(hold, skin, seat.position, seat.quaternion);
+  seat.updateMatrix();
+}
+
+/** Seats a lamp fitting on `skin`, its lid's or the body's, as that is now. */
+function seatLampFitting({ seat, on }: LampFitting, skin: ArrayLike<number>): void {
+  if ("hold" in on) {
+    seatHeld(seat, on, skin);
+    return;
+  }
+  poseOnSkin(on.anchor, skin, seat.position, seat.quaternion);
+  seat.updateMatrix();
+}
 
 /** The car's state and build. Layers stack `CarCore` → `CarParts` → `DeformableCar` (the one anything constructs). */
 export abstract class CarCore {
@@ -962,9 +977,8 @@ export abstract class CarCore {
         const seat = this.lampSeat();
         seat.parent = lid;
         const lamp = this.lamps.find((l) => l.kind === (kind === "hood" ? "head" : "tail") && l.side === side)!;
-        const pivot = new THREE.Box3().setFromBufferAttribute(share.geometry.getAttribute("position") as THREE.BufferAttribute).getCenter(new THREE.Vector3());
-        const anchor = anchorOnSkin(lid.geometry, pivot, _lampQ.identity());
-        this.lampFittings.push({ seat, kind, anchor, lid, pivot, variant: share.variant, share: { lamp, lid: null }, tint: null });
+        const hold = lampHoldOf(this.style, kind, side, lid.geometry);
+        this.lampFittings.push({ seat, kind, on: { hold, fittedOn: unreadSkin(hold) }, lid, variant: share.variant, share: { lamp, lid: null }, tint: null });
       }
     }
     this.addLampFittings();
@@ -998,11 +1012,11 @@ export abstract class CarCore {
         // On the gate's spoiler: seated in the lid's frame on its skin, so it opens, dents and tears with the gate.
         seat.parent = this.trunk;
         const anchor = anchorOnSkin(this.trunk.geometry, point.clone().sub(this.trunk.position), _lampQ.setFromAxisAngle(_up, yaw));
-        this.lampFittings.push({ seat, kind, anchor, lid: this.trunk, pivot: null, variant: 0, share: { lamp: null, lid: null }, tint: color });
+        this.lampFittings.push({ seat, kind, on: { anchor }, lid: this.trunk, variant: 0, share: { lamp: null, lid: null }, tint: color });
         return;
       }
       const anchor = anchorOnSkin(this.body.geometry, point, _lampQ.setFromAxisAngle(_up, yaw));
-      this.lampFittings.push({ seat, kind, anchor, lid: null, pivot: null, variant: 0, share: null, tint: color });
+      this.lampFittings.push({ seat, kind, on: { anchor }, lid: null, variant: 0, share: null, tint: color });
     };
     if (brake) {
       const glass = new THREE.Mesh(makeRearGlass(this.style), GLASS_PROBE);
@@ -1264,25 +1278,16 @@ export abstract class CarCore {
   /** Seats the body's lamps on its skin as that is now: a head or tail lamp only where the skin it is held to moved (a tyre's hold lifts the arch and mostly leaves the lamps' alone). Nothing else writes a seat. */
   protected poseLamps(): void {
     const pos = (this.body.geometry.getAttribute("position") as THREE.BufferAttribute).array as Float32Array;
-    for (const l of this.lamps) {
-      if (!skinMoved(l.hold, pos, l.fittedOn)) continue;
-      poseLampHeld(l.hold, pos, l.seat.position, l.seat.quaternion);
-      l.seat.updateMatrix();
-    }
+    for (const l of this.lamps) seatHeld(l.seat, l, pos);
     for (const f of this.lampFittings) {
-      if (f.lid !== null) continue;
-      poseOnSkin(f.anchor, pos, f.seat.position, f.seat.quaternion);
-      f.seat.updateMatrix();
+      if (f.lid === null) seatLampFitting(f, pos);
     }
   }
 
-  /** After the lids' skins are written: each lid fitting stands on its facet of its lid's dented skin. */
+  /** After the lids' skins are written: each lid fitting stands on its lid's dented skin. */
   protected poseLidFittings(): void {
     for (const f of this.lampFittings) {
-      if (f.lid === null) continue;
-      poseOnSkin(f.anchor, (f.lid.geometry.getAttribute("position") as THREE.BufferAttribute).array, f.seat.position, f.seat.quaternion);
-      if (f.pivot !== null) f.seat.position.sub(_pivot.copy(f.pivot).applyQuaternion(f.seat.quaternion));
-      f.seat.updateMatrix();
+      if (f.lid !== null) seatLampFitting(f, f.lid.geometry.getAttribute("position").array);
     }
   }
 

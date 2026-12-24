@@ -129,9 +129,7 @@ describe("given the real engine in the open world, its player on foot with an em
     const own = rig.cars()[0]!;
     const where = own.group.position.clone();
     const stood = rig.torso();
-    rig.press("KeyR");
-    rig.engine["pollInput"](FRAME);
-    rig.engine["pollInput"](FRAME);
+    rig.holdReset();
     const given = table().carOf(HOST);
     expect(given, "the car he is given").toBeGreaterThan(0);
     usedCars.add(given);
@@ -211,8 +209,8 @@ describe("given the real engine in the open world, its player on foot with an em
 
   const resets = [
     { control: "the HUD's Reset", press: () => rig.engine.playerReset() },
-    { control: "R", press: () => rig.press("KeyR") },
-    { control: "D-pad down", press: () => void (rig.engine.touch.tapped |= 1 << PAD_BUTTON.down) },
+    { control: "R, held", press: () => rig.holdReset() },
+    { control: "the touch reset button", press: () => void (rig.engine.touch.tapped |= 1 << PAD_BUTTON.down) },
   ];
   for (const { control, press } of resets) {
     it(`when he has got out of another player's car and uses ${control}, then he is at the wheel of his own car on the road by where he stood, at rest, and the other player's car has not moved`, () => {
@@ -227,15 +225,13 @@ describe("given the real engine in the open world, its player on foot with an em
     });
   }
 
-  it("when he last drove a car he took, rode beside another player, got out and presses R, then the car he took comes to him with him at its wheel, and his start car and the other player's stay where they are", () => {
+  it("when he last drove a car he took, rode beside another player, got out and holds R, then the car he took comes to him with him at its wheel, and his start car and the other player's stay where they are", () => {
     const taken = drivesAnother();
     const target = outOfARide(taken);
     const where = rig.cars()[target]!.group.position.clone();
     const start = rig.cars()[0]!.group.position.clone();
     const stood = rig.torso();
-    rig.press("KeyR");
-    rig.engine["pollInput"](FRAME);
-    rig.engine["pollInput"](FRAME);
+    rig.holdReset();
     expectAtHisWheel(target, where, taken);
     expectOnTheRoadBy(taken, stood);
     expect(rig.cars()[0]!.group.position.distanceTo(start), "how far his start car moved (m)").toBe(0);

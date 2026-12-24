@@ -801,21 +801,22 @@ describe("given a host sedan whose nose hit a wall at 50 km/h, and a client that
   });
 });
 
-describe("given a host wagon whose nose took a light hit on one side, its arch flares hinged, and a client that draws it", () => {
+describe("given a host sedan whose nose took a light hit on one side, its arch flares hinged, and a client that draws it", () => {
   const ARCHES = ["archFL", "archFR", "archRL", "archRR"] as const;
   const arch = (car: DeformableCar, name: (typeof ARCHES)[number]) => car["parts"].find((p) => p.name === name)!;
   /** The client's skin is the host's within this (m): the wire's quantization. */
   const WIRE_M = 0.002;
 
   it("when a flare is bent again between two skins, as one the road held is every frame, then its shell stands on the skin as the host has it, not on what is sunk under the bumper cover, and that skin is sunk again", () => {
-    const host = buildCar("wagon", "suv");
+    // Its bumper hangs rolled over the arch's skin, which is sunk 27 mm under it: the wagon's hangs `level` and sinks none there.
+    const host = buildCar("sedan", "sedan");
     runWall(10, 0.4, "front", { car: host });
     for (const name of ARCHES) {
       arch(host, name).hingeT = 0.6;
       host["posePart"](arch(host, name));
     }
     host.updateSkin();
-    const client = buildCar("wagon", "suv");
+    const client = buildCar("sedan", "sedan");
     const applied: number[] = [];
     const snapshot = sent(host, 5);
     const draw = (): number => drawSnapshots([snapshot], [1], applied, [client], 5, 1 / FRAME_HZ, NO_GAME, -1);

@@ -1,15 +1,24 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
-import { RESET_HOLD } from "../hud/reset-hold.ts";
+import { pressTouchButton, releaseTouchButton } from "../hud/touch-scheme.ts";
 import { occluder, inside } from "../present/spectate-cam.ts";
+import { PAD_BUTTON, PAD_BUTTON_COUNT } from "../vehicle/gamepad.ts";
 import { planBlocks } from "../world/openworld/openworld-blocks.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
-import { nearestRoad } from "./engine-headless.test-util.ts";
-import { OnFootRig } from "./engine-onfoot.test-util.ts";
+import { nearestRoad, pressKey } from "./engine-headless.test-util.ts";
+import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 
-/** The seconds of frames after a press that the reset needs (the tap acts on the release, a frame on). */
-const TAP_S = 0.3;
+/** A tap, a slip of the finger that does nothing on foot, and the hold that acts there with two frames' slack (s). */
+const TAP_S = 0.1;
+const SLIP_S = 0.3;
+const HELD_S = 0.6 + 2 * FRAME;
+/** Held on long past the reset (s): long enough for the wheel's own hold to act too, if it heard this press. */
+const HELD_ON_S = 2;
+/** Long enough after a reset for what it did to show (s). */
+const AFTER_RESET_S = 0.3;
+/** He has not left his spot within this far (m): a standing man sways. */
+const STAYS_M = 0.5;
 /** The climb back in (`OnFootFlow`) and a frame's slack (s). */
 const CLIMB_IN_S = 0.9;
 /** The search's reach along the road (m): `roadSpotNear`'s seven steps of 6 m, a car's length and a gap each. */
@@ -23,75 +32,193 @@ const ALONG_MAX = 0.2;
 const lawn = planBlocks(layOutLots().geometry).playable.find((block) => block.park)!.lawn!;
 const lawnMiddle = new THREE.Vector3((lawn.x0 + lawn.x1) / 2, 0, (lawn.z0 + lawn.z1) / 2);
 
-describe("given the real engine on the open world, the player's car on the park's lawn", () => {
-  // One engine for the file: a second `CrashEngine` in the same process never resolves `ready`.
-  let rig: OnFootRig;
-  const car = () => rig.cars()[0]!;
+const CONTROLS = ["R", "D-pad down"] as const;
+type Control = (typeof CONTROLS)[number];
+const dpadDown = { pressed: false, value: 0 };
+const PAD = { connected: true, index: 0, id: "Xbox Controller", mapping: "standard", axes: [0, 0, 0, 0], buttons: Array.from({ length: PAD_BUTTON_COUNT }, (_, button) => (button === PAD_BUTTON.down ? dpadDown : { pressed: false, value: 0 })) };
 
-  beforeAll(async () => {
-    rig = await OnFootRig.boot("#scene=openworld&seed=beef");
-    rig.run(0.5);
-  });
-  beforeEach(() => {
-    rig.engine.pace.reset();
-    rig.normalTime();
-    rig.engine["onFoot"].reset();
-    rig.engine["ragdolls"].reset();
-    car().spawnFacing(lawnMiddle.x, lawnMiddle.z, 0, 0);
-    car().group.visible = true;
-    // The rest of the field is put out of the way: a spot the traffic stands on would move the car along the road.
-    for (let i = 1; i < rig.cars().length; i++) rig.cars()[i]!.group.visible = false;
-    rig.sit(0);
-    rig.run(0.3);
-  });
-  afterAll(() => rig.dispose());
+// One engine for the file: a second `CrashEngine` in the same process never resolves `ready`.
+let rig: OnFootRig;
+const car = () => rig.cars()[0]!;
 
-  /** Out of the car, which is then wrecked as a crash leaves it. */
-  function outAndWrecked(): THREE.Vector3 {
-    rig.getOut();
-    car().crashed = true;
-    car().driverOut = "windshield";
-    return rig.torso();
+beforeAll(async () => {
+  rig = await OnFootRig.boot("#scene=openworld&seed=beef");
+  rig.run(0.5);
+});
+beforeEach(() => {
+  rig.engine.pace.reset();
+  rig.normalTime();
+  rig.engine["onFoot"].reset();
+  rig.engine["ragdolls"].reset();
+  car().spawnFacing(lawnMiddle.x, lawnMiddle.z, 0, 0);
+  car().group.visible = true;
+  // The rest of the field is put out of the way: a spot the traffic stands on would move the car along the road.
+  for (let i = 1; i < rig.cars().length; i++) rig.cars()[i]!.group.visible = false;
+  rig.sit(0);
+  rig.run(0.3);
+});
+afterEach(() => {
+  for (const control of CONTROLS) letGo(control);
+  Reflect.deleteProperty(navigator, "getGamepads");
+});
+afterAll(() => rig.dispose());
+
+function pressDown(control: Control): void {
+  if (control === "R") return pressKey(rig.engine, "KeyR");
+  Object.defineProperty(navigator, "getGamepads", { value: () => [PAD], configurable: true });
+  dpadDown.pressed = true;
+}
+
+function letGo(control: Control): void {
+  if (control === "R") rig.engine["keys"].delete("KeyR");
+  else dpadDown.pressed = false;
+}
+
+function holdFor(control: Control, seconds: number): void {
+  pressDown(control);
+  rig.run(seconds);
+  letGo(control);
+}
+
+/** The keydown a browser repeats while R stays down; a pad's button repeats nothing. */
+function repeatKey(control: Control): void {
+  if (control === "R") rig.engine["onKey"](Object.assign(new Event("keydown"), { code: "KeyR", repeat: true, ctrlKey: false, metaKey: false, altKey: false }) as KeyboardEvent);
+}
+
+/** Out of the car, which is then wrecked as a crash leaves it. */
+function outAndWrecked(): THREE.Vector3 {
+  rig.getOut();
+  car().crashed = true;
+  car().driverOut = "windshield";
+  return rig.torso();
+}
+
+/** The press under way does nothing on foot however long it goes on; let go and pressed again, it puts him in his car. */
+function expectOnlyAFreshPressActs(control: Control): void {
+  rig.run(HELD_S);
+  expect(rig.phase(), "held on, he is on foot").toBe("onFoot");
+  letGo(control);
+  rig.run(FRAME);
+  holdFor(control, HELD_S);
+  expect(rig.phase(), "pressed again and held, he is in his car").toBe("inCar");
+}
+
+function expectFreshOnTheRoad(stood: THREE.Vector3, distanceToRoad: number): void {
+  const own = car();
+  const seat = rig.engine["seat"];
+  expect(rig.phase(), "he is at the wheel").toBe("inCar");
+  expect(rig.engine["ragdolls"].walker.active, "the walker is gone").toBe(false);
+  expect(seat.mode === "drive" && seat.carIndex === 0, "the seat drives his car").toBe(true);
+  expect(own.crashed || own.driverOut !== null, "the car is repaired, its driver in").toBe(false);
+  expect(own.group.visible, "drawn").toBe(true);
+  expect(own.velocity.length(), "at rest").toBeLessThan(0.5);
+  const road = nearestRoad(rig.engine, own.group.position.x, own.group.position.z);
+  expect(road.distance, `on the road: ${road.distance.toFixed(2)} m off its centre line`).toBeLessThan(1);
+  const heading = own.group.getWorldDirection(new THREE.Vector3());
+  const across = Math.abs(heading.x * road.tz - heading.z * road.tx) / hypot2(heading.x, heading.z);
+  expect(across, `facing along the road: ${across.toFixed(2)} of a turn off it`).toBeLessThan(ALONG_MAX);
+  const gone = hypot2(own.group.position.x - stood.x, own.group.position.z - stood.z);
+  expect(gone, `near where he stood: ${gone.toFixed(1)} m, the road was ${distanceToRoad.toFixed(1)} m off`).toBeLessThan(distanceToRoad + SEARCH_REACH_M);
+  const colliders = rig.engine["race"]["colliders"];
+  const at = own.group.position;
+  const clear = colliders.every((c) => !inside(occluder(c.x, c.z, c.yaw, c.hx, c.hz, c.kind === "circle", c.base, c.top), at.x, at.y + 0.5, at.z, CAR_CLEAR_M));
+  expect(clear, "clear of every solid").toBe(true);
+}
+
+describe("given the player on foot in the open world, his wrecked car on the park's lawn", () => {
+  for (const control of CONTROLS) {
+    // mutation: sed -i 's/^export const FOOT_RESET_HOLD = 0.6;/export const FOOT_RESET_HOLD = 0.2;/' src/game/hud/reset-hold.ts
+    it(`when ${control} is pressed for 0.3 s and let go, three times, then he is on foot where he stood and his car is the wreck he left`, () => {
+      const stood = outAndWrecked();
+      for (let slip = 0; slip < 3; slip++) {
+        holdFor(control, SLIP_S);
+        rig.run(TAP_S);
+      }
+      expect(rig.phase(), "he is on foot").toBe("onFoot");
+      expect(rig.torso().distanceTo(stood), "how far he is from where he stood (m)").toBeLessThan(STAYS_M);
+      expect(car().crashed, "his car is still a wreck").toBe(true);
+    });
+
+    // mutation: sed -i 's/^export const FOOT_RESET_HOLD = 0.6;/export const FOOT_RESET_HOLD = 0.7;/' src/game/hud/reset-hold.ts
+    it(`when ${control} is held for 0.6 s, then he is at the wheel of a repaired car on the nearest road, facing along it, and the walker is gone`, () => {
+      const stood = outAndWrecked();
+      const before = nearestRoad(rig.engine, stood.x, stood.z).distance;
+      expect(before, "control: the road is not at his feet").toBeGreaterThan(8);
+      holdFor(control, HELD_S);
+      expectFreshOnTheRoad(stood, before);
+    });
+
+    // mutation: sed -i 's/this.resetHold.cancel(down);/this.resetHold.cancel();/' src/game/engine/engine-input.ts
+    it(`when ${control} is held on for 2 s and let go, then he is put in that car once: neither the rest of the hold nor its release resets it again`, () => {
+      const stood = outAndWrecked();
+      const before = nearestRoad(rig.engine, stood.x, stood.z).distance;
+      const resets = vi.spyOn(rig.engine["onFoot"], "resetIntoCar");
+      try {
+        holdFor(control, HELD_ON_S);
+        rig.run(AFTER_RESET_S);
+        expect(resets, "resets").toHaveBeenCalledTimes(1);
+      } finally {
+        resets.mockRestore();
+      }
+      expectFreshOnTheRoad(stood, before);
+    });
+
+    // mutation: sed -i '/^    this.keys.clear();/{n;d}' src/game/engine/engine-input.ts
+    it(`when the window loses the focus 0.3 s into a hold of ${control} and the finger stays on it, then he stays on foot until it is pressed again`, () => {
+      outAndWrecked();
+      pressDown(control);
+      rig.run(SLIP_S);
+      rig.engine["onBlur"]();
+      repeatKey(control);
+      expectOnlyAFreshPressActs(control);
+    });
+
+    // mutation: sed -i 's/race && this.onFoot.active && this.playing, /race \&\& this.onFoot.active, /' src/game/engine/engine-input.ts
+    it(`when the game is paused for a second 0.3 s into a hold of ${control}, then he stays on foot until it is pressed again`, () => {
+      outAndWrecked();
+      pressDown(control);
+      rig.run(SLIP_S);
+      rig.engine.togglePlay();
+      rig.run(1);
+      rig.engine.togglePlay();
+      expectOnlyAFreshPressActs(control);
+    });
   }
 
-  function expectFreshOnTheRoad(stood: THREE.Vector3, distanceToRoad: number): void {
-    const own = car();
-    const seat = rig.engine["seat"];
-    expect(rig.phase(), "he is at the wheel").toBe("inCar");
-    expect(rig.engine["ragdolls"].walker.active, "the walker is gone").toBe(false);
-    expect(seat.mode === "drive" && seat.carIndex === 0, "the seat drives his car").toBe(true);
-    expect(own.crashed || own.driverOut !== null, "the car is repaired, its driver in").toBe(false);
-    expect(own.group.visible, "drawn").toBe(true);
-    expect(own.velocity.length(), "at rest").toBeLessThan(0.5);
-    const road = nearestRoad(rig.engine, own.group.position.x, own.group.position.z);
-    expect(road.distance, `on the road: ${road.distance.toFixed(2)} m off its centre line`).toBeLessThan(1);
-    const heading = own.group.getWorldDirection(new THREE.Vector3());
-    const across = Math.abs(heading.x * road.tz - heading.z * road.tx) / hypot2(heading.x, heading.z);
-    expect(across, `facing along the road: ${across.toFixed(2)} of a turn off it`).toBeLessThan(ALONG_MAX);
-    const gone = hypot2(own.group.position.x - stood.x, own.group.position.z - stood.z);
-    expect(gone, `near where he stood: ${gone.toFixed(1)} m, the road was ${distanceToRoad.toFixed(1)} m off`).toBeLessThan(distanceToRoad + SEARCH_REACH_M);
-    const colliders = rig.engine["race"]["colliders"];
-    const at = own.group.position;
-    const clear = colliders.every((c) => !inside(occluder(c.x, c.z, c.yaw, c.hx, c.hz, c.kind === "circle", c.base, c.top), at.x, at.y + 0.5, at.z, CAR_CLEAR_M));
-    expect(clear, "clear of every solid").toBe(true);
+  // mutation: sed -i 's/ || (this.touch.held & (1 << PAD_BUTTON.down)) !== 0);/);/' src/game/engine/engine-input.ts
+  it("when the touch reset button is tapped, then he is at the wheel of the repaired car with no hold", () => {
+    const stood = outAndWrecked();
+    const before = nearestRoad(rig.engine, stood.x, stood.z).distance;
+    pressTouchButton(rig.engine.touch, PAD_BUTTON.down);
+    rig.run(TAP_S);
+    releaseTouchButton(rig.engine.touch, PAD_BUTTON.down);
+    rig.run(AFTER_RESET_S);
+    expectFreshOnTheRoad(stood, before);
+  });
+});
+
+describe("given the player at the wheel in the open world, his car on the park's lawn", () => {
+  for (const control of CONTROLS) {
+    // mutation: sed -i 's/^    if (this.onFoot.active) {/    if (true) {/' src/game/engine/engine-input.ts
+    it(`when ${control} is tapped in a wreck, then he is in the car repaired on the nearest road as soon as it is let go`, () => {
+      car().crashed = true;
+      const stood = car().group.position.clone();
+      const before = nearestRoad(rig.engine, stood.x, stood.z).distance;
+      holdFor(control, TAP_S);
+      rig.run(FRAME);
+      expectFreshOnTheRoad(stood, before);
+    });
+
+    // mutation: sed -i 's/else if (pressed) this.footResetHeld = 0;/else if (this.footResetHeld < 0) this.footResetHeld = 0;/' src/game/engine/engine-input.ts
+    it(`when he is thrown out of the car with ${control} held, then he stays on foot until it is pressed again`, () => {
+      pressDown(control);
+      rig.run(SLIP_S);
+      rig.engine["ejection"].throwDriverNow(rig.cars(), 0);
+      rig.run(TAP_S);
+      expect(rig.phase(), "control: he is out").toBe("onFoot");
+      expectOnlyAFreshPressActs(control);
+    });
   }
-
-  it("when R is tapped on foot in the park, then he is at the wheel of a repaired car on the nearest road, facing along it, and the walker is gone", () => {
-    const stood = outAndWrecked();
-    const before = nearestRoad(rig.engine, stood.x, stood.z).distance;
-    expect(before, "control: the road is not at his feet").toBeGreaterThan(8);
-    rig.press("KeyR");
-    rig.run(TAP_S);
-    expectFreshOnTheRoad(stood, before);
-  });
-
-  it("when R is held on foot, then he is put in the same repaired car on the same road", () => {
-    const stood = outAndWrecked();
-    const before = nearestRoad(rig.engine, stood.x, stood.z).distance;
-    rig.hold("KeyR", RESET_HOLD + 0.3);
-    rig.run(TAP_S);
-    expectFreshOnTheRoad(stood, before);
-  });
 
   it("when the driver is thrown out of his car in the open world, then the walker is his and the camera is on him, and the empty car is a door he can climb back through", () => {
     rig.engine["seat"].mode = "drive";

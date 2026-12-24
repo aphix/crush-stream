@@ -313,7 +313,7 @@ export class OpenWorldTraffic {
     const { ports } = this.context;
     const car = ports.cars()[carIndex];
     if (car === undefined || car.stored) return false;
-    carDoorSpot(car.group.position.x, car.group.position.z, car.yaw, ports.groundAt(car.group.position.x, car.group.position.z), CAR_STYLES[car.style.id].seats.front, out);
+    carDoorSpot(car.group.position.x, car.group.position.z, car.yaw, ports.groundAt(car.group.position.x, car.group.position.z), CAR_STYLES[car.style.id], out);
     out.feetY = ports.groundAt(out.x, out.z);
     return true;
   }

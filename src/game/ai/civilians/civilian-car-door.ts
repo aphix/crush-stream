@@ -1,4 +1,5 @@
 import { detCos, detSin } from "../../kernel/physics-core.js";
+import type { BodyStyle } from "../../vehicle/car-variants.ts";
 import { DRIVER_SIDE } from "../../vehicle/constants.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 
@@ -6,7 +7,7 @@ import { ACTIVITY } from "./civilian-activity.ts";
  * Getting into or out of a car by the driver's door (`DRIVER_SIDE`). Car space, all metres from the seat's H-point (`BodyStyle.seats.front`):
  * `across` outward on the driver's side, `along` toward the front. The person stands on the door spot, `outFromSeat` out and `behindSeat`
  * back from the H-point, her root (the feet's middle) on the ground, facing the car: car yaw less `DRIVER_SIDE` quarter turns.
- * Her seat top is `surfaceY` = the H-point's world height less `CAR_DOOR.hipOverSeat`.
+ * Her seat top is `surfaceY` = the H-point's world height less `CAR_DOOR.hipOverSeat`, and her soles' height in the cabin `floorY` = its floor's (`BodyStyle.tubs`, the first) and `CAR_DOOR.soleOverFloor`.
  */
 export const CAR_DOOR = {
   outFromSeat: 1.05,
@@ -18,9 +19,9 @@ export const CAR_DOOR = {
   outsideHandle: { across: 0.57, along: -0.4, up: 0.98 },
   outsidePanel: { across: 0.56, along: 0.03, up: 0.9 },
   insideHandle: { across: 0.42, along: -0.3, aboveSeat: 0.3 },
-  /** A seated person's feet: ahead of her hips, and up from the ground to the cabin floor. */
-  footAhead: 0.62,
-  floorRise: 0.12,
+  /** A seated person's feet: ahead of her hips, and her soles over the cabin's floor (the drawn mat stands 3 cm over the tub), as a seated driver's (`FEET` in `interior.ts`). */
+  footAhead: 0.7,
+  soleOverFloor: 0.04,
   /** The hip joint stands this far over the seat top (a thigh's half thickness). */
   hipOverSeat: 0.075,
 } as const;
@@ -31,11 +32,12 @@ const DOOR_TIMES = {
   carOut: { openFrom: 0.2, openTo: 0.75, closeFrom: 1.55, closeTo: 2.3 },
 } as const;
 
-/** The door spot a car at (`carX`, `carZ`) facing `carYaw` on ground `groundY` gives a person: world x and z, her yaw, her feet's height and her seat top's. */
-export type DoorSpot = { x: number; z: number; yaw: number; feetY: number; surfaceY: number };
+/** The door spot a car at (`carX`, `carZ`) facing `carYaw` on ground `groundY` gives a person: world x and z, her yaw, her feet's height, her seat top's, and her soles' on the cabin floor. */
+export type DoorSpot = { x: number; z: number; yaw: number; feetY: number; surfaceY: number; floorY: number };
 
-/** Into `out`: the door spot of a car (`seatFront` = its `BodyStyle.seats.front`: the H-point's across, up and along). Pure, so every peer fills the same spot. */
-export function carDoorSpot(carX: number, carZ: number, carYaw: number, groundY: number, seatFront: readonly [number, number, number], out: DoorSpot): void {
+/** Into `out`: the door spot of a car of body `body`. Pure, so every peer fills the same spot. */
+export function carDoorSpot(carX: number, carZ: number, carYaw: number, groundY: number, body: Pick<BodyStyle, "seats" | "tubs">, out: DoorSpot): void {
+  const seatFront = body.seats.front;
   const across = DRIVER_SIDE * (seatFront[0] + CAR_DOOR.outFromSeat);
   const along = seatFront[2] - CAR_DOOR.behindSeat;
   const sine = detSin(carYaw);
@@ -45,6 +47,7 @@ export function carDoorSpot(carX: number, carZ: number, carYaw: number, groundY:
   out.yaw = carYaw - DRIVER_SIDE * (Math.PI / 2);
   out.feetY = groundY;
   out.surfaceY = groundY + seatFront[1] - CAR_DOOR.hipOverSeat;
+  out.floorY = groundY + body.tubs[0]![2] + CAR_DOOR.soleOverFloor;
 }
 
 /** What the door's openness reads of a civilian's pose: her activity and the seconds into it. */

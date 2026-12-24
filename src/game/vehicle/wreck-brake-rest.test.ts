@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { makeCar, makeWorld, runWall, tickWorld } from "../contact/crash-scenarios.test-util.ts";
 import { CRASH } from "../deform/physics-util.ts";
-import { SURFACE_IDS, SURFACES, type SurfaceId } from "../world/catalog.ts";
+import { SURFACES } from "../world/catalog.ts";
 import { SURFACE } from "../world/constants.ts";
-import { Ground, setGround } from "../world/ground.ts";
+import { setGround } from "../world/ground.ts";
 import { layOnGround } from "./car-air-points.ts";
 import { idleDrive, type DriveInput } from "./car-drive.ts";
 import { WRECK_REST_S, type DeformableCar } from "./car.ts";
-import { DEG, fit, FRAME, makeCar as probeCar } from "./ground-probe.test-util.ts";
+import { Bank, DEG, fit, FRAME, makeCar as probeCar } from "./ground-probe.test-util.ts";
 
 /** What a crashed traffic car, a crashed cop and a car its player left on foot are all given: the foot on the brake, nothing else. */
 const BRAKED: DriveInput = { ...idleDrive(), brake: 1 };
@@ -37,15 +37,6 @@ function runningWreck(): Scene {
 
 /** A grass bank too steep (degrees) for a dead wreck's dragged tyres. */
 const BANK_DEG = 25;
-/** A bank of `surface` rising along +x at `deg` degrees. */
-class Bank extends Ground {
-  constructor(deg: number, surface: SurfaceId) {
-    super();
-    const e = 1e4;
-    const rise = e * Math.tan(deg / DEG);
-    this.addGrid({ nu: 2, nv: 2, step: 2 * e, stepV: 2 * e, u0: -e, v0: -e, heights: new Float32Array([-rise, rise, -rise, rise]), ox: 0, oy: 0, oz: 0, reach: Infinity, surface: SURFACE_IDS.indexOf(surface) });
-  }
-}
 
 /** A sedan tapped on the nose, a wreck whose engine runs, standing nose up at `x` on `bank`. */
 function wreckOnBank(bank: Bank, x = 0): Scene {

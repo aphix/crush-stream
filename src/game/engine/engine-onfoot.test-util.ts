@@ -3,6 +3,7 @@ import * as THREE from "three";
 import "../kernel/rapier-node.test-util.ts";
 import { detAtan2, hypot2 } from "../kernel/physics-core.js";
 import { FRAME_HZ } from "../kernel/constants.ts";
+import { FOOT_RESET_HOLD } from "../hud/reset-hold.ts";
 import { tapOnFoot } from "../hud/touch-scheme.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { driverLook } from "../present/driver-look.ts";
@@ -95,6 +96,15 @@ export class OnFootRig {
     this.engine["keys"].add(code);
     this.run(seconds);
     this.engine["keys"].delete(code);
+  }
+
+  /** R pressed and held for `seconds` (until it acts on foot), then let go, with no sim step in between. */
+  holdReset(seconds = FOOT_RESET_HOLD): void {
+    pressKey(this.engine, "KeyR");
+    this.engine["pollInput"](FRAME);
+    this.engine["pollInput"](seconds);
+    this.engine["keys"].delete("KeyR");
+    this.engine["pollInput"](FRAME);
   }
 
   cars(): DeformableCar[] {

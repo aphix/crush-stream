@@ -1,14 +1,22 @@
 import { ACTIVITY, ACTIVITY_OPEN_ENDED, ACTIVITY_SECONDS } from "../civilians/civilian-activity.ts";
 import type { Stoops } from "../../world/openworld/openworld-stoops.ts";
+import { CAR_STYLES } from "../../vehicle/car-variants.ts";
+import { carDoorSpot, type DoorSpot } from "../civilians/civilian-car-door.ts";
 import { createCrowdPoses, type CrowdPoses } from "../civilians/crowd-poses.ts";
 import { SUBJECT_MODE } from "./case-table.ts";
 import { COP_LOOK, FOOT_COP_COUNT, GRIP_SECONDS } from "./crime-constants.ts";
 import type { FootLaw } from "./foot-law.ts";
 
-/** A pose set for the foot cops: drawn by a crowd art of their own, dressed by `COP_LOOK`. */
+/** The driver's door of a patrol car on the flat street the law walks: its seat's height and its floor's are what a cop and his suspect get in and out by. */
+const PATROL_DOOR: DoorSpot = { x: 0, z: 0, yaw: 0, feetY: 0, surfaceY: 0, floorY: 0 };
+carDoorSpot(0, 0, 0, 0, CAR_STYLES.police, PATROL_DOOR);
+
+/** A pose set for the foot cops: drawn by a crowd art of their own, dressed by `COP_LOOK`. The only seat a cop takes is a patrol car's. */
 export function newCopPoses(): CrowdPoses {
   const poses = createCrowdPoses(FOOT_COP_COUNT);
   poses.look.fill(COP_LOOK);
+  poses.surfaceY.fill(PATROL_DOOR.surfaceY);
+  poses.floorY.fill(PATROL_DOOR.floorY);
   return poses;
 }
 
@@ -18,8 +26,10 @@ function drawnByLaw(mode: number, tookDown: number): boolean {
   return mode === SUBJECT_MODE.fleeing || mode === SUBJECT_MODE.escorted || mode === SUBJECT_MODE.boarding || mode === SUBJECT_MODE.alighting;
 }
 
-/** Suspect `index` stands at the height of the stoop under her (`stoops`: none, the street's). The law walks her along the walk graph, where only a door's spur meets a stoop, so she is marked `onSpur`: the crowd keeps her on the steps and does not move her off them as it does a lane walker. */
+/** Suspect `index` is given the patrol car's seat and floor, for the ride she may get into, and stands at the height of the stoop under her (`stoops`: none, the street's). The law walks her along the walk graph, where only a door's spur meets a stoop, so she is marked `onSpur`: the crowd keeps her on the steps and does not move her off them as it does a lane walker. */
 function standOnStoop(poses: CrowdPoses, index: number, stoops: Stoops | null): void {
+  poses.surfaceY[index] = PATROL_DOOR.surfaceY;
+  poses.floorY[index] = PATROL_DOOR.floorY;
   poses.onSpur[index] = 1;
   if (stoops !== null) stoops.liftFeet(poses.x, poses.z, poses.feetY, index);
 }

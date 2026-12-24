@@ -30,11 +30,12 @@ const READ_AT = [[1 / 3, 1 / 3], [1 / 9, 1 / 9], [7 / 9, 1 / 9], [1 / 9, 7 / 9]]
  * tail through. Read so, a hood's turned-in edge counts as its outside too, and the skin beside it is sunk the wrong way (the wagon's let 76 cm² through).
  */
 const READ_EVERY_M = 0.03;
-/** A lamp's hundreds of small faces hold the skin at one point in each cell this wide (m), the one lying nearest it: the skin's own triangles are larger. */
+/** A part's many small faces hold the skin at one point in each cell this wide (m), the one lying nearest it: the skin's own triangles are larger. A lamp's cells are finer: at 2 cm the pickup's nose came through between two of them. */
 const PART_HELD_EVERY_M = 0.02;
+const LAMP_HELD_EVERY_M = 0.015;
 /** A flat part hides skin by the faces that look its way at least this squarely (cosine): the skin behind a grille's rim lies nearer the rim's sides, and would be pushed along the nose, not in. */
 const PART_FACES_COS = 0.7;
-/** A held point whose hidden corners carry less than this share of it is not sunk by them: they would go far to move it little. Under a lamp on the body its corners beside the lamp sink it (`RowBuild.beside`). */
+/** A held point whose hidden corners carry less than this share of it is not sunk by them: they would go far to move it little. Beside a grille or a plate those a lamp hides then help, and under a lamp on the body all its corners always do (`RowBuild.beside`). */
 const CARRIED_MIN = 0.25;
 /** A skin triangle under this (m²) at rest is no face anyone sees turn. */
 const EDGE_FACE_MIN_M2 = 5e-5;
@@ -73,7 +74,7 @@ interface PartAsBuilt {
 
 /**
  * What one panel or part keeps of the body's skin under it. It sinks the skin's places `hidden` (offsets of each one's first vertex), each along `ways` (unit, out of the panel, in its
- * frame): it hides the first `own` of them, the rest stand in view beside it. A row holds one point: `weights` of the skin's vertices `verts` (offsets, three a row), at least `gap` (m) under the panel's `face` (offsets, three a row);
+ * frame): it hides the first `own` of them, the rest stand in view beside a lamp or, of a grille or a plate, hidden by one. A row holds one point: `weights` of the skin's vertices `verts` (offsets, three a row), at least `gap` (m) under the panel's `face` (offsets, three a row);
  * `corners`: which of `hidden` its vertices are (-1: none, it stays), and `share`: how far each goes to sink the point by one. `lead`: of each of its own places, the first of those it goes in step with (`IN_STEP_M`); null where each goes its own way. `reads`: `verts`, each once.
  */
 export interface SinkRows {
@@ -286,9 +287,11 @@ class RowBuild {
   readonly hidden = new Map<number, number>();
   /**
    * Places in view beside a lamp that skin under it hangs on: a pickup's flat nose is a fan from the car's middle to a ring 2 cm outside the lens, with no corner under it, and stood 9 mm through the
-   * dented lens over 86 cm². Null for a panel or a part on one.
+   * dented lens over 86 cm². Of a grille or a plate: places a lamp hides, which no one sees go in.
    */
-  private readonly beside: Map<number, number> | null;
+  private readonly beside = new Map<number, number>();
+  private readonly lamp: boolean;
+  private readonly lamped: ReadonlySet<number>;
   readonly ways: number[] = [];
   private readonly verts: number[] = [];
   private readonly weights: number[] = [];
@@ -297,21 +300,23 @@ class RowBuild {
   private readonly face: number[] = [];
   private readonly gap: number[] = [];
 
-  constructor(besideToo: boolean) {
-    this.beside = besideToo ? new Map() : null;
+  constructor(lamp: boolean, lamped: ReadonlySet<number>) {
+    this.lamp = lamp;
+    this.lamped = lamped;
   }
 
-  /** The point `weights` of the skin's `verts`, held under `face` of `panel`, which it rests `depth` (m) under: by its hidden corners alone, or where they carry too little of it by all three, each as far as it carries the point. */
+  /** The point `weights` of the skin's `verts`, held under `face` of `panel`, which it rests `depth` (m) under: by its hidden corners alone, all as far, or under a lamp on the body by all three, each as far as it carries the point: a corner sent in for its neighbours' share too opens a gap behind the rigid lens. */
   add(verts: readonly number[], weights: readonly number[], panel: Faces, face: number, depth: number): void {
-    const under = verts.map((v, k) => (weights[k]! > 0 ? (this.hidden.get(v) ?? -1) : -1));
-    const carried = weights.reduce((sum, w, k) => sum + (under[k]! >= 0 ? w : 0), 0);
-    if (carried >= CARRIED_MIN) {
-      this.corners.push(...under);
-      this.share.push(...under.map(() => 1 / carried));
+    const carriedBy = (sinks: (v: number) => boolean): number => weights.reduce((sum, w, k) => sum + (w > 0 && sinks(verts[k]!) ? w : 0), 0);
+    const own = this.lamp ? 0 : carriedBy((v) => this.hidden.has(v));
+    if (own >= CARRIED_MIN) {
+      this.corners.push(...verts.map((v, k) => (weights[k]! > 0 ? (this.hidden.get(v) ?? -1) : -1)));
+      this.share.push(...weights.map(() => 1 / own));
     } else {
-      if (this.beside === null) return;
-      const square = weights.reduce((sum, w) => sum + w * w, 0);
-      this.corners.push(...verts.map((v, k) => (weights[k]! > 0 ? this.sunkBeside(v, weights[k]!, panel, face) : -1)));
+      const sinks = (v: number): boolean => this.lamp || this.hidden.has(v) || this.lamped.has(v);
+      if (carriedBy(sinks) < CARRIED_MIN) return;
+      const square = weights.reduce((sum, w, k) => sum + (sinks(verts[k]!) ? w * w : 0), 0);
+      this.corners.push(...verts.map((v, k) => (weights[k]! > 0 && sinks(v) ? this.sunkBeside(v, weights[k]!, panel, face) : -1)));
       this.share.push(...weights.map((w) => w / square));
     }
     this.verts.push(...verts);
@@ -320,12 +325,12 @@ class RowBuild {
     this.gap.push(Math.min(UNDER_M, Math.max(-LEVEL_M, depth)));
   }
 
-  /** The place of the skin's vertex `v` among those sunk, a new one beside the lamp where it is not hidden: its way is the mean of the faces over the points it carries, by how much of each. */
+  /** The place of the skin's vertex `v` among those sunk, a new one beside the panel or part where it is not hidden: its way is the mean of the faces over the points it carries, by how much of each. */
   private sunkBeside(v: number, weight: number, panel: Faces, face: number): number {
     const own = this.hidden.get(v);
     if (own !== undefined) return own;
-    const place = this.beside!.get(v) ?? this.hidden.size + this.beside!.size;
-    this.beside!.set(v, place);
+    const place = this.beside.get(v) ?? this.hidden.size + this.beside.size;
+    this.beside.set(v, place);
     for (let a = 0; a < 3; a++) this.ways[place * 3 + a] = (this.ways[place * 3 + a] ?? 0) + panel.at[face * FACE + NORMAL + a]! * weight;
     return place;
   }
@@ -363,7 +368,7 @@ class RowBuild {
       for (let a = at; a < at + 3; a++) this.ways[a] = this.ways[a]! / long;
     }
     return {
-      hidden: Int32Array.from([...this.hidden.keys(), ...(this.beside?.keys() ?? [])]),
+      hidden: Int32Array.from([...this.hidden.keys(), ...this.beside.keys()]),
       own: this.hidden.size,
       lead,
       ways: Float32Array.from(this.ways),
@@ -399,19 +404,19 @@ interface HeldPoint {
   depth: number;
 }
 
-/** Of `points` the one nearest the skin in each cell of `PART_HELD_EVERY_M`. */
-function nearestSkinOf(points: readonly HeldPoint[]): HeldPoint[] {
+/** Of `points` the one nearest the skin in each cell `every` m wide. */
+function nearestSkinOf(points: readonly HeldPoint[], every: number): HeldPoint[] {
   const taken = new Set<string>();
   return [...points].sort((a, b) => a.depth - b.depth).filter(({ at }) => {
-    const cell = at.map((c) => Math.floor(c / PART_HELD_EVERY_M)).join();
+    const cell = at.map((c) => Math.floor(c / every)).join();
     if (taken.has(cell)) return false;
     taken.add(cell);
     return true;
   });
 }
 
-/** One panel's rows over the body's faces `beside` it; `inStepOn`: the rest skin its places go in step by, or null; `part`: it is a part on that skin (`nearestSkinOf`), or a `lamp` on it, which sinks the skin's corners beside it too. */
-function rowsOf(panel: Faces, beside: Faces, slivers: boolean, inStepOn: Float32Array | null, part: "part" | "lamp" | null): SinkRows {
+/** One panel's rows over the body's faces `beside` it; `inStepOn`: the rest skin its places go in step by, or null; `part`: it is a part on that skin (`nearestSkinOf`), or a `lamp` on it, which sinks the skin's corners beside it too; `lamped`: the places a lamp hides that it may sink too. */
+function rowsOf(panel: Faces, beside: Faces, slivers: boolean, inStepOn: Float32Array | null, part: "part" | "lamp" | null, lamped: ReadonlySet<number>): SinkRows {
   const shown = outsideOf(panel, beside, slivers);
   const edges: { verts: readonly [number, number, number]; share: number; face: number; depth: number }[] = [];
   beside.along(null, (x, y, z, face, edge, share) => {
@@ -421,7 +426,7 @@ function rowsOf(panel: Faces, beside: Faces, slivers: boolean, inStepOn: Float32
     if (share > 0) edges.push({ verts: [i, j, i], share, face: over, depth: panel.off });
     return true;
   });
-  const rows = new RowBuild(part === "lamp");
+  const rows = new RowBuild(part === "lamp", lamped);
   /** Every triangle's corner at each of the skin's places. */
   const around = new Map<number, number[]>();
   for (const [c, at] of beside.corners.entries()) {
@@ -456,7 +461,7 @@ function rowsOf(panel: Faces, beside: Faces, slivers: boolean, inStepOn: Float32
     held.push({ at: [x, y, z], verts, weights: [1 - v - w, v, w], face, depth });
     return true;
   });
-  for (const { verts, weights, face, depth } of part === null ? held : nearestSkinOf(held)) rows.add(verts, weights, panel, face, depth);
+  for (const { verts, weights, face, depth } of part === null ? held : nearestSkinOf(held, part === "lamp" ? LAMP_HELD_EVERY_M : PART_HELD_EVERY_M)) rows.add(verts, weights, panel, face, depth);
   for (const { verts, share, face, depth } of edges) if (part !== null || !rows.wholly(verts)) rows.add(verts, [1 - share, share, 0], panel, face, depth);
   return rows.done(inStepOn);
 }
@@ -520,7 +525,7 @@ function rimOf({ geometry, rest, origin }: PanelBuild, beside: Faces): RimRide {
   return { verts: Int32Array.from(out.verts), keep: Float32Array.from(out.keep), skin: Int32Array.from(out.skin), weights: Float32Array.from(out.weights), add: Float32Array.from(out.add) };
 }
 
-/** The bit of `by` for a place sunk in view beside a lamp. */
+/** The bit of `by` for a place sunk beside a lamp or a panel, and not hidden by it. */
 const BESIDE = 1 << 31;
 
 /** The skin's triangles with a corner that is sunk and that no one panel hides whole (`by`: a bit a panel at each place, or `BESIDE`). */
@@ -592,15 +597,20 @@ export function panelTiesOf(style: BodyStyle, panels: readonly PanelBuild[], par
     for (const [place, at] of rows.hidden.entries()) by[at / 3] = by[at / 3]! | (place < rows.own ? 1 << k : BESIDE);
     return rows;
   };
+  const lamped = new Set<number>();
+  const seatedAt = (part: SkinPart, k: number): { rows: SinkRows; built: PartAsBuilt } => {
+    const built = asBuilt(part, part.on < 0 ? zero : panels[part.on]!.origin);
+    return { rows: noted(rowsOf(new Faces(overSkin(part.geometry), built.at, zero, null, null), besideOf(built.at, zero), false, null, part.on < 0 ? "lamp" : "part", lamped), panels.length + k), built };
+  };
+  // The lamps first: what they hide, a grille or a plate beside them may sink too. Not a cover: it won 8 cm² of skin and opened 212 of gap behind the lenses.
+  const lamps = parts.map((part, k) => (part.on < 0 ? seatedAt(part, k) : null));
+  for (const lamp of lamps) if (lamp !== null) for (const place of lamp.rows.hidden.subarray(0, lamp.rows.own)) lamped.add(place);
   const made = panels.map((panel, k) => {
     const beside = besideOf(panel.rest, panel.origin);
-    const rows = noted(rowsOf(new Faces(coverIndex(panel.geometry), panel.rest, panel.origin, null, null), beside, panel.slivers, panel.inStep ? skin : null, null), k);
+    const rows = noted(rowsOf(new Faces(coverIndex(panel.geometry), panel.rest, panel.origin, null, null), beside, panel.slivers, panel.inStep ? skin : null, null, new Set()), k);
     return { rows, rim: panel.rides ? rimOf(panel, beside) : null };
   });
-  const seated = parts.map((part, k) => {
-    const built = asBuilt(part, part.on < 0 ? zero : panels[part.on]!.origin);
-    return { rows: noted(rowsOf(new Faces(overSkin(part.geometry), built.at, zero, null, null), besideOf(built.at, zero), false, null, part.on < 0 ? "lamp" : "part"), panels.length + k), built };
-  });
+  const seated = parts.map((part, k) => lamps[k] ?? seatedAt(part, k));
   const places: number[] = [];
   let most = 0;
   for (let v = 0; v < by.length; v++) {

@@ -12,6 +12,11 @@ const CARRIED_MIN = 0.01;
 /** How far (m) over a tyre's surface a carried vertex must come to be held: the skin a lift there moves with a frame's crush to spare; all of `REACH` held every crushed nose point and doubled the hold. */
 const CARRIED_REACH = 0.1;
 
+/** How far (m) a hub may go before the vertices near its tyre are listed again (`Carried.moved`): in a race one search in 6 to 15 makes a new list. */
+const LIST_ROOM = 0.05;
+/** Numbers in a wheel's `listed` record: the sphere's middle and its radius. */
+const LISTED = 4;
+
 /**
  * The share of two skin points' rest height apart that a lift under the lower one leaves between them: a held point lifts the skin resting above it, less
  * the rest of the way between. Each held point lifted to its own height alone, a crushed nose's side stacked into one band and crossed itself.
@@ -63,11 +68,12 @@ export type Carried = {
   /** Per wheel, what its set was last made from (`ADMIT_KEY` numbers: its `wheelNow` elements, whether it was gone, whether the skin was crushed), and whether it still stands as made (`admitCarried`). */
   admitted: Float64Array;
   admitOk: Uint8Array;
-  /** Per welded rest point, the most lift `capAtRest` lets it keep this hold (`findCaps`). */
-  cap: Float64Array;
-  /** The vertices written `CARRIED_MIN` off their rest (the first `movedN`, ascending), listed each time the skin is written: the only ones a tyre can carry. */
-  moved: Int32Array;
-  movedN: number;
+  /** The standing tyres' highest top plus the gap over them (m) this hold (`findCaps`): what caps a point's lift (`capLift`). */
+  tyreTop: number;
+  /** Per wheel, the vertices written `CARRIED_MIN` off their rest that a tyre there can carry however it is steered (the first `movedN[w]`, ascending), and the sphere they were listed in (its hub then, and the radius): listed again once the skin is written, or the hub has left the room the sphere has (`LIST_ROOM`). */
+  moved: Int32Array[];
+  movedN: Int32Array;
+  listed: Float64Array;
   written: Float32Array;
   rest: Float32Array;
   liftable: Uint8Array;
@@ -94,15 +100,25 @@ export type Carried = {
 };
 
 /** The carried set's buffers for a skin of `vertices` vertices, over the hold's tables `tables`: only what one hold leaves for the next is this car's own. */
-export function newCarried(vertices: number, tables: Omit<Carried, "restInside" | "at" | "n" | "admitted" | "admitOk" | "moved" | "movedN" | "touchedN">): Carried {
-  return { restInside: new Uint8Array(vertices), at: [], n: new Int32Array(4), admitted: new Float64Array(4 * ADMIT_KEY), admitOk: new Uint8Array(4), moved: new Int32Array(vertices), movedN: 0, touchedN: 0, ...tables };
+export function newCarried(vertices: number, tables: Omit<Carried, "restInside" | "at" | "n" | "admitted" | "admitOk" | "moved" | "movedN" | "listed" | "touchedN" | "tyreTop">): Carried {
+  return { restInside: new Uint8Array(vertices), at: [], n: new Int32Array(4), admitted: new Float64Array(4 * ADMIT_KEY), admitOk: new Uint8Array(4), moved: Array.from({ length: 4 }, () => new Int32Array(vertices)), movedN: new Int32Array(4), listed: new Float64Array(4 * LISTED).fill(NaN), touchedN: 0, tyreTop: -Infinity, ...tables };
 }
 
-/** Lists into `c.moved` the vertices written `CARRIED_MIN` off their rest, ascending; how many. */
-function listMoved(c: Carried): number {
-  const { written, rest, moved } = c;
+/** Lists into `c.moved[w]` the vertices written `CARRIED_MIN` off their rest inside wheel `w`'s sphere (`listed`), ascending; how many. */
+function listMoved(c: Carried, w: number): number {
+  const { written, rest, listed } = c;
+  const moved = c.moved[w]!;
+  const x = listed[w * LISTED]!;
+  const y = listed[w * LISTED + 1]!;
+  const z = listed[w * LISTED + 2]!;
+  const radius = listed[w * LISTED + 3]!;
   let n = 0;
   for (let v = 0, i = 0; i < written.length; v++, i += 3) {
+    const dz = written[i + 2]! - z;
+    if (Math.abs(dz) > radius) continue;
+    const dx = written[i]! - x;
+    const dy = written[i + 1]! - y;
+    if (dx * dx + dy * dy + dz * dz > radius * radius) continue;
     if (Math.abs(written[i]! - rest[i]!) + Math.abs(written[i + 1]! - rest[i + 1]!) + Math.abs(written[i + 2]! - rest[i + 2]!) >= CARRIED_MIN) moved[n++] = v;
   }
   return n;
@@ -114,8 +130,10 @@ function listMoved(c: Carried): number {
  * counts, and none while the skin is uncrushed. The last set is put back first, so the set never depends on what earlier holds read. Returns the wheels (bit w) whose set changed. `skinWritten`: the skin was written since the last call, so the vertices it moved are listed again.
  */
 export function admitCarried(c: Carried, tyre: { r: number; halfW: number }, count: number, gone: number, crushed: boolean, skinWritten: boolean): number {
-  if (skinWritten) c.admitOk.fill(0);
-  if (crushed && skinWritten) c.movedN = listMoved(c);
+  if (skinWritten) {
+    c.admitOk.fill(0);
+    c.listed.fill(NaN);
+  }
   let changed = 0;
   for (let w = 0; w < count; w++) {
     // A wheel made from what it is made from now stands as made: nothing but `over` found again (which clears `admitOk`) or a written skin changes its set.
@@ -152,7 +170,7 @@ function noteAdmission(c: Carried, w: number, gone: number, crushed: boolean): v
 
 /** `admitCarried` for wheel `w`: a function of its own, so its long loops are not OSR entries of a caller that left them deopting on every exit. Bit `w` when its set changed. */
 function admitWheel(c: Carried, tyre: { r: number; halfW: number }, w: number, gone: number, crushed: boolean): number {
-  const { written, restInside, liftable, scratch: next, moved } = c;
+  const { written, restInside, liftable, scratch: next, listed } = c;
   const e = c.wheelNow;
   const over = c.over[w];
   if (over === undefined) return 0;
@@ -181,8 +199,19 @@ function admitWheel(c: Carried, tyre: { r: number; halfW: number }, w: number, g
     const hx = e[o + 3]!;
     const hy = e[o + 4]!;
     const hz = e[o + 5]!;
+    // No point the tyre can carry stands farther than this off its hub.
+    const far = hypot2(r + CARRIED_REACH, reach);
+    const sphere = w * LISTED;
+    if (!(hypot3(hx - listed[sphere]!, hy - listed[sphere + 1]!, hz - listed[sphere + 2]!) + far <= listed[sphere + 3]!)) {
+      listed[sphere] = hx;
+      listed[sphere + 1] = hy;
+      listed[sphere + 2] = hz;
+      listed[sphere + 3] = far + LIST_ROOM;
+      c.movedN[w] = listMoved(c, w);
+    }
+    const moved = c.moved[w]!;
     // Plan test first: `FALL` carries the tyre's surface on past the tread, where most of a crushed nose stands under it.
-    for (let m = 0; m < c.movedN; m++) {
+    for (let m = 0; m < c.movedN[w]!; m++) {
       const v = moved[m]!;
       const i = v * 3;
       const dx = written[i]! - hx;
@@ -208,23 +237,21 @@ function admitWheel(c: Carried, tyre: { r: number; halfW: number }, w: number, g
 }
 
 /**
- * Each point's cap (`cap`): no carried, sag or levelled lift raises it over the higher of where it rested and the standing tyres' top plus `gap` over them; its own tyre lift stays whole. Each lift is lowered to its cap as it is found.
+ * Caps every lift (`capLift`): no carried, sag or levelled lift raises a point over the higher of where it rested and the standing tyres' top plus `gap` over them; its own tyre lift stays whole.
  * One top for every point keeps the cap rising with rest height, so it keeps the rest order `carryLift` holds: a per-point tyre folded rows the crush moved over a tyre.
  */
 export function findCaps(c: Carried, tyre: { r: number; halfW: number }, gap: number, wheels: number, gone: number): void {
-  const { cap, ownLift, rest, written, heldAt, rep, lift } = c;
+  const { heldAt, lift } = c;
   let tyreTop = -Infinity;
   for (let w = 0; w < wheels; w++) {
     if ((gone >> w) & 1) continue;
-    const e = heldAt.subarray(w * HELD_ELEMENTS.length, (w + 1) * HELD_ELEMENTS.length);
+    const o = w * HELD_ELEMENTS.length;
     // The axle's columns carry the wheel's scale.
-    tyreTop = Math.max(tyreTop, e[4]! + Math.abs(e[1]!) * tyre.halfW + hypot2(e[0]!, e[2]!) * tyre.r + gap);
+    tyreTop = Math.max(tyreTop, heldAt[o + 4]! + Math.abs(heldAt[o + 1]!) * tyre.halfW + hypot2(heldAt[o]!, heldAt[o + 2]!) * tyre.r + gap);
   }
-  for (let p = 0; p < cap.length; p++) {
-    const y = rep[p]! * 3 + 1;
-    cap[p] = Math.max(ownLift[p]!, Math.max(rest[y]!, tyreTop) - written[y]!);
-    if (lift[p]! > cap[p]!) lowerToCap(c, p);
-  }
+  c.tyreTop = tyreTop;
+  // No cap is under 0: a point with no lift is under its own.
+  for (let p = 0; p < lift.length; p++) if (lift[p]! > 0) capLift(c, p);
   forgetTouched(c);
   recarry(c);
 }
@@ -233,8 +260,11 @@ export function findCaps(c: Carried, tyre: { r: number; halfW: number }, gap: nu
  * Point `p`'s lift is cut to its cap, and the column it is in is owed a carry again (`recarry`): `p` for the points above it, and the points below it that
  * lead to it for `p` itself, so a point that held its own lift keeps its rows over the tyre's top as one that was lowered does.
  */
-function lowerToCap(c: Carried, p: number): void {
-  c.lift[p] = c.cap[p]!;
+function capLift(c: Carried, p: number): void {
+  const y = c.rep[p]! * 3 + 1;
+  const cap = Math.max(c.ownLift[p]!, Math.max(c.rest[y]!, c.tyreTop) - c.written[y]!);
+  if (!(c.lift[p]! > cap)) return;
+  c.lift[p] = cap;
   c.dirty[p] = 1;
   for (let e = c.downStart[p]!; e < c.downStart[p + 1]!; e++) c.dirty[c.downTo[e]!] = 1;
 }
@@ -246,15 +276,11 @@ function forgetTouched(c: Carried): void {
 }
 
 /**
- * Lowers to its `cap` the lift of each point `carryLift` touched since the last cap (every other lift is as `findCaps` left it, under its cap), then carries again over the columns it lowered a point of (`recarry`).
+ * Lowers to its cap the lift of each point `carryLift` touched since the last cap (every other lift is as `findCaps` left it, under its cap), then carries again over the columns it lowered a point of (`recarry`).
  * The cap cuts what a carry raised a point by, never the order the carry keeps: rows the crush wrote stacked at one spot under a tyre's top stay over one another by their kept share, not all on the cap.
  */
 export function capAtRest(c: Carried): void {
-  const { lift, cap, touched } = c;
-  for (let k = 0; k < c.touchedN; k++) {
-    const p = touched[k]!;
-    if (lift[p]! > cap[p]!) lowerToCap(c, p);
-  }
+  for (let k = 0; k < c.touchedN; k++) capLift(c, c.touched[k]!);
   forgetTouched(c);
   recarry(c);
 }
@@ -303,7 +329,7 @@ export function carryLift(c: Carried): void {
  * lifts only up to what the carry before the cap gave, and lists nothing: what it raises is not capped again.
  */
 function recarry(c: Carried): void {
-  const { start, to, drop, lift, cap, rest, written, rep, dirty, dirtyWords } = c;
+  const { start, to, drop, lift, ownLift, rest, written, rep, dirty, dirtyWords, tyreTop } = c;
   for (let word = 0; word < dirtyWords.length; word++) {
     if (dirtyWords[word] === 0) continue;
     for (let p = word * DIRTY_WORD; p < (word + 1) * DIRTY_WORD; p++) {
@@ -318,7 +344,7 @@ function recarry(c: Carried): void {
         let carried = up - drop[e]!;
         if (carried <= lift[q]!) continue;
         const yq = rep[q]! * 3 + 1;
-        carried = Math.min(carried, Math.max(cap[q]!, drawn + ROW_KEEP * (rest[yq]! - rest[yp]!) - written[yq]!));
+        carried = Math.min(carried, Math.max(ownLift[q]!, Math.max(rest[yq]!, tyreTop) - written[yq]!, drawn + ROW_KEEP * (rest[yq]! - rest[yp]!) - written[yq]!));
         if (carried <= lift[q]!) continue;
         lift[q] = carried;
         dirty[q] = 1;

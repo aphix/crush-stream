@@ -127,7 +127,8 @@ the struck car takes). The scene props only move their box; the car meets it thr
   `fixed` box (a solid standing in the world: a wall piece or solid prop, built by `prop-contact.ts`
   `solidBox`) takes no lane: the door's drawn plan line is tested against the exact shape, and the door
   is shut just far enough to clear it over the slice's `dt` (`shutDoor`: jammed open it is torn off,
-  slammed shut past `SLAM_TEAR_J` likewise). Mirrors and panels do not meet fixed solids yet.
+  slammed shut past `SLAM_TEAR_J` likewise). Mirrors and panels do not meet fixed solids yet. An open trunk lid
+  is shut the same way by every striker, fixed or moving (`shutLidOn`, [DOOR_RIG.md](DOOR_RIG.md)).
 - **`bodyContact(car, box, dt, crush)`**: the first touch starts the crash with `applyImpact` and
   `strikeEbs` (the struck car's `hardness` share of ½·μ·v², which is pair-contact's
   closing·M/(m+M) for two cars of the same structure; a kinematic striker gives μ = m); the

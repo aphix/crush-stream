@@ -495,7 +495,8 @@ its own stated tolerance (`KIND_TOL`). A door a crash left hanging open stands o
 looks: every solid in reach (wall piece or solid prop) is also asked about the door's plan line over the door's own heights
 (`partContact` on the fixed `ContactBox` `solidBox` builds from the collider). A door it meets is shut just far enough to clear it, at the
 closing rate that took (`shutDoor`); a door the crash jammed open past that cannot shut and is torn off, and so is one slammed shut
-past `SLAM_TEAR_J`. Knock props do not meet doors. Car-to-car contact is the sandbox's own.
+past `SLAM_TEAR_J`. An open trunk lid or tailgate is shut the same way (`shutLid`), but a jammed one stays on. Knock props do not meet doors or lids.
+Car-to-car contact is the sandbox's own.
 
 ## Courses
 

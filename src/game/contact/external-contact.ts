@@ -9,7 +9,7 @@ import { CRASH } from "../deform/physics-util.ts";
 import { bodyEdge, bodySpan, faceOverlap, pressure } from "./body-face.ts";
 import { liesOver, readSection, section, sectionWithin } from "./leaning-frame.ts";
 import type { LidProfile } from "../vehicle/car-parts.ts";
-import { _lane, hitDoor, hitLid, hitMirror, hitPanel, partHit, shutDoorsOnSolid, SIDES } from "./door-contact.ts";
+import { _lane, hitDoor, hitLid, hitMirror, hitPanel, partHit, shutDoorsOnSolid, shutLidOn, SIDES } from "./door-contact.ts";
 
 /**
  * One contact model for anything that strikes a car (the Doors ram, a press plate, a piston face, another car's body): an oriented
@@ -507,12 +507,13 @@ const PARALLEL = 0.966;
 
 /**
  * Door and mirror colliders of `car` against `box`, both sides: only a striker's travel along the car moves a door or mirror (a
- * shut door struck square is body crush). A `fixed` solid shuts doors instead (`shutDoorsOnSolid`); a car that leans is swept in its own axes (`sweepLeaning`).
+ * shut door struck square is body crush). A `fixed` solid shuts doors instead (`shutDoorsOnSolid`), every striker an open trunk lid (`shutLidOn`); a car that leans is swept in its own axes (`sweepLeaning`).
  * `striker`: the car whose body `box` is, read as if level (`carBox`). The caller takes `du` off the striker along (`nx`, `nz`).
  */
 export function partContact(car: DeformableCar, box: ContactBox, dt: number, striker: DeformableCar | null = null): typeof partHit {
   partHit.touched = false;
   partHit.du = 0;
+  shutLidOn(car, box, dt, striker);
   if (box.fixed) {
     shutDoorsOnSolid(car, box, dt);
     return partHit;

@@ -9,6 +9,7 @@ import { BUMPER_COVERS } from "./bumper-covers.ts";
 import { darkFace } from "./bumper-dark.test-util.ts";
 import { fitCover } from "./bumper-fit.test-util.ts";
 import { builtFit, CarFit } from "./fit-read.test-util.ts";
+import { carInFitState } from "./fit-states.test-util.ts";
 import { HIDDEN_CM2 } from "./fit-table.test-util.ts";
 import { makeBumperShell } from "./car-bumper-shell.ts";
 import { makeBumperGeometry } from "./car-mesh.ts";
@@ -29,10 +30,10 @@ const ROUND = { inward: 0.15, up: 0.25 } as const;
 const DENT_M = 0.05;
 const DENTED_CM2 = 5;
 /**
- * The ends whose struck corner folds hard where the cover meets the wheel arch, and the most (cm²) of theirs (they read 11.75, 6.75 and 22.75): the bumper hangs rolled there, over skin it did not hide as built, and
- * not rolled each reads 0. With nothing sunk the same hits read 97 (the sedan's front, now under `DENTED_CM2`), 47, 60 and 753.
+ * The ends whose struck corner folds hard where the cover meets the wheel arch, and the most (cm²) of theirs (they read 11.75 and 6.75): the bumper hangs rolled there, over skin it did not hide as built, and
+ * not rolled each reads 0 (the wagon's front, 22.75 rolled, hangs `level`). With nothing sunk the same hits read 97 (the sedan's front, now under `DENTED_CM2`), 47, 60 and 753 (the wagon's).
  */
-const ARCH_CORNER_CM2: Record<string, number> = { "hatchback front": 13, "monster rear": 8, "wagon front": 25 };
+const ARCH_CORNER_CM2: Record<string, number> = { "hatchback front": 13, "monster rear": 8 };
 /** The dark (cm², `darkFace`) each end showed before the covers, at 944f85646; an end that showed under 100 has only shut lines. */
 const DARK_BEFORE: readonly (readonly [id: (typeof CAR_STYLE_IDS)[number], front: boolean, cm2: number])[] = [["sedan", false, 2056], ["hatchback", true, 607], ["hatchback", false, 890], ["wagon", true, 1342], ["wagon", false, 924], ["pickup", true, 1176], ["police", true, 2729], ["police", false, 4243], ["monster", true, 3306], ["monster", false, 3312]];
 /** The least share of it an end keeps: a ray row more or less at a band's edge is a sixth of the thinnest. */
@@ -153,6 +154,21 @@ describe("given a car whose bumper a light hit pushed in 5 cm", () => {
       const { note, through } = new CarFit(id, "staged", car).rows(`${end} cover`)[0]!;
       expect(note, `${id} ${end}: why its cover was not read`).toBe("");
       expect(through!.cm2, `${id} ${end}: cm² of cover under the skin at ${(crush * 100).toFixed(1)} cm of crush, seen from ${through!.toEye.join()} at ${through!.at.join()}`).toBeLessThanOrEqual(most);
+    });
+  }
+});
+
+describe("given a wagon a hard hit knocked a bumper loose on", () => {
+  for (const [end, hit] of [["front", "corner hard"], ["rear", "rear hard"]] as const) {
+    // mutation: sed -i '/^      level: true,/d' src/game/vehicle/car-styles/wagon.ts
+    it(`when its ${end} is looked at from thirty-six views outside, then the bumper sags without a roll, and no more than ${DENTED_CM2} cm² of its cover lies under the body's skin`, () => {
+      const car = carInFitState("wagon", hit);
+      const bumper = car["bumperParts"][end === "front" ? 0 : 1];
+      expect(bumper.hingeT > 0.2 && !bumper.detached, `the control: knocked loose and still on (hinge ${bumper.hingeT.toFixed(2)})`).toBe(true);
+      expect(Math.abs(bumper.object.rotation.z), "rolled (rad)").toBe(0);
+      const { note, through } = new CarFit("wagon", hit, car).rows(`${end} cover`)[0]!;
+      expect(note, "why its cover was not read").toBe("");
+      expect(through!.cm2, `cm² of cover under the skin, seen from ${through!.toEye.join()} at ${through!.at.join()}`).toBeLessThanOrEqual(DENTED_CM2);
     });
   }
 });

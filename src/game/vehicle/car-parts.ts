@@ -580,7 +580,7 @@ export abstract class CarParts extends CarGlass {
         const left = this.deform.sensorCompression(p.attachL);
         const right = this.deform.sensorCompression(p.attachR);
         const asym = THREE.MathUtils.clamp((left - right) / Math.max(left, right, 0.05), -1, 1);
-        const roll = t * BUMPER_ROLL * asym;
+        const roll = this.style.bumpers[front ? "front" : "rear"].level ? 0 : t * BUMPER_ROLL * asym;
         const flap = (asym < 0 ? -1 : 1) * this.flapAngle(p);
         const px = (asym < 0 ? -0.6 : 0.6) * p.object.scale.x;
         p.object.updateMatrix();
@@ -982,9 +982,24 @@ export abstract class CarParts extends CarGlass {
     return this.shutSwing(this.doorParts[side < 0 ? 0 : 1]!, angle, rate);
   }
 
-  /** A solid shuts the trunk lid to `angle` at `rate`, as `shutDoor`. */
+  /**
+   * What the trunk lid meets shuts it to `angle` at `rate`, as `shutDoor`. One that was on its way up does not latch: it is held down with the pop spring wound and comes up once there
+   * is room, however long it was held. True if it tore off.
+   */
   shutLid(angle: number, rate: number): boolean {
-    return this.shutSwing(this.lidPart, angle, rate);
+    const h = this.lidPart.swing!;
+    const rising = h.omega > LATCH_CATCH_RATE;
+    const tore = this.shutSwing(this.lidPart, angle, rate);
+    if (rising && !tore) {
+      h.latched = false;
+      this.popLatch(h);
+    }
+    return tore;
+  }
+
+  /** The angle (rad) the crash jams the trunk lid open at: nothing shuts it further. */
+  lidJam(): number {
+    return this.lidPart.hingeT * this.lidPart.swing!.spec.jam;
   }
 
   private shutSwing(p: DetachPart, angle: number, rate: number): boolean {

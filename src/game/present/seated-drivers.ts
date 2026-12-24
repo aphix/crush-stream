@@ -39,6 +39,9 @@ interface SeatedPose {
   readonly q: readonly THREE.Quaternion[];
 }
 
+/** The share of the seat's lean his neck takes back, as a walker's does, and where it nods (standing). */
+const HEAD_LEVEL = 0.9;
+const SKULL_BASE = new THREE.Vector3(0, 1.55, 0);
 const DOWN = new THREE.Vector3(0, -1, 0);
 const _u = new THREE.Vector3();
 const _v = new THREE.Vector3();
@@ -69,10 +72,11 @@ function seatedPose(style: BodyStyle): SeatedPose {
   const stand = (k: number) => new THREE.Vector3(...PARTS[k]!.c);
   const joint = (j: number) => new THREE.Vector3(JOINTS[j]![2], JOINTS[j]![3], JOINTS[j]![4]);
   const onTorso = (rest: THREE.Vector3) => rest.sub(HIP_MID).applyQuaternion(torso).add(seat.hip);
-  for (const k of [0, 1]) {
-    p[k]!.copy(onTorso(stand(k)));
-    q[k]!.copy(torso);
-  }
+  p[0]!.copy(onTorso(stand(0)));
+  q[0]!.copy(torso);
+  // His eyes are on the road: the head nods level against the lean at the skull's base (about the collar his crown would rise into a low roof).
+  q[1]!.setFromAxisAngle(new THREE.Vector3(1, 0, 0), (HEAD_LEVEL - 1) * seat.recline);
+  p[1]!.copy(stand(1).sub(SKULL_BASE).applyQuaternion(q[1]!).add(onTorso(SKULL_BASE.clone())));
   const down = DOWN.clone().applyQuaternion(torso);
   /** Part `k` hung from joint `j` (standing `rest`) at `at`, pointing down `dir`. */
   const hang = (k: number, rest: THREE.Vector3, at: THREE.Vector3, dir: THREE.Vector3) => {

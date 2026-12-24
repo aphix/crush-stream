@@ -6,9 +6,12 @@ import { OUTFIT, type DriverLook } from "./driver-look.ts";
 import { BODY_VERTICES } from "./dummy-bodies.ts";
 import { BONES_ATTRIBUTE } from "./dummy-rig.ts";
 import { COP_LOOK, VIP_LOOK } from "./dummy-dress.ts";
-import { footBreaks, footReadings, JOINT_NAMES, poseCensus, stoopSurface, surfaceContact } from "./dummy-posed-census.test-util.ts";
+import { BONE_NAMES, footBreaks, footReadings, JOINT_NAMES, poseCensus, stoopSurface, surfaceContact } from "./dummy-posed-census.test-util.ts";
 import { ACTIVITY, ACTIVITY_SECONDS } from "../ai/civilians/civilian-activity.ts";
+import { CAR_DOOR, carDoorOpenness } from "../ai/civilians/civilian-car-door.ts";
+import { CAR_STYLES } from "../vehicle/car-variants.ts";
 import { STOOP_SEAT_HEIGHT } from "../world/openworld/interior-kinds.ts";
+import { DriverDoor } from "./dummy-door.test-util.ts";
 import { KINDS_ATTRIBUTE, ROLE, SUITED } from "./dummy-rig.ts";
 import { figureAs, figureIn, posedOf, STOOP_SEAT_ROOT, stoopUnderSitter, type Figure, type PoseName } from "./dummy-posed.test-util.ts";
 import { RUN_SPEED, WALK_SPEED } from "./walker-locomotion.ts";
@@ -458,11 +461,109 @@ describe("given a man, a woman, a stout man and a policeman down on one knee", (
     }
   });
 
-  it("when they go down and when they are down, then neither shoe is under the floor by more than a few mm over what it measures: 50 mm on the man (44), 40 on the woman (35), 80 on the portly man (77), 46 on the cop (41) (it went 224 to 246 under while the hips sank faster than the legs bent)", () => {
-    for (const [name, cop, look, mm] of [["man", false, TEE, 50], ["woman", false, WOMAN, 40], ["portly man", false, VIP_LOOK, 80], ["cop", true, COP_LOOK, 46]] as const) {
-      for (const clock of [0.2, 0.3, 0.4, 0.5, 2]) {
+  it("when they go down and when they are down, then neither shoe is 3 mm under the floor (it went 35 to 77 mm under it on the foot's own box, and 49 while the hips sank faster than the feet were planted)", () => {
+    for (const [name, cop, look] of [["man", false, TEE], ["woman", false, WOMAN], ["portly man", false, VIP_LOOK], ["cop", true, COP_LOOK]] as const) {
+      for (const clock of [0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.6, 2]) {
         const low = lowestShoe(figureAs({ activity: ACTIVITY.kneel, clock }, cop, look));
-        expect(low * 1000, `${name}: lowest shoe point at ${clock} s (mm)`).toBeGreaterThan(-mm);
+        expect(low * 1000, `${name}: lowest shoe point at ${clock} s (mm)`).toBeGreaterThan(-3);
+      }
+    }
+  });
+});
+
+/** How much deeper (mm) the skin of a pair of parts (bone names joined by `~`, sorted) crosses itself with `look` in the crowd pose `over` than at rest. */
+function crossingsOf(cop: boolean, look: DriverLook, over: Parameters<typeof figureAs>[0]): (pair: string) => number {
+  const rest = posedOf(figureIn("rest", cop, look));
+  const atRest = poseCensus(figureIn("rest", cop, look), rest, rest).pairs;
+  const figure = figureAs(over, cop, look);
+  const posed = posedOf(figure);
+  const pairs = poseCensus(figure, { ...rest, index: posed.index }, posed).pairs;
+  return (pair) => (pairs[pair]?.deepestMm ?? 0) - (atRest[pair]?.deepestMm ?? 0);
+}
+const crossingMm = (cop: boolean, look: DriverLook, over: Parameters<typeof figureAs>[0], pair: string): number => crossingsOf(cop, look, over)(pair);
+
+describe("given people of each build bending at the hip and the knee: down on one knee, hit, and in and out of a car", () => {
+  const PARTNER_ON_PLUS_X = { hasPartner: true, bearing: 0.6 } as const;
+
+  it("when they lean over a person on the ground, at both ends of the lean's sway, then the near thigh goes into the belly by a few mm over what it measures: 22 on the men, 19 on the woman, 37 on the portly man (it was 50, 31 and 45)", () => {
+    for (const [name, cop, look, mm] of [["man", false, TEE, 25], ["suit", false, SUIT, 25], ["cop", true, COP_LOOK, 25], ["woman", false, WOMAN, 22], ["portly man", false, VIP_LOOK, 40]] as const) {
+      for (const clock of [5, 7.5]) expect(crossingMm(cop, look, { activity: ACTIVITY.kneel, clock, ...PARTNER_ON_PLUS_X }, "thighR~torso"), `${name}: thighR~torso at ${clock} s (mm)`).toBeLessThan(mm);
+    }
+  });
+
+  it("when they hold a cheek after the punch, then neither shoe is 3 mm under the ground (24 mm), and a stout man's knees are not folded into his thighs (23 mm)", () => {
+    for (const [name, cop, look] of [["man", false, TEE], ["woman", false, WOMAN], ["portly man", false, VIP_LOOK], ["cop", true, COP_LOOK]] as const) {
+      for (const clock of [0.2, 0.4, 0.6, 0.8]) expect(lowestShoe(figureAs({ activity: ACTIVITY.hit, clock, left: ACTIVITY_SECONDS.hit - clock, ...PARTNER_ON_PLUS_X }, cop, look)) * 1000, `${name}: lowest shoe point at ${clock} s (mm)`).toBeGreaterThan(-3);
+    }
+    for (const pair of ["shinL~thighL", "shinR~thighR"]) expect(crossingMm(false, VIP_LOOK, { activity: ACTIVITY.hit, clock: 0.4, ...PARTNER_ON_PLUS_X }, pair), `portly man: ${pair} (mm)`).toBeLessThan(5);
+  });
+
+  it.each(["sedan", "hatchback", "wagon", "pickup", "coupe", "police"] as const)("when they get in and out of a %s by the driver's door, then no part of a leg goes through that car's own sill or under its own floor (feet slid through at the ground: 250 mm deep on the sedan, 526 on the pickup)", (id) => {
+    const { seats, tubs, rocker } = CAR_STYLES[id];
+    /** What a foot crosses, from the drawn bodies: the floor's mat up to `floorTo` m out from the seat, then the sill's flat top, 35 mm over the rocker, up to `sillTo`. */
+    const CROSSED = { floorTo: 0.36, sillTo: 0.44, floor: tubs[0]![2] + 0.034, sill: rocker.y + 0.035 } as const;
+    const seat = { surface: seats.front[1] - CAR_DOOR.hipOverSeat, floor: tubs[0]![2] + CAR_DOOR.soleOverFloor };
+    const FIRST_LEG_BONE = 6;
+    // The pickup leaves the least room, so the woman is read there alone.
+    for (const [name, look] of [["man", TEE], ["portly man", VIP_LOOK], ...(id === "pickup" ? [["woman", WOMAN] as const] : [])] as const) {
+      for (const clip of ["carIn", "carOut"] as const) {
+        let [throughSill, underFloor] = [Infinity, Infinity];
+        for (let clock = 0.7; clock <= 2; clock += 1 / 20) {
+          const figure = figureAs({ activity: ACTIVITY[clip], clock, left: ACTIVITY_SECONDS[clip] - clock, ...seat }, false, look);
+          const posed = posedOf(figure);
+          const bones = figure.mesh.geometry.getAttribute(BONES_ATTRIBUTE);
+          for (let v = 0; v < posed.drawn.length; v++) {
+            if (posed.drawn[v] === 0 || (bones.getZ(v) < 0.5 ? bones.getX(v) : bones.getY(v)) < FIRST_LEG_BONE) continue;
+            const y = posed.position[v * 3 + 1]!;
+            const out = CAR_DOOR.outFromSeat - posed.position[v * 3 + 2]!;
+            if (out < CROSSED.floorTo) underFloor = Math.min(underFloor, y - CROSSED.floor);
+            else if (out <= CROSSED.sillTo) throughSill = Math.min(throughSill, y - CROSSED.sill);
+          }
+        }
+        expect(throughSill * 1000, `${name}, ${clip}: the lowest of his legs over the sill (mm over its top)`).toBeGreaterThan(-10);
+        expect(underFloor * 1000, `${name}, ${clip}: the lowest of his legs in the car (mm over its floor)`).toBeGreaterThan(-10);
+      }
+    }
+  });
+
+  it.each(["sedan", "pickup"] as const)("when they get in and out of a %s, then nobody goes through its open door or its window, hands and forearms on the handles aside (a hip and an arm went 151 mm through getting in, 137 getting out)", (id) => {
+    /** 15 mm of the stout man's sleeve is the least a search of the clips' timings left: the sedan has 0.66 m between its open door and its door post, about his width. */
+    const MOST_MM = 20;
+    const door = new DriverDoor(CAR_STYLES[id]);
+    const { seats, tubs } = CAR_STYLES[id];
+    const seat = { surface: seats.front[1] - CAR_DOOR.hipOverSeat, floor: tubs[0]![2] + CAR_DOOR.soleOverFloor };
+    const FOREARM_BONES = [3, 5];
+    const openSlice = door.sliceAt(1)!;
+    expect(openSlice.front - openSlice.rear, "control: the door is read at 1 m up (its length there, m)").toBeGreaterThan(0.5);
+    for (const [name, look] of [["man", TEE], ["woman", WOMAN], ["portly man", VIP_LOOK]] as const) {
+      for (const clip of ["carIn", "carOut"] as const) {
+        let [furthest, through, at] = [0, -1, 0];
+        for (let clock = 0; clock <= ACTIVITY_SECONDS[clip]; clock += 1 / 20) {
+          const openness = carDoorOpenness(ACTIVITY[clip], clock);
+          if (openness === 0) continue;
+          const figure = figureAs({ activity: ACTIVITY[clip], clock, left: ACTIVITY_SECONDS[clip] - clock, ...seat }, false, look);
+          const { position, drawn } = posedOf(figure);
+          const bones = figure.mesh.geometry.getAttribute(BONES_ATTRIBUTE);
+          door.begin(openness);
+          for (let v = 0; v < drawn.length; v++) {
+            const bone = bones.getZ(v) < 0.5 ? bones.getX(v) : bones.getY(v);
+            if (drawn[v] === 1 && !FOREARM_BONES.includes(bone)) door.add(bone, position[v * 3]!, position[v * 3 + 1]!, position[v * 3 + 2]!);
+          }
+          const { mm, part } = door.worst();
+          if (mm > furthest) [furthest, through, at] = [mm, part, clock];
+        }
+        expect(furthest, `${name}, ${clip}: how far his ${BONE_NAMES[through] ?? "body"} is through the door at ${at.toFixed(2)} s (mm)`).toBeLessThan(MOST_MM);
+      }
+    }
+  });
+
+  it("when they step over the sill, then one leg does not pass through the other: the portly man's thighs meet no deeper than in his run (28 mm)", () => {
+    for (const [name, look, thighsMm] of [["man", TEE, 5], ["portly man", VIP_LOOK, 30]] as const) {
+      for (const [clip, clocks] of [["carIn", [1.2, 1.35, 1.5, 1.65, 1.8]], ["carOut", [0.95, 1.1, 1.25, 1.4, 1.55]]] as const) {
+        for (const clock of clocks) {
+          const crossing = crossingsOf(false, look, { activity: ACTIVITY[clip], clock, left: ACTIVITY_SECONDS[clip] - clock, surface: 0.365, floor: 0.34 });
+          for (const [pair, mm] of [["thighL~thighR", thighsMm], ["shinL~shinR", 5], ["shinL~thighR", 5], ["shinR~thighL", 5]] as const) expect(crossing(pair), `${name}, ${clip} at ${clock} s: ${pair} (mm)`).toBeLessThan(mm);
+        }
       }
     }
   });
@@ -477,15 +578,6 @@ describe("given a man, a woman, a stout man and a policeman hit in a fist fight 
     ["portly man", false, VIP_LOOK, 12, 19, 3],
     ["cop", true, COP_LOOK, 14, 18, 3],
   ] as const;
-
-  /** How much deeper (mm) the skin of `pair` (bone names joined by `~`, sorted) crosses itself with `look` in the crowd pose `over` than at rest. */
-  const crossingMm = (cop: boolean, look: DriverLook, over: Parameters<typeof figureAs>[0], pair: string): number => {
-    const rest = posedOf(figureIn("rest", cop, look));
-    const restDepth = poseCensus(figureIn("rest", cop, look), rest, rest).pairs[pair]?.deepestMm ?? 0;
-    const figure = figureAs(over, cop, look);
-    const posed = posedOf(figure);
-    return (poseCensus(figure, { ...rest, index: posed.index }, posed).pairs[pair]?.deepestMm ?? 0) - restDepth;
-  };
 
   it("when the punch lands and her head snaps round, then her head goes into her torso and into itself by a few mm over what each build measures (it was 29 and 14 on the man, 15 and 44 on the portly man)", () => {
     for (const [name, cop, look, torsoMm, headMm] of BUILDS) {

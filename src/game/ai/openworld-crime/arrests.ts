@@ -44,7 +44,7 @@ export class Arrests {
   private readonly graph: WalkGraph;
   private readonly station: Station | null;
   private readonly hooks: ArrestHooks;
-  private readonly door: DoorSpot = { x: 0, z: 0, yaw: 0, feetY: 0, surfaceY: 0 };
+  private readonly door: DoorSpot = { x: 0, z: 0, yaw: 0, feetY: 0, surfaceY: 0, floorY: 0 };
 
   constructor(walkers: FootWalkers, cops: FootCops, table: CaseTable, graph: WalkGraph, station: Station | null, hooks: ArrestHooks) {
     this.graph = graph;

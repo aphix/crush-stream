@@ -33,7 +33,7 @@ export const MINUS_X = 0;
 export const PLUS_X = 1;
 export const TIGHT = 1e-6;
 
-export const STANDING: ActivityPose = { x: 0, y: 0, z: 0, yaw: 0, stride: 0, speed: 0, activity: ACTIVITY.none, clock: 0, left: ACTIVITY_OPEN_ENDED, surface: 0, hasPartner: false, bearing: 0, variant: 0, nerve: neuroticismOf(0), onSpur: false, stoops: null, gazed: false, gazeYaw: 0, gazePitch: 0, gazeTorso: 0, cup: 0 };
+export const STANDING: ActivityPose = { x: 0, y: 0, z: 0, yaw: 0, turnLeft: 0, stride: 0, speed: 0, activity: ACTIVITY.none, clock: 0, left: ACTIVITY_OPEN_ENDED, surface: 0, floor: 0, hasPartner: false, bearing: 0, variant: 0, nerve: neuroticismOf(0), onSpur: false, stoops: null, gazed: false, gazeYaw: 0, gazePitch: 0, gazeTorso: 0, cup: 0 };
 export const WALKING = { stride: 1.3, speed: 1.2 } as const;
 
 /** A pose from `STANDING` with `changes`; variant 0 is right-handed (her main side is +x), starts loops at their beginning and has no pace or amplitude of her own. */
@@ -44,10 +44,10 @@ export const posed = (changes: Partial<ActivityPose>, smoothing?: PoseSmoothing,
   return body;
 };
 
-/** Clip `name` at `clock` seconds with the time left in it a finite clip has. */
-export const clipAt = (name: ActivityName, clock: number, changes: Partial<ActivityPose> = {}): Capture => {
+/** Clip `name` at `clock` seconds with the time left in it a finite clip has; with `smoothing`, as the crowd draws it. */
+export const clipAt = (name: ActivityName, clock: number, changes: Partial<ActivityPose> = {}, smoothing?: PoseSmoothing): Capture => {
   const seconds = ACTIVITY_SECONDS[name];
-  return posed({ activity: ACTIVITY[name], clock, left: seconds > 0 ? seconds - clock : ACTIVITY_OPEN_ENDED, ...changes });
+  return posed({ activity: ACTIVITY[name], clock, left: seconds > 0 ? seconds - clock : ACTIVITY_OPEN_ENDED, ...changes }, smoothing);
 };
 
 export const pointOn = (body: Capture, part: number, local: THREE.Vector3): THREE.Vector3 => local.applyQuaternion(body.turns[part]!).add(body.centres[part]!);

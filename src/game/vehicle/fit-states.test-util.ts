@@ -34,9 +34,8 @@ const BEATEN: readonly FitHit[] = ["front hard", "corner hard", "front light", "
 /** What a car is read in: one of the states, or `staged`, a row's own way of denting it. */
 export type ReadState = FitState | "staged";
 
-/** A `style` car in `state`, its skin not yet laid for a frame. */
-export function carInFitState(style: CarStyleId, state: FitState): DeformableCar {
-  const car = new DeformableCar(paint(), new THREE.Scene(), null, style);
+/** A `style` car in `state`, its skin not yet laid for a frame: `car` as built, or a new one in no class. */
+export function carInFitState(style: CarStyleId, state: FitState, car = new DeformableCar(paint(), new THREE.Scene(), null, style)): DeformableCar {
   if (state === "built") return car;
   if (state === "open") {
     car.showPose("open");

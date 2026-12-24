@@ -15,6 +15,8 @@ import { lookOf } from "./civilian-look-word.ts";
 import { PoseSmoothing } from "../../present/civilian-anim-smoothing.ts";
 import { poseCivilian } from "../../present/civilian-pose.ts";
 import { surfaceContact } from "../../present/dummy-posed-census.test-util.ts";
+import type { DriverLook } from "../../present/driver-look.ts";
+import { VIP_LOOK } from "../../present/dummy-dress.ts";
 import { posedOf } from "../../present/dummy-posed.test-util.ts";
 import { BONES_ATTRIBUTE } from "../../present/dummy-rig.ts";
 import { DummyMesh } from "../../present/ragdoll-mesh.ts";
@@ -464,6 +466,8 @@ describe("given a resident who walks out of a rowhome's door, sits down on its t
   const SEAT_TO_MM = 15;
   const SHOT_RADIUS = 0.35;
   const STAY_SECONDS = 12;
+  /** The end of a stay that holds the getting up and the walk back. */
+  const LAST_SECONDS = 4;
   /** First drawn within a step of the door, and back within the drawn spot's lag of it. */
   const NEAR_DOOR_M = 0.1;
   const BACK_AT_DOOR_M = 0.25;
@@ -477,10 +481,12 @@ describe("given a resident who walks out of a rowhome's door, sits down on its t
   const risesAt = sitsAt + SIT_SECONDS;
   const doneAt = risesAt + ACTIVITY_SECONDS.standUp;
 
+  const MAN: DriverLook = { woman: false, shirt: 0xc0392b, pants: 0x333840, hair: 0x3a2618, hat: null, mustache: false };
+
   /** Resident `person` of the crowd, stepped and drawn every 1/60 s from second `from` to `until` as the engine does (`fillPoses`, separation, `liftWalkers`, then `poseCivilian` with its smoothing): a row for each frame she is shown. */
-  function drawFrames(crowd: CivilianCrowd, person: number, stoops: Stoops, from: number, until: number) {
+  function drawFrames(crowd: CivilianCrowd, person: number, stoops: Stoops, from: number, until: number, look = MAN) {
     const mesh = new DummyMesh(1);
-    mesh.dress(0, false, { woman: false, shirt: 0xc0392b, pants: 0x333840, hair: 0x3a2618, hat: null, mustache: false });
+    mesh.dress(0, false, look);
     const bones = mesh.geometry.getAttribute(BONES_ATTRIBUTE).array as Float32Array;
     const smoothing = new PoseSmoothing(crowd.poses.count);
     const under = new Float32Array(1);
@@ -577,8 +583,8 @@ describe("given a resident who walks out of a rowhome's door, sits down on its t
     expect(residentMet(crowd.poses, ray(sat.chestY), 10).index, "the look panel at her drawn chest").toBe(person);
   });
 
-  /** A resident of the city's own map told to sit out on her home's stoop seat `seat` (0.4 m to a side of the door's line) for `STAY_SECONDS`, by her rows alone: the society's reader places her. */
-  function sitsOut(seat: number) {
+  /** A resident of the city's own map told to sit out on her home's stoop seat `seat` (0.4 m to a side of the door's line) for `STAY_SECONDS`, by her rows alone: the society's reader places her. Drawn from `skip` s into the stay. */
+  function sitsOut(seat: number, look = MAN, skip = 0) {
     const city = buildOpenWorldMap(layOutLots());
     const homes = city.places.filter((place) => (place.stoopSeats ?? 0) > 0);
     const home = homes[0]!;
@@ -598,7 +604,7 @@ describe("given a resident who walks out of a rowhome's door, sits down on its t
     ints[row + RESIDENT_INT.arriveTick] = arrives;
     ints[row + RESIDENT_INT.nextDecisionTick] = arrives + STAY_SECONDS * DECISION_HZ;
     const from = arrives / DECISION_HZ;
-    return { home, frames: drawFrames(crowd, person, stoops, from, from + STAY_SECONDS - FRAME_S) };
+    return { home, frames: drawFrames(crowd, person, stoops, from + skip, from + STAY_SECONDS - FRAME_S, look) };
   }
 
   it("when the society sits her out on a seat 0.4 m to either side of her door, then she comes from the door to it, and from the door to seated no frame moves her root, feet or hips by more than a frame's worth and no foot is deeper in the steps than the walk down the door's own line", () => {
@@ -648,6 +654,21 @@ describe("given a resident who walks out of a rowhome's door, sits down on its t
         const now = frames[at]!;
         const rising = now.activity === ACTIVITY.sitDown || now.activity === ACTIVITY.standUp;
         expect(Math.abs(now.hips - frames[at - 1]!.hips) * MM, `seat ${seat}: hips change at ${now.at.toFixed(3)} s (mm)`).toBeLessThanOrEqual(rising ? SEAT_TRAVEL_FRAME_MM : ONE_FRAME_MM);
+      }
+    }
+  });
+
+  it("when a man, a woman and a stout man get up from either seat, turn round on the tread and climb back to the door, then no part of a shoe is inside a step, and the lower of their soles is never far over the tread under it (the shoes went 138 to 171 mm into the step as they turned)", () => {
+    for (const [name, look] of [["man", MAN], ["woman", { ...MAN, woman: true }], ["stout man", VIP_LOOK]] as const) {
+      for (const seat of [0, 1]) {
+        const { frames } = sitsOut(seat, look, STAY_SECONDS - LAST_SECONDS);
+        const up = frames.findIndex((frame) => !isSittingOrRising(frame.activity));
+        expect(up, `${name}, seat ${seat}: the first frame she is up`).toBeGreaterThan(1);
+        expect(frames.length - up, `${name}, seat ${seat}: frames walking back`).toBeGreaterThan(30);
+        for (const frame of frames.slice(up)) {
+          expect(frame.deepestFoot * MM, `${name}, seat ${seat}: deepest shoe vertex in the steps at ${frame.at.toFixed(3)} s (mm)`).toBeGreaterThanOrEqual(-SOLE_MM);
+          expect(frame.float * MM, `${name}, seat ${seat}: the lower sole over its tread at ${frame.at.toFixed(3)} s (mm)`).toBeLessThanOrEqual(CLIMB_FLOAT_MM);
+        }
       }
     }
   });

@@ -9,6 +9,8 @@ import { LID } from "./constants.ts";
 import { buildCar } from "./drawn-body.test-util.ts";
 import { PART_KIND, type PartSeat } from "./part-geometry.ts";
 import { spreadSagLift, TyreSkin } from "./car-tyre-skin.ts";
+import { computeNormalsFast } from "../deform/fast-normals.ts";
+import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { skinKernel } from "../deform/skin-kernel.ts";
 import { TyreSagArena } from "../deform/tyre-sag-kernel.ts";
 import { assertSameNumbers } from "./test-support.ts";
@@ -230,6 +232,10 @@ describe("given a pickup's fender point resting well ahead of its front tyre, wh
 
 /** Where the carried point goes next: a centimetre over the hub and this far (m) past the tyre's front, where the hold admits no carried point. */
 const PAST_FRONT = 0.01;
+/** Farther ahead of the hub (m) than the vertices listed for its tyre stand, how far (m) the wheel drops from under the point (past them too), and the frames it takes to come back up. */
+const WELL_PAST_M = 1.2;
+const DROPPED_M = 0.9;
+const RISING_FRAMES = 30;
 /** A wheel or part move (m) under the half millimetre the hold reads it to (`WHEEL_SLACK`), and a wreck's hub seat travel (m) either side of a centimetre gridline. */
 const WHEEL_NUDGE = 0.0004;
 /** The step (m) the hold reads a wheel's pose to (`WHEEL_STEP`): a wheel moved by it reads one grid value over. */
@@ -298,6 +304,33 @@ describe("given a pickup whose fender point a crush carries into its front tyre,
     assertHeldAlike(heldBothWays(moved, Float32Array.from(positions.array), true, null), "the point carried in, then past the tyre");
   });
 
+  it(`when the point is crushed well past the tyre, then onto it, then written with the wheel dropped ${DROPPED_M * 100} cm from under it, which comes back up steering, and the skin is reset, then at every frame it is drawn, and holds the same set, as a skin held once from the same skin and wheels`, () => {
+    const driven = carriedIn();
+    const { car, mesh, skin, write } = driven;
+    const positions = mesh.geometry.getAttribute("position");
+    const wheel = car.wheels[FRONT_RIGHT_WHEEL]!;
+    const y = wheel.position.y;
+    const crushedTo = (off: readonly number[]): Float32Array => {
+      positions.array.set(skin["written"]);
+      write(off);
+      return Float32Array.from(positions.array);
+    };
+    const carriedNow = (): number => skin["carried"].n[FRONT_RIGHT_WHEEL]!;
+    assertHeldAlike(heldBothWays(driven, crushedTo([0, PAST_FRONT, WELL_PAST_M]), true, null), "the point well past the tyre");
+    expect(carriedNow(), "control: past the tyre it is not carried").toBe(0);
+    const onto = crushedTo(CARRIED_INTO);
+    assertHeldAlike(heldBothWays(driven, onto, true, null), "the point on the tyre");
+    expect(carriedNow(), "control: on the tyre it is").toBeGreaterThan(0);
+    for (let f = 0; f <= RISING_FRAMES; f++) {
+      wheel.position.y = y - DROPPED_M * (1 - f / RISING_FRAMES);
+      wheel.rotation.y = STEER_RAD * Math.sin(0.3 * f);
+      assertHeldAlike(heldBothWays(driven, onto, f === 0, null), `frame ${f} of the wheel's way up`);
+      if (f === 0) expect(carriedNow(), "control: the dropped wheel carries nothing").toBe(0);
+    }
+    expect(carriedNow(), "control: back up, the wheel carries it again").toBeGreaterThan(0);
+    assertHeldAlike(heldBothWays(driven, car.deform.restSkin, true, null), "the skin reset");
+  });
+
   it("when it is held again after the front-right wheel moved under what the hold reads it to, then it is drawn as a skin held once with the wheel where it stands", () => {
     const nudged = carriedIn();
     const written = Float32Array.from(nudged.skin["written"]);
@@ -325,13 +358,14 @@ describe("given a pickup whose fender point a crush carries into its front tyre,
   it("when it is held again after only a hub seat moved, then the vertices the crush moved are not listed again, and when the skin is written they are", () => {
     const { car, lift, skin } = carriedIn();
     const carried = skin["carried"];
-    expect(carried.movedN, "fixture: the crush moved some vertices").toBeGreaterThan(0);
-    carried.moved[0] = -1;
+    const moved = carried.moved[FRONT_RIGHT_WHEEL]!;
+    expect(carried.movedN[FRONT_RIGHT_WHEEL], "fixture: the crush moved some vertices").toBeGreaterThan(0);
+    moved[0] = -1;
     const seats = Float64Array.from({ length: 8 }, (_, k) => (k === FRONT_RIGHT_WHEEL * 2 + 1 ? SEATS_AFTER + SEATS_AFTER : 0));
     skin.hold(car.group, car.wheels, 0, lift, false, [], false, seats);
-    expect(carried.moved[0], "a hold that only the seat changed: the list stands").toBe(-1);
+    expect(moved[0], "a hold that only the seat changed: the list stands").toBe(-1);
     skin.hold(car.group, car.wheels, 0, lift, true, [], false, seats);
-    expect(carried.moved[0], "a hold of a written skin lists them again").not.toBe(-1);
+    expect(moved[0], "a hold of a written skin lists them again").not.toBe(-1);
   });
 });
 
@@ -679,6 +713,47 @@ function farthestApart(a: Float32Array, b: Float32Array): number {
   return far;
 }
 
+/** The frames a remembered hold is played for: a hold each, the skin dented again at one and reset at another (both of the frames in which every wheel moves). */
+const PLAYED_FRAMES = 120;
+const DENTED_AGAIN_AT = 44;
+const RESET_AT = 94;
+/** In four frames of this many one wheel moves alone, in the fifth all four do and the front ones turn; every other fifth throws the right ones up. */
+const WHEEL_TURNS = 5;
+/** How far (m) a wheel bobs and a right one is thrown (past the room its list of near vertices has), how far (rad) the front ones turn, and how far (m) the second dent drives the nose down and back. */
+const BOB_M = 0.012;
+const THROW_M = 0.08;
+const STEER_RAD = 0.4;
+const DENT_M = 0.04;
+const REAR_LEFT_WHEEL = 2;
+
+/** The wheels of `car` as frame `f` of a drive has them, from the heights `y` they stood at. */
+function driveWheels(car: DeformableCar, y: readonly number[], f: number): void {
+  const turn = f % WHEEL_TURNS;
+  for (const [w, wheel] of car.wheels.entries()) {
+    if (turn !== w && turn !== WHEEL_TURNS - 1) continue;
+    const thrown = w % 2 === 1 && f % (2 * WHEEL_TURNS) === 2 * WHEEL_TURNS - 1;
+    wheel.position.y = y[w]! + BOB_M * Math.sin(1.3 * f + w) + (thrown ? THROW_M : 0);
+    if (turn !== w && w < REAR_LEFT_WHEEL) wheel.rotation.y = STEER_RAD * Math.sin(0.3 * f);
+  }
+}
+
+/** `skin` with its nose (ahead of `z` 1 m) driven `DENT_M` down and back. */
+function dentedAgain(skin: Float32Array): Float32Array {
+  return skin.map((at, i) => (skin[i - (i % 3) + 2]! > 1 && i % 3 !== 0 ? at - DENT_M : at));
+}
+
+/** A second mesh in `mesh`'s place, its positions and normals its own. */
+function meshBeside(mesh: THREE.Mesh): THREE.Mesh {
+  const geometry = mesh.geometry.clone().setIndex(mesh.geometry.index);
+  return Object.create(mesh, { geometry: { value: geometry } });
+}
+
+/** `positions` written into `mesh` with the normals its triangles have. */
+function writeSkin(mesh: THREE.Mesh, positions: Float32Array): void {
+  mesh.geometry.getAttribute("position").array.set(positions);
+  computeNormalsFast(mesh.geometry);
+}
+
 /** A hatchback crushed by the wall hit and settled, with its body's and bonnet's skins as the writer left them. */
 function crushedHatchback(): CrushedHatchback {
   const car = buildCar("hatchback", "hatch");
@@ -729,6 +804,43 @@ describe(`given a hatchback crushed against a wall at ${KERNEL_ROW_KPH} km/h, it
     const { result: outcome } = countKernelCalls(1.2, () => holdWritten(fixture.car, crushed, true));
     expect(outcome.lift.some((lift, point) => lift !== reference.lift[point]), "a sag pass over larger tyres must not match").toBeTruthy();
   });
+
+  // Blind to the lists of near vertices (`Carried.moved`): the dropped wheel's row holds those.
+  for (const { which, label } of skinCases) {
+    it(`when its ${label} is held each frame while its wheels bob and steer, it is dented again and then reset, then every drawn vertex and normal is a skin's held for the first time that frame bit for bit`, () => {
+      const { car } = fixture;
+      const { mesh, rest, pushSide, written, under } = fixture.meshes[which]!;
+      const lift = CLASSES[carClass(car)].lift;
+      const y = car.wheels.map((wheel) => wheel.position.y);
+      const remembers = new TyreSkin(car.frame, mesh, rest, pushSide);
+      const { position, normal } = mesh.geometry.attributes;
+      const writes = new Map([[0, written], [DENTED_AGAIN_AT, dentedAgain(written)], [RESET_AT, rest]]);
+      let skin = written;
+      let lifted = 0;
+      try {
+        for (let f = 0; f < PLAYED_FRAMES; f++) {
+          driveWheels(car, y, f);
+          const fresh = writes.get(f);
+          if (fresh !== undefined) writeSkin(mesh, (skin = fresh));
+          if (f === RESET_AT) remembers.rewritten();
+          remembers.hold(car.group, car.wheels, 0, lift, fresh !== undefined && f !== RESET_AT, under);
+          const once = meshBeside(mesh);
+          writeSkin(once, skin);
+          new TyreSkin(car.frame, once, rest, pushSide).hold(car.group, car.wheels, 0, lift, true, under);
+          computeNormalsFast(once.geometry);
+          assertSameNumbers(position!.array, once.geometry.getAttribute("position").array, `frame ${f} positions`);
+          assertSameNumbers(normal!.array, once.geometry.getAttribute("normal").array, `frame ${f} normals`);
+          if (firstMismatch(position!.array, skin) !== undefined) lifted++;
+        }
+      } finally {
+        for (const [w, wheel] of car.wheels.entries()) {
+          wheel.position.y = y[w]!;
+          wheel.rotation.y = 0;
+        }
+      }
+      expect(lifted, "control: frames whose hold moved the skin").toBeGreaterThan(PLAYED_FRAMES / 2);
+    });
+  }
 
   it(`when its body is held, then held again with the wheels still and the class lift ${RELIFT_M * 100} cm higher, then the drawn skin is a fresh hold's at that lift bit for bit`, () => {
     const crushed = fixture.meshes[0]!;

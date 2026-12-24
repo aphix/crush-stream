@@ -1,39 +1,56 @@
 import { describe, expect, it } from "vitest";
+import * as THREE from "three";
+import { DeformableCar } from "./car.ts";
 import { CAR_STYLE_IDS, type CarStyleId } from "./car-variants.ts";
 import { builtFit, CarFit } from "./fit-read.test-util.ts";
 import { carInFitState } from "./fit-states.test-util.ts";
 import { HIDDEN_CM2 } from "./fit-table.test-util.ts";
+import { paint } from "./test-support.ts";
+import { assignClass, STYLE_CLASS } from "./vehicle-classes.ts";
 
-const HITS = ["corner light", "corner hard", "front hard", "rear hard"] as const;
+const HITS = ["corner light", "corner hard", "front hard", "rear hard", "side light", "beaten"] as const;
 type Hit = (typeof HITS)[number];
 const KINDS = ["grille", "lamp", "plate"] as const;
 type Kind = (typeof KINDS)[number];
 
-/** The most skin (cm²) that may show before a grille, a lamp and a plate after each hit, more than as built: the worst measured of each style, rounded up, 1 where none was. Null: the style has no such part.
- * The sedan's 18: a hard nose hit crumples the wing and slides the rigid lens 7 cm back over skin that was well behind it as built, which nothing ties to the lamp. */
-const SHOWN_CM2: Record<CarStyleId, Record<Hit, readonly [grille: number, lamp: number, plate: number | null]>> = {
-  sedan: { "corner light": [1, 1, 1], "corner hard": [1, 1, 1], "front hard": [1, 18, 1], "rear hard": [1, 1, 1] },
-  hatchback: { "corner light": [1, 1, null], "corner hard": [1, 4, null], "front hard": [1, 3, null], "rear hard": [1, 1, null] },
+/** The most skin (cm²) that may show before a grille, a lamp and a plate after each hit, more than as built: the worst measured of each style, rounded up, 1 where none was. Null: the style has no such part. */
+const SHOWN_CM2: Record<CarStyleId, Partial<Record<Hit, readonly [grille: number, lamp: number, plate: number | null]>>> = {
+  sedan: { "corner light": [1, 1, 1], "corner hard": [1, 1, 1], "front hard": [1, 1, 1], "rear hard": [1, 1, 1], beaten: [1, 5, 1] },
+  hatchback: { "corner light": [1, 1, null], "corner hard": [1, 1, null], "front hard": [1, 1, null], "rear hard": [1, 1, null] },
   wagon: { "corner light": [1, 1, null], "corner hard": [1, 1, null], "front hard": [1, 1, null], "rear hard": [1, 1, null] },
-  coupe: { "corner light": [1, 6, 1], "corner hard": [1, 9, 1], "front hard": [1, 1, 17], "rear hard": [1, 1, 1] },
-  pickup: { "corner light": [1, 1, 1], "corner hard": [1, 3, 1], "front hard": [1, 1, 1], "rear hard": [1, 1, 1] },
-  police: { "corner light": [1, 1, 1], "corner hard": [1, 1, 1], "front hard": [1, 1, 1], "rear hard": [1, 1, 1] },
-  monster: { "corner light": [1, 1, 1], "corner hard": [1, 1, 1], "front hard": [1, 25, 1], "rear hard": [1, 1, 1] },
+  coupe: { "corner light": [1, 1, 1], "corner hard": [1, 8, 1], "front hard": [1, 1, 1], "rear hard": [1, 1, 1] },
+  pickup: { "corner light": [1, 1, 1], "corner hard": [1, 1, 1], "front hard": [1, 1, 1], "rear hard": [1, 1, 1] },
+  police: { "corner light": [1, 1, 1], "corner hard": [1, 1, 1], "front hard": [1, 1, 1], "rear hard": [1, 1, 1], beaten: [1, 37, 1] },
+  monster: { "corner light": [1, 1, 1], "corner hard": [1, 1, 1], "front hard": [1, 1, 1], "rear hard": [1, 1, 1] },
 };
-/** Where each style shows more than that with nothing sunk: 216, 182, 576, 164, 81, 32 and 140 cm². No plate does: none was seen to need the sinking. */
+/** The most of a head or tail lamp's lens (cm²) that may stand over 8 mm off the skin under it after each hit: the worst measured, rounded up. A tail lamp's is the bumper's: pushed in, it takes the lower corners of the skin under the lens up to 4 cm with it. */
+const GAP_CM2: Record<CarStyleId, Partial<Record<Hit, number>>> = {
+  sedan: { "corner light": 32, "corner hard": 132, "front hard": 82, "rear hard": 125, "side light": 91, beaten: 108 },
+  hatchback: { "corner light": 1, "corner hard": 12, "front hard": 7, "rear hard": 2 },
+  wagon: { "corner light": 1, "corner hard": 20, "front hard": 20, "rear hard": 1, beaten: 26 },
+  coupe: { "corner light": 68, "corner hard": 149, "front hard": 36, "rear hard": 37 },
+  pickup: { "corner light": 1, "corner hard": 74, "front hard": 1, "rear hard": 2 },
+  police: { "corner light": 1, "corner hard": 1, "front hard": 1, "rear hard": 44, beaten: 40 },
+  monster: { "corner light": 6, "corner hard": 27, "front hard": 1, "rear hard": 125 },
+};
+/** Where each style shows more than that with nothing sunk. No plate does: none was seen to need the sinking. */
 const BARE: Record<CarStyleId, readonly [Hit, Kind]> = {
   sedan: ["front hard", "lamp"],
   hatchback: ["corner hard", "lamp"],
   wagon: ["corner light", "grille"],
-  coupe: ["corner light", "lamp"],
+  coupe: ["corner hard", "lamp"],
   pickup: ["corner hard", "lamp"],
-  police: ["corner hard", "lamp"],
+  police: ["beaten", "lamp"],
   monster: ["corner hard", "lamp"],
 };
 
-/** The `id` after `hit`, as drawn or with nothing of its skin sunk. */
-function dented(id: CarStyleId, hit: Hit, sunk: boolean): CarFit {
-  const car = carInFitState(id, hit);
+/**
+ * The `id` after `hit`, as drawn or with nothing of its skin sunk. `classed`: lifted on its class's wheels; in none the monster lies on the road, which pushes its rear bumper up over the tail lamps.
+ */
+function dented(id: CarStyleId, hit: Hit, sunk: boolean, classed = false): CarFit {
+  const built = new DeformableCar(paint(), new THREE.Scene(), null, id);
+  if (classed) assignClass(built, STYLE_CLASS[id]);
+  const car = carInFitState(id, hit, built);
   if (!sunk) {
     car["sink"].raise();
     car["sink"].lay = () => {};
@@ -52,24 +69,61 @@ function shownBefore(fit: CarFit, kind: Kind): { part: string; cm2: number; at: 
     });
 }
 
+const LAMPED = new Map<string, CarFit>();
+/** The `id` after `hit` as its lamps are read, once for all rows: the monster in its class. */
+function lampedFit(id: CarStyleId, hit: Hit): CarFit {
+  const known = LAMPED.get(`${id} ${hit}`) ?? dented(id, hit, true, id === "monster");
+  LAMPED.set(`${id} ${hit}`, known);
+  return known;
+}
+
 /** Each part of the `id` after `hit` shows no more than its style's figure. */
 function expectHeld(id: CarStyleId, hit: Hit): void {
-  const fit = dented(id, hit, true);
+  const ofLamps = lampedFit(id, hit);
+  const fit = id === "monster" ? dented(id, hit, true) : ofLamps;
   for (const [k, kind] of KINDS.entries()) {
-    const most = SHOWN_CM2[id][hit][k] ?? null;
-    const shown = shownBefore(fit, kind);
+    const most = SHOWN_CM2[id][hit]![k] ?? null;
+    const shown = shownBefore(kind === "lamp" ? ofLamps : fit, kind);
     expect(shown.length > 0, `the control: the ${id} has a ${kind} to read`).toBe(most !== null);
     for (const { part, cm2, at } of shown) expect(cm2, `${id}, ${hit}: cm² before the ${part}, first at ${at}`).toBeLessThanOrEqual(most ?? 0);
   }
 }
 
-describe("given a car of each style after a light corner hit, or a hard one on its corner, its nose or its tail", () => {
+describe("given a car of each style after a light corner hit, or a hard one on its corner, its nose or its tail, the sedan and the police car after four in a row too", () => {
   for (const id of CAR_STYLE_IDS) {
     it(`when the ${id}'s grille, lamps and plate are looked at, then no more skin shows before each than its style's worst, and more would with nothing sunk`, () => {
-      for (const hit of HITS) expectHeld(id, hit);
+      for (const hit of HITS) if (SHOWN_CM2[id][hit]) expectHeld(id, hit);
       const [hit, kind] = BARE[id];
-      const bare = Math.max(...shownBefore(dented(id, hit, false), kind).map(({ cm2 }) => cm2));
-      expect(bare, `the control: ${id}, ${hit}: cm² before a ${kind} with nothing sunk`).toBeGreaterThan(SHOWN_CM2[id][hit][KINDS.indexOf(kind)]! + 3);
+      const bare = Math.max(...shownBefore(dented(id, hit, false, id === "monster" && kind === "lamp"), kind).map(({ cm2 }) => cm2));
+      expect(bare, `the control: ${id}, ${hit}: cm² before a ${kind} with nothing sunk`).toBeGreaterThan(SHOWN_CM2[id][hit]![KINDS.indexOf(kind)]! + 3);
+    });
+  }
+});
+
+describe("given a car of each style after the same hits, the sedan after a light one on its flank and the wagon after four in a row too, its head and tail lamps rigid", () => {
+  for (const id of CAR_STYLE_IDS) {
+    it(`when the ${id}'s lenses are looked at, then no more of any stands over 8 mm off the skin under it than its style's worst`, () => {
+      for (const [hit, most] of Object.entries(GAP_CM2[id]) as [Hit, number][]) {
+        const fit = lampedFit(id, hit);
+        const lamps = fit.held.filter(({ part }) => /^(head|tail) /.test(part));
+        expect(lamps.length, "the control: a head and a tail lamp a side").toBe(4);
+        for (const { part } of lamps) {
+          const { through } = fit.rows(part)[1]!;
+          expect(through, `the control: the ${part}'s lens is looked at`).not.toBeNull();
+          expect(through!.fault, `${id}, ${hit}: cm² of the ${part}'s lens off its skin`).toBeLessThanOrEqual(most);
+        }
+      }
+    });
+  }
+});
+
+describe("given a wagon and a sedan hit on the nose, a corner, the nose again and the flank", () => {
+  for (const [id, most] of [["wagon", 1], ["sedan", 5]] as const) {
+    it(`when the tail lamps' shares on the ${id}'s boot lid are looked at, then at most ${most} cm² of the lid shows before each: held by one facet of it, one of the wagon's had 24`, () => {
+      const fit = lampedFit(id, "beaten");
+      const shares = fit.held.filter(({ part }) => /^boot [lr] lamp$/.test(part));
+      expect(shares.length, "the control: a share a side").toBe(2);
+      for (const { part } of shares) expect(fit.rows(part)[0]!.through?.fault ?? 0, `${id}: cm² of the lid before the ${part}`).toBeLessThanOrEqual(most);
     });
   }
 });

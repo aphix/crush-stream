@@ -174,7 +174,7 @@ export class OnFootDirector {
     return this.cam.view;
   }
 
-  /** In the open world the reset control (R, D-pad down, Respawn; a tap or a hold) puts him in a fresh car near where he is (`resetIntoCar`), on foot or at the wheel; not in a passenger's seat, nor at a guest's wheel (his host does it for him). */
+  /** In the open world the reset control (R, D-pad down, Respawn; a tap or a hold, on foot the first two only a hold) puts him in a fresh car near where he is (`resetIntoCar`), on foot or at the wheel; not in a passenger's seat, nor at a guest's wheel (his host does it for him). */
   get resetsToCar(): boolean {
     if (!this.host.openWorld()) return false;
     if (this.flow.phase === "onFoot") return true;
