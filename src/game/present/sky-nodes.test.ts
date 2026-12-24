@@ -17,6 +17,8 @@ provideNodePatches();
 /** PCG's multiplier (the procedural sky's hash) and the strip's bearing (`atan2` of the view ray): what only the sky's own branches write into the shader. */
 const PCG_MULTIPLIER = "747796405u";
 const BEARING = "atan2(";
+/** The curve of the inverse tone mapping (`untoned-nodes.ts`), which shows the sky as it is where the pipeline tone maps the whole frame. */
+const INVERSE_CONSTANT = "0.983729";
 const BACKDROP = { kind: "mushroom-cloud", bearing: 90, secret: false } as const;
 
 /** The one material of a mesh the sky's classes make. */
@@ -95,13 +97,19 @@ describe("given the sky dome on the WebGPU path", () => {
     expect(material.fog, "fog").toBe(false);
   });
 
-  it("when its vertex stage is built, then it reads one attribute, puts the sphere on the far plane's share of w, and binds one uniform buffer a stage", () => {
+  it("when its vertex stage is built, then it reads one attribute, puts the sphere on the far plane's share of w, and binds the render's uniform buffer in the vertex stage and that and its own in the fragment stage", () => {
     const { dome, material } = domeNodes();
     const built = buildShader(shaderRenderer(element()), dome.mesh, material);
     expect(vertexAttributes(built), "attributes").toBe(1);
     expect(built.vertex, "far depth").toContain(String(FAR_DEPTH));
     expect(uniformBuffers(built.vertex), "vertex uniform buffers").toBe(1);
-    expect(uniformBuffers(built.fragment), "fragment uniform buffers").toBe(1);
+    expect(uniformBuffers(built.fragment), "fragment uniform buffers").toBe(2);
+  });
+
+  it("when its fragment stage is built, for the native pass and for the upscaler's, then it can undo the tone mapping of a tier with no post chain: WebGL shows its sky untoned there", () => {
+    const { dome, material } = domeNodes();
+    expect(buildShader(shaderRenderer(element()), dome.mesh, material).fragment, "native").toContain(INVERSE_CONSTANT);
+    expect(buildShader(upscalerRenderer(false), dome.mesh, material).fragment, "upscaled").toContain(INVERSE_CONSTANT);
   });
 
   it("when its fragment stage is built, then the procedural sky's hash is in it", () => {

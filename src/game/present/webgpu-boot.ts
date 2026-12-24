@@ -16,6 +16,7 @@ import { composeFrame } from "./post-nodes.ts";
 import { SceneEnvironment } from "./scene-environment.ts";
 import { nodeFormOf } from "./shader-port.ts";
 import { splitSlotNodes } from "./slot-nodes.ts";
+import { renderUntoned, skipToneMapping } from "./untoned-nodes.ts";
 import { budgetedVelocity, budgetVelocityAttributes, REACTIVE_OUTPUT, sceneOutputs } from "./velocity-nodes.ts";
 
 /** What the WebGL renderer is given (`makeRenderer`): the clear colour, ACES at the game's exposure, PCF shadows. */
@@ -96,7 +97,8 @@ export function makeFramePipeline({ renderer, looks, environment }: FrameRendere
   const draw = (chain: RenderPipeline): void => {
     reset();
     environment.follow(scene);
-    chain.render();
+    if (chain.outputColorTransform) renderUntoned(chain, scene, renderer.toneMappingExposure);
+    else chain.render();
   };
   return {
     render: () => draw(pipeline),
@@ -139,7 +141,7 @@ type MaterialLibrary = { fromMaterial(material: THREE.Material): THREE.Material 
 /**
  * Makes every node material three builds from a game material wear that material's node patches (`patchMaterial`), says once of each GLSL
  * hook with no node form that it does nothing, gives a `ShaderMaterial` that has a port (`portShader`) its node material, and one that has none a material that draws nothing, in place of three's error on every build.
- * It also splits each texture slot's shared node by whether three reads its texture with a sampler (`splitSlotNodes`).
+ * It also splits each texture slot's shared node by whether three reads its texture with a sampler (`splitSlotNodes`), and gives `toneMapped` off its meaning (`skipToneMapping`).
  */
 export function installNodePatches(library: MaterialLibrary): void {
   splitSlotNodes();
@@ -156,6 +158,7 @@ export function installNodePatches(library: MaterialLibrary): void {
       // A point is one pixel on WebGPU: its sprite map has no uv to read there, and three reads the map off the source material.
       if (built instanceof PointsNodeMaterial) built.colorNode = vec4(materialProperty("color", "color"), 1);
       applyNodePatches(material, built);
+      if (!material.toneMapped) skipToneMapping(built);
       observeGameUpdates(built);
       if (hasUnportedHook(material)) notYetOnWebGpu(`the GLSL hook of "${material.name || material.type}"`);
     }
