@@ -22,7 +22,7 @@ export const STRIP_QUERY = { cars: "cars", same: "same", len: "len", props: "pro
 export const QUALITY_QUERY = { draw: "draw", scale: "scale", shadow: "shadow" } as const;
 /** The bench-only page query `?scenery=0` (authored props alone) or `?scenery=draw0` (solid props kept, no drawn-only scenery) for the scenery's own A/B (`SCENERY_ARM`); `benchPlan` reads it, a loop carries it, the card records it. */
 export const SCENERY_QUERY = "scenery";
-/** The page query `?sunedge=hard`: desktop High keeps its plain sun shadow edge for the session, the soft edge's own A/B; read at boot, a loop carries it. */
+/** The page query `?sunedge=0`: desktop High keeps its plain sun shadow edge for the session, the soft edge's own A/B; read at boot, a loop carries it. */
 export const SUN_EDGE_QUERY = "sunedge";
 /** The bench card's look (the card, the chooser before a loop): a dark panel top-left over the game. */
 export const BENCH_CARD_STYLE =

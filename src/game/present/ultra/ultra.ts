@@ -95,7 +95,7 @@ export class Ultra {
   private readonly env: THREE.Texture;
   private readonly sets: Record<SurfaceRole, PbrSet>;
   /** What the engine had before `enable`; null while off. */
-  private before: { exposure: number; radius: number } | null = null;
+  private before: { exposure: number } | null = null;
   /** WebGPU draws it: one GPU copy of each photograph is shared by every surface (three keeps a GPU texture per texture object), and a surface's graph tiles it. */
   private readonly gpu: boolean;
 
@@ -137,7 +137,7 @@ export class Ultra {
     if (this.on) return;
     const { renderer, scene, stage } = this.host;
     const shadow = stage.sun.shadow;
-    this.before = { exposure: renderer.toneMappingExposure, radius: shadow.radius };
+    this.before = { exposure: renderer.toneMappingExposure };
     this.on = true;
     this.wear(true);
     scene.environmentRotation.y = envYaw(this.sunDir.copy(stage.sun.position).sub(stage.sun.target.position));
@@ -155,15 +155,13 @@ export class Ultra {
     this.on = false;
     this.before = null;
     const { renderer, scene, stage } = this.host;
-    const shadow = stage.sun.shadow;
     this.wear(false);
     scene.environmentRotation.set(0, 0, 0);
     stage.envGain = 1;
     scene.environmentIntensity = stage.envIntensity;
     renderer.toneMappingExposure = before.exposure;
+    // The sun's edge is the stage's again from its next frame (`setSkyTier`).
     stage.setUltraShadow(0);
-    shadow.radius = before.radius;
-
     // WebGPU's warm-ups while Ultra was worn built the plain look beside it (`EngineWarm.warmScene`).
     if (!this.gpu) this.host.queueWarm();
   }

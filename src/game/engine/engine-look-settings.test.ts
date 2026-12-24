@@ -156,6 +156,23 @@ describe("given the real engine and the look sliders under Cel in the Playback s
     engine.resetDefaults();
   });
 
+  it("when the page's address does not ask for the plain sun edge, then a desktop at FX high draws the soft one and a bench card records its texels", () => {
+    const stage = engine["stage"];
+    expect(stage.hardSun, "no ?sunedge").toBe(false);
+    // The test engine is a phone until the stage says desktop, and its box is refitted by a Shadows pick.
+    const { phone } = stage;
+    try {
+      stage.phone = false;
+      engine.setShadows("auto");
+      stage.setSkyTier("high");
+      expect(settingsOf(engine.benchParts(), { ...hud.get() }, "high").shadows.radius).toBeCloseTo(1.4933, 4);
+    } finally {
+      stage.phone = phone;
+      engine.setShadows("auto");
+      stage.setSkyTier("high");
+    }
+  });
+
   it("when the dots, the hatching and the rim light are held on, then the settings a bench card records read them off the HUD, and off they read null", () => {
     const looks = (): (number | null)[] => {
       const s = settingsOf(engine.benchParts(), { ...hud.get() }, "high");

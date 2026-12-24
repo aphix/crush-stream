@@ -80,7 +80,8 @@ export interface BenchSettings {
   halftone: number | null;
   hatching: number | null;
   rimLight: number | null;
-  shadows: { enabled: boolean; type: string; map: string; casters: number };
+  /** `radius`: how far (texels) the edge's taps spread; absent on an older card. */
+  shadows: { enabled: boolean; type: string; map: string; casters: number; radius?: number };
   /** The canvas's pixel ratio. */
   pixelRatio: number;
   /** The scale the scene was drawn at (`PlayerQuality.pixelRatio`): under the canvas's ratio only on WebGPU, where the upscaler rebuilt it. Absent on an older card. */
@@ -608,7 +609,7 @@ export function describeBench(r: BenchResult): string[] {
     ...(r.dressing ? [dressingLine(r.dressing, s.scenery)] : []),
     `fx tier: ${tiers}${s.fxAuto ? " (auto)" : ""}   post chain at the top tier: ${s.post}`,
     `detail: only the body drawn beyond ${Object.entries(r.detailPct).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} for ${Math.round(v)} %`).join(", ")} of the window`,
-    `shadows ${s.shadows.enabled ? `${s.shadows.type} ${s.shadows.map}, ${s.shadows.casters} casters` : "off"}   pixel ratio ${s.pixelRatio} of device ${s.deviceRatio}, canvas ${s.canvas}, ${edgesOf(s)}   fx density ${f1(s.fxDensity)}, cel ${s.celLook === null ? "auto" : f1(s.celLook)}, dots ${strengthOf(s.halftone)}, hatch ${strengthOf(s.hatching)}, rim ${strengthOf(s.rimLight)}   night ${s.night ? "on" : "off"}, wet ${s.wet ? "on" : "off"}, realism ${f1(s.realism)}, squash ${f1(s.squash)}, buckle ${f1(s.buckle)}, deform ${s.deformMode}, sky ${s.skyPin ?? s.sky} pinned by the bench (your setting ${s.skyPlayer}, put back after; ${s.skyDetail} on every tier), drawn ${windowSky(r.pageSeconds)}`,
+    `shadows ${s.shadows.enabled ? `${s.shadows.type} ${s.shadows.map}, ${s.shadows.casters} casters${s.shadows.radius === undefined ? "" : `, edge ${f1(s.shadows.radius)} texels`}` : "off"}   pixel ratio ${s.pixelRatio} of device ${s.deviceRatio}, canvas ${s.canvas}, ${edgesOf(s)}   fx density ${f1(s.fxDensity)}, cel ${s.celLook === null ? "auto" : f1(s.celLook)}, dots ${strengthOf(s.halftone)}, hatch ${strengthOf(s.hatching)}, rim ${strengthOf(s.rimLight)}   night ${s.night ? "on" : "off"}, wet ${s.wet ? "on" : "off"}, realism ${f1(s.realism)}, squash ${f1(s.squash)}, buckle ${f1(s.buckle)}, deform ${s.deformMode}, sky ${s.skyPin ?? s.sky} pinned by the bench (your setting ${s.skyPlayer}, put back after; ${s.skyDetail} on every tier), drawn ${windowSky(r.pageSeconds)}`,
     ...(s.quality ? [`quality: draw ${s.quality.draw}, scale ${s.quality.scale}${s.sceneScale === undefined ? "" : ` (scene drawn at ${s.sceneScale}${upscaledIn(s) ? `, upscaled to the canvas's ${s.pixelRatio}` : ""})`}, shadows ${s.quality.shadow}${s.quality.pinned ? ` (the URL pinned ${s.quality.pinned})` : ""}`] : []),
     s.depth === null
       ? "depth: not read under WebGPU (the depth probe is WebGL-only)"
