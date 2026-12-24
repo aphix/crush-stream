@@ -179,19 +179,6 @@ const PART_CLEAR = 0.04;
 /** The ground under a part's corner is looked up from this far (m) over it: a corner already in a slope finds no floor under itself. */
 const PART_PROBE = 1.5;
 
-/** A box's world bounds stand off its corners' by less than this (m), whichever way the two are rounded. */
-const BOUND_ROUND = 1e-6;
-
-/** Whether a box under the affine world matrix `e` stands `PART_CLEAR` over the highest ground under it: then no corner of it is too low, and none is asked. */
-function standsClear({ min, max }: THREE.Box3, e: readonly number[]): boolean {
-  const low = e[13]! + Math.min(e[1]! * min.x, e[1]! * max.x) + Math.min(e[5]! * min.y, e[5]! * max.y) + Math.min(e[9]! * min.z, e[9]! * max.z);
-  const x0 = e[12]! + Math.min(e[0]! * min.x, e[0]! * max.x) + Math.min(e[4]! * min.y, e[4]! * max.y) + Math.min(e[8]! * min.z, e[8]! * max.z);
-  const x1 = e[12]! + Math.max(e[0]! * min.x, e[0]! * max.x) + Math.max(e[4]! * min.y, e[4]! * max.y) + Math.max(e[8]! * min.z, e[8]! * max.z);
-  const z0 = e[14]! + Math.min(e[2]! * min.x, e[2]! * max.x) + Math.min(e[6]! * min.y, e[6]! * max.y) + Math.min(e[10]! * min.z, e[10]! * max.z);
-  const z1 = e[14]! + Math.max(e[2]! * min.x, e[2]! * max.x) + Math.max(e[6]! * min.y, e[6]! * max.y) + Math.max(e[10]! * min.z, e[10]! * max.z);
-  return low - BOUND_ROUND >= groundTopOver(x0 - BOUND_ROUND, x1 + BOUND_ROUND, z0 - BOUND_ROUND, z1 + BOUND_ROUND) + PART_CLEAR;
-}
-
 /**
  * Lifts `seat` along the world's up (in its parent's frame, which carries no scale) until every corner of its drawn box stands
  * `PART_CLEAR` over the ground under it: a rigid part hanging under its car's cage (a pickup's bay over its V-shaped underside, the
@@ -207,13 +194,16 @@ function restOnGround(seat: PartSeat, support: Float32Array | null = null): void
   seat.updateMatrix();
   parent.updateWorldMatrix(true, false);
   _seatWorld.multiplyMatrices(parent.matrixWorld, seat.matrix);
-  if (support === null && standsClear(box, _seatWorld.elements)) return;
   const count = support === null ? 8 : support.length / 3;
   _cornerBox.makeEmpty();
   for (let k = 0; k < count; k++) {
     if (support === null) _corner.set(k & 1 ? box.max.x : box.min.x, k & 2 ? box.max.y : box.min.y, k & 4 ? box.max.z : box.min.z);
     else _corner.set(support[k * 3]!, support[k * 3 + 1]!, support[k * 3 + 2]!);
-    _corner.applyMatrix4(_seatWorld).toArray(_cornersWorld, k * 3);
+    _corner.applyMatrix4(_seatWorld);
+    // Not three's `toArray`: in a browser's trace it took most of this function's time.
+    _cornersWorld[k * 3] = _corner.x;
+    _cornersWorld[k * 3 + 1] = _corner.y;
+    _cornersWorld[k * 3 + 2] = _corner.z;
     _cornerBox.expandByPoint(_corner);
   }
   // A corner at or over the highest ground under the corners plus the clearance is not lifted by the ground under it.

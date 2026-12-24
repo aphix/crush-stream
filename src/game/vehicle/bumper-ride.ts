@@ -179,39 +179,22 @@ export function coverRideOf(style: BodyStyle, front: boolean, geometry: THREE.Bu
   return ride;
 }
 
-/** `geometry`'s box and sphere round its points `arr`, the numbers `computeBoundingBox` and `computeBoundingSphere` give: a laid cover is hung and culled by them the same frame, and three's own took longer than laying it. */
-function boundPoints(geometry: THREE.BufferGeometry, arr: Float32Array): void {
-  const { boundingBox: box, boundingSphere: sphere } = geometry;
-  if (box === null || sphere === null) {
+/** `geometry`'s box round its points `arr`, the numbers `computeBoundingBox` gives: a laid cover is hung by it the same frame, and three's own took longer than laying it in a browser's trace. */
+function boxPoints(geometry: THREE.BufferGeometry, arr: Float32Array): void {
+  const box = geometry.boundingBox;
+  if (box === null) {
     geometry.computeBoundingBox();
-    geometry.computeBoundingSphere();
     return;
   }
-  let x0 = Infinity;
-  let y0 = Infinity;
-  let z0 = Infinity;
-  let x1 = -Infinity;
-  let y1 = -Infinity;
-  let z1 = -Infinity;
+  const { min, max } = box.makeEmpty();
   for (let i = 0; i < arr.length; i += 3) {
-    x0 = Math.min(x0, arr[i]!);
-    y0 = Math.min(y0, arr[i + 1]!);
-    z0 = Math.min(z0, arr[i + 2]!);
-    x1 = Math.max(x1, arr[i]!);
-    y1 = Math.max(y1, arr[i + 1]!);
-    z1 = Math.max(z1, arr[i + 2]!);
+    min.x = Math.min(min.x, arr[i]!);
+    min.y = Math.min(min.y, arr[i + 1]!);
+    min.z = Math.min(min.z, arr[i + 2]!);
+    max.x = Math.max(max.x, arr[i]!);
+    max.y = Math.max(max.y, arr[i + 1]!);
+    max.z = Math.max(max.z, arr[i + 2]!);
   }
-  box.min.set(x0, y0, z0);
-  box.max.set(x1, y1, z1);
-  const { x: cx, y: cy, z: cz } = box.getCenter(sphere.center);
-  let far = 0;
-  for (let i = 0; i < arr.length; i += 3) {
-    const dx = cx - arr[i]!;
-    const dy = cy - arr[i + 1]!;
-    const dz = cz - arr[i + 2]!;
-    far = Math.max(far, dx * dx + dy * dy + dz * dz);
-  }
-  sphere.radius = Math.sqrt(far);
 }
 
 /** Writes `geometry`'s cover where the body's skin `skin` has carried it, in the frame of its bumper as posed (`pose`: its group in the car's). How far (m) its face stands ahead of its rest place there. Allocates nothing. */
@@ -244,7 +227,9 @@ export function rideCover(geometry: THREE.BufferGeometry, ride: CoverRide, skin:
     moveBy(arr, lamps.points, e);
   }
   geometry.getAttribute("position").needsUpdate = true;
-  boundPoints(geometry, arr);
+  // A torn bumper is measured by its box (`boxShape`): the rest one would have it fly as eight empty corners.
+  boxPoints(geometry, arr);
+  geometry.boundingSphere = null;
   computeNormalsFast(geometry);
   const s = face < 0 ? -1 : 1;
   let reach = -Infinity;

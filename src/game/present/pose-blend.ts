@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { TELEPORT_M } from "../kernel/constants.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
+import { notePutBack } from "../vehicle/written-version.ts";
 
 /** Floats per body: position (3), quaternion (4), Euler angles (3). */
 const N = 10;
@@ -70,8 +71,8 @@ class SkinTrack {
   private version: number;
   from = 0;
   to = 0;
-  /** `show` put a blend in the attribute, which `restore` takes out. */
-  private drawn = false;
+  /** How many blends `show` put in the attribute since the last `restore`, which takes them out. */
+  private shows = 0;
   /** Of a bumper's cover, how often it was found lying as it would be laid (`DeformableCar.coverKeeps`), and that as last read. */
   private readonly keeps: Int32Array | null;
   private kept = 0;
@@ -118,17 +119,19 @@ class SkinTrack {
     blend(out, prev, cur, t);
     this.attr.needsUpdate = true;
     this.version = this.attr.version;
-    this.drawn = true;
+    this.shows++;
   }
 
   /** The written skin back in the attribute, unless something wrote it while the blend was on show (that write stands). */
   restore(): void {
-    if (!this.drawn) return;
-    this.drawn = false;
+    const { shows } = this;
+    if (shows === 0) return;
+    this.shows = 0;
     if (this.attr.version !== this.version) return;
     (this.attr.array as Float32Array).set(this.cur);
     this.attr.needsUpdate = true;
     this.version = this.attr.version;
+    notePutBack(this.attr, shows + 1);
   }
 }
 
