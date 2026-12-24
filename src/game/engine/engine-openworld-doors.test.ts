@@ -27,8 +27,8 @@ const NEAR_CAR = 3;
 const FAR_APART = 20;
 const FLOAT_ERROR = 1e-3;
 
-type Doors = { x: number; z: number; yaw: number; feetY: number; surfaceY: number };
-const blankDoor = (): Doors => ({ x: 0, z: 0, yaw: 0, feetY: -1, surfaceY: -1 });
+type Doors = { x: number; z: number; yaw: number; feetY: number; surfaceY: number; floorY: number };
+const blankDoor = (): Doors => ({ x: 0, z: 0, yaw: 0, feetY: -1, surfaceY: -1, floorY: -1 });
 const blankCar = (): ResidentCarPose => ({ x: 0, z: 0, yaw: 0, groundY: 0, bodyStyle: "sedan" });
 
 /** Rows for `RESIDENTS` residents: every one drives the car of its own number, `OWNER` has places 0 and 1 for the car before and after its trip, and `HOUSEMATE` rides in `OWNER`'s. */

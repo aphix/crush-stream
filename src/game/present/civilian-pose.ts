@@ -11,12 +11,14 @@ const pose: ActivityPose = {
   y: 0,
   z: 0,
   yaw: 0,
+  turnLeft: 0,
   stride: 0,
   speed: 0,
   activity: 0,
   clock: 0,
   left: ACTIVITY_OPEN_ENDED,
   surface: 0,
+  floor: 0,
   hasPartner: false,
   bearing: 0,
   variant: 0,
@@ -53,14 +55,15 @@ export function poseCivilian(mesh: DummyMesh, slot: number, poses: CrowdPoses, c
   pose.yaw = poses.yaw[civilian]!;
   pose.stride = poses.stride[civilian]!;
   pose.speed = poses.speed[civilian]!;
-  smoothing.walk(civilian, pose);
   pose.onSpur = poses.onSpur[civilian] === 1;
+  smoothing.walk(civilian, pose);
   pose.stoops = stoops;
   pose.activity = poses.activity[civilian]!;
   if (stoops !== null && (pose.onSpur || isSittingOrRising(pose.activity))) liftAtDrawnSpot(stoops);
   pose.clock = poses.activityClock[civilian]!;
   pose.left = poses.activityLeft[civilian]!;
   pose.surface = poses.surfaceY[civilian]! - pose.y;
+  pose.floor = poses.floorY[civilian]! - pose.y;
   pose.cup = poses.cup[civilian]!;
   pose.variant = poses.look[civilian]!;
   smoothing.refreshNerve(poses.look, civilian);

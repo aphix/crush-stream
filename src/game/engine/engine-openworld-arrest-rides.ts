@@ -37,7 +37,7 @@ export class ArrestRides {
     const live = this.cars()[car];
     if (live === undefined || live.stored) return false;
     const { x, z } = live.group.position;
-    carDoorSpot(x, z, live.yaw, groundUnderCars(x, z), CAR_STYLES[live.style.id].seats.front, out);
+    carDoorSpot(x, z, live.yaw, groundUnderCars(x, z), CAR_STYLES[live.style.id], out);
     out.feetY = groundUnderCars(out.x, out.z);
     return true;
   }

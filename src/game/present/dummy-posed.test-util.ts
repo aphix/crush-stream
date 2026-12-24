@@ -33,8 +33,9 @@ const SETTLE_STEP_S = 0.05;
 const SETTLE_STEPS = 60;
 /** The style whose driver is drawn. */
 const DRIVER_STYLE = "sedan";
-/** A car's seat top (m), and the head's turns at their limits (`civilian-gaze-constants.ts`). */
+/** A car's seat top and her soles' height on its floor (m), and the head's turns at their limits (`civilian-gaze-constants.ts`). */
 const CAR_SEAT_HEIGHT = 0.45;
+const CAR_FLOOR_HEIGHT = 0.42;
 const HEAD_TURN_LIMIT = Math.PI / 2;
 const HEAD_PITCH_LIMIT = Math.PI / 4;
 /** Seconds into the clips whose extremes are read: the punch's guard, wind-up and full reach, the block, the hit's head snap and arm throw, the flinch, the leaning stoop sitter, the car's step in and duck, the phone and the cuffs. */
@@ -94,7 +95,7 @@ const crowdMesh = once(() => new DummyMesh(1));
 
 /** A civilian's drawing state: standing at the origin facing +z, `over` changing what the pose is about. */
 function crowdPose(over: Partial<ActivityPose>): ActivityPose {
-  return { x: 0, y: 0, z: 0, yaw: 0, stride: 0, speed: 0, activity: ACTIVITY.none, clock: 0, left: ACTIVITY_OPEN_ENDED, surface: 0, hasPartner: false, bearing: 0, variant: 0, nerve: 0, onSpur: false, stoops: null, gazed: false, gazeYaw: 0, gazePitch: 0, gazeTorso: 0, cup: 0, ...over };
+  return { x: 0, y: 0, z: 0, yaw: 0, turnLeft: 0, stride: 0, speed: 0, activity: ACTIVITY.none, clock: 0, left: ACTIVITY_OPEN_ENDED, surface: 0, floor: 0, hasPartner: false, bearing: 0, variant: 0, nerve: 0, onSpur: false, stoops: null, gazed: false, gazeYaw: 0, gazePitch: 0, gazeTorso: 0, cup: 0, ...over };
 }
 
 /** The crowd's clip pose `over` on slot 0 of the shared mesh, dressed `cop`, `look`. */
@@ -174,11 +175,11 @@ const FIGURES: Record<PoseName, (cop: boolean, look: DriverLook) => Figure> = {
   recoil: (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.recoil, clock: CLIP_AT_S.recoil }),
   "stoop-lap": (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.sitSteps, clock: CLIP_AT_S.stoopLap, ...STOOP_SEAT_ROOT, stoops: stoopUnderSitter() }),
   "stoop-lean": (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.sitSteps, clock: CLIP_AT_S.stoopLean, ...STOOP_SEAT_ROOT, stoops: stoopUnderSitter() }),
-  "car-in-step": (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.carIn, clock: CLIP_AT_S.carInStep, surface: CAR_SEAT_HEIGHT }),
-  "car-in-duck": (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.carIn, clock: CLIP_AT_S.carInDuck, surface: CAR_SEAT_HEIGHT }),
-  "car-in-seat": (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.carIn, clock: CLIP_AT_S.carInSeat, surface: CAR_SEAT_HEIGHT }),
-  "car-out-push": (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.carOut, clock: CLIP_AT_S.carOutPush, surface: CAR_SEAT_HEIGHT }),
-  "car-out-duck": (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.carOut, clock: CLIP_AT_S.carOutDuck, surface: CAR_SEAT_HEIGHT }),
+  "car-in-step": (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.carIn, clock: CLIP_AT_S.carInStep, surface: CAR_SEAT_HEIGHT, floor: CAR_FLOOR_HEIGHT }),
+  "car-in-duck": (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.carIn, clock: CLIP_AT_S.carInDuck, surface: CAR_SEAT_HEIGHT, floor: CAR_FLOOR_HEIGHT }),
+  "car-in-seat": (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.carIn, clock: CLIP_AT_S.carInSeat, surface: CAR_SEAT_HEIGHT, floor: CAR_FLOOR_HEIGHT }),
+  "car-out-push": (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.carOut, clock: CLIP_AT_S.carOutPush, surface: CAR_SEAT_HEIGHT, floor: CAR_FLOOR_HEIGHT }),
+  "car-out-duck": (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.carOut, clock: CLIP_AT_S.carOutDuck, surface: CAR_SEAT_HEIGHT, floor: CAR_FLOOR_HEIGHT }),
   phone: (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.phoneCall, clock: CLIP_AT_S.phone }),
   cuffed: (cop, look) => crowdFigure(cop, look, { activity: ACTIVITY.cuffed, clock: CLIP_AT_S.cuffed }),
   "head-left": (cop, look) => crowdFigure(cop, look, { gazed: true, gazeYaw: HEAD_TURN_LIMIT }),

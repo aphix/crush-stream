@@ -2,13 +2,14 @@ import { detCos, detSin } from "../../kernel/physics-core.js";
 import { describe, expect, it } from "vitest";
 import { CAR_DOOR, carDoorSpot, type DoorSpot } from "./civilian-car-door.ts";
 
-/** A sedan's seat: the H-point across, up and along (m, car space). */
+/** A sedan's seat (the H-point across, up and along) and its cabin's floor (from, to, height; m, car space). */
 const SEAT_FRONT = [0.41, 0.47, -0.08] as const;
+const BODY = { seats: { front: SEAT_FRONT, rear: null }, tubs: [[-0.7, 0.7, 0.32]] } as const;
 const GROUND_Y = 0.3;
 const CAR = { x: 10, z: 20 } as const;
 const spotOf = (yaw: number): DoorSpot => {
-  const out: DoorSpot = { x: 0, z: 0, yaw: 0, feetY: 0, surfaceY: 0 };
-  carDoorSpot(CAR.x, CAR.z, yaw, GROUND_Y, SEAT_FRONT, out);
+  const out: DoorSpot = { x: 0, z: 0, yaw: 0, feetY: 0, surfaceY: 0, floorY: 0 };
+  carDoorSpot(CAR.x, CAR.z, yaw, GROUND_Y, BODY, out);
   return out;
 };
 
@@ -33,9 +34,10 @@ describe("given a sedan standing at (10, 20) on ground 0.3 m high", () => {
     expect(out[0]! * carFront[0]! + out[1]! * carFront[1]!, "along the car").toBeCloseTo(SEAT_FRONT[2] - CAR_DOOR.behindSeat, 6);
   });
 
-  it("when she stands there, then her feet are on the ground and her seat top is the H-point's height less the hip's rise over it", () => {
+  it("when she stands there, then her feet are on the ground and her seat top is the H-point's height less the hip's rise over it, and her soles in the car stand 4 cm over its floor", () => {
     const spot = spotOf(0.7);
     expect(spot.feetY).toBeCloseTo(GROUND_Y, 6);
     expect(spot.surfaceY).toBeCloseTo(GROUND_Y + SEAT_FRONT[1] - CAR_DOOR.hipOverSeat, 6);
+    expect(spot.floorY).toBeCloseTo(GROUND_Y + 0.32 + 0.04, 6);
   });
 });

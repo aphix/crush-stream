@@ -74,6 +74,7 @@ export class FakeStreet {
     out.yaw = -Math.PI / 2;
     out.feetY = 0;
     out.surfaceY = 0.5;
+    out.floorY = 0.3;
     return true;
   }
 
