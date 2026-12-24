@@ -1,7 +1,9 @@
 import { detCos } from "../../kernel/physics-core.js";
 import { describe, expect, it } from "vitest";
 import { must } from "../../kernel/must.test-util.ts";
+import { CAR_STYLES } from "../../vehicle/car-variants.ts";
 import { ACTIVITY } from "../civilians/civilian-activity.ts";
+import { CAR_DOOR } from "../civilians/civilian-car-door.ts";
 import { CASE_PHASE, SUBJECT_MODE } from "./case-table.ts";
 import { ACTIVITY_SECONDS } from "../civilians/civilian-activity.ts";
 import { BESIDE_COP, CAR_LINGER_SECONDS, ESCORT_ARRIVE, ESCORT_SECONDS, ESCORT_SPEED, GRIP_SECONDS, MAX_PATROL_CARS, PATROL_COPS } from "./crime-constants.ts";
@@ -100,6 +102,11 @@ describe("an arrest by a case whose patrol car has come, on a map with a police 
     runFor(run, 1);
     expect(run.poses.activity[CRIMINAL], "her clip").toBe(ACTIVITY.carIn);
     expect(run.scene.copPoses.activity[table.holder[0]!], "his clip").toBe(ACTIVITY.carIn);
+    const { seats, tubs } = CAR_STYLES.police;
+    for (const [who, poses, row] of [["she", run.poses, CRIMINAL], ["he", run.scene.copPoses, table.holder[0]!]] as const) {
+      expect(poses.surfaceY[row], `${who} sits down on the patrol car's seat, not on the ground`).toBeCloseTo(seats.front[1] - CAR_DOOR.hipOverSeat, 5);
+      expect(poses.floorY[row], `${who} steps up onto its floor`).toBeCloseTo(tubs[0]![2] + CAR_DOOR.soleOverFloor, 5);
+    }
     expect(run.poses.x[CRIMINAL], "at the driver's door").toBeCloseTo(street.snaps[0]!.x + street.doorBeside + BESIDE_COP * detCos(-Math.PI / 2), 1);
     expect(street.doorRadians[0], "the door is open").toBeGreaterThan(0);
     expect(run.busts, "busts raised").toHaveLength(0);
