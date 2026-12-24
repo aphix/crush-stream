@@ -26,7 +26,7 @@ function drawnByLaw(mode: number, tookDown: number): boolean {
   return mode === SUBJECT_MODE.fleeing || mode === SUBJECT_MODE.escorted || mode === SUBJECT_MODE.boarding || mode === SUBJECT_MODE.alighting;
 }
 
-/** Suspect `index` stands at the height of the stoop under her (`stoops`: none, the street's). The law walks her along the walk graph, where only a door's spur meets a stoop, so she is marked `onSpur`: the crowd keeps her on the steps and does not move her off them as it does a lane walker. */
+/** Suspect `index` is given the patrol car's seat and floor, for the ride she may get into, and stands at the height of the stoop under her (`stoops`: none, the street's). The law walks her along the walk graph, where only a door's spur meets a stoop, so she is marked `onSpur`: the crowd keeps her on the steps and does not move her off them as it does a lane walker. */
 function standOnStoop(poses: CrowdPoses, index: number, stoops: Stoops | null): void {
   poses.surfaceY[index] = PATROL_DOOR.surfaceY;
   poses.floorY[index] = PATROL_DOOR.floorY;

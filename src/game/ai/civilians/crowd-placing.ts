@@ -11,7 +11,7 @@ import type { CityState } from "./civilian-state.ts";
 import type { ActivityReading, readActivity } from "./society-activity.ts";
 import type { CrowdPoses } from "./crowd-poses.ts";
 
-/** Where the driver's door of resident `resident`'s car stands (the spot and facing of a person at it, her feet's height there and her seat top's), filled for activity `code` (`ACTIVITY.carIn` or `carOut`); false when she has no car to be at. */
+/** Where the driver's door of resident `resident`'s car stands (the spot and facing of a person at it, her feet's height there, her seat top's and her soles' on the cabin floor), filled for activity `code` (`ACTIVITY.carIn` or `carOut`); false when she has no car to be at. */
 export type DriverDoors = (resident: number, code: number, out: DoorSpot) => boolean;
 
 /** Fills the crowd's poses from the brain's rows at a crowd time: each resident's spot, facing, walk and what she is doing. */

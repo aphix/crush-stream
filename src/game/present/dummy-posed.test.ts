@@ -503,7 +503,8 @@ describe("given people of each build bending at the hip and the knee: down on on
     const CROSSED = { floorTo: 0.36, sillTo: 0.44, floor: tubs[0]![2] + 0.034, sill: rocker.y + 0.035 } as const;
     const seat = { surface: seats.front[1] - CAR_DOOR.hipOverSeat, floor: tubs[0]![2] + CAR_DOOR.soleOverFloor };
     const FIRST_LEG_BONE = 6;
-    for (const [name, look] of [["man", TEE], ["portly man", VIP_LOOK]] as const) {
+    // The pickup leaves the least room, so the woman is read there alone.
+    for (const [name, look] of [["man", TEE], ["portly man", VIP_LOOK], ...(id === "pickup" ? [["woman", WOMAN] as const] : [])] as const) {
       for (const clip of ["carIn", "carOut"] as const) {
         let [throughSill, underFloor] = [Infinity, Infinity];
         for (let clock = 0.7; clock <= 2; clock += 1 / 20) {

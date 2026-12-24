@@ -346,7 +346,7 @@ const DUCK_PITCH = 0.37;
 const DUCK_HEAD = 0.25;
 /** Seated, she turns her chest this far (rad) to the door while her hand is on its inner handle: it is beside her shoulder, and square to the nose her elbow bends back through her chest. */
 const DOOR_TWIST = -DRIVER_SIDE * 0.25;
-/** A foot crosses the car's sill this high, as a share of its cabin floor's height: on every body the floor, up to 0.36 m out from the seat, is 5 to 9 cm higher than the sill beside it. */
+/** A foot crosses the car's sill this high, as a share of its cabin floor's height: on every body the floor, up to 0.36 m out from the seat, is 5 to 10 cm higher than the sill beside it. */
 const OVER_FLOOR = 1.03;
 /** How high a foot is lifted: its keys in shares of the floor's height, 1 standing on it. */
 const liftTrack = (group: number, ...pairs: number[]): TrackSpec => ({ ...track(leg(group, "raise"), ...pairs), ofFloor: true });
