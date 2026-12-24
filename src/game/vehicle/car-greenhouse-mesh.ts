@@ -887,8 +887,9 @@ function layOnDeck(ring: Pt[], deckEdge: Pt): void {
   for (const [k, share] of SAIL_DECK_SHARES.entries()) ring[k + 1] = onDeck(share, 0);
   const [last, head] = [ring[SAIL_DECK_SHARES.length]!, ring[SAIL_OUTER - 1]!];
   ring[SAIL_OUTER - 2] = { x: lerp(last.x, head.x, SAIL_DECK_CLIMB[0]), y: lerp(last.y, head.y, SAIL_DECK_CLIMB[1]) };
+  // The inner points lie under the outer ones of the same share: a line straight from the head to the deck crossed the climb, and the folded end was capped by a face standing over the deck.
   const inner = SAIL_OUTER + SAIL_EDGE_CHORDS - 1;
-  for (let k = 1; k < SAIL_INNER - 1; k++) ring[inner + k] = onDeck(1 - k / (SAIL_INNER - 1), SAIL_FLUSH_STAND);
+  for (let k = 1; k < SAIL_INNER - 1; k++) ring[inner + k] = onDeck(SAIL_DECK_SHARES[SAIL_DECK_SHARES.length - k]!, SAIL_FLUSH_STAND);
 }
 
 /**

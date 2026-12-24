@@ -4,7 +4,7 @@ import type { DeformableCar } from "./car.ts";
 import type { CarStyleId } from "./car-variants.ts";
 import { LIGHT_BAR_FOOT } from "./car-materials.ts";
 import { CABIN_TRIM, FITTING_ATTRIBUTE, FITTING_TONE, PRIMER_ATTRIBUTE } from "./constants.ts";
-import type { ReadState } from "./fit-states.test-util.ts";
+import { FIT_HITS, type ReadState } from "./fit-states.test-util.ts";
 import { PART_KIND, type PartKind } from "./part-geometry.ts";
 import { brakeLampUnit, drawnLamp, sideMarkerUnit } from "./part-variants.ts";
 
@@ -253,19 +253,21 @@ export function surfaceShape(car: DeformableCar, name: SurfaceName): PlacedSurfa
 
 /** The most (cm²) that may show through a part, where a row holds it to that: over it `fit.mjs` fails. */
 export const HIDDEN_CM2 = 1;
+const DOOR_CM2 = 2;
 const PANEL_LIGHT_CM2 = 2;
 const PANEL_HARD_CM2 = 10;
 /** The monster's gate stands in a tail its bumper's skin laps (12 cm² of it as built): struck on the flank, more of that lap shows. */
 const MONSTER_LAP_CM2 = 6;
 export const LAMP_CM2 = 0.5;
 
-const PANELS: Record<string, true> = { hood: true, "boot lid": true, door: true };
+const LIDS: Record<string, true> = { hood: true, "boot lid": true };
+const LID_HITS: readonly ReadState[] = ["corner light", "rear light", "side light", "corner hard", "rear hard", "side hard"];
 
 export function pinnedCm2({ kind, part }: Pick<Held, "kind" | "part">, style: CarStyleId, state: ReadState): number | null {
   if (kind === "lamp" && (state === "built" || state === "open")) return LAMP_CM2;
   if ((kind === "bumper cover" || kind === "bumper inlay") && state === "built") return HIDDEN_CM2;
-  if (!PANELS[kind]) return null;
-  if (state === "corner hard" || state === "rear hard") return PANEL_HARD_CM2;
-  if (state === "side light" && style === "monster" && part === "boot lid") return MONSTER_LAP_CM2;
-  return state === "corner light" || state === "rear light" || state === "side light" ? PANEL_LIGHT_CM2 : null;
+  if (kind === "door") return state in FIT_HITS || state === "beaten" ? DOOR_CM2 : null;
+  if (!LIDS[kind] || !LID_HITS.includes(state)) return null;
+  if (state.endsWith("hard")) return PANEL_HARD_CM2;
+  return state === "side light" && style === "monster" && part === "boot lid" ? MONSTER_LAP_CM2 : PANEL_LIGHT_CM2;
 }

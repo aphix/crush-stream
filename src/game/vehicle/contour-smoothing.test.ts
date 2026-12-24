@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { runWall } from "../contact/crash-scenarios.test-util.ts";
 import { computeNormalsFast } from "../deform/fast-normals.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
+import { PoseBlend } from "../present/pose-blend.ts";
 import { DeformableCar } from "./car.ts";
 import { bakeRestNormals, CONTOUR_SMOOTHING, DEFAULT_CONTOUR_STRENGTH, passesFor, SMOOTHING_TIER, smoothNormals } from "./normal-smooth.ts";
 import { takeTierWork, timeTierWork } from "../kernel/tier-work.ts";
@@ -397,6 +398,36 @@ describe(`given a sedan crushed by a ${GENTLE_KPH} km/h wall hit and drawn round
     rideFrame(car, RIDE_M[1]);
     expect(firstMismatch(normals, before), "the control: normals round the wheel were redrawn").toBeDefined();
     expect(normals[rearmost * 3], "the rearmost point's normal, marked").toBe(MARK);
+  });
+
+  it("when a blend between two frames is shown and put back after each such frame, then the next one still leaves the normals at the far end of the body alone, and another writer's has the whole body drawn round", () => {
+    const car = gentlyCrushed(DEFAULT_CONTOUR_STRENGTH);
+    const blend = new PoseBlend();
+    const attr = car.body.geometry.getAttribute("normal");
+    if (!(attr instanceof THREE.BufferAttribute)) throw new Error("the body's normals are interleaved");
+    /** One step, one such frame, and its picture between the two writes. */
+    const drawnFrame = (rise: number): void => {
+      blend.begin([car]);
+      blend.end([car]);
+      rideFrame(car, rise);
+      const written = attr.version;
+      blend.present([car], 0.5);
+      expect(attr.version, "the control: a blend is on show").toBeGreaterThan(written);
+      blend.restore();
+    };
+    drawnFrame(RIDE_M[0]);
+    const position = car.body.geometry.getAttribute("position");
+    let rearmost = 0;
+    for (let v = 1; v < position.count; v++) if (position.getZ(v) < position.getZ(rearmost)) rearmost = v;
+    const MARK = 9;
+    attr.array[rearmost * 3] = MARK;
+    const before = Float32Array.from(attr.array);
+    drawnFrame(RIDE_M[1]);
+    expect(firstMismatch(attr.array, before), "the control: normals round the wheel were redrawn").toBeDefined();
+    expect(attr.array[rearmost * 3], "the rearmost point's normal, marked").toBe(MARK);
+    attr.needsUpdate = true;
+    drawnFrame(RIDE_M[2]);
+    expect(attr.array[rearmost * 3], "the rearmost point's normal after another writer").toBeLessThanOrEqual(1);
   });
 });
 

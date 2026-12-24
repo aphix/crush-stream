@@ -153,22 +153,27 @@ const SAIL_END_OVER = 0.001;
 /** The sail's end is read from this far (m) outboard of the lid's side edge: nearer in it climbs to the rear glass's corner. */
 const SAIL_END_FROM = 0.035;
 
-/** How far (m) the outer face of `style`'s sail stands over the body's deck at the sail's rear end, outboard of the lid's corner. */
+/** How far (m) `style`'s sail stands over the body's deck at its rear end, outboard of the lid's corner: every face of its end cap read, since a section folded over itself is filled above its own line. */
 function sailEndOver(style: BodyStyle): number {
   const sail = sailOf(style);
   const chassis = makeChassisGeometry(style);
   const loft = new THREE.Mesh(chassis, TWO_SIDED);
   const loftVertices = loftOf(chassis).ring * loftOf(chassis).slices;
   const ray = new THREE.Raycaster();
+  const index = sail.getIndex()!.array;
+  const endZ = pointOf(sail, 0).z;
   let over = -Infinity;
-  for (let k = 0; k < 5; k++) {
-    const [a, b] = [pointOf(sail, k), pointOf(sail, k + 1)];
-    for (let t = 0; t <= 1; t += 0.25) {
-      const p = a.clone().lerp(b, t);
-      if (p.x < LID.halfWidth! + SAIL_END_FROM) continue;
-      ray.set(new THREE.Vector3(p.x, 2, p.z), DOWN);
-      const deck = ray.intersectObject(loft).find((hit) => hit.face!.a < loftVertices)!;
-      over = Math.max(over, p.y - deck.point.y);
+  for (let t = 0; t < index.length; t += 3) {
+    const corners = [0, 1, 2].map((k) => pointOf(sail, index[t + k]!));
+    if (corners.some((p) => Math.abs(p.z - endZ) > 1e-6)) continue;
+    for (const [k, a] of corners.entries()) {
+      for (let share = 0; share <= 1; share += 0.125) {
+        const p = a.clone().lerp(corners[(k + 1) % 3]!, share);
+        if (p.x < LID.halfWidth! + SAIL_END_FROM) continue;
+        ray.set(new THREE.Vector3(p.x, 2, p.z), DOWN);
+        const deck = ray.intersectObject(loft).find((hit) => hit.face!.a < loftVertices)!;
+        over = Math.max(over, p.y - deck.point.y);
+      }
     }
   }
   return over;

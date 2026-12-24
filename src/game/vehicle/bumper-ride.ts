@@ -33,6 +33,8 @@ export interface CoverRide {
   lamps: CoverTie | null;
   /** The bumper's grille or plate; null on a bumper that draws none. */
   fitting: FittingHold | null;
+  /** The body's vertices (offsets, each once) that the cover and its fitting are laid by: while none of them moves, both lie as they were laid. */
+  reads: Int32Array;
   rest: Float32Array;
   /** The `points` on the cover's face at rest, and how far along the car (m, the bumper's frame) it reaches there. */
   facePoints: Int32Array;
@@ -160,11 +162,14 @@ export function coverRideOf(style: BodyStyle, front: boolean, geometry: THREE.Bu
   const s = front ? 1 : -1;
   const covers = new Set(Array.from(on.points, (v) => v / 3));
   const face = on.points.reduce((most, v) => Math.max(most, s * rest[v + 2]!), -Infinity);
+  const tied = tieToSkin(places, normalsAt(faces, places), index, beside);
+  const held = holdFitting(fitting, front, { index: geometry.getIndex()!.array, positions: rest, counts: (v) => covers.has(v) }, { index, positions: skin, counts: () => true }, lid, seated);
   const ride: CoverRide = {
-    ...tieToSkin(places, normalsAt(faces, places), index, beside),
+    ...tied,
     ...on,
     lamps: lampsOn(geometry, places, faces, seated),
-    fitting: holdFitting(fitting, front, { index: geometry.getIndex()!.array, positions: rest, counts: (v) => covers.has(v) }, { index, positions: skin, counts: () => true }, lid, seated),
+    fitting: held,
+    reads: Int32Array.from(new Set([...tied.verts, ...(held?.body.corners ?? [])])),
     rest,
     facePoints: on.points.filter((v) => s * rest[v + 2]! > face - FACE_EPS),
     face: s * face,

@@ -373,8 +373,11 @@ describe("given a hatchback, whose hood reaches back past the cage that bends it
 });
 
 /** The hits every style takes, and its closed panels: the most body skin that may then stand before any of them, over what laps it as built, is `pinnedCm2`'s. */
-const PANEL_HITS = ["corner light", "rear light", "side light", "corner hard", "rear hard"] as const;
+const PANEL_HITS = ["corner light", "rear light", "side light", "corner hard", "rear hard", "side hard"] as const;
 const PANELS = ["hood", "boot lid", "left door", "right door"] as const;
+/** After these its doors alone are held. */
+const DOOR_HITS = ["front hard", "beaten"] as const;
+const DOORS = ["left door", "right door"] as const;
 /** Skin with a corner in view may be turned this far (deg) by its corners sunk under a panel: past square it is a slit or a tooth beside the panel. */
 const SKIN_TURN_DEG = 60;
 /** A skin triangle under this (m²) is no face anyone sees turn. */
@@ -407,15 +410,15 @@ function skinTurned(car: DeformableCar): { turned: number; at: string; read: num
 
 describe("given a car of each style with its panels shut", () => {
   for (const id of CAR_STYLE_IDS) {
-    it(`when the ${id} is dented in front, behind and on its flank, then its body's skin stands before no closed panel, and no skin in view beside one is turned more than ${SKIN_TURN_DEG} deg`, () => {
-      for (const state of PANEL_HITS) {
+    it(`when the ${id} is dented in front, behind, on its flank and by four hits in a row, then its body's skin stands before no closed panel, and no skin in view beside one is turned more than ${SKIN_TURN_DEG} deg`, () => {
+      for (const [state, panels] of [...PANEL_HITS.map((hit) => [hit, PANELS] as const), ...DOOR_HITS.map((hit) => [hit, DOORS] as const)]) {
         const car = carInFitState(id, state);
         const fit = new CarFit(id, state, car);
         const hit = `${id} ${state}`;
         const { turned, at, read } = skinTurned(car);
         expect(read, `${hit}, the control: skin beside a panel drawn sunk under it`).toBeGreaterThan(0);
         expect(turned, `${hit}: skin in view turned (deg) at ${at}`).toBeLessThanOrEqual(SKIN_TURN_DEG);
-        for (const panel of PANELS) {
+        for (const panel of panels) {
           const { note, through, most } = fit.rows(panel)[0]!;
           expect(["", "open", "off the car"], `${hit}: why the ${panel} was not read`).toContain(note);
           expect(through?.fault ?? 0, `${hit}: cm² of skin before the shut ${panel}, at ${through?.at.join()}`).toBeLessThanOrEqual(most!);

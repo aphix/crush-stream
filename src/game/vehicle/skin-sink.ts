@@ -1,9 +1,11 @@
 import * as THREE from "three";
+import { writtenVersion } from "./attribute-writes.ts";
 import type { DetachPart } from "./car-core.ts";
+import { skinMoved, unreadSkin } from "./lamp-hold.ts";
 import type { PanelTies, RimRide, SinkRows, SkinPart } from "./panel-ties.ts";
 
-/** A lid or door swung further than this (rad) stands open: the skin under it is seen. */
-const STANDS_OPEN = 0.05;
+/** A lid or door swung further than this (rad) stands open: the skin under it is seen, and a door is lifted off the ground (`posePart`). */
+export const STANDS_OPEN = 0.05;
 /** A point this little (m) short of its gap stands as it was built, to rounding: it sinks nothing. */
 const AS_BUILT_M = 1e-5;
 /** The furthest (m) a vertex is sunk, by all that hides it together. A point that stands further before its panel's face is not under it any more: it sinks nothing. */
@@ -35,10 +37,18 @@ interface SkinWrites {
   readonly panelSerial: number;
 }
 
+/** How far (m) a panel or part sinks each place it hides, and what that was read off: the skin under it, its pose and the write of its mesh (a part's never changes). */
+interface Depths {
+  readonly deep: Float64Array;
+  readonly skin: Float32Array;
+  readonly pose: THREE.Matrix4;
+  mesh: number;
+}
+
 const _pose = new THREE.Matrix4();
 const _inverse = new THREE.Matrix4();
-/** What one sinking works in: how far (m) the panel being read sinks each place it hides, and by offset where the skin stood before it. Grown to the largest car. */
-const WORK = { deep: new Float64Array(0), home: new Float32Array(0) };
+/** What one sinking works in: by offset where the skin stood before it. Grown to the largest car. */
+const WORK = { home: new Float32Array(0) };
 
 /** Writes `position`, a lid's vertices as its cage has them, where the skin `skin` carries its rim. Allocates nothing. */
 export function rideRim(position: Float32Array, rim: RimRide, skin: Float32Array): void {
@@ -73,6 +83,8 @@ export class SkinSink {
   private own = new Float32Array(0);
   private sunk = new Float32Array(0);
   private count = 0;
+  /** Of each panel, then each part: made with `at`. */
+  private depths: readonly Depths[] = [];
   private laid = false;
   /** The write of the skin, that of the panels' meshes and the panels' poses `sunk` was found for. */
   private skinAt = -1;
@@ -86,7 +98,6 @@ export class SkinSink {
     this.parts = parts;
     this.writes = writes;
     this.poses = new Float64Array(panels.length * POSE_NUMBERS).fill(NaN);
-    for (const { hidden } of ties.rows) if (WORK.deep.length < hidden.length) WORK.deep = new Float64Array(hidden.length);
     if (WORK.home.length < skin.array.length) WORK.home = new Float32Array(skin.array.length);
   }
 
@@ -130,8 +141,9 @@ export class SkinSink {
       const rows = this.ties.rows[k]!;
       const at = rows.hidden.length === 0 ? null : this.standing(k);
       if (at === null) continue;
-      this.readDepths(rows, at, skin);
-      this.press(rows, skin);
+      const depths = this.depths[k]!;
+      if (this.depthsMoved(k, rows, depths, skin)) this.readDepths(rows, at, skin, depths.deep);
+      this.press(rows, skin, depths.deep);
     }
     this.keepFaces(skin);
     this.spread(skin);
@@ -144,6 +156,20 @@ export class SkinSink {
     this.at = new Int32Array(most);
     this.own = new Float32Array(most * 3);
     this.sunk = new Float32Array(most * 3);
+    this.depths = this.ties.rows.map((rows) => ({ deep: new Float64Array(rows.hidden.length), skin: unreadSkin(rows), pose: new THREE.Matrix4(), mesh: -1 }));
+  }
+
+  /** Whether panel or part `k`, in the frame `_pose`, its mesh or the skin under it stands elsewhere than where `depths` were read, which then takes them: a tyre's hold lifts the skin round one arch, and the panels away from it sink theirs as before. */
+  private depthsMoved(k: number, rows: SinkRows, depths: Depths, skin: Float32Array): boolean {
+    let moved = skinMoved(rows, skin, depths.skin);
+    if (!depths.pose.equals(_pose)) {
+      depths.pose.copy(_pose);
+      moved = true;
+    }
+    const mesh = k < this.panels.length ? writtenVersion(this.panels[k]!.mesh.geometry.getAttribute("position") as THREE.BufferAttribute) : 0;
+    if (mesh !== depths.mesh) moved = true;
+    depths.mesh = mesh;
+    return moved;
   }
 
   /** Reads which panels cover their skin, where each stands in the car's frame and whether their meshes were written; whether any changed. */
@@ -197,11 +223,10 @@ export class SkinSink {
     return at;
   }
 
-  /** Into `WORK.deep`: how far a panel whose vertices are `at`, in the frame `_pose`, sinks each place, the most any point held there is short of its gap along that place's way in. */
-  private readDepths(rows: SinkRows, at: Float32Array, skin: Float32Array): void {
-    const { hidden, own, ways, verts, weights, corners, share, face, gap } = rows;
-    const { deep } = WORK;
-    deep.fill(0, 0, hidden.length);
+  /** Into `deep`: how far a panel whose vertices are `at`, in the frame `_pose`, sinks each place, the most any point held there is short of its gap along that place's way in. */
+  private readDepths(rows: SinkRows, at: Float32Array, skin: Float32Array, deep: Float64Array): void {
+    const { own, lead, ways, verts, weights, corners, share, face, gap } = rows;
+    deep.fill(0);
     const e = _inverse.copy(_pose).invert().elements;
     for (let h = 0, r = 0; h < gap.length; h++, r += 3) {
       const i = verts[r]!;
@@ -241,6 +266,10 @@ export class SkinSink {
         deep[place] = Math.max(deep[place]!, Math.min(place < own ? DEEPEST_M : DEEPEST_BESIDE_M, (short * share[q]!) / along));
       }
     }
+    if (lead === null) return;
+    // Each goes as far as the furthest it is in step with, whose first place is before it.
+    for (let k = 0; k < own; k++) deep[lead[k]!] = Math.max(deep[lead[k]!]!, deep[k]!);
+    for (let k = 0; k < own; k++) deep[k] = deep[lead[k]!]!;
   }
 
   /** Into `WORK.home`: where every vertex this may move, and every corner it must keep the face of, stands now. */
@@ -261,10 +290,10 @@ export class SkinSink {
     }
   }
 
-  /** The first vertex at each place of `rows` goes in as `WORK.deep` has it, no further than `DEEPEST_M` from where it was noted. */
-  private press(rows: SinkRows, skin: Float32Array): void {
+  /** The first vertex at each place of `rows` goes in as `deep` has it, no further than `DEEPEST_M` from where it was noted. */
+  private press(rows: SinkRows, skin: Float32Array, deep: Float64Array): void {
     const { hidden, ways } = rows;
-    const { deep, home } = WORK;
+    const { home } = WORK;
     const m = _pose.elements;
     for (let k = 0, r = 0; k < hidden.length; k++, r += 3) {
       const by = deep[k]!;

@@ -4,6 +4,7 @@ import { DeformableCar } from "./car.ts";
 import type { DetachPart } from "./car-core.ts";
 import { PartSeat } from "./part-geometry.ts";
 import { applyDrive, idleDrive } from "./car-drive.ts";
+import { growDrawn } from "./car-parts.ts";
 import { makeChassisGeometry } from "./car-chassis-mesh.ts";
 import { makeShell, panelRegions, type PanelRegion, poseShell, STAND_MAX } from "./car-panels.ts";
 import { CAR_STYLE_IDS, CAR_STYLES } from "./car-variants.ts";
@@ -438,5 +439,56 @@ describe("given a crashed car lying on its left side on the road, its left door 
     car.group.updateMatrixWorld(true);
     car.hang("doorL", 0.2);
     expect(lowest(), `the jammed door's low end stands ${lowest().toFixed(3)} m over the road`).toBeGreaterThanOrEqual(-1e-6);
+  });
+});
+
+/** How far (m) the car's shut door is put into the road, and how far over it a lifted door's box stands (`liftDoor`). */
+const SUNK_M = 0.05;
+const DOOR_OVER_M = 0.04;
+/** A door ajar by this (rad) is shut to the eye. */
+const AJAR = 0.004;
+
+describe("given a crashed car lying over on its roof and its right side, its right mirror off and that door, shut, as low in the road as the body round it", () => {
+  /** That car and its right door, posed shut; `lowest`: how far (m) over the road the door's box, as its lift reads it, stands. */
+  function overturned() {
+    const car = crashed();
+    // Its mirror is off: a tearing door drops it, and stood out past the door it would be what the door clears the road by.
+    car.tear("mirrorR");
+    car.group.rotateOnAxis(new THREE.Vector3(0, 0, 1), -0.8 * Math.PI);
+    const door = car.part("doorR");
+    const lowest = (): number => {
+      door.object.updateWorldMatrix(true, true);
+      const box = new THREE.Box3();
+      growDrawn(door.object, box);
+      return box.min.y;
+    };
+    door.object.position.copy(door.restPos);
+    car.group.position.y -= lowest() + SUNK_M;
+    car.group.updateMatrixWorld(true);
+    car.hang("doorR", 0);
+    return { car, door, lowest };
+  }
+
+  it("when its doors are posed, then the shut one stands in its opening, ajar by 0.2 degrees too; jammed open, it is lifted out of the road", () => {
+    const { car, door, lowest } = overturned();
+    expect(car.group.matrixWorld.elements[5], "the control: the car's up along the world's").toBeLessThan(-0.5);
+    expect(lowest(), "the control: the shut door's lowest point over the road (m)").toBeCloseTo(-SUNK_M, 6);
+    expect(door.object.position.distanceTo(door.restPos), "how far the shut door stands off its opening (m)").toBe(0);
+    car.hang("doorR", AJAR / door.swing!.spec.jam);
+    expect(Math.abs(door.object.rotation.y), "the control: how far the door is ajar (rad)").toBeCloseTo(AJAR, 9);
+    expect(door.object.position.distanceTo(door.restPos), "how far a door ajar by a hair, shut as `SkinSink` has it, stands off its opening (m)").toBeLessThan(0.001);
+    car.hang("doorR", 0.2);
+    expect(lowest(), "the jammed door's lowest point over the road (m)").toBeCloseTo(DOOR_OVER_M, 6);
+  });
+
+  it("when its shut right door tears off, then it leaves from over the road, straight up from its opening", () => {
+    const { car, door, lowest } = overturned();
+    const seat = door.object.getWorldPosition(new THREE.Vector3());
+    car.tear("doorR");
+    expect(door.detached, "the control: the door is off").toBe(true);
+    expect(lowest(), "its lowest point over the road (m)").toBeCloseTo(DOOR_OVER_M, 6);
+    const { x, y, z } = door.object.position.clone().sub(seat);
+    expect(y, "how far up it started (m)").toBeGreaterThan(0.01);
+    expect(Math.abs(x) + Math.abs(z), "how far to a side (m)").toBeLessThan(1e-9);
   });
 });

@@ -29,8 +29,8 @@ const ROUND = { inward: 0.15, up: 0.25 } as const;
 const DENT_M = 0.05;
 const DENTED_CM2 = 5;
 /**
- * The ends whose struck corner folds hard where the cover meets the wheel arch, and the most (cm²) of theirs (they read 11.75, 6.75 and 22.75): the skin in view there may be turned no further than `SkinSink` lets it, so more of
- * it stays before the cover. With nothing sunk the same hits read 97 (the sedan's front, now under `DENTED_CM2`), 47, 60 and 753.
+ * The ends whose struck corner folds hard where the cover meets the wheel arch, and the most (cm²) of theirs (they read 11.75, 6.75 and 22.75): the bumper hangs rolled there, over skin it did not hide as built, and
+ * not rolled each reads 0. With nothing sunk the same hits read 97 (the sedan's front, now under `DENTED_CM2`), 47, 60 and 753.
  */
 const ARCH_CORNER_CM2: Record<string, number> = { "hatchback front": 13, "monster rear": 8, "wagon front": 25 };
 /** The dark (cm², `darkFace`) each end showed before the covers, at 944f85646; an end that showed under 100 has only shut lines. */
@@ -281,7 +281,7 @@ describe("given a bumper torn off a car a light hit pushed in 5 cm there", () =>
 });
 
 describe("given a police car whose nose a light hit pushed in 5 cm", () => {
-  it(`when it is driven ${DRIVEN_FRAMES} frames with its dents as they were, then its front cover is laid no more; when its skin is written again, then it is laid once`, () => {
+  it(`when it is driven ${DRIVEN_FRAMES} frames with its dents as they were, or its skin is written again as it stood, then its front cover is laid no more; when that skin has moved under it, then it is laid once`, () => {
     const { car } = dentedCar("police", true);
     car.updateSkin();
     const part = car["bumperParts"][0];
@@ -294,6 +294,13 @@ describe("given a police car whose nose a light hit pushed in 5 cm", () => {
     }
     expect(car.partWrites - posed, "the control: the bumper was posed on every frame").toBe(DRIVEN_FRAMES);
     expect(cover.version - laid, "covers laid while the dents stood still").toBe(0);
+    car.deform.skinWrites++;
+    car["posePart"](part);
+    expect(cover.version - laid, "covers laid on a skin written again as it stood").toBe(0);
+    car["raiseSkin"]();
+    const { restSkin } = car.deform;
+    const behind = car["coverRides"][0]!.reads.reduce((back, v) => (restSkin[v + 2]! < restSkin[back + 2]! ? v : back));
+    car.body.geometry.getAttribute("position").array[behind]! += 0.001;
     car.deform.skinWrites++;
     car["posePart"](part);
     car["posePart"](part);

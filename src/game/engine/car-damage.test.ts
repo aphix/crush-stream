@@ -12,6 +12,7 @@ import { carLayout } from "../net/car-pose.ts";
 import { CarDamage, FinalDamage } from "./car-damage.ts";
 import { stubBrowser } from "./engine-headless.test-util.ts";
 import { hiddenTwins } from "../vehicle/hidden-twins.test-util.ts";
+import { runWall } from "../contact/crash-scenarios.test-util.ts";
 import { buildCar } from "../vehicle/drawn-body.test-util.ts";
 import { must } from "../kernel/must.test-util.ts";
 
@@ -193,6 +194,22 @@ describe("given two identical racers crashed in a slalom, one that no camera see
       return drawnOf(shown);
     });
     for (const [i, part] of ["body", "bonnet"].entries()) expect(firstMismatch(hidden![i], held![i]!), `the hidden finisher's podium ${part} against its twin's`).toBeUndefined();
+  });
+});
+
+describe("given a car whose dented front bumper was drawn, then put back whole, as a clip's jump does", () => {
+  it("when the same damage is laid on it again, over the very same skin, then its bumper is drawn dented again, bit for bit", () => {
+    const car = buildCar("sedan", "sedan");
+    runWall(30, 0.4, "front", { car });
+    const kept = new CarDamage();
+    kept.read(car);
+    const drawn = (): Float32Array => Float32Array.from(car["bumperMeshes"][0]!.geometry.getAttribute("position").array);
+    kept.lay(car);
+    const dented = drawn();
+    car.spawnFacing(0, 0, 0, 0);
+    expect(firstMismatch(drawn(), dented), "the control: put back whole it stands as built").toBeDefined();
+    kept.lay(car);
+    expect(firstMismatch(drawn(), dented), "the first number of the cover that differs").toBeUndefined();
   });
 });
 
