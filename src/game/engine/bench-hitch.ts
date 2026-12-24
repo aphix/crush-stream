@@ -5,7 +5,7 @@
  */
 export const HITCH = { factor: 3, minMs: 25, cap: 48, historyFrames: 128, medianEvery: 8, minHistory: 32 } as const;
 
-/** The slots of a bench frame's row (`Beat.frame`): the rAF stamp, the capped wall time since the last (s), the engine's ms in the frame of which sim and draw, the uncapped interval since the last rAF (ms), and seconds into the run's stretch. */
+/** The slots of a bench frame's row (`Beat.frame`): its rAF stamp, the capped wall time to the next (s), the engine's ms in the frame of which sim and draw, the uncapped interval to the next rAF (ms), and seconds into the run's stretch. */
 export const FRAME = { now: 0, dt: 1, cpu: 2, sim: 3, draw: 4, interval: 5, atS: 6, fields: 7 } as const;
 
 /** What changed in a frame, one bit each (`CAUSE_NAMES` in the same order). A hitch with no bit set has no cause the bench can see (GC, the OS, another process). */
@@ -32,6 +32,8 @@ export interface HitchTable {
   /** Frames over the threshold (the table holds the worst of them), and the ms they ran over the median in all. */
   count: number;
   excessMs: number;
+  /** A row's costs and causes are those of the frame that made its gap; a card without this is older, and its rows name the frame after. */
+  ownFrame: boolean;
   rows: Hitch[];
 }
 
@@ -109,6 +111,6 @@ export class HitchLog {
       drawMs: this.drawMs[i]!,
       causes: CAUSE_NAMES.filter((_, bit) => (this.causes[i]! & (1 << bit)) !== 0),
     }));
-    return { factor: HITCH.factor, minMs: HITCH.minMs, frames: this.frames, count: this.count, excessMs: this.excessMs, rows };
+    return { factor: HITCH.factor, minMs: HITCH.minMs, frames: this.frames, count: this.count, excessMs: this.excessMs, ownFrame: true, rows };
   }
 }
