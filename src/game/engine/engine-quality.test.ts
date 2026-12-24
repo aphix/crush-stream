@@ -22,7 +22,7 @@ const MAX_REACH = 2;
 /** The city's own far plane and fog density, from its environment (defaults 900 m and 0.0035 where the course leaves them out). */
 const COURSE = parseTrack(city).environment;
 
-describe("given the real engine on a page whose URL says ?draw=max&scale=1.5&shadow=high&sunedge=hard", () => {
+describe("given the real engine on a page whose URL says ?draw=max&scale=1.5&shadow=high&sunedge=0", () => {
   // One engine for the file: a second `CrashEngine` in the same process never resolves `ready`.
   let engine: CrashEngine;
   let hud: HudStore;
@@ -35,7 +35,7 @@ describe("given the real engine on a page whose URL says ?draw=max&scale=1.5&sha
 
   beforeAll(async () => {
     stubBrowser();
-    Object.assign(globalThis, { location: { pathname: "/", search: "?draw=max&scale=1.5&shadow=high&sunedge=hard", hash: "", href: "http://x/", origin: "http://x" } });
+    Object.assign(globalThis, { location: { pathname: "/", search: "?draw=max&scale=1.5&shadow=high&sunedge=0", hash: "", href: "http://x/", origin: "http://x" } });
     hud = new HudStore();
     engine = await bootEngine({ hud });
   });
@@ -99,11 +99,12 @@ describe("given the real engine on a page whose URL says ?draw=max&scale=1.5&sha
 
   it("when a desktop draws FX high, then the sun's shadow keeps the one-texel edge the URL asked for, and is soft once the page does not ask", () => {
     const stage = engine["stage"];
-    // As above: the test engine is a phone until the stage says desktop.
+    // As above: the test engine is a phone until the stage says desktop, and its box is refitted by a Shadows pick.
     stage.phone = false;
+    engine.setShadows("auto");
     engine.setFxTier("high");
     runSeconds(engine, 0.1);
-    expect(engine["sun"].shadow.radius, "?sunedge=hard").toBe(1);
+    expect(engine["sun"].shadow.radius, "?sunedge=0").toBe(1);
     stage.hardSun = false;
     runSeconds(engine, 0.1);
     expect(engine["sun"].shadow.radius, "not asked").toBeGreaterThan(1);

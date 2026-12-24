@@ -505,8 +505,8 @@ export class CrashEngine extends EngineGarage {
     this.cine.marks.phone = !desktop;
     this.cine.post.phone = !desktop;
     this.stage.phone = !desktop;
-    // `?sunedge=hard` keeps desktop High's plain sun shadow edge for the session (bench A/B).
-    this.stage.hardSun = new URLSearchParams(window.location.search).get(SUN_EDGE_QUERY) === "hard";
+    // `?sunedge=0` keeps desktop High's plain sun shadow edge for the session (bench A/B).
+    this.stage.hardSun = new URLSearchParams(window.location.search).get(SUN_EDGE_QUERY) === "0";
     setReliefDevice(desktop);
     this.cine.setTier(fxParam === "ultra" ? "high" : (fxParam ?? INITIAL_HUD.fxTier));
     // `?sky=0|1|auto|on|off` pins the Sky setting for the session (bench A/B).

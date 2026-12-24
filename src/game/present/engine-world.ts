@@ -371,7 +371,7 @@ export class WorldStage {
   private shadowLevel: ShadowLevel = SHADOW_LEVELS.auto;
   /** A phone: Auto's shadow level is then `SHADOW_LEVELS.phone`. */
   phone = false;
-  /** Desktop High keeps the plain one-texel shadow edge (`?sunedge=hard`, the soft edge's A/B arm). */
+  /** Desktop High keeps the plain one-texel shadow edge (`?sunedge=0`, the soft edge's A/B arm). */
   hardSun = false;
   private ultraMap = 0;
   private readonly fill: THREE.DirectionalLight;
