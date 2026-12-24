@@ -109,6 +109,51 @@ describe("given a car driving on a course whose street its paint mirrors", () =>
     expect(records()).toBe(one);
   });
 
+  it("when the setting goes off while the course's shaders are being built, then the mirror stays off and nothing of the course is kept", async () => {
+    const { renderer, scene, mirror, at, frame } = await street();
+    const off = (): void => {
+      mirror.aim(null, at);
+      mirror.draw(renderer, scene);
+    };
+    off();
+    frame(0);
+    expect(mirror["built"], "control: its build is under way").toBe(false);
+    off();
+    await mirror.settled();
+    for (let k = 0; k < TWO_ROUNDS; k++) off();
+    expect(STREET.amount.value).toBe(0);
+    expect(mirror["built"]).toBe(false);
+    expect(Reflect.get(Reflect.get(renderer, "_objects"), "_renderObjects").size, "draw records").toBe(0);
+  });
+
+  it("when no car is watched for a moment, as between two clips of a reel, then the street stays as it was, without a new build", async () => {
+    const { renderer, scene, course, mirror, frame } = await street();
+    for (let k = 0; k < TWO_ROUNDS; k++) frame(0.5);
+    const recorded = mirror["bundle"];
+    mirror.aim(course, null);
+    mirror.draw(renderer, scene);
+    expect(STREET.amount.value).toBe(1);
+    expect(mirror["bundle"]).toBe(recorded);
+  });
+
+  it("when a course leaves in the middle of its build and its geometry goes once the mirror has settled, then the GPU holds none of it", async () => {
+    const { renderer, scene, mirror, at, frame } = await street();
+    const before = renderer.info.memory.geometries;
+    const big = new THREE.Group();
+    for (let k = 0; k < 40; k++) big.add(new THREE.Mesh(new THREE.BoxGeometry(8, 8 + k, 8), new THREE.MeshStandardMaterial()));
+    scene.add(big);
+    mirror.aim(big, at);
+    mirror.draw(renderer, scene);
+    for (let k = 0; k < 1000 && renderer.info.memory.geometries === before; k++) await Promise.resolve();
+    expect(renderer.info.memory.geometries, "control: the build has begun").toBeGreaterThan(before);
+    expect(mirror["built"], "control: and is under way").toBe(false);
+    frame(0);
+    await mirror.settled();
+    for (const mesh of big.children as THREE.Mesh[]) mesh.geometry.dispose();
+    for (let k = 0; k < TWO_ROUNDS; k++) frame(0.5);
+    expect(renderer.info.memory.geometries).toBe(before);
+  });
+
   it("when another course comes, then the sky alone is mirrored at once, and with the setting off too", async () => {
     const { renderer, scene, mirror, at, frame } = await street();
     const drive = (): number => {

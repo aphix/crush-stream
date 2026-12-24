@@ -183,6 +183,9 @@ export class StreetMirror {
     this.sources.length = this.looks.length = this.lamps.length = this.ownLamps.length = 0;
     const copies: THREE.Mesh[] = [];
     this.copies = copies;
+    // Before the way out for no course: a build still under way must not find its own bundle here and switch the mirror on again.
+    const bundle = new BundleGroup();
+    this.bundle = bundle;
     if (course === null) return;
     course.updateMatrixWorld(true);
     course.traverseVisible((object) => {
@@ -204,8 +207,6 @@ export class StreetMirror {
       rig.coordinateSystem = renderer.coordinateSystem;
       rig.updateCoordinateSystem();
     }
-    const bundle = new BundleGroup();
-    this.bundle = bundle;
     const compile = async (): Promise<void> => {
       // Another course came before its turn.
       if (this.bundle !== bundle) return;
