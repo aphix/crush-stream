@@ -9,6 +9,7 @@ import {
   LOG_LINES,
   MOOD_NEED_LEVEL,
   NO_PLACE,
+  PURPOSE,
   RESIDENT_FLOAT_STRIDE,
   RESIDENT_INT,
   RESIDENT_INT_STRIDE,
@@ -70,7 +71,7 @@ export function residentNameText(state: CityState, resident: number): string {
   return fullNameText(intAt(state, resident, RESIDENT_INT.gender), intAt(state, resident, RESIDENT_INT.firstName), intAt(state, resident, RESIDENT_INT.familyName));
 }
 
-/** The look-at line of a resident: "{name}, {age}, {job} at {workplace} - {purpose} -> {place}, feeling {mood}" (an animal: its kind in place of age and job; a child no job; in hospital, so). */
+/** The look-at line of a resident: "{name}, {age}, {job} at {workplace} - {purpose} -> {place}, feeling {mood}" (an animal: its kind in place of age and job; a child no job; in a fight no place; in hospital, so). */
 export function civilianLine(state: CityState, resident: number, tick: number): string {
   const first = intAt(state, resident, RESIDENT_INT.firstName);
   const name = residentNameText(state, resident);
@@ -80,13 +81,14 @@ export function civilianLine(state: CityState, resident: number, tick: number): 
   const legPurpose = purposeNow(state, resident);
   const inCar = tick >= intAt(state, resident, RESIDENT_INT.driveLeaveTick) && tick < intAt(state, resident, RESIDENT_INT.driveParkTick);
   const purpose = inCar ? `${DRIVING_WORD} for ${PURPOSE_LABELS[legPurpose]!}` : PURPOSE_LABELS[legPurpose]!;
-  const destination = placeName(state, intAt(state, resident, RESIDENT_INT.place));
-  if (intAt(state, resident, RESIDENT_INT.species) !== SPECIES.person) return `${name}, ${CAST[first - CAST_NAME_BASE]?.description ?? "an animal"} - ${purpose} -> ${destination}, feeling ${mood}`;
+  // A fight holds the walk she was on: its place is not where she fights.
+  const destination = legPurpose === PURPOSE.fight ? "" : ` -> ${placeName(state, intAt(state, resident, RESIDENT_INT.place))}`;
+  if (intAt(state, resident, RESIDENT_INT.species) !== SPECIES.person) return `${name}, ${CAST[first - CAST_NAME_BASE]?.description ?? "an animal"} - ${purpose}${destination}, feeling ${mood}`;
   const age = ageOf(state, resident, dayOf(tick, state.startHour));
   const work = intAt(state, resident, RESIDENT_INT.work);
   const entry = work === NO_PLACE ? undefined : state.map.places[work]!;
   const job = entry === undefined ? "" : `, ${jobTitleText(entry.kind, entry.sector, intAt(state, resident, RESIDENT_INT.jobTitle))} at ${entry.name}`;
-  return `${name}, ${age}${job} - ${purpose} -> ${destination}, feeling ${mood}`;
+  return `${name}, ${age}${job} - ${purpose}${destination}, feeling ${mood}`;
 }
 
 function historyText(state: CityState, code: number, subject: number): string {

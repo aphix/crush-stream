@@ -316,7 +316,7 @@ export function applyKnockWitness(state: CityState, knocked: number, seconds: nu
   if (residentDraws(state.seed, witness, STREAM.fight, tickAt(seconds))() < chance) startFight(state, witness, -1, seconds, tick);
 }
 
-/** Off the street from `seconds` for `ticks`, the leg and seat given up, a line saying why: a bust's or a jaywalk arrest's custody, held in the police station when the map has one (else at home); let out from its door, they go home. */
+/** Off the street from `seconds` for `ticks`, the leg, seat and fight given up, a line saying why: a bust's or a jaywalk arrest's custody, held in the police station when the map has one (else at home); let out from its door, they go home. */
 function takeIntoCustody(state: CityState, resident: number, seconds: number, ticks: number, code: number): void {
   const base = resident * RESIDENT_INT_STRIDE;
   const { ints } = state;
@@ -326,6 +326,7 @@ function takeIntoCustody(state: CityState, resident: number, seconds: number, ti
   evolveNeeds(state.floats, resident * RESIDENT_FLOAT_STRIDE, ints[base + RESIDENT_INT.departTick]!, ints[base + RESIDENT_INT.arriveTick]!, struck, state.index.kindOf[was]!, state.scratchNeeds);
   releaseSeat(state, resident);
   dropCarLeg(state, resident, struck);
+  endFight(state, resident);
   ints[base + RESIDENT_INT.fromPlace] = held;
   ints[base + RESIDENT_INT.place] = held;
   ints[base + RESIDENT_INT.departTick] = struck;
@@ -351,7 +352,6 @@ export function applyBust(state: CityState, resident: number, seconds: number): 
   ints[base + RESIDENT_INT.crimeKind] = CRIME_KIND.none;
   ints[base + RESIDENT_INT.crimePlace] = NO_PLACE;
   ints[base + RESIDENT_INT.crimeVictim] = NO_PLACE;
-  ints[base + RESIDENT_INT.fightTick] = NEVER_TICK;
   takeIntoCustody(state, resident, seconds, JAIL_TICKS, EVENT_CODE.arrested);
 }
 
