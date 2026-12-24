@@ -21,7 +21,15 @@ function plainGround(source: THREE.MeshStandardMaterial): THREE.Material {
   return new THREE.MeshStandardMaterial({ color, map, vertexColors, side, depthWrite, polygonOffset, polygonOffsetFactor, polygonOffsetUnits, roughness: 1, metalness: 0 });
 }
 
-function isLamp(object: THREE.Object3D): object is THREE.DirectionalLight | THREE.HemisphereLight | THREE.AmbientLight {
+/** What lights the whole course: lamp posts' and cars' own lights are not in the cube. */
+type Lamp = THREE.DirectionalLight | THREE.HemisphereLight | THREE.AmbientLight;
+
+/** three keeps a record of every draw of `copies` until they say they are disposed; what they share with the course (geometry, instances, materials) stays. */
+function letGo(copies: readonly THREE.Mesh[]): void {
+  for (const copy of copies) (copy as THREE.EventDispatcher<{ dispose: object }>).dispatchEvent({ type: "dispose" });
+}
+
+function isLamp(object: THREE.Object3D): object is Lamp {
   return object instanceof THREE.DirectionalLight || object instanceof THREE.HemisphereLight || object instanceof THREE.AmbientLight;
 }
 
@@ -32,14 +40,23 @@ function isLamp(object: THREE.Object3D): object is THREE.DirectionalLight | THRE
 export class StreetMirror {
   private readonly rig = new THREE.CubeCamera(NEAR, FAR, STREET.targets[0] as unknown as THREE.WebGLCubeRenderTarget);
   private readonly stage = new THREE.Scene();
+  /**
+   * The one camera every face is drawn with, given each face's view in turn: three keeps one record of a mesh for all cameras of a target, and a replayed draw takes its view from the camera the
+   * record was made with last, so six cameras would soon draw six times the same side.
+   */
+  private readonly camera = new THREE.PerspectiveCamera();
   private bundle = new BundleGroup();
-  private readonly looks = new Map<THREE.Material, THREE.Material>();
-  private readonly lights = new Map<ReturnType<typeof lampOf>, ReturnType<typeof lampOf>>();
+  private copies: THREE.Mesh[] = [];
+  /** The course's materials, and by the same index what each is drawn in here: itself, or a ground's plain look. */
+  private readonly sources: THREE.Material[] = [];
+  private readonly looks: THREE.Material[] = [];
+  /** The scene's lamps, and by the same index their copies here. */
+  private readonly lamps: Lamp[] = [];
+  private readonly ownLamps: Lamp[] = [];
   private readonly turn: Turn;
   private wanted: THREE.Object3D | null = null;
   private readonly at = new THREE.Vector3();
   private course: THREE.Object3D | null = null;
-  private parts = 0;
   /** The course's copies have their shaders and are recorded: the cube can be drawn. */
   private built = false;
   private frame = 0;
@@ -54,23 +71,31 @@ export class StreetMirror {
   /** `turn` runs this renderer's compiles one at a time: two at once share three's one record of the compile under way. */
   constructor(turn: Turn = inTurn()) {
     this.turn = turn;
+    this.camera.matrixAutoUpdate = false;
+    this.camera.matrixWorldAutoUpdate = false;
   }
 
   /** The course to mirror and where its watched car stands, before each frame; null: nothing but the sky. */
   aim(course: THREE.Object3D | null, at: THREE.Vector3 | null): void {
-    this.wanted = at === null ? null : course;
+    this.wanted = course;
+    // Between two clips of a reel no car is watched for a moment: the street stands where it was.
     if (at !== null) this.at.copy(at);
+  }
+
+  /** Resolves when no build of a course's copies is under way: until then the course's geometry must not go. */
+  settled(): Promise<void> {
+    return this.turn(async () => {});
   }
 
   /** Before each draw and compile of `scene`: the sky beside the street is its environment as it now is. A shader built without one binds an empty texture. */
   follow(scene: THREE.Scene): void {
-    if (scene.environment !== null) STREET.sky = scene.environment;
+    if (scene.environment !== null) STREET.setSky(scene.environment);
   }
 
   /** Before a frame of `scene` is drawn: at most one face of the cube. Leaves its own target on the renderer. */
   draw(renderer: WebGPURenderer, scene: THREE.Scene): void {
     this.follow(scene);
-    if (this.wanted !== this.course || (this.course !== null && this.course.children.length !== this.parts)) this.stand(this.wanted, scene, renderer);
+    if (this.wanted !== this.course) this.stand(this.wanted, scene, renderer);
     if (!this.built || ++this.frame % EVERY !== 0) return;
     if (this.face === 0 && !this.begin(scene)) return;
     const pictures = this.pictures(renderer);
@@ -86,12 +111,23 @@ export class StreetMirror {
     // The mips are made once all six faces are new.
     Reflect.set(target.texture, "mipmapsAutoUpdate", this.face === FACES - 1);
     renderer.setRenderTarget(target, this.face);
-    renderer.render(this.stage, this.rig.children[this.face] as THREE.PerspectiveCamera);
+    this.look(this.rig.children[this.face] as THREE.PerspectiveCamera);
+    renderer.render(this.stage, this.camera);
     renderer.setClearColor(this.clear, alpha);
     this.face = (this.face + 1) % FACES;
     if (this.face !== 0) return;
     STREET.show(target, this.rig.position);
     this.back = this.back === 0 ? 1 : 0;
+  }
+
+  /** The camera takes the view of the cube's side `from`. */
+  private look(from: THREE.PerspectiveCamera): void {
+    const { camera } = this;
+    camera.coordinateSystem = from.coordinateSystem;
+    camera.projectionMatrix.copy(from.projectionMatrix);
+    camera.projectionMatrixInverse.copy(from.projectionMatrixInverse);
+    camera.matrixWorld.copy(from.matrixWorld);
+    camera.matrixWorldInverse.copy(from.matrixWorldInverse);
   }
 
   /** A new round of the six faces from where the car stands now; false when it has not moved and the last is new enough. */
@@ -111,7 +147,10 @@ export class StreetMirror {
   private light(scene: THREE.Scene): void {
     this.stage.fog = scene.fog;
     lendEnvironment(scene, this.stage);
-    for (const [light, own] of this.lights) {
+    const { lamps, ownLamps } = this;
+    for (let i = 0; i < lamps.length; i++) {
+      const light = lamps[i]!;
+      const own = ownLamps[i]!;
       own.color.copy(light.color);
       own.intensity = light.intensity;
       own.position.copy(light.position);
@@ -123,8 +162,9 @@ export class StreetMirror {
   /** Changes when a recorded draw may no longer hold what its material shows: a picture that arrived is a new texture on the GPU, a material marked for update has another shader. */
   private pictures(renderer: WebGPURenderer): number {
     const { textures, texturesSize } = renderer.info.memory;
+    const { sources } = this;
     let sum = textures + texturesSize;
-    for (const source of this.looks.keys()) sum += source.version;
+    for (let i = 0; i < sources.length; i++) sum += sources[i]!.version;
     return sum;
   }
 
@@ -139,13 +179,13 @@ export class StreetMirror {
     this.recorded = -1;
     this.drawnAt = this.frame - REST;
     this.course = course;
-    this.parts = course?.children.length ?? 0;
     this.stage.clear();
-    this.lights.clear();
-    for (const [source, look] of this.looks) if (look !== source) look.dispose();
-    this.looks.clear();
-    if (course === null) return;
+    letGo(this.copies);
+    for (const [i, look] of this.looks.entries()) if (look !== this.sources[i]) look.dispose();
+    this.sources.length = this.looks.length = this.lamps.length = this.ownLamps.length = 0;
     const copies: THREE.Mesh[] = [];
+    this.copies = copies;
+    if (course === null) return;
     course.updateMatrixWorld(true);
     course.traverseVisible((object) => {
       const own = object instanceof THREE.Mesh ? this.copy(object) : null;
@@ -155,7 +195,8 @@ export class StreetMirror {
     scene.traverseVisible((object) => {
       if (!isLamp(object)) return;
       const own = lampOf(object);
-      this.lights.set(object, own);
+      this.lamps.push(object);
+      this.ownLamps.push(own);
       this.stage.add(own);
       if (own instanceof THREE.DirectionalLight) this.stage.add(own.target);
     });
@@ -171,11 +212,13 @@ export class StreetMirror {
       // Another course came before its turn.
       if (this.bundle !== bundle) return;
       renderer.setRenderTarget(STREET.targets[this.back], 0);
-      await renderer.compileAsync(this.stage, rig.children[0] as THREE.PerspectiveCamera);
+      this.look(rig.children[0] as THREE.PerspectiveCamera);
+      await renderer.compileAsync(this.stage, this.camera);
     };
     this.turn(compile).then(
       () => {
-        if (this.bundle !== bundle) return;
+        // Another course came meanwhile, and the build made new records of these copies.
+        if (this.bundle !== bundle) return letGo(copies);
         bundle.add(...copies);
         this.stage.add(bundle);
         this.built = true;
@@ -192,9 +235,13 @@ export class StreetMirror {
       if (geometry.boundingSphere === null) geometry.computeBoundingSphere();
       if (geometry.boundingSphere!.radius < SMALL) return null;
     }
-    let look = this.looks.get(material);
-    // The ground's layers alone are ordered below 0 (`levelOrder`).
-    if (look === undefined) this.looks.set(material, (look = mesh.renderOrder < 0 && material instanceof THREE.MeshStandardMaterial ? plainGround(material) : material));
+    let known = this.sources.indexOf(material);
+    if (known < 0) {
+      known = this.sources.push(material) - 1;
+      // The ground's layers alone are ordered below 0 (`levelOrder`).
+      this.looks.push(mesh.renderOrder < 0 && material instanceof THREE.MeshStandardMaterial ? plainGround(material) : material);
+    }
+    const look = this.looks[known]!;
     let own: THREE.Mesh;
     if (mesh instanceof THREE.InstancedMesh) {
       const instanced = new THREE.InstancedMesh(geometry, look, 0);
@@ -213,7 +260,7 @@ export class StreetMirror {
 }
 
 /** A copy of `light` that casts no shadow: a shadow drawn for the cube would be drawn again for every face. */
-function lampOf(light: THREE.DirectionalLight | THREE.HemisphereLight | THREE.AmbientLight): THREE.DirectionalLight | THREE.HemisphereLight | THREE.AmbientLight {
+function lampOf(light: Lamp): Lamp {
   const own = light.clone();
   own.castShadow = false;
   return own;

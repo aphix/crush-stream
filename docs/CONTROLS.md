@@ -64,6 +64,8 @@ A tap shorter than one frame still registers (the press is latched until the nex
 
 **Boost zoom** (HUD → Playback → Boost zoom, on by default, share key `bzoom=0` when off): while the boost thrust of the car the shot watches is on, a capped radial zoom blur eases in and out of the screen's edges at the high and ultra FX tiers (`present/boost-zoom.ts`; [`CINEMATIC.md`](CINEMATIC.md)). That is your own car, or the one you watch (spectate, follow cam, watch mode, an AI car's boost too), the same car the HUD's gauges show, or the car a reel clip is showing. Free fly and the whole-field view follow no car and draw none.
 
+**Reflections** and **Puddles** (HUD → Playback → Ultra, both on by default, share keys `refl=0` and `puddle=0` when off) show only while WebGPU draws the game (`?gpu=webgpu`) and act at FX Ultra: the watched car's street is mirrored in paint, chrome and glass, and in wet ground; puddles stand on wet pavement while Wet is on.
+
 ## Following and the camera
 
 | Action | Keyboard | Controller | Touch |

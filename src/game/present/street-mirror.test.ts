@@ -24,7 +24,7 @@ function skyOf(renderer: WebGPURenderer): THREE.Texture {
 
 /** A course of one house under a sky and a sun, its mirror ready to draw. */
 async function street() {
-  const { renderer } = await standInRenderer();
+  const { renderer, gpu } = await standInRenderer();
   const scene = new THREE.Scene().add(new THREE.DirectionalLight());
   scene.environment = skyOf(renderer);
   const course = new THREE.Group().add(new THREE.Mesh(new THREE.BoxGeometry(8, 12, 8), new THREE.MeshStandardMaterial()));
@@ -46,7 +46,7 @@ async function street() {
   frame(0);
   // The course's shaders are built between frames.
   await vi.waitFor(() => expect(mirror["built"]).toBe(true));
-  return { renderer, scene, mirror, at, frame };
+  return { renderer, gpu, scene, course, mirror, at, frame };
 }
 
 afterEach(() => {
@@ -68,6 +68,41 @@ describe("given a car driving on a course whose street its paint mirrors", () =>
     expect(seen.filter((at) => at.faces >= 6 && at.amount !== 1).length, "frames that mirror nothing with six faces drawn").toBe(0);
     expect(faces, "control: more than one round").toBeGreaterThanOrEqual(12);
     expect(STREET.eye.value.y, "the eye over the road").toBeCloseTo(EYE_HEIGHT);
+  });
+
+  it("when the faces are drawn from their recordings, rounds later, then each still looks its own way", async () => {
+    const { gpu, frame } = await street();
+    const views: string[] = [];
+    while (views.length < 24) {
+      gpu.forget();
+      if (frame(0.5) === 1) views.push(gpu.drawn.join());
+    }
+    // One house, drawn once a face: what differs between two faces of a round is the view.
+    expect([0, 6, 12, 18].map((from) => new Set(views.slice(from, from + 6)).size).join(), "different views in each round").toBe("6,6,6,6");
+  });
+
+  it("when a street lamp breaks and its dark head joins the course, then the street goes on being mirrored", async () => {
+    const { course, frame } = await street();
+    for (let k = 0; k < TWO_ROUNDS; k++) frame(0.5);
+    course.add(new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), new THREE.MeshStandardMaterial()));
+    frame(0.5);
+    expect(STREET.amount.value).toBe(1);
+  });
+
+  it("when the setting goes off and on again and again, then three keeps the records of one stage, not of each", async () => {
+    const { renderer, scene, mirror, at, frame } = await street();
+    const records = (): number => Reflect.get(Reflect.get(renderer, "_objects"), "_renderObjects").size;
+    for (let k = 0; k < TWO_ROUNDS; k++) frame(0.5);
+    const one = records();
+    expect(one, "control: the stage has records").toBeGreaterThan(0);
+    for (let times = 0; times < 4; times++) {
+      mirror.aim(null, at);
+      mirror.draw(renderer, scene);
+      frame(0);
+      await vi.waitFor(() => expect(mirror["built"]).toBe(true));
+      for (let k = 0; k < TWO_ROUNDS; k++) frame(0.5);
+    }
+    expect(records()).toBe(one);
   });
 
   it("when another course comes, then the sky alone is mirrored at once, and with the setting off too", async () => {
@@ -115,7 +150,7 @@ describe("given paint that mirrors the street's two cubes in turn", () => {
     const [first, second] = STREET.targets;
     hold(gpu, renderer, first, "first");
     hold(gpu, renderer, second, "second");
-    STREET.sky = skyOf(renderer);
+    STREET.setSky(skyOf(renderer));
     const { library } = renderer;
     const stock = library.fromMaterial.bind(library);
     library.fromMaterial = (source: THREE.Material) => Object.assign(stock(source)!, { envNode: STREET.onCars });

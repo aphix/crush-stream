@@ -44,8 +44,10 @@ class Street {
   }
 
   /** The sky beside the street. */
-  set sky(environment: THREE.Texture) {
-    for (const node of [this.onCars, this.onRoad]) if (node.value !== environment) node.value = environment;
+  setSky(environment: THREE.Texture): void {
+    if (this.onCars.value === environment) return;
+    this.onCars.value = environment;
+    this.onRoad.value = environment;
   }
 }
 
