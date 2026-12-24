@@ -281,7 +281,7 @@ describe("given a bumper torn off a car a light hit pushed in 5 cm there", () =>
 });
 
 describe("given a police car whose nose a light hit pushed in 5 cm", () => {
-  it(`when it is driven ${DRIVEN_FRAMES} frames with its dents as they were, then its front cover is laid no more; when its skin is written again, then it is laid once`, () => {
+  it(`when it is driven ${DRIVEN_FRAMES} frames with its dents as they were, or its skin is written again as it stood, then its front cover is laid no more; when that skin has moved under it, then it is laid once`, () => {
     const { car } = dentedCar("police", true);
     car.updateSkin();
     const part = car["bumperParts"][0];
@@ -294,6 +294,13 @@ describe("given a police car whose nose a light hit pushed in 5 cm", () => {
     }
     expect(car.partWrites - posed, "the control: the bumper was posed on every frame").toBe(DRIVEN_FRAMES);
     expect(cover.version - laid, "covers laid while the dents stood still").toBe(0);
+    car.deform.skinWrites++;
+    car["posePart"](part);
+    expect(cover.version - laid, "covers laid on a skin written again as it stood").toBe(0);
+    car["raiseSkin"]();
+    const { restSkin } = car.deform;
+    const behind = car["coverRides"][0]!.reads.reduce((back, v) => (restSkin[v + 2]! < restSkin[back + 2]! ? v : back));
+    car.body.geometry.getAttribute("position").array[behind]! += 0.001;
     car.deform.skinWrites++;
     car["posePart"](part);
     car["posePart"](part);
