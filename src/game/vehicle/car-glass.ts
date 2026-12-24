@@ -3,7 +3,8 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { PART_FAMILY, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import type { GlassName } from "./car-core.ts";
 import { CAR_STYLES, type BodyStyle, type GlassBow, type GlassQuad, type YZ } from "./car-variants.ts";
-import { ROCKER, followedHoodTopY, glassTopY, glassX, hoodRearZ, lerp, makeHoodGeometry, roofTopY, sampleSlice, sectionPoints, shoulderDrop, sideX } from "./car-mesh.ts";
+import { followedHoodTopY, glassTopY, glassX, hoodRearZ, lerp, makeHoodGeometry, roofTopY, sampleSlice, shoulderDrop, sideX } from "./car-mesh.ts";
+import { loftSideX } from "./car-well-mesh.ts";
 import { aPillarTopZ, bPillarBand, beltY, doorGlassFrontZ, REAR_GLASS_BOW, rockerAt, sideBowZ, WINDSHIELD_BOW } from "./car-lines.ts";
 import { doorSkinStand } from "./car-door-mesh.ts";
 import { FITTING_ATTRIBUTE, GLASS_ATTRIBUTE, MATTE_PRIVACY } from "./constants.ts";
@@ -366,8 +367,8 @@ export function makeRearGlass(style: BodyStyle = SEDAN, sunk = true): THREE.Buff
   return geo;
 }
 
-/** A side pane's edge z at the belt (`bot`) and at the top, rear → front; a kneed front edge (`front`, z at a height share) gets a row at its knee (`kneeT`). */
-type SideSpan = { bot: readonly [number, number]; top: readonly [number, number]; front?: (t: number) => number; kneeT?: number };
+/** A side pane's edge z at the belt (`bot`) and at the top, rear → front; a kneed front edge (`front`, z at a height share) gets a row at its knee (`kneeT`), a curved rear edge (`rear`) brings its own rows. */
+type SideSpan = { bot: readonly [number, number]; top: readonly [number, number]; front?: (t: number) => number; kneeT?: number; rear?: { z: (t: number) => number; ts: readonly number[] } };
 
 /** The side panes run this far (m) in under the B-pillar's edges. */
 const PANE_TUCK = 0.01;
@@ -394,6 +395,28 @@ function quarterSpan(style: BodyStyle, quarter = drawnQuarter(style)): SideSpan 
   return { bot: [quarter.zRearBot, band.belt[0] + PANE_TUCK], top: [quarter.zRearTop, band.top[0] + PANE_TUCK] };
 }
 
+/** How far (m) ahead of its square corner a chrome-trimmed quarter glass's own rear edge rounds into its top line (`cPillar.pinch`), 0 for a square one: without trim to cover the joint, the pane runs on square behind the sail that draws the line. */
+export function trimmedPinch(style: BodyStyle): number {
+  return style.windowTrim === "chrome" && style.cPillar?.tip === undefined ? (style.cPillar?.pinch ?? 0) : 0;
+}
+
+/** The z of a pinched window's line `u` of the way (0 belt, 1 top) from its foot at `tipZ` round under the square corner at `cornerZ` into the top line, `pinch` (m) ahead of it: one quadratic Bézier. */
+export function pinchedLineZ(tipZ: number, cornerZ: number, pinch: number, u: number): number {
+  return (1 - u) ** 2 * tipZ + 2 * u * (1 - u) * cornerZ + u * u * (cornerZ + pinch);
+}
+
+/** The height shares of a pinched rear edge's rows: a quarter of its curve apart, about 12° a joint on the coupe. */
+const PINCH_ROW_TS = [0, 0.25, 0.5, 0.75, 1].map((u) => 1 - (1 - u) ** 2);
+
+/** The quarter glass as drawn: `quarterSpan`, its rear edge on the pinched line where trim frames it (`trimmedPinch`). */
+function drawnQuarterSpan(style: BodyStyle): SideSpan {
+  const span = quarterSpan(style);
+  const pinch = trimmedPinch(style);
+  if (pinch === 0) return span;
+  const [tipZ, cornerZ] = [span.bot[0], span.top[0]];
+  return { bot: span.bot, top: [cornerZ + pinch, span.top[1]], rear: { z: (t) => pinchedLineZ(tipZ, cornerZ, pinch, 1 - Math.sqrt(1 - t)), ts: PINCH_ROW_TS } };
+}
+
 /** A side pane is drawn in this many bands, belt to top: straight between its rows, so a part meeting its edge samples it at the rows. */
 export const SIDE_PANE_ROWS = 3;
 
@@ -410,13 +433,14 @@ export function quarterSillZs(style: BodyStyle): number[] {
 function sidePoint(sign: number, style: BodyStyle, span: SideSpan, s: number, t: number): THREE.Vector3 {
   const zt = lerp(span.top[0], span.top[1], s);
   const zb = lerp(span.bot[0], span.bot[1], s);
-  const z = span.front ? lerp(lerp(span.bot[0], span.top[0], t), span.front(t), s) : lerp(zb, zt, t);
+  const z = span.front ? lerp(lerp(span.bot[0], span.top[0], t), span.front(t), s) : span.rear ? lerp(span.rear.z(t), lerp(span.bot[1], span.top[1], t), s) : lerp(zb, zt, t);
   const y = lerp(beltY(zb, style), glassTopY(zt, style), t);
   return _pt.set(sign * glassX(z, y, style), y, z);
 }
 
-/** A side pane's rows, belt to top (`t`): evenly (`SIDE_PANE_ROWS` bands), and the front edge's knee. */
-function rowTs(span: SideSpan): number[] {
+/** A side pane's rows, belt to top (`t`): evenly (`SIDE_PANE_ROWS` bands), and the front edge's knee; a curved rear edge's own. */
+function rowTs(span: SideSpan): readonly number[] {
+  if (span.rear) return span.rear.ts;
   const ts = Array.from({ length: SIDE_PANE_ROWS + 1 }, (_, k) => k / SIDE_PANE_ROWS);
   if (span.kneeT !== undefined && span.kneeT > 0 && span.kneeT < 1 && !ts.includes(span.kneeT)) ts.splice(ts.findIndex((t) => t > span.kneeT!), 0, span.kneeT);
   return ts;
@@ -475,13 +499,13 @@ export function makeSideGlass(sign: number, style: BodyStyle = SEDAN, sunk = tru
 
 /** Quarter glass from the B-pillar back to the C-pillar, on the body (car local). */
 export function makeRearSideGlass(sign: number, style: BodyStyle = SEDAN): THREE.BufferGeometry {
-  return makeSideGlassPane(sign, style, quarterSpan(style), [0, 0, 0]);
+  return makeSideGlassPane(sign, style, drawnQuarterSpan(style), [0, 0, 0]);
 }
 
 /** Window trim: its width (m) across, straddling the pane's edge: a 1 cm bright bead, as the references' window chrome. */
 const TRIM_WIDTH = 0.01;
 /** Window trim: its crest stands this far (m) over the glass, enough to catch a highlight. */
-const TRIM_PROUD = 0.005;
+export const TRIM_PROUD = 0.005;
 /** Window trim: its two edges stand this far (m) over the glass, clear of it so they don't z-fight. */
 const TRIM_EDGE = 0.001;
 /** Window trim's cross-section, outer edge to inner edge: [offset (m) outward from the pane's edge, height (m) over the glass]. */
@@ -535,9 +559,9 @@ function sideFrameLoop(sign: number, style: BodyStyle, span: SideSpan, origin: r
   // Counter-clockwise in (z, y), which the outward offset below relies on.
   const loop: [number, number][] = [];
   for (let i = 0; i < n; i++) loop.push([i / n, 0]);
-  for (let j = 0; j < ts.length - 1; j++) loop.push([1, ts[j]]);
+  for (let j = 0; j < ts.length - 1; j++) loop.push([1, ts[j]!]);
   for (let i = n; i > 0; i--) loop.push([i / n, 1]);
-  for (let j = ts.length - 1; j > 0; j--) loop.push([0, ts[j]]);
+  for (let j = ts.length - 1; j > 0; j--) loop.push([0, ts[j]!]);
   const pts = loop.map(([s, t]) => sidePoint(sign, style, span, s, t).clone());
   const m = pts.length;
   const positions: number[] = [];
@@ -546,10 +570,13 @@ function sideFrameLoop(sign: number, style: BodyStyle, span: SideSpan, origin: r
     const outZ = next.y - prev.y;
     const outY = prev.z - next.z;
     const len = hypot2(outZ, outY) || 1;
+    // A pinched rear edge's bead sits over the sail's edge, which stands a bead's height off the glass outside it.
+    const seat = span.rear !== undefined && loop[k]![0] === 0 ? TRIM_PROUD : 0;
     for (const [out, proud] of TRIM_SECTION) {
       const z = p.z + (outZ / len) * out;
       const y = p.y + (outY / len) * out;
-      positions.push(sign * (glassX(z, y, style) + proud) - origin[0], y - origin[1], z - origin[2]);
+      const stand = out < 0 ? proud : proud + seat;
+      positions.push(sign * (glassX(z, y, style) + stand) - origin[0], y - origin[1], z - origin[2]);
     }
   }
   return positions;
@@ -571,6 +598,19 @@ function densified(points: ChromeStrip["points"]): [number, number][] {
   return dense;
 }
 
+/** `points` with one more wherever they cross a ring of the drawn `body`'s loft: between rings its side is flat along z, so a strip bent only there lies on it. */
+function bentAtRings(points: ChromeStrip["points"], body: THREE.BufferGeometry): [number, number][] {
+  const { ring, slices } = body.userData.loft as { ring: number; slices: number };
+  const ringZs = Array.from({ length: slices }, (_, s) => body.getAttribute("position").getZ(s * ring));
+  const bent: [number, number][] = [[points[0]![0], points[0]![1]]];
+  for (let i = 1; i < points.length; i++) {
+    const [[z0, y0], [z1, y1]] = [points[i - 1]!, points[i]!];
+    const shares = ringZs.map((z) => (z - z0) / (z1 - z0)).filter((t) => t > 0 && t < 1).sort((a, b) => a - b);
+    for (const t of [...shares, 1]) bent.push([lerp(z0, z1, t), lerp(y0, y1, t)]);
+  }
+  return bent;
+}
+
 /** A strip rides the door when all its points lie inside the door cut. */
 function ridesDoor(strip: ChromeStrip, style: BodyStyle): boolean {
   const [zRear, zFront] = style.door.aperture;
@@ -583,22 +623,9 @@ function doorSkinX(z: number, y: number, style: BodyStyle, stand: (z: number, y:
   return sideX(y, slice.hw, slice.yBelt, rockerAt(z, style), shoulderDrop(z, style)) + stand(z, y);
 }
 
-/** The drawn body's half-width (m) at car-local `z` and height `y`: its section ring's right side read up from the rocker, held at the rocker's below it and the deck crown's above. */
-function bodySkinX(z: number, y: number, style: BodyStyle): number {
-  const ring = sectionPoints(sampleSlice(z, style.profile), style, "drawn");
-  let lower = ring[ring.length - 1 - ROCKER]!;
-  for (let i = ring.length - ROCKER; i < ring.length; i++) {
-    const upper = ring[i]!;
-    if (y <= upper.y) return lerp(lower.x, upper.x, THREE.MathUtils.clamp((y - lower.y) / (upper.y - lower.y || 1), 0, 1));
-    lower = upper;
-  }
-  return lower.x;
-}
-
-/** Chrome strip on side `sign` as an open ribbon: `TRIM_SECTION` across its polyline in the side view, its offsets scaled to the strip's width, stood proud of the skin at `skinX` (half-width, m, at z and y). Positions are relative to `origin`. */
-function makeChromeStrip(sign: number, strip: ChromeStrip, skinX: (z: number, y: number) => number, origin: readonly [number, number, number]): THREE.BufferGeometry {
-  const points = densified(strip.points);
-  const widthScale = strip.width / TRIM_WIDTH;
+/** Chrome strip `width` (m) tall on side `sign` as an open ribbon: `TRIM_SECTION` across its polyline `points` in the side view, its offsets scaled to that width, stood proud of the skin at `skinX` (half-width, m, at z and y). Positions are relative to `origin`. */
+function makeChromeStrip(sign: number, points: ChromeStrip["points"], width: number, skinX: (z: number, y: number) => number, origin: readonly [number, number, number]): THREE.BufferGeometry {
+  const widthScale = width / TRIM_WIDTH;
   const positions: number[] = [];
   for (let k = 0; k < points.length; k++) {
     const [z, y] = points[k]!;
@@ -625,7 +652,7 @@ export function makeDoorChromeStrips(sign: number, style: BodyStyle): THREE.Buff
   if (strips.length === 0) return null;
   const stand = doorSkinStand(style);
   const origin = doorGlassOrigin(sign, style);
-  return mergeToned(strips.map((strip) => makeChromeStrip(sign, strip, (z, y) => doorSkinX(z, y, style, stand), origin)), "door chrome strips");
+  return mergeToned(strips.map(({ points, width }) => makeChromeStrip(sign, densified(points), width, (z, y) => doorSkinX(z, y, style, stand), origin)), "door chrome strips");
 }
 
 /** Chrome ribbon round a raked pane's border: the points its own grid draws (`quadPoint`), offset outward in the pane's plane and stood proud along its outward normal. */
@@ -664,24 +691,28 @@ type BodyGlassTrim = {
   windshield: THREE.BufferGeometry;
   /** The rear glass's frame, absent when the glass rides the tailgate (`rearOnBody` false); it follows the rear glass's skin. */
   rear: THREE.BufferGeometry | null;
-  /** The body's chrome strips on both sides, absent for a style with none: they follow the body paint. */
-  strips: THREE.BufferGeometry | null;
 };
 
-/** Chrome trim round the body's glass and along its sides, split by what each follows in a crush: the panes' frames and the strips on the skin. */
+/** The body's chrome strips on both sides (car local), seated on the drawn `body` mesh's own side triangles; null for a style whose strips all ride its doors. */
+export function makeBodyChromeStrips(style: BodyStyle, body: THREE.BufferGeometry): THREE.BufferGeometry | null {
+  const strips = (style.chromeStrips ?? [])
+    .filter((strip) => !ridesDoor(strip, style))
+    .flatMap(({ points, width }) => [-1, 1].map((sign) => makeChromeStrip(sign, bentAtRings(points, body), width, (z, y) => loftSideX(body, sign, y, z), [0, 0, 0])));
+  return strips.length === 0 ? null : mergeToned(strips, "body chrome strips");
+}
+
+/** Chrome trim round the body's glass, split by the pane each frame follows in a crush. */
 export function makeBodyGlassTrim(style: BodyStyle, rearOnBody: boolean): BodyGlassTrim {
   const frames = [-1, 1].flatMap((sign) => {
     const door = sideFrameLoop(sign, style, doorSpan(style), [0, 0, 0]);
     // The door loop from its front belt corner round to its first point, the rear belt corner.
     const surround = [...door.slice((BELT_RUN - 1) * LOOP_POINT_FLOATS), ...door.slice(0, LOOP_POINT_FLOATS)];
-    return [ribbonGeometry(sideFrameLoop(sign, style, quarterSpan(style), [0, 0, 0]), sign < 0), ribbonGeometry(surround, sign < 0, "bare")];
+    return [ribbonGeometry(sideFrameLoop(sign, style, drawnQuarterSpan(style), [0, 0, 0]), sign < 0), ribbonGeometry(surround, sign < 0, "bare")];
   });
-  const strips = (style.chromeStrips ?? []).filter((strip) => !ridesDoor(strip, style)).flatMap((strip) => [-1, 1].map((sign) => makeChromeStrip(sign, strip, (z, y) => bodySkinX(z, y, style), [0, 0, 0])));
   return {
     sideFrames: mergeToned(frames, "side window frames"),
     windshield: makeQuadGlassFrame(windshieldQuad(style), WINDSHIELD_DRAW),
     rear: rearOnBody ? makeQuadGlassFrame(rearGlassQuad(style, true), REAR_GLASS_DRAW) : null,
-    strips: strips.length === 0 ? null : mergeToned(strips, "body chrome strips"),
   };
 }
 
