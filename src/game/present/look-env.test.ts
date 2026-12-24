@@ -10,10 +10,16 @@ import { loadHdrEnv, STUDIO_ENV_URL } from "./look-env.ts";
 /** The page's files: the URL asked for is root-relative (`BASE_URL` is "/" in node). */
 const PUBLIC = new URL("../../../public/", import.meta.url);
 
+/** How each file was asked for, in order. */
+const cacheModes: (RequestCache | undefined)[] = [];
+
 stubBrowser();
 Object.assign(globalThis, {
   Worker: PageWorker,
-  fetch: async (url: string) => new Response(await readFile(new URL(url.slice(1), PUBLIC))),
+  fetch: async (url: string, init?: RequestInit) => {
+    cacheModes.push(init?.cache);
+    return new Response(await readFile(new URL(url.slice(1), PUBLIC)));
+  },
 });
 
 const sha1 = (px: Uint16Array): string => createHash("sha1").update(px).digest("hex");
@@ -50,5 +56,12 @@ describe("given the studio environment's RGBE file", () => {
     expect(env, "an environment came back").not.toBe(null);
     expect(mainThreadParses, "parses on the main thread").toBe(0);
     expect(prefiltered.join(","), "equirect pixels prefiltered").toBe(want);
+  });
+
+  it("when it is loaded, then the browser asks the server whether its copy is still the file's, since the name stays when the picture changes", async () => {
+    cacheModes.length = 0;
+    const env = await loadHdrEnv(new THREE.WebGLRenderer({ canvas: element() }));
+    expect(env, "an environment came back").not.toBe(null);
+    expect(cacheModes, "cache modes asked for").toEqual(["no-cache"]);
   });
 });

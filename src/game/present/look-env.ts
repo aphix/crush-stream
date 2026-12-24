@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { REVALIDATED } from "./revalidate.ts";
 
 /** The studio environment every FX tier lights the cars with (`scripts/bake-env.mjs` bakes it from three's RoomEnvironment). */
 export const STUDIO_ENV_URL = `${import.meta.env?.BASE_URL ?? "/"}env-studio.hdr`;
@@ -38,7 +39,7 @@ export async function loadHdrEnv(renderer: THREE.WebGLRenderer, url: string = ST
 /** The file's bytes; null when the server answers an error or the network fails (`fetch` rejects with a TypeError). */
 async function download(url: string): Promise<ArrayBuffer | null> {
   try {
-    const res = await fetch(url);
+    const res = await fetch(url, REVALIDATED);
     return res.ok ? await res.arrayBuffer() : null;
   } catch (err) {
     if (err instanceof TypeError) return null;

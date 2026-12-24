@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { REVALIDATED } from "./revalidate.ts";
 
 /** The manifest's file name inside the music folder, beside the mp3s it lists. */
 const MANIFEST_FILE = "manifest.json";
@@ -78,7 +79,7 @@ export function creditLines(track: MusicTrack): CreditLine[] {
 
 /** Fetches and validates `<base>manifest.json`. Rejects when it is missing, not JSON or not a manifest (the caller warns and plays no music). */
 export async function loadManifest(base: string): Promise<readonly MusicTrack[]> {
-  const response = await fetch(`${base}${MANIFEST_FILE}`, { cache: "no-cache" });
+  const response = await fetch(`${base}${MANIFEST_FILE}`, REVALIDATED);
   if (!response.ok) throw new Error(`music manifest: HTTP ${response.status}`);
   return manifestSchema.parse(await response.json()).tracks;
 }
