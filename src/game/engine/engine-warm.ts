@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { DeformableCar } from "../vehicle/car.ts";
 import { getCrackMap, makeGlassMaterial } from "../vehicle/car-materials.ts";
 import { applyCarFinish, finishedMaterials, finishForTier, finishKeysOf, finishMeshes, flipFinish } from "../vehicle/car-finish.ts";
 import { crashWarmWanted, warmCrashPath } from "./crash-warm.ts";
@@ -373,6 +374,12 @@ export abstract class EngineWarm extends EngineCore {
   protected async afterWarm(done: () => void): Promise<void> {
     await this.warmsIdle();
     done();
+  }
+
+  /** On WebGPU a compile in flight makes ready every draw it was handed, a freed car's too, and three would keep the car through those for good: it is freed once more when the compile ends. */
+  protected override freeCar(car: DeformableCar): void {
+    super.freeCar(car);
+    if (this.webgpu !== null && this.warmsInFlight > 0) void this.afterWarm(() => car.dispose());
   }
 
   private warmEnded(): void {
