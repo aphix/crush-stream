@@ -3,9 +3,10 @@ import { hypot2 } from "../../kernel/physics-core.js";
 import { PageWorker } from "../../engine/page-worker.test-util.ts";
 import { tickAt } from "./civilian-clock.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
-import { isDwelling, isFreePerson } from "./society-reactions.ts";
+import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
+import { isDwelling, isFighter, isFreePerson } from "./society-reactions.ts";
 import { isOutdoorPurpose } from "./society-venues.ts";
-import { ALARM_SIGHT, EVENT_KIND, FLAG, NEVER_TICK, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { ALARM_SIGHT, EVENT_KIND, EVENT_LEAD_TICKS, FLAG, NEVER_TICK, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { historyLines } from "./civilian-mood.ts";
@@ -43,6 +44,30 @@ function victimInSight(crowd: CivilianCrowd, tick: number): number {
   return shownResident(crowd);
 }
 
+/** Someone who comes to blows, on foot in the street from now until long after a fight could begin: the one who turns on the player. */
+function walkerIn(state: CityState, tick: number): number {
+  for (let resident = state.cast.length; resident < state.capacity; resident++) {
+    const base = resident * RESIDENT_INT_STRIDE;
+    if (!isFighter(state, resident, tick) || state.ints[base + RESIDENT_INT.driveLeaveTick] !== NEVER_TICK) continue;
+    if (state.ints[base + RESIDENT_INT.pathCount]! > 0 && state.ints[base + RESIDENT_INT.departTick]! <= tick && state.ints[base + RESIDENT_INT.arriveTick]! > tick + 2 * EVENT_LEAD_TICKS) return resident;
+  }
+  return -1;
+}
+
+/** Two of one place who come to blows and stay there past the start of a fight. */
+function pairIn(state: CityState, tick: number): [number, number] {
+  const stays = (resident: number): boolean => isFighter(state, resident, tick) && isDwelling(state, resident, tick) && state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.nextDecisionTick]! > tick + EVENT_LEAD_TICKS && map.places[placeOf(state, resident)]!.kind === PLACE_KIND.home;
+  for (let first = state.cast.length; first < state.capacity; first++) {
+    if (!stays(first)) continue;
+    for (let second = first + 1; second < state.capacity; second++) if (stays(second) && placeOf(state, second) === placeOf(state, first)) return [first, second];
+  }
+  return [-1, -1];
+}
+
+function placeOf(state: CityState, resident: number): number {
+  return state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.place]!;
+}
+
 /** Frames of a sixteenth of a crowd second (a power of two: the clock sums exactly), five minutes of them; the host's knock and wreck land at these. */
 const FRAME_SECONDS = 1 / 16;
 const FRAMES = 300 * 16;
@@ -57,10 +82,7 @@ const BUST_FRAME = 130 * 16;
 const WRECK_FRAME = 50 * 16;
 const BEFORE_HOUR_FRAME = 58 * 16;
 const AFTER_HOUR_FRAME = 62 * 16;
-/** Two generated residents the host raises a fight between, then a bust of the first. */
-const FIGHTER_OFFSETS = [20, 21] as const;
-/** The resident who turns on the player (shoving from the east, a quarter turn in the wire's steps), and the jaywalker the police take in. */
-const PLAYER_FIGHTER_OFFSET = 22;
+/** The jaywalker the police take in; `EAST`: the way the one who turns on the player was shoved from, a quarter turn in the wire's steps. */
 const JAYWALKER_OFFSET = 23;
 const EAST = WALKER_BEARING_STEPS / 4;
 
@@ -153,7 +175,7 @@ function look(run: Run): string {
 }
 
 /** Every frame's step of all runs in lockstep, as a client's: the real worker's answers awaited by count before the tick that needs them, the late worker's said after the step. Returns the frames at which a run differed from the first. */
-async function runAll(runs: readonly Run[], plain: Run, without: readonly { run: Run; skip: number; apart: number }[], knocked: { resident: number; node: number }, fighters: readonly number[], inBodega: { resident: number; before: number; after: number }): Promise<string[]> {
+async function runAll(runs: readonly Run[], plain: Run, without: readonly { run: Run; skip: number; apart: number }[], knocked: { resident: number; node: number }, fighters: number[], inBodega: { resident: number; before: number; after: number }): Promise<string[]> {
   const apart: string[] = [];
   let lastTick = -1;
   for (let frame = 1; frame <= FRAMES; frame++) {
@@ -165,6 +187,8 @@ async function runAll(runs: readonly Run[], plain: Run, without: readonly { run:
       knocked.node = nodeNear(crowd.poses.x[near]!, crowd.poses.z[near]!);
     }
     if (frame === KNOCK_FRAME) knocked.resident = victimInSight(runs[0]!.crowd, tick);
+    if (frame === PLAYER_FIGHT_FRAME) fighters[2] = walkerIn(runs[0]!.crowd.state, tick);
+    if (frame === FIGHT_FRAME) [fighters[0], fighters[1]] = pairIn(runs[0]!.crowd.state, tick);
     if (lastTick >= 0 && tick > lastTick) await CountingWorker.last.whenAnswered(tick + 1);
     for (const run of runs) {
       run.crowd.hear(logAt(frame, knocked.resident, fighters, knocked.node));
@@ -200,7 +224,7 @@ describe("given the same crowd stepped five minutes with the real worker, with n
     const late = openRun("late worker", LateWorker);
     const plain = openRun("no events");
     const knocked = { resident: -1, node: -1 };
-    const fighters = [...FIGHTER_OFFSETS, PLAYER_FIGHTER_OFFSET, JAYWALKER_OFFSET].map((offset) => alone.crowd.state.cast.length + offset);
+    const fighters = [-1, -1, -1, alone.crowd.state.cast.length + JAYWALKER_OFFSET];
     const inBodega = { resident: -1, before: -1, after: -1 };
     const noDanger = { run: openRun("no danger"), skip: EVENT_KIND.danger, apart: -1 };
     const noAmbulance = { run: openRun("no ambulance"), skip: EVENT_KIND.ambulance, apart: -1 };

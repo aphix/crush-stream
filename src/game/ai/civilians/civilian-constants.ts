@@ -91,7 +91,7 @@ export const RESIDENT_INT = {
   crimePlace: 45,
   crimeVictim: 46,
   crimeNotBefore: 47,
-  /** The tick a fight began (NEVER_TICK for none), who the other fighter is (-1: none, or a player) and where it is, in centimetres. */
+  /** The tick a fight was taken up (NEVER_TICK for none; the first blow falls later when one of them comes back for it), who the other fighter is (-1: none, or a player) and where it is, in centimetres. */
   fightTick: 48,
   fightPartner: 49,
   fightX: 50,
@@ -117,7 +117,13 @@ export const RESIDENT_INT = {
   waitTicks2: 66,
   /** The seat or spot she held where her leg sets out from (`LEFT_LANE`: her buying lane; -1: none): she walks from it to the door before the leg departs. */
   leftSpot: 67,
-  history: 68,
+  /** A fight that holds her walk (`startFight`): how many ticks of it she goes back to where they met. */
+  fightBack: 68,
+  /** How far (cm) she is drawn from where her row has her, and the tick it is whole at: it is gone `ASIDE_SECONDS` later. On a walk she is held until that tick by a fight. */
+  asideX: 69,
+  asideZ: 70,
+  asideTick: 71,
+  history: 72,
 } as const;
 /** A row is a whole number of 64-byte cache lines (16 ints), so the hot fields at its start share one. */
 const ROW_ALIGN_INTS = 16;
@@ -438,6 +444,12 @@ export const YOUNG_AGE_MAX = 25;
 export const FIGHT_CHANCE = 0.12;
 export const FIGHT_ANGRY_FACTOR = 4;
 export const FIGHT_TICKS = 16;
+/** Someone on a walk comes back for a fight in this many ticks before its blows begin: twice her pace over the `EVENT_LEAD_TICKS` she walked on. */
+export const FIGHT_BACK_TICKS = EVENT_LEAD_TICKS / 2;
+/** Nobody comes farther than this (m) sideways to a fight, or leaves it: the two have gone different ways. */
+export const FIGHT_CLOSE_METRES = 3;
+/** She comes from where a fight had her to where her walk or stay has her over this long (s). */
+export const ASIDE_SECONDS = 1.5;
 /** Two civilians fighting stand this far (m) either side of the fight's spot, facing each other. */
 export const FIGHT_HALF_GAP = 0.5;
 /** The share of fights that end with someone knocked out, and the blow that does it: one of this many, from this one on. */

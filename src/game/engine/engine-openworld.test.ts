@@ -4,7 +4,7 @@ import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { describe, expect, it, vi } from "vitest";
 import { buildFixtureMap } from "../ai/civilians/civilian-graph.test-util.ts";
 import { carAtWalker, FRAME_SECONDS, newCrowd, shownResident, stepUntilShown } from "../ai/civilians/civilian-crowd.test-util.ts";
-import { CENTIMETRES_PER_METRE, DECISION_HZ, EVENT_KIND, EVENT_TRIPLE, FIGHT_PLAYER, FLAG, GENDER, HOURS_PER_GAME_DAY, NEED, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY } from "../ai/civilians/civilian-constants.ts";
+import { CENTIMETRES_PER_METRE, DECISION_HZ, EVENT_KIND, EVENT_TRIPLE, FIGHT_PLAYER, FIGHT_TICKS, FLAG, GENDER, HOURS_PER_GAME_DAY, NEED, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY } from "../ai/civilians/civilian-constants.ts";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { ANIMAL_CHEST_HEIGHT, CHEST_HEIGHT, LOOK, CROWD_TIER_SCALE, LOOK_HZ, POPULATION, POPULATION_TIER, WALKER_BEARING_STEPS, WRECK_SPEED } from "../ai/civilians/civilian-crowd-constants.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
@@ -317,7 +317,8 @@ function turnedOnHim(harness: Harness): number {
   for (let frame = 0; frame < 20 / FRAME && ints[base + RESIDENT_INT.fightPartner] !== FIGHT_PLAYER; frame++) harness.frame();
   expect(ints[base + RESIDENT_INT.fightPartner], "control: she turned on him").toBe(FIGHT_PLAYER);
   harness.footAt = { x: ints[base + RESIDENT_INT.fightX]! / CENTIMETRES_PER_METRE + 1, z: ints[base + RESIDENT_INT.fightZ]! / CENTIMETRES_PER_METRE, velocityX: 0, velocityZ: 0 };
-  return ints[base + RESIDENT_INT.arriveTick]! / DECISION_HZ;
+  // A walker comes back for him before her first blow; one at a door is there at once.
+  return (ints[base + RESIDENT_INT.pathCount]! > 0 ? ints[base + RESIDENT_INT.asideTick]! - FIGHT_TICKS : ints[base + RESIDENT_INT.arriveTick]!) / DECISION_HZ;
 }
 
 /** Whether the crowd's log holds a push of `resident` followed by a walker's bearing. */

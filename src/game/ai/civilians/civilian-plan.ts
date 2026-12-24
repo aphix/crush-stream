@@ -14,7 +14,6 @@ import {
   EXIT_STOP_SHARE,
   FAVOURITE_CHANCE,
   FEAR_AVOID,
-  FIGHT_TICKS,
   FLAG,
   FLEE_SPEED_FACTOR,
   FRIDAY,
@@ -50,6 +49,7 @@ import {
   TICKS_PER_GAME_HOUR,
   TICKS_PER_GAME_MINUTE,
 } from "./civilian-constants.ts";
+import { clearAside, drawnAt, setAside } from "./civilian-aside.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { EVENT_CODE, PURPOSE_MOODS, VISIT_BASE } from "./civilian-names.ts";
 import { CityState, logHistory, markDirty, measurePath, setMoodEvent, setVisitMood } from "./civilian-state.ts";
@@ -280,9 +280,18 @@ function leaveTicks(state: CityState, resident: number, tick: number, from: numb
 /** A purchase at a counter takes this many decision ticks. */
 const BUY_TICKS = Math.ceil(ACTIVITY_SECONDS.buy * DECISION_HZ);
 
+/** Where a fight at a door had her, for the walk or stay she goes to from there. */
+const fought = { x: 0, z: 0 };
+
+/** Whether `resident`, who is about to do something else, has just fought at a door: where she stands is in `fought`. */
+function leavesFight(state: CityState, resident: number, tick: number): boolean {
+  return intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.fight && drawnAt(state, resident, (tick - 1 / 2) / DECISION_HZ, fought);
+}
+
 /** The resident dwells where they are until `nextDecision`: no leg. */
 function stayPut(state: CityState, resident: number, tick: number, place: number, dwellTicks: number, purpose: number): void {
   const base = resident * RESIDENT_INT_STRIDE;
+  const fromFight = leavesFight(state, resident, tick);
   const floatBase = resident * RESIDENT_FLOAT_STRIDE;
   // A customer's another round where she is keeps the seat or spot she holds: she does not move to another each time.
   const here = placeNow(state, resident, tick) === place;
@@ -306,6 +315,8 @@ function stayPut(state: CityState, resident: number, tick: number, place: number
   clearDriveLeg(state, resident);
   for (let need = 0; need < NEED_COUNT; need++) state.floats[floatBase + RESIDENT_FLOAT.needs + need] = state.scratchNeeds[need]!;
   if (!keeps) takeSeat(state, resident, place, purpose);
+  if (fromFight) setAside(state, resident, fought.x, fought.z, tick);
+  else clearAside(state, resident);
   markDirty(state, resident);
 }
 
@@ -339,6 +350,7 @@ function planLeg(state: CityState, resident: number, tick: number, destination: 
   const fearWeight = isNight(hour) ? NIGHT_FEAR_WEIGHT : 1;
   const count = state.finder.find(state.index.doorNode[current]!, state.index.doorNode[destination]!, state.fear, fearWeight, state.pathNodes, resident * MAX_PATH_NODES, MAX_PATH_NODES);
   if (count === 0) return false;
+  const fromFight = leavesFight(state, resident, tick);
   // Still walking out of a room (a reaction re-plans her): that walk goes on to the door, and the new leg sets off from it.
   const out = walkingOutUntil(state, resident, tick);
   const left = out >= 0 ? state.ints[base + RESIDENT_INT.leftSpot]! : leftSpotOf(state, resident, current, tick);
@@ -374,6 +386,8 @@ function planLeg(state: CityState, resident: number, tick: number, destination: 
   logHistory(state, resident, VISIT_BASE + purpose, destination, tick);
   if (PURPOSE_MOODS[purpose]! !== -1) setVisitMood(state, resident, VISIT_BASE + purpose, tick);
   if (stay > 0) takeSeat(state, resident, destination, purpose);
+  if (fromFight) setAside(state, resident, fought.x, fought.z, tick);
+  else clearAside(state, resident);
   markDirty(state, resident);
   return true;
 }
@@ -445,10 +459,9 @@ function noteReturn(state: CityState, resident: number, tick: number, current: n
   }
 }
 
-/** A fight is over once its ticks have run. */
-function endFight(state: CityState, resident: number, tick: number): void {
+/** `resident` is in no fight any more. */
+export function endFight(state: CityState, resident: number): void {
   const base = resident * RESIDENT_INT_STRIDE;
-  if (state.ints[base + RESIDENT_INT.fightTick] === NEVER_TICK || tick < state.ints[base + RESIDENT_INT.fightTick]! + FIGHT_TICKS) return;
   state.ints[base + RESIDENT_INT.fightTick] = NEVER_TICK;
   state.ints[base + RESIDENT_INT.fightPartner] = NO_PLACE;
 }
@@ -504,7 +517,7 @@ export function decideResident(state: CityState, resident: number, tick: number)
   const letOut = (state.ints[base + RESIDENT_INT.flags]! & FLAG.custody) !== 0;
   evolveNeeds(state.floats, resident * RESIDENT_FLOAT_STRIDE, state.ints[base + RESIDENT_INT.departTick]!, state.ints[base + RESIDENT_INT.arriveTick]!, tick, state.index.kindOf[current]!, state.scratchNeeds);
   noteReturn(state, resident, tick, current);
-  endFight(state, resident, tick);
+  endFight(state, resident);
   const named = (state.ints[base + RESIDENT_INT.flags]! & FLAG.cast) !== 0;
   if (named && keepAppointment(state, resident, tick, current)) return;
   const draw = residentDraws(state.seed, resident, STREAM.decision, state.ints[base + RESIDENT_INT.decisionCount]!);

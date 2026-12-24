@@ -12,6 +12,7 @@ import {
   STREAM,
 } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
+import type { PedestrianSignals } from "./civilian-signals.ts";
 import type { CityState } from "./civilian-state.ts";
 import { residentNeuroticism } from "./civilian-temperament.ts";
 
@@ -33,15 +34,30 @@ export function clearWaits(state: CityState, resident: number): void {
  * row (the later crossings are walked without one); returns their total, in ticks, for the leg to be that much longer. Nothing is written, and 0 returned, without lights.
  */
 export function planWaits(state: CityState, resident: number, departTick: number): number {
-  const { signals } = state;
   const base = resident * RESIDENT_INT_STRIDE;
   state.ints[base + RESIDENT_INT.waitCount] = 0;
-  if (signals === null) return 0;
+  return state.signals === null ? 0 : askLights(state, resident, state.signals, departTick, departTick, state.ints[base + RESIDENT_INT.decisionCount]!);
+}
+
+/** The lights ahead are asked again at `tick` on a leg that was held up, for the walker to go on from where she stands: a kerb left behind keeps its wait, one she stands at holds her at least until `tick`. Returns by how many ticks the leg is longer. */
+export function replanWaits(state: CityState, resident: number, tick: number): number {
+  if (state.signals === null) return 0;
+  const base = resident * RESIDENT_INT_STRIDE;
+  let before = 0;
+  for (let wait = 0; wait < state.ints[base + RESIDENT_INT.waitCount]!; wait++) before += state.ints[base + RESIDENT_INT.waitTicks0 + wait]!;
+  // The decision that made the leg was counted after its waits were drawn.
+  return askLights(state, resident, state.signals, state.ints[base + RESIDENT_INT.departTick]!, tick, state.ints[base + RESIDENT_INT.decisionCount]! - 1) - before;
+}
+
+/** Writes the waits from `tick` on of the row's path walked from `departTick`, beside those the row has that ended before, drawn as the leg of decision `decision`; the ticks of them all. */
+function askLights(state: CityState, resident: number, signals: PedestrianSignals, departTick: number, tick: number, decision: number): number {
+  const base = resident * RESIDENT_INT_STRIDE;
+  const kept = state.ints[base + RESIDENT_INT.waitCount]!;
   const first = resident * MAX_PATH_NODES;
   const count = state.ints[base + RESIDENT_INT.pathCount]!;
   const pace = state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed]!;
   const { nodeX, nodeZ } = state.map.graph;
-  const draw = residentDraws(state.seed, resident, STREAM.cross, state.ints[base + RESIDENT_INT.decisionCount]!);
+  const draw = residentDraws(state.seed, resident, STREAM.cross, decision);
   const dartChance = CROSS_DART_BASE + CROSS_DART_JUMPY * residentNeuroticism(state, resident);
   let waits = 0;
   let waitedTicks = 0;
@@ -50,9 +66,12 @@ export function planWaits(state: CityState, resident: number, departTick: number
     const to = state.pathNodes[first + step + 1]!;
     if (!isCrossingBetween(state, from, to) || draw() < dartChance) continue;
     const reach = (departTick + waitedTicks) / DECISION_HZ + state.pathDistance[first + step]! / pace;
-    const crossingSeconds = hypot2(nodeX[to]! - nodeX[from]!, nodeZ[to]! - nodeZ[from]!) / pace;
-    const wait = signals.waitSeconds(nodeX[from]!, nodeZ[from]!, nodeX[to]!, nodeZ[to]!, reach, crossingSeconds);
-    const ticks = Math.ceil(wait * DECISION_HZ);
+    let ticks = waits < kept && state.ints[base + RESIDENT_INT.waitIndex0 + waits] === step ? state.ints[base + RESIDENT_INT.waitTicks0 + waits]! : 0;
+    if (reach + ticks / DECISION_HZ >= tick / DECISION_HZ) {
+      const asked = Math.max(reach, tick / DECISION_HZ);
+      const crossingSeconds = hypot2(nodeX[to]! - nodeX[from]!, nodeZ[to]! - nodeZ[from]!) / pace;
+      ticks = Math.ceil((asked - reach + signals.waitSeconds(nodeX[from]!, nodeZ[from]!, nodeX[to]!, nodeZ[to]!, asked, crossingSeconds)) * DECISION_HZ);
+    }
     if (ticks <= 0) continue;
     state.ints[base + RESIDENT_INT.waitIndex0 + waits] = step;
     state.ints[base + RESIDENT_INT.waitTicks0 + waits] = ticks;

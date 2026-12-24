@@ -1,12 +1,11 @@
 import { hypot2 } from "../../kernel/physics-core.js";
-import { dayOf, tickAt } from "./civilian-clock.ts";
-import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, JOB_AGE, NEVER_TICK, PLAYER_ACTORS, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM } from "./civilian-constants.ts";
+import { tickAt } from "./civilian-clock.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, PLAYER_ACTORS, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM } from "./civilian-constants.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { legPose } from "./civilian-leg.ts";
 import { isAngry } from "./society-crime.ts";
-import { ageOf } from "./society-day.ts";
-import { isDwelling, isFreePerson } from "./society-reactions.ts";
+import { isDwelling, isFighter } from "./society-reactions.ts";
 import { isOutdoorPurpose } from "./society-venues.ts";
 
 /** Crowd seconds from the city's start, or from one fight, before the next is looked for: this many, and up to the span more by a seeded draw. The least is past a fight's lead and length, so two never overlap. */
@@ -72,7 +71,7 @@ export class StreetFights {
       const second = pairSecond[pair]!;
       if (second >= capacity || shown[first] === 0 || shown[second] === 0 || fixed[first] === 1 || fixed[second] === 1) continue;
       if (hypot2(x[first]! - x[second]!, z[first]! - z[second]!) > FIGHTERS_REACH || !this.inView(x[first]!, z[first]!)) continue;
-      if (!mayFight(crowd, first, tick) || !mayFight(crowd, second, tick)) continue;
+      if (!staysToFight(crowd, first, tick) || !staysToFight(crowd, second, tick)) continue;
       const angry = (isAngry(state, first, tick) ? 1 : 0) + (isAngry(state, second, tick) ? 1 : 0);
       if (angry <= bestAngry) continue;
       best = pair;
@@ -88,15 +87,12 @@ export class StreetFights {
   }
 }
 
-/**
- * Whether `resident`, grown up, is one `startFight` takes, and stays out at a door or waiting at a kerb until it does: it sets the two down where the victim stood when the event was raised, so a walker would be drawn back
- * there. The kerb is asked at a whole second: V8 passes one unboxed.
- */
-function mayFight(crowd: CivilianCrowd, resident: number, tick: number): boolean {
+/** Whether `resident` is a fighter who stays out at a door or waiting at a kerb until the fight begins: nobody walks off and turns back for a fight she was never pushed into. The kerb is asked at a whole second: V8 passes one unboxed. */
+function staysToFight(crowd: CivilianCrowd, resident: number, tick: number): boolean {
   const { state, separation } = crowd;
   const { ints, pose } = state;
   const base = resident * RESIDENT_INT_STRIDE;
-  if (!isFreePerson(state, resident) || ints[base + RESIDENT_INT.fightTick] !== NEVER_TICK || ageOf(state, resident, dayOf(tick, state.startHour)) < JOB_AGE) return false;
+  if (!isFighter(state, resident, tick)) return false;
   if (isDwelling(state, resident, tick)) return isOutdoorPurpose(ints[base + RESIDENT_INT.legPurpose]!) && ints[base + RESIDENT_INT.nextDecisionTick]! > tick + EVENT_LEAD_TICKS;
   return legPose(state, resident, Math.ceil((tick + EVENT_LEAD_TICKS) / DECISION_HZ), pose) && pose.waiting && Math.fround(pose.x) === separation.brainX[resident] && Math.fround(pose.z) === separation.brainZ[resident];
 }

@@ -32,6 +32,7 @@ import {
   jobTitleText,
   packedNameText,
 } from "./civilian-names.ts";
+import { purposeNow } from "./civilian-leg.ts";
 import type { CityState } from "./civilian-state.ts";
 import { ageOf } from "./society-day.ts";
 import { evolveNeeds, topNeed } from "./needs.ts";
@@ -76,7 +77,7 @@ export function civilianLine(state: CityState, resident: number, tick: number): 
   const mood = MOOD_WORDS[moodOf(state, resident, tick)]!;
   if (intAt(state, resident, RESIDENT_INT.flags) & FLAG.hurt) return `${name}, in hospital - recovering, feeling ${mood}`;
   if (intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody) return `${name}, in custody, feeling ${mood}`;
-  const legPurpose = intAt(state, resident, RESIDENT_INT.legPurpose);
+  const legPurpose = purposeNow(state, resident);
   const inCar = tick >= intAt(state, resident, RESIDENT_INT.driveLeaveTick) && tick < intAt(state, resident, RESIDENT_INT.driveParkTick);
   const purpose = inCar ? `${DRIVING_WORD} for ${PURPOSE_LABELS[legPurpose]!}` : PURPOSE_LABELS[legPurpose]!;
   const destination = placeName(state, intAt(state, resident, RESIDENT_INT.place));

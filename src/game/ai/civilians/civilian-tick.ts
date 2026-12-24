@@ -5,12 +5,13 @@ import { decideResident } from "./civilian-plan.ts";
 import type { CityState } from "./civilian-state.ts";
 import { buildAnswer, type TickAnswer } from "./civilian-wire.ts";
 import { runGameDay } from "./society-day.ts";
-import { expireWanted } from "./society-reactions.ts";
+import { expireWanted, walkOn } from "./society-reactions.ts";
 
-/** Every resident whose dwell ends at or before `tick` decides where to go next. */
+/** Every walker a fight held until `tick` goes on, and every resident whose dwell ends at or before it decides where to go next. */
 function decideDue(state: CityState, tick: number): void {
   for (let resident = 0; resident < state.capacity; resident++) {
     const base = resident * RESIDENT_INT_STRIDE;
+    if (state.ints[base + RESIDENT_INT.asideTick] === tick && state.ints[base + RESIDENT_INT.pathCount]! > 0) walkOn(state, resident, tick);
     if (state.ints[base + RESIDENT_INT.alive] === 1 && state.ints[base + RESIDENT_INT.nextDecisionTick]! <= tick) decideResident(state, resident, tick);
   }
 }

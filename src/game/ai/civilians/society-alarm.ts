@@ -29,7 +29,7 @@ import { EVENT_CODE } from "./civilian-names.ts";
 import { standOutside } from "./civilian-plan.ts";
 import { logHistory, markDirty, residentName, setVisitMood, type CityState } from "./civilian-state.ts";
 import { residentNeuroticism } from "./civilian-temperament.ts";
-import { fleeHome, isDwelling, isFreePerson, nearestPlaceTo } from "./society-reactions.ts";
+import { fleeHome, isDwelling, isFreePerson, isInFight, nearestPlaceTo } from "./society-reactions.ts";
 import { isOutdoorPurpose } from "./society-venues.ts";
 
 /** What a resident can see a hazard from: nowhere (indoors, hurt, held, a named resident, in a car), the street they are walking (their spot is in `state.pose`), or the door they stand out at. */
@@ -37,7 +37,7 @@ const SEES = { nothing: 0, walking: 1, standing: 2 } as const;
 
 /** What `resident` sees from at `tick`, with where (m) in `state.pose`. */
 function seeingFrom(state: CityState, resident: number, tick: number): number {
-  if (!isFreePerson(state, resident)) return SEES.nothing;
+  if (!isFreePerson(state, resident) || isInFight(state, resident, tick)) return SEES.nothing;
   const base = resident * RESIDENT_INT_STRIDE;
   if (isDwelling(state, resident, tick)) {
     if (!isOutdoorPurpose(state.ints[base + RESIDENT_INT.legPurpose]!)) return SEES.nothing;

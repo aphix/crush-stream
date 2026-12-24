@@ -6,7 +6,7 @@ import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { tickAt } from "./civilian-clock.ts";
-import { DECISION_HZ, EVENT_LEAD_TICKS, FIGHT_TICKS, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
+import { DECISION_HZ, EVENT_LEAD_TICKS, FIGHT_BACK_TICKS, FIGHT_TICKS, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
 import { streetEdge, waitAtKerb } from "./civilian-crowd-contact.test-util.ts";
 import { POPULATION, POPULATION_TIER } from "./civilian-crowd-constants.ts";
 import { CivilianCrowd } from "./civilian-crowd.ts";
@@ -26,9 +26,11 @@ const SEEDS = 12;
 const DAY_SECONDS = TICKS_PER_GAME_DAY / DECISION_HZ;
 const LEAD_SECONDS = EVENT_LEAD_TICKS / DECISION_HZ;
 const FIGHT_SECONDS = FIGHT_TICKS / DECISION_HZ;
+/** Seconds from a fight's start until both stand on their spots, at a door or a kerb. */
+const SQUARED_UP_SECONDS = FIGHT_BACK_TICKS / DECISION_HZ;
 
-/** As a fight begins: `setBack`, how far (m) the one moved more is from where they were a second before; `fromCurb`, how far (m) the one nearer the road is from its curb (negative: in the road). */
-type Fight = { at: number; victim: number; other: number; apart: number; fromPlayer: number; partners: boolean; setBack: number; fromCurb: number };
+/** `strayed`, how far (m) the one who moved more is, as the fight begins, from where she stood when it was picked; `fromCurb`, how far (m) the one nearer the road is from its curb once they have squared up (negative: in the road). */
+type Fight = { at: number; victim: number; other: number; apart: number; fromPlayer: number; partners: boolean; strayed: number; fromCurb: number };
 
 function fromCurb(x: number, z: number): number {
   return Math.min(...streetX.map((middle) => Math.abs(x - middle)), ...streetZ.map((middle) => Math.abs(z - middle))) - carriageway / 2;
@@ -53,20 +55,20 @@ function fightsInTheStreet(seed: number, chased = false): Fight[] {
   const seen: Fight[] = [];
   const { x, z } = crowd.poses;
   const stood = new Float64Array(4);
-  for (let second = 1; second <= DAY_SECONDS + LEAD_SECONDS; second++) {
+  for (let second = 1; second <= DAY_SECONDS + LEAD_SECONDS + SQUARED_UP_SECONDS; second++) {
     crowd.step(second, [], true);
     const last = seen[seen.length - 1];
-    if (last !== undefined && second === last.at + LEAD_SECONDS - 1) stood.set([x[last.victim]!, z[last.victim]!, x[last.other]!, z[last.other]!]);
     if (last !== undefined && second === last.at + LEAD_SECONDS) {
       last.partners = fightPartner(crowd, last.victim) === last.other && fightPartner(crowd, last.other) === last.victim;
-      last.fromCurb = Math.min(fromCurb(x[last.victim]!, z[last.victim]!), fromCurb(x[last.other]!, z[last.other]!));
-      last.setBack = Math.max(hypot2(x[last.victim]! - stood[0]!, z[last.victim]! - stood[1]!), hypot2(x[last.other]! - stood[2]!, z[last.other]! - stood[3]!));
+      last.strayed = Math.max(hypot2(x[last.victim]! - stood[0]!, z[last.victim]! - stood[1]!), hypot2(x[last.other]! - stood[2]!, z[last.other]! - stood[3]!));
     }
+    if (last !== undefined && second === last.at + LEAD_SECONDS + SQUARED_UP_SECONDS) last.fromCurb = Math.min(fromCurb(x[last.victim]!, z[last.victim]!), fromCurb(x[last.other]!, z[last.other]!));
     if (second > DAY_SECONDS) continue;
     fights.step(crowd);
     if (raise.mock.calls.length === seen.length) continue;
     const [, victim, other] = raise.mock.calls[seen.length]!;
-    seen.push({ at: second, victim, other, apart: hypot2(x[victim]! - x[other]!, z[victim]! - z[other]!), fromPlayer: hypot2(x[victim]! - bodega.doorX, z[victim]! - bodega.doorZ), partners: false, setBack: Infinity, fromCurb: -Infinity });
+    seen.push({ at: second, victim, other, apart: hypot2(x[victim]! - x[other]!, z[victim]! - z[other]!), fromPlayer: hypot2(x[victim]! - bodega.doorX, z[victim]! - bodega.doorZ), partners: false, strayed: Infinity, fromCurb: -Infinity });
+    stood.set([x[victim]!, z[victim]!, x[other]!, z[other]!]);
   }
   return seen;
 }
@@ -98,16 +100,16 @@ describe("given a day in twelve cities of a desktop's population, a player stand
   });
 
   // mutation: sed -i 's/ \&\& pose.waiting \&\& .*/;/' src/game/ai/civilians/street-fights.ts
-  it("when a fight begins, then the two fight each other where they stood: neither is drawn back up the street", () => {
+  it("when a fight begins, then the two fight each other and stand where they were picked: neither has walked off", () => {
     expect(all.length, "fights").toBeGreaterThan(0);
     for (const fight of all) {
       expect(fight.partners, `${fight.victim} and ${fight.other} fight each other`).toBe(true);
-      expect(fight.setBack, "metres either is moved as it begins").toBeLessThan(2);
+      expect(fight.strayed, "metres either has moved since").toBeLessThan(2);
     }
   });
 
   // mutation: sed -i 's/ \&\& pose.waiting \&\& .*/;/' src/game/ai/civilians/street-fights.ts
-  it("when a fight begins, then both are on the sidewalk, clear of the road", () => {
+  it("when the two have squared up, then both are on the sidewalk, clear of the road", () => {
     expect(all.length, "fights").toBeGreaterThan(0);
     for (const fight of all) expect(fight.fromCurb, `metres from the curb of the nearer of ${fight.victim} and ${fight.other}`).toBeGreaterThan(0.5);
   });
@@ -171,7 +173,7 @@ describe("given two neighbours talking at a door, the player down the street and
   const cases = [
     // mutation: sed -i 's/^    if (pair < 0) return;/    if (pair >= 0) return;/' src/game/ai/civilians/street-fights.ts
     { it: "when both are grown up, stay a while and he is 30 m off, then they come to blows", age: 30, stays: 400, away: 30, fights: true },
-    // mutation: sed -i 's/ || ageOf(state, resident, dayOf(tick, state.startHour)) < JOB_AGE//' src/game/ai/civilians/street-fights.ts
+    // mutation: sed -i 's/ \&\& ageOf(state, resident, dayOf(tick, state.startHour)) >= JOB_AGE//' src/game/ai/civilians/society-reactions.ts
     { it: "when one is ten years old, then they do not", age: 10, stays: 400, away: 30, fights: false },
     // mutation: sed -i 's/ \&\& ints\[base + RESIDENT_INT.nextDecisionTick\]! > tick + EVENT_LEAD_TICKS//' src/game/ai/civilians/street-fights.ts
     { it: "when one leaves before the fight could begin, then they do not", age: 30, stays: 12, away: 30, fights: false },
@@ -201,7 +203,7 @@ describe("given two people waiting at one kerb for the light, the player 30 m of
   const cases = [
     // mutation: sed -i 's/^  return legPose(.*/  return false;/' src/game/ai/civilians/street-fights.ts
     { it: "when both are grown up and the light holds them a minute more, then they come to blows", age: 30, until: 60, fights: true },
-    // mutation: sed -i 's/ || ageOf(state, resident, dayOf(tick, state.startHour)) < JOB_AGE//' src/game/ai/civilians/street-fights.ts
+    // mutation: sed -i 's/ \&\& ageOf(state, resident, dayOf(tick, state.startHour)) >= JOB_AGE//' src/game/ai/civilians/society-reactions.ts
     { it: "when one of the two at the kerb is ten years old, then they do not", age: 10, until: 60, fights: false },
     // mutation: sed -i 's/Math.ceil((tick + EVENT_LEAD_TICKS) \/ DECISION_HZ)/Math.ceil(tick \/ DECISION_HZ)/' src/game/ai/civilians/street-fights.ts
     { it: "when the light lets one of them go before the fight could begin, then they do not", age: 30, until: 6, fights: false },
