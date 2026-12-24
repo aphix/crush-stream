@@ -69,4 +69,11 @@ describe("given the real engine in a race on the National Mall (wider than the m
     expect(inWindow(w, car.x, car.z), `the car (${car.x.toFixed(1)}, ${car.z.toFixed(1)}) is in the window from (${w.x.toFixed(1)}, ${w.y.toFixed(1)}), ${(1 / w.z).toFixed(1)} m wide`).toBeTruthy();
     expect(!inWindow(w, eye.x, eye.z), "the eye's own spot is not what the window follows").toBe(true);
   });
+
+  it("when the crash cam's eyes are to be picked, then its sight lines gather the course's solids from their arrays, not object by object", () => {
+    const sight = engine["crashSight"]();
+    expect(sight.occ.length, "solids on the course").toBeGreaterThan(0);
+    expect(sight.cars?.length, "the cars it may not look through").toBeGreaterThan(0);
+    expect(sight.feet?.occ === sight.occ, "the arrays are of the solids it looks past").toBe(true);
+  });
 });
