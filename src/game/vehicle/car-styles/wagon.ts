@@ -92,6 +92,8 @@ export const WAGON: BodyStyle = {
       edge: [[1.86, 0.766], [1.75, 0.756], [1.5, 0.74], [1.62, 0.6], [1.7, 0.42], [1.72, 0.36]],
       // The lower intake and the corner intakes' recess are details over the cover.
       detailed: true,
+      // Rolled 10 degrees, as a hard corner hit left it, its cover bared 184 cm² of the skin at the arch.
+      level: true,
     },
     rear: {
       seat: { y: 0.54, z: 2.0555 },
