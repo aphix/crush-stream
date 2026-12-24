@@ -94,7 +94,7 @@ export class LookChains {
   /**
    * Builds the record of the `other` look of each draw of `scene` into `into`, while the frames go on drawing the look worn: the look is on only while its records are built, never across an await.
    * A draw whose other look was built already and whose material has not changed since is passed over, and so is one whose object has left the scene:
-   * a thrown-away car's draws stay listed while a material they share lives, and building one would send its freed geometry to the GPU again, for good.
+   * a replaced car's draws stay listed until it is freed, which waits for this build to end (`EngineWarm.freeCar`), and none of them is drawn again.
    * `step` runs between two stretches of building and says whether to go on. Resolves when the pipelines are ready.
    */
   async buildOthers(scene: THREE.Scene, into: PassTarget, other: OtherLook, step: () => Promise<boolean>): Promise<void> {

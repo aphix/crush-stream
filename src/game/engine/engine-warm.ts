@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { DeformableCar } from "../vehicle/car.ts";
 import { getCrackMap, makeGlassMaterial } from "../vehicle/car-materials.ts";
 import { applyCarFinish, finishedMaterials, finishForTier, finishKeysOf, finishMeshes, flipFinish } from "../vehicle/car-finish.ts";
 import { crashWarmWanted, warmCrashPath } from "./crash-warm.ts";
@@ -58,7 +59,7 @@ export abstract class EngineWarm extends EngineCore {
   private wholeQueued = false;
   /** Each car paint's program keys (`finishKeysOf`) when a warm-up last linked it. */
   private readonly warmedPaint = new WeakMap<THREE.Material, string>();
-  /** Queued or running `warmScene` calls after boot; the scene-switch fade holds black while any is (`SceneFade`). */
+  /** Queued or running `warmScene` calls, the boot's too; the scene-switch fade holds black while any is (`SceneFade`). */
   protected warmsInFlight = 0;
   /** Until the boot warm-up resolves (`ready`), the loop reads input only; after it, new scene content warms through `queueWarm`. */
   protected warming = true;
@@ -104,7 +105,8 @@ export abstract class EngineWarm extends EngineCore {
       car.setRigVisible(true);
       car.deform.setParticlesVisible(true, car.group);
     }
-    const scene = this.warmScene();
+    this.warmsInFlight++;
+    const scene = this.warmScene().finally(() => this.warmEnded());
     // While the GPU process compiles: the crush path's first run, unoptimised, cost 26–48 ms frames mid-race.
     // After the kernel is in (a 3 kB file, fetched since the start of this method), so the warm crash also runs the
     // WASM skin: its first calls and each style's tables land here, not on the first real crash.
@@ -373,6 +375,19 @@ export abstract class EngineWarm extends EngineCore {
   protected async afterWarm(done: () => void): Promise<void> {
     await this.warmsIdle();
     done();
+  }
+
+  /**
+   * On WebGPU a car leaves the scene at once and is freed when no compile is in flight. One already running makes ready every draw it was handed, a freed car's too, and three would keep the car through those for good.
+   * The one its replacement queues later in this same step (hence the microtask) takes over the shaders only this car wore; freed before it, they went and the next frame built them again.
+   */
+  protected override freeCar(car: DeformableCar): void {
+    if (this.webgpu === null) {
+      super.freeCar(car);
+      return;
+    }
+    car.leaveScene();
+    queueMicrotask(() => void this.afterWarm(() => super.freeCar(car)));
   }
 
   private warmEnded(): void {
