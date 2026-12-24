@@ -1,42 +1,49 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { hypot2 } from "../../kernel/physics-core.js";
+import { LAYOUT } from "../../world/openworld/openworld-constants.ts";
+import { openWorldGeometry } from "../../world/openworld/openworld-layout.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { tickAt } from "./civilian-clock.ts";
-import { DECISION_HZ, EVENT_LEAD_TICKS, FIGHT_TICKS, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { DECISION_HZ, EVENT_LEAD_TICKS, FIGHT_TICKS, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
+import { streetEdge, waitAtKerb } from "./civilian-crowd-contact.test-util.ts";
 import { POPULATION, POPULATION_TIER } from "./civilian-crowd-constants.ts";
-import type { CivilianCrowd } from "./civilian-crowd.ts";
+import { CivilianCrowd } from "./civilian-crowd.ts";
 import { newCrowd } from "./civilian-crowd.test-util.ts";
 import { buildFixtureMap, placeNamed } from "./civilian-graph.test-util.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
-import { tickOfHour } from "./civilian-run.test-util.ts";
+import { CivilianRemote } from "./civilian-remote.ts";
 import { stageResident } from "./society.test-util.ts";
 import { StreetFights } from "./street-fights.ts";
 
 const city = buildOpenWorldMap(layOutLots());
+const { streetX, streetZ, carriageway } = openWorldGeometry(LAYOUT);
 /** The player stands at the bodega's door, in a street of rowhomes. */
 const bodega = city.places[placeNamed(city, PLACE_NAMES.bodega)]!;
 const SEEDS = 12;
-/** The hours neighbours stand talking at their doors, lived through a crowd second a step: one look for a pair each. */
-const FROM_HOUR = 10;
-const STREET_SECONDS = (10 * TICKS_PER_GAME_HOUR) / DECISION_HZ;
+/** Lived through a crowd second a step: one look for a pair each. */
+const DAY_SECONDS = TICKS_PER_GAME_DAY / DECISION_HZ;
 const LEAD_SECONDS = EVENT_LEAD_TICKS / DECISION_HZ;
 const FIGHT_SECONDS = FIGHT_TICKS / DECISION_HZ;
 
-/** `setBack`: how far (m) the one moved more is from where they were a second before the fight began. */
-type Fight = { at: number; victim: number; other: number; apart: number; fromPlayer: number; partners: boolean; setBack: number };
+/** As a fight begins: `setBack`, how far (m) the one moved more is from where they were a second before; `fromCurb`, how far (m) the one nearer the road is from its curb (negative: in the road). */
+type Fight = { at: number; victim: number; other: number; apart: number; fromPlayer: number; partners: boolean; setBack: number; fromCurb: number };
+
+function fromCurb(x: number, z: number): number {
+  return Math.min(...streetX.map((middle) => Math.abs(x - middle)), ...streetZ.map((middle) => Math.abs(z - middle))) - carriageway / 2;
+}
 
 function fightPartner(crowd: CivilianCrowd, resident: number): number {
   return crowd.state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.fightPartner]!;
 }
 
-/** The fights the residents of the city of `seed` start by themselves in `STREET_SECONDS` from `FROM_HOUR`, `at` in seconds since then; `chased`: the police are after the player throughout. */
+/** The fights the residents of the city of `seed` start by themselves in its first day, its walk lights working, `at` in crowd seconds; `chased`: the police are after the player throughout. */
 function fightsInTheStreet(seed: number, chased = false): Fight[] {
-  const crowd = newCrowd(city, POPULATION[POPULATION_TIER.desktop], seed);
-  crowd.step(1, [], true);
-  const from = tickOfHour(crowd.state, 1, FROM_HOUR) / DECISION_HZ;
-  crowd.skipThrough(from);
+  const remote = CivilianRemote.open((err) => {
+    throw err;
+  });
+  const crowd = new CivilianCrowd(city, seed, POPULATION[POPULATION_TIER.desktop], remote, true);
   const fights = new StreetFights(seed, (x, z) => {
     x[0] = bodega.doorX;
     z[0] = bodega.doorZ;
@@ -46,24 +53,25 @@ function fightsInTheStreet(seed: number, chased = false): Fight[] {
   const seen: Fight[] = [];
   const { x, z } = crowd.poses;
   const stood = new Float64Array(4);
-  for (let second = 1; second <= STREET_SECONDS + LEAD_SECONDS; second++) {
-    crowd.step(from + second, [], true);
+  for (let second = 1; second <= DAY_SECONDS + LEAD_SECONDS; second++) {
+    crowd.step(second, [], true);
     const last = seen[seen.length - 1];
     if (last !== undefined && second === last.at + LEAD_SECONDS - 1) stood.set([x[last.victim]!, z[last.victim]!, x[last.other]!, z[last.other]!]);
     if (last !== undefined && second === last.at + LEAD_SECONDS) {
       last.partners = fightPartner(crowd, last.victim) === last.other && fightPartner(crowd, last.other) === last.victim;
+      last.fromCurb = Math.min(fromCurb(x[last.victim]!, z[last.victim]!), fromCurb(x[last.other]!, z[last.other]!));
       last.setBack = Math.max(hypot2(x[last.victim]! - stood[0]!, z[last.victim]! - stood[1]!), hypot2(x[last.other]! - stood[2]!, z[last.other]! - stood[3]!));
     }
-    if (second > STREET_SECONDS) continue;
+    if (second > DAY_SECONDS) continue;
     fights.step(crowd);
     if (raise.mock.calls.length === seen.length) continue;
     const [, victim, other] = raise.mock.calls[seen.length]!;
-    seen.push({ at: second, victim, other, apart: hypot2(x[victim]! - x[other]!, z[victim]! - z[other]!), fromPlayer: hypot2(x[victim]! - bodega.doorX, z[victim]! - bodega.doorZ), partners: false, setBack: Infinity });
+    seen.push({ at: second, victim, other, apart: hypot2(x[victim]! - x[other]!, z[victim]! - z[other]!), fromPlayer: hypot2(x[victim]! - bodega.doorX, z[victim]! - bodega.doorZ), partners: false, setBack: Infinity, fromCurb: -Infinity });
   }
   return seen;
 }
 
-describe("given twelve cities from ten in the morning to eight in the evening, a player standing at the bodega's door", () => {
+describe("given a day in twelve cities of a desktop's population, a player standing at the bodega's door", () => {
   let runs: Fight[][] = [];
   let all: Fight[] = [];
 
@@ -73,10 +81,10 @@ describe("given twelve cities from ten in the morning to eight in the evening, a
   });
 
   // mutation: sed -i 's/^const QUIET_SPAN_SECONDS = 240;/const QUIET_SPAN_SECONDS = 2400;/' src/game/ai/civilians/street-fights.ts
-  it("when nobody pushes anybody, then residents come to blows by themselves, one fight in three to six minutes", () => {
-    const minutes = (SEEDS * STREET_SECONDS) / 60 / all.length;
-    expect(minutes, `minutes a fight (${all.length} fights)`).toBeGreaterThan(3);
-    expect(minutes, `minutes a fight (${all.length} fights)`).toBeLessThan(6);
+  it("when nobody pushes anybody, then residents come to blows by themselves, one fight in eight to twelve minutes", () => {
+    const minutes = (SEEDS * DAY_SECONDS) / 60 / all.length;
+    expect(minutes, `minutes a fight (${all.length} fights)`).toBeGreaterThan(8);
+    expect(minutes, `minutes a fight (${all.length} fights)`).toBeLessThan(12);
   });
 
   // mutation: sed -i 's/^const ONLOOKER_FARTHEST = 60;/const ONLOOKER_FARTHEST = 600;/' src/game/ai/civilians/street-fights.ts
@@ -89,13 +97,19 @@ describe("given twelve cities from ten in the morning to eight in the evening, a
     }
   });
 
-  // mutation: sed -i 's/^  return isDwelling(state, resident, tick) \&\& .*/  return true;/' src/game/ai/civilians/street-fights.ts
+  // mutation: sed -i 's/ \&\& pose.waiting \&\& .*/;/' src/game/ai/civilians/street-fights.ts
   it("when a fight begins, then the two fight each other where they stood: neither is drawn back up the street", () => {
     expect(all.length, "fights").toBeGreaterThan(0);
     for (const fight of all) {
       expect(fight.partners, `${fight.victim} and ${fight.other} fight each other`).toBe(true);
-      expect(fight.setBack, "metres either is moved as it begins").toBeLessThan(2.5);
+      expect(fight.setBack, "metres either is moved as it begins").toBeLessThan(2);
     }
+  });
+
+  // mutation: sed -i 's/ \&\& pose.waiting \&\& .*/;/' src/game/ai/civilians/street-fights.ts
+  it("when a fight begins, then both are on the sidewalk, clear of the road", () => {
+    expect(all.length, "fights").toBeGreaterThan(0);
+    for (const fight of all) expect(fight.fromCurb, `metres from the curb of the nearer of ${fight.victim} and ${fight.other}`).toBeGreaterThan(0.5);
   });
 
   // mutation: sed -i 's/player < this.playerCount;/player < 1;/' src/game/ai/civilians/street-fights.ts
@@ -108,6 +122,7 @@ describe("given twelve cities from ten in the morning to eight in the evening, a
 
 const block = buildFixtureMap();
 const [FIRST_DOOR, SECOND_DOOR] = [placeNamed(block, "Rowhome A1-1"), placeNamed(block, "Rowhome A1-2")];
+const CROSSING = streetEdge(block, 1, true);
 
 /** Decision ticks two neighbours stay at a door: longer than any row here lasts. */
 const STAYS = 4000;
@@ -123,14 +138,24 @@ function standAt(crowd: CivilianCrowd, doors: readonly Door[], tick: number): nu
   });
 }
 
-/** The fights of a player standing `away` m east of `place`'s door (negative: west). */
-function fightsSeenFrom(place: number, away: number): StreetFights {
-  const { doorX, doorZ } = block.places[place]!;
+/** The fights of a player standing `away` m east of (spotX, spotZ) (negative: west). */
+function fightsSeenFrom(spotX: number, spotZ: number, away: number): StreetFights {
   return new StreetFights(1, (x, z) => {
-    x[0] = doorX + away;
-    z[0] = doorZ;
+    x[0] = spotX + away;
+    z[0] = spotZ;
     return 1;
   });
+}
+
+/** Whom the next two seconds set on each other, from crowd second 1 on, once the quiet spell of `fights` is over: the first of each pair. */
+function raisedBy(crowd: CivilianCrowd, fights: StreetFights): number[] {
+  fights["quiet"] = 1;
+  const raise = vi.spyOn(crowd, "raisePair");
+  for (const seconds of [2, 3]) {
+    crowd.step(seconds, [], true);
+    fights.step(crowd);
+  }
+  return raise.mock.calls.map(([, victim]) => victim);
 }
 
 /** Two neighbours at each of `doors` and a player `away` m east of the first whose quiet spell is over; `raised`: who the next two seconds set on each other. */
@@ -138,14 +163,8 @@ function neighbours(doors: readonly Door[], away: number): { pairs: number[]; ra
   const crowd = newCrowd(block);
   crowd.step(1, [], true);
   const pairs = standAt(crowd, doors, tickAt(1));
-  const fights = fightsSeenFrom(doors[0]!.place, away);
-  fights["quiet"] = 1;
-  const raise = vi.spyOn(crowd, "raisePair");
-  for (const seconds of [2, 3]) {
-    crowd.step(seconds, [], true);
-    fights.step(crowd);
-  }
-  return { pairs, raised: raise.mock.calls.map(([, victim]) => victim) };
+  const { doorX, doorZ } = block.places[doors[0]!.place]!;
+  return { pairs, raised: raisedBy(crowd, fightsSeenFrom(doorX, doorZ, away)) };
 }
 
 describe("given two neighbours talking at a door, the player down the street and a fight due", () => {
@@ -178,12 +197,39 @@ describe("given two neighbours talking at a door, the player down the street and
   });
 });
 
+describe("given two people waiting at one kerb for the light, the player 30 m off and a fight due", () => {
+  const cases = [
+    // mutation: sed -i 's/^  return legPose(.*/  return false;/' src/game/ai/civilians/street-fights.ts
+    { it: "when both are grown up and the light holds them a minute more, then they come to blows", age: 30, until: 60, fights: true },
+    // mutation: sed -i 's/ || ageOf(state, resident, dayOf(tick, state.startHour)) < JOB_AGE//' src/game/ai/civilians/street-fights.ts
+    { it: "when one of the two at the kerb is ten years old, then they do not", age: 10, until: 60, fights: false },
+    // mutation: sed -i 's/Math.ceil((tick + EVENT_LEAD_TICKS) \/ DECISION_HZ)/Math.ceil(tick \/ DECISION_HZ)/' src/game/ai/civilians/street-fights.ts
+    { it: "when the light lets one of them go before the fight could begin, then they do not", age: 30, until: 6, fights: false },
+  ] as const;
+
+  for (const testCase of cases) {
+    it(testCase.it, () => {
+      const crowd = newCrowd(block);
+      crowd.step(1, [], true);
+      const first = crowd.state.cast.length;
+      for (const [resident, age, until] of [[first, 30, 60], [first + 1, testCase.age, testCase.until]] as const) {
+        stageResident(crowd.state, resident, { place: FIRST_DOOR, tick: tickAt(1), age });
+        waitAtKerb(crowd, resident, CROSSING, until);
+      }
+      const { nodeX, nodeZ } = block.graph;
+      const raised = raisedBy(crowd, fightsSeenFrom(nodeX[CROSSING.from]!, nodeZ[CROSSING.from]!, 30));
+      expect(raised.includes(first), "the two were set on each other").toBe(testCase.fights);
+    });
+  }
+});
+
 describe("given two pairs of neighbours who are always out at their doors in the player's view, for half an hour", () => {
   // mutation: sed -i 's/^const QUIET_SECONDS = 60;/const QUIET_SECONDS = 0;/; s/^const QUIET_SPAN_SECONDS = 240;/const QUIET_SPAN_SECONDS = 20;/' src/game/ai/civilians/street-fights.ts
   it("when they come to blows again and again, then none does in the first minute and no fight begins before the last is over", () => {
     const doors = [{ place: FIRST_DOOR }, { place: SECOND_DOOR }];
     const crowd = newCrowd(block);
-    const fights = fightsSeenFrom(FIRST_DOOR, -30);
+    const { doorX, doorZ } = block.places[FIRST_DOOR]!;
+    const fights = fightsSeenFrom(doorX, doorZ, -30);
     const raise = vi.spyOn(crowd, "raisePair");
     const over = LEAD_SECONDS + FIGHT_SECONDS + 1;
     const raisedAt: number[] = [];

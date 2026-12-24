@@ -4,6 +4,7 @@ import type { DeformableCar } from "../../vehicle/car.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
+import { streetEdge, waitAtKerb } from "./civilian-crowd-contact.test-util.ts";
 import { newCrowd } from "./civilian-crowd.test-util.ts";
 import { gameHourAtMinute, gameMinuteAt, secondsOfGameMinutes } from "./civilian-clock.ts";
 import { MINUTES_PER_GAME_DAY, MINUTES_PER_GAME_HOUR, PURPOSE } from "./civilian-constants.ts";
@@ -56,21 +57,33 @@ describe("given 300 civilians on the city's own map late in the evening, many wa
   });
 
   // mutation: sed -i 's/^    const { x, z, shown } = poses;/    const { x, z, shown } = { ...poses };/' src/game/ai/civilians/street-fights.ts
-  it("when two neighbours who may fight are looked for every frame for 300 frames (a game looks once a second), then the looks allocate nothing", () => {
+  it("when two neighbours at a door and two people at a kerb are looked for every frame for 300 frames (a game looks once a second), then the looks find both pairs and allocate nothing", () => {
     const { state } = crowd;
+    const { nodeX, nodeZ } = state.map.graph;
+    const crossing = streetEdge(state.map, 1, true);
     const place = placeNamed(state.map, PLACE_NAMES.bodega);
+    const { doorX, doorZ } = state.map.places[place]!;
+    const talker = state.cast.length;
+    const waiter = talker + 2;
     at += 0.5;
-    for (const person of [state.cast.length, state.cast.length + 1]) stageResident(state, person, { place, tick: at * 2, nextDecision: at * 2 + 4000, purpose: PURPOSE.stoopTalk });
+    for (const person of [talker, talker + 1, waiter, waiter + 1]) stageResident(state, person, { place, tick: at * 2, nextDecision: at * 2 + 4000, purpose: PURPOSE.stoopTalk });
+    for (const person of [waiter, waiter + 1]) waitAtKerb(crowd, person, crossing, at + 2000);
     crowd.step(at, noCars, true);
     const fights = new StreetFights(1, () => 1);
     fights["playerCount"] = 1;
-    fights["playerX"][0] = state.map.places[place]!.doorX + 30;
-    fights["playerZ"][0] = state.map.places[place]!.doorZ;
-    let found = 0;
-    const kb = untilQuiet(() => allocatedBytes(() => {
-      for (let frame = 0; frame < MEASURED_FRAMES; frame++) if (fights["findPair"](crowd) >= 0) found++;
-    }) / 1024, BOUND_KB);
-    expect(found, "looks that found them").toBeGreaterThanOrEqual(MEASURED_FRAMES);
-    expect(kb, "KB over the run").toBeLessThanOrEqual(BOUND_KB);
+    const found = new Set<number>();
+    const looks = (x: number, z: number): number => {
+      fights["playerX"][0] = x + 30;
+      fights["playerZ"][0] = z;
+      let last = -1;
+      const kb = untilQuiet(() => allocatedBytes(() => {
+        for (let frame = 0; frame < MEASURED_FRAMES; frame++) last = fights["findPair"](crowd);
+      }) / 1024, BOUND_KB);
+      found.add(crowd.separation.pairFirst[last]!);
+      return kb;
+    };
+    expect(looks(doorX, doorZ), "KB over the run, the two at the door").toBeLessThanOrEqual(BOUND_KB);
+    expect(looks(nodeX[crossing.from]!, nodeZ[crossing.from]!), "KB over the run, the two at the kerb").toBeLessThanOrEqual(BOUND_KB);
+    expect(found.has(talker) && found.has(waiter), `both pairs were found: ${[...found]}`).toBe(true);
   });
 });

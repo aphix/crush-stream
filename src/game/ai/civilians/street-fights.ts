@@ -1,9 +1,9 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import { dayOf, tickAt } from "./civilian-clock.ts";
-import { EVENT_KIND, EVENT_LEAD_TICKS, JOB_AGE, NEVER_TICK, PLAYER_ACTORS, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM } from "./civilian-constants.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, JOB_AGE, NEVER_TICK, PLAYER_ACTORS, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM } from "./civilian-constants.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
 import { residentDraws } from "./civilian-draws.ts";
-import type { CityState } from "./civilian-state.ts";
+import { legPose } from "./civilian-leg.ts";
 import { isAngry } from "./society-crime.ts";
 import { ageOf } from "./society-day.ts";
 import { isDwelling, isFreePerson } from "./society-reactions.ts";
@@ -72,7 +72,7 @@ export class StreetFights {
       const second = pairSecond[pair]!;
       if (second >= capacity || shown[first] === 0 || shown[second] === 0 || fixed[first] === 1 || fixed[second] === 1) continue;
       if (hypot2(x[first]! - x[second]!, z[first]! - z[second]!) > FIGHTERS_REACH || !this.inView(x[first]!, z[first]!)) continue;
-      if (!mayFight(state, first, tick) || !mayFight(state, second, tick)) continue;
+      if (!mayFight(crowd, first, tick) || !mayFight(crowd, second, tick)) continue;
       const angry = (isAngry(state, first, tick) ? 1 : 0) + (isAngry(state, second, tick) ? 1 : 0);
       if (angry <= bestAngry) continue;
       best = pair;
@@ -88,10 +88,15 @@ export class StreetFights {
   }
 }
 
-/** Whether `resident`, grown up, is one `startFight` takes, and stands out at a door until it does: it sets the two down where the victim stood when the event was raised, so a walker would be drawn back there. */
-function mayFight(state: CityState, resident: number, tick: number): boolean {
-  const { ints } = state;
+/**
+ * Whether `resident`, grown up, is one `startFight` takes, and stays out at a door or waiting at a kerb until it does: it sets the two down where the victim stood when the event was raised, so a walker would be drawn back
+ * there. The kerb is asked at a whole second: V8 passes one unboxed.
+ */
+function mayFight(crowd: CivilianCrowd, resident: number, tick: number): boolean {
+  const { state, separation } = crowd;
+  const { ints, pose } = state;
   const base = resident * RESIDENT_INT_STRIDE;
   if (!isFreePerson(state, resident) || ints[base + RESIDENT_INT.fightTick] !== NEVER_TICK || ageOf(state, resident, dayOf(tick, state.startHour)) < JOB_AGE) return false;
-  return isDwelling(state, resident, tick) && isOutdoorPurpose(ints[base + RESIDENT_INT.legPurpose]!) && ints[base + RESIDENT_INT.nextDecisionTick]! > tick + EVENT_LEAD_TICKS;
+  if (isDwelling(state, resident, tick)) return isOutdoorPurpose(ints[base + RESIDENT_INT.legPurpose]!) && ints[base + RESIDENT_INT.nextDecisionTick]! > tick + EVENT_LEAD_TICKS;
+  return legPose(state, resident, Math.ceil((tick + EVENT_LEAD_TICKS) / DECISION_HZ), pose) && pose.waiting && Math.fround(pose.x) === separation.brainX[resident] && Math.fround(pose.z) === separation.brainZ[resident];
 }
