@@ -26,10 +26,14 @@ const SHAPE = ["position", "normal"] as const;
 /** One car part in a lane: where its vertices start, the bone that places it, the position version and colour last copied. */
 interface Cover {
   readonly source: THREE.BufferGeometry;
+  /** The source's positions, whose version tells a dent. */
+  readonly position: THREE.BufferAttribute;
   /** The source's vertices held here (its first), and its indices drawn. */
   readonly vertices: number;
   readonly index: THREE.TypedArray;
   readonly bone: THREE.Bone;
+  /** The bone's world matrix, as last set: read here, a part that stays costs no look at its bone. */
+  place: THREE.Matrix4;
   readonly vertexStart: number;
   version: number;
   readonly color: THREE.Color;
@@ -41,6 +45,12 @@ interface Cover {
 
 /** The shape of an open sheet (`CarParts.openInside`), its car's own: a hanging grille is drawn from one all cars share, so its seat's own mesh stands for it. */
 export const insideShape = (sheet: THREE.Mesh | PartSeat): THREE.BufferGeometry => (sheet instanceof PartSeat ? sheet.body().geometry : sheet.geometry);
+
+/** Stand `cover` at `matrix`, the very object: nothing is copied. */
+function placeAt(cover: Cover, matrix: THREE.Matrix4): void {
+  cover.place = matrix;
+  cover.bone.matrixWorld = matrix;
+}
 
 /** What of `source` the insides draw: a bumper's cover, its lamps left out, or a grille's backing alone. */
 function insideOf(source: THREE.BufferGeometry): Pick<Cover, "vertices" | "index"> {
@@ -61,6 +71,8 @@ class CoverLane {
   /** The covers in the order the last frame drew them, and how many this frame has drawn: a field that stays the same is drawn in the same order, so its parts need no lookup. */
   private readonly order: Cover[] = [];
   private drawn = 0;
+  /** This frame drew a part that the last one did not at that turn. */
+  private changed = false;
   private bones: THREE.Bone[] = [];
   private maxVertices: number;
   private maxIndices: number;
@@ -87,6 +99,7 @@ class CoverLane {
   begin(): void {
     this.frame++;
     this.drawn = 0;
+    this.changed = false;
   }
 
   /** Draw `part` this frame where it stands, in its material's colour (a privacy pane's darkened, a frit's black: its `GLASS_ATTRIBUTE`). */
@@ -96,34 +109,36 @@ class CoverLane {
 
   /** Draw `source` this frame where `part` stands, in `color`. */
   put(part: THREE.Object3D, source: THREE.BufferGeometry, color: THREE.Color): void {
-    const version = (source.attributes.position as THREE.BufferAttribute).version;
     const turn = this.drawn++;
     let cover = this.order[turn];
     if (cover === undefined || cover.source !== source) {
-      cover = this.bySource.get(source) ?? this.register(source, version);
+      cover = this.bySource.get(source) ?? this.register(source);
       this.order[turn] = cover;
+      this.changed = true;
     }
+    const { version } = cover.position;
     if (cover.version !== version) {
       this.copyShape(cover);
       cover.version = version;
     }
     if (!cover.color.equals(color)) this.paint(cover, color);
     cover.seen = this.frame;
-    cover.bone.matrixWorld = part.matrixWorld;
+    if (cover.place !== part.matrixWorld) placeAt(cover, part.matrixWorld);
   }
 
   /** Collapse what this frame did not draw; the lane draws nothing while it covers nothing, unless `keep` (the warm draws it: every bone collapsed, nothing lands). The draw runs over the covers drawn this frame only. */
   end(keep: boolean): void {
-    let shown = keep;
+    this.mesh.visible = keep || this.drawn > 0;
+    // The very parts of the last frame: none to collapse, and the drawn run is theirs.
+    if (!this.changed && !this.stale && this.drawn === this.order.length) return;
+    this.order.length = this.drawn;
     let stale = this.stale;
     for (let i = 0; i < this.covers.length; i++) {
       const cover = this.covers[i]!;
       const seen = cover.seen === this.frame;
-      if (seen) shown = true;
-      else cover.bone.matrixWorld = GONE;
+      if (!seen) placeAt(cover, GONE);
       if (seen !== cover.packed) stale = true;
     }
-    this.mesh.visible = shown;
     if (stale) this.pack();
   }
 
@@ -152,11 +167,12 @@ class CoverLane {
     this.stale = false;
   }
 
-  private register(source: THREE.BufferGeometry, version: number): Cover {
+  private register(source: THREE.BufferGeometry): Cover {
     const { vertices, index } = this.inside ? insideOf(source) : { vertices: source.attributes.position!.count, index: source.index!.array };
     const indices = index.length;
     if (this.vertexCount + vertices > this.maxVertices || this.indexCount + indices > this.maxIndices || this.covers.length + 1 >= this.bones.length) this.makeRoom(vertices, indices);
-    const cover: Cover = { source, vertices, index, bone: this.bones[this.covers.length + 1]!, vertexStart: this.vertexCount, version, color: new THREE.Color(-1, -1, -1), seen: this.frame, packed: false };
+    const position = source.attributes.position as THREE.BufferAttribute;
+    const cover: Cover = { source, position, vertices, index, bone: this.bones[this.covers.length + 1]!, place: GONE, vertexStart: this.vertexCount, version: position.version, color: new THREE.Color(-1, -1, -1), seen: this.frame, packed: false };
     const g = this.mesh.geometry;
     const skinIndex = g.attributes.skinIndex as THREE.BufferAttribute;
     const skinWeight = g.attributes.skinWeight as THREE.BufferAttribute;
@@ -208,7 +224,7 @@ class CoverLane {
 
   /** Empties the lane, its buffers kept: cars that are gone take up no room of the next field's. */
   clear(): void {
-    for (const cover of this.covers) cover.bone.matrixWorld = GONE;
+    for (const cover of this.covers) placeAt(cover, GONE);
     this.forget();
   }
 
@@ -239,8 +255,8 @@ class CoverLane {
     this.forget();
     // In order: a part's new bone is never after its old one, so none is set that is still to be read.
     for (const c of kept) {
-      const moved = this.register(c.source, c.version);
-      moved.bone.matrixWorld = c.bone.matrixWorld;
+      const moved = this.register(c.source);
+      placeAt(moved, c.place);
       this.paint(moved, c.color);
     }
   }
@@ -325,14 +341,21 @@ export class CoverBatch {
     for (const car of cars) {
       for (const part of car.apertureParts) if (cut(car, part)) this.paint.add(part);
       for (const pane of car.glassPanes) if (cut(car, pane.mesh)) this.glass.add(pane.mesh);
-      for (let k = 0; k < CAR_INSIDES; k++) {
-        const sheet = car.openInside(k);
-        if (sheet !== null && drawn(sheet)) this.insides.put(sheet, insideShape(sheet), insideTone(sheet instanceof PartSeat ? null : (sheet.material as THREE.Material)));
-      }
+      // The grille's backing is open only with the front bumper it stands on.
+      if (this.drawInside(car, 0)) this.drawInside(car, 2);
+      this.drawInside(car, 1);
     }
     this.paint.end(this.warm);
     this.glass.end(this.warm);
     this.insides.end(this.warm);
+  }
+
+  /** Draw the inside of `car`'s sheet `k` where the camera draws the sheet; whether it is open. */
+  private drawInside(car: DeformableCar, k: number): boolean {
+    const sheet = car.openInside(k);
+    if (sheet === null) return false;
+    if (drawn(sheet)) this.insides.put(sheet, insideShape(sheet), insideTone(sheet instanceof PartSeat ? null : (sheet.material as THREE.Material)));
+    return true;
   }
 
   /** A car was freed: no part stays registered (the living cars' come back at the next `sync`), so a later field finds the whole room and no lane is made again in a match. */

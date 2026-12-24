@@ -832,11 +832,15 @@ export abstract class CarParts extends CarGlass {
   /** The mesh of one-sided sheet `k` (`CAR_INSIDES`) while its inside can be looked at, else null: a bumper's cover torn off, folding on the car or with the lid over it gone (the rear one's also with its lid open, or the window a hatch carries broken: both look down on it); the backing of the front one's grille along with it. */
   openInside(k: number): THREE.Mesh | PartSeat | null {
     const p = this.bumperParts[k === 1 ? 1 : 0]!;
-    const uncovered = k === 1 ? this.lidPart.detached || lidSwings(this.lidPart) || this.hatchWindowOut() : this.hoodPart.detached;
-    if (!p.detached && !p.folding && !uncovered) return null;
+    if (!p.detached && !p.folding && !this.uncovered(k)) return null;
     if (k !== 2) return this.bumperMeshes[k]!;
     const grille = this.fittingOf(0);
     return grille.drawn.userData.backing === undefined ? null : grille;
+  }
+
+  /** Whether what lies over a snug bumper lets one look down on it: its lid gone, a boot lid open, a hatch's window broken. */
+  private uncovered(k: number): boolean {
+    return k === 1 ? this.lidPart.detached || lidSwings(this.lidPart) || this.hatchWindowOut() : this.hoodPart.detached;
   }
 
   /** Whether the rear window is broken on a car whose boot lid carries it (`addGlass`): the shut lid is open through its frame. */
