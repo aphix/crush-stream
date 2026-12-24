@@ -47,6 +47,17 @@ async function compiledFrame() {
   return { frame, draws, compiles, wall, depthOf, colours };
 }
 
+describe("given a scene compiled again and again, as each warm-up does", () => {
+  it("when the compiles have ended, then three counts its nested draws as before the first: it files every draw by that count, and one off, the next frame would make all its records anew", async () => {
+    const { renderer } = await standInRenderer();
+    const depthOf = (): number => Reflect.get(renderer, "_callDepth");
+    const frame = nativePipeline(renderer, hazyScene(new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial())));
+    const before = depthOf();
+    for (let warm = 0; warm < 3; warm++) await frame.compile();
+    expect(depthOf()).toBe(before);
+  });
+});
+
 describe("given the WebGPU frame's pipeline once its scene is compiled", () => {
   it("when it is primed and the FX tiers' post chains are then drawn in turn, then none builds its shader again", async () => {
     const { frame, draws } = await compiledFrame();

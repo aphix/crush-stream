@@ -31,12 +31,13 @@ type FrameRenderer = { renderer: WebGPURenderer; looks: LookChains; environment:
 /** Runs `compile` as a render inside another render (which the scene pass is, drawn by its pipeline's quad): three keeps a draw's buffers apart by that depth, so a compile outside made a set the frames never used. */
 function insideARender(renderer: WebGPURenderer, compile: () => Promise<void>): Promise<void> {
   const DEPTH = "_callDepth";
-  const depth: number = Reflect.get(renderer, DEPTH);
-  Reflect.set(renderer, DEPTH, depth + 1);
+  const step = (by: number): void => void Reflect.set(renderer, DEPTH, Reflect.get(renderer, DEPTH) + by);
+  step(1);
   try {
     return compile();
   } finally {
-    Reflect.set(renderer, DEPTH, depth);
+    // The compile has only begun, and three has added its own to the depth, to be taken off at its end: a depth written back here would come out one lower each time.
+    step(-1);
   }
 }
 
