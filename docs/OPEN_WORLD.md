@@ -73,7 +73,7 @@ per frame on a client:
 
 **Bodies.** Civilians keep a body's width apart (`BODY_GAP`, 0.6 m) without the brain knowing. `CrowdSeparation` (`civilian-separation.ts`) takes the brain's
 spots, pairs the bodies by a hashed grid and relaxes the pairs `SEPARATION_PASSES` times, no body moving more than `MAX_OFFSET` (0.7 m) from the
-brain's spot; a pair closing head on or overtaking is moved sideways instead (the side they were already on, so it never flips as they cross), so they pass instead of standing off. It is a
+brain's spot; a pair closing head on or overtaking is moved sideways instead (the side they are drawn on, so it never flips as they cross or as one turns a corner), so they pass instead of standing off. It is a
 function of the brain's spots at that moment and of the last frame's drawn offsets (no allocation): a body's offset from the brain's moves at most a walk (`OFFSET_SPEED`, 1.4 m/s) from one
 frame to the next, then the pairs are relaxed again from there, so in a crowded room nobody flips to a neighbour's other side in one frame (a gap in the crowd clock over
 `OFFSET_SNAP_SECONDS` takes the offsets whole). Peers stepped at the same crowd times draw the same; the brain's rows and the twin row never see it.
@@ -316,7 +316,7 @@ knocks the other out: the host's `findPunches` fells her as a car's knock does (
 throws her along the blow from the drawn spots. She is then in hospital and walks home like anyone knocked down.
 Nobody is set down anywhere for a fight, nor after it. One who has walked on since the push (`EVENT_LEAD_TICKS`) comes back for it in `FIGHT_BACK_TICKS` before the first blow; her walk is held until the time is up (`asideTick`; `legPose` draws her on it) and then goes on from where she stands, the lights ahead asked again (`walkOn`).
 One at a door stays at her own and steps out to the spot, and from there to whatever she does next (`setAside`: the metres between the two in her row, gone over `ASIDE_SECONDS`). One whose other fighter is knocked out or arrested stands there until the time is up. Under-16s (`JOB_AGE`) come to no blows, nor do two who are more than
-`FIGHT_CLOSE_METRES` apart where they met, one in a car, one drawn inside a room, or one clearing a road.
+`FIGHT_CLOSE_METRES` apart where they met, one on a trip by car (on the walk to it and from it too), one drawn inside a room, or one clearing a road.
 Residents also come to blows with nobody pushing (`StreetFights`, `street-fights.ts`): on the host, `QUIET_SECONDS` to `QUIET_SECONDS + QUIET_SPAN_SECONDS` of play after the city's start or after the last such fight (a seeded draw, `STREAM.brawl`), a pair is looked for once a
 second in the separation's neighbour list and `EVENT_KIND.fight` raised between them. They are two free grown-ups (`JOB_AGE`) standing within `FIGHTERS_REACH` of each other, out at a door (most often neighbours talking or having a row) or waiting at one kerb for the light, the nearest player `ONLOOKER_NEAREST` to `ONLOOKER_FARTHEST` m away;
 a pair with an angry one goes first, and there is none while the police are after a player. Only two who stay on their spots until the fight begins are picked, never walkers: they would walk off and turn back for a fight nobody pushed them into.

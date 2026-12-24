@@ -165,6 +165,28 @@ describe("given a crowd placed, moved apart and placed again as it was", () => {
   });
 });
 
+describe("given two civilians walking the same way, the quicker one behind and drifting across the other's line, as two do who leave a door together", () => {
+  // mutation: sed -i 's/const side = dz \* alongX - dx \* alongZ < 0 ? -1 : 1;/const side = (this.brainZ[first]! - this.brainZ[second]!) * alongX - (this.brainX[first]! - this.brainX[second]!) * alongZ < 0 ? -1 : 1;/' src/game/ai/civilians/civilian-separation.ts
+  it("when each frame is resolved with the crowd's clock, then both keep the side they are drawn on: neither jumps to the other's far side in a frame", () => {
+    const separation = new CrowdSeparation(2);
+    let most = 0;
+    let closest = Infinity;
+    let last = [NaN, NaN, NaN, NaN];
+    for (let frame = 0; frame <= FRAME_HZ; frame++) {
+      const seconds = frame / FRAME_HZ;
+      place(separation, [{ x: -0.1 + 0.2 * seconds, z: WALK * seconds, velocityZ: WALK }, { x: 0, z: 0.35 + seconds, velocityZ: 1 }]);
+      separation.now[0] = 10 + seconds;
+      separation.resolve();
+      const spots = [0, 1].flatMap((body) => [separation.drawX[body]!, separation.drawZ[body]!]);
+      if (frame > 0) for (const body of [0, 1]) most = Math.max(most, hypot2(spots[2 * body]! - last[2 * body]!, spots[2 * body + 1]! - last[2 * body + 1]!));
+      closest = Math.min(closest, gapBetween(separation, 0, 1));
+      last = spots;
+    }
+    expect(most, "the farthest either is drawn from where she was a frame before (m)").toBeLessThan(0.1);
+    expect(closest, "closest drawn").toBeGreaterThanOrEqual(BODY_GAP - RESIDUAL);
+  });
+});
+
 describe("given two customers standing in a crowded room, one shuffling straight through the other's spot", () => {
   const FRAME = 1 / FRAME_HZ;
   /** A walk a frame at 60 frames a second, and a little for Float32 rounding. */
