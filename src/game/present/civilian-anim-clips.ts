@@ -341,6 +341,8 @@ const SEAT_ASIDE = DRIVER_SIDE * CAR_DOOR.behindSeat;
 const TURN_TO_FRONT = DRIVER_SIDE * (Math.PI / 2);
 /** She steps back this far (m) from the door as it swings out past her. */
 const STEP_BACK = -0.35;
+/** Out of the car she stands this far (m) further back along it than her spot till the door has swung in past her: open, its rear edge is 0.3 m ahead of the spot, and shutting it sweeps closer. */
+const BEHIND_DOOR = -DRIVER_SIDE * 0.14;
 /** She ducks under the door frame, head and back (rad). */
 const DUCK_PITCH = 0.37;
 const DUCK_HEAD = 0.25;
@@ -361,7 +363,7 @@ const CAR_IN: ClipSpec = {
     track(CHANNEL.reachOutsideHandle, 0, 0, 0.25, 1, 0.85, 1, 1, 0),
     track(CHANNEL.reachInsideHandle, 0, 0, 2, 0, 2.2, 1, 2.6, 1),
     track(CHANNEL.shiftForward, 0, 0, 0.3, 0, 0.9, STEP_BACK, 1.03, STEP_BACK, 1.9, SEAT_FORWARD),
-    track(CHANNEL.shiftSide, 0, 0, 1.42, 0, 2.05, SEAT_ASIDE),
+    track(CHANNEL.shiftSide, 0, 0, 1.3, 0, 1.65, SEAT_ASIDE),
     track(CHANNEL.bodyYaw, 0, 0, 0.98, 0, 1.63, TURN_TO_FRONT),
     track(CHANNEL.seat, 0, 0, 1.07, 0, 2.1, 1),
     hold(CHANNEL.plant, 1),
@@ -386,7 +388,7 @@ const CAR_OUT: ClipSpec = {
     track(CHANNEL.reachInsideHandle, 0, 0, 0.3, 1, 0.75, 1, 0.95, 0),
     track(CHANNEL.reachOutsidePanel, 0, 0, 1.5, 0, 1.7, 1, 2.1, 1, 2.3, 0),
     track(CHANNEL.shiftForward, 0, SEAT_FORWARD, 0.62, SEAT_FORWARD, 1.46, 0),
-    track(CHANNEL.shiftSide, 0, SEAT_ASIDE, 1.32, SEAT_ASIDE, 1.77, 0),
+    track(CHANNEL.shiftSide, 0, SEAT_ASIDE, 0.9, SEAT_ASIDE, 1.35, BEHIND_DOOR, 1.85, BEHIND_DOOR, 2.15, 0),
     track(CHANNEL.bodyYaw, 0, TURN_TO_FRONT, 0.99, TURN_TO_FRONT, 1.82, 0),
     track(CHANNEL.seat, 0, 1, 0.7, 1, 1.26, 0),
     hold(CHANNEL.plant, 1),
