@@ -1158,6 +1158,12 @@ export class DeformableCar extends CarParts {
     if (v) this.updateHullHelper();
   }
 
+  /** Takes the car out of its scene, its loose parts too, which live in the world, and frees nothing yet (`dispose`). */
+  leaveScene(): void {
+    for (const p of this.parts) p.object.removeFromParent();
+    this.group.removeFromParent();
+  }
+
   dispose(): void {
     this.deform.disposeHelper();
     const free = (obj: THREE.Object3D) => {
