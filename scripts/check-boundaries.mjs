@@ -130,7 +130,7 @@ const HOT = {
   "src/game/vehicle/car.ts": ["raiseSkin", "settleOwed", "shellSkin", "fitCover", "layCover", "coverStale", "noteHang", "finishSkin", "seatLamps", "syncPose", "stepBreakage", "updateSkin", "restPointOf", "surfaceAt", "cutAt", "scrape", "holdRewroteNormals", "roundHeldShells", "unheldSerial", "takeNetState", "netFrame", "waitForSkin", "drawNetSkin", "enterNetView", "rideMoved"],
   "src/game/vehicle/seat-ride.ts": ["leanOf", "standUnder", "rideDoorCard", "frameOf", "poseOnPane"],
   "src/game/vehicle/held-round.ts": ["draw"],
-  "src/game/vehicle/written-version.ts": ["notePutBack", "writtenVersion"],
+  "src/game/vehicle/attribute-writes.ts": ["writtenVersion"],
   "src/game/vehicle/normal-smooth.ts": ["roundRaw", "listAround", "smoothNormalsNear"],
   "src/game/deform/fast-normals.ts": ["normalOf", "computeNormalsOf"],
   "src/game/vehicle/car-tyre-skin.ts": ["takeNormalsRewritten", "drawRound", "listChanged", "keepLifted", "indexOver", "liftSaggingSkin", "unheldSerial", "readWheels", "noteWheel"],

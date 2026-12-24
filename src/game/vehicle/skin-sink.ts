@@ -1,8 +1,8 @@
 import * as THREE from "three";
+import { writtenVersion } from "./attribute-writes.ts";
 import type { DetachPart } from "./car-core.ts";
 import { skinMoved, unreadSkin } from "./lamp-hold.ts";
 import type { PanelTies, RimRide, SinkRows, SkinPart } from "./panel-ties.ts";
-import { writtenVersion } from "./written-version.ts";
 
 /** A lid or door swung further than this (rad) stands open: the skin under it is seen. */
 const STANDS_OPEN = 0.05;

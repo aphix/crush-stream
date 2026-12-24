@@ -1,7 +1,7 @@
 import type * as THREE from "three";
 import { computeNormalsFast } from "../deform/fast-normals.ts";
 import { passesFor, smoothNormals, smoothNormalsNear } from "./normal-smooth.ts";
-import { writtenVersion } from "./written-version.ts";
+import { writesOf, writtenVersion } from "./attribute-writes.ts";
 
 /** Draws round a shell a tyre hold re-lifted on a frame its skin was not written, always from raw normals: rounding is not idempotent. */
 export class HeldRound {
@@ -17,7 +17,10 @@ export class HeldRound {
     const normals = geometry.getAttribute("normal") as THREE.BufferAttribute;
     const passes = passesFor(strength);
     const holdsOnly = writtenVersion(normals) === this.version + lays && passes === this.passes && restNormals === this.restNormals;
-    if (holdsOnly && lays === 0) return;
+    if (holdsOnly && lays === 0) {
+      writesOf(normals).keeps++;
+      return;
+    }
     if (!holdsOnly) this.tooMany = Infinity;
     const alone = holdsOnly && lays === 1 && n < this.tooMany;
     if (!alone || !smoothNormalsNear(geometry, rest, strength, restNormals, changed, n)) {

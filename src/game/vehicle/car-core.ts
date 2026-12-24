@@ -5,6 +5,7 @@ import { StreamedDeformation } from "../deform/streamed-deform.ts";
 import type { PointSkin } from "../deform/deform-rig.ts";
 import type { BodyPartName } from "../kernel/rig-spec.ts";
 import type { MaterialId } from "../kernel/material-ids.ts";
+import { writesOf } from "./attribute-writes.ts";
 import { BUMPER_F, BUMPER_R, LAMP_SEAT, LID, LIGHT_BAR } from "./constants.ts";
 import { computeNormalsFast } from "../deform/fast-normals.ts";
 import { PaintScrapes, paintCover, STROKE_BYTES } from "./paint-scrapes.ts";
@@ -568,9 +569,7 @@ export abstract class CarCore {
   protected readonly coverSkins = new Int32Array(2).fill(-1);
   /** What each cover was last laid by of the drawn skin (`CoverRide.reads`); its first number NaN: laid otherwise since. */
   private coverReads!: readonly Float32Array[];
-  /** Per cover, how often a new skin found it lying as it would be laid (`coverLies`): to `PoseBlend` it was written again, the same. */
-  readonly coverKeeps = new Int32Array(2);
-  /** Counts the writes of a cover's mesh: laid on the skin, or the push bar on it moved. */
+  /** Counts the writes of a cover's mesh, laid on the skin or its push bar moved, and the times it was found lying as it would be laid. */
   protected coverWrites = 0;
   /** What draws this car between two of its skin's writes and has its picture in the meshes now (`PoseBlend`): it puts back what was written there. */
   shownBlend: { putBack(): void } | null = null;
@@ -825,13 +824,11 @@ export abstract class CarCore {
   /** Whether bumper `i`'s cover, unmoved since it was last laid, lies on `skin` as it would be laid now: a tyre's hold lifts the arch and mostly leaves the bumpers' skin alone. */
   protected coverLies(i: number, skin: Float32Array): boolean {
     if (skinMoved(this.coverRides[i]!, skin, this.coverReads[i]!)) return false;
-    this.coverKeeps[i] = this.coverKeeps[i]! + 1;
+    const { geometry } = this.bumperMeshes[i]!;
+    writesOf(geometry.getAttribute("position")).keeps++;
+    writesOf(geometry.getAttribute("normal")).keeps++;
+    this.coverWrites++;
     return true;
-  }
-
-  /** Which bumper's mesh draws `geometry`; -1 for any other mesh. */
-  coverOf(geometry: THREE.BufferGeometry): number {
-    return this.bumperMeshes.findIndex((mesh) => mesh.geometry === geometry);
   }
 
   /** `p`, a bumper back at its seat (`resetVisual`): its cover as built. */

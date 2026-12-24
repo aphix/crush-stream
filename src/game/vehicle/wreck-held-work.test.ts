@@ -35,6 +35,8 @@ const FRAMES = 420;
 const UP_M = 0.08;
 const WORK_M = 0.03;
 const STRIKE_MPS = 9;
+/** Of every 20 frames the camera does not see the car on these: its parts and its hold wait, and are settled on the frame it is seen again. Its tail is struck out of view. */
+const awayOn = (f: number): boolean => f % 20 >= 8 && f % 20 < 14;
 
 const saved = { epicenter: epicenterValues(), tier: SMOOTHING_TIER.value };
 afterEach(() => {
@@ -113,6 +115,13 @@ function rearLaysOf(car: DeformableCar): number {
   return position.version;
 }
 
+/** The frame's last look at the car, as `flushVisibleSkins` has it: what waited while it was out of view is settled. */
+function settle(car: DeformableCar, away: boolean): void {
+  car.setHoldDeferred(away, away);
+  car.settleHold();
+  car.settleParts();
+}
+
 /** Films the car's life; `afresh`: with nothing kept from one asking to the next. */
 function film(afresh: boolean): Film {
   loadEpicenter(EPICENTER_AT_LOAD);
@@ -153,9 +162,12 @@ function film(afresh: boolean): Film {
     }
     if (car.crashed) for (const wheel of [0, 1]) car.wheels[wheel]!.position.y += UP_M + WORK_M * Math.sin(f / 4);
     if (afresh) forget(car);
+    car.setHoldDeferred(awayOn(f - 1), awayOn(f - 1));
     car.updateSkin();
     states.push(stateOf(car));
     blend.present(cars, ALPHA);
+    if (afresh) forget(car);
+    settle(car, awayOn(f));
     pictures.push(pictureOf(car));
     blend.restore();
   }
@@ -163,7 +175,7 @@ function film(afresh: boolean): Film {
   return { states, pictures, quiet: between(at[QUIET_FROM]!, at[DOOR_AT]!), struck: between(at[TAIL_AT]!, at[THROWN_AT]!), frozen };
 }
 
-describe("given a police car with a struck corner that drives on, its front wheels working in their arches, and is then opened, struck, thrown over, put back whole and struck again", () => {
+describe("given a police car with a struck corner that drives on in and out of view, its front wheels working in their arches, and is then opened, struck, thrown over, put back whole and struck again", () => {
   let kept: Film;
   let afresh: Film;
   beforeAll(() => {
