@@ -396,7 +396,7 @@ function quarterSpan(style: BodyStyle, quarter = drawnQuarter(style)): SideSpan 
 }
 
 /** How far (m) ahead of its square corner a chrome-trimmed quarter glass's own rear edge rounds into its top line (`cPillar.pinch`), 0 for a square one: without trim to cover the joint, the pane runs on square behind the sail that draws the line. */
-export function trimmedPinch(style: BodyStyle): number {
+function trimmedPinch(style: BodyStyle): number {
   return style.windowTrim === "chrome" && style.cPillar?.tip === undefined ? (style.cPillar?.pinch ?? 0) : 0;
 }
 
@@ -405,8 +405,10 @@ export function pinchedLineZ(tipZ: number, cornerZ: number, pinch: number, u: nu
   return (1 - u) ** 2 * tipZ + 2 * u * (1 - u) * cornerZ + u * u * (cornerZ + pinch);
 }
 
-/** The height shares of a pinched rear edge's rows: a quarter of its curve apart, about 12° a joint on the coupe. */
-const PINCH_ROW_TS = [0, 0.25, 0.5, 0.75, 1].map((u) => 1 - (1 - u) ** 2);
+/** The height shares of a pinched rear edge's rows: straight up to the middle of its curve, as the sail's edge is, then a quarter of the curve apart. */
+const PINCH_ROW_TS = [0, 0.5, 0.75, 1].map((u) => 1 - (1 - u) ** 2);
+/** The glass's line rounds into its top this much (m) further ahead than the sail's: the sail's edge runs in one chord from its ring at mid-curve to its front, up to 12 mm inside that line, and showed as a sliver of paint inside a bead laid on it. */
+const PINCH_CLEAR = 0.032;
 
 /** The quarter glass as drawn: `quarterSpan`, its rear edge on the pinched line where trim frames it (`trimmedPinch`). */
 function drawnQuarterSpan(style: BodyStyle): SideSpan {
@@ -414,7 +416,8 @@ function drawnQuarterSpan(style: BodyStyle): SideSpan {
   const pinch = trimmedPinch(style);
   if (pinch === 0) return span;
   const [tipZ, cornerZ] = [span.bot[0], span.top[0]];
-  return { bot: span.bot, top: [cornerZ + pinch, span.top[1]], rear: { z: (t) => pinchedLineZ(tipZ, cornerZ, pinch, 1 - Math.sqrt(1 - t)), ts: PINCH_ROW_TS } };
+  const reach = pinch + PINCH_CLEAR;
+  return { bot: span.bot, top: [cornerZ + reach, span.top[1]], rear: { z: (t) => pinchedLineZ(tipZ, cornerZ, reach, 1 - Math.sqrt(1 - t)), ts: PINCH_ROW_TS } };
 }
 
 /** A side pane is drawn in this many bands, belt to top: straight between its rows, so a part meeting its edge samples it at the rows. */

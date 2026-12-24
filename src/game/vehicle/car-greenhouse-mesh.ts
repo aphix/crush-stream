@@ -3,7 +3,7 @@ import { detAtan2, detCos, detSin, hypot2, hypot3 } from "../kernel/physics-core
 import type { BodyStyle, PillarSpan, YZ } from "./car-variants.ts";
 import { roofHinged } from "./hinge-spec.ts";
 import { aPillarTopZ, aPostRearZ, bPillarBand, beltX, beltY, cantDrop, doorGlassFrontZ, pillarBands, ROOF_DRIP, roofDrip, sideBowZ, WINDSHIELD_BOW } from "./car-lines.ts";
-import { domeFall, drawnQuarter, pinchedLineZ, quarterSillZs, rearGlassCornerZ, rearGlassInset, SIDE_PANE_ROWS, TRIM_PROUD, trimmedPinch, windshieldSideBase, windshieldSideX } from "./car-glass.ts";
+import { domeFall, drawnQuarter, pinchedLineZ, quarterSillZs, rearGlassCornerZ, rearGlassInset, SIDE_PANE_ROWS, TRIM_PROUD, windshieldSideBase, windshieldSideX } from "./car-glass.ts";
 import { splitCreases, splitLoftOnLowDiagonals } from "./car-crease.ts";
 import { bowPointAt, bowTurnSteps, type Bow } from "./car-curve.ts";
 import { drawnRoofTopY, roofEndAcross, roofEndBows, roofEndHeldZ, roofEndWeight, roofSourceZ, type RoofEnd } from "./car-roof-end.ts";
@@ -847,14 +847,10 @@ const SAIL_LID_SHUT = 0.004;
 const SAIL_CONTROL = 0.5;
 /** A flat sail (`cPillar.flat`) eases into the roof end's rolled section over this run (m) behind it unless `cPillar.blend` says otherwise. */
 const SAIL_ROLL_BLEND = 0.45;
-/** Points along a sail section's outer face (foot to head) and its inner face, and the chords each of its rounded edges spends: 30° each on a post's round, 45° on a flush sail's 5 mm beads. */
+/** Points along a sail section's outer face (foot to head) and its inner face, and the chords each of its rounded edges spends (30° each). */
 const SAIL_OUTER = 6;
 const SAIL_INNER = 4;
-const SAIL_EDGE_CHORDS = { post: 6, bead: 4 } as const;
-/** Under chrome trim a sail's edge stands this far (m) outside the window's line, so the chords between its rings (up to 3.5 mm inside the curve) stay under the bead. */
-const SAIL_TRIM_LAP = 0.0025;
-/** Where along the window's line (0 belt, 1 top) a pinched sail takes rings before its front end: mid-way, or two under trim, whose bead shows how far a chord strays. */
-const PINCH_RINGS = { plain: [0.5], trimmed: [0.4, 0.75] } as const;
+const SAIL_EDGE_CHORDS = 6;
 /** At the roof's rear end the sail's outer face runs from its foot onto the roof's roll, the roll's first chord halved (where it turns hardest) so the section turns under 35° at every point; `SAIL_OUTER` - 1 long. */
 const SAIL_ROOF_ROLL = [0, Math.PI / 12, Math.PI / 6, Math.PI / 3, Math.PI / 2] as const;
 /** A flush sail's head (`cPillar.flush`) stands this far (m) on the rear glass, a chrome bead's height, and laps the glass's edge this far: half the bead, so the seam lies under it. */
@@ -880,14 +876,18 @@ function onChords(points: Pt[], n: number): Pt[] {
 }
 
 /** Where a sail's end section lies on the deck: its outer points between its foot (0) and the deck's edge beside the lid (1). The first stays by the foot, so the roof's roll runs out straight into the haunch. */
-const SAIL_DECK_SHARES = [0.08, 0.45, 0.9] as const;
+const SAIL_DECK_SHARES = [0.08, 0.45, 0.8] as const;
+/** From there its last point climbs to the head on the rear glass: it stands this share of the way in, and this share up. */
+const SAIL_DECK_CLIMB = [0.72, 0.88] as const;
 
-/** Lays a sail's end section `ring` (`chords` a rounded edge) down on the body from its foot in to `deckEdge`, its head and the point beside it left over the rear glass's edge: standing, the end showed as a wall beside the deck lid. */
-function layOnDeck(ring: Pt[], deckEdge: Pt, chords: number): void {
+/** Lays a sail's end section `ring` down on the body from its foot in towards `deckEdge`, then up to its head on the rear glass's edge: standing, the end showed as a wall beside the deck lid. */
+function layOnDeck(ring: Pt[], deckEdge: Pt): void {
   const foot = ring[0]!;
   const onDeck = (share: number, under: number): Pt => ({ x: lerp(foot.x, deckEdge.x, share), y: lerp(foot.y, deckEdge.y - SAIL_SINK, share) - under });
   for (const [k, share] of SAIL_DECK_SHARES.entries()) ring[k + 1] = onDeck(share, 0);
-  const inner = SAIL_OUTER + chords - 1;
+  const [last, head] = [ring[SAIL_DECK_SHARES.length]!, ring[SAIL_OUTER - 1]!];
+  ring[SAIL_OUTER - 2] = { x: lerp(last.x, head.x, SAIL_DECK_CLIMB[0]), y: lerp(last.y, head.y, SAIL_DECK_CLIMB[1]) };
+  const inner = SAIL_OUTER + SAIL_EDGE_CHORDS - 1;
   for (let k = 1; k < SAIL_INNER - 1; k++) ring[inner + k] = onDeck(1 - k / (SAIL_INNER - 1), SAIL_FLUSH_STAND);
 }
 
@@ -911,8 +911,6 @@ function cPillarSail(sign: number, style: BodyStyle, { rb, rt, ft }: { rb: V3; r
   // quadratic Bézier (tip, corner, front), so the sail runs forward to its end and takes a ring at its middle.
   const pinch = style.cPillar?.pinch ?? 0;
   const frontZ = topZ + pinch;
-  const trimmed = trimmedPinch(style) > 0;
-  const lineTopY = trimmed ? glassTopY(frontZ, style) : topY;
   const bead = style.cPillar?.bead === true;
   const windowY = (z: number): number => {
     // At the tip itself too: an upright window edge (tip and top at one z) gives the front ring its whole run up from the belt.
@@ -922,10 +920,7 @@ function cPillarSail(sign: number, style: BodyStyle, { rb, rt, ft }: { rb: V3; r
     // z(u) = (1 - u)² tipZ + 2u(1 - u) topZ + u² frontZ, solved for u; y rises as 1 - (1 - u)² (the corner and front share topY).
     const [a, b, c] = [tipZ - 2 * topZ + frontZ, 2 * (topZ - tipZ), tipZ - Math.min(z, frontZ)];
     const u = Math.abs(a) < 1e-9 ? -c / b : (-b + Math.sqrt(b * b - 4 * a * c)) / (2 * a);
-    const y = lerp(tipY, lineTopY, 1 - (1 - u) ** 2);
-    if (!trimmed) return y;
-    const slope = ((1 - u) * (lineTopY - tipY)) / ((1 - u) * (topZ - tipZ) + u * pinch);
-    return y + SAIL_TRIM_LAP * Math.sqrt(1 + slope * slope);
+    return lerp(tipY, topY, 1 - (1 - u) ** 2);
   };
   const sweep = style.cPillar?.sweep ?? SAIL_SWEEP;
   const sweepZ = tipZ - sweep;
@@ -948,13 +943,12 @@ function cPillarSail(sign: number, style: BodyStyle, { rb, rt, ft }: { rb: V3; r
     // The D end's arc takes rings at its rearmost point, mid-arc and its tangent point, so the loft follows the round, not one chord.
     ...(dR > 0 ? [dZ - dR, dZ - dR * detSin(Math.PI / 4 + detAtan2(m, 1) / 2), dTangent] : []),
     roofEndZ,
-    ...(pinch > 0 ? [...PINCH_RINGS[trimmed ? "trimmed" : "plain"].map((u) => pinchedLineZ(tipZ, topZ, pinch, u)), frontZ] : [topZ]),
+    ...(pinch > 0 ? [pinchedLineZ(tipZ, topZ, pinch, 0.5), frontZ] : [topZ]),
   ]
     .filter((z) => z >= rear && z <= frontZ)
     .sort((a, b) => a - b)
     .filter((z, k, all) => k === 0 || z - all[k - 1]! > 1e-6);
   const r = SAIL_DEPTH / 2;
-  const chords = SAIL_EDGE_CHORDS[flush ? "bead" : "post"];
   // A flush head stands on the drawn glass (fallen with the dome, round at its top corners), lapping its side edge.
   const glassHead = (z: number): readonly [number, number] => {
     const p = rearGlassInset(style, z, SAIL_FLUSH_LAP, true);
@@ -1036,7 +1030,7 @@ function cPillarSail(sign: number, style: BodyStyle, { rb, rt, ft }: { rb: V3; r
       const [along, inward] = [edgeR * detSin(roll) * (s === 0 ? -1 : 1), roll === 0 ? depth : edgeR - edgeR * detCos(roll)];
       return { x: sign * (x + along * ux - inward * uy), y: y + along * uy + inward * ux };
     };
-    const edge = (s: number) => Array.from({ length: chords - 1 }, (_, j) => at(s, 0, (Math.PI * (j + 1)) / chords));
+    const edge = (s: number) => Array.from({ length: SAIL_EDGE_CHORDS - 1 }, (_, j) => at(s, 0, (Math.PI * (j + 1)) / SAIL_EDGE_CHORDS));
     return [
       // A flush head's control point lies near it, so the section turns hardest there: its outer points crowd toward both ends (the foot keeps its tangent).
       ...(endFace
@@ -1092,7 +1086,7 @@ function cPillarSail(sign: number, style: BodyStyle, { rb, rt, ft }: { rb: V3; r
   });
   if (style.cPillar?.flat === true && flush && style.boot.kind === "lid") {
     const { x, y } = sectionPoints(sampleSlice(zs[0]!, style.profile), style, "drawn").at(-2)!;
-    layOnDeck(rings[0]!, { x: sign * x, y }, chords);
+    layOnDeck(rings[0]!, { x: sign * x, y });
   }
   const sail = loftFromRings(rings, zs, 0, 1);
   // A curved roof's end head comes in over the glass, where the roof's end bows back with the glass top (`bowRoofEnds`, drawn on chords

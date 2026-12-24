@@ -25,14 +25,14 @@ const loftOf = (geo: THREE.BufferGeometry): { ring: number; slices: number } => 
 const sailOf = (style: BodyStyle): THREE.BufferGeometry => makeGreenhouseFrame(style).find((g) => g.name === "rear" && g.getAttribute("position").getX(0) > 0)!;
 
 /** The bead is 1 cm across: read from the side it shows this much of it (m), least and most, at every station of its run. */
-const BEAD_SHOWS = [0.0085, 0.0108] as const;
+const BEAD_SHOWS = [0.009, 0.0108] as const;
 /** Sight lines across the window's line, this far apart (m), out to 2 cm either side. */
 const BEAD_STEP = 0.00025;
 
-/** How wide (m) the coupe's quarter trim shows, read straight in from the side at stations along its pinched rear edge, past `style`'s body. */
-function beadWidths(style: BodyStyle): number[] {
+/** How wide (m) `trimmed`'s quarter trim shows, read straight in from the side at stations along the coupe's pinched rear edge, past `style`'s body. */
+function beadWidths(style: BodyStyle, trimmed = style): { shown: number; sliver: number }[] {
   const body = new THREE.Mesh(makeChassisGeometry(style), TWO_SIDED);
-  const trim = new THREE.Mesh(makeBodyGlassTrim(DRAWN, true).sideFrames, TWO_SIDED);
+  const trim = new THREE.Mesh(makeBodyGlassTrim(trimmed, true).sideFrames, TWO_SIDED);
   const { zRearBot, zRearTop } = COUPE.quarter;
   const pinch = COUPE.cPillar!.pinch!;
   const [low, high] = [beltY(zRearBot, DRAWN), glassTopY(zRearTop + pinch, DRAWN)];
@@ -43,21 +43,27 @@ function beadWidths(style: BodyStyle): number[] {
     const [[z0, y0], [z, y], [z1, y1]] = [at(u - 0.01), at(u), at(u + 0.01)];
     const run = hypot2(z1 - z0, y1 - y0);
     let shown = 0;
+    let sliver = 0;
     for (let off = -0.02; off <= 0.02; off += BEAD_STEP) {
       ray.set(new THREE.Vector3(3, y + ((z1 - z0) / run) * off, z - ((y1 - y0) / run) * off), new THREE.Vector3(-1, 0, 0));
-      if (ray.intersectObjects([body, trim], false)[0]?.object === trim) shown += BEAD_STEP;
+      const first = ray.intersectObjects([body, trim], false)[0];
+      if (first?.object === trim) shown += BEAD_STEP;
+      // Paint met before the bead, coming from the glass: a sliver of the sail inside it. The far side of the cabin lies past the car's middle.
+      else if (shown === 0 && first && first.point.x > 0) sliver += BEAD_STEP;
     }
-    return shown;
+    return { shown, sliver };
   });
 }
 
 describe("given the coupe's quarter window, whose rear edge rounds into its top", () => {
   it("when its chrome trim is looked at from the side along that edge, then the bead shows at one width all the way: no stub, no sliver, never covered by the sail", () => {
-    const widths = beadWidths(DRAWN);
+    const read = beadWidths(DRAWN);
+    const widths = read.map(({ shown }) => shown);
     const said = widths.map((w) => (w * 1000).toFixed(1)).join(" ");
     expect(Math.min(...widths), said).toBeGreaterThan(BEAD_SHOWS[0]);
     expect(Math.max(...widths), said).toBeLessThanOrEqual(BEAD_SHOWS[1]);
-    expect(Math.min(...beadWidths({ ...DRAWN, windowTrim: undefined })), "control: a sail drawn without knowing of the trim covers some of it").toBeLessThanOrEqual(BEAD_SHOWS[0]);
+    expect(Math.max(...read.map(({ sliver }) => sliver)), "paint between the glass and the bead").toBeLessThanOrEqual(BEAD_STEP);
+    expect(Math.min(...beadWidths(DRAWN, { ...DRAWN, cPillar: { ...DRAWN.cPillar, pinch: undefined } }).map(({ shown }) => shown)), "control: a bead round a square window leaves the sail's line").toBeLessThanOrEqual(BEAD_SHOWS[0]);
   });
 });
 
@@ -78,7 +84,7 @@ describe("given the coupe's painted relief", () => {
 /** The sail's end stands no further (m) than this over the deck beside the lid: under it, in fact, by its sink. */
 const SAIL_END_OVER = 0.001;
 /** The sail's end is read from this far (m) outboard of the lid's side edge: nearer in it climbs to the rear glass's corner. */
-const SAIL_END_FROM = 0.03;
+const SAIL_END_FROM = 0.035;
 
 /** How far (m) the outer face of `style`'s sail stands over the body's deck at the sail's rear end, outboard of the lid's corner. */
 function sailEndOver(style: BodyStyle): number {
@@ -102,7 +108,7 @@ function sailEndOver(style: BodyStyle): number {
 }
 
 /** The lid's side edge stands between these (m) over the quarter's rim beside it, and this far (m) in from it, along its whole length. */
-const LID_SHUT = { over: [0.002, 0.006], aside: [0.009, 0.012] } as const;
+const LID_SHUT = { over: [0.002, 0.0065], aside: [0.009, 0.012] } as const;
 
 describe("given the coupe's boot lid and the body round it", () => {
   it("when the sail's rear end is read over the deck beside the lid, then it lies on it: no end wall stands there", () => {

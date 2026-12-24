@@ -147,6 +147,7 @@ export const COUPE: BodyStyle = {
     flat: true,
     corner: 0.8,
     pinch: 0.074,
+    rollShare: 0.55,
     bead: true,
     blend: 0.55,
     // Ahead of the roof end the sail takes the roll's own shape most of the way to the roof's cant lip, so less of the lip overhangs its face as a fin; more reads over the shape-rate row's bar.
@@ -173,7 +174,7 @@ export const COUPE: BodyStyle = {
   tubs: [[-0.9, 0.7, 0.3]],
   rearDoorSeam: null,
   /** Reference top plate: the deck lid's seam stands at |x| .54 from the glass base to the tail. */
-  boot: { kind: "lid", z0: -1.5, z1: -2.04, origin: [0.975, -1.5], lip: { rise: 0.02, depth: 0.08 }, flush: true, halfWidth: 0.54, deckRings: 8 },
+  boot: { kind: "lid", z0: -1.5, z1: -2.04, origin: [0.975, -1.5], lip: { rise: 0.02, depth: 0.08 }, flush: true, halfWidth: 0.54 },
   lamps: {
     head: [0.5, 0.59],
     tail: [0.37, 0.675],
