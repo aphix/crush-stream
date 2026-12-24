@@ -87,6 +87,7 @@ export class PoseSmoothing {
   /**
    * Civilian `civilian`'s brain pose (`pose`'s x, z, yaw, speed and stride) becomes what is drawn: her spot a low-pass of the brain's (never over `MAX_LAG` behind), her speed the metres that
    * drawn spot moved a second, her stride phase on by those metres (at the stride length that pace takes, as the foot cops'), her facing turned at a limited rate. The first drawn frame, or a jump past `TELEPORT`, copies the brain's.
+   * On a stoop's spur she sets off only as she comes to face her way: gliding backwards up the steps as she turns round took her feet through the next riser.
    */
   walk(civilian: number, pose: ActivityPose): void {
     if (civilian === this.steady) return;
@@ -101,7 +102,10 @@ export class PoseSmoothing {
       this.drawnPhase[civilian] = pose.stride;
       return;
     }
-    const left = gap * (1 - this.posShare);
+    const off = pose.yaw - this.drawnYaw[civilian]!;
+    const onSteps = pose.onSpur ? 1 : 0;
+    const facing = 1 - onSteps * (1 - Math.max(0, Math.cos(off)));
+    const left = gap * (1 - this.posShare * facing);
     const behind = Math.min(left, MAX_LAG);
     const share = 1 - behind / (gap + STILL_SPEED);
     const stepX = dx * share;
@@ -113,7 +117,6 @@ export class PoseSmoothing {
     const speed = this.drawnSpeed[civilian]!;
     this.drawnPhase[civilian]! += metres * Math.min(STRIDE_RADIANS_PER_METRE, RUN_RADIANS_PER_SECOND / (speed + STILL_SPEED));
     const reach = MAX_TURN_RATE * this.frameSeconds;
-    const off = pose.yaw - this.drawnYaw[civilian]!;
     const turn = (off - TWO_PI * Math.floor((off + Math.PI) / TWO_PI)) * this.yawShare;
     this.drawnYaw[civilian]! += Math.max(-reach, Math.min(reach, turn));
     pose.x = this.drawnX[civilian]!;

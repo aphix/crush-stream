@@ -339,9 +339,10 @@ const DUCK_PITCH = 0.4;
 const DUCK_HEAD = 0.2;
 /** Seated, she turns her chest this far (rad) to the door while her hand is on its inner handle: it is beside her shoulder, and square to the nose her elbow bends back through her chest. */
 const DOOR_TWIST = -DRIVER_SIDE * 0.25;
-const bothFeet = (field: keyof typeof LEG, ...pairs: number[]): TrackSpec[] => [track(leg(MAIN, field), ...pairs), track(leg(OTHER, field), ...pairs)];
+/** A foot is lifted this high (m) over the car's sill, whose top is 0.235 up and 0.44 to 0.54 out from the seat. */
+const OVER_SILL = 0.25;
 
-/** Into the car by the driver's door: a hand on the handle as it opens, a step back, in and round and down, a hand on the inner handle to pull it shut. She stands still at the door spot until the step in. */
+/** Into the car by the driver's door: a hand on the handle as it opens, a step back, the right foot in over the sill, round and down, the left foot after it, a hand on the inner handle to pull it shut. She stands still at the door spot until the step in. */
 const CAR_IN: ClipSpec = {
   blendIn: 0.25,
   blendOut: 0,
@@ -354,9 +355,12 @@ const CAR_IN: ClipSpec = {
     track(CHANNEL.shiftSide, 0, 0, 1.05, 0, 1.75, SEAT_ASIDE),
     track(CHANNEL.bodyYaw, 0, 0, 1.05, 0, 1.6, TURN_TO_FRONT),
     track(CHANNEL.seat, 0, 0, 1.3, 0, 1.9, 1),
-    track(CHANNEL.plant, 0, 0, 1.2, 0, 1.5, 1),
-    ...bothFeet("footZ", 0, 0, 1.2, 0, 1.6, CAR_DOOR.footAhead),
-    track(CHANNEL.footRaise, 0, 0, 1.4, 0, 1.9, CAR_DOOR.floorRise),
+    hold(CHANNEL.plant, 1),
+    track(leg(MAIN, "footZ"), 0, 0, 1, 0, 1.25, 0.42, 1.5, 0.55, 1.7, CAR_DOOR.footAhead),
+    track(leg(MAIN, "raise"), 0, 0, 1.05, 0, 1.2, OVER_SILL, 1.43, OVER_SILL, 1.6, CAR_DOOR.floorRise),
+    track(leg(OTHER, "footZ"), 0, 0, 1.35, 0, 1.8, CAR_DOOR.footAhead),
+    track(leg(OTHER, "out"), 0, 0, 1.25, 0, 1.48, 0.42, 1.75, 0),
+    track(leg(OTHER, "raise"), 0, 0, 1.35, 0, 1.5, OVER_SILL, 1.62, OVER_SILL, 1.8, CAR_DOOR.floorRise),
     track(CHANNEL.torsoPitch, 0, 0, 0.25, 0.08, 1.05, 0.1, 1.3, DUCK_PITCH, 1.7, DUCK_PITCH, 2, SEATED_PITCH, 2.6, SEATED_PITCH),
     track(CHANNEL.headPitch, 0, 0, 1.3, DUCK_HEAD, 1.7, DUCK_HEAD, 2, 0),
     ...bothArms("swing", (channel) => track(channel, 0, 0, 1.6, 0, 2, LAP_SWING)),
@@ -364,7 +368,7 @@ const CAR_IN: ClipSpec = {
   ],
 };
 
-/** Out of the car: a hand on the inner handle pushes the door open, up and round and out, a hand on the outer panel shoves it shut. She starts seated and ends standing at the door spot. */
+/** Out of the car: a hand on the inner handle pushes the door open, the left foot out over the sill, up and round and out onto it, the right foot after it, a hand on the outer panel shoves it shut. She starts seated and ends standing at the door spot. */
 const CAR_OUT: ClipSpec = {
   blendIn: 0,
   blendOut: 0.3,
@@ -377,9 +381,12 @@ const CAR_OUT: ClipSpec = {
     track(CHANNEL.shiftSide, 0, SEAT_ASIDE, 0.8, SEAT_ASIDE, 1.5, 0),
     track(CHANNEL.bodyYaw, 0, TURN_TO_FRONT, 0.7, TURN_TO_FRONT, 1.3, 0),
     track(CHANNEL.seat, 0, 1, 0.85, 1, 1.4, 0),
-    track(CHANNEL.plant, 0, 1, 1.2, 1, 1.5, 0),
-    ...bothFeet("footZ", 0, CAR_DOOR.footAhead, 0.9, CAR_DOOR.footAhead, 1.4, 0),
-    track(CHANNEL.footRaise, 0, CAR_DOOR.floorRise, 0.9, CAR_DOOR.floorRise, 1.4, 0),
+    hold(CHANNEL.plant, 1),
+    track(leg(OTHER, "footZ"), 0, CAR_DOOR.footAhead, 0.75, CAR_DOOR.footAhead, 1.1, -0.28, 1.25, -0.2, 1.5, 0),
+    track(leg(OTHER, "out"), 0, 0, 0.75, 0, 0.95, 0.3, 1.2, 0),
+    track(leg(OTHER, "raise"), 0, CAR_DOOR.floorRise, 0.75, CAR_DOOR.floorRise, 0.9, OVER_SILL, 1.14, OVER_SILL, 1.27, 0),
+    track(leg(MAIN, "footZ"), 0, CAR_DOOR.footAhead, 0.9, CAR_DOOR.footAhead, 1.3, 0.12, 1.5, 0),
+    track(leg(MAIN, "raise"), 0, CAR_DOOR.floorRise, 0.95, CAR_DOOR.floorRise, 1.1, OVER_SILL, 1.34, OVER_SILL, 1.5, 0),
     track(CHANNEL.torsoPitch, 0, SEATED_PITCH, 0.8, SEATED_PITCH, 1.1, DUCK_PITCH, 1.4, 0.3, 1.8, 0.05, 2.4, 0),
     track(CHANNEL.headPitch, 0, 0, 1.1, DUCK_HEAD, 1.5, 0, 2.4, 0),
     ...bothArms("swing", (channel) => track(channel, 0, LAP_SWING, 0.9, LAP_SWING, 1.5, 0)),

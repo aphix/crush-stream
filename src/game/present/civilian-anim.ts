@@ -629,7 +629,7 @@ function solveLegs(sink: PoseSink, slot: number): void {
       seatQuery[FOOT_TURN] = over;
       readFootRise(sink, slot);
     }
-    scratch[SOLVE_DOWN] = (hipY - seatQuery[FOOT_RISE]! - channels[CHANNEL.footRaise]!) / Math.cos(channels[leg + LEG.out]!);
+    scratch[SOLVE_DOWN] = (hipY - seatQuery[FOOT_RISE]! - channels[leg + LEG.raise]!) / Math.cos(channels[leg + LEG.out]!);
     solveTwoBone();
     channels[leg + LEG.swing] = channels[leg + LEG.swing]! + plant * (scratch[SOLVE_LINE]! - scratch[SOLVE_OFFSET]! - channels[leg + LEG.swing]!);
     channels[leg + LEG.knee] = channels[leg + LEG.knee]! + plant * (scratch[SOLVE_BEND]! - channels[leg + LEG.knee]!);
