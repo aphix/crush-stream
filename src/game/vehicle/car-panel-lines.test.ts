@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { makeChassisGeometry } from "./car-chassis-mesh.ts";
-import { makeBodyChromeStrips, makeBodyGlassTrim, pinchedLineZ } from "./car-glass.ts";
+import { makeBodyChromeStrips, makeBodyGlassTrim, makeRearSideGlass, pinchedLineZ } from "./car-glass.ts";
 import { makeGreenhouseFrame } from "./car-greenhouse-mesh.ts";
 import { beltY } from "./car-lines.ts";
 import { glassTopY, lerp, makeTrunkGeometry, ROCKER } from "./car-mesh.ts";
@@ -64,6 +64,36 @@ describe("given the coupe's quarter window, whose rear edge rounds into its top"
     expect(Math.max(...widths), said).toBeLessThanOrEqual(BEAD_SHOWS[1]);
     expect(Math.max(...read.map(({ sliver }) => sliver)), "paint between the glass and the bead").toBeLessThanOrEqual(BEAD_STEP);
     expect(Math.min(...beadWidths(DRAWN, { ...DRAWN, cPillar: { ...DRAWN.cPillar, pinch: undefined } }).map(({ shown }) => shown)), "control: a bead round a square window leaves the sail's line").toBeLessThanOrEqual(BEAD_SHOWS[0]);
+  });
+});
+
+/** Where the slit behind the bead's top end is looked for (m): z and y ranges, a ray each `SLIT_STEP`, from eyes level with it, over it and ahead of it. */
+const SLIT = { z: [-0.72, -0.6], y: [1.15, 1.195] } as const;
+const SLIT_STEP = 0.0015;
+const SLIT_EYES = [[2.2, 1.35, -1.5], [2.2, 1.9, -1.6], [3.2, 1.3, -0.9], [2.4, 1.4, 0.4]] as const;
+
+/** How many rays at the front end of `style`'s quarter window's curve pass into the cabin between the roof, the sail and, with `fitted`, the glass and its bead. */
+function slitRays(style: BodyStyle, fitted: boolean): number {
+  const parts = [new THREE.Mesh(makeChassisGeometry(style), new THREE.MeshBasicMaterial())];
+  if (fitted) parts.push(new THREE.Mesh(makeBodyGlassTrim(style, true).sideFrames, new THREE.MeshBasicMaterial()), new THREE.Mesh(makeRearSideGlass(1, style), TWO_SIDED));
+  const ray = new THREE.Raycaster();
+  let through = 0;
+  for (const [x, y, z] of SLIT_EYES) {
+    const eye = new THREE.Vector3(x, y, z);
+    for (let atZ = SLIT.z[0]; atZ <= SLIT.z[1]; atZ += SLIT_STEP) {
+      for (let atY = SLIT.y[0]; atY <= SLIT.y[1]; atY += SLIT_STEP) {
+        ray.set(eye, new THREE.Vector3(0.608, atY, atZ).sub(eye).normalize());
+        if ((ray.intersectObjects(parts, false)[0]?.point.x ?? 0) < 0.45) through++;
+      }
+    }
+  }
+  return through;
+}
+
+describe("given the front end of that curve, where the glass, its bead, the sail and the roof's edge meet", () => {
+  it("when it is looked at from level, from over it and from ahead, then no ray passes between them into the cabin", () => {
+    expect(slitRays(DRAWN, true)).toBe(0);
+    expect(slitRays(DRAWN, false), "control: the window without its glass and bead").toBeGreaterThan(100);
   });
 });
 

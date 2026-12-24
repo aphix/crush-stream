@@ -407,8 +407,10 @@ export function pinchedLineZ(tipZ: number, cornerZ: number, pinch: number, u: nu
 
 /** The height shares of a pinched rear edge's rows: straight up to the middle of its curve, as the sail's edge is, then a quarter of the curve apart. */
 const PINCH_ROW_TS = [0, 0.5, 0.75, 1].map((u) => 1 - (1 - u) ** 2);
-/** The glass's line rounds into its top this much (m) further ahead than the sail's: the sail's edge runs in one chord from its ring at mid-curve to its front, up to 12 mm inside that line, and showed as a sliver of paint inside a bead laid on it. */
-const PINCH_CLEAR = 0.032;
+/** The glass's line runs ahead of the sail's by up to this much (m) toward the front of its curve: the sail's edge is one chord from its ring at mid-curve to its front, up to 12 mm inside that line, and showed as a sliver of paint inside a bead laid on it. */
+const PINCH_CLEAR = 0.03;
+/** Its front corner stands this far (m) ahead of the sail's front end: further, and a slit opens between the bead, the sail's end and the roof's edge. */
+const PINCH_FRONT = 0.004;
 
 /** The quarter glass as drawn: `quarterSpan`, its rear edge on the pinched line where trim frames it (`trimmedPinch`). */
 function drawnQuarterSpan(style: BodyStyle): SideSpan {
@@ -416,8 +418,11 @@ function drawnQuarterSpan(style: BodyStyle): SideSpan {
   const pinch = trimmedPinch(style);
   if (pinch === 0) return span;
   const [tipZ, cornerZ] = [span.bot[0], span.top[0]];
-  const reach = pinch + PINCH_CLEAR;
-  return { bot: span.bot, top: [cornerZ + reach, span.top[1]], rear: { z: (t) => pinchedLineZ(tipZ, cornerZ, reach, 1 - Math.sqrt(1 - t)), ts: PINCH_ROW_TS } };
+  const z = (t: number) => {
+    const u = 1 - Math.sqrt(1 - t);
+    return pinchedLineZ(tipZ, cornerZ, pinch, u) + (u < 1 ? u * u * PINCH_CLEAR : PINCH_FRONT);
+  };
+  return { bot: span.bot, top: [z(1), span.top[1]], rear: { z, ts: PINCH_ROW_TS } };
 }
 
 /** A side pane is drawn in this many bands, belt to top: straight between its rows, so a part meeting its edge samples it at the rows. */
