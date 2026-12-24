@@ -66,7 +66,7 @@ export interface BenchParts {
   renderer: GameRenderer;
   /** The WebGPU adapter's name; null under WebGL, whose device name is read from its context. */
   adapterName: string | null;
-  cine: Pick<Cinematics, "render" | "tier" | "marks" | "gpuMs">;
+  cine: Pick<Cinematics, "render" | "tier" | "marks" | "gpuMs" | "post">;
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   sun: THREE.DirectionalLight;
@@ -549,7 +549,7 @@ export function settingsOf(parts: BenchParts, hud: Record<string, unknown>, top:
     sceneScale: parts.quality.pixelRatio,
     deviceRatio: Math.round(devicePixelRatio * 1000) / 1000,
     canvas: `${size.width}x${size.height}`,
-    antialias: webgl?.getContext().getContextAttributes()?.antialias === true || sceneSamples(parts.cine.tier, devicePixelRatio, parts.cine.marks.phone) > 0,
+    antialias: webgl === null ? (parts.cine.post.gpuSamples ?? 0) > 0 : webgl.getContext().getContextAttributes()?.antialias === true || sceneSamples(parts.cine.tier, devicePixelRatio, parts.cine.marks.phone) > 0,
     toneMapping: renderer.toneMapping,
     night: hud[SETTING_KEY.night] === true,
     wet: hud[SETTING_KEY.wet] === true,

@@ -16,13 +16,12 @@ import { composeFrame } from "./post-nodes.ts";
 import { SceneEnvironment } from "./scene-environment.ts";
 import { nodeFormOf } from "./shader-port.ts";
 import { splitSlotNodes } from "./slot-nodes.ts";
+import { endUntoned, renderUntoned, skipToneMapping } from "./untoned-nodes.ts";
 import { budgetedVelocity, budgetVelocityAttributes, REACTIVE_OUTPUT, sceneOutputs } from "./velocity-nodes.ts";
 
 /** What the WebGL renderer is given (`makeRenderer`): the clear colour, ACES at the game's exposure, PCF shadows. */
 const CLEAR_COLOR = 0x12141a;
 const TONE_MAPPING_EXPOSURE = 1.45;
-/** Every post chain a tier can pick. */
-const POST_KINDS: readonly PostKind[] = ["none", "low", "high"];
 
 /** The renderer the frame's pipelines draw with, and what the game keeps beside it. */
 type FrameRenderer = { renderer: WebGPURenderer; looks: LookChains; environment: SceneEnvironment };
@@ -70,10 +69,11 @@ function postChain(renderer: WebGPURenderer, chain: { output: Node<"vec4">; disp
 /**
  * One frame pipeline: the scene pass alone or, when `upscaled`, the scene drawn at `fraction` of the canvas per side and reconstructed to the canvas by the upscaler (the velocity it writes is
  * `budgetedVelocity`), then the post chain `kind` (`setPost`). The post chain takes bloom and the boost's taps from the render-resolution scene and everything else from the upscaled colour.
+ * With `samples` the pass resolves its colour as it ends and keeps neither multisampled texture: nothing reads the scene's depth after a native pass.
  * The scene pass, and so every material's pipeline compiled for it, outlives a change of post chain.
  */
-export function makeFramePipeline({ renderer, looks, environment }: FrameRenderer, scene: THREE.Scene, camera: THREE.Camera, upscaled: boolean, fraction: number, kind: PostKind, drive: PostDrive): FramePipeline {
-  const scenePass = pass(scene, camera);
+export function makeFramePipeline({ renderer, looks, environment }: FrameRenderer, scene: THREE.Scene, camera: THREE.Camera, upscaled: boolean, fraction: number, samples: number, kind: PostKind, drive: PostDrive): FramePipeline {
+  const scenePass = pass(scene, camera, { samples, storeMultisampledColorBuffer: false, storeMultisampledDepthBuffer: false });
   const sceneColour = scenePass.getTextureNode("output");
   const disposers: (() => void)[] = [() => scenePass.dispose()];
   let colour: Node<"vec4"> = scenePass;
@@ -97,7 +97,9 @@ export function makeFramePipeline({ renderer, looks, environment }: FrameRendere
   const draw = (chain: RenderPipeline): void => {
     reset();
     environment.follow(scene);
-    chain.render();
+    endUntoned();
+    if (chain.outputColorTransform) renderUntoned(chain, scene, renderer.toneMappingExposure);
+    else chain.render();
   };
   return {
     render: () => draw(pipeline),
@@ -107,8 +109,8 @@ export function makeFramePipeline({ renderer, looks, environment }: FrameRendere
       // three takes its list of draws before its first pause, so the scene is whole in view only until then.
       await insideARender(renderer, () => allInView(scene, () => scenePass.compileAsync(renderer)));
     },
-    prime: () => {
-      for (const next of POST_KINDS) draw(chains.of(next));
+    prime: (kinds) => {
+      for (const next of kinds) draw(chains.of(next));
     },
     compileLooks: (other, step) => looks.buildOthers(scene, { target: scenePass.renderTarget, mrt: scenePass.getMRT() }, other, step),
     setPost: (next) => {
@@ -140,7 +142,7 @@ type MaterialLibrary = { fromMaterial(material: THREE.Material): THREE.Material 
 /**
  * Makes every node material three builds from a game material wear that material's node patches (`patchMaterial`), says once of each GLSL
  * hook with no node form that it does nothing, gives a `ShaderMaterial` that has a port (`portShader`) its node material, and one that has none a material that draws nothing, in place of three's error on every build.
- * It also splits each texture slot's shared node by whether three reads its texture with a sampler (`splitSlotNodes`).
+ * It also splits each texture slot's shared node by whether three reads its texture with a sampler (`splitSlotNodes`), and gives `toneMapped` off its meaning (`skipToneMapping`).
  */
 export function installNodePatches(library: MaterialLibrary): void {
   splitSlotNodes();
@@ -157,6 +159,7 @@ export function installNodePatches(library: MaterialLibrary): void {
       // A point is one pixel on WebGPU: its sprite map has no uv to read there, and three reads the map off the source material.
       if (built instanceof PointsNodeMaterial) built.colorNode = vec4(materialProperty("color", "color"), 1);
       applyNodePatches(material, built);
+      if (!material.toneMapped) skipToneMapping(built);
       observeGameUpdates(built);
       if (hasUnportedHook(material)) notYetOnWebGpu(`the GLSL hook of "${material.name || material.type}"`);
     }
@@ -183,6 +186,7 @@ export function watchDeviceLoss(renderer: WebGPURenderer): (listener: (loss: Dev
  * three never falls back to a WebGL2 backend on this canvas (it would take the canvas's context); that it did not is asserted.
  */
 export async function bootWebGpu(canvas: HTMLCanvasElement, gpu: GpuDevice): Promise<WebGpuBoot> {
+  // `antialias` is the canvas's, which takes one full-screen triangle; the scene's edges are its pass's (`makeFramePipeline`).
   const renderer = new WebGPURenderer({ canvas, antialias: false, alpha: false, trackTimestamp: true, device: gpu.device });
   await renderer.init();
   if (!(renderer.backend instanceof WebGPUBackend)) throw new Error("three chose a backend other than WebGPU's on a WebGPU device");
@@ -198,7 +202,7 @@ export async function bootWebGpu(canvas: HTMLCanvasElement, gpu: GpuDevice): Pro
   sendAttributesOnChange(renderer);
   sendUniformsOnChange(renderer);
   const drawing = { renderer, looks: new LookChains(renderer), environment: new SceneEnvironment() };
-  const frame = new GpuFrame((scene, camera, upscaled, fraction, kind, drive) => makeFramePipeline(drawing, scene, camera, upscaled, fraction, kind, drive));
+  const frame = new GpuFrame((scene, camera, upscaled, fraction, samples, kind, drive) => makeFramePipeline(drawing, scene, camera, upscaled, fraction, samples, kind, drive));
   // `await window.__crushGpuCost(240)` reads the per-pass GPU and CPU table at the page's current Scale.
   Reflect.set(window, "__crushGpuCost", (frames = 120) => measureGpuCost(renderer, frame, frames));
   // three drops its timestamp queries when the device lacks `timestamp-query`, and every resolve then answers nothing.

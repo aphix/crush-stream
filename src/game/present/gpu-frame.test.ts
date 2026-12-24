@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import { element, stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { GpuFrame, PostChains, type FramePipeline, type PostKind } from "./gpu-frame.ts";
-import { PostFX } from "./engine-post.ts";
+import { FX_TIERS, PostFX } from "./engine-post.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { NO_MOTION } from "../vehicle/seat-motion.ts";
 
@@ -23,13 +23,13 @@ describe("given a pipeline's post chains", () => {
   });
 });
 
-type Built = { upscaled: boolean; fraction: number; fractions: number[]; posts: PostKind[]; scene: THREE.Scene; renders: number; compiles: number; resets: number; disposed: boolean };
+type Built = { upscaled: boolean; fraction: number; samples: number; fractions: number[]; posts: PostKind[]; primed: PostKind[]; scene: THREE.Scene; renders: number; compiles: number; resets: number; disposed: boolean };
 
 /** A pipeline maker that counts what it is asked for and what its pipelines were told; `compile` is what each pipeline's compile does. */
 function countingMaker(compile: (record: Built) => Promise<void> = () => Promise.resolve()) {
   const built: Built[] = [];
-  const maker = (scene: THREE.Scene, _camera: THREE.Camera, upscaled: boolean, fraction: number): FramePipeline => {
-    const record: Built = { upscaled, fraction, fractions: [], posts: [], scene, renders: 0, compiles: 0, resets: 0, disposed: false };
+  const maker = (scene: THREE.Scene, _camera: THREE.Camera, upscaled: boolean, fraction: number, samples: number): FramePipeline => {
+    const record: Built = { upscaled, fraction, samples, fractions: [], posts: [], primed: [], scene, renders: 0, compiles: 0, resets: 0, disposed: false };
     built.push(record);
     return {
       render: () => void record.renders++,
@@ -39,7 +39,7 @@ function countingMaker(compile: (record: Built) => Promise<void> = () => Promise
         record.compiles++;
         await compile(record);
       },
-      prime() {},
+      prime: (kinds) => void record.primed.push(...kinds),
       compileLooks: () => Promise.resolve(),
       reset: () => void record.resets++,
       dispose: () => void (record.disposed = true),
@@ -212,6 +212,58 @@ describe("given the post chain handed the WebGPU frame", () => {
     }
     expect(built.map((pipeline) => pipeline.upscaled).join(","), "pipelines built").toBe("false,true");
     expect(built[1]!.fractions.join(","), "resized").toBe("0.5,0.75");
+  });
+
+  /** A desktop's WebGPU post chain, and the MSAA samples of the pass that draws a frame at `tier`, as the pipeline that drew it was made and as the chain tells the bench card. */
+  const desktop = (deviceRatio: number, upscaled: boolean) => {
+    const { built, maker } = countingMaker();
+    const frame = new GpuFrame(maker);
+    const post = new PostFX(renderer, deviceRatio, frame);
+    post.setRender(upscaled, 0.5);
+    const samplesAt = (tier: (typeof FX_TIERS)[number]): string => {
+      const before = built.map(({ renders }) => renders);
+      post.setTier(tier);
+      post.render(scene, camera, frameSeconds);
+      const drew = built.filter(({ renders }, at) => renders > (before[at] ?? 0)).map(({ samples }) => samples);
+      return `${tier} ${drew.join()} told ${post.gpuSamples}`;
+    };
+    return { built, frame, post, samplesAt };
+  };
+  // The native counts are what WebGL's frame has: its scene target's at the post tiers, its canvas's 4 at the plain tiers on a device of ratio 1.
+  const samplesCases = [
+    { it: "at native size on a device of pixel ratio 1", deviceRatio: 1, upscaled: false, expected: "off 4 told 4, minimal 4 told 4, low 4 told 4, high 4 told 4, ultra 4 told 4" },
+    { it: "at native size on a device of pixel ratio 2", deviceRatio: 2, upscaled: false, expected: "off 0 told 0, minimal 0 told 0, low 0 told 0, high 4 told 4, ultra 4 told 4" },
+    { it: "upscaled on a device of pixel ratio 1", deviceRatio: 1, upscaled: true, expected: "off 0 told 0, minimal 0 told 0, low 0 told 0, high 0 told 0, ultra 0 told 0" },
+    { it: "upscaled on a device of pixel ratio 2", deviceRatio: 2, upscaled: true, expected: "off 0 told 0, minimal 0 told 0, low 0 told 0, high 0 told 0, ultra 0 told 0" },
+  ] as const;
+  for (const testCase of samplesCases) {
+    it(`when each FX tier draws a frame ${testCase.it}, then its scene has the samples ${testCase.expected}`, () => {
+      const { samplesAt } = desktop(testCase.deviceRatio, testCase.upscaled);
+      expect(FX_TIERS.map(samplesAt).join(", ")).toBe(testCase.expected);
+    });
+  }
+
+  it("when the FX tier goes up and down on a device of pixel ratio 2, where tiers differ in samples, then the three pipelines made with the first frame draw every tier and none is made or let go", () => {
+    const { built, samplesAt } = desktop(2, false);
+    for (const tier of [...FX_TIERS, ...FX_TIERS]) samplesAt(tier);
+    expect(built.map(({ upscaled, samples }) => `${upscaled ? "upscaled" : "native"} ${samples}`).join(", "), "pipelines made").toBe("native 0, native 4, upscaled 0");
+    expect(built.map(({ renders }) => renders).join(), "frames each drew").toBe("6,4,0");
+    expect(built.filter(({ disposed }) => disposed), "let go").toHaveLength(0);
+  });
+
+  it("when that frame is compiled and primed at boot, then every pipeline is compiled once and draws only the post chains it can be asked for", async () => {
+    const { built, frame } = desktop(2, false);
+    await frame.compile(scene, camera);
+    await frame.prime();
+    expect(built.map(({ compiles }) => compiles).join(), "compiles").toBe("1,1,1");
+    expect(built.map(({ primed }) => primed.join("+")).join(", "), "chains drawn").toBe("none+low, high, none+low+high");
+  });
+
+  it("when the device is a phone, then no tier has samples and one native pipeline draws them all", () => {
+    const { built, post, samplesAt } = desktop(1, false);
+    post.phone = true;
+    expect(FX_TIERS.map(samplesAt).join(", ")).toBe("off 0 told 0, minimal 0 told 0, low 0 told 0, high 0 told 0, ultra 0 told 0");
+    expect(built.map(({ renders }) => renders).join(), "frames the native and the upscaled pipeline drew").toBe("5,0");
   });
 
   it("when the page draws with WebGL and the ratio is set, then nothing happens and the renderer draws the frame", () => {

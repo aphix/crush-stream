@@ -4,6 +4,7 @@ import { NodeMaterial, type Node, type TextureNode } from "three/webgpu";
 import { BACKDROP_NODE_PATCH, FAR_DEPTH as BACKDROP_FAR_DEPTH } from "./sky-backdrop.ts";
 import { FAR_DEPTH, MID_ELEVATION, SKY_DOME_NAME, SKY_DOME_PORT } from "./sky-dome.ts";
 import { CLOUD_DRIFT, CLOUD_SCALE, STAR_CELLS, SUN_DISC, SUN_GLOW, SUN_RADIUS } from "./sky-procedural.ts";
+import { skipToneMapping } from "./untoned-nodes.ts";
 
 const TURN = 2 * Math.PI;
 /** The picture's row is kept this far (of its height) from either edge, so the wrap never samples past the strip. */
@@ -179,6 +180,7 @@ function skyDomeMaterial(source: THREE.ShaderMaterial): NodeMaterial {
   // The colour, not the whole fragment: only the colour path writes the scene pass's velocity target.
   material.colorNode = fragment();
   material.toneMapped = false;
+  skipToneMapping(material);
   material.depthWrite = false;
   material.side = source.side;
   material.fog = false;

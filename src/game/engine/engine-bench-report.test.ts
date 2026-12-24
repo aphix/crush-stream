@@ -229,6 +229,7 @@ describe("given the bench result of a phone running the city course (the results
     const card = describeBench({ ...RESULT, renderer: "webgpu", run: { ...RESULT.run, options: { loop: true, epi: true, whole: false, ultra: false } }, settings: { ...RESULT.settings, pixelRatio: 1.5, sceneScale: 0.5, quality: { draw: "auto", scale: "0.5", shadow: "auto", pinned: "" }, depth: null } });
     expect(card.find((l) => l.startsWith("run options:")), "the options line").toBe("run options: Loop on, Epicenter on, Whole too off, Ultra off");
     expect(card.find((l) => l.startsWith("quality:")), "the quality line").toBe("quality: draw auto, scale 0.5 (scene drawn at 0.5, upscaled to the canvas's 1.5), shadows auto");
+    expect(card.find((l) => l.startsWith("shadows ")), "what smooths its edges").toContain("canvas 1373x618, no MSAA (the upscaler smooths edges)   fx density");
   });
 
   test("when an extended run measured every FX tier at render scales 0.5, 1 and 2, then the card has one line a cell, each naming its tier and scale", () => {

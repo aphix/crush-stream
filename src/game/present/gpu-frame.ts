@@ -6,18 +6,20 @@ import type { OtherLook } from "./look-chains.ts";
 
 /** The smallest share of the canvas (per side) the scene is drawn at: Scale's 0.25 floor on Auto's largest canvas (1.5) is 0.17. */
 const MIN_FRACTION = 0.1;
+/** The upscaler smooths edges itself from one jittered sample a pixel: its compute passes bind no multisampled texture, and WebGPU has no depth resolve to give them. */
+const UPSCALED_SAMPLES = 0;
 
 /**
  * What one drawn frame is on the WebGPU path: a pipeline that renders the scene (through the upscaler or not, then the post chain) to the canvas. `setFraction` resizes the scene pass of an upscaling
- * pipeline in place; `setPost` changes the post chain after the scene pass; `compile` makes what its scene pass draws; `prime` draws every post chain once; `compileLooks` makes the other look of what its
- * scene pass has drawn (`LookChains.buildOthers`); `reset` puts the renderer's target and outputs back to the canvas's.
+ * pipeline in place; `setPost` changes the post chain after the scene pass; `compile` makes what its scene pass draws; `prime` draws the post chains of `kinds` once; `compileLooks` makes the other look of
+ * what its scene pass has drawn (`LookChains.buildOthers`); `reset` puts the renderer's target and outputs back to the canvas's.
  */
 export type FramePipeline = {
   render(): void;
   setFraction(fraction: number): void;
   setPost(kind: PostKind): void;
   compile(): Promise<void>;
-  prime(): void;
+  prime(kinds: readonly PostKind[]): void;
   compileLooks(other: OtherLook, step: () => Promise<boolean>): Promise<void>;
   reset(): void;
   dispose(): void;
@@ -26,6 +28,7 @@ export type FramePipeline = {
 
 /** The post chain a frame runs: none (off, minimal), the low tier's, or the high tier's (also ultra's). */
 export type PostKind = "none" | "low" | "high";
+const POST_KINDS: readonly PostKind[] = ["none", "low", "high"];
 
 /**
  * One pipeline's post chains, each built the first time its kind is picked and kept until the pipeline goes: a change of FX tier (Auto's, the bench's
@@ -71,8 +74,8 @@ export class PostDrive {
   readonly center = new THREE.Vector2(0.5, 0.5);
 }
 
-/** Builds the pipeline for `scene` seen by `camera`, upscaling from `fraction` of the canvas per side when `upscaled`, with the post chain `kind`, whose strengths it reads from `drive`. */
-type PipelineMaker = (scene: THREE.Scene, camera: THREE.Camera, upscaled: boolean, fraction: number, kind: PostKind, drive: PostDrive) => FramePipeline;
+/** Builds the pipeline for `scene` seen by `camera`, its scene pass with `samples` of MSAA, upscaling from `fraction` of the canvas per side when `upscaled`, with the post chain `kind`, whose strengths it reads from `drive`. */
+type PipelineMaker = (scene: THREE.Scene, camera: THREE.Camera, upscaled: boolean, fraction: number, samples: number, kind: PostKind, drive: PostDrive) => FramePipeline;
 /** The adapter's name (what `deviceClass` reads in place of a GL renderer string) and the device already requested from it, so the renderer never takes a canvas context of its own to fall back on. */
 export type GpuDevice = { name: string; device: object };
 
@@ -82,19 +85,24 @@ export type DeviceLoss = { message: string; reason: string | null };
 /** A booted WebGPU renderer, its frame, the adapter's name (what `deviceClass` reads in place of a GL renderer string), whether its render passes are timed (the device has `timestamp-query`), how to hear that its device was lost, and its PMREM prefilter for the outdoor environments. */
 export type WebGpuBoot = { renderer: WebGPURenderer; frame: GpuFrame; adapterName: string; timed: boolean; onLost(listener: (loss: DeviceLoss) => void): void; prefilter(equirect: THREE.Texture): THREE.Texture };
 
-/** A pipeline and the post chain it last ran. */
-type Kept = { pipeline: FramePipeline; kind: PostKind };
+/** A pipeline, the MSAA samples of its scene pass and the post chain it last ran. */
+type Kept = { pipeline: FramePipeline; samples: number; kind: PostKind };
 
 /**
- * The WebGPU frame. The native pipeline and the upscaled one are both built for the scene and camera drawn and kept for the page's life, so a Scale switch only picks which draws; `compile`
- * makes both ready (three keys a material's pipeline by the pass that draws it, so only the passes drawn later are worth compiling). A different scene or camera builds both again.
+ * The WebGPU frame. A native pipeline for each count of MSAA samples the FX tiers ask for (`samplesOf`) and the upscaled one are built for the scene and camera drawn and kept for the page's life, so a switch
+ * of Scale or tier only picks which draws: a GPU pipeline is made for one sample count, and changing a pass's would make every material's again in that frame. `compile` makes them all ready.
  */
 export class GpuFrame {
   /** The composite's strengths: `PostFX.render` writes them, the pipeline reads them. */
   readonly drive = new PostDrive();
+  /** The MSAA samples the scene has at native size under each post chain, asked when the pipelines are built. */
+  samplesOf: (kind: PostKind) => number = () => 0;
   private readonly makePipeline: PipelineMaker;
-  private native: Kept | null = null;
+  /** The native pipeline each post chain draws with: one, shared, where their samples are the same. */
+  private native: Record<PostKind, Kept> | null = null;
   private upscaledKept: Kept | null = null;
+  /** Every pipeline built, once each. */
+  private kept: readonly Kept[] = [];
   private builtScene: THREE.Scene | null = null;
   private builtCamera: THREE.Camera | null = null;
   private upscaled = false;
@@ -133,23 +141,28 @@ export class GpuFrame {
 
   /** The drawing pipeline's upscaler: null when drawing native or before the first draw. */
   upscaler(): Upscaler | null {
-    return (this.upscaled ? this.upscaledKept : this.native)?.pipeline.upscaler?.() ?? null;
+    return this.drawing()?.pipeline.upscaler?.() ?? null;
+  }
+
+  /** The MSAA samples of the scene pass that draws; 0 before the first draw. */
+  get samples(): number {
+    return this.drawing()?.samples ?? 0;
   }
 
   /** Puts the renderer's target and outputs back to the canvas's: a compile in flight leaves its pass's on it between its steps, for whatever draws next. */
   clean(): void {
-    this.native?.pipeline.reset();
+    this.kept[0]?.pipeline.reset();
   }
 
-  /** Compiles what the scene pass of each pipeline draws, one pipeline after another and one call after another. Resolves when both are ready; a failed compile is logged, and the first draw makes what is left. */
+  /** Compiles what the scene pass of each pipeline draws, one pipeline after another and one call after another. Resolves when all are ready; a failed compile is logged, and the first draw makes what is left. */
   async compile(scene: THREE.Scene, camera: THREE.Camera): Promise<void> {
     this.build(scene, camera);
     await this.inTurn((pipeline) => pipeline.compile());
   }
 
-  /** Under the boot veil every post chain of both pipelines draws once, as the GLSL chain's do (`PostFX.prime`): its shaders, targets and pipelines are made there, not in the frame a tier first picks it. */
+  /** Under the boot veil every post chain each pipeline can be asked for draws once, as the GLSL chain's do (`PostFX.prime`): its shaders, targets and pipelines are made there, not in the frame a tier first picks it. */
   async prime(): Promise<void> {
-    await this.inTurn(async (pipeline) => pipeline.prime());
+    await this.inTurn(async (pipeline) => pipeline.prime(POST_KINDS.filter((kind) => pipeline === this.upscaledKept?.pipeline || pipeline === this.native?.[kind].pipeline)));
   }
 
   /** Makes ready the look a change of FX tier would give what each pipeline has drawn (`other` puts it on a material), a few ms at a time with `step` between, so the switch builds nothing. `step` answering false ends it. */
@@ -158,32 +171,37 @@ export class GpuFrame {
   }
 
   dispose(): void {
-    this.native?.pipeline.dispose();
-    this.upscaledKept?.pipeline.dispose();
+    for (const { pipeline } of this.kept) pipeline.dispose();
+    this.kept = [];
     this.native = null;
     this.upscaledKept = null;
   }
 
-  /** `work` on both pipelines once the compiles asked for before it are done. */
+  /** `work` on every pipeline once the compiles asked for before it are done. */
   private inTurn(work: (pipeline: FramePipeline) => Promise<void>): Promise<void> {
-    this.compiling = this.workBoth(this.compiling, work);
+    this.compiling = this.workOnAll(this.compiling, work);
     return this.compiling;
   }
 
-  private async workBoth(turn: Promise<void>, work: (pipeline: FramePipeline) => Promise<void>): Promise<void> {
+  private async workOnAll(turn: Promise<void>, work: (pipeline: FramePipeline) => Promise<void>): Promise<void> {
     await turn;
-    for (const kept of [this.native, this.upscaledKept]) {
+    for (const { pipeline } of this.kept) {
       try {
-        if (kept !== null) await work(kept.pipeline);
+        await work(pipeline);
       } catch (err) {
         console.error("Crush Stream pipeline compile failed", err);
       }
     }
   }
 
+  /** The pipeline the Scale and the post chain asked for pick; null before the first draw. */
+  private drawing(): Kept | null {
+    return this.upscaled ? this.upscaledKept : (this.native?.[this.kind] ?? null);
+  }
+
   private pickFor(scene: THREE.Scene, camera: THREE.Camera): Kept {
     this.build(scene, camera);
-    const kept = this.upscaled ? this.upscaledKept! : this.native!;
+    const kept = this.drawing()!;
     if (kept.kind !== this.kind) {
       kept.pipeline.setPost(this.kind);
       kept.kind = this.kind;
@@ -194,8 +212,17 @@ export class GpuFrame {
   private build(scene: THREE.Scene, camera: THREE.Camera): void {
     if (this.native !== null && this.builtScene === scene && this.builtCamera === camera) return;
     this.dispose();
-    this.native = { pipeline: this.makePipeline(scene, camera, false, this.fraction, this.kind, this.drive), kind: this.kind };
-    this.upscaledKept = { pipeline: this.makePipeline(scene, camera, true, this.fraction, this.kind, this.drive), kind: this.kind };
+    const make = (upscaled: boolean, samples: number, kind: PostKind): Kept => ({ pipeline: this.makePipeline(scene, camera, upscaled, this.fraction, samples, kind, this.drive), samples, kind });
+    const bySamples = new Map<number, Kept>();
+    const nativeFor = (kind: PostKind): Kept => {
+      const samples = this.samplesOf(kind);
+      const kept = bySamples.get(samples) ?? make(false, samples, kind);
+      bySamples.set(samples, kept);
+      return kept;
+    };
+    this.native = { none: nativeFor("none"), low: nativeFor("low"), high: nativeFor("high") };
+    this.upscaledKept = make(true, UPSCALED_SAMPLES, this.kind);
+    this.kept = [...bySamples.values(), this.upscaledKept];
     this.builtScene = scene;
     this.builtCamera = camera;
   }
