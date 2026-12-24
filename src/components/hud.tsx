@@ -89,7 +89,7 @@ const CAM_LABEL: Record<NonNullable<CrashHudState["cam"]>, string> = { third: "C
 
 const SCENE_KEYS: [string, string][] = [
   ["Space", "Pause / play"],
-  ["R", "Reset"],
+  ["R", "Reset (on foot: hold)"],
   ["L", "Loop"],
   ...SCENE_KEY_BINDINGS.map((binding): [string, string] => [binding.label, sceneLabel(binding.scene)]),
   ["H", "In a race: race view · full menu"],
@@ -637,7 +637,7 @@ function Dock(props: HudProps & { raceCommand: (cmd: RaceCommand) => void; setti
         // A race or derby restarts the whole match, so only the sandbox's reset (which does put a wreck right) hints.
         className={cn(BAR_BUTTON, state.fleetView && resetGlow(state) && RESET_GLOW)}
         aria-label="Reset crash"
-        title="Reset (R)"
+        title={state.foot?.arms ? "Reset (hold R)" : "Reset (R)"}
       >
         <RotateCcw />
       </Button>

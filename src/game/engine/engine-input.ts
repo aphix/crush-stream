@@ -27,7 +27,7 @@ import type { SceneId } from "../scenes/scene-id.ts";
 import { SCENE_KEY_SCENES, SEAT_KEYS, TETHER_KEYS } from "./engine-keys.ts";
 import { MouseLook } from "./mouse-look.ts";
 import { PAD_BUTTON, type TouchPad } from "../vehicle/gamepad.ts";
-import { ResetHold } from "../hud/reset-hold.ts";
+import { FOOT_RESET_HOLD, ResetHold } from "../hud/reset-hold.ts";
 import type { BenchParts } from "./bench-measure.ts";
 import { DETAIL_LEVELS } from "../present/car-detail.ts";
 import { EngineRigs } from "./engine-rigs.ts";
@@ -1003,10 +1003,13 @@ export abstract class EngineInput extends EngineRigs {
   /** Keys released while the tab is unfocused never send keyup; drop them all. */
   protected onBlur = (): void => {
     this.keys.clear();
+    this.footResetHeld = -1;
   };
 
-  /** The reset control (R, D-pad ↓, the thumb pad's button) from press to release: a tap resets as it did, a hold puts the car back with its damage kept. */
+  /** The reset control at the wheel (R, D-pad ↓, the thumb pad's button) from press to release: a tap resets as it did, a hold puts the car back with its damage kept. */
   private readonly resetHold = new ResetHold();
+  /** Seconds a reset press made on foot has been held; negative with none, so one left over from the wheel, a pause or a lost focus never counts. */
+  private footResetHeld = -1;
   /** R went down since the last poll (a press shorter than a frame still counts). */
   private resetKeyed = false;
 
@@ -1052,20 +1055,36 @@ export abstract class EngineInput extends EngineRigs {
   /**
    * A race's reset control, once per frame: R, the pad's D-pad ↓ and the thumb pad's button are one control. A tap resets as it
    * did (repaired, after its pause) on the release; a hold (`RESET_HOLD`) puts the car back at once, damage kept, whatever the
-   * race's reset rule (no-reset races too). The prompt's tap (`edge` with no hold) is a tap.
+   * race's reset rule (no-reset races too). The prompt's tap (`edge` with no hold) is a tap. On foot only the touch button taps (`footResetDue`).
    */
   private stepReset(race: boolean, padDown: boolean, wallDt: number, edge = false): void {
     const keyed = this.resetKeyed;
     this.resetKeyed = false;
-    if (!race) {
+    const down = this.keys.has(SEAT_KEYS.reset) || padDown;
+    const touched = edge && (!padDown || (this.touch.held & (1 << PAD_BUTTON.down)) !== 0);
+    const footDue = this.footResetDue(race && this.onFoot.active && this.playing, keyed || (edge && !touched), down, wallDt);
+    if (this.onFoot.active) {
+      this.resetHold.cancel(down);
+      if (footDue || (race && touched)) this.requestRespawn();
+    } else if (!race) {
       this.resetHold.cancel();
     } else {
-      const act = this.resetHold.step(this.keys.has(SEAT_KEYS.reset) || keyed || padDown, wallDt);
+      const act = this.resetHold.step(down || keyed, wallDt);
       if (act === "tap") this.requestRespawn();
       else if (act === "hold") this.requestHoldReset();
       else if (edge && !padDown) this.requestRespawn();
     }
     this.race.holdFill = this.resetHold.fill;
+  }
+
+  /** Whether R or D-pad ↓, `pressed` on foot, has now been held for `FOOT_RESET_HOLD` in one go; true once a press. A slip would lose him his place. */
+  private footResetDue(offered: boolean, pressed: boolean, down: boolean, wallDt: number): boolean {
+    if (!offered || !down) this.footResetHeld = -1;
+    else if (pressed) this.footResetHeld = 0;
+    else if (this.footResetHeld >= 0) this.footResetHeld += wallDt;
+    if (this.footResetHeld < FOOT_RESET_HOLD) return false;
+    this.footResetHeld = -1;
+    return true;
   }
 
   /** Pad buttons during a race (no menu up): Start / Back pause, LB/RB spectate, B view, D-pad ↓ respawn. */
