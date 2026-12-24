@@ -4,6 +4,8 @@ import type { WebGPURenderer } from "three/webgpu";
 import "../kernel/rapier-node.test-util.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { HudStore } from "../hud/hud-store.ts";
+import { SkidMarks } from "../present/engine-marks.ts";
+import { PostFX } from "../present/engine-post.ts";
 import { GpuFrame, type FramePipeline } from "../present/gpu-frame.ts";
 import { shaderRenderer } from "../present/wgsl-build.test-util.ts";
 import { frame, newBeat, type Beat } from "./bench-frame.ts";
@@ -88,7 +90,7 @@ async function bootStubEngine(hud: HudStore): Promise<CrashEngine> {
 /** `engine`'s bench parts with the cine's GPU timer replaced by `gpuMs`. */
 function partsReading(engine: CrashEngine, gpuMs: () => number): BenchParts {
   const real = engine.benchParts();
-  return { ...real, cine: { render() {}, tier: real.cine.tier, marks: real.cine.marks, gpuMs } };
+  return { ...real, cine: { render() {}, tier: real.cine.tier, marks: real.cine.marks, gpuMs, post: real.cine.post } };
 }
 
 /** One bench frame; how many times the stand-in pipeline drew in it. */
@@ -169,6 +171,20 @@ describe("given the bench's counters and timer on a page drawing with WebGPU, on
     const device = await deviceOf(parts, 0.1, null);
     expect(device.gpu).toBe(ADAPTER);
     expect(device.gpuMasked).toBe(false);
+  });
+
+  it("when a desktop's high tier draws at native size and then through the upscaler, then the card says MSAA of the native scene alone: the upscaled one has none", () => {
+    const parts = engine.benchParts();
+    const post = new PostFX(parts.renderer, 1, new GpuFrame(() => pipelineOn(engine["webgpu"]!.renderer)));
+    post.setTier("high");
+    const cine = { render() {}, tier: "high", marks: new SkidMarks(1), gpuMs: () => -1, post } as const;
+    const saysMsaa = (upscaled: boolean): boolean => {
+      post.setRender(upscaled, 0.5);
+      post.render(parts.scene, parts.camera, FRAME_MS / 1000);
+      return settingsOf({ ...parts, cine }, { ...hud.get() }, "high").antialias;
+    };
+    expect(saysMsaa(false), "native").toBe(true);
+    expect(saysMsaa(true), "upscaled").toBe(false);
   });
 });
 

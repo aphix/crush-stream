@@ -274,6 +274,15 @@ export function sceneSamples(tier: FxTier, deviceRatio: number, phone: boolean):
   return SCENE_SAMPLES[tier][deviceRatio <= 1 ? 0 : 1];
 }
 
+/** The MSAA samples a WebGL canvas made with `antialias` has in the desktop browsers. */
+const CANVAS_SAMPLES = 4;
+
+/** The samples WebGPU's scene pass has at native size, as WebGL's frame does: its scene target's, and on the plain tiers, which WebGL draws straight to the canvas, the canvas's (`makeRenderer`). */
+function nativeSamples(kind: PostKind, deviceRatio: number, phone: boolean): number {
+  if (kind !== "none") return sceneSamples(kind, deviceRatio, phone);
+  return !phone && deviceRatio <= 1 ? CANVAS_SAMPLES : 0;
+}
+
 /**
  * Post chain behind one `render(scene, camera)` call. The scene renders linear HDR into a half-float target
  * (MSAA at the tiers and device pixel ratios `sceneSamples` gives it), bloom is a dual-filter mip chain, and one composite pass writes the canvas.
@@ -335,6 +344,7 @@ export class PostFX {
     this.glRenderer = glRendererOf(renderer);
     this.frame = frame;
     this.deviceRatio = deviceRatio;
+    if (frame !== null) frame.samplesOf = (kind) => nativeSamples(kind, deviceRatio, this.phone);
     const blit = (frag: string, extra: Record<string, THREE.IUniform>, defines: Record<string, string> = {}) =>
       new THREE.ShaderMaterial({
         vertexShader: VERT,
@@ -391,6 +401,11 @@ export class PostFX {
 
   get tier(): FxTier {
     return this.tierNow;
+  }
+
+  /** The MSAA samples of the pass WebGPU draws the scene in; null on WebGL. */
+  get gpuSamples(): number | null {
+    return this.frame?.samples ?? null;
   }
 
   /**
