@@ -88,7 +88,7 @@ export class Ultra {
   private readonly env: THREE.Texture;
   private readonly sets: Record<SurfaceRole, PbrSet>;
   /** What the engine had before `enable`; null while off. */
-  private before: { exposure: number; radius: number } | null = null;
+  private before: { exposure: number } | null = null;
 
   private constructor(host: UltraHost, env: THREE.Texture, sets: Record<SurfaceRole, PbrSet>) {
     this.host = host;
@@ -121,7 +121,7 @@ export class Ultra {
     if (this.on) return;
     const { renderer, scene, stage } = this.host;
     const shadow = stage.sun.shadow;
-    this.before = { exposure: renderer.toneMappingExposure, radius: shadow.radius };
+    this.before = { exposure: renderer.toneMappingExposure };
     this.on = true;
     this.wear(true);
     scene.environmentRotation.y = envYaw(this.sunDir.copy(stage.sun.position).sub(stage.sun.target.position));
@@ -139,15 +139,13 @@ export class Ultra {
     this.on = false;
     this.before = null;
     const { renderer, scene, stage } = this.host;
-    const shadow = stage.sun.shadow;
     this.wear(false);
     scene.environmentRotation.set(0, 0, 0);
     stage.envGain = 1;
     scene.environmentIntensity = stage.envIntensity;
     renderer.toneMappingExposure = before.exposure;
+    // The sun's edge is the stage's again from its next frame (`setSkyTier`).
     stage.setUltraShadow(0);
-    shadow.radius = before.radius;
-
     this.host.queueWarm();
   }
 

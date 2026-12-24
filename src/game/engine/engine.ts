@@ -11,7 +11,7 @@ import { PISTON_ORBIT_RATE, PistonBank } from "../present/engine-pistons.ts";
 import { DoorRam } from "../present/engine-doors.ts";
 import { sliceSpeed } from "../contact/sat.ts";
 import { PACE_BUDGET_MS, SimPacer } from "./sim-pace.ts";
-import { QUALITY_QUERY, SETTING_KEY } from "./constants.ts";
+import { QUALITY_QUERY, SETTING_KEY, SUN_EDGE_QUERY } from "./constants.ts";
 import { PoseBlend } from "../present/pose-blend.ts";
 import { INITIAL_HUD, type HudStore } from "../hud/hud-store.ts";
 import { easeTimeScale, PRE_IMPACT_LEAD, preImpact, stepPhase, struck } from "../match/phase.ts";
@@ -505,6 +505,8 @@ export class CrashEngine extends EngineGarage {
     this.cine.marks.phone = !desktop;
     this.cine.post.phone = !desktop;
     this.stage.phone = !desktop;
+    // `?sunedge=0` keeps desktop High's plain sun shadow edge for the session (bench A/B).
+    this.stage.hardSun = new URLSearchParams(window.location.search).get(SUN_EDGE_QUERY) === "0";
     setReliefDevice(desktop);
     this.cine.setTier(fxParam === "ultra" ? "high" : (fxParam ?? INITIAL_HUD.fxTier));
     // `?sky=0|1|auto|on|off` pins the Sky setting for the session (bench A/B).
