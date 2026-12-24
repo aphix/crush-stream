@@ -158,8 +158,10 @@ export class PartSeat extends THREE.Object3D {
   }
 
   /** Frees a torn part's clone even while it is off the seat. */
-  dispose(): void {
+  override dispose(): void {
+    super.dispose();
     this.looseMesh?.geometry.dispose();
+    this.looseMesh?.dispose();
   }
 }
 
