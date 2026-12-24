@@ -805,6 +805,7 @@ describe(`given a hatchback crushed against a wall at ${KERNEL_ROW_KPH} km/h, it
     expect(outcome.lift.some((lift, point) => lift !== reference.lift[point]), "a sag pass over larger tyres must not match").toBeTruthy();
   });
 
+  // Blind to the lists of near vertices (`Carried.moved`): the dropped wheel's row holds those.
   for (const { which, label } of skinCases) {
     it(`when its ${label} is held each frame while its wheels bob and steer, it is dented again and then reset, then every drawn vertex and normal is a skin's held for the first time that frame bit for bit`, () => {
       const { car } = fixture;
