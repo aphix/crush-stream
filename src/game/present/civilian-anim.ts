@@ -465,8 +465,9 @@ const SEATED_EASE_M = 0.09;
 /** How far (m) a shoe's toe stands ahead of its ankle, and its corners to either side: the foot part's far end. */
 const TOE_AHEAD = PARTS[10].c[2] + PARTS[10].h[2];
 const SHOE_ASIDE = PARTS[10].h[0];
-/** Going up, a foot looks this much (m) past its toe for the next tread, half a riser's ease: it is on top of the step when the toe gets to the riser. */
-const CLIMB_TOE_M = 0.07;
+/** Going up, a foot looks this much (m) past its toe for the next tread and rises over this much: it is on top of the step when the toe gets to the riser, the stout man's too, whose shoe is 43 mm longer than the foot part. */
+const CLIMB_TOE_M = 0.08;
+const CLIMB_EASE_M = 0.12;
 /** Turning round on the steps, it looks this much (m) past its whole outline: sideways on, toe, heel and side swing at the riser faster than she walks at it. */
 const TURNING_LOOK_M = 0.1;
 /** That look comes in over this much (rad) of the turn: all at once, both feet hop to the next tread. */
@@ -552,9 +553,10 @@ function readTread(pose: ActivityPose, seated: boolean): void {
   footZ[HEEL_AT] = footZ[ANKLE_AT]! - cosine * heelBehind - sine * aside;
   footX[OTHER_HEEL_AT] = footX[ANKLE_AT]! - sine * heelBehind - cosine * aside;
   footZ[OTHER_HEEL_AT] = footZ[ANKLE_AT]! - cosine * heelBehind + sine * aside;
+  const ease = seated ? SEATED_EASE_M : scratch[CLIMB]! > NEGLIGIBLE_WEIGHT ? CLIMB_EASE_M : undefined;
   let highest = 0;
   for (let sample = 0; sample < FOOT_SAMPLES; sample++) {
-    pose.stoops!.liftFeet(footX, footZ, footY, sample, seated ? SEATED_EASE_M : undefined);
+    pose.stoops!.liftFeet(footX, footZ, footY, sample, ease);
     highest = Math.max(highest, footY[sample]!);
   }
   scratch[TREAD] = highest;

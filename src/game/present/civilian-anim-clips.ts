@@ -340,7 +340,7 @@ const TURN_TO_FRONT = DRIVER_SIDE * (Math.PI / 2);
 const STEP_BACK = -0.35;
 /** She ducks under the door frame, head and back (rad). */
 const DUCK_PITCH = 0.37;
-const DUCK_HEAD = 0.2;
+const DUCK_HEAD = 0.25;
 /** Seated, she turns her chest this far (rad) to the door while her hand is on its inner handle: it is beside her shoulder, and square to the nose her elbow bends back through her chest. */
 const DOOR_TWIST = -DRIVER_SIDE * 0.25;
 /** A foot is lifted this high (m) over the car's sill, whose top is 0.235 up and 0.44 to 0.54 out from the seat. */
@@ -384,15 +384,15 @@ const CAR_OUT: ClipSpec = {
     track(CHANNEL.shiftForward, 0, SEAT_FORWARD, 0.78, SEAT_FORWARD, 1.54, 0),
     track(CHANNEL.shiftSide, 0, SEAT_ASIDE, 0.69, SEAT_ASIDE, 1.54, 0),
     track(CHANNEL.bodyYaw, 0, TURN_TO_FRONT, 1.03, TURN_TO_FRONT, 1.53, 0),
-    track(CHANNEL.seat, 0, 1, 0.75, 1, 1.33, 0),
+    track(CHANNEL.seat, 0, 1, 0.76, 1, 1.34, 0),
     hold(CHANNEL.plant, 1),
     track(leg(OTHER, "footZ"), 0, CAR_DOOR.footAhead, 0.79, CAR_DOOR.footAhead, 1.05, 0.49, 1.25, 0),
     track(leg(OTHER, "out"), 0, 0, 0.79, 0, 1.05, 0.89, 1.25, 0),
-    track(leg(OTHER, "raise"), 0, CAR_DOOR.floorRise, 0.79, CAR_DOOR.floorRise, 0.99, OVER_SILL, 1.09, OVER_SILL, 1.25, 0),
+    track(leg(OTHER, "raise"), 0, CAR_DOOR.floorRise, 0.79, CAR_DOOR.floorRise, 0.97, OVER_SILL, 1.09, OVER_SILL, 1.25, 0),
     track(leg(MAIN, "footZ"), 0, CAR_DOOR.footAhead, 1.1, CAR_DOOR.footAhead, 1.4, 0.56, 1.68, 0),
     track(leg(MAIN, "raise"), 0, CAR_DOOR.floorRise, 1.1, CAR_DOOR.floorRise, 1.3, OVER_SILL, 1.54, OVER_SILL, 1.68, 0),
     track(CHANNEL.torsoPitch, 0, SEATED_PITCH, 0.8, SEATED_PITCH, 1.25, DUCK_PITCH, 1.4, DUCK_PITCH, 1.8, 0.05, 2.4, 0),
-    track(CHANNEL.headPitch, 0, 0, 1.1, DUCK_HEAD, 1.5, 0, 2.4, 0),
+    track(CHANNEL.headPitch, 0, 0, 1.1, DUCK_HEAD, 1.25, DUCK_HEAD, 1.5, 0, 2.4, 0),
     ...bothArms("swing", (channel) => track(channel, 0, LAP_SWING, 0.9, LAP_SWING, 1.5, 0)),
     ...bothArms("elbow", (channel) => track(channel, 0, LAP_ELBOW, 0.9, LAP_ELBOW, 1.5, 0)),
   ],
