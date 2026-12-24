@@ -52,7 +52,8 @@ function chaseRound(track: Track, course: Sight): () => number {
 }
 
 describe("given the chase camera on a car swinging from wall to wall round a walled course", () => {
-  for (const { course, json } of [{ course: "city", json: city }, { course: "figure-8", json: figure8 }] as const) {
+  // Figure-8 first: after the city, V8 has already optimised the road-height call and this course would pass without the cure.
+  for (const { course, json } of [{ course: "figure-8", json: figure8 }, { course: "city", json: city }] as const) {
     it(`when a window of frames is driven on ${course}, then the camera and its clearance from the walls allocate no more than ${BOUND_B} bytes a frame`, () => {
       const track = new Track(json);
       setGround(track.ground());
