@@ -212,6 +212,66 @@ describe("given a police car with a struck corner that drives on in and out of v
   });
 });
 
+/** Of `SEEN_LATER_FRAMES` frames, one step each: the skin is written again as it stood on the first of the two the camera does not see the car on, and its tail is struck two after it is seen again. */
+const SEEN_LATER_FRAMES = 7;
+const OWED_AT = 1;
+const SEEN_AT = 3;
+const STRUCK_AT = 5;
+
+/** The pictures of a dented car standing still, seen again after its skin was written out of view; `afresh`: with nothing kept from one asking to the next. */
+function seenLater(afresh: boolean): string[] {
+  const car = buildCar("sedan", "sedan");
+  runWall(20, 0.4, "front", { car });
+  car.updateSkin();
+  const cars = [car];
+  const world = newWorld(cars);
+  const blend = new PoseBlend();
+  const pictures: string[] = [];
+  for (let f = 0; f < SEEN_LATER_FRAMES; f++) {
+    const away = f >= OWED_AT && f < SEEN_AT;
+    if (f === OWED_AT) car.deform.skinOwed = true;
+    if (f === STRUCK_AT) strike(car, -1);
+    blend.begin(cars);
+    if (f >= STRUCK_AT) stepWorld(world, STEP_S);
+    blend.end(cars);
+    if (afresh) forget(car);
+    car.setHoldDeferred(away, away);
+    car.updateSkin();
+    blend.present(cars, ALPHA);
+    if (afresh) forget(car);
+    settle(car, away);
+    pictures.push(pictureOf(car));
+    blend.restore();
+  }
+  return pictures;
+}
+
+describe("given a dented car standing still whose skin is written again as it stood while no camera sees it", () => {
+  it("when it is seen again and then struck, then every frame draws the picture of one that kept nothing, to the bit", () => {
+    const kept = seenLater(false);
+    expect(kept[STRUCK_AT], "the control: the strike shows").not.toBe(kept[STRUCK_AT - 1]);
+    expect(firstMismatch(kept, seenLater(true)), "the first frame that differs").toBeUndefined();
+  });
+});
+
+describe("given a dented car standing still", () => {
+  it("when the boot lid's mesh alone is written, as a dent of its own cage does, then the skin under the lid is read again and the skin under the front bumper is not", () => {
+    const car = buildCar("sedan", "sedan");
+    runWall(20, 0.4, "front", { car });
+    car.updateSkin();
+    const depths = countDepths(car);
+    car.deform.skinWrites++;
+    car.updateSkin();
+    expect(depths, "the control: a skin written again as it stood has neither read").toEqual({ lid: 0, nose: 0 });
+    const lid = car["sink"]["panels"][LID]!.mesh.geometry.getAttribute("position");
+    if (!(lid instanceof THREE.BufferAttribute)) throw new Error("the boot lid's positions are interleaved");
+    lid.needsUpdate = true;
+    car.deform.skinWrites++;
+    car.updateSkin();
+    expect(depths, "readings after the lid's write").toEqual({ lid: 1, nose: 0 });
+  });
+});
+
 describe("given a dented car whose bumper covers are laid a second time", () => {
   it("when their boxes are read, then they are the ones three finds round the same points, to the bit", () => {
     const car = buildCar("sedan", "sedan");
