@@ -206,24 +206,28 @@ const BLOCK: ClipSpec = {
   ],
 };
 
+/** `plant` so far past 1 (`solveLegs` caps it) that the feet are planted from the first frame of a clip's blend to the last: planted by the blend's own share, the hips sink faster than the legs bend and the shoes go through the floor. */
+const PLANTED_THROUGHOUT = 100;
+
 const HIT: ClipSpec = {
   blendIn: 0.04,
   blendOut: 0.4,
   side: "partner",
   tracks: [
-    track(CHANNEL.headYaw, 0, 0, 0.1, -0.8, 0.45, -0.7, 0.9, 0),
-    track(CHANNEL.headPitch, 0, 0, 0.1, -0.1, 0.5, 0.2, 0.9, 0),
-    track(CHANNEL.torsoPitch, 0, 0, 0.12, -0.3, 0.45, 0.28, 0.9, 0),
-    track(CHANNEL.torsoTwist, 0, 0, 0.12, -0.45, 0.5, -0.1, 0.9, 0),
-    track(CHANNEL.torsoRoll, 0, 0, 0.12, -0.2, 0.6, 0, 0.9, 0),
-    track(CHANNEL.pelvisForward, 0, 0, 0.12, -0.1, 0.5, -0.03, 0.9, 0),
-    track(CHANNEL.pelvisDrop, 0, 0, 0.12, 0.04, 0.5, 0.09, 0.9, 0),
-    track(CHANNEL.plant, 0, 0, 0.1, 1, 0.75, 1, 0.9, 0),
+    track(CHANNEL.headYaw, 0, 0, 0.1, -0.8, 0.45, -0.665, 0.9, 0),
+    track(CHANNEL.headPitch, 0, 0, 0.1, -0.1, 0.5, 0.22, 0.9, 0),
+    track(CHANNEL.torsoPitch, 0, 0, 0.12, -0.3, 0.45, 0.155, 0.9, 0),
+    track(CHANNEL.torsoTwist, 0, 0, 0.12, -0.45, 0.5, -0.12, 0.9, 0),
+    track(CHANNEL.torsoRoll, 0, 0, 0.12, -0.2, 0.6, -0.07, 0.9, 0),
+    track(CHANNEL.pelvisForward, 0, 0, 0.12, -0.1, 0.5, -0.015, 0.9, 0),
+    track(CHANNEL.pelvisDrop, 0, 0, 0.12, 0.04, 0.5, 0.035, 0.9, 0),
+    hold(CHANNEL.plant, PLANTED_THROUGHOUT),
     track(leg(MAIN, "footZ"), 0, 0, 0.12, -0.15, 0.9, 0),
     track(leg(OTHER, "footZ"), 0, 0, 0.12, 0.12, 0.9, 0),
     track(arm(MAIN, "hand"), 0, 0, 0.15, 0, 0.4, 1, 0.75, 1, 0.9, 0),
-    hold(arm(MAIN, "handZ"), 0.4),
-    hold(arm(MAIN, "handY"), 1.52),
+    hold(arm(MAIN, "handZ"), 0.415),
+    hold(arm(MAIN, "handY"), 1.515),
+    hold(arm(MAIN, "handOut"), 0.095),
     track(arm(MAIN, "swing"), 0, 0, 0.1, -0.4, 0.35, -1),
     track(arm(MAIN, "out"), 0, 0.05, 0.1, 0.8, 0.35, 0.2),
     track(arm(MAIN, "elbow"), 0, ARM_REST_ELBOW, 0.35, -1.2),
@@ -379,14 +383,14 @@ const CAR_OUT: ClipSpec = {
     track(CHANNEL.reachOutsidePanel, 0, 0, 1.5, 0, 1.7, 1, 2.1, 1, 2.3, 0),
     track(CHANNEL.shiftForward, 0, SEAT_FORWARD, 0.8, SEAT_FORWARD, 1.5, 0),
     track(CHANNEL.shiftSide, 0, SEAT_ASIDE, 0.8, SEAT_ASIDE, 1.5, 0),
-    track(CHANNEL.bodyYaw, 0, TURN_TO_FRONT, 0.7, TURN_TO_FRONT, 1.3, 0),
-    track(CHANNEL.seat, 0, 1, 0.85, 1, 1.4, 0),
+    track(CHANNEL.bodyYaw, 0, TURN_TO_FRONT, 0.95, TURN_TO_FRONT, 1.5, 0),
+    track(CHANNEL.seat, 0, 1, 0.9, 1, 1.4, 0),
     hold(CHANNEL.plant, 1),
-    track(leg(OTHER, "footZ"), 0, CAR_DOOR.footAhead, 0.75, CAR_DOOR.footAhead, 1.1, -0.28, 1.25, -0.2, 1.5, 0),
-    track(leg(OTHER, "out"), 0, 0, 0.75, 0, 0.95, 0.3, 1.2, 0),
-    track(leg(OTHER, "raise"), 0, CAR_DOOR.floorRise, 0.75, CAR_DOOR.floorRise, 0.9, OVER_SILL, 1.14, OVER_SILL, 1.27, 0),
-    track(leg(MAIN, "footZ"), 0, CAR_DOOR.footAhead, 0.9, CAR_DOOR.footAhead, 1.3, 0.12, 1.5, 0),
-    track(leg(MAIN, "raise"), 0, CAR_DOOR.floorRise, 0.95, CAR_DOOR.floorRise, 1.1, OVER_SILL, 1.34, OVER_SILL, 1.5, 0),
+    track(leg(OTHER, "footZ"), 0, CAR_DOOR.footAhead, 0.7, CAR_DOOR.footAhead, 0.95, 0.35, 1.3, 0),
+    track(leg(OTHER, "out"), 0, 0, 0.7, 0, 0.95, 1.1, 1.1, 0.85, 1.25, 0.35, 1.45, 0),
+    track(leg(OTHER, "raise"), 0, CAR_DOOR.floorRise, 0.7, CAR_DOOR.floorRise, 0.85, OVER_SILL, 1.1, OVER_SILL, 1.25, 0),
+    track(leg(MAIN, "footZ"), 0, CAR_DOOR.footAhead, 0.95, CAR_DOOR.footAhead, 1.35, 0.15, 1.5, 0),
+    track(leg(MAIN, "raise"), 0, CAR_DOOR.floorRise, 0.95, CAR_DOOR.floorRise, 1.1, OVER_SILL, 1.38, OVER_SILL, 1.52, 0),
     track(CHANNEL.torsoPitch, 0, SEATED_PITCH, 0.8, SEATED_PITCH, 1.1, DUCK_PITCH, 1.4, 0.3, 1.8, 0.05, 2.4, 0),
     track(CHANNEL.headPitch, 0, 0, 1.1, DUCK_HEAD, 1.5, 0, 2.4, 0),
     ...bothArms("swing", (channel) => track(channel, 0, LAP_SWING, 0.9, LAP_SWING, 1.5, 0)),
@@ -418,25 +422,31 @@ const PHONE_CALL: ClipSpec = {
 };
 
 /** Down on one knee beside a person on the ground: the near foot ahead and flat, the far knee on the ground, leaning over them, the near hand on them (m, her frame), the other forearm on her knee. */
-export const KNEEL_DROP = 0.4;
-const KNEEL_FEET = { near: 0.32, far: -0.5 } as const;
+export const KNEEL_DROP = 0.36;
+const KNEEL_FEET = { near: 0.295, far: -0.455 } as const;
 /** The far foot lies back on its instep (rad over its toes): flat on the floor it is under its own level shin, the ankle folded shut. */
-const KNEEL_TURNED_OVER = 2.65;
-const KNEEL_LEAN = 0.35;
-const KNEEL_HAND = { out: 0.1, up: 0.5, ahead: 0.4 } as const;
+const KNEEL_TURNED_OVER = 2.6;
+/** Her near leg stands out and her chest leans past it, twisted and tipped to its other side (rad): square over the knee, the thigh went 50 mm into a man's belly. */
+const KNEEL_NEAR_OUT = 0.38;
+const KNEEL_LEAN = 0.26;
+const KNEEL_TWIST = 0.105;
+const KNEEL_TIP = -0.105;
+const KNEEL_HAND = { out: 0.11, up: 0.505, ahead: 0.41 } as const;
 const KNEEL: ClipSpec = {
   blendIn: 0.7,
   blendOut: 0.7,
   side: "partner",
   tracks: [
     hold(CHANNEL.pelvisDrop, KNEEL_DROP),
-    hold(CHANNEL.pelvisForward, 0.1),
-    // Past 1 (`solveLegs` caps it): her feet are planted a sixth of the way into the blend, or her hips sink faster than her legs bend and the shoes go through the floor.
-    hold(CHANNEL.plant, 6),
+    hold(CHANNEL.pelvisForward, 0.125),
+    hold(CHANNEL.plant, PLANTED_THROUGHOUT),
     hold(leg(MAIN, "footZ"), KNEEL_FEET.near),
+    hold(leg(MAIN, "out"), KNEEL_NEAR_OUT),
     hold(leg(OTHER, "footZ"), KNEEL_FEET.far),
     hold(leg(OTHER, "turnedOver"), KNEEL_TURNED_OVER),
-    loop(CHANNEL.torsoPitch, 5, 0, KNEEL_LEAN, 2.5, KNEEL_LEAN + 0.06, 5, KNEEL_LEAN),
+    loop(CHANNEL.torsoPitch, 5, 0, KNEEL_LEAN, 2.5, KNEEL_LEAN + 0.055, 5, KNEEL_LEAN),
+    hold(CHANNEL.torsoTwist, KNEEL_TWIST),
+    hold(CHANNEL.torsoRoll, KNEEL_TIP),
     hold(CHANNEL.headPitch, 0.25),
     hold(arm(MAIN, "hand"), 1),
     hold(arm(MAIN, "handOut"), KNEEL_HAND.out),

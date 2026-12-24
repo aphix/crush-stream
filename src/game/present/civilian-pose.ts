@@ -56,7 +56,6 @@ export function poseCivilian(mesh: DummyMesh, slot: number, poses: CrowdPoses, c
   pose.speed = poses.speed[civilian]!;
   pose.onSpur = poses.onSpur[civilian] === 1;
   smoothing.walk(civilian, pose);
-  pose.turnLeft = poses.yaw[civilian]! - pose.yaw;
   pose.stoops = stoops;
   pose.activity = poses.activity[civilian]!;
   if (stoops !== null && (pose.onSpur || isSittingOrRising(pose.activity))) liftAtDrawnSpot(stoops);

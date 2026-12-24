@@ -11,7 +11,7 @@ import type { Stoops } from "../world/openworld/openworld-stoops.ts";
 import { WALK_SPEED } from "./walker-locomotion.ts";
 import { POSE_ARM_OUT, POSE_FOOT_FOLLOW } from "./civilian-art-constants.ts";
 import { HEAD_YAW_LIMIT, PITCH_LIMIT, TORSO_YAW_LIMIT } from "./civilian-gaze-constants.ts";
-import { FOOT_RISE, FOOT_TURN, LEVEL_THIGHS, readFoot, readSeat, SEAT_DEPTH, SEAT_PITCH, SEAT_REAR, SEAT_SWING, seatQuery, SHOE_AHEAD, SHOE_ASIDE, SHOE_BEHIND } from "./dummy-seat.ts";
+import { FOOT_RISE, FOOT_TURN, LEVEL_THIGHS, readFoot, readSeat, SEAT_DEPTH, SEAT_PITCH, SEAT_REAR, SEAT_SWING, seatQuery } from "./dummy-seat.ts";
 import { blankStance, walkStance, type Stance } from "./people.ts";
 import { ANKLE_Y, PARTS, SHOULDER_Y } from "./ragdoll-body.ts";
 
@@ -21,7 +21,7 @@ export type ActivityPose = {
   y: number;
   z: number;
   yaw: number;
-  /** How far (rad) she has still to turn from `yaw` to face the way she is headed: her drawn facing lags it. */
+  /** How far (rad) she has still to turn from `yaw` to face the way she is headed (`PoseSmoothing.walk`): her drawn facing lags it. */
   turnLeft: number;
   /** Walk phase (rad) and speed (m/s): she strides while it is above 0. */
   stride: number;
@@ -210,7 +210,7 @@ const RECOIL_AMPLITUDE = { calm: 0.7, jumpy: 1.3 } as const;
  * frame must allocate nothing, so doubles go through these slots and the functions take indices and objects: the two-bone solve's reach and answer, a door point's height,
  * the door's openness and the reach's weight, and the pace and the amplitude of the person.
  */
-const scratch = new Float64Array(17);
+const scratch = new Float64Array(18);
 const SOLVE_UPPER = 0;
 const SOLVE_LOWER = 1;
 const SOLVE_FORWARD = 2;
@@ -230,6 +230,8 @@ const ON_STOOP_SEAT = 14;
 const SEATED_HIP = 15;
 /** How far (0 to 1) she is walking up a stoop's steps (`readClimb`). */
 const CLIMB = 16;
+/** The highest tread (m) under a foot (`readTread`). */
+const TREAD = 17;
 
 const channels = new Float64Array(CHANNELS);
 const torsoInverse = new THREE.Quaternion();
@@ -445,20 +447,23 @@ function getsOnOrOffStoop(code: number): boolean {
 }
 
 /** The tread heights under a foot: `Stoops.liftFeet` reads a spot out of, and writes its answer into, rows of arrays. */
-const footX = new Float32Array(3);
-const footZ = new Float32Array(3);
-const footY = new Float32Array(3);
+const FOOT_SAMPLES = 4;
+const footX = new Float32Array(FOOT_SAMPLES);
+const footZ = new Float32Array(FOOT_SAMPLES);
+const footY = new Float32Array(FOOT_SAMPLES);
 const ANKLE_AT = 0;
 const TOE_AT = 1;
 const HEEL_AT = 2;
+const OTHER_TOE_AT = 3;
 /** How far (m) a shoe's heel stands behind its ankle: the foot part's near end. */
 const HEEL_BEHIND = PARTS[10].h[2] - PARTS[10].c[2];
 /** A sitting foot is also looked for this much (m) behind its heel: the shoe's sole extends past the foot part's box, so a foot at a riser's edge is set on the higher step. */
 const SEATED_HEEL_MARGIN_M = 0.02;
 /** A sitting foot rises or lowers over this much (m) of its travel, so it lifts and lands over several frames; it is sampled half of it behind its heel so a foot leaving a step stays up until the heel has passed the nosing. */
 const SEATED_EASE_M = 0.09;
-/** How far (m) a shoe's toe stands ahead of its ankle: the foot part's far end. */
+/** How far (m) a shoe's toe stands ahead of its ankle, and its corners to either side: the foot part's far end. */
 const TOE_AHEAD = PARTS[10].c[2] + PARTS[10].h[2];
+const TOE_ASIDE = PARTS[10].h[0];
 /** Going up, a foot looks this much (m) past its toe for the next tread, half a riser's ease: it is on top of the step when the toe gets to the riser. */
 const CLIMB_TOE_M = 0.07;
 /** She is going up where the steps rise between this far (m) behind her and this far ahead: a stride's reach of either foot. Behind stays short of `DOOR_DEPTH`, past which the house's inside reads as the street. */
@@ -469,7 +474,7 @@ const CLIMB_FULL_M = STOOP.rise / 2;
 /** A rise under this (m) is not worth a solve. */
 const NEGLIGIBLE_RISE = 1e-4;
 
-/** `scratch[CLIMB]` for a walker on a stoop's spur: 0 going down, on the flat or standing. Going down is left to the plain walk: its foot held level and longer on the tread behind floats over the one below. */
+/** `scratch[CLIMB]` for a walker on a stoop's spur, or one turning round to go up it: 0 going down, on the flat or standing. Going down is left to the plain walk: its foot held level and longer on the tread behind floats over the one below. */
 function readClimb(pose: ActivityPose): void {
   scratch[CLIMB] = 0;
   if (pose.stoops === null) return;
@@ -484,7 +489,7 @@ function readClimb(pose: ActivityPose): void {
   footZ[HEEL_AT] = pose.z - cosine * CLIMB_BEHIND_M;
   for (let sample = 0; sample <= HEEL_AT; sample++) pose.stoops.liftFeet(footX, footZ, footY, sample);
   const rise = Math.max(footY[ANKLE_AT]!, footY[TOE_AT]!) - Math.min(footY[ANKLE_AT]!, footY[HEEL_AT]!);
-  scratch[CLIMB] = Math.min(1, rise / CLIMB_FULL_M) * Math.min(1, pose.speed / LEG_FLOOR_ABOVE);
+  scratch[CLIMB] = Math.min(1, rise / CLIMB_FULL_M) * Math.min(1, pose.speed / LEG_FLOOR_ABOVE + Math.abs(pose.turnLeft));
 }
 
 /** Going up, each foot is held level on its tread: following its bent shin, as on the flat, it would tip its toe into the step. */
@@ -525,42 +530,24 @@ function reachAnkle(side: number): void {
   channels[leg + LEG.knee] = scratch[SOLVE_BEND]!;
 }
 
-/** A shoe's four corners: toe or heel, either side. */
-const SHOE_CORNERS = 4;
-
-/** Climbing, a shoe that what is left of her last pose (`PoseSmoothing`) draws through a riser is lifted over it, its turn kept: she turns round on a tread no deeper than her foot is long. */
-function clearTreads(pose: ActivityPose, sink: PoseSink, slot: number): void {
-  const climb = scratch[CLIMB]!;
-  if (climb <= NEGLIGIBLE_WEIGHT || sink.seatAt === undefined) return;
-  const tables = sink.seatTables!;
-  const table = sink.seatAt(slot);
-  const margin = SEATED_EASE_M / 2;
-  const aside = tables[table + SHOE_ASIDE]! + margin;
-  const follow = (1 - channels[CHANNEL.plant]!) * POSE_FOOT_FOLLOW;
+/** `scratch[TREAD]` = the highest tread under the foot whose ankle `readAnkle` found: its ankle, its heel and both corners of its toe are looked under (she may stand askew to the steps, turning round on them). */
+function readTread(pose: ActivityPose, seated: boolean): void {
   const sine = Math.sin(pose.yaw);
   const cosine = Math.cos(pose.yaw);
-  for (let side = 0; side < 2; side++) {
-    readAnkle(pose, side);
-    const leg = legChannel(side, 0);
-    const turned = channels[leg + LEG.turnedOver]! + follow * (channels[leg + LEG.swing]! + channels[leg + LEG.knee]!);
-    const turnedSine = Math.sin(turned);
-    const turnedCosine = Math.cos(turned);
-    const ankleY = pose.y + HIP_Y - channels[CHANNEL.pelvisDrop]! - scratch[SOLVE_DOWN]!;
-    let lift = 0;
-    for (let corner = 0; corner < SHOE_CORNERS; corner++) {
-      const along = corner < 2 ? tables[table + SHOE_AHEAD]! : -tables[table + SHOE_BEHIND]!;
-      const ahead = along * turnedCosine - ANKLE_Y * turnedSine + (corner < 2 ? margin : -margin);
-      const across = corner % 2 === 0 ? aside : -aside;
-      footX[TOE_AT] = footX[ANKLE_AT]! + sine * ahead + cosine * across;
-      footZ[TOE_AT] = footZ[ANKLE_AT]! + cosine * ahead - sine * across;
-      pose.stoops!.liftFeet(footX, footZ, footY, TOE_AT, SEATED_EASE_M);
-      lift = Math.max(lift, footY[TOE_AT]! - (ankleY - ANKLE_Y * turnedCosine - along * turnedSine));
-    }
-    if (lift <= NEGLIGIBLE_RISE) continue;
-    scratch[SOLVE_DOWN] = scratch[SOLVE_DOWN]! - climb * lift;
-    reachAnkle(side);
-    channels[leg + LEG.turnedOver] = turned - follow * (channels[leg + LEG.swing]! + channels[leg + LEG.knee]!);
+  const heelBehind = seated ? HEEL_BEHIND + SEATED_HEEL_MARGIN_M + SEATED_EASE_M / 2 : HEEL_BEHIND;
+  const toeAhead = seated ? TOE_AHEAD : TOE_AHEAD + scratch[CLIMB]! * CLIMB_TOE_M;
+  footX[TOE_AT] = footX[ANKLE_AT]! + sine * toeAhead + cosine * TOE_ASIDE;
+  footZ[TOE_AT] = footZ[ANKLE_AT]! + cosine * toeAhead - sine * TOE_ASIDE;
+  footX[OTHER_TOE_AT] = footX[ANKLE_AT]! + sine * toeAhead - cosine * TOE_ASIDE;
+  footZ[OTHER_TOE_AT] = footZ[ANKLE_AT]! + cosine * toeAhead + sine * TOE_ASIDE;
+  footX[HEEL_AT] = footX[ANKLE_AT]! - sine * heelBehind;
+  footZ[HEEL_AT] = footZ[ANKLE_AT]! - cosine * heelBehind;
+  let highest = 0;
+  for (let sample = 0; sample < FOOT_SAMPLES; sample++) {
+    pose.stoops!.liftFeet(footX, footZ, footY, sample, seated ? SEATED_EASE_M : undefined);
+    highest = Math.max(highest, footY[sample]!);
   }
+  scratch[TREAD] = highest;
 }
 
 /**
@@ -577,25 +564,31 @@ function plantOnTreads(pose: ActivityPose, seated = false): void {
     stoops.liftFeet(footX, footZ, footY, ANKLE_AT);
     if (footY[ANKLE_AT] === 0) return;
   }
-  const sine = Math.sin(pose.yaw);
-  const cosine = Math.cos(pose.yaw);
-  const heelBehind = seated ? HEEL_BEHIND + SEATED_HEEL_MARGIN_M + SEATED_EASE_M / 2 : HEEL_BEHIND;
-  const toeAhead = seated ? TOE_AHEAD : TOE_AHEAD + scratch[CLIMB]! * CLIMB_TOE_M;
   for (let side = 0; side < 2; side++) {
     readAnkle(pose, side);
-    footX[TOE_AT] = footX[ANKLE_AT]! + sine * toeAhead;
-    footZ[TOE_AT] = footZ[ANKLE_AT]! + cosine * toeAhead;
-    footX[HEEL_AT] = footX[ANKLE_AT]! - sine * heelBehind;
-    footZ[HEEL_AT] = footZ[ANKLE_AT]! - cosine * heelBehind;
-    let highest = 0;
-    for (let sample = 0; sample <= HEEL_AT; sample++) {
-      stoops.liftFeet(footX, footZ, footY, sample, seated ? SEATED_EASE_M : undefined);
-      highest = Math.max(highest, footY[sample]!);
-    }
-    const rise = highest - pose.y;
+    readTread(pose, seated);
+    const rise = scratch[TREAD]! - pose.y;
     if (Math.abs(rise) < NEGLIGIBLE_RISE) continue;
     scratch[SOLVE_DOWN] = scratch[SOLVE_DOWN]! - rise;
     reachAnkle(side);
+  }
+}
+
+/** Climbing, a foot that what is left of her last pose (`PoseSmoothing`) draws under its tread is lifted onto it, its tilt kept: getting up and setting off, that took it through the riser. */
+function keepOnTreads(pose: ActivityPose): void {
+  if (pose.stoops === null || scratch[CLIMB]! <= NEGLIGIBLE_WEIGHT) return;
+  const follow = (1 - channels[CHANNEL.plant]!) * POSE_FOOT_FOLLOW;
+  for (let side = 0; side < 2; side++) {
+    readAnkle(pose, side);
+    readTread(pose, false);
+    const ankleY = pose.y + HIP_Y - channels[CHANNEL.pelvisDrop]! - scratch[SOLVE_DOWN]!;
+    const under = scratch[CLIMB]! * (scratch[TREAD]! + ANKLE_Y - ankleY);
+    if (under <= NEGLIGIBLE_RISE) continue;
+    const leg = legChannel(side, 0);
+    const bent = channels[leg + LEG.swing]! + channels[leg + LEG.knee]!;
+    scratch[SOLVE_DOWN] = scratch[SOLVE_DOWN]! - under;
+    reachAnkle(side);
+    channels[leg + LEG.turnedOver] = channels[leg + LEG.turnedOver]! + follow * (bent - channels[leg + LEG.swing]! - channels[leg + LEG.knee]!);
   }
 }
 
@@ -824,6 +817,6 @@ export function poseActivity(sink: PoseSink, slot: number, pose: ActivityPose, s
   sip(pose);
   if (!pose.gazed) lookAtPartner(pose);
   smoothing?.apply(civilian, pose.activity, pose.speed > WALKING_ABOVE ? 1 : 0, channels);
-  if (pose.onSpur) clearTreads(pose, sink, slot);
+  if (pose.onSpur) keepOnTreads(pose);
   renderRig(sink, slot, pose, channels);
 }

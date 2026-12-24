@@ -252,6 +252,39 @@ describe("given a civilian whose brain walks east, then turns a corner to walk n
   });
 });
 
+describe("given a civilian who stands on a stoop's steps facing the street and is set off up them, behind her", () => {
+  const DT = FRAME_SECONDS;
+  const PACE = 1.4;
+  const STAND_FRAMES = 30;
+
+  it("when she is drawn, then her spot stays where it is until she has turned half round, and she is never over MAX_LAG behind", () => {
+    const brain = (frame: number, pose: ActivityPose): void => {
+      const walked = Math.max(0, frame - STAND_FRAMES + 1);
+      pose.z = walked * PACE * DT;
+      pose.yaw = walked === 0 ? Math.PI : 0;
+      pose.speed = walked === 0 ? 0 : PACE;
+      pose.onSpur = true;
+    };
+    let glide = 0;
+    let lag = 0;
+    let turning = 0;
+    let last = 0;
+    drive(DT, STAND_FRAMES + 90, brain, (pose, frame) => {
+      const brainPose = { ...pose };
+      brain(frame, brainPose);
+      lag = Math.max(lag, brainPose.z - pose.z);
+      last = pose.z;
+      if (Math.cos(pose.yaw) >= 0) return;
+      glide = Math.max(glide, Math.abs(pose.z));
+      if (frame >= STAND_FRAMES) turning++;
+    });
+    expect(turning, "frames she is turning with her back to her way").toBeGreaterThan(5);
+    expect(glide, "how far she glides backwards (m)").toBeLessThan(1e-6);
+    expect(lag, "the furthest she is behind (m)").toBeLessThanOrEqual(MAX_LAG + 1e-9);
+    expect(last, "she is on her way").toBeGreaterThan(1);
+  });
+});
+
 describe("given a civilian who stands and then is set off east at 1.5 m/s by her brain", () => {
   const DT = FRAME_SECONDS;
   const STAND_FRAMES = 60;

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { BODY_VERTICES } from "./dummy-bodies.ts";
 import { BONES_ATTRIBUTE, BUILD, CUTS_AT, FLAGS_AT, isDrawn, KINDS_ATTRIBUTE, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, ROLE, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE } from "./dummy-rig.ts";
-import { HIP_X, HIP_Y } from "./civilian-anim-rig.ts";
+import { HIP_Y } from "./civilian-anim-rig.ts";
 import { ANKLE_Y } from "./ragdoll-body.ts";
 import { STOOP } from "../world/openworld/openworld-facade-solids.ts";
 
@@ -33,12 +33,8 @@ const TURN_STEP = Math.PI / 16;
 const TURN_COUNT = 25;
 const FLAT_TURN = 8;
 const FOOT_AT = 2 * GRID;
-/** Where in a table the shoe's reach (m) from its ankle is: toe, heel, and to the wider side. */
-export const SHOE_AHEAD = FOOT_AT + TURN_COUNT;
-export const SHOE_BEHIND = SHOE_AHEAD + 1;
-export const SHOE_ASIDE = SHOE_AHEAD + 2;
-/** A seat table: the seat's depth below the hip, then how far behind the hip its back reaches within a riser's height of its bottom, each over the thigh swing and torso pitch grid; then the ankle's height over the floor its turned foot stands on, over the foot's turns, and the shoe's reach. */
-export const SEAT_TABLE_SIZE = SHOE_AHEAD + 3;
+/** A seat table: the seat's depth below the hip, then how far behind the hip its back reaches within a riser's height of its bottom, each over the thigh swing and torso pitch grid; then the ankle's height over the floor its turned foot stands on, over the foot's turns. */
+export const SEAT_TABLE_SIZE = FOOT_AT + TURN_COUNT;
 
 /** A query's thigh swing and torso pitch (rad) in, and the seat's depth and rear reach (m) out; a foot's turn (rad) in, and its ankle's height over the floor (m) out: doubles cross calls through here, not as arguments, so nothing is boxed. */
 export const seatQuery = new Float64Array(6);
@@ -63,19 +59,10 @@ function floats(geometry: THREE.BufferGeometry, name: string): Float32Array {
   return attribute.array;
 }
 
-/** The shoe's vertex at (`aside`, `over`, `ahead`) from its ankle joint, in the table at `at`: the most any hangs below the ankle at each turn of the foot, and the farthest the part under the ankle reaches. */
-function noteShoe(into: Float32Array, at: number, aside: number, over: number, ahead: number): void {
-  for (let turn = 0; turn < TURN_COUNT; turn++) into[at + FOOT_AT + turn] = Math.max(into[at + FOOT_AT + turn]!, ahead * turnSin[turn]! - over * turnCos[turn]!);
-  if (over >= 0) return;
-  into[at + SHOE_AHEAD] = Math.max(into[at + SHOE_AHEAD]!, ahead);
-  into[at + SHOE_BEHIND] = Math.max(into[at + SHOE_BEHIND]!, -ahead);
-  into[at + SHOE_ASIDE] = Math.max(into[at + SHOE_ASIDE]!, aside);
-}
-
 /**
  * Seat table of the build and outfit `row` dresses. A vertex of the torso, thighs or the cloth between them, at (dy, dz) from the hip joint at rest, lands where its share on the thighs swung `swing` and
  * its share on the torso pitched `pitch` carry it (the shin swings with the thigh); the table keeps the lowest landing below the hip, and the farthest behind the hip among the landings within a riser's
- * height of that bottom. The feet's vertices make its shoe (`noteShoe`). Walks every vertex twice over the grid: made once per look of a body geometry.
+ * height of that bottom. Of the feet's vertices it keeps the most any hangs below the ankle at each turn of the foot. Walks every vertex twice over the grid: made once per look of a body geometry.
  */
 export function seatTableOf(geometry: THREE.BufferGeometry, rows: Float32Array, rowAt: number, into: Float32Array, intoAt: number): void {
   const flags = rows[rowAt + FLAGS_AT * VEC4]!;
@@ -110,7 +97,8 @@ export function seatTableOf(geometry: THREE.BufferGeometry, rows: Float32Array, 
       const hangs = v >= BODY_VERTICES ? 0 : role === ROLE.ARM ? torsoHang * (y >= sleeveCut ? 1 : 0) : role === ROLE.LEGS ? legHang * (y >= legCut ? 1 : 0) : torsoHang;
       const dz = shape[v * size + 2]! + hangs * hangNormal.getW(v);
       if (isFoot) {
-        noteShoe(into, intoAt, Math.abs(Math.abs(shape[v * size]!) - HIP_X), shape[v * size + 1]! - ANKLE_Y, dz);
+        const over = shape[v * size + 1]! - ANKLE_Y;
+        for (let turn = 0; turn < TURN_COUNT; turn++) into[intoAt + FOOT_AT + turn] = Math.max(into[intoAt + FOOT_AT + turn]!, dz * turnSin[turn]! - over * turnCos[turn]!);
         continue;
       }
       const dy = shape[v * size + 1]! - HIP_Y;
