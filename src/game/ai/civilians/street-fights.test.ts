@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { hypot2 } from "../../kernel/physics-core.js";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
@@ -63,8 +63,13 @@ function fightsInTheStreet(seed: number, chased = false): Fight[] {
 }
 
 describe("given twelve cities from ten in the morning to eight in the evening, a player standing at the bodega's door", () => {
-  const runs = Array.from({ length: SEEDS }, (_, seed) => fightsInTheStreet(seed + 1));
-  const all = runs.flat();
+  let runs: Fight[][] = [];
+  let all: Fight[] = [];
+
+  beforeAll(() => {
+    runs = Array.from({ length: SEEDS }, (_, seed) => fightsInTheStreet(seed + 1));
+    all = runs.flat();
+  });
 
   // mutation: sed -i 's/^const QUIET_SPAN_SECONDS = 240;/const QUIET_SPAN_SECONDS = 2400;/' src/game/ai/civilians/street-fights.ts
   it("when nobody pushes anybody, then residents come to blows by themselves, one fight in three to six minutes", () => {
