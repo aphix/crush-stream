@@ -466,8 +466,8 @@ const SEATED_EASE_M = 0.09;
 const TOE_AHEAD = PARTS[10].c[2] + PARTS[10].h[2];
 const SHOE_ASIDE = PARTS[10].h[0];
 /** Going up, a foot looks this much (m) past its toe for the next tread and rises over this much: it is on top of the step when the toe gets to the riser, the stout man's too, whose shoe is 43 mm longer than the foot part. */
-const CLIMB_TOE_M = 0.08;
-const CLIMB_EASE_M = 0.12;
+const CLIMB_TOE_M = 0.075;
+const CLIMB_EASE_M = 0.11;
 /** Turning round on the steps, it looks this much (m) past its whole outline: sideways on, toe, heel and side swing at the riser faster than she walks at it. */
 const TURNING_LOOK_M = 0.1;
 /** That look comes in over this much (rad) of the turn: all at once, both feet hop to the next tread. */
@@ -583,24 +583,6 @@ function plantOnTreads(pose: ActivityPose, seated = false): void {
     if (Math.abs(rise) < NEGLIGIBLE_RISE) continue;
     scratch[SOLVE_DOWN] = scratch[SOLVE_DOWN]! - rise;
     reachAnkle(side);
-  }
-}
-
-/** Climbing, a foot that what is left of her last pose (`PoseSmoothing`) draws under its tread is lifted onto it, its tilt kept: getting up and setting off, that took it through the riser. */
-function keepOnTreads(pose: ActivityPose): void {
-  if (pose.stoops === null || scratch[CLIMB]! <= NEGLIGIBLE_WEIGHT) return;
-  const follow = (1 - channels[CHANNEL.plant]!) * POSE_FOOT_FOLLOW;
-  for (let side = 0; side < 2; side++) {
-    readAnkle(pose, side);
-    readTread(pose, false);
-    const ankleY = pose.y + HIP_Y - channels[CHANNEL.pelvisDrop]! - scratch[SOLVE_DOWN]!;
-    const under = scratch[CLIMB]! * (scratch[TREAD]! + ANKLE_Y - ankleY);
-    if (under <= NEGLIGIBLE_RISE) continue;
-    const leg = legChannel(side, 0);
-    const bent = channels[leg + LEG.swing]! + channels[leg + LEG.knee]!;
-    scratch[SOLVE_DOWN] = scratch[SOLVE_DOWN]! - under;
-    reachAnkle(side);
-    channels[leg + LEG.turnedOver] = channels[leg + LEG.turnedOver]! + follow * (bent - channels[leg + LEG.swing]! - channels[leg + LEG.knee]!);
   }
 }
 
@@ -829,6 +811,5 @@ export function poseActivity(sink: PoseSink, slot: number, pose: ActivityPose, s
   sip(pose);
   if (!pose.gazed) lookAtPartner(pose);
   smoothing?.apply(civilian, pose.activity, pose.speed > WALKING_ABOVE ? 1 : 0, channels);
-  if (pose.onSpur) keepOnTreads(pose);
   renderRig(sink, slot, pose, channels);
 }
