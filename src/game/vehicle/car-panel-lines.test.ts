@@ -1,0 +1,183 @@
+import * as THREE from "three";
+import { describe, expect, it } from "vitest";
+import { hypot2 } from "../kernel/physics-core.js";
+import { makeChassisGeometry } from "./car-chassis-mesh.ts";
+import { makeDoorGeometry } from "./car-door-mesh.ts";
+import { makeBodyChromeStrips, makeBodyGlassTrim, pinchedLineZ } from "./car-glass.ts";
+import { makeGreenhouseFrame } from "./car-greenhouse-mesh.ts";
+import { beltY } from "./car-lines.ts";
+import { glassTopY, lerp, makeTrunkGeometry, ROCKER } from "./car-mesh.ts";
+import { CAR_STYLE_IDS, CAR_STYLES, drawnStyle, type BodyStyle } from "./car-variants.ts";
+import { loftSideX } from "./car-well-mesh.ts";
+
+// How the car as built lines up: its window's trim, its lid's shut gap, its sail's foot, its sill and its chrome strips, undamaged.
+
+const COUPE = CAR_STYLES.coupe;
+const DRAWN = drawnStyle(COUPE);
+const TWO_SIDED = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+const DOWN = new THREE.Vector3(0, -1, 0);
+
+const pointOf = (geo: THREE.BufferGeometry, v: number): THREE.Vector3 => new THREE.Vector3().fromBufferAttribute(geo.getAttribute("position"), v);
+const loftOf = (geo: THREE.BufferGeometry): { ring: number; slices: number } => geo.userData.loft as { ring: number; slices: number };
+/** The right side's (+x) sail of `style`. */
+const sailOf = (style: BodyStyle): THREE.BufferGeometry => makeGreenhouseFrame(style).find((g) => g.name === "rear" && g.getAttribute("position").getX(0) > 0)!;
+
+/** Points across the bead (m off the window's line, + outward): within 1 mm of its 1 cm width's edges. */
+const BEAD_READS = [-0.004, -0.002, 0, 0.002, 0.004];
+
+/** The sight lines along the coupe's pinched window line, read straight in from the side across the trim's width, that meet `style`'s body before the coupe's trim, or no trim. */
+function beadsHidden(style: BodyStyle): { read: number; hidden: string[] } {
+  const body = new THREE.Mesh(makeChassisGeometry(style), TWO_SIDED);
+  const trim = new THREE.Mesh(makeBodyGlassTrim(DRAWN, true).sideFrames, TWO_SIDED);
+  const { zRearBot, zRearTop } = COUPE.quarter;
+  const pinch = COUPE.cPillar!.pinch!;
+  const [low, high] = [beltY(zRearBot, DRAWN), glassTopY(zRearTop + pinch, DRAWN)];
+  const at = (u: number): [number, number] => [pinchedLineZ(zRearBot, zRearTop, pinch, u), lerp(low, high, 1 - (1 - u) ** 2)];
+  const ray = new THREE.Raycaster();
+  const hidden: string[] = [];
+  let read = 0;
+  for (let u = 0.05; u < 0.96; u += 0.05) {
+    const [[z0, y0], [z, y], [z1, y1]] = [at(u - 0.01), at(u), at(u + 0.01)];
+    const run = hypot2(z1 - z0, y1 - y0);
+    for (const off of BEAD_READS) {
+      read++;
+      ray.set(new THREE.Vector3(3, y + ((z1 - z0) / run) * off, z - ((y1 - y0) / run) * off), new THREE.Vector3(-1, 0, 0));
+      const first = ray.intersectObjects([body, trim], false)[0];
+      if (first?.object !== trim) hidden.push(`${u.toFixed(2)} along, ${off * 1000} mm out`);
+    }
+  }
+  return { read, hidden };
+}
+
+describe("given the coupe's quarter window, whose rear edge rounds into its top", () => {
+  it("when its chrome trim is looked at from the side along that edge, then the bead shows at its whole width all the way: the sail never covers it and it never leaves the window's line", () => {
+    const { read, hidden } = beadsHidden(DRAWN);
+    expect(read).toBeGreaterThan(80);
+    expect(hidden.length, hidden.slice(0, 6).join("; ")).toBe(0);
+    const control = beadsHidden({ ...DRAWN, windowTrim: undefined });
+    expect(control.hidden.length, "control: a sail drawn without knowing of the trim covers some of it").toBeGreaterThan(5);
+  });
+});
+
+/** A relief stroke may run this far (m) over the belt: the sill's own moulding. */
+const STROKE_OVER_BELT = 0.015;
+/** `style`'s side strokes with a point over the belt between the A-post's foot and the lid. */
+const strokesOnGreenhouse = (style: BodyStyle): number =>
+  style.details!.lines.filter(({ view, points }) => view === "side" && points.some(([z, y]) => z > style.boot.z0! && z < style.windshield.base[1] && y > beltY(z, style) + STROKE_OVER_BELT)).length;
+
+describe("given the coupe's painted relief", () => {
+  it("when its side strokes are read, then none lies over the belt: the window surrounds, posts and sail there are real edges, and a 4 mm texel stroke beside one reads as a sawtooth", () => {
+    expect(strokesOnGreenhouse(COUPE)).toBe(0);
+    const sailLine = { view: "side", points: [[-0.834, 1.148], [-1.148, 1.048], [-1.433, 0.934]], width: 0.016, depth: 0.0015, profile: "u", cavity: 0.3 } as const;
+    expect(strokesOnGreenhouse({ ...COUPE, details: { ...COUPE.details!, lines: [...COUPE.details!.lines, sailLine] } }), "control: a stroke down the sail").toBe(1);
+  });
+});
+
+/** The sail's end stands no further (m) than this over the deck beside the lid: under it, in fact, by its sink. */
+const SAIL_END_OVER = 0.001;
+/** The sail's end is read from this far (m) outboard of the lid's side edge: nearer in it climbs to the rear glass's corner. */
+const SAIL_END_FROM = 0.03;
+
+/** How far (m) the outer face of `style`'s sail stands over the body's deck at the sail's rear end, outboard of the lid's corner. */
+function sailEndOver(style: BodyStyle): number {
+  const sail = sailOf(style);
+  const chassis = makeChassisGeometry(style);
+  const loft = new THREE.Mesh(chassis, TWO_SIDED);
+  const loftVertices = loftOf(chassis).ring * loftOf(chassis).slices;
+  const ray = new THREE.Raycaster();
+  let over = -Infinity;
+  for (let k = 0; k < 5; k++) {
+    const [a, b] = [pointOf(sail, k), pointOf(sail, k + 1)];
+    for (let t = 0; t <= 1; t += 0.25) {
+      const p = a.clone().lerp(b, t);
+      if (p.x < COUPE.boot.halfWidth! + SAIL_END_FROM) continue;
+      ray.set(new THREE.Vector3(p.x, 2, p.z), DOWN);
+      const deck = ray.intersectObject(loft).find((hit) => hit.face!.a < loftVertices)!;
+      over = Math.max(over, p.y - deck.point.y);
+    }
+  }
+  return over;
+}
+
+/** The lid's side edge stands between these (m) over the quarter's rim beside it, and this far (m) in from it, along its whole length. */
+const LID_SHUT = { over: [0.002, 0.006], aside: [0.009, 0.012] } as const;
+
+describe("given the coupe's boot lid and the body round it", () => {
+  it("when the sail's rear end is read over the deck beside the lid, then it lies on it: no end wall stands there", () => {
+    expect(sailEndOver(DRAWN)).toBeLessThanOrEqual(SAIL_END_OVER);
+    expect(sailEndOver({ ...DRAWN, cPillar: { ...DRAWN.cPillar, flush: undefined } }), "control: a sail that is not laid down").toBeGreaterThan(0.01);
+  });
+
+  it("when the shut gap down the lid's side is read from the glass to the tail, then it keeps one width: the ducktail rises between the lid's side edges, not at them", () => {
+    const lid = makeTrunkGeometry(COUPE);
+    const body = makeChassisGeometry(DRAWN);
+    const [lidLoft, bodyLoft] = [loftOf(lid), loftOf(body)];
+    const [originY, originZ] = COUPE.boot.origin!;
+    const off: string[] = [];
+    for (let s = 0; s < lidLoft.slices; s++) {
+      const edge = pointOf(lid, s * lidLoft.ring + (lid.userData.lidEdge as number)).add(new THREE.Vector3(0, originY, originZ));
+      const rim = (slice: number) => pointOf(body, slice * bodyLoft.ring + bodyLoft.ring - 2);
+      let k = 0;
+      while (rim(k + 1).z < edge.z) k++;
+      const beside = rim(k).lerp(rim(k + 1), (edge.z - rim(k).z) / (rim(k + 1).z - rim(k).z));
+      const [over, aside] = [edge.y - beside.y, beside.x - edge.x];
+      if (over < LID_SHUT.over[0] || over > LID_SHUT.over[1] || aside < LID_SHUT.aside[0] || aside > LID_SHUT.aside[1]) off.push(`z ${edge.z.toFixed(3)}: ${(over * 1000).toFixed(1)} mm over, ${(aside * 1000).toFixed(1)} mm in`);
+    }
+    expect(lidLoft.slices).toBeGreaterThan(8);
+    expect(off.length, off.join("; ")).toBe(0);
+    const tailTop = (geo: THREE.BufferGeometry) => Math.max(...Array.from({ length: loftOf(geo).ring }, (_, i) => pointOf(geo, (loftOf(geo).slices - 1) * loftOf(geo).ring + i).y));
+    const { lip, ...bare } = COUPE.boot as Extract<BodyStyle["boot"], { kind: "lid" }>;
+    expect(tailTop(lid) - tailTop(makeTrunkGeometry({ ...COUPE, boot: bare })), "the ducktail's rise at the middle").toBeCloseTo(lip!.rise, 6);
+  });
+});
+
+/** The drawn sill's lower edge strays this far (m) at most from the door's bottom edge between the arches. */
+const SILL_STRAY = 0.001;
+/** The sill turns in at most this far (m) under the rocker's edge. */
+const SILL_TURN_MOST = 0.005;
+
+/** The rocker's edge and the sill corner under it, [y, y] per loft ring of `style` between the wheel arches, right side. */
+function sillOf(style: BodyStyle): [number, number][] {
+  const body = makeChassisGeometry(style);
+  const { ring, slices } = loftOf(body);
+  const inside = style.dims.wheelbase / 2 - style.arch.radius;
+  return Array.from({ length: slices }, (_, s) => [pointOf(body, s * ring + ring - 1 - ROCKER), pointOf(body, s * ring + ring - 2 - ROCKER)] as const)
+    .filter(([rocker]) => Math.abs(rocker.z) < inside)
+    .map(([rocker, corner]) => [rocker.y, corner.y]);
+}
+
+describe("given a car's sill between its wheel arches", () => {
+  it("when the coupe's lower edge is read ring by ring, then it runs straight, level with its door's bottom", () => {
+    const door = makeDoorGeometry(1, COUPE);
+    door.computeBoundingBox();
+    const bottom = COUPE.door.hingeY + door.boundingBox!.min.y;
+    const stray = (style: BodyStyle) => Math.max(...sillOf(style).map(([rocker]) => Math.abs(rocker - bottom)));
+    expect(sillOf(DRAWN).length).toBeGreaterThan(10);
+    expect(stray(DRAWN)).toBeLessThanOrEqual(SILL_STRAY);
+    expect(stray(COUPE), "control: the traced floor's step under the door").toBeGreaterThan(0.01);
+  });
+
+  it("when every style's drawn sill is read, then it turns in within 5 mm under the rocker's edge: no strip of paint faces out under the side", () => {
+    for (const id of CAR_STYLE_IDS) {
+      const deepest = Math.max(...sillOf(drawnStyle(CAR_STYLES[id])).map(([rocker, corner]) => rocker - corner));
+      expect(deepest, id).toBeLessThanOrEqual(SILL_TURN_MOST);
+    }
+  });
+
+  it("when the coupe's body strips are read face by face, then each stands clear of the paint under it, to its ends", () => {
+    const body = makeChassisGeometry(DRAWN);
+    const strips = makeBodyChromeStrips(DRAWN, body)!;
+    const index = strips.getIndex()!.array;
+    let [read, least] = [0, Infinity];
+    for (let t = 0; t < index.length; t += 3) {
+      const [a, b, c] = [0, 1, 2].map((k) => pointOf(strips, index[t + k]!)) as [THREE.Vector3, THREE.Vector3, THREE.Vector3];
+      for (const middle of [a.clone().add(b).add(c).divideScalar(3), a.clone().lerp(b, 0.5), b.clone().lerp(c, 0.5), c.clone().lerp(a, 0.5)]) {
+        const side = Math.sign(middle.x);
+        read++;
+        least = Math.min(least, side * middle.x - loftSideX(body, side, middle.y, middle.z));
+      }
+    }
+    expect(read).toBeGreaterThan(100);
+    expect(least, `${(least * 1000).toFixed(2)} mm`).toBeGreaterThan(0.0005);
+  });
+});
