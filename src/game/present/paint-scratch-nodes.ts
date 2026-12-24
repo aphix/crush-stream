@@ -8,6 +8,7 @@ import { restNormal, restPoint } from "../vehicle/car-finish-nodes.ts";
 import { type CarLook, asNode, carLookOf, followed, perturbedNormal, type Rgb, type Scalar } from "../vehicle/car-look-stack.ts";
 import { applyNodePatches } from "../vehicle/material-seam.ts";
 import { CAR_SPRAY } from "../vehicle/spray-box.ts";
+import { followDraw } from "./draw-nodes.ts";
 import { SCRATCH, SCRATCH_NODE_PATCHES, SCRATCH_TIER, scratchStateOf } from "./paint-scratch.ts";
 import { sprayFaceAt } from "./spray-nodes.ts";
 import { sprayFaceUniforms } from "./spray.ts";
@@ -118,23 +119,19 @@ function dentRead(map: TextureNode, st: Vec2): Vec2 {
 type WearInputs = { map: TextureNode; tier: Scalar };
 type WearTerms = { lines: Rgb; spatter: Vec4; dent: Scalar; crease: Scalar };
 
-/** The wear texture and tier of the material being drawn: three shares one shader between the materials that agree on its key, so the car's own mask is read per render object. */
+/** The wear texture and tier a shader is built with; `wearTerms` reads the drawn car's own. */
 function wearInputs(source: THREE.Material): WearInputs {
   const state = scratchStateOf(source);
   if (state === undefined) throw new Error("a scratch material without its wear");
-  const map = texture(state.wearMap.value);
-  const first = map.sample(vec2(0));
-  first.onObjectUpdate(({ material }) => {
-    map.value = scratchStateOf(material)?.wearMap.value ?? map.value;
-  });
-  return { map, tier: followed(SCRATCH_TIER) };
+  return { map: texture(state.wearMap.value), tier: followed(SCRATCH_TIER) };
 }
 
 /** `paintWear` of the GLSL: R draws the lines, B's cover in A's surface colour the spatter, G the dent's dulled share and its crease. */
 function wearTerms(inputs: WearInputs): WearTerms {
   const faces = carFaces();
   const face = sprayFaceAt(restPoint, restNormal, faces.min, faces.span, faces.faces);
-  const w = inputs.map.sample(face.xy);
+  // three shares one shader between the cars whose paint agrees on its key: the mask is the drawn car's, asked for by a sample the shader reads (three updates no other node).
+  const w = followDraw(inputs.map.sample(face.xy), (material) => scratchStateOf(material)?.wearMap.value);
   const active = inputs.tier.notEqual(0).and(face.x.greaterThanEqual(0));
   const lines = select(active.and(w.r.greaterThan(0)), scratchLines(w.r), vec3(0)).toVar();
   // A is a surface's index: read at the texel, never blended between two.
