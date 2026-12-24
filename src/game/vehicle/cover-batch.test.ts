@@ -251,15 +251,40 @@ describe("given a car whose bumpers' insides a shared batch draws once they are 
     }
   });
 
+  test("when a far car is drawn beside a held one that is gone, and again with nothing changed, then no cover held is looked through; a whole car is asked for two insides, not for its grille's", () => {
+    const { batch, car, draw } = stage();
+    const [stays, left] = [car(FAR), car(FAR + 20)];
+    draw([stays, left]);
+    batch.sync([stays]);
+    let read = 0;
+    for (const lane of ["paint", "glass", "insides"] as const) {
+      const held = batch[lane]["covers"];
+      batch[lane]["covers"] = new Proxy(held, {
+        get: (list, key) => {
+          if (typeof key === "string" && /^\d+$/.test(key)) read++;
+          return Reflect.get(list, key) as unknown;
+        },
+      });
+    }
+    const asked = vi.spyOn(stays, "openInside");
+    batch.sync([stays]);
+    expect(read, "covers looked through with nothing changed").toBe(0);
+    expect(asked.mock.calls.map(([k]) => k).join(), "insides asked for").toBe("0,1");
+    batch.sync([]);
+    expect(read, "the control: all looked through once a car leaves").toBeGreaterThan(0);
+    expect(batch.meshes.map((mesh) => mesh.visible).join(), "drawn with no car").toBe("false,false,false");
+  });
+
   test("when the order of the cars drawn changes, one leaves and it comes back, then every part drawn stands at its own car", () => {
     const { batch, car, draw } = stage();
     const [near, far] = [car(FAR), car(FAR + 20, "hatchback")];
     draw([near, far]);
-    for (const cars of [[far, near], [near], [far], [near, far]]) {
+    for (const cars of [[far, near], [near], [far], [near, far], [near]]) {
       batch.sync(cars);
       const painted = shown(batch, "paint");
       const glass = shown(batch, "glass");
       expect(`${painted.length} ${glass.length}`, "parts drawn").toBe(`${cars.length * CLOSERS} ${cars.length * PANES}`);
+      expect(batch["paint"]["covers"].filter((c) => c.bone.matrixWorld.determinant() !== 0).length, "doors and lids held that still stand").toBe(cars.length * CLOSERS);
       for (const one of cars) {
         for (const part of one.apertureParts) expect(drawnSomehow(part, painted), `a ${one.style.id} door or lid`).toBeTruthy();
         for (const pane of one.glassPanes) expect(drawnSomehow(pane.mesh, glass), `a ${one.style.id} pane`).toBeTruthy();
