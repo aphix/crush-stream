@@ -13,7 +13,7 @@ const DAY_SECONDS = TICKS_PER_GAME_DAY / DECISION_HZ;
 /** A power of two, so the clock sums exactly; a sample for the stuck check every this many steps (one second). */
 const STEP_SECONDS = 0.25;
 const SAMPLE_EVERY = 4;
-/** A walker covers over a metre a second, but a path that turns back on itself at a corner nets almost none for a moment: stuck is moving less than this in two looks in a row on one leg (standing at a car to get in or out is the clip's own, and so is standing at a door between legs: only a civilian on a leg can be stuck). */
+/** A walker covers over a metre a second, but a path that turns back on itself at a corner nets almost none for a moment: stuck is moving less than this in two looks in a row on one leg (standing at a car to get in or out is the clip's own, and so is standing at a door between legs or in a fight that holds her walk: only a civilian on a leg can be stuck, and one is who does not walk on when the fight is over). */
 const STUCK_METRES = 0.2;
 const STUCK_LOOKS = 2;
 const MIN_LEGS = 100;
@@ -76,7 +76,8 @@ function runDay(): DayReport {
         const seconds = step * STEP_SECONDS;
         const onLeg = state.ints[base + RESIDENT_INT.pathCount]! > 0 && seconds >= depart / DECISION_HZ && seconds < state.ints[base + RESIDENT_INT.arriveTick]! / DECISION_HZ;
         const atCar = poses.activity[resident] === ACTIVITY.carIn || poses.activity[resident] === ACTIVITY.carOut;
-        sampled.slow[resident] = moved < STUCK_METRES && onLeg && !atCar ? sampled.slow[resident]! + 1 : 0;
+        const inFight = seconds <= state.ints[base + RESIDENT_INT.asideTick]! / DECISION_HZ;
+        sampled.slow[resident] = moved < STUCK_METRES && onLeg && !atCar && !inFight ? sampled.slow[resident]! + 1 : 0;
         if (sampled.slow[resident] === STUCK_LOOKS) report.stuck.push(`resident ${resident} moved ${moved.toFixed(2)} m at ${step * STEP_SECONDS} s`);
         report.metres.set(species, (report.metres.get(species) ?? 0) + moved);
       }
@@ -98,6 +99,7 @@ describe("given the fixture neighbourhood's crowd stepped through one game day",
     expect(day.badLegs, "legs that began or ended off a door").toEqual([]);
   });
 
+  // mutation: sed -i 's/^  const held = seconds < asideSeconds;/  const held = asideSeconds > 0;/' src/game/ai/civilians/civilian-leg.ts
   it("when the day is over, then no civilian shown on a leg stood still between two looks a second apart", () => {
     expect(day.stuck, "stuck samples").toEqual([]);
   });

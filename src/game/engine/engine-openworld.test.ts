@@ -35,7 +35,7 @@ import { idleOpenWorldPorts } from "./openworld-cull-ports.test-util.ts";
 import { IDLE_FOOT_ARREST } from "../ai/openworld-crime/crime-fixture.test-util.ts";
 import { fillAwakeAtHomes } from "../ai/civilians/society-awake.ts";
 import { ImaginedHouseholds } from "../ai/civilians/society-households.ts";
-import { stageResident } from "../ai/civilians/society.test-util.ts";
+import { stageResident, walksToFight } from "../ai/civilians/society.test-util.ts";
 import { FACADE_HOMES, FACADE_HOMES_FRAME, HOME_SHARE_BY_AWAKE, homeCell, texelOfShare } from "../present/facade-homes.ts";
 import { shareOfTexel } from "../present/facade-homes.test-util.ts";
 import { PLACE_KIND } from "../world/openworld/walk-graph.ts";
@@ -254,8 +254,8 @@ describe("given the open world's course up and a map given", () => {
   });
 });
 
-/** The harness's crowd stepped until a person is shown, the director's clock brought to the crowd's, then framed until a shown person of no cast walks with nothing of the brain's to do (a cast member is no free person, and a brain clip outranks a hit's): that person. */
-function shownOnTheHost(harness: Harness): number {
+/** The harness's crowd stepped until a person is shown, the director's clock brought to the crowd's, then framed until a shown person of no cast walks with nothing of the brain's to do (a cast member is no free person, and a brain clip outranks a hit's) and `suits`: that person. */
+function shownOnTheHost(harness: Harness, suits: (resident: number) => boolean = () => true): number {
   harness.frame();
   const crowd = harness.crowd();
   harness.director["seconds"] = stepUntilShown(crowd, crowd.crowdSeconds);
@@ -264,7 +264,7 @@ function shownOnTheHost(harness: Harness): number {
   for (let frame = 0; frame < 60 / FRAME; frame++) {
     for (let resident = 0; resident < crowd.poses.count; resident++) {
       const base = resident * RESIDENT_INT_STRIDE;
-      if (shown[resident] === 1 && activity[resident] === ACTIVITY.none && ints[base + RESIDENT_INT.species] === SPECIES.person && (ints[base + RESIDENT_INT.flags]! & FLAG.cast) === 0) return resident;
+      if (shown[resident] === 1 && activity[resident] === ACTIVITY.none && ints[base + RESIDENT_INT.species] === SPECIES.person && (ints[base + RESIDENT_INT.flags]! & FLAG.cast) === 0 && suits(resident)) return resident;
     }
     harness.frame();
   }
@@ -306,7 +306,8 @@ function frameUntil(harness: Harness, seconds: number): void {
 
 /** A shown resident of the host's crowd turned on the player standing east of her (a fight and a walker's bearing in the log), and the player 1 m east of her fight spot: the crowd second she squares up. */
 function turnedOnHim(harness: Harness): number {
-  const resident = shownOnTheHost(harness);
+  // A child or someone on a trip by car turns on nobody.
+  const resident = shownOnTheHost(harness, (person) => walksToFight(harness.crowd().state, person, tickAt(harness.director["seconds"])));
   const crowd = harness.crowd();
   const seconds = harness.director["seconds"];
   crowd["log"].logHostEvent(EVENT_KIND.fight, resident, seconds);

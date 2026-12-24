@@ -3,16 +3,17 @@ import { hypot2 } from "../../kernel/physics-core.js";
 import { PageWorker } from "../../engine/page-worker.test-util.ts";
 import { tickAt } from "./civilian-clock.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
-import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
+import { drawnAt } from "./civilian-aside.ts";
 import { isDwelling, isFighter, isFreePerson } from "./society-reactions.ts";
 import { isOutdoorPurpose } from "./society-venues.ts";
-import { ALARM_SIGHT, EVENT_KIND, EVENT_LEAD_TICKS, FLAG, NEVER_TICK, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { ALARM_SIGHT, DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, FLAG, NEVER_TICK, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { historyLines } from "./civilian-mood.ts";
 import { buildFixtureMap, placeNamed } from "./civilian-graph.test-util.ts";
 import { CivilianRemote } from "./civilian-remote.ts";
 import { stateDigest } from "./civilian-run.test-util.ts";
+import { walksToFight } from "./society.test-util.ts";
 import { queueEvents } from "./civilian-events.ts";
 import { computeTick } from "./civilian-tick.ts";
 import type { FromCivilianWorker, TickAnswer, ToCivilianWorker } from "./civilian-wire.ts";
@@ -44,19 +45,17 @@ function victimInSight(crowd: CivilianCrowd, tick: number): number {
   return shownResident(crowd);
 }
 
-/** Someone who comes to blows, on foot in the street from now until long after a fight could begin: the one who turns on the player. */
+/** The first who walks the street and comes to blows: the one who turns on the player. */
 function walkerIn(state: CityState, tick: number): number {
-  for (let resident = state.cast.length; resident < state.capacity; resident++) {
-    const base = resident * RESIDENT_INT_STRIDE;
-    if (!isFighter(state, resident, tick) || state.ints[base + RESIDENT_INT.driveLeaveTick] !== NEVER_TICK) continue;
-    if (state.ints[base + RESIDENT_INT.pathCount]! > 0 && state.ints[base + RESIDENT_INT.departTick]! <= tick && state.ints[base + RESIDENT_INT.arriveTick]! > tick + 2 * EVENT_LEAD_TICKS) return resident;
-  }
+  for (let resident = state.cast.length; resident < state.capacity; resident++) if (walksToFight(state, resident, tick)) return resident;
   return -1;
 }
 
-/** Two of one place who come to blows and stay there past the start of a fight. */
+const spot = { x: 0, z: 0 };
+
+/** Two of one place who come to blows and stay there, not drawn in its room, past the start of a fight. */
 function pairIn(state: CityState, tick: number): [number, number] {
-  const stays = (resident: number): boolean => isFighter(state, resident, tick) && isDwelling(state, resident, tick) && state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.nextDecisionTick]! > tick + EVENT_LEAD_TICKS && map.places[placeOf(state, resident)]!.kind === PLACE_KIND.home;
+  const stays = (resident: number): boolean => isFighter(state, resident, tick) && isDwelling(state, resident, tick) && state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.nextDecisionTick]! > tick + EVENT_LEAD_TICKS && !drawnAt(state, resident, tick / DECISION_HZ, spot);
   for (let first = state.cast.length; first < state.capacity; first++) {
     if (!stays(first)) continue;
     for (let second = first + 1; second < state.capacity; second++) if (stays(second) && placeOf(state, second) === placeOf(state, first)) return [first, second];
@@ -76,8 +75,9 @@ const JAYWALK_FRAME = 70 * 16;
 const DANGER_FRAME = 90 * 16;
 const AMBULANCE_FRAME = 106 * 16;
 const KNOCK_FRAME = 100 * 16;
-const FIGHT_FRAME = 120 * 16;
-const BUST_FRAME = 130 * 16;
+/** Two are at the taco spot together then: a fight is between two who are near each other. */
+const FIGHT_FRAME = 140 * 16;
+const BUST_FRAME = 150 * 16;
 /** The wreck is heard a minute before the hour tick at crowd second 60 (tick 120), when a named customer, still settled in the bodega until tick 224, is inside it. */
 const WRECK_FRAME = 50 * 16;
 const BEFORE_HOUR_FRAME = 58 * 16;
