@@ -658,17 +658,16 @@ describe("given a resident who walks out of a rowhome's door, sits down on its t
     }
   });
 
-  it("when a man, a woman and a stout man get up from either seat, turn round on the tread and climb back to the door, then no part of a shoe is inside a step and neither sole jumps", () => {
+  it("when a man, a woman and a stout man get up from either seat, turn round on the tread and climb back to the door, then no part of a shoe is inside a step, and the lower of their soles is never far over the tread under it (the shoes went 138 to 171 mm into the step as they turned)", () => {
     for (const [name, look] of [["man", MAN], ["woman", { ...MAN, woman: true }], ["stout man", VIP_LOOK]] as const) {
       for (const seat of [0, 1]) {
         const { frames } = sitsOut(seat, look, STAY_SECONDS - LAST_SECONDS);
         const up = frames.findIndex((frame) => !isSittingOrRising(frame.activity));
         expect(up, `${name}, seat ${seat}: the first frame she is up`).toBeGreaterThan(1);
         expect(frames.length - up, `${name}, seat ${seat}: frames walking back`).toBeGreaterThan(30);
-        for (let at = up; at < frames.length; at++) {
-          const [now, before] = [frames[at]!, frames[at - 1]!];
-          expect(now.deepestFoot * MM, `${name}, seat ${seat}: deepest shoe vertex in the steps at ${now.at.toFixed(3)} s (mm)`).toBeGreaterThanOrEqual(-SOLE_MM);
-          expect(Math.abs(now.lowestFoot - before.lowestFoot) * MM, `${name}, seat ${seat}: foot change at ${now.at.toFixed(3)} s (mm)`).toBeLessThanOrEqual(ONE_FRAME_MM);
+        for (const frame of frames.slice(up)) {
+          expect(frame.deepestFoot * MM, `${name}, seat ${seat}: deepest shoe vertex in the steps at ${frame.at.toFixed(3)} s (mm)`).toBeGreaterThanOrEqual(-SOLE_MM);
+          expect(frame.float * MM, `${name}, seat ${seat}: the lower sole over its tread at ${frame.at.toFixed(3)} s (mm)`).toBeLessThanOrEqual(CLIMB_FLOAT_MM);
         }
       }
     }

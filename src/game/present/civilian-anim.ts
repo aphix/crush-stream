@@ -464,7 +464,7 @@ const SEATED_EASE_M = 0.09;
 /** How far (m) a shoe's toe stands ahead of its ankle, and its corners to either side: the foot part's far end. */
 const TOE_AHEAD = PARTS[10].c[2] + PARTS[10].h[2];
 const TOE_ASIDE = PARTS[10].h[0];
-/** Going up, a foot looks this much (m) past its toe for the next tread, half a riser's ease: it is on top of the step when the toe gets to the riser. */
+/** Going up, a foot looks this much (m) past its toe for the next tread, half a riser's ease: it is on top of the step when the toe gets to the riser. Turning round, twice that: the toe swings at the riser faster than she walks at it. */
 const CLIMB_TOE_M = 0.07;
 /** She is going up where the steps rise between this far (m) behind her and this far ahead: a stride's reach of either foot. Behind stays short of `DOOR_DEPTH`, past which the house's inside reads as the street. */
 const CLIMB_BEHIND_M = 0.28;
@@ -535,7 +535,7 @@ function readTread(pose: ActivityPose, seated: boolean): void {
   const sine = Math.sin(pose.yaw);
   const cosine = Math.cos(pose.yaw);
   const heelBehind = seated ? HEEL_BEHIND + SEATED_HEEL_MARGIN_M + SEATED_EASE_M / 2 : HEEL_BEHIND;
-  const toeAhead = seated ? TOE_AHEAD : TOE_AHEAD + scratch[CLIMB]! * CLIMB_TOE_M;
+  const toeAhead = seated ? TOE_AHEAD : TOE_AHEAD + scratch[CLIMB]! * CLIMB_TOE_M * (1 + Math.min(1, Math.abs(pose.turnLeft)));
   footX[TOE_AT] = footX[ANKLE_AT]! + sine * toeAhead + cosine * TOE_ASIDE;
   footZ[TOE_AT] = footZ[ANKLE_AT]! + cosine * toeAhead - sine * TOE_ASIDE;
   footX[OTHER_TOE_AT] = footX[ANKLE_AT]! + sine * toeAhead - cosine * TOE_ASIDE;
