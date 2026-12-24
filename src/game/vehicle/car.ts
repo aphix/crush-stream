@@ -1163,10 +1163,10 @@ export class DeformableCar extends CarParts {
     const free = (obj: THREE.Object3D) => {
       // Meshes, lines and points alike: the hull overlay is a LineSegments, and freeing meshes alone left its buffer for good.
       const drawn = obj as THREE.Mesh | THREE.Line | THREE.Points;
-      if (obj instanceof PartSeat) obj.dispose();
-      else drawn.geometry?.dispose();
+      if (!(obj instanceof PartSeat)) drawn.geometry?.dispose();
       for (const m of [drawn.material].flat()) if (m && !m.userData.shared) m.dispose();
-      if (obj instanceof THREE.Light) obj.dispose();
+      // three's WebGPU renderer keeps every draw of a mesh in a shared material, and through it the whole car, until the mesh itself is disposed.
+      obj.dispose();
     };
     // Loose parts live in the world, attached ones in the group: free each part before it leaves either.
     for (const p of this.parts) {
