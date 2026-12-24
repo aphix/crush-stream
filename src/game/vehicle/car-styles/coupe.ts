@@ -86,7 +86,7 @@ export const COUPE: BodyStyle = {
   bumpers: {
     // Ends lofted round the corner and on along the side (reference: 24 cm on the fender, 20 cm on the quarter), standing off the skin. Reference rear iso and top plate: the rear bar turns its corner on a round of about its own depth, keeping its full section, and runs on close to the quarter.
     front: { ...bumpers.front, seat: { y: 0.405, z: 1.925 }, span: 0.66, wrap: { from: 0.3, back: 0.24, end: { corner: 0.15, stand: 0.03 } }, fascia: MUSCLE_FRONT_FASCIA, trim: "chrome" },
-    rear: { ...bumpers.rear, seat: { y: 0.425, z: 2.0475 }, span: 0.72, wrap: { from: 0.55, back: 0.2, end: { corner: 0.15, stand: 0.015 } }, fascia: MUSCLE_REAR_FASCIA, trim: "chrome", plate: 0.29, plateFace: { out: 0.015, color: 0x1c1e22 } },
+    rear: { ...bumpers.rear, seat: { y: 0.425, z: 2.0475 }, span: 0.72, wrap: { from: 0.55, back: 0.2, end: { corner: 0.15, stand: 0.015 } }, fascia: MUSCLE_REAR_FASCIA, trim: "chrome", plate: 0.285, plateFace: { out: 0.015, color: 0x1c1e22 } },
   },
   profile: [
     st(-2.054, 0.62, 0.857),
