@@ -305,10 +305,11 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
   pose(s: number, k: number, p: THREE.Vector3, q: THREE.Quaternion): void {
     if (((this.shown >> s) & 1) === 0) {
       this.shown |= 1 << s;
-      this.count = 32 - Math.clz32(this.shown);
       this.setMatrixAt(s, ((this.veiledSlots >> s) & 1) === 0 ? IDENTITY : HIDDEN);
       this.instanceMatrix.needsUpdate = true;
     }
+    // On every pose: a warm-up's draw seats the drivers into a pool it then empties again (`fillEmpty`), and no slot is new after that.
+    this.count = 32 - Math.clz32(this.shown);
     const c = PARTS[k]!.c;
     _o.set(c[0], c[1], c[2]).applyQuaternion(q);
     const at = (s * ROW_TEXELS + 2 * k) * 4;
