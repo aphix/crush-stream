@@ -14,6 +14,7 @@ import { observeGameUpdates } from "./observer-seam.ts";
 import { provideNodePatches } from "./node-patches.ts";
 import { composeFrame } from "./post-nodes.ts";
 import { SceneEnvironment } from "./scene-environment.ts";
+import { STREET } from "./street-mirror.ts";
 import { nodeFormOf } from "./shader-port.ts";
 import { splitSlotNodes } from "./slot-nodes.ts";
 import { budgetedVelocity, budgetVelocityAttributes, REACTIVE_OUTPUT, sceneOutputs } from "./velocity-nodes.ts";
@@ -97,6 +98,9 @@ export function makeFramePipeline({ renderer, looks, environment }: FrameRendere
   const draw = (chain: RenderPipeline): void => {
     reset();
     environment.follow(scene);
+      STREET.follow(scene.environment);
+    STREET.update(renderer, scene);
+    reset();
     chain.render();
   };
   return {
@@ -104,6 +108,7 @@ export function makeFramePipeline({ renderer, looks, environment }: FrameRendere
     reset,
     compile: async () => {
       environment.follow(scene);
+      STREET.follow(scene.environment);
       // three takes its list of draws before its first pause, so the scene is whole in view only until then.
       await insideARender(renderer, () => allInView(scene, () => scenePass.compileAsync(renderer)));
     },

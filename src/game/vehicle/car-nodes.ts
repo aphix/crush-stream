@@ -1,3 +1,4 @@
+import { STREET } from "../present/street-mirror.ts";
 import * as THREE from "three";
 import { abs, acos, clamp, clearcoat, clearcoatNormalView, clearcoatRoughness, cos, dFdx, dFdy, dot, exp, float, floor, fract, length, max, min, mix, normalGeometry, normalize, normalView, positionGeometry, positionViewDirection, pow, pow2, roughness, select, sign, sin, smoothstep, sqrt, step, varying, vec2, vec3 } from "three/tsl";
 import type { Node, NodeMaterial } from "three/webgpu";
@@ -262,6 +263,7 @@ function candyFilm(w: PrimerWeights, colour: Rgb, coat: { direct: Rgb; indirect:
 }
 
 function primerNodes(node: NodeMaterial): void {
+  (node as any).envNode = STREET.node;
   const look = carLookOf(node);
   const rank = look.beginPatch();
   look.shared.primer = () => ({ candyW: primerWeights(look).candyW, creaseW: primerWeights(look).wear?.creaseW ?? float(0) });
@@ -312,6 +314,7 @@ function lampPick<T>(fitting: Scalar, rest: T, pick: (isLamp: Node<"bool">, look
 }
 
 function fittingNodes(node: NodeMaterial): void {
+  (node as any).envNode = STREET.node;
   const look = carLookOf(node);
   const rank = look.beginPatch();
   const fitting = geometryFloat(FITTING_ATTRIBUTE);
@@ -331,6 +334,7 @@ function fittingNodes(node: NodeMaterial): void {
 // --- withGlassTone ----------------------------------------------------------------------------------------------------
 
 function glassNodes(node: NodeMaterial): void {
+  (node as any).envNode = STREET.node;
   const look = carLookOf(node);
   const rank = look.beginPatch();
   const tone = geometryVec2(GLASS_ATTRIBUTE);
