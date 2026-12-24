@@ -2,8 +2,8 @@ import * as THREE from "three";
 import type { DetachPart } from "./car-core.ts";
 import type { PanelTies, RimRide, SinkRows, SkinPart } from "./panel-ties.ts";
 
-/** A lid or door swung further than this (rad) stands open: the skin under it is seen. */
-const STANDS_OPEN = 0.05;
+/** A lid or door swung further than this (rad) stands open: the skin under it is seen, and a door is lifted off the ground (`posePart`). */
+export const STANDS_OPEN = 0.05;
 /** A point this little (m) short of its gap stands as it was built, to rounding: it sinks nothing. */
 const AS_BUILT_M = 1e-5;
 /** The furthest (m) a vertex is sunk, by all that hides it together. A point that stands further before its panel's face is not under it any more: it sinks nothing. */

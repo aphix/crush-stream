@@ -16,8 +16,8 @@ const UNDER_M = 0.003;
 /** A skin vertex is hidden when its panel also covers the skin this far (m) from it every way: nearer the panel's edge than that, it shows. */
 const EDGE_M = 0.006;
 /**
- * Places a door hides within this far (m) of one another at rest, that face much the same way (cosine), go in as far as each other and the same way. The corners of its shut line stand 3 mm apart:
- * asked a few mm unalike, the slivers between turned past what `SkinSink` lets skin in view turn, and all of the skin there came back out (29 cm² of it before a coupe's far door).
+ * Places a door hides, each within this far (m) of the next one at rest and facing much the same way (cosine), go in as far as each other and the same way; a chain of them may be wider (4 cm on the
+ * pickup). The corners of its shut line stand 3 mm apart: asked a few mm unalike, the slivers between turned past what `SkinSink` lets skin in view turn, and all of the skin there came back out (29 cm² of it before a coupe's far door).
  */
 const IN_STEP_M = 0.02;
 const IN_STEP_COS = 0.5;
