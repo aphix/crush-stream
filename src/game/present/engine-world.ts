@@ -348,6 +348,8 @@ function mixScalar(day: number, sunset: number, night: number, warm: number, k: 
  */
 const SUN_NORMAL_BIAS_TEXELS = 0.25;
 const SUN_DEPTH_BIAS = -0.0002;
+/** How far (m) desktop High's sun shadow edge spreads: Ultra's width at Auto. The filter takes five taps whatever the width. */
+const SOFT_EDGE = 0.07;
 function setSunBias(shadow: THREE.DirectionalLightShadow): void {
   const cam = shadow.camera;
   shadow.normalBias = (SUN_NORMAL_BIAS_TEXELS * (cam.right - cam.left)) / shadow.mapSize.x;
@@ -369,6 +371,8 @@ export class WorldStage {
   private shadowLevel: ShadowLevel = SHADOW_LEVELS.auto;
   /** A phone: Auto's shadow level is then `SHADOW_LEVELS.phone`. */
   phone = false;
+  /** Desktop High keeps the plain one-texel shadow edge (`?sunedge=hard`, the soft edge's A/B arm). */
+  hardSun = false;
   private ultraMap = 0;
   private readonly fill: THREE.DirectionalLight;
   private readonly scene: THREE.Scene;
@@ -576,10 +580,14 @@ export class WorldStage {
     this.apply();
   }
 
-  /** The FX tier now in force, every frame: it sets the sky's detail (`skyDetailFor`). */
+  /** The FX tier now in force, every frame: it sets the sky's detail (`skyDetailFor`) and the sun shadow's edge (Ultra sets its own). */
   setSkyTier(tier: FxTier): void {
     this.skyTier = tier;
     this.syncSky();
+    if (tier === "ultra") return;
+    const { shadow } = this.sun;
+    const soft = tier === "high" && !this.phone && !this.hardSun;
+    shadow.radius = soft ? (SOFT_EDGE * shadow.mapSize.x) / (shadow.camera.right - shadow.camera.left) : 1;
   }
 
   private syncSky(): void {

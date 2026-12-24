@@ -158,15 +158,15 @@ describe("given a loop whose state is in the address of its bench page", () => {
     expect(wanted.racers).toBe(4);
   });
 
-  it("when a loop starts from ?bench=city&draw=max&scale=2&shadow=high, then every step's address keeps the three quality arms", () => {
-    const custom = "?bench=city&draw=max&scale=2&shadow=high&extended=1";
+  it("when a loop starts from ?bench=city&draw=max&scale=2&shadow=high&sunedge=hard, then every step's address keeps the three quality arms and the sun edge's", () => {
+    const custom = "?bench=city&draw=max&scale=2&shadow=high&sunedge=hard&extended=1";
     let href = new URL(custom, base).toString();
     const seen: string[] = [];
     const loops = new Set<number>();
     for (let run = runFromPage(custom, "k3x9q2"); run !== null && run.loop <= 2; run = advance(run)) {
       href = stepHref(href, run);
       const q = new URLSearchParams(searchOf(href));
-      expect(`${q.get("draw")} ${q.get("scale")} ${q.get("shadow")}`, `${run.loop} ${stepOf(run).id}`).toBe("max 2 high");
+      expect(`${q.get("draw")} ${q.get("scale")} ${q.get("shadow")} ${q.get("sunedge")}`, `${run.loop} ${stepOf(run).id}`).toBe("max 2 high hard");
       seen.push(stepOf(run).id);
       loops.add(run.loop);
     }
