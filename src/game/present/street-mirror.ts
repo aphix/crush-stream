@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { BundleGroup, type WebGPURenderer } from "three/webgpu";
 import { inTurn, type Turn } from "../kernel/scalar.ts";
 import { lendEnvironment } from "./scene-environment.ts";
-import { EYE_HEIGHT, STREET_NODE } from "../vehicle/street-node.ts";
+import { EYE_HEIGHT, STREET } from "../vehicle/street-node.ts";
 
 /** A face of the cube is drawn every so many frames. */
 const EVERY = 2;
@@ -15,9 +15,8 @@ const FAR = 350;
 /** A prop smaller than this (m, its bounding sphere's radius) is not mirrored: it is a pixel or two there, and cars knock those about. */
 const SMALL = 1.2;
 
-/** `source` as the cube draws it: itself, but a ground its colours and picture alone. It reads the tyre marks' picture, which is another texture every few frames, and a recorded draw keeps the textures it was made with. */
-function mirrored(source: THREE.Material): THREE.Material {
-  if (!(source instanceof THREE.MeshStandardMaterial) || source.userData.ground === undefined) return source;
+/** A ground's `source` as the cube draws it: its colours and picture alone. Its own look mirrors the street itself when wet, and a recorded draw keeps the cube it was made with. */
+function plainGround(source: THREE.MeshStandardMaterial): THREE.Material {
   const { color, map, vertexColors, side, depthWrite, polygonOffset, polygonOffsetFactor, polygonOffsetUnits } = source;
   return new THREE.MeshStandardMaterial({ color, map, vertexColors, side, depthWrite, polygonOffset, polygonOffsetFactor, polygonOffsetUnits, roughness: 1, metalness: 0 });
 }
@@ -27,11 +26,11 @@ function isLamp(object: THREE.Object3D): object is THREE.DirectionalLight | THRE
 }
 
 /**
- * Draws the course round the watched car into the cube its paint, chrome and glass mirror (`STREET_NODE`): one face every `EVERY` frames, from copies of the course's meshes
+ * Draws the course round the watched car into the cube its paint, chrome and glass mirror (`STREET`): one face every `EVERY` frames, from copies of the course's meshes
  * on a stage of their own, their draws recorded once and replayed. Cars, dummies and shadows are not in it.
  */
 export class StreetMirror {
-  private readonly rig = new THREE.CubeCamera(NEAR, FAR, STREET_NODE.targets[0] as unknown as THREE.WebGLCubeRenderTarget);
+  private readonly rig = new THREE.CubeCamera(NEAR, FAR, STREET.targets[0] as unknown as THREE.WebGLCubeRenderTarget);
   private readonly stage = new THREE.Scene();
   private bundle = new BundleGroup();
   private readonly looks = new Map<THREE.Material, THREE.Material>();
@@ -65,7 +64,7 @@ export class StreetMirror {
 
   /** Before each draw and compile of `scene`: the sky beside the street is its environment as it now is. A shader built without one binds an empty texture. */
   follow(scene: THREE.Scene): void {
-    if (scene.environment !== null && STREET_NODE.value !== scene.environment) STREET_NODE.value = scene.environment;
+    if (scene.environment !== null) STREET.sky = scene.environment;
   }
 
   /** Before a frame of `scene` is drawn: at most one face of the cube. Leaves its own target on the renderer. */
@@ -83,7 +82,7 @@ export class StreetMirror {
     renderer.getClearColor(this.clear as never);
     // Alpha 0 is where the cube holds nothing and the sky shows.
     renderer.setClearColor(0x000000, 0);
-    const target = STREET_NODE.targets[this.back];
+    const target = STREET.targets[this.back];
     // The mips are made once all six faces are new.
     Reflect.set(target.texture, "mipmapsAutoUpdate", this.face === FACES - 1);
     renderer.setRenderTarget(target, this.face);
@@ -91,7 +90,7 @@ export class StreetMirror {
     renderer.setClearColor(this.clear, alpha);
     this.face = (this.face + 1) % FACES;
     if (this.face !== 0) return;
-    STREET_NODE.show(target, this.rig.position);
+    STREET.show(target, this.rig.position);
     this.back = this.back === 0 ? 1 : 0;
   }
 
@@ -134,7 +133,7 @@ export class StreetMirror {
    * recorded: three compiles nothing that is in a bundle, and the first draw would build them all in its frame.
    */
   private stand(course: THREE.Object3D | null, scene: THREE.Scene, renderer: WebGPURenderer): void {
-    STREET_NODE.amount.value = 0;
+    STREET.amount.value = 0;
     this.built = false;
     this.face = 0;
     this.recorded = -1;
@@ -171,7 +170,7 @@ export class StreetMirror {
     const compile = async (): Promise<void> => {
       // Another course came before its turn.
       if (this.bundle !== bundle) return;
-      renderer.setRenderTarget(STREET_NODE.targets[this.back], 0);
+      renderer.setRenderTarget(STREET.targets[this.back], 0);
       await renderer.compileAsync(this.stage, rig.children[0] as THREE.PerspectiveCamera);
     };
     this.turn(compile).then(
@@ -194,7 +193,8 @@ export class StreetMirror {
       if (geometry.boundingSphere!.radius < SMALL) return null;
     }
     let look = this.looks.get(material);
-    if (look === undefined) this.looks.set(material, (look = mirrored(material)));
+    // The ground's layers alone are ordered below 0 (`levelOrder`).
+    if (look === undefined) this.looks.set(material, (look = mesh.renderOrder < 0 && material instanceof THREE.MeshStandardMaterial ? plainGround(material) : material));
     let own: THREE.Mesh;
     if (mesh instanceof THREE.InstancedMesh) {
       const instanced = new THREE.InstancedMesh(geometry, look, 0);

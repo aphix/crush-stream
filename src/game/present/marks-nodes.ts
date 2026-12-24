@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { abs, attribute, clamp, Discard, Fn, float, floor, If, instanceIndex, mix, positionGeometry, positionWorld, reference, smoothstep, step, texture, uniform, varying, vec2, vec3, vec4 } from "three/tsl";
 import { NodeMaterial, type Node } from "three/webgpu";
 import { carLookOf } from "../vehicle/car-look-stack.ts";
+import { STREET } from "../vehicle/street-node.ts";
 import { MARK_FADE_PORT, MARK_INK_ATTRIBUTE, MARK_MAP_NODE_PATCH, MARK_STAMP_PORT, MARK_WIPE_PORT, markMapUniforms } from "./engine-marks.ts";
 
 /**
@@ -28,6 +29,7 @@ function markSample(rect: Node<"vec4">, map: Node<"vec4">): Node<"vec4"> {
 
 /** The ground darkened by the map: rubber, ruts and torn turf over the colour, and the specular and diffuse the lights give killed where the ink is. */
 function markMapNodes(node: NodeMaterial): void {
+  node.envNode = STREET.onRoad;
   const look = carLookOf(node);
   const rank = look.beginPatch();
   const map = texture(markMapUniforms.uMarkMap.value);
