@@ -117,9 +117,10 @@ The trunk lid, hatch, SUV liftgate and pickup/monster drop gate (part slot 3, `L
 - **Shut by what it meets (`shutLidOn`, `door-contact.ts`):** a wall, a solid prop, the ram or another car the open lid runs into shuts it just far
   enough to clear, as a wall shuts an open door, on every path a door is met on (`partContact`). It closes no faster than the two do, so it latches or
   is wrenched off by the same `slamJ`. It is never shut past its crash jam (the crushed tail holds the lid and the wall alike); where that jam stands in
-  the wall itself, a deck lid, clear of it on its stop, is left to come up. One that is on its way up does not latch: it is held down with its pop spring
-  wound and comes up once there is room, also after both cars have fallen asleep. Another car meets it with its own body at its own height (`underTop`): a
-  drop gate comes to lie on the hood behind it. A moving striker on a lid that hangs on its stop loads the strap instead (`hitLid`).
+  the wall itself, a deck lid, which reaches less far back on its stop, is left to come up. A gate open on its stop is wrenched off by a wall the car
+  backs into at about 10 m/s or more. One that is on its way up does not latch: it is held down with its pop spring wound and comes up once there is
+  room, also after both cars have fallen asleep. Another car meets it with its own body at its own height (`underTop`): a drop gate comes to lie on the
+  hood behind it. A moving striker on a lid that hangs on its stop loads the strap instead (`hitLid`).
 - **Hood:** the same `DoorHinge` and law (`hoodSpec`, from the hood mesh's own rear and front edges): 16 kg on struts at `lift` 1.2,
   turning nose-up about its rear edge's top to `HOOD_OPEN` (32°, the owner's open-hood photos; the show pose's open hood is this swing).
   Its crash hinge value runs on the bonnet's crush as before; past its `ajar` 0.05 (its latch is at the nose) a front hit springs it:
