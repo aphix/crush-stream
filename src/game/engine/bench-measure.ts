@@ -514,7 +514,7 @@ export function settingsOf(parts: BenchParts, hud: Record<string, unknown>, top:
     halftone: held(hud[SETTING_KEY.halftone]),
     hatching: held(hud[SETTING_KEY.hatching]),
     rimLight: held(hud[SETTING_KEY.rimLight]),
-    shadows: { enabled: renderer.shadowMap.enabled, type: ["Basic", "PCF", "PCFSoft", "VSM"][renderer.shadowMap.type] ?? String(renderer.shadowMap.type), map: `${sun.shadow.mapSize.x}x${sun.shadow.mapSize.y}`, casters },
+    shadows: { enabled: renderer.shadowMap.enabled, type: ["Basic", "PCF", "PCFSoft", "VSM"][renderer.shadowMap.type] ?? String(renderer.shadowMap.type), map: `${sun.shadow.mapSize.x}x${sun.shadow.mapSize.y}`, casters, radius: sun.shadow.radius },
     quality: { draw: parts.quality.draw, scale: parts.quality.scale, shadow: parts.quality.shadow, pinned: parts.quality.pinnedKnobs },
     scenery: parts.race.scenery,
     pixelRatio: renderer.getPixelRatio(),

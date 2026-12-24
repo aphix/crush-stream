@@ -97,7 +97,7 @@ describe("given the real engine on a page whose URL says ?draw=max&scale=1.5&sha
     expect(sunShadow(), "phone, auto, Ultra off").toBe("512 18");
   });
 
-  it("when a desktop draws FX high, then the sun's shadow keeps the one-texel edge the URL asked for, and is soft once the page does not ask", () => {
+  it("when a desktop draws FX high, then the sun's shadow keeps the one-texel edge the URL asked for, and is soft with the flag off", () => {
     const stage = engine["stage"];
     // As above: the test engine is a phone until the stage says desktop, and its box is refitted by a Shadows pick.
     stage.phone = false;
@@ -107,6 +107,6 @@ describe("given the real engine on a page whose URL says ?draw=max&scale=1.5&sha
     expect(engine["sun"].shadow.radius, "?sunedge=0").toBe(1);
     stage.hardSun = false;
     runSeconds(engine, 0.1);
-    expect(engine["sun"].shadow.radius, "not asked").toBeGreaterThan(1);
+    expect(engine["sun"].shadow.radius, "the flag off").toBeGreaterThan(1);
   });
 });

@@ -260,6 +260,14 @@ describe("given the bench loop ran a map twice, the epicenter activation off and
 
   const PHONE = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/149.0.0.0 Mobile Safari/537.36";
 
+  it("when one desktop card at FX high drew the plain sun edge and the other the soft one, then the pair is flagged; a card from before the edge was recorded pairs with a soft one, and with a phone's plain one, unflagged", async () => {
+    const drew = (on, radius, device = {}) => ({ settings: { epicenter: on, fxTier: "high", shadows: { radius } }, device });
+    const flagsOf = async (off, on) => squash((await fetchLines([arm("AAAA-1111", "city", false, 600, 300, 0, off), arm("BBBB-2222", "city:epi", true, 540, 270, 3500, on)])).filter((l) => l.includes("FLAG")));
+    expect(firstMismatch(await flagsOf(drew(false, 1), drew(true, 1.4933)), ["FLAG the arms ran different quality knobs: off sun edge plain, on auto"])).toBeUndefined();
+    expect(await flagsOf({}, drew(true, 1.4933)), "an old card and a soft one").toHaveLength(0);
+    expect(await flagsOf({}, drew(true, 1, { userAgent: PHONE })), "an old card and a phone's").toHaveLength(0);
+  });
+
   it("when the same window is a phone's, then the loss of fullscreen is a FLAG, and a window that stayed fullscreen has none", async () => {
     const out = { pageEvents: [{ phase: "window", atS: 0, visible: true, focused: true, fullscreen: false }], device: { userAgent: PHONE } };
     const kept = { pageEvents: [{ phase: "window", atS: 0, visible: true, focused: true, fullscreen: true }], device: { userAgent: PHONE } };
@@ -510,6 +518,16 @@ describe("given the quick bench's cards, one arm of each map a run, the other ar
     const heads = said.filter((l) => l.endsWith("epicenter off | on"));
     expect(firstMismatch(heads, ["quick d2c53024 Mozilla/5.0 (X11; Linux x86_64) city, run 1: epicenter off | on"])).toBeUndefined();
     expect(said.includes("sim ms/sim-s 600.0 540.0 -10.0 %"), said.join("\n")).toBeTruthy();
+  });
+
+  it("when the off run drew the soft sun edge and the on run the plain one, then they are not paired; two plain ones are", async () => {
+    const drew = (card, radius) => {
+      Object.assign(card.submission.payload.result.settings, { fxTier: "high", shadows: { radius } });
+      return card;
+    };
+    const headsOf = async (off, on) => (await lines([drew(quick("BBBB-2222", "run2", "city:epi", true, 540), on), drew(quick("AAAA-1111", "run1", "city", false, 600), off)])).filter((l) => l.endsWith("epicenter off | on"));
+    expect(await headsOf(1.4933, 1), "soft against plain").toHaveLength(0);
+    expect(await headsOf(1, 1), "plain against plain").toHaveLength(1);
   });
 
   it("when two devices ran the quick bench, then their cards are never paired with each other's", async () => {
