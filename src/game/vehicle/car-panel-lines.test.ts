@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
+import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { makeChassisGeometry } from "./car-chassis-mesh.ts";
 import { makeDoorGeometry } from "./car-door-mesh.ts";
@@ -8,7 +9,8 @@ import { makeGreenhouseFrame } from "./car-greenhouse-mesh.ts";
 import { beltY } from "./car-lines.ts";
 import { glassTopY, lerp, makeTrunkGeometry, ROCKER } from "./car-mesh.ts";
 import { CAR_STYLES, drawnStyle, type BodyStyle } from "./car-variants.ts";
-import { loftSideX } from "./car-well-mesh.ts";
+import { panelRegions } from "./car-panels.ts";
+import { archLipGeometry, loftSideX } from "./car-well-mesh.ts";
 
 // How the car as built lines up: its window's trim, its lid's shut gap, its sail's foot, its sill and its chrome strips, undamaged.
 
@@ -128,6 +130,50 @@ describe("given the coupe's boot lid and the body round it", () => {
     const tailTop = (geo: THREE.BufferGeometry) => Math.max(...Array.from({ length: loftOf(geo).ring }, (_, i) => pointOf(geo, (loftOf(geo).slices - 1) * loftOf(geo).ring + i).y));
     const { lip, ...bare } = COUPE.boot as Extract<BodyStyle["boot"], { kind: "lid" }>;
     expect(tailTop(lid) - tailTop(makeTrunkGeometry({ ...COUPE, boot: bare })), "the ducktail's rise at the middle").toBeCloseTo(lip!.rise, 6);
+  });
+});
+
+/** An arch lip's points stand at most this far (m) in from the body's rocker beside them: its return into the well is 3.5 cm deep. */
+const LIP_FOOT_IN = 0.045;
+
+/** How far (m) in from the rocker's x at its own station the deepest point of `style`'s arch lips stands. */
+function lipFootIn(style: BodyStyle): number {
+  const body = makeChassisGeometry(style);
+  const { ring, slices } = loftOf(body);
+  const lips = archLipGeometry(style, body)!;
+  let deepest = -Infinity;
+  for (let v = 0; v < lips.getAttribute("position").count; v++) {
+    const p = pointOf(lips, v);
+    let s = 0;
+    while (s < slices - 1 && pointOf(body, s * ring).z < p.z) s++;
+    deepest = Math.max(deepest, pointOf(body, s * ring + ring - 1 - ROCKER).x - Math.abs(p.x));
+  }
+  return deepest;
+}
+
+describe("given the coupe's arch lips", () => {
+  it("when their feet are read against the sill, then none runs in under the floor pan", () => {
+    expect(lipFootIn(DRAWN)).toBeLessThanOrEqual(LIP_FOOT_IN);
+    expect(lipFootIn({ ...DRAWN, arch: { ...DRAWN.arch, feet: undefined } }), "control: feet seated on whatever lies there").toBeGreaterThan(0.3);
+  });
+
+  it("when the tones of their faces are read, then no face blends paint into the well's tone: on the way it passes bare steel, a pale strip at the sill's ends", () => {
+    const blended = (style: BodyStyle): number => {
+      const lips = archLipGeometry(style, makeChassisGeometry(style))!;
+      const [tone, index] = [lips.userData.tone as Float32Array, lips.getIndex()!.array];
+      let faces = 0;
+      for (let t = 0; t < index.length; t += 3) if (tone[index[t]!] !== tone[index[t + 1]!] || tone[index[t]!] !== tone[index[t + 2]!]) faces++;
+      return faces;
+    };
+    expect(blended(DRAWN)).toBe(0);
+    expect(blended({ ...DRAWN, arch: { ...DRAWN.arch, lip: { ...DRAWN.arch.lip!, band: undefined } } }), "control: a lip whose edge is not split").toBeGreaterThan(50);
+  });
+
+  it("when its arch panels are cut, then moving their legs' points takes no face out of them: each holds as many as with its rings left alone", () => {
+    const faces = (style: BodyStyle) => panelRegions(style, makeChassisGeometry(style)).filter((r) => r.kind === "arch").map((r) => r.tris.count);
+    const [moved, plain] = [faces({ ...DRAWN }), faces({ ...DRAWN, arch: { ...DRAWN.arch, feet: undefined } })];
+    expect(moved).toHaveLength(4);
+    expect(firstMismatch(moved, plain)).toBeUndefined();
   });
 });
 
