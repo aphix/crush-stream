@@ -179,24 +179,6 @@ export function coverRideOf(style: BodyStyle, front: boolean, geometry: THREE.Bu
   return ride;
 }
 
-/** `geometry`'s box round its points `arr`, the numbers `computeBoundingBox` gives: a laid cover is hung by it the same frame, and three's own took longer than laying it in a browser's trace. */
-function boxPoints(geometry: THREE.BufferGeometry, arr: Float32Array): void {
-  const box = geometry.boundingBox;
-  if (box === null) {
-    geometry.computeBoundingBox();
-    return;
-  }
-  const { min, max } = box.makeEmpty();
-  for (let i = 0; i < arr.length; i += 3) {
-    min.x = Math.min(min.x, arr[i]!);
-    min.y = Math.min(min.y, arr[i + 1]!);
-    min.z = Math.min(min.z, arr[i + 2]!);
-    max.x = Math.max(max.x, arr[i]!);
-    max.y = Math.max(max.y, arr[i + 1]!);
-    max.z = Math.max(max.z, arr[i + 2]!);
-  }
-}
-
 /** Writes `geometry`'s cover where the body's skin `skin` has carried it, in the frame of its bumper as posed (`pose`: its group in the car's). How far (m) its face stands ahead of its rest place there. Allocates nothing. */
 export function rideCover(geometry: THREE.BufferGeometry, ride: CoverRide, skin: Float32Array, pose: THREE.Matrix4): number {
   const { verts, weights, offsets, points, pointPlace, pointApart, lamps, facePoints, face } = ride;
@@ -228,7 +210,7 @@ export function rideCover(geometry: THREE.BufferGeometry, ride: CoverRide, skin:
   }
   geometry.getAttribute("position").needsUpdate = true;
   // A torn bumper is measured by its box (`boxShape`): the rest one would have it fly as eight empty corners.
-  boxPoints(geometry, arr);
+  geometry.boundingBox = null;
   geometry.boundingSphere = null;
   computeNormalsFast(geometry);
   const s = face < 0 ? -1 : 1;

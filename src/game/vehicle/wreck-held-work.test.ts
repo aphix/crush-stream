@@ -212,27 +212,25 @@ describe("given a police car with a struck corner that drives on in and out of v
   });
 });
 
-/** Of `SEEN_LATER_FRAMES` frames, one step each: the skin is written again as it stood on the first of the two the camera does not see the car on, and its tail is struck two after it is seen again. */
+/** Of `SEEN_LATER_FRAMES` frames, one step each: the skin is written again as it stood on the first of the two the camera does not see the car on, and its front tyres lift their arches two after it is seen again. */
 const SEEN_LATER_FRAMES = 7;
 const OWED_AT = 1;
 const SEEN_AT = 3;
-const STRUCK_AT = 5;
+const LIFTED_AT = 5;
 
 /** The pictures of a dented car standing still, seen again after its skin was written out of view; `afresh`: with nothing kept from one asking to the next. */
 function seenLater(afresh: boolean): string[] {
-  const car = buildCar("sedan", "sedan");
+  const car = buildCar("police", "sedan");
   runWall(20, 0.4, "front", { car });
   car.updateSkin();
   const cars = [car];
-  const world = newWorld(cars);
   const blend = new PoseBlend();
   const pictures: string[] = [];
   for (let f = 0; f < SEEN_LATER_FRAMES; f++) {
     const away = f >= OWED_AT && f < SEEN_AT;
     if (f === OWED_AT) car.deform.skinOwed = true;
-    if (f === STRUCK_AT) strike(car, -1);
+    if (f === LIFTED_AT) for (const wheel of [0, 1]) car.wheels[wheel]!.position.y += UP_M;
     blend.begin(cars);
-    if (f >= STRUCK_AT) stepWorld(world, STEP_S);
     blend.end(cars);
     if (afresh) forget(car);
     car.setHoldDeferred(away, away);
@@ -247,9 +245,9 @@ function seenLater(afresh: boolean): string[] {
 }
 
 describe("given a dented car standing still whose skin is written again as it stood while no camera sees it", () => {
-  it("when it is seen again and then struck, then every frame draws the picture of one that kept nothing, to the bit", () => {
+  it("when it is seen again and its tyres then lift their arches, then every frame draws the picture of one that kept nothing, to the bit", () => {
     const kept = seenLater(false);
-    expect(kept[STRUCK_AT], "the control: the strike shows").not.toBe(kept[STRUCK_AT - 1]);
+    expect(kept[LIFTED_AT], "the control: the lift shows").not.toBe(kept[LIFTED_AT - 1]);
     expect(firstMismatch(kept, seenLater(true)), "the first frame that differs").toBeUndefined();
   });
 });
@@ -269,26 +267,5 @@ describe("given a dented car standing still", () => {
     car.deform.skinWrites++;
     car.updateSkin();
     expect(depths, "readings after the lid's write").toEqual({ lid: 1, nose: 0 });
-  });
-});
-
-describe("given a dented car whose bumper covers are laid a second time", () => {
-  it("when their boxes are read, then they are the ones three finds round the same points, to the bit", () => {
-    const car = buildCar("sedan", "sedan");
-    runWall(20, 0.4, "front", { car });
-    car.updateSkin();
-    const covers = car["bumperMeshes"].map((mesh) => mesh.geometry);
-    for (const cover of covers) {
-      cover.computeBoundingBox();
-      cover.boundingBox!.max.setScalar(9);
-    }
-    for (const wheel of [0, 1]) car.wheels[wheel]!.position.y += UP_M;
-    forget(car);
-    car.deform.skinOwed = true;
-    car.updateSkin();
-    for (const cover of covers) {
-      const { min, max } = new THREE.Box3().setFromBufferAttribute(new THREE.BufferAttribute(cover.getAttribute("position").array, 3));
-      expect(firstMismatch([...cover.boundingBox!.min.toArray(), ...cover.boundingBox!.max.toArray()], [...min.toArray(), ...max.toArray()]), "box corners").toBeUndefined();
-    }
   });
 });

@@ -120,7 +120,7 @@ const HOT = {
   "src/game/engine/engine-audio-cues.ts": ["frame", "coursePlace", "hourOfDay", "derbyBoxMat"],
   "src/game/scenes/lawn-guard.ts": ["step", "alert", "moveGuards", "faceToward", "runOver", "intruder", "inSights", "fire", "shooter"],
   "src/game/scenes/figure-strike.ts": ["runsDown", "inCarFrame", "runDownBy", "looseRunsDown", "looseMiddle", "looseReach", "noteFlying", "flyingNear"],
-  "src/game/vehicle/bumper-ride.ts": ["rideCover", "boxPoints"],
+  "src/game/vehicle/bumper-ride.ts": ["rideCover"],
   "src/game/vehicle/fitting-hold.ts": ["poseHeld", "frameCorners"],
   "src/game/vehicle/cover-tie.ts": ["poseTied", "moveBy"],
   "src/game/vehicle/lamp-hold.ts": ["skinMoved", "poseLampHeld", "settle", "uneven", "turnWithSkin", "unspun", "addSquare", "turnBy"],

@@ -199,11 +199,7 @@ function restOnGround(seat: PartSeat, support: Float32Array | null = null): void
   for (let k = 0; k < count; k++) {
     if (support === null) _corner.set(k & 1 ? box.max.x : box.min.x, k & 2 ? box.max.y : box.min.y, k & 4 ? box.max.z : box.min.z);
     else _corner.set(support[k * 3]!, support[k * 3 + 1]!, support[k * 3 + 2]!);
-    _corner.applyMatrix4(_seatWorld);
-    // Not three's `toArray`: in a browser's trace it took most of this function's time.
-    _cornersWorld[k * 3] = _corner.x;
-    _cornersWorld[k * 3 + 1] = _corner.y;
-    _cornersWorld[k * 3 + 2] = _corner.z;
+    _corner.applyMatrix4(_seatWorld).toArray(_cornersWorld, k * 3);
     _cornerBox.expandByPoint(_corner);
   }
   // A corner at or over the highest ground under the corners plus the clearance is not lifted by the ground under it.
