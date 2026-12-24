@@ -200,6 +200,8 @@ export abstract class EngineHud extends EngineWarm {
       realism: HANDLING.realism,
       rumble: this.rumble,
       boostZoom: this.boostZoom,
+      reflections: this.reflections,
+      webgpu: this.webgpu !== null,
       playerCar: this.playerCar.id,
       mouseLook: this.view.locked,
       ...knobValues(),

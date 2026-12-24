@@ -6,6 +6,7 @@ import { standInRenderer } from "./gpu-device.test-util.ts";
 import { PostDrive, type PostKind } from "./gpu-frame.ts";
 import { LookChains } from "./look-chains.ts";
 import { SceneEnvironment } from "./scene-environment.ts";
+import { StreetMirror } from "./street-mirror.ts";
 import { makeFramePipeline } from "./webgpu-boot.ts";
 
 stubBrowser();
@@ -23,7 +24,7 @@ function hazyScene(wall: THREE.Mesh): THREE.Scene {
 
 /** The native frame pipeline of `scene`, its pass drawn with `samples` of MSAA. */
 function nativePipeline(renderer: WebGPURenderer, scene: THREE.Scene, samples = 0) {
-  return makeFramePipeline({ renderer, looks: new LookChains(renderer), environment: new SceneEnvironment() }, scene, new THREE.PerspectiveCamera(), false, 1, samples, "none", new PostDrive());
+  return makeFramePipeline({ renderer, looks: new LookChains(renderer), environment: new SceneEnvironment(), mirror: new StreetMirror() }, scene, new THREE.PerspectiveCamera(), false, 1, samples, "none", new PostDrive());
 }
 
 /** The native pipeline of a hazy scene with one wall, whose draws are noted and not made: which render pipeline each used, whether that one had to build its shader first, and the clear and fog colours it drew with. */

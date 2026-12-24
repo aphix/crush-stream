@@ -310,6 +310,10 @@ export abstract class RaceField {
   private readonly tracks = new Map<string, Track>();
   protected track: Track | null = null;
   protected art: TrackArt | null = null;
+  /** What stands of the course's art, null without a course (and headless). */
+  get courseGroup(): THREE.Group | null {
+    return this.art?.group ?? null;
+  }
   /** The course's puffed-away bushes back and its leaves gone (`clearTransients`); none before a course stands. */
   readonly foliage = { reset: (): void => this.art?.foliage.reset() };
   private trackDebug = false;

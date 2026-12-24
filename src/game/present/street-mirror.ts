@@ -1,147 +1,179 @@
 import * as THREE from "three";
-import { cubeTexture, float, materialEnvIntensity, max, positionWorld, smoothstep, uniform } from "three/tsl";
-import { BundleGroup, CubeRenderTarget, PMREMNode, type WebGPURenderer } from "three/webgpu";
+import { BundleGroup, type WebGPURenderer } from "three/webgpu";
+import { lendEnvironment } from "./scene-environment.ts";
+import { EYE_HEIGHT, STREET_NODE } from "../vehicle/street-node.ts";
 
-/** SPIKE: the course round the car, drawn into a small cube one face a frame, mirrored by paint, chrome and glass where the cube holds something and by the sky where it does not. */
-const SIZE = 256;
-/** A car this far (m) from the cube's middle begins to lose it, and has the sky alone from the second. */
-const FADE = [25, 45] as const;
-/** Mip levels a full roughness climbs. */
-const ROUGH_LEVELS = 6;
-
-class StreetNode extends PMREMNode {
-  readonly target = new CubeRenderTarget(SIZE, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
-  readonly eye = uniform(new THREE.Vector3());
-  readonly amount = uniform(1);
-
-  override setup(builder: any): any {
-    const sky = (super.setup as any)(builder);
-    const level = builder.context.getTextureLevel(this);
-    // The diffuse light asks with roughness 1, a constant: it stays the sky's.
-    if (level.isConstNode || level.node?.isConstNode) return sky;
-    const direction = builder.context.getUV(this, builder);
-    const lod = level.mul(float(1.7).sub(level.mul(0.7))).mul(ROUGH_LEVELS);
-    const street = cubeTexture(this.target.texture, direction).level(lod);
-    const near = float(1).sub(smoothstep(FADE[0], FADE[1], positionWorld.distance(this.eye)));
-    const share = street.a.mul(near).mul(this.amount);
-    // The street is light as it is; the environment's strength is the sky's only.
-    return sky.mul(float(1).sub(share)).add(street.rgb.mul(near).mul(this.amount).div(max(materialEnvIntensity, 1e-3)));
-  }
-}
-
-/** What of a course is not mirrored: what a car knocks about, and what lies flat on the road. */
-const LEFT_OUT = /^prop:(cone|crate|tyre-stack|bush|chevron|barrier-block|asset-)|^ground-depth|^marking|^runoff/;
-/** A face is drawn every so many frames. */
+/** A face of the cube is drawn every so many frames. */
 const EVERY = 2;
-/** Frames between two looks for a new course. */
-const LOOK_EVERY = 60;
-const MAPS = ["map", "emissiveMap", "normalMap", "roughnessMap", "metalnessMap", "aoMap", "alphaMap", "bumpMap"] as const;
-/** The ground reads the skid marks' picture, which is another texture every few frames: mirrored, it is its colour alone. */
-const plain = (m: THREE.MeshStandardMaterial): THREE.Material => new THREE.MeshStandardMaterial({ color: m.color, map: m.map, vertexColors: m.vertexColors, roughness: 1, metalness: 0 });
+const FACES = 6;
 /** The cube is drawn again once its car has moved this far (m). */
 const STEP = 0.3;
+const NEAR = 0.4;
+const FAR = 350;
+/** A prop smaller than this (m, its bounding sphere's radius) is not mirrored: it is a pixel or two there, and cars knock those about. */
+const SMALL = 1.2;
 
+/** `source` as the cube draws it: its colours and picture alone, lit. A course's own materials read the tyre marks' picture, which is another texture every few frames, and a recorded draw keeps the textures it was made with. */
+function mirrored(source: THREE.Material): THREE.Material {
+  if (!(source instanceof THREE.MeshStandardMaterial)) return source;
+  const { color, map, vertexColors, emissive, emissiveIntensity, emissiveMap, alphaTest, side, transparent, opacity, depthWrite, polygonOffset, polygonOffsetFactor, polygonOffsetUnits } = source;
+  return new THREE.MeshStandardMaterial({ color, map, vertexColors, emissive, emissiveIntensity, emissiveMap, alphaTest, side, transparent, opacity, depthWrite, polygonOffset, polygonOffsetFactor, polygonOffsetUnits, roughness: 1, metalness: 0 });
+}
+
+function isLamp(object: THREE.Object3D): object is THREE.DirectionalLight | THREE.HemisphereLight | THREE.AmbientLight {
+  return object instanceof THREE.DirectionalLight || object instanceof THREE.HemisphereLight || object instanceof THREE.AmbientLight;
+}
+
+/**
+ * Draws the course round the watched car into the cube its paint, chrome and glass mirror (`STREET_NODE`): one face every `EVERY` frames, from copies of the course's meshes
+ * on a stage of their own, their draws recorded once and replayed. Cars, dummies and shadows are not in it.
+ */
 export class StreetMirror {
-  readonly node = new StreetNode(new THREE.CubeTexture() as any);
-  on = true;
-  ms = 0;
-  drawn = 0;
-  asked = 0;
-  private readonly rig = new THREE.CubeCamera(0.4, 350, this.node.target as any);
-  /** The course alone, its draws recorded once and replayed: a face costs no walk of the game's scene. */
+  private readonly rig = new THREE.CubeCamera(NEAR, FAR, STREET_NODE.targets[0] as unknown as THREE.WebGLCubeRenderTarget);
   private readonly stage = new THREE.Scene();
-  private bundle: BundleGroup | null = null;
-  private readonly lights = new Map<THREE.Light, THREE.Light>();
+  private bundle = new BundleGroup();
+  private readonly looks = new Map<THREE.Material, THREE.Material>();
+  private readonly lights = new Map<ReturnType<typeof lampOf>, ReturnType<typeof lampOf>>();
+  private wanted: THREE.Object3D | null = null;
+  private readonly at = new THREE.Vector3();
+  private course: THREE.Object3D | null = null;
+  private parts = 0;
+  private frame = 0;
   private face = 0;
-  private art: THREE.Object3D | null = null;
-  private found: THREE.Object3D | null = null;
-  private seen = 0;
+  /** Which of the node's two cubes is being drawn. */
+  private back: 0 | 1 = 0;
   private recorded = -1;
-  private builtAt = 0;
-  private readonly next = new THREE.Vector3(1e9, 0, 0);
+  private readonly clear = new THREE.Color();
 
-  follow(environment: THREE.Texture | null): void {
-    if (environment !== null && (this.node as any).value !== environment) (this.node as any).value = environment;
+  /** The course to mirror and where its watched car stands, before each frame; null: nothing but the sky. */
+  aim(course: THREE.Object3D | null, at: THREE.Vector3 | null): void {
+    this.wanted = at === null ? null : course;
+    if (at !== null) this.at.copy(at);
   }
 
-  /** Changes when any of the course's materials or their pictures did. */
-  private pictures(): number {
-    let sum = 0;
-    for (const mesh of (this.bundle as any).children as THREE.Mesh[]) for (const m of [mesh.material].flat() as any[]) { sum += m.version; for (const key of MAPS) if (m[key]) sum += m[key].version * 31 + m[key].source.version * 7 + m[key].id; }
+  /** Before each draw and compile of `scene`: the sky beside the street is its environment as it now is. A shader built without one binds an empty texture. */
+  follow(scene: THREE.Scene): void {
+    if (scene.environment !== null && STREET_NODE.value !== scene.environment) STREET_NODE.value = scene.environment;
+  }
+
+  /** Before a frame of `scene` is drawn: at most one face of the cube. Leaves its own target on the renderer. */
+  draw(renderer: WebGPURenderer, scene: THREE.Scene): void {
+    this.follow(scene);
+    if (this.wanted !== this.course || (this.course !== null && this.course.children.length !== this.parts)) this.stand(this.wanted, scene);
+    if (this.course === null || ++this.frame % EVERY !== 0) return;
+    if (this.face === 0 && !this.begin(renderer, scene)) return;
+    const alpha = renderer.getClearAlpha();
+    renderer.getClearColor(this.clear as never);
+    // Alpha 0 is where the cube holds nothing and the sky shows.
+    renderer.setClearColor(0x000000, 0);
+    const target = STREET_NODE.targets[this.back];
+    // The mips are made once all six faces are new.
+    Reflect.set(target.texture, "mipmapsAutoUpdate", this.face === FACES - 1);
+    renderer.setRenderTarget(target, this.face);
+    renderer.render(this.stage, this.rig.children[this.face] as THREE.PerspectiveCamera);
+    renderer.setClearColor(this.clear, alpha);
+    this.face = (this.face + 1) % FACES;
+    if (this.face !== 0) return;
+    STREET_NODE.show(target, this.rig.position);
+    this.back = this.back === 0 ? 1 : 0;
+  }
+
+  /** A new round of the six faces from where the car stands now; false when it has not moved and nothing it mirrors changed. */
+  private begin(renderer: WebGPURenderer, scene: THREE.Scene): boolean {
+    const { rig, stage, at } = this;
+    const pictures = this.pictures(scene);
+    const eye = rig.position;
+    const moved = Math.abs(at.x - eye.x) + Math.abs(at.y + EYE_HEIGHT - eye.y) + Math.abs(at.z - eye.z) >= STEP;
+    if (!moved && pictures === this.recorded && STREET_NODE.amount.value === 1) return false;
+    if (pictures !== this.recorded) {
+      this.recorded = pictures;
+      this.bundle.needsUpdate = true;
+    }
+    if (rig.coordinateSystem !== renderer.coordinateSystem) {
+      rig.coordinateSystem = renderer.coordinateSystem;
+      rig.updateCoordinateSystem();
+    }
+    eye.set(at.x, at.y + EYE_HEIGHT, at.z);
+    rig.updateMatrixWorld(true);
+    stage.fog = scene.fog;
+    lendEnvironment(scene, stage);
+    for (const [light, own] of this.lights) {
+      own.color.copy(light.color);
+      own.intensity = light.intensity;
+      own.position.copy(light.position);
+      if (light instanceof THREE.DirectionalLight && own instanceof THREE.DirectionalLight) own.target.position.copy(light.target.position);
+      if (light instanceof THREE.HemisphereLight && own instanceof THREE.HemisphereLight) own.groundColor.copy(light.groundColor);
+    }
+    return true;
+  }
+
+  /** Changes when a recorded draw no longer holds what its material shows: a picture that arrived, another sky. */
+  private pictures(scene: THREE.Scene): number {
+    let sum = scene.environment?.id ?? 0;
+    for (const look of this.looks.values()) {
+      if (!(look instanceof THREE.MeshStandardMaterial)) continue;
+      for (const map of [look.map, look.emissiveMap]) if (map !== null) sum = (sum * 31 + map.id * 7 + map.version + map.source.version) | 0;
+    }
     return sum;
   }
 
-  private build(scene: THREE.Scene, art: THREE.Object3D): void {
-    this.builtAt = performance.now();
-    if (this.bundle !== null) this.stage.remove(this.bundle as any);
-    const bundle = (this.bundle = new BundleGroup());
-    (bundle as any).static = true;
-    art.updateMatrixWorld(true);
-    art.traverseVisible((o) => {
-      const mesh = o as THREE.InstancedMesh;
-      if (!mesh.isMesh || LEFT_OUT.test(mesh.name)) return;
-      const material = (mesh.material as THREE.Material).userData.ground !== undefined ? plain(mesh.material as THREE.MeshStandardMaterial) : mesh.material;
-      const copy = mesh.isInstancedMesh ? new THREE.InstancedMesh(mesh.geometry, material, 0) : new THREE.Mesh(mesh.geometry, material);
-      if (mesh.isInstancedMesh) { (copy as THREE.InstancedMesh).instanceMatrix = mesh.instanceMatrix; (copy as THREE.InstancedMesh).instanceColor = mesh.instanceColor; (copy as THREE.InstancedMesh).count = mesh.count; }
-      copy.matrixAutoUpdate = false; copy.matrixWorldAutoUpdate = false; copy.matrixWorld.copy(mesh.matrixWorld); copy.frustumCulled = false;
-      (bundle as any).add(copy);
-    });
-    this.stage.add(bundle as any);
-    for (const mine of this.lights.values()) this.stage.remove(mine);
+  /** Copies `course` onto the stage, nothing of it for null; the cube is not mirrored until its six faces show it. */
+  private stand(course: THREE.Object3D | null, scene: THREE.Scene): void {
+    STREET_NODE.amount.value = 0;
+    this.face = 0;
+    this.recorded = -1;
+    this.course = course;
+    this.parts = course?.children.length ?? 0;
+    this.stage.clear();
     this.lights.clear();
-    scene.traverseVisible((o) => {
-      const light = o as THREE.Light;
-      if (!light.isLight || (light as any).isSpotLight || (light as any).isPointLight) return;
-      const mine = light.clone();
-      mine.castShadow = false;
-      this.lights.set(light, mine);
-      this.stage.add(mine);
-      if ((mine as any).target) this.stage.add((mine as any).target);
+    for (const [source, look] of this.looks) if (look !== source) look.dispose();
+    this.looks.clear();
+    if (course === null) return;
+    this.bundle = new BundleGroup();
+    course.updateMatrixWorld(true);
+    course.traverseVisible((object) => {
+      if (object instanceof THREE.Mesh) this.copy(object);
+    });
+    this.stage.add(this.bundle);
+    scene.traverseVisible((object) => {
+      if (!isLamp(object)) return;
+      const own = lampOf(object);
+      this.lights.set(object, own);
+      this.stage.add(own);
+      if (own instanceof THREE.DirectionalLight) this.stage.add(own.target);
     });
   }
 
-  /** Before the frame: one face of the cube, seen from over the car the camera is on. */
-  update(renderer: WebGPURenderer, scene: THREE.Scene): void {
-    (this.node as any).amount.value = this.on ? 1 : 0;
-    if (!this.on) return;
-    this.asked++;
-    const t0 = performance.now();
-    const engine = (globalThis as any).__crush;
-    if (this.asked % LOOK_EVERY === 1 || this.art === null || this.art.parent === null) this.found = scene.getObjectByName("track-art") ?? null;
-    if (this.asked % EVERY !== 0) return;
-    const art = this.found;
-    if (art === null) return;
-    const fresh = art !== this.art || art.children.length !== this.seen;
-    if (fresh) { this.art = art; this.seen = art.children.length; this.build(scene, art); }
-    const { rig, stage } = this;
-    if (rig.coordinateSystem !== (renderer.coordinateSystem as any)) { rig.coordinateSystem = renderer.coordinateSystem as any; rig.updateCoordinateSystem(); }
-    if (this.face === 0) {
-      const at = engine?.cars?.[Math.max(0, engine.seat?.carIndex ?? 0)]?.group.position;
-      if (!at) return;
-      if (!fresh && Math.abs(at.x - this.next.x) + Math.abs(at.z - this.next.z) < STEP) { this.ms += performance.now() - t0; return; }
-      this.next.copy(at);
-      this.node.eye.value.set(at.x, at.y + 0.9, at.z);
-      rig.position.copy(this.node.eye.value);
-      rig.updateMatrixWorld(true);
-      stage.fog = scene.fog; stage.environmentIntensity = scene.environmentIntensity;
-      Reflect.set(stage, "environmentNode", Reflect.get(scene, "environmentNode")); stage.environment = scene.environment;
-      // A recording keeps the textures it was made with, and a course's pictures arrive after it stands.
-      // A change of tier swaps the detail pictures; for its first seconds a course still loads its own.
-      const pictures = this.pictures() + (engine.cine?.tier?.length ?? 0) * 1e6 + (engine.cine?.tier?.charCodeAt(0) ?? 0) * 1e7 + Math.min(20, Math.floor((performance.now() - this.builtAt) / 500)) * 1e9; if (pictures !== this.recorded) { this.recorded = pictures; (this.bundle as any).needsUpdate = true; }
-      for (const [light, mine] of this.lights) { mine.color.copy(light.color); mine.intensity = light.intensity; mine.position.copy(light.position); if ((mine as any).target) (mine as any).target.position.copy((light as any).target.position); if ((mine as any).groundColor) (mine as any).groundColor.copy((light as any).groundColor); }
+  /** `mesh` drawn again on the stage from its own geometry and instances. */
+  private copy(mesh: THREE.Mesh): void {
+    const { geometry, material } = mesh;
+    if (Array.isArray(material)) return;
+    if (mesh instanceof THREE.InstancedMesh) {
+      if (geometry.boundingSphere === null) geometry.computeBoundingSphere();
+      if (geometry.boundingSphere!.radius < SMALL) return;
     }
-    const clear = renderer.getClearColor(new THREE.Color() as any).clone(), alpha = renderer.getClearAlpha();
-    renderer.setClearColor(0x000000, 0);
-    (this.node.target.texture as any).mipmapsAutoUpdate = this.face === 5;
-    renderer.setRenderTarget(this.node.target as any, this.face);
-    renderer.render(stage, rig.children[this.face] as THREE.Camera);
-    this.face = (this.face + 1) % 6;
-    renderer.setRenderTarget(null);
-    renderer.setClearColor(clear, alpha);
-    this.ms += performance.now() - t0;
-    this.drawn++;
+    let look = this.looks.get(material);
+    if (look === undefined) this.looks.set(material, (look = mirrored(material)));
+    let own: THREE.Mesh;
+    if (mesh instanceof THREE.InstancedMesh) {
+      const instanced = new THREE.InstancedMesh(geometry, look, 0);
+      instanced.instanceMatrix = mesh.instanceMatrix;
+      instanced.instanceColor = mesh.instanceColor;
+      instanced.count = mesh.count;
+      own = instanced;
+    } else own = new THREE.Mesh(geometry, look);
+    own.renderOrder = mesh.renderOrder;
+    own.frustumCulled = false;
+    own.matrixAutoUpdate = false;
+    own.matrixWorldAutoUpdate = false;
+    own.matrixWorld.copy(mesh.matrixWorld);
+    this.bundle.add(own);
   }
 }
 
-export const STREET = new StreetMirror();
-(globalThis as any).__street = STREET;
+/** A copy of `light` that casts no shadow: a shadow drawn for the cube would be drawn again for every face. */
+function lampOf(light: THREE.DirectionalLight | THREE.HemisphereLight | THREE.AmbientLight): THREE.DirectionalLight | THREE.HemisphereLight | THREE.AmbientLight {
+  const own = light.clone();
+  own.castShadow = false;
+  return own;
+}

@@ -3,6 +3,7 @@ import type { Upscaler } from "@pmndrs/upscaler";
 import type { WebGPURenderer } from "three/webgpu";
 import { NO_MOTION } from "../vehicle/seat-motion.ts";
 import type { OtherLook } from "./look-chains.ts";
+import type { StreetMirror } from "./street-mirror.ts";
 
 /** The smallest share of the canvas (per side) the scene is drawn at: Scale's 0.25 floor on Auto's largest canvas (1.5) is 0.17. */
 const MIN_FRACTION = 0.1;
@@ -83,7 +84,7 @@ export type GpuDevice = { name: string; device: object };
 export type DeviceLoss = { message: string; reason: string | null };
 
 /** A booted WebGPU renderer, its frame, the adapter's name (what `deviceClass` reads in place of a GL renderer string), whether its render passes are timed (the device has `timestamp-query`), how to hear that its device was lost, and its PMREM prefilter for the outdoor environments. */
-export type WebGpuBoot = { renderer: WebGPURenderer; frame: GpuFrame; adapterName: string; timed: boolean; onLost(listener: (loss: DeviceLoss) => void): void; prefilter(equirect: THREE.Texture): THREE.Texture };
+export type WebGpuBoot = { renderer: WebGPURenderer; frame: GpuFrame; mirror: StreetMirror; adapterName: string; timed: boolean; onLost(listener: (loss: DeviceLoss) => void): void; prefilter(equirect: THREE.Texture): THREE.Texture };
 
 /** A pipeline, the MSAA samples of its scene pass and the post chain it last ran. */
 type Kept = { pipeline: FramePipeline; samples: number; kind: PostKind };

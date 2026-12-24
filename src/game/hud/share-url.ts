@@ -118,6 +118,7 @@ const BASE_FIELDS = {
   real: num(R.realism.min, R.realism.max, D.realism),
   rumble: flag(D.rumble),
   bzoom: flag(D.boostZoom),
+  refl: flag(D.reflections),
   // null = automatic: `AutoFx` picks the tier, so the URL pins it only after a manual pick.
   fx: orNull(pick(FX_TIERS, D.fxTier)),
   fxd: num(R.fxDensity.min, R.fxDensity.max, D.fxDensity),

@@ -7,6 +7,7 @@ import { HudStore } from "../hud/hud-store.ts";
 import { SkidMarks } from "../present/engine-marks.ts";
 import { PostFX } from "../present/engine-post.ts";
 import { GpuFrame, type FramePipeline } from "../present/gpu-frame.ts";
+import { StreetMirror } from "../present/street-mirror.ts";
 import { shaderRenderer } from "../present/wgsl-build.test-util.ts";
 import { frame, newBeat, type Beat } from "./bench-frame.ts";
 import { deviceOf, settingsOf, tap, windowGpuMs, WINDOW_BLOCK, type BenchParts, type Tap } from "./bench-measure.ts";
@@ -80,7 +81,7 @@ function stubBenchPage(): void {
 async function bootStubEngine(hud: HudStore): Promise<CrashEngine> {
   const renderer = silentRenderer();
   const pipeline = pipelineOn(renderer);
-  const engine = new CrashEngine(element(), hud, element(), { renderer, frame: new GpuFrame(() => pipeline), adapterName: ADAPTER, timed: true, onLost() {}, prefilter: (equirect) => equirect });
+  const engine = new CrashEngine(element(), hud, element(), { renderer, frame: new GpuFrame(() => pipeline), mirror: new StreetMirror(), adapterName: ADAPTER, timed: true, onLost() {}, prefilter: (equirect) => equirect });
   await engine.ready;
   engine.fadeScenes = false;
   stubBenchPage();

@@ -1800,6 +1800,7 @@ export class CrashEngine extends EngineGarage {
     if (!this.skipDraw) {
       this.scene.sync(this.warmsInFlight === 0);
       lapPart(PART.scenery);
+      this.webgpu?.mirror.aim(this.reflections && this.cine.tier === "ultra" ? this.race.courseGroup : null, this.watchedCar()?.group.position ?? null);
       this.cine.render(this.scene, this.camera, wallDt, this.markFocus());
       this.frameDrawn();
     }

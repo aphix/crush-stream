@@ -5,6 +5,7 @@ import "../kernel/rapier-node.test-util.ts";
 import { HudStore } from "../hud/hud-store.ts";
 import { endParts, frameParts, PART, startParts } from "../kernel/frame-parts.ts";
 import { GpuFrame, type FramePipeline } from "../present/gpu-frame.ts";
+import { StreetMirror } from "../present/street-mirror.ts";
 import { tagSurface } from "../present/ultra/surface-tag.ts";
 import { Ultra } from "../present/ultra/ultra.ts";
 import { shaderRenderer } from "../present/wgsl-build.test-util.ts";
@@ -67,7 +68,7 @@ describe("given a page drawing with WebGPU, and Ultra's images stood in for by t
   let engine: CrashEngine;
 
   beforeAll(async () => {
-    engine = new CrashEngine(element(), new HudStore(), element(), { renderer: silentRenderer(), frame, adapterName: "stub", timed: false, onLost() {}, prefilter: (equirect) => (prefiltered++, equirect) });
+    engine = new CrashEngine(element(), new HudStore(), element(), { renderer: silentRenderer(), frame, mirror: new StreetMirror(), adapterName: "stub", timed: false, onLost() {}, prefilter: (equirect) => (prefiltered++, equirect) });
     await engine.ready;
     await engine.warmsIdle();
     engine["scene"].add(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), asphalt));
