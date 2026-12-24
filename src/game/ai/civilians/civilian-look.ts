@@ -41,9 +41,14 @@ function chestY(poses: Pick<CrowdPoses, "feetY" | "look" | "activity" | "activit
   return (1 - share) * (poses.feetY[figure]! + CHEST_HEIGHT) + share * (poses.surfaceY[figure]! + SEATED_CHEST_HEIGHT);
 }
 
-/** The shown civilian whose chest (a cat's or dog's body: `ANIMAL_CHEST_HEIGHT`) the ray passes closest to, within `LOOK_RADIUS` of it and `reach` ahead: the look panel's person. */
+/** `residentMet`'s answer. */
+const _residentMeeting: Meeting = { index: -1, along: Infinity };
+
+/** The shown civilian whose chest (a cat's or dog's body: `ANIMAL_CHEST_HEIGHT`) the ray passes closest to, within `LOOK_RADIUS` of it and `reach` ahead: the look panel's person. One object for every call: read it before the next. */
 export function residentMet(poses: CrowdPoses, ray: LookRay, reach: number = LOOK_REACH): Meeting {
-  const met: Meeting = { index: -1, along: Infinity };
+  const met = _residentMeeting;
+  met.index = -1;
+  met.along = Infinity;
   let bestMiss = LOOK_RADIUS * LOOK_RADIUS;
   for (let resident = 0; resident < poses.count; resident++) {
     if (poses.shown[resident] === 0) continue;
