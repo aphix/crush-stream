@@ -164,7 +164,14 @@ export function readPoints(from: number, to: number, bellyFrom: number, n: numbe
   const cc = body.centre;
   const preClear = EPICENTER.preClear === 1 && gate && !part && !tops && solidReach > 0 && bound < Infinity;
   const preFall = preClear ? (Math.max(0, -v.y) + w.length() * solidReach) * dt + SPECULATIVE_GAP + CLEAR_ROUND : 0;
+  // `--verify` measures each point's own margin, so it takes them one by one.
+  const runs = preClear && !GQ.check ? loaded.runs : null;
   for (let i = from; i < to; i++) {
+    if (runs !== null && i % RUN === 0 && i + RUN <= bellyFrom && bound < lowestOf(runs, (i / RUN) * RUN_NUMBERS) - preFall) {
+      if (GQ.on) GQ.calls[G.ptClear] = GQ.calls[G.ptClear]! + RUN;
+      i += RUN - 1;
+      continue;
+    }
     if (i >= bellyFrom && BELLY_ABSENT[i - bellyFrom] === 1) continue;
     if (preClear && i < bellyFrom) {
       const cheap = centreOfMass.y + _e[1]! * (POINT_X[i]! - cc.x) + _e[4]! * (POINT_Y[i]! - cc.y) + _e[7]! * (POINT_Z[i]! - cc.z) - preFall;
@@ -315,9 +322,47 @@ interface LoadedPoints {
   y: Float64Array;
   z: Float64Array;
   absent: Uint8Array;
+  /** Of each `RUN` cage points in a row, the middle and half size of their box (`RUN_NUMBERS`), found when the car's points are asked a second time unchanged; before that none are told (`runsKnown`). */
+  runs: Float64Array;
+  runsKnown: boolean;
 }
 
 const LOADED = new WeakMap<DeformableCar, LoadedPoints>();
+/** So many cage points in a row are cleared together (`readPoints`): neighbours on the shell, most of them. */
+const RUN = 16;
+/** A run's box: its middle (x, y, z), then half its size (x, y, z). */
+const RUN_NUMBERS = 6;
+/** A run's lowest point is no lower than its box says by more than this (m), whichever way the two are rounded. */
+const RUN_ROUND = 1e-9;
+/** The runs of the points loaded now; null for a part's, and for a car's just made. */
+const loaded: { runs: Float64Array | null } = { runs: null };
+
+/** Notes the box of each whole run of the `bellyFrom` cage points of `memo`. */
+function boxRuns({ runs, x, y, z, bellyFrom }: LoadedPoints): void {
+  for (let i = 0, r = 0; i + RUN <= bellyFrom; i += RUN, r += RUN_NUMBERS) {
+    boxAxis(x, i, runs, r);
+    boxAxis(y, i, runs, r + 1);
+    boxAxis(z, i, runs, r + 2);
+  }
+}
+
+function boxAxis(points: Float64Array, from: number, runs: Float64Array, at: number): void {
+  let low = Infinity;
+  let high = -Infinity;
+  for (let i = from; i < from + RUN; i++) {
+    low = Math.min(low, points[i]!);
+    high = Math.max(high, points[i]!);
+  }
+  runs[at] = (low + high) / 2;
+  runs[at + 3] = (high - low) / 2;
+}
+
+/** The world height no point of the run at `r` stands under, by the body's axes (`_e`). */
+function lowestOf(runs: Float64Array, r: number): number {
+  const { centre } = body;
+  const middle = _e[1]! * (runs[r]! - centre.x) + _e[4]! * (runs[r + 1]! - centre.y) + _e[7]! * (runs[r + 2]! - centre.z);
+  return centreOfMass.y + middle - Math.abs(_e[1]!) * runs[r + 3]! - Math.abs(_e[4]!) * runs[r + 4]! - Math.abs(_e[7]!) * runs[r + 5]! - RUN_ROUND;
+}
 
 /**
  * Loads `car`'s body points into the point table: the four hubs (their tyres meet the ground through `wheelContact`), then the cage's
@@ -339,6 +384,9 @@ export function loadPoints(car: DeformableCar): number {
     _s[S_POINT_REACH] = memo.reach;
     _s[S_HELD_FROM] = memo.heldFrom;
     _s[S_HELD_TO] = memo.heldTo;
+    if (!memo.runsKnown) boxRuns(memo);
+    memo.runsKnown = true;
+    loaded.runs = memo.runs;
     return memo.bellyFrom;
   }
   const { pos, panelOn } = car.cage.fields;
@@ -398,8 +446,12 @@ export function loadPoints(car: DeformableCar): number {
       y: new Float64Array(count),
       z: new Float64Array(count),
       absent: new Uint8Array(belly.length),
+      runs: new Float64Array(Math.floor(bellyFrom / RUN) * RUN_NUMBERS),
+      runsKnown: false,
     };
   }
+  memo.runsKnown = false;
+  loaded.runs = null;
   memo.serial = car.cage.serial;
   memo.fields = car.cage.fields;
   memo.lift = lift;

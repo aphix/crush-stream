@@ -566,6 +566,10 @@ export abstract class CarCore {
   protected readonly grilleStand = new THREE.Object3D();
   protected readonly coverHangs: readonly [THREE.Matrix4, THREE.Matrix4] = [new THREE.Matrix4(), new THREE.Matrix4()];
   protected readonly coverSkins = new Int32Array(2).fill(-1);
+  /** What each cover was last laid by of the drawn skin (`CoverRide.reads`); its first number NaN: laid otherwise since. */
+  private coverReads!: readonly Float32Array[];
+  /** Per cover, how often a new skin found it lying as it would be laid (`coverLies`): to `PoseBlend` it was written again, the same. */
+  readonly coverKeeps = new Int32Array(2);
   /** Counts the writes of a cover's mesh: laid on the skin, or the push bar on it moved. */
   protected coverWrites = 0;
   /** What draws this car between two of its skin's writes and has its picture in the meshes now (`PoseBlend`): it puts back what was written there. */
@@ -807,9 +811,27 @@ export abstract class CarCore {
     p.object.updateMatrix();
     this.coverPoses[i].copy(p.object.matrix);
     this.coverHangs[i].copy(p.object.matrix);
-    this.coverSkins[i] = -1;
+    this.forgetCover(i);
     // At rest too, where no grille stands on it: the next dent is drawn from here on.
     if (i === 0) this.moveGrilleStand();
+  }
+
+  /** Bumper `i`'s cover is to be laid again, whatever the skin under it does. */
+  protected forgetCover(i: number): void {
+    this.coverSkins[i] = -1;
+    this.coverReads[i]![0] = NaN;
+  }
+
+  /** Whether bumper `i`'s cover, unmoved since it was last laid, lies on `skin` as it would be laid now: a tyre's hold lifts the arch and mostly leaves the bumpers' skin alone. */
+  protected coverLies(i: number, skin: Float32Array): boolean {
+    if (skinMoved(this.coverRides[i]!, skin, this.coverReads[i]!)) return false;
+    this.coverKeeps[i] = this.coverKeeps[i]! + 1;
+    return true;
+  }
+
+  /** Which bumper's mesh draws `geometry`; -1 for any other mesh. */
+  coverOf(geometry: THREE.BufferGeometry): number {
+    return this.bumperMeshes.findIndex((mesh) => mesh.geometry === geometry);
   }
 
   /** `p`, a bumper back at its seat (`resetVisual`): its cover as built. */
@@ -1141,6 +1163,7 @@ export abstract class CarCore {
     this.bumperParts[1].bare = bumperBare(this.style, this.body.geometry, false);
     const lid = { index: this.trunk.geometry.getIndex()!.array, positions: this.trunkRest, counts: () => true, origin: this.trunkOrigin };
     this.coverRides = this.bumperMeshes.map((mesh, i) => coverRideOf(this.style, i === 0, mesh.geometry, this.body.geometry, this.deform.restSkin, this.fittingOf(i), i === 0 ? null : lid));
+    this.coverReads = this.coverRides.map(unreadSkin);
     if (this.coverRides[1]!.fitting?.onLid) this.trunk.add(this.fittingOf(1));
     this.posePlate();
     for (const p of this.bumperParts) this.seatCover(p);

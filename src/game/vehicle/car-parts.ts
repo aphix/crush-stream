@@ -10,7 +10,7 @@ import { cellIsOver, clearanceCellsOf } from "./clearance-cells.ts";
 import { hingePose, INTERIOR_MASSES, interiorPose, notePosed, POSE_EPSILON, posesFromOwnState, standsAsPosed } from "./part-pose.ts";
 import { activeGround, groundTopOver, NO_FLOOR } from "../world/ground.ts";
 import { UPRIGHT_UP_Y } from "./car-suspension.ts";
-import type { MassName } from "../kernel/rig-spec.ts";
+import { SENSORS, type MassName } from "../kernel/rig-spec.ts";
 import { flutterShell, makeShell, poseShell, recentre, setPrimer, shellBox, shellReaches, tornSkinFor } from "./car-panels.ts";
 import { setBare } from "./interior.ts";
 import { carClass } from "./vehicle-classes.ts";
@@ -208,6 +208,13 @@ const BUMPER_REST_ITER = 8;
 /** A hanging arch shell's flap drops no lower than this (m) above the road under it: it rests on the road, not through it. */
 const SHELL_CLEAR = 0.005;
 
+/** Notes `value` at `at` of `reads`; whether another stood there. */
+function noted(reads: Float64Array, at: number, value: number): boolean {
+  if (reads[at] === value) return false;
+  reads[at] = value;
+  return true;
+}
+
 /** The highest ground (m) under the plan corners of world box `b`, read from its top down; `NO_FLOOR` where there is none under any. */
 function groundUnderBox(b: THREE.Box3): number {
   const ground = activeGround();
@@ -321,8 +328,34 @@ export abstract class CarParts extends CarGlass {
     for (let i = 0; i < this.flushCasters.length; i++) this.flushCasters[i]!.castShadow = !flush;
   }
 
+  /** What the last `syncAttachedParts` read (`hingesRest`: four numbers of the hit, one a sensor, three a part), and whether it moved no hinge. */
+  private readonly hingeReads = new Float64Array(4 + SENSORS.length + 3 * PART_SLOTS).fill(NaN);
+  private hingesRested = false;
+
+  /** Whether the hit, the crush sensors and the parts all stand as the last `syncAttachedParts` read them, which moved no hinge: this one would move none either. Notes them for the next. */
+  private hingesRest(): boolean {
+    const { deform, parts, hingeReads: reads } = this;
+    let same = this.hingesRested;
+    let k = 0;
+    if (noted(reads, k++, deform.impactInward.x)) same = false;
+    if (noted(reads, k++, deform.impactInward.z)) same = false;
+    if (noted(reads, k++, deform.bidirectional ? 1 : 0)) same = false;
+    if (noted(reads, k++, this.barLoad())) same = false;
+    for (let s = 0; s < SENSORS.length; s++) if (noted(reads, k++, deform.sensorCompression(s))) same = false;
+    for (let pi = 0; pi < parts.length; pi++) {
+      const p = parts[pi]!;
+      if (noted(reads, k++, p.detached ? 2 : p.folding ? 1 : 0)) same = false;
+      if (noted(reads, k++, p.hingeT)) same = false;
+      if (noted(reads, k++, p.hingeMax)) same = false;
+    }
+    return same;
+  }
+
   protected syncAttachedParts(dt: number): void {
     this.advanceFlap(dt);
+    this.partsDirty = true;
+    if (this.hingesRest()) return;
+    this.hingesRested = true;
     const ix = this.deform.impactInward.x;
     const iz = this.deform.impactInward.z;
     const parts = this.parts;
@@ -358,8 +391,8 @@ export abstract class CarParts extends CarGlass {
       p.folding = p.hingeT > foldAt(p);
       // Only fresh crush springs a latch: a part pushed shut and latched again over an old crush stays latched.
       if ((p.hinge === "door" || p.hinge === "tail" || p.hinge === "cowl") && onHit && p.hingeT > was) this.springSwing(p);
+      if (p.hingeT !== was) this.hingesRested = false;
     }
-    this.partsDirty = true;
   }
 
   /**
@@ -1166,6 +1199,7 @@ export abstract class CarParts extends CarGlass {
 
   /** A fresh car's flutter, contact timing, door motion sample and drive (`resetVisual`). The sample is zero, not the last life's velocity: `resetVisual` runs ahead of the placing. */
   protected resetWear(): void {
+    this.glassReadAt = -1;
     this.flapClock = 0;
     this.air.fill(0);
     this.flapSpeed = 0;
@@ -1176,6 +1210,7 @@ export abstract class CarParts extends CarGlass {
 
   /** The contact timing and door motion sample of a car whose state was just written (`writeNetState`): the next frame reads them as a continuing one. */
   protected restoreWear(): void {
+    this.glassReadAt = -1;
     this.quietPrev = this.deform.quietTime();
     this.sampleMotion();
   }
@@ -1394,14 +1429,31 @@ export abstract class CarParts extends CarGlass {
     return true;
   }
 
-  protected evaluateBreakage(impulse: number, dt: number): void {
+  /** `StreamedDeformation.cornerSerial` as `breakGlass` last read the panes' frames; -1: not since a reset or a written state. */
+  private glassReadAt = -1;
+  /** A pane the roof has come down past is spared by the door that carries it out of the frame: shut again, it goes. */
+  private glassSpared = false;
+
+  /** Each pane against its frame's distortion and the roof over it. */
+  private breakGlass(): void {
+    this.glassSpared = false;
     for (let k = 0; k < this.glassPanes.length; k++) {
       const g = this.glassPanes[k]!;
       if (g.state === "shattered") continue;
       const frame = g.skin ?? (g.parts.includes(DOOR_LEFT) ? DOOR_LEFT : DOOR_RIGHT);
       const laminated = g.skin === "glassFront";
       if (laminated && g.state === "intact" && this.deform.glassDistortion(frame) > GLASS_CRACK) this.crackGlass(g);
-      if (this.deform.shatterDistortion(frame) > (laminated ? GLASS_LAMINATED : GLASS_TEMPERED) || (this.deform.roofPast(g.header) > GLASS_TEMPERED && this.paneFramed(g))) this.shatterGlass(g);
+      const underRoof = this.deform.roofPast(g.header) > GLASS_TEMPERED;
+      if (this.deform.shatterDistortion(frame) > (laminated ? GLASS_LAMINATED : GLASS_TEMPERED) || (underRoof && this.paneFramed(g))) this.shatterGlass(g);
+      else if (underRoof) this.glassSpared = true;
+    }
+  }
+
+  protected evaluateBreakage(impulse: number, dt: number): void {
+    // The frames and the roof stand where the skin was last solved.
+    if (this.glassReadAt !== this.deform.cornerSerial || this.glassSpared) {
+      this.glassReadAt = this.deform.cornerSerial;
+      this.breakGlass();
     }
 
     const ebs = this.deform.hitSpeedValue;

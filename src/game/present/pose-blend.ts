@@ -72,9 +72,13 @@ class SkinTrack {
   to = 0;
   /** `show` put a blend in the attribute, which `restore` takes out. */
   private drawn = false;
+  /** Of a bumper's cover, how often it was found lying as it would be laid (`DeformableCar.coverKeeps`), and that as last read. */
+  private readonly keeps: Int32Array | null;
+  private kept = 0;
 
-  constructor(attr: THREE.BufferAttribute) {
+  constructor(attr: THREE.BufferAttribute, keeps: Int32Array | null) {
     this.attr = attr;
+    this.keeps = keeps;
     this.cur = new Float32Array(attr.array as Float32Array);
     this.prev = new Float32Array(this.cur);
     this.version = attr.version;
@@ -83,9 +87,15 @@ class SkinTrack {
   /**
    * A write since the last frame becomes `cur`, the skin as of step `steps`; the one it replaces, `prev`, held from the last write until then.
    * A write within the step of the last one (the tyre hold over the drawn wheels, a deferred skin) is that step's skin again: the segment keeps its start.
+   * A cover kept as it lay (`keeps`) is that shape written again: drawn as written, and the next write's segment starts here.
    */
   take(steps: number): void {
-    if (this.attr.version === this.version) return;
+    const { kept } = this;
+    if (this.keeps !== null) this.kept = this.keeps[0]!;
+    if (this.attr.version === this.version) {
+      if (this.kept !== kept && steps !== this.to) this.from = this.to = steps;
+      return;
+    }
     this.version = this.attr.version;
     if (steps === this.to) {
       this.cur.set(this.attr.array as Float32Array);
@@ -240,9 +250,11 @@ class CarBlend {
     this.origin = origin;
     this.parts = car.partObjects().map((o) => new PartTrack(o));
     for (const geometry of car.skinGeometries()) {
+      const cover = car.coverOf(geometry);
+      const keeps = cover < 0 ? null : car.coverKeeps.subarray(cover, cover + 1);
       for (const name of ["position", "normal"]) {
         const attr = geometry.getAttribute(name);
-        if (attr instanceof THREE.BufferAttribute && attr.array instanceof Float32Array) this.skin.push(new SkinTrack(attr));
+        if (attr instanceof THREE.BufferAttribute && attr.array instanceof Float32Array) this.skin.push(new SkinTrack(attr, keeps));
       }
     }
   }

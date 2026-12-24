@@ -33,6 +33,8 @@ export interface CoverRide {
   lamps: CoverTie | null;
   /** The bumper's grille or plate; null on a bumper that draws none. */
   fitting: FittingHold | null;
+  /** The body's vertices (offsets, each once) that the cover and its fitting are laid by: while none of them moves, both lie as they were laid. */
+  reads: Int32Array;
   rest: Float32Array;
   /** The `points` on the cover's face at rest, and how far along the car (m, the bumper's frame) it reaches there. */
   facePoints: Int32Array;
@@ -160,11 +162,14 @@ export function coverRideOf(style: BodyStyle, front: boolean, geometry: THREE.Bu
   const s = front ? 1 : -1;
   const covers = new Set(Array.from(on.points, (v) => v / 3));
   const face = on.points.reduce((most, v) => Math.max(most, s * rest[v + 2]!), -Infinity);
+  const tied = tieToSkin(places, normalsAt(faces, places), index, beside);
+  const held = holdFitting(fitting, front, { index: geometry.getIndex()!.array, positions: rest, counts: (v) => covers.has(v) }, { index, positions: skin, counts: () => true }, lid, seated);
   const ride: CoverRide = {
-    ...tieToSkin(places, normalsAt(faces, places), index, beside),
+    ...tied,
     ...on,
     lamps: lampsOn(geometry, places, faces, seated),
-    fitting: holdFitting(fitting, front, { index: geometry.getIndex()!.array, positions: rest, counts: (v) => covers.has(v) }, { index, positions: skin, counts: () => true }, lid, seated),
+    fitting: held,
+    reads: Int32Array.from(new Set([...tied.verts, ...(held?.body.corners ?? [])])),
     rest,
     facePoints: on.points.filter((v) => s * rest[v + 2]! > face - FACE_EPS),
     face: s * face,
@@ -172,6 +177,41 @@ export function coverRideOf(style: BodyStyle, front: boolean, geometry: THREE.Bu
   RIDES.set(style, { ...RIDES.get(style), [end]: ride });
   if (WORK.at.length < places.length) WORK.at = new Float64Array(places.length);
   return ride;
+}
+
+/** `geometry`'s box and sphere round its points `arr`, the numbers `computeBoundingBox` and `computeBoundingSphere` give: a laid cover is hung and culled by them the same frame, and three's own took longer than laying it. */
+function boundPoints(geometry: THREE.BufferGeometry, arr: Float32Array): void {
+  const { boundingBox: box, boundingSphere: sphere } = geometry;
+  if (box === null || sphere === null) {
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    return;
+  }
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let z0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  let z1 = -Infinity;
+  for (let i = 0; i < arr.length; i += 3) {
+    x0 = Math.min(x0, arr[i]!);
+    y0 = Math.min(y0, arr[i + 1]!);
+    z0 = Math.min(z0, arr[i + 2]!);
+    x1 = Math.max(x1, arr[i]!);
+    y1 = Math.max(y1, arr[i + 1]!);
+    z1 = Math.max(z1, arr[i + 2]!);
+  }
+  box.min.set(x0, y0, z0);
+  box.max.set(x1, y1, z1);
+  const { x: cx, y: cy, z: cz } = box.getCenter(sphere.center);
+  let far = 0;
+  for (let i = 0; i < arr.length; i += 3) {
+    const dx = cx - arr[i]!;
+    const dy = cy - arr[i + 1]!;
+    const dz = cz - arr[i + 2]!;
+    far = Math.max(far, dx * dx + dy * dy + dz * dz);
+  }
+  sphere.radius = Math.sqrt(far);
 }
 
 /** Writes `geometry`'s cover where the body's skin `skin` has carried it, in the frame of its bumper as posed (`pose`: its group in the car's). How far (m) its face stands ahead of its rest place there. Allocates nothing. */
@@ -204,9 +244,7 @@ export function rideCover(geometry: THREE.BufferGeometry, ride: CoverRide, skin:
     moveBy(arr, lamps.points, e);
   }
   geometry.getAttribute("position").needsUpdate = true;
-  // A torn bumper is measured by its box (`boxShape`): the rest one would have it fly as eight empty corners.
-  geometry.boundingBox = null;
-  geometry.boundingSphere = null;
+  boundPoints(geometry, arr);
   computeNormalsFast(geometry);
   const s = face < 0 ? -1 : 1;
   let reach = -Infinity;
