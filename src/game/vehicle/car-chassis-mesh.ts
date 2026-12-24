@@ -312,7 +312,7 @@ function moveLegPoints(body: THREE.BufferGeometry, rings: readonly Pt[][], zs: r
   for (const wz of new Set(carFrame(style).wheels.map(([, , z]) => z))) {
     for (const out of [-1, 1]) {
       const footZ = wz + out * (style.arch.radius + ARCH_FOOT);
-      const outside = out > 0 ? zs.findIndex((z) => z >= footZ) : zs.findLastIndex((z) => z <= footZ);
+      const outside = out > 0 ? zs.findIndex((z) => z >= footZ) : zs.findIndex((z) => z > footZ) - 1;
       const inside = outside - out;
       const foot = sectionAt(footZ);
       for (let i = ROCKER - 2; i <= ROCKER + 2; i++) {

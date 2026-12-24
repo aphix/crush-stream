@@ -15,6 +15,7 @@ import { archLipGeometry, loftSideX } from "./car-well-mesh.ts";
 
 const COUPE = CAR_STYLES.coupe;
 const DRAWN = drawnStyle(COUPE);
+const LID = COUPE.boot as Extract<BodyStyle["boot"], { kind: "lid" }>;
 const TWO_SIDED = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
 const DOWN = new THREE.Vector3(0, -1, 0);
 
@@ -91,7 +92,7 @@ function sailEndOver(style: BodyStyle): number {
     const [a, b] = [pointOf(sail, k), pointOf(sail, k + 1)];
     for (let t = 0; t <= 1; t += 0.25) {
       const p = a.clone().lerp(b, t);
-      if (p.x < COUPE.boot.halfWidth! + SAIL_END_FROM) continue;
+      if (p.x < LID.halfWidth! + SAIL_END_FROM) continue;
       ray.set(new THREE.Vector3(p.x, 2, p.z), DOWN);
       const deck = ray.intersectObject(loft).find((hit) => hit.face!.a < loftVertices)!;
       over = Math.max(over, p.y - deck.point.y);
@@ -127,7 +128,7 @@ describe("given the coupe's boot lid and the body round it", () => {
     expect(lidLoft.slices).toBeGreaterThan(8);
     expect(off.length, off.join("; ")).toBe(0);
     const tailTop = (geo: THREE.BufferGeometry) => Math.max(...Array.from({ length: loftOf(geo).ring }, (_, i) => pointOf(geo, (loftOf(geo).slices - 1) * loftOf(geo).ring + i).y));
-    const { lip, ...bare } = COUPE.boot as Extract<BodyStyle["boot"], { kind: "lid" }>;
+    const { lip, ...bare } = LID;
     expect(tailTop(lid) - tailTop(makeTrunkGeometry({ ...COUPE, boot: bare })), "the ducktail's rise at the middle").toBeCloseTo(lip!.rise, 6);
   });
 });
