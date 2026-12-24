@@ -1,6 +1,6 @@
 # GTA 6's reflections: are they cheap, and how are they made?
 
-Owner's question, 2026-12-23, out of curiosity; no work follows from it. Leads: a search of our own and a Perplexity answer the owner supplied. Every line below was read on the cited page itself, except the posts on X, which were read through a relay. Nothing here comes from decompiled or leaked code, and no public source of that kind explains the reflections.
+Owner's question, 2026-12-23, out of curiosity; no work follows from it. Leads: a search of our own and a Perplexity answer the owner supplied. Every line below was read on the cited page itself, except the posts on X, which were read through a relay, and "Seen in play", which is our own look at the game. Nothing here comes from decompiled or leaked code, and no public source of that kind explains the reflections.
 
 ## Is the premise right?
 
@@ -39,6 +39,16 @@ Personal accounts, not Rockstar's.
 - Released game: "limited resolution and simplified RT scene sometimes looking conspicuous"; sharper on PS5 Pro. PS5 and Series X fall to the mid to upper 20s in heavy scenes, Series S to the mid-teens at worst (2026-11-24: <https://www.digitalfoundry.net/features/the-big-gta-6-console-comparison-ps5-vs-ps5-pro-xbox-series-x-and-series-s>).
 - Released game: rays on smooth and rough surfaces, with some leftover noise on rough metal (2026-11-18: <https://www.digitalfoundry.net/reviews/grand-theft-auto-6-a-landmark-achievement-that-redefines-a-console-generation>).
 - With the cap off through a glitch, Series X ran at about 30 to 40 fps, 36 on average over the first hour (2026-11-23: <https://www.digitalfoundry.net/features/gta-6s-unlocked-frame-rate-glitch-tested-is-there-a-case-for-40fps>).
+
+## Seen in play
+
+The released game on the owner's PS5, 2026-12-23, watched frame by frame through a remote-play stream. Shapes and movement only: the stream's compression hides sharpness, noise and ghosting.
+
+- A bus crossed the door glass of a shop for about a second before any of it was on screen, then drove into view. The glass also showed the awning, the palms and the hedge that stand behind the camera.
+- A truck behind the camera showed its white side and red lettering in a black car's side window and again in its door.
+- A passing van's phone number was readable, mirrored, in the black paint, and an SUV driving alongside could be followed over door and fender from its nose to its tail.
+- With car and camera still, the traffic light mirrored in the roof changed with the real one.
+- Not shown: anything in a car's side mirror, and no change was seen on a white car's paint as others passed it.
 
 ## Seen by visual-effects artists in the pre-release trailer
 
