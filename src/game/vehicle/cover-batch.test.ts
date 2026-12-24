@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import * as THREE from "three";
 import { DETAIL_LEVELS } from "../present/car-detail.ts";
 import { coverIndex } from "./bumper-lamps.ts";
@@ -219,6 +219,63 @@ describe("given a car whose bumpers' insides a shared batch draws once they are 
     const lane = batch["insides"];
     const backing = lane["covers"].find((c) => c.seen === lane["frame"] && c.source === grille.body().geometry);
     expect(backing?.bone.matrixWorld.equals(grille.matrixWorld), "the backing drawn at the grille").toBe(true);
+  });
+
+  test("when a far car that lost both bumpers is drawn again with nothing changed, then no matrix is copied, no part looked up and nothing sent; one of its bumpers moved, then its inside stands with it, still at no copy", () => {
+    const { batch, car, draw } = stage();
+    const probe = car(FAR);
+    for (const name of ["bumperF", "bumperR"]) probe["detachPart"](partOf(probe, name), 0);
+    draw([probe]);
+    // A torn bumper the far cut took is drawn from inside once it is on the camera again.
+    for (const mesh of probe["bumperMeshes"]) mesh.layers.enable(0);
+    batch.sync([probe]);
+    expect(shown(batch, "paint").length, "the control: doors and lids drawn").toBe(CLOSERS);
+    expect(insides(batch, probe).ends, "the control: insides drawn").toBe("true,true");
+    const sent = (): string => batch.meshes.flatMap(({ geometry }) => [geometry.index!.version, ...Object.values(geometry.attributes).map((a) => (a as THREE.BufferAttribute).version)]).join();
+    const before = sent();
+    const lookups = (["paint", "glass", "insides"] as const).map((lane) => vi.spyOn(batch[lane]["bySource"], "get"));
+    const copy = vi.spyOn(THREE.Matrix4.prototype, "copy");
+    try {
+      batch.sync([probe]);
+      expect(lookups.reduce((sum, get) => sum + get.mock.calls.length, 0), "parts looked up with nothing changed").toBe(0);
+      expect(copy.mock.calls.length, "matrices copied with nothing changed").toBe(0);
+      expect(sent(), "buffers sent").toBe(before);
+      const bumper = probe["bumperMeshes"][0]!;
+      bumper.matrixWorld.elements[13] += 0.5;
+      batch.sync([probe]);
+      expect(copy.mock.calls.length, "matrices copied with a bumper moved").toBe(0);
+      const cover = batch["insides"]["covers"].find((c) => c.source === bumper.geometry)!;
+      expect(cover.bone.matrixWorld.elements[13], "the inside's height").toBe(bumper.matrixWorld.elements[13]);
+    } finally {
+      copy.mockRestore();
+    }
+  });
+
+  test("when the order of the cars drawn changes, one leaves and it comes back, then every part drawn stands at its own car", () => {
+    const { batch, car, draw } = stage();
+    const [near, far] = [car(FAR), car(FAR + 20, "hatchback")];
+    draw([near, far]);
+    for (const cars of [[far, near], [near], [far], [near, far]]) {
+      batch.sync(cars);
+      const painted = shown(batch, "paint");
+      const glass = shown(batch, "glass");
+      expect(`${painted.length} ${glass.length}`, "parts drawn").toBe(`${cars.length * CLOSERS} ${cars.length * PANES}`);
+      for (const one of cars) {
+        for (const part of one.apertureParts) expect(drawnSomehow(part, painted), `a ${one.style.id} door or lid`).toBeTruthy();
+        for (const pane of one.glassPanes) expect(drawnSomehow(pane.mesh, glass), `a ${one.style.id} pane`).toBeTruthy();
+      }
+    }
+  });
+
+  test("when a far car comes near, then goes and the batch is cleared, then the parts it drew keep their own places", () => {
+    const { batch, car, draw } = stage();
+    const probe = car(FAR);
+    draw([probe]);
+    const places = (): number[] => probe.apertureParts.flatMap((part) => [...part.matrixWorld.elements]);
+    const stood = places();
+    batch.sync([]);
+    batch.clear();
+    assertSameNumbers(places(), stood, "the doors' and lids' world matrices", 0);
   });
 
   test("when a front bumper torn off is dented once its inside is drawn, then the inside takes the moved vertex, its normal turned over", () => {
