@@ -133,7 +133,7 @@ const HOT = {
   "src/game/vehicle/normal-smooth.ts": ["roundRaw", "listAround", "smoothNormalsNear"],
   "src/game/deform/fast-normals.ts": ["normalOf", "computeNormalsOf"],
   "src/game/vehicle/car-tyre-skin.ts": ["takeNormalsRewritten", "drawRound", "listChanged", "keepLifted", "indexOver", "liftSaggingSkin", "unheldSerial", "readWheels", "noteWheel"],
-  "src/game/vehicle/cover-batch.ts": ["end", "pack", "copyShape"],
+  "src/game/vehicle/cover-batch.ts": ["add", "put", "end", "pack", "copyShape", "drawInside"],
   "src/game/present/ragdoll-prop-reach.ts": ["tend", "watch"],
   "src/game/vehicle/tyre-carried.ts": ["admitCarried", "sameAdmission", "noteAdmission", "admitWheel", "findCaps", "capAtRest", "carryLift", "poseWithin", "recarry", "lowerToCap", "listMoved", "forgetTouched"],
   "src/game/vehicle/paint-scrapes.ts": ["scrape", "slice", "commit", "runsOn", "append", "mergeNearest", "gap", "mergeInto", "newestSeverity"],
