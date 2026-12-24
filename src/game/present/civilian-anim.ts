@@ -447,7 +447,7 @@ function getsOnOrOffStoop(code: number): boolean {
 }
 
 /** The tread heights under a foot: `Stoops.liftFeet` reads a spot out of, and writes its answer into, rows of arrays. */
-const FOOT_SAMPLES = 4;
+const FOOT_SAMPLES = 5;
 const footX = new Float32Array(FOOT_SAMPLES);
 const footZ = new Float32Array(FOOT_SAMPLES);
 const footY = new Float32Array(FOOT_SAMPLES);
@@ -455,6 +455,7 @@ const ANKLE_AT = 0;
 const TOE_AT = 1;
 const HEEL_AT = 2;
 const OTHER_TOE_AT = 3;
+const OTHER_HEEL_AT = 4;
 /** How far (m) a shoe's heel stands behind its ankle: the foot part's near end. */
 const HEEL_BEHIND = PARTS[10].h[2] - PARTS[10].c[2];
 /** A sitting foot is also looked for this much (m) behind its heel: the shoe's sole extends past the foot part's box, so a foot at a riser's edge is set on the higher step. */
@@ -463,9 +464,13 @@ const SEATED_HEEL_MARGIN_M = 0.02;
 const SEATED_EASE_M = 0.09;
 /** How far (m) a shoe's toe stands ahead of its ankle, and its corners to either side: the foot part's far end. */
 const TOE_AHEAD = PARTS[10].c[2] + PARTS[10].h[2];
-const TOE_ASIDE = PARTS[10].h[0];
-/** Going up, a foot looks this much (m) past its toe for the next tread, half a riser's ease: it is on top of the step when the toe gets to the riser. Turning round, twice that: the toe swings at the riser faster than she walks at it. */
+const SHOE_ASIDE = PARTS[10].h[0];
+/** Going up, a foot looks this much (m) past its toe for the next tread, half a riser's ease: it is on top of the step when the toe gets to the riser. */
 const CLIMB_TOE_M = 0.07;
+/** Turning round on the steps, it looks this much (m) past its whole outline: sideways on, toe, heel and side swing at the riser faster than she walks at it. */
+const TURNING_LOOK_M = 0.1;
+/** That look comes in over this much (rad) of the turn: all at once, both feet hop to the next tread. */
+const TURNING_LOOK_EASE = 0.6;
 /** She is going up where the steps rise between this far (m) behind her and this far ahead: a stride's reach of either foot. Behind stays short of `DOOR_DEPTH`, past which the house's inside reads as the street. */
 const CLIMB_BEHIND_M = 0.28;
 const CLIMB_AHEAD_M = 0.65;
@@ -530,18 +535,23 @@ function reachAnkle(side: number): void {
   channels[leg + LEG.knee] = scratch[SOLVE_BEND]!;
 }
 
-/** `scratch[TREAD]` = the highest tread under the foot whose ankle `readAnkle` found: its ankle, its heel and both corners of its toe are looked under (she may stand askew to the steps, turning round on them). */
+/** `scratch[TREAD]` = the highest tread under the foot whose ankle `readAnkle` found: its ankle and the corners of its toe and heel are looked under (she may stand askew to the steps, turning round on them). */
 function readTread(pose: ActivityPose, seated: boolean): void {
   const sine = Math.sin(pose.yaw);
   const cosine = Math.cos(pose.yaw);
-  const heelBehind = seated ? HEEL_BEHIND + SEATED_HEEL_MARGIN_M + SEATED_EASE_M / 2 : HEEL_BEHIND;
-  const toeAhead = seated ? TOE_AHEAD : TOE_AHEAD + scratch[CLIMB]! * CLIMB_TOE_M * (1 + Math.min(1, Math.abs(pose.turnLeft)));
-  footX[TOE_AT] = footX[ANKLE_AT]! + sine * toeAhead + cosine * TOE_ASIDE;
-  footZ[TOE_AT] = footZ[ANKLE_AT]! + cosine * toeAhead - sine * TOE_ASIDE;
-  footX[OTHER_TOE_AT] = footX[ANKLE_AT]! + sine * toeAhead - cosine * TOE_ASIDE;
-  footZ[OTHER_TOE_AT] = footZ[ANKLE_AT]! + cosine * toeAhead + sine * TOE_ASIDE;
-  footX[HEEL_AT] = footX[ANKLE_AT]! - sine * heelBehind;
-  footZ[HEEL_AT] = footZ[ANKLE_AT]! - cosine * heelBehind;
+  const turnLeft = Math.abs(pose.turnLeft);
+  const around = seated ? 0 : scratch[CLIMB]! * TURNING_LOOK_M * Math.max(0, Math.min(1, turnLeft, (Math.PI - turnLeft) / TURNING_LOOK_EASE));
+  const heelBehind = HEEL_BEHIND + (seated ? SEATED_HEEL_MARGIN_M + SEATED_EASE_M / 2 : around);
+  const toeAhead = TOE_AHEAD + (seated ? 0 : Math.max(around, scratch[CLIMB]! * CLIMB_TOE_M));
+  const aside = SHOE_ASIDE + around;
+  footX[TOE_AT] = footX[ANKLE_AT]! + sine * toeAhead + cosine * aside;
+  footZ[TOE_AT] = footZ[ANKLE_AT]! + cosine * toeAhead - sine * aside;
+  footX[OTHER_TOE_AT] = footX[ANKLE_AT]! + sine * toeAhead - cosine * aside;
+  footZ[OTHER_TOE_AT] = footZ[ANKLE_AT]! + cosine * toeAhead + sine * aside;
+  footX[HEEL_AT] = footX[ANKLE_AT]! - sine * heelBehind + cosine * aside;
+  footZ[HEEL_AT] = footZ[ANKLE_AT]! - cosine * heelBehind - sine * aside;
+  footX[OTHER_HEEL_AT] = footX[ANKLE_AT]! - sine * heelBehind - cosine * aside;
+  footZ[OTHER_HEEL_AT] = footZ[ANKLE_AT]! - cosine * heelBehind + sine * aside;
   let highest = 0;
   for (let sample = 0; sample < FOOT_SAMPLES; sample++) {
     pose.stoops!.liftFeet(footX, footZ, footY, sample, seated ? SEATED_EASE_M : undefined);

@@ -339,7 +339,7 @@ const TURN_TO_FRONT = DRIVER_SIDE * (Math.PI / 2);
 /** She steps back this far (m) from the door as it swings out past her. */
 const STEP_BACK = -0.35;
 /** She ducks under the door frame, head and back (rad). */
-const DUCK_PITCH = 0.4;
+const DUCK_PITCH = 0.37;
 const DUCK_HEAD = 0.2;
 /** Seated, she turns her chest this far (rad) to the door while her hand is on its inner handle: it is beside her shoulder, and square to the nose her elbow bends back through her chest. */
 const DOOR_TWIST = -DRIVER_SIDE * 0.25;
@@ -355,17 +355,17 @@ const CAR_IN: ClipSpec = {
     track(CHANNEL.torsoTwist, 0, 0, 1.9, 0, 2.2, DOOR_TWIST),
     track(CHANNEL.reachOutsideHandle, 0, 0, 0.25, 1, 0.85, 1, 1, 0),
     track(CHANNEL.reachInsideHandle, 0, 0, 2, 0, 2.2, 1, 2.6, 1),
-    track(CHANNEL.shiftForward, 0, 0, 0.3, 0, 0.9, STEP_BACK, 1.05, STEP_BACK, 1.75, SEAT_FORWARD),
-    track(CHANNEL.shiftSide, 0, 0, 1.05, 0, 1.75, SEAT_ASIDE),
-    track(CHANNEL.bodyYaw, 0, 0, 1.05, 0, 1.6, TURN_TO_FRONT),
-    track(CHANNEL.seat, 0, 0, 1.3, 0, 1.9, 1),
+    track(CHANNEL.shiftForward, 0, 0, 0.3, 0, 0.9, STEP_BACK, 1.09, STEP_BACK, 1.77, SEAT_FORWARD),
+    track(CHANNEL.shiftSide, 0, 0, 1.38, 0, 1.77, SEAT_ASIDE),
+    track(CHANNEL.bodyYaw, 0, 0, 0.96, 0, 1.7, TURN_TO_FRONT),
+    track(CHANNEL.seat, 0, 0, 1.25, 0, 1.96, 1),
     hold(CHANNEL.plant, 1),
-    track(leg(MAIN, "footZ"), 0, 0, 1, 0, 1.25, 0.42, 1.5, 0.55, 1.7, CAR_DOOR.footAhead),
-    track(leg(MAIN, "raise"), 0, 0, 1.05, 0, 1.2, OVER_SILL, 1.43, OVER_SILL, 1.6, CAR_DOOR.floorRise),
-    track(leg(OTHER, "footZ"), 0, 0, 1.35, 0, 1.8, CAR_DOOR.footAhead),
-    track(leg(OTHER, "out"), 0, 0, 1.25, 0, 1.48, 0.42, 1.75, 0),
-    track(leg(OTHER, "raise"), 0, 0, 1.35, 0, 1.5, OVER_SILL, 1.62, OVER_SILL, 1.8, CAR_DOOR.floorRise),
-    track(CHANNEL.torsoPitch, 0, 0, 0.25, 0.08, 1.05, 0.1, 1.2, 0.15, 1.45, DUCK_PITCH, 1.55, DUCK_PITCH, 1.9, SEATED_PITCH, 2.6, SEATED_PITCH),
+    track(leg(MAIN, "footZ"), 0, 0, 1.04, 0, 1.26, 0.39, 1.54, CAR_DOOR.footAhead),
+    track(leg(MAIN, "raise"), 0, 0, 1.04, 0, 1.29, OVER_SILL, 1.44, OVER_SILL, 1.54, CAR_DOOR.floorRise),
+    track(leg(OTHER, "footZ"), 0, 0, 1.37, 0, 1.64, 0.58, 1.87, CAR_DOOR.footAhead),
+    track(leg(OTHER, "out"), 0, 0, 1.37, 0, 1.64, 0.87, 1.87, 0),
+    track(leg(OTHER, "raise"), 0, 0, 1.37, 0, 1.62, OVER_SILL, 1.77, OVER_SILL, 1.87, CAR_DOOR.floorRise),
+    track(CHANNEL.torsoPitch, 0, 0, 0.25, 0.08, 1.05, 0.1, 1.4, DUCK_PITCH, 1.5, DUCK_PITCH, 1.85, SEATED_PITCH, 2.6, SEATED_PITCH),
     track(CHANNEL.headPitch, 0, 0, 1.3, DUCK_HEAD, 1.7, DUCK_HEAD, 2, 0),
     ...bothArms("swing", (channel) => track(channel, 0, 0, 1.6, 0, 2, LAP_SWING)),
     ...bothArms("elbow", (channel) => track(channel, 0, 0, 1.6, 0, 2, LAP_ELBOW)),
@@ -381,17 +381,17 @@ const CAR_OUT: ClipSpec = {
     track(CHANNEL.torsoTwist, 0, DOOR_TWIST, 0.75, DOOR_TWIST, 1.05, 0),
     track(CHANNEL.reachInsideHandle, 0, 0, 0.3, 1, 0.75, 1, 0.95, 0),
     track(CHANNEL.reachOutsidePanel, 0, 0, 1.5, 0, 1.7, 1, 2.1, 1, 2.3, 0),
-    track(CHANNEL.shiftForward, 0, SEAT_FORWARD, 0.8, SEAT_FORWARD, 1.5, 0),
-    track(CHANNEL.shiftSide, 0, SEAT_ASIDE, 0.8, SEAT_ASIDE, 1.5, 0),
-    track(CHANNEL.bodyYaw, 0, TURN_TO_FRONT, 0.95, TURN_TO_FRONT, 1.5, 0),
-    track(CHANNEL.seat, 0, 1, 0.9, 1, 1.4, 0),
+    track(CHANNEL.shiftForward, 0, SEAT_FORWARD, 0.78, SEAT_FORWARD, 1.54, 0),
+    track(CHANNEL.shiftSide, 0, SEAT_ASIDE, 0.69, SEAT_ASIDE, 1.54, 0),
+    track(CHANNEL.bodyYaw, 0, TURN_TO_FRONT, 1.03, TURN_TO_FRONT, 1.53, 0),
+    track(CHANNEL.seat, 0, 1, 0.75, 1, 1.33, 0),
     hold(CHANNEL.plant, 1),
-    track(leg(OTHER, "footZ"), 0, CAR_DOOR.footAhead, 0.7, CAR_DOOR.footAhead, 0.95, 0.35, 1.3, 0),
-    track(leg(OTHER, "out"), 0, 0, 0.7, 0, 0.95, 1.1, 1.1, 0.85, 1.25, 0.35, 1.45, 0),
-    track(leg(OTHER, "raise"), 0, CAR_DOOR.floorRise, 0.7, CAR_DOOR.floorRise, 0.85, OVER_SILL, 1.1, OVER_SILL, 1.25, 0),
-    track(leg(MAIN, "footZ"), 0, CAR_DOOR.footAhead, 0.95, CAR_DOOR.footAhead, 1.35, 0.15, 1.5, 0),
-    track(leg(MAIN, "raise"), 0, CAR_DOOR.floorRise, 0.95, CAR_DOOR.floorRise, 1.1, OVER_SILL, 1.37, OVER_SILL, 1.48, 0),
-    track(CHANNEL.torsoPitch, 0, SEATED_PITCH, 0.8, SEATED_PITCH, 1.05, DUCK_PITCH, 1.15, DUCK_PITCH, 1.4, 0.1, 1.8, 0.05, 2.4, 0),
+    track(leg(OTHER, "footZ"), 0, CAR_DOOR.footAhead, 0.79, CAR_DOOR.footAhead, 1.05, 0.49, 1.25, 0),
+    track(leg(OTHER, "out"), 0, 0, 0.79, 0, 1.05, 0.89, 1.25, 0),
+    track(leg(OTHER, "raise"), 0, CAR_DOOR.floorRise, 0.79, CAR_DOOR.floorRise, 0.99, OVER_SILL, 1.09, OVER_SILL, 1.25, 0),
+    track(leg(MAIN, "footZ"), 0, CAR_DOOR.footAhead, 1.1, CAR_DOOR.footAhead, 1.4, 0.56, 1.66, 0),
+    track(leg(MAIN, "raise"), 0, CAR_DOOR.floorRise, 1.1, CAR_DOOR.floorRise, 1.3, OVER_SILL, 1.5, OVER_SILL, 1.66, 0),
+    track(CHANNEL.torsoPitch, 0, SEATED_PITCH, 0.8, SEATED_PITCH, 1.25, DUCK_PITCH, 1.4, DUCK_PITCH, 1.8, 0.05, 2.4, 0),
     track(CHANNEL.headPitch, 0, 0, 1.1, DUCK_HEAD, 1.5, 0, 2.4, 0),
     ...bothArms("swing", (channel) => track(channel, 0, LAP_SWING, 0.9, LAP_SWING, 1.5, 0)),
     ...bothArms("elbow", (channel) => track(channel, 0, LAP_ELBOW, 0.9, LAP_ELBOW, 1.5, 0)),
@@ -422,38 +422,36 @@ const PHONE_CALL: ClipSpec = {
 };
 
 /** Down on one knee beside a person on the ground: the near foot ahead and flat, the far knee on the ground, leaning over them, the near hand on them (m, her frame), the other forearm on her knee. */
-export const KNEEL_DROP = 0.36;
-const KNEEL_FEET = { near: 0.295, far: -0.455 } as const;
+export const KNEEL_DROP = 0.365;
+const KNEEL_FEET = { near: 0.325, far: -0.47 } as const;
 /** The far foot lies back on its instep (rad over its toes): flat on the floor it is under its own level shin, the ankle folded shut. */
-const KNEEL_TURNED_OVER = 2.6;
-/** Her near leg stands out and her chest leans past it, twisted and tipped to its other side (rad): square over the knee, the thigh went 50 mm into a man's belly. */
-const KNEEL_NEAR_OUT = 0.38;
-const KNEEL_LEAN = 0.26;
-const KNEEL_TWIST = 0.105;
-const KNEEL_TIP = -0.105;
-const KNEEL_HAND = { out: 0.11, up: 0.505, ahead: 0.41 } as const;
+const KNEEL_TURNED_OVER = 2.52;
+/** Her near leg stands out and her chest leans past it, tipped to its other side (rad): square over the knee, the thigh went 50 mm into a man's belly. */
+const KNEEL_NEAR_OUT = 0.325;
+const KNEEL_LEAN = 0.27;
+const KNEEL_TIP = -0.08;
+const KNEEL_HAND = { out: 0.12, up: 0.5, ahead: 0.405 } as const;
 const KNEEL: ClipSpec = {
   blendIn: 0.7,
   blendOut: 0.7,
   side: "partner",
   tracks: [
     hold(CHANNEL.pelvisDrop, KNEEL_DROP),
-    hold(CHANNEL.pelvisForward, 0.125),
+    hold(CHANNEL.pelvisForward, 0.115),
     hold(CHANNEL.plant, PLANTED_THROUGHOUT),
     hold(leg(MAIN, "footZ"), KNEEL_FEET.near),
     hold(leg(MAIN, "out"), KNEEL_NEAR_OUT),
     hold(leg(OTHER, "footZ"), KNEEL_FEET.far),
     hold(leg(OTHER, "turnedOver"), KNEEL_TURNED_OVER),
     loop(CHANNEL.torsoPitch, 5, 0, KNEEL_LEAN, 2.5, KNEEL_LEAN + 0.055, 5, KNEEL_LEAN),
-    hold(CHANNEL.torsoTwist, KNEEL_TWIST),
     hold(CHANNEL.torsoRoll, KNEEL_TIP),
     hold(CHANNEL.headPitch, 0.25),
     hold(arm(MAIN, "hand"), 1),
     hold(arm(MAIN, "handOut"), KNEEL_HAND.out),
     hold(arm(MAIN, "handY"), KNEEL_HAND.up),
     hold(arm(MAIN, "handZ"), KNEEL_HAND.ahead),
-    hold(arm(OTHER, "swing"), -0.5),
-    hold(arm(OTHER, "elbow"), -0.9),
+    hold(arm(OTHER, "swing"), -0.41),
+    hold(arm(OTHER, "elbow"), -0.8),
     hold(CHANNEL.lookAtPartner, 1),
   ],
 };

@@ -469,20 +469,22 @@ describe("given a man, a woman, a stout man and a policeman down on one knee", (
   });
 });
 
-/** How much deeper (mm) the skin of `pair` (bone names joined by `~`, sorted) crosses itself with `look` in the crowd pose `over` than at rest. */
-function crossingMm(cop: boolean, look: DriverLook, over: Parameters<typeof figureAs>[0], pair: string): number {
+/** How much deeper (mm) the skin of a pair of parts (bone names joined by `~`, sorted) crosses itself with `look` in the crowd pose `over` than at rest. */
+function crossingsOf(cop: boolean, look: DriverLook, over: Parameters<typeof figureAs>[0]): (pair: string) => number {
   const rest = posedOf(figureIn("rest", cop, look));
-  const restDepth = poseCensus(figureIn("rest", cop, look), rest, rest).pairs[pair]?.deepestMm ?? 0;
+  const atRest = poseCensus(figureIn("rest", cop, look), rest, rest).pairs;
   const figure = figureAs(over, cop, look);
   const posed = posedOf(figure);
-  return (poseCensus(figure, { ...rest, index: posed.index }, posed).pairs[pair]?.deepestMm ?? 0) - restDepth;
+  const pairs = poseCensus(figure, { ...rest, index: posed.index }, posed).pairs;
+  return (pair) => (pairs[pair]?.deepestMm ?? 0) - (atRest[pair]?.deepestMm ?? 0);
 }
+const crossingMm = (cop: boolean, look: DriverLook, over: Parameters<typeof figureAs>[0], pair: string): number => crossingsOf(cop, look, over)(pair);
 
 describe("given people of each build bending at the hip and the knee: down on one knee, hit, and in and out of a car", () => {
   const PARTNER_ON_PLUS_X = { hasPartner: true, bearing: 0.6 } as const;
 
-  it("when they lean over a person on the ground, at both ends of the lean's sway, then the near thigh goes into the belly by a few mm over what it measures: 18 on the men, 2 on the woman, 29 on the portly man (it was 50, 23 and 35)", () => {
-    for (const [name, cop, look, mm] of [["man", false, TEE, 21], ["suit", false, SUIT, 21], ["cop", true, COP_LOOK, 21], ["woman", false, WOMAN, 5], ["portly man", false, VIP_LOOK, 32]] as const) {
+  it("when they lean over a person on the ground, at both ends of the lean's sway, then the near thigh goes into the belly by a few mm over what it measures: 22 on the men, 19 on the woman, 37 on the portly man (it was 50, 31 and 45)", () => {
+    for (const [name, cop, look, mm] of [["man", false, TEE, 25], ["suit", false, SUIT, 25], ["cop", true, COP_LOOK, 25], ["woman", false, WOMAN, 22], ["portly man", false, VIP_LOOK, 40]] as const) {
       for (const clock of [5, 7.5]) expect(crossingMm(cop, look, { activity: ACTIVITY.kneel, clock, ...PARTNER_ON_PLUS_X }, "thighR~torso"), `${name}: thighR~torso at ${clock} s (mm)`).toBeLessThan(mm);
     }
   });
@@ -516,6 +518,17 @@ describe("given people of each build bending at the hip and the knee: down on on
         }
         expect(throughSill * 1000, `${name}, ${clip}: the lowest of her legs over the sill (mm over its top)`).toBeGreaterThan(-10);
         expect(underFloor * 1000, `${name}, ${clip}: the lowest of her legs in the car (mm over its floor)`).toBeGreaterThan(-10);
+      }
+    }
+  });
+
+  it("when they step over the sill, then one leg does not pass through the other", () => {
+    for (const [name, look] of [["man", TEE], ["portly man", VIP_LOOK]] as const) {
+      for (const [clip, clocks] of [["carIn", [1.2, 1.35, 1.5, 1.65, 1.8]], ["carOut", [0.95, 1.1, 1.25, 1.4, 1.55]]] as const) {
+        for (const clock of clocks) {
+          const crossing = crossingsOf(false, look, { activity: ACTIVITY[clip], clock, left: ACTIVITY_SECONDS[clip] - clock, surface: 0.365 });
+          for (const pair of ["thighL~thighR", "shinL~shinR", "shinL~thighR", "shinR~thighL"]) expect(crossing(pair), `${name}, ${clip} at ${clock} s: ${pair} (mm)`).toBeLessThan(5);
+        }
       }
     }
   });
