@@ -6,11 +6,12 @@ import { OUTFIT, type DriverLook } from "./driver-look.ts";
 import { BODY_VERTICES } from "./dummy-bodies.ts";
 import { BONES_ATTRIBUTE } from "./dummy-rig.ts";
 import { COP_LOOK, VIP_LOOK } from "./dummy-dress.ts";
-import { footBreaks, footReadings, JOINT_NAMES, poseCensus, stoopSurface, surfaceContact } from "./dummy-posed-census.test-util.ts";
+import { BONE_NAMES, footBreaks, footReadings, JOINT_NAMES, poseCensus, stoopSurface, surfaceContact } from "./dummy-posed-census.test-util.ts";
 import { ACTIVITY, ACTIVITY_SECONDS } from "../ai/civilians/civilian-activity.ts";
-import { CAR_DOOR } from "../ai/civilians/civilian-car-door.ts";
+import { CAR_DOOR, carDoorOpenness } from "../ai/civilians/civilian-car-door.ts";
 import { CAR_STYLES } from "../vehicle/car-variants.ts";
 import { STOOP_SEAT_HEIGHT } from "../world/openworld/interior-kinds.ts";
+import { DriverDoor } from "./dummy-door.test-util.ts";
 import { KINDS_ATTRIBUTE, ROLE, SUITED } from "./dummy-rig.ts";
 import { figureAs, figureIn, posedOf, STOOP_SEAT_ROOT, stoopUnderSitter, type Figure, type PoseName } from "./dummy-posed.test-util.ts";
 import { RUN_SPEED, WALK_SPEED } from "./walker-locomotion.ts";
@@ -521,6 +522,37 @@ describe("given people of each build bending at the hip and the knee: down on on
         }
         expect(throughSill * 1000, `${name}, ${clip}: the lowest of his legs over the sill (mm over its top)`).toBeGreaterThan(-10);
         expect(underFloor * 1000, `${name}, ${clip}: the lowest of his legs in the car (mm over its floor)`).toBeGreaterThan(-10);
+      }
+    }
+  });
+
+  it.each(["sedan", "pickup"] as const)("when they get in and out of a %s, then nobody goes through its open door or its window, hands and forearms on the handles aside (a hip and an arm went 151 mm through getting in, 137 getting out)", (id) => {
+    /** 15 mm of the stout man's sleeve is the least a search of the clips' timings left: the sedan has 0.66 m between its open door and its door post, about his width. */
+    const MOST_MM = 20;
+    const door = new DriverDoor(CAR_STYLES[id]);
+    const { seats, tubs } = CAR_STYLES[id];
+    const seat = { surface: seats.front[1] - CAR_DOOR.hipOverSeat, floor: tubs[0]![2] + CAR_DOOR.soleOverFloor };
+    const FOREARM_BONES = [3, 5];
+    const openSlice = door.sliceAt(1)!;
+    expect(openSlice.front - openSlice.rear, "control: the door is read at 1 m up (its length there, m)").toBeGreaterThan(0.5);
+    for (const [name, look] of [["man", TEE], ["woman", WOMAN], ["portly man", VIP_LOOK]] as const) {
+      for (const clip of ["carIn", "carOut"] as const) {
+        let [furthest, through, at] = [0, -1, 0];
+        for (let clock = 0; clock <= ACTIVITY_SECONDS[clip]; clock += 1 / 20) {
+          const openness = carDoorOpenness(ACTIVITY[clip], clock);
+          if (openness === 0) continue;
+          const figure = figureAs({ activity: ACTIVITY[clip], clock, left: ACTIVITY_SECONDS[clip] - clock, ...seat }, false, look);
+          const { position, drawn } = posedOf(figure);
+          const bones = figure.mesh.geometry.getAttribute(BONES_ATTRIBUTE);
+          door.begin(openness);
+          for (let v = 0; v < drawn.length; v++) {
+            const bone = bones.getZ(v) < 0.5 ? bones.getX(v) : bones.getY(v);
+            if (drawn[v] === 1 && !FOREARM_BONES.includes(bone)) door.add(bone, position[v * 3]!, position[v * 3 + 1]!, position[v * 3 + 2]!);
+          }
+          const { mm, part } = door.worst();
+          if (mm > furthest) [furthest, through, at] = [mm, part, clock];
+        }
+        expect(furthest, `${name}, ${clip}: how far his ${BONE_NAMES[through] ?? "body"} is through the door at ${at.toFixed(2)} s (mm)`).toBeLessThan(MOST_MM);
       }
     }
   });

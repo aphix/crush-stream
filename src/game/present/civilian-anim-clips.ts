@@ -339,19 +339,18 @@ const ESCORTING: ClipSpec = {
 const SEAT_FORWARD = CAR_DOOR.outFromSeat;
 const SEAT_ASIDE = DRIVER_SIDE * CAR_DOOR.behindSeat;
 const TURN_TO_FRONT = DRIVER_SIDE * (Math.PI / 2);
-/** She steps back this far (m) from the door as it swings out past her. */
-const STEP_BACK = -0.35;
-/** She ducks under the door frame, head and back (rad). */
-const DUCK_PITCH = 0.37;
+/** While the door swings and stands open she keeps this far (m) further back along the car than her spot: its rear edge sweeps past her there. */
+const BEHIND_DOOR = -DRIVER_SIDE * 0.16;
+/** Between the open door and the door post she goes this far turned (rad) from facing the car, her side to the door: on the sedan 0.66 m is all there is between them. Upright, too: a lean takes her head through the window. */
+const ALONG_DOOR = DRIVER_SIDE * 1.1;
+/** She ducks her head (rad) under the roof's edge. */
 const DUCK_HEAD = 0.25;
 /** Seated, she turns her chest this far (rad) to the door while her hand is on its inner handle: it is beside her shoulder, and square to the nose her elbow bends back through her chest. */
 const DOOR_TWIST = -DRIVER_SIDE * 0.25;
-/** A foot crosses the car's sill this high, as a share of its cabin floor's height: on every body the floor, up to 0.36 m out from the seat, is 5 to 10 cm higher than the sill beside it. */
-const OVER_FLOOR = 1.03;
-/** How high a foot is lifted: its keys in shares of the floor's height, 1 standing on it. */
+/** How high a foot is lifted: its keys in shares of the car's cabin floor's height, 1 standing on it. It crosses the sill at 1: on every body the floor, up to 0.36 m out from the seat, is 5 to 10 cm higher than the sill beside it. */
 const liftTrack = (group: number, ...pairs: number[]): TrackSpec => ({ ...track(leg(group, "raise"), ...pairs), ofFloor: true });
 
-/** Into the car by the driver's door: a hand on the handle as it opens, a step back, the right foot in over the sill, round and down, the left foot after it, a hand on the inner handle to pull it shut. She stands still at the door spot until the step in. */
+/** Into the car by the driver's door: a hand on the handle as it opens, a step back along the car out of its way, round until her side is to it, the right foot in over the sill, down onto the seat, the left foot after it, a hand on the inner handle to pull it shut. */
 const CAR_IN: ClipSpec = {
   blendIn: 0.25,
   blendOut: 0,
@@ -360,19 +359,20 @@ const CAR_IN: ClipSpec = {
     track(CHANNEL.torsoTwist, 0, 0, 1.9, 0, 2.2, DOOR_TWIST),
     track(CHANNEL.reachOutsideHandle, 0, 0, 0.25, 1, 0.85, 1, 1, 0),
     track(CHANNEL.reachInsideHandle, 0, 0, 2, 0, 2.2, 1, 2.6, 1),
-    track(CHANNEL.shiftForward, 0, 0, 0.3, 0, 0.9, STEP_BACK, 1.03, STEP_BACK, 1.9, SEAT_FORWARD),
-    track(CHANNEL.shiftSide, 0, 0, 1.42, 0, 2.05, SEAT_ASIDE),
-    track(CHANNEL.bodyYaw, 0, 0, 0.98, 0, 1.63, TURN_TO_FRONT),
-    track(CHANNEL.seat, 0, 0, 1.07, 0, 2.1, 1),
+    track(CHANNEL.shiftForward, 0, 0, 0.91, 0, 2, SEAT_FORWARD),
+    track(CHANNEL.shiftSide, 0, 0, 0.3, 0, 0.75, BEHIND_DOOR, 1.13, BEHIND_DOOR, 1.69, SEAT_ASIDE),
+    track(CHANNEL.bodyYaw, 0, 0, 0.8, 0, 1.17, ALONG_DOOR, 1.43, ALONG_DOOR, 2.12, TURN_TO_FRONT),
+    track(CHANNEL.seat, 0, 0, 1.14, 0, 2.05, 1),
     hold(CHANNEL.plant, 1),
-    track(leg(MAIN, "footZ"), 0, 0, 0.84, 0, 1.09, 0.6, 1.63, CAR_DOOR.footAhead),
-    liftTrack(MAIN, 0, 0, 0.84, 0, 1, OVER_FLOOR, 1.06, OVER_FLOOR, 1.63, 1),
-    track(leg(OTHER, "footZ"), 0, 0, 1.42, 0, 1.71, 0.72, 1.96, CAR_DOOR.footAhead),
-    liftTrack(OTHER, 0, 0, 1.42, 0, 1.62, OVER_FLOOR, 1.79, OVER_FLOOR, 1.96, 1),
-    track(CHANNEL.torsoPitch, 0, 0, 0.25, 0.08, 0.85, 0.1, 1.2, DUCK_PITCH, 1.28, DUCK_PITCH, 1.63, SEATED_PITCH, 2.6, SEATED_PITCH),
-    track(CHANNEL.headPitch, 0, 0, 1.3, DUCK_HEAD, 1.7, DUCK_HEAD, 2, 0),
-    ...bothArms("swing", (channel) => track(channel, 0, 0, 1.6, 0, 2, LAP_SWING)),
-    ...bothArms("elbow", (channel) => track(channel, 0, 0, 1.6, 0, 2, LAP_ELBOW)),
+    track(leg(MAIN, "footZ"), 0, 0, 0.85, 0, 1.28, CAR_DOOR.footAhead),
+    liftTrack(MAIN, 0, 0, 0.83, 0, 1.13, 1),
+    track(leg(OTHER, "footZ"), 0, 0, 1.17, 0, 1.59, 0.67, 1.79, CAR_DOOR.footAhead),
+    track(leg(OTHER, "out"), 0, 0, 1.17, 0, 1.59, 0.1, 1.79, 0),
+    liftTrack(OTHER, 0, 0, 1.17, 0, 1.44, 1),
+    track(CHANNEL.torsoPitch, 0, 0, 0.25, 0.08, 1.05, 0.1, 1.4, SEATED_PITCH),
+    track(CHANNEL.headPitch, 0, 0, 1.01, 0, 1.49, DUCK_HEAD, 1.74, DUCK_HEAD, 2, 0),
+    ...bothArms("swing", (channel) => track(channel, 0, 0, 1.06, 0, 1.72, LAP_SWING)),
+    ...bothArms("elbow", (channel) => track(channel, 0, 0, 1.06, 0, 1.72, LAP_ELBOW)),
   ],
 };
 
@@ -385,19 +385,21 @@ const CAR_OUT: ClipSpec = {
     track(CHANNEL.torsoTwist, 0, DOOR_TWIST, 0.75, DOOR_TWIST, 1.05, 0),
     track(CHANNEL.reachInsideHandle, 0, 0, 0.3, 1, 0.75, 1, 0.95, 0),
     track(CHANNEL.reachOutsidePanel, 0, 0, 1.5, 0, 1.7, 1, 2.1, 1, 2.3, 0),
-    track(CHANNEL.shiftForward, 0, SEAT_FORWARD, 0.62, SEAT_FORWARD, 1.46, 0),
-    track(CHANNEL.shiftSide, 0, SEAT_ASIDE, 1.32, SEAT_ASIDE, 1.77, 0),
-    track(CHANNEL.bodyYaw, 0, TURN_TO_FRONT, 0.99, TURN_TO_FRONT, 1.82, 0),
-    track(CHANNEL.seat, 0, 1, 0.7, 1, 1.26, 0),
+    track(CHANNEL.shiftForward, 0, SEAT_FORWARD, 0.62, SEAT_FORWARD, 1.63, 0),
+    track(CHANNEL.shiftSide, 0, SEAT_ASIDE, 0.81, SEAT_ASIDE, 1.5, BEHIND_DOOR, 1.82, BEHIND_DOOR, 2.23, 0),
+    track(CHANNEL.bodyYaw, 0, TURN_TO_FRONT, 0.7, TURN_TO_FRONT, 1.08, ALONG_DOOR, 1.48, ALONG_DOOR, 1.89, 0),
+    track(CHANNEL.seat, 0, 1, 0.65, 1, 1.47, 0),
     hold(CHANNEL.plant, 1),
-    track(leg(OTHER, "footZ"), 0, CAR_DOOR.footAhead, 0.76, CAR_DOOR.footAhead, 0.88, 0.75, 1.14, 0),
-    liftTrack(OTHER, 0, 1, 0.76, 1, 0.88, OVER_FLOOR, 0.94, OVER_FLOOR, 1.14, 0),
-    track(leg(MAIN, "footZ"), 0, CAR_DOOR.footAhead, 0.8, CAR_DOOR.footAhead, 0.98, 0.76, 1.48, 0),
-    liftTrack(MAIN, 0, 1, 0.8, 1, 0.93, OVER_FLOOR, 1.18, OVER_FLOOR, 1.52, 0),
-    track(CHANNEL.torsoPitch, 0, SEATED_PITCH, 0.85, SEATED_PITCH, 1.2, DUCK_PITCH, 1.3, DUCK_PITCH, 1.7, 0.05, 2.4, 0),
-    track(CHANNEL.headPitch, 0, 0, 1.1, DUCK_HEAD, 1.25, DUCK_HEAD, 1.5, 0, 2.4, 0),
-    ...bothArms("swing", (channel) => track(channel, 0, LAP_SWING, 0.9, LAP_SWING, 1.5, 0)),
-    ...bothArms("elbow", (channel) => track(channel, 0, LAP_ELBOW, 0.9, LAP_ELBOW, 1.5, 0)),
+    track(leg(OTHER, "footZ"), 0, CAR_DOOR.footAhead, 0.85, CAR_DOOR.footAhead, 1.01, 0.66, 1.38, 0),
+    track(leg(OTHER, "out"), 0, 0, 0.85, 0, 1.01, 0.11, 1.38, 0),
+    liftTrack(OTHER, 0, 1, 1.12, 1, 1.38, 0),
+    track(leg(MAIN, "footZ"), 0, CAR_DOOR.footAhead, 1.16, CAR_DOOR.footAhead, 1.33, 0.59, 1.75, 0),
+    track(leg(MAIN, "out"), 0, 0, 1.16, 0, 1.33, 0.47, 1.75, 0),
+    liftTrack(MAIN, 0, 1, 1.47, 1, 1.75, 0),
+    track(CHANNEL.torsoPitch, 0, SEATED_PITCH, 1.7, SEATED_PITCH, 2.4, 0),
+    track(CHANNEL.headPitch, 0, 0, 0.7, 0, 0.91, DUCK_HEAD, 1.04, DUCK_HEAD, 1.9, 0),
+    ...bothArms("swing", (channel) => track(channel, 0, LAP_SWING, 0.7, LAP_SWING, 0.9, 0)),
+    ...bothArms("elbow", (channel) => track(channel, 0, LAP_ELBOW, 0.7, LAP_ELBOW, 0.9, 0)),
   ],
 };
 
