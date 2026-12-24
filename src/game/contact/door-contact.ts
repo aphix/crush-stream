@@ -8,6 +8,7 @@ import { MIRROR_REACH } from "../vehicle/part-geometry.ts";
 import { PANEL_BEND_NM, swingImpulse } from "../vehicle/car-wear.ts";
 import { detAcos, detSin, detCos, hypot2 } from "../kernel/physics-core.js";
 import type { ContactBox } from "./external-contact.ts";
+import { sampleField } from "./cage-outline.ts";
 import { axes, liesOver, readAxes } from "./leaning-frame.ts";
 
 /** The sideways kick (m/s) a broken mirror leaves with, away from its side of the car. */
@@ -229,7 +230,7 @@ function lidRearmost(car: DeformableCar, lane: Lane, lx: number, ex: number): nu
  * door pushed past its stop does (`hitDoor`): past the hinge's tear energy the lid leaves and the striker goes on with what it still carries. A
  * shut lid is held by its latch, which a blow opens by crushing the tail at it (`LID_LATCH_CRUSH_M`: the striker shifts off the latch), not by
  * its own energy: a face at the lid's heights that has passed the tail and crushed it that far springs the latch (the lid swings open on its
- * struts); a lighter blow leaves the lid latched. A lid between (sprung, swinging) is no collider.
+ * struts); a lighter blow leaves the lid latched. A lid between (sprung, swinging) is shut (`shutLidOn`).
  */
 export function hitLid(car: DeformableCar, lane: Lane, lx: number, ex: number): void {
   const onStop = car.lidHangsOnStop();
@@ -268,6 +269,22 @@ function inPlan(box: ContactBox, c: number, n: number, dx: number, dz: number): 
   return box.round ? dx * dx + dz * dz < (box.hx + DOOR_SKIN) * (box.hx + DOOR_SKIN) : Math.abs(dx * c - dz * n) < box.hx + DOOR_SKIN && Math.abs(dx * n + dz * c) < box.hz + DOOR_SKIN;
 }
 
+/** The world point `pointInBox` read last. */
+const _at = new THREE.Vector3();
+const _turn = new THREE.Quaternion();
+
+/** Whether the point (`lx`, `ly`, `lz`) of a car whose origin is at `p`, on its own axes as `readAxes` left them, is inside `box`: `c`, `n` are its yaw's cosine and sine. */
+function pointInBox(p: THREE.Vector3, lx: number, ly: number, lz: number, box: ContactBox, c: number, n: number): boolean {
+  _at.set(p.x + lx * axes[0]! + ly * axes[3]! + lz * axes[6]!, p.y + lx * axes[1]! + ly * axes[4]! + lz * axes[7]!, p.z + lx * axes[2]! + ly * axes[5]! + lz * axes[8]!);
+  return Math.abs(_at.y - box.y) <= box.hy && inPlan(box, c, n, _at.x - box.x, _at.z - box.z);
+}
+
+/** Whether the point `pointInBox` read stands no higher than `striker`'s body does there: a car's box is as tall as its roof, and the lid of the car ahead stands over its hood. */
+function underTop(striker: DeformableCar): boolean {
+  _at.sub(striker.group.position).applyQuaternion(_turn.copy(striker.group.quaternion).invert());
+  return _at.y - cageLift(striker) <= sampleField(striker.cage.fields.top, striker.cage.style, _at.x, _at.z);
+}
+
 /** Heights up a leaning car's door it is asked at beyond its lower edge: a door lying flat is a plate, and a lamp post must not fit between two rows of points. */
 const DOOR_ROWS = 6;
 
@@ -283,12 +300,7 @@ function leaningDoorMeetsSolid(car: DeformableCar, side: -1 | 1, angle: number, 
     const point = doorPointAt(d, (d.length * k) / DOOR_SAMPLES, angle);
     const lx = side * point.across;
     const lz = point.along;
-    for (let row = 0; row <= DOOR_ROWS; row++) {
-      const ly = foot + (2 * d.halfHeight * row) / DOOR_ROWS;
-      const y = p.y + lx * axes[1]! + ly * axes[4]! + lz * axes[7]!;
-      if (Math.abs(y - box.y) > box.hy) continue;
-      if (inPlan(box, c, n, p.x + lx * axes[0]! + ly * axes[3]! + lz * axes[6]! - box.x, p.z + lx * axes[2]! + ly * axes[5]! + lz * axes[8]! - box.z)) return true;
-    }
+    for (let row = 0; row <= DOOR_ROWS; row++) if (pointInBox(p, lx, foot + (2 * d.halfHeight * row) / DOOR_ROWS, lz, box, c, n)) return true;
   }
   return false;
 }
@@ -310,22 +322,63 @@ function doorMeetsSolid(car: DeformableCar, side: -1 | 1, angle: number, box: Co
   return false;
 }
 
-/** The angle (rad) door `side`, open `angle`, clears the fixed solid `box` at: walked shut by `DOOR_STEP`, then halved to the edge; 0 when even shut it meets the solid. */
-function angleClearingSolid(car: DeformableCar, side: -1 | 1, angle: number, box: ContactBox): number {
+/** Places across the trunk lid it is asked at: a lamp post must not fit between two. */
+const LID_COLUMNS = 10;
+
+/** Whether the trunk lid, open `angle` rad, has a point inside `box` as the car stands, or in the body of the car `box` is (`striker`). */
+function lidMeetsBox(car: DeformableCar, angle: number, box: ContactBox, striker: DeformableCar | null): boolean {
+  readAxes(car);
+  const p = car.group.position;
+  const lid = car.lidProfile(_lid, angle);
+  const lift = cageLift(car);
+  const c = detCos(box.yaw);
+  const n = detSin(box.yaw);
+  for (let row = 1; row <= DOOR_SAMPLES; row++) {
+    const ly = lid.hingeY + ((lid.edgeY - lid.hingeY) * row) / DOOR_SAMPLES + lift;
+    const lz = lid.hingeZ + ((lid.edgeZ - lid.hingeZ) * row) / DOOR_SAMPLES;
+    for (let column = 0; column <= LID_COLUMNS; column++) if (pointInBox(p, lid.halfWidth * ((2 * column) / LID_COLUMNS - 1), ly, lz, box, c, n) && (striker === null || underTop(striker))) return true;
+  }
+  return false;
+}
+
+/** What hangs on a car and is shut on what it meets: its left door (−1), its trunk lid, its right door (+1). */
+const TRUNK_LID = 0;
+type Hung = -1 | typeof TRUNK_LID | 1;
+
+function hungMeets(car: DeformableCar, hung: Hung, angle: number, box: ContactBox, striker: DeformableCar | null): boolean {
+  return hung === TRUNK_LID ? lidMeetsBox(car, angle, box, striker) : doorMeetsSolid(car, hung, angle, box);
+}
+
+/** The angle (rad) door or lid `hung`, open `angle`, clears `box` at: walked shut by `DOOR_STEP`, then halved to the edge; 0 when even shut it meets it. */
+function angleClearing(car: DeformableCar, hung: Hung, angle: number, box: ContactBox, striker: DeformableCar | null): number {
   let hi = angle;
   let lo = angle - DOOR_STEP;
-  while (lo > 0 && doorMeetsSolid(car, side, lo, box)) {
+  while (lo > 0 && hungMeets(car, hung, lo, box, striker)) {
     hi = lo;
     lo -= DOOR_STEP;
   }
   lo = Math.max(lo, 0);
-  if (lo === 0 && doorMeetsSolid(car, side, 0, box)) return 0;
+  if (lo === 0 && hungMeets(car, hung, 0, box, striker)) return 0;
   for (let k = 0; k < DOOR_HALVINGS; k++) {
     const mid = (lo + hi) / 2;
-    if (doorMeetsSolid(car, side, mid, box)) hi = mid;
+    if (hungMeets(car, hung, mid, box, striker)) hi = mid;
     else lo = mid;
   }
   return lo;
+}
+
+/**
+ * The car's open trunk lid against a solid, a ram or another car (`box`, of `striker`) over a slice of `dt` s: shut just far enough to clear it, as a door is on a solid. Its rate is no faster than
+ * the two close: a level lid met square on its edge has no lever, and the walk past level is no speed of its own. On its stop a moving striker loads its strap instead (`hitLid`).
+ */
+export function shutLidOn(car: DeformableCar, box: ContactBox, dt: number, striker: DeformableCar | null): void {
+  const angle = car.lidAngle();
+  // Within a door's shut width of its jam it is as shut as it goes: a wreck at rest against a wall asks nothing until its lid has risen that far.
+  if (angle - car.lidJam() < DOOR_SHUT || (!box.fixed && car.lidHangsOnStop()) || !lidMeetsBox(car, angle, box, striker)) return;
+  const clearing = angleClearing(car, TRUNK_LID, angle, box, striker);
+  const closing = hypot2(car.velocity.x - box.vx, car.velocity.z - box.vz);
+  car.shutLid(clearing, Math.min((angle - clearing) / dt, closing / car.lidHinge().spec.length));
+  partHit.touched = true;
 }
 
 /**
@@ -340,7 +393,7 @@ export function shutDoorsOnSolid(car: DeformableCar, box: ContactBox, dt: number
     const side = SIDES[q]!;
     const angle = car.doorAngle(side);
     if (angle < DOOR_SHUT || !doorMeetsSolid(car, side, angle, box)) continue;
-    const clearing = angleClearingSolid(car, side, angle, box);
+    const clearing = angleClearing(car, side, angle, box, null);
     car.shutDoor(side, clearing, (angle - clearing) / dt);
     partHit.touched = true;
   }

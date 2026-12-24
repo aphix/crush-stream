@@ -946,9 +946,21 @@ export abstract class CarParts extends CarGlass {
     return this.shutSwing(this.doorParts[side < 0 ? 0 : 1]!, angle, rate);
   }
 
-  /** A solid shuts the trunk lid to `angle` at `rate`, as `shutDoor`. */
+  /**
+   * What the trunk lid meets shuts it to `angle` at `rate`, as `shutDoor`, but no further than its crash jam, where the crushed tail holds both. One that was on its way up does not
+   * latch: what sprung its latch holds it down with the pop spring wound, and it comes up once there is room. True if it tore off.
+   */
   shutLid(angle: number, rate: number): boolean {
-    return this.shutSwing(this.lidPart, angle, rate);
+    const h = this.lidPart.swing!;
+    const rising = h.omega > LATCH_CATCH_RATE;
+    const tore = this.shutSwing(this.lidPart, Math.max(angle, this.lidJam()), rate);
+    if (rising) this.springLidLatch();
+    return tore;
+  }
+
+  /** The angle (rad) the crash jams the trunk lid open at: nothing shuts it further. */
+  lidJam(): number {
+    return this.lidPart.hingeT * this.lidPart.swing!.spec.jam;
   }
 
   private shutSwing(p: DetachPart, angle: number, rate: number): boolean {
