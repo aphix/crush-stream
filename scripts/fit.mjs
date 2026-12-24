@@ -2,6 +2,7 @@
  * How every drawn part of every car sits on what the game binds it to, in every state (`src/game/vehicle/fit-table.test-util.ts`), worst first. No GL. Exit 1 when a part is over a limit a row holds, or could not be read.
  *
  *   node --disable-warning=ExperimentalWarning --import ./scripts/test-setup.mjs scripts/fit.mjs [--style sedan,wagon] [--part plate,cover] [--state open,torn] [--against <checkout>] [--json <file>] [--sheet <png> --sculta <binary>]
+ *   … scripts/fit.mjs --backs [--style …] [--part …] [--state torn] [--json <file>]: how far each part is seen through from behind, torn off and on the car
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -12,11 +13,12 @@ import { parseArgs } from "node:util";
 import { thereBeside } from "./lib/fit-against.mjs";
 import { stubBrowser } from "../src/game/engine/engine-headless.test-util.ts";
 import { CAR_STYLE_IDS } from "../src/game/vehicle/car-variants.ts";
+import { ON_CAR, onCarBacks, TORN_FROM, tornBacks, wheelBacks } from "../src/game/vehicle/fit-backs.test-util.ts";
 import { builtFit, CarFit, UNCALIBRATED, UNREAD } from "../src/game/vehicle/fit-read.test-util.ts";
 import { carInFitState, FIT_STATES } from "../src/game/vehicle/fit-states.test-util.ts";
 
 const { values } = parseArgs({
-  options: { style: { type: "string" }, part: { type: "string" }, state: { type: "string" }, against: { type: "string" }, json: { type: "string" }, sheet: { type: "string" }, sculta: { type: "string", default: "sculta" } },
+  options: { backs: { type: "boolean", default: false }, style: { type: "string" }, part: { type: "string" }, state: { type: "string" }, against: { type: "string" }, json: { type: "string" }, sheet: { type: "string" }, sculta: { type: "string", default: "sculta" } },
 });
 
 /** Marks to look at, not limits: a part that has moved this far (cm) off or into its surface, or floats so far as built, or this much (cm²) more than as built showing through it. */
@@ -133,6 +135,35 @@ function print({ rows, known, other }, against) {
   if (other.length > 0) console.log(`drawn, and in no line of the table: ${other.join(", ")}`);
   printKinds(read);
   return read;
+}
+
+/** `--backs`: how far each part is seen through (cm²) where the first of it an eye meets is turned away and not drawn: torn off, on the car, and its wheels. Each part of each style once, in its worst state, worst first; then by part. */
+function printBacks() {
+  stubBrowser();
+  const words = values.part?.split(",");
+  const found = styles.flatMap((style) => [...TORN_FROM.flatMap((from) => tornBacks(style, from)), ...ON_CAR.flatMap((state) => onCarBacks(style, state)), ...wheelBacks(style)]);
+  const rows = found.filter(({ part, state }) => (words === undefined || words.some((word) => part.includes(word))) && (values.state === undefined || values.state.split(",").some((word) => state.includes(word))));
+  if (values.json !== undefined) writeFileSync(values.json, JSON.stringify(rows));
+  const line = ({ style, state, part, cm2, of, at, toEye }) => `${style.padEnd(10)}${state.padEnd(20)}${part.padEnd(18)}${cm2.toFixed(0).padStart(6)} of ${of.toFixed(0).padStart(6)} cm2 | ${place(at)} from ${toEye.map((v) => v.toFixed(2)).join()}`;
+  const places = Map.groupBy(rows.toSorted((a, b) => b.cm2 - a.cm2), ({ style, state, part }) => `${style} ${part} ${state.startsWith("on,") ? "on" : "off"}`);
+  const holes = [...places.values()].map(([row]) => row).filter(({ cm2 }) => cm2 > LOOK.cm2);
+  for (const row of holes) console.log(line(row));
+  console.log(`\nby part: the styles it is seen through on by over ${LOOK.cm2} cm2, off the car | on it, and the worst of each`);
+  for (const [part, all] of Map.groupBy(rows, (row) => row.part)) {
+    const [off, on] = [all.filter(({ state }) => !state.startsWith("on,")), all.filter(({ state }) => state.startsWith("on,"))].map((group) => {
+      const over = group.filter(({ cm2 }) => cm2 > LOOK.cm2);
+      return `${new Set(over.map(({ style }) => style)).size} of ${new Set(group.map(({ style }) => style)).size}, worst ${Math.max(0, ...group.map(({ cm2 }) => cm2)).toFixed(0)}`;
+    });
+    console.log(`${part.padEnd(18)}${off.padEnd(26)}| ${on}`);
+  }
+  return holes.length;
+}
+
+if (values.backs) {
+  const began = performance.now();
+  const holes = printBacks();
+  console.log(`${styles.length} styles in ${((performance.now() - began) / 1000).toFixed(0)} s: ${holes} parts seen through`);
+  process.exit(holes > 0 ? 1 : 0);
 }
 
 const against = values.against === undefined ? null : sweepOf(values.against);

@@ -7,7 +7,7 @@ import { LAMP_BULB_UV, makeLampUnit, mergeToned, PAINTED_ATTRIBUTE, toned, witho
 import { MAT, type MaterialId } from "../kernel/material-ids.ts";
 import { carTone } from "./car-tones.ts";
 import { CAR_STYLE_IDS, CAR_STYLES, drawnStyle, type BodyStyle } from "./car-variants.ts";
-import { GRILLE_SEAT, MIRROR_REACH, MIRROR_ROOT, PART_KIND, partGeometry, PLATE_RISE, type PartKind } from "./part-geometry.ts";
+import { type FlatBacking, GRILLE_SEAT, MIRROR_REACH, MIRROR_ROOT, PART_KIND, partGeometry, PLATE_RISE, type PartKind } from "./part-geometry.ts";
 import { makeChassisGeometry } from "./car-chassis-mesh.ts";
 import { apartFolds, makeBumperShell } from "./car-bumper-shell.ts";
 import { decimate } from "./cage-mesh.ts";
@@ -280,8 +280,10 @@ function styleGrille(style: BodyStyle): THREE.BufferGeometry {
   const fill = angles.flatMap((a, k) => (fine ? grilleBars(inner, a, g.count, g.bar ?? GRILLE.meshBar, GRILLE.meshPitch, GRILLE.barDepth) : grilleBars(inner, a, g.count, g.bar ?? GRILLE.bar, GRILLE.pitch, GRILLE.barDepth)).map((bar) => bar.translate(0, 0, -k * GRILLE.weave)));
   const barZ = face - GRILLE.inset - GRILLE.barDepth / 2;
   const backing = backingAt(style, face, face - GRILLE.inset - (angles.length - 1) * GRILLE.weave, w - 2 * GRILLE.rim, bottom - 2 * GRILLE.rim, h - 2 * GRILLE.rim);
+  const sheet = tonedAs(new THREE.ShapeGeometry(new THREE.Shape(inner)), MAT.GRILLE_BACKING).translate(0, 0, backing);
+  const flat: FlatBacking = { vertices: sheet.getAttribute("position").count, indices: sheet.getIndex()!.count };
   const parts = [
-    tonedAs(new THREE.ShapeGeometry(new THREE.Shape(inner)), MAT.GRILLE_BACKING).translate(0, 0, backing),
+    sheet,
     finished(surround, GRILLE_IDS, g.rim ?? g.finish),
     ...fill.map((f) => finished(f.translate(0, 0, barZ), GRILLE_IDS, g.finish)),
   ];
@@ -293,6 +295,7 @@ function styleGrille(style: BodyStyle): THREE.BufferGeometry {
     parts.push(finished(indexed(new THREE.ExtrudeGeometry(frame, { depth: GRILLE.rimDepth + GRILLE.bezelProud, bevelEnabled: false })).translate(0, 0, face - GRILLE.rimDepth), GRILLE_IDS, "chrome"));
   }
   const geo = mergeToned(parts, "style grille");
+  geo.userData.backing = flat;
   if (g.lean) geo.translate(0, 0, -face).rotateX(-g.lean).translate(0, 0, face);
   return geo.translate(0, g.y - seat.y - GRILLE_SEAT.y, 0);
 }

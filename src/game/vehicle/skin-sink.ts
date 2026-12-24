@@ -182,10 +182,13 @@ export class SkinSink {
       poseOf(panel);
       return panel.mesh.geometry.getAttribute("position").array as Float32Array;
     }
-    const { on, seat } = this.parts[k - this.panels.length]!;
+    const { on, seat, stands } = this.parts[k - this.panels.length]!;
     const { at, toSeat } = this.ties.parts[k - this.panels.length]!;
     if (on < 0) _pose.copy(seat.matrix);
-    else {
+    else if (stands !== null) {
+      if (this.panels[on]!.part.detached) return null;
+      _pose.multiplyMatrices(stands, seat.matrix);
+    } else {
       if (this.poses[on * POSE_NUMBERS] === 0) return null;
       poseOf(this.panels[on]!);
       _pose.multiply(seat.matrix);

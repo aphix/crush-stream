@@ -137,6 +137,22 @@ export function shownIn(view: View, depthAt: (pixel: number) => number, counts: 
   return { cm2: pixels.length * view.grain * view.grain * 1e4, at: pixels.length === 0 ? null : place(pixels[pixels.length >> 1]!).clone(), by: pixels.length === 0 ? 0 : (pixels.reduce((sum, pixel) => sum + aheadAt(pixel), 0) / pixels.length) * 100 };
 }
 
+/** A back this near (m) before what is drawn lies on it: the two sides of one sheet. */
+const ONE_SHEET = 0.002;
+/** Holes are read this many pixels in from their edge: one narrower than 15 mm at `PANEL_GRAIN` is an outline. */
+const HOLE_INSET = 1;
+
+/** The area where the first of `part` that the unit `toEye` meets is turned away and so is not drawn, with nothing of `drawn` (the triangles drawn there, the part's own among them) at it or before it: the part is seen through. `of`: the area (cm²) the part covers. */
+export function hollowIn(part: Triangles, drawn: Triangles, toEye: THREE.Vector3, grain = PANEL_GRAIN): Shown & { of: number } {
+  const view = viewOver(part, toEye, grain, 2 * grain);
+  const [all, front] = [drawnIn(part, view, false), drawnIn(drawn, view, true)];
+  // Where the part is not at all this is no number, and no hole.
+  const hidden: Drawn = { depth: all.depth.map((depth, pixel) => (depth - front.depth[pixel]! > ONE_SHEET ? depth : -Infinity)), facing: all.facing };
+  const inside = insideOf(hidden, view, HOLE_INSET);
+  const covered = all.depth.reduce((count, depth) => count + (depth === -Infinity ? 0 : 1), 0);
+  return { ...shownIn(view, (pixel) => all.depth[pixel]!, (pixel) => inside[pixel] === 1), of: covered * grain * grain * 1e4 };
+}
+
 /** The area where `over` is seen before `part` though the part lies close behind it, from the unit `toEye`. `unless`: places that do not count. `sheet`: the part is drawn from both sides. */
 export function shownThrough(part: Triangles, over: Triangles, toEye: THREE.Vector3, { rule = PANEL_RULE, grain = PANEL_GRAIN, unless = null, sheet = false }: { rule?: ThroughRule; grain?: number; unless?: ((met: THREE.Vector3) => boolean) | null; sheet?: boolean } = {}): Shown {
   const view = viewOver(part, toEye, grain, grain);

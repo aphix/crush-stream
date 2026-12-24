@@ -7,6 +7,12 @@ import { LIGHT_BAR_FOOT } from "./car-materials.ts";
 const _seat = new THREE.Vector3();
 const _rest = new THREE.Vector3();
 
+/** An input moved less than this (m, rad or the unit of the value) from what a part was last posed at is no change: a resting wreck's masses are re-derived through the frame's inverse each slice and differ by 1e-13. A nanometre moves no pixel; a slow creep is seen once it adds up, as the comparison is against the last pose, not the last slice. */
+export const POSE_EPSILON = 1e-9;
+
+/** Whether `now` is what a part was last posed at (`last`; NaN, never posed, is no value's equal). */
+export const samePose = (last: number, now: number): boolean => Math.abs(last - now) <= POSE_EPSILON;
+
 /**
  * The light bar's fold at full hinge value (rad). Its free edge lifts `2 · LIGHT_BAR_FOOT.z · sin(BAR_FOLD · hinge)` off the roof: 7.5 cm at the
  * last hinge value (0.95), where the bar shears off at 1. Small on purpose: a bar that stands further off the roof it rides reads as floating.

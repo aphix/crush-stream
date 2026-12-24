@@ -15,12 +15,16 @@ import { cabinGeometry, cageInterior, doorCardGeometry } from "./interior-geomet
 import { CarCabin, driverSeat } from "./interior.ts";
 import { PartBatch } from "./part-batch.ts";
 import { carPartSeats, PART_KIND, PART_KINDS, partGeometry, type PartSeat } from "./part-geometry.ts";
+import { ownGeometry } from "./car-templates.ts";
 import { paint } from "./test-support.ts";
 import { carInState } from "./drawn-body.test-util.ts";
 import { assignClass, CLASSES, STYLE_CLASS } from "./vehicle-classes.ts";
 import { must } from "../kernel/must.test-util.ts";
 
 const mm = (v: THREE.Vector3): string => v.toArray().map((x) => x.toFixed(3)).join();
+
+/** `style`'s body as a car builds it, on which its cabin holds the crash bars. */
+const bodyOf = (style: BodyStyle): THREE.Mesh => new THREE.Mesh(ownGeometry(style, "body"));
 
 /** A car whose private parts a row can tear and read. */
 class Probe extends DeformableCar {
@@ -36,7 +40,7 @@ describe("given a style with seats of its own", () => {
   const own: BodyStyle = { ...CAR_STYLES.sedan, seats: { front: [0.41, 0.47, -0.08], rear: [0.5, -0.5] } };
   const build = (style: BodyStyle) => {
     const seats = carPartSeats();
-    new CarCabin(style, seats, new THREE.Group());
+    new CarCabin(style, seats, new THREE.Group(), bodyOf(style));
     const of = (kind: number): PartSeat[] => seats.filter((s) => s.kind === kind);
     return { front: of(PART_KIND.seatFront), rear: of(PART_KIND.seatRear)[0]! };
   };
@@ -75,7 +79,7 @@ describe("given every style and the cage interior, with the driver on the car's 
       const seat = driverSeat(style);
       expect(seat.hip.x > 0.2 && seat.wheel.x > 0.2, `${id}: H-point x ${seat.hip.x.toFixed(2)}, wheel x ${seat.wheel.x.toFixed(2)}`).toBeTruthy();
       const seats = carPartSeats();
-      new CarCabin(style, seats, new THREE.Group());
+      new CarCabin(style, seats, new THREE.Group(), bodyOf(style));
       const driver = seats.find((s) => s.kind === PART_KIND.seatFront)!;
       const wheel = seats.find((s) => s.kind === PART_KIND.wheel)!;
       expect(driver.position.x > 0.2 && wheel.position.x > 0.2, `${id}: drawn driver's seat x ${driver.position.x.toFixed(2)}, wheel x ${wheel.position.x.toFixed(2)}`).toBeTruthy();
@@ -108,7 +112,7 @@ describe("given every style's seats", () => {
     for (const id of CAR_STYLE_IDS) {
       const style = CAR_STYLES[id];
       const seats = carPartSeats();
-      new CarCabin(style, seats, new THREE.Group());
+      new CarCabin(style, seats, new THREE.Group(), bodyOf(style));
       const front = seats.filter((s) => s.kind === PART_KIND.seatFront && s.parent !== null);
       const rear = seats.filter((s) => s.kind === PART_KIND.seatRear && s.parent !== null);
       expect(`${front.length} front, ${rear.length} rear`, id).toBe(`2 front, ${REAR_ROWS[id]} rear`);
@@ -133,7 +137,7 @@ describe("given every style's seats", () => {
     for (const id of CAR_STYLE_IDS) {
       const style = CAR_STYLES[id];
       const seats = carPartSeats();
-      new CarCabin(style, seats, new THREE.Group());
+      new CarCabin(style, seats, new THREE.Group(), bodyOf(style));
       const bay = seats.find((s) => s.kind === PART_KIND.engineBay)!;
       const under = placed(bay, () => true).filter((p) => p.y < floorY(p.z, style) - 1e-6);
       expect(under.length, `${id}: ${under.length} bay vertices under the floor pan, the lowest at y ${Math.min(...under.map((p) => p.y)).toFixed(3)}`).toBe(0);
@@ -195,12 +199,12 @@ describe("given cars whose crash moves the engine bay, the crash bars and the ca
   const expected = new THREE.Matrix4();
   const asBuilt = new THREE.Matrix4();
 
-  /** Each seat's flag, and for a static seat in the scene graph its world matrix against `parent × compose(position, quaternion, scale)`; on a `dented` car one that leans is read by its matrix, and stands as built by the other three. */
+  /** Each seat's flag (a crash bar is live only on a crashed car, while it is in view), and for a seat that is not `LIVE`, in the scene graph, its world matrix against `parent × compose(position, quaternion, scale)`; on a `dented` car one that leans is read by its matrix, and stands as built by the other three. */
   const assertSeats = (car: DeformableCar, what: string, dented = false): void => {
     car.group.updateMatrixWorld(true);
     for (const seat of car.partSeats) {
       const live = LIVE.includes(seat.kind);
-      expect(seat.matrixAutoUpdate, `${what}: kind ${seat.kind} matrixAutoUpdate`).toBe(live);
+      expect(seat.matrixAutoUpdate, `${what}: kind ${seat.kind} matrixAutoUpdate`).toBe(live || (dented && seat.kind === PART_KIND.crashBar && seat.showIf!()));
       if (live || seat.parent === null) continue;
       own.compose(seat.position, seat.quaternion, seat.scale);
       if (dented && LEANING.includes(seat.kind)) {
@@ -225,7 +229,7 @@ describe("given cars whose crash moves the engine bay, the crash bars and the ca
     return far;
   };
 
-  test("when a car is crashed and refitted, then every static part seat stays out of the per-frame matrix update and its world matrix is its parent's times its own pose", () => {
+  test("when a car is crashed and refitted, then every static part seat, and a crash bar out of view, stays out of the per-frame matrix update and its world matrix is its parent's times its own pose", () => {
     const scene = new THREE.Scene();
     for (const id of CAR_STYLE_IDS) {
       const car = new DeformableCar(paint(), scene, null, id);
@@ -246,6 +250,7 @@ describe("given cars whose crash moves the engine bay, the crash bars and the ca
         const card = car.partSeats[PART_KIND.liningL]!.matrix.elements;
         expect(Math.max(...card.map((v, k) => Math.abs(v - asBuilt.elements[k]!))), "the control: the load leaned the left door card").toBeGreaterThan(1e-4);
       }
+      expect(car.cabin.bars.some((bar) => bar.showIf!()), `${state}: the control: whether a crash bar is in view`).toBe(state === "headon");
       assertSeats(car, `${state} crashed`, true);
       car.resetVisual();
       assertSeats(car, `${state} refitted`);
@@ -659,7 +664,7 @@ describe("given every style's cabin as its glass shows it", () => {
     test(`when a ${id}'s cabin is built, then no point of its shell, seats, bench or wheel stands over the roof line or through the side glass, the windshield or the rear glass`, () => {
       const style = CAR_STYLES[id];
       const seats = carPartSeats();
-      new CarCabin(style, seats, new THREE.Group());
+      new CarCabin(style, seats, new THREE.Group(), bodyOf(style));
       const kinds = new Set<number>([PART_KIND.interior, PART_KIND.seatFront, PART_KIND.seatRear, PART_KIND.wheel]);
       const through: string[] = [];
       const [ws, wsTop, rg] = [style.windshield.base, style.windshieldTop, style.rearGlass];
@@ -691,7 +696,7 @@ describe("given a pickup wreck whose front-right hub a crush carried 0.3 m inboa
     must(hub, "fixture: the front-right hub");
     hub.shoveX = -HUB_CARRIED_IN_M;
     car.deform.massActive = true;
-    car.cabin.fit(car.deform);
+    car.cabin.fit(car.deform, car.skinSerial);
     const face = car.frame.wheels[1]![0] - HUB_CARRIED_IN_M - car.frame.rig.tyre.halfW;
     const seats = car.partSeats.filter((s) => s.kind === PART_KIND.engineBay || (s.kind === PART_KIND.crashBar && s.position.z > 0));
     let reach = -Infinity;

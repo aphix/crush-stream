@@ -9,7 +9,7 @@ import { PART_KIND, type PartKind } from "./part-geometry.ts";
 import { brakeLampUnit, drawnLamp, sideMarkerUnit } from "./part-variants.ts";
 
 /** What a part may sit on, by the name the table prints. */
-export type SurfaceName = "body" | "hood" | "boot lid" | "left door" | "right door" | "front cover" | "rear cover" | "windshield" | "rear glass" | "left door glass" | "right door glass";
+export type SurfaceName = "body" | "hood" | "boot lid" | "left door" | "right door" | "front cover" | "rear cover" | "grille" | "windshield" | "rear glass" | "left door glass" | "right door glass";
 
 /** A drawn shape: a geometry, the object that places it (a lamp's seat is outside the scene graph), and which of its triangles, by their first vertex. */
 export interface Shape {
@@ -37,6 +37,10 @@ export interface Held {
   sheet: boolean;
   /** Built to fold onto its surface in a crash: its travel is no fault, only what of it that surface hides. */
   folds: boolean;
+  /** Built to stand inside the shell, drawn only once a panel hangs or is off: judged only by what of it is seen before what is there to hide it. */
+  inside: boolean;
+  /** Fills an opening of the skin: judged too by how much of that it leaves bare. */
+  fills: boolean;
   /** Which of its vertices, where they are at rest, it still stands on when it tips up on one edge: its travel is theirs. Null for a part that is read whole. */
   stands: ((rest: THREE.Vector3) => boolean) | null;
   eyes: Eyes;
@@ -54,7 +58,7 @@ const SIDES = [["left", 0, "doorL", PART_KIND.liningL, PART_KIND.mirrorL], ["rig
 /** An inlay's rows stand within this far (m) of its band's heights: the middle's crown and the inlay's own lift. */
 const BAND_SLACK = 0.03;
 
-const BLANK = { over: [] as SurfaceName[], foot: false, sheet: false, folds: false, stands: null, rides: null, self: null };
+const BLANK = { over: [] as SurfaceName[], foot: false, sheet: false, folds: false, inside: false, fills: false, stands: null, rides: null, self: null };
 
 /** The pieces of a bumper's one mesh: its cover, its band's black inlay, its push bar, its lamps, and what keeps to the bumper's own pose (pipes, a hitch). */
 type BumperPiece = "cover" | "inlay" | "bar" | "lamps" | "pipes";
@@ -132,7 +136,7 @@ const fittings: Of = (car) => ENDS.flatMap(([end, i]) => {
   const on: SurfaceName[] = [...(hold?.panel?.points.length ? [holder] : []), ...(hold?.body?.points.length ? ["body" as const] : [])];
   const what = i === 0 ? "grille" : "plate";
   const over = (["body", "front cover", "rear cover", "hood", "boot lid"] as const).filter((name) => !on.includes(name));
-  return [{ ...BLANK, kind: what, part: what, shape: { geometry: seat.drawn, object: seat }, on, over, source: on.length > 0 ? "coverRides.fitting" : null, foot: true, eyes: "facing", rides: onLid ? car["lidPart"] : car["bumperParts"][i] }];
+  return [{ ...BLANK, kind: what, part: what, shape: { geometry: seat.drawn, object: seat }, on, over, source: on.length > 0 ? "coverRides.fitting" : null, foot: true, fills: i === 0, eyes: "facing", rides: onLid ? car["lidPart"] : car["bumperParts"][i] }];
 });
 
 const lids: Of = (car) => ([["hood", "hood", 0], ["boot lid", "trunk", 1]] as const).map(([part, mesh, k]) => ({ ...BLANK, kind: part, part, shape: { geometry: car[mesh].geometry, object: car[mesh] }, on: ["body"], source: car["ties"]?.rims[k] ? "ties.rims" : null, foot: true, eyes: mesh, self: car[mesh === "hood" ? "hoodPart" : "lidPart"], rides: car[mesh === "hood" ? "hoodPart" : "lidPart"] }));
@@ -173,6 +177,15 @@ const trims: Of = (car) => car["trims"].map(({ mesh, cage, door, paint, ride }, 
   return { ...BLANK, kind: "window trim", part: `window trim ${at}`, shape: { geometry: mesh.geometry, object: mesh }, on: [on], source: ride ? "TrimFollow.ride" : paint ? "TrimFollow.paint" : `TrimFollow.cage (${cage})`, foot: true, eyes: "facing", rides: door === null ? null : car["doorParts"][door]! };
 });
 
+/** What stands inside the shell on the masses' own places (`CarCabin.fit`), and what hides it: a bar its bumper's cover and the skin behind that, the engine bay the nose. */
+const insides: Of = (car) => {
+  const seats = (kind: PartKind) => car.partSeats.filter((seat) => seat.kind === kind);
+  const inner = { ...BLANK, source: "CarCabin.massRest", foot: true, inside: true };
+  const bars = seats(PART_KIND.crashBar).map((seat, i) => ({ ...inner, kind: "crash bar", part: `${ENDS[i]![0]} crash bar`, shape: { geometry: seat.drawn, object: seat }, on: ["body", `${ENDS[i]![0]} cover`] as SurfaceName[], over: (i === 0 ? ["grille", "hood"] : ["boot lid"]) as SurfaceName[], eyes: ENDS[i]![0] }));
+  const bays = seats(PART_KIND.engineBay).map((seat) => ({ ...inner, kind: "engine bay", part: "engine bay", shape: { geometry: seat.drawn, object: seat }, on: ["body", "front cover"] as SurfaceName[], over: ["grille", "hood"] as SurfaceName[], eyes: "front" as const }));
+  return [...bars, ...bays];
+};
+
 /** What sits on what, a line a kind. To add a part, add its line: its shape, and the surface the game's own data binds it to. */
 export const FIT_KINDS: readonly { kinds: readonly string[]; of: Of }[] = [
   { kinds: ["bumper cover"], of: covers },
@@ -191,10 +204,11 @@ export const FIT_KINDS: readonly { kinds: readonly string[]; of: Of }[] = [
   { kinds: ["wipers"], of: wipers },
   { kinds: ["light bar"], of: lightBar },
   { kinds: ["window trim"], of: trims },
+  { kinds: ["crash bar", "engine bay"], of: insides },
 ];
 
 /** Drawn kinds no line above claims, because nothing in the game's data binds them to a drawn surface: each has a place of its own in the shell. */
-export const NO_SURFACE: readonly PartKind[] = [PART_KIND.interior, PART_KIND.seatFront, PART_KIND.seatRear, PART_KIND.wheel, PART_KIND.engineBay, PART_KIND.crashBar, PART_KIND.ladderFrame, PART_KIND.axle];
+export const NO_SURFACE: readonly PartKind[] = [PART_KIND.interior, PART_KIND.seatFront, PART_KIND.seatRear, PART_KIND.wheel, PART_KIND.ladderFrame, PART_KIND.axle];
 
 /** The mesh a surface is drawn in, which of its triangles, and the panel it moves with. */
 interface PlacedSurface {
@@ -225,6 +239,10 @@ export function surfaceShape(car: DeformableCar, name: SurfaceName): PlacedSurfa
       const of = bumperPiece(car, i);
       const mesh = car["bumperMeshes"][i]!;
       return { shape: { geometry: mesh.geometry, object: mesh, keep: (v) => of(v) === "cover" }, rides: car["bumperParts"][i] };
+    }
+    case "grille": {
+      const seat = car.partSeats[PART_KIND.grille]!;
+      return seat.drawn.getAttribute("position").count === 0 ? null : { shape: { geometry: seat.drawn, object: seat }, rides: car["bumperParts"][0] };
     }
     case "windshield": return pane("windshield");
     case "rear glass": return pane("rear");

@@ -52,6 +52,8 @@ export const FITTED_OVER = FITTING_TONE.black - 0.5;
 export const GLASS_ATTRIBUTE = "glassTone";
 /** `GLASS_ATTRIBUTE` y of a matte privacy pane (`privacyGlass` "matte"): over 1, so the privacy shade reads it as 1. */
 export const MATTE_PRIVACY = 2;
+/** The one-sided sheets of a car that can be looked at from inside (`CarParts.openInside`): its front bumper's cover, its rear one's, its grille's backing. */
+export const CAR_INSIDES = 3;
 export const BUMPER_F = "bumperF";
 export const BUMPER_R = "bumperR";
 /** The name of a car's head or tail lamp seat (`Object3D.name`): `addLamps` names it, the distance cut finds it. */

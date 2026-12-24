@@ -3,13 +3,16 @@ import type { StreamedDeformation } from "../deform/streamed-deform.ts";
 import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import type { MassName } from "../kernel/rig-spec.ts";
 import type { DetachPart } from "./car-core.ts";
+import { BAR_ENDS, barInside, type BarShell, barShellsOf } from "./bar-hold.ts";
 import { beltX, floorY } from "./car-lines.ts";
 import { bayTub, roofAt, sampleSlice } from "./car-mesh.ts";
 import { carFrame } from "./car-rig.ts";
 import type { BodyStyle } from "./car-variants.ts";
 import { BUMPER_F, DRIVER_SIDE, INNER_PANEL, LID, PRIMER_ATTRIBUTE } from "./constants.ts";
 import { AXLE_HALF_SPAN, CRASH_BAR_HALF, FRAME_RAIL_LENGTH, FRAME_RAIL_Z, REF_BAY, REF_CABIN, SEAT_RECLINE, WHEEL_AT, WHEEL_GRIP, WHEEL_TILT } from "./interior-geometry.ts";
+import { skinMoved, unreadSkin } from "./lamp-hold.ts";
 import { PART_KIND, type PartSeat } from "./part-geometry.ts";
+import { samePose } from "./part-pose.ts";
 import { activeGround, groundTopOver, NO_FLOOR } from "../world/ground.ts";
 import { UPRIGHT_UP_Y } from "./car-suspension.ts";
 import { HUBS } from "./car-air-body.ts";
@@ -240,6 +243,16 @@ function supportVertices(geometry: THREE.BufferGeometry): Float32Array {
   return out;
 }
 
+/** What a crash bar was last fitted from (its middle's x and z, its masses' slope, its half width; and the skin before it), and how it then stood. */
+interface BarFit {
+  from: Float64Array;
+  skin: Float32Array;
+  /** The write of the drawn skin (`DeformableCar.skinSerial`) `skin` was last read at. */
+  readAt: number;
+  z: number;
+  turn: number;
+}
+
 /**
  * A car's interior kit and engine bay, all `PartBatch` seats of the shared props, placed by its style: the cabin shell, both front
  * seats, the rear bench (none on a regular cab), the wheel on the driver's side, the bay under the hood and a crash bar at each end.
@@ -273,13 +286,22 @@ export class CarCabin {
   /** The bay's rear and front at rest (m, car z), and each of `under`'s z drift this frame. */
   private readonly bayZ: readonly [rear: number, front: number];
   private readonly driftZ = new Float64Array(3);
+  /** The front and the rear crash bar, and how each last stood: x, y, z, turn and width (`barMoved`). */
+  readonly bars: readonly PartSeat[];
+  private readonly stood = [new Float64Array(5), new Float64Array(5)] as const;
   /** How far (m) out the wheels' inner faces stand at rest, each side. */
   private readonly wellsIn: number;
+  /** The body, and what of its skin hides each bar as built. */
+  private readonly body: THREE.Mesh;
+  private readonly shells: readonly BarShell[];
+  /** The front and the rear bar's last fit. */
+  private readonly fits: readonly BarFit[];
   /** Each of `under`'s half width (m) and x scale as fitted at rest. */
   private readonly half: Float64Array;
   private readonly restScaleX: Float64Array;
 
-  constructor(style: BodyStyle, seats: readonly PartSeat[], group: THREE.Object3D) {
+  /** `body`: the car's body, its skin at rest: it holds the bars in. */
+  constructor(style: BodyStyle, seats: readonly PartSeat[], group: THREE.Object3D, body: THREE.Mesh) {
     const of = (kind: number) => seats.filter((s) => s.kind === kind);
     const [cabin] = of(PART_KIND.interior);
     const [driver, passenger] = of(PART_KIND.seatFront);
@@ -339,7 +361,11 @@ export class CarCabin {
     bars[0]!.updateMatrix();
     bars[1]!.updateMatrix();
     group.add(this.pose, bay!, ...bars);
+    this.body = body;
+    this.shells = barShellsOf(style, body.geometry, bars);
+    this.fits = this.shells.map((shell) => ({ from: new Float64Array(4).fill(NaN), skin: unreadSkin(shell), readAt: -1, z: 0, turn: 0 }));
 
+    this.bars = bars;
     this.under = [bay!, ...bars];
     this.rests = this.under.map((s) => s.position.clone());
     this.restScaleX = Float64Array.from(this.under, (s) => s.scale.x);
@@ -361,9 +387,11 @@ export class CarCabin {
 
   /**
    * The bay rides the engine masses through a crush, its front no further out than the nose (the front bumper's masses), and each bar
-   * its bumper's, none sideways into a wheel: once a frame on a crashed car, at rest without (`deform` null). On a wreck each then rests on the ground under it.
+   * its bumper's, turned as they went and inside the skin before it (`poseBar`), none sideways into a wheel: once a frame on a crashed car, at rest without (`deform` null). On a wreck each then rests on the ground under it.
+   * A bar its bumper hides is neither held, turned nor lifted: it is on the first call after it came into view.
+   * `skinSerial`: the count of the drawn skin's writes. True when a bar in view stands elsewhere than after the last call.
    */
-  fit(deform: StreamedDeformation | null): void {
+  fit(deform: StreamedDeformation | null, skinSerial: number): boolean {
     // A wreck's wheels stand where its hubs travelled (`hubTravel`, as `Suspension` seats them): the bay and bars keep off those, narrowing where the hubs leave less room.
     if (deform?.massActive) for (let i = 0; i < 4; i++) deform.hubTravel(HUBS[i]!, _travel, i * 2);
     else _travel.fill(0);
@@ -372,7 +400,10 @@ export class CarCabin {
       seat.position.copy(this.rests[k]!);
       seat.scale.x = this.restScaleX[k]!;
       this.driftZ[k] = 0;
-      if (deform === null) continue;
+      if (deform === null) {
+        if (k > 0) seat.rotation.y = k === 1 ? 0 : Math.PI;
+        continue;
+      }
       const [l, lRest] = this.massRest[2 * k]!;
       const [r, rRest] = this.massRest[2 * k + 1]!;
       _bay.copy(deform.massLocal(l)).sub(lRest);
@@ -385,6 +416,7 @@ export class CarCabin {
       seat.scale.x *= half / this.half[k]!;
       seat.position.x = THREE.MathUtils.clamp(seat.position.x, left + half, Math.max(left + half, right - half));
       this.driftZ[k] = _bay.z;
+      if (k > 0) this.poseBar(k, (deform.massLocal(r).z - rRest.z - deform.massLocal(l).z + lRest.z) / (rRest.x - lRest.x), half, skinSerial);
     }
     const [zRear, zFront] = this.bayZ;
     const [engine, nose] = this.driftZ;
@@ -392,8 +424,69 @@ export class CarCabin {
     const sz = (zFront + Math.min(engine!, nose!) - zRear - engine!) / (REF_BAY.front - REF_BAY.rear);
     bay.scale.z = sz;
     bay.position.z = zRear + engine! - REF_BAY.rear * sz;
-    if (deform !== null) for (let k = 0; k < this.under.length; k++) restOnGround(this.under[k]!);
+    if (deform !== null) for (let k = 0; k < this.under.length; k++) if (k === 0 || this.under[k]!.showIf?.() === true) restOnGround(this.under[k]!);
     for (let k = 0; k < this.under.length; k++) this.under[k]!.updateMatrix();
+    let moved = false;
+    for (let k = 0; k < this.bars.length; k++) {
+      const bar = this.bars[k]!;
+      // A bar in view is composed as it is drawn: `PoseBlend` moves it between two writes. A reset comes here before its bumper is back: none is in view then.
+      bar.matrixAutoUpdate = deform !== null && bar.showIf?.() === true;
+      if (bar.matrixAutoUpdate && this.barMoved(k)) moved = true;
+    }
+    return moved;
+  }
+
+  /** Whether a bar has come into view since the last `fit` of a crashed car, which left it out. */
+  barWaits(): boolean {
+    for (let k = 0; k < this.bars.length; k++) if (this.bars[k]!.showIf?.() === true && !this.bars[k]!.matrixAutoUpdate) return true;
+    return false;
+  }
+
+  /** Whether bar `k` of `bars` stands elsewhere than when last asked (`samePose`). */
+  private barMoved(k: number): boolean {
+    const { position, rotation, scale } = this.bars[k]!;
+    const at = this.stood[k]!;
+    if (samePose(at[0]!, position.x) && samePose(at[1]!, position.y) && samePose(at[2]!, position.z) && samePose(at[3]!, rotation.y) && samePose(at[4]!, scale.x)) return false;
+    at[0] = position.x;
+    at[1] = position.y;
+    at[2] = position.z;
+    at[3] = rotation.y;
+    at[4] = scale.x;
+    return true;
+  }
+
+  /** Crash bar `k` (1 the front one, 2 the rear), `half` (m) to each end, its masses' z over their x now `slope`: fitted again only when one of those or the skin before it moved, that read only after another write of it (`skinSerial`), since a dented car comes here every frame. Not while its bumper hides it. */
+  private poseBar(k: number, slope: number, half: number, skinSerial: number): void {
+    const seat = this.under[k]!;
+    if (seat.showIf?.() !== true) return;
+    const { x, z } = seat.position;
+    const last = this.fits[k - 1]!;
+    const { from } = last;
+    const moved = last.readAt !== skinSerial && skinMoved(this.shells[k - 1]!, this.body.geometry.getAttribute("position").array, last.skin);
+    last.readAt = skinSerial;
+    if (moved || !samePose(from[0]!, x) || !samePose(from[1]!, z) || !samePose(from[2]!, slope) || !samePose(from[3]!, half)) {
+      from[0] = x;
+      from[1] = z;
+      from[2] = slope;
+      from[3] = half;
+      this.fitBar(k, last);
+    }
+    seat.position.z = last.z;
+    // Written, the angle is turned into a quaternion: only when it is another.
+    if (seat.rotation.y !== last.turn) seat.rotation.y = last.turn;
+  }
+
+  /** Turns bar `k` as its bumper's masses went and holds it inside the skin before it as that is now, for the skin folds further than the masses do. */
+  fitBar(k: number, fit: BarFit): void {
+    const x = fit.from[0]!;
+    const z = fit.from[1]!;
+    const slope = fit.from[2]!;
+    const half = fit.from[3]!;
+    BAR_ENDS[0] = z - slope * half;
+    BAR_ENDS[1] = z + slope * half;
+    barInside(this.shells[k - 1]!, fit.skin, k === 1 ? 1 : -1, x, half);
+    fit.z = (BAR_ENDS[0]! + BAR_ENDS[1]!) / 2;
+    fit.turn = (k === 1 ? 0 : Math.PI) + detAtan2(BAR_ENDS[0]! - BAR_ENDS[1]!, 2 * half);
   }
 
   /** The shell squeezes and the seats fold by the roof's drop (`deform` null: at rest), a load's crush too: the dash and its screen stand 0.3 m under the roof line, less than a 0.4 m crush. */
