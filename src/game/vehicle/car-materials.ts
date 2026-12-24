@@ -324,6 +324,14 @@ export function bumperMaterial(trim: BumperTrim, accent: number, body: number, d
   return trimMaterial(trim === "chrome" ? TRIM_CHROME : trim === "black" ? TRIM_BLACK : body, BUMPER_FINISH[trim], detailed);
 }
 
+/** The inside of every open bumper (`CoverBatch`), its colour each bumper's own (`insideTone`). */
+export const makeInsideMaterial = (): THREE.MeshStandardMaterial => classed(capHighlights(new THREE.MeshStandardMaterial(TRIM_FINISH.plastic)), DRAW_CLASS.trim);
+
+const PLASTIC_INSIDE = new THREE.Color(TRIM_BLACK);
+const STEEL_INSIDE = new THREE.Color(carTone(MAT.CRASH_BAR_STEEL)[0]);
+/** The colour inside a bumper whose outside wears `material`: bare steel behind chrome, black plastic behind any other and behind a grille (null). Shared: not to be written. */
+export const insideTone = (material: THREE.Material | null): THREE.Color => (material?.userData.materialId === FINISH_MATERIAL.chrome ? STEEL_INSIDE : PLASTIC_INSIDE);
+
 /** Roughness/metalness lookup in 0.01 steps: texel (i, j) = roughness i/100 (G), metalness j/100 (B). */
 const TONE_STEPS = 100;
 const toneGrid = once((): THREE.DataTexture => {
@@ -1083,6 +1091,8 @@ export function makeWheelGeometry(design: WheelDesign = "five"): THREE.BufferGeo
   return mergeToned([smeared(latheX(rebeaded(bead, ROAD_TYRE[1]), 24, TYRE_TREAD_V, TREAD_REPEATS, RUBBER), 0, [bead, ROAD_TYRE[1]]), ...rim], "wheel");
 }
 
+/** The far wheel's disc closes the tyre at its bead: as wide as that, and as far out (m). */
+const [FAR_DISC_R, FAR_DISC_X] = TYRE_PROFILE[8];
 /** Which of `TYRE_PROFILE`'s nine points the far wheel keeps: bead, shoulder, crown, shoulder, bead. */
 const FAR_TYRE_POINTS = [0, 2, 4, 6, 8] as const;
 /** The far wheel's disc where the near one has spokes over a dark disc: their average at rest, and the blur tone once smeared. */
@@ -1097,6 +1107,6 @@ export function makeWheelGeometryFar(): THREE.BufferGeometry {
   const profile = FAR_TYRE_POINTS.map((i) => TYRE_PROFILE[i]!);
   const treadV = FAR_TYRE_POINTS.map((i) => TYRE_TREAD_V[i]!);
   const parts = [smeared(latheX(profile, 12, treadV, TREAD_REPEATS, RUBBER), 0, ROAD_TYRE)];
-  for (const side of [1, -1]) parts.push(smeared(flatPart(new THREE.CircleGeometry(0.2, 12).rotateY((side * Math.PI) / 2), FAR_DISC), 1));
+  for (const side of [1, -1]) parts.push(smeared(flatPart(new THREE.CircleGeometry(FAR_DISC_R, 12).rotateY((side * Math.PI) / 2).translate(side * FAR_DISC_X, 0, 0), FAR_DISC), 1));
   return mergeToned(parts, "far wheel");
 }

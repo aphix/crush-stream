@@ -1,8 +1,12 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import * as THREE from "three";
 import { DETAIL_LEVELS } from "../present/car-detail.ts";
+import { coverIndex } from "./bumper-lamps.ts";
+import type { DeformableCar } from "./car.ts";
 import { CAR_STYLE_IDS } from "./car-variants.ts";
 import { CoverBatch } from "./cover-batch.ts";
+import { type FlatBacking, PART_KIND } from "./part-geometry.ts";
+import { drawnPart } from "./part-variants.ts";
 import { assertSameNumbers, stageBatch } from "./test-support.ts";
 
 /** The batch's matrices are float32: a part a hundred metres out is stored within 1e-4 m. */
@@ -129,11 +133,229 @@ describe("given a far-cut car that has lost parts, drawn by a shared batch", () 
   });
 });
 
+describe("given a car whose bumpers' insides a shared batch draws once they are open", () => {
+  /** The bumpers whose inside is drawn, front then rear, and the lane's triangles (its seed apart). */
+  const insides = (batch: CoverBatch, car: DeformableCar): { ends: string; triangles: number } => {
+    const lane = batch["insides"];
+    const seen = lane["covers"].filter((c) => c.seen === lane["frame"]).map((c) => c.source);
+    return { ends: car["bumperMeshes"].map(({ geometry }) => seen.includes(geometry)).join(), triangles: lane.mesh.visible ? lane.mesh.geometry.drawRange.count / 3 - 1 : 0 };
+  };
+  const partOf = (car: DeformableCar, name: string) => car["parts"].find((p) => p.name === name)!;
+
+  for (const style of CAR_STYLE_IDS) {
+    test(`when a ${style} stands whole, then no inside is drawn and nothing is sent; when its front bumper is torn off, then that one's cover is drawn from inside, a triangle for each of its own, its lamps left out, and its grille's backing`, () => {
+      const { batch, car, draw } = stage();
+      const probe = car(NEAR, style);
+      draw([probe]);
+      const whole = insides(batch, probe);
+      expect(`${whole.ends} ${whole.triangles}`, "whole: insides drawn, triangles").toBe("false,false 0");
+      probe["detachPart"](partOf(probe, "bumperF"), 0);
+      partOf(probe, "bumperF").object.updateMatrixWorld(true);
+      draw([probe]);
+      const torn = insides(batch, probe);
+      expect(torn.ends, "torn: insides drawn").toBe("true,false");
+      const backing = drawnPart(PART_KIND.grille, probe.style).geometry.userData.backing as FlatBacking;
+      expect(backing.indices, "the control: a backing").toBeGreaterThan(0);
+      expect(torn.triangles, "torn: triangles").toBe((coverIndex(probe["bumperMeshes"][0]!.geometry).length + backing.indices) / 3);
+    });
+  }
+
+  for (const style of CAR_STYLE_IDS) {
+    test(`when a ${style} loses both bumpers in a batch with room for one car, then all three insides fit the lane as it was made`, () => {
+      const { batch, car, draw } = stage(1);
+      const probe = car(NEAR, style);
+      draw([probe]);
+      const lane = batch["insides"];
+      const { geometry, skeleton } = lane.mesh;
+      for (const name of ["bumperF", "bumperR"]) probe["detachPart"](partOf(probe, name), 0);
+      draw([probe]);
+      expect(lane["covers"].length, "the control: insides held").toBe(3);
+      expect(lane.mesh.geometry === geometry, "the same buffers").toBe(true);
+      expect(lane.mesh.skeleton === skeleton, "the same bones").toBe(true);
+    });
+  }
+
+  test("when fields of cars that lost both bumpers come and go, the batch cleared after each, then the lane keeps the buffers it was made with", () => {
+    const { batch, car, draw } = stage(1);
+    const lane = batch["insides"];
+    const { geometry } = lane.mesh;
+    for (let field = 0; field < 3; field++) {
+      const probe = car(NEAR);
+      for (const name of ["bumperF", "bumperR"]) probe["detachPart"](partOf(probe, name), 0);
+      draw([probe]);
+      expect(insides(batch, probe).ends, `field ${field}: insides drawn`).toBe("true,true");
+      expect(lane.mesh.geometry === geometry, `field ${field}: the same buffers`).toBe(true);
+      probe.dispose();
+      batch.clear();
+      draw([]);
+      expect(lane.mesh.visible, "drawn with the field gone").toBe(false);
+    }
+  });
+
+  for (const style of CAR_STYLE_IDS) {
+    const hatch = style === "hatchback" || style === "wagon";
+    test(`when a ${style}'s rear window is broken and its boot shut, then its rear bumper's inside is ${hatch ? "drawn: the lid carries the window" : "not drawn: the window is the body's"}`, () => {
+      const { batch, car, draw } = stage();
+      const probe = car(NEAR, style);
+      const rear = probe.glassPanes[1]!;
+      expect(rear.name, "the second pane").toBe("rear");
+      draw([probe]);
+      expect(insides(batch, probe).ends, "the window whole").toBe("false,false");
+      probe.hitGlass("rear");
+      probe.hitGlass("rear");
+      expect(rear.state, "the control").toBe("shattered");
+      draw([probe]);
+      expect(insides(batch, probe).ends, "the window broken").toBe(`false,${hatch}`);
+    });
+  }
+
+  test("when a police car's front bumper folds on it, then its grille's backing is drawn with the cover's inside, where the grille stands", () => {
+    const { batch, car, draw } = stage();
+    const probe = car(NEAR, "police");
+    partOf(probe, "bumperF").folding = true;
+    draw([probe]);
+    const grille = probe.partSeats[PART_KIND.grille]!;
+    expect(grille.loose, "the control: on the car").toBe(false);
+    const lane = batch["insides"];
+    const backing = lane["covers"].find((c) => c.seen === lane["frame"] && c.source === grille.body().geometry);
+    expect(backing?.bone.matrixWorld.equals(grille.matrixWorld), "the backing drawn at the grille").toBe(true);
+  });
+
+  test("when a far car that lost both bumpers is drawn again with nothing changed, then no matrix is copied, no part looked up and nothing sent; one of its bumpers moved, then its inside stands with it, still at no copy", () => {
+    const { batch, car, draw } = stage();
+    const probe = car(FAR);
+    for (const name of ["bumperF", "bumperR"]) probe["detachPart"](partOf(probe, name), 0);
+    draw([probe]);
+    // A torn bumper the far cut took is drawn from inside once it is on the camera again.
+    for (const mesh of probe["bumperMeshes"]) mesh.layers.enable(0);
+    batch.sync([probe]);
+    expect(shown(batch, "paint").length, "the control: doors and lids drawn").toBe(CLOSERS);
+    expect(insides(batch, probe).ends, "the control: insides drawn").toBe("true,true");
+    const sent = (): string => batch.meshes.flatMap(({ geometry }) => [geometry.index!.version, ...Object.values(geometry.attributes).map((a) => (a as THREE.BufferAttribute).version)]).join();
+    const before = sent();
+    const lookups = (["paint", "glass", "insides"] as const).map((lane) => vi.spyOn(batch[lane]["bySource"], "get"));
+    const copy = vi.spyOn(THREE.Matrix4.prototype, "copy");
+    try {
+      batch.sync([probe]);
+      expect(lookups.reduce((sum, get) => sum + get.mock.calls.length, 0), "parts looked up with nothing changed").toBe(0);
+      expect(copy.mock.calls.length, "matrices copied with nothing changed").toBe(0);
+      expect(sent(), "buffers sent").toBe(before);
+      const bumper = probe["bumperMeshes"][0]!;
+      bumper.matrixWorld.elements[13] += 0.5;
+      batch.sync([probe]);
+      expect(copy.mock.calls.length, "matrices copied with a bumper moved").toBe(0);
+      const cover = batch["insides"]["covers"].find((c) => c.source === bumper.geometry)!;
+      expect(cover.bone.matrixWorld.elements[13], "the inside's height").toBe(bumper.matrixWorld.elements[13]);
+    } finally {
+      copy.mockRestore();
+    }
+  });
+
+  test("when the order of the cars drawn changes, one leaves and it comes back, then every part drawn stands at its own car", () => {
+    const { batch, car, draw } = stage();
+    const [near, far] = [car(FAR), car(FAR + 20, "hatchback")];
+    draw([near, far]);
+    for (const cars of [[far, near], [near], [far], [near, far]]) {
+      batch.sync(cars);
+      const painted = shown(batch, "paint");
+      const glass = shown(batch, "glass");
+      expect(`${painted.length} ${glass.length}`, "parts drawn").toBe(`${cars.length * CLOSERS} ${cars.length * PANES}`);
+      for (const one of cars) {
+        for (const part of one.apertureParts) expect(drawnSomehow(part, painted), `a ${one.style.id} door or lid`).toBeTruthy();
+        for (const pane of one.glassPanes) expect(drawnSomehow(pane.mesh, glass), `a ${one.style.id} pane`).toBeTruthy();
+      }
+    }
+  });
+
+  test("when the batch is cleared while it draws a far car, then the car's parts keep their own places, and the next frame draws every one again", () => {
+    const { batch, car, draw } = stage();
+    const probe = car(FAR);
+    draw([probe]);
+    const places = (): number[] => probe.apertureParts.flatMap((part) => [...part.matrixWorld.elements]);
+    const stood = places();
+    batch.clear();
+    assertSameNumbers(places(), stood, "the doors' and lids' world matrices once cleared", 0);
+    batch.sync([probe]);
+    expect(shown(batch, "paint").length, "doors and lids drawn after the clear").toBe(CLOSERS);
+    batch.sync([]);
+    assertSameNumbers(places(), stood, "the doors' and lids' world matrices once the car is not drawn", 0);
+  });
+
+  test("when a front bumper torn off is dented once its inside is drawn, then the inside takes the moved vertex, its normal turned over", () => {
+    const { batch, car, draw } = stage();
+    const probe = car(NEAR);
+    probe["detachPart"](partOf(probe, "bumperF"), 0);
+    draw([probe]);
+    const cover = probe["bumperMeshes"][0]!.geometry;
+    const lane = batch["insides"];
+    const { vertexStart } = lane["covers"].find((c) => c.source === cover)!;
+    const { position, normal } = cover.attributes;
+    position!.setXYZ(5, 0.25, 0.5, 0.75);
+    normal!.setXYZ(5, 0, 0.6, 0.8);
+    position!.needsUpdate = normal!.needsUpdate = true;
+    draw([probe]);
+    const { attributes } = lane.mesh.geometry;
+    const at = vertexStart + 5;
+    const read = [attributes.position!, attributes.normal!].flatMap((a) => [a.getX(at), a.getY(at), a.getZ(at)]);
+    const want = [0.25, 0.5, 0.75, 0, -0.6, -0.8];
+    expect(Math.max(...read.map((v, k) => Math.abs(v - want[k]!))), "the inside's vertex off the dented one").toBeLessThan(1e-6);
+  });
+
+  test("when a car whose front bumper left with its grille is as built again, then neither the cover's inside nor the grille's backing is drawn", () => {
+    const { batch, car, draw } = stage();
+    const probe = car(NEAR);
+    probe["detachPart"](partOf(probe, "bumperF"), 0);
+    draw([probe]);
+    const lane = batch["insides"];
+    const seen = (): number => lane["covers"].filter((c) => c.seen === lane["frame"]).length;
+    expect(seen(), "the control: the cover's inside and the backing").toBe(2);
+    probe.resetVisual();
+    draw([probe]);
+    expect(seen(), "as built again").toBe(0);
+    expect(lane.mesh.visible, "the lane is drawn").toBe(false);
+  });
+
+  test("when a bumper folds on its car, or the lid over it is torn off or a boot lid open, then its inside is drawn; when the car is as built again, then none is", () => {
+    const { batch, car, draw } = stage();
+    const probe = car(NEAR);
+    partOf(probe, "bumperF").folding = true;
+    draw([probe]);
+    expect(insides(batch, probe).ends, "the front one folding").toBe("true,false");
+    partOf(probe, "bumperF").folding = false;
+    probe["detachPart"](partOf(probe, "trunk"), 0);
+    draw([probe]);
+    expect(insides(batch, probe).ends, "the boot lid off").toBe("false,true");
+    probe.resetVisual();
+    draw([probe]);
+    expect(insides(batch, probe).ends, "as built again").toBe("false,false");
+    probe.setLidOpen(0.5);
+    draw([probe]);
+    expect(insides(batch, probe).ends, "the boot lid open").toBe("false,true");
+  });
+
+  test("when a front bumper is torn off, then each triangle of its inside is one of its cover's turned over, its normals too", () => {
+    const { batch, car, draw } = stage();
+    const probe = car(NEAR);
+    probe["detachPart"](partOf(probe, "bumperF"), 0);
+    draw([probe]);
+    const cover = probe["bumperMeshes"][0]!.geometry;
+    const lane = batch["insides"];
+    const { vertexStart } = lane["covers"].find((c) => c.source === cover)!;
+    const [own, turned] = [coverIndex(cover), lane.mesh.geometry.index!.array];
+    const wrong = Array.from({ length: own.length / 3 }, (_, t) => t * 3).filter((k) => turned[3 + k] !== own[k]! + vertexStart || turned[4 + k] !== own[k + 2]! + vertexStart || turned[5 + k] !== own[k + 1]! + vertexStart);
+    expect(wrong.length, "triangles not their cover's turned over").toBe(0);
+    const [from, to] = [cover.getAttribute("normal").array, lane.mesh.geometry.getAttribute("normal").array];
+    expect(Array.from(from).filter((v, k) => to[vertexStart * 3 + k] !== -v).length, "normals not turned over").toBe(0);
+  });
+});
+
 describe("given a shared batch of far-cut parts with room for one car", () => {
   test("when three fields of three far cars come and go, then every car is covered whole and the old fields' parts leave", () => {
     const { batch, car, draw } = stage(1);
     for (let field = 0; field < 3; field++) {
       const cars = [car(FAR), car(FAR + 5), car(FAR + 10)];
+      draw(cars);
+      // Again: the first frame made room (the buffers laid out anew), the second draws the same parts from it.
       draw(cars);
       const painted = shown(batch, "paint");
       const glass = shown(batch, "glass");

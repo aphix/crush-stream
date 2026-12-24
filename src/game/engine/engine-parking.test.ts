@@ -4,6 +4,9 @@ import "../kernel/rapier-node.test-util.ts";
 import { AI_EVERY_SLICE } from "../ai/constants.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { HudStore } from "../hud/hud-store.ts";
+import type { DeformableCar } from "../vehicle/car.ts";
+import { BUMPER_F } from "../vehicle/constants.ts";
+import { carClass } from "../vehicle/vehicle-classes.ts";
 import { TRACK_ID } from "../world/constants.ts";
 import { setGround } from "../world/ground.ts";
 import { CrashEngine } from "./engine.ts";
@@ -81,13 +84,45 @@ describe("given the real engine drawing a city race and then the derby", () => {
   it("when no car is cut at the scene's parking pass, then the cover draws stay in the graph for the frame a cut car shows them", () => {
     const covers = engine["coverBatch"];
     covers.sync([]);
-    expect(covers.meshes.map((mesh) => mesh.visible).join(), "the control: hidden at the pass").toBe("false,false");
+    expect(covers.meshes.map((mesh) => mesh.visible).join(), "the control: hidden at the pass").toBe("false,false,false");
     scene().sync(true);
     const inGraph = (mesh: THREE.Object3D): boolean => {
       let p: THREE.Object3D | null = mesh;
       while (p && p !== scene()) p = p.parent;
       return p === scene();
     };
-    expect(covers.meshes.map(inGraph).join()).toBe("true,true");
+    expect(covers.meshes.map(inGraph).join()).toBe("true,true,true");
+  });
+
+  const FREED_BY: readonly (readonly [string, (car: DeformableCar) => void])[] = [
+    ["a guest's car takes the host's body", (car) => engine.matchCar(1, car.style.id === "pickup" ? "sedan" : "pickup", carClass(car))],
+    ["a car is swapped for its slot's", () => engine["rebuildCar"](1)],
+  ];
+  for (const [how, free] of FREED_BY) {
+    it(`when ${how} after it lost its bumper, then the cover draws hold no part of the one freed`, async () => {
+      const covers = engine["coverBatch"];
+      const car = engine["cars"][1]!;
+      car["detachPart"](car["parts"].find((p) => p.name === BUMPER_F)!, 0);
+      covers.sync([car]);
+      const held = (): number => [covers["paint"], covers["glass"], covers["insides"]].reduce((sum, lane) => sum + lane["covers"].length, 0);
+      expect(held(), "the control: parts held").toBeGreaterThan(0);
+      free(car);
+      expect(engine["cars"][1] === car, "the control: still the same car").toBe(false);
+      expect(held(), "parts held once it is freed").toBe(0);
+      await engine.warmsIdle();
+    });
+  }
+
+  it("when a scene is emptied while a car that is only hidden has lost its bumper, then the cover draws hold no part of it", () => {
+    const covers = engine["coverBatch"];
+    const car = engine["live"]()[0]!;
+    car["detachPart"](car["parts"].find((p) => p.name === BUMPER_F)!, 0);
+    covers.sync([car]);
+    const held = (): number => [covers["paint"], covers["glass"], covers["insides"]].reduce((sum, lane) => sum + lane["covers"].length, 0);
+    expect(held(), "the control: parts held").toBeGreaterThan(0);
+    car.group.visible = false;
+    engine["clearLocal"]();
+    car.group.visible = true;
+    expect(held(), "parts held once it is emptied").toBe(0);
   });
 });

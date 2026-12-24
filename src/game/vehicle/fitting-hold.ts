@@ -4,8 +4,8 @@ import { anchorTo, poseOnSkin, type SkinAnchor } from "./lamp-lights.ts";
 
 /** A face smaller than this (m²) holds nothing: a sliver's normal swings with every dent. */
 const SMALL = 1e-5;
-/** Only faces that look out of the car's end by at least this (cosine) hold a corner; an inner panel's do not. */
-const LOOKS_OUT = 0.3;
+/** Only faces that look out of the car's end by at least this (cosine) hold a corner; an inner panel's or a wheel arch's side do not. */
+export const LOOKS_OUT = 0.3;
 
 /** A bumper's rigid fitting (a grille, a number plate): its drawn shape at its seat, in the bumper's frame. */
 export interface FittingSeat {

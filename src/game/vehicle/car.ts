@@ -333,7 +333,7 @@ export class DeformableCar extends CarParts {
     this.group.rotation.set(0, 0, 0);
     this.interior.scale.set(1, 1, 1);
     this.interior.position.set(0, 0, 0);
-    this.cabin.fit(null);
+    this.cabin.fit(null, 0);
     this.cabin.squeezeUnderRoof(null);
 
     this.endAgo.fill(9);
@@ -786,10 +786,10 @@ export class DeformableCar extends CarParts {
     const fittings = [0, 1].flatMap((i): SkinPart[] => {
       const { fitting } = this.coverRides[i]!;
       const seat = this.fittingOf(i);
-      return fitting === null ? [] : [{ geometry: seat.drawn, seat, on: fitting.onLid ? LID_AT : BUMPERS_AT + i }];
+      return fitting === null ? [] : [{ geometry: seat.drawn, seat, on: fitting.onLid ? LID_AT : BUMPERS_AT + i, stands: this.fittingOnBody(i) === null ? null : this.coverPoses[i]! }];
     });
-    const lamps = this.lamps.map(({ seat, kind, side }): SkinPart => ({ geometry: drawnLamp(this.style, kind, side).geometry, seat, on: -1 }));
-    const markers = this.lampFittings.filter(({ lid }) => lid === null).map(({ seat, kind }): SkinPart => ({ geometry: kind === "brake" ? brakeLampUnit() : sideMarkerUnit(), seat, on: -1 }));
+    const lamps = this.lamps.map(({ seat, kind, side }): SkinPart => ({ geometry: drawnLamp(this.style, kind, side).geometry, seat, on: -1, stands: null }));
+    const markers = this.lampFittings.filter(({ lid }) => lid === null).map(({ seat, kind }): SkinPart => ({ geometry: kind === "brake" ? brakeLampUnit() : sideMarkerUnit(), seat, on: -1, stands: null }));
     return [...fittings, ...lamps, ...markers];
   }
 
@@ -1305,6 +1305,8 @@ export class DeformableCar extends CarParts {
 
     if (owe && this.deform.skinBaked && !this.hoodPart.detached && this.hoodPart.hingeT !== this.hoodRidgeAt) this.deform.skinOwed = true;
     this.scratches.load(parts.scrapes, parts.scrapeCount);
+    // A bumper the host tore off or bent open bares its crash bar, and no skin need be owed that would fit it (`drawNetSkin`).
+    if (this.deform.massActive && this.cabin.barWaits()) this.fitInterior();
     this.finishSkin();
   }
 

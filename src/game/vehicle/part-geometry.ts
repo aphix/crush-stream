@@ -94,6 +94,12 @@ const GEOMETRY = [
 
 export const partGeometry = (kind: PartKind): THREE.BufferGeometry => GEOMETRY[kind]();
 
+/** A drawn grille's flat backing, one sheet that faces out: its first vertices and indices (`userData.backing`). */
+export interface FlatBacking {
+  vertices: number;
+  indices: number;
+}
+
 /**
  * A bare transform the part batch draws in the mesh's place; its `.geometry` keeps `Box3.setFromObject` and `boxShape` measuring it as the
  * mesh was. A torn part draws as a child mesh of its seat instead (`loosen`); the clone is kept across `fasten`, so its dents persist.
@@ -110,6 +116,8 @@ export class PartSeat extends THREE.Object3D {
   /** Drawn only while this holds too (`PartBatch`): the bay under a gone hood, a crash bar under a gone bumper. */
   showIf: (() => boolean) | null = null;
   private looseMesh: THREE.Mesh | null = null;
+  /** What stands where its panel would (the panel's parent's frame) if that did not hang: the seat is drawn on it, not on its panel (`standOn`). */
+  private stand: THREE.Object3D | null = null;
 
   constructor(kind: PartKind) {
     super();
@@ -117,7 +125,7 @@ export class PartSeat extends THREE.Object3D {
     this.geometry = partGeometry(kind);
     this.drawn = this.geometry;
     this.name = INTERIOR_KINDS.has(kind) ? INTERIOR_MESH : UNDERBODY_KINDS.has(kind) ? UNDERBODY_SEAT : SMALL_PART_SEAT;
-    // Each writer of a static seat's pose calls `updateMatrix`, but for the door cards' and the wipers', which write a dent's lean to the matrix itself (`seatDoorCards`, `seatWipers`); mirrors are posed every frame (`PoseBlend`, `posePart`), axles by `CarUnderbody.follow`.
+    // Each writer of a static seat's pose calls `updateMatrix`, but for the door cards' and the wipers', which write a dent's lean to the matrix itself (`seatDoorCards`, `seatWipers`); mirrors are posed every frame (`PoseBlend`, `posePart`), axles by `CarUnderbody.follow`, and a crash bar while it is in view (`CarCabin.fit`).
     this.matrixAutoUpdate = kind === PART_KIND.mirrorL || kind === PART_KIND.mirrorR || kind === PART_KIND.axle;
   }
 
@@ -125,7 +133,32 @@ export class PartSeat extends THREE.Object3D {
     return this.looseMesh?.parent === this;
   }
 
-  loosen(): void {
+  /** Draws it on `stand` however its panel hangs, or (null) on its panel again. Its place in the panel's frame stays as it is, for all that measures or tears off the panel with it. */
+  standOn(stand: THREE.Object3D | null): void {
+    if (this.stand !== null && stand === null) this.matrixWorldNeedsUpdate = true;
+    this.stand = stand;
+  }
+
+  override updateMatrixWorld(force?: boolean): void {
+    super.updateMatrixWorld(force);
+    this.placeOnStand();
+  }
+
+  override updateWorldMatrix(updateParents: boolean, updateChildren: boolean, force?: boolean): void {
+    super.updateWorldMatrix(updateParents, updateChildren, force);
+    this.placeOnStand();
+  }
+
+  private placeOnStand(): void {
+    const holder = this.parent?.parent;
+    if (this.stand === null || !holder) return;
+    // Composed here: `PoseBlend` moves the stand between two writes for the frame it draws.
+    this.stand.updateMatrix();
+    this.matrixWorld.multiplyMatrices(holder.matrixWorld, this.stand.matrix).multiply(this.matrix);
+  }
+
+  /** The car's own mesh of it, made when first asked for: what it draws once torn off. */
+  body(): THREE.Mesh {
     if (this.looseMesh === null) {
       // A torn seat flies and collides as drawn (owner ruling); only an attached one is the platform's to the sim.
       const geo = this.drawn.clone();
@@ -134,8 +167,13 @@ export class PartSeat extends THREE.Object3D {
       this.looseMesh.castShadow = false;
       this.looseMesh.receiveShadow = false;
     }
-    this.paintLoose(this.looseMesh.geometry);
-    if (this.looseMesh.parent !== this) this.add(this.looseMesh);
+    return this.looseMesh;
+  }
+
+  loosen(): void {
+    const own = this.body();
+    this.paintLoose(own.geometry);
+    if (own.parent !== this) this.add(own);
   }
 
   /** The torn mesh has no instance colour: its `painted` vertices take the tint in their own colour. */

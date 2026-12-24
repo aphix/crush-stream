@@ -174,7 +174,8 @@ export const HATCHBACK: BodyStyle = {
     sideMarkers: [{ at: [0.62, 0.8], size: [0.045, 0.022] }],
   },
   // A flush band on the nose's flat front (skin z 1.74), as the reference's: no box side showing; four slim slats with open gaps between them.
-  grille: { y: 0.575, z: 1.748, size: [0.72, 0.11], kind: "bars", count: 4, bar: 0.007, badge: 0.025, finish: "black" },
+  // Its crumpled skin stands 1.4 mm before the flat grille's end after a hard corner hit.
+  grille: { y: 0.575, z: 1.748, size: [0.72, 0.11], kind: "bars", count: 4, bar: 0.007, badge: 0.025, finish: "black", dentedOut: 0.003 },
   seats: { front: [0.35, 0.41, -0.1], rear: [0.47, -0.7] },
   // The D-pillar's foot on the shoulder's top beside the gate's corner (x .680, y .895 at z -1.61): at the glass's corner it left the
   // cabin's opening open between its bottom edge and the shoulder, a dark wedge up to 4 cm wide at z -1.5.

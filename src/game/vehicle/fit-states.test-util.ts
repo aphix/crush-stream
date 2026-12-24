@@ -25,9 +25,11 @@ export const FIT_HITS = {
 const MONSTER_SIDE_KPH = 40;
 
 export type FitHit = keyof typeof FIT_HITS;
-export type FitState = "built" | "open" | FitHit | "torn";
-/** As built, with its doors and lids open, after each hit, and with its bumpers, lids, doors and light bar torn off after a light one at each end. */
-export const FIT_STATES: readonly FitState[] = ["built", "open", ...(Object.keys(FIT_HITS) as FitHit[]), "torn"];
+export type FitState = "built" | "open" | FitHit | "beaten" | "torn";
+/** As built, with its doors and lids open, after each hit, after several in a row, and with its bumpers, lids, doors and light bar torn off after a light one at each end. */
+export const FIT_STATES: readonly FitState[] = ["built", "open", ...(Object.keys(FIT_HITS) as FitHit[]), "beaten", "torn"];
+/** What a derby gives a car one after another: its nose, a corner, its nose again, a flank. A bumper hangs only after some of these. */
+const BEATEN: readonly FitHit[] = ["front hard", "corner hard", "front light", "side light"];
 
 /** What a car is read in: one of the states, or `staged`, a row's own way of denting it. */
 export type ReadState = FitState | "staged";
@@ -41,8 +43,10 @@ export function carInFitState(style: CarStyleId, state: FitState): DeformableCar
     return car;
   }
   if (state !== "torn") {
-    const { approach, kph, overlap } = FIT_HITS[state];
-    runWall(style === "monster" && state === "side hard" ? MONSTER_SIDE_KPH : kph, overlap, approach, { car });
+    for (const hit of state === "beaten" ? BEATEN : [state]) {
+      const { approach, kph, overlap } = FIT_HITS[hit];
+      runWall(style === "monster" && hit === "side hard" ? MONSTER_SIDE_KPH : kph, overlap, approach, { car });
+    }
     return car;
   }
   for (const { approach, kph, overlap } of [FIT_HITS["corner light"], FIT_HITS["rear light"]]) runWall(kph, overlap, approach, { car });

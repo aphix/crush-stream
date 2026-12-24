@@ -7,7 +7,7 @@ import { barReach } from "../deform/deform-rig.ts";
 import { PUSH_BAR_DRAWN_MIN, PUSH_BAR_REACH } from "./car-materials.ts";
 import { bootPivot, HOOD_CRUSH_ON, HOOD_CRUSH_RANGE, lidAccel } from "./hinge-spec.ts";
 import { cellIsOver, clearanceCellsOf } from "./clearance-cells.ts";
-import { hingePose, INTERIOR_MASSES, interiorPose, notePosed, posesFromOwnState, standsAsPosed } from "./part-pose.ts";
+import { hingePose, INTERIOR_MASSES, interiorPose, notePosed, POSE_EPSILON, posesFromOwnState, standsAsPosed } from "./part-pose.ts";
 import { activeGround, groundTopOver, NO_FLOOR } from "../world/ground.ts";
 import { UPRIGHT_UP_Y } from "./car-suspension.ts";
 import type { MassName } from "../kernel/rig-spec.ts";
@@ -260,8 +260,6 @@ const _bakedL = new THREE.Vector3();
 const _bakedR = new THREE.Vector3();
 /** The ground-height signature slot of a plan corner with no ground under it (`poseInputsChanged`). */
 const POSE_NO_FLOOR = -1e6;
-/** An input moved less than this (m, rad or the unit of the value) from what the parts were last posed at is no change: a resting wreck's masses are re-derived through the frame's inverse each slice and differ by 1e-13. A nanometre moves no pixel; a slow creep is seen once it adds up, as the comparison is against the last pose, not the last slice. */
-const POSE_EPSILON = 1e-9;
 const _hinge = new Float64Array(7);
 /** The road under an arch shell in its body's frame (`shellFloor`, `poseShell`'s `floor`), and the world point and normal it is read at. */
 const _floor = new Float64Array(4);
@@ -525,6 +523,9 @@ export abstract class CarParts extends CarGlass {
     if (p.hinge === "two-point") {
       if (p.bumper) {
         const front = p.name === BUMPER_F;
+        // What finds where it hangs, and what tears it off, reads its fitting on it.
+        const fitting = this.fittingOnBody(front ? 0 : 1);
+        fitting?.standOn(null);
         // On the car it stands on the masses as the skin under its cover was baked from them; one leaving the car is the sim's, and leaves from where they are.
         const fl = onRoad ? this.deform.massBaked(front ? "bumperFL" : "bumperRL", _bakedL) : this.deform.massLocal(front ? "bumperFL" : "bumperRL");
         const fr = onRoad ? this.deform.massBaked(front ? "bumperFR" : "bumperRR", _bakedR) : this.deform.massLocal(front ? "bumperFR" : "bumperRR");
@@ -550,6 +551,7 @@ export abstract class CarParts extends CarGlass {
         const px = (asym < 0 ? -0.6 : 0.6) * p.object.scale.x;
         p.object.updateMatrix();
         this.fitCover(p, onRoad);
+        if (onRoad && fitting !== null) this.moveGrilleStand();
         // The ancestors' matrices do not change while a roll is searched (`hangBumper`): brought up to date once, each probe then poses the bumper alone.
         p.object.parent?.updateWorldMatrix(true, false);
         if (onRoad && flap !== 0) {
@@ -562,6 +564,7 @@ export abstract class CarParts extends CarGlass {
         }
         this.hangBumper(p, roll + flap, px);
         if (flap === 0) this.noteHang(p);
+        if (onRoad) fitting?.standOn(this.grilleStand);
       } else {
         const side = p.name === "mirrorL" ? -1 : 1;
         p.object.rotation.z += side * t * 1.4;
@@ -824,6 +827,22 @@ export abstract class CarParts extends CarGlass {
   /** Whether the bonnet has left the car. */
   hoodOff(): boolean {
     return this.hoodPart.detached;
+  }
+
+  /** The mesh of one-sided sheet `k` (`CAR_INSIDES`) while its inside can be looked at, else null: a bumper's cover torn off, folding on the car or with the lid over it gone (the rear one's also with its lid open, or the window a hatch carries broken: both look down on it); the backing of the front one's grille along with it. */
+  openInside(k: number): THREE.Mesh | PartSeat | null {
+    const p = this.bumperParts[k === 1 ? 1 : 0]!;
+    const uncovered = k === 1 ? this.lidPart.detached || lidSwings(this.lidPart) || this.hatchWindowOut() : this.hoodPart.detached;
+    if (!p.detached && !p.folding && !uncovered) return null;
+    if (k !== 2) return this.bumperMeshes[k]!;
+    const grille = this.fittingOf(0);
+    return grille.drawn.userData.backing === undefined ? null : grille;
+  }
+
+  /** Whether the rear window is broken on a car whose boot lid carries it (`addGlass`): the shut lid is open through its frame. */
+  private hatchWindowOut(): boolean {
+    const rear = this.glassPanes[1]!;
+    return rear.state === "shattered" && rear.mesh.parent === this.trunk;
   }
 
   /** Whether a door, mirror or quarter panel has left the car; a torn door drops its mirror. */
@@ -1320,11 +1339,14 @@ export abstract class CarParts extends CarGlass {
     h.omega += (way * swingImpulse(s.inertia, (2 * energy) / speed2, closing, k) * k) / s.inertia;
   }
 
+  /** Counts the writes of the body's drawn skin (`DeformableCar`). */
+  abstract get skinSerial(): number;
+
   protected fitInterior(): void {
     if (!this.deform.massActive) {
       this.interior.scale.set(1, 1, 1);
       this.interior.position.set(0, 0, 0);
-      this.cabin.fit(null);
+      this.cabin.fit(null, 0);
       this.underbody?.fit(null);
       this.cabin.squeezeUnderRoof(this.deform);
       return;
@@ -1336,7 +1358,7 @@ export abstract class CarParts extends CarGlass {
     interiorPose(l.x, r.x, cell.y - cellRest.y, cell.z - cellRest.z, _interior);
     this.interior.scale.x = _interior[0]!;
     this.interior.position.set(_interior[1]!, _interior[2]!, _interior[3]!);
-    this.cabin.fit(this.deform);
+    if (this.cabin.fit(this.deform, this.skinSerial)) this.partWrites++;
     this.underbody?.fit(this.deform);
     this.cabin.squeezeUnderRoof(this.deform);
     this.cabin.standOnGround();
@@ -1759,14 +1781,17 @@ export abstract class CarParts extends CarGlass {
     return n;
   }
 
-  /** Every part's object, torn or not, in `parts` order: what `PoseBlend` draws between two poses while the part is on the car (`partOn`). */
+  /** Every part's object, torn or not, in `parts` order, then the crash bars and the stand of a grille that stays on the nose: what `PoseBlend` draws between two poses while it is on the car and in view (`partOn`). */
   partObjects(): THREE.Object3D[] {
-    return this.parts.map((p) => p.object);
+    const objects = [...this.parts.map((p) => p.object), ...this.cabin.bars];
+    return this.fittingOnBody(0) === null ? objects : [...objects, this.grilleStand];
   }
 
-  /** Part `i` of `partObjects` is still on the car (a torn one is a `freeObjects` body). */
+  /** Object `i` of `partObjects` is still on the car (a torn one is a `freeObjects` body): a crash bar while no bumper hides it, the grille's stand while the front bumper is. */
   partOn(i: number): boolean {
-    return !this.parts[i]!.detached;
+    if (i < this.parts.length) return !this.parts[i]!.detached;
+    const k = i - this.parts.length;
+    return k < this.cabin.bars.length ? this.cabin.bars[k]!.showIf!() : !this.bumperParts[0].detached;
   }
 
   /** A popped hub's wheel leaves the car: a world object where its hub is, at the hub's velocity. */

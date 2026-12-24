@@ -472,6 +472,8 @@ export abstract class EngineCore {
   /** Empties every system a run leaves behind (`clearTransients`). Add a new debris-like system here and to `Transients`. */
   protected clearLocal(): void {
     clearTransients({ cars: this.cars, poles: this.poles, debris: this.debris, sparks: this.sparks, fountains: this.fountains, glassDots: this.glassDots, smoke: this.smoke, ragdolls: this.ragdolls, rangeRun: this.rangeRun, foliage: this.race.foliage, cine: this.cine });
+    // Cars that are only hidden (the podium's) keep no room in the cover draws either.
+    this.coverBatch.clear();
     this.onFoot?.reset();
     this.tether?.cut();
   }
@@ -513,11 +515,14 @@ export abstract class EngineCore {
 
   /** Every car past the first `n` leaves the scene and is freed (`ensureCars` builds the slots again when a field needs them). */
   protected dropCars(n: number): void {
-    while (this.cars.length > n) {
-      const car = this.cars.pop()!;
-      this.scene.remove(car.group);
-      car.dispose();
-    }
+    while (this.cars.length > n) this.freeCar(this.cars.pop()!);
+  }
+
+  /** `car` leaves the scene and is freed. The cover draws forget every part they hold and take the living cars' again at the next draw, so a car that is gone keeps no room. */
+  protected freeCar(car: DeformableCar): void {
+    this.scene.remove(car.group);
+    car.dispose();
+    this.coverBatch.clear();
   }
 
   /** The bench's one body for every non-police car (`?bench=strip&same=`). Not a setting: the HUD, the hash and storage never see it. */
@@ -571,8 +576,7 @@ export abstract class EngineCore {
   /** Car `i` rebuilt as what its slot is now (`slotCar`), keeping its visibility. */
   protected rebuildCar(i: number): void {
     const old = this.cars[i]!;
-    this.scene.remove(old.group);
-    old.dispose();
+    this.freeCar(old);
     const car = this.buildCar(i);
     car.group.visible = old.group.visible;
     this.dressCar(car);
@@ -613,8 +617,7 @@ export abstract class EngineCore {
   matchCar(i: number, style: CarStyleId, cls: VehicleClassId): void {
     const old = this.cars[i];
     if (!old || (old.style.id === style && carClass(old) === cls)) return;
-    this.scene.remove(old.group);
-    old.dispose();
+    this.freeCar(old);
     const car = this.buildCar(i, { cls, style });
     car.group.visible = i < this.carCount;
     this.dressCar(car);

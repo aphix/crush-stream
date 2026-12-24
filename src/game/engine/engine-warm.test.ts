@@ -95,10 +95,10 @@ describe("given the engine warming its programs before the loop starts", () => {
     expect(engine["ragdolls"].debug.on).toBe(false);
   });
 
-  it("when the boot warm-up draws the scene with no car cut, then both cover lanes (cut doors, lids and panes) are drawn and hidden again after: a cut car's first frame links nothing", () => {
+  it("when the boot warm-up draws the scene with no car cut, then every cover lane (cut doors, lids and panes, open bumpers' insides) is drawn and hidden again after: a cut car's first frame links nothing", () => {
     const lanes = engine["coverBatch"].meshes;
     expect(lanes.filter((mesh) => !drawnMaterials.has(mesh.material as THREE.Material)).map((mesh) => (mesh.material as THREE.Material).name), "lanes the warm-up never drew").toEqual([]);
-    expect(lanes.map((mesh) => mesh.visible).join(), "hidden again after").toBe("false,false");
+    expect(lanes.map((mesh) => mesh.visible).join(), "hidden again after").toBe("false,false,false");
   });
 
   it("when the boot warm-up runs on a tier without the finish, then car paint is linked and drawn plain for both outputs and finished for the HDR target only, and is plain again after", () => {
