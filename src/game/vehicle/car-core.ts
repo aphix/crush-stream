@@ -18,7 +18,7 @@ import { ownGeometry, restNormalsOf } from "./car-templates.ts";
 import { skinShape } from "./car-tyre-skin-edges.ts";
 import { topSamples } from "./part-samples.ts";
 import { smoothingNow } from "./normal-smooth.ts";
-import { DOOR_GLASS_SEAT, makeBodyGlassTrim, makeDoorBeltTrim, makeDoorChromeStrips, makeRearGlass, paneHeader, privacyPane } from "./car-glass.ts";
+import { DOOR_GLASS_SEAT, makeBodyChromeStrips, makeBodyGlassTrim, makeDoorBeltTrim, makeDoorChromeStrips, makeRearGlass, paneHeader, privacyPane } from "./car-glass.ts";
 import { bindToSkin, type SkinRide } from "./trim-ride.ts";
 import { nearestVertex, type PaneRide, poseOnPane, rideOfPane } from "./seat-ride.ts";
 import { coverRideOf, type CoverRide } from "./bumper-ride.ts";
@@ -1083,11 +1083,12 @@ export abstract class CarCore {
       const doorStrips = [makeDoorChromeStrips(-1, style), makeDoorChromeStrips(1, style)] as const;
       if (doorStrips[0]) addTrim(doorStrips[0], this.doorL, { cage: "doorLeft", door: 0, by: "paint" }, sideL.position);
       if (doorStrips[1]) addTrim(doorStrips[1], this.doorR, { cage: "doorRight", door: 1, by: "paint" }, sideR.position);
-      const body = makeBodyGlassTrim(style, !inGate);
-      addTrim(body.sideFrames, this.group, { cage: "roof", door: null, by: "skin" });
-      addTrim(body.windshield, this.group, { cage: "glassFront", door: null, by: "cage" });
-      if (body.rear) addTrim(body.rear, this.group, { cage: "glassRear", door: null, by: "cage" });
-      if (body.strips) addTrim(body.strips, this.group, { cage: "chassisCell", door: null, by: "paint" });
+      const frames = makeBodyGlassTrim(style, !inGate);
+      addTrim(frames.sideFrames, this.group, { cage: "roof", door: null, by: "skin" });
+      addTrim(frames.windshield, this.group, { cage: "glassFront", door: null, by: "cage" });
+      if (frames.rear) addTrim(frames.rear, this.group, { cage: "glassRear", door: null, by: "cage" });
+      const strips = makeBodyChromeStrips(style, this.body.geometry);
+      if (strips) addTrim(strips, this.group, { cage: "chassisCell", door: null, by: "paint" });
     }
   }
 
