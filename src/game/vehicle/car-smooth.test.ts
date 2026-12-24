@@ -1142,13 +1142,15 @@ describe("given every body style whose drawn C-pillar is a sail", () => {
     const gap = lipGap(coupe, first);
     expect(gap, `the lip stands ${(gap * 1000).toFixed(1)} mm past the face at z ${first[0]!.z.toFixed(3)}`).toBeLessThanOrEqual(COUPE_FIN_GAP);
   });
-  it("when the coupe's flat sail is set to carry half its roll, then each ring behind its roof end carries half the stock's offset off its chord and every vertex at or ahead of the roof end is the stock's", () => {
+  it("when the coupe's flat sail is set to carry half its roll, then each ring behind its roof end carries half the stock's offset off its chord, but for the end ring laid on the deck, which stands as the stock's, and every vertex at or ahead of the roof end is the stock's", () => {
     const coupe = CAR_STYLES.coupe;
     const stock: BodyStyle = { ...coupe, cPillar: { ...coupe.cPillar!, rollShare: undefined } };
     const [base, halved] = [stock, { ...stock, cPillar: { ...stock.cPillar!, rollShare: 0.5 } }].map(sailRings);
     const atEnd = stock.roofZ[0] - SAIL_ROOF_GAP;
     const off: string[] = [];
     let [behind, carried] = [0, 0];
+    // The end ring lies on the deck beside the lid (`layOnDeck`): it carries no roll, so it stands the same at any share.
+    const shareAt = (s: number) => (s === 0 ? 1 : 0.5);
     for (let s = 0; s < base.length; s++) {
       const [stockRing, halfRing] = [base[s]!, halved[s]!];
       const z = stockRing[0]!.z;
@@ -1160,8 +1162,8 @@ describe("given every body style whose drawn C-pillar is a sail", () => {
       behind++;
       const [whole, half] = [stockRing, halfRing].map(chordOffsets);
       for (let k = 1; k < SAIL_OUTER_POINTS - 1; k++) {
-        carried = Math.max(carried, Math.abs(whole[k]!));
-        if (Math.abs(half[k]! - 0.5 * whole[k]!) > 1e-6) off.push(`z ${z.toFixed(3)} point ${k}: ${(half[k]! * 1000).toFixed(2)} mm off its chord, the stock's ${(whole[k]! * 1000).toFixed(2)} mm`);
+        if (s > 0) carried = Math.max(carried, Math.abs(whole[k]!));
+        if (Math.abs(half[k]! - shareAt(s) * whole[k]!) > 1e-6) off.push(`z ${z.toFixed(3)} point ${k}: ${(half[k]! * 1000).toFixed(2)} mm off its chord, the stock's ${(whole[k]! * 1000).toFixed(2)} mm`);
       }
     }
     expect(behind, `${behind} rings behind the roof end`).toBeGreaterThanOrEqual(2);

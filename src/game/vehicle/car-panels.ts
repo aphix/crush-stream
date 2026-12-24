@@ -95,7 +95,8 @@ function cut(style: BodyStyle, body: THREE.BufferGeometry): PanelRegion[] {
       const b = a + 1;
       const c = a + n;
       const d = b + n;
-      const z = (pos[a * 3 + 2]! + pos[c * 3 + 2]!) / 2;
+      // By the rings' own stations: an arch leg's low points may stand off theirs (`arch.feet` "points"), and read by those the sill's turn fell out of the arch's panel.
+      const z = (pos[s * n * 3 + 2]! + pos[(s + 1) * n * 3 + 2]!) / 2;
       const y = (pos[a * 3 + 1]! + pos[b * 3 + 1]! + pos[c * 3 + 1]! + pos[d * 3 + 1]!) / 4;
       let name: PanelName | null = null;
       for (let k = 0; k < 4; k++) {

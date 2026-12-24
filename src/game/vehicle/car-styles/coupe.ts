@@ -59,6 +59,9 @@ const MUSCLE_REAR_FASCIA = [
 /** Bullet mirror in the body colour seated low on the door: the reference side view's head is 10 cm long and 8.5 cm tall, centred .928 m up; its top view shows a broad foot along the door ([out, height, length] m). */
 const COUPE_MIRROR = { cap: "rounded", finish: "body", size: [0.09, 0.085, 0.1], lift: 0.038, stalk: 0.06 } as const;
 
+/** The floor pan as traced off the reference's side view: it steps 14 mm up between the arches, under the door. */
+const COUPE_UNDERSIDE: NonNullable<BodyStyle["underside"]> = [[-2.114, 0.41], [-2.06, 0.31], [-1.96, 0.28], [-1.829, 0.282], [-1.818, 0.267], [-1.744, 0.267], [-1.729, 0.253], [-1.665, 0.257], [-1.644, 0.239], [-1.576, 0.242], [-1.572, 0.225], [-1.548, 0.225], [-1.533, 0.207], [-0.86, 0.182], [-0.835, 0.196], [0.381, 0.196], [0.399, 0.182], [0.723, 0.182], [1.689, 0.21], [1.782, 0.242], [1.893, 0.239], [1.985, 0.285], [2.014, 0.36], [2.017, 0.431]];
+
 /** Late-70s notchback muscle coupe (Celica Supra A40 proportions): long flat hood, flat roof, sloped rear glass, short ducktail deck. */
 export const COUPE: BodyStyle = {
   id: "coupe",
@@ -70,13 +73,14 @@ export const COUPE: BodyStyle = {
   // Reference side plate: the haunch's crest (its widest line) arcs from the tail's top corner up to the quarter window's point, then runs a few cm under the rising sill to the door.
   shoulder: [[-2.054, 0.084], [-1.979, 0.083], [-1.899, 0.082], [-1.761, 0.084], [-1.662, 0.084], [-1.587, 0.086], [-1.49, 0.077], [-1.43, 0.073], [-1.359, 0.068], [-1.277, 0.063], [-1.216, 0.06], [-1.148, 0.056], [-1.088, 0.052], [-1.023, 0.049], [-0.49, 0.06], [-0.109, 0.055], [0.4, 0.1]],
   rocker: { y: 0.22 },
-  underside: [[-2.114, 0.41], [-2.06, 0.31], [-1.96, 0.28], [-1.829, 0.282], [-1.818, 0.267], [-1.744, 0.267], [-1.729, 0.253], [-1.665, 0.257], [-1.644, 0.239], [-1.576, 0.242], [-1.572, 0.225], [-1.548, 0.225], [-1.533, 0.207], [-0.86, 0.182], [-0.835, 0.196], [0.381, 0.196], [0.399, 0.182], [0.723, 0.182], [1.689, 0.21], [1.782, 0.242], [1.893, 0.239], [1.985, 0.285], [2.014, 0.36], [2.017, 0.431]],
+  underside: COUPE_UNDERSIDE,
+  sillTurn: 0.004,
   // Flush skin: the reference runs the fender into the door with only a thin shut line (front iso), not a lit 3 mm step.
   door: { hingeX: 0.74, hingeY: 0.555, hingeZ: 0.61, length: 1.1, halfHeight: 0.335, mirrorY: 0.325, mirrorZ: 0.3, mirrorReach: 0.105, mirrorHalfDepth: 0.08, aperture: [-0.49, 0.6], mirror: COUPE_MIRROR, hingeTop: 0.866, proud: 0, lowProud: 0.005, shutCrease: true },
   aPillarFoot: 0.5,
   aPillarTop: 0.11,
   bPillar: { rear: -0.54, front: -0.48 },
-  arch: { radius: 0.38, lip: { flare: 0.012, width: 0.05, band: true } },
+  arch: { radius: 0.38, lip: { flare: 0.012, width: 0.05, band: true }, feet: "points" },
   /** Reference: the pod's straight front edge (top view) is a face holding two dark intake mouths (isos), no higher than the pod (side view); its flanks are soft (round .045 leans them under the fitting crease), not a hard-lit black band in the side view. */
   hood: { z0: 0.7, z1: 1.945, origin: [0.8, 0.68], bulge: { z0: 0.72, z1: 1.69, width: 0.595, cowlWidth: 0.7, rise: 0.025, round: 0.045, cowlRamp: 0.12, groove: 0.008, mouth: true }, groove: [0.004, 0.0016], followGlass: -0.015 },
   bumpers: {
@@ -131,8 +135,8 @@ export const COUPE: BodyStyle = {
   /** Reference isos: one round dome, its highlight a soft gradient out to the sides, rolling into the side glass and the sail. */
   roofSection: { crown: 0.4, blend: 0.6 },
   windshieldTop: [1.255, 0.12],
-  // The A-post upright and even as its reference side plate's band (drawn twin: the windshield's side edge bows back in plan, the cage keeps the style's own).
-  drawn: { windshield: { base: [0.9, 0.52], wBase: 1.32, wTop: 1.0, bow: { base: 0.18, top: 0.035 }, seat: true }, aPillarFoot: 0.404, aPillarTop: 0.096, rearGlassSink: [0.016, 0] },
+  // The A-post upright and even as its reference side plate's band (drawn twin: the windshield's side edge bows back in plan, the cage keeps the style's own); the sill's lower edge straight between the arches.
+  drawn: { windshield: { base: [0.9, 0.52], wBase: 1.32, wTop: 1.0, bow: { base: 0.18, top: 0.035 }, seat: true }, aPillarFoot: 0.404, aPillarTop: 0.096, rearGlassSink: [0.016, 0], underside: COUPE_UNDERSIDE.filter(([z]) => z <= -0.86 || z >= 0.723) },
   // Round corners: the reference rear iso's four, about a sixth of the 0.53 m slant, the glass itself round to the bead (no black corners).
   rearGlass: { base: [0.975, -1.5], top: [1.23, -1.04], wBase: 1.02, wTop: 0.92, bow: { base: -0.02, top: -0.04 }, round: 0.09, roundOutline: true },
   /** Reference side view: the quarter glass's rear point at z -0.95..-0.97, its rear edge leaning about 45°. */
@@ -143,6 +147,8 @@ export const COUPE: BodyStyle = {
     flat: true,
     corner: 0.8,
     pinch: 0.074,
+    rollShare: 0.55,
+    bead: true,
     blend: 0.55,
     // Ahead of the roof end the sail takes the roll's own shape most of the way to the roof's cant lip, so less of the lip overhangs its face as a fin; more reads over the shape-rate row's bar.
     reachLip: 0.45,
@@ -195,13 +201,6 @@ export const COUPE: BodyStyle = {
       { view: "side", points: [[1.889, 0.72], [1.732, 0.741], [1.504, 0.763], [1.219, 0.77], [0.934, 0.777], [0.606, 0.784], [0.05, 0.791], [-0.506, 0.798], [-0.991, 0.813], [-1.49, 0.841], [-1.975, 0.863]], width: 0.02, depth: 0.0025, profile: "u", cavity: 0 },
       // Rear quarter's kick-up crease over the rear wheel (the owner's 1970 Nova SS, box-fitted to this car): a crisp ridge from behind the arch's top rising to the tail.
       { view: "side", points: [[-1.31, 0.68], [-1.62, 0.72], [-1.93, 0.76]], width: 0.016, depth: 0.003, profile: "u", cavity: 0 },
-      { view: "side", points: [[0.506, 0.895], [0.307, 1.048], [0.107, 1.19], [-0.207, 1.19], [-0.506, 1.176], [-0.506, 0.89]], closed: true, width: 0.016, depth: 0.0015, profile: "u", cavity: 0.3 },
-      { view: "side", points: [[0.52, 0.848], [0.421, 0.948], [0.307, 1.062], [0.192, 1.148], [0.107, 1.205]], width: 0.021, depth: 0.002, profile: "u", cavity: 0.1 },
-      { view: "side", points: [[-0.506, 1.176], [-0.506, 0.891]], width: 0.025, depth: 0.002, profile: "u", cavity: 0.1 },
-      { view: "side", points: [[-0.535, 1.162], [-0.666, 1.162], [-0.713, 1.148], [-0.782, 1.108], [-0.871, 1.04], [-0.983, 0.944], [-0.969, 0.93], [-0.535, 0.892]], closed: true, width: 0.016, depth: 0.0015, profile: "u", cavity: 0.3 },
-      { view: "side", points: [[0.691, 0.92], [0.535, 1.005], [0.335, 1.119], [0.093, 1.233]], width: 0.014, depth: 0.0015, profile: "u", cavity: 0.3 },
-      { view: "side", points: [[-0.834, 1.148], [-0.977, 1.105], [-1.148, 1.048], [-1.319, 0.977], [-1.433, 0.934]], width: 0.016, depth: 0.0015, profile: "u", cavity: 0.3 },
-      { view: "side", points: [[0.107, 1.205], [-0.207, 1.19], [-0.634, 1.183], [-0.848, 1.162], [-0.977, 1.133]], width: 0.014, depth: 0.002, profile: "u", cavity: 0.1 },
     ],
     patches: [
       { view: "side", points: [[-0.307, 0.756], [-0.435, 0.756], [-0.435, 0.727], [-0.307, 0.727]], depth: -0.004, rim: 0.004, cavity: 0.5 },

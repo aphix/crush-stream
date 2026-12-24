@@ -314,8 +314,8 @@ export interface PillarSpan {
   z?: readonly [number, number];
 }
 
-/** Drawn only: the windshield, the door glass's front edge and the roof's ends as the player sees them (`BodyStyle.drawn`, `drawnStyle`). */
-export type DrawnTwin = Partial<Pick<BodyStyle, "windshield" | "windshieldTop" | "rearGlassSink" | "aPillarFoot" | "aPillarTop" | "aPillarKnee" | "aPillarSailGlass" | "aPillarOneLoft" | "roofEnds">>;
+/** Drawn only: the windshield, the door glass's front edge, the roof's ends and the floor pan's line as the player sees them (`BodyStyle.drawn`, `drawnStyle`). `underside` shapes the doors' and arches' drawn shells, which fly when torn: giving a style one is a sim change (a REPLAY entry). */
+export type DrawnTwin = Partial<Pick<BodyStyle, "windshield" | "windshieldTop" | "rearGlassSink" | "aPillarFoot" | "aPillarTop" | "aPillarKnee" | "aPillarSailGlass" | "aPillarOneLoft" | "roofEnds" | "underside">>;
 
 export interface BodyStyle {
   id: CarStyleId;
@@ -373,6 +373,8 @@ export interface BodyStyle {
   rocker: { y: number };
   /** The body side's widest line's drop under the profile belt (m) as [z, drop] stations, linear between them and held past the ends; absent: FEATURE_DROP (0.1). A smaller drop gives a higher, tighter crest: the roll above it keeps its out radius and still rises to the deck edge. Feeds the cage too. */
   shoulder?: readonly (readonly [number, number])[];
+  /** Drawn only: the sill turns in at most this far (m) under the rocker, so the side ends in one edge; absent, the cage's turn (18 mm), whose face looks out under the side. A torn arch or quarter panel flies as its drawn shell, so this moves it. */
+  sillTurn?: number;
   /** Floor pan height as [z, y] stations in ascending z (linear between, held past the ends); absent = flat at `dims.rideHeight`. The rocker rides up with it. */
   underside?: readonly (readonly [number, number])[];
   /**
@@ -424,9 +426,9 @@ export interface BodyStyle {
   glassTop?: number | readonly (readonly [number, number])[];
   /**
    * Wheel-arch opening radius (m) about each hub; `lip` its drawn flare lip (drawn only: the cage keeps the bare opening); `wellWall` (drawn only) the |x| (m) of an outboard tyre's well wall, the liner widened inboard to it; `rise` (absent 1) the opening's crown height over the hub as a fraction of `radius`, in the cage and the drawn body alike: an elliptic opening, as wide at hub height, its lip (drawn only) following it under the round fender flare.
-   * `feet` (drawn only): each opening's legs get a ring either side of them (the nearest plain station within 6 cm outside moving onto the outer one), so they drop straight to the rocker under the lip's; absent, a leg spans the gap between its nearest stations, leaning out.
+   * `feet` (drawn only): each opening's legs drop straight to the rocker under the lip's: `true` gives them a ring either side (the nearest plain station within 6 cm outside moving onto the outer one), `"points"` moves the low points of the plain ring outside each leg onto it, no ring added; absent, a leg spans the gap between its nearest stations, leaning out.
    */
-  arch: { radius: number; lip?: ArchLip; wellWall?: number; rise?: number; feet?: boolean };
+  arch: { radius: number; lip?: ArchLip; wellWall?: number; rise?: number; feet?: true | "points" };
   /** Drawn only: [z0, z1] (m): each body loft gap whose middle lies in it gets a ring there, where the flank turns hard between stations (an arch's flare); the cage keeps its rings. */
   ringSplit?: readonly [z0: number, z1: number];
   /** Drawn only: inside the front door's cut (between its feathered edges) the loft keeps only its knots' rings, no plain stations: there it is the bare sill and floor, straight along z, under the door skin. The cage keeps its rings. */

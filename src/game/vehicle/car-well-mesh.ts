@@ -4,7 +4,7 @@ import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { WELL_PANEL } from "./constants.ts";
 import type { BodyStyle } from "./car-variants.ts";
 import { floorY, rockerAt } from "./car-lines.ts";
-import { bootCut, ensureOutwardNormals, lerp, loftFromRings, sampleSlice, TUB_EDGE, WELL_LINER_WIDTH, type BodySource, type Pt } from "./car-mesh.ts";
+import { ROCKER, bootCut, ensureOutwardNormals, lerp, loftFromRings, sampleSlice, TUB_EDGE, WELL_LINER_WIDTH, type BodySource, type Pt } from "./car-mesh.ts";
 import { carFrame } from "./car-rig.ts";
 
 /**
@@ -104,7 +104,7 @@ function tuckOuterEnd(geo: THREE.BufferGeometry, loft: THREE.BufferGeometry, sid
     const [uy, uz] = [(y - wy) / r, (z - wz) / r];
     let skin = Infinity;
     for (let seek = LINER_SKIN.from; seek <= LINER_SKIN.to + 1e-9; seek += LINER_SKIN.step) {
-      const x = skinX(loft, side, y + uy * seek, z + uz * seek);
+      const x = loftSideX(loft, side, y + uy * seek, z + uz * seek);
       if (x > -Infinity) skin = Math.min(skin, x);
     }
     if (skin === Infinity) continue;
@@ -201,15 +201,17 @@ const LIP_CROWN_SHARE = 0.1;
 /**
  * The lip's section (m) as [out from the opening's edge, off the skin, primer tone]: its toe faired into the skin (a `stepped` face
  * rises over `LIP_STEP` to a flat crown, so its outer edge reads), its crown, rolled round the edge and returned into the well, toned
- * as the well (`WELL_PANEL`) from the roll's underside so the edge reads over a dark gap.
+ * as the well (`WELL_PANEL`) from the roll's underside so the edge reads over a dark gap. `split`: the crown's inner edge has a second
+ * point in the well's tone; blended from paint (0) to the well (3) across the roll, the tone passes bare steel (1), a pale strip down the opening's legs.
  */
-function lipSection(flare: number, width: number, stepped: boolean): (readonly [number, number, number])[] {
+function lipSection(flare: number, width: number, stepped: boolean, split: boolean): (readonly [number, number, number])[] {
   const crown = LIP_CROWN_SHARE * width;
   const section: (readonly [number, number, number])[] = stepped
     ? [
         [width, -LIP_SINK, 0],
         [width - LIP_STEP, flare, 0],
         [crown, flare, 0],
+        ...(split ? [[crown, flare, WELL_PANEL] as const] : []),
         [crown - LIP_ROLL, flare - LIP_ROLL, WELL_PANEL],
       ]
     : [
@@ -225,9 +227,11 @@ function lipSection(flare: number, width: number, stepped: boolean): (readonly [
 
 /**
  * The drawn loft's outermost side (m, |x|) on side `side` at height `y`, station `z`: off its own triangles between the two rings `z`
- * falls between (`loft`'s first ring × slices vertices, as `loftFromRings` lays them out). -Infinity where no side triangle spans (y, z).
+ * falls between (`loft`'s first ring × slices vertices, as `loftFromRings` lays them out). -Infinity where no triangle spans (y, z).
+ * `sideOnly`: the triangles over the rocker alone, and under them the rocker's own x; without it a point just under the rocker reads the
+ * floor pan, up to half a metre inboard.
  */
-function skinX(loft: THREE.BufferGeometry, side: number, y: number, z: number): number {
+export function loftSideX(loft: THREE.BufferGeometry, side: number, y: number, z: number, sideOnly = false): number {
   const { ring: n, slices } = loft.userData.loft as { ring: number; slices: number };
   const pos = loft.getAttribute("position");
   let s = 0;
@@ -243,11 +247,22 @@ function skinX(loft: THREE.BufferGeometry, side: number, y: number, z: number): 
     const x = pos.getX(a) + u * (pos.getX(b) - pos.getX(a)) + v * (pos.getX(c) - pos.getX(a));
     if (x * side > best) best = x * side;
   };
-  for (let i = 0; i < n; i++) {
-    const a = s * n + i;
-    const b = s * n + ((i + 1) % n);
-    tri(a, b, a + n);
-    tri(b, b + n, a + n);
+  // A ring's low points may stand at an arch's leg off its own station (`moveLegPoints`): the gaps either side are looked through too.
+  for (let gap = Math.max(s - 1, 0); gap <= Math.min(s + 1, slices - 2); gap++) {
+    for (let i = 0; i < n; i++) {
+      if (sideOnly && Math.min(i, n - 2 - i) >= ROCKER) continue;
+      const a = gap * n + i;
+      const b = gap * n + ((i + 1) % n);
+      tri(a, b, a + n);
+      tri(b, b + n, a + n);
+    }
+  }
+  if (!sideOnly || best !== -Infinity) return best;
+  const rocker = side < 0 ? ROCKER : n - 1 - ROCKER;
+  for (let gap = Math.max(s - 1, 0); gap <= Math.min(s + 1, slices - 2); gap++) {
+    const [a, b] = [gap * n + rocker, (gap + 1) * n + rocker];
+    const t = (z - pos.getZ(a)) / (pos.getZ(b) - pos.getZ(a));
+    if (t >= 0 && t <= 1 && y <= lerp(pos.getY(a), pos.getY(b), t)) best = Math.max(best, side * lerp(pos.getX(a), pos.getX(b), t));
   }
   return best;
 }
@@ -317,12 +332,14 @@ export function archLipGeometry(style: BodyStyle, loft: THREE.BufferGeometry): T
   if (!lip) return null;
   const inset = lip.inset ?? 0;
   if (inset >= lip.width) throw new Error(`${style.id}: an arch lip's ${inset} m inset leaves its toe off the skin (width ${lip.width})`);
-  const section = lipSection(lip.flare, lip.width, lip.square === true || lip.band === true).map(([out, off, t]) => [out - inset, off, t] as const);
+  const section = lipSection(lip.flare, lip.width, lip.square === true || lip.band === true, lip.band === true).map(([out, off, t]) => [out - inset, off, t] as const);
   const m = section.length;
   const positions: number[] = [];
   const indices: number[] = [];
   const perWheel: number[] = [];
   const tone: number[] = [];
+  // shortcut: every other style's lip feet still seat on the floor pan under the rocker (their torn arch shells are sim); drop the test with a REPLAY entry of theirs.
+  const seatedOnSide = style.arch.feet === "points";
   for (const [wx, wy, wz] of carFrame(style).wheels) {
     const side = Math.sign(wx);
     const path = lipPath(style, wy, wz, lip.square === true);
@@ -333,7 +350,7 @@ export function archLipGeometry(style: BodyStyle, loft: THREE.BufferGeometry): T
       const overOpening = (y < wy ? Math.abs(z - wz) : hypot2(z - wz, (y - wy) / (style.arch.rise ?? 1))) <= style.arch.radius + LIP_OVER_SKIN;
       for (const [out, off, t] of section) {
         let skin = -Infinity;
-        for (let seek = Math.max(out, 0); skin === -Infinity && seek <= Math.max(out, 0) + LIP_SEEK; seek += 0.005) skin = skinX(loft, side, y + uy * seek, z + uz * seek);
+        for (let seek = Math.max(out, 0); skin === -Infinity && seek <= Math.max(out, 0) + LIP_SEEK; seek += 0.005) skin = loftSideX(loft, side, y + uy * seek, z + uz * seek, seatedOnSide);
         if (skin === -Infinity) throw new Error(`${style.id}: no body side under the arch lip at y ${y}, z ${z}`);
         positions.push(side * (skin + (end ? Math.min(off, 0) : off)), y + uy * out, z + uz * out);
         tone.push(overOpening ? t : 0);
@@ -342,6 +359,8 @@ export function archLipGeometry(style: BodyStyle, loft: THREE.BufferGeometry): T
     const from = indices.length;
     for (let s = 0; s < path.length - 1; s++) {
       for (let k = 0; k < m - 1; k++) {
+        // A split edge's two points are one place: no face between them.
+        if (section[k]![0] === section[k + 1]![0] && section[k]![1] === section[k + 1]![1]) continue;
         const a = first + s * m + k;
         const b = a + 1;
         const c = a + m;

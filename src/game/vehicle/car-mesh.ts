@@ -297,6 +297,8 @@ const BOOT_GAP = 0.005;
 const BOOT_LAP = 0.01;
 /** A capped flush deck lid's `halfWidth` stands this far (m) inside the hollow's rim beside it: the 1 cm groove; a cap that does not bind leaves the rim on the closed deck's edge (`hw - 0.07`), under the lid's own edge. */
 const LID_GROOVE = 0.01;
+/** The quarter's top beside a capped lid starts turning in to that rim this far (m) ahead of the lid's cut, under the sail: over the cut's own ramp it twisted into a lit wedge at the lid's corner. */
+const LID_RIM_LEAD = 0.06;
 /** The face's cut runs at least this far (m) in from the tail: the opening's sill is the tail panel's top. */
 const FACE_DEPTH = 0.06;
 /** A hollow's floor stands at least this far (m) over the floor pan and over a wheel well's arch: inside the cage's hull, whose sill corner stands 2 cm over the pan. */
@@ -500,7 +502,7 @@ function halfRing(s: ProfileStation, style: BodyStyle, source: BodySource, doorC
   const lidCap = source === "drawn" ? flushLidCap(style.boot) : Infinity;
   const lidWall = Math.min(hw - 0.06, lidCap + LID_GROOVE);
   // A capped lid's quarter top runs straight back at the rim's x through the cut's ramps, so no twisted wedge opens into the hollow beside the lid's corners.
-  if (Number.isFinite(lidCap) && z <= boot.front + TUB_EDGE && z >= boot.rear - TUB_EDGE) {
+  if (Number.isFinite(lidCap) && z <= boot.front + TUB_EDGE + LID_RIM_LEAD && z >= boot.rear - TUB_EDGE) {
     half[0] = [Math.min(half[0]![0], lidWall), half[0]![1]];
     half[1] = [Math.min(half[1]![0], lidWall), half[1]![1]];
   }
@@ -1014,9 +1016,11 @@ function makeDeckPanel(
   let endRise = DECK_DOME;
   let endLid = { w: 0, base: 0, edge: 0, dome: DECK_DOME_POINTS };
   const deckZs = hood ? noseRefined(stations, style.profile) : stations;
+  // A lid that ends on the deck keeps its side edges down on the quarters: its lip rises between them, or their shut gap opened toward the tail.
+  const edgeLip = drop ? lip : undefined;
   const edgeAt = (z: number) => {
     const lid = lidSection(z, style, seated, crowned, halfWidth);
-    return { w: lid.w, y: lid.edge + lipKick(Math.abs(zEnd - z), lip) };
+    return { w: lid.w, y: lid.edge + lipKick(Math.abs(zEnd - z), edgeLip) };
   };
   // A rolled edge's run at deck ring `i`: the mitre of the edge's runs in from the rings either side of it.
   const deckRun = (i: number): RollEdge | undefined => {
@@ -1041,7 +1045,7 @@ function makeDeckPanel(
     const crownY = crown ? lerp(lid.crown, lid.edge + crown[0] * (lid.w / crown[1]) ** 2, THREE.MathUtils.smoothstep(Math.abs(z - z0), 0, BOOT_CROWN_RUN)) : lid.crown;
     endRise = crownY - lid.edge;
     endLid = { w: lid.w, base: sl.yBelt + LID_RISE - lid.edge, edge: lid.edge, dome: lid.dome };
-    const r = ring(lid.w, sl.yBelt + LID_RISE - oy, lid.edge - oy + kick, crownY - oy + kick, crown ? BOOT_CROWN_DOME : lid.dome, deckRun(i), under && { w: under.w[i]!, y: under.y[i]! });
+    const r = ring(lid.w, sl.yBelt + LID_RISE - oy, edgeAt(z).y - oy, crownY - oy + kick, crown ? BOOT_CROWN_DOME : lid.dome, deckRun(i), under && { w: under.w[i]!, y: under.y[i]! });
     if (clamshell) wrapShoulder(r, sectionPoints(sl, style, "drawn"), oy, tk);
     rings.push(r);
     zs.push(z - oz);
