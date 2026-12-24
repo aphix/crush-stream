@@ -253,7 +253,6 @@ class CoverLane {
     old.dispose();
     if (kept.length + 2 > this.bones.length) this.bind(this.bones.length * 2);
     this.forget();
-    // In order: a part's new bone is never after its old one, so none is set that is still to be read.
     for (const c of kept) {
       const moved = this.register(c.source);
       placeAt(moved, c.place);
