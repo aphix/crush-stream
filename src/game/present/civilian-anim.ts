@@ -32,6 +32,8 @@ export type ActivityPose = {
   left: number;
   /** Height of the seat top, or the counter top, over her feet (m). */
   surface: number;
+  /** Height of her soles on the cabin's floor over her feet's ground (m), getting into or out of a car. */
+  floor: number;
   /** Where her partner stands, in her frame: radians from straight ahead, positive toward her +x. */
   hasPartner: boolean;
   bearing: number;
@@ -95,6 +97,7 @@ function packClips() {
     trackChannel: new Int32Array(trackTotal),
     trackPeriod: new Float64Array(trackTotal),
     trackAboveSurface: new Uint8Array(trackTotal),
+    trackOfFloor: new Uint8Array(trackTotal),
     trackKeyStart: new Int32Array(trackTotal),
     trackKeyCount: new Int32Array(trackTotal),
     keyTime: new Float64Array(keyTotal),
@@ -117,6 +120,7 @@ function packClips() {
       packed.trackChannel[nextTrack] = spec.channel;
       packed.trackPeriod[nextTrack] = spec.period ?? 0;
       packed.trackAboveSurface[nextTrack] = spec.aboveSurface === true ? 1 : 0;
+      packed.trackOfFloor[nextTrack] = spec.ofFloor === true ? 1 : 0;
       packed.trackKeyStart[nextTrack] = nextKey;
       packed.trackKeyCount[nextTrack] = spec.keys.length;
       for (const [time, value] of spec.keys) {
@@ -131,7 +135,7 @@ function packClips() {
 
 const PACKED = packClips();
 const { clipFirstTrack: CLIP_FIRST_TRACK, clipTrackCount: CLIP_TRACK_COUNT, clipBlendIn: CLIP_BLEND_IN, clipBlendOut: CLIP_BLEND_OUT, clipSeconds: CLIP_SECONDS, clipSide: CLIP_SIDES } = PACKED;
-const { trackChannel: TRACK_CHANNEL, trackPeriod: TRACK_PERIOD, trackAboveSurface: TRACK_ABOVE_SURFACE, trackKeyStart: TRACK_KEY_START, trackKeyCount: TRACK_KEY_COUNT, keyTime: KEY_TIME, keyValue: KEY_VALUE } = PACKED;
+const { trackChannel: TRACK_CHANNEL, trackPeriod: TRACK_PERIOD, trackAboveSurface: TRACK_ABOVE_SURFACE, trackOfFloor: TRACK_OF_FLOOR, trackKeyStart: TRACK_KEY_START, trackKeyCount: TRACK_KEY_COUNT, keyTime: KEY_TIME, keyValue: KEY_VALUE } = PACKED;
 
 /** A limb's walk, read off `walkStance` at its widest each way and at rest (as the guards walk): the swing and the bend's three levels. */
 type Gait = { swing: number; bendAtRest: number; bendForward: number; bendBack: number };
@@ -347,6 +351,7 @@ function applyClip(code: number, pose: ActivityPose): void {
     }
     if (period > 0) value = KEY_VALUE[from]! + (value - KEY_VALUE[from]!) * fidgetRamp;
     if (TRACK_ABOVE_SURFACE[track] === 1) value += pose.surface;
+    if (TRACK_OF_FLOOR[track] === 1) value *= pose.floor;
     const slot = mirrorAt + TRACK_CHANNEL[track]!;
     const channel = MIRROR_CHANNEL[slot]!;
     const strength = EXPRESSIVE[channel] === 1 ? weight * amplitude : scalesAll ? Math.min(1, weight * amplitude) : weight;

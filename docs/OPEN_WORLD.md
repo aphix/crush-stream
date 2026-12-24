@@ -482,7 +482,7 @@ two need no partner index across their separate pose sets.
 
 Getting into or out of a car is two stationary clips (`carIn`, `carOut`: `ai/civilians/civilian-car-door.ts` has the geometry and the door's timeline). She stands
 on the door spot of the driver's door facing the car (`CAR_DOOR.outFromSeat` out from the seat's H-point, `behindSeat` back; `surfaceY` the H-point's height
-less `hipOverSeat`): carIn has a hand on the outer handle as the door swings open, a step back, the right foot in over the sill, round and down onto the seat, the left foot after it, the feet planted on the
+less `hipOverSeat`, `floorY` the body's own cabin floor and `soleOverFloor`): carIn has a hand on the outer handle as the door swings open, a step back, the right foot in over the sill, round and down onto the seat, the left foot after it, each lifted over that floor's height (it stands over the sill on every body: `liftTrack`), the feet planted on the
 cabin floor, and a hand on the inner handle to pull the door shut; carOut the reverse (the left foot out first), ending with a shove on the outer panel. The hand follows the handle by the
 same `carDoorOpenness(activity, clock)` the host sets the car's door by (`openness * CAR_DOOR.openRad`), so the hand and the door stay together.
 

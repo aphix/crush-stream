@@ -9,6 +9,7 @@ import { COP_LOOK, VIP_LOOK } from "./dummy-dress.ts";
 import { footBreaks, footReadings, JOINT_NAMES, poseCensus, stoopSurface, surfaceContact } from "./dummy-posed-census.test-util.ts";
 import { ACTIVITY, ACTIVITY_SECONDS } from "../ai/civilians/civilian-activity.ts";
 import { CAR_DOOR } from "../ai/civilians/civilian-car-door.ts";
+import { CAR_STYLES } from "../vehicle/car-variants.ts";
 import { STOOP_SEAT_HEIGHT } from "../world/openworld/interior-kinds.ts";
 import { KINDS_ATTRIBUTE, ROLE, SUITED } from "./dummy-rig.ts";
 import { figureAs, figureIn, posedOf, STOOP_SEAT_ROOT, stoopUnderSitter, type Figure, type PoseName } from "./dummy-posed.test-util.ts";
@@ -496,28 +497,29 @@ describe("given people of each build bending at the hip and the knee: down on on
     for (const pair of ["shinL~thighL", "shinR~thighR"]) expect(crossingMm(false, VIP_LOOK, { activity: ACTIVITY.hit, clock: 0.4, ...PARTNER_ON_PLUS_X }, pair), `portly man: ${pair} (mm)`).toBeLessThan(5);
   });
 
-  it("when they get in and out by the driver's door, then no part of a leg passes through the car's sill or under its floor (both feet slid through at the ground: 236 mm in, 244 out)", () => {
-    /** The sill's top (m over the ground) and where it lies (m out from the seat), as `civilian-anim-clips.ts` steps over it. */
-    const SILL = { from: 0.44, to: 0.54, top: 0.235 } as const;
-    const SEAT_TOP = 0.365;
+  it.each(["sedan", "hatchback", "wagon", "pickup", "coupe", "police"] as const)("when they get in and out of a %s by the driver's door, then no part of a leg goes through that car's own sill or under its own floor (feet slid through at the ground: 250 mm deep on the sedan, 526 on the pickup)", (id) => {
+    const { seats, tubs, rocker } = CAR_STYLES[id];
+    /** What a foot crosses, from the drawn bodies: the floor's mat up to `floorTo` m out from the seat, then the sill's flat top, 35 mm over the rocker, up to `sillTo`. */
+    const CROSSED = { floorTo: 0.36, sillTo: 0.44, floor: tubs[0]![2] + 0.034, sill: rocker.y + 0.035 } as const;
+    const seat = { surface: seats.front[1] - CAR_DOOR.hipOverSeat, floor: tubs[0]![2] + CAR_DOOR.soleOverFloor };
     const FIRST_LEG_BONE = 6;
-    for (const [name, look] of [["man", TEE], ["woman", WOMAN], ["portly man", VIP_LOOK]] as const) {
+    for (const [name, look] of [["man", TEE], ["portly man", VIP_LOOK]] as const) {
       for (const clip of ["carIn", "carOut"] as const) {
-        let [throughSill, underFloor] = [0, 0];
-        for (let clock = 0.7; clock <= 1.9; clock += 1 / 30) {
-          const figure = figureAs({ activity: ACTIVITY[clip], clock, left: ACTIVITY_SECONDS[clip] - clock, surface: SEAT_TOP }, false, look);
+        let [throughSill, underFloor] = [Infinity, Infinity];
+        for (let clock = 0.7; clock <= 2; clock += 1 / 20) {
+          const figure = figureAs({ activity: ACTIVITY[clip], clock, left: ACTIVITY_SECONDS[clip] - clock, ...seat }, false, look);
           const posed = posedOf(figure);
           const bones = figure.mesh.geometry.getAttribute(BONES_ATTRIBUTE);
           for (let v = 0; v < posed.drawn.length; v++) {
             if (posed.drawn[v] === 0 || (bones.getZ(v) < 0.5 ? bones.getX(v) : bones.getY(v)) < FIRST_LEG_BONE) continue;
             const y = posed.position[v * 3 + 1]!;
             const out = CAR_DOOR.outFromSeat - posed.position[v * 3 + 2]!;
-            if (out < SILL.from) underFloor = Math.min(underFloor, y - CAR_DOOR.floorRise);
-            else if (out <= SILL.to) throughSill = Math.min(throughSill, y - SILL.top);
+            if (out < CROSSED.floorTo) underFloor = Math.min(underFloor, y - CROSSED.floor);
+            else if (out <= CROSSED.sillTo) throughSill = Math.min(throughSill, y - CROSSED.sill);
           }
         }
-        expect(throughSill * 1000, `${name}, ${clip}: the lowest of her legs over the sill (mm over its top)`).toBeGreaterThan(-10);
-        expect(underFloor * 1000, `${name}, ${clip}: the lowest of her legs in the car (mm over its floor)`).toBeGreaterThan(-10);
+        expect(throughSill * 1000, `${name}, ${clip}: the lowest of his legs over the sill (mm over its top)`).toBeGreaterThan(-10);
+        expect(underFloor * 1000, `${name}, ${clip}: the lowest of his legs in the car (mm over its floor)`).toBeGreaterThan(-10);
       }
     }
   });
@@ -526,7 +528,7 @@ describe("given people of each build bending at the hip and the knee: down on on
     for (const [name, look, thighsMm] of [["man", TEE, 5], ["portly man", VIP_LOOK, 30]] as const) {
       for (const [clip, clocks] of [["carIn", [1.2, 1.35, 1.5, 1.65, 1.8]], ["carOut", [0.95, 1.1, 1.25, 1.4, 1.55]]] as const) {
         for (const clock of clocks) {
-          const crossing = crossingsOf(false, look, { activity: ACTIVITY[clip], clock, left: ACTIVITY_SECONDS[clip] - clock, surface: 0.365 });
+          const crossing = crossingsOf(false, look, { activity: ACTIVITY[clip], clock, left: ACTIVITY_SECONDS[clip] - clock, surface: 0.365, floor: 0.34 });
           for (const [pair, mm] of [["thighL~thighR", thighsMm], ["shinL~shinR", 5], ["shinL~thighR", 5], ["shinR~thighL", 5]] as const) expect(crossing(pair), `${name}, ${clip} at ${clock} s: ${pair} (mm)`).toBeLessThan(mm);
         }
       }

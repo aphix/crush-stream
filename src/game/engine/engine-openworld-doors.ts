@@ -79,7 +79,7 @@ export function makeDriverDoors(places: readonly Pick<Place, "doorX" | "doorZ">[
     if (!residentCarPose(spots, door.doorX, door.doorZ, owner, groundAt, car)) return false;
     if (!carThere(owner, car, door)) return false;
     if (!isDoorSpace(spots, door, spotAt(spots, car.x, car.z, car.yaw))) return false;
-    carDoorSpot(car.x, car.z, car.yaw, car.groundY, CAR_STYLES[car.bodyStyle].seats.front, out);
+    carDoorSpot(car.x, car.z, car.yaw, car.groundY, CAR_STYLES[car.bodyStyle], out);
     out.feetY = groundAt(out.x, out.z);
     return true;
   };

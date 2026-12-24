@@ -310,7 +310,8 @@ describe("given an arrest: a suspect cuffed, the cop who holds her and walks her
 describe("given a civilian getting into and out of a car by its driver's door, she stands on the door spot facing the car", () => {
   /** The H-point's seat top over the ground: a 0.47 m H-point less the hip's 0.075 m. */
   const SEAT_TOP = 0.395;
-  const CAR = { surface: SEAT_TOP } as const;
+  const FLOOR = 0.34;
+  const CAR = { surface: SEAT_TOP, floor: FLOOR } as const;
   /** Door-spot frame (x left, z toward the car, y up): where the seat's hips are, and the pinned reach points at the instants below. */
   const SEAT_HIPS = new THREE.Vector3(0.4, 0.47, 1.05);
   const OUTER_HANDLE_SHUT = new THREE.Vector3(0, 0.98, 0.48);
@@ -332,7 +333,7 @@ describe("given a civilian getting into and out of a car by its driver's door, s
     expect(middleOfHips(body).distanceTo(SEAT_HIPS), "hips on the seat").toBeLessThan(FIT);
     expect(facing(body, TORSO).x, "facing the nose").toBeGreaterThan(0.95);
     const feet = middleOfAnkles(body);
-    expect(feet.y, "feet up on the floor").toBeCloseTo(0.08 + 0.12, 1);
+    expect(feet.y, "her ankles over the floor").toBeCloseTo(FLOOR + 0.08, 2);
     expect(feet.x - SEAT_HIPS.x, "feet ahead of the hips").toBeGreaterThan(0.5);
     expect(handTip(body, PLUS_X).distanceTo(INNER_HANDLE_SHUT), "her left hand on the inner handle of the shut door").toBeLessThan(HAND_ON_IT);
   });
