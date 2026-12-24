@@ -11,6 +11,7 @@ const pose: ActivityPose = {
   y: 0,
   z: 0,
   yaw: 0,
+  turnLeft: 0,
   stride: 0,
   speed: 0,
   activity: 0,
@@ -54,6 +55,7 @@ export function poseCivilian(mesh: DummyMesh, slot: number, poses: CrowdPoses, c
   pose.stride = poses.stride[civilian]!;
   pose.speed = poses.speed[civilian]!;
   smoothing.walk(civilian, pose);
+  pose.turnLeft = poses.yaw[civilian]! - pose.yaw;
   pose.onSpur = poses.onSpur[civilian] === 1;
   pose.stoops = stoops;
   pose.activity = poses.activity[civilian]!;
