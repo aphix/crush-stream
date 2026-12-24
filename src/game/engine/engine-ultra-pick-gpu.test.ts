@@ -3,6 +3,7 @@ import * as THREE from "three";
 import type { WebGPURenderer } from "three/webgpu";
 import "../kernel/rapier-node.test-util.ts";
 import { HudStore } from "../hud/hud-store.ts";
+import { FRAME_HZ } from "../kernel/constants.ts";
 import { endParts, frameParts, PART, startParts } from "../kernel/frame-parts.ts";
 import { GpuFrame, type FramePipeline } from "../present/gpu-frame.ts";
 import { StreetMirror } from "../present/street-mirror.ts";
@@ -10,7 +11,7 @@ import { tagSurface } from "../present/ultra/surface-tag.ts";
 import { Ultra } from "../present/ultra/ultra.ts";
 import { shaderRenderer } from "../present/wgsl-build.test-util.ts";
 import { CrashEngine } from "./engine.ts";
-import { element, stubBrowser } from "./engine-headless.test-util.ts";
+import { element, runSeconds, stubBrowser } from "./engine-headless.test-util.ts";
 
 /** What the scene wore at one moment of the pick. */
 type Worn = { sky: boolean; photographs: boolean };
@@ -161,6 +162,34 @@ describe("given a page drawing with WebGPU, and Ultra's images stood in for by t
     engine["chooseEnvironment"]();
     expect(engine["scene"].environment, "the daylight").toBe(engine["daylightNow"]());
     expect(prefiltered, "prefiltered once the tier is left").toBe(1);
+  });
+
+  // mutation: sed -i 's/(ultra || (tier === "high" \&\& !this.stage.phone))/ultra/' src/game/engine/engine.ts
+  it("when a frame is drawn on each tier, then the watched car mirrors the street on Ultra and on a desktop's High, and not on Low, on a phone's High or with the setting off", async () => {
+    const course = new THREE.Group();
+    vi.spyOn(engine["race"], "courseGroup", "get").mockReturnValue(course);
+    const aim = vi.spyOn(engine["webgpu"]!.mirror, "aim");
+    const mirrored = async (tier: "low" | "high" | "ultra"): Promise<boolean> => {
+      await engine.setFxTier(tier);
+      aim.mockClear();
+      runSeconds(engine, 1 / FRAME_HZ);
+      expect(aim.mock.calls.length, "control: frames that aimed the mirror").toBeGreaterThan(0);
+      return aim.mock.calls.every(([aimed]) => aimed === course);
+    };
+    const stage = engine["stage"];
+    const { phone } = stage;
+    stage.phone = false;
+    try {
+      expect([await mirrored("low"), await mirrored("ultra"), await mirrored("high")], "Low, Ultra, High").toEqual([false, true, true]);
+      engine.setReflections(false);
+      expect(await mirrored("high"), "High with the setting off").toBe(false);
+      engine.setReflections(true);
+      stage.phone = true;
+      expect(await mirrored("high"), "a phone's High").toBe(false);
+    } finally {
+      stage.phone = phone;
+      engine.setReflections(true);
+    }
   });
 
   it("when a frame draws the scene and, inside that, its shadow map, then the cars' batches are synced once, and the time in the shadow map is the shadow's", () => {

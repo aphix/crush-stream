@@ -1796,9 +1796,12 @@ export class CrashEngine extends EngineGarage {
     if (!this.skipDraw) {
       this.scene.sync(this.warmsInFlight === 0);
       lapPart(PART.scenery);
-      const ultra = this.cine.tier === "ultra";
+      const { tier } = this.cine;
+      const ultra = tier === "ultra";
       PUDDLES.value = ultra && this.puddles ? 1 : 0;
-      this.webgpu?.mirror.aim(ultra && this.reflections ? this.race.courseGroup : null, this.watchedCar()?.group.position ?? null);
+      // A phone's High keeps the sky alone: the mirror's quarter of a millisecond is a desktop's.
+      const mirrors = this.reflections && (ultra || (tier === "high" && !this.stage.phone));
+      this.webgpu?.mirror.aim(mirrors ? this.race.courseGroup : null, this.watchedCar()?.group.position ?? null);
       this.cine.render(this.scene, this.camera, wallDt, this.markFocus());
       this.frameDrawn();
     }

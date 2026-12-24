@@ -256,7 +256,7 @@ export type CrashHudState = {
   rumble: boolean;
   /** The radial zoom blur at the screen's edge while the car the view follows, driven or watched, boosts (a setting; on by default). */
   boostZoom: boolean;
-  /** FX Ultra on WebGPU: paint, chrome and glass mirror the street round the car (a setting; on by default). */
+  /** FX Ultra, and High on a desktop, on WebGPU: paint, chrome and glass mirror the street round the car (a setting; on by default). */
   reflections: boolean;
   /** FX Ultra on WebGPU, Wet on: puddles stand on the pavement (a setting; on by default). */
   puddles: boolean;

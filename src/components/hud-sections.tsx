@@ -223,8 +223,8 @@ function PlaybackSection({ state, engine }: HudProps) {
         </Toggle>
       </div>
       {state.webgpu ? (
-        <div className="flex items-center gap-2" title="What FX ultra draws on WebGPU">
-          <span className="hud-label w-12 shrink-0">Ultra</span>
+        <div className="flex items-center gap-2" title="Drawn on WebGPU alone: reflections on FX high and ultra, puddles on ultra">
+          <span className="hud-label w-12 shrink-0">Street</span>
           <div className="grid flex-1 grid-cols-2 gap-1">
             <Toggle on={state.reflections} changed={ch("refl")} label="Toggle street reflections on the cars" onClick={() => engine.current?.setReflections(!state.reflections)}>
               <Sparkles />
