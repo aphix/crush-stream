@@ -64,6 +64,27 @@ describe("given the mark map with a wheel laying one stamp every frame", () => {
     expect(drawn.quads, "stamp quads drawn: none dropped, none drawn twice").toBe(60);
   });
 
+  it("when the map is drawn again after a draw took its stamps, then each stamp buffer's next upload reuses the same range object, as long as the stamps drawn", () => {
+    const { marks, renderer } = settledMarks();
+    const stamp = marks.scene.children[0] as THREE.Mesh;
+    const buffers = [stamp.geometry.getAttribute("position"), stamp.geometry.getAttribute("aInk")] as THREE.BufferAttribute[];
+    const drawTwoFrames = (): void => {
+      for (let frame = 0; frame < 2; frame++) {
+        layStamp(marks);
+        marks.flush(renderer, WALL_DT, ...FOCUS);
+      }
+    };
+    drawTwoFrames();
+    const ranges = buffers.map((buffer) => buffer.updateRanges[0]);
+    for (const buffer of buffers) buffer.clearUpdateRanges();
+    drawTwoFrames();
+    for (const [b, buffer] of buffers.entries()) {
+      expect(buffer.updateRanges.length, `buffer ${b}: ranges waiting`).toBe(1);
+      expect(buffer.updateRanges[0] === ranges[b], `buffer ${b}: the range sent before`).toBe(true);
+      expect(buffer.updateRanges[0]!.count, `buffer ${b}: two quads' floats`).toBe(2 * 4 * buffer.itemSize);
+    }
+  });
+
   it("when the first stamp is queued, then it is drawn by the next frame's flush", () => {
     const { marks, renderer, drawn } = settledMarks();
     layStamp(marks);
