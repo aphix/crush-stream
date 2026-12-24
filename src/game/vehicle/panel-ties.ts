@@ -15,6 +15,12 @@ const LEVEL_M = 0.001;
 const UNDER_M = 0.003;
 /** A skin vertex is hidden when its panel also covers the skin this far (m) from it every way: nearer the panel's edge than that, it shows. */
 const EDGE_M = 0.006;
+/**
+ * Places a door hides, each within this far (m) of the next one at rest and facing much the same way (cosine), go in as far as each other and the same way; a chain of them may be wider (4 cm on the
+ * pickup). The corners of its shut line stand 3 mm apart: asked a few mm unalike, the slivers between turned past what `SkinSink` lets skin in view turn, and all of the skin there came back out (29 cm² of it before a coupe's far door).
+ */
+const IN_STEP_M = 0.02;
+const IN_STEP_COS = 0.5;
 /** Skin with a corner in view is held under the panel's edge at points this far apart (m) at most: two surfaces cross where an edge of one passes through the other. */
 const HELD_EVERY_M = 0.06;
 /** Where a panel's face is asked for skin behind it, by its weights of the face's second and third corners: its middle, and two thirds of the way from there to each corner. */
@@ -40,13 +46,14 @@ const CAGE_FROM_M = 0.3;
 /** A gate's frame and spoiler dent with its glass (`userData.surround`): the panel under them keeps to the cage this near (m) to them. */
 const FRAME_FADE_M = 0.15;
 
-/** A panel as it is built: its mesh, its rest positions in the mesh's own frame, the car-frame place of that frame, whether its rim rides the skin (a panel skinned as the body is needs none), and whether its end is cut into slivers (`READ_EVERY_M`). */
+/** A panel as it is built: its mesh, its rest positions in the mesh's own frame, the car-frame place of that frame, whether its rim rides the skin (a panel skinned as the body is needs none), whether its end is cut into slivers (`READ_EVERY_M`), and whether the skin it hides goes in in step (`IN_STEP_M`). */
 interface PanelBuild {
   geometry: THREE.BufferGeometry;
   rest: Float32Array;
   origin: THREE.Vector3;
   rides: boolean;
   slivers: boolean;
+  inStep: boolean;
 }
 
 /** A part that sits on the body: what is drawn of it, the seat that places it, and the panel it hangs on, by its place among the panels (-1: the body's own skin). */
@@ -67,13 +74,15 @@ interface PartAsBuilt {
 /**
  * What one panel or part keeps of the body's skin under it. It sinks the skin's places `hidden` (offsets of each one's first vertex), each along `ways` (unit, out of the panel, in its
  * frame): it hides the first `own` of them, the rest stand in view beside it. A row holds one point: `weights` of the skin's vertices `verts` (offsets, three a row), at least `gap` (m) under the panel's `face` (offsets, three a row);
- * `corners`: which of `hidden` its vertices are (-1: none, it stays), and `share`: how far each goes to sink the point by one.
+ * `corners`: which of `hidden` its vertices are (-1: none, it stays), and `share`: how far each goes to sink the point by one. `lead`: of each of its own places, the first of those it goes in step with (`IN_STEP_M`); null where each goes its own way. `reads`: `verts`, each once.
  */
 export interface SinkRows {
   hidden: Int32Array;
   own: number;
+  lead: Int32Array | null;
   ways: Float32Array;
   verts: Int32Array;
+  reads: Int32Array;
   weights: Float32Array;
   corners: Int32Array;
   share: Float32Array;
@@ -326,7 +335,29 @@ class RowBuild {
     return verts.every((v) => this.hidden.has(v));
   }
 
-  done(): SinkRows {
+  /** Of each hidden place the first it goes in step with, by where they stand on the rest `skin`; all of such a group are given the mean of their ways. */
+  private inStep(skin: Float32Array): Int32Array {
+    const at = Array.from(this.hidden.keys(), (o) => new THREE.Vector3().fromArray(skin, o));
+    const way = at.map((_, place) => new THREE.Vector3().fromArray(this.ways, place * 3));
+    const lead = Int32Array.from(at.keys());
+    for (let i = 0; i < at.length; i++) {
+      for (let j = 0; j < i; j++) {
+        if (lead[i] === lead[j] || at[i]!.distanceTo(at[j]!) > IN_STEP_M || way[i]!.dot(way[j]!) < IN_STEP_COS) continue;
+        const [to, from] = [Math.min(lead[i]!, lead[j]!), Math.max(lead[i]!, lead[j]!)];
+        for (let k = 0; k <= i; k++) if (lead[k] === from) lead[k] = to;
+      }
+    }
+    const mean = way.map((_, place) => way.reduce((sum, one, k) => (lead[k] === place ? sum.add(one) : sum), new THREE.Vector3()).normalize());
+    for (const [place, first] of lead.entries()) {
+      const { x, y, z } = mean[first]!;
+      this.ways.splice(place * 3, 3, x, y, z);
+    }
+    return lead;
+  }
+
+  /** `skin`: the rest skin its places go in step by; null for a panel or part whose places do not. */
+  done(skin: Float32Array | null): SinkRows {
+    const lead = skin === null ? null : this.inStep(skin);
     for (let at = this.hidden.size * 3; at < this.ways.length; at += 3) {
       const long = hypot3(this.ways[at]!, this.ways[at + 1]!, this.ways[at + 2]!);
       for (let a = at; a < at + 3; a++) this.ways[a] = this.ways[a]! / long;
@@ -334,8 +365,10 @@ class RowBuild {
     return {
       hidden: Int32Array.from([...this.hidden.keys(), ...(this.beside?.keys() ?? [])]),
       own: this.hidden.size,
+      lead,
       ways: Float32Array.from(this.ways),
       verts: Int32Array.from(this.verts),
+      reads: Int32Array.from(new Set(this.verts)),
       weights: Float32Array.from(this.weights),
       corners: Int32Array.from(this.corners),
       share: Float32Array.from(this.share),
@@ -377,8 +410,8 @@ function nearestSkinOf(points: readonly HeldPoint[]): HeldPoint[] {
   });
 }
 
-/** One panel's rows over the body's faces `beside` it; `part`: it is a part on that skin (`nearestSkinOf`), or a `lamp` on it, which sinks the skin's corners beside it too. */
-function rowsOf(panel: Faces, beside: Faces, slivers: boolean, part: "part" | "lamp" | null): SinkRows {
+/** One panel's rows over the body's faces `beside` it; `inStepOn`: the rest skin its places go in step by, or null; `part`: it is a part on that skin (`nearestSkinOf`), or a `lamp` on it, which sinks the skin's corners beside it too. */
+function rowsOf(panel: Faces, beside: Faces, slivers: boolean, inStepOn: Float32Array | null, part: "part" | "lamp" | null): SinkRows {
   const shown = outsideOf(panel, beside, slivers);
   const edges: { verts: readonly [number, number, number]; share: number; face: number; depth: number }[] = [];
   beside.along(null, (x, y, z, face, edge, share) => {
@@ -425,7 +458,7 @@ function rowsOf(panel: Faces, beside: Faces, slivers: boolean, part: "part" | "l
   });
   for (const { verts, weights, face, depth } of part === null ? held : nearestSkinOf(held)) rows.add(verts, weights, panel, face, depth);
   for (const { verts, share, face, depth } of edges) if (part !== null || !rows.wholly(verts)) rows.add(verts, [1 - share, share, 0], panel, face, depth);
-  return rows.done();
+  return rows.done(inStepOn);
 }
 
 const eased = (from: number, to: number, at: number): number => {
@@ -561,12 +594,12 @@ export function panelTiesOf(style: BodyStyle, panels: readonly PanelBuild[], par
   };
   const made = panels.map((panel, k) => {
     const beside = besideOf(panel.rest, panel.origin);
-    const rows = noted(rowsOf(new Faces(coverIndex(panel.geometry), panel.rest, panel.origin, null, null), beside, panel.slivers, null), k);
+    const rows = noted(rowsOf(new Faces(coverIndex(panel.geometry), panel.rest, panel.origin, null, null), beside, panel.slivers, panel.inStep ? skin : null, null), k);
     return { rows, rim: panel.rides ? rimOf(panel, beside) : null };
   });
   const seated = parts.map((part, k) => {
     const built = asBuilt(part, part.on < 0 ? zero : panels[part.on]!.origin);
-    return { rows: noted(rowsOf(new Faces(overSkin(part.geometry), built.at, zero, null, null), besideOf(built.at, zero), false, part.on < 0 ? "lamp" : "part"), panels.length + k), built };
+    return { rows: noted(rowsOf(new Faces(overSkin(part.geometry), built.at, zero, null, null), besideOf(built.at, zero), false, null, part.on < 0 ? "lamp" : "part"), panels.length + k), built };
   });
   const places: number[] = [];
   let most = 0;

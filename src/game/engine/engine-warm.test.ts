@@ -124,6 +124,14 @@ describe("given the engine warming its programs before the loop starts", () => {
     expect(engine["ragdolls"].pickMesh.count, "the dummies' pool is empty again after the warm-up").toBe(0);
   });
 
+  it("when the boot warm-up has drawn the scene, whose draw seats the drivers, then the next frame draws every one of them", () => {
+    const seated = engine["seated"];
+    render(engine["scene"]);
+    const drivers = seated["drawn"];
+    expect(drivers, "the control: drivers are seated").toBeGreaterThan(0);
+    expect(seated.mesh.count, "figures the draw goes up to").toBe(drivers);
+  });
+
   it("when the boot warm-up draws the scene, then every particle system's points (sparks, smoke, glass dots) are drawn with vertices: none is skipped for an empty draw range", () => {
     const systems: THREE.Points[] = [];
     engine["scene"].traverse((o) => {

@@ -48,4 +48,19 @@ describe("given a pool with the purse of one dummy out", () => {
     expect(purses.mesh.count * 16, "of all the pool's").toBeLessThan(matrices.array.length);
     sys.dispose();
   });
+
+  it("when the purses are posed again after a draw took their matrices, then the next upload reuses the same range object", async () => {
+    const sys = await flatSystem();
+    const purses = sys["purses"]!;
+    purses.launch(1, -1, ORIGIN, new THREE.Vector3(0, 0, 6), 7);
+    purses.pose(0.5);
+    const matrices = purses.mesh.instanceMatrix;
+    const range = matrices.updateRanges[0];
+    matrices.clearUpdateRanges();
+    purses.pose(0.6);
+    expect(matrices.updateRanges.length, "ranges waiting").toBe(1);
+    expect(matrices.updateRanges[0] === range, "the range sent before").toBe(true);
+    expect(matrices.updateRanges[0]!.count, "the floats of the drawn instances").toBe(purses.mesh.count * 16);
+    sys.dispose();
+  });
 });

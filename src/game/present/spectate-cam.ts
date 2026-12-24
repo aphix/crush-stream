@@ -222,11 +222,11 @@ export function solidAt(s: Sight, occ: readonly Occluder[], terrain: boolean): b
     const lat = _proj.lateral;
     const left = lat > 0;
     const over = Math.abs(lat) - p.half[k]! - (left ? p.runL[k]! : p.runR[k]!);
-    const road = levelAt(p, k, lat);
+    // The road's level is asked for last: the call boxes its doubles, and few samples stand by a roof or a wall.
     // A tunnel's rock past its inner face, or its roof.
-    if (p.tunnel[k] && over < 30 && (over > TUNNEL_GAP - pad || y > road + TUNNEL_SIDE - pad)) return true;
+    if (p.tunnel[k] && over < 30 && (over > TUNNEL_GAP - pad || y > levelAt(p, k, lat) + TUNNEL_SIDE - pad)) return true;
     // In a wall, or low behind it (so a sight line that leaves the corridor under the wall top is blocked).
-    if ((left ? p.wallL[k] : p.wallR[k]) && over > -pad && over < 3 && y < road + s.wallTop + pad) return true;
+    if ((left ? p.wallL[k] : p.wallR[k]) && over > -pad && over < 3 && y < levelAt(p, k, lat) + s.wallTop + pad) return true;
   }
   for (let i = 0; i < occ.length; i++) if (inside(occ[i]!, x, y, z, pad)) return true;
   return false;
