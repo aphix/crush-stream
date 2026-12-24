@@ -1,0 +1,97 @@
+import { hypot2 } from "../../kernel/physics-core.js";
+import { dayOf, tickAt } from "./civilian-clock.ts";
+import { EVENT_KIND, EVENT_LEAD_TICKS, JOB_AGE, NEVER_TICK, PLAYER_ACTORS, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM } from "./civilian-constants.ts";
+import type { CivilianCrowd } from "./civilian-crowd.ts";
+import { residentDraws } from "./civilian-draws.ts";
+import type { CityState } from "./civilian-state.ts";
+import { isAngry } from "./society-crime.ts";
+import { ageOf } from "./society-day.ts";
+import { isDwelling, isFreePerson } from "./society-reactions.ts";
+import { isOutdoorPurpose } from "./society-venues.ts";
+
+/** Crowd seconds from the city's start, or from one fight, before the next is looked for: this many, and up to the span more by a seeded draw. The least is past a fight's lead and length, so two never overlap. */
+const QUIET_SECONDS = 60;
+const QUIET_SPAN_SECONDS = 240;
+/** The two are drawn within this far (m) of each other. */
+const FIGHTERS_REACH = 2.5;
+/** The nearest player is this far (m) from them: near enough to see it, not standing in it. */
+const ONLOOKER_NEAREST = 15;
+const ONLOOKER_FARTHEST = 60;
+
+/** Writes where the players are into `x` and `z` and says how many; none while the police are after one of them. */
+type Onlookers = (x: Float64Array, z: Float64Array) => number;
+
+/** The host's fights that nobody pushed for: now and then two residents standing together in the street, in a player's view, come to blows. */
+export class StreetFights {
+  private readonly onlookers: Onlookers;
+  private readonly seed: number;
+  private readonly playerX = new Float64Array(PLAYER_ACTORS);
+  private readonly playerZ = new Float64Array(PLAYER_ACTORS);
+  private playerCount = 0;
+  /** The crowd second last counted. */
+  private second = 0;
+  private started = 0;
+  /** Seconds of play left before a pair is looked for: counted, not read off the clock, which a skipped hour moves. */
+  private quiet: number;
+
+  constructor(seed: number, onlookers: Onlookers) {
+    this.seed = seed;
+    this.onlookers = onlookers;
+    this.quiet = this.drawQuiet();
+  }
+
+  /** Host, after each crowd step. */
+  step(crowd: CivilianCrowd): void {
+    const second = Math.floor(crowd.crowdSeconds);
+    if (second === this.second) return;
+    this.second = second;
+    if (this.quiet > 0) this.quiet--;
+    if (this.quiet > 0) return;
+    this.playerCount = this.onlookers(this.playerX, this.playerZ);
+    const pair = this.playerCount === 0 ? -1 : this.findPair(crowd);
+    if (pair < 0) return;
+    crowd.raisePair(EVENT_KIND.fight, crowd.separation.pairFirst[pair]!, crowd.separation.pairSecond[pair]!);
+    this.started++;
+    this.quiet = this.drawQuiet();
+  }
+
+  private drawQuiet(): number {
+    return QUIET_SECONDS + Math.floor(residentDraws(this.seed, 0, STREAM.brawl, this.started)() * (QUIET_SPAN_SECONDS + 1));
+  }
+
+  /** The pair of the crowd's neighbour list that may fight here and now, the one with most angry in it; -1 for none. */
+  private findPair(crowd: CivilianCrowd): number {
+    const { state, poses, separation } = crowd;
+    const { pairFirst, pairSecond, fixed, capacity } = separation;
+    const { x, z, shown } = poses;
+    const tick = tickAt(crowd.crowdSeconds);
+    let best = -1;
+    let bestAngry = -1;
+    for (let pair = 0; pair < separation.pairCount; pair++) {
+      const first = pairFirst[pair]!;
+      const second = pairSecond[pair]!;
+      if (second >= capacity || shown[first] === 0 || shown[second] === 0 || fixed[first] === 1 || fixed[second] === 1) continue;
+      if (hypot2(x[first]! - x[second]!, z[first]! - z[second]!) > FIGHTERS_REACH || !this.inView(x[first]!, z[first]!)) continue;
+      if (!mayFight(state, first, tick) || !mayFight(state, second, tick)) continue;
+      const angry = (isAngry(state, first, tick) ? 1 : 0) + (isAngry(state, second, tick) ? 1 : 0);
+      if (angry <= bestAngry) continue;
+      best = pair;
+      bestAngry = angry;
+    }
+    return best;
+  }
+
+  private inView(x: number, z: number): boolean {
+    let nearest = Infinity;
+    for (let player = 0; player < this.playerCount; player++) nearest = Math.min(nearest, hypot2(this.playerX[player]! - x, this.playerZ[player]! - z));
+    return nearest >= ONLOOKER_NEAREST && nearest <= ONLOOKER_FARTHEST;
+  }
+}
+
+/** Whether `resident`, grown up, is one `startFight` takes, and stands out at a door until it does: it sets the two down where the victim stood when the event was raised, so a walker would be drawn back there. */
+function mayFight(state: CityState, resident: number, tick: number): boolean {
+  const { ints } = state;
+  const base = resident * RESIDENT_INT_STRIDE;
+  if (!isFreePerson(state, resident) || ints[base + RESIDENT_INT.fightTick] !== NEVER_TICK || ageOf(state, resident, dayOf(tick, state.startHour)) < JOB_AGE) return false;
+  return isDwelling(state, resident, tick) && isOutdoorPurpose(ints[base + RESIDENT_INT.legPurpose]!) && ints[base + RESIDENT_INT.nextDecisionTick]! > tick + EVENT_LEAD_TICKS;
+}
