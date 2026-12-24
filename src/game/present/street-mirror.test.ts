@@ -71,7 +71,7 @@ describe("given a car driving on a course whose street its paint mirrors", () =>
   });
 
   it("when the faces are drawn from their recordings, rounds later, then each still looks its own way", async () => {
-    const { gpu, frame } = await street();
+    const { gpu, mirror, frame } = await street();
     const views: string[] = [];
     while (views.length < 24) {
       gpu.forget();
@@ -79,6 +79,10 @@ describe("given a car driving on a course whose street its paint mirrors", () =>
     }
     // One house, drawn once a face: what differs between two faces of a round is the view.
     expect([0, 6, 12, 18].map((from) => new Set(views.slice(from, from + 6)).size).join(), "different views in each round").toBe("6,6,6,6");
+    const lens = new THREE.CubeCamera(mirror["camera"].near, mirror["camera"].far, STREET.targets[0] as unknown as THREE.WebGLCubeRenderTarget).children[0] as THREE.PerspectiveCamera;
+    lens.coordinateSystem = THREE.WebGPUCoordinateSystem;
+    lens.updateProjectionMatrix();
+    expect(mirror["camera"].projectionMatrix.elements.join(), "the lens of three's cube camera").toBe(lens.projectionMatrix.elements.join());
   });
 
   it("when a street lamp breaks and its dark head joins the course, then the street goes on being mirrored", async () => {

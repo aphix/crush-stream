@@ -10,6 +10,8 @@ const FACES = 6;
 /** The cube is drawn again once its car has moved this far (m), and for a car standing still every so many frames: the light turns, pictures arrive. */
 const STEP = 0.3;
 const REST = 120;
+/** The lens of three's own `CubeCamera` (degrees): below 0 it turns the picture over, which the sides' views, held upside down, turn back. */
+const FACE_FOV = -90;
 const NEAR = 0.4;
 const FAR = 350;
 /** A prop smaller than this (m, its bounding sphere's radius) is not mirrored: it is a pixel or two there, and cars knock those about. */
@@ -44,7 +46,7 @@ export class StreetMirror {
    * The one camera every face is drawn with, given each face's view in turn: three keeps one record of a mesh for all cameras of a target, and a replayed draw takes its view from the camera the
    * record was made with last, so six cameras would soon draw six times the same side.
    */
-  private readonly camera = new THREE.PerspectiveCamera();
+  private readonly camera = new THREE.PerspectiveCamera(FACE_FOV, 1, NEAR, FAR);
   private bundle = new BundleGroup();
   private copies: THREE.Mesh[] = [];
   /** The course's materials, and by the same index what each is drawn in here: itself, or a ground's plain look. */
@@ -122,12 +124,8 @@ export class StreetMirror {
 
   /** The camera takes the view of the cube's side `from`. */
   private look(from: THREE.PerspectiveCamera): void {
-    const { camera } = this;
-    camera.coordinateSystem = from.coordinateSystem;
-    camera.projectionMatrix.copy(from.projectionMatrix);
-    camera.projectionMatrixInverse.copy(from.projectionMatrixInverse);
-    camera.matrixWorld.copy(from.matrixWorld);
-    camera.matrixWorldInverse.copy(from.matrixWorldInverse);
+    this.camera.matrixWorld.copy(from.matrixWorld);
+    this.camera.matrixWorldInverse.copy(from.matrixWorldInverse);
   }
 
   /** A new round of the six faces from where the car stands now; false when it has not moved and the last is new enough. */
