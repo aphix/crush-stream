@@ -211,7 +211,8 @@ see it; each axle's shock shafts slide into the frame's shock bodies, so the pai
 - **Seat lean:** seats and the seated driver lean `SEAT_RECLINE` back; under a low roof the seat leans further (to
   `SEAT_RECLINE` + 0.35 rad) until the driver's head, hair and cap (`HEAD.r` 0.15 m about its centre) clear the roof line by 5 cm.
 - **The driver:** `present/seated-drivers.ts` draws every car's driver seated (one `DummyMesh` for the field, slot = the car's
-  index), posed by `seatedPose(style)`: hips on the H-point, back on the seat, hands on the rim's grips, soles on the floor. He
+  index), posed by `seatedPose(style)`: hips on the H-point, back on the seat, hands on the rim's grips, soles on the floor,
+  the head nodded level against the lean at the skull's base (0.9 of it), eyes on the road. He
   wears the car's driver look (`RagdollSystem.carDriverLook`, as he is thrown) and hides once `driverOut` is set or the far
   cut takes his seat. Under a crushed roof (`CarCabin.roofSink`, the roof mass's drop past the cabin's pose) he ducks: he leans
   further back about his hips until his head would leave the roof's rear end, then slumps down the rest. In the garage no one
