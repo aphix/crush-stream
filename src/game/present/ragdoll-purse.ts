@@ -4,6 +4,7 @@ import type { Collider, RigidBody, World } from "@dimforge/rapier3d-simd";
 import { disable, type Rapier } from "../kernel/rapier.ts";
 import { activeGround } from "../world/ground.ts";
 import { mulberry32 } from "../world/placements.ts";
+import { uploadRange } from "../vehicle/buffer-store.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
 import { MAT, type MaterialId } from "../kernel/material-ids.ts";
 import { AIR_ANGULAR, AIR_LINEAR, blendPose, readPose } from "./ragdoll-body.ts";
@@ -377,9 +378,7 @@ export class Purses {
       }
     }
     // Only the instances the draw takes (`count`): the pool's capacity is 32 sets, a race draws four.
-    this.mesh.instanceMatrix.clearUpdateRanges();
-    this.mesh.instanceMatrix.addUpdateRange(0, this.mesh.count * 16);
-    this.mesh.instanceMatrix.needsUpdate = true;
+    uploadRange(this.mesh.instanceMatrix, 0, this.mesh.count * 16);
   }
 
   /** Every set's bodies in use and poses into `out`, `PURSE_BLOCK` floats a set: what the main thread draws (`importPoses`). */
