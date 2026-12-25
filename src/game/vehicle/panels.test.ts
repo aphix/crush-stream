@@ -325,6 +325,31 @@ describe("given every style's detachable panels as they read once they come off"
     expect(lined, "some style has a deck lid's boot").toBeGreaterThan(0);
   });
 
+  // mutation: sed -i 's/ \&\& !own.has(\[...at\].sort().join())) tris.push/ \&\& false) tris.push/' src/game/vehicle/car-panels.ts
+  it("when a panel comes loose and the body under it turns dark, then its shell covers every dark triangle: none shows beside it", () => {
+    const bare = CAR_STYLE_IDS.flatMap((id) => {
+      const style = drawnStyle(CAR_STYLES[id]);
+      const body = makeChassisGeometry(style);
+      const index = body.getIndex()!.array;
+      return panelRegions(style, body).flatMap((r) => {
+        const front = new Set<string>();
+        const shell = r.shell.array;
+        for (let t = 0; t < shell.length; t += 3) {
+          const at = [shell[t]!, shell[t + 1]!, shell[t + 2]!];
+          if (at.every((k) => k < r.verts.length)) front.add(at.map((k) => r.verts[k]!).sort().join());
+        }
+        const dark = new Set(r.verts);
+        let left = 0;
+        for (let t = 0; t < index.length; t += 3) {
+          const at = [index[t]!, index[t + 1]!, index[t + 2]!];
+          if (at.every((v) => dark.has(v)) && !front.has(at.sort().join())) left++;
+        }
+        return left > 0 ? [`${id} ${r.name}: ${left}`] : [];
+      });
+    });
+    expect(bare.join(" | "), "dark triangles no shell covers").toBe("");
+  });
+
   it("when each style's quarter and arch shells are built, then the front layer wears the panel's rest tones and the back layer, its inside once torn, is an unpainted inner panel", () => {
     for (const id of CAR_STYLE_IDS) {
       const body = makeChassisGeometry(CAR_STYLES[id]);

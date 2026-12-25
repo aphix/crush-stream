@@ -38,9 +38,9 @@ export interface PanelRegion {
   lean: number;
   /** Lowest and highest body vertex of the panel (m). */
   span: readonly [number, number];
-  /** The shell's triangles (front, back, rim skirt), shared by every car of the style. */
+  /** The shell's triangles (front, back, rim skirt), shared by every car of the style: `tris` and every other body triangle with all its corners in the panel. */
   shell: THREE.BufferAttribute;
-  /** The same triangles in body vertex ids. */
+  /** The panel's own triangles in body vertex ids: none is another panel's. */
   tris: THREE.BufferAttribute;
 }
 
@@ -112,17 +112,17 @@ function cut(style: BodyStyle, body: THREE.BufferGeometry): PanelRegion[] {
   }
   // An arch's drawn lip (`archLipGeometry`) is skin of its arch: it peels and tears with it.
   const lips = body.userData.archLips as { from: number; perWheel: readonly number[] } | undefined;
+  const index = body.getIndex()!.array;
   if (lips) {
-    const index = body.getIndex()!.array;
     let at = lips.from;
     for (let k = 0; k < lips.perWheel.length; k++) {
       for (const end = at + lips.perWheel[k]!; at < end; at++) tris[PANEL_NAMES[2 + k]!].push(index[at]!);
     }
   }
-  return PANEL_NAMES.map((name) => region(name, tris[name], pos, primer, wheels));
+  return PANEL_NAMES.map((name) => region(name, tris[name], index, pos, primer, wheels));
 }
 
-function region(name: PanelName, ids: number[], pos: Float32Array, primer: Float32Array | undefined, wheels: readonly V3[]): PanelRegion {
+function region(name: PanelName, ids: number[], index: ArrayLike<number>, pos: Float32Array, primer: Float32Array | undefined, wheels: readonly V3[]): PanelRegion {
   const local = new Map<number, number>();
   const verts: number[] = [];
   const tris: number[] = [];
@@ -132,6 +132,13 @@ function region(name: PanelName, ids: number[], pos: Float32Array, primer: Float
     tris.push(l);
   }
   const nv = verts.length;
+  // The primer under a shell is marked by vertex (`setPrimer`): a triangle of the next panel or of the body with all its corners in this one turns dark too, so the shell covers it (2 or 3 a panel, 100 to 430 cm² black beside a panel barely loose).
+  const own = new Set<string>();
+  for (let t = 0; t < ids.length; t += 3) own.add(ids.slice(t, t + 3).sort().join());
+  for (let t = 0; t < index.length; t += 3) {
+    const at = [index[t]!, index[t + 1]!, index[t + 2]!];
+    if (at.every((g) => local.has(g)) && !own.has([...at].sort().join())) tris.push(...at.map((g) => local.get(g)!));
+  }
   // Boundary edges, directed as their triangle has them: the skirt closes the sheet along them.
   const edges = new Set<number>();
   for (let t = 0; t < tris.length; t += 3) for (let e = 0; e < 3; e++) edges.add(tris[t + e]! * 65536 + tris[t + (e + 1) % 3]!);
