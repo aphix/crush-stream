@@ -500,6 +500,8 @@ export const EVADE_PACE_CALM = 1.4;
 export const EVADE_PACE_JUMPY = 2.8;
 export const EVADE_HOLD_SECONDS = 2;
 export const EVADE_LEAST_HOLD_SECONDS = 1;
+/** Numbers a resident takes in `CityState.legBend`. */
+export const LEG_BEND_STRIDE = 6;
 /**
  * Crossing a road at a signal: a walker waits at the kerb for the walk (the cars of the street they cross red, and still red when they are over), up to `MAX_WAITS` times in a leg, and the leg takes that much longer. Some do not: a
  * walker goes against the light with the chance `CROSS_DART_BASE` + `CROSS_DART_JUMPY` x their neuroticism, drawn once for each crossing.

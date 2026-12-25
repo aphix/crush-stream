@@ -280,18 +280,19 @@ export class CivilianCrowd {
     }
     separation.now[0] = seconds;
     separation.resolve();
-    const { x, z, shown } = this.poses;
-    const { wayX, wayZ, spurLeft } = this.placing;
+    const { x, z, shown, onSpur } = this.poses;
+    const { laneWalking, doorStanding, wayX, wayZ, spurLeft } = this.placing;
+    const stoops = this.stoops;
     for (let resident = 0; resident < separation.capacity; resident++) {
       if (shown[resident] === 0) continue;
       x[resident] = separation.drawX[resident]!;
       z[resident] = separation.drawZ[resident]!;
-      if (this.placing.laneWalking[resident] === 1 && this.stoops !== null) this.stoops.keepOut(x, z, resident, wayX, wayZ);
-      if (spurLeft[resident]! >= 0 && this.stoops !== null) this.stoops.leadOut(x, z, resident, spurLeft);
-      if (this.placing.doorStanding[resident] === 1 && this.stoops !== null) {
+      if (stoops === null) continue;
+      if (laneWalking[resident] === 1) stoops.keepOut(x, z, resident, wayX, wayZ);
+      else if (doorStanding[resident] === 1) {
         const pushed = x[resident] !== separation.brainX[resident] || z[resident] !== separation.brainZ[resident];
-        this.stoops.keepOn(x, z, resident, pushed ? BODY_GAP : 0);
-      }
+        stoops.keepOn(x, z, resident, pushed ? BODY_GAP : 0);
+      } else if (onSpur[resident] === 1 && spurLeft[resident]! >= 0) stoops.leadOut(x, z, resident, spurLeft);
     }
     this.noteContacts(seconds);
     this.writeActivity(seconds);

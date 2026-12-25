@@ -1,5 +1,5 @@
 import { detAtan2, hypot2 } from "../../kernel/physics-core.js";
-import { ALARM_DELAY_STEPS_PER_SECOND, ASIDE_SECONDS, CAR_OUT_TICKS, CENTIMETRES_PER_METRE, DECISION_HZ, EVADE_HOLD_SECONDS, EVADE_LEAST_HOLD_SECONDS, EVADE_PACE_CALM, EVADE_PACE_JUMPY, EVADE_REACH, FIGHT_BACK_TICKS, FIGHT_TICKS, LATERAL_FADE_DISTANCE, MAX_PATH_NODES, NEVER_TICK, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { ALARM_DELAY_STEPS_PER_SECOND, ASIDE_SECONDS, CAR_OUT_TICKS, CENTIMETRES_PER_METRE, DECISION_HZ, EVADE_HOLD_SECONDS, EVADE_LEAST_HOLD_SECONDS, EVADE_PACE_CALM, EVADE_PACE_JUMPY, EVADE_REACH, FIGHT_BACK_TICKS, FIGHT_TICKS, LATERAL_FADE_DISTANCE, LEG_BEND_STRIDE, MAX_PATH_NODES, NEVER_TICK, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import type { CityState } from "./civilian-state.ts";
 import { noteNeuroticism } from "./civilian-temperament.ts";
 import { isCrossingBetween } from "./society-crossing.ts";
@@ -133,7 +133,7 @@ function evadeAlarm(state: CityState, resident: number, out: LegPose): void {
 
 /**
  * Writes where resident `resident` stands on its leg at crowd time `seconds` into `out`; false when it is not on a leg then (not yet departed, arrived, no leg, or in the car). A pure function of the row and the time: any frame
- * rate, no allocation; its one memo (`legYaw`, a segment's heading) gives the same value whatever was asked before. A leg by car is a walk to it, standing at it getting in, the drive (nobody on foot), standing at it getting out and a walk from it; the metres walked are worked out here, not in a helper: a helper
+ * rate, no allocation; its memos (`legYaw`, a segment's heading, and `legBend`, its two corners) give the same values whatever was asked before. A leg by car is a walk to it, standing at it getting in, the drive (nobody on foot), standing at it getting out and a walk from it; the metres walked are worked out here, not in a helper: a helper
  * that returns a number boxes it for every civilian every frame.
  * A fight holds the leg until `asideTick`: she goes back along it to where they met, then stands beside it (`asideX`, `asideZ`); from then on she walks it, coming back onto it over `ASIDE_SECONDS`.
  */
@@ -210,24 +210,16 @@ export function legPose(state: CityState, resident: number, seconds: number, out
     return true;
   }
   // Her side of the walk is the offset line of each segment; at a corner two of them meet at their miter, so she runs from the miter at `from` to the one at `to` and keeps her side through the turn.
-  const dirX = spanX / span;
-  const dirZ = spanZ / span;
   const before = step > 0 ? pathNodes[first + step - 1]! : from;
-  MITER[0] = nodeX[from]! - nodeX[before]!;
-  MITER[1] = nodeZ[from]! - nodeZ[before]!;
-  MITER[2] = dirX;
-  MITER[3] = dirZ;
-  cornerMiter();
-  const startX = MITER[4]!;
-  const startZ = MITER[5]!;
   const after = step + 2 < count ? pathNodes[first + step + 2]! : to;
-  MITER[0] = dirX;
-  MITER[1] = dirZ;
-  MITER[2] = nodeX[after]! - nodeX[to]!;
-  MITER[3] = nodeZ[after]! - nodeZ[to]!;
-  cornerMiter();
-  out.x = nodeX[from]! + spanX * along + offset * (startX + (MITER[4]! - startX) * along);
-  out.z = nodeZ[from]! + spanZ * along + offset * (startZ + (MITER[5]! - startZ) * along);
+  const { legBend } = state;
+  const bend = resident * LEG_BEND_STRIDE;
+  // As with the heading's key: all four nodes 0 have no span, so a fresh table holds no stale corner.
+  if (legBend[bend] !== before * 131072 + from || legBend[bend + 1] !== to * 131072 + after) keepBend(state, bend, before, from, to, after);
+  const startX = legBend[bend + 2]!;
+  const startZ = legBend[bend + 3]!;
+  out.x = nodeX[from]! + spanX * along + offset * (startX + (legBend[bend + 4]! - startX) * along);
+  out.z = nodeZ[from]! + spanZ * along + offset * (startZ + (legBend[bend + 5]! - startZ) * along);
   if (fought) drawAside(ints, intBase, out);
   return true;
 }
@@ -256,6 +248,31 @@ function foughtWalk(state: CityState, resident: number): void {
 function drawAside(ints: Int32Array, intBase: number, out: LegPose): void {
   out.x += FOUGHT[2]! * ints[intBase + RESIDENT_INT.asideX]!;
   out.z += FOUGHT[2]! * ints[intBase + RESIDENT_INT.asideZ]!;
+}
+
+/** Writes the nodes of a segment and its two corners' miters into `legBend` from slot `bend`: five roots and twelve divisions for each walker a frame, kept until she is on another segment. */
+function keepBend(state: CityState, bend: number, before: number, from: number, to: number, after: number): void {
+  const { nodeX, nodeZ } = state.map.graph;
+  const { legBend } = state;
+  const spanX = nodeX[to]! - nodeX[from]!;
+  const spanZ = nodeZ[to]! - nodeZ[from]!;
+  const span = hypot2(spanX, spanZ);
+  legBend[bend] = before * 131072 + from;
+  legBend[bend + 1] = to * 131072 + after;
+  MITER[0] = nodeX[from]! - nodeX[before]!;
+  MITER[1] = nodeZ[from]! - nodeZ[before]!;
+  MITER[2] = spanX / span;
+  MITER[3] = spanZ / span;
+  cornerMiter();
+  legBend[bend + 2] = MITER[4]!;
+  legBend[bend + 3] = MITER[5]!;
+  MITER[0] = spanX / span;
+  MITER[1] = spanZ / span;
+  MITER[2] = nodeX[after]! - nodeX[to]!;
+  MITER[3] = nodeZ[after]! - nodeZ[to]!;
+  cornerMiter();
+  legBend[bend + 4] = MITER[4]!;
+  legBend[bend + 5] = MITER[5]!;
 }
 
 /** The corner `cornerMiter` reads (the way in x, z, the way out x, z) and the miter it writes (x, z), per metre of offset to the right of the way walked: a scratch, so no double is boxed to cross the call. */

@@ -21,7 +21,7 @@ export class CrowdPlacing {
   /** The way a walker of the lanes goes (`Stoops.keepOut`): along the graph's edge she is on, of any length; whichever way she faces. */
   readonly wayX: Float32Array;
   readonly wayZ: Float32Array;
-  /** Metres of the door's spur she walks between her and its street end, -1 for one who is on none. */
+  /** For someone on a door's spur (`CrowdPoses.onSpur`): the metres of it between her and its street end as she walks it, -1 as she stands on it and for an animal. */
   readonly spurLeft: Float32Array;
   /** 1 for a resident standing at a stoop's door or flinching on its spur: the ones `Stoops.keepOn` holds on the stone. */
   readonly doorStanding: Uint8Array;
@@ -52,12 +52,12 @@ export class CrowdPlacing {
       present[resident] = 0;
       poses.onSpur[resident] = 0;
       this.laneWalking[resident] = 0;
-      this.spurLeft[resident] = -1;
       this.doorStanding[resident] = 0;
       if (ints[intBase + RESIDENT_INT.species] !== SPECIES.person) {
         this.laneWalking[resident] = placeAnimal(state, resident, seconds, pose, poses, separation, stoops) ? 1 : 0;
         this.wayX[resident] = pose.dirX;
         this.wayZ[resident] = pose.dirZ;
+        this.spurLeft[resident] = -1;
         continue;
       }
       activityReader(state, resident, seconds, reading);
@@ -87,6 +87,7 @@ export class CrowdPlacing {
           poses.onSpur[resident] = stoops.leadsToDoor(reading.fromNode, reading.toNode) ? 1 : 0;
           this.doorStanding[resident] = poses.onSpur[resident] === 1 && !reading.fixed ? 1 : 0;
           this.laneWalking[resident] = poses.onSpur[resident] === 0 && reading.fromNode !== reading.toNode ? 1 : 0;
+          this.spurLeft[resident] = -1;
           this.wayX[resident] = nodeX[reading.toNode]! - nodeX[reading.fromNode]!;
           this.wayZ[resident] = nodeZ[reading.toNode]! - nodeZ[reading.fromNode]!;
         }
@@ -95,8 +96,10 @@ export class CrowdPlacing {
         if (!onLeg || !legPositionAt(state, resident, seconds, pose)) continue;
         poses.onSpur[resident] = stoops !== null && stoops.leadsToDoor(pose.from, pose.to) ? 1 : 0;
         this.laneWalking[resident] = poses.onSpur[resident] === 1 ? 0 : 1;
-        this.wayX[resident] = pose.dirX;
-        this.wayZ[resident] = pose.dirZ;
+        if (stoops !== null) {
+          this.wayX[resident] = pose.dirX;
+          this.wayZ[resident] = pose.dirZ;
+        }
         if (poses.onSpur[resident] === 1) {
           const spurX = nodeX[pose.to]! - nodeX[pose.from]!;
           const spurZ = nodeZ[pose.to]! - nodeZ[pose.from]!;
