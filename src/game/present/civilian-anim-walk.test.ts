@@ -385,6 +385,34 @@ describe("given a civilian who stands and then is set off east at 1.5 m/s by her
   });
 });
 
+describe("given a civilian who walks east at 1.5 m/s and whose brain's spot is 0.7 m further north from one frame to the next, as when a neighbour's push ends", () => {
+  const DT = FRAME_SECONDS;
+  const PUSH_AT = 60;
+  const ASIDE = 0.7;
+  /** The farthest (m) she is drawn moved in a frame: a brisk step aside, 6 m/s. */
+  const MOST = 6 * DT;
+
+  // mutation: sed -i 's/^    const behind = Math.min(left, MAX_LAG + .*/    const behind = Math.min(left, MAX_LAG);/' src/game/present/civilian-anim-smoothing.ts
+  it("when she is drawn, then she steps aside over some frames, not in one, and is within MAX_LAG of her brain's spot again half a second on", () => {
+    const brain = (frame: number, pose: ActivityPose): void => {
+      pose.x = frame * 1.5 * DT;
+      pose.z = frame < PUSH_AT ? 0 : ASIDE;
+      pose.yaw = Math.PI / 2;
+      pose.speed = 1.5;
+    };
+    let was = [0, 0];
+    let most = 0;
+    let lag = -1;
+    drive(DT, PUSH_AT + 60, brain, (pose, frame) => {
+      if (frame > 0) most = Math.max(most, Math.hypot(pose.x - was[0]!, pose.z - was[1]!));
+      was = [pose.x, pose.z];
+      if (frame === PUSH_AT + Math.round(0.5 / DT)) lag = Math.hypot(frame * 1.5 * DT - pose.x, ASIDE - pose.z);
+    });
+    expect(most, "the farthest she is drawn moved in a frame (m)").toBeLessThan(MOST);
+    expect(lag, "how far behind she is half a second on (m)").toBeLessThanOrEqual(MAX_LAG);
+  });
+});
+
 describe("given a civilian drawn standing whose brain puts her five metres away in one frame", () => {
   it("when the next frame is drawn, then she is there at once, facing as the brain says", () => {
     expect(TELEPORT, "a jump this far is no walk").toBeLessThan(5);

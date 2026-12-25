@@ -197,7 +197,7 @@ const HOT = {
   "src/game/present/paint-dents.ts": ["lay", "blurFaces", "layTriangle", "fillTriangle", "blurFace", "creaseFace"],
   "src/game/ai/civilians/civilian-leg.ts": ["legPose", "legPositionAt", "waitedWalk", "evadeAlarm", "cornerMiter"],
   "src/game/world/openworld/openworld-facade-solids.ts": ["hasStoop", "isRowhome"],
-  "src/game/world/openworld/openworld-stoops.ts": ["liftFeet", "leadsToDoor", "keepOut", "keepOn"],
+  "src/game/world/openworld/openworld-stoops.ts": ["liftFeet", "leadsToDoor", "keepOut", "leadOut", "keepOn"],
   "src/game/ai/civilians/civilian-crowd.ts": ["step", "separate", "noteContacts", "startBump", "writeActivity", "mayPush", "raisePush", "raiseBearingPush", "advanceBrain", "raiseCrimes", "findHits", "findPunches", "isAnimal"],
   "src/game/ai/civilians/crowd-placing.ts": ["fillPoses", "describe", "liftWalkers", "keepOverlaidOut"],
   "src/game/ai/civilians/crowd-aftermath.ts": ["watchApproach", "raiseDangers", "raiseAmbulanceCalls"],

@@ -13,6 +13,12 @@ const STOOP_MIDDLE = STOOP.run / 2;
 const CELL_KEYS = 4096;
 /** A walker on the sidewalk is kept this far (m) beyond a stoop's foot: half a body and the drawn walk's lag. */
 const KEEP_CLEAR = 0.6;
+/** Over this much (m) of a door's spur before its street end the walker is led out to where the lane's walkers are kept (`leadOut`). */
+const LEAD_OUT = 1;
+/** Scratch of `leadOut`: the spur's street end, and where the lane's walkers are kept from it. */
+const END_X = new Float32Array(1);
+const END_Z = new Float32Array(1);
+const END_YAW = new Float32Array(1);
 /** Someone standing at a stoop's door keeps this far (m) in from the stone's side: about half her stance. */
 const EDGE_KEEP = 0.15;
 /** The landing is flat to this far (m) out, where the climb of its riser begins; someone who gives way farther stands on the middle of the step below, this far out, not on the edge between. */
@@ -38,6 +44,7 @@ export class Stoops {
   private readonly frontZ: Float64Array;
   private readonly cosYaw: Float64Array;
   private readonly sinYaw: Float64Array;
+  private readonly yaw: Float64Array;
   private readonly doors: Uint8Array;
 
   /** `frontages` are the stoops, `doorNodes` the walk graph's nodes of their doors. */
@@ -46,6 +53,7 @@ export class Stoops {
     this.frontZ = Float64Array.from(frontages, (frontage) => frontage.z);
     this.cosYaw = Float64Array.from(frontages, (frontage) => detCos(frontage.yaw));
     this.sinYaw = Float64Array.from(frontages, (frontage) => detSin(frontage.yaw));
+    this.yaw = Float64Array.from(frontages, (frontage) => frontage.yaw);
     this.doors = new Uint8Array(doorNodes.reduce((most, node) => Math.max(most, node + 1), 0));
     for (const node of doorNodes) this.doors[node] = 1;
     for (let house = 0; house < frontages.length; house++) this.register(house);
@@ -80,8 +88,11 @@ export class Stoops {
     }
   }
 
-  /** A sidewalk walker at (`xs[at]`, `zs[at]`) who would stand on a stoop, or within `KEEP_CLEAR` of its foot, is moved straight out from the facade until she is clear. Past the stoop's sides the keep-out narrows at 45 degrees, so she slides round it. */
-  keepOut(xs: Float32Array, zs: Float32Array, at: number): void {
+  /**
+   * A sidewalk walker at (`xs[at]`, `zs[at]`) who would stand on a stoop, or within `KEEP_CLEAR` of its foot, is moved straight out from the facade until she is clear. Past the stoop's sides the keep-out narrows at 45 degrees, so she slides round it
+   * as she walks along the front; one who walks by the house's side (`yaws[at]` nearer square to the front than along it) is clear of the stone and is not moved: held at the front's line, she was let go 1.8 m on in one frame.
+   */
+  keepOut(xs: Float32Array, zs: Float32Array, yaws: Float32Array, at: number): void {
     const x = xs[at]!;
     const z = zs[at]!;
     const houses = this.cells.get(cellKey(Math.floor(x / CELL), Math.floor(z / CELL)));
@@ -92,12 +103,30 @@ export class Stoops {
       const dz = z - this.frontZ[house]!;
       const out = dx * this.cosYaw[house]! - dz * this.sinYaw[house]!;
       const across = Math.abs(dx * this.sinYaw[house]! + dz * this.cosYaw[house]! - DOOR.across);
-      const need = STOOP.run + KEEP_CLEAR - Math.max(0, across - STOOP.width / 2);
+      const beside = across - STOOP.width / 2;
+      const need = STOOP.run + KEEP_CLEAR - Math.max(0, beside);
       if (out < -DOOR_DEPTH || out >= need) continue;
+      const halfTurns = (yaws[at]! - this.yaw[house]!) / Math.PI;
+      const square = Math.abs(halfTurns - Math.floor(halfTurns) - 0.5) < 0.25;
+      if (beside > 0 && square) continue;
       xs[at] = x + (need - out) * this.cosYaw[house]!;
       zs[at] = z - (need - out) * this.sinYaw[house]!;
       return;
     }
+  }
+
+  /** Someone on her door's spur at (`xs[at]`, `zs[at]`): its street end, graph node `node`, is nearer the foot of the steps than `keepOut` lets the lane's walkers, so the spur's last `LEAD_OUT` m take her out to their line, not the first frame of her walk on it (0.7 m). */
+  leadOut(xs: Float32Array, zs: Float32Array, at: number, nodeX: Float32Array, nodeZ: Float32Array, node: number): void {
+    const dx = xs[at]! - nodeX[node]!;
+    const dz = zs[at]! - nodeZ[node]!;
+    const near = 1 - Math.sqrt(dx * dx + dz * dz) / LEAD_OUT;
+    if (near <= 0) return;
+    END_X[0] = nodeX[node]!;
+    END_Z[0] = nodeZ[node]!;
+    this.keepOut(END_X, END_Z, END_YAW, 0);
+    const share = near * near * (3 - 2 * near);
+    xs[at] = xs[at]! + (END_X[0]! - nodeX[node]!) * share;
+    zs[at] = zs[at]! + (END_Z[0]! - nodeZ[node]!) * share;
   }
 
   /** Someone standing at a stoop's door at (`xs[at]`, `zs[at]`) whom a push or a flinch took past the stone's side or through the house's face is held at that edge: past it she would drop to the street. Held at the side by a neighbour's push she gives way down the steps instead, until she is `gap` m from the neighbour (0: nobody pushed her). */

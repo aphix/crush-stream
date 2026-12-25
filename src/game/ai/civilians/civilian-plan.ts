@@ -93,9 +93,18 @@ function ticksOpen(state: CityState, place: number, resident: number, tick: numb
   return limit;
 }
 
+/**
+ * What she gets of a stay of `ticks` at `place`, reached at tick `arrive`: cut to end when it shuts for a `customer`, and when its staff close up for one who works there. 0, the door closed to her, where less is left than the walk to its farthest
+ * seat takes: with a tick left of it she was drawn through the room and out again in half a second.
+ */
+export function stayOnArrival(state: CityState, resident: number, place: number, arrive: number, ticks: number, customer: boolean): number {
+  const left = customer ? ticksOpen(state, place, resident, arrive, ticks) : place === intAt(state, resident, RESIDENT_INT.work) ? staffTicksLeft(state, place, arrive, ticks) : ticks;
+  return left < ticks && left < longestWalkOutTicks(state, resident, place) ? 0 : left;
+}
+
 /** A stay of `ticks` at `place`, cut to end when it shuts for a `guest` (a customer there, not staff, not at home) and when its staff close up for one who works there; a place already shut keeps the whole stay. */
 function stayTicks(state: CityState, place: number, resident: number, guest: boolean, tick: number, ticks: number): number {
-  const open = guest ? ticksOpen(state, place, resident, tick, ticks) : place === intAt(state, resident, RESIDENT_INT.work) ? staffTicksLeft(state, place, tick, ticks) : ticks;
+  const open = guest ? stayOnArrival(state, resident, place, tick, ticks, true) : place === intAt(state, resident, RESIDENT_INT.work) ? staffTicksLeft(state, place, tick, ticks) : ticks;
   return open > 0 ? open : ticks;
 }
 
@@ -369,7 +378,7 @@ function planLeg(state: CityState, resident: number, tick: number, destination: 
   const start = out >= 0 ? out : tick + walkOutTicks(state, resident, current, left);
   const legTicks = byCar ? timeCarLeg(state, resident, start, owner, stand, destination, metres) : Math.max(1, ticksOf(metres / state.floats[floatBase + RESIDENT_FLOAT.speed]!)) + planWaits(state, resident, start);
   const arrive = start + legTicks;
-  const stay = customer ? ticksOpen(state, destination, resident, arrive, Math.max(1, dwellTicks)) : destination === state.ints[base + RESIDENT_INT.work] ? staffTicksLeft(state, destination, arrive, Math.max(1, dwellTicks)) : Math.max(1, dwellTicks);
+  const stay = stayOnArrival(state, resident, destination, arrive, Math.max(1, dwellTicks), customer);
   // A leg from a door she found shut (a stay of 0) or stood outside at is not drawn coming out of it.
   if (out < 0 && (state.ints[base + RESIDENT_INT.nextDecisionTick] === state.ints[base + RESIDENT_INT.arriveTick] || isOutdoorPurpose(state.ints[base + RESIDENT_INT.legPurpose]!))) state.ints[base + RESIDENT_INT.flags] |= FLAG.fromOutside;
   else state.ints[base + RESIDENT_INT.flags] &= ~FLAG.fromOutside;
@@ -538,7 +547,8 @@ export function decideResident(state: CityState, resident: number, tick: number)
   const guest = !atWork && current !== home;
   // Outside a place's hours (its sign shows it shut), wrecked, or in a room full but for her (every seat and standing spot held, none hers), a customer is not kept inside it; nor is staff once the place has closed up or been wrecked: with nowhere else to go she goes home. A named resident whose walk home would make her miss her appointment waits at the shut place's door instead (`shutOut`): a stay outside is not a stay in it.
   const closedUp = atWork && (!isOpen(state, current, tick) || staffTicksLeft(state, current, tick, 1) === 0);
-  const shutNow = !isOpen(state, current, tick) || !withinHours(state, current, tick);
+  // Shut to her already in its last moments (`stayOnArrival`): she had the door closed on her, or has had her time in it, and another round of a tick or two would run her through the room.
+  const shutNow = !isOpen(state, current, tick) || stayOnArrival(state, resident, current, tick, TICKS_PER_GAME_HOUR, true) === 0;
   const mustLeave = (guest || closedUp) && home !== NO_PLACE && (closedUp || shutNow || fullBesideHer(state, resident, current));
   const fitsHome = !mustLeave || !named || walkFitsBeforeAppointment(state, resident, tick, current, home);
   const shutIn = mustLeave && fitsHome;

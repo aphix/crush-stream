@@ -14,6 +14,7 @@ import { newAppointmentSlot, nextAppointment } from "./civilian-story.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { createCityState } from "./society.ts";
 import { intAt, needsWith, placeIn, stageResident } from "./society.test-util.ts";
+import { LEFT_DOOR, walkInTicks } from "./society-aisle.ts";
 import { walkMetres } from "./society-cars.ts";
 import { VENUE, isOutdoorPurpose } from "./society-venues.ts";
 
@@ -103,6 +104,36 @@ describe("given the neighbourhood living three game days (Jamal hands out flyers
         }
       }
       expect([...inShut], `staying in a shut place (seed ${seed})`).toEqual([]);
+    }
+  });
+});
+
+describe("given the neighbourhood's customers over three game days, coming to places at every minute of their hours, the last ones too", () => {
+  // mutation: sed -i 's/ && left < longestWalkOutTicks(state, resident, place) ? 0 : left;/ \&\& left < 0 ? 0 : left;/' src/game/ai/civilians/civilian-plan.ts
+  it("when each comes in at a place's door, then she has the time to walk in: nobody is drawn running through a room that is about to shut", () => {
+    for (const seed of [5, 7, 11]) {
+      const state = createCityState(seed, map, RESIDENTS);
+      const seen = new Int32Array(state.capacity).fill(-1);
+      const rushed: string[] = [];
+      let cameIn = 0;
+      for (let tick = 0; tick < 3 * TICKS_PER_GAME_DAY; tick++) {
+        computeTick(state, tick);
+        // The cast keep appointments, which cut a stay to any length.
+        for (let resident = state.cast.length; resident < state.capacity; resident++) {
+          const arrive = intAt(state, resident, RESIDENT_INT.arriveTick);
+          const place = intAt(state, resident, RESIDENT_INT.place);
+          if (arrive !== tick || seen[resident] === tick || intAt(state, resident, RESIDENT_INT.alive) === 0 || map.places[place]!.aisle === undefined) continue;
+          if (place === intAt(state, resident, RESIDENT_INT.home) || place === intAt(state, resident, RESIDENT_INT.work) || isOutdoorPurpose(intAt(state, resident, RESIDENT_INT.legPurpose))) continue;
+          seen[resident] = tick;
+          const fromDoor = intAt(state, resident, RESIDENT_INT.pathCount) > 0 || intAt(state, resident, RESIDENT_INT.leftSpot) === LEFT_DOOR;
+          const stay = intAt(state, resident, RESIDENT_INT.nextDecisionTick) - arrive;
+          if (!fromDoor || stay === 0) continue;
+          cameIn++;
+          if (stay < walkInTicks(state, resident, place)) rushed.push(`${resident} in ${map.places[place]!.name} at tick ${tick} for ${stay}`);
+        }
+      }
+      expect(cameIn, `control: customers who came in (seed ${seed})`).toBeGreaterThan(100);
+      expect(rushed.length, `seed ${seed}: ${rushed.slice(0, 5).join("; ")}`).toBe(0);
     }
   });
 });

@@ -3,7 +3,7 @@ import { hypot2 } from "../../kernel/physics-core.js";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { tickAt } from "./civilian-clock.ts";
-import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, FIGHT_BACK_TICKS, FIGHT_TICKS, NEED, PURPOSE } from "./civilian-constants.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, FIGHT_BACK_TICKS, FIGHT_TICKS, HOURS_PER_GAME_DAY, NEED, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { PACE, sendAlong, streetEdge, waitAtKerb } from "./civilian-crowd-contact.test-util.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
@@ -150,6 +150,36 @@ function live(meeting: Meeting, ending: Ending) {
   late.step(over + 5, [], false);
   return { widest: Math.max(...tracks.map((track) => track.widest)), frames: Math.min(...tracks.map((track) => track.frames)), swings, onward, secondShown: guest.poses.shown[second]!, digests: [host, guest, late].map((crowd) => stateDigest(crowd.state)) };
 }
+
+describe("given someone on her way to a shop for a short stay who comes back for a fight that lasts longer than the stay", () => {
+  // mutation: sed -i 's/ + Math.min(stay, SHORTEST_STAY));/);/' src/game/ai/civilians/society-reactions.ts
+  it("when she gets there late, then she still has the whole of her stay, and in a longer one at least half a minute, and where the shop has shut meanwhile none: nobody is drawn through a room in half a second, nor into a shut shop", () => {
+    for (const { planned, least, shuts } of [{ planned: 20, least: 20, shuts: false }, { planned: 60, least: 60, shuts: false }, { planned: 90, least: 60, shuts: false }, { planned: 90, least: 0, shuts: true }]) {
+      const crowd = newCrowd(map);
+      const first = firstOfPair(crowd, tickAt(passingADoor.raiseAt + EVENT_LEAD_TICKS / DECISION_HZ), false);
+      const row = (first + 1) * RESIDENT_INT_STRIDE;
+      const { ints } = crowd.state;
+      crowd.step(STAGED, [], true);
+      talkingAtADoor.stage(crowd, first, first + 1);
+      sendResidentTo(crowd.state, first + 1, tickAt(STAGED), BODEGA, NEED.food, planned);
+      expect([ints[row + RESIDENT_INT.home], ints[row + RESIDENT_INT.work]], "control: she is a customer there").not.toContain(BODEGA);
+      const arrived = ints[row + RESIDENT_INT.arriveTick]!;
+      const hours = crowd.state.venues.hourWeight.subarray(BODEGA * HOURS_PER_GAME_DAY, (BODEGA + 1) * HOURS_PER_GAME_DAY);
+      const wereOpen = hours.slice();
+      hours.fill(shuts ? 0 : 1);
+      for (let seconds = STAGED + FRAME; seconds <= passingADoor.raiseAt + 60; seconds += FRAME) {
+        crowd.step(seconds, [], true);
+        if (seconds === passingADoor.raiseAt) passingADoor.raise(crowd, first, first + 1);
+        if (ints[row + RESIDENT_INT.asideTick] !== 0 && seconds * DECISION_HZ > ints[row + RESIDENT_INT.asideTick]! + 1) break;
+      }
+      hours.set(wereOpen);
+      const left = ints[row + RESIDENT_INT.nextDecisionTick]! - ints[row + RESIDENT_INT.arriveTick]!;
+      expect(ints[row + RESIDENT_INT.arriveTick]! - arrived, `a stay of ${planned} ticks: how much later she arrives (ticks)`).toBeGreaterThan(planned === 20 ? 20 : 30);
+      if (shuts) expect(`${left}/${ints[row + RESIDENT_INT.seat]}`, "the shop shut meanwhile: her stay (ticks) and her seat").toBe(`0/${NO_SEAT}`);
+      else expect(left, `a stay of ${planned} ticks: what is left of it (ticks)`).toBeGreaterThanOrEqual(least);
+    }
+  });
+});
 
 describe("given two people who come to blows, on the host's screen, on a guest's, and on a peer's who hears of it only at the end", () => {
   const cases = [

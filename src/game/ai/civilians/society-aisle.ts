@@ -78,10 +78,24 @@ function edgeYaw(aisle: Float32Array, node: number, up: boolean): void {
   AISLE_WALK[WALK.yaw] = up ? yaw : yaw > 0 ? yaw - Math.PI : yaw + Math.PI;
 }
 
+/** Two spots of a room no farther apart (m) are walked between straight across, not by way of the aisle: from a buying lane to every spot and seat this near nothing stands between, and round by the aisle it was up to 7 m for a step of 0.8. */
+export const ACROSS = 1.7;
+
 /** Where a walk along `aisle` is, `WALK.share` of the way: from its start to the nearest node, through the tree, from the nearest node to its end. Writes its point, heading (an edge's; on a free end the edge next to it, else the `WALK.yaw` given), metres walked and length. */
 export function walkAisle(aisle: Float32Array): void {
   const toX = AISLE_WALK[WALK.toX]!;
   const toZ = AISLE_WALK[WALK.toZ]!;
+  const acrossX = toX - AISLE_WALK[WALK.fromX]!;
+  const acrossZ = toZ - AISLE_WALK[WALK.fromZ]!;
+  const across = Math.sqrt(acrossX * acrossX + acrossZ * acrossZ);
+  if (across <= ACROSS) {
+    // Facing as she will stand there: a step or two back or aside from the counter.
+    AISLE_WALK[WALK.length] = across;
+    AISLE_WALK[WALK.walked] = AISLE_WALK[WALK.share]! * across;
+    AISLE_WALK[WALK.x] = toX - acrossX * (1 - AISLE_WALK[WALK.share]!);
+    AISLE_WALK[WALK.z] = toZ - acrossZ * (1 - AISLE_WALK[WALK.share]!);
+    return;
+  }
   const a = nearestNode(aisle, WALK.fromX);
   const b = nearestNode(aisle, WALK.toX);
   const top = meeting(aisle, a, b);

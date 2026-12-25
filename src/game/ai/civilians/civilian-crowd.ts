@@ -280,12 +280,14 @@ export class CivilianCrowd {
     }
     separation.now[0] = seconds;
     separation.resolve();
-    const { x, z, shown } = this.poses;
+    const { x, z, yaw, shown } = this.poses;
+    const { nodeX, nodeZ } = this.map.graph;
     for (let resident = 0; resident < separation.capacity; resident++) {
       if (shown[resident] === 0) continue;
       x[resident] = separation.drawX[resident]!;
       z[resident] = separation.drawZ[resident]!;
-      if (this.placing.laneWalking[resident] === 1 && this.stoops !== null) this.stoops.keepOut(x, z, resident);
+      if (this.placing.laneWalking[resident] === 1 && this.stoops !== null) this.stoops.keepOut(x, z, yaw, resident);
+      if (this.placing.spurEnd[resident]! >= 0 && this.stoops !== null) this.stoops.leadOut(x, z, resident, nodeX, nodeZ, this.placing.spurEnd[resident]!);
       if (this.placing.doorStanding[resident] === 1 && this.stoops !== null) {
         const pushed = x[resident] !== separation.brainX[resident] || z[resident] !== separation.brainZ[resident];
         this.stoops.keepOn(x, z, resident, pushed ? BODY_GAP : 0);

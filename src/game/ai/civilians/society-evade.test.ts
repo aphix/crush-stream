@@ -20,7 +20,7 @@ import {
   RESIDENT_INT_STRIDE,
 } from "./civilian-constants.ts";
 import { PACE, people, sendAlong, type StreetEdge } from "./civilian-crowd-contact.test-util.ts";
-import { newCrowd } from "./civilian-crowd.test-util.ts";
+import { FRAME_SECONDS, newCrowd } from "./civilian-crowd.test-util.ts";
 import { applyReactionEvents, queueEvents } from "./civilian-events.ts";
 import { buildFixtureMap } from "./civilian-graph.test-util.ts";
 import { LegPose, legPose } from "./civilian-leg.ts";
@@ -139,6 +139,27 @@ describe("given a walker who has gone seven tenths of the way over a road crossi
     expect([at.speed, at.evading].join("/"), "speed and evading while they wait").toBe([0, true].join("/"));
     const level = along(stage, CROSSING, CROSSING.length / PACE + 0.25);
     expect([level.speed.toFixed(5), level.evading].join("/"), "speed and evading once the schedule is level").toBe([PACE.toFixed(5), false].join("/"));
+  });
+});
+
+describe("given a walker whose walk ends at the far kerb and who has gone three tenths of the way over when a hazard is seen near it", () => {
+  // mutation: sed -i 's/const speed = run \* until < left ? .* : run;/const speed = run;/' src/game/ai/civilians/civilian-leg.ts
+  it("when they have run back and waited, then they run forward fast enough to be at the end as their walk ends: not set down there from metres off", () => {
+    const stage = walkerOn(CROSSING, 0.3);
+    const arrive = Math.ceil((CROSSING.length / PACE) * DECISION_HZ);
+    stage.state.ints[stage.resident * RESIDENT_INT_STRIDE + RESIDENT_INT.arriveTick] = arrive;
+    const back = (paceOf(stage.state, stage.resident) * stage.startSeconds) / runOf(stage.state, stage.resident);
+    const off = stage.startSeconds + back + EVADE_HOLD_SECONDS;
+    expect(off, "control: they set off again before the walk ends (s)").toBeLessThan(arrive / DECISION_HZ - 0.5);
+    expect(along(stage, CROSSING, off - 0.1).walked, "control: back at the kerb they came from (m)").toBeCloseTo(0, 2);
+    let was = along(stage, CROSSING, off).walked;
+    let most = 0;
+    for (let seconds = off + FRAME_SECONDS; seconds < arrive / DECISION_HZ; seconds += FRAME_SECONDS) {
+      const { walked } = along(stage, CROSSING, seconds);
+      most = Math.max(most, walked - was);
+      was = walked;
+    }
+    expect(CROSSING.length - was, "metres short of the end in the walk's last frame").toBeLessThan(2 * most);
   });
 });
 

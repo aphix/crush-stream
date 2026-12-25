@@ -58,7 +58,7 @@ function waitedWalk(state: CityState, resident: number, out: LegPose): void {
 /**
  * A walker on a road crossing when a hazard was seen near it (its row's `alarmTick`, the moment it noticed, and the spot): `out.walked` (on the schedule, at `out.clock`) is where it really is, clearing the road to the nearer
  * kerb at a hurry or a run by its neuroticism, `out.speed` how fast it goes (negative backwards) and `out.evading` that it is not on its schedule. Ahead: it runs to the kerb and waits for the schedule to come level. Behind: it
- * runs back, waits `EVADE_HOLD_SECONDS`, and runs forward to meet the schedule. A pure function of the row and the time.
+ * runs back, waits `EVADE_HOLD_SECONDS`, and runs forward to meet the schedule, by the walk's end at the latest. A pure function of the row and the time.
  */
 function evadeAlarm(state: CityState, resident: number, out: LegPose): void {
   const { ints, floats, pathNodes, pathDistance } = state;
@@ -118,11 +118,15 @@ function evadeAlarm(state: CityState, resident: number, out: LegPose): void {
     out.walked = kerbBehind;
     out.speed = 0;
   } else {
-    const caught = kerbBehind + run * (since - backTime - EVADE_HOLD_SECONDS);
+    // Near the walk's end her run would not catch the schedule before it: she goes as fast as it takes, or she was set down at the door from up to 5 m off.
+    const left = pathDistance[first + count - 1]! - kerbBehind;
+    const until = ints[intBase + RESIDENT_INT.arriveTick]! / DECISION_HZ - startSeconds - backTime - EVADE_HOLD_SECONDS;
+    const speed = run * until < left ? left / Math.max(until, 1 / DECISION_HZ) : run;
+    const caught = kerbBehind + speed * (since - backTime - EVADE_HOLD_SECONDS);
     if (caught >= out.walked) out.evading = false;
     else {
       out.walked = caught;
-      out.speed = run;
+      out.speed = speed;
     }
   }
 }

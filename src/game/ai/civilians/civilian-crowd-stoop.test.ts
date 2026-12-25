@@ -201,12 +201,68 @@ describe("given a rowhome whose stoop runs out across the sidewalk a resident wa
     const place = (out: number, across: number): [Float32Array, Float32Array] => [Float32Array.of(HOUSE.x + cos * out + sin * across), Float32Array.of(HOUSE.z - sin * out + cos * across)];
     const read = (xs: Float32Array, zs: Float32Array) => ({ out: (xs[0]! - HOUSE.x) * cos - (zs[0]! - HOUSE.z) * sin, across: (xs[0]! - HOUSE.x) * sin + (zs[0]! - HOUSE.z) * cos });
     const [x, z] = place(STOOP.run / 2, DOOR.across);
-    stoops.keepOut(x, z, 0);
+    const alongFront = Float32Array.of(HOUSE.yaw);
+    stoops.keepOut(x, z, alongFront, 0);
     expect(read(x, z).out, "out from the facade").toBeCloseTo(STOOP.run + 0.6, 3);
     expect(read(x, z).across, "the same line across").toBeCloseTo(DOOR.across, 3);
     const [sx, sz] = place(STOOP.run / 2, DOOR.across + 3);
-    stoops.keepOut(sx, sz, 0);
+    stoops.keepOut(sx, sz, alongFront, 0);
     expect(read(sx, sz).out, "3 m to the side: not moved").toBeCloseTo(STOOP.run / 2, 3);
+  });
+});
+
+describe("given a corner rowhome and a resident who walks down the street at its side, 0.7 m clear of its stoop's stone", () => {
+  /** A frame of her walk (m), and as much again for a corner's rounding. */
+  const FRAME_S = 1 / FRAME_HZ;
+  const MOST_M = 2 * PACE * FRAME_S;
+  const CLEAR_M = 0.7;
+
+  // mutation: sed -i '/^      if (beside > 0 \&\& square) continue;/d' src/game/world/openworld/openworld-stoops.ts
+  for (const side of [-1, 1]) {
+    it(`when she passes the front's line with the stoop on her ${side < 0 ? "left" : "right"}, then she walks on: no frame moves her more than two of her steps' worth`, () => {
+      const mid = EDGE.length / 2;
+      const beside = DOOR.across + side * (STOOP.width / 2 + CLEAR_M);
+      const house: Frontage = { ...HOUSE, x: START.x + EDGE.dirX * mid - detSin(HOUSE_YAW) * beside, z: START.z + EDGE.dirZ * mid - detCos(HOUSE_YAW) * beside };
+      const { crowd, person } = leaving(new Stoops([house]));
+      const { x, z, shown } = crowd.poses;
+      let most = 0;
+      let passed = 0;
+      for (let t = (mid - 3) / PACE; t <= (mid + 3) / PACE; t += FRAME_S) {
+        const [fromX, fromZ] = [x[person]!, z[person]!];
+        const drawn = shown[person] === 1;
+        crowd.step(t, [], true);
+        if (!drawn) continue;
+        passed++;
+        most = Math.max(most, hypot2(x[person]! - fromX, z[person]! - fromZ));
+      }
+      expect(passed, "frames of her walk past the front").toBeGreaterThan(100);
+      expect(most, "the farthest she moves in a frame (m)").toBeLessThan(MOST_M);
+    });
+  }
+});
+
+describe("given a rowhome whose door's spur ends 0.2 m past the foot of its stoop, 0.4 m nearer than the sidewalk's walkers are kept", () => {
+  const FRAME_S = 1 / FRAME_HZ;
+  const PAST_FOOT = 0.2;
+  const KEPT = 0.6;
+
+  // mutation: sed -i 's/ this.stoops.leadOut(.*/ ;/' src/game/ai/civilians/civilian-crowd.ts
+  it("when she walks down it to the street, then its last metre leads her out to the walkers' line, by no more than two of her steps' worth in a frame", () => {
+    const back = EDGE.length - STOOP.run - PAST_FOOT;
+    const house: Frontage = { ...HOUSE, x: HOUSE.x + EDGE.dirX * back, z: HOUSE.z + EDGE.dirZ * back };
+    const { crowd, person } = leaving(new Stoops([house], [EDGE.from]));
+    const out = (): number => (crowd.poses.x[person]! - START.x) * EDGE.dirX + (crowd.poses.z[person]! - START.z) * EDGE.dirZ - back;
+    crowd.step((EDGE.length - 1) / PACE, [], true);
+    expect(out(), "a metre before its end: where her walk has her").toBeCloseTo(STOOP.run + PAST_FOOT - 1, 1);
+    let was = out();
+    let most = 0;
+    for (let t = (EDGE.length - 1) / PACE + FRAME_S; t < EDGE.length / PACE; t += FRAME_S) {
+      crowd.step(t, [], true);
+      most = Math.max(most, out() - was);
+      was = out();
+    }
+    expect(was, "out from the facade at the spur's end (m)").toBeGreaterThan(STOOP.run + KEPT - 0.05);
+    expect(most, "the farthest she moves out in a frame (m)").toBeLessThan(2 * PACE * FRAME_S);
   });
 });
 

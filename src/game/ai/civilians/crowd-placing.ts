@@ -18,6 +18,8 @@ export type DriverDoors = (resident: number, code: number, out: DoorSpot) => boo
 export class CrowdPlacing {
   /** 1 for a resident walking or flinching on a leg that is not a door's spur: the ones `Stoops.keepOut` moves. */
   readonly laneWalking: Uint8Array;
+  /** The graph node at the street end of the door's spur she walks, -1 for one who is on none. */
+  readonly spurEnd: Int32Array;
   /** 1 for a resident standing at a stoop's door or flinching on its spur: the ones `Stoops.keepOn` holds on the stone. */
   readonly doorStanding: Uint8Array;
   private readonly door: DoorSpot = { x: 0, z: 0, yaw: 0, feetY: 0, surfaceY: 0, floorY: 0 };
@@ -26,6 +28,7 @@ export class CrowdPlacing {
 
   constructor(capacity: number) {
     this.laneWalking = new Uint8Array(capacity);
+    this.spurEnd = new Int32Array(capacity);
     this.doorStanding = new Uint8Array(capacity);
   }
 
@@ -43,6 +46,7 @@ export class CrowdPlacing {
       present[resident] = 0;
       poses.onSpur[resident] = 0;
       this.laneWalking[resident] = 0;
+      this.spurEnd[resident] = -1;
       this.doorStanding[resident] = 0;
       if (ints[intBase + RESIDENT_INT.species] !== SPECIES.person) {
         this.laneWalking[resident] = placeAnimal(state, resident, seconds, pose, poses, separation, stoops) ? 1 : 0;
@@ -81,6 +85,7 @@ export class CrowdPlacing {
         if (!onLeg || !legPositionAt(state, resident, seconds, pose)) continue;
         poses.onSpur[resident] = stoops !== null && stoops.leadsToDoor(pose.from, pose.to) ? 1 : 0;
         this.laneWalking[resident] = poses.onSpur[resident] === 1 ? 0 : 1;
+        if (poses.onSpur[resident] === 1) this.spurEnd[resident] = stoops!.leadsToDoor(pose.from, pose.from) ? pose.to : pose.from;
         brainX[resident] = pose.x;
         brainZ[resident] = pose.z;
         velocityX[resident] = pose.dirX * pose.speed;
@@ -122,10 +127,10 @@ export function liftWalkers(stoops: Stoops | null, poses: CrowdPoses, separation
 /** The residents the overlay moved off the spot `separate` drew (the law's suspects, running or led) are kept out of the stoops like the lane's walkers, unless the overlay marked them `onSpur` (the law's walkers, on the graph: lifted, not moved): the rest still stand where `separate` left them and are not touched. */
 export function keepOverlaidOut(stoops: Stoops | null, poses: CrowdPoses, separation: CrowdSeparation): void {
   if (stoops === null) return;
-  const { x, z, shown, onSpur } = poses;
+  const { x, z, yaw, shown, onSpur } = poses;
   const { drawX, drawZ } = separation;
   for (let resident = 0; resident < separation.capacity; resident++) {
     if (shown[resident] === 0 || onSpur[resident] === 1 || (x[resident] === drawX[resident] && z[resident] === drawZ[resident])) continue;
-    stoops.keepOut(x, z, resident);
+    stoops.keepOut(x, z, yaw, resident);
   }
 }

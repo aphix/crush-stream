@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { hypot2 } from "../../kernel/physics-core.js";
 import { BODY_GAP } from "../../ai/civilians/civilian-crowd-constants.ts";
+import { ACROSS, AISLE_WALK, WALK, walkAisle } from "../../ai/civilians/society-aisle.ts";
 import { buildVenueIndex, isSeatedVenue } from "../../ai/civilians/society-venues.ts";
 import { interiorSolids, planInterior } from "./interior-plan.ts";
 import { layOutLots } from "./openworld-lots.ts";
@@ -90,6 +91,39 @@ function walkCrosses(aisle: Float32Array, solids: readonly { x0: number; x1: num
 }
 
 describe("given the aisle of every shop, coffee shop, bar and office of the neighbourhood with a serving counter", () => {
+  // mutation: sed -i 's/^  if (across <= ACROSS) {/  if (across < 0) {/' src/game/ai/civilians/society-aisle.ts
+  it("when a buying lane and a standing spot or seat 1.7 m or less from it are walked between, then she goes straight across, and nothing stands in the way", () => {
+    const found: string[] = [];
+    let pairs = 0;
+    for (const place of map.places.filter((entry) => entry.counter !== undefined)) {
+      const floor = planInterior(place).floors[0]!;
+      const solids = interiorSolids(place).filter((solid) => solid.y1 > floor + BODY_LOW && solid.y0 < floor + BODY_HIGH);
+      const spots = place.standSpots!;
+      const seats = place.seats ?? new Float32Array(0);
+      const ends: [x: number, z: number][] = [];
+      for (let spot = 0; spot < STAND_COLUMNS + STAND_SPOTS; spot++) ends.push([spots[spot * 2]!, spots[spot * 2 + 1]!]);
+      for (let seat = 0; seat < seats.length; seat += SEAT_STRIDE) if (seats[seat + 3]! <= place.counter![3]!) ends.push([seats[seat]!, seats[seat + 1]!]);
+      for (let lane = 0; lane < STAND_COLUMNS; lane++) {
+        const [fromX, fromZ] = ends[lane]!;
+        for (const [toX, toZ] of ends) {
+          const straight = hypot2(toX - fromX, toZ - fromZ);
+          if (straight === 0 || straight > ACROSS) continue;
+          pairs++;
+          AISLE_WALK[WALK.fromX] = fromX;
+          AISLE_WALK[WALK.fromZ] = fromZ;
+          AISLE_WALK[WALK.toX] = toX;
+          AISLE_WALK[WALK.toZ] = toZ;
+          AISLE_WALK[WALK.share] = 0.5;
+          walkAisle(place.aisle!);
+          if (AISLE_WALK[WALK.length]! > straight + EPSILON) found.push(`${place.name}: ${AISLE_WALK[WALK.length]!.toFixed(1)} m for ${straight.toFixed(1)}`);
+          if (solids.some((solid) => !(toX >= solid.x0 && toX <= solid.x1 && toZ >= solid.z0 && toZ <= solid.z1) && legCrosses(solid, fromX, fromZ, toX, toZ))) found.push(`${place.name}: something stands between ${fromX.toFixed(2)}, ${fromZ.toFixed(2)} and ${toX.toFixed(2)}, ${toZ.toFixed(2)}`);
+        }
+      }
+    }
+    expect(pairs, "pairs of spots that near").toBeGreaterThan(100);
+    expect(found.length, found.slice(0, 5).join("; ")).toBe(0);
+  });
+
   it("when each lane, standing spot, clerk's spot and seat is walked to from the door, then no leg of the walk crosses a wall or a piece of furniture, the clerks' behind the counter included", () => {
     const found: string[] = [];
     for (const place of map.places.filter((entry) => entry.counter !== undefined)) {
