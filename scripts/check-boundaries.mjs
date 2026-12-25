@@ -270,7 +270,7 @@ const HOT = {
   "src/game/present/showcase-far-art.ts": ["frame"],
   "src/game/ai/civilians/society-activity.ts": ["readActivity", "readWalk", "hasDoor", "readOutdoor", "readIndoors", "readSitting", "readStoopSitting", "walkStoop", "readFight", "fightEndTick", "stepAside", "standAtDoor", "outAtDoor", "companionIsHere", "readFlinch", "standAt", "readWatcher", "faceHazard", "stepBack", "bearingYaw", "swingLandingIn", "findWalkerStrike", "readRoom", "walkRoom", "aimWalk", "readBuying", "placeAt", "spotOf", "readLeaving"],
   "src/game/ai/civilians/society-aisle.ts": ["nearestNode", "depthOf", "meeting", "climb", "onSegment", "childBelow", "edgeYaw", "walkAisle", "climbTo", "walkSlot", "doorSpot", "leftSpotAt", "fromSpotTable", "walkOutTicks", "planRoom", "roomEnds", "copySpot"],
-  "src/game/ai/civilians/society-seats.ts": ["spotTable", "laneOf"],
+  "src/game/ai/civilians/society-seats.ts": ["spotTable", "roomPoints", "laneOf"],
   "src/game/ai/civilians/society-crime.ts": ["collect", "targetIsThere", "crimeKindOf"],
   "src/game/present/civilian-dress.ts": ["dressOfLook", "writeLinearColour", "scrambleLook", "fieldOf"],
   "src/game/present/openworld-sight.ts": ["playerInside", "update", "readEye", "seen", "seenAtProbe", "observe", "observeAtProbe", "seenThroughFace", "recordSighting", "allBlocked", "unseenFor", "reset", "near", "nearProbe", "askAbout", "someEyeSees", "inFrustum", "hiddenFrom", "rayBlocked", "blocks", "clipSlab"],

@@ -28,6 +28,7 @@ import { LegPose, legPose } from "./civilian-leg.ts";
 import { measurePath, type CityState } from "./civilian-state.ts";
 import { residentNeuroticism } from "./civilian-temperament.ts";
 import { createCityState } from "./society.ts";
+import { alarmAt } from "./society-alarm.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
 import { streetEdge } from "./civilian-crowd-contact.test-util.ts";
 
@@ -219,6 +220,39 @@ describe("given a walker who has gone three tenths of the way over when a hazard
       last = now;
     }
     expect(most, "most metres in one frame").toBeLessThanOrEqual(run * STEP * STEP_SLACK);
+  });
+});
+
+describe("given a walker who has run back to the kerb behind and waits there when a second hazard is seen", () => {
+  /** Drawn to a hazard so strongly that nobody fails to look up. */
+  const ALL_LOOK = 10;
+
+  // mutation: sed -i '/^    if (sees === SEES.walking \&\& state.pose.evading) continue;/d' src/game/ai/civilians/society-alarm.ts
+  it("when they are drawn a frame at a time through it, then they go on with their dodge: no frame moves them further than their run allows; once they are on their way again, a third is seen as the first was", () => {
+    const stage = walkerOn(CROSSING, 0.3);
+    const { state, resident } = stage;
+    const alarmTick = resident * RESIDENT_INT_STRIDE + RESIDENT_INT.alarmTick;
+    const run = runOf(state, resident);
+    const back = (paceOf(state, resident) * stage.startSeconds) / run;
+    const second = Math.ceil((stage.startSeconds + back + 0.5) * DECISION_HZ);
+    expect(along(stage, CROSSING, second / DECISION_HZ).walked, "control: at the kerb behind as the second is seen (m)").toBeCloseTo(0, 3);
+    const first = state.ints[alarmTick]!;
+    alarmAt(state, MIDDLE_X, MIDDLE_Z, second, -1, 1, ALL_LOOK);
+    expect(state.ints[alarmTick], "the tick of the hazard they are dodging").toBe(first);
+    let last = along(stage, CROSSING, second / DECISION_HZ).walked;
+    let most = 0;
+    for (let seconds = second / DECISION_HZ; seconds < CROSSING.length / PACE + STAGE_SECONDS - 1; seconds += STEP) {
+      const now = along(stage, CROSSING, seconds).walked;
+      most = Math.max(most, Math.abs(now - last));
+      last = now;
+    }
+    expect(most, "most metres in one frame").toBeLessThanOrEqual(run * STEP * STEP_SLACK);
+    // Their run from the kerb behind meets the schedule, which left it at 0 s, here.
+    const level = (run * (stage.startSeconds + back + EVADE_HOLD_SECONDS)) / (run - paceOf(state, resident));
+    const third = Math.ceil((level + 0.5) * DECISION_HZ);
+    expect(along(stage, CROSSING, third / DECISION_HZ).evading, "control: on their schedule again").toBe(false);
+    alarmAt(state, MIDDLE_X, MIDDLE_Z, third, -1, 1, ALL_LOOK);
+    expect(state.ints[alarmTick], "the tick of the hazard seen on the way").toBe(third);
   });
 });
 

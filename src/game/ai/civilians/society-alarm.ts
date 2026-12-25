@@ -75,7 +75,7 @@ function takeFreeStep(state: CityState, step: number): number {
 
 /**
  * A hazard at (x, z) that `victim` (-1: none) is hurt by, seen at `tick`, drawing `attention`: every free person out within `ALARM_SIGHT` looks up by their own seeded draw and neuroticism (the calm often do not), and
- * their row remembers it (`alarmTick` and the moment they noticed: the drawing flinches them, a step back, then). One at a door goes in (the jumpy more than the calm) or looks on for `lookOnMinutes` (the jumpy
+ * their row remembers it (`alarmTick` and the moment they noticed: the drawing flinches them, a step back, then); who is clearing a road from an earlier one goes on with that. One at a door goes in (the jumpy more than the calm) or looks on for `lookOnMinutes` (the jumpy
  * longer); a walker walks on. Each who reacts has a step of their own to start on.
  */
 export function alarmAt(state: CityState, x: number, z: number, tick: number, victim: number, lookOnMinutes: number, attention: number): void {
@@ -85,6 +85,8 @@ export function alarmAt(state: CityState, x: number, z: number, tick: number, vi
     if (resident === victim) continue;
     const sees = seeingFrom(state, resident, tick);
     if (sees === SEES.nothing || hypot2(state.pose.x - x, state.pose.z - z) > ALARM_SIGHT) continue;
+    // Clearing a road from the last hazard already: this one in its place would set them back on their schedule, metres off, until they notice it.
+    if (sees === SEES.walking && state.pose.evading) continue;
     const neuroticism = residentNeuroticism(state, resident);
     const draw = residentDraws(state.seed, resident, STREAM.alarm, tick);
     if (draw() >= (NEURO_REACT_FLOOR + (1 - NEURO_REACT_FLOOR) * neuroticism) * attention) continue;
