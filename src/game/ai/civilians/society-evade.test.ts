@@ -7,6 +7,7 @@ import {
   CENTIMETRES_PER_METRE,
   DECISION_HZ,
   EVADE_HOLD_SECONDS,
+  EVADE_LEAST_HOLD_SECONDS,
   EVADE_PACE_CALM,
   EVADE_PACE_JUMPY,
   EVADE_REACH,
@@ -20,7 +21,7 @@ import {
   RESIDENT_INT_STRIDE,
 } from "./civilian-constants.ts";
 import { PACE, people, sendAlong, type StreetEdge } from "./civilian-crowd-contact.test-util.ts";
-import { FRAME_SECONDS, newCrowd } from "./civilian-crowd.test-util.ts";
+import { newCrowd } from "./civilian-crowd.test-util.ts";
 import { applyReactionEvents, queueEvents } from "./civilian-events.ts";
 import { buildFixtureMap } from "./civilian-graph.test-util.ts";
 import { LegPose, legPose } from "./civilian-leg.ts";
@@ -43,8 +44,6 @@ const DANGER_TICK = 16 * DECISION_HZ;
 /** Metres onto the crossing a walker is when the danger is heard, and seconds after they notice it that they are looked at. */
 const FEW_METRES = 4;
 const EVADING_SOON = 0.1;
-/** The fastest (m/s) anyone runs to catch a walk up: about the player's sprint. */
-const SPRINT = 7;
 /** Seconds into a walk that a car leaves: after everything a staged walker does. */
 const LEAVES_AT = 200;
 
@@ -144,26 +143,42 @@ describe("given a walker who has gone seven tenths of the way over a road crossi
   });
 });
 
-describe("given a walker whose walk ends at the far kerb and who has gone three tenths of the way over when a hazard is seen near it", () => {
-  // mutation: sed -i 's/const speed = run \* until < left ? .* : run;/const speed = run;/' src/game/ai/civilians/civilian-leg.ts
-  it("when they have run back and waited, then they run forward fast enough to be at the end as their walk ends, no faster than a sprint: not set down there from metres off", () => {
-    const stage = walkerOn(CROSSING, 0.3);
-    const arrive = Math.ceil((CROSSING.length / PACE) * DECISION_HZ);
-    stage.state.ints[stage.resident * RESIDENT_INT_STRIDE + RESIDENT_INT.arriveTick] = arrive;
-    const back = (paceOf(stage.state, stage.resident) * stage.startSeconds) / runOf(stage.state, stage.resident);
-    const off = stage.startSeconds + back + EVADE_HOLD_SECONDS;
-    expect(off, "control: they set off again before the walk ends (s)").toBeLessThan(arrive / DECISION_HZ - 0.5);
-    expect(along(stage, CROSSING, off - 0.1).walked, "control: back at the kerb they came from (m)").toBeCloseTo(0, 2);
-    let was = along(stage, CROSSING, off).walked;
-    let most = 0;
-    const sprint = SPRINT * FRAME_SECONDS;
-    for (let seconds = off + FRAME_SECONDS; seconds < arrive / DECISION_HZ; seconds += FRAME_SECONDS) {
-      const { walked } = along(stage, CROSSING, seconds);
-      most = Math.max(most, walked - was);
-      was = walked;
+describe("given walkers of every temper whose walk ends at the far kerb, each less than half way over when a hazard is seen near it", () => {
+  // mutation: sed -i 's/ || hold < EVADE_LEAST_HOLD_SECONDS) {/) {/' src/game/ai/civilians/civilian-leg.ts
+  it("when there is time to run back, wait a second and be over by the walk's end, then they do, and where there is not, they run on across: none is ever faster than their run, nor set down at the end from metres off", () => {
+    const state = createCityState(SEED, map, 60);
+    let wentBack = 0;
+    let wentOn = 0;
+    for (let resident = state.cast.length; resident < state.capacity; resident++) {
+      if (state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.alive] === 0) continue;
+      for (const fraction of [0.03, 0.1, 0.2, 0.3, 0.4, 0.48]) {
+        const stage = walkerOn(CROSSING, fraction, { resident });
+        const arrive = Math.ceil((CROSSING.length / PACE) * DECISION_HZ);
+        stage.state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.arriveTick] = arrive;
+        const stride = runOf(stage.state, resident) * STEP * STEP_SLACK;
+        const who = `resident ${resident}, ${fraction} of the way over`;
+        const there = along(stage, CROSSING, stage.startSeconds).walked;
+        let was = there;
+        let most = 0;
+        let waited = 0;
+        for (let seconds = stage.startSeconds + STEP; seconds < arrive / DECISION_HZ; seconds += STEP) {
+          const { walked } = along(stage, CROSSING, seconds);
+          most = Math.max(most, Math.abs(walked - was));
+          if (walked < 0.01) waited += STEP;
+          was = walked;
+        }
+        expect(most, `${who}: the farthest they move in a step (m)`).toBeLessThanOrEqual(stride);
+        expect(CROSSING.length - was, `${who}: metres short of the end in the walk's last step`).toBeLessThanOrEqual(2 * stride);
+        if (waited === 0) {
+          wentOn++;
+          continue;
+        }
+        wentBack++;
+        expect(waited, `${who}: how long they wait at the kerb behind (s)`).toBeGreaterThan(EVADE_LEAST_HOLD_SECONDS - 2 * STEP);
+      }
     }
-    expect(most, "the farthest they move in a frame (m)").toBeLessThan(sprint);
-    expect(CROSSING.length - was, "metres short of the end in the walk's last frame").toBeLessThan(2 * sprint);
+    expect(wentBack, "control: some ran back").toBeGreaterThan(20);
+    expect(wentOn, "control: some ran on across").toBeGreaterThan(20);
   });
 });
 

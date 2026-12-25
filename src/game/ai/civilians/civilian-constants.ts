@@ -492,12 +492,14 @@ export const RECOIL_STEP_METRES = 0.5;
 export const RECOIL_CALM_SHARE = 0.4;
 /**
  * A walker out on a road crossing when a hazard is seen within `EVADE_REACH` m of it does not flinch where it stands: it clears the road to the nearer kerb, at `EVADE_PACE_CALM` times its pace (a hurry) up to `EVADE_PACE_JUMPY`
- * times (a run) by its neuroticism; if that kerb is ahead it waits there for its schedule to come level, if behind it waits `EVADE_HOLD_SECONDS` for the danger to pass and runs to catch its schedule up, then walks on.
+ * times (a run) by its neuroticism; if that kerb is ahead it waits there for its schedule to come level, if behind it waits `EVADE_HOLD_SECONDS` for the danger to pass
+ * and runs to catch its schedule up, then walks on. Where its walk ends too soon for that it waits less, and where it could not wait `EVADE_LEAST_HOLD_SECONDS` it runs on across, however near the kerb behind.
  */
 export const EVADE_REACH = 30;
 export const EVADE_PACE_CALM = 1.4;
 export const EVADE_PACE_JUMPY = 2.8;
 export const EVADE_HOLD_SECONDS = 2;
+export const EVADE_LEAST_HOLD_SECONDS = 1;
 /**
  * Crossing a road at a signal: a walker waits at the kerb for the walk (the cars of the street they cross red, and still red when they are over), up to `MAX_WAITS` times in a leg, and the leg takes that much longer. Some do not: a
  * walker goes against the light with the chance `CROSS_DART_BASE` + `CROSS_DART_JUMPY` x their neuroticism, drawn once for each crossing.

@@ -1,5 +1,5 @@
 import { detAtan2, hypot2 } from "../../kernel/physics-core.js";
-import { ALARM_DELAY_STEPS_PER_SECOND, ASIDE_SECONDS, CAR_OUT_TICKS, CENTIMETRES_PER_METRE, DECISION_HZ, EVADE_HOLD_SECONDS, EVADE_PACE_CALM, EVADE_PACE_JUMPY, EVADE_REACH, FIGHT_BACK_TICKS, FIGHT_TICKS, LATERAL_FADE_DISTANCE, MAX_PATH_NODES, NEVER_TICK, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { ALARM_DELAY_STEPS_PER_SECOND, ASIDE_SECONDS, CAR_OUT_TICKS, CENTIMETRES_PER_METRE, DECISION_HZ, EVADE_HOLD_SECONDS, EVADE_LEAST_HOLD_SECONDS, EVADE_PACE_CALM, EVADE_PACE_JUMPY, EVADE_REACH, FIGHT_BACK_TICKS, FIGHT_TICKS, LATERAL_FADE_DISTANCE, MAX_PATH_NODES, NEVER_TICK, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import type { CityState } from "./civilian-state.ts";
 import { noteNeuroticism } from "./civilian-temperament.ts";
 import { isCrossingBetween } from "./society-crossing.ts";
@@ -59,7 +59,7 @@ function waitedWalk(state: CityState, resident: number, out: LegPose): void {
 /**
  * A walker on a road crossing when a hazard was seen near it (its row's `alarmTick`, the moment it noticed, and the spot): `out.walked` (on the schedule, at `out.clock`) is where it really is, clearing the road to the nearer
  * kerb at a hurry or a run by its neuroticism, `out.speed` how fast it goes (negative backwards) and `out.evading` that it is not on its schedule. Ahead: it runs to the kerb and waits for the schedule to come level. Behind: it
- * runs back, waits `EVADE_HOLD_SECONDS`, and runs forward to meet the schedule, by the walk's end at the latest. A pure function of the row and the time.
+ * runs back, waits `EVADE_HOLD_SECONDS`, and runs forward to meet the schedule; it waits less where its walk ends soon, and where even `EVADE_LEAST_HOLD_SECONDS` does not fit it runs on across. A pure function of the row and the time.
  */
 function evadeAlarm(state: CityState, resident: number, out: LegPose): void {
   const { ints, floats, pathNodes, pathDistance } = state;
@@ -102,7 +102,11 @@ function evadeAlarm(state: CityState, resident: number, out: LegPose): void {
   if (alarmDx * alarmDx + alarmDz * alarmDz > EVADE_REACH * EVADE_REACH) return;
   noteNeuroticism(state, resident);
   const run = pace * (EVADE_PACE_CALM + (EVADE_PACE_JUMPY - EVADE_PACE_CALM) * state.jumpy[resident]!);
-  if (kerbAhead - there <= there - kerbBehind) {
+  const backTime = (there - kerbBehind) / run;
+  // What is left of its walk after running back and, at the same run, forward to its end. Running faster to make it, it went at up to 34 m/s; not making it, it was set down there from up to 18 m off.
+  const forwardTime = (pathDistance[first + count - 1]! - kerbBehind) / run;
+  const hold = Math.min(EVADE_HOLD_SECONDS, ints[intBase + RESIDENT_INT.arriveTick]! / DECISION_HZ - startSeconds - backTime - forwardTime);
+  if (kerbAhead - there <= there - kerbBehind || hold < EVADE_LEAST_HOLD_SECONDS) {
     const dash = Math.min(kerbAhead, there + run * since);
     if (out.walked >= dash) return;
     out.walked = dash;
@@ -110,24 +114,19 @@ function evadeAlarm(state: CityState, resident: number, out: LegPose): void {
     out.evading = true;
     return;
   }
-  const backTime = (there - kerbBehind) / run;
   out.evading = true;
   if (since < backTime) {
     out.walked = there - run * since;
     out.speed = -run;
-  } else if (since < backTime + EVADE_HOLD_SECONDS) {
+  } else if (since < backTime + hold) {
     out.walked = kerbBehind;
     out.speed = 0;
   } else {
-    // Near the walk's end her run would not catch the schedule before it: she goes as fast as it takes, or she was set down at the door from up to 5 m off.
-    const left = pathDistance[first + count - 1]! - kerbBehind;
-    const until = ints[intBase + RESIDENT_INT.arriveTick]! / DECISION_HZ - startSeconds - backTime - EVADE_HOLD_SECONDS;
-    const speed = run * until < left ? left / Math.max(until, 1 / DECISION_HZ) : run;
-    const caught = kerbBehind + speed * (since - backTime - EVADE_HOLD_SECONDS);
+    const caught = kerbBehind + run * (since - backTime - hold);
     if (caught >= out.walked) out.evading = false;
     else {
       out.walked = caught;
-      out.speed = speed;
+      out.speed = run;
     }
   }
 }
