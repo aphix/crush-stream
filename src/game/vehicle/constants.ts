@@ -12,6 +12,12 @@ export const INTERIOR_MESH = "interior";
  * panel, `BLACKOUT` a blacked-out panel, `CABIN_TRIM` a cabin surface.
  */
 export const PRIMER_ATTRIBUTE = "primer";
+/**
+ * Per body vertex, how far a loose or torn panel holds its `PRIMER_ATTRIBUTE` over its rest tone (`setPrimer`); 0 elsewhere. The paint takes it back
+ * in a triangle that is not dark at every corner (`withPrimer`): blended, one dark corner blackened up to 85 % of the triangle beside the panel.
+ * A torn bumper's bare metal (`setBare`) keeps the blend: its vertices follow no shut line, and cut at whole triangles its edge is a zigzag.
+ */
+export const RAISED_ATTRIBUTE = "primerRaised";
 /** `PRIMER_ATTRIBUTE` of the bay trough's walls and floor: dark bare steel (`bare-metal.ts` darkens past 1). */
 export const INNER_PANEL = 2;
 /** `PRIMER_ATTRIBUTE` of a wheel well (its liner, ceiling and the lip's return): flat near-black, so the arch reads over a dark well. */

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { computeNormalsFast } from "../deform/fast-normals.ts";
 import { hypot2, detSin, detCos, detAtan2, detAsin, PART_FAMILY } from "../kernel/physics-core.js";
-import { INNER_PANEL, PRIMER_ATTRIBUTE } from "./constants.ts";
+import { INNER_PANEL, PRIMER_ATTRIBUTE, RAISED_ATTRIBUTE } from "./constants.ts";
 import { ROCKER, type V3 } from "./car-mesh.ts";
 import { carFrame } from "./car-rig.ts";
 import type { BodyStyle } from "./car-variants.ts";
@@ -401,6 +401,13 @@ export function flutterShell(r: PanelRegion, object: THREE.Object3D, a: number):
  */
 export function setPrimer(r: PanelRegion, body: THREE.BufferGeometry, on: boolean): void {
   const attr = body.getAttribute(PRIMER_ATTRIBUTE) as THREE.BufferAttribute;
-  for (let k = 0; k < r.verts.length; k++) attr.setX(r.verts[k]!, on ? Math.max(INNER_PANEL, r.rest[k]!) : r.rest[k]!);
+  const raised = body.getAttribute(RAISED_ATTRIBUTE) as THREE.BufferAttribute;
+  for (let k = 0; k < r.verts.length; k++) {
+    const rest = r.rest[k]!;
+    const tone = on ? Math.max(INNER_PANEL, rest) : rest;
+    attr.setX(r.verts[k]!, tone);
+    raised.setX(r.verts[k]!, tone - rest);
+  }
   attr.needsUpdate = true;
+  raised.needsUpdate = true;
 }

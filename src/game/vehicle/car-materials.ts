@@ -8,7 +8,7 @@ import { applyDetailMap } from "./car-detail-map.ts";
 import { applyFinish, glslFloat } from "./car-finish.ts";
 import { BARE_METAL_FRAGMENT, BARE_METAL_VERTEX } from "./bare-metal.ts";
 import { CANDY_COAT_GLSL, CANDY_COLOR_GLSL, CANDY_FILM, CANDY_FILM_GLSL, CANDY_METALNESS_GLSL, CANDY_PARS_GLSL, CANDY_ROUGHNESS_GLSL, CANDY_STRENGTH, CANDY_TIER } from "./car-candy.ts";
-import { FITTED_OVER, FITTING_ATTRIBUTE, FITTING_TONE, GLASS_ATTRIBUTE, PRIMER_MATERIAL } from "./constants.ts";
+import { FITTED_OVER, FITTING_ATTRIBUTE, FITTING_TONE, GLASS_ATTRIBUTE, INNER_PANEL, PRIMER_MATERIAL, RAISED_ATTRIBUTE } from "./constants.ts";
 import { CAR_MATERIAL_ENV_GLSL, MATERIAL_STRENGTH, MATERIAL_STRENGTH_GLSL } from "./material-class.ts";
 import type { BodyStyle } from "./car-variants.ts";
 import { carTone, type Tone } from "./car-tones.ts";
@@ -75,25 +75,28 @@ function capHighlights<T extends THREE.MeshStandardMaterial>(m: T): T {
   return m;
 }
 
+/** The interpolated primer from which a triangle's fragment is taken as dark at every corner (`INNER_PANEL` at each): short of it by a corner of paint's share. */
+const WHOLLY_DARK = `${0.93 * INNER_PANEL}, ${0.97 * INNER_PANEL}`;
+
 /**
  * Per-vertex primer on the paint: a `primer` attribute (0 on any mesh without one) turns the paint to bare riveted steel
  * (`bare-metal.ts`), the vertex blend sharpened to a thin edge (a thin torn arch spans only a row or two of the coarse body loft; a
  * linear blend smears it to a faint gradient). A torn panel's or bumper's under-panel is the body's own triangles turned this way, so
- * it costs no draw. Multiplies in the paint tones (`PAINT_COLOR_TONE`) and wraps `capHighlights`' compile hook.
+ * it costs no draw; what a panel raised (`RAISED_ATTRIBUTE`) is taken back where the triangle is not dark at every corner. Multiplies in the paint tones (`PAINT_COLOR_TONE`) and wraps `capHighlights`' compile hook.
  */
 function withPrimer<T extends THREE.MeshStandardMaterial>(m: T): T {
   const cap = m.onBeforeCompile;
   m.onBeforeCompile = (shader, renderer) => {
     cap.call(m, shader, renderer);
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", `#include <common>\nattribute float primer;\nvarying float vPrimer;\n${BARE_METAL_VERTEX.pars}`)
-      .replace("#include <begin_vertex>", `#include <begin_vertex>\nvPrimer = primer;\n${BARE_METAL_VERTEX.main}`);
+      .replace("#include <common>", `#include <common>\nattribute float primer;\nattribute float ${RAISED_ATTRIBUTE};\nvarying vec2 vPrimerTone;\n${BARE_METAL_VERTEX.pars}`)
+      .replace("#include <begin_vertex>", `#include <begin_vertex>\nvPrimerTone = vec2(primer, ${RAISED_ATTRIBUTE});\n${BARE_METAL_VERTEX.main}`);
     shader.uniforms.candyStrength = CANDY_STRENGTH;
     shader.uniforms.candyTier = CANDY_TIER;
     shader.uniforms.candyFilm = CANDY_FILM;
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", `#include <common>\nvarying float vPrimer;\n${CANDY_PARS_GLSL}\n${BARE_METAL_FRAGMENT.pars}`)
-      .replace("#include <map_fragment>", `#include <map_fragment>\ndiffuseColor.rgb *= vec3(${PAINT_COLOR_TONE.r}, ${PAINT_COLOR_TONE.g}, ${PAINT_COLOR_TONE.b});`)
+      .replace("#include <common>", `#include <common>\nvarying vec2 vPrimerTone;\nfloat vPrimer;\n${CANDY_PARS_GLSL}\n${BARE_METAL_FRAGMENT.pars}`)
+      .replace("#include <map_fragment>", `#include <map_fragment>\nvPrimer = vPrimerTone.x - vPrimerTone.y * (1.0 - smoothstep(${WHOLLY_DARK}, vPrimerTone.x));\ndiffuseColor.rgb *= vec3(${PAINT_COLOR_TONE.r}, ${PAINT_COLOR_TONE.g}, ${PAINT_COLOR_TONE.b});`)
       .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>\nroughnessFactor *= ${PAINT_ROUGHNESS_TONE};\n${BARE_METAL_FRAGMENT.roughness}\n${GLOSS_BLACK.roughness}\n${CANDY_ROUGHNESS_GLSL}`)
       .replace("#include <metalnessmap_fragment>", `#include <metalnessmap_fragment>\n${BARE_METAL_FRAGMENT.metalness}\n${GLOSS_BLACK.metalness}\n${CANDY_METALNESS_GLSL}`)
       .replace("#include <color_fragment>", `#include <color_fragment>\n${BARE_METAL_FRAGMENT.color}\n${GLOSS_BLACK.color}\n${CANDY_COLOR_GLSL}`)
