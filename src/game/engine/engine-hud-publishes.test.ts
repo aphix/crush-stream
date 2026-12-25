@@ -47,7 +47,8 @@ beforeAll(async () => {
     if (changed && hud.get() === before) missedByTheStore++;
     lastContent = JSON.stringify(hud.get());
   };
-  engine = await bootEngine({ hud });
+  // A phone's traffic: in a desktop's he is out of his car before ten seconds of full throttle are over.
+  engine = await bootEngine({ hud, device: "software" });
   engine.startOpenWorld(map);
   hud.subscribe(() => void notifications++);
   runSeconds(engine, WARM_SECONDS);
