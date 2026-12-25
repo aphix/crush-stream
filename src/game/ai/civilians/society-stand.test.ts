@@ -499,7 +499,7 @@ describe("given customers who leave Kelly's Tap Room at the end of a stay cut sh
 });
 
 describe("given a customer at each seat and standing spot of every counter venue of the city whose room has an aisle", () => {
-  // mutation: sed -i 's/table\[slot\] = AISLE_WALK\[WALK.length\]!;/table[slot] = 1.3 * hypot2(to.x - from.x, to.z - from.z);/' src/game/ai/civilians/society-aisle.ts
+  // mutation: sed -i 's/table\[slot\] = AISLE_WALK\[WALK.length\]!;/table[slot] = 1.3 * Math.sqrt((to.x - from.x) ** 2 + (to.z - from.z) ** 2);/' src/game/ai/civilians/society-aisle.ts
   it("when each walks in to buy, on to her place and at the stay's end out again, then no frame of a walk is faster than her own pace: the way round the furniture has its time", () => {
     const fast: string[] = [];
     let walks = 0;

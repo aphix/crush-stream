@@ -123,7 +123,9 @@ last frame whole: the script holds `renderer.info.autoReset` off and resets it b
   fixed full-screen shader synced by a 1 px read on a context of its own, only tells a GPU (0.35-0.49 ms at 1280x800 on
   the RTX 4080 Laptop through Mesa d3d12) from a CPU rasterizer (55 ms on llvmpipe); `renderer` names which.
 - **GPU:** on WSL the script sets `GALLIUM_DRIVER=d3d12` when `/dev/dxg` exists, so Mesa reaches the GPU; elsewhere Mesa
-  picks its own driver. No timer queries and no `KHR_parallel_shader_compile` (three warns once).
+  picks its own driver. No timer queries and no `KHR_parallel_shader_compile` (three warns once). Under Mesa 26.2.4's d3d12 a
+  race that has been started (`--race-start`) hangs in the driver, in an ordinary texture upload: draw it with
+  `GALLIUM_DRIVER=llvmpipe`, on the CPU, in one to two minutes.
 - **Install:** pnpm never runs `@kmamal/gl`'s install script (`allowBuilds: "@kmamal/gl": false` in `pnpm-workspace.yaml`),
   which downloads the native binary from GitHub releases: the Lux deploy installs dev dependencies too, and stays
   registry-only. Fetch the binary once per `node_modules` with `node node_modules/@kmamal/gl/scripts/install.mjs`; the

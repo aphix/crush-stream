@@ -25,6 +25,7 @@ import {
   JAIL_TICKS,
   JAYWALK_CUSTODY_TICKS,
   JOB_AGE,
+  MAX_PATH_NODES,
   NEED,
   NEED_COUNT,
   NEVER_TICK,
@@ -244,6 +245,26 @@ export function walkOn(state: CityState, resident: number, tick: number): void {
   endFight(state, resident);
   arriveLater(state, resident, replanWaits(state, resident, tick));
   markDirty(state, resident);
+}
+
+/**
+ * `resident`, whom `state.pose` (`legPose` at `tick`) has running on after a dodge to catch up with the schedule of her walk, walks on from where she is: her schedule is moved there, to the nearest tick, so she arrives that much
+ * later, and the lights ahead are asked again. False, with nothing written, for one who runs back, waits at a kerb or is ahead of her schedule: that dodge is not over.
+ */
+export function walkFromHere(state: CityState, resident: number, tick: number): boolean {
+  const { ints, pose, pathDistance } = state;
+  const base = resident * RESIDENT_INT_STRIDE;
+  const first = resident * MAX_PATH_NODES;
+  // The tick at which her schedule was where she is.
+  let was = ints[base + RESIDENT_INT.departTick]! + (pose.walked / state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed]!) * DECISION_HZ;
+  for (let wait = 0; wait < ints[base + RESIDENT_INT.waitCount]!; wait++) {
+    if (pathDistance[first + ints[base + RESIDENT_INT.waitIndex0 + wait]!]! <= pose.walked) was += ints[base + RESIDENT_INT.waitTicks0 + wait]!;
+  }
+  if (pose.speed <= 0 || was > tick) return false;
+  const later = Math.round(tick - was);
+  ints[base + RESIDENT_INT.departTick]! += later;
+  arriveLater(state, resident, later + replanWaits(state, resident, tick));
+  return true;
 }
 
 /**
