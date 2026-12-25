@@ -68,10 +68,12 @@ const HAIRLINE_STEP = 0.002;
 const HAIRLINE_PROUD = 0.0005;
 /** Between directions 2 degrees apart (3 mm of arc) the hairline may not step more than this (m): a staircase of whole rings steps 20 to 30 mm. */
 const HAIRLINE_MAX_STEP = 0.016;
+/** The men's hair ends at the nape this share of the head's height over the chin; under it is bare neck. */
+const NAPE_LINE = 0.3;
 /** The slices are read from about the head's middle (x, z). */
 const SLICE_AT = [0, -0.01] as const;
 
-describe("given a bare-headed man's hairline", () => {
+describe("given a bare-headed man's hair and skin, sliced level", () => {
   /** The horizontal segments (x0, z0, x1, z1) where the triangles `corners` cross height `y`. */
   function slice(at: (vertex: number) => [number, number, number], corners: readonly number[], y: number): number[] {
     const out: number[] = [];
@@ -102,9 +104,9 @@ describe("given a bare-headed man's hairline", () => {
     return far;
   }
 
-  it("when the hair meets the skin all round his head, then the line it makes steps no more than 16 mm between directions 2 degrees apart", () => {
-    const head = measureHead(fits.man);
-    const { mesh, rows } = drawnRows(false, MAN);
+  /** `look`'s hair and skin cut at each of `heights`, the skin from `floor` (m) up. */
+  function cutsOf(look: DriverLook, floor: number, heights: readonly number[]): (readonly [hair: number[], skin: number[]])[] {
+    const { mesh, rows } = drawnRows(false, look);
     const where = new Map(rows.map((row) => [row.index, row]));
     const at = (vertex: number): [number, number, number] => {
       const row = where.get(vertex)!;
@@ -117,11 +119,35 @@ describe("given a bare-headed man's hairline", () => {
       const corners = [source.getX(t), source.getX(t + 1), source.getX(t + 2)];
       if (!corners.every((vertex) => where.has(vertex))) continue;
       if (corners.every((vertex) => where.get(vertex)!.wear && where.get(vertex)!.role === ROLE.HAIR)) hairT.push(...corners);
-      else if (corners.every((vertex) => vertex < BODY_VERTICES && at(vertex)[1] > head.chin - 0.02)) skinT.push(...corners);
+      else if (corners.every((vertex) => vertex < BODY_VERTICES && at(vertex)[1] > floor)) skinT.push(...corners);
     }
+    return heights.map((y) => [slice(at, hairT, y), slice(at, skinT, y)] as const);
+  }
+
+  for (const { name, look, fit } of HEADS.filter((head) => head.name !== "woman")) {
+    // mutation: sed -i 's/^  const lowest = head.chin + Math.min(...style.hairline) \* height;/  const lowest = head.chin + (Math.min(...style.hairline) - RISE) * height;/' src/game/present/dummy-hair.ts
+    it(`when the ${name}'s neck is seen under his hairline, then no hair comes through its skin`, () => {
+      const head = measureHead(fit);
+      const heights: number[] = [];
+      for (let y = head.chin + NAPE_LINE * (head.top - head.chin); y > head.chin; y -= HAIRLINE_STEP) heights.push(y);
+      const cuts = cutsOf(look, head.chin - 0.05, heights);
+      let out = -Infinity;
+      for (const [hair, skin] of cuts) {
+        for (let a = 0; a < HAIRLINE_ANGLES; a++) {
+          const angle = (a * 2 * Math.PI) / HAIRLINE_ANGLES;
+          expect(reach(skin, angle), "control: skin all round").toBeGreaterThan(0);
+          out = Math.max(out, reach(hair, angle) - reach(skin, angle));
+        }
+      }
+      expect(out, "how far hair stands out of the neck's skin (m)").toBeLessThan(0);
+    });
+  }
+
+  it("when the hair meets the skin all round his head, then the line it makes steps no more than 16 mm between directions 2 degrees apart", () => {
+    const head = measureHead(fits.man);
     const heights: number[] = [];
     for (let y = head.top; y > head.chin; y -= HAIRLINE_STEP) heights.push(y);
-    const cuts = heights.map((y) => [slice(at, hairT, y), slice(at, skinT, y)] as const);
+    const cuts = cutsOf(MAN, head.chin - 0.02, heights);
     const lowest: number[] = [];
     for (let a = 0; a < HAIRLINE_ANGLES; a++) {
       const angle = (a * 2 * Math.PI) / HAIRLINE_ANGLES;

@@ -155,14 +155,18 @@ describe("given a resident who sees trouble in the street as she walks down her 
 
 describe("given a rowhome whose stoop runs out across the sidewalk a resident walks", () => {
   const TROUBLE_AHEAD = 10;
+  /** A house that faces the lane: the lane's centre runs 1.5 m out from its facade, and its door line meets the leg's middle. */
+  function facingLane(): Frontage {
+    const mx = START.x + (EDGE.dirX * EDGE.length) / 2;
+    const mz = START.z + (EDGE.dirZ * EDGE.length) / 2;
+    return { ...HOUSE, yaw: HOUSE_YAW + Math.PI / 2, x: mx - 1.5 * EDGE.dirZ - DOOR.across * EDGE.dirX, z: mz + 1.5 * EDGE.dirX - DOOR.across * EDGE.dirZ };
+  }
   /** Each step, 0.1 s apart, at which she is drawn level with the stoop as she walks past on the side of the lane nearest the houses: how far out from the facade, and what she is doing. `alarmed`: she sees trouble ahead just before she is level with its middle. */
   function walkPast(alarmed: boolean): { out: number; activity: number }[] {
-    const yaw = HOUSE_YAW + Math.PI / 2;
     const mid = EDGE.length / 2;
     const mx = START.x + EDGE.dirX * mid;
     const mz = START.z + EDGE.dirZ * mid;
-    // A house that faces the lane: the lane's centre runs 1.5 m out from its facade, and its door line meets the leg's middle.
-    const house: Frontage = { ...HOUSE, yaw, x: mx - 1.5 * EDGE.dirZ - DOOR.across * EDGE.dirX, z: mz + 1.5 * EDGE.dirX - DOOR.across * EDGE.dirZ };
+    const house = facingLane();
     const { crowd, person } = leaving(new Stoops([house]));
     crowd.state.floats[person * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.lateral] = -LATERAL_MAX;
     if (alarmed) {
@@ -194,6 +198,27 @@ describe("given a rowhome whose stoop runs out across the sidewalk a resident wa
     for (const { out } of flinching) expect(out, "out from the facade (m)").toBeGreaterThanOrEqual(STOOP.run + 0.6 - 1e-4);
   });
 
+  // mutation: sed -i 's/keepOut(x, z, resident, wayX, wayZ)/keepOut(x, z, resident, this.poses.yaw.map(Math.sin), this.poses.yaw.map(Math.cos))/' src/game/ai/civilians/civilian-crowd.ts
+  it("when trouble across the street turns her to face it just past the stoop's side, then she is held off the front as before: not let go toward the house for as long as she looks", () => {
+    const at = EDGE.length / 2 + STOOP.width / 2 + 0.2;
+    const house = facingLane();
+    const { crowd, person } = leaving(new Stoops([house]));
+    crowd.state.floats[person * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.lateral] = -LATERAL_MAX;
+    seesTrouble(crowd, person, START.x + EDGE.dirX * at + EDGE.dirZ * TROUBLE_AHEAD, START.z + EDGE.dirZ * at - EDGE.dirX * TROUBLE_AHEAD);
+    crowd.state.ints[person * RESIDENT_INT_STRIDE + RESIDENT_INT.alarmTick] = Math.floor((at / PACE) * DECISION_HZ);
+    let looking = 0;
+    for (let t = at / PACE - 0.5; t <= at / PACE + 1.5; t += 1 / FRAME_HZ) {
+      crowd.step(t, [], true);
+      const dx = crowd.poses.x[person]! - house.x;
+      const dz = crowd.poses.z[person]! - house.z;
+      const beside = Math.abs(dx * EDGE.dirX + dz * EDGE.dirZ - DOOR.across) - STOOP.width / 2;
+      if (crowd.poses.activity[person] !== ACTIVITY.recoil || beside <= 0 || beside > 0.6) continue;
+      looking++;
+      expect(dx * EDGE.dirZ - dz * EDGE.dirX, `out from the facade, ${beside.toFixed(2)} m past the stoop's side (m)`).toBeGreaterThanOrEqual(STOOP.run + 0.6 - beside - 1e-3);
+    }
+    expect(looking, "frames she looks at it beside the stoop").toBeGreaterThan(10);
+  });
+
   it("when a point on a stoop's middle is kept out, then it lands the stoop's run and 0.6 m out from the facade on the same line across; a point 3 m to the side is not moved", () => {
     const stoops = new Stoops([HOUSE]);
     const cos = detCos(HOUSE.yaw);
@@ -201,13 +226,43 @@ describe("given a rowhome whose stoop runs out across the sidewalk a resident wa
     const place = (out: number, across: number): [Float32Array, Float32Array] => [Float32Array.of(HOUSE.x + cos * out + sin * across), Float32Array.of(HOUSE.z - sin * out + cos * across)];
     const read = (xs: Float32Array, zs: Float32Array) => ({ out: (xs[0]! - HOUSE.x) * cos - (zs[0]! - HOUSE.z) * sin, across: (xs[0]! - HOUSE.x) * sin + (zs[0]! - HOUSE.z) * cos });
     const [x, z] = place(STOOP.run / 2, DOOR.across);
-    stoops.keepOut(x, z, 0);
+    stoops.keepOut(x, z, 0, null, null);
     expect(read(x, z).out, "out from the facade").toBeCloseTo(STOOP.run + 0.6, 3);
     expect(read(x, z).across, "the same line across").toBeCloseTo(DOOR.across, 3);
     const [sx, sz] = place(STOOP.run / 2, DOOR.across + 3);
-    stoops.keepOut(sx, sz, 0);
+    stoops.keepOut(sx, sz, 0, null, null);
     expect(read(sx, sz).out, "3 m to the side: not moved").toBeCloseTo(STOOP.run / 2, 3);
   });
+});
+
+describe("given a corner rowhome and a resident who walks down the street at its side, 0.7 m clear of its stoop's stone", () => {
+  /** A frame of her walk (m), and as much again for a corner's rounding. */
+  const FRAME_S = 1 / FRAME_HZ;
+  const MOST_M = 2 * PACE * FRAME_S;
+  const CLEAR_M = 0.7;
+
+  // mutation: sed -i '/^        if (Math.abs(toFront) > Math.abs(along)) continue;/d' src/game/world/openworld/openworld-stoops.ts
+  for (const side of [-1, 1]) {
+    it(`when she passes the front's line with the stoop on her ${side < 0 ? "left" : "right"}, then she walks on: no frame moves her more than two of her steps' worth`, () => {
+      const mid = EDGE.length / 2;
+      const beside = DOOR.across + side * (STOOP.width / 2 + CLEAR_M);
+      const house: Frontage = { ...HOUSE, x: START.x + EDGE.dirX * mid - detSin(HOUSE_YAW) * beside, z: START.z + EDGE.dirZ * mid - detCos(HOUSE_YAW) * beside };
+      const { crowd, person } = leaving(new Stoops([house]));
+      const { x, z, shown } = crowd.poses;
+      let most = 0;
+      let passed = 0;
+      for (let t = (mid - 3) / PACE; t <= (mid + 3) / PACE; t += FRAME_S) {
+        const [fromX, fromZ] = [x[person]!, z[person]!];
+        const drawn = shown[person] === 1;
+        crowd.step(t, [], true);
+        if (!drawn) continue;
+        passed++;
+        most = Math.max(most, hypot2(x[person]! - fromX, z[person]! - fromZ));
+      }
+      expect(passed, "frames of her walk past the front").toBeGreaterThan(100);
+      expect(most, "the farthest she moves in a frame (m)").toBeLessThan(MOST_M);
+    });
+  }
 });
 
 /** Her drawn distance out from HOUSE's facade after one step in which the law's overlay draws her at the middle of its stoop. */

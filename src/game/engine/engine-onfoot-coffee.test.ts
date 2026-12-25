@@ -1,5 +1,9 @@
 import * as THREE from "three";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { tickAt } from "../ai/civilians/civilian-clock.ts";
+import { DECISION_HZ, NEED, RESIDENT_INT, RESIDENT_INT_STRIDE } from "../ai/civilians/civilian-constants.ts";
+import { claimStand } from "../ai/civilians/society-seats.ts";
+import { stageResident } from "../ai/civilians/society.test-util.ts";
 import { detCos, detSin } from "../kernel/physics-core.js";
 import { WALKER_SLOT } from "../present/ragdoll-pool.ts";
 import { CUP_SLOT } from "../net/body-codec.ts";
@@ -11,9 +15,11 @@ const SHOP = "Daily Grind Coffee";
 /** In its hours (6 to 15), and after them. */
 const OPEN_HOUR = 9;
 const SHUT_HOUR = 20;
-/** Seconds the shop is given, a try at a time, for its clerk to come in. */
-const TRIES = 20;
-const TRY_S = 3;
+/** Seconds the crowd is given after the clock is set. */
+const SETTLE_S = 3;
+/** Ticks the staged clerk has been in, long enough to be at the spot, and stays. */
+const CLERK_SINCE = 60 * DECISION_HZ;
+const CLERK_STAYS = 600 * DECISION_HZ;
 /** Longer than a sip takes (s). */
 const SIP_S = 1.3;
 const SIPS = 5;
@@ -39,14 +45,25 @@ function standAtCounter(): void {
   rig.standAt(x! - 0.5 * detSin(yaw!), z! - 0.5 * detCos(yaw!), yaw!, top!);
 }
 
-/** The shop is open, its clerk is in and he stands at the counter. */
+/** Someone who works at the shop has been in it for a minute, at a clerk's spot. A clerk is in for about a third of its hours (the brain's staff come and go), so none is waited for. */
+function clerkIn(): void {
+  const { state, crowdSeconds } = city();
+  const shop = state.map.places.findIndex((place) => place.name === SHOP);
+  const tick = tickAt(crowdSeconds);
+  const clerk = state.cast.length;
+  stageResident(state, clerk, { place: shop, home: state.ints[clerk * RESIDENT_INT_STRIDE + RESIDENT_INT.home]!, work: shop, tick, dwell: CLERK_SINCE, nextDecision: tick + CLERK_STAYS, purpose: NEED.work });
+  expect(claimStand(state, clerk, shop, true), "a clerk's spot is free").toBe(true);
+}
+
+/** The shop is open, a clerk is in and he stands at the counter. */
 function standServed(): void {
-  for (let tried = 0; tried < TRIES; tried++) {
+  standAtCounter();
+  if (prompt() !== "Buy a coffee") {
+    clerkIn();
+    rig.run(0.5);
     standAtCounter();
-    if (prompt() === "Buy a coffee") return;
-    rig.run(TRY_S);
   }
-  throw new Error(`nobody served at ${SHOP}: the prompt says ${prompt()}`);
+  expect(prompt(), `at the counter of ${SHOP}`).toBe("Buy a coffee");
 }
 
 function fire(): void {
@@ -65,7 +82,7 @@ beforeAll(async () => {
   rig = await OnFootRig.boot(LINK);
   rig.run(0.5);
   expect(rig.engine["openWorld"].setHour(OPEN_HOUR), "the clock is set").toBe(true);
-  rig.run(TRY_S);
+  rig.run(SETTLE_S);
 });
 beforeEach(() => {
   rig.freshAtWheel();

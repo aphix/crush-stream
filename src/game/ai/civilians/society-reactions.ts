@@ -47,7 +47,7 @@ import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { legPose, placeNow } from "./civilian-leg.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
-import { endFight, sendResidentTo, standOutside } from "./civilian-plan.ts";
+import { endFight, sendResidentTo, standOutside, stayOnArrival } from "./civilian-plan.ts";
 import { markDirty, residentName, type CityState } from "./civilian-state.ts";
 import { dropCarLeg } from "./society-cars.ts";
 import { crimeKindOf, isAngry } from "./society-crime.ts";
@@ -205,26 +205,44 @@ function comesTo(state: CityState, resident: number, back: number, tick: number)
   pose.dirZ = 0;
 }
 
-/** Holds `resident`'s walk for a fight at (x, z): she comes `back` ticks of it back, fights, and at the end walks on from there. She leaves the place she is going to when she would have. */
+/** The least (ticks) a walk that a fight put back leaves of her stay at its end: half a minute, enough to walk into a room, do what she came for and walk out. */
+const SHORTEST_STAY = 30 * DECISION_HZ;
+
+/**
+ * `resident` arrives `later` ticks after she would have, and leaves the place when she would have, but stays `SHORTEST_STAY` first, or the whole of a shorter stay: with half a second left of it she was drawn through the room and out again at
+ * 30 m/s. A place that shuts before then she finds closed or leaves as it shuts (`stayOnArrival`).
+ */
+function arriveLater(state: CityState, resident: number, later: number): void {
+  const base = resident * RESIDENT_INT_STRIDE;
+  const { ints } = state;
+  const stay = Math.max(0, ints[base + RESIDENT_INT.nextDecisionTick]! - ints[base + RESIDENT_INT.arriveTick]!);
+  const arrive = ints[base + RESIDENT_INT.arriveTick]! + later;
+  const wanted = Math.max(ints[base + RESIDENT_INT.nextDecisionTick]! - arrive, Math.min(stay, SHORTEST_STAY));
+  const place = ints[base + RESIDENT_INT.place]!;
+  const purpose = ints[base + RESIDENT_INT.legPurpose]!;
+  const guest = purpose !== NEED.work && !isOutdoorPurpose(purpose) && place !== ints[base + RESIDENT_INT.home]! && place !== ints[base + RESIDENT_INT.work]!;
+  const left = wanted > 0 ? stayOnArrival(state, resident, place, arrive, wanted, guest) : 0;
+  if (left === 0) releaseSeat(state, resident);
+  ints[base + RESIDENT_INT.arriveTick] = arrive;
+  ints[base + RESIDENT_INT.nextDecisionTick] = arrive + left;
+}
+
+/** Holds `resident`'s walk for a fight at (x, z): she comes `back` ticks of it back, fights, and at the end walks on from there. */
 function holdWalk(state: CityState, resident: number, tick: number, back: number, x: number, z: number): void {
   const base = resident * RESIDENT_INT_STRIDE;
   const { ints } = state;
   const end = tick + FIGHT_BACK_TICKS + FIGHT_TICKS;
   const later = end - (tick - back);
   ints[base + RESIDENT_INT.departTick]! += later;
-  ints[base + RESIDENT_INT.arriveTick]! += later;
-  ints[base + RESIDENT_INT.nextDecisionTick] = Math.max(ints[base + RESIDENT_INT.nextDecisionTick]!, ints[base + RESIDENT_INT.arriveTick]!);
+  arriveLater(state, resident, later);
   ints[base + RESIDENT_INT.fightBack] = back;
   setAside(state, resident, x, z, end);
 }
 
 /** The walk of `resident`, held by a fight until `tick`, goes on: the fight is over, and the lights on her way are asked again. */
 export function walkOn(state: CityState, resident: number, tick: number): void {
-  const base = resident * RESIDENT_INT_STRIDE;
-  const { ints } = state;
   endFight(state, resident);
-  ints[base + RESIDENT_INT.arriveTick]! += replanWaits(state, resident, tick);
-  ints[base + RESIDENT_INT.nextDecisionTick] = Math.max(ints[base + RESIDENT_INT.nextDecisionTick]!, ints[base + RESIDENT_INT.arriveTick]!);
+  arriveLater(state, resident, replanWaits(state, resident, tick));
   markDirty(state, resident);
 }
 

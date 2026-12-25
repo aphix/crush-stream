@@ -498,6 +498,40 @@ describe("given customers who leave Kelly's Tap Room at the end of a stay cut sh
   });
 });
 
+describe("given a customer at each seat and standing spot of every counter venue of the city whose room has an aisle", () => {
+  // mutation: sed -i 's/table\[slot\] = AISLE_WALK\[WALK.length\]!;/table[slot] = 1.3 * hypot2(to.x - from.x, to.z - from.z);/' src/game/ai/civilians/society-aisle.ts
+  it("when each walks in to buy, on to her place and at the stay's end out again, then no frame of a walk is faster than her own pace: the way round the furniture has its time", () => {
+    const fast: string[] = [];
+    let walks = 0;
+    for (const [place, entry] of city.places.entries()) {
+      if (entry.counter === undefined || entry.aisle === undefined) continue;
+      const state = createCityState(5, city, 60);
+      const resident = state.cast.length;
+      const { seatCount, standCount } = state.venues;
+      const inside = (spot: number): boolean => spot >= seatCount[place]! || entry.seats![spot * 4 + 3]! <= entry.counter![3]!;
+      const ends = Array.from({ length: seatCount[place]! + standCount[place]! }, (_, spot) => spot).filter(inside);
+      for (const spot of ends) {
+        expect(inRoom(state, resident, place, () => true), "control: she is in the room").toBe(true);
+        state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace] = ROOM_PACE;
+        seatIn(state, resident, place, spot);
+        const stay = 2 * ROOM_STAY;
+        state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.nextDecisionTick] = ROOM_ARRIVE + stay;
+        const frames = stayAndLeave(state, resident).slice(0, -1 / FRAME_SECONDS);
+        let fastest = 0;
+        for (let frame = 1; frame < frames.length; frame++) {
+          const [was, now] = [frames[frame - 1]!, frames[frame]!];
+          if (was === null || now === null || was.code !== ACTIVITY.none || now.code !== ACTIVITY.none) continue;
+          walks++;
+          fastest = Math.max(fastest, hypot2(now.x - was.x, now.z - was.z) / FRAME_SECONDS);
+        }
+        if (fastest > ROOM_PACE * 1.01) fast.push(`${entry.name}, spot ${spot}: ${fastest.toFixed(2)} m/s`);
+      }
+    }
+    expect(walks, "control: frames of walks read").toBeGreaterThan(10_000);
+    expect(fast.length, `walks faster than ${ROOM_PACE} m/s: ${fast.slice(0, 8).join("; ")}`).toBe(0);
+  });
+});
+
 /** A run's pace (m/s): the fastest a walk in a room may be drawn at. */
 const RUN_PACE = 3.5;
 

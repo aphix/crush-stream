@@ -18,6 +18,11 @@ export type DriverDoors = (resident: number, code: number, out: DoorSpot) => boo
 export class CrowdPlacing {
   /** 1 for a resident walking or flinching on a leg that is not a door's spur: the ones `Stoops.keepOut` moves. */
   readonly laneWalking: Uint8Array;
+  /** The way a walker of the lanes goes (`Stoops.keepOut`): along the graph's edge she is on, of any length; whichever way she faces. */
+  readonly wayX: Float32Array;
+  readonly wayZ: Float32Array;
+  /** For someone on a door's spur (`CrowdPoses.onSpur`): the metres of it between her and its street end as she walks it, -1 as she stands on it and for an animal. */
+  readonly spurLeft: Float32Array;
   /** 1 for a resident standing at a stoop's door or flinching on its spur: the ones `Stoops.keepOn` holds on the stone. */
   readonly doorStanding: Uint8Array;
   private readonly door: DoorSpot = { x: 0, z: 0, yaw: 0, feetY: 0, surfaceY: 0, floorY: 0 };
@@ -26,6 +31,9 @@ export class CrowdPlacing {
 
   constructor(capacity: number) {
     this.laneWalking = new Uint8Array(capacity);
+    this.wayX = new Float32Array(capacity);
+    this.wayZ = new Float32Array(capacity);
+    this.spurLeft = new Float32Array(capacity);
     this.doorStanding = new Uint8Array(capacity);
   }
 
@@ -37,6 +45,7 @@ export class CrowdPlacing {
     const pose = this.pose;
     const reading = this.reading;
     const door = this.door;
+    const { nodeX, nodeZ } = state.map.graph;
     for (let resident = 0; resident < state.capacity; resident++) {
       const intBase = resident * RESIDENT_INT_STRIDE;
       shown[resident] = 0;
@@ -46,6 +55,9 @@ export class CrowdPlacing {
       this.doorStanding[resident] = 0;
       if (ints[intBase + RESIDENT_INT.species] !== SPECIES.person) {
         this.laneWalking[resident] = placeAnimal(state, resident, seconds, pose, poses, separation, stoops) ? 1 : 0;
+        this.wayX[resident] = pose.dirX;
+        this.wayZ[resident] = pose.dirZ;
+        this.spurLeft[resident] = -1;
         continue;
       }
       activityReader(state, resident, seconds, reading);
@@ -75,12 +87,24 @@ export class CrowdPlacing {
           poses.onSpur[resident] = stoops.leadsToDoor(reading.fromNode, reading.toNode) ? 1 : 0;
           this.doorStanding[resident] = poses.onSpur[resident] === 1 && !reading.fixed ? 1 : 0;
           this.laneWalking[resident] = poses.onSpur[resident] === 0 && reading.fromNode !== reading.toNode ? 1 : 0;
+          this.spurLeft[resident] = -1;
+          this.wayX[resident] = nodeX[reading.toNode]! - nodeX[reading.fromNode]!;
+          this.wayZ[resident] = nodeZ[reading.toNode]! - nodeZ[reading.fromNode]!;
         }
       } else {
         const onLeg = ints[intBase + RESIDENT_INT.pathCount]! > 0 && seconds >= ints[intBase + RESIDENT_INT.departTick]! / DECISION_HZ && seconds < ints[intBase + RESIDENT_INT.arriveTick]! / DECISION_HZ;
         if (!onLeg || !legPositionAt(state, resident, seconds, pose)) continue;
         poses.onSpur[resident] = stoops !== null && stoops.leadsToDoor(pose.from, pose.to) ? 1 : 0;
         this.laneWalking[resident] = poses.onSpur[resident] === 1 ? 0 : 1;
+        if (stoops !== null) {
+          this.wayX[resident] = pose.dirX;
+          this.wayZ[resident] = pose.dirZ;
+        }
+        if (poses.onSpur[resident] === 1) {
+          const spurX = nodeX[pose.to]! - nodeX[pose.from]!;
+          const spurZ = nodeZ[pose.to]! - nodeZ[pose.from]!;
+          this.spurLeft[resident] = Math.sqrt(spurX * spurX + spurZ * spurZ) * (stoops!.leadsToDoor(pose.from, pose.from) ? 1 - pose.along : pose.along);
+        }
         brainX[resident] = pose.x;
         brainZ[resident] = pose.z;
         velocityX[resident] = pose.dirX * pose.speed;
@@ -126,6 +150,6 @@ export function keepOverlaidOut(stoops: Stoops | null, poses: CrowdPoses, separa
   const { drawX, drawZ } = separation;
   for (let resident = 0; resident < separation.capacity; resident++) {
     if (shown[resident] === 0 || onSpur[resident] === 1 || (x[resident] === drawX[resident] && z[resident] === drawZ[resident])) continue;
-    stoops.keepOut(x, z, resident);
+    stoops.keepOut(x, z, resident, null, null);
   }
 }

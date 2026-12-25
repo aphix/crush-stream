@@ -34,6 +34,8 @@ export class StandSpot {
   z = 0;
   yaw = 0;
   surfaceY = 0;
+  /** Its number among its room's points (`roomPoints`), by which the walks between them are kept. */
+  point = 0;
 }
 
 /**
@@ -73,6 +75,11 @@ export function buyLaneSpot(state: CityState, place: number, resident: number, o
 export const SPOT_FLOATS = 4;
 const SPOT_TABLES = new WeakMap<object, Float64Array>();
 
+/** The points of `place`'s room walks run between, numbered: its buying lanes, its customers' and clerks' spots in owner-table order, its seats, and last its door. */
+export function roomPoints(state: CityState, place: number): number {
+  return STAND_COLUMNS + state.venues.standCount[place]! + state.venues.clerkCount[place]! + state.venues.seatCount[place]! + 1;
+}
+
 /** Every buying lane of `place`, then its customers' and clerks' spots in owner-table order, as `standSpotAt` places them (`SPOT_FLOATS` each): worked out once a map, so a room's walks read them each frame with no trig. */
 export function spotTable(state: CityState, place: number): Float64Array {
   return SPOT_TABLES.get(state.map.places[place]!) ?? buildSpotTable(state, place);
@@ -81,7 +88,9 @@ export function spotTable(state: CityState, place: number): Float64Array {
 function buildSpotTable(state: CityState, place: number): Float64Array {
   const stands = state.venues.standCount[place]!;
   const clerks = state.venues.clerkCount[place]!;
-  const table = new Float64Array((STAND_COLUMNS + stands + clerks) * SPOT_FLOATS);
+  const spots = (STAND_COLUMNS + stands + clerks) * SPOT_FLOATS;
+  const points = roomPoints(state, place);
+  const table = new Float64Array(spots + points * points).fill(-1, spots);
   const spot = new StandSpot();
   for (let at = 0; at < STAND_COLUMNS + stands + clerks; at++) {
     if (at < STAND_COLUMNS) standSpotAt(state, place, at, false, spot, true);

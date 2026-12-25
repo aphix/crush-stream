@@ -10,8 +10,11 @@ const LONGEST_FRAME_SECONDS = 0.1;
 /** The drawn spot closes on the brain's with this time constant (s), the drawn facing on its yaw with the other: the walk is the brain's seen through a short low-pass, so a 10 Hz brain does not step her. */
 const POS_TAU = 0.18;
 const YAW_TAU = 0.12;
-/** The drawn spot is never further than this (m) behind the brain's; a gap past `TELEPORT` (m) is a jump, not a walk, and is taken at once. */
+/** The drawn spot is never further than this (m) behind the brain's as she walks; a gap past `TELEPORT` (m) is a jump, not a walk, and is taken at once. */
 export const MAX_LAG = 0.3;
+/** What the brain's spot moves in a frame past this speed (m/s, over any runner's) is no pace: a neighbour's push that begins or ends. She may be that much further behind, and makes it up at `CATCH_UP` m/s: within `MAX_LAG` at once, she was drawn up to 0.8 m aside in one frame. */
+const FASTEST_PACE = 8;
+const CATCH_UP = 2;
 export const TELEPORT = 2;
 /** The drawn facing turns at most this fast (rad/s). */
 export const MAX_TURN_RATE = 10;
@@ -38,6 +41,10 @@ export class PoseSmoothing {
   /** Each civilian's jumpiness (`neuroticismOf` the look word she was last read with), kept so the hash is made again only when her look changes. */
   readonly nerve: Float64Array;
   private readonly nerveLook: Uint32Array;
+  private readonly brainX: Float64Array;
+  private readonly brainZ: Float64Array;
+  /** How much further (m) than `MAX_LAG` behind she may still be after a jump of the brain's spot. */
+  private readonly jumpLeft: Float64Array;
   private readonly drawnX: Float64Array;
   private readonly drawnZ: Float64Array;
   private readonly drawnYaw: Float64Array;
@@ -59,6 +66,9 @@ export class PoseSmoothing {
     this.lastStamp = new Int32Array(capacity).fill(NEVER_POSED);
     this.nerve = new Float64Array(capacity);
     this.nerveLook = new Uint32Array(capacity);
+    this.brainX = new Float64Array(capacity);
+    this.brainZ = new Float64Array(capacity);
+    this.jumpLeft = new Float64Array(capacity);
     this.drawnX = new Float64Array(capacity);
     this.drawnZ = new Float64Array(capacity);
     this.drawnYaw = new Float64Array(capacity);
@@ -85,7 +95,7 @@ export class PoseSmoothing {
   }
 
   /**
-   * Civilian `civilian`'s brain pose (`pose`'s x, z, yaw, speed and stride) becomes what is drawn: her spot a low-pass of the brain's (never over `MAX_LAG` behind), her speed the metres that
+   * Civilian `civilian`'s brain pose (`pose`'s x, z, yaw, speed and stride) becomes what is drawn: her spot a low-pass of the brain's (never over `MAX_LAG` behind, but for a jump it made), her speed the metres that
    * drawn spot moved a second, her stride phase on by those metres (at the stride length that pace takes, as the foot cops'), her facing turned at a limited rate, `pose.turnLeft` what is left of the turn. The first drawn frame, or a jump past `TELEPORT`, copies the brain's.
    * On a stoop's steps she sets off only as she comes to face her way: gliding backwards up them as she turns round took her feet through the next riser. Not on the flat, where the law's suspects are marked `onSpur` too.
    */
@@ -95,7 +105,12 @@ export class PoseSmoothing {
     const dx = pose.x - this.drawnX[civilian]!;
     const dz = pose.z - this.drawnZ[civilian]!;
     const gap = Math.sqrt(dx * dx + dz * dz);
+    const wentX = pose.x - this.brainX[civilian]!;
+    const wentZ = pose.z - this.brainZ[civilian]!;
+    this.brainX[civilian] = pose.x;
+    this.brainZ[civilian] = pose.z;
     if (((this.stamp - this.lastStamp[civilian]!) | 0) !== 1 || gap > TELEPORT) {
+      this.jumpLeft[civilian] = 0;
       this.drawnX[civilian] = pose.x;
       this.drawnZ[civilian] = pose.z;
       this.drawnYaw[civilian] = pose.yaw;
@@ -106,7 +121,9 @@ export class PoseSmoothing {
     const off = pose.yaw - this.drawnYaw[civilian]!;
     const facing = pose.onSpur && pose.y > 0 ? Math.max(0, Math.cos(off)) : 1;
     const left = gap * (1 - this.posShare * facing);
-    const behind = Math.min(left, MAX_LAG);
+    const jumped = Math.max(0, Math.sqrt(wentX * wentX + wentZ * wentZ) - FASTEST_PACE * this.frameSeconds);
+    this.jumpLeft[civilian] = Math.max(0, this.jumpLeft[civilian]! + jumped - CATCH_UP * this.frameSeconds);
+    const behind = Math.min(left, MAX_LAG + this.jumpLeft[civilian]!);
     const share = 1 - behind / (gap + STILL_SPEED);
     const stepX = dx * share;
     const stepZ = dz * share;
