@@ -64,17 +64,7 @@ const isCorner = (id: PistonId) => id.length > 5;
 
 /** Expectations the current rig misses: measured vs expected, and why. Keyed `${piston}:${metric}`. */
 const TODO: Partial<Record<string, string>> = {
-  // Stage 4 items 1-4 (rigs and strikers) (lever yaw reaches every mass, plan Step 5 item 2): a corner shot spins the car ~1.6 rad/s, the struck nose
-  // recedes and the stroke ends early, so a corner grades and loads the cabin differently; closes in Stage 4 item 6 (wreck split) (the rigid
-  // chassis owns the yaw, the crush layer takes the normal impulse).
-  "frontLeft:cabin": "door 0.066 m vs < 0.06 m (+0.006): lever yaw on the masses; Stage 4 item 6 (wreck split)",
-  "frontRight:cabin": "door 0.066 m vs < 0.06 m (+0.006): lever yaw on the masses; Stage 4 item 6 (wreck split)",
-  "rearLeft:cabin": "door 0.062 m vs < 0.06 m (+0.002): lever yaw on the masses; Stage 4 item 6 (wreck split)",
-  "rearRight:cabin": "door 0.062 m vs < 0.06 m (+0.002): lever yaw on the masses; Stage 4 item 6 (wreck split)",
-  "right:cabin": "door 0.082 m vs < 0.06 m (+0.022): the far door closes on the cell as the cabin is shoved sideways; after the plan: hold the far door's rest gap under a sideways shove",
-  "left:cabin": "door 0.082 m vs < 0.06 m (+0.022): the far door closes on the cell as the cabin is shoved sideways; after the plan: hold the far door's rest gap under a sideways shove",
   "frontLeft:far-particles": "0.074 m (doorR) vs ≤ 0.03 m: the shove's inertia leaves a permanent set across the whole car; after the plan: take the shove's rigid part out of the masses so the far half keeps its rest shape",
-  "front:far-particles": "0.067 m (roof) vs ≤ 0.03 m: the cabin takes a set from the 7 m/s shove; after the plan: take the shove's rigid part out of the masses so the far half keeps its rest shape",
   "frontRight:far-particles": "0.074 m (doorL) vs ≤ 0.03 m: the shove's inertia leaves a permanent set across the whole car; after the plan: take the shove's rigid part out of the masses so the far half keeps its rest shape",
   "right:far-particles": "0.156 m (bumperFR) vs ≤ 0.03 m: a door hit bends the same-side nose; after the plan: take the shove's rigid part out of the masses so the far half keeps its rest shape",
   "rearRight:far-particles": "0.141 m (bumperFL) vs ≤ 0.03 m: a rear-corner hit bends the far front corner; after the plan: take the shove's rigid part out of the masses so the far half keeps its rest shape",
@@ -82,42 +72,17 @@ const TODO: Partial<Record<string, string>> = {
   "rearLeft:far-particles": "0.141 m (bumperFR) vs ≤ 0.03 m: a rear-corner hit bends the far front corner; after the plan: take the shove's rigid part out of the masses so the far half keeps its rest shape",
   "left:far-particles": "0.159 m (bumperFL) vs ≤ 0.03 m: a door hit bends the same-side nose; after the plan: take the shove's rigid part out of the masses so the far half keeps its rest shape",
   "frontLeft:far-skin": "0.122 m vs ≤ 0.03 m: follows the far particles; after the plan: take the shove's rigid part out of the masses (the skin follows them)",
-  "front:far-skin": "0.082 m vs ≤ 0.03 m: follows the far particles; after the plan: take the shove's rigid part out of the masses (the skin follows them)",
   "frontRight:far-skin": "0.122 m vs ≤ 0.03 m: follows the far particles; after the plan: take the shove's rigid part out of the masses (the skin follows them)",
   "right:far-skin": "0.137 m vs ≤ 0.03 m: the bent nose carries its panels; after the plan: take the shove's rigid part out of the masses (the skin follows them)",
   "rearRight:far-skin": "0.184 m vs ≤ 0.03 m: follows the far particles; after the plan: take the shove's rigid part out of the masses (the skin follows them)",
   "rear:far-skin": "0.119 m vs ≤ 0.03 m: follows the far particles; after the plan: take the shove's rigid part out of the masses (the skin follows them)",
   "rearLeft:far-skin": "0.184 m vs ≤ 0.03 m: follows the far particles; after the plan: take the shove's rigid part out of the masses (the skin follows them)",
   "left:far-skin": "0.137 m vs ≤ 0.03 m: the bent nose carries its panels; after the plan: take the shove's rigid part out of the masses (the skin follows them)",
-  "frontLeft:opposite-half": "0.074 m particle / 0.088 m skin vs ≤ 0.03 m; after the plan: take the shove's rigid part out of the masses (the far half keeps its rest shape)",
-  "front:opposite-half": "0.065 m particle / 0.082 m skin vs ≤ 0.03 m; after the plan: take the shove's rigid part out of the masses (the far half keeps its rest shape)",
-  "frontRight:opposite-half": "0.074 m particle / 0.088 m skin vs ≤ 0.03 m; after the plan: take the shove's rigid part out of the masses (the far half keeps its rest shape)",
   "right:opposite-half": "0.092 m particle / 0.132 m skin vs ≤ 0.03 m; after the plan: take the shove's rigid part out of the masses (the far half keeps its rest shape)",
   "rearRight:opposite-half": "0.141 m particle / 0.125 m skin vs ≤ 0.03 m; after the plan: take the shove's rigid part out of the masses (the far half keeps its rest shape)",
-  "rear:opposite-half": "0.064 m particle / 0.074 m skin vs ≤ 0.03 m; after the plan: take the shove's rigid part out of the masses (the far half keeps its rest shape)",
   "rearLeft:opposite-half": "0.141 m particle / 0.125 m skin vs ≤ 0.03 m; after the plan: take the shove's rigid part out of the masses (the far half keeps its rest shape)",
   "left:opposite-half": "0.095 m particle / 0.132 m skin vs ≤ 0.03 m; after the plan: take the shove's rigid part out of the masses (the far half keeps its rest shape)",
-  "right:tap-particles": "doorL 0.033 m vs ≤ 0.03 m: arming the masses sags them; after the plan: arm the masses without the sag",
-  "left:tap-particles": "doorR 0.033 m vs ≤ 0.03 m: arming the masses sags them; after the plan: arm the masses without the sag",
-  "rearRight:tap-particles": "bumperRL 0.074 m vs ≤ 0.03 m: a 0.2 kJ rear-corner tap moves the other rear corner; after the plan: arm the masses without the sag",
-  "rearLeft:tap-particles": "bumperRR 0.074 m vs ≤ 0.03 m: a 0.2 kJ rear-corner tap moves the other rear corner; after the plan: arm the masses without the sag",
-  "frontLeft:tap-skin": "0.088 m vs ≤ 0.03 m: the nose skin follows the front clusters' fitted pitch from particle noise; after the plan: filter tap particle noise before the cluster fit",
-  "front:tap-skin": "0.057 m vs ≤ 0.03 m: cluster-fit rotations from tap particle noise, extrapolated to the bumper skin; after the plan: filter tap particle noise before the cluster fit",
-  "frontRight:tap-skin": "0.088 m vs ≤ 0.03 m: cluster-fit rotations from tap particle noise, extrapolated to the bumper skin; after the plan: filter tap particle noise before the cluster fit",
-  "right:tap-skin": "0.080 m vs ≤ 0.03 m: cluster-fit rotations from tap particle noise, extrapolated to the bumper skin; after the plan: filter tap particle noise before the cluster fit",
-  "rearRight:tap-skin": "0.136 m vs ≤ 0.03 m: the 3-particle rear cluster fits a tilt from the moved rear bumper particles (tap-particles); after the plan: filter tap particle noise before the cluster fit",
-  "rear:tap-skin": "0.094 m vs ≤ 0.03 m: cluster-fit rotations from tap particle noise, extrapolated to the bumper skin; after the plan: filter tap particle noise before the cluster fit",
-  "rearLeft:tap-skin": "0.136 m vs ≤ 0.03 m: the 3-particle rear cluster fits a tilt from the moved rear bumper particles (tap-particles); after the plan: filter tap particle noise before the cluster fit",
-  "left:tap-skin": "0.080 m vs ≤ 0.03 m: cluster-fit rotations from tap particle noise, extrapolated to the bumper skin; after the plan: filter tap particle noise before the cluster fit",
   "front:kill-ebs": "kills at 70 km/h = EBS 55.8 km/h vs (56, 64] km/h: the piston path kills the block at a lower EBS than the barrier path; after the plan: set the piston path's kill speed by the barrier path's",
-  "frontLeft:lattice-tap-skin": "0.083 m vs ≤ 0.03 m: the cages follow the tap's particle noise; after the plan: filter tap particle noise before the cage fit",
-  "front:lattice-tap-skin": "0.049 m vs ≤ 0.03 m: the cages follow the tap's particle noise; after the plan: filter tap particle noise before the cage fit",
-  "frontRight:lattice-tap-skin": "0.083 m vs ≤ 0.03 m: the cages follow the tap's particle noise; after the plan: filter tap particle noise before the cage fit",
-  "right:lattice-tap-skin": "0.107 m vs ≤ 0.03 m: the cages follow the tap's particle noise; after the plan: filter tap particle noise before the cage fit",
-  "rearRight:lattice-tap-skin": "0.092 m vs ≤ 0.03 m: the cages follow the tap's particle noise; after the plan: filter tap particle noise before the cage fit",
-  "rear:lattice-tap-skin": "0.066 m vs ≤ 0.03 m: the cages follow the tap's particle noise; after the plan: filter tap particle noise before the cage fit",
-  "rearLeft:lattice-tap-skin": "0.092 m vs ≤ 0.03 m: the cages follow the tap's particle noise; after the plan: filter tap particle noise before the cage fit",
-  "left:lattice-tap-skin": "0.108 m vs ≤ 0.03 m: the cages follow the tap's particle noise; after the plan: filter tap particle noise before the cage fit",
 };
 
 describe("given the piston rig attached to a parked car (eight impactors, one at each side and corner)", () => {
@@ -288,7 +253,7 @@ describe(`given a parked car and any one piston firing the standard shot, judged
       const l = loc();
       expect(l.oppositeParticle <= LOCAL_TOL && l.oppositeSkin <= LOCAL_TOL, `particle ${f3(l.oppositeParticle)} skin ${f3(l.oppositeSkin)}`).toBeTruthy();
     });
-    todoRow(`when the ${id} piston fires, then cabin intrusion stays under ${CABIN_TOL} m, except at the struck door`, TODO[`${id}:cabin`], () => {
+    it(`when the ${id} piston fires, then cabin intrusion stays under ${CABIN_TOL} m, except at the struck door`, () => {
       const r = shoot(id);
       const doors = id === "left" ? [r.doorR] : id === "right" ? [r.doorL] : [r.doorL, r.doorR];
       for (const d of doors) expect(d, `door ${f3(d)} m (target < ${CABIN_TOL} m)`).toBeLessThanOrEqual(CABIN_TOL);
@@ -299,12 +264,12 @@ describe(`given a parked car and any one piston firing the standard shot, judged
 
 describe("given a parked car and any one piston fired as a 3 km/h tap (0.2 kJ) that only arms the crash", () => {
   for (const id of PISTON_IDS) {
-    todoRow(`when the ${id} piston taps, then no body particle moves`, TODO[`${id}:tap-particles`], () => {
+    it(`when the ${id} piston taps, then no body particle moves`, () => {
       const r = shoot(id, TAP);
       expect(r.farParticle, `${r.farParticleName} moved ${f3(r.farParticle)} m`).toBeLessThanOrEqual(LOCAL_TOL);
       for (const s of r.struck) expect(Math.abs(s.inward), `${s.name} ${f3(s.inward)} m`).toBeLessThanOrEqual(LOCAL_TOL);
     });
-    todoRow(`when the ${id} piston taps, then no skin moves`, TODO[`${id}:tap-skin`], () => {
+    it(`when the ${id} piston taps, then no skin moves`, () => {
       const r = shoot(id, TAP);
       expect(r.farSkin, `far skin moved ${f3(r.farSkin)} m (panels ${f3(r.farBodySkin)} m)`).toBeLessThanOrEqual(LOCAL_TOL);
       expect(Math.abs(r.skinInward), `struck paint moved ${f3(r.skinInward)} m`).toBeLessThanOrEqual(LOCAL_TOL);
@@ -413,7 +378,7 @@ describe("given a car in lattice deform mode and any one piston firing the stand
       const r = shoot(id, STANDARD, "lattice");
       for (const s of r.struck.slice(0, isCorner(id) ? 1 : 2)) expect(s.inward, `${s.name} ${f3(s.inward)} m`).toBeGreaterThanOrEqual(0.11);
     });
-    todoRow(`when the ${id} piston fires a 3 km/h tap, then no skin moves`, TODO[`${id}:lattice-tap-skin`], () => {
+    it(`when the ${id} piston fires a 3 km/h tap, then no skin moves`, () => {
       const r = shoot(id, TAP, "lattice");
       expect(r.farSkin, `far skin moved ${f3(r.farSkin)} m (panels ${f3(r.farBodySkin)} m)`).toBeLessThanOrEqual(LOCAL_TOL);
     });

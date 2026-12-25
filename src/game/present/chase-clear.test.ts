@@ -18,7 +18,6 @@ import { ChaseSolids } from "./chase-solids.ts";
 import { EyeClear } from "./eye-clear.ts";
 import { carsBlock, CINE, inside, occluder, raceSight, solid, type Occluder, type Sight } from "./spectate-cam.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
-import { todoRow } from "../kernel/todo-row.test-util.ts";
 import { must } from "../kernel/must.test-util.ts";
 
 const DT = 1 / FRAME_HZ;
@@ -334,10 +333,9 @@ const FOUR_COUNT_LAMPS = [
 ];
 
 describe("given the chase camera on a car 2 m outside each of four-count's two lamps at the end of a wall, driving away from it", () => {
-  // Open, the owner decides: the cause is `solid()` (`spectate-cam.ts`), which every camera's sight reads, so a fix moves chase, crash-cam and spectate alike.
-  todoRow(
+  // A sliver of `solid()`'s wall band (`spectate-cam.ts`) fell between the keeper's 1 m samples here, and the kept eye ended inside it for a frame or two.
+  it(
     "when it sets off from each, then the eye is never inside a solid and never has one between it and the car",
-    "a sliver of `solid()`'s wall band (one segment's wall flag, `over < 3`) falls between the keeper's 1 m samples, so the kept eye ends inside it for 1-2 frames",
     () => {
       const track = new Track({ ...parseTrack(fourCount), scenery: { biome: "none" } });
       const sight = raceSight(track, placeProps(track));

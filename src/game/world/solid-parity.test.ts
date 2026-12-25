@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { todoRow } from "../kernel/todo-row.test-util.ts";
 import { restSink, strike, strikeSink, type Outcome } from "./solid-parity.test-util.ts";
 import { PREFABS } from "./catalog.ts";
 
@@ -154,10 +153,8 @@ describe("given a sedan hitting a flat solid at the clip's 113 km/h and the jers
     const { rest } = restSink("stucco", "sedan", CLIP_SPEED);
     expect(rest.mesh, `${rest.mesh.toFixed(3)} m`).toBeLessThanOrEqual(LEFT_IN);
   });
-  // Measured (sedan, stucco, second hit): the drawn body's deepest reach past the face is 0.164 m since the wreck split (0.279 m before it, 0.58 m when
-  // first measured, the clip's 0.95 m). Limiting a slice's wall shoves to one reach in total took it under 5 cm but reshuffled the derby rows (derby.test's
-  // pops todo has the numbers).
-  todoRow("when a wreck is sent back at 113 km/h into the stucco, then its drawn body never goes more than 5 cm past the face (0.164 m deep today, the clip's 0.95 m; after the plan, with the wall shoves of a slice limited in total)", true, () => {
+  // 0.58 m when first measured (the clip's 0.95 m), 0.164 m after the wreck split.
+  it("when a wreck is sent back at 113 km/h into the stucco, then its drawn body never goes more than 5 cm past the face", () => {
     const { peak } = strikeSink("stucco", "sedan", CLIP_SPEED, 1);
     expect(peak.mesh, `${peak.mesh.toFixed(3)} m`).toBeLessThanOrEqual(LEFT_IN);
   });

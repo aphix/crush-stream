@@ -19,6 +19,10 @@ const ON_BODY = 0.06;
 const BLACK = 0.05;
 const WHITE = 0.8;
 
+/** The nape, a suit's collar behind: half its width (m), and its heights (m) from the shoulder blades up to the jacket's neckline. */
+const NAPE_HALF = 0.06;
+const NAPE = [1.34, 1.465] as const;
+
 const CIVILIAN: DriverLook = { ...driverLook(1, 0), woman: false };
 
 const ofRole = (rows: readonly Drawn[], role: number) => rows.filter((row) => row.wear && row.role === role);
@@ -81,6 +85,18 @@ describe("given the uniformed kinds' wear", () => {
       const collar = mesh.colourOf(0, ROLE.COLLAR, new THREE.Color());
       expect(Math.min(collar.r, collar.g, collar.b), `a white collar: #${collar.getHexString()}`).toBeGreaterThan(WHITE);
       expect(ofRole(rows, ROLE.SOLE).length > 0 && ofRole(rows, ROLE.SHOE).length > 0, "dress shoes").toBeTruthy();
+    });
+
+    // mutation: sed -i 's/build === BUILD.PORTLY ? PORTLY_SUIT_COLLAR : SUIT_COLLAR/SUIT_COLLAR/' src/game/present/dummy-uniform.ts
+    it(`when the ${suit.name}'s suit is read from behind, then his white collar is a rim at the neck: lower down it lies under the jacket, not on it`, () => {
+      const nape = drawn(false, suit.look).rows.filter((row) => Math.abs(row.at.x) < NAPE_HALF && row.at.z < 0 && row.at.y > NAPE[0]);
+      const collar = nape.filter((row) => row.wear && row.role === ROLE.COLLAR);
+      expect(collar.some((row) => row.at.y > NAPE[1]), "the rim over the neckline").toBe(true);
+      const low = collar.filter((row) => row.at.y < NAPE[1]);
+      expect(low.length, "collar under the neckline").toBeGreaterThan(0);
+      const jacket = Math.min(...nape.filter((row) => !row.wear && row.at.y < NAPE[1]).map((row) => row.at.z));
+      // 2 mm on the president, whose collar 17 mm outside it was a white patch down his back.
+      expect(Math.min(...low.map((row) => row.at.z)) - jacket, "how far under the jacket's back the collar lies (m)").toBeGreaterThan(0);
     });
   }
 });
