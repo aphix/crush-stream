@@ -333,7 +333,9 @@ const FOUR_COUNT_LAMPS = [
 ];
 
 describe("given the chase camera on a car 2 m outside each of four-count's two lamps at the end of a wall, driving away from it", () => {
-  // A sliver of `solid()`'s wall band (`spectate-cam.ts`) fell between the keeper's 1 m samples here, and the kept eye ended inside it for a frame or two.
+  // Open, the owner decides: a sliver of `solid()`'s wall band (`spectate-cam.ts`: one segment's wall flag, `over < 3`) can fall between the keeper's 1 m samples, and the kept eye then ends inside it for a
+  // frame or two. It did at these lamps until some change since 2026-11-07, not found, moved the shot; the band and the samples are as they were. Every camera's sight reads `solid()`, so a cure moves
+  // chase, crash-cam and spectate alike.
   it(
     "when it sets off from each, then the eye is never inside a solid and never has one between it and the car",
     () => {

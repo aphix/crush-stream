@@ -261,6 +261,34 @@ describe("given him on foot face to face with somebody in the street", () => {
     }
   });
 
+  // mutation: sed -i 's/, LOOK_URGENCY, STIMULUS.player);/, LOOK_URGENCY);/' src/game/engine/engine-onfoot-talk.ts
+  it("when he goes round to her other side while she looks at him, then her look goes with him", () => {
+    const world = rig.engine["openWorld"];
+    const { minds } = world;
+    world.minds = null;
+    const still = vi.spyOn(city(), "step").mockImplementation(() => {});
+    try {
+      const { she, side } = standBeside();
+      const { poses } = city();
+      const offHim = (): number => {
+        const { x, z } = rig.torso();
+        return Math.abs(wrapAngle(lookTurn(she) - bearingFrom(she, x, z)));
+      };
+      rig.press("KeyE");
+      rig.run(1);
+      expect(lookTurn(she) * side, "control: she looks to the side he spoke from (rad)").toBeGreaterThan(0.3);
+      const yaw = poses.yaw[she]!;
+      rig.standAt(poses.x[she]! + BEFORE_M * detSin(yaw) - side * ASIDE_M * detCos(yaw), poses.z[she]! + BEFORE_M * detCos(yaw) + side * ASIDE_M * detSin(yaw), yaw + Math.PI - side * Math.atan2(ASIDE_M, BEFORE_M));
+      rig.run(1);
+      const { x, z } = rig.torso();
+      expect(bearingFrom(she, x, z) * side, "control: he stands on her other side (rad)").toBeLessThan(-0.3);
+      expect(offHim(), "her look off him (rad)").toBeLessThan(ON_IT_RAD);
+    } finally {
+      still.mockRestore();
+      world.minds = minds;
+    }
+  });
+
   it("when E is pressed again, then she says her next line; left alone the words go", () => {
     standBySomebody();
     rig.press("KeyE");

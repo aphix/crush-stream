@@ -7,6 +7,7 @@ import { restFits } from "./dummy-fit.ts";
 import { BELT_BOTTOM, hangingFit, SUIT_HANG } from "./dummy-garments.ts";
 import { surfaceZ } from "./dummy-loft.ts";
 import { drawnRows as drawn, posture, turn, type Drawn } from "./dummy-pose.test-util.ts";
+import { figureIn, posedOf } from "./dummy-posed.test-util.ts";
 import { LEFT_ARM, LEFT_FOOT, LEFT_LEG, RIGHT_FOOT, RIGHT_LEG, ROLE, type Fit } from "./dummy-rig.ts";
 
 /** A holster's vertices hang this far (m) under the belt's bottom; the belt and its pouches end above it. */
@@ -22,6 +23,9 @@ const WHITE = 0.8;
 /** The nape, a suit's collar behind: half its width (m), and its heights (m) from the shoulder blades up to the jacket's neckline. */
 const NAPE_HALF = 0.06;
 const NAPE = [1.34, 1.465] as const;
+
+/** How far to the side (m) a collar may reach over the neckline of the president's turned head: 0.183 on him, 0.208 where its tips stood out over his shoulders. */
+const COLLAR_REACH = 0.19;
 
 const CIVILIAN: DriverLook = { ...driverLook(1, 0), woman: false };
 
@@ -99,6 +103,19 @@ describe("given the uniformed kinds' wear", () => {
       expect(Math.min(...low.map((row) => row.at.z)) - jacket, "how far under the jacket's back the collar lies (m)").toBeGreaterThan(0);
     });
   }
+});
+
+describe("given the president with his head turned as far as it goes", () => {
+  // mutation: sed -i 's/^  \[-0.01, 0.002, 0.012, -0.006\],/  [-0.02, 0.006, 0.008, -0.006],/' src/game/present/dummy-uniform.ts
+  it("when he looks to either side, then no point of his collar over the jacket's neckline stands out over his shoulder: his neck, deeper than wide, turns the collar's depth to the side", () => {
+    const collar = ofRole(drawn(false, VIP_LOOK).rows, ROLE.COLLAR).map((row) => row.index);
+    for (const pose of ["head-left", "head-right"] as const) {
+      const { position } = posedOf(figureIn(pose, false, VIP_LOOK));
+      const over = collar.filter((v) => position[v * 3 + 1]! > NAPE[1]);
+      expect(over.length, `${pose}: collar points over the neckline`).toBeGreaterThan(0);
+      expect(Math.max(...over.map((v) => Math.abs(position[v * 3]!))), `${pose}: how far to the side the collar reaches (m)`).toBeLessThan(COLLAR_REACH);
+    }
+  });
 });
 
 describe("given a woman in the suit", () => {

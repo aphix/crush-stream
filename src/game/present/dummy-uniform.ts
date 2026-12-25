@@ -59,11 +59,11 @@ const SUIT_COLLAR: CollarShape = [
   [0.035, 0.03, 0, 0],
   [0.07, 0.065, 0, 0],
 ];
-/** The portly man's: his neck starts 2 cm higher, and his back runs down from it without a bulge, so the rings a man's back hides hung 15 mm outside his jacket, a white patch 7 cm down it. They turn in under it. */
+/** The portly man's: his neck starts 2 cm higher, and his back runs down from it without a bulge, so the rings a man's back hides hung 15 mm outside his jacket, a white patch 7 cm down it. They turn in under it, and are narrow: his neck is deeper than wide, so with his head turned a wider ring stood out over his shoulders as grey tips. */
 const PORTLY_SUIT_COLLAR: CollarShape = [
-  [-0.02, 0.006, 0.008, -0.006],
-  [0.01, 0.016, 0, -0.045],
-  [0.07, 0.065, 0, -0.05],
+  [-0.01, 0.002, 0.012, -0.006],
+  [0.02, 0.005, 0, -0.045],
+  [0.07, 0.05, 0, -0.05],
 ];
 const UNIFORM_COLLAR: CollarShape = [
   [0, 0.012, 0.012, 0.012],

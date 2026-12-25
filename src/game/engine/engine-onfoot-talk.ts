@@ -2,7 +2,7 @@ import { tickAt } from "../ai/civilians/civilian-clock.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { moodOf, residentFirstName } from "../ai/civilians/civilian-mood.ts";
 import type { FootHud } from "../hud/hud-store.ts";
-import { FACE_HEIGHT_M } from "../present/civilian-gaze-constants.ts";
+import { FACE_HEIGHT_M, STIMULUS } from "../present/civilian-gaze-constants.ts";
 import { speechLine } from "../present/speech-lines.ts";
 import type { OpenWorldDirector } from "./engine-openworld.ts";
 
@@ -63,8 +63,8 @@ export class OnFootTalk {
     this.face(people, crowd, resident, x, z);
   }
 
-  /** Resident `resident` turns to him at (x, z). */
+  /** Resident `resident` turns to him at (x, z), and her look goes with him as he moves. */
   face(people: PeopleHere, crowd: CivilianCrowd, resident: number, x: number, z: number): void {
-    people.gaze?.gaze.attend(resident, x, crowd.poses.feetY[resident]! + FACE_HEIGHT_M, z, LOOK_S, LOOK_URGENCY);
+    people.gaze?.gaze.attend(resident, x, crowd.poses.feetY[resident]! + FACE_HEIGHT_M, z, LOOK_S, LOOK_URGENCY, STIMULUS.player);
   }
 }

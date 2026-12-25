@@ -266,11 +266,13 @@ describe("given a parked car and any one piston fired as a 3 km/h tap (0.2 kJ) t
   for (const id of PISTON_IDS) {
     it(`when the ${id} piston taps, then no body particle moves`, () => {
       const r = shoot(id, TAP);
+      expect(r.contacted, "never touched").toBeTruthy();
       expect(r.farParticle, `${r.farParticleName} moved ${f3(r.farParticle)} m`).toBeLessThanOrEqual(LOCAL_TOL);
       for (const s of r.struck) expect(Math.abs(s.inward), `${s.name} ${f3(s.inward)} m`).toBeLessThanOrEqual(LOCAL_TOL);
     });
     it(`when the ${id} piston taps, then no skin moves`, () => {
       const r = shoot(id, TAP);
+      expect(r.contacted, "never touched").toBeTruthy();
       expect(r.farSkin, `far skin moved ${f3(r.farSkin)} m (panels ${f3(r.farBodySkin)} m)`).toBeLessThanOrEqual(LOCAL_TOL);
       expect(Math.abs(r.skinInward), `struck paint moved ${f3(r.skinInward)} m`).toBeLessThanOrEqual(LOCAL_TOL);
     });
@@ -380,6 +382,7 @@ describe("given a car in lattice deform mode and any one piston firing the stand
     });
     it(`when the ${id} piston fires a 3 km/h tap, then no skin moves`, () => {
       const r = shoot(id, TAP, "lattice");
+      expect(r.contacted, "never touched").toBeTruthy();
       expect(r.farSkin, `far skin moved ${f3(r.farSkin)} m (panels ${f3(r.farBodySkin)} m)`).toBeLessThanOrEqual(LOCAL_TOL);
     });
   }
