@@ -199,11 +199,11 @@ export class CrowdGaze {
     }
   }
 
-  /** An outside request (the Mind lane): civilian `index` looks at (x, y, z) for `holdSeconds`, unless something more urgent (`urgency` 0-1 ranks it against her own picks) holds her. */
-  attend(index: number, x: number, y: number, z: number, holdSeconds: number, urgency: number): void {
+  /** An outside request (the Mind lane): civilian `index` looks at (x, y, z) for `holdSeconds`, unless something more urgent (`urgency` 0-1 ranks it against her own picks) holds her. As a `player` look it follows him from there (`target`). */
+  attend(index: number, x: number, y: number, z: number, holdSeconds: number, urgency: number, kind: typeof STIMULUS.attend | typeof STIMULUS.player = STIMULUS.attend): void {
     if (index < 0 || index >= this.capacity || this.busierThan(index, urgency)) return;
     this.scratch[SCRATCH.delay] = HEAD_LATENCY_S;
-    this.request(index, STIMULUS.attend, x, y, z, urgency);
+    this.request(index, kind, x, y, z, urgency);
     this.pendingHold[index] = holdSeconds;
   }
 
