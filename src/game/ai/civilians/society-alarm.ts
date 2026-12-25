@@ -29,7 +29,7 @@ import { EVENT_CODE } from "./civilian-names.ts";
 import { standOutside } from "./civilian-plan.ts";
 import { logHistory, markDirty, residentName, setVisitMood, type CityState } from "./civilian-state.ts";
 import { residentNeuroticism } from "./civilian-temperament.ts";
-import { fleeHome, isDwelling, isFreePerson, isInFight, nearestPlaceTo } from "./society-reactions.ts";
+import { fleeHome, isDwelling, isFreePerson, isInFight, nearestPlaceTo, walkFromHere } from "./society-reactions.ts";
 import { isOutdoorPurpose } from "./society-venues.ts";
 
 /** What a resident can see a hazard from: nowhere (indoors, hurt, held, a named resident, in a car), the street they are walking (their spot is in `state.pose`), or the door they stand out at. */
@@ -75,7 +75,7 @@ function takeFreeStep(state: CityState, step: number): number {
 
 /**
  * A hazard at (x, z) that `victim` (-1: none) is hurt by, seen at `tick`, drawing `attention`: every free person out within `ALARM_SIGHT` looks up by their own seeded draw and neuroticism (the calm often do not), and
- * their row remembers it (`alarmTick` and the moment they noticed: the drawing flinches them, a step back, then); who is clearing a road from an earlier one goes on with that. One at a door goes in (the jumpy more than the calm) or looks on for `lookOnMinutes` (the jumpy
+ * their row remembers it (`alarmTick` and the moment they noticed: the drawing flinches them, a step back, then); who is running back, waiting at a kerb or running to the one ahead from an earlier one goes on with that, and who is running on after it dodges this one from where they are (`walkFromHere`). One at a door goes in (the jumpy more than the calm) or looks on for `lookOnMinutes` (the jumpy
  * longer); a walker walks on. Each who reacts has a step of their own to start on.
  */
 export function alarmAt(state: CityState, x: number, z: number, tick: number, victim: number, lookOnMinutes: number, attention: number): void {
@@ -85,11 +85,11 @@ export function alarmAt(state: CityState, x: number, z: number, tick: number, vi
     if (resident === victim) continue;
     const sees = seeingFrom(state, resident, tick);
     if (sees === SEES.nothing || hypot2(state.pose.x - x, state.pose.z - z) > ALARM_SIGHT) continue;
-    // Clearing a road from the last hazard already: this one in its place would set them back on their schedule, metres off, until they notice it.
-    if (sees === SEES.walking && state.pose.evading) continue;
     const neuroticism = residentNeuroticism(state, resident);
     const draw = residentDraws(state.seed, resident, STREAM.alarm, tick);
     if (draw() >= (NEURO_REACT_FLOOR + (1 - NEURO_REACT_FLOOR) * neuroticism) * attention) continue;
+    // Clearing a road from an earlier hazard, they are metres off their schedule, and this one in its place would set them back on it until they notice it.
+    if (sees === SEES.walking && state.pose.evading && !walkFromHere(state, resident, tick)) continue;
     const base = resident * RESIDENT_INT_STRIDE;
     state.ints[base + RESIDENT_INT.alarmTick] = tick;
     state.ints[base + RESIDENT_INT.alarmDelay] = takeFreeStep(state, delayStepOf(neuroticism, draw()));

@@ -223,12 +223,12 @@ describe("given a walker who has gone three tenths of the way over when a hazard
   });
 });
 
-describe("given a walker who has run back to the kerb behind and waits there when a second hazard is seen", () => {
-  /** Drawn to a hazard so strongly that nobody fails to look up. */
-  const ALL_LOOK = 10;
+/** Drawn to a hazard so strongly that nobody fails to look up. */
+const ALL_LOOK = 10;
 
-  // mutation: sed -i '/^    if (sees === SEES.walking \&\& state.pose.evading) continue;/d' src/game/ai/civilians/society-alarm.ts
-  it("when they are drawn a frame at a time through it, then they go on with their dodge: no frame moves them further than their run allows; once they are on their way again, a third is seen as the first was", () => {
+describe("given a walker who has run back to the kerb behind and waits there when a second hazard is seen", () => {
+  // mutation: sed -i '/^    if (sees === SEES.walking \&\& state.pose.evading/d' src/game/ai/civilians/society-alarm.ts
+  it("when they are drawn a frame at a time through it, then they go on with their dodge: no frame moves them further than their run allows", () => {
     const stage = walkerOn(CROSSING, 0.3);
     const { state, resident } = stage;
     const alarmTick = resident * RESIDENT_INT_STRIDE + RESIDENT_INT.alarmTick;
@@ -247,12 +247,34 @@ describe("given a walker who has run back to the kerb behind and waits there whe
       last = now;
     }
     expect(most, "most metres in one frame").toBeLessThanOrEqual(run * STEP * STEP_SLACK);
-    // Their run from the kerb behind meets the schedule, which left it at 0 s, here.
-    const level = (run * (stage.startSeconds + back + EVADE_HOLD_SECONDS)) / (run - paceOf(state, resident));
-    const third = Math.ceil((level + 0.5) * DECISION_HZ);
-    expect(along(stage, CROSSING, third / DECISION_HZ).evading, "control: on their schedule again").toBe(false);
-    alarmAt(state, MIDDLE_X, MIDDLE_Z, third, -1, 1, ALL_LOOK);
-    expect(state.ints[alarmTick], "the tick of the hazard seen on the way").toBe(third);
+  });
+});
+
+describe("given a walker who has run back, has waited and is running over the same crossing to catch up when a second hazard is seen", () => {
+  // mutation: sed -i 's/const later = Math.round(tick - was);/const later = 0;/' src/game/ai/civilians/society-reactions.ts
+  it("when they are drawn a frame at a time through it, then they dodge it as well: from where they are they run back to the kerb behind once more, and no frame moves them further than their run and the half tick their walk is moved by", () => {
+    const stage = walkerOn(CROSSING, 0.3);
+    const { state, resident } = stage;
+    const run = runOf(state, resident);
+    const back = (paceOf(state, resident) * stage.startSeconds) / run;
+    const second = Math.ceil((stage.startSeconds + back + EVADE_HOLD_SECONDS + 0.75) * DECISION_HZ);
+    const seen = along(stage, CROSSING, second / DECISION_HZ);
+    expect([seen.evading, seen.speed.toFixed(5)].join("/"), "control: running on as the second is seen").toBe([true, run.toFixed(5)].join("/"));
+    expect(PACE * (second / DECISION_HZ) - seen.walked, "control: metres behind their schedule").toBeGreaterThan(5);
+    const ahead = seen.walked + 10;
+    alarmAt(state, map.graph.nodeX[CROSSING.from]! + CROSSING.dirX * ahead, map.graph.nodeZ[CROSSING.from]! + CROSSING.dirZ * ahead, second, -1, 1, ALL_LOOK);
+    let last = seen.walked;
+    let most = 0;
+    let kerbAt = -1;
+    for (let seconds = second / DECISION_HZ; seconds < CROSSING.length / PACE + STAGE_SECONDS - 1; seconds += STEP) {
+      const now = along(stage, CROSSING, seconds).walked;
+      most = Math.max(most, Math.abs(now - last));
+      if (kerbAt < 0 && now < 0.01) kerbAt = seconds;
+      last = now;
+    }
+    expect(most, "most metres in one frame").toBeLessThanOrEqual(run * STEP * STEP_SLACK + PACE / DECISION_HZ / 2);
+    expect(kerbAt, "when they are back at the kerb behind (s)").toBeGreaterThan(second / DECISION_HZ);
+    expect(last, "metres along in the end").toBeCloseTo(CROSSING.length, 2);
   });
 });
 
