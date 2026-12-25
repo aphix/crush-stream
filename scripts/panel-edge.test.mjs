@@ -14,6 +14,8 @@ const DARK = 70;
 const LOOSE = 0.05;
 /** The most the opened shut line may show dark (cm²): 73 and 139 measured, 667 and 1621 with the primer blended over the triangles beside the panel, 246 and 276 where the shell leaves out the triangles whose corners are all its own. */
 const MAX_DARK_CM2 = { quarterL: 110, archRL: 180 };
+/** The least of it: under this no panel opened, or the camera missed the car. */
+const MIN_DARK_CM2 = 20;
 
 describe("given a white sedan with one side panel barely loose", () => {
   // mutation: sed -i 's/ - vPrimerTone.y \* (1.0 - smoothstep(${WHOLLY_DARK}, vPrimerTone.x))//' src/game/vehicle/car-materials.ts
@@ -40,6 +42,9 @@ describe("given a white sedan with one side panel barely loose", () => {
       for (let i = 0; i < loose.length; i += 4) if (isDark(loose, i) && !isDark(shut, i)) count++;
       dark[name] = count * CM2_PER_PIXEL;
     }
-    for (const [name, most] of Object.entries(MAX_DARK_CM2)) expect(dark[name], `cm² turned dark beside ${name}`).toBeLessThanOrEqual(most);
+    for (const [name, most] of Object.entries(MAX_DARK_CM2)) {
+      expect(dark[name], `control: cm² of ${name}'s opened shut line`).toBeGreaterThan(MIN_DARK_CM2);
+      expect(dark[name], `cm² turned dark beside ${name}`).toBeLessThanOrEqual(most);
+    }
   });
 });

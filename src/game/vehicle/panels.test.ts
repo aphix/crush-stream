@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { DeformableCar } from "./car.ts";
 import type { DetachPart } from "./car-core.ts";
 import { makeChassisGeometry } from "./car-chassis-mesh.ts";
-import { BLACKOUT, CABIN_TRIM, INNER_PANEL, PRIMER_ATTRIBUTE, WELL_PANEL } from "./constants.ts";
+import { BLACKOUT, BUMPER_R, CABIN_TRIM, INNER_PANEL, PRIMER_ATTRIBUTE, RAISED_ATTRIBUTE, WELL_PANEL } from "./constants.ts";
 import { CAR_STYLE_IDS, CAR_STYLES, drawnStyle, type CarStyleId } from "./car-variants.ts";
 import { makeShell, PANEL_NAMES, panelRegions, poseShell, setPrimer } from "./car-panels.ts";
 import { bootCut, bootCutAt, makeHoodGeometry } from "./car-mesh.ts";
@@ -211,6 +211,31 @@ describe("given a car whose quarter panels and arch flares are torn off", () => 
     expect(primerOf(car), "and the body is paint again (the bay trough still unpainted)").toBe(restPrimer(car));
   });
 
+  for (const id of ["pickup", "coupe"] as const) {
+    // mutation: sed -i '/^      if (q.region \&\& q.open) setPrimer/d' src/game/vehicle/car-parts.ts
+    it(`when a ${id} is put back with what it lost left off, then the skin under each lost panel and bumper is dark at every vertex, all other skin has its rest tone, and none holds a raise it does not have`, () => {
+      const car = probe(id);
+      const { geometry } = car.body;
+      const toneAt = (name: string) => geometry.getAttribute(name).array;
+      const rest = Array.from(toneAt(PRIMER_ATTRIBUTE));
+      const lost = ["archFL", "quarterR", BUMPER_R];
+      for (const n of lost) car.tear(n, 20);
+      car.resetVisual(true);
+      const dark = rest.slice();
+      for (const n of lost) for (const v of car.part(n).region?.verts ?? car.part(n).bare!) dark[v] = Math.max(INNER_PANEL, rest[v]!);
+      const [tone, raised] = [toneAt(PRIMER_ATTRIBUTE), toneAt(RAISED_ATTRIBUTE)];
+      const panels = new Set(["archFL", "quarterR"].flatMap((n) => Array.from(car.part(n).region!.verts)));
+      const off = { tone: 0, raise: 0 };
+      for (let v = 0; v < rest.length; v++) {
+        if (tone[v] !== dark[v]) off.tone++;
+        if (raised[v] !== 0 && !(panels.has(v) && raised[v] === tone[v]! - rest[v]!)) off.raise++;
+      }
+      expect(dark.filter((t, v) => t !== rest[v]).length, "control: vertices bared").toBeGreaterThan(50);
+      expect(off.tone, "vertices of another tone").toBe(0);
+      expect(off.raise, "vertices with a raise that is not theirs").toBe(0);
+    });
+  }
+
   // The arch flies as its box (`boxShape`; its drawn U as support points is ticket B, post-overhaul) and which face that box lands on is
   // chaos in the tear: torn at 16, 18, 19, 20, 21, 22 and 24 m/s, the 0.405 m arch lay flat at 19 and 20 only, on its edge (thin axis
   // 0.001-0.008 up) or 0.62 up at the rest; the 0.375 m arch (CarSedan 20334982) at 19 only (20 m/s: thin axis 0.030 up). Both rest on
@@ -340,10 +365,14 @@ describe("given every style's detachable panels as they read once they come off"
         }
         const dark = new Set(r.verts);
         let left = 0;
+        let seen = 0;
         for (let t = 0; t < index.length; t += 3) {
           const at = [index[t]!, index[t + 1]!, index[t + 2]!];
-          if (at.every((v) => dark.has(v)) && !front.has(at.sort().join())) left++;
+          if (!at.every((v) => dark.has(v))) continue;
+          seen++;
+          if (!front.has(at.sort().join())) left++;
         }
+        expect(seen, `${id} ${r.name}: its dark triangles`).toBeGreaterThan(0);
         return left > 0 ? [`${id} ${r.name}: ${left}`] : [];
       });
     });

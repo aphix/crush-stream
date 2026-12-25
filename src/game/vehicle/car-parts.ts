@@ -1785,7 +1785,19 @@ export abstract class CarParts extends CarGlass {
     p.object.removeFromParent();
     const at = this.liveShells.indexOf(p);
     if (at >= 0) this.liveShells.splice(at, 1);
-    setPrimer(p.region!, this.body.geometry, false);
+    this.unbare(p);
+  }
+
+  /** Panel or bumper `p` is back on its car: the skin it bared is its rest tone again, but where a panel still open or a bumper still off bares the same vertices. */
+  protected unbare(p: DetachPart): void {
+    const body = this.body.geometry;
+    if (p.region) setPrimer(p.region, body, false);
+    if (p.bare) setBare(p.bare, body, false);
+    for (const q of this.parts) {
+      if (q === p) continue;
+      if (q.region && q.open) setPrimer(q.region, body, true);
+      if (q.bare && q.detached) setBare(q.bare, body, true);
+    }
   }
 
   /**

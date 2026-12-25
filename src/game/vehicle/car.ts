@@ -19,7 +19,6 @@ import { REACH, type CarSurfaces } from "./car-surfaces.ts";
 import type { CarCage } from "./car-cage.ts";
 import { CageRig, cageLift, centreY } from "./car-cage-rig.ts";
 import { PART_KIND, PartSeat } from "./part-geometry.ts";
-import { setBare } from "./interior.ts";
 import { CLASS_HUBS, CLASS_LIFT, LID } from "./constants.ts";
 import { MAT, SCRATCH_CUT, TAKES_SCRATCH, type MaterialId } from "../kernel/material-ids.ts";
 import { HUB_PIN_MAX, HUB_PULL_STEP } from "../deform/constants.ts";
@@ -351,7 +350,7 @@ export class DeformableCar extends CarParts {
         else if (!p.region) this.bodyParent().add(p.object);
       }
       if (p.region) this.closePanel(p);
-      if (p.bare) setBare(p.bare, this.body.geometry, false);
+      if (p.bare) this.unbare(p);
       p.detached = false;
       p.folding = false;
       p.hingeT = 0;
@@ -1246,7 +1245,7 @@ export class DeformableCar extends CarParts {
           else if (p.name === "mirrorL") this.doorL.add(p.object);
           else if (p.name === "mirrorR") this.doorR.add(p.object);
           else this.bodyParent().add(p.object);
-          if (p.bare) setBare(p.bare, this.body.geometry, false);
+          if (p.bare) this.unbare(p);
           p.detached = false;
         }
       }
