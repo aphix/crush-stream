@@ -8,12 +8,12 @@ export const PACE = 1.4;
 
 export type StreetEdge = { from: number; to: number; length: number; dirX: number; dirZ: number };
 
-/** The first street edge of `map` at least `atLeast` m long and no crossing: room for two to meet and part on it. */
-export function streetEdge(map: OpenWorldMap, atLeast: number): StreetEdge {
+/** The first street edge of `map` at least `atLeast` m long and no crossing (or `crossing`: one that is): room for two to meet and part on it. */
+export function streetEdge(map: OpenWorldMap, atLeast: number, crossing = false): StreetEdge {
   const { nodeX, nodeZ, edgeStart, edgeTo, edgeLength, edgeCrossing } = map.graph;
   for (let node = 0; node < nodeX.length; node++) {
     for (let edge = edgeStart[node]!; edge < edgeStart[node + 1]!; edge++) {
-      if (edgeLength[edge]! < atLeast || edgeCrossing[edge] !== 0) continue;
+      if (edgeLength[edge]! < atLeast || (edgeCrossing[edge] !== 0) !== crossing) continue;
       const to = edgeTo[edge]!;
       const length = hypot2(nodeX[to]! - nodeX[node]!, nodeZ[to]! - nodeZ[node]!);
       return { from: node, to, length, dirX: (nodeX[to]! - nodeX[node]!) / length, dirZ: (nodeZ[to]! - nodeZ[node]!) / length };
@@ -48,6 +48,17 @@ export function sendAlong(crowd: CivilianCrowd, resident: number, edge: StreetEd
   state.ints[intBase + RESIDENT_INT.nextDecisionTick] = NEVER_TICK;
   state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed] = PACE;
   state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.lateral] = 0;
+}
+
+/** `resident` has walked to the kerb at the start of `crossing` and waits there for the light until crowd second `until`, then walks across. */
+export function waitAtKerb(crowd: CivilianCrowd, resident: number, crossing: StreetEdge, until: number): void {
+  sendAlong(crowd, resident, crossing, crossing.from, crossing.to);
+  const { ints } = crowd.state;
+  const base = resident * RESIDENT_INT_STRIDE;
+  ints[base + RESIDENT_INT.waitCount] = 1;
+  ints[base + RESIDENT_INT.waitIndex0] = 0;
+  ints[base + RESIDENT_INT.waitTicks0] = until * DECISION_HZ;
+  ints[base + RESIDENT_INT.arriveTick]! += until * DECISION_HZ;
 }
 
 /** A push read off the log: the victim, the civilian who pushed (-1: none), and the bearing to the player who shoved (-1: none; neither is a car's nudge). */

@@ -32,10 +32,10 @@ export function flapAmp(speed: number, hingeT: number): number {
   return FLAP_MAX * airflow(speed) * Math.min(1, hingeT / FLAP_FULL_T);
 }
 
-/** Whether `flapAmp` of the car's speed and the part's hinge reaches `amplitude`: object arguments, a boolean result and no call but `Math.min`, so a caller whose frame does not inline it boxes no double. The product is `flapAmp`'s, factor for factor. */
-export function flapReaches(car: { flapSpeed: number }, part: { hingeT: number }, amplitude: number): boolean {
+/** Writes `flapAmp` of the car's speed and the part's hinge into `out.strength`: objects in, no number back and no call but `Math.min`, so a caller whose frame does not inline it boxes no double. Asked every frame, sounding or not: a function only a creak calls stays cold, and cold code boxes. */
+export function flapInto(car: { flapSpeed: number }, part: { hingeT: number }, out: { strength: number }): void {
   const v = Math.min(1, car.flapSpeed / FLAP_V);
-  return FLAP_MAX * (v * v) * Math.min(1, part.hingeT / FLAP_FULL_T) >= amplitude;
+  out.strength = FLAP_MAX * (v * v) * Math.min(1, part.hingeT / FLAP_FULL_T);
 }
 
 /** The flap clock's rate (rad/s) at `speed`. */

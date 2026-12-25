@@ -1,14 +1,20 @@
 import { detAtan2, hypot2 } from "../../kernel/physics-core.js";
 import { PLACE_NAMES } from "./civilian-cast.ts";
-import { tickAt } from "./civilian-clock.ts";
+import { drawnAt, setAside } from "./civilian-aside.ts";
+import { dayOf, tickAt } from "./civilian-clock.ts";
 import {
+  ASIDE_SECONDS,
   CENTIMETRES_PER_METRE,
   CRIME_COOLDOWN_TICKS,
   CRIME_FEAR,
   CRIME_KIND,
+  DECISION_HZ,
+  EVENT_LEAD_TICKS,
   FEAR_RADIUS,
   FIGHT_ANGRY_FACTOR,
+  FIGHT_BACK_TICKS,
   FIGHT_CHANCE,
+  FIGHT_CLOSE_METRES,
   FIGHT_FEAR,
   FIGHT_HALF_GAP,
   FIGHT_PLAYER,
@@ -18,6 +24,7 @@ import {
   FLEE_INSIDE_MINUTES,
   JAIL_TICKS,
   JAYWALK_CUSTODY_TICKS,
+  JOB_AGE,
   NEED,
   NEED_COUNT,
   NEVER_TICK,
@@ -40,12 +47,13 @@ import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { legPose, placeNow } from "./civilian-leg.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
-import { sendResidentTo, standOutside } from "./civilian-plan.ts";
+import { endFight, sendResidentTo, standOutside } from "./civilian-plan.ts";
 import { markDirty, residentName, type CityState } from "./civilian-state.ts";
 import { dropCarLeg } from "./society-cars.ts";
 import { crimeKindOf, isAngry } from "./society-crime.ts";
+import { replanWaits } from "./society-crossing.ts";
 import { evolveNeeds } from "./needs.ts";
-import { noteEvent } from "./society-day.ts";
+import { ageOf, noteEvent } from "./society-day.ts";
 import { releaseSeat } from "./society-seats.ts";
 import { isOutdoorPurpose } from "./society-venues.ts";
 
@@ -158,15 +166,84 @@ export function reactToCrime(state: CityState, criminal: number, tick: number): 
   witnessAll(state, place, tick, criminal, victim);
 }
 
-/** Puts a fighter at the door nearest the spot for `FIGHT_TICKS`, facing `bearing`, the other fighter (a civilian, `FIGHT_PLAYER`, or -1: a car) noted; one who fights a civilian or turns on the player is wanted for assault. */
-function enterFight(state: CityState, resident: number, other: number, anchor: number, spotX: number, spotZ: number, tick: number, bearing: number): void {
+/** Whether a fight has `resident` at `tick`: she is in one, stands where it had her until its time is up, or is just coming away from there. */
+export function isInFight(state: CityState, resident: number, tick: number): boolean {
+  return intAt(state, resident, RESIDENT_INT.fightTick) !== NEVER_TICK || tick < intAt(state, resident, RESIDENT_INT.asideTick) + ASIDE_SECONDS * DECISION_HZ;
+}
+
+/** Whether `resident` is one who comes to blows: a free person, grown up and in no other fight at `tick`. */
+export function isFighter(state: CityState, resident: number, tick: number): boolean {
+  return isFreePerson(state, resident) && !isInFight(state, resident, tick) && ageOf(state, resident, dayOf(tick, state.startHour)) >= JOB_AGE;
+}
+
+function isWalking(state: CityState, resident: number, tick: number): boolean {
+  return intAt(state, resident, RESIDENT_INT.arriveTick) > tick;
+}
+
+const drawn = { x: 0, z: 0 };
+
+/** Whether a fighter can come to a fight that begins at `tick` from where she is: on foot on her walk (not clearing a road), or at a place's door (one drawn inside its room is not). */
+function canCome(state: CityState, resident: number, tick: number): boolean {
+  if (isWalking(state, resident, tick)) return intAt(state, resident, RESIDENT_INT.driveLeaveTick) === NEVER_TICK && legPose(state, resident, tick / DECISION_HZ, state.pose) && !state.pose.evading;
+  return isOutdoorPurpose(intAt(state, resident, RESIDENT_INT.legPurpose)) || !drawnAt(state, resident, tick / DECISION_HZ, drawn);
+}
+
+/** How many ticks of her walk `resident` goes back at `tick` for a fight over what happened at tick `met`: none from a door. */
+function ticksBack(state: CityState, resident: number, met: number, tick: number): number {
+  if (!isWalking(state, resident, tick)) return 0;
+  return Math.min(EVENT_LEAD_TICKS, tick - Math.max(met, intAt(state, resident, RESIDENT_INT.departTick), intAt(state, resident, RESIDENT_INT.asideTick)));
+}
+
+/** Where `resident` comes to a fight, into `state.pose`: `back` ticks back along her walk from `tick` and facing along it, else the door of the place she is at, facing along x. */
+function comesTo(state: CityState, resident: number, back: number, tick: number): void {
+  const { pose } = state;
+  if (isWalking(state, resident, tick) && legPose(state, resident, (tick - back) / DECISION_HZ, pose)) return;
+  const place = state.map.places[intAt(state, resident, RESIDENT_INT.place)]!;
+  pose.x = place.doorX;
+  pose.z = place.doorZ;
+  pose.dirX = 1;
+  pose.dirZ = 0;
+}
+
+/** Holds `resident`'s walk for a fight at (x, z): she comes `back` ticks of it back, fights, and at the end walks on from there. She leaves the place she is going to when she would have. */
+function holdWalk(state: CityState, resident: number, tick: number, back: number, x: number, z: number): void {
   const base = resident * RESIDENT_INT_STRIDE;
-  standOutside(state, resident, tick, PURPOSE.fight, FIGHT_TICKS, anchor);
+  const { ints } = state;
+  const end = tick + FIGHT_BACK_TICKS + FIGHT_TICKS;
+  const later = end - (tick - back);
+  ints[base + RESIDENT_INT.departTick]! += later;
+  ints[base + RESIDENT_INT.arriveTick]! += later;
+  ints[base + RESIDENT_INT.nextDecisionTick] = Math.max(ints[base + RESIDENT_INT.nextDecisionTick]!, ints[base + RESIDENT_INT.arriveTick]!);
+  ints[base + RESIDENT_INT.fightBack] = back;
+  setAside(state, resident, x, z, end);
+}
+
+/** The walk of `resident`, held by a fight until `tick`, goes on: the fight is over, and the lights on her way are asked again. */
+export function walkOn(state: CityState, resident: number, tick: number): void {
+  const base = resident * RESIDENT_INT_STRIDE;
+  const { ints } = state;
+  endFight(state, resident);
+  ints[base + RESIDENT_INT.arriveTick]! += replanWaits(state, resident, tick);
+  ints[base + RESIDENT_INT.nextDecisionTick] = Math.max(ints[base + RESIDENT_INT.nextDecisionTick]!, ints[base + RESIDENT_INT.arriveTick]!);
+  markDirty(state, resident);
+}
+
+/**
+ * Puts a fighter in a fight at her spot (spotX, spotZ), facing `bearing`, the other fighter (a civilian, `FIGHT_PLAYER`, or -1: a car) noted; one who fights a civilian or turns on the player is wanted for assault. A
+ * walker comes `back` ticks of her walk back to it; one at a door steps out to it, `wait` ticks before the first blow.
+ */
+function enterFight(state: CityState, resident: number, other: number, anchor: number, spotX: number, spotZ: number, tick: number, bearing: number, back: number, wait: number): void {
+  const base = resident * RESIDENT_INT_STRIDE;
+  const walks = isWalking(state, resident, tick);
+  const seen = !walks && drawnAt(state, resident, tick / DECISION_HZ, drawn);
+  if (walks) holdWalk(state, resident, tick, back, spotX, spotZ);
+  else standOutside(state, resident, tick, PURPOSE.fight, wait + FIGHT_TICKS);
   state.ints[base + RESIDENT_INT.fightTick] = tick;
   state.ints[base + RESIDENT_INT.fightPartner] = other;
   state.ints[base + RESIDENT_INT.fightBearing] = bearing;
   state.ints[base + RESIDENT_INT.fightX] = Math.round(spotX * CENTIMETRES_PER_METRE);
   state.ints[base + RESIDENT_INT.fightZ] = Math.round(spotZ * CENTIMETRES_PER_METRE);
+  if (seen) setAside(state, resident, drawn.x, drawn.z, tick);
   if (other >= 0 || other === FIGHT_PLAYER) {
     state.ints[base + RESIDENT_INT.flags] |= FLAG.wanted;
     state.ints[base + RESIDENT_INT.wantedUntilTick] = tick + FIGHT_WANTED_TICKS;
@@ -175,34 +252,37 @@ function enterFight(state: CityState, resident: number, other: number, anchor: n
   else noteEvent(state, resident, other === FIGHT_PLAYER ? EVENT_CODE.foughtWalker : EVENT_CODE.foughtStranger, anchor, tick);
 }
 
-/** Where a resident is at crowd time `seconds`: on their leg, else at their place's door. */
-function spotOf(state: CityState, resident: number, seconds: number): { x: number; z: number } {
-  if (legPose(state, resident, seconds, state.pose)) return { x: state.pose.x, z: state.pose.z };
-  const place = state.map.places[placeNow(state, resident, tickAt(seconds))]!;
-  return { x: place.doorX, z: place.doorZ };
-}
-
 /**
- * A fight between `victim` and `other` (-1: no civilian) where the victim stood at `seconds`: both stop for it, snapped to the nearest door; people at doors about see it. With a `bearing` the other is the human
- * player who shoved the victim, who turns that way on him.
+ * A fight between `victim` and `other` (-1: no civilian) over what happened at crowd second `seconds`, where the victim was then: whoever walked on comes back for it, nobody is set down there. None when one of the two is
+ * no fighter, cannot come, or is not near the spot. People at doors about see it. With a `bearing` the other is the human player who shoved the victim, who turns that way on him (`byCar`: a car).
  */
 export function startFight(state: CityState, victim: number, other: number, seconds: number, tick: number, bearing = NO_BEARING, byCar = false): void {
-  if (!isFreePerson(state, victim) || intAt(state, victim, RESIDENT_INT.fightTick) !== NEVER_TICK) return;
-  const spot = spotOf(state, victim, seconds);
-  const anchor = nearestPlaceTo(state, spot.x, spot.z, NO_PLACE);
+  const second = bearing === NO_BEARING ? other : -1;
+  if (!isFighter(state, victim, tick) || !canCome(state, victim, tick)) return;
+  if (second >= 0 && (!isFighter(state, second, tick) || !canCome(state, second, tick))) return;
+  const met = tickAt(seconds);
+  const { pose } = state;
+  const victimBack = ticksBack(state, victim, met, tick);
+  comesTo(state, victim, victimBack, tick);
+  const { x, z } = pose;
+  // Two civilians square up along the lane she was walking, so a passer goes by beside them, never between.
+  const alongX = second >= 0 ? pose.dirX * FIGHT_HALF_GAP : 0;
+  const alongZ = second >= 0 ? pose.dirZ * FIGHT_HALF_GAP : 0;
+  const anchor = nearestPlaceTo(state, x, z, NO_PLACE);
   if (anchor === NO_PLACE) return;
-  const second = bearing === NO_BEARING && other >= 0 && isFreePerson(state, other) && intAt(state, other, RESIDENT_INT.fightTick) === NEVER_TICK ? other : -1;
-  // Two civilians square up along the lane she was walking, each at her own spot facing the other, so a passer goes by beside them, never between.
-  const onLane = second >= 0 && legPose(state, victim, seconds, state.pose);
-  const alongX = onLane ? state.pose.dirX * FIGHT_HALF_GAP : 0;
-  const alongZ = onLane ? state.pose.dirZ * FIGHT_HALF_GAP : 0;
-  const lane = onLane ? Math.round((detAtan2(alongX, alongZ) / (2 * Math.PI)) * WALKER_BEARING_STEPS) & (WALKER_BEARING_STEPS - 1) : NO_BEARING;
-  const back = onLane ? (lane + WALKER_BEARING_STEPS / 2) & (WALKER_BEARING_STEPS - 1) : NO_BEARING;
+  const secondBack = second >= 0 ? ticksBack(state, second, met, tick) : 0;
+  if (second >= 0) {
+    comesTo(state, second, secondBack, tick);
+    if (hypot2(pose.x - x, pose.z - z) > FIGHT_CLOSE_METRES) return;
+  }
+  const wait = isWalking(state, victim, tick) || (second >= 0 && isWalking(state, second, tick)) ? FIGHT_BACK_TICKS : 0;
+  const lane = Math.round((detAtan2(alongX, alongZ) / (2 * Math.PI)) * WALKER_BEARING_STEPS) & (WALKER_BEARING_STEPS - 1);
+  const back = (lane + WALKER_BEARING_STEPS / 2) & (WALKER_BEARING_STEPS - 1);
   // The lower id starts it and stands behind the spot (`readFight`).
   const side = victim < second ? -1 : 1;
-  enterFight(state, victim, bearing !== NO_BEARING && !byCar ? FIGHT_PLAYER : second, anchor, spot.x + side * alongX, spot.z + side * alongZ, tick, second < 0 ? bearing : side < 0 ? lane : back);
-  if (second >= 0) enterFight(state, second, victim, anchor, spot.x - side * alongX, spot.z - side * alongZ, tick, side < 0 ? back : lane);
-  raiseFear(state, spot.x, spot.z, FIGHT_FEAR);
+  enterFight(state, victim, bearing !== NO_BEARING && !byCar ? FIGHT_PLAYER : second, anchor, x + side * alongX, z + side * alongZ, tick, second < 0 ? bearing : side < 0 ? lane : back, victimBack, wait);
+  if (second >= 0) enterFight(state, second, victim, anchor, x - side * alongX, z - side * alongZ, tick, side < 0 ? back : lane, secondBack, wait);
+  raiseFear(state, x, z, FIGHT_FEAR);
   witnessAll(state, anchor, tick, victim, second);
 }
 
@@ -236,7 +316,7 @@ export function applyKnockWitness(state: CityState, knocked: number, seconds: nu
   if (residentDraws(state.seed, witness, STREAM.fight, tickAt(seconds))() < chance) startFight(state, witness, -1, seconds, tick);
 }
 
-/** Off the street from `seconds` for `ticks`, the leg and seat given up, a line saying why: a bust's or a jaywalk arrest's custody, held in the police station when the map has one (else at home); let out from its door, they go home. */
+/** Off the street from `seconds` for `ticks`, the leg, seat and fight given up, a line saying why: a bust's or a jaywalk arrest's custody, held in the police station when the map has one (else at home); let out from its door, they go home. */
 function takeIntoCustody(state: CityState, resident: number, seconds: number, ticks: number, code: number): void {
   const base = resident * RESIDENT_INT_STRIDE;
   const { ints } = state;
@@ -246,6 +326,7 @@ function takeIntoCustody(state: CityState, resident: number, seconds: number, ti
   evolveNeeds(state.floats, resident * RESIDENT_FLOAT_STRIDE, ints[base + RESIDENT_INT.departTick]!, ints[base + RESIDENT_INT.arriveTick]!, struck, state.index.kindOf[was]!, state.scratchNeeds);
   releaseSeat(state, resident);
   dropCarLeg(state, resident, struck);
+  endFight(state, resident);
   ints[base + RESIDENT_INT.fromPlace] = held;
   ints[base + RESIDENT_INT.place] = held;
   ints[base + RESIDENT_INT.departTick] = struck;
@@ -271,7 +352,6 @@ export function applyBust(state: CityState, resident: number, seconds: number): 
   ints[base + RESIDENT_INT.crimeKind] = CRIME_KIND.none;
   ints[base + RESIDENT_INT.crimePlace] = NO_PLACE;
   ints[base + RESIDENT_INT.crimeVictim] = NO_PLACE;
-  ints[base + RESIDENT_INT.fightTick] = NEVER_TICK;
   takeIntoCustody(state, resident, seconds, JAIL_TICKS, EVENT_CODE.arrested);
 }
 
@@ -281,12 +361,11 @@ export function applyJaywalk(state: CityState, resident: number, seconds: number
   takeIntoCustody(state, resident, seconds, JAYWALK_CUSTODY_TICKS, EVENT_CODE.jaywalkArrest);
 }
 
-/** The partner of a busted fighter is let go of the fight (their dwell runs out as it was). */
+/** The partner of a busted or knocked out fighter is let go of the fight, and stands where it had her until its time is up. */
 export function releaseFightPartner(state: CityState, busted: number): void {
   for (let resident = 0; resident < state.capacity; resident++) {
     if (intAt(state, resident, RESIDENT_INT.fightPartner) !== busted || intAt(state, resident, RESIDENT_INT.fightTick) === NEVER_TICK) continue;
-    state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.fightTick] = NEVER_TICK;
-    state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.fightPartner] = NO_PLACE;
+    endFight(state, resident);
     markDirty(state, resident);
   }
 }

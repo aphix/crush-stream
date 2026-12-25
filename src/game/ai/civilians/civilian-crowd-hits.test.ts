@@ -5,12 +5,14 @@ import type { DeformableCar } from "../../vehicle/car.ts";
 import { activeGround } from "../../world/ground.ts";
 import { tickAt } from "./civilian-clock.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
-import { DECISION_HZ, EVENT_KIND, EVENT_TRIPLE, FLAG, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_TRIPLE, FLAG, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { WRECK_LOCKOUT_SECONDS, WRECK_SPEED } from "./civilian-crowd-constants.ts";
 import { buildFixtureMap, placeNamed } from "./civilian-graph.test-util.ts";
 import { historyLines } from "./civilian-mood.ts";
+import type { CivilianCrowd } from "./civilian-crowd.ts";
 import { carAtWalker, FRAME_SECONDS, newCrowd, shownResident, stepUntilShown } from "./civilian-crowd.test-util.ts";
 import { knockoutBlow } from "./society-activity.ts";
+import { stageResident } from "./society.test-util.ts";
 
 const map = buildFixtureMap();
 const CAR_SPEED = 14;
@@ -153,12 +155,19 @@ describe("given a host crowd and a bodega on the map", () => {
 });
 
 describe("given two civilians of the host's crowd in a fight that ends in a knock-out", () => {
+  /** A crowd a second old with `starter` and the next resident talking at one door. */
+  function twoAtADoor(starter: number, authority: boolean): CivilianCrowd {
+    const crowd = newCrowd(map);
+    crowd.step(1, [], authority);
+    for (const person of [starter, starter + 1]) stageResident(crowd.state, person, { place: placeNamed(map, "Rowhome A1-1"), tick: tickAt(1), nextDecision: 4000, purpose: PURPOSE.stoopTalk });
+    return crowd;
+  }
+
   /** A host crowd with a fight raised between two free residents whose victim's knock-out blow is not 0; stepped until both are squared up. */
   function stagedFight() {
-    for (let offset = 2; offset < 120; offset += 2) {
-      const crowd = newCrowd(map);
-      crowd.step(1, [], true);
-      const starter = crowd.state.cast.length + offset;
+    const cast = newCrowd(map).state.cast.length;
+    for (let starter = cast + 2; starter < cast + 120; starter += 2) {
+      const crowd = twoAtADoor(starter, true);
       const victim = starter + 1;
       if (victim >= crowd.state.capacity) break;
       crowd.raisePair(EVENT_KIND.fight, victim, starter);
@@ -203,7 +212,7 @@ describe("given two civilians of the host's crowd in a fight that ends in a knoc
 
   it("when a client hears a knock that names a striker, then it throws her along the blow with no car anywhere", () => {
     const { crowd, starter, victim, landing } = stagedFight();
-    const client = newCrowd(map);
+    const client = twoAtADoor(starter, false);
     client.hear(crowd.eventLog());
     client.step(landing, [], false);
     client.takeStrikes();

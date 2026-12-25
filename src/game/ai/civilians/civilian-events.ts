@@ -19,7 +19,6 @@ import {
   MECHANIC_REACH,
   NEED,
   NEED_COUNT,
-  NEVER_TICK,
   NO_BEARING,
   NO_PLACE,
   PURPOSE,
@@ -41,7 +40,7 @@ import { EVENT_CODE } from "./civilian-names.ts";
 import { CityState, logHistory, markDirty, residentName, setClosedUntil, setMoodEvent } from "./civilian-state.ts";
 import { applyBust, applyCrime, applyJaywalk, applyKnockWitness, applyPush, nearestPlaceTo, raiseFear, reactToCrime, releaseFightPartner, startFight } from "./society-reactions.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
-import { sendResidentTo } from "./civilian-plan.ts";
+import { endFight, sendResidentTo } from "./civilian-plan.ts";
 import { alarmAt, alarmAtKnock, callAmbulanceFor } from "./society-alarm.ts";
 import { dropCarLeg } from "./society-cars.ts";
 import { noteEvent } from "./society-day.ts";
@@ -101,8 +100,7 @@ function knockResident(state: CityState, resident: number, seconds: number, tick
   const base = resident * RESIDENT_INT_STRIDE;
   const { ints } = state;
   if (ints[base + RESIDENT_INT.alive] === 0 || (ints[base + RESIDENT_INT.flags]! & FLAG.hurt) !== 0) return;
-  ints[base + RESIDENT_INT.fightTick] = NEVER_TICK;
-  ints[base + RESIDENT_INT.fightPartner] = NO_PLACE;
+  endFight(state, resident);
   const struck = tickAt(seconds);
   const onLeg = legPose(state, resident, seconds, state.pose);
   dropCarLeg(state, resident, struck);

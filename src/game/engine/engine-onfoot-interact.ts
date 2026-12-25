@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
-import { PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "../ai/civilians/civilian-constants.ts";
+import { PURPOSE, SPECIES } from "../ai/civilians/civilian-constants.ts";
+import { purposeNow } from "../ai/civilians/civilian-leg.ts";
 import { CHEST_HEIGHT, LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { residentFirstName } from "../ai/civilians/civilian-mood.ts";
@@ -609,7 +610,7 @@ export class OnFootInteract {
   private wouldTalk(crowd: CivilianCrowd, civilian: number): boolean {
     const { poses, state } = crowd;
     if (!TALKS_WHILE.has(poses.activity[civilian]!)) return false;
-    const purpose = state.ints[civilian * RESIDENT_INT_STRIDE + RESIDENT_INT.legPurpose]!;
+    const purpose = purposeNow(state, civilian);
     return purpose !== PURPOSE.flee && purpose !== PURPOSE.fight;
   }
 

@@ -1,5 +1,6 @@
 import { dayOf, hourOfDay } from "../../ai/civilians/civilian-clock.ts";
 import { EVENT_TRIPLE, MOOD_NEED_LEVEL, NO_PLACE, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR } from "../../ai/civilians/civilian-constants.ts";
+import { purposeNow } from "../../ai/civilians/civilian-leg.ts";
 import { moodOf, residentNameText } from "../../ai/civilians/civilian-mood.ts";
 import { MOOD_WORDS } from "../../ai/civilians/civilian-names.ts";
 import type { CityState } from "../../ai/civilians/civilian-state.ts";
@@ -66,7 +67,7 @@ export function readResident(sit: Situation, world: MindsWorld, state: CityState
   sit.who = `${residentNameText(state, resident)}, ${ageOf(state, resident, dayOf(tick, state.startHour))}`;
   sit.feeling = MOOD_WORDS[moodOf(state, resident, tick)] ?? "";
   sit.hour = hourOfDay(tick, state.startHour);
-  sit.purpose = ints[base + RESIDENT_INT.legPurpose]!;
+  sit.purpose = purposeNow(state, resident);
   sit.walking = tick < ints[base + RESIDENT_INT.arriveTick]! && ints[base + RESIDENT_INT.pathCount]! > 0;
   sit.hasWork = ints[base + RESIDENT_INT.work] !== NO_PLACE;
   sit.hasCompany = poses.partner[resident]! >= 0;

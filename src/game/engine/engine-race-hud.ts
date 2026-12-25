@@ -107,7 +107,7 @@ export abstract class RaceHudLayer extends RaceWatch {
       const total = s.laps * s.track.length;
       const done = c === undefined ? 0 : c.status === "finished" ? 1 : clamp(c.progress / total, 0, 1);
       const cops = c !== undefined ? (this.police?.copsOn(id) ?? 0) : 0;
-      const asking = c !== undefined && this.mine(id) && !this.spectating && this.menu === null && s.phase === "racing" && c.status === "racing";
+      const asking = c !== undefined && this.mine(id) && !this.host.afoot(id) && !this.spectating && this.menu === null && s.phase === "racing" && c.status === "racing";
       view = {
         id,
         racer: c
@@ -128,7 +128,7 @@ export abstract class RaceHudLayer extends RaceWatch {
         boost: gaugeMeter(this.meterOf(id)),
         drift: this.driftOf(id),
         chase: c !== undefined && c.status === "racing" && (cops > 0 || c.stopped > 0) ? { cops: Math.max(1, cops), hold: Math.min(1, c.stopped / s.bustTime), left: Math.max(0, s.bustTime - c.stopped) } : null,
-        // R / D-pad ↓ acts unless `requestRespawn` refuses it (a menu is up, spectating) or the rules do (no-reset race, not racing); holding it acts wherever `holdReset` does: a no-reset race too, not Survival.
+        // R / D-pad ↓ acts unless `requestRespawn` refuses it (a menu is up, spectating), he is out of the car on foot, or the rules do (no-reset race, not racing); holding it acts wherever `holdReset` does: a no-reset race too, not Survival.
         canReset: asking && !s.noReset,
         canHold: asking && !s.endless,
         resetHold: gaugeLevel(this.holdFill),

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PLACE_NAMES } from "./civilian-cast.ts";
-import { FLAG, NEED, NEED_COUNT, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { FLAG, NEED, NEED_COUNT, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { buildFixtureMap } from "./civilian-graph.test-util.ts";
 import { buildingLines, civilianLine, historyLines, moodOf } from "./civilian-mood.ts";
 import { EVENT_CODE, KIND_WORDS, MOOD } from "./civilian-names.ts";
@@ -71,6 +71,15 @@ describe("given an employed adult dwelling at their workplace", () => {
     expect(moodOf(state, worker, tick + 100), "mood just after a promotion").toBe(MOOD.proud);
     expect(moodOf(state, worker, tick + 18 * 120 - 1), "mood just inside eighteen game hours").toBe(MOOD.proud);
     expect(moodOf(state, worker, tick + 18 * 120 + 1), "mood just past eighteen game hours").not.toBe(MOOD.proud);
+  });
+
+  // mutation: sed -i 's/legPurpose === PURPOSE.fight ? "" : //' src/game/ai/civilians/civilian-mood.ts
+  it("when they are in a fight, then the line says so and names no place", () => {
+    const fightTick = worker * RESIDENT_INT_STRIDE + RESIDENT_INT.fightTick;
+    state.ints[fightTick] = tick;
+    const line = civilianLine(state, worker, tick);
+    state.ints[fightTick] = NEVER_TICK;
+    expect(line, "line").toContain(" - a fight, feeling ");
   });
 
   it("when they are in hospital, then the mood is hurt and the line says so", () => {

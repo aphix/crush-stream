@@ -39,11 +39,10 @@ export class CrowdSeparation {
   /** Per pair, from the brain's positions: the distance (m) and how fast the two close on each other (m/s, negative when parting). */
   readonly pairDistance: Float32Array;
   readonly pairClosing: Float32Array;
-  /** Per pair, from the brain's spots: the unit direction the two move relative to each other, how head-on that is (0 to 1), and which side the first steps to (+1 or -1). */
+  /** Per pair, from the brain's spots: the unit direction the two move relative to each other, and how head-on that is (0 to 1). */
   private readonly pairAlongX: Float32Array;
   private readonly pairAlongZ: Float32Array;
   private readonly pairHeadOn: Float32Array;
-  private readonly pairSide: Float32Array;
   private readonly listed: Int32Array;
   private readonly cellHead = new Int32Array(SEPARATION_CELLS);
   private readonly cellNext: Int32Array;
@@ -81,7 +80,6 @@ export class CrowdSeparation {
     this.pairAlongX = new Float32Array(pairs);
     this.pairAlongZ = new Float32Array(pairs);
     this.pairHeadOn = new Float32Array(pairs);
-    this.pairSide = new Float32Array(pairs);
     this.listed = new Int32Array(bodies);
     this.cellNext = new Int32Array(bodies);
     this.cellOfX = new Int32Array(bodies);
@@ -203,7 +201,6 @@ export class CrowdSeparation {
     this.pairDistance[at] = distance;
     this.pairClosing[at] = distance > COINCIDENT_DISTANCE ? -(relativeX * dx + relativeZ * dz) / distance : relativeSpeed;
     this.pairHeadOn[at] = 0;
-    this.pairSide[at] = 1;
     if (relativeSpeed < MOVING_SPEED) return true;
     const alongX = relativeX / relativeSpeed;
     const alongZ = relativeZ / relativeSpeed;
@@ -211,7 +208,6 @@ export class CrowdSeparation {
     this.pairAlongX[at] = alongX;
     this.pairAlongZ[at] = alongZ;
     this.pairHeadOn[at] = cosine * cosine;
-    this.pairSide[at] = dz * alongX - dx * alongZ < 0 ? -1 : 1;
     return true;
   }
 
@@ -223,7 +219,7 @@ export class CrowdSeparation {
 
   /**
    * Moves the pair to the nearest spots a body's width apart that it can pass on: straight apart when they stand or go side by side, and sideways (the
-   * side they were already on, so it never flips as they cross) when they come at each other, so a head-on pair does not stand off along its line.
+   * side they are drawn on, so it never flips as they cross or as one turns a corner) when they come at each other, so a head-on pair does not stand off along its line.
    */
   private pushApart(at: number): void {
     const first = this.pairFirst[at]!;
@@ -242,7 +238,8 @@ export class CrowdSeparation {
       const alongX = this.pairAlongX[at]!;
       const alongZ = this.pairAlongZ[at]!;
       const ahead = dx * alongX + dz * alongZ;
-      const aside = this.pairSide[at]! * Math.sqrt(Math.max(0, GAP_SQUARED - ahead * ahead));
+      const side = dz * alongX - dx * alongZ < 0 ? -1 : 1;
+      const aside = side * Math.sqrt(Math.max(0, GAP_SQUARED - ahead * ahead));
       const blendX = apartX + headOn * (ahead * alongX - aside * alongZ - apartX);
       const blendZ = apartZ + headOn * (ahead * alongZ + aside * alongX - apartZ);
       const blendSquared = blendX * blendX + blendZ * blendZ;

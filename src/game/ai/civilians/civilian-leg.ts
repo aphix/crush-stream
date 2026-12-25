@@ -1,5 +1,5 @@
 import { detAtan2, hypot2 } from "../../kernel/physics-core.js";
-import { ALARM_DELAY_STEPS_PER_SECOND, CAR_OUT_TICKS, CENTIMETRES_PER_METRE, DECISION_HZ, EVADE_HOLD_SECONDS, EVADE_PACE_CALM, EVADE_PACE_JUMPY, EVADE_REACH, LATERAL_FADE_DISTANCE, MAX_PATH_NODES, NEVER_TICK, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { ALARM_DELAY_STEPS_PER_SECOND, ASIDE_SECONDS, CAR_OUT_TICKS, CENTIMETRES_PER_METRE, DECISION_HZ, EVADE_HOLD_SECONDS, EVADE_PACE_CALM, EVADE_PACE_JUMPY, EVADE_REACH, FIGHT_BACK_TICKS, FIGHT_TICKS, LATERAL_FADE_DISTANCE, MAX_PATH_NODES, NEVER_TICK, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import type { CityState } from "./civilian-state.ts";
 import { noteNeuroticism } from "./civilian-temperament.ts";
 import { isCrossingBetween } from "./society-crossing.ts";
@@ -69,7 +69,8 @@ function evadeAlarm(state: CityState, resident: number, out: LegPose): void {
   const departSeconds = ints[intBase + RESIDENT_INT.departTick]! / DECISION_HZ;
   const startSeconds = ints[intBase + RESIDENT_INT.alarmTick]! / DECISION_HZ + ints[intBase + RESIDENT_INT.alarmDelay]! / ALARM_DELAY_STEPS_PER_SECOND;
   const since = out.clock - startSeconds;
-  if (since < 0 || startSeconds <= departSeconds) return;
+  // A fight has held her walk since (`asideTick`): the schedule no longer says where she was then.
+  if (since < 0 || startSeconds <= departSeconds || startSeconds < ints[intBase + RESIDENT_INT.asideTick]! / DECISION_HZ) return;
   const count = ints[intBase + RESIDENT_INT.pathCount]!;
   let there = pace * (startSeconds - departSeconds);
   if (ints[intBase + RESIDENT_INT.waitCount]! > 0) {
@@ -130,6 +131,7 @@ function evadeAlarm(state: CityState, resident: number, out: LegPose): void {
  * Writes where resident `resident` stands on its leg at crowd time `seconds` into `out`; false when it is not on a leg then (not yet departed, arrived, no leg, or in the car). A pure function of the row and the time: any frame
  * rate, no allocation; its one memo (`legYaw`, a segment's heading) gives the same value whatever was asked before. A leg by car is a walk to it, standing at it getting in, the drive (nobody on foot), standing at it getting out and a walk from it; the metres walked are worked out here, not in a helper: a helper
  * that returns a number boxes it for every civilian every frame.
+ * A fight holds the leg until `asideTick`: she goes back along it to where they met, then stands beside it (`asideX`, `asideZ`); from then on she walks it, coming back onto it over `ASIDE_SECONDS`.
  */
 export function legPose(state: CityState, resident: number, seconds: number, out: LegPose): boolean {
   const { ints, floats, pathNodes, pathDistance } = state;
@@ -137,6 +139,11 @@ export function legPose(state: CityState, resident: number, seconds: number, out
   const intBase = resident * RESIDENT_INT_STRIDE;
   const count = ints[intBase + RESIDENT_INT.pathCount]!;
   if (count === 0) return false;
+  const fought = ints[intBase + RESIDENT_INT.asideTick] !== 0;
+  // Through the slot for everyone: handed over, or put back for a fighter alone, the second is boxed.
+  FOUGHT[0] = seconds;
+  if (fought) foughtWalk(state, resident);
+  seconds = FOUGHT[0]!;
   const departSeconds = ints[intBase + RESIDENT_INT.departTick]! / DECISION_HZ;
   if (seconds < departSeconds || seconds >= ints[intBase + RESIDENT_INT.arriveTick]! / DECISION_HZ) return false;
   const first = resident * MAX_PATH_NODES;
@@ -158,6 +165,7 @@ export function legPose(state: CityState, resident: number, seconds: number, out
     else walked = pathDistance[first + ints[intBase + RESIDENT_INT.driveLast]!]! + speed * Math.max(0, seconds - parkSeconds - CAR_OUT_TICKS / DECISION_HZ);
   }
   out.speed = out.waiting ? 0 : speed;
+  if (fought) out.speed *= FOUGHT[1]!;
   out.evading = false;
   if (ints[intBase + RESIDENT_INT.alarmTick] !== NEVER_TICK && leaveTick === NEVER_TICK) {
     out.clock = seconds;
@@ -193,6 +201,7 @@ export function legPose(state: CityState, resident: number, seconds: number, out
   if (span === 0) {
     out.x = nodeX[from]! + out.dirZ * offset;
     out.z = nodeZ[from]! - out.dirX * offset;
+    if (fought) drawAside(ints, intBase, out);
     return true;
   }
   // Her side of the walk is the offset line of each segment; at a corner two of them meet at their miter, so she runs from the miter at `from` to the one at `to` and keeps her side through the turn.
@@ -214,7 +223,34 @@ export function legPose(state: CityState, resident: number, seconds: number, out
   cornerMiter();
   out.x = nodeX[from]! + spanX * along + offset * (startX + (MITER[4]! - startX) * along);
   out.z = nodeZ[from]! + spanZ * along + offset * (startZ + (MITER[5]! - startZ) * along);
+  if (fought) drawAside(ints, intBase, out);
   return true;
+}
+
+/** The second `legPose` was asked for, and what a fight makes of the walk at it: the second of her walk she is at, the share of her pace she goes at (negative: back along it) and how far she is drawn beside it (per cm of `asideX`, `asideZ`). A scratch, as `MITER`. */
+const FOUGHT = new Float64Array(3);
+
+/** Works `FOUGHT` out for a walker whom a fight held (`asideTick`), from the second in its slot 0: out of line, so that nobody else's frame pays for it. */
+function foughtWalk(state: CityState, resident: number): void {
+  const intBase = resident * RESIDENT_INT_STRIDE;
+  const seconds = FOUGHT[0]!;
+  const asideSeconds = state.ints[intBase + RESIDENT_INT.asideTick]! / DECISION_HZ;
+  if (seconds >= asideSeconds) {
+    FOUGHT[1] = 1;
+    FOUGHT[2] = Math.max(0, 1 - (seconds - asideSeconds) / ASIDE_SECONDS) / CENTIMETRES_PER_METRE;
+    return;
+  }
+  const back = state.ints[intBase + RESIDENT_INT.fightBack]!;
+  const toGo = Math.max(0, Math.min(1, ((asideSeconds - seconds) * DECISION_HZ - FIGHT_TICKS) / FIGHT_BACK_TICKS));
+  FOUGHT[0] = asideSeconds + (toGo * back) / DECISION_HZ;
+  FOUGHT[1] = toGo > 0 ? -back / FIGHT_BACK_TICKS : 0;
+  FOUGHT[2] = (1 - toGo) / CENTIMETRES_PER_METRE;
+}
+
+/** Moves `out` beside the walk by `FOUGHT[2]` of the row's `asideX`, `asideZ`. */
+function drawAside(ints: Int32Array, intBase: number, out: LegPose): void {
+  out.x += FOUGHT[2]! * ints[intBase + RESIDENT_INT.asideX]!;
+  out.z += FOUGHT[2]! * ints[intBase + RESIDENT_INT.asideZ]!;
 }
 
 /** The corner `cornerMiter` reads (the way in x, z, the way out x, z) and the miter it writes (x, z), per metre of offset to the right of the way walked: a scratch, so no double is boxed to cross the call. */
@@ -241,6 +277,12 @@ export function legPositionAt(state: CityState, resident: number, seconds: numbe
   const tick = seconds * DECISION_HZ;
   if (tick >= state.hiddenFromTick[resident]! && tick < state.hiddenUntilTick[resident]!) return false;
   return legPose(state, resident, seconds, out);
+}
+
+/** What `resident` is about: the fight she is in, else what her leg or stay is for. */
+export function purposeNow(state: CityState, resident: number): number {
+  const base = resident * RESIDENT_INT_STRIDE;
+  return state.ints[base + RESIDENT_INT.fightTick] !== NEVER_TICK ? PURPOSE.fight : state.ints[base + RESIDENT_INT.legPurpose]!;
 }
 
 /** The place resident `resident` is in or at, at decision tick `tick`: the one her leg sets out from while she is still walking out of it (before its `departTick`), else her row's place. */

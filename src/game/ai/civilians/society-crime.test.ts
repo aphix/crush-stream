@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
-import { CRIME_KIND, CRIME_LAG_TICKS, EVENT_KIND, EVENT_LEAD_TICKS, FLAG, JAIL_TICKS, NEED, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, WANTED_TICKS } from "./civilian-constants.ts";
+import { CRIME_KIND, CRIME_LAG_TICKS, EVENT_KIND, EVENT_LEAD_TICKS, FIGHT_BACK_TICKS, FLAG, JAIL_TICKS, NEED, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, WANTED_TICKS } from "./civilian-constants.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { applyIndividualEvents, applyReactionEvents, queueEvents } from "./civilian-events.ts";
 import { historyLines, moodOf } from "./civilian-mood.ts";
@@ -236,14 +236,14 @@ describe("given a bust raised for someone who is not wanted", () => {
   });
 });
 
-/** The share of `pushes` pushes between two residents at a door that became a fight, the pair calm or angry. */
-function fightShare(pushes: number, angry: boolean): number {
+/** The share of `pushes` pushes between two residents at a door that became a fight, the pair calm or angry; `ages`: of the pushed one and the other. */
+function fightShare(pushes: number, angry: boolean, ages: readonly [number, number] = [30, 30]): number {
   const cast = newCast(NOON);
   const { state, resident, neighbour } = cast;
   let fights = 0;
   for (let push = 0; push < pushes; push++) {
     const tick = cast.tick + 4 * push;
-    for (const person of [resident, neighbour]) stageResident(state, person, { place: HOME_A1, tick, moodEvent: angry ? EVENT_CODE.stoopWrecked : 0 });
+    for (const [at, person] of [resident, neighbour].entries()) stageResident(state, person, { place: HOME_A1, tick, age: ages[at]!, moodEvent: angry ? EVENT_CODE.stoopWrecked : 0 });
     state.events.length = 0;
     queueEvents(state, tick, [EVENT_KIND.push, resident, tick / 2, EVENT_KIND.alongside, neighbour, tick / 2]);
     applyReactionEvents(state, tick + EVENT_LEAD_TICKS);
@@ -265,6 +265,12 @@ describe("given pushes between two residents, and a day of the city with none", 
     const share = fightShare(PUSHES, true);
     expect(share, "share that became a fight").toBeGreaterThan(0.35);
     expect(share, "share that became a fight").toBeLessThan(0.6);
+  });
+
+  // mutation: sed -i 's/ \&\& ageOf(state, resident, dayOf(tick, state.startHour)) >= JOB_AGE//' src/game/ai/civilians/society-reactions.ts
+  it("when either of two angry ones is under sixteen, then no push between them becomes a fight", () => {
+    expect(fightShare(PUSHES, true, [15, 30]), "a boy is pushed").toBe(0);
+    expect(fightShare(PUSHES, true, [30, 15]), "a boy pushes").toBe(0);
   });
 
   it("when a city lives a game day and a half with no push, knock or fight raised, then nobody is in a fight", () => {
@@ -313,12 +319,15 @@ describe("given the host raises a fight between two residents at a door", () => 
   });
 });
 
-describe("given the host raises a fight against a resident on her walk", () => {
-  it("when they are drawn a moment into it, then the two stand a metre apart along the way she was walking, facing each other, so passers go by beside them", () => {
+describe("given the host raises a fight between two residents on their walk", () => {
+  it("when they are drawn a moment into it, then the two stand a metre apart along the way they were walking, facing each other, so passers go by beside them", () => {
     const cast = newCast(NOON);
     const { state, resident, neighbour } = cast;
-    for (const person of [resident, neighbour]) stageResident(state, person, { place: HOME_A1, tick: cast.tick });
-    expect(sendResidentTo(state, neighbour, cast.tick, placeIn(societyMap, "Perk Up Coffee"), NEED.food, 100), "she sets out").toBe(true);
+    for (const person of [resident, neighbour]) {
+      stageResident(state, person, { place: HOME_A1, tick: cast.tick });
+      state.floats[person * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace] = 1.4;
+      expect(sendResidentTo(state, person, cast.tick, placeIn(societyMap, "Perk Up Coffee"), NEED.food, 100), "both set out").toBe(true);
+    }
     const raised = cast.tick + 20;
     const pose = new LegPose();
     expect(legPose(state, neighbour, raised / 2, pose), "control: on her walk when it is raised").toBe(true);
@@ -328,8 +337,8 @@ describe("given the host raises a fight against a resident on her walk", () => {
     applyReactionEvents(state, at);
     const first = new ActivityReading();
     const second = new ActivityReading();
-    readActivity(state, resident, at / 2 + 0.3, first);
-    readActivity(state, neighbour, at / 2 + 0.3, second);
+    readActivity(state, resident, (at + FIGHT_BACK_TICKS) / 2 + 0.3, first);
+    readActivity(state, neighbour, (at + FIGHT_BACK_TICKS) / 2 + 0.3, second);
     expect(first.code, "control: the starter swings").toBe(ACTIVITY.swing);
     expect(Math.abs((first.x - second.x) * pose.dirZ - (first.z - second.z) * pose.dirX), "metres between them across her way").toBeLessThan(1e-2);
     expect(hypot2(first.x - second.x, first.z - second.z), "metres between them").toBeCloseTo(1, 3);

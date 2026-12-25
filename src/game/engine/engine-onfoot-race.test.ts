@@ -72,6 +72,24 @@ describe("given the real engine in a race on the oval, the player at the wheel o
     expect(row().status, "and he is still racing").toBe("racing");
   });
 
+  // mutation: sed -i 's/ \&\& !this.host.afoot(id) \&\& !this.spectating/ \&\& !this.spectating/' src/game/engine/engine-race-hud.ts
+  it("when he gets out in the race, where R does nothing, then the HUD offers no reset and no hold until he is back at the wheel", () => {
+    const offered = () => {
+      const view = race().hud().view!;
+      return [view.canReset, view.canHold];
+    };
+    // Nobody gets out of a car that still rolls, as the row above left it.
+    const spot = rig.cars()[race().self]!.group.position;
+    rig.place(race().self, spot.x, spot.z);
+    rig.run(0.5);
+    expect(offered(), "control: at the wheel").toEqual([true, true]);
+    rig.getOut();
+    rig.run(0.5);
+    expect(offered(), "on foot").toEqual([false, false]);
+    rig.getIn();
+    expect(offered(), "at the wheel again").toEqual([true, true]);
+  });
+
   // Last: it advances the race and gets out and in, which moves the rival's run-down in the row above.
   it("when he is out in the race and B is pressed, then the on-foot view cycles; when Back is pressed, then the race pauses and the view stays", () => {
     const spot = rig.cars()[race().self]!.group.position;
