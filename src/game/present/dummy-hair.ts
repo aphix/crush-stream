@@ -74,7 +74,8 @@ function domed(shell: Shell, rise: number): Shell {
 /** `style`'s hair over `head`, riding the head bone, drawn on `kinds`. */
 function shortHair(fit: Fit, head: Head, style: HairStyle, kinds: number): Shell {
   const height = head.top - head.chin;
-  const lowest = head.chin + (Math.min(...style.hairline) - RISE) * height;
+  // From the lowest hairline up: a ring all under the skin shows nothing, but where the president's neck runs in under his ears it came 1 mm through it.
+  const lowest = head.chin + Math.min(...style.hairline) * height;
   const ys: number[] = [];
   for (let y = head.top - TOP_GAP; y > lowest; y -= RING_STEP) ys.push(y);
   const scalp = fitted(fit, (vertex) => fit.neckWeight[vertex] === 1, ys.map((y) => ({ y, out: 0, role: ROLE.HAIR })), { bone: HEAD, kinds, sides: SIDES, axis: AXIS });
