@@ -82,7 +82,6 @@ export class Ultra {
   /** The scene's environment while Ultra's is worn (`wear`). */
   private envUnder: THREE.Texture | null = null;
   private readonly tilings = new Map<string, Tiling>();
-  private readonly procGain = new WeakMap<THREE.Texture, THREE.Color>();
   private readonly sunDir = new THREE.Vector3();
   private readonly host: UltraHost;
   private readonly env: THREE.Texture;
@@ -202,7 +201,7 @@ export class Ultra {
     m.userData[SAVED] = saved;
     const t = this.tiling(tag);
     // albedo = colour x map: the photograph keeps the average colour the procedural map gave (its vertex tints read the same).
-    const was = this.meanGain(m.map);
+    const was = gainOf(m.map.image as HTMLCanvasElement);
     const gain = this.sets[tag.role].gain;
     m.color.setRGB((saved.color.r * gain.r) / was.r, (saved.color.g * gain.g) / was.g, (saved.color.b * gain.b) / was.b);
     m.map = t.diff;
@@ -228,16 +227,6 @@ export class Ultra {
     m.aoMapIntensity = saved.aoMapIntensity;
     delete m.userData[SAVED];
     m.needsUpdate = true;
-  }
-
-  /** `1 / mean linear colour` of a procedural surface texture, measured once. */
-  private meanGain(tex: THREE.Texture): THREE.Color {
-    let g = this.procGain.get(tex);
-    if (g === undefined) {
-      g = gainOf(tex.image as HTMLCanvasElement);
-      this.procGain.set(tex, g);
-    }
-    return g;
   }
 
   private tiling(tag: SurfaceTag): Tiling {
