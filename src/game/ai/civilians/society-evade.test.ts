@@ -43,6 +43,8 @@ const DANGER_TICK = 16 * DECISION_HZ;
 /** Metres onto the crossing a walker is when the danger is heard, and seconds after they notice it that they are looked at. */
 const FEW_METRES = 4;
 const EVADING_SOON = 0.1;
+/** The fastest (m/s) anyone runs to catch a walk up: about the player's sprint. */
+const SPRINT = 7;
 /** Seconds into a walk that a car leaves: after everything a staged walker does. */
 const LEAVES_AT = 200;
 
@@ -144,7 +146,7 @@ describe("given a walker who has gone seven tenths of the way over a road crossi
 
 describe("given a walker whose walk ends at the far kerb and who has gone three tenths of the way over when a hazard is seen near it", () => {
   // mutation: sed -i 's/const speed = run \* until < left ? .* : run;/const speed = run;/' src/game/ai/civilians/civilian-leg.ts
-  it("when they have run back and waited, then they run forward fast enough to be at the end as their walk ends: not set down there from metres off", () => {
+  it("when they have run back and waited, then they run forward fast enough to be at the end as their walk ends, no faster than a sprint: not set down there from metres off", () => {
     const stage = walkerOn(CROSSING, 0.3);
     const arrive = Math.ceil((CROSSING.length / PACE) * DECISION_HZ);
     stage.state.ints[stage.resident * RESIDENT_INT_STRIDE + RESIDENT_INT.arriveTick] = arrive;
@@ -154,12 +156,14 @@ describe("given a walker whose walk ends at the far kerb and who has gone three 
     expect(along(stage, CROSSING, off - 0.1).walked, "control: back at the kerb they came from (m)").toBeCloseTo(0, 2);
     let was = along(stage, CROSSING, off).walked;
     let most = 0;
+    const sprint = SPRINT * FRAME_SECONDS;
     for (let seconds = off + FRAME_SECONDS; seconds < arrive / DECISION_HZ; seconds += FRAME_SECONDS) {
       const { walked } = along(stage, CROSSING, seconds);
       most = Math.max(most, walked - was);
       was = walked;
     }
-    expect(CROSSING.length - was, "metres short of the end in the walk's last frame").toBeLessThan(2 * most);
+    expect(most, "the farthest they move in a frame (m)").toBeLessThan(sprint);
+    expect(CROSSING.length - was, "metres short of the end in the walk's last frame").toBeLessThan(2 * sprint);
   });
 });
 

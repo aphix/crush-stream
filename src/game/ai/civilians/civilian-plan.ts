@@ -546,7 +546,9 @@ export function decideResident(state: CityState, resident: number, tick: number)
   const atWork = current === state.ints[base + RESIDENT_INT.work];
   const guest = !atWork && current !== home;
   // Outside a place's hours (its sign shows it shut), wrecked, or in a room full but for her (every seat and standing spot held, none hers), a customer is not kept inside it; nor is staff once the place has closed up or been wrecked: with nowhere else to go she goes home. A named resident whose walk home would make her miss her appointment waits at the shut place's door instead (`shutOut`): a stay outside is not a stay in it.
-  const closedUp = atWork && (!isOpen(state, current, tick) || staffTicksLeft(state, current, tick, 1) === 0);
+  // One who came to work as it was closing up is at its door still: the few ticks left would run her through the room to her spot.
+  const lateForWork = atWork && state.ints[base + RESIDENT_INT.nextDecisionTick] === state.ints[base + RESIDENT_INT.arriveTick] && stayOnArrival(state, resident, current, tick, TICKS_PER_GAME_HOUR, false) === 0;
+  const closedUp = atWork && (!isOpen(state, current, tick) || lateForWork || staffTicksLeft(state, current, tick, 1) === 0);
   // Shut to her already in its last moments (`stayOnArrival`): she had the door closed on her, or has had her time in it, and another round of a tick or two would run her through the room.
   const shutNow = !isOpen(state, current, tick) || stayOnArrival(state, resident, current, tick, TICKS_PER_GAME_HOUR, true) === 0;
   const mustLeave = (guest || closedUp) && home !== NO_PLACE && (closedUp || shutNow || fullBesideHer(state, resident, current));

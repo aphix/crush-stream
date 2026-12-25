@@ -19,9 +19,10 @@ export class LegPose {
   /** What `evadeAlarm` is given and hands back, as fields: a double passed to a call that is not inlined is boxed. */
   clock = 0;
   walked = 0;
-  /** The nodes of the path she is between, the one she left and the one she walks to. */
+  /** The nodes of the path she is between, the one she left and the one she walks to, and the share of the way between them behind her. */
   from = 0;
   to = 0;
+  along = 0;
 }
 
 /**
@@ -189,6 +190,7 @@ export function legPose(state: CityState, resident: number, seconds: number, out
   const span = hypot2(spanX, spanZ);
   const segment = pathDistance[first + Math.min(step + 1, count - 1)]! - pathDistance[first + step]!;
   const along = segment > 0 ? Math.min(1, (walked - pathDistance[first + step]!) / segment) : 0;
+  out.along = along;
   if (span > 0) {
     out.dirX = spanX / span;
     out.dirZ = spanZ / span;
