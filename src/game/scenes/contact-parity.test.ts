@@ -99,7 +99,7 @@ describe("given a piston and a car of the same mass and speed striking the parke
     { at: "front", kph: 10, todo: "after the plan: put the car side's push on the same impulse the piston side takes; front 10 km/h at softness 0.4 crushes the engine block 33 mm car / 45 mm piston, tank 32 / 44, bumperRL 32 / 44, rails 6 / 18, wings 4 / 16 (the 15 % bound)" },
     { at: "front", kph: 30, todo: "after the plan: put the car side's push on the same impulse the piston side takes; front 30 km/h at softness 0.32 crushes bumperFL and bumperFR 76 mm car / 63 mm piston (the 15 % bound)" },
     { at: "front", kph: 60, todo: "after the plan: put the car side's push on the same impulse the piston side takes; front 60 km/h at softness 0.4 crushes the engine block 63 mm car / 50 mm piston, wings 40 / 21 (the 15 % bound)" },
-    { at: "rear", kph: 30, todo: FROZEN_SPRINGBACK },
+    { at: "rear", kph: 30, todo: false },
     { at: "right", kph: 30, todo: "after the plan: put the car side's push on the same impulse the piston side takes; right 30 km/h at softness 0.4 swings the door 0.0 deg car / 23.1 deg piston (3 deg bound)" },
   ] as const;
   for (const { at, kph, todo } of hits) {
@@ -153,8 +153,7 @@ describe("given every door scene (mirror, overOpen, shut, panelPush, panelPull) 
         for (const kg of [5, 300, CAR_KG, 5000]) {
           // A car stands in for the ram only at a car's own mass.
           const forms = kg === CAR_KG ? DOOR_FORMS : DOOR_FORMS.slice(0, 2);
-          const todo = scenario === "shut" && kph === 12 && kg === CAR_KG ? "after the plan: find why the car as the ram folds the shut door's mirror 0.6 deg with no tyre grip (bound 0.5 deg) and 0.8 deg with grip (bound tyre term 0.0 + 0.5 deg) at 12 km/h, left and right; the carStrikes and reversingCar forms only" : false;
-          todoRow(`when the ${scenario} hit runs on the ${side < 0 ? "left" : "right"} side at ${kph} km/h with a ${kg} kg striker (${forms.length} forms), then every form breaks off the same parts and leaves the door, latch, mirror, drivetrain and crush as the ram-moves form does, to ${TIGHT.crushMm} mm and ${TIGHT.doorDeg}° with no tyre grip and to that plus the tyres' own effect with grip`, todo, (t) => {
+          it(`when the ${scenario} hit runs on the ${side < 0 ? "left" : "right"} side at ${kph} km/h with a ${kg} kg striker (${forms.length} forms), then every form breaks off the same parts and leaves the door, latch, mirror, drivetrain and crush as the ram-moves form does, to ${TIGHT.crushMm} mm and ${TIGHT.doorDeg}° with no tyre grip and to that plus the tyres' own effect with grip`, (t) => {
             const hit = cached((form: (typeof DOOR_FORMS)[number], grip: boolean) => doorHit(form, scenario, kph, kg, grip, side));
             const reference = hit("ramMoves", true);
             const referenceFree = hit("ramMoves", false);

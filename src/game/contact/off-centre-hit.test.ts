@@ -44,12 +44,8 @@ describe("given a hatchback at 98 km/h driving across a coupe's path, its nose m
         expect(Math.abs(gained - expected), `coupe speed change ${gained.toFixed(2)} m/s vs rigid ${expected.toFixed(2)} m/s`).toBeLessThanOrEqual(TOLERANCE * expected);
       });
 
-      // todo -> Stage 4 item 6 (wreck split) (the wreck is one rigid body: the contact lasts one step, not the lattice's 29 ms crush). Measured (kernel per slice,
-      // middle case): the hatchback's turn is the friction torque of the crush's slices (dw = -dvz·m·1.9 m/I: 0.87 of the 0.88 rad/s got, with
-      // dvz -0.50 against the rigid -0.53), where the single-instant reference turns it 0.13: the coupe turns 0.08 rad while the nose crushes
-      // (flank normal tilting -0.06 to +0.02) and the lever moves from +0.08 to -0.06 m, and the turn is J·Δ(lever)/I = 9941·0.1/940 = 1.1 rad/s
-      // per 0.1 m of either. Owner's clip: 1.98 against 0.88 rad/s, the same mechanism. The speeds and the coupe's spin rows pass.
-      todoRow("then the hatchback is turned by the reaction at its own corner, in the same direction", "hatchback's turn is the crush's friction torque over 29 ms against the instant rigid answer (1.98 vs 0.88, 0.88 vs 0.13 rad/s): Stage 4 item 6 (wreck split)", () => {
+      const rearTurnTodo = testCase.spot === "rearWheel" && "the hatchback's turn is the friction torque of its crush's slices over 29 ms against the instant rigid answer (1.60 vs -0.47 rad/s)";
+      todoRow("then the hatchback is turned by the reaction at its own corner, in the same direction", rearTurnTodo, () => {
         const got = a1.yawRate - a0.yawRate;
         expect(Math.abs(got - rigid.dwA), `hatchback yaw rate change ${got.toFixed(2)} rad/s vs rigid ${rigid.dwA.toFixed(2)} rad/s`).toBeLessThanOrEqual(Math.max(0.5, TOLERANCE * Math.abs(rigid.dwA)));
       });

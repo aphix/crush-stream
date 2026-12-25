@@ -20,29 +20,10 @@ const FRAME = 1 / FRAME_HZ;
 const RAY_FROM_M = 3;
 const RAY_LENGTH_M = 8;
 
-/**
- * Rows whose cabin the proxy cannot hold within the bars because the cage cannot: the proxy's roof leaf follows the cage's top to
- * 0.5 cm (cabin p95 0.056 m on 42 of 340 cells, the three rows at z 0.38-0.48 over the windshield's foot), and the drawn
- * interior (its headliner stands 1.09 m over the origin and does not follow the roof mass) pokes up through the roof the drop
- * crushed (flat 1.170 m drawn against the cage's 1.112-1.118 m there): the cause `car-top-fit.test.ts` names for the cage's own
- * rolled cabin rows (p95 0.062-0.064).
- */
-const interiorThroughRoof =
-  "cabin p95 0.06 m against the 0.05 m bar on the pickup and monster rolled rows: the proxy's roof leaf is within 0.5 cm of the cage's top, which is 5.6 cm under the drawn headliner (standing 1.09 m over the origin, it does not follow the roof mass and pokes up through the roof the drop crushed) on the three rows over the windshield's foot; after the plan: make the drawn interior follow the roof's crush";
-
-/**
- * Rows whose hood the proxy cannot hold since the cage keeps the crushed nose (its nose cap never collapses, `car-cage.ts`): the
- * cage's top now reaches the two rows of the crushed nose's front (z 1.70-1.75 on the sedan, 0.50 and 0.47 m against the hood's
- * 0.60), which lie in the rim and 0.098 m under their neighbour, under `CLIFF`, so they are the edge rolling away; a cut never splits
- * rim rows off a leaf with an inside (`ProxyFitter.cut`), and the leaf over z 1.65-1.75 stands 6.6 cm over the drawn nose face.
- */
-const noseFaceUnderLeaf =
-  "hood p95 0.06 m against the 0.05 m bar on the wagon and pickup head-on rows (the sedan's reads 0.036 and is a plain row): the cage reaches the crushed nose's front rows (0.10 m under the hood in one node, under CLIFF, in the rim), which no cut splits off a leaf with an inside, so the leaf over them stands 6.6 cm over the drawn nose face; after the plan (Stage 5): the proxy fitter takes the crushed nose's front as a surface of its own";
-
 /** The pickup's airborne deck row (25°): the fitter's one leaf over the bed floor and the cab's rear wall, a cut or leaf budget, not the cage. */
 const bedFrontLeaf =
   "CarRig: a dummy-proxy leaf spans the bed floor (0.80) and the cab's rear wall at the bed front, airborne 25°: deck worst +0.12 m at (0.43, -1.08..-1.18), up .072 before the door/C-post step; the fitter's cut or leaf budget, not the door data";
-const todoCause: Record<string, string> = { cabin: interiorThroughRoof, hood: noseFaceUnderLeaf };
+const todoCause: Record<string, string> = { deck: bedFrontLeaf };
 
 const proxyCases = BODIES.flatMap((b) =>
   STATES.map((s) => ({
@@ -52,14 +33,8 @@ const proxyCases = BODIES.flatMap((b) =>
     cls: b.cls,
     state: s.id,
     stateText: s.text,
-    /** The parts of this row held to the bars as a todo (`todoCause`, or the row's own `todoCauses`), the others as plain tests. */
-    todoParts: [
-      ...(s.id === "rolled" && (b.style === "pickup" || b.style === "monster") ? ["cabin"] : s.id === "headon" && b.cls !== "monster" && b.style !== "sedan" ? ["hood"] : []),
-      ...(s.id === "airborne" && b.style === "pickup" ? ["deck"] : []),
-    ],
-    todoCauses: {
-      ...(b.style === "pickup" && s.id === "airborne" ? { deck: bedFrontLeaf } : {}),
-    } as Partial<Record<string, string>>,
+    /** The parts of this row held to the bars as a todo (`todoCause`), the others as plain tests. */
+    todoParts: s.id === "airborne" && b.style === "pickup" ? ["deck"] : [],
   })),
 );
 
@@ -110,7 +85,7 @@ for (const testCase of proxyCases) {
       expect(Object.entries(off).flatMap(([part, wrong]) => (testCase.todoParts.includes(part) ? [] : wrong))).toHaveLength(0);
     });
     for (const part of testCase.todoParts) {
-      todoRow(`${testCase.it}, over its ${part}`, testCase.todoCauses[part] ?? todoCause[part], async (t) => {
+      todoRow(`${testCase.it}, over its ${part}`, todoCause[part], async (t) => {
         expect((await proxyGaps(t, testCase))[part]).toHaveLength(0);
       });
     }

@@ -81,8 +81,9 @@ for code `main` had and removed).
 
 ## 4. The drawn skin of a dented car: what is left (2026-12-22, `docs/CAR_MODELS.md`, "The skin of a dented car under its panels")
 
-- **After four hits in a row** (the fit tool's "beaten": nose hard, corner hard, nose light, flank light). The wagon's front cover has 139 cm² of skin before
-  it by the struck arch and one point 10.6 cm in; the police car's left head lamp has 37 cm² of skin over its cell (60 before its lens was fitted all over). The cover's skin is there for its roll (below); the lamp's cause is not found.
+- **After four hits in a row** (the fit tool's "beaten": nose hard, corner hard, nose light, flank light). The police car's left head lamp has 37 cm² of skin over its cell, most of it a tongue through the
+  amber marker; the sedan's 4 and 5, the coupe's 7 after one hard corner hit. Cause, measured 2026-12-24: the skin slid sideways under the rigid lamp. Its held points all keep their gap, but to the planes of faces
+  no longer over them, and none is left within 6 cm of the sedan's spot; none of `skin-sink.ts`'s four limits (`DEEPEST_M`, `DEEPEST_BESIDE_M`, `TURN_COS2`, `FOLDED_COS`) changes it. A cure ties lamp and skin anew at a dent.
   The crash bar shows before the nose there: 34 cm² of the sedan's, 26 of the hatchback's (72 and 174 before it was held behind the skin).
 - **Sedan's and police car's grille.** Half of each stands in the bumper's cover, so it hangs with the bumper: after those four hits 141 and 314 cm² of
   its opening are bare, and of the police car's 954 cm² 213 already after one nose hit at 10 km/h and 236 after one at 20 km/h, as before the grilles were
@@ -96,10 +97,8 @@ for code `main` had and removed).
   monster's far door stayed at 541 to 547 cm² and the coupe's at 29, for neither fault was about depth (the monster's shut door was drawn 7 cm off its opening on a wreck
   on its roof, the coupe's skin was let back out by slivers; both cured, `liftDoor` and `IN_STEP_M`). Moving skin up to 6 or 8 cm takes a third off the wagon's
   front cover (184 to 130 cm² after the hard corner hit) and turns a third to three quarters more of the skin in view past 30°.
-- **Wagon, front cover.** 184 cm² of skin before it after a hard corner hit, 94 after a hard nose hit, 139 after four hits, 1 cm deep on average. All of it comes from the
-  roll the bumper hangs with (3 to 11 degrees about its whole corner, `BUMPER_ROLL`): sagged as far but not rolled, the cover shows none. Rolled, it lies over skin that was never
-  under it, so no held point knows of it. The same roll makes the 23 cm² at the wagon's struck front arch corner after a light hit (`car-bumper-drawn.test.ts` holds it to 25), the
-  hatchback's 9 to 12, the police car's rear 10, the wagon's rear 18 and the monster's rear 6. Points found under the rolled cover at each new skin would cure it, or less roll.
+- **A cover that hangs rolled** (3 to 11 degrees about its whole corner, `BUMPER_ROLL`) lies over skin that was never under it, so no held point knows of it: 9 to 12 cm² at the hatchback's front, the police car's rear 10,
+  the monster's rear 6. The wagon's two hang `level` since round 27 (184 cm² before). Points found under the rolled cover at each new skin would cure it, or less roll.
 - **Lenses with a gap behind them.** A lens is rigid, so where a dent folds the skin under it one end stands off: over 8 mm off across up to 132 cm² of the sedan's struck head lamp,
   148 of the coupe's (222 before), 73 of the pickup's (101), 27 of the monster's (55). `skin-parts.test.ts` holds each style's worst (`GAP_CM2`). In all states together 28 % of it is gone, but
   some lenses gained, most of all the sedan's left head lamp after four hits (80 to 107), a light flank hit (64 to 91) and a hard nose hit (63 to 75), and the police car's after four hits (14 to 39, with 23 cm² less skin before it).
