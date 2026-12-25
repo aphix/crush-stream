@@ -34,6 +34,10 @@ function wreck(): DeformableCar {
 describe("given a wreck that has been frozen", () => {
   const car = wreck();
   const d = car.deform;
+  // A corner of its nose and the way from there to its cell: a feed at a point far from the car reaches no mass.
+  const massAt = (name: string) => d.masses.find((m) => m.name === name)!.world;
+  const nose = massAt("bumperFL").clone();
+  const into = massAt("cell").clone().sub(nose).setY(0).normalize();
   const frozen = (): boolean => {
     d.frozen = true;
     return d.frozen;
@@ -49,7 +53,7 @@ describe("given a wreck that has been frozen", () => {
       applyImpulse: () => d.applyImpulse(0, 0, -1, 300),
       impulseAt: () => d.impulseAt(AT, IN, 5, 0),
       kickNearest: () => d.kickNearest(AT, 1, 0, 0, 100),
-      feedOverlap: () => d.feedOverlap(AT, IN, 0.05, 5),
+      feedOverlap: () => d.feedOverlap(nose, into, 0.05, 5),
       notifyContact: () => d.notifyContact(),
     };
     const testCases = [
@@ -79,7 +83,7 @@ describe("given a wreck that has been frozen", () => {
       separateAlong: () => d.separateAlong(1, 0, 0, 0),
       kickCore: () => d.kickCore(1, 0, 0, 0),
       applyImpulse: () => d.applyImpulse(0, 0, -1, 0),
-      feedOverlap: () => d.feedOverlap(AT, IN, 0, 0),
+      feedOverlap: () => d.feedOverlap(nose, into, 0, 0),
       cutDrive: () => d.cutDrive(1 / FINE_HZ),
     };
     const testCases = [
@@ -104,7 +108,7 @@ describe("given a wreck that has been frozen", () => {
     const kept = EPICENTER.feedMin;
     try {
       EPICENTER.feedMin = 0;
-      d.feedOverlap(AT, IN, 0.003, 0.001);
+      d.feedOverlap(nose, into, 0.003, 0.001);
       expect(d.frozen).toBe(false);
       expect(d.crushDropped).toBe(0);
     } finally {
@@ -117,10 +121,10 @@ describe("given a wreck that has been frozen", () => {
     const kept = EPICENTER.feedMin;
     try {
       EPICENTER.feedMin = 0.01;
-      d.feedOverlap(AT, IN, 0.003, 0.001);
+      d.feedOverlap(nose, into, 0.003, 0.001);
       expect(d.frozen).toBe(true);
       expect(d.crushDropped > 1e-5 && d.crushDropped < 0.01, `dropped ${d.crushDropped} m`).toBeTruthy();
-      d.feedOverlap(AT, IN, 0.3, 8);
+      d.feedOverlap(nose, into, 0.3, 8);
       expect(d.frozen).toBe(false);
     } finally {
       EPICENTER.feedMin = kept;
