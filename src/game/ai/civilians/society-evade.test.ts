@@ -276,6 +276,32 @@ describe("given a walker who has run back, has waited and is running over the sa
     expect(kerbAt, "when they are back at the kerb behind (s)").toBeGreaterThan(second / DECISION_HZ);
     expect(last, "metres along in the end").toBeCloseTo(CROSSING.length, 2);
   });
+
+  // mutation: sed -i '/^  arriveLater(state, resident, later + replanWaits(state, resident, tick));$/d' src/game/ai/civilians/society-reactions.ts
+  it("when there is another crossing ahead whose light is red, then they arrive as much later as their walk is moved by and that light holds them", () => {
+    const RED_SECONDS = 4;
+    const stage = walkerOn(CROSSING, 0.3);
+    const { state, resident } = stage;
+    const { ints } = state;
+    const base = resident * RESIDENT_INT_STRIDE;
+    // Over the crossing and back over it: the way back is the crossing ahead.
+    state.pathNodes[resident * MAX_PATH_NODES + 2] = CROSSING.from;
+    ints[base + RESIDENT_INT.pathCount] = 3;
+    ints[base + RESIDENT_INT.arriveTick]! += Math.ceil((CROSSING.length / PACE) * DECISION_HZ);
+    measurePath(state, resident);
+    state.signals = { waitSeconds: () => RED_SECONDS };
+    const back = (paceOf(state, resident) * stage.startSeconds) / runOf(state, resident);
+    const second = Math.ceil((stage.startSeconds + back + EVADE_HOLD_SECONDS + 0.75) * DECISION_HZ);
+    const seen = along(stage, CROSSING, second / DECISION_HZ);
+    expect(seen.evading && seen.speed > 0, "control: running on as the second is seen").toBe(true);
+    const departed = ints[base + RESIDENT_INT.departTick]!;
+    const walk = ints[base + RESIDENT_INT.arriveTick]! - departed;
+    const ahead = seen.walked + 10;
+    alarmAt(state, map.graph.nodeX[CROSSING.from]! + CROSSING.dirX * ahead, map.graph.nodeZ[CROSSING.from]! + CROSSING.dirZ * ahead, second, -1, 1, ALL_LOOK);
+    expect(ints[base + RESIDENT_INT.departTick]! - departed, "ticks their walk is moved by").toBeGreaterThan(5 * DECISION_HZ);
+    expect([ints[base + RESIDENT_INT.waitCount], ints[base + RESIDENT_INT.waitIndex0], ints[base + RESIDENT_INT.waitTicks0]].join("/"), "waits, the node of the first, its ticks").toBe([1, 1, RED_SECONDS * DECISION_HZ].join("/"));
+    expect(ints[base + RESIDENT_INT.arriveTick]! - ints[base + RESIDENT_INT.departTick]!, "ticks from door to door").toBe(walk + RED_SECONDS * DECISION_HZ);
+  });
 });
 
 describe("given the jumpiest and the calmest of the city, each on the crossing when the same hazard is seen", () => {
