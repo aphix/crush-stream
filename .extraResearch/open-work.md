@@ -35,8 +35,9 @@ Each a lane of its own:
   copy of `REST_SPEED`'s value (one constant in `kernel/constants.ts`); the monster at 38 and 40 km/h ends with its front
   hubs inside the slab, on `main` too (todo rows); the derby lift-off judged by how far the escape moved the car, not by its
   top speed; `LooseBatch`'s rows were never seen red (before it merges).
-- **Not looked at:** 33 of 36 open-world engine test files boot phone-class (60 residents, 1 cruiser, 3 bodies), so arrest
-  rides with the cops' own cars are hardly exercised; Needle's worker path in a production build, never run in a browser.
+- **Open-world and on-foot engine rows boot phone-class** (60 residents, 1 cruiser, 3 bodies) in all but 3 files. Run once with every engine booted as a desktop (2026-12-25, `bootEngine`'s `device`): 815 of 819 rows
+  green. One red was a fault (her look stayed on the spot the player spoke from, cured); the others are staging (a kerb car in his way, and a row that names the phone's own number).
+- **Not looked at:** Needle's worker path in a production build, never run in a browser.
 
 For the owner (decisions, not defects): a passenger is not thrown in a crash and takes the wheel only by his throttle; lit room
 walls near saturation; `JERK` 175 against the old plan's 250; the speed-dependent side-blow bar; a customer holding a far seat
