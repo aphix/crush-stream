@@ -59,6 +59,12 @@ const SUIT_COLLAR: CollarShape = [
   [0.035, 0.03, 0, 0],
   [0.07, 0.065, 0, 0],
 ];
+/** The portly man's: his neck starts 2 cm higher, and his back runs down from it without a bulge, so the rings a man's back hides hung 15 mm outside his jacket, a white patch 7 cm down it. They turn in under it. */
+const PORTLY_SUIT_COLLAR: CollarShape = [
+  [-0.02, 0.006, 0.008, -0.006],
+  [0.01, 0.016, 0, -0.045],
+  [0.07, 0.065, 0, -0.05],
+];
 const UNIFORM_COLLAR: CollarShape = [
   [0, 0.012, 0.012, 0.012],
   [0.035, 0.03, 0.012, 0],
@@ -370,7 +376,7 @@ export function uniformWear(build: number, fit: Fit): Shell[] {
   else {
     const hung = hangingFit(fit, SUIT_HANG);
     const kinds = build | SUITED;
-    shells.push(collar(hung, kinds, SUIT_COLLAR), tie(hung, kinds), ...jacketSkirt(hung, kinds, build === BUILD.PORTLY ? 0 : 1), openingPanel(hung, kinds), { ...shirtV(hung, kinds), skinned: "neck" }, ...shirtCuffs(hung, kinds), ...dressShoes(fit, hung, build | DRESS_SHOES));
+    shells.push(collar(hung, kinds, build === BUILD.PORTLY ? PORTLY_SUIT_COLLAR : SUIT_COLLAR), tie(hung, kinds), ...jacketSkirt(hung, kinds, build === BUILD.PORTLY ? 0 : 1), openingPanel(hung, kinds), { ...shirtV(hung, kinds), skinned: "neck" }, ...shirtCuffs(hung, kinds), ...dressShoes(fit, hung, build | DRESS_SHOES));
   }
   return shells;
 }
