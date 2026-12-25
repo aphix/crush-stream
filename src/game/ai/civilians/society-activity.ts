@@ -651,7 +651,7 @@ export function readActivity(state: CityState, resident: number, seconds: number
   if (purpose === PURPOSE.fight) readFight(state, resident, seconds, out);
   else if (isOutdoorPurpose(purpose)) readOutdoor(state, resident, purpose, place, out);
   else readIndoors(state, resident, place, out);
-  stepAside(state, resident, out);
+  if (ints[base + RESIDENT_INT.asideTick] !== 0) stepAside(state, resident, out);
 }
 
 /** The latest moment a fighter whose fight is over at tick `endTick` lands a swing in (fromSeconds, toSeconds], or -1: the one who started (or turned on the player) swings every other slot. */

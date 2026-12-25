@@ -139,12 +139,11 @@ export function legPose(state: CityState, resident: number, seconds: number, out
   const intBase = resident * RESIDENT_INT_STRIDE;
   const count = ints[intBase + RESIDENT_INT.pathCount]!;
   if (count === 0) return false;
-  const asideSeconds = ints[intBase + RESIDENT_INT.asideTick]! / DECISION_HZ;
-  const held = seconds < asideSeconds;
-  const toGo = held ? Math.max(0, Math.min(1, ((asideSeconds - seconds) * DECISION_HZ - FIGHT_TICKS) / FIGHT_BACK_TICKS)) : 0;
-  const back = ints[intBase + RESIDENT_INT.fightBack]!;
-  const aside = (held ? 1 - toGo : Math.max(0, 1 - (seconds - asideSeconds) / ASIDE_SECONDS)) / CENTIMETRES_PER_METRE;
-  if (held) seconds = asideSeconds + (toGo * back) / DECISION_HZ;
+  const fought = ints[intBase + RESIDENT_INT.asideTick] !== 0;
+  // Through the slot for everyone: handed over, or put back for a fighter alone, the second is boxed.
+  FOUGHT[0] = seconds;
+  if (fought) foughtWalk(state, resident);
+  seconds = FOUGHT[0]!;
   const departSeconds = ints[intBase + RESIDENT_INT.departTick]! / DECISION_HZ;
   if (seconds < departSeconds || seconds >= ints[intBase + RESIDENT_INT.arriveTick]! / DECISION_HZ) return false;
   const first = resident * MAX_PATH_NODES;
@@ -166,7 +165,7 @@ export function legPose(state: CityState, resident: number, seconds: number, out
     else walked = pathDistance[first + ints[intBase + RESIDENT_INT.driveLast]!]! + speed * Math.max(0, seconds - parkSeconds - CAR_OUT_TICKS / DECISION_HZ);
   }
   out.speed = out.waiting ? 0 : speed;
-  if (held) out.speed *= toGo > 0 ? -back / FIGHT_BACK_TICKS : 0;
+  if (fought) out.speed *= FOUGHT[1]!;
   out.evading = false;
   if (ints[intBase + RESIDENT_INT.alarmTick] !== NEVER_TICK && leaveTick === NEVER_TICK) {
     out.clock = seconds;
@@ -200,8 +199,9 @@ export function legPose(state: CityState, resident: number, seconds: number, out
   const fade = Math.max(0, Math.min(1, walked / LATERAL_FADE_DISTANCE, (total - walked) / LATERAL_FADE_DISTANCE));
   const offset = floats[floatBase + RESIDENT_FLOAT.lateral]! * fade;
   if (span === 0) {
-    out.x = nodeX[from]! + out.dirZ * offset + aside * ints[intBase + RESIDENT_INT.asideX]!;
-    out.z = nodeZ[from]! - out.dirX * offset + aside * ints[intBase + RESIDENT_INT.asideZ]!;
+    out.x = nodeX[from]! + out.dirZ * offset;
+    out.z = nodeZ[from]! - out.dirX * offset;
+    if (fought) drawAside(ints, intBase, out);
     return true;
   }
   // Her side of the walk is the offset line of each segment; at a corner two of them meet at their miter, so she runs from the miter at `from` to the one at `to` and keeps her side through the turn.
@@ -221,9 +221,36 @@ export function legPose(state: CityState, resident: number, seconds: number, out
   MITER[2] = nodeX[after]! - nodeX[to]!;
   MITER[3] = nodeZ[after]! - nodeZ[to]!;
   cornerMiter();
-  out.x = nodeX[from]! + spanX * along + offset * (startX + (MITER[4]! - startX) * along) + aside * ints[intBase + RESIDENT_INT.asideX]!;
-  out.z = nodeZ[from]! + spanZ * along + offset * (startZ + (MITER[5]! - startZ) * along) + aside * ints[intBase + RESIDENT_INT.asideZ]!;
+  out.x = nodeX[from]! + spanX * along + offset * (startX + (MITER[4]! - startX) * along);
+  out.z = nodeZ[from]! + spanZ * along + offset * (startZ + (MITER[5]! - startZ) * along);
+  if (fought) drawAside(ints, intBase, out);
   return true;
+}
+
+/** The second `legPose` was asked for, and what a fight makes of the walk at it: the second of her walk she is at, the share of her pace she goes at (negative: back along it) and how far she is drawn beside it (per cm of `asideX`, `asideZ`). A scratch, as `MITER`. */
+const FOUGHT = new Float64Array(3);
+
+/** Works `FOUGHT` out for a walker whom a fight held (`asideTick`), from the second in its slot 0: out of line, so that nobody else's frame pays for it. */
+function foughtWalk(state: CityState, resident: number): void {
+  const intBase = resident * RESIDENT_INT_STRIDE;
+  const seconds = FOUGHT[0]!;
+  const asideSeconds = state.ints[intBase + RESIDENT_INT.asideTick]! / DECISION_HZ;
+  if (seconds >= asideSeconds) {
+    FOUGHT[1] = 1;
+    FOUGHT[2] = Math.max(0, 1 - (seconds - asideSeconds) / ASIDE_SECONDS) / CENTIMETRES_PER_METRE;
+    return;
+  }
+  const back = state.ints[intBase + RESIDENT_INT.fightBack]!;
+  const toGo = Math.max(0, Math.min(1, ((asideSeconds - seconds) * DECISION_HZ - FIGHT_TICKS) / FIGHT_BACK_TICKS));
+  FOUGHT[0] = asideSeconds + (toGo * back) / DECISION_HZ;
+  FOUGHT[1] = toGo > 0 ? -back / FIGHT_BACK_TICKS : 0;
+  FOUGHT[2] = (1 - toGo) / CENTIMETRES_PER_METRE;
+}
+
+/** Moves `out` beside the walk by `FOUGHT[2]` of the row's `asideX`, `asideZ`. */
+function drawAside(ints: Int32Array, intBase: number, out: LegPose): void {
+  out.x += FOUGHT[2]! * ints[intBase + RESIDENT_INT.asideX]!;
+  out.z += FOUGHT[2]! * ints[intBase + RESIDENT_INT.asideZ]!;
 }
 
 /** The corner `cornerMiter` reads (the way in x, z, the way out x, z) and the miter it writes (x, z), per metre of offset to the right of the way walked: a scratch, so no double is boxed to cross the call. */
