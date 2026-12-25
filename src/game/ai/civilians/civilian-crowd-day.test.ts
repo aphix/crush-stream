@@ -99,7 +99,7 @@ describe("given the fixture neighbourhood's crowd stepped through one game day",
     expect(day.badLegs, "legs that began or ended off a door").toEqual([]);
   });
 
-  // mutation: sed -i 's/^  const held = seconds < asideSeconds;/  const held = asideSeconds > 0;/' src/game/ai/civilians/civilian-leg.ts
+  // mutation: sed -i 's/^  if (seconds >= asideSeconds) {/  if (asideSeconds <= 0) {/' src/game/ai/civilians/civilian-leg.ts
   it("when the day is over, then no civilian shown on a leg stood still between two looks a second apart", () => {
     expect(day.stuck, "stuck samples").toEqual([]);
   });

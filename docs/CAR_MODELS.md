@@ -255,7 +255,9 @@ see it; each axle's shock shafts slide into the frame's shock bodies, so the pai
   of the body (the monster's) a half disc closes each well up to its crown, at a bed's wall where one stands over the wheel. No
   texture, no draw.
 - **Bare metal:** the paint's `primer` attribute draws procedural riveted steel (`bare-metal.ts`: object-space seams, rivet
-  rows, a tint per sheet), so a torn panel's or bumper's under-panel bends with the body and costs no texture or draw. A torn
+  rows, a tint per sheet), so a torn panel's or bumper's under-panel bends with the body and costs no texture or draw. Under a loose or
+  torn side panel only triangles dark at every corner are drawn so (`RAISED_ATTRIBUTE`), and the panel's shell covers each of them
+  (`scripts/panel-edge.test.mjs`); a bumper's keeps the blend over the triangles beside it. A torn
   bumper bares the painted body it covered (`bumperBare`), a reset paints it again.
 - **Paint scratches:** every contact where the painted body slides on something cuts a stroke, through one entry
   (`DeformableCar.scrape`): a car's slide on another (`scrapePair`), its body on the ground, a ramp or a prism's top (`car-air.ts`

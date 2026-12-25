@@ -8,15 +8,9 @@ reached `main` (with the planned way to bring each in). The landing itself is hi
 - **Measured and NOT landed: LooseBatch** (torn parts in one batch). Real Chromium, RTX 4080 over D3D12, `WEBGL_multi_draw`
   present, a 24-car derby, arms alternated: draw calls a frame median 116 to 125 without it and 117 to 121 with it, mean and
   peak higher with it (peak 185 to 208 against 206 to 278); frame rate no gain inside a wide spread. Its branch stays unmerged.
-- **The skin stack is ported and NOT mergeable yet** (`play/SkinStack`, eight commits, order 3560a129f, 1fc490df0, fdcd9af75,
-  1681f8cb5, 6e78dd888, 73dd1661a, 8939ab1f7, fd5d0ae8c; kernel rebuilt, parity green). They are simulation changes (the
-  cage reads the skin tables: `whole-digest` moves from the first port, `SIM_DIGEST_BY_STYLE` from the second): each needs a
-  REPLAY entry and the digests re-derived once. Two rows red: `car-smooth.test.ts` "body normals" (sedan, police: the tyre
-  hold flattens the sedan's front fender ring onto one plane once the engine fade lowers those points; stays red with
-  TyreHold's branch laid over), and `skin-stretch.test.ts` pickup 120 km/h 40 % overlap, 2.66 against 2.5 (the A-pillar
-  top, where the cell's and the bonnet's reach meet). Review of the first three: the new skin-zone logic must move out of
-  `deform-rig.ts` (calls only there). Plan: one lane for the two red rows and the move, then review, digests, REPLAY, full
-  gate.
+- **Dropped 2026-12-24, branches kept: the skin stack** (`play/SkinStack`, `play/SkinStackFix`). 1,259 commits behind main, each of its simulation
+  changes needs its own REPLAY entry, two rows red (`car-smooth.test.ts` "body normals", `skin-stretch.test.ts` pickup 120 km/h), and the skins,
+  covers and lamps it changes have been rebuilt since. Dropped with it: `play/CrushSlices` (a draft) and `play/LooseSlice` (rows red).
 - **Landed with a cost not measured** (the owner's rule is never worse for performance): PerfPath's two cuts are bit-equal by
   review and its micro-bench read about 23 % on `projectPath`, but the whole simulation's speed with them was not measured
   (one attempt timed out); the crash cam's second sight line on a sunk hit (ReelView) was timed by ReelView2 at 1.4 to 1.9
@@ -68,9 +62,7 @@ for code `main` had and removed).
   run on `main` (2026-11-25): not one of the ten picks cleanly; the conflicts are in source, not only in pins
   (`deform/deform-rig.ts` in five, `vehicle/car-tyre-skin.ts` in three, `vehicle/car-cage-rig.ts`, `deform/skin-kernel.ts`
   and the built `skin-kernel.wasm` in two). So it is a re-port by a lane that reads each commit and today's code, not a
-  series of picks. The tenth, eb0fca73d, is on `main` in substance since the TiltDraw fix. Nine remain (see section 1 for the
-  eight-commit port on `play/SkinStack`; `play/SkinStackFix`, 42293e7e9, is newer and also takes fd5d0ae8c out again: read it
-  first). The simulation-law proposals are written up in `sim-law-proposals.md` (not decided).
+  series of picks. The tenth, eb0fca73d, is on `main` in substance since the TiltDraw fix. The other nine are dropped (see section 1). The simulation-law proposals are written up in `sim-law-proposals.md` (not decided).
 - **Unfinished on its branch:** 37ed37403 (a thrown driver eased from his seated pose into the ragdoll; its skin row is red:
   the drawn dummy crosses the car's skin in 12 of 20 frames); 087a6eb89 (a class-balance bench, a measuring tool).
 - **Waiting for the owner's ruling (simulation laws):** fb1e68a99 and cee15a306 (one crush impulse law); 415b7fd49 and

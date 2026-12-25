@@ -159,9 +159,9 @@ describe("given two people who come to blows, on the host's screen, on a guest's
     { it: "when one of two at a door is knocked out, then nobody jumps", meeting: talkingAtADoor, ending: "knock-out" },
     // mutation: sed -i 's/RESIDENT_INT.legPurpose) === PURPOSE.fight \&\& drawnAt/RESIDENT_INT.fightTick) !== NEVER_TICK \&\& drawnAt/' src/game/ai/civilians/civilian-plan.ts
     { it: "when the police take one of two at a door and let the other go, then nobody jumps", meeting: talkingAtADoor, ending: "arrest" },
-    // mutation: sed -i 's/^  const aside = (held .*/  const aside = 0;/' src/game/ai/civilians/civilian-leg.ts
+    // mutation: sed -i 's/ += FOUGHT\[2\]! \*/ += 0 */' src/game/ai/civilians/civilian-leg.ts
     { it: "when two waiting at a kerb fight until the time is up, then nobody jumps", meeting: waitingAtAKerb, ending: "time" },
-    // mutation: sed -i 's/^  const toGo = held .*/  const toGo = 0;/' src/game/ai/civilians/civilian-leg.ts
+    // mutation: sed -i 's/^  const toGo = Math.max(0, .*/  const toGo = 0;/' src/game/ai/civilians/civilian-leg.ts
     { it: "when two who pushed past each other fight until the time is up, then both come back for it and nobody jumps", meeting: passingInTheStreet, ending: "time" },
     // mutation: sed -i 's/^  const later = end - (tick - back);/  const later = end - tick;/' src/game/ai/civilians/society-reactions.ts
     { it: "when one of two who pushed past each other is knocked out, then nobody jumps", meeting: passingInTheStreet, ending: "knock-out" },
@@ -169,7 +169,7 @@ describe("given two people who come to blows, on the host's screen, on a guest's
     { it: "when the police take one of two who pushed past each other and let the other go, then nobody jumps", meeting: passingInTheStreet, ending: "arrest" },
     // mutation: sed -i '/^  if (seen) setAside(state, resident, drawn.x, drawn.z, tick);/d' src/game/ai/civilians/society-reactions.ts
     { it: "when someone pushes past one who stands at a door, then she comes back to him, he steps out to her and nobody jumps", meeting: passingADoor, ending: "time" },
-    // mutation: sed -i 's/^  if (held) seconds = asideSeconds .*//' src/game/ai/civilians/civilian-leg.ts
+    // mutation: sed -i '/^  FOUGHT\[0\] = asideSeconds /d' src/game/ai/civilians/civilian-leg.ts
     { it: "when a walker the player shoved turns on him, then she comes back for him and does not jump", meeting: shovedByThePlayer, ending: "time" },
   ] as const;
 

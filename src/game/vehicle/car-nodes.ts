@@ -7,7 +7,7 @@ import { CANDY_FILM, CANDY_STRENGTH, CANDY_TIER } from "./car-candy.ts";
 import { CABIN_TONE, CAP_NODE_PATCH, FITTINGS_NODE_PATCH, GLASS_NODE_PATCH, LAMP_FITTINGS, MATTE_GLASS_ROUGHNESS, PAINT_COLOR_TONE, PAINT_ROUGHNESS_TONE, PRIMER_NODE_PATCH, PRIVACY_OPACITY, PRIVACY_SHADE, SMEAR_ATTRIBUTE, SMEAR_TONE, SPEC_AA_KAPPA, SPEC_AA_SIGMA2, TRIM_BLACK, TRIM_CHROME, TRIM_FINISH, TYRE_ATTRIBUTE, TYRE_LOAD_ATTRIBUTE, WHEEL_NODE_PATCH } from "./car-materials.ts";
 import type { Tone } from "./car-tones.ts";
 import { type CarLook, carLookOf, followed, geometryFloat, geometryVec2, normalBeforeLayers, type Rgb, type Scalar, vertexFloat, vertexVec4 } from "./car-look-stack.ts";
-import { FITTED_OVER, FITTING_ATTRIBUTE, FITTING_TONE, GLASS_ATTRIBUTE, PRIMER_ATTRIBUTE, PRIMER_MATERIAL } from "./constants.ts";
+import { FITTED_OVER, FITTING_ATTRIBUTE, FITTING_TONE, GLASS_ATTRIBUTE, PRIMER_ATTRIBUTE, PRIMER_MATERIAL, RAISED_ATTRIBUTE, WHOLLY_DARK } from "./constants.ts";
 import { MATERIAL_STRENGTH } from "./material-class.ts";
 import { STREET } from "./street-node.ts";
 
@@ -173,7 +173,8 @@ function candyAmount(): Scalar {
 
 function primerWeights(look: CarLook): PrimerWeights {
   return look.once("primer-weights", () => {
-    const primer = geometryFloat(PRIMER_ATTRIBUTE);
+    const tone = geometryFloat(PRIMER_ATTRIBUTE);
+    const primer = tone.sub(geometryFloat(RAISED_ATTRIBUTE).mul(float(1).sub(smoothstep(WHOLLY_DARK[0], WHOLLY_DARK[1], tone)))).toVar();
     const bareBase = smoothstep(BLACKS.bareOn[0], BLACKS.bareOn[1], primer);
     const wear = wearOf(look, primer);
     const worn = wear === null ? float(0) : max(max(wear.scratch.x, max(wear.scratch.y, wear.scratch.z)), wear.spatterA);
