@@ -832,18 +832,18 @@ function sameStroke(a: Uint8Array, b: Uint8Array, s: number): boolean {
   return true;
 }
 
-/** A stroke's radius (m): half its width, at least `MIN_RADIUS_TEXELS` of its face's coarser texel. */
-function radiusOf(list: Uint8Array, s: number, face: number): number {
-  const width = ((list[s + FACE_WIDTH]! >> FACE_BITS) + 1) * WIDTH_STEP;
-  return Math.max(width / 2, MIN_RADIUS_TEXELS * Math.max(FACE_METRES[2 * face]!, FACE_METRES[2 * face + 1]!));
-}
+/** A stroke's radius (m) by its face and width byte: half its width, at least `MIN_RADIUS_TEXELS` of its face's coarser texel. A table: handed back by a call, it was boxed for each stroke drawn (534 B a frame) in a run that did not inline it. */
+const RADIUS = Float64Array.from({ length: 256 }, (_, byte) => {
+  const face = byte & FACE_MASK;
+  return Math.max((((byte >> FACE_BITS) + 1) * WIDTH_STEP) / 2, MIN_RADIUS_TEXELS * Math.max(FACE_METRES[2 * face]!, FACE_METRES[2 * face + 1]!));
+});
 
 /** Face `face`'s rect in `rects` grown to cover the texels the stroke at `s` of `list` stamps. */
 function growRect(rects: Int32Array, list: Uint8Array, s: number): void {
   const face = list[s + FACE_WIDTH]! & FACE_MASK;
   const fw = CAR_SPRAY.faces[face]![2];
   const fh = CAR_SPRAY.faces[face]![3];
-  const r = radiusOf(list, s, face);
+  const r = RADIUS[list[s + FACE_WIDTH]!]!;
   const ru = r / FACE_METRES[2 * face]!;
   const rv = r / FACE_METRES[2 * face + 1]!;
   const o = face * 4;
@@ -863,7 +863,7 @@ function stamp(data: Uint8Array, list: Uint8Array, s: number, rects: Int32Array,
   const fy = CAR_SPRAY.faces[face]![1];
   const mu = FACE_METRES[2 * face]!;
   const mv = FACE_METRES[2 * face + 1]!;
-  const r = radiusOf(list, s, face);
+  const r = RADIUS[list[s + FACE_WIDTH]!]!;
   const u0 = list[s + U0]!;
   const v0 = list[s + V0]!;
   const bx = (list[s + U1]! - u0) * mu;

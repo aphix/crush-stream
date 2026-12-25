@@ -193,7 +193,7 @@ const HOT = {
   "src/game/present/steady-audio.ts": ["updateMatrixWorld", "jump"],
   "src/game/present/tyre-sound.ts": ["frame", "measure", "assign", "holds", "aim", "place", "set", "delayTo", "forgetCar", "hearFrom", "parked", "wake"],
   "src/game/present/spatial-pan.ts": ["set", "hear"],
-  "src/game/present/paint-scratch.ts": ["frame", "nextDents", "dentDue", "drawDents", "showFace", "draw", "touch", "sameStroke", "radiusOf", "growRect", "stamp"],
+  "src/game/present/paint-scratch.ts": ["frame", "nextDents", "dentDue", "drawDents", "showFace", "draw", "touch", "sameStroke", "growRect", "stamp"],
   "src/game/present/paint-dents.ts": ["lay", "blurFaces", "layTriangle", "fillTriangle", "blurFace", "creaseFace"],
   "src/game/ai/civilians/civilian-leg.ts": ["legPose", "legPositionAt", "waitedWalk", "evadeAlarm", "cornerMiter"],
   "src/game/world/openworld/openworld-facade-solids.ts": ["hasStoop", "isRowhome"],
