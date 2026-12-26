@@ -165,7 +165,8 @@ export class PartSeat extends THREE.Object3D {
       geo.computeBoundingBox();
       this.looseMesh = new THREE.Mesh(geo, loosePartsMaterial());
       this.looseMesh.castShadow = false;
-      this.looseMesh.receiveShadow = false;
+      // As on the car (`PartBatch.styled`): a mirror torn off in a building's shade does not light up.
+      this.looseMesh.receiveShadow = true;
     }
     return this.looseMesh;
   }
