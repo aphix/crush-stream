@@ -328,6 +328,8 @@ export class CoverBatch {
     this.glass.mesh.renderOrder = 2;
     this.insides = new CoverLane(makeInsideMaterial(), cars * CAR_INSIDES, INSIDE_VERTICES, INSIDE_INDICES, true);
     this.insides.mesh.receiveShadow = true;
+    // A far car's hood, doors and bumpers, beside its own body.
+    this.paint.mesh.receiveShadow = true;
     this.meshes = [this.paint.mesh, this.glass.mesh, this.insides.mesh];
     this.group.add(...this.meshes);
   }

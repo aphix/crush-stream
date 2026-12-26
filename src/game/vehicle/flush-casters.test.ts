@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { DeformableCar } from "./car.ts";
+import { CoverBatch } from "./cover-batch.ts";
 import { CAR_STYLE_IDS, type CarStyleId } from "./car-variants.ts";
 import { shadowOnlyMaterial } from "./car-materials.ts";
 import { DT, paint } from "./test-support.ts";
@@ -171,6 +172,16 @@ const hitCases = [
 ] as const;
 
 describe("given a car whose hood, boot lid, doors and bumpers lie flush on its body", () => {
+  // mutation: sed -i 's/for (const part of this.flushCasters) part.receiveShadow = true;//' src/game/vehicle/car-core.ts
+  it("when it stands in a building's shade, near or far, then they take the shade as the body does", () => {
+    for (const style of CAR_STYLE_IDS) {
+      const car = standingCar(style);
+      const lit = [car.body, ...car.flushCasters].filter((part) => !part.receiveShadow);
+      expect(lit.length, `${style}: panels the sun lights through a building`).toBe(0);
+    }
+    const [paint] = new CoverBatch(1).meshes;
+    expect(paint!.receiveShadow, "a far car's panels, drawn together, take the shade").toBe(true);
+  });
   for (const testCase of hitCases) {
     it(`when ${testCase.it}, then its hood, boot lid, doors and bumpers cast shadows as they are`, () => {
       const car = standingCar("sedan");

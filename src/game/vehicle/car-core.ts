@@ -730,6 +730,9 @@ export abstract class CarCore {
     this.bumperR = this.makeBumper(false, accent, livery?.body ?? paint.body);
     this.scratches.cover = paintCover(this.style, [this.body, this.hood, this.trunk, this.doorMeshL, this.doorMeshR, ...this.bumperMeshes], this.group);
     this.group.add(this.bumperF, this.bumperR);
+    // As the body does: in a building's shade a hood, doors and bumpers without it stood sunlit between shaded fenders.
+    for (const part of this.flushCasters) part.receiveShadow = true;
+    if (this.lightBar) this.lightBar.receiveShadow = true;
     this.restCaster = this.styleRestCaster();
     this.addLamps();
 
