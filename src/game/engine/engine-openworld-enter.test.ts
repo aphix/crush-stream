@@ -13,6 +13,8 @@ const LINK = "#scene=openworld&seed=beef";
 const SETTLE_S = 3;
 /** How far a held car may creep (m). */
 const HELD_CREEP_M = 0.5;
+/** A car within this far (m) of a kerb space's middle stands in it. */
+const CAR_LENGTH_M = 5;
 const MINUTE_S = 60;
 const DRIVE_S = 2;
 const DROVE_OFF_M = 3;
@@ -285,7 +287,15 @@ describe("given the real engine in the open world, its player out of his car wit
     const traffic = world()["traffic"]!;
     const { parkingSpots: spots } = traffic;
     const { network } = traffic["context"];
-    const spot = traffic.nearestSpot(own.group.position.x, own.group.position.z);
+    // The nearest space with no car in it: put into a taken one, it is pushed out.
+    let spot = -1;
+    let gap = Infinity;
+    for (let at = 0; at < spots.x.length; at++) {
+      const away = hypot2(spots.x[at]! - own.group.position.x, spots.z[at]! - own.group.position.z);
+      if (away >= gap || rig.cars().some((car) => car !== own && hypot2(car.group.position.x - spots.x[at]!, car.group.position.z - spots.z[at]!) < CAR_LENGTH_M)) continue;
+      gap = away;
+      spot = at;
+    }
     const yaw = spots.yaw[spot]!;
     const toLane = network.parkingOffset - network.laneOffset;
     own.spawnFacing(spots.x[spot]! + Math.cos(yaw) * toLane, spots.z[spot]! - Math.sin(yaw) * toLane, yaw, 0);

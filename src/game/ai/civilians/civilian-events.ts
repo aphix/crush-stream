@@ -43,6 +43,7 @@ import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { endFight, sendResidentTo } from "./civilian-plan.ts";
 import { alarmAt, alarmAtKnock, callAmbulanceFor } from "./society-alarm.ts";
 import { dropCarLeg } from "./society-cars.ts";
+import { releaseSeat } from "./society-seats.ts";
 import { noteEvent } from "./society-day.ts";
 
 function intAt(state: CityState, resident: number, field: number): number {
@@ -108,6 +109,8 @@ function knockResident(state: CityState, resident: number, seconds: number, tick
   const spotX = onLeg ? state.pose.x : state.index.placeX[at]!;
   const spotZ = onLeg ? state.pose.z : state.index.placeZ[at]!;
   const home = ints[base + RESIDENT_INT.home]!;
+  // While her row still names the place it is at: a spot is held from the moment she sets out for it.
+  releaseSeat(state, resident);
   ints[base + RESIDENT_INT.knockX] = Math.round(spotX * CENTIMETRES_PER_METRE);
   ints[base + RESIDENT_INT.knockZ] = Math.round(spotZ * CENTIMETRES_PER_METRE);
   ints[base + RESIDENT_INT.knockTick] = struck;

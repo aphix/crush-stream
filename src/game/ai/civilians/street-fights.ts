@@ -1,6 +1,6 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import { tickAt } from "./civilian-clock.ts";
-import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, PLAYER_ACTORS, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM } from "./civilian-constants.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, EVENT_TRIPLE, PLAYER_ACTORS, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM } from "./civilian-constants.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { legPose } from "./civilian-leg.ts";
@@ -87,12 +87,20 @@ export class StreetFights {
   }
 }
 
+/** Whether an event the brain has yet to come to names `resident`: pushed a moment ago, she may be in a fight with whoever pushed her by the time this one would begin. */
+function isNamed(events: Float64Array, resident: number, seconds: number): boolean {
+  for (let at = events.length - EVENT_TRIPLE; at >= 0 && events[at + 2]! >= seconds - EVENT_LEAD_TICKS / DECISION_HZ; at -= EVENT_TRIPLE) {
+    if (events[at + 1] === resident) return true;
+  }
+  return false;
+}
+
 /** Whether `resident` is a fighter who stays out at a door or waiting at a kerb until the fight begins: nobody walks off and turns back for a fight she was never pushed into. The kerb is asked at a whole second: V8 passes one unboxed. */
 function staysToFight(crowd: CivilianCrowd, resident: number, tick: number): boolean {
   const { state, separation } = crowd;
   const { ints, pose } = state;
   const base = resident * RESIDENT_INT_STRIDE;
-  if (!isFighter(state, resident, tick)) return false;
+  if (!isFighter(state, resident, tick) || isNamed(crowd.eventLog(), resident, crowd.crowdSeconds)) return false;
   if (isDwelling(state, resident, tick)) return isOutdoorPurpose(ints[base + RESIDENT_INT.legPurpose]!) && ints[base + RESIDENT_INT.nextDecisionTick]! > tick + EVENT_LEAD_TICKS;
   return legPose(state, resident, Math.ceil((tick + EVENT_LEAD_TICKS) / DECISION_HZ), pose) && pose.waiting && Math.fround(pose.x) === separation.brainX[resident] && Math.fround(pose.z) === separation.brainZ[resident];
 }

@@ -8,7 +8,7 @@ import { CLERK_SPOTS, type OpenWorldMap } from "../world/openworld/walk-graph.ts
 import { CupGrip } from "./cup-grip.ts";
 import type { PeopleHere } from "./engine-onfoot-talk.ts";
 
-/** What a counter has for him: a coffee, a shut shop, or nobody behind it. */
+/** What a counter has for him: a coffee handed to him, a shut shop, or one he takes himself with nobody behind it. */
 type Service = "open" | "shut" | "unattended";
 
 /** The counter is offered this far (m) from its customers' line, to somebody within 75° of facing it (cosine), and this far (m) either way along it. Tuned by feel. */

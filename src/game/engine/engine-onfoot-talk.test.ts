@@ -26,6 +26,8 @@ const BEFORE_M = 1.2;
 const OTHER_SIDE_RAD = 1;
 /** A look is on a thing within this (rad), 5 degrees. */
 const ON_IT_RAD = 0.09;
+/** Longer (s) than somebody spoken to looks at him. */
+const LOOK_OVER_S = 4;
 /** Farther from her than anybody notices him (m). */
 const UNSEEN_M = 14;
 
@@ -72,6 +74,8 @@ function standBySomebody(): number {
 /** With the city held still (its `step` does nothing), he stands to the side of somebody who stands alone in it, facing her, and is offered to talk to her: her row in the crowd, and which side of her he is on (1: her +x). */
 function standBeside(): { she: number; side: number } {
   const { poses } = city();
+  // Whoever he spoke to in the row before still looks at him.
+  rig.run(LOOK_OVER_S);
   for (const she of peopleOut()) {
     if (poses.partner[she]! >= 0) continue;
     poses.shown.fill(0);

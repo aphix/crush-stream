@@ -66,6 +66,19 @@ function standServed(): void {
   expect(prompt(), `at the counter of ${SHOP}`).toBe("Buy a coffee");
 }
 
+/** He presses E at the counter and is given 7 s to have a cup in his hand and be on his feet again; what was said to him meanwhile. */
+function getCup(): string | undefined {
+  rig.press("KeyE");
+  let said: string | undefined;
+  for (let frame = 0; frame < 7 / FRAME && !(interact().coffee.held && !interact().busy); frame++) {
+    rig.run(FRAME);
+    said = hud().said?.line ?? said;
+  }
+  expect(interact().coffee.held, "a cup in his hand").toBe(true);
+  expect(interact().figure(), "his own body is drawn again").toBeNull();
+  return said;
+}
+
 function fire(): void {
   rig.engine["onFoot"].arms.press();
   rig.engine["onFoot"].arms.release();
@@ -93,15 +106,7 @@ afterAll(() => rig.dispose());
 describe("given him on foot at the counter of a coffee shop", () => {
   it("when E is pressed in its hours with a clerk in, then he is handed a cup in the clerk's words and is on his feet again; five sips on it is empty and the next press drops it", () => {
     standServed();
-    rig.press("KeyE");
-    let said: string | undefined;
-    for (let frame = 0; frame < 7 / FRAME && !(interact().coffee.held && !interact().busy); frame++) {
-      rig.run(FRAME);
-      said = hud().said?.line ?? said;
-    }
-    expect(interact().coffee.held, "a cup in his hand").toBe(true);
-    expect(said, "the clerk").toBe("Here you go. On the house.");
-    expect(interact().figure(), "his own body is drawn again").toBeNull();
+    expect(getCup(), "the clerk").toBe("Here you go. On the house.");
     const punched = vi.spyOn(rig.walker(), "punch");
     for (let sip = 0; sip < SIPS; sip++) {
       fire();
@@ -114,13 +119,14 @@ describe("given him on foot at the counter of a coffee shop", () => {
     punched.mockRestore();
   });
 
-  it("when nobody stands at the clerks' spots, then nobody is serving and a press gives nothing", () => {
+  // mutation: sed -i 's/if (coffee.service === "shut") return;/if (coffee.service !== "open") return;/' src/game/engine/engine-onfoot-interact.ts
+  it("when E is pressed in its hours with nobody at the clerks' spots, then he takes a cup himself, nobody says a word, and he is on his feet again", () => {
     standServed();
     city().poses.shown.fill(0);
-    expect(prompt(), "the prompt").toBe("Nobody is serving");
+    expect(prompt(), "the prompt").toBe("Take a coffee");
+    // Who serves is settled at the press: the next step shows the clerk again, and she says nothing.
     city().poses.shown.fill(0);
-    rig.press("KeyE");
-    expect(interact().busy, "he does something").toBe(false);
+    expect(getCup(), "what was said to him").toBeUndefined();
   });
 });
 

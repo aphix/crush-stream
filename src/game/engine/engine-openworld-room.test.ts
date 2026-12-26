@@ -64,6 +64,8 @@ const HOST_CAR_SLOT = 0;
 /** Net frames (1/30 s) the host's crowd runs before a test looks at it: 150 crowd seconds, civilians are out. */
 const MORNING_FRAMES = 150 * 30;
 const AFTERMATH_FRAMES = 6 * 30;
+/** Farther (m) than the run-up of a car driven at somebody, its length included. */
+const ALONE_M = 10;
 /** The guest's clock is the host's less the delay, to within a sim step. */
 const CLOCK_TOLERANCE_S = 0.02;
 /** A client's civilians are where the host's were at its clock, to the width of a float. */
@@ -317,6 +319,13 @@ function worstPoseGap(r: ReturnType<typeof room>): { gap: number; shown: number 
   return { gap, shown };
 }
 
+/** The first person `crowd` shows with nobody else within `ALONE_M`, or -1: a car can be driven at them and meet nobody first. */
+function personAlone(crowd: CivilianCrowd): number {
+  const { count, shown, x, z } = crowd.poses;
+  const out = Array.from({ length: count }, (_, resident) => resident).filter((resident) => shown[resident] === 1);
+  return out.find((resident) => !crowd.isAnimal(resident) && out.every((other) => other === resident || hypot2(x[other]! - x[resident]!, z[other]! - z[resident]!) > ALONE_M)) ?? -1;
+}
+
 describe("given a host and a guest in a room of the open world, each with the engine's crowd director as its crowd link", () => {
   it("when the guest has joined and the host's sim has run, then the guest made the host's crowd (seed, tier) and its civilians stand where the host's society puts them at the guest's crowd time", () => {
     const r = startedRoom();
@@ -333,8 +342,8 @@ describe("given a host and a guest in a room of the open world, each with the en
     const r = startedRoom();
     r.step(MORNING_FRAMES);
     const hostCrowd = r.host.director["crowd"]!;
-    while (shownResident(hostCrowd) < 0) r.step(1);
-    const resident = shownResident(hostCrowd);
+    while (personAlone(hostCrowd) < 0) r.step(1);
+    const resident = personAlone(hostCrowd);
     r.host.eye.x = hostCrowd.poses.x[resident]!;
     r.host.eye.z = hostCrowd.poses.z[resident]!;
     const { place } = carAtWalker(hostCrowd, resident, 6, 14, HOST_CAR_SLOT);
@@ -707,10 +716,16 @@ function hookRoom() {
   const hostCrowd = r.host.director["crowd"]!;
   while (shownResident(hostCrowd) < 0) r.step(1);
   const civilian = shownResident(hostCrowd);
-  const from = { x: hostCrowd.poses.x[civilian]! - HOOK_FROM_M, z: hostCrowd.poses.z[civilian]! };
+  return { r, civilian, from: standWestOf(r, civilian), poses: hostCrowd.poses };
+}
+
+/** The guest stands on foot 6 m west of civilian `civilian`, the host having heard it: where he stands. */
+function standWestOf(r: ReturnType<typeof room>, civilian: number): { x: number; z: number } {
+  const { poses } = r.host.director["crowd"]!;
+  const from = { x: poses.x[civilian]! - HOOK_FROM_M, z: poses.z[civilian]! };
   r.guest.walk.path = { x0: from.x, z0: from.z, vx: 0, vz: 0, t0: r.guest.director.crowdTime(), posture: BODY_POSTURE.stand };
   r.step(FOOT_HEARD_FRAMES);
-  return { r, civilian, from, poses: hostCrowd.poses };
+  return from;
 }
 
 describe("given a host and a guest in a room of the open world, a foot cop on the host's street 6 m east of the guest on foot", () => {
@@ -746,7 +761,8 @@ describe("given a host and a guest in a room of the open world, a civilian 6 m e
     expect(bodies.has(civilian), "no body stands for her").toBe(false);
     expect(hostScene.footChaseOf({ cops: 0, hold: 0, left: 0 }, GUEST_CAR), "nothing was done to the law").toBe(false);
     canStand.mockRestore();
-    guestHooks(r, from, NAMED.civilian, civilian, { x: poses.x[civilian]!, z: poses.z[civilian]! });
+    // She has walked on meanwhile, and others may have come between.
+    guestHooks(r, standWestOf(r, civilian), NAMED.civilian, civilian, { x: poses.x[civilian]!, z: poses.z[civilian]! });
     r.step(AFTERMATH_FRAMES);
     expect(bodies.has(civilian), "control: with a body free, the same act stands one").toBe(true);
   });

@@ -100,6 +100,9 @@ describe("given the neighbourhood living three game days (Jamal hands out flyers
           const place = intAt(state, resident, RESIDENT_INT.place);
           if (intAt(state, resident, RESIDENT_INT.alive) === 0 || intAt(state, resident, RESIDENT_INT.pathCount) !== 0 || intAt(state, resident, RESIDENT_INT.arriveTick) > tick) continue;
           if (place === intAt(state, resident, RESIDENT_INT.home) || place === intAt(state, resident, RESIDENT_INT.work)) continue;
+          // Who breaks into a shut bar is at its door, outside; staff fired as it shuts at midnight end the shift they came for.
+          const purpose = intAt(state, resident, RESIDENT_INT.legPurpose);
+          if (isOutdoorPurpose(purpose) || purpose === NEED.work) continue;
           if (signShut(state, place, tick - AROUND_TICKS) && signShut(state, place, tick) && signShut(state, place, tick + AROUND_TICKS)) inShut.add(`${resident} in ${map.places[place]!.name} at ${hourOfDay(tick, state.startHour)}h`);
         }
       }

@@ -38,6 +38,12 @@ Each a lane of its own:
   tipping (measured 2026-12-25, `runWall` with `after` 10 s; the sedan, wagon, coupe, pickup and police car had no hub inside
   1.5 s after the hit at 16 to 90 km/h, the hatchback was not read); the derby lift-off judged by how far the escape moved the
   car, not by its top speed; `LooseBatch`'s rows were never seen red (before it merges).
+- **Two rare ones in the open world's people** (found by reading, 2026-12-26, not measured). What a knock frees is free from the
+  tick each peer's brain hears it (the host five ticks after it, somebody who joins later four), and others' decisions read it: her
+  seat (`knockResident`), an arrested person's (`takeIntoCustody`), the car of someone run down (`dropCarLeg`). A decision about the
+  same place within that half second can go another way on a guest; the cure would free all three on the shared reaction tick.
+  And a neighbour picked for a talk is held from then through the visitor's whole walk (`pullOut`): with a shift to go to she can
+  be over an hour late, and is then not sent.
 - **Not looked at:** Needle's worker path in a production build, never run in a browser.
 
 For the owner (decisions, not defects): a passenger is not thrown in a crash and takes the wheel only by his throttle; lit room

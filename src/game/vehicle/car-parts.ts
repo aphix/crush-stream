@@ -1736,6 +1736,11 @@ export abstract class CarParts extends CarGlass {
     p.held = poseShell(p.region!, (p.object as THREE.Mesh).geometry, this.shellSkin(), p.posed, p.shellFlutter, floor);
   }
 
+  /** Every hinged panel's shell bent again as it was last posed: the tyre hold of the skin under it was laid late. */
+  protected bendOpenShells(): void {
+    for (const p of this.parts) if (p.region && p.open && !p.detached) this.bendShell(p, this.shellFloor(p));
+  }
+
   /**
    * The road under arch shell `p` as `poseShell`'s `floor` in the body's frame: the plane the ground's height and normal under the
    * shell's middle give, lifted `SHELL_CLEAR`. Null for a quarter panel (it never drops) and with no ground under it.

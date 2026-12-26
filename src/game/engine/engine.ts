@@ -1883,7 +1883,8 @@ export class CrashEngine extends EngineGarage {
       const stride = this.skinStride(px);
       const hidden = car !== followed && holdHidden(this.cover, this.race, car, stride, i, LOD_RADIUS);
       const entered = car.unseen && !hidden;
-      car.setHoldDeferred(hidden || (car !== followed && holdWaits(stride, car.deform.skinDeferred)), hidden, stride === 0 ? 0 : holdDrift(LOD_RADIUS / px));
+      // A car the camera's move has just brought into view (off it as the frame was scheduled) is held now, however small: its last skin may be from long before.
+      car.setHoldDeferred(hidden || (car !== followed && this.lodStride[i] !== 0 && holdWaits(stride, car.deform.skinDeferred)), hidden, stride === 0 ? 0 : holdDrift(LOD_RADIUS / px));
       if (owed && turns) {
         if (entered) {
           car.setNearView(stride === 1);
