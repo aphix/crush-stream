@@ -156,9 +156,15 @@ const WAY_ROUND = 1.3;
 /** From this long before a shift's start until an hour after it, whoever would arrive then has to go: earlier, there is time for a coffee on the way. */
 const SHIFT_DUE_MINUTES = 15;
 
-/** The tick `resident` is reckoned to be at their work setting out from `from` at `tick`. */
+/** The tick `resident` is reckoned to be at their work setting out from `from` at `tick`: on foot, or by the car they would take then (`chooseCar`). Reckoned as a walk, a drive ended hours before the doors open, and they went home again. */
 function arrivalAtWork(state: CityState, resident: number, from: number, tick: number): number {
-  return tick + Math.round((soonestArrival(state, resident, from, intAt(state, resident, RESIDENT_INT.work), tick) - tick) * WAY_ROUND);
+  const work = intAt(state, resident, RESIDENT_INT.work);
+  const pace = state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!;
+  const metres = distanceBetween(state, from, work) * WAY_ROUND;
+  const owner = chooseCar(state, resident, from, NEED.work, metres, tick);
+  if (owner === NO_PLACE) return tick + ticksOf(metres / pace);
+  const toCar = distanceBetween(state, from, carStandsAt(state, owner, tick)) * WAY_ROUND;
+  return tick + ticksOf(toCar / pace + metres / DRIVE_SPEED) + CAR_IN_TICKS + PARK_TICKS + CAR_OUT_TICKS;
 }
 
 /** Whether `resident` may set out from `from` for their work at `tick`: a job they are not laid off from, its place not wrecked, and a shift's least time left on arrival. */
@@ -488,8 +494,10 @@ function cutDwellForShift(state: CityState, resident: number, tick: number): voi
   if (work === NO_PLACE || work === place || state.venues.opensAt[work]! < 0 || (state.ints[base + RESIDENT_INT.flags]! & FLAG.laidOff) !== 0) return;
   const ofDay = (tick + state.startHour * TICKS_PER_GAME_HOUR) % TICKS_PER_GAME_DAY;
   const starts = tick + ((shiftStartOf(state, resident) * TICKS_PER_GAME_HOUR - ofDay + TICKS_PER_GAME_DAY) % TICKS_PER_GAME_DAY);
-  const leaveBy = starts - (arrivalAtWork(state, resident, place, tick) - tick) - (resident % CLOSING_STAGGER_TICKS);
-  if (leaveBy <= Math.max(tick, state.ints[base + RESIDENT_INT.arriveTick]!) + longestWalkOutTicks(state, resident, place) || leaveBy >= state.ints[base + RESIDENT_INT.nextDecisionTick]!) return;
+  // Asked for when they are there: a car they drive home in is theirs to take again only once it is parked.
+  const there = Math.max(tick, state.ints[base + RESIDENT_INT.arriveTick]!);
+  const leaveBy = starts - (arrivalAtWork(state, resident, place, there) - there) - (resident % CLOSING_STAGGER_TICKS);
+  if (leaveBy <= there + longestWalkOutTicks(state, resident, place) || leaveBy >= state.ints[base + RESIDENT_INT.nextDecisionTick]!) return;
   state.ints[base + RESIDENT_INT.nextDecisionTick] = leaveBy;
 }
 

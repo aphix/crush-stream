@@ -179,6 +179,29 @@ describe("given someone at home near the coffee shop she works at, as tired as c
   });
 });
 
+/** The home farthest from the coffee shop: hours of a walk, about one by car. */
+const FAR_HOME = [...societyMap.places.keys()]
+  .filter((place) => societyMap.places[place]!.kind === PLACE_KIND.home)
+  .reduce((far, place) => (metresToCoffee(place) > metresToCoffee(far) ? place : far));
+
+describe("given someone with a car at home far from the coffee shop she works at, whose shift starts as it opens at 6", () => {
+  // mutation: sed -i 's/^  if (owner === NO_PLACE) return tick + ticksOf(metres \/ pace);$/  return tick + ticksOf(metres \/ pace);/' src/game/ai/civilians/civilian-plan.ts
+  it("when she decides what to do at each hour from 1 to 6, then each time she sets out for work she drives and is let in, and she does set out", () => {
+    let trips = 0;
+    for (let hour = 1; hour <= 6; hour++) {
+      const { state, tick, resident } = newCast(hour);
+      withoutOtherCars(state, FAR_HOME, [resident]);
+      stageResident(state, resident, { place: FAR_HOME, home: FAR_HOME, work: COFFEE, shiftStart: 6, tick, flags: FLAG.hasCar, carPlace: FAR_HOME, needs: needsWith({ [NEED.rest]: 1 }) });
+      decideResident(state, resident, tick);
+      if (intAt(state, resident, RESIDENT_INT.place) !== COFFEE) continue;
+      trips++;
+      expect(intAt(state, resident, RESIDENT_INT.carOwner), `whose car she takes at ${hour}`).toBe(resident);
+      expect(intAt(state, resident, RESIDENT_INT.nextDecisionTick) - intAt(state, resident, RESIDENT_INT.arriveTick), `ticks she stays at work, setting out at ${hour}`).toBeGreaterThan(0);
+    }
+    expect(trips, "control: hours at which she sets out for work").toBeGreaterThan(0);
+  });
+});
+
 describe("given a tired clerk whose shift ends in the middle of the bar's night", () => {
   // mutation: sed -i 's/^  if (aloneAtCounter(state, resident, current, tick)) {$/  if (false) {/' src/game/ai/civilians/civilian-plan.ts
   it("when nobody else is at the counter, then she stays on for a while, still at work", () => {
