@@ -96,10 +96,23 @@ describe("given the neighbourhood's shops, cafes, bars and offices and its peopl
   });
 });
 
+describe("given five new cities of a desktop's residents", () => {
+  // mutation: sed -i 's/(fewest === NO_PLACE || headcount\[place\]! < headcount\[fewest\]!)/fewest === NO_PLACE/' src/game/ai/civilians/society.ts
+  it("when the staff of each place with a counter and opening hours are counted, then none has fewer than three", () => {
+    for (const seed of [5, 7, 11, 17, 29]) {
+      const state = createCityState(seed, map, RESIDENTS);
+      for (let place = 0; place < map.places.length; place++) {
+        if (state.venues.clerkCount[place] === 0 || state.venues.opensAt[place]! < 0) continue;
+        expect(state.headcount[place], `staff of ${map.places[place]!.name} (seed ${seed})`).toBeGreaterThanOrEqual(3);
+      }
+    }
+  });
+});
+
 const HOME = placeIn(societyMap, "Rowhome B2-1");
 /** Open from 6 to 15. */
 const COFFEE = placeIn(societyMap, COFFEE_SHOP);
-/** Open from 16 to 3: its staff are tired while it is, by day tiredness sends nobody home. */
+/** Open from 16 to 2: its staff are tired while it is, by day tiredness sends nobody home. */
 const BAR = placeIn(societyMap, PLACE_NAMES.bar);
 
 /** `count` clerks at the bar's counter at `hour`, the first with her decision due, tired, the others in for two more hours. */

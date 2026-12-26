@@ -67,15 +67,17 @@ export function setWork(state: CityState, resident: number, place: number, title
   commitResident(state, resident);
 }
 
-/** The first workplace from a drawn start that still has a free job, or none. */
+/** The workplace with a free job that has the fewest staff, of equals the first from a drawn start, or none: drawn alone, a shop could be left without anybody to open it. */
 export function findWorkplace(state: CityState, draw: () => number): number {
   const list = state.index.workplaces;
+  const { headcount } = state;
   const start = Math.floor(draw() * list.length);
+  let fewest = NO_PLACE;
   for (let step = 0; step < list.length; step++) {
     const place = list[(start + step) % list.length]!;
-    if (state.headcount[place]! < state.index.jobCapacity[place]!) return place;
+    if (headcount[place]! < state.index.jobCapacity[place]! && (fewest === NO_PLACE || headcount[place]! < headcount[fewest]!)) fewest = place;
   }
-  return NO_PLACE;
+  return fewest;
 }
 
 /** A starting job title rank at a place: low ranks are common (a squared draw). */
