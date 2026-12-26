@@ -997,15 +997,6 @@ export class DeformableCar extends CarParts {
     return body || hood;
   }
 
-  /** Whether a hinged panel's shell is posed on the drawn body skin each frame (`poseParts`), so on a car in view the skin it reads must be held; one no camera sees is bent again once its hold is laid (`bendOpenShells`). */
-  private shellsReadSkin(): boolean {
-    for (let i = 0; i < this.parts.length; i++) {
-      const p = this.parts[i]!;
-      if (p.region && !p.detached && (p.folding || p.open)) return true;
-    }
-    return false;
-  }
-
   /** A new Car contour strength re-bakes the rest normals when its relax passes differ, and draws them on the shells at rest; the crashed cars re-skin once, so their dented skins follow the slider. */
   private followContourStrength(): void {
     const strength = smoothingNow();
@@ -1028,7 +1019,7 @@ export class DeformableCar extends CarParts {
     return true;
   }
 
-  /** A crushed skin drawn over a standing tyre stands on it (`TyreSkin`); a thrown wheel is the world's. Returns whether the body's lift, owed since no camera saw the car, was laid with this. */
+  /** A crushed skin drawn over a standing tyre stands on it (`TyreSkin`); a thrown wheel is the world's. Returns whether an owed lift of the body was laid with this: a hinged panel's shell is bent on that skin (`bendOpenShells`). */
   private holdSkinOffTyres(skinWritten: boolean): boolean {
     if (!tyresUnderSkin(carClass(this))) return false;
     this.bodyTyres ??= new TyreSkin(this.frame, this.body, this.deform.restSkin, true);
@@ -1036,7 +1027,7 @@ export class DeformableCar extends CarParts {
     let gone = 0;
     for (let i = 0; i < this.wheels.length; i++) if (this.looseWheels[i]!.loose) gone |= 1 << i;
     const lift = CLASSES[carClass(this)].lift;
-    const defer = !skinWritten && this.holdDeferred && (this.unseen || !this.shellsReadSkin());
+    const defer = !skinWritten && this.holdDeferred;
     const owed = this.bodyTyres.owes;
     const seats = this.deform.massActive ? this.suspension.hubPlace : null;
     this.bodyTyres.drift = this.holdDrift;
