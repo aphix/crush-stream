@@ -10,6 +10,7 @@ import { decideResident } from "./civilian-plan.ts";
 import type { CityState } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { createCityState } from "./society.ts";
+import { walkMetres } from "./society-cars.ts";
 import { newCast, societyMap, type Cast } from "./society-scenes.test-util.ts";
 import { claimStand } from "./society-seats.ts";
 import { COFFEE_SHOP, intAt, needsWith, placeIn, stageResident, withoutOtherCars } from "./society.test-util.ts";
@@ -150,23 +151,31 @@ describe("given someone who works at a coffee shop, whose customers stay under a
   });
 });
 
-/** The home nearest to the coffee shop: well under a game hour's walk. */
+const NOBODY_OUT_YET = newCast(0).state;
+
+/** The home with the shortest walk to the coffee shop: a little over a game hour. (The one nearest in a straight line, 30 m off, is a walk of three.) */
 const NEAR_HOME = [...societyMap.places.keys()]
   .filter((place) => societyMap.places[place]!.kind === PLACE_KIND.home)
-  .reduce((near, place) => (metresToCoffee(place) < metresToCoffee(near) ? place : near));
+  .reduce((near, place) => (walkToCoffee(place) < walkToCoffee(near) ? place : near));
+
+/** Metres of the walk from a home's door to the coffee shop's: endless where there is none. */
+function walkToCoffee(place: number): number {
+  const metres = walkMetres(NOBODY_OUT_YET, place, COFFEE);
+  return metres < 0 ? Infinity : metres;
+}
 
 function metresToCoffee(place: number): number {
   const [from, to] = [societyMap.places[place]!, societyMap.places[COFFEE]!];
   return hypot2(from.x - to.x, from.z - to.z);
 }
 
-describe("given someone at home near the coffee shop she works at, as tired as can be, and her shift starts now", () => {
+describe("given someone at home near the coffee shop she works at, as tired as can be, and setting out now she would be there as her shift starts at 6", () => {
   // mutation: sed -i 's/shiftIsDue(state, resident, current, tick) \&\& planLeg/false \&\& planLeg/' src/game/ai/civilians/civilian-plan.ts
   it("when she decides what to do, then she sets out for work; hours before it, or laid off, she sleeps on", () => {
     const cases = [
-      { hour: 6, laidOff: false, goes: COFFEE },
+      { hour: 5, laidOff: false, goes: COFFEE },
       { hour: 2, laidOff: false, goes: NEAR_HOME },
-      { hour: 6, laidOff: true, goes: NEAR_HOME },
+      { hour: 5, laidOff: true, goes: NEAR_HOME },
     ];
     for (const { hour, laidOff, goes } of cases) {
       const { state, tick, resident } = newCast(hour);
@@ -199,6 +208,28 @@ describe("given someone with a car at home far from the coffee shop she works at
       expect(intAt(state, resident, RESIDENT_INT.nextDecisionTick) - intAt(state, resident, RESIDENT_INT.arriveTick), `ticks she stays at work, setting out at ${hour}`).toBeGreaterThan(0);
     }
     expect(trips, "control: hours at which she sets out for work").toBeGreaterThan(0);
+  });
+});
+
+describe("given someone without a car who works at the coffee shop from its opening at 6, at each home in turn", () => {
+  // mutation: sed -i 's/Math.max(0, walkMetres(state, from, work, state.fear, .*));$/distanceBetween(state, from, work) * 1.3;/' src/game/ai/civilians/civilian-plan.ts
+  it("when she decides what to do at each hour from 1 to 6, then wherever and whenever she sets out for work she is let in", () => {
+    const homes = [...societyMap.places.keys()].filter((place) => societyMap.places[place]!.kind === PLACE_KIND.home);
+    const turnedAway: string[] = [];
+    let trips = 0;
+    for (let hour = 1; hour <= 6; hour++) {
+      const { state, tick, resident } = newCast(hour);
+      for (const home of homes) {
+        withoutOtherCars(state, home, []);
+        stageResident(state, resident, { place: home, home, work: COFFEE, shiftStart: 6, tick, needs: needsWith({ [NEED.rest]: 1 }) });
+        decideResident(state, resident, tick);
+        if (intAt(state, resident, RESIDENT_INT.place) !== COFFEE) continue;
+        trips++;
+        if (intAt(state, resident, RESIDENT_INT.nextDecisionTick) === intAt(state, resident, RESIDENT_INT.arriveTick)) turnedAway.push(`${societyMap.places[home]!.name} at ${hour}`);
+      }
+    }
+    expect(trips, "control: how often she sets out for work").toBeGreaterThan(homes.length / 2);
+    expect(turnedAway.join(", "), "where and when she set out to a shut door").toBe("");
   });
 });
 

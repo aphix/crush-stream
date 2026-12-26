@@ -75,8 +75,8 @@ function stageNeighbourScene(cast: Cast, moodEvent: number): void {
 export const SCENES: Readonly<Record<string, Scene>> = {
   "coffee on the way to work": {
     hour: 7,
-    // Three hours before the shift: the walk there takes over one of them.
-    stage: (cast) => stageResident(cast.state, cast.resident, { place: HOME_B2, tick: cast.tick, work: PIZZA_PLACE, shiftStart: 10, flags: FLAG.coffeeFan }),
+    // Five hours before the shift: the walk there takes nearly four of them, so she need not leave for it yet.
+    stage: (cast) => stageResident(cast.state, cast.resident, { place: HOME_B2, tick: cast.tick, work: PIZZA_PLACE, shiftStart: 12, flags: FLAG.coffeeFan }),
     purpose: PURPOSE.coffee,
     place: COFFEE_SHOP,
     activity: ACTIVITY.buy,

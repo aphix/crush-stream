@@ -151,8 +151,6 @@ function walkTicks(state: CityState, resident: number, from: number, to: number,
   return Math.max(1, Math.ceil((metres / state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!) * DECISION_HZ));
 }
 
-/** The way to work is taken for this many times the straight line: the blocks and the lights. At 1 half the shops had nobody in their first open hour, at 1.6 staff came and went too early. */
-const WAY_ROUND = 1.3;
 /** From this long before a shift's start until an hour after it, whoever would arrive then has to go: earlier, there is time for a coffee on the way. */
 const SHIFT_DUE_MINUTES = 15;
 
@@ -160,10 +158,11 @@ const SHIFT_DUE_MINUTES = 15;
 function arrivalAtWork(state: CityState, resident: number, from: number, tick: number): number {
   const work = intAt(state, resident, RESIDENT_INT.work);
   const pace = state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!;
-  const metres = distanceBetween(state, from, work) * WAY_ROUND;
+  // The way `planLeg` will find (0 where there is none: it plans no leg either). A multiple of the straight line took a commute along one street for too long, and they stood at a shut door.
+  const metres = Math.max(0, walkMetres(state, from, work, state.fear, isNight(hourOfDay(tick, state.startHour)) ? NIGHT_FEAR_WEIGHT : 1));
   const owner = chooseCar(state, resident, from, NEED.work, metres, tick);
   if (owner === NO_PLACE) return tick + ticksOf(metres / pace);
-  const toCar = distanceBetween(state, from, carStandsAt(state, owner, tick)) * WAY_ROUND;
+  const toCar = distanceBetween(state, from, carStandsAt(state, owner, tick));
   return tick + ticksOf(toCar / pace + metres / DRIVE_SPEED) + CAR_IN_TICKS + PARK_TICKS + CAR_OUT_TICKS;
 }
 
