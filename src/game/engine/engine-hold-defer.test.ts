@@ -64,6 +64,21 @@ describe("given the real engine and a car drawn small, skinned every second fram
     expect(settled).toHaveBeenCalledTimes(1);
   });
 
+  // mutation: sed -i 's/car !== followed \&\& this.lodStride\[i\] !== 0 \&\& holdWaits/car !== followed \&\& holdWaits/' src/game/engine/engine.ts
+  it("when the camera's move has just brought a small car into view whose skin is deferred and whose hold is owed, then the hold is laid before it is drawn", () => {
+    const cars = engine["live"]();
+    const small = cars[1]!;
+    drawn(small);
+    vi.spyOn(small, "holdOwed", "get").mockReturnValue(true);
+    // Off camera as the frame was scheduled.
+    engine["lodStride"][1] = 0;
+    small.deform.skinDeferred = true;
+    const waits = told(small, () => undefined);
+    engine["flushVisibleSkins"]();
+    vi.restoreAllMocks();
+    expect(waits, "whether its hold still waits").toEqual([false]);
+  });
+
   it("when the camera has moved and a car's parts are owed, then a car no camera sees is told so and keeps them owed, and a seen one is told so and has them settled", () => {
     const cars = engine["live"]();
     const away = cars[1]!;
