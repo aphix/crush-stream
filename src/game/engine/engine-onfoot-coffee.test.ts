@@ -124,6 +124,7 @@ describe("given him on foot at the counter of a coffee shop", () => {
     standServed();
     city().poses.shown.fill(0);
     expect(prompt(), "the prompt").toBe("Take a coffee");
+    // Who serves is settled at the press: the next step shows the clerk again, and she says nothing.
     city().poses.shown.fill(0);
     expect(getCup(), "what was said to him").toBeUndefined();
   });
