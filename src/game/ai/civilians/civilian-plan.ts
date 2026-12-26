@@ -162,6 +162,7 @@ function arrivalAtWork(state: CityState, resident: number, from: number, tick: n
   const metres = Math.max(0, walkMetres(state, from, work, state.fear, isNight(hourOfDay(tick, state.startHour)) ? NIGHT_FEAR_WEIGHT : 1));
   const owner = chooseCar(state, resident, from, NEED.work, metres, tick);
   if (owner === NO_PLACE) return tick + ticksOf(metres / pace);
+  // The drive goes round no feared corner, this does: with up to eight wrecks about, still nobody was at the door too early for it.
   const toCar = distanceBetween(state, from, carStandsAt(state, owner, tick));
   return tick + ticksOf(toCar / pace + metres / DRIVE_SPEED) + CAR_IN_TICKS + PARK_TICKS + CAR_OUT_TICKS;
 }
@@ -220,7 +221,6 @@ function favouriteOrNearest(state: CityState, field: number, kind: number, resid
 function chooseByUtility(state: CityState, resident: number, current: number, tick: number, hour: number, draw: () => number): void {
   const person = intAt(state, resident, RESIDENT_INT.species) === SPECIES.person;
   const shiftStart = shiftStartOf(state, resident);
-  const work = intAt(state, resident, RESIDENT_INT.work);
   const fearWeight = isNight(hour) ? NIGHT_FEAR_WEIGHT : 1;
   let bestUtility = STAY_UTILITY;
   let bestPlace = NO_PLACE;
@@ -230,16 +230,13 @@ function chooseByUtility(state: CityState, resident: number, current: number, ti
   for (let need = 0; need < NEED_COUNT; need++) {
     const urgency = state.scratchNeeds[need]!;
     if (urgency <= 0 || (!person && need !== NEED.rest && need !== NEED.solitude)) continue;
-    let weight = needWeight(need, hour, shiftStart);
-    // A walk takes game hours: it is time for work, too, when it would be as she gets there.
-    if (need === NEED.work && work !== NO_PLACE) weight = Math.max(weight, needWeight(need, hourOfDay(arrivalAtWork(state, resident, current, tick), state.startHour), shiftStart));
+    const weight = needWeight(need, hour, shiftStart);
     if (weight <= 0) continue;
     candidateFor(state, resident, need, current, tick, hour, draw);
     const place = state.chosenPlace;
     if (place === NO_PLACE) continue;
     const door = state.index.doorNode[place]!;
-    // How busy a place is draws its customers, not its staff: shut, it kept them from setting out to open it.
-    const hours = need === NEED.work ? 1 : state.venues.hourWeight[place * HOURS_PER_GAME_DAY + hour]!;
+    const hours = state.venues.hourWeight[place * HOURS_PER_GAME_DAY + hour]!;
     const utility = ((urgency * weight * hours) / (1 + distanceBetween(state, current, place) / DISTANCE_SCALE) / (1 + FEAR_AVOID * fearWeight * state.fear[door]!)) * (1 + (draw() * 2 - 1) * DECISION_JITTER);
     if (utility <= bestUtility) continue;
     bestUtility = utility;
@@ -596,7 +593,9 @@ export function decideResident(state: CityState, resident: number, tick: number)
   const named = (state.ints[base + RESIDENT_INT.flags]! & FLAG.cast) !== 0;
   if (named && keepAppointment(state, resident, tick, current)) return;
   if (aloneAtCounter(state, resident, current, tick)) {
-    stayPut(state, resident, tick, current, staffTicksLeft(state, current, tick, STAY_MINUTES * TICKS_PER_GAME_MINUTE), NEED.work);
+    // The same stay, longer: another one would begin her time at work anew, and could move her along the counter.
+    state.ints[base + RESIDENT_INT.nextDecisionTick] = tick + staffTicksLeft(state, current, tick, STAY_MINUTES * TICKS_PER_GAME_MINUTE);
+    markDirty(state, resident);
     if (named) cutDwellForAppointment(state, resident, tick);
     return;
   }

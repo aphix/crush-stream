@@ -5,7 +5,8 @@ import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { hourOfDay } from "./civilian-clock.ts";
-import { FLAG, HOURS_PER_GAME_DAY, NEED, NO_PLACE, NO_SEAT, RESIDENT_INT, RESIDENT_INT_STRIDE, STAY_MINUTES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
+import { DECISION_HZ, EVENT_KIND, FLAG, HOURS_PER_GAME_DAY, NEED, NO_PLACE, NO_SEAT, RESIDENT_INT, RESIDENT_INT_STRIDE, STAY_MINUTES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
+import { applyIndividualEvents, queueEvents } from "./civilian-events.ts";
 import { decideResident } from "./civilian-plan.ts";
 import type { CityState } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
@@ -89,13 +90,13 @@ function countersServed(seed: number, days: number): { all: number; early: numbe
 }
 
 describe("given the neighbourhood's shops, cafes, bars and offices and its people living four game days", () => {
-  // mutation: sed -i 's/need === NEED.work ? 1 : state.venues.hourWeight/state.venues.hourWeight/' src/game/ai/civilians/civilian-plan.ts
+  // mutation: sed -i 's/shiftIsDue(state, resident, current, tick) \&\& planLeg/false \&\& planLeg/' src/game/ai/civilians/civilian-plan.ts
   // mutation: sed -i 's/^  else cutDwellForShift(state, resident, tick);$//' src/game/ai/civilians/civilian-plan.ts
   it("when their counters are looked at every open quarter hour, then most have a clerk at them, in the first hours after opening too", () => {
     const seen = [5, 7, 11].map((seed) => countersServed(seed, 4));
     const mean = (part: "all" | "early"): number => seen.reduce((sum, city) => sum + city[part], 0) / seen.length;
-    expect(mean("all"), "share of the open time with a clerk").toBeGreaterThan(0.7);
-    expect(mean("early"), "share of the first three open hours with a clerk").toBeGreaterThan(0.45);
+    expect(mean("all"), "share of the open time with a clerk").toBeGreaterThan(0.85);
+    expect(mean("early"), "share of the first three open hours with a clerk").toBeGreaterThan(0.72);
   });
 });
 
@@ -233,14 +234,42 @@ describe("given someone without a car who works at the coffee shop from its open
   });
 });
 
+/** Two clerks at the bar, the second still an hour's walk away: her spot is hers from when she sets out. */
+function clerkComing(): Cast {
+  const cast = clerksAt(23, 2);
+  cast.state.ints[(cast.resident + 1) * RESIDENT_INT_STRIDE + RESIDENT_INT.arriveTick] = cast.tick + TICKS_PER_GAME_HOUR;
+  return cast;
+}
+
 describe("given a tired clerk whose shift ends in the middle of the bar's night", () => {
   // mutation: sed -i 's/^  if (aloneAtCounter(state, resident, current, tick)) {$/  if (false) {/' src/game/ai/civilians/civilian-plan.ts
-  it("when nobody else is at the counter, then she stays on for a while, still at work", () => {
+  it("when nobody else is at the counter, then she stays on for a while, still at work, and has been there since her shift began", () => {
     const { state, tick, resident } = clerksAt(23, 1);
+    const came = intAt(state, resident, RESIDENT_INT.arriveTick);
     decideResident(state, resident, tick);
+    expect(intAt(state, resident, RESIDENT_INT.arriveTick), "since when she has been at work").toBe(came);
     expect([intAt(state, resident, RESIDENT_INT.place), intAt(state, resident, RESIDENT_INT.legPurpose)].join("/"), "where she is, for what").toBe([BAR, NEED.work].join("/"));
     expect(intAt(state, resident, RESIDENT_INT.seat), "her spot behind the counter").not.toBe(NO_SEAT);
     expect(intAt(state, resident, RESIDENT_INT.nextDecisionTick) - tick, "ticks until she looks again").toBe(STAY_MINUTES * TICKS_PER_GAME_MINUTE);
+  });
+
+  // mutation: sed -i 's/ints\[at + RESIDENT_INT.arriveTick\]! <= tick \&\& ints\[at/ints[at/' src/game/ai/civilians/civilian-plan.ts
+  it("when the other clerk is still on her way there, then she stays on", () => {
+    const { state, tick, resident } = clerkComing();
+    decideResident(state, resident, tick);
+    expect(intAt(state, resident, RESIDENT_INT.place), "where she is").toBe(BAR);
+  });
+
+  // mutation: sed -i 's/^  releaseSeat(state, resident);$//' src/game/ai/civilians/civilian-events.ts
+  it("when the other clerk was run down on her way there, then she stays on, and the spot behind the counter is free for somebody else", () => {
+    const { state, tick, resident } = clerkComing();
+    const other = resident + 1;
+    queueEvents(state, tick, [EVENT_KIND.knock, other, tick / DECISION_HZ]);
+    applyIndividualEvents(state, tick);
+    expect(intAt(state, other, RESIDENT_INT.flags) & FLAG.hurt, "control: the other clerk is in hospital").toBe(FLAG.hurt);
+    decideResident(state, resident, tick);
+    expect(intAt(state, resident, RESIDENT_INT.place), "where she is").toBe(BAR);
+    expect(state.seatOwner.includes(other), "a spot is still the other clerk's").toBe(false);
   });
 
   it("when another clerk is at the counter, then she goes home; and alone once the bar has shut, too", () => {
