@@ -47,7 +47,7 @@ beforeAll(async () => {
     if (changed && hud.get() === before) missedByTheStore++;
     lastContent = JSON.stringify(hud.get());
   };
-  // A phone's traffic: in a desktop's he is out of his car before ten seconds of full throttle are over.
+  // A phone's traffic: a desktop's has a car in his lane, which he runs into from behind at 156 km/h, and the crash throws him out.
   engine = await bootEngine({ hud, device: "software" });
   engine.startOpenWorld(map);
   hud.subscribe(() => void notifications++);
