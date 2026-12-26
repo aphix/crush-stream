@@ -763,9 +763,10 @@ export class DeformableCar extends CarParts {
     }
     // A load crushes the roof's skin with the masses at rest: the headliner follows it too. Before the panels: the bonnet's hold reads the shell and the bay.
     if (this.deform.massActive || this.deform.skinnedThisFrame) this.fitInterior();
+    let laidLate = false;
     if (this.panelsFollow) {
       if (this.deform.skinnedThisFrame) this.skinPanels();
-      this.holdSkinOffTyres(this.deform.skinnedThisFrame);
+      laidLate = this.holdSkinOffTyres(this.deform.skinnedThisFrame);
     }
     // A hold that re-lifted the skin on a frame it was not written rewrote the normals round the tyres flat: those shells are drawn round again
     // from their raw normals (`HeldRound`), on a near car only (a far one is drawn at strength 0 and is skinned and rounded when it comes near: `setNearView`).
@@ -773,7 +774,10 @@ export class DeformableCar extends CarParts {
     if (this.deform.skinnedThisFrame) {
       this.smoothDrawnSkin();
       if (this.panelsFollow) this.poseOpenShells();
-    } else if (heldRewrote && this.nearView) this.roundHeldShells();
+    } else {
+      if (heldRewrote && this.nearView) this.roundHeldShells();
+      if (laidLate) this.bendOpenShells();
+    }
     if (this.panelsFollow) this.followParts();
     this.finishSkin();
     if (this.hullHelper?.visible) this.updateHullHelper();
@@ -848,8 +852,11 @@ export class DeformableCar extends CarParts {
   settleHold(): void {
     if (this.holdDeferred || !this.holdOwed) return;
     this.raiseSkin();
-    if (this.holdIgnored > this.holdDrift) this.holdSkinOffTyres(false);
+    const again = this.holdIgnored > this.holdDrift;
+    if (again) this.holdSkinOffTyres(false);
     this.layOwedHold();
+    // `layOwedHold` bends them for a lift that was owed; one found again here leaves none owed.
+    if (again) this.bendOpenShells();
     this.finishSkin();
   }
 
@@ -968,9 +975,11 @@ export class DeformableCar extends CarParts {
 
   protected override layOwedHold(): void {
     this.raiseSkin();
+    const owed = this.bodyTyres?.owes === true;
     this.bodyTyres?.settle();
     if (!this.hoodOff()) this.hoodTyres?.settle();
     if (this.holdRewroteNormals() && this.nearView) this.roundHeldShells();
+    if (owed) this.bendOpenShells();
   }
 
   /** The shells a tyre hold lifts (the body, and the bonnet while it follows the skin) drawn round again after a hold with no skin written (`HeldRound`). */
@@ -988,7 +997,7 @@ export class DeformableCar extends CarParts {
     return body || hood;
   }
 
-  /** Whether a hinged panel's shell is posed on the drawn body skin each frame (`poseParts`), so the skin it reads must be held. */
+  /** Whether a hinged panel's shell is posed on the drawn body skin each frame (`poseParts`), so on a car in view the skin it reads must be held; one no camera sees is bent again once its hold is laid (`bendOpenShells`). */
   private shellsReadSkin(): boolean {
     for (let i = 0; i < this.parts.length; i++) {
       const p = this.parts[i]!;
@@ -1019,21 +1028,23 @@ export class DeformableCar extends CarParts {
     return true;
   }
 
-  /** A crushed skin drawn over a standing tyre stands on it (`TyreSkin`); a thrown wheel is the world's. */
-  private holdSkinOffTyres(skinWritten: boolean): void {
-    if (!tyresUnderSkin(carClass(this))) return;
+  /** A crushed skin drawn over a standing tyre stands on it (`TyreSkin`); a thrown wheel is the world's. Returns whether the body's lift, owed since no camera saw the car, was laid with this. */
+  private holdSkinOffTyres(skinWritten: boolean): boolean {
+    if (!tyresUnderSkin(carClass(this))) return false;
     this.bodyTyres ??= new TyreSkin(this.frame, this.body, this.deform.restSkin, true);
     this.hoodTyres ??= new TyreSkin(this.frame, this.hood, this.hoodRest, false);
     let gone = 0;
     for (let i = 0; i < this.wheels.length; i++) if (this.looseWheels[i]!.loose) gone |= 1 << i;
     const lift = CLASSES[carClass(this)].lift;
-    const defer = !skinWritten && this.holdDeferred && !this.shellsReadSkin();
+    const defer = !skinWritten && this.holdDeferred && (this.unseen || !this.shellsReadSkin());
+    const owed = this.bodyTyres.owes;
     const seats = this.deform.massActive ? this.suspension.hubPlace : null;
     this.bodyTyres.drift = this.holdDrift;
     this.hoodTyres.drift = this.holdDrift;
     this.bodyTyres.hold(this.group, this.wheels, gone, lift, skinWritten, undefined, defer, seats);
     this.underHood ??= this.partSeats.filter((s) => s.kind === PART_KIND.interior || s.kind === PART_KIND.engineBay);
     if (!this.hoodOff()) this.hoodTyres.hold(this.group, this.wheels, gone, lift, skinWritten, this.underHood, defer, seats);
+    return owed && !this.bodyTyres.owes;
   }
 
   /** The skins were rewritten outside `updateSkin` (a reset, a net or replay state): the tyre holds start their next hold from them. */

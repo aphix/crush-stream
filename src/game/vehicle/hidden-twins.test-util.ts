@@ -26,9 +26,9 @@ export const TAIL_HIT: Strike = [0, -6, 0, 0, 56 / 3.6];
 /**
  * Two identical cars of `style`, each struck by a freewheeling sedan (`strike`) and then driven in a slalom. No camera sees `lazy`
  * (its tyre holds are deferred every frame, and with `skinDeferred` its skin too); `every` is held every frame. They are driven a frame at a time
- * until `until` holds, or null if it never did.
+ * until `until` holds, or null if it never did. `drift` (m): how far the hidden car's wheels may move before its hold is found again, as for a car behind a solid.
  */
-export function hiddenTwins(until: (lazy: DeformableCar, every: DeformableCar) => boolean, strike: Strike = FLANK_HIT, skinDeferred = false, style: CarStyleId = "sedan"): { every: Twin; lazy: Twin } | null {
+export function hiddenTwins(until: (lazy: DeformableCar, every: DeformableCar) => boolean, strike: Strike = FLANK_HIT, skinDeferred = false, style: CarStyleId = "sedan", drift = 0): { every: Twin; lazy: Twin } | null {
   const drives: DriveInput[] = [];
   const twin = (): Twin => {
     const car = buildCar(style, STYLE_CLASS[style]);
@@ -48,7 +48,7 @@ export function hiddenTwins(until: (lazy: DeformableCar, every: DeformableCar) =
       d.throttle = every.car.crashed ? 0.5 : 0;
       d.steer = every.car.crashed ? Math.sin((2 * Math.PI * SLALOM_HZ * f) / FRAME_HZ) : 0;
     }
-    lazy.car.setHoldDeferred(true);
+    lazy.car.setHoldDeferred(true, true, drift);
     lazy.car.deform.skinDeferred = skinDeferred;
     tickWorld(every.w, 1 / FRAME_HZ);
     tickWorld(lazy.w, 1 / FRAME_HZ);

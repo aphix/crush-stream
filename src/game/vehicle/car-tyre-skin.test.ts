@@ -18,7 +18,7 @@ import { tyreClearance } from "./tyre-clearance.test-util.ts";
 import { CLASSES, carClass } from "./vehicle-classes.ts";
 import { must } from "../kernel/must.test-util.ts";
 import { tyresTop, worstHoldOverRest } from "./skin-stretch.test-util.ts";
-import { FLANK_HIT, hiddenTwins, NOSE_HIT, TAIL_HIT } from "./hidden-twins.test-util.ts";
+import { FLANK_HIT, hiddenTwins, NOSE_HIT, TAIL_HIT, type Twin } from "./hidden-twins.test-util.ts";
 import { ROW_KEEP } from "./tyre-carried.ts";
 import { makeShell } from "./car-panels.ts";
 import { allocatedBytes } from "../kernel/alloc-sample.test-util.ts";
@@ -1103,6 +1103,70 @@ describe("given a sedan wreck driven in a slalom whose tyre holds are deferred w
     const { every, lazy, side } = owedOverShutPanel();
     for (const car of [every, lazy]) car.setPanelOpen(side, 0.3);
     assertSameNumbers(shellOf(lazy, side), shellOf(every, side), "the hinged shell");
+  });
+
+  /** How far a quarter panel hangs open (hinge value), and the frames its car's hold must have waited with the skin behind the twin's before it is seen. */
+  const HUNG_OPEN = 0.5;
+  const WAITED_FRAMES = 5;
+  const bodyOf = (car: DeformableCar): Float32Array => positionsOf(car.body.geometry);
+  /** Twins with a quarter panel hung open on both, the hidden car's hold owed for `WAITED_FRAMES` frames, and with a `drift` a wheel's move let pass besides: its body and its panel's shell stand behind the twin's. */
+  const owedUnderHungPanel = (drift = 0): { every: Twin; lazy: Twin; side: number } => {
+    let waited = 0;
+    let side = 0;
+    const twins = hiddenTwins((lazy, every) => {
+      if (!every.crashed) return false;
+      side ||= shutSide(lazy, every);
+      for (const car of [every, lazy]) if (side !== 0 && !car.quarterPanel(side).open) car.setPanelOpen(side, HUNG_OPEN);
+      if (lazy.holdOwed && farthestApart(bodyOf(lazy), bodyOf(every)) > 0) waited++;
+      return waited >= WAITED_FRAMES && (drift === 0 || lazy["holdIgnored"] > 0);
+    }, FLANK_HIT, false, "sedan", drift);
+    must(twins, "a car with a hung panel had its hold wait while no camera saw it");
+    twins.every.car["bendOpenShells"]();
+    expect(farthestApart(shellOf(twins.lazy.car, side), shellOf(twins.every.car, side)), "control: unseen, the hung panel's shell lies on an older skin (m)").toBeGreaterThan(0);
+    return { ...twins, side };
+  };
+  /** The hung panel and the body of the hidden car once seen, against the twin's, its shell bent on its held skin as it is now. */
+  const expectSeenAsHeld = ({ every, lazy, side }: ReturnType<typeof owedUnderHungPanel>): void => {
+    every.car["raiseSkin"]();
+    every.car["bendOpenShells"]();
+    // The skin is sunk under the panel as it is now bent.
+    every.car["finishSkin"]();
+    expect(lazy.car.holdOwed, "a car in view has no hold owed").toBe(false);
+    assertSameNumbers(bodyOf(lazy.car), bodyOf(every.car), "the drawn body");
+    assertSameNumbers(shellOf(lazy.car, side), shellOf(every.car, side), "the hung panel's shell");
+  };
+
+  // mutation: sed -i 's/(this.unseen || !this.shellsReadSkin())/!this.shellsReadSkin()/' src/game/vehicle/car.ts
+  // mutation: sed -i 's/^    if (owed) this.bendOpenShells();$//' src/game/vehicle/car.ts
+  it("when a quarter panel hangs open on a car no camera sees, then its hold waits all the same, and once the camera has moved to it its body and that panel are the held twin's bit for bit", () => {
+    const twins = owedUnderHungPanel();
+    twins.lazy.car.setHoldDeferred(false);
+    twins.lazy.car.settleHold();
+    expectSeenAsHeld(twins);
+  });
+
+  /** How far (m) a hidden car's wheels may move under its skin: the engine lets pass up to 8 mm. */
+  const HIDDEN_DRIFT_M = 0.005;
+
+  // mutation: sed -i 's/^    if (again) this.bendOpenShells();$//' src/game/vehicle/car.ts
+  it("when the camera cuts close to it from behind a solid, a small move of its wheels let pass too, then that panel lies on its skin as it is now: bent on it again, no point moves", () => {
+    const { lazy, side } = owedUnderHungPanel(HIDDEN_DRIFT_M);
+    const hidden = Float32Array.from(shellOf(lazy.car, side));
+    lazy.car.setHoldDeferred(false);
+    lazy.car.settleHold();
+    const seen = Float32Array.from(shellOf(lazy.car, side));
+    expect(farthestApart(seen, hidden), "control: seen, the panel lies on another skin than hidden (m)").toBeGreaterThan(0);
+    lazy.car["raiseSkin"]();
+    lazy.car["bendOpenShells"]();
+    assertSameNumbers(seen, shellOf(lazy.car, side), "the hung panel's shell");
+  });
+
+  // mutation: sed -i 's/^      if (laidLate) this.bendOpenShells();$//' src/game/vehicle/car.ts
+  it("when it is in view as its next frame is skinned, then its body and that panel are the held twin's bit for bit too", () => {
+    const twins = owedUnderHungPanel();
+    twins.lazy.car.setHoldDeferred(false);
+    for (const { w } of [twins.every, twins.lazy]) tickWorld(w, FRAME);
+    expectSeenAsHeld(twins);
   });
 
   it("when the bonnet is torn off a nose-crushed car no camera sees whose bonnet hold is owed, then it flies as the held twin's bit for bit", () => {
