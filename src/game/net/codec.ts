@@ -118,8 +118,9 @@ carries the peer's own meter (a sixth byte), so every browser shows any viewed c
  83: someone walking by the side of a rowhome is not held at its front's line and let go 1.8 m on, one on a stoop's spur walks out to the sidewalk's line over its last metre, one whom a fight made late has half a minute, or her whole shorter stay, at the place she goes to, one who gets to a place with less time left before it shuts than the walk in takes finds it closed, one on a crossing runs back from a car only where she can still be over by her walk's end, and a step from the counter to a spot beside it goes straight. A peer on 82 would draw her, and find his cars' hits on her, up to 1.8 m off, and compute another city after a fight or a closing time. No clip records the crowd, so `REPLAY_VERSION` stays.
 84: a walk in a shop, a bar or an office takes the time its way round the furniture takes at her pace, not that of 1.3 times the straight line, so who leaves one is at its door, and wherever she goes next, later. A peer on 83 would compute another city from the same log. No clip records the crowd, so `REPLAY_VERSION` stays.
 85: who sees a second hazard while clearing a road from one goes on with that dodge, or, already running on after it, dodges the second from where they are and arrives that much later (`walkFromHere`). A peer on 84 would set them back on their schedule, metres off, and compute another city. No clip records the crowd, so `REPLAY_VERSION` stays.
+86: staff work a shift of hours wherever they work, set out in time for its start, before the place opens too, and the last clerk at a counter stays on until another is in or it shuts. A peer on 85 would compute another city from the same log. No clip records the crowd, so `REPLAY_VERSION` stays.
 */
-export const NET_VERSION = 85;
+export const NET_VERSION = 86;
 
 /** m/s per wire step of a car's wheelspin: 255 steps reach 63.75 m/s, past every class's unboosted top (muscle 59.7 m/s); a spin beyond reads as the max, where the dial is on the redline anyway. */
 const SPIN_STEP = 0.25;
