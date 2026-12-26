@@ -92,7 +92,7 @@ const DROP = { verb: "Drop", text: "Drop the cup" } as const;
 const COUNTER_WORDS = {
   open: { verb: "Buy", text: "Buy a coffee" },
   shut: { verb: "Closed", text: "Closed" },
-  unattended: { verb: "Wait", text: "Nobody is serving" },
+  unattended: { verb: "Take", text: "Take a coffee" },
 } as const;
 /** He stands at the spot within this far (m) and this far (rad) off its heading; past this long (s) something is in his way and he gives up. Tuned by feel. */
 const AT_SPOT = 0.12;
@@ -391,10 +391,10 @@ export class OnFootInteract {
     else this.talk.tell(people, people.city, this.coffee.clerk, line, _torso.x, _torso.z);
   }
 
-  /** He steps up to the counter for a cup: it costs nothing, there is no money in the game. */
+  /** He steps up to the counter for a cup, and takes it himself with nobody serving: it costs nothing, there is no money in the game. */
   private goBuy(): void {
     const { coffee } = this;
-    if (coffee.service !== "open") return;
+    if (coffee.service === "shut") return;
     this.arms.putAway();
     this.goTo(coffee.x, coffee.z, coffee.yaw);
   }
