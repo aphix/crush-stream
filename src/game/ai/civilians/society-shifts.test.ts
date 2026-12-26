@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { hypot2 } from "../../kernel/physics-core.js";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
+import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { hourOfDay } from "./civilian-clock.ts";
-import { HOURS_PER_GAME_DAY, NEED, NO_PLACE, NO_SEAT, RESIDENT_INT, STAY_MINUTES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
+import { FLAG, HOURS_PER_GAME_DAY, NEED, NO_PLACE, NO_SEAT, RESIDENT_INT, RESIDENT_INT_STRIDE, STAY_MINUTES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { decideResident } from "./civilian-plan.ts";
 import type { CityState } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
@@ -145,6 +147,35 @@ describe("given someone who works at a coffee shop, whose customers stay under a
     decideResident(state, resident, tick);
     expect([intAt(state, resident, RESIDENT_INT.place), intAt(state, resident, RESIDENT_INT.legPurpose)].join("/"), "where to, for what").toBe([COFFEE, NEED.work].join("/"));
     expect((intAt(state, resident, RESIDENT_INT.nextDecisionTick) - intAt(state, resident, RESIDENT_INT.arriveTick)) / TICKS_PER_GAME_HOUR, "game hours she stays").toBeGreaterThan(4);
+  });
+});
+
+/** The home nearest to the coffee shop: well under a game hour's walk. */
+const NEAR_HOME = [...societyMap.places.keys()]
+  .filter((place) => societyMap.places[place]!.kind === PLACE_KIND.home)
+  .reduce((near, place) => (metresToCoffee(place) < metresToCoffee(near) ? place : near));
+
+function metresToCoffee(place: number): number {
+  const [from, to] = [societyMap.places[place]!, societyMap.places[COFFEE]!];
+  return hypot2(from.x - to.x, from.z - to.z);
+}
+
+describe("given someone at home near the coffee shop she works at, as tired as can be, and her shift starts now", () => {
+  // mutation: sed -i 's/shiftIsDue(state, resident, current, tick) \&\& planLeg/false \&\& planLeg/' src/game/ai/civilians/civilian-plan.ts
+  it("when she decides what to do, then she sets out for work; hours before it, or laid off, she sleeps on", () => {
+    const cases = [
+      { hour: 6, laidOff: false, goes: COFFEE },
+      { hour: 2, laidOff: false, goes: NEAR_HOME },
+      { hour: 6, laidOff: true, goes: NEAR_HOME },
+    ];
+    for (const { hour, laidOff, goes } of cases) {
+      const { state, tick, resident } = newCast(hour);
+      withoutOtherCars(state, NEAR_HOME, []);
+      stageResident(state, resident, { place: NEAR_HOME, home: NEAR_HOME, work: COFFEE, shiftStart: 6, tick, needs: needsWith({ [NEED.rest]: 1 }) });
+      if (laidOff) state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.flags]! |= FLAG.laidOff;
+      decideResident(state, resident, tick);
+      expect(intAt(state, resident, RESIDENT_INT.place), `where she is at ${hour}${laidOff ? ", laid off" : ""}`).toBe(goes);
+    }
   });
 });
 

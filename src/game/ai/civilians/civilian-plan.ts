@@ -151,6 +151,32 @@ function walkTicks(state: CityState, resident: number, from: number, to: number,
   return Math.max(1, Math.ceil((metres / state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!) * DECISION_HZ));
 }
 
+/** The way to work is taken for this many times the straight line: the blocks and the lights. At 1 half the shops had nobody in their first open hour, at 1.6 staff came and went too early. */
+const WAY_ROUND = 1.3;
+/** From this long before a shift's start until an hour after it, whoever would arrive then has to go: earlier, there is time for a coffee on the way. */
+const SHIFT_DUE_MINUTES = 15;
+
+/** The tick `resident` is reckoned to be at their work setting out from `from` at `tick`. */
+function arrivalAtWork(state: CityState, resident: number, from: number, tick: number): number {
+  return tick + Math.round((soonestArrival(state, resident, from, intAt(state, resident, RESIDENT_INT.work), tick) - tick) * WAY_ROUND);
+}
+
+/** Whether `resident` may set out from `from` for their work at `tick`: a job they are not laid off from, its place not wrecked, and a shift's least time left on arrival. */
+function canStartShift(state: CityState, resident: number, from: number, tick: number): boolean {
+  const work = intAt(state, resident, RESIDENT_INT.work);
+  const shift = SHIFT_LEAST_MINUTES * TICKS_PER_GAME_MINUTE;
+  return work !== NO_PLACE && (intAt(state, resident, RESIDENT_INT.flags) & FLAG.laidOff) === 0 && isOpen(state, work, tick) && staffTicksLeft(state, work, arrivalAtWork(state, resident, from, tick), shift) >= shift;
+}
+
+/** Whether `resident` has to set out from `from` for their shift now: they would be there `SHIFT_DUE_MINUTES` before its start or up to an hour after it. Weighed against their other needs, one woken for it slept on, and the shop had nobody to open it. */
+function shiftIsDue(state: CityState, resident: number, from: number, tick: number): boolean {
+  const work = intAt(state, resident, RESIDENT_INT.work);
+  if (work === from || !canStartShift(state, resident, from, tick) || state.venues.opensAt[work]! < 0) return false;
+  const due = SHIFT_DUE_MINUTES * TICKS_PER_GAME_MINUTE;
+  const sinceStart = (state.startHour - shiftStartOf(state, resident) + HOURS_PER_GAME_DAY) * TICKS_PER_GAME_HOUR;
+  return (arrivalAtWork(state, resident, from, tick) + sinceStart + due) % TICKS_PER_GAME_DAY < TICKS_PER_GAME_HOUR + due;
+}
+
 /** The place that would answer `need` for this resident now (a favourite, the best open one for the hour, or a story's), written to `state.chosenPlace` with the purpose in `state.chosenPurpose`. */
 function candidateFor(state: CityState, resident: number, need: number, current: number, tick: number, hour: number, draw: () => number): void {
   state.chosenPurpose = need;
@@ -161,9 +187,7 @@ function candidateFor(state: CityState, resident: number, need: number, current:
   if (need === NEED.rest) state.chosenPlace = intAt(state, resident, RESIDENT_INT.home);
   else if (need === NEED.solitude) state.chosenPlace = nearestOpen(state, resident, PLACE_KIND.hide, current, tick, hour);
   else if (need === NEED.work) {
-    const work = intAt(state, resident, RESIDENT_INT.work);
-    const shift = SHIFT_LEAST_MINUTES * TICKS_PER_GAME_MINUTE;
-    if (adult && work !== NO_PLACE && !(intAt(state, resident, RESIDENT_INT.flags) & FLAG.laidOff) && isOpen(state, work, tick) && staffTicksLeft(state, work, soonestArrival(state, resident, current, work, tick), shift) >= shift) state.chosenPlace = work;
+    if (adult && canStartShift(state, resident, current, tick)) state.chosenPlace = intAt(state, resident, RESIDENT_INT.work);
   } else if (need === NEED.food) state.chosenPlace = favouriteOrNearest(state, RESIDENT_INT.favouriteFood, PLACE_KIND.food, resident, current, tick, hour, draw);
   else if (need === NEED.social) {
     const deck = state.index.placeByName.get(PLACE_NAMES.okaforDeck);
@@ -203,7 +227,7 @@ function chooseByUtility(state: CityState, resident: number, current: number, ti
     if (urgency <= 0 || (!person && need !== NEED.rest && need !== NEED.solitude)) continue;
     let weight = needWeight(need, hour, shiftStart);
     // A walk takes game hours: it is time for work, too, when it would be as she gets there.
-    if (need === NEED.work && work !== NO_PLACE) weight = Math.max(weight, needWeight(need, hourOfDay(soonestArrival(state, resident, current, work, tick), state.startHour), shiftStart));
+    if (need === NEED.work && work !== NO_PLACE) weight = Math.max(weight, needWeight(need, hourOfDay(arrivalAtWork(state, resident, current, tick), state.startHour), shiftStart));
     if (weight <= 0) continue;
     candidateFor(state, resident, need, current, tick, hour, draw);
     const place = state.chosenPlace;
@@ -464,7 +488,7 @@ function cutDwellForShift(state: CityState, resident: number, tick: number): voi
   if (work === NO_PLACE || work === place || state.venues.opensAt[work]! < 0 || (state.ints[base + RESIDENT_INT.flags]! & FLAG.laidOff) !== 0) return;
   const ofDay = (tick + state.startHour * TICKS_PER_GAME_HOUR) % TICKS_PER_GAME_DAY;
   const starts = tick + ((shiftStartOf(state, resident) * TICKS_PER_GAME_HOUR - ofDay + TICKS_PER_GAME_DAY) % TICKS_PER_GAME_DAY);
-  const leaveBy = starts - (soonestArrival(state, resident, place, work, tick) - tick) - (resident % CLOSING_STAGGER_TICKS);
+  const leaveBy = starts - (arrivalAtWork(state, resident, place, tick) - tick) - (resident % CLOSING_STAGGER_TICKS);
   if (leaveBy <= Math.max(tick, state.ints[base + RESIDENT_INT.arriveTick]!) + longestWalkOutTicks(state, resident, place) || leaveBy >= state.ints[base + RESIDENT_INT.nextDecisionTick]!) return;
   state.ints[base + RESIDENT_INT.nextDecisionTick] = leaveBy;
 }
@@ -570,6 +594,7 @@ export function decideResident(state: CityState, resident: number, tick: number)
     return;
   }
   const draw = residentDraws(state.seed, resident, STREAM.decision, state.ints[base + RESIDENT_INT.decisionCount]!);
+  if (!named && !letOut && shiftIsDue(state, resident, current, tick) && planLeg(state, resident, tick, state.ints[base + RESIDENT_INT.work]!, NEED.work, dwellTicksOf(PLACE_KIND.work, draw()))) return;
   chooseByUtility(state, resident, current, tick, hour, draw);
   if (letOut) goHomeFromCustody(state, resident, current);
   const purpose = state.chosenPurpose;
