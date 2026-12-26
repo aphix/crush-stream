@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { DeformableCar } from "./car.ts";
 import { CoverBatch } from "./cover-batch.ts";
+import { PartBatch } from "./part-batch.ts";
+import { PART_KIND } from "./part-geometry.ts";
 import { CAR_STYLE_IDS, type CarStyleId } from "./car-variants.ts";
 import { shadowOnlyMaterial } from "./car-materials.ts";
 import { DT, paint } from "./test-support.ts";
@@ -173,14 +175,30 @@ const hitCases = [
 
 describe("given a car whose hood, boot lid, doors and bumpers lie flush on its body", () => {
   // mutation: sed -i 's/for (const part of this.flushCasters) part.receiveShadow = true;//' src/game/vehicle/car-core.ts
-  it("when it stands in a building's shade, near or far, then they take the shade as the body does", () => {
+  // mutation: sed -i 's/this.looseMesh.receiveShadow = true;//' src/game/vehicle/part-geometry.ts
+  // mutation: sed -i 's/^      mesh.receiveShadow = true;$//' src/game/vehicle/car-core.ts
+  it("when it stands in a building's shade, whole or with every part torn off, then its panels and parts take the shade as the body does", () => {
     for (const style of CAR_STYLE_IDS) {
       const car = standingCar(style);
-      const lit = [car.body, ...car.flushCasters].filter((part) => !part.receiveShadow);
-      expect(lit.length, `${style}: panels the sun lights through a building`).toBe(0);
+      const whole = [car.body, ...car.flushCasters].filter((mesh) => !mesh.receiveShadow);
+      expect(whole.length, `${style}: panels the sun lights through a building`).toBe(0);
+      const lit = new Set<string>();
+      for (const part of car["parts"]) {
+        car["detachPart"](part, 0);
+        part.object.traverse((o) => {
+          // Glass is see-through and the chrome window trim a thin line: both are as lit on the car.
+          if (o instanceof THREE.Mesh && !o.material.transparent && o.name !== "windowTrim" && !o.receiveShadow) lit.add(part.name);
+        });
+      }
+      expect([...lit].join(), `${style}: torn parts the sun lights through a building`).toBe("");
     }
-    const [paint] = new CoverBatch(1).meshes;
-    expect(paint!.receiveShadow, "a far car's panels, drawn together, take the shade").toBe(true);
+  });
+
+  // mutation: sed -i 's/for (const mesh of \[this.styled.mesh, .*$//' src/game/vehicle/part-batch.ts
+  it("when many cars stand in a building's shade, then what they draw together takes it too: a far car's panels, mirrors and trim, the steel behind a bumper", () => {
+    const batch = new PartBatch(1);
+    const together = { panels: new CoverBatch(1).meshes[0], trim: batch.styled.mesh, crashBars: batch.kinds[PART_KIND.crashBar], engineBays: batch.kinds[PART_KIND.engineBay], warm: batch.looseWarm };
+    for (const [what, mesh] of Object.entries(together)) expect(mesh!.receiveShadow, what).toBe(true);
   });
   for (const testCase of hitCases) {
     it(`when ${testCase.it}, then its hood, boot lid, doors and bumpers cast shadows as they are`, () => {

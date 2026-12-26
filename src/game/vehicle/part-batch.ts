@@ -58,8 +58,8 @@ export class PartBatch {
       return null;
     });
     this.styled = new SeatDraw(this.own, partsMaterial(), styledCapacity, "tint");
-    // The outside parts take the sun's shade as the body does; the cabin's (its seats, linings and wheel) stay as lit as they were.
-    for (const mesh of [this.styled.mesh, this.kinds[PART_KIND.mirrorL], this.kinds[PART_KIND.mirrorR]]) if (mesh) mesh.receiveShadow = true;
+    // The outside parts (mirrors, grille, plate, wipers) and the steel a lost bumper or hood bares take the sun's shade as the body does; the cabin stays as lit as it was.
+    for (const mesh of [this.styled.mesh, this.kinds[PART_KIND.crashBar]!, this.kinds[PART_KIND.engineBay]!]) mesh.receiveShadow = true;
     this.meshes = [...this.kinds.filter((mesh) => mesh !== null), this.styled.mesh];
     this.casters = CAR_STYLE_IDS.map((id) => {
       const mesh = new THREE.InstancedMesh(NO_CASTER, shadowOnlyMaterial(), cars);
@@ -74,6 +74,7 @@ export class PartBatch {
       return mesh;
     });
     this.looseWarm.name = "warm-loose-part";
+    this.looseWarm.receiveShadow = true;
     this.looseWarm.visible = false;
   }
 
