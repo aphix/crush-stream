@@ -6,9 +6,9 @@ import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { tickAt } from "./civilian-clock.ts";
-import { DECISION_HZ, EVENT_LEAD_TICKS, FIGHT_BACK_TICKS, FIGHT_TICKS, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, FIGHT_BACK_TICKS, FIGHT_TICKS, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
 import { streetEdge, waitAtKerb } from "./civilian-crowd-contact.test-util.ts";
-import { POPULATION, POPULATION_TIER } from "./civilian-crowd-constants.ts";
+import { NOT_A_CIVILIAN, POPULATION, POPULATION_TIER } from "./civilian-crowd-constants.ts";
 import { CivilianCrowd } from "./civilian-crowd.ts";
 import { newCrowd } from "./civilian-crowd.test-util.ts";
 import { buildFixtureMap, placeNamed } from "./civilian-graph.test-util.ts";
@@ -189,6 +189,16 @@ describe("given two neighbours talking at a door, the player down the street and
       expect(raised.includes(pairs[0]!), "the neighbours were set on each other").toBe(testCase.fights);
     });
   }
+
+  // mutation: sed -i 's/ || isNamed(crowd.eventLog(), resident, crowd.crowdSeconds)//' src/game/ai/civilians/street-fights.ts
+  it("when one of them was pushed a moment ago, then they do not: the push may yet be a fight with whoever pushed her", () => {
+    const crowd = newCrowd(block);
+    crowd.step(1, [], true);
+    const [first] = standAt(crowd, [{ place: FIRST_DOOR }], tickAt(1));
+    crowd.raisePair(EVENT_KIND.push, first!, NOT_A_CIVILIAN);
+    const { doorX, doorZ } = block.places[FIRST_DOOR]!;
+    expect(raisedBy(crowd, fightsSeenFrom(doorX, doorZ, 30)), "whom the next two seconds set on each other").toHaveLength(0);
+  });
 
   // mutation: sed -i 's/^      if (angry <= bestAngry) continue;/      if (best >= 0) continue;/' src/game/ai/civilians/street-fights.ts
   it("when two calm neighbours stand at one door and an angry one at the next, then the angry one's pair fights", () => {
