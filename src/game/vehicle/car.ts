@@ -997,6 +997,15 @@ export class DeformableCar extends CarParts {
     return body || hood;
   }
 
+  /** Whether a hinged panel's shell is posed on the drawn body skin each frame (`poseParts`), so on a car in view the skin it reads must be held; one no camera sees is bent again once its hold is laid (`bendOpenShells`). */
+  private shellsReadSkin(): boolean {
+    for (let i = 0; i < this.parts.length; i++) {
+      const p = this.parts[i]!;
+      if (p.region && !p.detached && (p.folding || p.open)) return true;
+    }
+    return false;
+  }
+
   /** A new Car contour strength re-bakes the rest normals when its relax passes differ, and draws them on the shells at rest; the crashed cars re-skin once, so their dented skins follow the slider. */
   private followContourStrength(): void {
     const strength = smoothingNow();
@@ -1027,7 +1036,8 @@ export class DeformableCar extends CarParts {
     let gone = 0;
     for (let i = 0; i < this.wheels.length; i++) if (this.looseWheels[i]!.loose) gone |= 1 << i;
     const lift = CLASSES[carClass(this)].lift;
-    const defer = !skinWritten && this.holdDeferred;
+    // In view, laid only with its skin, a pickup's fender over the tyre went 5.3 mm up and down (1 mm held every frame).
+    const defer = !skinWritten && this.holdDeferred && (this.unseen || !this.shellsReadSkin());
     const owed = this.bodyTyres.owes;
     const seats = this.deform.massActive ? this.suspension.hubPlace : null;
     this.bodyTyres.drift = this.holdDrift;
