@@ -12,20 +12,23 @@ const UPSCALED_SAMPLES = 0;
 
 /**
  * What one drawn frame is on the WebGPU path: a pipeline that renders the scene (through the upscaler or not, then the post chain) to the canvas. `setFraction` resizes the scene pass of an upscaling
- * pipeline in place; `setPost` changes the post chain after the scene pass; `compile` makes what its scene pass draws; `prime` draws the post chains of `kinds` once; `compileLooks` makes the other look of
+ * pipeline in place; `setPost` changes the post chain after the scene pass; `compile` makes what its scene pass draws, `staged` run round the instant it takes its list of draws; `prime` draws the post chains of `kinds` once; `compileLooks` makes the other look of
  * what its scene pass has drawn (`LookChains.buildOthers`); `reset` puts the renderer's target and outputs back to the canvas's.
  */
 export type FramePipeline = {
+  compile(staged?: Staged): Promise<void>;
   render(): void;
   setFraction(fraction: number): void;
   setPost(kind: PostKind): void;
-  compile(): Promise<void>;
   prime(kinds: readonly PostKind[]): void;
   compileLooks(other: OtherLook, step: () => Promise<boolean>): Promise<void>;
   reset(): void;
   dispose(): void;
   upscaler?(): Upscaler | null;
 };
+
+/** Runs `start` with the scene dressed for it, and puts the scene back as `start` returns. */
+export type Staged = <T>(start: () => T) => T;
 
 /** The post chain a frame runs: none (off, minimal), the low tier's, or the high tier's (also ultra's). */
 export type PostKind = "none" | "low" | "high";
@@ -156,9 +159,9 @@ export class GpuFrame {
   }
 
   /** Compiles what the scene pass of each pipeline draws, one pipeline after another and one call after another. Resolves when all are ready; a failed compile is logged, and the first draw makes what is left. */
-  async compile(scene: THREE.Scene, camera: THREE.Camera): Promise<void> {
+  async compile(scene: THREE.Scene, camera: THREE.Camera, staged?: Staged): Promise<void> {
     this.build(scene, camera);
-    await this.inTurn((pipeline) => pipeline.compile());
+    await this.inTurn((pipeline) => pipeline.compile(staged));
   }
 
   /** Under the boot veil every post chain each pipeline can be asked for draws once, as the GLSL chain's do (`PostFX.prime`): its shaders, targets and pipelines are made there, not in the frame a tier first picks it. */

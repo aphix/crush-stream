@@ -59,6 +59,8 @@ export class PartBatch {
       return null;
     });
     this.styled = new SeatDraw(this.own, partsMaterial(), styledCapacity, "tint");
+    // The outside parts (mirrors, grille, plate, wipers) and the steel a lost bumper or hood bares take the sun's shade as the body does; the cabin stays as lit as it was.
+    for (const mesh of [this.styled.mesh, this.kinds[PART_KIND.crashBar]!, this.kinds[PART_KIND.engineBay]!]) mesh.receiveShadow = true;
     this.meshes = [...this.kinds.filter((mesh) => mesh !== null), this.styled.mesh];
     this.casters = CAR_STYLE_IDS.map((id) => {
       const mesh = new THREE.InstancedMesh(NO_CASTER, shadowOnlyMaterial(), cars);
@@ -150,7 +152,10 @@ function looseStandIns(): THREE.Group {
       .join();
     if (layouts.has(layout) || geo.getAttribute("position").count === 0) continue;
     layouts.add(layout);
-    standIns.add(new THREE.Mesh(geo, loosePartsMaterial()));
+    const standIn = new THREE.Mesh(geo, loosePartsMaterial());
+    // As the torn part is drawn: WebGPU builds another shader for a mesh that takes shade.
+    standIn.receiveShadow = true;
+    standIns.add(standIn);
   }
   return standIns;
 }

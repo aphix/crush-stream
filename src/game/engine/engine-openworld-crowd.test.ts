@@ -26,7 +26,8 @@ beforeAll(async () => {
   (OFF_MENU as unknown[]).push(course);
   stubBrowser();
   globalThis.location.hash = `#scene=openworld&seed=${LINK_SEED.toString(16)}`;
-  engine = await bootEngine({ hud: new HudStore() });
+  // The small class, which has a phone's crowd: the other open-world rows boot as a desktop.
+  engine = await bootEngine({ hud: new HudStore(), device: "software" });
   engine.startOpenWorld(map);
   runSeconds(engine, RUN_SECONDS);
 });

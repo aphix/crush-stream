@@ -12,7 +12,6 @@ import type { Walker } from "../present/ragdoll-walker.ts";
 import type { CrashEngine } from "./engine.ts";
 import { bootEngine, pressKey, stubBrowser } from "./engine-headless.test-util.ts";
 import { doorSpot } from "./onfoot-doors.ts";
-import { DRIVER_SIDE } from "../vehicle/constants.ts";
 
 export const FRAME = 1 / FRAME_HZ;
 /** The climb out and the climb in (`OnFootFlow`), plus a frame's slack (s). */
@@ -280,15 +279,15 @@ export class OnFootRig {
     expect(walker.state, `he is up: ${walker.state}`).toBe("stand");
   }
 
-  /** Walks to `car`'s door at x sign `side` (the driver's by default) by a point out from it, so he does not walk into the body. */
-  walkToDoor(car: DeformableCar, side = DRIVER_SIDE): void {
+  /** Walks to `car`'s front door at x sign `side` (by default the one on the side he stands on: with a car passing the driver's he got out by the other) by a point out from it, so he does not walk into the body. */
+  walkToDoor(car: DeformableCar, side = car.group.worldToLocal(this.torso()).x < 0 ? -1 : 1): void {
     const door = doorSpot(car, new THREE.Vector3(), side);
     const outside = door.clone().sub(car.group.position).setY(0).normalize().multiplyScalar(APPROACH_M).add(door);
     this.walkTo(outside, 1, WALK_BACK_LIMIT_S);
     this.walkTo(door, 1.3, 10);
   }
 
-  /** Walks to the driver's door of the car he left and presses Enter: he is in the seat and has the wheel. */
+  /** Walks to the nearer front door of the car he left and presses Enter: he is in the seat and has the wheel. */
   getIn(): void {
     const index = this.away();
     this.walkToDoor(this.cars()[index]!);

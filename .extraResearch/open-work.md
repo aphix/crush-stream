@@ -32,12 +32,12 @@ Each a lane of its own:
 - **Small leftovers from the reviews**, for one lane (the first four change the simulation, so they come with a REPLAY entry
   and a digest re-derivation): one "stands at rest" test for the frame's tilt, the planted hubs' ride and the hub hold,
   computed once a pass (today: spin for two, hub height for the third, `standsOnHubs` once a held hub); `REST_SPIN` is a third
-  copy of `REST_SPEED`'s value (one constant in `kernel/constants.ts`); the monster at 38 and 40 km/h ends with its front
-  hubs inside the slab, on `main` too (todo rows); the derby lift-off judged by how far the escape moved the car, not by its
-  top speed; `LooseBatch`'s rows were never seen red (before it merges).
-- **Open-world and on-foot engine rows boot phone-class** (60 residents, 1 cruiser, 3 bodies) in all but 3 files. Run once with every engine booted as a desktop (2026-12-25, `bootEngine`'s `device`): 815 of 819 rows
-  green. One red was a fault (her look stayed on the spot the player spoke from, cured); the others are staging: a car drove by the driver's door as he got out, so he left by the passenger's, as he should, and the row's straight
-  walk to the driver's side ended in that open doorway (`engine-onfoot-shoulder.test.ts`, with one row after it), and a row names the phone's own number.
+  copy of `REST_SPEED`'s value (one constant in `kernel/constants.ts`); the monster that hits the jersey slab head on at 33, 35, 36
+  or 37 km/h comes to rest standing on its nose (pitch 83 to 86°, asleep), its front hubs 1 to 12 cm inside the slab; at 32 and
+  under it falls back, at 34 and over 37 it goes over or back too, and what `barrier.test.ts` reads 1.5 s after a hit is a truck still
+  tipping (measured 2026-12-25, `runWall` with `after` 10 s; the sedan, wagon, coupe, pickup and police car had no hub inside
+  1.5 s after the hit at 16 to 90 km/h, the hatchback was not read); the derby lift-off judged by how far the escape moved the
+  car, not by its top speed; `LooseBatch`'s rows were never seen red (before it merges).
 - **Not looked at:** Needle's worker path in a production build, never run in a browser.
 
 For the owner (decisions, not defects): a passenger is not thrown in a crash and takes the wheel only by his throttle; lit room

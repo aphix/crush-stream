@@ -109,12 +109,12 @@ export function makeFramePipeline({ renderer, looks, environment, mirror, turn }
   return {
     render: () => draw(pipeline),
     reset,
-    compile: () =>
+    compile: (staged = (start) => start()) =>
       turn(() => {
         environment.follow(scene);
         mirror.follow(scene);
         // three takes its list of draws before its first pause, so the scene is whole in view only until then.
-        return insideARender(renderer, () => allInView(scene, () => scenePass.compileAsync(renderer)));
+        return insideARender(renderer, () => allInView(scene, () => staged(() => scenePass.compileAsync(renderer))));
       }),
     prime: (kinds) => {
       for (const next of kinds) draw(chains.of(next));

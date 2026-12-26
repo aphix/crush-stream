@@ -1,7 +1,9 @@
 import * as THREE from "three";
 import type { DeformableCar } from "../vehicle/car.ts";
+import { privacyPane } from "../vehicle/car-glass.ts";
 import { getCrackMap, makeGlassMaterial } from "../vehicle/car-materials.ts";
 import { applyCarFinish, finishedMaterials, finishForTier, finishKeysOf, finishMeshes, flipFinish } from "../vehicle/car-finish.ts";
+import { scrapeOneOfEach } from "../present/paint-scratch.ts";
 import { crashWarmWanted, warmCrashPath } from "./crash-warm.ts";
 import { loadSkinKernel, skinKernel } from "../deform/skin-kernel.ts";
 import { EngineCore } from "./engine-core.ts";
@@ -96,10 +98,15 @@ export abstract class EngineWarm extends EngineCore {
     if (this.disposed) return;
     const glass = makeGlassMaterial();
     glass.map = getCrackMap();
-    const cracked = new THREE.Mesh(new THREE.PlaneGeometry(0, 0), glass);
-    cracked.name = "warm-cracked-glass";
-    cracked.visible = false;
-    this.scene.add(cracked);
+    // WebGPU keys a shader by its geometry's attributes too: some panes have a tone, some none.
+    for (const toned of [false, true]) {
+      const pane = new THREE.PlaneGeometry(0, 0);
+      if (toned) privacyPane(pane, false);
+      const cracked = new THREE.Mesh(pane, glass);
+      cracked.name = "warm-cracked-glass";
+      cracked.visible = false;
+      this.scene.add(cracked);
+    }
     this.ragdolls.debug.set(true, true);
     for (const car of this.live()) {
       car.setRigVisible(true);
@@ -136,23 +143,14 @@ export abstract class EngineWarm extends EngineCore {
         this.daylightNow();
       }
       this.scene.unparkAll();
-      // three's compile skips hidden objects; what hides itself while empty (the spark, glass and streak pools) would build its pipeline on the first crash.
-      // Only at boot: no frame draws until `ready`, so nothing hidden shows meanwhile.
-      const shown: THREE.Object3D[] = [];
+      await this.webgpu.frame.compile(this.scene, this.camera, (start) => this.withCrash(start));
       if (this.warming) {
-        this.scene.traverse((o) => {
-          if (o.visible || (o as THREE.Light).isLight) return;
-          o.visible = true;
-          shown.push(o);
-        });
+        const undo = this.castAsWrecks();
+        await this.webgpu.frame.prime();
+        for (const restore of undo) restore();
+        this.cine.marks.warm(this.renderer);
+        this.renderer.setRenderTarget(null);
       }
-      try {
-        await this.webgpu.frame.compile(this.scene, this.camera);
-      } finally {
-        for (const o of shown) o.visible = false;
-      }
-      // After the empty pools are hidden again: WebGPU warns of a draw with no vertices.
-      if (this.warming) await this.webgpu.frame.prime();
       this.notePaint(finishMeshes(this.scene));
       const { ultra } = this.cine;
       await this.webgpu.frame.compileLooks(this.otherLook(ultra?.isWorn === true ? ultra : null), this.lookStep(() => !this.disposed));
@@ -275,6 +273,63 @@ export abstract class EngineWarm extends EngineCore {
     });
     this.cine.marks.warm(r);
     r.setRenderTarget(null);
+  }
+
+  /**
+   * WebGPU: runs `start` with what a crash brings out in the scene's list of draws: three's compile leaves out what is hidden, off the camera's layer (a far car's parts) or an empty pool, and each of those built its
+   * shader in the frame of the first torn hood, peeled panel or thrown dummy, 200 to 500 ms. No frame draws meanwhile: a compile takes its list before its first pause.
+   */
+  private withCrash<T>(start: () => T): T {
+    const { scene } = this;
+    const cars = this.live();
+    scrapeOneOfEach(cars);
+    const undo = cars.map((car) => car.stagePanel());
+    const show = (o: THREE.Object3D): void => {
+      if ((o as THREE.Light).isLight) return;
+      if (!o.visible) {
+        o.visible = true;
+        undo.push(() => void (o.visible = false));
+      }
+      fillEmpty(o, undo);
+    };
+    for (const car of cars) {
+      car.group.traverse((o) => {
+        if (o.layers.isEnabled(0)) return;
+        o.layers.enable(0);
+        undo.push(() => o.layers.disable(0));
+      });
+    }
+    // Only once the cars' batches have packed what is drawn now, as three asks the scene: each empties its count or hides itself with nothing out.
+    const pack = scene.onBeforeRender;
+    scene.onBeforeRender = (...asked) => {
+      pack.apply(scene, asked);
+      scene.traverse(show);
+    };
+    try {
+      return start();
+    } finally {
+      scene.onBeforeRender = pack;
+      for (const restore of undo) restore();
+    }
+  }
+
+  /** WebGPU, under the boot veil: every car casts its shadow part by part, as once it is hit, and the hidden casters (the dummies, what they carry) are out: three's compile builds no shadow's shader, only a draw does. Returns how to put it back. */
+  private castAsWrecks(): (() => void)[] {
+    const undo: (() => void)[] = [];
+    for (const car of this.live()) {
+      for (const mesh of [car.body, ...car.flushCasters]) {
+        if (mesh.castShadow) continue;
+        mesh.castShadow = true;
+        undo.push(() => void (mesh.castShadow = false));
+      }
+    }
+    this.scene.traverse((o) => {
+      if (o.visible || !o.castShadow) return;
+      o.visible = true;
+      undo.push(() => void (o.visible = false));
+      fillEmpty(o, undo);
+    });
+    return undo;
   }
 
   /**

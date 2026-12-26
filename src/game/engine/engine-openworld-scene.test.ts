@@ -50,7 +50,7 @@ beforeAll(async () => {
   stubBrowser();
   globalThis.location.hash = `#scene=openworld&seed=${LINK_SEED.toString(16)}`;
   hud = new HudStore();
-  engine = await bootEngine({ hud, device: "desktop" });
+  engine = await bootEngine({ hud });
   runSeconds(engine, 0.5);
 });
 afterAll(() => {

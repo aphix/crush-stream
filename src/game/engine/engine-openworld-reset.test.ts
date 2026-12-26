@@ -38,7 +38,7 @@ beforeAll(async () => {
     return build.apply(this, args);
   };
   try {
-    engine = await bootEngine({ device: "desktop" });
+    engine = await bootEngine();
     runSeconds(engine, 0.5);
   } finally {
     CrashEngine.prototype["buildCar"] = build;

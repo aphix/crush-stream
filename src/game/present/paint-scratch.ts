@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
+import { FITTING_ATTRIBUTE } from "../vehicle/constants.ts";
 import { ensureRestFrame, REST_FRAME_ATTRIBUTES } from "../vehicle/car-detail-map.ts";
 import { asFinishOf, finishOn, perturbedNormalGlsl } from "../vehicle/car-finish.ts";
 import { FACE_BITS, FACE_MASK, FACE_METRES, FACE_WIDTH, SCRAPE_MAX, SEVERITY, STROKE_BYTES, U0, U1, V0, V1, WIDTH_STEP } from "../vehicle/paint-scrapes.ts";
@@ -375,6 +376,22 @@ function patchTrim(material: THREE.MeshStandardMaterial): void {
 function wearBumpers(wear: Wear): void {
   // The copy is made in `ownTrim`: a closure built in this loop's body would give each pass a block context, garbage every frame until V8 optimizes it out.
   for (let i = 0; i < wear.bumpers.length; i++) if (wear.bumpers[i]!.material !== wear.bumperOwn[i]) ownTrim(wear, i);
+}
+
+/** Gives one bumper of each make among `cars` (its trim's shader and its geometry's attributes) the own trim its first scrape would, for a warm-up to see: on WebGPU that is another shader. */
+export function scrapeOneOfEach(cars: readonly DeformableCar[]): void {
+  const makes = new Set<string>();
+  for (const car of cars) {
+    const wear = wears.get(car);
+    if (!wear) continue;
+    for (let i = 0; i < wear.bumpers.length; i++) {
+      const { geometry, material } = wear.bumpers[i]!;
+      const make = `${geometry.hasAttribute(FITTING_ATTRIBUTE)} ${(material as THREE.Material).customProgramCacheKey()}`;
+      if (makes.has(make)) continue;
+      makes.add(make);
+      if (material !== wear.bumperOwn[i]) ownTrim(wear, i);
+    }
+  }
 }
 
 /** `wear`'s bumper `i` drawn in a new own copy of its trim. */

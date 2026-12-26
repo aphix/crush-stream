@@ -20,7 +20,7 @@ let seeds = 0;
 beforeAll(async () => {
   stubBrowser();
   globalThis.location.hash = `#scene=openworld&seed=${LINK_SEED.toString(16)}`;
-  engine = await bootEngine({ device: "desktop" });
+  engine = await bootEngine();
   runSeconds(engine, SETTLE_S);
 });
 afterAll(() => {

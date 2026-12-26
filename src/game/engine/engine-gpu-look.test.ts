@@ -3,7 +3,7 @@ import * as THREE from "three";
 import type { WebGPURenderer } from "three/webgpu";
 import "../kernel/rapier-node.test-util.ts";
 import { HudStore } from "../hud/hud-store.ts";
-import { GpuFrame } from "../present/gpu-frame.ts";
+import { GpuFrame, type Staged } from "../present/gpu-frame.ts";
 import { StreetMirror } from "../present/street-mirror.ts";
 import { shaderRenderer } from "../present/wgsl-build.test-util.ts";
 import { setGround } from "../world/ground.ts";
@@ -86,8 +86,13 @@ describe("given a page booting with WebGPU, whose spark, glass and streak pools 
       compileLooks: () => Promise.resolve(),
       reset() {},
       dispose() {},
-      compile: () => {
-        if (engine !== null && atCompile.length === 0) atCompile = pools(engine).map((o) => o.visible);
+      compile: (staged?: Staged) => {
+        staged?.(() => {
+          if (engine === null || atCompile.length > 0) return;
+          // As three's compile asks the scene before it lists it.
+          engine["scene"].onBeforeRender(engine["renderer"] as THREE.WebGLRenderer, engine["scene"], engine["camera"], null as never, null as never, null as never);
+          atCompile = pools(engine).map((o) => o.visible);
+        });
         return Promise.resolve();
       },
     };

@@ -586,7 +586,7 @@ export class SkidMarks {
    * Boot / course warm-up: draw the stamp and the fade into the map through a zero-area scissor, so their
    * first real use (the first slip, often seconds into a race) neither links nor fetches uniforms.
    */
-  warm(renderer: THREE.WebGLRenderer): void {
+  warm(renderer: MarkRenderer | GpuMarkRenderer): void {
     const rt = this.rt;
     if (!rt) return;
     this.stamp.visible = true;

@@ -1771,10 +1771,23 @@ export abstract class CarParts extends CarGlass {
     if (p.open) return;
     this.layOwedHold();
     p.open = true;
+    setPrimer(p.region!, this.body.geometry, true);
+    this.addShell(p);
+  }
+
+  /** Panel `p`'s shell, built on its first use, joins the scene. */
+  private addShell(p: DetachPart): void {
     const mesh = p.object as THREE.Mesh;
     if (!mesh.geometry.getAttribute("position")) mesh.geometry = makeShell(p.region!, this.body.geometry);
-    setPrimer(p.region!, this.body.geometry, true);
     this.body.parent!.add(mesh);
+  }
+
+  /** Puts a closed panel's shell in the scene for a warm-up to see what the first torn one draws; returns how to take it out again. */
+  stagePanel(): () => void {
+    const p = this.parts.find((part) => part.region && !part.open);
+    if (!p) return () => {};
+    this.addShell(p);
+    return () => void p.object.removeFromParent();
   }
 
   /** The panel is back on the car (reset): the shell leaves the scene and the body is paint again. */
