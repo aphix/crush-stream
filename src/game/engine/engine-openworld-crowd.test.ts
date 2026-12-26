@@ -26,7 +26,8 @@ beforeAll(async () => {
   (OFF_MENU as unknown[]).push(course);
   stubBrowser();
   globalThis.location.hash = `#scene=openworld&seed=${LINK_SEED.toString(16)}`;
-  engine = await bootEngine({ hud: new HudStore() });
+  // The small class, which has a phone's crowd: the other open-world rows boot as a desktop.
+  engine = await bootEngine({ hud: new HudStore(), device: "software" });
   engine.startOpenWorld(map);
   runSeconds(engine, RUN_SECONDS);
 });
@@ -45,7 +46,7 @@ describe("given the real engine booted on the open world's course with a map giv
     const crowd = director()["crowd"];
     expect(crowd, "the crowd").not.toBeNull();
     expect(director().crowdTime(), "crowd seconds").toBeGreaterThan(RUN_SECONDS / 2);
-    expect(engine.net["game"].crowdLink()?.seed, "the crowd link's key: this device's tier above the seed").toBe(POPULATION_TIER.desktop * CROWD_TIER_SCALE + LINK_SEED);
+    expect(engine.net["game"].crowdLink()?.seed, "the crowd link's key: this device's tier above the seed").toBe(POPULATION_TIER.phone * CROWD_TIER_SCALE + LINK_SEED);
     expect(drawnCrowd()?.group.parent, "the drawn crowd is in the scene").toBe(engine["scene"]);
   });
 
