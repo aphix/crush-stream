@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { applyGroundFriction } from "../deform/physics-util.ts";
-import { GRAVITY } from "../kernel/constants.ts";
+import { REST_SPEED } from "../kernel/constants.ts";
 import { detAsin, detCos, detSin } from "../kernel/physics-core.js";
 import { NO_FLOOR } from "../world/ground.ts";
 import { C_DEPTH, C_GRIP, C_H, C_NX, C_NZ, clearOf, HIT_SIZE, holdTops, pointContact, PQ_SIZE, PQ_VX, PQ_VY, PQ_VZ, PQ_X, PQ_Y, PQ_Z, stirNear } from "../world/surfaces.ts";
@@ -31,8 +31,6 @@ const LAND_BOUNCE = 0.28;
 const SPIN_KEPT_PER_S = 0.72;
 /** A box's corners, the first of its points: a box flying free asks them alone until one touches. */
 const BOX_CORNERS = 8;
-/** The speed (m/s, rad/s) under which a part on two points or more is at rest: twice the pull of gravity over 1/120 s, the number it was tuned at, which is still 1.5 times what the pacer's coarsest slice (1/90 s) lets gravity add (`GRAVITY / 90`). A slice's own `dt` here put a slide's stop at 0.16 m/s in a 1/120 s slice and 0.053 in a 1/360 s one, so the distance a part slid depended on how the world cut the step. */
-const REST_SPEED = (2 * GRAVITY) / 120;
 /** How long (s) a part rests on two points before it sleeps (on three it sleeps at once): a bumper across two wreck tops holds there, where one rocking through still moves on (a slab tipping off two posts from 0.01 rad/s passes rest speed 0.8 s in). */
 const TWO_POINT_REST_S = 1;
 /**

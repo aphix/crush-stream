@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { FRAME_HZ } from "../kernel/constants.ts";
+import { FRAME_HZ, REST_SPEED } from "../kernel/constants.ts";
 import { FACE_TOP } from "../deform/load-crush.ts";
 import { FREEWHEEL, launch, makeWorld, PARKED, tickWorld } from "../contact/crash-scenarios.test-util.ts";
 import { FLAT_GROUND, Ground, setGround } from "../world/ground.ts";
 import { layOnGround, loadPoints } from "./car-air-points.ts";
 import type { DeformableCar } from "./car.ts";
 import { buildCar } from "./drawn-body.test-util.ts";
-import { BELLY_ABSENT, POINT_X, POINT_Y, POINT_Z, REST_SPEED } from "./car-air-body.ts";
+import { BELLY_ABSENT, POINT_X, POINT_Y, POINT_Z } from "./car-air-body.ts";
 import { UPRIGHT_UP_Y } from "./car-suspension.ts";
 import { PartSeat } from "./part-geometry.ts";
 import { CLASSES, type VehicleClassId } from "./vehicle-classes.ts";

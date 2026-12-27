@@ -10,8 +10,8 @@ import {
 import { DeformState, PLANT_QUIET } from "./deform-state.ts";
 import { BodyFit } from "./body-fit.ts";
 import { detSin, detCos } from "../kernel/physics-core.js";
-import { CONTACT_REF_SLICE, MIN_IMPACT_ZONE, MIN_INERTIA, MIN_MASS_SUM, REST_SPIN, SQUASH_REACH } from "./constants.ts";
-import { FRAME_HZ } from "../kernel/constants.ts";
+import { CONTACT_REF_SLICE, MIN_IMPACT_ZONE, MIN_INERTIA, MIN_MASS_SUM, SQUASH_REACH } from "./constants.ts";
+import { FRAME_HZ, REST_SPEED } from "../kernel/constants.ts";
 import { seatTilt, TILT_SEAT_QUIET, TILT_SEAT_TIME } from "./frame-tilt.ts";
 import { rideCage } from "./hub-ride.ts";
 import { EPICENTER } from "./epicenter.ts";
@@ -296,7 +296,7 @@ export abstract class DeformContact extends DeformState {
       _toLocal.copy(group.matrixWorld).invert();
     }
     this.readLocals();
-    if (dt > 0 && this.quietTime() > TILT_SEAT_QUIET && this.quietTime() < PLANT_QUIET && this.bodyW.lengthSq() < REST_SPIN * REST_SPIN && seatTilt(this.masses, group, Math.min(1, dt / TILT_SEAT_TIME))) {
+    if (dt > 0 && this.quietTime() > TILT_SEAT_QUIET && this.quietTime() < PLANT_QUIET && this.bodyW.lengthSq() < REST_SPEED * REST_SPEED && seatTilt(this.masses, group, Math.min(1, dt / TILT_SEAT_TIME))) {
       _toLocal.copy(group.matrixWorld).invert();
       this.readLocals();
     }
@@ -573,9 +573,9 @@ export abstract class DeformContact extends DeformState {
     return !this.crushing && !this.bidirectional && !this.deepCrush;
   }
 
-  /** The planted hubs' world is their own, and the frame's seat step (`followGroup`) carries them (`moveWhole` leaves them to it: moved by both they walked off their pins by the whole hold), while the wreck is at rest: a wreck still turning (`REST_SPIN`) is in flight, and its hubs are the flight's. */
+  /** The planted hubs' world is their own, and the frame's seat step (`followGroup`) carries them (`moveWhole` leaves them to it: moved by both they walked off their pins by the whole hold), while the wreck is at rest: a wreck still turning (`REST_SPEED`) is in flight, and its hubs are the flight's. */
   private hubsRideSeat(): boolean {
-    return !this.bidirectional && this.quietTime() > PLANT_QUIET && this.bodyW.lengthSq() < REST_SPIN * REST_SPIN;
+    return !this.bidirectional && this.quietTime() > PLANT_QUIET && this.bodyW.lengthSq() < REST_SPEED * REST_SPEED;
   }
 
   /** A face held the settled wreck out by (`dx`, `dz`): every dynamic mass moves with it (hubs too), the car-frame places stay; a mass-by-mass push would crush the nose a little more each slice a driver leans on the wall. */

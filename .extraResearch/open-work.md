@@ -29,10 +29,9 @@ Each a lane of its own:
   step behind a roof packed by repeated 1.6 m drops. The surface the sim reads is the cage's top to the millimetre; what looked 20 to
   30 cm deep was the seats through a flattened roof (they fold now). Left: `vehicle/belly-ridge.test.ts`'s two todo rows, whose known
   cure (the mid rows on the ridge) spread the Police column's crush.
-- **Small leftovers from the reviews**, for one lane (the first four change the simulation, so they come with a REPLAY entry
+- **Small leftovers from the reviews**, for one lane (the first three change the simulation, so they come with a REPLAY entry
   and a digest re-derivation): one "stands at rest" test for the frame's tilt, the planted hubs' ride and the hub hold,
-  computed once a pass (today: spin for two, hub height for the third, `standsOnHubs` once a held hub); `REST_SPIN` is a third
-  copy of `REST_SPEED`'s value (one constant in `kernel/constants.ts`); the monster that hits the jersey slab head on at 33, 35, 36
+  computed once a pass (today: spin for two, hub height for the third, `standsOnHubs` once a held hub); the monster that hits the jersey slab head on at 33, 35, 36
   or 37 km/h comes to rest standing on its nose (pitch 83 to 86°, asleep), its front hubs 1 to 12 cm inside the slab; at 32 and
   under it falls back, at 34 and over 37 it goes over or back too, and what `barrier.test.ts` reads 1.5 s after a hit is a truck still
   tipping (measured 2026-12-25, `runWall` with `after` 10 s; the sedan, wagon, coupe, pickup and police car had no hub inside

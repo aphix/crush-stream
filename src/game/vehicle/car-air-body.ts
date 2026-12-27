@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { DeformableCar } from "./car.ts";
+import { REST_SPEED } from "../kernel/constants.ts";
 import { HIT_SIZE, PQ_BODY, PQ_SIZE } from "../world/surfaces.ts";
 import { ASKER } from "../world/prism.ts";
 import { carFrame, type CarFrame } from "./car-rig.ts";
@@ -161,7 +162,6 @@ export const CLEAR_ROUND = 1e-6;
 export const PASSES = 12;
 /** Passes for a body at rest (what a slice's gravity leaves it, under `REST_SPEED`, as `loose-step.ts` counts rest): 12 left the car-on-car friction unconverged (rebuilt from 0 every slice), and the house of cards' top car crept 0.13 mm in 10 s on the residual. 24 passes crept, 48 stood still. ponytail: more passes at rest, not a warm start; a friction+normal warm start across slices if the rest cost shows in the cost rows. */
 export const REST_PASSES = 48;
-export const REST_SPEED = (2 * G) / 120;
 /** The speed (m/s) a body at rest parts from what it stands in (a wreck from the ground, a tyre from the face it pressed): under `REST_SPEED`, so it stays at rest and may sleep. */
 export const GROUND_LIFT_V = REST_SPEED / 3;
 /** The closing speed (m/s, 11 km/h) under which the car whose own motion carries it into another is pushing it, as a bumper nudge or a PIT's touch does: a push takes no crash for the pusher (the other car's rule is unchanged). A bumper takes 2.2 m/s undamaged; a taught PIT closes at matched speed. */
