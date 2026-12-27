@@ -32,6 +32,8 @@ import { moodOf } from "./civilian-mood.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { MOOD } from "./civilian-names.ts";
 import type { CityState } from "./civilian-state.ts";
+import { placeCalls } from "./feed-signs.ts";
+import { SIGN_CALL } from "./resident-spine.ts";
 import { carStandsAt } from "./society-cars.ts";
 import { ageOf } from "./society-day.ts";
 import { VENUE, isHourIn, isOutdoorPurpose } from "./society-venues.ts";
@@ -173,8 +175,11 @@ function nearestDweller(state: CityState, resident: number, current: number, tic
   return best;
 }
 
-function neighbourDoor(state: CityState, resident: number, current: number, tick: number): number {
-  const neighbour = nearestDweller(state, resident, current, tick, (_, place) => state.index.kindOf[place] === PLACE_KIND.home && place !== current && distanceBetween(state, current, place) <= NEIGHBOUR_REACH);
+/** The door of the nearest neighbour at home: one whose sign draws `call` before the others (a baby's banner a chat, a party a row). */
+function neighbourDoor(state: CityState, resident: number, current: number, tick: number, call: number): number {
+  const isNear = (_: number, place: number) => state.index.kindOf[place] === PLACE_KIND.home && place !== current && distanceBetween(state, current, place) <= NEIGHBOUR_REACH;
+  const called = nearestDweller(state, resident, current, tick, (other, place) => isNear(other, place) && placeCalls(state, place, call, tick));
+  const neighbour = called !== -1 ? called : nearestDweller(state, resident, current, tick, isNear);
   state.scratchPartner = neighbour;
   return neighbour === -1 ? NO_PLACE : intAt(state, neighbour, RESIDENT_INT.place);
 }
@@ -228,7 +233,7 @@ function targetPlace(state: CityState, resident: number, row: InteractionRow, cu
     case TARGET.ownDoor:
       return intAt(state, resident, RESIDENT_INT.home);
     case TARGET.neighbour:
-      return neighbourDoor(state, resident, current, tick);
+      return neighbourDoor(state, resident, current, tick, row.purpose === PURPOSE.argue ? SIGN_CALL.anger : SIGN_CALL.visit);
     case TARGET.shopDoor: {
       const shop = nearestOpenVenue(state, VENUE.shop, current, tick, hour);
       return shop !== NO_PLACE ? shop : nearestOpenVenue(state, VENUE.supermarket, current, tick, hour);

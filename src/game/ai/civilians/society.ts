@@ -50,6 +50,7 @@ import { buildMapIndex } from "./civilian-map-index.ts";
 import { FAMILY_NAMES, FEMALE_NAMES, MALE_NAMES, NAME_NONE, castTitleIndex, jobTitlesOf } from "./civilian-names.ts";
 import { CityState, commitResident, retractResident } from "./civilian-state.ts";
 import { castHomesOf, resolveCast } from "./civilian-story.ts";
+import { raiseStandingSigns } from "./feed-signs.ts";
 import { rollNeeds } from "./needs.ts";
 import { giveBody } from "./civilian-body.ts";
 import type { PedestrianSignals } from "./civilian-signals.ts";
@@ -297,5 +298,6 @@ export function createCityState(seed: number, map: OpenWorldMap, playableResiden
   }
   giveStartingJobs(state, cast.length, id);
   giveStartingCriminals(state, cast.length, id);
+  raiseStandingSigns(state);
   return state;
 }

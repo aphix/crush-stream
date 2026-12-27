@@ -1,5 +1,5 @@
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
-import { dayOf } from "./civilian-clock.ts";
+import { dayOf, hourOfDay } from "./civilian-clock.ts";
 import {
   AFRAID_FEAR,
   CAST_NAME_BASE,
@@ -35,6 +35,7 @@ import {
 } from "./civilian-names.ts";
 import { purposeNow } from "./civilian-leg.ts";
 import { isRunDown, type CityState } from "./civilian-state.ts";
+import { signLines } from "./feed-signs.ts";
 import { ageOf } from "./society-day.ts";
 import { evolveNeeds, topNeed } from "./needs.ts";
 import { stressOf } from "./civilian-body.ts";
@@ -144,6 +145,7 @@ function historyText(state: CityState, code: number, subject: number): string {
     case EVENT_CODE.stayedAway: return `stayed away from work at ${place()}`;
     case EVENT_CODE.hungover: return "woke with a hangover";
     case EVENT_CODE.partedFight: return `broke up a fight outside ${place()}`;
+    case EVENT_CODE.keptAwake: return `was kept up by the party at ${place()}`;
     default: return "";
   }
 }
@@ -188,6 +190,7 @@ export function buildingLines(state: CityState, place: number, tick: number): { 
   const lines: string[] = [KIND_WORDS[entry.kind]!];
   if (here.length > 0) lines.push(`${entry.kind === PLACE_KIND.home ? "lives here" : "works here"}: ${namesOf(state, here)}`);
   if (!(state.closedUntilTick[place]! <= tick)) lines.push("closed after a wreck");
+  lines.push(...signLines(state, place, tick, hourOfDay(tick, state.startHour)));
   visits.sort((first, second) => second.tick - first.tick);
   for (const visit of visits.slice(0, LISTED_VISITS)) lines.push(visit.text);
   return { title: entry.name, lines };

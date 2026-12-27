@@ -11,7 +11,7 @@ import { releaseSeat } from "./society-seats.ts";
  */
 export type ToCivilianWorker = { kind: "init"; seed: number; playableResidents: number; map: OpenWorldMap; signals: boolean } | { kind: "plan"; tick: number; events: Float64Array };
 
-/** What one tick changed: the residents whose rows changed with their integer rows, float rows and the path nodes of those on a leg (in row order), the places whose closing changed as (place, closed until tick) pairs, and the whole fear field when it moved (else empty). */
+/** What one tick changed: the residents whose rows changed with their integer rows, float rows and the path nodes of those on a leg (in row order), the places whose closing changed as (place, closed until tick) pairs, the feed signs changed as (slot, sign, until tick) triples, and the whole fear field when it moved (else empty). */
 export type TickAnswer = {
   tick: number;
   residents: Int32Array;
@@ -19,17 +19,34 @@ export type TickAnswer = {
   floats: Float32Array;
   paths: Uint16Array;
   closures: Int32Array;
+  signs: Int32Array;
   fear: Float32Array;
 };
+
+/** Numbers a changed sign takes in an answer: its slot, the sign, the tick it comes down. */
+const SIGN_FIELDS = 3;
 
 export type FromCivilianWorker = { kind: "answer"; answer: TickAnswer } | { kind: "failed"; message: string };
 
 /** The buffers of an answer, for the transfer list. */
 export function answerBuffers(answer: TickAnswer): ArrayBuffer[] {
-  return [answer.residents.buffer, answer.ints.buffer, answer.floats.buffer, answer.paths.buffer, answer.closures.buffer, answer.fear.buffer].filter((buffer): buffer is ArrayBuffer => buffer instanceof ArrayBuffer);
+  return [answer.residents.buffer, answer.ints.buffer, answer.floats.buffer, answer.paths.buffer, answer.closures.buffer, answer.signs.buffer, answer.fear.buffer].filter((buffer): buffer is ArrayBuffer => buffer instanceof ArrayBuffer);
 }
 
-/** Packs what the step changed (the dirty rows, closings, fear) into an answer and clears the change marks. */
+function packSigns(state: CityState): Int32Array {
+  const signs = new Int32Array(state.signChangeCount * SIGN_FIELDS);
+  for (let at = 0; at < state.signChangeCount; at++) {
+    const slot = state.signChanges[at]!;
+    signs[at * SIGN_FIELDS] = slot;
+    signs[at * SIGN_FIELDS + 1] = state.signOf[slot]!;
+    signs[at * SIGN_FIELDS + 2] = state.signUntil[slot]!;
+    state.signMark[slot] = 0;
+  }
+  state.signChangeCount = 0;
+  return signs;
+}
+
+/** Packs what the step changed (the dirty rows, closings, signs, fear) into an answer and clears the change marks. */
 export function buildAnswer(state: CityState, tick: number): TickAnswer {
   const count = state.dirtyCount;
   let pathNodes = 0;
@@ -41,6 +58,7 @@ export function buildAnswer(state: CityState, tick: number): TickAnswer {
     floats: new Float32Array(count * RESIDENT_FLOAT_STRIDE),
     paths: new Uint16Array(pathNodes),
     closures: state.closureChanges.slice(0, state.closureCount * 2),
+    signs: packSigns(state),
     fear: state.fearDirty ? state.fear.slice() : new Float32Array(0),
   };
   let pathAt = 0;
@@ -93,6 +111,11 @@ export function applyAnswer(state: CityState, answer: TickAnswer): void {
     commitResident(state, resident);
   }
   for (let at = 0; at < answer.closures.length; at += 2) state.closedUntilTick[answer.closures[at]!] = answer.closures[at + 1]!;
+  for (let at = 0; at < answer.signs.length; at += SIGN_FIELDS) {
+    state.signOf[answer.signs[at]!] = answer.signs[at + 1]!;
+    state.signUntil[answer.signs[at]!] = answer.signs[at + 2]!;
+    state.signVersion++;
+  }
   if (answer.fear.length > 0) state.fear.set(answer.fear);
   completeEvents(state, answer.tick);
   state.nextTick = answer.tick + 1;

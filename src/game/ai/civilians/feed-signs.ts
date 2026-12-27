@@ -1,0 +1,118 @@
+import { PLACE_NAMES } from "./civilian-cast.ts";
+import { NEVER_TICK, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import type { CityState } from "./civilian-state.ts";
+import { traitOf } from "./civilian-traits.ts";
+import { ANYONE, AT, LOG_SHOWN, SIGN, WALK_SHOWN, type Raise, type Shown } from "./feed-shown.ts";
+import { codesOf, LOG_EVENTS, NEEDS, PURPOSES, SIGN_SPOTS, SIGNS } from "./resident-spine.ts";
+import { isHourIn } from "./society-venues.ts";
+
+const SIGN_ROWS = Object.values(SIGNS);
+const SPOT = codesOf(SIGN_SPOTS);
+/** Slots a place has in `CityState.signOf`: one a spot. */
+export const SIGN_SPOT_COUNT = Object.keys(SIGN_SPOTS).length;
+/** Per sign, the spot it takes. */
+const SPOT_OF = Uint8Array.from(SIGN_ROWS, (row) => SPOT[row.spot]);
+
+const SHOWN: Readonly<Record<string, Shown | undefined>> = { ...LOG_SHOWN, ...WALK_SHOWN };
+const NOTHING: Shown = {};
+/** What each life log code leaves, the events first and then the walks, as the codes run. */
+const SHOWN_BY_CODE: readonly Shown[] = [...Object.keys(LOG_EVENTS), ...Object.keys(NEEDS), ...Object.keys(PURPOSES)].map((id) => SHOWN[id] ?? NOTHING);
+
+function intAt(state: CityState, resident: number, field: number): number {
+  return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
+}
+
+/** The house the pirate radio broadcasts from, or none. */
+function radioHome(state: CityState): number {
+  for (let host = 0; host < state.cast.length; host++) if (state.cast[host]!.member.trait === "radio") return state.cast[host]!.home;
+  return NO_PLACE;
+}
+
+function placeFor(state: CityState, resident: number, at: number, subject: number): number {
+  if (at === AT.there) return subject;
+  if (at === AT.radio) return radioHome(state);
+  return intAt(state, resident, at === AT.work ? RESIDENT_INT.work : RESIDENT_INT.home);
+}
+
+function isSignPlace(state: CityState, place: number): boolean {
+  return place >= 0 && place < state.index.placeCount && state.index.doorNode[place]! >= 0;
+}
+
+function put(state: CityState, slot: number, sign: number, until: number): void {
+  if (state.signOf[slot] === sign && state.signUntil[slot] === until) return;
+  state.signOf[slot] = sign;
+  state.signUntil[slot] = until;
+  state.signVersion++;
+  if (state.signMark[slot] === 1) return;
+  state.signMark[slot] = 1;
+  state.signChanges[state.signChangeCount++] = slot;
+}
+
+/** Puts `sign` up at `place` from `tick`, in place of what holds its spot; nothing at a place with no door on the walk graph. */
+export function raiseSign(state: CityState, place: number, sign: number, tick: number): void {
+  if (!isSignPlace(state, place)) return;
+  const { hours } = SIGN_ROWS[sign]!;
+  put(state, place * SIGN_SPOT_COUNT + SPOT_OF[sign]!, sign, hours === 0 ? NEVER_TICK : tick + hours * TICKS_PER_GAME_HOUR);
+}
+
+function lowerSign(state: CityState, place: number, sign: number): void {
+  if (!isSignPlace(state, place)) return;
+  const slot = place * SIGN_SPOT_COUNT + SPOT_OF[sign]!;
+  if (state.signOf[slot] === sign) put(state, slot, SIGN.none, 0);
+}
+
+function isFor(state: CityState, resident: number, row: Raise): boolean {
+  if (row.gender !== ANYONE && row.gender !== intAt(state, resident, RESIDENT_INT.gender)) return false;
+  if (row.trait === ANYONE) return true;
+  const trait = traitOf(state, resident, row.trait);
+  return intAt(state, resident, RESIDENT_INT.species) === SPECIES.person && trait >= row.from && trait <= row.to;
+}
+
+/** Puts up what line `code` of `resident`'s life log leaves in the street (`subject`: the line's place or name). */
+export function raiseFeedSigns(state: CityState, resident: number, code: number, subject: number, tick: number): void {
+  const { signs, lowers } = SHOWN_BY_CODE[code]!;
+  if (lowers !== undefined) lowerSign(state, placeFor(state, resident, lowers.at, subject), lowers.sign);
+  if (signs === undefined) return;
+  for (let at = 0; at < signs.length; at++) {
+    const row = signs[at]!;
+    if (isFor(state, resident, row)) raiseSign(state, placeFor(state, resident, row.at, subject), row.sign, tick);
+  }
+}
+
+/** The signs that stand for good: the pirate radio's mast and Sal's coop. */
+export function raiseStandingSigns(state: CityState): void {
+  raiseSign(state, radioHome(state), SIGN.mast, 0);
+  raiseSign(state, state.index.placeByName.get(PLACE_NAMES.salCoop) ?? NO_PLACE, SIGN.coop, 0);
+}
+
+/** The sign seen in `slot` (a place's spots in a row, `SIGN_SPOT_COUNT` a place) at `tick`, in hour `hour` of the day; 0 for none. */
+export function signAt(state: CityState, slot: number, tick: number, hour: number): number {
+  const sign = state.signOf[slot]!;
+  if (sign === SIGN.none || state.signUntil[slot]! <= tick) return SIGN.none;
+  const { by } = SIGN_ROWS[sign]!;
+  return by === null || isHourIn(hour, by[0], by[1]) ? sign : SIGN.none;
+}
+
+/** Whether a sign up at `place` draws `call` (`SIGN_CALL`) from the neighbours, at any hour: a party still angers them the morning after. */
+export function placeCalls(state: CityState, place: number, call: number, tick: number): boolean {
+  for (let slot = place * SIGN_SPOT_COUNT; slot < (place + 1) * SIGN_SPOT_COUNT; slot++) {
+    if (SIGN_ROWS[state.signOf[slot]!]!.call === call && state.signUntil[slot]! > tick) return true;
+  }
+  return false;
+}
+
+/** Whether music plays at `place`: a party's lights are lit. */
+export function isLoud(state: CityState, place: number, tick: number, hour: number): boolean {
+  const first = place * SIGN_SPOT_COUNT;
+  return signAt(state, first + SPOT.line, tick, hour) === SIGN.party || signAt(state, first + SPOT.roof, tick, hour) === SIGN.deckLights;
+}
+
+/** The look-at panel's lines for the signs seen at `place`. */
+export function signLines(state: CityState, place: number, tick: number, hour: number): string[] {
+  const lines: string[] = [];
+  for (let slot = place * SIGN_SPOT_COUNT; slot < (place + 1) * SIGN_SPOT_COUNT; slot++) {
+    const sign = signAt(state, slot, tick, hour);
+    if (sign !== SIGN.none) lines.push(SIGN_ROWS[sign]!.words);
+  }
+  return lines;
+}
