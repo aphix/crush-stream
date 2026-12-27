@@ -533,7 +533,8 @@ export class MoverFleet {
     const heading = spots.heading[this.leaves[slot]!]!;
     const dirX = HEADING_DX[heading]!;
     const dirZ = HEADING_DZ[heading]!;
-    const gap = this.seconds - this.waitsFrom[slot]! > PULL_OUT_GAP.patience ? PULL_OUT_GAP.least : PULL_OUT_GAP.wanted;
+    const isPatient = this.seconds - this.waitsFrom[slot]! <= PULL_OUT_GAP.patience;
+    const gap = isPatient ? PULL_OUT_GAP.wanted : PULL_OUT_GAP.least;
     for (let index = 0; index < snaps.length; index++) {
       const other = snaps[index]!;
       if (other.id === id) continue;
@@ -541,6 +542,7 @@ export class MoverFleet {
       const dz = other.z - me.z;
       const along = dx * dirX + dz * dirZ;
       const speed = other.vx * dirX + other.vz * dirZ;
+      if (!isPatient && along <= -PULL_OUT_GAP.behind && Math.abs(speed) < STANDING_SPEED) continue;
       if (Math.abs(speed) >= MOVING_SPEED && along * speed > 0 && Math.abs(along) > FOLLOW_GAP) continue;
       const offLane = dx * dirZ - dz * dirX - (network.parkingOffset - network.laneOffset);
       const comesBack = speed >= MOVING_SPEED && offLane > 0 && offLane <= 2 * network.laneOffset + PATH_REACH;

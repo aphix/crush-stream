@@ -709,6 +709,13 @@ describe("given a car told to leave its kerb space while the player's car drives
     expect(left, "it went").toBeLessThan(25);
   });
 
+  it("when a car stands close up behind it, waiting for it to be gone, then it goes after a while all the same (the two waited for each other for good); one beside it holds it as long as it stands there", () => {
+    const { left } = told({ from: -5, speed: 0 }, 30);
+    expect(left, "seconds it waited").toBeGreaterThan(15);
+    expect(left, "it went").toBeLessThan(25);
+    expect(told({ from: -2, speed: 0 }, 30).left, "one beside it").toBe(Infinity);
+  });
+
   it("when cars come one after another with 2 s between them, then it waits 20 s for a longer gap and then takes one of those; with 0.7 s between them it takes none", () => {
     const { left } = told({ from: -100, speed: 20, every: 2.5 }, 30);
     expect(left, "it waited for a longer gap").toBeGreaterThan(20);
