@@ -43,8 +43,8 @@ const UP_THE_ARM = [0, 1, 0] as const;
 const WEAPON = { hands: 1, carry: "aimed", grip: [0, 0.075, 0], round: 0, up: DOWN_THE_ARM, uses: 0, useSeconds: 0, throwSpeed: 0, setDown: false, litter: null } as const;
 /** What a drink shares: it stands in the hand, thumb up. A sip is 0.3 s up, 0.5 s at the mouth and 0.4 s down (`raisedAt`). Tuned by feel. */
 const DRINK = { hands: 1, carry: "upright", up: TO_THUMB, use: "sip", useSeconds: 1.2, setDown: true } as const;
-/** A thing `round` m in radius lies against the palm, its middle that far out of it. */
-const against = (round: number) => ({ grip: [round, 0, 0], round }) as const;
+/** A thing `round` m in radius lies against the palm, its middle that far out of it and a little toward the thumb, which then has it to lie on. */
+const against = (round: number) => ({ grip: [round, 0, 0.015], round }) as const;
 /** What fills both hands. */
 const LOAD = { hands: 2, carry: "front", grip: [0, -0.08, 0.02], round: 0, up: TO_THUMB, use: "none", uses: 0, useSeconds: 0, setDown: true, litter: null } as const;
 

@@ -68,6 +68,8 @@ export class OpenWorldThings {
   private readonly state = new Uint8Array(SLOTS);
   private readonly id = new Uint8Array(SLOTS);
   private readonly actor = new Int8Array(SLOTS);
+  /** 1 once it has struck somebody or something on its way: from then on only what is solid stops it, or it would hang on whoever is under it. */
+  private readonly struck = new Uint8Array(SLOTS);
   private readonly pos = new Float64Array(3 * SLOTS);
   private readonly vel = new Float64Array(3 * SLOTS);
   /** Where one being lowered came from and goes to. */
@@ -117,6 +119,7 @@ export class OpenWorldThings {
     this.id[slot] = id;
     this.tipped[slot] = 0;
     this.age[slot] = 0;
+    this.struck[slot] = 0;
     this.car[slot] = -1;
     from.toArray(this.pos, 3 * slot);
     return slot;
@@ -211,7 +214,11 @@ export class OpenWorldThings {
     ray.dirX = vel[at]! / speed;
     ray.dirY = vel[at + 1]! / speed;
     ray.dirZ = vel[at + 2]! / speed;
-    const free = Math.min(this.host.thrownAt(this.actor[slot]!, ray, way + BALL) - BALL, this.host.sightClear(ray.eyeX, ray.eyeY, ray.eyeZ, ray.dirX, ray.dirY, ray.dirZ, way, BALL));
+    const clear = this.host.sightClear(ray.eyeX, ray.eyeY, ray.eyeZ, ray.dirX, ray.dirY, ray.dirZ, way, BALL);
+    const range = way + BALL;
+    const met = this.struck[slot] === 1 ? range : this.host.thrownAt(this.actor[slot]!, ray, range);
+    if (met < range) this.struck[slot] = 1;
+    const free = Math.min(met - BALL, clear);
     const gone = Math.max(0, Math.min(way, free));
     pos[at] = pos[at]! + ray.dirX * gone;
     pos[at + 1] = pos[at + 1]! + ray.dirY * gone;
@@ -222,7 +229,7 @@ export class OpenWorldThings {
     if (over <= 0) {
       pos[at + 1] = pos[at + 1]! - over;
       this.land(slot);
-    } else if (gone < way) {
+    } else if (met < range || clear < way) {
       if (vel[at + 1]! < 0 && this.host.sightClear(pos[at]!, pos[at + 1]!, pos[at + 2]!, 0, -1, 0, UNDER, BALL) < UNDER) this.land(slot);
       else {
         vel[at] = -BOUNCE_BACK * vel[at]!;
@@ -269,18 +276,21 @@ export class OpenWorldThings {
     this.carWas[2 * slot + 1] = where.z;
   }
 
-  /** What stands on a car falls off it once the car moves. */
+  /** What stands on a car falls once the car has driven out from under it. */
   private ride(slot: number): void {
     const where = this.host.carAt(this.car[slot]!);
     if (where !== null && hypot3(where.x - this.carWas[2 * slot]!, 0, where.z - this.carWas[2 * slot + 1]!) < CAR_MOVED) return;
     const { pos } = this;
     const at = 3 * slot;
+    const under = this.halfHeight(this.id[slot]!, this.tipped[slot]!) + UNDER;
+    if (this.host.sightClear(pos[at]!, pos[at + 1]!, pos[at + 2]!, 0, -1, 0, under, BALL) < under) return;
     this.car[slot] = -1;
     // Somebody else has had it meanwhile.
     if (this.state[slot] === GONE && heldItem(this.id[slot]!).litter !== null && !this.host.cityHas(pos[at]!, pos[at + 2]!)) return;
     this.host.gone(pos[at]!, pos[at + 2]!);
     this.state[slot] = FLYING;
     this.age[slot] = 0;
+    this.struck[slot] = 0;
     _still.toArray(this.vel, at);
     this.tipTo[slot] = ON_ITS_SIDE;
     this.tipRate[slot] = FALL_TURN;

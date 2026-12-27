@@ -971,7 +971,7 @@ function watchedHands() {
   const seen: { what: string; id: number; at: THREE.Vector3 }[] = [];
   const art = new HeldArt();
   const hands = new RemoteHands({
-    pose: (_car, _id, _use, out) => out.makeTranslation(HAND_AT) === out,
+    pose: (_car, _id, out) => out.makeTranslation(HAND_AT) === out,
     hold: () => {},
     thrown: (_car, id, _from, v) => void seen.push({ what: v.length() === 0 ? "dropped" : "thrown", id, at: v.clone() }),
     stood: (_car, id, _from, to) => void seen.push({ what: "stood", id, at: to.clone() }),

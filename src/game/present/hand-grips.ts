@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { detCos, detSin } from "../kernel/physics-core.js";
-import { heldItem, PALM_OUT, PALM_UP } from "../world/openworld/held-items.ts";
+import { heldItem, isWeapon, PALM_OUT, PALM_UP } from "../world/openworld/held-items.ts";
 import { SIP } from "./civilian-anim-rig.ts";
 import { HOLDING } from "./hand-close.ts";
 import { PARTS } from "./ragdoll-body.ts";
@@ -9,8 +9,9 @@ import { smoothstep } from "./walker-math.ts";
 /** What poses bodies: the ragdoll pool's dummies, the crowd or the players drawn as figures. False: nothing draws that body. */
 export type Bodies = {
   partPoint(body: number, part: number, rest: THREE.Vector3, out: THREE.Vector3): unknown;
-  /** `DummyMesh.closeHand`. */
-  closeHand(body: number, round: number, axis: THREE.Vector3): void;
+  /** `DummyMesh.closeHand` and `DummyMesh.palmRest`. */
+  closeHand(body: number, id: number, axis: THREE.Vector3): void;
+  palmRest(body: number, out: THREE.Vector3): void;
 };
 
 /** The other hand's part (`PARTS`). */
@@ -34,7 +35,15 @@ const ONE = new THREE.Vector3(1, 1, 1);
 /** Where the origin of thing `id`'s shape is in the hands of body `body` of `bodies` as it is posed now, facing `yaw`, into `out`: the one place a grip becomes a point. False while nothing draws the body. */
 export function palmOf(bodies: Bodies, body: number, id: number, yaw: number, out: THREE.Vector3): boolean {
   const { hands, grip } = heldItem(id);
-  if (hands === 1) return bodies.partPoint(body, HOLDING, _rest.set(PALM_OUT - grip[0], PALM_UP + grip[1], grip[2]), out) !== false;
+  if (hands === 1) {
+    // A weapon's grip is where the man's hand has it in every hand.
+    if (isWeapon(id)) _rest.set(PALM_OUT, PALM_UP, 0);
+    else bodies.palmRest(body, _rest);
+    _rest.x -= grip[0];
+    _rest.y += grip[1];
+    _rest.z += grip[2];
+    return bodies.partPoint(body, HOLDING, _rest, out) !== false;
+  }
   if (bodies.partPoint(body, HOLDING, _rest.set(PALM_OUT, PALM_UP, 0), out) === false || bodies.partPoint(body, OTHER, _rest.set(-PALM_OUT, PALM_UP, 0), _left) === false) return false;
   out.add(_left).multiplyScalar(0.5);
   out.x += grip[2] * detSin(yaw);
@@ -64,14 +73,17 @@ export function unseenPalm(id: number, place: { x: number; y: number; z: number;
   forearm.z = cos;
 }
 
-/** Thing `id` as it is in the hand of body `body`, facing `yaw`, `use` through a use of it (`ActivityPose.use`), into `out`, the hand closed round it; false while nothing draws the body. */
-export function poseHeld(bodies: Bodies, body: number, id: number, yaw: number, use: number, out: THREE.Matrix4): boolean {
-  if (!palmOf(bodies, body, id, yaw, _at)) return false;
+/** How somebody stands who holds a thing: the way he faces (rad), and how far through a use of it he is (`ActivityPose.use`). Kept by who asks: a double handed across a call is boxed. */
+export type Holder = { yaw: number; use: number };
+
+/** Thing `id` as it is in the hand of body `body`, who stands as `holder` says, into `out`, the hand closed round it; false while nothing draws the body. */
+export function poseHeld(bodies: Bodies, body: number, id: number, holder: Holder, out: THREE.Matrix4): boolean {
+  if (!palmOf(bodies, body, id, 0, _at)) return false;
   const { carry, round } = heldItem(id);
   if (carry === "ear") turnWithHand(bodies, body, id);
-  else _turn.setFromEuler(_euler.set(carry === "upright" ? -SIP.tilt * raisedAt(use) ** 2 : carry === "pole" ? -POLE_LEAN : 0, yaw, 0, "YXZ"));
+  else _turn.setFromEuler(_euler.set(carry === "upright" ? -SIP.tilt * raisedAt(holder.use) ** 2 : carry === "pole" ? -POLE_LEAN : 0, holder.yaw, 0, "YXZ"));
   // Round things have their own up as their axis; what hangs hangs from a bar across the hand.
-  if (round > 0) bodies.closeHand(body, round, (carry === "hanging" ? _y.set(0, 0, 1) : _y.set(0, 1, 0)).applyQuaternion(_turn));
+  if (round > 0) bodies.closeHand(body, id, (carry === "hanging" ? _y.set(0, 0, 1) : _y.set(0, 1, 0)).applyQuaternion(_turn));
   out.compose(_at, _turn, ONE);
   return true;
 }

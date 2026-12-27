@@ -62,7 +62,7 @@ import { CENTIMETRES_PER_METRE, DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS } from
 import { NO_FLOOR } from "../world/ground.ts";
 import { LITTER, PIECE, PIECE_INTS } from "../ai/civilians/litter-table.ts";
 import { litterKindAt, litterNear } from "../ai/civilians/society-litter.ts";
-import { type Bodies, poseHeld } from "../present/hand-grips.ts";
+import { type Bodies, type Holder, poseHeld } from "../present/hand-grips.ts";
 import { HELD, heldItem, itemOfLitter, type LitterName } from "../world/openworld/held-items.ts";
 import { OpenWorldGaze } from "./engine-openworld-gaze.ts";
 import { OpenWorldMinds } from "./engine-openworld-minds.ts";
@@ -131,7 +131,8 @@ type CrowdArt = {
   /** Where a point of a row's part was last posed (`CivilianArt.partPoint`); art that poses no bodies leaves it. */
   partPoint?(row: number, part: number, rest: THREE.Vector3, out: THREE.Vector3): boolean;
   /** A row's hand closes round what it holds (`CivilianArt.closeHand`). */
-  closeHand?(row: number, round: number, axis: THREE.Vector3): void;
+  closeHand?(row: number, id: number, axis: THREE.Vector3): void;
+  palmRest?(row: number, out: THREE.Vector3): void;
   update(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number, held?: Uint8Array | null): void;
   dispose(): void;
 };
@@ -488,14 +489,18 @@ export class OpenWorldDirector {
   /** The players drawn as figures (this machine's own too), by their car, for a hand's place. */
   readonly playerFigures: Bodies = {
     partPoint: (car, part, rest, out) => this.playersArt?.partPoint?.(car, part, rest, out) === true,
-    closeHand: (car, round, axis) => this.playersArt?.closeHand?.(car, round, axis),
+    closeHand: (car, id, axis) => this.playersArt?.closeHand?.(car, id, axis),
+    palmRest: (car, out) => this.playersArt?.palmRest?.(car, out),
   };
 
   /** The crowd's figures, for a hand's place. */
   private readonly figures: Bodies = {
     partPoint: (row, part, rest, out) => this.art?.partPoint?.(row, part, rest, out) === true,
-    closeHand: (row, round, axis) => this.art?.closeHand?.(row, round, axis),
+    closeHand: (row, id, axis) => this.art?.closeHand?.(row, id, axis),
+    palmRest: (row, out) => this.art?.palmRest?.(row, out),
   };
+
+  private readonly holder: Holder = { yaw: 0, use: 0 };
 
   /** What resident `resident` holds as she is drawn, by her body in `pool` where she has one, into `out`; false for empty hands or nobody drawn. */
   heldBy(resident: number, pool: Bodies, out: THREE.Matrix4): boolean {
@@ -503,7 +508,9 @@ export class OpenWorldDirector {
     const id = poses.held[resident]!;
     if (id === HELD.none || poses.shown[resident] === 0) return false;
     const slot = this.bodies?.slotOf(resident) ?? -1;
-    return slot >= 0 ? poseHeld(pool, slot, id, poses.yaw[resident]!, poses.use[resident]!, out) : poseHeld(this.figures, resident, id, poses.yaw[resident]!, poses.use[resident]!, out);
+    this.holder.yaw = poses.yaw[resident]!;
+    this.holder.use = poses.use[resident]!;
+    return slot >= 0 ? poseHeld(pool, slot, id, this.holder, out) : poseHeld(this.figures, resident, id, this.holder, out);
   }
 
   /** Authority: thing `id` a player let go of lies with its foot at (x, foot, z): it is the city's litter, if it is any. */

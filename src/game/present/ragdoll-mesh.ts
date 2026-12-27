@@ -6,7 +6,8 @@ import { PERSON_SPRAY } from "../match/look-data.ts";
 import { BODY_REACH_M, BARE, blendsTorsoAndArm, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, FLAGS_AT, isDrawn, KINDS_ATTRIBUTE, ORBS_AT, PALETTE_AT, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHADES, SHAPE_WOMAN_ATTRIBUTE, skinPoint, WHISKERS } from "./dummy-rig.ts";
 import { dressRow } from "./dummy-dress.ts";
 import { BustSprings } from "./dummy-jiggle.ts";
-import { CLOSED_AT, closeHand, HOLDING, LEAN_OUT_AT, LEAN_UP_AT } from "./hand-close.ts";
+import { armShort, CLOSED_AT, closeHand, HOLDING, LEAN_OUT_AT, LEAN_UP_AT, palmRest } from "./hand-close.ts";
+import { heldItem } from "../world/openworld/held-items.ts";
 import { applyDolls } from "./dummy-shader.ts";
 import { dummyGeometry } from "./dummy-skin.ts";
 import { SEAT_TABLE_SIZE, seatTableOf } from "./dummy-seat.ts";
@@ -361,8 +362,17 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     return out.copy(rest).applyQuaternion(_q.fromArray(this.rows, at + 4)).add(_o.fromArray(this.rows, at)).applyMatrix4(this.matrixWorld);
   }
 
-  /** The hand that holds things of slot `s`, as posed now, is closed round something `round` m in radius whose axis is the unit `axis` in the world, until it is posed again. */
-  closeHand(s: number, round: number, axis: THREE.Vector3): void {
+  /** The middle of the holding palm's skin of slot `s` as it stands at rest, into `out`; and how much shorter (m) that arm is than the rig's. */
+  palmRest(s: number, out: THREE.Vector3): void {
+    palmRest(this.flagsOf(s), out);
+  }
+
+  armShort(s: number): number {
+    return armShort(this.flagsOf(s));
+  }
+
+  /** The hand that holds things of slot `s`, as posed now, is closed round thing `id` (`HeldItem.round`), whose axis is the unit `axis` in the world, until it is posed again. */
+  closeHand(s: number, id: number, axis: THREE.Vector3): void {
     const row = s * ROW_TEXELS;
     _o.copy(axis).applyQuaternion(_q.fromArray(this.rows, (row + CLOSED_AT + 1) * 4).conjugate());
     // An axis along the hand's own length or thickness has no lean: the hand closes round one it can close round.
@@ -370,7 +380,7 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     const leanOut = _o.x / toThumb;
     const leanUp = _o.y / toThumb;
     // What a hand's breadth sees of a leaning round thing is an oval, this much longer than its radius.
-    this.rows[(row + CLOSED_AT) * 4 + 3] = round * Math.sqrt(1 + leanOut * leanOut + leanUp * leanUp);
+    this.rows[(row + CLOSED_AT) * 4 + 3] = heldItem(id).round * Math.sqrt(1 + leanOut * leanOut + leanUp * leanUp);
     this.rows[(row + LEAN_OUT_AT) * 4 + 3] = leanOut;
     this.rows[(row + LEAN_UP_AT) * 4 + 3] = leanUp;
     this.dolls.needsUpdate = true;

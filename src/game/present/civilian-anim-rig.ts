@@ -9,6 +9,8 @@ export type PoseSink = {
   /** The seat tables (`dummy-seat.ts`) and where slot `slot`'s starts: a sink without them seats a stoop sitter as any other. */
   seatTables?: Float32Array;
   seatAt?(slot: number): number;
+  /** How much shorter (m) slot `slot`'s arms are than the rig's (`DummyMesh.armShort`). */
+  armShort?(slot: number): number;
 };
 
 const TORSO_PART = 0;

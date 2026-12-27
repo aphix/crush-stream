@@ -19,6 +19,11 @@ const DEEPEST = 0.006;
 /** A weapon's grip and a load's middle are this near (m) their own shape. */
 const AT_ITS_GRIP = 0.03;
 
+/** The head's part, the lips on it at rest (m), and the near edge of a cup's lid about its middle. */
+const HEAD = 1;
+const LIPS = new THREE.Vector3(0, 1.51, 0.12);
+const RIM = new THREE.Vector3(0, 0.067, -0.042);
+
 const ALONG = new THREE.Vector3(0.123, 0.456, 0.881).normalize();
 const _hit = new THREE.Vector3();
 const _normal = new THREE.Vector3();
@@ -45,9 +50,11 @@ function against(shape: THREE.BufferGeometry, point: THREE.Vector3): { inside: b
 function grip(id: number, look: DriverLook, use: number): { nearest: number; deepest: number } {
   const figure = figureAs({ held: id, use }, false, look);
   const thing = new THREE.Matrix4();
-  expect(poseHeld(figure.mesh, figure.slot, id, 0, use, thing), "it is in the hand").toBe(true);
+  expect(poseHeld(figure.mesh, figure.slot, id, { yaw: 0, use }, thing), "it is in the hand").toBe(true);
   const { position, drawn } = posedOf(figure);
-  const palm = figure.mesh.partPoint(figure.slot, HOLDING, new THREE.Vector3(PALM_OUT, PALM_UP, 0), new THREE.Vector3());
+  const palm = new THREE.Vector3();
+  figure.mesh.palmRest(figure.slot, palm);
+  figure.mesh.partPoint(figure.slot, HOLDING, palm, palm);
   const intoThing = thing.invert();
   const skin = new THREE.Vector3();
   const found = { nearest: Infinity, deepest: 0 };
@@ -77,6 +84,14 @@ describe("given the table of what hands hold", () => {
       expect(nearest, "nearest skin (m)").toBeLessThan(TOUCHES);
       expect(deepest, "deepest skin (m)").toBeLessThan(DEEPEST);
     });
+
+    it("when it is a cup at the lips, then the rim is within 4 cm of them, though a woman's arm is shorter than the rig's", () => {
+      const figure = figureAs({ held: HELD.cup, use: 0.5 }, false, PEOPLE[who]);
+      const cup = new THREE.Matrix4();
+      poseHeld(figure.mesh, figure.slot, HELD.cup, { yaw: 0, use: 0.5 }, cup);
+      const lips = figure.mesh.partPoint(figure.slot, HEAD, LIPS, new THREE.Vector3());
+      expect(RIM.clone().applyMatrix4(cup).distanceTo(lips), "the rim from the lips (m)").toBeLessThan(0.04);
+    });
   });
 
   it("when a load is held, then its middle is between the two palms and no farther from either than its own half width and a hand's breadth", () => {
@@ -96,7 +111,7 @@ describe("given somebody whose hand held a cup", () => {
   it("when he is posed again with nothing in it, then his fingers are as open as ever", () => {
     const loose = posedOf(figureAs({}, false, HIM)).position.slice();
     const holder = figureAs({ held: HELD.cup }, false, HIM);
-    poseHeld(holder.mesh, holder.slot, HELD.cup, 0, 0, new THREE.Matrix4());
+    poseHeld(holder.mesh, holder.slot, HELD.cup, { yaw: 0, use: 0 }, new THREE.Matrix4());
     const after = posedOf(figureAs({}, false, HIM)).position;
     expect(after.every((at, k) => at === loose[k]), "every vertex where it was").toBe(true);
   });

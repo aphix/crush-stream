@@ -6,7 +6,7 @@ import { CLIPS, EAR, type TrackSpec } from "./civilian-anim-clips.ts";
 import type { PoseSmoothing } from "./civilian-anim-smoothing.ts";
 import { FOREARM_LENGTH, HIP_X, HIP_Y, renderRig, setTorsoRotation, SHIN_LENGTH, SHOULDER_X, SIP, THIGH_LENGTH, UPPER_ARM_LENGTH, type PoseSink } from "./civilian-anim-rig.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
-import { type Carry, HELD, heldItem, isTasted } from "../world/openworld/held-items.ts";
+import { type Carry, HELD, heldItem, isTasted, isWeapon } from "../world/openworld/held-items.ts";
 import { STOOP } from "../world/openworld/openworld-facade-solids.ts";
 import type { Stoops } from "../world/openworld/openworld-stoops.ts";
 import { WALK_SPEED } from "./walker-locomotion.ts";
@@ -218,7 +218,7 @@ const RECOIL_AMPLITUDE = { calm: 0.7, jumpy: 1.3 } as const;
  * frame must allocate nothing, so doubles go through these slots and the functions take indices and objects: the two-bone solve's reach and answer, a car door's openness
  * and the reach's weight, and the pace and the amplitude of the person.
  */
-const scratch = new Float64Array(17);
+const scratch = new Float64Array(18);
 const SOLVE_UPPER = 0;
 const SOLVE_LOWER = 1;
 const SOLVE_FORWARD = 2;
@@ -236,6 +236,8 @@ const SEATED_DEPTH = 12;
 const RISER_SHIFT = 13;
 /** 1 while her seat is a stoop tread whose table the hips follow: her root stands on the tread, so no floor under the hips is added to it. */
 const ON_STOOP_SEAT = 14;
+/** How much shorter (m) than the rig's the arm is that reaches with what one hand holds: a thing goes where it goes whoever holds it. */
+const HOLD_SHORT = 17;
 const SEATED_HIP = 15;
 /** How far (0 to 1) she is walking up a stoop's steps (`readClimb`). */
 const CLIMB = 16;
@@ -651,7 +653,7 @@ function solveHands(): void {
     const lateral = target.x - sideSign(side) * SHOULDER_X;
     const horizontal = Math.sqrt(lateral * lateral + target.z * target.z);
     scratch[SOLVE_UPPER] = UPPER_ARM_LENGTH;
-    scratch[SOLVE_LOWER] = FOREARM_LENGTH;
+    scratch[SOLVE_LOWER] = side === HELD_SIDE ? FOREARM_LENGTH - scratch[HOLD_SHORT]! : FOREARM_LENGTH;
     scratch[SOLVE_FORWARD] = horizontal;
     scratch[SOLVE_DOWN] = SHOULDER_Y - HIP_Y - target.y;
     solveTwoBone();
@@ -829,6 +831,7 @@ export function poseActivity(sink: PoseSink, slot: number, pose: ActivityPose, s
   }
   reachForDoor(pose);
   restHands();
+  scratch[HOLD_SHORT] = isWeapon(pose.held) || heldItem(pose.held).hands === 2 ? 0 : (sink.armShort?.(slot) ?? 0);
   holdItem(pose);
   solveHands();
   sip(pose);
