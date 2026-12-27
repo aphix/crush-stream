@@ -93,6 +93,7 @@ import { FacadeBays } from "../present/facade-bays.ts";
 import { InteriorSet } from "../present/interiors/interior-art.ts";
 import { DETAIL_SLOTS, NEAR_SLOTS } from "../present/civilian-art-constants.ts";
 import { SLOTS } from "../present/ragdoll-config.ts";
+import { FeedSignArt } from "../present/feed-signs/feed-sign-art.ts";
 import { OpenWorldSigns } from "../present/openworld-signs.ts";
 import { POPULATION_TIER } from "../ai/civilians/civilian-crowd-constants.ts";
 import { PUNCH_LIFT, PUNCH_SPEED } from "../ai/civilians/civilian-constants.ts";
@@ -776,6 +777,12 @@ export class CrashEngine extends EngineGarage {
       makeSigns: (places) => {
         const signs = new OpenWorldSigns(places);
         this.scene.add(signs.group, signs.spillGroup);
+        return signs;
+      },
+      makeFeedSigns: (places) => {
+        const signs = new FeedSignArt(places, this.race.props);
+        this.scene.add(signs.mesh);
+        this.queueWarm();
         return signs;
       },
       cull: {

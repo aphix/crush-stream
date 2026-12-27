@@ -1,15 +1,10 @@
 import * as THREE from "three";
 import type { SIGNS } from "../../ai/civilians/resident-spine.ts";
-import { signCellRect, type SignCell } from "./feed-sign-atlas.ts";
+import type { SignCell } from "./feed-sign-atlas.ts";
+import { ball, box, card, merged, NO_TURN, patch, piece, rod, tube, type SignPiece, type SignShape, type Vec } from "./feed-sign-pieces.ts";
 
 /** The feed signs' shapes, each round its spot: x along the front, y up, z out to the street (m). */
 
-type Vec = readonly [number, number, number];
-/** A coloured piece of a sign: its geometry with atlas uvs, its sRGB colour and how much of it glows (0-1). */
-type SignPiece = { geometry: THREE.BufferGeometry; colour: number; glow: number };
-
-const NO_TURN: Vec = [0, 0, 0];
-const UP = new THREE.Vector3(0, 1, 0);
 const WHITE = 0xffffff;
 const WOOD = 0xa8794c;
 const DARK_WOOD = 0x6b4a30;
@@ -19,54 +14,13 @@ const TAPE = 0xd8bf8c;
 const BLACK = 0x1b1b1f;
 const LEAF = 0x3f6b34;
 
-const [whiteU0, whiteV0, whiteU1, whiteV1] = signCellRect("white");
-const WHITE_UV = [(whiteU0 + whiteU1) / 2, (whiteV0 + whiteV1) / 2] as const;
-
-function piece(geometry: THREE.BufferGeometry, colour: number, at: Vec, turn: Vec = NO_TURN, glow = 0): SignPiece {
-  const uv = geometry.getAttribute("uv") as THREE.BufferAttribute;
-  for (let corner = 0; corner < uv.count; corner++) uv.setXY(corner, WHITE_UV[0], WHITE_UV[1]);
-  geometry.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...turn)).setPosition(...at));
-  return { geometry, colour, glow };
-}
-
-const box = (size: Vec, at: Vec, colour: number, turn: Vec = NO_TURN, glow = 0): SignPiece => piece(new THREE.BoxGeometry(...size), colour, at, turn, glow);
-const tube = (bottom: number, top: number, height: number, at: Vec, colour: number, sides = 6, turn: Vec = NO_TURN, glow = 0): SignPiece => piece(new THREE.CylinderGeometry(top, bottom, height, sides), colour, at, turn, glow);
-
-/** A ball squashed to `size` (its three radii). */
-function ball(size: Vec, at: Vec, colour: number, sides = 6, glow = 0, turn: Vec = NO_TURN): SignPiece {
-  return piece(new THREE.SphereGeometry(1, sides, Math.max(3, sides - 2)).scale(...size), colour, at, turn, glow);
-}
-
-/** A straight rod between two points. */
-function rod(from: Vec, to: Vec, radius: number, colour: number, sides = 4, glow = 0): SignPiece {
-  const a = new THREE.Vector3(...from);
-  const along = new THREE.Vector3(...to).sub(a);
-  const turn = new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, along.clone().normalize()));
-  const middle = a.addScaledVector(along, 0.5);
-  return tube(radius, radius, along.length(), [middle.x, middle.y, middle.z], colour, sides, [turn.x, turn.y, turn.z], glow);
-}
-
-/** A printed face `width` by `height`, looking down z. */
-function card(cell: SignCell, width: number, height: number, at: Vec, turn: Vec = NO_TURN, glow = 0): SignPiece {
-  const made = piece(new THREE.PlaneGeometry(width, height), WHITE, at, turn, glow);
-  const [u0, v0, u1, v1] = signCellRect(cell);
-  const uv = made.geometry.getAttribute("uv") as THREE.BufferAttribute;
-  uv.setXY(0, u0, v1);
-  uv.setXY(1, u1, v1);
-  uv.setXY(2, u0, v0);
-  uv.setXY(3, u1, v0);
-  return made;
-}
-
-/** A flat patch of cloth, paper or leaf through `outline` (x, y), facing z. */
-function patch(outline: readonly (readonly [number, number])[], at: Vec, colour: number, turn: Vec = NO_TURN): SignPiece {
-  return piece(new THREE.ShapeGeometry(new THREE.Shape(outline.map(([x, y]) => new THREE.Vector2(x, y)))), colour, at, turn);
-}
-
 /** `count` numbers from 0 up, for rows of things. */
 const range = (count: number): number[] => Array.from({ length: count }, (_, at) => at);
 /** A fixed scatter in [-1, 1) by index: the same shape on every machine. */
-const jitter = (at: number, salt: number): number => ((Math.imul(at * 7 + salt * 31 + 1, 0x9e3779b1) >>> 16) / 32768) - 1;
+function jitter(at: number, salt: number): number {
+  const mixed = Math.imul(at * 7919 + salt * 104729 + 1, 0x9e3779b1);
+  return (Math.imul(mixed ^ (mixed >>> 15), 0x85ebca6b) >>> 16) / 32768 - 1;
+}
 
 /** Where a line from (`-half`, 0) to (`half`, 0) hangs at share `t` of its length, `sag` m down in the middle. */
 const hang = (half: number, sag: number, t: number): Vec => [-half + 2 * half * t, -4 * sag * t * (1 - t), 0];
@@ -91,11 +45,11 @@ function pigeon(at: Vec, yaw: number, coat: number): SignPiece[] {
 /** A tall cloth banner with its cords and a row of pennants under it. */
 function banner(cell: SignCell, colour: number, trim: number): SignPiece[] {
   return [
-    card(cell, 2.3, 0.72, [0, 0, 0]),
-    box([2.36, 0.03, 0.02], [0, 0.375, -0.005], colour),
-    rod([-1.18, 0.375, 0], [-1.42, 0.62, -0.7], 0.01, WHITE, 3),
-    rod([1.18, 0.375, 0], [1.42, 0.62, -0.7], 0.01, WHITE, 3),
-    ...range(9).map((at) => patch([[-0.12, 0], [0.12, 0], [0, -0.22]], [-1.04 + at * 0.26, -0.37, 0.002], at % 2 === 0 ? colour : trim)),
+    card(cell, 1.9, 0.86, [0, 0.06, 0]),
+    box([1.96, 0.03, 0.02], [0, 0.5, -0.005], colour),
+    rod([-0.98, 0.5, 0], [-1.4, 0.62, -0.7], 0.01, WHITE, 3),
+    rod([0.98, 0.5, 0], [1.4, 0.62, -0.7], 0.01, WHITE, 3),
+    ...range(8).map((at) => patch([[-0.11, 0], [0.11, 0], [0, -0.18]], [-0.84 + at * 0.24, -0.37, 0.002], at % 2 === 0 ? colour : trim)),
   ];
 }
 
@@ -108,7 +62,7 @@ function board(cell: SignCell, frame: number): SignPiece[] {
     box([0.9, 0.62, 0.03], [0, 0.62, 0.13], frame, [-0.22, 0, 0]),
     box([0.9, 0.62, 0.03], [0, 0.62, -0.13], frame, [0.22, 0, 0]),
     card(cell, 0.84, 0.54, [0, 0.623, 0.149], [-0.22, 0, 0]),
-    card(cell, 0.84, 0.54, [0, 0.623, -0.149], [-0.22, Math.PI, 0]),
+    card(cell, 0.84, 0.54, [0, 0.623, -0.149], [0.22, Math.PI, 0]),
     ...[-0.4, 0.4].flatMap((x) => [rod([x, 0, 0.27], [x, 0.94, 0.06], 0.02, frame), rod([x, 0, -0.27], [x, 0.94, -0.06], 0.02, frame)]),
   ];
 }
@@ -116,10 +70,10 @@ function board(cell: SignCell, frame: number): SignPiece[] {
 /** A poster on a wooden post, seen from both ways along the sidewalk. */
 function poster(cell: SignCell): SignPiece[] {
   return [
-    box([0.09, 1.75, 0.09], [0, 0.875, 0], WOOD),
-    box([0.62, 0.8, 0.025], [0, 1.42, 0.06], DARK_WOOD),
-    card(cell, 0.56, 0.74, [0, 1.42, 0.076]),
-    card(cell, 0.56, 0.74, [0, 1.42, -0.05], [0, Math.PI, 0]),
+    box([0.09, 1.1, 0.09], [0, 0.55, 0], WOOD),
+    box([0.62, 0.8, 0.05], [0, 1.42, 0], DARK_WOOD),
+    card(cell, 0.56, 0.74, [0, 1.42, 0.028]),
+    card(cell, 0.56, 0.74, [0, 1.42, -0.028], [0, Math.PI, 0]),
   ];
 }
 
@@ -207,7 +161,7 @@ function bulbLine(half: number, sag: number, bulbs: number, at: Vec): SignPiece[
 
 function deckLights(): SignPiece[] {
   const [front, back] = [-0.9, -5.4];
-  const poles = [-2.1, 2.1].flatMap((x) => [front, back].map((z) => rod([x, 0, z], [x, 2.7, z], 0.03, BLACK)));
+  const poles = [-2.1, 2.1].flatMap((x) => [...[front, back].map((z) => rod([x, 0, z], [x, 2.7, z], 0.03, BLACK)), rod([x, 2.66, front], [x, 2.66, back], 0.008, BLACK, 3)]);
   return [...poles, ...bulbLine(2.1, 0.35, 11, [0, 2.65, front]), ...bulbLine(2.1, 0.45, 9, [0, 2.65, -3.1]), ...bulbLine(2.1, 0.35, 9, [0, 2.65, back]), box([0.5, 1, 0.4], [-1.6, 0.5, -1.2], BLACK, [0, 0.3, 0]), tube(0.17, 0.17, 0.03, [-1.53, 0.65, -0.99], 0x55555c, 10, [Math.PI / 2, 0, -0.3])];
 }
 
@@ -441,13 +395,12 @@ function toolbox(): SignPiece[] {
   ];
 }
 
-const WALL_BANNER = 0;
 const BUILDERS: Readonly<Record<Exclude<keyof typeof SIGNS, "none">, () => SignPiece[]>> = {
   mast,
   coop,
   onAir: () => [ball([0.16, 0.18, 0.16], [MAST_X, MAST_TOP + 0.06, MAST_BACK], 0xff2a1a, 8, 1), card("onAir", 1.42, 0.55, [MAST_X, 1.2, MAST_BACK + 0.67], NO_TURN, 1)],
   deckLights,
-  pigeons: () => range(8).flatMap((at) => pigeon([-2.1 + at * 0.56 + 0.12 * jitter(at, 1), WALL_BANNER, 0.03 * jitter(at, 2)], 0.8 * jitter(at, 3), [0x8d949e, 0x6f7782, 0xc9c5bd][at % 3]!)),
+  pigeons: () => range(8).flatMap((at) => pigeon([-2.1 + at * 0.56 + 0.12 * jitter(at, 1), 0, 0.03 * jitter(at, 2)], 0.8 * jitter(at, 3), [0x8d949e, 0x6f7782, 0xc9c5bd][at % 3]!)),
   girlBanner: () => banner("girl", 0xe0678f, WHITE),
   boyBanner: () => banner("boy", 0x3f7fb5, WHITE),
   weddingBanner: () => banner("married", 0xb03a55, 0xf4e3c0),
@@ -489,29 +442,6 @@ const BUILDERS: Readonly<Record<Exclude<keyof typeof SIGNS, "none">, () => SignP
   lostCat: () => poster("lostCat"),
   toolbox,
 };
-
-/** A sign's triangles, corner by corner: position, normal and linear colour (3 floats each), atlas uv (2) and glow (1). */
-export type SignShape = { corners: number; position: Float32Array; normal: Float32Array; colour: Float32Array; uv: Float32Array; glow: Float32Array };
-
-function merged(pieces: readonly SignPiece[]): SignShape {
-  const flat = pieces.map(({ geometry, colour, glow }) => ({ geometry: geometry.index === null ? geometry : geometry.toNonIndexed(), colour, glow }));
-  const corners = flat.reduce((sum, { geometry }) => sum + geometry.getAttribute("position").count, 0);
-  const shape: SignShape = { corners, position: new Float32Array(corners * 3), normal: new Float32Array(corners * 3), colour: new Float32Array(corners * 3), uv: new Float32Array(corners * 2), glow: new Float32Array(corners) };
-  const tint = new THREE.Color();
-  let at = 0;
-  for (const { geometry, colour, glow } of flat) {
-    const { count } = geometry.getAttribute("position");
-    shape.position.set(geometry.getAttribute("position").array, at * 3);
-    shape.normal.set(geometry.getAttribute("normal").array, at * 3);
-    shape.uv.set(geometry.getAttribute("uv").array, at * 2);
-    shape.glow.fill(glow, at, at + count);
-    tint.setHex(colour);
-    for (let corner = at; corner < at + count; corner++) tint.toArray(shape.colour, corner * 3);
-    at += count;
-    geometry.dispose();
-  }
-  return shape;
-}
 
 /** Sign `id`'s shape, built anew: the caller keeps it. */
 export function buildSignShape(id: Exclude<keyof typeof SIGNS, "none">): SignShape {

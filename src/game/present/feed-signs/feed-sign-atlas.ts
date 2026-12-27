@@ -13,8 +13,8 @@ type Print = { readonly lines: readonly string[]; readonly paper: string; readon
 
 const PRINTS = {
   onAir: { lines: ["ON AIR"], paper: "#5a0d0d", ink: "#ffd9c8" },
-  girl: { lines: ["IT'S A GIRL!"], paper: "#f3a9c4", ink: "#ffffff" },
-  boy: { lines: ["IT'S A BOY!"], paper: "#7fb4dd", ink: "#ffffff" },
+  girl: { lines: ["IT'S A", "GIRL!"], paper: "#e8779f", ink: "#ffffff" },
+  boy: { lines: ["IT'S A", "BOY!"], paper: "#4f93c9", ink: "#ffffff" },
   married: { lines: ["JUST", "MARRIED"], paper: "#fbf6ea", ink: "#b03a55" },
   welcome: { lines: ["WELCOME", "HOME"], paper: "#f2d45c", ink: "#2d4f8f" },
   getWell: { lines: ["GET WELL", "SOON"], paper: "#fdfbf5", ink: "#c0433b" },
@@ -23,10 +23,10 @@ const PRINTS = {
   freeHim: { lines: ["FREE HIM"], paper: "#efe6d2", ink: "#1d1d1f" },
   freeHer: { lines: ["FREE HER"], paper: "#efe6d2", ink: "#1d1d1f" },
   turnItDown: { lines: ["TURN IT", "DOWN!"], paper: "#fff7d6", ink: "#b01f24" },
-  camera: { lines: ["SMILE! YOU'RE", "ON CAMERA"], paper: "#f2c230", ink: "#1d1d1f" },
+  camera: { lines: ["SMILE!", "YOU'RE ON", "CAMERA"], paper: "#f2c230", ink: "#1d1d1f" },
   openAgain: { lines: ["OPEN", "AGAIN"], paper: "#22301f", ink: "#f4efe0" },
-  witnesses: { lines: ["POLICE", "DID YOU SEE IT?"], paper: "#f2d21f", ink: "#14326e" },
-  crosswalk: { lines: ["POLICE: USE", "THE CROSSWALK"], paper: "#f2d21f", ink: "#14326e" },
+  witnesses: { lines: ["POLICE", "DID YOU", "SEE IT?"], paper: "#f2d21f", ink: "#14326e" },
+  crosswalk: { lines: ["USE THE", "CROSSWALK"], paper: "#f2d21f", ink: "#14326e" },
   free: { lines: ["FREE"], paper: "#b98a5a", ink: "#1d1d1f" },
   keepOut: { lines: ["KEEP CLEAR"], paper: "#f4f1ea", ink: "#c2321f" },
 } as const satisfies Readonly<Record<string, Print>>;
@@ -56,32 +56,30 @@ function paintPrint(g: CanvasRenderingContext2D, x: number, y: number, print: Pr
   g.textAlign = "center";
   g.textBaseline = "middle";
   const longest = Math.max(...print.lines.map((line) => line.length));
-  const size = Math.min(76, (CELL_H - 24) / print.lines.length, (CELL_W - 24) / (longest * 0.62));
+  const line = (CELL_H - 16) / print.lines.length;
+  const size = Math.min(76, line, (CELL_W - 20) / (longest * 0.62));
   g.font = `900 ${Math.floor(size)}px Arial, sans-serif`;
-  for (let line = 0; line < print.lines.length; line++) g.fillText(print.lines[line]!, x + CELL_W / 2, y + (CELL_H * (line + 1)) / (print.lines.length + 1), CELL_W - 20);
+  for (let at = 0; at < print.lines.length; at++) g.fillText(print.lines[at]!, x + CELL_W / 2, y + 8 + line * (at + 0.5), CELL_W - 20);
 }
 
-/** A sprayed tag: a fat outlined scrawl on nothing. */
+/** A sprayed tag: a fat outlined name on nothing. */
 function paintTag(g: CanvasRenderingContext2D, x: number, y: number): void {
   g.clearRect(x, y, CELL_W, CELL_H);
+  g.save();
+  g.translate(x + CELL_W / 2, y + CELL_H / 2);
+  g.transform(1, -0.08, -0.18, 1, 0, 0);
   g.lineJoin = "round";
-  g.lineCap = "round";
-  for (const [colour, width] of [["#16161a", 30], ["#e8348c", 18], ["#ffd23c", 5]] as const) {
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.font = "900 88px Arial, sans-serif";
+  for (const [colour, width] of [["#16161a", 24], ["#ffd23c", 12]] as const) {
     g.strokeStyle = colour;
     g.lineWidth = width;
-    g.beginPath();
-    g.moveTo(x + 28, y + 96);
-    g.lineTo(x + 58, y + 30);
-    g.lineTo(x + 84, y + 94);
-    g.bezierCurveTo(x + 100, y + 10, x + 150, y + 20, x + 112, y + 66);
-    g.bezierCurveTo(x + 150, y + 60, x + 150, y + 110, x + 110, y + 96);
-    g.moveTo(x + 168, y + 34);
-    g.lineTo(x + 168, y + 96);
-    g.lineTo(x + 226, y + 96);
-    g.moveTo(x + 196, y + 34);
-    g.lineTo(x + 226, y + 34);
-    g.stroke();
+    g.strokeText("ZEKO", 0, 4, CELL_W - 44);
   }
+  g.fillStyle = "#e8348c";
+  g.fillText("ZEKO", 0, 4, CELL_W - 44);
+  g.restore();
 }
 
 /** A police poster: a face in shadow under its heading. */
