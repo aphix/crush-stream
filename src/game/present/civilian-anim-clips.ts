@@ -354,7 +354,7 @@ const DUCK_HEAD = 1;
 /** She turns her chest this far (rad) to the door while her hand is on a handle: seated square to the nose her elbow bends back through her chest. */
 const DOOR_TWIST = -DRIVER_SIDE * 0.25;
 /** At the outer handle she stands this far turned (rad) from facing the car: square to it, the hatchback's is 12 cm out of her reach. */
-const TO_HANDLE = DRIVER_SIDE * 0.6;
+const TO_HANDLE = DRIVER_SIDE * 0.8;
 /** She leans this far (rad) to the outer handle: the hatchback's is the lowest and furthest from her spot. */
 const HANDLE_LEAN = 0.2;
 /** How high a foot is lifted: its keys in shares of the car's cabin floor's height, 1 standing on it. It crosses the sill at 1: on every body the floor, up to 0.36 m out from the seat, is 5 to 10 cm higher than the sill beside it. */
@@ -367,7 +367,7 @@ const CAR_IN: ClipSpec = {
   side: "right",
   tracks: [
     track(CHANNEL.torsoTwist, 0, 0, 0.25, DOOR_TWIST, 0.35, DOOR_TWIST, 0.75, 0, 1.9, 0, 2.2, DOOR_TWIST),
-    track(CHANNEL.reachOutsideHandle, 0, 0, 0.25, 1, 0.55, 1, 0.67, 0),
+    track(CHANNEL.reachOutsideHandle, 0, 0, 0.25, 1, 0.5, 1, 0.62, 0),
     track(CHANNEL.reachInsideHandle, 0, 0, 2, 0, 2.2, 1, 2.6, 1),
     track(CHANNEL.shiftForward, 0, 0, 0.91, 0, 2, SEAT_FORWARD),
     track(CHANNEL.shiftSide, 0, 0, 0.4, 0, 0.78, BEHIND_DOOR, 1.13, BEHIND_DOOR, 1.69, SEAT_ASIDE),
@@ -393,8 +393,8 @@ const CAR_OUT: ClipSpec = {
   side: "right",
   tracks: [
     track(CHANNEL.torsoTwist, 0, DOOR_TWIST, 0.75, DOOR_TWIST, 1.05, 0),
-    // Let go well before the door's stop: following it all the way, a man's armpit stays 2 cm deep in his chest.
-    track(CHANNEL.reachInsideHandle, 0, 1, 0.5, 1, 0.7, 0),
+    // Let go before the door is half open: followed to its stop, a man's arm folds into his chest.
+    track(CHANNEL.reachInsideHandle, 0, 1, 0.45, 1, 0.57, 0),
     track(CHANNEL.reachOutsidePanel, 0, 0, 1.5, 0, 1.65, 1, 2.08, 1, 2.28, 0),
     track(CHANNEL.shiftForward, 0, SEAT_FORWARD, 0.62, SEAT_FORWARD, 1.63, 0),
     track(CHANNEL.shiftSide, 0, SEAT_ASIDE, 0.81, SEAT_ASIDE, 1.5, BEHIND_DOOR, 1.82, BEHIND_DOOR, 2.23, 0),

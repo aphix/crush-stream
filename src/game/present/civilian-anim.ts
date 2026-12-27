@@ -301,7 +301,7 @@ function mirrorIndexOf(pose: ActivityPose, side: number): number {
   return (pose.variant & HANDEDNESS_BIT) === 0 ? 1 : 0;
 }
 
-/** Getting into or out of a car: its roof and door post leave everyone the same way, with no amplitude and no gaze of her own. */
+/** Getting into or out of a car: its roof and door post leave everyone the same way, and its door swings on the clip's own clock, so she has no amplitude, no pace and no gaze of her own. */
 const isAtCarDoor = (activity: number): boolean => activity === ACTIVITY.carIn || activity === ACTIVITY.carOut;
 
 /** `scratch` holds the pace and the amplitude her look word gives her for activity `code`: the flinch by how jumpy she is. */
@@ -311,8 +311,9 @@ function fillPersonal(code: number, pose: ActivityPose): void {
     scratch[AMPLITUDE] = RECOIL_AMPLITUDE.calm + (RECOIL_AMPLITUDE.jumpy - RECOIL_AMPLITUDE.calm) * pose.nerve;
     return;
   }
-  scratch[PACE] = 1 + PACE_SPREAD * CENTRED[(pose.variant >>> PACE_LOOK_SHIFT) & (SPREAD_SIZE - 1)]!;
-  scratch[AMPLITUDE] = isAtCarDoor(code) ? 1 : 1 + AMPLITUDE_SPREAD * CENTRED[(pose.variant >>> AMPLITUDE_LOOK_SHIFT) & (SPREAD_SIZE - 1)]!;
+  const own = isAtCarDoor(code) ? 0 : 1;
+  scratch[PACE] = 1 + own * PACE_SPREAD * CENTRED[(pose.variant >>> PACE_LOOK_SHIFT) & (SPREAD_SIZE - 1)]!;
+  scratch[AMPLITUDE] = 1 + own * AMPLITUDE_SPREAD * CENTRED[(pose.variant >>> AMPLITUDE_LOOK_SHIFT) & (SPREAD_SIZE - 1)]!;
 }
 
 /**

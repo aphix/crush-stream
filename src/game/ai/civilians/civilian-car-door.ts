@@ -23,11 +23,14 @@ export const CAR_DOOR = {
   hipOverSeat: 0.075,
 } as const;
 
-/** The outer handle's rear end and the edge a door is shoved by: ahead of the door cut's rear end, over the hinge, off the drawn skin (m). */
-const OUTER_HANDLE = { aheadOfRear: 0.05, overHinge: 0.22, offSkin: 0.01 } as const;
-const OUTER_EDGE = { ...OUTER_HANDLE, aheadOfRear: 0 } as const;
-/** The inner handle: ahead of the seat, where a seated arm reaches it on every body with the door wide open, and in from the skin past the door's own thickness (m). */
-const INNER_HANDLE = { aheadOfSeat: 0.25, overHinge: 0.09, offSkin: -0.075 } as const;
+/** A fingertip on the outer face stands this far off the drawn skin (m). */
+const OFF_SKIN = 0.01;
+/** The drawn pull handle is taken this far (m) ahead of its rear end, the end nearest her: the hatchback's is at the limit of her reach. */
+const ALONG_HANDLE = 0.01;
+/** The door is shoved shut at the rear end of its cut, this far over its hinge (m). */
+const SHOVED_OVER_HINGE = 0.22;
+/** The inner handle: ahead of the seat, about where the sedan's and the pickup's are drawn (nearer her, her upper arm folds into her chest), and in from the skin past the door's own thickness (m). */
+const INNER_HANDLE = { aheadOfSeat: 0.35, overHinge: 0.09, offSkin: -0.075 } as const;
 
 /** A point of the shut door: `across` and `along` from the seat's H-point, `up` over the ground (m). */
 export type DoorPoint = { across: number; along: number; up: number };
@@ -35,19 +38,26 @@ export type DoorPoint = { across: number; along: number; up: number };
 /** The driver's door of a body as a hand finds it: its seat's top over the ground (m), the hinge it swings about, and where hands take it. */
 export type HeldDoor = { seatTop: number; hinge: { across: number; along: number }; outsideHandle: DoorPoint; outsidePanel: DoorPoint; insideHandle: DoorPoint };
 
+/** Where a hand takes the pull handle drawn on `style`'s driver's door (m, car space): its pocket is the one patch of the side's details inside the door cut. */
+function drawnHandle({ details, door }: BodyStyle): { z: number; y: number } {
+  const [rear, front] = door.aperture;
+  const pocket = details?.patches.find(({ view, points }) => view === "side" && points.every(([z]) => z >= rear && z <= front));
+  if (pocket === undefined) throw new Error("no pull handle is drawn on the driver's door");
+  const heights = pocket.points.map(([, y]) => y);
+  return { z: Math.min(...pocket.points.map(([z]) => z)) + ALONG_HANDLE, y: (Math.min(...heights) + Math.max(...heights)) / 2 };
+}
+
 function heldDoorOf(style: BodyStyle): HeldDoor {
   const { door, seats } = style;
   const [seatX, seatY, seatZ] = seats.front;
-  const holdAt = (z: number, { overHinge, offSkin }: { overHinge: number; offSkin: number }): DoorPoint => {
-    const up = door.hingeY + overHinge;
-    return { across: drawnSideX(z, up, style) + offSkin - seatX, along: z - seatZ, up };
-  };
+  const holdAt = (z: number, up: number, offSkin: number): DoorPoint => ({ across: drawnSideX(z, up, style) + offSkin - seatX, along: z - seatZ, up });
+  const handle = drawnHandle(style);
   return {
     seatTop: seatY - CAR_DOOR.hipOverSeat,
     hinge: { across: door.hingeX - seatX, along: door.hingeZ - seatZ },
-    outsideHandle: holdAt(door.aperture[0] + OUTER_HANDLE.aheadOfRear, OUTER_HANDLE),
-    outsidePanel: holdAt(door.aperture[0] + OUTER_EDGE.aheadOfRear, OUTER_EDGE),
-    insideHandle: holdAt(seatZ + INNER_HANDLE.aheadOfSeat, INNER_HANDLE),
+    outsideHandle: holdAt(handle.z, handle.y, OFF_SKIN),
+    outsidePanel: holdAt(door.aperture[0], door.hingeY + SHOVED_OVER_HINGE, OFF_SKIN),
+    insideHandle: holdAt(seatZ + INNER_HANDLE.aheadOfSeat, door.hingeY + INNER_HANDLE.overHinge, INNER_HANDLE.offSkin),
   };
 }
 

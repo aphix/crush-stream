@@ -6,10 +6,11 @@ import { OUTFIT, type DriverLook } from "./driver-look.ts";
 import { BODY_VERTICES } from "./dummy-bodies.ts";
 import { BONES_ATTRIBUTE } from "./dummy-rig.ts";
 import { COP_LOOK, VIP_LOOK } from "./dummy-dress.ts";
-import { BONE_NAMES, footBreaks, footReadings, JOINT_NAMES, poseCensus, stoopSurface, surfaceContact } from "./dummy-posed-census.test-util.ts";
+import { BONE_NAMES, footBreaks, footReadings, JOINT_NAMES, jointCrossingMm, poseCensus, stoopSurface, surfaceContact } from "./dummy-posed-census.test-util.ts";
 import { ACTIVITY, ACTIVITY_SECONDS } from "../ai/civilians/civilian-activity.ts";
 import { CAR_DOOR, carDoorOpenness } from "../ai/civilians/civilian-car-door.ts";
-import { CAR_STYLES } from "../vehicle/car-variants.ts";
+import { EVERYDAY_BODIES } from "../ai/openworld-traffic/traffic-constants.ts";
+import { type BodyStyle, CAR_STYLES } from "../vehicle/car-variants.ts";
 import { STOOP_SEAT_HEIGHT } from "../world/openworld/interior-kinds.ts";
 import { DriverDoor } from "./dummy-door.test-util.ts";
 import { KINDS_ATTRIBUTE, ROLE, SUITED } from "./dummy-rig.ts";
@@ -19,6 +20,9 @@ import { RUN_SPEED, WALK_SPEED } from "./walker-locomotion.ts";
 const TEE: DriverLook = { woman: false, shirt: 0xc0392b, pants: 0x333840, hair: 0x3a2618, hat: null, mustache: false };
 const SUIT: DriverLook = { ...TEE, outfit: OUTFIT.SUIT };
 const WOMAN: DriverLook = { ...TEE, woman: true };
+
+/** The heights (m over the ground) of the driver's seat top and of a driver's soles in a car of `style`. */
+const seatIn = ({ seats, tubs }: Pick<BodyStyle, "seats" | "tubs">) => ({ surface: seats.front[1] - CAR_DOOR.hipOverSeat, floor: tubs[0]![2] + CAR_DOOR.soleOverFloor });
 
 /** The poses a player sees a person walking, running and sitting in: the strides' two extremes and a chair. */
 const STRIDE_AND_SEAT: readonly PoseName[] = ["walk-a", "walk-b", "run-a", "run-b", "sit"];
@@ -328,9 +332,32 @@ describe("given a figure of each build with the upper arm raised at the shoulder
     return poseCensus(figure, rest, posed).joints.shoulder.deepestMm;
   };
 
+  /** The deepest an armpit may cross the torso (mm). */
+  const ARMPITS = [["man", false, TEE, 18], ["woman", false, WOMAN, 16], ["suit", false, SUIT, 18], ["portly man", false, VIP_LOOK, 32]] as const;
+
   it("when he punches, aims or pushes off a car, then the armpit crosses the torso by under 18 mm (the woman 16, the portly man 32)", () => {
-    for (const [name, cop, look, mm] of [["man", false, TEE, 18], ["woman", false, WOMAN, 16], ["suit", false, SUIT, 18], ["portly man", false, VIP_LOOK, 32]] as const) {
+    for (const [name, cop, look, mm] of ARMPITS) {
       for (const pose of ["punch-reach", "aim", "car-out-push"] as const) expect(shoulderCrossingMm(cop, look, pose), `${name}, ${pose}: deepest shoulder crossing (mm)`).toBeLessThan(mm);
+    }
+  });
+
+  it("when he pushes a car's door open from the seat of each body residents drive, then at no frame from its first move until his hand has left it is the armpit deeper than that (38 mm on the man following it to its stop)", () => {
+    /** Seconds into the clip: before it the door is shut and nobody moves. */
+    const PUSH = { from: 0.2, to: 0.6 } as const;
+    for (const [name, cop, look, mm] of ARMPITS) {
+      const rest = posedOf(figureIn("rest", cop, look));
+      let [deepest, where, widest] = [0, "", 0];
+      for (const id of EVERYDAY_BODIES) {
+        for (let frame = Math.round(PUSH.from * FRAME_HZ); frame <= Math.round(PUSH.to * FRAME_HZ); frame++) {
+          const clock = frame / FRAME_HZ;
+          const figure = figureAs({ activity: ACTIVITY.carOut, clock, left: ACTIVITY_SECONDS.carOut - clock, ...seatIn(CAR_STYLES[id]) }, cop, look);
+          const deep = jointCrossingMm(figure, rest, posedOf(figure), "shoulder");
+          if (deep > deepest) [deepest, where] = [deep, `${id} at ${clock.toFixed(2)} s`];
+          widest = Math.max(widest, carDoorOpenness(ACTIVITY.carOut, clock));
+        }
+      }
+      expect(widest, "control: the door swung while he was read (share of fully open)").toBeGreaterThan(0.5);
+      expect(deepest, `${name}: deepest shoulder crossing, ${where} (mm)`).toBeLessThan(mm);
     }
   });
 
@@ -499,10 +526,10 @@ describe("given people of each build bending at the hip and the knee: down on on
   });
 
   it.each(["sedan", "hatchback", "wagon", "pickup", "coupe", "police"] as const)("when they get in and out of a %s by the driver's door, then no part of a leg goes through that car's own sill or under its own floor (feet slid through at the ground: 250 mm deep on the sedan, 526 on the pickup)", (id) => {
-    const { seats, tubs, rocker } = CAR_STYLES[id];
+    const { tubs, rocker } = CAR_STYLES[id];
     /** What a foot crosses, from the drawn bodies: the floor's mat up to `floorTo` m out from the seat, then the sill's flat top, 35 mm over the rocker, up to `sillTo`. */
     const CROSSED = { floorTo: 0.36, sillTo: 0.44, floor: tubs[0]![2] + 0.034, sill: rocker.y + 0.035 } as const;
-    const seat = { surface: seats.front[1] - CAR_DOOR.hipOverSeat, floor: tubs[0]![2] + CAR_DOOR.soleOverFloor };
+    const seat = seatIn(CAR_STYLES[id]);
     const FIRST_LEG_BONE = 6;
     // The pickup leaves the least room, so the woman is read there alone.
     for (const [name, look] of [["man", TEE], ["portly man", VIP_LOOK], ...(id === "pickup" ? [["woman", WOMAN] as const] : [])] as const) {
@@ -530,8 +557,7 @@ describe("given people of each build bending at the hip and the knee: down on on
     /** 15 mm of the stout man's sleeve is the least a search of the clips' timings left: the sedan has 0.66 m between its open door and its door post, about his width. */
     const MOST_MM = 20;
     const door = new DriverDoor(CAR_STYLES[id]);
-    const { seats, tubs } = CAR_STYLES[id];
-    const seat = { surface: seats.front[1] - CAR_DOOR.hipOverSeat, floor: tubs[0]![2] + CAR_DOOR.soleOverFloor };
+    const seat = seatIn(CAR_STYLES[id]);
     const FOREARM_BONES = [3, 5];
     const openSlice = door.sliceAt(1)!;
     expect(openSlice.front - openSlice.rear, "control: the door is read at 1 m up (its length there, m)").toBeGreaterThan(0.5);

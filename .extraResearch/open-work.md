@@ -43,6 +43,8 @@ Each a lane of its own:
   same place within that half second can go another way on a guest; the cure would free all three on the shared reaction tick.
   And a neighbour picked for a talk is held from then through the visitor's whole walk (`pullOut`): with a shift to go to she can
   be over an hour late, and is then not sent.
+- **Arms fold into the chest at three of the four holds of a car door** (measured 2026-12-27, the deepest the skin crosses itself at the shoulder, any body, mm: man, woman, suit, stout man): pulling it open 22, 14, 32, 35;
+  pulling it shut 24, 18, 24, 22; shoving it shut 25, 17, 31, 37. About as deep as before the hands were put on the door. The push from the seat (8, 7, 13, 23) has a row; these have none.
 - **Not looked at:** Needle's worker path in a production build, never run in a browser.
 
 For the owner (decisions, not defects): a passenger is not thrown in a crash and takes the wheel only by his throttle; lit room

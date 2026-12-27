@@ -319,10 +319,10 @@ describe("given a civilian getting into and out of a car by its driver's door, s
   const CAR = { surface: SEAT_TOP, floor: FLOOR } as const;
   /** Door-spot frame (x left, z toward the car, y up): where the seat's hips are, and the pinned reach points on a sedan's door (whose seat is the nearest in height) at the instants below. */
   const SEAT_HIPS = new THREE.Vector3(0.4, 0.47, 1.05);
-  const OUTER_HANDLE_SHUT = new THREE.Vector3(0.11, 0.79, 0.5848);
-  const INNER_HANDLE_SHUT = new THREE.Vector3(0.65, 0.66, 0.6825);
-  const INNER_HANDLE_PULLING = new THREE.Vector3(0.6423, 0.66, 0.6307);
-  const INNER_HANDLE_PUSHING = new THREE.Vector3(0.6532, 0.66, 0.4936);
+  const OUTER_HANDLE_SHUT = new THREE.Vector3(0.22, 0.762, 0.5854);
+  const INNER_HANDLE_SHUT = new THREE.Vector3(0.75, 0.66, 0.679);
+  const INNER_HANDLE_PULLING = new THREE.Vector3(0.7419, 0.66, 0.6397);
+  const INNER_HANDLE_PUSHING = new THREE.Vector3(0.7389, 0.66, 0.6028);
   const OUTER_PANEL_SHOVING = new THREE.Vector3(0.1595, 0.79, 0.16);
   const HAND_ON_IT = 0.04;
   const FIT = 0.03;
@@ -357,7 +357,7 @@ describe("given a civilian getting into and out of a car by its driver's door, s
   });
 
   it("when she pushes the door open from her seat, then her left hand is on the inner handle as it swings out", () => {
-    expect(handTip(clipAt("carOut", 0.5, CAR), PLUS_X).distanceTo(INNER_HANDLE_PUSHING)).toBeLessThan(HAND_ON_IT);
+    expect(handTip(clipAt("carOut", 0.4, CAR), PLUS_X).distanceTo(INNER_HANDLE_PUSHING)).toBeLessThan(HAND_ON_IT);
   });
 
   it("when she has stepped out and shoves the door shut, then her left hand is on its outer panel as it swings in", () => {
@@ -377,8 +377,10 @@ describe("given a civilian getting into and out of a car by its driver's door, s
   /** The bodies residents drive and cops ride in. */
   const BODIES = [...EVERYDAY_BODIES, "police"] as const;
   const EVERY_WAY = BODIES.flatMap((id) => (["carIn", "carOut"] as const).map((name) => [id, name] as const));
-  /** The amplitude bits of the look word that make a person move the least. */
+  /** The amplitude bits of the look word that make a person move the least, and the pace bits of the quickest and the slowest. */
   const LEAST_AMPLITUDE = 64 << 19;
+  const QUICKEST = 63 << 12;
+  const SLOWEST = 64 << 12;
   const HEAD_BOX = new THREE.Vector3(...PARTS[HEAD]!.h);
 
   /** How far a head with its middle at `at` is from what stands round the driver's door of `style`, in heads (1: its box just touches): the roof with its rolled side edge, the door post with the body behind it, the windscreen. */
@@ -445,11 +447,11 @@ describe("given a civilian getting into and out of a car by its driver's door, s
   /** While a hand is on the door (s into the clip): which hand, and which of the door's faces it is on. */
   const HOLDS = {
     carIn: [
-      { doing: "pulling it open", side: MINUS_X, outer: true, from: 0.25, to: 0.55 },
+      { doing: "pulling it open", side: MINUS_X, outer: true, from: 0.25, to: 0.5 },
       { doing: "pulling it shut", side: PLUS_X, outer: false, from: 2.2, to: ACTIVITY_SECONDS.carIn },
     ],
     carOut: [
-      { doing: "pushing it open", side: PLUS_X, outer: false, from: 0, to: 0.5 },
+      { doing: "pushing it open", side: PLUS_X, outer: false, from: 0, to: 0.45 },
       { doing: "shoving it shut", side: PLUS_X, outer: true, from: 1.65, to: 2.08 },
     ],
   } as const;
@@ -457,39 +459,60 @@ describe("given a civilian getting into and out of a car by its driver's door, s
   /** A fingertip may brush this far (m) into the door as it comes to it or leaves it. */
   const BRUSH = 0.01;
 
-  for (const [id, name] of EVERY_WAY) {
-    it(`when somebody works the driver's door of a ${id} (${name}), then the fingertip is within 6 cm of the drawn door for as long as the hand is on it, never through it, and leaves it without passing through`, () => {
-      const style = CAR_STYLES[id];
-      const { door: hung } = style;
-      const door = { x: 0, z: 0, yaw: 0, feetY: 0, surfaceY: 0, floorY: 0 };
-      carDoorSpot(0, 0, 0, 0, style, door);
-      const drawn = makeDoorGeometry(1, style).getAttribute("position");
-      const innerFace = hung.hingeX + Math.min(...Array.from({ length: drawn.count }, (_, v) => drawn.getX(v)));
-      const holds = HOLDS[name].map((hold) => ({ ...hold, nearest: Infinity, furthest: -Infinity }));
-      let deepest = 0;
-      for (let clock = 0; clock <= ACTIVITY_SECONDS[name]; clock += FRAME_SECONDS) {
-        const body = clipAt(name, clock, { surface: door.surfaceY, floor: door.floorY });
-        for (const side of [MINUS_X, PLUS_X]) {
-          const tip = handTip(body, side);
-          const { x, z } = onShutDoor(tip, style, name, clock);
-          const offSkin = x - drawnSideX(z, tip.y, style);
-          const inFromEdges = Math.min(z - hung.aperture[0], hung.aperture[1] - z, hung.halfHeight - Math.abs(tip.y - hung.hingeY));
-          deepest = Math.max(deepest, Math.min(-offSkin, x - innerFace, inFromEdges));
-          for (const hold of holds) {
-            if (hold.side !== side || clock < hold.from || clock > hold.to) continue;
-            // Past the door's edges there is no skin to be on: the distance is to the edge.
-            const off = Math.max(hold.outer ? offSkin : innerFace - x, -inFromEdges);
-            hold.nearest = Math.min(hold.nearest, off);
-            hold.furthest = Math.max(hold.furthest, off);
-          }
+  /** The hands of a person of look word `variant` through clip `name` at the door of `style`: how far (m) off the door's face the fingertip is during each hold, and the deepest either is in the door at any time. */
+  function readHands(style: BodyStyle, name: "carIn" | "carOut", variant: number) {
+    const { door: hung } = style;
+    const door = { x: 0, z: 0, yaw: 0, feetY: 0, surfaceY: 0, floorY: 0 };
+    carDoorSpot(0, 0, 0, 0, style, door);
+    const drawn = makeDoorGeometry(1, style).getAttribute("position");
+    const innerFace = hung.hingeX + Math.min(...Array.from({ length: drawn.count }, (_, v) => drawn.getX(v)));
+    const holds = HOLDS[name].map((hold) => ({ ...hold, nearest: Infinity, furthest: -Infinity }));
+    let deepest = 0;
+    for (let clock = 0; clock <= ACTIVITY_SECONDS[name]; clock += FRAME_SECONDS) {
+      const body = clipAt(name, clock, { surface: door.surfaceY, floor: door.floorY, variant });
+      for (const side of [MINUS_X, PLUS_X]) {
+        const tip = handTip(body, side);
+        const { x, z } = onShutDoor(tip, style, name, clock);
+        const offSkin = x - drawnSideX(z, tip.y, style);
+        const inFromEdges = Math.min(z - hung.aperture[0], hung.aperture[1] - z, hung.halfHeight - Math.abs(tip.y - hung.hingeY));
+        deepest = Math.max(deepest, Math.min(-offSkin, x - innerFace, inFromEdges));
+        for (const hold of holds) {
+          if (hold.side !== side || clock < hold.from || clock > hold.to) continue;
+          // Past the door's edges there is no skin to be on: the distance is to the edge.
+          const off = Math.max(hold.outer ? offSkin : innerFace - x, -inFromEdges);
+          hold.nearest = Math.min(hold.nearest, off);
+          hold.furthest = Math.max(hold.furthest, off);
         }
       }
-      const read = holds.map((hold) => `${hold.doing} ${(hold.nearest * 1000).toFixed(0)} to ${(hold.furthest * 1000).toFixed(0)}`).join(", ");
-      expect(Math.min(...holds.map((hold) => hold.nearest)), `the fingertip off the door's face (mm): ${read}`).toBeGreaterThan(0);
-      expect(Math.max(...holds.map((hold) => hold.furthest)), `the fingertip off the door's face (mm): ${read}`).toBeLessThan(ON_DOOR);
-      expect(deepest, "the deepest either fingertip is in the door at any time (m)").toBeLessThan(BRUSH);
+    }
+    return { holds, deepest };
+  }
+
+  for (const [id, name] of EVERY_WAY) {
+    it(`when somebody works the driver's door of a ${id} (${name}), at anybody's pace, then the fingertip is within 6 cm of the drawn door for as long as the hand is on it, never through it, and leaves it without passing through`, () => {
+      for (const [who, variant] of [["no pace of her own", 0], ["the quickest", QUICKEST], ["the slowest", SLOWEST]] as const) {
+        const { holds, deepest } = readHands(CAR_STYLES[id], name, variant);
+        const read = `${who}, the fingertip off the door's face (mm): ${holds.map((hold) => `${hold.doing} ${(hold.nearest * 1000).toFixed(0)} to ${(hold.furthest * 1000).toFixed(0)}`).join(", ")}`;
+        expect(Math.min(...holds.map((hold) => hold.nearest)), read).toBeGreaterThan(0);
+        expect(Math.max(...holds.map((hold) => hold.furthest)), read).toBeLessThan(ON_DOOR);
+        expect(deepest, `${who}: the deepest either fingertip is in the door at any time (m)`).toBeLessThan(BRUSH);
+      }
     });
   }
+
+  it.each(BODIES)("when she pulls the door of a %s open, then her fingertip is on the pull handle drawn on it (it was 10 cm behind the sedan's)", (id) => {
+    const style = CAR_STYLES[id];
+    const door = { x: 0, z: 0, yaw: 0, feetY: 0, surfaceY: 0, floorY: 0 };
+    carDoorSpot(0, 0, 0, 0, style, door);
+    const onDoor = (style.details?.patches ?? []).filter(({ view, points }) => view === "side" && points.every(([z]) => z > style.door.aperture[0] && z < style.door.aperture[1]));
+    expect(onDoor, "control: the handle's pocket is all that is let into the door").toHaveLength(1);
+    const [alongs, heights] = [0, 1].map((axis) => onDoor[0]!.points.map((point) => point[axis]!));
+    const tip = handTip(clipAt("carIn", 0.35, { surface: door.surfaceY, floor: door.floorY }), MINUS_X);
+    const { z } = onShutDoor(tip, style, "carIn", 0.35);
+    const pastEnds = Math.max(Math.min(...alongs!) - z, z - Math.max(...alongs!), 0);
+    const offMiddle = Math.abs(tip.y - (Math.min(...heights!) + Math.max(...heights!)) / 2);
+    expect(Math.hypot(pastEnds, offMiddle), "the fingertip from the handle, in the door's plane (m)").toBeLessThan(0.03);
+  });
 
   it.each(EVERY_WAY)("when the door of a %s is shut or on its way (%s), then the hand on its inner side does not come out through its skin (2 cm of finger did through a pickup's)", (id, name) => {
     const style = CAR_STYLES[id];
