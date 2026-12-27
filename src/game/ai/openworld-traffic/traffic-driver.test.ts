@@ -331,25 +331,29 @@ describe("given a car on its trip held up by a car that stands in its lane and w
     return route;
   }
 
-  it("when another car waits behind one that stands in the oncoming lane 40 m on, then the two do not wait for each other: both get past, one after the other", () => {
-    const ONCOMING_ID = CAR_ID + 2;
-    const { route, car, stander } = heldUp(MID_STREET_X);
-    const westRoute = westTrip();
-    driver.forget(ONCOMING_ID);
-    const west = new KinematicCar();
-    west.stand(MID_STREET_X + 47.5, ONCOMING_Z, -Math.PI / 2);
-    const snaps = [blankAiCar(CAR_ID), blankAiCar(ONCOMING_ID), stander, standing(CAR_ID + 3, MID_STREET_X + 40, ONCOMING_Z, -Math.PI / 2)] as const;
+  it.each([1, 2])("when a car stands in each lane, 40 m apart, and %i of traffic's wait behind each, then neither side waits for the other: all get past, none touching another", (aSide) => {
+    const { stander } = heldUp(MID_STREET_X);
+    const waiting = Array.from({ length: 2 * aSide }, (_, at) => {
+      const east = at < aSide;
+      const back = 7.5 * (1 + (at % aSide));
+      const id = CAR_ID + 4 + at;
+      const { route, car } = newTrip();
+      driver.forget(id);
+      car.stand(MID_STREET_X + (east ? -back : 40 + back), east ? LANE_Z : ONCOMING_Z, east ? Math.PI / 2 : -Math.PI / 2);
+      return { east, car, route: east ? route : westTrip(), snap: blankAiCar(id) };
+    });
+    const snaps = [stander, standing(CAR_ID + 3, MID_STREET_X + 40, ONCOMING_Z, -Math.PI / 2), ...waiting.map(({ snap }) => snap)];
     let clear = Infinity;
-    for (let driven = 0; driven < 2 * PATIENCE_S; driven += STEP_SECONDS) {
-      car.snapshot(CAR_ID, snaps[0]);
-      west.snapshot(ONCOMING_ID, snaps[1]);
-      car.run(driver.think(snaps[0], route, sedan, snaps, timeShowing(LIGHT.green), STEP_SECONDS, false), STEP_SECONDS);
-      west.run(driver.think(snaps[1], westRoute, sedan, snaps, timeShowing(LIGHT.green), STEP_SECONDS, false), STEP_SECONDS);
-      clear = Math.min(clear, cornerGap(snaps[0], snaps[1]), cornerGap(snaps[1], snaps[0]));
+    for (let driven = 0; driven < 2 * aSide * PATIENCE_S; driven += STEP_SECONDS) {
+      for (const { car, snap } of waiting) car.snapshot(snap.id, snap);
+      for (const { car, route, snap } of waiting) car.run(driver.think(snap, route, sedan, snaps, timeShowing(LIGHT.green), STEP_SECONDS, false), STEP_SECONDS);
+      for (const { snap } of waiting) for (const other of snaps) if (other !== snap) clear = Math.min(clear, cornerGap(snap, other));
     }
-    expect(car.group.position.x, "the car going east is past the one that held it").toBeGreaterThan(MID_STREET_X + 10);
-    expect(west.group.position.x, "the car going west is past the one that held it").toBeLessThan(MID_STREET_X + 30);
-    expect(clear, "metres between the two at their nearest").toBeGreaterThan(0.2);
+    for (const { east, car, snap } of waiting) {
+      if (east) expect(car.group.position.x, `car ${snap.id}, going east, is past the one that held it`).toBeGreaterThan(MID_STREET_X + 10);
+      else expect(car.group.position.x, `car ${snap.id}, going west, is past the one that held it`).toBeLessThan(MID_STREET_X + 30);
+    }
+    expect(clear, "metres between any two at their nearest").toBeGreaterThan(0.2);
   });
 
   /** What shuts the way round: it is put back at (x, z) before every step, going `speed` m/s across, and `onTrip` one of traffic's, which waits for something. */

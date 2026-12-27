@@ -136,9 +136,11 @@ export class StandingPass {
     this.drivenAt[id] = seconds;
     this.runsReds[id] = urgent ? 1 : 0;
     if (this.passes(id)) return this.goOn(self, route, arc, others, seconds);
-    if (lead === null || !this.standsForGood(lead, seconds) || hypot2(self.vx, self.vz) >= STANDING_SPEED) {
+    const stands = hypot2(self.vx, self.vz) < STANDING_SPEED;
+    if (lead === null || !this.standsForGood(lead, seconds) || !stands) {
       this.heldFor[id] = 0;
-      this.waits[id] = 0;
+      // One that stands behind a car waiting its turn waits with it: taken for one that comes, it would hold up the queue on the other side.
+      this.waits[id] = lead !== null && stands ? this.waits[lead.id]! : 0;
       return Infinity;
     }
     const wait = urgent ? PASS_WAIT.urgent : this.patience[id]!;
