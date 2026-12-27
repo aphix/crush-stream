@@ -38,6 +38,7 @@ export abstract class EngineHud extends EngineWarm {
 
   protected emitHud(): void {
     const cars = this.live();
+    const { heads, mind, society } = this.thoughtsHud();
     const relVel = this.fleetClosing();
     const eta =
       this.clock.phase === "approach" && !this.rigScene ? this.contactEta() : 0;
@@ -68,6 +69,11 @@ export abstract class EngineHud extends EngineWarm {
       showRig: this.showRig,
       showParticles: this.showParticles,
       showTrackDebug: this.showTrackDebug,
+      showThoughts: this.showThoughts,
+      showSociety: this.showSociety,
+      heads,
+      mind,
+      society,
       showBarrier: this.barrierUp,
       showBalls: this.ballsUp,
       showRamps: this.rampsUp,

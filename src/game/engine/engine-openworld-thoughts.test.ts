@@ -1,0 +1,148 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { tickAt } from "../ai/civilians/civilian-clock.ts";
+import { LOOK_HZ } from "../ai/civilians/civilian-crowd-constants.ts";
+import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
+import { FRAME_SECONDS, newCrowd, shownResident, stepUntilShown } from "../ai/civilians/civilian-crowd.test-util.ts";
+import { buildFixtureMap } from "../ai/civilians/civilian-graph.test-util.ts";
+import { residentNameText } from "../ai/civilians/civilian-mood.ts";
+import { weighLastDecision } from "../ai/civilians/civilian-weighed.ts";
+import { HEADS_SHOWN } from "../hud/head-labels.ts";
+import { CrowdMinds } from "../present/minds/crowd-minds.ts";
+import { MindsWorld } from "../present/minds/minds-read.ts";
+import { StandInWorker } from "../present/minds/minds.test-util.ts";
+import { mindOf, subjectOf } from "../hud/mind-readers.ts";
+import { societyReport } from "../hud/society-report.ts";
+import { OpenWorldThoughts } from "./engine-openworld-thoughts.ts";
+
+const map = buildFixtureMap();
+const FRAMES_A_SECOND = 1 / FRAME_SECONDS;
+
+/** The debug view over a crowd with somebody out, and how often it asked for that crowd. */
+class Rig {
+  readonly crowd = newCrowd(map);
+  readonly person: number;
+  reads = 0;
+  aimed = -1;
+  footAt: { x: number; z: number } | null = null;
+  readonly workers: StandInWorker[] = [];
+  /** Needle's side, on, over the same crowd, with a stand-in for its worker. */
+  readonly minds = this.mindsOver(this.crowd);
+  readonly view = new OpenWorldThoughts({
+    crowd: () => {
+      this.reads++;
+      return this.crowd;
+    },
+    minds: () => this.minds,
+    needleStatus: () => this.minds.status() ?? "off",
+    seen: () => true,
+    spot: () => true,
+    foot: (out) => this.footAt !== null && Object.assign(out, this.footAt) !== null,
+    aimed: () => this.aimed,
+  });
+
+  constructor() {
+    stepUntilShown(this.crowd);
+    this.person = shownResident(this.crowd);
+  }
+
+  private mindsOver(crowd: CivilianCrowd): CrowdMinds {
+    const world = Object.assign(new MindsWorld(), { state: crowd.state, poses: crowd.poses });
+    const minds = new CrowdMinds(crowd.state.capacity, world, () => {
+      const worker = new StandInWorker();
+      this.workers.push(worker);
+      return worker;
+    });
+    minds.setOn(true);
+    return minds;
+  }
+
+  /** A second of frames with the eye where the person is. */
+  watchASecond(): void {
+    const { x, z } = this.crowd.poses;
+    for (let frame = 0; frame < FRAMES_A_SECOND; frame++) this.view.frame(x[this.person]!, z[this.person]!, FRAME_SECONDS);
+  }
+}
+
+/** Everything the view can say of `crowd` now, as one text. */
+function everythingSaid(crowd: CivilianCrowd, person: number): string {
+  const { state, poses } = crowd;
+  const tick = tickAt(crowd.crowdSeconds);
+  return JSON.stringify([societyReport(state, tick, null), mindOf(subjectOf(state, poses, person, tick), weighLastDecision(state, person), null)]);
+}
+
+let rig: Rig;
+beforeEach(() => {
+  rig = new Rig();
+});
+
+describe("given the debug view's two switches over a street with somebody on it", () => {
+  // mutation: sed -i 's/^    if (this.societyOn) this.readSociety();/    this.readSociety();/' src/game/engine/engine-openworld-thoughts.ts
+  it("when both are off, then a second of frames reads nothing of the crowd and has nothing to show", () => {
+    rig.view.show(false, false);
+    rig.watchASecond();
+    expect(rig.reads, "times the crowd was asked for").toBe(0);
+    expect([rig.view.heads, rig.view.mind, rig.view.society], "to show").toEqual([null, null, null]);
+  });
+
+  // mutation: sed -i 's/this.sinceHeads >= 1 \/ LOOK_HZ/this.sinceHeads > 0/' src/game/engine/engine-openworld-thoughts.ts
+  it("when the thoughts are on, then the words are made a few times a second, not every frame, for the nearest first and few at once", () => {
+    rig.view.show(true, false);
+    rig.watchASecond();
+    expect(rig.reads, "times read in a second").toBeLessThanOrEqual(LOOK_HZ + 1);
+    expect(rig.view.heads![0]!.id, "the nearest").toBe(rig.person);
+    expect(rig.view.heads!.length, "labels").toBeLessThanOrEqual(HEADS_SHOWN);
+    expect(rig.view.society, "the other switch is off").toBeNull();
+  });
+
+  it("when a switch goes off again, then what it showed is gone", () => {
+    rig.view.show(true, true);
+    rig.aimed = rig.person;
+    rig.watchASecond();
+    expect([rig.view.heads, rig.view.mind, rig.view.society].includes(null), "control: all three were shown").toBe(false);
+    rig.view.show(false, false);
+    expect([rig.view.heads, rig.view.mind, rig.view.society], "to show").toEqual([null, null, null]);
+  });
+});
+
+describe("given the thoughts on and one person out", () => {
+  it("when she is aimed at, or the player stands beside her, then the panel is her mind; with neither there is none", () => {
+    const name = residentNameText(rig.crowd.state, rig.person);
+    rig.view.show(true, false);
+    rig.watchASecond();
+    expect(rig.view.mind, "nobody aimed at or beside him").toBeNull();
+    rig.aimed = rig.person;
+    rig.watchASecond();
+    expect(rig.view.mind!.title, "aimed at").toContain(name);
+    rig.aimed = -1;
+    rig.footAt = { x: rig.crowd.poses.x[rig.person]! + 1, z: rig.crowd.poses.z[rig.person]! };
+    rig.watchASecond();
+    expect(rig.view.mind!.title, "beside him").toContain(name);
+  });
+
+  // mutation: sed -i 's/headOf(subjectOf(state, poses, resident, tick), minds?.thoughtNow(resident) ?? null)/headOf(subjectOf(state, poses, resident, tick), (minds?.lookAt(resident), minds?.thoughtNow(resident)) ?? null)/' src/game/engine/engine-openworld-thoughts.ts
+  it("when her label and her mind are shown, then Needle is asked nothing by it; once a look has asked, both say Needle is thinking, and then that the thought is its own", () => {
+    rig.view.show(true, true);
+    rig.aimed = rig.person;
+    rig.watchASecond();
+    expect([rig.workers.length, rig.view.heads![0]!.thought], "workers made and her thought before a look").toEqual([0, null]);
+    rig.minds.lookAt(rig.person);
+    rig.workers[0]!.reply({ kind: "ready" });
+    rig.watchASecond();
+    expect([rig.view.heads![0]!.thought!.by, rig.view.mind!.needle!.thought!.by], "while it is asked").toEqual(["thinking", "thinking"]);
+    rig.workers[0]!.reply({ kind: "answer", id: rig.workers[0]!.lastAsk(), text: '<tool_call>[{"name":"ignore","arguments":{}}]' });
+    rig.watchASecond();
+    expect([rig.view.heads![0]!.thought!.by, rig.view.mind!.needle!.asks[0]!.became], "once it has answered").toEqual(["needle", "taken"]);
+    // The city's numbers are read once a tick and this crowd stands still: switched on anew, they are read again.
+    rig.view.show(false, false);
+    rig.view.show(false, true);
+    rig.watchASecond();
+    expect(rig.view.society!.needle!.totals, "the totals").toMatch(/^1 asked · 1 taken, [01] unlike the rules · median /);
+  });
+
+  it("when a guest's own copy of the society is read at the host's second, then it says what the host's says", () => {
+    const guest = newCrowd(map);
+    guest.hear(rig.crowd.eventLog());
+    guest.step(rig.crowd.crowdSeconds, [], false);
+    expect(everythingSaid(guest, rig.person) === everythingSaid(rig.crowd, rig.person), "word for word").toBe(true);
+  });
+});

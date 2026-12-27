@@ -9,6 +9,8 @@ import { mindsWorld, putStimulus, StandInWorker } from "./minds.test-util.ts";
 import { VERDICT } from "./thought-tools.ts";
 
 const FRAME = 1 / FRAME_HZ;
+/** Needle's words for a thought that always fits and that the rules, with nothing around her, never pick. */
+const IGNORES = '<tool_call>[{"name":"ignore","arguments":{}}]';
 
 /** Minds over the staged world, with a counter of the workers they make (each a stand-in). */
 function minds() {
@@ -117,6 +119,66 @@ describe("given the Minds setting on and a resident looked at", () => {
     world.tick += TICKS_PER_GAME_HOUR;
     expect(crowd.lookAt(resident), "her new thought").toMatch(/^Thinks "/);
     expect(workers.length, "workers made").toBe(1);
+  });
+});
+
+describe("given the log of what Needle was asked", () => {
+  // mutation: sed -i 's/^    pickFallback(sit, rulesPick);/    void sit;/' src/game/present/minds/crowd-minds.ts
+  it("when Needle's fitting answer is not what the rules pick, then the log has the sentence it was sent, its own words, the rules' pick beside its own and the seconds it took, and her thought is marked Needle's", () => {
+    const { crowd, resident, fallback, worker } = asked();
+    expect([crowd.log.asks.length, crowd.thoughtNow(resident)!.by], "before the answer").toEqual([0, "thinking"]);
+    for (let frame = 0; frame < 3 * FRAME_HZ; frame++) crowd.frame(FRAME);
+    worker.reply({ kind: "answer", id: worker.lastAsk(), text: IGNORES });
+    const ask = crowd.log.asks[0]!;
+    const sent = worker.sent.at(-1)!;
+    expect(ask.query, "the sentence").toBe(sent.kind === "ask" ? sent.query : null);
+    expect(ask.choices, "a choice it had").toContain("think_about: ");
+    expect([ask.answer, ask.pick, ask.rules], "its words, its pick, the rules'").toEqual([IGNORES, 'Thinks "Minding my own business."', fallback]);
+    expect([ask.became, ask.differs, crowd.log.differed], "what became of it").toEqual(["taken", true, 1]);
+    expect(ask.seconds, "seconds it took").toBeCloseTo(3, 1);
+    expect(crowd.thoughtNow(resident)!.by, "whose thought").toBe("needle");
+  });
+
+  // mutation: sed -i 's/^    this.settle(null, VERDICT.late);/    this.verdicts[VERDICT.late]!++;/' src/game/present/minds/crowd-minds.ts
+  it("when Needle runs out of time, then the log says so with no words of its own, her thought is the rules', and the status says why it rests", () => {
+    const { crowd, resident } = asked();
+    for (let frame = 0; frame < 16 * FRAME_HZ; frame++) crowd.frame(FRAME);
+    const ask = crowd.log.asks[0]!;
+    expect([ask.became, ask.answer, ask.pick, ask.differs], "the ask").toEqual(["late", null, null, false]);
+    expect(crowd.thoughtNow(resident)!.by, "whose thought").toBe("rules");
+    expect(crowd.status(), "the status").toMatch(/^resting \d+ s: /);
+  });
+
+  it("when her thought has changed before Needle's fitting answer comes, then the answer is overtaken, not taken", () => {
+    const { crowd, resident, worker } = asked();
+    crowd["thoughtStamp"][resident]!++;
+    worker.reply({ kind: "answer", id: worker.lastAsk(), text: IGNORES });
+    expect([crowd.log.asks[0]!.became, crowd.verdicts[VERDICT.taken]], "the ask, and answers taken").toEqual(["overtaken", 0]);
+  });
+
+  it("when the setting is off, loading, ready, thinking and failed in turn, then the status names each", () => {
+    const { crowd, resident, workers } = minds();
+    expect(crowd.status(), "off").toBeNull();
+    crowd.setOn(true);
+    expect(crowd.status(), "on, nobody looked at").toBe("on, loads at its first question");
+    crowd.lookAt(resident);
+    expect([crowd.status(), crowd.thoughtNow(resident)!.by], "while it loads").toEqual(["loading", "thinking"]);
+    workers[0]!.reply({ kind: "ready" });
+    expect(crowd.status(), "with her ask in hand").toBe("ready, thinking");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    workers[0]!.reply({ kind: "failed", message: "Error: out of memory\n    at load" });
+    expect([crowd.status(), crowd.thoughtNow(resident)!.by], "after it failed").toEqual(["failed: Error: out of memory", "rules"]);
+  });
+
+  // mutation: sed -i 's/^const ASKS_KEPT = 32;/const ASKS_KEPT = 99;/' src/game/present/minds/ask-log.ts
+  it("when Needle has answered 40 times, then the log keeps the last 32, newest first", () => {
+    const { crowd, world, resident, worker } = asked();
+    for (let hour = 1; hour <= 40; hour++) {
+      worker.reply({ kind: "answer", id: worker.lastAsk(), text: `answer ${hour}` });
+      world.tick += TICKS_PER_GAME_HOUR;
+      crowd.lookAt(resident);
+    }
+    expect([crowd.log.asks.length, crowd.log.asks[0]!.answer, crowd.log.asks.at(-1)!.answer]).toEqual([32, "answer 40", "answer 9"]);
   });
 });
 

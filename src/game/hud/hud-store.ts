@@ -20,6 +20,8 @@ import { DEFAULT_VOLUMES } from "../present/audio-mix.ts";
 import { PISTON_SHOT } from "../scenes/constants.ts";
 import type { MinigameHudState } from "../scenes/minigame-session.ts";
 import { reconcile } from "./hud-reconcile.ts";
+import type { HeadHud, MindHud } from "./mind-readers.ts";
+import type { SocietyHud } from "./society-report.ts";
 
 type CompactStage = "open" | "contact" | "wells" | "mid" | "max";
 
@@ -102,6 +104,9 @@ export type CrashHudState = {
   showRig: boolean;
   showParticles: boolean;
   showTrackDebug: boolean;
+  /** The Debug views' two switches of the open world: what people think over their heads (and one person's whole mind), and the society's numbers. */
+  showThoughts: boolean;
+  showSociety: boolean;
   showBarrier: boolean;
   showBalls: boolean;
   /** The fleet's jump ramps on the slab's ends. */
@@ -232,6 +237,11 @@ export type CrashHudState = {
   foot: FootHud | null;
   /** What the eye is on in the open world, null while it rests on nothing and in every other scene: the look-at panel. */
   lookAt: LookAtHud | null;
+  /** What the people nearest the eye think, nearest first; null while `showThoughts` is off and outside the open world, as `mind` and `society` are with their switches. */
+  heads: HeadHud[] | null;
+  /** The mind of whoever is aimed at or stands beside the player; null for nobody. */
+  mind: MindHud | null;
+  society: SocietyHud | null;
   /** The patrol cars chasing the player's car in the open world and the bust hold they have run (the pursuit strip, as Survival shows it), null while none chases it and in every other scene. */
   bust: ChaseHud | null;
   /** The open world's clock in whole game minutes since midnight (0 to 1439), in steps of five; null in every other scene and before its first frame. */
@@ -316,6 +326,8 @@ export const INITIAL_HUD: CrashHudState = {
   showRig: false,
   showParticles: false,
   showTrackDebug: false,
+  showThoughts: false,
+  showSociety: false,
   showBarrier: false,
   showBalls: false,
   showRamps: false,
@@ -402,6 +414,9 @@ export const INITIAL_HUD: CrashHudState = {
   seat: "global",
   foot: null,
   lookAt: null,
+  heads: null,
+  mind: null,
+  society: null,
   bust: null,
   gameMinute: null,
   tether: null,

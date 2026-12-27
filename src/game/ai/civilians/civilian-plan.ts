@@ -218,7 +218,7 @@ function favouriteOrNearest(state: CityState, field: number, kind: number, resid
 }
 
 /** The place and purpose with the highest utility (urgency x the hour's weight, falling with distance and with fear at the door), a need's or an interaction row's (`society-table.ts`); `state.chosenPlace` is none when nothing beats `STAY_UTILITY`. */
-function chooseByUtility(state: CityState, resident: number, current: number, tick: number, hour: number, draw: () => number): void {
+export function chooseByUtility(state: CityState, resident: number, current: number, tick: number, hour: number, draw: () => number): void {
   const person = intAt(state, resident, RESIDENT_INT.species) === SPECIES.person;
   const shiftStart = shiftStartOf(state, resident);
   const fearWeight = isNight(hour) ? NIGHT_FEAR_WEIGHT : 1;
@@ -238,6 +238,7 @@ function chooseByUtility(state: CityState, resident: number, current: number, ti
     const door = state.index.doorNode[place]!;
     const hours = state.venues.hourWeight[place * HOURS_PER_GAME_DAY + hour]!;
     const utility = ((urgency * weight * hours) / (1 + distanceBetween(state, current, place) / DISTANCE_SCALE) / (1 + FEAR_AVOID * fearWeight * state.fear[door]!)) * (1 + (draw() * 2 - 1) * DECISION_JITTER);
+    state.weighing?.options.push({ purpose: state.chosenPurpose, place, row: -1, score: utility });
     if (utility <= bestUtility) continue;
     bestUtility = utility;
     bestPlace = place;

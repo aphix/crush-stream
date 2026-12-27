@@ -8,6 +8,7 @@ import { GaragePanel } from "@/components/garage-panel";
 import { HudSections } from "@/components/hud-sections";
 import { HomeSheet } from "@/components/home-sheet";
 import { LookPanel } from "@/components/look-panel";
+import { HeadThoughts, MindPanel, SocietyPanel } from "@/components/mind-panel";
 import { RaceOverlay, RaceStandings, RaceViewToggle, SpectateBar } from "@/components/race-hud";
 import { BenchEntry } from "@/components/bench-controls";
 import { OnlineEntry } from "@/components/online-entry";
@@ -172,6 +173,7 @@ export function Hud({ store, engine, onlineShown }: Omit<HudProps, "state"> & { 
   const shell: HudShell = { hud: { state, engine, onlineShown }, reset, raceCommand, tapReset, focus };
   return (
     <>
+      <HeadThoughts heads={state.heads} engine={engine} />
       <Crosshair arms={state.foot?.arms ?? null} mouseLook={state.mouseLook} />
       <WeaponWheel wheel={state.foot?.wheel ?? null} />
       <FootPrompt foot={state.foot} button={touch ? null : state.pad !== null && state.padMapped ? "D-pad →" : "E"} pad={state.pad !== null && state.padMapped} />
@@ -206,7 +208,8 @@ function ScenePanels({ state, engine, touch }: HudProps & { touch: boolean }) {
       {state.lab ? <LabPanel lab={state.lab} engine={engine} /> : null}
       {state.garage ? <GaragePanel garage={state.garage} playerCar={state.playerCar} engine={engine} /> : null}
       {state.derby && state.derbyBoard.length > 0 ? <DerbyBoard board={state.derbyBoard} engine={engine} /> : null}
-      <LookPanel lookAt={state.lookAt} />
+      {state.mind ? <MindPanel mind={state.mind} /> : <LookPanel lookAt={state.lookAt} />}
+      {state.society ? <SocietyPanel society={state.society} /> : null}
     </>
   );
 }

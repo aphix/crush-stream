@@ -237,6 +237,8 @@ const HOT = {
   "src/game/present/civilian-gaze-table.ts": ["moveRow", "stillRow", "refreshStimuli"],
   "src/game/engine/engine-openworld-gaze.ts": ["frame", "update"],
   "src/game/engine/engine-openworld-minds.ts": ["frame"],
+  "src/game/engine/engine-openworld-thoughts.ts": ["show", "frame", "findNearest", "lay"],
+  "src/game/hud/head-labels.ts": ["layHeads"],
   "src/game/present/minds/crowd-minds.ts": ["setOn", "frame", "timeOut", "keep", "fanOut", "schedule", "turnScheduled", "scanPulses", "knownPulse", "notePulse", "groupAround"],
   "src/game/present/minds/minds-read.ts": ["hearLately", "readGroup"],
   "src/game/present/minds/thought-situation.ts": ["clear", "see", "lookWeight", "pickFallback"],

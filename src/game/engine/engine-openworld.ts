@@ -59,6 +59,8 @@ import { OpenWorldCarDoors } from "./engine-openworld-cars.ts";
 import { BODY_COUNT, copyLook, OpenWorldBodies, type BodyHost } from "./openworld-bodies.ts";
 import { OpenWorldGaze } from "./engine-openworld-gaze.ts";
 import { OpenWorldMinds } from "./engine-openworld-minds.ts";
+import { OpenWorldThoughts } from "./engine-openworld-thoughts.ts";
+import { SUBJECT } from "../ai/openworld-auto/auto-director.ts";
 import type { CrowdGaze } from "../present/civilian-gaze.ts";
 import { MEDICS, OpenWorldMedics } from "./engine-openworld-medics.ts";
 import { FOOT_COP_COUNT } from "../ai/openworld-crime/crime-constants.ts";
@@ -329,6 +331,16 @@ export class OpenWorldDirector {
   gaze: OpenWorldGaze | null = null;
   /** What the drawn crowd thinks (`CrowdMinds` inside), made with the crowd: presentation only. */
   minds: OpenWorldMinds | null = null;
+  /** The Debug views' look into the society, off until its switches are on. */
+  readonly thoughts = new OpenWorldThoughts({
+    crowd: () => this.crowd,
+    minds: () => this.minds?.minds ?? null,
+    needleStatus: () => this.minds?.status(this.mindsSetting) ?? "off",
+    seen: (x, z) => this.culling.sight.seen(x, z, 1),
+    spot: (civilian, out) => this.personSpot(civilian, out),
+    foot: (out) => this.ports.foot(out),
+    aimed: () => this.aimedPerson(),
+  });
   /** The HUD's Minds setting (null = Auto), written by the engine each frame: whether Needle may refine thoughts. */
   mindsSetting: boolean | null = null;
   /** What Auto means for this crowd: off at its start, on from the first frame `OpenWorldPorts.mindsAuto` says so, for good. */
@@ -723,6 +735,14 @@ export class OpenWorldDirector {
       this.lookAcc = 0;
       this.text = this.keepIfSame(this.autoWanted && this.auto !== null ? this.auto.text() : this.lookText(crowd));
     }
+    this.thoughts.frame(this.ray.eyeX, this.ray.eyeZ, wallDt);
+  }
+
+  /** The civilian the Auto camera follows, else the one the look panel is about; -1 for none. */
+  private aimedPerson(): number {
+    const subject = this.autoWanted ? this.auto?.subject : null;
+    if (subject) return subject.kind === SUBJECT.civilian ? subject.id : -1;
+    return this.minds?.shown.index ?? -1;
   }
 
   private standInOwn(players: OpenWorldPlayers, art: CrowdArt): void {
@@ -772,6 +792,7 @@ export class OpenWorldDirector {
     this.medics?.dispose();
     this.clientDoors.release(this.ports.cars());
     this.crowd.dispose();
+    this.thoughts.clear();
     this.unhook = null;
     this.art = null;
     this.players = null;

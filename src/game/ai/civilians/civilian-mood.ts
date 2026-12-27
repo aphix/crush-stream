@@ -91,7 +91,7 @@ export function civilianLine(state: CityState, resident: number, tick: number): 
   return `${name}, ${age}${job} - ${purpose}${destination}, feeling ${mood}`;
 }
 
-function historyText(state: CityState, code: number, subject: number): string {
+export function historyText(state: CityState, code: number, subject: number): string {
   const place = () => placeName(state, subject);
   if (code >= VISIT_BASE) return `${PURPOSE_LOG_TEXT[code - VISIT_BASE]!} ${place()}`;
   switch (code) {

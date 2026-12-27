@@ -122,6 +122,16 @@ export abstract class EngineInput extends EngineRigs {
     this.emitHud();
   }
 
+  toggleThoughts(): void {
+    this.showThoughts = !this.showThoughts;
+    this.emitHud();
+  }
+
+  toggleSociety(): void {
+    this.showSociety = !this.showSociety;
+    this.emitHud();
+  }
+
   toggleOrbit(): void {
     this.autoRotate = !this.autoRotate;
     this.emitHud();
@@ -729,6 +739,12 @@ export abstract class EngineInput extends EngineRigs {
         break;
       case "trackDebug":
         if (this.showTrackDebug !== D.showTrackDebug) this.toggleTrackDebug();
+        break;
+      case "thoughts":
+        if (this.showThoughts !== D.showThoughts) this.toggleThoughts();
+        break;
+      case "society":
+        if (this.showSociety !== D.showSociety) this.toggleSociety();
         break;
       default:
         this.setKnob(id, D[id]);
