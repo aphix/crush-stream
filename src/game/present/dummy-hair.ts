@@ -1,6 +1,7 @@
 import { fitted, type Take } from "./dummy-garments.ts";
 import { DOME } from "./dummy-loft.ts";
-import { RIM_AT, type Head } from "./dummy-head.ts";
+import { restFits } from "./dummy-fit.ts";
+import { measureHead, RIM_AT, type Head } from "./dummy-head.ts";
 import { BARE, BUILD, CAPPED, HEAD, ROLE, smooth, type Fit, type Ring, type Shell } from "./dummy-rig.ts";
 
 /** The people's hair, lofted on each build's head: the body's own section at each height, then the style's volume off it. */
@@ -59,6 +60,37 @@ const AXIS = [0, 0] as const;
 /** The share of the head's height over the chin above which the scalp is painted hair, `away` rad from straight ahead: under the men's hair's edge, so no paint shows below it. */
 export function scalpHairline(away: number): number {
   return along(SHORT_HAIR.hairline, away) + PAINT_RISE;
+}
+
+/** Her lofted hair comes out of her skin this share of her head's height over the line its opening is drawn on; the painted hair's edge lies on that line, so the loft's own, a step a ring, lies on hair of its colour. */
+const HER_PAINT_UNDER = 0.03;
+
+/** The men's painted hairline by direction, as `HairStyle.hairline`: at theirs in front, `PAINT_RISE` under where the loft comes out, and a little under it at the temple, over the edge where the scalp's own hair colour ends. */
+const PAINTED_HAIRLINE: Round = [0.82, 0.765, 0.545, 0.64, 0.42, 0.3];
+
+/** GLSL: how far (m) a head's rest point is into the men's painted hair, under 0 on bare skin; `ragged` (m) moves the edge. */
+export function hisHairEdgeGlsl(): string {
+  const { chin, top } = measureHead(restFits().man);
+  const line = PAINTED_HAIRLINE.map((share) => share.toFixed(4));
+  const steps = KNOTS.slice(1).map((to, k) => `line = mix(line, ${line[k + 1]}, smoothstep(${KNOTS[k]!.toFixed(4)}, ${to.toFixed(4)}, away));`);
+  return `
+float hisHairEdge(vec3 p, float ragged) {
+  float away = atan(abs(p.x), p.z);
+  float line = ${line[0]};
+  ${steps.join("\n  ")}
+  return p.y + ragged - ${chin.toFixed(4)} - line * ${(top - chin).toFixed(4)};
+}`;
+}
+
+/** GLSL: the same for her, whose long hair opens round her face. */
+export function herHairEdgeGlsl(): string {
+  const { chin, top } = measureHead(restFits().woman);
+  const tall = top - chin;
+  return `
+float herHairEdge(vec3 p, float ragged) {
+  float line = ${(chin + (HER_HAIRLINE - HER_PAINT_UNDER) * tall).toFixed(4)} - ${(FRINGE_DROP * tall).toFixed(4)} * (1.0 - smoothstep(${FRINGE_X[1].toFixed(4)}, ${FRINGE_X[0].toFixed(4)}, p.x));
+  return p.z < 0.0 ? 1.0 : max(p.y + ragged - line, abs(p.x) + 0.3 * ragged - ${(FACE_HALF - OPEN_SOFT / 4).toFixed(4)});
+}`;
 }
 
 /** Side `k` of `sides`' angle round the axis (from +x toward +z, the loft's). */

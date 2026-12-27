@@ -23,6 +23,10 @@ export type DriverLook = {
   shades?: boolean;
   face?: number;
   tie?: number;
+  /** The number her own features are drawn from (`writePerson`: eyes, brows, lips, stubble, freckles, make-up; by default the face's own), her skin (sRGB, by default the face's) and the crowd's marks word (0: a plain sober adult). */
+  who?: number;
+  skin?: number;
+  marks?: number;
 };
 
 /** What a figure wears: a tee and jeans, a long-sleeved shirt and jeans, a woman's top and cut-offs, a suit, a uniform. */
@@ -53,6 +57,9 @@ export const HAIRS: readonly number[] = [
 /** The faces a drawn man may have: the reference's men without glasses. */
 const MAN_FACES = [FACE.MAN, FACE.COP] as const;
 
+/** A drawn driver's `who` is under this: as many as the crowd's look numbers. */
+const WHO_NUMBERS = 2 ** 29;
+
 /** The look of the driver in car `slot` of the race with look seed `seed`. */
 export function driverLook(seed: number, slot: number): DriverLook {
   const rand = mulberry32(Math.imul(seed ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(slot + 1, 0xc2b2ae35));
@@ -61,7 +68,7 @@ export function driverLook(seed: number, slot: number): DriverLook {
   const shirt = SHIRTS[Math.floor(rand() * SHIRTS.length)]!;
   const hair = HAIRS[Math.floor(rand() * HAIRS.length)]!;
   const face = woman ? FACE.WOMAN : MAN_FACES[Math.floor(rand() * MAN_FACES.length)]!;
-  return { woman, shirt, pants: JEANS, hair, hat: null, mustache: false, face };
+  return { woman, shirt, pants: JEANS, hair, hat: null, mustache: false, face, who: Math.floor(rand() * WHO_NUMBERS) };
 }
 
 /** The driver `base` (his drawn look) with the player's picks over it. The cap and the moustache are the player's alone; a pick that changes the build changes the face with it. */
@@ -75,6 +82,7 @@ export function pickedLook(base: DriverLook, pick: PersonPick): DriverLook {
     hat: pick.hat,
     mustache: pick.mustache,
     face: woman === base.woman ? base.face : undefined,
+    who: base.who,
   };
 }
 

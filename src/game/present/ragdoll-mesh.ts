@@ -5,15 +5,12 @@ import { applySpray, BARE_SPRAY, sprayUniforms, type SprayBitmap } from "./spray
 import { PERSON_SPRAY } from "../match/look-data.ts";
 import { BODY_REACH_M, BARE, blendsTorsoAndArm, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, FLAGS_AT, isDrawn, KINDS_ATTRIBUTE, ORBS_AT, PALETTE_AT, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHADES, SHAPE_WOMAN_ATTRIBUTE, skinPoint, WHISKERS } from "./dummy-rig.ts";
 import { dressRow } from "./dummy-dress.ts";
-import { shiftRest, writePerson } from "./dummy-person.ts";
+import { writePerson } from "./dummy-person.ts";
 import { BustSprings } from "./dummy-jiggle.ts";
 import { applyDolls } from "./dummy-shader.ts";
 import { dummyGeometry } from "./dummy-skin.ts";
 import { SEAT_TABLE_SIZE, seatTableOf } from "./dummy-seat.ts";
 import { personSprayDepthTexture } from "./spray-depth.ts";
-
-const usualThigh = shiftRest(0.09, 0.5, 0, 1, 6, 0, 0, false, 0.5, 0.5, 30, 0.5, 0);
-if (usualThigh[0] !== 0.09 || usualThigh[1] !== 0.5 || usualThigh[2] !== 0) throw new Error("usual build shifted");
 
 /** A stalled frame steps her bust at most this long (s). */
 const MAX_FRAME = 0.05;
@@ -288,10 +285,10 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
   }
 
   /** Slot `s`'s clothes, face and build from `look` (`dressRow`), or (`cop`) a police uniform over the driver's own hair and face. */
-  dress(s: number, cop: boolean, look: DriverLook, word = 0, heritage = 0.5): void {
+  dress(s: number, cop: boolean, look: DriverLook): void {
     const at = s * ROW_TEXELS * 4;
     dressRow(this.rows, at, cop, look);
-    writePerson(this.rows, at, word, heritage);
+    writePerson(this.rows, at, look);
     this.seatMade[s] = 0;
     this.settleBust(s);
     this.dolls.needsUpdate = true;

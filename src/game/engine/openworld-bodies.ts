@@ -6,7 +6,7 @@ import { punchGap } from "../ai/civilians/civilian-contact.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { dressOfLook } from "../present/civilian-dress.ts";
 import type { DriverLook } from "../present/driver-look.ts";
-import type { CrowdSight } from "../present/civilian-art.ts";
+import { type CrowdSight, marksOf } from "../present/civilian-art.ts";
 import { blankStrike, type FigureStrike } from "../scenes/figure-strike.ts";
 import { PlaceFootprints } from "../world/openworld/place-footprints.ts";
 import type { Place } from "../world/openworld/walk-graph.ts";
@@ -118,6 +118,9 @@ export function copyLook(from: DriverLook, to: DriverLook): void {
   to.shades = from.shades;
   to.face = from.face;
   to.tie = from.tie;
+  to.who = from.who;
+  to.skin = from.skin;
+  to.marks = from.marks;
 }
 
 /** `to` holds `from`. */
@@ -445,6 +448,7 @@ export class OpenWorldBodies {
     const slot = this.nextSlot();
     if (slot < 0) return false;
     dressOfLook(poses.look[civilian]!, _look);
+    _look.marks = marksOf(poses, civilian);
     const x = poses.x[civilian]!;
     const z = poses.z[civilian]!;
     const yaw = poses.yaw[civilian]!;

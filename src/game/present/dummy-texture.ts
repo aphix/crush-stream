@@ -142,23 +142,23 @@ function paint(px: Uint8Array, cell: number, picture: (u: number, v: number) => 
   }
 }
 
-/** Face `face`'s cell: the baked picture (rows from the top) under its mask. */
+/** A face cell holds its picture over the skin it was taken with, times this (linear), so one picture serves every skin and a highlight up to twice as bright is kept. */
+export const FACE_OVER_SKIN = 0.5;
+
+/** Face `face`'s cell: the baked picture (rows from the top) over its own skin, under its mask. */
 function paintFace(px: Uint8Array, face: number): void {
   const rgb = Uint8Array.from(atob(FACES[face]!.rgb), (char) => char.charCodeAt(0));
+  const skin = new THREE.Color(FACES[face]!.skin);
+  const texel = new THREE.Color();
   for (let y = 0; y < PRINT_TEXELS; y++) {
     for (let x = 0; x < PRINT_TEXELS; x++) {
       const from = ((PRINT_TEXELS - 1 - y) * PRINT_TEXELS + x) * 3;
       const i = ((face * PRINT_TEXELS + y) * PRINT_TEXELS + x) * 4;
       const u = (x + 0.5) / PRINT_TEXELS;
       const v = (y + 0.5) / PRINT_TEXELS;
-      px.set(rgb.subarray(from, from + 3), i);
-      const eyeRow = EYES_AT / FACE_SPAN;
-      const eye = Math.exp(-(((Math.abs(u - 0.5) - EYE_U) / 0.04) ** 2) - ((v - eyeRow) / 0.03) ** 2);
-      const lid = smooth(eyeRow - 0.01, eyeRow + 0.018, v) * eye;
-      px[i] = Math.round(px[i]! * (1 - 0.62 * lid));
-      px[i + 1] = Math.round(px[i + 1]! * (1 - 0.7 * lid));
-      px[i + 2] = Math.round(px[i + 2]! * (1 - 0.72 * lid));
-      px[i + 3] = Math.round(255 * faceAlpha(u, v));
+      texel.setRGB(rgb[from]! / 255, rgb[from + 1]! / 255, rgb[from + 2]! / 255, THREE.SRGBColorSpace);
+      texel.setRGB(Math.min(1, (FACE_OVER_SKIN * texel.r) / skin.r), Math.min(1, (FACE_OVER_SKIN * texel.g) / skin.g), Math.min(1, (FACE_OVER_SKIN * texel.b) / skin.b));
+      px.set([...texel.convertLinearToSRGB().toArray(), faceAlpha(u, v)].map((share) => Math.round(255 * share)), i);
     }
   }
 }

@@ -119,7 +119,7 @@ export function dressRow(rows: Float32Array, at: number, cop: boolean, look: Dri
     const colour =
       role === ROLE.SHIRT || role === ROLE.ARM ? shirt
       : role === ROLE.LEGS ? pants
-      : role === ROLE.SKIN ? FACES[face]!.skin
+      : role === ROLE.SKIN ? (look.skin ?? FACES[face]!.skin)
       : role === ROLE.HAIR ? (capped ? look.hat! : look.hair)
       : role === ROLE.BRIM ? (capped ? look.hat! : look.hair)
       : role === ROLE.LOCKS || role === ROLE.MUSTACHE ? look.hair
