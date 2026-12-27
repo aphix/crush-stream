@@ -79,7 +79,7 @@ export const BOARD_REACH = 2;
 export const DOOR_APPROACH = 10;
 /** A home car that could not be leased (the pool has none) is tried again after this long (s). */
 export const HOME_RETRY_SECONDS = 10;
-/** She gets in and out of the car at the driver's door beside her cop, this far (m) to his side. */
+/** While her cop opens the car's door or shuts it she stands this far (m) to the car's rear of the door spot, on the side he leads her at. */
 export const BESIDE_COP = 0.8;
 /** A patrol car with a suspect aboard that has not come to the station in this long (s) has brought her anyway. */
 export const CONVEY_GIVE_UP_SECONDS = 90;

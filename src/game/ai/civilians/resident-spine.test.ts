@@ -50,11 +50,11 @@ const codeCases = [
   { it: "when the purpose codes are derived, then they are the hand-kept ones", derived: "PURPOSE", expected: OLD_PURPOSE },
   { it: "when the event kinds are derived, then they are the wire's hand-kept ones", derived: "EVENT_KIND", expected: { ...OLD_EVENT_KIND, spared: 16, footChase: 17, footArrest: 18 } },
   { it: "when the crime kinds are derived, then they are the hand-kept ones", derived: "CRIME_KIND", expected: OLD_CRIME_KIND },
-  { it: "when the activity codes are derived, then they are the hand-kept ones", derived: "ACTIVITY", expected: OLD_ACTIVITY },
+  { it: "when the activity codes are derived, then they are the hand-kept ones", derived: "ACTIVITY", expected: { ...OLD_ACTIVITY, carInLed: 22, carOutLed: 23 } },
   { it: "when the mood codes are derived, then they are the hand-kept ones", derived: "MOOD", expected: OLD_MOOD },
   { it: "when the venue codes are derived, then they are the hand-kept ones", derived: "VENUE", expected: OLD_VENUE },
   { it: "when the life log codes are derived, then they are the hand-kept ones", derived: "EVENT_CODE", expected: OLD_EVENT_CODE },
-  { it: "when the activity clip lengths are derived, then they are the hand-kept ones", derived: "ACTIVITY_SECONDS", expected: OLD_ACTIVITY_SECONDS },
+  { it: "when the activity clip lengths are derived, then they are the hand-kept ones", derived: "ACTIVITY_SECONDS", expected: { ...OLD_ACTIVITY_SECONDS, carInLed: 1.8, carOutLed: 1.6 } },
 ] as const;
 
 describe("given the spine's rows, the code maps the brain reads", () => {
@@ -85,7 +85,8 @@ describe("given the spine's rows, the words and moods the look-at panel and the 
 
   it("when an activity is worded for the bubble, then each code reads the hand-kept words", () => {
     const words = Array.from({ length: PROBE_CODES }, (_, code) => activityLine(code));
-    expect(firstMismatch(words, Array.from({ length: PROBE_CODES }, (_, code) => OLD_ACTIVITY_WORDS[code] ?? null)), "activity words by code").toBeUndefined();
+    const expected = [...OLD_ACTIVITY_WORDS, "getting into a patrol car", "getting out of a patrol car"];
+    expect(firstMismatch(words, Array.from({ length: PROBE_CODES }, (_, code) => expected[code] ?? null)), "activity words by code").toBeUndefined();
   });
 });
 

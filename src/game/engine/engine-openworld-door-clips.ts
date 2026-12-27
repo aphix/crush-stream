@@ -1,5 +1,4 @@
 import * as THREE from "three";
-import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { CAR_DOOR, carDoorOpenness } from "../ai/civilians/civilian-car-door.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { hypot2 } from "../kernel/physics-core.js";
@@ -25,21 +24,28 @@ export class OpenWorldClientDoors {
   private readonly set = new Float64Array(MAX_CARS);
   private readonly wanted = new Float64Array(MAX_CARS);
 
-  /** Once a frame on a client: `cars` are the live cars, `poses` the crowd as drawn. */
-  frame(poses: CrowdPoses, cars: readonly DeformableCar[]): void {
+  /** Once a frame on a client: `cars` are the live cars, `poses` the crowd as drawn and `cops` the foot cops (null: none). A door two are at stands as far open as either's clip has it. */
+  frame(poses: CrowdPoses, cops: CrowdPoses | null, cars: readonly DeformableCar[]): void {
     const known = Math.min(cars.length, MAX_CARS);
     this.wanted.fill(0, 0, known);
-    for (let resident = 0; resident < poses.count; resident++) {
-      const code = poses.activity[resident]!;
-      if (poses.shown[resident] === 0 || (code !== ACTIVITY.carIn && code !== ACTIVITY.carOut)) continue;
-      const car = this.carAt(poses.x[resident]!, poses.z[resident]!, cars, known);
-      if (car >= 0) this.wanted[car] = carDoorOpenness(code, poses.activityClock[resident]!) * CAR_DOOR.openRad;
-    }
+    this.want(poses, cars, known);
+    if (cops !== null) this.want(cops, cars, known);
     for (let car = 0; car < known; car++) {
       const want = this.wanted[car]!;
       if (Math.abs(want - this.set[car]!) < ANGLE_STEP_RAD && !(want === 0 && this.set[car] !== 0)) continue;
       cars[car]!.setClipDoor(DRIVER_SIDE, want);
       this.set[car] = want;
+    }
+  }
+
+  /** The angles the clips of `poses` want of the doors they are at. */
+  private want(poses: CrowdPoses, cars: readonly DeformableCar[], known: number): void {
+    for (let person = 0; person < poses.count; person++) {
+      if (poses.shown[person] === 0) continue;
+      const openness = carDoorOpenness(poses.activity[person]!, poses.activityClock[person]!);
+      if (openness === 0) continue;
+      const car = this.carAt(poses.x[person]!, poses.z[person]!, cars, known);
+      if (car >= 0) this.wanted[car] = Math.max(this.wanted[car]!, openness * CAR_DOOR.openRad);
     }
   }
 

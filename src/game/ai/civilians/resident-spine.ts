@@ -110,6 +110,7 @@ type ActivityRow = Row & { readonly words: string | null; readonly clip: number;
 
 const READ = "ai/civilians/society-activity.ts#";
 const LAW: Launch = ["ai/openworld-crime/crime-poses.ts#fillCopPoses"];
+const LED: Launch = ["ai/openworld-crime/car-boarding.ts#suspectAtDoor"];
 const CROWD_WRITES = "ai/civilians/civilian-crowd.ts#writeActivity";
 
 export const ACTIVITIES = {
@@ -135,6 +136,8 @@ export const ACTIVITIES = {
   phoneCall: { about: "phoning for an ambulance", words: "phoning for an ambulance", clip: 0, launch: [`${READ}readWatcher`] },
   kneel: { about: "a medic kneeling by someone hurt", words: "kneeling by someone hurt", clip: 0, launch: ["engine/engine-openworld-medics.ts#placeMedics"] },
   recoil: { about: "flinching back from danger", words: "flinching back", clip: 0.9, launch: [`${READ}readFlinch`, `${READ}readWatcher`] },
+  carInLed: { about: "a suspect put into a patrol car by the cop leading her", words: "getting into a patrol car", clip: 1.8, launch: LED },
+  carOutLed: { about: "a suspect let out of a patrol car by the cop leading her", words: "getting out of a patrol car", clip: 1.6, launch: LED },
 } as const satisfies Readonly<Record<string, ActivityRow>>;
 
 /**

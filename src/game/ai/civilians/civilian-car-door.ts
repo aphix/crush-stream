@@ -14,6 +14,8 @@ import { ACTIVITY } from "./civilian-activity.ts";
 export const CAR_DOOR = {
   outFromSeat: 1.05,
   behindSeat: 0.4,
+  /** While the door swings and stands open a person keeps this far back along the car from the spot: its rear edge sweeps past there. */
+  behindDoor: 0.16,
   /** How far (rad) the door swings about its hinge at full open. */
   openRad: 0.8,
   /** A seated person's feet: ahead of her hips, and her soles over the cabin's floor (the drawn mat stands 3 cm over the tub), as a seated driver's (`FEET` in `interior.ts`). */
@@ -64,6 +66,9 @@ function heldDoorOf(style: BodyStyle): HeldDoor {
 /** The doors of the bodies residents drive; a patrol car's is the sedan's. A pose names no body: her seat's height, 3 cm or more apart between these, tells whose door she is at. */
 export const HELD_DOORS: readonly HeldDoor[] = EVERYDAY_BODIES.map((id) => heldDoorOf(CAR_STYLES[id]));
 
+/** The far front seat of a patrol car is this far (m) across the cabin from its driver's: where a suspect rides beside her cop. */
+export const FAR_SEAT = 2 * CAR_STYLES.police.seats.front[0];
+
 /** Seconds into the clip (`ACTIVITY.carIn`, `ACTIVITY.carOut`) the door starts and stops opening, and starts and stops closing. */
 const DOOR_TIMES = {
   carIn: { openFrom: 0.3, openTo: 1, closeFrom: 1.8, closeTo: 2.6 },
@@ -92,10 +97,14 @@ export function carDoorSpot(carX: number, carZ: number, carYaw: number, groundY:
 type DoorClock = { activity: number; clock: number };
 
 /**
- * `out[at]` = how far the driver's door stands open (0 shut, 1 at `CAR_DOOR.openRad`) `pose.clock` seconds into activity `pose.activity`; 0 for any other activity. Pure in the clock. It takes the pose and an
- * output slot, not numbers, so the drawing's frame, which asks it for every civilian at a car, allocates nothing.
+ * `out[at]` = how far the driver's door stands open (0 shut, 1 at `CAR_DOOR.openRad`) `pose.clock` seconds into activity `pose.activity`; 0 for any other activity. Pure in the clock. A suspect led into a patrol car
+ * or out of it has it open all through (her cop opens it before her and shuts it after). It takes the pose and an output slot, not numbers, so the drawing's frame, which asks it for every civilian at a car, allocates nothing.
  */
 export function carDoorOpennessOf(pose: DoorClock, out: Float64Array, at: number): void {
+  if (pose.activity === ACTIVITY.carInLed || pose.activity === ACTIVITY.carOutLed) {
+    out[at] = 1;
+    return;
+  }
   const times = pose.activity === ACTIVITY.carIn ? DOOR_TIMES.carIn : pose.activity === ACTIVITY.carOut ? DOOR_TIMES.carOut : null;
   if (times === null) {
     out[at] = 0;

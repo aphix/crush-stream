@@ -405,13 +405,13 @@ describe("given a civilian getting into and out of a car by its driver's door, s
   }
 
   /** When she sits leant back (s into the clip), and the longest (s) her head may be `DEEP` (in heads, 5 cm) in the car's edge as it passes: between a low roof, the door post and the open door there is no way clear of all three. */
-  const SEATED = { carIn: [2.3, ACTIVITY_SECONDS.carIn], carOut: [0, 0.6] } as const;
+  const SEATED = { carIn: [2.3, ACTIVITY_SECONDS.carIn], carOut: [0, 0.6], carInLed: [1.5, ACTIVITY_SECONDS.carInLed], carOutLed: [0, 0.2] } as const;
   /** As the crowd draws her: with a gaze, here at a sign over a shop. */
   const LOOKING_UP = { gazed: true, gazePitch: -0.45 } as const;
   const DEEP = 0.5;
   const MOST_DEEP_SECONDS = 0.25;
 
-  it.each(EVERY_WAY)("when anybody gets into or out of a %s (%s), then on its seat the head is clear of the roof, and in passing it is 5 cm into the edge for under a quarter of a second (0.9 s in and out of a sedan)", (id, name) => {
+  it.each([...EVERY_WAY, ["police", "carInLed"], ["police", "carOutLed"]] as const)("when anybody gets into or out of a %s (%s), then on its seat the head is clear of the roof, and in passing it is 5 cm into the edge for under a quarter of a second (0.9 s in and out of a sedan)", (id, name) => {
     const style = CAR_STYLES[id];
     const door = { x: 0, z: 0, yaw: 0, feetY: 0, surfaceY: 0, floorY: 0 };
     carDoorSpot(0, 0, 0, 0, style, door);
@@ -583,7 +583,7 @@ describe("given a witness to a crash: the phone call, the person on the ground, 
 
 describe("given an activity that starts or ends while she walks", () => {
   const EASED_IN: readonly ActivityName[] = ["idle", "talk", "buy", "door", "sitDown", "bump", "swing", "block", "hit", "cuffing", "arresting", "escorting", "carIn", "phoneCall", "kneel", "recoil"];
-  const ACTIVE_CLOCKS: Readonly<Record<ActivityName, number>> = { none: 0, idle: 10.5, talk: 2, buy: 1, door: 0.9, sitDown: 1, sit: 3, standUp: 0.5, bump: 0.12, swing: 0.3, block: 1, hit: 0.1, sitSteps: 5, cuffing: 1.2, cuffed: 3, arresting: 0.6, escorting: 2, carIn: 1.5, carOut: 1, phoneCall: 2, kneel: 2, recoil: 0.25 };
+  const ACTIVE_CLOCKS: Readonly<Record<ActivityName, number>> = { none: 0, idle: 10.5, talk: 2, buy: 1, door: 0.9, sitDown: 1, sit: 3, standUp: 0.5, bump: 0.12, swing: 0.3, block: 1, hit: 0.1, sitSteps: 5, cuffing: 1.2, cuffed: 3, arresting: 0.6, escorting: 2, carIn: 1.5, carOut: 1, phoneCall: 2, kneel: 2, recoil: 0.25, carInLed: 0.9, carOutLed: 0.9 };
   const WITH_PARTNER = { hasPartner: true, bearing: 0.6, surface: 0.9, ...WALKING } as const;
 
   it.each(EASED_IN)("when %s begins, then she is in her walk's pose at the first instant", (name) => {

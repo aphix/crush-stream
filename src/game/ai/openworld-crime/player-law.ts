@@ -176,7 +176,7 @@ export class PlayerLaw {
       this.close();
       return;
     }
-    if (mode !== SUBJECT_MODE.conveyed) {
+    if (!this.taken && !this.law.arrests.isAboard(slot, this.law.seconds)) {
       const walker = this.law.walkerOf(slot);
       this.engine?.led(walkers.x[walker]!, walkers.z[walker]!);
       return;

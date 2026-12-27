@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { detCos, detSin } from "../../kernel/physics-core.js";
 import { must } from "../../kernel/must.test-util.ts";
-import { ACTIVITY, ACTIVITY_SECONDS } from "../civilians/civilian-activity.ts";
+import { ACTIVITY } from "../civilians/civilian-activity.ts";
+import { PAIR_SECONDS } from "./car-boarding.ts";
 import { CaseTable, CASE_PHASE, SUBJECT_MODE } from "./case-table.ts";
 import { BESIDE_COP, ESCORT_ARRIVE, ESCORT_SECONDS, ESCORT_SPEED, FOOT_HOLD_REACH } from "./crime-constants.ts";
 import { harness, NODE_SPACING, runFor, runUntil, STATION_NODE, type Harness } from "./crime-fixture.test-util.ts";
@@ -88,8 +89,9 @@ describe("given the player on foot held the whole hold beside a cop with a patro
     const last = run.footLed.at(-1)!;
     expect(first.x, "led from where he stood").toBeGreaterThan(PLAYER_X - FOOT_HOLD_REACH * 2);
     expect(first.x, "led from where he stood").toBeLessThan(PLAYER_X + FOOT_HOLD_REACH * 2);
-    expect(last.x, "ends beside the driver's door").toBeCloseTo(car.x + street.doorBeside + BESIDE_COP * detCos(DOOR_YAW), 1);
-    expect(last.z, "ends beside the driver's door").toBeCloseTo(car.z - BESIDE_COP * detSin(DOOR_YAW), 1);
+    // At his cop's right: he stood at his left, by the hood, and got in through it.
+    expect(last.x, "ends beside the driver's door").toBeCloseTo(car.x + street.doorBeside - BESIDE_COP * detCos(DOOR_YAW), 1);
+    expect(last.z, "ends on the tail's side of the driver's door").toBeCloseTo(car.z + BESIDE_COP * detSin(DOOR_YAW), 1);
   });
 
   it("when he is led and then gets into the car, then his cop acts the escort and the car-in clips", () => {
@@ -105,16 +107,21 @@ describe("given the player on foot held the whole hold beside a cop with a patro
 });
 
 describe("given the player on foot and his cop who have just got into the cop's patrol car", () => {
-  it("when the clip is over, then the engine is told which car has him, once, and the cop is off the street with the case still open", () => {
+  it("when he is through its door, then the engine is told which car has him, once, before his cop gets in after him, and once both are in the cop is off the street with the case still open", () => {
     const run = standingBeforeCop({ station: true, homeCars: 3 });
     untilBusted(run);
     untilMode(run, SUBJECT_MODE.boarding);
     const { table, cops } = run.scene.foot;
     const car = holdersCar(run);
     expect(run.footTaken, "not aboard yet").toHaveLength(0);
-    runUntil(run, ACTIVITY_SECONDS.carIn + 1, () => run.footTaken.length > 0);
-    expect(run.footTaken, "the car that has him: the cop's own, past the cars a case calls").toHaveLength(1);
-    expect(run.footTaken[0], "the car's place in the engine's list").toBe(car);
+    runUntil(run, PAIR_SECONDS.boarding, () => run.footTaken.length > 0);
+    expect(run.footTaken[0], "the car that has him, by its place in the engine's list: the cop's own, past the cars a case calls").toBe(car);
+    expect(cops.onStreet(table.holder[0]!), "his cop is still outside").toBe(true);
+    runFor(run, 0.2);
+    expect(run.scene.copPoses.activity[table.holder[0]!], "his cop stands clear of the door").toBe(ACTIVITY.none);
+    untilMode(run, SUBJECT_MODE.conveyed);
+    runFor(run, 0.2);
+    expect(run.footTaken, "told once").toHaveLength(1);
     expect(cops.onStreet(table.holder[0]!), "his cop rides with him").toBe(false);
     expect(table.phase[0], "the case is open until he is set down").not.toBe(CASE_PHASE.free);
     expect(run.footDelivered, "not set down yet").toHaveLength(0);
@@ -131,7 +138,7 @@ describe("given the patrol car that has the player on foot, come to the station"
     untilDelivered(run);
     const { table, cops } = run.scene.foot;
     const set = run.footDelivered[0]!;
-    expect(run.now - alightedAt, "when the car-out clip was over").toBeCloseTo(ACTIVITY_SECONDS.carOut, 0);
+    expect(run.now - alightedAt, "when both were out and the door shut").toBeCloseTo(PAIR_SECONDS.alighting, 0);
     expect(set.x, "at the car's door at the station").toBeCloseTo(car.x + streetOf(run).doorBeside, 0);
     expect(set.yaw, "facing the way the door's clip has them").toBeCloseTo(DOOR_YAW, 3);
     expect(car.x, "the car is at the station").toBeCloseTo(STATION_X, 0);
