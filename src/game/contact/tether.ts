@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { detCos, detSin } from "../kernel/physics-core.js";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { rigidCentre } from "../vehicle/car-air.ts";
 import { invInertia } from "../vehicle/car-air-body.ts";
@@ -168,26 +169,30 @@ export class TetherSet {
     if (tension > TOW_TENSION) this.towed[slot] = 1;
   }
 
-  /**
-   * Whether car `car` is towed: a cable on it has pulled tight since it was tied (`ahead`: and leads it from the front, not a load behind it).
-   * One whose other end is a dummy, a prop or a box (`RAPIER`) puts no load on it.
-   */
-  pullsCar(car: number, cars: readonly DeformableCar[], ahead: boolean): boolean {
+  /** Whether car `car` is towed: a cable on it has pulled tight since it was tied. One whose other end is a dummy, a prop or a box (`RAPIER`) puts no load on it. */
+  pullsCar(car: number): boolean {
     if (this.count === 0) return false;
+    for (let slot = 0; slot < MAX_TETHERS; slot++) for (let end = 0; end < 2; end++) if (this.tows(slot, end, car)) return true;
+    return false;
+  }
+
+  /** Whether a cable that tows car `car` (`pullsCar`) leads it from the front, not a load behind it: then where its other end is now, in `out`. */
+  leadsCar(car: number, cars: readonly DeformableCar[], out: THREE.Vector3): boolean {
+    const body = cars[car];
+    if (this.count === 0 || body === undefined) return false;
     for (let slot = 0; slot < MAX_TETHERS; slot++) {
-      if (!this.isAlive(slot) || this.towed[slot] === 0) continue;
       for (let end = 0; end < 2; end++) {
-        if (this.endCar(slot, end) !== car || this.endCar(slot, 1 - end) === RAPIER) continue;
-        if (!ahead || this.leads(slot, 1 - end, cars[car], cars)) return true;
+        if (!this.tows(slot, end, car) || !this.anchor(slot, 1 - end, cars, out)) continue;
+        const { x, z } = body.group.position;
+        if ((out.x - x) * detSin(body.yaw) + (out.z - z) * detCos(body.yaw) > 0) return true;
       }
     }
     return false;
   }
 
-  /** Cable `slot`'s end `end` lies ahead of `body`. */
-  private leads(slot: number, end: number, body: DeformableCar | undefined, cars: readonly DeformableCar[]): boolean {
-    if (body === undefined || !this.anchor(slot, end, cars, _to)) return false;
-    return _to.sub(body.group.position).dot(_from.set(0, 0, 1).applyQuaternion(body.group.quaternion)) > 0;
+  /** Cable `slot` tows car `car` by its end `end`. */
+  private tows(slot: number, end: number, car: number): boolean {
+    return this.isAlive(slot) && this.towed[slot] === 1 && this.endCar(slot, end) === car && this.endCar(slot, 1 - end) !== RAPIER;
   }
 
   /** The thing (`thingCode` of its `THING` kind and index) on cable `slot`'s `RAPIER` end `end`. */

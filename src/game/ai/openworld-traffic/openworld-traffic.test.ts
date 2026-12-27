@@ -606,6 +606,13 @@ describe("given a resident's car leased for a drive whose rider is due at the fa
     expect(field.cars[car.index]!.speed, "standing").toBeLessThan(0.01);
   });
 
+  it("when a cable is on it at that second, then the car is not put in its space (it dragged what it was tied to across the city)", () => {
+    const { field, traffic, clock, car } = dueCar({ x: FAR, z: FAR });
+    field.roped.add(car.index);
+    runSeconds(field, traffic, clock, DUE_SECONDS + 1);
+    expect(car.arrived, "stood in its space").toBe(false);
+  });
+
   it("when a player's car stands in its space at that second, then the car is not put in it", () => {
     const { field, traffic, clock, car, to } = dueCar({ x: FAR, z: FAR });
     const spots = traffic.parkingSpots;
@@ -1814,6 +1821,71 @@ describe("given cars of the traffic held still in view for longer than they are 
     field.cars[0]!.stand(left.x + 3 * KERB_KEEP, left.z, 0);
     runSeconds(field, traffic, clock, 2);
     expect(hypot2(car.group.position.x - left.x, car.group.position.z - left.z), "metres from there with him far away").toBeGreaterThan(OFF_SPACE_M);
+  });
+
+  it("when the law is done with a patrol car that stands empty on the hook, then it stays empty and is sent to no call while the player is near; far from him it is the law's again (a policeman sat in it, and the next call took it from in front of him)", () => {
+    const field = quietField();
+    const traffic = makeTraffic(field, { movers: 1, kerb: 0, patrol: 1 });
+    const clock = new Clock();
+    const call = () => traffic.spawnDrivenCar(-1, traffic.nearestSpot(HOME.x, HOME.z), traffic.nearestSpot(WORK.x, WORK.z), { urgent: true });
+    const handle = call()!;
+    for (let s = 0; s < 120 && !handle.arrived; s++) runSeconds(field, traffic, clock, 1);
+    expect(handle.arrived, "control: it is parked").toBe(true);
+    const car = field.cars[handle.index]!;
+    const { x, z } = car.group.position;
+    field.cars[0]!.stand(x + 5, z, 0);
+    field.roped.add(handle.index);
+    runSeconds(field, traffic, clock, 1);
+    traffic.despawn(handle);
+    runSeconds(field, traffic, clock, 1);
+    expect(traffic.isEmptyCar(handle.index), "nobody in it").toBe(true);
+    expect(traffic.patrolPool, "cars the law has").toBe(0);
+    field.roped.clear();
+    runSeconds(field, traffic, clock, 1);
+    expect(call(), "the next call, with it cut loose beside him").toBe(null);
+    expect(hypot2(car.group.position.x - x, car.group.position.z - z), "metres it went").toBeLessThan(1);
+    field.cars[0]!.stand(x + 3 * KERB_KEEP, z, 0);
+    runSeconds(field, traffic, clock, 5);
+    expect(traffic.patrolPool, "cars the law has with him far away").toBe(1);
+    expect(call(), "a call then").not.toBe(null);
+  });
+
+  it("when a driver is dragged off the street and cut loose there, then he stays where he is and nobody waits for him (he drove straight back through the houses)", () => {
+    const field = quietField();
+    const traffic = makeTraffic(field, { movers: 1, kerb: 0 });
+    const clock = new Clock();
+    const handle = traffic.spawnDrivenCar(5, traffic.nearestSpot(HOME.x, HOME.z), traffic.nearestSpot(WORK.x, WORK.z))!;
+    runSeconds(field, traffic, clock, 6);
+    const car = field.cars[handle.index]!;
+    expect(car.speed, "control: he is on his way (m/s)").toBeGreaterThan(1);
+    field.roped.add(handle.index);
+    runSeconds(field, traffic, clock, 1);
+    const left = { x: car.group.position.x + 25, z: car.group.position.z + 25 };
+    car.stand(left.x, left.z, 1);
+    field.cars[0]!.stand(left.x + 8, left.z, 0);
+    field.roped.clear();
+    runSeconds(field, traffic, clock, 10);
+    expect(hypot2(car.group.position.x - left.x, car.group.position.z - left.z), "metres he went by himself").toBeLessThan(1);
+    expect(handle.lost, "his trip is off").toBe(true);
+    expect(traffic.isEmptyCar(handle.index), "he sits in it").toBe(false);
+  });
+
+  it("when a resident's kerb car is dragged off, then no clip of her is drawn at the empty space and its door stays shut", () => {
+    const field = new FakeField();
+    const traffic = makeTraffic(field, { movers: 0, kerb: 4 });
+    const clock = new Clock();
+    runSeconds(field, traffic, clock, 4);
+    const spots = traffic.parkingSpots;
+    const RESIDENT = 7;
+    let spot = -1;
+    for (let at = 0; at < spots.count; at++) if (spots.stays[at] !== 1 && (spot < 0 || hypot2(spots.x[at]!, spots.z[at]!) > hypot2(spots.x[spot]!, spots.z[spot]!))) spot = at;
+    const clip = () => traffic.clipSpot(RESIDENT, spots.x[spot]!, spots.z[spot]!, spots.yaw[spot]!, 0, 0);
+    expect(clip(), "control: her car stands there").toBe(spot);
+    const id = traffic["kerb"].carAt(spot);
+    field.cars[id]!.stand(spots.x[spot]! + 3 * OFF_SPACE_M, spots.z[spot]!, 0);
+    field.roped.add(id);
+    expect(clip(), "her clip").toBe(-1);
+    expect(traffic.setCarDoor(RESIDENT, 1), "her door").toBe(false);
   });
 
   it("when a mover is queued behind a mover a walker holds, then neither is towed in view in 100 s", () => {

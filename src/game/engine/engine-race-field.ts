@@ -120,8 +120,10 @@ interface RaceHost {
   afoot(i: number): boolean;
   /** `car` was stood somewhere else. */
   carStood(car: DeformableCar): void;
-  /** Car `i` is towed by the hook's cable (`ahead`: led from the front, not pulling a load behind it). */
-  roped(i: number, ahead: boolean): boolean;
+  /** Car `i` is towed by the hook's cable. */
+  roped(i: number): boolean;
+  /** Car `i` is towed from the front, not pulling a load behind it: then where the cable that leads it goes, in `out`. */
+  led(i: number, out: THREE.Vector3): boolean;
   /** Whether this browser runs the cars (solo, or a room's host): a guest draws the host's and records nothing. */
   runsCars(): boolean;
 }

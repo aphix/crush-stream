@@ -293,11 +293,13 @@ export class OpenWorldTraffic {
     this.claimPlace[holder] = this.claimPlace[resident]!;
   }
 
-  /** The engine id of the pool car standing in resident `resident`'s space (a kerb car, else the mover parked for him), -1 when none does. */
+  /** The engine id of the pool car standing in resident `resident`'s space (a kerb car, else the mover parked for him), -1 when none does or the hook has it. */
   private carIdOf(resident: number): number {
     const spot = resident >= 0 && resident < RESIDENT_CAPACITY ? this.context.residentSpot[resident]! : -1;
     if (spot < 0) return -1;
-    return this.kerb.carAt(spot) >= 0 ? this.kerb.carAt(spot) : this.movers.carOf(resident);
+    const kerb = this.kerb.carAt(spot);
+    if (kerb < 0) return this.movers.carOf(resident);
+    return this.kerb.dragged(spot) ? -1 : kerb;
   }
 
   /** Where resident `resident` gets out of (and in to) the car he parked, into `out`: its driver's door. False when his car is not at a space. */
@@ -408,13 +410,13 @@ export class OpenWorldTraffic {
     const car = this.context.ports.cars()[id];
     if (car === undefined || this.context.ports.seated(id)) return false;
     if (id < this.first || this.context.humans[id] === 1 || car.driverOut !== null) return true;
-    return this.movers.isParked(id) || this.kerb.holds(id);
+    return this.movers.standsEmpty(id) || this.kerb.holds(id);
   }
 
-  /** How many pool cars the law may lease: its cruisers but the ones a player took. */
+  /** How many pool cars the law may lease: its cruisers but the ones a player took or the hook left standing. */
   get patrolPool(): number {
     let left = 0;
-    for (let id = this.patrolEnd - this.patrolCount; id < this.patrolEnd; id++) if (!heldByHuman(this.context, id)) left++;
+    for (let id = this.patrolEnd - this.patrolCount; id < this.patrolEnd; id++) if (!heldByHuman(this.context, id) && !this.movers.isLeft(id)) left++;
     return left;
   }
 

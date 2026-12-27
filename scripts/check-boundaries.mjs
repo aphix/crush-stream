@@ -110,7 +110,7 @@ const HOT = {
   "src/game/present/orbit-shots.ts": ["centroid", "pushFromPosts"],
   "src/game/present/engine-pistons.ts": ["sync"],
   "src/game/engine/world-step.ts": ["stepWorld"],
-  "src/game/engine/engine-race.ts": ["drive", "step", "credit", "collide", "courseHit", "gridPedal"],
+  "src/game/engine/engine-race.ts": ["drive", "follow", "step", "credit", "collide", "courseHit", "gridPedal"],
   "src/game/vehicle/vehicle-classes.ts": ["stepGridRev"],
   "src/game/engine/engine-race-field.ts": ["drain", "shootProp", "propMet", "nearestProp", "heardMaterial", "inTunnel"],
   "src/game/world/placements.ts": ["colliderGap"],
@@ -298,7 +298,7 @@ const HOT = {
   "src/game/world/openworld/place-footprints.ts": ["inside"],
   "src/game/present/ragdoll-walker.ts": ["stagger", "rootSpeedAlong", "holdGun", "holdCup", "holdLoad", "heldArm"],
   "src/game/present/ragdoll-loose.ts": ["topUnder"],
-  "src/game/contact/tether.ts": ["solveTethers", "prepare", "holds", "wanted", "pull", "tensionAfter", "wear", "push", "pointVelocity", "inverseMassAt", "placeEnd", "anchor", "setDrawn"],
+  "src/game/contact/tether.ts": ["solveTethers", "prepare", "holds", "wanted", "pull", "tensionAfter", "wear", "push", "pointVelocity", "inverseMassAt", "placeEnd", "anchor", "setDrawn", "pulled", "pullsCar", "leadsCar", "tows"],
 };
 const KNOB_CONTEXTS = new Set(["kernel", "world", "deform", "vehicle", "contact", "scenes", "ai"]);
 const MAX_FILE_LINES = 800;

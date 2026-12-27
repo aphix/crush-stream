@@ -89,7 +89,8 @@ describe("given two cars with a cable between them that has never been tight", (
   it("when the first drives off, then the second counts as towed only once the cable has pulled, and still does with it slack again (a city car on a slack cable rolled through its red light)", () => {
     const s = stage([[0, 0, EAST, 0, 0], [8, 0, EAST, 0, 0]]);
     const slot = tieCars(s, 0, 1);
-    const towed = (car: number, ahead = false): boolean => s.set.pullsCar(car, s.cars, ahead);
+    const towed = (car: number): boolean => s.set.pullsCar(car);
+    const lead = new THREE.Vector3();
     run(s, 1);
     expect(towed(0), "both at rest").toBe(false);
     s.cars[1]!.velocity.set(-3, 0, 0);
@@ -98,8 +99,9 @@ describe("given two cars with a cable between them that has never been tight", (
     s.cars[1]!.velocity.set(6, 0, 0);
     run(s, 1);
     expect(towed(0), "the cable has pulled").toBe(true);
-    expect(towed(0, true), "the one behind is led from the front").toBe(true);
-    expect(towed(1, true), "the one ahead has its load behind it").toBe(false);
+    expect(s.set.leadsCar(0, s.cars, lead), "the one behind is led from the front").toBe(true);
+    expect(lead.distanceTo(s.cars[1]!.group.position), "by the other's end of the cable (m from its middle)").toBeLessThan(1.5);
+    expect(s.set.leadsCar(1, s.cars, lead), "the one ahead has its load behind it").toBe(false);
     s.cars[1]!.velocity.set(0, 0, 0);
     s.cars[0]!.velocity.set(2, 0, 0);
     run(s, 1);

@@ -197,9 +197,11 @@ export class CrashEngine extends EngineGarage {
       if (this.race.active) {
         if (this.race.survival === survival && (!lobby || this.race.free)) {
           // A room hosted or joined from the solo open world takes its lobby over: the scene is the room's from here.
-          if (this.sceneId === "openworld") this.sceneId = "race";
-          // The cars are the host's from here: a cable tied to one of the solo city's would hang on whichever stands in its place.
-          if (this.net.client) this.tether.clear();
+          if (this.sceneId === "openworld") {
+            this.sceneId = "race";
+            // The cars are the host's from here: a cable tied to one of the solo city's would hang on whichever stands in its place.
+            if (this.net.client) this.tether.clear();
+          }
           return;
         }
         this.setRace(false);
@@ -1014,7 +1016,8 @@ export class CrashEngine extends EngineGarage {
       clear: () => this.clearScene(),
       heardMeter: (i) => this.net.heard(i),
       afoot: (i) => this.awayCar() === i,
-      roped: (i, ahead) => this.world.tethers.pullsCar(i, this.live(), ahead),
+      roped: (i) => this.world.tethers.pullsCar(i),
+      led: (i, out) => this.world.tethers.leadsCar(i, this.live(), out),
       carStood: (car) => this.tether?.carStood(car),
       runsCars: () => !this.net.client,
     });

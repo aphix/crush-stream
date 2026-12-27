@@ -14,6 +14,10 @@ const SETTLE_S = 3;
 const BEHIND_M = 7.5;
 const TOW_S = 4;
 const TOWED_M = 15;
+/** The parked car stands this much askew (rad) behind his; towed, it stays at least this far (m) behind him and no farther than this (m) out beside his line, half a lane. */
+const ASKEW = 0.25;
+const LEAST_BEHIND_M = 5;
+const BESIDE_M = 1.5;
 /** A driver of the city on his way (m/s at least), how far (m) ahead of him the player's car is set in his lane, and how long (s) he has to pull up behind it. */
 const DRIVING_MPS = 3;
 const AHEAD_M = 9;
@@ -115,7 +119,7 @@ describe("given the real engine in the open world, its player on foot", () => {
   it.each([
     ["an empty parked car", true],
     ["a car of the city with its driver in it", false],
-  ])("when his car is tied to %s behind it and he drives off, then it comes along until he cuts it loose, and then it stops (it stood on its brakes and held him)", (_what, empty) => {
+  ])("when his car is tied to %s behind it and he drives off, then it comes along behind him until he cuts it loose, and then it stops (it stood on its brakes and held him; its wheels locked straight it ran out beside him)", (_what, empty) => {
     const { engine } = rig;
     const own = rig.cars()[0]!;
     const towed = empty ? rig.cars().findIndex((car, index) => index > 0 && !car.stored && engine["openWorld"].canEnter(index)) : driverWithRoomAhead();
@@ -127,7 +131,7 @@ describe("given the real engine in the open world, its player on foot", () => {
       own.spawnFacing(x, z, yaw, 0);
       rig.run(0.5);
       rig.getOut();
-      car.spawnFacing(x - BEHIND_M * detSin(yaw), z - BEHIND_M * detCos(yaw), yaw, 0);
+      car.spawnFacing(x - BEHIND_M * detSin(yaw), z - BEHIND_M * detCos(yaw), yaw + ASKEW, 0);
     } else {
       const { x, z } = car.group.position;
       own.spawnFacing(x + AHEAD_M * detSin(car.yaw), z + AHEAD_M * detCos(car.yaw), car.yaw, 0);
@@ -148,6 +152,10 @@ describe("given the real engine in the open world, its player on foot", () => {
     expect(own.group.position.distanceTo(left), "control: how far he got himself (m)").toBeGreaterThan(TOWED_M);
     expect(tethers.isAlive(slot), "the cable holds").toBe(true);
     expect(car.group.position.distanceTo(from), "how far the parked car came along (m)").toBeGreaterThan(TOWED_M);
+    const dx = car.group.position.x - own.group.position.x;
+    const dz = car.group.position.z - own.group.position.z;
+    expect(dx * detSin(own.yaw) + dz * detCos(own.yaw), "how far ahead of him it is (m)").toBeLessThan(-LEAST_BEHIND_M);
+    expect(Math.abs(dx * detCos(own.yaw) - dz * detSin(own.yaw)), "how far out beside his line (m)").toBeLessThan(BESIDE_M);
     rig.press("Delete");
     rig.run(TOW_S);
     if (empty) expect(car.velocity.length(), "cut loose, it stands on its brakes again (m/s)").toBeLessThan(0.1);
