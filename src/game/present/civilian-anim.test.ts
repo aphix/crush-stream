@@ -553,10 +553,14 @@ describe("given a witness to a crash: the phone call, the person on the ground, 
     expect(handTip(body, other).z, "the other hand in front of her").toBeGreaterThan(0.15);
   });
 
-  it("when she is on the phone, then she stands as she would standing still", () => {
-    const body = clipAt("phoneCall", 2);
+  it("when she is on the phone, then her feet stay where she stands while her weight goes from one leg to the other", () => {
     const standing = posed({});
-    for (const part of [...THIGH, ...SHIN, 10, 11]) expect(body.centres[part]!.distanceTo(standing.centres[part]!), `part ${part}`).toBeLessThan(TIGHT);
+    const hips = Array.from({ length: 14 }, (_, second) => {
+      const body = clipAt("phoneCall", 1 + second);
+      for (const side of [MINUS_X, PLUS_X]) expect(ankle(body, side).distanceTo(ankle(standing, side)), `ankle ${side} at ${1 + second} s (m)`).toBeLessThan(0.005);
+      return hip(body, PLUS_X).x;
+    });
+    expect(Math.max(...hips) - Math.min(...hips), "how far her hips go from side to side (m)").toBeGreaterThan(0.04);
   });
 
   it("when she looks across to what she is calling about, then her head turns toward it", () => {

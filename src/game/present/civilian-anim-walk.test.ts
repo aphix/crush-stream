@@ -389,6 +389,9 @@ describe("given somebody who faces north and whose spot goes straight south at a
   const PACE = 1.2;
   const SETTLED = 60;
 
+  /** His ankle is this near (m) under him while only the planted foot's is the lower: further out, a planted foot up on its toes has its ankle over the one swinging past. */
+  const UNDER_HIM = 0.06;
+
   /** Metres his standing foot slides over the ground a metre he goes, north (`way` 1) or south (-1), read while it is under him. */
   function slideOf(way: number): number {
     const walk = (frame: number, pose: ActivityPose): void => {
@@ -402,7 +405,7 @@ describe("given somebody who faces north and whose spot goes straight south at a
       const feet = [ankle(body, MINUS_X), ankle(body, PLUS_X)];
       // In the middle of its stance a foot is under him; the two change over at the ends of it.
       const standing = feet[0]!.y < feet[1]!.y ? 0 : 1;
-      if (frame > SETTLED && last !== null && Math.abs(feet[standing]!.z - pose.z) < 0.12) {
+      if (frame > SETTLED && last !== null && Math.abs(feet[standing]!.z - pose.z) < UNDER_HIM) {
         slid += Math.abs(feet[standing]!.z - last.feet[standing]!.z);
         went += Math.abs(pose.z - last.z);
         frames++;
@@ -524,8 +527,11 @@ describe("given a civilian walking on the third tread of a stoop's steps, up its
   };
   const onTread = { x: (STEP_3.near + STEP_3.far) / 2, z: DOOR.across, yaw: QUARTER_TURN, speed: FULL_WALK_SPEED };
 
-  it("when a foot is planted (its leg straight, the walk's mid-stance), then its ankle stands at that tread's height, to the millimetre, and no further ahead", () => {
-    for (const [side, stride] of [[MINUS_X, HALF_TURN], [PLUS_X, 0]] as const) {
+  /** The stride's phase (rad) as the foot on her -x side passes flat under her hip: 0.18 of a stride after it lands, which is a quarter in. The other's is half a stride on. */
+  const FOOT_UNDER_HIP = 0.43 * 2 * Math.PI;
+
+  it("when a foot is planted (the walk's mid-stance), then its ankle stands at that tread's height, to the millimetre, and no further ahead", () => {
+    for (const [side, stride] of [[MINUS_X, FOOT_UNDER_HIP], [PLUS_X, FOOT_UNDER_HIP + HALF_TURN]] as const) {
       const flat = ankle(posed({ ...onTread, stride }), side);
       const planted = ankle(posed({ ...onTread, stride, onSpur: true, stoops }), side);
       const tread = treadAt(flat.x, flat.z);

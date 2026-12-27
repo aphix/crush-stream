@@ -65,7 +65,7 @@ const ACTIVITY_CODES = ACTIVITY_NAMES.length;
 /** Which side a clip's main limbs take: the civilian's dominant one, the partner's, her right (-x) always, the hand that holds things while something is in it, or that hand (+x) always. */
 const CLIP_SIDE = { handed: 0, partner: 1, right: 2, held: 3, left: 4 } as const;
 /** When a track is there at all. */
-const TRACK_WHEN = { always: 0, partner: 1, seated: 2 } as const;
+const TRACK_WHEN = { always: 0, partner: 1, seated: 2, floor: 3, steps: 4 } as const;
 /** The mirroring that puts a clip's main limbs on her -x side (her right), and on the side of the hand that holds things. */
 const MAIN_ON_MINUS_X = 0;
 const MAIN_ON_PLUS_X = 1;
@@ -190,7 +190,7 @@ const RECOIL_PACE = { calm: 0.85, jumpy: 1.25 } as const;
 const RECOIL_AMPLITUDE = { calm: 0.7, jumpy: 1.3 } as const;
 
 /** The numbers the functions below hand each other in slots, as `solve` does: a car door's openness and the reach's weight, the pace and the amplitude of the person, her seat. */
-const scratch = new Float64Array(11);
+const scratch = new Float64Array(12);
 /** The highest tread (m) under a foot (`readTread`). */
 const TREAD = 0;
 const REACH_OPENNESS = 1;
@@ -206,6 +206,8 @@ const SEATED_HIP = 8;
 const CLIMB = 9;
 /** How much (0 to 1) of her own bearing shows: all of it as she stands, walks or does what leaves her standing (`ClipSpec.stands`). */
 const BEARING = 10;
+/** 1 while she sits down, sits or gets up on a stoop's steps, whatever draws her. */
+const ON_STEPS = 11;
 /** Added to a pace (m/s) over which a standing clip has none of her legs: `SETTLE_UNDER`'s, where her stride settles. */
 const STANDS_UNDER = 0.3;
 
@@ -305,7 +307,7 @@ function applyClip(code: number, pose: ActivityPose): void {
   const mirrorAt = mirrorIndexOf(pose, CLIP_SIDES[code]!) * CHANNELS;
   for (let track = first; track < end; track++) {
     const when = TRACK_WHENS[track]!;
-    if ((when === TRACK_WHEN.partner && !pose.hasPartner) || (when === TRACK_WHEN.seated && pose.surface <= 0)) continue;
+    if ((when === TRACK_WHEN.partner && !pose.hasPartner) || (when === TRACK_WHEN.seated && pose.surface <= 0) || when === (scratch[ON_STEPS] === 1 ? TRACK_WHEN.floor : TRACK_WHEN.steps)) continue;
     const period = TRACK_PERIOD[track]!;
     const from = TRACK_KEY_START[track]!;
     const last = from + TRACK_KEY_COUNT[track]! - 1;
@@ -502,16 +504,17 @@ function readAnkle(pose: ActivityPose, side: number): void {
   footZ[ANKLE_AT] = pose.z - sine * across + cosine * ahead;
 }
 
-/** The leg on `side` bends to put its ankle at `solve[SOLVE_FORWARD]`, `[SOLVE_DOWN]` from its hip; one it cannot reach leaves it as it was. */
-function reachAnkle(side: number): void {
+/** The leg on `side` bends to put its ankle at `solve[SOLVE_FORWARD]`, `[SOLVE_DOWN]` from its hip; one it cannot reach leaves it as it was: false. */
+function reachAnkle(side: number): boolean {
   const forward = solve[SOLVE_FORWARD]!;
   const down = solve[SOLVE_DOWN]!;
   const reach = Math.sqrt(forward * forward + down * down);
-  if (reach > THIGH_LENGTH + SHIN_LENGTH || reach < Math.abs(THIGH_LENGTH - SHIN_LENGTH) + NEGLIGIBLE_WEIGHT) return;
+  if (reach > THIGH_LENGTH + SHIN_LENGTH || reach < Math.abs(THIGH_LENGTH - SHIN_LENGTH) + NEGLIGIBLE_WEIGHT) return false;
   solveLeg();
   const leg = legChannel(side, 0);
   channels[leg + LEG.swing] = solve[SOLVE_LINE]! - solve[SOLVE_OFFSET]!;
   channels[leg + LEG.knee] = solve[SOLVE_BEND]!;
+  return true;
 }
 
 /** `scratch[TREAD]` = the highest tread under the foot whose ankle `readAnkle` found: its ankle and the corners of its toe and heel are looked under (she may stand askew to the steps, turning round on them). */
@@ -559,8 +562,12 @@ function plantOnTreads(pose: ActivityPose, seated = false): void {
     readTread(pose, seated);
     const rise = scratch[TREAD]! - pose.y;
     if (Math.abs(rise) < NEGLIGIBLE_RISE) continue;
-    solve[SOLVE_DOWN] = solve[SOLVE_DOWN]! - rise;
-    reachAnkle(side);
+    // Straight up: a leg that stands out or in slants the more the shorter it gets.
+    const outAt = legChannel(side, LEG.out);
+    const aside = solve[SOLVE_DOWN]! * Math.sin(channels[outAt]!);
+    const under = solve[SOLVE_DOWN]! * Math.cos(channels[outAt]!) - rise;
+    solve[SOLVE_DOWN] = Math.sqrt(aside * aside + under * under);
+    if (reachAnkle(side)) channels[outAt] = Math.atan2(aside, under);
   }
 }
 
@@ -733,12 +740,14 @@ function lookAtPartner(pose: ActivityPose): void {
 /** The clip's and the gaze's head turns together go no farther than this (rad): over her shoulder, not behind her. */
 const OVER_SHOULDER = Math.PI / 2;
 
-/** Her gaze on top of the clip's head and torso (it looks at her partner itself), the head within its limits; what the two head turns ask past the neck's is the torso's, inside the gaze's own torso limit. */
+/** Her gaze on top of the clip's head and torso (it looks at her partner itself), the head within its limits; what the two head turns ask past the neck's is the torso's, which turns no farther than the gaze's own limit or the clip's own turn. */
 function applyGaze(pose: ActivityPose): void {
   const turn = Math.max(-OVER_SHOULDER, Math.min(OVER_SHOULDER, channels[CHANNEL.headYaw]! + pose.gazeYaw));
   const neck = Math.max(-HEAD_YAW_LIMIT, Math.min(HEAD_YAW_LIMIT, turn));
   channels[CHANNEL.headYaw] = neck;
-  channels[CHANNEL.torsoTwist] = channels[CHANNEL.torsoTwist]! + Math.max(-TORSO_YAW_LIMIT, Math.min(TORSO_YAW_LIMIT, pose.gazeTorso + turn - neck));
+  const twist = channels[CHANNEL.torsoTwist]!;
+  const farthest = Math.max(TORSO_YAW_LIMIT, Math.abs(twist));
+  channels[CHANNEL.torsoTwist] = Math.max(-farthest, Math.min(farthest, twist + pose.gazeTorso + turn - neck));
   channels[CHANNEL.headPitch] = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, channels[CHANNEL.headPitch]! + pose.gazePitch));
 }
 
@@ -750,10 +759,11 @@ export function poseActivity(sink: PoseSink, slot: number, pose: ActivityPose, s
   readManner(pose);
   fillBase(pose, sink, slot);
   const code = pose.activity;
+  scratch[ON_STEPS] = isSittingOrRising(code) && onStoopTread(pose) ? 1 : 0;
   scratch[BEARING] = 1;
   if (code < ACTIVITY_CODES && CLIP_TRACK_COUNT[code]! > 0) applyClip(code, pose);
   bearHerself();
-  const seatAt = sink.seatAt !== undefined && isSittingOrRising(pose.activity) && onStoopTread(pose) ? sink.seatAt(slot) : -1;
+  const seatAt = sink.seatAt !== undefined && scratch[ON_STEPS] === 1 ? sink.seatAt(slot) : -1;
   if (seatAt >= 0) {
     readSeatFor(sink, seatAt, LEVEL_THIGHS);
     scratch[SEATED_DEPTH] = seatQuery[SEAT_DEPTH]!;

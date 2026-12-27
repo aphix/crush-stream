@@ -57,19 +57,19 @@ const FIGURES = {
   lowestAt: [0, 0.13],
   /** The hips go this far (m) over the foot she stands on, her chest leans back over the other and the feet land in toward the line she walks (rad). */
   sway: [0.022, 0.011],
-  counterLean: [0.03, 0.03],
+  counterLean: [0.03, 0.05],
   narrow: [0.025, 0.03],
   /** The body goes this far (m) aside of its feet and back, off the beat of the steps. */
   wander: [0, 0],
   /** The shoulders turn against the hips each step, and she leans into a run (rad). */
   twist: [0.1, 0.17],
   lean: [0, 0.16],
-  /** The arms swing about a rest, the elbow bent this much at the back of the swing and more at its front, the forearm brought in across her: the palms face the thighs, not each other (rad). */
+  /** The arms swing about a rest, the elbow bent this much at the back of the swing and more at its front, the forearm brought in a little across her (rad): further in, a runner's hand goes through her jacket. */
   armSwing: [0.36, 0.55],
   armRest: [-0.02, 0.12],
   elbow: [-0.2, -1.35],
   elbowFront: [0.42, 0.35],
-  forearmIn: [0.2, 0.45],
+  forearmIn: [0.2, 0.18],
 } as const satisfies Readonly<Record<string, readonly [walk: number, run: number]>>;
 type Figure = keyof typeof FIGURES;
 const FIGURE_NAMES = Object.keys(FIGURES) as Figure[];
@@ -83,7 +83,7 @@ const MANNER_FIGURES = packManners<Figure>(
     old: { stance: 0.07, underHip: 0.02, landing: 0.17, pushOff: -0.45, clearance: -0.012, softKnees: 0.032, hipFall: -0.012, narrow: -0.03, twist: -0.06, armSwing: -0.2 },
     child: { clearance: 0.02, hipFall: 0.012, twist: 0.05, armSwing: 0.14, elbowFront: 0.15 },
     heavy: { stance: 0.03, sway: 0.022, counterLean: 0.045, narrow: -0.05, armSwing: -0.06, twist: 0.02 },
-    strong: { counterLean: 0.02, twist: 0.05, forearmIn: 0.15 },
+    strong: { counterLean: 0.05, twist: 0.05, forearmIn: 0.05 },
     drunk: { stance: 0.05, landing: 0.1, clearance: 0.02, softKnees: 0.015, narrow: -0.075, wander: 0.075, armSwing: -0.1, elbow: -0.25 },
     low: { landing: 0.07, pushOff: -0.2, clearance: -0.012, hipFall: -0.008, twist: -0.04, armSwing: -0.17 },
     high: { pushOff: 0.12, hipFall: 0.012, twist: 0.03, armSwing: 0.13, elbowFront: 0.12 },
@@ -115,14 +115,16 @@ const FACE_LEVEL = 0.6;
 const ARM_LAG = 0.035;
 const ELBOW_LAG = 0.05;
 
-/** The step being posed: the share of the stride since the foot landed in; its ankle ahead of the hip (m), its turn over its toes (rad) and its lift over the ground (m) out; the stride's length (m) and how much of it there is, down to none as she comes to a stand. */
-const step = new Float64Array(6);
+/** The step being posed: the share of the stride since the foot landed in; its ankle ahead of the hip (m), its turn over its toes (rad) and its lift over the ground (m) out; the stride's length (m), how much of it there is, down to none as she comes to a stand, and how much of that a shorter stride leaves the arms; the stride's phase (rad). */
+const step = new Float64Array(8);
 const STEP_CYCLE = 0;
 const STEP_AHEAD = 1;
 const STEP_OVER = 2;
 const STEP_LIFT = 3;
 const STEP_STRIDE = 4;
 const STEP_SHARE = 5;
+const STEP_ARMS = 6;
+const STEP_PHASE = 7;
 
 /** The foot `step[STEP_CYCLE]` of a stride after its landing: held to the ground going back under her, rolled from heel to toe, then swung forward to the next landing. */
 function readStep(): void {
@@ -173,7 +175,9 @@ function strideLeg(side: number, channels: Float64Array, sink: PoseSink, slot: n
 }
 
 /** The arm on `side`, swung against its own side's leg. */
-function strideArm(side: number, stride: number, share: number, channels: Float64Array): void {
+function strideArm(side: number, channels: Float64Array): void {
+  const stride = step[STEP_PHASE]!;
+  const share = step[STEP_ARMS]!;
   const arm = armChannel(side, 0);
   const sign = sideSign(side);
   const swung = sign * Math.sin(stride - ARM_LAG * TURN);
@@ -205,6 +209,8 @@ export function fillWalk(pose: ActivityPose, channels: Float64Array, sink: PoseS
   const sway = gait[AT.sway]! * cosine * share + wander * Math.sin(WANDER_TURNS * pose.stride);
   step[STEP_STRIDE] = Math.min(LONGEST_STRIDE, strideQuery[STRIDE_LENGTH]!);
   step[STEP_SHARE] = share;
+  step[STEP_ARMS] = pace;
+  step[STEP_PHASE] = pose.stride;
   channels[CHANNEL.pelvisSide] = sway;
   channels[CHANNEL.pelvisDrop] = pace * (gait[AT.softKnees]! + gait[AT.hipFall]! * fallen * fallen);
   channels[CHANNEL.torsoRoll] = -gait[AT.counterLean]! * cosine * share + WANDER_LEAN * wander * Math.sin(WANDER_TURNS * pose.stride - WANDER_LAG);
@@ -218,6 +224,6 @@ export function fillWalk(pose: ActivityPose, channels: Float64Array, sink: PoseS
     step[STEP_CYCLE] = cycle - Math.floor(cycle);
     readStep();
     strideLeg(side, channels, sink, slot);
-    strideArm(side, pose.stride, pace, channels);
+    strideArm(side, channels);
   }
 }

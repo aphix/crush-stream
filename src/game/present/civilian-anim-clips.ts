@@ -3,7 +3,7 @@ import { CAR_DOOR, FAR_SEAT } from "../ai/civilians/civilian-car-door.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
 import { CHANNEL, MAIN, OTHER } from "./civilian-anim-channels.ts";
 import { DAILY_CLIPS, tableTalk } from "./civilian-anim-clips-daily.ts";
-import { arm, bothArms, breath, type ClipSpec, hold, IN_LAP, later, leg, loop, PLANTED_THROUGHOUT, seated, SEATED_FOOT_Z, SEATED_PITCH, track, type TrackSpec, weightShift } from "./civilian-anim-tracks.ts";
+import { arm, bothArms, breath, type ClipSpec, hold, IN_LAP, later, leg, loop, only, PLANTED_THROUGHOUT, seated, SEATED_FOOT_Z, SEATED_PITCH, track, type TrackSpec, weightShift } from "./civilian-anim-tracks.ts";
 
 /** How much of the way her head turns toward a partner while she sits. */
 const SEATED_LOOK = 0.7;
@@ -66,10 +66,14 @@ const SIT_DOWN: ClipSpec = {
     track(CHANNEL.seat, 0, 0, 0.2, 0, 1, 1),
     track(CHANNEL.plant, 0, 0, 0.2, 1),
     // A step ahead with each foot, and the back bent well forward as the hips go down and back onto the seat: the weight stays over the feet till it is on the seat.
-    track(leg(MAIN, "footZ"), 0, 0, 0.12, 0, 0.42, SEATED_FOOT_Z[0]),
-    track(leg(MAIN, "raise"), 0, 0, 0.12, 0, 0.27, 0.05, 0.42, 0),
-    track(leg(OTHER, "footZ"), 0, 0, 0.36, 0, 0.7, SEATED_FOOT_Z[1]),
-    track(leg(OTHER, "raise"), 0, 0, 0.36, 0, 0.52, 0.05, 0.7, 0),
+    ...only("floor", [
+      track(leg(MAIN, "footZ"), 0, 0, 0.12, 0, 0.42, SEATED_FOOT_Z[0]),
+      track(leg(MAIN, "raise"), 0, 0, 0.12, 0, 0.27, 0.05, 0.42, 0),
+      track(leg(OTHER, "footZ"), 0, 0, 0.36, 0, 0.7, SEATED_FOOT_Z[1]),
+      track(leg(OTHER, "raise"), 0, 0, 0.36, 0, 0.52, 0.05, 0.7, 0),
+    ]),
+    // On a stoop's steps the feet go down to a lower tread only as the hips do: sooner, the leg does not reach it.
+    ...only("steps", [track(leg(MAIN, "footZ"), 0, 0, 0.2, 0, 1, SEATED_FOOT_Z[0]), track(leg(OTHER, "footZ"), 0, 0, 0.2, 0, 1, SEATED_FOOT_Z[1])]),
     track(CHANNEL.torsoPitch, 0, 0, 0.25, 0.14, 0.65, 0.58, 0.85, 0.44, 1.1, SEATED_PITCH - 0.03, 1.2, SEATED_PITCH),
     track(CHANNEL.headPitch, 0, 0, 0.3, 0.25, 0.65, -0.2, 0.9, -0.15, 1.2, 0),
     track(CHANNEL.lookAtPartner, 0, 0, 1, SEATED_LOOK),
@@ -105,10 +109,13 @@ const STAND_UP: ClipSpec = {
     track(CHANNEL.seat, 0, 1, 0.28, 1, 0.9, 0),
     hold(CHANNEL.plant, 1),
     // The feet are drawn in under her one after the other and the back comes well forward over them before the hips leave the seat.
-    track(leg(MAIN, "footZ"), 0, SEATED_FOOT_Z[0], 0.26, 0.13, 0.6, 0.13, 0.98, 0),
-    track(leg(MAIN, "raise"), 0, 0, 0.13, 0.03, 0.26, 0),
-    track(leg(OTHER, "footZ"), 0, SEATED_FOOT_Z[1], 0.1, SEATED_FOOT_Z[1], 0.36, 0.13, 0.6, 0.13, 0.98, 0),
-    track(leg(OTHER, "raise"), 0, 0, 0.1, 0, 0.23, 0.03, 0.36, 0),
+    ...only("floor", [
+      track(leg(MAIN, "footZ"), 0, SEATED_FOOT_Z[0], 0.26, 0.13, 0.6, 0.13, 0.98, 0),
+      track(leg(MAIN, "raise"), 0, 0, 0.13, 0.03, 0.26, 0),
+      track(leg(OTHER, "footZ"), 0, SEATED_FOOT_Z[1], 0.1, SEATED_FOOT_Z[1], 0.36, 0.13, 0.6, 0.13, 0.98, 0),
+      track(leg(OTHER, "raise"), 0, 0, 0.1, 0, 0.23, 0.03, 0.36, 0),
+    ]),
+    ...only("steps", [track(leg(MAIN, "footZ"), 0, SEATED_FOOT_Z[0], 0.28, SEATED_FOOT_Z[0], 0.9, 0), track(leg(OTHER, "footZ"), 0, SEATED_FOOT_Z[1], 0.28, SEATED_FOOT_Z[1], 0.9, 0)]),
     track(CHANNEL.torsoPitch, 0, SEATED_PITCH, 0.34, 0.56, 0.6, 0.42, 1.1, 0),
     track(CHANNEL.headPitch, 0, 0, 0.34, -0.25, 0.7, -0.12, 1.1, 0),
     track(CHANNEL.lookAtPartner, 0, SEATED_LOOK, 0.4, 0),

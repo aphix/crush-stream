@@ -5,10 +5,11 @@ import { POSE_ARM_OUT } from "./civilian-art-constants.ts";
 type Key = readonly [time: number, value: number];
 /**
  * One channel over time. A track with a `period` repeats it (first and last value equal); `aboveSurface` adds the seat or counter height to a hand's `handY`; `ofFloor`: the keys are shares of a car's floor
- * height (`ActivityPose.floor`); `onTop`: the value is added to what the walk and the tracks before it made of the channel, not put in its place; `when`: the track is there only while she has a partner, or
- * only while there is a seat under her (then in full, through the clip's blends too: she sat before it and sits after it).
+ * height (`ActivityPose.floor`); `onTop`: the value is added to what the walk and the tracks before it made of the channel, not put in its place; `when`: the track is there only while she has a partner, only
+ * while there is a seat under her (then in full, through the clip's blends too: she sat before it and sits after it), or only as she sits down or gets up on a floor or on a stoop's steps.
  */
-export type TrackSpec = { channel: number; keys: readonly Key[]; period?: number; aboveSurface?: true; ofFloor?: true; onTop?: true; when?: "partner" | "seated" };
+type When = "partner" | "seated" | "floor" | "steps";
+export type TrackSpec = { channel: number; keys: readonly Key[]; period?: number; aboveSurface?: true; ofFloor?: true; onTop?: true; when?: When };
 /**
  * A clip blends in over `blendIn` and out over `blendOut` seconds from the walk or stand it runs on, tracks authored for a main
  * side: the side the partner is on (`side: "partner"`), her right (-x) always (`"right"`), the hand that holds things (+x) while something is in it (`"held"`: the clip itself moves what she holds) or always
@@ -50,7 +51,7 @@ export const armThrough = (group: number, period: number | null, ...stops: reado
     return period === null ? track(arm(group, field), ...pairs) : loop(arm(group, field), period, ...pairs);
   });
 export const armHeld = (group: number, pose: ArmPose): TrackSpec[] => armThrough(group, null, [0, pose]);
-export const only = (when: "partner" | "seated", specs: readonly TrackSpec[]): TrackSpec[] => specs.map((spec) => ({ ...spec, when }));
+export const only = (when: When, specs: readonly TrackSpec[]): TrackSpec[] => specs.map((spec) => ({ ...spec, when }));
 
 /** A seated civilian's feet (m ahead of the hips, main side then other), her back, and the arms (rad: the guards' seated ones) her hands go to and come from her thighs by (`lap`). */
 export const SEATED_FOOT_Z = [0.3, 0.26] as const;
