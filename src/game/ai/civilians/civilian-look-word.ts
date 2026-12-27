@@ -6,7 +6,7 @@ import { LOOK, POLICE_HASH } from "./civilian-crowd-constants.ts";
 export function lookOf(seed: number, ints: Int32Array, base: number): number {
   let hash = Math.imul(seed ^ LOOK.salt, MIX_RESIDENT);
   hash = Math.imul(hash ^ ints[base + RESIDENT_INT.firstName]!, MIX_INDEX);
-  hash = Math.imul(hash ^ ints[base + RESIDENT_INT.familyName]!, MIX_SALT);
+  hash = Math.imul(hash ^ ints[base + RESIDENT_INT.bornName]!, MIX_SALT);
   hash = Math.imul(hash ^ ints[base + RESIDENT_INT.birthDay]!, MIX_RESIDENT);
   hash ^= hash >>> LOOK.hashShift;
   const woman = ints[base + RESIDENT_INT.gender] === GENDER.female ? 1 : 0;

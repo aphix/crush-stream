@@ -56,7 +56,8 @@ export const RESIDENT_INT = {
   /** The moment after `alarmTick` they noticed it, in `ALARM_DELAY_STEPS_PER_SECOND` steps. */
   alarmDelay: 15,
   firstName: 16,
-  familyName: 17,
+  /** The family name she was born with: her looks and her traits are read from it, so marrying changes neither. */
+  bornName: 17,
   gender: 18,
   birthDay: 19,
   home: 20,
@@ -123,14 +124,40 @@ export const RESIDENT_INT = {
   asideX: 69,
   asideZ: 70,
   asideTick: 71,
-  history: 72,
+  // PersonCore: her name now, the tick `RESIDENT_FLOAT`'s body and state were worked out to, and the ticks marks on her last until (0: none).
+  familyName: 72,
+  bodyTick: 73,
+  blackEyeUntilTick: 74,
+  bandageUntilTick: 75,
+  plasterUntilTick: 76,
+  mournUntilTick: 77,
+  /** The tick her baby is due; 0: she is not expecting. */
+  dueTick: 78,
+  /** The tick someone parts a fight she is in (NEVER_TICK: nobody does). */
+  fightPartedTick: 79,
+  history: 80,
 } as const;
 /** A row is a whole number of 64-byte cache lines (16 ints), so the hot fields at its start share one. */
 const ROW_ALIGN_INTS = 16;
 export const RESIDENT_INT_STRIDE = Math.ceil((RESIDENT_INT.history + LOG_LINES * HISTORY_FIELDS) / ROW_ALIGN_INTS) * ROW_ALIGN_INTS;
-/** A resident's float row: the needs as they stood at the decision that made the leg, their rise rates (per game hour), the speed of the leg or stay they are on (m/s), their lateral offset (m) and their own walking pace (m/s: the leg's speed is this, or the drive's). */
-export const RESIDENT_FLOAT = { needs: 0, rates: NEED_COUNT, speed: 2 * NEED_COUNT, lateral: 2 * NEED_COUNT + 1, pace: 2 * NEED_COUNT + 2 } as const;
-export const RESIDENT_FLOAT_STRIDE = RESIDENT_FLOAT.pace + 1;
+/**
+ * A resident's float row: the needs as they stood at the decision that made the leg, their rise rates (per game hour), the speed of the leg or stay they are on (m/s), their lateral offset (m) and their own walking pace (m/s: the leg's speed is this, or the drive's);
+ * then body and state, each 0..1, as they stood at `RESIDENT_INT.bodyTick` (weight, strength and fitness: 0.5 is the usual build), and the share of its rest that this stay at home loses to drink.
+ */
+export const RESIDENT_FLOAT = {
+  needs: 0,
+  rates: NEED_COUNT,
+  speed: 2 * NEED_COUNT,
+  lateral: 2 * NEED_COUNT + 1,
+  pace: 2 * NEED_COUNT + 2,
+  drunk: 2 * NEED_COUNT + 3,
+  stress: 2 * NEED_COUNT + 4,
+  weight: 2 * NEED_COUNT + 5,
+  strength: 2 * NEED_COUNT + 6,
+  fitness: 2 * NEED_COUNT + 7,
+  sleepLoss: 2 * NEED_COUNT + 8,
+} as const;
+export const RESIDENT_FLOAT_STRIDE = RESIDENT_FLOAT.sleepLoss + 1;
 /** A tick no decision ever reaches, and no place. */
 export const NEVER_TICK = 2147483647;
 export const NO_PLACE = -1;
