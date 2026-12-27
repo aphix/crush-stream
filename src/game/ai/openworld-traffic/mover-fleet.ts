@@ -546,7 +546,9 @@ export class MoverFleet {
     this.chaser[slot] = -1;
     this.fleeing[slot] = 0;
     this.state[slot] = MOVER.free;
-    if (this.handles[slot]!.lost === false) this.handles[slot]!.lost = true;
+    // The next owner gets a handle of its own: on a shared one the last owner, who has yet to look, would find the car its own again and steer it too.
+    this.handles[slot]!.lost = true;
+    this.handles[slot] = new DrivenCar(this.first + slot, this.context.ports);
     this.role[slot] = ROLE.ambient;
     this.resident[slot] = NO_RESIDENT;
     this.urgent[slot] = 0;

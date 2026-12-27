@@ -26,6 +26,8 @@ export class FakeStreet {
   readonly tripX: number[] = [];
   readonly tripZ: number[] = [];
   readonly tripDone: boolean[] = [];
+  /** The leased cars the traffic has towed or a player has taken, by handle. */
+  readonly gone = new Set<number>();
   /** How far short (m) of a point the next trip's kerb space stands. */
   kerbOffset = KERB_SPACE_OFFSET;
   readonly redirects: { handle: number; x: number; z: number }[] = [];
@@ -69,6 +71,7 @@ export class FakeStreet {
 
   doorSpot(handle: number, out: DoorSpot): boolean {
     const car = this.snaps[handle]!;
+    if (!car.alive) return false;
     out.x = car.x + this.doorBeside;
     out.z = car.z;
     out.yaw = -Math.PI / 2;
@@ -80,6 +83,10 @@ export class FakeStreet {
 
   openDoor(handle: number, radians: number): void {
     this.doorRadians[handle] = radians;
+  }
+
+  lost(handle: number): boolean {
+    return this.gone.has(handle);
   }
 
   arrived(handle: number): boolean {

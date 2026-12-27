@@ -20,6 +20,8 @@ export interface PatrolCarPorts {
   arrived(handle: number): boolean;
   /** Re-plans the leased car's street trip from where it is to the kerb nearest (x, z); false (trip kept) when it cannot. */
   redirect(handle: number, toX: number, toZ: number): boolean;
+  /** The leased car is the law's no more: the traffic had it towed (a wreck, a jam), or a player drives it. */
+  lost(handle: number): boolean;
   /** The leased car's place in the engine's list of cars. */
   carIndex(handle: number): number;
   snap(handle: number): AiCar;
@@ -162,7 +164,7 @@ export class PatrolCars {
 
   /** Where a person at car `slot`'s driver's door stands, into `out`. */
   doorSpot(slot: number, out: DoorSpot): boolean {
-    return this.ports.doorSpot(this.handle[slot]!, out);
+    return !(this.mode[slot] === PATROL_MODE.lingering && this.ports.lost(this.handle[slot]!)) && this.ports.doorSpot(this.handle[slot]!, out);
   }
 
   /** Car `slot`'s driver's door stands open `radians`. */
@@ -235,6 +237,7 @@ export class PatrolCars {
   /** One grid step: arrivals, the chase's hold and give-up, and letting go of cars whose time is up. */
   step(seconds: number, dt: number): void {
     for (let slot = 0; slot < PATROL_SLOTS; slot++) {
+      if (this.mode[slot] !== PATROL_MODE.free && this.mode[slot] !== PATROL_MODE.lingering && this.ports.lost(this.handle[slot]!)) this.giveUp(slot, seconds);
       switch (this.mode[slot]) {
         case PATROL_MODE.toScene:
           this.stepToScene(slot, seconds);
@@ -250,12 +253,18 @@ export class PatrolCars {
           break;
         case PATROL_MODE.lingering:
           if (seconds < this.lingerUntil[slot]!) break;
-          if (slot < MAX_PATROL_CARS) this.letGo(slot);
+          if (slot < MAX_PATROL_CARS || this.ports.lost(this.handle[slot]!)) this.letGo(slot);
           else this.driveHome(slot);
           break;
         default:
       }
     }
+  }
+
+  /** Car `slot` is gone from under the law: whoever rides in it is out by its door if it still stands, else where they got in, and walks on; the slot is free in a while, and a cop gets another car of his own (`keepHome`). */
+  private giveUp(slot: number, seconds: number): void {
+    if (this.mode[slot] === PATROL_MODE.toStation) this.hooks.delivered(slot);
+    this.linger(slot, seconds, CAR_LINGER_SECONDS);
   }
 
   private begin(mode: number, x: number, z: number, seconds: number): number {

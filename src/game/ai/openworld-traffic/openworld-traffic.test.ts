@@ -1402,6 +1402,25 @@ describe("given a peer that joins while traffic runs", () => {
     expect(hypot2(peer.group.position.x - 500, peer.group.position.z - 500), "the peer's car stayed where it was put").toBeLessThan(0.01);
   });
 
+  it("when a leased car is lost and the next owner leases the same car, then it stays lost to the first, who can neither send it nor put it away", () => {
+    const field = quietField();
+    const traffic = makeTraffic(field, { movers: 1, kerb: 0, patrol: 1 });
+    const clock = new Clock();
+    const [from, to] = [traffic.nearestSpot(HOME.x, HOME.z), traffic.nearestSpot(WORK.x, WORK.z)];
+    const first = traffic.spawnDrivenCar(-1, from, to, { urgent: true })!;
+    runSeconds(field, traffic, clock, 1);
+    field.seats.add(first.index);
+    runSeconds(field, traffic, clock, 2);
+    field.seats.delete(first.index);
+    runSeconds(field, traffic, clock, 2);
+    const second = traffic.spawnDrivenCar(-1, from, to, { urgent: true })!;
+    expect(second.index, "control: the same car").toBe(first.index);
+    expect([first.lost, second.lost], "lost to the first, the second's").toEqual([true, false]);
+    expect(traffic.redirect(first, from), "the first cannot send it").toBe(false);
+    traffic.despawn(first);
+    expect(second.lost, "nor put it away").toBe(false);
+  });
+
   it("when the peer takes the id a standing kerb car held, then that kerb car is no longer traffic's", () => {
     const field = new FakeField();
     const traffic = makeTraffic(field, { movers: 0, kerb: 3 });

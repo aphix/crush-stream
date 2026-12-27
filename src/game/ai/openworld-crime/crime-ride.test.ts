@@ -4,7 +4,7 @@ import { must } from "../../kernel/must.test-util.ts";
 import { ACTIVITY } from "../civilians/civilian-activity.ts";
 import { PAIR_SECONDS } from "./car-boarding.ts";
 import { CaseTable, CASE_PHASE, SUBJECT_MODE } from "./case-table.ts";
-import { BESIDE_COP, CONVEY_GIVE_UP_SECONDS, ESCORT_ARRIVE, ESCORT_SECONDS, ESCORT_SPEED, FOOT_HOLD_REACH } from "./crime-constants.ts";
+import { BESIDE_COP, CAR_LINGER_SECONDS, CONVEY_GIVE_UP_SECONDS, ESCORT_ARRIVE, ESCORT_SECONDS, ESCORT_SPEED, FOOT_HOLD_REACH } from "./crime-constants.ts";
 import { harness, kerbCar, NODE_SPACING, runFor, runUntil, STATION_NODE, type Harness } from "./crime-fixture.test-util.ts";
 import type { FakeStreet } from "./crime-street.test-util.ts";
 import { COP_MODE } from "./foot-cops.ts";
@@ -141,6 +141,18 @@ describe("given the player on foot and his cop who have just got into the cop's 
     expect(hypot2(snap.vx, snap.vz), "it stands while they get out (m/s)").toBe(0);
     runUntil(run, STAGE_LIMIT_SECONDS, () => hypot2(snap.vx, snap.vz) > 5);
     expect(hypot2(snap.vx, snap.vz), "on its way again (m/s)").toBeGreaterThan(5);
+  });
+
+  it("when the traffic has the cop's parked car towed, then he gets another of his own (he had none from then on, and gave his orders to whichever car stood for it next)", () => {
+    const run = standingBeforeCop({ station: true, homeCars: 3 });
+    runFor(run, 1);
+    const street = streetOf(run);
+    expect(street.leases, "control: one for each cop").toBe(3);
+    street.gone.add(1);
+    street.snaps[1]!.alive = false;
+    runFor(run, CAR_LINGER_SECONDS + 1);
+    expect(street.released, "the towed one is let go").toEqual([1]);
+    expect(street.leases, "and another leased").toBe(4);
   });
 });
 

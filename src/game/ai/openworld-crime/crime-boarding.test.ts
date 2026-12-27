@@ -137,6 +137,23 @@ describe("given a cop and his suspect at the driver's door of his patrol car", (
     expect(table.mode[0], "and walk on when they are out").toBe(SUBJECT_MODE.escorted);
   });
 
+  it.each([
+    ["the traffic has the car they ride in towed", false],
+    ["a player takes the wheel of the car they ride in", true],
+  ])("when %s, then they are on foot at once and walk on, and the car is let go a while after (they rode in it unseen until the ride's time was up)", (_what, stands) => {
+    const run = arrestWithCar();
+    const { table } = run.scene.foot;
+    runTo(run, SUBJECT_MODE.conveyed, 1);
+    const street = streetOf(run);
+    street.gone.add(CAR);
+    street.snaps[CAR]!.alive = stands;
+    runFor(run, 0.5);
+    expect(table.mode[0], "led on foot").toBe(SUBJECT_MODE.escorted);
+    expect(street.released, "not yet let go").not.toContain(CAR);
+    runFor(run, CAR_LINGER_SECONDS);
+    expect(street.released, "let go").toContain(CAR);
+  });
+
   it("when she is taken out of the law's hands just after the car has driven off with her, then the car is let go a while after (it stood at the station for good: nobody was left to get out)", () => {
     const run = arrestWithCar();
     runTo(run, SUBJECT_MODE.conveyed);
