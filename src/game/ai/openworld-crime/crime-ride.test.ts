@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { detCos, detSin } from "../../kernel/physics-core.js";
+import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { must } from "../../kernel/must.test-util.ts";
 import { ACTIVITY } from "../civilians/civilian-activity.ts";
 import { PAIR_SECONDS } from "./car-boarding.ts";
 import { CaseTable, CASE_PHASE, SUBJECT_MODE } from "./case-table.ts";
-import { BESIDE_COP, ESCORT_ARRIVE, ESCORT_SECONDS, ESCORT_SPEED, FOOT_HOLD_REACH } from "./crime-constants.ts";
+import { BESIDE_COP, CONVEY_GIVE_UP_SECONDS, ESCORT_ARRIVE, ESCORT_SECONDS, ESCORT_SPEED, FOOT_HOLD_REACH } from "./crime-constants.ts";
 import { harness, kerbCar, NODE_SPACING, runFor, runUntil, STATION_NODE, type Harness } from "./crime-fixture.test-util.ts";
 import type { FakeStreet } from "./crime-street.test-util.ts";
 import { COP_MODE } from "./foot-cops.ts";
@@ -126,6 +126,21 @@ describe("given the player on foot and his cop who have just got into the cop's 
     expect(cops.onStreet(table.holder[0]!), "his cop rides with him").toBe(false);
     expect(table.phase[0], "the case is open until he is set down").not.toBe(CASE_PHASE.free);
     expect(run.footDelivered, "not set down yet").toHaveLength(0);
+  });
+
+  it("when the ride has been ended short of the station, the car braked to a stand for it, then the cop's car drives off again once they are out", () => {
+    const run = standingBeforeCop({ station: true, homeCars: 3 });
+    untilBusted(run);
+    untilMode(run, SUBJECT_MODE.conveyed);
+    const street = streetOf(run);
+    const car = holdersCar(run);
+    street.tripX[car] = 1e6;
+    runUntil(run, CONVEY_GIVE_UP_SECONDS + 10, () => run.scene.foot.table.mode[0] === SUBJECT_MODE.alighting);
+    const snap = street.snaps[car]!;
+    runFor(run, 1);
+    expect(hypot2(snap.vx, snap.vz), "it stands while they get out (m/s)").toBe(0);
+    runUntil(run, STAGE_LIMIT_SECONDS, () => hypot2(snap.vx, snap.vz) > 5);
+    expect(hypot2(snap.vx, snap.vz), "on its way again (m/s)").toBeGreaterThan(5);
   });
 });
 

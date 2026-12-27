@@ -83,7 +83,9 @@ export const LAST_NODE_APPROACH = 20;
 export const HOME_RETRY_SECONDS = 10;
 /** While her cop opens the car's door or shuts it she stands this far (m) to the car's rear of the door spot, on the side he leads her at. */
 export const BESIDE_COP = 0.8;
-/** A patrol car with a suspect aboard that has not come to the station in this long (s) has brought her anyway. */
+/** Slower than this (m/s) a patrol car stands: people get in and out. */
+export const CAR_STANDING_SPEED = 0.5;
+/** A patrol car with a suspect aboard that has not come to the station in this long (s) stops where it can and lets them out there. */
 export const CONVEY_GIVE_UP_SECONDS = 90;
 
 /** A cop this close (m) to a fight shouts at it, and the fighters have this many seconds to stop; each one keeps attacking with this chance (a seeded draw of their fight). */

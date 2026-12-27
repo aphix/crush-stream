@@ -4,7 +4,7 @@ import { BUST, CRAWL } from "../constants.ts";
 import type { DoorSpot } from "../civilians/civilian-car-door.ts";
 import type { AiCar } from "../derby-ai.ts";
 import type { Obstacles } from "../obstacles.ts";
-import { CAREFUL_PURSUIT_SPEED, CHASE_LEAD_SECONDS, CHASE_RESUME_DISTANCE, CLOSE_PURSUIT_DISTANCE, CONVEY_GIVE_UP_SECONDS, CRIME_STREAM, HOME_CAR_NEAR, HOME_CARS, HOME_RETRY_SECONDS, HOTHEAD_RUN_SHARE, REDIRECT_SECONDS, CAR_STOP_DECEL, CAR_ARRIVE_DISTANCE, CAR_CHASE_GIVE_UP_SECONDS, CAR_LINGER_SECONDS, CAR_LOST_DISTANCE, CAR_LOST_SECONDS, CAR_STOP_GAP, IMPOUND_SECONDS, MAX_PATROL_CARS, PATROL_SLOTS, YIELD_DISTANCE } from "./crime-constants.ts";
+import { CAREFUL_PURSUIT_SPEED, CHASE_LEAD_SECONDS, CHASE_RESUME_DISTANCE, CLOSE_PURSUIT_DISTANCE, CONVEY_GIVE_UP_SECONDS, CRIME_STREAM, HOME_CAR_NEAR, HOME_CARS, HOME_RETRY_SECONDS, HOTHEAD_RUN_SHARE, REDIRECT_SECONDS, CAR_STOP_DECEL, CAR_ARRIVE_DISTANCE, CAR_CHASE_GIVE_UP_SECONDS, CAR_LINGER_SECONDS, CAR_STANDING_SPEED, CAR_LOST_DISTANCE, CAR_LOST_SECONDS, CAR_STOP_GAP, IMPOUND_SECONDS, MAX_PATROL_CARS, PATROL_SLOTS, YIELD_DISTANCE } from "./crime-constants.ts";
 import { crimeDraw } from "./crime-draw.ts";
 import type { LineOfSight } from "./offence-source.ts";
 import { PursuitDriver } from "./pursuit-driver.ts";
@@ -152,7 +152,7 @@ export class PatrolCars {
   /** Whether car `slot` stands still. */
   isStill(slot: number): boolean {
     const car = this.ports.snap(this.handle[slot]!);
-    return hypot2(car.vx, car.vz) < CRAWL;
+    return hypot2(car.vx, car.vz) < CAR_STANDING_SPEED;
   }
 
   /** Car `slot`'s place in the engine's list of cars. */
@@ -189,6 +189,7 @@ export class PatrolCars {
 
   private driveHome(slot: number): void {
     this.mode[slot] = PATROL_MODE.parked;
+    this.ports.setDriver(this.handle[slot]!, null);
     if (this.ports.redirect(this.handle[slot]!, this.aimX[slot]!, this.aimZ[slot]!)) this.mode[slot] = PATROL_MODE.called;
   }
 
@@ -292,8 +293,13 @@ export class PatrolCars {
     } else if (seconds - this.since[slot]! > CAR_CHASE_GIVE_UP_SECONDS) this.linger(slot, seconds, CAR_LINGER_SECONDS);
   }
 
+  /** The riders get out at the station; a ride longer than `CONVEY_GIVE_UP_SECONDS` ends where the car can stop, and there it stands, whatever the traffic light says, until it is done with (`finishRide`). */
   private stepToStation(slot: number, seconds: number): void {
-    if (!this.ports.arrived(this.handle[slot]!) && seconds - this.since[slot]! <= CONVEY_GIVE_UP_SECONDS) return;
+    if (!this.ports.arrived(this.handle[slot]!)) {
+      if (seconds - this.since[slot]! <= CONVEY_GIVE_UP_SECONDS) return;
+      this.ports.setDriver(this.handle[slot]!, this.stopDriver);
+      if (!this.isStill(slot)) return;
+    }
     this.mode[slot] = PATROL_MODE.atStation;
     this.hooks.delivered(slot);
   }
