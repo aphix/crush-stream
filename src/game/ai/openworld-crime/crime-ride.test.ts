@@ -154,6 +154,17 @@ describe("given the player on foot and his cop who have just got into the cop's 
     expect(street.released, "the towed one is let go").toEqual([1]);
     expect(street.leases, "and another leased").toBe(4);
   });
+
+  it("when a player has taken the cop's parked car and the pool has only the cars a call needs left, then the cop goes without (he got one of those, and after two thefts nobody was ever chased again)", () => {
+    const run = standingBeforeCop({ station: true, homeCars: 3 });
+    runFor(run, 1);
+    const street = streetOf(run);
+    street.gone.add(1);
+    street.homeCars = 2;
+    runFor(run, CAR_LINGER_SECONDS + 1);
+    expect(street.released, "control: the taken one is let go").toEqual([1]);
+    expect(street.leases, "no other in its place").toBe(3);
+  });
 });
 
 describe("given the player on foot in the cop's patrol car, which finds no way to the station", () => {

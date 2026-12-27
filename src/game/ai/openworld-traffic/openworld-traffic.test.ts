@@ -1421,6 +1421,17 @@ describe("given a peer that joins while traffic runs", () => {
     expect(second.lost, "nor put it away").toBe(false);
   });
 
+  it("when a player has taken one of the law's three cars, then the law is told of two, and an ambulance he takes does not count", () => {
+    const field = quietField();
+    const traffic = makeTraffic(field, { movers: 5, kerb: 0, patrol: 3, ambulance: 1 });
+    expect(traffic.patrolPool, "control: all of them").toBe(3);
+    const cruiser = traffic.spawnDrivenCar(-1, traffic.nearestSpot(HOME.x, HOME.z), traffic.nearestSpot(WORK.x, WORK.z), { urgent: true })!;
+    traffic.takeCar(cruiser.index);
+    expect(traffic.patrolPool, "one taken").toBe(2);
+    traffic.takeCar(traffic["patrolFrom"]);
+    expect(traffic.patrolPool, "the ambulance taken too").toBe(2);
+  });
+
   it("when the peer takes the id a standing kerb car held, then that kerb car is no longer traffic's", () => {
     const field = new FakeField();
     const traffic = makeTraffic(field, { movers: 0, kerb: 3 });

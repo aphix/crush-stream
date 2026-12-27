@@ -67,8 +67,8 @@ export class OpenWorldTraffic {
   /** The ids of the patrol cruisers, `patrolFrom` up to `patrolEnd`. */
   private readonly patrolFrom: number;
   private readonly patrolEnd: number;
-  /** How many pool cars the law may lease. */
-  readonly patrolPool: number;
+  /** How many of them, the last ones, are the law's; the ambulances stand before them. */
+  private readonly patrolCount: number;
   private sinceFeed = 0;
   /** How many spaces no car stands in because a start seat's doors or car are beside them (`maskSeatSpaces`). */
   readonly maskedSpaces: number;
@@ -86,7 +86,7 @@ export class OpenWorldTraffic {
     const kerb = Math.min(size.kerb, MAX_CARS - first - movers);
     const patrol = Math.min(size.patrol, movers);
     const ambulance = Math.min(size.ambulance, movers - patrol);
-    this.patrolPool = patrol;
+    this.patrolCount = patrol;
     this.first = first;
     this.total = movers + kerb;
     this.patrolFrom = first + movers - patrol - ambulance;
@@ -408,6 +408,13 @@ export class OpenWorldTraffic {
     if (car === undefined || this.context.ports.seated(id)) return false;
     if (id < this.first || this.context.humans[id] === 1 || car.driverOut !== null) return true;
     return this.movers.isParked(id) || this.kerb.holds(id);
+  }
+
+  /** How many pool cars the law may lease: its cruisers but the ones a player took. */
+  get patrolPool(): number {
+    let left = 0;
+    for (let id = this.patrolEnd - this.patrolCount; id < this.patrolEnd; id++) if (!heldByHuman(this.context, id)) left++;
+    return left;
   }
 
   /**

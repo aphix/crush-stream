@@ -118,10 +118,10 @@ export class PatrolCars {
     return true;
   }
 
-  /** Cop `cop`'s own car, leased once the pool has a spare (looked for again `HOME_RETRY_SECONDS` after a miss) and parked at the kerb nearest (x, z), where his beat starts. */
+  /** Cop `cop`'s own car, leased while the pool has one past the cars a call needs (looked for again `HOME_RETRY_SECONDS` after a miss) and parked at the kerb nearest (x, z), where his beat starts. */
   keepHome(cop: number, x: number, z: number, seconds: number): void {
     const slot = MAX_PATROL_CARS + cop;
-    if (cop >= HOME_CARS || cop >= this.ports.homeCars || this.mode[slot] !== PATROL_MODE.free || seconds < this.retryAt[slot]!) return;
+    if (cop >= HOME_CARS || this.mode[slot] !== PATROL_MODE.free || seconds < this.retryAt[slot]! || this.homeCarsHeld() >= this.ports.homeCars) return;
     const handle = this.ports.lease(x, z);
     if (handle < 0) {
       this.retryAt[slot] = seconds + HOME_RETRY_SECONDS;
@@ -135,6 +135,12 @@ export class PatrolCars {
     this.aimZ[slot] = z;
     this.wheel[slot] = 0;
     this.ports.setDriver(handle, null);
+  }
+
+  private homeCarsHeld(): number {
+    let held = 0;
+    for (let slot = MAX_PATROL_CARS; slot < PATROL_SLOTS; slot++) if (this.mode[slot] !== PATROL_MODE.free) held++;
+    return held;
   }
 
   /** The car that takes the arrest of case `caseIndex` by cop `cop` at (x, z): the case's own car at its scene, else the cop's own, called to the kerb nearest (x, z) when it stands over `HOME_CAR_NEAR` m off. Its slot, -1 with none. */
@@ -224,10 +230,10 @@ export class PatrolCars {
     return true;
   }
 
-  /** Whether a leased patrol car on the road within `range` m of (x, z) sees it (`lineOfSight` null: every line is clear). */
+  /** Whether a leased patrol car on the road within `range` m of (x, z) sees it (`lineOfSight` null: every line is clear). One a player took has no cop in it to see anything. */
   sees(x: number, z: number, range: number, lineOfSight: LineOfSight | null): boolean {
     for (let slot = 0; slot < PATROL_SLOTS; slot++) {
-      if (this.mode[slot] === PATROL_MODE.free || this.mode[slot] === PATROL_MODE.parked || this.mode[slot] === PATROL_MODE.called) continue;
+      if (this.mode[slot] === PATROL_MODE.free || this.mode[slot] === PATROL_MODE.parked || this.mode[slot] === PATROL_MODE.called || this.ports.lost(this.handle[slot]!)) continue;
       const car = this.ports.snap(this.handle[slot]!);
       if (hypot2(car.x - x, car.z - z) <= range && (lineOfSight === null || lineOfSight(car.x, car.z, x, z))) return true;
     }
