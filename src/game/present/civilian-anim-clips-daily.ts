@@ -1,12 +1,13 @@
+import type { ActivityName } from "../ai/civilians/civilian-activity.ts";
 import { CHANNEL, MAIN, OTHER } from "./civilian-anim-channels.ts";
 import { arm, armHeld, type ArmPose, armThrough, bothArms, breath, type ClipSpec, HANGING, hold, IN_LAP, leg, loop, only, PLANTED_THROUGHOUT, seated, SEATED_PITCH, track, type TrackSpec, weightShift } from "./civilian-anim-tracks.ts";
 
 /** What people do with themselves all day: stand about, talk, sing, dance, sleep. Tuned by eye on pose sheets. */
 
 /** Arms folded over the chest, the main one on top. */
-const FOLDED_OVER: ArmPose = { swing: -0.42, out: 0.12, twist: -1.2, elbow: -1.8 };
-const FOLDED_UNDER: ArmPose = { swing: -0.36, out: 0.12, twist: -1.1, elbow: -1.52 };
-const ON_HIP: ArmPose = { swing: 0.32, out: 0.62, twist: -0.95, elbow: -1.72 };
+const FOLDED_OVER: ArmPose = { swing: -0.3, out: 0.23, twist: -1.2, elbow: -1.88 };
+const FOLDED_UNDER: ArmPose = { swing: -0.15, out: 0.31, twist: -1.23, elbow: -1.81 };
+const ON_HIP: ArmPose = { swing: 0.37, out: 0.88, twist: -1.19, elbow: -1.9 };
 /** Hands joined low in front of her. */
 const JOINED: ArmPose = { swing: -0.2, out: 0.02, twist: -0.82, elbow: -0.72 };
 
@@ -58,7 +59,7 @@ const TABLE_TALK_ROUND = 13;
 /** Sitting with somebody, she tells it with one hand over the table for a while of every round; the hands go back to her lap as she listens. */
 export const tableTalk = (): TrackSpec[] =>
   only("partner", [
-    loop(CHANNEL.lap, TABLE_TALK_ROUND, 0, 1, 1.6, 1, 2.1, 0, 8.6, 0, 9.2, 1, TABLE_TALK_ROUND, 1),
+    loop(arm(MAIN, "lap"), TABLE_TALK_ROUND, 0, 1, 1.6, 1, 2.1, 0, 8.6, 0, 9.2, 1, TABLE_TALK_ROUND, 1),
     ...armThrough(MAIN, TABLE_TALK_ROUND, [0, IN_LAP], [1.7, IN_LAP], [2.2, CLEAR_OF_TABLE], [2.8, WORD_UP], [3.2, WORD_DOWN], [3.6, WORD_UP], [4.3, OPEN], [5.2, WIDE_OPEN], [5.9, OPEN], [6.5, POINT_UP], [6.85, POINT_DOWN], [7.2, POINT_UP], [7.9, CLEAR_OF_TABLE], [8.5, IN_LAP], [TABLE_TALK_ROUND, IN_LAP]),
     loop(CHANNEL.torsoTwist, TABLE_TALK_ROUND, 0, 0, 2.8, -0.08, 5.2, 0.06, 7, -0.1, 8.5, 0, TABLE_TALK_ROUND, 0),
     loop(CHANNEL.headPitch, TABLE_TALK_ROUND, 0, 0, 3.2, 0.1, 3.6, 0, 5.2, -0.07, 6.85, 0.1, 7.4, 0, 10, 0, 10.25, 0.15, 10.5, 0, 10.75, 0.12, 11, 0, TABLE_TALK_ROUND, 0),
@@ -106,7 +107,7 @@ const MOURN: ClipSpec = {
 /** Lying on her back every part is turned back a quarter turn (rad) from standing: the back from the hips one way, the legs the other. The toes stay up, a little fallen forward. */
 const LYING = Math.PI / 2;
 const TOES_UP = -0.72;
-const HAND_ON_BELLY: ArmPose = { swing: -0.12, out: 0.14, twist: -1.2, elbow: -1.42 };
+const HAND_ON_BELLY: ArmPose = { swing: 0.12, out: 0.4, twist: -1.14, elbow: -1.77 };
 const BESIDE_HER: ArmPose = { swing: 0.04, out: 0.24, twist: -0.3, elbow: -0.35 };
 const BY_HER_HEAD: ArmPose = { swing: -0.1, out: 1.9, twist: 1.35, elbow: -1.5 };
 const SLEEP_ROUND = 58;
@@ -133,9 +134,7 @@ const ASLEEP: ClipSpec = {
   ],
 };
 
-/** Two who go hand in hand stand 0.45 m apart: their hands meet half way, a little ahead of them (m; the child's up by its own size). */
-const HAND_IN_HAND = { out: 0.24, ahead: 0.06 } as const;
-/** A grown-up with a child by the hand: that arm low and a little out, a look down at the child now and then. */
+/** Two who go hand in hand stand 0.45 m apart. A grown-up with a child by the hand: that arm low and a little out, a look down at the child now and then. */
 const LEAD_CHILD: ClipSpec = {
   blendIn: 0.5,
   blendOut: 0.4,
@@ -143,26 +142,24 @@ const LEAD_CHILD: ClipSpec = {
   stands: true,
   tracks: [
     hold(arm(MAIN, "hand"), 1),
-    hold(arm(MAIN, "handOut"), HAND_IN_HAND.out),
+    hold(arm(MAIN, "handOut"), 0.25),
     hold(arm(MAIN, "handY"), 0.72),
-    hold(arm(MAIN, "handZ"), HAND_IN_HAND.ahead),
+    hold(arm(MAIN, "handZ"), 0.08),
     loop(CHANNEL.torsoRoll, 11, 0, 0.02, 4, 0.02, 5, 0.07, 7, 0.07, 8, 0.02, 11, 0.02),
     loop(CHANNEL.headPitch, 11, 0, 0, 4, 0, 5, 0.3, 7, 0.3, 8, 0, 11, 0),
     loop(CHANNEL.lookAtPartner, 11, 0, 0, 4, 0, 5, 0.7, 7, 0.7, 8, 0, 11, 0),
     ...breath(),
   ],
 };
-/** The child: that arm up to the grown-up's hand, a look up now and then. */
+/** The child: that hand up in the grown-up's, a look up now and then. The figures are a child's 0.6 of a grown-up tall. */
+const HAND_UP: ArmPose = { swing: 0.25, out: 0.17, twist: 0.99, elbow: -2.53 };
 const LED_BY_HAND: ClipSpec = {
   blendIn: 0.5,
   blendOut: 0.4,
   side: "partner",
   stands: true,
   tracks: [
-    hold(arm(MAIN, "hand"), 1),
-    hold(arm(MAIN, "handOut"), HAND_IN_HAND.out + 0.1),
-    hold(arm(MAIN, "handY"), 1.14),
-    hold(arm(MAIN, "handZ"), HAND_IN_HAND.ahead),
+    ...armHeld(MAIN, HAND_UP),
     hold(CHANNEL.torsoRoll, 0.05),
     loop(CHANNEL.headPitch, 9, 0, 0, 3, 0, 3.7, -0.35, 5.6, -0.35, 6.4, 0, 9, 0),
     loop(CHANNEL.lookAtPartner, 9, 0, 0, 3, 0, 3.7, 0.7, 5.6, 0.7, 6.4, 0, 9, 0),
@@ -187,16 +184,16 @@ const PUSH_PRAM: ClipSpec = {
   ],
 };
 
-/** Down to something at her feet and up again, the hand that holds things at the ground half way: picking up or setting down (`PICK_UP_TOUCHES`). */
+/** Down to something at her feet and up again, the hand that holds things at the ground from 0.7 to 0.95 s: picking up or setting down. */
 const PICK_UP: ClipSpec = {
   blendIn: 0.12,
   blendOut: 0.3,
   side: "left",
   tracks: [
     hold(CHANNEL.plant, PLANTED_THROUGHOUT),
-    track(CHANNEL.pelvisDrop, 0, 0, 0.75, 0.33, 0.95, 0.33, 1.6, 0),
+    track(CHANNEL.pelvisDrop, 0, 0, 0.75, 0.4, 0.95, 0.4, 1.6, 0),
     track(CHANNEL.pelvisForward, 0, 0, 0.75, -0.1, 0.95, -0.1, 1.6, 0),
-    track(CHANNEL.torsoPitch, 0, 0, 0.7, 0.98, 0.95, 0.98, 1.6, 0),
+    track(CHANNEL.torsoPitch, 0, 0, 0.7, 1.06, 0.95, 1.06, 1.6, 0),
     track(CHANNEL.torsoTwist, 0, 0, 0.7, -0.22, 0.95, -0.22, 1.5, 0),
     track(CHANNEL.headPitch, 0, 0, 0.3, 0.3, 0.8, -0.2, 1.3, 0.05, 1.6, 0),
     track(leg(OTHER, "footZ"), 0, 0, 0.3, 0.16, 1.2, 0.16, 1.5, 0),
@@ -205,7 +202,7 @@ const PICK_UP: ClipSpec = {
     track(leg(MAIN, "turnedOver"), 0, 0, 0.6, 0.55, 0.95, 0.55, 1.5, 0),
     track(arm(MAIN, "hand"), 0, 0, 0.15, 0, 0.7, 1, 0.95, 1, 1.5, 0),
     hold(arm(MAIN, "handOut"), 0.12),
-    hold(arm(MAIN, "handY"), 0.06),
+    hold(arm(MAIN, "handY"), 0.03),
     hold(arm(MAIN, "handZ"), 0.36),
     ...armThrough(MAIN, null, [0, HANGING], [0.6, { swing: -0.6, out: 0.1, twist: 0, elbow: -0.2 }], [1.6, HANGING]),
     ...armThrough(OTHER, null, [0, HANGING], [0.7, { swing: -0.75, out: 0.12, twist: -0.4, elbow: -1.15 }], [1, { swing: -0.75, out: 0.12, twist: -0.4, elbow: -1.15 }], [1.6, HANGING]),
@@ -297,7 +294,7 @@ const CHEERS: ClipSpec = {
     track(CHANNEL.lookAtPartner, 0, 0, 0.5, 0.8, 1.9, 0.8, 2.6, 0),
     ...armThrough(OTHER, null, [0, HANGING], [0.8, { swing: -0.35, out: 0.4, twist: 0.1, elbow: -1.2 }], [1.7, { swing: -0.3, out: 0.36, twist: 0.1, elbow: -1.1 }], [2.7, HANGING]),
     // At a table she keeps her seat, and the free hand her lap.
-    ...only("seated", [...seated(), ...armHeld(OTHER, IN_LAP), track(CHANNEL.torsoPitch, 0, SEATED_PITCH, 1, 0.17, 1.6, 0, 2.6, SEATED_PITCH)]),
+    ...only("seated", [...seated(), hold(arm(OTHER, "lap"), 1), ...armHeld(OTHER, IN_LAP), track(CHANNEL.torsoPitch, 0, SEATED_PITCH, 1, 0.17, 1.6, 0, 2.6, SEATED_PITCH)]),
   ],
 };
 
@@ -359,6 +356,7 @@ const SING: ClipSpec = {
   ],
 };
 
+const CUPPED_AT_MOUTH: ArmPose = { swing: -1.14, out: 0.39, twist: -0.21, elbow: -2.33 };
 /** Howling at the moon: bent for breath, then the head right back and the hands cupped at the mouth. */
 const HOWL: ClipSpec = {
   blendIn: 0.4,
@@ -369,10 +367,8 @@ const HOWL: ClipSpec = {
     loop(CHANNEL.pelvisDrop, 5.5, 0, 0.05, 0.9, 0.005, 4.4, 0.005, 5.5, 0.05),
     loop(CHANNEL.torsoPitch, 5.5, 0, 0.2, 0.9, -0.24, 4, -0.28, 5.5, 0.2),
     loop(CHANNEL.headPitch, 5.5, 0, 0.1, 0.9, -0.62, 4, -0.66, 5.5, 0.1),
-    ...bothArms("hand", (channel) => hold(channel, 1)),
-    ...bothArms("handOut", (channel) => hold(channel, 0.07)),
-    ...bothArms("handY", (channel) => loop(channel, 5.5, 0, 1.45, 0.9, 1.58, 4, 1.58, 5.5, 1.45)),
-    ...bothArms("handZ", (channel) => loop(channel, 5.5, 0, 0.36, 0.9, 0.14, 4, 0.12, 5.5, 0.36)),
+    ...armHeld(MAIN, CUPPED_AT_MOUTH),
+    ...armHeld(OTHER, CUPPED_AT_MOUTH),
   ],
 };
 
@@ -384,15 +380,16 @@ const HUG_POST: ClipSpec = {
   tracks: [
     ...weightShift(6.4, [0, 0.03], [3.2, -0.03], [6.4, 0.03]),
     hold(CHANNEL.pelvisForward, 0.05),
-    hold(CHANNEL.torsoPitch, 0.08),
-    ...armHeld(MAIN, { swing: -1.4, out: 0.18, twist: -0.75, elbow: -0.95 }),
-    ...armHeld(OTHER, { swing: -1.15, out: 0.18, twist: -0.75, elbow: -0.95 }),
+    hold(CHANNEL.torsoPitch, 0.18),
+    ...armHeld(MAIN, { swing: -1.4, out: 0.97, twist: -0.51, elbow: -1.53 }),
+    ...armHeld(OTHER, { swing: -1.12, out: 0.97, twist: -0.51, elbow: -1.53 }),
     hold(CHANNEL.headYaw, 0.95),
-    loop(CHANNEL.headPitch, 6.4, 0, 0.1, 3.2, 0.16, 6.4, 0.1),
+    loop(CHANNEL.headPitch, 6.4, 0, 0, 3.2, 0.06, 6.4, 0),
     ...breath(),
   ],
 };
 
+const HOLDING_BIN: ArmPose = { swing: -1.02, out: 1.55, twist: 1.32, elbow: -2.1 };
 /** A bin over the head, held up on both sides, feeling the way with short steps. */
 const WEAR_BIN: ClipSpec = {
   blendIn: 0.6,
@@ -402,10 +399,8 @@ const WEAR_BIN: ClipSpec = {
     ...weightShift(1.8, [0, 0.05], [0.9, -0.05], [1.8, 0.05]),
     loop(leg(MAIN, "raise"), 1.8, 0, 0, 0.7, 0, 1, 0.05, 1.3, 0, 1.8, 0),
     loop(leg(OTHER, "raise"), 1.8, 0, 0.03, 0.2, 0, 1.5, 0, 1.8, 0.03),
-    ...bothArms("hand", (channel) => hold(channel, 1)),
-    ...bothArms("handOut", (channel) => hold(channel, 0.24)),
-    ...bothArms("handY", (channel) => hold(channel, 1.74)),
-    ...bothArms("handZ", (channel) => hold(channel, 0.08)),
+    ...armHeld(MAIN, HOLDING_BIN),
+    ...armHeld(OTHER, HOLDING_BIN),
     loop(CHANNEL.torsoTwist, 5.2, 0, 0, 1.4, 0.35, 3.6, -0.35, 5.2, 0),
     loop(CHANNEL.torsoPitch, 3.1, 0, 0.02, 1.5, 0.1, 3.1, 0.02),
   ],

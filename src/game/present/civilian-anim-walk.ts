@@ -41,8 +41,8 @@ export function readStride(): void {
 /** The stride's figures, each a walk's and a run's. Shares are of a whole stride, counted from the foot's landing. */
 const FIGURES = {
   /** How long a foot is down, and when it passes under the hip: the leg lands less far ahead than it leaves behind. */
-  stance: [0.6, 0.45],
-  underHip: [0.18, 0.18],
+  stance: [0.6, 0.47],
+  underHip: [0.18, 0.195],
   /** The turn of the foot over its toes (rad) as it lands (toes up) and as it leaves, and when the heel starts to come up. */
   landing: [-0.27, -0.1],
   pushOff: [1, 0.75],
@@ -80,7 +80,7 @@ const RUNS = Float64Array.from(FIGURE_NAMES, (name) => FIGURES[name][1]);
 /** What each manner adds to the figures. The old put their feet down flat and early and hardly swing their arms; the heavy go from side to side over feet set wide; drink sets them wider and the body off its beat; low spirits drag, high ones bounce. */
 const MANNER_FIGURES = packManners<Figure>(
   {
-    old: { stance: 0.07, underHip: 0.02, landing: 0.17, pushOff: -0.45, clearance: -0.012, softKnees: 0.022, hipFall: -0.012, narrow: -0.03, twist: -0.06, armSwing: -0.2 },
+    old: { stance: 0.07, underHip: 0.02, landing: 0.17, pushOff: -0.45, clearance: -0.012, softKnees: 0.032, hipFall: -0.012, narrow: -0.03, twist: -0.06, armSwing: -0.2 },
     child: { clearance: 0.02, hipFall: 0.012, twist: 0.05, armSwing: 0.14, elbowFront: 0.15 },
     heavy: { stance: 0.03, sway: 0.022, counterLean: 0.045, narrow: -0.05, armSwing: -0.06, twist: 0.02 },
     strong: { counterLean: 0.02, twist: 0.05, forearmIn: 0.15 },

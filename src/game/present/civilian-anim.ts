@@ -218,7 +218,7 @@ const ARM_FORWARD = 3;
 const ELBOW_BENT = 4;
 const MANNER_BEARINGS = packManners(
   {
-    old: { lean: 0.2, headDown: -0.08, armSwing: -0.12, elbow: -0.4 },
+    old: { lean: 0.27, headDown: -0.06, armSwing: -0.16, elbow: -0.42 },
     child: { lean: -0.02, headDown: -0.06 },
     heavy: { lean: -0.05, headDown: 0.03, armOut: 0.16 },
     strong: { lean: -0.02, armOut: 0.1, elbow: -0.1 },
@@ -674,13 +674,13 @@ const LAP_OVER = 0.1;
 const LAP_OUT = 0.11;
 const PALM_DOWN = 1.2;
 
-/** With `lap`, each hand reaches for the top of its own thigh as the legs have it, whatever the seat's height. */
+/** With its `lap`, a hand reaches for the top of its own thigh as the legs have it, whatever the seat's height. */
 function restHands(): void {
-  const weight = channels[CHANNEL.lap]!;
-  if (weight <= NEGLIGIBLE_WEIGHT) return;
   const hipY = HIP_Y - channels[CHANNEL.pelvisDrop]!;
   for (let side = 0; side < 2; side++) {
     const arm = armChannel(side, 0);
+    const weight = channels[arm + ARM.lap]!;
+    if (weight <= NEGLIGIBLE_WEIGHT) continue;
     const thigh = channels[legChannel(side, 0) + LEG.swing]!;
     const sine = Math.sin(thigh);
     const cosine = Math.cos(thigh);

@@ -22,7 +22,7 @@ const tuckedFoot = (group: number, ahead: number, period: number, from: number, 
   ];
 };
 
-const lapArms = (): TrackSpec[] => [hold(CHANNEL.lap, 1), ...bothArms("swing", (channel) => hold(channel, LAP_SWING)), ...bothArms("elbow", (channel) => hold(channel, LAP_ELBOW))];
+const lapArms = (): TrackSpec[] => [...bothArms("lap", (channel) => hold(channel, 1)), ...bothArms("swing", (channel) => hold(channel, LAP_SWING)), ...bothArms("elbow", (channel) => hold(channel, LAP_ELBOW))];
 
 /** She pays with one hand and takes what she bought with the one that holds things. */
 const BUY: ClipSpec = {
@@ -73,7 +73,7 @@ const SIT_DOWN: ClipSpec = {
     track(CHANNEL.torsoPitch, 0, 0, 0.25, 0.14, 0.65, 0.58, 0.85, 0.44, 1.1, SEATED_PITCH - 0.03, 1.2, SEATED_PITCH),
     track(CHANNEL.headPitch, 0, 0, 0.3, 0.25, 0.65, -0.2, 0.9, -0.15, 1.2, 0),
     track(CHANNEL.lookAtPartner, 0, 0, 1, SEATED_LOOK),
-    track(CHANNEL.lap, 0, 0, 0.4, 0, 0.8, 1),
+    ...bothArms("lap", (channel) => track(channel, 0, 0, 0.4, 0, 0.8, 1)),
     ...bothArms("swing", (channel) => track(channel, 0, 0, 0.5, -0.45, 1, LAP_SWING)),
     ...bothArms("elbow", (channel) => track(channel, 0, ARM_REST_ELBOW, 0.5, -0.4, 1, LAP_ELBOW)),
   ],
@@ -112,7 +112,7 @@ const STAND_UP: ClipSpec = {
     track(CHANNEL.torsoPitch, 0, SEATED_PITCH, 0.34, 0.56, 0.6, 0.42, 1.1, 0),
     track(CHANNEL.headPitch, 0, 0, 0.34, -0.25, 0.7, -0.12, 1.1, 0),
     track(CHANNEL.lookAtPartner, 0, SEATED_LOOK, 0.4, 0),
-    track(CHANNEL.lap, 0, 1, 0.3, 1, 0.75, 0),
+    ...bothArms("lap", (channel) => track(channel, 0, 1, 0.3, 1, 0.75, 0)),
     // Hands stay in the lap while the hips are low: an arm let hang beside her hangs into the step she rises from.
     ...bothArms("swing", (channel) => track(channel, 0, LAP_SWING, 0.6, LAP_SWING, 0.9, -0.1, 1.1, 0)),
     ...bothArms("elbow", (channel) => track(channel, 0, LAP_ELBOW, 0.6, LAP_ELBOW, 0.9, -0.4, 1.1, ARM_REST_ELBOW)),
@@ -127,7 +127,7 @@ const SIT_STEPS: ClipSpec = {
   tracks: [
     ...seated(),
     loop(CHANNEL.torsoRoll, 17, 0, 0, 3, 0, 5, 0.06, 9, 0.06, 11, -0.05, 15, -0.05, 17, 0),
-    loop(CHANNEL.lap, 12, 0, 1, 2, 1, 3.5, 0, 10, 0, 11, 1, 12, 1),
+    ...bothArms("lap", (channel) => loop(channel, 12, 0, 1, 2, 1, 3.5, 0, 10, 0, 11, 1, 12, 1)),
     loop(CHANNEL.torsoPitch, 12, 0, SEATED_PITCH, 2, SEATED_PITCH, 3.5, 0.38, 10, 0.38, 11, SEATED_PITCH, 12, SEATED_PITCH),
     ...bothArms("swing", (channel) => loop(channel, 12, 0, LAP_SWING, 2, LAP_SWING, 3.5, LEANING_ARM_SWING, 10, LEANING_ARM_SWING, 11, LAP_SWING, 12, LAP_SWING)),
     ...bothArms("elbow", (channel) => loop(channel, 12, 0, LAP_ELBOW, 2, LAP_ELBOW, 3.5, LEANING_ARM_ELBOW, 10, LEANING_ARM_ELBOW, 11, LAP_ELBOW, 12, LAP_ELBOW)),
