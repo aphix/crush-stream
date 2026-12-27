@@ -63,8 +63,9 @@ const LAUNDROMAT: Venue = { ...SHOP, name: "Spin Cycle Laundry", style: SHOPS, k
 const BARBER: Venue = { ...SHOP, name: "Cut Above Barbers", style: SHOPS, kind: PLACE_KIND.work, sector: SECTOR.services, hours: [9, 18] };
 const PIZZA: Venue = { ...SHOP, name: "Slice Brothers Pizza", style: SHOPS, kind: PLACE_KIND.food, sector: SECTOR.food, hours: [11, 2] };
 const GARAGE: Venue = { ...SHOP, name: PLACE_NAMES.garage, style: "warehouse", kind: PLACE_KIND.work, sector: SECTOR.auto, hours: [7, 17] };
-const BAR: Venue = { ...SHOP, name: PLACE_NAMES.bar, style: "bar", kind: PLACE_KIND.hangout, sector: SECTOR.nightlife, hours: [16, 2], interior: "bar" };
-const TAP_ROOM: Venue = { ...SHOP, name: "Kelly's Tap Room", style: "bar", kind: PLACE_KIND.hangout, sector: SECTOR.nightlife, hours: [15, 2], interior: "bar" };
+// Both open for lunch: they are restaurants till the evening (`VENUES.bar`'s meals).
+const BAR: Venue = { ...SHOP, name: PLACE_NAMES.bar, style: "bar", kind: PLACE_KIND.hangout, sector: SECTOR.nightlife, hours: [11, 2], interior: "bar" };
+const TAP_ROOM: Venue = { ...SHOP, name: "Kelly's Tap Room", style: "bar", kind: PLACE_KIND.hangout, sector: SECTOR.nightlife, hours: [11, 2], interior: "bar" };
 const COFFEE_GRIND: Venue = { ...NARROW_SHOP, name: "Daily Grind Coffee", style: "coffee", kind: PLACE_KIND.food, sector: SECTOR.cafe, hours: [6, 15], interior: "coffee" };
 const COFFEE_BEAN: Venue = { ...NARROW_SHOP, name: "Bean There Cafe", style: "coffee", kind: PLACE_KIND.food, sector: SECTOR.cafe, hours: [7, 17], interior: "coffee" };
 const INSURANCE: Venue = { ...SHOP, name: "Pennworth Insurance & Realty", style: "office", kind: PLACE_KIND.work, sector: SECTOR.office, hours: [8, 18], interior: "office" };

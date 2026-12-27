@@ -40,6 +40,7 @@ import { EVENT_CODE, EVENT_STRESS, FEMALE_NAMES, MALE_NAMES, jobTitlesOf } from 
 import { CityState, commitResident, logHistory, markDirty, residentName, retractResident, setMoodEvent } from "./civilian-state.ts";
 import { dropCarLeg, moveCarHome } from "./society-cars.ts";
 import { rollCrimeDay } from "./society-crime.ts";
+import { fadeBonds, forgetFriend } from "./society-friends.ts";
 import { releaseSeat } from "./society-seats.ts";
 import { createResident, drawFamilyName, drawGender, findWorkplace, setWork, startingTitle } from "./society.ts";
 
@@ -99,6 +100,7 @@ function mourn(state: CityState, dead: number, tick: number): void {
 function die(state: CityState, resident: number, tick: number): void {
   const base = resident * RESIDENT_INT_STRIDE;
   mourn(state, resident, tick);
+  forgetFriend(state, resident);
   releaseSeat(state, resident);
   dropCarLeg(state, resident, tick);
   retractResident(state, resident);
@@ -269,6 +271,7 @@ function rollDay(state: CityState, resident: number, day: number, tick: number):
     die(state, resident, tick);
     return;
   }
+  fadeBonds(state, resident);
   rollWork(state, resident, age, rolls, tick);
   rollCrimeDay(state, resident, age, rolls.crime, tick);
   if (age >= JOB_AGE && intAt(state, resident, RESIDENT_INT.gender) === GENDER.female) rollCourtship(state, resident, age, rolls, day, tick);

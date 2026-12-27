@@ -61,6 +61,7 @@ const UTILITY: Launch = ["ai/civilians/civilian-plan.ts#chooseByUtility"];
 const STORY: Launch = ["ai/civilians/civilian-plan.ts#keepAppointment"];
 const CANDIDATE: Launch = ["ai/civilians/civilian-plan.ts#candidateFor"];
 const TABLE: Launch = ["ai/civilians/society-table.ts#considerInteractions"];
+const GROUPS = "ai/civilians/society-groups.ts#";
 
 /** The needs: purposes 0-5, chosen by utility from the need levels; `urge` is the mood code while the need is pressing. */
 export const NEEDS = {
@@ -103,6 +104,12 @@ export const PURPOSES = {
   // PersonCore
   stormOut: { about: "walks out of a job she has had enough of", label: "walking out of the job", log: "walked out of the job at", mood: M.angry, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/society-work.ts#walkOut"] },
   partFight: { about: "steps in between two who fight", label: "breaking up a fight", log: "broke up a fight outside", mood: M.busy, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/society-reactions.ts#stepIn"] },
+  // NightLife
+  meetUp: { about: "waits at a door for the friends she is going out with", label: "meeting friends", log: "went to meet friends at", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: [`${GROUPS}goToMeeting`] },
+  nightOut: { about: "an evening out with friends", label: "a night out with friends", log: "went out with friends to", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: [`${GROUPS}setOut`, `${GROUPS}leadOn`] },
+  mealOut: { about: "the household eats out together", label: "a meal out with the family", log: "went out to eat with the family at", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: [`${GROUPS}takeHouseholdOut`] },
+  homeward: { about: "walks home from an evening or a meal out", label: "the way home", log: "set off home to", mood: NO_MOOD, outdoor: false, drive: false, crime: C.none, launch: [`${GROUPS}breakUp`] },
+  race: { about: "races the others there down the street", label: "a race down the street", log: "raced the others to", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: [`${GROUPS}leadOn`, `${GROUPS}breakUp`] },
 } as const satisfies Readonly<Record<string, PurposeRow>>;
 
 /** Needs then purposes: every leg purpose by its code. */
@@ -141,6 +148,22 @@ export const ACTIVITIES = {
   recoil: { about: "flinching back from danger", words: "flinching back", clip: 0.9, launch: [`${READ}readFlinch`, `${READ}readWatcher`] },
   carInLed: { about: "a suspect put into a patrol car by the cop leading her", words: "getting into a patrol car", clip: 1.8, launch: LED },
   carOutLed: { about: "a suspect let out of a patrol car by the cop leading her", words: "getting out of a patrol car", clip: 1.6, launch: LED },
+  // PeopleMotion
+  asleep: { about: "lying asleep in bed", words: "asleep", clip: 0, launch: [`${READ}readActivity`] },
+  mourn: { about: "standing with bowed head", words: "paying respects", clip: 0, launch: [`${READ}readActivity`] },
+  leadChild: { about: "leading a small child by the hand", words: "out with a child", clip: 0, launch: [`${READ}readActivity`] },
+  ledByHand: { about: "a small child led by the hand", words: "holding a grown-up's hand", clip: 0, launch: [`${READ}readActivity`] },
+  pushPram: { about: "pushing a pram", words: "pushing a pram", clip: 0, launch: [`${READ}readActivity`] },
+  pickUp: { about: "bending to the ground to pick something up or set it down", words: "picking something up", clip: 1.6, launch: [`${READ}readActivity`] },
+  tossLitter: { about: "dropping something into a bin", words: "using a bin", clip: 1.3, launch: [`${READ}readActivity`] },
+  stagger: { about: "reeling drunk", words: "reeling", clip: 0, launch: [`${READ}readActivity`] },
+  dance: { about: "dancing", words: "dancing", clip: 0, launch: [`${READ}readActivity`] },
+  cheers: { about: "raising a glass to the others", words: "raising a glass", clip: 2.8, launch: [`${READ}readActivity`] },
+  sweep: { about: "sweeping with a broom", words: "sweeping up", clip: 0, launch: [`${READ}readActivity`] },
+  sing: { about: "singing out loud in the street", words: "singing", clip: 0, launch: [`${READ}readActivity`] },
+  howl: { about: "howling at the moon", words: "howling at the moon", clip: 0, launch: [`${READ}readActivity`] },
+  hugPost: { about: "hugging a post", words: "hugging a post", clip: 0, launch: [`${READ}readActivity`] },
+  wearBin: { about: "walking about with a bin over the head", words: "wearing a bin", clip: 0, launch: [`${READ}readActivity`] },
 } as const satisfies Readonly<Record<string, ActivityRow>>;
 
 /**
@@ -174,6 +197,9 @@ export const EVENT_KINDS = {
   spared: { about: "the hook took a suspect out of the police's hands", remark: null, brain: [] },
   footChase: { about: "the cops were sent after a player on foot", remark: null, brain: [] },
   footArrest: { about: "a cop has a player on foot in custody", remark: null, brain: [] },
+  // NightLife
+  sentHome: { about: "a cop sent someone making a fool of themselves home", remark: "the police sending someone home", brain: ["ai/civilians/society-antics.ts#applySentHome"] },
+  antics: { about: "a player does something silly in the street", remark: "someone playing the fool", brain: ["ai/civilians/society-antics.ts#catchOn"] },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
 
 /**
@@ -228,18 +254,44 @@ export const LOG_EVENTS = {
   stayedAway: { about: "stayed away from work", mood: M.fine, stress: -0.1 },
   hungover: { about: "woke with a hangover", mood: M.exhausted, stress: 0.03 },
   partedFight: { about: "broke up a fight", mood: M.proud },
+  // NightLife
+  newFriend: { about: "made a friend", mood: M.happy, stress: -0.05 },
+  stoodUp: { about: "waited for friends who never came", mood: M.lonely, stress: 0.05 },
+  wentWithout: { about: "gave up waiting for a friend who was late", mood: M.annoyed },
+  missedFriend: { about: "went out without a friend who is ill or in trouble", mood: M.worried },
+  treated: { about: "paid for everybody at the table", mood: M.proud, stress: -0.05 },
+  wasTreated: { about: "was treated by a friend", mood: M.happy, stress: -0.05 },
+  boughtRound: { about: "bought the whole bar shots", mood: M.proud, stress: -0.1 },
+  toasted: { about: "drank to somebody's good news", mood: M.happy, stress: -0.05 },
+  gotTalking: { about: "got talking to somebody in the bar", mood: M.happy, stress: -0.05 },
+  turnedDown: { about: "was turned down in the bar", mood: M.sad, stress: 0.05 },
+  quarrelled: { about: "fell out with somebody in the bar", mood: M.angry, stress: 0.1 },
+  wonFight: { about: "won a fight", mood: M.proud },
+  wonRace: { about: "won a race down the street", mood: M.proud, stress: -0.05 },
+  sang: { about: "sang out loud in the street", mood: M.happy, stress: -0.05 },
+  dancedOnBench: { about: "danced on a bench", mood: M.happy, stress: -0.05 },
+  climbedCar: { about: "danced on the bonnet of a parked car", mood: M.happy, stress: -0.05 },
+  huggedPost: { about: "hugged a lamp post", mood: M.happy, stress: -0.05 },
+  woreBin: { about: "wore a litter bin as a hat", mood: M.happy, stress: -0.05 },
+  sleptOnBench: { about: "fell asleep on a bench", mood: M.exhausted },
+  howled: { about: "howled at the moon", mood: M.happy, stress: -0.05 },
+  sawAntics: { about: "laughed at what a friend got up to", mood: M.happy, stress: -0.05 },
+  wokenUp: { about: "was woken by somebody's noise in the street", mood: M.annoyed, stress: 0.05 },
+  complained: { about: "called the police about noise in the street", mood: M.annoyed },
+  toldToGoHome: { about: "was sent home by the police", mood: M.annoyed },
+  embarrassed: { about: "would rather not think about last night", mood: M.worried, stress: 0.05 },
 } as const satisfies Readonly<Record<string, LogRow>>;
 
-/** What a place is to the people who go there. `hours` are the default opening hours [from, to) when the map gives none (null: always open). */
-type VenueRow = Row & { readonly hours: readonly [number, number] | null; readonly seated: boolean; readonly counter: boolean };
+/** What a place is to the people who go there. `hours` are the default opening hours [from, to) when the map gives none (null: always open); `meals` the hours [from, to) it cooks in, none for a place with no kitchen. */
+type VenueRow = Row & { readonly hours: readonly [number, number] | null; readonly seated: boolean; readonly counter: boolean; readonly meals?: readonly [number, number] };
 
 export const VENUES = {
   other: { about: "anywhere else", hours: null, seated: false, counter: false },
   home: { about: "a home", hours: null, seated: false, counter: false },
   office: { about: "a workplace", hours: null, seated: false, counter: false },
-  coffee: { about: "a coffee shop, open in the morning", hours: [6, 15], seated: true, counter: true },
-  bar: { about: "a bar, open from dusk", hours: [16, 3], seated: true, counter: true },
-  diner: { about: "a diner", hours: [7, 23], seated: true, counter: true },
+  coffee: { about: "a coffee shop, open in the morning", hours: [6, 15], seated: true, counter: true, meals: [7, 17] },
+  bar: { about: "a bar, open from dusk; one that opens earlier is a restaurant till the evening", hours: [16, 3], seated: true, counter: true, meals: [11, 21] },
+  diner: { about: "a diner", hours: [7, 23], seated: true, counter: true, meals: [7, 23] },
   shop: { about: "a shop, open by day", hours: [7, 22], seated: false, counter: true },
   supermarket: { about: "a supermarket", hours: [8, 21], seated: false, counter: true },
   park: { about: "a park or hangout", hours: null, seated: false, counter: false },
