@@ -718,7 +718,7 @@ export class CrashEngine extends EngineGarage {
       footAnchor: (out) => this.onFoot.flow.active && this.bodyHost.motion(WALKER_SLOT, out),
       ownCarIndex: () => this.ownCar(),
       tethers: () => this.world.tethers,
-      playerLook: (car) => this.ragdolls.carDriverLook(car),
+      playerLook: (actor) => this.ragdolls.riderLook(actor),
       knockWalker: (vx, vy, vz) => this.onFoot.knocked(vx, vy, vz),
       dragWalker: (t) => this.onFoot.dragged(t),
       hookHold: (actor, out) => this.tether.heldPoint(actor, out),
