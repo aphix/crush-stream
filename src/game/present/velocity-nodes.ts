@@ -53,10 +53,35 @@ function withoutLastMatrix(object: THREE.Object3D): Node<"vec3"> {
   return positionLocal.sub(varying(row.xyz));
 }
 
-/** three's velocity, except where `dropsPreviousFrame` holds (`withoutLastMatrix`). */
+/** The number of the frame being drawn (`GpuFrame.draw`): three's own moves on in frames the game does not draw too. */
+type DrawnFrame = { readonly drawn: number };
+
+/** The frame each object was last drawn in with its motion. */
+const drawnIn = new WeakMap<THREE.Object3D, number>();
+
+/** three's velocity, except where `dropsPreviousFrame` holds (`withoutLastMatrix`), and for an object that comes into view: three has the matrix of its last draw, however long ago, so it starts where it stands. */
 class BudgetedVelocityNode extends VelocityNode {
+  private readonly frame: DrawnFrame;
+
+  constructor(frame: DrawnFrame) {
+    super();
+    this.frame = frame;
+  }
+
   static get type(): string {
     return "BudgetedVelocityNode";
+  }
+
+  override update(nodeFrame: NodeFrame): boolean | undefined {
+    const updated = super.update(nodeFrame);
+    const { object } = nodeFrame;
+    if (object !== null && drawnIn.get(object) !== this.frame.drawn - 1) this.previousModelWorldMatrix.value.copy(object.matrixWorld);
+    return updated;
+  }
+
+  override updateAfter(nodeFrame: NodeFrame): boolean | undefined {
+    if (nodeFrame.object !== null) drawnIn.set(nodeFrame.object, this.frame.drawn);
+    return super.updateAfter(nodeFrame);
   }
 
   override setup(builder: NodeBuilder): Node {
@@ -78,9 +103,9 @@ class BudgetedVelocityNode extends VelocityNode {
   }
 }
 
-/** The motion source the upscaler's scene pass writes (`BudgetedVelocityNode`). */
-export function budgetedVelocity(): VelocityNode {
-  return new BudgetedVelocityNode();
+/** The motion source a scene pass writes (`BudgetedVelocityNode`). */
+export function budgetedVelocity(frame: DrawnFrame): VelocityNode {
+  return new BudgetedVelocityNode(frame);
 }
 
 /**

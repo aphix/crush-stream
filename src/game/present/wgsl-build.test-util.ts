@@ -250,7 +250,7 @@ export function upscalerRenderer(budgeted = true): WebGPURenderer {
   target.textures[1]!.name = "velocity";
   target.textures[2]!.name = "reactive";
   Reflect.set(renderer, "_renderTarget", target);
-  renderer.setMRT(sceneOutputs(budgetedVelocity()));
+  renderer.setMRT(sceneOutputs(budgetedVelocity({ drawn: 0 })));
   if (budgeted) budgetVelocityAttributes(renderer);
   return renderer;
 }

@@ -83,6 +83,8 @@ export class PostDrive {
   pace = 0;
   shutter = SHUTTER_SECONDS;
   readonly center = new THREE.Vector2(0.5, 0.5);
+  /** The number of the frame being drawn, one more each `GpuFrame.draw`. */
+  drawn = 0;
 }
 
 /** Builds the pipeline for `scene` seen by `camera`, its scene pass with `samples` of MSAA, upscaling from `fraction` of the canvas per side when `upscaled`, with the post chain `kind`, whose strengths it reads from `drive`. */
@@ -119,7 +121,6 @@ export class GpuFrame {
   private builtScene: THREE.Scene | null = null;
   private builtCamera: THREE.Camera | null = null;
   private upscaled = false;
-  private drawn = 0;
   private fraction = 1;
   private kind: PostKind = "none";
   private compiling: Promise<void> = Promise.resolve();
@@ -144,13 +145,13 @@ export class GpuFrame {
   }
 
   draw(scene: THREE.Scene, camera: THREE.Camera): void {
-    this.drawn++;
+    this.drive.drawn++;
     this.pickFor(scene, camera).pipeline.render();
   }
 
   /** The number of the frame being drawn, the same in every render of the scene it makes (the shadow pass's too), for what keeps last frame's data for the motion target; `NO_MOTION` when the pass that draws has none. */
   get motionFrame(): number {
-    return this.upscaled || this.alwaysMoves ? this.drawn : NO_MOTION;
+    return this.upscaled || this.alwaysMoves ? this.drive.drawn : NO_MOTION;
   }
 
   /** The drawing pipeline's upscaler: null when drawing native or before the first draw. */

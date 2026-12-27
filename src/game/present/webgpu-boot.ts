@@ -84,7 +84,7 @@ export function makeFramePipeline({ renderer, looks, environment, mirror, turn, 
   let colour: Node<"vec4"> = scenePass;
   let upscaler: UpscalerNode | null = null;
   if (upscaled) {
-    const velocity = budgetedVelocity();
+    const velocity = budgetedVelocity(drive);
     scenePass.setMRT(sceneOutputs(velocity, effects.blur));
     scenePass.setResolutionScale(fraction);
     const reconstructed = upscale(sceneColour, scenePass.getTextureNode("depth"), scenePass.getTextureNode("velocity"), camera, { velocityNode: velocity, reactive: scenePass.getTextureNode(REACTIVE_OUTPUT) });
@@ -92,7 +92,7 @@ export function makeFramePipeline({ renderer, looks, environment, mirror, turn, 
     upscaler = reconstructed;
     colour = reconstructed;
   } else if (effects.blur) {
-    scenePass.setMRT(motionOutputs(budgetedVelocity()));
+    scenePass.setMRT(motionOutputs(budgetedVelocity(drive)));
   }
   // Asked for here and not by the chain that reads it: the pass makes a target for the outputs asked for by its first draw.
   const motion: SceneMotion | null = effects.blur ? { velocity: scenePass.getTextureNode("velocity"), camera } : null;

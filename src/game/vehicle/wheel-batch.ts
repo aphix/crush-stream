@@ -127,6 +127,12 @@ class WheelLane {
     if (resized || this.tyresMoved) uploadRange(this.tyres, 0, n * TYRE_FLOATS);
     if (resized || this.tintsMoved) uploadRange(mesh.instanceColor!, 0, n * 3);
   }
+
+  dispose(): void {
+    this.mesh.geometry.dispose();
+    this.mesh.dispose();
+    this.travels?.texture.dispose();
+  }
 }
 
 /** The shadow proxy's prism is twelve-sided, of equal area to the tyre's circle so the shadow keeps its size. */
@@ -273,9 +279,9 @@ export class WheelBatch {
   dispose(): void {
     this.detach?.();
     this.attached = null;
-    for (const mesh of this.meshes) {
-      mesh.geometry.dispose();
-      mesh.dispose();
-    }
+    for (const lane of this.near) lane.dispose();
+    this.far.dispose();
+    this.shadow.geometry.dispose();
+    this.shadow.dispose();
   }
 }

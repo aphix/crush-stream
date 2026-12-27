@@ -1,12 +1,12 @@
 import { describe, expect, test, vi } from "vitest";
 import * as THREE from "three";
-import { NodeMaterial } from "three/webgpu";
+import { NodeFrame, NodeMaterial, TextureNode } from "three/webgpu";
 import { element, stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { DETAIL_LEVELS } from "../present/car-detail.ts";
 import { WorldStage } from "../present/engine-world.ts";
 import { provideNodePatches } from "../present/node-patches.ts";
 import { installNodePatches } from "../present/webgpu-boot.ts";
-import { buildShader, shaderRenderer, textureReads, upscalerRenderer, vertexAttributes, writesTo } from "../present/wgsl-build.test-util.ts";
+import { buildAsDrawn, buildShader, shaderRenderer, textureReads, upscalerRenderer, vertexAttributes, writesTo } from "../present/wgsl-build.test-util.ts";
 import { makeWheelGeometry, RUBBER, treadNormalMap, WHEEL_DESIGNS, type WheelDesign } from "./car-materials.ts";
 import { DeformableCar } from "./car.ts";
 import { assertSameNumbers, paint, stageBatch } from "./test-support.ts";
@@ -433,9 +433,32 @@ describe("given the wheel draws built for a WebGPU pass that writes motion", () 
       must(node instanceof NodeMaterial, "a node material");
       const shader = buildShader(renderer, mesh, node);
       expect(textureReads(shader.vertex).loads, "reads of its wheel's travel").toBe(1);
+      const read = /(nodeVar\d+) = textureLoad\([^;]*instanceIndex/.exec(shader.vertex)?.[1];
+      const gone = /\( positionLocal - (nodeVarying\d+) \)/.exec(shader.fragment)?.[1];
+      expect(shader.vertex, "taken from where the vertex is now: added, it would smear backwards").toContain(`varyings.${gone} = ${read}.xyz;`);
       expect(writesTo(shader.vertex, "positionPrevious"), "last frame's own place").toEqual([]);
       expect(vertexAttributes(shader), "vertex inputs").toBeLessThanOrEqual(16);
     }
+  });
+});
+
+describe("given two wheel draws, which three gives one shader", () => {
+  test("when each is drawn with it, then each reads its own wheels' travel", () => {
+    provideNodePatches();
+    const renderer = upscalerRenderer();
+    installNodePatches(renderer.library);
+    const [first, second] = stage().batch.meshes;
+    must(first && second && !Array.isArray(first.material), "two draws of one material each");
+    const updated: unknown = Reflect.get(buildAsDrawn(renderer, first, first.material), "updateNodes");
+    must(Array.isArray(updated), "the build lists what it updates");
+    const reads = updated.filter((node): node is TextureNode => node instanceof TextureNode && node.value === travelTexture(first));
+    const frame = new NodeFrame();
+    const own = [second, first].map((mesh) => {
+      frame.object = mesh;
+      for (const read of reads) frame.updateNode(read);
+      return reads.map((read) => read.value === travelTexture(mesh)).join();
+    });
+    expect(own.join(" ")).toBe("true true");
   });
 });
 
@@ -531,6 +554,15 @@ describe("given cars drawn frame by frame for a WebGPU pass that writes motion, 
     own.group.position.x += 3;
     next([own]);
     expect(went()).toBe("0.00 0.00 0.00");
+  });
+
+  test("when the batch is let go, then so is the travel of each of its draws", () => {
+    const { batch } = followed();
+    const released = vi.fn();
+    const draws = batch.meshes.slice(0, -1);
+    for (const mesh of draws) travelTexture(mesh)!.addEventListener("dispose", released);
+    batch.dispose();
+    expect(released).toHaveBeenCalledTimes(draws.length);
   });
 
   test("when the wheels are drawn by WebGL, then no travel is kept", () => {

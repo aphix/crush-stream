@@ -149,6 +149,7 @@ const HOT = {
   "src/game/vehicle/buffer-store.ts": ["storeFloat", "storeMatrix"],
   "src/game/vehicle/wheel-batch.ts": ["begin", "add", "end", "went"],
   "src/game/vehicle/wheel-travel.ts": ["follow", "set"],
+  "src/game/present/velocity-nodes.ts": ["update", "updateAfter"],
   "src/game/vehicle/interior.ts": ["foldSeats", "roofDrop", "poseBar", "fitBar", "barMoved", "barWaits"],
   "src/game/vehicle/bar-hold.ts": ["barInside"],
   "src/game/vehicle/part-geometry.ts": ["standOn", "placeOnStand"],
