@@ -57,11 +57,7 @@ class WheelLane {
   private tyresMoved = false;
   private tintsMoved = false;
 
-  constructor(geo: THREE.BufferGeometry, capacity: number) {
-    // Its own copy of the parts material (and shadow depth material): on the material the plain part meshes use,
-    // three re-ran program selection (`getProgram`, an allocation) on every instanced ↔ plain switch, twice a frame.
-    const mat = makeWheelMaterial();
-    mat.normalMap = treadNormalMap();
+  constructor(geo: THREE.BufferGeometry, mat: THREE.Material, capacity: number) {
     this.capacity = capacity;
     interleaveAttributes(geo);
     this.tyres = new THREE.InstancedInterleavedBuffer(new Float32Array(capacity * TYRE_FLOATS), TYRE_FLOATS, 1);
@@ -165,7 +161,7 @@ export class WheelBatch {
   private readonly far: WheelLane;
   private readonly shadow: THREE.InstancedMesh;
   private readonly isFar: (car: DeformableCar) => boolean;
-  private attached: ShadowPass | null = null;
+  private attached: ShadowPass["shadowMap"] | null = null;
   private detach: (() => void) | null = null;
   /**
    * Each wheel's angle at its last change and the turn that change made: the turn between two drawn frames is what the
@@ -176,8 +172,12 @@ export class WheelBatch {
   /** `isFar`: whether the distance detail has cut a car to its body (`CarDetail.isFar`): its wheels are drawn far wheels. */
   constructor(capacity: number, isFar: (car: DeformableCar) => boolean) {
     this.isFar = isFar;
-    this.near = WHEEL_DESIGNS.map((d) => new WheelLane(makeWheelGeometry(d), capacity));
-    this.far = new WheelLane(makeWheelGeometryFar(), capacity);
+    // Every lane's one copy of the parts material: on the material the plain part meshes use, three re-ran program
+    // selection (`getProgram`, an allocation) on every instanced ↔ plain switch; one a lane sent the same uniforms seven times.
+    const material = makeWheelMaterial();
+    material.normalMap = treadNormalMap();
+    this.near = WHEEL_DESIGNS.map((d) => new WheelLane(makeWheelGeometry(d), material, capacity));
+    this.far = new WheelLane(makeWheelGeometryFar(), material, capacity);
     const prism = new THREE.CylinderGeometry(SHADOW_RADIUS, SHADOW_RADIUS, SHADOW_WIDTH, SHADOW_SIDES).rotateZ(Math.PI / 2);
     prism.deleteAttribute("normal");
     prism.deleteAttribute("uv");
@@ -198,11 +198,10 @@ export class WheelBatch {
     this.shadow.visible = true;
   }
 
-  /** Show the shadow prisms to `renderer`'s shadow pass and to nothing else. */
-  private attach(renderer: ShadowPass): void {
+  /** Show the shadow prisms to shadow pass `map` and to nothing else. */
+  private attach(map: ShadowPass["shadowMap"]): void {
     this.detach?.();
-    this.attached = renderer;
-    const map = renderer.shadowMap;
+    this.attached = map;
     const render = map.render;
     map.render = (lights, scene, camera) => {
       this.shadow.visible = true;
@@ -224,7 +223,7 @@ export class WheelBatch {
    */
   sync(cars: readonly DeformableCar[], renderer: ShadowPass | null, frame = NO_MOTION): void {
     if (renderer === null) this.seatOnShadowLayer();
-    else if (this.attached !== renderer) this.attach(renderer);
+    else if (this.attached !== renderer.shadowMap) this.attach(renderer.shadowMap);
     for (const lane of this.near) lane.begin();
     this.far.begin();
     let shadows = 0;

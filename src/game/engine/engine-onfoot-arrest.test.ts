@@ -128,6 +128,21 @@ describe("given the real engine on the open world, the player on foot on the par
     expect(eye.distanceTo(patrol().group.position), "the camera is by the patrol car").toBeLessThan(eye.distanceTo(car().group.position));
   });
 
+  it("when the patrol car that has him lets him out again, then his walker stands where the cop has him and is led on, still in custody", () => {
+    busted();
+    law().taken(1);
+    rig.run(0.3);
+    const target = rig.beside(car(), LED_M, 0);
+    law().led(target.x, target.z);
+    rig.run(0.5);
+    expect(rig.engine["ragdolls"].walker.active, "on the street again").toBe(true);
+    expect(hypot2(rig.torso().x - target.x, rig.torso().z - target.z), "where he was let out").toBeLessThan(SET_DOWN_M * 2);
+    expect(rig.phase(), "still in custody").toBe("arrested");
+    law().led(target.x + LED_M, target.z);
+    rig.run(2);
+    expect(rig.torso().x, "led on").toBeGreaterThan(target.x + 0.5);
+  });
+
   it("when a patrol car has him and he holds R, then his car stays where it was left", () => {
     busted();
     const where = car().group.position.clone();

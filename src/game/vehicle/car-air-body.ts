@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { DeformableCar } from "./car.ts";
+import { REST_SPEED } from "../kernel/constants.ts";
 import { HIT_SIZE, PQ_BODY, PQ_SIZE } from "../world/surfaces.ts";
 import { ASKER } from "../world/prism.ts";
 import { carFrame, type CarFrame } from "./car-rig.ts";
@@ -101,19 +102,17 @@ export const _lift = new THREE.Vector3();
  * per call): the impulse `give` and `push` give and the part of it that stops closing, the speed `reach` reads, the closing the weight
  * brings (`weightClosing`) and the depth `bodyContact` takes.
  */
-export const _s = new Float64Array(9);
+export const _s = new Float64Array(8);
 export const S_J = 0;
 export const S_JD = 1;
 export const S_REACH = 2;
 export const S_WEIGHT = 3;
 export const S_PEN = 4;
-/** How far (m) the farthest loaded body point stands from the centre of mass (`loadPoints`). */
-export const S_POINT_REACH = 5;
 /** How deep (m) the deepest row a wreck at rest still lifts out of the world's ground stands in it (`solveRows`, this step's car). */
-export const S_LIFTING = 6;
-/** The loaded points `S_HELD_FROM` up to `S_HELD_TO` are an intact car's held underside points (`loadPoints`): the drawn rocker, read as the belly's rows are. */
-export const S_HELD_FROM = 7;
-export const S_HELD_TO = 8;
+export const S_LIFTING = 5;
+/** The loaded points `S_HELD_FROM` up to `S_HELD_TO` are an intact car's held underside points (`layPoints`): the drawn rocker, read as the belly's rows are. */
+export const S_HELD_FROM = 6;
+export const S_HELD_TO = 7;
 export const N = Array.from({ length: CONTACTS }, () => new THREE.Vector3());
 /** Per contact: the direction its impulse and its lift go: up for a tyre on a face it can climb, else the face's normal. */
 export const DIR = Array.from({ length: CONTACTS }, () => UP);
@@ -161,7 +160,6 @@ export const CLEAR_ROUND = 1e-6;
 export const PASSES = 12;
 /** Passes for a body at rest (what a slice's gravity leaves it, under `REST_SPEED`, as `loose-step.ts` counts rest): 12 left the car-on-car friction unconverged (rebuilt from 0 every slice), and the house of cards' top car crept 0.13 mm in 10 s on the residual. 24 passes crept, 48 stood still. ponytail: more passes at rest, not a warm start; a friction+normal warm start across slices if the rest cost shows in the cost rows. */
 export const REST_PASSES = 48;
-export const REST_SPEED = (2 * G) / 120;
 /** The speed (m/s) a body at rest parts from what it stands in (a wreck from the ground, a tyre from the face it pressed): under `REST_SPEED`, so it stays at rest and may sleep. */
 export const GROUND_LIFT_V = REST_SPEED / 3;
 /** The closing speed (m/s, 11 km/h) under which the car whose own motion carries it into another is pushing it, as a bumper nudge or a PIT's touch does: a push takes no crash for the pusher (the other car's rule is unchanged). A bumper takes 2.2 m/s undamaged; a taught PIT closes at matched speed. */

@@ -6,12 +6,16 @@ import { OUTFIT, type DriverLook } from "./driver-look.ts";
 import { BODY_VERTICES } from "./dummy-bodies.ts";
 import { BONES_ATTRIBUTE } from "./dummy-rig.ts";
 import { COP_LOOK, VIP_LOOK } from "./dummy-dress.ts";
-import { BONE_NAMES, footBreaks, footReadings, JOINT_NAMES, poseCensus, stoopSurface, surfaceContact } from "./dummy-posed-census.test-util.ts";
+import { BONE_NAMES, footBreaks, footReadings, JOINT_NAMES, jointCrossingMm, poseCensus, stoopSurface, surfaceContact } from "./dummy-posed-census.test-util.ts";
 import { ACTIVITY, ACTIVITY_SECONDS } from "../ai/civilians/civilian-activity.ts";
 import { CAR_DOOR, carDoorOpenness } from "../ai/civilians/civilian-car-door.ts";
-import { CAR_STYLES } from "../vehicle/car-variants.ts";
+import { blankAtDoor, copAtDoor, PAIR_SECONDS, pairDoorOpenness, suspectAtDoor } from "../ai/openworld-crime/car-boarding.ts";
+import { EVERYDAY_BODIES } from "../ai/openworld-traffic/traffic-constants.ts";
+import { type BodyStyle, CAR_STYLES } from "../vehicle/car-variants.ts";
+import { DRIVER_SIDE } from "../vehicle/constants.ts";
+import { buildCar, drawnField } from "../vehicle/drawn-body.test-util.ts";
 import { STOOP_SEAT_HEIGHT } from "../world/openworld/interior-kinds.ts";
-import { DriverDoor } from "./dummy-door.test-util.ts";
+import { CarShell, DriverDoor } from "./dummy-door.test-util.ts";
 import { KINDS_ATTRIBUTE, ROLE, SUITED } from "./dummy-rig.ts";
 import { figureAs, figureIn, posedOf, STOOP_SEAT_ROOT, stoopUnderSitter, type Figure, type PoseName } from "./dummy-posed.test-util.ts";
 import { RUN_SPEED, WALK_SPEED } from "./walker-locomotion.ts";
@@ -19,6 +23,9 @@ import { RUN_SPEED, WALK_SPEED } from "./walker-locomotion.ts";
 const TEE: DriverLook = { woman: false, shirt: 0xc0392b, pants: 0x333840, hair: 0x3a2618, hat: null, mustache: false };
 const SUIT: DriverLook = { ...TEE, outfit: OUTFIT.SUIT };
 const WOMAN: DriverLook = { ...TEE, woman: true };
+
+/** The heights (m over the ground) of the driver's seat top and of a driver's soles in a car of `style`. */
+const seatIn = ({ seats, tubs }: Pick<BodyStyle, "seats" | "tubs">) => ({ surface: seats.front[1] - CAR_DOOR.hipOverSeat, floor: tubs[0]![2] + CAR_DOOR.soleOverFloor });
 
 /** The poses a player sees a person walking, running and sitting in: the strides' two extremes and a chair. */
 const STRIDE_AND_SEAT: readonly PoseName[] = ["walk-a", "walk-b", "run-a", "run-b", "sit"];
@@ -328,9 +335,32 @@ describe("given a figure of each build with the upper arm raised at the shoulder
     return poseCensus(figure, rest, posed).joints.shoulder.deepestMm;
   };
 
+  /** The deepest an armpit may cross the torso (mm). */
+  const ARMPITS = [["man", false, TEE, 18], ["woman", false, WOMAN, 16], ["suit", false, SUIT, 18], ["portly man", false, VIP_LOOK, 32]] as const;
+
   it("when he punches, aims or pushes off a car, then the armpit crosses the torso by under 18 mm (the woman 16, the portly man 32)", () => {
-    for (const [name, cop, look, mm] of [["man", false, TEE, 18], ["woman", false, WOMAN, 16], ["suit", false, SUIT, 18], ["portly man", false, VIP_LOOK, 32]] as const) {
+    for (const [name, cop, look, mm] of ARMPITS) {
       for (const pose of ["punch-reach", "aim", "car-out-push"] as const) expect(shoulderCrossingMm(cop, look, pose), `${name}, ${pose}: deepest shoulder crossing (mm)`).toBeLessThan(mm);
+    }
+  });
+
+  it("when he pushes a car's door open from the seat of each body residents drive, then at no frame from its first move until his hand has left it is the armpit deeper than that (38 mm on the man following it to its stop)", () => {
+    /** Seconds into the clip: before it the door is shut and nobody moves. */
+    const PUSH = { from: 0.2, to: 0.6 } as const;
+    for (const [name, cop, look, mm] of ARMPITS) {
+      const rest = posedOf(figureIn("rest", cop, look));
+      let [deepest, where, widest] = [0, "", 0];
+      for (const id of EVERYDAY_BODIES) {
+        for (let frame = Math.round(PUSH.from * FRAME_HZ); frame <= Math.round(PUSH.to * FRAME_HZ); frame++) {
+          const clock = frame / FRAME_HZ;
+          const figure = figureAs({ activity: ACTIVITY.carOut, clock, left: ACTIVITY_SECONDS.carOut - clock, ...seatIn(CAR_STYLES[id]) }, cop, look);
+          const deep = jointCrossingMm(figure, rest, posedOf(figure), "shoulder");
+          if (deep > deepest) [deepest, where] = [deep, `${id} at ${clock.toFixed(2)} s`];
+          widest = Math.max(widest, carDoorOpenness(ACTIVITY.carOut, clock));
+        }
+      }
+      expect(widest, "control: the door swung while he was read (share of fully open)").toBeGreaterThan(0.5);
+      expect(deepest, `${name}: deepest shoulder crossing, ${where} (mm)`).toBeLessThan(mm);
     }
   });
 
@@ -499,16 +529,18 @@ describe("given people of each build bending at the hip and the knee: down on on
   });
 
   it.each(["sedan", "hatchback", "wagon", "pickup", "coupe", "police"] as const)("when they get in and out of a %s by the driver's door, then no part of a leg goes through that car's own sill or under its own floor (feet slid through at the ground: 250 mm deep on the sedan, 526 on the pickup)", (id) => {
-    const { seats, tubs, rocker } = CAR_STYLES[id];
+    const { tubs, rocker } = CAR_STYLES[id];
     /** What a foot crosses, from the drawn bodies: the floor's mat up to `floorTo` m out from the seat, then the sill's flat top, 35 mm over the rocker, up to `sillTo`. */
     const CROSSED = { floorTo: 0.36, sillTo: 0.44, floor: tubs[0]![2] + 0.034, sill: rocker.y + 0.035 } as const;
-    const seat = { surface: seats.front[1] - CAR_DOOR.hipOverSeat, floor: tubs[0]![2] + CAR_DOOR.soleOverFloor };
+    const seat = seatIn(CAR_STYLES[id]);
     const FIRST_LEG_BONE = 6;
+    /** From the first foot up to the seat taken, and from the seat left to both feet down (s): the led clips join a resident's 0.83 and 0.15 s into them. Seated, a stout man's thighs are deep in the seat. */
+    const STEPS = { carIn: [0.7, 2], carOut: [0.7, 2], carInLed: [0, 1.17], carOutLed: [0.55, ACTIVITY_SECONDS.carOutLed] } as const;
     // The pickup leaves the least room, so the woman is read there alone.
     for (const [name, look] of [["man", TEE], ["portly man", VIP_LOOK], ...(id === "pickup" ? [["woman", WOMAN] as const] : [])] as const) {
-      for (const clip of ["carIn", "carOut"] as const) {
+      for (const clip of ["carIn", "carOut", ...(id === "police" ? ["carInLed" as const, "carOutLed" as const] : [])] as const) {
         let [throughSill, underFloor] = [Infinity, Infinity];
-        for (let clock = 0.7; clock <= 2; clock += 1 / 20) {
+        for (let clock: number = STEPS[clip][0]; clock <= STEPS[clip][1]; clock += 1 / 20) {
           const figure = figureAs({ activity: ACTIVITY[clip], clock, left: ACTIVITY_SECONDS[clip] - clock, ...seat }, false, look);
           const posed = posedOf(figure);
           const bones = figure.mesh.geometry.getAttribute(BONES_ATTRIBUTE);
@@ -530,8 +562,7 @@ describe("given people of each build bending at the hip and the knee: down on on
     /** 15 mm of the stout man's sleeve is the least a search of the clips' timings left: the sedan has 0.66 m between its open door and its door post, about his width. */
     const MOST_MM = 20;
     const door = new DriverDoor(CAR_STYLES[id]);
-    const { seats, tubs } = CAR_STYLES[id];
-    const seat = { surface: seats.front[1] - CAR_DOOR.hipOverSeat, floor: tubs[0]![2] + CAR_DOOR.soleOverFloor };
+    const seat = seatIn(CAR_STYLES[id]);
     const FOREARM_BONES = [3, 5];
     const openSlice = door.sliceAt(1)!;
     expect(openSlice.front - openSlice.rear, "control: the door is read at 1 m up (its length there, m)").toBeGreaterThan(0.5);
@@ -563,6 +594,73 @@ describe("given people of each build bending at the hip and the knee: down on on
         for (const clock of clocks) {
           const crossing = crossingsOf(false, look, { activity: ACTIVITY[clip], clock, left: ACTIVITY_SECONDS[clip] - clock, surface: 0.365, floor: 0.34 });
           for (const [pair, mm] of [["thighL~thighR", thighsMm], ["shinL~shinR", 5], ["shinL~thighR", 5], ["shinR~thighL", 5]] as const) expect(crossing(pair), `${name}, ${clip} at ${clock} s: ${pair} (mm)`).toBeLessThan(mm);
+        }
+      }
+    }
+  });
+});
+
+describe("given a cop and his suspect getting into his patrol car and out of it by its driver's door", () => {
+  const style = CAR_STYLES.police;
+  const [seatX, , seatZ] = style.seats.front;
+  const [HEAD_BONE, TORSO_BONE] = [1, 0];
+  const FOREARM_BONES = [3, 5];
+  const at = blankAtDoor();
+
+  /** What one of the two does, in the door spot's frame (m): `x` to the hood's side of the spot, `z` toward the car. */
+  type Doing = { activity: number; clock: number; left: number; x: number; z: number; yaw: number };
+  const doing = (suspect: boolean, boarding: boolean, clock: number): Doing => {
+    (suspect ? suspectAtDoor : copAtDoor)(boarding, clock, at);
+    return { activity: at.activity, clock: at.clock, left: at.left, x: -DRIVER_SIDE * at.rear, z: -at.back, yaw: at.turn };
+  };
+
+  /** How far (mm) a person's body is in the car (his head aside: `civilian-anim.test.ts` reads it), past the door's opening in its side, and in its open door (his hands aside), whether some of him is in the doorway, and where his chest is. */
+  function readPerson(pose: Doing, look: DriverLook, shell: CarShell, door: DriverDoor, openness: number) {
+    const figure = figureAs({ ...pose, ...seatIn(style) }, false, look);
+    const { position, drawn } = posedOf(figure);
+    const bones = figure.mesh.geometry.getAttribute(BONES_ATTRIBUTE);
+    const chest = new THREE.Vector3();
+    let [inCar, inSide, inDoorway, chestPoints] = [0, 0, false, 0];
+    door.begin(openness);
+    for (let v = 0; v < drawn.length; v++) {
+      if (drawn[v] === 0) continue;
+      const bone = bones.getZ(v) < 0.5 ? bones.getX(v) : bones.getY(v);
+      const [x, y, z] = [position[v * 3]!, position[v * 3 + 1]!, position[v * 3 + 2]!];
+      const [carX, carZ] = [seatX + CAR_DOOR.outFromSeat - z, seatZ - CAR_DOOR.behindSeat + x];
+      if (bone !== HEAD_BONE) {
+        inCar = Math.max(inCar, shell.mmIn(carX, y, carZ));
+        inSide = Math.max(inSide, shell.mmPastOpening(carX, y, carZ));
+      }
+      if (shell.isInDoorway(carX, y, carZ)) inDoorway = true;
+      if (!FOREARM_BONES.includes(bone)) door.add(bone, x, y, z);
+      if (bone !== TORSO_BONE) continue;
+      chest.add(new THREE.Vector3(x, 0, z));
+      chestPoints++;
+    }
+    return { inCar, inSide, inDoorway, inDoor: openness > 0 ? door.worst().mm : 0, chest: chest.divideScalar(chestPoints) };
+  }
+
+  it("when either way is read frame by frame, then neither goes through the car or its open door, only one is in the doorway at a time, and they pass half a metre apart (she went in beside him through the hood, 0.48 m deep)", () => {
+    const [CAR_MM, DOOR_MM, APART_M] = [40, 20, 0.5];
+    /** From the open door to the post there is 0.66 m, about the stout man's width: this much of him (mm) brushes through the post, and of the man (his arm hanging went 195, her cuffed hands behind her 277). */
+    const BUILDS = [["man", TEE, 110], ["portly man", VIP_LOOK, 180]] as const;
+    const shell = new CarShell(style, drawnField(buildCar("police", "sedan")));
+    const door = new DriverDoor(style);
+    const beside = readPerson({ activity: ACTIVITY.carIn, clock: 1.6, left: 1, x: 0.8, z: 0, yaw: 0 }, TEE, shell, door, 1);
+    expect(beside.inCar, "control: a suspect 0.8 m to the hood's side of the door, where she got in (mm in the car)").toBeGreaterThan(300);
+    for (const boarding of [true, false]) {
+      for (const [name, look, postMm] of BUILDS) {
+        const seconds = PAIR_SECONDS[boarding ? "boarding" : "alighting"];
+        const where = `${name}s getting ${boarding ? "in" : "out"}`;
+        for (let clock = 0; clock <= seconds; clock += 1 / 15) {
+          const openness = pairDoorOpenness(boarding, clock);
+          const [cop, she] = [false, true].map((suspect) => readPerson(doing(suspect, boarding, clock), look, shell, door, openness));
+          const when = `${where}, ${clock.toFixed(2)} s`;
+          expect(Math.max(cop!.inCar, she!.inCar), `${when}: deepest in the car, him ${cop!.inCar.toFixed(0)}, her ${she!.inCar.toFixed(0)} (mm)`).toBeLessThan(CAR_MM);
+          expect(Math.max(cop!.inSide, she!.inSide), `${when}: furthest past the opening in the car's side, him ${cop!.inSide.toFixed(0)}, her ${she!.inSide.toFixed(0)} (mm)`).toBeLessThan(postMm);
+          expect(Math.max(cop!.inDoor, she!.inDoor), `${when}: deepest in the open door, him ${cop!.inDoor.toFixed(0)}, her ${she!.inDoor.toFixed(0)} (mm)`).toBeLessThan(DOOR_MM);
+          expect(cop!.inDoorway && she!.inDoorway, `${when}: both in the doorway`).toBe(false);
+          expect(cop!.chest.distanceTo(she!.chest), `${when}: between their chests (m)`).toBeGreaterThan(APART_M);
         }
       }
     }

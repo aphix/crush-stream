@@ -9,7 +9,7 @@ import { newWorld, stepWorld, type World } from "../engine/world-step.ts";
 import { INITIAL_HUD } from "../hud/hud-store.ts";
 import { assertSameNumbers, DT, paint } from "./test-support.ts";
 import { HIT_SIZE } from "../world/surfaces.ts";
-import { REST_SPEED } from "./car-air-body.ts";
+import { REST_SPEED } from "../kernel/constants.ts";
 import { applyDrive, idleDrive } from "./car-drive.ts";
 import { PLATFORM_DIMS } from "./car-styles/platform.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";

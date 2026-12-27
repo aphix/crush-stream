@@ -384,21 +384,23 @@ describe(`given a sedan crushed by a ${GENTLE_KPH} km/h wall hit and drawn round
     });
   }
 
-  it("when the first such frame has been drawn, then the next ones leave the normals at the far end of the body alone", () => {
-    const car = gentlyCrushed(DEFAULT_CONTOUR_STRENGTH);
-    rideFrame(car, RIDE_M[0]);
-    const position = car.body.geometry.getAttribute("position");
-    const normals = car.body.geometry.getAttribute("normal").array;
-    let rearmost = 0;
-    for (let v = 1; v < position.count; v++) if (position.getZ(v) < position.getZ(rearmost)) rearmost = v;
-    expect(car.wheels[0]!.position.z, "the control: the wheel that rides is a front one").toBeGreaterThan(0);
-    const MARK = 9;
-    normals[rearmost * 3] = MARK;
-    const before = Float32Array.from(normals);
-    rideFrame(car, RIDE_M[1]);
-    expect(firstMismatch(normals, before), "the control: normals round the wheel were redrawn").toBeDefined();
-    expect(normals[rearmost * 3], "the rearmost point's normal, marked").toBe(MARK);
-  });
+  for (const strength of [DEFAULT_CONTOUR_STRENGTH, 1]) {
+    it(`when the first such frame has been drawn at Car contour ${strength} (relax passes: ${passesFor(strength)}), then the next ones leave the normals at the far end of the body alone`, () => {
+      const car = gentlyCrushed(strength);
+      rideFrame(car, RIDE_M[0]);
+      const position = car.body.geometry.getAttribute("position");
+      const normals = car.body.geometry.getAttribute("normal").array;
+      let rearmost = 0;
+      for (let v = 1; v < position.count; v++) if (position.getZ(v) < position.getZ(rearmost)) rearmost = v;
+      expect(car.wheels[0]!.position.z, "the control: the wheel that rides is a front one").toBeGreaterThan(0);
+      const MARK = 9;
+      normals[rearmost * 3] = MARK;
+      const before = Float32Array.from(normals);
+      rideFrame(car, RIDE_M[1]);
+      expect(firstMismatch(normals, before), "the control: normals round the wheel were redrawn").toBeDefined();
+      expect(normals[rearmost * 3], "the rearmost point's normal, marked").toBe(MARK);
+    });
+  }
 
   it("when a blend between two frames is shown and put back after each such frame, then the next one still leaves the normals at the far end of the body alone, and another writer's has the whole body drawn round", () => {
     const car = gentlyCrushed(DEFAULT_CONTOUR_STRENGTH);

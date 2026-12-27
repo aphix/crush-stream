@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, FIGHT_PLAYER, FLAG, JAYWALK_CUSTODY_TICKS, NEVER_TICK, RESIDENT_INT } from "./civilian-constants.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
-import { applyIndividualEvents, applyReactionEvents, queueEvents } from "./civilian-events.ts";
+import { applyReactionEvents, queueEvents } from "./civilian-events.ts";
 import { historyLines, moodOf } from "./civilian-mood.ts";
 import { MOOD } from "./civilian-names.ts";
 import { ActivityReading, WalkerStrike, findWalkerStrike, readActivity } from "./society-activity.ts";
@@ -130,18 +130,20 @@ describe("given a resident who has turned on the player standing east of them", 
 });
 
 describe("given a resident who turned on the player and whom the police take for jaywalking a second later, the player where he was", () => {
-  // mutation: sed -i '/^  dropCarLeg(state, resident, struck);/{n;d}' src/game/ai/civilians/society-reactions.ts
+  // mutation: sed -i 's/ || isOffStreet(state, resident, toSeconds \* DECISION_HZ)//' src/game/ai/civilians/society-activity.ts
   it("when her hour in custody passes, then no swing of hers lands on him", () => {
     const { cast, arrive, spotX, spotZ } = fightWithPlayer();
     const { state, resident } = cast;
     const taken = arrive + 1;
     queueEvents(state, taken * DECISION_HZ, [EVENT_KIND.jaywalk, resident, taken]);
-    applyIndividualEvents(state, taken * DECISION_HZ);
-    expect(intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody, "control: she is in custody").toBe(FLAG.custody);
     const strike = new WalkerStrike();
     let landed = 0;
-    for (let tick = 0; tick < JAYWALK_CUSTODY_TICKS; tick++) if (findWalkerStrike(state, taken + tick / DECISION_HZ, taken + (tick + 1) / DECISION_HZ, spotX + 1, spotZ, strike)) landed++;
+    for (let tick = 0; tick < JAYWALK_CUSTODY_TICKS; tick++) {
+      applyReactionEvents(state, taken * DECISION_HZ + tick);
+      if (findWalkerStrike(state, taken + tick / DECISION_HZ, taken + (tick + 1) / DECISION_HZ, spotX + 1, spotZ, strike)) landed++;
+    }
     expect(landed, "swings that land on him").toBe(0);
+    expect(intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody, "control: she is in custody").toBe(FLAG.custody);
   });
 });
 
@@ -168,7 +170,7 @@ describe("given the police arrest a jaywalker, and the same arrest of someone hu
     queueEvents(state, tick, [EVENT_KIND.jaywalk, resident, tick / 2]);
     expect(state.hiddenFromTick[resident], "tick they leave the street").toBe(tick);
     expect(state.hiddenUntilTick[resident], "tick they are back").toBe(tick + JAYWALK_CUSTODY_TICKS);
-    applyIndividualEvents(state, tick);
+    applyReactionEvents(state, tick + EVENT_LEAD_TICKS);
     expect(intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody, "custody flag").toBe(FLAG.custody);
     expect(intAt(state, resident, RESIDENT_INT.place), "where they will be").toBe(HOME_A1);
     expect(intAt(state, resident, RESIDENT_INT.nextDecisionTick), "tick they are let out").toBe(tick + JAYWALK_CUSTODY_TICKS);
@@ -181,7 +183,7 @@ describe("given the police arrest a jaywalker, and the same arrest of someone hu
     const { state, resident, tick } = cast;
     stageResident(state, resident, { place: HOME_A1, tick, nextDecision: tick + 1000, flags: FLAG.hurt });
     queueEvents(state, tick, [EVENT_KIND.jaywalk, resident, tick / 2]);
-    applyIndividualEvents(state, tick);
+    applyReactionEvents(state, tick + EVENT_LEAD_TICKS);
     expect(intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody, "custody flag").toBe(0);
     expect(intAt(state, resident, RESIDENT_INT.nextDecisionTick), "tick their dwell ends").toBe(tick + 1000);
   });

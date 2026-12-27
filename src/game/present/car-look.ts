@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { bumperMaterial, makePaintMaterial, trimMaterial } from "../vehicle/car-materials.ts";
 import { applyDetailMap, ensureRestFrame, REST_FRAME_ATTRIBUTES, REST_POSITION, restPositions } from "../vehicle/car-detail-map.ts";
+import { applyCarFinish, finishOn } from "../vehicle/car-finish.ts";
 import { makeSideGlass } from "../vehicle/car-glass.ts";
 import { drawnStyle } from "../vehicle/car-variants.ts";
 import { PART_KIND } from "../vehicle/part-geometry.ts";
@@ -51,6 +52,11 @@ export function wearCarLook(car: DeformableCar, pick: CarPick, spray: SprayBitma
   w.hood.color.setHex(c.hood);
   w.trunk.color.setHex(c.trunk);
   w.doors.color.setHex(c.doors);
+  m.hood.material = panelPaint(m.bodyPaint, w.hood);
+  m.trunk.material = panelPaint(m.bodyPaint, w.trunk);
+  for (const door of m.doors) door.material = panelPaint(m.bodyPaint, w.doors);
+  // A paint put by missed the tier's finish, and a loose panel is not in the car's group when the car is dressed.
+  for (const mesh of [m.hood, m.trunk, ...m.doors]) applyCarFinish(mesh, finishOn(m.bodyPaint));
   car.setPartPaint(c.body, c.doors);
   const ends = [car.style.bumpers.front, car.style.bumpers.rear];
   for (let i = 0; i < w.bumpers.length; i++) {
@@ -66,6 +72,9 @@ export function wearCarLook(car: DeformableCar, pick: CarPick, spray: SprayBitma
   w.uniforms.sprayMap!.value = spray?.texture ?? BARE_SPRAY;
   if (spray !== null) w.uniforms.sprayDepth!.value = sprayDepthOf(car);
 }
+
+/** What a panel draws in: the body's paint while its own has the same colour, so a car of one colour is one material to the renderer and not four. */
+const panelPaint = (body: THREE.MeshPhysicalMaterial, own: THREE.MeshPhysicalMaterial): THREE.MeshPhysicalMaterial => (own.color.equals(body.color) ? body : own);
 
 /** The spray depth map of car `car`'s style. */
 function sprayDepthOf(car: DeformableCar): THREE.DataTexture {
@@ -121,8 +130,9 @@ function firstWear(car: DeformableCar): Worn {
   const base = baseOf(car);
   for (const mesh of [m.body, m.hood, m.trunk, ...m.doors]) ensureRestFrame(mesh, car.group);
   const torn = new THREE.Vector4();
-  // Every paint the spray patches shares these uniforms, and the body draws whenever any of them does.
-  m.body.onBeforeRender = () => torn.set(+car.hoodOff(), +car.lidOff(), +car.partOff("doorL"), +car.partOff("doorR"));
+  // Every paint the spray patches shares these uniforms, and a panel in the body's paint can draw before the body: whichever draws first hands them over.
+  const handTorn = (): THREE.Vector4 => torn.set(+car.hoodOff(), +car.lidOff(), +car.partOff("doorL"), +car.partOff("doorR"));
+  for (const mesh of [m.body, m.hood, m.trunk, ...m.doors]) mesh.onBeforeRender = handTorn;
   const w: Worn = {
     uniforms: sprayUniforms(CAR_SPRAY, BARE_SPRAY, 1, { map: BARE_SPRAY_DEPTH, band: CAR_SPRAY_DEPTH_BAND, torn }),
     hood: makePaintMaterial(base.body, car.style.paintFinish),
@@ -140,7 +150,12 @@ function firstWear(car: DeformableCar): Worn {
   for (const paint of [m.bodyPaint, w.hood, w.trunk, w.doors]) {
     applySpray(paint, w.uniforms, REST_FRAME_ATTRIBUTES, "vSprayP = sprayPos;\nvSprayN = sprayNrm;\nvSprayRow = 0.0;", "car-depth");
   }
-  car.adoptPaints([w.hood, w.trunk, w.doors]);
+  const panels = [w.hood, w.trunk, w.doors];
+  // A panel in the body's paint leaves its own on no mesh, where the car's dispose does not find it.
+  m.bodyPaint.addEventListener("dispose", () => {
+    for (const own of panels) own.dispose();
+  });
+  car.adoptPaints(panels);
   car.setPaintRoughness(m.bodyPaint.roughness);
   return w;
 }

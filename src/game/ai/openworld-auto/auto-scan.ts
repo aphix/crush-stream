@@ -203,10 +203,17 @@ export class OpenWorldScan {
     return true;
   }
 
+  /** Where the one run down was last drawn, which is where she was hit: her row has the spot only some seconds after it. On a machine that has never drawn her (a guest who came in since) it is the row's, once that has it. */
   private knockPose(crowd: CivilianCrowd, resident: number, out: AutoPose): boolean {
+    const { ints } = crowd.state;
     const base = resident * RESIDENT_INT_STRIDE;
-    out.x = crowd.state.ints[base + RESIDENT_INT.knockX]! / CENTIMETRES_PER_METRE;
-    out.z = crowd.state.ints[base + RESIDENT_INT.knockZ]! / CENTIMETRES_PER_METRE;
+    out.x = crowd.poses.x[resident]!;
+    out.z = crowd.poses.z[resident]!;
+    if (out.x === 0 && out.z === 0) {
+      if ((ints[base + RESIDENT_INT.flags]! & FLAG.hurt) === 0) return false;
+      out.x = ints[base + RESIDENT_INT.knockX]! / CENTIMETRES_PER_METRE;
+      out.z = ints[base + RESIDENT_INT.knockZ]! / CENTIMETRES_PER_METRE;
+    }
     out.y = 0;
     out.yaw = crowd.poses.yaw[resident]!;
     this.spotShot(out);

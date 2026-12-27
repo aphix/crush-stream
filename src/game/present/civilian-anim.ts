@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { ACTIVITY, ACTIVITY_SECONDS, type ActivityName, isSittingOrRising } from "../ai/civilians/civilian-activity.ts";
-import { CAR_DOOR, carDoorOpennessOf } from "../ai/civilians/civilian-car-door.ts";
+import { CAR_DOOR, carDoorOpennessOf, type DoorPoint, HELD_DOORS, type HeldDoor } from "../ai/civilians/civilian-car-door.ts";
 import { ARM, armChannel, CHANNEL, CHANNELS, EXPRESSIVE, LEG, legChannel, MIRROR_CHANNEL, MIRROR_SIGN, sideSign } from "./civilian-anim-channels.ts";
 import { CLIPS, type TrackSpec } from "./civilian-anim-clips.ts";
 import type { PoseSmoothing } from "./civilian-anim-smoothing.ts";
@@ -211,10 +211,10 @@ const RECOIL_AMPLITUDE = { calm: 0.7, jumpy: 1.3 } as const;
 
 /**
  * The numbers the functions below hand each other. A double passed as an argument or returned is boxed on the heap whenever the call is not inlined, and forty dummies posed a
- * frame must allocate nothing, so doubles go through these slots and the functions take indices and objects: the two-bone solve's reach and answer, a door point's height,
- * the door's openness and the reach's weight, and the pace and the amplitude of the person.
+ * frame must allocate nothing, so doubles go through these slots and the functions take indices and objects: the two-bone solve's reach and answer, a car door's openness
+ * and the reach's weight, and the pace and the amplitude of the person.
  */
-const scratch = new Float64Array(18);
+const scratch = new Float64Array(17);
 const SOLVE_UPPER = 0;
 const SOLVE_LOWER = 1;
 const SOLVE_FORWARD = 2;
@@ -222,7 +222,8 @@ const SOLVE_DOWN = 3;
 const SOLVE_LINE = 4;
 const SOLVE_OFFSET = 5;
 const SOLVE_BEND = 6;
-const REACH_HEIGHT = 7;
+/** The highest tread (m) under a foot (`readTread`). */
+const TREAD = 7;
 const REACH_OPENNESS = 8;
 const REACH_WEIGHT = 9;
 const PACE = 10;
@@ -234,8 +235,6 @@ const ON_STOOP_SEAT = 14;
 const SEATED_HIP = 15;
 /** How far (0 to 1) she is walking up a stoop's steps (`readClimb`). */
 const CLIMB = 16;
-/** The highest tread (m) under a foot (`readTread`). */
-const TREAD = 17;
 
 const channels = new Float64Array(CHANNELS);
 const torsoInverse = new THREE.Quaternion();
@@ -302,8 +301,8 @@ function mirrorIndexOf(pose: ActivityPose, side: number): number {
   return (pose.variant & HANDEDNESS_BIT) === 0 ? 1 : 0;
 }
 
-/** Getting into or out of a car: its roof and door post leave everyone the same way, with no amplitude and no gaze of her own. */
-const isAtCarDoor = (activity: number): boolean => activity === ACTIVITY.carIn || activity === ACTIVITY.carOut;
+/** Getting into or out of a car: its roof and door post leave everyone the same way, and its door swings on the clip's own clock, so she has no amplitude, no pace and no gaze of her own. */
+const isAtCarDoor = (activity: number): boolean => activity === ACTIVITY.carIn || activity === ACTIVITY.carOut || activity === ACTIVITY.carInLed || activity === ACTIVITY.carOutLed;
 
 /** `scratch` holds the pace and the amplitude her look word gives her for activity `code`: the flinch by how jumpy she is. */
 function fillPersonal(code: number, pose: ActivityPose): void {
@@ -312,8 +311,9 @@ function fillPersonal(code: number, pose: ActivityPose): void {
     scratch[AMPLITUDE] = RECOIL_AMPLITUDE.calm + (RECOIL_AMPLITUDE.jumpy - RECOIL_AMPLITUDE.calm) * pose.nerve;
     return;
   }
-  scratch[PACE] = 1 + PACE_SPREAD * CENTRED[(pose.variant >>> PACE_LOOK_SHIFT) & (SPREAD_SIZE - 1)]!;
-  scratch[AMPLITUDE] = isAtCarDoor(code) ? 1 : 1 + AMPLITUDE_SPREAD * CENTRED[(pose.variant >>> AMPLITUDE_LOOK_SHIFT) & (SPREAD_SIZE - 1)]!;
+  const own = isAtCarDoor(code) ? 0 : 1;
+  scratch[PACE] = 1 + own * PACE_SPREAD * CENTRED[(pose.variant >>> PACE_LOOK_SHIFT) & (SPREAD_SIZE - 1)]!;
+  scratch[AMPLITUDE] = 1 + own * AMPLITUDE_SPREAD * CENTRED[(pose.variant >>> AMPLITUDE_LOOK_SHIFT) & (SPREAD_SIZE - 1)]!;
 }
 
 /**
@@ -665,24 +665,24 @@ const REAR_ARM = DRIVER_SIDE > 0 ? 0 : 1;
 const FRONT_ARM = 1 - REAR_ARM;
 
 /**
- * Arm `side`'s hand to the door point `point` (its place from the seat's H-point with the door shut, its height `REACH_HEIGHT`), carried round the hinge by the door's swing (`REACH_OPENNESS`),
- * `REACH_WEIGHT` of the way: the point in her own frame, through where she has stepped (`shift*`) and turned (`bodyYaw`).
+ * Arm `side`'s hand to `point` of the shut `door`, carried round that door's hinge by its swing (`REACH_OPENNESS`), `REACH_WEIGHT` of the way:
+ * the point in her own frame, through where she has stepped (`shift*`) and turned (`bodyYaw`).
  */
-function reachForDoorPoint(side: number, point: { across: number; along: number }): void {
+function reachForDoorPoint(side: number, door: HeldDoor, point: DoorPoint): void {
   const swing = scratch[REACH_OPENNESS]! * CAR_DOOR.openRad;
   const cosine = Math.cos(swing);
   const sine = Math.sin(swing);
-  const fromHingeAcross = point.across - CAR_DOOR.hinge.across;
-  const fromHingeAlong = point.along - CAR_DOOR.hinge.along;
-  const swungAcross = CAR_DOOR.hinge.across + fromHingeAcross * cosine - fromHingeAlong * sine;
-  const swungAlong = CAR_DOOR.hinge.along + fromHingeAlong * cosine + fromHingeAcross * sine;
+  const fromHingeAcross = point.across - door.hinge.across;
+  const fromHingeAlong = point.along - door.hinge.along;
+  const swungAcross = door.hinge.across + fromHingeAcross * cosine - fromHingeAlong * sine;
+  const swungAlong = door.hinge.along + fromHingeAlong * cosine + fromHingeAcross * sine;
   const toLeft = DRIVER_SIDE * (swungAlong + CAR_DOOR.behindSeat) - channels[CHANNEL.shiftSide]!;
   const toCar = CAR_DOOR.outFromSeat - swungAcross - channels[CHANNEL.shiftForward]!;
   const turned = channels[CHANNEL.bodyYaw]!;
   const arm = armChannel(side, 0);
   channels[arm + ARM.handOut] = sideSign(side) * (toLeft * Math.cos(turned) - toCar * Math.sin(turned));
   channels[arm + ARM.handZ] = toLeft * Math.sin(turned) + toCar * Math.cos(turned);
-  channels[arm + ARM.handY] = scratch[REACH_HEIGHT]!;
+  channels[arm + ARM.handY] = point.up;
   channels[arm + ARM.hand] = Math.max(channels[arm + ARM.hand]!, scratch[REACH_WEIGHT]!);
 }
 
@@ -693,20 +693,19 @@ function reachForDoor(pose: ActivityPose): void {
   const outsidePanel = channels[CHANNEL.reachOutsidePanel]!;
   if (outsideHandle <= NEGLIGIBLE_WEIGHT && insideHandle <= NEGLIGIBLE_WEIGHT && outsidePanel <= NEGLIGIBLE_WEIGHT) return;
   carDoorOpennessOf(pose, scratch, REACH_OPENNESS);
+  let door = HELD_DOORS[0]!;
+  for (let at = 1; at < HELD_DOORS.length; at++) if (Math.abs(HELD_DOORS[at]!.seatTop - pose.surface) < Math.abs(door.seatTop - pose.surface)) door = HELD_DOORS[at]!;
   if (outsideHandle > NEGLIGIBLE_WEIGHT) {
-    scratch[REACH_HEIGHT] = CAR_DOOR.outsideHandle.up;
     scratch[REACH_WEIGHT] = outsideHandle;
-    reachForDoorPoint(REAR_ARM, CAR_DOOR.outsideHandle);
+    reachForDoorPoint(REAR_ARM, door, door.outsideHandle);
   }
   if (insideHandle > NEGLIGIBLE_WEIGHT) {
-    scratch[REACH_HEIGHT] = pose.surface + CAR_DOOR.insideHandle.aboveSeat;
     scratch[REACH_WEIGHT] = insideHandle;
-    reachForDoorPoint(FRONT_ARM, CAR_DOOR.insideHandle);
+    reachForDoorPoint(FRONT_ARM, door, door.insideHandle);
   }
   if (outsidePanel > NEGLIGIBLE_WEIGHT) {
-    scratch[REACH_HEIGHT] = CAR_DOOR.outsidePanel.up;
     scratch[REACH_WEIGHT] = outsidePanel;
-    reachForDoorPoint(FRONT_ARM, CAR_DOOR.outsidePanel);
+    reachForDoorPoint(FRONT_ARM, door, door.outsidePanel);
   }
 }
 

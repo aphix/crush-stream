@@ -22,6 +22,8 @@ export const MAX_TURN_RATE = 10;
 const TWO_PI = Math.PI * 2;
 /** A runner's stride phase gains this much a second (rad) at most. */
 const RUN_RADIANS_PER_SECOND = 2 * Math.PI * RUN_STRIDES_PER_SECOND;
+/** She backs away, and her legs step backward, when she moves this near (as a cosine) to straight against her facing: over 120 degrees off it. A sidestep or a turn as she sets off walks forward. */
+const BACKING = -0.5;
 /** Added to a divisor that may be 0 (the pace, a gap): no branch on a double is wanted here, as a ternary that picks a double boxes it on the heap every call. */
 const STILL_SPEED = 1e-9;
 /** The frame a civilian is taken to have last been posed in before she was ever: no frame is one before the next. */
@@ -96,7 +98,7 @@ export class PoseSmoothing {
 
   /**
    * Civilian `civilian`'s brain pose (`pose`'s x, z, yaw, speed and stride) becomes what is drawn: her spot a low-pass of the brain's (never over `MAX_LAG` behind, but for a jump it made), her speed the metres that
-   * drawn spot moved a second, her stride phase on by those metres (at the stride length that pace takes, as the foot cops'), her facing turned at a limited rate, `pose.turnLeft` what is left of the turn. The first drawn frame, or a jump past `TELEPORT`, copies the brain's.
+   * drawn spot moved a second, her stride phase on by those metres (at the stride length that pace takes, as the foot cops'; back by them when she backs away), her facing turned at a limited rate, `pose.turnLeft` what is left of the turn. The first drawn frame, or a jump past `TELEPORT`, copies the brain's.
    * On a stoop's steps she sets off only as she comes to face her way: gliding backwards up them as she turns round took her feet through the next riser. Not on the flat, where the law's suspects are marked `onSpur` too.
    */
   walk(civilian: number, pose: ActivityPose): void {
@@ -132,7 +134,9 @@ export class PoseSmoothing {
     const metres = Math.sqrt(stepX * stepX + stepZ * stepZ);
     if (this.frameSeconds > 0) this.drawnSpeed[civilian]! += (metres / this.frameSeconds - this.drawnSpeed[civilian]!) * this.posShare;
     const speed = this.drawnSpeed[civilian]!;
-    this.drawnPhase[civilian]! += metres * Math.min(STRIDE_RADIANS_PER_METRE, RUN_RADIANS_PER_SECOND / (speed + STILL_SPEED));
+    const faces = this.drawnYaw[civilian]!;
+    const way = stepX * Math.sin(faces) + stepZ * Math.cos(faces) < BACKING * metres ? -1 : 1;
+    this.drawnPhase[civilian]! += way * metres * Math.min(STRIDE_RADIANS_PER_METRE, RUN_RADIANS_PER_SECOND / (speed + STILL_SPEED));
     const reach = MAX_TURN_RATE * this.frameSeconds;
     const away = off - TWO_PI * Math.floor((off + Math.PI) / TWO_PI);
     const turned = Math.max(-reach, Math.min(reach, away * this.yawShare));

@@ -27,7 +27,7 @@ import { residentDraws } from "./civilian-draws.ts";
 import { legPose } from "./civilian-leg.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { standOutside } from "./civilian-plan.ts";
-import { logHistory, markDirty, residentName, setVisitMood, type CityState } from "./civilian-state.ts";
+import { isOffStreet, logHistory, markDirty, residentName, setVisitMood, type CityState } from "./civilian-state.ts";
 import { residentNeuroticism } from "./civilian-temperament.ts";
 import { fleeHome, isDwelling, isFreePerson, isInFight, nearestPlaceTo, walkFromHere } from "./society-reactions.ts";
 import { isOutdoorPurpose } from "./society-venues.ts";
@@ -112,9 +112,10 @@ export function alarmAtKnock(state: CityState, victim: number, tick: number): vo
 
 /**
  * Who would phone for an ambulance for `victim`, who is down where they were run down, at `tick`: the nearest free person standing out at a door within sight (not the one down), or -1 when there is none or the victim
- * is not down. The host asks it before it sends an ambulance, so none comes unless someone phoned.
+ * is not down. The host asks it before it sends an ambulance, so none comes unless someone phoned, and passes over (`asHost`) whoever a knock or an arrest took off the street that the rows do not know of yet; the brain may not,
+ * since the machines hear of those at different ticks.
  */
-export function ambulanceCaller(state: CityState, victim: number, tick: number): number {
+export function ambulanceCaller(state: CityState, victim: number, tick: number, asHost = false): number {
   const victimBase = victim * RESIDENT_INT_STRIDE;
   if ((state.ints[victimBase + RESIDENT_INT.flags]! & FLAG.hurt) === 0) return -1;
   const x = state.ints[victimBase + RESIDENT_INT.knockX]! / CENTIMETRES_PER_METRE;
@@ -122,7 +123,7 @@ export function ambulanceCaller(state: CityState, victim: number, tick: number):
   let caller = -1;
   let nearest = ALARM_SIGHT;
   for (let resident = 0; resident < state.capacity; resident++) {
-    if (resident === victim || seeingFrom(state, resident, tick) !== SEES.standing) continue;
+    if (resident === victim || seeingFrom(state, resident, tick) !== SEES.standing || (asHost && isOffStreet(state, resident, tick))) continue;
     const distance = hypot2(state.pose.x - x, state.pose.z - z);
     if (distance >= nearest) continue;
     nearest = distance;

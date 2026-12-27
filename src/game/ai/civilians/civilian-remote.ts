@@ -87,11 +87,20 @@ export class CivilianRemote {
     this.send({ kind: "init", seed, playableResidents, map: wire.map, signals }, wire.buffers);
   }
 
+  /** Events (kind, subject, seconds triples) for the brain ahead of the next tick it has not planned. No tick is asked for with them: a burst of them would run the plans on past the tick its last ones are due. */
+  tell(events: ArrayLike<number>): void {
+    this.sendPlan(this.postedThrough, events);
+  }
+
   /** The events of the crowd time up to tick `tick` (kind, subject, seconds triples) and the order to plan it. Ticks are posted in order, each at least the next to take. */
   post(tick: number, events: ArrayLike<number>): void {
-    const mirror = this.state;
-    if (tick < mirror.nextTick) throw new Error(`civilian tick ${tick} posted after tick ${mirror.nextTick - 1} was taken`);
-    queueEvents(mirror, tick, events);
+    const next = this.state.nextTick;
+    if (tick < next) throw new Error(`civilian tick ${tick} posted after tick ${next - 1} was taken`);
+    this.sendPlan(tick, events);
+  }
+
+  private sendPlan(tick: number, events: ArrayLike<number>): void {
+    queueEvents(this.state, Math.max(tick, this.postedThrough + 1), events);
     this.postedThrough = Math.max(this.postedThrough, tick);
     const sent = Float64Array.from(events);
     this.send({ kind: "plan", tick, events: sent }, [sent.buffer]);

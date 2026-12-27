@@ -6,6 +6,7 @@ import type { CarFrame } from "./car-rig.ts";
 import { TyreSkin } from "./car-tyre-skin.ts";
 import { buildCar } from "./drawn-body.test-util.ts";
 import { assertSameNumbers } from "./test-support.ts";
+import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 
 /** Enough loose triangles to meet each end of the sag read (its reach, the tread's edges, the tyre's arc, the liftable share) many times, at each size. */
 const TRIANGLES = 6000;
@@ -26,6 +27,11 @@ const HUB = new THREE.Vector3(0.7, 0.35, 1.3);
 const REST_HUB = new THREE.Vector3(0.72, 0.36, 1.28);
 /** The first read, and two of the triangles whose corners the one before lifted. */
 const PASSES = 3;
+/** Where the wheel goes under the standing skin: this many poses, up to this far (m) off where it stood and turned up to this much (of a unit axle), inside the room its list of triangles stands for; then this far (m) up, past it. */
+const POSES = 12;
+const RIDES_M = 0.025;
+const TURNS = 0.03;
+const PAST_ROOM_M = 0.08;
 
 type Strewn = { pos: Float32Array; rest: Float32Array; liftable: Uint8Array };
 
@@ -66,11 +72,37 @@ function strewnSkin(frame: CarFrame, strewn: Strewn, pushSide: boolean, inKernel
   skin["overTris"][0] = Int32Array.from(strewn.liftable, (_, v) => v);
   skin["overTrisN"][0] = vertices;
   skin["sagRead"][0] = new Float32Array(vertices);
+  skin["sagFirst"][0] = skin["overTris"][0]!.slice();
+  skin["sagFirstN"][0] = vertices;
   skin["heldAt"].set([...AXLE.clone().multiplyScalar(WHEEL_SCALE).toArray(), ...HUB.toArray()]);
   skin["restHub"].set(REST_HUB.toArray());
   skin["overFor"][2] = 1;
-  skin["sagSkin"].serial++;
   return skin;
+}
+
+/** Has the wheel under `skin` stand at `hub` on `axle` with no corner lifted yet. */
+function seatWheel(skin: TyreSkin, hub: THREE.Vector3, axle: THREE.Vector3): void {
+  skin["heldAt"].set([...axle.clone().normalize().multiplyScalar(WHEEL_SCALE).toArray(), ...hub.toArray()]);
+  skin["lift"].fill(0);
+  skin["dirty"].fill(0);
+}
+
+/** The lifts `skin` has after a hold's sag passes over `pos`. */
+function sagLifts(skin: TyreSkin, pos: Float32Array): Float32Array {
+  for (let pass = 0; pass < PASSES; pass++) skin["liftSaggingTriangles"](pos, 0, pass > 0);
+  return skin["lift"];
+}
+
+/** Counts, from here on, how often `skin`'s triangles near its first wheel are listed; `stale`: they never are again. */
+function countLists(skin: TyreSkin, stale = false): { lists: number } {
+  const counted = { lists: 0 };
+  const near = skin["sagNear"][0]!;
+  const list = near["list"].bind(near);
+  near["list"] = (...read) => {
+    counted.lists++;
+    if (!stale) list(...read);
+  };
+  return counted;
 }
 
 describe(`given ${TRIANGLES} loose skin triangles strewn over and round a cambered, steered wheel's tyre`, () => {
@@ -94,10 +126,57 @@ describe(`given ${TRIANGLES} loose skin triangles strewn over and round a camber
         expect(kernel["liftSaggingTriangles"](strewn.pos, 0, pass > 0), `pass ${pass}: whether the kernel's lifted any corner`).toBe(asked);
         assertSameNumbers(kernel["lift"], js["lift"], `pass ${pass} lift`);
         assertSameNumbers(kernel["dirty"], js["dirty"], `pass ${pass} marks`);
-        assertSameNumbers(kernel["sagRead"][0]!, js["sagRead"][0]!, `pass ${pass} lifts read`);
       }
+      expect(kernel["sagNear"][0]!.corners, "corners the kernel read: triangles that can ask nothing are left out").toBeLessThan(TRIANGLES * 3);
       const lifted = js["lift"].reduce((n, lift) => (lift > 0 ? n + 1 : n), 0);
       expect(lifted, "corners the passes lifted: the row compares lifts that were asked").toBeGreaterThan(TRIANGLES / 10);
+    });
+
+    it(`when the wheel then rides and turns under a ${label} that stands, then every pose lifts it as the JS does bit for bit, its triangles listed again only once the wheel is out of their room`, () => {
+      const js = strewnSkin(frame, strewn, pushSide, false);
+      const kernel = strewnSkin(frame, strewn, pushSide, true);
+      sagLifts(kernel, strewn.pos);
+      const counted = countLists(kernel);
+      const random = mulberry32(31);
+      const within = (half: number): number => (random() * 2 - 1) * half;
+      const both = (hub: THREE.Vector3, axle: THREE.Vector3, what: string): void => {
+        for (const skin of [js, kernel]) seatWheel(skin, hub, axle);
+        assertSameNumbers(sagLifts(kernel, strewn.pos), sagLifts(js, strewn.pos), what);
+      };
+      for (let pose = 0; pose < POSES; pose++) {
+        const ride = new THREE.Vector3(within(1), within(1), within(1)).setLength(RIDES_M);
+        const turn = new THREE.Vector3(within(1), within(1), within(1)).setLength(TURNS);
+        both(HUB.clone().add(ride), AXLE.clone().add(turn), `pose ${pose} lift`);
+      }
+      expect(counted.lists, "lists made while it stayed in their room").toBe(0);
+      both(HUB.clone().setY(HUB.y + PAST_ROOM_M), AXLE, "lift past the room");
+      expect(counted.lists, "lists made once it left it").toBe(1);
+    });
+
+    // mutation: sed -i '/^    this.sagNear\[w\]!.forget();$/d' src/game/vehicle/car-tyre-skin.ts
+    it(`when more of a ${label}'s points come to rest over the tyre while the skin and the wheel stand, then the next hold lifts them as the JS does bit for bit`, () => {
+      const fewer = strewn.liftable.map((liftable, v) => (v < strewn.liftable.length / 2 ? liftable : 0));
+      const [js, kernel] = [false, true].map((inKernel) => {
+        const skin = strewnSkin(frame, { ...strewn, liftable: fewer }, pushSide, inKernel);
+        const before = sagLifts(skin, strewn.pos).slice();
+        skin["over"][0]!.set(Float32Array.from(strewn.liftable, (liftable) => (liftable === 1 ? 0 : NaN)));
+        skin["overAt"][0] = new Int32Array(strewn.liftable.length);
+        skin["liftable"].set(strewn.liftable);
+        skin["indexOver"](0);
+        seatWheel(skin, HUB, AXLE);
+        return { before, after: sagLifts(skin, strewn.pos) };
+      });
+      assertSameNumbers(kernel!.after, js!.after, "lift");
+      expect(firstMismatch(js!.after, js!.before), "the control: the points that came lift otherwise").toBeDefined();
+    });
+
+    it(`when the wheel leaves the room of a ${label}'s listed triangles and they are not listed again, then the lifts are not the JS's: the rows above can fail`, () => {
+      const js = strewnSkin(frame, strewn, pushSide, false);
+      const kernel = strewnSkin(frame, strewn, pushSide, true);
+      sagLifts(kernel, strewn.pos);
+      countLists(kernel, true);
+      for (const skin of [js, kernel]) seatWheel(skin, HUB.clone().setY(HUB.y + PAST_ROOM_M), AXLE);
+      expect(firstMismatch(sagLifts(kernel, strewn.pos), sagLifts(js, strewn.pos)), "the first corner lifted otherwise").toBeDefined();
     });
   }
 });

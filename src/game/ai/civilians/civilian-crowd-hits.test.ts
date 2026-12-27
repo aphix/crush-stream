@@ -19,8 +19,8 @@ const CAR_SPEED = 14;
 /** Metres behind the walker the car starts: it closes in well under a second. */
 const RUN_UP = 6;
 const CHASE_SECONDS = 2;
-/** After the knock the society needs its plan lead and the knock's own tick: this long is plenty. */
-const AFTERMATH_SECONDS = 6;
+/** The knock reaches the society 6 s after it (`EVENT_LEAD_TICKS`): this long is plenty. */
+const AFTERMATH_SECONDS = 8;
 
 /** A crowd with a civilian out and a car driving at them; the crowd stepped until the car meets them or `CHASE_SECONDS` pass. */
 function chase(driving: boolean, authority: boolean) {

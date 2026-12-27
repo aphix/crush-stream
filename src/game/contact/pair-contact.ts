@@ -3,7 +3,7 @@ import type { DeformableCar } from "../vehicle/car.ts";
 import { REARM_QUIET_S } from "../vehicle/car-core.ts";
 import { SCRATCH_MIN_SLIP } from "../vehicle/paint-scrapes.ts";
 import { armPairWithRows, rewindRows, wreckCentre, wreckInvI } from "../vehicle/car-air.ts";
-import { invInertia, MU_BODY, pushes, REST_SPEED, WALL_CRUSH } from "../vehicle/car-air-body.ts";
+import { invInertia, MU_BODY, pushes, WALL_CRUSH } from "../vehicle/car-air-body.ts";
 import { leftoverCrumple, satPushCap, hypot2, CRASH } from "../deform/physics-util.ts";
 import { CAGE_STEP } from "../vehicle/car-cage.ts";
 import { barReach } from "../deform/deform-rig.ts";
@@ -16,7 +16,7 @@ import { bodyContact, BODY_SIZE, BODY_VX, BODY_VZ, BODY_W, BODY_X, BODY_Z, CT_DE
 import { ARM_CLOSING, PAIR_MU, SOLID_E } from "./constants.ts";
 import { SOLID_AT_REST } from "../world/constants.ts";
 import { detSin, detCos } from "../kernel/physics-core.js";
-import { FINE_HZ, QUIET_HZ } from "../kernel/constants.ts";
+import { FINE_HZ, QUIET_HZ, REST_SPEED } from "../kernel/constants.ts";
 import { PUSH_SPEED } from "../deform/push-budget.ts";
 
 const _v = new THREE.Vector3();

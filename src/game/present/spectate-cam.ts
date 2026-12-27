@@ -376,7 +376,7 @@ export function sightLine(s: Sight, ax: number, ay: number, az: number, bx: numb
   const dy = by - ay;
   const dz = bz - az;
   const len = hypot3(dx, dy, dz);
-  const step = Math.max(CINE.step, len / LINE_SAMPLES);
+  const step = sampleStep(len);
   const pad = step / 2;
   const occ = gather(s, ax, az, bx, bz, pad);
   let n = 0;
@@ -388,9 +388,45 @@ export function sightLine(s: Sight, ax: number, ay: number, az: number, bx: numb
   return n;
 }
 
+/** Metres between the samples `sightLine` takes along a line of length `len`. */
+function sampleStep(len: number): number {
+  return Math.max(CINE.step, len / LINE_SAMPLES);
+}
+
 /** The samples `sightLine` takes along a line of length `len`. */
 function lineSamples(len: number): number {
-  return Math.max(0, Math.ceil((len - CINE.stop) / Math.max(CINE.step, len / LINE_SAMPLES)));
+  return Math.max(0, Math.ceil((len - CINE.stop) / sampleStep(len)));
+}
+
+/** The occluder that `sightLine`'s sample `n` from a to b stands in; null where it is the ground, a wall or nothing. */
+export function sightBlocker(s: Sight, ax: number, ay: number, az: number, bx: number, by: number, bz: number, n: number): Occluder | null {
+  const len = hypot3(bx - ax, by - ay, bz - az);
+  const step = sampleStep(len);
+  const f = (n * step) / len;
+  const occ = gather(s, ax, az, bx, bz, step / 2);
+  for (let i = 0; i < occ.length; i++) if (inside(occ[i]!, ax + (bx - ax) * f, ay + (by - ay) * f, az + (bz - az) * f, step / 2)) return occ[i]!;
+  return null;
+}
+
+/** How many samples either side of the one that met a solid are looked at for it again: the eye and the point move a sample or two between frames. */
+const SLID = 2;
+const NO_OCCLUDERS: readonly Occluder[] = [];
+
+/** The sample of `sightLine`'s from a to b that stands in `o` (null: in the ground or a wall), looked for from the `n`th outward; 0 when none of those does. One is all it takes for that line to be blocked. */
+export function sightMeets(s: Sight, o: Occluder | null, ax: number, ay: number, az: number, bx: number, by: number, bz: number, n: number): number {
+  const len = hypot3(bx - ax, by - ay, bz - az);
+  const step = sampleStep(len);
+  const last = lineSamples(len);
+  for (let j = 0; j <= 2 * SLID; j++) {
+    const k = j % 2 === 0 ? n - j / 2 : n + (j + 1) / 2;
+    if (k < 1 || k > last) continue;
+    const f = (k * step) / len;
+    const x = ax + (bx - ax) * f;
+    const y = ay + (by - ay) * f;
+    const z = az + (bz - az) * f;
+    if (o === null ? solid(s, x, y, z, step / 2, NO_OCCLUDERS) : inside(o, x, y, z, step / 2)) return k;
+  }
+  return 0;
 }
 
 /** Every camera cut passes `clearSpot` and the predicted sight (`aheadPoints`) before it takes the shot. */

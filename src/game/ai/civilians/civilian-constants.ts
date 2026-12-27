@@ -15,7 +15,7 @@ export const TICKS_PER_GAME_HOUR = TICKS_PER_GAME_MINUTE * MINUTES_PER_GAME_HOUR
 export const TICKS_PER_GAME_DAY = TICKS_PER_GAME_HOUR * HOURS_PER_GAME_DAY;
 /** A plan for tick T is asked for at tick T - PLAN_LEAD_TICKS (2 s): a worker round trip is milliseconds, so the answer is in long before it is due. */
 export const PLAN_LEAD_TICKS = 4;
-/** An event at tick t changes the society at the first hour tick at least this many ticks later (6 s): a peer that hears of it this late still applies it on the same tick as the host. Over `PLAN_LEAD_TICKS`, under the shortest dwell. */
+/** An event at tick t changes whoever it names or draws in this many ticks later (6 s), and the society at the first hour tick from then on: a peer that hears of it this late still applies it on the same tick as the host. Over `PLAN_LEAD_TICKS`, under the shortest dwell. */
 export const EVENT_LEAD_TICKS = 12;
 /** Days in a week; Monday is day 0 of it, so Friday is 4 and Saturday 5. */
 export const DAYS_PER_WEEK = 7;
@@ -144,7 +144,7 @@ export const CAST_TITLE_BASE = 100;
  * Inside the brain a civilian pair is one subject, victim + capacity * (other + 1). A `copDown` (a car knocked a foot cop down; subject: the cop) is the police's: it rides the log and the brain drops it.
  * An `ambulance` (someone run down has stayed down long enough for a call; subject: them) makes the nearest person out at a door the caller; a `danger` (a crash, or a car heading at someone; subject: the walk-graph node nearest) alarms those who see it.
  * An `ambulanceStage` (the ambulance changed state or car; subject: its car index times 4 plus its state) tells a client where the ambulance is, which it has no traffic to know: it rides the log and the brain drops it.
- * An `arrestRide` (an arrested resident and her cop got into a patrol car, which now drives off) and an `arrestAlight` (the car is at the station and they get out) are each two triples of the same seconds: the resident, then the engine's index of the car. A client reads them to seat and unseat the pair (its own law has no patrol cars); the player on foot's arrest names `ARREST_PLAYER_RESIDENT`. The brain drops both kinds.
+ * An `arrestRide` (an arrested resident and her cop start getting into a patrol car) and an `arrestAlight` (they start getting out: it is at the station, or it found no way there; or they do not ride in it after all) are each two triples of the same seconds: the resident, then the engine's index of the car. A client reads them to have the pair get in and out as the host's does (its own law has no patrol cars); the player on foot's arrest names `ARREST_PLAYER_RESIDENT`. The brain drops both kinds.
  */
 /** A `spared` (the hook took a suspect out of the police's hands; subject: the resident) is the police's: every peer's law lets her go at that second, and the brain drops it. */
 /** A `footChase` (the cops were sent after a player on foot) and a `footArrest` (a cop has a player on foot in custody) name the player and the cop in one subject (`playerCopSubject`); every peer's law opens the chase and the arrest of that player at that second, the machine whose player it is leads him through it, and the brain drops both. */

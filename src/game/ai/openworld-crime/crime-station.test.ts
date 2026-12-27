@@ -1,13 +1,13 @@
-import { detCos } from "../../kernel/physics-core.js";
 import { describe, expect, it } from "vitest";
 import { must } from "../../kernel/must.test-util.ts";
+import { hypot2 } from "../../kernel/physics-core.js";
 import { CAR_STYLES } from "../../vehicle/car-variants.ts";
 import { ACTIVITY } from "../civilians/civilian-activity.ts";
 import { CAR_DOOR } from "../civilians/civilian-car-door.ts";
+import { PAIR_SECONDS } from "./car-boarding.ts";
 import { CASE_PHASE, SUBJECT_MODE } from "./case-table.ts";
-import { ACTIVITY_SECONDS } from "../civilians/civilian-activity.ts";
-import { BESIDE_COP, CAR_LINGER_SECONDS, ESCORT_ARRIVE, ESCORT_SECONDS, ESCORT_SPEED, GRIP_SECONDS, MAX_PATROL_CARS, PATROL_COPS } from "./crime-constants.ts";
-import { footX, harness, NODE_SPACING, runFor, runUntil, STATION_NODE, type Harness } from "./crime-fixture.test-util.ts";
+import { CAR_LINGER_SECONDS, ESCORT_ARRIVE, ESCORT_SECONDS, ESCORT_SPEED, FOOT_COP_COUNT, GRIP_SECONDS, MAX_PATROL_CARS, PATROL_COPS } from "./crime-constants.ts";
+import { footX, harness, KERB_CAR_OFFSET, kerbCar, NODE_SPACING, runFor, runUntil, STATION_NODE, type Harness } from "./crime-fixture.test-util.ts";
 import type { FakeStreet } from "./crime-street.test-util.ts";
 import { COP_MODE } from "./foot-cops.ts";
 
@@ -93,24 +93,30 @@ describe("an arrest on a map with a police station", () => {
 });
 
 describe("an arrest by a case whose patrol car has come, on a map with a police station", () => {
-  it("when she is cuffed, then she and her cop get into the car at its driver's door, the door swinging with the clip, and are off the street once it is over", () => {
+  it("when she is cuffed, then her cop opens the car's driver's door, she gets in by it and he after her, the door open between them, and they are off the street once he has shut it", () => {
     const run = arrestWithCar();
     const street = streetOf(run);
     const { table, cops } = run.scene.foot;
     runUntil(run, 20, () => table.mode[0] === SUBJECT_MODE.boarding);
     expect(table.mode[0], "she is getting in").toBe(SUBJECT_MODE.boarding);
+    runFor(run, 0.5);
+    expect(run.scene.copPoses.activity[table.holder[0]!], "he is at the handle").toBe(ACTIVITY.carIn);
+    expect(run.poses.activity[CRIMINAL], "she stands by, cuffed").toBe(ACTIVITY.cuffed);
     runFor(run, 1);
-    expect(run.poses.activity[CRIMINAL], "her clip").toBe(ACTIVITY.carIn);
-    expect(run.scene.copPoses.activity[table.holder[0]!], "his clip").toBe(ACTIVITY.carIn);
+    expect(run.poses.activity[CRIMINAL], "she gets in").toBe(ACTIVITY.carInLed);
+    expect(run.scene.copPoses.activity[table.holder[0]!], "he stands clear").toBe(ACTIVITY.none);
     const { seats, tubs } = CAR_STYLES.police;
     for (const [who, poses, row] of [["she", run.poses, CRIMINAL], ["he", run.scene.copPoses, table.holder[0]!]] as const) {
       expect(poses.surfaceY[row], `${who} sits down on the patrol car's seat, not on the ground`).toBeCloseTo(seats.front[1] - CAR_DOOR.hipOverSeat, 5);
       expect(poses.floorY[row], `${who} steps up onto its floor`).toBeCloseTo(tubs[0]![2] + CAR_DOOR.soleOverFloor, 5);
     }
-    expect(run.poses.x[CRIMINAL], "at the driver's door").toBeCloseTo(street.snaps[0]!.x + street.doorBeside + BESIDE_COP * detCos(-Math.PI / 2), 1);
-    expect(street.doorRadians[0], "the door is open").toBeGreaterThan(0);
+    expect(run.poses.x[CRIMINAL], "at the driver's door").toBeCloseTo(street.snaps[0]!.x + street.doorBeside, 1);
+    expect(run.poses.z[CRIMINAL], "on its spot, not by the hood").toBeCloseTo(street.snaps[0]!.z, 1);
+    expect(street.doorRadians[0], "the door is wide open").toBeCloseTo(CAR_DOOR.openRad, 5);
     expect(run.busts, "busts raised").toHaveLength(0);
-    runFor(run, ACTIVITY_SECONDS.carIn);
+    runFor(run, 1);
+    expect(run.scene.copPoses.activity[table.holder[0]!], "he gets in after her").toBe(ACTIVITY.carIn);
+    runFor(run, PAIR_SECONDS.boarding - 2);
     expect(table.mode[0], "she is in the car").toBe(SUBJECT_MODE.conveyed);
     expect(run.poses.shown[CRIMINAL], "off the street").toBe(0);
     expect(cops.onStreet(table.holder[0]!), "her cop with her").toBe(false);
@@ -128,7 +134,8 @@ describe("an arrest by a case whose patrol car has come, on a map with a police 
     expect(table.mode[0], "she is getting out").toBe(SUBJECT_MODE.alighting);
     expect(street.snaps[0]!.x, "the car is at the station").toBeCloseTo(STATION_X, 0);
     runFor(run, 1);
-    expect(run.poses.activity[CRIMINAL], "her clip").toBe(ACTIVITY.carOut);
+    expect(run.scene.copPoses.activity[table.holder[0]!], "he gets out first").toBe(ACTIVITY.carOut);
+    expect(run.poses.activity[CRIMINAL], "her clip").toBe(ACTIVITY.carOutLed);
     expect(run.busts, "busts raised").toHaveLength(0);
     runUntil(run, 60, () => run.busts.length > 0);
     expect(run.busts, "busts raised").toHaveLength(1);
@@ -151,6 +158,44 @@ describe("an arrest by a case whose patrol car has come, on a map with a police 
     runUntil(run, 2 * walkSeconds(CAR_CRIME_X), () => run.busts.length > 0);
     expect(run.busts, "busts raised").toHaveLength(1);
     expect(run.busts[0]!.seconds, "after the walk's time at the least").toBeGreaterThan(walkSeconds(CAR_CRIME_X) - ESCORT_SECONDS);
+  });
+});
+
+describe("given a patrol car parked at the kerb of the sidewalk an arrested civilian and her cop are on", () => {
+  /** The car's half width and half length (m). */
+  const [HALF_WIDTH, HALF_LENGTH] = [0.78, 2.2];
+
+  it("when they walk to it and, at the station, from it, then they go round it, neither ever in its outline, and come to its door without a jump (they walked through it, 0.78 m deep, and jumped the last 2 m)", () => {
+    const parked = { x: CRIME_X + 12 };
+    const run = harness([CRIME_X, 0, 0], { station: true, rides: kerbCar(parked) });
+    run.offences.x[CRIMINAL] = CRIME_X;
+    run.offences.commitCrime(CRIMINAL);
+    const { table, walkers, arrests } = run.scene.foot;
+    const [COP, HER] = [0, FOOT_COP_COUNT];
+    const read = { deepest: -Infinity, longest: 0, x: Number.NaN, z: Number.NaN };
+    /** Runs until the suspect has been in `mode` for `seconds`: the deepest either is in the car's outline on foot, and the cop's longest step. */
+    const walkUntil = (mode: number, seconds = 0): void => {
+      Object.assign(read, { deepest: -Infinity, longest: 0, x: walkers.x[COP]!, z: walkers.z[COP]! });
+      runUntil(run, 60, () => {
+        if (table.mode[0] === SUBJECT_MODE.escorted) for (const walker of [COP, HER]) read.deepest = Math.max(read.deepest, Math.min(HALF_LENGTH - Math.abs(walkers.x[walker]! - parked.x), HALF_WIDTH - Math.abs(walkers.z[walker]! + KERB_CAR_OFFSET)));
+        read.longest = Math.max(read.longest, hypot2(walkers.x[COP]! - read.x, walkers.z[COP]! - read.z));
+        read.x = walkers.x[COP]!;
+        read.z = walkers.z[COP]!;
+        return table.mode[0] === mode && run.scene.foot.seconds - table.since[0]! >= seconds;
+      });
+      expect(table.mode[0], "how it goes on").toBe(mode);
+    };
+    walkUntil(SUBJECT_MODE.escorted);
+    walkUntil(SUBJECT_MODE.boarding, 0.4);
+    expect(read.deepest, "to the car: the deepest in its outline (m)").toBeLessThan(0);
+    expect(read.longest, "to the car: his longest step (m)").toBeLessThan(0.3);
+    runUntil(run, PAIR_SECONDS.boarding + 1, () => table.mode[0] === SUBJECT_MODE.conveyed);
+    parked.x = STATION_X - 6;
+    arrests.alight(0, run.scene.foot.seconds);
+    runUntil(run, PAIR_SECONDS.alighting + 1, () => table.mode[0] === SUBJECT_MODE.escorted);
+    walkUntil(SUBJECT_MODE.free);
+    expect(read.deepest, "from the car: the deepest in its outline (m)").toBeLessThan(0);
+    expect(run.busts, "she is at the station").toHaveLength(1);
   });
 });
 

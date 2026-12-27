@@ -15,7 +15,7 @@ import { AutoFollowCam } from "../present/openworld-auto-cam.ts";
 import { inside, occluder, type Sight } from "../present/spectate-cam.ts";
 import { DeformableCar } from "../vehicle/car.ts";
 import { FLAT_GROUND } from "../world/ground.ts";
-import { OpenWorldAuto } from "./engine-openworld-auto.ts";
+import { type AutoOrbit, OpenWorldAuto } from "./engine-openworld-auto.ts";
 
 const SEED = 33;
 const FRAME_S = 1 / 30;
@@ -89,6 +89,41 @@ describe("given the Auto camera over a crowd that is out on the fixture map", ()
     expect(out.length, "civilians out").toBeGreaterThan(3);
     expect(auto.subject?.kind, "the kind of subject").toBe(SUBJECT.civilian);
     expect(auto.subject?.id, "the subject: the one fighting").toBe(fighter);
+  });
+});
+
+describe("given the Auto camera on someone in a fight", () => {
+  /** The point the camera is asked to look at this frame. */
+  function aimedAt(auto: OpenWorldAuto): THREE.Vector3 {
+    const at = new THREE.Vector3(Infinity, 0, Infinity);
+    const orbit: AutoOrbit = { held: () => false, aim: (look) => void at.copy(look), orbit: () => {}, release: () => {}, lens: () => SCENE_FOV };
+    auto.aim(new THREE.PerspectiveCamera(SCENE_FOV, 1.6, 0.1, 400), OPEN, FRAME_S, orbit);
+    return at;
+  }
+
+  // mutation: sed -i 's/^    out.x = crowd.poses.x\[resident\]!;$/    out.x = crowd.state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.knockX]! \/ CENTIMETRES_PER_METRE;/' src/game/ai/openworld-auto/auto-scan.ts
+  it("when she is knocked out, then in the next step the camera looks at where she fell and the bubble has her on the way to hospital, not walking on; a guest who comes in then has no spot for her until her row has it", () => {
+    const crowd = morning();
+    const fighter = shownResidents(crowd).at(-1)!;
+    crowd.poses.activity[fighter] = ACTIVITY.swing;
+    const auto = autoOver(crowd);
+    auto.step(FRAME_S);
+    expect(auto.subject?.id, "control: she is the subject").toBe(fighter);
+    const { x, z } = { x: crowd.poses.x[fighter]!, z: crowd.poses.z[fighter]! };
+    crowd.knockOut(fighter, crowd.crowdSeconds, 1, 0);
+    crowd.step(crowd.crowdSeconds + FRAME_S, [], true);
+    auto.step(FRAME_S);
+    expect(auto.subject?.kind, "the subject: where she lies").toBe(SUBJECT.knock);
+    expect(auto.subject?.id, "whose").toBe(fighter);
+    const at = aimedAt(auto);
+    expect(Math.sqrt((at.x - x) ** 2 + (at.z - z) ** 2), "metres from where she was knocked out to where the camera looks").toBeLessThan(1);
+    expect(auto.text()?.title, "the bubble's title").toContain("in hospital");
+    crowd.poses.x[fighter] = 0;
+    crowd.poses.z[fighter] = 0;
+    expect(aimedAt(auto).x, "never drawn, the row not in: no aim").toBe(Infinity);
+    for (let later = 0; later < 7; later += FRAME_S) crowd.step(crowd.crowdSeconds + FRAME_S, [], true);
+    const byRow = aimedAt(auto);
+    expect(Math.sqrt((byRow.x - x) ** 2 + (byRow.z - z) ** 2), "never drawn, the row in: metres to where the camera looks").toBeLessThan(1);
   });
 });
 

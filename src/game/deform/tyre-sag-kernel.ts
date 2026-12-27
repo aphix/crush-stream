@@ -1,21 +1,19 @@
 /**
  * The tyre hold's sag pass (`liftSaggingTriangles`, `car-tyre-skin.ts`) in Rust -> WASM (`kernels/skin`, `tyre.rs`), the JS's exact bits.
- * Each call copies its inputs into one scratch arena shared by every car and its results out; the arena holds a skin only weakly, so a rebuilt car leaks nothing.
+ * Each call copies its inputs into one scratch arena shared by every car and its results out.
  */
 
 /** WebAssembly page size (bytes): the memory grows in whole pages. */
 export const WASM_PAGE_BYTES = 65536;
 
 /** A tyre's size at scale 1 (m): `CarFrame["rig"]["tyre"]`. */
-interface TyreSize {
+export interface TyreSize {
   r: number;
   halfW: number;
 }
 
 /** What a sag pass reads of one skin and writes back: the `TyreSkin`'s own arrays, by reference (its per-wheel arrays are filled in place). */
 export interface SagSkin {
-  /** Moved by every hold before its sag passes: while it stands, the skin's positions and its tables below are as the arena last copied them. */
-  serial: number;
   weld: Int32Array;
   /** Per vertex, bit w: it rests over wheel w's tyre (`over[w]` is not NaN). */
   liftable: Uint8Array;
@@ -27,7 +25,6 @@ export interface SagSkin {
   overTris: readonly Int32Array[];
   /** Per wheel, how many entries of its `overTris` (a buffer kept, longer than what it holds) are in use. */
   overTrisN: Int32Array;
-  sagRead: readonly Float32Array[];
   /** Per wheel, its axle then its hub in the mesh's frame (`HELD_ELEMENTS` long each). */
   heldAt: Float64Array;
   /** Per wheel, its hub when the rest skin's clearances are read, and (element 2) the wheel scale they are read at. */
@@ -37,6 +34,18 @@ export interface SagSkin {
   sagTop: Float64Array;
   /** Per wheel, the share of its hold it keeps: under 1 while a torn-off wheel leaves its seat. */
   fade: Float64Array;
+}
+
+/** The triangles of one skin a pass reads over one wheel, each corner an entry of its own (`SagNear`): the first `corners` entries of buffers all as long in corners. */
+interface SagTriangles {
+  readonly corners: number;
+  readonly pos: Float32Array;
+  readonly rest: Float32Array;
+  readonly liftable: Uint8Array;
+  /** The welded point of the skin each corner's lift is read at and written to. */
+  readonly points: Int32Array;
+  /** Each corner's lift when a pass last read it. */
+  readonly read: Float32Array;
 }
 
 export type TyreSagExports = {
@@ -50,17 +59,17 @@ interface LaneKind<T extends Lanes> {
   new (buffer: ArrayBuffer, byteOffset: number, length: number): T;
 }
 
-/** One block of the arena: `cap` elements at byte address `at`, `view` over them (rebound when the memory's buffer is replaced). */
+/** One block of the arena: `cap` elements at byte address `at`, `perCorner` for each corner there is room for, `view` over them (rebound when the memory's buffer is replaced). */
 class Scratch<T extends Lanes> {
   at = 0;
   cap = 0;
-  /** The capacity the next `settle` gives it, when above `cap`. */
-  want = 0;
   view: T;
+  readonly perCorner: number;
   private readonly kind: LaneKind<T>;
 
-  constructor(kind: LaneKind<T>) {
+  constructor(kind: LaneKind<T>, perCorner: number) {
     this.kind = kind;
+    this.perCorner = perCorner;
     this.view = new kind(new ArrayBuffer(0), 0, 0);
   }
 
@@ -81,51 +90,50 @@ const HELD_LENGTH = 6;
 export class TyreSagArena {
   private readonly ex: TyreSagExports;
   private buf: ArrayBuffer | null = null;
-  private readonly pos = new Scratch(Float32Array);
-  private readonly rest = new Scratch(Float32Array);
-  private readonly weld = new Scratch(Int32Array);
-  private readonly liftable = new Scratch(Uint8Array);
-  private readonly sagFree = new Scratch(Uint8Array);
-  private readonly tris = new Scratch(Int32Array);
-  private readonly lift = new Scratch(Float32Array);
+  private readonly pos = new Scratch(Float32Array, 3);
+  private readonly rest = new Scratch(Float32Array, 3);
+  private readonly liftable = new Scratch(Uint8Array, 1);
+  /** Each entry its own number: every corner is a vertex and a welded point of its own to the kernel. */
+  private readonly corner = new Scratch(Int32Array, 1);
+  /** All zero: the pass is given no triangle it must not read. */
+  private readonly sagFree = new Scratch(Uint8Array, 1);
+  private readonly lift = new Scratch(Float32Array, 1);
   /** The pass's per-point bump: zero between calls, which the arena keeps because the kernel zeroes what it sets. */
-  private readonly bump = new Scratch(Float32Array);
-  private readonly dirty = new Scratch(Uint8Array);
-  private readonly read = new Scratch(Float32Array);
+  private readonly bump = new Scratch(Float32Array, 1);
+  /** Zero between calls: a pass's marks are taken off as they are read. */
+  private readonly dirty = new Scratch(Uint8Array, 1);
+  private readonly read = new Scratch(Float32Array, 1);
   /** The pass's list of triangles to read (scratch). */
-  private readonly cand = new Scratch(Int32Array);
-  private readonly job = new Scratch(Float64Array);
-  private readonly blocks = [this.pos, this.rest, this.weld, this.liftable, this.sagFree, this.tris, this.lift, this.bump, this.dirty, this.read, this.cand, this.job];
-  /** The skin whose positions and tables the arena holds (weakly), and its `serial` then; NaN: none. */
-  private loaded: WeakRef<SagSkin> | null = null;
-  private loadedSerial = NaN;
+  private readonly cand = new Scratch(Int32Array, 1);
+  private readonly job = new Scratch(Float64Array, 1);
+  private readonly blocks = [this.pos, this.rest, this.liftable, this.corner, this.sagFree, this.lift, this.bump, this.dirty, this.read, this.cand, this.job];
 
   constructor(ex: TyreSagExports) {
     this.ex = ex;
-    this.job.want = JOB_LENGTH;
   }
 
   /**
-   * One read of wheel `wheel`'s tyre against the skin's triangles over it (`liftSaggingTriangles`, `again`: an earlier pass of this hold read them):
-   * `skin.lift`, `skin.dirty` and `skin.sagRead[wheel]` as the JS leaves them. True when any corner was lifted.
+   * One read of wheel `wheel`'s tyre against `near`, the triangles that may sag into it (`again`: an earlier pass of this hold read them):
+   * `skin.lift` and `skin.dirty` as the JS leaves them. True when any corner was lifted.
    */
-  sagPass(skin: SagSkin, pos: Float32Array, wheel: number, again: boolean, tyre: TyreSize): boolean {
-    const tris = skin.overTris[wheel]!;
-    const n = skin.overTrisN[wheel]!;
-    this.room(skin, pos, n);
-    if (skin.serial !== this.loadedSerial || this.loaded?.deref() !== skin) {
-      this.pos.view.set(pos);
-      this.rest.view.set(skin.rest);
-      this.weld.view.set(skin.weld);
-      this.liftable.view.set(skin.liftable);
-      this.sagFree.view.set(skin.sagFree);
-      if (this.loaded?.deref() !== skin) this.loaded = new WeakRef(skin);
-      this.loadedSerial = skin.serial;
+  sagPass(skin: SagSkin, near: SagTriangles, wheel: number, again: boolean, tyre: TyreSize): boolean {
+    const { corners, points, read } = near;
+    if (corners === 0) return false;
+    this.room(points.length);
+    const lift = this.lift.view;
+    const was = this.read.view;
+    let rose = !again;
+    for (let k = 0; k < corners; k++) {
+      const now = skin.lift[points[k]!]!;
+      if (now !== read[k]) rose = true;
+      was[k] = read[k]!;
+      read[k] = now;
+      lift[k] = now;
     }
-    this.tris.view.set(tris.subarray(0, n));
-    this.lift.view.set(skin.lift);
-    this.dirty.view.set(skin.dirty);
-    if (again) this.read.view.set(skin.sagRead[wheel]!.subarray(0, n));
+    if (!rose) return false;
+    this.pos.view.set(near.pos);
+    this.rest.view.set(near.rest);
+    this.liftable.view.set(near.liftable);
     const job = this.job.view;
     for (let k = 0; k < HELD_LENGTH; k++) job[SAG_JOB.held + k] = skin.heldAt[wheel * HELD_LENGTH + k]!;
     job[SAG_JOB.tyreR] = tyre.r;
@@ -136,52 +144,36 @@ export class TyreSagArena {
     job[SAG_JOB.topFull] = skin.sagTop[0]!;
     job[SAG_JOB.topNone] = skin.sagTop[1]!;
     job[SAG_JOB.fade] = skin.fade[wheel]!;
-    const raised =
-      this.ex.sag_pass(this.pos.at, this.rest.at, this.weld.at, this.liftable.at, this.sagFree.at, this.tris.at, n, this.lift.at, this.bump.at, this.dirty.at, this.read.at, this.cand.at, again ? 1 : 0, this.job.at) !== 0;
-    skin.sagRead[wheel]!.set(this.read.view.subarray(0, n));
-    if (!raised) return false;
-    skin.lift.set(this.lift.view.subarray(0, skin.lift.length));
-    skin.dirty.set(this.dirty.view.subarray(0, skin.dirty.length));
+    const own = this.corner.at;
+    if (this.ex.sag_pass(this.pos.at, this.rest.at, own, this.liftable.at, this.sagFree.at, own, corners, this.lift.at, this.bump.at, this.dirty.at, this.read.at, this.cand.at, again ? 1 : 0, this.job.at) === 0) return false;
+    const dirty = this.dirty.view;
+    for (let k = 0; k < corners; k++) {
+      if (dirty[k] === 0) continue;
+      dirty[k] = 0;
+      const p = points[k]!;
+      skin.dirty[p] = 1;
+      // Corners at one welded point were raised apart: the highest is as its own highest bump raises it.
+      if (lift[k]! > skin.lift[p]!) skin.lift[p] = lift[k]!;
+    }
     return true;
   }
 
-  /** Room for a pass: the arena moves only here. */
-  private room(skin: SagSkin, pos: Float32Array, n: number): void {
-    this.want(this.pos, pos.length);
-    this.want(this.rest, skin.rest.length);
-    this.want(this.weld, skin.weld.length);
-    this.want(this.liftable, skin.liftable.length);
-    this.want(this.sagFree, skin.sagFree.length);
-    this.want(this.tris, n);
-    this.want(this.lift, skin.lift.length);
-    this.want(this.bump, skin.lift.length);
-    this.want(this.dirty, skin.dirty.length);
-    this.want(this.read, n);
-    this.want(this.cand, n);
-    this.settle();
-  }
-
-  private want(block: Scratch<Lanes>, n: number): void {
-    if (n > block.cap && n > block.want) block.want = Math.max(n, 2 * block.cap);
-  }
-
-  /** Gives every block the room asked for (all at once, in new pages at the memory's end: the old ones are left, bounded by the doubling), and rebinds the views when the memory's buffer was replaced. */
-  private settle(): void {
-    const mem = this.ex.memory;
-    if (this.blocks.some((b) => b.want > b.cap)) {
-      let end = mem.buffer.byteLength;
-      const base = end;
+  /** Room for `corners` corners: the arena moves only here, all at once into new pages at the memory's end (the old ones are left, bounded by the lists' doubling), its views rebound whenever the memory's buffer was replaced. */
+  private room(corners: number): void {
+    const { memory } = this.ex;
+    if (corners > this.corner.cap) {
+      const base = memory.buffer.byteLength;
+      let end = base;
       for (const b of this.blocks) {
-        b.cap = Math.max(b.cap, b.want);
+        b.cap = Math.max(JOB_LENGTH, corners * b.perCorner);
         b.at = end;
         end += b.bytes;
       }
-      mem.grow(Math.ceil((end - base) / WASM_PAGE_BYTES));
-      this.buf = null;
-      this.loadedSerial = NaN;
+      memory.grow(Math.ceil((end - base) / WASM_PAGE_BYTES));
     }
-    if (this.buf === mem.buffer) return;
-    for (const b of this.blocks) b.bind(mem.buffer);
-    this.buf = mem.buffer;
+    if (this.buf === memory.buffer) return;
+    for (const b of this.blocks) b.bind(memory.buffer);
+    this.buf = memory.buffer;
+    for (let k = 0; k < this.corner.cap; k++) this.corner.view[k] = k;
   }
 }

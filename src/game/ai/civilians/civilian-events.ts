@@ -37,7 +37,7 @@ import {
 import { hypot2 } from "../../kernel/physics-core.js";
 import { legPose, placeNow } from "./civilian-leg.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
-import { CityState, logHistory, markDirty, residentName, setClosedUntil, setMoodEvent } from "./civilian-state.ts";
+import { CityState, logHistory, markDirty, residentName, setClosedUntil, setMoodEvent, type PendingEvent } from "./civilian-state.ts";
 import { applyBust, applyCrime, applyJaywalk, applyKnockWitness, applyPush, nearestPlaceTo, raiseFear, reactToCrime, releaseFightPartner, startFight } from "./society-reactions.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { endFight, sendResidentTo } from "./civilian-plan.ts";
@@ -55,8 +55,8 @@ function nextHourTick(tick: number): number {
 }
 
 /**
- * Takes the host's events (kind, subject, crowd seconds; see `EVENT_KIND`), posted with tick `postTick`, into the queue. A civilian run down or busted changes at their own tick; everyone drawn into an event
- * (witnesses, a fight's two, a crime's victims) changes `EVENT_LEAD_TICKS` after it, and the society at the first hour tick after that: none before the post, so no peer rewinds. A civilian is off the street from the tick of
+ * Takes the host's events (kind, subject, crowd seconds; see `EVENT_KIND`), posted ahead of tick `postTick`, into the queue. Whoever an event names and whoever is drawn into it change `EVENT_LEAD_TICKS` after it, on every
+ * peer the same tick however soon it heard, and the society at the first hour tick after that: none before the post, so no peer rewinds. A civilian is off the street from the tick of
  * a knock, bust or jaywalk arrest, at once (never let back early: the worker and an inline step must hide the same). Subjects out of range are dropped.
  */
 export function queueEvents(state: CityState, postTick: number, events: ArrayLike<number>): void {
@@ -79,7 +79,7 @@ export function queueEvents(state: CityState, postTick: number, events: ArrayLik
     if (!subjectInRange(state, kind, subject)) continue;
     const happened = tickAt(seconds);
     const reactionTick = Math.max(happened + EVENT_LEAD_TICKS, postTick);
-    state.events.push({ kind, subject, seconds, bearing, byCar, individualTick: Math.max(happened, postTick), reactionTick, societyTick: nextHourTick(reactionTick), individualDone: false, reactionDone: false });
+    state.events.push({ kind, subject, seconds, bearing, byCar, reactionTick, societyTick: nextHourTick(reactionTick), reactionDone: false });
     const hiddenTicks = kind === EVENT_KIND.knock ? HOSPITAL_TICKS : kind === EVENT_KIND.bust ? JAIL_TICKS : kind === EVENT_KIND.jaywalk ? JAYWALK_CUSTODY_TICKS : 0;
     if (hiddenTicks === 0) continue;
     state.hiddenFromTick[subject] = happened;
@@ -144,40 +144,45 @@ function sendMechanicOut(state: CityState, wreckPlace: number, tick: number): vo
   }
 }
 
-/** Events whose own tick has come: the civilian run down changes now (`knockResident`), the criminal's crime or the busted one's custody starts; a wreck near the garage gets the mechanic out. */
-export function applyIndividualEvents(state: CityState, tick: number): void {
-  for (let at = 0; at < state.events.length; at++) {
-    const event = state.events[at]!;
-    if (event.individualDone || event.individualTick > tick) continue;
-    event.individualDone = true;
-    if (event.kind === EVENT_KIND.knock) {
-      releaseFightPartner(state, event.subject);
-      knockResident(state, event.subject, event.seconds, tick);
-    } else if (event.kind === EVENT_KIND.wreck) sendMechanicOut(state, event.subject, tick);
-    else if (event.kind === EVENT_KIND.crime) applyCrime(state, event.subject, event.seconds, tick);
-    else if (event.kind === EVENT_KIND.bust) applyBust(state, event.subject, event.seconds);
-    else if (event.kind === EVENT_KIND.jaywalk) applyJaywalk(state, event.subject, event.seconds);
-  }
+/** The event's own side: whoever it names (run down, arrested, the criminal, the mechanic near a wreck). */
+function changeNamed(state: CityState, event: PendingEvent, tick: number): void {
+  const { kind, subject, seconds } = event;
+  if (kind === EVENT_KIND.knock) {
+    releaseFightPartner(state, subject);
+    knockResident(state, subject, seconds, tick);
+  } else if (kind === EVENT_KIND.wreck) sendMechanicOut(state, subject, tick);
+  else if (kind === EVENT_KIND.crime) applyCrime(state, subject, seconds, tick);
+  else if (kind === EVENT_KIND.bust) {
+    applyBust(state, subject, seconds);
+    releaseFightPartner(state, subject);
+  } else if (kind === EVENT_KIND.jaywalk) applyJaywalk(state, subject, seconds);
 }
 
-/** Events whose reaction tick has come: others drawn into them (a knock's witnesses, a crime's, a push's or fight's two, a busted fighter's partner). */
+/** The others' side of the event: who saw it, phones or takes it up. */
+function drawOthersIn(state: CityState, event: PendingEvent, tick: number): void {
+  const { kind, subject, seconds } = event;
+  const { nodeX, nodeZ } = state.map.graph;
+  if (kind === EVENT_KIND.knock) {
+    applyKnockWitness(state, subject, seconds, tick);
+    alarmAtKnock(state, subject, tick);
+  } else if (kind === EVENT_KIND.ambulance) callAmbulanceFor(state, subject, tick);
+  else if (kind === EVENT_KIND.wreck || kind === EVENT_KIND.danger) {
+    const node = kind === EVENT_KIND.wreck ? state.index.doorNode[subject]! : subject;
+    alarmAt(state, nodeX[node]!, nodeZ[node]!, tick, NO_PLACE, LOOK_ON_CRASH_MINUTES, ATTENTION_CRASH);
+  } else if (kind === EVENT_KIND.crime) reactToCrime(state, subject, tick);
+  else if (kind === EVENT_KIND.push) applyPush(state, subject, seconds, tick, event.bearing, event.byCar);
+  else if (kind === EVENT_KIND.fight) startFight(state, subject % state.capacity, Math.floor(subject / state.capacity) - 1, seconds, tick, event.bearing, event.byCar);
+}
+
+/** Events whose reaction tick has come, in the order the host logged them: first all of those they name, then the others drawn into them, so nobody whom one has lying in the street is a witness to another or phones about it. */
 export function applyReactionEvents(state: CityState, tick: number): void {
-  for (let at = 0; at < state.events.length; at++) {
-    const event = state.events[at]!;
+  const { events } = state;
+  for (let at = 0; at < events.length; at++) if (!events[at]!.reactionDone && events[at]!.reactionTick <= tick) changeNamed(state, events[at]!, tick);
+  for (let at = 0; at < events.length; at++) {
+    const event = events[at]!;
     if (event.reactionDone || event.reactionTick > tick) continue;
     event.reactionDone = true;
-    if (event.kind === EVENT_KIND.knock) {
-      applyKnockWitness(state, event.subject, event.seconds, tick);
-      alarmAtKnock(state, event.subject, tick);
-    } else if (event.kind === EVENT_KIND.ambulance) callAmbulanceFor(state, event.subject, tick);
-    else if (event.kind === EVENT_KIND.wreck) {
-      const door = state.index.doorNode[event.subject]!;
-      alarmAt(state, state.map.graph.nodeX[door]!, state.map.graph.nodeZ[door]!, tick, NO_PLACE, LOOK_ON_CRASH_MINUTES, ATTENTION_CRASH);
-    } else if (event.kind === EVENT_KIND.danger) alarmAt(state, state.map.graph.nodeX[event.subject]!, state.map.graph.nodeZ[event.subject]!, tick, NO_PLACE, LOOK_ON_CRASH_MINUTES, ATTENTION_CRASH);
-    else if (event.kind === EVENT_KIND.crime) reactToCrime(state, event.subject, tick);
-    else if (event.kind === EVENT_KIND.bust) releaseFightPartner(state, event.subject);
-    else if (event.kind === EVENT_KIND.push) applyPush(state, event.subject, event.seconds, tick, event.bearing, event.byCar);
-    else if (event.kind === EVENT_KIND.fight) startFight(state, event.subject % state.capacity, Math.floor(event.subject / state.capacity) - 1, event.seconds, tick, event.bearing, event.byCar);
+    drawOthersIn(state, event, tick);
   }
 }
 
@@ -261,12 +266,11 @@ export function broadcastStatic(state: CityState, tick: number): void {
   }
 }
 
-/** Closes the tick's books: events whose individual tick has passed are done, those whose society tick has passed are gone. Every peer, with or without the worker's answer, ends a tick with this. */
+/** Closes the tick's books: events whose reaction tick has passed are done, those whose society tick has passed are gone. Every peer, with or without the worker's answer, ends a tick with this. */
 export function completeEvents(state: CityState, tick: number): void {
   let kept = 0;
   for (let at = 0; at < state.events.length; at++) {
     const event = state.events[at]!;
-    if (event.individualTick <= tick) event.individualDone = true;
     if (event.reactionTick <= tick) event.reactionDone = true;
     if (event.societyTick > tick) state.events[kept++] = event;
   }

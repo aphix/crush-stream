@@ -21,7 +21,7 @@ import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { CLERK_SPOTS, COUNTER_STRIDE, STAND_SPACING, STAND_SPOTS } from "../../world/openworld/walk-graph.ts";
 import { claimSeat, claimStand, releaseSeat } from "./society-seats.ts";
 import { newAppointmentSlot, nextAppointment } from "./civilian-story.ts";
-import { applyIndividualEvents, queueEvents } from "./civilian-events.ts";
+import { applyReactionEvents, queueEvents } from "./civilian-events.ts";
 import { isSeatedVenue } from "./society-venues.ts";
 
 const EVENING = 20;
@@ -434,7 +434,7 @@ describe("given a customer walking out of Kelly's Tap Room toward home", () => {
     const knockedAt = leave + 2;
     expect(intAt(state, resident, RESIDENT_INT.departTick), "control: still walking out when she is knocked").toBeGreaterThan(knockedAt);
     queueEvents(state, knockedAt, [EVENT_KIND.knock, resident, knockedAt / DECISION_HZ]);
-    applyIndividualEvents(state, knockedAt + EVENT_LEAD_TICKS);
+    applyReactionEvents(state, knockedAt + EVENT_LEAD_TICKS);
     const door = city.places[KELLYS]!;
     const x = intAt(state, resident, RESIDENT_INT.knockX) / 100;
     const z = intAt(state, resident, RESIDENT_INT.knockZ) / 100;

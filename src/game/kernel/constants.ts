@@ -4,6 +4,11 @@
 export const KPH_PER_MS = 3.6;
 /** The sim's gravity (m/s²): every fall, toss and debris arc uses it. */
 export const GRAVITY = 9.6;
+/**
+ * The speed (m/s) and the spin (rad/s) under which a wreck, or a loose part on two points or more, is at rest: twice the pull of gravity over 1/120 s, the number it was tuned at, which is still 1.5 times what the pacer's coarsest
+ * slice (1/90 s) lets gravity add. Never from a slice's own `dt`: that put a slide's stop at 0.16 m/s in a 1/120 s slice and 0.053 in a 1/360 s one, so the distance a part slid depended on how the world cut the step.
+ */
+export const REST_SPEED = (2 * GRAVITY) / 120;
 
 /**
  * The sim's step rates (Hz). Two independent inputs, `FINE_HZ` and `SLICES_PER_STEP`; what follows from them is computed in code,

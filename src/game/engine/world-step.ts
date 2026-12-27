@@ -8,13 +8,12 @@ import { HULL_STRIDE, hullsClear, readHull } from "../contact/hull-gap.ts";
 import type { EjectionWatch } from "../vehicle/ejection.ts";
 import { armCrushRows, takeCrossingsSkipped } from "../vehicle/car-air.ts";
 import { contactHz } from "../vehicle/car-air-points.ts";
-import { REST_SPEED } from "../vehicle/car-air-body.ts";
 import { CarSurfaces, REACH } from "../vehicle/car-surfaces.ts";
 import { armTops, calmSolids } from "../world/surfaces.ts";
 import { EPICENTER } from "../deform/epicenter.ts";
 import { CONTACT_WINDOW } from "../deform/constants.ts";
 import { UPRIGHT_UP_Y } from "../vehicle/car-suspension.ts";
-import { FINE_HZ, SLICES_PER_STEP } from "../kernel/constants.ts";
+import { FINE_HZ, REST_SPEED, SLICES_PER_STEP } from "../kernel/constants.ts";
 import { FINE_SLICE } from "./sim-pace.ts";
 import { lap, PHASE, SimPhases, WORK } from "./sim-phases.ts";
 

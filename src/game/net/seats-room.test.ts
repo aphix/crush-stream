@@ -188,6 +188,23 @@ describe("given a host and two guests in a room of the open world, and a parked 
     expect(r.seats.mayEnter(1, PARKED), "he may get in again").toBe(true);
   });
 
+  // mutation: sed -i 's/    t.send(this.w.done(), this.hostId, this.resetWanted !== 0);/    t.send(this.w.done(), this.hostId);/' src/game/net/net-play-client.ts
+  it("when a guest asks to get out and then for a reset while the link loses all that is not sent reliably, then the host hears both, in that order, each once", () => {
+    const r = room();
+    const guest = r.guests[0]!;
+    const transport = guest["transport"]!;
+    const send = transport.send.bind(transport);
+    transport.send = (data, to, reliable = false) => {
+      if (reliable) send(data, to, reliable);
+    };
+    const heard: string[] = [];
+    r.host["game"].resetLobbyCar = (car) => void heard.push(`reset of car ${car}, he sits in ${r.tables[0]!.carOf(1)}`);
+    guest.sendAct(ACT.getOut, exitDoorArg(DRIVER_SIDE), FAR_OFF, { x: 0, y: 1, z: 0 });
+    guest.requestRespawn();
+    r.step(15);
+    expect(heard.join("; "), "resets the host heard, and where he sat by then").toBe("reset of car 1, he sits in -1");
+  });
+
   it("when a guest far from every door asks to get in, then he is refused: nothing changes on any machine", () => {
     const r = room();
     r.tables[0]!.leave(1);

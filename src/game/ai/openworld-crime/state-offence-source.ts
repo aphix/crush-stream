@@ -1,8 +1,8 @@
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import type { OpenWorldMap } from "../../world/openworld/walk-graph.ts";
-import { CENTIMETRES_PER_METRE, DECISION_HZ, FLAG, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, WITNESS_RADIUS } from "../civilians/civilian-constants.ts";
+import { CENTIMETRES_PER_METRE, DECISION_HZ, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, WITNESS_RADIUS } from "../civilians/civilian-constants.ts";
 import { placeNow } from "../civilians/civilian-leg.ts";
-import type { CityState } from "../civilians/civilian-state.ts";
+import { isRunDown, type CityState } from "../civilians/civilian-state.ts";
 import type { CrowdPoses } from "../civilians/crowd-poses.ts";
 import { crimePlaceOf, isWanted } from "../civilians/society-crime.ts";
 import type { Spot, Walk } from "./offence-source.ts";
@@ -68,7 +68,7 @@ export class StateOffenceSource {
   }
 
   knocked(resident: number): boolean {
-    return (this.int(resident, RESIDENT_INT.flags) & FLAG.hurt) !== 0;
+    return isRunDown(this.crowd.state, resident);
   }
 
   reportDoneTick(resident: number): number {

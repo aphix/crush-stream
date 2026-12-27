@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { sortByDrawClass } from "../present/draw-order.ts";
+import { sortByProgram } from "../present/draw-order.ts";
 import { GPU_POWER_PREFERENCE, pickRendererKind } from "../kernel/renderer-kind.ts";
 import type { bootWebGpu } from "../present/webgpu-boot.ts";
 import type { loadHdrEnvGpu } from "../present/look-env-gpu.ts";
@@ -16,6 +16,16 @@ const SKIP_DARK = `if ( directLight.visible ) ${RE_DIRECT}`;
 const lightsChunk = THREE.ShaderChunk.lights_fragment_begin;
 if (!lightsChunk.includes(RE_DIRECT)) throw new Error("three's lights_fragment_begin changed: re-check the dark-light skip");
 if (!lightsChunk.includes(SKIP_DARK)) THREE.ShaderChunk.lights_fragment_begin = lightsChunk.replaceAll(RE_DIRECT, SKIP_DARK);
+
+/** three moves `info.render.frame`, its key for "this geometry's buffers were looked at", on between the draw walk and the shadow pass. Held back for the pass, the pass looks only at what that walk did not. */
+function shareBufferChecksWithShadows({ shadowMap, info }: THREE.WebGLRenderer): void {
+  const drawShadows = shadowMap.render;
+  shadowMap.render = (lights, scene, camera) => {
+    info.render.frame--;
+    drawShadows.call(shadowMap, lights, scene, camera);
+    info.render.frame++;
+  };
+}
 
 /**
  * The page's renderer: sRGB out, ACES at the game's exposure, PCF shadows; its pixel ratio is the Render scale (`PlayerQuality`). The
@@ -35,7 +45,10 @@ export function makeRenderer(canvas: HTMLCanvasElement, onContext?: (gl: WebGL2R
   renderer.toneMappingExposure = 1.45;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
-  renderer.setOpaqueSort(sortByDrawClass);
+  shareBufferChecksWithShadows(renderer);
+  // three makes a new shadow pass for a context that came back; it hears of that first.
+  canvas.addEventListener("webglcontextrestored", () => shareBufferChecksWithShadows(renderer));
+  renderer.setOpaqueSort(sortByProgram((material) => renderer.properties.get(material) as object));
   return renderer;
 }
 

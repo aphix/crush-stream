@@ -1,5 +1,5 @@
 import { hypot2, hypot3 } from "../kernel/physics-core.js";
-import { sightLine, type Sight } from "./spectate-cam.ts";
+import { sightBlocker, sightLine, sightMeets, type Occluder, type Sight } from "./spectate-cam.ts";
 
 /** How far (m) the eye may move from where a car was found hidden before it counts visible again: a solid's corner a metres from the eye swings the line at the car by s · distance / a. */
 const EYE_MOVE_M = 0.1;
@@ -7,8 +7,10 @@ const EYE_MOVE_M = 0.1;
 const CAR_MOVE_M = 0.25;
 /** Frames a car found visible is taken for visible wherever it and the eye go, without a test: a visible verdict only costs a missed skip, so it needs no bound. */
 const RECHECK_FRAMES = 6;
-/** Cars tested a frame (each up to four sight lines); the rest count visible until their turn, so the cost of the test is capped. */
+/** Cars tested a frame along whole sight lines (up to four each); the rest count visible until their turn, so the cost of the test is capped. A car still behind the solids that hid it last is found so for next to nothing, and is not counted. */
 const TESTS_PER_FRAME = 6;
+/** A car's sight lines: to its sphere's centre, top and both sides. */
+const LINES = 4;
 /** A camera that moves this far (m) or turns this much (cosine of the angle) between two reads has cut: no verdict survives it. */
 const CUT_M = 6;
 const CUT_COS = Math.cos((15 * Math.PI) / 180);
@@ -23,11 +25,15 @@ const HIDDEN = 2;
  * A hidden verdict stands only while the eye and the car stay put (`EYE_MOVE_M`, `CAR_MOVE_M`) and no cut came; a car without one, or past its test budget, counts visible.
  */
 export class CarCover {
-  /** Totals since construction: cars tested, sight-line samples taken. */
+  /** Totals since construction: cars tested, samples taken along whole sight lines. */
   tests = 0;
   samples = 0;
   private kept = new Float64Array(0);
   private verdict = new Uint8Array(0);
+  /** Per car, the solid each of its sight lines last met, of `solids` (null: the ground or a wall), and the sample it met it at (0: none yet). */
+  private readonly met: (Occluder | null)[] = [];
+  private metAt = new Int32Array(0);
+  private solids: Sight | null = null;
   private budget = 0;
   private frame = 0;
   private cutFrame = -1;
@@ -65,9 +71,17 @@ export class CarCover {
     const state = this.verdict[i]!;
     if (state === VISIBLE && this.frame - kept[k + 6]! < RECHECK_FRAMES) return false;
     if (state === HIDDEN && hypot3(eye[0]! - kept[k]!, eye[1]! - kept[k + 1]!, eye[2]! - kept[k + 2]!) < EYE_MOVE_M && hypot3(cx - kept[k + 3]!, cy - kept[k + 4]!, cz - kept[k + 5]!) < CAR_MOVE_M) return true;
-    if (this.budget === 0) return false;
-    this.budget--;
-    const hidden = this.test(sight, cx, cy, cz, radius);
+    if (sight !== this.solids) {
+      this.solids = sight;
+      this.metAt.fill(0);
+    }
+    const again = state === HIDDEN && this.behind(i, sight, cx, cy, cz, radius, false);
+    if (!again) {
+      if (this.budget === 0) return false;
+      this.budget--;
+    }
+    this.tests++;
+    const hidden = again || this.behind(i, sight, cx, cy, cz, radius, true);
     kept[k] = eye[0]!;
     kept[k + 1] = eye[1]!;
     kept[k + 2] = eye[2]!;
@@ -87,22 +101,40 @@ export class CarCover {
     verdict.set(this.verdict);
     this.kept = kept;
     this.verdict = verdict;
+    const metAt = new Int32Array(cars * LINES);
+    metAt.set(this.metAt);
+    this.metAt = metAt;
+    while (this.met.length < metAt.length) this.met.push(null);
   }
 
-  /** Every line to the sphere's centre, top and two sides across the view is blocked; the first clear one ends the test. */
-  private test(sight: Sight, cx: number, cy: number, cz: number, radius: number): boolean {
-    this.tests++;
+  /** Every line to car `i`'s sphere is blocked; the first clear one ends the test. `whole` false: only by the solid it last met, no line looked along. */
+  private behind(i: number, sight: Sight, cx: number, cy: number, cz: number, radius: number, whole: boolean): boolean {
     const { eye } = this;
     const dx = cx - eye[0]!;
     const dz = cz - eye[2]!;
     const across = radius / (hypot2(dx, dz) || 1);
-    return this.blocked(sight, cx, cy, cz) && this.blocked(sight, cx, cy + radius, cz) && this.blocked(sight, cx - dz * across, cy, cz + dx * across) && this.blocked(sight, cx + dz * across, cy, cz - dx * across);
+    const line = i * LINES;
+    return (
+      this.blocked(sight, line, cx, cy, cz, whole) &&
+      this.blocked(sight, line + 1, cx, cy + radius, cz, whole) &&
+      this.blocked(sight, line + 2, cx - dz * across, cy, cz + dx * across, whole) &&
+      this.blocked(sight, line + 3, cx + dz * across, cy, cz - dx * across, whole)
+    );
   }
 
-  private blocked(sight: Sight, x: number, y: number, z: number): boolean {
-    const { eye } = this;
-    const n = sightLine(sight, eye[0]!, eye[1]!, eye[2]!, x, y, z);
+  private blocked(sight: Sight, line: number, x: number, y: number, z: number, whole: boolean): boolean {
+    const { eye, met, metAt } = this;
+    const ex = eye[0]!;
+    const ey = eye[1]!;
+    const ez = eye[2]!;
+    const again = metAt[line] === 0 ? 0 : sightMeets(sight, met[line]!, ex, ey, ez, x, y, z, metAt[line]!);
+    if (again > 0) metAt[line] = again;
+    if (again > 0 || !whole) return again > 0;
+    const n = sightLine(sight, ex, ey, ez, x, y, z);
     this.samples += Math.abs(n);
-    return n < 0;
+    if (n >= 0) return false;
+    metAt[line] = -n;
+    met[line] = sightBlocker(sight, ex, ey, ez, x, y, z, -n);
+    return true;
   }
 }

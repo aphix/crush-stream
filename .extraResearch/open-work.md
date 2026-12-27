@@ -16,6 +16,11 @@ reached `main` (with the planned way to bring each in). The landing itself is hi
   (one attempt timed out); the crash cam's second sight line on a sunk hit (ReelView) was timed by ReelView2 at 1.4 to 1.9
   times for a car-to-car pick; the tyre hold's re-round of the shells' normals on a near car (TiltDraw) was not timed. Plan:
   measure all three together with LooseBatch.
+- **Programs a frame, counted 2026-12-27** (node, High, 25 s into a crashed race): 42 switches in the main draw of figure-8, 41 of the city and 47 of the open
+  world by day, each opaque program drawn in one run. What is left are really different shaders (ground, roads, props, facades, paint, trims): order gives no more.
+- **Measured and NOT built: nodes that never draw, out of three's walks.** A frame visits 3,075 nodes in figure-8, 4,404 in the city and 2,509 in the open world (matrices,
+  draw walk and shadow walk together). 736, 1,104 and 571 of those visits are wheel and part seats the batches draw, 120, 149 and 104 are hull boxes and hook lines nobody sees: 27 to
+  28 % fewer visits, an estimated 0.01 to 0.02 ms on a desktop (not timed), so worth a try only if a phone's profile shows the walks.
 - **Stated costs of what is merged, for the owner:** the far clumps (SmallCuts), on a desktop at the full scenery share only:
   at most 30,000 triangles a course, no shadow, one draw a far kind on every race frame (dam-spine start: 206 to 209 draw
   calls, 250k to 280k triangles), about 58 ms more placement at a course's load.
@@ -29,21 +34,25 @@ Each a lane of its own:
   step behind a roof packed by repeated 1.6 m drops. The surface the sim reads is the cage's top to the millimetre; what looked 20 to
   30 cm deep was the seats through a flattened roof (they fold now). Left: `vehicle/belly-ridge.test.ts`'s two todo rows, whose known
   cure (the mid rows on the ridge) spread the Police column's crush.
-- **Small leftovers from the reviews**, for one lane (the first four change the simulation, so they come with a REPLAY entry
+- **Small leftovers from the reviews**, for one lane (the first three change the simulation, so they come with a REPLAY entry
   and a digest re-derivation): one "stands at rest" test for the frame's tilt, the planted hubs' ride and the hub hold,
-  computed once a pass (today: spin for two, hub height for the third, `standsOnHubs` once a held hub); `REST_SPIN` is a third
-  copy of `REST_SPEED`'s value (one constant in `kernel/constants.ts`); the monster that hits the jersey slab head on at 33, 35, 36
+  computed once a pass (today: spin for two, hub height for the third, `standsOnHubs` once a held hub); the monster that hits the jersey slab head on at 33, 35, 36
   or 37 km/h comes to rest standing on its nose (pitch 83 to 86°, asleep), its front hubs 1 to 12 cm inside the slab; at 32 and
   under it falls back, at 34 and over 37 it goes over or back too, and what `barrier.test.ts` reads 1.5 s after a hit is a truck still
   tipping (measured 2026-12-25, `runWall` with `after` 10 s; the sedan, wagon, coupe, pickup and police car had no hub inside
   1.5 s after the hit at 16 to 90 km/h, the hatchback was not read); the derby lift-off judged by how far the escape moved the
   car, not by its top speed; `LooseBatch`'s rows were never seen red (before it merges).
-- **Two rare ones in the open world's people** (found by reading, 2026-12-26, not measured). What a knock frees is free from the
-  tick each peer's brain hears it (the host five ticks after it, somebody who joins later four), and others' decisions read it: her
-  seat (`knockResident`), an arrested person's (`takeIntoCustody`), the car of someone run down (`dropCarLeg`). A decision about the
-  same place within that half second can go another way on a guest; the cure would free all three on the shared reaction tick.
-  And a neighbour picked for a talk is held from then through the visitor's whole walk (`pullOut`): with a shift to go to she can
-  be over an hour late, and is then not sent.
+- **Arms fold into the chest at three of the four holds of a car door** (measured 2026-12-27, the deepest the skin crosses itself at the shoulder, any body, mm: man, woman, suit, stout man): pulling it open 22, 14, 32, 35;
+  pulling it shut 24, 18, 24, 22; shoving it shut 25, 17, 31, 37. Deeper than before the hands were put on the door for the suit (pulling it open 27, shoving it shut 22) and the woman (pulling it open 5), shallower for others. The push from the seat (8, 7, 13, 23) has a row; these have none.
+- **A guest sees an arrested pair jump once** (measured 2026-12-27 on the city's own map, 232 arrests with the cop's car within 30 m): its own law walks the two toward the station until the host's word that they get into the car,
+  and they are then at the car's door at once: 19 m at the median, under 6 in one of ten, over 50 in one of ten, 81 at most. The cure is the host's word of the car at the cuffs, so that every peer walks them to it.
+- **A cop and his suspect late at the patrol car** (same measure): 38 of 270 are not at the car in `CAR_BOARD_SECONDS` and walk to the station instead (80 before 2026-12-27). None of them stands still; probably the car is over the street and the way
+  by the crossings long (not looked at one by one). And 10 of 260 walks to a car and 8 from one still go through another parked car near it (103 and at least 67 before): `FootCops` knows the sidewalks' nodes and the buildings, not the parked cars.
+- **A guest who hears of a knock over 3.5 s late computes another city from then on**, and nothing puts it right but joining again: the
+  society's events are due 6 s after they happen on every machine (`EVENT_LEAD_TICKS`), its plans are made 2 s ahead, and one heard later is applied when it is heard.
+  A drop of the link that long is what it takes. The cure would be a digest of the city sent now and then, and the rows that differ.
+- **Who is late for work** (measured 2026-12-27, 150 people, 32 game days, nobody disturbed): of 88 shifts a day 21 begin over 15 game minutes late (72 on average) and to 19 nobody goes. A neighbour held by a talk (`pullOut`) is
+  2 of them in all 32 days (16 and 62 minutes), so that hold was left as it is; what holds the others was not looked at.
 - **Not looked at:** Needle's worker path in a production build, never run in a browser.
 
 For the owner (decisions, not defects): a passenger is not thrown in a crash and takes the wheel only by his throttle; lit room

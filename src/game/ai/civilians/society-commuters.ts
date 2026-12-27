@@ -1,6 +1,18 @@
 import { DECISION_HZ, FLAG, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
-import type { CityState } from "./civilian-state.ts";
+import { isOffStreet, type CityState } from "./civilian-state.ts";
 import { carStandsAt } from "./society-cars.ts";
+
+/** Whether whoever was on the way to `owner`'s car was run down or arrested before getting in: the trip is off at once, though the rows give it up only at the event's reaction tick. */
+function driverStopped(state: CityState, owner: number, tick: number): boolean {
+  const { ints, events } = state;
+  const leaves = ints[owner * RESIDENT_INT_STRIDE + RESIDENT_INT.carLeaveTick]!;
+  for (let at = 0; at < events.length; at++) {
+    const { subject, reactionDone } = events[at]!;
+    if (reactionDone || subject >= state.capacity || ints[subject * RESIDENT_INT_STRIDE + RESIDENT_INT.carOwner] !== owner) continue;
+    if (state.hiddenFromTick[subject]! < leaves && isOffStreet(state, subject, tick)) return true;
+  }
+  return false;
+}
 
 /**
  * Fills the traffic's two lists from the brain's rows at `tick`, in place (`count` rows each, as many as the arrays hold): every car on the road, from the tick its driver gets in to the tick it is parked, with the places it goes
@@ -18,7 +30,8 @@ export function fillCommuterFeed(
   for (let resident = 0; resident < state.capacity; resident++) {
     const base = resident * RESIDENT_INT_STRIDE;
     if (ints[base + RESIDENT_INT.alive] === 0 || (ints[base + RESIDENT_INT.flags]! & FLAG.hasCar) === 0) continue;
-    const stands = carStandsAt(state, resident, tick);
+    let stands = carStandsAt(state, resident, tick);
+    if (stands === NO_PLACE && driverStopped(state, resident, tick)) stands = ints[base + RESIDENT_INT.carPlace]!;
     if (stands !== NO_PLACE) {
       if (parked.count < parked.resident.length) {
         parked.resident[parked.count] = resident;

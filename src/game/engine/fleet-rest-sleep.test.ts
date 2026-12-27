@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { REST_SPEED } from "../vehicle/car-air-body.ts";
+import { REST_SPEED } from "../kernel/constants.ts";
 import { DT, fleetPair, frames, tick } from "./fleet-rest.test-util.ts";
 
 /**

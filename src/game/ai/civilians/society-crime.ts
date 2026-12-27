@@ -4,6 +4,8 @@ import {
   CRIME_LAG_TICKS,
   CRIME_LEAN,
   EMPLOYED_REFORM_FACTOR,
+  EVENT_KIND,
+  EVENT_LEAD_TICKS,
   FLAG,
   JOB_AGE,
   NEVER_TICK,
@@ -17,7 +19,7 @@ import {
 } from "./civilian-constants.ts";
 import { EVENT_CODE, MOOD, moodHold, moodOfCode } from "./civilian-names.ts";
 import { placeNow } from "./civilian-leg.ts";
-import { markDirty, type CityState } from "./civilian-state.ts";
+import { isOffStreet, isPending, markDirty, type CityState } from "./civilian-state.ts";
 import { carStandsAt } from "./society-cars.ts";
 import { isOutdoorPurpose } from "./society-venues.ts";
 import { LEG_PURPOSES } from "./resident-spine.ts";
@@ -106,7 +108,7 @@ export class CrimeDesk {
     this.posted = new Int32Array(capacity).fill(-1);
   }
 
-  /** Writes the due criminals into `out` and returns how many. */
+  /** Writes the due criminals into `out` and returns how many: those who will still be there when the crime reaches the brain (`EVENT_LEAD_TICKS` on). */
   collect(state: CityState, tick: number, out: Int32Array): number {
     let count = 0;
     for (let resident = 0; resident < state.capacity && count < out.length; resident++) {
@@ -114,9 +116,11 @@ export class CrimeDesk {
       const { ints } = state;
       const purpose = ints[base + RESIDENT_INT.legPurpose]!;
       if (ints[base + RESIDENT_INT.alive] === 0 || crimeKindOf(purpose) === CRIME_KIND.none || ints[base + RESIDENT_INT.crimeTick] !== NEVER_TICK) continue;
-      if ((ints[base + RESIDENT_INT.flags]! & (FLAG.wanted | FLAG.custody | FLAG.hurt)) !== 0) continue;
-      if (tick < ints[base + RESIDENT_INT.arriveTick]! + CRIME_LAG_TICKS || tick >= ints[base + RESIDENT_INT.nextDecisionTick]!) continue;
+      if ((ints[base + RESIDENT_INT.flags]! & (FLAG.wanted | FLAG.custody | FLAG.hurt)) !== 0 || isOffStreet(state, resident, tick)) continue;
+      if (tick < ints[base + RESIDENT_INT.arriveTick]! + CRIME_LAG_TICKS || tick + EVENT_LEAD_TICKS >= ints[base + RESIDENT_INT.nextDecisionTick]!) continue;
       if (this.posted[resident] === ints[base + RESIDENT_INT.departTick] || !targetIsThere(state, resident, purpose, tick)) continue;
+      // Raised already by the host whose city this machine has taken over.
+      if (isPending(state, EVENT_KIND.crime, resident)) continue;
       this.posted[resident] = ints[base + RESIDENT_INT.departTick]!;
       out[count++] = resident;
     }

@@ -1,74 +1,99 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { element } from "./engine-headless.test-util.ts";
-import { openWebGpu } from "./engine-renderer.ts";
+import * as THREE from "three";
+import { beforeEach, describe, expect, it } from "vitest";
+import { element, stubBrowser } from "./engine-headless.test-util.ts";
+import { makeRenderer } from "./engine-renderer.ts";
 
-/** A browser whose adapter answers and whose device request does as `device` says. */
-function stubGpu(device: () => Promise<object>): void {
-  vi.stubGlobal("navigator", { gpu: { requestAdapter: async () => ({ info: { description: "Test GPU" }, features: [], requestDevice: device }) } });
-}
+const LOOKED_AT_EACH_FRAME = 1;
 
-describe("given a page that asks for WebGPU on a browser whose adapter cannot give a device", () => {
-  afterEach(() => vi.unstubAllGlobals());
-
-  it("when the renderer is opened, then it is null before three sees the canvas, and the page says it draws with WebGL", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    stubGpu(() => Promise.reject(new Error("no device")));
-    expect(await openWebGpu(element(), "?gpu=webgpu")).toBeNull();
-    expect(warn.mock.calls.some(([text]) => String(text).includes("drawing with WebGL")), "said").toBe(true);
-    warn.mockRestore();
-  });
-
-  it("when the page does not ask for WebGPU, then no adapter is requested (guard)", async () => {
-    const requested = vi.fn();
-    vi.stubGlobal("navigator", { gpu: { requestAdapter: requested } });
-    expect(await openWebGpu(element(), "")).toBeNull();
-    expect(requested).not.toHaveBeenCalled();
-  });
-});
-
-/** The options each adapter request carried, on a browser of `platform` whose adapter cannot give a device. */
-async function adapterRequests(platform: string): Promise<object[]> {
-  const requested: object[] = [];
-  vi.stubGlobal("navigator", {
-    userAgentData: { platform },
-    gpu: {
-      requestAdapter: async (options: object) => {
-        requested.push(options);
-        return { info: { vendor: "nvidia", architecture: "ada", description: "Test GPU" }, features: [], requestDevice: () => Promise.reject(new Error("no device")) };
-      },
+/** A canvas whose context writes down, in order, each buffer it is sent and each draw. */
+function recordingCanvas(log: string[]): HTMLCanvasElement {
+  const canvas = element();
+  const context = canvas.getContext("webgl2")!;
+  const recorded = new Proxy(context, {
+    get: (target, name) => {
+      const call: unknown = Reflect.get(target, name);
+      if (name !== "bufferSubData" && name !== "drawElements") return call;
+      return (...args: unknown[]) => {
+        log.push(name);
+        return typeof call === "function" ? Reflect.apply(call, target, args) : undefined;
+      };
     },
   });
-  await openWebGpu(element(), "?gpu=webgpu");
-  return requested;
+  return Object.assign(canvas, { getContext: () => recorded });
 }
 
-describe("given a page that asks for WebGPU and gets an adapter", () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    vi.restoreAllMocks();
+/** A box that casts the sun's shadow, and how often its positions were looked at for new data. */
+function watchedCaster(): { box: THREE.Mesh; looks: () => number } {
+  const box = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
+  box.castShadow = true;
+  let looks = 0;
+  Object.defineProperty(box.geometry.getAttribute("position"), "version", { get: () => (looks++, 0) });
+  return { box, looks: () => looks };
+}
+
+describe("given the page's renderer and a sunlit scene with one box that casts a shadow", () => {
+  let renderer: THREE.WebGLRenderer;
+  let scene: THREE.Scene;
+  let camera: THREE.PerspectiveCamera;
+
+  beforeEach(() => {
+    stubBrowser();
+    renderer = makeRenderer(element());
+    scene = new THREE.Scene();
+    camera = new THREE.PerspectiveCamera();
+    camera.position.z = 5;
+    const sun = new THREE.DirectionalLight();
+    sun.castShadow = true;
+    scene.add(sun);
   });
 
-  it("when the browser is Chrome on Windows, then the adapter is asked for with no power preference, since Chrome ignores it and warns", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    const requests = await adapterRequests("Windows");
-    expect(requests, "adapter requests made").toHaveLength(1);
-    expect(Object.keys(requests[0]!), "options on Windows").toHaveLength(0);
+  it("when the scene's own hook moves the box's vertices as each frame starts, as the cars' batches do, then they go up before the shadow is drawn from them, every frame", () => {
+    const log: string[] = [];
+    const recording = makeRenderer(recordingCanvas(log));
+    const box = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
+    box.castShadow = true;
+    scene.add(box);
+    recording.render(scene, camera);
+    scene.onBeforeRender = () => (box.geometry.getAttribute("position").needsUpdate = true);
+    for (let frame = 1; frame <= 3; frame++) {
+      recording.render(new THREE.Scene(), camera);
+      log.length = 0;
+      recording.render(scene, camera);
+      expect(log.join(), `frame ${frame}: the vertices, then the shadow's draw and the box's`).toBe("bufferSubData,drawElements,drawElements");
+    }
   });
 
-  it("when the browser is Chrome on Linux, then the adapter is asked for the high-performance GPU", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    const requests = await adapterRequests("Linux");
-    expect(requests, "adapter requests made").toHaveLength(1);
-    expect(Reflect.get(requests[0]!, "powerPreference"), "power preference off Windows").toBe("high-performance");
+  it("when the page has lost its context and got it back, then the box's vertices are still looked at once a frame, not once a pass", () => {
+    const restored: (() => void)[] = [];
+    const canvas = Object.assign(element(), { addEventListener: (name: string, heard: () => void) => void (name === "webglcontextrestored" && restored.push(heard)) });
+    const page = makeRenderer(canvas);
+    for (const heard of restored) heard();
+    const { box, looks } = watchedCaster();
+    scene.add(box);
+    page.render(scene, camera);
+    page.render(new THREE.Scene(), camera);
+    const before = looks();
+    page.render(scene, camera);
+    expect(looks() - before, "looks at the box's vertices in a frame").toBe(LOOKED_AT_EACH_FRAME);
   });
 
-  it("when the adapter answers, then its vendor, architecture and description are logged once", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    const info = vi.spyOn(console, "info").mockImplementation(() => {});
-    await adapterRequests("Linux");
-    const lines = info.mock.calls.map(([text]) => String(text)).filter((text) => text.startsWith("WebGPU adapter:"));
-    expect(lines, "adapter lines logged").toHaveLength(1);
-    expect(lines[0], "what the line names").toContain('vendor "nvidia", architecture "ada", description "Test GPU"');
-    info.mockRestore();
-  });
+  const cases = [
+    { it: "when a frame draws the box and its shadow, then its vertices are looked at for new data once, not once a pass", offCamera: false },
+    { it: "when the box stands behind the camera and only its shadow is drawn, then its vertices are still looked at every frame", offCamera: true },
+  ];
+
+  for (const testCase of cases) {
+    it(testCase.it, () => {
+      const { box, looks } = watchedCaster();
+      if (testCase.offCamera) camera.lookAt(0, 0, 10);
+      scene.add(box);
+      renderer.render(scene, camera);
+      expect(renderer.info.render.calls, "draws of the first frame: the shadow's, and the box's own when the camera sees it").toBe(testCase.offCamera ? 1 : 2);
+      // A frame ends in post passes, each a render of its own.
+      renderer.render(new THREE.Scene(), camera);
+      const before = looks();
+      renderer.render(scene, camera);
+      expect(looks() - before, "looks at the box's vertices in the second frame").toBe(LOOKED_AT_EACH_FRAME);
+    });
+  }
 });

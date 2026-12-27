@@ -252,11 +252,17 @@ export class OnFootDirector {
     if (!placed) this.host.respawn();
   }
 
+  /** A guest's R at the wheel is on its way to the host, which seats him. */
+  resetSent(): void {
+    this.ride.dropOut();
+  }
+
   /** The trip on foot is over: he is at the wheel of car `car`, with no walker on the street. */
   private sitAtWheel(car: number): void {
     const { ragdolls, seat } = this.host;
     ragdolls.stopWalker();
     this.reset();
+    this.ride.atWheel();
     seat.focus(car);
     seat.mode = "drive";
   }
@@ -270,6 +276,7 @@ export class OnFootDirector {
     if (this.flow.active || !this.host.openWorld() || !this.host.available() || seat.mode !== "drive" || seat.carIndex !== e.car) return false;
     if (ragdolls.ejectWalker(e, this.host.cars()) < 0) return false;
     this.flow.thrownOut(e.car);
+    this.ride.dropOut();
     seat.esc();
     this.cam.unframe();
     this.refusal = null;
@@ -294,9 +301,21 @@ export class OnFootDirector {
     if (desk !== null && desk.myCar() >= 0) desk.askOut();
   }
 
-  /** His cop leads him to (x, z): his walker walks there until a patrol car takes him. */
+  /** His cop leads him to (x, z): his walker walks there until a patrol car takes him; let out again of one that found no way, he stands there first. */
   lead(x: number, z: number): void {
+    if (this.flow.phase === "arrested" && !this.host.ragdolls.walker.active) this.standOut(x, z, 0, this.flow.car);
     this.steer.lead(x, z);
+  }
+
+  /** He stands on foot at (x, z) facing `yaw`, the seat on `car`; false when no walker can be started. */
+  private standOut(x: number, z: number, yaw: number, car: number): boolean {
+    const { ragdolls, seat } = this.host;
+    this.endView();
+    ragdolls.stopWalker();
+    const ground = activeGround().heightAt(x, z);
+    _spot.set(x, ground === NO_FLOOR ? 0 : ground, z);
+    seat.focus(car);
+    return ragdolls.startWalker(_spot, yaw, { cop: false, look: this.host.look() }) >= 0;
   }
 
   /** Patrol car `carIndex` has him aboard: his walker is gone from the street and the camera follows the car. */
@@ -309,24 +328,18 @@ export class OnFootDirector {
 
   /** The law sets him down at (x, z) facing `yaw`: he stands there, his own car brought to the road nearest (it stays where it is while another player drives it), and the controls are his again. */
   deliver(x: number, z: number, yaw: number): void {
-    const { ragdolls, seat } = this.host;
     if (this.flow.phase !== "arrested") return;
     // After a ride the car brought to him is the one he last drove, not the one he rode in.
     const car = this.ride.rode ? this.host.drivenCar() : this.flow.car;
     if (this.host.runsCars() && this.host.desk()?.drivenByOther(car) !== true && !this.host.freshCarNear(car, x, z, yaw)) this.host.respawn();
-    this.endView();
-    ragdolls.stopWalker();
-    const ground = activeGround().heightAt(x, z);
-    _spot.set(x, ground === NO_FLOOR ? 0 : ground, z);
-    seat.focus(car);
     this.flow.car = car;
     this.ride.rode = false;
-    if (ragdolls.startWalker(_spot, yaw, { cop: false, look: this.host.look() }) >= 0) {
+    if (this.standOut(x, z, yaw, car)) {
       this.flow.released();
       return;
     }
     this.reset();
-    seat.mode = "drive";
+    this.host.seat.mode = "drive";
   }
 
   /** The car that is his when he leaves a room he was a guest in: the one he is climbing out of or into, else the one he sits in (as a passenger too), else the one he last drove. */
@@ -571,6 +584,8 @@ export class OnFootDirector {
     this.settle(wallDt);
     if (!flow.active) {
       this.ride.follow();
+      const { carIndex } = this.host.seat;
+      if (this.host.guest() && this.host.cars()[carIndex] !== undefined && this.ride.unseated(wallDt)) this.begin("exitStarted", carIndex);
       return;
     }
     const { ragdolls } = this.host;
@@ -617,11 +632,20 @@ export class OnFootDirector {
   /** In the seat: he leaves the pool and the wheel of car `index`, the one he left, is in his hands. */
   private seated(index: number): void {
     const { ragdolls, seat } = this.host;
+    const desk = this.host.desk();
+    // The seat was taken from him as he climbed (the car's driver was thrown out): he stands at its door.
+    if (desk !== null && desk.myCar() < 0) {
+      this.flow.thrownOut(index);
+      seat.focus(index);
+      this.ride.gotOut();
+      this.cam.unframe();
+      return;
+    }
     this.endView();
     ragdolls.stopWalker();
     // Back in a car his driver was thrown out of: he is its driver again. In the open world the seat table has seated him (`OpenWorldSeats.getIn` made it driven again); a client's car elsewhere is the host's to say, so for him it is the reset a driver has.
     const car = this.host.cars()[index];
-    if (!this.ride.passenger && car && car.driverOut !== null && this.host.desk() === null) {
+    if (!this.ride.passenger && car && car.driverOut !== null && desk === null) {
       if (this.host.runsCars()) car.driverOut = null;
       else this.host.respawn();
     }
@@ -643,6 +667,7 @@ export class OnFootDirector {
 
   /** A guest waits for the host: begins what its answer allows, or shows why it was refused. In custody he begins nothing and gives up a seat the answer gave him. */
   private settle(wallDt: number): void {
+    if (this.host.guest() && this.flow.phase === "onFoot") this.ride.shedSeat(wallDt);
     if (this.ride.wheelGiven()) {
       this.takeGivenWheel();
       return;

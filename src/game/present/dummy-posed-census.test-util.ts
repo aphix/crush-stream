@@ -404,6 +404,20 @@ function readHems(rest: Posed, posed: Posed): HemReading {
   return reading;
 }
 
+/** The deepest the skin crosses itself (mm) at `joint`, as `poseCensus` reads it, off the triangles of the parts the joint is between alone: for a row that reads many moments. */
+export function jointCrossingMm(figure: Figure, rest: Posed, posed: Posed, joint: keyof typeof JOINT_BONES): number {
+  const bones = figure.mesh.geometry.getAttribute(BONES_ATTRIBUTE).array as Float32Array;
+  const parts = JOINT_BONES[joint].flat();
+  const index: number[] = [];
+  for (let t = 0; t < posed.index.length; t += 3) {
+    const corners = posed.index.slice(t, t + 3);
+    if (corners.every((v) => parts.includes(primaryBone(bones, v)))) index.push(...corners);
+  }
+  const joints = Object.fromEntries(JOINT_NAMES.map((name) => [name, blankJoint()])) as Record<JointName, JointReading>;
+  readCrossings(rest, { ...posed, index }, bones, joints, {});
+  return joints[joint].deepestMm;
+}
+
 /** The census of `figure` as `posed` against the same figure standing (`rest`): the welded-edge census of what is drawn, then the cracks, the joints and the hems. */
 export function poseCensus(figure: Figure, rest: Posed, posed: Posed): PoseCensus {
   const bones = figure.mesh.geometry.getAttribute(BONES_ATTRIBUTE).array as Float32Array;

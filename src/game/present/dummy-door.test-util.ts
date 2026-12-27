@@ -2,7 +2,9 @@ import type * as THREE from "three";
 import { CAR_DOOR } from "../ai/civilians/civilian-car-door.ts";
 import { doorSkinZ, makeDoorGeometry } from "../vehicle/car-door-mesh.ts";
 import { DOOR_GLASS_SEAT, makeSideGlass } from "../vehicle/car-glass.ts";
+import { drawnSideX, glassX, sampleSlice } from "../vehicle/car-mesh.ts";
 import type { BodyStyle } from "../vehicle/car-variants.ts";
+import { cellI, cellJ, type DrawnField, NX, NZ } from "../vehicle/drawn-body.test-util.ts";
 import { PARTS } from "./ragdoll-body.ts";
 
 /** One height of the shut driver's door, from its hinge (m): its rear and front edges along the car, and how far out its outer face is at each. */
@@ -37,6 +39,59 @@ function sliceOf(geometry: THREE.BufferGeometry, dx: number, dy: number, dz: num
   const rear = Math.min(...cut.map(([z]) => z));
   const front = Math.max(...cut.map(([z]) => z));
   return { rear, front, rearX: Math.max(...cut.filter(([z]) => z < rear + EDGE_ROLL_M).map(([, x]) => x)), frontX: Math.max(...cut.filter(([z]) => z > front - EDGE_ROLL_M).map(([, x]) => x)) };
+}
+
+/** A car's side, post and trim, is this thick (m); a seated driver's feet reach this far ahead (m) under the dash, up to this high. */
+const SIDE_M = 0.12;
+/** Within this (m) of the side's faces a body only touches it. */
+const SIDE_GRAZED_M = 0.015;
+const FOOTWELL = { front: 1.15, top: 0.6 } as const;
+
+/**
+ * A car with its driver's door open, against people about that door in its space (m: `x` out on the driver's side, `z` ahead): how far a point is in what they may not go through. `field` is the car's drawn height
+ * field, shut (`drawnField`): the open door is `DriverDoor`'s.
+ */
+export class CarShell {
+  private readonly style: BodyStyle;
+  private readonly field: DrawnField;
+
+  constructor(style: BodyStyle, field: DrawnField) {
+    this.style = style;
+    this.field = field;
+  }
+
+  /** The car's side at (`y`, `z`): its body's, over the belt its glass's. */
+  private sideAt(y: number, z: number): number {
+    return y > sampleSlice(z, this.style.profile).yBelt ? glassX(z, y, this.style) : drawnSideX(z, y, this.style);
+  }
+
+  /** How deep (mm) a point is in the roof, a window, the hood or the engine under it; 0 on the street, in the cabin, in the door's opening and in the side about it. */
+  mmIn(x: number, y: number, z: number): number {
+    const { rocker, windshield } = this.style;
+    const [i, j] = [cellI(x), cellJ(z)];
+    if (y <= rocker.y || i < 0 || j < 0 || i >= NX || j >= NZ) return 0;
+    const top = this.field.top[j * NX + i]!;
+    const edge = this.sideAt(y, z) - Math.abs(x);
+    if (!(top > 0) || edge <= 0) return 0;
+    if (y > top) return 1000 * Math.min(y - top, edge);
+    const underHood = y < FOOTWELL.top ? z - FOOTWELL.front : z - windshield.base[0];
+    return underHood > 0 ? 1000 * Math.min(underHood, top - y, edge) : 0;
+  }
+
+  /** How far (mm) past the door's opening, ahead of it or behind it, a point goes through the car's side; 0 for one that is not in the side. */
+  mmPastOpening(x: number, y: number, z: number): number {
+    const { door, rocker } = this.style;
+    const edge = this.sideAt(y, z) - Math.abs(x);
+    if (y <= rocker.y || edge <= SIDE_GRAZED_M || edge >= SIDE_M - SIDE_GRAZED_M) return 0;
+    return 1000 * Math.max(0, z - door.aperture[1], door.aperture[0] - z);
+  }
+
+  /** Whether a point is in the door's opening, between the side's outer face and its inner one. */
+  isInDoorway(x: number, y: number, z: number): boolean {
+    const { door, rocker } = this.style;
+    const edge = this.sideAt(y, z) - x;
+    return y > rocker.y && z > door.aperture[0] && z < door.aperture[1] && edge > 0 && edge < SIDE_M;
+  }
 }
 
 /**
