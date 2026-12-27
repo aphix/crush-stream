@@ -80,8 +80,40 @@
     }
   },
   {
+    "name": "activity_carInLed",
+    "description": "a suspect put into a patrol car by the cop leading her (a 1.8 s clip). Read by ai/openworld-crime/car-boarding.ts#suspectAtDoor.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "activity_carOut",
     "description": "getting out of a car (a 2.4 s clip). Read by ai/civilians/society-activity.ts#readWalk.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "activity_carOutLed",
+    "description": "a suspect let out of a patrol car by the cop leading her (a 1.6 s clip). Read by ai/openworld-crime/car-boarding.ts#suspectAtDoor.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -416,7 +448,7 @@
   },
   {
     "name": "event_arrestAlight",
-    "description": "the patrol car arrived at the station.",
+    "description": "an arrested resident and her cop start getting out of a patrol car.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -437,7 +469,7 @@
   },
   {
     "name": "event_arrestRide",
-    "description": "an arrested resident driven off in a patrol car.",
+    "description": "an arrested resident and her cop start getting into a patrol car.",
     "parameters": {
       "type": "object",
       "properties": {
