@@ -13,6 +13,7 @@ import { addHidden, BODY_KIND, type BodyFrame } from "../net/body-codec.ts";
 import { writePoseRows, type OpenWorldShared } from "./openworld-shared.ts";
 import { personOf } from "./people-index.ts";
 import type { FootArrestPorts, LineOfSight } from "../ai/openworld-crime/offence-source.ts";
+import { NuisanceWatch } from "../ai/openworld-crime/nuisance-watch.ts";
 import { StateOffenceSource } from "../ai/openworld-crime/state-offence-source.ts";
 import { TrafficPatrolPorts, type TrafficApi } from "../ai/openworld-crime/traffic-patrol-ports.ts";
 import { TrafficSignals } from "../ai/openworld-crime/traffic-signals.ts";
@@ -29,6 +30,13 @@ import type { OpenWorldMap } from "../world/openworld/walk-graph.ts";
 
 /** Where an actor on foot stands (m, the ground's height included), which way he faces (rad) and how he moves (m/s: his walker's own velocity, which the law judges his pace by). */
 export type ActorPlace = { x: number; y: number; z: number; heading: number; velocityX: number; velocityZ: number };
+
+/** A player whose torso is this far (m) over the ground a car stands on, within `ON_CAR_M` of its middle, is up on it. */
+const ON_CAR_UP = 1.6;
+const ON_CAR_M = 1.8;
+/** Somebody this near (m) sees him play the fool, one of them every so often (s). */
+const FOOL_SEEN_M = 14;
+const FOOL_EVERY_S = 8;
 
 /** The foot cops' drawing: the crowd art over their own poses. */
 type CopArt = {
@@ -87,6 +95,9 @@ export class OpenWorldLaw {
   /** Per actor, the way he last moved (a unit vector): which way he faces while he stands still. */
   private readonly facingX = new Float64Array(PLAYER_ACTORS);
   private readonly facingZ = new Float64Array(PLAYER_ACTORS).fill(1);
+  private readonly nuisances: NuisanceWatch;
+  /** The crowd second somebody last saw a player play the fool. */
+  private fooledAt = -Infinity;
   private shoveSeconds: number;
   /** The crowd second of the last overlay: the stride of a drawn cop advances by the time since. */
   private lastOverlay = 0;
@@ -124,6 +135,13 @@ export class OpenWorldLaw {
       },
       seed,
     );
+    this.nuisances = new NuisanceWatch({
+      state: crowd.state,
+      poses: crowd.poses,
+      cops: this.scene.copPoses,
+      copSees: (x, z) => this.scene.foot.copWhoSees(x, z) >= 0,
+      sentHome: (resident, seconds) => crowd.raiseEvent(EVENT_KIND.sentHome, resident, seconds),
+    });
     this.unlisten = traffic?.onRedLightRun((carIndex, x, z) => void this.scene.reportRedLight(carIndex, x, z)) ?? null;
     this.art = ports.makeArt(FOOT_COP_COUNT);
     crowd.overlay = (poses, crowdSeconds, authority) => {
@@ -137,6 +155,10 @@ export class OpenWorldLaw {
       this.scene.heardPoses = heard;
       this.scene.stoops = crowd.stoops;
       this.scene.step(crowdSeconds, authority, poses, ports.cars());
+      if (authority) {
+        this.nuisances.step(crowdSeconds);
+        this.noteFooling(crowdSeconds);
+      }
       if (heard) {
         const dt = Math.max(0, crowdSeconds - this.lastOverlay);
         shared.poseRows(shared.frame, BODY_KIND.civilian, poses, false, crowdSeconds, dt);
@@ -206,6 +228,41 @@ export class OpenWorldLaw {
       }
       this.scene.setFoot(there, place.x, place.z, facingX[actor]!, facingZ[actor]!, there ? speed : 0, actor);
     }
+  }
+
+  /** Host: a player up on a car makes a fool of himself, and the walker nearest him sees it (`EVENT_KIND.antics`): she joins in, or laughs. */
+  private noteFooling(seconds: number): void {
+    if (seconds - this.fooledAt < FOOL_EVERY_S) return;
+    const { place } = this;
+    const cars = this.ports.cars();
+    for (let actor = 0; actor < PLAYER_ACTORS; actor++) {
+      if (!this.ports.actorPlace(actor, place)) continue;
+      let isUp = false;
+      for (let at = 0; at < cars.length && !isUp; at++) {
+        const { position } = cars[at]!.group;
+        isUp = !cars[at]!.stored && place.y - position.y > ON_CAR_UP && hypot2(position.x - place.x, position.z - place.z) < ON_CAR_M;
+      }
+      const witness = isUp ? this.nearestWalker(place.x, place.z) : -1;
+      if (witness < 0) continue;
+      this.fooledAt = seconds;
+      this.crowd.raiseEvent(EVENT_KIND.antics, witness, seconds);
+      return;
+    }
+  }
+
+  /** The civilian on foot nearest (x, z) within `FOOL_SEEN_M`, -1 for none. */
+  private nearestWalker(x: number, z: number): number {
+    const { poses } = this.crowd;
+    let nearest = -1;
+    let nearestGap = FOOL_SEEN_M;
+    for (let resident = 0; resident < poses.count; resident++) {
+      if (poses.shown[resident] === 0 || poses.speed[resident]! <= 0) continue;
+      const gap = hypot2(poses.x[resident]! - x, poses.z[resident]! - z);
+      if (gap >= nearestGap) continue;
+      nearestGap = gap;
+      nearest = resident;
+    }
+    return nearest;
   }
 
   /** The crowd's log's shoves by players on foot (a `walker` triple follows the push it belongs to) since the last one this law answered: a cop who sees one comes for the one who shoved. */

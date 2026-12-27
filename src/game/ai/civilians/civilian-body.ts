@@ -127,7 +127,19 @@ function stayOf(state: CityState, resident: number): Hour {
 }
 
 function isDrinkingStay(purpose: number): boolean {
-  return purpose === PURPOSE.drink || purpose === PURPOSE.partyGuest || purpose === PURPOSE.okaforParty;
+  return purpose === PURPOSE.drink || purpose === PURPOSE.partyGuest || purpose === PURPOSE.okaforParty || purpose === PURPOSE.nightOut;
+}
+
+/** Her needs at `tick` into `out`: her stay eases them as its kind of place does, and as an eatery does when she is there for a meal, at home or in a bar. */
+export function workOutNeeds(state: CityState, resident: number, tick: number, out = state.scratchNeeds): void {
+  const purpose = intAt(state, resident, RESIDENT_INT.legPurpose);
+  const kind = purpose === NEED.food || purpose === PURPOSE.mealOut ? PLACE_KIND.food : state.index.kindOf[intAt(state, resident, RESIDENT_INT.place)]!;
+  evolveNeeds(state.floats, resident * RESIDENT_FLOAT_STRIDE, intAt(state, resident, RESIDENT_INT.departTick), intAt(state, resident, RESIDENT_INT.arriveTick), tick, kind, out);
+}
+
+/** The needs last worked out into `state.scratchNeeds` are `resident`'s from the leg or stay being written on. */
+export function keepNeeds(state: CityState, resident: number): void {
+  state.floats.set(state.scratchNeeds, resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.needs);
 }
 
 /** The part of a drink's effect a body of this weight feels: the heavier, the less. */
@@ -180,8 +192,7 @@ function petIsBy(state: CityState, resident: number, tick: number): boolean {
 
 /** How much an hour of the need that presses hardest and of an empty purse wear on her at `tick`; work is no need to those without any, and wears on the others while they are at it. */
 function wearPerHour(state: CityState, resident: number, tick: number): number {
-  const place = intAt(state, resident, RESIDENT_INT.place);
-  evolveNeeds(state.floats, resident * RESIDENT_FLOAT_STRIDE, intAt(state, resident, RESIDENT_INT.departTick), intAt(state, resident, RESIDENT_INT.arriveTick), tick, state.index.kindOf[place]!, needsNow);
+  workOutNeeds(state, resident, tick, needsNow);
   needsNow[NEED.work] = 0;
   const pressing = topNeed(needsNow, NEED_WEARS_FROM);
   const worry = pressing < 0 ? 0 : (NEED_WEAR_PER_HOUR * (needsNow[pressing]! - NEED_WEARS_FROM)) / (1 - NEED_WEARS_FROM);

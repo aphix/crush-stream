@@ -10,9 +10,9 @@ import { noteEvent } from "./society-day.ts";
 const BOND_STEP = 128;
 const BOND_MOST = 100;
 /** How many people someone keeps up with; a new one takes the place of whoever she likes least. */
-const FRIEND_SLOTS = 4;
+export const FRIEND_SLOTS = 4;
 /** Liked this much or more, somebody is a friend: asked along of an evening, stood by in a fight. */
-const FRIEND_BOND = 25;
+export const FRIEND_BOND = 25;
 /** What a game day (a year of her life) without them takes off. */
 const FADE_A_DAY = 1;
 /** The friends people start out with: up to this many each, the best of this many looked at, by how near they live (a point for every so many metres) and how near in age (years), and how much the two like each other. */
@@ -27,12 +27,12 @@ function intAt(state: CityState, resident: number, field: number): number {
 }
 
 /** Who is in slot `slot` of `resident`'s friends, -1 for nobody; `bondAt`: how much she likes them. */
-function friendAt(state: CityState, resident: number, slot: number): number {
+export function friendAt(state: CityState, resident: number, slot: number): number {
   const kept = intAt(state, resident, RESIDENT_INT.friend0 + slot);
   return kept < 0 ? -1 : Math.floor(kept / BOND_STEP);
 }
 
-function bondAt(state: CityState, resident: number, slot: number): number {
+export function bondAt(state: CityState, resident: number, slot: number): number {
   const kept = intAt(state, resident, RESIDENT_INT.friend0 + slot);
   return kept < 0 ? 0 : kept % BOND_STEP;
 }
@@ -43,7 +43,7 @@ function slotOf(state: CityState, resident: number, other: number): number {
 }
 
 /** How much `resident` likes `other`, 0 (a stranger, or no longer) to `BOND_MOST`. */
-function bondOf(state: CityState, resident: number, other: number): number {
+export function bondOf(state: CityState, resident: number, other: number): number {
   const slot = slotOf(state, resident, other);
   return slot < 0 ? 0 : bondAt(state, resident, slot);
 }
@@ -67,7 +67,7 @@ function roomFor(state: CityState, resident: number, bond: number): number {
 }
 
 /** `resident` likes `other` more by `by`: a line in her log at `tick` when it makes a friend of a stranger. One of the household is family, not kept here. */
-function warmTo(state: CityState, resident: number, other: number, by: number, tick: number): void {
+export function warmTo(state: CityState, resident: number, other: number, by: number, tick: number): void {
   if (resident === other || intAt(state, resident, RESIDENT_INT.home) === intAt(state, other, RESIDENT_INT.home)) return;
   const known = slotOf(state, resident, other);
   const before = known < 0 ? 0 : bondAt(state, resident, known);
@@ -78,7 +78,7 @@ function warmTo(state: CityState, resident: number, other: number, by: number, t
 }
 
 /** `resident` likes `other` less by `by`. */
-function coolTo(state: CityState, resident: number, other: number, by: number): void {
+export function coolTo(state: CityState, resident: number, other: number, by: number): void {
   const slot = slotOf(state, resident, other);
   if (slot >= 0) keep(state, resident, slot, other, bondAt(state, resident, slot) - by);
 }

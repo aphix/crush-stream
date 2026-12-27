@@ -38,7 +38,7 @@ import { CrowdAftermath } from "./crowd-aftermath.ts";
 import { CrowdEventLog, NO_EVENTS } from "./crowd-event-log.ts";
 import { felledBy, groundUnder, HeardKnocks } from "./crowd-knocks.ts";
 import { buildingAt, nearestNode } from "./crowd-places.ts";
-import { CrowdPlacing, keepOverlaidOut, liftWalkers, type DriverDoors } from "./crowd-placing.ts";
+import { type Bonnets, CrowdPlacing, keepOverlaidOut, liftWalkers, type DriverDoors } from "./crowd-placing.ts";
 import { CrowdWalkers } from "./crowd-walkers.ts";
 import { createCrowdPoses, type CrowdPoses } from "./crowd-poses.ts";
 import type { Stoops } from "../../world/openworld/openworld-stoops.ts";
@@ -59,6 +59,8 @@ export class CivilianCrowd {
   overlay: CrowdOverlay | null = null;
   /** Where a resident the society has getting into or out of her car stands (the traffic's car, the body style's door): none set, and she is not drawn. Every peer fills the same spot: it is a pure function of the brain's rows and the parking space. */
   driverDoors: DriverDoors | null = null;
+  /** The parked cars' bonnets, for whoever dances on one: none set, she dances beside it. */
+  bonnets: Bonnets | null = null;
   /** The rowhomes' stoops: a civilian walking out of or into a door on one is lifted to its step (`feetY`), the same on every peer. None set, the ground is flat. */
   stoops: Stoops | null = null;
   /** What the society says each resident is doing: its own reader, set by a test that needs one the brain does not give yet. */
@@ -141,7 +143,7 @@ export class CivilianCrowd {
     this.authority = authority;
     this.advanceBrain(tickAt(crowdSeconds));
     this.seconds = crowdSeconds;
-    this.placing.fillPoses(crowdSeconds, this.remote.state, this.poses, this.separation, this.driverDoors, this.stoops, this.activityReader);
+    this.placing.fillPoses(crowdSeconds, this.remote.state, this.poses, this.separation, this.driverDoors, this.bonnets, this.stoops, this.activityReader);
     this.separate(crowdSeconds);
     if (this.overlay !== null) {
       this.overlay(this.poses, crowdSeconds, authority);

@@ -215,5 +215,5 @@ export function buildOpenWorldMap(lots: Lots): OpenWorldMap {
   // The street lamps' posts, where the course stands them (`furnitureProps`).
   const lamps = lots.blocks.flatMap((block) => sidesOf(block, geometry).flatMap((side) => lampStations(side).map((along) => sidePoint(side, along, geometry.sidewalk - LAMP_FROM_CURB))));
   const posts = Float32Array.from(lamps.flatMap((lamp) => [lamp.x, lamp.z]));
-  return { graph, places, portals: Int32Array.from([...stops, ...entrances]), halfX: geometry.halfX, halfZ: geometry.halfZ, bins: standing(PREFAB.litterBin), benches: standing(PREFAB.bench), posts };
+  return { graph, places, portals: Int32Array.from([...stops, ...entrances]), halfX: geometry.halfX, halfZ: geometry.halfZ, bins: standing(PREFAB.litterBin), benches: standing(PREFAB.bench), benchYaws: Float32Array.from(props.flatMap((prop) => (prop.prefab === PREFAB.bench ? [prop.yaw] : []))), posts };
 }

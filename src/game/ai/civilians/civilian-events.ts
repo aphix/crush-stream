@@ -43,6 +43,8 @@ import { CityState, logHistory, markDirty, residentName, setClosedUntil, setMood
 import { applyBust, applyCrime, applyJaywalk, applyKnockWitness, applyPush, nearestPlaceTo, raiseFear, reactToCrime, releaseFightPartner, startFight } from "./society-reactions.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { endFight, sendResidentTo } from "./civilian-plan.ts";
+import { applySentHome, catchOn } from "./society-antics.ts";
+import { clearCues } from "./society-cues.ts";
 import { alarmAt, alarmAtKnock, callAmbulanceFor } from "./society-alarm.ts";
 import { dropCarLeg } from "./society-cars.ts";
 import { releaseSeat } from "./society-seats.ts";
@@ -89,13 +91,16 @@ export function queueEvents(state: CityState, postTick: number, events: ArrayLik
   }
 }
 
-/** A knock's, crime's, bust's, jaywalk arrest's or ambulance call's subject is a resident, a wreck's a place with a door, a danger's a walk-graph node, a push's or fight's a packed pair of residents (victim + capacity * (other + 1), other -1: a player); another kind (a lone `alongside`, `walker` or `car` too) is dropped. */
+/** The kinds whose subject is a resident. */
+const NAMES_A_RESIDENT: ReadonlySet<number> = new Set([EVENT_KIND.knock, EVENT_KIND.crime, EVENT_KIND.bust, EVENT_KIND.jaywalk, EVENT_KIND.ambulance, EVENT_KIND.sentHome, EVENT_KIND.antics]);
+
+/** The subject of one of `NAMES_A_RESIDENT` is a resident, a wreck's a place with a door, a danger's a walk-graph node, a push's or fight's a packed pair of residents (victim + capacity * (other + 1), other -1: a player); another kind (a lone `alongside`, `walker` or `car` too) is dropped. */
 function subjectInRange(state: CityState, kind: number, subject: number): boolean {
   if (!Number.isInteger(subject) || subject < 0) return false;
   if (kind === EVENT_KIND.wreck) return subject < state.index.placeCount && state.index.doorNode[subject]! >= 0;
   if (kind === EVENT_KIND.danger) return subject < state.index.nodeCount;
   if (kind === EVENT_KIND.push || kind === EVENT_KIND.fight) return subject < state.capacity * (state.capacity + 1);
-  return (kind === EVENT_KIND.knock || kind === EVENT_KIND.crime || kind === EVENT_KIND.bust || kind === EVENT_KIND.jaywalk || kind === EVENT_KIND.ambulance) && subject < state.capacity;
+  return NAMES_A_RESIDENT.has(kind) && subject < state.capacity;
 }
 
 /** The knocked civilian is out of the neighbourhood's streets and in hospital until `HOSPITAL_TICKS` after the knock, then home: their row says so, whatever they were doing. */
@@ -109,6 +114,7 @@ function knockResident(state: CityState, resident: number, seconds: number, tick
   bandage(state, resident, struck + HOSPITAL_TICKS);
   addStress(state, resident, EVENT_STRESS[EVENT_CODE.knocked]!, struck);
   endFight(state, resident);
+  clearCues(state, resident);
   const onLeg = legPose(state, resident, seconds, state.pose);
   dropCarLeg(state, resident, struck);
   const at = placeNow(state, resident, struck);
@@ -163,6 +169,7 @@ function changeNamed(state: CityState, event: PendingEvent, tick: number): void 
     applyBust(state, subject, seconds);
     releaseFightPartner(state, subject);
   } else if (kind === EVENT_KIND.jaywalk) applyJaywalk(state, subject, seconds);
+  else if (kind === EVENT_KIND.sentHome) applySentHome(state, subject, tick);
 }
 
 /** The others' side of the event: who saw it, phones or takes it up. */
@@ -177,6 +184,7 @@ function drawOthersIn(state: CityState, event: PendingEvent, tick: number): void
     const node = kind === EVENT_KIND.wreck ? state.index.doorNode[subject]! : subject;
     alarmAt(state, nodeX[node]!, nodeZ[node]!, tick, NO_PLACE, LOOK_ON_CRASH_MINUTES, ATTENTION_CRASH);
   } else if (kind === EVENT_KIND.crime) reactToCrime(state, subject, tick);
+  else if (kind === EVENT_KIND.antics) catchOn(state, subject, tick);
   else if (kind === EVENT_KIND.push) applyPush(state, subject, seconds, tick, event.bearing, event.byCar);
   else if (kind === EVENT_KIND.fight) startFight(state, subject % state.capacity, Math.floor(subject / state.capacity) - 1, seconds, tick, event.bearing, event.byCar);
 }

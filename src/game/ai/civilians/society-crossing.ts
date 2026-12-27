@@ -38,6 +38,19 @@ export function planWaits(state: CityState, resident: number, departTick: number
   return state.signals === null ? 0 : askLights(state, resident, state.signals, departTick, departTick, state.ints[base + RESIDENT_INT.decisionCount]!);
 }
 
+/** `resident`, who sets off beside `lead` on the same way at the same pace, waits where he waits: the ticks of it all. */
+export function takeWaits(state: CityState, resident: number, lead: number): number {
+  const { ints } = state;
+  const waits = ints[lead * RESIDENT_INT_STRIDE + RESIDENT_INT.waitCount]!;
+  let total = 0;
+  ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.waitCount] = waits;
+  for (let wait = 0; wait < waits; wait++) {
+    for (const field of [RESIDENT_INT.waitIndex0, RESIDENT_INT.waitTicks0]) ints[resident * RESIDENT_INT_STRIDE + field + wait] = ints[lead * RESIDENT_INT_STRIDE + field + wait]!;
+    total += ints[lead * RESIDENT_INT_STRIDE + RESIDENT_INT.waitTicks0 + wait]!;
+  }
+  return total;
+}
+
 /** The lights ahead are asked again at `tick` on a leg that was held up, for the walker to go on from where she stands: a kerb left behind keeps its wait, one she stands at holds her at least until `tick`. Returns by how many ticks the leg is longer. */
 export function replanWaits(state: CityState, resident: number, tick: number): number {
   if (state.signals === null) return 0;

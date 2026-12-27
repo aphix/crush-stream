@@ -8,8 +8,10 @@ export const SEAT = { hipX: 0, hipZ: 1, yaw: 2, top: 3, standX: 4, standZ: 5, wa
 
 /** The seated clip's feet stand this far (m) ahead of the hips, so hips that go back by it leave the feet where they stood. */
 const HIPS_BACK = 0.3;
+/** How high (m) a bench's seat is. */
+export const BENCH_TOP = 0.48;
 /** A bench (m, its front along its local +x): its seat runs to 0.245, a standing body clears it at 0.45. */
-const BENCH = { hip: 0.03, walk: 0.45, along: 0.4, height: 0.48 } as const;
+const BENCH = { hip: 0.03, walk: 0.45, along: 0.4, height: BENCH_TOP } as const;
 /** A café chair (m): its middle, the gap before the table where he stands, and the way in from either end, clear of the set's 0.55 m half depth by a body turned sideways. */
 const CHAIR = { hip: 0.62, stand: 0.47, walk: 0.9, height: 0.47 } as const;
 /** The plaza ring (m from its middle): its stone runs to 5.75. */

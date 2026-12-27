@@ -1,7 +1,7 @@
 import { detAtan2, detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { drawnAt, setAside } from "./civilian-aside.ts";
-import { bandage, bruise, drunkOf, noteSleep, settleBody, stressOf } from "./civilian-body.ts";
+import { bandage, bruise, drunkOf, keepNeeds, noteSleep, settleBody, stressOf, workOutNeeds } from "./civilian-body.ts";
 import { dayOf, tickAt } from "./civilian-clock.ts";
 import {
   ASIDE_SECONDS,
@@ -28,7 +28,6 @@ import {
   JOB_AGE,
   MAX_PATH_NODES,
   NEED,
-  NEED_COUNT,
   NEVER_TICK,
   NO_BEARING,
   NO_PLACE,
@@ -50,14 +49,15 @@ import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { legPose, placeNow } from "./civilian-leg.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
-import { endFight, sendResidentTo, standOutside, stayOnArrival } from "./civilian-plan.ts";
+import { endFight, finishFight, sendResidentTo, standOutside, stayOnArrival } from "./civilian-plan.ts";
+import { clearCues } from "./society-cues.ts";
+import { bondOf, FRIEND_BOND } from "./society-friends.ts";
 import { markDirty, residentName, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { fightEndTick } from "./society-activity.ts";
 import { dropCarLeg } from "./society-cars.ts";
 import { crimeKindOf, isAngry } from "./society-crime.ts";
 import { replanWaits } from "./society-crossing.ts";
-import { evolveNeeds } from "./needs.ts";
 import { ageOf, noteEvent } from "./society-day.ts";
 import { releaseSeat } from "./society-seats.ts";
 import { isOutdoorPurpose } from "./society-venues.ts";
@@ -140,7 +140,7 @@ const PART_MINUTES = 12;
 
 function isFriendOf(state: CityState, resident: number, other: number): boolean {
   if (other < 0) return false;
-  return intAt(state, resident, RESIDENT_INT.companion) === other || intAt(state, resident, RESIDENT_INT.partner) === other || intAt(state, resident, RESIDENT_INT.home) === intAt(state, other, RESIDENT_INT.home);
+  return intAt(state, resident, RESIDENT_INT.companion) === other || intAt(state, resident, RESIDENT_INT.partner) === other || intAt(state, resident, RESIDENT_INT.home) === intAt(state, other, RESIDENT_INT.home) || bondOf(state, resident, other) >= FRIEND_BOND;
 }
 
 /** `resident` goes for `against`, who is in a fight with someone else, from the side of the two. */
@@ -311,11 +311,10 @@ function arriveLater(state: CityState, resident: number, later: number): void {
   ints[base + RESIDENT_INT.nextDecisionTick] = arrive + left;
 }
 
-/** Holds `resident`'s walk for a fight at (x, z): she comes `back` ticks of it back, fights, and at the end walks on from there. */
-function holdWalk(state: CityState, resident: number, tick: number, back: number, x: number, z: number): void {
+/** Holds `resident`'s walk at (x, z) until tick `end` (a fight's, unless told): she comes `back` ticks of it back, and at the end walks on from there. */
+export function holdWalk(state: CityState, resident: number, tick: number, back: number, x: number, z: number, end = tick + FIGHT_BACK_TICKS + FIGHT_TICKS): void {
   const base = resident * RESIDENT_INT_STRIDE;
   const { ints } = state;
-  const end = tick + FIGHT_BACK_TICKS + FIGHT_TICKS;
   const later = end - (tick - back);
   ints[base + RESIDENT_INT.departTick]! += later;
   arriveLater(state, resident, later);
@@ -323,9 +322,20 @@ function holdWalk(state: CityState, resident: number, tick: number, back: number
   setAside(state, resident, x, z, end);
 }
 
-/** The walk of `resident`, held by a fight until `tick`, goes on: the fight is over, and the lights on her way are asked again. */
+/** `resident`'s walk is held no longer than `tick`, in whose step she walks on. */
+export function letGo(state: CityState, resident: number, tick: number): void {
+  const base = resident * RESIDENT_INT_STRIDE;
+  const early = state.ints[base + RESIDENT_INT.asideTick]! - tick;
+  if (early <= 0 || state.ints[base + RESIDENT_INT.pathCount] === 0) return;
+  state.ints[base + RESIDENT_INT.departTick]! -= early;
+  state.ints[base + RESIDENT_INT.asideTick] = tick;
+  arriveLater(state, resident, -early);
+}
+
+/** The walk of `resident`, held until `tick`, goes on: the fight or whatever held her is over, and the lights on her way are asked again. */
 export function walkOn(state: CityState, resident: number, tick: number): void {
-  endFight(state, resident);
+  finishFight(state, resident, tick);
+  state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.act] = 0;
   arriveLater(state, resident, replanWaits(state, resident, tick));
   markDirty(state, resident);
 }
@@ -463,10 +473,11 @@ function takeIntoCustody(state: CityState, resident: number, seconds: number, ti
   const held = state.index.placeByName.get(PLACE_NAMES.policeStation) ?? ints[base + RESIDENT_INT.home]!;
   const was = ints[base + RESIDENT_INT.place]!;
   settleBody(state, resident, struck);
-  evolveNeeds(state.floats, resident * RESIDENT_FLOAT_STRIDE, ints[base + RESIDENT_INT.departTick]!, ints[base + RESIDENT_INT.arriveTick]!, struck, state.index.kindOf[was]!, state.scratchNeeds);
+  workOutNeeds(state, resident, struck);
   releaseSeat(state, resident);
   dropCarLeg(state, resident, struck);
   endFight(state, resident);
+  clearCues(state, resident);
   ints[base + RESIDENT_INT.fromPlace] = held;
   ints[base + RESIDENT_INT.place] = held;
   ints[base + RESIDENT_INT.departTick] = struck;
@@ -476,7 +487,7 @@ function takeIntoCustody(state: CityState, resident: number, seconds: number, ti
   ints[base + RESIDENT_INT.companion] = NO_PLACE;
   ints[base + RESIDENT_INT.nextDecisionTick] = struck + ticks;
   ints[base + RESIDENT_INT.flags] |= FLAG.custody;
-  for (let need = 0; need < NEED_COUNT; need++) state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.needs + need] = state.scratchNeeds[need]!;
+  keepNeeds(state, resident);
   noteSleep(state, resident, ageOf(state, resident, dayOf(struck, state.startHour)));
   noteEvent(state, resident, code, was, struck);
 }

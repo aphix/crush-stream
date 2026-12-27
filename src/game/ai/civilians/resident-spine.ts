@@ -61,7 +61,7 @@ const UTILITY: Launch = ["ai/civilians/civilian-plan.ts#chooseByUtility"];
 const STORY: Launch = ["ai/civilians/civilian-plan.ts#keepAppointment"];
 const CANDIDATE: Launch = ["ai/civilians/civilian-plan.ts#candidateFor"];
 const TABLE: Launch = ["ai/civilians/society-table.ts#considerInteractions"];
-const GROUPS = "ai/civilians/society-groups.ts#";
+const OUTINGS = "ai/civilians/society-outings.ts#";
 
 /** The needs: purposes 0-5, chosen by utility from the need levels; `urge` is the mood code while the need is pressing. */
 export const NEEDS = {
@@ -105,11 +105,11 @@ export const PURPOSES = {
   stormOut: { about: "walks out of a job she has had enough of", label: "walking out of the job", log: "walked out of the job at", mood: M.angry, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/society-work.ts#walkOut"] },
   partFight: { about: "steps in between two who fight", label: "breaking up a fight", log: "broke up a fight outside", mood: M.busy, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/society-reactions.ts#stepIn"] },
   // NightLife
-  meetUp: { about: "waits at a door for the friends she is going out with", label: "meeting friends", log: "went to meet friends at", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: [`${GROUPS}goToMeeting`] },
-  nightOut: { about: "an evening out with friends", label: "a night out with friends", log: "went out with friends to", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: [`${GROUPS}setOut`, `${GROUPS}leadOn`] },
-  mealOut: { about: "the household eats out together", label: "a meal out with the family", log: "went out to eat with the family at", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: [`${GROUPS}takeHouseholdOut`] },
-  homeward: { about: "walks home from an evening or a meal out", label: "the way home", log: "set off home to", mood: NO_MOOD, outdoor: false, drive: false, crime: C.none, launch: [`${GROUPS}breakUp`] },
-  race: { about: "races the others there down the street", label: "a race down the street", log: "raced the others to", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: [`${GROUPS}leadOn`, `${GROUPS}breakUp`] },
+  meetUp: { about: "waits at a door for the friends she is going out with", label: "meeting friends", log: "went to meet friends at", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: [`${OUTINGS}goToMeeting`] },
+  nightOut: { about: "an evening out with friends", label: "a night out with friends", log: "went out with friends to", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: [`${OUTINGS}setOut`, `${OUTINGS}leadOn`] },
+  mealOut: { about: "the household eats out together", label: "a meal out with the family", log: "went out to eat with the family at", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: ["ai/civilians/society-invitations.ts#takeHouseholdOut"] },
+  homeward: { about: "walks home from an evening or a meal out", label: "the way home", log: "set off home to", mood: NO_MOOD, outdoor: false, drive: false, crime: C.none, launch: [`${OUTINGS}breakUp`] },
+  race: { about: "races the others there down the street", label: "a race down the street", log: "raced the others to", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: [`${OUTINGS}leadOn`] },
 } as const satisfies Readonly<Record<string, PurposeRow>>;
 
 /** Needs then purposes: every leg purpose by its code. */
@@ -119,6 +119,7 @@ export const LEG_PURPOSES: readonly PurposeRow[] = [...Object.values(NEEDS), ...
 type ActivityRow = Row & { readonly words: string | null; readonly clip: number; readonly launch: Launch };
 
 const READ = "ai/civilians/society-activity.ts#";
+const ACTS = "ai/civilians/society-act-reader.ts#";
 const LAW: Launch = ["ai/openworld-crime/crime-poses.ts#fillCopPoses"];
 const LED: Launch = ["ai/openworld-crime/car-boarding.ts#suspectAtDoor"];
 const CROWD_WRITES = "ai/civilians/civilian-crowd.ts#writeActivity";
@@ -156,14 +157,14 @@ export const ACTIVITIES = {
   pushPram: { about: "pushing a pram", words: "pushing a pram", clip: 0, launch: [`${READ}readActivity`] },
   pickUp: { about: "bending to the ground to pick something up or set it down", words: "picking something up", clip: 1.6, launch: [`${READ}readActivity`] },
   tossLitter: { about: "dropping something into a bin", words: "using a bin", clip: 1.3, launch: [`${READ}readActivity`] },
-  stagger: { about: "reeling drunk", words: "reeling", clip: 0, launch: [`${READ}readActivity`] },
-  dance: { about: "dancing", words: "dancing", clip: 0, launch: [`${READ}readActivity`] },
-  cheers: { about: "raising a glass to the others", words: "raising a glass", clip: 2.8, launch: [`${READ}readActivity`] },
+  stagger: { about: "reeling drunk", words: "reeling", clip: 0, launch: [`${ACTS}readWalkingAct`] },
+  dance: { about: "dancing", words: "dancing", clip: 0, launch: [`${ACTS}readRoomAct`, `${ACTS}readStreetAct`] },
+  cheers: { about: "raising a glass to the others", words: "raising a glass", clip: 2.8, launch: [`${ACTS}readRoomAct`] },
   sweep: { about: "sweeping with a broom", words: "sweeping up", clip: 0, launch: [`${READ}readActivity`] },
-  sing: { about: "singing out loud in the street", words: "singing", clip: 0, launch: [`${READ}readActivity`] },
-  howl: { about: "howling at the moon", words: "howling at the moon", clip: 0, launch: [`${READ}readActivity`] },
-  hugPost: { about: "hugging a post", words: "hugging a post", clip: 0, launch: [`${READ}readActivity`] },
-  wearBin: { about: "walking about with a bin over the head", words: "wearing a bin", clip: 0, launch: [`${READ}readActivity`] },
+  sing: { about: "singing out loud in the street", words: "singing", clip: 0, launch: [`${ACTS}readWalkingAct`] },
+  howl: { about: "howling at the moon", words: "howling at the moon", clip: 0, launch: [`${ACTS}readStreetAct`] },
+  hugPost: { about: "hugging a post", words: "hugging a post", clip: 0, launch: [`${ACTS}readStreetAct`] },
+  wearBin: { about: "walking about with a bin over the head", words: "wearing a bin", clip: 0, launch: [`${ACTS}readStreetAct`] },
 } as const satisfies Readonly<Record<string, ActivityRow>>;
 
 /**

@@ -162,6 +162,13 @@ function link(state: CityState, first: number, second: number): void {
   state.ints[second * RESIDENT_INT_STRIDE + RESIDENT_INT.partner] = first;
 }
 
+/** Two who are both alone start seeing each other. */
+export function startSeeing(state: CityState, first: number, second: number, tick: number): void {
+  link(state, first, second);
+  noteEvent(state, first, EVENT_CODE.relationship, residentName(state, second), tick);
+  noteEvent(state, second, EVENT_CODE.relationship, residentName(state, first), tick);
+}
+
 /** A man over working age with no partner and another family's name, from the residents after a drawn start. */
 function findMate(state: CityState, woman: number, day: number, pick: number): number {
   const family = intAt(state, woman, RESIDENT_INT.familyName);
@@ -227,9 +234,7 @@ function rollCourtship(state: CityState, woman: number, age: number, rolls: { co
     if (!bearChild(state, woman, mate, day, tick)) return;
     if (partner === NO_PLACE && rolls.marry < MARRY_SHARE) marry(state, woman, mate, tick);
   } else if (mate !== NO_PLACE && diff < RELATIONSHIP_DIFF && partner === NO_PLACE) {
-    link(state, woman, mate);
-    noteEvent(state, woman, EVENT_CODE.relationship, residentName(state, mate), tick);
-    noteEvent(state, mate, EVENT_CODE.relationship, residentName(state, woman), tick);
+    startSeeing(state, woman, mate, tick);
   } else if (diff > RELATIONSHIP_DIFF && partner !== NO_PLACE) {
     state.ints[woman * RESIDENT_INT_STRIDE + RESIDENT_INT.partner] = NO_PLACE;
     state.ints[partner * RESIDENT_INT_STRIDE + RESIDENT_INT.partner] = NO_PLACE;
