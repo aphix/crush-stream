@@ -3,12 +3,12 @@ import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { must } from "../../kernel/must.test-util.ts";
 import { LAYOUT } from "../../world/openworld/openworld-constants.ts";
 import { openWorldGeometry } from "../../world/openworld/openworld-layout.ts";
-import { buildRoadNetwork, junctionIndex } from "../../world/openworld/openworld-roads.ts";
+import { buildRoadNetwork, HEADING, HEADING_COUNT, junctionIndex } from "../../world/openworld/openworld-roads.ts";
 import { OpenWorldTraffic, type DrivenCar } from "./openworld-traffic.ts";
 import { fleetStyle } from "../../scenes/fleet.ts";
 import { KERB_CANDIDATES } from "../../world/openworld/openworld-parking.ts";
 import { AMBULANCE } from "./ambulance.ts";
-import { PERSON_GAP } from "./traffic-constants.ts";
+import { NOSE_OVERHANG, PERSON_GAP } from "./traffic-constants.ts";
 import { AMBULANCE_COLOUR, AMBULANCE_DEPOT_METRES, AMBULANCE_LOAD_SECONDS, AMBULANCE_QUEUE, EVERYDAY_BODIES, KERB_JITTER_SIDE, KERB_KEEP, KERB_REACH } from "./traffic-constants.ts";
 import { LIGHT, lightState, SIGNAL_PHASE } from "./traffic-lights.ts";
 import { kerbSpotsNear, residentSpotAt } from "../../world/openworld/openworld-parking.ts";
@@ -623,11 +623,11 @@ describe("given a resident's car leased for a drive whose rider is due at the fa
 });
 
 describe("given a car told to leave its kerb space while the player's car drives down the street", () => {
-  /** The player's car starts `from` m along the street from the space, at `speed` m/s that way, `offLane` m past the lane's line. `every`: two cars take turns, one passing each `every` s, so the next is on its way as one passes. */
-  type Approach = { from: number; speed: number; offLane?: number; every?: number; siren?: boolean };
+  /** The player's car starts `from` m along the street from the space, at `speed` m/s that way, `offLane` m past the lane's line. `every`: two cars take turns, one passing each `every` s, so the next is on its way as one passes. `crooked`: the car in the space stands turned by this much (rad). */
+  type Approach = { from: number; speed: number; offLane?: number; every?: number; siren?: boolean; crooked?: number };
 
   /** `left`: the second the car is out of its space, Infinity when it still stands there after `seconds`; `held`: whether the space is held then. */
-  function told({ from, speed, offLane = 0, every = Infinity, siren = false }: Approach, seconds = 10): { left: number; held: boolean } {
+  function told({ from, speed, offLane = 0, every = Infinity, siren = false, crooked = 0 }: Approach, seconds = 10): { left: number; held: boolean } {
     const field = quietField();
     if (every !== Infinity) {
       field.cars.push(new KinematicCar());
@@ -655,6 +655,7 @@ describe("given a car told to leave its kerb space while the player's car drives
     must(leased, "a car was leased");
     leased.onCall = siren;
     const car = field.cars[leased.index]!;
+    car.yaw += crooked;
     let left = Infinity;
     runSeconds(field, traffic, clock, seconds, () => {
       approach();
@@ -676,6 +677,29 @@ describe("given a car told to leave its kerb space while the player's car drives
     expect(left, "on the centre line: he passes at 4 s").toBeGreaterThan(4);
     expect(left, "it goes once he is past").toBeLessThan(6);
     expect(told({ from: 80, speed: -20, offLane: 2 * laneOffset }).left, "in the oncoming lane").toBeLessThan(1);
+  });
+
+  it("when it stands crooked in its space and the player comes up its lane at 20 m/s, then it waits until he is past all the same", () => {
+    expect(told({ from: -80, speed: 20, crooked: 0.6 }).left, "he passes at 4 s").toBeGreaterThan(4);
+  });
+
+  it("when a car drives slowly away from beside its space, then it waits until that one is a car's gap ahead", () => {
+    const { left } = told({ from: 1, speed: 4 });
+    expect(left, "the other is 7 m on after 1.5 s").toBeGreaterThan(1.4);
+    expect(left, "it goes then").toBeLessThan(3);
+  });
+
+  it("when a car going its way comes up in the oncoming lane, passing somebody, then it waits until that one is past, since it is coming back into the lane", () => {
+    const { laneOffset } = makeTraffic(quietField(), { movers: 0, kerb: 0 })["context"].network;
+    const { left } = told({ from: -25, speed: 5, offLane: 2 * laneOffset });
+    expect(left, "it passes at 5 s").toBeGreaterThan(5);
+    expect(left, "it goes once that one is past").toBeLessThan(7);
+  });
+
+  it("when a car stands held up in the lane 9 m behind it, then it leaves that one the room to start for a while and only then goes", () => {
+    const { left } = told({ from: -9, speed: 0 }, 30);
+    expect(left, "seconds it waited").toBeGreaterThan(15);
+    expect(left, "it went").toBeLessThan(25);
   });
 
   it("when cars come one after another with 2 s between them, then it waits 20 s for a longer gap and then takes one of those; with 0.7 s between them it takes none", () => {
@@ -1571,10 +1595,62 @@ describe("given cars of the traffic held still in view for longer than they are 
     return ids.map((id, at) => hypot2(run.field.cars[id]!.group.position.x - before[at]!.x, run.field.cars[id]!.group.position.z - before[at]!.z));
   }
 
-  it("when a mover is held 100 s behind a car nobody drives, then it is towed as on the base: a jam that a person does not hold is not waited out in view", () => {
+  it("when a car nobody drives stands in a mover's lane, then the mover goes round it and is never put away", () => {
     const run = lane();
     const body = run.field.cars[run.first]!;
-    run.field.cars[0]!.stand(body.group.position.x + detSin(body.yaw) * AHEAD_M, body.group.position.z + detCos(body.yaw) * AHEAD_M, body.yaw);
+    const [fromX, fromZ, yaw] = [body.group.position.x, body.group.position.z, body.yaw];
+    run.field.cars[0]!.stand(fromX + detSin(yaw) * AHEAD_M, fromZ + detCos(yaw) * AHEAD_M, yaw);
+    let putAway = false;
+    let farthest = 0;
+    runSeconds(run.field, run.traffic, run.clock, HELD_S, () => {
+      putAway ||= body.stored;
+      farthest = Math.max(farthest, (body.group.position.x - fromX) * detSin(yaw) + (body.group.position.z - fromZ) * detCos(yaw));
+    });
+    expect(putAway, "it was put away").toBe(false);
+    expect(farthest, "metres it got along the street").toBeGreaterThan(AHEAD_M + 10);
+  });
+
+  it("when somebody stands on the other side of the street beside a car nobody drives for 100 s, then the mover behind it is not towed in view: it waits, and goes round when he has gone", () => {
+    const run = lane();
+    const body = run.field.cars[run.first]!;
+    const { laneOffset } = run.traffic["context"].network;
+    const [aheadX, aheadZ] = [body.group.position.x + detSin(body.yaw) * AHEAD_M, body.group.position.z + detCos(body.yaw) * AHEAD_M];
+    run.field.cars[0]!.stand(aheadX, aheadZ, body.yaw);
+    run.walkers.x[0] = aheadX + 2 * laneOffset * detCos(body.yaw);
+    run.walkers.z[0] = aheadZ - 2 * laneOffset * detSin(body.yaw);
+    run.walkers.count = 1;
+    runSeconds(run.field, run.traffic, run.clock, SETTLED_S);
+    expect(movedWhile(run, [run.first], HELD_S)[0], "metres it moved while he stood there").toBeLessThan(1);
+    run.walkers.count = 0;
+    expect(movedWhile(run, [run.first], HELD_S / 4)[0], "metres it got once he had gone").toBeGreaterThan(AHEAD_M / 2);
+    expect(body.stored, "it was put away").toBe(false);
+  });
+
+  it("when a player's car stands at the stop bar in front of a mover that is to turn right there, then the mover goes straight on round it at the green and still parks where it was going", () => {
+    const field = quietField();
+    const traffic = new OpenWorldTraffic([], field.ports, new WatchedSight(field.ports), { movers: 1, kerb: 0, patrol: 0, ambulance: 0 }, null);
+    const { network } = traffic["context"];
+    const { laneStart } = traffic.parkingSpots;
+    const junction = junctionIndex(network, 1, 1);
+    const car = traffic.spawnDrivenCar(3, laneStart[junctionIndex(network, 0, 1) * HEADING_COUNT + HEADING.east]! + 1, laneStart[junction * HEADING_COUNT + HEADING.south]! + 3);
+    must(car, "a car was leased");
+    field.cars[0]!.stand(network.junctionX[junction]! - network.stopBar - NOSE_OVERHANG, network.junctionZ[junction]! + network.laneOffset, Math.PI / 2);
+    const body = field.cars[car.index]!;
+    let farthestEast = -Infinity;
+    const run = { field, traffic, clock: new Clock() };
+    runUntil(run, () => {
+      farthestEast = Math.max(farthestEast, body.stored ? -Infinity : body.group.position.x);
+      return car.arrived || car.lost;
+    });
+    expect(car.lost, "it was towed").toBe(false);
+    expect(car.arrived, "it came to its space").toBe(true);
+    expect(farthestEast, "how far east it went: over the junction").toBeGreaterThan(network.junctionX[junction]! + 20);
+  });
+
+  it("when a mover is held 100 s behind a car nobody drives that stands across the road, then it is towed: a jam that a person does not hold and no way leads round is not waited out in view", () => {
+    const run = lane();
+    const body = run.field.cars[run.first]!;
+    run.field.cars[0]!.stand(body.group.position.x + detSin(body.yaw) * AHEAD_M, body.group.position.z + detCos(body.yaw) * AHEAD_M, body.yaw + Math.PI / 2);
     runSeconds(run.field, run.traffic, run.clock, SETTLED_S);
     expect(movedWhile(run, [run.first], 1)[0], "control: it stands behind the parked car").toBeLessThan(0.5);
     const [moved] = movedWhile(run, [run.first], HELD_S);
