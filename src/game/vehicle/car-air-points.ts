@@ -14,7 +14,7 @@ import { CarSurfaces, REACH } from "./car-surfaces.ts";
 import { SAMPLE, sampleAt, type CageFields } from "./car-cage.ts";
 import { cageLift, centreInto, centreLift } from "./car-cage-rig.ts";
 import { HUB_POP_MPS } from "../deform/deform-solve.ts";
-import { POINT_X, POINT_Y, POINT_Z, BELLY_ABSENT, HUBS, TOUCH, RESTITUTION, BOUNCE_V, WALL_CRUSH, MU_BODY, CONTACT_HZ, HOLDING_NY, SIDE_ENTRY_SLICES, SIDE_ENTRY_SLACK, _r, centreOfMass, _dq, _eul, UP, _vp, R, _s, S_PEN, S_POINT_REACH, S_HELD_FROM, S_HELD_TO, SURF_V, N, DIR, TYRE, GRIP, SOFT, SHARE, HUB, SLOT, OWN, FOLLOW, SINK, CLOSING, CUT, GAPV, SPECULATIVE_GAP, CLEAR_ROUND, UNDER, BX, BY, BZ, BRISE, BPATCH, UNREAD, LOCAL, HIT, PQ, MU, TYRE_SAMPLE_GAP, TYRE_ALONG_MAX, GROUND_LIFT_V, body, carrier, pointVel } from "./car-air-body.ts";
+import { POINT_X, POINT_Y, POINT_Z, BELLY_ABSENT, HUBS, TOUCH, RESTITUTION, BOUNCE_V, WALL_CRUSH, MU_BODY, CONTACT_HZ, HOLDING_NY, SIDE_ENTRY_SLICES, SIDE_ENTRY_SLACK, _r, centreOfMass, _dq, _eul, UP, _vp, R, _s, S_PEN, S_HELD_FROM, S_HELD_TO, SURF_V, N, DIR, TYRE, GRIP, SOFT, SHARE, HUB, SLOT, OWN, FOLLOW, SINK, CLOSING, CUT, GAPV, SPECULATIVE_GAP, CLEAR_ROUND, UNDER, BX, BY, BZ, BRISE, BPATCH, UNREAD, LOCAL, HIT, PQ, MU, TYRE_SAMPLE_GAP, TYRE_ALONG_MAX, GROUND_LIFT_V, body, carrier, pointVel } from "./car-air-body.ts";
 
 /** Belly point `i`'s reading at (`BX`, `BY`, `BZ`) for body `slot`: its contact in `HIT`, its rise in `BRISE` and its patch in `BPATCH`. With `travel2` (`pointContact`'s) the far answer is allowed: `C_H`, `C_OWNER` and `C_ARG` are all of `HIT` that is read then, and the return is true. */
 export function readBelly(i: number, slot: number, travel2 = NaN): boolean {
@@ -144,7 +144,7 @@ export function crossedPlanFromSide(hit: Float64Array, pen: number, r: THREE.Vec
  * surface within the slice, a point at most `SPECULATIVE_GAP` above one a row that lets it close that gap and no more. Returns the row
  * count past the last. The points from `bellyFrom` on are a car's belly: read (`BX`, `BRISE`, `BPATCH`) for its edges, no rows. With
  * `gate` a point that stays higher than the static surface and the solids anywhere within its slice's plan travel, by its descent over
- * the slice and a speculative gap, neither meets nor nears it: not asked; one above `bound` (`centredTop`) by that is so without its own
+ * the slice and a speculative gap, neither meets nor nears it: not asked; one above `bound` (the highest under the whole body) by that is so without its own
  * read. With `tops` (a car top within the body's reach) such a point must also stand that clear of the tops its own query would ask
  * (`topsTop` over the same list, `CarSurfaces.near`), and the belly is always read (its edges and ridges lie between its points). A part
  * also meets a prism's side face (`C_H` NO_FLOOR: the depth it is in, out along the face's normal), asks the car tops its caller held
@@ -310,7 +310,10 @@ interface LoadedPoints {
   /** The held underside points' loaded range (`S_HELD_FROM`, `S_HELD_TO`); empty for a wreck. */
   heldFrom: number;
   heldTo: number;
+  /** How far (m) the farthest point stands from the stock centre of mass, lifted. */
   reach: number;
+  /** The middle (x, y, z) and the half extents of the box about every point, in the body's frame. */
+  box: Float64Array;
   x: Float64Array;
   y: Float64Array;
   z: Float64Array;
@@ -319,28 +322,49 @@ interface LoadedPoints {
 
 const LOADED = new WeakMap<DeformableCar, LoadedPoints>();
 
-/**
- * Loads `car`'s body points into the point table: the four hubs (their tyres meet the ground through `wheelContact`), then the cage's
- * vertices (the drawn body as it is crushed and lifted by its class: the points a hit crushes; a wreck's sill samples too), then the belly. A torn-off or shattered
- * panel is no part of the drawn body: its vertices (left at rest in `pos`) are no points. Returns the index of the first belly point; the
- * cage's fit is current (`refitCage`). The tables come from the car's last load (copied back) while nothing they are a function of has changed:
- * the point loop and the belly samples run only for a car whose cage was fitted, lifted or wrecked since.
- */
+/** Loads `car`'s body points (`pointsOf`) into the point table. Returns the index of the first belly point. */
 export function loadPoints(car: DeformableCar): number {
+  const points = pointsOf(car);
+  layPoints(points);
+  return points.bellyFrom;
+}
+
+/** Copies `points` into the point table. */
+export function layPoints(points: LoadedPoints): void {
+  POINT_X.set(points.x);
+  POINT_Y.set(points.y);
+  POINT_Z.set(points.z);
+  BELLY_ABSENT.set(points.absent);
+  _s[S_HELD_FROM] = points.heldFrom;
+  _s[S_HELD_TO] = points.heldTo;
+}
+
+/** The middle and the half extents of `memo`'s points into its `box`. */
+function boxPoints(memo: LoadedPoints): void {
+  for (let axis = 0; axis < 3; axis++) {
+    const at = axis === 0 ? memo.x : axis === 1 ? memo.y : memo.z;
+    let low = Infinity;
+    let high = -Infinity;
+    for (let k = 0; k < at.length; k++) {
+      low = Math.min(low, at[k]!);
+      high = Math.max(high, at[k]!);
+    }
+    memo.box[axis] = (low + high) / 2;
+    memo.box[axis + 3] = (high - low) / 2;
+  }
+}
+
+/**
+ * `car`'s body points: the cage's vertices (the drawn body as it is crushed and lifted by its class: the points a hit crushes; a wreck's sill samples too), then the belly
+ * (the tyres meet the ground through `wheelContact`). A torn-off or shattered panel is no part of the drawn body: its vertices (left at rest in `pos`) are no points. The
+ * cage's fit is current (`refitCage`). They are the car's last ones while nothing they are a function of has changed; fitted afresh, they pass through the point table.
+ */
+export function pointsOf(car: DeformableCar): LoadedPoints {
   car.refitCage();
   const lift = cageLift(car);
   const wreck = car.deform.massActive;
   let memo = LOADED.get(car);
-  if (memo !== undefined && memo.serial === car.cage.serial && memo.fields === car.cage.fields && Object.is(memo.lift, lift) && memo.wreck === wreck) {
-    POINT_X.set(memo.x);
-    POINT_Y.set(memo.y);
-    POINT_Z.set(memo.z);
-    BELLY_ABSENT.set(memo.absent);
-    _s[S_POINT_REACH] = memo.reach;
-    _s[S_HELD_FROM] = memo.heldFrom;
-    _s[S_HELD_TO] = memo.heldTo;
-    return memo.bellyFrom;
-  }
+  if (memo !== undefined && memo.serial === car.cage.serial && memo.fields === car.cage.fields && Object.is(memo.lift, lift) && memo.wreck === wreck) return memo;
   const { pos, panelOn } = car.cage.fields;
   const { vertexCount, vertexGroup, sillCount, heldFrom, heldCount } = car.cage.style;
   const { belly } = car.frame;
@@ -380,9 +404,6 @@ export function loadPoints(car: DeformableCar): number {
     POINT_Z[bellyFrom + k] = z;
     reach2 = Math.max(reach2, x * x + (h - comY) * (h - comY) + z * z);
   }
-  _s[S_POINT_REACH] = Math.sqrt(reach2);
-  _s[S_HELD_FROM] = wreck ? 0 : heldAt;
-  _s[S_HELD_TO] = wreck ? 0 : heldTo;
   const count = bellyFrom + belly.length;
   if (memo === undefined || memo.x.length !== count) {
     memo = {
@@ -394,6 +415,7 @@ export function loadPoints(car: DeformableCar): number {
       heldFrom: 0,
       heldTo: 0,
       reach: 0,
+      box: new Float64Array(6),
       x: new Float64Array(count),
       y: new Float64Array(count),
       z: new Float64Array(count),
@@ -405,17 +427,18 @@ export function loadPoints(car: DeformableCar): number {
   memo.lift = lift;
   memo.wreck = wreck;
   memo.bellyFrom = bellyFrom;
-  memo.heldFrom = _s[S_HELD_FROM]!;
-  memo.heldTo = _s[S_HELD_TO]!;
-  memo.reach = _s[S_POINT_REACH]!;
+  memo.heldFrom = wreck ? 0 : heldAt;
+  memo.heldTo = wreck ? 0 : heldTo;
+  memo.reach = Math.sqrt(reach2);
   for (let k = 0; k < count; k++) {
     memo.x[k] = POINT_X[k]!;
     memo.y[k] = POINT_Y[k]!;
     memo.z[k] = POINT_Z[k]!;
   }
   memo.absent.set(BELLY_ABSENT);
+  boxPoints(memo);
   LOADED.set(car, memo);
-  return bellyFrom;
+  return memo;
 }
 
 /** Loads a part's shape (`LooseShape`: `count` points as offsets from its centre, in its own axes) into the point table, where a car's points go. Returns the index past the last point. */
@@ -658,6 +681,8 @@ export function readTyreSides(car: DeformableCar, n: number, stroke: number): nu
   const spring = (HUB_POP_MPS / stroke) ** 2;
   const wreck = car.deform.massActive;
   unionTops(statics, travel);
+  // Only a prism has a side: over ground with none and no solid about the tyres, no sample stands in one.
+  if (statics.prisms === 0 && UNION_TOP[0] === -Infinity) return n;
   for (let i = 0; i < 4; i++) {
     const r = TYRE_DIM[2 * i]!;
     if (r === 0) continue;

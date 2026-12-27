@@ -268,6 +268,8 @@ type GridSpec = {
 export class Surface {
   /** Patches the scene has, `count` of them (each `P_STRIDE` numbers in `p`, `Q_STRIDE` in `q`). */
   count = 0;
+  /** How many of them are prisms: the only patches with a side a tyre meets. */
+  prisms = 0;
   p = new Float64Array(0);
   q = new Int32Array(0);
   /** Per patch: node heights, crease arrays, per-node surface ids, hills past the grid. */
@@ -536,6 +538,7 @@ export class Surface {
    */
   addPrism(spec: PrismSpec): number {
     const i = this.addPatch(PRISM);
+    this.prisms++;
     const o = i * P_STRIDE;
     const P = this.p;
     const qo = i * Q_STRIDE;
@@ -2199,6 +2202,56 @@ function edgeIn(s: Surface, q: Float64Array, skip: number): boolean {
   return false;
 }
 
+/** Whether grid `i` is the one patch of `s` listed anywhere within the tyre's reach of the query point `q`. */
+function onlyPlain(s: Surface, i: number, q: Float64Array): boolean {
+  if (s.plainOne !== PLAIN_BY_CELL) return s.plainOne === i;
+  const x = q[PQ_X]!;
+  const z = q[PQ_Z]!;
+  const r = FOOT_REACH * _foot[FOOT_SCALE]!;
+  const i1 = Math.floor((x + r) / CELL) - s.cx0;
+  const j1 = Math.floor((z + r) / CELL) - s.cz0;
+  for (let cj = Math.floor((z - r) / CELL) - s.cz0; cj <= j1; cj++) {
+    for (let ci = Math.floor((x - r) / CELL) - s.cx0; ci <= i1; ci++) {
+      const outside = ci < 0 || cj < 0 || ci >= s.cnx || cj >= s.cnz;
+      if ((outside ? s.plainOutside : s.plainCells[cj * s.cnx + ci]!) !== i) return false;
+    }
+  }
+  return true;
+}
+
+/** Whether grid `i` has no step in height over cell (`ci`, `cj`) and its neighbours: a terrain's triangles may step against the road's crease at its seam. */
+function oneSheet(s: Surface, i: number, ci: number, cj: number): boolean {
+  const lat = s.lat[i]!;
+  if (lat.length === 0) return s.latticeCells[i]!.length === 0;
+  const nu = s.q[i * Q_STRIDE + Q_NU]!;
+  if (ci < 1 || cj < 1 || ci + 2 >= nu || cj + 2 >= s.q[i * Q_STRIDE + Q_NV]!) return false;
+  for (let j = cj - 1; j <= cj + 2; j++) for (let c = j * nu + ci - 1; c <= j * nu + ci + 2; c++) if (lat[c] !== lat[c]) return false;
+  return true;
+}
+
+/** The slope's turn (m/m) under which a ring's first arc, the nearest to its bottom, stays under it: the sine of half its angle, less a twentieth for the roundings. */
+const ARC_LEAD = 0.95 * detSin(Math.PI / (4 * STEPS));
+/** A tyre lying flatter than this on its side has no bottom to speak of. */
+const LEAD_MIN = 0.1;
+
+/**
+ * Whether every arc of the footprint reads lower than its ring's bottom, over the ground the hub's query found (no edge within the tyre's reach: `edgeIn`): one grid with no step,
+ * whose slope turns too little there. An arc at angle a stands r(1 - cos a) `lead` under its bottom over the hub's plane, and a slope turned by g gives back at most 2gr sin(a/2).
+ */
+function bottomsLead(q: Float64Array, lead: number): boolean {
+  const s = live.surf;
+  if (s === null || s !== live.statics || _s[S_PFU]! < 0 || !(lead > LEAD_MIN)) return false;
+  if (live.solids !== null && live.solids.prisms < live.solids.count) return false;
+  const i = _s[S_PATCH]!;
+  const o = i * P_STRIDE;
+  const r = FOOT_REACH * _foot[FOOT_SCALE]!;
+  if (s.p[o + P_REACH] !== Infinity || r > s.p[o + P_STEP]! || r > s.p[o + P_STEPV]! || !onlyPlain(s, i, q)) return false;
+  const ci = Math.floor(_s[S_PFU]!);
+  const cj = Math.floor(_s[S_PFV]!);
+  const turn = ARC_LEAD * lead;
+  return oneSheet(s, i, ci, cj) && s.cellBend[i]![cj * (s.q[i * Q_STRIDE + Q_NU]! - 1) + ci]! <= turn * turn;
+}
+
 /** Slack (m) on a height bound: the bilinear reading rounds up to a few ulps past its highest node. */
 const TOP_SLACK = 1e-9;
 
@@ -2805,13 +2858,17 @@ const treadReach: { tops: Surface | null; list: Int32Array; count: number } = { 
 /** Slack (cells) on `noneInReach`'s cell range: a point's own reading of its cell rounds apart from the range's. */
 const CELL_PAD = 1e-6;
 
+/** The farthest a footprint point lies from its hub along the axle (times the tread's `across`) and across it (times the wheel's `scale`): m, at the platform tyre's size. */
+const RING_X = Math.max(...RINGS.map((ring) => Math.abs(ring[0])));
+const RING_R = Math.max(...RINGS.map((ring) => ring[1]));
+
 /**
- * Whether car top `i` of `s` answers none of the points of the square of half side `r` about plan (`x`, `z`) asked by a tyre from height `y`
+ * Whether car top `i` of `s` answers none of the footprint's points (the tyre at `_foot`'s size about `hub`, turned by `axes`), all asked from the hub's height
  * (`live.topCap` 0 there): `offer` finds NaN (no node height or per-node factor on the cell, or off the grid) or a surface above the hub's
  * reach, so it leaves the best as it was. A roof grid alone (no crease, no hills, no disc, its frame's up axis up); read from the nodes as they
- * stand, a cell's lowest node less the greatest drop bounds every height over it. False when it cannot tell.
+ * stand: each less its drop bounds the cells about it from below, and the first one within reach ends the scan. False when it cannot tell.
  */
-function noneInReach(s: Surface, i: number, x: number, z: number, r: number, y: number): boolean {
+function noneInReach(s: Surface, i: number, hub: Float64Array, axes: Float64Array): boolean {
   const qo = i * Q_STRIDE;
   const o = i * P_STRIDE;
   const P = s.p;
@@ -2821,43 +2878,43 @@ function noneInReach(s: Surface, i: number, x: number, z: number, r: number, y: 
   if (s.q[qo + Q_KIND] !== GRID || s.lat[i]!.length > 0 || s.q[qo + Q_SURF2]! >= 0 || P[o + P_RAD2]! > 0 || !(by > 0 && step > 0 && stepV > 0)) return false;
   const nu = s.q[qo + Q_NU]!;
   const nv = s.q[qo + Q_NV]!;
-  // The square in the frame (`gridAt`'s lu, lv): each is least and greatest at the corners its axis components pick.
+  // The tread in the frame (`gridAt`'s lu, lv): the hub's place there, and as far to either side as the axle's reach and the rings' circle show along that axis.
+  const y = hub[1]!;
+  const dx = hub[0]! - P[o + P_OX]!;
   const dy = y - P[o + P_OY]!;
-  const xLo = x - r - P[o + P_OX]!;
-  const xHi = x + r - P[o + P_OX]!;
-  const zLo = z - r - P[o + P_OZ]!;
-  const zHi = z + r - P[o + P_OZ]!;
+  const dz = hub[2]! - P[o + P_OZ]!;
+  const axle = RING_X * _foot[FOOT_ACROSS]!;
+  const ring = RING_R * _foot[FOOT_SCALE]!;
   const ax = P[o + P_AX]!;
   const ay = P[o + P_AX + 1]!;
   const az = P[o + P_AX + 2]!;
   const cx = P[o + P_CX]!;
   const cy = P[o + P_CX + 1]!;
   const cz = P[o + P_CX + 2]!;
-  const uLo = ax * (ax >= 0 ? xLo : xHi) + ay * dy + az * (az >= 0 ? zLo : zHi);
-  const uHi = ax * (ax >= 0 ? xHi : xLo) + ay * dy + az * (az >= 0 ? zHi : zLo);
-  const vLo = cx * (cx >= 0 ? xLo : xHi) + cy * dy + cz * (cz >= 0 ? zLo : zHi);
-  const vHi = cx * (cx >= 0 ? xHi : xLo) + cy * dy + cz * (cz >= 0 ? zHi : zLo);
+  const u = ax * dx + ay * dy + az * dz;
+  const v = cx * dx + cy * dy + cz * dz;
+  const uHalf = axle * Math.abs(ax * axes[0]! + az * axes[2]!) + ring * hypot2(ax * axes[3]! + az * axes[5]!, ax * axes[6]! + az * axes[8]!);
+  const vHalf = axle * Math.abs(cx * axes[0]! + cz * axes[2]!) + ring * hypot2(cx * axes[3]! + cz * axes[5]!, cx * axes[6]! + cz * axes[8]!);
+  const uLo = u - uHalf;
+  const uHi = u + uHalf;
+  const vLo = v - vHalf;
+  const vHi = v + vHalf;
   const i0 = Math.max(0, Math.floor((uLo - P[o + P_U0]!) / step - CELL_PAD));
   const i1 = Math.min(nu - 2, Math.floor((uHi - P[o + P_U0]!) / step + CELL_PAD));
   const j0 = Math.max(0, Math.floor((vLo - P[o + P_V0]!) / stepV - CELL_PAD));
   const j1 = Math.min(nv - 2, Math.floor((vHi - P[o + P_V0]!) / stepV + CELL_PAD));
+  if (i1 < i0 || j1 < j0) return true;
   const nodes = s.nodes[i]!;
   const aux = s.auxs[i]!;
   const drop = P[o + P_DROP]!;
-  let low = Infinity;
-  for (let cj = j0; cj <= j1; cj++) {
-    for (let c = cj * nu + i0; c <= cj * nu + i1; c++) {
-      let cell = Math.min(nodes[c]!, nodes[c + 1]!, nodes[c + nu]!, nodes[c + nu + 1]!);
-      if (aux.length > 0) cell -= Math.max(drop * Math.min(aux[c]!, aux[c + 1]!, aux[c + nu]!, aux[c + nu + 1]!), drop * Math.max(aux[c]!, aux[c + 1]!, aux[c + nu]!, aux[c + nu + 1]!));
-      else cell -= drop;
-      // A NaN cell answers none: it never lowers the bound.
-      if (cell < low) low = cell;
-    }
-  }
-  if (low === Infinity) return true;
-  const lowest = P[o + P_OY]! + Math.min(ay * uLo, ay * uHi) + Math.min(cy * vLo, cy * vHi) + by * low;
   const reach = P[o + P_REACH]!;
-  return lowest > y + (reach > live.topCap ? live.topCap : reach) + TOP_SLACK;
+  const highest = y + (reach > live.topCap ? live.topCap : reach) + TOP_SLACK;
+  const base = P[o + P_OY]! + Math.min(ay * uLo, ay * uHi) + Math.min(cy * vLo, cy * vHi);
+  for (let cj = j0; cj <= j1 + 1; cj++) {
+    // A NaN node (off the body's plan) answers none: it fails the test.
+    for (let c = cj * nu + i0; c <= cj * nu + i1 + 1; c++) if (base + by * (nodes[c]! - (aux.length > 0 ? drop * aux[c]! : drop)) <= highest) return false;
+  }
+  return true;
 }
 
 /**
@@ -2901,10 +2958,6 @@ function tread(hub: Float64Array, axes: Float64Array, skip: number, k: number, o
   _w[C_PZ] = pz;
   take(out, _w, r, k);
 }
-
-/** The farthest (m, any direction) a footprint point lies from its hub: the greatest ring's x (times `across`) and radius (times `scale`) together. */
-const RING_X = Math.max(...RINGS.map((ring) => Math.abs(ring[0])));
-const RING_R = Math.max(...RINGS.map((ring) => ring[1]));
 
 /**
  * Whether the solids hold no patch for any point within `reach` (m) of plan (`x`, `z`): none that every query tests, and every index cell the square spans empty
@@ -2991,6 +3044,8 @@ function wheelContactRead(hub: Float64Array, axes: Float64Array, scale: number, 
   const x = hub[0]!;
   const z = hub[2]!;
   const y = hub[1]!;
+  _foot[FOOT_SCALE] = scale;
+  _foot[FOOT_ACROSS] = across;
   const tops = live.tops;
   treadReach.count = 0;
   if (tops !== null) {
@@ -3003,21 +3058,20 @@ function wheelContactRead(hub: Float64Array, axes: Float64Array, scale: number, 
       const i = tops.always[k]!;
       const o = i * P_STRIDE;
       if (x < P[o + P_MINX]! - r || x > P[o + P_MAXX]! + r || z < P[o + P_MINZ]! - r || z > P[o + P_MAXZ]! + r) continue;
-      if (leftOut(tops, o, tops.q[i * Q_STRIDE + Q_OWNER]!, skip) || noneInReach(tops, i, x, z, r, y)) continue;
+      if (leftOut(tops, o, tops.q[i * Q_STRIDE + Q_OWNER]!, skip) || noneInReach(tops, i, hub, axes)) continue;
       treadReach.list[treadReach.count++] = i;
     }
   }
-  // No top's edge within the tyre's reach: the hub and its footprint never ask the tops.
+  // No top that answers within the tyre's reach: the hub and its footprint never ask the tops.
   _pq[PQ_X] = x;
   _pq[PQ_Z] = z;
   _pq[PQ_Y] = y;
   _pq[PQ_VX] = _motion[MOTION_VX]!;
   _pq[PQ_VZ] = _motion[MOTION_VZ]!;
   _pq[PQ_MOUNT] = treadMount(scale);
-  _foot[FOOT_SCALE] = scale;
-  _foot[FOOT_ACROSS] = across;
-  treadReach.tops = tops !== null && edgeIn(tops, _pq, skip) ? tops : null;
-  const n = treadReach.tops !== null || (live.statics !== null && edgeIn(live.statics, _pq, skip)) || (live.solids !== null && edgeIn(live.solids, _pq, skip)) ? FOOT : BASE;
+  const roofed = tops !== null && edgeIn(tops, _pq, skip);
+  treadReach.tops = roofed && treadReach.count > 0 ? tops : null;
+  const edged = treadReach.tops !== null || (live.statics !== null && edgeIn(live.statics, _pq, skip)) || (live.solids !== null && edgeIn(live.solids, _pq, skip));
   // The footprint turns in the rolling plane to face the surface under the hub: each ring's bottom is then its point nearest that
   // surface, as the drawn tyre's is (a car pitched 10° on three wheels held a rear tyre's shoulder 5 mm off the floor at its body-down point).
   // The footprint's points are all within `reach` of the hub (the axes turn it without stretching): where the solids list nothing there, they are not asked. Off the bake every query is made.
@@ -3026,6 +3080,7 @@ function wheelContactRead(hub: Float64Array, axes: Float64Array, scale: number, 
   normalOf(_w);
   let c = 1;
   let s = 0;
+  let lead = 0;
   if (_w[C_H]! !== NONE) {
     const ny = _w[C_NX]! * axes[3]! + _w[C_NY]! * axes[4]! + _w[C_NZ]! * axes[5]!;
     const nz = _w[C_NX]! * axes[6]! + _w[C_NY]! * axes[7]! + _w[C_NZ]! * axes[8]!;
@@ -3033,8 +3088,11 @@ function wheelContactRead(hub: Float64Array, axes: Float64Array, scale: number, 
     if (len > 1e-9) {
       c = ny / len;
       s = -nz / len;
+      lead = len / _w[C_NY]!;
     }
   }
+  // Beside a roof that answers none, the arcs are asked only where one might read higher than its ring's bottom.
+  const n = edged || (roofed && !(BAKE.on && bottomsLead(_pq, lead))) ? FOOT : BASE;
   out[C_H] = NONE;
   _foot[FOOT_COS] = c;
   _foot[FOOT_SIN] = s;
@@ -3044,7 +3102,7 @@ function wheelContactRead(hub: Float64Array, axes: Float64Array, scale: number, 
   // live reference) every point is asked.
   _foot[FOOT_MARGIN] = n === FOOT ? ARC_RISE * scale : 0;
   _foot[FOOT_TOP] =
-    (treadReach.tops !== null && treadReach.count > 0) || (n === FOOT && !BAKE.on)
+    treadReach.tops !== null || (n === FOOT && !BAKE.on)
       ? Infinity
       : Math.max(live.statics === null ? NONE : staticTop(live.statics, x - r, x + r, z - r, z + r), solidTop(x - r, x + r, z - r, z + r));
   for (let k = 0; k < n; k++) tread(hub, axes, skip, k, out);
