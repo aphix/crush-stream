@@ -339,7 +339,7 @@ export class CrashEngine extends EngineGarage {
     thrownAt: (actor, ray, range) => this.openWorld.thrownAt(actor, ray, range),
     sightClear: (x, y, z, dx, dy, dz, length, radius) => this.ragdolls.sightClear(x, y, z, dx, dy, dz, length, radius),
     lies: (id, x, y, z) => this.openWorld.littered(id, x, y, z),
-    gone: (x, _y, z) => this.openWorld.unlittered(x, z),
+    gone: (x, z) => this.openWorld.unlittered(x, z),
     cityHas: (x, z) => this.openWorld.litterAt(x, z, SAME_THING, _lying),
     carUnder: (x, y, z) => this.carUnder(x, y, z),
     carAt: (car) => this.live()[car]?.group.position ?? null,
@@ -1319,8 +1319,8 @@ export class CrashEngine extends EngineGarage {
 
   /** What lay at `at` is in somebody's hand: it is there no more, the city's litter or one this machine keeps. */
   private takeThing(at: THREE.Vector3): void {
-    this.things.taken(at, SAME_THING);
-    if (this.openWorld.litterAt(at.x, at.z, SAME_THING, _lying) && Math.abs(_lying.y - at.y) < SAME_THING) this.openWorld.unlittered(at.x, at.z);
+    const litter = this.things.taken(at, SAME_THING);
+    if (litter || (this.openWorld.litterAt(at.x, at.z, SAME_THING, _lying) && Math.abs(_lying.y - at.y) < SAME_THING)) this.openWorld.unlittered(at.x, at.z);
   }
 
   /** The small thing nearest (x, z) that somebody whose feet are at `feet` m reaches, into `out`. */

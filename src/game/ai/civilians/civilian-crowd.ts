@@ -29,7 +29,7 @@ import {
   WRECK_SPEED,
 } from "./civilian-crowd-constants.ts";
 import { spotSubject } from "./civilian-events.ts";
-import { heldOf, useOf } from "./civilian-held.ts";
+import { heldOf, tastingOf } from "./civilian-held.ts";
 import type { CivilianRemote } from "./civilian-remote.ts";
 import { CrowdSeparation } from "./civilian-separation.ts";
 import type { CityState } from "./civilian-state.ts";
@@ -318,7 +318,7 @@ export class CivilianCrowd {
     this.heldTick = tick;
     for (let resident = 0; resident < this.separation.capacity; resident++) {
       if (ticked) held[resident] = heldOf(this.state, resident, tick);
-      use[resident] = held[resident] === 0 ? 0 : useOf(held[resident]!, resident, seconds);
+      use[resident] = held[resident] === 0 ? 0 : tastingOf(held[resident]!, resident, seconds);
     }
   }
 

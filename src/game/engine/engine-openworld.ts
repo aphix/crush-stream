@@ -58,7 +58,7 @@ import { OpenWorldClientDoors } from "./engine-openworld-door-clips.ts";
 import { OpenWorldCarDoors } from "./engine-openworld-cars.ts";
 import { BODY_COUNT, copyLook, OpenWorldBodies, type BodyHost } from "./openworld-bodies.ts";
 import { litterSubject } from "../ai/civilians/civilian-events.ts";
-import { CENTIMETRES_PER_METRE, EVENT_KIND } from "../ai/civilians/civilian-constants.ts";
+import { CENTIMETRES_PER_METRE, DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS } from "../ai/civilians/civilian-constants.ts";
 import { NO_FLOOR } from "../world/ground.ts";
 import { LITTER, PIECE, PIECE_INTS } from "../ai/civilians/litter-table.ts";
 import { litterKindAt, litterNear } from "../ai/civilians/society-litter.ts";
@@ -107,6 +107,13 @@ type FootBody = { x: number; z: number; velocityX: number; velocityZ: number };
 /** What each kind of litter is in the hand of whoever picks it up, by `LITTER` code. */
 // The cast holds: Object.keys lists exactly the table's keys.
 const ITEM_OF_LITTER = (Object.keys(LITTER) as LitterName[]).map(itemOfLitter);
+
+/** The city's rows hear of a piece picked up this long (s) after it was: its event's lead, and what a room adds. */
+export const CITY_HEARS_S = EVENT_LEAD_TICKS / DECISION_HZ + 3;
+/** Pieces picked up at once that the city's rows still have: past them the oldest is seen again until they catch up. */
+const LIFTED_PIECES = 16;
+/** A piece within this far (m) of where one was picked up is that one. */
+const LIFTED_NEAR = 0.3;
 
 /** Something lying about: what it is (`HELD`) and where. */
 export type LyingThing = { id: number; x: number; y: number; z: number };
@@ -499,9 +506,25 @@ export class OpenWorldDirector {
     this.crowd?.raiseLitter(EVENT_KIND.litterDown, litterSubject(LITTER[litter], foot - (ground === NO_FLOOR ? 0 : ground)), x, z);
   }
 
-  /** Authority: the litter at (x, z) is there no more. */
+  /** Where and until when (crowd seconds) a piece the city's rows still have is no longer there: (x, z, until) each. */
+  private readonly lifted = new Float64Array(3 * LIFTED_PIECES);
+  private nextLifted = 0;
+
+  /** The litter at (x, z) is there no more: not seen on this machine from now on, and the authority tells the city, whose rows follow `CITY_HEARS_S` later at most. */
   unlittered(x: number, z: number): void {
-    this.crowd?.raiseLitter(EVENT_KIND.litterUp, 0, x, z);
+    if (this.crowd === null) return;
+    const at = 3 * (this.nextLifted++ % LIFTED_PIECES);
+    this.lifted[at] = x;
+    this.lifted[at + 1] = z;
+    this.lifted[at + 2] = this.crowd.crowdSeconds + CITY_HEARS_S;
+    this.crowd.raiseLitter(EVENT_KIND.litterUp, 0, x, z);
+  }
+
+  /** Whether the piece the city's rows have at (x, z) has been picked up already: it is not drawn, nor picked up again. */
+  isLifted(x: number, z: number): boolean {
+    const now = this.crowd?.crowdSeconds ?? 0;
+    for (let at = 0; at < this.lifted.length; at += 3) if (this.lifted[at + 2]! > now && hypot2(this.lifted[at]! - x, this.lifted[at + 1]! - z) < LIFTED_NEAR) return true;
+    return false;
   }
 
   /** The city's own piece nearest (x, z) within `reach` m that a hand would pick up, into `out`. */
@@ -516,7 +539,7 @@ export class OpenWorldDirector {
     out.z = state.litter.ints[base + PIECE.z]! / CENTIMETRES_PER_METRE;
     const ground = activeGround().heightAt(out.x, out.z);
     out.y = (ground === NO_FLOOR ? 0 : ground) + state.litter.ints[base + PIECE.y]! / CENTIMETRES_PER_METRE;
-    return out.id !== HELD.none;
+    return out.id !== HELD.none && !this.isLifted(out.x, out.z);
   }
 
   /** How far (m) along `ray`, within `range`, a thing `actor` threw gets before a wall, the ground, a car or somebody is in its way. At the authority whoever it hits takes it as a shove. */
@@ -527,7 +550,7 @@ export class OpenWorldDirector {
     if (nearest >= this.lookReach || nearest === this.pickedCar.along || this.ports.isClient()) return nearest;
     const hit = this.pickedDoll.along === nearest ? (this.bodies?.civilianOf(this.pickedDoll.slot) ?? -1) : this.personMet.along === nearest ? this.personMet.index : -1;
     if (hit >= 0) crowd.punched(hit, ray.eyeX, ray.eyeZ, this.seconds);
-    this.law?.playerStruck(this.seconds, false, actor);
+    if (hit >= 0 || this.copShot.along === nearest) this.law?.playerStruck(this.seconds, false, actor);
     return nearest;
   }
 

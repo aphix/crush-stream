@@ -6,6 +6,8 @@ import { type HeldArt, heldGeometry } from "../present/held-art.ts";
 import { smoothstep } from "../present/walker-math.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
 import { heldItem } from "../world/openworld/held-items.ts";
+import { LOWER_S } from "./engine-onfoot-carry.ts";
+import { CITY_HEARS_S } from "./engine-openworld.ts";
 
 /** Things let go of that this machine moves at once: the oldest goes for the next. */
 const SLOTS = 12;
@@ -14,8 +16,6 @@ const GONE = 0;
 const FLYING = 1;
 const LOWERING = 2;
 const LYING = 3;
-/** It goes down from his hand to where it stands over this long (s). Tuned by feel. */
-const LOWER_S = 0.3;
 /** Let fall, it turns onto its side at this rate (rad/s): on its side before it lands from the hand; thrown it goes on turning at the second; once it has hit something it turns on to its next side at the third. */
 const FALL_TURN = 5;
 const THROWN_TURN = 9;
@@ -31,8 +31,6 @@ const BALL = 0.03;
 const UNDER = 0.05;
 /** One that has not come to rest by now (s) stays where it is. */
 const LONGEST_FLIGHT_S = 8;
-/** Litter this machine still draws goes this long (s) after it came to rest, wherever the host's own copy ended up. */
-const CITY_BY_S = 4;
 /** Each points this much (rad) round from the last. */
 const TURN_ROUND = 2.4;
 /** One higher than this (m) over the ground may stand on a car, and falls once that car has moved this far (m). */
@@ -47,8 +45,8 @@ type ThingsHost = {
   sightClear(x: number, y: number, z: number, dx: number, dy: number, dz: number, length: number, radius: number): number;
   /** Thing `id` came to rest at (x, y, z), its foot there: the authority tells the city. */
   lies(id: number, x: number, y: number, z: number): void;
-  /** Authority: what lay at (x, y, z) is there no more. */
-  gone(x: number, y: number, z: number): void;
+  /** What lay at (x, z) is there no more. */
+  gone(x: number, z: number): void;
   /** The city has a piece lying at (x, z) by now: it draws it, and this machine's own goes. */
   cityHas(x: number, z: number): boolean;
   /** The car whose top is right under (x, y, z), -1 for none, and where car `car` is. */
@@ -153,10 +151,12 @@ export class OpenWorldThings {
     return out.fromArray(this.pos, 3 * slot);
   }
 
-  /** What lies within `reach` m of `at` here, if anything, is in somebody's hand now. */
-  taken(at: THREE.Vector3, reach: number): void {
+  /** What lies within `reach` m of `at` here, if anything, is in somebody's hand now; whether it was litter, which the city hears of. */
+  taken(at: THREE.Vector3, reach: number): boolean {
     const slot = this.near(at.x, at.z, at.y - reach, at.y + reach, reach);
-    if (slot >= 0) this.drop(slot);
+    if (slot < 0) return false;
+    this.drop(slot);
+    return heldItem(this.id[slot]!).litter !== null;
   }
 
   private drop(slot: number): void {
@@ -181,7 +181,7 @@ export class OpenWorldThings {
       this.age[slot] = this.age[slot]! + this.dt;
       if (state === FLYING) this.move(slot);
       else if (state === LOWERING) this.lower(slot);
-      else if (heldItem(this.id[slot]!).litter !== null && (this.age[slot]! > CITY_BY_S || this.host.cityHas(this.pos[3 * slot]!, this.pos[3 * slot + 2]!))) this.state[slot] = GONE;
+      else if (heldItem(this.id[slot]!).litter !== null && (this.age[slot]! > CITY_HEARS_S || this.host.cityHas(this.pos[3 * slot]!, this.pos[3 * slot + 2]!))) this.state[slot] = GONE;
       else if (this.car[slot]! >= 0) this.ride(slot);
       if (this.state[slot] === GONE) continue;
       if (this.tipped[slot]! < this.tipTo[slot]!) this.tipped[slot] = Math.min(this.tipTo[slot]!, this.tipped[slot]! + this.tipRate[slot]! * this.dt);
@@ -278,7 +278,7 @@ export class OpenWorldThings {
     this.car[slot] = -1;
     // Somebody else has had it meanwhile.
     if (this.state[slot] === GONE && heldItem(this.id[slot]!).litter !== null && !this.host.cityHas(pos[at]!, pos[at + 2]!)) return;
-    this.host.gone(pos[at]!, pos[at + 1]!, pos[at + 2]!);
+    this.host.gone(pos[at]!, pos[at + 2]!);
     this.state[slot] = FLYING;
     this.age[slot] = 0;
     _still.toArray(this.vel, at);

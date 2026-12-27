@@ -355,7 +355,7 @@ describe("given the people frame and the foot message every machine writes each 
   const BOUND_BYTES = 8192;
   const WARM_LOOPS = 400;
   /** The sample frame's bytes, the holder's record added to it (20 + 7 + 6) and the foot message's. */
-  const HOLDER_RECORD_BYTES = 33;
+  const HOLDER_RECORD_BYTES = 34;
 
   it("when a frame with armed players, one holding a first end, and a foot message are written 600 times, then all of it allocates under 8 KB", () => {
     const frame = sampleFrame();

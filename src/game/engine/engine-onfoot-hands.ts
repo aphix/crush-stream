@@ -3,7 +3,7 @@ import { PLAYER_PUNCH_LAND } from "../ai/civilians/civilian-constants.ts";
 import { LookRay } from "../ai/civilians/civilian-look.ts";
 import type { FootHud } from "../hud/hud-store.ts";
 import { detCos, detSin } from "../kernel/physics-core.js";
-import { useAfter } from "../present/hand-grips.ts";
+import { throughUse } from "../present/hand-grips.ts";
 import { PARTS } from "../present/ragdoll-body.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
@@ -90,7 +90,7 @@ export class OnFootHands {
 
   /** How far through a sip or a bite he is (`CrowdPoses.use`). */
   get use(): number {
-    return isTasted(this.thing) ? useAfter(this.thing, this.usedFor) : 0;
+    return isTasted(this.thing) ? throughUse(this.thing, this.usedFor) : 0;
   }
 
   /** Something that is no weapon is in one of his hands. */
