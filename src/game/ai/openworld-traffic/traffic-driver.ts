@@ -220,7 +220,7 @@ export class TrafficDriver {
       hold = true;
       this.stopLatched[id] = signal;
     }
-    if (!hold && this.boxGivenUp[id] !== signal && distance < CAP_WINDOW && carInBox(this.network, self, route.signalJunction[signal]!, others, BOX_BLOCKING_SPEED)) {
+    if (!hold && this.boxGivenUp[id] !== signal && distance < CAP_WINDOW && carInBox(this.network, self, route.signalJunction[signal]!, others, BOX_BLOCKING_SPEED) !== null) {
       hold = true;
       this.boxWaited[id]! += along < 1 ? dt : 0;
       if (this.boxWaited[id]! > BOX_PATIENCE) {

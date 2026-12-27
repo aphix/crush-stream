@@ -322,6 +322,88 @@ describe("given a car on its trip held up by a car that stands in its lane and w
     });
   }
 
+  /** A trip west along the same street, in the oncoming lane, and that lane's line. */
+  const ONCOMING_Z = network.junctionZ[junction]! - network.laneOffset;
+  function westTrip(): TripRoute {
+    const route = new TripRoute();
+    const lane = junction * HEADING_COUNT + HEADING.west;
+    expect(planner.plan(route, spots.laneStart[lane]!, spots.laneStart[lane + 1]! - 1), "the planner finds a way west").toBe(true);
+    return route;
+  }
+
+  it("when another car waits behind one that stands in the oncoming lane 40 m on, then the two do not wait for each other: both get past, one after the other", () => {
+    const ONCOMING_ID = CAR_ID + 2;
+    const { route, car, stander } = heldUp(MID_STREET_X);
+    const westRoute = westTrip();
+    driver.forget(ONCOMING_ID);
+    const west = new KinematicCar();
+    west.stand(MID_STREET_X + 47.5, ONCOMING_Z, -Math.PI / 2);
+    const snaps = [blankAiCar(CAR_ID), blankAiCar(ONCOMING_ID), stander, standing(CAR_ID + 3, MID_STREET_X + 40, ONCOMING_Z, -Math.PI / 2)] as const;
+    let clear = Infinity;
+    for (let driven = 0; driven < 2 * PATIENCE_S; driven += STEP_SECONDS) {
+      car.snapshot(CAR_ID, snaps[0]);
+      west.snapshot(ONCOMING_ID, snaps[1]);
+      car.run(driver.think(snaps[0], route, sedan, snaps, timeShowing(LIGHT.green), STEP_SECONDS, false), STEP_SECONDS);
+      west.run(driver.think(snaps[1], westRoute, sedan, snaps, timeShowing(LIGHT.green), STEP_SECONDS, false), STEP_SECONDS);
+      clear = Math.min(clear, cornerGap(snaps[0], snaps[1]), cornerGap(snaps[1], snaps[0]));
+    }
+    expect(car.group.position.x, "the car going east is past the one that held it").toBeGreaterThan(MID_STREET_X + 10);
+    expect(west.group.position.x, "the car going west is past the one that held it").toBeLessThan(MID_STREET_X + 30);
+    expect(clear, "metres between the two at their nearest").toBeGreaterThan(0.2);
+  });
+
+  /** What shuts the way round: it is put back at (x, z) before every step, going `speed` m/s across, and `onTrip` one of traffic's, which waits for something. */
+  const shut = [
+    { it: "when a car crosses the far side of the junction before it at its green, then what holds it will go", standX: AT_BAR_X, x: network.junctionX[junction]!, z: ONCOMING_Z, speed: 5, onTrip: false, willGo: true },
+    { it: "when a car nobody drives stands in the junction's box, then nothing will change by waiting", standX: AT_BAR_X, x: network.junctionX[junction]!, z: network.junctionZ[junction]!, speed: 0, onTrip: false, willGo: false },
+    { it: "when one of traffic's stands in the oncoming lane beside that car, as in a queue at a red, then what holds it will go", standX: MID_STREET_X, x: MID_STREET_X, z: ONCOMING_Z, speed: 0, onTrip: true, willGo: true },
+    { it: "when a car nobody drives stands in the oncoming lane beside that car, then nothing will change by waiting", standX: MID_STREET_X, x: MID_STREET_X, z: ONCOMING_Z, speed: 0, onTrip: false, willGo: false },
+  ] as const;
+
+  for (const testCase of shut) {
+    it(testCase.it, () => {
+      const { route, car, stander } = heldUp(testCase.standX);
+      const OTHER_ID = CAR_ID + 2;
+      driver.forget(OTHER_ID);
+      const other = standing(OTHER_ID, testCase.x, testCase.z, -Math.PI / 2);
+      const westRoute = westTrip();
+      const clock = intoGreen(PASS_GREEN_STOOD + 1);
+      let willGo = 0;
+      let asked = 0;
+      for (let driven = 0; driven < PATIENCE_S; driven += STEP_SECONDS) {
+        Object.assign(other, { x: testCase.x, z: testCase.z, vz: testCase.speed });
+        if (testCase.onTrip) driver.think(other, westRoute, sedan, [other], clock, STEP_SECONDS, false);
+        driveAmong(route, car, [stander, other], STEP_SECONDS, clock);
+        if (driven < PASS_WAIT.most) continue;
+        asked++;
+        willGo += driver.holdWillEnd(CAR_ID) ? 1 : 0;
+      }
+      expect(car.group.position.x, "control: it is still behind that car").toBeLessThan(testCase.standX - NOSE_OVERHANG);
+      expect(willGo / asked, "the share of the time it counts as held only for now").toBe(testCase.willGo ? 1 : 0);
+    });
+  }
+
+  it("when it stands side by side with an oncoming car, each behind a car nobody drives and in the other's way round, then one of the two does not count as held only for now: it can be towed", () => {
+    const ONCOMING_ID = CAR_ID + 2;
+    const { route, car, stander } = heldUp(MID_STREET_X);
+    const westRoute = westTrip();
+    driver.forget(ONCOMING_ID);
+    const west = new KinematicCar();
+    west.stand(MID_STREET_X - 7.5, ONCOMING_Z, -Math.PI / 2);
+    const snaps = [blankAiCar(CAR_ID), blankAiCar(ONCOMING_ID), stander, standing(CAR_ID + 3, MID_STREET_X - 15, ONCOMING_Z, -Math.PI / 2)] as const;
+    let bothWait = false;
+    for (let driven = 0; driven < PATIENCE_S; driven += STEP_SECONDS) {
+      car.snapshot(CAR_ID, snaps[0]);
+      west.snapshot(ONCOMING_ID, snaps[1]);
+      car.run(driver.think(snaps[0], route, sedan, snaps, timeShowing(LIGHT.green), STEP_SECONDS, false), STEP_SECONDS);
+      west.run(driver.think(snaps[1], westRoute, sedan, snaps, timeShowing(LIGHT.green), STEP_SECONDS, false), STEP_SECONDS);
+      bothWait = driver.holdWillEnd(CAR_ID) && driver.holdWillEnd(ONCOMING_ID);
+    }
+    expect(car.group.position.x, "control: the car going east has not got past").toBeLessThan(MID_STREET_X);
+    expect(west.group.position.x, "control: nor has the one going west").toBeGreaterThan(MID_STREET_X - 15);
+    expect(bothWait, "both wait for the other to go").toBe(false);
+  });
+
   it("when the car is parked beside the lane, turned so that its nose is in it, then it is not run into: the car goes round its nose", () => {
     const { route, car } = newTrip();
     const crooked = standing(CAR_ID + 1, MID_STREET_X, network.junctionZ[junction]! + network.parkingOffset, 0.3);
