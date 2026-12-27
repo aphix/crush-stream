@@ -72,7 +72,9 @@ describe("given two hundred fights, each in front of somebody who sits out besid
     for (const { state, pair, began } of parted) {
       expect(activityAt(state, pair[0], began, 0.3), "the starter as it begins").toBe(ACTIVITY.swing);
       for (const fighter of pair) expect(activityAt(state, fighter, began, late), "a fighter a second before the end, parted").toBe(ACTIVITY.idle);
-      expect(historyLines(state, outcomes.find((outcome) => outcome.state === state)!.bystander)[0], "the newest line of who parted them").toContain("broke up a fight outside");
+      const { bystander } = outcomes.find((outcome) => outcome.state === state)!;
+      expect(historyLines(state, bystander)[0], "the newest line of who parted them").toContain("broke up a fight outside");
+      expect(marksWord(state, bystander, began) & MARK.bandage, "who parted them caught a blow").toBe(MARK.bandage);
     }
     const [left] = neither;
     expect(left!.pair.map((fighter) => activityAt(left!.state, fighter, left!.began, late)).includes(ACTIVITY.idle), "a fighter idle a second before the end, left to it").toBe(false);

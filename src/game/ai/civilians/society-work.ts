@@ -8,11 +8,11 @@ import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { noteEvent } from "./society-day.ts";
 import { setWork } from "./society.ts";
 
-/** Someone average has had enough of a job at this much stress; discipline bears more and bad nerves less, by up to this much either way: about one in two hundred working days ends so. */
-const SNAP_STRESS = 0.85;
+/** Someone average has had enough of a job at this much stress; discipline bears more and bad nerves less, by up to this much either way: about one working day in eighty ends so, once in a life. */
+const SNAP_STRESS = 0.9;
 const SNAP_LEAN = 0.2;
 /** The last days' stress has to be up to this much under it too: one bad hour makes nobody quit. */
-const SNAP_STRAIN_GAP = 0.2;
+const SNAP_STRAIN_GAP = 0.15;
 /** The share of their shifts the least disciplined stay away from (the average skip an eighth of that, the disciplined none), and how many times that with a hangover. */
 const TRUANT_MOST = 0.12;
 const HUNGOVER_TRUANT_FACTOR = 4;
