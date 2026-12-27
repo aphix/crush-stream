@@ -94,10 +94,10 @@ export function makeFramePipeline({ renderer, looks, environment, mirror, turn, 
   } else if (effects.blur) {
     scenePass.setMRT(motionOutputs(budgetedVelocity()));
   }
-  // The low chain is the weak cards': it is never smeared.
-  const motionFor = (next: PostKind): SceneMotion | null => (effects.blur && next === "high" ? { velocity: scenePass.getTextureNode("velocity"), depth: scenePass.getTextureNode("depth"), camera } : null);
+  // Asked for here and not by the chain that reads it: the pass makes a target for the outputs asked for by its first draw.
+  const motion: SceneMotion | null = effects.blur ? { velocity: scenePass.getTextureNode("velocity"), depth: scenePass.getTextureNode("depth"), camera } : null;
   const chains = new PostChains((next) =>
-    postChain(renderer, next === "none" ? { output: colour, dispose: () => {} } : composeFrame({ colour, scene: sceneColour, kind: next, drive, motion: motionFor(next) }, renderer.toneMapping, renderer.outputColorSpace), next === "none"),
+    postChain(renderer, next === "none" ? { output: colour, dispose: () => {} } : composeFrame({ colour, scene: sceneColour, kind: next, drive, motion: next === "high" ? motion : null }, renderer.toneMapping, renderer.outputColorSpace), next === "none"),
   );
   let pipeline = chains.of(kind);
   const reset = (): void => {
