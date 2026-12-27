@@ -10,7 +10,6 @@ import type { ChaseCamera } from "../present/engine-camera.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import { OnFootFlow, type OnFootRefusal, type OnFootSense, type OnFootStep } from "../present/onfoot-flow.ts";
 import type { FootHud } from "../hud/hud-store.ts";
-import type { RagdollSystem } from "../present/engine-ragdoll.ts";
 import type { OnFootView } from "../present/walker-camera.ts";
 import { OnFootCamera } from "./onfoot-camera.ts";
 import type { Sight } from "../present/spectate-cam.ts";

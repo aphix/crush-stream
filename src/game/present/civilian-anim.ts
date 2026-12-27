@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { ACTIVITY, ACTIVITY_SECONDS, type ActivityName, isSittingOrRising } from "../ai/civilians/civilian-activity.ts";
 import { CAR_DOOR, carDoorOpennessOf, type DoorPoint, HELD_DOORS, type HeldDoor } from "../ai/civilians/civilian-car-door.ts";
 import { ARM, armChannel, CHANNEL, CHANNELS, EXPRESSIVE, LEG, legChannel, MIRROR_CHANNEL, MIRROR_SIGN, sideSign } from "./civilian-anim-channels.ts";
-import { CLIPS, type TrackSpec } from "./civilian-anim-clips.ts";
+import { CLIPS, EAR, type TrackSpec } from "./civilian-anim-clips.ts";
 import type { PoseSmoothing } from "./civilian-anim-smoothing.ts";
 import { FOREARM_LENGTH, HIP_X, HIP_Y, renderRig, setTorsoRotation, SHIN_LENGTH, SHOULDER_X, SIP, THIGH_LENGTH, UPPER_ARM_LENGTH, type PoseSink } from "./civilian-anim-rig.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
@@ -743,7 +743,7 @@ function restHands(): void {
 const HOLD_HAND = {
   upright: { over: 0.28, ahead: 0.38, out: 0.2 },
   aimed: { over: 0.47, ahead: 0.6, out: 0.22 },
-  ear: { over: 0.78, ahead: 0.02, out: 0.14 },
+  ear: { over: EAR.up - HIP_Y, ahead: EAR.ahead, out: EAR.out },
   pole: { over: 0.2, ahead: 0.36, out: 0.22 },
   front: { over: 0.24, ahead: 0.44, out: 0.24 },
   hanging: null,

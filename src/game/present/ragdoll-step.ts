@@ -241,6 +241,7 @@ export abstract class RagdollStepper extends RagdollPool {
       d.still = d.speed < REST_SPEED ? d.still + dt : 0;
       if (!d.driven) this.calm(d, dt, this.untangle.pushed[s] === 1);
       if (this.hosted) continue;
+      this.mesh.closeHand(s, this.walkers[s]!.closed);
       for (let k = 0; k < PARTS.length; k++) {
         this.blend(d, k, _p, _q);
         this.mesh.pose(s, k, _p, _q);

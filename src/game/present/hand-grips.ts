@@ -1,19 +1,16 @@
 import * as THREE from "three";
 import { detCos, detSin } from "../kernel/physics-core.js";
-import { heldItem } from "../world/openworld/held-items.ts";
+import { heldItem, PALM_OUT, PALM_UP } from "../world/openworld/held-items.ts";
 import { SIP } from "./civilian-anim-rig.ts";
+import { HOLDING } from "./hand-close.ts";
 import { PARTS } from "./ragdoll-body.ts";
 import { smoothstep } from "./walker-math.ts";
 
 /** What poses bodies: the ragdoll pool's dummies, the crowd or the players drawn as figures. False: nothing draws that body. */
 export type Bodies = { partPoint(body: number, part: number, rest: THREE.Vector3, out: THREE.Vector3): unknown };
 
-/** The forearms' parts (`PARTS`): the hand that holds things, and the other. */
-const HOLDING = 5;
+/** The other hand's part (`PARTS`). */
 const OTHER = 3;
-/** The middle of a palm as the body stands at rest (m): out from the middle line, and up: past the forearm's box, half way down the drawn hand. */
-const PALM_OUT = 0.24;
-const PALM_UP = 0.715;
 /** Somebody nothing draws has his hand this far (m) ahead of him. Tuned by feel. */
 const UNSEEN_AHEAD = 0.3;
 /** A broom leans this far (rad) from who holds it, its head before his feet. */
@@ -95,7 +92,7 @@ export function raisedAt(use: number): number {
 }
 
 /** How far through a use of `id` somebody is `seconds` after he began it (`CrowdPoses.use`): 0 once it is over. */
-export function useAfter(id: number, seconds: number): number {
+export function throughUse(id: number, seconds: number): number {
   const { useSeconds } = heldItem(id);
   return seconds < useSeconds ? seconds / useSeconds : 0;
 }

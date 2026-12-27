@@ -1,6 +1,6 @@
 import { hypot2 } from "../kernel/physics-core.js";
 import { BODY_POSTURE, DOING } from "../net/body-codec.ts";
-import { useAfter } from "../present/hand-grips.ts";
+import { throughUse } from "../present/hand-grips.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
 import { isTasted } from "../world/openworld/held-items.ts";
@@ -131,7 +131,7 @@ export class OpenWorldDoings {
     else this.usedFor[car] = this.usedFor[car]! + this.dt;
     this.sips[car] = shots;
     held[car] = id;
-    use[car] = isTasted(id) ? useAfter(id, this.usedFor[car]!) : 0;
+    use[car] = isTasted(id) ? throughUse(id, this.usedFor[car]!) : 0;
   }
 
   /** His figure begins what his record says he does, carries it on, and gets up once the record says another thing. */

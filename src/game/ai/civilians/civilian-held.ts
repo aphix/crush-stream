@@ -13,7 +13,7 @@ export function heldOf(_state: CityState, _resident: number, _tick: number): num
 }
 
 /** How far through a sip or a bite of `held` he is at crowd second `seconds` (`CrowdPoses.use`); 0 between them. */
-export function useOf(held: number, resident: number, seconds: number): number {
+export function tastingOf(held: number, resident: number, seconds: number): number {
   if (!isTasted(held)) return 0;
   const { useSeconds } = heldItem(held);
   const share = (resident * SPREAD_STEP) % 1;

@@ -253,6 +253,11 @@ export class Walker {
     this.raised = isTasted(id) ? raisedAt(use) : 0;
   }
 
+  /** The radius (m) his holding hand is closed round (`HeldItem.round`). */
+  get closed(): number {
+    return this.active ? heldItem(this.held).round : 0;
+  }
+
   /** His arms' targets for what he holds, null while they are the gait's. */
   private get hold(): readonly [number, number] | null {
     return this.held === HELD.none ? null : HOLD_ARM[heldItem(this.held).carry];

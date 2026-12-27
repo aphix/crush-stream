@@ -9,7 +9,7 @@ import type { Placed } from "../world/placements.ts";
 import { LET_GO, LIFT_S, loadId, loadsAmong, loadText, throwOf } from "./openworld-loads.ts";
 
 /** It goes down from his hands to the ground over this long (s). Tuned by feel. */
-const LOWER_S = 0.3;
+export const LOWER_S = 0.3;
 /** He sets it down upright this far (m) ahead of him, clear of his feet, and this far (m) over the ground, to settle on it. */
 const SET_AHEAD = 0.7;
 const SET_OVER = 0.02;

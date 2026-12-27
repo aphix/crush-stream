@@ -29,7 +29,9 @@ import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { SPECIES } from "../ai/civilians/civilian-constants.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { BODY_KIND, BODY_POSTURE, DOING, SHOT_COUNT_MASK } from "../net/body-codec.ts";
-import { HELD } from "../world/openworld/held-items.ts";
+import { HELD, heldItem } from "../world/openworld/held-items.ts";
+import { HeldArt } from "../present/held-art.ts";
+import { DROPPED_OVER, RemoteHands } from "./engine-remote-hands.ts";
 import { launch } from "../contact/crash-scenarios.test-util.ts";
 import { personOf } from "./people-index.ts";
 import { FakeBodyHost } from "./openworld-bodies.test-util.ts";
@@ -945,13 +947,73 @@ describe("given a host and two guests in an open-world room, the first guest bef
     r.guest.director.armsHeld(HELD.cup);
     r.step(FOOT_HEARD_FRAMES);
     const seen = [r.host, r.second!].map((side) => side.director.playerArms!.poses);
-    for (const poses of seen) expect([poses.held[GUEST_CAR], poses.use[GUEST_CAR]], "in his hand; not used").toEqual([HELD.cup, 0]);
+    for (const poses of seen) {
+      expect(poses.held[GUEST_CAR], "in his hand").toBe(HELD.cup);
+      expect(poses.use[GUEST_CAR], "how far through a sip").toBe(0);
+    }
     r.guest.director.sipMade();
     r.step(FOOT_HEARD_FRAMES);
     for (const poses of seen) expect(poses.use[GUEST_CAR], "how far through a sip").toBeGreaterThan(0);
     r.guest.director.armsHeld(HELD.none);
     r.step(FOOT_HEARD_FRAMES);
     for (const poses of seen) expect(poses.held[GUEST_CAR], "in his hand").toBe(HELD.none);
+  });
+});
+
+/** Where a guest's hand is drawn in the rows below (m). */
+const HAND_AT = new THREE.Vector3(FOOT_AT.x + 0.2, 1.1, FOOT_AT.z + 0.3);
+
+/** The host watching a guest's hands, as the engine wires them (his hand drawn at `HAND_AT`): what left it and what came into it. `step` runs the room and the hands `frames` frames. */
+function watchedHands() {
+  const r = footRoom();
+  startWalking(r, 0);
+  r.step(15);
+  const seen: { what: string; id: number; at: THREE.Vector3 }[] = [];
+  const art = new HeldArt();
+  const hands = new RemoteHands({
+    pose: (_car, _id, _use, out) => out.makeTranslation(HAND_AT) === out,
+    hold: () => {},
+    thrown: (_car, id, _from, v) => void seen.push({ what: v.length() === 0 ? "dropped" : "thrown", id, at: v.clone() }),
+    stood: (_car, id, _from, to) => void seen.push({ what: "stood", id, at: to.clone() }),
+    taken: (at) => void seen.push({ what: "taken", id: HELD.none, at: at.clone() }),
+  });
+  const step = (frames: number): void => {
+    for (let frame = 0; frame < frames; frame++) {
+      r.step(1);
+      hands.frame(r.host.director.playerArms, art);
+    }
+  };
+  /** The guest's hands hold `id` from now on, and last sent or took something at (x, y, z). */
+  const handsAt = (id: number, x: number, y: number, z: number): void => {
+    r.guest.director.armsHeld(id);
+    r.guest.director.handAt(x, y, z);
+    step(FOOT_HEARD_FRAMES);
+  };
+  return { r, seen, handsAt };
+}
+
+describe("given a host and a guest on foot who takes and lets go of things", () => {
+  it("when he picks a can up, throws it, sets a cup down and drops a bottle, then the host sees each once, with where and how fast", () => {
+    const { r, seen, handsAt } = watchedHands();
+    handsAt(HELD.can, HAND_AT.x, 0.1, HAND_AT.z);
+    r.guest.director.sipMade();
+    handsAt(HELD.none, HAND_AT.x + 9, HAND_AT.y + 2, HAND_AT.z);
+    handsAt(HELD.cup, HAND_AT.x, 0.1, HAND_AT.z);
+    handsAt(HELD.none, HAND_AT.x + 0.5, 0.9, HAND_AT.z);
+    handsAt(HELD.bottle, HAND_AT.x, 0.1, HAND_AT.z);
+    handsAt(HELD.none, HAND_AT.x, HAND_AT.y + DROPPED_OVER, HAND_AT.z);
+    expect(seen.map(({ what }) => what)).toEqual(["taken", "thrown", "taken", "stood", "taken", "dropped"]);
+    expect(seen.filter(({ what }) => what !== "taken").map(({ id }) => heldItem(id).name).join(), "what left his hand").toBe("Can,Cup,Bottle");
+    expect(seen[1]!.at.distanceTo(new THREE.Vector3(9, 2, 0)), "off the throw's velocity (m/s)").toBeLessThan(0.05);
+    expect(seen[3]!.at.distanceTo(new THREE.Vector3(HAND_AT.x + 0.5, 0.9, HAND_AT.z)), "off the spot he set the cup down on (m)").toBeLessThan(0.05);
+  });
+
+  it("when his record says he threw a can at 200 m/s, then the host lets it fly no faster than a can is thrown", () => {
+    const { r, seen, handsAt } = watchedHands();
+    handsAt(HELD.can, HAND_AT.x, 0.1, HAND_AT.z);
+    r.guest.director.sipMade();
+    handsAt(HELD.none, HAND_AT.x + 200, HAND_AT.y, HAND_AT.z);
+    expect(seen[1]!.at.length(), "m/s").toBeLessThan(15);
   });
 });
 

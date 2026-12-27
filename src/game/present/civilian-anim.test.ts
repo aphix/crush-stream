@@ -26,16 +26,16 @@ describe("given a customer at a counter", () => {
   const TAKE_AT = 2.6;
   const REACH = 0.03;
 
-  it.each(COUNTER_TOPS)("when the clip is at its hand-over at a %f m counter, then her main hand is over the counter, a hand's breadth above it, half a metre ahead", (counter) => {
+  it.each(COUNTER_TOPS)("when the clip is at its hand-over at a %f m counter, then the hand that holds nothing is over the counter, a hand's breadth above it, half a metre ahead", (counter) => {
     const body = clipAt("buy", HAND_OVER_AT, { surface: counter });
-    expect(handTip(body, PLUS_X).distanceTo(new THREE.Vector3(0.1, counter + 0.08, 0.5))).toBeLessThan(REACH);
-    expect(handTip(body, MINUS_X).y, "her other hand hangs").toBeLessThan(counter - 0.15);
+    expect(handTip(body, MINUS_X).distanceTo(new THREE.Vector3(-0.1, counter + 0.08, 0.5))).toBeLessThan(REACH);
+    expect(handTip(body, PLUS_X).y, "her other hand hangs").toBeLessThan(counter - 0.15);
   });
 
-  it.each(COUNTER_TOPS)("when the clip is at its take at a %f m counter, then her other hand is out over it for the goods", (counter) => {
+  it.each(COUNTER_TOPS)("when the clip is at its take at a %f m counter, then the hand that will hold the goods is out over it for them", (counter) => {
     const body = clipAt("buy", TAKE_AT, { surface: counter });
-    expect(handTip(body, MINUS_X).distanceTo(new THREE.Vector3(-0.1, counter + 0.14, 0.46))).toBeLessThan(REACH);
-    expect(handTip(body, PLUS_X).y, "her main hand is back").toBeLessThan(counter - 0.1);
+    expect(handTip(body, PLUS_X).distanceTo(new THREE.Vector3(0.1, counter + 0.14, 0.46))).toBeLessThan(REACH);
+    expect(handTip(body, MINUS_X).y, "the hand she paid with is back").toBeLessThan(counter - 0.1);
   });
 });
 

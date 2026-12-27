@@ -56,7 +56,7 @@ function bottle(): Piece[] {
     [cyl(0.03, 0.03, -0.065, 0.065, ROUND), GLASS_GREEN, MAT.GLASS],
     [cyl(0.0305, 0.0305, -0.035, 0.035, ROUND), LABEL, MAT.CARDBOARD],
     [cyl(0.014, 0.03, 0.065, 0.1, ROUND), GLASS_GREEN, MAT.GLASS],
-    [cyl(0.0125, 0.014, 0.1, 0.155, ROUND), GLASS_GREEN, MAT.GLASS],
+    [cyl(0.013, 0.014, 0.1, 0.155, ROUND), GLASS_GREEN, MAT.GLASS],
     [cyl(0.0145, 0.0145, 0.152, 0.163, ROUND), CAP, MAT.BRASS_PLATE],
   ];
 }
@@ -71,13 +71,12 @@ function glass(): Piece[] {
   ];
 }
 
-/** A folded card pail: narrower at its foot, its two flaps shut. */
+/** A card tub of noodles: narrower at its foot, a printed band round it, its lid on. */
 function takeaway(): Piece[] {
-  const pail = cyl(0.0636, 0.0495, -0.05, 0.04, 4).rotateY(Math.PI / 4);
   return [
-    [pail, PAPER, MAT.CARDBOARD],
-    [box(0.0885, 0.006, 0.0885, 0, 0.043, 0), PAPER, MAT.CARDBOARD],
-    [box(0.045, 0.012, 0.089, 0, 0.05, 0), BOX_PRINT, MAT.CARDBOARD],
+    [cyl(0.049, 0.039, -0.05, 0.045, ROUND), PAPER, MAT.CARDBOARD],
+    [cyl(0.0462, 0.0432, -0.016, 0.012, ROUND), BOX_PRINT, MAT.CARDBOARD],
+    [cyl(0.051, 0.051, 0.045, 0.053, ROUND), PAPER, MAT.CARDBOARD],
   ];
 }
 
@@ -92,19 +91,22 @@ function phone(): Piece[] {
 /** Held two thirds up its shaft. */
 function broom(): Piece[] {
   return [
-    [cyl(0.0125, 0.0125, -0.85, 0.5, 8), SHAFT, MAT.TOOL_WOOD],
+    [cyl(0.0165, 0.0165, -0.85, 0.5, 8), SHAFT, MAT.TOOL_WOOD],
     [box(0.34, 0.035, 0.055, 0, -0.865, 0), SHAFT, MAT.TOOL_WOOD],
     [box(0.33, 0.1, 0.05, 0, -0.93, 0), BRISTLES, MAT.TOOL_PLASTIC],
   ];
 }
 
-/** A tied rubbish bag, held by its neck. */
+/** A tied rubbish bag, held by the loop of its ties: a bar through the fist, and what comes down from it on each side of the hand. */
 function litterBag(): Piece[] {
-  const sack = new THREE.IcosahedronGeometry(1, 1).scale(0.17, 0.21, 0.17).translate(0, -0.27, 0);
+  const sack = new THREE.IcosahedronGeometry(1, 1).scale(0.17, 0.21, 0.17).translate(0, -0.33, 0);
   return [
     [sack, BAG, MAT.PLASTIC],
-    [cyl(0.018, 0.07, -0.11, -0.02, 8), BAG, MAT.PLASTIC],
-    [cyl(0.032, 0.015, -0.02, 0.035, 8), BAG, MAT.PLASTIC],
+    [cyl(0.02, 0.07, -0.17, -0.1, 8), BAG, MAT.PLASTIC],
+    [cyl(0.0165, 0.0165, -0.075, 0.075, 8).rotateX(Math.PI / 2), BAG, MAT.PLASTIC],
+    [box(0.02, 0.13, 0.008, 0, -0.05, 0.075), BAG, MAT.PLASTIC],
+    [box(0.02, 0.13, 0.008, 0, -0.05, -0.075), BAG, MAT.PLASTIC],
+    [box(0.02, 0.012, 0.158, 0, -0.11, 0), BAG, MAT.PLASTIC],
   ];
 }
 
