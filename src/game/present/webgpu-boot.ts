@@ -18,7 +18,6 @@ import type { SceneMotion } from "./motion-blur.ts";
 import { composeFrame } from "./post-nodes.ts";
 import { SceneEnvironment } from "./scene-environment.ts";
 import { StreetMirror } from "./street-mirror.ts";
-import { sunOf } from "./sun-flare.ts";
 import { nodeFormOf } from "./shader-port.ts";
 import { splitSlotNodes } from "./slot-nodes.ts";
 import { endUntoned, renderUntoned, skipToneMapping } from "./untoned-nodes.ts";
@@ -97,11 +96,8 @@ export function makeFramePipeline({ renderer, looks, environment, mirror, turn, 
   }
   // Asked for here and not by the chain that reads it: the pass makes a target for the outputs asked for by its first draw.
   const motion: SceneMotion | null = effects.blur ? { velocity: scenePass.getTextureNode("velocity"), depth: scenePass.getTextureNode("depth"), camera } : null;
-  const flared = effects.flare && camera instanceof THREE.PerspectiveCamera ? { sun: sunOf(scene), camera } : null;
-  // The low chain is the weak cards': it has none of the effects.
-  const effectsOf = (next: PostKind) => (next === "high" ? { motion, flared } : {});
   const chains = new PostChains((next) =>
-    postChain(renderer, next === "none" ? { output: colour, dispose: () => {} } : composeFrame({ colour, scene: sceneColour, kind: next, drive, ...effectsOf(next) }, renderer.toneMapping, renderer.outputColorSpace), next === "none"),
+    postChain(renderer, next === "none" ? { output: colour, dispose: () => {} } : composeFrame({ colour, scene: sceneColour, kind: next, drive, motion: next === "high" ? motion : null }, renderer.toneMapping, renderer.outputColorSpace), next === "none"),
   );
   let pipeline = chains.of(kind);
   const reset = (): void => {

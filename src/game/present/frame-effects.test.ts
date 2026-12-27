@@ -3,16 +3,13 @@ import { effectsAsked } from "./frame-effects.ts";
 
 describe("given a page's address", () => {
   const testCases = [
-    { it: "names no effect, then none is drawn", search: "?gpu=webgpu&fx=ultra", blur: false, flare: false },
-    { it: "asks for the motion blur, then it alone is drawn", search: "?gpu=webgpu&blur=1", blur: true, flare: false },
-    { it: "asks for the sun's flare, then it alone is drawn", search: "?gpu=webgpu&flare=1", blur: false, flare: true },
-    { it: "turns both off by name, then neither is drawn", search: "?gpu=webgpu&blur=0&flare=0", blur: false, flare: false },
+    { it: "names no effect, then none is drawn", search: "?gpu=webgpu&fx=ultra", blur: false },
+    { it: "asks for the motion blur, then it is drawn", search: "?gpu=webgpu&blur=1", blur: true },
+    { it: "turns the motion blur off by name, then it is not drawn", search: "?gpu=webgpu&blur=0", blur: false },
   ] as const;
   for (const testCase of testCases) {
     it(`when it ${testCase.it}`, () => {
-      const asked = effectsAsked(testCase.search);
-      expect(asked.blur, "motion blur").toBe(testCase.blur);
-      expect(asked.flare, "sun flare").toBe(testCase.flare);
+      expect(effectsAsked(testCase.search).blur, "motion blur").toBe(testCase.blur);
     });
   }
 });
