@@ -164,7 +164,7 @@ export class CrowdMinds {
     if (this.failure !== null) return `failed: ${this.failure}`;
     if (this.seconds < this.backoffUntil) return `resting ${Math.ceil(this.backoffUntil - this.seconds)} s: an answer took over ${ASK_BUDGET_S} s`;
     if (this.worker === null) return "on, loads at its first question";
-    if (!this.ready) return "loading";
+    if (!this.ready) return "loading the model";
     return this.flight.hour === NO_HOUR ? "ready" : "ready, thinking";
   }
 

@@ -70,21 +70,21 @@ describe("given the Minds setting off", () => {
 describe("given the Minds setting on and a resident looked at", () => {
   it("when the model answers with a tool that is not a thought, then her panel line stays the fallback's and the answer is counted as unknown", () => {
     const { crowd, resident, fallback, worker } = asked();
-    worker.reply({ kind: "answer", id: worker.lastAsk(), text: '<tool_call>[{"name":"dance","arguments":{"style":"waltz"}}]' });
+    worker.answer('<tool_call>[{"name":"dance","arguments":{"style":"waltz"}}]');
     expect(crowd.lookAt(resident), "her line").toBe(fallback);
     expect(crowd.verdicts[VERDICT.unknownTool], "unknown answers").toBe(1);
   });
 
   it("when the model answers with a look at a crash nobody saw, then her panel line stays the fallback's: the answer does not fit her moment", () => {
     const { crowd, resident, fallback, worker } = asked();
-    worker.reply({ kind: "answer", id: worker.lastAsk(), text: '<tool_call>[{"name":"look_at","arguments":{"stimulus":"crash"}}]' });
+    worker.answer('<tool_call>[{"name":"look_at","arguments":{"stimulus":"crash"}}]');
     expect(crowd.lookAt(resident), "her line").toBe(fallback);
     expect(crowd.verdicts[VERDICT.absent], "answers that do not fit").toBe(1);
   });
 
   it("when the model answers with a thought that fits, then her panel line becomes it", () => {
     const { crowd, resident, fallback, worker } = asked();
-    worker.reply({ kind: "answer", id: worker.lastAsk(), text: '<tool_call>[{"name":"ignore","arguments":{}}]' });
+    worker.answer(IGNORES);
     expect(fallback, "control: the fallback had a thought").not.toBe('Thinks "Minding my own business."');
     expect(crowd.lookAt(resident), "her line").toBe('Thinks "Minding my own business."');
     expect(crowd.verdicts[VERDICT.taken], "answers taken").toBe(1);
@@ -94,7 +94,7 @@ describe("given the Minds setting on and a resident looked at", () => {
     const { crowd, resident, fallback, worker } = asked();
     for (let frame = 0; frame < 16 * FRAME_HZ; frame++) crowd.frame(FRAME);
     expect(worker.terminated, "the worker ended").toBe(true);
-    worker.reply({ kind: "answer", id: worker.lastAsk(), text: '<tool_call>[{"name":"ignore","arguments":{}}]' });
+    worker.answer(IGNORES);
     expect(crowd.verdicts[VERDICT.late], "late answers").toBeGreaterThanOrEqual(1);
     expect(crowd.lookAt(resident), "her line").toBe(fallback);
   });
@@ -108,7 +108,7 @@ describe("given the Minds setting on and a resident looked at", () => {
     for (let frame = 0; frame < FRAME_HZ / 2; frame++) crowd.frame(FRAME);
     const crash = 'Thinks "What\'s going on with the crash?"';
     expect(crowd.lookAt(resident), "control: the group's crash thought").toBe(crash);
-    worker.reply({ kind: "answer", id: worker.lastAsk(), text: '<tool_call>[{"name":"ignore","arguments":{}}]' });
+    worker.answer(IGNORES);
     expect(crowd.lookAt(resident), "her line after the answer").toBe(crash);
   });
 
@@ -128,12 +128,14 @@ describe("given the log of what Needle was asked", () => {
     const { crowd, resident, fallback, worker } = asked();
     expect([crowd.log.asks.length, crowd.thoughtNow(resident)!.by], "before the answer").toEqual([0, "thinking"]);
     for (let frame = 0; frame < 3 * FRAME_HZ; frame++) crowd.frame(FRAME);
-    worker.reply({ kind: "answer", id: worker.lastAsk(), text: IGNORES });
+    worker.answer(IGNORES);
     const ask = crowd.log.asks[0]!;
     const sent = worker.sent.at(-1)!;
     expect(ask.query, "the sentence").toBe(sent.kind === "ask" ? sent.query : null);
     expect(ask.choices, "a choice it had").toContain("think_about: ");
-    expect([ask.answer, ask.pick, ask.rules], "its words, its pick, the rules'").toEqual([IGNORES, 'Thinks "Minding my own business."', fallback]);
+    expect(ask.answer, "its words").toBe(IGNORES);
+    expect(ask.pick, "its pick").toBe('Thinks "Minding my own business."');
+    expect(ask.rules, "the rules' pick").toBe(fallback);
     expect([ask.became, ask.differs, crowd.log.differed], "what became of it").toEqual(["taken", true, 1]);
     expect(ask.seconds, "seconds it took").toBeCloseTo(3, 1);
     expect(crowd.thoughtNow(resident)!.by, "whose thought").toBe("needle");
@@ -152,7 +154,7 @@ describe("given the log of what Needle was asked", () => {
   it("when her thought has changed before Needle's fitting answer comes, then the answer is overtaken, not taken", () => {
     const { crowd, resident, worker } = asked();
     crowd["thoughtStamp"][resident]!++;
-    worker.reply({ kind: "answer", id: worker.lastAsk(), text: IGNORES });
+    worker.answer(IGNORES);
     expect([crowd.log.asks[0]!.became, crowd.verdicts[VERDICT.taken]], "the ask, and answers taken").toEqual(["overtaken", 0]);
   });
 
@@ -162,7 +164,7 @@ describe("given the log of what Needle was asked", () => {
     crowd.setOn(true);
     expect(crowd.status(), "on, nobody looked at").toBe("on, loads at its first question");
     crowd.lookAt(resident);
-    expect([crowd.status(), crowd.thoughtNow(resident)!.by], "while it loads").toEqual(["loading", "thinking"]);
+    expect([crowd.status(), crowd.thoughtNow(resident)!.by], "while it loads").toEqual(["loading the model", "thinking"]);
     workers[0]!.reply({ kind: "ready" });
     expect(crowd.status(), "with her ask in hand").toBe("ready, thinking");
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -174,7 +176,7 @@ describe("given the log of what Needle was asked", () => {
   it("when Needle has answered 40 times, then the log keeps the last 32, newest first", () => {
     const { crowd, world, resident, worker } = asked();
     for (let hour = 1; hour <= 40; hour++) {
-      worker.reply({ kind: "answer", id: worker.lastAsk(), text: `answer ${hour}` });
+      worker.answer(`answer ${hour}`);
       world.tick += TICKS_PER_GAME_HOUR;
       crowd.lookAt(resident);
     }

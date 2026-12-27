@@ -129,7 +129,7 @@ describe("given the thoughts on and one person out", () => {
     rig.workers[0]!.reply({ kind: "ready" });
     rig.watchASecond();
     expect([rig.view.heads![0]!.thought!.by, rig.view.mind!.needle!.thought!.by], "while it is asked").toEqual(["thinking", "thinking"]);
-    rig.workers[0]!.reply({ kind: "answer", id: rig.workers[0]!.lastAsk(), text: '<tool_call>[{"name":"ignore","arguments":{}}]' });
+    rig.workers[0]!.answer('<tool_call>[{"name":"ignore","arguments":{}}]');
     rig.watchASecond();
     expect([rig.view.heads![0]!.thought!.by, rig.view.mind!.needle!.asks[0]!.became], "once it has answered").toEqual(["needle", "taken"]);
     // The city's numbers are read once a tick and this crowd stands still: switched on anew, they are read again.
