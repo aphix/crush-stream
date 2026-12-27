@@ -1,18 +1,26 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
+import { element, stubBrowser } from "../engine/engine-headless.test-util.ts";
+import { makeRenderer } from "../engine/engine-renderer.ts";
 import { FLAT_GROUND } from "../world/ground.ts";
 import { parseTrack } from "../world/track-schema.ts";
 import { blankPoint, Track } from "../world/track.ts";
 import { TRACKS } from "../world/tracks/index.ts";
 import stunt from "../world/tracks/stunt.json" with { type: "json" };
 import { camUsable, carsBlock, occluder, sightLine, withCars, type Sight } from "./spectate-cam.ts";
-import { CrashCam, CrashPick, crashEye, CUTS, easeWarp, heldCut, hitAim, laterHits } from "./engine-cine.ts";
+import { ChaseCamera } from "./engine-camera.ts";
+import { Cinematics, CrashCam, CrashPick, crashEye, CUTS, easeWarp, heldCut, hitAim, laterHits } from "./engine-cine.ts";
+import { GlassDotSystem, SparkSystem } from "./engine-fx.ts";
+import { FountainSystem } from "./fountain-system.ts";
 import { aimSink, CAR_HIT, hitFoot, hitSource, type HitSource } from "./hit-foot.ts";
 import { courseCensus, crashAxis, crashSeen } from "./engine-cine-courses.test-util.ts";
 import { fovFor } from "./highlight-cam.ts";
+import { Witness } from "./witness.ts";
 import { clipTimeline } from "../engine/engine-highlights.ts";
 import { TIMELINE_HZ } from "../engine/constants.ts";
+import { DriverSeat } from "../vehicle/car-drive.ts";
 import { DeformableCar } from "../vehicle/car.ts";
+import { blankPad } from "../vehicle/gamepad.ts";
 import { SLOMO_HOLD } from "../match/phase.ts";
 import { FINE_HZ, FRAME_HZ } from "../kernel/constants.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
@@ -772,6 +780,32 @@ describe("given a reel's crash camera holding the crane with two drivers thrown 
     }
     expect(changed, "the wall moved the cam from the crane to the long lens").toBeTruthy();
     for (const p of later.at.slice(0, 2)) expect(fovFor(camera.position, cam["aim"], p, camera.fov), `the thrown driver at z ${p.z} needs a ${fovFor(camera.position, cam["aim"], p, camera.fov).toFixed(1)} deg lens, the long lens's first frame has ${camera.fov.toFixed(1)}`).toBeLessThanOrEqual(camera.fov + 1e-6);
+  });
+});
+
+describe("given a shot that watches a car at 30 m/s while the seat's own car stands", () => {
+  /** The pace the picture is drawn with in the frame the game moved on in, and in one drawn again with the game paused; `calm`: the player asked for reduced motion. */
+  function pacesDrawn(calm: boolean): string {
+    stubBrowser();
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera();
+    const view = new ChaseCamera(camera, element(), new DriverSeat(), blankPad(), calm, { at: () => -1, choose() {} });
+    const fx = { sparks: new SparkSystem(scene), fountains: new FountainSystem(scene), glass: new GlassDotSystem(scene), witness: new Witness() };
+    const cine = new Cinematics(makeRenderer(element()), scene, view, fx, 2, calm, () => {});
+    cine.setTier("minimal");
+    const drawn: number[] = [];
+    vi.spyOn(cine.post, "render").mockImplementation(() => void drawn.push(cine.post.pace));
+    const [seat, watched] = [0, 1].map(() => new DeformableCar({ body: 0x808080, accent: 0x404040, name: "car" }, scene));
+    watched!.velocity.set(18, 0, 24);
+    cine.update(1 / FRAME_HZ, 1 / FRAME_HZ, [seat!, watched!], seat!, false, false, null, watched!);
+    for (let frame = 0; frame < 2; frame++) cine.render(scene, camera, 1 / FRAME_HZ, camera.position);
+    cine.dispose();
+    return drawn.join();
+  }
+
+  it("when a frame is drawn and the game then pauses, then the first is drawn at the watched car's pace and the next at none, and with reduced motion both at none", () => {
+    expect(pacesDrawn(false), "metres a second").toBe("30,0");
+    expect(pacesDrawn(true), "with reduced motion").toBe("0,0");
   });
 });
 

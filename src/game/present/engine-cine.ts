@@ -544,9 +544,9 @@ export class CrashCam {
   }
 }
 
-/** How fast the shot goes (m/s): the car it follows, else the fastest of `cars`. */
-function paceOf(cars: readonly DeformableCar[], followed: DeformableCar | null): number {
-  if (followed !== null) return hypot2(followed.velocity.x, followed.velocity.z);
+/** How fast the shot goes (m/s): the car it watches, else the fastest of `cars`. */
+function paceOf(cars: readonly DeformableCar[], watched: DeformableCar | null): number {
+  if (watched !== null) return hypot2(watched.velocity.x, watched.velocity.z);
   let fastest = 0;
   for (let i = 0; i < cars.length; i++) fastest = Math.max(fastest, hypot2(cars[i]!.velocity.x, cars[i]!.velocity.z));
   return fastest;
@@ -708,10 +708,10 @@ export class Cinematics {
 
   /**
    * After the physics and FX steps: hits from each car's velocity jump,
-   * the boost zoom of `zoomCar` (the car the shot watches; null: none, or the setting off), and the decay of every punch value. `velocityHits`: the world's own
+   * the boost zoom of `zoomCar` (the car the shot watches; null: none, or the setting off), the pace of `watched` (that car, whatever the setting), and the decay of every punch value. `velocityHits`: the world's own
    * contacts are not running here (a netplay client mirrors the host's cars), so the followed car's velocity jump also shakes its view.
    */
-  update(wallDt: number, simDt: number, cars: readonly DeformableCar[], followed: DeformableCar | null, driving: boolean, velocityHits: boolean, zoomCar: DeformableCar | null): void {
+  update(wallDt: number, simDt: number, cars: readonly DeformableCar[], followed: DeformableCar | null, driving: boolean, velocityHits: boolean, zoomCar: DeformableCar | null, watched: DeformableCar | null): void {
     if (this.tierNow === "off") return;
     this.hitStop = Math.max(0, this.hitStop - wallDt);
     if (simDt > MIN_SIM_DT) this.detectHits(cars, followed, driving, wallDt, velocityHits);
@@ -725,7 +725,7 @@ export class Cinematics {
     this.zoomProgress = stepBoostZoom(this.zoomProgress, boosting, wallDt);
     if (zoomCar !== null) this.zoomSpeed = easeBoostZoomSpeed(this.zoomSpeed, zoomCar.speed, wallDt);
     this.post.radial = boostZoomStrength(this.zoomProgress, this.zoomSpeed);
-    this.post.pace = calm ? 0 : paceOf(cars, followed);
+    this.post.pace = calm ? 0 : paceOf(cars, watched);
   }
 
   /**

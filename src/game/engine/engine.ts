@@ -1715,7 +1715,8 @@ export class CrashEngine extends EngineGarage {
       if (this.trace.due(wallDt, this.captureTrace)) this.trace.sample(this.traceSetup(), cars, this.traceClock());
       this.stepDerby(simDt);
       this.seat.step(simDt);
-      this.cine.update(wallDt, simDt, cars, this.followedCar(), this.seat.mode === "drive", this.net.client, this.boostZoom ? this.watchedCar() : null);
+      const watched = this.watchedCar();
+      this.cine.update(wallDt, simDt, cars, this.followedCar(), this.seat.mode === "drive", this.net.client, this.boostZoom ? watched : null, watched);
       lapPart(PART.fx);
       if (this.derbyMode) {
         const boosts = this.derby.consumeBoosts();
