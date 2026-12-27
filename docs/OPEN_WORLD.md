@@ -200,6 +200,11 @@ What a resident thinks, as the look panel's last line (`Thinks "…"`) and, for 
   call on desktop and up to about 49 s on a loaded phone: `.extraResearch/crowd-senses-and-gaze.md`). A failed load or a browser
   without module workers turns Needle off for the session, said once in the console. needle-rs finds its `.wasm` by
   `new URL(…, import.meta.url)`, so Vite does not pre-bundle it (`optimizeDeps.exclude`).
+- **Every ask is kept for the debug view** (`ask-log.ts`): when Needle answers, or runs out of time, `CrowdMinds.settle` files the
+  sentence it was asked, what it could pick, its raw words, its pick, what the rules alone pick (`pickFallback` over the same moment),
+  what became of it and the seconds it took; the last 32 are kept, each with the kind of question it was (`thought`; `decision` is
+  there for the day Needle has a say in what people do, and nothing files one yet). `VERDICT.overtaken` is an answer that fitted but
+  came after she had another thought. Nothing is filed or worked out per frame, and what Needle is asked does not change.
 - **Groups stay on the fallback.** A new crash, knock or shot pulse in the gaze table (read at 4 Hz) gathers the shown people within
   15 m (2-12 of them); their shared thought is the fallback's, and their heads turn one after another (0.15 s a rank plus up to 0.4 s
   of their own). Needle is not asked for groups: it read "a group of N people" as a group-chat request.
@@ -216,6 +221,32 @@ What a resident thinks, as the look panel's last line (`Thinks "…"`) and, for 
   single asks, median 4661 ms (2803-6243), 11 fit (37 %), 9 malformed, 8 with bad arguments, 2 abstained; 10 group asks, median
   2251 ms, 3 fit, 6 abstained. `confidence_for` took a median 5451 ms and read near 0 even on fitting picks, so it gates nothing.
   Needle 3 (35.3 MB) took 6.9-7.6 s and picked the wrong tool in the first smoke: not shipped.
+
+## Seeing what people think (`hud/mind-readers.ts`, `hud/society-report.ts`, `engine/engine-openworld-thoughts.ts`)
+
+Two switches in the Debug views, in the open world only and off by default. It reads this machine's own copy of the society and writes
+nothing to it, so a guest sees what the host sees; only Needle's part is each machine's own.
+
+- **Thoughts** puts a label over the 5 nearest people in view within 25 m: name and mood, the need or table row that has her where she
+  is and the place (`Hungry 80 % -> Slice Brothers Pizza`), what she is doing, and her thought of the hour if she has had one, with a
+  spark when it is Needle's own and dots while Needle still thinks. A label never asks Needle anything. `layHeads` gives each a fixed
+  box, the nearest over its head and any that would cover it above, so nothing on the page is measured.
+- **The whole mind** takes the look panel's place for whoever is aimed at, the Auto camera follows, or stands within 2.5 m of the player on
+  foot: needs, body and traits as bars, job, money, home, friends and enemies near, the plan, the feed, and what she weighed. Each is
+  one line in a list of readers (`LEVELS`, `FACTS`, `PLANS`, `FRIENDS`, `ENEMIES`): a new thing to know is one more line.
+- **What she weighed** is not kept by the brain. `weighLastDecision` runs the decision's own code again for that one person with its needs,
+  hour and draws, and `CityState.weighing` (null otherwise) collects the candidates; it writes only the scratch every decision fills
+  first. The town around her is as it is now, so a replay long after may rank them otherwise. `verdictOf` says why the first line is
+  not what she did: a shift that was due, an appointment, a place that shut or filled up and sent her home, or a town that has moved on.
+- **Needle beside the rules**: its status, her thought and whose it is, and the last ask about her as the log above has it, marked where
+  it differs from the rules.
+- **Society** counts everybody alive once by where they are (hospital, custody, asleep, at home, at work, on the way, out), with average needs,
+  moods, what people set out for this hour, the day's births, deaths and jobs, the latest events with names, and Needle's status,
+  totals and last asks.
+- **Cost.** Off, nothing is read, drawn or allocated. On, at 300 residents (356 rows): labels and the mind panel are written 4 times a
+  second (one pass over who is drawn and 5 people read; the mind of one person and two passes for who is near), the city once a brain
+  tick (every row once): about 640 people read and at most 340 lines of text a second. The labels' places are worked out each frame for
+  those 5, without allocating.
 
 ## Look and gaze (`present/civilian-gaze*.ts`, `engine/engine-openworld-gaze.ts`)
 
@@ -588,6 +619,7 @@ The light's direction is the part a look pays for (the shadow camera's axes, `fa
 | The crowd, its constants | `ai/civilians/civilian-crowd.ts`, `civilian-crowd-constants.ts` |
 | Bodies kept apart, the player on foot, a car's brush | `ai/civilians/civilian-separation.ts`, `crowd-walkers.ts`, `civilian-contact.ts` |
 | The look-at | `ai/civilians/civilian-look.ts`; its cars `engine/engine-openworld-car-look.ts` |
+| Seeing what people think | `engine/engine-openworld-thoughts.ts`, `hud/{mind-readers,society-report,needle-report,head-labels}.ts`, `ai/civilians/civilian-weighed.ts`, `components/mind-panel.tsx` |
 | The engine's end: crowd, link, look-at, wall hook | `engine/engine-openworld.ts` (`OpenWorldDirector`, held by `CrashEngine`) |
 | Drawing | `present/civilian-art.ts`, `civilian-dress.ts`, `civilian-pose.ts`, `civilian-figure.ts` |
 | Cats and dogs | placed `ai/civilians/animal-spot.ts`; drawn `present/animal-art.ts`, `animal-figure.ts` |
