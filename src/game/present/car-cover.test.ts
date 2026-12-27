@@ -68,6 +68,15 @@ describe("given a car 60 m down the road behind a building, and a camera at the 
     expect(ask(cover, sight, BESIDE), "beside the building").toBe(false);
   });
 
+  // mutation: sed -i '/^      this.metAt.fill(0);$/d' src/game/present/car-cover.ts
+  it("when the course's solids are then others, the building not among them, and the eye moves past the bound, then the car is visible: the building is not asked again", () => {
+    const cover = new CarCover();
+    aimed(cover, 0);
+    expect(ask(cover, sight), "the control: behind the building").toBe(true);
+    aimed(cover, EYE_MOVED_M);
+    expect(ask(cover, hidingSight(sightOf())), "on open ground").toBe(false);
+  });
+
   it("when the camera cuts to another view of the same hidden car, then every car counts visible that frame and the verdict is found again the next", () => {
     const cover = new CarCover();
     aimed(cover, 0);

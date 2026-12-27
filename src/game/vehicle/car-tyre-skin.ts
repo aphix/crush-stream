@@ -425,8 +425,6 @@ export class TyreSkin {
       this.overAtN[w] = restingN;
       this.trianglesOver(w);
       this.restHub.set(_h, w * 3);
-      this.sagRead[w]!.fill(0, 0, this.overTrisN[w]!);
-      this.firstCorners(w);
     }
     f[0] = lift;
     f[1] = hubShift;
@@ -442,11 +440,9 @@ export class TyreSkin {
     for (let v = 0; v < over.length; v++) if (!Number.isNaN(over[v]!)) resting[restingN++] = v;
     this.overAtN[w] = restingN;
     this.trianglesOver(w);
-    this.sagRead[w]!.fill(0, 0, this.overTrisN[w]!);
-    this.firstCorners(w);
   }
 
-  /** Wheel `w`'s `overTris`: the corners of the mesh's triangles that have a point in its `overAt`, in the mesh's order, written in place (the buffer grows only past what it held, so a search allocates nothing once warm), and their `sagRead` grown with it. */
+  /** Wheel `w`'s `overTris`: the corners of the mesh's triangles that have a point in its `overAt`, in the mesh's order, written in place (the buffer grows only past what it held, so a search allocates nothing once warm). */
   private trianglesOver(w: number): void {
     const { corners, incidence, room } = this.shape;
     const marked = room.triangleMark;
@@ -476,12 +472,15 @@ export class TyreSkin {
     }
     this.overTrisN[w] = n;
     this.sagNear[w]!.forget();
-    if ((this.sagRead[w]?.length ?? 0) < tris.length) this.sagRead[w] = new Float32Array(tris.length);
+    // Once loaded the kernel stays, so triangles found with it are never read in JS.
+    if (this.kernel === null) this.firstCorners(w);
   }
 
-  /** Wheel `w`'s `sagFirst`: the first corner (index in its `overTris`) of each distinct welded point among them, ascending, written in place. */
+  /** What the JS sag passes keep of wheel `w`'s triangles, written in place: a cleared `sagRead`, and `sagFirst`, the first corner (index in its `overTris`) of each distinct welded point among them, ascending. */
   private firstCorners(w: number): void {
     const tris = this.overTris[w]!;
+    if ((this.sagRead[w]?.length ?? 0) < tris.length) this.sagRead[w] = new Float32Array(tris.length);
+    this.sagRead[w]!.fill(0, 0, this.overTrisN[w]!);
     const { weld } = this.edges;
     const { seen } = this.shape.room;
     const firsts = (this.sagFirst[w] ??= new Int32Array(this.lift.length));
