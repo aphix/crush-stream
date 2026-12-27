@@ -7,6 +7,13 @@ import { budgetedVelocity, budgetVelocityAttributes, sceneOutputs } from "./velo
 /** A stand-in for what the scene pass drew: one texel of half floats. */
 export const halfFloats = () => texture(new THREE.DataTexture(new Uint16Array(4), 1, 1, THREE.RGBAFormat, THREE.HalfFloatType));
 
+/** A stand-in for the depth of a scene pass drawn with 4 samples. */
+export function sceneDepth() {
+  const depthTexture = new THREE.DepthTexture(1, 1);
+  new THREE.RenderTarget(1, 1, { samples: 4 }).depthTexture = depthTexture;
+  return texture(depthTexture);
+}
+
 /** A device that has no features and the default limits: enough for the node builder to write WGSL. */
 const STUB_DEVICE = { features: new Set<string>(), limits: { maxUniformBufferBindingSize: 65536, maxVertexAttributes: 16, maxVertexBuffers: 8 } };
 

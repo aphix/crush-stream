@@ -18,7 +18,9 @@ const HAZE = 0xadc3c9;
 
 /** A scene with `wall` in it, in the day's haze. */
 function hazyScene(wall: THREE.Mesh): THREE.Scene {
-  const scene = new THREE.Scene().add(wall);
+  const sun = new THREE.DirectionalLight();
+  sun.castShadow = true;
+  const scene = new THREE.Scene().add(wall, sun);
   scene.background = new THREE.Color(HAZE);
   scene.fog = new THREE.FogExp2(HAZE, 0.002);
   return scene;
@@ -149,6 +151,12 @@ describe("given the WebGPU frame's native scene pass, whose targets three makes 
   it("when the address asks for the motion blur, then the pass writes the motion beside the colour, both resolved, and keeps its depth for the blur to read", async () => {
     const { textures, kept } = await targetsOf(4, "?gpu=webgpu&blur=1");
     expect(textures).toBe("output 1, output-msaa 4, velocity 1, velocity-msaa 4, depth 4");
+    expect(kept).toBe("colour false, depth true, resolved colour true");
+  });
+
+  it("when the address asks for the sun's shafts alone, then the pass keeps its depth and writes no motion", async () => {
+    const { textures, kept } = await targetsOf(4, "?gpu=webgpu&shafts=1");
+    expect(textures).toBe("output 1, output-msaa 4, depth 4");
     expect(kept).toBe("colour false, depth true, resolved colour true");
   });
 

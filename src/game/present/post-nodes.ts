@@ -1,17 +1,16 @@
 import type * as THREE from "three";
-import { clamp, dot, Fn, fract, If, ivec2, length, max, min, mix, renderOutput, screenCoordinate, smoothstep, step, texture, uniform, uv, vec3, vec4 } from "three/tsl";
+import { clamp, dot, Fn, If, length, max, min, mix, renderOutput, smoothstep, step, uniform, uv, vec3, vec4 } from "three/tsl";
 import type { Node, TextureNode, UniformNode } from "three/webgpu";
 import { bloom } from "three/addons/tsl/display/BloomNode.js";
-import { BLUE_NOISE, BLUE_NOISE_SIZE } from "./blue-noise.ts";
 import { BOOST_ZOOM_FULL_RADIUS } from "./boost-zoom.ts";
 import { POST_LOOK } from "./engine-post.ts";
 import type { PostDrive, PostKind } from "./gpu-frame.ts";
 import { motionBlurred, type SceneMotion } from "./motion-blur.ts";
+import { screenNoise } from "./screen-noise.ts";
+import type { SunShafts } from "./sun-shafts.ts";
 
 /** The luminance weights of the GLSL composite (Rec. 709). */
 const LUMA = [0.2126, 0.7152, 0.0722] as const;
-/** The blue noise's 8-bit step: half of it lifts the table's values to their texel centres. */
-const NOISE_HALF_STEP = 0.5 / 255;
 /** The chromatic punch moves the red and blue taps this far (UV) at full strength, from the screen centre. */
 const PUNCH_SHIFT = 0.02;
 /** The brightest a bloom tap may be: one firefly cannot light the chain. */
@@ -41,8 +40,8 @@ const prefilter = Fn(({ input, threshold }: { input: Node<"vec4">; threshold: No
   return vec4(tap.mul(max(smooth, brightest.sub(threshold)).div(max(brightest, 1e-4))), 1);
 });
 
-/** What the chain is built from: the frame's colour (upscaled or not), the render-resolution scene to take bloom and the boost's taps from, the strengths, and the scene's motion where the picture is smeared by it. */
-type PostInputs = { colour: Node<"vec4">; scene: TextureNode; kind: Exclude<PostKind, "none">; drive: PostDrive; motion?: SceneMotion | null };
+/** What the chain is built from: the frame's colour (upscaled or not), the render-resolution scene to take bloom and the boost's taps from, the strengths, and where they are asked for, the scene's motion to smear the picture by and the sun's shafts. */
+type PostInputs = { colour: Node<"vec4">; scene: TextureNode; kind: Exclude<PostKind, "none">; drive: PostDrive; motion?: SceneMotion | null; shafts?: SunShafts | null };
 
 /** The composite's strengths as float nodes, one for each number `PostFX.render` writes into `drive`. */
 type PostStrengths = Record<"bloom" | "vignette" | "saturation" | "contrast" | "grade" | "grain" | "flash" | "punch" | "radial" | "letterbox" | "phase", UniformNode<"float">>;
@@ -65,16 +64,14 @@ export function postStrengths(drive: PostDrive): PostStrengths {
 }
 
 /** The composite as TSL: radial blur (high), chromatic punch, bloom, flash, the renderer's tone mapping and sRGB, the grade, the vignette, letterbox and blue-noise grain. Returns the display-space frame. */
-export function composeFrame({ colour, scene, kind, drive, motion = null }: PostInputs, toneMapping: THREE.ToneMapping, outputColorSpace: string): { output: Node<"vec4">; dispose(): void } {
+export function composeFrame({ colour, scene, kind, drive, motion = null, shafts = null }: PostInputs, toneMapping: THREE.ToneMapping, outputColorSpace: string): { output: Node<"vec4">; dispose(): void } {
   const bloomNode = bloom(scene, 1, 0, POST_LOOK.threshold);
   bloomNode.highPassFn = prefilter;
   bloomNode.setResolutionScale(POST_LOOK.firstMipShare[kind]);
   const strengths = postStrengths(drive);
   const center = uniform(drive.center);
   const position = uv();
-  const noiseTable = texture(BLUE_NOISE);
-  const grid = ivec2(screenCoordinate.xy.floor().mod(BLUE_NOISE_SIZE));
-  const noise = fract(noiseTable.load(grid).r.add(NOISE_HALF_STEP).add(strengths.phase));
+  const noise = screenNoise(strengths.phase);
 
   const taps = POST_LOOK.zoomTaps[kind];
   const frame = Fn(() => {
@@ -94,6 +91,7 @@ export function composeFrame({ colour, scene, kind, drive, motion = null }: Post
       hdr.r.assign(scene.sample(position.add(shift)).r);
       hdr.b.assign(scene.sample(position.sub(shift)).b);
     });
+    if (shafts !== null) hdr.addAssign(shafts.over(position));
     const lit = hdr.add(bloomNode.rgb.mul(strengths.bloom)).mul(strengths.flash.add(1));
     const display = renderOutput(vec4(lit, 1), toneMapping, outputColorSpace).rgb;
     const luma = dot(display, vec3(...LUMA));
