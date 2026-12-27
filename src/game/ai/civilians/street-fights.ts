@@ -1,9 +1,11 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import { tickAt } from "./civilian-clock.ts";
-import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, EVENT_TRIPLE, PLAYER_ACTORS, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM } from "./civilian-constants.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, EVENT_TRIPLE, FIGHT_ANGRY_FACTOR, PLAYER_ACTORS, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM } from "./civilian-constants.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { legPose } from "./civilian-leg.ts";
+import { marksDrunk } from "./civilian-marks.ts";
+import { TRAIT, traitOfLook } from "./civilian-traits.ts";
 import { isAngry } from "./society-crime.ts";
 import { isDwelling, isFighter } from "./society-reactions.ts";
 import { isOutdoorPurpose } from "./society-venues.ts";
@@ -58,24 +60,24 @@ export class StreetFights {
     return QUIET_SECONDS + Math.floor(residentDraws(this.seed, 0, STREAM.brawl, this.started)() * (QUIET_SPAN_SECONDS + 1));
   }
 
-  /** The pair of the crowd's neighbour list that may fight here and now, the one with most angry in it; -1 for none. */
+  /** The pair of the crowd's neighbour list that may fight here and now, the one with the worst tempers between them (`temperShown`); -1 for none. */
   private findPair(crowd: CivilianCrowd): number {
-    const { state, poses, separation } = crowd;
+    const { poses, separation } = crowd;
     const { pairFirst, pairSecond, fixed, capacity } = separation;
     const { x, z, shown } = poses;
     const tick = tickAt(crowd.crowdSeconds);
     let best = -1;
-    let bestAngry = -1;
+    let worst = -1;
     for (let pair = 0; pair < separation.pairCount; pair++) {
       const first = pairFirst[pair]!;
       const second = pairSecond[pair]!;
       if (second >= capacity || shown[first] === 0 || shown[second] === 0 || fixed[first] === 1 || fixed[second] === 1) continue;
       if (hypot2(x[first]! - x[second]!, z[first]! - z[second]!) > FIGHTERS_REACH || !this.inView(x[first]!, z[first]!)) continue;
       if (!staysToFight(crowd, first, tick) || !staysToFight(crowd, second, tick)) continue;
-      const angry = (isAngry(state, first, tick) ? 1 : 0) + (isAngry(state, second, tick) ? 1 : 0);
-      if (angry <= bestAngry) continue;
+      const temper = temperShown(crowd, first, tick) + temperShown(crowd, second, tick);
+      if (temper <= worst) continue;
       best = pair;
-      bestAngry = angry;
+      worst = temper;
     }
     return best;
   }
@@ -85,6 +87,12 @@ export class StreetFights {
     for (let player = 0; player < this.playerCount; player++) nearest = Math.min(nearest, hypot2(this.playerX[player]! - x, this.playerZ[player]! - z));
     return nearest >= ONLOOKER_NEAREST && nearest <= ONLOOKER_FARTHEST;
   }
+}
+
+/** The temper (in thousandths, whole: V8 returns those unboxed) of someone in the street, from what shows on her: her nature, how drunk she is (up to twice as bad) and whether she is angry. Read off her look and marks, which the crowd has ready: working it out from her row (`temperOf`) allocates. */
+function temperShown(crowd: CivilianCrowd, resident: number, tick: number): number {
+  const { poses, state } = crowd;
+  return Math.round(1000 * traitOfLook(poses.look[resident]!, TRAIT.aggression) * (1 + marksDrunk(poses.marks[resident]!)) * (isAngry(state, resident, tick) ? FIGHT_ANGRY_FACTOR : 1));
 }
 
 /** Whether an event the brain has yet to come to names `resident`: pushed a moment ago, she may be in a fight with whoever pushed her by the time this one would begin. */

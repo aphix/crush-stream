@@ -51,6 +51,7 @@ import { FAMILY_NAMES, FEMALE_NAMES, MALE_NAMES, NAME_NONE, castTitleIndex, jobT
 import { CityState, commitResident, retractResident } from "./civilian-state.ts";
 import { castHomesOf, resolveCast } from "./civilian-story.ts";
 import { rollNeeds } from "./needs.ts";
+import { giveBody } from "./civilian-body.ts";
 import type { PedestrianSignals } from "./civilian-signals.ts";
 import { startingCrime } from "./society-crime.ts";
 
@@ -126,6 +127,7 @@ export function createResident(state: CityState, id: number, spec: ResidentSpec,
   ints[base + RESIDENT_INT.alive] = 1;
   ints[base + RESIDENT_INT.species] = spec.species;
   ints[base + RESIDENT_INT.firstName] = spec.firstName;
+  ints[base + RESIDENT_INT.bornName] = spec.familyName;
   ints[base + RESIDENT_INT.familyName] = spec.familyName;
   ints[base + RESIDENT_INT.gender] = spec.gender;
   ints[base + RESIDENT_INT.birthDay] = spec.birthDay;
@@ -154,6 +156,7 @@ export function createResident(state: CityState, id: number, spec: ResidentSpec,
   ints[base + RESIDENT_INT.fightTick] = NEVER_TICK;
   ints[base + RESIDENT_INT.fightPartner] = NO_PLACE;
   ints[base + RESIDENT_INT.fightBearing] = NO_BEARING;
+  ints[base + RESIDENT_INT.fightPartedTick] = NEVER_TICK;
   ints[base + RESIDENT_INT.carPlace] = NO_PLACE;
   ints[base + RESIDENT_INT.carTo] = NO_PLACE;
   ints[base + RESIDENT_INT.carLeaveTick] = NEVER_TICK;
@@ -166,6 +169,7 @@ export function createResident(state: CityState, id: number, spec: ResidentSpec,
   ints[base + RESIDENT_INT.alarmTick] = NEVER_TICK;
   ints[base + RESIDENT_INT.alarmVictim] = NO_PLACE;
   if (person) giveTraits(state, id, spec, tick);
+  if (person) giveBody(state, id, tick);
   rollNeeds(floats, floatBase, draw);
   const pace = SPECIES_SPEED[spec.species]! * spec.paceFactor * (1 + (draw() * 2 - 1) * WALK_SPEED_SPREAD);
   floats[floatBase + RESIDENT_FLOAT.pace] = pace;

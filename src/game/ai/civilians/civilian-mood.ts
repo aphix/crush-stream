@@ -37,6 +37,11 @@ import { purposeNow } from "./civilian-leg.ts";
 import { isRunDown, type CityState } from "./civilian-state.ts";
 import { ageOf } from "./society-day.ts";
 import { evolveNeeds, topNeed } from "./needs.ts";
+import { stressOf } from "./civilian-body.ts";
+import { TRAIT, traitOf } from "./civilian-traits.ts";
+
+/** Stress from this level on shows: the quarrelsome are annoyed by everything, the others worry. */
+const STRESS_SHOWS = 0.7;
 
 function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
@@ -46,7 +51,7 @@ function placeName(state: CityState, place: number): string {
   return place === NO_PLACE ? "nowhere" : state.map.places[place]!.name;
 }
 
-/** A resident's mood word's index (`MOOD`): hurt in hospital, the latest event's while it lasts, afraid near a feared door, an urgent need's, else by where they are. A pure function of the row and the time. */
+/** A resident's mood word's index (`MOOD`): hurt in hospital, the latest event's while it lasts, afraid near a feared door, the mood of someone near the end of their rope, an urgent need's, else by where they are. A pure function of the row and the time. */
 export function moodOf(state: CityState, resident: number, tick: number): number {
   const flags = intAt(state, resident, RESIDENT_INT.flags);
   if (flags & FLAG.hurt) return MOOD.hurt;
@@ -55,6 +60,7 @@ export function moodOf(state: CityState, resident: number, tick: number): number
   const code = intAt(state, resident, RESIDENT_INT.moodEvent);
   if (code !== EVENT_CODE.none && tick - intAt(state, resident, RESIDENT_INT.moodTick) < moodHold(code) && moodOfCode(code) !== -1) return moodOfCode(code);
   if (state.fear[state.index.doorNode[place]!]! >= AFRAID_FEAR) return MOOD.afraid;
+  if (stressOf(state, resident, tick) >= STRESS_SHOWS) return traitOf(state, resident, TRAIT.aggression) > traitOf(state, resident, TRAIT.neuroticism) ? MOOD.annoyed : MOOD.worried;
   const current = intAt(state, resident, RESIDENT_INT.place);
   evolveNeeds(state.floats, resident * RESIDENT_FLOAT_STRIDE, intAt(state, resident, RESIDENT_INT.departTick), intAt(state, resident, RESIDENT_INT.arriveTick), tick, state.index.kindOf[current]!, state.scratchNeeds);
   const top = topNeed(state.scratchNeeds, MOOD_NEED_LEVEL);
@@ -133,6 +139,11 @@ function historyText(state: CityState, code: number, subject: number): string {
     case EVENT_CODE.jaywalkArrest: return "was arrested for crossing against the light";
     case EVENT_CODE.sawDanger: return `saw trouble outside ${place()}`;
     case EVENT_CODE.calledAmbulance: return `called an ambulance for ${packedNameText(subject)}`;
+    case EVENT_CODE.walkedOut: return `had enough and walked out of the job at ${place()}`;
+    case EVENT_CODE.sawWalkout: return `saw ${packedNameText(subject)} walk out of the job`;
+    case EVENT_CODE.stayedAway: return `stayed away from work at ${place()}`;
+    case EVENT_CODE.hungover: return "woke with a hangover";
+    case EVENT_CODE.partedFight: return `broke up a fight outside ${place()}`;
     default: return "";
   }
 }

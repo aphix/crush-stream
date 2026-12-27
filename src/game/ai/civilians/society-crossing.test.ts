@@ -8,7 +8,7 @@ import { stateDigest } from "./civilian-run.test-util.ts";
 import { openWorldSignals, type PedestrianSignals } from "./civilian-signals.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { applyAnswer } from "./civilian-wire.ts";
-import { residentNeuroticism } from "./civilian-temperament.ts";
+import { TRAIT, traitOf } from "./civilian-traits.ts";
 import type { CityState } from "./civilian-state.ts";
 import { createCityState } from "./society.ts";
 import { isCrossingBetween } from "./society-crossing.ts";
@@ -22,8 +22,8 @@ const START_TICK = 2 * TICKS_PER_GAME_DAY + 6 * 120;
 const RED_UNTIL = START_TICK / DECISION_HZ + 300;
 const DWELL_TICKS = 60;
 const SEEDS = 8;
-/** What the jumpy's likelier dart puts between the darters' mean neuroticism and the waiters' (0.19 as the chances are set): over this, not under chance's spread of a few hundred walkers. */
-const JUMPY_GAP = 0.1;
+/** What the reckless' likelier dart puts between the darters' mean recklessness and the waiters' (0.095 as the chances are set): over this, not under chance's spread of a few hundred walkers (0.02). */
+const RECKLESS_GAP = 0.05;
 
 /** A signal that holds every walker until \`RED_UNTIL\` and is green for them after: asked at \`seconds\`, the wait is the rest. */
 const redForAWhile: PedestrianSignals = { waitSeconds: (_fx, _fz, _tx, _tz, seconds) => Math.max(0, RED_UNTIL - seconds) };
@@ -127,17 +127,17 @@ describe("given the walkers of eight cities planned across the same road against
       stageResident(state, resident, { place: ACROSS.from, home: ACROSS.from, tick: START_TICK, nextDecision: START_TICK + DWELL_TICKS });
       state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace] = 1.4;
       sendResidentTo(state, resident, START_TICK, ACROSS.to, NEED.errand, DWELL_TICKS);
-      (intAt(state, resident, RESIDENT_INT.waitCount) > 0 ? waiters : darters).push(residentNeuroticism(state, resident));
+      (intAt(state, resident, RESIDENT_INT.waitCount) > 0 ? waiters : darters).push((traitOf(state, resident, TRAIT.thrill) + 1 - traitOf(state, resident, TRAIT.discipline)) / 2);
     }
   }
   const mean = (list: readonly number[]): number => list.reduce((sum, value) => sum + value, 0) / list.length;
 
-  it("when each decides, then most wait and a few go against the light, the jumpy likelier to", () => {
+  it("when each decides, then most wait and a few go against the light, those who live for the thrill and have no discipline likelier to", () => {
     const share = darters.length / (darters.length + waiters.length);
     expect(darters.length + waiters.length, "walkers planned").toBeGreaterThan(200);
     expect(share, "share who go against the light").toBeGreaterThan(0.08);
     expect(share, "share who go against the light").toBeLessThan(0.25);
-    expect(mean(darters) - mean(waiters), "mean neuroticism of those who go against it over those who wait").toBeGreaterThan(JUMPY_GAP);
+    expect(mean(darters) - mean(waiters), "mean recklessness of those who go against it over those who wait").toBeGreaterThan(RECKLESS_GAP);
   });
 });
 

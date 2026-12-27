@@ -1103,6 +1103,22 @@
     }
   },
   {
+    "name": "purpose_partFight",
+    "description": "breaking up a fight: steps in between two who fight (ends standing outdoors, on foot). Launched by ai/civilians/society-reactions.ts#stepIn.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "purpose_partyGuest",
     "description": "the Friday party: a guest goes up to the Friday party (ends at a door, on foot). Launched by ai/civilians/civilian-plan.ts#candidateFor.",
     "parameters": {
@@ -1233,6 +1249,22 @@
   {
     "name": "purpose_stoopTalk",
     "description": "a chat with a neighbour: stops to chat with a neighbour (ends standing outdoors, on foot). Launched by ai/civilians/society-table.ts#considerInteractions.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "purpose_stormOut",
+    "description": "walking out of the job: walks out of a job she has had enough of (ends standing outdoors, on foot). Launched by ai/civilians/society-work.ts#walkOut.",
     "parameters": {
       "type": "object",
       "properties": {

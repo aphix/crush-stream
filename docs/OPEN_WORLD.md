@@ -34,12 +34,36 @@ Web Worker both import.
 `CivilianRemote` is the main thread's end: it posts one plan per tick `PLAN_LEAD_TICKS` ahead to the worker and mirrors the city;
 a tick whose answer is not back when due is computed inline by the same step.
 
+### What a person is like (`civilian-traits.ts`, `civilian-body.ts`, `civilian-marks.ts`, `society-work.ts`)
+
+- **Traits** (`TRAIT`: neuroticism, aggression, sociability, discipline, generosity, thrill; 0..1): fixed for life, read from the look word's
+  who-hash alone (`traitOfLook`, `traitOf`), so the brain and the drawing agree and nothing is sent. Three draws averaged: most people are near
+  the middle, the ends are rare. A look goes by the name a person was born with (`bornName`), so marrying changes neither face nor character.
+  They decide who starts, joins, parts or runs from a fight (`temperOf`, `backsDown`, `stepIn`), who reports it (`REPORT_LEAN`), who phones for
+  the ambulance, who crosses on red (`CROSS_DART_MOST`), which two strangers on their stoops talk (`STRANGERS_TALK`), who stays away from a
+  shift (`staysAway`), how much one drinks and eats, and how fast stress comes and goes. A table row's `lean` says which trait it suits.
+- **Body and state** (row floats, 0..1): `weight`, `strength`, `fitness` (0.5 is the usual build), `drunk`, `stress`, and `strain`, the stress of
+  the last days. They are worked out when her row is rewritten (`settleBody`, from `bodyTick` on: hours on foot, the stay, the meal), never by
+  the tick; `drunkOf` and `stressOf` read them at any tick between. `HOUR` says what an hour of each thing does. Everything pulls toward an end
+  by a share of what is left, and the body goes back to the frame she was born with (`FRAME`), so no value leaves 0..1 and the city's mean stays
+  put. The usual ways in from elsewhere: `drink`, `eat`, `exert`, `addStress`.
+- **Drink**: a drinker's stay in a bar is `drinksPerHour` drinks an hour, worn off at `DRUNK_WEAR_PER_HOUR`. Who goes to bed drunk gets that much
+  less out of the night (`noteSleep`, the measured shares of Pietilä et al. 2018), and wakes with a hangover past `HANGOVER_LOSS`: exhausted till
+  the afternoon, and likelier to stay away from work.
+- **Stress**: each life log entry has its own share (`stress` in `LOG_EVENTS`); hours at work, the need that presses hardest and an empty purse
+  add to it, home, company, the park and a pet take from it, the less the more nervous she is. Past `STRESS_SHOWS` her mood shows it. One at work
+  whose stress is over her own limit (`snapLimitOf`) and whose last days were bad too quits on the spot (`walkOut`): she stands out at the door
+  (`stormOut`), her workmates there see it, and she looks for work as anyone let go does. Measured over 120 game days: 0.5, 1.1 and 2.1 walkouts a
+  day in a city of 60, 150 and 300, and no more in the two days after one than in the two before it, so one does not set off the next.
+- **Marks** (`marksWord`, `poses.marks`, once a tick for those shown): all the drawing knows of it, in one word whose layout is written at
+  `MARK`: build, drink, age band, spirits, a black eye (a lost fight, one with the player or a car, a mugging), a bandage (a stay in hospital, parting two who fight), a plaster cast.
+
 ## The spine (`ai/civilians/resident-spine.ts`)
 
 One file declares every closed set the brain uses, one row per id, so a reader sees in one place what a resident can do and what
 starts it. The tables, in file order: `MOODS`, `CRIME_KINDS`, `NEEDS` (with the mood a pressing need leaves, `urge`), `PURPOSES` (the
 story, interaction and reaction legs), `ACTIVITIES` (drawn clips and their length), `EVENT_KINDS` (host input events: the bystander's
-word for one, `remark`, and the handlers that apply it, `brain`), `LOG_EVENTS` (the life log's codes and their moods) and `VENUES`
+word for one, `remark`, and the handlers that apply it, `brain`), `LOG_EVENTS` (the life log's codes, their moods and what they do to her nerves) and `VENUES`
 (what a place is to its visitors: hours, seats, a counter).
 
 - **Order is code.** A row's code is its place in its table (`codesOf`); `LEG_PURPOSES` is the needs followed by the purposes, as a
@@ -308,9 +332,9 @@ wanted a game day from the tick it happened, fears the corner, angers the clerk 
 `EVENT_KIND.bust` (raised by the police) takes the wanted or fighting resident off the street for `JAIL_TICKS`, clears their crime and fight, and holds them in the police station (`placeByName`; at home on a map without one), their dwell there ending when the jail time is up: they are let out of its door (`decideResident` sends a resident let out of custody away from home straight home, `goHomeFromCustody`).
 Rows (`crimeTick`, `crimeKind`, `crimePlace`, `crimeVictim`, `fightTick`, `fightPartner`, flags) carry it all to peers and the police.
 
-**Crossings** (`society-crossing.ts`, `civilian-signals.ts`): with the city's lights (`CivilianCrowd`'s `signals`: the open world passes them, the tests' fixture maps do not), a walker who comes to a crossing waits at the kerb node until the cars of the street they cross are red and will stay red while they cross (`PedestrianSignals.waitSeconds`, the traffic's own `lightState`), up to `MAX_WAITS` times in a leg; the leg takes that much longer (the waits are in the row: `waitCount`, `waitIndex0..2`, `waitTicks0..2`), and `legPose` holds them at the node while it lasts (`LegPose.waiting`, speed 0). A walker goes against the light with the seeded chance `CROSS_DART_BASE` + `CROSS_DART_JUMPY` x their neuroticism, for each crossing.
+**Crossings** (`society-crossing.ts`, `civilian-signals.ts`): with the city's lights (`CivilianCrowd`'s `signals`: the open world passes them, the tests' fixture maps do not), a walker who comes to a crossing waits at the kerb node until the cars of the street they cross are red and will stay red while they cross (`PedestrianSignals.waitSeconds`, the traffic's own `lightState`), up to `MAX_WAITS` times in a leg; the leg takes that much longer (the waits are in the row: `waitCount`, `waitIndex0..2`, `waitTicks0..2`), and `legPose` holds them at the node while it lasts (`LegPose.waiting`, speed 0). A walker goes against the light with the seeded chance `CROSS_DART_MOST` x the fourth power of their recklessness (thrill against discipline), for each crossing: one crossing in eight in all, hardly ever the careful.
 
-**Fights**: `EVENT_KIND.push` rolls a seeded chance (`FIGHT_CHANCE`, times `FIGHT_ANGRY_FACTOR` when either civilian is angry) that the pushed civilian comes to blows with
+**Fights**: `EVENT_KIND.push` rolls a seeded chance (`FIGHT_CHANCE`, times `FIGHT_ANGRY_FACTOR` when either civilian is angry, times the temper of the one pushed: `temperOf`, more with drink and stress) that the pushed civilian comes to blows with
 whoever pushed: another civilian, a car, or, when a `walker` triple follows, the human player on foot; `EVENT_KIND.fight` makes it so. A push by a body that is not a civilian names the way to it in a triple of the same seconds after it (`walker`: the player on foot, `car`: a car that nudged them, in `WALKER_BEARING_STEPS` of a turn), and the one pushed squares up facing it (against a car, with no one as the other fighter). Fighters stop for
 `FIGHT_TICKS`. Two civilians face each other and are both wanted for it: they stand `FIGHT_HALF_GAP` either side of the spot along the way the one pushed was walking, or along x at a door (each fighter's own spot and facing in her row), so a passer goes by beside them, never between; one who turns on the player faces the walker's bearing (`fightPartner` is `FIGHT_PLAYER`), is wanted for it,
 and swings at him: a swing lands half way through its clip, and when the host's walker is within `PLAYER_STRIKE_REACH` of the fighter's spot the director knocks him down the way the
@@ -319,12 +343,14 @@ walker is knocked down already (`findWalkerStrike`, the `strikeWalker` port), wi
 In 60 % of fights between two civilians, the starter's blow number 2, 3, 4 or 5 (one seeded draw, `STREAM.punch`, per victim and fight: `knockoutBlow`)
 knocks the other out: the host's `findPunches` fells her as a car's knock does (`knockDown` with the striker named: knock, push, then an `alongside` triple), the striker's fight ends (`releaseFightPartner`), and a client
 throws her along the blow from the drawn spots. She is then in hospital and walks home like anyone knocked down.
+Somebody sitting or standing out within `STEP_IN_METRES` may step in (`stepIn`, one a fight): the hot-headed take a side, a friend's or housemate's first, and swing at the other one from beside the two; the generous and steady part them (`fightPartedTick`: no blow lands after it).
+One who shoves and is all nerves and no temper runs home instead (`backsDown`), unless drunk. The one who was hit has a black eye for `BLACK_EYE_TICKS`.
 Nobody is set down anywhere for a fight, nor after it. One who has walked on since the push (`EVENT_LEAD_TICKS`) comes back for it in `FIGHT_BACK_TICKS` before the first blow; her walk is held until the time is up (`asideTick`; `legPose` draws her on it) and then goes on from where she stands, the lights ahead asked again (`walkOn`).
 One at a door stays at her own and steps out to the spot, and from there to whatever she does next (`setAside`: the metres between the two in her row, gone over `ASIDE_SECONDS`). One whose other fighter is knocked out or arrested stands there until the time is up. Under-16s (`JOB_AGE`) come to no blows, nor do two who are more than
 `FIGHT_CLOSE_METRES` apart where they met, one on a trip by car (on the walk to it and from it too), one drawn inside a room, or one clearing a road.
 Residents also come to blows with nobody pushing (`StreetFights`, `street-fights.ts`): on the host, `QUIET_SECONDS` to `QUIET_SECONDS + QUIET_SPAN_SECONDS` of play after the city's start or after the last such fight (a seeded draw, `STREAM.brawl`), a pair is looked for once a
 second in the separation's neighbour list and `EVENT_KIND.fight` raised between them. They are two free grown-ups (`JOB_AGE`) standing within `FIGHTERS_REACH` of each other, out at a door (most often neighbours talking or having a row) or waiting at one kerb for the light, the nearest player `ONLOOKER_NEAREST` to `ONLOOKER_FARTHEST` m away;
-a pair with an angry one goes first, and there is none while the police are after a player. Only two who stay on their spots until the fight begins are picked, never walkers: they would walk off and turn back for a fight nobody pushed them into.
+the pair with the worst tempers between them goes first (an angry one's counts `FIGHT_ANGRY_FACTOR` times), and there is none while the police are after a player. Only two who stay on their spots until the fight begins are picked, never walkers: they would walk off and turn back for a fight nobody pushed them into.
 With a desktop's 150 residents that is one fight in about 12 minutes from 8 to 22 h and 20 at night, with the 300 of the ultra tier one in about 7 and 9 (measured at three spots in twelve cities; busy corners see more). A guest starts none: he hears the host's in the log, as any fight.
 
 A bust, knock or jaywalk arrest hides its resident from the event's tick for its whole window on every peer: the step that applies it never lets them back early, since a mirror
@@ -468,7 +494,7 @@ The walk is the guards' stride rounded off: the legs swing as a sine flattened t
 spread and the head nods twice a stride. A change of her pose that no stride or key makes (a clip cut off by the brain, a start from standing, a stop) does not snap: `PoseSmoothing` (one per
 `CivilianArt`, per civilian) draws the old pose at once and pays the difference back with a time constant of 0.18 s; a pose that only moves on is drawn exactly, so nothing is delayed or flattened. Bits of
 her look word give each person a pace (the clip's clock a tenth quicker or slower) and an amplitude (an eighth more or less on the lean, the head and the arms); none set is neither. A flinch (`recoil`)
-is quicker and bigger the jumpier the person (`neuroticismOf`: 0.85 to 1.25 times the pace, 0.7 to 1.3 times the size), starts with the hands flung up and the body back, and comes down while she still looks.
+is quicker and bigger the jumpier the person (`TRAIT.neuroticism`: 0.85 to 1.25 times the pace, 0.7 to 1.3 times the size), starts with the hands flung up and the body back, and comes down while she still looks.
 
 The walk is drawn smoothed and scaled by pace; none of it reaches the brain or the wire. `PoseSmoothing.walk` draws her spot as the brain's through a low-pass (0.18 s, never over 0.3 m behind as she walks; what the brain's spot jumps, as when a neighbour's push ends, is made up at 2 m/s; a gap over 2 m taken at once),
 her speed as the metres that drawn spot moves a second, her stride phase on by those metres (a whole stride a second at most past a walk: `RUN_STRIDES_PER_SECOND`, as the foot cops; back by them when she backs away, over 120 degrees off her facing) and her facing turned at most 10 rad/s. `fillWalk` takes

@@ -56,7 +56,8 @@ export const RESIDENT_INT = {
   /** The moment after `alarmTick` they noticed it, in `ALARM_DELAY_STEPS_PER_SECOND` steps. */
   alarmDelay: 15,
   firstName: 16,
-  familyName: 17,
+  /** The family name she was born with: her looks and her traits are read from it, so marrying changes neither. */
+  bornName: 17,
   gender: 18,
   birthDay: 19,
   home: 20,
@@ -123,14 +124,38 @@ export const RESIDENT_INT = {
   asideX: 69,
   asideZ: 70,
   asideTick: 71,
-  history: 72,
+  // PersonCore: her name now, the tick `RESIDENT_FLOAT`'s body and state were worked out to, and the ticks marks on her last until (0: none).
+  familyName: 72,
+  bodyTick: 73,
+  blackEyeUntilTick: 74,
+  bandageUntilTick: 75,
+  plasterUntilTick: 76,
+  /** The tick someone parts a fight she is in (NEVER_TICK: nobody does). */
+  fightPartedTick: 77,
+  history: 78,
 } as const;
 /** A row is a whole number of 64-byte cache lines (16 ints), so the hot fields at its start share one. */
 const ROW_ALIGN_INTS = 16;
 export const RESIDENT_INT_STRIDE = Math.ceil((RESIDENT_INT.history + LOG_LINES * HISTORY_FIELDS) / ROW_ALIGN_INTS) * ROW_ALIGN_INTS;
-/** A resident's float row: the needs as they stood at the decision that made the leg, their rise rates (per game hour), the speed of the leg or stay they are on (m/s), their lateral offset (m) and their own walking pace (m/s: the leg's speed is this, or the drive's). */
-export const RESIDENT_FLOAT = { needs: 0, rates: NEED_COUNT, speed: 2 * NEED_COUNT, lateral: 2 * NEED_COUNT + 1, pace: 2 * NEED_COUNT + 2 } as const;
-export const RESIDENT_FLOAT_STRIDE = RESIDENT_FLOAT.pace + 1;
+/**
+ * A resident's float row: the needs as they stood at the decision that made the leg, their rise rates (per game hour), the speed of the leg or stay they are on (m/s), their lateral offset (m) and their own walking pace (m/s: the leg's speed is this, or the drive's);
+ * then body and state, each 0..1, as they stood at `RESIDENT_INT.bodyTick` (weight, strength and fitness: 0.5 is the usual build; strain: the stress of the last days), and the share of its rest that this stay at home loses to drink.
+ */
+export const RESIDENT_FLOAT = {
+  needs: 0,
+  rates: NEED_COUNT,
+  speed: 2 * NEED_COUNT,
+  lateral: 2 * NEED_COUNT + 1,
+  pace: 2 * NEED_COUNT + 2,
+  drunk: 2 * NEED_COUNT + 3,
+  stress: 2 * NEED_COUNT + 4,
+  weight: 2 * NEED_COUNT + 5,
+  strength: 2 * NEED_COUNT + 6,
+  fitness: 2 * NEED_COUNT + 7,
+  strain: 2 * NEED_COUNT + 8,
+  sleepLoss: 2 * NEED_COUNT + 9,
+} as const;
+export const RESIDENT_FLOAT_STRIDE = RESIDENT_FLOAT.sleepLoss + 1;
 /** A tick no decision ever reaches, and no place. */
 export const NEVER_TICK = 2147483647;
 export const NO_PLACE = -1;
@@ -222,6 +247,8 @@ export const RADIO_HOUR = 0;
 export const RADIO_BLOCKS = [0, 1] as const;
 /** The static annoys its hearers for the night (game hours), not into the next evening: 18 h of it each midnight left two blocks annoyed most of the day and sent them drinking to forget. */
 export const STATIC_HOLD_TICKS = 3 * TICKS_PER_GAME_HOUR;
+/** A hangover is over by the afternoon. */
+export const HANGOVER_HOLD_TICKS = 7 * TICKS_PER_GAME_HOUR;
 
 /** The walk: speed (m/s) by species is a person's brisk pace, a cat's trot and a dog's lope, each with +-15 % per resident; lateral offsets of +-1 m keep walkers apart, fading in over the first and last 3 m of a path. */
 export const SPECIES_SPEED = [1.4, 2.2, 2.6] as const;
@@ -366,7 +393,7 @@ export const HOUR_WEIGHTS = [
 export const CLOSED_HOURS_WEIGHT = 0.1;
 
 /** Salts of the draw streams (`residentDraws`): one per kind of choice, so adding a draw to one never moves another. */
-export const STREAM = { create: 1, day: 2, decision: 3, arrival: 4, birth: 5, clock: 6, week: 7, block: 8, seat: 9, crime: 10, fight: 11, trait: 12, alarm: 13, cross: 14, household: 15, punch: 16, brawl: 17 } as const;
+export const STREAM = { create: 1, day: 2, decision: 3, arrival: 4, birth: 5, clock: 6, week: 7, block: 8, seat: 9, crime: 10, fight: 11, trait: 12, alarm: 13, cross: 14, household: 15, punch: 16, brawl: 17, truant: 18 } as const;
 /** Odd multipliers that scramble (seed, resident, salt, index) into a mulberry32 seed. */
 export const MIX_RESIDENT = 0x9e3779b9;
 export const MIX_SALT = 0x85ebca6b;
@@ -428,11 +455,14 @@ export const RELEASE_REFORM_CHANCE = 0.4;
 /** The corner is feared this much after a crime or a fight (see `KNOCK_FEAR`). */
 export const CRIME_FEAR = 0.6;
 export const FIGHT_FEAR = 0.3;
-/** Witnesses are people standing at a door within this many metres of a crime or fight; this share of them report it (a minute's phone call), the rest run home (`FLEE_SPEED_FACTOR` times their pace) and stay in. */
+/** Witnesses are people standing at a door within this many metres of a crime or fight; this share of them report it (a minute's phone call), more of the generous and fewer of the nervous by `REPORT_LEAN` times the difference, the rest run home (`FLEE_SPEED_FACTOR` times their pace) and stay in. */
 export const WITNESS_RADIUS = 45;
 export const REPORT_SHARE = 0.6;
+export const REPORT_LEAN = 0.8;
 export const REPORT_MINUTES = 4;
 export const FLEE_SPEED_FACTOR = 1.8;
+/** The fittest run this much faster for it than someone of the usual fitness, the least fit as much slower. */
+export const FLEE_FITNESS_SPAN = 0.25;
 export const FLEE_INSIDE_MINUTES = 30;
 /** A game day's chance of turning to crime (adults of working age): the base, and what being out of work, broke, angry, or young adds; the chance of giving it up (twice with a job); jobless days that make someone broke; young is under this age. */
 export const CRIME_LEAN = { base: 0.003, unemployed: 0.015, broke: 0.025, angry: 0.02, young: 0.015 } as const;
@@ -440,7 +470,7 @@ export const REFORM_CHANCE = 0.2;
 export const EMPLOYED_REFORM_FACTOR = 2;
 export const BROKE_AFTER_DAYS = 3;
 export const YOUNG_AGE_MAX = 25;
-/** Fights: the chance a push puts the two at each other's throats, times this when either is angry; a fight lasts this many ticks (8 s). */
+/** Fights: the chance a push puts the two at each other's throats, times this when either is angry, times the temper of the one pushed (`temperOf`); a fight lasts this many ticks (8 s). */
 export const FIGHT_CHANCE = 0.12;
 export const FIGHT_ANGRY_FACTOR = 4;
 export const FIGHT_TICKS = 16;
@@ -475,7 +505,7 @@ export const JAYWALK_CUSTODY_TICKS = TICKS_PER_GAME_HOUR;
 
 /**
  * Alarm: a crash, a car heading at someone or a person down is seen by those out at a door or on the street within `ALARM_SIGHT` metres (the street's length of sight). Whether a person looks up is the seeded chance
- * `NEURO_REACT_FLOOR` + (1 - `NEURO_REACT_FLOOR`) x their neuroticism (a hidden 0..1, `civilian-temperament.ts`), times the hazard's attention: a crash draws `ATTENTION_CRASH`, a person down `ATTENTION_DOWNED` (more eyes). Of those
+ * `NEURO_REACT_FLOOR` + (1 - `NEURO_REACT_FLOOR`) x their neuroticism (a trait, `civilian-traits.ts`), times the hazard's attention: a crash draws `ATTENTION_CRASH`, a person down `ATTENTION_DOWNED` (more eyes). Of those
  * at a door who do, the chance to go in is `NEURO_INDOORS_FLOOR` + `NEURO_INDOORS_SLOPE` x neuroticism; the rest look on for the hazard's game minutes (a crash, a person down till the ambulance has gone) times
  * `NEURO_LOOK_ON_FLOOR` + neuroticism: jumpy people stay rattled longer. A walker flinches and steps back `RECOIL_STEP_METRES` (the calmest `RECOIL_CALM_SHARE` of it).
  */
@@ -504,11 +534,11 @@ export const EVADE_LEAST_HOLD_SECONDS = 1;
 export const LEG_BEND_STRIDE = 6;
 /**
  * Crossing a road at a signal: a walker waits at the kerb for the walk (the cars of the street they cross red, and still red when they are over), up to `MAX_WAITS` times in a leg, and the leg takes that much longer. Some do not: a
- * walker goes against the light with the chance `CROSS_DART_BASE` + `CROSS_DART_JUMPY` x their neuroticism, drawn once for each crossing.
+ * walker goes against the light with the chance `CROSS_DART_MOST` x the fourth power of their recklessness (the mean of their thrill and their want of discipline), drawn once for each crossing: one crossing in
+ * eight in all, next to none of the careful's, most of the reckless'.
  */
 export const MAX_WAITS = 3;
-export const CROSS_DART_BASE = 0.05;
-export const CROSS_DART_JUMPY = 0.25;
+export const CROSS_DART_MOST = 1.5;
 /**
  * Each person who reacts to one hazard starts a moment after it, on a step of their own (the steps are `ALARM_DELAY_STEPS_PER_SECOND` a second, so no two start on one frame at the draw's 64 Hz): from
  * `ALARM_DELAY_MIN_SECONDS` for the jumpiest to `ALARM_DELAY_MAX_SECONDS` for the calmest, `ALARM_DELAY_JITTER_SHARE` of the span a seeded draw.

@@ -31,7 +31,7 @@ import { historyLines } from "./civilian-mood.ts";
 import { sendResidentTo } from "./civilian-plan.ts";
 import type { CityState } from "./civilian-state.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
-import { residentNeuroticism } from "./civilian-temperament.ts";
+import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { ambulanceCaller } from "./society-alarm.ts";
 import { newCast, societyMap, type Cast } from "./society-scenes.test-util.ts";
 import { intAt, placeIn, stageResident, withoutOtherCars } from "./society.test-util.ts";
@@ -106,7 +106,7 @@ describe("given forty people out at a door and a danger seen from a node thirty 
     expect(wentIn.length, "people who went in").toBeGreaterThan(0);
     expect(lookingOn.length + wentIn.length, "people who did either").toBe(alarmed.length);
     for (const resident of lookingOn) {
-      expect(intAt(state, resident, RESIDENT_INT.nextDecisionTick) - before, `ticks resident ${resident} looks on`).toBe(Math.round(LOOK_ON_CRASH_MINUTES * (NEURO_LOOK_ON_FLOOR + residentNeuroticism(state, resident)) * TICKS_PER_GAME_MINUTE));
+      expect(intAt(state, resident, RESIDENT_INT.nextDecisionTick) - before, `ticks resident ${resident} looks on`).toBe(Math.round(LOOK_ON_CRASH_MINUTES * (NEURO_LOOK_ON_FLOOR + traitOf(state, resident, TRAIT.neuroticism)) * TICKS_PER_GAME_MINUTE));
       expect(intAt(state, resident, RESIDENT_INT.alarmX), "hazard x in centimetres").toBe(Math.round(hazardX * CENTIMETRES_PER_METRE));
       expect(intAt(state, resident, RESIDENT_INT.alarmZ), "hazard z in centimetres").toBe(Math.round(hazardZ * CENTIMETRES_PER_METRE));
       expect(intAt(state, resident, RESIDENT_INT.alarmVictim), "who was hurt").toBe(NO_PLACE);
@@ -115,8 +115,8 @@ describe("given forty people out at a door and a danger seen from a node thirty 
   });
 
   it("when the jumpy are compared with the calm, then those who looked up are the jumpier, and the jumpier were quicker to start, each on a step of their own", () => {
-    const notice = alarmed.map((resident) => residentNeuroticism(state, resident));
-    const ignored = people.filter((resident) => !alarmed.includes(resident)).map((resident) => residentNeuroticism(state, resident));
+    const notice = alarmed.map((resident) => traitOf(state, resident, TRAIT.neuroticism));
+    const ignored = people.filter((resident) => !alarmed.includes(resident)).map((resident) => traitOf(state, resident, TRAIT.neuroticism));
     const mean = (values: readonly number[]): number => values.reduce((sum, value) => sum + value, 0) / values.length;
     expect(mean(notice) - mean(ignored), "neuroticism of those who reacted over those who did not").toBeGreaterThan(0.05);
     const steps = alarmed.map((resident) => intAt(state, resident, RESIDENT_INT.alarmDelay));
@@ -142,7 +142,7 @@ describe("given forty people out at a door and a danger seen from a node thirty 
     expect(startYaw, "yaw as they turn to it").toBeCloseTo(wanted, 5);
     const gapBefore = hypot2(hazardX - startX, hazardZ - startZ);
     readActivity(state, watcher, noticed + ACTIVITY_SECONDS.recoil / 2, reading);
-    const step = RECOIL_STEP_METRES * (RECOIL_CALM_SHARE + (1 - RECOIL_CALM_SHARE) * residentNeuroticism(state, watcher));
+    const step = RECOIL_STEP_METRES * (RECOIL_CALM_SHARE + (1 - RECOIL_CALM_SHARE) * traitOf(state, watcher, TRAIT.neuroticism));
     expect(hypot2(hazardX - reading.x, hazardZ - reading.z) - gapBefore, "metres further from it at the clip's middle").toBeCloseTo(step, 2);
     readActivity(state, watcher, noticed + ACTIVITY_SECONDS.recoil + 0.1, reading);
     expect(reading.code, "activity once the flinch is over").toBe(ACTIVITY.idle);
@@ -181,7 +181,7 @@ describe("given thirty people walking out of the same door when a danger is seen
     const [onX, onZ] = [pose.x, pose.z];
     readActivity(state, walker, middle, reading);
     expect([reading.code, reading.placed].join("/"), "activity at the clip's middle").toBe([ACTIVITY.recoil, true].join("/"));
-    const step = RECOIL_STEP_METRES * (RECOIL_CALM_SHARE + (1 - RECOIL_CALM_SHARE) * residentNeuroticism(state, walker));
+    const step = RECOIL_STEP_METRES * (RECOIL_CALM_SHARE + (1 - RECOIL_CALM_SHARE) * traitOf(state, walker, TRAIT.neuroticism));
     expect(hypot2(reading.x - onX, reading.z - onZ), "metres off the walk at the clip's middle").toBeCloseTo(step, 2);
     expect(hypot2(hazardX - reading.x, hazardZ - reading.z) - hypot2(hazardX - onX, hazardZ - onZ), "metres further from the hazard").toBeGreaterThan(step * 0.8);
     readActivity(state, walker, noticed + ACTIVITY_SECONDS.recoil + 0.1, reading);
@@ -256,7 +256,7 @@ describe("given someone run down at a door with nine people out at it", () => {
     expect(watchers.length, "people looking on").toBeGreaterThan(0);
     const reading = new ActivityReading();
     for (const resident of watchers) {
-      expect(intAt(state, resident, RESIDENT_INT.nextDecisionTick) - reactionTick, "ticks they look on").toBe(Math.round(LOOK_ON_DOWNED_MINUTES * (NEURO_LOOK_ON_FLOOR + residentNeuroticism(state, resident)) * TICKS_PER_GAME_MINUTE));
+      expect(intAt(state, resident, RESIDENT_INT.nextDecisionTick) - reactionTick, "ticks they look on").toBe(Math.round(LOOK_ON_DOWNED_MINUTES * (NEURO_LOOK_ON_FLOOR + traitOf(state, resident, TRAIT.neuroticism)) * TICKS_PER_GAME_MINUTE));
       expect(intAt(state, resident, RESIDENT_INT.alarmVictim), "who was hurt").toBe(victim);
       readActivity(state, resident, reactionTick / DECISION_HZ + intAt(state, resident, RESIDENT_INT.alarmDelay) / ALARM_DELAY_STEPS_PER_SECOND + 0.1, reading);
       expect(reading.partner, "who they look at").toBe(victim);
