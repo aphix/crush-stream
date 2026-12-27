@@ -277,6 +277,27 @@ describe("given the host and a second actor, each on a cable between the two box
     expect(director.hud(), "the HUD with none out").toBe(null);
   });
 
+  it("when he holds a first end and calls it off, then the marker is gone and every cable stays, and a second try finds nothing to call off", () => {
+    const { director, tethers, fireAt } = twoCables();
+    fireAt(BOX_A);
+    expect(director.hud()?.pending, "control: a first end is held").toBe(true);
+    expect(director.letGo(), "called off").toBe(true);
+    expect(director.hud()?.pending, "held after it").toBe(false);
+    expect(tethers.count, "cables").toBe(2);
+    expect(director.letGo(), "again").toBe(false);
+  });
+
+  it("when he takes another weapon with a first end held, then it is called off and every cable stays", () => {
+    const { director, tethers, state, fireAt } = twoCables();
+    fireAt(BOX_A);
+    state.offered = false;
+    director.frame(FRAME);
+    state.offered = true;
+    director.frame(FRAME);
+    expect(director.hud()?.pending, "held").toBe(false);
+    expect(tethers.count, "cables").toBe(2);
+  });
+
   it("when the scene is emptied, then every cable goes and the ropes in the dummies' world with them", () => {
     const { director, tethers, ropes } = twoCables();
     director.clear();
@@ -347,6 +368,16 @@ describe("given a guest's machine, the hook in hand and a civilian 10 m ahead", 
     const h = room();
     h.director.cut();
     expect(h.state.sent, "the host's cut").toHaveLength(0);
+  });
+
+  it("when he calls a first end off, or takes another weapon, then one cut of the held end alone goes to the host, and none while the host has him holding nothing", () => {
+    const { director, state } = guestRoom();
+    expect(director.letGo(), "nothing held").toBe(false);
+    state.hostHold = new THREE.Vector3();
+    expect(director.letGo(), "held").toBe(true);
+    state.offered = false;
+    for (let f = 0; f < 5; f++) director.frame(FRAME);
+    expect(state.sent.map((act) => [act.kind, act.arg]), "acts: called off, then the other weapon").toEqual([[3, 1], [3, 1]]);
   });
 
   it("when he is at the wheel, then the winch and the cut go to the host while a cable of his is out, and not without one", () => {

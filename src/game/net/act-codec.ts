@@ -3,6 +3,9 @@ import { MSG } from "./codec.ts";
 /** What a guest on foot does that the host decides: the act kinds of `MSG.act` (the type byte after the sequence number). */
 export const ACT = { punch: 0, shot: 1, hookFire: 2, hookCut: 3, hookReelOn: 4, hookReelOff: 5, getIn: 6, getOut: 7, grab: 8, letGo: 9 } as const;
 
+/** The `arg` of `ACT.hookCut`: every cable of his and the first end he holds, or that end alone. */
+export const HOOK_CUT = { all: 0, held: 1 } as const;
+
 /** Act kinds this build knows: a kind from `ACT_KINDS` on is refused. */
 export const ACT_KINDS = 10;
 
